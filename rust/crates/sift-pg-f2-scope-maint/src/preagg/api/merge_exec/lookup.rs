@@ -22,12 +22,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         let dir = sift_part_granule_dir(base_rel, base_part.cast());
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let remap = match (*(*base_ref.store).host).build_col_remap {
-            Some(f) => f(
-                base_ref.store.cast(),
-                base_rel.cast(),
-                base_part.cast(),
-                outer.cast(),
-            ),
+            Some(f) => f(base_ref.store.cast(), base_rel.cast(), base_part.cast(), outer.cast()),
             None => ptr::null(),
         };
         if !spec_ref.image_leaves.is_null() || !remap.is_null() {
@@ -85,14 +80,10 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         let sections_s = sift_pg_base::guard::opt_slice_mut(sections, nsrcs);
         for p in 0..nsrcs {
             let sp = parts_s[p].cast::<u8>();
-            let ssec = sift_part_section(
-                sp.cast(),
-                sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16,
-            );
+            let ssec = sift_part_section(sp.cast(), sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16);
             let pa = (*(dlps_s[p])).preagg.cast::<CPreaggPart>();
-            sections_s[p] = sift_part_view_section(index, sp.cast(), ssec)
-                .cast::<c_char>()
-                .add((*pa).sec_base as usize);
+            sections_s[p] =
+                sift_part_view_section(index, sp.cast(), ssec).cast::<c_char>().add((*pa).sec_base as usize);
         }
         let mut any_dirty = false;
         let gstate_s = sift_pg_base::guard::opt_slice(gstate, ng as usize);
@@ -143,8 +134,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                     &mut pred_phys,
                 );
             }
-            gran_cx = sift_mem_allocset_create(outer.cast(), c"sift merge lookup granule".as_ptr())
-                .cast();
+            gran_cx = sift_mem_allocset_create(outer.cast(), c"sift merge lookup granule".as_ptr()).cast();
         }
         let mut complete = true;
         let gstate_s = sift_pg_base::guard::opt_slice(gstate, (ng) as usize);
@@ -161,8 +151,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 let mut nrows = c_int::from((*gd).nrows);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
                 let sncols = (*base_ref.store).spec.ncols as usize;
-                let cols =
-                    host_alloc_bytes(sncols.max(1) * size_of::<crate::shared::CColIn>(), false);
+                let cols = host_alloc_bytes(sncols.max(1) * size_of::<crate::shared::CColIn>(), false);
                 if sift_preagg_read_granule(
                     (&raw const input).cast(),
                     spec.cast(),
@@ -236,9 +225,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         sift_f2c_phase_visit(61);
         sec[0].data = sift_derived_list_finish(lookup, ng, ptr::null(), &mut sec[0].len).cast();
         if sec[0].data.is_null() {
-            if sec[1].tag == sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16
-                && sec[1].fill.is_some()
-            {
+            if sec[1].tag == sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16 && sec[1].fill.is_some() {
                 sift_deps_writer_close(sec[1].fill_arg.cast());
             }
             return false;
@@ -251,11 +238,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         pin.ngranules = ng;
         pin.granule_rows = (*base_part).hdr.granule_rows;
         pin.sections = sec.as_ptr();
-        pin.nsections = if !sec[1].data.is_null() || sec[1].fill.is_some() {
-            2
-        } else {
-            1
-        };
+        pin.nsections = if !sec[1].data.is_null() || sec[1].fill.is_some() { 2 } else { 1 };
         pin.inline_extent_cap = -1;
         let mut record = SiftDerivedRecord::default();
         record.link.src_gen = desc.part_gen;
@@ -263,16 +246,8 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         record.link.flags = SIFT_DERIVED_BATCH_DV
             | SIFT_DERIVED_PART_PARTIALS
             | sift_derived_list_link_flags((sec[0].data).cast())
-            | if deps_refs {
-                SIFT_DERIVED_LOOKUP_REFS
-            } else {
-                0
-            }
-            | if all_base_ref && !spec_ref.dict_leaves.is_null() {
-                SIFT_DERIVED_BASE_DICT_REF
-            } else {
-                0
-            };
+            | if deps_refs { SIFT_DERIVED_LOOKUP_REFS } else { 0 }
+            | if all_base_ref && !spec_ref.dict_leaves.is_null() { SIFT_DERIVED_BASE_DICT_REF } else { 0 };
         let pgen = sift_manifest_new_gen(index, 1);
         pin.part_gen = pgen;
         record.link.derived_gen = pgen;
@@ -281,17 +256,14 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             && (!sec[1].data.is_null() || sec[1].fill.is_some());
         let has_rdep = has_deps
             && if !sec[1].data.is_null() {
-                (core::ptr::read_unaligned(
-                    &raw const (*sec[1].data.cast::<super::super::abi::CSecFlagsHdr>()).flags,
-                ) & SIFT_LDEP_HDR_HAS_RDEP)
+                (core::ptr::read_unaligned(&raw const (*sec[1].data.cast::<super::super::abi::CSecFlagsHdr>()).flags)
+                    & SIFT_LDEP_HDR_HAS_RDEP)
                     != 0
             } else {
                 sift_deps_writer_has_rdep(sec[1].fill_arg.cast())
             };
         record.part = sift_part_write(index, &pin);
-        if sec[1].tag == sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16
-            && sec[1].fill.is_some()
-        {
+        if sec[1].tag == sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16 && sec[1].fill.is_some() {
             sift_deps_writer_close(sec[1].fill_arg.cast());
         }
         if has_deps {
@@ -301,11 +273,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         {
             sift_preagg_refresh_stats.payload_bytes_written += record.part.nbytes as i64;
         }
-        sift_uncommitted_guard_track_part(
-            derived_build_guard_ptr(build),
-            &record.part,
-            SIFT_DERIVED_PART_ID,
-        );
+        sift_uncommitted_guard_track_part(derived_build_guard_ptr(build), &record.part, SIFT_DERIVED_PART_ID);
         sift_derived_append(build.cast(), &record);
         true
     }

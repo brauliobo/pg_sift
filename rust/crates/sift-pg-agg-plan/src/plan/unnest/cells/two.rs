@@ -3,37 +3,28 @@ use crate::hooks::{
     sift_rs_two_elem_cols_ok, sift_rs_two_inner_header_ok,
 };
 use crate::plan::abi::unnest::{
-    AND_EXPR, COERCE_IMPLICIT_CAST, CSiftTwoBinPred, CSiftTwoExtPlan, INDEX_VAR, INNER_VAR,
-    IS_NOT_NULL, IS_NULL, OR_EXPR, OUTER_VAR, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS,
-    PVC_RECURSE_WINDOWFUNCS, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT,
-    SIFT_AGG_SCALE_DATUM, SIFT_MUNIT_MONTH, SIFT_TWO_BIN_MAX_CLAUSES, SPK_INT, SPK_STR,
-    STWO_PRED_IS_NULL, STWO_PRED_NOT_NULL, SVD_PG_EXPR, key_bin_idx,
+    AND_EXPR, COERCE_IMPLICIT_CAST, CSiftTwoBinPred, CSiftTwoExtPlan, INDEX_VAR, INNER_VAR, IS_NOT_NULL, IS_NULL,
+    OR_EXPR, OUTER_VAR, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS, SAGG_SRC_ATTR,
+    SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AGG_SCALE_DATUM, SIFT_MUNIT_MONTH, SIFT_TWO_BIN_MAX_CLAUSES,
+    SPK_INT, SPK_STR, STWO_PRED_IS_NULL, STWO_PRED_NOT_NULL, SVD_PG_EXPR, key_bin_idx,
 };
 use crate::plan::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
 use crate::plan::unnest::cells::two_bind::elem_single_eq_slot_inner;
-use crate::plan::unnest::cells::two_dead::{
-    classify_mapping_dim_inner, dead_jexpr_elem_inner, filter_dims_ok_inner,
-};
+use crate::plan::unnest::cells::two_dead::{classify_mapping_dim_inner, dead_jexpr_elem_inner, filter_dims_ok_inner};
 use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_inner};
-use crate::plan::unnest::cells::{
-    cells_derive_inputs_ok_inner, cells_jexpr_inputs_ok_inner, cells_pgexpr_ok_inner,
-};
+use crate::plan::unnest::cells::{cells_derive_inputs_ok_inner, cells_jexpr_inputs_ok_inner, cells_pgexpr_ok_inner};
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
-    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_LIST as TAG_LIST,
-    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    agg_key_generic, agg_type_native, bms_add_member, bms_free, bms_is_member, bms_num_members,
-    contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_first, list_len,
-    list_nth, mcxt_current, node_children, node_inspect, pull_var_clause, strip_relabel_const,
-    text_bytes_equal,
+    agg_key_generic, agg_type_native, bms_add_member, bms_free, bms_is_member, bms_num_members, contain_subplans,
+    contain_volatile, expr_type, get_tle_by_resno, list_first, list_len, list_nth, mcxt_current, node_children,
+    node_inspect, pull_var_clause, strip_relabel_const, text_bytes_equal,
 };
-use crate::plan::unnest::host_plan::{
-    agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag,
-};
+use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
 use core::ffi::c_int;
 use core::ptr;
@@ -47,10 +38,7 @@ fn unwrap_num_cast(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, 
     let mut cur = strip_relabel_const(n.cast())?;
     while !cur.is_null() {
         let ni = node_inspect(cur.cast())?;
-        if ni.tag != TAG_FUNCEXPR
-            || ni.i32s[0] != COERCE_IMPLICIT_CAST
-            || list_len(ni.ptrs[0].cast())? != 1
-        {
+        if ni.tag != TAG_FUNCEXPR || ni.i32s[0] != COERCE_IMPLICIT_CAST || list_len(ni.ptrs[0].cast())? != 1 {
             break;
         }
         let arg = strip_relabel_const(list_first(ni.ptrs[0].cast())?.cast())?;
@@ -99,20 +87,13 @@ pub fn resolve_const(
         return Ok(None);
     }
     let e = strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?;
-    if node_inspect(e.cast())?.tag == TAG_CONST {
-        Ok(Some(e.cast()))
-    } else {
-        Ok(None)
-    }
+    if node_inspect(e.cast())?.tag == TAG_CONST { Ok(Some(e.cast())) } else { Ok(None) }
 }
 pub fn is_spine_only_expr(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    let vars = pull_var_clause(
-        n.cast(),
-        PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
-    )?;
+    let vars = pull_var_clause(n.cast(), PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?;
     if vars.is_null() {
         return Ok(false);
     }
@@ -215,8 +196,7 @@ pub fn resolve_sub_var(
         if te.is_null() {
             return Ok(None);
         }
-        let sub =
-            node_inspect(strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?.cast())?;
+        let sub = node_inspect(strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?.cast())?;
         if sub.tag != TAG_VAR || sub.i32s[1] < 1 {
             return Ok(None);
         }
@@ -228,8 +208,7 @@ pub fn resolve_sub_var(
     if te.is_null() {
         return Ok(None);
     }
-    let inner_var =
-        node_inspect(strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?.cast())?;
+    let inner_var = node_inspect(strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?.cast())?;
     if inner_var.tag != TAG_VAR || inner_var.i32s[0] != INDEX_VAR || inner_var.i32s[1] < 1 {
         return Ok(None);
     }
@@ -237,11 +216,7 @@ pub fn resolve_sub_var(
         return Ok(Some((true, inner_var.i32s[1] - 1, sub_attno)));
     }
     if inner_var.i32s[1] <= inner.nkeys + inner.naggs {
-        return Ok(Some((
-            false,
-            inner_var.i32s[1] - 1 - inner.nkeys,
-            sub_attno,
-        )));
+        return Ok(Some((false, inner_var.i32s[1] - 1 - inner.nkeys, sub_attno)));
     }
     Ok(None)
 }
@@ -250,22 +225,12 @@ fn two_const_double(n: *const sift_abi::PgNode) -> Result<Option<f64>, SiftError
     r.i32s[0] = 3;
     r.arg0 = n.cast_mut();
     let out = r.execute()?;
-    if out.u64s[0] != 0 {
-        Ok(Some(out.f64s[0]))
-    } else {
-        Ok(None)
-    }
+    if out.u64s[0] != 0 { Ok(Some(out.f64s[0])) } else { Ok(None) }
 }
 fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
-    let name = crate::plan::host::pg::operator_info(u64::from(opno))?
-        .name
-        .cast();
+    let name = crate::plan::host::pg::operator_info(u64::from(opno))?.name.cast();
     let mut op_out = 0u8;
-    if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } {
-        Ok(Some(op_out))
-    } else {
-        Ok(None)
-    }
+    if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } { Ok(Some(op_out)) } else { Ok(None) }
 }
 unsafe fn two_bin_atom(
     n: *const sift_abi::PgNode,
@@ -286,11 +251,7 @@ unsafe fn two_bin_atom(
         if ni.i32s[1] != 0 {
             return Ok(false);
         }
-        *op_out = if ni.i32s[0] == IS_NULL {
-            STWO_PRED_IS_NULL
-        } else {
-            STWO_PRED_NOT_NULL
-        };
+        *op_out = if ni.i32s[0] == IS_NULL { STWO_PRED_IS_NULL } else { STWO_PRED_NOT_NULL };
         *val_out = 0.0;
         unwrap_num_cast(ni.ptrs[0].cast())?
     } else if ni.tag == TAG_OPEXPR {
@@ -316,9 +277,7 @@ unsafe fn two_bin_atom(
     } else {
         return Ok(false);
     };
-    let Some((is_key, idx, _)) =
-        resolve_sub_var(var_node.cast(), sub_tlist.cast(), inner_tlist.cast(), inner)?
-    else {
+    let Some((is_key, idx, _)) = resolve_sub_var(var_node.cast(), sub_tlist.cast(), inner_tlist.cast(), inner)? else {
         return Ok(false);
     };
     if is_key {
@@ -358,10 +317,7 @@ pub unsafe fn two_bin_pred(
         if sn.tag == TAG_BOOLEXPR {
             let atoms = crate::plan::unnest::host::list_ptrs(sn.ptrs[0].cast());
             let alen = atoms.len();
-            if (sn.i32s[0] != AND_EXPR && sn.i32s[0] != OR_EXPR)
-                || alen < 1
-                || alen > SIFT_TWO_BIN_MAX_CLAUSES
-            {
+            if (sn.i32s[0] != AND_EXPR && sn.i32s[0] != OR_EXPR) || alen < 1 || alen > SIFT_TWO_BIN_MAX_CLAUSES {
                 return Ok(false);
             }
             bp.is_or = sn.i32s[0] == OR_EXPR;
@@ -399,9 +355,7 @@ pub unsafe fn two_bin_pred(
         if ia_idx < 0 {
             return Ok(false);
         }
-        bp.ecol = (crate::guard::opt_slice(inner.agg, inner.naggs as usize)[ia_idx as usize])
-            .arg
-            .slot;
+        bp.ecol = (crate::guard::opt_slice(inner.agg, inner.naggs as usize)[ia_idx as usize]).arg.slot;
         if let Some(o) = inner_agg_out {
             *o = ia_idx;
         }
@@ -509,23 +463,10 @@ pub unsafe fn two_inner_ok(
                 {
                     shifted_derive_mask |= 1u32 << ((k.derive - 1) as u32);
                     nmonth += 1;
-                    set_ext_month(
-                        ext_ptr.as_mut(),
-                        true,
-                        month.unit,
-                        month.column,
-                        -1,
-                        month.pay,
-                        month.interval,
-                    );
+                    set_ext_month(ext_ptr.as_mut(), true, month.unit, month.column, -1, month.pay, month.interval);
                     continue;
                 }
-                if cells_derive_inputs_ok_inner(
-                    inner_ptr,
-                    k.derive - 1,
-                    lookup_dims,
-                    &mut key_lookup_dims,
-                )? {
+                if cells_derive_inputs_ok_inner(inner_ptr, k.derive - 1, lookup_dims, &mut key_lookup_dims)? {
                     ext_derive_mask |= 1u32 << ((k.derive - 1) as u32);
                     continue;
                 }
@@ -565,8 +506,8 @@ pub unsafe fn two_inner_ok(
                     }
                     *elem_dims |= 1u64 << (elem_slot as u32);
                     let ext = &*ext_ptr;
-                    crate::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr as usize)
-                        [k.slot as usize] = elem_slot as i8;
+                    crate::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr as usize)[k.slot as usize] =
+                        elem_slot as i8;
                     covered_jexprs = bms_add_member(covered_jexprs.cast(), k.slot)?.cast();
                     continue;
                 }
@@ -620,11 +561,7 @@ pub unsafe fn two_inner_ok(
                         *k,
                         -1,
                         -1,
-                        CPgInterval {
-                            time: 0,
-                            day: 0,
-                            month: 0,
-                        },
+                        CPgInterval { time: 0, day: 0, month: 0 },
                     );
                 } else if allow_ext && !agg_type_native(k.typid)? {
                     return Ok(false);
@@ -676,9 +613,7 @@ pub unsafe fn two_inner_ok(
             let (other_cols, mut nn_cols, multi_cols) = two_elem_where_cols(x.elem_where.cast())?;
             ext.dead_lookup.raw_elem_cols |= raw_elem_keys | other_cols | nn_cols;
             nn_cols &= !(*elem_dims | other_cols);
-            if nn_cols.count_ones() > 1
-                || (nn_cols != 0 && x.elem.col_leaf[nn_cols.trailing_zeros() as usize] < 0)
-            {
+            if nn_cols.count_ones() > 1 || (nn_cols != 0 && x.elem.col_leaf[nn_cols.trailing_zeros() as usize] < 0) {
                 return Ok(false);
             }
             ext.elem_where_cols = other_cols;
@@ -686,22 +621,14 @@ pub unsafe fn two_inner_ok(
             ext.elem_notnull_cols = nn_cols;
             ext.lookup_dims = lookup_dims;
             classify_mapping_dim_inner(ext, key_lookup_dims);
-            ext.mapped_raw_leaf = if mapped_rcol >= 0 {
-                x.rcol[mapped_rcol as usize].jleaf - 1
-            } else {
-                -1
-            };
+            ext.mapped_raw_leaf = if mapped_rcol >= 0 { x.rcol[mapped_rcol as usize].jleaf - 1 } else { -1 };
             ext.jexpr_keys = jexpr_keys.cast();
             ext.derive_mask = ext_derive_mask;
         }
         Ok(!allow_month || inner.nbins == 0 || nmonth == 1)
     }
 }
-pub unsafe fn two_filter_eq_ok(
-    inner: &CSiftAggSpec,
-    fclause: c_int,
-    ecol_out: &mut c_int,
-) -> Result<bool, SiftError> {
+pub unsafe fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &mut c_int) -> Result<bool, SiftError> {
     if fclause < 1 || fclause > inner.nfilters {
         return Ok(false);
     }
@@ -711,18 +638,11 @@ pub unsafe fn two_filter_eq_ok(
     let Some(cl) = clause_bind(cx, quals.cast(), inner)? else {
         return Ok(false);
     };
-    if cl.npred != 1
-        || cl.pred[0].op != SPO_EQ
-        || (cl.pred[0].kind != SPK_STR && cl.pred[0].kind != SPK_INT)
-    {
+    if cl.npred != 1 || cl.pred[0].op != SPO_EQ || (cl.pred[0].kind != SPK_STR && cl.pred[0].kind != SPK_INT) {
         return Ok(false);
     }
     let fc = &inner.fcol[cl.pred[0].vec as usize];
-    if fc.derive != 0
-        || fc.src != SAGG_SRC_ELEM
-        || fc.slot < 0
-        || fc.slot >= SIFT_AGG_XELEM_COLS as c_int
-    {
+    if fc.derive != 0 || fc.src != SAGG_SRC_ELEM || fc.slot < 0 || fc.slot >= SIFT_AGG_XELEM_COLS as c_int {
         return Ok(false);
     }
     if cl.pred[0].kind == SPK_STR {
@@ -753,9 +673,7 @@ pub fn inner_id_col(
     if !is_key {
         return Ok(None);
     }
-    Ok(Some(unsafe {
-        crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize]
-    }))
+    Ok(Some(unsafe { crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize] }))
 }
 pub fn case_count_pred(
     expr: *const sift_abi::PgNode,
@@ -766,9 +684,5 @@ pub fn case_count_pred(
     r.i32s[1] = i32::from(is_sum);
     r.arg0 = expr.cast_mut();
     let out = r.execute()?;
-    if out.arg0.is_null() {
-        Ok(None)
-    } else {
-        Ok(Some((out.arg0, out.arg1)))
-    }
+    if out.arg0.is_null() { Ok(None) } else { Ok(Some((out.arg0, out.arg1))) }
 }

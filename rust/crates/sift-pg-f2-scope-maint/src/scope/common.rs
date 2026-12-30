@@ -1,6 +1,5 @@
 use crate::shared::{
-    SiftCI128A8, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC,
-    SiftScopeShapeC,
+    SiftCI128A8, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
 use core::mem::size_of;
 use sift_abi::handles::SiftScopeStorage;
@@ -54,10 +53,7 @@ pub const fn ci128_to_i128(v: SiftCI128A8) -> i128 {
 #[inline]
 pub const fn i128_to_ci128(v: i128) -> SiftCI128A8 {
     let u = v as u128;
-    SiftCI128A8 {
-        lo: u as u64,
-        hi: (u >> 64) as u64,
-    }
+    SiftCI128A8 { lo: u as u64, hi: (u >> 64) as u64 }
 }
 #[inline]
 pub const fn leaf_to_merge_view(l: &SiftScopeLeafAggC) -> ScopeLeafMergeView {
@@ -124,19 +120,9 @@ pub unsafe fn scope_rec_view(s: &SiftScopeShapeC, rec: *const u8, nk: u32) -> Sc
     unsafe {
         let cnt = core::ptr::read_unaligned(rec.add(lay.cnt_off).cast::<u64>());
         let gm = rec.add(lay.gm_off).cast::<SiftScopeGroupMC>();
-        let ge = lay.ge_off.map_or(core::ptr::null(), |off| {
-            rec.add(off).cast::<SiftScopeGroupExtC>()
-        });
-        let gb = lay.gb_off.map_or(core::ptr::null(), |off| {
-            rec.add(off).cast::<SiftScopeGroupBinsC>()
-        });
-        ScopeRecView {
-            keys,
-            cnt,
-            gm,
-            ge,
-            gb,
-        }
+        let ge = lay.ge_off.map_or(core::ptr::null(), |off| rec.add(off).cast::<SiftScopeGroupExtC>());
+        let gb = lay.gb_off.map_or(core::ptr::null(), |off| rec.add(off).cast::<SiftScopeGroupBinsC>());
+        ScopeRecView { keys, cnt, gm, ge, gb }
     }
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -251,18 +237,15 @@ pub use crate::abi::consts::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
 pub use crate::abi::consts::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_CONN_OK};
 pub use crate::f2::consts::SIFT_ENT_ROUTE_HAS_PARTS;
 pub use crate::f2::consts::{
-    SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
-    SIFT_AGG_MAX_KEYS, SIFT_CMAP_DIRECT, SIFT_DERIVED_READY, SIFT_DERIVED_STALE,
+    SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK, SIFT_AGG_MAX_KEYS,
+    SIFT_CMAP_DIRECT, SIFT_DERIVED_READY, SIFT_DERIVED_STALE,
 };
-pub use crate::f2::consts::{
-    SIFT_GONE_ABORT, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF,
-};
+pub use crate::f2::consts::{SIFT_GONE_ABORT, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF};
 pub use crate::f2::consts::{SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1};
 pub use crate::host::sift_scope_pairs_multiset;
 pub use crate::pg::externs::sift_f2_rel_hash;
 #[cfg(feature = "host-pg")]
-pub const SIFT_PART_READ_PAGE_SIZE: usize =
-    size_of::<sift_pg_col::host::types::CSiftPartReadPage>();
+pub const SIFT_PART_READ_PAGE_SIZE: usize = size_of::<sift_pg_col::host::types::CSiftPartReadPage>();
 pub use crate::abi::consts::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 pub use crate::f2::consts::SIFT_SCOPE_DIM_GROUPS;
 pub use crate::f2::consts::SIFT_SCOPE_L1_CAP;
@@ -273,8 +256,7 @@ pub use crate::f2::consts::{
 };
 pub use crate::f2::consts::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED, SIFT_SERVE_DELTA_CUBE};
 pub use crate::f2::consts::{
-    SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_MULTISET, SIFT_SMETA_NATIVE_V3,
-    SIFT_SMETA_OPEN_LAZY_TOPK,
+    SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_MULTISET, SIFT_SMETA_NATIVE_V3, SIFT_SMETA_OPEN_LAZY_TOPK,
 };
 pub use sift_pg_f2_storage::host::SIFT_SCOPE_MEAS_CAP;
 #[cfg(feature = "testing")]
@@ -283,13 +265,7 @@ pub fn note_memory(name: &'static core::ffi::CStr, budget: usize, held: usize) {
     use sift_pg_base::abi::engine::CMemTracker;
     unsafe {
         let mut tracker = CMemTracker::default();
-        sift_mem_init_sub(
-            &mut tracker,
-            name.as_ptr(),
-            sift_r3_current_mcxt(),
-            false,
-            budget,
-        );
+        sift_mem_init_sub(&mut tracker, name.as_ptr(), sift_r3_current_mcxt(), false, budget);
         sift_memtrack_note((&raw mut tracker).cast(), held);
         sift_mem_end(&mut tracker);
     }

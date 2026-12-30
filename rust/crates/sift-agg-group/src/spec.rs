@@ -241,11 +241,9 @@ impl GroupVal {
             (_, Self::Nan) => Ordering::Less,
             (Self::Bytes(a), Self::Bytes(b)) => a.cmp(b),
             (Self::Uuid(a), Self::Uuid(b)) => a.cmp(b),
-            (Self::Interval(a), Self::Interval(b)) => a
-                .month
-                .cmp(&b.month)
-                .then_with(|| a.day.cmp(&b.day))
-                .then_with(|| a.time.cmp(&b.time)),
+            (Self::Interval(a), Self::Interval(b)) => {
+                a.month.cmp(&b.month).then_with(|| a.day.cmp(&b.day)).then_with(|| a.time.cmp(&b.time))
+            }
             (Self::Datum(a), Self::Datum(b)) => a.0.cmp(&b.0),
             _ => self.variant_rank().cmp(&other.variant_rank()),
         }

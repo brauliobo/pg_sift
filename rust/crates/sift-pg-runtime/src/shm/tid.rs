@@ -4,14 +4,13 @@ use crate::abi::consts::{
     SIFT_TID_LEASE_CLAIMING,
 };
 pub(crate) use crate::crt::host::shm::{
-    sift_shm_host_interrupts_pending, sift_shm_host_loc_hash, sift_shm_host_my_procno,
-    sift_shm_host_tid_dyn_area, sift_shm_host_tid_dyn_note_bytes, sift_shm_host_tid_dyn_ready,
-    sift_shm_host_tid_dyn_shard_view, sift_shm_host_tid_idx_view, sift_shm_host_tid_table_view,
-    sift_shm_host_usleep_10,
+    sift_shm_host_interrupts_pending, sift_shm_host_loc_hash, sift_shm_host_my_procno, sift_shm_host_tid_dyn_area,
+    sift_shm_host_tid_dyn_note_bytes, sift_shm_host_tid_dyn_ready, sift_shm_host_tid_dyn_shard_view,
+    sift_shm_host_tid_idx_view, sift_shm_host_tid_table_view, sift_shm_host_usleep_10,
 };
 use crate::pg::externs::{
-    sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom,
-    sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
+    sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_lwlock_acq,
+    sift_shm_host_lwlock_rel,
 };
 use crate::shm::lease::sift_lease_vblock_cursor;
 use crate::shm::quar_qset::INVALID_DSA_POINTER;
@@ -101,14 +100,7 @@ unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
 #[inline]
 fn slot_reserve(l: &CShmTidLease, expected: u32) -> bool {
     l.owner.load(Ordering::Relaxed) == expected
-        && l.owner
-            .compare_exchange(
-                expected,
-                SIFT_TID_LEASE_CLAIMING,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            )
-            .is_ok()
+        && l.owner.compare_exchange(expected, SIFT_TID_LEASE_CLAIMING, Ordering::AcqRel, Ordering::Relaxed).is_ok()
 }
 #[inline]
 unsafe fn slot_publish(l: &mut CShmTidLease, loc: &RelFileLocator, seq: &mut u64) {
@@ -118,10 +110,7 @@ unsafe fn slot_publish(l: &mut CShmTidLease, loc: &RelFileLocator, seq: &mut u64
         store_loc_relaxed(&raw mut l.locator, *loc);
         l.lo.store(0, Ordering::Relaxed);
         fence(Ordering::Release);
-        l.owner.store(
-            (sift_shm_host_my_procno() as u32).wrapping_add(1),
-            Ordering::Relaxed,
-        );
+        l.owner.store((sift_shm_host_my_procno() as u32).wrapping_add(1), Ordering::Relaxed);
     }
 }
 #[inline]
@@ -151,15 +140,7 @@ unsafe fn slot_observe(l: &CShmTidLease, loc: RelFileLocator, floor: &mut u64) -
             return SlotObs::Retry;
         }
         if mine && slot_is_idle(owner) {
-            if l.owner
-                .compare_exchange(
-                    owner,
-                    SIFT_TID_LEASE_CLAIMING,
-                    Ordering::AcqRel,
-                    Ordering::Relaxed,
-                )
-                .is_err()
-            {
+            if l.owner.compare_exchange(owner, SIFT_TID_LEASE_CLAIMING, Ordering::AcqRel, Ordering::Relaxed).is_err() {
                 return SlotObs::Retry;
             }
             return SlotObs::IdleClaimed;
@@ -210,11 +191,7 @@ fn dyn_shard_view(sh: u32) -> CTidDynShardView {
         sv
     }
 }
-pub(crate) unsafe fn sift_tid_dyn_acquire(
-    sh: u32,
-    loc: *const RelFileLocator,
-    seq: *mut u64,
-) -> i32 {
+pub(crate) unsafe fn sift_tid_dyn_acquire(sh: u32, loc: *const RelFileLocator, seq: *mut u64) -> i32 {
     if DYN_TEST_DISABLED.with(Cell::get) || (sh as usize) >= SIFT_TID_DYN_SHARDS {
         return -1;
     }
@@ -225,8 +202,7 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
         }
         let (loc_ref, seq_ref) = (&*loc, &mut *seq);
         let sv = dyn_shard_view(sh);
-        let off = ((sift_shm_host_my_procno() as u32).wrapping_mul(7))
-            & ((SIFT_TID_DYN_CHUNK_SLOTS as u32) - 1);
+        let off = ((sift_shm_host_my_procno() as u32).wrapping_mul(7)) & ((SIFT_TID_DYN_CHUNK_SLOTS as u32) - 1);
         let nchunks = &*sv.nchunks;
         let chunk_dps = opt_slice(sv.chunk_dp, SIFT_TID_DYN_MAX_CHUNKS);
         let nc = nchunks.load(Ordering::Relaxed);
@@ -236,14 +212,7 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
             if dp == INVALID_DSA_POINTER {
                 continue;
             }
-            let slot = dyn_probe_chunk(
-                dyn_chunk_ptr(a.cast(), dp),
-                sh,
-                k as u32,
-                off,
-                loc_ref,
-                seq_ref,
-            );
+            let slot = dyn_probe_chunk(dyn_chunk_ptr(a.cast(), dp), sh, k as u32, off, loc_ref, seq_ref);
             if slot >= 0 {
                 return slot;
             }
@@ -253,14 +222,7 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
         if nc2 > 0 {
             let dp = chunk_dps[(nc2 - 1) as usize].load(Ordering::Relaxed);
             if dp != INVALID_DSA_POINTER {
-                let slot = dyn_probe_chunk(
-                    dyn_chunk_ptr(a.cast(), dp),
-                    sh,
-                    nc2 - 1,
-                    off,
-                    loc_ref,
-                    seq_ref,
-                );
+                let slot = dyn_probe_chunk(dyn_chunk_ptr(a.cast(), dp), sh, nc2 - 1, off, loc_ref, seq_ref);
                 if slot >= 0 {
                     sift_shm_host_lwlock_rel(sv.grow_lock.cast());
                     return slot;
@@ -280,10 +242,7 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
                 }
                 chunk[0].locator = *loc_ref;
                 chunk[0].seq.store(1, Ordering::Relaxed);
-                chunk[0].owner.store(
-                    (sift_shm_host_my_procno() as u32).wrapping_add(1),
-                    Ordering::Relaxed,
-                );
+                chunk[0].owner.store((sift_shm_host_my_procno() as u32).wrapping_add(1), Ordering::Relaxed);
                 *seq_ref = 1;
                 chunk_dps[nc2 as usize].store(dp, Ordering::Relaxed);
                 fence(Ordering::Release);
@@ -373,23 +332,11 @@ pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor
 }
 fn tid_table_view() -> Option<CTidTableView> {
     let mut tv = CTidTableView::default();
-    unsafe {
-        if sift_shm_host_tid_table_view(&raw mut tv) {
-            Some(tv)
-        } else {
-            None
-        }
-    }
+    unsafe { if sift_shm_host_tid_table_view(&raw mut tv) { Some(tv) } else { None } }
 }
 fn tid_idx_view() -> Option<CTidIdxView> {
     let mut iv = CTidIdxView::default();
-    unsafe {
-        if sift_shm_host_tid_idx_view(&raw mut iv) {
-            Some(iv)
-        } else {
-            None
-        }
-    }
+    unsafe { if sift_shm_host_tid_idx_view(&raw mut iv) { Some(iv) } else { None } }
 }
 fn tid_clear_overflow_locked(iv: Option<&CTidIdxView>, slot: usize) {
     if let Some(idx) = iv {
@@ -442,9 +389,7 @@ pub unsafe fn sift_shm_tid_lease_acquire(locator: *const RelFileLocator, seq: *m
         for i in 0..SIFT_TID_PER_SHARD {
             let at = base + ((off + i) & (SIFT_TID_PER_SHARD - 1));
             let owner = leases[at].owner.load(Ordering::Relaxed);
-            if (owner == 0 || slot_is_idle(owner))
-                && lease_claim(&tv, iv.as_ref(), at, owner, loc_ref, 0, seq_ref)
-            {
+            if (owner == 0 || slot_is_idle(owner)) && lease_claim(&tv, iv.as_ref(), at, owner, loc_ref, 0, seq_ref) {
                 return at as i32;
             }
         }
@@ -460,9 +405,7 @@ pub unsafe fn sift_shm_tid_lease_acquire(locator: *const RelFileLocator, seq: *m
             let owner = leases[at].owner.load(Ordering::Relaxed);
             let in_home = (at / SIFT_TID_PER_SHARD) == sh;
             let tag = if in_home { 0 } else { (sh + 1) as u32 };
-            if (owner == 0 || slot_is_idle(owner))
-                && lease_claim(&tv, iv.as_ref(), at, owner, loc_ref, tag, seq_ref)
-            {
+            if (owner == 0 || slot_is_idle(owner)) && lease_claim(&tv, iv.as_ref(), at, owner, loc_ref, tag, seq_ref) {
                 if in_home && let Some(ref idx) = iv {
                     opt_slice(idx.overflow, SIFT_TID_SHARDS)[sh].fetch_sub(1, Ordering::Relaxed);
                 }
@@ -514,9 +457,7 @@ pub(crate) fn sift_shm_tid_lease_wake(slot: i32, seq: u64) -> bool {
         }
         let active = (sift_shm_host_my_procno() as u32).wrapping_add(1);
         let idle = active | SIFT_TID_LEASE_IDLE;
-        l.owner
-            .compare_exchange(idle, active, Ordering::AcqRel, Ordering::Relaxed)
-            .is_ok()
+        l.owner.compare_exchange(idle, active, Ordering::AcqRel, Ordering::Relaxed).is_ok()
     }
 }
 pub fn sift_shm_tid_lease_release(slot: i32, seq: u64) {
@@ -531,22 +472,8 @@ pub fn sift_shm_tid_lease_release(slot: i32, seq: u64) {
         }
         let active = (sift_shm_host_my_procno() as u32).wrapping_add(1);
         let idle = active | SIFT_TID_LEASE_IDLE;
-        if l.owner
-            .compare_exchange(
-                active,
-                SIFT_TID_LEASE_CLAIMING,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            )
-            .is_err()
-            && l.owner
-                .compare_exchange(
-                    idle,
-                    SIFT_TID_LEASE_CLAIMING,
-                    Ordering::AcqRel,
-                    Ordering::Relaxed,
-                )
-                .is_err()
+        if l.owner.compare_exchange(active, SIFT_TID_LEASE_CLAIMING, Ordering::AcqRel, Ordering::Relaxed).is_err()
+            && l.owner.compare_exchange(idle, SIFT_TID_LEASE_CLAIMING, Ordering::AcqRel, Ordering::Relaxed).is_err()
         {
             return;
         }
@@ -599,8 +526,7 @@ pub(crate) fn sift_shm_tid_unleased(locator: &RelFileLocator, delta: i32) -> boo
         };
         let Some(iv) = tid_idx_view() else {
             let b = (sift_shm_host_loc_hash(locator) as usize) % SIFT_SHM_TID_UNLEASED;
-            opt_slice(tv.unleased, SIFT_SHM_TID_UNLEASED)[b]
-                .fetch_add(delta as u32, Ordering::Relaxed);
+            opt_slice(tv.unleased, SIFT_SHM_TID_UNLEASED)[b].fetch_add(delta as u32, Ordering::Relaxed);
             return true;
         };
         sift_shm_host_lwlock_acq(iv.unleased_lock.cast(), true);
@@ -608,9 +534,7 @@ pub(crate) fn sift_shm_tid_unleased(locator: &RelFileLocator, delta: i32) -> boo
         let (found, p) = unleased_probe(entries, locator);
         if delta > 0 {
             let add = delta as u32;
-            if found
-                || (p < SIFT_UNLEASED_CAP && (*iv.unleased_used as usize) < SIFT_UNLEASED_CAP - 1)
-            {
+            if found || (p < SIFT_UNLEASED_CAP && (*iv.unleased_used as usize) < SIFT_UNLEASED_CAP - 1) {
                 if !found {
                     *iv.unleased_used += 1;
                 }
@@ -704,18 +628,15 @@ pub unsafe fn sift_rs_shm_tid_lease_floor(
         let unl_b = (sift_shm_host_loc_hash(locator) as usize) % SIFT_SHM_TID_UNLEASED;
         if iv.is_none()
             || opt_slice(tv.unleased, SIFT_SHM_TID_UNLEASED)[unl_b].load(Ordering::Relaxed) > 0
-            || iv
-                .as_ref()
-                .is_some_and(|idx| unleased_has_exact(idx, loc_ref))
+            || iv.as_ref().is_some_and(|idx| unleased_has_exact(idx, loc_ref))
         {
             fl = 0;
         }
         let target = *loc_ref;
         let sh = (sift_shm_host_loc_hash(locator) as usize) & (SIFT_TID_SHARDS - 1);
         let home = sh * SIFT_TID_PER_SHARD;
-        let spilled = iv.as_ref().is_none_or(|idx| {
-            opt_slice(idx.overflow, SIFT_TID_SHARDS)[sh].load(Ordering::Relaxed) != 0
-        });
+        let spilled =
+            iv.as_ref().is_none_or(|idx| opt_slice(idx.overflow, SIFT_TID_SHARDS)[sh].load(Ordering::Relaxed) != 0);
         let mut intr = false;
         for i in home..(home + SIFT_TID_PER_SHARD) {
             tid_floor_scan_slot(&tv, iv.as_ref(), i, target, &mut fl, &mut intr);
@@ -725,9 +646,7 @@ pub unsafe fn sift_rs_shm_tid_lease_floor(
             }
         }
         if spilled {
-            let home_shards = iv
-                .as_ref()
-                .map(|idx| opt_slice(idx.home_shard, SIFT_SHM_TID_LEASES));
+            let home_shards = iv.as_ref().map(|idx| opt_slice(idx.home_shard, SIFT_SHM_TID_LEASES));
             for i in 0..SIFT_SHM_TID_LEASES {
                 if (i / SIFT_TID_PER_SHARD) != sh
                     && home_shards.is_none_or(|hs| hs[i].load(Ordering::Relaxed) == (sh + 1) as u32)
@@ -745,9 +664,7 @@ pub unsafe fn sift_rs_shm_tid_lease_floor(
         {
             let last = SIFT_SHM_TID_LEASES - 1;
             if (last / SIFT_TID_PER_SHARD) != sh
-                && opt_slice(tv.lease, SIFT_SHM_TID_LEASES)[last]
-                    .owner
-                    .load(Ordering::Relaxed)
+                && opt_slice(tv.lease, SIFT_SHM_TID_LEASES)[last].owner.load(Ordering::Relaxed)
                     == SIFT_TID_LEASE_CLAIMING
             {
                 tid_floor_scan_slot(&tv, iv.as_ref(), last, target, &mut fl, &mut intr);
@@ -761,22 +678,13 @@ pub unsafe fn sift_rs_shm_tid_lease_floor(
         true
     }
 }
-pub unsafe fn sift_shm_tid_vm_changes(
-    locator: *const RelFileLocator,
-    stripe: u32,
-    record: bool,
-) -> u64 {
+pub unsafe fn sift_shm_tid_vm_changes(locator: *const RelFileLocator, stripe: u32, record: bool) -> u64 {
     unsafe {
         let Some(tv) = tid_table_view() else {
             return u64::MAX;
         };
-        let slot = (sift_shm_host_loc_hash(locator).wrapping_add(stripe) as usize)
-            % SIFT_SHM_MANIFEST_SLOTS;
+        let slot = (sift_shm_host_loc_hash(locator).wrapping_add(stripe) as usize) % SIFT_SHM_MANIFEST_SLOTS;
         let counter = &*tv.vm_changes.byte_add(slot * tv.vm_changes_stride);
-        if record {
-            counter.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
-        } else {
-            counter.load(Ordering::Relaxed)
-        }
+        if record { counter.fetch_add(1, Ordering::Relaxed).wrapping_add(1) } else { counter.load(Ordering::Relaxed) }
     }
 }

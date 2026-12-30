@@ -112,12 +112,8 @@ pub(super) unsafe fn try_append_copied_sec(
         let data = read_fn(index, part, tag, &mut len);
         if !data.is_null() && len > 0 {
             let idx = *nsecs as usize;
-            *secs.add(idx) = crate::shared::CSecInput {
-                tag,
-                data: data.cast(),
-                len,
-                ..crate::shared::CSecInput::default()
-            };
+            *secs.add(idx) =
+                crate::shared::CSecInput { tag, data: data.cast(), len, ..crate::shared::CSecInput::default() };
             *nsecs += 1;
         }
     }

@@ -4,16 +4,13 @@ use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_f2_derived::dir_codec::{
-    BatchTailMetaNeedArgs, TailExtent, batch_tail_meta_need, claim_worker_cap,
-    compute_tree_shape_levels, compute_unchanged_source_gens, fence_compare,
-    filter_retained_previous_gens, least_loaded_worker, next_tail_shrink_cut, part_hi_block,
-    plan_split_claims, take_tail_extents, v3_branch_bsearch,
+    BatchTailMetaNeedArgs, TailExtent, batch_tail_meta_need, claim_worker_cap, compute_tree_shape_levels,
+    compute_unchanged_source_gens, fence_compare, filter_retained_previous_gens, least_loaded_worker,
+    next_tail_shrink_cut, part_hi_block, plan_split_claims, take_tail_extents, v3_branch_bsearch,
 };
 use sift_f2_derived::record::DerivedRecord;
 pub use sift_f2_part::extlist::SiftExtent as SiftExtentC;
-use sift_f2_wire::epoch_wire::{
-    DerivedBranchEntry as WireBranchEntry, SiftDerivedEpoch as WireEpoch,
-};
+use sift_f2_wire::epoch_wire::{DerivedBranchEntry as WireBranchEntry, SiftDerivedEpoch as WireEpoch};
 use sift_host::SiftError;
 const _: () = assert!(size_of::<SiftExtentC>() == 8);
 #[repr(C)]
@@ -33,12 +30,7 @@ pub(crate) fn to_wire_branch(b: DerivedBranchEntry) -> WireBranchEntry {
     }
 }
 pub(crate) fn decode_c_record(rec: &SiftDerivedRecord) -> Result<DerivedRecord, SiftError> {
-    let bytes = unsafe {
-        opt_slice(
-            core::ptr::from_ref(rec).cast::<u8>(),
-            DerivedRecord::WIRE_SIZE,
-        )
-    };
+    let bytes = unsafe { opt_slice(core::ptr::from_ref(rec).cast::<u8>(), DerivedRecord::WIRE_SIZE) };
     DerivedRecord::decode(bytes)
 }
 pub(crate) unsafe fn sift_rs_derived_tree_shape_levels(
@@ -89,11 +81,7 @@ pub(crate) fn sift_rs_derived_fence_compare(
     *out_cmp = fence_compare(first_gen, first_gran, last_gen, last_end, src_gen, granule);
     Ok(())
 }
-pub(crate) fn sift_rs_derived_least_loaded(
-    loads: &[u64],
-
-    out_idx: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_derived_least_loaded(loads: &[u64], out_idx: &mut c_int) -> Result<(), sift_host::SiftError> {
     let (sl, o) = (loads, &mut *out_idx);
     *o = least_loaded_worker(sl) as i32;
     Ok(())
@@ -120,11 +108,7 @@ pub(crate) fn sift_rs_derived_plan_split_claims(
     let planned = plan_split_claims(ng, load_sl, cap, split_remaining);
     let n = planned.len().min(claim_sl.len());
     for (dst, src) in claim_sl[..n].iter_mut().zip(planned.iter()) {
-        *dst = SiftSplitClaimC {
-            owner: src.owner as i32,
-            first: src.first,
-            end: src.end,
-        };
+        *dst = SiftSplitClaimC { owner: src.owner as i32, first: src.first, end: src.end };
     }
     *on = n as i32;
     Ok(())
@@ -139,24 +123,14 @@ pub(crate) fn sift_rs_derived_tail_take_extents(
 
     pnto: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let (to_sl, at_ref, used_ref, out_sl, pnto_ref) =
-        (to, &mut *to_at, &mut *to_used, out, &mut *pnto);
-    let safe_to: Vec<TailExtent> = to_sl
-        .iter()
-        .map(|e| TailExtent {
-            start: e.start,
-            nblocks: e.nblocks,
-        })
-        .collect();
+    let (to_sl, at_ref, used_ref, out_sl, pnto_ref) = (to, &mut *to_at, &mut *to_used, out, &mut *pnto);
+    let safe_to: Vec<TailExtent> = to_sl.iter().map(|e| TailExtent { start: e.start, nblocks: e.nblocks }).collect();
     let mut at = (*at_ref).max(0) as usize;
     let taken = take_tail_extents(&safe_to, &mut at, used_ref, want);
     *at_ref = at as i32;
     let n = taken.len().min(out_sl.len());
     for (dst, src) in out_sl[..n].iter_mut().zip(taken.iter()) {
-        *dst = SiftExtentC {
-            start: src.start,
-            nblocks: src.nblocks,
-        };
+        *dst = SiftExtentC { start: src.start, nblocks: src.nblocks };
     }
     *pnto_ref = n as i32;
     Ok(())
@@ -228,8 +202,7 @@ pub(crate) fn sift_rs_derived_unchanged_sources(
     out_gens: &mut [u64],
     out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (prev_c, fresh_c, cd_sl, out_sl, on) =
-        (previous, fresh, cd_part_ids, out_gens, &mut *out_n);
+    let (prev_c, fresh_c, cd_sl, out_sl, on) = (previous, fresh, cd_part_ids, out_gens, &mut *out_n);
     let to_wire = |e: &SiftDerivedEpoch| WireEpoch {
         src_gen: e.src_gen,
         dv_gen: e.dv_gen,
@@ -257,13 +230,7 @@ pub(crate) fn sift_rs_derived_filter_retained(
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let _np = nprev.max(0) as usize;
-    let (cur, prev, ret, out, on) = (
-        current_gens,
-        previous_gens,
-        retain_gens,
-        out_indices,
-        &mut *out_n,
-    );
+    let (cur, prev, ret, out, on) = (current_gens, previous_gens, retain_gens, out_indices, &mut *out_n);
     let kept = filter_retained_previous_gens(cur, prev, ret, synthetic_base);
     let n = kept.len().min(out.len());
     for (dst, &idx) in out[..n].iter_mut().zip(kept.iter()) {

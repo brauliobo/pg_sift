@@ -1,7 +1,5 @@
 use crate::analyze_api::sift_analyze_doc;
-use crate::bm25::{
-    sift_mem_sort_kb, sift_quarantine_require, sift_vis_begin, sift_vis_end, sift_vis_fetch,
-};
+use crate::bm25::{sift_mem_sort_kb, sift_quarantine_require, sift_vis_begin, sift_vis_end, sift_vis_fetch};
 use crate::consts::SIFT_ANALYZER_KEYWORD;
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::CSiftIndexState;
@@ -15,13 +13,12 @@ use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, guarded_status, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BuildIndexInfo, CreateExecutorState,
-    CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FreeExecutorState, FreeTupleDesc,
-    GetActiveSnapshot, GetUserId, InitMaterializedSRF, MakeSingleTupleTableSlot, TIDOID,
-    TupleDescInitEntry, aclcheck_error, construct_array, cstring_to_text_with_len,
-    get_relkind_objtype, index_open, palloc, palloc0, pfree, pg_class_aclcheck,
-    sift_rel_must_exist, spi_connect_try, spi_execute_with_args_try, spi_finish_try, table_open,
-    table_slot_create, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot,
-    tuplesort_performsort, tuplesort_puttupleslot, tuplesort_set_bound, tuplestore_puttupleslot,
+    CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FreeExecutorState, FreeTupleDesc, GetActiveSnapshot,
+    GetUserId, InitMaterializedSRF, MakeSingleTupleTableSlot, TIDOID, TupleDescInitEntry, aclcheck_error,
+    construct_array, cstring_to_text_with_len, get_relkind_objtype, index_open, palloc, palloc0, pfree,
+    pg_class_aclcheck, sift_rel_must_exist, spi_connect_try, spi_execute_with_args_try, spi_finish_try, table_open,
+    table_slot_create, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort,
+    tuplesort_puttupleslot, tuplesort_set_bound, tuplestore_puttupleslot,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -77,22 +74,14 @@ fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
         let mut eb = SiftErrBuf::default();
         if !info.is_sift_am || info.relkind != b'i' {
             let rn = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(i));
-            let msg =
-                std::ffi::CString::new(format!("\"{rn}\" is not a sift index")).unwrap_or_default();
-            check_st(
-                bm25a_ereport_try(6, msg.as_ptr(), ptr::null(), ptr::null(), &mut eb),
-                &eb,
-            );
+            let msg = std::ffi::CString::new(format!("\"{rn}\" is not a sift index")).unwrap_or_default();
+            check_st(bm25a_ereport_try(6, msg.as_ptr(), ptr::null(), ptr::null(), &mut eb), &eb);
         }
         if !info.is_valid {
             let rn = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(i));
-            let msg =
-                std::ffi::CString::new(format!("index \"{rn}\" is not valid")).unwrap_or_default();
+            let msg = std::ffi::CString::new(format!("index \"{rn}\" is not valid")).unwrap_or_default();
             let hint = c"Wait for its CREATE INDEX CONCURRENTLY to finish, or REINDEX it.";
-            check_st(
-                bm25a_ereport_try(7, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb),
-                &eb,
-            );
+            check_st(bm25a_ereport_try(7, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb), &eb);
         }
         (i.cast(), info)
     }
@@ -113,50 +102,31 @@ pub(crate) unsafe fn facet_open_check_rs(
         if finfo.heap_relid != iinfo.heap_relid {
             let n1 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(idx.cast()));
             let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
-            let msg = std::ffi::CString::new(format!(
-                "indexes \"{n1}\" and \"{n2}\" are on different tables"
-            ))
-            .unwrap_or_default();
+            let msg = std::ffi::CString::new(format!("indexes \"{n1}\" and \"{n2}\" are on different tables"))
+                .unwrap_or_default();
             let hint = c"Create the keyword index on the table of the main index.";
-            check_st(
-                bm25a_ereport_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb),
-                &eb,
-            );
+            check_st(bm25a_ereport_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb), &eb);
         }
         if finfo.analyzer_kind != SIFT_ANALYZER_KEYWORD {
             let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
-            let msg = std::ffi::CString::new(format!("index \"{n2}\" is not a keyword index"))
-                .unwrap_or_default();
+            let msg = std::ffi::CString::new(format!("index \"{n2}\" is not a keyword index")).unwrap_or_default();
             let hint = c"Create it with WITH (analyzer = keyword).";
-            check_st(
-                bm25a_ereport_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb),
-                &eb,
-            );
+            check_st(bm25a_ereport_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), &mut eb), &eb);
         }
         if finfo.has_pred {
             let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
-            let msg = std::ffi::CString::new(format!("index \"{n2}\" is a partial index"))
-                .unwrap_or_default();
+            let msg = std::ffi::CString::new(format!("index \"{n2}\" is a partial index")).unwrap_or_default();
             let det = c"Rows outside its predicate would be counted as having no value.";
             let hint = c"Create the keyword index without a predicate and filter in the query.";
-            check_st(
-                bm25a_ereport_try(1, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), &mut eb),
-                &eb,
-            );
+            check_st(bm25a_ereport_try(1, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), &mut eb), &eb);
         }
         if pg_class_aclcheck(hinfo.relid, GetUserId(), ACL_SELECT) != 0 {
-            aclcheck_error(
-                1,
-                get_relkind_objtype(hinfo.relkind as c_char),
-                bm25a_rel_name(h),
-            );
+            aclcheck_error(1, get_relkind_objtype(hinfo.relkind as c_char), bm25a_rel_name(h));
         }
         (idx.cast(), fidx, h)
     })
 }
-pub(crate) unsafe fn facet_srf_init_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn facet_srf_init_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe { guarded_call(|| InitMaterializedSRF(fcinfo, 0)) }
 }
 pub(crate) unsafe fn facet_rls_spi_rs(
@@ -177,10 +147,7 @@ pub(crate) unsafe fn facet_rls_spi_rs(
             let ts = palloc(n.max(1) * 6).cast::<u16>();
             let es_sl = sift_pg_base::guard::opt_slice_mut(es, n);
             let ts_sl = sift_pg_base::guard::opt_slice_mut(ts, n * 3);
-            for (i, &v) in sift_pg_base::guard::opt_slice(versions, n)
-                .iter()
-                .enumerate()
-            {
+            for (i, &v) in sift_pg_base::guard::opt_slice(versions, n).iter().enumerate() {
                 let blk = (v >> 16) as u32;
                 let off = (v & 0xFFFF) as u16;
                 let base = i * 3;
@@ -203,8 +170,7 @@ pub(crate) unsafe fn facet_rls_spi_rs(
                     &eb,
                 );
             }
-            if spi_execute_with_args_try(query, 1, &mut at, &mut arg, ptr::null(), true, 0)
-                .unwrap_or(-1)
+            if spi_execute_with_args_try(query, 1, &mut at, &mut arg, ptr::null(), true, 0).unwrap_or(-1)
                 != SPI_OK_SELECT
             {
                 check_st(
@@ -265,14 +231,7 @@ pub(crate) unsafe fn facet_fwd_open_rs(
             let vis = requests::FacetRecheck::run_checked(|r| r.action = 4).index;
             sift_vis_begin(vis.cast(), heap, GetActiveSnapshot(), ptr::null_mut(), 0);
             let fw = palloc0(core::mem::size_of::<RsFctFwd>()).cast::<RsFctFwd>();
-            *fw = RsFctFwd {
-                heap,
-                findex,
-                estate: es,
-                fiinfo: ii.cast(),
-                slot: sl,
-                vis: vis.cast(),
-            };
+            *fw = RsFctFwd { heap, findex, estate: es, fiinfo: ii.cast(), slot: sl, vis: vis.cast() };
             *out_fwd = fw.cast();
         })
     }
@@ -297,13 +256,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                     r.action = 5;
                     r.heap = fw.estate.cast();
                 });
-                let doc = sift_bm25_slot_doc(
-                    fw.heap,
-                    fw.findex.cast(),
-                    fw.fiinfo.cast(),
-                    fw.slot,
-                    fw.estate,
-                );
+                let doc = sift_bm25_slot_doc(fw.heap, fw.findex.cast(), fw.fiinfo.cast(), fw.slot, fw.estate);
                 if !doc.is_null() {
                     let mut dp = ptr::null();
                     let mut dlen: c_int = 0;
@@ -312,11 +265,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                     let an = (&*fst).analyzer;
                     if sift_analyze_doc(an.cast(), dp, dlen, &mut ts, &mut dl) > 0 {
                         let t0 = &*ts;
-                        sift_pg_base::guard::copy_opt(
-                            t0.term.cast::<u8>(),
-                            term_buf,
-                            t0.len as usize,
-                        );
+                        sift_pg_base::guard::copy_opt(t0.term.cast::<u8>(), term_buf, t0.len as usize);
                         *term_len_out = c_int::from(t0.len);
                     }
                 }
@@ -369,17 +318,7 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                 });
                 let (mut col, mut sop, mut coll, mut nf) = (1i16, BYTEA_LESS_OP, 0u32, false);
                 bs.desc = desc;
-                bs.sort = tuplesort_begin_heap(
-                    desc,
-                    1,
-                    &mut col,
-                    &mut sop,
-                    &mut coll,
-                    &mut nf,
-                    kb,
-                    ptr::null_mut(),
-                    0,
-                );
+                bs.sort = tuplesort_begin_heap(desc, 1, &mut col, &mut sop, &mut coll, &mut nf, kb, ptr::null_mut(), 0);
                 bs.put = MakeSingleTupleTableSlot(desc, a.ops.cast());
                 *state_slot = bs_ptr.cast();
             } else if op == 1 {
@@ -402,16 +341,7 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                 facet_sort_note_mem(bs.sort, 0);
             } else if op == 3 {
                 let bs = &*(*state_slot).cast::<RsFctBufSort>();
-                facet_sort_next_rs(
-                    bs.sort,
-                    bs.got,
-                    out_cap,
-                    out_buf,
-                    false,
-                    ok_out,
-                    out_len,
-                    ptr::null_mut(),
-                );
+                facet_sort_next_rs(bs.sort, bs.got, out_cap, out_buf, false, ok_out, out_len, ptr::null_mut());
             } else if op == 4 && !(*state_slot).is_null() {
                 let bs_ptr = (*state_slot).cast::<RsFctBufSort>();
                 let bs = &*bs_ptr;
@@ -465,15 +395,8 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                     r.action = 6;
                     r.descriptor = rsinfo.cast();
                 });
-                let (desc, ops_v, ops_m, op0, text_lt, c_coll, allow_bnd) = (
-                    a.ops,
-                    a.slot,
-                    a.sort,
-                    a.value as u32,
-                    a.size as u32,
-                    a.oid as u32,
-                    a.column as c_int,
-                );
+                let (desc, ops_v, ops_m, op0, text_lt, c_coll, allow_bnd) =
+                    (a.ops, a.slot, a.sort, a.value as u32, a.size as u32, a.oid as u32, a.column as c_int);
                 let mut cols = [2i16, 1i16];
                 let mut ops = [op0, text_lt];
                 let mut colls = [0u32, c_coll];
@@ -499,11 +422,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 *state_slot = rd_ptr.cast();
             } else if op == 1 {
                 let rd = &*(*state_slot).cast::<RsFctRedSort>();
-                let t = if term.is_null() {
-                    ptr::null_mut()
-                } else {
-                    cstring_to_text_with_len(term.cast(), term_len)
-                };
+                let t = if term.is_null() { ptr::null_mut() } else { cstring_to_text_with_len(term.cast(), term_len) };
                 let mut a = requests::FacetSort::run_checked(|r| {
                     r.action = 2;
                     r.column = count;
@@ -523,9 +442,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 facet_sort_note_mem(rd.sort, if partial { 1 } else { 2 });
             } else if op == 3 {
                 let rd = &*(*state_slot).cast::<RsFctRedSort>();
-                facet_sort_next_rs(
-                    rd.sort, rd.got, out_cap, out_buf, true, ok_out, out_len, out_count,
-                );
+                facet_sort_next_rs(rd.sort, rd.got, out_cap, out_buf, true, ok_out, out_len, out_count);
             } else if op == 4 || op == 5 {
                 let rd_ptr = (*state_slot).cast::<RsFctRedSort>();
                 let rd = &*rd_ptr;
@@ -538,8 +455,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                     .data;
                     let mut eb = SiftErrBuf::default();
                     let mut i = 0i64;
-                    while (lim < 0 || i < lim)
-                        && tuplesort_gettupleslot(rd.sort, true, false, rd.got, ptr::null_mut())
+                    while (lim < 0 || i < lim) && tuplesort_gettupleslot(rd.sort, true, false, rd.got, ptr::null_mut())
                     {
                         check_st(bm25a_check_interrupts_try(&mut eb), &eb);
                         tuplestore_puttupleslot(set_res.cast(), rd.got);

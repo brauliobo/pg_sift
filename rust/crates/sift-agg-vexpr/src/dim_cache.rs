@@ -77,12 +77,7 @@ impl DimCacheRegistry {
     }
 
     #[inline]
-    pub fn expr_changed(
-        &self,
-        ent_expr_epoch: u64,
-        ent_type_epoch: u64,
-        type_sensitive: bool,
-    ) -> bool {
+    pub fn expr_changed(&self, ent_expr_epoch: u64, ent_type_epoch: u64, type_sensitive: bool) -> bool {
         ent_expr_epoch != self.expr_epoch || (type_sensitive && ent_type_epoch != self.type_epoch)
     }
 
@@ -102,10 +97,7 @@ impl DimCacheRegistry {
 
     /// Finds the first non-dead entry matching `key`.
     pub fn find_live(&self, key: &str) -> Option<usize> {
-        self.entries
-            .iter()
-            .find(|e| !e.dead && e.key == key)
-            .map(|e| e.ent_ptr)
+        self.entries.iter().find(|e| !e.dead && e.key == key).map(|e| e.ent_ptr)
     }
 
     /// Marks matching live entries dead; returns `(ent_ptr, cx_ptr)` for those with 0 pins to drop immediately,
@@ -165,22 +157,12 @@ impl DimCacheRegistry {
 
     /// Returns the oldest `used` timestamp among unpinned entries, or `u64::MAX`.
     pub fn oldest_unpinned_used(&self) -> u64 {
-        self.entries
-            .iter()
-            .filter(|e| e.pins == 0)
-            .map(|e| e.used)
-            .min()
-            .unwrap_or(u64::MAX)
+        self.entries.iter().filter(|e| e.pins == 0).map(|e| e.used).min().unwrap_or(u64::MAX)
     }
 
     /// Evicts the oldest unpinned entry and returns its `cx_ptr` to delete.
     pub fn evict_oldest_unpinned(&mut self) -> Option<usize> {
-        let (pos, _) = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.pins == 0)
-            .min_by_key(|(_, e)| e.used)?;
+        let (pos, _) = self.entries.iter().enumerate().filter(|(_, e)| e.pins == 0).min_by_key(|(_, e)| e.used)?;
         Some(self.entries.remove(pos).cx_ptr)
     }
 
@@ -334,11 +316,7 @@ pub(crate) fn collect_bitmap_plan<H: DimPlanHost>(
             Ok(DimCacheRefuse::Ok)
         }
         BMAP_KIND_AND | BMAP_KIND_OR => {
-            id.push_str(if snap.kind == BMAP_KIND_AND {
-                "|band"
-            } else {
-                "|bor"
-            });
+            id.push_str(if snap.kind == BMAP_KIND_AND { "|band" } else { "|bor" });
             for child in snap.children {
                 let r = collect_bitmap_plan(h, child, id, type_sensitive)?;
                 if r != DimCacheRefuse::Ok {
@@ -377,11 +355,7 @@ pub fn collect_plan<H: DimPlanHost>(
         return Ok(DimCacheRefuse::UnstableExpr);
     }
     *type_sensitive |= snap.type_sensitive;
-    let _ = write!(
-        id,
-        "|n:{}:{}:{}",
-        snap.node_tag, snap.qual_str, snap.tlist_str
-    );
+    let _ = write!(id, "|n:{}:{}:{}", snap.node_tag, snap.qual_str, snap.tlist_str);
 
     match snap.kind {
         PLAN_KIND_SCAN => {
@@ -391,9 +365,7 @@ pub fn collect_plan<H: DimPlanHost>(
             let _ = write!(id, "|s:{}:{}:{}", snap.relid, snap.indexid, snap.extra_str);
             h.add_stamp(snap.heap_ptr)
         }
-        PLAN_KIND_UNARY_OUTER | PLAN_KIND_SUBQUERY_SCAN => {
-            collect_plan(h, snap.child0, id, type_sensitive)
-        }
+        PLAN_KIND_UNARY_OUTER | PLAN_KIND_SUBQUERY_SCAN => collect_plan(h, snap.child0, id, type_sensitive),
         PLAN_KIND_BITMAP_HEAP => {
             if !check_extra_sensitive(&snap, type_sensitive) {
                 return Ok(DimCacheRefuse::UnstableExpr);

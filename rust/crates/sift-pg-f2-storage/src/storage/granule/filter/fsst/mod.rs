@@ -6,11 +6,7 @@ pub use self::eval::{
 use super::*;
 use core::ffi::c_void;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-fn fsst_needle_make(
-    t: *const crate::codec::SiftFsst,
-    p: &CColPred,
-    j: usize,
-) -> Result<CFsstNeedle, SiftError> {
+fn fsst_needle_make(t: *const crate::codec::SiftFsst, p: &CColPred, j: usize) -> Result<CFsstNeedle, SiftError> {
     unsafe {
         let v = &*p.vals.add(j);
         let needle = core::ptr::with_exposed_provenance::<c_char>(v.v_bits as usize);
@@ -33,15 +29,11 @@ fn fsst_hash(s: &[u8]) -> u32 {
     }
     h
 }
-pub(crate) fn fsst_pred_prepare_impl(
-    fsst: *const c_void,
-    p: &CColPred,
-) -> Result<*mut CFsstPredCache, SiftError> {
+pub(crate) fn fsst_pred_prepare_impl(fsst: *const c_void, p: &CColPred) -> Result<*mut CFsstPredCache, SiftError> {
     unsafe {
         let set = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let n = if set { p.nvals } else { 1 };
-        let (fc_ptr, needles) =
-            super::scope_alloc_pair::<CFsstPredCache, CFsstNeedle>(n.max(1) as usize)?;
+        let (fc_ptr, needles) = super::scope_alloc_pair::<CFsstPredCache, CFsstNeedle>(n.max(1) as usize)?;
         let fc = &mut *fc_ptr;
         fc.fsst = fsst;
         fc.n = n;
@@ -85,24 +77,14 @@ pub(crate) fn fsst_pred_prepare_impl(
             fc.ht = ht;
             fc.ht_mask = cap - 1;
             let table = opt_slice_mut(ht, cap as usize);
-            for (j, &nd) in sift_pg_base::guard::opt_slice(needles, n.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
-                let slice = if nd.elen == 0 {
-                    &[]
-                } else {
-                    sift_pg_base::guard::opt_slice(nd.enc, nd.elen as usize)
-                };
+            for (j, &nd) in sift_pg_base::guard::opt_slice(needles, n.max(0) as usize).iter().enumerate() {
+                let slice = if nd.elen == 0 { &[] } else { sift_pg_base::guard::opt_slice(nd.enc, nd.elen as usize) };
                 let h = fsst_hash(slice);
                 let mut at = h & fc.ht_mask;
                 while table[at as usize].idx != 0 {
                     at = (at + 1) & fc.ht_mask;
                 }
-                table[at as usize] = CFsstHashSlot {
-                    hash: h,
-                    idx: (j as u32) + 1,
-                };
+                table[at as usize] = CFsstHashSlot { hash: h, idx: (j as u32) + 1 };
             }
         }
         Ok(fc_ptr)
@@ -136,11 +118,7 @@ fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
             if slot.hash == h {
                 let nd = opt_slice(fc.needles, fc.n as usize)[slot.idx as usize - 1];
                 if nd.elen as usize == s.len() {
-                    let ns = if nd.elen == 0 {
-                        &[]
-                    } else {
-                        sift_pg_base::guard::opt_slice(nd.enc, nd.elen as usize)
-                    };
+                    let ns = if nd.elen == 0 { &[] } else { sift_pg_base::guard::opt_slice(nd.enc, nd.elen as usize) };
                     if ns == s {
                         return true;
                     }
@@ -175,16 +153,8 @@ fn fsst_rows(
 ) -> bool {
     unsafe {
         let mut any = false;
-        let enc_s = if elen == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(enc, elen as usize)
-        };
-        let tail_s = if tail_len == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(tail, tail_len as usize)
-        };
+        let enc_s = if elen == 0 { &[] } else { sift_pg_base::guard::opt_slice(enc, elen as usize) };
+        let tail_s = if tail_len == 0 { &[] } else { sift_pg_base::guard::opt_slice(tail, tail_len as usize) };
         let nw = (nn as usize).div_ceil(64);
         let dense = opt_slice_mut(dense, nw);
         for (w, &word) in opt_slice(probe, nw).iter().enumerate() {
@@ -204,15 +174,9 @@ fn fsst_rows(
                     let mut out = [0u8; 8 * 2 * 8 + SIFT_FSST_SLACK as usize + 16];
                     let rem = (cl as u32) - elen;
                     let take = rem.min(2 * tail_len);
-                    let mut got =
-                        sift_fsst_decode(f.t.cast(), s.add(elen as usize), take, out.as_mut_ptr());
+                    let mut got = sift_fsst_decode(f.t.cast(), s.add(elen as usize), take, out.as_mut_ptr());
                     if got == u32::MAX && take < rem {
-                        got = sift_fsst_decode(
-                            f.t.cast(),
-                            s.add(elen as usize),
-                            take + 1,
-                            out.as_mut_ptr(),
-                        );
+                        got = sift_fsst_decode(f.t.cast(), s.add(elen as usize), take + 1, out.as_mut_ptr());
                     }
                     if got == u32::MAX || got < tail_len || &out[..tail_len as usize] != tail_s {
                         continue;
@@ -238,11 +202,7 @@ fn fsst_each_dense(
     } else {
         None
     };
-    let nvals = if p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32) {
-        p.nvals
-    } else {
-        1
-    };
+    let nvals = if p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32) { p.nvals } else { 1 };
     let mut any = false;
     let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
     let lens_rs = unsafe { sift_cc_rs_handle(f.lens) };
@@ -253,18 +213,8 @@ fn fsst_each_dense(
             } else {
                 (fsst_needle_make(f.t.cast(), p, j)?, true)
             };
-            let hi = if p.op == (SIFT_COL_CMP_PREFIX as i32) {
-                i64::MAX
-            } else {
-                nd.elen as i64
-            };
-            let st = sift_rs_cc_filter_live(
-                lens_rs,
-                nd.elen as i64,
-                hi,
-                ptr::null(),
-                probe.as_mut_ptr(),
-            );
+            let hi = if p.op == (SIFT_COL_CMP_PREFIX as i32) { i64::MAX } else { nd.elen as i64 };
+            let st = sift_rs_cc_filter_live(lens_rs, nd.elen as i64, hi, ptr::null(), probe.as_mut_ptr());
             if let Err(error) = st {
                 if owned {
                     scope_free(nd.enc);
@@ -281,20 +231,9 @@ fn fsst_each_dense(
                     return Err(error);
                 }
                 let v = &*p.vals.add(j);
-                let tail = (core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize))
-                    .add(nd.raw as usize);
+                let tail = (core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize)).add(nd.raw as usize);
                 let tail_len = v.len - nd.raw;
-                any |= fsst_rows(
-                    f,
-                    nd.enc,
-                    nd.elen,
-                    hi,
-                    nn,
-                    probe.as_ptr(),
-                    dense,
-                    tail,
-                    tail_len,
-                );
+                any |= fsst_rows(f, nd.enc, nd.elen, hi, nn, probe.as_ptr(), dense, tail, tail_len);
             }
             if owned {
                 scope_free(nd.enc);
@@ -322,13 +261,7 @@ fn fsst_set_dense(
         let lens_rs = sift_cc_rs_handle(f.lens);
         let res: Result<bool, SiftError> = (|| {
             {
-                sift_rs_cc_filter_live(
-                    lens_rs,
-                    fc.min_elen as i64,
-                    fc.max_elen as i64,
-                    ptr::null(),
-                    probe.as_mut_ptr(),
-                )
+                sift_rs_cc_filter_live(lens_rs, fc.min_elen as i64, fc.max_elen as i64, ptr::null(), probe.as_mut_ptr())
             }?;
             dense_and(probe.as_mut_ptr(), dense_live, nn);
             let mut any = false;
@@ -342,21 +275,14 @@ fn fsst_set_dense(
                         let k = ((w as u32) << 6) + bits.trailing_zeros();
                         bits &= bits - 1;
                         let el = (*f.clen.add(k as usize)) as u32;
-                        let len_ok = if el < 64 {
-                            ((fc.len_mask >> el) & 1) != 0
-                        } else {
-                            fc.has_long
-                        };
+                        let len_ok = if el < 64 { ((fc.len_mask >> el) & 1) != 0 } else { fc.has_long };
                         if !len_ok {
                             continue;
                         }
                         let s = if el == 0 {
                             &[]
                         } else {
-                            sift_pg_base::guard::opt_slice(
-                                f.coded.add(*f.off.add(k as usize) as usize),
-                                el as usize,
-                            )
+                            sift_pg_base::guard::opt_slice(f.coded.add(*f.off.add(k as usize) as usize), el as usize)
                         };
                         if fsst_set_contains(fc, s) {
                             dense[w] |= 1u64 << (k & 63);
@@ -373,36 +299,22 @@ fn fsst_set_dense(
         res
     }
 }
-fn fsst_dense(
-    cp: &CCfiltPred,
-    c: &CChunk,
-    dense_live: *const u64,
-    dense: *mut u64,
-) -> Result<c_int, SiftError> {
+fn fsst_dense(cp: &CCfiltPred, c: &CChunk, dense_live: *const u64, dense: *mut u64) -> Result<c_int, SiftError> {
     unsafe {
         let p = &*cp.pred;
         if !matches!(
             p.op as u32,
-            SIFT_COL_CMP_EQ
-                | SIFT_COL_CMP_NE
-                | SIFT_COL_CMP_IN
-                | SIFT_COL_CMP_NOTIN
-                | SIFT_COL_CMP_PREFIX
+            SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN | SIFT_COL_CMP_PREFIX
         ) {
             return Ok(SIFT_CFILT_UNSUPPORTED);
         }
         let nn = c.nnonnull as u32;
         let invert = p.op == (SIFT_COL_CMP_NE as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
-        let set = (p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32))
-            && p.nvals > FSST_SET_MIN;
+        let set = (p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32)) && p.nvals > FSST_SET_MIN;
         let mut f = fsst_chunk_zeroed();
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_rs_fsst_chunk_open(c, &mut f, output, eb)
-        })?;
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| sift_rs_fsst_chunk_open(c, &mut f, output, eb))?;
         if !ok {
-            return Err(corrupt_err(
-                "sift: the symbol table of a string chunk is damaged",
-            ));
+            return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
         }
         sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS)
             .fill(sift_pg_base::zero::FromZeros::new_zeroed());
@@ -414,11 +326,7 @@ fn fsst_dense(
         sift_fsst_chunk_close(&mut f);
         let any = any?;
         if !any {
-            return Ok(if invert && nn > 0 {
-                SIFT_CFILT_ALL_TRUE
-            } else {
-                SIFT_CFILT_ALL_FALSE
-            });
+            return Ok(if invert && nn > 0 { SIFT_CFILT_ALL_TRUE } else { SIFT_CFILT_ALL_FALSE });
         }
         if invert {
             dense_invert(dense, nn);
@@ -430,8 +338,7 @@ fn validity_words(c: &CChunk, valid: *mut u64) {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(valid, nw)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        sift_pg_base::guard::opt_slice_mut(valid, nw).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_pg_base::guard::copy_opt(c.validity, valid.cast::<u8>(), (nrows as usize).div_ceil(8));
         if (nrows & 63) != 0 {
             opt_slice_mut(valid, nw)[nw - 1] &= (1u64 << (nrows & 63)) - 1;

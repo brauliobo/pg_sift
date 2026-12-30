@@ -13,9 +13,7 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_errctx_pop: |a0| unsafe { crate::sys::crt::errctx_extlock::sift_errctx_pop(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_errctx_push: |a0, a1| unsafe {
-        crate::sys::crt::errctx_extlock::sift_errctx_push(a0.cast(), a1)
-    },
+    sift_errctx_push: |a0, a1| unsafe { crate::sys::crt::errctx_extlock::sift_errctx_push(a0.cast(), a1) },
     #[cfg(feature = "host-pg")]
     sift_explain_begin: crate::sys::crt::explain_json::sift_explain_begin,
     #[cfg(feature = "host-pg")]
@@ -55,28 +53,19 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,
     #[cfg(feature = "host-pg")]
-    sift_mem_allocset_exact_create:
-        crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
+    sift_mem_allocset_exact_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
     #[cfg(feature = "host-pg")]
-    sift_mem_commit: |a0, a1, a2| unsafe {
-        crate::sys::crt::host::runtime_ext::sift_mem_commit(a0.cast(), a1, a2)
-    },
+    sift_mem_commit: |a0, a1, a2| unsafe { crate::sys::crt::host::runtime_ext::sift_mem_commit(a0.cast(), a1, a2) },
     #[cfg(feature = "host-pg")]
     sift_shm_register_before_exit: crate::sys::crt::host::shm_budget::sift_shm_register_before_exit,
     #[cfg(feature = "host-pg")]
     sift_struct_epoch_hold: crate::sys::crt::host::shm::sift_struct_epoch_hold,
     #[cfg(feature = "host-pg")]
-    sift_store_ops_for_oid: |a0, a1| unsafe {
-        crate::sys::crt::host::store::sift_store_ops_for_oid(a0, a1).cast()
-    },
+    sift_store_ops_for_oid: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_ops_for_oid(a0, a1).cast() },
     #[cfg(feature = "host-pg")]
-    sift_store_ops_require: |a0, a1| unsafe {
-        crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast()
-    },
+    sift_store_ops_require: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast() },
     #[cfg(feature = "host-pg")]
-    sift_store_order_ops: |a0, a1| unsafe {
-        crate::sys::crt::host::store::sift_store_order_ops(a0, a1).cast()
-    },
+    sift_store_order_ops: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_order_ops(a0, a1).cast() },
     #[cfg(feature = "host-pg")]
     sift_mem_budget_bytes: crate::sys::crt::memtrack::sift_mem_budget_bytes,
     #[cfg(feature = "host-pg")]
@@ -90,9 +79,7 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_mem_used: |a0| unsafe { crate::sys::crt::memtrack::sift_mem_used(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_progress_finish: |a0| unsafe {
-        crate::sys::crt::progress_ops::sift_progress_finish(a0.cast()).cast()
-    },
+    sift_progress_finish: |a0| unsafe { crate::sys::crt::progress_ops::sift_progress_finish(a0.cast()).cast() },
     #[cfg(feature = "host-pg")]
     sift_progress_value: crate::sys::crt::progress_ops::sift_progress_value,
     #[cfg(feature = "host-pg")]

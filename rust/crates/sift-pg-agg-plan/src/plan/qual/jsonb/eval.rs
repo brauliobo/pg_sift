@@ -8,11 +8,7 @@ use sift_abi::{PgList, PgNode};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[inline]
 fn pg_nonempty_slice(items: &[u64]) -> Result<u64, SiftError> {
-    if items.is_empty() {
-        Ok(0)
-    } else {
-        pg_node_list(items, false)
-    }
+    if items.is_empty() { Ok(0) } else { pg_node_list(items, false) }
 }
 pub fn keys_to_pg_list(keys: &[Vec<u8>]) -> Result<u64, SiftError> {
     let mut nodes = Vec::with_capacity(keys.len());
@@ -25,11 +21,8 @@ impl JqVarsHost for S1JqHost<'_> {
     fn mut_info(&mut self, n: JqNodeId) -> Result<JqMutNodeInfo, SiftError> {
         let tag = pg_fields::tag(n.0 as *const _);
         let is_booltest = tag == TAG_BOOLTEST;
-        let not_arg = if is_booltest {
-            ptr::null_mut::<PgNode>()
-        } else {
-            (jsonb::is_not(crate::pg::node_ptr(n.0))?).cast()
-        };
+        let not_arg =
+            if is_booltest { ptr::null_mut::<PgNode>() } else { (jsonb::is_not(crate::pg::node_ptr(n.0))?).cast() };
         let (bt_type, child0) = if is_booltest {
             let bt = ast::booleantest_arg_fields(crate::pg::node_ptr(n.0))?;
             (bt.0 as u8, bt.1)
@@ -37,8 +30,7 @@ impl JqVarsHost for S1JqHost<'_> {
             (0, (not_arg) as usize as u64)
         };
         let is_truth_container = tag == TAG_LIST
-            || (tag == TAG_BOOLEXPR
-                && matches!(native_ast::bool_kind(n.0 as *const _), AND_EXPR | OR_EXPR));
+            || (tag == TAG_BOOLEXPR && matches!(native_ast::bool_kind(n.0 as *const _), AND_EXPR | OR_EXPR));
         Ok(JqMutNodeInfo {
             is_booltest,
             bt_type,
@@ -56,41 +48,25 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(Some((col_input_attno(&col), col.typid)))
     }
     fn member_vatt(&mut self, n: JqNodeId) -> Result<Option<(i32, u32)>, SiftError> {
-        let vs = self
-            .vs
-            .as_ref()
-            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
+        let vs = self.vs.as_ref().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let mv = jsonb::jsonb_u2p(vs.member_fn, vs.member_arg, crate::pg::node_ptr(n.0))?;
         let va = mv.0 as i64 as i32;
         Ok((va != 0).then_some((va, mv.1 as u32)))
     }
     fn has_unguarded_member(&mut self, id: i32) -> Result<bool, SiftError> {
-        let vs = self
-            .vs
-            .as_ref()
-            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
+        let vs = self.vs.as_ref().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         Ok(ast::member(vs.unguarded_members, i64::from(id))? != 0)
     }
     fn mark_unguarded_member(&mut self, id: i32) -> Result<(), SiftError> {
-        let vs = self
-            .vs
-            .as_mut()
-            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
+        let vs = self.vs.as_mut().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         vs.unguarded_members =
-            (ast::bms_add_member(crate::pg::node_ptr(vs.unguarded_members), i64::from(id))?)
-                as usize as u64;
+            (ast::bms_add_member(crate::pg::node_ptr(vs.unguarded_members), i64::from(id))?) as usize as u64;
         Ok(())
     }
     fn make_var(&mut self, vatt: i32, typid: u32, orig: JqNodeId) -> Result<JqNodeId, SiftError> {
         let relid = jsonb::features(self.rel)?.0 & 0xffff_ffff;
         let coll = native_ast::collation(orig.0 as *const _)?;
-        Ok(JqNodeId(ast::make_var(
-            relid,
-            u64::from(typid),
-            coll,
-            i64::from(vatt),
-            -1,
-        )?))
+        Ok(JqNodeId(ast::make_var(relid, u64::from(typid), coll, i64::from(vatt), -1)?))
     }
     fn unhandled_map_cast(&mut self, n: JqNodeId) -> Result<bool, SiftError> {
         let arg = jsonb::jsonb_list_ptr(crate::pg::node_ptr(n.0))?;
@@ -127,18 +103,11 @@ impl JqVarsHost for S1JqHost<'_> {
         use_member: bool,
         empty: bool,
     ) -> Result<(JqNodeId, bool, bool), SiftError> {
-        let vs = self
-            .vs
-            .as_ref()
-            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
+        let vs = self.vs.as_ref().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let ri = jsonb::features(self.rel)?;
         let relid = ri.0 & 0xffff_ffff;
         let pres = if empty {
-            if !use_member
-                && ((ri.0 >> 32) & 1) == 0
-                && (ri.2 & 1) != 0
-                && doc_of(self.rel, doc.0)?.is_some()
-            {
+            if !use_member && ((ri.0 >> 32) & 1) == 0 && (ri.2 & 1) != 0 && doc_of(self.rel, doc.0)?.is_some() {
                 pg_make_const(BOOLOID, u64::from(kind == 2), -1, 1, false, true, 0, false)?
             } else {
                 0
@@ -157,11 +126,7 @@ impl JqVarsHost for S1JqHost<'_> {
                     DEFAULT_COLLATION_OID,
                     false,
                 )?);
-                let f = ast::make_function(
-                    u64::from(F_JSONB_EXISTS),
-                    u64::from(BOOLOID),
-                    ast::list2(doc.0, kc)?,
-                )?;
+                let f = ast::make_function(u64::from(F_JSONB_EXISTS), u64::from(BOOLOID), ast::list2(doc.0, kc)?)?;
                 let (va, ty) = if use_member {
                     let mv = jsonb::jsonb_u2p(vs.member_fn, vs.member_arg, crate::pg::node_ptr(f))?;
                     (mv.0 as i64 as i32, mv.1 as u32)
@@ -173,13 +138,7 @@ impl JqVarsHost for S1JqHost<'_> {
                     ok = false;
                     break;
                 }
-                tests.push(ast::make_var(
-                    relid,
-                    u64::from(BOOLOID),
-                    0,
-                    i64::from(va),
-                    -1,
-                )?);
+                tests.push(ast::make_var(relid, u64::from(BOOLOID), 0, i64::from(va), -1)?);
             }
             if !ok || tests.is_empty() {
                 0
@@ -187,39 +146,24 @@ impl JqVarsHost for S1JqHost<'_> {
                 tests[0]
             } else {
                 let tl = crate::pg::u64_ptr::<PgList>(pg_node_list(&tests, false)?);
-                if kind == 1 {
-                    ast::make_or(tl.cast())?
-                } else {
-                    native_ast::explicit(tl.cast_const())?
-                }
+                if kind == 1 { ast::make_or(tl.cast())? } else { native_ast::explicit(tl.cast_const())? }
             }
         };
         let is_const = pres != 0 && pg_fields::tag(pres as *const _) == TAG_CONST;
         let const_true = is_const && (ast::const_value(crate::pg::node_ptr(pres))? & 0xff) != 0;
         Ok((JqNodeId(pres), is_const, const_true))
     }
-    fn build_presence_act(
-        &mut self,
-        act: u8,
-        pres: JqNodeId,
-        doc: JqNodeId,
-    ) -> Result<JqNodeId, SiftError> {
+    fn build_presence_act(&mut self, act: u8, pres: JqNodeId, doc: JqNodeId) -> Result<JqNodeId, SiftError> {
         let out = match act {
             1 => pres.0,
             2 | 3 => pg_make_const(BOOLOID, u64::from(act == 3), -1, 1, false, true, 0, false)?,
             4 | 5 => ast::make_boolean_test(
                 native_ast::copy(doc.0 as *const _)?,
-                if act == 4 {
-                    IS_NULL_TEST
-                } else {
-                    IS_NOT_NULL_TEST
-                },
+                if act == 4 { IS_NULL_TEST } else { IS_NOT_NULL_TEST },
             )?,
             6 => {
-                let nt = crate::pg::node_ptr(ast::make_boolean_test(
-                    native_ast::copy(doc.0 as *const _)?,
-                    IS_NULL_TEST,
-                )?);
+                let nt =
+                    crate::pg::node_ptr(ast::make_boolean_test(native_ast::copy(doc.0 as *const _)?, IS_NULL_TEST)?);
                 ast::make_or(ast::list2(pres.0, nt)?)?
             }
             _ => {
@@ -239,17 +183,13 @@ impl JqVarsHost for S1JqHost<'_> {
             return Ok(JqNodeId(native_ast::explicit(tests.cast_const())?));
         }
         Ok(JqNodeId(map_contains(
-            self.vs
-                .as_ref()
-                .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?,
+            self.vs.as_ref().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?,
             crate::pg::node_ptr(n.0),
         )?))
     }
     fn mutate_case(&mut self, n: JqNodeId, fl: JqVarsFlags) -> Result<JqNodeId, SiftError> {
-        let vs: &mut VarsState = self
-            .vs
-            .as_deref_mut()
-            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
+        let vs: &mut VarsState =
+            self.vs.as_deref_mut().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let (old_t, old_g) = (vs.truth, vs.guarded);
         let carg0 = native_ast::case_arg(n.0 as *const _);
         let cargs = crate::pg::u64_ptr::<PgList>(native_ast::case_arms(n.0 as *const _));
@@ -268,13 +208,10 @@ impl JqVarsHost for S1JqHost<'_> {
             let we = native_ast::when_expr(w.cast_const());
             let wr = native_ast::when_result(w.cast_const());
             let pg = if carg0 == 0 && i == 0 {
-                let phexpr = jsonb::placeholdervar_phnullingrels_fields(crate::pg::node_ptr(we))?
-                    .cast::<PgNode>();
+                let phexpr = jsonb::placeholdervar_phnullingrels_fields(crate::pg::node_ptr(we))?.cast::<PgNode>();
                 if !phexpr.is_null() && pg_fields::tag(phexpr.cast_const()) == TAG_CONST {
                     let ci = pg_fields::const_info(phexpr.cast_const());
-                    (ci as u32) == BOOLOID
-                        && (ci >> 32) == 0
-                        && (ast::const_value(phexpr.cast())? & 0xff) != 0
+                    (ci as u32) == BOOLOID && (ci >> 32) == 0 && (ast::const_value(phexpr.cast())? & 0xff) != 0
                 } else {
                     false
                 }
@@ -299,10 +236,8 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(JqNodeId((node) as usize as u64))
     }
     fn mutate_coalesce(&mut self, n: JqNodeId, fl: JqVarsFlags) -> Result<JqNodeId, SiftError> {
-        let vs: &mut VarsState = self
-            .vs
-            .as_deref_mut()
-            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
+        let vs: &mut VarsState =
+            self.vs.as_deref_mut().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let (old_t, old_g) = (vs.truth, vs.guarded);
         let args = crate::pg::u64_ptr::<PgList>(native_ast::coalesce_args(n.0 as *const _));
         let cty = native_ast::coalesce_type(n.0 as *const _);
@@ -316,23 +251,12 @@ impl JqVarsHost for S1JqHost<'_> {
         }
         vs.truth = old_t;
         vs.guarded = old_g;
-        let alist = if out_args.is_empty() {
-            0
-        } else {
-            pg_node_list(&out_args, false)?
-        };
+        let alist = if out_args.is_empty() { 0 } else { pg_node_list(&out_args, false)? };
         Ok(JqNodeId(u64_p(ast::make_coalesce(cty, alist, ccoll)?)))
     }
-    fn mutate_children(
-        &mut self,
-        n: JqNodeId,
-        child_truth: bool,
-        guarded: bool,
-    ) -> Result<JqNodeId, SiftError> {
-        let vs: &mut VarsState = self
-            .vs
-            .as_deref_mut()
-            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
+    fn mutate_children(&mut self, n: JqNodeId, child_truth: bool, guarded: bool) -> Result<JqNodeId, SiftError> {
+        let vs: &mut VarsState =
+            self.vs.as_deref_mut().ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let (wt, wg) = (vs.truth, vs.guarded);
         vs.truth = child_truth;
         vs.guarded = guarded;
@@ -345,10 +269,7 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(JqNodeId(native_ast::copy(n.0 as *const _)?))
     }
     fn null_test_folded(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
-        Ok(JqNodeId(null_test_folded(
-            self.rel,
-            crate::pg::node_ptr(n.0),
-        )?))
+        Ok(JqNodeId(null_test_folded(self.rel, crate::pg::node_ptr(n.0))?))
     }
 }
 pub fn vars_step(n: u64, vs: &mut VarsState) -> Result<u64, SiftError> {
@@ -403,10 +324,7 @@ pub fn json_payload_member(
         Ok((!jb.is_null(), jb.cast_const().cast(), jlen as u32))
     }
 }
-pub fn json_member(
-    e: *const PgNode,
-    as_text: bool,
-) -> Result<Option<(*const PgNode, *const c_char)>, SiftError> {
+pub fn json_member(e: *const PgNode, as_text: bool) -> Result<Option<(*const PgNode, *const c_char)>, SiftError> {
     let Some((p, _)) = jq_run(u8::from(as_text), 0, 0, u64_p(e))? else {
         return Ok(None);
     };
@@ -418,10 +336,7 @@ pub fn doc_chain(e: *const PgNode) -> Result<(*const PgNode, *mut PgNode), SiftE
     let Some((p, _)) = jq_run(2, 0, 0, u64_p(e))? else {
         return Ok((ptr::null(), ptr::null_mut()));
     };
-    Ok((
-        crate::pg::u64_const::<PgNode>(p.doc.0),
-        crate::pg::node_ptr(keys_to_pg_list(&p.keys)?),
-    ))
+    Ok((crate::pg::u64_const::<PgNode>(p.doc.0), crate::pg::node_ptr(keys_to_pg_list(&p.keys)?)))
 }
 pub fn json_qual(rel: *const PgNode, clause: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let Some((p, _)) = jq_run(3, 0, u64_p(rel), u64_p(clause))? else {
@@ -458,16 +373,7 @@ pub fn json_map_member(
         if let Some((p, col)) = jq_run(7, fl, rel_u, u64_p(e))? {
             let mut pl = crate::pg::node_ptr(keys_to_pg_list(&p.keys)?);
             if p.kind == 4 {
-                let c = crate::pg::node_ptr(pg_make_const(
-                    INT8OID,
-                    p.num_val as u64,
-                    -1,
-                    8,
-                    false,
-                    true,
-                    0,
-                    false,
-                )?);
+                let c = crate::pg::node_ptr(pg_make_const(INT8OID, p.num_val as u64, -1, 8, false, true, 0, false)?);
                 pl = ast::append(pl, c)?;
             }
             *out = col;
@@ -504,11 +410,7 @@ pub fn json_vars(
     }
     Ok(crate::pg::node_ptr(out))
 }
-pub fn json_type_col(
-    rel: *const PgNode,
-    v: *const PgNode,
-    out_ptr: *mut CSiftAggCol,
-) -> Result<bool, SiftError> {
+pub fn json_type_col(rel: *const PgNode, v: *const PgNode, out_ptr: *mut CSiftAggCol) -> Result<bool, SiftError> {
     unsafe {
         let vatt = ((pg_fields::var_info(v) >> 16) & 0xffff) as i16 as i32;
         let vt = pg_fields::var_type(v) as u32;
@@ -519,10 +421,8 @@ pub fn json_type_col(
         {
             let att = i32::from(col.attno);
             let is_type = (vatt >= SIFT_AGG_JTYPE_VATT && vatt < SIFT_AGG_JTEXT_VATT)
-                || (vatt >= SIFT_AGG_JPRES_VATT
-                    && vatt < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN);
-            let is_int =
-                vatt >= SIFT_AGG_JINT_VATT && vatt < SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN;
+                || (vatt >= SIFT_AGG_JPRES_VATT && vatt < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN);
+            let is_int = vatt >= SIFT_AGG_JINT_VATT && vatt < SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN;
             *out_ptr = CSiftAggCol {
                 attno: att,
                 typid: vt,
@@ -549,10 +449,7 @@ pub fn json_type_clash(s: *const CSiftAggSpec) -> Result<bool, SiftError> {
         let (mut vatts, pgl) = (Vec::new(), (s.pgexpr).cast::<PgList>());
         for item in sift_pg_base::pg::ast::list_iter_ptr::<PgList>(pgl.cast()) {
             let ints = pg_fields::nth(item.cast_const(), 1).cast::<PgList>();
-            for va in sift_pg_base::pg::ast::list_iter_int(ints.cast())
-                .skip(1)
-                .step_by(SIFT_AGG_PGX_INTS as usize)
-            {
+            for va in sift_pg_base::pg::ast::list_iter_int(ints.cast()).skip(1).step_by(SIFT_AGG_PGX_INTS as usize) {
                 if va >= SIFT_AGG_JLEAF_VATT {
                     vatts.push(va);
                 }
@@ -566,11 +463,7 @@ pub fn json_type_clash(s: *const CSiftAggSpec) -> Result<bool, SiftError> {
     }
 }
 pub fn json_text_unambiguous(p: *const c_char) -> bool {
-    if p.is_null() {
-        false
-    } else {
-        jsonb_text_unambiguous(unsafe { CStr::from_ptr(p) }.to_bytes())
-    }
+    if p.is_null() { false } else { jsonb_text_unambiguous(unsafe { CStr::from_ptr(p) }.to_bytes()) }
 }
 pub fn json_text_qual(rel: *const PgNode, op: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let Some((p, _)) = jq_run(8, 0, u64_p(rel), u64_p(op))? else {
@@ -578,19 +471,10 @@ pub fn json_text_qual(rel: *const PgNode, op: *const PgNode) -> Result<*mut PgNo
     };
     let coll = pg_fields::op_collation(op);
     let (_, _, index_v) = s1_special_vars()?;
-    let v = ast::make_var(
-        u64::from(index_v),
-        u64::from(TEXTOID),
-        coll,
-        i64::from(SIFT_AGG_JTEXT_VATT + p.leaf),
-        -1,
-    )?;
+    let v = ast::make_var(u64::from(index_v), u64::from(TEXTOID), coll, i64::from(SIFT_AGG_JTEXT_VATT + p.leaf), -1)?;
     let rhs = crate::pg::node_ptr(native_ast::copy(p.aux.0 as *const _)?);
     let cp = native_ast::copy(op)?;
-    Ok(crate::pg::node_ptr(jsonb::set_opexpr_args(
-        cp,
-        ast::list2(v, rhs)?,
-    )?))
+    Ok(crate::pg::node_ptr(jsonb::set_opexpr_args(cp, ast::list2(v, rhs)?)?))
 }
 pub fn json_append_scankeys(
     jsonqual: *mut PgList,
@@ -603,13 +487,7 @@ pub fn json_append_scankeys(
         return Ok(());
     }
     for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(jsonqual.cast()) } {
-        let _ = jsonb::append_json_scan_key(
-            q,
-            u64::from(reloid),
-            u64::from(is_table),
-            keys,
-            nkeys_ptr.cast(),
-        )?;
+        let _ = jsonb::append_json_scan_key(q, u64::from(reloid), u64::from(is_table), keys, nkeys_ptr.cast())?;
     }
     Ok(())
 }

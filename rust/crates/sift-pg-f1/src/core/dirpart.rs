@@ -47,12 +47,7 @@ pub unsafe extern "C" fn sift_rs_dirpart_set_cur(e: *mut SiftDirPartsC) {
 pub extern "C" fn sift_rs_dirpart_get_cur() -> *mut SiftDirPartsC {
     CUR_PARTS.with(Cell::get)
 }
-fn part_add(
-    e: &mut SiftDirPartsC,
-    generation: u64,
-    lineage: u64,
-    lo: Option<&[u8; SIFT_BOUND_BYTES]>,
-) {
+fn part_add(e: &mut SiftDirPartsC, generation: u64, lineage: u64, lo: Option<&[u8; SIFT_BOUND_BYTES]>) {
     unsafe {
         if e.n == e.max {
             e.max = (e.max * 2).max(16);
@@ -64,11 +59,7 @@ fn part_add(
             };
         }
         let idx = e.n as usize;
-        let mut entry = SiftPartOfC {
-            r#gen: generation,
-            lineage,
-            lo: [0u8; SIFT_BOUND_BYTES],
-        };
+        let mut entry = SiftPartOfC { r#gen: generation, lineage, lo: [0u8; SIFT_BOUND_BYTES] };
         if let Some(b) = lo {
             entry.lo = *b;
         }
@@ -91,11 +82,7 @@ fn part_find_idx(e: &SiftDirPartsC, generation: u64) -> Option<usize> {
     let s = unsafe { crate::guard::opt_slice(e.of, n) };
     s.binary_search_by_key(&generation, |p| p.r#gen).ok()
 }
-pub unsafe fn sift_dirpart_open(
-    e: *mut SiftDirPartsC,
-    chain: *const SiftDirChainC,
-    old: *const SiftSegEntryC,
-) {
+pub unsafe fn sift_dirpart_open(e: *mut SiftDirPartsC, chain: *const SiftDirChainC, old: *const SiftSegEntryC) {
     unsafe {
         if e.is_null() || chain.is_null() || old.is_null() {
             return;
@@ -133,11 +120,8 @@ pub unsafe extern "C" fn sift_dir_part_replace(
         if e_ptr.is_null() {
             return;
         }
-        let (e, old_s, neu_s) = (
-            &mut *e_ptr,
-            opt_slice(old, nold.max(0) as usize),
-            opt_slice(neu, nneu.max(0) as usize),
-        );
+        let (e, old_s, neu_s) =
+            (&mut *e_ptr, opt_slice(old, nold.max(0) as usize), opt_slice(neu, nneu.max(0) as usize));
         let mut lin: Vec<u64> = Vec::with_capacity(old_s.len());
         let en = e.n.max(0) as usize;
         for &g in old_s {
@@ -178,32 +162,20 @@ pub unsafe extern "C" fn sift_dir_part_replace(
             } else if m > 0 && (nn - 1 - j) < m {
                 id = lin[m - 1 - (nn - 1 - j)];
             }
-            let lo_ref = if lo_sl.is_empty() {
-                None
-            } else {
-                Some(&lo_sl[j])
-            };
+            let lo_ref = if lo_sl.is_empty() { None } else { Some(&lo_sl[j]) };
             part_add(e, ne.r#gen, id, lo_ref);
         }
         part_sort(e);
     }
 }
-pub unsafe extern "C" fn sift_dir_part_inherit(
-    old: *const u64,
-    nold: c_int,
-    neu: *const SiftSegEntryC,
-    nneu: c_int,
-) {
+pub unsafe extern "C" fn sift_dir_part_inherit(old: *const u64, nold: c_int, neu: *const SiftSegEntryC, nneu: c_int) {
     unsafe {
         let e_ptr = CUR_PARTS.with(Cell::get);
         if e_ptr.is_null() || nold <= 0 || old.is_null() || nneu <= 0 || neu.is_null() {
             return;
         }
-        let (e, old_s, neu_s) = (
-            &mut *e_ptr,
-            opt_slice(old, nold.max(0) as usize),
-            opt_slice(neu, nneu.max(0) as usize),
-        );
+        let (e, old_s, neu_s) =
+            (&mut *e_ptr, opt_slice(old, nold.max(0) as usize), opt_slice(neu, nneu.max(0) as usize));
         let of_sl = opt_slice(e.of, e.n.max(0) as usize);
         let mut home: Option<SiftPartOfC> = None;
         for &g in old_s {
@@ -248,9 +220,7 @@ pub unsafe fn sift_rs_dirpart_arrange(
                 refs.push((p.lineage, p.lo, i));
             }
         }
-        sift_host::sort::sort_unstable_by(&mut refs[..], &mut |a, b| {
-            a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2))
-        });
+        sift_host::sort::sort_unstable_by(&mut refs[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
         struct Group {
             lineage: u64,
             lo: [u8; SIFT_BOUND_BYTES],
@@ -261,13 +231,7 @@ pub unsafe fn sift_rs_dirpart_arrange(
         let mut groups: Vec<Group> = Vec::new();
         for (r, &(lin, lo, at)) in refs.iter().enumerate() {
             if r == 0 || lin != refs[r - 1].0 {
-                groups.push(Group {
-                    lineage: lin,
-                    lo,
-                    first: at,
-                    from: r,
-                    len: 1,
-                });
+                groups.push(Group { lineage: lin, lo, first: at, from: r, len: 1 });
             } else if let Some(last) = groups.last_mut() {
                 last.len += 1;
             }
@@ -287,21 +251,11 @@ pub unsafe fn sift_rs_dirpart_arrange(
             }
         }
         let ng = groups.len();
-        let parts_ptr = host_alloc(
-            ptr::null_mut(),
-            ng.max(1) * size_of::<CSiftDirPart>(),
-            8,
-            false,
-        )
-        .cast::<CSiftDirPart>();
+        let parts_ptr =
+            host_alloc(ptr::null_mut(), ng.max(1) * size_of::<CSiftDirPart>(), 8, false).cast::<CSiftDirPart>();
         let parts_sl = opt_slice_mut(parts_ptr, ng);
         for (slot, g) in parts_sl.iter_mut().zip(&groups) {
-            *slot = CSiftDirPart {
-                lineage: g.lineage,
-                first: out.len() as u32,
-                n: g.len as u32,
-                lo: g.lo,
-            };
+            *slot = CSiftDirPart { lineage: g.lineage, first: out.len() as u32, n: g.len as u32, lo: g.lo };
             for &(_, _, at) in &refs[g.from..g.from + g.len] {
                 out.push(seg_slice[at]);
             }

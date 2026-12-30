@@ -4,8 +4,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 pub use sift_pg_agg_abi::sys::hybrid_driver::{
-    CSiftHybridBatch, SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn,
-    SiftHybridSink,
+    CSiftHybridBatch, SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn, SiftHybridSink,
 };
 use sift_pg_agg_plan::plan::hybrid::sel::{
     SiftGranuleSelC as CSiftGranuleSel, SiftGranuleSelComposeArgs, sift_granule_sel_compose,
@@ -19,19 +18,15 @@ const SIFT_GSEL_SPARSE_EXCLUDED: u32 = 3;
 const SIFT_GSEL_DENSE_MIXED: u32 = 4;
 use crate::root::SIFT_OFFMASK_WORDS;
 use crate::root::tidbridge::{
-    SIFT_TBR_COMPACT, SIFT_TBR_EXACT_QUALS, SIFT_TBR_EXACT_VIS, SIFT_TBR_HAS_HOT_CHAINS,
-    SIFT_TBR_HAS_LOSSY, SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidBridge, SiftTidProbe,
-    SiftTidRowLoc, sift_tidbridge_add_page_mask, sift_tidbridge_add_rowloc,
-    sift_tidbridge_add_score, sift_tidbridge_add_tid, sift_tidbridge_bytes, sift_tidbridge_create,
-    sift_tidbridge_reset,
+    SIFT_TBR_COMPACT, SIFT_TBR_EXACT_QUALS, SIFT_TBR_EXACT_VIS, SIFT_TBR_HAS_HOT_CHAINS, SIFT_TBR_HAS_LOSSY,
+    SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidBridge, SiftTidProbe, SiftTidRowLoc, sift_tidbridge_add_page_mask,
+    sift_tidbridge_add_rowloc, sift_tidbridge_add_score, sift_tidbridge_add_tid, sift_tidbridge_bytes,
+    sift_tidbridge_create, sift_tidbridge_reset,
 };
-use crate::root::tidbridge_probe::{
-    sift_tidbridge_finalize, sift_tidbridge_probe_tid, sift_tidbridge_probe_vec,
-};
+use crate::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_tid, sift_tidbridge_probe_vec};
 const SIFT_HYB_COL_TO_BM25: c_int = 1;
 const SIFT_HYB_BM25_TO_COL: c_int = 2;
-const SIFT_HYB_HOST_TABLE_INT: c_int =
-    sift_pg_agg_plan::plan::hybrid::state::SIFT_HYB_HOST_TABLE as i32;
+const SIFT_HYB_HOST_TABLE_INT: c_int = sift_pg_agg_plan::plan::hybrid::state::SIFT_HYB_HOST_TABLE as i32;
 const SIFT_TIDB_POINT_MAX: u64 = 256;
 const HYB_B_BYTES_PER_HIT: usize = 192;
 #[inline]
@@ -48,13 +43,7 @@ pub struct CSiftHybridStore {
     pub arg: *mut c_void,
     pub scan_quals: Option<unsafe extern "C" fn(*mut c_void, SiftHybridSink, *mut c_void)>,
     pub scan_bridge: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const SiftTidBridge,
-            SiftHybridSink,
-            *mut c_void,
-            *mut CSiftHybridStats,
-        ),
+        unsafe extern "C" fn(*mut c_void, *const SiftTidBridge, SiftHybridSink, *mut c_void, *mut CSiftHybridStats),
     >,
 }
 #[repr(C)]
@@ -123,11 +112,7 @@ unsafe extern "C" fn hybrid_build_sink(arg: *mut c_void, b_ptr: *const CSiftHybr
                 sift_tidbridge_add_rowloc(
                     r.br,
                     tid,
-                    SiftTidRowLoc {
-                        local_g: b.local_g,
-                        part_slot: b.part_slot,
-                        row_ord: i as u16,
-                    },
+                    SiftTidRowLoc { local_g: b.local_g, part_slot: b.part_slot, row_ord: i as u16 },
                 );
             } else {
                 sift_tidbridge_add_tid(r.br, tid);
@@ -185,8 +170,7 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                             for i in 0..n {
                                 let w = *live.add(i / 64);
                                 if ((w >> (i % 64)) & 1) != 0 {
-                                    let vis =
-                                        pg_try_call(|| hc(r.check_arg, *b.tid.add(i), false))?;
+                                    let vis = pg_try_call(|| hc(r.check_arg, *b.tid.add(i), false))?;
                                     if !vis {
                                         *live.add(i / 64) &= !(1u64 << (i % 64));
                                     }
@@ -249,16 +233,13 @@ pub unsafe extern "C" fn sift_hybrid_begin(
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             let cx = pg::sift_crt_pg_create_allocset(parent, c"sift hybrid".as_ptr())?;
-            let r_raw =
-                pg::sift_crt_pg_alloc_zero(cx, core::mem::size_of::<CSiftHybridRun>() as u64)?;
+            let r_raw = pg::sift_crt_pg_alloc_zero(cx, core::mem::size_of::<CSiftHybridRun>() as u64)?;
             if dir != SIFT_HYB_COL_TO_BM25 && dir != SIFT_HYB_BM25_TO_COL {
                 return Err(SiftError::invariant("sift: a hybrid run has a direction"));
             }
             let st_ref = &*store;
             if st_ref.host != SIFT_HYB_HOST_TABLE_INT && heap_check.is_none() {
-                return Err(SiftError::invariant(
-                    "sift: a store on a heap needs the heap's check",
-                ));
+                return Err(SiftError::invariant("sift: a store on a heap needs the heap's check"));
             }
             let r = &mut *r_raw.cast::<CSiftHybridRun>();
             r.dir = dir;
@@ -267,11 +248,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
             r.budget = budget_bytes;
             r.heap_check = heap_check;
             r.check_arg = check_arg;
-            r.stats = CSiftHybridStats {
-                dir: dir as u32,
-                host: st_ref.host as u32,
-                ..CSiftHybridStats::default()
-            };
+            r.stats = CSiftHybridStats { dir: dir as u32, host: st_ref.host as u32, ..CSiftHybridStats::default() };
             *out = r_raw.cast();
             Ok(())
         })
@@ -284,10 +261,7 @@ pub unsafe extern "C" fn sift_hybrid_end(run: *mut CSiftHybridRun) {
 pub unsafe extern "C" fn sift_hybrid_set_limit(run: *mut CSiftHybridRun, limit: i64) {
     unsafe { (*run).limit = limit };
 }
-pub unsafe extern "C" fn sift_hybrid_set_batch_check(
-    run: *mut CSiftHybridRun,
-    check: Option<SiftHybridBatchCheck>,
-) {
+pub unsafe extern "C" fn sift_hybrid_set_batch_check(run: *mut CSiftHybridRun, check: Option<SiftHybridBatchCheck>) {
     unsafe { (*run).batch_check = check };
 }
 #[unsafe(no_mangle)]
@@ -300,38 +274,25 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
         pg_global::result_out(ptr::null(), |out| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_COL_TO_BM25 || !r.br.is_null() {
-                return Err(SiftError::invariant(
-                    "sift: direction A builds its bridge once",
-                ));
+                return Err(SiftError::invariant("sift: direction A builds its bridge once"));
             }
             let st_ref = &*r.store;
-            let flags = (if st_ref.hot_chains {
-                SIFT_TBR_HAS_HOT_CHAINS
-            } else {
-                0
-            }) | (if want_rowloc { SIFT_TBR_HAS_ROWLOC } else { 0 });
+            let flags = (if st_ref.hot_chains { SIFT_TBR_HAS_HOT_CHAINS } else { 0 })
+                | (if want_rowloc { SIFT_TBR_HAS_ROWLOC } else { 0 });
             r.br = sift_tidbridge_create(r.mcxt, r.budget, flags);
             r.exact_vis = true;
             r.exact_quals = st_ref.exact_quals;
-            let mut ba = BuildArg {
-                run,
-                rowloc: want_rowloc,
-            };
+            let mut ba = BuildArg { run, rowloc: want_rowloc };
             if let Some(scan_fn) = st_ref.scan_quals {
                 pg_try_call(|| scan_fn(st_ref.arg, hybrid_build_sink, (&raw mut ba).cast()))?;
             }
             sift_tidbridge_finalize(r.br);
             let br = &mut *r.br;
-            br.flags |= (if r.exact_quals {
-                SIFT_TBR_EXACT_QUALS
-            } else {
-                0
-            }) | (if r.exact_vis { SIFT_TBR_EXACT_VIS } else { 0 });
+            br.flags |= (if r.exact_quals { SIFT_TBR_EXACT_QUALS } else { 0 })
+                | (if r.exact_vis { SIFT_TBR_EXACT_VIS } else { 0 });
             let both_exact = SIFT_TBR_EXACT_QUALS | SIFT_TBR_EXACT_VIS;
             let bad_flags = SIFT_TBR_HAS_LOSSY | SIFT_TBR_HAS_HOT_CHAINS;
-            r.zero_heap = !plan_recheck
-                && (br.flags & both_exact) == both_exact
-                && (br.flags & bad_flags) == 0;
+            r.zero_heap = !plan_recheck && (br.flags & both_exact) == both_exact && (br.flags & bad_flags) == 0;
             r.stats.point = (br.flags & SIFT_TBR_HAS_LOSSY) == 0 && br.ntids <= SIFT_TIDB_POINT_MAX;
             r.stats.empty = br.nsbs == 0;
             hybrid_account(r);
@@ -359,8 +320,7 @@ pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64
                 return Ok(());
             }
             r.stats.heap_verifies += 1;
-            let need_quals =
-                p == SiftTidProbe::Lossy || ((*r.br).flags & SIFT_TBR_EXACT_QUALS) == 0;
+            let need_quals = p == SiftTidProbe::Lossy || ((*r.br).flags & SIFT_TBR_EXACT_QUALS) == 0;
             if let Some(hc) = r.heap_check {
                 *out = pg_try_call(|| hc(r.check_arg, key, need_quals))?;
                 return Ok(());
@@ -382,9 +342,7 @@ unsafe fn finish_tidbridge_chunk(
         }
         sift_tidbridge_finalize(r.br);
         if ((*r.br).flags & SIFT_TBR_HAS_LOSSY) != 0 {
-            return Err(SiftError::invariant(format!(
-                "sift: a {chunk} of {count} {unit} fits its byte budget"
-            )));
+            return Err(SiftError::invariant(format!("sift: a {chunk} of {count} {unit} fits its byte budget")));
         }
         hybrid_account(r);
         Ok(true)
@@ -401,9 +359,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
         pg_global::result_out(false, |out| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_BM25_TO_COL {
-                return Err(SiftError::invariant(
-                    "sift: direction B takes chunks of hits",
-                ));
+                return Err(SiftError::invariant("sift: direction B takes chunks of hits"));
             }
             let by_bytes = !with_scores && r.limit <= 0;
             if r.br.is_null() {
@@ -427,9 +383,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
             let mut n = 0u64;
             loop {
                 let keep_going = if by_bytes {
-                    n == 0
-                        || sift_tidbridge_bytes(r.br).saturating_add(HYB_B_BYTES_PER_HIT)
-                            <= r.budget
+                    n == 0 || sift_tidbridge_bytes(r.br).saturating_add(HYB_B_BYTES_PER_HIT) <= r.budget
                 } else {
                     n < r.chunk_hits
                 };
@@ -462,9 +416,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
         pg_global::result_out(false, |out| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_BM25_TO_COL {
-                return Err(SiftError::invariant(
-                    "sift: direction B takes chunks of hits",
-                ));
+                return Err(SiftError::invariant("sift: direction B takes chunks of hits"));
             }
             if r.br.is_null() {
                 r.scores = false;
@@ -490,29 +442,15 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_b_emit(
-    run: *mut CSiftHybridRun,
-    sink: SiftHybridSink,
-    sink_arg: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_hybrid_b_emit(run: *mut CSiftHybridRun, sink: SiftHybridSink, sink_arg: *mut c_void) {
     unsafe {
         pg_global::result(|| {
             let r = &mut *run;
             let st_ref = &*r.store;
-            let mut ea = EmitArg {
-                run,
-                sink,
-                sink_arg: sink_arg.cast(),
-            };
+            let mut ea = EmitArg { run, sink, sink_arg: sink_arg.cast() };
             if let Some(scan_fn) = st_ref.scan_bridge {
                 pg_try_call(|| {
-                    scan_fn(
-                        st_ref.arg,
-                        r.br.cast(),
-                        hybrid_emit_sink,
-                        (&raw mut ea).cast(),
-                        &raw mut r.stats,
-                    );
+                    scan_fn(st_ref.arg, r.br.cast(), hybrid_emit_sink, (&raw mut ea).cast(), &raw mut r.stats);
                 })?;
             }
             Ok(())

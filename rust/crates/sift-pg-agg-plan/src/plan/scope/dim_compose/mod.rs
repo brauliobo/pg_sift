@@ -5,9 +5,8 @@ pub mod subplan_2hop;
 use crate::guard;
 use crate::plan::abi::scope::{CScopeDimGroup, CScopeDimRel, CScopePlan};
 use crate::plan::consts::{
-    F_JSONB_EXISTS, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR,
-    INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID, OID_BOOL, OID_INT2, OID_INT4, OID_INT8,
-    OID_TEXT, OID_VARCHAR, SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT,
+    F_JSONB_EXISTS, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
+    OID_BOOL, OID_INT2, OID_INT4, OID_INT8, OID_TEXT, OID_VARCHAR, SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT,
     SIFT_SLDIM_INT_BYTE as SIFT_SLDIM_INT,
 };
 use crate::plan::scope::dim_map::{sift_agg_scope_add_dim_group, sift_agg_scope_find_layout_dim};
@@ -18,26 +17,21 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member,
-    bms_singleton_member, collect_rtis, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll,
-    extract_plain_var_op2, lappend, list_first, list_len, list_make1, list_member, list_member_oid,
-    list_nth, list_nth_int, pg_alloc_typed, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag,
-    text_datum_to_string, u2p,
+    PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, collect_rtis,
+    copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, extract_plain_var_op2, lappend, list_first, list_len,
+    list_make1, list_member, list_member_oid, list_nth, list_nth_int, pg_alloc_typed, rel_at, rte_fetch, scope_pg_call,
+    strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_host::SiftError;
 use sift_scope_plan::dim::{arr_flag_path_matches, dim_rel_budget_ok};
-use sift_scope_plan::join_graph::{
-    RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, facts_joininfo_ok,
-};
+use sift_scope_plan::join_graph::{RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, facts_joininfo_ok};
 use sift_scope_plan::plan_core::measure_json_retry_cast;
 const SIFT_SLDIM_KEY_EXISTS: u8 = 2;
 const SIFT_SLDIM_ARR_FLAGS: u8 = 3;
-pub fn pack_special_joins(
-    join_info_list: u64,
-) -> Result<(Vec<u32>, Vec<SpecialJoinDesc>), SiftError> {
+pub fn pack_special_joins(join_info_list: u64) -> Result<(Vec<u32>, Vec<SpecialJoinDesc>), SiftError> {
     unsafe {
         let n = list_len(join_info_list)?;
         let mut pool = Vec::new();
@@ -45,15 +39,8 @@ pub fn pack_special_joins(
         if n <= 0 {
             return Ok((pool, sjs));
         }
-        let mut c_pool = CScopeRtiPool {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
-        let r = tail::pack_scope_joins(
-            (&raw mut c_pool).cast(),
-            crate::pg::node_ptr(join_info_list),
-        )?;
+        let mut c_pool = CScopeRtiPool { data: ptr::null_mut(), len: 0, cap: 0 };
+        let r = tail::pack_scope_joins((&raw mut c_pool).cast(), crate::pg::node_ptr(join_info_list))?;
         let nsjs = r.1 as usize;
         let raw_sjs = u2p::<CRsSpecialJoin>(r.0);
         if c_pool.len > 0 && !c_pool.data.is_null() {
@@ -65,22 +52,10 @@ pub fn pack_special_joins(
                 sjs.push(SpecialJoinDesc {
                     jointype: s.jointype,
                     ojrelid: s.ojrelid,
-                    min_lh: RtiSpan {
-                        off: s.min_lh.off,
-                        len: s.min_lh.len,
-                    },
-                    syn_lh: RtiSpan {
-                        off: s.syn_lh.off,
-                        len: s.syn_lh.len,
-                    },
-                    min_rh: RtiSpan {
-                        off: s.min_rh.off,
-                        len: s.min_rh.len,
-                    },
-                    syn_rh: RtiSpan {
-                        off: s.syn_rh.off,
-                        len: s.syn_rh.len,
-                    },
+                    min_lh: RtiSpan { off: s.min_lh.off, len: s.min_lh.len },
+                    syn_lh: RtiSpan { off: s.syn_lh.off, len: s.syn_lh.len },
+                    min_rh: RtiSpan { off: s.min_rh.off, len: s.min_rh.len },
+                    syn_rh: RtiSpan { off: s.syn_rh.off, len: s.syn_rh.len },
                 });
             }
         }
@@ -123,8 +98,7 @@ pub fn dim_fk_col(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
 pub fn add_dim_str(p: *mut CScopePlan, s: &str) -> Result<i32, SiftError> {
     unsafe {
         let pl = &mut *p;
-        let strs =
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pl.spec.dim_strs.cast());
+        let strs = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pl.spec.dim_strs.cast());
         let n = strs.len() as i32;
         for (idx, item) in strs.enumerate() {
             let sp = nodes::string_value(item as usize as u64)?;
@@ -153,11 +127,7 @@ fn const_int_or_bool(c_node: u64) -> Result<Option<i64>, SiftError> {
     };
     Ok(Some(val))
 }
-pub fn scalar_dim(
-    p: *const CScopePlan,
-    n: *const sift_abi::PgNode,
-    kind_out: *mut u8,
-) -> Result<i32, SiftError> {
+pub fn scalar_dim(p: *const CScopePlan, n: *const sift_abi::PgNode, kind_out: *mut u8) -> Result<i32, SiftError> {
     unsafe {
         let (t, bare) = strip_relabel((n.cast_mut()) as usize as u64)?;
         if t == 1 {
@@ -192,11 +162,7 @@ pub fn scalar_dim(
         Ok(d)
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_scalar_dim(
-    p: *const CScopePlan,
-    n: *const c_void,
-    kind_out: *mut u8,
-) -> c_int {
+pub unsafe extern "C" fn sift_agg_scope_scalar_dim(p: *const CScopePlan, n: *const c_void, kind_out: *mut u8) -> c_int {
     unsafe { scope_pg_call(-1, || scalar_dim(p, n.cast(), kind_out)) }
 }
 fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)>, SiftError> {
@@ -248,11 +214,7 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
         if jr.0 == 0 {
             return Ok(None);
         }
-        let arr_key = if jr.1 != 0 {
-            Some(guard::cstr_or_empty(u2p::<c_char>(jr.1)))
-        } else {
-            None
-        };
+        let arr_key = if jr.1 != 0 { Some(guard::cstr_or_empty(u2p::<c_char>(jr.1))) } else { None };
         let fld = guard::cstr_or_empty(u2p::<c_char>(jr.2));
         let lit = guard::cstr_or_empty(u2p::<c_char>(jr.3));
         let pl = &*p;
@@ -321,10 +283,7 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
         let op = nodes::op_expr_fields(n)?;
         let pl = &*p;
         let o_fl = exec::host_operation(exec::HostOperation::Store, pl.ops.cast(), 100, [])?[0];
-        if nodes::operator_info(op.1)? as u32 != F_JSONB_EXISTS
-            || list_len(op.0)? != 2
-            || (o_fl & 4096) == 0
-        {
+        if nodes::operator_info(op.1)? as u32 != F_JSONB_EXISTS || list_len(op.0)? != 2 || (o_fl & 4096) == 0 {
             return Ok(None);
         }
         let (dt, doc) = strip_relabel(list_first(op.0)?)?;
@@ -347,18 +306,9 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
             exec::HostOperation::Scope,
             pl.ops.cast(),
             13,
-            [
-                u64::from(pl.spec.relid),
-                u64::from(pl.spec.is_table),
-                col as u64,
-                kl,
-            ],
+            [u64::from(pl.spec.relid), u64::from(pl.spec.is_table), col as u64, kl],
         )?[0] as i64 as i32;
-        let d = if leaf >= 0 {
-            sift_agg_scope_find_layout_dim(p, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS)
-        } else {
-            -1
-        };
+        let d = if leaf >= 0 { sift_agg_scope_find_layout_dim(p, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS) } else { -1 };
         Ok(if d >= 0 { Some(d) } else { None })
     }
 }
@@ -371,25 +321,10 @@ pub struct DimPredOut {
     pub bit: i32,
     pub sval: *const c_char,
 }
-fn bool_var_dim_pred(
-    p: *const CScopePlan,
-    var_node: u64,
-    neg: bool,
-) -> Result<Option<DimPredOut>, SiftError> {
+fn bool_var_dim_pred(p: *const CScopePlan, var_node: u64, neg: bool) -> Result<Option<DimPredOut>, SiftError> {
     let col = index_col(p, u2p(var_node))?;
-    let dim = if col > 0 {
-        unsafe { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) }
-    } else {
-        -1
-    };
-    Ok((dim >= 0).then_some(DimPredOut {
-        kind: 1,
-        dim,
-        neg,
-        ival: 0,
-        bit: -1,
-        sval: ptr::null(),
-    }))
+    let dim = if col > 0 { unsafe { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) } } else { -1 };
+    Ok((dim >= 0).then_some(DimPredOut { kind: 1, dim, neg, ival: 0, bit: -1, sval: ptr::null() }))
 }
 pub fn dim_extract_pred(
     p: *const CScopePlan,
@@ -415,14 +350,7 @@ pub fn dim_extract_pred(
         if dim < 0 {
             return Ok(None);
         }
-        return Ok(Some(DimPredOut {
-            kind: 0,
-            dim,
-            neg: nt.1 != 0,
-            ival: 0,
-            bit: -1,
-            sval: ptr::null(),
-        }));
+        return Ok(Some(DimPredOut { kind: 0, dim, neg: nt.1 != 0, ival: 0, bit: -1, sval: ptr::null() }));
     }
     if t == 1 && scope_pg::variable(cl, 1)?[0] as u32 == OID_BOOL {
         return bool_var_dim_pred(p, cl, false);
@@ -435,50 +363,22 @@ pub fn dim_extract_pred(
                 return bool_var_dim_pred(p, arg, true);
             }
             if let Some(dim) = match_key_exists_dim(p, arg)? {
-                return Ok(Some(DimPredOut {
-                    kind: 2,
-                    dim,
-                    neg: true,
-                    ival: 0,
-                    bit: -1,
-                    sval: ptr::null(),
-                }));
+                return Ok(Some(DimPredOut { kind: 2, dim, neg: true, ival: 0, bit: -1, sval: ptr::null() }));
             }
             if allow_arr && let Some((dim, bit)) = match_arr_flag_call(p, arg)? {
-                return Ok(Some(DimPredOut {
-                    kind: 3,
-                    dim,
-                    neg: true,
-                    ival: 0,
-                    bit,
-                    sval: ptr::null(),
-                }));
+                return Ok(Some(DimPredOut { kind: 3, dim, neg: true, ival: 0, bit, sval: ptr::null() }));
             }
             return Ok(None);
         }
     }
     if let Some(dim) = match_key_exists_dim(p, cl)? {
-        return Ok(Some(DimPredOut {
-            kind: 2,
-            dim,
-            neg: false,
-            ival: 0,
-            bit: -1,
-            sval: ptr::null(),
-        }));
+        return Ok(Some(DimPredOut { kind: 2, dim, neg: false, ival: 0, bit: -1, sval: ptr::null() }));
     }
     if allow_arr
         && (t == 4 || t == 3)
         && let Some((dim, bit)) = match_arr_flag_call(p, cl)?
     {
-        return Ok(Some(DimPredOut {
-            kind: 3,
-            dim,
-            neg: false,
-            ival: 0,
-            bit,
-            sval: ptr::null(),
-        }));
+        return Ok(Some(DimPredOut { kind: 3, dim, neg: false, ival: 0, bit, sval: ptr::null() }));
     }
     if t == 3 {
         let op = nodes::op_expr_fields(cl)?;
@@ -506,32 +406,16 @@ pub fn dim_extract_pred(
                 let Some(iv) = const_int_or_bool(r)? else {
                     return Ok(None);
                 };
-                return Ok(Some(DimPredOut {
-                    kind: 4,
-                    dim,
-                    neg,
-                    ival: iv,
-                    bit: -1,
-                    sval: ptr::null(),
-                }));
+                return Ok(Some(DimPredOut { kind: 4, dim, neg, ival: iv, bit: -1, sval: ptr::null() }));
             }
             if dk == SIFT_SLDIM_DICT {
                 let rc = scope_pg::constant(r, 0)?;
                 let incoll = (op.3 >> 32) as u32;
-                if rc[1] as u32 != OID_TEXT
-                    || (incoll != 0 && nodes::deterministic(u64::from(incoll))? == 0)
-                {
+                if rc[1] as u32 != OID_TEXT || (incoll != 0 && nodes::deterministic(u64::from(incoll))? == 0) {
                     return Ok(None);
                 }
                 let s_ptr = tail::text_cstring(rc[2])?;
-                return Ok(Some(DimPredOut {
-                    kind: 5,
-                    dim,
-                    neg,
-                    ival: 0,
-                    bit: -1,
-                    sval: s_ptr.cast(),
-                }));
+                return Ok(Some(DimPredOut { kind: 5, dim, neg, ival: 0, bit: -1, sval: s_ptr.cast() }));
             }
         }
     }
@@ -555,8 +439,7 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut sift_abi::
     let pt = cat::empty_target()?;
     let _ = cat::add_column(pt, v)?;
     for item in crate::plan::scope::pg_leaf::list_ptrs(out_exprs) {
-        let e =
-            rewrite_lookup_subplans(root.cast(), crate::pg::node_ptr(strip_nullingrels(item)?))?;
+        let e = rewrite_lookup_subplans(root.cast(), crate::pg::node_ptr(strip_nullingrels(item)?))?;
         let _ = cat::add_column(pt, e)?;
     }
     for item in crate::plan::scope::pg_leaf::list_ptrs(flt_exprs) {
@@ -596,11 +479,7 @@ fn find_unique_1col_index(
     }
     Ok(0)
 }
-pub fn scope_unique_col_oid(
-    drel: *mut sift_abi::PgNode,
-    pk_att: i16,
-    ec: u64,
-) -> Result<u32, SiftError> {
+pub fn scope_unique_col_oid(drel: *mut sift_abi::PgNode, pk_att: i16, ec: u64) -> Result<u32, SiftError> {
     let ec_opfs = scope_pg::equivalence(ec, 1)?[0];
     find_unique_1col_index(drel, pk_att, |opf| list_member_oid(ec_opfs, opf))
 }
@@ -640,8 +519,7 @@ pub fn add_dim_rel(
                 return Ok(false);
             }
         }
-        let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) =
-            (false, 0i16, 0i16, 0u32, 0u32);
+        let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) = (false, 0i16, 0i16, 0u32, 0u32);
         let mut used_out = false;
         if !dim_join_edge(
             root.cast(),
@@ -654,14 +532,8 @@ pub fn add_dim_rel(
             &mut pk_index,
             !is_union_all,
             false,
-        )? || !check_dim_output_usage(
-            root.cast(),
-            d0.0 as u32,
-            out,
-            extra.cast(),
-            pk_att,
-            &mut used_out,
-        )? {
+        )? || !check_dim_output_usage(root.cast(), d0.0 as u32, out, extra.cast(), pk_att, &mut used_out)?
+        {
             return Ok(false);
         }
         {
@@ -688,10 +560,7 @@ pub fn dim_compose_setup(
     rtis_out: &mut *mut c_int,
     nr_out: &mut c_int,
 ) -> Result<bool, SiftError> {
-    let rels = bms_intersect(
-        scope_pg::relation_shape(in_rel)?.1,
-        scope_pg::planner_query(root.cast())?.1,
-    )?;
+    let rels = bms_intersect(scope_pg::relation_shape(in_rel)?.1, scope_pg::planner_query(root.cast())?.1)?;
     let nrels = bms_count(rels)?;
     let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
     if nrels < 3 || jlen >= nrels {
@@ -724,19 +593,9 @@ pub fn dim_compose_setup(
 }
 pub use crate::plan::scope::dim_compose::dimension_groups::*;
 pub use crate::plan::scope::dim_compose::subplan_2hop::*;
-pub fn scope_unique_col(
-    drel: *mut sift_abi::PgNode,
-    pk_att: i16,
-    ec: u64,
-) -> Result<bool, SiftError> {
+pub fn scope_unique_col(drel: *mut sift_abi::PgNode, pk_att: i16, ec: u64) -> Result<bool, SiftError> {
     Ok(scope_unique_col_oid(drel, pk_att, ec)? != 0)
 }
-pub fn scope_unique_op_index(
-    drel: *mut sift_abi::PgNode,
-    pk_att: i16,
-    opno: u32,
-) -> Result<u32, SiftError> {
-    find_unique_1col_index(drel, pk_att, |opf| {
-        Ok(nodes::operator_strategy(u64::from(opno), u64::from(opf))? == 3)
-    })
+pub fn scope_unique_op_index(drel: *mut sift_abi::PgNode, pk_att: i16, opno: u32) -> Result<u32, SiftError> {
+    find_unique_1col_index(drel, pk_att, |opf| Ok(nodes::operator_strategy(u64::from(opno), u64::from(opf))? == 3))
 }

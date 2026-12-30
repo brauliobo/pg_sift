@@ -2,27 +2,24 @@ use super::host;
 use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_config_from_options;
 use crate::bm25::{
-    sift_agg_path_has_sift_op, sift_agg_rels_have_index, sift_damage_caught, sift_db_has_extension,
-    sift_par_enter, sift_par_launch, sift_par_setup, sift_recycle, sift_store_meta_has_flag,
-    sift_store_new_gen, sift_store_ops_any, sift_subxact_must_rethrow, sift_try_open_index,
-    sift_wt_abort, sift_wt_begin,
+    sift_agg_path_has_sift_op, sift_agg_rels_have_index, sift_damage_caught, sift_db_has_extension, sift_par_enter,
+    sift_par_launch, sift_par_setup, sift_recycle, sift_store_meta_has_flag, sift_store_new_gen, sift_store_ops_any,
+    sift_subxact_must_rethrow, sift_try_open_index, sift_wt_abort, sift_wt_begin,
 };
 use crate::host::rs_register_drop;
 use crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try;
 use crate::planner_maintenance::exports_plan::sift_bm25_scans_only;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, BufferGetBlockNumber, CommitTransactionCommand, GetCurrentTransactionId,
-    GetTransactionSnapshot, PopActiveSnapshot, PushActiveSnapshot, UnlockReleaseBuffer,
-    adjust_appendrel_attrs_multilevel, bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries,
-    bms_add_member, bms_membership, clamp_row_est, compute_bitmap_pages, compute_parallel_worker,
-    cost_bitmap_tree_node, deconstruct_array, fmgr_info, get_op_opfamily_strategy,
-    get_opfamily_proc, get_sortgroupclause_expr, get_typlenbyvalalign, index_close, lappend,
+    ACCESS_SHARE_LOCK, BufferGetBlockNumber, CommitTransactionCommand, GetCurrentTransactionId, GetTransactionSnapshot,
+    PopActiveSnapshot, PushActiveSnapshot, UnlockReleaseBuffer, adjust_appendrel_attrs_multilevel,
+    bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries, bms_add_member, bms_membership, clamp_row_est,
+    compute_bitmap_pages, compute_parallel_worker, cost_bitmap_tree_node, deconstruct_array, fmgr_info,
+    get_op_opfamily_strategy, get_opfamily_proc, get_sortgroupclause_expr, get_typlenbyvalalign, index_close, lappend,
     list_member, pg_try,
 };
 #[cfg(feature = "testing")]
 use crate::planner_maintenance::pg_syms::{
-    InitMaterializedSRF, MemoryContextMemAllocated, TIDOID, cstring_to_text, index_open, palloc,
-    sift_rel_must_exist,
+    InitMaterializedSRF, MemoryContextMemAllocated, TIDOID, cstring_to_text, index_open, palloc, sift_rel_must_exist,
 };
 use crate::planner_maintenance::plan::ast::list_iter;
 #[cfg(feature = "testing")]
@@ -90,12 +87,7 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
         }
         drop(_old_mcxt);
         rs_register_drop(planner_cxt, rt.cast(), clear_js_cache);
-        let entry = JoinSourcesCache {
-            root: rt,
-            scored,
-            op_rels: op_rels.cast(),
-            aggregate,
-        };
+        let entry = JoinSourcesCache { root: rt, scored, op_rels: op_rels.cast(), aggregate };
         JS_CACHE.with(|cell| *cell.borrow_mut() = Some(entry));
         entry
     })
@@ -114,11 +106,7 @@ pub(super) fn buffer_options(index: *mut sift_abi::HostRel) -> Result<BufferOpti
             sift_analyzer_config_from_options(inf.options.cast(), &mut cfg);
             pos = !cfg.keyword;
         }
-        BufferOptions {
-            narrow: inf.narrow,
-            positions: pos,
-            fields: inf.fields,
-        }
+        BufferOptions { narrow: inf.narrow, positions: pos, fields: inf.fields }
     })
 }
 pub(super) fn release_block(buffer: i64) -> Result<u64, SiftError> {
@@ -169,12 +157,8 @@ pub(super) fn index_correlation(
         let ii_info = host::idx_info(index);
         let mut corr = 0.0f64;
         if ii_info.am == 403 && inf.key != 0 {
-            let tup = search_syscache3(
-                SysCacheId::statrelattinh(),
-                inf.oid as usize,
-                (inf.key as i16) as u16 as usize,
-                0,
-            );
+            let tup =
+                search_syscache3(SysCacheId::statrelattinh(), inf.oid as usize, (inf.key as i16) as u16 as usize, 0);
             if !tup.is_null() {
                 corr = host::correlation(tup.cast()).value;
                 release_syscache(tup);
@@ -257,16 +241,7 @@ pub(super) fn qual_range(
         let (mut tl, mut bv, mut al) = (0i16, false, 0);
         get_typlenbyvalalign(et, &mut tl, &mut bv, &mut al);
         let (mut el, mut nl, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-        deconstruct_array(
-            inf.array.cast(),
-            et,
-            c_int::from(tl),
-            bv,
-            al,
-            &mut el,
-            &mut nl,
-            &mut n,
-        );
+        deconstruct_array(inf.array.cast(), et, c_int::from(tl), bv, al, &mut el, &mut nl, &mut n);
         let mut fl = [0usize; 8];
         fmgr_info(cmp, fl.as_mut_ptr().cast());
         let (mut mn, mut mx, mut any) = (0usize, 0usize, false);
@@ -275,24 +250,10 @@ pub(super) fn qual_range(
                 continue;
             }
             let v = *el.add(i);
-            if !any
-                || host::compare_values(
-                    fl.as_mut_ptr().cast(),
-                    u64::from(coll),
-                    v as u64,
-                    mn as u64,
-                ) < 0
-            {
+            if !any || host::compare_values(fl.as_mut_ptr().cast(), u64::from(coll), v as u64, mn as u64) < 0 {
                 mn = v;
             }
-            if !any
-                || host::compare_values(
-                    fl.as_mut_ptr().cast(),
-                    u64::from(coll),
-                    v as u64,
-                    mx as u64,
-                ) > 0
-            {
+            if !any || host::compare_values(fl.as_mut_ptr().cast(), u64::from(coll), v as u64, mx as u64) > 0 {
                 mx = v;
             }
             any = true;
@@ -372,14 +333,7 @@ pub(super) fn launch_ranges(
         PushActiveSnapshot(GetTransactionSnapshot());
         let ldr = sift_par_enter(false);
         let sh_sz = host::shared_size() as usize;
-        if !sift_par_setup(
-            ldr,
-            c"sift_merge_worker".as_ptr(),
-            nw,
-            sh_sz,
-            size_of::<c_int>(),
-            ptr::null_mut(),
-        ) {
+        if !sift_par_setup(ldr, c"sift_merge_worker".as_ptr(), nw, sh_sz, size_of::<c_int>(), ptr::null_mut()) {
             PopActiveSnapshot();
             result.launched = false;
             return;
@@ -423,31 +377,15 @@ pub(super) fn parallel_workers(
     pg_try(|| unsafe {
         let ii_info = host::idx_info(index);
         let guc = host::settings();
-        i64::from(compute_parallel_worker(
-            rel,
-            -1.0,
-            ii_info.pages as f64,
-            guc.max_parallel_workers_per_gather,
-        ))
+        i64::from(compute_parallel_worker(rel, -1.0, ii_info.pages as f64, guc.max_parallel_workers_per_gather))
     })
 }
-pub(super) fn add_target(
-    path: *mut sift_abi::PgNode,
-    expr: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub(super) fn add_target(path: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let pt = host::inspect_target(path, false);
         if !list_member(pt.exprs, expr.cast()) {
-            let target = if pt.shared {
-                host::inspect_target(path, true).target
-            } else {
-                pt.target
-            };
-            crate::planner_maintenance::pg_syms::add_column_to_pathtarget(
-                target.cast(),
-                expr.cast(),
-                0,
-            );
+            let target = if pt.shared { host::inspect_target(path, true).target } else { pt.target };
+            crate::planner_maintenance::pg_syms::add_column_to_pathtarget(target.cast(), expr.cast(), 0);
         }
     })
 }
@@ -468,11 +406,7 @@ pub(super) struct JoinSources {
 }
 pub(super) fn join_sources(root: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources, SiftError> {
     let js = ensure_join_sources(root)?;
-    Ok(JoinSources {
-        scored: js.scored,
-        op_rels: js.op_rels,
-        aggregate: js.aggregate,
-    })
+    Ok(JoinSources { scored: js.scored, op_rels: js.op_rels, aggregate: js.aggregate })
 }
 #[derive(Default)]
 pub(super) struct GroupKeys {
@@ -491,9 +425,7 @@ pub(super) fn group_keys(
 ) -> Result<GroupKeys, SiftError> {
     let mut result: GroupKeys = Default::default();
     let info = host::agg_query(root, input, output);
-    if !info.eligible
-        || pg_try(|| unsafe { bms_membership(info.relids) })? != pg_layout().bms_singleton
-    {
+    if !info.eligible || pg_try(|| unsafe { bms_membership(info.relids) })? != pg_layout().bms_singleton {
         result.valid = false;
         return Ok(result);
     }
@@ -536,11 +468,7 @@ pub(super) fn inheritance(
     Ok(result)
 }
 #[cfg(feature = "testing")]
-pub(super) fn stats(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    data: *mut u8,
-    reset: bool,
-) -> Result<(), SiftError> {
+pub(super) fn stats(fcinfo: *mut sift_abi::HostCallInfo, data: *mut u8, reset: bool) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let (fcinfo, o, reset) = (fcinfo, data.cast::<u64>(), reset);
         InitMaterializedSRF(fcinfo, 0);
@@ -561,20 +489,11 @@ pub(super) fn sample(
     slot: i64,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
-        let local = if context.is_null() {
-            0
-        } else {
-            MemoryContextMemAllocated(context.cast(), true)
-        };
+        let local = if context.is_null() { 0 } else { MemoryContextMemAllocated(context.cast(), true) };
         if !tracker.is_null() {
             crate::bm25::sift_memtrack_note(tracker, local);
         }
-        host::build_peak(
-            shared,
-            local as u64,
-            (local.saturating_add(1023) / 1024).min(i32::MAX as usize) as u64,
-            slot,
-        );
+        host::build_peak(shared, local as u64, (local.saturating_add(1023) / 1024).min(i32::MAX as usize) as u64, slot);
     })
 }
 #[cfg(feature = "testing")]
@@ -596,16 +515,7 @@ pub(super) fn bridge(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Bridge, Sift
         let idx = index_open(sift_rel_must_exist(args.oid as u32), ACCESS_SHARE_LOCK);
         let mut el = ptr::null_mut();
         let mut n: c_int = 0;
-        deconstruct_array(
-            args.array.cast(),
-            TIDOID,
-            6,
-            false,
-            b's' as c_char,
-            &mut el,
-            ptr::null_mut(),
-            &mut n,
-        );
+        deconstruct_array(args.array.cast(), TIDOID, 6, false, b's' as c_char, &mut el, ptr::null_mut(), &mut n);
         let tids = palloc((n.max(1) as usize) * 6).cast::<u8>();
         for i in 0..(n.max(0) as usize) {
             let src = (*el.add(i)) as *const u8;

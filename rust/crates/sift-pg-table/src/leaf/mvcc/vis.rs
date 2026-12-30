@@ -2,14 +2,9 @@ use crate::leaf::mvcc::*;
 pub unsafe fn vis_failed_inserts(gb: *const CSiftF2GranuleBuf, sel: *const u64) -> u16 {
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
     let sel = unsafe { sift_pg_base::guard::opt_slice(sel, SIFT_DV_MASK_WORDS) };
-    let ins_failed =
-        |x: u32| -> bool { xid_is_normal(x) && unsafe { sift_f2_pg_xid_flags(x) } == 0 };
+    let ins_failed = |x: u32| -> bool { xid_is_normal(x) && unsafe { sift_f2_pg_xid_flags(x) } == 0 };
     if g.is_single_xact {
-        return if ins_failed(g.single_xmin) {
-            g.nrows.saturating_sub(cnt_sel(sel))
-        } else {
-            0
-        };
+        return if ins_failed(g.single_xmin) { g.nrows.saturating_sub(cnt_sel(sel)) } else { 0 };
     }
     let mut last = 0u32;
     let mut lf = false;
@@ -40,17 +35,9 @@ pub unsafe fn vis_deletes_try(
     let stype = unsafe { snap_type_of(vr.snap) };
     let fast = stype == SNAPSHOT_MVCC && !vr.serializable;
     let dirty = stype == SNAPSHOT_DIRTY;
-    let ds = if dirty {
-        unsafe { dsave(vr.snap) }
-    } else {
-        DirtySnap::default()
-    };
+    let ds = if dirty { unsafe { dsave(vr.snap) } } else { DirtySnap::default() };
     let res = (|| -> Result<u16, SiftError> {
-        let dvg = if pin.is_null() {
-            ptr::null()
-        } else {
-            unsafe { pin_dv_granule_res(vr.rel, pin.cast(), granule)? }
-        };
+        let dvg = if pin.is_null() { ptr::null() } else { unsafe { pin_dv_granule_res(vr.rel, pin.cast(), granule)? } };
         let sel = unsafe { sift_pg_base::guard::opt_slice_mut(sel, SIFT_DV_MASK_WORDS) };
         if !dvg.is_null() && fast {
             let mut del = [0u64; SIFT_DV_MASK_WORDS];
@@ -61,9 +48,7 @@ pub unsafe fn vis_deletes_try(
             }
         } else if !dvg.is_null() {
             for r in 0..nrows {
-                if (sel[r / 64] & (1u64 << (r % 64))) != 0
-                    && unsafe { dv_dead_res(vr, dvg, r as u16)? }
-                {
+                if (sel[r / 64] & (1u64 << (r % 64))) != 0 && unsafe { dv_dead_res(vr, dvg, r as u16)? } {
                     sel[r / 64] &= !(1u64 << (r % 64));
                 }
             }
@@ -74,10 +59,7 @@ pub unsafe fn vis_deletes_try(
             let ti = unsafe { &*tidx.add(granule as usize) };
             if pdel_idx_may_hit_granule(unsafe { &*px }, ti) {
                 let tids = unsafe { gbuf_tids_res(gb.cast())? };
-                for (r, &tid) in unsafe { sift_pg_base::guard::opt_slice(tids, nrows) }
-                    .iter()
-                    .enumerate()
-                {
+                for (r, &tid) in unsafe { sift_pg_base::guard::opt_slice(tids, nrows) }.iter().enumerate() {
                     if (sel[r / 64] & (1u64 << (r % 64))) != 0 && unsafe { pdel_idx_has(px, tid) } {
                         sel[r / 64] &= !(1u64 << (r % 64));
                     }
@@ -127,10 +109,7 @@ pub unsafe fn vis_dirty_point_try(
     let mut guarded = false;
     unsafe { sift_rs_r3_horizon_read_guard(vr.rel, &mut guarded) }?;
     let dead = {
-        let _hg = HorizonGuard {
-            rel: vr.rel,
-            guarded,
-        };
+        let _hg = HorizonGuard { rel: vr.rel, guarded };
         if guarded {
             if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
                 *retry_out = true;
@@ -152,16 +131,9 @@ pub unsafe fn vis_dirty_point_try(
     Ok(())
 }
 pub unsafe fn gbuf_tid_at(gb: *mut c_void, row: u16) -> u64 {
-    unsafe {
-        gbuf_tids_res(gb.cast())
-            .map(|p| *p.add(usize::from(row)))
-            .unwrap_or(0)
-    }
+    unsafe { gbuf_tids_res(gb.cast()).map(|p| *p.add(usize::from(row))).unwrap_or(0) }
 }
-pub unsafe fn predicate_scan_try(
-    rel: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<(), SiftError> {
+pub unsafe fn predicate_scan_try(rel: *mut sift_abi::HostRel, snap: *mut sift_abi::HostSnap) -> Result<(), SiftError> {
     ser_op(rel, snap.cast(), 0, 2).map(|_| ())
 }
 pub unsafe fn pdel_build_in_try(
@@ -206,14 +178,7 @@ unsafe extern "C" fn filt_gran_cb(
         let f = &mut *arg.cast::<PageFiltCtx>();
         let res = (|| -> Result<(), SiftError> {
             let mut ix = ptr::null();
-            sift_rs_mv_page_pdel_get(
-                f.pdel.cast(),
-                (*e).part_id,
-                (*t).pd_head,
-                f.vis.cast(),
-                f.cx,
-                &mut ix,
-            )?;
+            sift_rs_mv_page_pdel_get(f.pdel.cast(), (*e).part_id, (*t).pd_head, f.vis.cast(), f.cx, &mut ix)?;
             let (vr, g) = (&*f.vis, &*gb);
             if snap_type_of(vr.snap) == SNAPSHOT_MVCC
                 && !g.pin.is_null()
@@ -230,10 +195,7 @@ unsafe extern "C" fn filt_gran_cb(
                 }
             }
             let tids = gbuf_tids_res(gb)?;
-            for (r, &tid) in sift_pg_base::guard::opt_slice(tids, usize::from(g.nrows))
-                .iter()
-                .enumerate()
-            {
+            for (r, &tid) in sift_pg_base::guard::opt_slice(tids, usize::from(g.nrows)).iter().enumerate() {
                 let off = (tid & 0xFFFF) as u32;
                 if (tid >> 16) != u64::from(f.vb) || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK {
                     continue;
@@ -264,27 +226,12 @@ pub unsafe fn filter_page_visit_try(
 ) -> Result<(), SiftError> {
     let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
     let mut visible = [0u64; SIFT_TBL_OFFMASK_WORDS];
-    let mut f = PageFiltCtx {
-        vb,
-        want: offmask,
-        seen: visible.as_mut_ptr(),
-        vis: vr,
-        pdel,
-        cx,
-        err: None,
-    };
+    let mut f = PageFiltCtx { vb, want: offmask, seen: visible.as_mut_ptr(), vis: vr, pdel, cx, err: None };
     let lo = u64::from(vb) << 16;
     unsafe { crate::leaf::serializable_check(vr.rel, vr.snap.cast(), lo, 3) }?;
     let store = store_open_impl(vr.rel)?;
     unsafe {
-        visit_granules_res(
-            vr.rel,
-            store,
-            lo,
-            lo | 0xFFFF,
-            (filt_gran_cb as *const u8).cast(),
-            (&raw mut f).cast(),
-        )?;
+        visit_granules_res(vr.rel, store, lo, lo | 0xFFFF, (filt_gran_cb as *const u8).cast(), (&raw mut f).cast())?;
     }
     if let Some(e) = f.err {
         return Err(e);
@@ -299,12 +246,7 @@ struct PtVisCtx {
     vis_ok: bool,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn chk_vis_cb(
-    _rel: *mut c_void,
-    tid: u64,
-    loc: *const CSiftF2Loc,
-    arg: *mut c_void,
-) {
+unsafe extern "C" fn chk_vis_cb(_rel: *mut c_void, tid: u64, loc: *const CSiftF2Loc, arg: *mut c_void) {
     unsafe {
         let p = &mut *arg.cast::<PtVisCtx>();
         let v = p.vis;
@@ -312,22 +254,12 @@ unsafe extern "C" fn chk_vis_cb(
         let l = &*loc;
         let res = if snap_type_of((*v).snap) == SNAPSHOT_DIRTY {
             match dirty_ins_res(v, l.gb.cast(), l.row, &l.entry, tid) {
-                Ok(true) => {
-                    dirty_dead_res(v, l.gb.cast(), l.row, &l.entry, l.captured_version, tid)
-                        .map(|d| !d)
-                }
+                Ok(true) => dirty_dead_res(v, l.gb.cast(), l.row, &l.entry, l.captured_version, tid).map(|d| !d),
                 Ok(false) => Ok(false),
                 Err(e) => Err(e),
             }
         } else {
-            row_vis_res(
-                v,
-                l.gb.cast(),
-                l.row,
-                ptr::null(),
-                &l.entry,
-                l.captured_version,
-            )
+            row_vis_res(v, l.gb.cast(), l.row, ptr::null(), &l.entry, l.captured_version)
         };
         match res {
             Ok(ok) => p.vis_ok = ok,
@@ -352,18 +284,12 @@ pub unsafe fn locate_visible_res(
     unsafe {
         let vr = &mut *vis.cast::<CSiftTblVis>();
         let loc = loc_p.cast::<CSiftF2Loc>();
-        let mut p = PtVisCtx {
-            vis: vr,
-            vis_ok: false,
-            err: None,
-        };
+        let mut p = PtVisCtx { vis: vr, vis_ok: false, err: None };
         *waiting = false;
         let stype = snap_type_of(vr.snap);
         if stype != SNAPSHOT_ANY {
             let (mut xm, mut cm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-            if sift_stage_find_delete(rel, tid, &mut xm, &mut cm, &mut hs, &mut sc)
-                && chg_vis(vr, xm, cm, false)?
-            {
+            if sift_stage_find_delete(rel, tid, &mut xm, &mut cm, &mut hs, &mut sc) && chg_vis(vr, xm, cm, false)? {
                 if stype == SNAPSHOT_DIRTY {
                     sift_f2_pg_snap_set_dirty(vr.snap.cast(), 0, 0, 0);
                 }

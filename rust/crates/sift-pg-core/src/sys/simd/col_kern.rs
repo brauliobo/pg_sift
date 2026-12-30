@@ -1,66 +1,37 @@
 use super::codec_kern::{
-    cc_f8_from_keys_sc, cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_i64_u32_sc, cc_for_i64_u64_sc,
-    cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc, cc_gather_u32_sc,
-    cc_range_u8_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc, zero_pad_bits,
+    cc_f8_from_keys_sc, cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_i64_u32_sc, cc_for_i64_u64_sc, cc_for_sel_u8_sc,
+    cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc, cc_gather_u32_sc, cc_range_u8_sc, cc_range_u16_sc,
+    cc_range_u32_sc, cc_range_u64_sc, zero_pad_bits,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_simd::bits::{
-    bits_and_count_scalar, bits_count_scalar, bits_to_flags_scalar, bits_to_idx_scalar,
-};
+use sift_simd::bits::{bits_and_count_scalar, bits_count_scalar, bits_to_flags_scalar, bits_to_idx_scalar};
 use sift_simd::codec::{zone_notnull_scalar, zone_range_scalar};
 /// C-ABI mirror of `SiftColKernels` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColKernels {
-    pub range:
-        [unsafe extern "C" fn(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64); 4],
-    pub lut:
-        [unsafe extern "C" fn(a: *const c_void, n: u32, lutbits: *const u64, bits: *mut u64); 3],
+    pub range: [unsafe extern "C" fn(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64); 4],
+    pub lut: [unsafe extern "C" fn(a: *const c_void, n: u32, lutbits: *const u64, bits: *mut u64); 3],
     pub bits_and: unsafe extern "C" fn(dst: *mut u64, src: *const u64, nwords: u32),
     pub bits_or: unsafe extern "C" fn(dst: *mut u64, src: *const u64, nwords: u32),
     pub bits_andnot: unsafe extern "C" fn(dst: *mut u64, src: *const u64, nwords: u32),
     pub bits_count: unsafe extern "C" fn(a: *const u64, nwords: u32) -> u64,
     pub bits_and_count: unsafe extern "C" fn(a: *const u64, b: *const u64, nwords: u32) -> u64,
-    pub bits_to_idx:
-        unsafe extern "C" fn(bits: *const u64, nwords: u32, base: u32, idx: *mut u32) -> u32,
-    pub zone_range: unsafe extern "C" fn(
-        mn: *const i64,
-        mx: *const i64,
-        n: u32,
-        lo: i64,
-        hi: i64,
-        keep: *mut u64,
-    ),
-    pub zone_set:
-        unsafe extern "C" fn(set: *const [u64; 4], n: u32, probe: *const u64, keep: *mut u64),
-    pub zone_notnull:
-        unsafe extern "C" fn(nnull: *const u32, nvals: *const u32, n: u32, keep: *mut u64),
+    pub bits_to_idx: unsafe extern "C" fn(bits: *const u64, nwords: u32, base: u32, idx: *mut u32) -> u32,
+    pub zone_range: unsafe extern "C" fn(mn: *const i64, mx: *const i64, n: u32, lo: i64, hi: i64, keep: *mut u64),
+    pub zone_set: unsafe extern "C" fn(set: *const [u64; 4], n: u32, probe: *const u64, keep: *mut u64),
+    pub zone_notnull: unsafe extern "C" fn(nnull: *const u32, nvals: *const u32, n: u32, keep: *mut u64),
     pub unpack: unsafe extern "C" fn(src: *const u8, bits: u32, n: u32, dst: *mut u32),
     pub for_i64: [unsafe extern "C" fn(a: *const c_void, n: u32, base: i64, dst: *mut i64); 4],
-    pub for_i64_sel:
-        [unsafe extern "C" fn(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64);
-            4],
+    pub for_i64_sel: [unsafe extern "C" fn(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64); 4],
     pub gather_u32: unsafe extern "C" fn(a: *const u32, idx: *const u32, n: u32, dst: *mut u32),
-    pub int_stats: unsafe extern "C" fn(
-        a: *const i64,
-        n: u32,
-        mn: *mut i64,
-        mx: *mut i64,
-        sum: *mut i64,
-        sq: *mut u64,
-    ),
-    pub gather_stats: unsafe extern "C" fn(
-        a: *const i64,
-        idx: *const u32,
-        n: u32,
-        sum: *mut i64,
-        mn: *mut i64,
-        mx: *mut i64,
-    ),
+    pub int_stats: unsafe extern "C" fn(a: *const i64, n: u32, mn: *mut i64, mx: *mut i64, sum: *mut i64, sq: *mut u64),
+    pub gather_stats:
+        unsafe extern "C" fn(a: *const i64, idx: *const u32, n: u32, sum: *mut i64, mn: *mut i64, mx: *mut i64),
     pub f8_from_keys: unsafe extern "C" fn(a: *mut i64, n: u32),
     pub bits_to_flags: unsafe extern "C" fn(bits: *const u64, n: u32, flags: *mut u8),
     pub expand_parents: unsafe extern "C" fn(end: *const u32, np: u32, parent: *mut u32),
@@ -73,24 +44,10 @@ pub struct SiftColKernels {
         m: u32,
         fold: bool,
     ),
-    pub anc_match: unsafe extern "C" fn(
-        a: *const i64,
-        n: u32,
-        c: u64,
-        xor_mask: u64,
-        bmin: u64,
-        bmax: u64,
-        bits: *mut u64,
-    ),
-    pub anc_match32: unsafe extern "C" fn(
-        a: *const u32,
-        n: u32,
-        base: u32,
-        c: u32,
-        bmin: u32,
-        bmax: u32,
-        bits: *mut u64,
-    ),
+    pub anc_match:
+        unsafe extern "C" fn(a: *const i64, n: u32, c: u64, xor_mask: u64, bmin: u64, bmax: u64, bits: *mut u64),
+    pub anc_match32:
+        unsafe extern "C" fn(a: *const u32, n: u32, base: u32, c: u32, bmin: u32, bmax: u32, bits: *mut u64),
 }
 #[inline(always)]
 pub(crate) const fn colk_tail(n: u32, w: u32) -> u64 {
@@ -115,14 +72,7 @@ pub(crate) const fn fold_mask(c: u8) -> u8 {
 }
 #[inline(always)]
 fn colk_eq(value: &[u8], needle: &[u8], fold: bool) -> bool {
-    if fold {
-        value
-            .iter()
-            .zip(needle)
-            .all(|(&a, &b)| a | fold_mask(b) == b)
-    } else {
-        value == needle
-    }
+    if fold { value.iter().zip(needle).all(|(&a, &b)| a | fold_mask(b) == b) } else { value == needle }
 }
 #[inline]
 fn colk_contains1(hay: &[u8], needle: &[u8], fold: bool) -> bool {
@@ -131,10 +81,7 @@ fn colk_contains1(hay: &[u8], needle: &[u8], fold: bool) -> bool {
     };
     let first = needle[0];
     let mask = if fold { fold_mask(first) } else { 0 };
-    hay[..=last]
-        .iter()
-        .enumerate()
-        .any(|(i, &b)| b | mask == first && colk_eq(&hay[i..i + needle.len()], needle, fold))
+    hay[..=last].iter().enumerate().any(|(i, &b)| b | mask == first && colk_eq(&hay[i..i + needle.len()], needle, fold))
 }
 #[inline(always)]
 pub(crate) unsafe fn colk_lut_sc<T: Copy>(
@@ -172,14 +119,7 @@ struct StringSearch<'a> {
     fold: bool,
 }
 impl<'a> StringSearch<'a> {
-    unsafe fn new(
-        bytes: *const c_char,
-        off: *const u32,
-        n: u32,
-        needle: *const c_char,
-        m: u32,
-        fold: bool,
-    ) -> Self {
+    unsafe fn new(bytes: *const c_char, off: *const u32, n: u32, needle: *const c_char, m: u32, fold: bool) -> Self {
         let offsets = unsafe { opt_slice(off, n as usize + 1) };
         let byte_len = offsets.get(n as usize).copied().unwrap_or(0) as usize;
         Self {
@@ -194,11 +134,7 @@ impl<'a> StringSearch<'a> {
             let bit = 1u64 << (i & 63);
             let word = &mut out[i >> 6];
             if *word & bit == 0
-                && colk_contains1(
-                    &self.bytes[pair[0] as usize..pair[1] as usize],
-                    self.needle,
-                    self.fold,
-                )
+                && colk_contains1(&self.bytes[pair[0] as usize..pair[1] as usize], self.needle, self.fold)
             {
                 *word |= bit;
             }
@@ -276,9 +212,7 @@ pub(crate) unsafe fn str_contains_vec<const W: usize>(
                 while offsets[s + 1] as usize <= p {
                     s += 1;
                 }
-                if p + ml <= offsets[s + 1] as usize
-                    && colk_eq(&search.bytes[p..p + ml], search.needle, fold)
-                {
+                if p + ml <= offsets[s + 1] as usize && colk_eq(&search.bytes[p..p + ml], search.needle, fold) {
                     break;
                 }
                 cand &= cand - 1;
@@ -290,10 +224,7 @@ pub(crate) unsafe fn str_contains_vec<const W: usize>(
                 pos += W;
             }
         }
-        s += offsets[s + 1..=n as usize]
-            .iter()
-            .take_while(|&&o| o as usize <= pos)
-            .count();
+        s += offsets[s + 1..=n as usize].iter().take_while(|&&o| o as usize <= pos).count();
         search.finish(out, s);
     }
 }
@@ -337,11 +268,7 @@ pub(crate) unsafe fn call_bits_to_flags(
     }
     let nw = (n as usize).div_ceil(64);
     unsafe {
-        f(
-            opt_slice(bits, nw),
-            n as usize,
-            opt_slice_mut(flags, nw * 64),
-        );
+        f(opt_slice(bits, nw), n as usize, opt_slice_mut(flags, nw * 64));
     }
 }
 #[inline(always)]
@@ -367,28 +294,13 @@ pub(crate) unsafe fn call_zone_range(
         zero_pad_bits(keep, n);
     }
 }
-pub(crate) unsafe extern "C" fn colk_lut_u8_sc(
-    a: *const c_void,
-    n: u32,
-    lutbits: *const u64,
-    bits: *mut u64,
-) {
+pub(crate) unsafe extern "C" fn colk_lut_u8_sc(a: *const c_void, n: u32, lutbits: *const u64, bits: *mut u64) {
     unsafe { colk_lut_sc::<u8>(a, n, lutbits, bits, usize::from) };
 }
-pub(crate) unsafe extern "C" fn colk_lut_u16_sc(
-    a: *const c_void,
-    n: u32,
-    lutbits: *const u64,
-    bits: *mut u64,
-) {
+pub(crate) unsafe extern "C" fn colk_lut_u16_sc(a: *const c_void, n: u32, lutbits: *const u64, bits: *mut u64) {
     unsafe { colk_lut_sc::<u16>(a, n, lutbits, bits, usize::from) };
 }
-pub(crate) unsafe extern "C" fn colk_lut_u32_sc(
-    a: *const c_void,
-    n: u32,
-    lutbits: *const u64,
-    bits: *mut u64,
-) {
+pub(crate) unsafe extern "C" fn colk_lut_u32_sc(a: *const c_void, n: u32, lutbits: *const u64, bits: *mut u64) {
     unsafe { colk_lut_sc::<u32>(a, n, lutbits, bits, |x| x as usize) };
 }
 #[inline]
@@ -416,11 +328,7 @@ pub(crate) unsafe extern "C" fn colk_bits_count_sc(a: *const u64, nwords: u32) -
     }
     bits_count_scalar(unsafe { sift_pg_base::guard::opt_slice(a, nwords as usize) })
 }
-pub(crate) unsafe extern "C" fn colk_bits_and_count_sc(
-    a: *const u64,
-    b: *const u64,
-    nwords: u32,
-) -> u64 {
+pub(crate) unsafe extern "C" fn colk_bits_and_count_sc(a: *const u64, b: *const u64, nwords: u32) -> u64 {
     if nwords == 0 {
         return 0;
     }
@@ -431,12 +339,7 @@ pub(crate) unsafe extern "C" fn colk_bits_and_count_sc(
         )
     }
 }
-pub(crate) unsafe extern "C" fn colk_bits_to_idx_sc(
-    bits: *const u64,
-    nwords: u32,
-    base: u32,
-    idx: *mut u32,
-) -> u32 {
+pub(crate) unsafe extern "C" fn colk_bits_to_idx_sc(bits: *const u64, nwords: u32, base: u32, idx: *mut u32) -> u32 {
     if nwords == 0 {
         return 0;
     }
@@ -458,12 +361,7 @@ pub(crate) unsafe extern "C" fn colk_zone_range_sc(
 ) {
     unsafe { call_zone_range(mn, mx, n, lo, hi, keep, zone_range_scalar) };
 }
-pub(crate) unsafe extern "C" fn colk_zone_set_sc(
-    set: *const [u64; 4],
-    n: u32,
-    probe: *const u64,
-    keep: *mut u64,
-) {
+pub(crate) unsafe extern "C" fn colk_zone_set_sc(set: *const [u64; 4], n: u32, probe: *const u64, keep: *mut u64) {
     if n == 0 {
         return;
     }
@@ -485,21 +383,12 @@ pub(crate) unsafe extern "C" fn colk_zone_set_sc(
         }
     }
 }
-pub(crate) unsafe extern "C" fn colk_zone_notnull_sc(
-    nnull: *const u32,
-    nvals: *const u32,
-    n: u32,
-    keep: *mut u64,
-) {
+pub(crate) unsafe extern "C" fn colk_zone_notnull_sc(nnull: *const u32, nvals: *const u32, n: u32, keep: *mut u64) {
     unsafe { call_zone_notnull(nnull, nvals, n, keep, zone_notnull_scalar) };
 }
 pub(crate) unsafe extern "C" fn colk_unpack_sc(src: *const u8, bits: u32, n: u32, dst: *mut u32) {
     unsafe {
-        let mask = if bits >= 32 {
-            u32::MAX
-        } else {
-            (1u32 << bits) - 1
-        };
+        let mask = if bits >= 32 { u32::MAX } else { (1u32 << bits) - 1 };
         let out = opt_slice_mut(dst, n as usize);
         for (i, slot) in out.iter_mut().enumerate() {
             let pos = (i as u64) * u64::from(bits);
@@ -640,12 +529,7 @@ pub(crate) unsafe extern "C" fn colk_anc_match32_sc(
     }
 }
 pub const COLK_SCALAR_TABLE: SiftColKernels = SiftColKernels {
-    range: [
-        cc_range_u8_sc,
-        cc_range_u16_sc,
-        cc_range_u32_sc,
-        cc_range_u64_sc,
-    ],
+    range: [cc_range_u8_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc],
     lut: [colk_lut_u8_sc, colk_lut_u16_sc, colk_lut_u32_sc],
     bits_and: colk_bits_and_sc,
     bits_or: colk_bits_or_sc,
@@ -657,18 +541,8 @@ pub const COLK_SCALAR_TABLE: SiftColKernels = SiftColKernels {
     zone_set: colk_zone_set_sc,
     zone_notnull: colk_zone_notnull_sc,
     unpack: colk_unpack_sc,
-    for_i64: [
-        cc_for_i64_u8_sc,
-        cc_for_i64_u16_sc,
-        cc_for_i64_u32_sc,
-        cc_for_i64_u64_sc,
-    ],
-    for_i64_sel: [
-        cc_for_sel_u8_sc,
-        cc_for_sel_u16_sc,
-        cc_for_sel_u32_sc,
-        cc_for_sel_u64_sc,
-    ],
+    for_i64: [cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_i64_u32_sc, cc_for_i64_u64_sc],
+    for_i64_sel: [cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc],
     gather_u32: cc_gather_u32_sc,
     int_stats: colk_int_stats_sc,
     gather_stats: colk_gather_stats_sc,

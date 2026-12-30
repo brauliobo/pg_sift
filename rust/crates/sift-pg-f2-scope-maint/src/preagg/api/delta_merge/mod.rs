@@ -15,8 +15,8 @@ pub(crate) unsafe fn sift_part_in_memory(
 }
 use super::super::corr::{SiftContribPatchInputC, sift_rs_preagg_contrib_patch_sections};
 use super::super::delta::{
-    SiftDeltaRowValsC, SiftPreaggReadsC, SiftStrCellC, sift_rs_preagg_v2_repatch_exec,
-    sift_rs_preagg_v2_subtract_cols, sift_rs_preagg_v2_subtract_exec,
+    SiftDeltaRowValsC, SiftPreaggReadsC, SiftStrCellC, sift_rs_preagg_v2_repatch_exec, sift_rs_preagg_v2_subtract_cols,
+    sift_rs_preagg_v2_subtract_exec,
 };
 use super::super::fresh::sift_rs_preagg_normalize_dim;
 use super::super::merge::sift_rs_preagg_pack_subtracted_cells;
@@ -32,8 +32,8 @@ pub(super) use crate::f2::consts::{SIFT_DICT_PART_MAX, SIFT_PAG_AGG_CAP};
 pub(crate) use crate::f2::preagg::api::build_idx::sift_part_write;
 use crate::f2::preagg::api::engine_v2::{sift_preagg_dist_span_read, sift_preagg_gran_dist_read};
 pub(super) use crate::f2::preagg::common::{
-    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_DICT_KIND_STR, SIFT_PAG_HAS_PACKED_DIST,
-    SIFT_PMEAS_F4, SIFT_PMEAS_INT64, SIFT_PREAGG_GRANULE,
+    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_DICT_KIND_STR, SIFT_PAG_HAS_PACKED_DIST, SIFT_PMEAS_F4,
+    SIFT_PMEAS_INT64, SIFT_PREAGG_GRANULE,
 };
 pub(super) use crate::f2::preagg::part::{
     part_buf_append as sift_part_buf_append, preagg_patch_points as sift_preagg_patch_points,
@@ -41,21 +41,17 @@ pub(super) use crate::f2::preagg::part::{
 };
 use crate::host::{host_alloc_bytes, sift_granule_part_dict, sift_part_section};
 use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::shared::{
-    CPartIn, CPreaggGran, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc,
-};
+use crate::shared::{CPartIn, CPreaggGran, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_PER_FACT,
-    SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32,
+    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_PER_FACT, SIFT_PDIM_DICT32,
+    SIFT_PDIM_IMAGE32,
 };
-use sift_f2_preagg::wire::{
-    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
-};
+use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS};
 pub(super) const SIFT_STAT_PREAGG_DICT_MERGE_VALUES: c_int = 33;
 pub(super) use crate::f2::preagg::common::PgMcxtCallback;
 #[repr(C)]
@@ -82,10 +78,7 @@ pub(super) unsafe fn sift_granule_point_strs(
 }
 pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 #[inline]
-pub(super) unsafe fn register_reset_callback(
-    cx: *mut sift_abi::HostMemCtx,
-    cb: *mut PgMcxtCallback,
-) {
+pub(super) unsafe fn register_reset_callback(cx: *mut sift_abi::HostMemCtx, cb: *mut PgMcxtCallback) {
     unsafe { crate::f2::preagg::common::MemoryContextRegisterResetCallback(cx, cb.cast()) }
 }
 pub(super) use crate::f2::preagg::api::build_read::sift_part_dict_load;
@@ -99,16 +92,7 @@ pub(super) unsafe fn sift_part_read_granule_into(
     gd: *const CSiftGranuleDesc,
     dst: *mut core::ffi::c_char,
 ) {
-    unsafe {
-        crate::f2::preagg::common::sift_part_read_granule_into(
-            rel,
-            part.cast(),
-            g,
-            want,
-            gd.cast(),
-            dst,
-        )
-    }
+    unsafe { crate::f2::preagg::common::sift_part_read_granule_into(rel, part.cast(), g, want, gd.cast(), dst) }
 }
 pub(super) use crate::f2::preagg::common::{
     sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_manifest_new_gen,
@@ -135,8 +119,7 @@ pub unsafe extern "C" fn sift_host_preagg_sketch_read_try(
         *out_ptr = ptr::null();
         sift_pg_f2_storage::host::host_try_unit(&mut *err, || {
             let io = &*ctx.cast::<MergeIoCtx>();
-            *out_ptr =
-                sift_preagg_dist_span_read(io.rel, (*io.gran).pp, u64::from(off), u64::from(len));
+            *out_ptr = sift_preagg_dist_span_read(io.rel, (*io.gran).pp, u64::from(off), u64::from(len));
         })
     }
 }
@@ -272,21 +255,8 @@ unsafe fn read_col_points(
         } else {
             sift_granule_point_strs(v, leaf, rows, nrows, sout);
         }
-        let val_ptr = if kind == SIFT_CELL_INT {
-            iout.cast()
-        } else {
-            fout.cast()
-        };
-        sift_preagg_patch_points(
-            (*reads).prior_patch,
-            leaf,
-            rows,
-            nrows,
-            kind as u8,
-            val_ptr,
-            isnull,
-            sout,
-        )
+        let val_ptr = if kind == SIFT_CELL_INT { iout.cast() } else { fout.cast() };
+        sift_preagg_patch_points((*reads).prior_patch, leaf, rows, nrows, kind as u8, val_ptr, isnull, sout)
     }
 }
 pub(super) struct PointReadCtx {
@@ -347,13 +317,7 @@ pub(crate) unsafe fn sift_preagg_v2_subtract_cols(
         if (cdr.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
             max_leaf = max_leaf.max(c_int::from(cdr.enum_leaf) + 1);
         }
-        pg_global::result(|| {
-            sift_rs_preagg_v2_subtract_cols(
-                cd,
-                reads,
-                opt_slice_mut(want, max_leaf.max(0) as usize),
-            )
-        });
+        pg_global::result(|| sift_rs_preagg_v2_subtract_cols(cd, reads, opt_slice_mut(want, max_leaf.max(0) as usize)));
     }
 }
 pub unsafe extern "C" fn sift_preagg_v2_subtract(
@@ -402,27 +366,14 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             let mut rv = <SiftDeltaRowValsC as sift_pg_base::zero::FromZeros>::new_zeroed();
             let ncells = (*gran).ncells;
             let work = host_alloc_bytes((u64::from(ncells.max(1)) * size) as usize, false);
-            let mut patch_dist = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
-            if !read_rows(
-                cd, v, rows, nrows, erows, nerows, &edim, &emeas, &edist, eenum, reads, &mut rv,
-            ) {
+            let mut patch_dist = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
+            if !read_rows(cd, v, rows, nrows, erows, nerows, &edim, &emeas, &edist, eenum, reads, &mut rv) {
                 break 'work;
             }
             if ncells > 0 {
-                sift_pg_base::guard::copy_opt(
-                    (*gran).cells.cast::<u8>(),
-                    work,
-                    (u64::from(ncells) * size) as usize,
-                );
+                sift_pg_base::guard::copy_opt((*gran).cells.cast::<u8>(), work, (u64::from(ncells) * size) as usize);
             }
-            let mut io = MergeIoCtx {
-                rel: (*gran).rel,
-                gran,
-            };
+            let mut io = MergeIoCtx { rel: (*gran).rel, gran };
             let gran_ref = &mut *gran;
             crate::pg_result(gran_ref.rel, || {
                 sift_rs_preagg_v2_subtract_exec(
@@ -451,11 +402,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             if ok {
                 if patch_dist.len > 0 {
                     let _prev = sift_pg_base::pg::PgMcxtGuard::switch(gran_ref.cx.cast());
-                    sift_part_buf_append(
-                        &raw mut gran_ref.dist,
-                        patch_dist.data.cast(),
-                        patch_dist.len as usize,
-                    );
+                    sift_part_buf_append(&raw mut gran_ref.dist, patch_dist.data.cast(), patch_dist.len as usize);
                     drop(_prev);
                 }
                 if ncells > 0 {
@@ -488,9 +435,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
     unsafe {
         let gran = &*gran;
         let cdr = &*cd;
-        if cdr.nsketches != 0
-            || cdr.meas_kind[m as usize] != SIFT_PMEAS_INT64
-            || (cdr.flags & SIFT_PCUBE_PER_FACT) != 0
+        if cdr.nsketches != 0 || cdr.meas_kind[m as usize] != SIFT_PMEAS_INT64 || (cdr.flags & SIFT_PCUBE_PER_FACT) != 0
         {
             return false;
         }
@@ -503,41 +448,18 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         let edist = [false; SIFT_PREAGG_MAX_DIST];
         let mut reads = SiftPreaggReadsC::default();
         reads.meas = 1u32 << (m as u32);
-        if !read_rows(
-            cd,
-            v,
-            rows,
-            nrows,
-            ptr::null(),
-            0,
-            &edim,
-            &emeas,
-            &edist,
-            false,
-            &reads,
-            &mut rv,
-        ) {
+        if !read_rows(cd, v, rows, nrows, ptr::null(), 0, &edim, &emeas, &edist, false, &reads, &mut rv) {
             return false;
         }
         if ncells > 0 {
-            sift_pg_base::guard::copy_opt(
-                gran.cells.cast::<u8>(),
-                work,
-                (u64::from(ncells) * size) as usize,
-            );
+            sift_pg_base::guard::copy_opt(gran.cells.cast::<u8>(), work, (u64::from(ncells) * size) as usize);
         }
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_v2_repatch_exec(
-                &*cd, work, ncells, &rv, m, values, isnull, nrows, &mut ok,
-            )
+            sift_rs_preagg_v2_repatch_exec(&*cd, work, ncells, &rv, m, values, isnull, nrows, &mut ok)
         });
         if ok && ncells > 0 {
-            sift_pg_base::guard::copy_opt(
-                work,
-                gran.cells.cast::<u8>(),
-                (u64::from(ncells) * size) as usize,
-            );
+            sift_pg_base::guard::copy_opt(work, gran.cells.cast::<u8>(), (u64::from(ncells) * size) as usize);
         }
         ok
     }
@@ -548,9 +470,7 @@ fn cube_keeps_fact_lists(cd: &SiftPreaggCubeDesc) -> bool {
     (cd.flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)) != 0
 }
 pub(crate) fn sift_preagg_plan_keeps_fact_lists(plan: &SiftPreaggPlan) -> bool {
-    plan.cube[..plan.ncubes.max(0) as usize]
-        .iter()
-        .any(cube_keeps_fact_lists)
+    plan.cube[..plan.ncubes.max(0) as usize].iter().any(cube_keeps_fact_lists)
 }
 pub(crate) unsafe fn sift_preagg_dv_subtract_section(
     index: *mut sift_abi::HostRel,
@@ -573,10 +493,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
             let Some(header) = pp.as_ref().map(|part| &part.hdr) else {
                 return false;
             };
-            if header.ncubes < 1
-                || header.ncubes as usize > SIFT_PREAGG_MAX_CUBES
-                || header.ngranules != 1
-            {
+            if header.ncubes < 1 || header.ncubes as usize > SIFT_PREAGG_MAX_CUBES || header.ngranules != 1 {
                 return false;
             }
             let flags = header.flags;
@@ -584,25 +501,17 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
             let ncu = ncubes as usize;
             let cd = host_alloc_array::<SiftPreaggCubeDesc>(ncu, false);
             sift_pg_base::guard::copy_opt((*pp).cube.as_ptr(), cd, ncu);
-            let cell_dicts =
-                host_alloc_array::<*const SiftPartDictC>(ncu * SIFT_PREAGG_MAX_DIMS, true);
+            let cell_dicts = host_alloc_array::<*const SiftPartDictC>(ncu * SIFT_PREAGG_MAX_DIMS, true);
             let grans = host_alloc_array::<CPreaggGran>(ncu, true);
             let reads = host_alloc_array::<SiftPreaggReadsC>(ncu, true);
             let cells_buf = host_alloc_array::<SiftPartBuf>(ncu, true);
-            let mut dist_buf = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
+            let mut dist_buf = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             let first_data = host_alloc_array::<u32>(ncu * 2, true);
             let first_ptrs = host_alloc_array::<*mut u32>(ncu, true);
             let offsets = sift_pg_base::guard::opt_slice_mut(first_data, ncu * 2);
             let mut max_live = 0u32;
             for k in 0..ncu {
-                let dicts = opt_slice_mut(
-                    cell_dicts.add(k * SIFT_PREAGG_MAX_DIMS),
-                    SIFT_PREAGG_MAX_DIMS,
-                );
+                let dicts = opt_slice_mut(cell_dicts.add(k * SIFT_PREAGG_MAX_DIMS), SIFT_PREAGG_MAX_DIMS);
                 let ck = &sift_pg_base::guard::opt_slice(cd, ncu)[k];
                 if ck.nsketches != 0 || cube_keeps_fact_lists(ck) {
                     return false;
@@ -628,16 +537,8 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 if (*grans.add(k)).ncells == 0 {
                     return false;
                 }
-                let m_mask = if ck.nmeasures >= 32 {
-                    u32::MAX
-                } else {
-                    (1u32 << ck.nmeasures) - 1
-                };
-                let d_mask = if ck.ndistinct >= 32 {
-                    u32::MAX
-                } else {
-                    (1u32 << ck.ndistinct) - 1
-                };
+                let m_mask = if ck.nmeasures >= 32 { u32::MAX } else { (1u32 << ck.nmeasures) - 1 };
+                let d_mask = if ck.ndistinct >= 32 { u32::MAX } else { (1u32 << ck.ndistinct) - 1 };
                 let mut fsum = 0u32;
                 for m in 0..(ck.nmeasures as usize).min(32) {
                     if ck.meas_kind[m] >= SIFT_PMEAS_F4 {
@@ -651,28 +552,18 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 r.float_sum = fsum;
                 r.cell_dict = dicts.as_ptr();
             }
-            let group_leaf = if !spec.is_null() {
-                (*spec.cast::<super::abi::CPreaggIndexSpec>()).group_leaf
-            } else {
-                -1
-            };
+            let group_leaf =
+                if !spec.is_null() { (*spec.cast::<super::abi::CPreaggIndexSpec>()).group_leaf } else { -1 };
             for dp in sift_pg_base::guard::opt_slice(deltas, ndeltas.max(0) as usize) {
                 let bpart = sift_part_open_desc(base_rel, &dp.desc, dp.part_id);
                 let bdir = sift_part_granule_dir(base_rel, bpart);
-                let bcols = if !bpart.is_null() {
-                    c_int::from((*bpart.cast::<super::abi::CPart>()).hdr.ncols)
-                } else {
-                    0
-                };
+                let bcols =
+                    if !bpart.is_null() { c_int::from((*bpart.cast::<super::abi::CPart>()).hdr.ncols) } else { 0 };
                 let want = host_alloc_bytes(bcols.max(1) as usize, true).cast::<bool>();
                 for k in 0..ncu {
                     sift_preagg_v2_subtract_cols(cd.add(k), reads.add(k), want);
-                    if ((*cd.add(k)).flags & SIFT_PCUBE_ELEMENTS) != 0
-                        && group_leaf >= 0
-                        && group_leaf < bcols
-                    {
-                        sift_pg_base::guard::opt_slice_mut(want, bcols as usize)
-                            [group_leaf as usize] = true;
+                    if ((*cd.add(k)).flags & SIFT_PCUBE_ELEMENTS) != 0 && group_leaf >= 0 && group_leaf < bcols {
+                        sift_pg_base::guard::opt_slice_mut(want, bcols as usize)[group_leaf as usize] = true;
                     }
                 }
                 for gr in sift_pg_base::guard::opt_slice(dp.grans, dp.ngrans.max(0) as usize) {
@@ -701,10 +592,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 }
             }
             for k in 0..ncu {
-                let mut io = MergeIoCtx {
-                    rel: index,
-                    gran: grans.add(k),
-                };
+                let mut io = MergeIoCtx { rel: index, gran: grans.add(k) };
                 let (mut nlive, mut ok) = (0u32, false);
                 crate::pg_result(index, || {
                     sift_rs_preagg_pack_subtracted_cells(
@@ -752,12 +640,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
             )
             .cast();
             *nsections = 1;
-            if !sift_part_section(
-                target_part,
-                sift_f2_wire::tags::SiftSectionTag::SecDicts as u16,
-            )
-            .is_null()
-            {
+            if !sift_part_section(target_part, sift_f2_wire::tags::SiftSectionTag::SecDicts as u16).is_null() {
                 let mut dlen = 0u64;
                 let ddata = sift_part_read_section(
                     index,

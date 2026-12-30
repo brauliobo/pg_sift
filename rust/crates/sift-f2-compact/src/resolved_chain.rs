@@ -4,22 +4,19 @@ use std::collections::{HashMap, HashSet};
 
 use sift_abi::hash::FxBuildHasher;
 use sift_f2_wire::transform_log::{
-    SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_DICT_IDENTITY, SIFT_XFORM_DICT_REMAPPED,
-    SIFT_XFORM_DICT_UNAVAILABLE, SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COL_LINEAGE,
-    SIFT_XFORM_F_DELTA_FOLDED, SIFT_XFORM_F_DV_EXCISED, SIFT_XFORM_F_EXACT_RUNS,
-    SIFT_XFORM_F_PARTIAL_RUNS, SIFT_XFORM_F_WHOLE_UNION, SIFT_XFORM_RUN_COL_LINEAGE,
-    SIFT_XFORM_RUN_DELTA_FOLDED, SIFT_XFORM_RUN_DV_EXCISED, SIFT_XFORM_RUN_EXACT,
-    SIFT_XFORM_STATE_COL_LINEAGE, SIFT_XFORM_STATE_GRAN_FOLD, SIFT_XFORM_STATE_PART_FOLD,
-    SiftTransformDict, SiftTransformPart, SiftTransformRun, SiftTransformState,
+    SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_DICT_IDENTITY, SIFT_XFORM_DICT_REMAPPED, SIFT_XFORM_DICT_UNAVAILABLE,
+    SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_DELTA_FOLDED, SIFT_XFORM_F_DV_EXCISED,
+    SIFT_XFORM_F_EXACT_RUNS, SIFT_XFORM_F_PARTIAL_RUNS, SIFT_XFORM_F_WHOLE_UNION, SIFT_XFORM_RUN_COL_LINEAGE,
+    SIFT_XFORM_RUN_DELTA_FOLDED, SIFT_XFORM_RUN_DV_EXCISED, SIFT_XFORM_RUN_EXACT, SIFT_XFORM_STATE_COL_LINEAGE,
+    SIFT_XFORM_STATE_GRAN_FOLD, SIFT_XFORM_STATE_PART_FOLD, SiftTransformDict, SiftTransformPart, SiftTransformRun,
+    SiftTransformState,
 };
 
 use crate::digest::{
-    CompactLineageGran, CompactLineageHdr, CompactLineageSrc, SIFT_CLNG_DELTA_FOLDED,
-    SIFT_CLNG_DICT_IDENTITY, SIFT_CLNG_DICT_REMAPPED, SIFT_CLNG_DV_EXCISED,
-    SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT,
-    SIFT_CLNG_GRAN_FOLDED, SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_SRC_DICT_IDENTITY,
-    SIFT_CLNG_WHOLE_PARTS, SIFT_COMPACT_LINEAGE_DICT_CAP, SIFT_COMPACT_LINEAGE_MAGIC,
-    SIFT_COMPACT_LINEAGE_VERSION,
+    CompactLineageGran, CompactLineageHdr, CompactLineageSrc, SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_DICT_IDENTITY,
+    SIFT_CLNG_DICT_REMAPPED, SIFT_CLNG_DV_EXCISED, SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED,
+    SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRAN_FOLDED, SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_SRC_DICT_IDENTITY,
+    SIFT_CLNG_WHOLE_PARTS, SIFT_COMPACT_LINEAGE_DICT_CAP, SIFT_COMPACT_LINEAGE_MAGIC, SIFT_COMPACT_LINEAGE_VERSION,
 };
 use crate::lineage_codec::{CLNG_DICT_BYTES, CLNG_GRAN_BYTES, CLNG_HDR_BYTES, CLNG_SRC_BYTES};
 use crate::transform_resolve::{lineage_src_from_xform, pack_lineage_dict_entry};
@@ -47,8 +44,7 @@ pub fn extract_event_fold_state(states: &[SiftTransformState]) -> (bool, u64, u6
 /// Returns whether a transform run maps granules 1:1 for scope lineage (`run_maps_granules`).
 #[inline]
 pub const fn run_maps_granules(ev_flags: u16, run_flags: u32) -> bool {
-    let masked =
-        run_flags & (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED | SIFT_XFORM_RUN_COL_LINEAGE);
+    let masked = run_flags & (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED | SIFT_XFORM_RUN_COL_LINEAGE);
     masked == SIFT_XFORM_RUN_EXACT
         || (masked == (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED)
             && (ev_flags & SIFT_XFORM_F_ABORTED_REMOVED) == 0)
@@ -99,8 +95,7 @@ fn resolve_event_gmap(
     dst_idx: u32,
     out_ngranules: u32,
 ) -> Result<Option<Vec<CompactLineageGran>>, ()> {
-    if (ev.flags & (SIFT_XFORM_F_EXACT_RUNS | SIFT_XFORM_F_PARTIAL_RUNS)) == 0 || out_ngranules == 0
-    {
+    if (ev.flags & (SIFT_XFORM_F_EXACT_RUNS | SIFT_XFORM_F_PARTIAL_RUNS)) == 0 || out_ngranules == 0 {
         return Ok(None);
     }
     let nsrc = ev.srcs.len() as u32;
@@ -110,42 +105,20 @@ fn resolve_event_gmap(
         if run.dst_idx != dst_idx || (run.flags & SIFT_XFORM_RUN_EXACT) == 0 {
             continue;
         }
-        if run.src_idx >= nsrc
-            || u64::from(run.dst_first) + u64::from(run.count) > u64::from(out_ngranules)
-        {
+        if run.src_idx >= nsrc || u64::from(run.dst_first) + u64::from(run.count) > u64::from(out_ngranules) {
             return Err(());
         }
         let gf = SIFT_CLNG_GRAN_EXACT
-            | if (run.flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 {
-                SIFT_CLNG_GRAN_DV_EXCISED
-            } else {
-                0
-            }
-            | if (run.flags & SIFT_XFORM_RUN_DELTA_FOLDED) != 0 {
-                SIFT_CLNG_GRAN_FOLDED
-            } else {
-                0
-            }
-            | if (run.flags & SIFT_XFORM_RUN_COL_LINEAGE) != 0 {
-                SIFT_CLNG_GRAN_COL_LINEAGE
-            } else {
-                0
-            };
+            | if (run.flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 { SIFT_CLNG_GRAN_DV_EXCISED } else { 0 }
+            | if (run.flags & SIFT_XFORM_RUN_DELTA_FOLDED) != 0 { SIFT_CLNG_GRAN_FOLDED } else { 0 }
+            | if (run.flags & SIFT_XFORM_RUN_COL_LINEAGE) != 0 { SIFT_CLNG_GRAN_COL_LINEAGE } else { 0 };
         for k in 0..run.count {
-            gmap[(run.dst_first + k) as usize] = CompactLineageGran {
-                src_idx: run.src_idx,
-                src_granule: run.src_first + k,
-                flags: gf,
-                reserved: 0,
-            };
+            gmap[(run.dst_first + k) as usize] =
+                CompactLineageGran { src_idx: run.src_idx, src_granule: run.src_first + k, flags: gf, reserved: 0 };
             covered += 1;
         }
     }
-    let ok = if (ev.flags & SIFT_XFORM_F_EXACT_RUNS) != 0 {
-        covered == out_ngranules
-    } else {
-        covered > 0
-    };
+    let ok = if (ev.flags & SIFT_XFORM_F_EXACT_RUNS) != 0 { covered == out_ngranules } else { covered > 0 };
     Ok(ok.then_some(gmap))
 }
 
@@ -184,10 +157,7 @@ pub fn init_gran_blooms_slice(
     states: &[SiftTransformState],
     gmap: &mut [CompactLineageGran],
 ) -> Option<Vec<u64>> {
-    if version < SIFT_TRANSFORM_VERSION_V2
-        || (flags & SIFT_XFORM_F_COL_LINEAGE) == 0
-        || gmap.is_empty()
-    {
+    if version < SIFT_TRANSFORM_VERSION_V2 || (flags & SIFT_XFORM_F_COL_LINEAGE) == 0 || gmap.is_empty() {
         return None;
     }
     let mut blooms = vec![0u64; gmap.len()];
@@ -195,13 +165,9 @@ pub fn init_gran_blooms_slice(
         if (gm.flags & SIFT_CLNG_GRAN_EXACT) == 0 {
             continue;
         }
-        let (bl, found) =
-            event_gran_bloom_lookup(version, flags, states, gm.src_idx, gm.src_granule);
+        let (bl, found) = event_gran_bloom_lookup(version, flags, states, gm.src_idx, gm.src_granule);
         blooms[g] = bl;
-        if !found
-            && (gm.flags & SIFT_CLNG_GRAN_FOLDED) != 0
-            && (gm.flags & SIFT_CLNG_GRAN_COL_LINEAGE) == 0
-        {
+        if !found && (gm.flags & SIFT_CLNG_GRAN_FOLDED) != 0 && (gm.flags & SIFT_CLNG_GRAN_COL_LINEAGE) == 0 {
             gm.flags &= !SIFT_CLNG_GRAN_FOLDED;
         }
     }
@@ -219,27 +185,15 @@ fn compose_dict_entry(
     let in_f = inner.map_or(SIFT_XFORM_DICT_IDENTITY, |d| d.flags);
     let out_f = outer.map_or(SIFT_XFORM_DICT_IDENTITY, |d| d.flags);
     let push_unavail = |v: &mut Vec<DictEntryBuf>| {
-        v.push(DictEntryBuf {
-            src_idx: new_src_idx,
-            leaf,
-            flags: SIFT_XFORM_DICT_UNAVAILABLE,
-            codes: Vec::new(),
-        });
+        v.push(DictEntryBuf { src_idx: new_src_idx, leaf, flags: SIFT_XFORM_DICT_UNAVAILABLE, codes: Vec::new() });
     };
     if (in_f & SIFT_XFORM_DICT_UNAVAILABLE) != 0 || (out_f & SIFT_XFORM_DICT_UNAVAILABLE) != 0 {
         push_unavail(dst);
         return;
     }
     if (in_f & SIFT_XFORM_DICT_IDENTITY) != 0 {
-        let (flags, codes) = outer.map_or((SIFT_XFORM_DICT_IDENTITY, Vec::new()), |o| {
-            (o.flags, o.codes.clone())
-        });
-        dst.push(DictEntryBuf {
-            src_idx: new_src_idx,
-            leaf,
-            flags,
-            codes,
-        });
+        let (flags, codes) = outer.map_or((SIFT_XFORM_DICT_IDENTITY, Vec::new()), |o| (o.flags, o.codes.clone()));
+        dst.push(DictEntryBuf { src_idx: new_src_idx, leaf, flags, codes });
         return;
     }
     let Some(inn) = inner else {
@@ -251,12 +205,7 @@ fn compose_dict_entry(
         return;
     };
     if (out_f & SIFT_XFORM_DICT_IDENTITY) != 0 {
-        dst.push(DictEntryBuf {
-            src_idx: new_src_idx,
-            leaf,
-            flags: SIFT_XFORM_DICT_REMAPPED,
-            codes: ic.to_vec(),
-        });
+        dst.push(DictEntryBuf { src_idx: new_src_idx, leaf, flags: SIFT_XFORM_DICT_REMAPPED, codes: ic.to_vec() });
         return;
     }
     let Some(o) = outer else {
@@ -271,30 +220,17 @@ fn compose_dict_entry(
         };
         comp.push(mapped);
     }
-    dst.push(DictEntryBuf {
-        src_idx: new_src_idx,
-        leaf,
-        flags: SIFT_XFORM_DICT_REMAPPED,
-        codes: comp,
-    });
+    dst.push(DictEntryBuf { src_idx: new_src_idx, leaf, flags: SIFT_XFORM_DICT_REMAPPED, codes: comp });
 }
 
 impl ResolvedChainState {
     /// Initializes a resolved chain from the most recent transform event.
-    pub fn init_from_event(
-        ev: &EventSlices<'_>,
-        dst_idx: u32,
-        out_ngranules: u32,
-        out_nrows: u64,
-    ) -> Option<Self> {
+    pub fn init_from_event(ev: &EventSlices<'_>, dst_idx: u32, out_ngranules: u32, out_nrows: u64) -> Option<Self> {
         if ev.srcs.is_empty() || (dst_idx as usize) >= ev.outs.len() {
             return None;
         }
-        let srcs: Vec<CompactLineageSrc> = ev
-            .srcs
-            .iter()
-            .map(|sp| lineage_src_from_xform(sp, SIFT_CLNG_SRC_DICT_IDENTITY))
-            .collect();
+        let srcs: Vec<CompactLineageSrc> =
+            ev.srcs.iter().map(|sp| lineage_src_from_xform(sp, SIFT_CLNG_SRC_DICT_IDENTITY)).collect();
         let src_seq = vec![ev.seq; srcs.len()];
         let mut flags = 0u32;
         let mut folded_att_bloom = 0u64;
@@ -318,23 +254,15 @@ impl ResolvedChainState {
             }
             let codes = if (de.flags & SIFT_XFORM_DICT_REMAPPED) != 0 && de.ncodes > 0 {
                 let s = de.code_off as usize;
-                ev.codes
-                    .get(s..s.saturating_add(de.ncodes as usize))
-                    .map_or_else(Vec::new, |sl| sl.to_vec())
+                ev.codes.get(s..s.saturating_add(de.ncodes as usize)).map_or_else(Vec::new, |sl| sl.to_vec())
             } else {
                 Vec::new()
             };
-            dicts.push(DictEntryBuf {
-                src_idx: de.src_idx,
-                leaf: de.leaf,
-                flags: de.flags,
-                codes,
-            });
+            dicts.push(DictEntryBuf { src_idx: de.src_idx, leaf: de.leaf, flags: de.flags, codes });
         }
         let mut gmap = resolve_event_gmap(ev, dst_idx, out_ngranules).ok()?;
-        let gran_att_bloom = gmap
-            .as_deref_mut()
-            .and_then(|gm| init_gran_blooms_slice(ev.version, ev.flags, ev.states, gm));
+        let gran_att_bloom =
+            gmap.as_deref_mut().and_then(|gm| init_gran_blooms_slice(ev.version, ev.flags, ev.states, gm));
         Some(Self {
             srcs,
             src_seq,
@@ -382,11 +310,7 @@ impl ResolvedChainState {
                 continue;
             }
             let pnsrc = pev.srcs.len();
-            if pnsrc == 0
-                || si >= old_nsrcs
-                || (pdst_idx as usize) >= pev.outs.len()
-                || self.srcs[si].ndead != 0
-            {
+            if pnsrc == 0 || si >= old_nsrcs || (pdst_idx as usize) >= pev.outs.len() || self.srcs[si].ndead != 0 {
                 continue;
             }
             if (running_flags & SIFT_CLNG_DELTA_FOLDED) != 0 {
@@ -443,8 +367,7 @@ impl ResolvedChainState {
         }
 
         if let Some(ref mut gmap) = self.gmap {
-            let mut pmaps: Vec<(u32, Vec<CompactLineageGran>, u64)> =
-                Vec::with_capacity(accepted.len());
+            let mut pmaps: Vec<(u32, Vec<CompactLineageGran>, u64)> = Vec::with_capacity(accepted.len());
             let mut keep_gmap = true;
             for &(_, pev, pdst_idx) in &accepted {
                 let pout_ng = pev.outs[pdst_idx as usize].ngranules;
@@ -493,9 +416,7 @@ impl ResolvedChainState {
                         gm.src_granule = pm.src_granule;
                         gm.flags |= pm.flags;
                         if let Some(ref mut blooms) = self.gran_att_bloom {
-                            if pev.version >= SIFT_TRANSFORM_VERSION_V2
-                                && (pev.flags & SIFT_XFORM_F_COL_LINEAGE) != 0
-                            {
+                            if pev.version >= SIFT_TRANSFORM_VERSION_V2 && (pev.flags & SIFT_XFORM_F_COL_LINEAGE) != 0 {
                                 blooms[g] |= event_gran_bloom_lookup(
                                     pev.version,
                                     pev.flags,
@@ -530,11 +451,7 @@ impl ResolvedChainState {
 
         for mut d in old_dicts {
             let old_si = d.src_idx as usize;
-            let ai = if old_si < old_nsrcs {
-                acc_for_src[old_si]
-            } else {
-                u32::MAX
-            };
+            let ai = if old_si < old_nsrcs { acc_for_src[old_si] } else { u32::MAX };
             if ai == u32::MAX {
                 if old_si < old_nsrcs {
                     d.src_idx = new_base[old_si];
@@ -561,9 +478,7 @@ impl ResolvedChainState {
                 let new_si = new_base[si] + k as u32;
                 seen_leaves.clear();
                 for &de in k_dicts {
-                    let outer = outer_lookup
-                        .get(&(ai as u32, de.leaf))
-                        .map(|&idx| &outer_buf[idx]);
+                    let outer = outer_lookup.get(&(ai as u32, de.leaf)).map(|&idx| &outer_buf[idx]);
                     compose_dict_entry(&mut tmp_dicts, new_si, de.leaf, Some(de), pev.codes, outer);
                     seen_leaves.insert(de.leaf);
                 }
@@ -608,11 +523,7 @@ impl ResolvedChainState {
         if have_gmap {
             flags |= SIFT_CLNG_GRANULE_MAP;
         }
-        flags |= if all_dict_id {
-            SIFT_CLNG_DICT_IDENTITY
-        } else {
-            SIFT_CLNG_DICT_REMAPPED
-        };
+        flags |= if all_dict_id { SIFT_CLNG_DICT_IDENTITY } else { SIFT_CLNG_DICT_REMAPPED };
         let hdr = CompactLineageHdr {
             magic: SIFT_COMPACT_LINEAGE_MAGIC,
             version: SIFT_COMPACT_LINEAGE_VERSION,

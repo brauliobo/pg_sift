@@ -1,7 +1,5 @@
 use crate::progress_abi_types::{CProgressRow, CProgressSample};
-use crate::progress_consts::{
-    PROGRESS_ATTEMPTS, PROGRESS_COMPLETE, PROGRESS_MISSING, PROGRESS_PARTIAL,
-};
+use crate::progress_consts::{PROGRESS_ATTEMPTS, PROGRESS_COMPLETE, PROGRESS_MISSING, PROGRESS_PARTIAL};
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 
 pub fn snapshot_slot(
@@ -35,11 +33,7 @@ pub fn count_workers(row: &CProgressRow, local: bool, sum: &mut CProgressSample)
         }
     }
     if sum.loss == 0 && row.launched != finished {
-        sum.loss = if local {
-            PROGRESS_MISSING
-        } else {
-            PROGRESS_PARTIAL
-        };
+        sum.loss = if local { PROGRESS_MISSING } else { PROGRESS_PARTIAL };
     }
     (attached, finished)
 }

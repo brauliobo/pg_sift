@@ -1,24 +1,20 @@
 use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_EM_DAY_MASKS,
-    SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE,
-    SIFT_SMETA_NATIVE_V3, SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE,
-    SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftJoinSrcC, SiftPartContribWriterC, SiftScopeExclFooterC,
-    SiftScopeExclKeyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC,
+    SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_NATIVE_V3,
+    SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE, SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftJoinSrcC,
+    SiftPartContribWriterC, SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC,
     SiftScopeWriteC, StringInfoDataC, sift_f2a_allocset_exact_create, sift_f2a_bytes_read,
-    sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset,
-    sift_f2a_merge_call_keys_fn, sift_f2a_merge_call_months_fn, sift_f2a_merge_entries_cb,
-    sift_f2a_merge_sec_win_cb, sift_f2a_merge_sliced_ref_cb, sift_f2a_merge_spec_info,
-    sift_f2a_merge_win_excl_cb, sift_f2a_merge_win_l1_cb, sift_f2a_part_source_info,
-    sift_f2a_phase_visit_merge, sift_f2a_progress_build_count, sift_f2a_scope_ring_depth,
-    sift_f2a_scope_write_flat_fn, sift_f2a_sec_call_read, sift_f2a_slc_merge,
-    sift_f2a_src_map_gidx, sift_f2a_topk_read_blocks_fn,
+    sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_merge_call_keys_fn,
+    sift_f2a_merge_call_months_fn, sift_f2a_merge_entries_cb, sift_f2a_merge_sec_win_cb, sift_f2a_merge_sliced_ref_cb,
+    sift_f2a_merge_spec_info, sift_f2a_merge_win_excl_cb, sift_f2a_merge_win_l1_cb, sift_f2a_part_source_info,
+    sift_f2a_phase_visit_merge, sift_f2a_progress_build_count, sift_f2a_scope_ring_depth, sift_f2a_scope_write_flat_fn,
+    sift_f2a_sec_call_read, sift_f2a_slc_merge, sift_f2a_src_map_gidx, sift_f2a_topk_read_blocks_fn,
 };
 use crate::f2::cube::emit::{sift_emit_parts, sift_rs_f2a_scope_stream_range};
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_set_budget,
-    sift_emit_stream_set_peak, sift_emit_stream_share_room, sift_rs_f2a_emit_stream_begin,
-    sift_rs_f2a_emit_stream_finish,
+    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_set_budget, sift_emit_stream_set_peak,
+    sift_emit_stream_share_room, sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish,
 };
 use crate::f2::cube::ent_month_read::{sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_nentries};
 use crate::f2::cube::join::{sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream};
@@ -27,8 +23,8 @@ use crate::f2::cube::mpost_read::sift_rs_f2a_mpost_merge_sources;
 use crate::f2::cube::pairmap::spm_key_of_res;
 use crate::f2::cube::part_contrib::{sift_rs_f2a_pcontrib_merge_sources, sift_rs_f2a_pcw_close};
 use crate::f2::cube::pool::{
-    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_init, sift_scpool_attach_budget,
-    sift_scpool_close, sift_scpool_close_unwind, sift_scpool_section,
+    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close,
+    sift_scpool_close_unwind, sift_scpool_section,
 };
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
@@ -66,12 +62,7 @@ pub(crate) unsafe fn scope_root_at(
             *out = sift_pg_base::guard::opt_slice(mr.roots, mr.hdr.nkeys as usize)[idx as usize];
             return Ok(());
         }
-        sift_f2a_bytes_read(
-            ptr::from_ref(&mr.l2),
-            mr.roots_off + u64::from(idx) * rsz,
-            rsz,
-            ptr::from_mut(out).cast(),
-        )
+        sift_f2a_bytes_read(ptr::from_ref(&mr.l2), mr.roots_off + u64::from(idx) * rsz, rsz, ptr::from_mut(out).cast())
     }
 }
 #[inline]
@@ -113,8 +104,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
         }
         let job = &*l0.job;
         while len > 0 {
-            let src =
-                &sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize)[l0.source as usize];
+            let src = &sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize)[l0.source as usize];
             let (m, i) = (&*src.meta, pos - l0.first);
             let take = ((len / esz) as u32).min(m.hdr.nl0_slices - i);
             if take == 0 {
@@ -231,27 +221,17 @@ fn stream_l0_run(
         return Ok(());
     }
     if start + bytes > m.slices_off {
-        return Err(crate::err_of(
-            SiftStatus::ErrInvariant,
-            "scope merge: level-0 pool extends into its directory",
-        ));
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope merge: level-0 pool extends into its directory"));
     }
     unsafe { sift_rs_f2a_scope_stream_range(out, &m.l0, start, bytes) }
 }
-pub unsafe fn sift_rs_f2a_merge_sliced_ref(
-    arg: *mut c_void,
-    mut rf: SiftScopeGranRefC,
-) -> SiftScopeGranRefC {
+pub unsafe fn sift_rs_f2a_merge_sliced_ref(arg: *mut c_void, mut rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
     if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
         rf.slice_id += unsafe { core::ptr::read_unaligned(arg.cast::<u32>()) };
     }
     rf
 }
-unsafe fn find_first_root_ge(
-    m: &SiftScopeMetaC,
-    target: i64,
-    pos_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn find_first_root_ge(m: &SiftScopeMetaC, target: i64, pos_out: &mut u32) -> Result<(), sift_host::SiftError> {
     let mut rbuf = SiftScopeL2RootC::default();
     *pos_out = crate::cube::common::lower_bound_u32((&*m).hdr.nkeys, |mid| {
         unsafe { scope_root_at(m, mid, &mut rbuf) }?;
@@ -270,14 +250,7 @@ pub(crate) struct MergeSecWin {
 }
 impl MergeSecWin {
     fn empty() -> Self {
-        Self {
-            orig: crate::f2::cube::empty_section(),
-            min_off: 0,
-            max_end: 0,
-            win_off: 0,
-            win_len: 0,
-            buf: Vec::new(),
-        }
+        Self { orig: crate::f2::cube::empty_section(), min_off: 0, max_end: 0, win_off: 0, win_len: 0, buf: Vec::new() }
     }
     fn init(&mut self, s: &SiftScopeSectionC, rel_min: u64, rel_end: u64) {
         self.orig = *s;
@@ -334,11 +307,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
         if len == 0 {
             return Ok(());
         }
-        if abs_off < w.min_off
-            || abs_off >= w.max_end
-            || len > w.max_end - abs_off
-            || len > MERGE_SEC_WIN_BYTES
-        {
+        if abs_off < w.min_off || abs_off >= w.max_end || len > w.max_end - abs_off || len > MERGE_SEC_WIN_BYTES {
             return sift_f2a_sec_call_read(&w.orig, abs_off, len, dst);
         }
         if !w.buf.is_empty()
@@ -347,11 +316,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
             && len <= u64::from(w.win_len) - (abs_off - w.win_off)
         {
             let start = (abs_off - w.win_off) as usize;
-            sift_pg_base::guard::copy_opt(
-                w.buf.as_ptr().add(start),
-                dst.cast::<u8>(),
-                len as usize,
-            );
+            sift_pg_base::guard::copy_opt(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
             return Ok(());
         }
         if w.buf.is_empty() {
@@ -359,18 +324,12 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
         }
         let mut new_off = abs_off;
         if w.win_len > 0 && abs_off >= w.win_off && abs_off - w.win_off < u64::from(w.win_len) {
-            let slack =
-                (abs_off - w.min_off).min(MERGE_SEC_WIN_SLACK.min(MERGE_SEC_WIN_BYTES - len));
+            let slack = (abs_off - w.min_off).min(MERGE_SEC_WIN_SLACK.min(MERGE_SEC_WIN_BYTES - len));
             new_off = abs_off - slack;
         }
         w.win_off = new_off;
         w.win_len = MERGE_SEC_WIN_BYTES.min(w.max_end - new_off) as u32;
-        let st = sift_f2a_sec_call_read(
-            &w.orig,
-            w.win_off,
-            u64::from(w.win_len),
-            w.buf.as_mut_ptr().cast(),
-        );
+        let st = sift_f2a_sec_call_read(&w.orig, w.win_off, u64::from(w.win_len), w.buf.as_mut_ptr().cast());
         if !st.is_ok() {
             w.win_len = 0;
             return st;
@@ -413,33 +372,18 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
         };
         let fsz = size_of::<SiftScopeExclFooterC>() as u64;
         if !sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
-            sift_f2a_sec_call_read(
-                &sw.excl_keys.orig,
-                off,
-                len,
-                ptr::from_mut(&mut sw.excl_ft).cast(),
-            )?;
+            sift_f2a_sec_call_read(&sw.excl_keys.orig, off, len, ptr::from_mut(&mut sw.excl_ft).cast())?;
             let kbytes = u64::from(sw.excl_ft.nkeys) * (size_of::<SiftScopeExclKeyC>() as u64);
-            if sw.excl_ft.keys_off <= sw.excl_keys.orig.len
-                && kbytes <= sw.excl_keys.orig.len - sw.excl_ft.keys_off
-            {
+            if sw.excl_ft.keys_off <= sw.excl_keys.orig.len && kbytes <= sw.excl_keys.orig.len - sw.excl_ft.keys_off {
                 sw.excl_keys.min_off = sw.excl_keys.orig.off + sw.excl_ft.keys_off;
                 sw.excl_keys.max_end = sw.excl_keys.min_off + kbytes;
             }
             sw.has_excl_ft = true;
-            sift_pg_base::guard::copy_opt(
-                ptr::from_ref(&sw.excl_ft).cast::<u8>(),
-                dst.cast::<u8>(),
-                fsz as usize,
-            );
+            sift_pg_base::guard::copy_opt(ptr::from_ref(&sw.excl_ft).cast::<u8>(), dst.cast::<u8>(), fsz as usize);
             return Ok(());
         }
         if sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
-            sift_pg_base::guard::copy_opt(
-                ptr::from_ref(&sw.excl_ft).cast::<u8>(),
-                dst.cast::<u8>(),
-                fsz as usize,
-            );
+            sift_pg_base::guard::copy_opt(ptr::from_ref(&sw.excl_ft).cast::<u8>(), dst.cast::<u8>(), fsz as usize);
             return Ok(());
         }
         sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.excl_keys), off, len, dst)
@@ -460,13 +404,8 @@ unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
         m.l2.arg = ptr::from_mut(&mut swr.l2).cast();
     }
     if m.l1.p.is_null() && !m.l1.read.is_null() && m.hdr.nl1_nodes > 0 {
-        let hi_off =
-            m.nodes_off + u64::from(m.hdr.nl1_nodes) * (size_of::<SiftScopeL1NodeC>() as u64);
-        let hi_end = if m.l1_off64 {
-            hi_off + u64::from(m.hdr.nl1_nodes) * 4
-        } else {
-            hi_off
-        };
+        let hi_off = m.nodes_off + u64::from(m.hdr.nl1_nodes) * (size_of::<SiftScopeL1NodeC>() as u64);
+        let hi_end = if m.l1_off64 { hi_off + u64::from(m.hdr.nl1_nodes) * 4 } else { hi_off };
         swr.nodes_abs = m.l1.off + m.nodes_off;
         swr.hi_abs = m.l1.off + hi_off;
         swr.has_l1_hi = m.l1_off64;
@@ -477,8 +416,7 @@ unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
         m.l1.read = l1_cb;
         m.l1.arg = sw.cast();
     }
-    if m.topk.p.is_null() && !m.topk.read.is_null() && m.topk.read != topk_blk_fn && m.topk.len > 0
-    {
+    if m.topk.p.is_null() && !m.topk.read.is_null() && m.topk.read != topk_blk_fn && m.topk.len > 0 {
         swr.topk.init(&m.topk, 0, m.topk.len);
         m.topk.read = sec_cb;
         m.topk.arg = ptr::from_mut(&mut swr.topk).cast();
@@ -488,10 +426,7 @@ unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
         m.monthmap.read = sec_cb;
         m.monthmap.arg = ptr::from_mut(&mut swr.monthmap).cast();
     }
-    if m.excl.p.is_null()
-        && !m.excl.read.is_null()
-        && m.excl.len >= (size_of::<SiftScopeExclFooterC>() as u64)
-    {
+    if m.excl.p.is_null() && !m.excl.read.is_null() && m.excl.len >= (size_of::<SiftScopeExclFooterC>() as u64) {
         swr.excl_keys.init(&m.excl, m.excl.len, m.excl.len);
         swr.excl_ft_abs = m.excl.off + m.excl.len - (size_of::<SiftScopeExclFooterC>() as u64);
         m.excl.read = excl_cb;

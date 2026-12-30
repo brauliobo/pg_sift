@@ -4,8 +4,8 @@ use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_host::SiftError;
 
 use super::{
-    KLL_SEC_ENTRY_LEN, KLL_SEC_HDR_LEN, KLL_SEC_MAGIC, KLL_SEC_MAX_ENTRIES, KLL_SEC_VERSION, Kll,
-    align8, corrupt, crc32c_with_hole, invalid_param,
+    KLL_SEC_ENTRY_LEN, KLL_SEC_HDR_LEN, KLL_SEC_MAGIC, KLL_SEC_MAX_ENTRIES, KLL_SEC_VERSION, Kll, align8, corrupt,
+    crc32c_with_hole, invalid_param,
 };
 
 /// Input descriptor for [`sec_build`].
@@ -28,9 +28,7 @@ pub struct KllSecEntry<'a> {
 pub fn sec_build(entries: &[KllSecInput<'_>]) -> Result<Vec<u8>, SiftError> {
     let n = entries.len();
     if n == 0 || n > KLL_SEC_MAX_ENTRIES {
-        return Err(invalid_param(
-            "SEC_KLL entry count must be between 1 and 4096",
-        ));
+        return Err(invalid_param("SEC_KLL entry count must be between 1 and 4096"));
     }
     let mut prev_key: Option<u64> = None;
     let dir_len = KLL_SEC_HDR_LEN + n * KLL_SEC_ENTRY_LEN;
@@ -40,17 +38,14 @@ pub fn sec_build(entries: &[KllSecInput<'_>]) -> Result<Vec<u8>, SiftError> {
         if let Some(prev) = prev_key
             && key <= prev
         {
-            return Err(invalid_param(
-                "SEC_KLL entries must be strictly ascending by (col, granule)",
-            ));
+            return Err(invalid_param("SEC_KLL entries must be strictly ascending by (col, granule)"));
         }
         prev_key = Some(key);
         total = total
             .checked_add(align8(entry.sketch.wire_size()))
             .ok_or_else(|| invalid_param("SEC_KLL total size overflow"))?;
     }
-    let total_u32 =
-        u32::try_from(total).map_err(|_| invalid_param("SEC_KLL total size exceeds u32::MAX"))?;
+    let total_u32 = u32::try_from(total).map_err(|_| invalid_param("SEC_KLL total size exceeds u32::MAX"))?;
 
     let mut sec = vec![0u8; total];
     sec[0..4].copy_from_slice(&KLL_SEC_MAGIC.to_le_bytes());
@@ -170,10 +165,7 @@ pub fn sec_find(sec: &[u8], col: u16, granule: u32) -> Result<Option<KllSecEntry
         if off > sec.len() || bl > sec.len() - off {
             return Err(corrupt("SEC_KLL matched entry slice out of bounds"));
         }
-        return Ok(Some(KllSecEntry {
-            blob: &sec[off..off + bl],
-            n,
-        }));
+        return Ok(Some(KllSecEntry { blob: &sec[off..off + bl], n }));
     }
     Ok(None)
 }

@@ -3,8 +3,7 @@ use core::convert::Infallible;
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::build_scope_alg::ScopeOpenMasks;
 use sift_f2_scope_store::scope_open::{
-    MaskInputs, NamedParts, Need, OpenRequest, Opened, ScopeOpenHost, Stale, SummaryDsets,
-    open_scope,
+    MaskInputs, NamedParts, Need, OpenRequest, Opened, ScopeOpenHost, Stale, SummaryDsets, open_scope,
 };
 
 struct Host {
@@ -133,25 +132,15 @@ const LIVE: OpenRequest = OpenRequest {
     retried: false,
 };
 
-const LOST: NamedParts = NamedParts {
-    missing: 9,
-    skipped: false,
-    bridged: false,
-};
+const LOST: NamedParts = NamedParts { missing: 9, skipped: false, bridged: false };
 
 #[test]
 fn an_unusable_summary_is_refused_live_and_stale_otherwise() {
     for (live, outcome) in [
-        (
-            true,
-            Opened::Refused(c"summary schema differs from the current schema"),
-        ),
+        (true, Opened::Refused(c"summary schema differs from the current schema")),
         (false, Opened::Stale(Stale::Schema)),
     ] {
-        let mut host = Host {
-            schema: false,
-            ..Host::default()
-        };
+        let mut host = Host { schema: false, ..Host::default() };
         let req = OpenRequest { live, ..LIVE };
         assert_eq!(open_scope(&mut host, &req), Ok(outcome));
     }
@@ -166,16 +155,8 @@ fn a_lost_part_is_looked_up_again_once_then_refused() {
         (true, false, false, refused, 1),
         (false, true, false, Opened::Stale(Stale::Replaced(9)), 0),
     ] {
-        let mut host = Host {
-            named: LOST,
-            moved,
-            ..Host::default()
-        };
-        let req = OpenRequest {
-            live,
-            retried,
-            ..LIVE
-        };
+        let mut host = Host { named: LOST, moved, ..Host::default() };
+        let req = OpenRequest { live, retried, ..LIVE };
         assert_eq!(open_scope(&mut host, &req), Ok(outcome));
         assert_eq!(host.refreshes, refreshes);
     }
@@ -183,21 +164,10 @@ fn a_lost_part_is_looked_up_again_once_then_refused() {
 
 #[test]
 fn edits_of_unmoved_keys_are_dropped_and_unkeyed_reads_mark_dirty_keys() {
-    for (nkeys, unmoved, edits, dirty) in [
-        (1, true, 0, false),
-        (1, false, 2, false),
-        (0, true, 2, true),
-    ] {
-        let mut host = Host {
-            edits: 2,
-            unmoved,
-            ..Host::default()
-        };
+    for (nkeys, unmoved, edits, dirty) in [(1, true, 0, false), (1, false, 2, false), (0, true, 2, true)] {
+        let mut host = Host { edits: 2, unmoved, ..Host::default() };
         let req = OpenRequest { nkeys, ..LIVE };
         assert_eq!(open_scope(&mut host, &req), Ok(Opened::Served));
-        assert_eq!(
-            (host.edits, host.dirty, host.finished),
-            (edits, dirty, true)
-        );
+        assert_eq!((host.edits, host.dirty, host.finished), (edits, dirty, true));
     }
 }

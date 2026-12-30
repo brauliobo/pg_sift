@@ -2,27 +2,21 @@
 //! unused-lateral pruning logic (`src/agg/plan/lateral_inline.c`).
 
 use crate::cte_plan::{
-    QF_CTES, QF_DISTINCT, QF_FROM_EMPTY, QF_FROM_ONE, QF_FROM_ONE_FN, QF_FROM_ONE_JOIN, QF_GROUP,
-    QF_GSETS, QF_HAS_AGGS, QF_HAVING, QF_JT_QUALS, QF_LIMIT, QF_LIMIT_OPT_COUNT, QF_MOD_CTE,
-    QF_OFFSET, QF_RLS, QF_ROWMARKS, QF_RTABLE_EMPTY, QF_RTABLE_ONE, QF_RTABLE_THREE, QF_SELECT,
-    QF_SETOP, QF_SORT, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
+    QF_CTES, QF_DISTINCT, QF_FROM_EMPTY, QF_FROM_ONE, QF_FROM_ONE_FN, QF_FROM_ONE_JOIN, QF_GROUP, QF_GSETS,
+    QF_HAS_AGGS, QF_HAVING, QF_JT_QUALS, QF_LIMIT, QF_LIMIT_OPT_COUNT, QF_MOD_CTE, QF_OFFSET, QF_RLS, QF_ROWMARKS,
+    QF_RTABLE_EMPTY, QF_RTABLE_ONE, QF_RTABLE_THREE, QF_SELECT, QF_SETOP, QF_SORT, QF_SUBLINKS, QF_TARGET_SRFS,
+    QF_WINDOW,
 };
 
 /// Structural shape check for `sift_agg_one_row_query` (before `eval_const_expressions`).
 pub fn is_one_row_shape(q_flags: u64, has_volatile: bool) -> bool {
-    (q_flags & (QF_SELECT | QF_LIMIT_OPT_COUNT | QF_LIMIT))
-        == (QF_SELECT | QF_LIMIT_OPT_COUNT | QF_LIMIT)
+    (q_flags & (QF_SELECT | QF_LIMIT_OPT_COUNT | QF_LIMIT)) == (QF_SELECT | QF_LIMIT_OPT_COUNT | QF_LIMIT)
         && (q_flags & (QF_ROWMARKS | QF_MOD_CTE)) == 0
         && !has_volatile
 }
 
 /// Structural shape check for `fromless_row`.
-pub fn is_fromless_row(
-    is_subquery: bool,
-    one_row: bool,
-    s_flags: u64,
-    quals_may_raise: bool,
-) -> bool {
+pub fn is_fromless_row(is_subquery: bool, one_row: bool, s_flags: u64, quals_may_raise: bool) -> bool {
     is_subquery
         && one_row
         && (s_flags & (QF_RTABLE_EMPTY | QF_FROM_EMPTY)) == (QF_RTABLE_EMPTY | QF_FROM_EMPTY)
@@ -47,8 +41,7 @@ pub fn is_function_rows(is_function: bool, is_subquery: bool, s_flags: u64) -> b
         return true;
     }
     is_subquery
-        && (s_flags & (QF_RTABLE_ONE | QF_FROM_ONE | QF_FROM_ONE_FN))
-            == (QF_RTABLE_ONE | QF_FROM_ONE | QF_FROM_ONE_FN)
+        && (s_flags & (QF_RTABLE_ONE | QF_FROM_ONE | QF_FROM_ONE_FN)) == (QF_RTABLE_ONE | QF_FROM_ONE | QF_FROM_ONE_FN)
         && (s_flags
             & (QF_JT_QUALS
                 | QF_HAS_AGGS
@@ -72,14 +65,7 @@ pub fn is_raising_lookup_shape(is_subquery: bool, one_row: bool, s_flags: u64) -
         && one_row
         && (s_flags & QF_FROM_EMPTY) == 0
         && (s_flags
-            & (QF_HAS_AGGS
-                | QF_WINDOW
-                | QF_TARGET_SRFS
-                | QF_SUBLINKS
-                | QF_GROUP
-                | QF_SETOP
-                | QF_DISTINCT
-                | QF_OFFSET))
+            & (QF_HAS_AGGS | QF_WINDOW | QF_TARGET_SRFS | QF_SUBLINKS | QF_GROUP | QF_SETOP | QF_DISTINCT | QF_OFFSET))
             == 0
 }
 
@@ -101,8 +87,7 @@ pub fn is_joined_rows(q_flags: u64) -> bool {
 
 /// Structural shape check for `plain_rows`.
 pub fn is_plain_rows(q_flags: u64) -> bool {
-    is_joined_rows(q_flags)
-        && (q_flags & (QF_HAS_AGGS | QF_GROUP | QF_HAVING | QF_SUBLINKS | QF_GSETS | QF_CTES)) == 0
+    is_joined_rows(q_flags) && (q_flags & (QF_HAS_AGGS | QF_GROUP | QF_HAVING | QF_SUBLINKS | QF_GSETS | QF_CTES)) == 0
 }
 
 /// Structural check for the inner mapping subquery `s` in `inline_mapping_at`.

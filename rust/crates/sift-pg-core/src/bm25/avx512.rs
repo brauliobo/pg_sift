@@ -1,9 +1,9 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use crate::bm25::simd::{
-    EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
-    ef_rank_inline, finish_postw_stats, grp_and_count_inline, grp_and2_inline, grp_andnot_inline,
-    grp_count_mask_inline, grp_or2_inline, grp_pair_meta, grp_ranks_inline, grp_scan_tail, grp_set,
-    grp_tids_inline, load_mask4, max_off_tail, nbits64, om_scan_tail,
+    EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels, ef_rank_inline,
+    finish_postw_stats, grp_and_count_inline, grp_and2_inline, grp_andnot_inline, grp_count_mask_inline,
+    grp_or2_inline, grp_pair_meta, grp_ranks_inline, grp_scan_tail, grp_set, grp_tids_inline, load_mask4, max_off_tail,
+    nbits64, om_scan_tail,
 };
 use core::arch::x86_64::*;
 use core::ffi::c_int;
@@ -29,31 +29,19 @@ fn bz64(n: u32) -> u64 {
 fn hsum_u64x8(v: __m512i) -> u64 {
     unsafe {
         let s256 = _mm256_add_epi64(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
-        let s128 = _mm_add_epi64(
-            _mm256_castsi256_si128(s256),
-            _mm256_extracti128_si256(s256, 1),
-        );
+        let s128 = _mm_add_epi64(_mm256_castsi256_si128(s256), _mm256_extracti128_si256(s256, 1));
         (_mm_cvtsi128_si64(s128) as u64).wrapping_add(_mm_extract_epi64(s128, 1) as u64)
     }
 }
 #[inline(always)]
 unsafe fn ldb_512(p: *const u8, n: u32) -> __m512i {
-    unsafe {
-        if p.is_null() {
-            _mm512_setzero_si512()
-        } else {
-            _mm512_maskz_loadu_epi8(bz64(n), p.cast())
-        }
-    }
+    unsafe { if p.is_null() { _mm512_setzero_si512() } else { _mm512_maskz_loadu_epi8(bz64(n), p.cast()) } }
 }
 #[inline(always)]
 unsafe fn and_wide_inline_avx512(d: *mut u8, a: *const u8, b: *const u8, w: u32) -> bool {
     unsafe {
         let k = bz64(w / 8) as __mmask8;
-        let x = _mm512_and_si512(
-            _mm512_maskz_loadu_epi64(k, a.cast()),
-            _mm512_maskz_loadu_epi64(k, b.cast()),
-        );
+        let x = _mm512_and_si512(_mm512_maskz_loadu_epi64(k, a.cast()), _mm512_maskz_loadu_epi64(k, b.cast()));
         _mm512_mask_storeu_epi64(d.cast(), k, x);
         _mm512_test_epi64_mask(x, x) != 0
     }
@@ -61,21 +49,11 @@ unsafe fn and_wide_inline_avx512(d: *mut u8, a: *const u8, b: *const u8, w: u32)
 #[inline(always)]
 unsafe fn or_wide_inline_avx512(d: *mut u8, a: *const u8, wa: u32, b: *const u8, wb: u32, w: u32) {
     unsafe {
-        _mm512_mask_storeu_epi8(
-            d.cast(),
-            bz64(w),
-            _mm512_or_si512(ldb_512(a, wa), ldb_512(b, wb)),
-        );
+        _mm512_mask_storeu_epi8(d.cast(), bz64(w), _mm512_or_si512(ldb_512(a, wa), ldb_512(b, wb)));
     }
 }
 #[inline(always)]
-unsafe fn andnot_wide_inline_avx512(
-    d: *mut u8,
-    a: *const u8,
-    b: *const u8,
-    wb: u32,
-    w: u32,
-) -> bool {
+unsafe fn andnot_wide_inline_avx512(d: *mut u8, a: *const u8, b: *const u8, wb: u32, w: u32) -> bool {
     unsafe {
         let x = _mm512_andnot_si512(ldb_512(b, wb), ldb_512(a, w));
         _mm512_mask_storeu_epi8(d.cast(), bz64(w), x);
@@ -91,10 +69,7 @@ unsafe extern "C" fn bm25_popcount_avx512(p: *const u8, n: usize) -> u64 {
         let mut acc = _mm512_setzero_si512();
         let mut i = 0usize;
         while i + 64 <= n {
-            acc = _mm512_add_epi64(
-                acc,
-                _mm512_popcnt_epi64(_mm512_loadu_si512(p.add(i).cast())),
-            );
+            acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(_mm512_loadu_si512(p.add(i).cast())));
             i += 64;
         }
         if i < n {
@@ -105,13 +80,7 @@ unsafe extern "C" fn bm25_popcount_avx512(p: *const u8, n: usize) -> u64 {
     }
 }
 #[inline(always)]
-unsafe fn narrow_for_each_chunk<F>(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
-    w: usize,
-    ch: u32,
-    mut f: F,
-) -> (u32, [u64; 4])
+unsafe fn narrow_for_each_chunk<F>(a: *const SiftGrp, b: *const SiftGrp, w: usize, ch: u32, mut f: F) -> (u32, [u64; 4])
 where
     F: FnMut(usize, u32, u64, u64, *const u8, *const u8, &mut [u64; 4]),
 {
@@ -182,71 +151,55 @@ macro_rules! narrow_avx512_kernels {
                 unsafe {
                     let mw = load_mask4(m);
                     let mut d = buf;
-                    let (gid, pages) =
-                        narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
-                            let mm = <$mt as LaneMask>::from_lanes(ma & mb & (mw[j] >> h));
-                            if mm != 0 {
-                                let v = _mm512_and_si512(
-                                    expand_chunk(pa, <$mt as LaneMask>::from_lanes(ma)),
-                                    expand_chunk(pb, <$mt as LaneMask>::from_lanes(mb)),
-                                );
-                                let keep = $test(mm, v, v);
-                                store_chunk(&mut d, keep, v);
-                                out_p[j] |= u64::from(keep) << h;
-                            }
-                        });
+                    let (gid, pages) = narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
+                        let mm = <$mt as LaneMask>::from_lanes(ma & mb & (mw[j] >> h));
+                        if mm != 0 {
+                            let v = _mm512_and_si512(
+                                expand_chunk(pa, <$mt as LaneMask>::from_lanes(ma)),
+                                expand_chunk(pb, <$mt as LaneMask>::from_lanes(mb)),
+                            );
+                            let keep = $test(mm, v, v);
+                            store_chunk(&mut d, keep, v);
+                            out_p[j] |= u64::from(keep) << h;
+                        }
+                    });
                     grp_set(o, gid, W as u32, pages, buf);
                 }
             }
             #[inline(always)]
-            pub(crate) unsafe fn or2(
-                a: *const SiftGrp,
-                b: *const SiftGrp,
-                o: *mut SiftGrp,
-                buf: *mut u8,
-            ) {
+            pub(crate) unsafe fn or2(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
                 unsafe {
                     let mut d = buf;
-                    let (gid, pages) =
-                        narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
-                            let mu = <$mt as LaneMask>::from_lanes(ma | mb);
-                            if mu != 0 {
-                                let v = _mm512_or_si512(
-                                    expand_chunk(pa, <$mt as LaneMask>::from_lanes(ma)),
-                                    expand_chunk(pb, <$mt as LaneMask>::from_lanes(mb)),
-                                );
-                                store_chunk(&mut d, mu, v);
-                                out_p[j] |= u64::from(mu) << h;
-                            }
-                        });
+                    let (gid, pages) = narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
+                        let mu = <$mt as LaneMask>::from_lanes(ma | mb);
+                        if mu != 0 {
+                            let v = _mm512_or_si512(
+                                expand_chunk(pa, <$mt as LaneMask>::from_lanes(ma)),
+                                expand_chunk(pb, <$mt as LaneMask>::from_lanes(mb)),
+                            );
+                            store_chunk(&mut d, mu, v);
+                            out_p[j] |= u64::from(mu) << h;
+                        }
+                    });
                     grp_set(o, gid, W as u32, pages, buf);
                 }
             }
             #[inline(always)]
-            pub(crate) unsafe fn andnot(
-                a: *const SiftGrp,
-                b: *const SiftGrp,
-                o: *mut SiftGrp,
-                buf: *mut u8,
-            ) {
+            pub(crate) unsafe fn andnot(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
                 unsafe {
                     let mut d = buf;
-                    let (gid, pages) =
-                        narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
-                            let ma_m = <$mt as LaneMask>::from_lanes(ma);
-                            let mb_m = <$mt as LaneMask>::from_lanes(mb);
-                            if ma_m != 0 {
-                                let va = expand_chunk(pa, ma_m);
-                                let v = if (mb_m & ma_m) != 0 {
-                                    _mm512_andnot_si512(expand_chunk(pb, mb_m), va)
-                                } else {
-                                    va
-                                };
-                                let keep = $test(ma_m, v, v);
-                                store_chunk(&mut d, keep, v);
-                                out_p[j] |= u64::from(keep) << h;
-                            }
-                        });
+                    let (gid, pages) = narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
+                        let ma_m = <$mt as LaneMask>::from_lanes(ma);
+                        let mb_m = <$mt as LaneMask>::from_lanes(mb);
+                        if ma_m != 0 {
+                            let va = expand_chunk(pa, ma_m);
+                            let v =
+                                if (mb_m & ma_m) != 0 { _mm512_andnot_si512(expand_chunk(pb, mb_m), va) } else { va };
+                            let keep = $test(ma_m, v, v);
+                            store_chunk(&mut d, keep, v);
+                            out_p[j] |= u64::from(keep) << h;
+                        }
+                    });
                     grp_set(o, gid, W as u32, pages, buf);
                 }
             }
@@ -379,25 +332,24 @@ unsafe fn wide_and2_k<const K: u32>(
     unsafe {
         let mw = load_mask4(m);
         let mut d = buf;
-        let (gid, pages) =
-            narrow_for_each_chunk(a, b, bytes, step, |j, h, ma, mb, pa, pb, out_p| {
-                let mm = (ma & mb & (mw[j] >> h)) as u32;
-                if mm != 0 {
-                    let va = expand_u64_mask(pa, lane_spread(ma as u32, K));
-                    let vb = expand_u64_mask(pb, lane_spread(mb as u32, K));
-                    let v = _mm512_and_si512(va, vb);
-                    let lm = _mm512_mask_test_epi64_mask(lane_spread(mm, K), v, v);
-                    let keep = lane_pages(u32::from(lm), K);
-                    let lk = lane_spread(keep, K);
-                    _mm512_mask_storeu_epi64(
-                        d.cast(),
-                        bz64(u64::from(lk).count_ones()) as __mmask8,
-                        _mm512_maskz_compress_epi64(lk, v),
-                    );
-                    d = d.add((keep.count_ones() as usize) * bytes);
-                    out_p[j] |= u64::from(keep) << h;
-                }
-            });
+        let (gid, pages) = narrow_for_each_chunk(a, b, bytes, step, |j, h, ma, mb, pa, pb, out_p| {
+            let mm = (ma & mb & (mw[j] >> h)) as u32;
+            if mm != 0 {
+                let va = expand_u64_mask(pa, lane_spread(ma as u32, K));
+                let vb = expand_u64_mask(pb, lane_spread(mb as u32, K));
+                let v = _mm512_and_si512(va, vb);
+                let lm = _mm512_mask_test_epi64_mask(lane_spread(mm, K), v, v);
+                let keep = lane_pages(u32::from(lm), K);
+                let lk = lane_spread(keep, K);
+                _mm512_mask_storeu_epi64(
+                    d.cast(),
+                    bz64(u64::from(lk).count_ones()) as __mmask8,
+                    _mm512_maskz_compress_epi64(lk, v),
+                );
+                d = d.add((keep.count_ones() as usize) * bytes);
+                out_p[j] |= u64::from(keep) << h;
+            }
+        });
         grp_set(o, gid, K * 8, pages, buf);
     }
 }
@@ -442,21 +394,14 @@ unsafe extern "C" fn bm25_and2_avx512(
                 _ => {}
             }
         }
-        grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| {
-            and_wide_inline_avx512(d, x, y, w)
-        });
+        grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| and_wide_inline_avx512(d, x, y, w));
     }
 }
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe extern "C" fn bm25_or2_avx512(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
-    o: *mut SiftGrp,
-    buf: *mut u8,
-) {
+unsafe extern "C" fn bm25_or2_avx512(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
         if let Some(width) = common_width(&*a, &*b) {
             narrow_binary!(width, or2, a, b, o, buf);
@@ -470,19 +415,12 @@ unsafe extern "C" fn bm25_or2_avx512(
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe extern "C" fn bm25_andnot_avx512(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
-    o: *mut SiftGrp,
-    buf: *mut u8,
-) {
+unsafe extern "C" fn bm25_andnot_avx512(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
         if let Some(width) = common_width(&*a, &*b) {
             narrow_binary!(width, andnot, a, b, o, buf);
         }
-        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| {
-            andnot_wide_inline_avx512(d, x, y, wy, w)
-        });
+        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| andnot_wide_inline_avx512(d, x, y, wy, w));
     }
 }
 #[inline(never)]
@@ -516,8 +454,7 @@ unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) ->
         let group = &*g;
         if m.is_null() {
             let p = group.pages;
-            let np = (p[0].count_ones() + p[1].count_ones() + p[2].count_ones() + p[3].count_ones())
-                as usize;
+            let np = (p[0].count_ones() + p[1].count_ones() + p[2].count_ones() + p[3].count_ones()) as usize;
             return bm25_popcount_avx512(group.off, np * (group.w as usize));
         }
         match group.w {
@@ -540,24 +477,14 @@ unsafe extern "C" fn bm25_tids_avx512(g: *const SiftGrp, m: *const u64, out: *mu
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe extern "C" fn bm25_ranks_avx512(
-    src: *const SiftGrp,
-    sub: *const SiftGrp,
-    rank: *mut u32,
-) -> u32 {
+unsafe extern "C" fn bm25_ranks_avx512(src: *const SiftGrp, sub: *const SiftGrp, rank: *mut u32) -> u32 {
     unsafe { grp_ranks_inline(&*src, &*sub, rank) }
 }
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe extern "C" fn bm25_vop_avx512(
-    o: *mut u64,
-    a: *const u64,
-    b: *const u64,
-    n: usize,
-    op: c_int,
-) {
+unsafe extern "C" fn bm25_vop_avx512(o: *mut u64, a: *const u64, b: *const u64, n: usize, op: c_int) {
     unsafe {
         crate::bm25_vop_vec_body!(
             o,
@@ -578,12 +505,7 @@ unsafe extern "C" fn bm25_vop_avx512(
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe extern "C" fn bm25_ef_rank_avx512(
-    highs: *const u8,
-    end: *const u8,
-    h: u64,
-    pos: *mut u64,
-) -> u64 {
+unsafe extern "C" fn bm25_ef_rank_avx512(highs: *const u8, end: *const u8, h: u64, pos: *mut u64) -> u64 {
     unsafe { ef_rank_inline(highs, end, h, pos) }
 }
 #[inline(never)]
@@ -594,9 +516,7 @@ unsafe extern "C" fn bm25_tids_below_avx512(t: *const u64, n: u32, lim: u64) -> 
     if n == 0 || t.is_null() {
         return 0;
     }
-    unsafe {
-        sift_simd::bm25::tids_below_avx512(sift_pg_base::guard::opt_slice(t, n as usize), lim)
-    }
+    unsafe { sift_simd::bm25::tids_below_avx512(sift_pg_base::guard::opt_slice(t, n as usize), lim) }
 }
 #[inline(never)]
 #[target_feature(
@@ -608,10 +528,7 @@ unsafe extern "C" fn bm25_max_off_avx512(t: *const u64, n: u32) -> u32 {
         let mut vmax = _mm512_set1_epi32(1);
         let mut i = 0u32;
         while i + 8 <= n {
-            vmax = _mm512_max_epu32(
-                vmax,
-                _mm512_and_si512(_mm512_loadu_si512(t.add(i as usize).cast()), mask),
-            );
+            vmax = _mm512_max_epu32(vmax, _mm512_and_si512(_mm512_loadu_si512(t.add(i as usize).cast()), mask));
             i += 8;
         }
         max_off_tail(t, i, n, _mm512_reduce_max_epu32(vmax))
@@ -649,19 +566,9 @@ unsafe extern "C" fn bm25_grp_scan_avx512(
             j += 8;
         }
         let mo = _mm512_reduce_max_epu32(vmax);
-        let last = if j > 0 {
-            ((*t.add((j - 1) as usize) >> 16) as u32) & (SIFT_GROUP_PAGES as u32 - 1)
-        } else {
-            u32::MAX
-        };
-        grp_scan_tail(
-            t,
-            j,
-            n,
-            gid,
-            (np, mo, last),
-            GrpScanOut::new(cnt, npages, maxoff),
-        );
+        let last =
+            if j > 0 { ((*t.add((j - 1) as usize) >> 16) as u32) & (SIFT_GROUP_PAGES as u32 - 1) } else { u32::MAX };
+        grp_scan_tail(t, j, n, gid, (np, mo, last), GrpScanOut::new(cnt, npages, maxoff));
     }
 }
 #[inline(never)]
@@ -706,12 +613,7 @@ unsafe extern "C" fn bm25_ef_pack_avx512(
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-unsafe extern "C" fn bm25_om_scan_avx512(
-    om: *const u64,
-    nwords: u32,
-    count: *mut u32,
-    maxbit: *mut u32,
-) {
+unsafe extern "C" fn bm25_om_scan_avx512(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {
     unsafe {
         let mut acc = _mm512_setzero_si512();
         let (mut hi, mut k) = (1u32, 0u32);
@@ -776,18 +678,7 @@ unsafe extern "C" fn bm25_postw_stats_avx512(
             ne += _mm512_cmpge_epu8_mask(vt, v17).count_ones();
             i += 64;
         }
-        finish_postw_stats(
-            bound,
-            tf,
-            i,
-            n,
-            (hmax_u8_512(vmax), nb, ne),
-            PostwOut {
-                max_bound,
-                nnib,
-                nesc,
-            },
-        );
+        finish_postw_stats(bound, tf, i, n, (hmax_u8_512(vmax), nb, ne), PostwOut { max_bound, nnib, nesc });
     }
 }
 #[inline(never)]

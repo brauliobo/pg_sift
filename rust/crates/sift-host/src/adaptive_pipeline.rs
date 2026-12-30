@@ -78,10 +78,7 @@ impl CAdaptivePipeline {
         if (slot as usize) >= SIFT_APIPE_MAX_OPS {
             return slot;
         }
-        let prior = PRIOR_CPU_NS
-            .get(stage as usize)
-            .copied()
-            .unwrap_or(PRIOR_CPU_NS[4]);
+        let prior = PRIOR_CPU_NS.get(stage as usize).copied().unwrap_or(PRIOR_CPU_NS[4]);
         let op = &mut self.ops[slot as usize];
         op.op_idx = op_idx;
         op.col = col;
@@ -141,16 +138,11 @@ impl CAdaptivePipeline {
 
     pub fn granule_done(&mut self, survived: bool) {
         let sv = if survived { 1.0 } else { 0.0 };
-        self.gran_survival = if self.granules_seen == 0 {
-            sv
-        } else {
-            ewma(self.gran_survival, sv)
-        };
+        self.gran_survival = if self.granules_seen == 0 { sv } else { ewma(self.gran_survival, sv) };
         self.granules_seen = self.granules_seen.wrapping_add(1);
         if self.granules_seen == SIFT_APIPE_WARMUP_GRAN
             || (self.granules_seen > SIFT_APIPE_WARMUP_GRAN
-                && (self.granules_seen - SIFT_APIPE_WARMUP_GRAN)
-                    .is_multiple_of(SIFT_APIPE_EPOCH_GRAN))
+                && (self.granules_seen - SIFT_APIPE_WARMUP_GRAN).is_multiple_of(SIFT_APIPE_EPOCH_GRAN))
         {
             reorder(self);
         }
@@ -179,11 +171,7 @@ pub fn ewma(cur: f64, x: f64) -> f64 {
 
 #[inline]
 pub fn rank_of(p: &CAdaptivePipeline, op: &CAdaptOp, prev: Option<&CAdaptOp>) -> f64 {
-    let w_io = if p.io_cold {
-        SIFT_APIPE_IO_WEIGHT_COLD
-    } else {
-        SIFT_APIPE_IO_WEIGHT_WARM
-    };
+    let w_io = if p.io_cold { SIFT_APIPE_IO_WEIGHT_COLD } else { SIFT_APIPE_IO_WEIGHT_WARM };
     let io = match prev {
         Some(pr) if op.col >= 0 && pr.col == op.col => 0.0,
         _ => op.ewma_io_bytes,
@@ -195,17 +183,12 @@ pub fn rank_of(p: &CAdaptivePipeline, op: &CAdaptOp, prev: Option<&CAdaptOp>) ->
 
 #[inline]
 pub fn same_block(a: &CAdaptOp, b: &CAdaptOp) -> bool {
-    a.barrier_group == b.barrier_group
-        && (a.stage == SPSTAGE_SKIP_INDEX) == (b.stage == SPSTAGE_SKIP_INDEX)
+    a.barrier_group == b.barrier_group && (a.stage == SPSTAGE_SKIP_INDEX) == (b.stage == SPSTAGE_SKIP_INDEX)
 }
 
 #[inline]
 pub fn block_key(op: &CAdaptOp) -> i32 {
-    (if op.stage == SPSTAGE_SKIP_INDEX {
-        0
-    } else {
-        256
-    }) + i32::from(op.barrier_group)
+    (if op.stage == SPSTAGE_SKIP_INDEX { 0 } else { 256 }) + i32::from(op.barrier_group)
 }
 
 pub fn make_next(p: &mut CAdaptivePipeline) {
@@ -228,11 +211,7 @@ pub fn reorder(p: &mut CAdaptivePipeline) {
         for i in 0..n_ops.saturating_sub(1) {
             let a = p.ops[p.order[i] as usize];
             let b = p.ops[p.order[i + 1] as usize];
-            let prev = if i > 0 {
-                Some(&p.ops[p.order[i - 1] as usize])
-            } else {
-                None
-            };
+            let prev = if i > 0 { Some(&p.ops[p.order[i - 1] as usize]) } else { None };
             if !same_block(&a, &b) || !(a.seen || b.seen) {
                 continue;
             }

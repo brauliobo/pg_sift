@@ -7,14 +7,7 @@ impl TierRefsCache {
     const fn new() -> Self {
         Self(PureTierRefsCache::new())
     }
-    fn find_match(
-        &mut self,
-        spc: u32,
-        db: u32,
-        rel: u32,
-        dir_gen: u64,
-        n: usize,
-    ) -> Option<&[SiftTierPartRefC]> {
+    fn find_match(&mut self, spc: u32, db: u32, rel: u32, dir_gen: u64, n: usize) -> Option<&[SiftTierPartRefC]> {
         self.0.find_match(spc, db, rel, dir_gen, n)
     }
     fn store(
@@ -26,11 +19,7 @@ impl TierRefsCache {
         refs: Vec<SiftTierPartRefC>,
     ) -> *const SiftTierPartRefC {
         let sl = self.0.store(spc, db, rel, dir_gen, refs);
-        if sl.is_empty() {
-            ptr::null()
-        } else {
-            sl.as_ptr()
-        }
+        if sl.is_empty() { ptr::null() } else { sl.as_ptr() }
     }
     fn forget(&mut self, spc: u32, db: u32, rel: u32) {
         self.0.forget(spc, db, rel);
@@ -42,18 +31,9 @@ impl TierRefsCache {
 sift_pg_base::pg_backend_local! {
     static TIER_REFS_CACHE: RefCell<TierRefsCache> = const { RefCell::new(TierRefsCache::new()) };
 }
-pub(crate) fn refs_cache_get(
-    spc: u32,
-    db: u32,
-    rel: u32,
-    dir_gen: u64,
-    n: usize,
-) -> *const SiftTierPartRefC {
-    TIER_REFS_CACHE.with(|c| {
-        c.borrow_mut()
-            .find_match(spc, db, rel, dir_gen, n)
-            .map_or(ptr::null(), <[SiftTierPartRefC]>::as_ptr)
-    })
+pub(crate) fn refs_cache_get(spc: u32, db: u32, rel: u32, dir_gen: u64, n: usize) -> *const SiftTierPartRefC {
+    TIER_REFS_CACHE
+        .with(|c| c.borrow_mut().find_match(spc, db, rel, dir_gen, n).map_or(ptr::null(), <[SiftTierPartRefC]>::as_ptr))
 }
 pub(crate) fn refs_cache_put(
     spc: u32,

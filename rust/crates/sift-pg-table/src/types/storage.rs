@@ -52,9 +52,9 @@ const _: () = assert!(core::mem::size_of::<crate::types::CPartDesc>() == 312);
 pub use sift_pg_col::host::types::CPartHeaderData;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CPartHeaderData>() == 104);
-pub use sift_table_f2::types_storage_wire_types::{SIFT_F2_MAX_RANGES, SIFT_PD_CHAIN_ALL};
 #[cfg(feature = "host-pg")]
 pub use sift_table_f2::types_storage_wire_types::{CPendDelRec, CSiftMarkRange};
+pub use sift_table_f2::types_storage_wire_types::{SIFT_F2_MAX_RANGES, SIFT_PD_CHAIN_ALL};
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CPendDelRec>() == 16);
 #[cfg(feature = "host-pg")]
@@ -103,8 +103,7 @@ pub struct CSiftColRemap {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColRemap>() == 40);
 #[cfg(feature = "host-pg")]
-pub type CSiftColSchema<Col = crate::types::CColDef> =
-    sift_pg_base::abi::shared_types::CSiftColSchema<Col>;
+pub type CSiftColSchema<Col = crate::types::CColDef> = sift_pg_base::abi::shared_types::CSiftColSchema<Col>;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColSchema>() == 48);
 #[cfg(feature = "host-pg")]

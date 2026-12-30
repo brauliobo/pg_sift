@@ -2,9 +2,7 @@ use super::gran::{dist_span_read_impl, gran_read_filled, gran_read_stored};
 use super::{PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, ensure_granule_dir_impl};
 use crate::f2::storage::abi::base::{SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section};
 use crate::f2::storage::preagg::types::SiftPreaggDistRef;
-use crate::f2::storage::preagg::v2_wire::{
-    CPreaggGran, CPreaggPart, gran_wire_range, preagg_read_bytes,
-};
+use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart, gran_wire_range, preagg_read_bytes};
 use crate::host::SiftPreaggGranNulls;
 use core::ffi::c_int;
 use core::ptr;
@@ -152,11 +150,7 @@ pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
         let pp = &*gr.pp;
         let sec = sift_f2d_part_section(pp.part, pp.sec_tag);
         let is_blocked = !sec.is_null() && ((*sec).flags & SIFT_SEC_FLAG_BLOCKED) != 0;
-        let max_span = if is_blocked {
-            SIFT_SEC_BLOCK_SIZE
-        } else {
-            PREAGG_SPAN_BYTES
-        };
+        let max_span = if is_blocked { SIFT_SEC_BLOCK_SIZE } else { PREAGG_SPAN_BYTES };
         if max_end - min_off <= max_span {
             let span = dist_span_read_impl(rel, pp, min_off, max_end - min_off)?;
             for i in 0..nu {

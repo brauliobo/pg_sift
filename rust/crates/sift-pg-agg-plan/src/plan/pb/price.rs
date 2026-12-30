@@ -5,8 +5,8 @@ use super::rules::tid_bounds_rs;
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{bms_iter, list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
 use crate::plan::consts::{
-    AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST,
-    TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
+    AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST, TAG_NULLTEST,
+    TAG_OPEXPR, TAG_PARAM, TAG_VAR,
 };
 use crate::plan::cost::model::SiftCardStatsView;
 use crate::plan::cost::pricing::{sift_rs_f6_key_skew, sift_rs_f6_key_top_excess};
@@ -14,9 +14,7 @@ use crate::plan::host::pg;
 use core::cell::RefCell;
 use core::ptr;
 use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
-use sift_cost::{
-    block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered,
-};
+use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
 const F_SCALARLTSEL: u64 = 103;
@@ -24,9 +22,7 @@ const F_SCALARLESEL: u64 = 336;
 const F_SCALARGTSEL: u64 = 104;
 const F_SCALARGESEL: u64 = 337;
 const SIFT_AGG_LIFT_GROUPS: f64 = 1000.0;
-pub fn index_view(
-    ix: *const sift_abi::HostIndexOptInfo,
-) -> Result<*const SiftCardStatsView, SiftError> {
+pub fn index_view(ix: *const sift_abi::HostIndexOptInfo) -> Result<*const SiftCardStatsView, SiftError> {
     if ix.is_null() {
         return Ok(ptr::null());
     }
@@ -56,10 +52,7 @@ fn var_correlation(
 }
 pub fn ordering_op_rs(opno: u32) -> Result<bool, SiftError> {
     let rest = pg::operator_info(opno as u64)?.restriction; // get_oprrest
-    Ok(matches!(
-        rest,
-        F_EQSEL | F_SCALARLTSEL | F_SCALARLESEL | F_SCALARGTSEL | F_SCALARGESEL
-    ))
+    Ok(matches!(rest, F_EQSEL | F_SCALARLTSEL | F_SCALARLESEL | F_SCALARGTSEL | F_SCALARGESEL))
 }
 fn zone_answers(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     match node_tag(clause.cast()) {
@@ -163,14 +156,9 @@ pub(crate) fn key_skew_or_excess(
             &[]
         };
         let res = match excess_args {
-            Some((keys, share)) => sift_rs_f6_key_top_excess(
-                nd,
-                null_frac,
-                freqs.as_ptr(),
-                freqs.len() as u32,
-                keys,
-                share,
-            ),
+            Some((keys, share)) => {
+                sift_rs_f6_key_top_excess(nd, null_frac, freqs.as_ptr(), freqs.len() as u32, keys, share)
+            }
             None => sift_rs_f6_key_skew(nd, null_frac, freqs.as_ptr(), freqs.len() as u32),
         };
         if !sa.slot.is_null() {
@@ -204,11 +192,7 @@ pub fn sets_groups_rs(
         }
     };
     if nsets == 0 {
-        total = if nkeys == 0 {
-            1.0
-        } else {
-            est_one(group_exprs)?
-        };
+        total = if nkeys == 0 { 1.0 } else { est_one(group_exprs)? };
     } else {
         let masks = unsafe {
             {
@@ -222,9 +206,7 @@ pub fn sets_groups_rs(
                 continue;
             }
             let mut set_exprs: *mut sift_abi::PgNode = ptr::null_mut();
-            for (j, expr) in
-                unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }.enumerate()
-            {
+            for (j, expr) in unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }.enumerate() {
                 if (mask & (1u32 << j)) != 0 {
                     set_exprs = pg_lappend(set_exprs, expr)?;
                 }
@@ -238,11 +220,7 @@ pub fn sets_groups_rs(
             }
         }
     }
-    Ok(if lock_k > 0 {
-        total.min(lock_k as f64)
-    } else {
-        total
-    })
+    Ok(if lock_k > 0 { total.min(lock_k as f64) } else { total })
 }
 pub(super) fn reported_groups_rs(
     p: *const sift_abi::PgNode,
@@ -290,13 +268,7 @@ fn tid_share(view: *const SiftCardStatsView, lo: u64, hi: u64) -> f64 {
 fn block_share(reloid: u32, lo: u64, hi: u64, lead_att: i16) -> Result<f64, SiftError> {
     let ba = backend::sift_range::index_paths::visible_blocks(reloid as u64)?;
     let gc = query::guc_costs();
-    Ok(block_share_exact(
-        ba,
-        lo,
-        hi,
-        lead_att != 0,
-        gc.granule_rows as f64,
-    ))
+    Ok(block_share_exact(ba, lo, hi, lead_att != 0, gc.granule_rows as f64))
 }
 #[derive(Copy, Clone, Default)]
 struct TblPruneMemo {
@@ -355,11 +327,7 @@ pub(super) fn table_prune_rs(
     } else {
         let va = backend::sift_range::relation_cardinality(reloid as u64, 1)?;
         let ts = tid_share(va.cast(), lo, hi);
-        let base_sh = if ts >= 0.0 {
-            ts
-        } else {
-            block_share(reloid, lo, hi, lead_att)?
-        };
+        let base_sh = if ts >= 0.0 { ts } else { block_share(reloid, lo, hi, lead_att)? };
         base_sh * clauses_prune(root, rel, rest.cast(), lead_att, false)?
     };
     if plan_epoch != 0 {
@@ -443,23 +411,14 @@ pub fn f_prune(
     }
     let (zones, mut rest) = card_prune_rs(root, rel, ix, view, ixc.cast())?;
     let (tbounded, lo, hi, others) = tid_bounds_rs(relid, rest.cast())?;
-    let tids = if tbounded {
-        tid_share(view, lo, hi)
-    } else {
-        -1.0
-    };
+    let tids = if tbounded { tid_share(view, lo, hi) } else { -1.0 };
     if tids >= 0.0 {
         rest = others;
     }
     let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, rest.cast())?;
-    let mut share =
-        shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
+    let mut share = shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
     for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((rest2).cast()) } {
-        let eff_lead = if lead > 0 || (!view.is_null() && param_zone_clause(ri.cast())?) {
-            lead
-        } else {
-            -1
-        };
+        let eff_lead = if lead > 0 || (!view.is_null() && param_zone_clause(ri.cast())?) { lead } else { -1 };
         share *= clause_share(root, rel, ri, eff_lead, true)?;
     }
     Ok(share.max(1.0 / granules).min(1.0))
@@ -476,9 +435,7 @@ pub fn index_prune_rs(
     let granules = if let Some(sv) = unsafe { view.as_ref() } {
         (sv.total_granules.max(1)) as f64
     } else {
-        (ri.tuples.max(1.0) / (gc.granule_rows as f64))
-            .ceil()
-            .max(1.0)
+        (ri.tuples.max(1.0) / (gc.granule_rows as f64)).ceil().max(1.0)
     };
     let lead = lead_heap_att_rs(ix)?;
     f_prune(root, rel, ix, view, granules, lead, clauses)
@@ -491,19 +448,10 @@ pub(super) fn parts_open_cost_rs(
 ) -> Result<f64, SiftError> {
     let v = index_view(ix)?;
     let ri = query::rel_info(rel.cast());
-    let rows = if let Some(sv) = unsafe { v.as_ref() } {
-        (sv.total_live_rows.max(1)) as f64
-    } else {
-        ri.tuples.max(1.0)
-    };
+    let rows =
+        if let Some(sv) = unsafe { v.as_ref() } { (sv.total_live_rows.max(1)) as f64 } else { ri.tuples.max(1.0) };
     let gc = query::guc_costs();
-    Ok(parts_open_cost_exact(
-        base,
-        parts,
-        rows,
-        gc.granule_rows as f64,
-        gc.operator_cost,
-    ))
+    Ok(parts_open_cost_exact(base, parts, rows, gc.granule_rows as f64, gc.operator_cost))
 }
 pub(super) fn export_var_clustered(
     r: *mut sift_abi::PgNode,

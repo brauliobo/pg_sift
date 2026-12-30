@@ -5,8 +5,8 @@
 use core::cmp::Ordering;
 
 use sift_f2_wire::caps::{
-    SIFT_DERIVED_CONTRIB_NODE, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PAYLOAD_SLICE,
-    SiftDerivedLinkMode, SiftDerivedState,
+    SIFT_DERIVED_CONTRIB_NODE, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PAYLOAD_SLICE, SiftDerivedLinkMode,
+    SiftDerivedState,
 };
 use sift_f2_wire::epoch_wire::{SiftDerivedEpoch, SiftDerivedResumeCursor};
 use sift_f2_wire::tags::SIFT_PART_FLAG_DV_SETTLED;
@@ -101,16 +101,13 @@ pub const fn payload_slack_bytes(derived_gen: u64, nbytes: u64) -> u64 {
 /// Returns true iff `src_gen` falls strictly before `cursor` (`sift_derived_cursor_before`).
 #[inline]
 pub const fn cursor_is_before(cursor: &SiftDerivedResumeCursor, src_gen: u64) -> bool {
-    cursor.src_gen != 0
-        && (src_gen < cursor.src_gen || (src_gen == cursor.src_gen && cursor.granule == 0))
+    cursor.src_gen != 0 && (src_gen < cursor.src_gen || (src_gen == cursor.src_gen && cursor.granule == 0))
 }
 
 /// Canonical `(part_id, src_gen)` epoch ordering (`sift_derived_epoch_cmp`).
 #[inline]
 pub fn cmp_epoch(a: &SiftDerivedEpoch, b: &SiftDerivedEpoch) -> Ordering {
-    a.part_id
-        .cmp(&b.part_id)
-        .then_with(|| a.src_gen.cmp(&b.src_gen))
+    a.part_id.cmp(&b.part_id).then_with(|| a.src_gen.cmp(&b.src_gen))
 }
 
 /// Builds a `SiftDerivedEpoch` from a base part descriptor (`sift_derived_epoch_of`).
@@ -125,18 +122,10 @@ pub const fn epoch_of_part(
 ) -> SiftDerivedEpoch {
     SiftDerivedEpoch {
         src_gen: part_gen,
-        dv_gen: if dv_blk != INVALID_BLOCK_NUMBER {
-            dv_gen
-        } else {
-            0
-        },
+        dv_gen: if dv_blk != INVALID_BLOCK_NUMBER { dv_gen } else { 0 },
         ndead,
         part_id,
-        settled: if ((flags as u32) & SIFT_PART_FLAG_DV_SETTLED) != 0 {
-            1
-        } else {
-            0
-        },
+        settled: if ((flags as u32) & SIFT_PART_FLAG_DV_SETTLED) != 0 { 1 } else { 0 },
     }
 }
 
@@ -298,28 +287,15 @@ pub const fn compute_ledger_publish_meta(
             format_minor = 4;
         }
     }
-    ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA
-        | if links_base_rows {
-            SIFT_ROCOMPAT_SCOPE_BASE_ROWS
-        } else {
-            0
-        };
+    ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA | if links_base_rows { SIFT_ROCOMPAT_SCOPE_BASE_ROWS } else { 0 };
     if scope_absorbed {
         compat_flags |= SIFT_F24_SCOPE_ABSORBED;
         if format_minor < 4 {
             format_minor = 4;
         }
     }
-    let _ = (
-        SIFT_DERIVED_LOOKUP_REFS,
-        SIFT_DERIVED_PAYLOAD_SLICE,
-        SIFT_DERIVED_CONTRIB_NODE,
-    );
-    LedgerPublishMeta {
-        compat_flags,
-        ro_compat_flags,
-        format_minor,
-    }
+    let _ = (SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PAYLOAD_SLICE, SIFT_DERIVED_CONTRIB_NODE);
+    LedgerPublishMeta { compat_flags, ro_compat_flags, format_minor }
 }
 
 /// Computes the count of reusable leading pages in `sift_derived_write_epochs`.
@@ -391,11 +367,7 @@ pub fn plan_epoch_tree_layout<C: Lz4Codec + ?Sized>(
     }
     let mut scratch = Vec::new();
     if epoch_slice_fits(codec, epochs_raw, nitems, allow_lz4, &mut scratch) {
-        let p0 = if old_levels == 1 && old_leaf_end.len() == 1 {
-            0
-        } else {
-            -1
-        };
+        let p0 = if old_levels == 1 && old_leaf_end.len() == 1 { 0 } else { -1 };
         return (vec![nitems], vec![p0]);
     }
     let old_ep = old_epochs.unwrap_or(&[]);
@@ -406,27 +378,13 @@ pub fn plan_epoch_tree_layout<C: Lz4Codec + ?Sized>(
     let mut start = 0usize;
     let mut next = 0usize;
     let mut match_idx = -1i32;
-    let mut fence = if have_old {
-        old_ep[0]
-    } else {
-        SiftDerivedEpoch::default()
-    };
+    let mut fence = if have_old { old_ep[0] } else { SiftDerivedEpoch::default() };
 
-    let commit = |bound: usize,
-                  m: i32,
-                  end: &mut Vec<usize>,
-                  prior: &mut Vec<i32>,
-                  scratch: &mut Vec<u8>| {
+    let commit = |bound: usize, m: i32, end: &mut Vec<usize>, prior: &mut Vec<i32>, scratch: &mut Vec<u8>| {
         let leaves = end.len();
         let prev_start = if leaves <= 1 { 0 } else { end[leaves - 2] };
         if leaves > 0
-            && epoch_slice_fits(
-                codec,
-                &epochs_raw[prev_start * 32..bound * 32],
-                bound - prev_start,
-                allow_lz4,
-                scratch,
-            )
+            && epoch_slice_fits(codec, &epochs_raw[prev_start * 32..bound * 32], bound - prev_start, allow_lz4, scratch)
         {
             end[leaves - 1] = bound;
             prior[leaves - 1] = -1;
@@ -494,15 +452,11 @@ pub fn encode_epoch_leaf_payload<C: Lz4Codec + ?Sized>(
         return Ok((raw_epochs.len(), 0));
     }
     if !allow_lz4 || count > EPOCH_TREE_LZ4_CAP {
-        return Err(SiftError::invariant(
-            "EpochTree leaf exceeds uncompressed capacity without LZ4",
-        ));
+        return Err(SiftError::invariant("EpochTree leaf exceeds uncompressed capacity without LZ4"));
     }
     let clen = codec.lz4_compress(raw_epochs, dst)?;
     if clen == 0 || clen > EPOCH_TREE_PAYLOAD {
-        return Err(SiftError::corrupt_index(
-            "planned LZ4 EpochTree leaf did not fit",
-        ));
+        return Err(SiftError::corrupt_index("planned LZ4 EpochTree leaf did not fit"));
     }
     Ok((clen, EPOCH_TREE_FLAG_LZ4))
 }
@@ -523,9 +477,7 @@ pub fn decode_epoch_leaf_payload<C: Lz4Codec + ?Sized>(
         buf
     } else {
         if src.len() != raw_bytes {
-            return Err(SiftError::corrupt_index(
-                "EpochTree leaf byte length mismatch",
-            ));
+            return Err(SiftError::corrupt_index("EpochTree leaf byte length mismatch"));
         }
         src.to_vec()
     };
@@ -542,9 +494,7 @@ pub fn decode_epoch_leaf_payload<C: Lz4Codec + ?Sized>(
         if let Some(p) = prev
             && cmp_epoch(&p, &ep) != Ordering::Less
         {
-            return Err(SiftError::corrupt_index(
-                "unordered Format 2.5 EpochTree entries",
-            ));
+            return Err(SiftError::corrupt_index("unordered Format 2.5 EpochTree entries"));
         }
         prev = Some(ep);
     }

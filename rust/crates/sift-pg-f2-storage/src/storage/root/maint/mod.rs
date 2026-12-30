@@ -9,9 +9,7 @@ use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_parts_try;
-use crate::f2::storage::root::tail::prims::{
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_current,
-};
+use crate::f2::storage::root::tail::prims::{sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_current};
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::HostRel;

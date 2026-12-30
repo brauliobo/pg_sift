@@ -32,21 +32,17 @@ pub use sift_abi::format::MAX_DIRECTORY_SEGMENTS as SIFT_DIR_WIDE_MAX;
 pub const SIFT_CHAIN_REF_SIZE: usize = 64;
 pub(crate) const SIFT_CHAIN_ROOT_HDR_SIZE: usize = 16;
 pub(crate) const SIFT_CHAIN_LEAF_HDR_SIZE: usize = 8;
-pub const SIFT_CHAIN_ROOT_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - SIFT_CHAIN_ROOT_HDR_SIZE) / SIFT_CHAIN_REF_SIZE;
-pub const SIFT_CHAIN_LEAF_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - SIFT_CHAIN_LEAF_HDR_SIZE) / SIFT_SEG_ENTRY_SIZE;
+pub const SIFT_CHAIN_ROOT_CAP: usize = (SIFT_PAGE_PAYLOAD - SIFT_CHAIN_ROOT_HDR_SIZE) / SIFT_CHAIN_REF_SIZE;
+pub const SIFT_CHAIN_LEAF_CAP: usize = (SIFT_PAGE_PAYLOAD - SIFT_CHAIN_LEAF_HDR_SIZE) / SIFT_SEG_ENTRY_SIZE;
 
 pub(crate) const SIFT_SEG_HEADER_BASE_SIZE: usize = 132;
 pub(crate) const SIFT_EXTENT_SIZE: usize = 8;
-pub const SIFT_MAX_EXTENTS: usize =
-    (SIFT_PAGE_PAYLOAD - SIFT_SEG_HEADER_BASE_SIZE) / SIFT_EXTENT_SIZE;
+pub const SIFT_MAX_EXTENTS: usize = (SIFT_PAGE_PAYLOAD - SIFT_SEG_HEADER_BASE_SIZE) / SIFT_EXTENT_SIZE;
 
 /// Free extent & free list page constants.
 pub(crate) const SIFT_FREE_EXTENT_SIZE: usize = 16;
 pub(crate) const SIFT_FREELIST_HDR_SIZE: usize = 8;
-pub const SIFT_FREELIST_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - SIFT_FREELIST_HDR_SIZE) / SIFT_FREE_EXTENT_SIZE;
+pub const SIFT_FREELIST_CAP: usize = (SIFT_PAGE_PAYLOAD - SIFT_FREELIST_HDR_SIZE) / SIFT_FREE_EXTENT_SIZE;
 
 // Compile-time guardrails matching C `include/core/f1/page.h` on-disk layout.
 const _: () = assert!(SIFT_META_BASE_SIZE == 64);

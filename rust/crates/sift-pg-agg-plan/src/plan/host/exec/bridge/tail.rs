@@ -18,21 +18,13 @@ pub fn bind_marker(
     }
     let relid = fd_get(s, FD_SIFTAGGSPEC_RELID);
     let ix = unsafe { pg_try_call(|| (index_open(relid as u32, 1)).cast::<sift_abi::PgNode>()) }?;
-    let indrelid = fd_get(
-        field_pointer(ix, FD_RELATIONDATA_RD_INDEX),
-        FD_FORMDATA_PG_INDEX_INDRELID,
-    );
-    let hp =
-        unsafe { pg_try_call(|| (table_open(indrelid as u32, 1)).cast::<sift_abi::PgNode>()) }?;
+    let indrelid = fd_get(field_pointer(ix, FD_RELATIONDATA_RD_INDEX), FD_FORMDATA_PG_INDEX_INDRELID);
+    let hp = unsafe { pg_try_call(|| (table_open(indrelid as u32, 1)).cast::<sift_abi::PgNode>()) }?;
     let ord = fd_get(m, FD_SIFTAGGMARKER_ORD);
     let mcol = fd_get(m, FD_SIFTAGGMARKER_MEMBER_COL);
     let mks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
     let relation_attr = inspect::relation_attr(ix, mcol as i64);
-    let (at_ty, at_tm, at_coll) = (
-        relation_attr.ty,
-        relation_attr.typmod,
-        relation_attr.collation,
-    );
+    let (at_ty, at_tm, at_coll) = (relation_attr.ty, relation_attr.typmod, relation_attr.collation);
     let kty = fd_get(mks, FD_CONST_CONSTTYPE);
     let kval = fd_get(mks, FD_CONST_CONSTVALUE);
     let (ks, nk) = if kty != 1016 {
@@ -44,17 +36,11 @@ pub fn bind_marker(
         let dc = pg::array_values(da.array, 20, 8, 1, i64::from(b'd'))?;
         (dc.values, dc.count)
     };
-    let ops = unsafe {
-        pg_try_call(|| (sift_store_ops_require((relid) as u32, false)).cast::<sift_abi::PgNode>())
-    }?;
+    let ops = unsafe { pg_try_call(|| (sift_store_ops_require((relid) as u32, false)).cast::<sift_abi::PgNode>()) }?;
     let sc = field_pointer(ops, FD_SIFTSTOREOPS_SCOPE);
     let snap = fd_ptr(es.cast(), FD_ESTATE_ES_SNAPSHOT);
     let qcx = fd_ptr(es.cast(), FD_ESTATE_ES_QUERY_CXT);
-    let mut mm = SiftScopeMembers {
-        n: 0,
-        member: ptr::null_mut(),
-        nkeys: ptr::null_mut(),
-    };
+    let mut mm = SiftScopeMembers { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
     invoke::void_ptr_ptr_int_ptr_u32_ptr_int_u32_ptr_int_ptr_bool_ptr_ptr(
         field_pointer(sc, FD_SIFTSCOPEOPS_KEY_MEMBERS),
         hp,
@@ -75,11 +61,7 @@ pub fn bind_marker(
     let g0 = snapshot::planner_settings();
     let wm = g0.work_mem;
     let nd = (mm.n as usize) * 12;
-    let chk = if mm.n > 0 && mm.member.is_null() {
-        nd.max((wm as usize) * 1024 + 1)
-    } else {
-        nd
-    };
+    let chk = if mm.n > 0 && mm.member.is_null() { nd.max((wm as usize) * 1024 + 1) } else { nd };
     if chk > (wm as usize) * 1024 {
         crate::plan::host::inlines::sift_budget_check(
             chk as u64,
@@ -144,10 +126,8 @@ pub fn set_key_spans(
         fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, count as u64);
         let sp = fd_addr(ar, FD_SIFTAGGFUSEARM_KEY_SET_SPAN).cast::<[i64; 2]>();
         for i in 0..count as usize {
-            let (lo, hi) = (
-                ptr::read_unaligned(lower.cast::<i64>().add(i)),
-                ptr::read_unaligned(upper.cast::<i64>().add(i)),
-            );
+            let (lo, hi) =
+                (ptr::read_unaligned(lower.cast::<i64>().add(i)), ptr::read_unaligned(upper.cast::<i64>().add(i)));
             *sp.add(i) = [lo, hi];
         }
         Ok(())
@@ -206,18 +186,8 @@ pub fn star_keys(
         let ki = key[i] as u64;
         let at = arr_rw(fd_addr(xd[i].cast(), FD_SIFTAGGXDIM_FATT), 4, ki, false, 1) as i64;
         let ty = arr_rw(fd_addr(xd[i].cast(), FD_SIFTAGGXDIM_FTYPE), 4, ki, false, 0);
-        let ii = arr_rw(
-            fd_addr(dm[i].cast(), FD_SIFTSTARDIM_SHAPE_KCLS),
-            4,
-            ki,
-            false,
-            0,
-        ) == 0;
-        let fm = if at >= 1 && at <= indnatts {
-            arr_rw(opfs, 4, (at - 1) as u64, false, 0)
-        } else {
-            0
-        };
+        let ii = arr_rw(fd_addr(dm[i].cast(), FD_SIFTSTARDIM_SHAPE_KCLS), 4, ki, false, 0) == 0;
+        let fm = if at >= 1 && at <= indnatts { arr_rw(opfs, 4, (at - 1) as u64, false, 0) } else { 0 };
         let opf_mem = |st: i64| -> Result<u64, SiftError> {
             if fm == 0 {
                 return Ok(0);
@@ -258,22 +228,10 @@ pub fn star_keys(
         if in_ok {
             let nks = ps[i].nkeys as usize;
             let vl = pg::alloc((nks.max(1) * 8) as u64)?.cast::<u64>();
-            let nat = if !ii {
-                datum::type_native(ty as u32)?
-            } else {
-                false
-            };
-            let arena = if !ii {
-                fd_get(dm[i].cast(), FD_SIFTSTARDIM_ARENA)
-            } else {
-                0
-            };
+            let nat = if !ii { datum::type_native(ty as u32)? } else { false };
+            let arena = if !ii { fd_get(dm[i].cast(), FD_SIFTSTARDIM_ARENA) } else { 0 };
             let column = |field| {
-                if ii {
-                    ptr::null()
-                } else {
-                    u2p(arr_rw(fd_addr(dm[i].cast(), field), 8, ki, false, 0)).cast_const()
-                }
+                if ii { ptr::null() } else { u2p(arr_rw(fd_addr(dm[i].cast(), field), 8, ki, false, 0)).cast_const() }
             };
             let col_arr = column(FD_SIFTSTARDIM_COL).cast::<u64>();
             let len_arr = column(FD_SIFTSTARDIM_LEN).cast::<u32>();
@@ -329,23 +287,13 @@ pub fn star_keys(
     }
     unsafe { *count.cast::<c_int>() = no as i32 };
     let nfl = crate::plan::host::client::bitmap(fl.cast()).count();
-    crate::plan::host::invoke::void_ptr_u32(
-        sift_agg_star_set_key_filters as *mut sift_abi::PgNode,
-        state,
-        nfl,
-    )?;
+    crate::plan::host::invoke::void_ptr_u32(sift_agg_star_set_key_filters as *mut sift_abi::PgNode, state, nfl)?;
     let result = out;
     Ok(result)
 }
-pub fn scope_readable(
-    plan: *mut sift_abi::PgNode,
-    relation: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn scope_readable(plan: *mut sift_abi::PgNode, relation: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
-    Ok(invoke::bool_ptr(
-        field_pointer(sc, FD_SIFTSCOPEOPS_READABLE),
-        relation,
-    )?)
+    Ok(invoke::bool_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_READABLE), relation)?)
 }
 pub fn scope_readiness(
     plan: *mut sift_abi::PgNode,
@@ -356,11 +304,7 @@ pub fn scope_readiness(
     let dr = fd_ptr(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS);
     let snap = unsafe {
         pg_try_call(|| {
-            if ActiveSnapshotSet() {
-                (GetActiveSnapshot()).cast::<sift_abi::PgNode>()
-            } else {
-                ptr::null_mut()
-            }
+            if ActiveSnapshotSet() { (GetActiveSnapshot()).cast::<sift_abi::PgNode>() } else { ptr::null_mut() }
         })
     }?;
     let result = if !dr.is_null() {
@@ -370,10 +314,7 @@ pub fn scope_readiness(
     };
     Ok(result)
 }
-pub fn scope_count(
-    plan: *mut sift_abi::PgNode,
-    relation: *mut sift_abi::PgNode,
-) -> Result<i64, SiftError> {
+pub fn scope_count(plan: *mut sift_abi::PgNode, relation: *mut sift_abi::PgNode) -> Result<i64, SiftError> {
     let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
     Ok(invoke::int_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_NSCOPES), relation)? as i64)
 }
@@ -389,37 +330,17 @@ pub fn prune_fraction(
     index_id: u64,
 ) -> Result<f64, SiftError> {
     let ops = store;
-    let rp = if !ops.is_null() {
-        fd_ptr(ops, FD_SIFTSTOREOPS_RANGE_PRUNE)
-    } else {
-        core::ptr::null_mut()
-    };
-    let result = if !rp.is_null() {
-        f64::from_bits(invoke::f64_u32_ptr(rp, index_id, quals)?)
-    } else {
-        1.0
-    };
+    let rp = if !ops.is_null() { fd_ptr(ops, FD_SIFTSTOREOPS_RANGE_PRUNE) } else { core::ptr::null_mut() };
+    let result = if !rp.is_null() { f64::from_bits(invoke::f64_u32_ptr(rp, index_id, quals)?) } else { 1.0 };
     Ok(result)
 }
 pub fn preagg_flags(store: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ops = store;
-    let pa = if !ops.is_null() {
-        fd_ptr(ops, FD_SIFTSTOREOPS_PREAGG)
-    } else {
-        core::ptr::null_mut()
-    };
+    let pa = if !ops.is_null() { fd_ptr(ops, FD_SIFTSTOREOPS_PREAGG) } else { core::ptr::null_mut() };
     let ans = fd_get(pa, FD_SIFTPREAGGOPS_ANSWERED);
-    let jb = if !ops.is_null() {
-        fd_ptr(ops, FD_SIFTSTOREOPS_JSONB)
-    } else {
-        core::ptr::null_mut()
-    };
+    let jb = if !ops.is_null() { fd_ptr(ops, FD_SIFTSTOREOPS_JSONB) } else { core::ptr::null_mut() };
     let utl = fd_get(jb, FD_SIFTJSONBOPS_UNNEST_TWO_LEVEL);
-    let result = if ans != 0 {
-        1 | (u64::from(utl != 0) << 1)
-    } else {
-        0
-    };
+    let result = if ans != 0 { 1 | (u64::from(utl != 0) << 1) } else { 0 };
     Ok(result)
 }
 pub fn answer_fraction(
@@ -441,11 +362,7 @@ pub fn answer_fraction(
 }
 pub fn json_flags(store: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ops = store;
-    let jb = if !ops.is_null() {
-        fd_ptr(ops, FD_SIFTSTOREOPS_JSONB)
-    } else {
-        core::ptr::null_mut()
-    };
+    let jb = if !ops.is_null() { fd_ptr(ops, FD_SIFTSTOREOPS_JSONB) } else { core::ptr::null_mut() };
     let result = if !jb.is_null() {
         let pc = fd_get(jb, FD_SIFTJSONBOPS_PATH_CASTS);
         let ic = fd_get(jb, FD_SIFTJSONBOPS_INT_CASTS);

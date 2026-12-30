@@ -6,13 +6,12 @@ use sift_host::BlockNo;
 
 use crate::pages::{FsmChainPage, FsmRootPage};
 use crate::slab::{
-    SlabDirectory, meta_reserve, slab_all_free, slab_ending_at, slab_mark_allocated,
-    slab_mark_free, slab_table_insert, slab_used_count, slab_used_prefix,
+    SlabDirectory, meta_reserve, slab_all_free, slab_ending_at, slab_mark_allocated, slab_mark_free, slab_table_insert,
+    slab_used_count, slab_used_prefix,
 };
 use crate::wire::{
-    SIFT_FSM_KEEP_SLABS, SIFT_FSM_MAX_EXTENT, SIFT_FSM_META_RESERVE, SIFT_FSM_META_SLAB,
-    SIFT_FSM_REHOME_SLACK, SIFT_FSM_SLAB_FIRST, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmExtent,
-    SiftFsmSlab,
+    SIFT_FSM_KEEP_SLABS, SIFT_FSM_MAX_EXTENT, SIFT_FSM_META_RESERVE, SIFT_FSM_META_SLAB, SIFT_FSM_REHOME_SLACK,
+    SIFT_FSM_SLAB_FIRST, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmExtent, SiftFsmSlab,
 };
 
 /// Computes idle slab ranges to drop or trim during tail shrink (`sift_fsm_slabs_idle`).
@@ -54,9 +53,7 @@ pub fn slabs_idle_from_table(
             keep = keep.max(SIFT_FSM_SLAB_FIRST);
         } else if !trim_reserve && (!trim_inner || used == 0 || at_end) {
             keep = next_power_of_two_u32(keep);
-            if (used > 0 && (at_end || s.nblocks < keep + min_trim))
-                || (used == 0 && (!at_end || !is_relation))
-            {
+            if (used > 0 && (at_end || s.nblocks < keep + min_trim)) || (used == 0 && (!at_end || !is_relation)) {
                 keep = keep.max(SIFT_FSM_SLAB_FIRST);
             }
         }
@@ -70,36 +67,18 @@ pub fn slabs_idle_from_table(
 }
 
 /// Computes idle slab ranges to drop or trim during tail shrink (`sift_fsm_slabs_idle`).
-pub fn slabs_idle(
-    root: &FsmRootPage,
-    end: BlockNo,
-    trim_inner: bool,
-    is_index: bool,
-) -> Vec<SiftFsmExtent> {
-    slabs_idle_from_table(
-        &root.slabs,
-        root.meta.meta_free_count,
-        end,
-        trim_inner,
-        is_index,
-        !is_index,
-    )
+pub fn slabs_idle(root: &FsmRootPage, end: BlockNo, trim_inner: bool, is_index: bool) -> Vec<SiftFsmExtent> {
+    slabs_idle_from_table(&root.slabs, root.meta.meta_free_count, end, trim_inner, is_index, !is_index)
 }
 
 /// Applies idle slab drops/trims to a mutable slab table and free counter (`sift_fsm_slabs_drop`).
-pub fn slabs_drop_in_table(
-    slabs: &mut Vec<SiftFsmSlab>,
-    meta_free_count: &mut u32,
-    idle: &[SiftFsmExtent],
-) {
+pub fn slabs_drop_in_table(slabs: &mut Vec<SiftFsmSlab>, meta_free_count: &mut u32, idle: &[SiftFsmExtent]) {
     if idle.is_empty() {
         return;
     }
     let mut kept = Vec::with_capacity(slabs.len());
     for mut s in slabs.drain(..) {
-        let cut = idle
-            .iter()
-            .find(|c| c.start >= s.start && c.start < s.start.saturating_add(s.nblocks));
+        let cut = idle.iter().find(|c| c.start >= s.start && c.start < s.start.saturating_add(s.nblocks));
         match cut {
             None => kept.push(s),
             Some(c) => {
@@ -161,11 +140,7 @@ impl EmptyPlanState {
         }
         let r = dir.index[k];
         let p = r.page_idx;
-        let min_slabs = if self.truncating && p > 0 {
-            1
-        } else {
-            SIFT_FSM_KEEP_SLABS
-        };
+        let min_slabs = if self.truncating && p > 0 { 1 } else { SIFT_FSM_KEEP_SLABS };
         if self.sim_nslabs <= min_slabs {
             return;
         }
@@ -182,11 +157,7 @@ impl EmptyPlanState {
         let at_end = s.start.saturating_add(s.nblocks) == self.sim_hw;
         let need = if at_end { 0 } else { s.nblocks.count_ones() };
         let reserve = if self.truncating {
-            if p > 0 && at_end {
-                0
-            } else {
-                SIFT_FSM_REHOME_SLACK
-            }
+            if p > 0 && at_end { 0 } else { SIFT_FSM_REHOME_SLACK }
         } else {
             meta_reserve(self.sim_nslabs - 1)
         };
@@ -197,11 +168,7 @@ impl EmptyPlanState {
             start: BlockNo::new(s.start),
             nblocks: s.nblocks,
             owner_blk: dir.page_blks[p],
-            prev_blk: if p > 0 {
-                dir.page_blks[p - 1]
-            } else {
-                BlockNo::INVALID
-            },
+            prev_blk: if p > 0 { dir.page_blks[p - 1] } else { BlockNo::INVALID },
             lone_host: lone,
             nslabs_after: self.sim_nslabs - 1,
         });
@@ -269,20 +236,13 @@ pub fn plan_empty_slabs(
 }
 
 /// Plans safe unused-suffix trims across root and chain slabs (`plan_suffix_cb`).
-pub fn plan_suffix_trims(
-    dir: &SlabDirectory,
-    root: &FsmRootPage,
-    hw: BlockNo,
-    cap: usize,
-) -> Vec<SuffixTrimVictim> {
+pub fn plan_suffix_trims(dir: &SlabDirectory, root: &FsmRootPage, hw: BlockNo, cap: usize) -> Vec<SuffixTrimVictim> {
     let mut plan = Vec::new();
     let mut sim_meta_free = root.meta.meta_free_count;
     let n = dir.total_slabs() as u32;
     let min_trim = SIFT_TAIL_SHRINK_MIN_BLOCKS as u32;
 
-    if (root.chain == 0 && root.slabs.len() <= 1)
-        || sim_meta_free < meta_reserve(root.slabs.len() as u32) + min_trim
-    {
+    if (root.chain == 0 && root.slabs.len() <= 1) || sim_meta_free < meta_reserve(root.slabs.len() as u32) + min_trim {
         return plan;
     }
 
@@ -307,10 +267,7 @@ pub fn plan_suffix_trims(
         let need_here = reserve.saturating_sub(elsewhere);
         let keep = prefix.max(used + need_here).max(SIFT_FSM_SLAB_FIRST);
         let at_end = s.start.saturating_add(s.nblocks) == sim_hw;
-        if !at_end
-            && (s.nblocks < 32
-                || s.nblocks.saturating_sub(keep) < (s.nblocks / 4).max(min_trim))
-        {
+        if !at_end && (s.nblocks < 32 || s.nblocks.saturating_sub(keep) < (s.nblocks / 4).max(min_trim)) {
             continue;
         }
         if s.nblocks <= keep || (!at_end && s.nblocks < keep + min_trim) {
@@ -349,10 +306,7 @@ pub struct SlabSplit {
 
 pub fn split_slabs(dir: &SlabDirectory, root: &FsmRootPage, from: BlockNo) -> SlabSplit {
     let from_raw = from.as_u32();
-    let mut split = SlabSplit {
-        nslabs: dir.total_slabs() as u32,
-        ..SlabSplit::default()
-    };
+    let mut split = SlabSplit { nslabs: dir.total_slabs() as u32, ..SlabSplit::default() };
     for k in 0..dir.total_slabs() {
         let s = dir.slab_at(root, k);
         split.top = split.top.max(s.start);
@@ -363,22 +317,14 @@ pub fn split_slabs(dir: &SlabDirectory, root: &FsmRootPage, from: BlockNo) -> Sl
             split.used += used.saturating_sub(host);
         } else {
             let end = s.start.saturating_add(s.nblocks);
-            let limit = if end <= from_raw {
-                s.nblocks
-            } else {
-                from_raw - s.start
-            };
+            let limit = if end <= from_raw { s.nblocks } else { from_raw - s.start };
             if limit == s.nblocks {
                 split.room += s.nblocks - slab_used_count(s);
             } else {
                 let mut w = 0u32;
                 while w * 64 < limit {
                     let rem = limit - w * 64;
-                    let mask = if rem >= 64 {
-                        u64::MAX
-                    } else {
-                        (1u64 << rem) - 1
-                    };
+                    let mask = if rem >= 64 { u64::MAX } else { (1u64 << rem) - 1 };
                     split.room += (s.free[w as usize] & mask).count_ones();
                     w += 1;
                 }
@@ -458,10 +404,7 @@ pub fn slab_rehome_start(dir: &SlabDirectory, root: &FsmRootPage, end: BlockNo) 
 
 /// Groups slabs above a reusable hole (`sift_fsm_rehome_cut`).
 pub fn rehome_cut(dir: &SlabDirectory, root: &FsmRootPage, top: BlockNo, end: BlockNo) -> BlockNo {
-    let room = root
-        .meta
-        .reusable_blocks()
-        .min(u64::from(SIFT_FSM_MAX_EXTENT));
+    let room = root.meta.reusable_blocks().min(u64::from(SIFT_FSM_MAX_EXTENT));
     let mut cut = top.as_u32();
     let end_raw = end.as_u32();
     for k in 1..dir.total_slabs() {
@@ -474,19 +417,9 @@ pub fn rehome_cut(dir: &SlabDirectory, root: &FsmRootPage, top: BlockNo, end: Bl
 }
 
 /// Shortfall of free metadata pages below `from` (`sift_fsm_meta_short_below`).
-pub fn meta_short_below(
-    dir: &SlabDirectory,
-    root: &FsmRootPage,
-    from: BlockNo,
-    for_move: bool,
-) -> u32 {
+pub fn meta_short_below(dir: &SlabDirectory, root: &FsmRootPage, from: BlockNo, for_move: bool) -> u32 {
     let s = split_slabs(dir, root, from);
-    let want = s.used
-        + if for_move {
-            SIFT_FSM_REHOME_SLACK.max(meta_reserve(s.below))
-        } else {
-            0
-        };
+    let want = s.used + if for_move { SIFT_FSM_REHOME_SLACK.max(meta_reserve(s.below)) } else { 0 };
     want.saturating_sub(s.room)
 }
 
@@ -510,12 +443,7 @@ pub fn meta_move_short_below(
 }
 
 /// Excludes unextended free metadata slab blocks past physical EOF (`sift_fsm_effective_high_water`).
-pub fn effective_high_water(
-    dir: &SlabDirectory,
-    root: &FsmRootPage,
-    hw: BlockNo,
-    nblocks: u32,
-) -> BlockNo {
+pub fn effective_high_water(dir: &SlabDirectory, root: &FsmRootPage, hw: BlockNo, nblocks: u32) -> BlockNo {
     let hw_raw = hw.as_u32();
     if hw_raw <= nblocks {
         return hw;
@@ -540,11 +468,7 @@ pub fn effective_high_water(
 
 #[inline]
 fn next_power_of_two_u32(v: u32) -> u32 {
-    if v <= 1 {
-        1
-    } else {
-        v.checked_next_power_of_two().unwrap_or(1u32 << 31)
-    }
+    if v <= 1 { 1 } else { v.checked_next_power_of_two().unwrap_or(1u32 << 31) }
 }
 
 /// Plan to relocate a chain page whose host slab holds only itself into a lower
@@ -570,12 +494,7 @@ pub fn plan_host_move(dir: &SlabDirectory, root: &FsmRootPage) -> Option<HostMov
             continue;
         }
         let host_start = cp.slabs[0].start;
-        if let Some(s) = cp
-            .slabs
-            .iter()
-            .skip(1)
-            .find(|s| s.start < host_start && slab_used_count(s) < s.nblocks)
-        {
+        if let Some(s) = cp.slabs.iter().skip(1).find(|s| s.start < host_start && slab_used_count(s) < s.nblocks) {
             return Some(HostMovePlan {
                 owner_blk: dir.page_blks[page],
                 prev_blk: dir.page_blks[page - 1],
@@ -613,11 +532,9 @@ pub fn build_relocated_chain_page(
     new_blk: BlockNo,
 ) -> Result<FsmChainPage, sift_host::SiftError> {
     if old_slabs.len() <= 1 || target_idx == 0 || target_idx >= old_slabs.len() {
-        return Err(sift_host::SiftError::new(
-            sift_host::SiftErrorKind::InvalidParam {
-                msg: "invalid chain host move target slab".to_owned(),
-            },
-        ));
+        return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::InvalidParam {
+            msg: "invalid chain host move target slab".to_owned(),
+        }));
     }
     let mut old_host = old_slabs[0];
     let mut new_host = old_slabs[target_idx];
@@ -636,8 +553,7 @@ pub fn build_relocated_chain_page(
 /// it (`sparse_floor_cb` in `slab_reclaim.c`).
 pub fn plan_sparse_repack_floor(dir: &SlabDirectory, root: &FsmRootPage) -> Option<BlockNo> {
     let root_nslabs = root.slabs.len() as u32;
-    if (root.chain == 0 && root_nslabs <= SIFT_FSM_KEEP_SLABS)
-        || root.meta.meta_free_count <= meta_reserve(root_nslabs)
+    if (root.chain == 0 && root_nslabs <= SIFT_FSM_KEEP_SLABS) || root.meta.meta_free_count <= meta_reserve(root_nslabs)
     {
         return None;
     }
@@ -648,11 +564,7 @@ pub fn plan_sparse_repack_floor(dir: &SlabDirectory, root: &FsmRootPage) -> Opti
         let s = dir.slab_at(root, k);
         let used = slab_used_count(s);
         let host = u32::from(dir.is_chain_host(k));
-        if !dir.is_root_kept(k)
-            && used > host
-            && s.nblocks >= used + min_trim
-            && room_below > reserve
-        {
+        if !dir.is_root_kept(k) && used > host && s.nblocks >= used + min_trim && room_below > reserve {
             return Some(BlockNo::new(s.start));
         }
         room_below = room_below.saturating_add(s.nblocks - used);
@@ -688,10 +600,7 @@ pub fn plan_sparse_interior_slabs(dir: &SlabDirectory, root: &FsmRootPage) -> Op
         if below > 0
             && !dir.is_root_kept(k)
             && used_above > 0
-            && room_below
-                >= used_above
-                    .saturating_add(meta_reserve(below))
-                    .saturating_add(SIFT_FSM_REHOME_SLACK)
+            && room_below >= used_above.saturating_add(meta_reserve(below)).saturating_add(SIFT_FSM_REHOME_SLACK)
         {
             return Some(BlockNo::new(s.start));
         }
@@ -718,9 +627,7 @@ pub fn plan_tail_slab_move(
     if held_pages == 0 || held_pages != slab_used_count(old) {
         return None;
     }
-    let need = old.nblocks.min(next_power_of_two_u32(
-        held_pages + meta_reserve(slabs.len() as u32),
-    ));
+    let need = old.nblocks.min(next_power_of_two_u32(held_pages + meta_reserve(slabs.len() as u32)));
     let idx = need as usize;
     if need <= merge_largest && idx < merge_first.len() && merge_first[idx] < old.start {
         Some(SiftFsmExtent::new(merge_first[idx], need, 0))
@@ -774,16 +681,8 @@ pub const fn pending_meta_reclaimable_blocks(
         return slab_nblocks as u64;
     }
     if slab_used > 0 {
-        let rem_used = if (slab_used as u64) > pending {
-            slab_used - (pending as u32)
-        } else {
-            0
-        };
-        let keep = if rem_used > SIFT_FSM_SLAB_FIRST {
-            rem_used
-        } else {
-            SIFT_FSM_SLAB_FIRST
-        };
+        let rem_used = if (slab_used as u64) > pending { slab_used - (pending as u32) } else { 0 };
+        let keep = if rem_used > SIFT_FSM_SLAB_FIRST { rem_used } else { SIFT_FSM_SLAB_FIRST };
         let min_trim = SIFT_TAIL_SHRINK_MIN_BLOCKS as u32;
         if slab_nblocks >= keep + min_trim {
             return (slab_nblocks - keep) as u64;

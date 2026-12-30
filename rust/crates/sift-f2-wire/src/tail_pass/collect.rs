@@ -10,23 +10,13 @@ pub const TAIL_MOVE_BLOCKS: u64 = (64u64 << 20) / (BLCKSZ as u64);
 /// trailing metadata slab (`start >= slab_lo`) pin the entire file up to `high_water`.
 #[inline]
 pub const fn holder_hi(slab_lo: u32, high_water: u32, start: u32, nblocks: u32) -> u32 {
-    if start >= slab_lo {
-        high_water
-    } else {
-        start.saturating_add(nblocks)
-    }
+    if start >= slab_lo { high_water } else { start.saturating_add(nblocks) }
 }
 
 /// Summarizes `extents` into a `Span` (`tail_add` in `tail_collect.c`).
 /// `is_meta[i]` indicates whether `extents[i].start` belongs to the metadata slab
 /// (excluded from `span.blocks`).
-pub fn summarize_extents(
-    kind: u32,
-    slab_lo: u32,
-    high_water: u32,
-    extents: &[Extent],
-    is_meta: &[bool],
-) -> Span {
+pub fn summarize_extents(kind: u32, slab_lo: u32, high_water: u32, extents: &[Extent], is_meta: &[bool]) -> Span {
     let mut lo = u32::MAX;
     let mut hi = 0u32;
     let mut blocks = 0u64;
@@ -37,22 +27,12 @@ pub fn summarize_extents(
             blocks = blocks.saturating_add(u64::from(ext.nblocks));
         }
     }
-    Span {
-        kind,
-        lo,
-        hi,
-        blocks,
-    }
+    Span { kind, lo, hi, blocks }
 }
 
 /// Computes `meta_hi` for a movable part header and its extent-list pages
 /// (`movable_part` in `tail_collect.c`).
-pub fn movable_part_meta_hi(
-    slab_lo: u32,
-    high_water: u32,
-    header_blk: u32,
-    extlist_pages: &[u32],
-) -> u32 {
+pub fn movable_part_meta_hi(slab_lo: u32, high_water: u32, header_blk: u32, extlist_pages: &[u32]) -> u32 {
     let mut meta_hi = holder_hi(slab_lo, high_water, header_blk, 1);
     for &pg in extlist_pages {
         meta_hi = meta_hi.max(holder_hi(slab_lo, high_water, pg, 1));
@@ -80,28 +60,12 @@ pub struct HolderAdmit {
 
 /// Admits one holder consuming `1 + nextlist_pages + extra` pages into a resumed
 /// tail window (`admit_holder` in `tail_collect.c`).
-pub fn admit_holder_step(
-    n_holders: i32,
-    limit: i32,
-    cur_blocks: u64,
-    nextlist_pages: u64,
-    extra: u64,
-) -> HolderAdmit {
+pub fn admit_holder_step(n_holders: i32, limit: i32, cur_blocks: u64, nextlist_pages: u64, extra: u64) -> HolderAdmit {
     let pages = 1u64.saturating_add(nextlist_pages).saturating_add(extra);
     if n_holders == limit || cur_blocks.saturating_add(pages) > TAIL_MOVE_BLOCKS {
-        HolderAdmit {
-            admitted: false,
-            incomplete: n_holders == 0,
-            pad: [0; 6],
-            next_blocks: cur_blocks,
-        }
+        HolderAdmit { admitted: false, incomplete: n_holders == 0, pad: [0; 6], next_blocks: cur_blocks }
     } else {
-        HolderAdmit {
-            admitted: true,
-            incomplete: false,
-            pad: [0; 6],
-            next_blocks: cur_blocks.saturating_add(pages),
-        }
+        HolderAdmit { admitted: true, incomplete: false, pad: [0; 6], next_blocks: cur_blocks.saturating_add(pages) }
     }
 }
 

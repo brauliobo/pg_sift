@@ -10,9 +10,9 @@ use sift_pg_agg_abi::core_par_tseries::CSiftErr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 pub use sift_pg_agg_exec::shared::plan::par_compute::CParSizes;
 use sift_vec::par_compute::{
-    ParArenaSizes, ParDistinctSizesArgs, ParGroupSizesArgs, pack_valid_from_isnull,
-    par_affine_holds, par_arenas_state_size, par_cmp_commute, par_distinct_sizes, par_group_sizes,
-    par_rows_sizes, pin_arenas_fit, pin_fit_threads, slice_active_mask,
+    ParArenaSizes, ParDistinctSizesArgs, ParGroupSizesArgs, pack_valid_from_isnull, par_affine_holds,
+    par_arenas_state_size, par_cmp_commute, par_distinct_sizes, par_group_sizes, par_rows_sizes, pin_arenas_fit,
+    pin_fit_threads, slice_active_mask,
 };
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
@@ -41,21 +41,14 @@ pub unsafe fn sift_rs_par_star_slice(
             opt_slice_mut(valid_base, nf * VEC_WORDS),
         );
         for i in 0..nf {
-            let (src_v, src_null, dst_v) = (
-                opt_slice(facts[i].v.add(a), c),
-                opt_slice(facts[i].isnull.add(a), c),
-                opt_slice_mut(dsts[i], c),
-            );
+            let (src_v, src_null, dst_v) =
+                (opt_slice(facts[i].v.add(a), c), opt_slice(facts[i].isnull.add(a), c), opt_slice_mut(dsts[i], c));
             dst_v.copy_from_slice(src_v);
             let valid_slice = &mut valids[i * VEC_WORDS..(i + 1) * VEC_WORDS];
             let nulls = pack_valid_from_isnull(src_null, valid_slice);
             vecs[i] = CSiftVec {
                 data: dsts[i].cast(),
-                valid: if nulls {
-                    valid_slice.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                },
+                valid: if nulls { valid_slice.as_mut_ptr() } else { ptr::null_mut() },
                 sel: ptr::null_mut(),
                 len: c as u16,
                 all_valid: !nulls,
@@ -71,12 +64,7 @@ pub unsafe fn sift_rs_par_star_slice(
         }
     }
 }
-pub unsafe fn sift_rs_par_star_sel(
-    bs: *mut CSiftBatchSel,
-    active: *const u64,
-    at: c_int,
-    cnt: c_int,
-) -> u16 {
+pub unsafe fn sift_rs_par_star_sel(bs: *mut CSiftBatchSel, active: *const u64, at: c_int, cnt: c_int) -> u16 {
     let a = at.max(0) as usize;
     let c = (cnt.max(0) as usize).min(VEC_LEN);
     let total_words = (a / 64) + c.div_ceil(64);
@@ -151,15 +139,9 @@ pub unsafe fn sift_rs_pin_arenas_fit(
         sink_out,
     }: SiftRsPinArenasFitArgs,
 ) -> bool {
-    let Some((state, sink)) = pin_arenas_fit(
-        par_thread_hash_bytes(nthreads),
-        has_strs,
-        words,
-        rows,
-        out_rec,
-        scratch_bytes,
-        nthreads,
-    ) else {
+    let Some((state, sink)) =
+        pin_arenas_fit(par_thread_hash_bytes(nthreads), has_strs, words, rows, out_rec, scratch_bytes, nthreads)
+    else {
         return false;
     };
     unsafe {
@@ -168,21 +150,12 @@ pub unsafe fn sift_rs_pin_arenas_fit(
     }
     true
 }
-pub unsafe fn sift_rs_par_arenas_size(
-    nthreads: c_int,
-    sz: *const CParSizes,
-    state_out: *mut usize,
-) -> bool {
+pub unsafe fn sift_rs_par_arenas_size(nthreads: c_int, sz: *const CParSizes, state_out: *mut usize) -> bool {
     unsafe {
         let s = &*sz;
         let Some(state) = par_arenas_state_size(
             par_thread_hash_bytes(nthreads),
-            ParArenaSizes {
-                scratch: s.scratch,
-                work: s.work,
-                state_min: s.state_min,
-                state_want: s.state_want,
-            },
+            ParArenaSizes { scratch: s.scratch, work: s.work, state_min: s.state_min, state_want: s.state_want },
         ) else {
             return false;
         };
@@ -272,33 +245,12 @@ pub unsafe fn sift_rs_par_distinct_sizes(
     });
     unsafe { *sz = res.into() };
 }
-pub unsafe fn sift_rs_par_rows_sizes(
-    k: u32,
-    work_mem_kb: u64,
-    nthreads: c_int,
-    sz: *mut CParSizes,
-) {
-    let res = par_rows_sizes(
-        k,
-        work_mem_kb,
-        nthreads,
-        size_of::<*const sift_abi::PgNode>(),
-    );
+pub unsafe fn sift_rs_par_rows_sizes(k: u32, work_mem_kb: u64, nthreads: c_int, sz: *mut CParSizes) {
+    let res = par_rows_sizes(k, work_mem_kb, nthreads, size_of::<*const sift_abi::PgNode>());
     unsafe { *sz = res.into() };
 }
-pub unsafe fn sift_rs_par_affine_holds(
-    aff_lo: i64,
-    aff_hi: i64,
-    key: *const u64,
-    knulls: *const u64,
-    n: u32,
-) -> bool {
+pub unsafe fn sift_rs_par_affine_holds(aff_lo: i64, aff_hi: i64, key: *const u64, knulls: *const u64, n: u32) -> bool {
     let len = n as usize;
-    let (ks, kn) = unsafe {
-        (
-            opt_slice(key, len),
-            (!knulls.is_null()).then(|| opt_slice(knulls, len)),
-        )
-    };
+    let (ks, kn) = unsafe { (opt_slice(key, len), (!knulls.is_null()).then(|| opt_slice(knulls, len))) };
     par_affine_holds(aff_lo, aff_hi, ks, kn)
 }

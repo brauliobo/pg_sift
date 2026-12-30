@@ -61,28 +61,14 @@ const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
 /// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/journal.h`).
 pub use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);
-pub(crate) unsafe fn sift_rs_xform_parse_root(
-    raw: *mut u8,
-    len: u64,
-) -> Result<CSiftTransformRootView, RootParseErr> {
+pub(crate) unsafe fn sift_rs_xform_parse_root(raw: *mut u8, len: u64) -> Result<CSiftTransformRootView, RootParseErr> {
     unsafe {
         let layout = parse_root_bytes_layout(opt_slice(raw, len as usize))?;
         Ok(CSiftTransformRootView {
             root: raw.cast::<CSiftTransformRoot>().read_unaligned(),
-            dir_hdr: raw
-                .add(size_of::<CSiftTransformRoot>())
-                .cast::<CSiftTransformDirHdr>()
-                .read_unaligned(),
-            dir: if layout.ndir > 0 {
-                raw.add(layout.dir_off).cast()
-            } else {
-                ptr::null()
-            },
-            out_idx: if layout.nout_idx > 0 {
-                raw.add(layout.out_idx_off).cast()
-            } else {
-                ptr::null()
-            },
+            dir_hdr: raw.add(size_of::<CSiftTransformRoot>()).cast::<CSiftTransformDirHdr>().read_unaligned(),
+            dir: if layout.ndir > 0 { raw.add(layout.dir_off).cast() } else { ptr::null() },
+            out_idx: if layout.nout_idx > 0 { raw.add(layout.out_idx_off).cast() } else { ptr::null() },
             backing: raw.cast(),
             cache_pin: ptr::null_mut(),
         })

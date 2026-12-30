@@ -56,10 +56,7 @@ impl FilterReg {
     }
 
     pub fn with_limit(max_filters: usize) -> Self {
-        Self {
-            clauses: Vec::new(),
-            max_filters: max_filters.min(SIFT_PIVOT_MAX_FILTERS),
-        }
+        Self { clauses: Vec::new(), max_filters: max_filters.min(SIFT_PIVOT_MAX_FILTERS) }
     }
 
     /// Registers a canonical clause byte slice, returning its bit index or `Err(FilterTooMany)`.
@@ -112,11 +109,7 @@ pub struct JoinShape {
 /// Estimated build-side hash table bytes (`sift_shape_build_bytes`).
 pub fn shape_build_bytes(rows: f64, width: f64) -> u64 {
     let bytes = rows.max(0.0) * (width.max(0.0) + SHAPE_BUILD_ROW_OVERHEAD);
-    if bytes >= 9.0e18 {
-        u64::MAX / 2
-    } else {
-        bytes as u64
-    }
+    if bytes >= 9.0e18 { u64::MAX / 2 } else { bytes as u64 }
 }
 
 /// Validates a Grace hash join shape (`sift_shape_join`).
@@ -136,9 +129,7 @@ pub fn check_join_shape(s: &JoinShape) -> Result<GraceJoinType, ShapeVerdict> {
     if s.nunhashable > 0 {
         return Err(ShapeVerdict::JoinUnhashable);
     }
-    if s.hash_mem_bytes > 0
-        && shape_build_bytes(s.build_rows, s.build_width) <= s.hash_mem_bytes / 2
-    {
+    if s.hash_mem_bytes > 0 && shape_build_bytes(s.build_rows, s.build_width) <= s.hash_mem_bytes / 2 {
         return Err(ShapeVerdict::JoinFits);
     }
     Ok(jt)
@@ -225,11 +216,7 @@ pub fn check_asof_shape(s: &AsofShape) -> Result<AsofSpec, ShapeVerdict> {
         return Err(ShapeVerdict::AsofOrder);
     }
     Ok(AsofSpec {
-        dir: if backward {
-            AsofDir::Backward
-        } else {
-            AsofDir::Forward
-        },
+        dir: if backward { AsofDir::Backward } else { AsofDir::Forward },
         strict: matches!(s.ts_cmp, AsofCmp::Lt | AsofCmp::Gt),
     })
 }
@@ -267,19 +254,12 @@ pub fn check_datebin_shape(s: &DateBinShape) -> Result<DateBinSpec, ShapeVerdict
     if s.stride.months != 0 {
         return Err(ShapeVerdict::DateBinMonths);
     }
-    let days_us = (s.stride.days as i64)
-        .checked_mul(USECS_PER_DAY)
-        .ok_or(ShapeVerdict::DateBinStride)?;
-    let stride_us = days_us
-        .checked_add(s.stride.time_us)
-        .ok_or(ShapeVerdict::DateBinStride)?;
+    let days_us = (s.stride.days as i64).checked_mul(USECS_PER_DAY).ok_or(ShapeVerdict::DateBinStride)?;
+    let stride_us = days_us.checked_add(s.stride.time_us).ok_or(ShapeVerdict::DateBinStride)?;
     if stride_us <= 0 {
         return Err(ShapeVerdict::DateBinStride);
     }
-    Ok(DateBinSpec {
-        stride_us,
-        origin_us: s.origin,
-    })
+    Ok(DateBinSpec { stride_us, origin_us: s.origin })
 }
 
 /// Extended window function kinds (`SiftWinxKind`).
@@ -305,10 +285,7 @@ impl WinxKind {
     }
 
     pub(crate) const fn is_var(self) -> bool {
-        matches!(
-            self,
-            Self::VarSamp | Self::VarPop | Self::StddevSamp | Self::StddevPop
-        )
+        matches!(self, Self::VarSamp | Self::VarPop | Self::StddevSamp | Self::StddevPop)
     }
 }
 
@@ -361,9 +338,5 @@ pub fn check_winx_shape(s: &WinShape) -> ShapeVerdict {
             needed = true;
         }
     }
-    if needed {
-        ShapeVerdict::Ok
-    } else {
-        ShapeVerdict::WinNoNeed
-    }
+    if needed { ShapeVerdict::Ok } else { ShapeVerdict::WinNoNeed }
 }

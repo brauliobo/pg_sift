@@ -1,17 +1,16 @@
 use crate::common::{call_eb, host_alloc_in};
 use crate::leaf::pg::{
-    CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_store_open,
-    sift_f2as_pg_store_scan_close, sift_f2as_pg_store_scan_next, sift_f2as_pg_store_scan_open,
+    CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_store_open, sift_f2as_pg_store_scan_close,
+    sift_f2as_pg_store_scan_next, sift_f2as_pg_store_scan_open,
 };
 use crate::sink::child::sift_f2_pull_child_ints;
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl};
 use crate::sink::image::{CSiftStrCell, sift_f2_pull_image_elems};
 use crate::sink::slice::{
-    CPullGroup, CSiftArrayLayout, CSiftF2PullHost, OFF_BOOLS, OFF_GCX, OFF_GRP, OFF_HOST,
-    OFF_INDEX, OFF_KEY_LEAF, OFF_KINDS, OFF_LIVE, OFF_N, OFF_OFF, OFF_POISON, OFF_SNAP, OFF_TBL,
-    OFF_TIDS, OFF_VALID, OFF_VEC, SIFT_F2_PULL_MAX_CHILD, STAT_GRANULES_READ, pf, pf_mut, pspec,
-    pull_field, pull_field_mut, pull_put_cell_impl, pull_spec, pull_stat_add,
-    sift_f2_pull_jtype_view,
+    CPullGroup, CSiftArrayLayout, CSiftF2PullHost, OFF_BOOLS, OFF_GCX, OFF_GRP, OFF_HOST, OFF_INDEX, OFF_KEY_LEAF,
+    OFF_KINDS, OFF_LIVE, OFF_N, OFF_OFF, OFF_POISON, OFF_SNAP, OFF_TBL, OFF_TIDS, OFF_VALID, OFF_VEC,
+    SIFT_F2_PULL_MAX_CHILD, STAT_GRANULES_READ, pf, pf_mut, pspec, pull_field, pull_field_mut, pull_put_cell_impl,
+    pull_spec, pull_stat_add, sift_f2_pull_jtype_view,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
@@ -19,12 +18,10 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_f2_agg::scan::{
-    SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_UNKNOWN, elem_kind_val,
-    elem_unheld, pull_array_unheld, push_unique_leaf,
+    SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_UNKNOWN, elem_kind_val, elem_unheld,
+    pull_array_unheld, push_unique_leaf,
 };
-use sift_pg_agg_exec::f2_bridge_stream::{
-    CSiftF2Pull, sift_f2_pull_nan_reset, sift_f2_pull_put_nan,
-};
+use sift_pg_agg_exec::f2_bridge_stream::{CSiftF2Pull, sift_f2_pull_nan_reset, sift_f2_pull_put_nan};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -40,22 +37,14 @@ struct CPullTable {
     b: CF2Batch,
 }
 #[inline]
-unsafe fn sift_array_layout_from_lengths(
-    lens: *const i64,
-    isnull: *const bool,
-    n: u32,
-    out: *mut CSiftArrayLayout,
-) {
-    unsafe {
-        sift_pg_col::gran::tramps_b::sift_array_layout_from_lengths(lens, isnull, n, out.cast())
-    };
+unsafe fn sift_array_layout_from_lengths(lens: *const i64, isnull: *const bool, n: u32, out: *mut CSiftArrayLayout) {
+    unsafe { sift_pg_col::gran::tramps_b::sift_array_layout_from_lengths(lens, isnull, n, out.cast()) };
 }
 /* ---- ext_table.c ---- */
 #[inline]
 fn view_cell(cv: &CColView, at: usize) -> CSiftCell {
-    let mut cell = CSiftCell {
-        isnull: false, tag: 0, i: 0, f: 0.0, s: ptr::null(), slen: 0, xp: ptr::null(), xplen: 0,
-    };
+    let mut cell =
+        CSiftCell { isnull: false, tag: 0, i: 0, f: 0.0, s: ptr::null(), slen: 0, xp: ptr::null(), xplen: 0 };
     unsafe {
         match cv.kind {
             SIFT_CELL_INT => {
@@ -141,22 +130,14 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn pull_table_payload_impl(
-    p: *mut CSiftF2Pull,
-    i: c_int,
-    at: u32,
-    len: *mut u32,
-) -> *const c_char {
+pub(crate) unsafe fn pull_table_payload_impl(p: *mut CSiftF2Pull, i: c_int, at: u32, len: *mut u32) -> *const c_char {
     unsafe {
         let idx = i as usize;
         let leaf = opt_slice(pspec(p).col, idx + 1)[idx].leaf as usize;
         let tbl = &*pf::<*const CPullTable>(p, OFF_TBL);
         let cv = &opt_slice(tbl.b.views, leaf + 1)[leaf];
         let au = at as usize;
-        let xp = opt_slice(cv.xpay, au + 1)
-            .get(au)
-            .copied()
-            .unwrap_or(ptr::null());
+        let xp = opt_slice(cv.xpay, au + 1).get(au).copied().unwrap_or(ptr::null());
         if xp.is_null() {
             return ptr::null();
         }
@@ -172,10 +153,7 @@ pub(crate) unsafe fn pull_table_tag_impl(p: *mut u8, i: c_int, at: u32) -> u8 {
         let tbl = &*pf::<*const CPullTable>(p, OFF_TBL);
         let cv = &opt_slice(tbl.b.views, leaf + 1)[leaf];
         let au = at as usize;
-        opt_slice(cv.tag, au + 1)
-            .get(au)
-            .copied()
-            .unwrap_or(SIFT_COLTAG_UNKNOWN)
+        opt_slice(cv.tag, au + 1).get(au).copied().unwrap_or(SIFT_COLTAG_UNKNOWN)
     }
 }
 unsafe fn table_granule(
@@ -191,10 +169,8 @@ unsafe fn table_granule(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let bnu = bn as usize;
         let words = bnu.div_ceil(64) + 1;
-        let p_live =
-            host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
-        let p_poison =
-            host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
+        let p_live = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
+        let p_poison = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
         if !p_live.is_null() && !live.is_null() && bn > 0 {
             sift_pg_base::guard::copy_opt(live, p_live, bnu.div_ceil(64));
         }
@@ -212,13 +188,8 @@ unsafe fn table_granule(
             if sg.image != 0 {
                 let leaf = sg.leaf as usize;
                 let cv = &opt_slice(views, leaf + 1)[leaf];
-                let img = host_alloc_in(
-                    ptr::null_mut(),
-                    bnu.max(1) * size_of::<CSiftStrCell>(),
-                    8,
-                    false,
-                )
-                .cast::<CSiftStrCell>();
+                let img = host_alloc_in(ptr::null_mut(), bnu.max(1) * size_of::<CSiftStrCell>(), 8, false)
+                    .cast::<CSiftStrCell>();
                 let tag = host_alloc_in(ptr::null_mut(), bnu.max(1), 1, false);
                 if !img.is_null() && !tag.is_null() {
                     let img_mu: *mut MaybeUninit<CSiftStrCell> = img.cast();
@@ -246,8 +217,7 @@ unsafe fn table_granule(
             let lcv = &opt_slice(views, leaf + 1)[leaf];
             let (ne, lay_offsets) = {
                 let gr = &mut opt_slice_mut(grp_arr, ngroups)[gu];
-                gr.doc_valid =
-                    host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
+                gr.doc_valid = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
                 gr.has_layout = true;
                 let poison_sl = opt_slice_mut(p_poison, words);
                 let dv_sl = opt_slice_mut(gr.doc_valid, words);
@@ -287,11 +257,9 @@ unsafe fn table_granule(
                     pc.vec_type
                 };
                 let ewords = ne.div_ceil(64) + 1;
-                let cvalid = host_alloc_in(ptr::null_mut(), ewords * size_of::<u64>(), 8, true)
-                    .cast::<u64>();
+                let cvalid = host_alloc_in(ptr::null_mut(), ewords * size_of::<u64>(), 8, true).cast::<u64>();
                 let es = crate::sink::slice::vec_cell_size(vt);
-                let cdata =
-                    host_alloc_in(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true);
+                let cdata = host_alloc_in(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true);
                 {
                     let gr = &mut opt_slice_mut(grp_arr, ngroups)[gu];
                     gr.child_type[cu] = vt;
@@ -380,13 +348,8 @@ pub(crate) unsafe fn pull_table_end_impl(p: *mut c_void) -> Result<(), sift_host
         Ok(())
     }
 }
-static TABLE_HOST: CSiftF2PullHost = CSiftF2PullHost {
-    advance: None,
-    fill_slice: None,
-    payload: None,
-    end: None,
-    visible: true,
-};
+static TABLE_HOST: CSiftF2PullHost =
+    CSiftF2PullHost { advance: None, fill_slice: None, payload: None, end: None, visible: true };
 pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = pull_spec(p);
@@ -402,9 +365,8 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void) -> Result<(), sift_ho
                 );
             });
         }
-        let max_leaves = ((spec.ncols.max(0) as usize)
-            + (spec.ngroups.max(0) as usize) * (1 + SIFT_F2_PULL_MAX_CHILD))
-            .max(1);
+        let max_leaves =
+            ((spec.ncols.max(0) as usize) + (spec.ngroups.max(0) as usize) * (1 + SIFT_F2_PULL_MAX_CHILD)).max(1);
         let mut leaves = vec![0i32; max_leaves];
         let mut nleaves = 0usize;
         let cols = opt_slice(spec.col, spec.ncols.max(0) as usize);
@@ -425,15 +387,8 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void) -> Result<(), sift_ho
         if store.is_null() {
             return Ok(());
         }
-        let t =
-            host_alloc_in(ptr::null_mut(), size_of::<CPullTable>(), 8, true).cast::<CPullTable>();
-        let lbuf = host_alloc_in(
-            ptr::null_mut(),
-            nleaves.max(1) * size_of::<c_int>(),
-            4,
-            false,
-        )
-        .cast::<c_int>();
+        let t = host_alloc_in(ptr::null_mut(), size_of::<CPullTable>(), 8, true).cast::<CPullTable>();
+        let lbuf = host_alloc_in(ptr::null_mut(), nleaves.max(1) * size_of::<c_int>(), 4, false).cast::<c_int>();
         if nleaves > 0 {
             sift_pg_base::guard::copy_opt(leaves.as_ptr(), lbuf, nleaves);
         }
@@ -453,13 +408,9 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void) -> Result<(), sift_ho
         o.snap = snap;
         o.leaves = lbuf;
         o.nleaves = nleaves as c_int;
-        o.gran_sink = spec
-            .gran_sink
-            .map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
+        o.gran_sink = spec.gran_sink.map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
         o.gran_arg = spec.gran_arg;
-        o.gran_flush = spec
-            .gran_flush
-            .map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
+        o.gran_flush = spec.gran_flush.map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
         o.zones = spec.zones.cast();
         o.nzones = spec.nzones;
         o.nan_leaves = nan;

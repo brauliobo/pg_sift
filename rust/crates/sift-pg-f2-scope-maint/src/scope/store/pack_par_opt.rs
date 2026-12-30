@@ -1,19 +1,16 @@
 use super::pack_par::{
-    OptPackBatch, PackQueue, PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, compress_opt_block_zstd,
-    emit_sub, pack_slots, par_raw_read, run_pack_window, sift_f2b_hook_pack_threads,
+    OptPackBatch, PackQueue, PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, compress_opt_block_zstd, emit_sub, pack_slots,
+    par_raw_read, run_pack_window, sift_f2b_hook_pack_threads,
 };
 use super::{
-    CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT,
-    host_palloc, host_pfree, status_to_err,
+    CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT, host_palloc,
+    host_pfree, status_to_err,
 };
 use crate::c::{sift_host_alloc, sift_host_colz_bound, sift_host_realloc};
-use crate::f2::consts::{
-    SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2,
-};
+use crate::f2::consts::{SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2};
 use crate::scope::store::chunk::part_pack::{CScopeOptSubEntry, sift_rs_f2b_opt_read_old_ents};
 use crate::scope::store::chunk::planes_io::{
-    le_u16, le_u32, le_u64, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
-    sift_f2b_hook_write_meta,
+    le_u16, le_u32, le_u64, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused, sift_f2b_hook_write_meta,
 };
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopePackedRange, CScopeSubChunk, CScopeSubIndexPatch,
@@ -39,8 +36,7 @@ fn spans_match_range(
     let skip_out = |sl: &[CScopePlaneSpan], base: u64, end: u64| {
         sl.iter()
             .take_while(|sp| {
-                u64::from(sp.off) + u64::from(sp.nrec) * u64::from(sp.width) <= base
-                    || u64::from(sp.off) >= end
+                u64::from(sp.off) + u64::from(sp.nrec) * u64::from(sp.width) <= base || u64::from(sp.off) >= end
             })
             .count()
     };
@@ -50,8 +46,7 @@ fn spans_match_range(
         let (Some(sa), Some(sb)) = (a_rest.first(), b_rest.first()) else {
             return a_rest.is_empty() && b_rest.is_empty();
         };
-        if (u64::from(sa.off).wrapping_sub(a_base) as i64)
-            != (u64::from(sb.off).wrapping_sub(b_base) as i64)
+        if (u64::from(sa.off).wrapping_sub(a_base) as i64) != (u64::from(sb.off).wrapping_sub(b_base) as i64)
             || sa.nrec != sb.nrec
             || sa.width != sb.width
         {
@@ -101,16 +96,10 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                     raw_len,
                 );
             if spans_ok {
-                if ref_reused
-                    && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) != 0
-                    && raw_len == old_raw_len
-                {
-                    let same = crate::cube::pool::sift_scpool_find_source(
-                        raw_obj.cast(),
-                        start,
-                        raw_len,
-                        old_ctree.cast(),
-                    ) == Some(old_raw_off);
+                if ref_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) != 0 && raw_len == old_raw_len {
+                    let same =
+                        crate::cube::pool::sift_scpool_find_source(raw_obj.cast(), start, raw_len, old_ctree.cast())
+                            == Some(old_raw_off);
                     if same {
                         *new_blob_off = old_blob_off;
                         *bytes_out = old_blob_len;
@@ -125,9 +114,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                     nb.as_mut_ptr().cast(),
                 )?;
                 old_nsub = u32::from_le_bytes(nb);
-                if old_nsub == 0
-                    || 4 + u64::from(old_nsub) * (size_of::<CScopeSubChunk>() as u64) > old_blob_len
-                {
+                if old_nsub == 0 || 4 + u64::from(old_nsub) * (size_of::<CScopeSubChunk>() as u64) > old_blob_len {
                     old_nsub = 0;
                 }
             }
@@ -183,17 +170,13 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
         super::write_scope_data(out, (&raw const nsub).cast(), 4)?;
         let idx_off = base_off + 4;
         super::write_scope_data(out, new_idx_ptr.cast(), idx_bytes as u64)?;
-        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES)
-            .max(SIFT_SCOPE_CHUNK_BYTES);
+        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES).max(SIFT_SCOPE_CHUNK_BYTES);
         let wsubs = pack_slots(nsub, cap, false);
         let nthreads = sift_f2b_hook_pack_threads(wsubs);
         let mut raw = vec![0u8; (wsubs as usize) * SIFT_SCOPE_CHUNK_BYTES];
         let mut slots = vec![0u8; (wsubs as usize) * cap];
-        let mut planes = if nspans > 0 {
-            vec![0u8; (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES]
-        } else {
-            Vec::new()
-        };
+        let mut planes =
+            if nspans > 0 { vec![0u8; (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES] } else { Vec::new() };
         let mut subs = vec![PackedSub::default(); wsubs as usize];
         for first in (0..nsub).step_by(wsubs as usize) {
             crate::pg::check_interrupts()?;
@@ -209,11 +192,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                 nsub: wnsub,
                 spans: spans_ptr,
                 nspans,
-                old_idx: if old_idx.is_empty() {
-                    ptr::null()
-                } else {
-                    old_idx.as_ptr()
-                },
+                old_idx: if old_idx.is_empty() { ptr::null() } else { old_idx.as_ptr() },
                 old_nsub,
                 base_sub: first,
                 old_raw_len,
@@ -251,23 +230,14 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                         payload.as_ptr(),
                         ptr::null_mut(),
                         payload.len() as u32,
-                        if sub.clen != 0 && sub.planes {
-                            SIFT_SCOPE_SUB_PLANES
-                        } else {
-                            0
-                        },
+                        if sub.clen != 0 && sub.planes { SIFT_SCOPE_SUB_PLANES } else { 0 },
                         sub.crc,
                     )?;
                 }
             }
         }
         let end_len = super::scope_write_meta(out).0;
-        *patch = CScopeSubIndexPatch {
-            idx_off,
-            nsub,
-            pad: 0,
-            index: new_idx_ptr,
-        };
+        *patch = CScopeSubIndexPatch { idx_off, nsub, pad: 0, index: new_idx_ptr };
         *bytes_out = end_len - base_off;
         Ok(())
     }
@@ -292,14 +262,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
         let (buf_ref, cap_ref) = (&mut *comp_buf, &mut *comp_cap);
         if (clen as usize) > *cap_ref {
             let new_p = if (*buf_ref).is_null() {
-                sift_host_alloc(
-                    ptr::null_mut::<HostMemCtx>(),
-                    ptr::null_mut(),
-                    clen as usize,
-                    8,
-                    false,
-                    &mut eb,
-                )
+                sift_host_alloc(ptr::null_mut::<HostMemCtx>(), ptr::null_mut(), clen as usize, 8, false, &mut eb)
             } else {
                 sift_host_realloc((*buf_ref).cast(), ptr::null_mut(), clen as usize, &mut eb)
             };
@@ -375,15 +338,8 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     bytes_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut base_off, mut has_mark, mut has_mark_reused, mut _rr) =
-            (0u64, false, false, false);
-        sift_f2b_hook_write_meta(
-            out,
-            &mut base_off,
-            &mut has_mark,
-            &mut has_mark_reused,
-            &mut _rr,
-        );
+        let (mut base_off, mut has_mark, mut has_mark_reused, mut _rr) = (0u64, false, false, false);
+        sift_f2b_hook_write_meta(out, &mut base_off, &mut has_mark, &mut has_mark_reused, &mut _rr);
         *patch = CScopeSubIndexPatch::default();
         *new_blob_off = base_off;
         *bytes_out = 0;
@@ -414,11 +370,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
             status_to_err(st, eb)
         };
         let is_v2 = !opt_dir_ptr.is_null() && { (*opt_dir_ptr).raw_len >= 72 };
-        let max_sub = if is_v2 {
-            SIFT_SCOPE_CHUNK_BYTES as u64
-        } else {
-            (SIFT_SCOPE_CHUNK_BYTES * 16) as u64
-        };
+        let max_sub = if is_v2 { SIFT_SCOPE_CHUNK_BYTES as u64 } else { (SIFT_SCOPE_CHUNK_BYTES * 16) as u64 };
         let (ft_nrestarts, ft_restarts_off, pay_end, restarts_abs) = if is_v2 {
             let od = *opt_dir_ptr;
             let mut dh = [0u8; 72];
@@ -429,11 +381,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
             if magic != SIFT_OPT_DIR_MAGIC || ver != SIFT_OPT_STREAM_VER_V2 || flags != 0 {
                 return fallback(&mut eb);
             }
-            let foff = if expect_magic == SIFT_OPT_STREAM_MAGIC_DSET {
-                8
-            } else {
-                40
-            };
+            let foff = if expect_magic == SIFT_OPT_STREAM_MAGIC_DSET { 8 } else { 40 };
             let fm = le_u32(&dh, foff);
             let fv = le_u16(&dh, foff + 4);
             let nr = le_u32(&dh, foff + 12);
@@ -476,43 +424,23 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         let mut ents: Vec<CScopeOptSubEntry> = Vec::new();
         for b in 0..restarts.len() {
             let lo = restarts[b];
-            let hi = if b + 1 < restarts.len() {
-                restarts[b + 1]
-            } else {
-                pay_end
-            };
+            let hi = if b + 1 < restarts.len() { restarts[b + 1] } else { pay_end };
             if lo > hi || hi > pay_end || (b == 0 && lo != 0) {
                 return fallback(&mut eb);
             }
             crate::scope::store::chunk::opt_pack::push_opt_blocks(&mut ents, lo, hi, max_sub);
         }
         if !is_v2 {
-            crate::scope::store::chunk::opt_pack::push_opt_blocks(
-                &mut ents,
-                ft_restarts_off,
-                raw_len,
-                max_sub,
-            );
+            crate::scope::store::chunk::opt_pack::push_opt_blocks(&mut ents, ft_restarts_off, raw_len, max_sub);
         }
         let mut old_cnt = 0u32;
-        let old_ptr = sift_rs_f2b_opt_read_old_ents(
-            old_ctree.cast(),
-            old_blob_off,
-            old_blob_len,
-            &mut old_cnt,
-        )?;
+        let old_ptr = sift_rs_f2b_opt_read_old_ents(old_ctree.cast(), old_blob_off, old_blob_len, &mut old_cnt)?;
         let mut old_ents: Vec<CScopeOptSubEntry> = Vec::new();
         if !old_ptr.is_null() && old_cnt > 0 {
             old_ents.extend_from_slice(sift_pg_base::guard::opt_slice(old_ptr, old_cnt as usize));
             host_pfree(old_ptr);
         }
-        sift_f2b_hook_write_meta(
-            out,
-            &mut base_off,
-            &mut has_mark,
-            &mut has_mark_reused,
-            &mut _rr,
-        );
+        sift_f2b_hook_write_meta(out, &mut base_off, &mut has_mark, &mut has_mark_reused, &mut _rr);
         let marker = SIFT_SCOPE_OPT_VAR_BIT;
         super::write_scope_data(out, (&raw const marker).cast(), 4)?;
         let mut comp_buf: *mut u8 = ptr::null_mut();
@@ -527,11 +455,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
          -> Result<(), SiftError> {
             batch.flush(
                 level,
-                |idx, rlen, crc| {
-                    old_ents
-                        .get(idx)
-                        .is_some_and(|oe| oe.raw_len == rlen && oe.crc == crc)
-                },
+                |idx, rlen, crc| old_ents.get(idx).is_some_and(|oe| oe.raw_len == rlen && oe.crc == crc),
                 |idx, raw_sl, comp_sl, sub| {
                     let ent = &mut ents[idx];
                     ent.crc = sub.crc;
@@ -572,11 +496,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                             ent.comp_len = (raw_sl.len() as u32) | SIFT_SCOPE_OPT_RAW_BIT;
                         }
                     }
-                    crate::scope::store::chunk::opt_pack::mark_opt_sub_range(
-                        out,
-                        base_off,
-                        ent.blob_off,
-                    )
+                    crate::scope::store::chunk::opt_pack::mark_opt_sub_range(out, base_off, ent.blob_off)
                 },
             )
         };
@@ -596,57 +516,26 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                 ) == Some(old_raw_off + oe.raw_off);
                 if same {
                     if !batch.is_empty() {
-                        flush_batch(
-                            &mut batch,
-                            &mut ents,
-                            &mut comp_buf,
-                            &mut comp_cap,
-                            &mut fallback_comp,
-                        )?;
+                        flush_batch(&mut batch, &mut ents, &mut comp_buf, &mut comp_cap, &mut fallback_comp)?;
                     }
-                    if opt_try_cow_reuse(
-                        out,
-                        base_off,
-                        &mut ents[i],
-                        oe,
-                        old_blob_off,
-                        old_blob_len,
-                    )? {
+                    if opt_try_cow_reuse(out, base_off, &mut ents[i], oe, old_blob_off, old_blob_len)? {
                         continue;
                     }
                 }
             }
             batch.push_read(raw_obj, start + raw_off, i, rlen)?;
             if batch.is_full() {
-                flush_batch(
-                    &mut batch,
-                    &mut ents,
-                    &mut comp_buf,
-                    &mut comp_cap,
-                    &mut fallback_comp,
-                )?;
+                flush_batch(&mut batch, &mut ents, &mut comp_buf, &mut comp_cap, &mut fallback_comp)?;
             }
         }
         if !batch.is_empty() {
-            flush_batch(
-                &mut batch,
-                &mut ents,
-                &mut comp_buf,
-                &mut comp_cap,
-                &mut fallback_comp,
-            )?;
+            flush_batch(&mut batch, &mut ents, &mut comp_buf, &mut comp_cap, &mut fallback_comp)?;
         }
         let cnt = ents.len() as u32;
         crate::scope::store::chunk::opt_pack::finish_opt_entries(out, &ents, cnt)?;
         host_pfree(comp_buf);
         let mut final_len = 0u64;
-        sift_f2b_hook_write_meta(
-            out,
-            &mut final_len,
-            &mut has_mark,
-            &mut has_mark_reused,
-            &mut _rr,
-        );
+        sift_f2b_hook_write_meta(out, &mut final_len, &mut has_mark, &mut has_mark_reused, &mut _rr);
         *bytes_out = final_len - base_off;
         Ok(())
     }

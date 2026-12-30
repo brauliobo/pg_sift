@@ -4,8 +4,8 @@ use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 const PERIODIC_MAX_WINDOWS: i64 = 256;
 const PERIODIC_SHARE: f64 = 8.0;
 use sift_abi::pg::{USECS_PER_DAY, USECS_PER_HOUR};
-use sift_pg_base::abi::consts::{END_TIMESTAMP, MIN_TIMESTAMP, USECS_PER_MINUTE};
 pub use sift_agg_exec::filter_periodic_wire_types::{CSiftAggBound, CSiftAggRange};
+use sift_pg_base::abi::consts::{END_TIMESTAMP, MIN_TIMESTAMP, USECS_PER_MINUTE};
 /// C-ABI mirror of `SiftAggRangeSet` in `src/agg/vexpr.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -24,10 +24,8 @@ const _: () = {
 pub struct PeriodicHostOps {
     pub ctx: *mut c_void,
     pub step_cmp: unsafe extern "C" fn(*mut c_void, i64, *mut c_int, *mut SiftErrBuf) -> SiftStatus,
-    pub window_start:
-        unsafe extern "C" fn(*mut c_void, c_int, i64, *mut i64, *mut SiftErrBuf) -> SiftStatus,
-    pub window_next:
-        unsafe extern "C" fn(*mut c_void, c_int, i64, *mut i64, *mut SiftErrBuf) -> SiftStatus,
+    pub window_start: unsafe extern "C" fn(*mut c_void, c_int, i64, *mut i64, *mut SiftErrBuf) -> SiftStatus,
+    pub window_next: unsafe extern "C" fn(*mut c_void, c_int, i64, *mut i64, *mut SiftErrBuf) -> SiftStatus,
     pub reset_calls: unsafe extern "C" fn(*mut c_void),
 }
 pub unsafe fn sift_rs_periodic_to_char_window(fmt: *const c_char, year4: &mut bool) -> c_int {
@@ -45,14 +43,8 @@ pub unsafe fn sift_rs_periodic_field_window(name: *const c_char) -> c_int {
     periodic_field_window(s)
 }
 pub fn sift_rs_periodic_span_ok(win: c_int, min: i64, max: i64) -> bool {
-    const SHORTEST: [i64; 6] = [
-        0,
-        365 * USECS_PER_DAY,
-        28 * USECS_PER_DAY,
-        23 * USECS_PER_HOUR,
-        USECS_PER_HOUR / 2,
-        USECS_PER_MINUTE,
-    ];
+    const SHORTEST: [i64; 6] =
+        [0, 365 * USECS_PER_DAY, 28 * USECS_PER_DAY, 23 * USECS_PER_HOUR, USECS_PER_HOUR / 2, USECS_PER_MINUTE];
     if min < MIN_TIMESTAMP + 400 * USECS_PER_DAY || max > END_TIMESTAMP - 400 * USECS_PER_DAY {
         return false;
     }
@@ -65,38 +57,19 @@ pub fn sift_rs_periodic_span_ok(win: c_int, min: i64, max: i64) -> bool {
     };
     nwin <= PERIODIC_MAX_WINDOWS
 }
-fn add_range(
-    out: &mut CSiftAggRangeSet,
-    slot: c_int,
-    has_lo: bool,
-    lo: i64,
-    has_hi: bool,
-    hi: i64,
-) {
+fn add_range(out: &mut CSiftAggRangeSet, slot: c_int, has_lo: bool, lo: i64, has_hi: bool, hi: i64) {
     let idx = out.nranges as usize;
     out.nranges += 1;
     let r = unsafe { &mut *out.range.add(idx) };
     r.nbounds = 1;
-    r.bound[0] = CSiftAggBound {
-        slot,
-        has_lo,
-        has_hi,
-        lo,
-        hi,
-        isnull: false,
-    };
+    r.bound[0] = CSiftAggBound { slot, has_lo, has_hi, lo, hi, isnull: false };
 }
 unsafe fn call_cmp(ops: &PeriodicHostOps, x: i64) -> Result<c_int, sift_host::SiftError> {
     let mut out = 0;
     crate::guard::call_host(|eb| unsafe { (ops.step_cmp)(ops.ctx, x, &mut out, eb) })?;
     Ok(out)
 }
-unsafe fn bisect(
-    ops: &PeriodicHostOps,
-    mut a: i64,
-    mut b: i64,
-    above: bool,
-) -> Result<i64, sift_host::SiftError> {
+unsafe fn bisect(ops: &PeriodicHostOps, mut a: i64, mut b: i64, above: bool) -> Result<i64, sift_host::SiftError> {
     let thresh = if above { 0 } else { -1 };
     while b - a > 1 {
         let m = a + (b - a) / 2;
@@ -188,17 +161,14 @@ pub unsafe fn sift_rs_periodic_windows_ranges(
                 while ok && ws <= max {
                     let mut next = max + 1;
                     if win != 0 {
-                        crate::guard::call_host(|eb| {
-                            (h.window_next)(h.ctx, win, ws, &mut next, eb)
-                        })?;
+                        crate::guard::call_host(|eb| (h.window_next)(h.ctx, win, ws, &mut next, eb))?;
                     }
                     ci += cut_slice[ci..].partition_point(|&c| c <= ws);
                     if ci < cut_slice.len() && cut_slice[ci] < next {
                         next = cut_slice[ci];
                     }
                     nwin += 1;
-                    ok = nwin <= PERIODIC_MAX_WINDOWS
-                        && i64::from(rs.nranges) < PERIODIC_MAX_WINDOWS;
+                    ok = nwin <= PERIODIC_MAX_WINDOWS && i64::from(rs.nranges) < PERIODIC_MAX_WINDOWS;
                     if ok {
                         window_range(h, slot, ws, next - 1, min, max, rs, &mut covered)?;
                     }

@@ -19,9 +19,9 @@ pub mod xform_log_api;
 pub mod xform_rcache_api;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
-    CDvGran, CExtent, CGranuleDesc, CPartHeaderData, INVALID_BLOCK_NUMBER,
-    SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN, pg_alloc, sift_f2d_part_section,
-    sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status, sift_f2d_xid_horizon_value,
+    CDvGran, CExtent, CGranuleDesc, CPartHeaderData, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED,
+    SIFT_PART_FLAG_UNFROZEN, pg_alloc, sift_f2d_part_section, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
+    sift_f2d_xid_horizon_value,
 };
 use crate::f2::storage::abi::structs::{
     CSiftCompactIn, CSiftEpochSink, CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry,
@@ -30,18 +30,17 @@ use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::format::{
-    SIFT_BOUND_BYTES, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_PACKED_SLOT,
-    SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,
-};
 use sift_abi::HostRel;
+use sift_abi::format::{
+    SIFT_BOUND_BYTES, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_TIME_COLD,
+    SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,
+};
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const PART_DESC_SIZE: usize = 312;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 const COMPACT_IN_SIZE: usize = 416;
 use crate::f2::storage::abi::consts::{
-    SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_PAG_BUDGET_SLACK,
-    SIFT_PARTITION_MERGE_BYTES,
+    SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_PAG_BUDGET_SLACK, SIFT_PARTITION_MERGE_BYTES,
 };
 const SIFT_JOIN_MICRO_GRAN_DIV: u64 = 8;
 use crate::f2::consts::{SEC_DERIVED_LIST, SEC_KLL, SEC_PREAGG};
@@ -58,11 +57,9 @@ pub struct CCompactDead {
 }
 const _: () = assert!(core::mem::size_of::<CCompactDead>() == 40);
 use crate::f2::storage::build::compact_hooks::{
-    sift_f2d_compact_adopt_dicts_try, sift_f2d_compact_dv_walk_bits_try,
-    sift_f2d_compact_open_input_raw_try, sift_f2d_compact_output_row_cap,
-    sift_f2d_compact_ranges_begin_try, sift_f2d_compact_ranges_end,
-    sift_f2d_compact_ranges_overlap_try, sift_f2d_compact_release_outputs_quiet,
-    sift_f2d_compact_release_outputs_try,
+    sift_f2d_compact_adopt_dicts_try, sift_f2d_compact_dv_walk_bits_try, sift_f2d_compact_open_input_raw_try,
+    sift_f2d_compact_output_row_cap, sift_f2d_compact_ranges_begin_try, sift_f2d_compact_ranges_end,
+    sift_f2d_compact_ranges_overlap_try, sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
 use crate::f2::storage::build::delta_hooks::{
     sift_f2d_compact_join_outputs_try, sift_f2d_compact_join_scratch_try, sift_f2d_partentry_idle,
@@ -70,21 +67,13 @@ use crate::f2::storage::build::delta_hooks::{
 };
 use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_xid_horizon_next;
-use crate::f2::storage::build::pruning_hooks::{
-    sift_f2d_compact_release_part_try, sift_f2d_mf_find_key_try,
-};
+use crate::f2::storage::build::pruning_hooks::{sift_f2d_compact_release_part_try, sift_f2d_mf_find_key_try};
 use crate::f2::storage::root::stor::{
-    sift_f2d_compact_drop_cols_wide_try, sift_f2d_compact_drop_row_wide_try,
-    sift_f2d_compact_merge_neighbours_try, sift_f2d_compact_read_one_input_try,
-    sift_f2d_spool_read_desc_try,
+    sift_f2d_compact_drop_cols_wide_try, sift_f2d_compact_drop_row_wide_try, sift_f2d_compact_merge_neighbours_try,
+    sift_f2d_compact_read_one_input_try, sift_f2d_spool_read_desc_try,
 };
 /* ---- 1. compact/wide.c ---- */
-pub unsafe fn sift_compact_drop_row_wide(
-    rel: *mut HostRel,
-    rb: *const c_void,
-    r: c_int,
-    ev: *mut c_void,
-) {
+pub unsafe fn sift_compact_drop_row_wide(rel: *mut HostRel, rb: *const c_void, r: c_int, ev: *mut c_void) {
     unsafe { pg_result(rel, || sift_rs_compact_drop_row_wide(rel, rb, r, ev)) };
 }
 pub unsafe fn sift_rs_compact_drop_row_wide(
@@ -105,11 +94,7 @@ pub unsafe fn sift_compact_drop_cols_wide(
     p_5: *mut *mut CExtent,
     p_6: *mut c_int,
 ) {
-    unsafe {
-        pg_result(p_0, || {
-            sift_rs_compact_drop_cols_wide(p_0, p_1, p_2, p_3, p_4, p_5, p_6)
-        })
-    };
+    unsafe { pg_result(p_0, || sift_rs_compact_drop_cols_wide(p_0, p_1, p_2, p_3, p_4, p_5, p_6)) };
 }
 pub unsafe fn sift_rs_compact_drop_cols_wide(
     rel: *mut HostRel,
@@ -198,9 +183,7 @@ pub unsafe fn sift_compact_ranges_begin(
     p_4: c_int,
 ) -> *mut c_void {
     unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_compact_ranges_begin(p_0, p_1, p_2, p_3, p_4, out)
-        })
+        pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_compact_ranges_begin(p_0, p_1, p_2, p_3, p_4, out))
     }
 }
 pub unsafe fn sift_rs_compact_ranges_begin(
@@ -226,9 +209,7 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     pruning: bool,
     out_ov: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2d_compact_ranges_overlap_try(ranges.cast(), a.cast(), b.cast(), pruning, out_ov)
-    }?;
+    unsafe { sift_f2d_compact_ranges_overlap_try(ranges.cast(), a.cast(), b.cast(), pruning, out_ov) }?;
     let _ = SIFT_PART_EXT_KEY_MARKS;
     Ok(())
 }
@@ -293,15 +274,11 @@ pub unsafe fn sift_rs_compact_read_inputs(
                 match by_gen.binary_search_by_key(&want, |&(g, _)| g) {
                     Ok(pos) => parts.add(by_gen[pos].1 * PART_DESC_SIZE).cast(),
                     Err(_) => {
-                        return Err(sift_host::SiftError::new(
-                            sift_host::SiftErrorKind::HostPropagate {
-                                msg: format!(
-                                    "sift: partition {part_id} has no part of generation {want}"
-                                ),
-                                detail: String::new(),
-                                hint: String::new(),
-                            },
-                        ));
+                        return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::HostPropagate {
+                            msg: format!("sift: partition {part_id} has no part of generation {want}"),
+                            detail: String::new(),
+                            hint: String::new(),
+                        }));
                     }
                 }
             };

@@ -1,16 +1,13 @@
 use super::backend;
 use super::backend::query;
 use super::{
-    bms_iter, bms_membership, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
-    pg_expr_mut,
+    bms_iter, bms_membership, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut,
 };
 use crate::hooks::{
-    SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok,
-    sift_rs_star_lazy_match_index_keys_at,
+    SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
 };
 use crate::plan::abi::star::{
-    CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST,
-    star_period,
+    CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_period,
 };
 use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
 use crate::plan::consts::{BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT, SSC_INT};
@@ -23,13 +20,12 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_pg_base::pg::McxtRef;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_planner::{
-    semi_rel_too_small, series_cost_exact as series_cost, star_write_int_keys, truth_apply_op,
-    truth_passes_mask,
+    semi_rel_too_small, series_cost_exact as series_cost, star_write_int_keys, truth_apply_op, truth_passes_mask,
 };
 const F_GEN_SERIES_I4_2: u64 = 1067;
 const F_GEN_SERIES_I4_3: u64 = 1066;
@@ -41,19 +37,14 @@ pub extern "C" fn sift_agg_series_cost(pairs: f64) -> f64 {
 }
 fn push_type(xd: &CSiftAggXDim, d: &CSiftStarDim, k: usize) -> Result<Option<u32>, SiftError> {
     let typid = xd.ftype[k];
-    let ktype = if star_period(xd.mode) {
-        pg::type_cache(xd.ktype[k] as u64, 0x800)?.element_type as u32
-    } else {
-        xd.ktype[k]
-    };
+    let ktype =
+        if star_period(xd.mode) { pg::type_cache(xd.ktype[k] as u64, 0x800)?.element_type as u32 } else { xd.ktype[k] };
     let pushable = match d.shape.kcls[k] {
         SSC_INT => int_key_type(typid),
         SSC_STR => backend::jstar_fuse::native_type(typid)?,
         _ => false,
     };
-    Ok((ktype != 0
-        && (typid == ktype || (plain_int_type(typid) && plain_int_type(ktype)))
-        && pushable)
+    Ok((ktype != 0 && (typid == ktype || (plain_int_type(typid) && plain_int_type(ktype))) && pushable)
         .then_some(typid))
 }
 
@@ -158,11 +149,9 @@ fn series_bound_ok(
     if !ex {
         return Ok(false);
     }
-    Ok(
-        !(pg::ast_volatile(e.cast_mut())? != 0) // !contain_volatile_functions
+    Ok(!(pg::ast_volatile(e.cast_mut())? != 0) // !contain_volatile_functions
         && !(pg::ast_returns_set(e.cast_mut())? != 0) // !expression_returns_set
-        && !(pg::ast_subplans(e.cast_mut())? != 0),
-    ) // !contain_subplans
+        && !(pg::ast_subplans(e.cast_mut())? != 0)) // !contain_subplans
 }
 fn series_step_of(fn_expr: *const sift_abi::PgNode) -> Option<i64> {
     let fi = query::tail::op_func_info(fn_expr);
@@ -174,11 +163,7 @@ fn series_step_of(fn_expr: *const sift_abi::PgNode) -> Option<i64> {
         return None;
     }
     let ci = query::const_info(c);
-    if ci.is_null != 0 || ci.integer == 0 {
-        None
-    } else {
-        Some(ci.integer)
-    }
+    if ci.is_null != 0 || ci.integer == 0 { None } else { Some(ci.integer) }
 }
 pub(super) fn series_rte_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -190,16 +175,11 @@ pub(super) fn series_rte_rs(
     let ri = query::rel_info(rel.cast());
     let rta = query::planner_rt(root, ri.relid);
     let rti = query::rte_info(rta);
-    if ri.kind != RELOPT_BASEREL
-        || rti.kind != RTE_FUNCTION
-        || (rti.flags & 8) != 0
-        || list_len(rti.functions) != 1
-    {
+    if ri.kind != RELOPT_BASEREL || rti.kind != RTE_FUNCTION || (rti.flags & 8) != 0 || list_len(rti.functions) != 1 {
         return Ok(false);
     }
     if u64::from(
-        crate::plan::host::client::bitmap(ri.lateral_relids)
-            .equals(crate::plan::host::client::bitmap(fri.relids)),
+        crate::plan::host::client::bitmap(ri.lateral_relids).equals(crate::plan::host::client::bitmap(fri.relids)),
     ) == 0
     {
         return Ok(false);
@@ -210,10 +190,7 @@ pub(super) fn series_rte_rs(
         return Ok(false);
     }
     let fi = query::tail::op_func_info(f);
-    if !matches!(
-        fi.function,
-        F_GEN_SERIES_I4_2 | F_GEN_SERIES_I4_3 | F_GEN_SERIES_I8_2 | F_GEN_SERIES_I8_3
-    ) {
+    if !matches!(fi.function, F_GEN_SERIES_I4_2 | F_GEN_SERIES_I4_3 | F_GEN_SERIES_I8_2 | F_GEN_SERIES_I8_3) {
         return Ok(false);
     }
     if !series_bound_ok(root, fri.relids, list_first(fi.args))?
@@ -233,10 +210,8 @@ pub(super) fn semi_paths_rs(
     jointype: u64,
     extra: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let (jui, juo) = (
-        sift_pg_sys::pg_layout().join_unique_inner as u64,
-        sift_pg_sys::pg_layout().join_unique_outer as u64,
-    );
+    let (jui, juo) =
+        (sift_pg_sys::pg_layout().join_unique_inner as u64, sift_pg_sys::pg_layout().join_unique_outer as u64);
     if jointype != jui && jointype != juo {
         return Ok(());
     }
@@ -261,14 +236,7 @@ pub(super) fn semi_paths_rs(
     if semi_rel_too_small(force, ri.pages as f64, ri.tuples) {
         return Ok(());
     }
-    backend::jstar_fuse::semi_join(
-        root.cast(),
-        joinrel.cast(),
-        other.cast(),
-        rel,
-        extra,
-        jointype,
-    )
+    backend::jstar_fuse::semi_join(root.cast(), joinrel.cast(), other.cast(), rel, extra, jointype)
 }
 pub(super) use super::join_safety::join_rel_raises_impl as join_rel_raises_rs;
 pub fn join_eclasses_raise_rs(
@@ -332,10 +300,7 @@ pub(super) fn join_dim_always_read_rs(
     }
     Ok(true)
 }
-fn truth_under(
-    n: *const sift_abi::PgNode,
-    v: &mut [u8; 3],
-) -> Result<*const sift_abi::PgNode, SiftError> {
+fn truth_under(n: *const sift_abi::PgNode, v: &mut [u8; 3]) -> Result<*const sift_abi::PgNode, SiftError> {
     let (inner, present, type_id) = backend::jstar_fuse::join_inputs::coercion(n.cast_mut());
     if inner.is_null() {
         *v = [0, 1, 2];
@@ -416,8 +381,7 @@ pub(super) fn star_lazy_match_const_col_rs(
                 if ix_expr.is_null() {
                     continue;
                 }
-                let sx =
-                    backend::sift_range::strip_operands(ix_expr.cast_mut(), core::ptr::null_mut())?;
+                let sx = backend::sift_range::strip_operands(ix_expr.cast_mut(), core::ptr::null_mut())?;
                 if !pg_equal(lhs, sx.left)? {
                     continue;
                 }
@@ -427,24 +391,9 @@ pub(super) fn star_lazy_match_const_col_rs(
             } else {
                 pg::operator_info(oi.op_or_result_type)?.commutator as u32 // get_commutator
             };
-            let strat = if opno != 0 {
-                pg::operator_strategy(opno as u64, opfamily as u64)? as i32
-            } else {
-                0
-            };
-            let proc = if opno != 0 {
-                pg::operator_info(opno as u64)?.function as u32
-            } else {
-                0
-            };
-            if !sift_rs_star_lazy_const_op_ok(
-                opno,
-                strat,
-                BT_EQUAL_STRAT,
-                indcoll,
-                oi.collation as u32,
-                proc,
-            ) {
+            let strat = if opno != 0 { pg::operator_strategy(opno as u64, opfamily as u64)? as i32 } else { 0 };
+            let proc = if opno != 0 { pg::operator_info(opno as u64)?.function as u32 } else { 0 };
+            if !sift_rs_star_lazy_const_op_ok(opno, strat, BT_EQUAL_STRAT, indcoll, oi.collation as u32, proc) {
                 continue;
             }
             if !skey_out.is_null() {
@@ -463,23 +412,9 @@ pub(super) fn star_lazy_match_const_col_rs(
 }
 unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut core::ffi::c_void, ic: c_int, key_typid: u32) -> u32 {
     use crate::plan::host::client::arr_rw;
-    use crate::plan::host::fields::descriptors::{
-        FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY,
-    };
-    let opf = arr_rw(
-        fd_ptr(ctx.cast(), FD_RELATIONDATA_RD_OPFAMILY),
-        4,
-        ic as u64,
-        false,
-        0,
-    );
-    let opc = arr_rw(
-        fd_ptr(ctx.cast(), FD_RELATIONDATA_RD_OPCINTYPE),
-        4,
-        ic as u64,
-        false,
-        0,
-    );
+    use crate::plan::host::fields::descriptors::{FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY};
+    let opf = arr_rw(fd_ptr(ctx.cast(), FD_RELATIONDATA_RD_OPFAMILY), 4, ic as u64, false, 0);
+    let opc = arr_rw(fd_ptr(ctx.cast(), FD_RELATIONDATA_RD_OPCINTYPE), 4, ic as u64, false, 0);
     let ty = u64::from(key_typid);
     let Ok(mut eq) = pg::family_member(opf, opc, ty, 3) else {
         return 0;
@@ -560,10 +495,7 @@ pub(super) fn export_star_lazy_set_index(
     backend::jstar_fuse::join_inputs::lazy_index(lz, ix, ic, ep, cs, nc, dr)
 }
 fn int_key_type(t: u32) -> bool {
-    matches!(
-        t,
-        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-    )
+    matches!(t, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 fn plain_int_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID)

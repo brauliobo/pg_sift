@@ -1,14 +1,13 @@
 use crate::two::plan_exports::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char};
 use sift_agg_exec::unnest::exists::{
-    cmp_op_from_strategies, elem_null_cast_raises, exists_subplan_flags_ok, find_subplan_param,
-    find_test_info_idx, members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok,
-    resolve_array_length_leaf, reuse_fixed_stream_check, select_elems_leaf_type, test_need_code,
-    unnest_exists_cost,
+    cmp_op_from_strategies, elem_null_cast_raises, exists_subplan_flags_ok, find_subplan_param, find_test_info_idx,
+    members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok, resolve_array_length_leaf, reuse_fixed_stream_check,
+    select_elems_leaf_type, test_need_code, unnest_exists_cost,
 };
 use sift_agg_exec::unnest::path::{
-    PathAtomSpec, PathExprNode, PathPredTerm, commute_cmp_op, compile_path_filter_cnf,
-    expand_atom_clause, path_recheck_rows, validate_int_pattern,
+    PathAtomSpec, PathExprNode, PathPredTerm, commute_cmp_op, compile_path_filter_cnf, expand_atom_clause,
+    path_recheck_rows, validate_int_pattern,
 };
 pub fn sift_rs_un_path_commute_op(op: i32) -> i32 {
     commute_cmp_op(op)
@@ -59,17 +58,11 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
     }: SiftRsUnPathCompileCnfArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
-        if clause_offs_out.is_null()
-            || terms_out.is_null()
-            || root_idx < 0
-            || max_clauses <= 0
-            || max_terms <= 0
-        {
+        if clause_offs_out.is_null() || terms_out.is_null() || root_idx < 0 || max_clauses <= 0 || max_terms <= 0 {
             return false;
         }
         let (rnodes, ratoms) = (nodes, atoms);
-        let Some(clauses) = compile_path_filter_cnf(rnodes, ratoms, root_idx as usize, strict)
-        else {
+        let Some(clauses) = compile_path_filter_cnf(rnodes, ratoms, root_idx as usize, strict) else {
             return false;
         };
         let total_terms: usize = clauses.iter().map(Vec::len).sum();
@@ -120,8 +113,7 @@ pub unsafe fn sift_rs_un_path_recheck_rows(
     bound: f64,
 ) {
     unsafe {
-        if held.is_null() || values.is_null() || valid.is_null() || offsets.is_empty() || nrows == 0
-        {
+        if held.is_null() || values.is_null() || valid.is_null() || offsets.is_empty() || nrows == 0 {
             return;
         }
         let nwords = (nrows as usize).div_ceil(64);
@@ -129,16 +121,8 @@ pub unsafe fn sift_rs_un_path_recheck_rows(
         let nelems = offs[nrows as usize] as usize;
         let vwords = nelems.div_ceil(64);
         let h = crate::guard::opt_slice_mut(held, nwords);
-        let vals = if nelems == 0 {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(values, nelems)
-        };
-        let val_bits = if vwords == 0 {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(valid, vwords)
-        };
+        let vals = if nelems == 0 { &[][..] } else { crate::guard::opt_slice(values, nelems) };
+        let val_bits = if vwords == 0 { &[][..] } else { crate::guard::opt_slice(valid, vwords) };
         path_recheck_rows(h, nrows, vals, val_bits, offs, bound);
     }
 }
@@ -252,9 +236,7 @@ pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
             }
             one_b.push(CStr::from_ptr(p).to_bytes());
         }
-        reuse_fixed_stream_check(
-            nfixed, own_fn, fn_kind, same_array, &own_b, own_t, &one_b, one_t, dst,
-        )
+        reuse_fixed_stream_check(nfixed, own_fn, fn_kind, same_array, &own_b, own_t, &one_b, one_t, dst)
     }
 }
 pub fn sift_rs_un_exists_norm_fn(fn_kind: u32) -> u32 {
@@ -274,14 +256,7 @@ pub fn sift_rs_un_exists_cost(
     test_ops: &[f64],
     part_counts: &[i32],
 ) -> f64 {
-    unnest_exists_cost(
-        read_share,
-        tuples,
-        cpu_operator_cost,
-        inits_cost,
-        test_ops,
-        part_counts,
-    )
+    unnest_exists_cost(read_share, tuples, cpu_operator_cost, inits_cost, test_ops, part_counts)
 }
 pub fn sift_rs_un_select_elems_type(
     fn_kind: u32,
@@ -333,11 +308,6 @@ pub unsafe fn sift_rs_un_resolve_length_leaf(
 pub fn sift_rs_un_members_cast_type_ok(typid: u32) -> bool {
     members_cast_type_ok(typid)
 }
-pub fn sift_rs_un_elem_null_cast_raises(
-    json_null_cast_raises: bool,
-    fn_kind: u32,
-    col_idx: i32,
-    vread: u32,
-) -> bool {
+pub fn sift_rs_un_elem_null_cast_raises(json_null_cast_raises: bool, fn_kind: u32, col_idx: i32, vread: u32) -> bool {
     elem_null_cast_raises(json_null_cast_raises, fn_kind, col_idx, vread)
 }

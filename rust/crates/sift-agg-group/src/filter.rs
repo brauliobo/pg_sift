@@ -16,17 +16,9 @@ pub enum CachedMaskMatch {
 
 /// Checks if `bs_mask[..words]` (masked by `tail` on the final word) is a subset of
 /// `filter_mask[..words]`, and if so consumes those bits from `filter_mask`.
-pub fn filter_mask_subset_consume(
-    n_raw: u16,
-    bs_mask: &[u64],
-    filter_mask: &mut [u64],
-) -> CachedMaskMatch {
+pub fn filter_mask_subset_consume(n_raw: u16, bs_mask: &[u64], filter_mask: &mut [u64]) -> CachedMaskMatch {
     let words = usize::from(n_raw).div_ceil(64);
-    let tail = if (n_raw & 63) != 0 {
-        (1u64 << (n_raw & 63)) - 1
-    } else {
-        u64::MAX
-    };
+    let tail = if (n_raw & 63) != 0 { (1u64 << (n_raw & 63)) - 1 } else { u64::MAX };
     let mut exact = true;
     for w in 0..words {
         let mut m = bs_mask[w];
@@ -51,13 +43,9 @@ pub fn filter_mask_subset_consume(
         rem |= filter_mask[w];
     }
     if exact {
-        CachedMaskMatch::Exact {
-            remaining_any: rem != 0,
-        }
+        CachedMaskMatch::Exact { remaining_any: rem != 0 }
     } else {
-        CachedMaskMatch::Subset {
-            remaining_any: rem != 0,
-        }
+        CachedMaskMatch::Subset { remaining_any: rem != 0 }
     }
 }
 
@@ -76,10 +64,7 @@ pub fn bitmap_popcount(bits: &[u64]) -> u16 {
 #[inline]
 #[must_use]
 pub fn next_occupied_ctrl(ctrl: &[u8], start: usize) -> Option<usize> {
-    ctrl.get(start..)?
-        .iter()
-        .position(|&b| (b & 0x80) != 0)
-        .map(|off| start + off)
+    ctrl.get(start..)?.iter().position(|&b| (b & 0x80) != 0).map(|off| start + off)
 }
 
 /// Finds the index of the grouping set whose bitmask covers every other set, or `None`.

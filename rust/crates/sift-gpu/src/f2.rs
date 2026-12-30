@@ -18,16 +18,7 @@ pub const fn sift_gpu_chunk_key(
     phys_col: u32,
     granule_id: u32,
 ) -> SiftVkKey {
-    SiftVkKey {
-        spc,
-        db,
-        rel,
-        part_id,
-        col_id: phys_col,
-        part_gen,
-        granule_id,
-        flags: 0,
-    }
+    SiftVkKey { spc, db, rel, part_id, col_id: phys_col, part_gen, granule_id, flags: 0 }
 }
 
 /// 1024-byte (`128 * u64`) dead-row bitmap for one 8192-row Format 2 granule
@@ -44,9 +35,7 @@ impl Default for DeadRowMask {
 }
 
 impl DeadRowMask {
-    pub const EMPTY: Self = Self {
-        words: [0u64; SIFT_VK_RETRY_WORDS],
-    };
+    pub const EMPTY: Self = Self { words: [0u64; SIFT_VK_RETRY_WORDS] };
 
     #[inline]
     pub fn is_empty(&self) -> bool {

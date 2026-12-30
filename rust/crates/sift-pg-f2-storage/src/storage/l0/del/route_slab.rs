@@ -4,17 +4,15 @@ use crate::f2::storage::abi::consts::WALK_MAX;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::del::slab_flush::{del_slab_flush_impl, l0_slab_due_impl};
 use crate::f2::storage::l0::del::{
-    CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CSlabDue, INVALID_BLOCK_NUMBER,
-    SIFT_BOUND_BYTES, SIFT_BULK_DEL_MIN, SIFT_DEL_FINISH_TRIES, SIFT_L0_GRACE_PAGES,
-    SIFT_PD_TID_SUCC, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PLAIN,
-    SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_MASK,
-    SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, del_manifest_find_entry, sift_r3_del_bulk_try,
-    sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
-    sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try,
-    sift_r3_del_maint_request_fold_try, sift_r3_del_manifest_find_key_try,
-    sift_r3_del_next_forced_blocker_try, sift_r3_del_page_get_used, sift_r3_del_part_lock_held,
-    sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try,
-    sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
+    CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CSlabDue, INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES,
+    SIFT_BULK_DEL_MIN, SIFT_DEL_FINISH_TRIES, SIFT_L0_GRACE_PAGES, SIFT_PD_TID_SUCC, SIFT_PEND_DEL_CAP,
+    SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PLAIN, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX,
+    SIFT_PEND_DEL_WAIT_MASK, SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, del_manifest_find_entry,
+    sift_r3_del_bulk_try, sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
+    sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
+    sift_r3_del_manifest_find_key_try, sift_r3_del_next_forced_blocker_try, sift_r3_del_page_get_used,
+    sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
+    sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
 use core::ffi::c_int;
@@ -37,9 +35,7 @@ fn xid_resolved(page: *const u8) -> bool {
         let n = used.saturating_sub(hdr_sz) / rec_sz;
         let recs = page.add(24 + hdr_sz).cast::<CPendDelRec>();
         for &r in opt_slice(recs, n) {
-            if (r.tid & SIFT_PD_TID_SUCC) == 0
-                && (!xid_is_normal(r.xmax) || !sift_r3_del_xid_in_progress(r.xmax))
-            {
+            if (r.tid & SIFT_PD_TID_SUCC) == 0 && (!xid_is_normal(r.xmax) || !sift_r3_del_xid_in_progress(r.xmax)) {
                 return true;
             }
         }
@@ -85,20 +81,14 @@ fn chain_ready_impl(
                 sift_pg_base::pg::check_interrupts()?;
                 (*head_page.add(24).cast::<CPendDelPageData>(), head_page)
             } else {
-                let pd = crate::storage::l0::del::pend::read_pd_chain_page(
-                    rel,
-                    blk,
-                    part_id,
-                    &mut steps,
-                    &mut page_buf,
-                )?;
+                let pd =
+                    crate::storage::l0::del::pend::read_pd_chain_page(rel, blk, part_id, &mut steps, &mut page_buf)?;
                 (pd, page_buf.as_ptr())
             };
             let flags = pd.flags;
             let min_xid = pd.min_xid;
             let transactional = urgent && index_ready && fxid_is_normal(pd.max_xid);
-            let resolved =
-                (flags & SIFT_PEND_DEL_WAIT_MASK) == SIFT_PEND_DEL_WAITING && xid_resolved(page);
+            let resolved = (flags & SIFT_PEND_DEL_WAIT_MASK) == SIFT_PEND_DEL_WAITING && xid_resolved(page);
             blk = pd.next_or_prev_blk;
             if (flags & SIFT_PEND_DEL_SETTLED) != 0 {
                 return Ok(ready || (first && min_normal == 0));
@@ -127,8 +117,7 @@ fn chain_ready_impl(
                 normal += 1;
                 ready |= transactional || (normal >= min_normal && due);
             } else if (flags & SIFT_PEND_DEL_WAIT_INDEX) == 0 || index_ready {
-                ready |=
-                    resolved || (flags & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
+                ready |= resolved || (flags & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
             }
             if ready && !check_slab {
                 return Ok(true);
@@ -167,18 +156,13 @@ fn forced_fold_at(
             let mut stamp = CChainStamp::default();
             (sift_r3_del_pd_stamp_unsettled_try(rel, part_id, tv.pd_head(), &mut stamp))?;
             if stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
-                foldable =
-                    pend_del_foldable_impl(rel, part_id, e.key_lo(), 0, false, blocked_slab)?;
+                foldable = pend_del_foldable_impl(rel, part_id, e.key_lo(), 0, false, blocked_slab)?;
             }
         }
         Ok(*blocked_slab != INVALID_BLOCK_NUMBER || foldable)
     }
 }
-fn blocked_forced_slab(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-) -> Result<u32, SiftError> {
+fn blocked_forced_slab(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<u32, SiftError> {
     let mut e = CPartitionEntryBuf([0; 192]);
     let mut blocked = INVALID_BLOCK_NUMBER;
     if find_entry(rel, part_id, key_lo, &mut e)? {
@@ -186,12 +170,7 @@ fn blocked_forced_slab(
     }
     Ok(blocked)
 }
-fn fills_last_page(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    n: c_int,
-) -> Result<bool, SiftError> {
+fn fills_last_page(rel: *mut HostRel, part_id: u64, key_lo: *const u8, n: c_int) -> Result<bool, SiftError> {
     unsafe {
         let mut e = CPartitionEntryBuf([0; 192]);
         if !find_entry(rel, part_id, key_lo, &mut e)? {
@@ -274,12 +253,7 @@ fn route_finish_impl(
                 &mut resolved,
             )?;
             sift_r3_del_gate_finish_try()?;
-            more = sift_r3_del_next_forced_blocker_try(
-                rel,
-                &mut part_id,
-                cur_key.as_mut_ptr(),
-                &mut blocked_slab,
-            )?;
+            more = sift_r3_del_next_forced_blocker_try(rel, &mut part_id, cur_key.as_mut_ptr(), &mut blocked_slab)?;
         }
         let mut e = CPartitionEntryBuf([0; 192]);
         sift_r3_del_manifest_find_key_try(rel, cur_key.as_ptr(), &mut e)?;
@@ -314,17 +288,7 @@ pub unsafe fn sift_r3_pend_del_chain_ready_at(
     blocked_slab: *mut u32,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let r = chain_ready_impl(
-        rel,
-        e,
-        tv,
-        head_page,
-        min_normal,
-        growing,
-        may_flush_slab,
-        urgent,
-        blocked_slab,
-    )?;
+    let r = chain_ready_impl(rel, e, tv, head_page, min_normal, growing, may_flush_slab, urgent, blocked_slab)?;
     unsafe { *out = r };
     Ok(())
 }
@@ -358,21 +322,13 @@ pub unsafe fn sift_r3_pend_del_foldable(
 pub unsafe extern "C" fn sift_pend_del_request_ready(p_0: *mut HostRel, p_1: u64, p_2: *const u8) {
     unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready(p_0, p_1, p_2)) };
 }
-pub fn sift_r3_pend_del_request_ready(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-) -> Result<(), SiftError> {
+pub fn sift_r3_pend_del_request_ready(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
     if !sift_r3_del_maint_here_available() {
         return Ok(());
     }
     request_fold_if_chain_ready(rel, part_id, key_lo)
 }
-fn request_fold_if_chain_ready(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-) -> Result<(), SiftError> {
+fn request_fold_if_chain_ready(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
     let mut e = CPartitionEntryBuf([0; 192]);
     if find_entry(rel, part_id, key_lo, &mut e)?
         && chain_ready_impl(
@@ -398,11 +354,7 @@ pub unsafe extern "C" fn sift_pend_del_request_ready_at(
     p_2: *const CPartTailViewBuf,
     p_3: bool,
 ) {
-    unsafe {
-        pg_result(p_0, || {
-            sift_r3_pend_del_request_ready_at(p_0, p_1, p_2, p_3)
-        })
-    };
+    unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready_at(p_0, p_1, p_2, p_3)) };
 }
 pub unsafe fn sift_r3_pend_del_request_ready_at(
     rel: *mut HostRel,
@@ -414,22 +366,10 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
         return Ok(());
     }
     let do_req = head_ready
-        || chain_ready_impl(
-            rel,
-            e,
-            tv,
-            ptr::null(),
-            SIFT_PEND_DEL_FOLD_PAGES,
-            0,
-            true,
-            true,
-            ptr::null_mut(),
-        )?;
+        || chain_ready_impl(rel, e, tv, ptr::null(), SIFT_PEND_DEL_FOLD_PAGES, 0, true, true, ptr::null_mut())?;
     if do_req {
         let mut ok = false;
-        unsafe {
-            sift_r3_del_maint_request_fold_try(rel, (*e).part_id(), (*e).key_lo(), false, &mut ok)
-        }?;
+        unsafe { sift_r3_del_maint_request_fold_try(rel, (*e).part_id(), (*e).key_lo(), false, &mut ok) }?;
     }
     Ok(())
 }
@@ -463,27 +403,10 @@ pub unsafe fn sift_r3_del_route(
         let bulk_now = n >= SIFT_BULK_DEL_MIN
             || (!maint
                 && fills_last_page(rel, part_id, key_lo, n)?
-                && pend_del_foldable_impl(
-                    rel,
-                    part_id,
-                    key_lo,
-                    1,
-                    may_flush_slab,
-                    ptr::null_mut(),
-                )?);
+                && pend_del_foldable_impl(rel, part_id, key_lo, 1, may_flush_slab, ptr::null_mut())?);
         if bulk_now {
             let mut resolved = 0;
-            sift_r3_del_bulk_try(
-                rel,
-                part_id,
-                key_lo,
-                ptr::null(),
-                recs,
-                n,
-                true,
-                spec,
-                &mut resolved,
-            )?;
+            sift_r3_del_bulk_try(rel, part_id, key_lo, ptr::null(), recs, n, true, spec, &mut resolved)?;
             if !may_flush_slab {
                 blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
             }
@@ -494,28 +417,11 @@ pub unsafe fn sift_r3_del_route(
             if maint && pages < SIFT_PEND_DEL_FOLD_PAGES {
                 request_fold_if_chain_ready(rel, part_id, key_lo)?;
             } else {
-                let bptr = if forced && !may_flush_slab {
-                    &mut blocked_slab as *mut u32
-                } else {
-                    ptr::null_mut()
-                };
-                if pend_del_foldable_impl(
-                    rel,
-                    part_id,
-                    key_lo,
-                    0,
-                    may_flush_slab || (maint && !forced),
-                    bptr,
-                )? {
+                let bptr = if forced && !may_flush_slab { &mut blocked_slab as *mut u32 } else { ptr::null_mut() };
+                if pend_del_foldable_impl(rel, part_id, key_lo, 0, may_flush_slab || (maint && !forced), bptr)? {
                     let mut requested = false;
                     if !forced {
-                        sift_r3_del_maint_request_fold_try(
-                            rel,
-                            part_id,
-                            key_lo,
-                            watchdog,
-                            &mut requested,
-                        )?;
+                        sift_r3_del_maint_request_fold_try(rel, part_id, key_lo, watchdog, &mut requested)?;
                     }
                     if forced || !requested {
                         let mut resolved = 0;
@@ -557,17 +463,7 @@ pub unsafe fn sift_r3_del_route_range(
     unsafe {
         crate::guard::run_ffi(err, || {
             let mut resolved = 0;
-            (sift_r3_del_bulk_try(
-                rel,
-                part_id,
-                key_lo,
-                key_hi,
-                recs,
-                n,
-                true,
-                spec,
-                &mut resolved,
-            ))?;
+            (sift_r3_del_bulk_try(rel, part_id, key_lo, key_hi, recs, n, true, spec, &mut resolved))?;
             if resolved < 0 {
                 *out_ok = false;
                 return Ok(());

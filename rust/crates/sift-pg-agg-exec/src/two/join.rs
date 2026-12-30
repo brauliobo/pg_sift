@@ -1,7 +1,5 @@
 use core::ffi::{c_char, c_int, c_void};
-use sift_agg_two::cohort::{
-    build_pair_elem_map, format_two_io_memory, pair_elem_mask_equal, partition_arm_cohorts,
-};
+use sift_agg_two::cohort::{build_pair_elem_map, format_two_io_memory, pair_elem_mask_equal, partition_arm_cohorts};
 pub unsafe fn sift_rs_two_fmt_io_mem(
     peak_mem_bytes: u64,
     budget_mem_bytes: u64,
@@ -14,13 +12,7 @@ pub unsafe fn sift_rs_two_fmt_io_mem(
     if buf.is_null() || buf_len == 0 {
         return;
     }
-    let s = format_two_io_memory(
-        peak_mem_bytes,
-        budget_mem_bytes,
-        spill_count,
-        spill_bytes,
-        spill_partitions,
-    );
+    let s = format_two_io_memory(peak_mem_bytes, budget_mem_bytes, spill_count, spill_bytes, spill_partitions);
     let b = s.as_bytes();
     let n = b.len().min(buf_len - 1);
     let dst = unsafe { crate::guard::opt_slice_mut(buf, buf_len) };
@@ -47,17 +39,9 @@ pub unsafe fn sift_rs_two_partition_arm_cohorts(
         let _no = nord.max(0) as usize;
         let na = narms.max(0) as usize;
         let (ord_s, elig_s, cof, csz) = (order, eligible, cohort_of, cohort_sz);
-        partition_arm_cohorts(
-            ord_s,
-            na,
-            elig_s,
-            has_pair,
-            pair_a0,
-            pair_a1,
-            cof,
-            csz,
-            |rep, arm| compat_fn(cb_ctx, rep, arm),
-        ) as i32
+        partition_arm_cohorts(ord_s, na, elig_s, has_pair, pair_a0, pair_a1, cof, csz, |rep, arm| {
+            compat_fn(cb_ctx, rep, arm)
+        }) as i32
     }
 }
 pub fn sift_rs_two_pair_elem_check(

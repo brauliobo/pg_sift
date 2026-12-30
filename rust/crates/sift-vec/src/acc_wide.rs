@@ -21,12 +21,7 @@ pub struct AccWide {
 }
 
 impl AccWide {
-    pub const ZERO: Self = Self {
-        count: 0,
-        l0: 0,
-        l1: 0,
-        l2: 0,
-    };
+    pub const ZERO: Self = Self { count: 0, l0: 0, l1: 0, l2: 0 };
 
     #[inline]
     pub const fn is_nan(&self) -> bool {
@@ -46,11 +41,8 @@ impl AccWide {
         let lo_a = (u128::from(self.l1) << 64) | u128::from(self.l0);
         let lo_b = (u128::from(l1) << 64) | u128::from(l0);
         let (sum, carry) = lo_a.overflowing_add(lo_b);
-        let top = self
-            .l2
-            .checked_add(l2)
-            .and_then(|t| t.checked_add(i64::from(carry)))
-            .ok_or_else(wide_overflow_err)?;
+        let top =
+            self.l2.checked_add(l2).and_then(|t| t.checked_add(i64::from(carry))).ok_or_else(wide_overflow_err)?;
         if top == AGGW_NAN {
             return Err(wide_overflow_err());
         }
@@ -85,36 +77,20 @@ impl AccWide {
 
     #[inline]
     pub const fn to_i128(&self) -> Option<i128> {
-        if self.fits_i128() {
-            Some((((self.l1 as u128) << 64) | (self.l0 as u128)) as i128)
-        } else {
-            None
-        }
+        if self.fits_i128() { Some((((self.l1 as u128) << 64) | (self.l0 as u128)) as i128) } else { None }
     }
 
     pub const fn to_raw32(&self) -> RawAcc32 {
-        RawAcc32 {
-            n: self.count,
-            v0: self.l0,
-            v1: self.l1 as i64,
-            aux: self.l2,
-        }
+        RawAcc32 { n: self.count, v0: self.l0, v1: self.l1 as i64, aux: self.l2 }
     }
 
     pub const fn from_raw32(raw: RawAcc32) -> Self {
-        Self {
-            count: raw.n,
-            l0: raw.v0,
-            l1: raw.v1 as u64,
-            l2: raw.aux,
-        }
+        Self { count: raw.n, l0: raw.v0, l1: raw.v1 as u64, l2: raw.aux }
     }
 }
 
 fn wide_overflow_err() -> SiftError {
-    SiftError::range(
-        "a sum of a numeric expression is out of the range the aggregate scan computes".to_owned(),
-    )
+    SiftError::range("a sum of a numeric expression is out of the range the aggregate scan computes".to_owned())
 }
 
 /// Finalizer kind for variance / standard deviation (`SiftMomFinal`).
@@ -142,12 +118,7 @@ const _: () = assert!(core::mem::size_of::<WelfordAcc>() == 32);
 const MOM_OVERFLOW: i64 = 1;
 
 impl WelfordAcc {
-    pub const EMPTY: Self = Self {
-        n: 0,
-        sx: 0.0,
-        sxx: 0.0,
-        flags: 0,
-    };
+    pub const EMPTY: Self = Self { n: 0, sx: 0.0, sxx: 0.0, flags: 0 };
 
     #[inline]
     pub(crate) const fn overflowed(&self) -> bool {
@@ -213,11 +184,7 @@ impl WelfordAcc {
         if self.n == 0 || (is_samp && self.n == 1) {
             return Ok(None);
         }
-        let denom = if is_samp {
-            (self.n as f64) - 1.0
-        } else {
-            self.n as f64
-        };
+        let denom = if is_samp { (self.n as f64) - 1.0 } else { self.n as f64 };
         let v = self.sxx / denom;
         let out = match kind {
             MomKind::StddevPop | MomKind::StddevSamp => v.sqrt(),

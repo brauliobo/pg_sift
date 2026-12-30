@@ -6,13 +6,12 @@ use crate::guard::cstr_or_empty;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_LIST, TAG_OPEXPR, children_of, expr_type, list_first, list_len, list_nth,
-    node_tag, u64_ptr,
+    TAG_CONST, TAG_LIST, TAG_OPEXPR, children_of, expr_type, list_first, list_len, list_nth, node_tag, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::{
-    F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4, F_INT4_INT2_OID as F_INT4_INT2,
-    F_INT8_INT2_OID as F_INT8_INT2, F_INT8_INT4_OID as F_INT8_INT4,
+    F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4, F_INT4_INT2_OID as F_INT4_INT2, F_INT8_INT2_OID as F_INT8_INT2,
+    F_INT8_INT4_OID as F_INT8_INT4,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -44,10 +43,7 @@ fn nonconst_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(crate) fn unplanned_const_call_impl(
-    fid: u32,
-    args: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub(crate) fn unplanned_const_call_impl(fid: u32, args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if nonconst_walk(args)? {
         return Ok(false);
     }
@@ -111,9 +107,7 @@ pub fn hashed_test_may_raise_impl(
     sp: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let te = u64_ptr::<sift_abi::PgNode>(fields::subplan((sp).cast())[4]);
-    hashed_test_raises_with(te.cast(), |fid, args, ty, ic| {
-        planned_support_call_may_raise_impl(root, fid, args, ty, ic)
-    })
+    hashed_test_raises_with(te.cast(), |fid, args, ty, ic| planned_support_call_may_raise_impl(root, fid, args, ty, ic))
 }
 pub fn op_support_raises_with(
     op: *const sift_abi::PgNode,
@@ -132,8 +126,7 @@ pub fn op_support_raises_with(
     if hw[0] != 0 {
         let l1 = native::expression_ptr(l, 12, 0)?;
         let r1 = native::expression_ptr(r, 12, 0)?;
-        raising =
-            raises(hw[1] as u32, l1, INT4OID, icoll)? || raises(hw[2] as u32, r1, INT4OID, icoll)?;
+        raising = raises(hw[1] as u32, l1, INT4OID, icoll)? || raises(hw[2] as u32, r1, INT4OID, icoll)?;
     }
     let tw = native::operators_raw(2, u64::from(opno), 0, 0, 0)?;
     let (lt, rt) = (tw[0], tw[1]);
@@ -216,8 +209,7 @@ pub fn query_derives_raising_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
         let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
         for i_item in unsafe { list_iter_oid(fams.cast()) } {
             let opf = u64::from(i_item);
-            if native::catalog_check_bool(3, opf)? || user_compared(lt, 0)? || user_compared(rt, 0)?
-            {
+            if native::catalog_check_bool(3, opf)? || user_compared(lt, 0)? || user_compared(rt, 0)? {
                 user += 1;
                 break;
             }
@@ -228,18 +220,11 @@ pub fn query_derives_raising_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
 pub unsafe extern "C" fn agg_type_user_compared(typid: u32) -> bool {
     ile_pg_entry!(true, { type_user_compared_impl(typid) })
 }
-fn constant_pattern_match(
-    name: &str,
-    args: *mut sift_abi::PgNode,
-    inputcollid: u32,
-) -> Result<bool, SiftError> {
+fn constant_pattern_match(name: &str, args: *mut sift_abi::PgNode, inputcollid: u32) -> Result<bool, SiftError> {
     let Some(op_idx) = REGEX_OPS.iter().position(|&s| s == name) else {
         return Ok(false);
     };
-    if list_len(args) != 2
-        || inputcollid == 0
-        || native_ast::deterministic(u32::from(inputcollid))? == 0
-    {
+    if list_len(args) != 2 || inputcollid == 0 || native_ast::deterministic(u32::from(inputcollid))? == 0 {
         return Ok(false);
     }
     let p = list_nth(args, 1);
@@ -289,17 +274,7 @@ pub unsafe extern "C" fn agg_builtin_call_raises_queries(
 ) -> bool {
     ile_pg_entry!(true, {
         let (nm, sr) = unsafe { (cstr_or_empty(name), cstr_or_empty(src)) };
-        builtin_call_raises_queries_impl(
-            nm,
-            sr,
-            args,
-            result,
-            inputcollid,
-            quals,
-            rtable,
-            queries,
-            ignore_bc_trunc,
-        )
+        builtin_call_raises_queries_impl(nm, sr, args, result, inputcollid, quals, rtable, queries, ignore_bc_trunc)
     })
 }
 pub fn ext_call_raises_impl(
@@ -367,21 +342,14 @@ pub fn inner_quals_impl(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
         native::boolean_ptr(0, q as *mut _)
     }
 }
-pub unsafe fn agg_inner_quals(
-    n: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub unsafe fn agg_inner_quals(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     inner_quals_impl(n)
 }
 pub(crate) fn btree_pair_user_proc_impl(opf: u32, lt: u32, rt: u32) -> Result<bool, SiftError> {
     if !native::populated_bool(1, u64::from(opf), 0)? {
         return Ok(false);
     }
-    let eq = native::opfamily_member(
-        u64::from(opf),
-        u64::from(lt),
-        u64::from(rt),
-        BTEQUAL_STRATEGY,
-    )? as u32;
+    let eq = native::opfamily_member(u64::from(opf), u64::from(lt), u64::from(rt), BTEQUAL_STRATEGY)? as u32;
     let (mut lhash, mut rhash) = (0u32, 0u32);
     if eq != 0 {
         let hw = native::operators_raw(0, u64::from(eq), 0, 0, 0)?;
@@ -390,18 +358,8 @@ pub(crate) fn btree_pair_user_proc_impl(opf: u32, lt: u32, rt: u32) -> Result<bo
             rhash = hw[2] as u32;
         }
     }
-    let eq_code = if eq != 0 {
-        leaf::operator_function(u64::from(eq))? as u32
-    } else {
-        0
-    };
-    let ord_proc = native::operators(
-        4,
-        u64::from(opf),
-        u64::from(lt),
-        u64::from(rt),
-        BTORDER_PROC,
-    )? as u32;
+    let eq_code = if eq != 0 { leaf::operator_function(u64::from(eq))? as u32 } else { 0 };
+    let ord_proc = native::operators(4, u64::from(opf), u64::from(lt), u64::from(rt), BTORDER_PROC)? as u32;
     Ok((eq != 0 && eq_code >= FIRST_NORMAL_OID)
         || lhash >= FIRST_NORMAL_OID
         || rhash >= FIRST_NORMAL_OID

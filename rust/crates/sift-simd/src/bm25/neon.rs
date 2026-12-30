@@ -8,8 +8,8 @@ use super::{Bmw128, bmw128_ub_scalar};
 #[target_feature(enable = "neon")]
 pub unsafe fn bmw128_ub_neon(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32 {
     use core::arch::aarch64::{
-        vaddq_f32, vandq_u32, vbslq_f32, vcgtq_f32, vcvtq_f32_u32, vdivq_f32, vdupq_n_f32,
-        vdupq_n_u32, vld1q_u32, vmaxq_f32, vmaxvq_f32, vmulq_f32, vshrq_n_u32,
+        vaddq_f32, vandq_u32, vbslq_f32, vcgtq_f32, vcvtq_f32_u32, vdivq_f32, vdupq_n_f32, vdupq_n_u32, vld1q_u32,
+        vmaxq_f32, vmaxvq_f32, vmulq_f32, vshrq_n_u32,
     };
     let n = arr.len();
     let vff = vdupq_n_u32(0xFF);
@@ -25,11 +25,7 @@ pub unsafe fn bmw128_ub_neon(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale
         let tf = vcvtq_f32_u32(vandq_u32(raw, vff));
         let dl = vcvtq_f32_u32(vshrq_n_u32::<16>(raw));
         let denom = vaddq_f32(vaddq_f32(tf, vk1_1mb), vmulq_f32(vk1_b_inv, dl));
-        let s = vbslq_f32(
-            vcgtq_f32(denom, vzero),
-            vdivq_f32(vmulq_f32(vw, tf), denom),
-            vw,
-        );
+        let s = vbslq_f32(vcgtq_f32(denom, vzero), vdivq_f32(vmulq_f32(vw, tf), denom), vw);
         vbest = vmaxq_f32(vbest, s);
         i += 4;
     }

@@ -3,9 +3,9 @@
 use sift_host::SiftError;
 
 use crate::hybrid_plan::{
-    HYB_FMT_2_1, HYB_SHQ_KEYSET, HYB_SHQ_STD, HybAggChoiceIn, HybEstCalc, HybIndexCand,
-    HybIndexMeta, HybPlanHost, HybPtr, HybRiInfo, HybScanChoiceIn, hyb_build_est,
-    hyb_decide_agg_path, hyb_decide_scan_path, hyb_pick_best_col_index, hyb_wide_scan_ok,
+    HYB_FMT_2_1, HYB_SHQ_KEYSET, HYB_SHQ_STD, HybAggChoiceIn, HybEstCalc, HybIndexCand, HybIndexMeta, HybPlanHost,
+    HybPtr, HybRiInfo, HybScanChoiceIn, hyb_build_est, hyb_decide_agg_path, hyb_decide_scan_path,
+    hyb_pick_best_col_index, hyb_wide_scan_ok,
 };
 
 struct PlanState {
@@ -214,13 +214,7 @@ fn pick_store<H: HybPlanHost>(
             }
             let (held, total_needed) = h.count_held_vars(ix.ix, cr, matches, for_agg)?;
             h.close_col_index(cr)?;
-            irs.push(HybIndexCand {
-                pushed,
-                held,
-                ncols: ix.ncols,
-                covers: held == total_needed,
-                lead,
-            });
+            irs.push(HybIndexCand { pushed, held, ncols: ix.ncols, covers: held == total_needed, lead });
         }
         let Some(bi) = hyb_pick_best_col_index(for_agg, &irs) else {
             return Ok(None);
@@ -284,11 +278,7 @@ fn find_or_match<H: HybPlanHost>(
     Ok(None)
 }
 
-fn classify_quals<H: HybPlanHost>(
-    h: &mut H,
-    st: &mut PlanState,
-    ris: &[HybRiInfo],
-) -> Result<bool, SiftError> {
+fn classify_quals<H: HybPlanHost>(h: &mut H, st: &mut PlanState, ris: &[HybRiInfo]) -> Result<bool, SiftError> {
     st.params = st.query_has_param;
     if st.is_table && st.params {
         return Ok(false);
@@ -325,8 +315,7 @@ fn classify_quals<H: HybPlanHost>(
         let r = h.push_qual(false, st.col_ix, st.colrel, ri.clause)?;
         if r.ok {
             st.quals.push(r.norm);
-            st.qinfo
-                .extend_from_slice(&[r.kind, r.col, i32::from(r.fold)]);
+            st.qinfo.extend_from_slice(&[r.kind, r.col, i32::from(r.fold)]);
             st.params |= r.has_param;
         } else {
             st.residuals.push(ri.clause);
@@ -346,9 +335,7 @@ fn setup_plan<H: HybPlanHost>(
     }
     let indexes = h.rel_indexes()?;
     let ris = h.rel_restrictions()?;
-    if let Some((tix, toid, ms, mexprs, qs, qp)) =
-        find_anded_match(h, &indexes, &ris, fmt_ver >= HYB_FMT_2_1)?
-    {
+    if let Some((tix, toid, ms, mexprs, qs, qp)) = find_anded_match(h, &indexes, &ris, fmt_ver >= HYB_FMT_2_1)? {
         let Some((is_tbl, cix, soid, cr)) = pick_store(h, &indexes, &ris, &ms, for_agg)? else {
             return Ok(None);
         };
@@ -380,9 +367,7 @@ fn setup_plan<H: HybPlanHost>(
     let Some((is_tbl, cix, soid, cr)) = pick_store(h, &indexes, &ris, &[], for_agg)? else {
         return Ok(None);
     };
-    let Some((tix, toid, mri, mexpr, q, quals, qinfo)) =
-        find_or_match(h, &indexes, &ris, is_tbl, cix, cr)?
-    else {
+    let Some((tix, toid, mri, mexpr, q, quals, qinfo)) = find_or_match(h, &indexes, &ris, is_tbl, cix, cr)? else {
         if cr.0 != 0 {
             h.close_col_index(cr)?;
         }
@@ -411,11 +396,7 @@ fn setup_plan<H: HybPlanHost>(
     )))
 }
 
-fn or_ok<H: HybPlanHost>(
-    h: &mut H,
-    st: &mut PlanState,
-    ris: &[HybRiInfo],
-) -> Result<bool, SiftError> {
+fn or_ok<H: HybPlanHost>(h: &mut H, st: &mut PlanState, ris: &[HybRiInfo]) -> Result<bool, SiftError> {
     if ris.iter().any(|r| !st.matches.contains(&r.ri) && r.is_or) {
         return Ok(false);
     }
@@ -445,8 +426,7 @@ pub fn hyb_run_scan_pathlist<H: HybPlanHost>(h: &mut H) -> Result<(), SiftError>
             or_ok(h, &mut st, &ris)?
         } else {
             classify_quals(h, &mut st, &ris)?
-                && (!st.quals.is_empty()
-                    || hyb_wide_scan_ok(fmt_ver, is_part, is_sing, st.queries.len() as i32))
+                && (!st.quals.is_empty() || hyb_wide_scan_ok(fmt_ver, is_part, is_sing, st.queries.len() as i32))
         };
         if !proceed {
             return Ok(());
@@ -455,8 +435,7 @@ pub fn hyb_run_scan_pathlist<H: HybPlanHost>(h: &mut H) -> Result<(), SiftError>
         let (ranked, limit_k, skip) = if st.disjunct {
             (false, 0, false)
         } else {
-            let (rk, _, lk, skip_ranked) =
-                h.scan_order_and_limit(!st.quals.is_empty(), residual)?;
+            let (rk, _, lk, skip_ranked) = h.scan_order_and_limit(!st.quals.is_empty(), residual)?;
             (rk, lk, skip_ranked)
         };
         if skip {
@@ -465,15 +444,8 @@ pub fn hyb_run_scan_pathlist<H: HybPlanHost>(h: &mut H) -> Result<(), SiftError>
         let reads_score = h.has_score_exprs()?;
         let calc = st.build_est(h, false, ranked, limit_k, reads_score)?;
         let ce = h.eval_costs(&calc, false, st.disjunct)?;
-        let (par_safe, cheapest) = h.can_parallel_scan(
-            st.disjunct,
-            ranked,
-            limit_k,
-            st.keyset,
-            &st.queries,
-            &st.quals,
-            &st.clauses,
-        )?;
+        let (par_safe, cheapest) =
+            h.can_parallel_scan(st.disjunct, ranked, limit_k, st.keyset, &st.queries, &st.quals, &st.clauses)?;
         let ch = hyb_decide_scan_path(&HybScanChoiceIn {
             is_table: st.is_table,
             disjunct: st.disjunct,
@@ -520,17 +492,13 @@ pub fn hyb_run_agg_paths<H: HybPlanHost>(h: &mut H) -> Result<(), SiftError> {
     };
     let colrel = st.colrel;
     with_colrel_cleanup(h, colrel, |h| {
-        let ok = if st.disjunct {
-            ris.len() == 1 && or_ok(h, &mut st, &ris)?
-        } else {
-            classify_quals(h, &mut st, &ris)?
-        };
+        let ok =
+            if st.disjunct { ris.len() == 1 && or_ok(h, &mut st, &ris)? } else { classify_quals(h, &mut st, &ris)? };
         if !ok {
             return Ok(());
         }
         let comp = h.compile_agg(st.is_table, st.col_ix, st.colrel, st.disjunct)?;
-        if !comp.ok || comp.score_outside || (st.disjunct && (comp.reads_score || !comp.or_cols_ok))
-        {
+        if !comp.ok || comp.score_outside || (st.disjunct && (comp.reads_score || !comp.or_cols_ok)) {
             return Ok(());
         }
         let reads_score = !st.disjunct && comp.reads_score;
@@ -566,15 +534,7 @@ pub fn hyb_run_agg_paths<H: HybPlanHost>(h: &mut H) -> Result<(), SiftError> {
         if ch.refuse_search {
             h.refuse_search()?;
         } else if ch.emit_serial || ch.emit_par {
-            h.emit_agg_path(
-                &ch,
-                &calc,
-                &st.qinfo,
-                &st.queries,
-                &st.quals,
-                &st.residuals,
-                &st.res_is_exists,
-            )?;
+            h.emit_agg_path(&ch, &calc, &st.qinfo, &st.queries, &st.quals, &st.residuals, &st.res_is_exists)?;
         }
         Ok(())
     })

@@ -2,19 +2,17 @@
 //! (`src/agg/plan/union_collapse.c`).
 
 use crate::pg_ast::{
-    PG_JOIN_INNER, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS,
-    PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING,
-    PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_PERMINFOS, PG_Q_HAS_ROW_SEC,
-    PG_Q_HAS_ROWMARKS, PG_Q_HAS_SORT, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW,
-    PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FOREIGN_TABLE, PG_RTE_RELATION, PG_RTE_SEC_BARRIER,
-    PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PgAstRead, PgPtr,
+    PG_JOIN_INNER, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS, PG_Q_HAS_CTES,
+    PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE,
+    PG_Q_HAS_OFFSET, PG_Q_HAS_PERMINFOS, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SORT, PG_Q_HAS_SRFS,
+    PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FOREIGN_TABLE, PG_RTE_RELATION,
+    PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PgAstRead, PgPtr,
     collect_child_queries, list_ptrs,
 };
 use crate::union_collapse::{
-    BranchQualInput, CollapseMode, CommonQualFlags, MergeArmColFlags, MergeColStrategy,
-    ParsedArmBranch, const_range_is_empty, eval_raising_filter_safe, parse_arm_branch,
-    partition_common_quals, plan_guarded_quals, plan_merge_column, range_type_for_type,
-    select_collapse_mode,
+    BranchQualInput, CollapseMode, CommonQualFlags, MergeArmColFlags, MergeColStrategy, ParsedArmBranch,
+    const_range_is_empty, eval_raising_filter_safe, parse_arm_branch, partition_common_quals, plan_guarded_quals,
+    plan_merge_column, range_type_for_type, select_collapse_mode,
 };
 
 /// Key metadata resolved on the first matching branch qual of a union collapse.
@@ -49,11 +47,7 @@ pub trait UnionCollapseHost: PgAstRead {
 
     fn collect_union_arms(&mut self, q: PgPtr, nrtes: i32) -> Result<Vec<PgPtr>, Self::Error>;
     fn arm_conjuncts(&mut self, arm_q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn first_input_quiet(
-        &mut self,
-        first_arm: PgPtr,
-        parents_with_q: &[PgPtr],
-    ) -> Result<bool, Self::Error>;
+    fn first_input_quiet(&mut self, first_arm: PgPtr, parents_with_q: &[PgPtr]) -> Result<bool, Self::Error>;
     fn arm_perminfos_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, Self::Error>;
     fn setop_ncols(&self, setop: PgPtr) -> usize;
     fn setop_col_is_date(&self, setop: PgPtr, col: usize) -> bool;
@@ -147,18 +141,13 @@ fn inner_sources<H: UnionCollapseHost>(host: &mut H, n: PgPtr) -> Result<bool, H
         PG_NODE_RANGE_TBL_REF => Ok(true),
         PG_NODE_JOIN_EXPR => {
             let ji = host.join_info(n);
-            Ok(ji.jtype == PG_JOIN_INNER
-                && inner_sources(host, ji.a)?
-                && inner_sources(host, ji.b)?)
+            Ok(ji.jtype == PG_JOIN_INNER && inner_sources(host, ji.a)? && inner_sources(host, ji.b)?)
         }
         _ => Ok(false),
     }
 }
 
-fn all_from_inner_sources<H: UnionCollapseHost>(
-    host: &mut H,
-    jointree: PgPtr,
-) -> Result<bool, H::Error> {
+fn all_from_inner_sources<H: UnionCollapseHost>(host: &mut H, jointree: PgPtr) -> Result<bool, H::Error> {
     let fromlist = host.join_info(jointree).a;
     for item in host.list_items(fromlist) {
         if !inner_sources(host, item)? {
@@ -255,10 +244,7 @@ fn check_matching_inputs<H: UnionCollapseHost>(
     for &aq in arms {
         let aqi = host.query_info(aq);
         let afrom = host.join_info(aqi.jointree).a;
-        if !host.equal(aqi.rtable, fqi.rtable)?
-            || !host.arm_perminfos_equal(aq, first)?
-            || !host.equal(afrom, ffrom)?
-        {
+        if !host.equal(aqi.rtable, fqi.rtable)? || !host.arm_perminfos_equal(aq, first)? || !host.equal(afrom, ffrom)? {
             return Ok(false);
         }
     }
@@ -342,18 +328,10 @@ fn collapse_union_query<H: UnionCollapseHost>(
     }
 
     let (common_ids, resid_positions) = partition_common_quals(&arm_qids);
-    let common_quals: Vec<PgPtr> = common_ids
-        .iter()
-        .map(|&id| uniq_quals[id as usize])
-        .collect();
+    let common_quals: Vec<PgPtr> = common_ids.iter().map(|&id| uniq_quals[id as usize]).collect();
     let mut arm_resids: Vec<Vec<PgPtr>> = Vec::with_capacity(arms.len());
     for (i, pos_list) in resid_positions.iter().enumerate() {
-        arm_resids.push(
-            pos_list
-                .iter()
-                .map(|&p| raw_arm_quals[i][p as usize])
-                .collect(),
-        );
+        arm_resids.push(pos_list.iter().map(|&p| raw_arm_quals[i][p as usize]).collect());
     }
 
     let mut key = UcKeyInfo::default();
@@ -438,8 +416,7 @@ fn collapse_union_query<H: UnionCollapseHost>(
         } else {
             false
         };
-        let (safe, exact_safe) =
-            eval_raising_filter_safe(w.aggs_raise, gplan.need_exact, exact_bounded);
+        let (safe, exact_safe) = eval_raising_filter_safe(w.aggs_raise, gplan.need_exact, exact_bounded);
         if !safe {
             return Ok(None);
         }
@@ -457,11 +434,8 @@ fn collapse_union_query<H: UnionCollapseHost>(
     let mut col_strats = Vec::with_capacity(ncols);
     for col in 0..ncols {
         let is_date = host.setop_col_is_date(qi.setops, col);
-        let (mflags, arm0_raises, day_shift_ok) =
-            host.inspect_merge_col(&arms, qi.setops, col, &stack, is_date)?;
-        let all_eq = mflags
-            .iter()
-            .all(|m| !m.resjunk && m.type_ok && m.eq_to_arm0);
+        let (mflags, arm0_raises, day_shift_ok) = host.inspect_merge_col(&arms, qi.setops, col, &stack, is_date)?;
+        let all_eq = mflags.iter().all(|m| !m.resjunk && m.type_ok && m.eq_to_arm0);
         let in_outer = if all_eq && arm0_raises {
             if owner.is_none() || ctename.is_empty() {
                 true
@@ -549,11 +523,7 @@ fn adjust_cte_refs<H: UnionCollapseHost>(
     Ok(())
 }
 
-fn walk_union_ctes<H: UnionCollapseHost>(
-    host: &mut H,
-    q: PgPtr,
-    w: &mut WalkState,
-) -> Result<(), H::Error> {
+fn walk_union_ctes<H: UnionCollapseHost>(host: &mut H, q: PgPtr, w: &mut WalkState) -> Result<(), H::Error> {
     if q.is_none() {
         return Ok(());
     }
@@ -562,10 +532,7 @@ fn walk_union_ctes<H: UnionCollapseHost>(
     let qi = host.query_info(q);
     for cte_ptr in host.list_items(qi.ctes) {
         let cte = host.cte_info(cte_ptr);
-        if cte.recursive
-            || cte.refcount == 0
-            || cte.ctequery.is_none()
-            || host.node_kind(cte.ctequery) != PG_NODE_QUERY
+        if cte.recursive || cte.refcount == 0 || cte.ctequery.is_none() || host.node_kind(cte.ctequery) != PG_NODE_QUERY
         {
             continue;
         }
@@ -615,7 +582,5 @@ pub const fn check_const_range_empty(
     hi_val: i64,
     cmp_result: i32,
 ) -> bool {
-    const_range_is_empty(
-        key_type, has_lo, lo_inc, lo_val, has_hi, hi_inc, hi_val, cmp_result,
-    )
+    const_range_is_empty(key_type, has_lo, lo_inc, lo_val, has_hi, hi_inc, hi_val, cmp_result)
 }

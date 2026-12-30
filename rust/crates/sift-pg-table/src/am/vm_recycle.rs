@@ -8,16 +8,16 @@ use sift_pg_base::guard::opt_slice;
 use sift_shm::RelFileLocator;
 use sift_table_f2::vm::recycle::{ActiveResvTracker, vm_recycle_compute_gaps, vm_recycle_hash64};
 pub use sift_table_f2::vm::recycle::{
-    SIFT_VBLK_MAX_RESV, SIFT_VBLK_RUNS_PER_REL, ShmVblkRelPool as CSiftVblkRelPool,
-    ShmVblkResv as CSiftVblkResv, ShmVblkRun as CSiftVblkRun,
+    SIFT_VBLK_MAX_RESV, SIFT_VBLK_RUNS_PER_REL, ShmVblkRelPool as CSiftVblkRelPool, ShmVblkResv as CSiftVblkResv,
+    ShmVblkRun as CSiftVblkRun,
 };
 pub use sift_table_f2::vm::state::VmClearRange as CSiftVmClearRange;
 sift_pg_base::pg_backend_local! {
     static ACTIVE_RESV: RefCell<ActiveResvTracker> = RefCell::new(ActiveResvTracker::default());
 }
 use crate::leaf::vm::{
-    vmr_attach, vmr_delete, vmr_delete_db, vmr_lookup_copy, vmr_mutate, vmr_register_exit,
-    vmr_register_invalidators, vmr_rel_loc_temp,
+    vmr_attach, vmr_delete, vmr_delete_db, vmr_lookup_copy, vmr_mutate, vmr_register_exit, vmr_register_invalidators,
+    vmr_rel_loc_temp,
 };
 /* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
 pub unsafe fn sift_rs_vm_recycle_hash64(loc: *const RelFileLocator) -> u64 {
@@ -32,9 +32,7 @@ pub unsafe fn sift_rs_vm_recycle_pool_pop(
     token_out: &mut u64,
 ) {
     unsafe {
-        let (blk, take, tok) = p
-            .as_mut()
-            .map_or((u32::MAX, 0, 0), |pool| pool.pop_lowest(want, min_want));
+        let (blk, take, tok) = p.as_mut().map_or((u32::MAX, 0, 0), |pool| pool.pop_lowest(want, min_want));
         *out_blk = blk;
         *take_out = take;
         *token_out = tok;
@@ -110,14 +108,7 @@ struct PopArg {
 unsafe extern "C" fn pop_mutate_cb(val: *mut c_void, _created: bool, arg: *mut c_void) {
     unsafe {
         let a = &mut *arg.cast::<PopArg>();
-        sift_rs_vm_recycle_pool_pop(
-            val.cast(),
-            a.want,
-            a.min_want,
-            &mut a.out,
-            &mut a.take,
-            &mut a.token,
-        );
+        sift_rs_vm_recycle_pool_pop(val.cast(), a.want, a.min_want, &mut a.out, &mut a.take, &mut a.token);
     }
 }
 unsafe extern "C" fn confirm_mutate_cb(val: *mut c_void, _created: bool, arg: *mut c_void) {
@@ -164,13 +155,7 @@ pub unsafe fn sift_tbl_vm_recycle_pop(
             return INVALID_BLOCK_NUMBER;
         }
         vmr_register_exit();
-        let mut arg = PopArg {
-            want,
-            min_want: min_want.max(1),
-            out: INVALID_BLOCK_NUMBER,
-            take: 0,
-            token: 0,
-        };
+        let mut arg = PopArg { want, min_want: min_want.max(1), out: INVALID_BLOCK_NUMBER, take: 0, token: 0 };
         let h = vm_recycle_hash64(loc);
         let _ = vmr_mutate(&loc, h, false, pop_mutate_cb, (&raw mut arg).cast());
         if arg.out != INVALID_BLOCK_NUMBER && arg.take > 0 {
@@ -191,13 +176,7 @@ pub unsafe fn sift_tbl_vm_recycle_confirm(loc: *const RelFileLocator, mut resv_t
             return;
         }
         let h = vm_recycle_hash64(*loc);
-        let _ = vmr_mutate(
-            loc,
-            h,
-            false,
-            confirm_mutate_cb,
-            (&raw mut resv_token).cast(),
-        );
+        let _ = vmr_mutate(loc, h, false, confirm_mutate_cb, (&raw mut resv_token).cast());
     }
 }
 pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut sift_abi::HostRel) -> u64 {
@@ -219,13 +198,7 @@ pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut sift_abi::HostRel) {
         if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
             return;
         }
-        let _ = vmr_mutate(
-            &loc,
-            vm_recycle_hash64(loc),
-            false,
-            drain_mutate_cb,
-            ptr::null_mut(),
-        );
+        let _ = vmr_mutate(&loc, vm_recycle_hash64(loc), false, drain_mutate_cb, ptr::null_mut());
     }
 }
 pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut sift_abi::HostRel, floor: &mut u64) {
@@ -282,8 +255,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
             return;
         }
         let mut snap = CSiftVblkRelPool::default();
-        let has_snap =
-            vmr_attach(false) && vmr_lookup_copy(&loc, vm_recycle_hash64(loc), &raw mut snap);
+        let has_snap = vmr_attach(false) && vmr_lookup_copy(&loc, vm_recycle_hash64(loc), &raw mut snap);
         let snap_val = if has_snap {
             let s = snap;
             if s.nresv > 0 {
@@ -307,18 +279,8 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
             if !vmr_attach(true) {
                 return;
             }
-            let mut arg = PushBatchArg {
-                pop_gen_start,
-                gaps: batch.as_ptr(),
-                ngaps: batch.len() as i32,
-            };
-            let _ = vmr_mutate(
-                &loc,
-                vm_recycle_hash64(loc),
-                true,
-                push_batch_mutate_cb,
-                (&raw mut arg).cast(),
-            );
+            let mut arg = PushBatchArg { pop_gen_start, gaps: batch.as_ptr(), ngaps: batch.len() as i32 };
+            let _ = vmr_mutate(&loc, vm_recycle_hash64(loc), true, push_batch_mutate_cb, (&raw mut arg).cast());
         });
     }
 }

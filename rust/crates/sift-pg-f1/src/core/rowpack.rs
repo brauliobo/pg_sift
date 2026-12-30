@@ -72,12 +72,7 @@ fn put_val(buf: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC, with_control:
         put_zz(buf, v.lo);
     }
 }
-unsafe fn get_val(
-    mut p: *const u8,
-    def: &SiftColDef,
-    v: &mut SiftColValueC,
-    with_control: bool,
-) -> *const u8 {
+unsafe fn get_val(mut p: *const u8, def: &SiftColDef, v: &mut SiftColValueC, with_control: bool) -> *const u8 {
     unsafe {
         let ctl = if with_control {
             let b = *p;
@@ -181,11 +176,7 @@ pub unsafe fn sift_colrow_pack(
         let _ = si_append(out.cast(), &buf);
     }
 }
-pub unsafe fn sift_colrow_unpack(
-    p: *const c_char,
-    sc: *const SiftColSchema,
-    row: *mut SiftColRowC,
-) -> *const c_char {
+pub unsafe fn sift_colrow_unpack(p: *const c_char, sc: *const SiftColSchema, row: *mut SiftColRowC) -> *const c_char {
     unsafe {
         if p.is_null() || sc.is_null() || row.is_null() {
             return p;
@@ -195,11 +186,7 @@ pub unsafe fn sift_colrow_unpack(
         let cols = crate::guard::opt_slice(sr.cols, ncols);
         let (ntop, nchild, nb) = count_top_child(cols);
         let mut cur = p.cast::<u8>();
-        sift_pg_base::guard::copy_opt(
-            cur,
-            (&raw mut rr.tid).cast::<u8>(),
-            size_of::<CItemPointerData>(),
-        );
+        sift_pg_base::guard::copy_opt(cur, (&raw mut rr.tid).cast::<u8>(), size_of::<CItemPointerData>());
         cur = cur.add(size_of::<CItemPointerData>());
         let bm = crate::guard::opt_slice(cur, nb);
         cur = cur.add(nb);
@@ -223,13 +210,8 @@ pub unsafe fn sift_colrow_unpack(
                 let pv = &*rr.val.add(d.parent as usize);
                 let n = if pv.isnull { 0usize } else { pv.v };
                 let irregular = bit_get(bm, ntop + nchild + child);
-                let arr = host_alloc(
-                    ptr::null_mut(),
-                    n.max(1) * size_of::<SiftColValueC>(),
-                    8,
-                    false,
-                )
-                .cast::<SiftColValueC>();
+                let arr = host_alloc(ptr::null_mut(), n.max(1) * size_of::<SiftColValueC>(), 8, false)
+                    .cast::<SiftColValueC>();
                 *rr.elem.add(c) = arr;
                 for i in 0..n {
                     cur = get_val(cur, d, &mut *arr.add(i), irregular);

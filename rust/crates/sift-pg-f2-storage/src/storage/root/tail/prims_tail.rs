@@ -15,9 +15,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         let desc = &*part;
         let hblk = desc.header_blk;
         let pgen = desc.hdr.part_gen;
-        if crate::f2::storage::compact::runner::xform_rcache_api::rcache_lookup_part_try(
-            rel, hblk, pgen, rv_out,
-        )? {
+        if crate::f2::storage::compact::runner::xform_rcache_api::rcache_lookup_part_try(rel, hblk, pgen, rv_out)? {
             *ok_out = true;
             return Ok(());
         }
@@ -34,10 +32,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         })?;
         if !raw.is_null()
             && let Some(view) =
-                crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(
-                    raw.cast(),
-                    len,
-                )?
+                crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(raw.cast(), len)?
         {
             *rv_out = view;
             *ok_out = true;

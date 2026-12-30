@@ -13,10 +13,9 @@ use super::host_palloc;
 use super::map_cells::CSiftStrCell;
 use super::mem_repl_rt::{
     sift_f2b_hook_cfg_mem, sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes,
-    sift_f2b_hook_mem_code_lookup, sift_f2b_hook_mem_hold_open, sift_f2b_hook_mem_leaf,
-    sift_f2b_hook_mem_log_cache, sift_f2b_hook_mem_open_init, sift_f2b_hook_mem_read_strs,
-    sift_f2b_hook_mem_release_close, sift_f2b_hook_mem_slab_cell, sift_f2b_hook_owns_cell_info,
-    sift_f2b_hook_sc_entity_owns,
+    sift_f2b_hook_mem_code_lookup, sift_f2b_hook_mem_hold_open, sift_f2b_hook_mem_leaf, sift_f2b_hook_mem_log_cache,
+    sift_f2b_hook_mem_open_init, sift_f2b_hook_mem_read_strs, sift_f2b_hook_mem_release_close,
+    sift_f2b_hook_mem_slab_cell, sift_f2b_hook_owns_cell_info, sift_f2b_hook_sc_entity_owns,
 };
 use crate::host::{sift_keymap_transient_n, sift_member_hash_bytes};
 use crate::scope::store::over::core::CSiftF2ScopeCell;
@@ -47,13 +46,7 @@ struct MemStrCache {
 
 impl Default for MemStrCache {
     fn default() -> Self {
-        Self {
-            p: ptr::null(),
-            len: 0,
-            hash: 0,
-            code: 0,
-            has: false,
-        }
+        Self { p: ptr::null(), len: 0, hash: 0, code: 0, has: false }
     }
 }
 
@@ -92,14 +85,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
             return Ok(());
         }
         let mem = host_palloc(size_of::<CSiftF2Mem>(), false)? as *mut CSiftF2Mem;
-        *mem = CSiftF2Mem {
-            map,
-            store_oid,
-            pad0: 0,
-            store: ptr::null_mut(),
-            holds: 0,
-            pad1: 0,
-        };
+        *mem = CSiftF2Mem { map, store_oid, pad0: 0, store: ptr::null_mut(), holds: 0, pad1: 0 };
         *out = mem;
         Ok(())
     }
@@ -145,33 +131,19 @@ pub(crate) fn sift_rs_f2b_mem_release(mem: *mut CSiftF2Mem) -> Result<(), SiftEr
 }
 
 /// Replaces `sift_f2s_mem_map` (`src/col/f2/scope/mem.c`).
-pub(crate) unsafe fn sift_f2s_mem_map(
-    mem: *const CSiftF2Mem,
-) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
-    if mem.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (*mem).map }
-    }
+pub(crate) unsafe fn sift_f2s_mem_map(mem: *const CSiftF2Mem) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
+    if mem.is_null() { ptr::null_mut() } else { unsafe { (*mem).map } }
 }
 
 /// Replaces `sift_f2s_mem_transient` (`src/col/f2/scope/mem.c`).
 pub(crate) unsafe fn sift_f2s_mem_transient(mem: *const CSiftF2Mem) -> bool {
-    if mem.is_null() {
-        false
-    } else {
-        unsafe { sift_keymap_transient_n((*mem).map) > 0 }
-    }
+    if mem.is_null() { false } else { unsafe { sift_keymap_transient_n((*mem).map) > 0 } }
 }
 
 pub(crate) use super::mem_repl_rt::sift_f2b_hook_mem_bytes_run as sift_rs_f2b_mem_bytes;
 
 #[inline]
-fn mem_code_st(
-    mem: *const CSiftF2Mem,
-    s: *const c_char,
-    len: u32,
-) -> Result<(bool, i64), SiftError> {
+fn mem_code_st(mem: *const CSiftF2Mem, s: *const c_char, len: u32) -> Result<(bool, i64), SiftError> {
     let mut code = 0i64;
     let mut found = false;
     unsafe { sift_f2b_hook_mem_code_lookup(&*mem, s, len, &mut code, &mut found) }?;
@@ -230,10 +202,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
                         && slot.hash == h
                         && slot.len == cell.len
                         && sift_pg_base::guard::opt_slice(slot.p, slot.len as usize)
-                            == sift_pg_base::guard::opt_slice(
-                                cell.p.cast::<u8>(),
-                                cell.len as usize,
-                            );
+                            == sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize);
                     if hit {
                         last_code = slot.code;
                         last_has = slot.has;
@@ -242,13 +211,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
                         let (has, code) = mem_code_st(mem, cell.p as *const c_char, cell.len)?;
                         last_has = has;
                         last_code = code;
-                        *slot = MemStrCache {
-                            p: cell.p.cast(),
-                            len: cell.len,
-                            hash: h,
-                            code,
-                            has,
-                        };
+                        *slot = MemStrCache { p: cell.p.cast(), len: cell.len, hash: h, code, has };
                         lookups += 1;
                     }
                     last_p = cell.p.cast();
@@ -334,8 +297,8 @@ fn translate_stored_st(
         }
         #[cfg(feature = "testing")]
         {
-            let test_bits = sift_pg_col::test::gucs::sift_test_member_hash_bits
-                .load(core::sync::atomic::Ordering::Relaxed);
+            let test_bits =
+                sift_pg_col::test::gucs::sift_test_member_hash_bits.load(core::sync::atomic::Ordering::Relaxed);
             if test_bits > 0 {
                 matched = false;
             }
@@ -366,11 +329,8 @@ fn translate_transient_st(
             return Ok(true);
         }
         let (old_m, old_n) = (*changed, *nchanged as usize);
-        let old_slice = if !old_m.is_null() && old_n > 0 {
-            sift_pg_base::guard::opt_slice(old_m, old_n)
-        } else {
-            &[][..]
-        };
+        let old_slice =
+            if !old_m.is_null() && old_n > 0 { sift_pg_base::guard::opt_slice(old_m, old_n) } else { &[][..] };
         let word_slice = sift_pg_base::guard::opt_slice(words, nwords as usize);
         let mut stack_hits = [0i64; 32];
         let mut n_stack = 0usize;
@@ -384,11 +344,7 @@ fn translate_transient_st(
             sift_f2b_hook_keymap_bytes(map, code, &mut len, &mut s_ptr)?;
             let word = sift_member_hash_bytes(s_ptr, len) as i64;
             if word_slice.binary_search(&word).is_ok() {
-                let cur_added = if heap_hits.is_empty() {
-                    n_stack
-                } else {
-                    heap_hits.len()
-                };
+                let cur_added = if heap_hits.is_empty() { n_stack } else { heap_hits.len() };
                 if old_n + cur_added >= limit_usize {
                     super::host_pfree(old_m as *mut u8);
                     return Ok(false);
@@ -406,20 +362,12 @@ fn translate_transient_st(
             }
         }
 
-        let n_hits = if heap_hits.is_empty() {
-            n_stack
-        } else {
-            heap_hits.len()
-        };
+        let n_hits = if heap_hits.is_empty() { n_stack } else { heap_hits.len() };
         if n_hits == 0 {
             return Ok(true);
         }
 
-        let hits_mut: &mut [i64] = if heap_hits.is_empty() {
-            &mut stack_hits[..n_stack]
-        } else {
-            &mut heap_hits
-        };
+        let hits_mut: &mut [i64] = if heap_hits.is_empty() { &mut stack_hits[..n_stack] } else { &mut heap_hits };
         hits_mut.reverse();
 
         let fast_sorted = old_slice.is_empty() || old_slice[0] >= 0;
@@ -442,11 +390,7 @@ fn translate_transient_st(
         let new_m = host_palloc(total.max(1) * size_of::<i64>(), false)? as *mut i64;
         sift_pg_base::guard::write_slice(new_m, hits_mut.as_ref());
         if !old_slice.is_empty() {
-            sift_pg_base::guard::copy_opt(
-                old_slice.as_ptr(),
-                new_m.add(hits_mut.len()),
-                old_slice.len(),
-            );
+            sift_pg_base::guard::copy_opt(old_slice.as_ptr(), new_m.add(hits_mut.len()), old_slice.len());
         }
         super::host_pfree(old_m as *mut u8);
         *changed = new_m;

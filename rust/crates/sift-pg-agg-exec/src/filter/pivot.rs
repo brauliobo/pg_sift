@@ -24,19 +24,13 @@ pub unsafe fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBatchSel) -> u
     if dst.is_null() || bs.is_null() {
         return 0;
     }
-    let (sel, out) = unsafe {
-        (
-            SelView::new(&*bs),
-            crate::guard::opt_slice_mut(dst, VEC_WORDS),
-        )
-    };
+    let (sel, out) = unsafe { (SelView::new(&*bs), crate::guard::opt_slice_mut(dst, VEC_WORDS)) };
     sel.copy_mask_to(out) as u32
 }
 pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut CSiftFilterMasks {
     unsafe {
         let nf = nfilters.clamp(0, PIVOT_MAX_FILTERS as i32);
-        let m =
-            host_alloc_in(cx, size_of::<CSiftFilterMasks>(), 8, true).cast::<CSiftFilterMasks>();
+        let m = host_alloc_in(cx, size_of::<CSiftFilterMasks>(), 8, true).cast::<CSiftFilterMasks>();
         if m.is_null() {
             return ptr::null_mut();
         }
@@ -199,12 +193,7 @@ pub unsafe fn sift_fmasks_free(m: *mut CSiftFilterMasks) {
         return;
     }
     unsafe {
-        for p in [
-            (*m).bits.cast::<u8>(),
-            (*m).base_bits.cast(),
-            (*m).rows.cast(),
-            m.cast(),
-        ] {
+        for p in [(*m).bits.cast::<u8>(), (*m).base_bits.cast(), (*m).rows.cast(), m.cast()] {
             sift_pg_base::guard::free_opt(p);
         }
     }

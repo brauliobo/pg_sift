@@ -4,8 +4,8 @@
 
 pub use crate::compact_exec::SIFT_EPOCH_JOIN_MAX;
 use sift_f2_manifest::{
-    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_PART_FLAG_HAS_TIME0,
-    SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_TIME_HOT, SiftPartDesc, part_has_time,
+    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
+    SIFT_PART_FLAG_TIME_HOT, SiftPartDesc, part_has_time,
 };
 use sift_f2_wire::tags::SIFT_PART_FLAG_TIME_COLD;
 use sift_host::SiftError;
@@ -54,14 +54,7 @@ impl Default for CompactCut {
 impl CompactCut {
     #[inline]
     pub const fn none() -> Self {
-        Self {
-            slot: 0,
-            at: i64::MIN,
-            tier: false,
-            epoch_kind: EpochKind::None,
-            epoch_mult: 1,
-            time_unit: 0,
-        }
+        Self { slot: 0, at: i64::MIN, tier: false, epoch_kind: EpochKind::None, epoch_mult: 1, time_unit: 0 }
     }
 
     #[inline]
@@ -72,20 +65,12 @@ impl CompactCut {
 
 #[inline]
 const fn has_time_flag(slot: usize) -> u16 {
-    if slot == 0 {
-        SIFT_PART_FLAG_HAS_TIME0 as u16
-    } else {
-        SIFT_PART_FLAG_HAS_TIME1 as u16
-    }
+    if slot == 0 { SIFT_PART_FLAG_HAS_TIME0 as u16 } else { SIFT_PART_FLAG_HAS_TIME1 as u16 }
 }
 
 #[inline]
 const fn dirty_time_flag(slot: usize) -> u16 {
-    if slot == 0 {
-        SIFT_CDLA_DIRTY_TIME0
-    } else {
-        SIFT_CDLA_DIRTY_TIME1
-    }
+    if slot == 0 { SIFT_CDLA_DIRTY_TIME0 } else { SIFT_CDLA_DIRTY_TIME1 }
 }
 
 /// Howard Hinnant's civil-from-days: proleptic Gregorian `(year, month)` from days since 1970-01-01.
@@ -112,35 +97,24 @@ pub fn parse_epoch_spec(spec: &str) -> Result<(EpochKind, u32), SiftError> {
     let mut parts = trimmed.split_whitespace();
     let first = parts.next().unwrap_or("");
     let (mult, unit_str) = if first.bytes().all(|b| b.is_ascii_digit()) {
-        let n: u64 = first
-            .parse()
-            .map_err(|_| SiftError::invalid("time_slice multiplier must be between 1 and 10000"))?;
+        let n: u64 =
+            first.parse().map_err(|_| SiftError::invalid("time_slice multiplier must be between 1 and 10000"))?;
         if n == 0 {
-            return Err(SiftError::invalid(
-                "time_slice multiplier must be at least 1",
-            ));
+            return Err(SiftError::invalid("time_slice multiplier must be at least 1"));
         }
         if n > u64::from(SIFT_EPOCH_MAX_MULT) {
-            return Err(SiftError::invalid(
-                "time_slice multiplier must be between 1 and 10000",
-            ));
+            return Err(SiftError::invalid("time_slice multiplier must be between 1 and 10000"));
         }
         let Some(u) = parts.next() else {
-            return Err(SiftError::invalid(
-                "time_slice must be 'off' or '[N] day|week|month|quarter|year'",
-            ));
+            return Err(SiftError::invalid("time_slice must be 'off' or '[N] day|week|month|quarter|year'"));
         };
         if parts.next().is_some() {
-            return Err(SiftError::invalid(
-                "time_slice must be 'off' or '[N] day|week|month|quarter|year'",
-            ));
+            return Err(SiftError::invalid("time_slice must be 'off' or '[N] day|week|month|quarter|year'"));
         }
         (n as u32, u)
     } else {
         if parts.next().is_some() {
-            return Err(SiftError::invalid(
-                "time_slice must be 'off' or '[N] day|week|month|quarter|year'",
-            ));
+            return Err(SiftError::invalid("time_slice must be 'off' or '[N] day|week|month|quarter|year'"));
         }
         (1u32, first)
     };
@@ -152,9 +126,7 @@ pub fn parse_epoch_spec(spec: &str) -> Result<(EpochKind, u32), SiftError> {
         "quarter" | "quarters" => EpochKind::Quarter,
         "year" | "years" => EpochKind::Year,
         _ => {
-            return Err(SiftError::invalid(
-                "time_slice must be 'off' or '[N] day|week|month|quarter|year'",
-            ));
+            return Err(SiftError::invalid("time_slice must be 'off' or '[N] day|week|month|quarter|year'"));
         }
     };
     Ok((kind, mult))
@@ -282,9 +254,5 @@ pub fn part_flag(cut: &CompactCut, epoch_id: i64) -> u16 {
     if !cut.tier || cut.at == i64::MIN {
         return 0;
     }
-    if epoch_is_cold(cut, epoch_id) {
-        SIFT_PART_FLAG_TIME_COLD as u16
-    } else {
-        SIFT_PART_FLAG_TIME_HOT as u16
-    }
+    if epoch_is_cold(cut, epoch_id) { SIFT_PART_FLAG_TIME_COLD as u16 } else { SIFT_PART_FLAG_TIME_HOT as u16 }
 }

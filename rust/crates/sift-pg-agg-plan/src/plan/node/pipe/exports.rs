@@ -8,11 +8,7 @@ use sift_agg_vexpr::pipe::{PIPE_MAX_DIMS, run_finish, run_pipe};
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_vec::VEC_WORDS;
-pub unsafe extern "C" fn sift_agg_pipe_dim_slot(
-    p: *const CSiftAggPipe,
-    dim: c_int,
-    pay: c_int,
-) -> c_int {
+pub unsafe extern "C" fn sift_agg_pipe_dim_slot(p: *const CSiftAggPipe, dim: c_int, pay: c_int) -> c_int {
     unsafe { (&*p).pay_slot[dim as usize] + pay }
 }
 pub unsafe extern "C" fn sift_agg_pipe_take_emit(
@@ -35,10 +31,7 @@ pub unsafe extern "C" fn sift_agg_pipe_semi_reset(p: *mut CSiftAggPipe) {
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_vec_col(
-    spec: *const CSiftAggSpec,
-    v: c_int,
-) -> *const CSiftAggCol {
+pub unsafe extern "C" fn sift_agg_vec_col(spec: *const CSiftAggSpec, v: c_int) -> *const CSiftAggCol {
     unsafe {
         let Some(sp) = spec.as_ref() else {
             return ptr::null();
@@ -59,10 +52,7 @@ pub unsafe extern "C" fn sift_agg_vec_col(
         }
         if vi < 2 * naggs {
             let a = &aggs[vi - naggs];
-            return if a.kind == SAGG_ARG_MAX
-                || a.kind == SAGG_ARG_MIN
-                || (agg_is_gen(a.kind) && a.arg2.typid != 0)
-            {
+            return if a.kind == SAGG_ARG_MAX || a.kind == SAGG_ARG_MIN || (agg_is_gen(a.kind) && a.arg2.typid != 0) {
                 &raw const a.arg2
             } else {
                 ptr::null()
@@ -72,20 +62,12 @@ pub unsafe extern "C" fn sift_agg_vec_col(
         for a in aggs {
             if v >= cur && v < cur + a.nxcols {
                 let c = (v - cur) as usize;
-                return if c < a.xcol.len() {
-                    &raw const a.xcol[c]
-                } else {
-                    ptr::null()
-                };
+                return if c < a.xcol.len() { &raw const a.xcol[c] } else { ptr::null() };
             }
             cur += a.nxcols;
         }
         let fi = (v - cur) as usize;
-        if fi < sp.fcol.len() {
-            &raw const sp.fcol[fi]
-        } else {
-            ptr::null()
-        }
+        if fi < sp.fcol.len() { &raw const sp.fcol[fi] } else { ptr::null() }
     }
 }
 pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_int) -> c_int {
@@ -115,11 +97,7 @@ pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_in
         0
     }
 }
-pub unsafe fn sift_rs_pipe_run_pure(
-    pipe: *mut CSiftAggPipe,
-    fact: *const sift_abi::PgNode,
-    bs: *mut sift_abi::PgNode,
-) {
+pub unsafe fn sift_rs_pipe_run_pure(pipe: *mut CSiftAggPipe, fact: *const sift_abi::PgNode, bs: *mut sift_abi::PgNode) {
     let mut host = PipeBridge::new(pipe, false);
     let _ = run_pipe(&mut host, fact as usize, bs as usize);
 }
@@ -161,9 +139,6 @@ pub fn pipe_is_pure(p: &CSiftAggPipe, no_gate_ptr: *const sift_abi::PgNode) -> b
     }
     true
 }
-pub unsafe fn sift_rs_pipe_is_pure(
-    p: *const CSiftAggPipe,
-    no_gate: *const sift_abi::PgNode,
-) -> bool {
+pub unsafe fn sift_rs_pipe_is_pure(p: *const CSiftAggPipe, no_gate: *const sift_abi::PgNode) -> bool {
     unsafe { p.as_ref() }.is_some_and(|pr| pipe_is_pure(pr, no_gate))
 }

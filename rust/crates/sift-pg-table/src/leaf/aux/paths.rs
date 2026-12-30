@@ -20,10 +20,7 @@ pub unsafe fn pth_table_paths_try(
     out: &mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     let natts = rel_natts(rel)?;
-    let mut ctx = PthCollectCtx {
-        allowed: Vec::new(),
-        out: Vec::new(),
-    };
+    let mut ctx = PthCollectCtx { allowed: Vec::new(), out: Vec::new() };
     for i in 1..=natts {
         if i == c_int::from(attno) {
             continue;
@@ -63,10 +60,7 @@ unsafe extern "C" fn take_paths_opt_cb(name: *const c_char, val: *const c_char, 
         }
     }
 }
-pub unsafe fn pth_option_val_try(
-    prid: u32,
-    ov: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn pth_option_val_try(prid: u32, ov: &mut *const c_char) -> Result<(), sift_host::SiftError> {
     let mut v = ptr::null::<c_char>();
     def_pth_op(&mut CSiftF2PgIo {
         p1: (take_paths_opt_cb as *const c_void).cast_mut(),
@@ -133,11 +127,7 @@ pub unsafe fn pth_validate_spec_try(
             if (f & 4) == 0 {
                 continue;
             }
-            let k = if sh.is_null() {
-                0
-            } else {
-                unsafe { sift_col_shred_nleaves(sh, a) }
-            };
+            let k = if sh.is_null() { 0 } else { unsafe { sift_col_shred_nleaves(sh, a) } };
             if k > 0 {
                 let mut metas = Vec::with_capacity(k as usize);
                 for i in 0..k {
@@ -153,14 +143,7 @@ pub unsafe fn pth_validate_spec_try(
                         parent: d.parent,
                     });
                 }
-                unsafe {
-                    sift_rs_tbl_f2_paths_distinct(
-                        rel,
-                        opt_slice(metas.as_ptr(), k.max(0) as usize),
-                        k,
-                        nm,
-                    )
-                }?;
+                unsafe { sift_rs_tbl_f2_paths_distinct(rel, opt_slice(metas.as_ptr(), k.max(0) as usize), k, nm) }?;
             }
             n += 1 + k;
         }
@@ -172,12 +155,7 @@ pub unsafe fn pth_validate_spec_try(
     *tot = res?;
     Ok(())
 }
-pub unsafe fn pth_leaf_meta(
-    s: &crate::types::CSiftF2Store,
-    leaf: c_int,
-    is_p: &mut bool,
-    m: &mut CR3PathDefMeta,
-) {
+pub unsafe fn pth_leaf_meta(s: &crate::types::CSiftF2Store, leaf: c_int, is_p: &mut bool, m: &mut CR3PathDefMeta) {
     unsafe {
         let ip = leaf_is_path(s, leaf);
         *is_p = ip;
@@ -227,11 +205,7 @@ pub unsafe fn pth_add_leaves_try(
         d.id = (n + i) as i16;
         d.attno = a as i16;
         d.name = dup_name;
-        d.parent = if d.parent < 0 {
-            -1
-        } else {
-            (n as i16) + d.parent
-        };
+        d.parent = if d.parent < 0 { -1 } else { (n as i16) + d.parent };
         unsafe {
             *store.leaf_attno.add(idx) = a as i16;
             *store.kinds.add(idx) = sift_f2_def_kind(ptr::from_ref(d).cast());
@@ -330,24 +304,16 @@ pub unsafe fn blob_read_extents_try(
                 }
                 if ex.nblocks > INVALID_BLOCK_NUMBER - ex.start {
                     let rname = cstr_str(sift_r3_host_rel_name(rel));
-                    let msg = CString::new(format!(
-                        "a wide value of table \"{rname}\" has an extent past the last block"
-                    ))
-                    .unwrap_or_default();
+                    let msg =
+                        CString::new(format!("a wide value of table \"{rname}\" has an extent past the last block"))
+                            .unwrap_or_default();
                     aux_damage_other_try(msg.as_ptr())?;
                 }
                 let blk = ex.start + b;
                 let n = (target - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
                 let (mut buf, mut page) = (0i32, ptr::null_mut());
                 (sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
-                let exp = sift_f2_pg_page_expect_try(
-                    rel,
-                    page,
-                    blk,
-                    u16::from(SIFT_PT_DATA),
-                    page_gen,
-                    0,
-                );
+                let exp = sift_f2_pg_page_expect_try(rel, page, blk, u16::from(SIFT_PT_DATA), page_gen, 0);
                 if let Err(e) = exp {
                     sift_f2_pg_buf_unlock_release(buf);
                     return Err(e);
@@ -357,17 +323,11 @@ pub unsafe fn blob_read_extents_try(
                 if used < n {
                     sift_f2_pg_buf_unlock_release(buf);
                     let rname = cstr_str(sift_r3_host_rel_name(rel));
-                    let msg = CString::new(format!(
-                        "a wide value of table \"{rname}\" is longer than its page"
-                    ))
-                    .unwrap_or_default();
+                    let msg = CString::new(format!("a wide value of table \"{rname}\" is longer than its page"))
+                        .unwrap_or_default();
                     aux_damage_other_try(msg.as_ptr())?;
                 }
-                sift_pg_base::guard::copy_opt(
-                    page.add(SIFT_PAGE_HDR_SIZE),
-                    dst.add(done as usize),
-                    n as usize,
-                );
+                sift_pg_base::guard::copy_opt(page.add(SIFT_PAGE_HDR_SIZE), dst.add(done as usize), n as usize);
                 sift_f2_pg_buf_unlock_release(buf);
                 done += u64::from(n);
             }
@@ -410,10 +370,8 @@ pub unsafe fn blob_decompress_datum_try(
                 rlen as usize,
             )) {
                 let rname = cstr_str(sift_r3_host_rel_name(rel));
-                let msg = CString::new(format!(
-                    "a wide value of table \"{rname}\" does not decompress"
-                ))
-                .unwrap_or_default();
+                let msg =
+                    CString::new(format!("a wide value of table \"{rname}\" does not decompress")).unwrap_or_default();
                 aux_damage_other_try(msg.as_ptr())?;
             }
         }

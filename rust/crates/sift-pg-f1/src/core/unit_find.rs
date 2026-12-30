@@ -3,9 +3,7 @@ use crate::core::{SiftAddrIdxC, SiftCUnitViewC};
 use crate::table::host_helpers::host_alloc;
 use core::mem::size_of;
 use core::ptr;
-use sift_f1_store::unit_find::{
-    FIND_ROWS_BISECT, fill_addr_idx_first, gallop_lower_bound, match_page_hits,
-};
+use sift_f1_store::unit_find::{FIND_ROWS_BISECT, fill_addr_idx_first, gallop_lower_bound, match_page_hits};
 use sift_host::SiftError;
 const FIND_DENSE_KEYS: u64 = 3;
 const FIND_PAGES_ONE_BY_ONE: u32 = 3;
@@ -25,12 +23,9 @@ pub(crate) unsafe fn find_keyed_inner(
         if npages == 0 || keys.is_empty() {
             return Ok(0);
         }
-        let (blocks, rowstart) = (
-            crate::guard::opt_slice(vr.blocks, npages),
-            crate::guard::opt_slice(vr.rowstart, npages + 1),
-        );
-        let dense = (keys.len() as u64)
-            >= FIND_DENSE_KEYS * (u64::from(vr.kblk1) - u64::from(vr.kblk0) + 1);
+        let (blocks, rowstart) =
+            (crate::guard::opt_slice(vr.blocks, npages), crate::guard::opt_slice(vr.rowstart, npages + 1));
+        let dense = (keys.len() as u64) >= FIND_DENSE_KEYS * (u64::from(vr.kblk1) - u64::from(vr.kblk0) + 1);
         let (mut p, mut k, mut found, mut decoded) = (0usize, 0usize, 0usize, 0u32);
         loop {
             if k >= keys.len() || p >= npages {
@@ -56,11 +51,7 @@ pub(crate) unsafe fn find_keyed_inner(
                 && k + (r1 - r0) * FIND_ROWS_BISECT < keys.len()
                 && ((keys[k + (r1 - r0) * FIND_ROWS_BISECT] >> 16) as u32) == blk
             {
-                let kend = u64_from(
-                    keys,
-                    k + (r1 - r0) * FIND_ROWS_BISECT,
-                    (u64::from(blk) + 1) << 16,
-                );
+                let kend = u64_from(keys, k + (r1 - r0) * FIND_ROWS_BISECT, (u64::from(blk) + 1) << 16);
                 found = match_page_hits(&keys[k..kend], blk, &ko[..r1 - r0], r0, rows, at, found);
                 k = kend;
             } else {
@@ -96,30 +87,17 @@ pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut Si
         if span > SIFT_ADDR_IDX_SPAN * u64::from(n) {
             return ptr::null_mut();
         }
-        let x =
-            host_alloc(ptr::null_mut(), size_of::<SiftAddrIdxC>(), 8, false).cast::<SiftAddrIdxC>();
+        let x = host_alloc(ptr::null_mut(), size_of::<SiftAddrIdxC>(), 8, false).cast::<SiftAddrIdxC>();
         if x.is_null() {
             return ptr::null_mut();
         }
-        let first_ptr = host_alloc(
-            ptr::null_mut(),
-            ((span as usize) + 1) * size_of::<u32>(),
-            4,
-            false,
-        )
-        .cast::<u32>();
+        let first_ptr = host_alloc(ptr::null_mut(), ((span as usize) + 1) * size_of::<u32>(), 4, false).cast::<u32>();
         if first_ptr.is_null() {
             return ptr::null_mut();
         }
         let first = crate::guard::opt_slice_mut(first_ptr, (span as usize) + 1);
         fill_addr_idx_first(kslice, blk0, first);
-        *x = SiftAddrIdxC {
-            keys,
-            n,
-            blk0,
-            blk1,
-            first: first_ptr,
-        };
+        *x = SiftAddrIdxC { keys, n, blk0, blk1, first: first_ptr };
         x
     }
 }
@@ -157,11 +135,8 @@ pub unsafe fn sift_rs_cunit_find_addrs(
         let first = crate::guard::opt_slice(ir.first, span + 1);
         let (mut found, mut decoded) = (0usize, 0u32);
         let p0 = page_from_block(blocks, 0, ir.blk0);
-        for (p, &blk) in blocks[p0..npages]
-            .iter()
-            .enumerate()
-            .map(|(off, b)| (p0 + off, b))
-            .take_while(|&(_, &blk)| blk <= ir.blk1)
+        for (p, &blk) in
+            blocks[p0..npages].iter().enumerate().map(|(off, b)| (p0 + off, b)).take_while(|&(_, &blk)| blk <= ir.blk1)
         {
             let bi = (blk - ir.blk0) as usize;
             let ks = first[bi] as usize;
@@ -174,15 +149,7 @@ pub unsafe fn sift_rs_cunit_find_addrs(
                 let ko = keyed_page_offsets_inner(v.cast_mut(), p as u32)?;
                 let r0 = rowstart[p] as usize;
                 let r1 = rowstart[p + 1] as usize;
-                found = match_page_hits(
-                    &keys[ks..ke],
-                    blk,
-                    &ko[..r1 - r0],
-                    r0,
-                    rslice,
-                    aslice,
-                    found,
-                );
+                found = match_page_hits(&keys[ks..ke], blk, &ko[..r1 - r0], r0, rslice, aslice, found);
             }
         }
         *found_out = found as u32;

@@ -7,16 +7,15 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use sift_abi::HostMemCtx;
 use sift_agg_exec::{
-    SIP_ADAPT_WARMUP_BATCHES, SIP_DISABLE_HIT_RATE, SIP_EXACT_MAX, SIP_REENABLE_HIT_RATE,
-    SIP_REPROBE_GRANULES,
+    SIP_ADAPT_WARMUP_BATCHES, SIP_DISABLE_HIT_RATE, SIP_EXACT_MAX, SIP_REENABLE_HIT_RATE, SIP_REPROBE_GRANULES,
 };
 use sift_ht::hash::{hash_bytes, hash_lenpfx, hash1};
 use sift_ht::sip::{
-    SIP_FLAG_EMPTY, SIP_FLAG_HAS_BLOOM, SIP_FLAG_HAS_EXACT, SIP_FLAG_READY,
-    SipAdaptFinishGranuleArgs, SipAdaptUpdateBatchArgs, SipProbeGranuleEvalArgs, exact_keys_insert,
-    sbbf_insert_words, sbbf_measure_fpr, sbbf_probe_words, sip_adapt_finish_granule,
-    sip_adapt_update_batch, sip_blocks_for, sip_budget_for_kb, sip_filter_bits, sip_finalize_flags,
-    sip_mask_and_valid, sip_mask_popcount, sip_probe_granule_eval, sip_probe_ints_mask,
+    SIP_FLAG_EMPTY, SIP_FLAG_HAS_BLOOM, SIP_FLAG_HAS_EXACT, SIP_FLAG_READY, SipAdaptFinishGranuleArgs,
+    SipAdaptUpdateBatchArgs, SipProbeGranuleEvalArgs, exact_keys_insert, sbbf_insert_words, sbbf_measure_fpr,
+    sbbf_probe_words, sip_adapt_finish_granule, sip_adapt_update_batch, sip_blocks_for, sip_budget_for_kb,
+    sip_filter_bits, sip_finalize_flags, sip_mask_and_valid, sip_mask_popcount, sip_probe_granule_eval,
+    sip_probe_ints_mask,
 };
 use sift_pg_base::abi::consts::UUID_LEN;
 use sift_sketches::sbbf::SBBF_BLOCK_BYTES;
@@ -36,8 +35,7 @@ pub struct CSiftSipFilter {
     pub n_blocks: u32,
     pub n_inserted: AtomicU64,
 }
-const SIP_HDR_BYTES: usize =
-    core::mem::size_of::<CSiftSipFilter>().next_multiple_of(SBBF_BLOCK_BYTES);
+const SIP_HDR_BYTES: usize = core::mem::size_of::<CSiftSipFilter>().next_multiple_of(SBBF_BLOCK_BYTES);
 const _: () = {
     assert!(core::mem::size_of::<CSiftSipFilter>() == 560);
     assert!(SIP_HDR_BYTES == 576);
@@ -112,13 +110,10 @@ pub unsafe extern "C" fn sift_sip_insert_i64(sip: *mut CSiftSipFilter, key: i64)
     if key > f.max_key.load(Ordering::Relaxed) {
         f.max_key.store(key, Ordering::Relaxed);
     }
-    if f.exact_open.load(Ordering::Relaxed)
-        && !exact_keys_insert(&mut f.exact_keys, &mut f.n_exact, key)
-    {
+    if f.exact_open.load(Ordering::Relaxed) && !exact_keys_insert(&mut f.exact_keys, &mut f.n_exact, key) {
         f.exact_open.store(false, Ordering::Relaxed);
     }
-    f.n_inserted
-        .store(f.n_inserted.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
+    f.n_inserted.store(f.n_inserted.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
     let n_blocks = f.n_blocks;
     let blocks = unsafe { sip_blocks_slice_mut(sip, n_blocks) };
     sbbf_insert_words(blocks, n_blocks, hash1(key as u64));
@@ -130,8 +125,7 @@ pub unsafe fn sift_sip_insert_hash(sip: *mut CSiftSipFilter, hash: u64) {
     };
     f.hash_only.store(true, Ordering::Relaxed);
     f.exact_open.store(false, Ordering::Relaxed);
-    f.n_inserted
-        .store(f.n_inserted.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
+    f.n_inserted.store(f.n_inserted.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
     let n_blocks = f.n_blocks;
     let blocks = unsafe { sip_blocks_slice_mut(sip, n_blocks) };
     sbbf_insert_words(blocks, n_blocks, hash);
@@ -153,23 +147,13 @@ pub unsafe extern "C" fn sift_sip_finalize(sip: *mut CSiftSipFilter) {
         return;
     };
     let n_ins = f.n_inserted.load(Ordering::Relaxed);
-    let rate = if n_ins == 0 {
-        0.0
-    } else {
-        sbbf_measure_fpr(unsafe { sip_blocks_slice(sip, f.n_blocks) }, f.n_blocks)
-    };
-    let flags = sip_finalize_flags(
-        n_ins,
-        f.hash_only.load(Ordering::Relaxed),
-        f.exact_open.load(Ordering::Relaxed),
-        rate,
-    );
+    let rate =
+        if n_ins == 0 { 0.0 } else { sbbf_measure_fpr(unsafe { sip_blocks_slice(sip, f.n_blocks) }, f.n_blocks) };
+    let flags =
+        sip_finalize_flags(n_ins, f.hash_only.load(Ordering::Relaxed), f.exact_open.load(Ordering::Relaxed), rate);
     f.state_flags.store(flags, Ordering::Release);
 }
-pub unsafe extern "C" fn sift_sip_merge_atomic(
-    dst: *mut CSiftSipFilter,
-    src: *const CSiftSipFilter,
-) {
+pub unsafe extern "C" fn sift_sip_merge_atomic(dst: *mut CSiftSipFilter, src: *const CSiftSipFilter) {
     let (Some(d_ref), Some(s_ref)) = (unsafe { dst.as_ref() }, unsafe { src.as_ref() }) else {
         return;
     };
@@ -184,15 +168,9 @@ pub unsafe extern "C" fn sift_sip_merge_atomic(
             dw.fetch_or(sw, Ordering::Relaxed);
         }
     }
-    d_ref
-        .min_key
-        .fetch_min(s_ref.min_key.load(Ordering::Relaxed), Ordering::Relaxed);
-    d_ref
-        .max_key
-        .fetch_max(s_ref.max_key.load(Ordering::Relaxed), Ordering::Relaxed);
-    d_ref
-        .n_inserted
-        .fetch_add(s_ref.n_inserted.load(Ordering::Relaxed), Ordering::Relaxed);
+    d_ref.min_key.fetch_min(s_ref.min_key.load(Ordering::Relaxed), Ordering::Relaxed);
+    d_ref.max_key.fetch_max(s_ref.max_key.load(Ordering::Relaxed), Ordering::Relaxed);
+    d_ref.n_inserted.fetch_add(s_ref.n_inserted.load(Ordering::Relaxed), Ordering::Relaxed);
     d_ref.exact_open.store(false, Ordering::Relaxed);
     if s_ref.hash_only.load(Ordering::Relaxed) {
         d_ref.hash_only.store(true, Ordering::Relaxed);
@@ -305,33 +283,13 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
                 let ptr: *const i32 = kv.data.cast();
                 opt_slice(ptr, n)
             };
-            sip_probe_ints_mask(
-                flags,
-                min_key,
-                max_key,
-                exact,
-                blocks,
-                f.n_blocks,
-                mask,
-                n,
-                |r| i64::from(xs[r]),
-            )
+            sip_probe_ints_mask(flags, min_key, max_key, exact, blocks, f.n_blocks, mask, n, |r| i64::from(xs[r]))
         } else {
             let xs = {
                 let ptr: *const i64 = kv.data.cast();
                 opt_slice(ptr, n)
             };
-            sip_probe_ints_mask(
-                flags,
-                min_key,
-                max_key,
-                exact,
-                blocks,
-                f.n_blocks,
-                mask,
-                n,
-                |r| xs[r],
-            )
+            sip_probe_ints_mask(flags, min_key, max_key, exact, blocks, f.n_blocks, mask, n, |r| xs[r])
         };
         record_rows(st_opt, rows_in, left)
     }

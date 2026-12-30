@@ -1,6 +1,4 @@
-use crate::types::{
-    CChainStamp, CDvGran, CDvXmaxEntry, CPartDesc, CPendDelRec, CRowBuf, CStageBy, CStageDel,
-};
+use crate::types::{CChainStamp, CDvGran, CDvXmaxEntry, CPartDesc, CPendDelRec, CRowBuf, CStageBy, CStageDel};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};

@@ -2,9 +2,8 @@ use super::hot_cache::CSiftScopeNeedMask;
 use super::{CRelFileLocator, host_palloc};
 use crate::c::sift_host_alloc;
 use crate::host::{
-    sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_evict_one,
-    sift_pin_cache_fill, sift_pin_cache_oldest, sift_pin_cache_pin, sift_pin_cache_replace,
-    sift_pin_cache_unpin,
+    sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_evict_one, sift_pin_cache_fill,
+    sift_pin_cache_oldest, sift_pin_cache_pin, sift_pin_cache_replace, sift_pin_cache_unpin,
 };
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::{SiftCacheSlot, SiftPinCache};
@@ -117,8 +116,7 @@ pub use crate::host::{
 };
 pub(crate) use crate::scope::store::delta::rt::{
     sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_copy_in_cx,
-    sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current,
-    sift_pg_probe_env as sift_f2b_hook_probe_env,
+    sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current, sift_pg_probe_env as sift_f2b_hook_probe_env,
     sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,
 };
 use crate::scope::store::delta::rt::{sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info};
@@ -136,12 +134,7 @@ impl MemoState {
         cache.slots = slots.as_mut_ptr().cast();
         cache.stride = size_of::<MemoSlot>();
         cache.n = MEMO_SLOTS as i32;
-        Self {
-            registered: false,
-            counts: CacheCounts { hits: 0, misses: 0 },
-            slots,
-            cache,
-        }
+        Self { registered: false, counts: CacheCounts { hits: 0, misses: 0 }, slots, cache }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -166,15 +159,13 @@ fn try_with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> Option<R> {
 unsafe extern "C" fn memo_oldest_cb(_ctx: *mut c_void) -> u64 {
     crate::ffi_catch_or!(
         u64::MAX,
-        try_with_memo(|st| unsafe { sift_pin_cache_oldest((&raw mut *st.cache).cast()) })
-            .unwrap_or(u64::MAX)
+        try_with_memo(|st| unsafe { sift_pin_cache_oldest((&raw mut *st.cache).cast()) }).unwrap_or(u64::MAX)
     )
 }
 unsafe extern "C" fn memo_evict_one_cb(_ctx: *mut c_void) -> bool {
     crate::ffi_catch_or!(
         false,
-        try_with_memo(|st| unsafe { sift_pin_cache_evict_one((&raw mut *st.cache).cast()) })
-            .unwrap_or(false)
+        try_with_memo(|st| unsafe { sift_pin_cache_evict_one((&raw mut *st.cache).cast()) }).unwrap_or(false)
     )
 }
 unsafe extern "C" fn memo_evict_all_cb(_ctx: *mut c_void) {
@@ -187,8 +178,7 @@ unsafe extern "C" fn memo_evict_all_cb(_ctx: *mut c_void) {
 unsafe extern "C" fn memo_bytes_cb(_ctx: *mut c_void) -> usize {
     crate::ffi_catch_or!(
         0,
-        try_with_memo(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.cache).cast()) })
-            .unwrap_or(0)
+        try_with_memo(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.cache).cast()) }).unwrap_or(0)
     )
 }
 unsafe extern "C" fn memo_invalidate_cb(_hash: u32) {
@@ -283,36 +273,29 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             v
         };
         let _ = &mut tids;
-        let (had_ptr, pin, had_pairs): (
-            *const MemoSlot,
-            *mut crate::shared::SiftCachePin,
-            Vec<MemoPair>,
-        ) = with_memo(|st| {
-            let mut found: *mut MemoSlot = ptr::null_mut();
-            for sl in st.slots.iter_mut() {
-                if sl.slot.in_use
-                    && !sl.slot.stale
-                    && sl.part_gen == part_gen
-                    && sl.locator == locator
-                {
-                    found = sl as *mut MemoSlot;
-                    break;
+        let (had_ptr, pin, had_pairs): (*const MemoSlot, *mut crate::shared::SiftCachePin, Vec<MemoPair>) =
+            with_memo(|st| {
+                let mut found: *mut MemoSlot = ptr::null_mut();
+                for sl in st.slots.iter_mut() {
+                    if sl.slot.in_use && !sl.slot.stale && sl.part_gen == part_gen && sl.locator == locator {
+                        found = sl as *mut MemoSlot;
+                        break;
+                    }
                 }
-            }
-            if found.is_null() {
-                st.counts.misses += 1;
-                return (ptr::null(), ptr::null_mut(), Vec::new());
-            }
-            st.counts.hits += 1;
-            let pool = &raw mut *st.cache;
-            let pn = sift_pin_cache_pin(pool, &raw mut (*found).slot, sift_f2b_hook_current_mcxt());
-            let pairs = if (*found).n == 0 || (*found).pair.is_null() {
-                Vec::new()
-            } else {
-                sift_pg_base::guard::opt_slice((*found).pair, (*found).n as usize).to_vec()
-            };
-            (found.cast_const(), pn, pairs)
-        });
+                if found.is_null() {
+                    st.counts.misses += 1;
+                    return (ptr::null(), ptr::null_mut(), Vec::new());
+                }
+                st.counts.hits += 1;
+                let pool = &raw mut *st.cache;
+                let pn = sift_pin_cache_pin(pool, &raw mut (*found).slot, sift_f2b_hook_current_mcxt());
+                let pairs = if (*found).n == 0 || (*found).pair.is_null() {
+                    Vec::new()
+                } else {
+                    sift_pg_base::guard::opt_slice((*found).pair, (*found).n as usize).to_vec()
+                };
+                (found.cast_const(), pn, pairs)
+            });
         let mut miss: Vec<u64> = Vec::new();
         let mut grans: Vec<u32> = Vec::new();
         for &tid in &tids {
@@ -359,10 +342,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                         sift_pg_base::guard::opt_slice(h_grans, nhits as usize),
                     );
                     for i in 0..(nhits as usize) {
-                        hits.push(MemoPair {
-                            tid: ts[i],
-                            gran: gs[i],
-                        });
+                        hits.push(MemoPair { tid: ts[i], gran: gs[i] });
                     }
                     super::host_pfree(h_tids);
                     super::host_pfree(h_grans);
@@ -373,10 +353,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                 let mut rest = hits.as_slice();
                 for &m in &miss {
                     if rest.first().is_none_or(|h| h.tid != m) {
-                        add.push(MemoPair {
-                            tid: m,
-                            gran: MEMO_NONE,
-                        });
+                        add.push(MemoPair { tid: m, gran: MEMO_NONE });
                     }
                     let take = rest.iter().take_while(|h| h.tid == m).count();
                     for &h in &rest[..take] {
@@ -393,25 +370,19 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                     memo_ensure_registered();
                     if sift_cache_room(bytes) {
                         let mut cx: *mut HostMemCtx = ptr::null_mut();
-                        if sift_f2b_hook_cache_create_cx_in_current(
-                            c"sift cache scope tid memo".as_ptr(),
-                            &mut cx,
-                        )
-                        .is_ok()
+                        if sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope tid memo".as_ptr(), &mut cx)
+                            .is_ok()
                             && !cx.is_null()
                         {
                             let mut eb = SiftErrBuf::default();
                             let kept =
-                                sift_host_alloc(cx, ptr::null_mut(), bytes, 8, false, &mut eb)
-                                    .cast::<MemoPair>();
+                                sift_host_alloc(cx, ptr::null_mut(), bytes, 8, false, &mut eb).cast::<MemoPair>();
                             if !kept.is_null() {
                                 let mut i = 0usize;
                                 let mut k = 0usize;
                                 let kept_s = sift_pg_base::guard::opt_slice_mut(kept, total);
                                 for out_i in 0..total {
-                                    let mp = if k == add.len()
-                                        || (i < had_pairs.len() && had_pairs[i] <= add[k])
-                                    {
+                                    let mp = if k == add.len() || (i < had_pairs.len() && had_pairs[i] <= add[k]) {
                                         let v = had_pairs[i];
                                         i += 1;
                                         v
@@ -428,12 +399,8 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                     probe.locator = locator;
                                     probe.part_gen = part_gen;
                                     let pool = &raw mut *st.cache;
-                                    let slot = sift_pin_cache_replace(
-                                        pool,
-                                        memo_same,
-                                        (&raw const probe).cast(),
-                                    )
-                                    .cast::<MemoSlot>();
+                                    let slot = sift_pin_cache_replace(pool, memo_same, (&raw const probe).cast())
+                                        .cast::<MemoSlot>();
                                     if slot.is_null() {
                                         return None;
                                     }
@@ -451,12 +418,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                     Some((pool, slot, used)) => {
                                         commit_or_drop_slot(|| {
                                             with_memo(|_| {
-                                                drop_if_unchanged(
-                                                    pool,
-                                                    &raw mut (*slot).slot,
-                                                    cx,
-                                                    used,
-                                                );
+                                                drop_if_unchanged(pool, &raw mut (*slot).slot, cx, used);
                                             });
                                         });
                                     }

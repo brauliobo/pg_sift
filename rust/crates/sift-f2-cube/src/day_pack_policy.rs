@@ -14,11 +14,7 @@ pub enum DayPackMode {
 /// Selects the day-block packing strategy without running redundant encoder/LZ4 passes.
 #[inline]
 #[must_use]
-pub const fn choose_day_pack_mode(
-    nentries: u32,
-    nsingletons: u32,
-    force_dense: bool,
-) -> DayPackMode {
+pub const fn choose_day_pack_mode(nentries: u32, nsingletons: u32, force_dense: bool) -> DayPackMode {
     if force_dense || nentries == 0 || nsingletons == 0 {
         DayPackMode::DenseOnly
     } else if nsingletons >= nentries {
@@ -56,15 +52,11 @@ pub fn estimate_fold_members_bytes(
 
     let all_groups = rows.min(members.saturating_mul(32));
     let group_stride = rec_bytes.max(64);
-    let all_dim_bytes = all_groups
-        .saturating_mul(ntables)
-        .saturating_mul(group_stride);
+    let all_dim_bytes = all_groups.saturating_mul(ntables).saturating_mul(group_stride);
 
     let time_bytes = if has_time {
         let mo_groups = rows.min(members.saturating_mul(64));
-        let mo_dim_bytes = mo_groups
-            .saturating_mul(ntables)
-            .saturating_mul(group_stride);
+        let mo_dim_bytes = mo_groups.saturating_mul(ntables).saturating_mul(group_stride);
         let day_entries = rows.min(members.saturating_mul(64));
         let day_bytes = day_entries.saturating_mul(64usize.saturating_add(leaf_bytes));
         mo_dim_bytes.saturating_add(day_bytes)
@@ -72,8 +64,7 @@ pub fn estimate_fold_members_bytes(
         0
     };
 
-    base.saturating_add(all_dim_bytes)
-        .saturating_add(time_bytes)
+    base.saturating_add(all_dim_bytes).saturating_add(time_bytes)
 }
 
 /// Decides whether to pre-fold per-member cubes before distributing to keys.

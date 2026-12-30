@@ -17,9 +17,7 @@ pub struct AllocatedExtent {
 
 impl AllocatedExtent {
     pub fn new(start: BlockNo, nblocks: u32) -> Result<Self, SiftError> {
-        Ok(Self {
-            range: ExtentRange::new(start, nblocks)?,
-        })
+        Ok(Self { range: ExtentRange::new(start, nblocks)? })
     }
 
     pub const fn from_range(range: ExtentRange) -> Self {
@@ -60,10 +58,7 @@ impl AllocatedExtent {
                 self.range.nblocks
             )));
         }
-        Ok(LeasedPage {
-            blkno: self.range.start,
-            slot,
-        })
+        Ok(LeasedPage { blkno: self.range.start, slot })
     }
 
     /// Explicitly consumes the token during rollback/abort release.
@@ -105,13 +100,7 @@ impl LeasedPage {
     /// Moves the leased block into MVCC quarantine until `safe_xid`.
     #[inline]
     pub const fn into_quarantined(self, safe_xid: u64) -> QuarantinedExtent {
-        QuarantinedExtent {
-            range: ExtentRange {
-                start: self.blkno,
-                nblocks: 1,
-            },
-            safe_xid,
-        }
+        QuarantinedExtent { range: ExtentRange { start: self.blkno, nblocks: 1 }, safe_xid }
     }
 
     /// Consumes the token when returning the leased block to the pool/freelist.
@@ -138,10 +127,7 @@ impl QuarantinedExtent {
     }
 
     pub fn new(start: BlockNo, nblocks: u32, safe_xid: u64) -> Result<Self, SiftError> {
-        Ok(Self {
-            range: ExtentRange::new(start, nblocks)?,
-            safe_xid,
-        })
+        Ok(Self { range: ExtentRange::new(start, nblocks)?, safe_xid })
     }
 
     #[inline]

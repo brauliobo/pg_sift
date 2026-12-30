@@ -1,9 +1,9 @@
 use crate::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NINF, FSUM_PINF};
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_plan::{
-    STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE,
-    StreamOuterPlan, StreamPlan, StreamSpineMap, sift_agg_genkeys_datum, sift_agg_native_datum,
-    t_pg_detoast_str, t_pg_genkeys_intern, t_pg_node_pred,
+    STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE, StreamOuterPlan,
+    StreamPlan, StreamSpineMap, sift_agg_genkeys_datum, sift_agg_native_datum, t_pg_detoast_str, t_pg_genkeys_intern,
+    t_pg_node_pred,
 };
 use crate::host::sift_rs_two_fold_eval_spine;
 use crate::host::sift_two_fold_direct_attno as sift_rs_two_fold_direct_attno;
@@ -11,18 +11,15 @@ use crate::host::sift_two_fold_direct_const as sift_rs_two_fold_direct_const;
 use crate::host::sift_two_fold_direct_spine as sift_rs_two_fold_direct_spine;
 use crate::host::sift_two_fold_empty as sift_rs_two_fold_empty;
 use crate::host::{
-    sift_two_hash_collid, sift_two_hash_has_match, sift_two_hash_nkeys, sift_two_hash_nrows,
-    sift_two_hash_null_safe, sift_two_hash_row_at, sift_two_hash_spilled,
-    sift_two_hash_spine_typid, sift_two_hash_unique_keys,
+    sift_two_hash_collid, sift_two_hash_has_match, sift_two_hash_nkeys, sift_two_hash_nrows, sift_two_hash_null_safe,
+    sift_two_hash_row_at, sift_two_hash_spilled, sift_two_hash_spine_typid, sift_two_hash_unique_keys,
 };
 use crate::shared::{CSiftTwoGranCov, CSiftVec};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SVEC_I32, SVEC_I64};
 use sift_agg_vexpr::group::{Acc, fsum_add, fsum_combine};
-use sift_f2_agg::unnest::two_stream_exec::{
-    is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
-};
+use sift_f2_agg::unnest::two_stream_exec::{is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe};
 use sift_pg_base::abi::sift_types::CAggAcc;
 const SPINE_SUM_NAN: u32 = 1;
 const SPINE_SUM_POS_ZERO: u32 = 8;
@@ -43,12 +40,7 @@ fn fsum_flags_acc(a: &CAggAcc) -> u32 {
 }
 #[inline]
 pub(crate) fn fsum_add_acc(a: &mut CAggAcc, x: f64, nan_op: u32) {
-    let mut v = Acc {
-        n: a.n,
-        v0: a.v0,
-        v1: a.v1,
-        aux: a.aux,
-    };
+    let mut v = Acc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux };
     let mask = if nan_op == 0 { SIFT_NAN_ACC8_MASK } else { 1 };
     fsum_add(&mut v, x, mask);
     a.n = v.n;
@@ -58,12 +50,7 @@ pub(crate) fn fsum_add_acc(a: &mut CAggAcc, x: f64, nan_op: u32) {
 }
 #[inline]
 fn acc_to_core(a: &CAggAcc) -> Acc {
-    Acc {
-        n: a.n,
-        v0: a.v0,
-        v1: a.v1,
-        aux: a.aux,
-    }
+    Acc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux }
 }
 #[inline]
 pub(crate) fn fsum_combine_acc(d: &mut CAggAcc, s: &CAggAcc) {
@@ -73,12 +60,7 @@ pub(crate) fn fsum_combine_acc(d: &mut CAggAcc, s: &CAggAcc) {
     (d.n, d.v0, d.v1, d.aux) = (dv.n, dv.v0, dv.v1, dv.aux);
 }
 #[inline]
-pub(crate) fn two_stream_accumulate_acc(
-    acc: &mut CAggAcc,
-    avg: bool,
-    score: f64,
-    max_rows: i64,
-) -> bool {
+pub(crate) fn two_stream_accumulate_acc(acc: &mut CAggAcc, avg: bool, score: f64, max_rows: i64) -> bool {
     acc.n += 1;
     if avg {
         fsum_add_acc(acc, score, 0);
@@ -87,12 +69,7 @@ pub(crate) fn two_stream_accumulate_acc(
     true
 }
 #[inline]
-pub(crate) fn two_stream_combine_acc(
-    dst: &mut CAggAcc,
-    src: &CAggAcc,
-    avg: bool,
-    max_rows: i64,
-) -> bool {
+pub(crate) fn two_stream_combine_acc(dst: &mut CAggAcc, src: &CAggAcc, avg: bool, max_rows: i64) -> bool {
     if avg {
         if fsum_count_acc(src) == 0 {
             return true;
@@ -108,33 +85,20 @@ pub(crate) fn fsum_value_unchecked_acc(a: &CAggAcc) -> f64 {
     let flags = fsum_flags_acc(a);
     if (flags & SPINE_SUM_NAN) != 0 {
         let nan = f64::from_bits(a.v0);
-        return if fsum_count_acc(a) == 1 {
-            nan
-        } else {
-            f64::from_bits(a.v0 | 0x0008_0000_0000_0000)
-        };
+        return if fsum_count_acc(a) == 1 { nan } else { f64::from_bits(a.v0 | 0x0008_0000_0000_0000) };
     }
     if (flags & (FSUM_PINF | FSUM_NINF)) == (FSUM_PINF | FSUM_NINF) {
         return f64::INFINITY - f64::INFINITY;
     }
     if (flags & (FSUM_PINF | FSUM_NINF)) != 0 {
-        return if (flags & FSUM_PINF) != 0 {
-            f64::INFINITY
-        } else {
-            f64::NEG_INFINITY
-        };
+        return if (flags & FSUM_PINF) != 0 { f64::INFINITY } else { f64::NEG_INFINITY };
     }
     let top = fsum_top_acc(a);
     if top < 0 {
-        return if (flags & SPINE_SUM_POS_ZERO) != 0 {
-            0.0
-        } else {
-            -0.0
-        };
+        return if (flags & SPINE_SUM_POS_ZERO) != 0 { 0.0 } else { -0.0 };
     }
-    let t = (i128::from(a.v0 as i64) << (2 * SPINE_SUM_BITS))
-        + (i128::from(a.v1) << SPINE_SUM_BITS)
-        + i128::from(a.aux);
+    let t =
+        (i128::from(a.v0 as i64) << (2 * SPINE_SUM_BITS)) + (i128::from(a.v1) << SPINE_SUM_BITS) + i128::from(a.aux);
     let exp = SPINE_SUM_BITS * (top - 2) - 1074;
     scale_pow2(t as f64, exp)
 }
@@ -154,10 +118,7 @@ fn scale_pow2(mut x: f64, mut exp: i32) -> f64 {
     x * f64::from_bits(((exp + 1023) as u64) << 52)
 }
 #[inline]
-pub(crate) unsafe fn fsum_value_acc(
-    a: &CAggAcc,
-    val_out: &mut f64,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn fsum_value_acc(a: &CAggAcc, val_out: &mut f64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sum = fsum_value_unchecked_acc(a);
         if sum.is_infinite() && (fsum_flags_acc(a) & (FSUM_PINF | FSUM_NINF)) == 0 {
@@ -196,13 +157,7 @@ pub(crate) fn two_stream_word(v: &CSiftVec, typid: u32, r: u16) -> i64 {
     }
 }
 #[inline]
-pub(crate) unsafe fn two_stream_word_datum(
-    word: i64,
-    typid: u32,
-    codes: *const c_void,
-    coded: u32,
-    k: usize,
-) -> usize {
+pub(crate) unsafe fn two_stream_word_datum(word: i64, typid: u32, codes: *const c_void, coded: u32, k: usize) -> usize {
     if ((coded >> k) & 1) != 0 {
         return unsafe { sift_agg_genkeys_datum(codes, k as c_int, word) };
     }
@@ -249,14 +204,7 @@ pub(crate) unsafe fn outer_add_lit(
                     return Ok(());
                 }
             }
-            let copy = pg_alloc_rs(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                (len as usize).max(1),
-                0,
-                false,
-            )?;
+            let copy = pg_alloc_rs(ptr::null_mut(), ptr::null_mut(), 0, (len as usize).max(1), 0, false)?;
             if len > 0 {
                 sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy.cast::<u8>(), len as usize);
             }
@@ -286,11 +234,7 @@ unsafe fn spine_build(
         *ok_out = false;
         let spec = &*plan.outer;
         let base = plan.base_spec();
-        let nskeys = if spine_keys.is_null() {
-            0
-        } else {
-            sift_r3_pg_list_len(spine_keys)
-        };
+        let nskeys = if spine_keys.is_null() { 0 } else { sift_r3_pg_list_len(spine_keys) };
         let nrows64 = sift_two_hash_nrows(spine.cast());
         if sift_two_hash_spilled(spine.cast())
             || !sift_two_hash_unique_keys(spine.cast())
@@ -321,10 +265,7 @@ unsafe fn spine_build(
             proj_valid: Vec::new(),
         };
         let mut var_key = [-1i32; 32];
-        for (s, v_node) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spine_keys.cast())
-            .take(nsk)
-            .enumerate()
-        {
+        for (s, v_node) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spine_keys.cast()).take(nsk).enumerate() {
             let mut vi = CUNodeInfo::default();
             u_pg_node_unpack(v_node, false, &mut vi);
             let att = (vi.i2 - 1) as usize;
@@ -337,11 +278,7 @@ unsafe fn spine_build(
             let is_str = !fixed
                 && (ct == UN_OID_TEXT || ct == UN_OID_VARCHAR)
                 && st == ct
-                && t_pg_node_pred(
-                    core::ptr::with_exposed_provenance(coll as usize),
-                    ptr::null(),
-                    8,
-                );
+                && t_pg_node_pred(core::ptr::with_exposed_provenance(coll as usize), ptr::null(), 8);
             if !fixed && !is_str {
                 return Ok(());
             }
@@ -353,11 +290,7 @@ unsafe fn spine_build(
                 if !o.constant.is_null() {
                     let mut ci = CUNodeInfo::default();
                     u_pg_node_unpack(o.constant.cast(), false, &mut ci);
-                    sm.src[a][s] = if ci.b1 {
-                        STREAM_OUTER_KEY_NULL
-                    } else {
-                        STREAM_OUTER_KEY_CONST
-                    };
+                    sm.src[a][s] = if ci.b1 { STREAM_OUTER_KEY_NULL } else { STREAM_OUTER_KEY_CONST };
                     if !ci.b1 && fixed {
                         sm.src_const[a][s] = outer_datum_word(ct, ci.val);
                     }
@@ -376,11 +309,7 @@ unsafe fn spine_build(
                         if bk.typid != ct
                             || codes.is_null()
                             || ((coded >> j) & 1) == 0
-                            || !t_pg_node_pred(
-                                core::ptr::with_exposed_provenance(bk.collid as usize),
-                                ptr::null(),
-                                8,
-                            )
+                            || !t_pg_node_pred(core::ptr::with_exposed_provenance(bk.collid as usize), ptr::null(), 8)
                             || (var_key[s] >= 0 && var_key[s] != j)
                         {
                             return Ok(());
@@ -397,8 +326,7 @@ unsafe fn spine_build(
                         let mut ci = CUNodeInfo::default();
                         u_pg_node_unpack(arm.out[att].constant.cast(), false, &mut ci);
                         if var_key[s] >= 0 {
-                            sm.src_const[a][s] =
-                                t_pg_genkeys_intern(codes.cast(), var_key[s], ci.val)?;
+                            sm.src_const[a][s] = t_pg_genkeys_intern(codes.cast(), var_key[s], ci.val)?;
                         } else {
                             outer_add_lit(out, ct, ci.val, &mut sm.src_const[a][s])?;
                         }
@@ -441,8 +369,7 @@ unsafe fn spine_build(
                         if is_outer_fixed_type(st) {
                             sm.join_keys[jbase + s] = outer_datum_word(st, rk);
                         } else if var_key[s] >= 0 {
-                            sm.join_keys[jbase + s] =
-                                t_pg_genkeys_intern(codes.cast(), var_key[s], rk)?;
+                            sm.join_keys[jbase + s] = t_pg_genkeys_intern(codes.cast(), var_key[s], rk)?;
                         } else {
                             outer_add_lit(out, st, rk, &mut sm.join_keys[jbase + s])?;
                         }
@@ -451,13 +378,7 @@ unsafe fn spine_build(
                 }
                 sm.join_valid[r as usize] = jv;
                 if can_match {
-                    spine_ht_insert(
-                        &mut sm.ht,
-                        sm.ht_mask,
-                        &sm.join_keys[jbase..jbase + nsk],
-                        jv,
-                        r,
-                    );
+                    spine_ht_insert(&mut sm.ht, sm.ht_mask, &sm.join_keys[jbase..jbase + nsk], jv, r);
                 }
                 for k in 0..(spec.nkeys.max(0) as usize) {
                     let ps = sm.proj_slot[k];
@@ -528,11 +449,7 @@ pub(crate) unsafe fn spine_probe(
                 }
             } else {
                 let su = src as usize;
-                let t = if ((sm.coded_keys >> s) & 1) != 0 {
-                    UN_OID_INT8
-                } else {
-                    (*base.key.add(su)).typid
-                };
+                let t = if ((sm.coded_keys >> s) & 1) != 0 { UN_OID_INT8 } else { (*base.key.add(su)).typid };
                 svals[s] = if !direct_words.is_null() {
                     *direct_words.add(su)
                 } else {
@@ -541,15 +458,7 @@ pub(crate) unsafe fn spine_probe(
                 svalid |= 1u32 << s;
             }
         }
-        spine_ht_probe(
-            &sm.ht,
-            sm.ht_mask,
-            &sm.join_keys,
-            &sm.join_valid,
-            sm.nskeys,
-            &svals,
-            svalid,
-        )
+        spine_ht_probe(&sm.ht, sm.ht_mask, &sm.join_keys, &sm.join_valid, sm.nskeys, &svals, svalid)
     }
 }
 pub(crate) unsafe fn two_stream_outer_plan_build(
@@ -596,20 +505,11 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
             averages: 0,
         };
         let mut mixed_nonfixed_const = false;
-        for (k, sk) in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize)
-            .iter()
-            .enumerate()
-        {
+        for (k, sk) in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize).iter().enumerate() {
             let t = sk.typid;
             let att = sk.attno - 1;
-            if !t_pg_node_pred(
-                core::ptr::with_exposed_provenance(sk.collid as usize),
-                ptr::null(),
-                8,
-            ) || (!is_outer_fixed_type(t)
-                && t != UN_OID_TEXT
-                && t != UN_OID_VARCHAR
-                && t != UN_OID_JSONB)
+            if !t_pg_node_pred(core::ptr::with_exposed_provenance(sk.collid as usize), ptr::null(), 8)
+                || (!is_outer_fixed_type(t) && t != UN_OID_TEXT && t != UN_OID_VARCHAR && t != UN_OID_JSONB)
             {
                 return Ok(());
             }
@@ -641,11 +541,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
                     }
                 }
                 for a in 0..plan.arms.len() {
-                    out.key[a][k] = if ci.b1 {
-                        STREAM_OUTER_KEY_NULL
-                    } else {
-                        STREAM_OUTER_KEY_CONST
-                    };
+                    out.key[a][k] = if ci.b1 { STREAM_OUTER_KEY_NULL } else { STREAM_OUTER_KEY_CONST };
                     out.const_word[a][k] = w;
                 }
                 continue;
@@ -700,17 +596,12 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         if !spine.is_null() {
             let mut sp_ok = false;
 
-            spine_build(
-                &mut out, plan, inputs, fold, spine, spine_keys, codes, coded, &mut sp_ok,
-            )?;
+            spine_build(&mut out, plan, inputs, fold, spine, spine_keys, codes, coded, &mut sp_ok)?;
             if !sp_ok {
                 return Ok(());
             }
         }
-        for (j, a) in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize)
-            .iter()
-            .enumerate()
-        {
+        for (j, a) in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize).iter().enumerate() {
             let bit = 1u32 << j;
             if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
                 out.counts |= bit;
@@ -766,11 +657,7 @@ fn two_cov_hash(part_gen: u64, granule: u32) -> u32 {
     x ^= x >> 31;
     x as u32
 }
-unsafe fn two_cov_find_exact(
-    cov: *const CUnnestCoverage,
-    part_gen: u64,
-    granule: u32,
-) -> *const CSiftTwoGranCov {
+unsafe fn two_cov_find_exact(cov: *const CUnnestCoverage, part_gen: u64, granule: u32) -> *const CSiftTwoGranCov {
     unsafe {
         if cov.is_null() {
             return ptr::null();
@@ -794,17 +681,9 @@ unsafe fn two_cov_find_exact(
     }
 }
 #[inline]
-pub(crate) unsafe fn two_cov_find(
-    cov: *const CUnnestCoverage,
-    part_gen: u64,
-    granule: u32,
-) -> *const CSiftTwoGranCov {
+pub(crate) unsafe fn two_cov_find(cov: *const CUnnestCoverage, part_gen: u64, granule: u32) -> *const CSiftTwoGranCov {
     unsafe {
         let e = two_cov_find_exact(cov, part_gen, granule);
-        if !e.is_null() {
-            e
-        } else {
-            two_cov_find_exact(cov, part_gen, u32::MAX)
-        }
+        if !e.is_null() { e } else { two_cov_find_exact(cov, part_gen, u32::MAX) }
     }
 }

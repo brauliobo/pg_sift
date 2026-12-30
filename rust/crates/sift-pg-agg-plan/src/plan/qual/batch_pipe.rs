@@ -4,12 +4,12 @@ use crate::plan::consts::SIFT_VEC_PAD;
 use crate::plan::expr::compile::pgexpr_exec;
 use crate::plan::expr::lower::CSiftAggInput;
 use crate::plan::qual::batch::{
-    RustPgQual, SIFT_AGG_BQ_RELID, bq_machine_eligible, bq_machine_runs, bq_plan_ok, bq_step,
-    bq_text_slot, eval_null_test, pgqual_filter, pgqual_open, sq_text_clause,
+    RustPgQual, SIFT_AGG_BQ_RELID, bq_machine_eligible, bq_machine_runs, bq_plan_ok, bq_step, bq_text_slot,
+    eval_null_test, pgqual_filter, pgqual_open, sq_text_clause,
 };
 use crate::plan::qual::batch_keys::{
-    apply_bq_text_qual, bq_propagate_step_mask, finish_batch_sel, qual_narrow_i64_to_i32,
-    sift_rs_qual_promote_op_ok, sift_rs_qual_promote_saop_ok,
+    apply_bq_text_qual, bq_propagate_step_mask, finish_batch_sel, qual_narrow_i64_to_i32, sift_rs_qual_promote_op_ok,
+    sift_rs_qual_promote_saop_ok,
 };
 use crate::plan::s1::ast;
 use core::ffi::{c_int, c_void};
@@ -74,11 +74,7 @@ pub struct S1QualPipeHost {
 impl QualPipeHost for S1QualPipeHost {
     fn nulltest_info(&self, nt: u64) -> Result<(u8, bool, u64), SiftError> {
         let f = native_ast::null_test(nt as *const _);
-        Ok((
-            (f & 0xff) as u8,
-            ((f >> 8) & 1) != 0,
-            native_ast::null_arg(nt as *const _),
-        ))
+        Ok(((f & 0xff) as u8, ((f >> 8) & 1) != 0, native_ast::null_arg(nt as *const _)))
     }
     fn saop_info(&self, sa: u64) -> Result<(u32, bool, u64, u32), SiftError> {
         let p = native_ast::scalar_op(sa as *const _);
@@ -91,11 +87,7 @@ impl QualPipeHost for S1QualPipeHost {
     }
     fn var_info(&self, v: u64) -> Result<(u16, i16, u32), SiftError> {
         let p = pg_fields::var_info(v as *const _);
-        Ok((
-            (p & 0xffff) as u16,
-            ((p >> 16) & 0xffff) as i16,
-            pg_fields::var_type(v as *const _) as u32,
-        ))
+        Ok(((p & 0xffff) as u16, ((p >> 16) & 0xffff) as i16, pg_fields::var_type(v as *const _) as u32))
     }
     fn bq_add_text(&self, clause: u64, clause_idx: i32) -> Result<bool, SiftError> {
         let bq = unsafe { &mut *self.bq };
@@ -105,54 +97,30 @@ impl QualPipeHost for S1QualPipeHost {
             let _ = crate::plan::host::pg::free(tq_ptr)?;
             return Ok(false);
         }
-        bq.texts.push(RustBqText {
-            slot: sl,
-            clause_index: clause_idx,
-            q_ptr: tq_ptr,
-        });
+        bq.texts.push(RustBqText { slot: sl, clause_index: clause_idx, q_ptr: tq_ptr });
         Ok(true)
     }
     fn bq_add_step(&self, clause: u64) -> Result<(), SiftError> {
         let bq = unsafe { &mut *self.bq };
         let ql = ast::single_item_list(clause)?;
-        let out = crate::plan::s1::qual::qual_context_zero(
-            self.cx,
-            crate::pg::node_ptr(clause),
-            bq.in_ptr.cast(),
-        )?;
+        let out = crate::plan::s1::qual::qual_context_zero(self.cx, crate::pg::node_ptr(clause), bq.in_ptr.cast())?;
         let step_ptr = crate::pg::node_ptr(out.0);
         let slot = out.1 as i64 as i32;
         let vx_ptr = if bq_machine_eligible(clause)? {
-            crate::pg::node_ptr(crate::plan::s1::qual::compile_machine(
-                self.cx,
-                ql,
-                bq.in_ptr as usize as u64,
-            )?)
+            crate::pg::node_ptr(crate::plan::s1::qual::compile_machine(self.cx, ql, bq.in_ptr as usize as u64)?)
         } else {
             ptr::null_mut()
         };
         let pg = if vx_ptr.is_null() {
-            pgqual_open(
-                self.cx,
-                crate::pg::node_ptr(ql),
-                bq.in_ptr.cast(),
-                ptr::null_mut(),
-            )?
+            pgqual_open(self.cx, crate::pg::node_ptr(ql), bq.in_ptr.cast(), ptr::null_mut())?
         } else {
             ptr::null_mut()
         };
         let _ = ast::free_list(crate::pg::node_ptr(ql))?;
         if slot < 0 {
-            return Err(SiftError::invalid(
-                "the scan decodes the column of a calendar step",
-            ));
+            return Err(SiftError::invalid("the scan decodes the column of a calendar step"));
         }
-        bq.steps.push(RustBqStep {
-            vx_ptr,
-            pg,
-            slot,
-            step_ptr,
-        });
+        bq.steps.push(RustBqStep { vx_ptr, pg, slot, step_ptr });
         Ok(())
     }
     fn bq_machine_runs_one(&self, clause: u64) -> Result<bool, SiftError> {
@@ -160,16 +128,9 @@ impl QualPipeHost for S1QualPipeHost {
     }
     fn bq_machine_open_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         let bq = unsafe { &mut *self.bq };
-        let trial = crate::plan::host::pg::small_context(
-            self.cx,
-            c"sift batch qual program".as_ptr().cast(),
-        )?;
+        let trial = crate::plan::host::pg::small_context(self.cx, c"sift batch qual program".as_ptr().cast())?;
         let ql = pg_list(clauses)?;
-        let vx = crate::pg::node_ptr(crate::plan::s1::qual::compile_machine(
-            trial,
-            ql,
-            bq.in_ptr as usize as u64,
-        )?);
+        let vx = crate::pg::node_ptr(crate::plan::s1::qual::compile_machine(trial, ql, bq.in_ptr as usize as u64)?);
         if !vx.is_null() {
             bq.vx_ptr = vx;
             bq.has_vx = true;
@@ -181,49 +142,25 @@ impl QualPipeHost for S1QualPipeHost {
     }
     fn bq_machine_probe_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         let in_ptr = unsafe { (&*self.bq).in_ptr };
-        let tr = crate::plan::host::pg::small_context(
-            self.cx,
-            c"sift batch qual probe".as_ptr().cast(),
-        )?;
-        let ok = crate::plan::s1::qual::machine_eligible(
-            tr,
-            pg_list(clauses)?,
-            in_ptr as usize as u64,
-            0,
-        )? != 0;
+        let tr = crate::plan::host::pg::small_context(self.cx, c"sift batch qual probe".as_ptr().cast())?;
+        let ok = crate::plan::s1::qual::machine_eligible(tr, pg_list(clauses)?, in_ptr as usize as u64, 0)? != 0;
         let _ = crate::plan::host::pg::delete_context(tr)?;
         Ok(ok)
     }
     fn bq_finish_open(&self, pg: &[u64], needs_exec: &[u64]) -> Result<(), SiftError> {
         let bq = unsafe { &mut *self.bq };
         if !pg.is_empty() {
-            bq.pg = pgqual_open(
-                self.cx,
-                crate::pg::node_ptr(pg_list(pg)?),
-                bq.in_ptr.cast(),
-                ptr::null_mut(),
-            )?;
+            bq.pg = pgqual_open(self.cx, crate::pg::node_ptr(pg_list(pg)?), bq.in_ptr.cast(), ptr::null_mut())?;
         }
         if !needs_exec.is_empty() {
             if self.prepared.is_null() {
-                return Err(SiftError::invalid(
-                    "missing prepared batch quals needing executor",
-                ));
+                return Err(SiftError::invalid("missing prepared batch quals needing executor"));
             }
-            bq.pgx = pgqual_open(
-                self.cx,
-                crate::pg::node_ptr(pg_list(needs_exec)?),
-                bq.in_ptr.cast(),
-                self.prepared,
-            )?;
+            bq.pgx = pgqual_open(self.cx, crate::pg::node_ptr(pg_list(needs_exec)?), bq.in_ptr.cast(), self.prepared)?;
         }
         Ok(())
     }
-    fn bq_index_lookup(
-        &self,
-        varattno: i16,
-        opno: u32,
-    ) -> Result<Option<(i16, u32, i32, bool)>, SiftError> {
+    fn bq_index_lookup(&self, varattno: i16, opno: u32) -> Result<Option<(i16, u32, i32, bool)>, SiftError> {
         let hdr = crate::plan::s1::qual::index_key_columns(self.index)?;
         if hdr.0 == 0 {
             return Ok(None);
@@ -233,17 +170,8 @@ impl QualPipeHost for S1QualPipeHost {
         let keys = unsafe { guard::opt_slice(crate::pg::u64_const::<i16>(hdr.0), nkeys) };
         for (i, &katt) in keys.iter().enumerate() {
             if katt == varattno {
-                let p = crate::plan::s1::qual::index_expression_operator(
-                    self.index,
-                    u64::from(opno),
-                    i as i64,
-                )?;
-                return Ok(Some((
-                    (i + 1) as i16,
-                    (p >> 32) as u32,
-                    (p & 0xffff) as i16 as i32,
-                    amsa,
-                )));
+                let p = crate::plan::s1::qual::index_expression_operator(self.index, u64::from(opno), i as i64)?;
+                return Ok(Some(((i + 1) as i16, (p >> 32) as u32, (p & 0xffff) as i16 as i32, amsa)));
             }
         }
         Ok(None)
@@ -286,14 +214,7 @@ impl QualPipeHost for S1QualPipeHost {
         let is_txt = sq_text_clause(crate::pg::node_ptr(clause), self.relid)?;
         if !is_txt {
             let ql = crate::pg::node_ptr(ast::single_item_list(clause)?);
-            if crate::plan::s1::qual::split_machine_clause(
-                self.cx,
-                ql,
-                self.split_in,
-                self.params,
-                self.relid,
-            )? != 0
-            {
+            if crate::plan::s1::qual::split_machine_clause(self.cx, ql, self.split_in, self.params, self.relid)? != 0 {
                 return Ok(1);
             }
         }
@@ -308,11 +229,7 @@ impl QualPipeHost for S1QualPipeHost {
         }
         Ok(0)
     }
-    fn split_add_text_and_compile(
-        &self,
-        machine: &[u64],
-        _texts: &[u64],
-    ) -> Result<bool, SiftError> {
+    fn split_add_text_and_compile(&self, machine: &[u64], _texts: &[u64]) -> Result<bool, SiftError> {
         let ml = crate::pg::node_ptr(pg_list(machine)?);
         Ok(crate::plan::s1::qual::compile_split_quals(
             self.cx,
@@ -345,10 +262,7 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(native_ast::element_type(u32::from(t))? as u32)
     }
     fn bool_info(&self, b: u64) -> Result<(u64, u64), SiftError> {
-        Ok((
-            native_ast::bool_kind(b as *const _),
-            native_ast::bool_args(b as *const _),
-        ))
+        Ok((native_ast::bool_kind(b as *const _), native_ast::bool_args(b as *const _)))
     }
     fn param_kind(&self, p: u64) -> Result<u8, SiftError> {
         Ok((native_ast::param(p as *const _) & 0xff) as u8)
@@ -396,14 +310,7 @@ impl QualPipeHost for S1QualPipeHost {
     ) -> bool {
         sift_rs_qual_promote_saop_ok(use_or, amsearcharray, ct, et, cls as u32, strat, teq)
     }
-    fn build_promoted_op(
-        &self,
-        op: u64,
-        opno: u32,
-        var: u64,
-        att: i16,
-        rhs: u64,
-    ) -> Result<u64, SiftError> {
+    fn build_promoted_op(&self, op: u64, opno: u32, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError> {
         Ok((crate::plan::s1::qual::type_base(
             crate::pg::node_ptr(op),
             u64::from(opno),
@@ -490,9 +397,7 @@ pub fn bq_open(
         for i in 0..ncols {
             let ci = crate::plan::s1::qual::pipe_column(in_copy, i as u64, col_fn, arg)?;
             if ci.is_null() {
-                return Err(SiftError::invalid(
-                    "the scan decodes the columns of its batch quals",
-                ));
+                return Err(SiftError::invalid("the scan decodes the columns of its batch quals"));
             }
             bq.src[i] = ci.cast();
             if inp_ref.col[i].r#type == SVEC_I32 {
@@ -537,14 +442,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                     bq.col[i].data = bq.narrow[i].cast();
                 }
             }
-            let left = vexpr_filter_call(
-                bq.vexpr_ctx,
-                bq.vx_ptr,
-                &bq.col,
-                &bs.mask,
-                &mut out,
-                bs.n_raw,
-            )?;
+            let left = vexpr_filter_call(bq.vexpr_ctx, bq.vx_ptr, &bq.col, &bs.mask, &mut out, bs.n_raw)?;
             let words = usize::from(bs.n_raw).div_ceil(64);
             bs.mask[..words].copy_from_slice(&out[..words]);
             finish_batch_sel(bs, left);
@@ -575,21 +473,11 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                 let ctype = (&*bq.in_ptr).col[sl].r#type;
                 bq.col[sl] = *bq.src[sl];
                 bq.col[sl].r#type = ctype;
-                let _ = vexpr_filter_call(
-                    bq.vexpr_ctx,
-                    st.vx_ptr,
-                    &bq.col,
-                    &heads.mask,
-                    &mut pass,
-                    bs.n_raw,
-                )?;
+                let _ = vexpr_filter_call(bq.vexpr_ctx, st.vx_ptr, &bq.col, &heads.mask, &mut pass, bs.n_raw)?;
             }
             let n = usize::from(bs.n_raw);
-            let left = if n == 0 {
-                0
-            } else {
-                bq_propagate_step_mask(&mut bs.mask, bs.n_raw, &head_of[..n], &pass[..nw])
-            };
+            let left =
+                if n == 0 { 0 } else { bq_propagate_step_mask(&mut bs.mask, bs.n_raw, &head_of[..n], &pass[..nw]) };
             finish_batch_sel(bs, left);
         }
         for t in &bq.texts {

@@ -1,7 +1,5 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc, CRelFileLocator};
-use crate::f2::storage::abi::consts::{
-    SIFT_COL_TID_IDX, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT,
-};
+use crate::f2::storage::abi::consts::{SIFT_COL_TID_IDX, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT};
 use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
@@ -11,9 +9,7 @@ use crate::f2::storage::granule::part::read_exports::{
     sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc, sift_r3_part_read_vers,
 };
 use crate::f2::storage::granule::part::{CLazyGranule, part_ngranules};
-use crate::f2::storage::l0::gbuf::gbuf::{
-    sift_f2_gbuf_bytes, sift_f2_gbuf_ref, sift_f2_gbuf_tids, sift_f2_gbuf_unref,
-};
+use crate::f2::storage::l0::gbuf::gbuf::{sift_f2_gbuf_bytes, sift_f2_gbuf_ref, sift_f2_gbuf_tids, sift_f2_gbuf_unref};
 use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_mark_scan, sift_f2_pin_release};
 use crate::f2::storage::l0::gbuf::slice::sift_f2_gbuf_init_sliced;
 use crate::f2::storage::part::base::part_ncols;
@@ -22,9 +18,7 @@ use crate::f2::storage::root::stor::{
     ColumnProjection, PartitionTier, StorageMetadata, StoreLayout, pg_rs_call_result, stor_globals,
     stor_mcxt_alloc_zero, stor_mcxt_create, stor_mcxt_reg_cb, stor_rel_info, stor_store_info,
 };
-use crate::host::{
-    DListHead, DListNode, sift_cache_delete_context, sift_cache_tick, sift_mem_release_os,
-};
+use crate::host::{DListHead, DListNode, sift_cache_delete_context, sift_cache_tick, sift_mem_release_os};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -184,10 +178,7 @@ pub(crate) unsafe fn pin_slot_detach(s_ptr: *mut CGbufPinSlot) {
 }
 #[inline]
 unsafe fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
-    let mut r = StorageMetadata {
-        result_code: kind,
-        ..StorageMetadata::new(10, i32::from(is_gbuf), obj)
-    };
+    let mut r = StorageMetadata { result_code: kind, ..StorageMetadata::new(10, i32::from(is_gbuf), obj) };
     unsafe { r.inspect() };
 }
 /* ---- Direct C-ABI ResourceOwner & SubXact callbacks/exports ---- */
@@ -320,11 +311,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_on_subxact(is_commit: bool, my_sub: u32, p
     }
 }
 fn ensure_xact_hooks() {
-    let mut r = StorageMetadata {
-        kind: 10,
-        result_code: 3,
-        ..Default::default()
-    };
+    let mut r = StorageMetadata { kind: 10, result_code: 3, ..Default::default() };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_f2_gbuf_track_xact(gb: *mut c_void) {
@@ -379,9 +366,7 @@ pub(crate) unsafe fn sift_r3_pin_gone_cb(arg: *mut c_void) {
         let mut cur = (*head).next;
         while !cur.is_null() && cur != head {
             let next = (*cur).next;
-            let slot = cur
-                .byte_sub(offset_of!(CGbufPinSlot, node))
-                .cast::<CGbufPinSlot>();
+            let slot = cur.byte_sub(offset_of!(CGbufPinSlot, node)).cast::<CGbufPinSlot>();
             pin_slot_detach(slot);
             cur = next;
         }
@@ -421,17 +406,11 @@ pub unsafe fn sift_r3_gb_pin_build_try(
         let cx = stor_mcxt_create(old, c"sift cache f2 part pin".as_ptr(), 2)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let build = (|| -> Result<*mut CSiftF2PartPin, SiftError> {
-            let pin_ptr =
-                stor_mcxt_alloc_zero(cx, size_of::<CSiftF2PartPin>())?.cast::<CSiftF2PartPin>();
+            let pin_ptr = stor_mcxt_alloc_zero(cx, size_of::<CSiftF2PartPin>())?.cast::<CSiftF2PartPin>();
             let pin = &mut *pin_ptr;
             let _g = stor_globals();
             dlist_init_h(&raw mut pin.holds as *mut DListHead);
-            stor_mcxt_reg_cb(
-                cx,
-                (sift_r3_pin_gone_cb as *mut u8).cast(),
-                pin_ptr.cast(),
-                (&raw mut pin.gone).cast(),
-            )?;
+            stor_mcxt_reg_cb(cx, (sift_r3_pin_gone_cb as *mut u8).cast(), pin_ptr.cast(), (&raw mut pin.gone).cast())?;
             sift_f2d_rel_locator(rel, &raw mut pin.locator);
             pin.part_gen = (*d).part_gen;
             pin.part_id = part_id;
@@ -446,12 +425,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
             let part = vr.predicate.cast::<CSiftPart>();
             pin.part = part;
             (*part).pin = pin_ptr;
-            let mut gr = WriteDeletes {
-                kind: 12,
-                relation: rel.cast(),
-                snapshot: part.cast(),
-                ..Default::default()
-            };
+            let mut gr = WriteDeletes { kind: 12, relation: rel.cast(), snapshot: part.cast(), ..Default::default() };
             gr.delete_result()?;
             let gdir = gr.snapshot.cast::<CGranuleDesc>();
             pin.gdir = gdir;
@@ -504,21 +478,12 @@ pub unsafe fn sift_r3_gb_rel_key_info(
         *db_out = loc.db_oid;
         *relnum_out = loc.rel_number;
         *relid_out = ri.block;
-        *shash_out = if store.is_null() {
-            0
-        } else {
-            stor_store_info(store, 0).oid
-        };
+        *shash_out = if store.is_null() { 0 } else { stor_store_info(store, 0).oid };
     }
 }
 pub unsafe fn sift_r3_gb_stats_pin(hit: bool) {
-    let mut r = StoreLayout {
-        kind: 8,
-        mode: 11,
-        result_code: SIFT_CACHE_CLS_PIN,
-        count: i32::from(hit),
-        ..Default::default()
-    };
+    let mut r =
+        StoreLayout { kind: 8, mode: 11, result_code: SIFT_CACHE_CLS_PIN, count: i32::from(hit), ..Default::default() };
     unsafe { r.inspect() };
 }
 
@@ -534,8 +499,7 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
     unsafe {
         let top = stor_globals().relation;
         let pin_cx = stor_mcxt_create(top.cast(), c"sift cache f2 part pin".as_ptr(), 2)?;
-        let pin_ptr =
-            stor_mcxt_alloc_zero(pin_cx, size_of::<CSiftF2PartPin>())?.cast::<CSiftF2PartPin>();
+        let pin_ptr = stor_mcxt_alloc_zero(pin_cx, size_of::<CSiftF2PartPin>())?.cast::<CSiftF2PartPin>();
         let cx = stor_mcxt_create(top.cast(), c"sift f2 granule".as_ptr(), 0)?;
         let gb_ptr = stor_mcxt_alloc_zero(cx, size_of::<GbufFull>())?.cast::<GbufFull>();
         let (pin, gb) = (&mut *pin_ptr, &mut *gb_ptr);
@@ -548,15 +512,9 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         pin.lru_tick = sift_cache_tick();
         pin.cx = pin_cx;
         dlist_init_h(&raw mut pin.holds as *mut DListHead);
-        stor_mcxt_reg_cb(
-            pin_cx,
-            (sift_r3_pin_gone_cb as *mut u8).cast(),
-            pin_ptr.cast(),
-            (&raw mut pin.gone).cast(),
-        )?;
+        stor_mcxt_reg_cb(pin_cx, (sift_r3_pin_gone_cb as *mut u8).cast(), pin_ptr.cast(), (&raw mut pin.gone).cast())?;
         pin.desc.header_blk = l0_head;
-        (*(&raw mut pin.desc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>())
-            .ext_flags = SIFT_PART_EXT_SLAB;
+        (*(&raw mut pin.desc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).ext_flags = SIFT_PART_EXT_SLAB;
         pin.desc.dv_blk = INVALID_BLOCK_NUMBER;
         pin.dv_blk = INVALID_BLOCK_NUMBER;
         pin.dv_current = true;
@@ -564,17 +522,8 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         pin.tid_max = tid;
         gb.refcnt = 1;
         gb.cx = cx;
-        pin_slot_attach(
-            pin_ptr.cast(),
-            &raw mut gb.pin_slot,
-            (&raw mut gb.pin).cast(),
-        );
-        stor_mcxt_reg_cb(
-            cx,
-            (sift_r3_gbuf_gone_cb as *mut u8).cast(),
-            gb_ptr.cast(),
-            ptr::null_mut(),
-        )?;
+        pin_slot_attach(pin_ptr.cast(), &raw mut gb.pin_slot, (&raw mut gb.pin).cast());
+        stor_mcxt_reg_cb(cx, (sift_r3_gbuf_gone_cb as *mut u8).cast(), gb_ptr.cast(), ptr::null_mut())?;
         gb.gid = 0;
         gb.nrows = 1;
         gb.ncols = ncols;
@@ -584,20 +533,11 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
     }
 }
 pub unsafe fn sift_r3_gb_count_dv_full_load() {
-    let mut r = StoreLayout {
-        kind: 6,
-        mode: 6,
-        ..Default::default()
-    };
+    let mut r = StoreLayout { kind: 6, mode: 6, ..Default::default() };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_gb_count_dv_v2_neg_hit() {
-    let mut r = StoreLayout {
-        kind: 6,
-        mode: 6,
-        result_code: 1,
-        ..Default::default()
-    };
+    let mut r = StoreLayout { kind: 6, mode: 6, result_code: 1, ..Default::default() };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_gb_patch_try(
@@ -605,19 +545,11 @@ pub unsafe fn sift_r3_gb_patch_try(
     gb: *mut c_void,
     phys: c_int,
 ) -> Result<(), SiftError> {
-    let mut r = ColumnProjection {
-        index: gb.cast(),
-        ..ColumnProjection::new(1, phys, patch as *mut u8)
-    };
+    let mut r = ColumnProjection { index: gb.cast(), ..ColumnProjection::new(1, phys, patch as *mut u8) };
     unsafe { r.buffer_result() }
 }
 pub unsafe fn sift_r3_gb_lru_hold(hold: *mut c_void) {
-    let mut r = StoreLayout {
-        kind: 8,
-        mode: 13,
-        store: hold.cast(),
-        ..Default::default()
-    };
+    let mut r = StoreLayout { kind: 8, mode: 13, store: hold.cast(), ..Default::default() };
     unsafe { r.inspect() };
 }
 /* ---- Direct C-ABI granule buffer loaders (replaces gbuf_make + sift_f2_gbuf_load*) ---- */
@@ -633,11 +565,7 @@ unsafe fn gbuf_make_inner(
     load_chunks: bool,
 ) -> Result<*mut GbufFull, SiftError> {
     unsafe {
-        let name = if lazy {
-            c"sift cache f2 granule".as_ptr()
-        } else {
-            c"sift f2 granule".as_ptr()
-        };
+        let name = if lazy { c"sift cache f2 granule".as_ptr() } else { c"sift f2 granule".as_ptr() };
         let cx = stor_mcxt_create(parent, name, 1)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut GbufFull, SiftError> {
@@ -648,39 +576,22 @@ unsafe fn gbuf_make_inner(
             gb.refcnt = 1;
             gb.cx = cx;
             gb.store = if lazy { ptr::null_mut() } else { store.cast() };
-            pin_slot_attach(
-                pin_ptr.cast(),
-                &raw mut gb.pin_slot,
-                (&raw mut gb.pin).cast(),
-            );
+            pin_slot_attach(pin_ptr.cast(), &raw mut gb.pin_slot, (&raw mut gb.pin).cast());
             pin.refcnt += 1;
             pin.ext_holds += 1;
-            stor_mcxt_reg_cb(
-                cx,
-                (sift_r3_gbuf_gone_cb as *mut u8).cast(),
-                gb_ptr.cast(),
-                ptr::null_mut(),
-            )?;
+            stor_mcxt_reg_cb(cx, (sift_r3_gbuf_gone_cb as *mut u8).cast(), gb_ptr.cast(), ptr::null_mut())?;
             gb.gid = g;
             let part = pin.part;
             let gdir = pin.gdir;
             if lazy {
-                let lg_ptr =
-                    stor_mcxt_alloc_zero(cx, size_of::<CLazyGranule>())?.cast::<CLazyGranule>();
+                let lg_ptr = stor_mcxt_alloc_zero(cx, size_of::<CLazyGranule>())?.cast::<CLazyGranule>();
                 gb.lazy = lg_ptr;
                 sift_r3_lazy_granule_open_desc(rel, part, g, gdir.add(g as usize), lg_ptr)?;
                 let lg = &*lg_ptr;
                 let gd = lg.gd;
                 gb.gdesc = gd;
                 gb.rec = lg.rec;
-                sift_rs_granule_open_part(
-                    rel,
-                    part,
-                    lg.rec,
-                    gd.data_len,
-                    &raw mut gb.gdesc,
-                    &raw mut gb.view,
-                )?;
+                sift_rs_granule_open_part(rel, part, lg.rec, gd.data_len, &raw mut gb.gdesc, &raw mut gb.view)?;
             } else {
                 gb.gdesc = *gdir.add(g as usize);
                 sift_f2_gbuf_init_sliced(rel, gb_ptr.cast(), want, load_chunks);
@@ -749,14 +660,9 @@ pub unsafe extern "C" fn sift_f2_gbuf_open_sliced(
 ) -> *mut SiftF2GranuleBuf {
     unsafe {
         sift_f2_pin_mark_scan(pin.cast());
-        let p = if parent.is_null() {
-            stor_globals().relation.cast()
-        } else {
-            parent
-        };
+        let p = if parent.is_null() { stor_globals().relation.cast() } else { parent };
         pg_rs_call_result(rel, ptr::null_mut(), || {
-            gbuf_make_inner(rel, store, pin.cast(), g, p, false, ptr::null(), false)
-                .map(|gb| gb.cast())
+            gbuf_make_inner(rel, store, pin.cast(), g, p, false, ptr::null(), false).map(|gb| gb.cast())
         })
     }
 }

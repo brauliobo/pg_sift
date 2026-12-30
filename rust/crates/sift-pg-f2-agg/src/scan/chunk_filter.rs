@@ -1,6 +1,5 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads, sift_f2e_pg_decode_view,
-    sift_f2e_pg_f2scan_decode_view,
+    sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads, sift_f2e_pg_decode_view, sift_f2e_pg_f2scan_decode_view,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
@@ -59,10 +58,7 @@ pub unsafe fn sift_f2_cfilt_apply_res(
         }
         if res == SIFT_CFILT_BITS as u32 {
             let nw = (nrows as usize).div_ceil(64);
-            let (act_sl, msk_sl) = (
-                crate::guard::opt_slice_mut(active, nw),
-                crate::guard::opt_slice_mut(mask, nw),
-            );
+            let (act_sl, msk_sl) = (crate::guard::opt_slice_mut(active, nw), crate::guard::opt_slice_mut(mask, nw));
             let mut count = 0u32;
             if has_recheck && !recheck.is_null() {
                 let rc_sl = sift_pg_base::guard::opt_slice(recheck, nw);
@@ -95,22 +91,13 @@ pub unsafe fn sift_f2_cfilt_apply_res(
         true
     }
 }
-pub unsafe fn sift_f2_colview_decoded_bytes(
-    cv: *const CColView,
-    n: c_int,
-    rows: *const u16,
-    nrows: c_int,
-) -> u64 {
+pub unsafe fn sift_f2_colview_decoded_bytes(cv: *const CColView, n: c_int, rows: *const u16, nrows: c_int) -> u64 {
     unsafe {
         if cv.is_null() {
             return 0;
         }
         let cvr = &*cv;
-        let cnt = if rows.is_null() {
-            n.max(0) as u64
-        } else {
-            nrows.max(0) as u64
-        };
+        let cnt = if rows.is_null() { n.max(0) as u64 } else { nrows.max(0) as u64 };
         let mut bytes = cnt;
         if cvr.kind == SIFT_CELL_INT {
             bytes += cnt * (size_of::<i64>() as u64);
@@ -147,16 +134,7 @@ pub struct SiftF2ScanDecodePredViewsArgs {
     pub views: *mut CColView,
 }
 pub unsafe fn sift_f2_scan_decode_pred_views(
-    SiftF2ScanDecodePredViewsArgs {
-        s,
-        schema,
-        v,
-        decided,
-        n,
-        rows,
-        nrows,
-        views,
-    }: SiftF2ScanDecodePredViewsArgs,
+    SiftF2ScanDecodePredViewsArgs { s, schema, v, decided, n, rows, nrows, views }: SiftF2ScanDecodePredViewsArgs,
 ) {
     unsafe {
         if s.is_null() || schema.is_null() || views.is_null() {
@@ -180,25 +158,11 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
                 }
                 continue;
             }
-            let nleaves = if p.op == SIFT_COL_CMP_SHAPE {
-                usize::from((*cols.add(col)).lanes)
-            } else {
-                1
-            };
+            let nleaves = if p.op == SIFT_COL_CMP_SHAPE { usize::from((*cols.add(col)).lanes) } else { 1 };
             for c in col..(col + nleaves) {
                 let vc = views.add(c);
                 if (*vc).isnull.is_null() {
-                    decode_view_and_count(
-                        cols.add(c),
-                        v,
-                        c as i32,
-                        n,
-                        false,
-                        rows,
-                        nrows,
-                        vc,
-                        dv.bytes_decoded,
-                    );
+                    decode_view_and_count(cols.add(c), v, c as i32, n, false, rows, nrows, vc, dv.bytes_decoded);
                 }
             }
         }
@@ -258,45 +222,19 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                 let lu = leaf as usize;
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
-                    decode_view_and_count(
-                        cols.add(lu),
-                        v,
-                        leaf,
-                        n,
-                        false,
-                        rows,
-                        nrows,
-                        vl,
-                        dv.bytes_decoded,
-                    );
+                    decode_view_and_count(cols.add(lu), v, leaf, n, false, rows, nrows, vl, dv.bytes_decoded);
                 }
             }
         }
         if !dv.sink_leaves.is_null() {
             for (j, &leaf) in
-                sift_pg_base::guard::opt_slice(dv.sink_leaves, dv.nsink_leaves.max(0) as usize)
-                    .iter()
-                    .enumerate()
+                sift_pg_base::guard::opt_slice(dv.sink_leaves, dv.nsink_leaves.max(0) as usize).iter().enumerate()
             {
                 let lu = leaf as usize;
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
-                    let as_dict = if dv.sink_dict.is_null() {
-                        false
-                    } else {
-                        *dv.sink_dict.add(j)
-                    };
-                    decode_view_and_count(
-                        cols.add(lu),
-                        v,
-                        leaf,
-                        n,
-                        as_dict,
-                        rows,
-                        nrows,
-                        vl,
-                        dv.bytes_decoded,
-                    );
+                    let as_dict = if dv.sink_dict.is_null() { false } else { *dv.sink_dict.add(j) };
+                    decode_view_and_count(cols.add(lu), v, leaf, n, as_dict, rows, nrows, vl, dv.bytes_decoded);
                 }
                 let path = (*cols.add(lu)).path;
                 let has_path = if path.is_null() { false } else { *path != 0 };

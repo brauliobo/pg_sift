@@ -1,8 +1,8 @@
 use crate::common::{call_eb, host_alloc_in};
 use crate::consts::SIFT_VET_NONE;
 use crate::leaf::pg::{
-    CF2AggGran, cd_att_bit, key_row_present, sift_f2as_pg_cdi_changes, sift_f2as_pg_l0_slab_read,
-    sift_f2as_pg_pin_aux, sift_f2as_pg_rowbuf_view, sift_f2as_pg_vet_fetch, sift_f2as_pg_vet_mask,
+    CF2AggGran, cd_att_bit, key_row_present, sift_f2as_pg_cdi_changes, sift_f2as_pg_l0_slab_read, sift_f2as_pg_pin_aux,
+    sift_f2as_pg_rowbuf_view, sift_f2as_pg_vet_fetch, sift_f2as_pg_vet_mask,
 };
 use crate::scan::batch::bridge::{CF2AggCtx, CF2AggPart};
 use crate::source::pred::CColView;
@@ -38,9 +38,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             }
         }
         if sorted && !f.spec.sort_cols.is_null() {
-            for &sc in
-                sift_pg_base::guard::opt_slice(f.spec.sort_cols, f.spec.nsort.max(0) as usize)
-            {
+            for &sc in sift_pg_base::guard::opt_slice(f.spec.sort_cols, f.spec.nsort.max(0) as usize) {
                 if let Some(slot) = want.get_mut(usize::from(sc)) {
                     *slot = true;
                 }
@@ -65,13 +63,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             return Ok(None);
         }
         let rn = (&*rb).n.max(0) as usize;
-        let views = host_alloc_in(
-            ptr::null_mut(),
-            (schema.ncols.max(1) as usize) * size_of::<CColView>(),
-            8,
-            true,
-        )
-        .cast::<CColView>();
+        let views = host_alloc_in(ptr::null_mut(), (schema.ncols.max(1) as usize) * size_of::<CColView>(), 8, true)
+            .cast::<CColView>();
         for &lf in leaves {
             let lfu = lf as usize;
             let v = call_eb(|eb| sift_f2as_pg_rowbuf_view(rb, lf, eb))?;
@@ -81,20 +74,9 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             if !f.key_leaf.is_null() && *f.key_leaf.add(lfu) {
                 let kp = host_alloc_in(ptr::null_mut(), rn.max(1), 1, false).cast::<bool>();
                 let null_col = *r.isnull.add(lfu);
-                let tag_col = if !r.tag.is_null() {
-                    *r.tag.add(lfu)
-                } else {
-                    ptr::null_mut()
-                };
-                for (row, &isnull) in sift_pg_base::guard::opt_slice(null_col, rn)
-                    .iter()
-                    .enumerate()
-                {
-                    let tg = if !tag_col.is_null() {
-                        *tag_col.add(row)
-                    } else {
-                        0
-                    };
+                let tag_col = if !r.tag.is_null() { *r.tag.add(lfu) } else { ptr::null_mut() };
+                for (row, &isnull) in sift_pg_base::guard::opt_slice(null_col, rn).iter().enumerate() {
+                    let tg = if !tag_col.is_null() { *tag_col.add(row) } else { 0 };
                     *kp.add(row) = key_row_present(isnull, tg);
                 }
                 view.keyp = kp;
@@ -104,12 +86,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
         let words = rn.div_ceil(64) + 1;
         let live = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false).cast::<u64>();
         read_live_rows_impl(live, r.n, ptr::null(), px, r.tid, !px.is_null());
-        Ok(Some(CF2AggGran {
-            n: r.n,
-            views,
-            tid: r.tid,
-            live,
-        }))
+        Ok(Some(CF2AggGran { n: r.n, views, tid: r.tid, live }))
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
@@ -118,8 +95,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
     leaf: c_int,
 ) -> Result<*mut CZone, SiftError> {
     unsafe {
-        let pz = call_eb(|eb| sift_f2as_pg_pin_aux(ctx.index, part_state.pin, 3, leaf as u32, eb))?
-            .cast::<CZone>();
+        let pz = call_eb(|eb| sift_f2as_pg_pin_aux(ctx.index, part_state.pin, 3, leaf as u32, eb))?.cast::<CZone>();
         if pz.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -127,13 +103,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
             return Ok(pz.cast_mut());
         }
         let ngran = part_state.ngranules;
-        let z = host_alloc_in(
-            part_state.cx,
-            (ngran as usize) * size_of::<CZone>(),
-            8,
-            false,
-        )
-        .cast::<CZone>();
+        let z = host_alloc_in(part_state.cx, (ngran as usize) * size_of::<CZone>(), 8, false).cast::<CZone>();
         sift_pg_base::guard::copy_opt(pz, z, ngran as usize);
         let bit = cd_att_bit((leaf + 1) as i16);
         for g in 0..ngran {
@@ -167,11 +137,7 @@ pub(crate) unsafe fn f2agg_part_why(c: *mut CF2AggCtx, p: *const CF2AggPart) -> 
         if sift_agg_vis_part_settled(vet.cast(), d.cast()) {
             return SIFT_VET_NONE;
         }
-        if !cd.is_null() {
-            SIFT_VET_COL_DELTA
-        } else {
-            SIFT_VET_UNSETTLED as i32
-        }
+        if !cd.is_null() { SIFT_VET_COL_DELTA } else { SIFT_VET_UNSETTLED as i32 }
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(

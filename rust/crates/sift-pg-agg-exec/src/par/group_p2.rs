@@ -1,16 +1,14 @@
 use crate::abi::agg::{CSiftParArenas, SIFT_PAR_MAX_THREADS};
 use crate::group::cmp::{CSiftArena, CSiftCompact, cmp_init, cmp_reserve};
 use crate::par::group::{
-    CSiftParGroup, CSiftParGroupHooks, FOLD_CHUNK, GroupWalk, GroupWorker, PG_CACHE_LINE_SIZE,
-    SIFT_ARENA_ALIGN, SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED, SIFT_PAR_GROUP_MAX_KEYS,
-    SIFT_RADIX_PARTS, SiftTopEnt, TAB_FIRST, deliver_table, ent_better, ent_store, fail_mem,
-    group_phase1, group_prepare, group_seal, minmax_mask, tab_open, table_each, top_ent_bytes,
-    top_ent_key, words_hash,
+    CSiftParGroup, CSiftParGroupHooks, FOLD_CHUNK, GroupWalk, GroupWorker, PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN,
+    SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED, SIFT_PAR_GROUP_MAX_KEYS, SIFT_RADIX_PARTS, SiftTopEnt, TAB_FIRST,
+    deliver_table, ent_better, ent_store, fail_mem, group_phase1, group_prepare, group_seal, minmax_mask, tab_open,
+    table_each, top_ent_bytes, top_ent_key, words_hash,
 };
 use crate::par::group_dict::{dict_fast_records, drain_worker_dict, finish_dict_fast};
 use crate::par::group_key::{
-    CSiftParGroupRow, CSiftParGroupSpec, pgk_add, pgk_layout, pgk_parse, pgk_word_rec_size,
-    sift_par_group_spec_holds,
+    CSiftParGroupRow, CSiftParGroupSpec, pgk_add, pgk_layout, pgk_parse, pgk_word_rec_size, sift_par_group_spec_holds,
 };
 use crate::par::rows::{CSiftParOps, CSiftParTopK};
 use crate::par::tseries::CSiftErr;
@@ -20,8 +18,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::handles::{SiftParArenas, SiftParGroup};
 use sift_pg_core::sys::runtime::shm_par::{
-    sift_err_fill, sift_par_topk_init, sift_par_topk_merge, sift_radix_init, sift_radix_publish,
-    sift_radix_scan,
+    sift_err_fill, sift_par_topk_init, sift_par_topk_merge, sift_radix_init, sift_radix_publish, sift_radix_scan,
 };
 struct FoldCtx {
     sp: *const CSiftParGroupSpec,
@@ -97,11 +94,7 @@ unsafe extern "C" fn group_phase2(
             }
             let mut ok = tab_open(g, &mut tab, work, bound);
             if ok {
-                let mut f = FoldCtx {
-                    sp: &g.sp,
-                    tab: &mut tab,
-                    partial: false,
-                };
+                let mut f = FoldCtx { sp: &g.sp, tab: &mut tab, partial: false };
                 for v in 0..(g.nw as usize) {
                     {
                         let wv = &*g.w.add(v);
@@ -129,20 +122,12 @@ unsafe extern "C" fn group_phase2(
                 }
             }
             if ok {
-                let wk = GroupWalk {
-                    g: ptr::from_mut(g),
-                    t: t as usize,
-                    from: &mut tab,
-                    to: ptr::null_mut(),
-                };
+                let wk = GroupWalk { g: ptr::from_mut(g), t: t as usize, from: &mut tab, to: ptr::null_mut() };
                 ok = deliver_table(&wk);
             }
             sift_radix_publish();
             if !ok {
-                return fail_mem(
-                    err,
-                    c"parallel aggregation: the arena of a partition is full",
-                );
+                return fail_mem(err, c"parallel aggregation: the arena of a partition is full");
             }
             g.done[part as usize].v.store(true, Ordering::Release);
             true
@@ -165,8 +150,7 @@ unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bo
         while !rem.is_empty() {
             let mut row: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
-            let step =
-                pgk_parse(&g.sp, d.partial, rem.as_ptr(), &mut row, h32.as_mut_ptr()) as usize;
+            let step = pgk_parse(&g.sp, d.partial, rem.as_ptr(), &mut row, h32.as_mut_ptr()) as usize;
             rem = &rem[step..];
             emit(g.hooks.arg, d.worker, &row);
         }
@@ -175,11 +159,7 @@ unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bo
 }
 fn flush_fin(g: &CSiftParGroup) {
     for t in 0..(g.nw as usize) {
-        let mut d = PartialDrainCtx {
-            g,
-            worker: t as c_int,
-            partial: true,
-        };
+        let mut d = PartialDrainCtx { g, worker: t as c_int, partial: true };
         for p in 0..SIFT_RADIX_PARTS {
             unsafe {
                 sift_radix_scan(
@@ -204,8 +184,7 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
             return;
         }
         g.merge.used = 0;
-        let Some((sorted, n)) = merge_worker_topk(g.nw, &mut g.merge, |t| &mut (*g.w.add(t)).tk)
-        else {
+        let Some((sorted, n)) = merge_worker_topk(g.nw, &mut g.merge, |t| &mut (*g.w.add(t)).tk) else {
             return;
         };
         let Some(emit) = g.hooks.emit else {
@@ -238,12 +217,7 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
                 drain_worker_dict(g, v);
                 let wv = &mut *g.w.add(v);
                 if !wv.local.tab.is_null() {
-                    let wk = GroupWalk {
-                        g: ptr::from_mut(g),
-                        t: v,
-                        from: &mut wv.local,
-                        to: ptr::null_mut(),
-                    };
+                    let wk = GroupWalk { g: ptr::from_mut(g), t: v, from: &mut wv.local, to: ptr::null_mut() };
                     table_each(&wk, |wki, r| {
                         let gi = &*wki.g;
                         if let Some(emit) = gi.hooks.emit {
@@ -258,11 +232,7 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
                     continue;
                 }
                 for v in 0..(g.nw as usize) {
-                    let mut d = PartialDrainCtx {
-                        g,
-                        worker: v as c_int,
-                        partial: false,
-                    };
+                    let mut d = PartialDrainCtx { g, worker: v as c_int, partial: false };
                     {
                         let wv = &*g.w.add(v);
                         sift_radix_scan(
@@ -297,11 +267,8 @@ pub unsafe fn alloc_boot_state<S, W>(
     let nw = arenas.n as usize;
     let boot = &mut arenas.w[crate::abi::agg::CSiftParArenas::LEADER].state;
     let s_ptr = boot.alloc(size_of::<S>(), align, true).cast::<S>();
-    let w_ptr = if !s_ptr.is_null() {
-        boot.alloc(size_of::<W>() * nw, align, true).cast::<W>()
-    } else {
-        ptr::null_mut()
-    };
+    let w_ptr =
+        if !s_ptr.is_null() { boot.alloc(size_of::<W>() * nw, align, true).cast::<W>() } else { ptr::null_mut() };
     if s_ptr.is_null() || w_ptr.is_null() {
         fail_mem(err, msg);
         return None;
@@ -320,13 +287,7 @@ pub unsafe fn merge_worker_topk(
     let mut sorted: *const *const c_void = ptr::null();
     let mut n = 0u32;
     let merged = unsafe {
-        sift_par_topk_merge(
-            heap.as_ptr().cast(),
-            nw,
-            core::ptr::from_mut(merge).cast(),
-            &mut sorted,
-            &mut n,
-        )
+        sift_par_topk_merge(heap.as_ptr().cast(), nw, core::ptr::from_mut(merge).cast(), &mut sorted, &mut n)
     };
     let sorted = sorted.cast_mut();
     merged.then_some((sorted, n))
@@ -412,18 +373,10 @@ pub unsafe extern "C" fn sift_par_group_create(
             let bytes = 2 * nw * usize::from(sp.topk) * size_of::<*const c_void>();
             let p = boot.alloc(bytes, SIFT_ARENA_ALIGN, false).cast::<u8>();
             if p.is_null() {
-                fail_mem(
-                    err,
-                    c"parallel aggregation: no room for the merge of the K best",
-                );
+                fail_mem(err, c"parallel aggregation: no room for the merge of the K best");
                 return ptr::null_mut();
             }
-            g.merge = CSiftArena {
-                base: p,
-                cap: bytes,
-                used: 0,
-                high_water: 0,
-            };
+            g.merge = CSiftArena { base: p, cap: bytes, used: 0, high_water: 0 };
         }
         for t in 0..nw {
             let worker = &mut (*ar).w[t];
@@ -446,11 +399,7 @@ pub unsafe extern "C" fn sift_par_group_create(
             sift_radix_init((&raw mut wt.pa).cast(), (state as *mut CSiftArena).cast());
             sift_radix_init((&raw mut wt.fin).cast(), (state as *mut CSiftArena).cast());
             if g.sp.topk > 0 {
-                let str_bytes = if g.sp.strs != 0 {
-                    (work.cap - work.used) / 8
-                } else {
-                    0
-                };
+                let str_bytes = if g.sp.strs != 0 { (work.cap - work.used) / 8 } else { 0 };
                 let ok = sift_par_topk_init(
                     (&raw mut wt.tk).cast(),
                     (work as *mut CSiftArena).cast(),
@@ -462,19 +411,13 @@ pub unsafe extern "C" fn sift_par_group_create(
                     ptr::from_ref(&g.sp).cast(),
                 );
                 if !ok {
-                    fail_mem(
-                        err,
-                        c"parallel aggregation: an arena is too small for its K best",
-                    );
+                    fail_mem(err, c"parallel aggregation: an arena is too small for its K best");
                     return ptr::null_mut();
                 }
             }
             if !high_card {
                 if !cmp_init(&mut wt.local, TAB_FIRST) {
-                    fail_mem(
-                        err,
-                        c"parallel aggregation: an arena is too small for its first table",
-                    );
+                    fail_mem(err, c"parallel aggregation: an arena is too small for its first table");
                     return ptr::null_mut();
                 }
             }

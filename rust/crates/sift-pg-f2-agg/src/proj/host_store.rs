@@ -2,9 +2,9 @@ use crate::common::{err_failed, err_status, finish_out};
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 pub use crate::preagg::core::abi::CSiftStoreQuals;
 use crate::proj::host::{
-    sift_r3_pg_host_assert_plan_hydrated, sift_r3_pg_host_base_build,
-    sift_r3_pg_host_scan_rest_col, sift_r3_pg_host_scan_rest_table, sift_r3_pg_store_bind_quals,
-    sift_r3_pg_store_compile_quals, sift_r3_pg_store_par_plan, sift_r3_pg_store_par_stream,
+    sift_r3_pg_host_assert_plan_hydrated, sift_r3_pg_host_base_build, sift_r3_pg_host_scan_rest_col,
+    sift_r3_pg_host_scan_rest_table, sift_r3_pg_store_bind_quals, sift_r3_pg_store_compile_quals,
+    sift_r3_pg_store_par_plan, sift_r3_pg_store_par_stream,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
@@ -15,26 +15,10 @@ pub(crate) unsafe fn sift_r3_rs_cell_of_view(v: &CColView, r: c_int) -> CSiftCel
     unsafe {
         let (view, idx) = (v, r as usize);
         let isnull = *view.isnull.add(idx);
-        let tag = if view.tag.is_null() {
-            0
-        } else {
-            *view.tag.add(idx)
-        };
-        let (xp, xplen) = if view.xpay.is_null() {
-            (ptr::null(), 0)
-        } else {
-            (*view.xpay.add(idx), *view.xplen.add(idx))
-        };
-        let mut c = CSiftCell {
-            isnull,
-            tag,
-            i: 0,
-            f: 0.0,
-            s: ptr::null(),
-            slen: 0,
-            xp,
-            xplen,
-        };
+        let tag = if view.tag.is_null() { 0 } else { *view.tag.add(idx) };
+        let (xp, xplen) =
+            if view.xpay.is_null() { (ptr::null(), 0) } else { (*view.xpay.add(idx), *view.xplen.add(idx)) };
+        let mut c = CSiftCell { isnull, tag, i: 0, f: 0.0, s: ptr::null(), slen: 0, xp, xplen };
         if isnull {
             return c;
         }
@@ -82,13 +66,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
             out,
             err,
             if !heap.is_null() {
-                sift_r3_pg_host_scan_rest_col(
-                    h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, &mut *err,
-                )
+                sift_r3_pg_host_scan_rest_col(h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, &mut *err)
             } else {
-                sift_r3_pg_host_scan_rest_table(
-                    h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, &mut *err,
-                )
+                sift_r3_pg_host_scan_rest_table(h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, &mut *err)
             },
         )
     }
@@ -112,16 +92,11 @@ pub(crate) unsafe fn sift_r3_rs_f2_store_par_stream(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let possible: bool =
-            (*s.cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStoreScan>()).possible;
+        let possible: bool = (*s.cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStoreScan>()).possible;
         if !possible {
             return finish_out(out, err, 0);
         }
-        finish_out(
-            out,
-            err,
-            sift_r3_pg_store_par_stream(s, bytes, emit, arg, &mut *err),
-        )
+        finish_out(out, err, sift_r3_pg_store_par_stream(s, bytes, emit, arg, &mut *err))
     }
 }
 pub unsafe fn sift_r3_rs_f2_store_compile_quals(

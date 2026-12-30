@@ -4,13 +4,12 @@ use crate::f2::manifest::col_delta_batch::{
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::{
-    CCdAnchor, CPlanPartList, CPlanSnapshotPrefix, CSiftF2Loc, CXidCache, McxtRestoreGuard,
-    cd_anchor_of, cd_corrupt, check_interrupts, run_pg_out, sift_cd_pg_chunk_space,
-    sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook, sift_cd_pg_move_deleted_try,
-    sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try,
-    sift_cd_pg_store_spec_try, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read,
-    sift_cd_pg_tmp_write, sift_cd_pg_validate_consts, sift_cd_pg_validate_locate_try,
-    sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
+    CCdAnchor, CPlanPartList, CPlanSnapshotPrefix, CSiftF2Loc, CXidCache, McxtRestoreGuard, cd_anchor_of, cd_corrupt,
+    check_interrupts, run_pg_out, sift_cd_pg_chunk_space, sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op,
+    sift_cd_pg_misc_hook, sift_cd_pg_move_deleted_try, sift_cd_pg_part_tail_read_captured_try,
+    sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try, sift_cd_pg_store_spec_try, sift_cd_pg_tmp_close,
+    sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
+    sift_cd_pg_validate_locate_try, sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
     sift_host_pg_mcxt_create_small, sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
@@ -92,13 +91,7 @@ impl RemapPages {
             unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_open(&mut self.file)) }?;
         }
         self.writes += 1;
-        unsafe {
-            sift_pg_base::host_result!(sift_cd_pg_tmp_write(
-                self.file,
-                self.page.cast(),
-                self.offset
-            ))
-        }?;
+        unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_write(self.file, self.page.cast(), self.offset)) }?;
         Ok(())
     }
     fn at(&mut self, mut pos: u64, write: bool) -> Result<*mut u8, SiftError> {
@@ -122,12 +115,7 @@ impl RemapPages {
             if self.file >= 0 {
                 self.reads += 1;
                 unsafe {
-                    sift_pg_base::host_result!(sift_cd_pg_tmp_read(
-                        self.file,
-                        self.page.cast(),
-                        offset,
-                        &mut nread
-                    ))
+                    sift_pg_base::host_result!(sift_cd_pg_tmp_read(self.file, self.page.cast(), offset, &mut nread))
                 }?;
             }
             let nr = nread.max(0) as usize;
@@ -144,16 +132,8 @@ impl RemapPages {
         Ok(unsafe { self.page.add((pos as usize) % BLCKSZ) })
     }
     fn resident_bytes(&self) -> usize {
-        let r = if self.resident.is_null() {
-            0
-        } else {
-            unsafe { sift_cd_pg_chunk_space(self.resident.cast()) }
-        };
-        let p = if self.page.is_null() {
-            0
-        } else {
-            unsafe { sift_cd_pg_chunk_space(self.page.cast()) }
-        };
+        let r = if self.resident.is_null() { 0 } else { unsafe { sift_cd_pg_chunk_space(self.resident.cast()) } };
+        let p = if self.page.is_null() { 0 } else { unsafe { sift_cd_pg_chunk_space(self.page.cast()) } };
         r + p
     }
 }
@@ -197,25 +177,12 @@ impl PartMoves {
         let np = unsafe { (*self.parts).nparts }.max(0) as usize;
         for p in 0..np {
             let pgen = unsafe { (*(*self.parts).parts.add(p)).part_gen };
-            self.slot_find(
-                MoveSlot {
-                    gen_id: pgen,
-                    row: LIVE_GENERATION,
-                    tid: p as u64,
-                    seq: 0,
-                },
-                true,
-            )?;
+            self.slot_find(MoveSlot { gen_id: pgen, row: LIVE_GENERATION, tid: p as u64, seq: 0 }, true)?;
         }
         Ok(())
     }
 }
-fn tid_bit(
-    pages: &mut RemapPages,
-    tid: u64,
-    max_heap_tuples: u64,
-    insert: bool,
-) -> Result<bool, SiftError> {
+fn tid_bit(pages: &mut RemapPages, tid: u64, max_heap_tuples: u64, insert: bool) -> Result<bool, SiftError> {
     let (byte_off, mask) = tid_bit_pos(tid, max_heap_tuples);
     let b = pages.at(byte_off, insert)?;
     unsafe {
@@ -258,15 +225,9 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
                             moves.start_live()?;
                         }
                         moves.records += 1;
-                        if moves.slot_find(
-                            MoveSlot {
-                                gen_id: mv.part_gen,
-                                row: LIVE_GENERATION,
-                                tid: 0,
-                                seq: 0,
-                            },
-                            false,
-                        )? {
+                        if moves
+                            .slot_find(MoveSlot { gen_id: mv.part_gen, row: LIVE_GENERATION, tid: 0, seq: 0 }, false)?
+                        {
                             moves.slot_find(
                                 MoveSlot {
                                     gen_id: mv.part_gen,
@@ -384,11 +345,7 @@ unsafe extern "C" fn visit_slab_page_cb(arg: *mut c_void, blk: u32) {
         }
     }
 }
-unsafe fn collect_slab(
-    reader: &mut SlabReader,
-    part_id: u64,
-    tv: &CSiftPartTailView,
-) -> Result<(), SiftError> {
+unsafe fn collect_slab(reader: &mut SlabReader, part_id: u64, tv: &CSiftPartTailView) -> Result<(), SiftError> {
     unsafe {
         let c = &mut *reader.validation;
         if !c.built && tv.l0_head == INVALID_BLOCK_NUMBER {
@@ -408,11 +365,7 @@ unsafe fn collect_slab(
         }
         let dst = c.heads.at(off, true)?.cast::<SlabHead>();
 
-        *dst = SlabHead {
-            generation: tv.tail_gen,
-            head: tv.l0_head,
-            _pad: 0,
-        };
+        *dst = SlabHead { generation: tv.tail_gen, head: tv.l0_head, _pad: 0 };
 
         if tv.l0_head == INVALID_BLOCK_NUMBER {
             return Ok(());
@@ -548,24 +501,10 @@ unsafe fn build_membership(
                 continue;
             }
             let anchor = cd_anchor_of(&tv);
-            let mut moves = PartMoves {
-                pages: RemapPages::new(0),
-                capacity: 0,
-                xc: &raw mut c.xc,
-                parts,
-                records: 0,
-                err: None,
-            };
+            let mut moves =
+                PartMoves { pages: RemapPages::new(0), capacity: 0, xc: &raw mut c.xc, parts, records: 0, err: None };
 
-            collect_part(
-                index,
-                entry,
-                &anchor,
-                &mut moves,
-                &mut c.tids,
-                c.max_heap_tuples,
-                view.manifest_version,
-            )?;
+            collect_part(index, entry, &anchor, &mut moves, &mut c.tids, c.max_heap_tuples, view.manifest_version)?;
 
             chains += 1;
             if moves.pages.file >= 0 {
@@ -610,8 +549,7 @@ unsafe fn locate_member_cb(
             }
             let _g = McxtRestoreGuard::switch_to(c.cx);
             c.probes += 1;
-            let mut found =
-                c.insertions > 0 && tid_bit(&mut c.slabs, tid, c.max_heap_tuples, false)?;
+            let mut found = c.insertions > 0 && tid_bit(&mut c.slabs, tid, c.max_heap_tuples, false)?;
             if !found {
                 c.misses += 1;
                 if !c.tids.page.is_null() {
@@ -623,17 +561,11 @@ unsafe fn locate_member_cb(
         })
     }
 }
-pub unsafe extern "C" fn sift_cdi_validation_begin(
-    snapshot: *mut sift_abi::HostSnap,
-) -> *mut SiftCdiValidation {
+pub unsafe extern "C" fn sift_cdi_validation_begin(snapshot: *mut sift_abi::HostSnap) -> *mut SiftCdiValidation {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || unsafe {
         let cur = sift_cd_pg_mcxt_op(0, ptr::null_mut());
         let mut cx = ptr::null_mut();
-        sift_pg_base::host_result!(sift_host_pg_mcxt_create_small(
-            cur,
-            c"sift validation remaps".as_ptr(),
-            &mut cx
-        ))?;
+        sift_pg_base::host_result!(sift_host_pg_mcxt_create_small(cur, c"sift validation remaps".as_ptr(), &mut cx))?;
         let visit = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
             sift_r3_host_alloc_exact_cx(cx, c"sift f2 visit".as_ptr(), out, eb)
         })
@@ -671,8 +603,7 @@ pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
         let Some(mut val) = sift_pg_base::guard::take_raw_box(c) else {
             return;
         };
-        let membership =
-            val.slabs.resident_bytes() + val.heads.resident_bytes() + 2 * size_of::<RemapPages>();
+        let membership = val.slabs.resident_bytes() + val.heads.resident_bytes() + 2 * size_of::<RemapPages>();
         val.note_peak();
         let msg = CString::new(format!(
         "sift validation slabs: heads={} changed={} pages={} tids={} probes={} misses={} remaps={} reads={} writes={} prefix={} peak={} accesses={} participant={} membership={} decoder={}",
@@ -702,11 +633,7 @@ pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
         pg_mcxt_delete(cx);
     }
 }
-pub unsafe extern "C" fn sift_cdi_validation_holds(
-    index: *mut HostRel,
-    c: *mut SiftCdiValidation,
-    tid: u64,
-) -> bool {
+pub unsafe extern "C" fn sift_cdi_validation_holds(index: *mut HostRel, c: *mut SiftCdiValidation, tid: u64) -> bool {
     run_pg_out(index, false, || unsafe {
         let val = &mut *c;
         sift_cd_pg_validate_locate_try(

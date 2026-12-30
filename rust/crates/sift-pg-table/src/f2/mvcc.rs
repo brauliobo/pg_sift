@@ -14,15 +14,10 @@ pub struct SiftTblPagePdelRs {
     cache: PagePdelLru<*mut c_void>,
 }
 use crate::leaf::mvcc::{
-    delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_res, pdel_build_in_try,
-    predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try, vis_inserts_try,
-    vis_row_try,
+    delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_res, pdel_build_in_try, predicate_scan_try,
+    vis_begin_init, vis_deletes_try, vis_dirty_point_try, vis_inserts_try, vis_row_try,
 };
-pub unsafe fn sift_rs_tbl_f2_vis_begin(
-    v: *mut c_void,
-    rel: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-) {
+pub unsafe fn sift_rs_tbl_f2_vis_begin(v: *mut c_void, rel: *mut HostRel, snap: *mut sift_abi::HostSnap) {
     let next_epoch = PD_EPOCHS.with(|c| {
         let e = c.get().wrapping_add(1);
         c.set(e);
@@ -72,17 +67,7 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
     let mut retry = false;
     let mut vis_ok = false;
     if manifest_ver != 0 {
-        unsafe {
-            vis_dirty_point_try(
-                v.cast(),
-                gb,
-                row,
-                entry,
-                manifest_ver,
-                &mut retry,
-                &mut vis_ok,
-            )
-        }?;
+        unsafe { vis_dirty_point_try(v.cast(), gb, row, entry, manifest_ver, &mut retry, &mut vis_ok) }?;
         if vis_ok {
             return Ok((false, true));
         }
@@ -104,12 +89,7 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
         )
     }?;
     let use_relocated = found && !waiting;
-    let _ = (
-        SNAPSHOT_MVCC,
-        SNAPSHOT_DIRTY,
-        SIFT_DV_MASK_WORDS,
-        SIFT_TBL_OFFMASK_WORDS,
-    );
+    let _ = (SNAPSHOT_MVCC, SNAPSHOT_DIRTY, SIFT_DV_MASK_WORDS, SIFT_TBL_OFFMASK_WORDS);
     Ok((use_relocated, use_relocated))
 }
 pub unsafe fn sift_rs_tbl_f2_predicate_scan(

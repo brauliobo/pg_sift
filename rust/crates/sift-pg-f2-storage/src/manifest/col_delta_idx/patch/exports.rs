@@ -38,11 +38,7 @@ unsafe fn for_each_gran_patch(
     mut f: impl FnMut(&CSiftColDeltaPatch) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut it = CSiftColDeltaPatchIter {
-            n: 0,
-            at: [ptr::null(); 4],
-            end: [ptr::null(); 4],
-        };
+        let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
         sift_col_delta_patches_all(&mut it, gm);
         loop {
             let p = patch_next(&mut it);
@@ -129,13 +125,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
         let has_children = !parent.is_null() && opt_slice(parent, nc).iter().any(|&pc| pc >= 0);
         if !load_leaves.is_null() && has_children {
             let mut extra = vec![0i32; nc];
-            let nextra = sift_cdi_gran_group_leaves(
-                gm,
-                parent,
-                ncols,
-                opt_slice_mut(extra.as_mut_ptr(), nc),
-                ncols,
-            );
+            let nextra = sift_cdi_gran_group_leaves(gm, parent, ncols, opt_slice_mut(extra.as_mut_ptr(), nc), ncols);
             if nextra > 0 {
                 sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra)?;
             }
@@ -149,11 +139,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                 if v.isnull.is_null() && v.keyp.is_null() {
                     continue;
                 }
-                let att = if leaf_attno.is_null() {
-                    (c as i16) + 1
-                } else {
-                    *leaf_attno.add(c)
-                };
+                let att = if leaf_attno.is_null() { (c as i16) + 1 } else { *leaf_attno.add(c) };
                 if (bloom & crate::manifest::col_delta::cd_att_bit(att)) != 0 {
                     any_match = true;
                     break;
@@ -196,21 +182,14 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                         if pc >= 0 && (pc as usize) < nc {
                             let pci = pc as usize;
                             let v_pc = &*views.add(pci);
-                            if orig_views[pci].i == v_pc.i
-                                && !v_pc.i.is_null()
-                                && !v_pc.isnull.is_null()
-                            {
+                            if orig_views[pci].i == v_pc.i && !v_pc.i.is_null() && !v_pc.isnull.is_null() {
                                 orig_views[pci].i = copy_buf(v_pc.i, n as usize, cx)?;
                                 orig_views[pci].isnull = copy_buf(v_pc.isnull, n as usize, cx)?;
                             }
                         }
                     }
                 }
-                let orig_ptr = if orig_views.is_empty() {
-                    ptr::null()
-                } else {
-                    orig_views.as_ptr()
-                };
+                let orig_ptr = if orig_views.is_empty() { ptr::null() } else { orig_views.as_ptr() };
                 patch_group_views(pr, ncols, parent, views, orig_ptr, &mut copied, n, cx)?;
                 return Ok(());
             }
@@ -231,11 +210,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
     }
 }
 /* ---- idx_exc.c: exception merging ---- */
-pub(super) fn pruned_leaf_excs(
-    gm: &CSiftColDeltaGranMap,
-    pruned_leaf: &[bool],
-    out: &mut Vec<CSiftVariantExcSummary>,
-) {
+pub(super) fn pruned_leaf_excs(gm: &CSiftColDeltaGranMap, pruned_leaf: &[bool], out: &mut Vec<CSiftVariantExcSummary>) {
     let ncols = pruned_leaf.len();
     let mut seen = vec![false; ncols];
     let _ = unsafe {
@@ -293,11 +268,7 @@ pub unsafe fn sift_rs_cdi_exceptions(
         }
         let m = &*map;
         let nc = ncols.max(0) as usize;
-        let pruned = if nc == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(pruned_leaf, nc)
-        };
+        let pruned = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(pruned_leaf, nc) };
         let mut cds = Vec::with_capacity(nc);
         let mut extra = 0usize;
         for gi in 0..m.ndirty_granules as usize {
@@ -309,13 +280,9 @@ pub unsafe fn sift_rs_cdi_exceptions(
             return Ok(());
         }
         let nexc_u = nexc.max(0) as usize;
-        let out: *mut CSiftVariantExcSummary = try_alloc(
-            sift_r3_current_mcxt(),
-            (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(),
-            false,
-            false,
-        )?
-        .cast();
+        let out: *mut CSiftVariantExcSummary =
+            try_alloc(sift_r3_current_mcxt(), (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(), false, false)?
+                .cast();
         let mut n = 0usize;
         let mut rem = sift_pg_base::guard::opt_slice(exc, nexc_u);
         for gi in 0..m.ndirty_granules as usize {

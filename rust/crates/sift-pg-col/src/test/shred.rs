@@ -2,18 +2,16 @@ use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::table::sift_cdict_str;
 use crate::host::types::{CSiftShredColDef, CSiftShredSpec};
 use crate::pg_prim::{
-    sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_srf_init,
-    sift_cpg_srf_put,
+    sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_srf_init, sift_cpg_srf_put,
 };
 use crate::shred::abi::{
-    CSiftShred, CSiftShredLimits, CSiftShredVal, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL,
-    SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY, SIFT_SHRED_SKIP,
-    SIFT_SHRED_TEXT, SIFT_SHRED_VALUE, is_textual,
+    CSiftShred, CSiftShredLimits, CSiftShredVal, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4,
+    SIFT_SHRED_FLOAT8, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY, SIFT_SHRED_SKIP, SIFT_SHRED_TEXT, SIFT_SHRED_VALUE,
+    is_textual,
 };
 use crate::shred::exports::{
-    sift_rs_shred_begin, sift_rs_shred_create, sift_rs_shred_enter, sift_rs_shred_finish,
-    sift_rs_shred_key, sift_shred_expand_parents, sift_shred_free, sift_shred_in_row,
-    sift_shred_leave, sift_shred_pay,
+    sift_rs_shred_begin, sift_rs_shred_create, sift_rs_shred_enter, sift_rs_shred_finish, sift_rs_shred_key,
+    sift_shred_expand_parents, sift_shred_free, sift_shred_in_row, sift_shred_leave, sift_shred_pay,
 };
 use crate::shred::host::sift_shred_pay_jsonb;
 use crate::shred::kern::sift_shred_init;
@@ -52,18 +50,14 @@ fn fmt_f64_pg(v: f64) -> String {
     unsafe {
         let mut buf = [0u8; 32];
         double_to_shortest_decimal_buf(v, buf.as_mut_ptr().cast());
-        CStr::from_ptr(buf.as_ptr().cast())
-            .to_string_lossy()
-            .into_owned()
+        CStr::from_ptr(buf.as_ptr().cast()).to_string_lossy().into_owned()
     }
 }
 fn fmt_f32_pg(v: f32) -> String {
     unsafe {
         let mut buf = [0u8; 32];
         float_to_shortest_decimal_buf(v, buf.as_mut_ptr().cast());
-        CStr::from_ptr(buf.as_ptr().cast())
-            .to_string_lossy()
-            .into_owned()
+        CStr::from_ptr(buf.as_ptr().cast()).to_string_lossy().into_owned()
     }
 }
 fn render_value(sh: &CSiftShred, cd: &CSiftShredColDef, v: &CSiftShredVal) -> String {
@@ -73,10 +67,8 @@ fn render_value(sh: &CSiftShred, cd: &CSiftShredColDef, v: &CSiftShredVal) -> St
             SIFT_SHRED_FLOAT4 => fmt_f32_pg(v.f as f32),
             SIFT_SHRED_FLOAT8 => fmt_f64_pg(v.f),
             SIFT_SHRED_TEXT | SIFT_SHRED_ASTEXT => {
-                let s = sift_pg_base::guard::opt_slice(
-                    sh.doc.text.cast::<u8>().add(v.s.off as usize),
-                    v.s.len as usize,
-                );
+                let s =
+                    sift_pg_base::guard::opt_slice(sh.doc.text.cast::<u8>().add(v.s.off as usize), v.s.len as usize);
                 String::from_utf8_lossy(s).into_owned()
             }
             _ => format!("{}", v.i),
@@ -98,15 +90,7 @@ fn put_shred_row(
     val: Option<&str>,
 ) -> Result<(), SiftError> {
     let (parent, ord) = pos;
-    let nulls = [
-        false,
-        false,
-        parent < 0,
-        ord < 0,
-        key.is_none(),
-        false,
-        val.is_none(),
-    ];
+    let nulls = [false, false, parent < 0, ord < 0, key.is_none(), false, val.is_none()];
     let vals = [
         text_datum(kind)?,
         text_datum(path)?,
@@ -138,11 +122,7 @@ pub unsafe fn sift_rs_test_shred(
 ) -> Result<(), SiftError> {
     unsafe {
         let spec = parse_spec(spec_text)?;
-        let lim = CSiftShredLimits {
-            max_elems,
-            max_bytes,
-            max_keys: 0,
-        };
+        let lim = CSiftShredLimits { max_elems, max_bytes, max_keys: 0 };
         let mut sh = ptr::null_mut();
         sift_rs_shred_create(spec, &lim, false, &mut sh)?;
         let mut rsi = ptr::null_mut();
@@ -174,11 +154,8 @@ pub unsafe fn sift_rs_test_shred(
                         None
                     };
                     let st = *col.state.add(i);
-                    let val_s = if st == SIFT_SHRED_VALUE {
-                        Some(render_value(sh_ref, cd, &*col.val.add(i)))
-                    } else {
-                        None
-                    };
+                    let val_s =
+                        if st == SIFT_SHRED_VALUE { Some(render_value(sh_ref, cd, &*col.val.add(i))) } else { None };
                     put_shred_row(
                         rsi.cast(),
                         "col",
@@ -216,15 +193,7 @@ pub unsafe fn sift_rs_test_shred(
                 };
                 if ovf != 0 {
                     let r = format!("{ovf}");
-                    put_shred_row(
-                        rsi.cast(),
-                        "ovf",
-                        cname,
-                        (-1, -1),
-                        None,
-                        "overflow",
-                        Some(&r),
-                    )?;
+                    put_shred_row(rsi.cast(), "ovf", cname, (-1, -1), None, "overflow", Some(&r))?;
                 }
             }
             Ok(())
@@ -260,11 +229,9 @@ pub unsafe fn sift_rs_test_shred_payloads(
             sift_shred_leave(sh);
             sift_rs_shred_finish(sh)?;
             let sh_ref = &*sh;
-            for pay_rec in sift_pg_base::guard::opt_slice(sh_ref.doc.pay, sh_ref.doc.npay as usize)
-            {
+            for pay_rec in sift_pg_base::guard::opt_slice(sh_ref.doc.pay, sh_ref.doc.npay as usize) {
                 let (mut plen, mut ptag) = (0u32, 0u8);
-                let pay =
-                    sift_shred_pay(&sh_ref.doc, pay_rec.key, pay_rec.slot, &mut plen, &mut ptag);
+                let pay = sift_shred_pay(&sh_ref.doc, pay_rec.key, pay_rec.slot, &mut plen, &mut ptag);
                 let copy = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_cpg_palloc(ptr::null_mut(), plen as usize, false, output, eb)
                 })?;
@@ -291,9 +258,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
             "cast" => SRC_JSONCAST,
             "text" => SRC_TEXTIO,
             _ => {
-                return Err(SiftError::invalid(format!(
-                    "mode is cast or text, not \"{mode_s}\""
-                )));
+                return Err(SiftError::invalid(format!("mode is cast or text, not \"{mode_s}\"")));
             }
         };
         let spec = parse_spec(spec_text)?;
@@ -320,11 +285,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
             for c in 0..ncols {
                 let (cd, col) = (&*sp_ref.cols.add(c), &*sh_ref.doc.col.add(c));
                 let st = *col.state;
-                let val_s = if st == SIFT_SHRED_VALUE {
-                    render_value(sh_ref, cd, &*col.val)
-                } else {
-                    String::new()
-                };
+                let val_s = if st == SIFT_SHRED_VALUE { render_value(sh_ref, cd, &*col.val) } else { String::new() };
                 let cname = sift_pg_base::guard::cstr_or_empty(cd.name);
                 let nulls = [false, false, st != SIFT_SHRED_VALUE, err_msg.is_none()];
                 let vals = [
@@ -344,11 +305,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
         res
     }
 }
-unsafe fn with_shred_srf<F>(
-    fcinfo: *mut HostCallInfo,
-    spec_text: *const c_char,
-    f: F,
-) -> Result<(), SiftError>
+unsafe fn with_shred_srf<F>(fcinfo: *mut HostCallInfo, spec_text: *const c_char, f: F) -> Result<(), SiftError>
 where
     F: FnOnce(*mut CSiftShredSpec, *mut CSiftShred, *mut c_void) -> Result<(), SiftError>,
 {
@@ -410,15 +367,7 @@ pub unsafe fn sift_rs_test_shred_summary(
                     lo_hi = Some((format!("{mn_i}"), format!("{mx_i}")));
                 }
                 let cname = sift_pg_base::guard::cstr_or_empty(cd.name);
-                let nulls = [
-                    false,
-                    false,
-                    false,
-                    false,
-                    false,
-                    lo_hi.is_none(),
-                    lo_hi.is_none(),
-                ];
+                let nulls = [false, false, false, false, false, lo_hi.is_none(), lo_hi.is_none()];
                 let (d5, d6) = match &lo_hi {
                     Some((lo, hi)) => (text_datum(lo)?, text_datum(hi)?),
                     None => (0, 0),
@@ -438,16 +387,10 @@ pub unsafe fn sift_rs_test_shred_summary(
         })
     }
 }
-pub unsafe fn sift_rs_test_shred_kern_rate(
-    name: *const c_char,
-    n_in: c_int,
-    iters: c_int,
-) -> Result<f64, SiftError> {
+pub unsafe fn sift_rs_test_shred_kern_rate(name: *const c_char, n_in: c_int, iters: c_int) -> Result<f64, SiftError> {
     unsafe {
         if n_in < 4 || iters < 0 {
-            return Err(SiftError::invalid(
-                "sift._test_shred_kern_rate: n must be at least 4 and iters at least 0",
-            ));
+            return Err(SiftError::invalid("sift._test_shred_kern_rate: n must be at least 4 and iters at least 0"));
         }
         let kname = sift_pg_base::guard::cstr_or_empty(name);
         let which = match kname {
@@ -474,11 +417,7 @@ pub unsafe fn sift_rs_test_shred_kern_rate(
             let r1 = (rng >> 32) as u32;
             rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
             let r2 = (rng >> 32) as u32;
-            state[i] = if r1 % 8 != 0 {
-                SIFT_SHRED_VALUE
-            } else {
-                (r2 % 4) as u8
-            };
+            state[i] = if r1 % 8 != 0 { SIFT_SHRED_VALUE } else { (r2 % 4) as u8 };
             val[i] = i64::from(r2);
         }
         for p in 0..np {
@@ -580,30 +519,20 @@ pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
         str_ptr: probe_str,
         str_len: probe_str_len,
     } = probe;
-    let DynJsonbBatch {
-        jbs,
-        jblens,
-        nulls,
-        nelems,
-    } = batch;
+    let DynJsonbBatch { jbs, jblens, nulls, nelems } = batch;
     unsafe {
         use crate::host::f2_store::{
-            sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
-            sift_rs_cc_buf_free, sift_rs_dyn_builder_add_jsonb_bytes,
-            sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create, sift_rs_dyn_builder_drop,
-            sift_rs_dyn_builder_end_row, sift_rs_dyn_builder_finish, sift_rs_dyn_deserialize,
-            sift_rs_dyn_find_subcol, sift_rs_dyn_part_drop, sift_rs_dyn_part_stats,
-            sift_rs_dyn_reconstruct_jsonb, sift_rs_dyn_serialize, sift_rs_dyn_subcol_zone,
+            sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64, sift_rs_cc_buf_free,
+            sift_rs_dyn_builder_add_jsonb_bytes, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create,
+            sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row, sift_rs_dyn_builder_finish, sift_rs_dyn_deserialize,
+            sift_rs_dyn_find_subcol, sift_rs_dyn_part_drop, sift_rs_dyn_part_stats, sift_rs_dyn_reconstruct_jsonb,
+            sift_rs_dyn_serialize, sift_rs_dyn_subcol_zone,
         };
         use crate::host::types::CSiftDynConfig;
         {
             let _f = || {
                 let cfg = CSiftDynConfig {
-                    max_subcols: if max_subcols > 0 {
-                        max_subcols as u32
-                    } else {
-                        256
-                    },
+                    max_subcols: if max_subcols > 0 { max_subcols as u32 } else { 256 },
                     min_rows_promote: 2,
                     granule_rows: if gran_rows > 0 { gran_rows as u32 } else { 64 },
                     blob_threshold: 4096,
@@ -624,8 +553,7 @@ pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
                 }
                 let part = sift_rs_dyn_builder_finish(b);
                 sift_rs_dyn_builder_drop(b);
-                let (mut wire_p, mut wire_len, mut wire_cap) =
-                    (ptr::null_mut::<u8>(), 0usize, 0usize);
+                let (mut wire_p, mut wire_len, mut wire_cap) = (ptr::null_mut::<u8>(), 0usize, 0usize);
                 sift_rs_dyn_serialize(part, false, &mut wire_p, &mut wire_len, &mut wire_cap);
                 let wire_part = sift_rs_dyn_deserialize(wire_p, wire_len as u64);
                 let st = sift_rs_dyn_part_stats(wire_part);
@@ -634,11 +562,8 @@ pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
                     if !reconstructed_ok || *nulls.add(i) {
                         continue;
                     }
-                    let (mut found, mut gp, mut gl, mut gc) =
-                        (false, ptr::null_mut::<u8>(), 0usize, 0usize);
-                    sift_rs_dyn_reconstruct_jsonb(
-                        wire_part, i as u32, &mut found, &mut gp, &mut gl, &mut gc,
-                    )?;
+                    let (mut found, mut gp, mut gl, mut gc) = (false, ptr::null_mut::<u8>(), 0usize, 0usize);
+                    sift_rs_dyn_reconstruct_jsonb(wire_part, i as u32, &mut found, &mut gp, &mut gl, &mut gc)?;
                     if !found || gp.is_null() || !jsonb_eq_cb(*jbs.add(i), gp, gl) {
                         reconstructed_ok = false;
                     }
@@ -655,8 +580,7 @@ pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
                             zone_pruned += 1;
                         }
                         if !sift_dyn_skip_may_match_i64(z, probe_val)
-                            || (probe_str_len > 0
-                                && !sift_dyn_skip_may_match_str(z, probe_str, probe_str_len))
+                            || (probe_str_len > 0 && !sift_dyn_skip_may_match_str(z, probe_str, probe_str_len))
                         {
                             skip_pruned += 1;
                         }

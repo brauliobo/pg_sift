@@ -52,10 +52,8 @@ fn dist_resize(s: &mut CSiftDistSet, cap: u32) -> Result<(), SiftError> {
         let mask = cap - 1;
         let bytes = (cap as usize) * size_of::<u64>();
         let new_cells = allocate(s.cxt, bytes, 8, true)?.cast::<u64>();
-        let (dst, src) = (
-            crate::guard::opt_slice_mut(new_cells, cap as usize),
-            crate::guard::opt_slice(s.cells, s.cap as usize),
-        );
+        let (dst, src) =
+            (crate::guard::opt_slice_mut(new_cells, cap as usize), crate::guard::opt_slice(s.cells, s.cap as usize));
         for &cv in src {
             if cv == 0 {
                 continue;
@@ -95,11 +93,7 @@ fn arena_room(s: &mut CSiftDistSet, size: u64) -> Result<(), SiftError> {
         }
         if s.nchunk > 0 && s.arena_used + size <= DIST_CHUNK_MAX {
             let need = s.arena_used + size;
-            let cap = s
-                .arena_cap
-                .max(DIST_MIN_ARENA)
-                .max(need.next_power_of_two())
-                .min(DIST_CHUNK_MAX.max(need));
+            let cap = s.arena_cap.max(DIST_MIN_ARENA).max(need.next_power_of_two()).min(DIST_CHUNK_MAX.max(need));
             let last = (s.nchunk - 1) as usize;
             let old_p = *s.chunk.add(last);
             let new_p = resize(old_p.cast(), cap as usize)?.cast::<u8>();
@@ -138,11 +132,7 @@ fn arena_put(s: &mut CSiftDistSet, hash: u64, bytes: &[u8]) -> Result<u64, SiftE
         let chunk_idx = (s.nchunk - 1) as u64;
         let at = (chunk_idx << DIST_CHUNK_BITS) + s.arena_used;
         let base = (*s.chunk.add(chunk_idx as usize)).add(s.arena_used as usize);
-        let hdr = DistEntryHdr {
-            hash,
-            len: bytes.len() as u32,
-            pad: 0,
-        };
+        let hdr = DistEntryHdr { hash, len: bytes.len() as u32, pad: 0 };
         ptr::write_unaligned(base.cast::<DistEntryHdr>(), hdr);
         if !bytes.is_empty() {
             sift_pg_base::guard::write_slice(base.add(hdr_sz), bytes.as_ref());
@@ -155,9 +145,7 @@ fn arena_put(s: &mut CSiftDistSet, hash: u64, bytes: &[u8]) -> Result<u64, SiftE
         Ok(at)
     }
 }
-pub(crate) unsafe fn new_set(
-    cxt: *mut sift_abi::HostMemCtx,
-) -> Result<*mut CSiftDistSet, SiftError> {
+pub(crate) unsafe fn new_set(cxt: *mut sift_abi::HostMemCtx) -> Result<*mut CSiftDistSet, SiftError> {
     unsafe {
         let set = allocate(cxt, size_of::<CSiftDistSet>(), 8, true)?.cast::<CSiftDistSet>();
         let bytes = DIST_MIN_CELLS as usize * size_of::<u64>();
@@ -191,9 +179,7 @@ pub unsafe fn sift_dist_bytes(s: *const CSiftDistSet) -> u64 {
     let Some(set) = (unsafe { s.as_ref() }) else {
         return 0;
     };
-    (size_of::<CSiftDistSet>() as u64)
-        + u64::from(set.cap) * (size_of::<u64>() as u64)
-        + set.arena_bytes
+    (size_of::<CSiftDistSet>() as u64) + u64::from(set.cap) * (size_of::<u64>() as u64) + set.arena_bytes
 }
 pub(crate) unsafe fn add(set: &mut CSiftDistSet, v: u64) -> Result<bool, SiftError> {
     if v == 0 {
@@ -207,11 +193,7 @@ pub(crate) unsafe fn add(set: &mut CSiftDistSet, v: u64) -> Result<bool, SiftErr
         Ok(inserted)
     }
 }
-pub(super) fn add_hashed(
-    set: &mut CSiftDistSet,
-    hash: u64,
-    bytes: &[u8],
-) -> Result<bool, SiftError> {
+pub(super) fn add_hashed(set: &mut CSiftDistSet, hash: u64, bytes: &[u8]) -> Result<bool, SiftError> {
     unsafe {
         set.wide = true;
         dist_reserve(set)?;
@@ -251,12 +233,7 @@ pub unsafe fn sift_dist_next(set: &CSiftDistSet, pos: &mut u32, v: &mut u64) -> 
         }
     }
 }
-pub unsafe fn sift_dist_next_bytes(
-    set: &CSiftDistSet,
-    pos: &mut u32,
-    bytes: &mut *const u8,
-    len: &mut u32,
-) -> bool {
+pub unsafe fn sift_dist_next_bytes(set: &CSiftDistSet, pos: &mut u32, bytes: &mut *const u8, len: &mut u32) -> bool {
     unsafe {
         let cells = crate::guard::opt_slice(set.cells, set.cap as usize);
         let Some(cv) = dist_cells_next_wide(cells, &mut *pos) else {

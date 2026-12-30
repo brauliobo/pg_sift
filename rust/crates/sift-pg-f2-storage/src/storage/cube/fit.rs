@@ -47,13 +47,7 @@ pub unsafe fn sift_scope_key_cube_mask(
     need: SiftScopeNeedMaskC,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe {
-        fitted(
-            m,
-            sift_scope_key_cube_mask_stored(m.cast(), r.cast(), month, need, out),
-            out,
-        )
-    }
+    unsafe { fitted(m, sift_scope_key_cube_mask_stored(m.cast(), r.cast(), month, need, out), out) }
 }
 
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -64,40 +58,20 @@ pub unsafe fn sift_scope_key_dayrange_cube(
     hi_day: i32,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe {
-        fitted(
-            m,
-            sift_scope_key_dayrange_cube_stored(m.cast(), key_ord, lo_day, hi_day, out),
-            out,
-        )
-    }
+    unsafe { fitted(m, sift_scope_key_dayrange_cube_stored(m.cast(), key_ord, lo_day, hi_day, out), out) }
 }
 
-pub unsafe fn sift_tstride_build(
-    time: &[i64],
-    time_null: *const u8,
-    nrows: u32,
-    out: *mut SiftTimeStrideC,
-) -> u32 {
+pub unsafe fn sift_tstride_build(time: &[i64], time_null: *const u8, nrows: u32, out: *mut SiftTimeStrideC) -> u32 {
     unsafe {
         if nrows == 0 || out.is_null() {
             return 0;
         }
-        let nulls = if time_null.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(time_null, nrows as usize))
-        };
+        let nulls =
+            if time_null.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(time_null, nrows as usize)) };
         let mut buf = [TimeStride::default(); SIFT_GRANULE_STRIDES];
         let ns = build_tstrides(&time[..nrows as usize], nulls, &mut buf);
         for (s, t) in buf.iter().enumerate().take(ns as usize) {
-            ptr::write(
-                out.add(s),
-                SiftTimeStrideC {
-                    time_min: t.time_min,
-                    time_max: t.time_max,
-                },
-            );
+            ptr::write(out.add(s), SiftTimeStrideC { time_min: t.time_min, time_max: t.time_max });
         }
         ns
     }
@@ -120,26 +94,15 @@ pub unsafe extern "C" fn sift_tstride_write(
             let ns = *nstrides.add(g) as usize;
             if ns > 0 {
                 let st_slice = sift_pg_base::guard::opt_slice(*strides.add(g), ns);
-                owned.push(
-                    st_slice
-                        .iter()
-                        .map(|s| TimeStride {
-                            time_min: s.time_min,
-                            time_max: s.time_max,
-                        })
-                        .collect(),
-                );
+                owned
+                    .push(st_slice.iter().map(|s| TimeStride { time_min: s.time_min, time_max: s.time_max }).collect());
             } else {
                 owned.push(Vec::new());
             }
         }
         let refs: Vec<&[TimeStride]> = owned.iter().map(Vec::as_slice).collect();
         let sec = encode_tstride_section(&refs);
-        crate::pg::externs::appendBinaryStringInfo(
-            out.cast(),
-            sec.as_ptr().cast(),
-            sec.len() as i32,
-        );
+        crate::pg::externs::appendBinaryStringInfo(out.cast(), sec.as_ptr().cast(), sec.len() as i32);
     }
 }
 
@@ -161,10 +124,7 @@ pub unsafe extern "C" fn sift_tstride_read(
         };
         let out_slice = sift_pg_base::guard::opt_slice_mut(out, got as usize);
         for (dst, src) in out_slice.iter_mut().zip(tmp.iter().take(got as usize)) {
-            *dst = SiftTimeStrideC {
-                time_min: src.time_min,
-                time_max: src.time_max,
-            };
+            *dst = SiftTimeStrideC { time_min: src.time_min, time_max: src.time_max };
         }
         *n = got;
         true

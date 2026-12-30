@@ -7,8 +7,7 @@ use sift_abi::HostRel;
 use sift_f2_wire::page::crc32c;
 const _: () = assert!(size_of::<CScopeChunkExtent>() == 24);
 use crate::scope::store::cow::ext_rt::{
-    sift_f2b_hook_cow_move_chunk_run, sift_f2b_hook_cow_obj_limit,
-    sift_f2b_hook_cow_publish_borrowed_run,
+    sift_f2b_hook_cow_move_chunk_run, sift_f2b_hook_cow_obj_limit, sift_f2b_hook_cow_publish_borrowed_run,
 };
 pub(crate) unsafe fn sift_rs_f2b_cow_root_crc(
     owner_gen: u64,
@@ -21,10 +20,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_root_crc(
     buf.extend_from_slice(&first_gen.to_ne_bytes());
     if nextents > 0 && !exts.is_null() {
         let bytes = unsafe {
-            sift_pg_base::guard::opt_slice(
-                exts as *const u8,
-                (nextents as usize) * size_of::<CScopeChunkExtent>(),
-            )
+            sift_pg_base::guard::opt_slice(exts as *const u8, (nextents as usize) * size_of::<CScopeChunkExtent>())
         };
         buf.extend_from_slice(bytes);
     }
@@ -43,11 +39,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_logical_to_phys(
         }
         let sl = spans;
         let lo = sl.partition_point(|s| s.off + s.len <= off);
-        let sub = if lo > 0 {
-            *span_borrowed.add(lo - 1)
-        } else {
-            0
-        };
+        let sub = if lo > 0 { *span_borrowed.add(lo - 1) } else { 0 };
         off - sub
     }
 }
@@ -55,10 +47,8 @@ pub(crate) fn sift_f2s_obj_limit() -> u64 {
     sift_f2b_hook_cow_obj_limit()
 }
 pub(crate) use crate::scope::store::cow::ext_rt::{
-    sift_f2b_hook_cow_obj_append as sift_rs_f2b_obj_append,
-    sift_f2b_hook_cow_obj_close as sift_rs_f2b_obj_close,
-    sift_f2b_hook_cow_obj_init as sift_rs_f2b_obj_init,
-    sift_f2b_hook_cow_obj_read as sift_rs_f2b_obj_read,
+    sift_f2b_hook_cow_obj_append as sift_rs_f2b_obj_append, sift_f2b_hook_cow_obj_close as sift_rs_f2b_obj_close,
+    sift_f2b_hook_cow_obj_init as sift_rs_f2b_obj_init, sift_f2b_hook_cow_obj_read as sift_rs_f2b_obj_read,
     sift_f2b_hook_cow_reserve_pub as sift_rs_f2b_reserve_publication,
 };
 pub(crate) use crate::scope::store::cow::root_rt::sift_f2b_hook_cow_write_object_run as sift_rs_f2b_write_object;

@@ -1,14 +1,6 @@
 //! Pure Format 1 unnest need-bitmask predicates (`#![forbid(unsafe_code)]`).
 
-pub fn apply_need(
-    need: i32,
-    nullable: bool,
-    words: u32,
-    held: &[u64],
-    yes: &[u64],
-    known: &[u64],
-    mask: &mut [u64],
-) {
+pub fn apply_need(need: i32, nullable: bool, words: u32, held: &[u64], yes: &[u64], known: &[u64], mask: &mut [u64]) {
     let w = words as usize;
     for i in 0..w {
         let pass = match need {

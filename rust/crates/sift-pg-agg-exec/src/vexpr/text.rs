@@ -43,13 +43,7 @@ pub unsafe fn sift_rs_text_recheck_page(
                         bits &= bits - 1;
                         let mut matched = false;
                         crate::guard::call_host(|eb| {
-                            recheck_fn(
-                                recheck_ctx,
-                                blk,
-                                (w * 64 + bit + 1) as i32,
-                                &mut matched,
-                                eb,
-                            )
+                            recheck_fn(recheck_ctx, blk, (w * 64 + bit + 1) as i32, &mut matched, eb)
                         })?;
                         if !matched {
                             page.offmask[w] &= !(1u64 << bit);

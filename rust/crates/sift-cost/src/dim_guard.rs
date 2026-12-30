@@ -71,19 +71,13 @@ pub const GF_STRICT_COVERED: u32 = 1 << 17;
 /// Returns true iff `mode` is a range/period join mode (`sift_star_period`).
 #[inline]
 pub(crate) const fn mode_is_period(mode: u8) -> bool {
-    matches!(
-        mode,
-        MODE_RANGE_SMALL | MODE_RANGE_SEMI | MODE_RANGE_ANTI | MODE_RANGE_RIGHT | MODE_RANGE_LEFT
-    )
+    matches!(mode, MODE_RANGE_SMALL | MODE_RANGE_SEMI | MODE_RANGE_ANTI | MODE_RANGE_RIGHT | MODE_RANGE_LEFT)
 }
 
 /// Returns true iff `mode` preserves unmatched dimension rows (`sift_star_preserves_dim`).
 #[inline]
 pub(crate) const fn mode_preserves_dim(mode: u8) -> bool {
-    matches!(
-        mode,
-        MODE_RIGHT_EQUI | MODE_FULL_EQUI | MODE_RANGE_RIGHT | MODE_RIGHT_ANTI
-    )
+    matches!(mode, MODE_RIGHT_EQUI | MODE_FULL_EQUI | MODE_RANGE_RIGHT | MODE_RIGHT_ANTI)
 }
 
 /// Returns true iff `mode` preserves unmatched fact rows (`sift_star_keeps_fact`).
@@ -95,10 +89,7 @@ pub(crate) const fn mode_keeps_fact(mode: u8) -> bool {
 /// Returns true iff `mode` is a semi/anti filter join (`sift_star_filters`).
 #[inline]
 pub(crate) const fn mode_filters(mode: u8) -> bool {
-    matches!(
-        mode,
-        MODE_SEMI_EQUI | MODE_ANTI_EQUI | MODE_RANGE_SEMI | MODE_RANGE_ANTI
-    )
+    matches!(mode, MODE_SEMI_EQUI | MODE_ANTI_EQUI | MODE_RANGE_SEMI | MODE_RANGE_ANTI)
 }
 
 /// Maps a supported range element OID to `(range_ctor_fid, range_oid)`.
@@ -142,10 +133,8 @@ pub const fn const_range_non_empty(
     if is_empty {
         return false;
     }
-    let known = matches!(
-        range_oid,
-        PG_TSRANGEOID | PG_TSTZRANGEOID | PG_DATERANGEOID | PG_INT4RANGEOID | PG_INT8RANGEOID
-    );
+    let known =
+        matches!(range_oid, PG_TSRANGEOID | PG_TSTZRANGEOID | PG_DATERANGEOID | PG_INT4RANGEOID | PG_INT8RANGEOID);
     if !known {
         return true;
     }
@@ -161,13 +150,7 @@ pub const fn const_range_non_empty(
 
 /// Returns true iff a `(lo, hi)` bound pair on a supported discrete/timestamp
 /// type admits at least one value (`bounds_row_non_empty`).
-pub const fn bounds_row_non_empty(
-    elem_oid: u32,
-    lo_val: i64,
-    lo_inc: bool,
-    hi_val: i64,
-    hi_inc: bool,
-) -> bool {
+pub const fn bounds_row_non_empty(elem_oid: u32, lo_val: i64, lo_inc: bool, hi_val: i64, hi_inc: bool) -> bool {
     let (ctor, _) = range_ctor_of(elem_oid);
     if ctor == 0 {
         return false;
@@ -205,25 +188,13 @@ pub const fn classify_bound_strat(strat: i32, commuted: bool) -> Option<(bool, b
             _ => return None,
         }
     };
-    Some((
-        s == BT_LESS || s == BT_LESS_EQUAL,
-        s == BT_LESS_EQUAL || s == BT_GREATER_EQUAL,
-    ))
+    Some((s == BT_LESS || s == BT_LESS_EQUAL, s == BT_LESS_EQUAL || s == BT_GREATER_EQUAL))
 }
 
 /// Validates all `(lower, upper)` bound pairs on the same fact expression
 /// (`nest_row_ok`) from parallel arrays.
-pub fn nest_bounds_non_empty(
-    fact_groups: &[u32],
-    elem_oids: &[u32],
-    vals: &[i64],
-    flags: &[u8],
-) -> bool {
-    let n = fact_groups
-        .len()
-        .min(elem_oids.len())
-        .min(vals.len())
-        .min(flags.len());
+pub fn nest_bounds_non_empty(fact_groups: &[u32], elem_oids: &[u32], vals: &[i64], flags: &[u8]) -> bool {
+    let n = fact_groups.len().min(elem_oids.len()).min(vals.len()).min(flags.len());
     for i in 0..n {
         if (flags[i] & 1) != 0 {
             continue;
@@ -246,20 +217,9 @@ pub fn nest_bounds_non_empty(
 /// - `0`: not provably non-null
 /// - `1`: provably non-null directly
 /// - `2`: provably non-null iff its single argument is provably non-null
-pub const fn dim_expr_func_non_null_kind(
-    funcid: u32,
-    variadic: bool,
-    nargs: i32,
-    json_build_object_oid: u32,
-) -> u8 {
+pub const fn dim_expr_func_non_null_kind(funcid: u32, variadic: bool, nargs: i32, json_build_object_oid: u32) -> u8 {
     if nargs == 1
-        && matches!(
-            funcid,
-            PG_F_TIMESTAMPTZ_DATE
-                | PG_F_TIMESTAMP_DATE
-                | PG_F_DATE_TIMESTAMPTZ
-                | PG_F_DATE_TIMESTAMP
-        )
+        && matches!(funcid, PG_F_TIMESTAMPTZ_DATE | PG_F_TIMESTAMP_DATE | PG_F_DATE_TIMESTAMPTZ | PG_F_DATE_TIMESTAMP)
     {
         return 2;
     }
@@ -282,13 +242,7 @@ pub const fn dim_expr_func_non_null_kind(
 #[inline]
 pub const fn is_date_ts_cast_func(funcid: u32, nargs: i32) -> bool {
     nargs == 1
-        && matches!(
-            funcid,
-            PG_F_TIMESTAMPTZ_DATE
-                | PG_F_TIMESTAMP_DATE
-                | PG_F_DATE_TIMESTAMPTZ
-                | PG_F_DATE_TIMESTAMP
-        )
+        && matches!(funcid, PG_F_TIMESTAMPTZ_DATE | PG_F_TIMESTAMP_DATE | PG_F_DATE_TIMESTAMPTZ | PG_F_DATE_TIMESTAMP)
 }
 
 /// Validates builtin-only OIDs for `sift_agg_join_eq_builtin_nonraising`.
@@ -315,12 +269,7 @@ pub const fn eq_builtin_oids_ok(
 
 /// Verifies that a set of strict join clauses covers every non-null-safe key of
 /// a guard dimension (`strict_clauses_cover_dim`).
-pub fn strict_clauses_cover(
-    mode: u8,
-    nkeys: u32,
-    null_safe_mask: u32,
-    clause_key_masks: &[u32],
-) -> bool {
+pub fn strict_clauses_cover(mode: u8, nkeys: u32, null_safe_mask: u32, clause_key_masks: &[u32]) -> bool {
     if mode_is_period(mode) || nkeys == 0 || nkeys > 31 || clause_key_masks.is_empty() {
         return false;
     }
@@ -353,22 +302,13 @@ pub struct GuardPathNode {
     pub guard_dim: i16,
 }
 
-fn eval_node_guards(
-    nodes: &[GuardPathNode],
-    idx: i32,
-    need_block: bool,
-    depth: usize,
-) -> Option<(u32, u32)> {
+fn eval_node_guards(nodes: &[GuardPathNode], idx: i32, need_block: bool, depth: usize) -> Option<(u32, u32)> {
     if idx < 0 || depth > 256 {
         return None;
     }
     let n = *nodes.get(idx as usize)?;
     let f = n.flags;
-    let nb = if need_block {
-        (f & GF_BLOCK_IF_TRUE) != 0
-    } else {
-        (f & GF_BLOCK_IF_FALSE) != 0
-    };
+    let nb = if need_block { (f & GF_BLOCK_IF_TRUE) != 0 } else { (f & GF_BLOCK_IF_FALSE) != 0 };
     let keeps_outer = (f & GF_KEEPS_OUTER) != 0;
     let keeps_inner = (f & GF_KEEPS_INNER) != 0;
     let inner_raises = (f & GF_INNER_RAISES) != 0;
@@ -412,8 +352,7 @@ fn eval_node_guards(
                 if !keeps_outer
                     && gdim >= 0
                     && strict_cov
-                    && let Some((mut g, a)) =
-                        eval_node_guards(nodes, n.outer_idx, nb || jqual_raises, depth + 1)
+                    && let Some((mut g, a)) = eval_node_guards(nodes, n.outer_idx, nb || jqual_raises, depth + 1)
                 {
                     if !guard_ne && (gdim as u32) < 32 {
                         g |= 1u32 << (gdim as u32);
@@ -422,12 +361,7 @@ fn eval_node_guards(
                 }
                 return None;
             }
-            if let Some(res) = eval_node_guards(
-                nodes,
-                n.outer_idx,
-                !keeps_outer || nb || inner_raises,
-                depth + 1,
-            ) {
+            if let Some(res) = eval_node_guards(nodes, n.outer_idx, !keeps_outer || nb || inner_raises, depth + 1) {
                 return Some(res);
             }
             if gdim >= 0
@@ -451,12 +385,8 @@ fn eval_node_guards(
                 && (f & GF_MERGE_HAS_CLAUSES) != 0
                 && gdim >= 0
                 && strict_cov
-                && let Some((mut g, a)) = eval_node_guards(
-                    nodes,
-                    n.inner_idx,
-                    (f & GF_MERGE_INNERSORT_NIL) != 0,
-                    depth + 1,
-                )
+                && let Some((mut g, a)) =
+                    eval_node_guards(nodes, n.inner_idx, (f & GF_MERGE_INNERSORT_NIL) != 0, depth + 1)
             {
                 if !guard_ne && (gdim as u32) < 32 {
                     g |= 1u32 << (gdim as u32);
@@ -498,12 +428,7 @@ pub fn eval_dim_guards(
 /// Evaluates whether a sorted candidate path should be retained against
 /// `sort_total_cost` when `!has_limit && tuple_fraction <= 0.0`.
 #[inline]
-pub fn guard_keep_sorted(
-    more_disabled: bool,
-    less_disabled: bool,
-    path_total_cost: f64,
-    sort_total_cost: f64,
-) -> bool {
+pub fn guard_keep_sorted(more_disabled: bool, less_disabled: bool, path_total_cost: f64, sort_total_cost: f64) -> bool {
     !more_disabled && (less_disabled || path_total_cost <= sort_total_cost)
 }
 
@@ -520,9 +445,5 @@ pub const fn values_query_header_ok(nqueries: i32, bad_mask: u32) -> bool {
 /// Computes the normalized tuple fraction for `sift_agg_join_guard_paths`.
 #[inline]
 pub fn guard_effective_fraction(tuple_fraction: f64, total_rows: f64) -> f64 {
-    if tuple_fraction >= 1.0 && total_rows > 0.0 {
-        (tuple_fraction / total_rows).min(1.0)
-    } else {
-        tuple_fraction
-    }
+    if tuple_fraction >= 1.0 && total_rows > 0.0 { (tuple_fraction / total_rows).min(1.0) } else { tuple_fraction }
 }

@@ -31,11 +31,7 @@ pub unsafe fn sift_rs_gpu_dict_code_in(d: *const CSiftGpuDictView, s: *const u8,
 }
 unsafe fn dict_code_in(dv: &DictView, s: *const u8, len: u32) -> i64 {
     unsafe {
-        let needle = if len > 0 {
-            crate::guard::opt_slice(s, len as usize)
-        } else {
-            &[]
-        };
+        let needle = if len > 0 { crate::guard::opt_slice(s, len as usize) } else { &[] };
         sift_host::sort::binary_search_usize(0, dv.n as usize, |mid| {
             let off0 = *dv.off.add(mid) as usize;
             let off1 = *dv.off.add(mid + 1) as usize;
@@ -78,8 +74,7 @@ fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
     }
     unsafe {
         let leaf = q.leaf[slot as usize] as usize;
-        *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR
-            && *q.sch.leaf_hints.add(leaf) == SIFT_CHINT_AUTO
+        *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR && *q.sch.leaf_hints.add(leaf) == SIFT_CHINT_AUTO
     }
 }
 #[inline]
@@ -125,11 +120,7 @@ pub unsafe extern "C" fn sift_gpu_units(
                 }
             }
             (*us).text_key = text_key;
-            (*us).unit = mcxt_alloc0(
-                cx,
-                (p.ndevice as usize).max(1) * size_of::<CSiftGpuUnitFull>(),
-            )?
-            .cast();
+            (*us).unit = mcxt_alloc0(cx, (p.ndevice as usize).max(1) * size_of::<CSiftGpuUnitFull>())?.cast();
             let ops = &*p.ops.cast::<CSiftGpuOps>();
             let mut code = [0i64; 4];
             let mut last = [0i64; 4];
@@ -149,8 +140,7 @@ pub unsafe extern "C" fn sift_gpu_units(
                 c_try(|| (ops.part)(p, i, &raw mut g0, &raw mut g1))?;
                 if (*us).n > 0 && !(*us).text_key {
                     let prev = (*us).unit.add((*us).n as usize - 1);
-                    let same =
-                        dq.is_null() || code[..((*dq).n as usize)] == last[..((*dq).n as usize)];
+                    let same = dq.is_null() || code[..((*dq).n as usize)] == last[..((*dq).n as usize)];
                     if same {
                         (*prev).g1 = g1;
                         continue;
@@ -168,8 +158,7 @@ pub unsafe extern "C" fn sift_gpu_units(
                         (*(*dq).cmp[j].code).i64_val = code[j];
                     }
                     if !sift_vexpr_compile((*dq).r#where, (&raw mut (*u).r#where)) {
-                        *why = c"a comparison with the constant of a text does not compile for the device"
-                            .as_ptr();
+                        *why = c"a comparison with the constant of a text does not compile for the device".as_ptr();
                         return Ok(ptr::null_mut());
                     }
                 }
@@ -198,15 +187,9 @@ pub unsafe extern "C" fn sift_gpu_key_strings(
             let p = &*p_raw.cast::<CSiftGpuPlan>();
             let u = &*u_raw.cast::<CSiftGpuUnitFull>();
             let ops = &*p.ops.cast::<CSiftGpuOps>();
-            sift_pg_base::guard::opt_slice_mut(
-                str_out.cast::<u8>(),
-                SIFT_VK_MAXKEYS * size_of::<CSiftAggStrIn>(),
-            )
-            .fill(0);
-            for (i, &sl) in sift_pg_base::guard::opt_slice(key_slot, nkeys as usize)
-                .iter()
-                .enumerate()
-            {
+            sift_pg_base::guard::opt_slice_mut(str_out.cast::<u8>(), SIFT_VK_MAXKEYS * size_of::<CSiftAggStrIn>())
+                .fill(0);
+            for (i, &sl) in sift_pg_base::guard::opt_slice(key_slot, nkeys as usize).iter().enumerate() {
                 if gpu_slot_is_text(q, sl) && ((nulls >> i) & 1) == 0 {
                     let d = c_try(|| (ops.dict)(p, u.part, sl))?;
                     let kv = *key.add(i);
@@ -216,10 +199,7 @@ pub unsafe extern "C" fn sift_gpu_key_strings(
                     )?;
                     let off0 = *d.off.add(kv as usize);
                     let off1 = *d.off.add(kv as usize + 1);
-                    *str_out.add(i) = CSiftAggStrIn {
-                        p: d.bytes.add(off0 as usize).cast(),
-                        len: off1 - off0,
-                    };
+                    *str_out.add(i) = CSiftAggStrIn { p: d.bytes.add(off0 as usize).cast(), len: off1 - off0 };
                 }
             }
             Ok(str_out.cast_const())

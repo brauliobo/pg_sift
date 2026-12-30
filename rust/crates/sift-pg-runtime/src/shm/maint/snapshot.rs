@@ -1,15 +1,13 @@
 use crate::runtime::maint::sched::{CMaintLive, CMaintSlot, sift_maint_rel_bucket};
 use crate::shm::maint::jobs::sift_maint_aged_score;
 use crate::shm::maint::types::{
-    CMaintAdmission, CMaintClaim, CMaintFullView, CMaintHost, CMaintJobErr, CMaintRecent,
-    CMaintRelState, CMaintRow, CMaintStatus, SIFT_MAINT_COALESCED_SHARDS,
-    SIFT_MAINT_ERR_DETAIL_LEN, SIFT_MAINT_JOB_ERRS, SIFT_MAINT_OUTCOMES, SIFT_MAINT_RECENT,
-    SIFT_MAINT_SNAP_TRIES, SIFT_MK_DERIVED_REFRESH, SIFT_MK_TAIL_SHRINK, SIFT_PHASE_TRUNCATE,
-    SIFT_SKIP_DEBOUNCE, SIFT_SKIP_ERROR, SIFT_SKIP_N, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP,
-    SIFT_SKIP_PEER, SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_CLAIMED, SIFT_SLOT_FREE, SIFT_SLOT_QUEUED,
-    SIFT_TIER_P1, SIFT_TIER_P3, defer_starved, fetch_full_view, load_u32, load_u64,
-    refresh_debounce, sift_maint_admission, sift_maint_admission_blocker, sift_maint_begin,
-    sift_maint_end, sift_maint_host_lock, sift_maint_host_unlock,
+    CMaintAdmission, CMaintClaim, CMaintFullView, CMaintHost, CMaintJobErr, CMaintRecent, CMaintRelState, CMaintRow,
+    CMaintStatus, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_ERR_DETAIL_LEN, SIFT_MAINT_JOB_ERRS, SIFT_MAINT_OUTCOMES,
+    SIFT_MAINT_RECENT, SIFT_MAINT_SNAP_TRIES, SIFT_MK_DERIVED_REFRESH, SIFT_MK_TAIL_SHRINK, SIFT_PHASE_TRUNCATE,
+    SIFT_SKIP_DEBOUNCE, SIFT_SKIP_ERROR, SIFT_SKIP_N, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PEER,
+    SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_CLAIMED, SIFT_SLOT_FREE, SIFT_SLOT_QUEUED, SIFT_TIER_P1, SIFT_TIER_P3,
+    defer_starved, fetch_full_view, load_u32, load_u64, refresh_debounce, sift_maint_admission,
+    sift_maint_admission_blocker, sift_maint_begin, sift_maint_end, sift_maint_host_lock, sift_maint_host_unlock,
 };
 use core::ffi::{CStr, c_char};
 use core::sync::atomic::{Ordering, fence};
@@ -40,15 +38,8 @@ const SKIP_NAMES: [&CStr; SIFT_SKIP_N as usize] = [
     c"debounce",
     c"peer",
 ];
-const OUTCOME_NAMES: [&CStr; SIFT_MAINT_OUTCOMES] = [
-    c"done",
-    c"more",
-    c"busy",
-    c"deferred",
-    c"failed",
-    c"gone",
-    c"reaped",
-];
+const OUTCOME_NAMES: [&CStr; SIFT_MAINT_OUTCOMES] =
+    [c"done", c"more", c"busy", c"deferred", c"failed", c"gone", c"reaped"];
 const MET_SKIP: [u32; SIFT_MAINT_OUTCOMES] = [
     SIFT_SKIP_DEBOUNCE,
     SIFT_SKIP_DEBOUNCE,
@@ -58,24 +49,12 @@ const MET_SKIP: [u32; SIFT_MAINT_OUTCOMES] = [
     SIFT_SKIP_DEBOUNCE,
     SIFT_SKIP_ERROR,
 ];
-pub unsafe fn sift_maint_recent(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-    kind: u32,
-) -> *mut CMaintRecent {
-    let i = (fmix64(fold64(
-        (u64::from(db) << 32) | u64::from(rel),
-        u64::from(kind),
-    )) as usize)
-        & (SIFT_MAINT_RECENT - 1);
+pub unsafe fn sift_maint_recent(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32, kind: u32) -> *mut CMaintRecent {
+    let i =
+        (fmix64(fold64((u64::from(db) << 32) | u64::from(rel), u64::from(kind))) as usize) & (SIFT_MAINT_RECENT - 1);
     unsafe { fetch_full_view(m).recent.add(i) }
 }
-pub(crate) unsafe fn sift_maint_debounce(
-    m: *mut sift_abi::HostMaintTable,
-    s: *const CMaintSlot,
-    now: i64,
-) -> i64 {
+pub(crate) unsafe fn sift_maint_debounce(m: *mut sift_abi::HostMaintTable, s: *const CMaintSlot, now: i64) -> i64 {
     unsafe {
         let slot = &*s;
         let v = fetch_full_view(m);
@@ -91,11 +70,7 @@ pub(crate) unsafe fn sift_maint_debounce(
             return 0;
         }
         let until = r.at.wrapping_add(60 * USECS_PER_SEC);
-        if r.db == slot.db && r.rel == slot.rel && r.kind == u32::from(slot.kind) && until > now {
-            until
-        } else {
-            0
-        }
+        if r.db == slot.db && r.rel == slot.rel && r.kind == u32::from(slot.kind) && until > now { until } else { 0 }
     }
 }
 unsafe fn queued_blocker(
@@ -109,11 +84,7 @@ unsafe fn queued_blocker(
         let iu = i as usize;
         let s = &*v.slot.add(iu);
         let why = sift_maint_admission_blocker(m, a, i);
-        *until = if why == SIFT_SKIP_DEBOUNCE {
-            s.not_before
-        } else {
-            0
-        };
+        *until = if why == SIFT_SKIP_DEBOUNCE { s.not_before } else { 0 };
         if why != SIFT_SKIP_DEBOUNCE {
             return why;
         }
@@ -203,11 +174,7 @@ unsafe fn copy_slot(
             } else {
                 CMaintLive::default()
             };
-            let done = if s.state == SIFT_SLOT_CLAIMED {
-                s.done.saturating_add(live.done)
-            } else {
-                s.done
-            };
+            let done = if s.state == SIFT_SLOT_CLAIMED { s.done.saturating_add(live.done) } else { s.done };
             let mut total = if s.state == SIFT_SLOT_CLAIMED && live.total > 0 {
                 s.total.max(s.done.saturating_add(live.total))
             } else {
@@ -328,10 +295,7 @@ unsafe fn copy_rows(
         }
         st.stats = *v.stats;
         for i in 0..SIFT_MAINT_COALESCED_SHARDS {
-            st.stats.coalesced = st
-                .stats
-                .coalesced
-                .wrapping_add(load_u64(v.coalesced_shards[i]));
+            st.stats.coalesced = st.stats.coalesced.wrapping_add(load_u64(v.coalesced_shards[i]));
         }
         sink.len() as i32
     }
@@ -375,10 +339,7 @@ unsafe fn snapshot_into(
         if let Some(defer_fn) = (*host).defer_cold {
             let (mut db, mut waits) = (0u32, false);
             for r in rs.iter_mut() {
-                if !r.queued
-                    || r.blocker != SIFT_SKIP_NONE
-                    || r.tier <= SIFT_TIER_P1
-                    || defer_starved(r.first_due, now)
+                if !r.queued || r.blocker != SIFT_SKIP_NONE || r.tier <= SIFT_TIER_P1 || defer_starved(r.first_due, now)
                 {
                     continue;
                 }
@@ -392,10 +353,7 @@ unsafe fn snapshot_into(
             }
         }
         sift_host::sort::sort_by(rs, &mut |a, b| {
-            a.queued
-                .cmp(&b.queued)
-                .then_with(|| b.priority.cmp(&a.priority))
-                .then_with(|| a.rel.cmp(&b.rel))
+            a.queued.cmp(&b.queued).then_with(|| b.priority.cmp(&a.priority)).then_with(|| a.rel.cmp(&b.rel))
         });
         n
     }
@@ -414,11 +372,7 @@ pub unsafe extern "C" fn sift_maint_snapshot(
     rows: *mut CMaintRow,
     status: *mut CMaintStatus,
 ) -> i32 {
-    let mut sink = if rows.is_null() {
-        RowSink::None
-    } else {
-        RowSink::Raw { ptr: rows, len: 0 }
-    };
+    let mut sink = if rows.is_null() { RowSink::None } else { RowSink::Raw { ptr: rows, len: 0 } };
     unsafe { snapshot_into(m, host, &mut sink, &mut *status) }
 }
 fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32) {
@@ -461,8 +415,7 @@ pub unsafe fn sift_maint_note_job_err(
             Some(i) => i,
             None => {
                 let slot = free_idx.unwrap_or_else(|| {
-                    ((*v.job_errs_next).fetch_add(1, Ordering::Relaxed) as usize)
-                        & (SIFT_MAINT_JOB_ERRS - 1)
+                    ((*v.job_errs_next).fetch_add(1, Ordering::Relaxed) as usize) & (SIFT_MAINT_JOB_ERRS - 1)
                 });
                 sift_pg_base::zero::zero_slice(&mut errs[slot] as *mut CMaintJobErr, 1);
                 errs[slot].db = db;
@@ -483,12 +436,7 @@ pub unsafe fn sift_maint_note_job_err(
         sift_maint_end(m);
     }
 }
-pub unsafe extern "C" fn sift_maint_clear_job_err(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-    kind: u32,
-) {
+pub unsafe extern "C" fn sift_maint_clear_job_err(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32, kind: u32) {
     if m.is_null() {
         return;
     }
@@ -510,11 +458,7 @@ pub unsafe extern "C" fn sift_maint_clear_job_err(
         sift_maint_end(m);
     }
 }
-pub unsafe extern "C" fn sift_maint_rel_state(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-) -> CMaintRelState {
+pub unsafe extern "C" fn sift_maint_rel_state(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32) -> CMaintRelState {
     let mut st = CMaintRelState::default();
     let (mut last, mut err_sqlstate) = (0i64, 0u32);
     unsafe {
@@ -543,12 +487,7 @@ pub unsafe extern "C" fn sift_maint_rel_state(
             i = s.rel_next;
         }
         let r = &*sift_maint_recent(m, db, rel, SIFT_MK_TAIL_SHRINK);
-        if r.db == db
-            && r.rel == rel
-            && r.kind == SIFT_MK_TAIL_SHRINK
-            && r.at >= last
-            && r.skip != SIFT_SKIP_NONE
-        {
+        if r.db == db && r.rel == rel && r.kind == SIFT_MK_TAIL_SHRINK && r.at >= last && r.skip != SIFT_SKIP_NONE {
             st.last_skip = r.skip;
         }
         if st.last_sqlstate == 0 {
@@ -571,9 +510,7 @@ pub unsafe extern "C" fn sift_maint_rel_state(
     st
 }
 pub fn sift_maint_skip_name(why: u32) -> *const c_char {
-    SKIP_NAMES
-        .get(why as usize)
-        .map_or(c"unknown".as_ptr(), |s| s.as_ptr())
+    SKIP_NAMES.get(why as usize).map_or(c"unknown".as_ptr(), |s| s.as_ptr())
 }
 pub unsafe fn sift_maint_note_skip(
     m: *mut sift_abi::HostMaintTable,
@@ -602,12 +539,7 @@ pub unsafe fn sift_maint_note_skip(
         sift_maint_end(m);
     }
 }
-pub unsafe fn sift_maint_note_unsettled(
-    m: *mut sift_abi::HostMaintTable,
-    c: &CMaintClaim,
-    pid: i32,
-    horizon: u64,
-) {
+pub unsafe fn sift_maint_note_unsettled(m: *mut sift_abi::HostMaintTable, c: &CMaintClaim, pid: i32, horizon: u64) {
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_begin(m);
@@ -648,16 +580,9 @@ pub unsafe extern "C" fn sift_maint_progress(
     }
 }
 pub fn sift_maint_outcome_name(outcome: i32) -> *const c_char {
-    OUTCOME_NAMES
-        .get(outcome as usize)
-        .map_or(c"unknown".as_ptr(), |s| s.as_ptr())
+    OUTCOME_NAMES.get(outcome as usize).map_or(c"unknown".as_ptr(), |s| s.as_ptr())
 }
-pub unsafe fn sift_maint_tally_end(
-    m: *mut sift_abi::HostMaintTable,
-    i: i32,
-    outcome: i32,
-    wal_bytes: u64,
-) {
+pub unsafe fn sift_maint_tally_end(m: *mut sift_abi::HostMaintTable, i: i32, outcome: i32, wal_bytes: u64) {
     unsafe {
         let v = fetch_full_view(m);
         let t = &mut *v.tally.add(i as usize);

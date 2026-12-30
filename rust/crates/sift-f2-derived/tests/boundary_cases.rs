@@ -6,10 +6,7 @@ fn dirty_ranges_agree_with_individual_granules() {
     let words = [1 | 1 << 63; 2];
     for start in 0..=129 {
         for span in 0..=130 - start {
-            let expected = dirty
-                .iter()
-                .filter(|g| (start..start + span).contains(*g))
-                .count() as u32;
+            let expected = dirty.iter().filter(|g| (start..start + span).contains(*g)).count() as u32;
             assert_eq!(range_count_dirty(Some(&words), start, span), expected);
             assert_eq!(range_has_dirty(Some(&words), start, span), expected != 0);
         }

@@ -1,10 +1,9 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_f2_agg::f2_root::check_sections::{
-    AuxExternalHooks, AuxGranDesc, AuxPartView, SEC_DICTS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES,
-    SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS, SEC_ZONES, aux_check_absent,
-    check_dicts, check_point, check_preagg, check_range_zones, check_schema, check_tid_index,
-    check_tid_offsets, check_variant_exc, check_vers, check_zones,
+    AuxExternalHooks, AuxGranDesc, AuxPartView, SEC_DICTS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_TID_INDEX,
+    SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS, SEC_ZONES, aux_check_absent, check_dicts, check_point, check_preagg,
+    check_range_zones, check_schema, check_tid_index, check_tid_offsets, check_variant_exc, check_vers, check_zones,
 };
 use sift_pg_base::guard::opt_slice;
 const GRAN_DESC_BYTES: usize = 64;
@@ -27,9 +26,8 @@ pub struct F2RsAuxHooksC {
     pub check_dist_packed: Option<unsafe fn(*const u8, *const u8, u32) -> bool>,
     pub check_sketch_spec: Option<unsafe fn(*const u8, u16) -> bool>,
     pub check_sketch_blob: Option<unsafe fn(bool, *const u8, u32) -> bool>,
-    pub unpack_byte_dir_gran: Option<
-        unsafe fn(bool, *const u8, *const u8, u32, *mut c_void, PushBytesFn, *mut u32) -> bool,
-    >,
+    pub unpack_byte_dir_gran:
+        Option<unsafe fn(bool, *const u8, *const u8, u32, *mut c_void, PushBytesFn, *mut u32) -> bool>,
     pub preagg_compat: Option<unsafe fn(u16, u32, *const u8, *mut u64) -> bool>,
     pub unpack_group_hdr: Option<unsafe fn(u16, *const u8, *mut u16, *mut i64)>,
 }
@@ -61,22 +59,14 @@ impl AuxExternalHooks for CHooks {
         let f = self.c.check_vers_v2?;
         unsafe {
             let p = f(sec.as_ptr(), sec.len() as u64, rows);
-            if p.is_null() {
-                None
-            } else {
-                Some(CStr::from_ptr(p))
-            }
+            if p.is_null() { None } else { Some(CStr::from_ptr(p)) }
         }
     }
     fn check_dist_packed(&mut self, ref_bytes: &[u8; 8], set: &[u8]) -> bool {
         let Some(f) = self.c.check_dist_packed else {
             return false;
         };
-        let ptr_set = if set.is_empty() {
-            ptr::null()
-        } else {
-            set.as_ptr()
-        };
+        let ptr_set = if set.is_empty() { ptr::null() } else { set.as_ptr() };
         unsafe { f(ref_bytes.as_ptr(), ptr_set, set.len() as u32) }
     }
     fn check_sketch_spec(&mut self, spec_bytes: &[u8; 8], ncols: u16) -> bool {
@@ -91,27 +81,11 @@ impl AuxExternalHooks for CHooks {
         };
         unsafe { f(is_hll, blob.as_ptr(), blob.len() as u32) }
     }
-    fn unpack_byte_dir_gran(
-        &mut self,
-        is_soa: bool,
-        cd_raw: &[u8],
-        raw: &[u8],
-        out: &mut Vec<u8>,
-    ) -> Option<u32> {
+    fn unpack_byte_dir_gran(&mut self, is_soa: bool, cd_raw: &[u8], raw: &[u8], out: &mut Vec<u8>) -> Option<u32> {
         let f = self.c.unpack_byte_dir_gran?;
         let mut gc = 0u32;
         let ctx = (out as *mut Vec<u8>).cast();
-        let ok = unsafe {
-            f(
-                is_soa,
-                cd_raw.as_ptr(),
-                raw.as_ptr(),
-                raw.len() as u32,
-                ctx,
-                push_vec_bytes,
-                &mut gc,
-            )
-        };
+        let ok = unsafe { f(is_soa, cd_raw.as_ptr(), raw.as_ptr(), raw.len() as u32, ctx, push_vec_bytes, &mut gc) };
         ok.then_some(gc)
     }
 }
@@ -127,11 +101,7 @@ fn load_gran_descs(p: &F2RsAuxPartC) -> Vec<AuxGranDesc> {
         let data_len = u32::from_ne_bytes([b[8], b[9], b[10], b[11]]);
         let nrows = u16::from_ne_bytes([b[12], b[13]]);
         let flags = u16::from_ne_bytes([b[14], b[15]]);
-        out.push(AuxGranDesc {
-            data_len,
-            nrows,
-            flags,
-        });
+        out.push(AuxGranDesc { data_len, nrows, flags });
     }
     out
 }
@@ -166,11 +136,8 @@ pub unsafe fn sift_f2rs_aux_check_builtin(
             return ptr::null();
         };
         let dir = load_gran_descs(p);
-        let dict_n = if p.dict_n.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(p.dict_n, p.ncols as usize))
-        };
+        let dict_n =
+            if p.dict_n.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(p.dict_n, p.ncols as usize)) };
         (p, h, dir, dict_n, opt_slice(sec, len as usize))
     };
     let view = AuxPartView {
@@ -208,12 +175,7 @@ pub unsafe fn sift_f2rs_aux_check_builtin(
     };
     res.map_or(ptr::null(), CStr::as_ptr)
 }
-pub unsafe fn sift_f2rs_aux_schema(
-    ncols: u16,
-    sec: *const u8,
-    len: u64,
-    out: *mut F2RsAuxSchemaOutC,
-) -> *const c_char {
+pub unsafe fn sift_f2rs_aux_schema(ncols: u16, sec: *const u8, len: u64, out: *mut F2RsAuxSchemaOutC) -> *const c_char {
     let (o, sec_bytes) = unsafe {
         let Some(o) = out.as_mut() else {
             return ptr::null();

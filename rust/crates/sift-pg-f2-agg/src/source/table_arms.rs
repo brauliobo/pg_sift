@@ -1,22 +1,19 @@
 use crate::common::{call_eb, finish_out, host_alloc_in, result_to_status};
 use crate::consts::{AGG_SCAN_SIZE, SIFT_VET_VM, SK_ROW_HEADER};
 use crate::leaf::pg::{
-    CSiftStoreScanOpts, sift_f2as_pg_agg_dict_leaves, sift_f2as_pg_agg_ext_preds,
-    sift_f2as_pg_agg_fold_batch_begin, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_par_attach,
-    sift_f2as_pg_agg_preagg_setup, sift_f2as_pg_agg_recheck_row, sift_f2as_pg_agg_rows_bound_leaf,
-    sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scan_setup, sift_f2as_pg_agg_scope_router,
-    sift_f2as_pg_agg_sink_fn, sift_f2as_pg_agg_spec_distinct, sift_f2as_pg_agg_star_joins_none,
-    sift_f2as_pg_agg_vet_slice, sift_f2as_pg_agg_zone_tests, sift_f2as_pg_call_chunk_fn,
-    sift_f2as_pg_col_rel, sift_f2as_pg_err_raise, sift_f2as_pg_part_dict_offer_fn,
-    sift_f2as_pg_preagg_try_granule_fn, sift_f2as_pg_store_open, sift_f2as_pg_store_scan_open,
-    sift_f2as_pg_store_scan_sink, sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end,
+    CSiftStoreScanOpts, sift_f2as_pg_agg_dict_leaves, sift_f2as_pg_agg_ext_preds, sift_f2as_pg_agg_fold_batch_begin,
+    sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_par_attach, sift_f2as_pg_agg_preagg_setup,
+    sift_f2as_pg_agg_recheck_row, sift_f2as_pg_agg_rows_bound_leaf, sift_f2as_pg_agg_scan_end,
+    sift_f2as_pg_agg_scan_setup, sift_f2as_pg_agg_scope_router, sift_f2as_pg_agg_sink_fn,
+    sift_f2as_pg_agg_spec_distinct, sift_f2as_pg_agg_star_joins_none, sift_f2as_pg_agg_vet_slice,
+    sift_f2as_pg_agg_zone_tests, sift_f2as_pg_call_chunk_fn, sift_f2as_pg_col_rel, sift_f2as_pg_err_raise,
+    sift_f2as_pg_part_dict_offer_fn, sift_f2as_pg_preagg_try_granule_fn, sift_f2as_pg_store_open,
+    sift_f2as_pg_store_scan_open, sift_f2as_pg_store_scan_sink, sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end,
 };
 use crate::proj::host_store::CSiftStoreQuals;
 use crate::scan::batch::bridge::CSiftColRelPrefix;
 use crate::scan::fill::CAggScan;
-use crate::source::datum_sink::{
-    sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,
-};
+use crate::source::datum_sink::{sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves};
 use crate::source::qual_dim::sift_r3_rs_agg_dyn_preds;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -48,10 +45,7 @@ pub(crate) unsafe fn sift_f2_agg_unit_weights(w: *const c_void) -> bool {
         let Some(w) = w.cast::<CSiftScopeWeights>().as_ref() else {
             return false;
         };
-        !w.entries.is_null()
-            && opt_slice(w.entries, w.mask as usize + 1)
-                .iter()
-                .all(|entry| entry.count <= 1)
+        !w.entries.is_null() && opt_slice(w.entries, w.mask as usize + 1).iter().all(|entry| entry.count <= 1)
     }
 }
 pub(crate) unsafe fn sift_f2_agg_has_key(keys: *const c_void, nkeys: c_int, attno: i16) -> bool {
@@ -86,10 +80,7 @@ unsafe fn alloc_table_nan_leaves(s: *const c_void, nleaves: c_int) -> *mut bool 
         out
     }
 }
-unsafe fn alloc_table_dict_leaves(
-    s: *const c_void,
-    nleaves: c_int,
-) -> Result<*const bool, SiftError> {
+unsafe fn alloc_table_dict_leaves(s: *const c_void, nleaves: c_int) -> Result<*const bool, SiftError> {
     unsafe {
         let by_col = call_eb(|eb| sift_f2as_pg_agg_dict_leaves(s, &mut *eb))?;
         let nl = nleaves.max(1) as usize;
@@ -111,22 +102,13 @@ unsafe fn table_merge_ext(
     unsafe {
         let (mut ext, mut next) = (ptr::null_mut(), 0i32);
         call_eb(|eb| {
-            sift_f2as_pg_agg_ext_preds(
-                spec,
-                rel,
-                store.schema,
-                store.att_first,
-                &mut ext,
-                &mut next,
-                &mut *eb,
-            );
+            sift_f2as_pg_agg_ext_preds(spec, rel, store.schema, store.att_first, &mut ext, &mut next, &mut *eb);
         })?;
         if next <= 0 {
             return Ok(());
         }
         let total = (o.npreds + next) as usize;
-        let all = host_alloc_in(ptr::null_mut(), total * size_of::<CColPred>(), 8, false)
-            .cast::<CColPred>();
+        let all = host_alloc_in(ptr::null_mut(), total * size_of::<CColPred>(), 8, false).cast::<CColPred>();
         if o.npreds > 0 {
             sift_pg_base::guard::copy_opt(o.preds, all, o.npreds as usize);
         }
@@ -162,13 +144,8 @@ unsafe fn scope_table_unit_quals(
             return false;
         }
         let weights = &*w.cast::<CSiftScopeWeights>();
-        let (byval, attno, typid, scale, jleaf) = (
-            weights.byval,
-            weights.col.attno,
-            weights.col.typid,
-            weights.col.scale,
-            weights.col.jleaf,
-        );
+        let (byval, attno, typid, scale, jleaf) =
+            (weights.byval, weights.col.attno, weights.col.typid, weights.col.scale, weights.col.jleaf);
         if !byval || jleaf != 0 || scale != 0 || attno <= 0 {
             return false;
         }
@@ -189,13 +166,9 @@ unsafe fn scope_table_unit_quals(
             quals_out.possible = false;
             return true;
         }
-        let vals =
-            host_alloc_in(ptr::null_mut(), n * size_of::<CColValue>(), 8, true).cast::<CColValue>();
+        let vals = host_alloc_in(ptr::null_mut(), n * size_of::<CColValue>(), 8, true).cast::<CColValue>();
         let output = opt_slice_mut(vals, n);
-        for (val, entry) in output
-            .iter_mut()
-            .zip(entries.iter().filter(|e| e.count != 0))
-        {
+        for (val, entry) in output.iter_mut().zip(entries.iter().filter(|e| e.count != 0)) {
             let d = entry.member;
             let iv = if typid == INT2OID {
                 i64::from(d as i16)
@@ -207,8 +180,7 @@ unsafe fn scope_table_unit_quals(
             val.v_bits = iv as u64;
         }
         let qn = quals_out.npreds.max(0) as usize;
-        let preds = host_alloc_in(ptr::null_mut(), (qn + 1) * size_of::<CColPred>(), 8, true)
-            .cast::<CColPred>();
+        let preds = host_alloc_in(ptr::null_mut(), (qn + 1) * size_of::<CColPred>(), 8, true).cast::<CColPred>();
         if qn > 0 {
             sift_pg_base::guard::copy_opt(quals_out.preds.cast::<CColPred>(), preds, qn);
         }
@@ -230,10 +202,8 @@ unsafe fn scan_prune_inputs(
     stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<(), SiftError> {
     unsafe {
-        o.zones = call_eb(|eb| {
-            sift_f2as_pg_agg_zone_tests(spec, rel.cast(), star, &mut o.nzones, stats, &mut *eb)
-        })?
-        .cast();
+        o.zones =
+            call_eb(|eb| sift_f2as_pg_agg_zone_tests(spec, rel.cast(), star, &mut o.nzones, stats, &mut *eb))?.cast();
         let preds = (&raw mut o.dyn_preds).cast();
         call_eb(|eb| sift_r3_rs_agg_dyn_preds(spec, rel.cast(), &mut o.ndyn_preds, preds, &mut *eb))
     }
@@ -312,10 +282,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels(
             table_merge_ext(spec.cast(), rel, store_ref, o)?;
             table_set_bound(s, o);
             scan_prune_inputs(o, spec.cast(), rel, star, stats.cast())?;
-            let preagg = if agg_scan.emit.is_some()
-                && !tid_range
-                && !sift_f2as_pg_agg_spec_distinct(spec.cast())
-            {
+            let preagg = if agg_scan.emit.is_some() && !tid_range && !sift_f2as_pg_agg_spec_distinct(spec.cast()) {
                 let (mut sk, mut nsk, mut pl) = (ptr::null(), 0i32, ptr::null());
                 call_eb(|eb| {
                     sift_f2as_pg_agg_preagg_setup(
@@ -337,11 +304,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels(
                 ptr::null_mut()
             };
             agg_scan.preagg = preagg;
-            o.gran_sink = if !preagg.is_null() {
-                sift_f2as_pg_preagg_try_granule_fn().cast_mut()
-            } else {
-                ptr::null_mut()
-            };
+            o.gran_sink =
+                if !preagg.is_null() { sift_f2as_pg_preagg_try_granule_fn().cast_mut() } else { ptr::null_mut() };
             o.gran_arg = preagg;
             agg_scan.store_scan = call_eb(|eb| sift_f2as_pg_store_scan_open(o, eb))?;
             agg_scan.unsatisfiable = !q.possible;
@@ -374,12 +338,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             let store_ref = &*store;
             let qr = &*quals;
             let mut quals_copy = CSiftStoreQuals::default();
-            let use_q = if scope_table_unit_quals(s, store_ref, qr, &mut spec_buf, &mut quals_copy)
-            {
-                &quals_copy
-            } else {
-                qr
-            };
+            let use_q =
+                if scope_table_unit_quals(s, store_ref, qr, &mut spec_buf, &mut quals_copy) { &quals_copy } else { qr };
             if qr.recheck {
                 return call_eb(|eb| {
                     sift_f2as_pg_err_raise(
@@ -414,8 +374,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             };
             bind_table_rows(s, store_ref, rel, snap, star)?;
             let pipe = agg_scan.pipe;
-            let reads =
-                use_q.possible && (pipe.is_null() || !sift_f2as_pg_agg_star_joins_none(star));
+            let reads = use_q.possible && (pipe.is_null() || !sift_f2as_pg_agg_star_joins_none(star));
             o.leaves = sift_f2_agg_scan_leaves(s, &mut o.nleaves);
             scan_prune_inputs(&mut o, agg_scan.spec.cast(), rel, star, stats.cast())?;
             table_merge_ext(agg_scan.spec.cast(), rel, store_ref, &mut o)?;
@@ -424,17 +383,12 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             if next_chunk.is_null() && sift_f2_agg_can_part_dict(s) {
                 o.part_dict_sink = sift_f2as_pg_part_dict_offer_fn().cast_mut();
             }
-            let (rows, group, scope_member) =
-                (agg_scan.rows, agg_scan.group, agg_scan.scope_member);
+            let (rows, group, scope_member) = (agg_scan.rows, agg_scan.group, agg_scan.scope_member);
             o.tids_unneeded = rows.is_null() && !agg_scan.members && !tid_range;
             o.deferred_leaves = true;
-            let want_preagg = scope_member.is_null()
-                && use_q.possible
-                && !tid_range
-                && rows.is_null()
-                && !group.is_null();
-            let want_cover =
-                reads && next_chunk.is_null() && o.ndyn_preds == 0 && o.row_mask.is_null();
+            let want_preagg =
+                scope_member.is_null() && use_q.possible && !tid_range && rows.is_null() && !group.is_null();
+            let want_cover = reads && next_chunk.is_null() && o.ndyn_preds == 0 && o.row_mask.is_null();
             if want_preagg {
                 let pa = call_eb(|eb| {
                     sift_f2as_pg_agg_preagg_setup(
@@ -477,9 +431,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                 call_eb(|eb| sift_f2as_pg_store_scan_sink(&o, sink_fn, s, &mut *eb))?;
             } else if reads {
                 let mut bridge = ptr::null();
-                while call_eb(|eb| {
-                    sift_f2as_pg_call_chunk_fn(next_chunk, chunk_arg, &mut bridge, eb)
-                })? {
+                while call_eb(|eb| sift_f2as_pg_call_chunk_fn(next_chunk, chunk_arg, &mut bridge, eb))? {
                     let ntids = (*bridge.cast::<sift_pg_base::abi::engine::SiftTidBridge>()).ntids;
                     let st = &mut *stats;
                     st.chunks += 1;
@@ -516,8 +468,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table(
             Ok(r) => r,
             Err(e) => return result_to_status(err, Err(e)),
         };
-        let mut s_buf =
-            Box::new(<crate::scan::fill::CAggScan as sift_pg_base::zero::FromZeros>::new_zeroed());
+        let mut s_buf = Box::new(<crate::scan::fill::CAggScan as sift_pg_base::zero::FromZeros>::new_zeroed());
         s_buf.spec = spec.cast();
         s_buf.group = g;
         s_buf.stats = stats.cast();
@@ -569,9 +520,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
                     return Ok(ptr::null_mut());
                 }
                 let rel = &*cr.cast::<CSiftColRelPrefix>();
-                let sc = &*rel
-                    .schema
-                    .cast::<sift_pg_f2_storage::storage::abi::structs::CSiftColSchema>();
+                let sc = &*rel.schema.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftColSchema>();
                 (sc.cols, rel.first)
             } else {
                 let st = call_eb(|eb| sift_f2as_pg_store_open(heap, eb))?;
@@ -584,23 +533,11 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
                 sift_f2as_pg_agg_scan_setup(s.cast(), cols, first, ptr::null_mut(), &mut *eb);
             })?;
             call_eb(|eb| {
-                sift_f2as_pg_vet_begin(
-                    (&raw mut agg_scan.vet).cast(),
-                    heap,
-                    snap,
-                    stats,
-                    ptr::null_mut(),
-                    &mut *eb,
-                );
+                sift_f2as_pg_vet_begin((&raw mut agg_scan.vet).cast(), heap, snap, stats, ptr::null_mut(), &mut *eb);
             })?;
             let cols = agg_scan.columns();
-            let pub_arr = host_alloc_in(
-                ptr::null_mut(),
-                cols.len().max(1) * size_of::<CFoldCol>(),
-                8,
-                false,
-            )
-            .cast::<CFoldCol>();
+            let pub_arr =
+                host_alloc_in(ptr::null_mut(), cols.len().max(1) * size_of::<CFoldCol>(), 8, false).cast::<CFoldCol>();
             let mut nstore = 0i32;
             for col in cols.iter().filter(|col| col.attno != SIFT_AGG_SCORE_ATTNO) {
                 pub_arr.add(nstore as usize).write(CFoldCol {
@@ -660,9 +597,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
                             bits &= bits - 1;
                             let r = w * 64 + bit;
                             let t = tids[(off as usize) + r];
-                            if call_eb(|eb| {
-                                sift_f2as_pg_agg_recheck_row(recheck, recheck_arg, t, eb)
-                            })? {
+                            if call_eb(|eb| sift_f2as_pg_agg_recheck_row(recheck, recheck_arg, t, eb))? {
                                 bs.mask[w] |= 1u64 << (r & 63);
                                 n_active += 1;
                             }
@@ -684,23 +619,18 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
 }
 pub(crate) unsafe fn sift_r3_rs_agg_fold_end(s: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let res =
-            call_eb(|eb| sift_f2as_pg_vet_end((&raw mut (*s.cast::<CAggScan>()).vet).cast(), eb))
-                .and_then(|()| {
-                    call_eb(|eb| sift_f2as_pg_agg_scan_end(s, ptr::null_mut(), &mut *eb))
-                });
+        let res = call_eb(|eb| sift_f2as_pg_vet_end((&raw mut (*s.cast::<CAggScan>()).vet).cast(), eb))
+            .and_then(|()| call_eb(|eb| sift_f2as_pg_agg_scan_end(s, ptr::null_mut(), &mut *eb)));
         result_to_status(err, res)
     }
 }
 pub(crate) use crate::source::part_reads::{
-    f2agg_part_why, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
-    sift_r3_rs_f2agg_zones,
+    f2agg_part_why, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet, sift_r3_rs_f2agg_zones,
 };
 pub(crate) use crate::source::read::{
-    sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
-    sift_r3_rs_f2agg_granule, sift_r3_rs_f2agg_granule_begin, sift_r3_rs_f2agg_granule_tids_rows,
-    sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_part_close,
-    sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending,
-    sift_r3_rs_f2agg_time_window,
+    sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time, sift_r3_rs_f2agg_granule,
+    sift_r3_rs_f2agg_granule_begin, sift_r3_rs_f2agg_granule_tids_rows, sift_r3_rs_f2agg_granule_views_rows,
+    sift_r3_rs_f2agg_part_close, sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open,
+    sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_time_window,
 };
 pub(crate) use crate::source::scan_arms::sift_r3_rs_agg_scan_set_rows_bound;

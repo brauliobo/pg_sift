@@ -1,9 +1,8 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::bm25_kern::{
-    LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS,
-    SIFT_PAGEMASK_WORDS, SiftAttrCodes, SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs,
-    bits64, bm25_for_each_knorm_byte, bm25_ub_accum_loop, esc_tf, expand_scalar_rs, ld64,
-    rank_bits, ub_accum_scalar_rs, vm_scalar_rs,
+    LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SiftAttrCodes,
+    SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs, bits64, bm25_for_each_knorm_byte, bm25_ub_accum_loop,
+    esc_tf, expand_scalar_rs, ld64, rank_bits, ub_accum_scalar_rs, vm_scalar_rs,
 };
 use core::arch::x86_64::*;
 use core::ffi::c_int;
@@ -14,8 +13,7 @@ unsafe fn bytes_nz_avx2(pm: *const u64) -> u64 {
     unsafe {
         let z = _mm256_setzero_si256();
         let lo = _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_loadu_si256(pm.cast()), z)) as u32;
-        let hi =
-            _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_loadu_si256(pm.add(4).cast()), z)) as u32;
+        let hi = _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_loadu_si256(pm.add(4).cast()), z)) as u32;
         !((u64::from(hi) << 32) | u64::from(lo))
     }
 }
@@ -23,10 +21,7 @@ unsafe fn bytes_nz_avx2(pm: *const u64) -> u64 {
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 fn lanes_avx2(k: u32) -> __m256 {
     let bit = _mm256_setr_epi32(1, 2, 4, 8, 16, 32, 64, 128);
-    _mm256_castsi256_ps(_mm256_cmpeq_epi32(
-        _mm256_and_si256(_mm256_set1_epi32(k as i32), bit),
-        bit,
-    ))
+    _mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(k as i32), bit), bit))
 }
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -70,11 +65,7 @@ unsafe fn bm25_accum_inner_avx2(
         let one = _mm256_set1_ps(1.0);
         let mut r = 0usize;
         for_each_byte_avx2!(mask, npages, |s, k| {
-            let kc = if cand.is_null() {
-                k
-            } else {
-                k & ((*cand.add(s >> 6) >> (s & 63)) as u32)
-            };
+            let kc = if cand.is_null() { k } else { k & ((*cand.add(s >> 6) >> (s & 63)) as u32) };
             if kc != 0 {
                 let lm = lanes_avx2(k);
                 let lc = if cand.is_null() { lm } else { lanes_avx2(kc) };
@@ -120,20 +111,12 @@ unsafe extern "C" fn bm25_sel_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn prune_gt_avx2(
-    cand: *mut u64,
-    scores: *const f32,
-    npages: c_int,
-    thr: f32,
-) -> c_int {
+unsafe extern "C" fn prune_gt_avx2(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
     unsafe {
         let th = _mm256_set1_ps(thr);
         let mut n = 0i32;
         for_each_byte_avx2!(cand, npages, |s, k| {
-            let g =
-                (_mm256_movemask_ps(_mm256_cmp_ps(_mm256_load_ps(scores.add(s)), th, _CMP_GT_OQ))
-                    as u32)
-                    & k;
+            let g = (_mm256_movemask_ps(_mm256_cmp_ps(_mm256_load_ps(scores.add(s)), th, _CMP_GT_OQ)) as u32) & k;
             *cand.add(s >> 6) ^= u64::from(k ^ g) << (s & 63);
             n += g.count_ones() as i32;
         });
@@ -173,41 +156,22 @@ unsafe extern "C" fn knorm_avx2(
 ) {
     unsafe {
         let (c0, c1) = (_mm256_set1_ps((*bm).c0), _mm256_set1_ps((*bm).c1));
-        bm25_for_each_knorm_byte!(
-            knorm,
-            dl,
-            mask,
-            npages,
-            bytes_nz_avx2,
-            |kp, row, s, k, last| {
-                let f = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(dl8_avx2(row, s, k, last)));
-                let val = _mm256_add_ps(c0, _mm256_mul_ps(c1, f));
-                _mm256_store_ps(
-                    kp.add(s),
-                    _mm256_blendv_ps(_mm256_load_ps(kp.add(s)), val, lanes_avx2(k)),
-                );
-            }
-        );
+        bm25_for_each_knorm_byte!(knorm, dl, mask, npages, bytes_nz_avx2, |kp, row, s, k, last| {
+            let f = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(dl8_avx2(row, s, k, last)));
+            let val = _mm256_add_ps(c0, _mm256_mul_ps(c1, f));
+            _mm256_store_ps(kp.add(s), _mm256_blendv_ps(_mm256_load_ps(kp.add(s)), val, lanes_avx2(k)));
+        });
     }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn max_merge_avx2(
-    scores: *mut f32,
-    other: *const f32,
-    mask: *const u64,
-    npages: c_int,
-) {
+unsafe extern "C" fn max_merge_avx2(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
     unsafe {
         for_each_byte_avx2!(mask, npages, |s, k| {
             let sc = _mm256_load_ps(scores.add(s));
             _mm256_store_ps(
                 scores.add(s),
-                _mm256_blendv_ps(
-                    sc,
-                    _mm256_max_ps(sc, _mm256_load_ps(other.add(s))),
-                    lanes_avx2(k),
-                ),
+                _mm256_blendv_ps(sc, _mm256_max_ps(sc, _mm256_load_ps(other.add(s))), lanes_avx2(k)),
             );
         });
     }
@@ -241,14 +205,8 @@ unsafe extern "C" fn select_gt_avx2(
             let g = (_mm256_movemask_ps(_mm256_cmp_ps(v, th, _CMP_GT_OQ)) as u32) & k;
             if g != 0 {
                 let ci = load_lut8_avx2(&LUT_COMPRESS, g);
-                _mm256_storeu_ps(
-                    vals.add(n),
-                    _mm256_permutevar8x32_ps(v, _mm256_cvtepu8_epi32(ci)),
-                );
-                _mm_storeu_si128(
-                    slot.add(n).cast(),
-                    _mm_add_epi16(_mm_cvtepu8_epi16(ci), _mm_set1_epi16(s as i16)),
-                );
+                _mm256_storeu_ps(vals.add(n), _mm256_permutevar8x32_ps(v, _mm256_cvtepu8_epi32(ci)));
+                _mm_storeu_si128(slot.add(n).cast(), _mm_add_epi16(_mm_cvtepu8_epi16(ci), _mm_set1_epi16(s as i16)));
                 n += g.count_ones() as usize;
             }
         });
@@ -273,17 +231,11 @@ unsafe fn nibbles64_avx2(out: *mut u8, nib: *const u8, nb: u32) {
         let w1 = _mm256_cvtepu8_epi16(_mm256_extracti128_si256::<1>(x));
         _mm256_storeu_si256(
             out.cast(),
-            _mm256_add_epi8(
-                _mm256_and_si256(_mm256_or_si256(w0, _mm256_slli_epi16::<4>(w0)), lo),
-                two,
-            ),
+            _mm256_add_epi8(_mm256_and_si256(_mm256_or_si256(w0, _mm256_slli_epi16::<4>(w0)), lo), two),
         );
         _mm256_storeu_si256(
             out.add(32).cast(),
-            _mm256_add_epi8(
-                _mm256_and_si256(_mm256_or_si256(w1, _mm256_slli_epi16::<4>(w1)), lo),
-                two,
-            ),
+            _mm256_add_epi8(_mm256_and_si256(_mm256_or_si256(w1, _mm256_slli_epi16::<4>(w1)), lo), two),
         );
     }
 }
@@ -303,10 +255,7 @@ unsafe extern "C" fn tf_decode_avx2(
         let p = &mut *pos;
         let mut nibs = [0u8; 64 + 16];
         for i in (0..count).step_by(64) {
-            let bits = _bzhi_u64(
-                bits64(l1, u64::from(p.rank) + u64::from(i)),
-                (count - i).min(64),
-            );
+            let bits = _bzhi_u64(bits64(l1, u64::from(p.rank) + u64::from(i)), (count - i).min(64));
             if bits == 0 {
                 let v1 = _mm256_set1_epi8(1);
                 _mm256_storeu_si256(tf.add(i as usize).cast(), v1);
@@ -319,10 +268,7 @@ unsafe extern "C" fn tf_decode_avx2(
             for j in (0..64).step_by(8) {
                 let b = ((bits >> j) & 0xFF) as u32;
                 let v = _mm_max_epu8(
-                    _mm_shuffle_epi8(
-                        _mm_loadu_si128(nibs.as_ptr().add(k).cast()),
-                        load_lut8_avx2(&LUT_EXPAND, b),
-                    ),
+                    _mm_shuffle_epi8(_mm_loadu_si128(nibs.as_ptr().add(k).cast()), load_lut8_avx2(&LUT_EXPAND, b)),
                     one,
                 );
                 _mm_storel_epi64(tf.add(i as usize + j).cast(), v);
@@ -431,10 +377,7 @@ pub(crate) unsafe extern "C" fn attr_mask_avx2(
                         let idx = _mm256_min_epu32(code, unk);
                         let tv = _mm256_i32gather_epi32::<1>(codes.table.cast::<i32>(), idx);
                         _mm256_xor_si256(
-                            _mm256_cmpeq_epi32(
-                                _mm256_and_si256(tv, _mm256_set1_epi32(0xFF)),
-                                _mm256_setzero_si256(),
-                            ),
+                            _mm256_cmpeq_epi32(_mm256_and_si256(tv, _mm256_set1_epi32(0xFF)), _mm256_setzero_si256()),
                             _mm256_set1_epi32(-1),
                         )
                     } else {

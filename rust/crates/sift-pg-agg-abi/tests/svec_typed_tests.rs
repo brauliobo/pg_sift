@@ -11,23 +11,13 @@ fn scalar_lanes_end_at_canary() {
         (SVEC_I32, 4, u64::MAX, -1),
         (SVEC_DICT32, 4, u64::MAX, i64::from(u32::MAX)),
         (SVEC_I64, 8, u64::MAX, -1),
-        (
-            SVEC_F64,
-            8,
-            (-1.25f64).to_bits(),
-            (-1.25f64).to_bits() as i64,
-        ),
+        (SVEC_F64, 8, (-1.25f64).to_bits(), (-1.25f64).to_bits() as i64),
         (SVEC_NUM64, 8, 123, 123),
         (SVEC_DATUM, 8, 0x123456789, 0x123456789),
     ] {
         assert_eq!(width(tag), Some(size));
         let mut buf = Buffer([0xa5; 80]);
-        let v = CSiftVec {
-            data: buf.0.as_mut_ptr(),
-            r#type: tag,
-            len: 3,
-            ..CSiftVec::default()
-        };
+        let v = CSiftVec { data: buf.0.as_mut_ptr(), r#type: tag, len: 3, ..CSiftVec::default() };
         // SAFETY: The aligned buffer contains three initialized lanes followed by a canary.
         unsafe {
             let mut dst = SvecMut::from_raw(tag, v.data, 3).unwrap();

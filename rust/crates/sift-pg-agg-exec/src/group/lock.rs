@@ -30,12 +30,7 @@ fn unpack_key0(ps: &CSiftPackSpec, key: [u64; 2]) -> Option<i64> {
     Some(u as i64)
 }
 #[inline]
-fn slot_key0(
-    ht: &CSiftSaltedHt,
-    slot: &CSiftAggSlot64,
-    packed: bool,
-    ps: Option<&CSiftPackSpec>,
-) -> Option<i64> {
+fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, packed: bool, ps: Option<&CSiftPackSpec>) -> Option<i64> {
     if ht.key_is_wide {
         if (slot.key[1] & 1) != 0 {
             return None;
@@ -50,11 +45,7 @@ fn slot_key0(
     if packed {
         return ps.and_then(|spec| unpack_key0(spec, slot.key));
     }
-    if slot.key[1] == 0 {
-        Some(slot.key[0] as i64)
-    } else {
-        None
-    }
+    if slot.key[1] == 0 { Some(slot.key[0] as i64) } else { None }
 }
 pub unsafe fn sift_lock_set_build(
     ls: *mut CSiftLockSet,
@@ -72,10 +63,7 @@ pub unsafe fn sift_lock_set_build(
         let (mut keys, mut ok) = (Vec::new(), int_key0);
         if ok && !table.ctrl.is_null() && !table.slots.is_null() {
             let cap = table.capacity as usize;
-            let (ctrl, slots) = (
-                crate::guard::opt_slice(table.ctrl, cap),
-                crate::guard::opt_slice(table.slots, cap),
-            );
+            let (ctrl, slots) = (crate::guard::opt_slice(table.ctrl, cap), crate::guard::opt_slice(table.slots, cap));
             for i in 0..cap {
                 if (ctrl[i] & 0x80) == 0 {
                     continue;
@@ -123,11 +111,8 @@ pub unsafe fn sift_lock_set_rows(
             crate::guard::opt_slice(mask, nw),
             crate::guard::opt_slice_mut(out, nw),
         );
-        let valid_opt = if !vec.all_valid && !vec.valid.is_null() {
-            Some(crate::guard::opt_slice(vec.valid, nw))
-        } else {
-            None
-        };
+        let valid_opt =
+            if !vec.all_valid && !vec.valid.is_null() { Some(crate::guard::opt_slice(vec.valid, nw)) } else { None };
         let set_vals = &set.v[..usize::from(set.n).min(LOCK_SET_MAX)];
         let mut kept = 0u16;
         for w in 0..nw {
@@ -155,12 +140,8 @@ pub unsafe fn sift_lock_compact(sel: *mut u16, slots: *mut *mut CSiftAggSlot64, 
         return 0;
     }
     let len = usize::from(n);
-    let (sel_slice, slot_slice) = unsafe {
-        (
-            crate::guard::opt_slice_mut(sel, len),
-            crate::guard::opt_slice_mut(slots, len),
-        )
-    };
+    let (sel_slice, slot_slice) =
+        unsafe { (crate::guard::opt_slice_mut(sel, len), crate::guard::opt_slice_mut(slots, len)) };
     let mut m = 0usize;
     for k in 0..len {
         if !slot_slice[k].is_null() {

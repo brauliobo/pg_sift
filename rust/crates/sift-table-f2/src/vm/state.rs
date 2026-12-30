@@ -80,12 +80,7 @@ impl VmClearTracker {
         let base = vblock - (vblock % SIFT_VM_BLOCKS_PER_WORD);
         let bit = 1u32 << (vblock - base);
         if self.batch.xid != xid || self.batch.locator != loc || self.batch.base != base {
-            self.batch = VmClearBatch {
-                locator: loc,
-                xid,
-                base,
-                cleared: 0,
-            };
+            self.batch = VmClearBatch { locator: loc, xid, base, cleared: 0 };
         }
         (self.batch.cleared & bit) != 0
     }
@@ -96,16 +91,9 @@ impl VmClearTracker {
         self.batch.cleared |= bit;
     }
 
-    pub fn take_release_snapshot(
-        &mut self,
-        is_top_level: bool,
-    ) -> Vec<(sift_shm::RelFileLocator, u32)> {
+    pub fn take_release_snapshot(&mut self, is_top_level: bool) -> Vec<(sift_shm::RelFileLocator, u32)> {
         self.batch.cleared = 0;
-        if is_top_level {
-            core::mem::take(&mut self.locked)
-        } else {
-            self.locked.clone()
-        }
+        if is_top_level { core::mem::take(&mut self.locked) } else { self.locked.clone() }
     }
 }
 
@@ -142,7 +130,5 @@ pub const fn vm_counts_stored(cur: VmStoredMeta, want: VmDesiredMeta) -> bool {
         && (cur.state_flags & want.set_flags) == want.set_flags
         && (cur.state_flags & want.clear_flags) == 0
         && (!want.counts
-            || (cur.all_vis == want.all_visible
-                && cur.all_frz == want.all_frozen
-                && cur.total == want.total))
+            || (cur.all_vis == want.all_visible && cur.all_frz == want.all_frozen && cur.total == want.total))
 }

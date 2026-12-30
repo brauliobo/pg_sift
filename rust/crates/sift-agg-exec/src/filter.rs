@@ -39,11 +39,7 @@ pub const fn cmp_i64(a: i64, b: i64) -> i32 {
 }
 
 /// Initializes a batch active bitmask for `n_rows` from an optional input mask.
-pub fn init_active_mask(
-    n_rows: usize,
-    active: Option<&[u64]>,
-    dst: &mut [u64; VEC_WORDS],
-) -> usize {
+pub fn init_active_mask(n_rows: usize, active: Option<&[u64]>, dst: &mut [u64; VEC_WORDS]) -> usize {
     let words = n_rows.div_ceil(64).min(VEC_WORDS);
     dst.fill(0);
     for (w, slot) in dst.iter_mut().enumerate().take(words) {
@@ -60,11 +56,7 @@ pub fn init_active_mask(
 
 #[inline(always)]
 fn valid_word(all_valid: bool, valid: Option<&[u64]>, w: usize) -> u64 {
-    if all_valid {
-        u64::MAX
-    } else {
-        valid.map_or(0, |v| v[w])
-    }
+    if all_valid { u64::MAX } else { valid.map_or(0, |v| v[w]) }
 }
 
 /// Evaluates `IS NULL` / `IS NOT NULL` over `words` bitmap words.
@@ -133,9 +125,7 @@ fn eval_cmp_mask<T: Copy>(
     any: &mut [u64; VEC_WORDS],
     cmp: impl Fn(T) -> i32,
 ) {
-    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
-        op_holds(op, cmp(data[r]))
-    });
+    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| op_holds(op, cmp(data[r])));
 }
 
 /// Evaluates `col <op> rhs` for `i32` lane slices.
@@ -149,9 +139,7 @@ pub fn eval_i32_cmp_mask(
     src_mask: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
 ) {
-    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| {
-        cmp_i64(i64::from(x), rhs)
-    });
+    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| cmp_i64(i64::from(x), rhs));
 }
 
 /// Evaluates `col <op> rhs` for `i64` / `num64` lane slices.
@@ -165,9 +153,7 @@ pub fn eval_i64_cmp_mask(
     src_mask: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
 ) {
-    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| {
-        cmp_i64(x, rhs)
-    });
+    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| cmp_i64(x, rhs));
 }
 
 /// Evaluates `col <op> rhs` for `bool` (`u8`) lane slices.
@@ -181,9 +167,7 @@ pub fn eval_bool_cmp_mask(
     src_mask: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
 ) {
-    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| {
-        cmp_i64(i64::from(x), rhs)
-    });
+    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| cmp_i64(i64::from(x), rhs));
 }
 
 /// Evaluates `col <op> rhs` for `f64` lane slices using PostgreSQL `float8` total order.
@@ -197,9 +181,7 @@ pub fn eval_f64_cmp_mask(
     src_mask: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
 ) {
-    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| {
-        f8_cmp(x, rhs)
-    });
+    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| f8_cmp(x, rhs));
 }
 
 /// Typed scalar lane slice for vectorized comparison predicates.
@@ -253,11 +235,7 @@ pub fn eval_dict32_lut_mask(
 
 /// Intersects `res[..words] &= any[..words]` and returns whether any bit remains live.
 #[inline]
-pub fn intersect_mask_live(
-    words: usize,
-    res: &mut [u64; VEC_WORDS],
-    any: &[u64; VEC_WORDS],
-) -> bool {
+pub fn intersect_mask_live(words: usize, res: &mut [u64; VEC_WORDS], any: &[u64; VEC_WORDS]) -> bool {
     let mut live = 0u64;
     for w in 0..words {
         res[w] &= any[w];

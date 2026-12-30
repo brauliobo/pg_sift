@@ -3,8 +3,7 @@ use crate::group::cmp::CSiftArena;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_agg_group::keytab::{
-    KEY_HEAD_WORDS, STR_NULL_LEN, keytab_find_empty, keytab_hash_key, keytab_probe,
-    keytab_rehash_slots, keytab_slot_of,
+    KEY_HEAD_WORDS, STR_NULL_LEN, keytab_find_empty, keytab_hash_key, keytab_probe, keytab_rehash_slots, keytab_slot_of,
 };
 const KEYTAB_FIRST: u32 = 32;
 /// C-ABI mirror of `SiftKeyShape` (`src/agg/par/keytab.h`, size 3).
@@ -41,19 +40,10 @@ pub struct CSiftKeyTab {
     pub direct_n: u32,
     pub direct_lo: u64,
 }
-pub unsafe extern "C" fn sift_key_hash(
-    sh: *const CSiftKeyShape,
-    w: *const u64,
-    p: *const u8,
-    len: u32,
-) -> u64 {
+pub unsafe extern "C" fn sift_key_hash(sh: *const CSiftKeyShape, w: *const u64, p: *const u8, len: u32) -> u64 {
     let (str_col, words, str_bytes) = unsafe {
         let s = &*sh;
-        let words = if s.kw == 0 || w.is_null() {
-            &[]
-        } else {
-            crate::guard::opt_slice(w, s.kw as usize)
-        };
+        let words = if s.kw == 0 || w.is_null() { &[] } else { crate::guard::opt_slice(w, s.kw as usize) };
         let sb = if !s.str_col || len == STR_NULL_LEN {
             None
         } else if len == 0 || p.is_null() {
@@ -67,20 +57,15 @@ pub unsafe extern "C" fn sift_key_hash(
 }
 fn slots_alloc(t: &mut CSiftKeyTab, scap: u32) -> bool {
     unsafe {
-        let s = (*t.a)
-            .alloc((scap as usize) * size_of::<u64>(), SIFT_ARENA_ALIGN, true)
-            .cast::<u64>();
+        let s = (*t.a).alloc((scap as usize) * size_of::<u64>(), SIFT_ARENA_ALIGN, true).cast::<u64>();
         if s.is_null() {
             return false;
         }
         t.scap = scap;
         t.slot = s;
         let slots = crate::guard::opt_slice_mut(s, scap as usize);
-        let ents = if t.count == 0 {
-            &[]
-        } else {
-            crate::guard::opt_slice(t.ent, (t.count as usize) * (t.ew as usize))
-        };
+        let ents =
+            if t.count == 0 { &[] } else { crate::guard::opt_slice(t.ent, (t.count as usize) * (t.ew as usize)) };
         keytab_rehash_slots(ents, t.ew as usize, t.count, slots);
     }
     true
@@ -202,20 +187,14 @@ unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
         id
     }
 }
-pub unsafe extern "C" fn sift_keytab_intern_hashed(
-    t: *mut CSiftKeyTab,
-    k: *const CSiftTabKey,
-) -> u32 {
+pub unsafe extern "C" fn sift_keytab_intern_hashed(t: *mut CSiftKeyTab, k: *const CSiftTabKey) -> u32 {
     unsafe {
         let tab = &mut *t;
         let key = &*k;
         let slots = crate::guard::opt_slice(tab.slot, tab.scap as usize);
         let ents = crate::guard::opt_slice(tab.ent, (tab.count as usize) * (tab.ew as usize));
-        let kw = if tab.sh.kw == 0 || key.w.is_null() {
-            &[]
-        } else {
-            crate::guard::opt_slice(key.w, tab.sh.kw as usize)
-        };
+        let kw =
+            if tab.sh.kw == 0 || key.w.is_null() { &[] } else { crate::guard::opt_slice(key.w, tab.sh.kw as usize) };
         let kbytes = if key.len == 0 || key.len == STR_NULL_LEN || key.p.is_null() {
             &[]
         } else {

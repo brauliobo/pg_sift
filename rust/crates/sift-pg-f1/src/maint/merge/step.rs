@@ -2,9 +2,8 @@ use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
 use crate::maint::merge::dispatch as merge;
 use crate::maint::merge::driver::{
-    MERGE_GOAL_REWRITE, ROLL_PIECES, SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free,
-    dir_read, merge_switch_impl, par_bytes, pass_limit, pick_merge_impl, pick_rewrite_impl,
-    read_env, scope_merge_step_impl,
+    MERGE_GOAL_REWRITE, ROLL_PIECES, SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free, dir_read,
+    merge_switch_impl, par_bytes, pass_limit, pick_merge_impl, pick_rewrite_impl, read_env, scope_merge_step_impl,
 };
 use crate::maint::merge::exec::{merge_segments_simple, roll_write_rs_cb};
 use crate::maint::merge::orch::sift_rs_maint_roll_merge;
@@ -13,8 +12,7 @@ use crate::maint::orch::{sift_rs_maint_merge_filter_snap, sift_rs_maint_merge_pa
 use crate::maint::pick_orch::RollStepC;
 use crate::maint::scope_refill::scope_refill_rs;
 use crate::maint::{
-    MAINT_FORCE_BOUNDED, MAINT_PART_KB, MAINT_PASS_BYTES, MAINT_REDECIDED, maint_after_build,
-    maint_merge_workers,
+    MAINT_FORCE_BOUNDED, MAINT_PART_KB, MAINT_PASS_BYTES, MAINT_REDECIDED, maint_after_build, maint_merge_workers,
 };
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::c_int;
@@ -35,9 +33,7 @@ pub unsafe fn sift_rs_maint_merge_next(
         let sc = merge::begin_step()?;
         let step_cx = sc.context.cast::<HostMemCtx>();
         let step_res = (|| -> Result<(bool, c_int), SiftError> {
-            sift_pg_base::guard::result_out(false, |output| unsafe {
-                sift_rs_col_adopt_partitions(index, output)
-            })?;
+            sift_pg_base::guard::result_out(false, |output| unsafe { sift_rs_col_adopt_partitions(index, output) })?;
             let env = read_env(index)?;
             let (snap, segs, mut nsegs, _) = dir_read(index, false)?;
             let mut sel = vec![SiftSegEntry::default(); (nsegs.max(1)) as usize];
@@ -60,15 +56,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                     &mut rs,
                 )?
             } else {
-                pick_merge_impl(
-                    index,
-                    snap.cast(),
-                    segs,
-                    nsegs,
-                    force,
-                    &env,
-                    sel.as_mut_ptr(),
-                )?
+                pick_merge_impl(index, snap.cast(), segs, nsegs, force, &env, sel.as_mut_ptr())?
             };
             let bounded = goal != MERGE_GOAL_REWRITE && MAINT_FORCE_BOUNDED.load(Ordering::Relaxed);
             if paced && n > 0 {
@@ -111,22 +99,15 @@ pub unsafe fn sift_rs_maint_merge_next(
             if !skip_busy {
                 if n > 0 {
                     let keyed = if rs.on {
-                        rs.first
-                            && merge::auto_keys(index, all.as_mut_ptr().cast(), all.len() as i64)?
+                        rs.first && merge::auto_keys(index, all.as_mut_ptr().cast(), all.len() as i64)?
                     } else {
                         n == nimm && merge::auto_keys(index, sel.as_mut_ptr().cast(), i64::from(n))?
                     };
-                    if goal != MERGE_GOAL_REWRITE
-                        && n == nimm
-                        && !maint_after_build.load(Ordering::Relaxed)
-                    {
+                    if goal != MERGE_GOAL_REWRITE && n == nimm && !maint_after_build.load(Ordering::Relaxed) {
                         merge::redecide(index, false)?;
                     }
                     if rs.on {
-                        let mut out = vec![
-                            SiftSegEntry::default();
-                            (rs.parts.max(0) as usize) + ROLL_PIECES + 2
-                        ];
+                        let mut out = vec![SiftSegEntry::default(); (rs.parts.max(0) as usize) + ROLL_PIECES + 2];
                         let (mut nout, mut nlow, mut nwin): (c_int, c_int, c_int) = (0, 0, 0);
                         let start = unsafe { crate::col::pg_prim::sift_cpg_now_ts() };
                         unsafe {
@@ -142,11 +123,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                                 &mut nwin,
                             )
                         }?;
-                        let lo0 = if rs.win.has_lo {
-                            &rs.win.lo as *const SiftBound
-                        } else {
-                            ptr::null()
-                        };
+                        let lo0 = if rs.win.has_lo { &rs.win.lo as *const SiftBound } else { ptr::null() };
                         merge_switch_impl(
                             index,
                             sel.as_ptr(),
@@ -162,18 +139,8 @@ pub unsafe fn sift_rs_maint_merge_next(
                     } else {
                         let mut did_par = false;
                         let after_b = maint_after_build.load(Ordering::Relaxed);
-                        let wk = if after_b {
-                            maint_merge_workers.load(Ordering::Relaxed)
-                        } else {
-                            env.max_par_maint
-                        };
-                        if wk > 0
-                            && !env.in_parallel
-                            && n >= 2
-                            && (cut || !after_b)
-                            && env.is_index
-                            && env.key_cut
-                        {
+                        let wk = if after_b { maint_merge_workers.load(Ordering::Relaxed) } else { env.max_par_maint };
+                        if wk > 0 && !env.in_parallel && n >= 2 && (cut || !after_b) && env.is_index && env.key_cut {
                             let (mut wk2, mut ns): (c_int, c_int) = (0, 0);
                             let pkb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
                             if unsafe {
@@ -202,19 +169,13 @@ pub unsafe fn sift_rs_maint_merge_next(
                                 if pc.recorded {
                                     maint_merge_workers.store(0, Ordering::Relaxed);
                                     #[cfg(feature = "testing")]
-                                    crate::build::SIFT_TEST_COL_MERGE_SLICES
-                                        .store(ns, Ordering::Relaxed);
+                                    crate::build::SIFT_TEST_COL_MERGE_SLICES.store(ns, Ordering::Relaxed);
                                 }
                             }
                         }
                         if !did_par {
                             let pkb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
-                            let _ = merge_segments_simple(
-                                index,
-                                sel.as_ptr(),
-                                n,
-                                if cut { pkb * 1024 } else { 0 },
-                            )?;
+                            let _ = merge_segments_simple(index, sel.as_ptr(), n, if cut { pkb * 1024 } else { 0 })?;
                         }
                     }
                     if keyed {
@@ -225,11 +186,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                     again = true;
                     res = SIFT_STEP_DONE;
                 } else if !env.is_index || env.nscope == 0 {
-                    res = if n > 0 {
-                        SIFT_STEP_DONE
-                    } else {
-                        SIFT_STEP_IDLE
-                    };
+                    res = if n > 0 { SIFT_STEP_DONE } else { SIFT_STEP_IDLE };
                 } else if n > 0 {
                     if force {
                         let _ = scope_merge_step_impl(index, true)?;
@@ -246,15 +203,8 @@ pub unsafe fn sift_rs_maint_merge_next(
                     if did_refill {
                         res = SIFT_STEP_DONE;
                     } else {
-                        let stepped = scope_merge_step_impl(
-                            index,
-                            force || maint_after_build.load(Ordering::Relaxed),
-                        )?;
-                        res = if stepped {
-                            SIFT_STEP_DONE
-                        } else {
-                            SIFT_STEP_IDLE
-                        };
+                        let stepped = scope_merge_step_impl(index, force || maint_after_build.load(Ordering::Relaxed))?;
+                        res = if stepped { SIFT_STEP_DONE } else { SIFT_STEP_IDLE };
                     }
                 }
             }

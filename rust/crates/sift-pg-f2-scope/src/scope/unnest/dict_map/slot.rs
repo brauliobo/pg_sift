@@ -13,9 +13,8 @@ unsafe fn alloc_vbuf(
     ob: usize,
     nb: usize,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let total = nb
-        .checked_add(UN_VEC_PAD)
-        .ok_or_else(|| sift_host::SiftError::oom("vector buffer size overflow", ""))?;
+    let total =
+        nb.checked_add(UN_VEC_PAD).ok_or_else(|| sift_host::SiftError::oom("vector buffer size overflow", ""))?;
     let p = unsafe { pg_alloc_rs(cx, ptr::null_mut(), 0, total, UN_VEC_ALIGN, true) }?;
     if !old.is_null() {
         if ob > 0 {
@@ -42,9 +41,11 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             sl.kexpr[d].active = false;
         }
         sl.ndrv = nderive as i32;
-        let stream = b.elem.cast::<CSiftF2ElemStream>().as_ref().filter(|es| {
-            !u.dict_map.is_null() && es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null()
-        });
+        let stream = b
+            .elem
+            .cast::<CSiftF2ElemStream>()
+            .as_ref()
+            .filter(|es| !u.dict_map.is_null() && es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null());
         let Some(es) = stream else {
             let mut ak = false;
             if !u.dict_map.is_null() {
@@ -76,13 +77,12 @@ pub(crate) unsafe fn dict_fill_slot_inner(
         sl.has_dict = true;
         sl.dict_n = dn;
         if sl.dict_codes.is_null() {
-            sl.dict_codes =
-                pg_alloc_rs(dm.cx, ptr::null_mut(), 0, 8192 * size_of::<u32>(), 0, false)?.cast();
+            sl.dict_codes = pg_alloc_rs(dm.cx, ptr::null_mut(), 0, 8192 * size_of::<u32>(), 0, false)?.cast();
         }
         if cap > sl.dict_cap as usize {
             let nc = cap.max((sl.dict_cap as usize).saturating_mul(2));
-            let nc_u32 = u32::try_from(nc)
-                .map_err(|_| sift_host::SiftError::oom("dictionary capacity exceeds u32", ""))?;
+            let nc_u32 =
+                u32::try_from(nc).map_err(|_| sift_host::SiftError::oom("dictionary capacity exceeds u32", ""))?;
             let nw = nc.div_ceil(64) + 1;
             let ow = (sl.dict_cap as usize).div_ceil(64) + 1;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dm.cx);
@@ -92,9 +92,9 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 m &= m - 1;
                 let dd = &dm.dims[d];
                 if dd.dim_1key {
-                    let dim_row_bytes = nc.checked_mul(size_of::<u32>()).ok_or_else(|| {
-                        sift_host::SiftError::oom("dictionary row size overflow", "")
-                    })?;
+                    let dim_row_bytes = nc
+                        .checked_mul(size_of::<u32>())
+                        .ok_or_else(|| sift_host::SiftError::oom("dictionary row size overflow", ""))?;
                     sl.dim_row[d] = pg_alloc_rs(
                         dm.cx,
                         sl.dim_row[d].cast(),
@@ -104,20 +104,13 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                         true,
                     )?
                     .cast();
-                    sl.dim_multi[d] = pg_alloc_rs(
-                        dm.cx,
-                        sl.dim_multi[d].cast(),
-                        sl.dict_cap as usize,
-                        nc,
-                        0,
-                        true,
-                    )?
-                    .cast();
+                    sl.dim_multi[d] =
+                        pg_alloc_rs(dm.cx, sl.dim_multi[d].cast(), sl.dict_cap as usize, nc, 0, true)?.cast();
                 }
                 if !dd.dim_kexpr.is_null() {
-                    let kexpr_bytes = nc.checked_mul(dd.dim_kwidth).ok_or_else(|| {
-                        sift_host::SiftError::oom("kexpr buffer size overflow", "")
-                    })?;
+                    let kexpr_bytes = nc
+                        .checked_mul(dd.dim_kwidth)
+                        .ok_or_else(|| sift_host::SiftError::oom("kexpr buffer size overflow", ""))?;
                     sl.kexpr[d].data = alloc_vbuf(
                         dm.cx,
                         sl.kexpr[d].data.cast(),
@@ -138,15 +131,11 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             }
             for k in 0..nderive {
                 if dm.drv[k].active {
-                    let drv_bytes = nc.checked_mul(dm.drv[k].width).ok_or_else(|| {
-                        sift_host::SiftError::oom("derived buffer size overflow", "")
-                    })?;
-                    sl.drv_data[k] = alloc_vbuf(
-                        dm.cx,
-                        sl.drv_data[k],
-                        (sl.dict_cap as usize) * dm.drv[k].width,
-                        drv_bytes,
-                    )?;
+                    let drv_bytes = nc
+                        .checked_mul(dm.drv[k].width)
+                        .ok_or_else(|| sift_host::SiftError::oom("derived buffer size overflow", ""))?;
+                    sl.drv_data[k] =
+                        alloc_vbuf(dm.cx, sl.drv_data[k], (sl.dict_cap as usize) * dm.drv[k].width, drv_bytes)?;
                     sl.drv_valid[k] = pg_alloc_rs(
                         dm.cx,
                         sl.drv_valid[k].cast(),
@@ -224,9 +213,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 sl.kexpr[d].typbyval = dd.dim_ktypbyval;
                 sift_pg_base::guard::copy_opt(dd.kexpr_valid, sl.kexpr[d].valid, words);
                 for c in 0..cap {
-                    if ((crate::guard::opt_slice(dd.kexpr_valid, words)[c >> 6] >> (c & 63)) & 1)
-                        != 0
-                    {
+                    if ((crate::guard::opt_slice(dd.kexpr_valid, words)[c >> 6] >> (c & 63)) & 1) != 0 {
                         copy_cell(
                             sl.base.strings.cast(),
                             dd.dim_ktype,

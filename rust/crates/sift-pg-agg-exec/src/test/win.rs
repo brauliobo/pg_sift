@@ -1,19 +1,14 @@
 use crate::consts::{
-    SIFT_WIN_NO_LIMIT, SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_DENSE_RANK, SWIN_FIRST_VALUE,
-    SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM,
+    SIFT_WIN_NO_LIMIT, SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD,
+    SWIN_MAX, SWIN_MIN, SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::test::pg::{
-    TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_string, form_tuple, init_srf, make_text_array,
-    pg_cur_mcxt, pg_datum_fmt, pg_raise, pg_work_mem_kb, read_bool_arr, read_f64_arr, read_i64_arr,
-    read_text_arr, srf_put,
+    TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_string, form_tuple, init_srf, make_text_array, pg_cur_mcxt,
+    pg_datum_fmt, pg_raise, pg_work_mem_kb, read_bool_arr, read_f64_arr, read_i64_arr, read_text_arr, srf_put,
 };
-use crate::win::stream_abi::{
-    CSiftWinBatch, CSiftWinFuncSpec, CSiftWinStats, CSiftWinVal, CSiftWindowSpec,
-};
-use crate::win::stream_step::{
-    sift_rs_window_create, sift_rs_window_step, sift_window_free, sift_window_stats,
-};
+use crate::win::stream_abi::{CSiftWinBatch, CSiftWinFuncSpec, CSiftWinStats, CSiftWinVal, CSiftWindowSpec};
+use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step, sift_window_free, sift_window_stats};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_F64, SVEC_I32, SVEC_I64};
@@ -92,16 +87,8 @@ unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bo
                 let r = s.pos + i;
                 s.p32[i] = s.part[r] as i32;
                 s.o32[i] = s.ord[r] as i32;
-                s.p64[i] = if s.keys_i32 {
-                    s.p32[i] as i64
-                } else {
-                    s.part[r]
-                };
-                s.o64[i] = if s.keys_i32 {
-                    s.o32[i] as i64
-                } else {
-                    s.ord[r]
-                };
+                s.p64[i] = if s.keys_i32 { s.p32[i] as i64 } else { s.part[r] };
+                s.o64[i] = if s.keys_i32 { s.o32[i] as i64 } else { s.ord[r] };
                 s.a64[i] = s.arg[r];
                 s.f64v[i] = s.argf[r];
                 if !s.pn[r] {
@@ -126,16 +113,8 @@ unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bo
             s.ov.len = n as u16;
             s.av.len = n as u16;
             s.afv.len = n as u16;
-            s.pv.data = if s.keys_i32 {
-                s.p32.as_mut_ptr().cast()
-            } else {
-                s.p64.as_mut_ptr().cast()
-            };
-            s.ov.data = if s.keys_i32 {
-                s.o32.as_mut_ptr().cast()
-            } else {
-                s.o64.as_mut_ptr().cast()
-            };
+            s.pv.data = if s.keys_i32 { s.p32.as_mut_ptr().cast() } else { s.p64.as_mut_ptr().cast() };
+            s.ov.data = if s.keys_i32 { s.o32.as_mut_ptr().cast() } else { s.o64.as_mut_ptr().cast() };
             s.av.data = s.a64.as_mut_ptr().cast();
             s.afv.data = s.f64v.as_mut_ptr().cast();
             s.pv.valid = s.pvalid.as_mut_ptr();
@@ -213,20 +192,14 @@ pub fn fmt_scaled_i128(raw: i128, scale: usize) -> String {
 }
 fn fmt_win_val(f: &CSiftWinFuncSpec, v: CSiftWinVal) -> TestResult<String> {
     let is_f64 = f.arg_type == SVEC_F64
-        && matches!(
-            f.kind,
-            SWIN_SUM | SWIN_AVG | SWIN_MIN | SWIN_MAX | SWIN_LAG | SWIN_LEAD | SWIN_FIRST_VALUE
-        );
+        && matches!(f.kind, SWIN_SUM | SWIN_AVG | SWIN_MIN | SWIN_MAX | SWIN_LAG | SWIN_LEAD | SWIN_FIRST_VALUE);
     let is_num128 = f.arg_type == SVEC_I64 && matches!(f.kind, SWIN_SUM | SWIN_AVG);
     if is_f64 {
         pg_datum_fmt(3, 0, v.as_f64(), 0)
     } else if is_num128 {
         if f.kind == SWIN_AVG {
             let raw = (((v.raw[1] as i32) as i64 as i128) << 64) | (v.raw[0] as u128 as i128);
-            Ok(fmt_scaled_i128(
-                raw,
-                ((v.raw[1] >> 32) as i32).max(0) as usize,
-            ))
+            Ok(fmt_scaled_i128(raw, ((v.raw[1] >> 32) as i32).max(0) as usize))
         } else {
             let raw = ((v.raw[1] as i64 as i128) << 64) | (v.raw[0] as u128 as i128);
             Ok(raw.to_string())
@@ -252,10 +225,7 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
                 (tag, part_idx, res_base, null_base)
             };
             let mut strs: Vec<Option<String>> = Vec::with_capacity(nf);
-            for (f, &isnull) in sift_pg_base::guard::opt_slice(null_base, nf)
-                .iter()
-                .enumerate()
-            {
+            for (f, &isnull) in sift_pg_base::guard::opt_slice(null_base, nf).iter().enumerate() {
                 if isnull {
                     strs.push(None);
                 } else {
@@ -281,12 +251,7 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
 }
 fn parse_win_func(text: &str) -> TestResult<(CSiftWinFuncSpec, bool, bool)> {
     let toks: Vec<&str> = text.split(':').take(6).collect();
-    let mut f = CSiftWinFuncSpec {
-        arg_type: SVEC_I64,
-        offset: 1,
-        range_frame: true,
-        ..Default::default()
-    };
+    let mut f = CSiftWinFuncSpec { arg_type: SVEC_I64, offset: 1, range_frame: true, ..Default::default() };
     f.kind = match toks.first().copied().unwrap_or("") {
         "row_number" => SWIN_ROW_NUMBER,
         "rank" => SWIN_RANK,
@@ -337,45 +302,21 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         let (argf, afn) = read_f64_arr(fcinfo, 3)?;
         let (ftexts, _) = read_text_arr(fcinfo, 4)?;
         let (_, b_null, _) = fc_arg(fcinfo, 5)?;
-        let batch = if b_null {
-            SIFT_VEC_LEN
-        } else {
-            (fc_i32(fcinfo, 5)? as usize).min(SIFT_VEC_LEN).max(1)
-        };
+        let batch = if b_null { SIFT_VEC_LEN } else { (fc_i32(fcinfo, 5)? as usize).min(SIFT_VEC_LEN).max(1) };
         let (_, m_null, _) = fc_arg(fcinfo, 6)?;
-        let mode_s = if m_null {
-            "window".to_owned()
-        } else {
-            fc_string(fcinfo, 6)?
-        };
+        let mode_s = if m_null { "window".to_owned() } else { fc_string(fcinfo, 6)? };
         let (_, tk_null, _) = fc_arg(fcinfo, 7)?;
         let topk_k = if tk_null { 0 } else { fc_i64(fcinfo, 7)? };
         let (_, off_null, _) = fc_arg(fcinfo, 8)?;
-        let offset = if off_null {
-            0u64
-        } else {
-            fc_i64(fcinfo, 8)?.max(0) as u64
-        };
+        let offset = if off_null { 0u64 } else { fc_i64(fcinfo, 8)?.max(0) as u64 };
         let (_, lim_null, _) = fc_arg(fcinfo, 9)?;
-        let limit = if lim_null {
-            SIFT_WIN_NO_LIMIT
-        } else {
-            fc_i64(fcinfo, 9)?.max(0) as u64
-        };
+        let limit = if lim_null { SIFT_WIN_NO_LIMIT } else { fc_i64(fcinfo, 9)?.max(0) as u64 };
         let (_, act_null, _) = fc_arg(fcinfo, 10)?;
-        let act = if act_null {
-            None
-        } else {
-            Some(read_bool_arr(fcinfo, 10)?.0)
-        };
+        let act = if act_null { None } else { Some(read_bool_arr(fcinfo, 10)?.0) };
         let (_, k32_null, _) = fc_arg(fcinfo, 11)?;
         let keys_i32 = !k32_null && fc_bool(fcinfo, 11)?;
         let (_, gr_null, _) = fc_arg(fcinfo, 12)?;
-        let granule = if gr_null {
-            0
-        } else {
-            (fc_i32(fcinfo, 12)?.max(0) as usize).min(SIFT_VEC_LEN)
-        };
+        let granule = if gr_null { 0 } else { (fc_i32(fcinfo, 12)?.max(0) as usize).min(SIFT_VEC_LEN) };
         let np = part.len();
         let mut funcs = Vec::with_capacity(ftexts.len());
         let mut use_arg = Vec::with_capacity(ftexts.len());
@@ -459,11 +400,7 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         }
         spec.offset = offset;
         spec.limit = limit;
-        let mut emit_ctx = Box::new(WinEmitCtx {
-            rsi: rsi.cast(),
-            funcs,
-            failed: false,
-        });
+        let mut emit_ctx = Box::new(WinEmitCtx { rsi: rsi.cast(), funcs, failed: false });
         let cx = pg_cur_mcxt()?;
         let max_bytes = (pg_work_mem_kb()?.max(64) as u64) * 1024;
         let w_ptr = sift_rs_window_create(

@@ -34,16 +34,8 @@ pub const fn maxalign_down(n: u64) -> u64 {
 /// Clamps block-sort memory budget to `[BSORT_MIN_BUDGET, BSORT_MAX_BUDGET]`.
 #[inline]
 pub const fn bsort_clamp_budget(budget: u64) -> u64 {
-    let lo = if budget < BSORT_MIN_BUDGET {
-        BSORT_MIN_BUDGET
-    } else {
-        budget
-    };
-    if lo > BSORT_MAX_BUDGET {
-        BSORT_MAX_BUDGET
-    } else {
-        lo
-    }
+    let lo = if budget < BSORT_MIN_BUDGET { BSORT_MIN_BUDGET } else { budget };
+    if lo > BSORT_MAX_BUDGET { BSORT_MAX_BUDGET } else { lo }
 }
 
 /// Computes introsort recursion depth limit `2 * (floor(log2(n)) + 1)`.
@@ -98,20 +90,13 @@ pub struct BsortMergePlan {
 
 /// Computes bounded-memory merge fan-in and read buffer size.
 #[inline]
-pub fn bsort_merge_plan(
-    budget: u64,
-    used_mem: u64,
-    row_bytes: u32,
-    mrun_struct_bytes: u64,
-) -> BsortMergePlan {
+pub fn bsort_merge_plan(budget: u64, used_mem: u64, row_bytes: u32, mrun_struct_bytes: u64) -> BsortMergePlan {
     let fixed = used_mem
         .saturating_add(BSORT_TAPE_BYTES)
         .saturating_add(BSORT_EXACT_BLOCK)
         .saturating_add(2u64.saturating_mul(u64::from(row_bytes)));
     let room = budget.saturating_sub(fixed);
-    let reader = mrun_struct_bytes
-        .saturating_add(4)
-        .saturating_add(u64::from(row_bytes.max(256)));
+    let reader = mrun_struct_bytes.saturating_add(4).saturating_add(u64::from(row_bytes.max(256)));
     let raw_ib = maxalign_down(budget / 64).min(u64::from(BSORT_READ_BUF));
     let input_buffer = (raw_ib as u32).max(8);
     let fan_cap = (budget / 8 / u64::from(input_buffer)).min(256);
@@ -131,10 +116,7 @@ pub const fn bsort_slice_range(nrows: u64, slice_idx: u32, nslices: u32) -> (u64
 /// Returns true if in-memory Top-K pruning should be attempted before spilling.
 #[inline]
 pub const fn bsort_should_prune_bound(bound: i64, nruns: u64, nrows: u64) -> bool {
-    bound > 0
-        && nruns == 0
-        && (bound as u64) <= BSORT_MAX_PRUNE_BOUND
-        && nrows >= (bound as u64).saturating_mul(2)
+    bound > 0 && nruns == 0 && (bound as u64) <= BSORT_MAX_PRUNE_BOUND && nrows >= (bound as u64).saturating_mul(2)
 }
 
 /// Rank-sort key classification mirroring `RankKeyKind`.
@@ -199,21 +181,13 @@ pub const fn rank_encode_u64(typlen: i16, d: u64, reverse: bool) -> u64 {
 /// Number of bits needed to represent `0..=span` (0 when `span == 0`).
 #[inline]
 pub const fn rank_bit_width_u32(span: u32) -> u8 {
-    if span == 0 {
-        0
-    } else {
-        (32 - span.leading_zeros()) as u8
-    }
+    if span == 0 { 0 } else { (32 - span.leading_zeros()) as u8 }
 }
 
 /// Number of bits needed to represent `0..=span` (0 when `span == 0`).
 #[inline]
 pub const fn rank_bit_width_u64(span: u64) -> u8 {
-    if span == 0 {
-        0
-    } else {
-        (64 - span.leading_zeros()) as u8
-    }
+    if span == 0 { 0 } else { (64 - span.leading_zeros()) as u8 }
 }
 
 /// Appends `bits` low bits of `val` into 64-bit accumulator `k`.
@@ -358,10 +332,6 @@ pub fn rank_lsd_radix_sort_128(rows: &mut [PackedRow128]) {
             let v = if pass >= 8 { r.hi } else { r.lo };
             ((v >> ((pass & 7) * 8)) & 0xFF) as usize
         },
-        |a, b| {
-            a.hi.cmp(&b.hi)
-                .then_with(|| a.lo.cmp(&b.lo))
-                .then_with(|| a.row.cmp(&b.row))
-        },
+        |a, b| a.hi.cmp(&b.hi).then_with(|| a.lo.cmp(&b.lo)).then_with(|| a.row.cmp(&b.row)),
     );
 }

@@ -1,6 +1,5 @@
 use super::abi::{
-    CTwoKeyValue, CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MAX_COLS, TWO_MAX_KEYS, TWO_STAR_MAX_DIMS,
-    TWO_SVEC_STRVIEW,
+    CTwoKeyValue, CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MAX_COLS, TWO_MAX_KEYS, TWO_STAR_MAX_DIMS, TWO_SVEC_STRVIEW,
 };
 use super::comp::{sift_two_payload_equal, two_preagg_lookup_init_mult, two_preagg_lookup_next};
 use super::spine_emit::eval_two_jexpr;
@@ -34,13 +33,7 @@ struct LookupDedupTable {
 impl LookupDedupTable {
     fn new(dim_ptr: usize, pay_mask: u32, nrows: usize) -> Self {
         let len = nrows + 1;
-        Self {
-            dim_ptr,
-            pay_mask,
-            done: vec![0u8; len],
-            dedup_next: vec![0u32; len],
-            dedup_mult: vec![0u32; len],
-        }
+        Self { dim_ptr, pay_mask, done: vec![0u8; len], dedup_next: vec![0u32; len], dedup_mult: vec![0u32; len] }
     }
 
     unsafe fn ensure_chain(&mut self, dim: &CSiftStarDim, head: u32) {
@@ -55,11 +48,7 @@ impl LookupDedupTable {
             let mut cur = head;
             while cur != 0 && (cur as usize) < self.done.len() {
                 chain.push(cur);
-                cur = if dim.unique_keys || nx.is_empty() {
-                    0
-                } else {
-                    nx[(cur - 1) as usize]
-                };
+                cur = if dim.unique_keys || nx.is_empty() { 0 } else { nx[(cur - 1) as usize] };
             }
             let mut reps: Vec<u32> = Vec::with_capacity(chain.len());
             for &r in &chain {
@@ -96,12 +85,7 @@ pub(crate) struct CachedAggParMeta {
 
 impl Default for CachedAggParMeta {
     fn default() -> Self {
-        Self {
-            valid: false,
-            can_pre_reduce: false,
-            agg_op: [0; TWO_MAX_AGGS],
-            agg_nan: [0; TWO_MAX_AGGS],
-        }
+        Self { valid: false, can_pre_reduce: false, agg_op: [0; TWO_MAX_AGGS], agg_nan: [0; TWO_MAX_AGGS] }
     }
 }
 
@@ -268,16 +252,7 @@ pub(crate) struct EvalTwoJexprMemoArgs<'a0, 'a1, 'a2> {
 
 pub(crate) unsafe fn eval_two_jexpr_memo_in(
     memo: &mut CtxJexprMemo,
-    EvalTwoJexprMemoArgs {
-        ctx,
-        o,
-        grp,
-        key_idx,
-        jidx,
-        v,
-        n,
-        typid,
-    }: EvalTwoJexprMemoArgs<'_, '_, '_>,
+    EvalTwoJexprMemoArgs { ctx, o, grp, key_idx, jidx, v, n, typid }: EvalTwoJexprMemoArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(row1) = jexpr_single_lookup_row(ctx, jidx) else {
@@ -304,22 +279,9 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         tmp_vec.all_valid = false;
         let mut isnull = false;
         let gcx = ctx.gcx;
-        eval_two_jexpr(
-            ctx,
-            o,
-            grp,
-            jidx,
-            gcx,
-            &raw mut tmp_vec,
-            0,
-            typid,
-            &mut isnull,
-        )?;
+        eval_two_jexpr(ctx, o, grp, jidx, gcx, &raw mut tmp_vec, 0, typid, &mut isnull)?;
         let is_valid = !isnull && (valid[0] & 1) != 0;
-        let slot = JexprMemoSlot {
-            state: if is_valid { 2 } else { 1 },
-            val,
-        };
+        let slot = JexprMemoSlot { state: if is_valid { 2 } else { 1 }, val };
         if memo.keys.len() <= key_idx {
             memo.keys.resize_with(key_idx + 1, Vec::new);
         }
@@ -341,11 +303,7 @@ pub(crate) unsafe fn lookup_init_mult_cached(
     first: &[u32; TWO_STAR_MAX_DIMS],
 ) {
     unsafe {
-        let ldims = if ctx.ext.is_null() {
-            0
-        } else {
-            (*ctx.ext).lookup_dims
-        };
+        let ldims = if ctx.ext.is_null() { 0 } else { (*ctx.ext).lookup_dims };
         if ctx.sp.lookup_expand == 0 {
             ctx.lookup_mult = 1;
             let mut m = ldims;
@@ -367,9 +325,7 @@ pub(crate) unsafe fn lookup_init_mult_cached(
             ctx.lookup_row[d] = first[d];
             if ((ctx.sp.lookup_expand >> (d as u32)) & 1) != 0 {
                 let dim = &*pipe.dim[d];
-                let mult = if let Some(tbl) =
-                    memo.ensure_lookup_dim(d, dim, ext.lookup_group_pay[d], first[d])
-                {
+                let mult = if let Some(tbl) = memo.ensure_lookup_dim(d, dim, ext.lookup_group_pay[d], first[d]) {
                     tbl.dedup_mult[first[d] as usize]
                 } else {
                     two_preagg_lookup_init_mult(ctx, first);
@@ -452,12 +408,7 @@ pub(crate) struct PeriodRowCache {
 
 impl PeriodRowCache {
     pub(crate) fn empty() -> Self {
-        Self {
-            rpay_mask: 0,
-            cached_row: u32::MAX,
-            valid: 0,
-            vals: [CTwoKeyValue::default(); TWO_MAX_KEYS],
-        }
+        Self { rpay_mask: 0, cached_row: u32::MAX, valid: 0, vals: [CTwoKeyValue::default(); TWO_MAX_KEYS] }
     }
 
     pub(crate) unsafe fn new(ctx: &CTwoPreaggCtx) -> Self {
@@ -470,12 +421,7 @@ impl PeriodRowCache {
                 }
             }
         }
-        Self {
-            rpay_mask,
-            cached_row: u32::MAX,
-            valid: 0,
-            vals: [CTwoKeyValue::default(); TWO_MAX_KEYS],
-        }
+        Self { rpay_mask, cached_row: u32::MAX, valid: 0, vals: [CTwoKeyValue::default(); TWO_MAX_KEYS] }
     }
 
     #[inline]
@@ -499,19 +445,14 @@ impl PeriodRowCache {
                     m &= m - 1;
                     let pay = ctx.rpay[i];
                     if ctx.rvec[i].r#type == TWO_SVEC_STRVIEW {
-                        if let Some(sv) =
-                            crate::preagg::elem_month::star_gather_str_one(rdim, pay, dr)
-                        {
+                        if let Some(sv) = crate::preagg::elem_month::star_gather_str_one(rdim, pay, dr) {
                             ptr::write_unaligned(
-                                ptr::from_mut(&mut self.vals[i])
-                                    .cast::<sift_pg_agg_exec::CSiftStrView>(),
+                                ptr::from_mut(&mut self.vals[i]).cast::<sift_pg_agg_exec::CSiftStrView>(),
                                 sv,
                             );
                             valid |= 1u32 << (i as u32);
                         }
-                    } else if let Some(bits) =
-                        crate::preagg::elem_month::star_gather_bits_one(rdim, pay, dr)
-                    {
+                    } else if let Some(bits) = crate::preagg::elem_month::star_gather_bits_one(rdim, pay, dr) {
                         self.vals[i].words[0] = bits;
                         valid |= 1u32 << (i as u32);
                     }

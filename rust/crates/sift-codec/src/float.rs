@@ -20,9 +20,7 @@ pub(crate) const ALPRD_MAX_TZ: u8 = 48;
 
 /* ===================== Granule ALP (CENC_ALP = 16) ===================== */
 
-const F8_EST_P10: [f64; 16] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
-];
+const F8_EST_P10: [f64; 16] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
 const F8_EST_P10I: [i64; 16] = [
     1,
     10,
@@ -108,13 +106,8 @@ pub fn est_alp(samp: &[f64], nn: u32, is_f4: bool) -> u64 {
         }
     }
     let span = (hi as u64).wrapping_sub(lo as u64) / (F8_EST_P10I[f] as u64);
-    let bw = if span == 0 {
-        0u64
-    } else {
-        u64::from(64 - span.leading_zeros())
-    };
-    24 + (u64::from(nn) * bw).div_ceil(8)
-        + (u64::from(nn) * u64::from(sn - best) / u64::from(sn)) * 12
+    let bw = if span == 0 { 0u64 } else { u64::from(64 - span.leading_zeros()) };
+    24 + (u64::from(nn) * bw).div_ceil(8) + (u64::from(nn) * u64::from(sn - best) / u64::from(sn)) * 12
 }
 
 /// Validated reader for a granule `SIFT_CENC_ALP` chunk (`dec_alp.c`).
@@ -127,38 +120,23 @@ pub struct AlpChunk<'a> {
 
 impl<'a> AlpChunk<'a> {
     /// Opens and validates a granule `SIFT_CENC_ALP` body of `nn` values.
-    pub fn open<H: Host>(
-        body: &'a [u8],
-        nn: u32,
-        verify: bool,
-        host: &H,
-    ) -> Result<Self, SiftError> {
+    pub fn open<H: Host>(body: &'a [u8], nn: u32, verify: bool, host: &H) -> Result<Self, SiftError> {
         if body.len() < 8 {
             return Err(corrupt("ALP chunk header truncated"));
         }
         let blob_len = read_u32_le(body, 0)? as usize;
         let npatch = read_u32_le(body, 4)?;
-        let whole = 8usize
-            .checked_add(align8(blob_len))
-            .ok_or_else(|| corrupt("ALP chunk length overflow"))?;
+        let whole = 8usize.checked_add(align8(blob_len)).ok_or_else(|| corrupt("ALP chunk length overflow"))?;
         if whole > body.len() {
             return Err(corrupt("ALP codec blob truncated"));
         }
         let cc = CcChunk::open_rows(&body[8..8 + blob_len], verify, nn, host)?;
         if npatch == 0 {
-            return Ok(Self {
-                cc,
-                patch_pos: Vec::new(),
-                patch_bits: &[],
-            });
+            return Ok(Self { cc, patch_pos: Vec::new(), patch_bits: &[] });
         }
-        let pos_bytes = (npatch as usize)
-            .checked_mul(4)
-            .ok_or_else(|| corrupt("ALP patch count overflow"))?;
+        let pos_bytes = (npatch as usize).checked_mul(4).ok_or_else(|| corrupt("ALP patch count overflow"))?;
         let pos_padded = align8(pos_bytes);
-        let bits_bytes = (npatch as usize)
-            .checked_mul(8)
-            .ok_or_else(|| corrupt("ALP patch count overflow"))?;
+        let bits_bytes = (npatch as usize).checked_mul(8).ok_or_else(|| corrupt("ALP patch count overflow"))?;
         let need = whole
             .checked_add(pos_padded)
             .and_then(|x| x.checked_add(bits_bytes))
@@ -181,11 +159,7 @@ impl<'a> AlpChunk<'a> {
             patch_pos.push(p);
         }
         let patch_bits = &body[whole + pos_padded..whole + pos_padded + bits_bytes];
-        Ok(Self {
-            cc,
-            patch_pos,
-            patch_bits,
-        })
+        Ok(Self { cc, patch_pos, patch_bits })
     }
 
     #[inline]
@@ -219,9 +193,8 @@ impl<'a> AlpChunk<'a> {
                 break;
             }
             let b = &self.patch_bits[idx * 8..idx * 8 + 8];
-            out[(pos - k0) as usize] = f64::from_bits(u64::from_le_bytes([
-                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-            ]));
+            out[(pos - k0) as usize] =
+                f64::from_bits(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]));
         }
         Ok(())
     }
@@ -252,9 +225,7 @@ impl<'a> AlpChunk<'a> {
             for (j, &row) in idx.iter().enumerate() {
                 if let Ok(pidx) = self.patch_pos.binary_search(&row) {
                     let b = &self.patch_bits[pidx * 8..pidx * 8 + 8];
-                    out[j] = f64::from_bits(u64::from_le_bytes([
-                        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-                    ]));
+                    out[j] = f64::from_bits(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]));
                 }
             }
         }
@@ -365,11 +336,7 @@ pub fn alprd_trailing_zeros(vals: &[f64]) -> u8 {
     for &v in vals {
         all_or |= v.to_bits();
     }
-    if all_or == 0 {
-        0
-    } else {
-        (all_or.trailing_zeros() as u8).min(ALPRD_MAX_TZ)
-    }
+    if all_or == 0 { 0 } else { (all_or.trailing_zeros() as u8).min(ALPRD_MAX_TZ) }
 }
 
 /// Selected ALP-RD dictionary and bit-split parameters for a slice of `f64`s.
@@ -423,12 +390,7 @@ pub fn alprd_select_best(vals: &[f64], tz: u8) -> Option<AlpRdSelection> {
     }
     let mut dict = [0u16; ALP_RD_DICT];
     dict[..best.n].copy_from_slice(&best.left[..best.n]);
-    Some(AlpRdSelection {
-        lb: best_lb,
-        body_len: best_len,
-        n_dict: best.n,
-        dict,
-    })
+    Some(AlpRdSelection { lb: best_lb, body_len: best_len, n_dict: best.n, dict })
 }
 
 /// Validated ALP-RD reader (`SiftAlpRd` in `dec_alprd.c`).
@@ -474,11 +436,7 @@ impl<'a> AlpRd<'a> {
         let rb = 64 - lb - tz;
         let clen = align8((u64::from(nn) * 3).div_ceil(8) as usize);
         let rlen = align8((u64::from(nn) * u64::from(rb)).div_ceil(8) as usize);
-        let elen = align8(
-            (n_exc as usize)
-                .checked_mul(4)
-                .ok_or_else(|| corrupt("ALP-RD exc overflow"))?,
-        );
+        let elen = align8((n_exc as usize).checked_mul(4).ok_or_else(|| corrupt("ALP-RD exc overflow"))?);
         let need = head
             .checked_add(clen)
             .and_then(|x| x.checked_add(rlen))
@@ -501,24 +459,12 @@ impl<'a> AlpRd<'a> {
         for k in 0..(n_exc as usize) {
             let pos = u32::from(read_u16_le(exc, k * 2)?);
             if pos >= nn || (k > 0 && pos <= prev) {
-                return Err(corrupt(
-                    "ALP-RD exception positions out of order or out of bounds",
-                ));
+                return Err(corrupt("ALP-RD exception positions out of order or out of bounds"));
             }
             prev = pos;
         }
 
-        Ok(Self {
-            codes,
-            rights,
-            exc,
-            nn,
-            n_exc,
-            nd,
-            rb,
-            tz,
-            dict,
-        })
+        Ok(Self { codes, rights, exc, nn, n_exc, nd, rb, tz, dict })
     }
 
     #[inline]
@@ -539,18 +485,14 @@ impl<'a> AlpRd<'a> {
     }
 
     fn exc_seek(&self, lo: u32, target: u32) -> u32 {
-        sift_host::sort::partition_point_usize(lo as usize, self.n_exc as usize, |m| {
-            self.exc_pos(m as u32) < target
-        }) as u32
+        sift_host::sort::partition_point_usize(lo as usize, self.n_exc as usize, |m| self.exc_pos(m as u32) < target)
+            as u32
     }
 
     fn row_f8(&self, i: u32, x: &mut u32) -> Result<f64, SiftError> {
         let code = read_lsb_bits(self.codes, u64::from(i) * 3, 3);
         if code >= u64::from(self.nd) {
-            return Err(corrupt(format!(
-                "split-bits chunk holds code {code} of table size {}",
-                self.nd
-            )));
+            return Err(corrupt(format!("split-bits chunk holds code {code} of table size {}", self.nd)));
         }
         let mut left = u64::from(self.dict[code as usize]);
         if *x < self.n_exc && self.exc_pos(*x) == i {
@@ -571,16 +513,7 @@ impl<'a> AlpRd<'a> {
         if n == 0 {
             return Ok(());
         }
-        if !alprd_decode_f8(
-            self.codes,
-            self.rights,
-            &self.dict,
-            self.nd,
-            self.rb,
-            self.tz,
-            k0,
-            out,
-        ) {
+        if !alprd_decode_f8(self.codes, self.rights, &self.dict, self.nd, self.rb, self.tz, k0, out) {
             return Err(corrupt("split-bits chunk holds invalid dictionary code"));
         }
         if self.n_exc > 0 {
@@ -623,17 +556,12 @@ impl<'a> AlpRd<'a> {
         if self.n_exc == 0 {
             for (k, &row) in idx.iter().enumerate() {
                 if row >= nn {
-                    return Err(corrupt(format!(
-                        "row {row} is out of bounds for ALP-RD chunk of {nn} values"
-                    )));
+                    return Err(corrupt(format!("row {row} is out of bounds for ALP-RD chunk of {nn} values")));
                 }
                 let r64 = u64::from(row);
                 let code = read_lsb_bits(self.codes, r64 * 3, 3);
                 if code >= nd {
-                    return Err(corrupt(format!(
-                        "split-bits chunk holds code {code} of table size {}",
-                        self.nd
-                    )));
+                    return Err(corrupt(format!("split-bits chunk holds code {code} of table size {}", self.nd)));
                 }
                 let left = u64::from(self.dict[code as usize]);
                 let right = read_lsb_bits(self.rights, r64 * u64::from(rb), rb);
@@ -645,9 +573,7 @@ impl<'a> AlpRd<'a> {
         let mut x = 0u32;
         for (k, &row) in idx.iter().enumerate() {
             if row >= nn {
-                return Err(corrupt(format!(
-                    "row {row} is out of bounds for ALP-RD chunk of {nn} values"
-                )));
+                return Err(corrupt(format!("row {row} is out of bounds for ALP-RD chunk of {nn} values")));
             }
             if k > 0 && row > idx[k - 1] {
                 if x < self.n_exc && self.exc_pos(x) < row {

@@ -1,17 +1,13 @@
 use super::backend::query;
 use super::refuse::{arm_candidate_refused_rs, arms_noted};
 use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
-use super::{
-    list_first, list_len, node_tag, pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1,
-};
+use super::{list_first, list_len, node_tag, pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1};
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 use crate::plan::consts::{
-    AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, F_SUM_FLOAT4, F_SUM_FLOAT8,
-    TAG_CONST, TAG_VAR,
+    AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, F_SUM_FLOAT4, F_SUM_FLOAT8, TAG_CONST, TAG_VAR,
 };
 use crate::plan::consts::{
-    F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD as F_AVG_FLOAT8,
-    RTE_RELATION_WORD as RTE_RELATION,
+    F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD as F_AVG_FLOAT8, RTE_RELATION_WORD as RTE_RELATION,
 };
 use crate::plan::cost::scope::sift_rs_scope_readiness_refusal as scope_readiness_refusal;
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;
@@ -20,19 +16,11 @@ use crate::plan::pb::leaf::{pb_slice_mut, pb_slice_ro};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_scope_plan::{
-    BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder,
-};
-pub fn scope_compile_bin_qual_rs(
-    p: *mut sift_abi::PgNode,
-    clause: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+use sift_scope_plan::{BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder};
+pub fn scope_compile_bin_qual_rs(p: *mut sift_abi::PgNode, clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     backend::win_scope::scope_clause(p, clause.cast_mut())
 }
-pub fn scope_compile_bin_band_rs(
-    p: *mut sift_abi::PgNode,
-    g: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn scope_compile_bin_band_rs(p: *mut sift_abi::PgNode, g: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let Some(sa) = backend::win_scope::band_expr(p, g) else {
         return Ok(false);
     };
@@ -56,10 +44,7 @@ pub fn scope_compile_bin_band_rs(
             return Ok(true);
         }
         let one = pg_list_make1(c)?;
-        for (i, v) in unsafe { list_iter_ptr::<sift_abi::PgNode>((*vals).cast()) }
-            .take(*nbands)
-            .enumerate()
-        {
+        for (i, v) in unsafe { list_iter_ptr::<sift_abi::PgNode>((*vals).cast()) }.take(*nbands).enumerate() {
             if backend::win_scope::band_equal(v, one)? {
                 masks[i] |= eff;
                 return Ok(true);
@@ -108,13 +93,7 @@ pub fn scope_compile_bin_band_rs(
     if nbands == 0 {
         return Ok(false);
     }
-    backend::win_scope::set_bands(
-        p,
-        vals.cast(),
-        g,
-        &masks[..nbands],
-        if map_mode { -1 } else { i64::from(meas) },
-    );
+    backend::win_scope::set_bands(p, vals.cast(), g, &masks[..nbands], if map_mode { -1 } else { i64::from(meas) });
     Ok(true)
 }
 pub fn scope_finalize_bin_bands_rs(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -158,17 +137,7 @@ fn refuse_scope_index(ix_oid: u32, ix_relam: u32, why: u32) -> Result<bool, Sift
     if arms_noted() {
         let rname = pg::relation_name(ix_oid as u64)?.cast::<core::ffi::c_char>();
         let det = unsafe { super::cstr_opt(rname) };
-        arm_candidate_refused_rs(
-            "sift_scope",
-            ix_oid,
-            ix_relam,
-            -1,
-            -1.0,
-            -1.0,
-            why,
-            det,
-            false,
-        )?;
+        arm_candidate_refused_rs("sift_scope", ix_oid, ix_relam, -1, -1.0, -1.0, why, det, false)?;
     }
     Ok(false)
 }
@@ -215,22 +184,14 @@ fn scope_float_nan_walk(
     }
     if node_tag(node.cast()) == TAG_AGGREF {
         let ai = query::tail::aggref_info(node.cast());
-        if matches!(
-            ai.function,
-            F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8
-        ) && list_len(ai.args) == 1
-        {
+        if matches!(ai.function, F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8) && list_len(ai.args) == 1 {
             let ti = query::tail::tle_info(list_first(ai.args).cast());
             let st = backend::sift_range::strip_operands(ti.expr.cast(), core::ptr::null_mut())?;
             let arg = st.left;
             if !arg.is_null() && node_tag(arg.cast()) == TAG_VAR {
                 let vi = query::var_info(arg.cast());
                 let pi = query::planner_info(root.cast_mut());
-                if vi.levelsup == 0
-                    && vi.varno > 0
-                    && (vi.varno as i64) < pi.array_size
-                    && vi.attno > 0
-                {
+                if vi.levelsup == 0 && vi.varno > 0 && (vi.varno as i64) < pi.array_size && vi.attno > 0 {
                     let rta = query::planner_rt(root.cast_mut(), vi.varno);
                     if !rta.is_null() {
                         let rti = query::rte_info(rta.cast());
@@ -246,9 +207,7 @@ fn scope_float_nan_walk(
             }
         }
     }
-    pg_expr_walk(node.cast(), &mut |child| {
-        scope_float_nan_walk(child.cast(), root, found)
-    })
+    pg_expr_walk(node.cast(), &mut |child| scope_float_nan_walk(child.cast(), root, found))
 }
 pub(super) fn scope_out_float_sum_has_nan_rs(
     root: *const sift_abi::HostPlannerInfo,

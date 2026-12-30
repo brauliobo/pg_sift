@@ -113,11 +113,7 @@ pub fn build_cd_state_entries(
             hash_lo: if has_cd { dig.h0 } else { 0 },
             hash_hi: if has_cd { dig.h1 } else { 0 },
             ndead: if has_dv { ndead } else { 0 },
-            dv_slice: if has_dv {
-                g as u32
-            } else {
-                SIFT_GSTATE_NO_DV_SLICE
-            },
+            dv_slice: if has_dv { g as u32 } else { SIFT_GSTATE_NO_DV_SLICE },
         });
     }
     (entries, has_delta)
@@ -190,16 +186,12 @@ pub const fn cd_folded_header_check(
         return Some(false);
     }
     if rec_is_slice
-        && (start_g < logical_start
-            || (start_g as u64) + (span as u64) > (logical_start as u64) + (range_len as u64))
+        && (start_g < logical_start || (start_g as u64) + (span as u64) > (logical_start as u64) + (range_len as u64))
     {
         return Some(false);
     }
     if (rec_dv_gen != src_dv_gen || rec_ndead != src_ndead)
-        && (!dv_aligned
-            || (rec_flags & BATCH_DV) == 0
-            || rec_dv_gen > src_dv_gen
-            || rec_ndead > src_ndead)
+        && (!dv_aligned || (rec_flags & BATCH_DV) == 0 || rec_dv_gen > src_dv_gen || rec_ndead > src_ndead)
     {
         return Some(false);
     }

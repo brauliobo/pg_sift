@@ -7,15 +7,14 @@ use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use sift_f2_tier::cache::parse_hex_shard;
 use sift_f2_tier::fc_shm::{
-    FC_DIR_CAP, FC_DIR_COUNT, FcDirState, FcLoc, FcSlotState, fc_dir_ready_op,
-    fc_dir_recover_advance_op, fc_dir_recover_begin_op, fc_dir_recover_end_op, fc_dir_register,
-    fc_dir_seg_op, fc_route, fc_shard_insert_loc, fc_shard_pin_loc, fc_shard_remove,
-    fc_shard_remove_seg, fc_shard_unpin,
+    FC_DIR_CAP, FC_DIR_COUNT, FcDirState, FcLoc, FcSlotState, fc_dir_ready_op, fc_dir_recover_advance_op,
+    fc_dir_recover_begin_op, fc_dir_recover_end_op, fc_dir_register, fc_dir_seg_op, fc_route, fc_shard_insert_loc,
+    fc_shard_pin_loc, fc_shard_remove, fc_shard_remove_seg, fc_shard_unpin,
 };
 use sift_f2_tier::nvmeseg::parse_tmp_pid;
+pub use sift_f2_tier::tier_fc_shm_wire_types::CFcSlot;
 use std::fs::{self, File};
 use std::os::unix::io::AsRawFd;
-pub use sift_f2_tier::tier_fc_shm_wire_types::{CFcSlot};
 /// C-ABI mirror of `FcDirEntry` (`src/col/f2/tier/filecache.c`, 512 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -66,24 +65,8 @@ fn state_to_slot(st: &FcSlotState) -> CFcSlot {
         pad: [0; 2],
     }
 }
-fn fill_evicted(
-    dirs: &[CFcDirEntry],
-    dir_id: u8,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-    bytes: u32,
-    seg_id: u32,
-) -> CFcEvicted {
-    let mut out = CFcEvicted {
-        dir: [0; FC_DIR_CAP],
-        hash_hi: hi,
-        hash_lo: lo,
-        idx,
-        bytes,
-        seg_id,
-        _pad: 0,
-    };
+fn fill_evicted(dirs: &[CFcDirEntry], dir_id: u8, hi: u64, lo: u64, idx: u32, bytes: u32, seg_id: u32) -> CFcEvicted {
+    let mut out = CFcEvicted { dir: [0; FC_DIR_CAP], hash_hi: hi, hash_lo: lo, idx, bytes, seg_id, _pad: 0 };
     let di = usize::from(dir_id);
     if di < dirs.len() && dirs[di].in_use {
         out.dir = dirs[di].path;
@@ -137,11 +120,7 @@ pub(crate) unsafe fn sift_rs_fc_dir_op(
         let (mut bres, mut ures) = (false, 0u32);
         match op {
             0 => {
-                let pb = if path.is_null() {
-                    &[][..]
-                } else {
-                    CStr::from_ptr(path).to_bytes()
-                };
+                let pb = if path.is_null() { &[][..] } else { CStr::from_ptr(path).to_bytes() };
                 bres = fc_dir_register(&mut st, dir_hash, pb).is_some();
             }
             1 => bres = fc_dir_ready_op(&mut st, dir_hash, flag),
@@ -224,10 +203,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
     do_unlink_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cslots, cdirs) = (
-            opt_slice_mut(slots, nslots as usize),
-            opt_slice(dirs, FC_DIR_COUNT),
-        );
+        let (cslots, cdirs) = (opt_slice_mut(slots, nslots as usize), opt_slice(dirs, FC_DIR_COUNT));
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
         let (_, home) = fc_route(dir_hash, hi, lo, idx);
         let ev = fc_shard_unpin(&mut st, home, dir_hash, hi, lo, idx);
@@ -236,9 +212,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
         }
         if let Some(v) = ev {
             if !unlink_out.is_null() {
-                unlink_out.write(fill_evicted(
-                    cdirs, v.dir_id, v.hash_hi, v.hash_lo, v.idx, v.bytes, v.seg_id,
-                ));
+                unlink_out.write(fill_evicted(cdirs, v.dir_id, v.hash_hi, v.hash_lo, v.idx, v.bytes, v.seg_id));
             }
             do_unlink_out.write(true);
         } else {
@@ -268,11 +242,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
     gen_delta_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cslots, cdirs, l) = (
-            opt_slice_mut(slots, nslots as usize),
-            opt_slice(dirs, FC_DIR_COUNT),
-            loc,
-        );
+        let (cslots, cdirs, l) = (opt_slice_mut(slots, nslots as usize), opt_slice(dirs, FC_DIR_COUNT), loc);
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
         let (_, home) = fc_route(dir_hash, hi, lo, idx);
         let (mut clk, mut te, mut tb) = (*clock, *total_entries, *total_bytes);
@@ -288,12 +258,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
             hi,
             lo,
             idx,
-            FcLoc {
-                bytes: l.bytes,
-                seg_id: l.seg_id,
-                seg_off: l.seg_off,
-                payload_crc: l.payload_crc,
-            },
+            FcLoc { bytes: l.bytes, seg_id: l.seg_id, seg_off: l.seg_off, payload_crc: l.payload_crc },
             budget_bytes,
             max_ev,
         );
@@ -306,9 +271,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
         if !evicted_out.is_null() {
             let dst_ev = opt_slice_mut(evicted_out, max_ev);
             for (d, v) in dst_ev.iter_mut().zip(evs.iter()) {
-                *d = fill_evicted(
-                    cdirs, v.dir_id, v.hash_hi, v.hash_lo, v.idx, v.bytes, v.seg_id,
-                );
+                *d = fill_evicted(cdirs, v.dir_id, v.hash_hi, v.hash_lo, v.idx, v.bytes, v.seg_id);
             }
         }
         nev_out.write(evs.len() as i32);
@@ -334,8 +297,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_remove_locked(
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
         let (_, home) = fc_route(dir_hash, hi, lo, idx);
         let (mut te, mut tb) = (*total_entries, *total_bytes);
-        let (unlink_now, delta) =
-            fc_shard_remove(&mut st, &mut te, &mut tb, home, dir_hash, hi, lo, idx);
+        let (unlink_now, delta) = fc_shard_remove(&mut st, &mut te, &mut tb, home, dir_hash, hi, lo, idx);
         total_entries.write(te);
         total_bytes.write(tb);
         for (dst, src) in cslots.iter_mut().zip(st.iter()) {
@@ -369,9 +331,7 @@ pub(crate) unsafe fn sift_rs_fc_shm_remove_seg_locked(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_fc_sweep_dead_tmp(
-    dir: *const c_char,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_fc_sweep_dead_tmp(dir: *const c_char) -> Result<(), sift_host::SiftError> {
     unsafe {
         if dir.is_null() {
             return Ok(());

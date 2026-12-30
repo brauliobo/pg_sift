@@ -1,9 +1,12 @@
-pub use sift_f2_part::meta_aux_budget_wire_types::{SIFT_AUX_BLOOM_MIN_NDV, SIFT_AUX_CAP_PERMILLE, SIFT_AUX_COMP_CAP_PERMILLE, SIFT_AUX_STATS_MIN_ROWS, SIFT_AUX_STATS_PERMYRIAD, SIFT_AUX_TRIGRAM_MIN_AVG, SiftAuxBudget};
-pub use crate::f2::storage::abi::consts::SIFT_AUX_SKIP_COMP_PERMILLE;
 pub use crate::f2::consts::{
     SIFT_AUX_KLL_FULL_ROWS, SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K, SIFT_AUX_SKIP_MIN_ROWS,
 };
+pub use crate::f2::storage::abi::consts::SIFT_AUX_SKIP_COMP_PERMILLE;
 pub use crate::f2::storage::abi::consts::SIFT_PACKED_SLOT_MAX_BYTES;
+pub use sift_f2_part::meta_aux_budget_wire_types::{
+    SIFT_AUX_BLOOM_MIN_NDV, SIFT_AUX_CAP_PERMILLE, SIFT_AUX_COMP_CAP_PERMILLE, SIFT_AUX_STATS_MIN_ROWS,
+    SIFT_AUX_STATS_PERMYRIAD, SIFT_AUX_TRIGRAM_MIN_AVG, SiftAuxBudget,
+};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_aux_begin(
     b: *mut SiftAuxBudget,
@@ -24,15 +27,7 @@ pub unsafe extern "C" fn sift_aux_begin(
         cap = 0;
     }
     unsafe {
-        *b = SiftAuxBudget {
-            cap,
-            rem: cap,
-            d_total,
-            d_comp,
-            nrows,
-            ng,
-            level,
-        };
+        *b = SiftAuxBudget { cap, rem: cap, d_total, d_comp, nrows, ng, level };
     }
 }
 #[unsafe(no_mangle)]
@@ -64,9 +59,7 @@ pub unsafe extern "C" fn sift_aux_col_stats(b: *mut SiftAuxBudget, nbytes: u64) 
             return false;
         }
         let br = &mut *b;
-        let stats_cap = br
-            .rem
-            .min(br.d_total.wrapping_mul(SIFT_AUX_STATS_PERMYRIAD) / 10000);
+        let stats_cap = br.rem.min(br.d_total.wrapping_mul(SIFT_AUX_STATS_PERMYRIAD) / 10000);
         if br.ng <= 1 || br.nrows < SIFT_AUX_STATS_MIN_ROWS || nbytes > stats_cap {
             return false;
         }
@@ -82,8 +75,7 @@ pub unsafe extern "C" fn sift_aux_skip_budget(b: *const SiftAuxBudget) -> u64 {
     if br.nrows < SIFT_AUX_SKIP_MIN_ROWS {
         0
     } else {
-        br.rem
-            .min(br.d_comp.wrapping_mul(SIFT_AUX_SKIP_COMP_PERMILLE) / 1000)
+        br.rem.min(br.d_comp.wrapping_mul(SIFT_AUX_SKIP_COMP_PERMILLE) / 1000)
     }
 }
 #[unsafe(no_mangle)]
@@ -117,8 +109,5 @@ pub unsafe fn sift_aux_trigram_ok(
         return false;
     }
     let br = unsafe { &*b };
-    br.nrows >= SIFT_AUX_SKIP_MIN_ROWS
-        && is_text
-        && avg_len >= SIFT_AUX_TRIGRAM_MIN_AVG
-        && !promoted_or_dict
+    br.nrows >= SIFT_AUX_SKIP_MIN_ROWS && is_text && avg_len >= SIFT_AUX_TRIGRAM_MIN_AVG && !promoted_or_dict
 }

@@ -3,9 +3,9 @@ use crate::guard::opt_slice;
 use core::ffi::c_void;
 use sift_f2_agg::scope::exec::FoldCellsArgs;
 use sift_f2_agg::scope::exec::{
-    LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, TopRowC,
-    bin_band_rows, intersect_sorted_keys, lc_dict_find, quarter_end, quarter_of_month,
-    sort_dedup_i64, subset_sorted_i64, topn_merge_kway, topn_sort_rows,
+    LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, TopRowC, bin_band_rows,
+    intersect_sorted_keys, lc_dict_find, quarter_end, quarter_of_month, sort_dedup_i64, subset_sorted_i64,
+    topn_merge_kway, topn_sort_rows,
 };
 use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
 pub fn sift_scope_quarter_of(month_id: i32) -> i32 {
@@ -27,12 +27,7 @@ pub unsafe fn sift_f2_scope_dim_set_match(
         }
         let s = &*set;
         let vals = opt_slice(s.vals, s.n as usize);
-        let spec = DimSetSpec {
-            vals,
-            has_null: s.has_null,
-            missing: s.missing,
-            empty: s.empty,
-        };
+        let spec = DimSetSpec { vals, has_null: s.has_null, missing: s.missing, empty: s.empty };
         match dim_set_match(&spec, neg, kind == 1, v) {
             DimFilterMatch::Match => true,
             DimFilterMatch::NoMatch => false,
@@ -84,12 +79,7 @@ pub unsafe fn sift_rs_scope_intersect_keys(
         n as u32
     }
 }
-pub unsafe fn sift_rs_scope_lc_dict_find(
-    nstrings: u32,
-    offs: &[u32],
-    data: *const u8,
-    needle: &[u8],
-) -> i32 {
+pub unsafe fn sift_rs_scope_lc_dict_find(nstrings: u32, offs: &[u32], data: *const u8, needle: &[u8]) -> i32 {
     unsafe {
         if offs.is_empty() || nstrings == 0 {
             return -2;
@@ -205,12 +195,7 @@ pub unsafe fn sift_rs_scope_topn_merge(
     out_rows: *mut TopRowC,
 ) -> i32 {
     unsafe {
-        if stream_ptrs.is_empty()
-            || stream_lens.is_empty()
-            || out_rows.is_null()
-            || nstreams <= 0
-            || limit <= 0
-        {
+        if stream_ptrs.is_empty() || stream_lens.is_empty() || out_rows.is_null() || nstreams <= 0 || limit <= 0 {
             return 0;
         }
         let (ptrs, lens) = (stream_ptrs, stream_lens);

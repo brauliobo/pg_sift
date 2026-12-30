@@ -4,30 +4,26 @@ use super::pack_open::{CSiftManifestScopeRef, sift_f2_scope_ref, sift_rs_f2b_sco
 use super::pg_leaf::{sift_pg_maint_objects, sift_pg_part_open};
 pub(crate) use super::scan_rt::{
     sift_f2b_hook_capture_run, sift_f2b_hook_cursor_begin_pass_run, sift_f2b_hook_cursor_close_run,
-    sift_f2b_hook_cursor_find_run, sift_f2b_hook_cursor_part_run, sift_f2b_hook_cursor_source,
-    sift_f2b_hook_scan_run, sift_f2b_hook_snapshot_run,
+    sift_f2b_hook_cursor_find_run, sift_f2b_hook_cursor_part_run, sift_f2b_hook_cursor_source, sift_f2b_hook_scan_run,
+    sift_f2b_hook_snapshot_run,
 };
 use super::scan_storage::CSiftScopeStorage;
 use crate::c::sift_host_free;
 use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_READY, SIFT_SCOPE_STALE, SIFT_SCOPEREF_HELD};
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
-use crate::f2::scope::common::{
-    SEC_SCOPE_CHUNK, SIFT_DERIVED_STALE, SIFT_SCOPEREF_ACTIVE, SIFT_SMETA_OPEN_LAZY_TOPK,
-};
+use crate::f2::scope::common::{SEC_SCOPE_CHUNK, SIFT_DERIVED_STALE, SIFT_SCOPEREF_ACTIVE, SIFT_SMETA_OPEN_LAZY_TOPK};
 use crate::scope::store::cfg::hooks::{
     F2bScopeRefIdC, sift_rs_f2b_scope_refs_cas_match, sift_rs_f2b_scope_refs_superseded,
 };
 use crate::scope::store::cow::root::sift_rs_f2b_scope_part_blocks;
 use crate::scope::store::types::{
-    CGenMap, CSecInput, CSiftExtent, gate_scope, sift_pg_base_readiness_eval,
-    sift_pg_bridge_coverage, sift_pg_bulk_run_eligible, sift_pg_fsm_note_orphans,
-    sift_pg_fsm_release, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_hold_interrupts,
-    sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_index_ready_ok,
-    sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_meta_map,
-    sift_pg_part_write_scope, sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan,
-    sift_pg_readiness_env, sift_pg_scope_am_owner, sift_pg_scope_am_ref,
-    sift_pg_scope_am_ref_header,
+    CGenMap, CSecInput, CSiftExtent, gate_scope, sift_pg_base_readiness_eval, sift_pg_bridge_coverage,
+    sift_pg_bulk_run_eligible, sift_pg_fsm_note_orphans, sift_pg_fsm_release, sift_pg_gen_map_init,
+    sift_pg_gen_map_put, sift_pg_hold_interrupts, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
+    sift_pg_index_ready_ok, sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_meta_map,
+    sift_pg_part_write_scope, sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan, sift_pg_readiness_env,
+    sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
 };
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
@@ -46,17 +42,12 @@ pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
 ) -> Result<(), sift_host::SiftError> {
     let st = unsafe { &*st_ptr };
     if unsafe { sift_pg_scope_am_owner(st_ptr) } != st.base.cast() {
-        let r =
-            crate::f2::scope::store::common::host_palloc(size_of::<CSiftManifestScopeRef>(), true)?
-                .cast::<CSiftManifestScopeRef>();
+        let r = crate::f2::scope::store::common::host_palloc(size_of::<CSiftManifestScopeRef>(), true)?
+            .cast::<CSiftManifestScopeRef>();
         let mut found = false;
         unsafe { sift_pg_scope_am_ref(st_ptr, r, &mut found) }?;
         unsafe {
-            *out = if found && (st.summary_gen == 0 || (*r).meta_gen == st.summary_gen) {
-                r
-            } else {
-                ptr::null()
-            };
+            *out = if found && (st.summary_gen == 0 || (*r).meta_gen == st.summary_gen) { r } else { ptr::null() };
         }
         return Ok(());
     }
@@ -83,8 +74,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sec0 = &*sec;
-        let bulk_tail = sift_pg_bulk_run_eligible(rel)
-            || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK);
+        let bulk_tail = sift_pg_bulk_run_eligible(rel) || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK);
         sift_f2s_unnamed_written(rel);
         let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_part_write_scope(rel, gen_id, sec, nsec, nkeys, bulk_tail, &mut d)?;
@@ -154,11 +144,7 @@ unsafe fn release_made_inner(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_release_made_quiet(
-    rel: *mut HostRel,
-    refs: *mut CSiftManifestScopeRef,
-    nr: i32,
-) {
+pub(crate) unsafe fn sift_f2b_hook_release_made_quiet(rel: *mut HostRel, refs: *mut CSiftManifestScopeRef, nr: i32) {
     unsafe {
         if release_made_inner(rel, opt_slice_mut(refs, nr.max(0) as usize), nr).is_err() {
             sift_pg_fsm_note_orphans(rel);
@@ -194,13 +180,8 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
             let nid = to_ref_ids(nsl);
             let mut oi = vec![0u32; osl.len()];
             let mut ni = vec![0u32; osl.len()];
-            let np = sift_rs_f2b_scope_refs_superseded(
-                &oid,
-                &nid,
-                SIFT_SCOPEREF_HELD,
-                oi.as_mut_ptr(),
-                ni.as_mut_ptr(),
-            );
+            let np =
+                sift_rs_f2b_scope_refs_superseded(&oid, &nid, SIFT_SCOPEREF_HELD, oi.as_mut_ptr(), ni.as_mut_ptr());
             for k in 0..(np as usize) {
                 let o = osl[oi[k] as usize];
                 let n = nsl[ni[k] as usize];
@@ -276,11 +257,7 @@ unsafe fn commit_scopes_cas_inner(
         let vac_res: Result<(), sift_host::SiftError> = (|| {
             sift_pg_manifest_read_scopes(rel, &mut cur, &mut ncur)?;
             let opt_s = |p: *const CSiftManifestScopeRef, n: i32| -> &[CSiftManifestScopeRef] {
-                if n > 0 && !p.is_null() {
-                    sift_pg_base::guard::opt_slice(p, n.max(0) as usize)
-                } else {
-                    &[]
-                }
+                if n > 0 && !p.is_null() { sift_pg_base::guard::opt_slice(p, n.max(0) as usize) } else { &[] }
             };
             let (csl, esl, rsl) = (opt_s(cur, ncur), opt_s(expect, nrefs), opt_s(refs, nrefs));
             let cid = to_ref_ids(csl);
@@ -352,46 +329,32 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         let mut found = false;
         let has_ref = sift_pg_scope_am_ref_header(&storage, &mut sref, &mut hdr, &mut found)?;
         if !has_ref {
-            *st_out = if found && hdr.derived_state == SIFT_DERIVED_STALE {
-                SIFT_SCOPE_STALE
-            } else {
-                SIFT_SCOPE_READY
-            };
+            *st_out =
+                if found && hdr.derived_state == SIFT_DERIVED_STALE { SIFT_SCOPE_STALE } else { SIFT_SCOPE_READY };
             return Ok(());
         }
         let mut pl_ptr = ptr::null();
         let st = sift_pg_plan_cache_get_plan(base.cast(), &mut pl_ptr);
         st?;
-        if pl_ptr.is_null()
-            || hdr.synced_base_manifest_version
-                == (*pl_ptr.cast::<CPlanSnapshot>()).manifest_version
-        {
+        if pl_ptr.is_null() || hdr.synced_base_manifest_version == (*pl_ptr.cast::<CPlanSnapshot>()).manifest_version {
             *st_out = SIFT_SCOPE_READY;
             return Ok(());
         }
         let pl = &*pl_ptr.cast::<CPlanSnapshot>();
-        let (sc, old) = match crate::scope::store::types::enter_temp_mcxt_vac(
-            sum.cast(),
-            c"sift scope bridge check".as_ptr(),
-        ) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
+        let (sc, old) =
+            match crate::scope::store::types::enter_temp_mcxt_vac(sum.cast(), c"sift scope bridge check".as_ptr()) {
+                Ok(v) => v,
+                Err(e) => return Err(e),
+            };
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ok = true;
-        let mut status = sift_rs_f2b_scope_open_ref(
-            sum.cast(),
-            &sref,
-            (&raw mut m).cast(),
-            SIFT_SMETA_OPEN_LAZY_TOPK,
-        );
+        let mut status = sift_rs_f2b_scope_open_ref(sum.cast(), &sref, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
         if status.is_ok() {
             if m.hdr.nparts > 0 {
                 let nparts_base = pl.npartitions.max(0) as usize;
                 let mut lg = Vec::new();
                 for list in opt_slice(pl.partlists, nparts_base) {
-                    let parts_s =
-                        sift_pg_base::guard::opt_slice(list.parts, list.nparts.max(0) as usize);
+                    let parts_s = sift_pg_base::guard::opt_slice(list.parts, list.nparts.max(0) as usize);
                     for j in 0..(list.nparts.max(0) as usize) {
                         lg.push(parts_s[j].part_gen);
                     }
@@ -418,12 +381,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                     if has_ret {
                         let cap = (lg.len() as u32).max(1);
                         let (mut live, mut nm, mut cov) = (
-                            CGenMap {
-                                gen_arr: ptr::null_mut(),
-                                val_arr: ptr::null_mut(),
-                                mask: 0,
-                                _pad: 0,
-                            },
+                            CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 },
                             sift_pg_base::zero::FromZeros::new_zeroed(),
                             sift_pg_base::zero::FromZeros::new_zeroed(),
                         );
@@ -459,11 +417,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete((sc).cast());
         if status.is_ok() {
-            *st_out = if ok {
-                SIFT_SCOPE_READY
-            } else {
-                SIFT_SCOPE_STALE
-            };
+            *st_out = if ok { SIFT_SCOPE_READY } else { SIFT_SCOPE_STALE };
         }
         status
     }

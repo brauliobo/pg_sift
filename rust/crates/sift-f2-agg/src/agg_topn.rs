@@ -12,17 +12,10 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 /// Computes `(part_page, partition_page, granules)` from frontier token cap (`topn.c:top_seed`).
 #[inline]
 pub const fn topn_frontier_pages(cap: u32, source_page_parts: u32) -> (u32, u32, u32) {
-    let part_page = if cap / 4 < source_page_parts {
-        cap / 4
-    } else {
-        source_page_parts
-    };
+    let part_page = if cap / 4 < source_page_parts { cap / 4 } else { source_page_parts };
     let raw_pp = cap.saturating_sub(1) / 4;
     let partition_page = if raw_pp > 1 { raw_pp } else { 1 };
-    let granules = cap
-        .saturating_sub(partition_page)
-        .saturating_sub(part_page)
-        .saturating_sub(1);
+    let granules = cap.saturating_sub(partition_page).saturating_sub(part_page).saturating_sub(1);
     (part_page, partition_page, granules)
 }
 
@@ -55,9 +48,7 @@ pub fn sort_dev_row_order(part_gens: &[u64], granules: &[u32], order_dst: &mut [
     sift_host::sort::sort_by(&mut order_dst[..n], &mut |&a, &b| {
         let ai = a as usize;
         let bi = b as usize;
-        part_gens[ai]
-            .cmp(&part_gens[bi])
-            .then_with(|| granules[ai].cmp(&granules[bi]))
+        part_gens[ai].cmp(&part_gens[bi]).then_with(|| granules[ai].cmp(&granules[bi]))
     });
 }
 
@@ -99,11 +90,7 @@ pub fn sort_part_ord(entries: &mut [TopNPartOrd], desc: bool) {
             return y.null_prio.cmp(&x.null_prio);
         }
         if x.null_prio == 1 && x.best_val != y.best_val {
-            return if desc {
-                y.best_val.cmp(&x.best_val)
-            } else {
-                x.best_val.cmp(&y.best_val)
-            };
+            return if desc { y.best_val.cmp(&x.best_val) } else { x.best_val.cmp(&y.best_val) };
         }
         x.idx.cmp(&y.idx)
     });
@@ -115,23 +102,13 @@ pub const fn f64_from_order_i64(th: i64) -> f64 {
     if th == i64::MAX {
         return f64::NAN;
     }
-    let bits = if th < 0 {
-        (th ^ i64::MAX) as u64
-    } else {
-        th as u64
-    };
+    let bits = if th < 0 { (th ^ i64::MAX) as u64 } else { th as u64 };
     f64::from_bits(bits)
 }
 
 /// Prunes candidate rows in `cand` when tournament theta is NULL (`topn.c:drop_worse_than_theta`).
 /// Returns the number of rows pruned.
-pub fn drop_worse_than_theta_null(
-    cand: &mut [u64],
-    isnull: &[bool],
-    n: usize,
-    nulls_first: bool,
-    strict: bool,
-) -> u32 {
+pub fn drop_worse_than_theta_null(cand: &mut [u64], isnull: &[bool], n: usize, nulls_first: bool, strict: bool) -> u32 {
     let mut pruned = 0u32;
     let limit = n.min(isnull.len());
     for (r, &is_null) in isnull.iter().take(limit).enumerate() {
@@ -143,11 +120,7 @@ pub fn drop_worse_than_theta_null(
         if (cand[w] & bit) == 0 {
             continue;
         }
-        let drop = if nulls_first {
-            !is_null || strict
-        } else {
-            is_null && strict
-        };
+        let drop = if nulls_first { !is_null || strict } else { is_null && strict };
         if drop {
             cand[w] &= !bit;
             pruned += 1;
@@ -179,12 +152,7 @@ pub fn apply_theta_null_overrides(keep: &mut [u64], isnull: &[bool], nulls_first
 
 /// Counts live bits in `live[0..ceil(n/64)]` and, if sparse (`nlive * 4 < n && nlive <= point_rows_max`),
 /// writes matching row ordinals into `rows_out`. Returns `nlive`.
-pub fn live_rows_collect(
-    live: &[u64],
-    n: usize,
-    mut rows_out: Option<&mut [u16]>,
-    point_rows_max: usize,
-) -> u32 {
+pub fn live_rows_collect(live: &[u64], n: usize, mut rows_out: Option<&mut [u16]>, point_rows_max: usize) -> u32 {
     let words = n.div_ceil(64).min(live.len());
     let nlive: u32 = live[..words].iter().map(|&w| w.count_ones()).sum();
     if let Some(ref mut out) = rows_out

@@ -1,8 +1,8 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::{
-    copy_node, copy_object, list_first, list_make1, list_make2, make_ands_explicit,
-    make_string_node, make_tlist_entry, pstrdup_bytes, run_pg,
+    copy_node, copy_object, list_first, list_make1, list_make2, make_ands_explicit, make_string_node, make_tlist_entry,
+    pstrdup_bytes, run_pg,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
@@ -36,12 +36,7 @@ fn make_key_subquery(
         rte,
         perminfos,
         make_ands_explicit(quals)?,
-        list_make1(crate::pg::node_ptr(make_tlist_entry(
-            u64_p(out),
-            1,
-            kn,
-            false,
-        )?))?,
+        list_make1(crate::pg::node_ptr(make_tlist_entry(u64_p(out), 1, kn, false)?))?,
     )
 }
 pub fn key_sublink_impl(
@@ -79,10 +74,7 @@ pub fn key_sublink_impl(
     let sl_u = u64_p(sl);
     set::sublink_type(sl_u, 2);
     set::sublink_body(sl_u, k, u64_p(op));
-    set::operator_name(
-        sl,
-        list_make1(crate::pg::node_ptr(make_string_node(b"=")?))?,
-    );
+    set::operator_name(sl, list_make1(crate::pg::node_ptr(make_string_node(b"=")?))?);
     set::sublink_location(sl_u, (-1i64) as u64);
     Ok(sl_u)
 }

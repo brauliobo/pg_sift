@@ -1,11 +1,8 @@
 use crate::f2::storage::abi::base::{
-    pg_alloc, sift_f2d_alloc_huge, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
-    sift_f2d_repalloc_huge,
+    pg_alloc, sift_f2d_alloc_huge, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_repalloc_huge,
 };
 use crate::f2::storage::abi::structs::{CSiftEpochSink, CSiftPartDesc, CSiftRowBuf};
-use crate::f2::storage::compact::core::{
-    sift_compact_merge_next, sift_compact_merge_read, sift_compact_merge_under,
-};
+use crate::f2::storage::compact::core::{sift_compact_merge_next, sift_compact_merge_read, sift_compact_merge_under};
 use crate::f2::storage::compact::corr_row::{
     sift_corr_row_capture_dead, sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold,
 };
@@ -15,15 +12,11 @@ use crate::f2::storage::compact::epoch::{
 use crate::f2::storage::compact::runner::part_io::{
     sift_compact_adopt_part_dicts, sift_compact_drop_dead_outputs, sift_compact_release_part,
 };
-use crate::f2::storage::compact::runner::pg_try::{
-    SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void,
-};
+use crate::f2::storage::compact::runner::pg_try::{SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::sift_compact_drop_cols_wide;
 use crate::f2::storage::compact::sink::*;
 use crate::f2::storage::compact::walk::{sift_compact_row_bytes_of, sift_compact_rows_stat};
-use crate::f2::storage::l0::rowbuf::api::{
-    sift_rowbuf_add_granule_mapped, sift_rowbuf_copy_row, sift_rowbuf_new,
-};
+use crate::f2::storage::l0::rowbuf::api::{sift_rowbuf_add_granule_mapped, sift_rowbuf_copy_row, sift_rowbuf_new};
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free;
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
@@ -56,25 +49,14 @@ impl SinkHost for PgCompact<'_> {
     }
     fn rows_stat(&self, rows: Self::Rows) -> RowsStat {
         let mut st = RowsStat::default();
-        unsafe {
-            sift_compact_rows_stat(&*rows.cast::<CSiftRowBuf>(), &mut st.n, &mut st.mem_bytes)
-        };
+        unsafe { sift_compact_rows_stat(&*rows.cast::<CSiftRowBuf>(), &mut st.n, &mut st.mem_bytes) };
         st
     }
     fn at_cap(&mut self, rows: Self::Rows, incoming_rows: i32) -> Result<bool, SiftError> {
-        Ok(unsafe {
-            crate::f2::storage::compact::runner::pg_try::rowbuf_at_cap(rows.cast(), incoming_rows)
-        })
+        Ok(unsafe { crate::f2::storage::compact::runner::pg_try::rowbuf_at_cap(rows.cast(), incoming_rows) })
     }
     fn epoch_of_row(&mut self, rows: Self::Rows, row: i32) -> Result<i64, SiftError> {
-        Ok(unsafe {
-            sift_epoch_of_row(
-                self.job.cut.cast(),
-                (&raw const self.job.mspec).cast(),
-                rows.cast(),
-                row,
-            )
-        })
+        Ok(unsafe { sift_epoch_of_row(self.job.cut.cast(), (&raw const self.job.mspec).cast(), rows.cast(), row) })
     }
     fn copy_run(
         &mut self,
@@ -91,8 +73,7 @@ impl SinkHost for PgCompact<'_> {
             pg_try(move || {
                 let d = &mut *dst.cast::<CSiftRowBuf>();
                 let s = &*src.cast::<CSiftRowBuf>();
-                let max_elems =
-                    u64::from(crate::f2::storage::compact::runner::pg_try::rowbuf_elem_cap());
+                let max_elems = u64::from(crate::f2::storage::compact::runner::pg_try::rowbuf_elem_cap());
                 let mut r = from;
                 for row in from..s.n {
                     let fits = d.n < max_rows
@@ -103,9 +84,7 @@ impl SinkHost for PgCompact<'_> {
                             u64::from(*d.nelem.add(g)) + u64::from(add) <= max_elems
                         });
                     if (d.n > 0 && !fits)
-                        || (split
-                            && sift_epoch_of_row(cut.cast(), mspec_ptr.cast(), src.cast(), row)
-                                != epoch)
+                        || (split && sift_epoch_of_row(cut.cast(), mspec_ptr.cast(), src.cast(), row) != epoch)
                     {
                         break;
                     }
@@ -138,31 +117,21 @@ impl SinkHost for PgCompact<'_> {
             let split = self.job.split;
             let cut = self.job.cut;
             let (preagg, scratch, flags) = pg_try(move || {
-                let slot = if has_preagg {
-                    sift_epoch_sink_ensure(es_ptr.cast(), at.epoch)
-                } else {
-                    -1
-                };
+                let slot = if has_preagg { sift_epoch_sink_ensure(es_ptr.cast(), at.epoch) } else { -1 };
                 let preagg = if slot >= 0 {
                     sift_epoch_sink_preagg(es_ptr.cast(), (*es_ptr).items.add(slot as usize).cast())
                 } else {
                     ptr::null_mut()
                 };
                 let sc = sift_mem_allocset_exact_create(cx, c"sift compact output".as_ptr());
-                let mut fl = if split {
-                    sift_epoch_part_flag(cut.cast(), at.epoch)
-                } else {
-                    0
-                };
+                let mut fl = if split { sift_epoch_part_flag(cut.cast(), at.epoch) } else { 0 };
                 if at.level >= u16::from(SIFT_MAX_PART_LEVEL) {
                     fl |= SIFT_PART_FLAG_BUILT;
                 }
                 (preagg, sc, fl)
             })?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-            let write_res =
-                self.job
-                    .write_side(rb, preagg, at.level, flags, at.single_out, at.reordered);
+            let write_res = self.job.write_side(rb, preagg, at.level, flags, at.single_out, at.reordered);
             let freed_sc = {
                 let fs = sift_f2c_mem_cx_allocated(scratch, true);
                 drop(_mcxt);
@@ -177,10 +146,7 @@ impl SinkHost for PgCompact<'_> {
             sift_rowbuf_free(rows.cast());
             sift_mem_release_os(freed_rb + freed_sc);
             pace_pay()?;
-            Ok(OutStat {
-                nbytes: d.nbytes,
-                nrows: d.nrows,
-            })
+            Ok(OutStat { nbytes: d.nbytes, nrows: d.nrows })
         }
     }
     fn push_output(&mut self, adopt_dicts: bool) -> Result<(), SiftError> {
@@ -197,22 +163,14 @@ impl SinkHost for PgCompact<'_> {
                 let np = if (*out_pp).is_null() {
                     pg_alloc(cx, bytes, false).cast::<CSiftPartDesc>()
                 } else {
-                    sift_f2d_repalloc_huge((*out_pp).cast(), bytes)
-                        .unwrap_or(ptr::null_mut())
-                        .cast::<CSiftPartDesc>()
+                    sift_f2d_repalloc_huge((*out_pp).cast(), bytes).unwrap_or(ptr::null_mut()).cast::<CSiftPartDesc>()
                 };
                 *out_pp = np;
             }
             if adopt_dicts && self.job.adopt.is_null() && self.job.adopt_cx.is_null() {
                 let (ad, acx) = pg_try(move || {
                     let mut acx_raw = ptr::null_mut();
-                    let ad = sift_compact_adopt_part_dicts(
-                        rel,
-                        (&raw const pending).cast(),
-                        part_id,
-                        cx,
-                        &mut acx_raw,
-                    );
+                    let ad = sift_compact_adopt_part_dicts(rel, (&raw const pending).cast(), part_id, cx, &mut acx_raw);
                     (ad, acx_raw)
                 })?;
                 self.job.adopt = ad;
@@ -241,30 +199,14 @@ impl SinkHost for PgCompact<'_> {
             let horizon = crate::f2::storage::abi::base::sift_f2d_xid_horizon_value(self.job.hc);
             let res = self.job.res;
             pg_try_void(move || {
-                sift_compact_join_outputs(
-                    rel,
-                    part_id,
-                    out,
-                    slots_ptr,
-                    n,
-                    mspec_ptr,
-                    cut,
-                    bounds_hold,
-                    horizon,
-                    res,
-                );
+                sift_compact_join_outputs(rel, part_id, out, slots_ptr, n, mspec_ptr, cut, bounds_hold, horizon, res);
             })
         }
     }
     fn drop_empty_outputs(&mut self, from: usize) -> Result<(), SiftError> {
         unsafe {
             let mut es: CSiftEpochSink = FromZeros::new_zeroed();
-            sift_compact_drop_dead_outputs(
-                (*self.job.out).cast(),
-                self.job.nout,
-                from as i32,
-                (&raw mut es).cast(),
-            );
+            sift_compact_drop_dead_outputs((*self.job.out).cast(), self.job.nout, from as i32, (&raw mut es).cast());
         }
         Ok(())
     }
@@ -345,13 +287,7 @@ impl GranuleHost for PgCompact<'_> {
         let r = unsafe { &*self.job.res };
         (r.rows_in, r.dead_dropped + r.aborted_dropped)
     }
-    fn take_slice(
-        &mut self,
-        input: usize,
-        g: u32,
-        r0: i32,
-        r1: i32,
-    ) -> Result<(Self::Rows, usize), SiftError> {
+    fn take_slice(&mut self, input: usize, g: u32, r0: i32, r1: i32) -> Result<(Self::Rows, usize), SiftError> {
         let rel = self.job.rel;
         let cx = self.job.cx;
         let mspec_ptr = &raw const self.job.mspec;
@@ -381,21 +317,9 @@ impl GranuleHost for PgCompact<'_> {
                     r1,
                 );
                 if !(*ins).remap.is_null() {
-                    sift_compact_drop_cols_wide(
-                        rel,
-                        view_ptr.cast(),
-                        (*ins).remap,
-                        r0,
-                        r1,
-                        rel_ext,
-                        nrel,
-                    );
+                    sift_compact_drop_cols_wide(rel, view_ptr.cast(), (*ins).remap, r0, r1, rel_ext, nrel);
                 }
-                let dead = if keep_dead {
-                    ptr::null()
-                } else {
-                    (*ins).dead.settled.cast::<*const u64>()
-                };
+                let dead = if keep_dead { ptr::null() } else { (*ins).dead.settled.cast::<*const u64>() };
                 let pgen = (*ins).d.part_gen;
                 if !keep_dead {
                     sift_corr_row_capture_dead(corr_ptr, one.cast(), pgen, g, r0 as u32, dead);
@@ -404,15 +328,7 @@ impl GranuleHost for PgCompact<'_> {
                 if !fold.is_null() {
                     sift_f2c_fold_apply(fold, pgen, g, r0 as u32, one.cast(), rel_ext, nrel);
                 }
-                sift_corr_row_diff_after_fold(
-                    corr_ptr,
-                    csnap,
-                    one.cast(),
-                    pgen,
-                    g,
-                    r0 as u32,
-                    dead,
-                );
+                sift_corr_row_diff_after_fold(corr_ptr, csnap, one.cast(), pgen, g, r0 as u32, dead);
                 let bytes = sift_compact_row_bytes_of(&*one.cast::<CSiftRowBuf>());
                 (one.cast(), bytes)
             })
@@ -438,11 +354,7 @@ impl GranuleHost for PgCompact<'_> {
         let settled_ptr = settled.map_or(ptr::null_mut(), <[u64]>::as_mut_ptr);
         unsafe {
             pg_try_void(move || {
-                let mut wide = SiftExtVec {
-                    ext: ptr::null_mut(),
-                    n: 0,
-                    cap: 0,
-                };
+                let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
                 let mut gr = CSiftCompactRowFilter {
                     dead: (*ins).dead.settled,
                     settled: settled_ptr,
@@ -457,11 +369,7 @@ impl GranuleHost for PgCompact<'_> {
                     keep_dead,
                     _pad: [0; 7],
                 };
-                let _ = sift_rowbuf_drop_if(
-                    rows.cast(),
-                    Some(compact_filter_row_tramp),
-                    (&raw mut gr).cast(),
-                );
+                let _ = sift_rowbuf_drop_if(rows.cast(), Some(compact_filter_row_tramp), (&raw mut gr).cast());
                 sift_ext_vec_drain(&mut wide, rel_ext.cast(), nrel);
                 sift_compact_merge_read(merge, input as i32, rows.cast());
             })
@@ -473,9 +381,7 @@ impl GranuleHost for PgCompact<'_> {
             let allocd = sift_f2c_mem_cx_allocated(self.job.granule_cx, false);
             let freed = allocd.saturating_sub(SIFT_MEM_INIT_BLOCK);
             if last {
-                pg_try_void(move || {
-                    crate::storage::compact::runner::f2cv_op::sift_f2c_gate_rows()
-                })?;
+                pg_try_void(move || crate::storage::compact::runner::f2cv_op::sift_f2c_gate_rows())?;
             }
             sift_f2d_mcxt_reset(self.job.granule_cx);
             sift_mem_release_os(freed);

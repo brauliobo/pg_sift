@@ -1,9 +1,7 @@
 use crate::abi::bridges::sift_rs_win_spill_cmp_fixed;
 use crate::common::opt_slice;
 use core::ffi::{c_int, c_void};
-use sift_agg_exec::win::spill_codec::{
-    SpillKeyKind, WinSpillCodec, spill_key_kind, spill_value_op, spill_value_type,
-};
+use sift_agg_exec::win::spill_codec::{SpillKeyKind, WinSpillCodec, spill_key_kind, spill_value_op, spill_value_type};
 pub fn sift_rs_win_spill_key_kind(vec_type: u32) -> u8 {
     spill_key_kind(vec_type) as u8
 }

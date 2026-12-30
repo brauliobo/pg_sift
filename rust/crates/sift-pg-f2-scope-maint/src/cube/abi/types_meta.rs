@@ -1,8 +1,7 @@
 use super::*;
 pub use sift_f2_cube::abi_types_meta::{
-    SiftMemberPostBlockC, SiftMemberPostHdrC, SiftMemberPostPartC, SiftMemberRunC, SiftMembershipC,
-    SiftMpostCoarseC, SiftMpostRecC, SiftMpostSpanC, SiftScopeDimsMetaHdrC, SiftScopeGranRangeC,
-    SiftScopeRowHitC, SiftScopeTrailerC,
+    SiftMemberPostBlockC, SiftMemberPostHdrC, SiftMemberPostPartC, SiftMemberRunC, SiftMembershipC, SiftMpostCoarseC,
+    SiftMpostRecC, SiftMpostSpanC, SiftScopeDimsMetaHdrC, SiftScopeGranRangeC, SiftScopeRowHitC, SiftScopeTrailerC,
 };
 pub use sift_pg_f2_storage::host::SiftScopeMetaHeaderC;
 /// C-ABI mirror of `SiftScopeSecEntry`.
@@ -114,16 +113,10 @@ pub struct SiftScopeGranCubeC {
 sift_pg_base::from_zeros!(SiftScopeGranCubeC);
 impl Default for SiftScopeGranCubeC {
     fn default() -> Self {
-        Self {
-            all: core::ptr::null(),
-            months: core::ptr::null(),
-            days: core::ptr::null(),
-            map: core::ptr::null(),
-        }
+        Self { all: core::ptr::null(), months: core::ptr::null(), days: core::ptr::null(), map: core::ptr::null() }
     }
 }
-pub type SiftDsetGoneFnC =
-    unsafe extern "C" fn(arg: *const c_void, d: u32, id: i64, month: i32, part_id: u64) -> bool;
+pub type SiftDsetGoneFnC = unsafe extern "C" fn(arg: *const c_void, d: u32, id: i64, month: i32, part_id: u64) -> bool;
 /// C-ABI mirror of `SiftDsetGone`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -241,10 +234,7 @@ pub struct KeyAccC {
 }
 impl core::fmt::Debug for KeyAccC {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("KeyAccC")
-            .field("ord", &self.ord)
-            .field("nrefs", &self.nrefs)
-            .finish_non_exhaustive()
+        f.debug_struct("KeyAccC").field("ord", &self.ord).field("nrefs", &self.nrefs).finish_non_exhaustive()
     }
 }
 /// C-ABI mirror of `NodeRec` (144 bytes).

@@ -8,12 +8,11 @@ use sift_abi::handles::{SiftAggGroup, SiftVec};
 use sift_pg_agg_abi::acc::{CAggAcc, CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::vector::CSiftBatchSel;
 use sift_scope_plan::scan::{
-    build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable,
-    scan_weight_mode, sorted_member_contains,
+    build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable, scan_weight_mode,
+    sorted_member_contains,
 };
 use sift_vec::VEC_LEN;
-type SiftAggBatchFn =
-    unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void);
+type SiftAggBatchFn = unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void);
 #[inline]
 fn exact_float_guc() -> Result<bool, sift_host::SiftError> {
     Ok((guc_snapshot()?.0 & 16) != 0)
@@ -27,20 +26,13 @@ pub unsafe fn sift_agg_scope_spec_scalable(spec: *const CSiftAggSpec) -> bool {
             let n = sp.naggs.max(0) as usize;
             let aggs = opt_slice(sp.agg, n);
             let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
-            let is_f64: Vec<bool> = aggs
-                .iter()
-                .map(|a| a.arg.typid == 700 || a.arg.typid == 701)
-                .collect();
+            let is_f64: Vec<bool> = aggs.iter().map(|a| a.arg.typid == 700 || a.arg.typid == 701).collect();
             let exact = exact_float_guc()?;
             Ok(scan_spec_scalable(&kinds, &is_f64, exact))
         })
     }
 }
-pub unsafe fn sift_agg_scope_scale_acc(
-    a: *const CSiftAggCall,
-    acc: *mut CAggAcc,
-    mult: u32,
-) -> bool {
+pub unsafe fn sift_agg_scope_scale_acc(a: *const CSiftAggCall, acc: *mut CAggAcc, mult: u32) -> bool {
     unsafe {
         scope_pg_call(false, || {
             if mult <= 1 {
@@ -175,11 +167,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
             let mut weight = [0u32; VEC_LEN];
             let mut active: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
             let add_rows = |rows: &CSiftBatchSel| {
-                let inputs = [
-                    core::ptr::from_ref(rows).cast::<u8>(),
-                    keys.cast(),
-                    args.cast(),
-                ];
+                let inputs = [core::ptr::from_ref(rows).cast::<u8>(), keys.cast(), args.cast()];
                 exec::host_operation(
                     exec::HostOperation::Group,
                     group.cast(),
@@ -199,24 +187,14 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                     if let Some(sp) = spec_ptr.as_ref() {
                         let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
                         let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
-                        let is_f64: Vec<bool> = aggs
-                            .iter()
-                            .map(|a| a.arg.typid == 700 || a.arg.typid == 701)
-                            .collect();
+                        let is_f64: Vec<bool> = aggs.iter().map(|a| a.arg.typid == 700 || a.arg.typid == 701).collect();
                         let exact = exact_float_guc()?;
-                        let (need_extra, can_scale) =
-                            fold_agg_plan(&kinds, &is_f64, exact, takes_cells);
+                        let (need_extra, can_scale) = fold_agg_plan(&kinds, &is_f64, exact, takes_cells);
                         if need_extra {
                             if can_scale {
-                                let mut extra_bs: CSiftBatchSel =
-                                    sift_pg_base::zero::FromZeros::new_zeroed();
+                                let mut extra_bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
                                 extra_bs.n_raw = n_raw;
-                                let (na, last_row) = build_extra_sel(
-                                    n_raw,
-                                    &active.mask,
-                                    &weight,
-                                    &mut extra_bs.mask,
-                                );
+                                let (na, last_row) = build_extra_sel(n_raw, &active.mask, &weight, &mut extra_bs.mask);
                                 extra_bs.n_active = na;
                                 extra_bs.all_active = na == n_raw;
                                 scan_fold_scaled(
@@ -228,22 +206,12 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                                     args.cast(),
                                 )?;
                             } else {
-                                decrement_weights(
-                                    n_raw,
-                                    &mut weight,
-                                    &mut active.mask,
-                                    &mut active.n_active,
-                                );
+                                decrement_weights(n_raw, &mut weight, &mut active.mask, &mut active.n_active);
                                 while active.n_active != 0 {
                                     let _ = nodes::check_stack()?;
                                     active.all_active = active.n_active == n_raw;
                                     add_rows(&active)?;
-                                    decrement_weights(
-                                        n_raw,
-                                        &mut weight,
-                                        &mut active.mask,
-                                        &mut active.n_active,
-                                    );
+                                    decrement_weights(n_raw, &mut weight, &mut active.mask, &mut active.n_active);
                                 }
                             }
                         }

@@ -139,11 +139,7 @@ pub const fn proj_vis_class(input: &ProjVisIn) -> ProjHostVis {
         return ProjHostVis::Unsettled;
     }
     if input.heap_host && input.sort_kind {
-        return if input.has_dv && !input.dv_settled {
-            ProjHostVis::LiveDv
-        } else {
-            ProjHostVis::SortInsSettled
-        };
+        return if input.has_dv && !input.dv_settled { ProjHostVis::LiveDv } else { ProjHostVis::SortInsSettled };
     }
     if input.heap_host {
         if !input.has_envelope {
@@ -156,11 +152,7 @@ pub const fn proj_vis_class(input: &ProjVisIn) -> ProjHostVis {
     if !input.has_dv {
         return ProjHostVis::Clean;
     }
-    if input.dv_settled {
-        ProjHostVis::SettledDv
-    } else {
-        ProjHostVis::LiveDv
-    }
+    if input.dv_settled { ProjHostVis::SettledDv } else { ProjHostVis::LiveDv }
 }
 
 /// Inputs to [`ProjOverlay::serve_part`] (`SiftProjServeIn`).
@@ -199,13 +191,8 @@ impl ProjOverlay {
 
     /// Mirrors `sift_proj_dv_unchanged()` in `src/col/f2/proj/overlay.c`.
     pub(crate) const fn dv_unchanged(base: &PartDesc, link: &ProjLink) -> bool {
-        let open_to_tail = base.dv_blk != INVALID_BLOCK_NUMBER
-            && (base.flags as u32 & SIFT_PART_FLAG_DV_SETTLED) == 0;
-        let dv_gen = if base.dv_blk == INVALID_BLOCK_NUMBER {
-            0
-        } else {
-            base.dv_gen
-        };
+        let open_to_tail = base.dv_blk != INVALID_BLOCK_NUMBER && (base.flags as u32 & SIFT_PART_FLAG_DV_SETTLED) == 0;
+        let dv_gen = if base.dv_blk == INVALID_BLOCK_NUMBER { 0 } else { base.dv_gen };
         link.src_dv_gen == dv_gen && (link.src_ndead as u64) == base.ndead && !open_to_tail
     }
 
@@ -215,8 +202,7 @@ impl ProjOverlay {
             return false;
         }
         let added = base.ndead - baseline as u64;
-        added <= SIFT_PROJ_SORT_DV_OVERLAY_MAX
-            && added.saturating_mul(SIFT_PROJ_OVERLAY_DEAD_DENOM) <= base.nrows
+        added <= SIFT_PROJ_SORT_DV_OVERLAY_MAX && added.saturating_mul(SIFT_PROJ_OVERLAY_DEAD_DENOM) <= base.nrows
     }
 
     /// Mirrors `sift_proj_serve_part()` in `src/col/f2/proj/overlay.c`.
@@ -240,18 +226,13 @@ impl ProjOverlay {
         if keys_patched {
             return verdict(ProjServe::Base, ProjWhy::ColDelta, Some(link));
         }
-        if input.vis == ProjHostVis::Unsettled
-            || (u32::from(input.base.flags) & SIFT_PART_FLAG_ALL_VISIBLE) == 0
-        {
+        if input.vis == ProjHostVis::Unsettled || (u32::from(input.base.flags) & SIFT_PART_FLAG_ALL_VISIBLE) == 0 {
             return verdict(ProjServe::Base, ProjWhy::NotSettled, Some(link));
         }
         if (link.flags & SIFT_PROJLINK_HAS_WHERE_EXC) != 0 {
             return verdict(ProjServe::Base, ProjWhy::WhereExc, Some(link));
         }
-        if link.src_ndead > 0
-            && input.vis != ProjHostVis::SettledDv
-            && input.vis != ProjHostVis::SortInsSettled
-        {
+        if link.src_ndead > 0 && input.vis != ProjHostVis::SettledDv && input.vis != ProjHostVis::SortInsSettled {
             return verdict(ProjServe::Base, ProjWhy::NotSettled, Some(link));
         }
 
@@ -268,8 +249,7 @@ impl ProjOverlay {
         let payload_mask = input.proj_att_bloom & !input.proj_key_bloom;
         let payload_patched = payload_mask != 0
             && ((input.col_delta_bloom & payload_mask) != 0
-                || (input.col_delta_bloom == 0
-                    && input.base.col_delta_blk != INVALID_BLOCK_NUMBER));
+                || (input.col_delta_bloom == 0 && input.base.col_delta_blk != INVALID_BLOCK_NUMBER));
         if r.serve != ProjServe::Base && payload_patched {
             r.why = ProjWhy::ColDelta;
         }

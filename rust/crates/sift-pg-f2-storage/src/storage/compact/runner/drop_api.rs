@@ -1,7 +1,6 @@
 use crate::f2::consts::{SEC_VARIANT_EXC, SIFT_TTL_EXPIRED};
 use crate::f2::storage::abi::base::{
-    CExtent, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
-    sift_f2d_mcxt_reset,
+    CExtent, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
 };
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::f2::storage::abi::structs::{
@@ -19,18 +18,15 @@ use crate::f2::storage::part::base::api::sift_part_read_section;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try;
 use crate::f2::storage::root::stor::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
 use crate::f2::storage::tier::build_anchor::{
-    sift_tier_lock_compaction, sift_tier_lock_part, sift_tier_release_extents,
-    sift_tier_unlock_compaction, sift_tier_unlock_part,
+    sift_tier_lock_compaction, sift_tier_lock_part, sift_tier_release_extents, sift_tier_unlock_compaction,
+    sift_tier_unlock_part,
 };
 pub use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
-    sift_drop_add_tally, sift_drop_flag_parts, sift_drop_newest_xid, sift_drop_unique_granules,
-    sift_drop_vm_ranges,
+    sift_drop_add_tally, sift_drop_flag_parts, sift_drop_newest_xid, sift_drop_unique_granules, sift_drop_vm_ranges,
 };
 use crate::storage::compact::runner::pg_try::part_has_col_delta;
-use crate::storage::compact::runner::rust_deps::{
-    sift_f2_pin_open, sift_fsm_reclaim, sift_manifest_find_entry,
-};
+use crate::storage::compact::runner::rust_deps::{sift_f2_pin_open, sift_fsm_reclaim, sift_manifest_find_entry};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -55,26 +51,12 @@ use crate::storage::compact::runner::vac::pg_leaves::{
     sift_f2v_drop_commit_manifest, sift_f2v_drop_read_anchor, sift_f2v_drop_reclaim_granule,
     sift_f2v_drop_store_has_reclaim,
 };
-unsafe fn exception_granules(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-    n: &mut c_int,
-) -> *mut u32 {
+unsafe fn exception_granules(rel: *mut sift_abi::HostRel, part: *const CSiftPart, n: &mut c_int) -> *mut u32 {
     unsafe {
         let mut len = 0u64;
-        let ex = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &mut len)
-            .cast::<CVariantExcSummary>();
-        let ne = if ex.is_null() {
-            0
-        } else {
-            (len as usize / size_of::<CVariantExcSummary>()) as i32
-        };
-        let g = pg_alloc(
-            ptr::null_mut(),
-            (ne.max(1) as usize) * size_of::<u32>(),
-            false,
-        )
-        .cast::<u32>();
+        let ex = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &mut len).cast::<CVariantExcSummary>();
+        let ne = if ex.is_null() { 0 } else { (len as usize / size_of::<CVariantExcSummary>()) as i32 };
+        let g = pg_alloc(ptr::null_mut(), (ne.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
         for i in 0..ne.max(0) as usize {
             *g.add(i) = (*ex.add(i)).granule;
         }
@@ -116,11 +98,7 @@ pub unsafe fn sift_drop_wide_extents(
     nrelease: c_int,
 ) -> c_int {
     unsafe {
-        let mut v = SiftExtVec {
-            ext: (*release).cast(),
-            n: nrelease,
-            cap: nrelease,
-        };
+        let mut v = SiftExtVec { ext: (*release).cast(), n: nrelease, cap: nrelease };
         if sift_f2v_drop_store_has_reclaim(store) {
             for &g in sift_pg_base::guard::opt_slice(gens, ngens.max(0) as usize) {
                 let mut d: *const CSiftPartDesc = ptr::null();
@@ -188,20 +166,9 @@ unsafe fn commit_partition(
         let dirty = sift_drop_time_dirty(anchor.as_ptr().cast(), slot);
         let plan = sift_drop_plan(parts.cast(), np, slot, cutoff, horizon, dirty, &mut tally);
         let nupd = (*plan).nmark + (*plan).nunmark;
-        let upd = pg_alloc(
-            ptr::null_mut(),
-            (nupd.max(1) as usize) * size_of::<CSiftPartDesc>(),
-            false,
-        )
-        .cast::<CSiftPartDesc>();
-        sift_drop_flag_parts(
-            parts.cast(),
-            np,
-            (*plan).mark_gens,
-            (*plan).nmark,
-            true,
-            upd.cast(),
-        );
+        let upd = pg_alloc(ptr::null_mut(), (nupd.max(1) as usize) * size_of::<CSiftPartDesc>(), false)
+            .cast::<CSiftPartDesc>();
+        sift_drop_flag_parts(parts.cast(), np, (*plan).mark_gens, (*plan).nmark, true, upd.cast());
         sift_drop_flag_parts(
             parts.cast(),
             np,
@@ -235,8 +202,7 @@ unsafe fn commit_partition(
             );
             if (*plan).ndrop > 0 {
                 sift_drop_clear_vm(rel, parts, np, (*plan).drop_gens, (*plan).ndrop);
-                let newest =
-                    sift_drop_newest_xid(parts.cast(), np, (*plan).drop_gens, (*plan).ndrop);
+                let newest = sift_drop_newest_xid(parts.cast(), np, (*plan).drop_gens, (*plan).ndrop);
                 let _ = sift_wal_snapshot_conflict(rel, INVALID_BLOCK_NUMBER, newest);
             }
             sift_f2v_drop_commit_manifest(
@@ -278,12 +244,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
         for i in 0..all.n.max(0) as usize {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
             let listed = all.entries.add(i);
-            let skippable = sift_drop_partition_skippable(
-                listed.cast(),
-                part_has_col_delta(rel, listed),
-                slot,
-                cutoff,
-            );
+            let skippable = sift_drop_partition_skippable(listed.cast(), part_has_col_delta(rel, listed), slot, cutoff);
             let mut flagged = false;
             if skippable {
                 let mut np: c_int = 0;
@@ -308,12 +269,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
                 } else {
                     sift_tier_lock_part(rel, (*listed).part_id);
                     let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-                    if sift_manifest_find_entry(
-                        rel,
-                        (*listed).part_id,
-                        (*listed).key_lo.as_ptr(),
-                        &mut entry,
-                    ) {
+                    if sift_manifest_find_entry(rel, (*listed).part_id, (*listed).key_lo.as_ptr(), &mut entry) {
                         commit_partition(rel, store, slot, cutoff, horizon, &mut res, &entry);
                     }
                     sift_tier_unlock_part(rel, (*listed).part_id);
@@ -348,10 +304,6 @@ pub unsafe fn sift_manifest_read_parts(
     unsafe { crate::host::sift_manifest_read_parts(rel, e.cast(), np_out).cast() }
 }
 #[inline]
-pub unsafe fn sift_manifest_read_range(
-    rel: *mut sift_abi::HostRel,
-    lo: *const u8,
-    hi: *const u8,
-) -> CSiftManifestRead {
+pub unsafe fn sift_manifest_read_range(rel: *mut sift_abi::HostRel, lo: *const u8, hi: *const u8) -> CSiftManifestRead {
     unsafe { sift_manifest_read_range_raw(rel, lo.cast(), hi.cast()) }
 }

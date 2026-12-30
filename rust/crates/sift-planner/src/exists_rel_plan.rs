@@ -42,8 +42,7 @@ pub const fn classify_exists_rel_clause(
     if is_singleton_rel && !may_raise && !is_volatile {
         return EXISTS_REL_ACT_PUSH_BASE;
     }
-    if is_op_expr && nargs == 2 && opno < FIRST_NORMAL_OID && !opretset && coll_det && hashjoinable
-    {
+    if is_op_expr && nargs == 2 && opno < FIRST_NORMAL_OID && !opretset && coll_det && hashjoinable {
         if a_key_ok {
             return EXISTS_REL_ACT_EQUI_A;
         }
@@ -57,32 +56,17 @@ pub const fn classify_exists_rel_clause(
 /// Computes the fallback action when a clause cannot become an equi-key (`add_rel_match_or_resid`).
 #[inline]
 #[must_use]
-pub const fn exists_rel_match_or_resid(
-    may_raise: bool,
-    is_volatile: bool,
-    is_left: bool,
-    has_later_dim: bool,
-) -> u8 {
+pub const fn exists_rel_match_or_resid(may_raise: bool, is_volatile: bool, is_left: bool, has_later_dim: bool) -> u8 {
     if may_raise || is_volatile {
         return EXISTS_REL_ACT_REJECT;
     }
-    if !is_left && has_later_dim {
-        EXISTS_REL_ACT_SKIP_LATER_DIM
-    } else {
-        EXISTS_REL_ACT_ADD_ON
-    }
+    if !is_left && has_later_dim { EXISTS_REL_ACT_SKIP_LATER_DIM } else { EXISTS_REL_ACT_ADD_ON }
 }
 
 /// Checks whether a probe expression's role and operator allow adding an equi-key.
 #[inline]
 #[must_use]
-pub const fn exists_rel_probe_ok(
-    opno: u32,
-    role: i32,
-    at: i32,
-    probe_is_var: bool,
-    probe_plan_ok: bool,
-) -> bool {
+pub const fn exists_rel_probe_ok(opno: u32, role: i32, at: i32, probe_is_var: bool, probe_plan_ok: bool) -> bool {
     opno != 0 && role != ROLE_NONE && role < at && (probe_is_var || probe_plan_ok)
 }
 
@@ -95,10 +79,6 @@ pub fn exists_rel_has_later_dim(roles: &[i32], at: i32) -> bool {
 /// Computes `SubqueryScanPath` total cost (`subpath->total_cost + cpu_tuple_cost * subpath->rows`).
 #[inline]
 #[must_use]
-pub fn exists_rel_subquery_cost(
-    subpath_total_cost: f64,
-    subpath_rows: f64,
-    cpu_tuple_cost: f64,
-) -> f64 {
+pub fn exists_rel_subquery_cost(subpath_total_cost: f64, subpath_rows: f64, cpu_tuple_cost: f64) -> f64 {
     subpath_total_cost + cpu_tuple_cost * subpath_rows
 }

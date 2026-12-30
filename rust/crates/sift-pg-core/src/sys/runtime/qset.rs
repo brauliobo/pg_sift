@@ -8,20 +8,14 @@ const fn qset_slot(loc: RelFileLocator, mask: usize) -> usize {
         ^ (loc.rel_number as u64).wrapping_mul(0x1656_67b1_9e37_79f9);
     ((x >> 40) as usize) & mask
 }
-pub unsafe fn sift_rs_qset_inline_find(
-    inline_rel: &[RelFileLocator],
-    n: u32,
-    loc: *const RelFileLocator,
-) -> i32 {
+pub unsafe fn sift_rs_qset_inline_find(inline_rel: &[RelFileLocator], n: u32, loc: *const RelFileLocator) -> i32 {
     if inline_rel.is_empty() || loc.is_null() || n == 0 {
         return -1;
     }
     unsafe {
         let arr = inline_rel;
         let needle = *loc;
-        arr.iter()
-            .position(|&x| x == needle)
-            .map_or(-1, |idx| idx as i32)
+        arr.iter().position(|&x| x == needle).map_or(-1, |idx| idx as i32)
     }
 }
 pub unsafe fn sift_rs_qset_hash_rebuild(rel: &[RelFileLocator], n: u32, at: *mut u32, hcap: u32) {
@@ -46,11 +40,7 @@ pub unsafe fn sift_rs_qset_hash_rebuild(rel: &[RelFileLocator], n: u32, at: *mut
         }
     }
 }
-fn qset_hash_find_inner(
-    rel: &[RelFileLocator],
-    at: &[u32],
-    loc: RelFileLocator,
-) -> Option<(usize, usize)> {
+fn qset_hash_find_inner(rel: &[RelFileLocator], at: &[u32], loc: RelFileLocator) -> Option<(usize, usize)> {
     let mask = at.len() - 1;
     let mut p = qset_slot(loc, mask);
     while at[p] != 0 {

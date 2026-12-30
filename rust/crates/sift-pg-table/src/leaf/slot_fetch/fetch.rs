@@ -58,19 +58,11 @@ unsafe extern "C" fn ft_drop_cb(arg: *mut c_void) {
     }
 }
 pub(super) fn fetch_rs_mut<'a>(shell: *mut c_void) -> &'a mut FetchStateRs {
-    let mut io = CSiftF2PgIo {
-        p1: shell,
-        a: 1,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p1: shell, a: 1, ..Default::default() };
     let _ = d2_op(8, &mut io);
     unsafe { &mut *io.p2.cast::<FetchStateRs>() }
 }
-fn ft_new(
-    rel: *mut sift_abi::HostRel,
-    par: *mut sift_abi::HostMemCtx,
-    held: bool,
-) -> Result<*mut c_void, SiftError> {
+fn ft_new(rel: *mut sift_abi::HostRel, par: *mut sift_abi::HostMemCtx, held: bool) -> Result<*mut c_void, SiftError> {
     let store = store_open_impl(rel)?;
     let natts = crate::leaf::aux::def_natts(rel).max(1) as usize;
     let rowcx = crate::leaf::alloc_mcxt(par.cast(), c"sift f2 fetch row")?;
@@ -107,21 +99,12 @@ fn ft_new(
             ptr::from_mut(&mut fr.delta).cast(),
         )
     }?;
-    let mut sh = CSiftF2PgIo {
-        p0: rel.cast(),
-        p2: par.cast(),
-        p3: rs.cast(),
-        a: 0,
-        ..Default::default()
-    };
+    let mut sh = CSiftF2PgIo { p0: rel.cast(), p2: par.cast(), p3: rs.cast(), a: 0, ..Default::default() };
     d2_op(8, &mut sh)?;
     Ok(sh.p1)
 }
 pub(super) fn ft_snap(f: &mut FetchStateRs, s: *mut c_void) -> Result<(), SiftError> {
-    let mut sio = CSiftF2PgIo {
-        p1: s.cast(),
-        ..Default::default()
-    };
+    let mut sio = CSiftF2PgIo { p1: s.cast(), ..Default::default() };
     d2_op(6, &mut sio)?;
     let mut act = CSiftF2PgIo::default();
     d2_op(5, &mut act)?;
@@ -180,16 +163,14 @@ unsafe extern "C" fn ft_pk_hit_cb(
         let f = &mut *p.f;
         let (rel, pin) = (f.rel, &*pin_p);
         for h in sift_pg_base::guard::opt_slice(hits, nh.max(0) as usize) {
-            let blk =
-                sift_f2_gcache_row_pack_block(rel, pin_p.cast(), h.row_idx / SIFT_ROW_PACK_ROWS);
+            let blk = sift_f2_gcache_row_pack_block(rel, pin_p.cast(), h.row_idx / SIFT_ROW_PACK_ROWS);
             if !(sift_row_pack_holds(blk.cast(), h.row_idx % SIFT_ROW_PACK_ROWS, p.tid)) {
                 continue;
             }
             let gd = &*pin.gdir.add(h.granule_id as usize);
             let xm = gd.min_xid as u32;
             let ins = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0
-                || (f.vis.snap_xmin != 0
-                    && sift_vis_part_inserts_settled(&pin.desc, f.vis.snap_xmin))
+                || (f.vis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pin.desc, f.vis.snap_xmin))
                 || ((gd.flags & SIFT_GDESC_SINGLE_XACT) != 0
                     && (xm < FIRST_NORMAL_XID
                         || if f.vis.xc.is_mvcc {
@@ -203,8 +184,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                                 ptr::null_mut(),
                                 ptr::null_mut(),
                             );
-                            st == SIFT_XSTAT_COMMITTED
-                                || (st == SIFT_XSTAT_SELF && gd.single_cmin < cid)
+                            st == SIFT_XSTAT_COMMITTED || (st == SIFT_XSTAT_SELF && gd.single_cmin < cid)
                         } else {
                             sift_f2_pg_xid_nonmvcc_sees(f.vis.snap.cast(), xm, true)
                         }));
@@ -220,13 +200,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                     return Ok(());
                 }
                 let mut pd = false;
-                (pending_dead_try(
-                    ptr::from_mut(&mut f.vis).cast(),
-                    e.cast(),
-                    0,
-                    p.tid,
-                    &mut pd,
-                ))?;
+                (pending_dead_try(ptr::from_mut(&mut f.vis).cast(), e.cast(), 0, p.tid, &mut pd))?;
                 if pd || !entry_current_inner(rel, e.cast(), ver, &mut ver)? {
                     return Ok(());
                 }
@@ -241,30 +215,14 @@ unsafe extern "C" fn ft_pk_hit_cb(
                         true
                     } else {
                         let mut ok = false;
-                        (sift_rs_col_delta_scan_point(
-                            f.delta.cast(),
-                            e.cast(),
-                            gb,
-                            ver,
-                            &mut gm,
-                            &mut ok,
-                        ))?;
+                        (sift_rs_col_delta_scan_point(f.delta.cast(), e.cast(), gb, ver, &mut gm, &mut ok))?;
                         ok
                     };
                     if ok_cd {
-                        let blk2 = sift_f2_gcache_row_pack_block(
-                            rel,
-                            pin_p.cast(),
-                            h.row_idx / SIFT_ROW_PACK_ROWS,
-                        );
+                        let blk2 = sift_f2_gcache_row_pack_block(rel, pin_p.cast(), h.row_idx / SIFT_ROW_PACK_ROWS);
                         let pm = sift_col_delta_scan_part_map(f.delta.cast());
                         (sift_rs_f2_slot_store_packed(
-                            SlotStoreTarget {
-                                slot: p.slot,
-                                rel,
-                                store: f.store,
-                                rowcx: f.rowcx,
-                            },
+                            SlotStoreTarget { slot: p.slot, rel, store: f.store, rowcx: f.rowcx },
                             SlotDeltaCtx { gb, map: pm, gm },
                             PackedRowSource {
                                 pin: pin_p.cast(),
@@ -301,37 +259,17 @@ fn ft_attempt(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let (rel, mut stype) = (f.rel, 0);
-        sift_f2_pg_snap_info(
-            s,
-            &mut stype,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        sift_f2_pg_snap_info(s, &mut stype, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let mut row = if !f.gb.is_null() && stype == SNAPSHOT_MVCC && !f.vis.serializable {
             let g = &*f.gb;
             let gd = &*g._gdesc_pad.as_ptr().cast::<CGranuleDesc>();
-            if tid >= gd.tid_min && tid <= gd.tid_max {
-                sift_f2_gbuf_row_of(f.gb.cast(), tid)
-            } else {
-                -1
-            }
+            if tid >= gd.tid_min && tid <= gd.tid_max { sift_f2_gbuf_row_of(f.gb.cast(), tid) } else { -1 }
         } else {
             -1
         };
         if row >= 0 {
-            let holds = sift_pg_base::guard::result_out(false, |output| {
-                sift_r3_stage_holds_in(rel, tid, tid, output)
-            })?;
-            if holds
-                || !entry_current_inner(
-                    rel,
-                    ptr::from_ref(&f.entry).cast(),
-                    f.gb_version,
-                    &mut f.gb_version,
-                )?
-            {
+            let holds = sift_pg_base::guard::result_out(false, |output| sift_r3_stage_holds_in(rel, tid, tid, output))?;
+            if holds || !entry_current_inner(rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)? {
                 row = -1;
             }
         }
@@ -347,13 +285,7 @@ fn ft_attempt(
                 &mut ok,
             ))?;
             if !ok {
-                if locked
-                    || entry_current_inner(
-                        rel,
-                        ptr::from_ref(&f.entry).cast(),
-                        f.gb_version,
-                        &mut f.gb_version,
-                    )?
+                if locked || entry_current_inner(rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)?
                 {
                     return Ok(0);
                 }
@@ -363,11 +295,7 @@ fn ft_attempt(
         } else {
             let mut pk = PkFetchCtx {
                 try_packed: CSiftF2PackedTry {
-                    hit: if stype == SNAPSHOT_MVCC {
-                        (ft_pk_hit_cb as *const u8).cast()
-                    } else {
-                        ptr::null()
-                    },
+                    hit: if stype == SNAPSHOT_MVCC { (ft_pk_hit_cb as *const u8).cast() } else { ptr::null() },
                     arg: ptr::null_mut(),
                     manifest_ver: 0,
                     found: false,
@@ -382,11 +310,8 @@ fn ft_attempt(
             let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
             let (mut lver, mut wait) = (0u64, false);
             let mut st_p: *mut c_void = f.store.cast();
-            let pk_ptr = if stype == SNAPSHOT_MVCC {
-                ptr::from_mut(&mut pk.try_packed).cast()
-            } else {
-                ptr::null_mut()
-            };
+            let pk_ptr =
+                if stype == SNAPSHOT_MVCC { ptr::from_mut(&mut pk.try_packed).cast() } else { ptr::null_mut() };
             let found = locate_visible_res(
                 rel,
                 &mut st_p,
@@ -432,17 +357,8 @@ fn ft_attempt(
         if ok_cd {
             let pm = sift_col_delta_scan_part_map(f.delta.cast());
             (sift_rs_f2_slot_store(
-                SlotStoreTarget {
-                    slot: sl,
-                    rel,
-                    store: f.store,
-                    rowcx: f.rowcx,
-                },
-                SlotDeltaCtx {
-                    gb: f.gb.cast(),
-                    map: pm,
-                    gm,
-                },
+                SlotStoreTarget { slot: sl, rel, store: f.store, rowcx: f.rowcx },
+                SlotDeltaCtx { gb: f.gb.cast(), map: pm, gm },
                 row as u16,
                 f.frames.as_mut_ptr(),
             ))?;
@@ -463,10 +379,7 @@ sift_pg_base::pg_backend_local! {
     static FT_TX: RefCell<TxFetchCache> = RefCell::new(TxFetchCache::default());
 }
 unsafe extern "C" fn ft_tx_xact(ev: c_int, _a: *mut c_void) {
-    if ev == XACT_EVENT_PRE_COMMIT
-        || ev == XACT_EVENT_PARALLEL_PRE_COMMIT
-        || ev == XACT_EVENT_PRE_PREPARE
-    {
+    if ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PARALLEL_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE {
         return;
     }
     FT_TX.with(|c| {
@@ -496,19 +409,12 @@ pub unsafe fn ft_flush_host_pending_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = sift_stage_peek(rel);
-        let hp = if s.is_null() {
-            0
-        } else {
-            (*s.cast::<crate::types::CSiftTxnStageHostFields>()).host_pending
-        };
+        let hp = if s.is_null() { 0 } else { (*s.cast::<crate::types::CSiftTxnStageHostFields>()).host_pending };
         *any = hp > 0;
         sift_r3_stage_flush_host_pending(rel)
     }
 }
-pub unsafe fn ft_index_begin_try(
-    rel: *mut sift_abi::HostRel,
-    o: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn ft_index_begin_try(rel: *mut sift_abi::HostRel, o: *mut *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_stage_flush_host_pending(rel) }?;
     let cur = unsafe { sift_r3_mcxt_current() };
     let cx = crate::leaf::alloc_mcxt(cur, c"sift f2 fetch")?;
@@ -542,26 +448,9 @@ pub unsafe fn ft_filter_page_try(
     if f.page_cx.is_null() {
         f.page_cx = crate::leaf::alloc_mcxt(f.cx, c"sift f2 filter page")?.cast();
     }
-    unsafe {
-        sift_rs_tbl_f2_filter_page(
-            ptr::from_mut(&mut f.vis).cast(),
-            vb,
-            m,
-            &mut f.page_pdel,
-            f.page_cx,
-        )
-    }?;
+    unsafe { sift_rs_tbl_f2_filter_page(ptr::from_mut(&mut f.vis).cast(), vb, m, &mut f.page_pdel, f.page_cx) }?;
     let mut stype = 0;
-    unsafe {
-        sift_f2_pg_snap_info(
-            s,
-            &mut stype,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
-    };
+    unsafe { sift_f2_pg_snap_info(s, &mut stype, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
     if f.vis.serializable || stype != SNAPSHOT_MVCC {
         f.drop_pd();
     }
@@ -590,13 +479,7 @@ pub unsafe fn ft_prepare_one_try(
     }
     ft_snap(f, s)?;
     unsafe { crate::leaf::serializable_check(f.rel, s.cast(), tid, 3) }?;
-    c_op(
-        28,
-        &mut CSiftF2PgIo {
-            p1: sl.cast(),
-            ..Default::default()
-        },
-    )?;
+    c_op(28, &mut CSiftF2PgIo { p1: sl.cast(), ..Default::default() })?;
     unsafe {
         pg_mcxt_reset(f.rowcx);
         *ro = f.rel;
@@ -622,28 +505,15 @@ pub unsafe fn ft_attempt_locked_try(
     ro: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
-    let holds = sift_pg_base::guard::result_out(false, |output| unsafe {
-        sift_r3_stage_holds_in(f.rel, tid, tid, output)
-    })?;
+    let holds =
+        sift_pg_base::guard::result_out(false, |output| unsafe { sift_r3_stage_holds_in(f.rel, tid, tid, output) })?;
     if holds {
         unsafe { sift_r3_stage_flush(f.rel) }?;
     }
-    let mut lio = CSiftF2PgIo {
-        p0: f.rel.cast(),
-        a: 0,
-        ..Default::default()
-    };
+    let mut lio = CSiftF2PgIo { p0: f.rel.cast(), a: 0, ..Default::default() };
     d2_op(19, &mut lio)?;
     let res = ft_attempt(f, tid, s, sl, true);
-    let _ = d2_op(
-        19,
-        &mut CSiftF2PgIo {
-            p0: f.rel.cast(),
-            p1: lio.p1,
-            a: 1,
-            ..Default::default()
-        },
-    );
+    let _ = d2_op(19, &mut CSiftF2PgIo { p0: f.rel.cast(), p1: lio.p1, a: 1, ..Default::default() });
     *ro = res?;
     Ok(())
 }
@@ -661,21 +531,10 @@ pub unsafe fn ft_index_finish_try(
     if !ad.is_null() {
         let mut stype = 0;
         unsafe {
-            sift_f2_pg_snap_info(
-                s,
-                &mut stype,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
+            sift_f2_pg_snap_info(s, &mut stype, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
         };
         let dead = if !found && stype == SNAPSHOT_MVCC {
-            let mut vio = CSiftF2PgIo {
-                p0: rel,
-                a: 2,
-                ..Default::default()
-            };
+            let mut vio = CSiftF2PgIo { p0: rel, a: 2, ..Default::default() };
             d2_op(7, &mut vio)?;
             let mut xm = 0u32;
             unsafe { sift_row_dead_to_all(rel.cast(), vio.p1.cast(), tid, &mut xm) }
@@ -686,11 +545,7 @@ pub unsafe fn ft_index_finish_try(
     }
     Ok(())
 }
-pub unsafe fn ft_fetch_order_try(
-    sc: *mut c_void,
-    tid: u64,
-    o: *mut u64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn ft_fetch_order_try(sc: *mut c_void, tid: u64, o: *mut u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rel = fetch_rel(sc);
         let st = store_open_impl(rel.cast())?;
@@ -698,10 +553,7 @@ pub unsafe fn ft_fetch_order_try(
         Ok(())
     }
 }
-pub unsafe fn ft_tx_for_try(
-    rel: *mut sift_abi::HostRel,
-    fo: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn ft_tx_for_try(rel: *mut sift_abi::HostRel, fo: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
     let store = store_open_impl(rel)?;
     let v = unsafe { sift_vis_f2_manifest_now(rel) };
     let rid = crate::leaf::rel_id(rel);
@@ -719,10 +571,7 @@ pub unsafe fn ft_tx_for_try(
                 f.drop_gb();
                 unsafe { pg_mcxt_delete(cx) };
             }
-            let cx = crate::leaf::alloc_mcxt(
-                unsafe { sift_f2_pg_top_xact_cx().cast() },
-                c"sift f2 transaction fetch",
-            )?;
+            let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx().cast() }, c"sift f2 transaction fetch")?;
             tx.shell = ft_new(rel, cx.cast(), false)?;
             tx.relid = rid;
             tx.ver = v;

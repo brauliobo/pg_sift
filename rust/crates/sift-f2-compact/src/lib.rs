@@ -5,15 +5,15 @@
 //! Vacuum / Seal / Visibility-Map Capture, Sparse Vacuum, and Retention
 //! Partition Drop (`sift-f2-compact`).
 
-pub mod compact_corr_row_records;
-pub mod compact_xform_ops_wire_types;
-pub mod compact_hybrid_ops_wire_types;
-pub mod compact_digest_wire_types;
-pub mod compact_core_wire_types;
-pub mod compact_xform_draft_abi_types;
-pub mod compact_lineage_abi_types;
 pub mod alloc;
+pub mod compact_core_wire_types;
+pub mod compact_corr_row_records;
+pub mod compact_digest_wire_types;
 pub mod compact_exec;
+pub mod compact_hybrid_ops_wire_types;
+pub mod compact_lineage_abi_types;
+pub mod compact_xform_draft_abi_types;
+pub mod compact_xform_ops_wire_types;
 pub mod dict;
 pub mod digest;
 pub mod drop;
@@ -112,54 +112,51 @@ pub use crate::xform_draft::encode_corr_section_wire;
 pub use crate::xform_draft::should_skip_noop_drafts;
 pub use compact_exec::{
     AdoptDelRec, FilterRowOutcome, classify_filter_row, collect_set_bit_rows, compute_granule_ends,
-    group_par_join_buckets, keep_meanwhile_entry, keep_unsettled_entry, plan_par_compaction,
-    plan_write_outputs, run_adopt_deletes,
+    group_par_join_buckets, keep_meanwhile_entry, keep_unsettled_entry, plan_par_compaction, plan_write_outputs,
+    run_adopt_deletes,
 };
 pub use dict::is_code_map_identity;
 pub use digest::{
-    CompactLineageDict, CompactLineageGran, CompactLineageHdr, CompactLineageSrc,
-    SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_WHOLE_PARTS,
+    CompactLineageDict, CompactLineageGran, CompactLineageHdr, CompactLineageSrc, SIFT_CLNG_GRANULE_CONCAT,
+    SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_WHOLE_PARTS,
 };
 pub use drop::drop_cutoff_units;
 pub use epoch::{
-    CompactCut, EpochKind, SIFT_EPOCH_JOIN_MAX, SIFT_EPOCH_NULL, bounds_hold, epoch_of,
-    parse_epoch_spec, part_flag,
+    CompactCut, EpochKind, SIFT_EPOCH_JOIN_MAX, SIFT_EPOCH_NULL, bounds_hold, epoch_of, parse_epoch_spec, part_flag,
 };
 pub use hybrid::{HybClassItem, SIFT_KEY_BYTES_MAX, hyb_class_close};
 pub use hybrid_codecs::{
-    HybColStatsBuilder, PassPartColStat, UnionDictOutcome, build_union_str_dict,
-    hyb_granule_codec_bad, sort_hyb_class_order, splice_key_marks_bytes,
+    HybColStatsBuilder, PassPartColStat, UnionDictOutcome, build_union_str_dict, hyb_granule_codec_bad,
+    sort_hyb_class_order, splice_key_marks_bytes,
 };
 pub use hybrid_ops::{
-    EmitGranSummary, HybLineageItem, RemapChunkRef, assemble_point_dir_wire,
-    build_remap_granule_layout, choose_subrange_splits, classify_granule_xids,
-    compute_emit_dir_layout, compute_time_strides, compute_zone_f8, compute_zone_int,
-    cubes_read_str_codes, hybrid_granule_xid_passable, hybrid_parts_disjoint,
-    hybrid_pass_should_freeze, match_interleave_rew_lineage, merge_derived_dicts,
-    pack_str_dict_flat, plan_hyb_fill_chunks, serialize_derived_dict,
+    EmitGranSummary, HybLineageItem, RemapChunkRef, assemble_point_dir_wire, build_remap_granule_layout,
+    choose_subrange_splits, classify_granule_xids, compute_emit_dir_layout, compute_time_strides, compute_zone_f8,
+    compute_zone_int, cubes_read_str_codes, hybrid_granule_xid_passable, hybrid_parts_disjoint,
+    hybrid_pass_should_freeze, match_interleave_rew_lineage, merge_derived_dicts, pack_str_dict_flat,
+    plan_hyb_fill_chunks, serialize_derived_dict,
 };
 pub use lineage_codec::{
-    DictMapLookup, HybridRunGran, LineageBlobCheck, SourceGenMatch, lineage_dict_map_lookup,
-    lineage_gmap_is_concat, match_lineage_source_gens, validate_lineage_blob,
+    DictMapLookup, HybridRunGran, LineageBlobCheck, SourceGenMatch, lineage_dict_map_lookup, lineage_gmap_is_concat,
+    match_lineage_source_gens, validate_lineage_blob,
 };
 pub use plan::{
-    CompactChain, CompactGroup, CompactMode, CompactPolicy, compact_candidates,
-    plan_compact_all_with_hooks, plan_compact_with_hooks,
+    CompactChain, CompactGroup, CompactMode, CompactPolicy, compact_candidates, plan_compact_all_with_hooks,
+    plan_compact_with_hooks,
 };
 pub use root_cache::{CacheExtent, PinnedRootRef, RelLocator, RootCache, RootPinId, ScopeRefKey};
 pub use skip_splice::{
-    GenericDraftPartIn, LineageDictInput, LineageGranInput, LineageSrcInput, SkipInPart,
-    SkipOutGran, build_lineage_section_wire, capture_generic_draft_parts,
-    splice_skip_index_section,
+    GenericDraftPartIn, LineageDictInput, LineageGranInput, LineageSrcInput, SkipInPart, SkipOutGran,
+    build_lineage_section_wire, capture_generic_draft_parts, splice_skip_index_section,
 };
 pub use strays::{PlanHooks, PlanPhase};
 pub use tiered::{
-    SIFT_COMPACT_FANOUT, SIFT_COMPACT_L0_BYTES, SIFT_COMPACT_L0_FANOUT, SIFT_COMPACT_L0_MAX,
-    SIFT_COMPACT_L0_SHARE, SIFT_COMPACT_L1_MAX, SIFT_COMPACT_SMALL_MIN, dead_due,
+    SIFT_COMPACT_FANOUT, SIFT_COMPACT_L0_BYTES, SIFT_COMPACT_L0_FANOUT, SIFT_COMPACT_L0_MAX, SIFT_COMPACT_L0_SHARE,
+    SIFT_COMPACT_L1_MAX, SIFT_COMPACT_SMALL_MIN, dead_due,
 };
 pub use vacuum::{
-    VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total,
-    vac_index_fold_due, vac_rewrite_output_budget,
+    VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total, vac_index_fold_due,
+    vac_rewrite_output_budget,
 };
 pub use vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
 pub use xform_wire::{

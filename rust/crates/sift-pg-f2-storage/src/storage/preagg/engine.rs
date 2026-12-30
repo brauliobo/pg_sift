@@ -48,10 +48,7 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
         if spec.is_null() {
             return Ok(());
         }
-        let max_work = spec
-            .byte_add(OFF_RSPEC_MAX_STORED_WORK)
-            .cast::<f64>()
-            .read();
+        let max_work = spec.byte_add(OFF_RSPEC_MAX_STORED_WORK).cast::<f64>().read();
         if max_work <= 0.0 {
             return Ok(());
         }
@@ -59,9 +56,7 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
         let cd: &SiftPreaggCubeDesc = &p.cube[cube as usize];
         let r = &mut *p.read.add(cube as usize);
         if g >= p.hdr.ngranules {
-            return Err(SiftError::corrupt_index(
-                "The pre-aggregate section of a part is damaged: a granule number.",
-            ));
+            return Err(SiftError::corrupt_index("The pre-aggregate section of a part is damaged: a granule number."));
         }
         ensure_granule_dir_impl(rel, p, cd, r)?;
         let (from, to) = gran_wire_range(cd, p.wire_layout, r.dir, g);
@@ -69,33 +64,22 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
         if wlen == 0 {
             return Ok(());
         }
-        let slice_wlen_ptr = spec
-            .byte_add(OFF_RSPEC_SLICE_WLEN)
-            .cast::<*mut u64>()
-            .read();
+        let slice_wlen_ptr = spec.byte_add(OFF_RSPEC_SLICE_WLEN).cast::<*mut u64>().read();
         if !slice_wlen_ptr.is_null() {
             slice_wlen_ptr.write(wlen);
         }
         if !is_byte_dir(p.wire_layout) {
             let (ncells, cell_work) = (
                 *r.dir.add((g + 1) as usize) - *r.dir.add(g as usize),
-                spec.byte_add(OFF_RSPEC_CELL_WORK)
-                    .cast::<f64>()
-                    .read_unaligned(),
+                spec.byte_add(OFF_RSPEC_CELL_WORK).cast::<f64>().read_unaligned(),
             );
             let work = (ncells as f64) * cell_work;
             if ncells >= 64 && work >= max_work {
-                let bw = spec
-                    .byte_add(OFF_RSPEC_BUDGET_WORK)
-                    .cast::<*mut f64>()
-                    .read();
+                let bw = spec.byte_add(OFF_RSPEC_BUDGET_WORK).cast::<*mut f64>().read();
                 if !bw.is_null() {
                     bw.write(work);
                 }
-                let bab = spec
-                    .byte_add(OFF_RSPEC_BUDGET_ALL_BLOCKS)
-                    .cast::<*mut bool>()
-                    .read();
+                let bab = spec.byte_add(OFF_RSPEC_BUDGET_ALL_BLOCKS).cast::<*mut bool>().read();
                 if !bab.is_null() {
                     bab.write(true);
                 }
@@ -104,10 +88,7 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
             return Ok(());
         }
         if p.wire_layout == SIFT_PAG_WIRE_SOA {
-            let _bound_mask = spec
-                .byte_add(OFF_RSPEC_BOUND_MASK)
-                .cast::<u16>()
-                .read_unaligned();
+            let _bound_mask = spec.byte_add(OFF_RSPEC_BOUND_MASK).cast::<u16>().read_unaligned();
             let mut peek = [0u8; 256];
             let (hdr_ptr, hdr_len) = if !r.span.is_null() && from >= r.from && to <= r.to {
                 let base = r.span.cast::<u8>().add(24).add((from - r.from) as usize);
@@ -130,8 +111,7 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
             );
             if !ok {
                 return Err(SiftError::corrupt_index(
-                    "The pre-aggregate section of a part is damaged: the cells of a granule."
-                        .to_owned(),
+                    "The pre-aggregate section of a part is damaged: the cells of a granule.".to_owned(),
                 ));
             }
             out_exceeded.write(exceeded);

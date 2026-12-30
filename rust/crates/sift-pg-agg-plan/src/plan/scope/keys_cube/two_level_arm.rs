@@ -1,33 +1,28 @@
 use super::two_level::{
-    AP_RTE_RELATION, InnerCol, SLC_FLT_VAL_NOT_NULL, ST_AGGREF, ST_NULLTEST, ST_VAR, addr_ptr,
-    classify_inner_aggref, compile_lc_pred_on, init_base_scope_plan, open_scope_candidate,
-    ptr_addr, resolve_inner_folded, strip_oj_relids, union_period_col,
+    AP_RTE_RELATION, InnerCol, SLC_FLT_VAL_NOT_NULL, ST_AGGREF, ST_NULLTEST, ST_VAR, addr_ptr, classify_inner_aggref,
+    compile_lc_pred_on, init_base_scope_plan, open_scope_candidate, ptr_addr, resolve_inner_folded, strip_oj_relids,
+    union_period_col,
 };
 use super::two_level_lookup::{
-    LookupRels, find_lmap_subquery, make_lookup_rel_slot, match_lookup_case_str,
-    outer_join_ok_for_lookup, pairs_joined_for_lmap_rti, verify_lmap_not_null_filter,
-    verify_lookup_entity_join,
+    LookupRels, find_lmap_subquery, make_lookup_rel_slot, match_lookup_case_str, outer_join_ok_for_lookup,
+    pairs_joined_for_lmap_rti, verify_lmap_not_null_filter, verify_lookup_entity_join,
 };
-use super::two_level_periods::{
-    compile_union_period_quals, eval_to_const, extract_const_rows, find_period_rel,
-};
+use super::two_level_periods::{compile_union_period_quals, eval_to_const, extract_const_rows, find_period_rel};
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use super::{lc_prepare_schema_ex, lc_var_col_idx};
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeOpsPrefix};
 use crate::plan::scope::compile::compile_fact_quals_rs;
 use crate::plan::scope::keys_cube::keys::key_filter;
 use crate::plan::scope::lookup_map::map_each::fn_rel_path;
-use crate::plan::scope::match_driver::{
-    sift_agg_scope_matches, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok,
-};
+use crate::plan::scope::match_driver::{sift_agg_scope_matches, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
 use crate::plan::scope::periods::cover::{semi_ok, table_col_is_unique};
 use crate::plan::scope::periods::window::month_group;
 use crate::plan::scope::periods::{period_col, periods_begin};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, expr_eq, list_len, list_nth, rel_at,
-    rte_fetch, strip_relabel,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, expr_eq, list_len, list_nth, rel_at, rte_fetch,
+    strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
@@ -131,10 +126,7 @@ pub(super) unsafe fn compile_direct_arm(
 ) -> Result<Option<DirectArmResult>, SiftError> {
     unsafe {
         let subroot = arm.root;
-        let inner_base = strip_oj_relids(
-            subroot,
-            ptr_addr(scope_pg::planner_query(subroot.cast())?.1),
-        )?;
+        let inner_base = strip_oj_relids(subroot, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
         let (inner_folded, inner_folded_att) = resolve_inner_folded(tc, subroot, inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
         let nrels = bms_count(inner_rels)?;
@@ -145,19 +137,7 @@ pub(super) unsafe fn compile_direct_arm(
         let mut lc_rti = 0i32;
         for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
             let rel = rel_at(subroot.cast(), r)?;
-            if !rel.is_null()
-                && fn_rel_path(
-                    subroot,
-                    rel.cast(),
-                    ptr::null(),
-                    true,
-                    true,
-                    None,
-                    None,
-                    None,
-                    None,
-                )?
-            {
+            if !rel.is_null() && fn_rel_path(subroot, rel.cast(), ptr::null(), true, true, None, None, None, None)? {
                 if !lc_rel.is_null() {
                     return Ok(None);
                 }
@@ -231,11 +211,7 @@ pub(super) unsafe fn compile_direct_arm(
         let mut it = sift_pg_base::pg::ast::bms_iter(rem as *const _);
         let a = it.next().unwrap_or(-1);
         let b = it.next().unwrap_or(-1);
-        let period_rel_rti = if period_rel.is_null() {
-            0
-        } else {
-            scope_pg::relation_base(period_rel)?.0
-        };
+        let period_rel_rti = if period_rel.is_null() { 0 } else { scope_pg::relation_base(period_rel)?.0 };
 
         for swap in 0..2 {
             let (f_rti, p_rti) = if swap == 0 { (a, b) } else { (b, a) };
@@ -253,12 +229,7 @@ pub(super) unsafe fn compile_direct_arm(
                 && !verify_lookup_entity_join(
                     subroot,
                     f_rti,
-                    LookupRels {
-                        entity_rel,
-                        lmap_rel: ptr::null_mut(),
-                        entity_rti,
-                        lmap_rti: 0,
-                    },
+                    LookupRels { entity_rel, lmap_rel: ptr::null_mut(), entity_rti, lmap_rti: 0 },
                 )?
             {
                 continue;
@@ -306,8 +277,7 @@ pub(super) unsafe fn compile_direct_arm(
                     let mut matches = sift_agg_scope_matches(&mut cand, ord);
                     if !matches {
                         reset_plan_spec(&mut cand, ord);
-                        matches =
-                            super::two_level_mat_cte::try_match_twoscope_mat_cte(&mut cand, ord)?;
+                        matches = super::two_level_mat_cte::try_match_twoscope_mat_cte(&mut cand, ord)?;
                     }
                     cand.lookup_rels = ptr::null_mut();
                     cand.nlookup_rels = 0;
@@ -334,8 +304,7 @@ pub(super) unsafe fn compile_direct_arm(
                     {
                         arm_uses_lookup = true;
                         matched_gi = mgi;
-                        arm_str_nn_mask =
-                            lmap_str_nn_mask(&cand, fid, lmap_rel, lmap_rti as u64)?;
+                        arm_str_nn_mask = lmap_str_nn_mask(&cand, fid, lmap_rel, lmap_rti as u64)?;
                     }
                     if !arm_uses_lookup {
                         let Some(rgi) = lc_prepare_schema_ex(&mut cand, false, true)? else {
@@ -379,30 +348,19 @@ pub(super) unsafe fn compile_direct_arm(
                     if ng == 0 {
                         continue;
                     }
-                    let fact_relid =
-                        scope_pg::range_relation(rte_fetch(subroot.cast(), f_rti as u32)?)?.0
-                            as u32;
+                    let fact_relid = scope_pg::range_relation(rte_fetch(subroot.cast(), f_rti as u32)?)?.0 as u32;
                     let fnn = scope_pg::relation_paths(cand.fact.cast())?.2;
                     let mut id_attno = 0i16;
                     let mut id_notnull = false;
                     let mut inner_mask = 0u8;
                     let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
                     let mut union_period_atts = Vec::new();
-                    let up_relid = if union_rows.is_some() {
-                        period_rel_rti
-                    } else {
-                        0
-                    };
+                    let up_relid = if union_rows.is_some() { period_rel_rti } else { 0 };
                     let mut grp_ok = true;
                     for gi in 0..ng {
                         let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), gi)?, tlist)?;
                         if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
-                            if let Some(sidx) = match_lookup_case_str(
-                                &cand,
-                                ptr_addr(expr),
-                                fid,
-                                lmap_rti as u64,
-                            )? {
+                            if let Some(sidx) = match_lookup_case_str(&cand, ptr_addr(expr), fid, lmap_rti as u64)? {
                                 inner_mask |= 1u8 << sidx;
                                 continue;
                             }
@@ -419,8 +377,7 @@ pub(super) unsafe fn compile_direct_arm(
                         if !cand.period_rel.is_null() && period_col(&mut cand, expr)? != 0 {
                             continue;
                         }
-                        if union_period_col(up_relid, ptr_addr(expr), &mut union_period_atts)? != 0
-                        {
+                        if union_period_col(up_relid, ptr_addr(expr), &mut union_period_atts)? != 0 {
                             continue;
                         }
                         let (t, bare) = strip_relabel(ptr_addr(expr))?;
@@ -440,27 +397,19 @@ pub(super) unsafe fn compile_direct_arm(
                                 }
                             }
                         }
-                        if let Some(fd) =
-                            super::two_level_dim::match_fact_dim_expr(&cand, ptr_addr(expr))?
-                        {
+                        if let Some(fd) = super::two_level_dim::match_fact_dim_expr(&cand, ptr_addr(expr))? {
                             if fact_dim.is_none() {
                                 fact_dim = Some(fd);
                                 continue;
                             }
-                            if super::two_level_dim::fact_dim_compatible(
-                                fact_dim.as_ref(),
-                                Some(&fd),
-                            )? {
+                            if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
                                 continue;
                             }
                         }
                         grp_ok = false;
                         break;
                     }
-                    if !grp_ok
-                        || id_attno <= 0
-                        || !matches!(inner_mask, 0b000 | 0b001 | 0b011 | 0b111)
-                    {
+                    if !grp_ok || id_attno <= 0 || !matches!(inner_mask, 0b000 | 0b001 | 0b011 | 0b111) {
                         continue;
                     }
 
@@ -481,9 +430,7 @@ pub(super) unsafe fn compile_direct_arm(
                             continue;
                         };
                         if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
-                            if let Some(sidx) =
-                                match_lookup_case_str(&cand, e, fid, lmap_rti as u64)?
-                            {
+                            if let Some(sidx) = match_lookup_case_str(&cand, e, fid, lmap_rti as u64)? {
                                 cols[sub_i] = InnerCol::LcStr(sidx);
                                 continue;
                             }
@@ -495,8 +442,7 @@ pub(super) unsafe fn compile_direct_arm(
                             cols[sub_i] = InnerCol::Const(c);
                             continue;
                         }
-                        if (!cand.month_expr.is_null()
-                            && expr_eq(addr_ptr(e), cand.month_expr.cast())?)
+                        if (!cand.month_expr.is_null() && expr_eq(addr_ptr(e), cand.month_expr.cast())?)
                             || month_group(&mut cand, addr_ptr(e))?
                         {
                             cols[sub_i] = InnerCol::Month;
@@ -532,8 +478,7 @@ pub(super) unsafe fn compile_direct_arm(
                                 if att == id_attno {
                                     cols[sub_i] = InnerCol::FactId;
                                     continue;
-                                } else if index_col(&cand, addr_ptr(bare))?
-                                    == cand.layout.member_col
+                                } else if index_col(&cand, addr_ptr(bare))? == cand.layout.member_col
                                     || att == fact_attno(&cand, cand.layout.member_col)?
                                 {
                                     cols[sub_i] = InnerCol::MemberId;
@@ -549,41 +494,24 @@ pub(super) unsafe fn compile_direct_arm(
                                 cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
                                 continue;
                             }
-                            if super::two_level_dim::fact_dim_compatible(
-                                fact_dim.as_ref(),
-                                Some(&fd),
-                            )? {
+                            if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
                                 cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
                                 continue;
                             }
                         }
                         if t == ST_AGGREF
-                            && let Some(ic) = classify_inner_aggref(
-                                &mut cand,
-                                bare,
-                                fid,
-                                id_attno,
-                                id_notnull,
-                                val_nn_mask,
-                            )?
+                            && let Some(ic) =
+                                classify_inner_aggref(&mut cand, bare, fid, id_attno, id_notnull, val_nn_mask)?
                         {
                             cols[sub_i] = ic;
                         }
                     }
 
-                    if !key_filter(&mut cand)?
-                        || !compile_fact_quals_rs(&mut cand)
-                        || !semi_ok(&mut cand)?
-                    {
+                    if !key_filter(&mut cand)? || !compile_fact_quals_rs(&mut cand) || !semi_ok(&mut cand)? {
                         continue;
                     }
                     if let Some(ref urows) = union_rows
-                        && !compile_union_period_quals(
-                            &mut cand,
-                            period_rel,
-                            urows,
-                            &union_period_atts,
-                        )?
+                        && !compile_union_period_quals(&mut cand, period_rel, urows, &union_period_atts)?
                     {
                         continue;
                     }

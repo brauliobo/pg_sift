@@ -2,24 +2,20 @@ use super::super::distinct::SiftDictEnc;
 use super::super::fold::{
     sift_rs_preagg_image_codes, sift_rs_preagg_image_finish_leaf, sift_rs_preagg_image_intern,
     sift_rs_preagg_images_free, sift_rs_preagg_images_new, sift_rs_preagg_stream_begin_granule,
-    sift_rs_preagg_stream_emit_run, sift_rs_preagg_stream_end_granule,
-    sift_rs_preagg_stream_fold_rows, sift_rs_preagg_stream_free, sift_rs_preagg_stream_new,
-    sift_rs_preagg_v2_cube_granule,
+    sift_rs_preagg_stream_emit_run, sift_rs_preagg_stream_end_granule, sift_rs_preagg_stream_fold_rows,
+    sift_rs_preagg_stream_free, sift_rs_preagg_stream_new, sift_rs_preagg_v2_cube_granule,
 };
 use super::super::plan::{SiftColIn, SiftPreaggPlan};
 use super::super::soa_pack::SiftPreaggSketchSpec;
 use super::delta_merge::{sift_preagg_merge_inputs, sift_preagg_section_open};
 use super::engine_v2::{
-    CPreaggImage, CPreaggStream, MemoryContextReset, PgMcxtCallback, StreamRunHdr, bms_is_member,
-    compute_plan_flags, register_reset_callback, sift_f2c_current_mem_ctx,
-    sift_mem_allocset_create, sift_nan_next, sift_part_buf_reserve, sift_preagg_budget_add_granule,
-    sift_preagg_v2_finish_ng, sift_preagg_v2_remap_images, sift_spool_budget, sift_spool_close,
-    sift_spool_read, sift_spool_rewind, sift_spool_write, sift_stat_add,
+    CPreaggImage, CPreaggStream, MemoryContextReset, PgMcxtCallback, StreamRunHdr, bms_is_member, compute_plan_flags,
+    register_reset_callback, sift_f2c_current_mem_ctx, sift_mem_allocset_create, sift_nan_next, sift_part_buf_reserve,
+    sift_preagg_budget_add_granule, sift_preagg_v2_finish_ng, sift_preagg_v2_remap_images, sift_spool_budget,
+    sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write, sift_stat_add,
 };
 #[cfg(feature = "testing")]
-use super::engine_v2::{
-    sift_host_preagg_set_cancel_pending, sift_preagg_engine_probes, sift_test_preagg_cancel_runs,
-};
+use super::engine_v2::{sift_host_preagg_set_cancel_pending, sift_preagg_engine_probes, sift_test_preagg_cancel_runs};
 use super::{CPreaggMergePart, CPreaggPriorImageRemap, CPreaggSectionOpener};
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
@@ -46,24 +42,16 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
         let b_ref = &mut *b;
         b_ref.own.slack = SIFT_PAG_BUDGET_SLACK;
-        b_ref.budget = if !budget.is_null() {
-            budget
-        } else {
-            &raw mut b_ref.own
-        };
+        b_ref.budget = if !budget.is_null() { budget } else { &raw mut b_ref.own };
         b_ref.cx = cur_cx.cast();
-        b_ref.gcx =
-            sift_mem_allocset_create(cur_cx.cast(), c"sift preagg v2 granule".as_ptr()).cast();
+        b_ref.gcx = sift_mem_allocset_create(cur_cx.cast(), c"sift preagg v2 granule".as_ptr()).cast();
         b_ref.plan = *plan;
         b_ref.ng = ngranules;
         sift_part_buf_reserve(&raw mut b_ref.dist, 1024);
         b_ref.flags = compute_plan_flags(&*plan);
-        let nc = ((*plan).ncubes.max(0) as usize)
-            .min(b_ref.first.len())
-            .min(b_ref.cells.len());
+        let nc = ((*plan).ncubes.max(0) as usize).min(b_ref.first.len()).min(b_ref.cells.len());
         for (first_slot, cell_slot) in b_ref.first.iter_mut().zip(b_ref.cells.iter_mut()).take(nc) {
-            *first_slot =
-                host_alloc_bytes(((ngranules as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
+            *first_slot = host_alloc_bytes(((ngranules as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
             sift_part_buf_reserve(ptr::from_mut(cell_slot), 1024);
         }
         b
@@ -151,23 +139,12 @@ pub(crate) unsafe fn sift_preagg_stream_begin(
         let s_ref = &mut *s;
         s_ref.plan = *plan;
         s_ref.budget = budget;
-        s_ref.opener = if (*budget).cap != 0 {
-            runs
-        } else {
-            ptr::null()
-        };
+        s_ref.opener = if (*budget).cap != 0 { runs } else { ptr::null() };
         s_ref.cx = cur_cx.cast();
-        s_ref.run_cx =
-            sift_mem_allocset_create(cur_cx.cast(), c"sift preagg stream run".as_ptr()).cast();
+        s_ref.run_cx = sift_mem_allocset_create(cur_cx.cast(), c"sift preagg stream run".as_ptr()).cast();
         s_ref.flags = compute_plan_flags(&*plan);
-        pg_global::result(|| {
-            sift_rs_preagg_stream_new(plan, sift_nan_next.as_ptr(), &raw mut s_ref.rs)
-        });
-        (*s).reset_cb = PgMcxtCallback {
-            func: Some(stream_free_cb),
-            arg: s.cast(),
-            next: ptr::null_mut(),
-        };
+        pg_global::result(|| sift_rs_preagg_stream_new(plan, sift_nan_next.as_ptr(), &raw mut s_ref.rs));
+        (*s).reset_cb = PgMcxtCallback { func: Some(stream_free_cb), arg: s.cast(), next: ptr::null_mut() };
         register_reset_callback((*s).cx, &raw mut (*s).reset_cb);
         s
     }
@@ -192,11 +169,7 @@ fn stream_fits(s: &CPreaggStream, bytes: u64) -> bool {
             }
             b.used_exempt + bytes <= cap
         } else {
-            let data = if elements {
-                b.data.max(b.elem_data)
-            } else {
-                b.data
-            };
+            let data = if elements { b.data.max(b.elem_data) } else { b.data };
             b.used[usize::from(elements)] + bytes <= data / 100 * 4 + b.slack
                 && b.used[0] + b.used[1] + b.used_exempt + bytes <= AGG_CAP
         }
@@ -243,9 +216,7 @@ unsafe fn stream_section(
         for k in 0..nc {
             bytes += build_cube_bytes(&*b, k);
         }
-        if !sift_preagg_build_fits(&*b, 1, &raw const (*b).dist, -1, 0, max_groups)
-            || !stream_fits(sr, bytes)
-        {
+        if !sift_preagg_build_fits(&*b, 1, &raw const (*b).dist, -1, 0, max_groups) || !stream_fits(sr, bytes) {
             return ptr::null_mut();
         }
         sift_preagg_v2_finish_ng(b, (*b).ng, len)
@@ -256,10 +227,7 @@ unsafe fn stream_spill_run(s: *mut CPreaggStream) -> bool {
     unsafe {
         let sr = &mut *s;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.run_cx);
-        let mut hdr = StreamRunHdr {
-            len: 0,
-            rows: sr.rows,
-        };
+        let mut hdr = StreamRunHdr { len: 0, rows: sr.rows };
         let sec = stream_section(s, ptr::null(), true, &mut hdr.len);
         drop(_mcxt);
         if sec.is_null() {
@@ -270,11 +238,7 @@ unsafe fn stream_spill_run(s: *mut CPreaggStream) -> bool {
             sr.runs = (sift_spool_budget(((*sr.budget).cap / 2) as usize)).cast();
             drop(_mcxt);
         }
-        sift_spool_write(
-            sr.runs.cast(),
-            (&raw const hdr).cast(),
-            size_of::<StreamRunHdr>(),
-        );
+        sift_spool_write(sr.runs.cast(), (&raw const hdr).cast(), size_of::<StreamRunHdr>());
         sift_spool_write(sr.runs.cast(), sec.cast(), hdr.len as usize);
         sr.nruns += 1;
         sr.rows = 0;
@@ -361,11 +325,7 @@ unsafe extern "C" fn stream_read_run(arg: *const c_void, at: c_int) -> CPreaggMe
         if at == 0 {
             sift_spool_rewind(s.runs.cast());
         }
-        sift_spool_read(
-            s.runs.cast(),
-            (&raw mut hdr).cast(),
-            size_of::<StreamRunHdr>(),
-        );
+        sift_spool_read(s.runs.cast(), (&raw mut hdr).cast(), size_of::<StreamRunHdr>());
         let sec = host_alloc_bytes(hdr.len as usize, false);
         sift_spool_read(s.runs.cast(), sec.cast(), hdr.len as usize);
         CPreaggMergePart {
@@ -414,18 +374,10 @@ pub(crate) unsafe fn sift_preagg_stream_finish(
     }
 }
 pub(crate) unsafe fn sift_preagg_stream_cube_elems(s: *const CPreaggStream) -> *const u64 {
-    if s.is_null() {
-        ptr::null()
-    } else {
-        unsafe { (*s).cube_elems.as_ptr() }
-    }
+    if s.is_null() { ptr::null() } else { unsafe { (*s).cube_elems.as_ptr() } }
 }
 pub(crate) unsafe fn sift_preagg_stream_member_rows(s: *const CPreaggStream) -> u64 {
-    if s.is_null() {
-        0
-    } else {
-        unsafe { (*s).member_rows }
-    }
+    if s.is_null() { 0 } else { unsafe { (*s).member_rows } }
 }
 /* ---- 3. Provisional image dictionary API replacing col/f2/preagg/image.c ---- */
 unsafe extern "C" fn images_free_cb(arg: *mut c_void) {
@@ -444,8 +396,7 @@ pub(crate) unsafe fn sift_preagg_images_begin(
 ) -> *mut CPreaggImage {
     unsafe {
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
-        let cx =
-            sift_mem_allocset_create(cur_cx.cast(), c"sift preagg image dictionaries".as_ptr());
+        let cx = sift_mem_allocset_create(cur_cx.cast(), c"sift preagg image dictionaries".as_ptr());
         let images = host_alloc_array::<CPreaggImage>(1, true);
         let ncap = ncols.max(1) as usize;
         let active = host_alloc_array::<c_int>(ncap, false);
@@ -463,18 +414,10 @@ pub(crate) unsafe fn sift_preagg_images_begin(
             *dicts.add(c) = images_ref.provisional.add(c);
         }
         pg_global::result(|| {
-            sift_rs_preagg_images_new(
-                ncols,
-                opt_slice(active, nactive.max(0) as usize),
-                &raw mut images_ref.rs,
-            )
+            sift_rs_preagg_images_new(ncols, opt_slice(active, nactive.max(0) as usize), &raw mut images_ref.rs)
         });
         sift_host_free(active);
-        (*images).reset_cb = PgMcxtCallback {
-            func: Some(images_free_cb),
-            arg: images.cast(),
-            next: ptr::null_mut(),
-        };
+        (*images).reset_cb = PgMcxtCallback { func: Some(images_free_cb), arg: images.cast(), next: ptr::null_mut() };
         register_reset_callback(cx.cast(), &raw mut (*images).reset_cb);
         images
     }
@@ -516,13 +459,7 @@ pub(crate) unsafe fn sift_preagg_image_add_dict(
         let src = &*src;
         for i in 0..src.n {
             let mut code = 0u32;
-            if !sift_preagg_image_intern(
-                images,
-                leaf,
-                *src.p.add(i as usize),
-                *src.len.add(i as usize),
-                &mut code,
-            ) {
+            if !sift_preagg_image_intern(images, leaf, *src.p.add(i as usize), *src.len.add(i as usize), &mut code) {
                 return false;
             }
             if !remap_out.is_null() {
@@ -542,21 +479,11 @@ pub(crate) unsafe fn sift_preagg_image_codes(
     dict: *const SiftDictEnc,
 ) -> bool {
     unsafe {
-        let codes =
-            host_alloc_bytes((nrows.max(1) as usize) * size_of::<u32>(), true).cast::<u32>();
+        let codes = host_alloc_bytes((nrows.max(1) as usize) * size_of::<u32>(), true).cast::<u32>();
         let mut ok = false;
-        let _mcxt =
-            (!images.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch((*images).cx));
-        let rs = if !images.is_null() {
-            (*images).rs
-        } else {
-            ptr::null_mut()
-        };
-        let prov = if !images.is_null() {
-            (*images).provisional.add(leaf as usize)
-        } else {
-            ptr::null_mut()
-        };
+        let _mcxt = (!images.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch((*images).cx));
+        let rs = if !images.is_null() { (*images).rs } else { ptr::null_mut() };
+        let prov = if !images.is_null() { (*images).provisional.add(leaf as usize) } else { ptr::null_mut() };
         pg_global::result(|| {
             sift_rs_preagg_image_codes(
                 rs.cast(),
@@ -591,14 +518,7 @@ pub(crate) unsafe fn sift_preagg_images_finish(
                 sift_stat_add(SIFT_STAT_PREAGG_DICT_SORT_VALUES, i64::from(prov_n));
             }
             let mut ok = false;
-            pg_global::result(|| {
-                sift_rs_preagg_image_finish_leaf(
-                    images.rs.cast(),
-                    c,
-                    dicts.add(c as usize),
-                    &mut ok,
-                )
-            });
+            pg_global::result(|| sift_rs_preagg_image_finish_leaf(images.rs.cast(), c, dicts.add(c as usize), &mut ok));
             if !ok {
                 return false;
             }
@@ -607,11 +527,7 @@ pub(crate) unsafe fn sift_preagg_images_finish(
         true
     }
 }
-pub(crate) unsafe fn sift_preagg_remap_prior_image_key(
-    arg: *mut c_void,
-    leaf: c_int,
-    key: *mut i64,
-) -> bool {
+pub(crate) unsafe fn sift_preagg_remap_prior_image_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
     unsafe {
         let ctx = &*arg.cast::<CPreaggPriorImageRemap>();
         if leaf < 0 || leaf >= ctx.ncols || !bms_is_member(leaf, ctx.local.cast()) {

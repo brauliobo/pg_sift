@@ -1,76 +1,58 @@
 //! Unit tests for safe Rust engines in `sift-f2-agg`.
 
 use sift_f2_agg::scope::exec::{
-    BOUND_EMPTY, BOUND_FALLBACK, BOUND_OK, BT_GREATER, BT_LESS, BT_LESS_EQUAL, FoldCellsArgs,
-    GRAIN_MONTH, GRAIN_QUARTER, GRAIN_YEAR, LcAggDescC, LcCellC, LcFilterDescC, ListCubeExecTable,
-    SLC_FLT_EQ, SLC_FLT_IS_NULL, TopRowC, bin_band_agg_mask, bin_band_rows, bucket_end,
-    bucket_start, eval_date_col_bound, eval_inf_bound, eval_tz_to_ts_dst, intersect_sorted_keys,
-    lc_bucket_of, lc_dict_find, quarter_end, quarter_of_month, sort_dedup_i64, subset_sorted_i64,
-    topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows, week_day,
+    BOUND_EMPTY, BOUND_FALLBACK, BOUND_OK, BT_GREATER, BT_LESS, BT_LESS_EQUAL, FoldCellsArgs, GRAIN_MONTH,
+    GRAIN_QUARTER, GRAIN_YEAR, LcAggDescC, LcCellC, LcFilterDescC, ListCubeExecTable, SLC_FLT_EQ, SLC_FLT_IS_NULL,
+    TopRowC, bin_band_agg_mask, bin_band_rows, bucket_end, bucket_start, eval_date_col_bound, eval_inf_bound,
+    eval_tz_to_ts_dst, intersect_sorted_keys, lc_bucket_of, lc_dict_find, quarter_end, quarter_of_month,
+    sort_dedup_i64, subset_sorted_i64, topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows,
+    week_day,
 };
 use sift_f2_agg::scope::window_membership::{
-    ScopeSpanC, SelectDimLevelArgs, bucket_months_range, check_int_fk_range, dist_window_split,
-    map_dim_dist_days, map_dim_dist_months, merge_minmax, select_dim_level, sort_dedup_i32,
-    union_window_spans, whole_month_range, window_to_span,
+    ScopeSpanC, SelectDimLevelArgs, bucket_months_range, check_int_fk_range, dist_window_split, map_dim_dist_days,
+    map_dim_dist_months, merge_minmax, select_dim_level, sort_dedup_i32, union_window_spans, whole_month_range,
+    window_to_span,
 };
 use sift_f2_agg::two_scope::{
-    COL_CMP_EQ, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, ScopeMonthWindowC, USECS_PER_DAY,
-    intersect_day_spans, merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans,
-    window_from_days,
+    COL_CMP_EQ, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, ScopeMonthWindowC, USECS_PER_DAY, intersect_day_spans,
+    merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans, window_from_days,
 };
 use sift_f2_agg::unnest::exec::{
-    SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, XTestEngine,
-    XTestExecPlan, XTestPart, active_elem_range, coalesce_active_spans,
-    coalesce_active_spans_based, complement_chunk_bits, count_active_bits, drop_failed_mask,
-    find_map_dict_code, mask_and_any, merge_heap_mask, or_jnull_chunk, split_heap_mask,
-    two_stream_date_bounds, two_stream_trunc_unit_supported, unnest_any_parents,
-    unnest_any_parents_pair_based,
+    SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, XTestEngine, XTestExecPlan, XTestPart,
+    active_elem_range, coalesce_active_spans, coalesce_active_spans_based, complement_chunk_bits, count_active_bits,
+    drop_failed_mask, find_map_dict_code, mask_and_any, merge_heap_mask, or_jnull_chunk, split_heap_mask,
+    two_stream_date_bounds, two_stream_trunc_unit_supported, unnest_any_parents, unnest_any_parents_pair_based,
 };
 use sift_f2_agg::unnest::two_stream_exec::{
-    BOOLOID, DATEOID, DictResolveTodoArgs, INT4OID, INT8OID, build_rollup_dag, dict_resolve_todo,
-    dict_scatter_keep, fill_dense_mask, gather_dict_fixed, is_outer_fixed_type, is_outer_int_type,
-    par_arm_cap, spine_ht_insert, spine_ht_probe,
+    BOOLOID, DATEOID, DictResolveTodoArgs, INT4OID, INT8OID, build_rollup_dag, dict_resolve_todo, dict_scatter_keep,
+    fill_dense_mask, gather_dict_fixed, is_outer_fixed_type, is_outer_int_type, par_arm_cap, spine_ht_insert,
+    spine_ht_probe,
 };
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_RDIMS_CAP};
 use sift_vec::VEC_WORDS;
 
 #[test]
 fn two_scope_day_spans_and_windows() {
-    let mut sp = [
-        DaySpan { lo: 10, hi: 20 },
-        DaySpan { lo: 5, hi: 9 },
-        DaySpan { lo: 25, hi: 22 },
-        DaySpan { lo: 30, hi: 35 },
-    ];
+    let mut sp =
+        [DaySpan { lo: 10, hi: 20 }, DaySpan { lo: 5, hi: 9 }, DaySpan { lo: 25, hi: 22 }, DaySpan { lo: 30, hi: 35 }];
     let n = merge_day_spans(&mut sp);
     assert_eq!(n, 2);
     assert_eq!(sp[0], DaySpan { lo: 5, hi: 20 });
     assert_eq!(sp[1], DaySpan { lo: 30, hi: 35 });
 
-    let isect =
-        intersect_day_spans(&sp[..n], &[DaySpan { lo: 15, hi: 32 }], 16).expect("intersect");
-    assert_eq!(
-        isect,
-        vec![DaySpan { lo: 15, hi: 20 }, DaySpan { lo: 30, hi: 32 }]
-    );
+    let isect = intersect_day_spans(&sp[..n], &[DaySpan { lo: 15, hi: 32 }], 16).expect("intersect");
+    assert_eq!(isect, vec![DaySpan { lo: 15, hi: 20 }, DaySpan { lo: 30, hi: 32 }]);
 
-    let parsed =
-        parse_date_pred_spans(COL_CMP_IN, &[10, 12, 11], i64::MIN, i64::MAX, 16).expect("parse IN");
+    let parsed = parse_date_pred_spans(COL_CMP_IN, &[10, 12, 11], i64::MIN, i64::MAX, 16).expect("parse IN");
     assert_eq!(parsed, vec![DaySpan { lo: 10, hi: 12 }]);
     assert!(parse_date_pred_spans(COL_CMP_EQ, &[i64::MIN], i64::MIN, i64::MAX, 16).is_none());
 
     let w = window_from_days(DaySpan { lo: 0, hi: 30 }, USECS_PER_DAY);
     assert!(w.ranged && !w.empty && w.has_lo && !w.hi_max);
     assert_eq!((w.first, w.last), (0, 0));
+    assert_eq!(month_bounds_for_ent_month(&[DaySpan { lo: 0, hi: 30 }]), Some((0, 0)));
     assert_eq!(
-        month_bounds_for_ent_month(&[DaySpan { lo: 0, hi: 30 }]),
-        Some((0, 0))
-    );
-    assert_eq!(
-        month_bounds_for_ent_month(&[DaySpan {
-            lo: i64::MIN,
-            hi: i64::MAX
-        }]),
+        month_bounds_for_ent_month(&[DaySpan { lo: i64::MIN, hi: i64::MAX }]),
         Some((SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_NO_MONTH))
     );
 }
@@ -100,18 +82,9 @@ fn scope_core_and_ext_engines() {
     assert_eq!(bucket_end(GRAIN_QUARTER, 0), quarter_end(0));
     assert_eq!(week_day(0), -5);
     assert_eq!(eval_inf_bound(true, false, BT_LESS, false).0, BOUND_EMPTY);
-    assert_eq!(
-        eval_inf_bound(false, true, BT_LESS_EQUAL, true),
-        (BOUND_OK, i64::MAX, true)
-    );
-    assert_eq!(
-        eval_date_col_bound(true, 10, BT_GREATER),
-        (BOUND_OK, 11 * USECS_PER_DAY)
-    );
-    assert_eq!(
-        eval_tz_to_ts_dst(100, 2, 95, 0, 10, BT_GREATER, false).0,
-        BOUND_FALLBACK
-    );
+    assert_eq!(eval_inf_bound(false, true, BT_LESS_EQUAL, true), (BOUND_OK, i64::MAX, true));
+    assert_eq!(eval_date_col_bound(true, 10, BT_GREATER), (BOUND_OK, 11 * USECS_PER_DAY));
+    assert_eq!(eval_tz_to_ts_dst(100, 2, 95, 0, 10, BT_GREATER, false).0, BOUND_FALLBACK);
 
     // List cube table
     let offs = [0u32, 3, 6];
@@ -145,31 +118,10 @@ fn scope_core_and_ext_engines() {
         },
     ];
     let flts = [
-        LcFilterDescC {
-            str_idx: 0,
-            op: SLC_FLT_EQ,
-            is_where: true,
-            target_id: 1,
-        },
-        LcFilterDescC {
-            str_idx: 1,
-            op: SLC_FLT_IS_NULL,
-            is_where: false,
-            target_id: -1,
-        },
+        LcFilterDescC { str_idx: 0, op: SLC_FLT_EQ, is_where: true, target_id: 1 },
+        LcFilterDescC { str_idx: 1, op: SLC_FLT_IS_NULL, is_where: false, target_id: -1 },
     ];
-    let aggs = [
-        LcAggDescC {
-            kind: 0,
-            attno: 0,
-            fclause: 0,
-        },
-        LcAggDescC {
-            kind: 2,
-            attno: 0,
-            fclause: 2,
-        },
-    ];
+    let aggs = [LcAggDescC { kind: 0, attno: 0, fclause: 0 }, LcAggDescC { kind: 2, attno: 0, fclause: 2 }];
     lc.fold_cells(FoldCellsArgs {
         scope_key: 42,
         cells: &cells,
@@ -191,53 +143,18 @@ fn scope_core_and_ext_engines() {
 
     // Top-N k-way merge with dedup
     let mut s0 = [
-        TopRowC {
-            time: 10,
-            tie: 1,
-            key: 1,
-            seq: 0,
-            ring_gidx: 1,
-            ring_row_ord: 2,
-            ..TopRowC::default()
-        },
-        TopRowC {
-            time: 30,
-            tie: 2,
-            key: 1,
-            seq: 1,
-            ring_gidx: 1,
-            ring_row_ord: 5,
-            ..TopRowC::default()
-        },
+        TopRowC { time: 10, tie: 1, key: 1, seq: 0, ring_gidx: 1, ring_row_ord: 2, ..TopRowC::default() },
+        TopRowC { time: 30, tie: 2, key: 1, seq: 1, ring_gidx: 1, ring_row_ord: 5, ..TopRowC::default() },
     ];
     let mut s1 = [
-        TopRowC {
-            time: 30,
-            tie: 2,
-            key: 2,
-            seq: 0,
-            ring_gidx: 1,
-            ring_row_ord: 5,
-            ..TopRowC::default()
-        },
-        TopRowC {
-            time: 20,
-            tie: 0,
-            key: 2,
-            seq: 1,
-            ring_gidx: 2,
-            ring_row_ord: 1,
-            ..TopRowC::default()
-        },
+        TopRowC { time: 30, tie: 2, key: 2, seq: 0, ring_gidx: 1, ring_row_ord: 5, ..TopRowC::default() },
+        TopRowC { time: 20, tie: 0, key: 2, seq: 1, ring_gidx: 2, ring_row_ord: 1, ..TopRowC::default() },
     ];
     topn_sort_rows(&mut s0, false);
     topn_sort_rows(&mut s1, false);
     let merged = topn_merge_kway(&[&s0, &s1], 3, false, true);
     assert_eq!(merged.len(), 3);
-    assert_eq!(
-        merged.iter().map(|r| r.time).collect::<Vec<_>>(),
-        vec![30, 20, 10]
-    );
+    assert_eq!(merged.iter().map(|r| r.time).collect::<Vec<_>>(), vec![30, 20, 10]);
 
     // Scope ext
     assert_eq!(bucket_months_range(GRAIN_YEAR, 2025), Some((300, 311)));
@@ -247,10 +164,7 @@ fn scope_core_and_ext_engines() {
     assert!(whole_month_range(&w_all));
     let dp = dist_window_split(true, Some(&w_all), GRAIN_QUARTER, 1).expect("split");
     assert!(dp.has_whole && dp.whole_lo == 3 && dp.whole_hi == 5 && dp.nedges == 0);
-    assert_eq!(
-        map_dim_dist_months(true, Some(&w_all), GRAIN_MONTH, 7),
-        Some((7, 7))
-    );
+    assert_eq!(map_dim_dist_months(true, Some(&w_all), GRAIN_MONTH, 7), Some((7, 7)));
     assert_eq!(map_dim_dist_days(true, None, GRAIN_MONTH, 0), Some((0, 30)));
     let mut mn = 10i64;
     let mut mx = 10i64;
@@ -301,10 +215,7 @@ fn unnest_xtest_bitmasks_and_two_stream() {
     assert!(two_stream_trunc_unit_supported(b"Month"));
     assert!(!two_stream_trunc_unit_supported(b"century"));
     assert_eq!(find_map_dict_code(&[5, 7, 9], &[0b111], 0, 3, 7), (true, 1));
-    assert_eq!(
-        active_elem_range(&[0b101], None, &[0, 3, 5, 9], 3),
-        Some((0, 9))
-    );
+    assert_eq!(active_elem_range(&[0b101], None, &[0, 3, 5, 9], 3), Some((0, 9)));
 
     // XTestConj dict & i64 + unnest_any
     let mut cj = XTestConj {
@@ -347,15 +258,7 @@ fn unnest_xtest_bitmasks_and_two_stream() {
     assert_eq!(spans, vec![(0, 70)]);
     let mut yes = [0u64; VEC_WORDS];
     let mut known = [0u64; VEC_WORDS];
-    unnest_any_parents(
-        &[0, 2, 4],
-        2,
-        &[0b1000],
-        &[0b11],
-        None,
-        &mut yes,
-        &mut known,
-    );
+    unnest_any_parents(&[0, 2, 4], 2, &[0b1000], &[0b11], None, &mut yes, &mut known);
     assert_eq!((yes[0], known[0]), (0b10, 0b11));
 
     // Two-stream spine, rollup DAG, dict scatter & gather
@@ -366,14 +269,8 @@ fn unnest_xtest_bitmasks_and_two_stream() {
     let jval = [0b11u32, 0b11];
     spine_ht_insert(&mut ht, 15, &jkeys[0..2], jval[0], 0);
     spine_ht_insert(&mut ht, 15, &jkeys[2..4], jval[1], 1);
-    assert_eq!(
-        spine_ht_probe(&ht, 15, &jkeys, &jval, 2, &[30, 40], 0b11),
-        1
-    );
-    assert_eq!(
-        spine_ht_probe(&ht, 15, &jkeys, &jval, 2, &[99, 40], 0b11),
-        -1
-    );
+    assert_eq!(spine_ht_probe(&ht, 15, &jkeys, &jval, 2, &[30, 40], 0b11), 1);
+    assert_eq!(spine_ht_probe(&ht, 15, &jkeys, &jval, 2, &[99, 40], 0b11), -1);
 
     let dag = build_rollup_dag(&[0b111, 0b011, 0b001], &[0, 0, 0]);
     assert_eq!(dag.nroots, 1);
@@ -405,14 +302,7 @@ fn unnest_xtest_bitmasks_and_two_stream() {
 
     let mut out_data = [0u8; 16];
     let mut out_v = [0u64; VEC_WORDS];
-    let av = gather_dict_fixed(
-        &[1, 0, 0, 0, 9, 0, 0, 0],
-        Some(&[0b11]),
-        &[1, 0],
-        4,
-        &mut out_data,
-        &mut out_v,
-    );
+    let av = gather_dict_fixed(&[1, 0, 0, 0, 9, 0, 0, 0], Some(&[0b11]), &[1, 0], 4, &mut out_data, &mut out_v);
     assert!(av && out_data[0] == 9 && out_data[4] == 1);
     let mut dm = [0u64; VEC_WORDS];
     fill_dense_mask(&mut dm, 5);
@@ -422,19 +312,18 @@ fn unnest_xtest_bitmasks_and_two_stream() {
 
 #[test]
 fn xtest_dedup_and_complement_pair_nulls() {
-    let make_conj =
-        |vcol: usize, kcol: Option<usize>, op: i32, text: Option<&[u8]>, ival: i64| XTestConj {
-            vcol,
-            kcol,
-            op: op as u32,
-            is_text: text.is_some(),
-            str_val: text.map_or_else(Vec::new, |s| s.to_vec()),
-            i64_val: ival,
-            dict_gen: 0,
-            nmatch: 0,
-            match_code: 0,
-            lut: Vec::new(),
-        };
+    let make_conj = |vcol: usize, kcol: Option<usize>, op: i32, text: Option<&[u8]>, ival: i64| XTestConj {
+        vcol,
+        kcol,
+        op: op as u32,
+        is_text: text.is_some(),
+        str_val: text.map_or_else(Vec::new, |s| s.to_vec()),
+        i64_val: ival,
+        dict_gen: 0,
+        nmatch: 0,
+        match_code: 0,
+        lut: Vec::new(),
+    };
 
     let mut eng = XTestEngine::new(6);
     let specs = [
@@ -486,12 +375,8 @@ fn xtest_dedup_and_complement_pair_nulls() {
     coalesce_active_spans_based(&offsets, 64, 6, 5, &held, Some(&doc_valid), &mut spans);
     assert_eq!(spans, vec![(0, 5)]);
 
-    let (mut yes_eq, mut yes_ne, mut known_eq, mut known_ne) = (
-        [0u64; VEC_WORDS],
-        [0u64; VEC_WORDS],
-        [0u64; VEC_WORDS],
-        [0u64; VEC_WORDS],
-    );
+    let (mut yes_eq, mut yes_ne, mut known_eq, mut known_ne) =
+        ([0u64; VEC_WORDS], [0u64; VEC_WORDS], [0u64; VEC_WORDS], [0u64; VEC_WORDS]);
     unnest_any_parents_pair_based(
         &offsets,
         64,

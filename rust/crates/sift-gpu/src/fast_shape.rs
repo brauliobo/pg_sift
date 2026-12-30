@@ -2,10 +2,10 @@
 //! packing (`#![forbid(unsafe_code)]`).
 
 use crate::vk_consts::{
-    FAST_PRED_MAX, FastShape, SIFT_VK_ACT_ACT_NOTFALSE, SIFT_VK_ACT_CAST, SIFT_VK_ACT_CMP,
-    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_LOAD_CONST, SIFT_VK_ACT_MASK_AND, SIFT_VK_AK_COUNT_STAR,
-    SIFT_VK_CMP_GE, SIFT_VK_CMP_GT, SIFT_VK_CMP_LE, SIFT_VK_CMP_LT, SIFT_VK_DENSE, SIFT_VK_HASH,
-    SIFT_VK_NONE8, SIFT_VK_T_F64, SIFT_VK_T_I32, SIFT_VK_T_I64, SIFT_VK_UNGROUPED, SiftVkAgg,
+    FAST_PRED_MAX, FastShape, SIFT_VK_ACT_ACT_NOTFALSE, SIFT_VK_ACT_CAST, SIFT_VK_ACT_CMP, SIFT_VK_ACT_LOAD_COL,
+    SIFT_VK_ACT_LOAD_CONST, SIFT_VK_ACT_MASK_AND, SIFT_VK_AK_COUNT_STAR, SIFT_VK_CMP_GE, SIFT_VK_CMP_GT,
+    SIFT_VK_CMP_LE, SIFT_VK_CMP_LT, SIFT_VK_DENSE, SIFT_VK_HASH, SIFT_VK_NONE8, SIFT_VK_T_F64, SIFT_VK_T_I32,
+    SIFT_VK_T_I64, SIFT_VK_UNGROUPED, SiftVkAgg,
 };
 use crate::vk_types::{SIFT_VK_ACT_WORDS, SIFT_VK_MAXKEYS};
 
@@ -137,11 +137,7 @@ fn cmp_column_const(an: &mut Analysis, op: &[u32], ty: u32, fl: u32, a: usize, b
     let idx = an.npred;
     an.pred_col[idx] = an.reg_col[col];
     an.pred_f64[idx] = an.reg_f64[col];
-    an.pred_op[idx] = if swap {
-        reverse_cmp(op[3])
-    } else {
-        op[3] as u8
-    };
+    an.pred_op[idx] = if swap { reverse_cmp(op[3]) } else { op[3] as u8 };
     an.pred_imm[idx] = imm;
     true
 }
@@ -153,8 +149,7 @@ fn cast_reg(an: &mut Analysis, reg: usize, from: u32, to: u32) -> bool {
     if from == SIFT_VK_T_I32 && to == SIFT_VK_T_I64 {
         return true;
     }
-    if (from == SIFT_VK_T_I32 || from == SIFT_VK_T_I64) && to == SIFT_VK_T_F64 && an.reg_const[reg]
-    {
+    if (from == SIFT_VK_T_I32 || from == SIFT_VK_T_I64) && to == SIFT_VK_T_F64 && an.reg_const[reg] {
         let d = (an.reg_imm[reg] as i64) as f64;
         an.reg_imm[reg] = d.to_bits();
         return true;
@@ -197,10 +192,7 @@ fn analyze_program(job: &FastJobView<'_>) -> Option<Analysis> {
                 }
             }
             SIFT_VK_ACT_CMP => {
-                if op[3] > SIFT_VK_CMP_GE
-                    || an.npred >= FAST_PRED_MAX
-                    || !cmp_column_const(&mut an, op, ty, fl, a, b)
-                {
+                if op[3] > SIFT_VK_CMP_GE || an.npred >= FAST_PRED_MAX || !cmp_column_const(&mut an, op, ty, fl, a, b) {
                     return None;
                 }
                 an.slot_set[dst] = true;
@@ -209,13 +201,7 @@ fn analyze_program(job: &FastJobView<'_>) -> Option<Analysis> {
                 an.npred += 1;
             }
             SIFT_VK_ACT_MASK_AND => {
-                if a >= 16
-                    || b >= 16
-                    || !an.slot_set[a]
-                    || !an.slot_set[b]
-                    || an.act_only[a]
-                    || an.act_only[b]
-                {
+                if a >= 16 || b >= 16 || !an.slot_set[a] || !an.slot_set[b] || an.act_only[a] || an.act_only[b] {
                     return None;
                 }
                 an.leaves[dst] = an.leaves[a] | an.leaves[b];
@@ -316,19 +302,13 @@ pub fn analyze_fast_shape(
         }
         pack(&mut out.sc[SC_AKIND], a as u32, u32::from(ag.kind));
         pack(&mut out.sc[SC_ACOL], a as u32, u);
-        if ag.kind == SIFT_VK_AK_COUNT_STAR
-            || col_has_no_nulls(an.reg_col[usize::from(ag.vreg)] as usize)
-        {
+        if ag.kind == SIFT_VK_AK_COUNT_STAR || col_has_no_nulls(an.reg_col[usize::from(ag.vreg)] as usize) {
             out.cnt_rows |= 1u32 << a;
         }
     }
     for k in 0..j.nkeys as usize {
         let kr = usize::from(j.key_reg[k]);
-        let u = if an.reg_loaded(kr) {
-            an.use_reg(kr)
-        } else {
-            -1
-        };
+        let u = if an.reg_loaded(kr) { an.use_reg(kr) } else { -1 };
         if u < 0 {
             return false;
         }
@@ -344,10 +324,7 @@ pub fn analyze_fast_shape(
     out.sc[SC_NU] = an.nu as u32;
     out.sc[SC_NAGG] = j.naggs;
     out.sc[SC_NKEYS] = j.nkeys;
-    out.sc[SC_WORDS] = if j.mode == SIFT_VK_DENSE {
-        dense_words(j.nkeys, j.naggs, j.dense_span, shared_bytes)
-    } else {
-        0
-    };
+    out.sc[SC_WORDS] =
+        if j.mode == SIFT_VK_DENSE { dense_words(j.nkeys, j.naggs, j.dense_span, shared_bytes) } else { 0 };
     j.mode != SIFT_VK_DENSE || out.sc[SC_WORDS] != 0
 }

@@ -1,32 +1,26 @@
 pub use crate::pg::externs::{
-    BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset,
-    bms_is_member, get_func_name, get_hash_memory_limit, index_close, table_close, work_mem,
+    BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset, bms_is_member,
+    get_func_name, get_hash_memory_limit, index_close, table_close, work_mem,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::{
-    Aggref, ArrayType, CaseExpr, Const, CustomPath, ExprState, FmgrInfo, FuncExpr,
-    IndexFetchTableData, IndexPath, IndexRuntimeKeyInfo, LimitPath, MinimalTupleData, NullTest,
-    OpExpr, ParallelContext, Param, ParamListInfoData, Path, PwtScopeUsage, Query, RestrictInfo,
-    ScalarArrayOpExpr, ScanKeyData, SiftAggRelSource, SiftParMemBudget, SiftRsScanState,
-    SortGroupClause, TargetEntry, Var, WindowClause, WindowFunc, WindowFuncRunCondition,
+    Aggref, ArrayType, CaseExpr, Const, CustomPath, ExprState, FmgrInfo, FuncExpr, IndexFetchTableData, IndexPath,
+    IndexRuntimeKeyInfo, LimitPath, MinimalTupleData, NullTest, OpExpr, ParallelContext, Param, ParamListInfoData,
+    Path, PwtScopeUsage, Query, RestrictInfo, ScalarArrayOpExpr, ScanKeyData, SiftAggRelSource, SiftParMemBudget,
+    SiftRsScanState, SortGroupClause, TargetEntry, Var, WindowClause, WindowFunc, WindowFuncRunCondition,
 };
-use sift_abi::{
-    HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus,
-};
+use sift_abi::{HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::server::{
-    AllocSetContextCreateInternal, BufFileReadExact, BufFileSeek, BufFileWrite, ChangeVarNodes,
-    CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool,
-    ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FileSetDeleteAll,
-    FileSetInit, FreeExprContext, MakeSingleTupleTableSlot, MemoryContextAlloc,
-    MemoryContextAllocAligned, MemoryContextAllocZero, TupleDescInitEntry, add_path,
-    bms_add_member, contain_subplans, contain_volatile_functions, copyObjectImpl,
-    cstring_to_text_with_len, equal, estimate_num_groups, exprCollation, exprType, fmgr_info,
-    get_commutator, get_func_namespace, get_sortgroupclause_expr, get_typlenbyval, index_open,
-    lappend, lappend_int, list_concat, list_concat_copy, list_copy, list_copy_head, list_member,
-    makeConst, makeFuncExpr, pull_var_clause, relation_open, shm_mq_attach, shm_mq_create,
-    shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, table_open,
-    table_slot_create,
+    AllocSetContextCreateInternal, BufFileReadExact, BufFileSeek, BufFileWrite, ChangeVarNodes, CreateExprContext,
+    CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool, ExplainPropertyInteger,
+    ExplainPropertyList, ExplainPropertyText, FileSetDeleteAll, FileSetInit, FreeExprContext, MakeSingleTupleTableSlot,
+    MemoryContextAlloc, MemoryContextAllocAligned, MemoryContextAllocZero, TupleDescInitEntry, add_path,
+    bms_add_member, contain_subplans, contain_volatile_functions, copyObjectImpl, cstring_to_text_with_len, equal,
+    estimate_num_groups, exprCollation, exprType, fmgr_info, get_commutator, get_func_namespace,
+    get_sortgroupclause_expr, get_typlenbyval, index_open, lappend, lappend_int, list_concat, list_concat_copy,
+    list_copy, list_copy_head, list_member, makeConst, makeFuncExpr, pull_var_clause, relation_open, shm_mq_attach,
+    shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
 };
 pub use sift_pg_base::pg::server::{GetMemoryChunkSpace, WaitForParallelWorkersToAttach};
 unsafe extern "C" {
@@ -52,11 +46,7 @@ unsafe extern "C" {
     pub static sift_test_phase_gate: c_int;
     #[cfg(feature = "testing")]
     pub static mut sift_exec_dict_stats: crate::abi::par::CSiftExecDictStats;
-    pub fn DirectFunctionCall1Coll(
-        func: unsafe extern "C" fn(*mut HostCallInfo) -> u64,
-        coll: u32,
-        a: u64,
-    ) -> u64;
+    pub fn DirectFunctionCall1Coll(func: unsafe extern "C" fn(*mut HostCallInfo) -> u64, coll: u32, a: u64) -> u64;
     pub fn DirectFunctionCall2Coll(
         func: unsafe extern "C" fn(*mut HostCallInfo) -> u64,
         coll: u32,
@@ -240,9 +230,7 @@ unsafe extern "C" {
     pub static sift_gpu_device: *const c_char;
     pub static sift_gpu_mode: c_int;
 }
-pub(crate) fn ordering_op_properties(
-    opno: u32,
-) -> Result<Option<(u32, u32, c_int)>, sift_host::SiftError> {
+pub(crate) fn ordering_op_properties(opno: u32) -> Result<Option<(u32, u32, c_int)>, sift_host::SiftError> {
     let (mut family, mut input) = (0, 0);
     let mut strategy: c_int = 0;
     let found = unsafe {
@@ -261,10 +249,6 @@ pub unsafe fn string_to_node_try(s: *const c_char) -> Result<*mut PgNode, sift_h
     unsafe { super::pg_leaves::c_try(|| stringToNode(s)) }
 }
 #[inline]
-pub unsafe fn datum_copy_try(
-    val: u64,
-    byval: bool,
-    len: c_int,
-) -> Result<u64, sift_host::SiftError> {
+pub unsafe fn datum_copy_try(val: u64, byval: bool, len: c_int) -> Result<u64, sift_host::SiftError> {
     unsafe { super::pg_leaves::c_try(|| datumCopy(val, byval, len)) }
 }

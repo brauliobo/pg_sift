@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::{
-    SIFT_BOUND_BYTES, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_TTL_EXPIRED,
-    SIFT_TTL_PARTIAL, SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
+    SIFT_BOUND_BYTES, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL,
+    SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
 };
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::compact::runner::f2cv_op;
@@ -12,13 +12,13 @@ use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_f2_compact::drop::drop_cutoff_units;
 use sift_f2_compact::hybrid::{HybClassItem, hyb_class_close};
 use sift_f2_compact::tiered::{
-    SIFT_COMPACT_FANOUT, SIFT_COMPACT_L0_BYTES, SIFT_COMPACT_L0_FANOUT, SIFT_COMPACT_L0_MAX,
-    SIFT_COMPACT_L0_SHARE, SIFT_COMPACT_L1_MAX, SIFT_COMPACT_SMALL_MIN, dead_due,
+    SIFT_COMPACT_FANOUT, SIFT_COMPACT_L0_BYTES, SIFT_COMPACT_L0_FANOUT, SIFT_COMPACT_L0_MAX, SIFT_COMPACT_L0_SHARE,
+    SIFT_COMPACT_L1_MAX, SIFT_COMPACT_SMALL_MIN, dead_due,
 };
 use sift_f2_fsm::FsmStats;
 use sift_f2_manifest::wire::{
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_HOT_ACTIVE, SIFT_PARTENTRY_L1_HIGH_MASK,
-    SIFT_PARTENTRY_L1_SUMMARY, SIFT_PARTENTRY_SMALL_L1_MASK, SIFT_PARTENTRY_SMALL_L1_SHIFT,
+    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_HOT_ACTIVE, SIFT_PARTENTRY_L1_HIGH_MASK, SIFT_PARTENTRY_L1_SUMMARY,
+    SIFT_PARTENTRY_SMALL_L1_MASK, SIFT_PARTENTRY_SMALL_L1_SHIFT,
 };
 use sift_f2_wire::tags::SIFT_PART_FLAG_TIME_COLD;
 /// C-ABI mirror of `SiftDropResult` in `src/col/f2/ffi.h` (32 bytes).
@@ -66,11 +66,7 @@ pub unsafe fn sift_drop_time_dirty(anchor: *const SiftColDeltaAnchor, slot: c_in
     let Some(ar) = (unsafe { anchor.as_ref() }) else {
         return false;
     };
-    let mask = if slot == 0 {
-        SIFT_CDLA_DIRTY_TIME0
-    } else {
-        SIFT_CDLA_DIRTY_TIME1
-    };
+    let mask = if slot == 0 { SIFT_CDLA_DIRTY_TIME0 } else { SIFT_CDLA_DIRTY_TIME1 };
     (ar.flags & mask) != 0
 }
 pub(crate) unsafe fn sift_drop_plan(
@@ -83,22 +79,13 @@ pub(crate) unsafe fn sift_drop_plan(
     tally: &mut SiftDropResult,
 ) -> *mut SiftTtlPlan {
     unsafe {
-        let plan = sift_ttl_plan(
-            parts.cast(),
-            np,
-            slot,
-            if time_dirty { i64::MIN } else { cutoff },
-            horizon,
-        )
-        .cast::<SiftTtlPlan>();
+        let plan = sift_ttl_plan(parts.cast(), np, slot, if time_dirty { i64::MIN } else { cutoff }, horizon)
+            .cast::<SiftTtlPlan>();
         if plan.is_null() || np <= 0 || parts.is_null() {
             return plan;
         }
-        let (plan_r, tally_r, parts_s) = (
-            &*plan,
-            &mut *tally,
-            sift_pg_base::guard::opt_slice(parts, np.max(0) as usize),
-        );
+        let (plan_r, tally_r, parts_s) =
+            (&*plan, &mut *tally, sift_pg_base::guard::opt_slice(parts, np.max(0) as usize));
         let drop_gens = if plan_r.ndrop > 0 && !plan_r.drop_gens.is_null() {
             sift_pg_base::guard::opt_slice(plan_r.drop_gens, plan_r.ndrop.max(0) as usize)
         } else {
@@ -199,29 +186,20 @@ pub unsafe fn sift_compact_merge_begin(
     unsafe {
         let cnt = n.max(0) as usize;
         let alloc_n = cnt.max(1);
-        let m = host_alloc_bytes(core::mem::size_of::<SiftCompactMerge>(), false)
-            .cast::<SiftCompactMerge>();
-        let bound =
-            host_alloc_bytes(alloc_n * SIFT_BOUND_BYTES, false).cast::<[u8; SIFT_BOUND_BYTES]>();
+        let m = host_alloc_bytes(core::mem::size_of::<SiftCompactMerge>(), false).cast::<SiftCompactMerge>();
+        let bound = host_alloc_bytes(alloc_n * SIFT_BOUND_BYTES, false).cast::<[u8; SIFT_BOUND_BYTES]>();
         let done = host_alloc_bytes(alloc_n, true).cast::<bool>();
         if m.is_null() || bound.is_null() || done.is_null() {
             return ptr::null_mut();
         }
         if cnt > 0 && !at.is_null() {
-            let (at_s, bound_s) = (
-                sift_pg_base::guard::opt_slice(at, cnt),
-                sift_pg_base::guard::opt_slice_mut(bound, cnt),
-            );
+            let (at_s, bound_s) =
+                (sift_pg_base::guard::opt_slice(at, cnt), sift_pg_base::guard::opt_slice_mut(bound, cnt));
             for i in 0..cnt {
                 bound_s[i] = (*at_s[i]).key_lo;
             }
         }
-        *m = SiftCompactMerge {
-            n,
-            bound,
-            done,
-            sequential,
-        };
+        *m = SiftCompactMerge { n, bound, done, sequential };
         m
     }
 }
@@ -234,10 +212,8 @@ pub unsafe fn sift_compact_merge_next(m: *const SiftCompactMerge) -> c_int {
         if cnt == 0 || mr.done.is_null() || mr.bound.is_null() {
             return -1;
         }
-        let (done, bound) = (
-            sift_pg_base::guard::opt_slice(mr.done, cnt),
-            sift_pg_base::guard::opt_slice(mr.bound, cnt),
-        );
+        let (done, bound) =
+            (sift_pg_base::guard::opt_slice(mr.done, cnt), sift_pg_base::guard::opt_slice(mr.bound, cnt));
         let mut least: Option<usize> = None;
         for i in 0..cnt {
             if done[i] {
@@ -253,28 +229,16 @@ pub unsafe fn sift_compact_merge_next(m: *const SiftCompactMerge) -> c_int {
         least.map_or(-1, |l| l as i32)
     }
 }
-pub(crate) unsafe fn sift_compact_merge_read(
-    m: *mut SiftCompactMerge,
-    i: c_int,
-    rb: *const SiftRowBufKeysView,
-) {
+pub(crate) unsafe fn sift_compact_merge_read(m: *mut SiftCompactMerge, i: c_int, rb: *const SiftRowBufKeysView) {
     unsafe {
         let (Some(mr), Some(rbr)) = (m.as_mut(), rb.as_ref()) else {
             return;
         };
-        if mr.sequential
-            || i < 0
-            || i >= mr.n
-            || rbr.n <= 0
-            || rbr.keys.is_null()
-            || mr.bound.is_null()
-        {
+        if mr.sequential || i < 0 || i >= mr.n || rbr.n <= 0 || rbr.keys.is_null() || mr.bound.is_null() {
             return;
         }
-        let (b, keys) = (
-            &mut *mr.bound.add(i as usize),
-            sift_pg_base::guard::opt_slice(rbr.keys, rbr.n.max(0) as usize),
-        );
+        let (b, keys) =
+            (&mut *mr.bound.add(i as usize), sift_pg_base::guard::opt_slice(rbr.keys, rbr.n.max(0) as usize));
         for k in keys {
             if *k > *b {
                 *b = *k;
@@ -282,10 +246,7 @@ pub(crate) unsafe fn sift_compact_merge_read(
         }
     }
 }
-pub(crate) unsafe fn sift_compact_merge_under(
-    m: *const SiftCompactMerge,
-    rb: *const SiftRowBufKeysView,
-) -> bool {
+pub(crate) unsafe fn sift_compact_merge_under(m: *const SiftCompactMerge, rb: *const SiftRowBufKeysView) -> bool {
     unsafe {
         let next = sift_compact_merge_next(m);
         if next < 0 {
@@ -297,10 +258,8 @@ pub(crate) unsafe fn sift_compact_merge_under(
         if rbr.n <= 0 || rbr.keys.is_null() || mr.bound.is_null() {
             return false;
         }
-        let (b, keys) = (
-            &*mr.bound.add(next as usize),
-            sift_pg_base::guard::opt_slice(rbr.keys, rbr.n.max(0) as usize),
-        );
+        let (b, keys) =
+            (&*mr.bound.add(next as usize), sift_pg_base::guard::opt_slice(rbr.keys, rbr.n.max(0) as usize));
         keys.iter().any(|k| *k > *b)
     }
 }
@@ -313,10 +272,7 @@ pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -
             return ptr::null_mut();
         }
         if cnt > 0 && !at.is_null() {
-            let (at_s, ord) = (
-                sift_pg_base::guard::opt_slice(at, cnt),
-                sift_pg_base::guard::opt_slice_mut(out, cnt),
-            );
+            let (at_s, ord) = (sift_pg_base::guard::opt_slice(at, cnt), sift_pg_base::guard::opt_slice_mut(out, cnt));
             for (i, slot) in ord.iter_mut().enumerate() {
                 *slot = i as i32;
             }
@@ -386,17 +342,12 @@ pub unsafe fn sift_compact_group_l0(
         if gn == 0 || pn == 0 || gr.gens.is_null() || parts.is_null() {
             return true;
         }
-        let (gens, parts_s) = (
-            sift_pg_base::guard::opt_slice(gr.gens, gn),
-            sift_pg_base::guard::opt_slice(parts, pn),
-        );
+        let (gens, parts_s) = (sift_pg_base::guard::opt_slice(gr.gens, gn), sift_pg_base::guard::opt_slice(parts, pn));
         for &g in gens {
             for p in parts_s {
                 if p.part_gen == g
                     && (p.level != 0
-                        || (dead_only
-                            && !(plannable(p, 0, part_is_cold(p))
-                                && dead_due(p.ndead, p.nrows, scale))))
+                        || (dead_only && !(plannable(p, 0, part_is_cold(p)) && dead_due(p.ndead, p.nrows, scale))))
                 {
                     return false;
                 }
@@ -419,13 +370,7 @@ pub unsafe fn sift_compact_drains_l0(
     }
     unsafe { sift_compact_group_l0(parts, nparts, group, dead_only, scale) }
 }
-pub fn sift_compact_l0_due(
-    count: c_int,
-    bytes: u64,
-    settled: u64,
-    crowded: bool,
-    threshold: c_int,
-) -> bool {
+pub fn sift_compact_l0_due(count: c_int, bytes: u64, settled: u64, crowded: bool, threshold: c_int) -> bool {
     if threshold > 0 && count >= threshold {
         return true;
     }
@@ -433,9 +378,7 @@ pub fn sift_compact_l0_due(
     let l0_fanout = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as i32;
     count >= l0_max
         || bytes >= SIFT_COMPACT_L0_BYTES
-        || (threshold <= 0
-            && count >= l0_fanout
-            && bytes.saturating_mul(SIFT_COMPACT_L0_SHARE) >= settled)
+        || (threshold <= 0 && count >= l0_fanout && bytes.saturating_mul(SIFT_COMPACT_L0_SHARE) >= settled)
         || (crowded && count >= 2)
 }
 pub unsafe fn sift_compact_light_maybe(
@@ -453,16 +396,12 @@ pub unsafe fn sift_compact_light_maybe(
         } else {
             er.nparts.saturating_sub(u32::from(er.l0_count))
         };
-        let small = if summarized {
-            (er.flags & SIFT_PARTENTRY_SMALL_L1_MASK) >> SIFT_PARTENTRY_SMALL_L1_SHIFT
-        } else {
-            l1
-        };
+        let small =
+            if summarized { (er.flags & SIFT_PARTENTRY_SMALL_L1_MASK) >> SIFT_PARTENTRY_SMALL_L1_SHIFT } else { l1 };
         if er.l0_count == 0 && l1 == 0 {
             return false;
         }
-        (er.l0_count > 0
-            && sift_compact_l0_due(c_int::from(er.l0_count), er.total_bytes, 0, true, 0))
+        (er.l0_count > 0 && sift_compact_l0_due(c_int::from(er.l0_count), er.total_bytes, 0, true, 0))
             || sift_compact_l1_due(l1)
             || small >= (SIFT_COMPACT_SMALL_MIN as u32)
             || (!keep_dead && er.total_dead > 0)
@@ -475,21 +414,12 @@ pub(crate) fn sift_compact_l0_crowded_count(l0: u64, n: u32) -> bool {
     let l0_max = eff_limit(f2cv_op::sift_f2c_l0_max, SIFT_COMPACT_L0_MAX as u64);
     l0 >= (2u64 * u64::from(n)).max(l0_max)
 }
-pub unsafe fn sift_compact_l0_pressure(
-    entries: *const SiftPartitionEntry,
-    n: c_int,
-) -> SiftCompactL0Pressure {
+pub unsafe fn sift_compact_l0_pressure(entries: *const SiftPartitionEntry, n: c_int) -> SiftCompactL0Pressure {
     let cnt = n.max(0) as usize;
-    let mut p = SiftCompactL0Pressure {
-        npartitions: cnt as u32,
-        ..SiftCompactL0Pressure::default()
-    };
+    let mut p = SiftCompactL0Pressure { npartitions: cnt as u32, ..SiftCompactL0Pressure::default() };
     let part_thresh = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as u32;
-    let slice_e = if cnt == 0 || entries.is_null() {
-        &[][..]
-    } else {
-        unsafe { sift_pg_base::guard::opt_slice(entries, cnt) }
-    };
+    let slice_e =
+        if cnt == 0 || entries.is_null() { &[][..] } else { unsafe { sift_pg_base::guard::opt_slice(entries, cnt) } };
     let mut best: Option<&SiftPartitionEntry> = None;
     for e in slice_e {
         let l0 = u32::from(e.l0_count);
@@ -505,16 +435,9 @@ pub unsafe fn sift_compact_l0_pressure(
     }
     p.partition_pressured = p.max_part_l0 >= part_thresh;
     p.aggregate_crowded = sift_compact_l0_crowded_count(p.total_l0, p.npartitions);
-    p.target_part_id = if p.aggregate_crowded {
-        best.map_or(0, |b| b.part_id)
-    } else {
-        0
-    };
+    p.target_part_id = if p.aggregate_crowded { best.map_or(0, |b| b.part_id) } else { 0 };
     p
 }
-pub(crate) unsafe fn sift_compact_pressure_target(
-    entries: *const SiftPartitionEntry,
-    n: c_int,
-) -> u64 {
+pub(crate) unsafe fn sift_compact_pressure_target(entries: *const SiftPartitionEntry, n: c_int) -> u64 {
     unsafe { sift_compact_l0_pressure(entries, n) }.target_part_id
 }

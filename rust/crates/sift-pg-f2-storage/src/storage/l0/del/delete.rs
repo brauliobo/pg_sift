@@ -8,8 +8,8 @@ use crate::f2::storage::codec::p1::fmix64;
 use crate::f2::storage::common::{corrupt_err, scope_free};
 use crate::f2::storage::l0::del::pend::tid_block_bit;
 use crate::f2::storage::l0::delvec::{
-    CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
-    sift_dv_image_dead, sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
+    CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING, sift_dv_image_dead,
+    sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_int, c_void};
@@ -122,9 +122,7 @@ impl<'a> DelOrder<'a> {
         Self { recs, ord }
     }
     pub fn range(&self, lo: u64, hi: u64) -> (usize, usize) {
-        let from = self
-            .ord
-            .partition_point(|&idx| self.recs[idx as usize].tid < lo);
+        let from = self.ord.partition_point(|&idx| self.recs[idx as usize].tid < lo);
         let rest = &self.ord[from..];
         let to = from + rest.partition_point(|&idx| self.recs[idx as usize].tid <= hi);
         (from, to)
@@ -155,12 +153,7 @@ impl<'a> CandSet<'a> {
             }
             bloom |= tid_block_bit(tid);
         }
-        Self {
-            order,
-            slots,
-            mask,
-            bloom,
-        }
+        Self { order, slots, mask, bloom }
     }
     #[inline]
     pub fn range(&self, lo: u64, hi: u64) -> (usize, usize) {
@@ -172,16 +165,12 @@ impl<'a> CandSet<'a> {
         }
         let (from, to) = self.order.range(tid_min, tid_max);
         let done = unsafe { sift_pg_base::guard::opt_slice(done, self.order.recs.len()) };
-        self.order.ord[from..to]
-            .iter()
-            .any(|&idx| !done[idx as usize])
+        self.order.ord[from..to].iter().any(|&idx| !done[idx as usize])
     }
     #[inline]
     fn first_for(&self, tid: u64) -> u32 {
         let mut h = (fmix64(tid) as usize) & self.mask;
-        while self.slots[h] != 0
-            && self.order.recs[self.order.ord[(self.slots[h] - 1) as usize] as usize].tid != tid
-        {
+        while self.slots[h] != 0 && self.order.recs[self.order.ord[(self.slots[h] - 1) as usize] as usize].tid != tid {
             h = (h + 1) & self.mask;
         }
         self.slots[h]
@@ -210,13 +199,7 @@ fn locate_remapped(
             if mr.part_gen != pgen || row_dead(dead_rows, mr.granule_id, mr.row) {
                 continue;
             }
-            mk.push(CDvMark {
-                granule: mr.granule_id,
-                row: mr.row,
-                _pad: 0,
-                xmax: rec.xmax,
-                cmax: rec.cmax,
-            });
+            mk.push(CDvMark { granule: mr.granule_id, row: mr.row, _pad: 0, xmax: rec.xmax, cmax: rec.cmax });
             *marked = true;
         }
         Ok(())
@@ -237,15 +220,12 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
     sift_pg_base::ffi_catch_or!((), {
         unsafe {
             let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
-            if (!ctx.rm.is_null()
-                && sift_cd_remap_supersedes(ctx.rm, ctx.part_gen, g, row, ctx.cur_tid))
+            if (!ctx.rm.is_null() && sift_cd_remap_supersedes(ctx.rm, ctx.part_gen, g, row, ctx.cur_tid))
                 || row_dead(ctx.dead_rows, g, row)
             {
                 return;
             }
-            for &idx in ctx.o.ord[ctx.cur_ord..]
-                .iter()
-                .take_while(|&&idx| ctx.o.recs[idx as usize].tid == ctx.cur_tid)
+            for &idx in ctx.o.ord[ctx.cur_ord..].iter().take_while(|&&idx| ctx.o.recs[idx as usize].tid == ctx.cur_tid)
             {
                 let i = idx as usize;
                 if !ctx.done[i] {
@@ -276,11 +256,7 @@ fn locate_via_tid_hash(
     unsafe {
         let o = &cs.order;
         let use_range = tid_max != 0 && rm.is_null();
-        let (from, to) = if use_range {
-            o.range(tid_min, tid_max)
-        } else {
-            (0, o.ord.len())
-        };
+        let (from, to) = if use_range { o.range(tid_min, tid_max) } else { (0, o.ord.len()) };
         if use_range && from == to {
             return Ok(true);
         }
@@ -330,9 +306,7 @@ fn locate_via_tid_hash(
         }
         let mut targets: Vec<(u32, usize)> = Vec::with_capacity(range_rem);
         let mut k = from;
-        for grp in
-            o.ord[from..to].chunk_by(|&a, &b| o.recs[a as usize].tid == o.recs[b as usize].tid)
-        {
+        for grp in o.ord[from..to].chunk_by(|&a, &b| o.recs[a as usize].tid == o.recs[b as usize].tid) {
             let tid = o.recs[grp[0] as usize].tid;
             if let Some(off) = grp.iter().position(|&idx| !marks[idx as usize]) {
                 let bkt = sift_r3_del_tid_hash_bucket(tid, hdr.log2_buckets);
@@ -344,12 +318,7 @@ fn locate_via_tid_hash(
             return Ok(true);
         }
         targets.sort_unstable();
-        let mut probe = CTidHashProbe {
-            hdr,
-            granule: u32::MAX,
-            _pad: 0,
-            tids: ptr::null_mut(),
-        };
+        let mut probe = CTidHashProbe { hdr, granule: u32::MAX, _pad: 0, tids: ptr::null_mut() };
         let mut ctx = HashMatchCtx {
             part_gen: part_gen_of(part),
             o,
@@ -380,18 +349,10 @@ fn locate_via_tid_hash(
             scope_free(probe.tids);
         }
         res?;
-        sift_host::sort::sort_unstable_by(&mut ctx.hits[..], &mut |a, b| {
-            a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
-        });
+        sift_host::sort::sort_unstable_by(&mut ctx.hits[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         for (g, target, row) in ctx.hits {
             let rec = o.recs[target as usize];
-            mk.push(CDvMark {
-                granule: g,
-                row,
-                _pad: 0,
-                xmax: rec.xmax,
-                cmax: rec.cmax,
-            });
+            mk.push(CDvMark { granule: g, row, _pad: 0, xmax: rec.xmax, cmax: rec.cmax });
         }
         Ok(true)
     }
@@ -413,10 +374,7 @@ fn mark_granule(
         let o = &cs.order;
         hits.clear();
         let done = sift_pg_base::guard::opt_slice_mut(done, o.recs.len());
-        for (r, &tid) in sift_pg_base::guard::opt_slice(tids, usize::from(nrows))
-            .iter()
-            .enumerate()
-        {
+        for (r, &tid) in sift_pg_base::guard::opt_slice(tids, usize::from(nrows)).iter().enumerate() {
             let r = r as u16;
             let first = cs.first_for(tid);
             if first == 0
@@ -425,10 +383,7 @@ fn mark_granule(
             {
                 continue;
             }
-            for &idx in o.ord[(first - 1) as usize..]
-                .iter()
-                .take_while(|&&idx| o.recs[idx as usize].tid == tid)
-            {
+            for &idx in o.ord[(first - 1) as usize..].iter().take_while(|&&idx| o.recs[idx as usize].tid == tid) {
                 let i = idx as usize;
                 if !done[i] {
                     done[i] = true;
@@ -440,13 +395,7 @@ fn mark_granule(
         sift_host::sort::sort_unstable_by_key(&mut hits[..], |h| h.0);
         for &(target, row) in hits.iter() {
             let rec = o.recs[target as usize];
-            mk.push(CDvMark {
-                granule: g,
-                row,
-                _pad: 0,
-                xmax: rec.xmax,
-                cmax: rec.cmax,
-            });
+            mk.push(CDvMark { granule: g, row, _pad: 0, xmax: rec.xmax, cmax: rec.cmax });
         }
     }
 }
@@ -467,14 +416,7 @@ pub(crate) fn locate_ordered_impl(
     unsafe {
         let o = &cs.order;
         if !rm.is_null() {
-            locate_remapped(
-                part,
-                rm,
-                o.recs,
-                sift_pg_base::guard::opt_slice_mut(done, o.recs.len()),
-                mk,
-                dead_rows,
-            )?;
+            locate_remapped(part, rm, o.recs, sift_pg_base::guard::opt_slice_mut(done, o.recs.len()), mk, dead_rows)?;
         }
         if locate_via_tid_hash(
             rel,
@@ -496,8 +438,7 @@ pub(crate) fn locate_ordered_impl(
         let sec_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_del_part_read_sec_try(rel, part, SEC_TID_INDEX, &mut len, output, eb)
         })?;
-        if sec_ptr.is_null() || len != (ng as u64) * (core::mem::size_of::<CTidIndexEntry>() as u64)
-        {
+        if sec_ptr.is_null() || len != (ng as u64) * (core::mem::size_of::<CTidIndexEntry>() as u64) {
             return Err(corrupt_err("The part has no usable TID index.".to_string()));
         }
         let tix = sec_ptr.cast::<CTidIndexEntry>();
@@ -516,10 +457,7 @@ pub(crate) fn locate_ordered_impl(
             if from == to {
                 continue;
             }
-            let nrows = dir
-                .byte_add((g as usize) * 64 + 12)
-                .cast::<u16>()
-                .read_unaligned();
+            let nrows = dir.byte_add((g as usize) * 64 + 12).cast::<u16>().read_unaligned();
             let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_del_part_read_tids_try(rel, part, dir, g, output, eb)
             })?;
@@ -541,11 +479,7 @@ pub unsafe fn sift_del_locate(
     p_7: *const CDvImage,
     p_8: *const c_void,
 ) -> c_int {
-    unsafe {
-        pg_result_out(p_0, 0, |out| {
-            sift_r3_del_locate(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out)
-        })
-    }
+    unsafe { pg_result_out(p_0, 0, |out| sift_r3_del_locate(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out)) }
 }
 
 pub(crate) unsafe fn sift_r3_del_locate_with_cs(
@@ -563,17 +497,12 @@ pub(crate) unsafe fn sift_r3_del_locate_with_cs(
         let marks = sift_pg_base::guard::opt_slice(done, cs.order.recs.len());
         let remaining = if tid_max != 0 && rm.is_null() {
             let (from, to) = cs.range(tid_min, tid_max);
-            cs.order.ord[from..to]
-                .iter()
-                .filter(|&&idx| !marks[idx as usize])
-                .count()
+            cs.order.ord[from..to].iter().filter(|&&idx| !marks[idx as usize]).count()
         } else {
             marks.iter().filter(|&&marked| !marked).count()
         };
         let mut mk: Vec<CDvMark> = Vec::new();
-        locate_ordered_impl(
-            rel, part, dir, cs, tid_min, tid_max, done, remaining, &mut mk, base, rm,
-        )?;
+        locate_ordered_impl(rel, part, dir, cs, tid_min, tid_max, done, remaining, &mut mk, base, rm)?;
         if mk.is_empty() {
             Ok((ptr::null_mut(), 0))
         } else {
@@ -600,8 +529,7 @@ pub unsafe fn sift_r3_del_locate(
 ) -> Result<(), SiftError> {
     unsafe {
         let cs = CandSet::build(sift_pg_base::guard::opt_slice(recs, n.max(0) as usize));
-        (*marks_out, *out_n) =
-            sift_r3_del_locate_with_cs(rel, part, dir, &cs, 0, 0, done, base, rm.cast())?;
+        (*marks_out, *out_n) = sift_r3_del_locate_with_cs(rel, part, dir, &cs, 0, 0, done, base, rm.cast())?;
         Ok(())
     }
 }
@@ -636,9 +564,7 @@ pub unsafe fn sift_r3_del_bulk_range(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut res = 0;
-        sift_r3_del_bulk_range_try(
-            rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res,
-        )?;
+        sift_r3_del_bulk_range_try(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res)?;
         *out_resolved = res;
         Ok(())
     }

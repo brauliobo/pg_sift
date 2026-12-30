@@ -13,8 +13,7 @@ use crate::plan::dim::keyed_driver::run::{
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use crate::plan::node::{
-    INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create, rs_out,
-    rs_void,
+    INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create, rs_out, rs_void,
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -83,13 +82,7 @@ fn keyed_is_type_sensitive(
     let (ha, _, _) = heap_btree_meta(heap, btree)?;
     let (natts, desc, pred) = (ha.index0, ha.arg3, ha.arg2);
     for i in 0..natts {
-        let aa = ca::Attr {
-            oid0: 3,
-            index0: i,
-            arg0: desc,
-            ..Default::default()
-        }
-        .run()?;
+        let aa = ca::Attr { oid0: 3, index0: i, arg0: desc, ..Default::default() }.run()?;
         if !aa.flag1 && is_custom_type_oid(aa.oid1) {
             return Ok(true);
         }
@@ -223,9 +216,7 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
         if id_a.identity.is_null() {
             return Ok(false);
         }
-        let sig = CStr::from_ptr(id_a.identity.cast::<c_char>())
-            .to_string_lossy()
-            .into_owned();
+        let sig = CStr::from_ptr(id_a.identity.cast::<c_char>()).to_string_lossy().into_owned();
         let (ha, loc_h, loc_b) = heap_btree_meta(heap.cast(), btree)?;
         if shm_attach(true)?
             && let Some((se, st)) = shm_epochs()
@@ -235,13 +226,7 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
             let desc = ha.arg3;
             let mut attrs = Vec::with_capacity(natts);
             for i in 0..natts {
-                let aa = ca::Attr {
-                    oid0: 3,
-                    index0: i as i32,
-                    arg0: desc,
-                    ..Default::default()
-                }
-                .run()?;
+                let aa = ca::Attr { oid0: 3, index0: i as i32, arg0: desc, ..Default::default() }.run()?;
                 attrs.push(ScopeAttrDesc {
                     atttypid: aa.oid1,
                     atttypmod: aa.index1,
@@ -264,16 +249,8 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
                 tdtypmod: ha.index1,
                 num_defval: ha.oid2,
                 attrs: &attrs,
-                heap_loc: RelLoc {
-                    spc_oid: loc_h.spc_oid,
-                    db_oid: loc_h.db_oid,
-                    rel_number: loc_h.rel_number,
-                },
-                btree_loc: RelLoc {
-                    spc_oid: loc_b.spc_oid,
-                    db_oid: loc_b.db_oid,
-                    rel_number: loc_b.rel_number,
-                },
+                heap_loc: RelLoc { spc_oid: loc_h.spc_oid, db_oid: loc_h.db_oid, rel_number: loc_h.rel_number },
+                btree_loc: RelLoc { spc_oid: loc_b.spc_oid, db_oid: loc_b.db_oid, rel_number: loc_b.rel_number },
                 index_loc: RelLoc {
                     spc_oid: k.t.index_loc.spc_oid,
                     db_oid: k.t.index_loc.db_oid,
@@ -306,10 +283,7 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
             k.local_cache = lcache;
             k.shm_active = true;
         } else {
-            k.t.key = format!(
-                "{}:{}:{}:{}",
-                sig, loc_b.spc_oid, loc_b.db_oid, loc_b.rel_number
-            );
+            k.t.key = format!("{}:{}:{}:{}", sig, loc_b.spc_oid, loc_b.db_oid, loc_b.rel_number);
             if !keyed_fallback_open_run(ptr::from_mut(k).cast())? {
                 return Ok(false);
             }

@@ -3,9 +3,7 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::bs_allocset_create;
 use crate::f2::storage::common::scope_alloc;
-use crate::f2::storage::granule::part::write_abi::{
-    CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES,
-};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES};
 use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
 use crate::f2::storage::part::base::format_abi::*;
@@ -34,11 +32,7 @@ pub(crate) fn dyn_part_build_sec_impl(
         if hdr_ver < SIFT_PARTHDR_VERSION_2_1 || rel.is_null() {
             return Ok(false);
         }
-        if (pin.flags & SIFT_PART_FLAG_SCOPE) != 0
-            || pin.ngranules == 0
-            || pin.ncols == 0
-            || pin.nrows == 0
-        {
+        if (pin.flags & SIFT_PART_FLAG_SCOPE) != 0 || pin.ngranules == 0 || pin.ncols == 0 || pin.nrows == 0 {
             return Ok(false);
         }
         let sections = opt_slice(secs, (*nsec).max(0) as usize);
@@ -93,13 +87,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                     return Err(e);
                 }
             };
-            dsec = CSecDirEntry {
-                tag: SEC_DICTS,
-                flags: SIFT_SEC_FLAG_INLINE,
-                crc32c: 0,
-                off: 0,
-                len: ds.len,
-            };
+            dsec = CSecDirEntry { tag: SEC_DICTS, flags: SIFT_SEC_FLAG_INLINE, crc32c: 0, off: 0, len: ds.len };
             let h = &mut *part_hdr_mut(tp);
             h.part_gen = pin.part_gen;
             h.ncols = pin.ncols;
@@ -122,13 +110,7 @@ pub(crate) fn dyn_part_build_sec_impl(
             }
             let g0_rows = gd_nrows(gdir).max(1) as u32;
             let mut b = ptr::null_mut();
-            sift_r3_dyn_builder_create_try(
-                probe.jsonb_att as i16,
-                g0_rows,
-                gran_ends.as_ptr(),
-                pin.ngranules,
-                &mut b,
-            )?;
+            sift_r3_dyn_builder_create_try(probe.jsonb_att as i16, g0_rows, gran_ends.as_ptr(), pin.ngranules, &mut b)?;
             let mut gbuf: Vec<u8> = Vec::new();
             let (mut non_empty, mut incomplete) = (0u64, false);
             let loop_res = (|| -> Result<(), SiftError> {
@@ -175,13 +157,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                     )?;
                 }
                 if non_empty > 0 && !incomplete {
-                    sift_r3_dyn_builder_finish_serialize_try(
-                        b,
-                        probe.is_index,
-                        old,
-                        &mut wire,
-                        &mut wire_len,
-                    )?;
+                    sift_r3_dyn_builder_finish_serialize_try(b, probe.is_index, old, &mut wire, &mut wire_len)?;
                 }
                 Ok(())
             })();

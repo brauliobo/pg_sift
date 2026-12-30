@@ -2,16 +2,14 @@ use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::vec::{
-    CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT,
-    CSiftStrView, CSiftTwoLevelHT, SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS,
+    CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT, CSiftStrView,
+    CSiftTwoLevelHT, SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS,
 };
-use crate::common::{
-    CSiftOwnedHandle, alloc_owned_wrapper, free_owned_handle, pg_coll_det, pg_run, pg_run_void,
-};
+use crate::common::{CSiftOwnedHandle, alloc_owned_wrapper, free_owned_handle, pg_coll_det, pg_run, pg_run_void};
 use crate::distinct::dict_seen::{
-    CSiftDictSrc, SiftRsDictSeen, sift_rs_dictseen_batch, sift_rs_dictseen_bytes,
-    sift_rs_dictseen_count, sift_rs_dictseen_create, sift_rs_dictseen_drain, sift_rs_dictseen_drop,
-    sift_rs_dictseen_exact, sift_rs_dictseen_next_emit, sift_rs_dictseen_part,
+    CSiftDictSrc, SiftRsDictSeen, sift_rs_dictseen_batch, sift_rs_dictseen_bytes, sift_rs_dictseen_count,
+    sift_rs_dictseen_create, sift_rs_dictseen_drain, sift_rs_dictseen_drop, sift_rs_dictseen_exact,
+    sift_rs_dictseen_next_emit, sift_rs_dictseen_part,
 };
 use crate::hash::rec;
 use crate::hash::table::{self, sift_ht_clear, sift_rs_ht_set_simd};
@@ -52,18 +50,11 @@ unsafe fn dictseen_flush_pending(
     }
     Ok(())
 }
-pub unsafe fn sift_dictseen_create(
-    cx: *mut sift_abi::HostMemCtx,
-    cap_bytes: u64,
-) -> *mut CSiftDictSeen {
+pub unsafe fn sift_dictseen_create(cx: *mut sift_abi::HostMemCtx, cap_bytes: u64) -> *mut CSiftDictSeen {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
         let rs = sift_rs_dictseen_create(cap_bytes);
-        out = alloc_owned_wrapper::<CSiftDictSeen, SiftRsDictSeen>(
-            cx.cast(),
-            rs,
-            sift_rs_dictseen_drop,
-        )?;
+        out = alloc_owned_wrapper::<CSiftDictSeen, SiftRsDictSeen>(cx.cast(), rs, sift_rs_dictseen_drop)?;
         Ok(())
     });
     out
@@ -131,9 +122,7 @@ pub unsafe fn sift_dictseen_free(d: *mut CSiftDictSeen) {
     unsafe { free_owned_handle(d) };
 }
 pub fn sift_dist_new() -> *mut CSiftDistSet {
-    pg_run(ptr::null_mut(), || unsafe {
-        dist::new_set(crate::abi::vec::sift_host_current_mcxt())
-    })
+    pg_run(ptr::null_mut(), || unsafe { dist::new_set(crate::abi::vec::sift_host_current_mcxt()) })
 }
 pub unsafe fn sift_dist_add(s: *mut CSiftDistSet, v: u64) -> bool {
     pg_run(false, || unsafe { dist::add(&mut *s, v) })
@@ -186,11 +175,7 @@ pub extern "C" fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bo
             }
             let mut ok = false;
             pg_run_void(|| {
-                let mut a = SiftCoreBArgs {
-                    u0: u64::from(collid),
-                    u1: 1,
-                    ..SiftCoreBArgs::default()
-                };
+                let mut a = SiftCoreBArgs { u0: u64::from(collid), u1: 1, ..SiftCoreBArgs::default() };
                 crate::pipe::callbacks::coll_info(&mut a)?;
                 ok = a.b0;
                 Ok(())
@@ -213,20 +198,14 @@ pub unsafe fn sift_ht_init_str(
     pg_run_void(|| unsafe {
         let det = collid != 0 && pg_coll_det(collid)?;
         if !det {
-            let mut a = SiftCoreBArgs {
-                u0: u64::from(collid),
-                u1: 2,
-                ..SiftCoreBArgs::default()
-            };
+            let mut a = SiftCoreBArgs { u0: u64::from(collid), u1: 2, ..SiftCoreBArgs::default() };
             crate::pipe::callbacks::coll_info(&mut a)?;
             let name = cstr_or_empty(a.p0.cast::<c_char>());
             return Err(SiftError::unsupported(
                 format!("strings of collation \"{name}\" are not grouped by their bytes"),
                 "Group them in PostgreSQL, or with a deterministic collation.",
             )
-            .with_detail(
-                "The collation is not deterministic: strings of different bytes can be equal.",
-            ));
+            .with_detail("The collation is not deterministic: strings of different bytes can be equal."));
         }
         table::init(ht, min_slots, true, ext_stride, ext_dist_off)?;
         (*ht).key_is_text = true;
@@ -236,9 +215,7 @@ pub unsafe fn sift_ht_init_str(
 pub unsafe extern "C" fn sift_ht_shrink_to(ht: *mut CSiftSaltedHT, min_slots: u32) {
     pg_run_void(|| unsafe {
         if (*ht).count != 0 {
-            return Err(SiftError::invariant(
-                "sift: a table shrinks only when it is cleared",
-            ));
+            return Err(SiftError::invariant("sift: a table shrinks only when it is cleared"));
         }
         table::shrink_to(&mut *ht, min_slots)
     });
@@ -250,9 +227,7 @@ pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
     pg_run_void(|| unsafe {
         let ht = &mut *ht;
         if ht.lock_at != 0 && ht.count > ht.lock_at {
-            return Err(SiftError::invariant(
-                "a locked group table holds more groups than its lock",
-            ));
+            return Err(SiftError::invariant("a locked group table holds more groups than its lock"));
         }
         table::reserve_batch(&mut *ht, n)
     });
@@ -307,9 +282,7 @@ pub unsafe fn sift_ht_upsert_str(
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
         if !(*ht).key_is_text {
-            return Err(SiftError::invariant(
-                "sift: sift_ht_upsert_str on a table not made by sift_ht_init_str",
-            ));
+            return Err(SiftError::invariant("sift: sift_ht_upsert_str on a table not made by sift_ht_init_str"));
         }
         let (out, f) = table::upsert_str(&mut *ht, &*v)?;
         *found = f;
@@ -330,18 +303,10 @@ pub unsafe fn sift_ht_upsert_batch(
         Ok(t.count - before)
     })
 }
-pub unsafe extern "C" fn sift_tlht_init(
-    tl: *mut CSiftTwoLevelHT,
-    shape: *const CSiftRadixShape,
-    min_slots: u32,
-) {
+pub unsafe extern "C" fn sift_tlht_init(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, min_slots: u32) {
     pg_run_void(|| unsafe { twolevel::init(tl, shape, min_slots) });
 }
-pub unsafe fn sift_tlht_init_from_ht(
-    tl: *mut CSiftTwoLevelHT,
-    shape: *const CSiftRadixShape,
-    src: *mut CSiftSaltedHT,
-) {
+pub unsafe fn sift_tlht_init_from_ht(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, src: *mut CSiftSaltedHT) {
     pg_run_void(|| unsafe { twolevel::init_from_ht(tl, shape, src) });
 }
 pub unsafe extern "C" fn sift_tlht_convert(tl: *mut CSiftTwoLevelHT) {
@@ -434,17 +399,11 @@ pub unsafe fn sift_rec_flush_ht(
 ) {
     pg_run_void(|| unsafe { rec::flush(ht, sh, buf, put, arg) });
 }
-pub unsafe fn sift_rec_distinct_count(
-    m: *mut CSiftRecMerge,
-    slot: *mut CSiftAggSlot64,
-    count: u64,
-) {
+pub unsafe fn sift_rec_distinct_count(m: *mut CSiftRecMerge, slot: *mut CSiftAggSlot64, count: u64) {
     pg_run_void(|| unsafe { rec::set_distinct_count(&*m, slot, count) });
 }
 pub unsafe fn sift_rec_merge_state(m: *mut CSiftRecMerge, rec: *const u8) -> *mut CSiftAggSlot64 {
-    crate::common::pg_run(ptr::null_mut(), || unsafe {
-        rec::merge_state(&mut *m, rec)
-    })
+    crate::common::pg_run(ptr::null_mut(), || unsafe { rec::merge_state(&mut *m, rec) })
 }
 pub unsafe fn sift_rec_merge(m: *mut CSiftRecMerge, rec: *const u8) {
     pg_run_void(|| unsafe { rec::merge(m, rec) });

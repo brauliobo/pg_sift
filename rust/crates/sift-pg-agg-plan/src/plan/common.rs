@@ -32,19 +32,11 @@ pub unsafe fn host_regrow_in<T>(
         if need <= *cap {
             return;
         }
-        let base = if *cap != 0 {
-            cap.saturating_mul(2)
-        } else {
-            first_cap
-        };
-        let ncap = need
-            .checked_next_power_of_two()
-            .unwrap_or(u32::MAX)
-            .max(base);
+        let base = if *cap != 0 { cap.saturating_mul(2) } else { first_cap };
+        let ncap = need.checked_next_power_of_two().unwrap_or(u32::MAX).max(base);
         let bytes = (ncap as usize) * size_of::<T>();
         let mut eb = SiftErrBuf::default();
-        let raw = sift_host_alloc(cxt, ptr::null_mut(), bytes, align_of::<T>(), false, &mut eb)
-            .cast::<T>();
+        let raw = sift_host_alloc(cxt, ptr::null_mut(), bytes, align_of::<T>(), false, &mut eb).cast::<T>();
         if raw.is_null() {
             return;
         }
@@ -86,12 +78,7 @@ where
         out
     }
 }
-pub fn set_err(
-    err: *mut SiftErrBuf,
-    status: SiftStatus,
-    msg: &str,
-    hint: Option<&str>,
-) -> SiftStatus {
+pub fn set_err(err: *mut SiftErrBuf, status: SiftStatus, msg: &str, hint: Option<&str>) -> SiftStatus {
     if err.is_null() {
         return status;
     }

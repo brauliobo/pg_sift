@@ -22,23 +22,11 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
         let t_null = {
             let mut __ho_val = ptr::null();
             let output = &mut __ho_val;
-            (sift_f2b_hook_span_rows_decode_time(
-                p,
-                s,
-                g,
-                r.cast(),
-                &mut span,
-                &mut tn,
-                &mut t_time,
-                output,
-            ))
-            .map(|()| __ho_val)
+            (sift_f2b_hook_span_rows_decode_time(p, s, g, r.cast(), &mut span, &mut tn, &mut t_time, output))
+                .map(|()| __ho_val)
         }?;
         let mut at: Vec<u16> = Vec::with_capacity(tn as usize);
-        for (i, &tv) in sift_pg_base::guard::opt_slice(t_time, tn as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &tv) in sift_pg_base::guard::opt_slice(t_time, tn as usize).iter().enumerate() {
             let nl = *t_null.add(i) != 0;
             if span_has(&span, tv, nl) {
                 at.push(i as u16);
@@ -59,16 +47,9 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
         let n = at.len();
         let time = host_palloc(n * size_of::<i64>(), false)? as *mut i64;
         let time_null = host_palloc(n, false)? as *mut u8;
-        let flags = if ngone > 0 {
-            host_palloc(n, true)? as *mut u8
-        } else {
-            ptr::null_mut()
-        };
-        let gone_slice = if ngone > 0 && !gone.is_null() {
-            sift_pg_base::guard::opt_slice(gone, ngone as usize)
-        } else {
-            &[]
-        };
+        let flags = if ngone > 0 { host_palloc(n, true)? as *mut u8 } else { ptr::null_mut() };
+        let gone_slice =
+            if ngone > 0 && !gone.is_null() { sift_pg_base::guard::opt_slice(gone, ngone as usize) } else { &[] };
         for (i, &row) in at.iter().enumerate() {
             *time.add(i) = *t_time.add(row as usize);
             *time_null.add(i) = *t_null.add(row as usize);
@@ -76,16 +57,7 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
                 *flags.add(i) = 1;
             }
         }
-        sift_f2b_hook_span_rows_decode_rest(
-            p,
-            s,
-            g,
-            r.cast(),
-            at.as_ptr(),
-            n as u32,
-            time,
-            time_null,
-        )?;
+        sift_f2b_hook_span_rows_decode_rest(p, s, g, r.cast(), at.as_ptr(), n as u32, time, time_null)?;
         {
             *dead = flags as *const u8
         };

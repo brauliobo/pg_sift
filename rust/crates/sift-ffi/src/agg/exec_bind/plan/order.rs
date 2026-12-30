@@ -9,15 +9,7 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
     #[cfg(feature = "host-pg")]
     sift_bsort_spilled_bytes: crate::agg::plan::order::bsort::sift_bsort_spilled_bytes,
     #[cfg(feature = "host-pg")]
-    sift_rs_bsort_begin_raw: |parent,
-                              budget,
-                              bound,
-                              random_access,
-                              parallel_safe,
-                              cmp,
-                              cmp_arg,
-                              out,
-                              err| unsafe {
+    sift_rs_bsort_begin_raw: |parent, budget, bound, random_access, parallel_safe, cmp, cmp_arg, out, err| unsafe {
         crate::agg::plan::order::bsort::sift_rs_bsort_begin_raw(
             crate::agg::plan::order::bsort::SiftRsBsortBeginRawArgs {
                 parent: parent.cast(),
@@ -66,20 +58,10 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
     sift_rs_tourn_merge: crate::agg::plan::order::tournament_abi::sift_rs_tourn_merge,
     sift_rs_tourn_next: crate::agg::plan::order::tournament_abi::sift_rs_tourn_next,
     sift_rs_tourn_offer: crate::agg::plan::order::tournament_abi::sift_rs_tourn_offer,
-    sift_rs_tourn_page_frontier:
-        crate::agg::plan::order::tournament_abi::sift_rs_tourn_page_frontier,
+    sift_rs_tourn_page_frontier: crate::agg::plan::order::tournament_abi::sift_rs_tourn_page_frontier,
     sift_rs_tourn_pop_step: crate::agg::plan::order::tournament_abi::sift_rs_tourn_pop_step,
     sift_rs_tourn_progress: crate::agg::plan::order::tournament_abi::sift_rs_tourn_progress,
-    sift_rs_tourn_push: |t,
-                         kind,
-                         part_slot,
-                         local_g,
-                         part_idx,
-                         k0,
-                         k1,
-                         shared_theta,
-                         accepted_out,
-                         tokens_out| unsafe {
+    sift_rs_tourn_push: |t, kind, part_slot, local_g, part_idx, k0, k1, shared_theta, accepted_out, tokens_out| unsafe {
         crate::agg::plan::order::tournament_abi::sift_rs_tourn_push(
             crate::agg::plan::order::tournament_abi::SiftRsTournPushArgs {
                 t,

@@ -17,11 +17,7 @@ const DEFAULT_PARALLEL_TUPLE_COST: f64 = 0.1;
 
 pub fn sift_rs_par_participants(nworkers: c_int, leader_participation: bool) -> f64 {
     let nw = f64::from(nworkers);
-    let leader = if leader_participation {
-        (1.0 - 0.3 * nw).max(0.0)
-    } else {
-        0.0
-    };
+    let leader = if leader_participation { (1.0 - 0.3 * nw).max(0.0) } else { 0.0 };
     (nw + leader).max(1.0)
 }
 
@@ -58,8 +54,8 @@ pub fn sift_rs_par_parallel_ms(
     } else {
         p * groups * (1.0 - (-rows / p / groups).exp())
     };
-    let launch = (PAR_LAUNCH_MS + PAR_PER_WORKER_MS * f64::from(nworkers)) * par_setup_cost
-        / DEFAULT_PARALLEL_SETUP_COST;
+    let launch =
+        (PAR_LAUNCH_MS + PAR_PER_WORKER_MS * f64::from(nworkers)) * par_setup_cost / DEFAULT_PARALLEL_SETUP_COST;
     let record_ns = if values {
         PAR_VALUE_NS
     } else if groups_raw >= PAR_COLD_GROUPS {
@@ -68,10 +64,7 @@ pub fn sift_rs_par_parallel_ms(
         PAR_RECORD_NS
     };
     let hand_over = records * record_ns / 1e6 / p * par_tuple_cost / DEFAULT_PARALLEL_TUPLE_COST;
-    launch
-        + scan_ms / (1.0 + SIFT_PAR_EFFICIENCY * f64::from(nworkers))
-        + hand_over
-        + pairs * PAR_PAIR_NS / 1e6
+    launch + scan_ms / (1.0 + SIFT_PAR_EFFICIENCY * f64::from(nworkers)) + hand_over + pairs * PAR_PAIR_NS / 1e6
 }
 
 #[derive(Debug)]
@@ -125,28 +118,14 @@ pub fn sift_rs_par_pick_workers_with_cap(
     best_w
 }
 
-pub fn sift_rs_par_total_cost(
-    serial_total: f64,
-    once_total: f64,
-    serial_ms: f64,
-    par_ms: f64,
-    forced: bool,
-) -> f64 {
+pub fn sift_rs_par_total_cost(serial_total: f64, once_total: f64, serial_ms: f64, par_ms: f64, forced: bool) -> f64 {
     let share = par_ms / serial_ms.max(1e-6);
-    let adj = if forced {
-        share.min(PAR_MIN_GAIN)
-    } else {
-        share
-    };
+    let adj = if forced { share.min(PAR_MIN_GAIN) } else { share };
     (serial_total - once_total) * adj + once_total
 }
 
 pub fn sift_rs_par_gather_rows(groups: f64, topk: u32, nworkers: c_int) -> f64 {
-    if topk > 0 {
-        groups.min(f64::from(topk) * f64::from(nworkers + 1))
-    } else {
-        groups
-    }
+    if topk > 0 { groups.min(f64::from(topk) * f64::from(nworkers + 1)) } else { groups }
 }
 
 pub fn sift_rs_par_threads_share(scan: f64, serial: f64, pool_threads: c_int) -> f64 {
@@ -168,12 +147,10 @@ pub fn sift_rs_par_granule_worker_budget_with_min(
     if rel_parallel_workers >= 0 {
         return f64::from(rel_parallel_workers);
     }
-    let coarse_pruning =
-        per_granule > granule_rows_const * min_granules_per_w && rows + per_granule <= rel_tuples;
+    let coarse_pruning = per_granule > granule_rows_const * min_granules_per_w && rows + per_granule <= rel_tuples;
     if par_setup_cost == 0.0 && !coarse_pruning {
         (rows / per_granule.min(granule_rows_const).max(1.0)).ceil() / min_granules_per_w
     } else {
-        (rows / per_granule.max(1.0)).ceil() / min_granules_per_w
-            - if leader_participation { 1.0 } else { 0.0 }
+        (rows / per_granule.max(1.0)).ceil() / min_granules_per_w - if leader_participation { 1.0 } else { 0.0 }
     }
 }

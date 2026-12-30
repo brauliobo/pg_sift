@@ -256,10 +256,7 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
     let pr = read::planner_parent(rp);
     let glob = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_GLOB);
     let sras = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) } as i64;
-    let ut = fd_ptr(
-        rp.cast_const().cast(),
-        FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG,
-    );
+    let ut = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG);
     let ql = fd_get(rp.cast_const().cast(), FD_PLANNERINFO_QUERY_LEVEL);
     let ut_ex = read::target_exprs(ut);
     let pmok = u64::from(!glob.is_null() && fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
@@ -285,11 +282,7 @@ pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut sift_ab
     unsafe {
         let rtes = sift_pg_sys::pg_planner_rtes(root.cast());
         let sz = sift_pg_sys::pg_planner_rel_count(root.cast()).max(0) as u64;
-        if !rtes.is_null() && u0 < sz {
-            (*rtes.add(u0 as usize)).cast()
-        } else {
-            ptr::null_mut()
-        }
+        if !rtes.is_null() && u0 < sz { (*rtes.add(u0 as usize)).cast() } else { ptr::null_mut() }
     }
 }
 #[inline]
@@ -301,11 +294,7 @@ pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut sift_a
     unsafe {
         let rels = sift_pg_sys::pg_planner_rels(root.cast());
         let sz = i64::from(sift_pg_sys::pg_planner_rel_count(root.cast()).max(0));
-        if !rels.is_null() && i0 < sz {
-            (*rels.add(i0 as usize)).cast()
-        } else {
-            ptr::null_mut()
-        }
+        if !rels.is_null() && i0 < sz { (*rels.add(i0 as usize)).cast() } else { ptr::null_mut() }
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -329,13 +318,7 @@ pub fn query_info(p0: *mut sift_abi::PgNode) -> QueryInfo {
     let hrs = read::query_has_row_security(p0);
     let lop = read::query_limit_option(p0);
     let fl = ha | (hwf << 1) | (hts << 2) | (hdo << 3) | (hsl << 4) | (hrs << 5);
-    QueryInfo {
-        rtable: rt,
-        limit_count: lc,
-        command: ct,
-        flags: fl,
-        limit_option: lop,
-    }
+    QueryInfo { rtable: rt, limit_count: lc, command: ct, flags: fl, limit_option: lop }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryLists {
@@ -409,13 +392,7 @@ pub fn rel_lists(p0: *const sift_abi::PgNode) -> RelLists {
     let sl = fd_ptr(p0, FD_RELOPTINFO_STATLIST);
     let sr = fd_ptr(p0, FD_RELOPTINFO_SUBROOT);
     let csp = fd_ptr(p0, FD_RELOPTINFO_CHEAPEST_STARTUP_PATH);
-    RelLists {
-        restrictions: bri.cast(),
-        joins: ji,
-        stats: sl,
-        subroot: sr,
-        cheapest_startup: csp,
-    }
+    RelLists { restrictions: bri.cast(), joins: ji, stats: sl, subroot: sr, cheapest_startup: csp }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RteInfo {
@@ -485,11 +462,7 @@ pub fn index_info(p0: *const sift_abi::PgNode) -> IndexInfo {
     let ic = fd_ptr(p0, FD_INDEXOPTINFO_INDEXCOLLATIONS);
     let nc = fd_get(p0, FD_INDEXOPTINFO_NCOLUMNS);
     let nkc = fd_get(p0, FD_INDEXOPTINFO_NKEYCOLUMNS);
-    let c0 = if !ic.is_null() {
-        arr_rw(ic, 4, 0, false, 0)
-    } else {
-        0
-    };
+    let c0 = if !ic.is_null() { arr_rw(ic, 4, 0, false, 0) } else { 0 };
     IndexInfo {
         predicate: ip,
         restrictions: ir.cast(),
@@ -585,15 +558,7 @@ pub fn const_info(p0: *const sift_abi::PgNode) -> ConstInfo {
     } else {
         0
     };
-    ConstInfo {
-        typid: ct,
-        is_null: nl,
-        by_value: bv,
-        item: u3,
-        integer: iv,
-        len: clen as i64,
-        float: dv,
-    }
+    ConstInfo { typid: ct, is_null: nl, by_value: bv, item: u3, integer: iv, len: clen as i64, float: dv }
 }
 pub fn pivot_filters() -> u64 {
     (snapshot::scan_settings().flags >> 8) & 0xffff

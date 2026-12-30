@@ -35,15 +35,7 @@ fn crc_is_independent_of_chunk_boundaries() {
 #[test]
 fn float_order_keys_match_comparisons_for_special_values() {
     use sift_abi::float::{f8_order, f64_order_i64};
-    let values = [
-        -f64::NAN,
-        f64::NEG_INFINITY,
-        -0.0,
-        0.0,
-        f64::from_bits(1),
-        f64::INFINITY,
-        f64::NAN,
-    ];
+    let values = [-f64::NAN, f64::NEG_INFINITY, -0.0, 0.0, f64::from_bits(1), f64::INFINITY, f64::NAN];
     for a in values {
         for b in values {
             assert_eq!(f64_order_i64(a).cmp(&f64_order_i64(b)), f8_order(a, b));

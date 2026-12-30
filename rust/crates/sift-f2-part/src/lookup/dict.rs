@@ -28,12 +28,7 @@ impl Default for LookupDictBuilder {
 
 impl LookupDictBuilder {
     pub fn new(max_bytes: u64) -> Self {
-        Self {
-            map: HashMap::with_capacity(128),
-            entries: Vec::with_capacity(128),
-            bytes: 0,
-            max_bytes,
-        }
+        Self { map: HashMap::with_capacity(128), entries: Vec::with_capacity(128), bytes: 0, max_bytes }
     }
 
     pub fn used_bytes(&self) -> u64 {
@@ -67,12 +62,7 @@ impl LookupDictBuilder {
 
     /// Sorts entries bytewise and returns `(wire_bytes, rank_by_orig_code)`.
     pub fn finish_wire(&self) -> (Vec<u8>, Vec<u32>) {
-        let pairs: Vec<(&[u8], u32)> = self
-            .entries
-            .iter()
-            .enumerate()
-            .map(|(i, v)| (v.as_slice(), i as u32))
-            .collect();
+        let pairs: Vec<(&[u8], u32)> = self.entries.iter().enumerate().map(|(i, v)| (v.as_slice(), i as u32)).collect();
         lookup_dict_write_wire(&pairs)
     }
 }
@@ -170,12 +160,7 @@ pub const fn score_lookup_btree(
     nind: i32,
 ) -> BtreePrefixScore {
     if mask != want && (mask & 6) == 0 {
-        return BtreePrefixScore {
-            mask,
-            score: 0,
-            ok: false,
-            pad: [0; 3],
-        };
+        return BtreePrefixScore { mask, score: 0, ok: false, pad: [0; 3] };
     }
     let score = (if mask == want { 1000 } else { 0 })
         + (mask.count_ones() as i32) * 100
@@ -183,12 +168,7 @@ pub const fn score_lookup_btree(
         + (if is_partial { 15 } else { 0 })
         + nconst * 5
         - nind;
-    BtreePrefixScore {
-        mask,
-        score,
-        ok: true,
-        pad: [0; 3],
-    }
+    BtreePrefixScore { mask, score, ok: true, pad: [0; 3] }
 }
 
 /// Computes `last_key` index for `eval_lookup_btree` prefix scan (`probe.c`).
@@ -208,21 +188,10 @@ pub fn btree_last_distinct_key(keys: &[i8]) -> i32 {
 /// (`lookup_attrs_mask` in `src/col/f2/lookup/read.c`).
 #[inline]
 pub(crate) const fn journal_attr_bit(att: i16) -> u64 {
-    if att > 0 && att <= 64 {
-        1u64 << ((att - 1) as u32)
-    } else {
-        u64::MAX
-    }
+    if att > 0 && att <= 64 { 1u64 << ((att - 1) as u32) } else { u64::MAX }
 }
 
-pub const fn lookup_hdr_attrs_mask(
-    lk_attr: i16,
-    key0: i16,
-    key1: i16,
-    n_out: u16,
-    out0: i16,
-    out1: i16,
-) -> u64 {
+pub const fn lookup_hdr_attrs_mask(lk_attr: i16, key0: i16, key1: i16, n_out: u16, out0: i16, out1: i16) -> u64 {
     let mut mask = journal_attr_bit(lk_attr) | journal_attr_bit(key0);
     if key1 > 0 {
         mask |= journal_attr_bit(key1);
@@ -237,11 +206,7 @@ pub const fn lookup_hdr_attrs_mask(
 }
 
 /// Compares stored ref outputs against live probed outputs (`sift_derived_list_refs_match`).
-pub fn lookup_ref_outputs_match(
-    n_out: u16,
-    rec_outs: [Option<&[u8]>; 2],
-    cur_outs: [Option<&[u8]>; 2],
-) -> bool {
+pub fn lookup_ref_outputs_match(n_out: u16, rec_outs: [Option<&[u8]>; 2], cur_outs: [Option<&[u8]>; 2]) -> bool {
     let n = usize::from(n_out).min(2);
     for i in 0..n {
         if rec_outs[i] != cur_outs[i] {

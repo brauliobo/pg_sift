@@ -2,8 +2,7 @@ use crate::f2::gpu_chunk::sift_gpu_chunk_fill;
 use crate::host::types::CGranuleView;
 use crate::{
     f2::gpu_plan::CSiftGpuDictView, f2::gpu_plan::CSiftGpuPlan, f2::gpu_plan::GpuPlanPriv,
-    f2::gpu_plan::pg_hash_combine64, f2::gpu_plan::release_pins,
-    f2::gpu_plan::sift_r3_gpu_load_granule_view,
+    f2::gpu_plan::pg_hash_combine64, f2::gpu_plan::release_pins, f2::gpu_plan::sift_r3_gpu_load_granule_view,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -20,12 +19,7 @@ pub unsafe extern "C" fn sift_rs_gpu_f2_drop_priv(priv_ptr: *mut GpuPlanPriv) {
     };
     release_pins(&mut pv);
 }
-pub unsafe extern "C" fn sift_gpu_f2_tab_key(
-    p: *const CSiftGpuPlan,
-    g0: u32,
-    g1: u32,
-    out: *mut SiftVkTabKey,
-) {
+pub unsafe extern "C" fn sift_gpu_f2_tab_key(p: *const CSiftGpuPlan, g0: u32, g1: u32, out: *mut SiftVkTabKey) {
     unsafe {
         let pv = plan_private(&*p);
         let key = SiftVkTabKey {
@@ -44,10 +38,7 @@ pub unsafe extern "C" fn sift_gpu_f2_keys(p: *const CSiftGpuPlan, out: *mut Sift
     unsafe {
         let plan = &*p;
         let n = (plan.ngran as usize) * (plan.ncols as usize);
-        for (i, chunk) in sift_pg_base::guard::opt_slice(plan.chunk, n)
-            .iter()
-            .enumerate()
-        {
+        for (i, chunk) in sift_pg_base::guard::opt_slice(plan.chunk, n).iter().enumerate() {
             out.add(i).write(chunk.key);
         }
     }
@@ -68,12 +59,7 @@ pub unsafe extern "C" fn sift_gpu_f2_locate(
         *granule = pv.local[idx];
     }
 }
-pub unsafe extern "C" fn sift_gpu_f2_part(
-    p: *const CSiftGpuPlan,
-    i: u32,
-    g0: *mut u32,
-    g1: *mut u32,
-) {
+pub unsafe extern "C" fn sift_gpu_f2_part(p: *const CSiftGpuPlan, i: u32, g0: *mut u32, g1: *mut u32) {
     unsafe {
         let pv = plan_private(&*p);
         let pp = &pv.parts[i as usize];
@@ -81,11 +67,7 @@ pub unsafe extern "C" fn sift_gpu_f2_part(
         *g1 = pp.g0 + pp.nsel;
     }
 }
-pub unsafe extern "C" fn sift_gpu_f2_dict(
-    p: *const CSiftGpuPlan,
-    i: u32,
-    slot: c_int,
-) -> CSiftGpuDictView {
+pub unsafe extern "C" fn sift_gpu_f2_dict(p: *const CSiftGpuPlan, i: u32, slot: c_int) -> CSiftGpuDictView {
     unsafe {
         let pv = plan_private(&*p);
         pv.parts[i as usize].dict[slot as usize]
@@ -119,18 +101,14 @@ pub unsafe fn sift_r3_gpu_dv_mask(
             return Ok(false);
         }
         let mut n = 0u16;
-        sift_pg_base::host_result!(crate::host::f2_store::sift_r3_dv_mask64(
-            dg, snap, mask_out, &mut n
-        ))?;
+        sift_pg_base::host_result!(crate::host::f2_store::sift_r3_dv_mask64(dg, snap, mask_out, &mut n))?;
         Ok(true)
     }
 }
 pub unsafe fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut CSiftGpuPlan {
     unsafe {
         let rel = *q.cast::<*mut c_void>();
-        pg_result_out(rel.cast(), ptr::null_mut(), |out| {
-            crate::f2::gpu_plan::sift_rs_gpu_f2_plan(q, mcxt, out)
-        })
+        pg_result_out(rel.cast(), ptr::null_mut(), |out| crate::f2::gpu_plan::sift_rs_gpu_f2_plan(q, mcxt, out))
     }
 }
 pub unsafe fn sift_gpu_f2_load(

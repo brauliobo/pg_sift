@@ -6,14 +6,11 @@ use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 use crate::f2::storage::common::{compact_visit, invalid_err};
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
-    note_full_sort, note_root_read, note_root_write, open_part_try, part_blocks_raw_try,
-    rcache_install_try, rcache_lookup_try, read_meta_dir_try, read_sec_raw_try,
-    sift_transform_root_free,
+    note_full_sort, note_root_read, note_root_write, open_part_try, part_blocks_raw_try, rcache_install_try,
+    rcache_lookup_try, read_meta_dir_try, read_sec_raw_try, sift_transform_root_free,
 };
 use crate::f2::storage::compact::xform::batch::sift_transform_draft_free;
-use crate::f2::storage::compact::xform::draft::{
-    CSiftLineagePartRef, CSiftTransformDraft, write_draft_build_out,
-};
+use crate::f2::storage::compact::xform::draft::{CSiftLineagePartRef, CSiftTransformDraft, write_draft_build_out};
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
@@ -28,16 +25,11 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
 use sift_f2_compact::visit::CompactVisit;
-use sift_f2_compact::xform_draft::{
-    draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts,
-};
-use sift_f2_compact::xform_wire::{
-    OutIdxEntry, build_root_part_wire, encode_event_wire_bytes, sort_out_idx_entries,
-};
+use sift_f2_compact::xform_draft::{draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts};
+use sift_f2_compact::xform_wire::{OutIdxEntry, build_root_part_wire, encode_event_wire_bytes, sort_out_idx_entries};
 use sift_f2_wire::transform_log::{
-    SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SiftTransformColDigest,
-    SiftTransformCorrection, SiftTransformDict, SiftTransformPart, SiftTransformRun,
-    SiftTransformState,
+    SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SiftTransformColDigest, SiftTransformCorrection,
+    SiftTransformDict, SiftTransformPart, SiftTransformRun, SiftTransformState,
 };
 use sift_host::SiftError;
 const SIFT_F23_TRANSFORM_LOG: u64 = 1 << 29;
@@ -52,8 +44,7 @@ pub struct CSiftU64SetPrefix {
     pub mask: u64,
     pub n: u64,
 }
-const _: () =
-    assert!(core::mem::size_of::<CSiftTransformOutEntry>() == core::mem::size_of::<OutIdxEntry>());
+const _: () = assert!(core::mem::size_of::<CSiftTransformOutEntry>() == core::mem::size_of::<OutIdxEntry>());
 use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
 use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
@@ -67,17 +58,7 @@ unsafe fn sift_f2s_write_sections(
     nrows: u32,
     guard: *mut c_void,
 ) -> CSiftManifestScopeRef {
-    unsafe {
-        crate::host::sift_f2s_write_sections(
-            rel,
-            scope_ord,
-            secs.cast(),
-            nsec,
-            meta_gen,
-            nrows,
-            guard.cast(),
-        )
-    }
+    unsafe { crate::host::sift_f2s_write_sections(rel, scope_ord, secs.cast(), nsec, meta_gen, nrows, guard.cast()) }
 }
 fn manifest_new_gen(rel: *mut HostRel) -> Result<u64, SiftError> {
     unsafe { pg_try(move || sift_manifest_new_gen(rel, 1)) }
@@ -91,15 +72,8 @@ fn write_lineage_sections(
     let (sp, n) = (secs.as_ptr(), secs.len() as c_int);
     unsafe {
         pg_try(move || {
-            let mut out = sift_f2s_write_sections(
-                rel,
-                SIFT_SCOPE_LINEAGE_ORD as i32,
-                sp,
-                n,
-                meta_gen,
-                nrows,
-                ptr::null_mut(),
-            );
+            let mut out =
+                sift_f2s_write_sections(rel, SIFT_SCOPE_LINEAGE_ORD as i32, sp, n, meta_gen, nrows, ptr::null_mut());
             out.flags = SIFT_SCOPEREF_LINEAGE;
             out
         })
@@ -109,14 +83,7 @@ fn part_open_and_blocks(
     rel: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
-) -> Result<
-    (
-        *mut sift_pg_col::host::types::CSiftPart,
-        *mut CExtent,
-        c_int,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_pg_col::host::types::CSiftPart, *mut CExtent, c_int), SiftError> {
     let part = open_part_try(rel, header_blk, meta_gen)?;
     let (exts, next) = part_blocks_raw_try(part)?;
     Ok((part, exts, next))
@@ -156,17 +123,7 @@ fn encode_draft_wire(d: &CSiftTransformDraft, seq: u64, m_before: u64, m_after: 
     }
 }
 fn make_sec_in(tag: u16, flags: u16, data: *const u8, len: u64) -> CCrcSecInput {
-    CCrcSecInput {
-        tag,
-        flags,
-        pad: 0,
-        data,
-        len,
-        crc32c: 0,
-        pad2: 0,
-        fill: None,
-        fill_arg: ptr::null_mut(),
-    }
+    CCrcSecInput { tag, flags, pad: 0, data, len, crc32c: 0, pad2: 0, fill: None, fill_arg: ptr::null_mut() }
 }
 fn write_one_event_part(
     rel: *mut HostRel,
@@ -180,28 +137,16 @@ fn write_one_event_part(
     let ev_wire = encode_draft_wire(d, seq, m_before, m_after);
     let corr_wire: Vec<u8>;
     let mut secs = [
-        make_sec_in(
-            SEC_TRANSFORM_EVENT,
-            SIFT_SEC_FLAG_REQUIRED,
-            ev_wire.as_ptr().cast(),
-            ev_wire.len() as u64,
-        ),
+        make_sec_in(SEC_TRANSFORM_EVENT, SIFT_SEC_FLAG_REQUIRED, ev_wire.as_ptr().cast(), ev_wire.len() as u64),
         make_sec_in(SEC_TRANSFORM_CORRECTIONS, 0, ptr::null(), 0),
     ];
     let nsec = if d.ncorrections > 0 {
         let cb_len = (d.ncorrections as usize) * core::mem::size_of::<SiftTransformCorrection>();
         let (cs_bytes, cp) = unsafe {
-            (
-                opt_slice(d.corrs.cast::<u8>(), cb_len),
-                opt_slice(d.corr_payload, d.corr_payload_bytes as usize),
-            )
+            (opt_slice(d.corrs.cast::<u8>(), cb_len), opt_slice(d.corr_payload, d.corr_payload_bytes as usize))
         };
         corr_wire = encode_corr_section_wire(d.ncorrections, d.fold_overflow, cs_bytes, cp);
-        secs[1].flags = if (d.flags & SIFT_XFORM_F_COMPLETE_CORR) != 0 {
-            SIFT_SEC_FLAG_REQUIRED
-        } else {
-            0
-        };
+        secs[1].flags = if (d.flags & SIFT_XFORM_F_COMPLETE_CORR) != 0 { SIFT_SEC_FLAG_REQUIRED } else { 0 };
         secs[1].data = corr_wire.as_ptr().cast();
         secs[1].len = corr_wire.len() as u64;
         2
@@ -238,13 +183,7 @@ pub(crate) fn write_root_merged_inner(
         b
     };
     let to_rout = |s: &[CSiftTransformOutEntry]| -> Vec<OutIdxEntry> {
-        s.iter()
-            .map(|o| OutIdxEntry {
-                out_gen: o.out_gen,
-                dir_idx: o.dir_idx,
-                dst_idx: o.dst_idx,
-            })
-            .collect()
+        s.iter().map(|o| OutIdxEntry { out_gen: o.out_gen, dir_idx: o.dir_idx, dst_idx: o.dst_idx }).collect()
     };
     let pdir_b = to_dir_bytes(prev_dir);
     let ndir_b = to_dir_bytes(new_dir);
@@ -259,24 +198,11 @@ pub(crate) fn write_root_merged_inner(
         &to_rout(prev_out),
         &to_rout(new_out),
     );
-    let sec = make_sec_in(
-        SEC_TRANSFORM_EVENT,
-        SIFT_SEC_FLAG_REQUIRED,
-        wire.as_ptr().cast(),
-        wire.len() as u64,
-    );
-    let sref = write_lineage_sections(
-        rel,
-        core::slice::from_ref(&sec),
-        gen_val,
-        (prev_dir.len() + new_dir.len()) as u32,
-    )?;
+    let sec = make_sec_in(SEC_TRANSFORM_EVENT, SIFT_SEC_FLAG_REQUIRED, wire.as_ptr().cast(), wire.len() as u64);
+    let sref =
+        write_lineage_sections(rel, core::slice::from_ref(&sec), gen_val, (prev_dir.len() + new_dir.len()) as u32)?;
     note_root_write();
-    let raw_p = if keep_raw {
-        pg_dup_slice(&wire)?
-    } else {
-        ptr::null_mut()
-    };
+    let raw_p = if keep_raw { pg_dup_slice(&wire)? } else { ptr::null_mut() };
     Ok((sref, raw_p, wire.len() as u64))
 }
 pub(crate) unsafe fn sift_rs_xform_encode_inline_full(
@@ -324,16 +250,12 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         }
         let nd = ndrafts as usize;
         let ds = opt_slice(drafts, nd);
-        let summaries: Vec<(u32, u32, u16)> = ds
-            .iter()
-            .map(|d| (d.nstates, d.ncorrections, d.flags))
-            .collect();
+        let summaries: Vec<(u32, u32, u16)> = ds.iter().map(|d| (d.nstates, d.ncorrections, d.flags)).collect();
         if should_skip_noop_drafts(has_consumers, has_dep, &summaries) {
             return Ok(());
         }
         let mut meta_buf = [0u8; 512];
-        let (manifest_version, nscopes, scope_dir_blk, scope_dir_gen) =
-            read_meta_dir_try(rel, &mut meta_buf)?;
+        let (manifest_version, nscopes, scope_dir_blk, scope_dir_gen) = read_meta_dir_try(rel, &mut meta_buf)?;
         let mut prev: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut old_ref, mut old_ext) = (CSiftManifestScopeRef::default(), ptr::null_mut());
         let mut nold_ext: c_int = 0;
@@ -363,8 +285,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             next_seq = next_seq.max(prev.root.next_seq);
             retired_seq = prev.dir_hdr.retired_seq;
         } else if found_ref {
-            let (old_part, oe, noe) =
-                part_open_and_blocks(rel, old_ref.header_blk, old_ref.meta_gen)?;
+            let (old_part, oe, noe) = part_open_and_blocks(rel, old_ref.header_blk, old_ref.meta_gen)?;
             old_ext = oe;
             nold_ext = noe;
             let (raw, len) = read_sec_raw_try(rel, old_part, SEC_TRANSFORM_EVENT)?;
@@ -404,21 +325,15 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                             );
                             let to_tup = |s: &[CSiftLineagePartRef]| -> Vec<(u64, u64, u64, u32)> {
                                 compact_visit(CompactVisit::CopyLegacyPartRefs);
-                                s.iter()
-                                    .map(|p| (p.part_gen, p.nrows, p.ndead, p.ngranules))
-                                    .collect()
+                                s.iter().map(|p| (p.part_gen, p.nrows, p.ndead, p.ngranules)).collect()
                             };
                             let old_t = to_tup(old_s);
                             let new_t = to_tup(new_s);
-                            let gm_t: Vec<(u64, u32, u32, u32)> = gmap_s
-                                .iter()
-                                .map(|g| (g.old_gen, g.old_granule, g.new_granule, g.ngranules))
-                                .collect();
+                            let gm_t: Vec<(u64, u32, u32, u32)> =
+                                gmap_s.iter().map(|g| (g.old_gen, g.old_granule, g.new_granule, g.ngranules)).collect();
                             compact_visit(CompactVisit::DraftFromLegacyEvent);
-                            let built =
-                                draft_from_legacy_slng(lev.hdr.flags, &old_t, &new_t, &gm_t);
-                            let mut ld: CSiftTransformDraft =
-                                sift_pg_base::zero::FromZeros::new_zeroed();
+                            let built = draft_from_legacy_slng(lev.hdr.flags, &old_t, &new_t, &gm_t);
+                            let mut ld: CSiftTransformDraft = sift_pg_base::zero::FromZeros::new_zeroed();
                             write_draft_build_out(&mut ld, lev.hdr.part_id, &built)?;
                             let ev_gen = manifest_new_gen(rel)?;
                             let eref = write_one_event_part(
@@ -467,16 +382,8 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                 }
             }
         }
-        let prev_dir_sl = if have_prev {
-            opt_slice(prev.dir, prev.dir_hdr.ndir as usize)
-        } else {
-            &legacy_dir
-        };
-        let prev_out_sl = if have_prev {
-            opt_slice(prev.out_idx, prev.dir_hdr.nout_idx as usize)
-        } else {
-            &legacy_out
-        };
+        let prev_dir_sl = if have_prev { opt_slice(prev.dir, prev.dir_hdr.ndir as usize) } else { &legacy_dir };
+        let prev_out_sl = if have_prev { opt_slice(prev.out_idx, prev.dir_hdr.nout_idx as usize) } else { &legacy_out };
         let prev_ndir = prev_dir_sl.len() as u32;
         let m_after = manifest_version.wrapping_add(1);
         let mut new_dir = Vec::with_capacity(nd);
@@ -503,11 +410,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                     opt_slice(ptr, d.nout as usize)
                 };
                 for (o, op) in outs.iter().enumerate() {
-                    new_out_r.push(OutIdxEntry {
-                        out_gen: op.generation,
-                        dir_idx,
-                        dst_idx: o as u32,
-                    });
+                    new_out_r.push(OutIdxEntry { out_gen: op.generation, dir_idx, dst_idx: o as u32 });
                 }
             }
             if new_out_r.len() > 1 {
@@ -519,30 +422,13 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             }
             let new_out_c: Vec<CSiftTransformOutEntry> = new_out_r
                 .iter()
-                .map(|o| CSiftTransformOutEntry {
-                    out_gen: o.out_gen,
-                    dir_idx: o.dir_idx,
-                    dst_idx: o.dst_idx,
-                })
+                .map(|o| CSiftTransformOutEntry { out_gen: o.out_gen, dir_idx: o.dir_idx, dst_idx: o.dst_idx })
                 .collect();
-            write_root_merged_inner(
-                rel,
-                next_seq,
-                retired_seq,
-                prev_dir_sl,
-                &new_dir,
-                prev_out_sl,
-                &new_out_c,
-                true,
-            )
+            write_root_merged_inner(rel, next_seq, retired_seq, prev_dir_sl, &new_dir, prev_out_sl, &new_out_c, true)
         })();
         sift_transform_root_free(&mut prev);
         let (root_ref, root_raw, root_raw_len) = build_res?;
-        let evs_ptr = if new_events.is_empty() {
-            ptr::null_mut()
-        } else {
-            pg_dup_slice(&new_events)?
-        };
+        let evs_ptr = if new_events.is_empty() { ptr::null_mut() } else { pg_dup_slice(&new_events)? };
         *prep_out = CSiftTransformPrepared {
             active: true,
             _pad0: [0; 7],

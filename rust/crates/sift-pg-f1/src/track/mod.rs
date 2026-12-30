@@ -109,19 +109,16 @@ pub use crate::col::pg_prim::{
 };
 pub use crate::root::rowkey::sift_col_track_on;
 pub(crate) use transaction_hooks::{
-    sift_r3_trk_async_maint_ok, sift_r3_trk_baseline, sift_r3_trk_can_reuse_origin,
-    sift_r3_trk_catmemo_begin, sift_r3_trk_catmemo_slot, sift_r3_trk_catmemo_valid,
-    sift_r3_trk_check_err, sift_r3_trk_check_rowkey_valid, sift_r3_trk_hear_channel,
-    sift_r3_trk_hear_has_any, sift_r3_trk_index_close, sift_r3_trk_index_get_relation,
-    sift_r3_trk_index_is_valid, sift_r3_trk_index_open, sift_r3_trk_index_ready,
-    sift_r3_trk_install_triggers, sift_r3_trk_is_heap_am, sift_r3_trk_log_get,
-    sift_r3_trk_log_read_chan, sift_r3_trk_log_set_chan, sift_r3_trk_naptime_ms,
-    sift_r3_trk_notice_concurrent_incomplete, sift_r3_trk_notice_ctid_queue, sift_r3_trk_now_us,
-    sift_r3_trk_open_heap_briefly, sift_r3_trk_rearm_apply, sift_r3_trk_rearm_if_missing,
-    sift_r3_trk_rearmable, sift_r3_trk_rechain_rel, sift_r3_trk_reconcile_remove,
-    sift_r3_trk_recovery_in_progress, sift_r3_trk_repack_witness, sift_r3_trk_request_rearm,
-    sift_r3_trk_snap_check, sift_r3_trk_table_close, sift_r3_trk_test_hold_gate,
-    sift_r3_trk_track_deaf, sift_r3_trk_xid_is_current, sift_r3_trk_xid_state,
+    sift_r3_trk_async_maint_ok, sift_r3_trk_baseline, sift_r3_trk_can_reuse_origin, sift_r3_trk_catmemo_begin,
+    sift_r3_trk_catmemo_slot, sift_r3_trk_catmemo_valid, sift_r3_trk_check_err, sift_r3_trk_check_rowkey_valid,
+    sift_r3_trk_hear_channel, sift_r3_trk_hear_has_any, sift_r3_trk_index_close, sift_r3_trk_index_get_relation,
+    sift_r3_trk_index_is_valid, sift_r3_trk_index_open, sift_r3_trk_index_ready, sift_r3_trk_install_triggers,
+    sift_r3_trk_is_heap_am, sift_r3_trk_log_get, sift_r3_trk_log_read_chan, sift_r3_trk_log_set_chan,
+    sift_r3_trk_naptime_ms, sift_r3_trk_notice_concurrent_incomplete, sift_r3_trk_notice_ctid_queue,
+    sift_r3_trk_now_us, sift_r3_trk_open_heap_briefly, sift_r3_trk_rearm_apply, sift_r3_trk_rearm_if_missing,
+    sift_r3_trk_rearmable, sift_r3_trk_rechain_rel, sift_r3_trk_reconcile_remove, sift_r3_trk_recovery_in_progress,
+    sift_r3_trk_repack_witness, sift_r3_trk_request_rearm, sift_r3_trk_snap_check, sift_r3_trk_table_close,
+    sift_r3_trk_test_hold_gate, sift_r3_trk_track_deaf, sift_r3_trk_xid_is_current, sift_r3_trk_xid_state,
 };
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_track: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([

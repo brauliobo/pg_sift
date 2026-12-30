@@ -14,21 +14,11 @@ use crate::slab_reclaim::{plan_empty_slabs, plan_suffix_trims};
 impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
     /// Recycles empty slabs back to the data zone or lowers `high_water` if at EOF
     /// (`sift_fsm_recycle_slabs_batch`).
-    pub(crate) fn recycle_empty_slabs(
-        &self,
-        limit: usize,
-        truncating: bool,
-    ) -> Result<u32, SiftError> {
+    pub(crate) fn recycle_empty_slabs(&self, limit: usize, truncating: bool) -> Result<u32, SiftError> {
         let meta = self.read_meta()?;
         let root = self.read_root()?;
         let dir = self.load_slab_dir(&root)?;
-        let victims = plan_empty_slabs(
-            &dir,
-            &root,
-            BlockNo::new(meta.high_water),
-            truncating,
-            limit,
-        );
+        let victims = plan_empty_slabs(&dir, &root, BlockNo::new(meta.high_water), truncating, limit);
         let mut returned = 0u32;
 
         for v in victims {
@@ -39,11 +29,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             let mut wmeta = FsmMetaBlock0::decode(tx.page(s0))?;
             let mut wroot = FsmRootPage::decode(tx.page(s1))?;
             let at_end = v.start.as_u32() + v.nblocks == wmeta.high_water;
-            let loss = if v.lone_host {
-                v.nblocks - 1
-            } else {
-                v.nblocks
-            };
+            let loss = if v.lone_host { v.nblocks - 1 } else { v.nblocks };
 
             if v.owner_blk == BlockNo::new(SIFT_FSM_BLKNO) {
                 let Some(at) = slab_table_find(&wroot.slabs, v.start) else {
@@ -150,12 +136,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
     }
 }
 
-fn trim_slab_bits(
-    slabs: &mut [crate::wire::SiftFsmSlab],
-    start: BlockNo,
-    keep: u32,
-    old_nblocks: u32,
-) -> bool {
+fn trim_slab_bits(slabs: &mut [crate::wire::SiftFsmSlab], start: BlockNo, keep: u32, old_nblocks: u32) -> bool {
     let Some(at) = slab_table_find(slabs, start) else {
         return false;
     };

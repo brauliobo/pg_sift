@@ -3,11 +3,7 @@
 //! `src/agg/scope/{bin_band,shape,candidate,marker}.c`).
 
 /// Selects the index of the oldest evictable memo slot in a ring (`oldest_slot` in `src/col/scope/memo.c`).
-pub fn memo_ring_oldest_idx(
-    populated: &[bool],
-    in_xact: &[bool],
-    used_ticks: &[u64],
-) -> Option<usize> {
+pub fn memo_ring_oldest_idx(populated: &[bool], in_xact: &[bool], used_ticks: &[u64]) -> Option<usize> {
     let n = populated.len().min(in_xact.len()).min(used_ticks.len());
     let mut best: Option<(usize, u64)> = None;
     for i in 0..n {
@@ -90,10 +86,7 @@ pub fn bin_band_finalize(
             *m &= bin_qual_mask;
         }
     }
-    let naggs = agg_kinds
-        .len()
-        .min(agg_fclauses.len())
-        .min(agg_attnos.len());
+    let naggs = agg_kinds.len().min(agg_fclauses.len()).min(agg_attnos.len());
     for j in 0..naggs {
         // SAGG_COUNT_STAR = 0, SAGG_COUNT = 1
         if (agg_kinds[j] != 0 && agg_kinds[j] != 1) || agg_fclauses[j] > 64 {
@@ -129,9 +122,7 @@ pub fn scope_shape_reason(code: u8) -> &'static str {
         }
         1 => "the table of keys is a sub-select, a function or a CTE",
         2 => "the table of keys is a materialized view or a foreign table",
-        3 => {
-            "the table of keys is sampled, or an inheritance parent whose rows depend on its children"
-        }
+        3 => "the table of keys is sampled, or an inheritance parent whose rows depend on its children",
         4 => "the table of keys is read through a view",
         5 => {
             "a condition of the table of keys is volatile, reads a sub-select or an executor parameter, or may raise an error"
@@ -141,8 +132,6 @@ pub fn scope_shape_reason(code: u8) -> &'static str {
             "the scope relation is a table inside a join in the sub-select of a semi join: only a semi join to the scope relation itself is read from the units"
         }
         8 => "a scan reads one scope relation: another join to a scope relation stays a join",
-        _ => {
-            "the table of keys may hold a key more than once, and the join counts a row for each of them"
-        }
+        _ => "the table of keys may hold a key more than once, and the join counts a row for each of them",
     }
 }

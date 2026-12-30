@@ -1,18 +1,14 @@
 use crate::f2::consts::SIFT_PART_DESC_DV_META;
 use crate::f2::storage::abi::base::CPartDesc;
-use crate::f2::storage::abi::consts::{
-    SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
-};
+use crate::f2::storage::abi::consts::{SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::granule::part::write_abi::CZone;
 use crate::f2::storage::granule::part::{SEC_ZONES, part_ncols, part_ngranules};
-use crate::f2::storage::l0::delvec::dv_exports::{
-    sift_r3_dv_extents_push, sift_r3_dv_settle, sift_r3_dv_write,
-};
+use crate::f2::storage::l0::delvec::dv_exports::{sift_r3_dv_extents_push, sift_r3_dv_settle, sift_r3_dv_write};
 use crate::f2::storage::l0::delvec::pg::sift_r3_dv_settle_aux_try;
 use crate::f2::storage::l0::delvec::{
-    CDvGranuleEntry, CDvHeaderData, CExtent, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED,
-    dv_entries_off, sift_r3_dv_alloc_scratch_cx, sift_r3_dv_delete_release_cx,
+    CDvGranuleEntry, CDvHeaderData, CExtent, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, dv_entries_off,
+    sift_r3_dv_alloc_scratch_cx, sift_r3_dv_delete_release_cx,
 };
 use crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv;
 use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_release, sift_r3_pin_open};
@@ -22,8 +18,8 @@ use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_HAS_TIME0, SIFT_ZONE_NONE};
 use sift_abi::HostRel;
+use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_HAS_TIME0, SIFT_ZONE_NONE};
 use sift_f2_l0::delvec_algo::dv_dirty_zone_bounds;
 use sift_host::SiftError;
 pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {
@@ -36,9 +32,7 @@ pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {
         base.add(64).cast::<u64>().write_unaligned(0); // ndead
         (*d).flags &= !(SIFT_PART_FLAG_DV_SETTLED as u16);
         let sf = base.add(228).cast::<u16>();
-        *sf &= !(SIFT_PART_DESC_HAS_DELTA_TAIL
-            | SIFT_PART_DESC_DV_TAIL_KNOWN
-            | SIFT_PART_DESC_DV_META);
+        *sf &= !(SIFT_PART_DESC_HAS_DELTA_TAIL | SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_DV_META);
         base.add(232).cast::<u64>().write_unaligned(0); // dv_nrows
         base.add(240).cast::<i64>().write_unaligned(0); // dv_time_min
         base.add(248).cast::<i64>().write_unaligned(0); // dv_time_max
@@ -62,10 +56,7 @@ impl ScratchCxGuard {
             let old = sift_r3_mcxt_current();
             let scx = sift_r3_dv_alloc_scratch_cx(old, name.as_ptr())?;
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-            Ok(Self {
-                _guard: Some(_guard),
-                scx,
-            })
+            Ok(Self { _guard: Some(_guard), scx })
         }
     }
 }
@@ -98,14 +89,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
         sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled)?;
         scratch._guard.take();
         if stripped != 0 {
-            sift_r3_dv_settle_aux_try(
-                1,
-                rel,
-                (*d).dv_blk,
-                stripped,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )?;
+            sift_r3_dv_settle_aux_try(1, rel, (*d).dv_blk, stripped, ptr::null_mut(), ptr::null_mut())?;
         }
         sift_r3_dv_extents_push(rel, d, release, nrelease)?;
         if (*settled).ndirty == 0 {
@@ -172,46 +156,27 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                     _p.write_unaligned(_p.read_unaligned() | (SIFT_PART_DESC_DV_META));
                 }
             }
-            if hdr_blk != INVALID_BLOCK_NUMBER
-                && (ext_flags & SIFT_PART_EXT_REMOTE) == 0
-                && ngranules != 0
-                && tcol >= 0
+            if hdr_blk != INVALID_BLOCK_NUMBER && (ext_flags & SIFT_PART_EXT_REMOTE) == 0 && ngranules != 0 && tcol >= 0
             {
                 let _scratch = ScratchCxGuard::enter(c"sift dv meta")?;
                 let mut part: *mut sift_pg_col::host::types::CSiftPart = ptr::null_mut();
                 sift_pg_base::host_result!(sift_r3_part_open_desc(rel, d, part_id, &mut part))?;
                 let mut zlen = 0u64;
                 let mut zones_ptr = core::ptr::null_mut();
-                sift_pg_base::host_result!(sift_r3_part_read_section(
-                    rel,
-                    part,
-                    SEC_ZONES,
-                    &mut zlen,
-                    &mut zones_ptr))?;
+                sift_pg_base::host_result!(sift_r3_part_read_section(rel, part, SEC_ZONES, &mut zlen, &mut zones_ptr))?;
                 let (p_ng, p_nc) = (part_ngranules(part), u32::from(part_ncols(part)));
-                let need_zlen =
-                    u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);
+                let need_zlen = u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);
                 if !zones_ptr.is_null() && (tcol as u32) < p_nc && zlen >= need_zlen {
                     let dirty_gids: Vec<u32> = {
                         let eoff = dv_entries_off(h_ptr.cast::<u8>()) as usize;
                         let esz = core::mem::size_of::<CDvGranuleEntry>();
-                        let raw = opt_slice(
-                            h_ptr.byte_add(eoff).cast::<u8>(),
-                            (ndirty as usize).saturating_mul(esz),
-                        );
+                        let raw = opt_slice(h_ptr.byte_add(eoff).cast::<u8>(), (ndirty as usize).saturating_mul(esz));
                         raw.chunks_exact(esz)
-                            .map(|c| {
-                                c.as_ptr()
-                                    .cast::<CDvGranuleEntry>()
-                                    .read_unaligned()
-                                    .granule_id
-                            })
+                            .map(|c| c.as_ptr().cast::<CDvGranuleEntry>().read_unaligned().granule_id)
                             .collect()
                     };
                     let tz = {
-                        let base_z = zones_ptr
-                            .cast::<CZone>()
-                            .add((tcol as usize) * (p_ng as usize));
+                        let base_z = zones_ptr.cast::<CZone>().add((tcol as usize) * (p_ng as usize));
                         opt_slice(base_z, p_ng as usize)
                     };
                     let (lo, hi) = dv_dirty_zone_bounds(

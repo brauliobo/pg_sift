@@ -1,7 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::preagg::derived::abi::{
-    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
+    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::dirty::SiftPreaggDirtyRange;
 use core::ffi::c_int;
@@ -9,9 +8,9 @@ use core::mem::size_of;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::ledger_ops::compare_ledger_records;
 use sift_f2_derived::parallel::{
-    BuildSpec, DIRTY_RANGE_BYTES, PartPlanFlags, SOURCE_PART_BYTES, ScanPart,
-    SiftDerivedBuildShape, SiftDerivedDirtyLayout, SiftDerivedRefreshScan, SourceShape,
-    build_bytes, build_shape, dirty_layout, dirty_record_cap, part_disp,
+    BuildSpec, DIRTY_RANGE_BYTES, PartPlanFlags, SOURCE_PART_BYTES, ScanPart, SiftDerivedBuildShape,
+    SiftDerivedDirtyLayout, SiftDerivedRefreshScan, SourceShape, build_bytes, build_shape, dirty_layout,
+    dirty_record_cap, part_disp,
 };
 use sift_f2_wire::caps::SiftDerivedLinkMode;
 use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
@@ -37,11 +36,7 @@ pub(crate) fn sift_derived_par_dirty_layout(
 ) -> SiftDerivedDirtyLayout {
     dirty_layout(n, record_cap, ndirty, npriors)
 }
-pub(crate) fn sift_derived_par_dirty_record_cap(
-    dirty: &[SiftPreaggDirtyRange],
-
-    cap: &mut u32,
-) -> bool {
+pub(crate) fn sift_derived_par_dirty_record_cap(dirty: &[SiftPreaggDirtyRange], cap: &mut u32) -> bool {
     let ranges = dirty;
     let found = dirty_record_cap(ranges.iter().map(|r| (r.first, r.end)));
     *cap = found.unwrap_or(0);
@@ -58,12 +53,7 @@ pub(crate) unsafe fn sift_derived_par_build_shape(
     shape: &mut SiftDerivedBuildShape,
 ) -> bool {
     let parts = unsafe { opt_slice(parts, n.max(0) as usize) };
-    let spec = BuildSpec {
-        preagg,
-        granular,
-        lookup,
-        dict_leaves,
-    };
+    let spec = BuildSpec { preagg, granular, lookup, dict_leaves };
     let sources = parts.iter().map(|p| SourceShape {
         ngranules: p.part.ngranules,
         splittable: p.part.ngranules > 0 && !p.patched && p.part.dv_blk == INVALID_BLOCK_NUMBER,
@@ -128,20 +118,10 @@ pub(crate) unsafe fn sift_derived_par_outcome(
     next: *mut SiftDerivedResumeCursor,
 ) -> bool {
     let (scan, at) = (&*scan, *lineage);
-    let lineage = WireResume {
-        src_gen: at.src_gen,
-        granule: at.granule,
-        flags: at.flags,
-    };
+    let lineage = WireResume { src_gen: at.src_gen, granule: at.granule, flags: at.flags };
     let (more, cursor) = scan.outcome(lineage, lineage_left, target_gen);
     if let Some(c) = cursor {
-        unsafe {
-            *next = SiftDerivedResumeCursor {
-                src_gen: c.src_gen,
-                granule: c.granule,
-                flags: c.flags,
-            }
-        };
+        unsafe { *next = SiftDerivedResumeCursor { src_gen: c.src_gen, granule: c.granule, flags: c.flags } };
     }
     more
 }
@@ -183,9 +163,7 @@ pub(crate) unsafe fn sift_derived_order_ledger(l: &mut SiftDerivedLedger) {
             });
         }
         if mode != SiftDerivedLinkMode::GranuleLinks as u8
-            && records
-                .windows(2)
-                .any(|w| w[0].link.src_gen == w[1].link.src_gen)
+            && records.windows(2).any(|w| w[0].link.src_gen == w[1].link.src_gen)
         {
             l.header.link_mode = SiftDerivedLinkMode::MultiGen as u8;
         }

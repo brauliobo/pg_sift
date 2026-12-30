@@ -87,10 +87,7 @@ pub fn schedule_visit_part(
     dv_blk: u32,
 ) -> ScheduleVisitResult {
     if st.consumed >= st.limit {
-        return ScheduleVisitResult {
-            action: ScheduleVisitAction::StopLimit,
-            sort_key: 0,
-        };
+        return ScheduleVisitResult { action: ScheduleVisitAction::StopLimit, sort_key: 0 };
     }
     let split = ngranules > 0 && dv_blk == INVALID_BLOCK_NUMBER;
     st.consumed = st.consumed.saturating_add(nbytes);
@@ -103,27 +100,15 @@ pub fn schedule_visit_part(
         st.last = part_gen;
         if split {
             st.split = st.split.saturating_add(u64::from(ngranules));
-            ScheduleVisitResult {
-                action: ScheduleVisitAction::CountSplit,
-                sort_key: 0,
-            }
+            ScheduleVisitResult { action: ScheduleVisitAction::CountSplit, sort_key: 0 }
         } else {
             let sort_key = (u64::from(u32::MAX - ngranules) << 32) | u64::from(st.nparts as u32);
-            ScheduleVisitResult {
-                action: ScheduleVisitAction::CountWhole,
-                sort_key,
-            }
+            ScheduleVisitResult { action: ScheduleVisitAction::CountWhole, sort_key }
         }
     } else if split {
-        ScheduleVisitResult {
-            action: ScheduleVisitAction::DispatchSplit,
-            sort_key: 0,
-        }
+        ScheduleVisitResult { action: ScheduleVisitAction::DispatchSplit, sort_key: 0 }
     } else {
-        ScheduleVisitResult {
-            action: ScheduleVisitAction::DispatchSkip,
-            sort_key: 0,
-        }
+        ScheduleVisitResult { action: ScheduleVisitAction::DispatchSkip, sort_key: 0 }
     }
 }
 
@@ -163,24 +148,11 @@ pub fn plan_schedule_run(
 ) -> ScheduleRunPlan {
     let parallel_range = nparts == 1 && split > 1 && planned > 0;
     let scheduled = more || (nparts > 0 && !parallel_range);
-    let derived_state = if more {
-        SiftDerivedState::Building as u8
-    } else {
-        SiftDerivedState::Ready as u8
-    };
+    let derived_state = if more { SiftDerivedState::Building as u8 } else { SiftDerivedState::Ready as u8 };
     let split_clamped = split.min(i32::MAX as u64) as i32;
     let useful = (nparts - 1).max(split_clamped - 1);
-    let workers = if locked || in_parallel {
-        0
-    } else {
-        planned.min(useful).max(0)
-    };
-    ScheduleRunPlan {
-        scheduled,
-        derived_state,
-        workers,
-        use_sort: unordered || has_whole,
-    }
+    let workers = if locked || in_parallel { 0 } else { planned.min(useful).max(0) };
+    ScheduleRunPlan { scheduled, derived_state, workers, use_sort: unordered || has_whole }
 }
 
 /// Clamped refresh telemetry fields (`sift_derived_report_telemetry`).
@@ -198,16 +170,8 @@ pub const fn clamp_refresh_telemetry(
     plan_defer_reasons: u16,
     extra_defer_reasons: u16,
 ) -> ClampedTelemetry {
-    let cg = if candidate_granules > u32::MAX as u64 {
-        u32::MAX
-    } else {
-        candidate_granules as u32
-    };
-    let dg = if decoded_granules > u32::MAX as u64 {
-        u32::MAX
-    } else {
-        decoded_granules as u32
-    };
+    let cg = if candidate_granules > u32::MAX as u64 { u32::MAX } else { candidate_granules as u32 };
+    let dg = if decoded_granules > u32::MAX as u64 { u32::MAX } else { decoded_granules as u32 };
     ClampedTelemetry {
         candidate_granules: cg,
         decoded_granules: dg,
@@ -222,12 +186,7 @@ pub const fn clamp_refresh_telemetry(
 /// Checks whether a part touches blocks at or above `cut`
 /// (`sift_derived_part_touches_tail` in `idle_tail.c`).
 #[inline]
-pub fn part_touches_tail(
-    header_blk: u32,
-    stream_tail_blocks: u64,
-    extlist_pages: &[u32],
-    cut: u32,
-) -> bool {
+pub fn part_touches_tail(header_blk: u32, stream_tail_blocks: u64, extlist_pages: &[u32], cut: u32) -> bool {
     header_blk >= cut || stream_tail_blocks > 0 || extlist_pages.iter().any(|&p| p >= cut)
 }
 
@@ -255,11 +214,7 @@ pub const fn compute_span_cut(hw: u32, reusable: u64, min_blocks: u64, move_bloc
     if reusable < min_blocks {
         return hw;
     }
-    let cap = if reusable < move_blocks {
-        reusable
-    } else {
-        move_blocks
-    };
+    let cap = if reusable < move_blocks { reusable } else { move_blocks };
     let take = if cap < hw as u64 { cap } else { hw as u64 };
     hw - (take as u32)
 }
@@ -332,10 +287,7 @@ pub fn plan_idle_tail_candidates(
         kept.push(li);
     }
 
-    Some(IdleTailCandidatePlan {
-        cut,
-        kept_indices: kept,
-    })
+    Some(IdleTailCandidatePlan { cut, kept_indices: kept })
 }
 
 /// Budget admissibility check for one relocation attempt (`sift_derived_move_idle_tail`).
@@ -360,10 +312,7 @@ pub const fn tail_attempt_budget_ok(
 #[inline]
 pub const fn tail_attempt_write_pages(want_data: u64, nparts: i32, dir_meta: u32) -> u64 {
     let np = if nparts > 0 { nparts as u64 } else { 0 };
-    want_data
-        .saturating_add(np)
-        .saturating_add(5)
-        .saturating_add(6u64.saturating_mul(dir_meta as u64))
+    want_data.saturating_add(np).saturating_add(5).saturating_add(6u64.saturating_mul(dir_meta as u64))
 }
 
 /// Classification of the page at `hw - 1` (`live_tail_part` in `idle_tail.c`).
@@ -451,10 +400,7 @@ pub fn precheck_tail_pinned(
     cut: u32,
 ) -> TailPinnedPrecheck {
     if derived_state != SiftDerivedState::Ready as u8 || dir_blocks.iter().any(|&b| b >= cut) {
-        return TailPinnedPrecheck {
-            already_pinned: true,
-            check_indices: Vec::new(),
-        };
+        return TailPinnedPrecheck { already_pinned: true, check_indices: Vec::new() };
     }
     let n = record_derived_gens.len().min(record_headers.len());
     let mut seen = HashSet::with_capacity(n.min(32));
@@ -465,15 +411,9 @@ pub fn precheck_tail_pinned(
             continue;
         }
         if record_headers[i] >= cut {
-            return TailPinnedPrecheck {
-                already_pinned: true,
-                check_indices: Vec::new(),
-            };
+            return TailPinnedPrecheck { already_pinned: true, check_indices: Vec::new() };
         }
         check.push(i);
     }
-    TailPinnedPrecheck {
-        already_pinned: false,
-        check_indices: check,
-    }
+    TailPinnedPrecheck { already_pinned: false, check_indices: check }
 }

@@ -17,8 +17,8 @@ use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::pg::BOOLOID;
 use sift_col_am::agg_heavy::may_raise::{
-    AppendChild, Call, CallScope, CaseParts, PlannedRte, QueryParts, RaiseHost, RaiseWalk,
-    SubLinkInfo, SubPlanInfo, Volatility,
+    AppendChild, Call, CallScope, CaseParts, PlannedRte, QueryParts, RaiseHost, RaiseWalk, SubLinkInfo, SubPlanInfo,
+    Volatility,
 };
 use sift_col_am::agg_heavy::tree::{CteRef, QueryWalk, RteSecurity, TreeHost};
 use sift_host::SiftError;
@@ -27,22 +27,20 @@ use crate::hooks::{pg_children, pg_node_list};
 use crate::ile_pg_entry;
 
 use super::call_raises::{
-    ext_call_raises_impl, hashed_test_raises_with, inner_quals_impl, node_raises_itself_impl,
-    op_support_raises_with, query_derives_raising_impl, rte_raises_itself_impl,
-    sublink_accumulates_arrays_impl,
+    ext_call_raises_impl, hashed_test_raises_with, inner_quals_impl, node_raises_itself_impl, op_support_raises_with,
+    query_derives_raising_impl, rte_raises_itself_impl, sublink_accumulates_arrays_impl,
 };
 use super::safety::{
-    aggref_raises_impl, indexed_expr_impl, initplan_of_impl, initplan_ok_impl, limit_raises_impl,
-    list_to_u64s, query_one_row_impl, query_sorts_raise_impl, rte_has_rls_impl,
-    winfunc_raises_impl,
+    aggref_raises_impl, indexed_expr_impl, initplan_of_impl, initplan_ok_impl, limit_raises_impl, list_to_u64s,
+    query_one_row_impl, query_sorts_raise_impl, rte_has_rls_impl, winfunc_raises_impl,
 };
 use crate::abi::consts::RTE_CTE;
 use crate::abi::consts::{
     BTORDER_PROC, F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, PARAM_EXTERN, RELOPT_BASEREL,
 };
 use crate::ile::pg::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SCALAR_ARRAY_OP, copy_object, cstr_ref, expr_type,
-    list_append, list_first, list_len, list_nth, node_tag, u64_ptr,
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SCALAR_ARRAY_OP, copy_object, cstr_ref, expr_type, list_append,
+    list_first, list_len, list_nth, node_tag, u64_ptr,
 };
 
 const F_JSON_BUILD_ARRAY_ANY: u32 = 3198;
@@ -64,9 +62,7 @@ pub(super) struct RlsSafetyHost {
 impl RlsSafetyHost {
     #[inline]
     pub(super) fn new() -> Self {
-        Self {
-            safe: core::cell::RefCell::new(([(0, 0); 16], 0)),
-        }
+        Self { safe: core::cell::RefCell::new(([(0, 0); 16], 0)) }
     }
 }
 
@@ -155,11 +151,7 @@ fn try_visit_select_query_children(
 
 impl TreeHost for RlsSafetyHost {
     #[inline]
-    fn any_child(
-        &self,
-        node: u64,
-        found: impl FnMut(u64) -> Result<bool, SiftError>,
-    ) -> Result<bool, SiftError> {
+    fn any_child(&self, node: u64, found: impl FnMut(u64) -> Result<bool, SiftError>) -> Result<bool, SiftError> {
         IleSafetyHost.any_child(node, found)
     }
     #[inline]
@@ -189,21 +181,14 @@ impl TreeHost for RlsSafetyHost {
                 let (cache, len) = &mut *guard;
                 super::safety::rte_has_rls_cached(u64_ptr(query), u64_ptr(rte), true, cache, len)?
             };
-            if found(RteSecurity {
-                secured,
-                subquery: u64_p(sub),
-            })? {
+            if found(RteSecurity { secured, subquery: u64_p(sub) })? {
                 return Ok(true);
             }
         }
         Ok(false)
     }
     #[inline]
-    fn any_cte_query(
-        &self,
-        query: u64,
-        found: impl FnMut(u64) -> Result<bool, SiftError>,
-    ) -> Result<bool, SiftError> {
+    fn any_cte_query(&self, query: u64, found: impl FnMut(u64) -> Result<bool, SiftError>) -> Result<bool, SiftError> {
         IleSafetyHost.any_cte_query(query, found)
     }
     fn tag(&self, node: u64) -> Result<u64, SiftError> {
@@ -262,34 +247,29 @@ impl TreeHost for IleSafetyHost {
             return Ok(items);
         }
         let mut out = sift_host::StackVec::new();
-        if let Ok(Some(_)) = crate::plan::host::client::try_visit_expr_children::<
-            core::convert::Infallible,
-        >(crate::pg::node_ptr(node), false, |val| {
-            out.push(crate::ile::pg::ptr_u64(val));
-            Ok(false)
-        }) {
+        if let Ok(Some(_)) = crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
+            crate::pg::node_ptr(node),
+            false,
+            |val| {
+                out.push(crate::ile::pg::ptr_u64(val));
+                Ok(false)
+            },
+        ) {
             return Ok(out);
         }
         sift_pg_core::sys::crt::host_cb::with_pg_children(node, 0, 0, true, |items| {
             Ok(sift_host::StackVec::from_slice(items))
         })
     }
-    fn any_child(
-        &self,
-        node: u64,
-        mut found: impl FnMut(u64) -> Result<bool, SiftError>,
-    ) -> Result<bool, SiftError> {
-        let tag =
-            crate::plan::host::client::read::node_tag(crate::pg::u64_const::<c_void>(node)) as i32;
+    fn any_child(&self, node: u64, mut found: impl FnMut(u64) -> Result<bool, SiftError>) -> Result<bool, SiftError> {
+        let tag = crate::plan::host::client::read::node_tag(crate::pg::u64_const::<c_void>(node)) as i32;
         let layout = sift_pg_sys::pg_layout();
         if tag == layout.t_var || tag == layout.t_const || tag == layout.t_param {
             return Ok(false);
         }
-        if let Some(hit) =
-            host::client::try_visit_expr_children(crate::pg::node_ptr(node), false, |child| {
-                found(child as usize as u64)
-            })?
-        {
+        if let Some(hit) = host::client::try_visit_expr_children(crate::pg::node_ptr(node), false, |child| {
+            found(child as usize as u64)
+        })? {
             return Ok(hit);
         }
         sift_pg_core::sys::crt::host_cb::with_pg_children(node, 0, 0, true, |items| {
@@ -380,14 +360,11 @@ impl TreeHost for IleSafetyHost {
         Ok(false)
     }
     fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
-        let cl =
-            host::client::read::query_cte_list(crate::pg::u64_const::<sift_abi::PgNode>(query));
+        let cl = host::client::read::query_cte_list(crate::pg::u64_const::<sift_abi::PgNode>(query));
         let slice = host::client::ptr_list_slice(cl.cast_const());
         let mut out = Vec::with_capacity(slice.len());
         for &cte in slice {
-            out.push(host::client::read::cte_query(crate::pg::u64_const::<
-                sift_abi::PgNode,
-            >(cte)));
+            out.push(host::client::read::cte_query(crate::pg::u64_const::<sift_abi::PgNode>(cte)));
         }
         Ok(out)
     }
@@ -396,13 +373,9 @@ impl TreeHost for IleSafetyHost {
         query: u64,
         mut found: impl FnMut(u64) -> Result<bool, SiftError>,
     ) -> Result<bool, SiftError> {
-        let cl =
-            host::client::read::query_cte_list(crate::pg::u64_const::<sift_abi::PgNode>(query));
+        let cl = host::client::read::query_cte_list(crate::pg::u64_const::<sift_abi::PgNode>(query));
         for &cte in host::client::ptr_list_slice(cl.cast_const()) {
-            if found(host::client::read::cte_query(crate::pg::u64_const::<
-                sift_abi::PgNode,
-            >(cte)))?
-            {
+            if found(host::client::read::cte_query(crate::pg::u64_const::<sift_abi::PgNode>(cte)))? {
                 return Ok(true);
             }
         }
@@ -418,21 +391,13 @@ impl TreeHost for IleSafetyHost {
         Ok(leaf::levels_up(node)? as u32)
     }
     fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(host::client::read::planner_parent(
-            crate::pg::u64_const::<sift_abi::PgNode>(root),
-        )))
+        Ok(u64_p(host::client::read::planner_parent(crate::pg::u64_const::<sift_abi::PgNode>(root))))
     }
     fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(host::client::read::planner_parse(
-            crate::pg::u64_const::<sift_abi::PgNode>(root),
-        )))
+        Ok(u64_p(host::client::read::planner_parse(crate::pg::u64_const::<sift_abi::PgNode>(root))))
     }
     fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
-        Ok(
-            host::client::read::query_has_row_security(crate::pg::u64_const::<sift_abi::PgNode>(
-                query,
-            )) != 0,
-        )
+        Ok(host::client::read::query_has_row_security(crate::pg::u64_const::<sift_abi::PgNode>(query)) != 0)
     }
     fn has_sublinks(&self, query: u64) -> Result<bool, SiftError> {
         Ok(((native_ast::query_flags(query as *const _) >> 4) & 1) != 0)
@@ -492,13 +457,8 @@ impl RaiseHost for IleSafetyHost {
         })
     }
     fn subroot(&self, glob: u64, plan_id: u32) -> Result<u64, SiftError> {
-        let srs = u64_ptr::<sift_abi::PgNode>(
-            fields::global(crate::pg::u64_const::<sift_abi::PgNode>(glob).cast())[0],
-        );
-        Ok(u64_p(list_nth(
-            srs.cast_const().cast(),
-            (plan_id as i32) - 1,
-        )))
+        let srs = u64_ptr::<sift_abi::PgNode>(fields::global(crate::pg::u64_const::<sift_abi::PgNode>(glob).cast())[0]);
+        Ok(u64_p(list_nth(srs.cast_const().cast(), (plan_id as i32) - 1)))
     }
     fn first_column_type(&self, query: u64) -> Result<u32, SiftError> {
         let tl = pg_fields::targets(query as *const _);
@@ -507,13 +467,7 @@ impl RaiseHost for IleSafetyHost {
     }
     fn hashed_test_raises(&self, testexpr: u64, walk: &mut RaiseWalk) -> Result<bool, SiftError> {
         hashed_test_raises_with(u64_ptr(testexpr), |fid, args, ty, ic| {
-            let call = Call {
-                fid,
-                args: u64_p(args),
-                result: ty,
-                input_collation: ic,
-                ..Call::default()
-            };
+            let call = Call { fid, args: u64_p(args), result: ty, input_collation: ic, ..Call::default() };
             walk.support_raises(self, call)
         })
     }
@@ -527,10 +481,7 @@ impl RaiseHost for IleSafetyHost {
         let wl = host::client::ptr_list_slice(native_ast::case_arms(node as *const _) as *const _);
         let mut whens = sift_host::StackVec::with_capacity(wl.len());
         for &w in wl {
-            whens.push((
-                native_ast::when_expr(w as *const _),
-                native_ast::when_result(w as *const _),
-            ));
+            whens.push((native_ast::when_expr(w as *const _), native_ast::when_result(w as *const _)));
         }
         Ok(CaseParts {
             arg: native_ast::case_arg(node as *const _),
@@ -558,26 +509,14 @@ impl RaiseHost for IleSafetyHost {
             let tw = native::operators_raw(2, u64::from(opno), 0, 0, 0)?;
             let fid = leaf::family_proc(u64::from(opf), tw[0], tw[1], BTORDER_PROC)? as u32;
             let pair = leaf::list_pair(la, ra)?;
-            out.push(Call {
-                fid,
-                args: pair,
-                result: 23,
-                input_collation: ic,
-                ..Call::default()
-            });
+            out.push(Call { fid, args: pair, result: 23, input_collation: ic, ..Call::default() });
         }
         Ok(out)
     }
     fn min_max_call(&self, node: u64) -> Result<Call, SiftError> {
         let w = fields::min_max(crate::pg::u64_const::<sift_abi::PgNode>(node).cast());
         let cmp_proc = native::type_cache_raw(w[0])?[2] as u32;
-        Ok(Call {
-            fid: cmp_proc,
-            args: w[2],
-            result: 23,
-            input_collation: w[1] as u32,
-            ..Call::default()
-        })
+        Ok(Call { fid: cmp_proc, args: w[2], result: 23, input_collation: w[1] as u32, ..Call::default() })
     }
     fn call_of(&self, node: u64) -> Result<Option<Call>, SiftError> {
         match node_tag(u64_ptr(node)) {
@@ -629,13 +568,7 @@ impl RaiseHost for IleSafetyHost {
     }
     fn op_support_raises(&self, node: u64, walk: &mut RaiseWalk) -> Result<bool, SiftError> {
         op_support_raises_with(u64_ptr(node), |fid, args, ty, ic| {
-            let call = Call {
-                fid,
-                args: u64_p(args),
-                result: ty,
-                input_collation: ic,
-                ..Call::default()
-            };
+            let call = Call { fid, args: u64_p(args), result: ty, input_collation: ic, ..Call::default() };
             walk.support_raises(self, call)
         })
     }
@@ -667,12 +600,7 @@ impl RaiseHost for IleSafetyHost {
         )?;
         Ok((v >= 0).then_some(v != 0))
     }
-    fn builtin_raises(
-        &self,
-        call: &Call,
-        scope: CallScope<'_>,
-        walk: &RaiseWalk,
-    ) -> Result<bool, SiftError> {
+    fn builtin_raises(&self, call: &Call, scope: CallScope<'_>, walk: &RaiseWalk) -> Result<bool, SiftError> {
         let rtable = match scope.queries.last() {
             Some(&q) => pg_fields::rtable(q as *const _),
             None => ptr::null_mut::<PgList>(),
@@ -705,11 +633,7 @@ impl RaiseHost for IleSafetyHost {
     }
     fn inlined_in_subxact(&self, call: &Call, walk: &mut RaiseWalk) -> Result<bool, SiftError> {
         let saved = walk.clone();
-        let mut ctx = InlineSubxactCtx {
-            walk,
-            call,
-            raises: true,
-        };
+        let mut ctx = InlineSubxactCtx { walk, call, raises: true };
         let failed = native::subtransaction_bool(
             (inline_run_tramp as *const ()) as *mut sift_abi::PgNode,
             (&raw mut ctx).cast::<sift_abi::PgNode>(),
@@ -747,8 +671,7 @@ impl RaiseHost for IleSafetyHost {
             u64::from(call.input_collation),
         )?;
         let body = native::expression_ptr(fe, 2, 0)?;
-        let kept = (node_tag(body) == TAG_FUNCEXPR
-            && pg_fields::function(body.cast()) as u32 == call.fid)
+        let kept = (node_tag(body) == TAG_FUNCEXPR && pg_fields::function(body.cast()) as u32 == call.fid)
             .then_some(u64_p(fe));
         Ok((u64_p(body), kept))
     }
@@ -767,11 +690,9 @@ impl RaiseHost for IleSafetyHost {
         }
         let parse = rw[1];
         let rtable = pg_fields::rtable(parse as *const _).cast::<sift_abi::PgNode>();
-        let rtable_iter =
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) };
+        let rtable_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) };
         let all_base = crate::pg::node_ptr(native::planner_raw(root as *mut _)?[0]);
-        let has_setop =
-            fields::query(crate::pg::u64_const::<sift_abi::PgNode>(parse).cast())[4] != 0;
+        let has_setop = fields::query(crate::pg::u64_const::<sift_abi::PgNode>(parse).cast())[4] != 0;
         let base_empty = native::expression_bool(all_base, 8, 0)?;
         let arr = u64_ptr::<*mut sift_abi::PgNode>(rw[6]);
         let arr_sz = rw[7] as i32;
@@ -808,20 +729,11 @@ impl RaiseHost for IleSafetyHost {
             let subroot = rel_w[2];
             let inh = (rte_w[2] & 4) != 0;
             rtes.push(if subroot != 0 {
-                PlannedRte::Planned {
-                    security_quals,
-                    subroot,
-                }
+                PlannedRte::Planned { security_quals, subroot }
             } else if inh {
-                PlannedRte::Appended {
-                    security_quals,
-                    rti: rti as u32,
-                }
+                PlannedRte::Appended { security_quals, rti: rti as u32 }
             } else if !is_dummy {
-                PlannedRte::Unplanned {
-                    security_quals,
-                    subquery: native_ast::subquery(rte.cast()),
-                }
+                PlannedRte::Unplanned { security_quals, subquery: native_ast::subquery(rte.cast()) }
             } else {
                 PlannedRte::Dummy { security_quals }
             });
@@ -955,10 +867,7 @@ impl RaiseHost for IleSafetyHost {
     fn builds_variadic_json(&self, fid: u32) -> Result<bool, SiftError> {
         Ok(matches!(
             fid,
-            F_JSON_BUILD_OBJECT_ANY
-                | F_JSONB_BUILD_OBJECT_ANY
-                | F_JSON_BUILD_ARRAY_ANY
-                | F_JSONB_BUILD_ARRAY_ANY
+            F_JSON_BUILD_OBJECT_ANY | F_JSONB_BUILD_OBJECT_ANY | F_JSON_BUILD_ARRAY_ANY | F_JSONB_BUILD_ARRAY_ANY
         ))
     }
     fn polymorphic(&self, typid: u32) -> Result<bool, SiftError> {

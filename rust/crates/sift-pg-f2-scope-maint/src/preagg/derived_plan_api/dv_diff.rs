@@ -3,21 +3,17 @@ use super::super::derived_ledger_api::{
 };
 use super::dv_bits::{check_part_lineage, diff_preagg_dv_bits};
 use super::{
-    CDerivedDirtyPlan, CPlanSpecMeta, MemoryContextDelete, derived_records_unsettled_carry_ok,
-    derived_source_checked, sift_f2c_current_mem_ctx, sift_host_derived_ops_has_merge,
-    sift_mem_allocset_create,
+    CDerivedDirtyPlan, CPlanSpecMeta, MemoryContextDelete, derived_records_unsettled_carry_ok, derived_source_checked,
+    sift_f2c_current_mem_ctx, sift_host_derived_ops_has_merge, sift_mem_allocset_create,
 };
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS,
-};
+use crate::f2::preagg::common::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS};
 use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
 use crate::host::{SiftLookupPlanPartArgs, sift_lookup_plan_part, sift_maint_step_active};
 use crate::preagg::api::am::sift_preagg_validate_lookup;
 use crate::preagg::derived::abi::{
-    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
+    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::io_read::sift_rs_derived_full_part_dirty_rows;
 use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
@@ -30,13 +26,9 @@ use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_DREBUILD_NEW_PART: u16 = 1u16 << 0;
 const SIFT_DREBUILD_FULL_PART: u16 = 128;
-use crate::f2::preagg::common::{
-    SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV,
-};
+use crate::f2::preagg::common::{SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV};
 const SIFT_DREBUILD_LOOKUP: u16 = 16;
-use crate::f2::preagg::common::{
-    SIFT_DDEFER_BUDGET, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_LINEAGE,
-};
+use crate::f2::preagg::common::{SIFT_DDEFER_BUDGET, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_LINEAGE};
 const SIFT_DDEFER_CURSOR: u16 = 4;
 const SIFT_DDEFER_UNSETTLED_CARRY: u16 = 1u16 << 3;
 #[inline]
@@ -47,11 +39,7 @@ unsafe fn mark_range(bits: *mut u64, start: u32, count: u32) {
 }
 #[inline]
 fn derived_dirty_rows(dead_rows: u64, affected_rows: u64, has_non_dead_dirty: bool) -> u64 {
-    if has_non_dead_dirty {
-        dead_rows.max(affected_rows)
-    } else {
-        dead_rows
-    }
+    if has_non_dead_dirty { dead_rows.max(affected_rows) } else { dead_rows }
 }
 #[inline]
 fn part_admit_bytes(pp: &SiftDerivedPartPlan) -> u64 {
@@ -104,11 +92,7 @@ unsafe fn plan_set_full_part(
         let source = &*source;
         sift_pg_base::guard::free_opt(dirty_bits);
         pp.dirty_granules = ng;
-        let old_ndead = if !old.is_null() {
-            (*old).link.src_ndead
-        } else {
-            0
-        };
+        let old_ndead = if !old.is_null() { (*old).link.src_ndead } else { 0 };
         let (mut dr, mut rr) = (0u64, pp.rebuild_reasons);
         pg_global::result(|| {
             sift_rs_derived_full_part_dirty_rows(
@@ -161,11 +145,7 @@ unsafe fn plan_one_part(
         let nwords = (ng + 63) / 64;
         let has_dv = sr.part.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (sr.part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
-        let old = if !previous.is_null() {
-            sift_derived_record(previous, pgen)
-        } else {
-            ptr::null()
-        };
+        let old = if !previous.is_null() { sift_derived_record(previous, pgen) } else { ptr::null() };
         let covered = previous.is_null()
             || (*previous).header.link_mode != SIFT_DERIVED_GRANULE_LINKS
             || (!old.is_null() && record_granule_span(&*old) > 0);
@@ -182,11 +162,7 @@ unsafe fn plan_one_part(
         let base_current = allow_reuse
             && !old.is_null()
             && covered
-            && check_source_current(
-                (index, base, skip_check_src, ops.cast()),
-                (previous, source, old),
-                (plan, preagg),
-            );
+            && check_source_current((index, base, skip_check_src, ops.cast()), (previous, source, old), (plan, preagg));
         if defer_by_cursor {
             if base_current
                 && (lookup_view.is_null()
@@ -213,11 +189,7 @@ unsafe fn plan_one_part(
             pp_ref.candidate_rows = sr.part.nrows;
             pp_ref.candidate_bytes = sr.part.nbytes;
             pp_ref.est_rewrite_bytes = sr.part.nbytes;
-            pp_ref.rebuild_reasons |= if old.is_null() {
-                SIFT_DREBUILD_NEW_PART
-            } else {
-                SIFT_DREBUILD_FULL_PART
-            };
+            pp_ref.rebuild_reasons |= if old.is_null() { SIFT_DREBUILD_NEW_PART } else { SIFT_DREBUILD_FULL_PART };
             return;
         }
         let mut dirty_bits: *mut u64 = ptr::null_mut();
@@ -265,21 +237,13 @@ unsafe fn plan_one_part(
             return;
         }
         if sift_host_derived_ops_has_merge(ops.cast()) && old.is_null() {
-            if let Some(lineage_bytes) = check_part_lineage(
-                base,
-                source,
-                previous,
-                by_granule,
-                if !preagg.is_null() { sm.att_bloom } else { 0 },
-            ) {
+            if let Some(lineage_bytes) =
+                check_part_lineage(base, source, previous, by_granule, if !preagg.is_null() { sm.att_bloom } else { 0 })
+            {
                 pp_ref.has_lineage = true;
                 pp_ref.rebuild_reasons |= SIFT_DREBUILD_LINEAGE;
                 pp_ref.dirty_granules = 0;
-                pp_ref.est_rewrite_bytes = if lineage_bytes > 0 {
-                    lineage_bytes
-                } else {
-                    sr.part.nbytes
-                };
+                pp_ref.est_rewrite_bytes = if lineage_bytes > 0 { lineage_bytes } else { sr.part.nbytes };
                 sift_pg_base::guard::free_opt(dirty_bits);
                 return;
             }
@@ -294,11 +258,7 @@ unsafe fn plan_one_part(
         {
             let outer = sift_f2c_current_mem_ctx().cast::<u8>();
             let tmp = sift_mem_allocset_create(outer.cast(), c"sift derived part plan".as_ptr());
-            let g_start = if !for_health
-                && cursor.src_gen == pgen
-                && cursor.granule > 0
-                && cursor.granule < ng
-            {
+            let g_start = if !for_health && cursor.src_gen == pgen && cursor.granule > 0 && cursor.granule < ng {
                 cursor.granule
             } else {
                 0
@@ -354,22 +314,13 @@ unsafe fn plan_one_part(
             let old_ndead = u64::from((*old).link.src_ndead);
             let dead_delta = sr.part.ndead.abs_diff(old_ndead);
             let has_non_dead = pp_ref.lookup_dirty_granules > 0
-                || (pp_ref.rebuild_reasons & (SIFT_DREBUILD_LOOKUP | SIFT_DREBUILD_DICT_OR_META))
-                    != 0
+                || (pp_ref.rebuild_reasons & (SIFT_DREBUILD_LOOKUP | SIFT_DREBUILD_DICT_OR_META)) != 0
                 || (sr.part.ndead == 0 && (pp_ref.rebuild_reasons & SIFT_DREBUILD_COL_DELTA) != 0);
-            pp_ref.dirty_rows = derived_dirty_rows(
-                if dead_delta > 0 {
-                    dead_delta
-                } else {
-                    sr.part.ndead
-                },
-                cand_rows,
-                has_non_dead,
-            );
+            pp_ref.dirty_rows =
+                derived_dirty_rows(if dead_delta > 0 { dead_delta } else { sr.part.ndead }, cand_rows, has_non_dead);
             pp_ref.candidate_rows = cand_rows;
             pp_ref.candidate_bytes = cand_bytes;
-            pp_ref.est_rewrite_bytes =
-                (payload_bytes * u64::from(dg) + u64::from(ng) - 1) / u64::from(ng);
+            pp_ref.est_rewrite_bytes = (payload_bytes * u64::from(dg) + u64::from(ng) - 1) / u64::from(ng);
             return;
         }
         plan_set_full_part(pp, source, old, ng, dirty_bits);
@@ -377,11 +328,7 @@ unsafe fn plan_one_part(
             (*pp).rebuild_reasons |= SIFT_DREBUILD_COL_DELTA;
         }
         if has_dv {
-            (*pp).rebuild_reasons |= if unsettled {
-                SIFT_DREBUILD_UNSETTLED_DV
-            } else {
-                SIFT_DREBUILD_DV
-            };
+            (*pp).rebuild_reasons |= if unsettled { SIFT_DREBUILD_UNSETTLED_DV } else { SIFT_DREBUILD_DV };
         }
         let _ = BLCKSZ;
     }
@@ -465,22 +412,14 @@ unsafe fn plan_defer_budget_part(
         let out = &mut *out;
         let sr = &*source;
         let pgen = sr.part.part_gen;
-        let old = if !previous.is_null() {
-            sift_derived_record(previous, pgen)
-        } else {
-            ptr::null()
-        };
+        let old = if !previous.is_null() { sift_derived_record(previous, pgen) } else { ptr::null() };
         let covered = previous.is_null()
             || (*previous).header.link_mode != SIFT_DERIVED_GRANULE_LINKS
             || (!old.is_null() && record_granule_span(&*old) > 0);
         let base_current = allow_reuse
             && !old.is_null()
             && covered
-            && check_source_current(
-                (index, base, skip_check_src, ops.cast()),
-                (previous, source, old),
-                (plan, preagg),
-            );
+            && check_source_current((index, base, skip_check_src, ops.cast()), (previous, source, old), (plan, preagg));
         *pp = sift_pg_base::zero::FromZeros::new_zeroed();
         pp.source = *sr;
         pp.has_old = !old.is_null();
@@ -546,8 +485,7 @@ pub(super) unsafe fn plan_step_part(
     in_window_done: &mut c_int,
 ) {
     unsafe {
-        if !before && !after && plan_budget_full(out, budget, scan_cap, for_health, *in_window_done)
-        {
+        if !before && !after && plan_budget_full(out, budget, scan_cap, for_health, *in_window_done) {
             if plan_defer_budget_part(
                 index,
                 base,
@@ -601,28 +539,9 @@ pub(super) unsafe fn plan_step_part(
 }
 unsafe fn check_source_current(
     rel: (*mut sift_abi::HostRel, *const u8, bool, *const u8),
-    src: (
-        *const SiftDerivedLedger,
-        *const SiftDerivedSourcePart,
-        *const SiftDerivedRecord,
-    ),
-    spec: (
-        *const sift_abi::handles::Plan,
-        *const crate::preagg::api::abi::CPreaggIndexSpec,
-    ),
+    src: (*const SiftDerivedLedger, *const SiftDerivedSourcePart, *const SiftDerivedRecord),
+    spec: (*const sift_abi::handles::Plan, *const crate::preagg::api::abi::CPreaggIndexSpec),
 ) -> bool {
     let src_rel = if rel.2 { ptr::null() } else { rel.1 };
-    unsafe {
-        derived_source_checked(
-            rel.0,
-            src_rel,
-            rel.3.cast(),
-            src.0,
-            src.1,
-            src.2,
-            rel.1.cast(),
-            spec.0,
-            spec.1,
-        )
-    }
+    unsafe { derived_source_checked(rel.0, src_rel, rel.3.cast(), src.0, src.1, src.2, rel.1.cast(), spec.0, spec.1) }
 }

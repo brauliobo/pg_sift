@@ -21,12 +21,7 @@ fn legacy_entries_preserve_the_prefix_and_initialize_the_column_range() {
 
 #[test]
 fn projected_digest_distinguishes_no_match_from_cancelling_matches() {
-    let a = GranuleColDigest {
-        attnum: 1,
-        hash_lo: 7,
-        hash_hi: 9,
-        ..Default::default()
-    };
+    let a = GranuleColDigest { attnum: 1, hash_lo: 7, hash_hi: 9, ..Default::default() };
     let b = GranuleColDigest { attnum: 2, ..a };
     assert_eq!(project_digest(&[a, b], 1), None);
     assert_eq!(project_digest(&[a, b], 2), Some((7, 9)));
@@ -36,34 +31,14 @@ fn projected_digest_distinguishes_no_match_from_cancelling_matches() {
 
 #[test]
 fn entries_must_be_ordered_and_within_the_digest_section() {
-    let a = GranuleState {
-        slot: 1,
-        col_count: 1,
-        ..Default::default()
-    };
-    let b = GranuleState {
-        slot: 2,
-        col_off: 1,
-        ..a
-    };
+    let a = GranuleState { slot: 1, col_count: 1, ..Default::default() };
+    let b = GranuleState { slot: 2, col_off: 1, ..a };
     assert!(valid_entries(&[a, b], 2));
     assert!(!valid_entries(&[b, a], 2));
     assert!(!valid_entries(&[a, a], 2));
     assert!(!valid_entries(&[a, b], 1));
-    assert!(!valid_entries(
-        &[GranuleState {
-            col_off: u32::MAX,
-            ..a
-        }],
-        u32::MAX
-    ));
-    assert!(!valid_entries(
-        &[GranuleState {
-            flags: !SIFT_GSTATE_KNOWN,
-            ..a
-        }],
-        2
-    ));
+    assert!(!valid_entries(&[GranuleState { col_off: u32::MAX, ..a }], u32::MAX));
+    assert!(!valid_entries(&[GranuleState { flags: !SIFT_GSTATE_KNOWN, ..a }], 2));
 }
 
 #[test]

@@ -93,11 +93,7 @@ pub fn decode_cd_page_prev_xids(page: &[u8]) -> Option<CdPagePrevXids> {
         return None;
     }
     let d = &page[PAGE_DATA_OFF..];
-    Some(CdPagePrevXids {
-        prev_blk: u32_at(d, 12),
-        min_xid: u64_at(d, 24),
-        max_xid: u64_at(d, 32),
-    })
+    Some(CdPagePrevXids { prev_blk: u32_at(d, 12), min_xid: u64_at(d, 24), max_xid: u64_at(d, 32) })
 }
 
 /// Computes `SIFT_CDENT_FLAG_HAS_TIME0 | SIFT_CDENT_FLAG_HAS_TIME1` for a changed attribute `attno`.
@@ -132,11 +128,7 @@ pub struct PointTailKey {
 }
 /// Decides whether `sift_r3_cds_point_read_try` can reuse its cached `CPointTailHolder`.
 #[inline]
-pub const fn point_tail_cache_hit(
-    cacheable: bool,
-    cached: PointTailKey,
-    current: PointTailKey,
-) -> bool {
+pub const fn point_tail_cache_hit(cacheable: bool, cached: PointTailKey, current: PointTailKey) -> bool {
     cacheable
         && cached.ver == current.ver
         && cached.gen_id == current.gen_id

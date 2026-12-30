@@ -1,9 +1,8 @@
 use crate::cd::maint_orch::{McBuildSlotCtx, mc_build_slot_rs};
 use crate::cd::mapcache::{
-    ALL_ATTRS, BLCKSZ, CMapCacheReqInfo, CMapGenResult, CSiftColDeltaWatch, MC, MapKey, MapSlot,
-    PG_UINT32_MAX, SettledCtx, advance_max, settled_keep_cb, sift_cache_room,
-    sift_col_delta_part_map_unref, sift_r3_mc_cache_commit, sift_r3_mc_map_ref,
-    sift_r3_mc_map_ref_checked, sift_r3_mc_register_hooks, sift_r3_mc_req_info_try,
+    ALL_ATTRS, BLCKSZ, CMapCacheReqInfo, CMapGenResult, CSiftColDeltaWatch, MC, MapKey, MapSlot, PG_UINT32_MAX,
+    SettledCtx, advance_max, settled_keep_cb, sift_cache_room, sift_col_delta_part_map_unref, sift_r3_mc_cache_commit,
+    sift_r3_mc_map_ref, sift_r3_mc_map_ref_checked, sift_r3_mc_register_hooks, sift_r3_mc_req_info_try,
     sift_r3_mc_tail_info_try, slot_hit, slot_settled_for,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
@@ -32,39 +31,32 @@ fn advance_slot(
     let (ver, vis) = ver_vis;
     let (req_part_gen, ngranules, granule) = target;
     unsafe {
-        let (mut watch, built_bloom, base_map, base_gens, base_st, base_recent, has_bytes) = MC
-            .with(|c| {
-                let mut st = c.borrow_mut();
-                let Some(s) = st.slots.get_mut(&key) else {
-                    return Err(sift_host::SiftError::new(
-                        sift_host::SiftErrorKind::InvalidParam {
-                            msg: "mapcache slot missing".to_owned(),
-                        },
-                    ));
-                };
-                s.building = true;
-                let bgens: Vec<CMapGenResult> = if key.part_gen == 0 {
-                    s.part_maps
-                        .iter()
-                        .map(|(&part_gen, &(map, map_bytes))| CMapGenResult {
-                            part_gen,
-                            map,
-                            map_bytes,
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                Ok((
-                    s.watch,
-                    s.built_bloom,
-                    s.get_map(req_part_gen),
-                    bgens,
-                    s.writers.settled_through,
-                    s.writers.recent.clone(),
-                    s.map_bytes() > 0,
-                ))
-            })?;
+        let (mut watch, built_bloom, base_map, base_gens, base_st, base_recent, has_bytes) = MC.with(|c| {
+            let mut st = c.borrow_mut();
+            let Some(s) = st.slots.get_mut(&key) else {
+                return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::InvalidParam {
+                    msg: "mapcache slot missing".to_owned(),
+                }));
+            };
+            s.building = true;
+            let bgens: Vec<CMapGenResult> = if key.part_gen == 0 {
+                s.part_maps
+                    .iter()
+                    .map(|(&part_gen, &(map, map_bytes))| CMapGenResult { part_gen, map, map_bytes })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Ok((
+                s.watch,
+                s.built_bloom,
+                s.get_map(req_part_gen),
+                bgens,
+                s.writers.settled_through,
+                s.writers.recent.clone(),
+                s.map_bytes() > 0,
+            ))
+        })?;
         struct BuildGuard(MapKey);
         impl Drop for BuildGuard {
             fn drop(&mut self) {
@@ -114,11 +106,7 @@ fn advance_slot(
                 bbloom: built_bloom,
                 w: &mut watch,
                 bmap: base_map,
-                bgens: if base_gens.is_empty() {
-                    ptr::null()
-                } else {
-                    base_gens.as_ptr()
-                },
+                bgens: if base_gens.is_empty() { ptr::null() } else { base_gens.as_ptr() },
                 nbgens: base_gens.len() as i32,
                 bst: base_st,
                 sk_ctx: (&raw mut sctx).cast(),
@@ -258,21 +246,13 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         };
         sift_r3_mc_req_info_try(rel, entry.cast(), vis.cast(), &mut info)?;
         let snap_ok = !info.serializable
-            && (info.snap_type == SNAPSHOT_MVCC
-                || info.snap_type == SNAPSHOT_ANY
-                || info.snap_type == SNAPSHOT_DIRTY);
-        if (view_tail.is_null() && (info.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
-            || info.recovery
-            || !snap_ok
+            && (info.snap_type == SNAPSHOT_MVCC || info.snap_type == SNAPSHOT_ANY || info.snap_type == SNAPSHOT_DIRTY);
+        if (view_tail.is_null() && (info.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0) || info.recovery || !snap_ok
         {
             *hit_out = false;
             return Ok(());
         }
-        let want = if attnum_bloom == 0 {
-            ALL_ATTRS
-        } else {
-            attnum_bloom
-        };
+        let want = if attnum_bloom == 0 { ALL_ATTRS } else { attnum_bloom };
         let mvcc = info.snap_type == SNAPSHOT_MVCC;
         let shared_cap = info.cache_limit / 2;
         let mut tail_info = crate::cd::mapcache::CMapTailInfo::default();
@@ -295,12 +275,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             let mut st = c.borrow_mut();
             let s = st.slots.get(&key)?;
             if (have_tail || key.mvcc)
-                && slot_hit(
-                    s,
-                    entry,
-                    &info,
-                    if have_tail { Some(&tail_info) } else { None },
-                )
+                && slot_hit(s, entry, &info, if have_tail { Some(&tail_info) } else { None })
                 && (want & s.skipped_bloom) == 0
                 && slot_settled_for(s, &info, vis)
             {
@@ -346,8 +321,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         let settled_ok = MC.with(|c| {
             let mut st = c.borrow_mut();
             if let Some(s) = st.slots.get(&key)
-                && (s.watch.npages > c_int::from(tail_info.anchor.npages)
-                    || s.tail_blk != tail_info.tail_blk)
+                && (s.watch.npages > c_int::from(tail_info.anchor.npages) || s.tail_blk != tail_info.tail_blk)
             {
                 st.drop_slot(&key);
             }
@@ -372,15 +346,11 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             let _ = sift_cache_room(512 * 1024);
             MC.with(|c| {
                 let mut st = c.borrow_mut();
-                st.slots
-                    .insert(key, new_empty_slot(key, info.relhash, want));
+                st.slots.insert(key, new_empty_slot(key, info.relhash, want));
                 st.lru.push_back(key);
             });
         }
-        let other_key = MapKey {
-            mvcc: !key.mvcc,
-            ..key
-        };
+        let other_key = MapKey { mvcc: !key.mvcc, ..key };
         MC.with(|c| {
             let mut st = c.borrow_mut();
             let from_opt = st.slots.get(&other_key).cloned();
@@ -424,17 +394,15 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         });
         let hit_now = MC.with(|c| {
             let st = c.borrow();
-            st.slots
-                .get(&key)
-                .is_some_and(|s| slot_hit(s, entry, &info, Some(&tail_info)))
+            st.slots.get(&key).is_some_and(|s| slot_hit(s, entry, &info, Some(&tail_info)))
         });
         let (mut result_map, mut advanced) = (ptr::null_mut(), true);
         if hit_now {
             let ok = MC.with(|c| {
                 let st = c.borrow();
-                st.slots.get(&key).is_some_and(|s| {
-                    sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut result_map)
-                })
+                st.slots
+                    .get(&key)
+                    .is_some_and(|s| sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut result_map))
             });
             if !ok {
                 *hit_out = false;
@@ -456,10 +424,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             let retry_want = if !advanced {
                 MC.with(|c| {
                     let st = c.borrow();
-                    st.slots
-                        .get(&key)
-                        .filter(|s| s.watch.npages > 0)
-                        .map(|s| s.built_bloom)
+                    st.slots.get(&key).filter(|s| s.watch.npages > 0).map(|s| s.built_bloom)
                 })
             } else {
                 None

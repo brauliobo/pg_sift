@@ -4,21 +4,19 @@ use crate::common::{call_eb, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
-    CMemoryContextCallback, CTwoKeyValue, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_BINS,
-    TWO_MAX_AGGS, TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MEM_INIT_BLOCK, TWO_PG_C_COLL,
-    TWO_PG_DEFAULT_COLL, TWO_STAR_MAX_DIMS, preagg_span_ref, preagg_span_unref, stored_slot,
+    CMemoryContextCallback, CTwoKeyValue, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_BINS, TWO_MAX_AGGS,
+    TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MEM_INIT_BLOCK, TWO_PG_C_COLL, TWO_PG_DEFAULT_COLL, TWO_STAR_MAX_DIMS,
+    preagg_span_ref, preagg_span_unref, stored_slot,
 };
 use crate::two::core::pg::{
-    sift_f2agg_mcxt_create, sift_f2pg_two_agg_par_meta, sift_f2pg_two_exact_float,
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_reg_cb,
-    sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree, sift_f2pg_two_rstat_inc,
-    sift_f2pg_two_work_mem_budget,
+    sift_f2agg_mcxt_create, sift_f2pg_two_agg_par_meta, sift_f2pg_two_exact_float, sift_f2pg_two_mcxt_alloc,
+    sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree,
+    sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
 };
 use crate::two::shared::cache::{
-    TwoSharedComp, TwoSharedSel, two_preagg_init_dist, two_preagg_read_dist,
-    two_preagg_shared_attach_dims, two_preagg_shared_dist_get, two_shared_comp_ref,
-    two_shared_comp_unref, two_shared_dim_ref, two_shared_dim_unref, two_shared_dist_ref,
-    two_shared_dist_unref, two_shared_sel_ref, two_shared_sel_unref,
+    TwoSharedComp, TwoSharedSel, two_preagg_init_dist, two_preagg_read_dist, two_preagg_shared_attach_dims,
+    two_preagg_shared_dist_get, two_shared_comp_ref, two_shared_comp_unref, two_shared_dim_ref, two_shared_dim_unref,
+    two_shared_dist_ref, two_shared_dist_unref, two_shared_sel_ref, two_shared_sel_unref,
 };
 use core::ffi::c_int;
 use core::mem::{align_of, size_of};
@@ -55,12 +53,7 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
             ktypes[i] = (&*ctx.keyvec[i]).r#type;
             colls[i] = k.collid;
         }
-        if !can_worker_reduce_keys(
-            &ktypes[..nk],
-            &colls[..nk],
-            TWO_PG_DEFAULT_COLL,
-            TWO_PG_C_COLL,
-        ) {
+        if !can_worker_reduce_keys(&ktypes[..nk], &colls[..nk], TWO_PG_DEFAULT_COLL, TWO_PG_C_COLL) {
             return false;
         }
         for agg in opt_slice(spec.agg, spec.naggs.max(0) as usize) {
@@ -89,14 +82,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             let mut agg_nan = [0u8; TWO_MAX_AGGS];
             for (j, agg) in opt_slice(outer.agg, naggs).iter().enumerate() {
                 let (mut is_gen, mut ext, mut ovf) = (false, false, false);
-                sift_f2pg_two_agg_par_meta(
-                    agg,
-                    &mut is_gen,
-                    &mut ext,
-                    &mut ovf,
-                    &mut agg_op[j],
-                    &mut agg_nan[j],
-                );
+                sift_f2pg_two_agg_par_meta(agg, &mut is_gen, &mut ext, &mut ovf, &mut agg_op[j], &mut agg_nan[j]);
                 if exact_float && ovf {
                     threads = 1;
                 }
@@ -111,11 +97,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
                 }
             }
             let mut bx = Box::new(TwoPreaggBatchBox {
-                cb: CMemoryContextCallback {
-                    func: Some(two_batch_gone),
-                    arg: ptr::null_mut(),
-                    next: ptr::null_mut(),
-                },
+                cb: CMemoryContextCallback { func: Some(two_batch_gone), arg: ptr::null_mut(), next: ptr::null_mut() },
                 ctx,
                 gran: [ptr::null_mut(); TWO_FOLD_GRANULES],
                 ready: core::array::from_fn(|_| AtomicU32::new(0)),
@@ -149,12 +131,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
 }
 #[inline]
 pub(crate) fn two_preagg_batch_is_sync(ctx: &CTwoPreaggCtx) -> bool {
-    unsafe {
-        ctx.batch
-            .cast::<TwoPreaggBatchBox>()
-            .as_ref()
-            .is_none_or(|b| b.threads < 2)
-    }
+    unsafe { ctx.batch.cast::<TwoPreaggBatchBox>().as_ref().is_none_or(|b| b.threads < 2) }
 }
 pub(crate) unsafe fn two_preagg_batch_sel_scratch(
     ctx: &mut CTwoPreaggCtx,
@@ -166,12 +143,9 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
         let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
         if ncells > batch.pass_cap {
             let ncap = ncells.max(batch.pass_cap.saturating_mul(2));
-            let nb = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ctx.gcx, ncap as usize, 0, false, eb))?
-                .cast::<bool>();
-            let ns = call_eb(|eb| {
-                sift_f2pg_two_mcxt_alloc(ctx.gcx, (ncap as usize) * size_of::<u32>(), 0, false, eb)
-            })?
-            .cast::<u32>();
+            let nb = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ctx.gcx, ncap as usize, 0, false, eb))?.cast::<bool>();
+            let ns = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ctx.gcx, (ncap as usize) * size_of::<u32>(), 0, false, eb))?
+                .cast::<u32>();
             if !batch.pass_buf.is_null() {
                 sift_f2pg_two_pfree(batch.pass_buf.cast());
                 sift_f2pg_two_pfree(batch.sel_buf.cast());
@@ -186,9 +160,7 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
         Ok(())
     }
 }
-pub(crate) unsafe fn two_preagg_batch_acquire_cx(
-    ctx: &mut CTwoPreaggCtx,
-) -> Result<*mut HostMemCtx, SiftError> {
+pub(crate) unsafe fn two_preagg_batch_acquire_cx(ctx: &mut CTwoPreaggCtx) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         if !ctx.batch.is_null() {
             let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
@@ -283,21 +255,10 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
             for w in batch.workers.iter().take(nwu) {
                 let ng = w.ngroups as u32;
                 if ng > 0 {
-                    let wkeys = if w.raw_keys.is_empty() {
-                        ptr::null()
-                    } else {
-                        w.raw_keys.as_ptr().cast::<CTwoKeyValue>()
-                    };
-                    let wvalid = if w.valids.is_empty() {
-                        ptr::null()
-                    } else {
-                        w.valids.as_ptr()
-                    };
-                    let wacc = if w.raw_accs.is_empty() {
-                        ptr::null()
-                    } else {
-                        w.raw_accs.as_ptr().cast::<CAggAcc>()
-                    };
+                    let wkeys =
+                        if w.raw_keys.is_empty() { ptr::null() } else { w.raw_keys.as_ptr().cast::<CTwoKeyValue>() };
+                    let wvalid = if w.valids.is_empty() { ptr::null() } else { w.valids.as_ptr() };
+                    let wacc = if w.raw_accs.is_empty() { ptr::null() } else { w.raw_accs.as_ptr().cast::<CAggAcc>() };
                     call_eb(|eb| two_preagg_emit_reduced(ctx, wkeys, wvalid, wacc, ng, eb))?;
                     sift_f2pg_two_rstat_inc(7, w.reduced_cells);
                     sift_f2pg_two_rstat_inc(8, u64::from(ng));
@@ -315,19 +276,12 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
                 } else {
                     if has_dist {
                         let fr = &*f;
-                        let cd = &(&*fr.bind.pp).cube[fr.bind.cube as usize] as *const _
-                            as *const CSiftPreaggCubeDesc;
-                        let o = CSiftF2GranOffer {
-                            g: fr.g,
-                            gd: (&raw const fr.gd).cast(),
-                            ..Default::default()
-                        };
+                        let cd = &(&*fr.bind.pp).cube[fr.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
+                        let o = CSiftF2GranOffer { g: fr.g, gd: (&raw const fr.gd).cast(), ..Default::default() };
                         let res = {
                             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fr.cx);
                             sift_pg_base::pg::error::pg_try(|eb| {
-                                sift_pg_f2_storage::storage::leaf::primitives::check_for_interrupts(
-                                    eb,
-                                )
+                                sift_pg_f2_storage::storage::leaf::primitives::check_for_interrupts(eb)
                             })
                             .and_then(|()| {
                                 ctx.pb = fr.bind;
@@ -374,12 +328,8 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx) -> Resul
     unsafe {
         let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
         if batch.n == 0 {
-            let untouched = !ctx.progress.used_fallback
-                && (&*(&*ctx.u).stats).grans_preagg == ctx.progress.grans0;
-            if ctx.ext.as_ref().is_some_and(|e| e.bail_no_cube)
-                && untouched
-                && ctx.gran_data_rejected
-            {
+            let untouched = !ctx.progress.used_fallback && (&*(&*ctx.u).stats).grans_preagg == ctx.progress.grans0;
+            if ctx.ext.as_ref().is_some_and(|e| e.bail_no_cube) && untouched && ctx.gran_data_rejected {
                 ctx.progress.gran_bailed = true;
             }
             return Ok(());
@@ -408,10 +358,7 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx) -> Resul
         res
     }
 }
-pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
-    arg: *mut CTwoPreaggCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(arg: *mut CTwoPreaggCtx, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || -> Result<(), SiftError> {
             if !arg.is_null() {
@@ -422,9 +369,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
     }
 }
 unsafe fn batch_alloc<T>(n: usize) -> Result<*mut T, SiftError> {
-    call_eb(|eb| unsafe {
-        crate::two::core::abi::alloc_typed_mcxt(ptr::null_mut(), n, 0, false, &mut *eb)
-    })
+    call_eb(|eb| unsafe { crate::two::core::abi::alloc_typed_mcxt(ptr::null_mut(), n, 0, false, &mut *eb) })
 }
 pub(crate) unsafe fn two_preagg_batch_add(
     ctx: &mut CTwoPreaggCtx,
@@ -490,17 +435,13 @@ pub(crate) unsafe fn two_preagg_batch_add(
             input: [TwoDistInput::default(); TWO_MAX_DIST * TWO_DIST_BINS],
             shared_dist: [ptr::null_mut(); TWO_MAX_DIST * TWO_DIST_BINS],
         });
-        let cd =
-            &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        let read_rel = if !gran.rel.is_null() {
-            gran.rel
-        } else {
-            offer.rel
-        };
-        let read_gen = f.bind.record.as_ref().map_or_else(
-            || (&*offer.desc.cast::<CSiftPartDesc>()).part_gen,
-            |r| r.link.derived_gen,
-        );
+        let cd = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
+        let read_rel = if !gran.rel.is_null() { gran.rel } else { offer.rel };
+        let read_gen = f
+            .bind
+            .record
+            .as_ref()
+            .map_or_else(|| (&*offer.desc.cast::<CSiftPartDesc>()).part_gen, |r| r.link.derived_gen);
         let read_slot = stored_slot(f.bind.record, offer.g);
         let lookup = ctx.ext.as_ref().is_some_and(|e| e.lookup_dims != 0);
         if ctx.range_dim >= 0 && !ctx.use_month_cells {
@@ -540,11 +481,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         two_preagg_shared_attach_dims(ctx, &mut f, cd, read_rel.cast(), read_gen, read_slot);
         let nkeys = u64::from(gran.ncells) * (f.nkeys as u64);
         let nacc = u64::from(gran.ncells) * ((&*ctx.outer_spec).naggs as u64);
-        let nsets = if !f.dist_bytes.is_null() {
-            u64::from(gran.ncells) * (f.nsets as u64)
-        } else {
-            0
-        };
+        let nsets = if !f.dist_bytes.is_null() { u64::from(gran.ncells) * (f.nsets as u64) } else { 0 };
         let bytes = two_preagg_gran_bytes(
             span,
             u64::from(gran.ncells),
@@ -590,8 +527,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             preagg_span_ref(f.gran.span);
         } else if f.gran.borrowed && f.gran.ncells > 0 {
             let cell_bytes = (f.gran.ncells as usize) * (&*cd).cell_size();
-            let copy =
-                call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, eb))?;
+            let copy = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, eb))?;
             sift_pg_base::guard::copy_opt(f.gran.cells.cast::<u8>(), copy.cast::<u8>(), cell_bytes);
             f.gran.cells = copy;
             f.gran.borrowed = false;
@@ -605,9 +541,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             } else if cg.borrowed && cg.ncells > 0 {
                 let cgran = batch_alloc::<CPreaggGran>(1)?;
                 let cell_bytes = (cg.ncells as usize) * (&*f.comp.cd).cell_size();
-                let copy = call_eb(|eb| {
-                    sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, eb)
-                })?;
+                let copy = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, eb))?;
                 let cgr = &mut *cgran;
                 *cgr = *cg;
                 sift_pg_base::guard::copy_opt(cg.cells.cast::<u8>(), copy.cast::<u8>(), cell_bytes);

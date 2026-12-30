@@ -43,11 +43,7 @@ pub(crate) unsafe fn grow_pg_array<T>(
 fn json_type(u: &CUnRun, i: usize) -> u32 {
     let cols = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize) };
     let c = &cols[i];
-    if c.cls == UN_CLS_TEXT {
-        UN_OID_TEXT
-    } else {
-        c.typid
-    }
+    if c.cls == UN_CLS_TEXT { UN_OID_TEXT } else { c.typid }
 }
 #[inline]
 fn json_held(u: &CUnRun, i: usize) -> bool {
@@ -69,11 +65,7 @@ pub(crate) unsafe fn json_column(
         let w = sift_gather_width(src.r#type);
         let jdata = opt_slice(u.jdata, ncols)[i];
         let jvalid_ptr = opt_slice(u.jvalid, ncols)[i];
-        sift_pg_base::guard::copy_opt(
-            src.data.cast::<u8>(),
-            jdata.cast::<u8>(),
-            (b.n as usize) * w,
-        );
+        sift_pg_base::guard::copy_opt(src.data.cast::<u8>(), jdata.cast::<u8>(), (b.n as usize) * w);
         let jvalid = opt_slice_mut(jvalid_ptr, VEC_WORDS);
         if src.all_valid {
             jvalid[..words].fill(u64::MAX);
@@ -94,9 +86,7 @@ pub(crate) unsafe fn json_column(
                 let ru = r as usize;
                 let mut plen = 0u32;
                 let mut pay = ptr::null();
-                crate::call_host_ptr(|err| {
-                    sift_r3_rs_pull_payload(u.pull, pcol_i, r, &mut plen, &mut pay, err)
-                })?;
+                crate::call_host_ptr(|err| sift_r3_rs_pull_payload(u.pull, pcol_i, r, &mut plen, &mut pay, err))?;
                 let mut res = UN_JX_NULL;
                 let mut ival = 0i64;
                 let mut fval = 0.0f64;
@@ -118,11 +108,7 @@ pub(crate) unsafe fn json_column(
                 if held_i && !pay.is_null() {
                     let mut hval = 0i64;
                     if sift_shred_held_int(pay, plen, &mut hval) {
-                        jdata
-                            .cast::<u8>()
-                            .byte_add(ru * size_of::<i64>())
-                            .cast::<i64>()
-                            .write_unaligned(hval);
+                        jdata.cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().write_unaligned(hval);
                         set_valid_bit(jvalid, ru);
                     }
                 }
@@ -130,21 +116,13 @@ pub(crate) unsafe fn json_column(
                     continue;
                 }
                 if col_cls == UN_CLS_F64 {
-                    jdata
-                        .cast::<u8>()
-                        .byte_add(ru * size_of::<f64>())
-                        .cast::<f64>()
-                        .write_unaligned(fval);
+                    jdata.cast::<u8>().byte_add(ru * size_of::<f64>()).cast::<f64>().write_unaligned(fval);
                 } else if col_cls == UN_CLS_TEXT {
                     let svs_p: *mut CSiftStrView = jdata.cast();
                     let svs = opt_slice_mut(svs_p, VEC_LEN);
                     svs[ru] = make_str_view(tptr.cast::<u8>(), tlen);
                 } else {
-                    jdata
-                        .cast::<u8>()
-                        .byte_add(ru * size_of::<i64>())
-                        .cast::<i64>()
-                        .write_unaligned(ival);
+                    jdata.cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().write_unaligned(ival);
                 }
                 set_valid_bit(jvalid, ru);
             }
@@ -156,11 +134,7 @@ pub(crate) unsafe fn json_column(
         Ok(())
     }
 }
-pub(crate) unsafe fn json_raise_col(
-    u: &mut CUnRun,
-    i: usize,
-    r: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ncols = u.ncols.max(0) as usize;
         let c = &opt_slice(u.cols, ncols)[i];
@@ -178,9 +152,7 @@ pub(crate) unsafe fn json_raise_col(
         let pcol_i = opt_slice(u.pcol, ncols)[i];
         let mut plen = 0u32;
         let mut pay = ptr::null();
-        crate::call_host_ptr(|err| {
-            sift_r3_rs_pull_payload(u.pull, pcol_i, r as u16, &mut plen, &mut pay, err)
-        })?;
+        crate::call_host_ptr(|err| sift_r3_rs_pull_payload(u.pull, pcol_i, r as u16, &mut plen, &mut pay, err))?;
         if pay.is_null() {
             return Ok(());
         }
@@ -210,11 +182,7 @@ pub(crate) unsafe fn json_raise_col(
         Ok(())
     }
 }
-pub(crate) unsafe fn member_col(
-    u: &mut CUnRun,
-    r: &CUnLeaves,
-    c: &CSiftAggCol,
-) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn member_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol) -> Result<c_int, SiftError> {
     unsafe {
         let sch = &*r.schema;
         let sch_cols = opt_slice(sch.cols, sch.ncols.max(0) as usize);
@@ -225,9 +193,7 @@ pub(crate) unsafe fn member_col(
         let mut nm = ptr::null();
         let mut key = ptr::null();
         let mut klen = 0i32;
-        u_pg_member_meta(
-            u.spec, c.jmember, length, &mut path, &mut nm, &mut key, &mut klen,
-        );
+        u_pg_member_meta(u.spec, c.jmember, length, &mut path, &mut nm, &mut key, &mut klen);
         let mut map_id = 0i32;
         if !length && cdef.parent >= 0 {
             let group = i32::from(cdef.parent);
@@ -250,11 +216,8 @@ pub(crate) unsafe fn member_col(
                 }
                 found = u.nmaps;
                 u.nmaps += 1;
-                opt_slice_mut(u.map, u.nmaps as usize)[found as usize] = CUnMap {
-                    group,
-                    key: key_leaf,
-                    value: c.jleaf - 1,
-                };
+                opt_slice_mut(u.map, u.nmaps as usize)[found as usize] =
+                    CUnMap { group, key: key_leaf, value: c.jleaf - 1 };
             }
             map_id = 1 + found;
         }
@@ -435,25 +398,14 @@ unsafe fn doc_member(
         Ok(ok)
     }
 }
-unsafe fn heap_member(
-    u: &mut CUnRun,
-    i: usize,
-    tid: u64,
-    r: u32,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn heap_member(u: &mut CUnRun, i: usize, tid: u64, r: u32) -> Result<(), sift_host::SiftError> {
     let ok = unsafe { doc_member(u, i, r, tid, false, false) }?;
     if !ok {
         u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
     Ok(())
 }
-unsafe fn number_member(
-    u: &mut CUnRun,
-    i: usize,
-    tid: u64,
-    r: u32,
-    f: f64,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn number_member(u: &mut CUnRun, i: usize, tid: u64, r: u32, f: f64) -> Result<(), sift_host::SiftError> {
     let c = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize)[i] };
     if !c.numeric_match.is_null() {
         let mut ni = CUNodeInfo::default();
@@ -587,25 +539,11 @@ pub(crate) unsafe fn member_column(
                 } else {
                     let is_valid = leaf.all_valid || get_valid_bit(leaf_valid, ru);
                     if (c_copy.length || c_copy.ileaf) && is_valid {
-                        let val = leaf
-                            .data
-                            .cast::<u8>()
-                            .byte_add(ru * size_of::<i64>())
-                            .cast::<i64>()
-                            .read_unaligned();
-                        jdata_i
-                            .cast::<u8>()
-                            .byte_add(ru * size_of::<i64>())
-                            .cast::<i64>()
-                            .write_unaligned(val);
+                        let val = leaf.data.cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().read_unaligned();
+                        jdata_i.cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().write_unaligned(val);
                         set_valid_bit(opt_slice_mut(jvalid_i, VEC_WORDS), ru);
                     } else if is_valid {
-                        let f = leaf
-                            .data
-                            .cast::<u8>()
-                            .byte_add(ru * size_of::<f64>())
-                            .cast::<f64>()
-                            .read_unaligned();
+                        let f = leaf.data.cast::<u8>().byte_add(ru * size_of::<f64>()).cast::<f64>().read_unaligned();
                         number_member(u, i, tid, r, f)?;
                     } else if c_copy.length && !u.pull.is_null() {
                         let mut tag = SIFT_COLTAG_UNSURE;
@@ -629,21 +567,13 @@ pub(crate) unsafe fn member_column(
             len: b.n,
             all_valid: false,
             dense: true,
-            r#type: if cls == UN_CLS_F64 {
-                SVEC_F64
-            } else {
-                SVEC_I64
-            },
+            r#type: if cls == UN_CLS_F64 { SVEC_F64 } else { SVEC_I64 },
             ..Default::default()
         };
         Ok(())
     }
 }
-pub(crate) unsafe fn member_heap_col(
-    u: &mut CUnRun,
-    i: usize,
-    r: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn member_heap_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), sift_host::SiftError> {
     if !unsafe { opt_slice(u.cols, u.ncols.max(0) as usize)[i].member } {
         return Ok(());
     }

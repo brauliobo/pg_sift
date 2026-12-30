@@ -11,8 +11,7 @@ use crate::cd::bridge::sift_rs_replace_segment_release_valid;
 use crate::cd::compact::{CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource};
 #[cfg(feature = "testing")]
 use crate::cd::compact::{
-    CSiftColDeltaEntryHdr, sift_col_delta_pass_begin, sift_col_delta_pass_class,
-    sift_col_delta_pass_end,
+    CSiftColDeltaEntryHdr, sift_col_delta_pass_begin, sift_col_delta_pass_class, sift_col_delta_pass_end,
 };
 use crate::cd::delta_events::sift_tbl_cd_foreign_writers_into;
 use crate::cd::dir_cov::{sift_cddir_cov_page_room, sift_cddir_page_is_v2};
@@ -27,44 +26,38 @@ use crate::cd::orch::{
 };
 use crate::cd::point::CSiftColDeltaTarget;
 use crate::cd::trail::{
-    sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents,
-    sift_rs_trail_info,
+    sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents, sift_rs_trail_info,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_fold_group::sift_col_delta_fold_apply_group;
 use crate::common::{
-    INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK,
-    SIFT_PAGE_HDR_SIZE, SIFT_PART_CHANGE, SIFT_PART_COMPACT, SIFT_PT_COL_DELTA_DIR, SNAPSHOT_MVCC,
+    INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE,
+    SIFT_PART_CHANGE, SIFT_PART_COMPACT, SIFT_PT_COL_DELTA_DIR, SNAPSHOT_MVCC,
 };
 use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{
-    pg_mcxt_delete, pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick,
-    sift_cache_used_in_xact, sift_cdi_walk_group, sift_col_delta_collect_record,
-    sift_col_delta_patches_of, sift_f2_fold_due, sift_f2_pg_check_interrupts_try,
-    sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit,
-    sift_manifest_read_col_delta, sift_manifest_read_parts, sift_part_lock_acquire,
-    sift_part_lock_release, sift_part_open, sift_part_read_section, sift_part_section,
-    sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_rowbuf_set_tid, sift_tid_hash_probe,
-    sift_xid_horizon_init, store_open_impl,
+    pg_mcxt_delete, pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
+    sift_cdi_walk_group, sift_col_delta_collect_record, sift_col_delta_patches_of, sift_f2_fold_due,
+    sift_f2_pg_check_interrupts_try, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit,
+    sift_manifest_read_col_delta, sift_manifest_read_parts, sift_part_lock_acquire, sift_part_lock_release,
+    sift_part_open, sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try, sift_r3_mcxt_current,
+    sift_rowbuf_set_tid, sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
 use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::{
-    CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_none, cd_corrupt_raise,
-    sift_col_delta_fold_apply, sift_col_delta_horizon_status,
+    CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_none, cd_corrupt_raise, sift_col_delta_fold_apply,
+    sift_col_delta_horizon_status,
 };
-use crate::leaf::cd_exec::{
-    CSiftColDeltaOps, CSiftColDeltaWriters, cd_rec_is_of_row, cd_writers_add,
-};
+use crate::leaf::cd_exec::{CSiftColDeltaOps, CSiftColDeltaWriters, cd_rec_is_of_row, cd_writers_add};
 pub use crate::leaf::cd_fold::api::*;
 use crate::leaf::{sift_f2_pg_point, sift_f2_pg_rel_info, sift_f2_pg_snap_info};
 #[cfg(feature = "testing")]
 use crate::types::CSiftColDeltaRecs;
 use crate::types::{
-    CCacheKind, CGranuleDesc, CRowBuf, CSiftColDeltaCollector, CSiftColDeltaPatchIter,
-    CSiftF2GranuleBuf, CSiftPartTailView, CSiftPartitionEntry, CXidHorizonCache,
-    sift_f2_pg_vac_delay_point_try,
+    CCacheKind, CGranuleDesc, CRowBuf, CSiftColDeltaCollector, CSiftColDeltaPatchIter, CSiftF2GranuleBuf,
+    CSiftPartTailView, CSiftPartitionEntry, CXidHorizonCache, sift_f2_pg_vac_delay_point_try,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
@@ -77,9 +70,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL};
-use sift_pg_base::abi::consts_shared::{
-    SEC_TID_INDEX, SIFT_CDCOL_GROUP_REPLACE, SIFT_F2_HOST_INDEX,
-};
+use sift_pg_base::abi::consts_shared::{SEC_TID_INDEX, SIFT_CDCOL_GROUP_REPLACE, SIFT_F2_HOST_INDEX};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::externs::sift_pg_raise_status;
@@ -116,11 +107,7 @@ unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDel
             None => Some(i),
             Some(bi) => {
                 let bp = unsafe { &*it.at[bi] };
-                if (cur.attnum, cur.row_ordinal) < (bp.attnum, bp.row_ordinal) {
-                    Some(i)
-                } else {
-                    Some(bi)
-                }
+                if (cur.attnum, cur.row_ordinal) < (bp.attnum, bp.row_ordinal) { Some(i) } else { Some(bi) }
             }
         };
     }
@@ -206,14 +193,7 @@ pub unsafe fn cd_fo_env_open(
         crate::common::tbl_pg_void(rel, || {
             let st = store_open_impl(rel)?;
             let mut eb = SiftErrBuf::default();
-            let hc = sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                size_of::<CXidHorizonCache>(),
-                8,
-                true,
-                &mut eb,
-            );
+            let hc = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), size_of::<CXidHorizonCache>(), 8, true, &mut eb);
             sift_xid_horizon_init(hc.cast(), CFullTransactionId { value: hz_u64 });
             let n_copy = np.max(1) as usize;
             let pc = sift_host_alloc(
@@ -231,22 +211,13 @@ pub unsafe fn cd_fo_env_open(
                     (np.max(0) as usize) * size_of::<CSiftPartDesc>(),
                 );
             }
-            let pe = sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                size_of::<CSiftPartitionEntry>(),
-                8,
-                true,
-                &mut eb,
-            );
+            let pe =
+                sift_host_alloc(ptr::null_mut(), ptr::null_mut(), size_of::<CSiftPartitionEntry>(), 8, true, &mut eb);
             *out_store = st.cast();
             *out_ncols = (*st).ncols;
             *out_cx = sift_r3_mcxt_current();
             *out_hc = hc.cast();
-            *out_hz = CSiftColDeltaHorizon {
-                ctx: hc.cast(),
-                status: sift_col_delta_horizon_status,
-            };
+            *out_hz = CSiftColDeltaHorizon { ctx: hc.cast(), status: sift_col_delta_horizon_status };
             *out_parts = pc.cast();
             *out_pe = pe.cast();
             Ok(())
@@ -259,25 +230,13 @@ fn cd_fo_leaf(store_p: *const crate::types::CSiftF2Store, a: i16) -> c_int {
     }
     let s = unsafe { &*store_p };
     let host_kind = unsafe { *s.host.cast::<c_int>() };
-    if host_kind == SIFT_F2_HOST_INDEX {
-        c_int::from(a) - 1
-    } else {
-        unsafe { *s.att_first.add(a as usize) }
-    }
+    if host_kind == SIFT_F2_HOST_INDEX { c_int::from(a) - 1 } else { unsafe { *s.att_first.add(a as usize) } }
 }
 struct FoGrpCtx {
     folded_leaf: *mut bool,
     ncols: c_int,
 }
-unsafe extern "C" fn cd_fo_grp_cb(
-    l: u16,
-    _k: c_int,
-    _ie: bool,
-    _ei: u32,
-    _ec: u32,
-    _c: *const c_void,
-    a: *mut c_void,
-) {
+unsafe extern "C" fn cd_fo_grp_cb(l: u16, _k: c_int, _ie: bool, _ei: u32, _ec: u32, _c: *const c_void, a: *mut c_void) {
     let g = unsafe { &*a.cast::<FoGrpCtx>() };
     if c_int::from(l) < g.ncols {
         unsafe { *g.folded_leaf.add(usize::from(l)) = true };
@@ -297,10 +256,7 @@ pub unsafe fn cd_fo_open_hook_try(
         sift_f2_pace_pages(1);
         unsafe { sift_r3_l0_pace_pay_try() }?;
     } else if !pt.is_null() {
-        let mut g = FoGrpCtx {
-            folded_leaf: fl,
-            ncols,
-        };
+        let mut g = FoGrpCtx { folded_leaf: fl, ncols };
         unsafe {
             sift_cdi_walk_group(
                 pt.cast(),
@@ -366,42 +322,25 @@ pub unsafe fn cd_fo_apply_gran(
         } else if (pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
             unsafe { sift_col_delta_fold_apply_group(rows_p.cast(), ptr::from_ref(&pt)) };
         } else if lf >= 0 {
-            if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1)
-                != unsafe { *rows.kinds.add(lf as usize) }
-            {
+            if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) != unsafe { *rows.kinds.add(lf as usize) } {
                 if unsafe { *remap_gen } != pg {
                     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
                     let k = (0..nparts as usize)
                         .find(|&k| unsafe { (*parts.add(k)).part_gen } == pg)
                         .unwrap_or(nparts as usize);
-                    let part = unsafe {
-                        sift_part_open(rel, (*parts.add(k)).header_blk, pg, part_id as u32)
-                    };
+                    let part = unsafe { sift_part_open(rel, (*parts.add(k)).header_blk, pg, part_id as u32) };
                     unsafe {
-                        *remap = crate::leaf::cd_build_col_remap(
-                            store_p.cast(),
-                            rel,
-                            part.cast(),
-                            cx.cast(),
-                        )
-                        .cast();
+                        *remap = crate::leaf::cd_build_col_remap(store_p.cast(), rel, part.cast(), cx.cast()).cast();
                         *remap_gen = pg;
                     }
                 }
-                let sc = unsafe {
-                    *(*(*remap).cast::<crate::types::CSiftColRemap>())
-                        .num64_scale
-                        .add(lf as usize)
-                } as u8;
+                let sc =
+                    unsafe { *(*(*remap).cast::<crate::types::CSiftColRemap>()).num64_scale.add(lf as usize) } as u8;
                 sift_col_delta_patch_widen(&mut pt, sc);
             }
             let (mut old, mut oldlen) = (ptr::null(), 0u32);
             if unsafe { sift_col_delta_fold_apply(&mut *rows, lf, &pt, &mut old, &mut oldlen) } {
-                let mut wide = SiftExtVec {
-                    ext: ptr::null_mut(),
-                    n: 0,
-                    cap: 0,
-                };
+                let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
                 unsafe {
                     sift_tbl_blob_release_ref(rel, old, oldlen, (&raw mut wide).cast());
                     sift_ext_vec_drain(&mut wide, rel_ext.cast(), nrel);
@@ -427,13 +366,7 @@ unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
         m.twice = true;
     } else {
         unsafe {
-            *pl.v.add(pl.n as usize) = CPlaced {
-                tid: m.tid,
-                part_gen: m.gen_id,
-                granule_id: granule,
-                row,
-                pad: 0,
-            };
+            *pl.v.add(pl.n as usize) = CPlaced { tid: m.tid, part_gen: m.gen_id, granule_id: granule, row, pad: 0 };
         }
         pl.n += 1;
     }
@@ -448,13 +381,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
     pl: &mut CPlacement,
 ) -> bool {
     let mut probe = [0u64; 8];
-    let mut m = PlaceMatch {
-        out: pl,
-        cap: nwant,
-        tid: 0,
-        gen_id: d.part_gen,
-        twice: false,
-    };
+    let mut m = PlaceMatch { out: pl, cap: nwant, tid: 0, gen_id: d.part_gen, twice: false };
     let mut eb = SiftErrBuf::default();
     // SAFETY: caller guarantees `want` is valid for `nwant.max(0)` elements when non-null.
     let want_slice = unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) };
@@ -495,17 +422,7 @@ pub struct CdFoPlaceLeafReq<'a0, 'a1, 'a2> {
     pub out_twice: &'a2 mut bool,
 }
 pub unsafe fn cd_fo_place_leaf(
-    CdFoPlaceLeafReq {
-        rel,
-        pid,
-        out_p,
-        nout,
-        want,
-        nwant,
-        out_pl,
-        out_npl,
-        out_twice,
-    }: CdFoPlaceLeafReq<'_, '_, '_>,
+    CdFoPlaceLeafReq { rel, pid, out_p, nout, want, nwant, out_pl, out_npl, out_twice }: CdFoPlaceLeafReq<'_, '_, '_>,
 ) {
     let mut eb = SiftErrBuf::default();
     let v = unsafe {
@@ -521,22 +438,10 @@ pub unsafe fn cd_fo_place_leaf(
     .cast::<CPlaced>();
     let mut pl = CPlacement { v, n: 0 };
     let (mut pcx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
-    let _ = unsafe {
-        sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx, &mut eb)
-    };
-    let _ = unsafe {
-        sift_f2s3_chk_mcxt_create_try(
-            c"sift column delta fold granule".as_ptr(),
-            &mut gcx,
-            &mut eb,
-        )
-    };
+    let _ = unsafe { sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx, &mut eb) };
+    let _ = unsafe { sift_f2s3_chk_mcxt_create_try(c"sift column delta fold granule".as_ptr(), &mut gcx, &mut eb) };
     let out = out_p;
-    let wslice = if nwant > 0 {
-        unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) }
-    } else {
-        &[]
-    };
+    let wslice = if nwant > 0 { unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) } } else { &[] };
     let mut twice = false;
     for k in 0..nout.max(0) as usize {
         if nwant <= 0 || twice {
@@ -544,20 +449,14 @@ pub unsafe fn cd_fo_place_leaf(
         }
         let d = unsafe { &*out.add(k) };
         let _pcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
-        let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }
-            .cast::<crate::types::CSiftPart>();
+        let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }.cast::<crate::types::CSiftPart>();
         let dir = unsafe { sift_part_granule_dir(rel, pt) }.cast::<CGranuleDesc>();
         let ngrans = unsafe { (*pt).hdr.ngranules };
-        if !unsafe { sift_part_section(pt, SEC_TID_HASH) }.is_null()
-            && nwant <= (ngrans as c_int * 4).max(16)
-        {
-            twice = unsafe {
-                sift_col_delta_fold_place_hashed(rel, &*d, pt, dir, want, nwant, &mut pl)
-            };
+        if !unsafe { sift_part_section(pt, SEC_TID_HASH) }.is_null() && nwant <= (ngrans as c_int * 4).max(16) {
+            twice = unsafe { sift_col_delta_fold_place_hashed(rel, &*d, pt, dir, want, nwant, &mut pl) };
         } else {
             let mut len = 0u64;
-            let tix = unsafe { sift_part_read_section(rel, pt, SEC_TID_INDEX, &mut len) }
-                .cast::<CSiftTidIndexEntry>();
+            let tix = unsafe { sift_part_read_section(rel, pt, SEC_TID_INDEX, &mut len) }.cast::<CSiftTidIndexEntry>();
             for g in 0..ngrans {
                 if twice {
                     break;
@@ -583,13 +482,8 @@ pub unsafe fn cd_fo_place_leaf(
                                 twice = true;
                             } else {
                                 unsafe {
-                                    *pl.v.add(pl.n as usize) = CPlaced {
-                                        tid: t,
-                                        part_gen: d.part_gen,
-                                        granule_id: g,
-                                        row: r,
-                                        pad: 0,
-                                    };
+                                    *pl.v.add(pl.n as usize) =
+                                        CPlaced { tid: t, part_gen: d.part_gen, granule_id: g, row: r, pad: 0 };
                                 }
                                 pl.n += 1;
                             }
@@ -624,12 +518,7 @@ pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
         let st = unsafe {
             crate::leaf::sift_f2_pg_cd_op_try(
                 2,
-                &mut CSiftF2PgIo {
-                    a: 6,
-                    b: 5,
-                    cp0: c"compact_fold_prepared".as_ptr().cast(),
-                    ..Default::default()
-                },
+                &mut CSiftF2PgIo { a: 6, b: 5, cp0: c"compact_fold_prepared".as_ptr().cast(), ..Default::default() },
                 &mut eb,
             )
         };
@@ -650,18 +539,7 @@ pub struct CdFoCommitEditReq {
     pub f_str: u64,
 }
 pub unsafe fn cd_fo_commit_edit(
-    CdFoCommitEditReq {
-        edit_p,
-        na,
-        rel,
-        nrel,
-        fr,
-        nf,
-        db,
-        ndir,
-        stripped,
-        f_str,
-    }: CdFoCommitEditReq,
+    CdFoCommitEditReq { edit_p, na, rel, nrel, fr, nf, db, ndir, stripped, f_str }: CdFoCommitEditReq,
 ) {
     let edit = unsafe { &mut *edit_p };
     edit.set_col_delta = true;
@@ -682,9 +560,7 @@ pub unsafe fn cd_fo_hz_reinit(hc_p: *mut CXidHorizonCache) {
     unsafe { sift_xid_horizon_init(hc, hz) };
 }
 pub fn cd_read_next_fxid() -> CFullTransactionId {
-    CFullTransactionId {
-        value: unsafe { sift_f2d_read_next_fxid() },
-    }
+    CFullTransactionId { value: unsafe { sift_f2d_read_next_fxid() } }
 }
 pub fn cd_holdoff() -> u32 {
     crate::leaf::cd_env_io().map_or(0, |env| env.c)

@@ -1,8 +1,6 @@
 //! Unit tests for `sift_agg_exec::{unnest_path, unnest_exists, unnest_dead, join_exec_driver}`.
 
-use sift_abi::agg::{
-    SAGG_C_I32, SAGG_C_TEXT, SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE,
-};
+use sift_abi::agg::{SAGG_C_I32, SAGG_C_TEXT, SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_agg_exec::unnest::dead::RecFnLayout;
 use sift_agg_exec::unnest::dead::TwoFilterDimMeta;
@@ -73,14 +71,8 @@ fn unnest_path_cnf_and_recheck() {
         kcol: 1,
         ..Default::default()
     };
-    let atom_null = PathAtomSpec {
-        lit_kind: b'z',
-        op: SCMP_EQ,
-        member_type: INT4OID,
-        vcol: 2,
-        kcol: 3,
-        ..Default::default()
-    };
+    let atom_null =
+        PathAtomSpec { lit_kind: b'z', op: SCMP_EQ, member_type: INT4OID, vcol: 2, kcol: 3, ..Default::default() };
     let pos = expand_atom_clause(&atom_eq, 0, false).unwrap();
     assert_eq!(pos.len(), 1);
     assert!(!pos[0].is_kind && pos[0].op == SCMP_EQ);
@@ -93,14 +85,7 @@ fn unnest_path_cnf_and_recheck() {
     let null_pos = expand_atom_clause(&atom_null, 1, false).unwrap();
     assert_eq!(
         null_pos,
-        vec![PathPredTerm {
-            col: 3,
-            typid: INT8OID,
-            op: SCMP_EQ,
-            arg: ELEM_KIND_JNULL,
-            is_kind: true,
-            _pad: [0; 3],
-        }]
+        vec![PathPredTerm { col: 3, typid: INT8OID, op: SCMP_EQ, arg: ELEM_KIND_JNULL, is_kind: true, _pad: [0; 3] }]
     );
     let null_neg = expand_atom_clause(&atom_null, 1, true).unwrap();
     assert_eq!(null_neg.len(), 2);
@@ -108,30 +93,10 @@ fn unnest_path_cnf_and_recheck() {
 
     // !(atom0 && atom1) -> (!atom0) || (!atom1) -> 1 clause of 3 + 2 = 5 terms
     let nodes = [
-        PathExprNode {
-            kind: PNODE_ATOM,
-            lhs: 0,
-            rhs: 0,
-            _pad: 0,
-        },
-        PathExprNode {
-            kind: PNODE_ATOM,
-            lhs: 1,
-            rhs: 0,
-            _pad: 0,
-        },
-        PathExprNode {
-            kind: PNODE_AND,
-            lhs: 0,
-            rhs: 1,
-            _pad: 0,
-        },
-        PathExprNode {
-            kind: PNODE_NOT,
-            lhs: 2,
-            rhs: 0,
-            _pad: 0,
-        },
+        PathExprNode { kind: PNODE_ATOM, lhs: 0, rhs: 0, _pad: 0 },
+        PathExprNode { kind: PNODE_ATOM, lhs: 1, rhs: 0, _pad: 0 },
+        PathExprNode { kind: PNODE_AND, lhs: 0, rhs: 1, _pad: 0 },
+        PathExprNode { kind: PNODE_NOT, lhs: 2, rhs: 0, _pad: 0 },
     ];
     let cnf = compile_path_filter_cnf(&nodes, &[atom_eq, atom_null], 3, false).unwrap();
     assert_eq!(cnf.len(), 1);
@@ -141,33 +106,15 @@ fn unnest_path_cnf_and_recheck() {
 
     // (a0 || a1) -> 1 clause of 2 terms; (a0 && a1) -> 2 clauses of 1 term
     let nodes_or = [
-        PathExprNode {
-            kind: PNODE_ATOM,
-            lhs: 0,
-            rhs: 0,
-            _pad: 0,
-        },
-        PathExprNode {
-            kind: PNODE_ATOM,
-            lhs: 1,
-            rhs: 0,
-            _pad: 0,
-        },
-        PathExprNode {
-            kind: PNODE_OR,
-            lhs: 0,
-            rhs: 1,
-            _pad: 0,
-        },
+        PathExprNode { kind: PNODE_ATOM, lhs: 0, rhs: 0, _pad: 0 },
+        PathExprNode { kind: PNODE_ATOM, lhs: 1, rhs: 0, _pad: 0 },
+        PathExprNode { kind: PNODE_OR, lhs: 0, rhs: 1, _pad: 0 },
     ];
     let cnf_or = compile_path_filter_cnf(&nodes_or, &[atom_eq, atom_null], 2, true).unwrap();
     assert_eq!(cnf_or.len(), 1);
     assert_eq!(cnf_or[0].len(), 2);
 
-    assert_eq!(
-        validate_int_pattern(&[5, 2, 5, 9], INT4OID, 8),
-        Some(vec![5, 2, 9])
-    );
+    assert_eq!(validate_int_pattern(&[5, 2, 5, 9], INT4OID, 8), Some(vec![5, 2, 9]));
     assert!(validate_int_pattern(&[100_000], INT2OID, 8).is_none());
 
     // Bitmap recheck: row 0 has 1.5 (match), row 1 has 1.5 invalid (keep), row 2 has 2.0 (keep)
@@ -181,12 +128,8 @@ fn unnest_path_cnf_and_recheck() {
 
 #[test]
 fn unnest_exists_and_members_helpers() {
-    assert!(exists_subplan_flags_ok(
-        true, false, false, false, false, false, false, false, false, false, false, false
-    ));
-    assert!(!exists_subplan_flags_ok(
-        true, true, false, false, false, false, false, false, false, false, false, false
-    ));
+    assert!(exists_subplan_flags_ok(true, false, false, false, false, false, false, false, false, false, false, false));
+    assert!(!exists_subplan_flags_ok(true, true, false, false, false, false, false, false, false, false, false, false));
     assert_eq!(cmp_op_from_strategies(&[1], &[]), Some(SCMP_LT));
     assert_eq!(cmp_op_from_strategies(&[5], &[]), Some(SCMP_GT));
     assert_eq!(cmp_op_from_strategies(&[], &[3]), Some(SCMP_NE));
@@ -236,15 +179,9 @@ fn unnest_exists_and_members_helpers() {
     // 0.5 * 1000 * 0.0025 * (50 + (3 - 1)) + 1.5 = 1.25 * 52 + 1.5 = 66.5
     assert!((cost - 66.5).abs() < 1e-9);
 
-    assert_eq!(
-        select_elems_leaf_type(ELEM_FN_ELEMS_TEXT, true, false, false, false),
-        TEXTOID
-    );
+    assert_eq!(select_elems_leaf_type(ELEM_FN_ELEMS_TEXT, true, false, false, false), TEXTOID);
     assert_eq!(select_elems_leaf_type(5, false, false, true, true), INT4OID);
-    assert_eq!(
-        resolve_array_length_leaf(false, 3, 2, 7, 2, &[1, 3], &[10, 20], &[false, true]),
-        22
-    );
+    assert_eq!(resolve_array_length_leaf(false, 3, 2, 7, 2, &[1, 3], &[10, 20], &[false, true]), 22);
     assert!(members_cast_type_ok(FLOAT8OID));
     assert!(!members_cast_type_ok(BOOLOID));
     assert!(elem_null_cast_raises(true, ELEM_FN_EACH, 1, VREAD_CAST));
@@ -264,12 +201,7 @@ fn unnest_dead_recordset_and_test_dim() {
             fact_probe_repeated: true,
             ..Default::default()
         },
-        TwoFilterDimMeta {
-            mode: SAGG_J_LEFT_EQUI,
-            nkeys: 1,
-            is_dead_candidate: true,
-            ..Default::default()
-        },
+        TwoFilterDimMeta { mode: SAGG_J_LEFT_EQUI, nkeys: 1, is_dead_candidate: true, ..Default::default() },
         TwoFilterDimMeta {
             mode: SAGG_J_RANGE_SMALL,
             nkeys: 1,
@@ -319,55 +251,18 @@ fn unnest_dead_recordset_and_test_dim() {
     assert_eq!(bk, [10, 20]);
     assert_eq!(bp[0], 30);
 
-    let lay = compute_recfn_layout(
-        ELEM_FN_MEMBERS,
-        3,
-        0,
-        &[INT8OID, TEXTOID, INT4OID],
-        &[false, false, false],
-    );
-    assert_eq!(
-        lay,
-        RecFnLayout {
-            kind_slot: -1,
-            desc_natts: 1,
-            has_late: true
-        }
-    );
-    let lay_each = compute_recfn_layout(
-        ELEM_FN_EACH,
-        3,
-        -1,
-        &[TEXTOID, JSONBOID, INT8OID],
-        &[false, false, true],
-    );
-    assert_eq!(
-        lay_each,
-        RecFnLayout {
-            kind_slot: 2,
-            desc_natts: 2,
-            has_late: false
-        }
-    );
+    let lay = compute_recfn_layout(ELEM_FN_MEMBERS, 3, 0, &[INT8OID, TEXTOID, INT4OID], &[false, false, false]);
+    assert_eq!(lay, RecFnLayout { kind_slot: -1, desc_natts: 1, has_late: true });
+    let lay_each = compute_recfn_layout(ELEM_FN_EACH, 3, -1, &[TEXTOID, JSONBOID, INT8OID], &[false, false, true]);
+    assert_eq!(lay_each, RecFnLayout { kind_slot: 2, desc_natts: 2, has_late: false });
 
     assert!(numeric_f8_needs_tiebreak(42.0));
     assert!(!numeric_f8_needs_tiebreak(42.5));
     assert!(numeric_f8_tiebreak(42.0, 1) > 42.0);
     assert!(numeric_f8_tiebreak(42.0, -1) < 42.0);
 
-    assert!(test_dim_outer_header_ok(
-        0,
-        2,
-        2,
-        SAGG_J_INNER_EQUI,
-        false,
-        false,
-        false,
-        1
-    ));
-    assert!(test_dim_outer_key_ok(
-        0, 0, 0, 1, false, INT4OID, true, 0, false
-    ));
+    assert!(test_dim_outer_header_ok(0, 2, 2, SAGG_J_INNER_EQUI, false, false, false, 1));
+    assert!(test_dim_outer_key_ok(0, 0, 0, 1, false, INT4OID, true, 0, false));
     assert_eq!(test_dim_direct_key_status(2, 0, false, 0, 0, 1, 2), 1);
     assert_eq!(test_dim_direct_key_status(1, 0, false, 0, 1, 1, 2), 1);
     assert_eq!(test_dim_direct_key_status(1, 0, false, 0, 0, 1, 2), 2);

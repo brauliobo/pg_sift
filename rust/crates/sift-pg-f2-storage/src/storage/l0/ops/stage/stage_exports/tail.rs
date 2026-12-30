@@ -12,17 +12,7 @@ pub struct SiftR3StageAddBatchArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_stage_add_batch(
-    SiftR3StageAddBatchArgs {
-        rel,
-        st,
-        n,
-        keys,
-        tids,
-        by,
-        cells,
-        elem,
-        err,
-    }: SiftR3StageAddBatchArgs,
+    SiftR3StageAddBatchArgs { rel, st, n, keys, tids, by, cells, elem, err }: SiftR3StageAddBatchArgs,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
@@ -32,24 +22,8 @@ pub unsafe fn sift_r3_stage_add_batch(
                 let mut p = ptr::null_mut();
                 sift_r3_stage_part_get(rel, st, key, &mut p)?;
                 let c_ptr = cells.add(i * nc * SIZEOF_SIFT_CELL);
-                let e_ptr = if !elem.is_null() {
-                    elem.add(i * nc)
-                } else {
-                    ptr::null()
-                };
-                stage_row_impl(
-                    rel,
-                    st,
-                    p,
-                    key,
-                    *tids.add(i),
-                    by.xid,
-                    by.cid,
-                    by.sub,
-                    c_ptr,
-                    e_ptr,
-                    ptr::null(),
-                )?;
+                let e_ptr = if !elem.is_null() { elem.add(i * nc) } else { ptr::null() };
+                stage_row_impl(rel, st, p, key, *tids.add(i), by.xid, by.cid, by.sub, c_ptr, e_ptr, ptr::null())?;
             }
             Ok(())
         })
@@ -85,12 +59,7 @@ pub unsafe fn sift_r3_stage_delete_spec_abort(
     key: *const u8,
     tid: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let by = CStageBy {
-        xid: FROZEN_XID,
-        cid: u32::MAX,
-        sub: 0,
-        ..CStageBy::default()
-    };
+    let by = CStageBy { xid: FROZEN_XID, cid: u32::MAX, sub: 0, ..CStageBy::default() };
     add_delete_impl(st, key, tid, 0, by, false)
 }
 pub unsafe fn sift_r3_stage_cancel_tid(
@@ -120,9 +89,7 @@ pub unsafe fn sift_r3_stage_cancel_tid(
             *st_tid_htab_live_mut(st) -= 1;
             let move_last = sift_r3_stg_rowbuf_drops_move_last(&*rb);
             let sx = rb_subxid(rb);
-            if !move_last
-                || (!(*p).sub_disordered && *sx.add(row_idx as usize) != *sx.add(last as usize))
-            {
+            if !move_last || (!(*p).sub_disordered && *sx.add(row_idx as usize) != *sx.add(last as usize)) {
                 sift_r3_stage_part_mark_dropped(st, &mut *p, row_idx)?;
             } else {
                 sift_r3_l0_rowbuf_drop_at_try(rb, row_idx as i32);
@@ -155,11 +122,7 @@ pub unsafe fn sift_r3_stage_find_insert(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = stage_of(rel);
-        if st.is_null()
-            || *st_total_rows_mut(st) == 0
-            || tid < *st_tid_min_mut(st)
-            || tid > *st_tid_max_mut(st)
-        {
+        if st.is_null() || *st_total_rows_mut(st) == 0 || tid < *st_tid_min_mut(st) || tid > *st_tid_max_mut(st) {
             *out = false;
             return Ok(());
         }
@@ -195,11 +158,7 @@ pub unsafe fn sift_r3_stage_holds_in(
             *out = true;
             return Ok(());
         }
-        if *st_total_rows_mut(st) == 0
-            || lo > hi
-            || hi < *st_tid_min_mut(st)
-            || lo > *st_tid_max_mut(st)
-        {
+        if *st_total_rows_mut(st) == 0 || lo > hi || hi < *st_tid_min_mut(st) || lo > *st_tid_max_mut(st) {
             *out = false;
             return Ok(());
         }
@@ -243,10 +202,7 @@ pub unsafe fn sift_r3_stage_rows_among(
         }
         let np = (*st_nparts_mut(st)) as usize;
         let (parts, tmin, tmax) = (*st_parts_slot(st), *st_tid_min_mut(st), *st_tid_max_mut(st));
-        for (i, &t) in sift_pg_base::guard::opt_slice(tids, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &t) in sift_pg_base::guard::opt_slice(tids, n.max(0) as usize).iter().enumerate() {
             if (t & 0xFFFF) == 0xFFFF {
                 let lo = t & !0xFFFFu64;
                 if tmin <= t && tmax >= lo {
@@ -314,18 +270,14 @@ pub unsafe fn sift_r3_stage_flush(rel: *mut sift_abi::HostRel) -> Result<(), sif
     }
     Ok(())
 }
-pub unsafe fn sift_r3_stage_flush_host_pending(
-    rel: *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_flush_host_pending(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     let st = stage_of(rel);
     if !st.is_null() && st_host_pending(st) > 0 {
         unsafe { sift_r3_stage_flush(rel) }?;
     }
     Ok(())
 }
-pub unsafe fn sift_r3_stage_flush_with_deletes(
-    rel: *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_flush_with_deletes(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     let st = stage_of(rel);
     if !st.is_null() {
         flush_rows_and_deletes_impl(rel, st, false, true)?;

@@ -19,16 +19,7 @@ pub struct SiftR3DvdDeserializeArgs {
     pub out: *mut *mut CDv,
 }
 pub unsafe fn sift_r3_dvd_deserialize(
-    SiftR3DvdDeserializeArgs {
-        bytes,
-        len,
-        part_gen,
-        dv_gen,
-        granule_rows,
-        ops,
-        why,
-        out,
-    }: SiftR3DvdDeserializeArgs,
+    SiftR3DvdDeserializeArgs { bytes, len, part_gen, dv_gen, granule_rows, ops, why, out }: SiftR3DvdDeserializeArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut w = ptr::null();
@@ -82,30 +73,16 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
             if !packed && !bare {
                 *grow_slot = dir.byte_add(g * 64 + 12).cast::<u16>().read_unaligned();
             }
-            let dir_nr = if !dir.is_null() {
-                dir.byte_add(g * 64 + 12).cast::<u16>().read_unaligned()
-            } else {
-                *grow_slot
-            };
-            if *grow_slot == 0
-                || (*grow_slot as u32) > (SIFT_GRANULE_ROWS as u32)
-                || *grow_slot != dir_nr
-            {
+            let dir_nr =
+                if !dir.is_null() { dir.byte_add(g * 64 + 12).cast::<u16>().read_unaligned() } else { *grow_slot };
+            if *grow_slot == 0 || (*grow_slot as u32) > (SIFT_GRANULE_ROWS as u32) || *grow_slot != dir_nr {
                 return Ok(());
             }
             rows += *grow_slot as u64;
         }
         if rows == nrows {
             let mut w = ptr::null();
-            let dv = dvd_deserialize_impl(
-                bytes,
-                h.stream_len,
-                h.part_gen,
-                h.dv_gen,
-                grows.as_ptr(),
-                &*ops,
-                &mut w,
-            )?;
+            let dv = dvd_deserialize_impl(bytes, h.stream_len, h.part_gen, h.dv_gen, grows.as_ptr(), &*ops, &mut w)?;
             *why = w;
             *out = dv;
         }
@@ -156,11 +133,7 @@ pub unsafe fn sift_r3_dv_refresh_desc(
         *desc_u64_mut(d, DESC_DV_MAX_XID_OFF) = h.xid_max;
         let fl = *desc_u16_mut(d, DESC_FLAGS_OFF);
         *desc_u16_mut(d, DESC_FLAGS_OFF) = (fl & !(SIFT_PART_FLAG_DV_SETTLED as u16))
-            | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
-                SIFT_PART_FLAG_DV_SETTLED as u16
-            } else {
-                0
-            };
+            | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 { SIFT_PART_FLAG_DV_SETTLED as u16 } else { 0 };
         *out_len = h.stream_len;
         Ok(())
     }
@@ -232,14 +205,8 @@ pub unsafe fn sift_r3_dv_dirty_granules(
         let hsz = core::mem::size_of::<CDvHeaderData>() as u64;
         let esz = core::mem::size_of::<CDvGranuleEntry>() as u64;
         let end = h.stream_len;
-        let base_end = if (h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 {
-            h.pad
-        } else {
-            end
-        };
-        if (end as u64) > (SIFT_PAGE_PAYLOAD as u64)
-            || hsz + (h.ndirty_granules as u64) * esz > base_end as u64
-        {
+        let base_end = if (h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 { h.pad } else { end };
+        if (end as u64) > (SIFT_PAGE_PAYLOAD as u64) || hsz + (h.ndirty_granules as u64) * esz > base_end as u64 {
             return Err(corrupt_err(format!(
                 "Block {dv_blk}: the deletion vector of part {part_gen} lists more granules than it holds."
             )));

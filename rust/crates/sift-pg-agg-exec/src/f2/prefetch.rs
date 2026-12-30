@@ -3,19 +3,11 @@ use crate::c::{sift_host_free, sift_host_limit_get};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_pg_base::abi::consts::{
-    SIFT_PF_MAX_GAP_PAGES, SIFT_PF_MIN_PAGES, SIFT_PF_SINGLE_MIN_PAGES,
-};
+use sift_pg_base::abi::consts::{SIFT_PF_MAX_GAP_PAGES, SIFT_PF_MIN_PAGES, SIFT_PF_SINGLE_MIN_PAGES};
 const SIFT_PF_BUDGET_PAGES: i64 = 8192;
 pub use sift_pg_col::host::types::agg::{CSiftPfPlan, CSiftPfRun};
-pub type SiftPfRangeFn =
-    unsafe extern "C" fn(ctx: *mut c_void, g: u32, off: *mut u64, len: *mut u32) -> bool;
-pub unsafe fn sift_pf_survivor_spans(
-    skipped: &[bool],
-    g0: u32,
-    n: u32,
-    spans: *mut [u32; 2],
-) -> c_int {
+pub type SiftPfRangeFn = unsafe extern "C" fn(ctx: *mut c_void, g: u32, off: *mut u64, len: *mut u32) -> bool;
+pub unsafe fn sift_pf_survivor_spans(skipped: &[bool], g0: u32, n: u32, spans: *mut [u32; 2]) -> c_int {
     unsafe {
         let mut ns = 0usize;
         if n == 0 || skipped.is_empty() || spans.is_null() {
@@ -109,10 +101,7 @@ pub unsafe extern "C" fn sift_pf_plan(
                     plan.runs = ptr_r.cast::<CSiftPfRun>();
                     cap = ncap;
                 }
-                *plan.runs.add(plan.nruns as usize) = CSiftPfRun {
-                    first,
-                    npages: (last - first + 1) as u32,
-                };
+                *plan.runs.add(plan.nruns as usize) = CSiftPfRun { first, npages: (last - first + 1) as u32 };
                 plan.nruns += 1;
                 plan.total_pages += last - first + 1;
                 if plan.total_pages >= budget {
@@ -120,11 +109,7 @@ pub unsafe extern "C" fn sift_pf_plan(
                 }
             }
         }
-        let min_pages = if ngranules <= 1 {
-            SIFT_PF_SINGLE_MIN_PAGES
-        } else {
-            SIFT_PF_MIN_PAGES
-        };
+        let min_pages = if ngranules <= 1 { SIFT_PF_SINGLE_MIN_PAGES } else { SIFT_PF_MIN_PAGES };
         if plan.total_pages < min_pages {
             sift_pf_free(plan_p);
             return ptr::null_mut();

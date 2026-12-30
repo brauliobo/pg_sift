@@ -16,9 +16,7 @@ pub(super) static TABLE: EngineHost = EngineHost {
     pg_drop_owned_slot: crate::agg::plan::join::pg::pg_drop_owned_slot,
     ptr_at: |p, o| unsafe { c_prims::ptr_at(p.cast(), o) },
     quar_host_view: |a0, a1| unsafe { pg_entry::quar_host_view(a0.cast(), a1) },
-    sift_col_wbuf_lookup_ok: |def, p| unsafe {
-        point_scope::sift_col_wbuf_lookup_ok(def, p.cast())
-    },
+    sift_col_wbuf_lookup_ok: |def, p| unsafe { point_scope::sift_col_wbuf_lookup_ok(def, p.cast()) },
     sift_conn_parse: |text, err| unsafe { decl::sift_conn_parse(text, err).cast() },
     sift_conn_specs_free: |all| unsafe { decl::sift_conn_specs_free(all.cast()) },
     sift_maint_standby_streams: space_ops::sift_maint_standby_streams,

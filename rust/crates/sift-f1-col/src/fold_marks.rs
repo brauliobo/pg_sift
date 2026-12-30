@@ -68,16 +68,8 @@ const FOLD_SHARE: f64 = 0.5;
 
 /// Instructions a fold of `foldable` marks and `record_rows` deleted rows over an index of `rows` rows costs.
 pub fn fold_price(foldable: u64, record_rows: u64, rows: u64) -> f64 {
-    let marks = if foldable == 0 && record_rows == 0 {
-        1
-    } else {
-        foldable
-    };
-    let walk = if marks > 0 {
-        FOLD_WALK_PRICE * (rows as f64)
-    } else {
-        0.0
-    };
+    let marks = if foldable == 0 && record_rows == 0 { 1 } else { foldable };
+    let walk = if marks > 0 { FOLD_WALK_PRICE * (rows as f64) } else { 0.0 };
     FOLD_ROW_PRICE * (rows as f64)
         + walk
         + FOLD_MARK_PRICE * (marks as f64)
@@ -91,16 +83,11 @@ pub fn fold_pays(paid: u64, foldable: u64, record_rows: u64, rows: u64) -> bool 
 }
 
 /// Deletions no snapshot can still miss: `(marks, rows of deletion records)`.
-pub fn count_foldable<S: MarkSource>(
-    source: &mut S,
-    horizon: u32,
-) -> Result<(u64, u64), SiftError> {
+pub fn count_foldable<S: MarkSource>(source: &mut S, horizon: u32) -> Result<(u64, u64), SiftError> {
     let (mut marks, mut record_rows) = (0u64, 0u64);
     for_each_mark(source, |_, m| {
         let record = m.kind == SiftTombKind::Dvec as u16;
-        if (record || is_row_mark(m.kind))
-            && (m.xid == FROZEN_XID || before_horizon(m.xid, horizon))
-        {
+        if (record || is_row_mark(m.kind)) && (m.xid == FROZEN_XID || before_horizon(m.xid, horizon)) {
             if record {
                 record_rows += u64::from(m.rows);
             } else {
@@ -120,10 +107,7 @@ pub fn newest_record_xid<S: MarkSource>(
 ) -> Result<u32, SiftError> {
     let mut newest = 0;
     for_each_mark(source, |_, m| {
-        if m.kind == SiftTombKind::Dvec as u16
-            && before_horizon(m.xid, horizon)
-            && committed(m.xid)?
-        {
+        if m.kind == SiftTombKind::Dvec as u16 && before_horizon(m.xid, horizon) && committed(m.xid)? {
             keep_newer(&mut newest, m.xid);
         }
         Ok(())
@@ -173,14 +157,7 @@ pub fn dedup_sorted(keys: &mut [u64]) -> usize {
 
 impl FoldKeys {
     pub fn collect<H: FoldHost>(host: &mut H, horizon: u32, cap: u32) -> Result<Self, SiftError> {
-        let mut set = Self {
-            n: 0,
-            cap,
-            left: 0,
-            spilled: false,
-            taken: false,
-            newest: 0,
-        };
+        let mut set = Self { n: 0, cap, left: 0, spilled: false, taken: false, newest: 0 };
         for_each_mark(host, |h, m| {
             let folds = is_row_mark(m.kind)
                 && if m.xid == FROZEN_XID {

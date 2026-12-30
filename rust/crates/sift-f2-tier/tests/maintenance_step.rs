@@ -1,6 +1,5 @@
 use sift_f2_tier::step::{
-    SweepEnd, SweepListing, TierMove, TierPartitions, TtlPartitions, sweep_listing, tier_out,
-    ttl_step,
+    SweepEnd, SweepListing, TierMove, TierPartitions, TtlPartitions, sweep_listing, tier_out, ttl_step,
 };
 use sift_host::SiftError;
 
@@ -41,10 +40,7 @@ impl TtlPartitions for Log {
 fn ttl_expires_only_the_partitions_it_locks() {
     let mut log = Log::default();
     ttl_step(&mut log).unwrap();
-    assert_eq!(
-        log.0,
-        ["cut0", "leave0", "cut1", "expire1", "unlock1", "leave0"]
-    );
+    assert_eq!(log.0, ["cut0", "leave0", "cut1", "expire1", "unlock1", "leave0"]);
 }
 
 struct Tier {
@@ -78,24 +74,11 @@ impl TierPartitions for Tier {
 fn tier_batch_stops_when_spent_or_the_store_fails() {
     use TierMove::{Skipped, StoreFailed, Uploaded};
     let cases: [(Vec<TierMove>, usize, bool, &[&str]); 2] = [
-        (
-            vec![Uploaded, Skipped, Uploaded, Uploaded],
-            1,
-            true,
-            &["leave0", "up1", "up2", "commit0", "leave0"],
-        ),
-        (
-            vec![Uploaded, StoreFailed, Uploaded],
-            9,
-            false,
-            &["leave0", "up1", "commit0", "leave0"],
-        ),
+        (vec![Uploaded, Skipped, Uploaded, Uploaded], 1, true, &["leave0", "up1", "up2", "commit0", "leave0"]),
+        (vec![Uploaded, StoreFailed, Uploaded], 9, false, &["leave0", "up1", "commit0", "leave0"]),
     ];
     for (moves, budget, reached, log) in cases {
-        let mut host = Tier {
-            moves,
-            log: Log::default(),
-        };
+        let mut host = Tier { moves, log: Log::default() };
         assert_eq!(tier_out(&mut host, budget).unwrap(), reached);
         assert_eq!(host.log.0, log);
     }
@@ -135,19 +118,10 @@ impl SweepListing for Listing {
 
 #[test]
 fn sweep_takes_the_lock_per_unmarked_orphan() {
-    for (free, end, log) in [
-        (
-            true,
-            SweepEnd::Done,
-            &["sweep2", "unlock0", "sweep2", "unlock0"][..],
-        ),
-        (false, SweepEnd::Busy, &[][..]),
-    ] {
-        let mut host = Listing {
-            pages: 2,
-            free,
-            log: Log::default(),
-        };
+    for (free, end, log) in
+        [(true, SweepEnd::Done, &["sweep2", "unlock0", "sweep2", "unlock0"][..]), (false, SweepEnd::Busy, &[][..])]
+    {
+        let mut host = Listing { pages: 2, free, log: Log::default() };
         assert_eq!(sweep_listing(&mut host).unwrap(), end);
         assert_eq!(host.log.0, log);
     }

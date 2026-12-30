@@ -8,10 +8,7 @@ use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
 use core::mem;
 use sift_planner::hybrid_scan::HybridParChunkBudgetArgs;
-fn release_groups(
-    group: *mut sift_abi::PgNode,
-    context: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+fn release_groups(group: *mut sift_abi::PgNode, context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !group.is_null() {
         exec::group_free(u64_p(group))?;
     }
@@ -79,30 +76,14 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         .as_ref()
                         .filter(|par| !par.hdr.is_null() && par.agg_hdr != 0)
                         .map(|par| (par.agg_hdr, par.run, par.mcx));
-                    (
-                        pi.is_some(),
-                        pi,
-                        (*ptr).ran,
-                        (*ptr).ngroup,
-                        (*ptr).spec,
-                        (*ptr).group_desc,
-                        (*ptr).tuple_cx,
-                    )
+                    (pi.is_some(), pi, (*ptr).ran, (*ptr).ngroup, (*ptr).spec, (*ptr).group_desc, (*ptr).tuple_cx)
                 };
                 if par_attached {
-                    let (agg_hdr, par_run, mcx) = par_info
-                        .ok_or_else(|| SiftError::invariant("parallel hybrid state missing"))?;
+                    let (agg_hdr, par_run, mcx) =
+                        par_info.ok_or_else(|| SiftError::invariant("parallel hybrid state missing"))?;
                     check_interrupts()?;
                     let _ = pg::clear_tuple(slot)?;
-                    let io_out = exec::scan_range_quals(
-                        sh,
-                        agg_hdr,
-                        slot,
-                        par_run,
-                        mcx,
-                        spec,
-                        group_desc as i64,
-                    )?;
+                    let io_out = exec::scan_range_quals(sh, agg_hdr, slot, par_run, mcx, spec, group_desc as i64)?;
                     if let Some(par) = (*ptr).agg_par.as_mut() {
                         par.run = io_out.1;
                     }
@@ -125,18 +106,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let store_index = st_snap.store_index;
                     let reads_score = st_snap.reads_score;
                     let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(es_query_cxt.cast());
-                    let gcx = pg::create_context(
-                        es_query_cxt,
-                        c"sift hybrid agg groups".as_ptr().cast(),
-                    )?;
-                    let batch_cx =
-                        pg::create_context(gcx, c"sift hybrid agg heap batch".as_ptr().cast())?;
+                    let gcx = pg::create_context(es_query_cxt, c"sift hybrid agg groups".as_ptr().cast())?;
+                    let batch_cx = pg::create_context(gcx, c"sift hybrid agg heap batch".as_ptr().cast())?;
                     let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
-                    let group = exec::group_new(
-                        crate::pg::node_ptr(spec),
-                        gcx,
-                        crate::pg::node_ptr(group_desc),
-                    )?;
+                    let group = exec::group_new(crate::pg::node_ptr(spec), gcx, crate::pg::node_ptr(group_desc))?;
                     let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
                     let fold = fio_out[0];
                     let cols_p = crate::pg::node_ptr(fio_out[1]);
@@ -218,11 +191,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let _ = exec::table_close(heap)?;
             }
             264 => {
-                let (sh, ancestors, es) = (
-                    crate::pg::node_ptr(r.subject),
-                    r.input,
-                    crate::pg::node_ptr(r.context),
-                );
+                let (sh, ancestors, es) = (crate::pg::node_ptr(r.subject), r.input, crate::pg::node_ptr(r.context));
                 hybrid_explain_strategy(sh, ancestors, es)?;
                 let (ptr, p) = hyb_shell_ptrs(sh)?;
                 let wm_kb = p[19] as i64;
@@ -250,15 +219,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     par_snap,
                 ) = {
                     let st = &*ptr;
-                    let ps = st.agg_par.as_ref().map(|par| {
-                        (
-                            par.have_total,
-                            par.escalated,
-                            par.strategy,
-                            par.par_workers,
-                            par.totals,
-                        )
-                    });
+                    let ps = st
+                        .agg_par
+                        .as_ref()
+                        .map(|par| (par.have_total, par.escalated, par.strategy, par.par_workers, par.totals));
                     (
                         st.stats.chunks,
                         st.stats.bridge_tids + st.a_stats.bridge_tids,
@@ -274,11 +238,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 };
                 if let Some((have_total, escalated, strategy, par_workers, totals)) = par_snap {
                     if have_total {
-                        let sname = if escalated {
-                            c"radix".as_ptr()
-                        } else {
-                            sift_agg_par_strategy_name(strategy as c_int)
-                        };
+                        let sname =
+                            if escalated { c"radix".as_ptr() } else { sift_agg_par_strategy_name(strategy as c_int) };
                         hyb_explain_text(es, c"Parallel Strategy", sname)?;
                         chunks = totals.chunks;
                         bridge_tids = totals.bridge_tids;
@@ -287,9 +248,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         ra = totals.rows_agg;
                         hvr = totals.heap_vet_rows;
                     }
-                    let bb = (wm_kb.max(1) as u64) * 1024
-                        / 2
-                        / u64::from((par_workers + 1).max(1) as u32);
+                    let bb = (wm_kb.max(1) as u64) * 1024 / 2 / u64::from((par_workers + 1).max(1) as u32);
                     hyb_explain_int(es, c"Bridge Budget", Some(c"bytes"), bb as i64)?;
                 }
                 hyb_explain_int(es, c"Candidate Row Batches", None, chunks as i64)?;
@@ -306,11 +265,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             265 => {
-                let (sh, pcxt, chunk) = (
-                    crate::pg::node_ptr(r.subject),
-                    crate::pg::node_ptr(r.input),
-                    crate::pg::node_ptr(r.context),
-                );
+                let (sh, pcxt, chunk) =
+                    (crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input), crate::pg::node_ptr(r.context));
                 let ptr = hyb_state_ptr(sh)?;
                 if (*ptr).agg_par.is_none() {
                     return Ok(());
@@ -334,8 +290,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let mut io_f: [f64; 4] = [0.0; 4];
                         let (io_out, dir_buf, dir_len) = {
                             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx.cast());
-                            let io_out =
-                                exec::parallel_shape(sh, pcxt, spec, mcx, heap, &mut io_f)?;
+                            let io_out = exec::parallel_shape(sh, pcxt, spec, mcx, heap, &mut io_f)?;
                             if dir_buf == 0 {
                                 let ex = exec::index_directory(sh, text_index)?;
                                 dir_buf = ex.0;
@@ -385,12 +340,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     3 => {
                         let aligned = exec::parallel_attach(sh, chunk, 0)?.0;
                         let hdr = aligned.cast::<CHybridParHdr>();
-                        let (magic, agg_off, dir_dp) =
-                            ((*hdr).magic, (*hdr).agg_off, (*hdr).dir_dp);
+                        let (magic, agg_off, dir_dp) = ((*hdr).magic, (*hdr).agg_off, (*hdr).dir_dp);
                         if magic != SIFT_HYB_PAR_MAGIC {
-                            return Err(SiftError::invalid(
-                                "sift: leader initialized hybrid parallel shared block",
-                            ));
+                            return Err(SiftError::invalid("sift: leader initialized hybrid parallel shared block"));
                         }
                         let wa = exec::parallel_attach(sh, chunk, agg_off as u64)?;
                         let sdir = if dir_dp != INVALID_DSA_POINTER {
@@ -434,10 +386,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         store_index,
                         cxt,
                     ) = {
-                        let par = (*ptr)
-                            .agg_par
-                            .as_ref()
-                            .ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
+                        let par =
+                            (*ptr).agg_par.as_ref().ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
                         (
                             (*par.hdr).n_units,
                             (*par.hdr).blk_step,
@@ -455,10 +405,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let (blk_lo, blk_hi) = hybrid_par_morsel_blocks(first, n, n_units, blk_step);
                     let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(es_query_cxt.cast());
                     if gcx.is_null() {
-                        gcx = pg::create_context(
-                            es_query_cxt,
-                            c"sift hybrid agg par fold".as_ptr().cast(),
-                        )?;
+                        gcx = pg::create_context(es_query_cxt, c"sift hybrid agg par fold".as_ptr().cast())?;
                         (*ptr).gcx = gcx;
                     }
                     if !par_bound {
@@ -477,10 +424,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
                             let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
                             let fold = fio_out[0];
-                            let fcols = opt_slice(
-                                crate::pg::u64_const::<CSiftAggFoldCol>(fio_out[1]),
-                                fio_out[2] as usize,
-                            );
+                            let fcols =
+                                opt_slice(crate::pg::u64_const::<CSiftAggFoldCol>(fio_out[1]), fio_out[2] as usize);
                             let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
                             (*ptr).fold = fold;
                             (*ptr).leaves = leaves;
@@ -503,20 +448,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             (*ptr).is_table,
                             (*ptr).agg_par.as_ref().map_or(1, |p| p.par_workers),
                         );
-                        let recheck_all =
-                            !(exact_quals && res_st == 0 && (ex_st == 0 || hints_exact));
+                        let recheck_all = !(exact_quals && res_st == 0 && (ex_st == 0 || hints_exact));
                         state::hyb_set_host_quals(sh, host, is_table, exact_quals)?;
-                        let budget = (wm_kb.max(1) as u64) * 1024
-                            / 2
-                            / u64::from((par_workers + 1).max(1) as u32);
-                        let run = exec::begin_hybrid(
-                            sh,
-                            cxt,
-                            u64::from(SIFT_HYB_BM25_TO_COL),
-                            budget,
-                            1,
-                            0,
-                        )?;
+                        let budget = (wm_kb.max(1) as u64) * 1024 / 2 / u64::from((par_workers + 1).max(1) as u32);
+                        let run = exec::begin_hybrid(sh, cxt, u64::from(SIFT_HYB_BM25_TO_COL), budget, 1, 0)?;
                         (*ptr).recheck_all = recheck_all;
                         (*ptr).run = run;
                     } else if par_empty {
@@ -595,9 +530,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 hyb_fold_sink_impl(r.subject, ptr, r.input, r.mode != 0)?;
             }
             _ => {
-                return Err(SiftError::invalid(format!(
-                    "s1_hybrid_exec: unknown entry {entry}"
-                )));
+                return Err(SiftError::invalid(format!("s1_hybrid_exec: unknown entry {entry}")));
             }
         }
         Ok(())

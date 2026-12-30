@@ -1,20 +1,15 @@
 use crate::abi::agg::{CAggSet, CSiftAggGroup, CSiftKeyDict};
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{
-    CSiftBatchSel, CSiftGranuleDict, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_I32,
-    SVEC_I64,
+    CSiftBatchSel, CSiftGranuleDict, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_I32, SVEC_I64,
 };
 use crate::c::{sift_host_free, sift_host_limit_get};
-use crate::common::{
-    agg_class_of_oid, agg_col_class, int_width_of_oid, pg_alloc_bytes, vec_int_at, vec_is_valid,
-};
+use crate::common::{agg_class_of_oid, agg_col_class, int_width_of_oid, pg_alloc_bytes, vec_int_at, vec_is_valid};
 use crate::consts::{
-    INT2OID, INT4OID, INT8OID, SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64,
-    SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
+    INT2OID, INT4OID, INT8OID, SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
+    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
-use crate::group::cmp::{
-    CSiftCompact, cmp_grow_peak, cmp_init, cmp_intern_h, cmp_layout, cmp_reserve,
-};
+use crate::group::cmp::{CSiftCompact, cmp_grow_peak, cmp_init, cmp_intern_h, cmp_layout, cmp_reserve};
 use crate::group::fast::{CSiftInlineKey16, sift_pack_batch};
 use crate::group::str_keys::sstr_batch;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -31,8 +26,7 @@ const CMP_MAX_KW: usize = 8;
 use crate::consts::{CMP_MAX_WORDS, CMP_NO_ID};
 #[inline]
 unsafe fn spill_arena_limit() -> u64 {
-    let lim =
-        unsafe { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) };
+    let lim = unsafe { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) };
     (lim.max(0) as u64) / 2
 }
 #[inline]
@@ -101,9 +95,7 @@ pub(crate) unsafe fn cmp_find(c: &mut CSiftCompact, h: u64, key: *const u64) -> 
                 return s;
             }
             let stored = opt_slice(s, kw);
-            if stored[..kw - 1] == key[..kw - 1]
-                && ((stored[kw - 1] ^ key[kw - 1]) & c.last_mask) == 0
-            {
+            if stored[..kw - 1] == key[..kw - 1] && ((stored[kw - 1] ^ key[kw - 1]) & c.last_mask) == 0 {
                 return s;
             }
         }
@@ -145,13 +137,7 @@ unsafe fn key_plan(spec: &CSiftAggSpec, set: &CAggSet, c: &mut CSiftCompact) -> 
 }
 unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -> bool {
     let spec = unsafe { &*g.spec };
-    if spec.nsets != 0
-        || g.nfilters != 0
-        || g.ndist > 0
-        || set.nk == 0
-        || set.ht.lock_at != 0
-        || !g.gkeys.is_null()
-    {
+    if spec.nsets != 0 || g.nfilters != 0 || g.ndist > 0 || set.nk == 0 || set.ht.lock_at != 0 || !g.gkeys.is_null() {
         return false;
     }
     let naggs = spec.naggs as usize;
@@ -197,8 +183,7 @@ unsafe fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CSiftComp
     }
     let cx = g.cx;
     let spec = unsafe { &*g.spec };
-    let c_ptr =
-        unsafe { pg_alloc_bytes(cx, size_of::<CSiftCompact>(), 8, true)? }.cast::<CSiftCompact>();
+    let c_ptr = unsafe { pg_alloc_bytes(cx, size_of::<CSiftCompact>(), 8, true)? }.cast::<CSiftCompact>();
     let c = unsafe { &mut *c_ptr };
     c.cx = cx;
     if !unsafe { compact_plan(g, set, c) } {
@@ -218,18 +203,11 @@ unsafe fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CSiftComp
     }
     let cap = unsafe { cap_for(g, c.sw) };
     if !unsafe { cmp_init(c, cap) } {
-        return Err(SiftError::oom(
-            "out of memory initializing compact group table",
-            "",
-        ));
+        return Err(SiftError::oom("out of memory initializing compact group table", ""));
     }
     Ok(c_ptr)
 }
-unsafe fn codes_of_part(
-    c: &mut CSiftCompact,
-    g: &CSiftAggGroup,
-    kd: &CSiftKeyDict,
-) -> Result<(), SiftError> {
+unsafe fn codes_of_part(c: &mut CSiftCompact, g: &CSiftAggGroup, kd: &CSiftKeyDict) -> Result<(), SiftError> {
     if kd.gen_id != 0 && kd.gen_id == c.map_gen && kd.d.n == c.map_n {
         return Ok(());
     }
@@ -260,8 +238,7 @@ unsafe fn codes_of_part(
         }
     } else {
         unsafe {
-            sift_pg_base::guard::opt_slice_mut(c.code_id.cast::<u8>(), (kd.d.n as usize) * 4)
-                .fill(0xff);
+            sift_pg_base::guard::opt_slice_mut(c.code_id.cast::<u8>(), (kd.d.n as usize) * 4).fill(0xff);
         }
     }
     c.map_gen = kd.gen_id;
@@ -301,11 +278,7 @@ unsafe fn compact_str_fits(
     n: usize,
     budget: u64,
 ) -> Result<bool, SiftError> {
-    let d_ptr = if kv.r#type == SVEC_DICT32 {
-        kv.dict.cast::<CSiftKeyDict>()
-    } else {
-        ptr::null()
-    };
+    let d_ptr = if kv.r#type == SVEC_DICT32 { kv.dict.cast::<CSiftKeyDict>() } else { ptr::null() };
     if !d_ptr.is_null() {
         let kd = unsafe { &*d_ptr };
         unsafe { codes_of_part(c, g, kd)? };
@@ -345,13 +318,7 @@ unsafe fn compact_str_fits(
     let peak = unsafe { cmp_grow_peak(c, added, if c.strm { 0 } else { nstr }) } as u64;
     Ok(peak <= budget)
 }
-unsafe fn key_rows(
-    c: &mut CSiftCompact,
-    g: &mut CSiftAggGroup,
-    set: &CAggSet,
-    keyvec: *const *mut CSiftVec,
-    n: u16,
-) {
+unsafe fn key_rows(c: &mut CSiftCompact, g: &mut CSiftAggGroup, set: &CAggSet, keyvec: *const *mut CSiftVec, n: u16) {
     if c.kw == 1 {
         let kv = unsafe { &*(*keyvec.add(set.kidx[0] as usize)) };
         for k in 0..usize::from(n) {
@@ -364,9 +331,7 @@ unsafe fn key_rows(
             } else {
                 unsafe { vec_int_at(kv, r) }
             };
-            g.ikey[k] = CSiftInlineKey16 {
-                u64s: [x as u64, u64::from(!valid)],
-            };
+            g.ikey[k] = CSiftInlineKey16 { u64s: [x as u64, u64::from(!valid)] };
             g.hash[k] = hash1(x as u64);
         }
         return;
@@ -377,16 +342,7 @@ unsafe fn key_rows(
         *slot = unsafe { *keyvec.add(set.kidx[i] as usize) };
     }
     if c.strk < 0 {
-        unsafe {
-            sift_pack_batch(
-                &c.pack,
-                kvs.as_ptr(),
-                g.sel.as_ptr(),
-                n,
-                g.hash.as_mut_ptr(),
-                g.ikey.as_mut_ptr(),
-            )
-        };
+        unsafe { sift_pack_batch(&c.pack, kvs.as_ptr(), g.sel.as_ptr(), n, g.hash.as_mut_ptr(), g.ikey.as_mut_ptr()) };
         return;
     }
     let kw = c.kw as usize;
@@ -442,11 +398,7 @@ pub unsafe fn sift_rs_group_compact_batch(
     if (c.sum32 || c.cnt_hi) && c.rows + u64::from(n) >= CMP_ROWS_MAX {
         return Ok((0, 2));
     }
-    let budget = if g.budget == u64::MAX {
-        u64::MAX
-    } else {
-        g.budget - g.dist_budget
-    };
+    let budget = if g.budget == u64::MAX { u64::MAX } else { g.budget - g.dist_budget };
     let first = unsafe { &*(*keyvec.add(set.kidx[0] as usize)) };
     let groups = if c.strm && first.r#type == SVEC_DICT32 {
         u64::from(u32::from(n).min(unsafe { (*first.dict.cast::<CSiftGranuleDict>()).n }))
@@ -472,11 +424,7 @@ pub unsafe fn sift_rs_group_compact_batch(
         c.rows += u64::from(n);
         return Ok((0, 1));
     }
-    if c.kw == 1
-        && c.strk < 0
-        && first.all_valid
-        && (first.r#type == SVEC_I32 || first.r#type == SVEC_I64)
-    {
+    if c.kw == 1 && c.strk < 0 && first.all_valid && (first.r#type == SVEC_I32 || first.r#type == SVEC_I64) {
         let is_i32 = first.r#type == SVEC_I32;
         let data_i32 = first.data.cast::<i32>();
         let data_u64 = first.data.cast::<u64>();
@@ -489,13 +437,7 @@ pub unsafe fn sift_rs_group_compact_batch(
         let last_mask = c.last_mask;
         for k in 0..usize::from(n) {
             let r = usize::from(g.sel[k]);
-            let x = unsafe {
-                if is_i32 {
-                    i64::from(*data_i32.add(r)) as u64
-                } else {
-                    *data_u64.add(r)
-                }
-            };
+            let x = unsafe { if is_i32 { i64::from(*data_i32.add(r)) as u64 } else { *data_u64.add(r) } };
             let mut i = hash1(x) & mask;
             loop {
                 unsafe {
@@ -522,17 +464,9 @@ pub unsafe fn sift_rs_group_compact_batch(
         unsafe { key_rows(c, g, set, keyvec, n) };
         let kw = c.kw as usize;
         for k in 0..usize::from(n) {
-            let key_ptr = if !c.rowk.is_null() {
-                unsafe { c.rowk.add(k * kw) }
-            } else {
-                g.ikey[k].u64s.as_ptr()
-            };
+            let key_ptr = if !c.rowk.is_null() { unsafe { c.rowk.add(k * kw) } } else { g.ikey[k].u64s.as_ptr() };
             let is_null_1 = c.kw == 1 && g.ikey[k].u64s[1] != 0;
-            let slot = if is_null_1 {
-                c.null_group.as_mut_ptr()
-            } else {
-                unsafe { cmp_find(c, g.hash[k], key_ptr) }
-            };
+            let slot = if is_null_1 { c.null_group.as_mut_ptr() } else { unsafe { cmp_find(c, g.hash[k], key_ptr) } };
             unsafe { cmp_count_up(c, slot) };
             unsafe { *cslots_out.add(k) = slot };
         }

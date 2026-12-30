@@ -2,9 +2,7 @@ use super::bsort::{
     BSORT_PHASE_READ_RANDOM_ROW, BsRandHdr, BsRandPos, CSiftBlockSort, sift_apc_bsort_buffile_tell,
     sift_apc_bsort_clear_slot, sift_apc_bsort_phase_visit, sift_apc_bsort_store_slot,
 };
-use super::bsort_merge::{
-    bsort_heap_free_runs, heap_init_runs, heap_next_row, read_pod, row_buffer, tape_rewind,
-};
+use super::bsort_merge::{bsort_heap_free_runs, heap_init_runs, heap_next_row, read_pod, row_buffer, tape_rewind};
 use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_check_interrupts};
 use crate::plan::consts::SEEK_SET;
 use core::ffi::{c_int, c_void};
@@ -31,25 +29,14 @@ unsafe fn read_random_row(s: &mut CSiftBlockSort) -> Result<(*const u8, u32), Si
         s.out_buf = out_buf;
         s.out_cap = out_cap;
         if hdr.len > 0 {
-            host_result!(sift_host_buffile_read_exact(
-                s.rand_file,
-                out_buf,
-                hdr.len as usize,
-            ))?;
+            host_result!(sift_host_buffile_read_exact(s.rand_file, out_buf, hdr.len as usize,))?;
         }
         s.stats.read += (size_of::<BsRandHdr>() as u64) + u64::from(hdr.len);
-        sift_apc_bsort_buffile_tell(
-            s.rand_file,
-            &mut s.rpos.next_fileno,
-            &mut s.rpos.next_offset,
-        );
+        sift_apc_bsort_buffile_tell(s.rand_file, &mut s.rpos.next_fileno, &mut s.rpos.next_offset);
         Ok((out_buf as *const u8, hdr.len))
     }
 }
-unsafe fn next_row_dir(
-    s: &mut CSiftBlockSort,
-    forward: bool,
-) -> Result<Option<(*const u8, u32)>, SiftError> {
+unsafe fn next_row_dir(s: &mut CSiftBlockSort, forward: bool) -> Result<Option<(*const u8, u32)>, SiftError> {
     unsafe {
         if s.bound == 0 || s.total_rows == 0 {
             return Ok(None);
@@ -60,13 +47,9 @@ unsafe fn next_row_dir(
                     s.rpos.eof = true;
                     return Ok(None);
                 }
-                let e = sift_pg_base::guard::opt_slice(s.entries, s.nrows as usize)
-                    [s.rpos.idx as usize];
+                let e = sift_pg_base::guard::opt_slice(s.entries, s.nrows as usize)[s.rpos.idx as usize];
                 s.rpos.idx += 1;
-                return Ok(Some((
-                    s.arena.add(e.off as usize) as *const u8,
-                    e.len_flags & BSORT_LEN_MASK,
-                )));
+                return Ok(Some((s.arena.add(e.off as usize) as *const u8, e.len_flags & BSORT_LEN_MASK)));
             }
             if s.rpos.idx == 0 {
                 return Ok(None);
@@ -79,12 +62,8 @@ unsafe fn next_row_dir(
                     return Ok(None);
                 }
             }
-            let e = sift_pg_base::guard::opt_slice(s.entries, s.nrows as usize)
-                [(s.rpos.idx - 1) as usize];
-            return Ok(Some((
-                s.arena.add(e.off as usize) as *const u8,
-                e.len_flags & BSORT_LEN_MASK,
-            )));
+            let e = sift_pg_base::guard::opt_slice(s.entries, s.nrows as usize)[(s.rpos.idx - 1) as usize];
+            return Ok(Some((s.arena.add(e.off as usize) as *const u8, e.len_flags & BSORT_LEN_MASK)));
         }
         if !s.rand_file.is_null() {
             if forward {
@@ -307,16 +286,9 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     }
     out
 }
-pub unsafe extern "C" fn sift_bsort_put_raw(
-    s: *mut CSiftBlockSort,
-    k0: u64,
-    data: *const u8,
-    len: u32,
-) {
+pub unsafe extern "C" fn sift_bsort_put_raw(s: *mut CSiftBlockSort, k0: u64, data: *const u8, len: u32) {
     unsafe {
-        pg_global::call(|eb| {
-            super::bsort::sift_rs_bsort_put_raw(s, k0, data.cast::<u8>(), len, eb)
-        });
+        pg_global::call(|eb| super::bsort::sift_rs_bsort_put_raw(s, k0, data.cast::<u8>(), len, eb));
     }
 }
 pub unsafe extern "C" fn sift_bsort_put_slot(s: *mut CSiftBlockSort, slot: *mut HostSlot) {
@@ -329,22 +301,14 @@ pub unsafe extern "C" fn sift_bsort_finish(s: *mut CSiftBlockSort) {
         pg_global::call(|eb| super::bsort::sift_rs_bsort_finish(s, eb));
     }
 }
-pub unsafe extern "C" fn sift_bsort_next_raw(
-    s: *mut CSiftBlockSort,
-    out: *mut *const u8,
-    out_len: *mut u32,
-) -> bool {
+pub unsafe extern "C" fn sift_bsort_next_raw(s: *mut CSiftBlockSort, out: *mut *const u8, out_len: *mut u32) -> bool {
     let mut has = false;
     unsafe {
         pg_global::call(|eb| sift_rs_bsort_next_raw(s, out, out_len, &mut has, eb));
     }
     has
 }
-pub unsafe extern "C" fn sift_bsort_get_slot(
-    s: *mut CSiftBlockSort,
-    forward: bool,
-    slot: *mut HostSlot,
-) -> bool {
+pub unsafe extern "C" fn sift_bsort_get_slot(s: *mut CSiftBlockSort, forward: bool, slot: *mut HostSlot) -> bool {
     let mut has = false;
     unsafe {
         pg_global::call(|eb| sift_rs_bsort_get_slot(s, forward, slot, &mut has, eb));

@@ -1,7 +1,5 @@
 use crate::par::group::{CSiftParGroup, GroupWorker, SIFT_RADIX_PARTS, fail_mem};
-use crate::par::group_key::{
-    CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, fsum_combine_words, pgk_put,
-};
+use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, fsum_combine_words, pgk_put};
 use crate::par::tseries::CSiftErr;
 use core::cell::Cell;
 use core::ptr;
@@ -74,11 +72,8 @@ fn promote_fexact(w: &mut GroupWorker, slot_idx: usize, slots: usize) -> bool {
             return false;
         }
         let acc = &mut w.dict.slots[slot_idx];
-        let (fcnts, fsums, fexacts) = (
-            opt_slice(acc.fcnt, slots),
-            opt_slice(acc.fsum, slots),
-            opt_slice_mut(ptr, slots),
-        );
+        let (fcnts, fsums, fexacts) =
+            (opt_slice(acc.fcnt, slots), opt_slice(acc.fsum, slots), opt_slice_mut(ptr, slots));
         for i in 0..slots {
             if fcnts[i] != 0 {
                 fexacts[i] = fsum_words_of(fsums[i], fcnts[i]);
@@ -101,16 +96,10 @@ unsafe fn row_for_code(
         let mut r: CSiftParGroupRow = FromZeros::new_zeroed();
         r.count = count;
         if code == dict_n {
-            r.str_vals[0] = CSiftStrRef {
-                p: ptr::null(),
-                len: SIFT_STR_NULL,
-            };
+            r.str_vals[0] = CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL };
         } else {
             let (s0, s1) = (*dict_off.add(code), *dict_off.add(code + 1));
-            r.str_vals[0] = CSiftStrRef {
-                p: dict_bytes.add(s0 as usize),
-                len: s1 - s0,
-            };
+            r.str_vals[0] = CSiftStrRef { p: dict_bytes.add(s0 as usize), len: s1 - s0 };
         }
         if has_fsum {
             r.sum[0] = fwords[0];
@@ -138,23 +127,12 @@ fn for_each_acc_row(acc: &DictAcc, mut f: impl FnMut(&CSiftParGroupRow) -> bool)
     unsafe {
         let dn = acc.dict_n as usize;
         let (slots, has_fsum) = (dn + 1, acc.has_fsum);
-        for (code, &cnt) in sift_pg_base::guard::opt_slice(acc.cnt, slots)
-            .iter()
-            .enumerate()
-        {
+        for (code, &cnt) in sift_pg_base::guard::opt_slice(acc.cnt, slots).iter().enumerate() {
             if cnt == 0 {
                 continue;
             }
             let fwords = dict_acc_fwords(acc, code);
-            let r = row_for_code(
-                dn,
-                acc.dict_off,
-                acc.dict_bytes,
-                code,
-                cnt,
-                has_fsum,
-                fwords,
-            );
+            let r = row_for_code(dn, acc.dict_off, acc.dict_bytes, code, cnt, has_fsum, fwords);
             if !f(&r) {
                 return false;
             }
@@ -163,11 +141,7 @@ fn for_each_acc_row(acc: &DictAcc, mut f: impl FnMut(&CSiftParGroupRow) -> bool)
     }
 }
 #[inline]
-unsafe fn collect_matching_accs(
-    g: &CSiftParGroup,
-    u: &UniqueDict,
-    accs: &mut [*const DictAcc; 256],
-) -> (usize, bool) {
+unsafe fn collect_matching_accs(g: &CSiftParGroup, u: &UniqueDict, accs: &mut [*const DictAcc; 256]) -> (usize, bool) {
     let nw = g.nw as usize;
     let (mut nact_w, mut any_exact) = (0usize, false);
     for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
@@ -190,35 +164,18 @@ unsafe fn collect_matching_accs(
 }
 #[inline]
 fn row_dict_idx(dh: &DictBatchHint, has_knull: bool, r: usize, dn: usize) -> usize {
-    unsafe {
-        if has_knull && *dh.key_isnull.add(r) != 0 {
-            dn
-        } else {
-            ((*dh.dcode.add(r)) as usize).min(dn)
-        }
-    }
+    unsafe { if has_knull && *dh.key_isnull.add(r) != 0 { dn } else { ((*dh.dcode.add(r)) as usize).min(dn) } }
 }
-pub unsafe fn spill_worker_dict(
-    sp: &CSiftParGroupSpec,
-    w: &mut GroupWorker,
-    err: *mut CSiftErr,
-) -> bool {
+pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupWorker, err: *mut CSiftErr) -> bool {
     let n_act = usize::from(w.dict.n_active);
     for si in 0..n_act {
         let acc = w.dict.slots[si];
         if !acc.active {
             continue;
         }
-        let ok = unsafe {
-            for_each_acc_row(&acc, |r| {
-                pgk_put(&w.local, sp, ptr::from_mut(&mut w.pa).cast(), true, r)
-            })
-        };
+        let ok = unsafe { for_each_acc_row(&acc, |r| pgk_put(&w.local, sp, ptr::from_mut(&mut w.pa).cast(), true, r)) };
         if !ok {
-            return fail_mem(
-                err,
-                c"parallel aggregation: the arena of a thread has no room for a batch",
-            );
+            return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
         w.dict.slots[si].active = false;
     }
@@ -227,12 +184,7 @@ pub unsafe fn spill_worker_dict(
     w.radix = true;
     true
 }
-pub unsafe fn fold_dict_batch(
-    g: &mut CSiftParGroup,
-    t: usize,
-    dh: &DictBatchHint,
-    err: *mut CSiftErr,
-) -> bool {
+pub unsafe fn fold_dict_batch(g: &mut CSiftParGroup, t: usize, dh: &DictBatchHint, err: *mut CSiftErr) -> bool {
     unsafe {
         let w = &mut *g.w.add(t);
         let dn = dh.dict_n as usize;
@@ -317,12 +269,10 @@ pub unsafe fn fold_dict_batch(
                 tail_ok && active[..full].iter().all(|&w| w == u64::MAX)
             };
             if all_active && w.dict.slots[si].fexact.is_null() {
-                let no_knull =
-                    !has_knull || opt_slice(dh.key_isnull, n_rows).iter().all(|&b| b == 0);
+                let no_knull = !has_knull || opt_slice(dh.key_isnull, n_rows).iter().all(|&b| b == 0);
                 let no_fnull = !has_fnull || opt_slice(dh.f_isnull, n_rows).iter().all(|&b| b == 0);
                 if no_knull && no_fnull {
-                    let (dcodes, fvals) =
-                        (opt_slice(dh.dcode, n_rows), opt_slice(dh.fvals, n_rows));
+                    let (dcodes, fvals) = (opt_slice(dh.dcode, n_rows), opt_slice(dh.fvals, n_rows));
                     let mut fallback_r: Option<usize> = None;
                     for r in 0..n_rows {
                         let idx = (dcodes[r] as usize).min(dn);
@@ -426,29 +376,16 @@ unsafe fn spill_dict_batch_from(
                 if wi == start_wi && r < start_r {
                     continue;
                 }
-                let code = if has_knull && *dh.key_isnull.add(r) != 0 {
-                    dn
-                } else {
-                    ((*dh.dcode.add(r)) as usize).min(dn)
-                };
+                let code =
+                    if has_knull && *dh.key_isnull.add(r) != 0 { dn } else { ((*dh.dcode.add(r)) as usize).min(dn) };
                 let fwords = if !dh.has_fsum || (has_fnull && *dh.f_isnull.add(r) != 0) {
                     [0; 4]
                 } else {
                     fsum_words_of(*dh.fvals.add(r), 1)
                 };
-                let row =
-                    row_for_code(dn, dh.dict_off, dh.dict_bytes, code, 1, dh.has_fsum, fwords);
-                if !pgk_put(
-                    &w.local,
-                    &g.sp,
-                    ptr::from_mut(&mut w.raw).cast(),
-                    false,
-                    &row,
-                ) {
-                    return fail_mem(
-                        err,
-                        c"parallel aggregation: the arena of a thread has no room for a batch",
-                    );
+                let row = row_for_code(dn, dh.dict_off, dh.dict_bytes, code, 1, dh.has_fsum, fwords);
+                if !pgk_put(&w.local, &g.sp, ptr::from_mut(&mut w.raw).cast(), false, &row) {
+                    return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
                 }
             }
         }
@@ -500,12 +437,7 @@ struct UniqueDict {
     has_fsum: bool,
 }
 fn collect_unique_dicts(g: &CSiftParGroup) -> ([UniqueDict; 16], usize) {
-    let mut out = [UniqueDict {
-        dict_n: 0,
-        dict_off: ptr::null(),
-        dict_bytes: ptr::null(),
-        has_fsum: false,
-    }; 16];
+    let mut out = [UniqueDict { dict_n: 0, dict_off: ptr::null(), dict_bytes: ptr::null(), has_fsum: false }; 16];
     let (mut nu, nw) = (0usize, g.nw as usize);
     for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
         for si in 0..usize::from(wt.dict.n_active) {
@@ -513,11 +445,9 @@ fn collect_unique_dicts(g: &CSiftParGroup) -> ([UniqueDict; 16], usize) {
             if !acc.active {
                 continue;
             }
-            let exists = out[..nu].iter().any(|u| {
-                u.dict_off == acc.dict_off
-                    && u.dict_bytes == acc.dict_bytes
-                    && u.dict_n == acc.dict_n
-            });
+            let exists = out[..nu]
+                .iter()
+                .any(|u| u.dict_off == acc.dict_off && u.dict_bytes == acc.dict_bytes && u.dict_n == acc.dict_n);
             if !exists && nu < out.len() {
                 out[nu] = UniqueDict {
                     dict_n: acc.dict_n,
@@ -624,16 +554,10 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
                 };
                 row.count = count;
                 if code == dn {
-                    row.str_vals[0] = CSiftStrRef {
-                        p: ptr::null(),
-                        len: SIFT_STR_NULL,
-                    };
+                    row.str_vals[0] = CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL };
                 } else {
                     let (s0, s1) = (*u.dict_off.add(code), *u.dict_off.add(code + 1));
-                    row.str_vals[0] = CSiftStrRef {
-                        p: u.dict_bytes.add(s0 as usize),
-                        len: s1 - s0,
-                    };
+                    row.str_vals[0] = CSiftStrRef { p: u.dict_bytes.add(s0 as usize), len: s1 - s0 };
                 }
                 if u.has_fsum {
                     row.sum[0] = fwords[0];

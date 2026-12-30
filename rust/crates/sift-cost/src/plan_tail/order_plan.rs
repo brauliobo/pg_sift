@@ -41,10 +41,7 @@ pub fn ordered_copy_costs(
 ) -> (f64, f64) {
     let startup = sort_startup - input_total - sort_disabled_cost;
     let total = sort_total - input_total - sort_disabled_cost - cpu_operator_cost * sort_rows;
-    (
-        input_total + startup * force_scale,
-        input_total + startup.max(total) * force_scale,
-    )
+    (input_total + startup * force_scale, input_total + startup.max(total) * force_scale)
 }
 
 #[derive(Clone, Debug)]
@@ -54,13 +51,7 @@ struct Want {
     types: Vec<u64>,
 }
 
-fn ord_ext<H: PlanTailHost>(
-    h: &H,
-    a: u64,
-    b: u64,
-    c: u64,
-    op: OrderPlanOp,
-) -> Result<[u64; 4], H::Error> {
+fn ord_ext<H: PlanTailHost>(h: &H, a: u64, b: u64, c: u64, op: OrderPlanOp) -> Result<[u64; 4], H::Error> {
     h.ext0(ORD_EXT_OP, a, b, c, op as i32)
 }
 
@@ -89,12 +80,7 @@ fn bare<H: PlanTailHost>(h: &H, e: u64) -> Result<u64, H::Error> {
 }
 
 fn key_pos<H: PlanTailHost>(h: &H, scan_tlist: u64, nkeys: usize, e: u64) -> Result<i32, H::Error> {
-    for (i, te) in h
-        .list_collect(scan_tlist)?
-        .into_iter()
-        .take(nkeys)
-        .enumerate()
-    {
+    for (i, te) in h.list_collect(scan_tlist)?.into_iter().take(nkeys).enumerate() {
         let ke = bare(h, h.tle_info(te)?.expr)?;
         if h.equal(ke, e)? {
             return Ok(i as i32);
@@ -123,22 +109,14 @@ fn key_ref<H: PlanTailHost>(h: &H, n: u64, k: &mut KeyRef) -> Result<u64, H::Err
             let (t, m, c) = h.expr_type_info(ke)?;
             k.ok = k.pos < 0 || k.pos == pos;
             k.pos = pos;
-            return Ok(h.build_var(
-                INDEX_VAR | (((pos + 1) as u64) << 32),
-                t | (u64::from(m as u32) << 32),
-                c,
-            )?);
+            return Ok(h.build_var(INDEX_VAR | (((pos + 1) as u64) << 32), t | (u64::from(m as u32) << 32), c)?);
         }
     }
     let allowed = match tag {
         PT_TAG_LIST | PT_TAG_CONST | PT_TAG_RELABEL | PT_TAG_COALESCE | PT_TAG_NULLTEST => true,
         PT_TAG_OP => {
             let oi = h.op_info(n)?;
-            let fnoid = if oi.opfuncid != PT_OID_INVALID {
-                oi.opfuncid
-            } else {
-                h.expr_op_meta(oi.opno)?[2]
-            };
+            let fnoid = if oi.opfuncid != PT_OID_INVALID { oi.opfuncid } else { h.expr_op_meta(oi.opno)?[2] };
             fnoid != PT_OID_INVALID && h.expr_func_props(fnoid)?[1] != 0
         }
         _ => false,
@@ -148,10 +126,7 @@ fn key_ref<H: PlanTailHost>(h: &H, n: u64, k: &mut KeyRef) -> Result<u64, H::Err
         return Ok(n);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids)
-        .into_iter()
-        .map(|ch| Ok(key_ref(h, ch, k)?))
-        .collect::<Result<_, _>>()?;
+    let out: Vec<_> = (kids).into_iter().map(|ch| Ok(key_ref(h, ch, k)?)).collect::<Result<_, _>>()?;
     h.mutate_children(n, &out)
 }
 
@@ -164,15 +139,7 @@ fn wants_of<H: PlanTailHost>(h: &H, pathkeys: u64) -> Result<Vec<Want>, H::Error
         let mut types = Vec::new();
         let n = h.list_len(members)?;
         for i in 0..n {
-            let em = h.ext(
-                ORD_EXT_OP,
-                members,
-                i as u64,
-                0,
-                OrderPlanOp::PkMeta as i32,
-                &[1],
-                &[],
-            )?;
+            let em = h.ext(ORD_EXT_OP, members, i as u64, 0, OrderPlanOp::PkMeta as i32, &[1], &[])?;
             if em[2] == 0 {
                 exprs.push(bare(h, em[0])?);
                 types.push(em[1]);
@@ -195,36 +162,17 @@ fn add_item<H: PlanTailHost>(
     if h.tag(e)? == PT_TAG_CONST {
         return Ok(true);
     }
-    let mut kr = KeyRef {
-        scan_tlist,
-        nkeys,
-        pos: -1,
-        ok: true,
-    };
+    let mut kr = KeyRef { scan_tlist, nkeys, pos: -1, ok: true };
     let by = key_ref(h, e, &mut kr)?;
     let sortop = h.ext2(ORD_EXT_OP, pk, ty, OrderPlanOp::PkSortop as i32)?;
     if !kr.ok || kr.pos < 0 || sortop == PT_OID_INVALID {
         return Ok(false);
     }
     let expr_arg = if h.tag(by)? == PT_TAG_VAR { 0 } else { by };
-    Ok(h.ext(
-        ORD_EXT_OP,
-        pk,
-        sortop,
-        expr_arg,
-        OrderPlanOp::BuildAdd as i32,
-        &[],
-        &[kr.pos],
-    )?[0]
-        != 0)
+    Ok(h.ext(ORD_EXT_OP, pk, sortop, expr_arg, OrderPlanOp::BuildAdd as i32, &[], &[kr.pos])?[0] != 0)
 }
 
-fn want_items<H: PlanTailHost>(
-    h: &H,
-    scan_tlist: u64,
-    nkeys: usize,
-    wants: &[Want],
-) -> Result<bool, H::Error> {
+fn want_items<H: PlanTailHost>(h: &H, scan_tlist: u64, nkeys: usize, wants: &[Want]) -> Result<bool, H::Error> {
     for w in wants {
         let mut found = false;
         for (&e, &t) in w.exprs.iter().zip(w.types.iter()) {
@@ -240,13 +188,7 @@ fn want_items<H: PlanTailHost>(
     Ok(true)
 }
 
-fn sub_var<H: PlanTailHost>(
-    h: &H,
-    relid: u32,
-    sub_tlist: u64,
-    n: u64,
-    ok: &mut bool,
-) -> Result<u64, H::Error> {
+fn sub_var<H: PlanTailHost>(h: &H, relid: u32, sub_tlist: u64, n: u64, ok: &mut bool) -> Result<u64, H::Error> {
     if n == 0 || !*ok {
         return Ok(n);
     }
@@ -275,20 +217,14 @@ fn sub_var<H: PlanTailHost>(
         }
         _ => {
             let kids = h.walk_children(n, 1, 0)?;
-            let out: Vec<_> = (kids)
-                .into_iter()
-                .map(|k| Ok(sub_var(h, relid, sub_tlist, k, ok)?))
-                .collect::<Result<_, _>>()?;
+            let out: Vec<_> =
+                (kids).into_iter().map(|k| Ok(sub_var(h, relid, sub_tlist, k, ok)?)).collect::<Result<_, _>>()?;
             h.mutate_children(n, &out)
         }
     }
 }
 
-fn sub_wants<H: PlanTailHost>(
-    h: &H,
-    rel: u64,
-    wants: &[Want],
-) -> Result<Option<Vec<Want>>, H::Error> {
+fn sub_wants<H: PlanTailHost>(h: &H, rel: u64, wants: &[Want]) -> Result<Option<Vec<Want>>, H::Error> {
     let si = h.ext0(ORD_EXT_OP, rel, 0, 0, OrderPlanOp::SubqInfo as i32)?;
     let relid = si[0] as u32;
     let sub_tlist = si[2];
@@ -307,22 +243,12 @@ fn sub_wants<H: PlanTailHost>(
         if exprs.is_empty() {
             return Ok(None);
         }
-        out.push(Want {
-            pk: w.pk,
-            exprs,
-            types,
-        });
+        out.push(Want { pk: w.pk, exprs, types });
     }
     Ok(Some(out))
 }
 
-fn of_partition<H: PlanTailHost>(
-    h: &H,
-    e: u64,
-    coll: u64,
-    part: &[u64],
-    colls: &[u64],
-) -> Result<bool, H::Error> {
+fn of_partition<H: PlanTailHost>(h: &H, e: u64, coll: u64, part: &[u64], colls: &[u64]) -> Result<bool, H::Error> {
     let det_c = h.expr_coll_det(coll)? != 0;
     if !det_c {
         let be = bare(h, e)?;
@@ -366,10 +292,7 @@ fn want_matches<H: PlanTailHost>(h: &H, a: &Want, b: &Want) -> Result<bool, H::E
             continue;
         }
         for (&eb, &tb) in b.exprs.iter().zip(b.types.iter()) {
-            if ta == tb
-                && op_a == h.ext2(ORD_EXT_OP, b.pk, tb, OrderPlanOp::PkSortop as i32)?
-                && h.equal(ea, eb)?
-            {
+            if ta == tb && op_a == h.ext2(ORD_EXT_OP, b.pk, tb, OrderPlanOp::PkSortop as i32)? && h.equal(ea, eb)? {
                 return Ok(true);
             }
         }
@@ -395,11 +318,7 @@ fn window_wants<H: PlanTailHost>(
         }
     }
     if compat {
-        let out = if wants.len() >= win_wants.len() {
-            wants.to_vec()
-        } else {
-            win_wants
-        };
+        let out = if wants.len() >= win_wants.len() { wants.to_vec() } else { win_wants };
         return Ok(Some((out, input)));
     }
     let mut part = Vec::new();
@@ -423,22 +342,13 @@ fn window_wants<H: PlanTailHost>(
         if exprs.is_empty() {
             return Ok(None);
         }
-        out.push(Want {
-            pk: w.pk,
-            exprs,
-            types,
-        });
+        out.push(Want { pk: w.pk, exprs, types });
     }
     out.extend(win_wants);
     Ok(Some((out, input)))
 }
 
-fn reorder_chain<H: PlanTailHost>(
-    h: &H,
-    subroot: u64,
-    path: u64,
-    wants: &[Want],
-) -> Result<u64, H::Error> {
+fn reorder_chain<H: PlanTailHost>(h: &H, subroot: u64, path: u64, wants: &[Want]) -> Result<u64, H::Error> {
     match h.tag(path)? {
         PT_TAG_PROJ_PATH => {
             let sub = h.ext1(ORD_EXT_OP, path, OrderPlanOp::PathSub as i32)?;
@@ -446,13 +356,7 @@ fn reorder_chain<H: PlanTailHost>(
             if below == 0 {
                 return Ok(0);
             }
-            Ok(h.ext3(
-                ORD_EXT_OP,
-                subroot,
-                path,
-                below,
-                OrderPlanOp::CreateProj as i32,
-            )?)
+            Ok(h.ext3(ORD_EXT_OP, subroot, path, below, OrderPlanOp::CreateProj as i32)?)
         }
         PT_TAG_WINAGG_PATH => {
             let Some((bw, input)) = window_wants(h, subroot, path, wants)? else {
@@ -483,11 +387,7 @@ fn reorder_chain<H: PlanTailHost>(
                 return Ok(0);
             }
             let ok = want_items(h, bg[1], bg[2] as usize, wants)?;
-            let res = if ok {
-                h.ext2(ORD_EXT_OP, subroot, path, OrderPlanOp::OrderedCopy as i32)?
-            } else {
-                0
-            };
+            let res = if ok { h.ext2(ORD_EXT_OP, subroot, path, OrderPlanOp::OrderedCopy as i32)? } else { 0 };
             let _ = h.ext0(ORD_EXT_OP, 0, 0, 0, OrderPlanOp::BuildEnd as i32)?;
             Ok(res)
         }
@@ -523,11 +423,7 @@ fn order_alternatives<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_order_paths`.
-pub(crate) fn run_order_paths<H: PlanTailHost>(
-    h: &H,
-    root: u64,
-    out_rel: u64,
-) -> Result<(), H::Error> {
+pub(crate) fn run_order_paths<H: PlanTailHost>(h: &H, root: u64, out_rel: u64) -> Result<(), H::Error> {
     let op = h.ext0(ORD_EXT_OP, out_rel, 0, 0, OrderPlanOp::OutPaths as i32)?;
     let pathlist = op[0];
     let force = op[1] != 0;
@@ -537,9 +433,7 @@ pub(crate) fn run_order_paths<H: PlanTailHost>(
     for &p in &paths {
         if h.tag(p)? == PT_TAG_CUSTOM_PATH {
             has_custom = true;
-            let tc = f64::from_bits(
-                h.ext(ORD_EXT_OP, p, 0, 0, OrderPlanOp::PathSub as i32, &[1], &[])?[1],
-            );
+            let tc = f64::from_bits(h.ext(ORD_EXT_OP, p, 0, 0, OrderPlanOp::PathSub as i32, &[1], &[])?[1]);
             if tc < cheapest {
                 cheapest = tc;
             }
@@ -552,9 +446,7 @@ pub(crate) fn run_order_paths<H: PlanTailHost>(
     let mut added = Vec::new();
     for &p in &paths {
         if h.tag(p)? == PT_TAG_CUSTOM_PATH {
-            let tc = f64::from_bits(
-                h.ext(ORD_EXT_OP, p, 0, 0, OrderPlanOp::PathSub as i32, &[1], &[])?[1],
-            );
+            let tc = f64::from_bits(h.ext(ORD_EXT_OP, p, 0, 0, OrderPlanOp::PathSub as i32, &[1], &[])?[1]);
             if force && tc > cheapest * 1.01 {
                 continue;
             }
@@ -568,12 +460,7 @@ pub(crate) fn run_order_paths<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_order_push_paths`.
-pub(crate) fn run_order_push_paths<H: PlanTailHost>(
-    h: &H,
-    root: u64,
-    out_rel: u64,
-    cp: u64,
-) -> Result<(), H::Error> {
+pub(crate) fn run_order_push_paths<H: PlanTailHost>(h: &H, root: u64, out_rel: u64, cp: u64) -> Result<(), H::Error> {
     let wanted = h.list_collect(h.ext2(ORD_EXT_OP, root, 1, OrderPlanOp::RootOrders as i32)?)?;
     let mut added = Vec::new();
     order_alternatives(h, root, cp, &wanted, &mut added)?;

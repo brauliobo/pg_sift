@@ -36,9 +36,7 @@ pub struct Demands {
 
 impl Demands {
     pub const fn new() -> Self {
-        Self {
-            bases: BTreeMap::new(),
-        }
+        Self { bases: BTreeMap::new() }
     }
 
     /// Returns true when the base was not known yet.
@@ -56,11 +54,7 @@ impl Demands {
                     last.changes |= change;
                     last.n += rows;
                 }
-                None => req.rows.push(Rows {
-                    sub,
-                    changes: if journal { 0 } else { change },
-                    n: rows,
-                }),
+                None => req.rows.push(Rows { sub, changes: if journal { 0 } else { change }, n: rows }),
             }
         }
         !found
@@ -85,16 +79,8 @@ impl Demands {
     pub fn next_after(&self, after: u32) -> Option<SiftDerivedDemand> {
         let range = (Bound::Excluded(after), Bound::Unbounded);
         let (&base, req) = self.bases.range(range).next()?;
-        let (changes, dirty) = req
-            .rows
-            .iter()
-            .fold((req.changes, 0), |(c, n), r| (c | r.changes, n + r.n));
-        Some(SiftDerivedDemand {
-            base,
-            changes,
-            dirty,
-            journal: req.journal,
-        })
+        let (changes, dirty) = req.rows.iter().fold((req.changes, 0), |(c, n), r| (c | r.changes, n + r.n));
+        Some(SiftDerivedDemand { base, changes, dirty, journal: req.journal })
     }
 }
 
@@ -113,10 +99,7 @@ impl<K: Copy + Eq, V: Copy, const N: usize> Default for Ring<K, V, N> {
 
 impl<K: Copy + Eq, V: Copy, const N: usize> Ring<K, V, N> {
     pub const fn new() -> Self {
-        Self {
-            slots: [const { None }; N],
-            next: 0,
-        }
+        Self { slots: [const { None }; N], next: 0 }
     }
 
     pub fn find(&self, matches: impl Fn(&K) -> bool) -> Option<V> {

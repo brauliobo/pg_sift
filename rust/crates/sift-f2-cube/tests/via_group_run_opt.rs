@@ -18,12 +18,7 @@ struct MockSpool {
 impl MockSpool {
     fn new(mut rows: Vec<(i64, i64)>) -> Self {
         rows.sort_unstable();
-        Self {
-            rows,
-            pos: 0,
-            seeks: 0,
-            reads: 0,
-        }
+        Self { rows, pos: 0, seeks: 0, reads: 0 }
     }
 
     fn next(&mut self) -> Option<(i64, i64)> {
@@ -155,27 +150,13 @@ fn via_group_run_matches_seek_replay_with_duplicates_and_benchmarks_speedup() {
 
         let mut sp_opt = MockSpool::new(rows.clone());
         let t_opt = Instant::now();
-        let opt_pairs =
-            probe_via_materialized(&mut sp_opt, keys_for_grp, reverse, VIA_GRP_ENTS_CAP);
+        let opt_pairs = probe_via_materialized(&mut sp_opt, keys_for_grp, reverse, VIA_GRP_ENTS_CAP);
         let opt_us = t_opt.elapsed().as_micros();
 
-        assert_eq!(
-            opt_pairs, base_pairs,
-            "materialized probe_via must emit identical pairs (reverse={reverse})"
-        );
-        assert_eq!(
-            sp_opt.seeks, 0,
-            "materialized path must perform zero spool seeks"
-        );
-        assert_eq!(
-            sp_opt.reads,
-            rows.len(),
-            "materialized path must read each spool row exactly once"
-        );
-        assert!(
-            sp_base.seeks >= (K_G * N_GROUPS) as usize,
-            "baseline must re-seek per key"
-        );
+        assert_eq!(opt_pairs, base_pairs, "materialized probe_via must emit identical pairs (reverse={reverse})");
+        assert_eq!(sp_opt.seeks, 0, "materialized path must perform zero spool seeks");
+        assert_eq!(sp_opt.reads, rows.len(), "materialized path must read each spool row exactly once");
+        assert!(sp_base.seeks >= (K_G * N_GROUPS) as usize, "baseline must re-seek per key");
         if !reverse {
             eprintln!(
                 "[bench] probe_via G={N_GROUPS} M_g={M_G} K_g={K_G}: seek_replay={base_us}us (seeks={}, reads={}) vs materialized={opt_us}us (seeks={}, reads={})",
@@ -203,8 +184,5 @@ fn via_group_run_falls_back_above_cap_with_exact_equivalence() {
     let fb_pairs = probe_via_materialized(&mut sp_fallback, keys_for_grp, false, 16);
 
     assert_eq!(fb_pairs, base_pairs);
-    assert!(
-        sp_fallback.seeks > 0,
-        "groups exceeding cap must fall back to spool-seek replay"
-    );
+    assert!(sp_fallback.seeks > 0, "groups exceeding cap must fall back to spool-seek replay");
 }

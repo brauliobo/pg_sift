@@ -11,19 +11,18 @@ use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::guard::run_ffi;
 use crate::host::{
-    sift_horizon_vacuum_reading, sift_maint_standby_streams, sift_mem_budget_bytes,
-    sift_progress_step, sift_worker_paced,
+    sift_horizon_vacuum_reading, sift_maint_standby_streams, sift_mem_budget_bytes, sift_progress_step,
+    sift_worker_paced,
 };
 
 use super::collect::{sample_tail, tail_collect, tail_rehome_manifest, tail_relist};
 use super::move_ops::tail_move_pieces;
 use super::prims::{
-    CTail, CTailIoSnap, CTailLockRes, CTailOwnerCounters, CTailRelSnap, CTailResume, HEADER_ONLY,
-    PIECES_MOVED, SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_io_snap, sift_f2s3_tail_mcxt_bytes,
-    sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw, sift_f2s3_tail_mf_rehome_owners_try,
-    sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try, sift_f2s3_tail_rel_snap_try,
-    sift_f2s3_tail_stats_ptr, sift_f2s3_tail_unlock_rel, sift_f2s3_tail_visit,
+    CTail, CTailIoSnap, CTailLockRes, CTailOwnerCounters, CTailRelSnap, CTailResume, HEADER_ONLY, PIECES_MOVED,
+    SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_io_snap,
+    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw,
+    sift_f2s3_tail_mf_rehome_owners_try, sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try,
+    sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_unlock_rel, sift_f2s3_tail_visit,
 };
 
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
@@ -104,11 +103,7 @@ impl Host for RehomeHost {
             self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as i32;
             let mut eb = SiftErrBuf::default();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.pass);
-            let st = sift_f2s3_chk_mcxt_create_try(
-                c"sift tail rehome window".as_ptr(),
-                &mut self.window,
-                &mut eb,
-            );
+            let st = sift_f2s3_chk_mcxt_create_try(c"sift tail rehome window".as_ptr(), &mut self.window, &mut eb);
             drop(_mcxt);
             sift_pg_base::pg::error::check_status(st, &eb)?;
             sift_f2s3_tail_io_snap(&mut self.io);
@@ -124,19 +119,11 @@ impl Host for RehomeHost {
         let s = unsafe { &mut *sift_f2s3_tail_stats_ptr() };
         s.hits = s.hits.wrapping_add((now.hits - self.io.hits) as u64);
         s.reads = s.reads.wrapping_add((now.reads - self.io.reads) as u64);
-        s.dirtied = s
-            .dirtied
-            .wrapping_add((now.dirtied - self.io.dirtied) as u64);
-        s.written = s
-            .written
-            .wrapping_add((now.written - self.io.written) as u64);
+        s.dirtied = s.dirtied.wrapping_add((now.dirtied - self.io.dirtied) as u64);
+        s.written = s.written.wrapping_add((now.written - self.io.written) as u64);
         s.wal = s.wal.wrapping_add(now.wal.wrapping_sub(self.io.wal));
-        s.temp_read = s
-            .temp_read
-            .wrapping_add((now.temp_read - self.io.temp_read) as u64);
-        s.temp_written = s
-            .temp_written
-            .wrapping_add((now.temp_written - self.io.temp_written) as u64);
+        s.temp_read = s.temp_read.wrapping_add((now.temp_read - self.io.temp_read) as u64);
+        s.temp_written = s.temp_written.wrapping_add((now.temp_written - self.io.temp_written) as u64);
         Ok(())
     }
 
@@ -144,11 +131,7 @@ impl Host for RehomeHost {
         let s = self.snap(false)?;
         self.high_water = s.high_water;
         self.nscopes = s.nscopes;
-        Ok(Meta {
-            high_water: s.high_water,
-            manifest_version: s.manifest_version,
-            nscopes: s.nscopes,
-        })
+        Ok(Meta { high_water: s.high_water, manifest_version: s.manifest_version, nscopes: s.nscopes })
     }
 
     fn same_file(&mut self) -> Result<bool, SiftError> {
@@ -246,16 +229,7 @@ impl Host for RehomeHost {
         let mut key = self.resume.key;
         let r_ptr = &raw mut self.resume;
         // SAFETY: `self.rel` and `r_ptr` are valid.
-        self.tail = unsafe {
-            tail_collect(
-                self.rel,
-                self.high_water,
-                self.nscopes,
-                cut,
-                &mut key,
-                r_ptr,
-            )?
-        };
+        self.tail = unsafe { tail_collect(self.rel, self.high_water, self.nscopes, cut, &mut key, r_ptr)? };
         self.resume.key = key;
         Ok(Collected {
             holders: self.tail.n,
@@ -277,21 +251,15 @@ impl Host for RehomeHost {
         // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut move_cx = ptr::null_mut();
-            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
-                    c"sift tail header move".as_ptr(),
-                    &mut move_cx))?;
+            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail header move".as_ptr(), &mut move_cx))?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(move_cx);
             let hres = (|| -> Result<(), SiftError> {
                 let n = usize::try_from(self.tail.n).unwrap_or(0);
                 for i in 0..n {
-                    let (part, span, item) = (
-                        &*self.tail.part.add(i),
-                        &*self.tail.span.add(i),
-                        &*self.tail.item.add(i),
-                    );
+                    let (part, span, item) =
+                        (&*self.tail.part.add(i), &*self.tail.span.add(i), &*self.tail.item.add(i));
                     if part.meta_hi == self.tail.high_water {
-                        let mv =
-                            tail_move_pieces(self.rel, span.kind, item, part, HEADER_ONLY, None)?;
+                        let mv = tail_move_pieces(self.rel, span.kind, item, part, HEADER_ONLY, None)?;
                         if mv == PIECES_MOVED {
                             let _ = self.fsm_u64(3, 0, 0)?;
                         }
@@ -315,15 +283,14 @@ impl Host for RehomeHost {
     fn open_window(&mut self) -> Result<Lock, SiftError> {
         let mut lock = CTailLockRes::default();
         // action 14 = `sift_fsm_tail_lock(rel, false)`.
-        unsafe { sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(self.rel, 14, 0, 0, ptr::null_mut(), &mut lock)) }?;
+        unsafe {
+            sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(self.rel, 14, 0, 0, ptr::null_mut(), &mut lock))
+        }?;
         if !lock.lock_skipped && !lock.standby_skipped {
             // SAFETY: switches into `self.window`.
             self.window_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.window) });
         }
-        Ok(Lock {
-            lock_skipped: lock.lock_skipped,
-            standby_skipped: lock.standby_skipped,
-        })
+        Ok(Lock { lock_skipped: lock.lock_skipped, standby_skipped: lock.standby_skipped })
     }
 
     fn note_lock_yield(&mut self, lock_skipped: bool) -> Result<(), SiftError> {

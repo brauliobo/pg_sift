@@ -34,11 +34,7 @@ pub fn watch_compute_head_seen(page: &[u8], used: u32) -> Option<WatchHeadSeenRa
     }
     let first_off = WATCH_PAGE_DATA_OFF + WATCH_COL_DELTA_PAGE_HDR_SIZE;
     let end_off = (WATCH_PAGE_DATA_OFF + used as usize).min(SIFT_RS_BLCKSZ);
-    let rec_slice = if end_off >= first_off {
-        &page[first_off..end_off]
-    } else {
-        &[]
-    };
+    let rec_slice = if end_off >= first_off { &page[first_off..end_off] } else { &[] };
     Some(WatchHeadSeenRaw {
         generation: u64_at(page, WATCH_OPAQUE_GEN_OFF),
         used,
@@ -67,11 +63,7 @@ pub fn watch_same_page_bytes(held: &WatchHeadSeenRaw, now: &[u8]) -> bool {
     }
     let first_off = WATCH_PAGE_DATA_OFF + WATCH_COL_DELTA_PAGE_HDR_SIZE;
     let end_off = WATCH_PAGE_DATA_OFF + held.used as usize;
-    let slice = if end_off >= first_off && end_off <= SIFT_RS_BLCKSZ {
-        &now[first_off..end_off]
-    } else {
-        &[]
-    };
+    let slice = if end_off >= first_off && end_off <= SIFT_RS_BLCKSZ { &now[first_off..end_off] } else { &[] };
     crc32c(slice) == held.sum
 }
 
@@ -101,10 +93,7 @@ pub enum WatchEntryAction {
     /// Entry is pruned out before the newest page; caller accumulates `skipped_bloom`.
     Skip { add_skipped_bloom: u64 },
     /// Entry must be read, link-checked against `(depth = i + 1, prev_blk)`, and visited from 0.
-    ReadNew {
-        expected_depth: i32,
-        expected_prev: u32,
-    },
+    ReadNew { expected_depth: i32, expected_prev: u32 },
     /// Watch mismatch: abort incremental read.
     Mismatch,
 }
@@ -128,34 +117,19 @@ pub const fn watch_decide_entry(
 ) -> WatchEntryAction {
     let (watch_npages, watch_blk) = watch_head;
     if i < watch_npages {
-        if entry.blkno == watch_blk {
-            WatchEntryAction::ReadHead
-        } else {
-            WatchEntryAction::Mismatch
-        }
+        if entry.blkno == watch_blk { WatchEntryAction::ReadHead } else { WatchEntryAction::Mismatch }
     } else if i < anchor_npages - 1 && !entry.wanted {
         let add = match prune_part_gen {
-            Some(pg) if pg == 0 || entry.part_gen == 0 || entry.part_gen == pg => {
-                entry.attnum_bloom
-            }
+            Some(pg) if pg == 0 || entry.part_gen == 0 || entry.part_gen == pg => entry.attnum_bloom,
             _ => 0,
         };
-        WatchEntryAction::Skip {
-            add_skipped_bloom: add,
-        }
+        WatchEntryAction::Skip { add_skipped_bloom: add }
     } else {
-        WatchEntryAction::ReadNew {
-            expected_depth: i + 1,
-            expected_prev: prev_blk,
-        }
+        WatchEntryAction::ReadNew { expected_depth: i + 1, expected_prev: prev_blk }
     }
 }
 
 /// Validates reverse-walk step invariants for `sift_col_delta_walk_reverse`.
-pub const fn walk_reverse_check_data_blk(
-    indexed: bool,
-    prev: u32,
-    expected_entry_blk: u32,
-) -> bool {
+pub const fn walk_reverse_check_data_blk(indexed: bool, prev: u32, expected_entry_blk: u32) -> bool {
     prev != u32::MAX && (!indexed || prev == expected_entry_blk)
 }

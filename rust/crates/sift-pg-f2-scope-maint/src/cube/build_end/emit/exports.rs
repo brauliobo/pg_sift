@@ -6,8 +6,7 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = bld_view(&mut *b);
-        let em_pool = crate::f2::cube::palloc_in(v.run_cx, size_of::<SiftScopePoolC>(), true)
-            .cast::<SiftScopePoolC>();
+        let em_pool = crate::f2::cube::palloc_in(v.run_cx, size_of::<SiftScopePoolC>(), true).cast::<SiftScopePoolC>();
         let (mut st, mut em_pool_inited) = (ptr::null_mut(), false);
         let res = build_end_emit(
             b,

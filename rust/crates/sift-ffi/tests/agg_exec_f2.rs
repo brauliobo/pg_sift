@@ -4,31 +4,26 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_pg_agg_exec::f2::proj::{
-    CSiftAggProjPred, CSiftAggProjQuery, CSiftCell, CSiftProjConst, CSiftProjKey, CSiftProjPred,
-    CSiftProjSpec, sift_agg_sort_use,
+    CSiftAggProjPred, CSiftAggProjQuery, CSiftCell, CSiftProjConst, CSiftProjKey, CSiftProjPred, CSiftProjSpec,
+    sift_agg_sort_use,
 };
 use sift_pg_agg_exec::f2::proj_pred::{
-    sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_values,
-    sift_f2_agg_lead_range, sift_proj_pred_pass,
+    sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_values, sift_f2_agg_lead_range,
+    sift_proj_pred_pass,
 };
 use sift_pg_agg_exec::filter::pivot::{
-    sift_batch_mask_copy, sift_fmasks_bits, sift_fmasks_create, sift_fmasks_eval_begin,
-    sift_fmasks_eval_end, sift_fmasks_free, sift_fmasks_rows, sift_fmasks_union_rows,
+    sift_batch_mask_copy, sift_fmasks_bits, sift_fmasks_create, sift_fmasks_eval_begin, sift_fmasks_eval_end,
+    sift_fmasks_free, sift_fmasks_rows, sift_fmasks_union_rows,
 };
 use sift_pg_agg_exec::filter::sip::{
-    CSiftSipStats, sift_sip_budget_for_kb, sift_sip_create, sift_sip_finalize, sift_sip_fpr,
-    sift_sip_free, sift_sip_insert_i64, sift_sip_probe_granule, sift_sip_probe_vec,
+    CSiftSipStats, sift_sip_budget_for_kb, sift_sip_create, sift_sip_finalize, sift_sip_fpr, sift_sip_free,
+    sift_sip_insert_i64, sift_sip_probe_granule, sift_sip_probe_vec,
 };
-use sift_pg_agg_exec::gpu::{
-    CSiftGpuCostIn, sift_gpu_cost_cpu_ms, sift_gpu_cost_gpu_ms, sift_gpu_dead_count,
-};
-use sift_pg_agg_exec::group::lock::{
-    CSiftAggSlot64, CSiftLockSet, sift_lock_compact, sift_lock_set_rows,
-};
+use sift_pg_agg_exec::gpu::{CSiftGpuCostIn, sift_gpu_cost_cpu_ms, sift_gpu_cost_gpu_ms, sift_gpu_dead_count};
+use sift_pg_agg_exec::group::lock::{CSiftAggSlot64, CSiftLockSet, sift_lock_compact, sift_lock_set_rows};
 use sift_pg_agg_exec::hash::fused::{
-    CSiftFusedIter, sift_fused_add, sift_fused_add_batch, sift_fused_bytes, sift_fused_create_ex,
-    sift_fused_free, sift_fused_iter_init, sift_fused_iter_init_ex, sift_fused_iter_next,
-    sift_fused_set_stats,
+    CSiftFusedIter, sift_fused_add, sift_fused_add_batch, sift_fused_bytes, sift_fused_create_ex, sift_fused_free,
+    sift_fused_iter_init, sift_fused_iter_init_ex, sift_fused_iter_next, sift_fused_set_stats,
 };
 use sift_pg_agg_exec::two::bridge::{CTwoArmMeta, CTwoCohortAssign, sift_rs_two_partition_cohorts};
 use sift_pg_agg_exec::vexpr::expr_str::{
@@ -36,8 +31,8 @@ use sift_pg_agg_exec::vexpr::expr_str::{
 };
 use sift_pg_agg_exec::vexpr::kern::{CVexprFail, vx_add_i32, vx_div_i64, vx_mul_f64, vx_neg_i32};
 use sift_pg_agg_exec::win::tseries::{
-    CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt, sift_datebin_row, sift_winvar_f64_add,
-    sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final,
+    CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt, sift_datebin_row, sift_winvar_f64_add, sift_winvar_f64_final,
+    sift_winvar_int_add, sift_winvar_int_final,
 };
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, SVEC_I64};
 use sift_pg_agg_plan::plan::group::distinct_u64::SiftDuStats;
@@ -60,13 +55,7 @@ pub unsafe extern "C" fn sift_host_alloc(
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
     // SAFETY: `total >= a >= 16`.
-    let raw = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let raw = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     if raw.is_null() {
         return ptr::null_mut();
     }
@@ -102,26 +91,10 @@ fn vexpr_kern_add_div_neg_mul_parity() {
     let mut a = [10i32, i32::MAX, -5, 42];
     let b = [5i32, 1, 5, 0];
     let chk = [0b1111u64];
-    let mut fail = CVexprFail {
-        row: i32::MAX,
-        kind: 0,
-        at: 0,
-        host: ptr::null_mut(),
-    };
+    let mut fail = CVexprFail { row: i32::MAX, kind: 0, at: 0, host: ptr::null_mut() };
     // Test in-place aliasing (d == a).
     // SAFETY: valid buffers for 4 elements.
-    unsafe {
-        vx_add_i32(
-            a.as_mut_ptr(),
-            a.as_ptr(),
-            b.as_ptr(),
-            0,
-            false,
-            chk.as_ptr(),
-            4,
-            &mut fail,
-        )
-    };
+    unsafe { vx_add_i32(a.as_mut_ptr(), a.as_ptr(), b.as_ptr(), 0, false, chk.as_ptr(), 4, &mut fail) };
     assert_eq!(a[0], 15);
     assert_eq!(fail.row, 1);
     assert_eq!(fail.kind, 1); // E_INT4
@@ -133,16 +106,7 @@ fn vexpr_kern_add_div_neg_mul_parity() {
     fail.row = i32::MAX;
     // SAFETY: valid buffers for 3 elements.
     unsafe {
-        vx_div_i64(
-            d64.as_mut_ptr(),
-            a64.as_ptr(),
-            b64.as_ptr(),
-            0,
-            false,
-            chk3.as_ptr(),
-            3,
-            &mut fail,
-        );
+        vx_div_i64(d64.as_mut_ptr(), a64.as_ptr(), b64.as_ptr(), 0, false, chk3.as_ptr(), 3, &mut fail);
     }
     assert_eq!(d64[0], 20);
     assert_eq!(fail.row, 1);
@@ -159,16 +123,7 @@ fn vexpr_kern_add_div_neg_mul_parity() {
     fail.row = i32::MAX;
     // SAFETY: valid buffers for 2 elements.
     unsafe {
-        vx_mul_f64(
-            f.as_mut_ptr(),
-            [1e300, 2.0].as_ptr(),
-            ptr::null(),
-            1e20,
-            true,
-            [0b11u64].as_ptr(),
-            2,
-            &mut fail,
-        );
+        vx_mul_f64(f.as_mut_ptr(), [1e300, 2.0].as_ptr(), ptr::null(), 1e20, true, [0b11u64].as_ptr(), 2, &mut fail);
     }
     assert_eq!(fail.row, 0);
     assert_eq!(fail.kind, 4); // E_FOVF
@@ -189,8 +144,7 @@ fn expr_str_utf8_upper_url_host_and_strview() {
     let mut host_ptr = ptr::null();
     let mut hlen = 0u32;
     // SAFETY: valid pointers.
-    let matched =
-        unsafe { sift_vx_url_host(url.as_ptr(), url.len() as u32, &mut host_ptr, &mut hlen) };
+    let matched = unsafe { sift_vx_url_host(url.as_ptr(), url.len() as u32, &mut host_ptr, &mut hlen) };
     assert!(matched);
     // SAFETY: `host_ptr` points inside `url` for `hlen` bytes.
     let host_bytes = unsafe { core::slice::from_raw_parts(host_ptr, hlen as usize) };
@@ -214,14 +168,8 @@ fn strview_round_trips_inline_and_external_bytes() {
 
 #[test]
 fn filter_pivot_transpose_and_union() {
-    let mut bs = CSiftBatchSel {
-        mask: [0u64; 32],
-        sel: [0u16; 2056],
-        n_raw: 8,
-        n_active: 8,
-        all_active: true,
-        has_sel: false,
-    };
+    let mut bs =
+        CSiftBatchSel { mask: [0u64; 32], sel: [0u16; 2056], n_raw: 8, n_active: 8, all_active: true, has_sel: false };
     bs.mask[0] = 0xFF;
 
     let mut copied = [0u64; 32];
@@ -340,12 +288,7 @@ fn sip_exact_and_bloom_probe() {
 
 #[test]
 fn group_lock_rows_and_compact() {
-    let mut ls = CSiftLockSet {
-        built: true,
-        usable: true,
-        n: 2,
-        v: [0i64; 255],
-    };
+    let mut ls = CSiftLockSet { built: true, usable: true, n: 2, v: [0i64; 255] };
     ls.v[0] = 7;
     ls.v[1] = 42;
     let mut data = [1i64, 7, 9, 42];
@@ -371,13 +314,7 @@ fn group_lock_rows_and_compact() {
     assert_eq!(kept, 2);
     assert_eq!(out[0], 0b1010);
 
-    let mut dummy = CSiftAggSlot64 {
-        hash64: 0,
-        key: [0; 2],
-        flags: 0,
-        ext_idx: 0,
-        agg_raw: [0; 32],
-    };
+    let mut dummy = CSiftAggSlot64 { hash64: 0, key: [0; 2], flags: 0, ext_idx: 0, agg_raw: [0; 32] };
     let mut sel = [0u16, 1, 2, 3];
     let mut slots = [ptr::null_mut(), &mut dummy, ptr::null_mut(), &mut dummy];
     // SAFETY: valid slices of length 4.
@@ -399,10 +336,7 @@ fn ht_fused_radix_dedup_and_drain() {
         let gids = [1u32, 2, 2];
         let vals = [100u64, 200, 200];
         let masks = [0b100u64, 0b001, 0b010];
-        assert_eq!(
-            sift_fused_add_batch(fd, gids.as_ptr(), vals.as_ptr(), masks.as_ptr(), 3),
-            3
-        );
+        assert_eq!(sift_fused_add_batch(fd, gids.as_ptr(), vals.as_ptr(), masks.as_ptr(), 3), 3);
 
         let mut it = CSiftFusedIter::default();
         sift_fused_iter_init(fd, &mut it, true);
@@ -462,18 +396,8 @@ fn f2_proj_gpu_and_two_bridge() {
         ninclude: 0,
         include: [0; 32],
     };
-    order.key[0] = CSiftProjKey {
-        leaf: 0,
-        desc: false,
-        nulls_first: false,
-        notnull: true,
-    };
-    order.key[1] = CSiftProjKey {
-        leaf: 1,
-        desc: false,
-        nulls_first: false,
-        notnull: true,
-    };
+    order.key[0] = CSiftProjKey { leaf: 0, desc: false, nulls_first: false, notnull: true };
+    order.key[1] = CSiftProjKey { leaf: 1, desc: false, nulls_first: false, notnull: true };
 
     let mut q = CSiftAggProjQuery {
         npred: 1,
@@ -484,12 +408,7 @@ fn f2_proj_gpu_and_two_bridge() {
         nread: 2,
         read: [0; 64],
     };
-    q.pred[0] = CSiftAggProjPred {
-        leaf: 0,
-        op: 2,
-        nvals: 3,
-        sel: 0.1,
-    }; // SAGG_P_IN
+    q.pred[0] = CSiftAggProjPred { leaf: 0, op: 2, nvals: 3, sel: 0.1 }; // SAGG_P_IN
     q.order[0] = order.key[1];
     q.read[0] = 0;
     q.read[1] = 1;
@@ -505,32 +424,11 @@ fn f2_proj_gpu_and_two_bridge() {
     assert_eq!(ord_spec.nkeys, 1);
 
     let vals = [
-        CSiftProjConst {
-            i: 30,
-            f: 0.0,
-            s: ptr::null(),
-            len: 0,
-        },
-        CSiftProjConst {
-            i: 10,
-            f: 0.0,
-            s: ptr::null(),
-            len: 0,
-        },
-        CSiftProjConst {
-            i: 10,
-            f: 0.0,
-            s: ptr::null(),
-            len: 0,
-        },
+        CSiftProjConst { i: 30, f: 0.0, s: ptr::null(), len: 0 },
+        CSiftProjConst { i: 10, f: 0.0, s: ptr::null(), len: 0 },
+        CSiftProjConst { i: 10, f: 0.0, s: ptr::null(), len: 0 },
     ];
-    let pred = CSiftProjPred {
-        leaf: 0,
-        op: 6,
-        kind: 1,
-        nvals: 3,
-        vals: vals.as_ptr(),
-    };
+    let pred = CSiftProjPred { leaf: 0, op: 6, kind: 1, nvals: 3, vals: vals.as_ptr() };
     let mut uniq = vals;
     // SAFETY: valid buffers.
     let n_uniq = unsafe { sift_agg_in_seek_values(&pred, uniq.as_mut_ptr()) };
@@ -540,16 +438,7 @@ fn f2_proj_gpu_and_two_bridge() {
     let pred_idx = unsafe { sift_agg_in_seek_pred_index(&order, &use_info, &pred, 1) };
     assert_eq!(pred_idx, 0);
 
-    let row = [CSiftCell {
-        isnull: false,
-        tag: 0,
-        i: 10,
-        f: 0.0,
-        s: ptr::null(),
-        slen: 0,
-        xp: ptr::null(),
-        xplen: 0,
-    }];
+    let row = [CSiftCell { isnull: false, tag: 0, i: 10, f: 0.0, s: ptr::null(), slen: 0, xp: ptr::null(), xplen: 0 }];
     // SAFETY: valid pointers.
     assert!(unsafe { sift_proj_pred_pass(&pred, row.as_ptr()) });
 
@@ -622,8 +511,7 @@ fn f2_proj_gpu_and_two_bridge() {
     ];
     let mut assign = [CTwoCohortAssign::default(); 2];
     // SAFETY: valid slices of length 2.
-    let ncoh =
-        unsafe { sift_rs_two_partition_cohorts(arms.as_ptr(), 2, true, true, assign.as_mut_ptr()) };
+    let ncoh = unsafe { sift_rs_two_partition_cohorts(arms.as_ptr(), 2, true, true, assign.as_mut_ptr()) };
     assert_eq!(ncoh, 1);
     assert_eq!(assign[0].paired_partner, 1);
     assert_eq!(assign[1].paired_partner, 0);

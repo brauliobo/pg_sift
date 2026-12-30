@@ -23,31 +23,15 @@ pub struct MapSpecRingCache<L: Clone> {
 
 impl<L: Clone> MapSpecRingCache<L> {
     pub fn new(cap: usize) -> Self {
-        Self {
-            entries: Vec::with_capacity(cap),
-            next_slot: 0,
-            cap: cap.max(1),
-        }
+        Self { entries: Vec::with_capacity(cap), next_slot: 0, cap: cap.max(1) }
     }
 
-    pub fn lookup(
-        &self,
-        oid: u32,
-        base_oid: u32,
-        inval: u64,
-        cid: u32,
-    ) -> Option<&MapSpecRingEntry<L>> {
-        self.entries
-            .iter()
-            .find(|e| e.oid == oid && e.base_oid == base_oid && e.inval == inval && e.cid == cid)
+    pub fn lookup(&self, oid: u32, base_oid: u32, inval: u64, cid: u32) -> Option<&MapSpecRingEntry<L>> {
+        self.entries.iter().find(|e| e.oid == oid && e.base_oid == base_oid && e.inval == inval && e.cid == cid)
     }
 
     pub fn insert(&mut self, entry: MapSpecRingEntry<L>) {
-        if let Some(slot) = self
-            .entries
-            .iter_mut()
-            .find(|e| e.oid == entry.oid && e.base_oid == entry.base_oid)
-        {
+        if let Some(slot) = self.entries.iter_mut().find(|e| e.oid == entry.oid && e.base_oid == entry.base_oid) {
             *slot = entry;
             return;
         }
@@ -101,11 +85,7 @@ pub fn dim_add_req_leaf(
     month_inv: bool,
 ) -> i32 {
     let cur = *nreq;
-    for i in 0..cur
-        .min(raw_leaves.len())
-        .min(is_strs.len())
-        .min(month_invs.len())
-    {
+    for i in 0..cur.min(raw_leaves.len()).min(is_strs.len()).min(month_invs.len()) {
         if raw_leaves[i] == raw_leaf && is_strs[i] == is_str {
             if !month_inv {
                 month_invs[i] = false;
@@ -141,12 +121,7 @@ pub fn select_best_int_in_pred(
     mins: &[i64],
     maxs: &[i64],
 ) -> Option<BestInPred> {
-    let n = eligible
-        .len()
-        .min(leaves.len())
-        .min(nvals.len())
-        .min(mins.len())
-        .min(maxs.len());
+    let n = eligible.len().min(leaves.len()).min(nvals.len()).min(mins.len()).min(maxs.len());
     let mut best: Option<(f64, BestInPred)> = None;
     for k in 0..n {
         if !eligible[k] || nvals[k] < 2 {
@@ -169,13 +144,7 @@ pub fn select_best_int_in_pred(
         if better {
             best = Some((
                 frac,
-                BestInPred {
-                    pred_idx: k as i32,
-                    leaf: leaves[k],
-                    min_val: lo,
-                    max_val: hi,
-                    nkeys: nvals[k] as u32,
-                },
+                BestInPred { pred_idx: k as i32, leaf: leaves[k], min_val: lo, max_val: hi, nkeys: nvals[k] as u32 },
             ));
         }
     }
@@ -240,11 +209,7 @@ pub fn classify_map_date_zone(
         try_combine = ov_interior && ov_boundary;
     }
 
-    MapDateSpanDecision {
-        skip_month,
-        prefer_month,
-        try_combine,
-    }
+    MapDateSpanDecision { skip_month, prefer_month, try_combine }
 }
 
 /// Groups matching `COUNT(DISTINCT)` aggregates for `sift_agg_map_fold_dist_cells`.
@@ -258,37 +223,17 @@ pub fn map_group_dist_aggs(
     seen: &mut [bool],
     dst_aggs: &mut [i32],
 ) -> usize {
-    let naggs = [
-        dist_mode.len(),
-        dist_idx.len(),
-        dist_str.len(),
-        dist_nn_meas.len(),
-        vtypes.len(),
-        seen.len(),
-    ]
-    .into_iter()
-    .min()
-    .unwrap_or(0);
+    let naggs = [dist_mode.len(), dist_idx.len(), dist_str.len(), dist_nn_meas.len(), vtypes.len(), seen.len()]
+        .into_iter()
+        .min()
+        .unwrap_or(0);
     if start >= naggs {
         return 0;
     }
-    let key = (
-        dist_mode[start],
-        dist_idx[start],
-        dist_str[start],
-        dist_nn_meas[start],
-        vtypes[start],
-    );
+    let key = (dist_mode[start], dist_idx[start], dist_str[start], dist_nn_meas[start], vtypes[start]);
     let mut n = 0usize;
     for (k, slot) in seen.iter_mut().enumerate().take(naggs).skip(start) {
-        if (
-            dist_mode[k],
-            dist_idx[k],
-            dist_str[k],
-            dist_nn_meas[k],
-            vtypes[k],
-        ) == key
-        {
+        if (dist_mode[k], dist_idx[k], dist_str[k], dist_nn_meas[k], vtypes[k]) == key {
             *slot = true;
             if let Some(dst) = dst_aggs.get_mut(n) {
                 *dst = k as i32;
@@ -300,11 +245,7 @@ pub fn map_group_dist_aggs(
 }
 
 /// Computes per-bin counts (bins 0..5 + NULL bin 5) and checks `where_bin_mask` (`fold_cell_one`).
-pub fn map_bin_direct_counts(
-    bins: &[u32; 5],
-    row_count: u64,
-    where_bin_mask: u8,
-) -> Option<([u64; 6], u64)> {
+pub fn map_bin_direct_counts(bins: &[u32; 5], row_count: u64, where_bin_mask: u8) -> Option<([u64; 6], u64)> {
     let mut bcnt = [0u64; 6];
     let mut left = row_count;
     for b in 0..5 {
@@ -395,12 +336,7 @@ pub const fn map_can_try_fast_stored(
     prefer_month: bool,
     is_month: bool,
 ) -> bool {
-    bound
-        && usable
-        && has_stored
-        && !stored_rejected
-        && !(skip_month && is_month)
-        && !(prefer_month && !is_month)
+    bound && usable && has_stored && !stored_rejected && !(skip_month && is_month) && !(prefer_month && !is_month)
 }
 
 /// Decides whether a stored preagg candidate should be skipped during the pass walk (`map_preagg_cover.c`).

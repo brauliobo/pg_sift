@@ -104,21 +104,9 @@ pub const fn lat_check_shape(inp: &LatShapeIn) -> LatShapeOut {
         Some(t) => (t, t > from),
         None => (i64::MAX, false),
     };
-    let is_ranked = has_sort
-        && inp.limit_count >= 1
-        && from >= 0
-        && to_gt_from
-        && !(inp.limit_count == 1 && from == 0);
-    let ok = (inp.flags & LAT_SF_BASIC_OK) != 0
-        && (inp.flags & LAT_SF_RTE_OK) != 0
-        && (limit_is_one || is_ranked);
-    LatShapeOut {
-        ok,
-        is_ranked,
-        limit_is_one,
-        from,
-        to,
-    }
+    let is_ranked = has_sort && inp.limit_count >= 1 && from >= 0 && to_gt_from && !(inp.limit_count == 1 && from == 0);
+    let ok = (inp.flags & LAT_SF_BASIC_OK) != 0 && (inp.flags & LAT_SF_RTE_OK) != 0 && (limit_is_one || is_ranked);
+    LatShapeOut { ok, is_ranked, limit_is_one, from, to }
 }
 
 #[inline]
@@ -160,11 +148,7 @@ pub const fn lat_classify_qual(q: &LatQualIr) -> u8 {
 /// Checks whether a split tie set is valid and whether a synthetic `gate_key` is needed.
 #[inline]
 pub const fn lat_ties_finalize(nkeys: usize, ngates: usize) -> (bool, bool) {
-    if nkeys == 0 && ngates > 0 {
-        (true, true)
-    } else {
-        (nkeys > 0 && nkeys <= LAT_MAX_KEYS, false)
-    }
+    if nkeys == 0 && ngates > 0 { (true, true) } else { (nkeys > 0 && nkeys <= LAT_MAX_KEYS, false) }
 }
 
 #[derive(Debug)]
@@ -203,11 +187,7 @@ pub fn lat_native_order(
         _ => false,
     };
     if !has_idx || !idx_has_sortop || idx_nkeycols < nkeys {
-        return if scan_kind == LAT_SCAN_SEQ {
-            LAT_ORD_HEAP
-        } else {
-            LAT_ORD_REJECT
-        };
+        return if scan_kind == LAT_SCAN_SEQ { LAT_ORD_HEAP } else { LAT_ORD_REJECT };
     }
     let nk = idx_nkeycols.max(0) as usize;
     if nk > idx_keys.len() || nk > rev_sort.len() || nk > nulls_first.len() {
@@ -217,11 +197,7 @@ pub fn lat_native_order(
         let att = idx_keys[c];
         let is_tie = tie_attnos.iter().any(|&t| i32::from(t) == att);
         if att == 0 || rev_sort[c] || nulls_first[c] || is_tie != ((c as i32) < nkeys) {
-            return if scan_kind == LAT_SCAN_SEQ {
-                LAT_ORD_HEAP
-            } else {
-                LAT_ORD_REJECT
-            };
+            return if scan_kind == LAT_SCAN_SEQ { LAT_ORD_HEAP } else { LAT_ORD_REJECT };
         }
     }
     LAT_ORD_INDEX
@@ -305,11 +281,7 @@ pub fn lat_dim_load(
     cpu_op_cost: f64,
     keyed: bool,
 ) -> f64 {
-    let base = if keyed {
-        total_cost
-    } else {
-        read_cost + total_cost - sub_total_cost
-    };
+    let base = if keyed { total_cost } else { read_cost + total_cost - sub_total_cost };
     base + rows * cpu_op_cost * 2.0
 }
 
@@ -350,11 +322,7 @@ pub fn lat_choose_dim(
         }
         probed = false;
     }
-    if probed {
-        LAT_PICK_PROBED
-    } else {
-        LAT_PICK_UNKEYED
-    }
+    if probed { LAT_PICK_PROBED } else { LAT_PICK_UNKEYED }
 }
 
 /// Selects the key slot to attach lateral `gates` to (`-1` if none eligible).

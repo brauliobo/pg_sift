@@ -1,19 +1,18 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{
-    vx_abs_i16, vx_add_f32, vx_add_i16, vx_div_f32, vx_div_i16, vx_mod_i16, vx_mul_f32, vx_mul_i16,
-    vx_neg_i16, vx_sub_f32, vx_sub_i16,
+    vx_abs_i16, vx_add_f32, vx_add_i16, vx_div_f32, vx_div_i16, vx_mod_i16, vx_mul_f32, vx_mul_i16, vx_neg_i16,
+    vx_sub_f32, vx_sub_i16,
 };
 use crate::plan::consts::{
-    VEXPR_ADD_ID as VEXPR_ADD, VEXPR_DIV_ID as VEXPR_DIV, VEXPR_MOD_ID as VEXPR_MOD,
-    VEXPR_MUL_ID as VEXPR_MUL, VEXPR_NEG_ID as VEXPR_NEG, VEXPR_SUB_ID as VEXPR_SUB,
+    VEXPR_ADD_ID as VEXPR_ADD, VEXPR_DIV_ID as VEXPR_DIV, VEXPR_MOD_ID as VEXPR_MOD, VEXPR_MUL_ID as VEXPR_MUL,
+    VEXPR_NEG_ID as VEXPR_NEG, VEXPR_SUB_ID as VEXPR_SUB,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::SVEC_DICT32;
 use sift_agg_vexpr::ext::{
-    SubstrPlan, cmp_bytes_with_op, concat_strict_valid, copy_valid_masked, drop_dead_valid,
-    like_ascii_ic, mask_before_fail, plan_substr, substr_ascii_slice, tail_mask_u16, valid_word,
-    words_for_rows,
+    SubstrPlan, cmp_bytes_with_op, concat_strict_valid, copy_valid_masked, drop_dead_valid, like_ascii_ic,
+    mask_before_fail, plan_substr, substr_ascii_slice, tail_mask_u16, valid_word, words_for_rows,
 };
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::vector::make_strview;
@@ -26,11 +25,7 @@ unsafe extern "C" {
 }
 #[inline]
 fn vec_valid_opt(v: &CSiftVec, nw: usize) -> Option<&[u64]> {
-    if v.all_valid || v.valid.is_null() {
-        None
-    } else {
-        Some(unsafe { opt_slice(v.valid, nw) })
-    }
+    if v.all_valid || v.valid.is_null() { None } else { Some(unsafe { opt_slice(v.valid, nw) }) }
 }
 #[inline]
 fn note_fail(f: &mut CVexprFail, row: i32, kind: u8) {
@@ -105,19 +100,7 @@ pub struct VxExtArithI16Args {
     pub n: u16,
     pub f: *mut CVexprFail,
 }
-pub unsafe fn vx_ext_arith_i16(
-    VxExtArithI16Args {
-        o,
-        x,
-        y,
-        c,
-        bk,
-        code,
-        chk,
-        n,
-        f,
-    }: VxExtArithI16Args,
-) {
+pub unsafe fn vx_ext_arith_i16(VxExtArithI16Args { o, x, y, c, bk, code, chk, n, f }: VxExtArithI16Args) {
     unsafe {
         match code {
             VEXPR_ADD => vx_add_i16(o, x, y, c, bk, chk, n, f),
@@ -142,19 +125,7 @@ pub struct VxExtArithF32Args {
     pub n: u16,
     pub f: *mut CVexprFail,
 }
-pub unsafe fn vx_ext_arith_f32(
-    VxExtArithF32Args {
-        o,
-        x,
-        y,
-        c,
-        bk,
-        code,
-        chk,
-        n,
-        f,
-    }: VxExtArithF32Args,
-) {
+pub unsafe fn vx_ext_arith_f32(VxExtArithF32Args { o, x, y, c, bk, code, chk, n, f }: VxExtArithF32Args) {
     unsafe {
         match code {
             VEXPR_ADD => vx_add_f32(o, x, y, c, bk, chk, n, f),
@@ -164,12 +135,7 @@ pub unsafe fn vx_ext_arith_f32(
         }
     }
 }
-pub unsafe fn sift_rs_vx_before_fail(
-    out: *mut u64,
-    m: *const u64,
-    fail: &CVexprFail,
-    nw: c_int,
-) -> *const u64 {
+pub unsafe fn sift_rs_vx_before_fail(out: *mut u64, m: *const u64, fail: &CVexprFail, nw: c_int) -> *const u64 {
     if fail.row == i32::MAX {
         return m;
     }
@@ -224,35 +190,18 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
                 )
             };
             let bc_b = if bk { (*bc).as_bytes() } else { &[] };
-            (
-                av_v,
-                av_s,
-                a_val,
-                bv_s,
-                b_val,
-                bc_b,
-                opt_slice(act, nw),
-                opt_slice_mut(true_out, nw),
-            )
+            (av_v, av_s, a_val, bv_s, b_val, bc_b, opt_slice(act, nw), opt_slice_mut(true_out, nw))
         };
         let _ = av_vec;
         for w in 0..nw {
-            let mut rows = act_s[w]
-                & valid_word(a_valid, w, nw, tail)
-                & if bk {
-                    !0u64
-                } else {
-                    valid_word(b_valid, w, nw, tail)
-                };
+            let mut rows =
+                act_s[w] & valid_word(a_valid, w, nw, tail) & if bk { !0u64 } else { valid_word(b_valid, w, nw, tail) };
             let mut res = 0u64;
             while rows != 0 {
                 let bit = rows.trailing_zeros() as usize;
                 rows &= rows - 1;
                 let row = 64 * w + bit;
-                let (ab, bb) = (
-                    av[row].as_bytes(),
-                    if bk { bc_bytes } else { bv[row].as_bytes() },
-                );
+                let (ab, bb) = (av[row].as_bytes(), if bk { bc_bytes } else { bv[row].as_bytes() });
                 res |= u64::from(cmp_bytes_with_op(ab, bb, cmp)) << bit;
             }
             out_s[w] = res;
@@ -326,8 +275,7 @@ pub unsafe fn sift_rs_vx_str_substr(
                     let mut pos = 0u32;
                     let mut skip = s1 - 1;
                     while skip > 0 && pos < slen {
-                        let step = (pg_mblen(bytes[pos as usize..].as_ptr().cast()) as u32)
-                            .min(slen - pos);
+                        let step = (pg_mblen(bytes[pos as usize..].as_ptr().cast()) as u32).min(slen - pos);
                         pos += step;
                         skip -= 1;
                     }
@@ -339,8 +287,7 @@ pub unsafe fn sift_rs_vx_str_substr(
                         let mut end = pos;
                         let mut left = take;
                         while left > 0 && end < slen {
-                            let step = (pg_mblen(bytes[end as usize..].as_ptr().cast()) as u32)
-                                .min(slen - end);
+                            let step = (pg_mblen(bytes[end as usize..].as_ptr().cast()) as u32).min(slen - end);
                             end += step;
                             left -= 1;
                         }
@@ -352,24 +299,11 @@ pub unsafe fn sift_rs_vx_str_substr(
         }
     }
 }
-pub fn sift_rs_vx_like_ascii_ic(
-    shape: u32,
-    c_ctype: bool,
-    has_ik: bool,
-    needle: &[u8],
-
-    s: &[u8],
-) -> i32 {
+pub fn sift_rs_vx_like_ascii_ic(shape: u32, c_ctype: bool, has_ik: bool, needle: &[u8], s: &[u8]) -> i32 {
     let (nd, sb) = (needle, s);
     like_ascii_ic(shape, c_ctype, has_ik, nd, sb)
 }
-pub unsafe fn sift_rs_vx_concat_valid(
-    dst: &mut CSiftVec,
-    av: &CSiftVec,
-    bv: &CSiftVec,
-    strict: bool,
-    n: u16,
-) {
+pub unsafe fn sift_rs_vx_concat_valid(dst: &mut CSiftVec, av: &CSiftVec, bv: &CSiftVec, strict: bool, n: u16) {
     unsafe {
         if strict {
             dst.all_valid = av.all_valid && bv.all_valid;
@@ -377,11 +311,8 @@ pub unsafe fn sift_rs_vx_concat_valid(
                 dst.valid = ptr::null_mut();
             } else {
                 let nw = words_for_rows(n);
-                let (a_val, b_val, d_val) = (
-                    vec_valid_opt(av, nw),
-                    vec_valid_opt(bv, nw),
-                    opt_slice_mut(dst.valid, nw),
-                );
+                let (a_val, b_val, d_val) =
+                    (vec_valid_opt(av, nw), vec_valid_opt(bv, nw), opt_slice_mut(dst.valid, nw));
                 concat_strict_valid(a_val, b_val, d_val, n);
             }
         } else {

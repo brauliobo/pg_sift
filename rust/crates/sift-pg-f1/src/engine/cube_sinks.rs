@@ -42,13 +42,7 @@ pub(super) struct SegCountState {
 }
 impl SegCountState {
     pub(super) fn new(next: *const SiftF1UnitSinkC, group: GroupRef, stats: *mut c_void) -> Self {
-        Self {
-            next,
-            group,
-            stats,
-            counted: Vec::new(),
-            read: Vec::new(),
-        }
+        Self { next, group, stats, counted: Vec::new(), read: Vec::new() }
     }
     pub(super) fn offer<F>(
         &mut self,
@@ -61,21 +55,14 @@ impl SegCountState {
         F: FnMut() -> Result<Option<u64>, SiftError>,
     {
         let ur = unsafe { &*unit };
-        let seg = if ur.nsu == 0 {
-            unsafe { sift_cpg_f1rd_unit_seg(rd, src.cast(), unit) }
-        } else {
-            ptr::null()
-        };
+        let seg = if ur.nsu == 0 { unsafe { sift_cpg_f1rd_unit_seg(rd, src.cast(), unit) } } else { ptr::null() };
         let call_next = || -> Result<bool, SiftError> {
             if self.next.is_null() {
                 return Ok(false);
             }
             unsafe { sift_cpg_f1_sink_offer(self.next, rd, src.cast(), unit) }
         };
-        if seg.is_null()
-            || self.read.contains(&seg)
-            || !unsafe { sift_cpg_f1_agg_takes_cells(self.group.get()) }
-        {
+        if seg.is_null() || self.read.contains(&seg) || !unsafe { sift_cpg_f1_agg_takes_cells(self.group.get()) } {
             return call_next();
         }
         if !self.counted.contains(&seg) {
@@ -84,10 +71,7 @@ impl SegCountState {
                 return call_next();
             };
             self.counted.push(seg);
-            let acc = AggAccC {
-                n: rows as i64,
-                ..AggAccC::default()
-            };
+            let acc = AggAccC { n: rows as i64, ..AggAccC::default() };
             unsafe { sift_cpg_f1_agg_merge_cells(self.group.get(), ptr::null(), &acc, 1) }?;
         }
         unsafe { sift_cpg_f1_stats_add(self.stats, 0, 1, 0, 0, 0, 0) };
@@ -124,10 +108,7 @@ impl RollupState {
                 &key[..nkeys],
                 &pl,
                 SIFT_SRC_MAX_RDIMS as i32,
-                opt_slice_mut(
-                    n.dim.as_mut_ptr(),
-                    (SIFT_SRC_MAX_RDIMS as i32).max(0) as usize,
-                ),
+                opt_slice_mut(n.dim.as_mut_ptr(), (SIFT_SRC_MAX_RDIMS as i32).max(0) as usize),
             )
         };
         if n.ndims < 2 {
@@ -159,18 +140,12 @@ impl RollupState {
         unit: *const SiftSrcUnitC,
         h: &mut SiftSrcHistC,
     ) -> Result<bool, SiftError> {
-        let ok = unsafe {
-            sift_cpg_f1rd_unit_rollup(rd, src.cast(), unit, -1, &self.need, &mut self.r)
-        }?;
+        let ok = unsafe { sift_cpg_f1rd_unit_rollup(rd, src.cast(), unit, -1, &self.need, &mut self.r) }?;
         if !ok {
             return Ok(false);
         }
         let mut rhd = [false; SIFT_SRC_MAX_RDIMS];
-        for (j, slot) in rhd
-            .iter_mut()
-            .enumerate()
-            .take(self.r.ndims.max(0) as usize)
-        {
+        for (j, slot) in rhd.iter_mut().enumerate().take(self.r.ndims.max(0) as usize) {
             *slot = !self.r.dict[j].is_null();
         }
         let pl: Vec<c_int> = self.preds.iter().map(|p| p.leaf).collect();
@@ -209,14 +184,8 @@ impl RollupState {
         unsafe {
             sift_rs_f1_rollup_kept(
                 &self.r,
-                opt_slice(
-                    self.preds.as_ptr(),
-                    (self.preds.len() as i32).max(0) as usize,
-                ),
-                opt_slice(
-                    self.pdim.as_ptr(),
-                    (self.preds.len() as i32).max(0) as usize,
-                ),
+                opt_slice(self.preds.as_ptr(), (self.preds.len() as i32).max(0) as usize),
+                opt_slice(self.pdim.as_ptr(), (self.preds.len() as i32).max(0) as usize),
                 self.preds.len() as i32,
                 t,
                 sift_f1_pred_cbs_ptr(),
@@ -224,10 +193,7 @@ impl RollupState {
         }
     }
     pub(super) fn put(&mut self, t: u32, row: c_int) {
-        let kptrs: [*mut c_void; CUBE_KEYS] = [
-            self.kdata[0].as_mut_ptr().cast(),
-            self.kdata[1].as_mut_ptr().cast(),
-        ];
+        let kptrs: [*mut c_void; CUBE_KEYS] = [self.kdata[0].as_mut_ptr().cast(), self.kdata[1].as_mut_ptr().cast()];
         unsafe {
             sift_rs_eng_rollup_put(
                 &self.r,
@@ -249,11 +215,7 @@ impl RollupState {
             v.valid = self.kvalid[k].as_mut_ptr();
             v.len = n;
             v.dense = true;
-            v.r#type = if self.key_text[k] {
-                SVEC_STRVIEW as i32
-            } else {
-                SVEC_I64 as i32
-            };
+            v.r#type = if self.key_text[k] { SVEC_STRVIEW as i32 } else { SVEC_I64 as i32 };
             self.kvec[k] = v;
             self.kvp[k] = &mut self.kvec[k];
         }
@@ -304,18 +266,8 @@ pub(super) fn hist_merge_dist(
     v.data = buf.cast();
     v.dense = true;
     v.all_valid = true;
-    v.r#type = if text {
-        SVEC_STRVIEW as i32
-    } else {
-        SVEC_I64 as i32
-    };
-    let mut ctx = HistDistCtx {
-        g,
-        agg,
-        v,
-        buf,
-        err: None,
-    };
+    v.r#type = if text { SVEC_STRVIEW as i32 } else { SVEC_I64 as i32 };
+    let mut ctx = HistDistCtx { g, agg, v, buf, err: None };
     unsafe {
         sift_rs_f1_hist_merge_dist(
             h,
@@ -363,12 +315,7 @@ pub(super) fn presence_merge_dist(
     v.dense = true;
     v.all_valid = true;
     v.r#type = SVEC_I64 as i32;
-    let mut ctx = PresFlushCtx {
-        g,
-        agg,
-        v,
-        err: None,
-    };
+    let mut ctx = PresFlushCtx { g, agg, v, err: None };
     unsafe {
         sift_rs_eng_presence_chunks(
             opt_slice(p.keys, p.nkeys as usize),
@@ -437,12 +384,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_begin(
     cx: *mut HostMemCtx,
     cube: *mut c_void,
     has_seg_hist: bool,
-    offer_tramp: unsafe extern "C" fn(
-        *mut c_void,
-        *const c_void,
-        *mut c_void,
-        *const SiftSrcUnitC,
-    ) -> bool,
+    offer_tramp: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
     out_sink: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -455,10 +397,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_begin(
             return Ok(());
         }
         let state = KtabState {
-            sink: SiftF1UnitSinkC {
-                offer: Some(offer_tramp),
-                arg: ptr::null_mut(),
-            },
+            sink: SiftF1UnitSinkC { offer: Some(offer_tramp), arg: ptr::null_mut() },
             cube: (*cube.cast::<SiftF1UnitSinkC>()).arg.cast::<CubeState>(),
             stats,
             leaf,
@@ -480,11 +419,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_offer(
 ) -> Result<(), SiftError> {
     unsafe {
         let (k, ur) = (&mut *arg.cast::<KtabState>(), &*unit);
-        let seg = if ur.nsu == 0 {
-            sift_cpg_f1rd_unit_seg(rd, src.cast(), unit)
-        } else {
-            ptr::null()
-        };
+        let seg = if ur.nsu == 0 { sift_cpg_f1rd_unit_seg(rd, src.cast(), unit) } else { ptr::null() };
         if seg.is_null() || k.read.contains(&seg) {
             let done = (&mut *k.cube).offer(rd, src.cast(), ur)?;
             *out_done = done;
@@ -493,11 +428,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_offer(
         if !k.answered.contains(&seg) {
             let mut h = zero_hist();
             let sh_ok = sift_cpg_f1rd_seg_hist(rd, src.cast(), unit, k.leaf, &mut h)?;
-            let ok = if sh_ok {
-                (&mut *k.cube).fold_seg_hist(&h)?
-            } else {
-                false
-            };
+            let ok = if sh_ok { (&mut *k.cube).fold_seg_hist(&h)? } else { false };
             if ok {
                 k.answered.push(seg);
             } else {
@@ -540,10 +471,7 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
         Vec::new()
     };
     let state = DictCountState {
-        sink: SiftF1UnitSinkC {
-            offer: Some(bi.offer_tramp),
-            arg: ptr::null_mut(),
-        },
+        sink: SiftF1UnitSinkC { offer: Some(bi.offer_tramp), arg: ptr::null_mut() },
         seg: SegCountState::new(next.cast(), GroupRef::Direct(bi.group), bi.stats),
         leaf: bi.leaf,
         op: bi.op,
@@ -564,9 +492,8 @@ pub(crate) unsafe fn sift_rs_f1_dc_offer(
     unsafe {
         let d = &mut *arg.cast::<DictCountState>();
         let (leaf, op, vptr, vlen) = (d.leaf, d.op, d.val.as_ptr(), d.val.len() as u32);
-        let done = d.seg.offer(rd, src, unit, || {
-            sift_cpg_f1rd_seg_count(rd, src.cast(), unit, leaf, op, vptr, vlen)
-        })?;
+        let done =
+            d.seg.offer(rd, src, unit, || sift_cpg_f1rd_seg_count(rd, src.cast(), unit, leaf, op, vptr, vlen))?;
         *out_done = done;
         Ok(())
     }
@@ -582,20 +509,10 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_net(
 ) -> Result<(), SiftError> {
     unsafe {
         let n = npred.max(0) as usize;
-        let ps = if n > 0 {
-            crate::guard::opt_slice(preds, n)
-        } else {
-            &[]
-        };
+        let ps = if n > 0 { crate::guard::opt_slice(preds, n) } else { &[] };
         let kinds: Vec<c_int> = ps.iter().map(|p| p.kind).collect();
         let leaves: Vec<c_int> = ps.iter().map(|p| p.leaf).collect();
-        let mut ctx = CubeVerdictCtx {
-            preds,
-            rd,
-            src,
-            unit,
-            err: None,
-        };
+        let mut ctx = CubeVerdictCtx { preds, rd, src, unit, err: None };
         let res = sift_rs_eng_zone_tests_net(
             opt_slice(kinds.as_ptr(), npred.max(0) as usize),
             opt_slice(leaves.as_ptr(), npred.max(0) as usize),
@@ -646,13 +563,7 @@ pub(crate) unsafe fn sift_rs_f1_rollup_coverage(
         if !needs_rollup || c.rollup.is_none() {
             return Ok(());
         }
-        let mut rds = [SiftRollupCoverDescC {
-            list: 0,
-            ndims: 0,
-            dims: ptr::null(),
-            nmeas: 0,
-            meas: ptr::null(),
-        }; 8];
+        let mut rds = [SiftRollupCoverDescC { list: 0, ndims: 0, dims: ptr::null(), nmeas: 0, meas: ptr::null() }; 8];
         let mut nr: c_int = 0;
         sift_cpg_f1_preagg_rollups(pa, rds.as_mut_ptr(), &mut nr);
         let mut nml = [0_i32; SIFT_SRC_MAX_MEAS];

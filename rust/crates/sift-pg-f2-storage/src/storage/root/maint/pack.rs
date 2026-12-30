@@ -4,13 +4,10 @@ use crate::f2::manifest::journal_pack::sift_rs_pack_assign_bins;
 use crate::f2::storage::abi::consts::SIFT_COMPAT_PACK_OWNERS;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
-use crate::f2::storage::root::pg_prims::{
-    sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
-};
+use crate::f2::storage::root::pg_prims::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try};
 use crate::f2::storage::root::tail::prims::{
-    CTail, SIFT_PART_FLAG_PACKED_SLOT, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
-    sift_f2s3_tail_mf_leaf_from_try,
+    CTail, SIFT_PART_FLAG_PACKED_SLOT, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try,
+    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_leaf_from_try,
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_horizon_vacuum_read_end;
@@ -79,15 +76,7 @@ pub(crate) unsafe fn sift_f2s3_pack_match_swap_rs(
         let lg: Vec<u64> = pts.iter().map(|p| p.part_gen).collect();
         let lb: Vec<u32> = pts.iter().map(|p| p.header_blk).collect();
         let mut matched = [PackSwapMatch::default(); SIFT_PACKED_MAX_SLOTS];
-        let nm = match_swap_candidates(
-            &cg[..nu],
-            &cb[..nu],
-            &cf[..nu],
-            &si[..nu],
-            &lg,
-            &lb,
-            &mut matched,
-        );
+        let nm = match_swap_candidates(&cg[..nu], &cb[..nu], &cf[..nu], &si[..nu], &lg, &lb, &mut matched);
         for (m, item) in matched.iter().take(nm).enumerate() {
             *out_slot_idx.add(m) = sl[item.slot_idx as usize];
             *out_live_idx.add(m) = item.live_part_idx;
@@ -112,11 +101,7 @@ unsafe fn survey_part(
         key_lo: e.key_lo,
         d: *d,
         len: len as u16,
-        from: if packed {
-            d.header_blk
-        } else {
-            INVALID_BLOCK_NUMBER
-        },
+        from: if packed { d.header_blk } else { INVALID_BLOCK_NUMBER },
         bin: 0,
     });
     Ok(())
@@ -125,9 +110,8 @@ unsafe fn survey(rel: *mut HostRel) -> Result<Vec<PackCand>, SiftError> {
     unsafe {
         let (ents, nents) = pack_read_packable(rel)?;
         let mut cands = Vec::with_capacity(64);
-        let res = super::walk_entry_parts(rel, ents, nents, c"sift pack survey", |e, d| {
-            survey_part(rel, e, d, &mut cands)
-        });
+        let res =
+            super::walk_entry_parts(rel, ents, nents, c"sift pack survey", |e, d| survey_part(rel, e, d, &mut cands));
         sift_host_free(ents);
         res?;
         if cands.is_empty() {
@@ -136,12 +120,8 @@ unsafe fn survey(rel: *mut HostRel) -> Result<Vec<PackCand>, SiftError> {
         let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
         let lens: Vec<u16> = cands.iter().map(|c| c.len).collect();
         let mut keep_idx = vec![0i32; cands.len()];
-        let keep =
-            filter_pack_candidates(&from_blks, &lens, SIFT_PAGE_PAYLOAD as u32, &mut keep_idx);
-        let filtered = keep_idx[..keep]
-            .iter()
-            .map(|&idx| cands[idx as usize])
-            .collect();
+        let keep = filter_pack_candidates(&from_blks, &lens, SIFT_PAGE_PAYLOAD as u32, &mut keep_idx);
+        let filtered = keep_idx[..keep].iter().map(|&idx| cands[idx as usize]).collect();
         Ok(filtered)
     }
 }
@@ -165,12 +145,7 @@ fn assign_bins(cands: &mut [PackCand]) -> Vec<PackBin> {
         Ordering::Equal => b.len.cmp(&a.len),
         other => other,
     });
-    (0..nb)
-        .map(|b| PackBin {
-            used: used[b],
-            n: counts[b].max(0) as usize,
-        })
-        .collect()
+    (0..nb).map(|b| PackBin { used: used[b], n: counts[b].max(0) as usize }).collect()
 }
 unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftError> {
     unsafe {
@@ -182,11 +157,7 @@ unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftErro
         }
         let mut raw = [PackSlotGroup::default(); SIFT_PACKED_MAX_SLOTS];
         let ng = group_pack_slots(&pids[..n], &mut raw);
-        let mut groups = [PackGroupC {
-            part_id: 0,
-            slots: [0; SIFT_PACKED_MAX_SLOTS],
-            n: 0,
-        }; SIFT_PACKED_MAX_SLOTS];
+        let mut groups = [PackGroupC { part_id: 0, slots: [0; SIFT_PACKED_MAX_SLOTS], n: 0 }; SIFT_PACKED_MAX_SLOTS];
         for g in 0..ng {
             groups[g].part_id = raw[g].part_id;
             groups[g].slots = raw[g].slots;
@@ -195,39 +166,25 @@ unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftErro
         sift_f2s3_pack_commit_batch_try(rel, &c[..n], &groups[..ng])
     }
 }
-unsafe fn pack_batch(
-    rel: *mut HostRel,
-    cands: &[PackCand],
-    bins: &[PackBin],
-) -> Result<c_int, SiftError> {
+unsafe fn pack_batch(rel: *mut HostRel, cands: &[PackCand], bins: &[PackBin]) -> Result<c_int, SiftError> {
     unsafe {
         sift_f2s3_pack_visit(0);
         let caller = sift_f2s3_tail_mcxt_current();
         let mut tmp = ptr::null_mut();
-        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
-            c"sift pack bin".as_ptr(),
-            &mut tmp
-        ))?;
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift pack bin".as_ptr(), &mut tmp))?;
         let budget = crate::f2::storage::compact::runner::vac::maint_api::sift_f2_step_budget();
         let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
         let bin_counts: Vec<i32> = bins.iter().map(|b| b.n as i32).collect();
         let mut packed: c_int = 0;
         let res = (|| -> Result<(), SiftError> {
             let (mut b, mut at) = (0usize, 0usize);
-            while bins.len() > b
-                && !crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent(
-                    budget,
-                )
+            while bins.len() > b && !crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent(budget)
             {
                 let first = b;
                 let (bins_used, n) = plan_next_pack_batch(&from_blks, &bin_counts, b, at);
                 b += bins_used;
                 if n > 0 {
-                    sift_pg_base::host_result!(sift_f2s3_pack_stage_pace_try(
-                        first as i32,
-                        bins.len() as i32,
-                        false
-                    ))?;
+                    sift_pg_base::host_result!(sift_f2s3_pack_stage_pace_try(first as i32, bins.len() as i32, false))?;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
                     let r = pack_bins(rel, &cands[at..at + n]);
                     drop(_mcxt);
@@ -235,11 +192,7 @@ unsafe fn pack_batch(
                     packed += r?;
                     at += n;
                     sift_pg_base::host_result!(sift_f2_pg_vac_delay_point_try())?;
-                    sift_pg_base::host_result!(sift_f2s3_pack_stage_pace_try(
-                        first as i32,
-                        bins.len() as i32,
-                        true
-                    ))?;
+                    sift_pg_base::host_result!(sift_f2s3_pack_stage_pace_try(first as i32, bins.len() as i32, true))?;
                 } else {
                     at += bins[b].n;
                     b += 1;
@@ -288,33 +241,23 @@ pub(crate) fn sample_tail_peak(t: &CTail) {
         }
     }
 }
-pub(crate) unsafe fn rehome_packed_try(
-    rel: *mut HostRel,
-    from: u32,
-    t: *const CTail,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn rehome_packed_try(rel: *mut HostRel, from: u32, t: *const CTail) -> Result<(), SiftError> {
     unsafe {
-        let compat = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?
-            .common
-            .compat_flags;
+        let compat = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?.common.compat_flags;
         if (compat & SIFT_COMPAT_PACK_OWNERS) == 0 {
             return Ok(());
         }
         let tr = &*t;
         let caller = sift_f2s3_tail_mcxt_current();
         let mut scratch = ptr::null_mut();
-        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
-            c"sift packed rehome bin".as_ptr(),
-            &mut scratch
-        ))?;
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift packed rehome bin".as_ptr(), &mut scratch))?;
         let res = (|| -> Result<(), SiftError> {
             let mut cands = Vec::with_capacity(64);
             let nl = usize::try_from(tr.nlists).unwrap_or(0);
             for lst in sift_pg_base::guard::opt_slice(tr.lists, nl) {
                 let np = usize::try_from(lst.nparts).unwrap_or(0);
                 for d in sift_pg_base::guard::opt_slice(lst.parts, np) {
-                    if (u32::from(d.flags) & SIFT_PART_FLAG_PACKED_SLOT) == 0 || d.header_blk < from
-                    {
+                    if (u32::from(d.flags) & SIFT_PART_FLAG_PACKED_SLOT) == 0 || d.header_blk < from {
                         continue;
                     }
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
@@ -333,14 +276,7 @@ pub(crate) unsafe fn rehome_packed_try(
                 let swapped = r?;
                 if swapped > 0 {
                     let mut u = 0u64;
-                    sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(
-                        rel,
-                        3,
-                        0,
-                        0,
-                        &mut u,
-                        ptr::null_mut()
-                    ))?;
+                    sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(rel, 3, 0, 0, &mut u, ptr::null_mut()))?;
                 }
                 sample_tail_peak(tr);
                 drop(_mcxt);

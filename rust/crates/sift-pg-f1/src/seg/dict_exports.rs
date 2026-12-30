@@ -4,8 +4,8 @@ use crate::host::sift_cseg_dict_peek;
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
 use crate::seg::dict::{
-    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict_impl, dict_load_impl, look_code_str_impl,
-    look_lazy_left, seg_dict_look_impl, seg_dict_region, sift_r3_set_lazy_view,
+    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict_impl, dict_load_impl, look_code_str_impl, look_lazy_left,
+    seg_dict_look_impl, seg_dict_region, sift_r3_set_lazy_view,
 };
 use crate::seg::{DictLookC, SiftColSegmentC};
 use crate::table::col::api::SIFT_COLS_STR;
@@ -118,13 +118,7 @@ pub unsafe fn sift_rs_cseg_dict_stream(
                     }
                 }
                 let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                    sift_r3_mcxt_create(
-                        s.mcxt,
-                        c"sift_col stream dictionary".as_ptr(),
-                        false,
-                        output,
-                        err,
-                    )
+                    sift_r3_mcxt_create(s.mcxt, c"sift_col stream dictionary".as_ptr(), false, output, err)
                 })?;
                 opt_slice_mut(pv.stream_cx, ncols)[c] = cx;
                 opt_slice_mut(pv.dict, ncols)[c] = dict_load_impl(seg, col, cx)?;
@@ -152,9 +146,7 @@ unsafe fn dict_look_has(
     col: c_int,
     pred: impl FnOnce(&DictLookC) -> bool,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        Ok(col_is_str(&*seg, col) && seg_dict_look_impl(seg, col)?.as_ref().is_some_and(pred))
-    }
+    unsafe { Ok(col_is_str(&*seg, col) && seg_dict_look_impl(seg, col)?.as_ref().is_some_and(pred)) }
 }
 pub unsafe fn sift_rs_cseg_dict_counted(
     seg: *mut SiftColSegmentC,

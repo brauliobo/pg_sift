@@ -36,10 +36,7 @@ pub fn par_win_wanted(
     if !part_types.iter().all(|&t| t == VEC_I32 || t == VEC_I64) {
         return false;
     }
-    if !ord_types
-        .iter()
-        .all(|&t| t == VEC_I32 || t == VEC_I64 || t == VEC_F64)
-    {
+    if !ord_types.iter().all(|&t| t == VEC_I32 || t == VEC_I64 || t == VEC_F64) {
         return false;
     }
     let no_ord = ord_types.is_empty();
@@ -217,9 +214,7 @@ impl ParWinSlotRing {
     pub fn new(nslots: usize, n_part: usize, n_ord: usize, has_arg: Vec<bool>) -> Self {
         let nfuncs = has_arg.len();
         Self {
-            slots: (0..nslots)
-                .map(|_| ParWinSlotBuf::new(n_ord, nfuncs))
-                .collect(),
+            slots: (0..nslots).map(|_| ParWinSlotBuf::new(n_ord, nfuncs)).collect(),
             n_part,
             n_ord,
             nfuncs,

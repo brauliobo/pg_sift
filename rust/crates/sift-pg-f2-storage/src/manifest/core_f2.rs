@@ -5,10 +5,8 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;
-pub type PlanPartMatch = unsafe extern "C" fn(
-    *const sift_f2_manifest::wire::SiftPartitionEntry,
-    *mut sift_abi::HostF2Scan,
-) -> bool;
+pub type PlanPartMatch =
+    unsafe extern "C" fn(*const sift_f2_manifest::wire::SiftPartitionEntry, *mut sift_abi::HostF2Scan) -> bool;
 pub type OwnerVisit = unsafe extern "C" fn(*mut c_void, u32);
 sift_pg_base::pg_leaf!(Cf2Resize, sift_cf2_pg_resize, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut u8, in b0: bool, in p0: *mut u8, in u0: u64);
 sift_pg_base::pg_leaf!(Cf2MetaPage, sift_cf2_pg_meta_page, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut u8, out i1: i64, in p0: *mut sift_abi::HostRel, in i0: i64);
@@ -33,11 +31,7 @@ sift_pg_base::pg_leaf!(Cf2StoreOpen, sift_cf2_pg_store_open, call(err: *mut Sift
 sift_pg_base::pg_leaf!(Cf2DeltaExtents, sift_cf2_pg_delta_extents, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in n0: u32, out b0: bool, in p1: *mut sift_f2_manifest::wire::SiftColDeltaAnchor, out p2: *mut c_void, out i0: i64);
 sift_pg_base::pg_leaf!(Cf2StoreExtents, sift_cf2_pg_store_extents, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in b0: bool, in u0: u64, in n0: u32, in p2: *mut c_void, in p3: *mut c_void, in p1: *mut sift_abi::HostMemCtx, out p4: *mut c_void, out i0: i64);
 sift_pg_base::pg_leaf!(Cf2Ledger, sift_cf2_pg_ledger, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in p1: *mut sift_f2_manifest::wire::SiftColMetaPageData, out p2: *mut u32, out i0: i64, out p3: *mut crate::host::SiftDerivedRecord, out i1: i64, out n0: u32);
-sift_pg_base::pg_leaf!(
-    Cf2VacuumDelay,
-    sift_cf2_pg_vacuum_delay,
-    call(err: *mut SiftErrBuf) -> SiftStatus,
-);
+sift_pg_base::pg_leaf!(Cf2VacuumDelay, sift_cf2_pg_vacuum_delay, call(err: *mut SiftErrBuf) -> SiftStatus,);
 sift_pg_base::pg_leaf!(Cf2Extend, sift_cf2_pg_extend, call(err: *mut SiftErrBuf) -> SiftStatus, out i0: i64, in p0: *mut sift_abi::HostRel, in n0: u32);
 sift_pg_base::pg_leaf!(Cf2AlignedBlocks, sift_cf2_pg_aligned_blocks, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut c_void, in i0: i64);
 sift_pg_base::pg_leaf!(Cf2LogPages, sift_cf2_pg_log_pages, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in p1: *mut c_void, in p2: *mut *mut u8, in i0: i64);
@@ -106,11 +100,7 @@ unsafe extern "C" {
         data: *mut *const c_void,
         len: *mut u32,
     ) -> bool;
-    pub fn sift_cf2_redo_read(
-        r: *mut sift_abi::handles::XLogReaderState,
-        mode: u32,
-        buf: *mut i32,
-    ) -> bool;
+    pub fn sift_cf2_redo_read(r: *mut sift_abi::handles::XLogReaderState, mode: u32, buf: *mut i32) -> bool;
     pub fn sift_cf2_redo_conflict(mode: u32, locator: *const c_void);
     pub fn sift_cf2_redo_dirty(r: *mut sift_abi::handles::XLogReaderState, mode: u32, buffer: i32);
     pub fn sift_cf2_redo_is(r: *mut sift_abi::handles::XLogReaderState, mode: u32) -> bool;
@@ -142,29 +132,23 @@ unsafe extern "C" {
         max_block_size: usize,
     ) -> *mut HostMemCtx;
     pub fn GetTopFullTransactionId() -> u64;
-    pub fn smgr_bulk_start_rel(
-        rel: *mut HostRel,
-        forknum: c_int,
-    ) -> *mut sift_abi::handles::BulkWriteState;
+    pub fn smgr_bulk_start_rel(rel: *mut HostRel, forknum: c_int) -> *mut sift_abi::handles::BulkWriteState;
     pub fn smgr_bulk_get_buf(bulkstate: *mut sift_abi::handles::BulkWriteState) -> *mut u8;
     pub fn smgr_bulk_finish(bulkstate: *mut sift_abi::handles::BulkWriteState);
 }
 pub use crate::abi::externs::MemoryContextDelete;
 pub use crate::host::{
-    sift_cache_adopt_in, sift_cache_commit, sift_cache_room, sift_part_appends,
-    sift_struct_epoch_advance, sift_struct_epoch_attach, sift_struct_epoch_enter,
-    sift_struct_epoch_floor, sift_struct_epoch_leave,
+    sift_cache_adopt_in, sift_cache_commit, sift_cache_room, sift_part_appends, sift_struct_epoch_advance,
+    sift_struct_epoch_attach, sift_struct_epoch_enter, sift_struct_epoch_floor, sift_struct_epoch_leave,
 };
 pub use crate::pg::externs::sift_pg_lock_buffer as LockBuffer;
 pub use crate::pg::externs::{
-    BufFileClose, BufferGetBlockNumber, GetCurrentSubTransactionId, GetCurrentTimestamp,
-    GetTopFullTransactionIdIfAny, IsInParallelMode, IsTransactionState, MemoryContextMemAllocated,
-    MemoryContextReset, ReadNextFullTransactionId, RecoveryInProgress, ReleaseBuffer, UnlockPage,
-    UnlockRelation, UnlockRelationOid, UnlockReleaseBuffer, hash_bytes_extended, index_close,
-    pfree, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
-    pgstat_progress_update_param, read_stream_end, relation_close, sift_cf2_rt_spin_acquire,
-    sift_cf2_rt_spin_init, sift_cf2_rt_spin_release, sift_fsm_scanned_here, sift_rs_owned_drop,
-    sift_xid_unassignable,
+    BufFileClose, BufferGetBlockNumber, GetCurrentSubTransactionId, GetCurrentTimestamp, GetTopFullTransactionIdIfAny,
+    IsInParallelMode, IsTransactionState, MemoryContextMemAllocated, MemoryContextReset, ReadNextFullTransactionId,
+    RecoveryInProgress, ReleaseBuffer, UnlockPage, UnlockRelation, UnlockRelationOid, UnlockReleaseBuffer,
+    hash_bytes_extended, index_close, pfree, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
+    pgstat_progress_update_param, read_stream_end, relation_close, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init,
+    sift_cf2_rt_spin_release, sift_fsm_scanned_here, sift_rs_owned_drop, sift_xid_unassignable,
 };
 #[inline]
 pub unsafe fn sift_col_meta_set_inline(
@@ -172,9 +156,7 @@ pub unsafe fn sift_col_meta_set_inline(
     ents: *const sift_f2_manifest::wire::SiftPartitionEntry,
     n: c_int,
 ) {
-    unsafe {
-        crate::f2::storage::root::rel::meta_api::sift_col_meta_set_inline(page, ents.cast(), n)
-    }
+    unsafe { crate::f2::storage::root::rel::meta_api::sift_col_meta_set_inline(page, ents.cast(), n) }
 }
 pub use crate::host::sift_index_ident;
 pub use crate::host::sift_shm_is_exiting;
@@ -191,9 +173,7 @@ pub unsafe fn sift_part_append_counter(loc: *const CRelFileLocator, part_id: u32
 pub unsafe fn sift_part_cd_append_counter(loc: *const CRelFileLocator, part_id: u32) -> *mut u64 {
     unsafe { crate::host::sift_part_cd_append_counter(loc, part_id) }.cast()
 }
-pub use crate::host::{
-    sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init,
-};
+pub use crate::host::{sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init};
 #[inline]
 pub(crate) unsafe fn sift_xlog_abort(x: &mut CSiftXlog) {
     unsafe {
@@ -239,13 +219,7 @@ pub(crate) fn is_parallel_worker() -> bool {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_maint_lock_release(rel: *mut HostRel) {
-    unsafe {
-        UnlockPage(
-            rel,
-            0xFFFF_F800,
-            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
-        )
-    };
+    unsafe { UnlockPage(rel, 0xFFFF_F800, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_build_heap_total(heap: *mut HostRel) -> bool {
@@ -259,11 +233,7 @@ pub(crate) unsafe fn sift_build_heap_total(heap: *mut HostRel) -> bool {
     }
 }
 #[inline]
-pub(crate) fn sift_part_tid_excludes(
-    dr: &sift_f2_manifest::wire::SiftPartDesc,
-    lo: u64,
-    hi: u64,
-) -> bool {
+pub(crate) fn sift_part_tid_excludes(dr: &sift_f2_manifest::wire::SiftPartDesc, lo: u64, hi: u64) -> bool {
     dr.tid_max != 0 && (dr.tid_max < lo || dr.tid_min > hi)
 }
 #[inline]

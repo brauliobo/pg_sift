@@ -1,23 +1,19 @@
 use crate::abi::par::{
-    CSiftMorsel, CSiftMorselQueue, CSiftParCoord, CSiftRadixChunk, SIFT_MAX_RADIX_PARTS,
-    SIFT_MIN_RADIX_PARTS, SIFT_PAR_SHM_ALIGN, SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_MAX_WORKERS,
-    SIFT_RADIX_NO_CHUNK,
+    CSiftMorsel, CSiftMorselQueue, CSiftParCoord, CSiftRadixChunk, SIFT_MAX_RADIX_PARTS, SIFT_MIN_RADIX_PARTS,
+    SIFT_PAR_SHM_ALIGN, SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_MAX_WORKERS, SIFT_RADIX_NO_CHUNK,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    BarrierArriveAndWait, MyProc, SharedFileSetAttach, SharedFileSetDeleteAll, SharedFileSetInit,
-    c_try, fast_lock_init, fast_worker, fast_workers, invariant_check, palloc, par_worker_num,
-    pwt_pg_entry, shm_mq_attach, shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender,
-    sift_radix_parts, u64_p,
+    BarrierArriveAndWait, MyProc, SharedFileSetAttach, SharedFileSetDeleteAll, SharedFileSetInit, c_try,
+    fast_lock_init, fast_worker, fast_workers, invariant_check, palloc, par_worker_num, pwt_pg_entry, shm_mq_attach,
+    shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, sift_radix_parts, u64_p,
 };
 use crate::host::{sift_morsel_init, sift_morsel_size};
 use crate::host::{
-    sift_rs_par_budget_chunks, sift_rs_par_coord_size, sift_rs_par_coord_size_custom,
-    sift_rs_par_mq_size_for, sift_rs_par_stage_cap,
+    sift_rs_par_budget_chunks, sift_rs_par_coord_size, sift_rs_par_coord_size_custom, sift_rs_par_mq_size_for,
+    sift_rs_par_stage_cap,
 };
-use crate::pg::externs::{
-    BarrierAttach, BarrierDetach, BarrierInit, WaitEventExtensionNew, get_hash_memory_limit,
-};
+use crate::pg::externs::{BarrierAttach, BarrierDetach, BarrierInit, WaitEventExtensionNew, get_hash_memory_limit};
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -32,10 +28,7 @@ const fn typealign(align: usize, v: usize) -> usize {
 }
 #[inline]
 pub unsafe fn chunk_at(c: *mut CSiftParCoord, idx: u32) -> *mut CSiftRadixChunk {
-    unsafe {
-        c.byte_add((*c).chunk_pool_off + (idx as usize) * SIFT_RADIX_CHUNK_SIZE)
-            .cast()
-    }
+    unsafe { c.byte_add((*c).chunk_pool_off + (idx as usize) * SIFT_RADIX_CHUNK_SIZE).cast() }
 }
 #[inline]
 unsafe fn morsel_of(c: *mut CSiftParCoord) -> *mut CSiftMorselQueue {
@@ -55,21 +48,10 @@ pub fn cached_wait_event(slot: &AtomicU32, name: &CStr) -> Result<u32, SiftError
     Ok(created)
 }
 pub fn sift_par_coord_size_custom(mc: u32) -> usize {
-    sift_rs_par_coord_size_custom(
-        size_of::<CSiftParCoord>(),
-        sift_morsel_size(1),
-        SIFT_PAR_SHM_ALIGN,
-        mc,
-    )
+    sift_rs_par_coord_size_custom(size_of::<CSiftParCoord>(), sift_morsel_size(1), SIFT_PAR_SHM_ALIGN, mc)
 }
 pub fn sift_par_coord_size(mc: u32, nw: c_int) -> usize {
-    sift_rs_par_coord_size(
-        size_of::<CSiftParCoord>(),
-        sift_morsel_size(1),
-        SIFT_PAR_SHM_ALIGN,
-        mc,
-        nw,
-    )
+    sift_rs_par_coord_size(size_of::<CSiftParCoord>(), sift_morsel_size(1), SIFT_PAR_SHM_ALIGN, mc, nw)
 }
 pub fn sift_par_budget_chunks() -> u32 {
     let lim = unsafe { get_hash_memory_limit() } as u64;
@@ -110,13 +92,11 @@ unsafe fn coord_init(
     let morsel_span = typealign(SIFT_PAR_SHM_ALIGN, sift_morsel_size(1));
     let one = 1u32;
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(aligned.cast::<u8>(), size_of::<CSiftParCoord>())
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut(aligned.cast::<u8>(), size_of::<CSiftParCoord>()).fill(0);
         let c = &mut *aligned;
         c.n_participants = (n_workers + 1) as u32;
         c.n_parts = n_parts;
-        c.stage_cap =
-            sift_rs_par_stage_cap(get_hash_memory_limit() as u64, c.n_participants, n_parts);
+        c.stage_cap = sift_rs_par_stage_cap(get_hash_memory_limit() as u64, c.n_participants, n_parts);
         c.radix_bits = n_parts.trailing_zeros() as u8;
         c.max_chunks = max_chunks;
         c.local_cap = local_cap;
@@ -150,15 +130,7 @@ pub unsafe extern "C" fn sift_par_coord_init(
     unsafe {
         pwt_pg_entry(|| {
             let nparts = c_try(|| sift_radix_parts(nw + 1))?;
-            let c = coord_init(
-                raw.cast(),
-                seg.cast(),
-                nparts,
-                mc,
-                nw,
-                lcap,
-                sift_rs_par_mq_size_for(nw),
-            )?;
+            let c = coord_init(raw.cast(), seg.cast(), nparts, mc, nw, lcap, sift_rs_par_mq_size_for(nw))?;
             let mq = morsel_of(c);
             let np = (*c).n_participants;
             c_try(|| sift_morsel_init(mq.cast(), 1, &raw const tg, np))?;
@@ -182,9 +154,7 @@ pub unsafe extern "C" fn sift_par_coord_init_custom(
     unsafe {
         pwt_pg_entry(|| {
             invariant_check(
-                np >= SIFT_MIN_RADIX_PARTS
-                    && np <= SIFT_MAX_RADIX_PARTS as u32
-                    && (np & (np - 1)) == 0,
+                np >= SIFT_MIN_RADIX_PARTS && np <= SIFT_MAX_RADIX_PARTS as u32 && (np & (np - 1)) == 0,
                 "invalid custom radix partition count",
             )?;
             coord_init(raw.cast(), seg.cast(), np, mc, nw, lcap, 0)
@@ -230,10 +200,7 @@ pub unsafe extern "C" fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, se
         });
     }
 }
-pub unsafe extern "C" fn sift_par_worker_attach(
-    c: *mut CSiftParCoord,
-    seg: *mut c_void,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_par_worker_attach(c: *mut CSiftParCoord, seg: *mut c_void) -> *mut c_void {
     unsafe {
         pwt_pg_entry(|| {
             let wn = par_worker_num();
@@ -265,8 +232,7 @@ pub unsafe extern "C" fn sift_par_leader_queues(
             for w in 0..launched {
                 let q = queue_at(c, w);
                 let bgwh: *mut u8 = u64_p(fast_worker(opaque(pcxt), w as u64));
-                *h.add(w as usize) =
-                    c_try(|| shm_mq_attach(q.cast(), seg.cast(), bgwh.cast()).cast())?;
+                *h.add(w as usize) = c_try(|| shm_mq_attach(q.cast(), seg.cast(), bgwh.cast()).cast())?;
             }
             Ok(h)
         }))

@@ -5,12 +5,12 @@ use crate::guard::{opt_slice, run_ffi};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::cost_est::{
-    AmCostOut, AmCostParams, CostPartCache, CostPartStats, NativeOrderCol, compute_am_cost,
-    const_in_runs, estimate_parts_surv, is_integer_leaf, native_order_cols_match,
-    point_cost_finish, point_cost_plan, scattered_in_mark_bound,
+    AmCostOut, AmCostParams, CostPartCache, CostPartStats, NativeOrderCol, compute_am_cost, const_in_runs,
+    estimate_parts_surv, is_integer_leaf, native_order_cols_match, point_cost_finish, point_cost_plan,
+    scattered_in_mark_bound,
 };
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
@@ -66,8 +66,7 @@ pub(super) struct CScatteredInArg {
 }
 sift_pg_base::from_zeros!(CScatteredInArg);
 use super::prims::{
-    cost_count_parts, cost_def_fields, cost_finish_close, cost_native_order_cols,
-    cost_pages_fetched, cost_visit,
+    cost_count_parts, cost_def_fields, cost_finish_close, cost_native_order_cols, cost_pages_fetched, cost_visit,
 };
 #[inline]
 fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
@@ -85,10 +84,7 @@ unsafe fn cost_part_count(
     version: u64,
 ) -> Result<CostPartStats, sift_host::SiftError> {
     unsafe {
-        if let Some(s) = COST_PART_CACHE.with(|c| {
-            c.borrow()
-                .get(loc.spc_oid, loc.db_oid, loc.rel_number, version)
-        }) {
+        if let Some(s) = COST_PART_CACHE.with(|c| c.borrow().get(loc.spc_oid, loc.db_oid, loc.rel_number, version)) {
             return Ok(s);
         }
         let mut ps = CPlanPartStats::default();
@@ -118,15 +114,8 @@ unsafe fn cost_part_count(
                 pg_free(ents);
             }
         }
-        let stats = CostPartStats {
-            nparts: ps.nparts,
-            uncompacted: ps.uncompacted,
-            tails: ps.tails,
-        };
-        COST_PART_CACHE.with(|c| {
-            c.borrow_mut()
-                .put(loc.spc_oid, loc.db_oid, loc.rel_number, version, stats)
-        });
+        let stats = CostPartStats { nparts: ps.nparts, uncompacted: ps.uncompacted, tails: ps.tails };
+        COST_PART_CACHE.with(|c| c.borrow_mut().put(loc.spc_oid, loc.db_oid, loc.rel_number, version, stats));
         Ok(stats)
     }
 }
@@ -157,14 +146,8 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                     let rows = ((inp.total_rows as f64) - (inp.total_dead as f64)).max(1.0);
                     let ps = cost_part_count(rel, inp.locator, inp.manifest_version)?;
                     let total_granules = (rows / SIFT_COST_GRANULE_ROWS).ceil().max(1.0);
-                    let (parts_surv, total_units) = estimate_parts_surv(
-                        rows,
-                        inp.f_time,
-                        ps.nparts,
-                        ps.uncompacted,
-                        ps.tails,
-                        inp.has_epoch,
-                    );
+                    let (parts_surv, total_units) =
+                        estimate_parts_surv(rows, inp.f_time, ps.nparts, ps.uncompacted, ps.tails, inp.has_epoch);
                     cost_visit();
                     let mut f_mark = inp.f_mark;
                     if inp.nkey > 0 && in_arg.has_in && !in_arg.has_eq {
@@ -178,13 +161,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                                 && off + len <= in_arg.list_vals.len()
                             {
                                 let mut buf = in_arg.list_vals[off..off + len].to_vec();
-                                const_in_runs(
-                                    &mut buf,
-                                    in_arg.min_i64,
-                                    in_arg.max_i64,
-                                    parts_surv,
-                                    total_granules,
-                                )
+                                const_in_runs(&mut buf, in_arg.min_i64, in_arg.max_i64, parts_surv, total_granules)
                             } else {
                                 len as f64
                             };
@@ -192,8 +169,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                                 max_runs = runs;
                             }
                         }
-                        f_mark =
-                            scattered_in_mark_bound(f_mark, max_runs, parts_surv, total_granules);
+                        f_mark = scattered_in_mark_bound(f_mark, max_runs, parts_surv, total_granules);
                     }
                     let mut cp = AmCostParams {
                         seq_page_cost: inp.seq_page_cost,
@@ -226,46 +202,28 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                     let mut out: AmCostOut = compute_am_cost(&cp);
                     if loop_count > 1.0 {
                         let pages = (out.bytes_read / 8192.0).max(1.0);
-                        let fetched = cost_pages_fetched(
-                            root,
-                            path.cast(),
-                            pages * loop_count,
-                            inp.index_pages.max(1.0),
-                        );
+                        let fetched =
+                            cost_pages_fetched(root, path.cast(), pages * loop_count, inp.index_pages.max(1.0));
                         cp.io_reuse = cost_clamp(fetched / (pages * loop_count), 0.02, 1.0);
                         out = compute_am_cost(&cp);
                     }
                     *index_startup_cost = out.startup;
                     *index_total_cost = out.total;
                     *index_selectivity = inp.sel;
-                    *index_correlation = if inp.has_pathkeys && inp.has_sortopfamily {
-                        inp.lead_corr
-                    } else {
-                        0.0
-                    };
+                    *index_correlation = if inp.has_pathkeys && inp.has_sortopfamily { inp.lead_corr } else { 0.0 };
                     *index_pages = inp.index_pages.max(1.0);
                     if inp.lookups > 0 {
-                        let share = ((inp.n_clauses.max(1) as f64)
-                            / (inp.index_ncols.max(1) as f64))
-                            .min(1.0);
+                        let share = ((inp.n_clauses.max(1) as f64) / (inp.index_ncols.max(1) as f64)).min(1.0);
                         let plan = point_cost_plan(rows, inp.sel, inp.lookups, share, *index_pages);
                         let io_reuse = if loop_count > 1.0 {
-                            let fetched = cost_pages_fetched(
-                                root,
-                                path.cast(),
-                                plan.read * loop_count,
-                                inp.index_pages.max(1.0),
-                            );
+                            let fetched =
+                                cost_pages_fetched(root, path.cast(), plan.read * loop_count, inp.index_pages.max(1.0));
                             cost_clamp(fetched / (plan.read * loop_count), 0.02, 1.0)
                         } else {
                             1.0
                         };
-                        let (st_c, tot_c) = point_cost_finish(
-                            &plan,
-                            io_reuse,
-                            inp.random_page_cost,
-                            inp.cpu_operator_cost,
-                        );
+                        let (st_c, tot_c) =
+                            point_cost_finish(&plan, io_reuse, inp.random_page_cost, inp.cpu_operator_cost);
                         *index_startup_cost = st_c;
                         *index_total_cost = tot_c;
                         *index_pages = plan.out_pages;

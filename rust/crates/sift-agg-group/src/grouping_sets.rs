@@ -21,12 +21,7 @@ pub const fn is_rollable_agg(agg: &AggCallSpec) -> bool {
         | AggKind::BoolOr => true,
         AggKind::Sum | AggKind::Avg => matches!(
             agg.arg_type,
-            VecTag::Bool
-                | VecTag::I32
-                | VecTag::I64
-                | VecTag::Num64
-                | VecTag::Num128
-                | VecTag::Num256
+            VecTag::Bool | VecTag::I32 | VecTag::I64 | VecTag::Num64 | VecTag::Num128 | VecTag::Num256
         ),
         AggKind::Min | AggKind::Max => matches!(
             agg.arg_type,

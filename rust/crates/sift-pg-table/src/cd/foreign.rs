@@ -10,8 +10,8 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::{
-    ForeignEntryHdr, ForeignKey, ForeignRun, lru_remove, lru_touch, merge_runs_tail,
-    retain_runs_in_place, scan_matching_runs,
+    ForeignEntryHdr, ForeignKey, ForeignRun, lru_remove, lru_touch, merge_runs_tail, retain_runs_in_place,
+    scan_matching_runs,
 };
 use std::collections::HashMap;
 const INITIAL_RUN_CAP: usize = 8;
@@ -57,24 +57,12 @@ impl From<ForeignEntryHdr> for CSiftColDeltaEntryHdr {
     }
 }
 enum ForeignRuns {
-    Pg {
-        ptr: *mut ForeignRun,
-        len: usize,
-        cap: usize,
-    },
+    Pg { ptr: *mut ForeignRun, len: usize, cap: usize },
     Rust(Vec<ForeignRun>),
 }
 impl ForeignRuns {
     fn new(host: Option<CForeignHostOps>) -> Self {
-        if host.is_some() {
-            Self::Pg {
-                ptr: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            }
-        } else {
-            Self::Rust(Vec::new())
-        }
+        if host.is_some() { Self::Pg { ptr: ptr::null_mut(), len: 0, cap: 0 } } else { Self::Rust(Vec::new()) }
     }
     #[inline]
     fn len(&self) -> usize {
@@ -122,8 +110,7 @@ impl ForeignRuns {
                         if cx.is_null() {
                             return false;
                         }
-                        let p = host_alloc(cx, need, align_of::<ForeignRun>(), false)
-                            .cast::<ForeignRun>();
+                        let p = host_alloc(cx, need, align_of::<ForeignRun>(), false).cast::<ForeignRun>();
                         if p.is_null() {
                             return false;
                         }
@@ -305,11 +292,11 @@ pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool
         let Ok(mut fc) = cell.try_borrow_mut() else {
             return false;
         };
-        let victim = fc.lru.iter().copied().find(|&k| {
-            fc.logs
-                .get(&k)
-                .is_some_and(|l| fc.active != Some(k) || !unsafe { used_in_xact(l.tick) })
-        });
+        let victim = fc
+            .lru
+            .iter()
+            .copied()
+            .find(|&k| fc.logs.get(&k).is_some_and(|l| fc.active != Some(k) || !unsafe { used_in_xact(l.tick) }));
         if let Some(k) = victim {
             fc.drop_key(k, host);
             true
@@ -334,8 +321,7 @@ pub struct SiftRsForeignPrepareArgs<'a0, 'a1> {
 }
 impl core::fmt::Debug for SiftRsForeignPrepareArgs<'_, '_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsForeignPrepareArgs")
-            .finish_non_exhaustive()
+        f.debug_struct("SiftRsForeignPrepareArgs").finish_non_exhaustive()
     }
 }
 pub unsafe fn sift_rs_foreign_prepare(
@@ -359,12 +345,7 @@ pub unsafe fn sift_rs_foreign_prepare(
             return;
         };
         let host = FOREIGN_HOST.with(Cell::get);
-        let key = ForeignKey {
-            part_id,
-            part_gen,
-            loc: l,
-            granule,
-        };
+        let key = ForeignKey { part_id, part_gen, loc: l, granule };
         FOREIGN.with(|cell| {
             let mut fc = cell.borrow_mut();
             fc.logs.entry(key).or_insert_with(|| ForeignLog::new(host));
@@ -489,10 +470,7 @@ pub unsafe fn sift_rs_foreign_finish(
 }
 pub unsafe fn sift_rs_foreign_scan_writers(
     tid: u64,
-    emit: unsafe extern "C" fn(
-        ctx: *mut core::ffi::c_void,
-        hdr: *const CSiftColDeltaEntryHdr,
-    ) -> bool,
+    emit: unsafe extern "C" fn(ctx: *mut core::ffi::c_void, hdr: *const CSiftColDeltaEntryHdr) -> bool,
     emit_ctx: *mut core::ffi::c_void,
 ) {
     let hdrs = FOREIGN.with(|cell| {
@@ -521,9 +499,7 @@ pub unsafe fn sift_rs_foreign_visit_page_recs(
     xid_precedes: unsafe fn(u32, u32) -> bool,
 ) {
     unsafe {
-        use crate::host::{
-            sift_col_delta_rec_rows, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next,
-        };
+        use crate::host::{sift_col_delta_rec_rows, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next};
         use crate::types::CSiftColDeltaRecs;
         use sift_abi::SIFT_RS_BLCKSZ;
         use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
@@ -533,13 +509,8 @@ pub unsafe fn sift_rs_foreign_visit_page_recs(
             return;
         }
         let data_off = SIFT_PAGE_DATA_OFFSET as usize;
-        let start_off = if from_used > 0 {
-            data_off + from_used as usize
-        } else {
-            data_off + 64
-        };
-        let end_off =
-            (data_off + sift_table_f2::col_delta::watch_page_used(buf) as usize).min(buf.len());
+        let start_off = if from_used > 0 { data_off + from_used as usize } else { data_off + 64 };
+        let end_off = (data_off + sift_table_f2::col_delta::watch_page_used(buf) as usize).min(buf.len());
         let mut off = start_off;
         while let Some((rec_bytes, rec_pg, rec_gran, rec_xmin)) =
             sift_table_f2::col_delta::foreign::decode_foreign_rec_prefix(&buf[off..end_off])
@@ -550,11 +521,7 @@ pub unsafe fn sift_rs_foreign_visit_page_recs(
             } else {
                 let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
                 let (mut rec_ptr, mut row) = (ptr::null(), SiftColDeltaEntryHdr::default());
-                sift_col_delta_recs_init_hdrs(
-                    &mut recs,
-                    buf.as_ptr().add(off),
-                    buf.as_ptr().add(off + rec_bytes),
-                );
+                sift_col_delta_recs_init_hdrs(&mut recs, buf.as_ptr().add(off), buf.as_ptr().add(off + rec_bytes));
                 while sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut row) {
                     let ch = CSiftColDeltaEntryHdr {
                         part_gen: row.part_gen,

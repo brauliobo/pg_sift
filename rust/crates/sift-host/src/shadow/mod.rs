@@ -47,16 +47,9 @@ pub enum BlockOwnerKind {
 pub enum BlockState {
     Unallocated,
     AllocatedUncommitted,
-    Live {
-        owner_kind: BlockOwnerKind,
-        generation: u64,
-    },
-    Leased {
-        slot: u32,
-    },
-    Quarantined {
-        safe_xid: u64,
-    },
+    Live { owner_kind: BlockOwnerKind, generation: u64 },
+    Leased { slot: u32 },
+    Quarantined { safe_xid: u64 },
     Free,
 }
 
@@ -74,12 +67,7 @@ pub(crate) struct BlockStateCounts {
 impl BlockStateCounts {
     #[inline]
     pub(crate) const fn total(self) -> usize {
-        self.unallocated
-            + self.allocated_uncommitted
-            + self.live
-            + self.leased
-            + self.quarantined
-            + self.free
+        self.unallocated + self.allocated_uncommitted + self.live + self.leased + self.quarantined + self.free
     }
 
     pub(super) fn inc(&mut self, state: BlockState) {
@@ -173,15 +161,10 @@ impl ShadowInner {
     pub(super) fn extend_unallocated(&mut self, count: u32) -> ExtentRange {
         let start = BlockNo::new(self.nblocks());
         let add = count as usize;
-        self.pages
-            .resize(self.pages.len() + add, [0u8; SIFT_RS_BLCKSZ]);
-        self.states
-            .resize(self.states.len() + add, BlockState::Unallocated);
+        self.pages.resize(self.pages.len() + add, [0u8; SIFT_RS_BLCKSZ]);
+        self.states.resize(self.states.len() + add, BlockState::Unallocated);
         self.counts.unallocated += add;
-        ExtentRange {
-            start,
-            nblocks: count,
-        }
+        ExtentRange { start, nblocks: count }
     }
 
     pub(super) fn record_snapshot(&mut self) {
@@ -200,16 +183,10 @@ impl ShadowInner {
         }
         match self.states[idx] {
             BlockState::Unallocated => {
-                panic!(
-                    "on-disk UAF: attempted to read Unallocated block {}",
-                    blkno.as_u32()
-                );
+                panic!("on-disk UAF: attempted to read Unallocated block {}", blkno.as_u32());
             }
             BlockState::Free => {
-                panic!(
-                    "on-disk UAF: attempted to read Free block {}",
-                    blkno.as_u32()
-                );
+                panic!("on-disk UAF: attempted to read Free block {}", blkno.as_u32());
             }
             BlockState::AllocatedUncommitted
             | BlockState::Live { .. }
@@ -219,11 +196,7 @@ impl ShadowInner {
     }
 
     pub(super) fn assert_conservation(&self) {
-        assert_eq!(
-            self.pages.len(),
-            self.states.len(),
-            "block conservation violated: pages.len() != states.len()"
-        );
+        assert_eq!(self.pages.len(), self.states.len(), "block conservation violated: pages.len() != states.len()");
         assert_eq!(
             self.counts.total(),
             self.states.len(),

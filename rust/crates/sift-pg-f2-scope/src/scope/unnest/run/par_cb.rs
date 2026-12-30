@@ -5,12 +5,8 @@ use crate::f2::scope::unnest::emit::heap_flush_inner;
 use crate::f2::scope::unnest::par::UnParSlotFull;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::presence_column;
-use crate::f2::scope::unnest::run::rows::{
-    restrict_pre_vet, restrict_where, star_filter, vet_rows,
-};
-use crate::f2::scope::unnest::run::{
-    elem_vecs, expand_unnest_loop, fold_heap_fallback, unnest_materialize_dict_inner,
-};
+use crate::f2::scope::unnest::run::rows::{restrict_pre_vet, restrict_where, star_filter, vet_rows};
+use crate::f2::scope::unnest::run::{elem_vecs, expand_unnest_loop, fold_heap_fallback, unnest_materialize_dict_inner};
 use crate::host::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next};
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
 use core::ptr;
@@ -65,23 +61,12 @@ pub(crate) unsafe fn par_next_batch(
                 (*u.stats).rows += u64::from(u.bs.n_active);
             }
             MemoryContextReset(u.bcx);
-            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
                 if c.mask > 0 {
                     presence_column(u, i, b);
                 } else if c.month {
                     let mut mv = CSiftVec::default();
-                    u_pg_un_month_col(
-                        &mut u.em,
-                        i as i32,
-                        b.col.add(i),
-                        b.n,
-                        mask.as_ptr(),
-                        u.bcx,
-                        &mut mv,
-                    )?;
+                    u_pg_un_month_col(&mut u.em, i as i32, b.col.add(i), b.n, mask.as_ptr(), u.bcx, &mut mv)?;
                     *u.fv.add(i) = mv;
                 } else {
                     *u.fv.add(i) = *b.col.add(i);
@@ -106,10 +91,7 @@ pub(crate) unsafe fn par_next_batch(
     }
 }
 
-pub(crate) unsafe fn par_elem_keep(
-    u: &mut CUnRun,
-    b: &CSiftF2ExtBatch,
-) -> Result<*const u64, SiftError> {
+pub(crate) unsafe fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<*const u64, SiftError> {
     unsafe {
         if u.eev.is_null() {
             return Ok(ptr::null());
@@ -126,15 +108,7 @@ pub(crate) unsafe fn par_elem_keep(
         }
         for c in 0..(u.nel.max(0) as usize) {
             if ev[c].r#type == SVEC_DICT32 {
-                unnest_materialize_dict_inner(
-                    u,
-                    0,
-                    c as i32,
-                    es0,
-                    es0.elem_lo,
-                    es0.elem_hi,
-                    &mut ev[c],
-                )?;
+                unnest_materialize_dict_inner(u, 0, c as i32, es0, es0.elem_lo, es0.elem_hi, &mut ev[c])?;
             }
         }
         let kw = (es0.n_elems as usize).div_ceil(64) + 1;
@@ -164,14 +138,7 @@ pub(crate) unsafe fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result
         };
         let mut none = [0u64; VEC_WORDS];
         u.parent_match_mask = 0;
-        expand_unnest_loop(
-            u,
-            &un_in,
-            sl.base.col.as_ptr(),
-            sl.base.elem.as_ptr(),
-            none.as_mut_ptr(),
-            false,
-        )
+        expand_unnest_loop(u, &un_in, sl.base.col.as_ptr(), sl.base.elem.as_ptr(), none.as_mut_ptr(), false)
     }
 }
 
@@ -180,9 +147,7 @@ pub(crate) unsafe fn par_redo(u: &mut CUnRun) -> Result<(), SiftError> {
         crate::call_host_ptr(|err| sift_r3_rs_pull_end(u.pull, err))?;
         dict_reset_inner(u);
         u.mat_gen = 0;
-        crate::call_host_ptr(|err| {
-            sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err)
-        })?;
+        crate::call_host_ptr(|err| sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err))?;
         u.seen = u.pulled;
         u.pulled = 0;
         Ok(())

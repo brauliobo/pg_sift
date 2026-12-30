@@ -1,8 +1,7 @@
 use core::ffi::c_void;
 use sift_f2_agg::unnest::dict_pair::{
-    DictPairSlot, SVEC_BOOL, SVEC_I32, UDM_PAIR_HT_CAP, compute_dict_map_needs,
-    compute_dict_use_budget, dict_pair_finish_batch, dict_pair_lookup_batch,
-    gather_1key_dim_matches, gather_u32_indexed,
+    DictPairSlot, SVEC_BOOL, SVEC_I32, UDM_PAIR_HT_CAP, compute_dict_map_needs, compute_dict_use_budget,
+    dict_pair_finish_batch, dict_pair_lookup_batch, gather_1key_dim_matches, gather_u32_indexed,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub use sift_pg_f2_scope::shared::CUnDictPairSlot;
@@ -39,10 +38,7 @@ unsafe fn unpack_attr_i64(attr_type: u32, attr_data: *const c_void, alen: usize)
             .iter()
             .map(|&v| i64::from(v))
             .collect(),
-            SVEC_BOOL => opt_slice(attr_data.cast::<u8>(), alen)
-                .iter()
-                .map(|&v| i64::from(v))
-                .collect(),
+            SVEC_BOOL => opt_slice(attr_data.cast::<u8>(), alen).iter().map(|&v| i64::from(v)).collect(),
             _ => {
                 let ptr: *const i64 = attr_data.cast();
                 opt_slice(ptr, alen)
@@ -112,10 +108,7 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
                 opt_slice(pidx, mu),
                 opt_slice(codes_out, mu),
                 opt_slice(kexpr_valid, if has_kexpr { kwords } else { 0 }),
-                opt_slice(
-                    attr_valid,
-                    if attr_all_valid { 0 } else { alen.div_ceil(64) },
-                ),
+                opt_slice(attr_valid, if attr_all_valid { 0 } else { alen.div_ceil(64) }),
                 opt_slice_mut(pair_ht, UDM_PAIR_HT_CAP),
                 opt_slice_mut(match_out, mu),
                 opt_slice_mut(uniq_attr, mu),
@@ -204,13 +197,7 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_finish(
     pair_ht_to_c(ht_c, &ht_rs);
     has_multi
 }
-pub unsafe fn sift_f2rs_unnest_gather_u32(
-    src: *const u32,
-    src_len: u32,
-    pidx: *const u32,
-    m: u32,
-    dst: *mut u32,
-) {
+pub unsafe fn sift_f2rs_unnest_gather_u32(src: *const u32, src_len: u32, pidx: *const u32, m: u32, dst: *mut u32) {
     unsafe {
         gather_u32_indexed(
             opt_slice(src, src_len as usize),

@@ -6,11 +6,7 @@ const GEN_TMP_ROW_BYTES: usize = 1 << 20;
 #[inline]
 fn f8_cmp_ord(a: f64, b: f64) -> Ordering {
     if a.is_nan() {
-        if b.is_nan() {
-            Ordering::Equal
-        } else {
-            Ordering::Greater
-        }
+        if b.is_nan() { Ordering::Equal } else { Ordering::Greater }
     } else if b.is_nan() {
         Ordering::Less
     } else if a > b {
@@ -94,11 +90,7 @@ pub fn gen_carries_value(acc_n: i64) -> bool {
     (acc_n & AGGGEN_INIT) != 0 && (acc_n & AGGGEN_NULL) == 0
 }
 pub fn gen_tmp_reset_thresh(limit: u64) -> usize {
-    if limit != u64::MAX {
-        GEN_TMP_ROW_BYTES.min(((limit / 8) as usize).max(32 * 1024))
-    } else {
-        GEN_TMP_ROW_BYTES
-    }
+    if limit != u64::MAX { GEN_TMP_ROW_BYTES.min(((limit / 8) as usize).max(32 * 1024)) } else { GEN_TMP_ROW_BYTES }
 }
 pub fn gen_sort_share_kb(work_mem_kb: c_int, n_sorted: c_int) -> c_int {
     (work_mem_kb / n_sorted.max(1)).max(64)

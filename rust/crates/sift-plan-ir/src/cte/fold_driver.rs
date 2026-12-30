@@ -1,8 +1,8 @@
 //! Safe Rust driver for CTE constant folding and query-own-raises orchestration (`src/agg/plan/cte_read_fold.c`).
 
 use crate::pg_ast::{
-    PG_Q_HAS_SUBLINKS, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF,
-    PG_RTE_SUBQUERY, PgAstRead, PgPtr, list_ptrs,
+    PG_Q_HAS_SUBLINKS, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead,
+    PgPtr, list_ptrs,
 };
 
 /// Fold mode matching `FoldMode` in `src/agg/plan/cte_read_fold.c`.
@@ -25,12 +25,7 @@ pub trait CteFoldHost: PgAstRead {
     fn query_fold_list3(&mut self, q: PgPtr) -> Result<PgPtr, Self::Error>;
     fn rte_fold_list5(&mut self, rte: PgPtr) -> Result<PgPtr, Self::Error>;
     fn rte_finish_folded(&mut self, rte: PgPtr, parts: PgPtr) -> Result<PgPtr, Self::Error>;
-    fn query_finish_folded(
-        &mut self,
-        q: PgPtr,
-        parts: PgPtr,
-        rtes: &[PgPtr],
-    ) -> Result<PgPtr, Self::Error>;
+    fn query_finish_folded(&mut self, q: PgPtr, parts: PgPtr, rtes: &[PgPtr]) -> Result<PgPtr, Self::Error>;
     fn rte_has_top_jsonb_srf(&mut self, rte: PgPtr) -> Result<bool, Self::Error>;
     fn own_raises_lookup(
         &mut self,
@@ -80,12 +75,7 @@ pub trait CteFoldHost: PgAstRead {
 }
 
 /// Public entry for `fold_consts` (`sift_cte_fold_consts`, `sift_cte_fold_spine_expr*`).
-pub fn run_fold_consts<H: CteFoldHost>(
-    h: &mut H,
-    n: PgPtr,
-    mode: u8,
-    depth: i32,
-) -> Result<(bool, PgPtr), H::Error> {
+pub fn run_fold_consts<H: CteFoldHost>(h: &mut H, n: PgPtr, mode: u8, depth: i32) -> Result<(bool, PgPtr), H::Error> {
     if n.is_none() {
         return Ok((true, n));
     }
@@ -135,10 +125,7 @@ fn query_has_top_jsonb_srf<H: CteFoldHost>(h: &mut H, q: PgPtr) -> Result<bool, 
     Ok(false)
 }
 
-fn query_needs_own_raises_copy<H: CteFoldHost>(
-    h: &mut H,
-    q: PgPtr,
-) -> Result<(bool, bool), H::Error> {
+fn query_needs_own_raises_copy<H: CteFoldHost>(h: &mut H, q: PgPtr) -> Result<(bool, bool), H::Error> {
     let qi = h.query_info(q);
     if (qi.flags & PG_Q_HAS_SUBLINKS) != 0 || query_has_top_jsonb_srf(h, q)? {
         return Ok((true, false));
@@ -149,9 +136,7 @@ fn query_needs_own_raises_copy<H: CteFoldHost>(
         if (ri.flags & PG_RTE_SEC_QUALS) != 0 {
             return Ok((true, has_dummy));
         }
-        if ri.kind == PG_RTE_SUBQUERY
-            || (ri.kind == PG_RTE_CTE && (ri.flags & PG_RTE_SELF_REF) == 0)
-        {
+        if ri.kind == PG_RTE_SUBQUERY || (ri.kind == PG_RTE_CTE && (ri.flags & PG_RTE_SELF_REF) == 0) {
             has_dummy = true;
         }
     }
@@ -174,17 +159,11 @@ pub fn run_query_own_raises<H: CteFoldHost>(
     let float_fold = !where_raises && (rest_only || rest_covered);
     let cacheable = direct == 0 && folded_cache.is_some() && !query_has_top_jsonb_srf(h, f)?;
     let flags = u8::from(skip_tlist) | (u8::from(rest_only) << 1) | (u8::from(float_fold) << 2);
-    if cacheable
-        && let Some((raises, pre_scan_raises)) = h.own_raises_lookup(folded_cache, orig_q, flags)?
-    {
-        return Ok(OwnRaisesResult {
-            raises,
-            pre_scan_raises,
-        });
+    if cacheable && let Some((raises, pre_scan_raises)) = h.own_raises_lookup(folded_cache, orig_q, flags)? {
+        return Ok(OwnRaisesResult { raises, pre_scan_raises });
     }
     let (needs_copy, has_dummy_rte) = query_needs_own_raises_copy(h, f)?;
-    let (chk, no_quals, free_rtable) =
-        h.prepare_own_raises_chk(f, rw, needs_copy, has_dummy_rte)?;
+    let (chk, no_quals, free_rtable) = h.prepare_own_raises_chk(f, rw, needs_copy, has_dummy_rte)?;
     let mut pre_scan_raises = true;
     let mut raises = false;
     let mut rte_raised = false;
@@ -196,14 +175,7 @@ pub fn run_query_own_raises<H: CteFoldHost>(
         }
     }
     if !rte_raised {
-        if h.own_raises_pre_scan(
-            f,
-            chk,
-            no_quals,
-            rw,
-            direct,
-            direct != 0 && rest_covered && !where_raises,
-        )? {
+        if h.own_raises_pre_scan(f, chk, no_quals, rw, direct, direct != 0 && rest_covered && !where_raises)? {
             raises = true;
         } else {
             pre_scan_raises = false;
@@ -211,10 +183,7 @@ pub fn run_query_own_raises<H: CteFoldHost>(
         }
     }
     h.cleanup_own_raises_chk(chk, no_quals, free_rtable, needs_copy)?;
-    let res = OwnRaisesResult {
-        raises,
-        pre_scan_raises,
-    };
+    let res = OwnRaisesResult { raises, pre_scan_raises };
     if cacheable {
         h.own_raises_store(folded_cache, orig_q, flags, res.raises, res.pre_scan_raises)?;
     }

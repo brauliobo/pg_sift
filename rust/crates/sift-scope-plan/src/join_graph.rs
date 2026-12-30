@@ -220,8 +220,6 @@ pub fn map_each_fact_joininfo_ok(
         }
         joined
     } else {
-        fact_ji_base
-            .iter()
-            .all(|&req| span_is_subset(pool, req, &fp))
+        fact_ji_base.iter().all(|&req| span_is_subset(pool, req, &fp))
     }
 }

@@ -9,11 +9,7 @@ const DATEBIN_MONTH: i64 = -1;
 const DATEBIN_WEEK: i64 = -2;
 const DATEBIN_QUARTER: i64 = -3;
 const DATEBIN_YEAR: i64 = -4;
-pub unsafe fn sift_rs_date_trunc_unit(
-    name_ptr: *const c_char,
-    name_len: usize,
-    stride_out: *mut i64,
-) -> bool {
+pub unsafe fn sift_rs_date_trunc_unit(name_ptr: *const c_char, name_len: usize, stride_out: *mut i64) -> bool {
     unsafe {
         if name_ptr.is_null() || name_len == 0 || stride_out.is_null() {
             return false;

@@ -35,11 +35,7 @@ fn bm25_bmw128_and_tids_parity() {
         let mut s = 0x50000 + n as u64;
         let bmw: Vec<Bmw128> = (0..n)
             .map(|i| Bmw128 {
-                max_tf: if i == 0 {
-                    0
-                } else {
-                    ((rng_u64(&mut s) % 255) + 1) as u8
-                },
+                max_tf: if i == 0 { 0 } else { ((rng_u64(&mut s) % 255) + 1) as u8 },
                 flags: 0,
                 min_dl: (rng_u64(&mut s) & 0x0FFF) as u16,
             })
@@ -60,12 +56,8 @@ fn bm25_bmw128_and_tids_parity() {
         {
             if det.detected >= SIFT_SIMD_AVX2 {
                 // SAFETY: `det.detected >= SIFT_SIMD_AVX2`.
-                let (ub_v, tb_v) = unsafe {
-                    (
-                        bm25::bmw128_ub_avx2(&bmw, c0, c1, w),
-                        bm25::tids_below_avx2(&tids, lim),
-                    )
-                };
+                let (ub_v, tb_v) =
+                    unsafe { (bm25::bmw128_ub_avx2(&bmw, c0, c1, w), bm25::tids_below_avx2(&tids, lim)) };
                 assert_eq!(ub_v.to_bits(), ub_sc.to_bits(), "bmw128_ub avx2 n={n}");
                 assert_eq!(tb_v, tb_sc, "tids_below avx2 n={n}");
             }
@@ -92,24 +84,8 @@ fn hll_kernels_parity_and_roundtrip() {
 
     for n in lens {
         let mut s = 0x60000 + n as u64;
-        let a: Vec<u8> = (0..n)
-            .map(|i| {
-                if i % 4 == 0 {
-                    0
-                } else {
-                    (rng_u64(&mut s) % 52) as u8
-                }
-            })
-            .collect();
-        let b: Vec<u8> = (0..n)
-            .map(|i| {
-                if i % 5 == 0 {
-                    0
-                } else {
-                    (rng_u64(&mut s) % 52) as u8
-                }
-            })
-            .collect();
+        let a: Vec<u8> = (0..n).map(|i| if i % 4 == 0 { 0 } else { (rng_u64(&mut s) % 52) as u8 }).collect();
+        let b: Vec<u8> = (0..n).map(|i| if i % 5 == 0 { 0 } else { (rng_u64(&mut s) % 52) as u8 }).collect();
 
         let mut merged_sc = a.clone();
         hll::hll_merge_max_scalar(&mut merged_sc, &b);

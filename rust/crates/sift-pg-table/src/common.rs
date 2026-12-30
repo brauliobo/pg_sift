@@ -16,9 +16,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts::{
-    SIFT_META_QUARANTINED, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT,
-    XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT,
-    XACT_EVENT_PRE_COMMIT, XACT_EVENT_PREPARE,
+    SIFT_META_QUARANTINED, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
+    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PREPARE,
 };
 #[cfg(feature = "host-pg")]
 use sift_pg_base::c::sift_host_alloc;
@@ -38,16 +37,10 @@ union AtomicFnPtrCast<F: Copy> {
     typed: Option<F>,
 }
 #[inline]
-pub unsafe fn load_atomic_fn_ptr<F: Copy>(
-    slot: &core::sync::atomic::AtomicPtr<core::ffi::c_void>,
-) -> Option<F> {
+pub unsafe fn load_atomic_fn_ptr<F: Copy>(slot: &core::sync::atomic::AtomicPtr<core::ffi::c_void>) -> Option<F> {
     const {
-        assert!(
-            core::mem::size_of::<*mut core::ffi::c_void>() == core::mem::size_of::<Option<F>>()
-        );
-        assert!(
-            core::mem::align_of::<*mut core::ffi::c_void>() == core::mem::align_of::<Option<F>>()
-        );
+        assert!(core::mem::size_of::<*mut core::ffi::c_void>() == core::mem::size_of::<Option<F>>());
+        assert!(core::mem::align_of::<*mut core::ffi::c_void>() == core::mem::align_of::<Option<F>>());
     }
     let raw = slot.load(core::sync::atomic::Ordering::Acquire);
     // SAFETY: caller guarantees `slot` holds null or a valid `F`; Option<fn> has pointer layout.
@@ -92,18 +85,16 @@ pub use sift_pg_base::abi::consts_shared::SIFT_PART_COMPACT;
 pub use sift_pg_base::abi::consts_shared::SIFT_PD_TID_SUCC;
 #[cfg(feature = "host-pg")]
 pub use sift_table_f2::common_wire_types::{
-    CMultiXactMember, CSiftRowLockPeek, LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP,
-    LW_EXCLUSIVE, LW_SHARED, SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4, SIFT_CDC_FOLD,
-    SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_COL_DELTA_PAGE_ROOM,
-    SIFT_COL_DELTA_RUN_OUT_BYTES, SIFT_PAGE_HDR_SIZE, SIFT_PT_COL_DELTA, SIFT_PT_COL_DELTA_DIR,
-    SIFT_SPEC_ACTIVE, SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD, TABLE_ERR_DATA_CORRUPTED,
+    CMultiXactMember, CSiftRowLockPeek, LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, LW_EXCLUSIVE, LW_SHARED,
+    SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4, SIFT_CDC_FOLD, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER,
+    SIFT_COL_DELTA_PAGE_ROOM, SIFT_COL_DELTA_RUN_OUT_BYTES, SIFT_PAGE_HDR_SIZE, SIFT_PT_COL_DELTA,
+    SIFT_PT_COL_DELTA_DIR, SIFT_SPEC_ACTIVE, SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD, TABLE_ERR_DATA_CORRUPTED,
     TABLE_ERR_DATATYPE_MISMATCH, TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_DUPLICATE_COLUMN,
-    TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INTERNAL,
-    TABLE_ERR_INVALID_PARAM, TABLE_ERR_LOCK_NOT_AVAILABLE, TABLE_ERR_OBJ_NOT_PREREQ,
-    TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE, TABLE_ERR_TOO_MANY_COLUMNS,
-    TABLE_ERR_UNDEFINED_COLUMN, TABLE_ERR_UNDEFINED_OBJECT, TABLE_ERR_UNDEFINED_TABLE,
-    TABLE_ERR_WRONG_OBJECT_TYPE, TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS,
-    XACT_EVENT_PARALLEL_PRE_COMMIT,
+    TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INTERNAL, TABLE_ERR_INVALID_PARAM,
+    TABLE_ERR_LOCK_NOT_AVAILABLE, TABLE_ERR_OBJ_NOT_PREREQ, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
+    TABLE_ERR_SERIALIZATION_FAILURE, TABLE_ERR_TOO_MANY_COLUMNS, TABLE_ERR_UNDEFINED_COLUMN,
+    TABLE_ERR_UNDEFINED_OBJECT, TABLE_ERR_UNDEFINED_TABLE, TABLE_ERR_WRONG_OBJECT_TYPE,
+    TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS, XACT_EVENT_PARALLEL_PRE_COMMIT,
 };
 #[cfg(feature = "host-pg")]
 pub const SIFT_ROCOMPAT_TABLE_VM: u64 = 1u64 << 5;
@@ -263,10 +254,7 @@ pub fn oom_err() -> SiftError {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_hash_combine(a: u32, b: u32) -> u32 {
-    a ^ b
-        .wrapping_add(0x9e37_79b9)
-        .wrapping_add(a << 6)
-        .wrapping_add(a >> 2)
+    a ^ b.wrapping_add(0x9e37_79b9).wrapping_add(a << 6).wrapping_add(a >> 2)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -290,11 +278,7 @@ pub fn pg_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut
     // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` and populates `eb` on failure.
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if ptr.is_null() {
-        return Err(if eb.status != 0 {
-            err_from_buf(SiftStatus::ErrOom, &eb)
-        } else {
-            oom_err()
-        });
+        return Err(if eb.status != 0 { err_from_buf(SiftStatus::ErrOom, &eb) } else { oom_err() });
     }
     Ok(ptr)
 }
@@ -306,14 +290,8 @@ pub fn pg_strdup_in(cx: *mut HostMemCtx, bytes: &[u8]) -> Result<*mut c_char, Si
     Ok(raw.cast::<c_char>())
 }
 #[cfg(feature = "host-pg")]
-pub fn raise_pg_err(
-    code_tag: c_int,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> SiftError {
-    let c_msg =
-        CString::new(msg).unwrap_or_else(|_| CString::new("sift error").unwrap_or_default());
+pub fn raise_pg_err(code_tag: c_int, msg: &str, detail: Option<&str>, hint: Option<&str>) -> SiftError {
+    let c_msg = CString::new(msg).unwrap_or_else(|_| CString::new("sift error").unwrap_or_default());
     let c_det = detail.and_then(|s| CString::new(s).ok());
     let c_hnt = hint.and_then(|s| CString::new(s).ok());
     let mut eb = SiftErrBuf::default();
@@ -337,10 +315,7 @@ pub unsafe fn tbl_pg_void(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Resul
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn tbl_pg_val<T: Default>(
-    rel: *mut sift_abi::HostRel,
-    f: impl FnOnce() -> Result<T, SiftError>,
-) -> T {
+pub unsafe fn tbl_pg_val<T: Default>(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = T::default();
     // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
     unsafe {
@@ -355,10 +330,7 @@ pub unsafe fn tbl_pg_val<T: Default>(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn tbl_pg_ptr<T>(
-    rel: *mut sift_abi::HostRel,
-    f: impl FnOnce() -> Result<*mut T, SiftError>,
-) -> *mut T {
+pub unsafe fn tbl_pg_ptr<T>(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<*mut T, SiftError>) -> *mut T {
     let mut out: *mut T = ptr::null_mut();
     // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
     unsafe {
@@ -373,10 +345,7 @@ pub unsafe fn tbl_pg_ptr<T>(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn tbl_pg_cptr<T>(
-    rel: *mut sift_abi::HostRel,
-    f: impl FnOnce() -> Result<*const T, SiftError>,
-) -> *const T {
+pub unsafe fn tbl_pg_cptr<T>(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<*const T, SiftError>) -> *const T {
     let mut out = ptr::null();
     // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
     unsafe {
@@ -437,20 +406,13 @@ pub unsafe fn init_page_recs<'a>(
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn finish_page_check(
-    data: &[u8],
-    mut why: *const core::ffi::c_char,
-) -> Option<&'static core::ffi::CStr> {
+pub unsafe fn finish_page_check(data: &[u8], mut why: *const core::ffi::c_char) -> Option<&'static core::ffi::CStr> {
     // SAFETY: `data` is an 8192-byte page; non-null `why` is a static C string.
     unsafe {
         if why.is_null() {
             why = sift_col_delta_page_check(data.as_ptr());
         }
-        if why.is_null() {
-            None
-        } else {
-            Some(core::ffi::CStr::from_ptr(why))
-        }
+        if why.is_null() { None } else { Some(core::ffi::CStr::from_ptr(why)) }
     }
 }
 #[cfg(feature = "host-pg")]

@@ -1,11 +1,10 @@
 use crate::abi::consts::SIFT_ERR_ARENA_FULL;
 pub(crate) use crate::crt::host::par::{
-    sift_par_host_alloc_morsel_queue, sift_par_host_check_interrupts,
-    sift_par_host_interrupt_pending, sift_par_host_try,
+    sift_par_host_alloc_morsel_queue, sift_par_host_check_interrupts, sift_par_host_interrupt_pending,
+    sift_par_host_try,
 };
 use crate::csys::par_pool::{
-    SIFT_PAR_MAX_THREADS, sift_par_pool_busy, sift_par_pool_drain, sift_par_pool_start,
-    sift_rs_par_pool_wait,
+    SIFT_PAR_MAX_THREADS, sift_par_pool_busy, sift_par_pool_drain, sift_par_pool_start, sift_rs_par_pool_wait,
 };
 use crate::pg::externs::sift_par_host_pfree;
 use crate::runtime::shm_morsel::{
@@ -72,10 +71,7 @@ impl MorselRing {
             if c >= pub_n {
                 return None;
             }
-            match self
-                .claimed
-                .compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Relaxed)
-            {
+            match self.claimed.compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => return Some(c),
                 Err(actual) => c = actual,
             }
@@ -151,25 +147,12 @@ impl ParRun {
             let Some(phase1) = self.ops.phase1 else {
                 return;
             };
-            let mut m = CMorsel {
-                part: 0,
-                first: 0,
-                n: 0,
-                stolen: false,
-            };
+            let mut m = CMorsel { part: 0, first: 0, n: 0, stolen: false };
             while !self.halted() && sift_morsel_claim(self.q, t as u32, &mut m) {
                 let mut done = 0u32;
                 let mut err = zero_shm_err();
                 (*scratch).used = 0;
-                let ok = phase1(
-                    self.ctx,
-                    t,
-                    m.first,
-                    m.first + m.n,
-                    scratch,
-                    &mut done,
-                    &mut err,
-                );
+                let ok = phase1(self.ctx, t, m.first, m.first + m.n, scratch, &mut done, &mut err);
                 if !ok {
                     let lo = (m.first + done) as u64;
                     let hi = (m.first + m.n) as u64;
@@ -247,11 +230,7 @@ impl ParRun {
     }
     fn ring_range(&self) -> Option<(u32, u32, u32)> {
         let g = self.ring.as_ref()?;
-        Some((
-            g.released.load(Ordering::Relaxed),
-            g.published.load(Ordering::Relaxed),
-            g.slots,
-        ))
+        Some((g.released.load(Ordering::Relaxed), g.published.load(Ordering::Relaxed), g.slots))
     }
     fn ring_reclaim(&self) -> bool {
         let Some((rel, pub_n, slots)) = self.ring_range() else {
@@ -289,12 +268,9 @@ impl ParRun {
             g.leader_waiting.store(true, Ordering::SeqCst);
             let rel = g.released.load(Ordering::Relaxed);
             let pub_n = g.published.load(Ordering::Relaxed);
-            let ready =
-                rel < pub_n && g.state[(rel % g.slots) as usize].load(Ordering::SeqCst) != RING_RUN;
+            let ready = rel < pub_n && g.state[(rel % g.slots) as usize].load(Ordering::SeqCst) != RING_RUN;
             if !self.halted() && !ready {
-                let _ = g
-                    .cv_reclaim
-                    .wait_timeout(guard, Duration::from_millis(RING_POLL_MS));
+                let _ = g.cv_reclaim.wait_timeout(guard, Duration::from_millis(RING_POLL_MS));
             } else {
                 drop(guard);
             }
@@ -337,8 +313,7 @@ impl ParRun {
                     return;
                 }
                 let mut made = false;
-                let st =
-                    unsafe { sift_par_host_try(self.err_buf, || made = feed_fn(self.ctx, pub_n)) };
+                let st = unsafe { sift_par_host_try(self.err_buf, || made = feed_fn(self.ctx, pub_n)) };
                 if self.record_leader_err(st) {
                     return;
                 }
@@ -490,21 +465,12 @@ impl ParRun {
         n as u32
     }
     fn overflowed(&self) -> bool {
-        self.worker_error
-            .get()
-            .is_some_and(|err| err.code == SIFT_ERR_WORK_MEM)
-            && self.ops.overflow_drain.is_some()
+        self.worker_error.get().is_some_and(|err| err.code == SIFT_ERR_WORK_MEM) && self.ops.overflow_drain.is_some()
     }
 }
 #[inline]
 const fn zero_shm_err() -> CShmErr {
-    CShmErr {
-        code: 0,
-        arg0: 0,
-        arg1: 0,
-        hint: ptr::null(),
-        msg: [0u8; 96],
-    }
+    CShmErr { code: 0, arg0: 0, arg1: 0, hint: ptr::null(), msg: [0u8; 96] }
 }
 unsafe extern "C" fn tramp_phase1(worker: c_int, arg: *mut c_void) {
     let r = unsafe { &*(arg as *const ParRun) };
@@ -580,16 +546,7 @@ pub struct SiftRsParRunArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_par_run(
-    SiftRsParRunArgs {
-        cfg,
-        ops,
-        ctx,
-        arenas,
-        out_ok,
-        out_rethrow_worker,
-        out_worker_err,
-        err,
-    }: SiftRsParRunArgs,
+    SiftRsParRunArgs { cfg, ops, ctx, arenas, out_ok, out_rethrow_worker, out_worker_err, err }: SiftRsParRunArgs,
 ) -> SiftStatus {
     unsafe {
         let (cfg_ref, ops_val) = (&*cfg, *ops);

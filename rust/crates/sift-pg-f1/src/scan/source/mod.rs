@@ -1,7 +1,5 @@
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, cseg_zone_try, sift_r3_mcxt_reset};
-use crate::common::{
-    alloc_in_typed, alloc_zero_in_typed, palloc0_typed, pg_alloc_aligned, pg_free, pg_realloc,
-};
+use crate::common::{alloc_in_typed, alloc_zero_in_typed, palloc0_typed, pg_alloc_aligned, pg_free, pg_realloc};
 use crate::consts::SIFT_COLZ_OVERFLOW;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::misc_state::SiftKeyRangeC;
@@ -14,12 +12,11 @@ use crate::scan::prune::{sift_rs_scan_keep_cached, sift_rs_scan_prune_segment};
 use crate::scan::unit::{col_nwords, col_super_take_impl, segments_current_impl, unit_clean_impl};
 use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
-    COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META,
-    DIR_OFF_PARTIAL, SiftColCountersC, SiftColVisibilityC, bit_test, bits_count, bits_to_idx,
-    check_access_try, chunk_mcxt, close_pg_try, cpu_active, cseg_dict_search_try, cseg_live_try,
-    cseg_unit_sb, host_fail, jitter, load_memory_pg_try, load_stored_pg_try, open_pg_try,
-    open_table_pg_try, result_to_status, sb_pages, set_ones, sr_ahead_attach, status_out,
-    test_no_roots,
+    COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
+    SiftColCountersC, SiftColVisibilityC, bit_test, bits_count, bits_to_idx, check_access_try, chunk_mcxt,
+    close_pg_try, cpu_active, cseg_dict_search_try, cseg_live_try, cseg_unit_sb, host_fail, jitter, load_memory_pg_try,
+    load_stored_pg_try, open_pg_try, open_table_pg_try, result_to_status, sb_pages, set_ones, sr_ahead_attach,
+    status_out, test_no_roots,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -70,13 +67,7 @@ pub(crate) unsafe fn scan_add_mem_impl(
         }
         let seq = &raw mut (*src).memseq;
         *seq += 1;
-        *(*mem_ptr).add(nmem as usize) = ColMemC {
-            b,
-            id: *seq,
-            lane,
-            xstamp,
-            roots,
-        };
+        *(*mem_ptr).add(nmem as usize) = ColMemC { b, id: *seq, lane, xstamp, roots };
         (*src).nmem = nmem + 1;
         Ok(())
     }
@@ -199,16 +190,10 @@ unsafe fn next_ahead_unit(c: *const ColCursorC, u: u32) -> u32 {
         let nsb = seg_nsb(&*(*c).seg);
         let sbdir = (*(*c).seg).sbdir;
         let kept: *const u64 = (*(*c).src).ahead_kept;
-        (u..nsb)
-            .find(|&x| bit_test(kept, (*sbdir.add(x as usize)).id))
-            .unwrap_or(nsb)
+        (u..nsb).find(|&x| bit_test(kept, (*sbdir.add(x as usize)).id)).unwrap_or(nsb)
     }
 }
-pub unsafe extern "C" fn sift_rs_cursor_ahead(
-    arg: *mut c_void,
-    off: *mut u64,
-    len: *mut u64,
-) -> bool {
+pub unsafe extern "C" fn sift_rs_cursor_ahead(arg: *mut c_void, off: *mut u64, len: *mut u64) -> bool {
     unsafe {
         let c = arg as *mut ColCursorC;
         let seg = (*c).seg;
@@ -274,8 +259,7 @@ unsafe fn best_at_end(src: *mut crate::abi::src::SiftColSourceC) -> Result<bool,
             let (mut first, mut last) = (SiftCZoneC::default(), SiftCZoneC::default());
             host_result!(cseg_zone_try(seg, bcol, 0, &mut first))?;
             host_result!(cseg_zone_try(seg, bcol, nsb - 1, &mut last))?;
-            votes += i32::from(zone_better(bound, &last, &first))
-                - i32::from(zone_better(bound, &first, &last));
+            votes += i32::from(zone_better(bound, &last, &first)) - i32::from(zone_better(bound, &first, &last));
         }
         Ok(votes > 0)
     }
@@ -294,24 +278,13 @@ unsafe fn bound_excludes(
         let bcol: c_int = (*src).bound_col;
         let mut z = SiftCZoneC::default();
         host_result!(cseg_zone_try((*c).seg, bcol, u, &mut z))?;
-        if (z.flags & SIFT_COLZ_OVERFLOW) != 0
-            || z.nnull >= z.nvals
-            || (b.nulls_first && z.nnull > 0)
-        {
+        if (z.flags & SIFT_COLZ_OVERFLOW) != 0 || z.nnull >= z.nvals || (b.nulls_first && z.nnull > 0) {
             return Ok(false);
         }
         if b.ties {
-            Ok(if b.desc {
-                z.max < b.value
-            } else {
-                z.min > b.value
-            })
+            Ok(if b.desc { z.max < b.value } else { z.min > b.value })
         } else {
-            Ok(if b.desc {
-                z.max <= b.value
-            } else {
-                z.min >= b.value
-            })
+            Ok(if b.desc { z.max <= b.value } else { z.min >= b.value })
         }
     }
 }
@@ -327,20 +300,12 @@ unsafe fn cursor_fwd(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCurso
             if (kept & 1) != 0 {
                 break;
             }
-            let step = if kept != 0 {
-                kept.trailing_zeros()
-            } else {
-                64 - b
-            };
+            let step = if kept != 0 { kept.trailing_zeros() } else { 64 - b };
             let run = step.min((*c).end - (*c).cur);
             if count_em {
                 let cnt = &raw mut (*src).cnt;
                 (*cnt).units_pruned += run as u64;
-                let mask = if run == 64 {
-                    u64::MAX
-                } else {
-                    (1u64 << run) - 1
-                };
+                let mask = if run == 64 { u64::MAX } else { (1u64 << run) - 1 };
                 (*cnt).units_set += ((*(*c).setcut.add(w) >> b) & mask).count_ones() as u64;
             }
             (*c).cur += run;
@@ -386,17 +351,9 @@ unsafe fn cursor_step(src: *const crate::abi::src::SiftColSourceC, c: *mut ColCu
 unsafe fn walk_rank(src: *const crate::abi::src::SiftColSourceC, sb: u32) -> u32 {
     unsafe { if (*src).back { u32::MAX - 1 - sb } else { sb } }
 }
-unsafe fn cursor_head(
-    src: *mut crate::abi::src::SiftColSourceC,
-    c: *mut ColCursorC,
-    rank: &mut u32,
-) -> bool {
+unsafe fn cursor_head(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCursorC, rank: &mut u32) -> bool {
     unsafe {
-        let ok = if (*src).back {
-            cursor_prev(src, c)
-        } else {
-            cursor_fwd(src, c)
-        };
+        let ok = if (*src).back { cursor_prev(src, c) } else { cursor_fwd(src, c) };
         if !ok {
             return false;
         }
@@ -428,10 +385,7 @@ unsafe fn cursor_heap_top(src: *mut crate::abi::src::SiftColSourceC) -> Result<(
         let nseg: c_int = (*src).nseg;
         let segs: *mut ColCursorC = (*src).seg;
         if (*chead_p).is_null() {
-            *chead_p = alloc_in_typed::<u64>(
-                chunk_mcxt((segs as *const u8).cast()),
-                nseg.max(1) as usize,
-            )?;
+            *chead_p = alloc_in_typed::<u64>(chunk_mcxt((segs as *const u8).cast()), nseg.max(1) as usize)?;
         }
         let chead = *chead_p;
         let nchead = &raw mut (*src).nchead;
@@ -460,19 +414,14 @@ unsafe fn cursor_heap_top(src: *mut crate::abi::src::SiftColSourceC) -> Result<(
                 *chead = *chead.add(*nchead as usize);
             }
             if *nchead > 0 {
-                heap_sift_down(
-                    crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize),
-                    0,
-                );
+                heap_sift_down(crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize), 0);
             }
         }
         *hstale = false;
         Ok(())
     }
 }
-unsafe fn cursor_best(
-    src: *mut crate::abi::src::SiftColSourceC,
-) -> Result<*mut ColCursorC, SiftError> {
+unsafe fn cursor_best(src: *mut crate::abi::src::SiftColSourceC) -> Result<*mut ColCursorC, SiftError> {
     unsafe {
         let segs: *mut ColCursorC = (*src).seg;
         loop {
@@ -495,10 +444,7 @@ unsafe fn cursor_best(
 unsafe fn cursor_next_kept(c: *const ColCursorC, u: u32) -> u32 {
     unsafe {
         if (*(*c).src).back {
-            return ((*c).cur..u)
-                .rev()
-                .find(|&x| bit_test((*c).keep, x))
-                .unwrap_or(u32::MAX);
+            return ((*c).cur..u).rev().find(|&x| bit_test((*c).keep, x)).unwrap_or(u32::MAX);
         }
         let start = u + 1;
         if let Some(found) = (start..(*c).end).find(|&x| bit_test((*c).keep, x)) {

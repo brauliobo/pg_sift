@@ -1,14 +1,10 @@
 use sift_table_f1::cost::{
-    MAX_HEAP_TUPLES_PER_PAGE, add_col_price, bitmap_price, index_price, seq_cost_add,
-    window_distinct,
+    MAX_HEAP_TUPLES_PER_PAGE, add_col_price, bitmap_price, index_price, seq_cost_add, window_distinct,
 };
 
 #[test]
 fn table_cost_model_invariants() {
-    assert_eq!(
-        window_distinct(10.0, 1000.0, false),
-        MAX_HEAP_TUPLES_PER_PAGE as f64
-    );
+    assert_eq!(window_distinct(10.0, 1000.0, false), MAX_HEAP_TUPLES_PER_PAGE as f64);
     assert_eq!(window_distinct(0.5, 1000.0, true), 1.0);
     assert!(window_distinct(-0.5, 1000.0, true) > 1.0);
 

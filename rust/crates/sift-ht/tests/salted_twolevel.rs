@@ -42,10 +42,7 @@ fn salted_scalar_vs_auto_simd_bit_identical_parity() -> Result<(), SiftError> {
             let h = hash_bytes(&k.to_le_bytes());
             let _ = ht.remove(h, k);
         }
-        let mut entries: Vec<(u64, i64)> = ht
-            .iter()
-            .map(|(_, s)| (s.key.words[0], s.agg.i64_at(1)))
-            .collect();
+        let mut entries: Vec<(u64, i64)> = ht.iter().map(|(_, s)| (s.key.words[0], s.agg.i64_at(1))).collect();
         entries.sort_unstable();
         Ok((entries, hashes))
     };

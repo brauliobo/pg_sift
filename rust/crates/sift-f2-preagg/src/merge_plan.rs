@@ -83,8 +83,7 @@ pub const fn eval_merge_run_rewrite(
     route_changed: bool,
 ) -> Option<MergeRunRewritePlan> {
     let is_subrange = rel_off != 0 || span != range_len;
-    let needs_dv_strip =
-        rec_src_dv_gen != 0 || rec_src_ndead != 0 || (rec_flags & SIFT_DERIVED_BATCH_CD) != 0;
+    let needs_dv_strip = rec_src_dv_gen != 0 || rec_src_ndead != 0 || (rec_flags & SIFT_DERIVED_BATCH_CD) != 0;
     let is_gran_payload = (rec_flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0;
     let can_slice = !is_gran_payload
         && payload_id != 0
@@ -96,24 +95,13 @@ pub const fn eval_merge_run_rewrite(
         && out_gran >= phys_off
         && ((out_gran - phys_off) as u64) + (rec_part_ngranules as u64) <= (total_ng as u64);
     let slice_oob = rec_is_slice
-        && (out_gran < phys_off
-            || ((out_gran - phys_off) as u64) + (rec_part_ngranules as u64) > (total_ng as u64));
-    let needs_rewrite = needs_remap
-        || needs_dv_strip
-        || (is_subrange && !can_slice)
-        || needs_corr
-        || route_changed
-        || slice_oob;
+        && (out_gran < phys_off || ((out_gran - phys_off) as u64) + (rec_part_ngranules as u64) > (total_ng as u64));
+    let needs_rewrite =
+        needs_remap || needs_dv_strip || (is_subrange && !can_slice) || needs_corr || route_changed || slice_oob;
     if needs_rewrite && is_gran_payload {
         return None;
     }
-    Some(MergeRunRewritePlan {
-        is_subrange,
-        needs_dv_strip,
-        can_slice,
-        slice_oob,
-        needs_rewrite,
-    })
+    Some(MergeRunRewritePlan { is_subrange, needs_dv_strip, can_slice, slice_oob, needs_rewrite })
 }
 
 /// Validates that planned relink runs partition `[0, ng)` contiguously without gaps
@@ -141,12 +129,7 @@ pub fn validate_col_lineage_granules(
     spec_att_bloom: u64,
 ) -> Option<u32> {
     let ng = src_idxs.len();
-    if ng == 0
-        || spec_att_bloom == 0
-        || src_grans.len() != ng
-        || flags.len() != ng
-        || gran_att_bloom.len() != ng
-    {
+    if ng == 0 || spec_att_bloom == 0 || src_grans.len() != ng || flags.len() != ng || gran_att_bloom.len() != ng {
         return None;
     }
     let si = src_idxs[0];
@@ -184,10 +167,7 @@ pub fn compose_dict_remap(inner: &[u32], outer: &[u32]) -> Option<Vec<u32>> {
 
 /// Binary searches a lexicographically sorted slice of dictionary byte strings.
 pub fn dict_bsearch_bytes(entries: &[&[u8]], needle: &[u8]) -> Option<u32> {
-    entries
-        .binary_search_by(|e| e.cmp(&needle))
-        .ok()
-        .map(|i| i as u32)
+    entries.binary_search_by(|e| e.cmp(&needle)).ok().map(|i| i as u32)
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -229,12 +209,7 @@ pub fn kway_merge_dict_order(sources: &[Vec<&[u8]>], max_dict: usize) -> Option<
     for (p, src) in sources.iter().enumerate() {
         bases.push(base);
         if let Some(&first) = src.first() {
-            heap.push(Reverse(MergeDictItem {
-                bytes: first,
-                part_idx: p,
-                code: 0,
-                flat_idx: base,
-            }));
+            heap.push(Reverse(MergeDictItem { bytes: first, part_idx: p, code: 0, flat_idx: base }));
         }
         base += src.len();
     }
@@ -284,10 +259,7 @@ pub fn range_clean_in_plan(dirty_bits: Option<&[u64]>, start: u32, end: u32) -> 
     };
     for g in start..end {
         let wi = (g / 64) as usize;
-        if words
-            .get(wi)
-            .is_some_and(|&w| (w & (1u64 << (g % 64))) != 0)
-        {
+        if words.get(wi).is_some_and(|&w| (w & (1u64 << (g % 64))) != 0) {
             return false;
         }
     }
@@ -296,19 +268,11 @@ pub fn range_clean_in_plan(dirty_bits: Option<&[u64]>, start: u32, end: u32) -> 
 
 /// Computes the updated link flags for a carried slice (`emit_carried_slice` in `build_index.c`).
 #[inline]
-pub const fn compute_carried_slice_flags(
-    record_flags: u32,
-    kept_flags: u32,
-    kept_src_dv_gen: u64,
-) -> u32 {
+pub const fn compute_carried_slice_flags(record_flags: u32, kept_flags: u32, kept_src_dv_gen: u64) -> u32 {
     let carry_unsettled = (record_flags & SIFT_DERIVED_UNSETTLED_DV) != 0
         && (kept_src_dv_gen == 0 || (kept_flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
     (kept_flags & !SIFT_DERIVED_UNSETTLED_DV)
-        | if carry_unsettled {
-            SIFT_DERIVED_UNSETTLED_DV
-        } else {
-            0
-        }
+        | if carry_unsettled { SIFT_DERIVED_UNSETTLED_DV } else { 0 }
         | SIFT_DERIVED_BATCH_DV
 }
 
@@ -363,19 +327,11 @@ pub const fn compute_write_cube_plan(
 ) -> WriteCubePlan {
     let by_granule = granularity == SIFT_PREAGG_GRANULE;
     let granule_links = link_mode == SIFT_DERIVED_GRANULE_LINKS;
-    let has_partials = !by_granule
-        && sec_tag == SEC_PREAGG
-        && partials_tag == SEC_PREAGG_ROLLUP
-        && has_partials_data;
+    let has_partials = !by_granule && sec_tag == SEC_PREAGG && partials_tag == SEC_PREAGG_ROLLUP && has_partials_data;
     let batch_dv = by_granule
         || sec_tag == SEC_DERIVED_LIST
-        || (granule_links
-            && (has_partials || record_granule > 0 || ng < desc_ngranules || ng == 1));
-    let out_ngranules = if !by_granule && sec_tag == SEC_PREAGG && !granule_links {
-        1
-    } else {
-        ng
-    };
+        || (granule_links && (has_partials || record_granule > 0 || ng < desc_ngranules || ng == 1));
+    let out_ngranules = if !by_granule && sec_tag == SEC_PREAGG && !granule_links { 1 } else { ng };
     if !has_sec_data {
         return WriteCubePlan {
             batch_dv,
@@ -390,16 +346,11 @@ pub const fn compute_write_cube_plan(
     if batch_dv {
         extra_flags |= SIFT_DERIVED_BATCH_DV;
     }
-    if has_partials_data
-        && !by_granule
-        && (partials_tag == SEC_PREAGG_ROLLUP || partials_tag == SEC_LOOKUP_DEPS)
-    {
+    if has_partials_data && !by_granule && (partials_tag == SEC_PREAGG_ROLLUP || partials_tag == SEC_LOOKUP_DEPS) {
         extra_flags |= SIFT_DERIVED_PART_PARTIALS;
     }
-    let base_dict_ref = has_dict_leaves
-        && !has_local_dicts
-        && !has_remap
-        && (sec_tag == SEC_DERIVED_LIST || by_granule);
+    let base_dict_ref =
+        has_dict_leaves && !has_local_dicts && !has_remap && (sec_tag == SEC_DERIVED_LIST || by_granule);
     if base_dict_ref {
         extra_flags |= SIFT_DERIVED_BASE_DICT_REF;
     }
@@ -410,14 +361,7 @@ pub const fn compute_write_cube_plan(
             || (record_granule == 0
                 && (eff_flags & SIFT_DERIVED_HAS_WHERE_EXC) == 0
                 && (has_lookup || (eff_flags & SIFT_DERIVED_BASE_DICT_REF) == 0)));
-    WriteCubePlan {
-        batch_dv,
-        out_ngranules,
-        extra_flags,
-        base_dict_ref,
-        need_dict_sec,
-        need_dv_sec,
-    }
+    WriteCubePlan { batch_dv, out_ngranules, extra_flags, base_dict_ref, need_dict_sec, need_dv_sec }
 }
 
 /// Summary of one range passed to `sift_preagg_write_ranges`.
@@ -438,12 +382,7 @@ pub struct WriteRangesPlan {
 }
 
 /// Computes the aggregate merge/write decision for `sift_preagg_write_ranges`.
-pub fn plan_write_ranges(
-    granularity: u8,
-    link_mode: u8,
-    part_ngranules: u32,
-    ranges: &[RangeMeta],
-) -> WriteRangesPlan {
+pub fn plan_write_ranges(granularity: u8, link_mode: u8, part_ngranules: u32, ranges: &[RangeMeta]) -> WriteRangesPlan {
     let by_granule = granularity == SIFT_PREAGG_GRANULE;
     let gran_links = link_mode == SIFT_DERIVED_GRANULE_LINKS;
     let mut whole_flags = 0u32;
@@ -455,11 +394,7 @@ pub fn plan_write_ranges(
     let part_partials = !by_granule && (whole_flags & SIFT_DERIVED_PART_PARTIALS) != 0;
     let should_merge = complete && (by_granule || (whole_flags & SIFT_DERIVED_HAS_WHERE_EXC) == 0);
     WriteRangesPlan {
-        whole_ngranules: if by_granule || gran_links {
-            part_ngranules
-        } else {
-            1
-        },
+        whole_ngranules: if by_granule || gran_links { part_ngranules } else { 1 },
         whole_flags,
         complete,
         part_partials,
@@ -471,11 +406,7 @@ pub fn plan_write_ranges(
 pub fn filter_selected_rows(selected: Option<&[bool]>, diff_rows: &[u16]) -> Vec<u16> {
     match selected {
         None => diff_rows.to_vec(),
-        Some(sel) => diff_rows
-            .iter()
-            .copied()
-            .filter(|&r| sel.get(usize::from(r)).copied().unwrap_or(false))
-            .collect(),
+        Some(sel) => diff_rows.iter().copied().filter(|&r| sel.get(usize::from(r)).copied().unwrap_or(false)).collect(),
     }
 }
 
@@ -562,11 +493,7 @@ pub fn plan_carried_run_coalesce(
         let mut end = i + 1;
         let end_lim = runs.len().min(start + COALESCE_MAX_GROUP_RUNS);
         for &nxt in &runs[end..end_lim] {
-            if !nxt.eligible
-                || nxt.span == 0
-                || nxt.est_bytes >= max_run_bytes
-                || nxt.base_dict_ref != base_dict_ref
-            {
+            if !nxt.eligible || nxt.span == 0 || nxt.est_bytes >= max_run_bytes || nxt.base_dict_ref != base_dict_ref {
                 break;
             }
             let next_span = total_span.saturating_add(nxt.span);
@@ -579,13 +506,7 @@ pub fn plan_carried_run_coalesce(
             end += 1;
         }
         if end - start >= min_runs {
-            groups.push(CoalesceGroup {
-                start,
-                end,
-                total_span,
-                est_bytes,
-                base_dict_ref,
-            });
+            groups.push(CoalesceGroup { start, end, total_span, est_bytes, base_dict_ref });
             i = end;
         } else {
             i = start + 1;
@@ -631,13 +552,7 @@ pub const fn stage_high_water_bytes(budget_cap: u64) -> u64 {
 
 /// Returns true iff deferred staging should compress and seal unsealed granules `[sealed, ng)`.
 #[inline]
-pub const fn should_seal_unsealed(
-    stage_alg: u8,
-    ng: u32,
-    sealed: u32,
-    unsealed_bytes: u64,
-    budget_cap: u64,
-) -> bool {
+pub const fn should_seal_unsealed(stage_alg: u8, ng: u32, sealed: u32, unsealed_bytes: u64, budget_cap: u64) -> bool {
     stage_alg != sift_abi::format::SIFT_CC_ALG_NONE
         && ng > sealed
         && unsealed_bytes > stage_high_water_bytes(budget_cap)
@@ -646,10 +561,6 @@ pub const fn should_seal_unsealed(
 /// Returns true iff `relink_granules` may coalesce small carried runs for this spec/build.
 /// Keeps `ncond_streams > 0` gated and allows `has_lookup` when `lookup_view` is available.
 #[inline]
-pub const fn carried_run_coalesce_allowed(
-    ncond_streams: usize,
-    has_lookup: bool,
-    has_lookup_view: bool,
-) -> bool {
+pub const fn carried_run_coalesce_allowed(ncond_streams: usize, has_lookup: bool, has_lookup_view: bool) -> bool {
     ncond_streams == 0 && (!has_lookup || has_lookup_view)
 }

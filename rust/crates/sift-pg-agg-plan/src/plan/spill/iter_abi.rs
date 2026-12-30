@@ -15,23 +15,14 @@ pub unsafe fn gspill_iter_begin_inner(
     unsafe {
         let s = &mut *sp;
         s.top.seal(&mut s.open_files, &mut s.bytes)?;
-        let mut stack = [SpillPartitionFrame {
-            set: ptr::null_mut(),
-            next: 0,
-        }; SIFT_SPILL_MAX_DEPTH + 1];
-        stack[0] = SpillPartitionFrame {
-            set: &mut *s.top,
-            next: 0,
-        };
+        let mut stack = [SpillPartitionFrame { set: ptr::null_mut(), next: 0 }; SIFT_SPILL_MAX_DEPTH + 1];
+        stack[0] = SpillPartitionFrame { set: &mut *s.top, next: 0 };
         let it = Box::new(RsGroupSpillIter {
             sp,
             owned_slot: ptr::null_mut(),
             budget,
             consume,
-            rec_c: CSiftRecBuf {
-                p: ptr::null_mut(),
-                cap: 0,
-            },
+            rec_c: CSiftRecBuf { p: ptr::null_mut(), cap: 0 },
             rec: Vec::new(),
             chunk: Vec::new(),
             stack,
@@ -42,18 +33,13 @@ pub unsafe fn gspill_iter_begin_inner(
         Ok(Box::into_raw(it).cast())
     }
 }
-pub unsafe fn gspill_iter_set_owned_inner(
-    it: *mut RsGroupSpillIter,
-    slot: *mut sift_abi::HostSlot,
-) {
+pub unsafe fn gspill_iter_set_owned_inner(it: *mut RsGroupSpillIter, slot: *mut sift_abi::HostSlot) {
     unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot = slot.cast() };
 }
 pub unsafe fn gspill_iter_drop_mem_inner(p: *mut RsGroupSpillIter) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
-pub unsafe fn gspill_iter_next_inner(
-    it: *mut RsGroupSpillIter,
-) -> Result<*const CSiftSaltedHT, SiftError> {
+pub unsafe fn gspill_iter_next_inner(it: *mut RsGroupSpillIter) -> Result<*const CSiftSaltedHT, SiftError> {
     unsafe {
         let iter = &mut *it;
         if iter.live {
@@ -66,11 +52,7 @@ pub unsafe fn gspill_iter_next_inner(
             if spill.run.is_some() {
                 let shape = &*spill.shape;
                 let is_dist = shape.ext_dist_off != SIFT_HT_NO_EXT;
-                let live = if is_dist {
-                    iter.sort_load_distinct()?
-                } else {
-                    iter.sort_load()?
-                };
+                let live = if is_dist { iter.sort_load_distinct()? } else { iter.sort_load()? };
                 iter.live = live;
                 if live {
                     out = &iter.ht;
@@ -86,11 +68,7 @@ pub unsafe fn gspill_iter_next_inner(
             let p = (iter.stack[at].next as usize..nparts)
                 .find(|&idx| {
                     let s = &*set_ptr;
-                    if s.per_part {
-                        !s.files[idx].is_null()
-                    } else {
-                        s.tail_fn[idx] >= 0
-                    }
+                    if s.per_part { !s.files[idx].is_null() } else { s.tail_fn[idx] >= 0 }
                 })
                 .unwrap_or(nparts);
             if p == nparts {

@@ -1,7 +1,6 @@
 use crate::consts::ARRAY_END;
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_pull_image_finish, sift_f2e_pg_pull_image_view,
-    sift_f2e_pg_pull_read_and_patch_images,
+    sift_f2e_pg_pull_image_finish, sift_f2e_pg_pull_image_view, sift_f2e_pg_pull_read_and_patch_images,
 };
 use crate::sink::slice::make_strview;
 use crate::source::predicate_sets::CSiftArrImg;
@@ -36,25 +35,11 @@ unsafe fn put_elems(
     valid: *mut u64,
 ) -> bool {
     unsafe {
-        let mut a = CSiftArrImg {
-            p: ptr::null(),
-            len: 0,
-            pos: 0,
-            idx: 0,
-            nitems: 0,
-            nullmap: ptr::null(),
-            kind: 0,
-        };
+        let mut a = CSiftArrImg { p: ptr::null(), len: 0, pos: 0, idx: 0, nitems: 0, nullmap: ptr::null(), kind: 0 };
         let (mut ep, mut elen, mut v) = (ptr::null(), 0u32, 0i64);
-        let _ = sift_arr_img_open(
-            ptr::from_mut(&mut a).cast(),
-            kind,
-            img.p.cast::<u8>(),
-            img.len,
-        );
+        let _ = sift_arr_img_open(ptr::from_mut(&mut a).cast(), kind, img.p.cast::<u8>(), img.len);
         let step = loop {
-            let st =
-                sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut v) as i32;
+            let st = sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut v) as i32;
             if st <= ARRAY_END {
                 break st;
             }
@@ -72,21 +57,11 @@ unsafe fn put_elems(
     }
 }
 unsafe fn load_pull_image_view(p: *mut c_void, g: c_int) -> CPullImageView {
-    let mut iv = CPullImageView {
-        n: 0,
-        leaf: -1,
-        image_kind: 0,
-        poison: ptr::null_mut(),
-    };
+    let mut iv = CPullImageView { n: 0, leaf: -1, image_kind: 0, poison: ptr::null_mut() };
     unsafe { sift_f2e_pg_pull_image_view(p, g, &mut iv) };
     iv
 }
-pub unsafe fn sift_f2_pull_image_elems(
-    p: *mut c_void,
-    g: c_int,
-    img: *const CSiftStrCell,
-    tag: *const u8,
-) {
+pub unsafe fn sift_f2_pull_image_elems(p: *mut c_void, g: c_int, img: *const CSiftStrCell, tag: *const u8) {
     unsafe {
         if p.is_null() {
             return;
@@ -105,32 +80,18 @@ pub unsafe fn sift_f2_pull_image_elems(
         if lengths.is_null() || offsets.is_null() || blocks.is_null() || doc_valid.is_null() {
             return;
         }
-        let (imgs, tags) = (
-            sift_pg_base::guard::opt_slice(img, n as usize),
-            sift_pg_base::guard::opt_slice(tag, n as usize),
-        );
+        let (imgs, tags) =
+            (sift_pg_base::guard::opt_slice(img, n as usize), sift_pg_base::guard::opt_slice(tag, n as usize));
         let mut total = 0u32;
         for r in 0..n as usize {
             *offsets.add(r) = total;
             if tags[r] == 0 && imgs[r].isnull {
                 continue;
             }
-            let mut a = CSiftArrImg {
-                p: ptr::null(),
-                len: 0,
-                pos: 0,
-                idx: 0,
-                nitems: 0,
-                nullmap: ptr::null(),
-                kind: 0,
-            };
+            let mut a =
+                CSiftArrImg { p: ptr::null(), len: 0, pos: 0, idx: 0, nitems: 0, nullmap: ptr::null(), kind: 0 };
             let opened = tags[r] == 0
-                && sift_arr_img_open(
-                    ptr::from_mut(&mut a).cast(),
-                    iv.image_kind,
-                    imgs[r].p.cast::<u8>(),
-                    imgs[r].len,
-                );
+                && sift_arr_img_open(ptr::from_mut(&mut a).cast(), iv.image_kind, imgs[r].p.cast::<u8>(), imgs[r].len);
             if !opened || a.nitems > u32::MAX - total {
                 bit_set(iv.poison, r as u32);
                 continue;
@@ -144,17 +105,12 @@ pub unsafe fn sift_f2_pull_image_elems(
             let idx = (b.saturating_mul(64)).min(n) as usize;
             *blocks.add(b as usize) = *offsets.add(idx);
         }
-        let elem_w = if text {
-            size_of::<CSiftStrView>()
-        } else {
-            size_of::<i64>()
-        };
+        let elem_w = if text { size_of::<CSiftStrView>() } else { size_of::<i64>() };
         let data_bytes = (total as usize).max(1) * elem_w + VEC_PAD;
         let valid_bytes = ((total as usize).div_ceil(64) + 1) * size_of::<u64>();
         let mut eb = sift_abi::SiftErrBuf::default();
         let data = sift_host_alloc_huge(ptr::null_mut(), data_bytes, 64, true, &mut eb);
-        let valid =
-            sift_host_alloc_huge(ptr::null_mut(), valid_bytes, 8, true, &mut eb).cast::<u64>();
+        let valid = sift_host_alloc_huge(ptr::null_mut(), valid_bytes, 8, true, &mut eb).cast::<u64>();
         if data.is_null() || valid.is_null() {
             return;
         }
@@ -162,22 +118,13 @@ pub unsafe fn sift_f2_pull_image_elems(
             let is_doc = ((*doc_valid.add(r >> 6)) >> (r & 63)) & 1 != 0;
             if is_doc {
                 let at = *offsets.add(r);
-                if !put_elems(
-                    img_cell,
-                    iv.image_kind,
-                    at,
-                    data.cast::<i64>(),
-                    data.cast::<CSiftStrView>(),
-                    valid,
-                ) {
+                if !put_elems(img_cell, iv.image_kind, at, data.cast::<i64>(), data.cast::<CSiftStrView>(), valid) {
                     bit_set(iv.poison, r as u32);
                 }
             }
         }
         let child_type = if text { SVEC_STRVIEW } else { SVEC_I64 };
-        sift_f2e_pg_pull_image_finish(
-            p, g, n, total, doc_valid, blocks, lengths, offsets, data, valid, child_type,
-        );
+        sift_f2e_pg_pull_image_finish(p, g, n, total, doc_valid, blocks, lengths, offsets, data, valid, child_type);
     }
 }
 pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) {
@@ -187,8 +134,7 @@ pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) {
         }
         let iv = load_pull_image_view(p, g);
         let nalloc = (iv.n as usize).max(1);
-        let img: *mut CSiftStrCell =
-            crate::common::host_alloc_typed(ptr::null_mut(), nalloc, 8, false);
+        let img: *mut CSiftStrCell = crate::common::host_alloc_typed(ptr::null_mut(), nalloc, 8, false);
         let tag: *mut u8 = crate::common::host_alloc_typed(ptr::null_mut(), nalloc, 1, false);
         if img.is_null() || tag.is_null() {
             return;

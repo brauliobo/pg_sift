@@ -25,15 +25,7 @@ pub struct CReleaseBatch {
 }
 impl Default for CReleaseBatch {
     fn default() -> Self {
-        Self {
-            ext: ptr::null_mut(),
-            used: 0,
-            count: 0,
-            blocks: 0,
-            head: 0,
-            tail: 0,
-            cls: 0,
-        }
+        Self { ext: ptr::null_mut(), used: 0, count: 0, blocks: 0, head: 0, tail: 0, cls: 0 }
     }
 }
 #[repr(C)]
@@ -140,29 +132,24 @@ impl Default for CSiftFsmSlabDir {
 pub type SiftF2BlockEmitFn =
     unsafe extern "C" fn(ctx: *mut c_void, kind: u32, generation: u64, start: u32, nblocks: u32);
 pub(crate) use crate::manifest::core_f2_wrap::{
-    sift_f2_pg_blk_new_try, sift_f2_pg_bridge_fence_try, sift_f2_pg_cur_subxid,
-    sift_f2_pg_f24_write_allowed, sift_f2_pg_format_version, sift_f2_pg_horizon_try,
-    sift_f2_pg_in_xact, sift_f2_pg_is_foreground, sift_f2_pg_log, sift_f2_pg_maint_request_try,
-    sift_f2_pg_meta_memo_inval, sift_f2_pg_newlog_write_try, sift_f2_pg_next_fxid,
-    sift_f2_pg_note_block0_x, sift_f2_pg_now_us, sift_f2_pg_orphan_hints_get,
-    sift_f2_pg_phase_visit, sift_f2_pg_point_try, sift_f2_pg_recovery,
-    sift_f2_pg_register_alloc_cbs, sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_is_derived,
-    sift_f2_pg_rel_is_index, sift_f2_pg_rel_is_new_file, sift_f2_pg_rel_locator,
-    sift_f2_pg_rel_name, sift_f2_pg_rel_nblocks_try, sift_f2_pg_run_cb_try,
-    sift_f2_pg_standby_blocks_tail, sift_f2_pg_standby_conflicts, sift_f2_pg_standby_replay_floor,
-    sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
-    sift_f2_pg_struct_epoch_advance, sift_f2_pg_struct_epoch_attach,
-    sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor,
-    sift_f2_pg_struct_reuse_log_try, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_unlock,
-    sift_f2_pg_sweep_walk_try, sift_f2_pg_swept_clean_op, sift_f2_pg_top_fxid,
-    sift_f2_pg_wal_conflict_try, sift_f2_pg_xact_touch, sift_f2_pg_xid_unassignable,
+    sift_f2_pg_blk_new_try, sift_f2_pg_bridge_fence_try, sift_f2_pg_cur_subxid, sift_f2_pg_f24_write_allowed,
+    sift_f2_pg_format_version, sift_f2_pg_horizon_try, sift_f2_pg_in_xact, sift_f2_pg_is_foreground, sift_f2_pg_log,
+    sift_f2_pg_maint_request_try, sift_f2_pg_meta_memo_inval, sift_f2_pg_newlog_write_try, sift_f2_pg_next_fxid,
+    sift_f2_pg_note_block0_x, sift_f2_pg_now_us, sift_f2_pg_orphan_hints_get, sift_f2_pg_phase_visit,
+    sift_f2_pg_point_try, sift_f2_pg_recovery, sift_f2_pg_register_alloc_cbs, sift_f2_pg_rel_can_sweep,
+    sift_f2_pg_rel_is_derived, sift_f2_pg_rel_is_index, sift_f2_pg_rel_is_new_file, sift_f2_pg_rel_locator,
+    sift_f2_pg_rel_name, sift_f2_pg_rel_nblocks_try, sift_f2_pg_run_cb_try, sift_f2_pg_standby_blocks_tail,
+    sift_f2_pg_standby_conflicts, sift_f2_pg_standby_replay_floor, sift_f2_pg_standby_safe_horizon_try,
+    sift_f2_pg_standby_streams, sift_f2_pg_struct_epoch_advance, sift_f2_pg_struct_epoch_attach,
+    sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor, sift_f2_pg_struct_reuse_log_try,
+    sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_unlock, sift_f2_pg_sweep_walk_try, sift_f2_pg_swept_clean_op,
+    sift_f2_pg_top_fxid, sift_f2_pg_wal_conflict_try, sift_f2_pg_xact_touch, sift_f2_pg_xid_unassignable,
     sift_f2_pg_xlog_abort, sift_f2_pg_xlog_release_except,
 };
 pub use crate::manifest::core_f2_wrap::{
-    sift_f2_pg_blk_read_try, sift_f2_pg_buf_blkno, sift_f2_pg_buf_page,
-    sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_lock_try, sift_f2_pg_col_meta_read_try,
-    sift_f2_pg_page_expect_try, sift_f2_pg_rel_needs_wal, sift_f2_pg_xlog_finish_try,
-    sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
+    sift_f2_pg_blk_read_try, sift_f2_pg_buf_blkno, sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release,
+    sift_f2_pg_col_meta_lock_try, sift_f2_pg_col_meta_read_try, sift_f2_pg_page_expect_try, sift_f2_pg_rel_needs_wal,
+    sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
 };
 #[derive(Debug)]
 pub struct PgBuf {
@@ -288,19 +275,14 @@ pub fn wait_standby_tail_clear() -> Result<bool, SiftError> {
     Ok(false)
 }
 #[inline]
-pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(
-    rel: *mut sift_abi::HostRel,
-    f: F,
-) -> T {
+pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(rel: *mut sift_abi::HostRel, f: F) -> T {
     let mut out = T::default();
     let f_cell = core::cell::Cell::new(Some(f));
     let out_ref = &mut out;
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
-                let func = f_cell
-                    .take()
-                    .ok_or_else(|| SiftError::invariant("pg_call_res invoked more than once"))?;
+                let func = f_cell.take().ok_or_else(|| SiftError::invariant("pg_call_res invoked more than once"))?;
                 *out_ref = func()?;
                 Ok(())
             })

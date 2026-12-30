@@ -5,8 +5,8 @@ use crate::leaf::sift_r3_rows_text_worst_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_colk;
 use crate::topn::rows::{
-    CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_COLW_32, bound_value, one_key,
-    rows_worst, sift_r3_rows_datum_f4_wide,
+    CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_COLW_32, bound_value, one_key, rows_worst,
+    sift_r3_rows_datum_f4_wide,
 };
 use crate::views::{DictView, SelView, VecView};
 use core::ptr;
@@ -16,17 +16,10 @@ fn dict_search(d: DictView<'_>, p: &[u8], len: u32, strict: bool) -> u32 {
     let needle = &p[..len as usize];
     sift_host::sort::partition_point_usize(0, d.n() as usize, |mid| {
         let entry = d.entry(mid);
-        if strict {
-            entry <= needle
-        } else {
-            entry < needle
-        }
+        if strict { entry <= needle } else { entry < needle }
     }) as u32
 }
-pub unsafe fn code_range(
-    r: &CSiftAggRows,
-    k0: &VecView<'_>,
-) -> Result<(u32, u32), sift_host::SiftError> {
+pub unsafe fn code_range(r: &CSiftAggRows, k0: &VecView<'_>) -> Result<(u32, u32), sift_host::SiftError> {
     let (mut worst, mut worst_null) = (0u64, false);
     unsafe {
         if !rows_worst(r, 0, &mut worst, &mut worst_null) || worst_null {
@@ -39,10 +32,7 @@ pub unsafe fn code_range(
         };
         let single = one_key(&*r.spec);
         Ok(if r.desc {
-            (
-                dict_search(d, opt_slice(p, len as usize), len, single),
-                u32::MAX,
-            )
+            (dict_search(d, opt_slice(p, len as usize), len, single), u32::MAX)
         } else {
             let hi = dict_search(d, opt_slice(p, len as usize), len, !single);
             if hi == 0 { (1, 0) } else { (0, hi - 1) }
@@ -132,35 +122,17 @@ pub unsafe fn simd_filter_key0(
         };
         let ak = aggk();
         if k0.r#type == SVEC_I32 {
-            let c = if typid == INT2OID {
-                i32::from(worst as i16)
-            } else {
-                worst as i32
-            };
+            let c = if typid == INT2OID { i32::from(worst as i16) } else { worst as i32 };
             (ak.cmp_i32)(keep.as_mut_ptr(), k0.data.cast(), bs.n_raw, op as u32, c);
         } else if k0.r#type == SVEC_I64 {
-            (ak.cmp_i64)(
-                keep.as_mut_ptr(),
-                k0.data.cast(),
-                bs.n_raw,
-                op as u32,
-                bound_value(typid, worst),
-            );
+            (ak.cmp_i64)(keep.as_mut_ptr(), k0.data.cast(), bs.n_raw, op as u32, bound_value(typid, worst));
         } else {
-            let c = if typid == FLOAT4OID {
-                sift_r3_rows_datum_f4_wide(worst)
-            } else {
-                f64::from_bits(worst)
-            };
+            let c = if typid == FLOAT4OID { sift_r3_rows_datum_f4_wide(worst) } else { f64::from_bits(worst) };
             (ak.cmp_f64)(keep.as_mut_ptr(), k0.data.cast(), bs.n_raw, op as u32, c);
         }
         for w in 0..words {
             let valid_w = k0_valid.map_or(u64::MAX, |vs| vs[w]);
-            let km = if nf {
-                (keep[w] & valid_w) | !valid_w
-            } else {
-                keep[w] & valid_w
-            };
+            let km = if nf { (keep[w] & valid_w) | !valid_w } else { keep[w] & valid_w };
             let dropped = mask[w] & !km;
             if dropped != 0 {
                 r.simd_pruned += u64::from(dropped.count_ones());

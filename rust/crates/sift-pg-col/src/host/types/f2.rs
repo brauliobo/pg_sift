@@ -77,7 +77,10 @@ pub struct SiftPreaggDecl {
 sift_pg_base::from_zeros!(SiftPreaggDecl);
 
 #[cfg(feature = "host-pg")]
-pub use sift_col_api::types_f2_wire_types::{CAuxBudget, CBlockReq, CCcPolicy, CCopySlice, CDictsEntry, CJournalIdentity, CPairBtreeCand, CPartColIdentity, CTidIndexEntry, SIFT_PREAGG_MAX_RLEAVES};
+pub use sift_col_api::types_f2_wire_types::{
+    CAuxBudget, CBlockReq, CCcPolicy, CCopySlice, CDictsEntry, CJournalIdentity, CPairBtreeCand, CPartColIdentity,
+    CTidIndexEntry, SIFT_PREAGG_MAX_RLEAVES,
+};
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftDynConfig` in `src/col/shred/ffi.h`.
@@ -141,9 +144,6 @@ pub struct CSiftShredSpec {
     pub fingerprint: u64,
     pub root: *mut CSiftShredNode,
 }
-
-
-
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftSecInput` (48 bytes).
@@ -388,11 +388,7 @@ impl SiftMStatsBuilder {
         ss_add(a, h, repeat);
     }
 
-    pub fn ensure_joint_slot(
-        &mut self,
-        mut col_a: usize,
-        mut col_b: usize,
-    ) -> Option<(usize, bool)> {
+    pub fn ensure_joint_slot(&mut self, mut col_a: usize, mut col_b: usize) -> Option<(usize, bool)> {
         if col_a == col_b || col_a >= usize::from(self.ncols) || col_b >= usize::from(self.ncols) {
             return None;
         }
@@ -425,9 +421,6 @@ impl SiftMStatsBuilder {
     }
 }
 
-
-
-
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 pub const SIFT_CFSTAT_COUNT: usize = 9;
@@ -442,7 +435,6 @@ pub type CGranuleWideVisitFn = unsafe extern "C" fn(
     arg: *mut c_void,
 ) -> bool;
 
-
 /// C-ABI mirror of `SiftShredGroupDef` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -455,7 +447,6 @@ pub struct CSiftShredGroupDef {
     pub nchildren: c_int,
     pub children: *mut c_int,
 }
-
 
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -495,26 +486,20 @@ pub struct CGranuleSummaryState {
 #[derive(Copy, Clone, Debug)]
 pub struct CPartAdmission {
     pub started: i64,
-    pub before_write:
-        Option<unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *mut c_void) -> bool>,
+    pub before_write: Option<unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *mut c_void) -> bool>,
     pub arg: *mut c_void,
 }
 
 #[cfg(feature = "host-pg")]
 impl Default for CPartAdmission {
     fn default() -> Self {
-        Self {
-            started: 0,
-            before_write: None,
-            arg: core::ptr::null_mut(),
-        }
+        Self { started: 0, before_write: None, arg: core::ptr::null_mut() }
     }
 }
 
-
 pub use sift_sketches::mstats_sketch::{
-    MColAcc, MJointAcc, SIFT_MSTATS_NDV_REGS, SS_CAP, SS_HT_LEN, SS_HT_MASK, SiftMStatsNdv,
-    SsSlot, mix64, ndv_add_inline, ss_add, ss_bucket, ss_find_min, ss_ht_insert, ss_ht_remove,
+    MColAcc, MJointAcc, SIFT_MSTATS_NDV_REGS, SS_CAP, SS_HT_LEN, SS_HT_MASK, SiftMStatsNdv, SsSlot, mix64,
+    ndv_add_inline, ss_add, ss_bucket, ss_find_min, ss_ht_insert, ss_ht_remove,
 };
 
 #[cfg(feature = "host-pg")]

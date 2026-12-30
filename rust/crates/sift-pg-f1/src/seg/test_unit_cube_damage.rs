@@ -1,6 +1,4 @@
-use crate::col::pg_prim::{
-    sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_strinfo_init, sift_host_pg_mcxt_reset,
-};
+use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_strinfo_init, sift_host_pg_mcxt_reset};
 use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
@@ -9,9 +7,7 @@ use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::leaf::helpers::create_context;
 use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
-use crate::pagg::types::{
-    SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupC, sift_cpagg_cal_key_ok,
-};
+use crate::pagg::types::{SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupC, sift_cpagg_cal_key_ok};
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_unit_impl;
@@ -131,13 +127,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
                 if !spec.is_null() {
                     r.census_odd += census_odd_units(sc, spec, copy.as_ptr(), len, eblob, eff_elen);
                 }
-                if sift_cpagg_decode(
-                    sc,
-                    opt_slice(copy.as_ptr(), len as usize),
-                    len,
-                    cx,
-                    &raw mut h,
-                ) {
+                if sift_cpagg_decode(sc, opt_slice(copy.as_ptr(), len as usize), len, cx, &raw mut h) {
                     let hv = h;
                     r.accepted += 1;
                     if !cube_sound(&*(sc), &hv) {
@@ -224,16 +214,8 @@ fn chunk_sound(c: &SiftCChunkC) -> bool {
             }
             let mut seen = 0u64;
             for tag in 1..c.kind.len() {
-                let m = if c.kind[tag].is_null() {
-                    0
-                } else {
-                    opt_slice(c.kind[tag], words)[w]
-                };
-                let bad_null = if tag == usize::from(SIFT_COLTAG_JNULL) {
-                    (m & !nul) != 0
-                } else {
-                    (m & nul) != 0
-                };
+                let m = if c.kind[tag].is_null() { 0 } else { opt_slice(c.kind[tag], words)[w] };
+                let bad_null = if tag == usize::from(SIFT_COLTAG_JNULL) { (m & !nul) != 0 } else { (m & nul) != 0 };
                 if (m & (seen | ovf)) != 0 || bad_null || (w + 1 == words && (m & tail) != 0) {
                     return false;
                 }
@@ -252,10 +234,7 @@ struct UnitDmgState {
     sound: bool,
 }
 fn status_is_expected_refusal(st: SiftStatus) -> bool {
-    matches!(
-        st,
-        SiftStatus::ErrCorruptData | SiftStatus::ErrCorruptIndex | SiftStatus::ErrUnsupported
-    )
+    matches!(st, SiftStatus::ErrCorruptData | SiftStatus::ErrCorruptIndex | SiftStatus::ErrUnsupported)
 }
 fn chunk_read(d: &mut UnitDmgState, c: &SiftCChunkC) -> Result<(), SiftError> {
     unsafe {
@@ -437,22 +416,10 @@ pub unsafe fn sift_rs_test_col_damage_step(
         let cx = create_context(cur, c"damage", false)?;
         let mut t = [0i64; 7];
         sift_pg_base::guard::copy_opt(tally_io, t.as_mut_ptr(), 7);
-        let mut d = UnitDmgState {
-            section,
-            sc,
-            cx,
-            needed: 0,
-            flags: *flags_io,
-            sound: true,
-        };
+        let mut d = UnitDmgState { section, sc, cx, needed: 0, flags: *flags_io, sound: true };
         let res = (|| -> Result<(), SiftError> {
             if section == 2 {
-                let mut buf = StringInfoDataC {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    maxlen: 0,
-                    cursor: 0,
-                };
+                let mut buf = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
                 host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))?;
                 sift_cschema_serialize(sc, (&raw mut buf).cast());
                 let slice = crate::guard::opt_slice(buf.data.cast::<u8>(), buf.len.max(0) as usize);
@@ -474,12 +441,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
                         for col in 0..ncols {
                             let (off, clen_u) = (coff[col] as usize, clen[col] as usize);
                             if clen_u > 0 {
-                                damage_object(
-                                    &mut d,
-                                    &rslice[off..off + clen_u],
-                                    ptr::null(),
-                                    &mut t,
-                                );
+                                damage_object(&mut d, &rslice[off..off + clen_u], ptr::null(), &mut t);
                             }
                         }
                     }

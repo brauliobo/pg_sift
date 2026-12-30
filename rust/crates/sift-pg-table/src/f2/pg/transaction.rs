@@ -1,8 +1,6 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use core::ffi::c_char;
-use sift_abi::handles::{
-    ConditionVariable, SiftDirSnapshot, SiftMetaPageData, SiftMetaReads, SiftPageEdit, SiftXlog,
-};
+use sift_abi::handles::{ConditionVariable, SiftDirSnapshot, SiftMetaPageData, SiftMetaReads, SiftPageEdit, SiftXlog};
 use sift_pg_base::abi::consts::{PGC_S_OVERRIDE, PGC_SUSET};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
 
@@ -17,11 +15,7 @@ unsafe extern "C" {
     fn StartTransactionCommand();
     fn pgstat_count_heap_insert(rel: *mut sift_abi::HostRel, n: i64);
     fn pgstat_count_heap_delete(rel: *mut sift_abi::HostRel);
-    fn pgstat_count_heap_update(
-        rel: *mut sift_abi::HostRel,
-        hot_update: bool,
-        newpage_update: bool,
-    );
+    fn pgstat_count_heap_update(rel: *mut sift_abi::HostRel, hot_update: bool, newpage_update: bool);
     fn ConditionVariableSleep(cv: *mut ConditionVariable, wait_event_info: u32);
     fn PreventCommandIfReadOnly(cmdname: *const c_char);
     fn PreventCommandDuringRecovery(cmdname: *const c_char);
@@ -64,9 +58,7 @@ pub struct BufferPage {
 pub fn buffer_page(in_buffer: i32) -> Result<BufferPage, SiftError> {
     let mut output: BufferPage = Default::default();
     // SAFETY: `sift_table_pg_buffer_page` initializes `output.page` and `output.block`.
-    unsafe {
-        sift_table_pg_buffer_page(in_buffer, (&raw mut output.page).cast(), &mut output.block)
-    };
+    unsafe { sift_table_pg_buffer_page(in_buffer, (&raw mut output.page).cast(), &mut output.block) };
     Ok(output)
 }
 pg_call!(#[link_name = "sift_pg_rel_nblocks"] blocks(in_relation: *mut sift_abi::HostRel) -> u32 => sift_table_pg_blocks);

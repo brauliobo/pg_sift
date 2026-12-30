@@ -95,21 +95,13 @@ pub(crate) fn sift_host_f25_write_allowed() -> bool {
 pub(crate) fn sift_host_stat_add(kind: c_int, n: i64) {
     pg_call(|| sift_pdl_pg_stat_add(i64::from(kind), n));
 }
-pub(crate) unsafe fn sift_preagg_host_pending_rows(
-    o: *const c_void,
-    rows: *mut u16,
-    cap: u16,
-) -> u16 {
+pub(crate) unsafe fn sift_preagg_host_pending_rows(o: *const c_void, rows: *mut u16, cap: u16) -> u16 {
     pg_call_val(|| {
         let a = sift_pdl_pg_cdi_gran_remaps(o.cast_mut(), rows.cast(), u64::from(cap))?;
         Ok(a as u16)
     })
 }
-pub(crate) unsafe fn sift_preagg_host_unseen_rows(
-    o: *const c_void,
-    unseen: *mut u16,
-    cap: u16,
-) -> c_int {
+pub(crate) unsafe fn sift_preagg_host_unseen_rows(o: *const c_void, unseen: *mut u16, cap: u16) -> c_int {
     pg_call_val(|| {
         let a = sift_pdl_pg_vis_inserted(o.cast_mut(), unseen.cast(), u64::from(cap))?;
         Ok(a as i32)
@@ -131,8 +123,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_load_part(
         if plan.is_null() || att_bloom == 0 {
             return Ok(ptr::null_mut());
         }
-        let Some(pv) = (unsafe { crate::f2::preagg::views::PlanSnapshotView::from_ptr(plan) })
-        else {
+        let Some(pv) = (unsafe { crate::f2::preagg::views::PlanSnapshotView::from_ptr(plan) }) else {
             return Ok(ptr::null_mut());
         };
         let tails = pv.tails();
@@ -180,12 +171,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
     applied: crate::f2::preagg::contrib_cd::SiftPreaggCdDigestC,
 ) -> *mut c_void {
     pg_call_val(|| {
-        if applied.delta_cut == 0
-            || entry.is_null()
-            || tail.is_null()
-            || snap.is_null()
-            || att_bloom == 0
-        {
+        if applied.delta_cut == 0 || entry.is_null() || tail.is_null() || snap.is_null() || att_bloom == 0 {
             return Ok(ptr::null_mut());
         }
         let has_cd = unsafe { (*tail).has_col_delta };
@@ -290,20 +276,14 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
         if dead != ndead_total {
             sift_pdl_pg_seg_corrupt(
                 index.cast(),
-                c"The packed pre-aggregate deletion vector has an inconsistent row count."
-                    .as_ptr()
-                    .cast_mut()
-                    .cast(),
+                c"The packed pre-aggregate deletion vector has an inconsistent row count.".as_ptr().cast_mut().cast(),
                 pgen,
             )?;
         }
         Ok(dv)
     })
 }
-pub(crate) unsafe fn sift_host_preagg_serialize_dv(
-    dv: *const CDv,
-    len_out: *mut u32,
-) -> *mut c_char {
+pub(crate) unsafe fn sift_host_preagg_serialize_dv(dv: *const CDv, len_out: *mut u32) -> *mut c_char {
     pg_call_val(|| {
         let a = sift_pdl_pg_serialize_dv(dv.cast())?;
         unsafe { *len_out = a.1 as u32 };
@@ -343,8 +323,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_part_dv_deser(
             return Ok(ptr::null());
         }
         let dh = unsafe { &*hdr };
-        if dh.ngranules != ng || dh.part_gen != src_gen || dh.dv_gen == 0 || dh.dv_gen > src_dv_gen
-        {
+        if dh.ngranules != ng || dh.part_gen != src_gen || dh.dv_gen == 0 || dh.dv_gen > src_dv_gen {
             return Ok(ptr::null());
         }
         let h_dv_gen = dh.dv_gen;
@@ -407,11 +386,7 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
         }
         let bnd = derived_bound_rs(heap, index.cast(), base)?;
         unsafe { *binding_buf = bnd };
-        let leaf = if bnd.rel.is_null() {
-            -1
-        } else {
-            i32::from(unsafe { *bnd.leaf.add(att as usize) })
-        };
+        let leaf = if bnd.rel.is_null() { -1 } else { i32::from(unsafe { *bnd.leaf.add(att as usize) }) };
         if bnd.rel.is_null() || leaf < 0 {
             sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
             if base != heap {

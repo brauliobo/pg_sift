@@ -2,18 +2,17 @@ use crate::abi::handles::{sift_winx_create, sift_winx_free, sift_winx_stats, sif
 use crate::abi::host_shims::sift_agg_scaled_numeric;
 use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_VAR};
 use crate::abi::pg_leaves::{
-    DirectFunctionCall1Coll, DirectFunctionCall2Coll, c_try, ereport_err, exprType, int8_numeric,
-    int64_to_numeric, lappend, list_iter_ptr, list_len, list_nth_ptr, mcxt_alloc,
-    mcxt_alloc_zeroed, node_fields, node_tag, numeric_abs, numeric_div, numeric_int8,
-    numeric_is_inf, numeric_is_nan, numeric_lt, numeric_mul, numeric_round, numeric_scale,
+    DirectFunctionCall1Coll, DirectFunctionCall2Coll, c_try, ereport_err, exprType, int8_numeric, int64_to_numeric,
+    lappend, list_iter_ptr, list_len, list_nth_ptr, mcxt_alloc, mcxt_alloc_zeroed, node_fields, node_tag, numeric_abs,
+    numeric_div, numeric_int8, numeric_is_inf, numeric_is_nan, numeric_lt, numeric_mul, numeric_round, numeric_scale,
     numeric_sqrt, palloc, palloc0, pwt_pg_entry, u64_p,
 };
 use crate::abi::vec::{SVEC_F64, SVEC_NUM64, SVEC_NUM128};
 use crate::abi::win_topn::{CSiftWinShape, CSiftWinShapeFunc};
 use crate::c::sift_host_limit_get;
 use crate::host::{
-    sift_agg_input_add_var, sift_agg_numeric_from_words, sift_agg_numeric_nan,
-    sift_agg_vexpr_filter, sift_agg_vexpr_quals, sift_numavg_datum, sift_shape_winx,
+    sift_agg_input_add_var, sift_agg_numeric_from_words, sift_agg_numeric_nan, sift_agg_vexpr_filter,
+    sift_agg_vexpr_quals, sift_numavg_datum, sift_shape_winx,
 };
 use crate::pg::externs::{pfree, work_mem};
 use crate::shared::plan::expr_lower::CSiftAggInput;
@@ -22,18 +21,14 @@ use crate::vexpr::dkey::{sift_vexpr_ctx_free, sift_vexpr_ctx_new};
 use crate::win::datebin::{CSiftWinxFunc, CSiftWinxVal};
 use crate::win::func::win_pg_catalog_name;
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
-use crate::win::plan_exports::{
-    sift_rs_winx_arg_oid_ok, sift_rs_winx_kind_by_name, sift_rs_winx_value_oid_ok,
-};
+use crate::win::plan_exports::{sift_rs_winx_arg_oid_ok, sift_rs_winx_kind_by_name, sift_rs_winx_value_oid_ok};
 use crate::win::stream_abi::{CSiftWinStats, CWinI128};
 use crate::win::winx::{sift_winx_lead_fits, sift_winx_max_pending};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
-use sift_abi::pg::{
-    DATEOID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
+use sift_abi::pg::{DATEOID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -48,10 +43,7 @@ const SWX_STDDEV_POP: u32 = 14;
 const SWX_STDDEV_SAMP: u32 = 15;
 #[inline]
 fn winx_is_var(kind: u32) -> bool {
-    matches!(
-        kind,
-        SWX_VAR_POP | SWX_VAR_SAMP | SWX_STDDEV_POP | SWX_STDDEV_SAMP
-    )
+    matches!(kind, SWX_VAR_POP | SWX_VAR_SAMP | SWX_STDDEV_POP | SWX_STDDEV_SAMP)
 }
 #[inline]
 fn winx_is_stddev(kind: u32) -> bool {
@@ -80,11 +72,7 @@ pub unsafe fn sift_agg_winx_wanted(funcs: *const sift_abi::PgList, custom_frame:
                 };
                 let wff = node_fields(9, wf)?;
                 let args: *mut sift_abi::PgList = u64_p(wff[4]);
-                let a = if !args.is_null() {
-                    list_nth_ptr(args, 0)
-                } else {
-                    ptr::null_mut()
-                };
+                let a = if !args.is_null() { list_nth_ptr(args, 0) } else { ptr::null_mut() };
                 let has_num = !a.is_null() && c_try(|| exprType(a.cast()))? == NUMERICOID;
                 if wff[5] != 0 || has_num || winx_is_var(kind) {
                     want = true;
@@ -115,8 +103,7 @@ pub(crate) fn numeric_scaled(d: u64, scale: i32) -> Result<Option<i64>, SiftErro
             {
                 return None;
             }
-            let bound =
-                DirectFunctionCall1Coll(int8_numeric, 0, 1_000_000_000_000_000_000i64 as u64);
+            let bound = DirectFunctionCall1Coll(int8_numeric, 0, 1_000_000_000_000_000_000i64 as u64);
             let p10_num = DirectFunctionCall1Coll(int8_numeric, 0, p10 as u64);
             let scaled = DirectFunctionCall2Coll(numeric_mul, 0, d, p10_num);
             let abs_s = DirectFunctionCall1Coll(numeric_abs, 0, scaled);
@@ -213,14 +200,8 @@ unsafe fn cell_func_of(
         if nargs < 1 || nargs > max_args {
             return Ok(false);
         }
-        let Some(atype) = winx_bind_var_arg(
-            inp,
-            list_nth_ptr(args, 0).cast_const().cast(),
-            sift_rs_winx_value_oid_ok,
-            w,
-            f,
-            fs,
-        )?
+        let Some(atype) =
+            winx_bind_var_arg(inp, list_nth_ptr(args, 0).cast_const().cast(), sift_rs_winx_value_oid_ok, w, f, fs)?
         else {
             return Ok(false);
         };
@@ -236,11 +217,7 @@ unsafe fn cell_func_of(
             }
         }
         fs.offset = offset as u32;
-        if nargs < 3 {
-            Ok(true)
-        } else {
-            default_of(list_nth_ptr(args, 2).cast(), atype, fs.scale, fs)
-        }
+        if nargs < 3 { Ok(true) } else { default_of(list_nth_ptr(args, 2).cast(), atype, fs.scale, fs) }
     }
 }
 unsafe fn func_of(
@@ -281,21 +258,12 @@ unsafe fn func_of(
             if list_len(args) != 1 {
                 return Ok(false);
             }
-            if winx_bind_var_arg(
-                inp,
-                list_nth_ptr(args, 0).cast_const().cast(),
-                sift_rs_winx_arg_oid_ok,
-                w,
-                f,
-                fs,
-            )?
-            .is_none()
+            if winx_bind_var_arg(inp, list_nth_ptr(args, 0).cast_const().cast(), sift_rs_winx_arg_oid_ok, w, f, fs)?
+                .is_none()
             {
                 return Ok(false);
             }
-            if fs.arg_type == SVEC_NUM128
-                && (winx_is_var(kind) || kind == SWX_SUM || kind == SWX_AVG)
-            {
+            if fs.arg_type == SVEC_NUM128 && (winx_is_var(kind) || kind == SWX_SUM || kind == SWX_AVG) {
                 return Ok(false);
             }
             shape.arg_type = fs.arg_type;
@@ -348,8 +316,7 @@ pub unsafe fn sift_agg_winx_spec(
             }
             s.func = shape_vec.as_ptr();
             out.spec.max_pending = sift_winx_max_pending(&out.spec, (work_mem as u64) * 1024 / 4);
-            Ok(sift_shape_winx((&raw const s).cast()) == (SSV_OK as i32)
-                && sift_winx_lead_fits(&out.spec))
+            Ok(sift_shape_winx((&raw const s).cast()) == (SSV_OK as i32) && sift_winx_lead_fits(&out.spec))
         })
     }
 }
@@ -370,9 +337,7 @@ pub unsafe fn sift_agg_winx_filters(
                     let flist = c_try(|| lappend(ptr::null_mut(), filt.cast()))?;
                     let dst = out.byte_add(k * 41616);
                     k += 1;
-                    if !c_try(|| {
-                        sift_agg_vexpr_quals(cx, flist, rti, params.cast(), inp, dst.cast())
-                    })? {
+                    if !c_try(|| sift_agg_vexpr_quals(cx, flist, rti, params.cast(), inp, dst.cast()))? {
                         return Ok(false);
                     }
                 }
@@ -386,12 +351,8 @@ fn var_numeric(fs: &CSiftWinxFunc, v: &CSiftWinxVal) -> Result<u64, SiftError> {
         if v.var.num.w == [0; 4] {
             return c_try(|| int64_to_numeric(0) as usize as u64);
         }
-        let num_d =
-            c_try(|| sift_agg_numeric_from_words(v.var.num.w.as_ptr(), 4, false, 2 * fs.scale))?
-                as u64;
-        let den_d = c_try(|| {
-            sift_agg_numeric_from_words([v.var.den.lo, v.var.den.hi].as_ptr(), 2, false, 0)
-        })? as u64;
+        let num_d = c_try(|| sift_agg_numeric_from_words(v.var.num.w.as_ptr(), 4, false, 2 * fs.scale))? as u64;
+        let den_d = c_try(|| sift_agg_numeric_from_words([v.var.den.lo, v.var.den.hi].as_ptr(), 2, false, 0))? as u64;
         let quotient = c_try(|| DirectFunctionCall2Coll(numeric_div, 0, num_d, den_d))?;
         if !winx_is_stddev(fs.kind) {
             return Ok(quotient);
@@ -420,10 +381,7 @@ pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CS
                     if fs.arg_type == SVEC_F64 {
                         return Ok(val.f.to_bits());
                     }
-                    let w128 = CWinI128 {
-                        lo: val.w.lo,
-                        hi: val.w.hi,
-                    };
+                    let w128 = CWinI128 { lo: val.w.lo, hi: val.w.hi };
                     if *w.res_typid.add(fu) == NUMERICOID {
                         return c_try(|| sift_agg_scaled_numeric(w128, fs.scale));
                     }
@@ -441,10 +399,7 @@ pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CS
                         let mut avg = val.avg;
                         return c_try(|| sift_numavg_datum((&raw mut avg).cast()));
                     }
-                    let w128 = CWinI128 {
-                        lo: val.w.lo,
-                        hi: val.w.hi,
-                    };
+                    let w128 = CWinI128 { lo: val.w.lo, hi: val.w.hi };
                     let sn = c_try(|| sift_agg_scaled_numeric(w128, fs.scale))?;
                     let dn = c_try(|| int64_to_numeric(val.n as i64) as usize as u64)?;
                     c_try(|| DirectFunctionCall2Coll(numeric_div, 0, sn, dn))
@@ -461,25 +416,15 @@ pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CS
                         return Ok(val.f.to_bits());
                     }
                     if fs.arg_type == SVEC_NUM128 {
-                        let w128 = CWinI128 {
-                            lo: val.w.lo,
-                            hi: val.w.hi,
-                        };
+                        let w128 = CWinI128 { lo: val.w.lo, hi: val.w.hi };
                         return c_try(|| sift_agg_scaled_numeric(w128, fs.scale));
                     }
                     if numeric_arg {
-                        let w128 = CWinI128 {
-                            lo: val.i as u64,
-                            hi: if val.i < 0 { -1 } else { 0 },
-                        };
+                        let w128 = CWinI128 { lo: val.i as u64, hi: if val.i < 0 { -1 } else { 0 } };
                         return c_try(|| sift_agg_scaled_numeric(w128, fs.scale));
                     }
                     let at = *w.arg_typid.add(fu);
-                    Ok(if at == INT4OID || at == DATEOID {
-                        (val.i as i32 as u32) as u64
-                    } else {
-                        val.i as u64
-                    })
+                    Ok(if at == INT4OID || at == DATEOID { (val.i as i32 as u32) as u64 } else { val.i as u64 })
                 }
                 _ => Ok(val.i as u64),
             }
@@ -514,21 +459,11 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
             out_b.n = u32::from(fd.b.n);
             out_b.tag = fd.b.tag;
             out_b.mask = fd.b.mask;
-            let (np, no, nf) = (
-                s.n_part.max(0) as usize,
-                s.n_ord.max(0) as usize,
-                s.nfuncs.max(0) as usize,
-            );
-            for (dst, &sl) in opt_slice_mut(out_b.part, np)
-                .iter_mut()
-                .zip(opt_slice(fd.part_slot, np))
-            {
+            let (np, no, nf) = (s.n_part.max(0) as usize, s.n_ord.max(0) as usize, s.nfuncs.max(0) as usize);
+            for (dst, &sl) in opt_slice_mut(out_b.part, np).iter_mut().zip(opt_slice(fd.part_slot, np)) {
                 *dst = fd.b.col.add(sl as usize);
             }
-            for (dst, &sl) in opt_slice_mut(out_b.ord, no)
-                .iter_mut()
-                .zip(opt_slice(fd.ord_slot, no))
-            {
+            for (dst, &sl) in opt_slice_mut(out_b.ord, no).iter_mut().zip(opt_slice(fd.ord_slot, no)) {
                 *dst = fd.b.col.add(sl as usize);
             }
             let out_args = opt_slice_mut(out_b.arg, nf);
@@ -536,11 +471,7 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
             let funcs = opt_slice(s.func, nf);
             for f in 0..nf {
                 let aslot = arg_slots[f];
-                out_args[f] = if aslot >= 0 {
-                    fd.b.col.add(aslot as usize)
-                } else {
-                    ptr::null()
-                };
+                out_args[f] = if aslot >= 0 { fd.b.col.add(aslot as usize) } else { ptr::null() };
                 let fi = funcs[f].filter;
                 if fi >= 0 {
                     let fiu = fi as usize;
@@ -577,17 +508,9 @@ pub unsafe fn sift_agg_winx_open(
             let nf = w.spec.nfilters.max(1) as usize;
             (*fd_ptr).bits = mcxt_alloc(cx, nf * size_of::<[u64; VEC_WORDS]>())?.cast();
             (*fd_ptr).vctx = c_try(|| sift_vexpr_ctx_new(cx))?.cast();
-            let engine = c_try(|| {
-                sift_winx_create(
-                    cx,
-                    &w.spec,
-                    Some(winx_feed_next_cb),
-                    fd_ptr.cast(),
-                    Some(emit),
-                    emit_arg,
-                )
-            })?
-            .cast();
+            let engine =
+                c_try(|| sift_winx_create(cx, &w.spec, Some(winx_feed_next_cb), fd_ptr.cast(), Some(emit), emit_arg))?
+                    .cast();
             (*fd_ptr).engine = engine;
             Ok(fd_ptr)
         })

@@ -1,15 +1,14 @@
 use super::{cstr_or_empty, sift_r3_host_now_us};
 pub use crate::abi::consts::{
-    SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_MAINT_MAX_WORKERS, SIFT_NJOBS, SIFT_TIER_P0, SIFT_TIER_P1,
-    SIFT_TIER_P2, SIFT_TIER_P3,
+    SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_MAINT_MAX_WORKERS, SIFT_NJOBS, SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2,
+    SIFT_TIER_P3,
 };
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_my_db;
 pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_worker_bgw_type, sift_r3_host_worker_lease_ms, sift_r3_host_worker_log_refused,
     sift_r3_host_worker_max_guc, sift_r3_host_worker_max_procs, sift_r3_host_worker_nap_io,
-    sift_r3_host_worker_queue_enter_io, sift_r3_host_worker_refused,
-    sift_r3_host_worker_register_bgw, sift_r3_host_worker_register_held_exit,
-    sift_r3_host_worker_slots,
+    sift_r3_host_worker_queue_enter_io, sift_r3_host_worker_refused, sift_r3_host_worker_register_bgw,
+    sift_r3_host_worker_register_held_exit, sift_r3_host_worker_slots,
 };
 use crate::maint::pacer::{sift_pacer_note_starved, sift_pacer_should_yield};
 use crate::maint::runtime::{sift_maint_active_workers, sift_maint_other_bgworkers};
@@ -32,56 +31,16 @@ struct KindDesc {
     stays: bool,
 }
 const WORKER_KINDS: [KindDesc; SIFT_WK_N] = [
-    KindDesc {
-        job: 2,
-        tier: SIFT_TIER_P1,
-        stays: true,
-    }, // BM25_MAINT
-    KindDesc {
-        job: 1,
-        tier: SIFT_TIER_P0,
-        stays: true,
-    }, // BM25_READ_PROMOTE
-    KindDesc {
-        job: 2,
-        tier: SIFT_TIER_P1,
-        stays: true,
-    }, // COL_MAINT
-    KindDesc {
-        job: 1,
-        tier: SIFT_TIER_P0,
-        stays: true,
-    }, // COL_READ_PROMOTE
-    KindDesc {
-        job: 5,
-        tier: SIFT_TIER_P1,
-        stays: false,
-    }, // COL_TRACK
-    KindDesc {
-        job: 6,
-        tier: SIFT_TIER_P1,
-        stays: false,
-    }, // COL_ROLLUP
-    KindDesc {
-        job: 7,
-        tier: SIFT_TIER_P3,
-        stays: false,
-    }, // COL_ORPHANS
-    KindDesc {
-        job: 8,
-        tier: SIFT_TIER_P2,
-        stays: false,
-    }, // TBL_MAINT
-    KindDesc {
-        job: 8,
-        tier: SIFT_TIER_P0,
-        stays: false,
-    }, // TBL_SETTLE
-    KindDesc {
-        job: 9,
-        tier: SIFT_TIER_P0,
-        stays: false,
-    }, // QUARANTINE
+    KindDesc { job: 2, tier: SIFT_TIER_P1, stays: true },  // BM25_MAINT
+    KindDesc { job: 1, tier: SIFT_TIER_P0, stays: true },  // BM25_READ_PROMOTE
+    KindDesc { job: 2, tier: SIFT_TIER_P1, stays: true },  // COL_MAINT
+    KindDesc { job: 1, tier: SIFT_TIER_P0, stays: true },  // COL_READ_PROMOTE
+    KindDesc { job: 5, tier: SIFT_TIER_P1, stays: false }, // COL_TRACK
+    KindDesc { job: 6, tier: SIFT_TIER_P1, stays: false }, // COL_ROLLUP
+    KindDesc { job: 7, tier: SIFT_TIER_P3, stays: false }, // COL_ORPHANS
+    KindDesc { job: 8, tier: SIFT_TIER_P2, stays: false }, // TBL_MAINT
+    KindDesc { job: 8, tier: SIFT_TIER_P0, stays: false }, // TBL_SETTLE
+    KindDesc { job: 9, tier: SIFT_TIER_P0, stays: false }, // QUARANTINE
 ];
 const JOB_NAMES: [&[u8]; SIFT_NJOBS] = [
     b"\0",
@@ -147,11 +106,7 @@ pub fn sift_worker_define(kind: i32, main: CWorkerMainFn) {
     }
 }
 pub(crate) fn sift_rs_r3_worker_get_main(kind: i32) -> CWorkerMainFn {
-    if (kind as usize) < SIFT_WK_N {
-        WORKER.with(|c| c.borrow().mains[kind as usize])
-    } else {
-        None
-    }
+    if (kind as usize) < SIFT_WK_N { WORKER.with(|c| c.borrow().mains[kind as usize]) } else { None }
 }
 pub extern "C" fn sift_job_name(job: i32) -> *const c_char {
     if job > SIFT_JOB_NONE && (job as usize) < SIFT_NJOBS {
@@ -161,20 +116,12 @@ pub extern "C" fn sift_job_name(job: i32) -> *const c_char {
     }
 }
 pub fn sift_worker_stays(kind: i32) -> bool {
-    if (kind as usize) < SIFT_WK_N {
-        WORKER_KINDS[kind as usize].stays
-    } else {
-        false
-    }
+    if (kind as usize) < SIFT_WK_N { WORKER_KINDS[kind as usize].stays } else { false }
 }
 #[inline]
 fn start_lease_us() -> i64 {
     let ms = sift_r3_host_worker_lease_ms();
-    if ms > 0 {
-        i64::from(ms) * 1000
-    } else {
-        SLOT_START_LEASE_US
-    }
+    if ms > 0 { i64::from(ms) * 1000 } else { SLOT_START_LEASE_US }
 }
 #[inline]
 fn slot_lapsed(word: u64, now: i64) -> bool {
@@ -219,23 +166,13 @@ fn slot_claim(tier: i32) -> Option<(i32, u64)> {
         }
         let claim = (now as u64) << 1;
         for (i, slot) in
-            sift_pg_base::guard::opt_slice(base, (cap as usize).min(SIFT_MAINT_MAX_WORKERS))
-                .iter()
-                .enumerate()
+            sift_pg_base::guard::opt_slice(base, (cap as usize).min(SIFT_MAINT_MAX_WORKERS)).iter().enumerate()
         {
             let mut seen = slot.load(Ordering::Relaxed);
-            if slot_lapsed(seen, now)
-                && slot
-                    .compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed)
-                    .is_ok()
-            {
+            if slot_lapsed(seen, now) && slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
                 seen = 0;
             }
-            if seen == 0
-                && slot
-                    .compare_exchange(0, claim, Ordering::AcqRel, Ordering::Relaxed)
-                    .is_ok()
-            {
+            if seen == 0 && slot.compare_exchange(0, claim, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
                 if slots_taken() + sift_maint_active_workers() <= cap {
                     return Some((i as i32, claim));
                 }
@@ -266,12 +203,7 @@ pub(crate) fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: i32) {
     sift_r3_host_worker_register_held_exit();
     if slot >= 0 && (slot as usize) < SIFT_MAINT_MAX_WORKERS {
         let s = unsafe { &*sift_r3_host_worker_slots().add(slot as usize) };
-        let _ = s.compare_exchange(
-            claim,
-            claim | SLOT_STARTED,
-            Ordering::AcqRel,
-            Ordering::Relaxed,
-        );
+        let _ = s.compare_exchange(claim, claim | SLOT_STARTED, Ordering::AcqRel, Ordering::Relaxed);
     }
 }
 pub(crate) fn sift_rs_r3_worker_release_self() {
@@ -290,9 +222,7 @@ fn emit_refused(job: i32, subject: *const c_char) {
             let cell = &*arr.add(job as usize);
             let seen = cell.load(Ordering::Relaxed);
             now.wrapping_sub(seen) >= REFUSED_LOG_INTERVAL
-                && cell
-                    .compare_exchange(seen, now, Ordering::AcqRel, Ordering::Relaxed)
-                    .is_ok()
+                && cell.compare_exchange(seen, now, Ordering::AcqRel, Ordering::Relaxed).is_ok()
         };
         let for_index = job != SIFT_JOB_ROLLUP && job != SIFT_JOB_ORPHANS;
         sift_r3_host_worker_log_refused(
@@ -315,11 +245,7 @@ pub(crate) unsafe fn sift_rs_r3_worker_register(
     unsafe {
         let desc = &WORKER_KINDS[kind as usize];
         let Some((slot, claim)) = slot_claim(desc.tier) else {
-            sift_pacer_note_starved(
-                desc.tier as u32,
-                sift_r3_host_my_db(),
-                sift_r3_host_now_us(),
-            );
+            sift_pacer_note_starved(desc.tier as u32, sift_r3_host_my_db(), sift_r3_host_now_us());
             emit_refused(desc.job, subject);
             return Ok(false);
         };
@@ -434,11 +360,9 @@ pub fn sift_worker_should_yield(db: u32) -> bool {
     });
     unsafe {
         if qt != NOT_A_QUEUE_WORKER {
-            return !sift_maint_async_enabled()
-                || sift_pacer_should_yield(qt as u32, db, sift_r3_host_now_us());
+            return !sift_maint_async_enabled() || sift_pacer_should_yield(qt as u32, db, sift_r3_host_now_us());
         }
-        mk < SIFT_WK_N
-            && sift_pacer_should_yield(WORKER_KINDS[mk].tier as u32, db, sift_r3_host_now_us())
+        mk < SIFT_WK_N && sift_pacer_should_yield(WORKER_KINDS[mk].tier as u32, db, sift_r3_host_now_us())
     }
 }
 pub extern "C" fn sift_worker_nap(ms: i64) {

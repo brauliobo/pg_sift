@@ -5,33 +5,29 @@ use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::build::{
     CBuildGens, CBuildHand, CIndexBuildResult, SIFT_F2_PHASE_WRITE, sift_r3_bld_f2_progress_phase,
     sift_r3_bld_gate_scan_try, sift_r3_bld_info_flags, sift_r3_bld_manifest_new_gen_try,
-    sift_r3_bld_progress_build_phase, sift_r3_bld_stage_check_unique_try,
-    sift_r3_bld_stats_on_error, sift_r3_bld_stats_set, sift_r3_bld_unique_begin_try,
-    sift_r3_bld_unique_end_try, sift_r3_f2_build_begin, sift_r3_f2_build_budget,
-    sift_r3_f2_build_commit_hands, sift_r3_f2_build_end, sift_r3_f2_build_note_tiny,
-    sift_r3_f2_build_parts_written, sift_r3_f2_build_rows, sift_r3_f2_build_scan,
-    sift_r3_f2_build_share, sift_r3_f2_build_tiny,
+    sift_r3_bld_progress_build_phase, sift_r3_bld_stage_check_unique_try, sift_r3_bld_stats_on_error,
+    sift_r3_bld_stats_set, sift_r3_bld_unique_begin_try, sift_r3_bld_unique_end_try, sift_r3_f2_build_begin,
+    sift_r3_f2_build_budget, sift_r3_f2_build_commit_hands, sift_r3_f2_build_end, sift_r3_f2_build_note_tiny,
+    sift_r3_f2_build_parts_written, sift_r3_f2_build_rows, sift_r3_f2_build_scan, sift_r3_f2_build_share,
+    sift_r3_f2_build_tiny,
 };
 use crate::f2::storage::build::core::commit::{
-    sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop,
-    sift_r3_f2_build_fuse_attach, sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide,
-    sift_r3_f2_build_fuse_end, sift_r3_f2_build_rel, sift_r3_f2_build_stage_begin,
-    sift_r3_f2_build_stage_merge, sift_r3_f2_build_stage_p1_summary,
-    sift_r3_f2_build_stage_plan_claims, sift_r3_f2_build_stage_set_shared_codecs,
-    sift_r3_f2_build_use_range_out, sift_r3_f2_build_use_ranges,
+    sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop, sift_r3_f2_build_fuse_attach,
+    sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide, sift_r3_f2_build_fuse_end, sift_r3_f2_build_rel,
+    sift_r3_f2_build_stage_begin, sift_r3_f2_build_stage_merge, sift_r3_f2_build_stage_p1_summary,
+    sift_r3_f2_build_stage_plan_claims, sift_r3_f2_build_stage_set_shared_codecs, sift_r3_f2_build_use_range_out,
+    sift_r3_f2_build_use_ranges,
 };
 use crate::f2::storage::build::core::stage::{stage_direct_spill_impl, stage_pool_cap_impl};
 use crate::f2::storage::build::core::stage_abi::{
     CStageClaims, CStageWorkerSlot, sift_r3_st_mem_maint_kb, sift_r3_st_progress_build_unit,
 };
 use crate::f2::storage::build::core::{
-    CBuildPtr, CBuildRange, CBuildRangeOut, INVALID_DSA_POINTER, SIFT_TIER_COLD_L2,
-    sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address,
-    sift_r3_bs_granule_rows, sift_r3_bs_needs_unique_sort_try,
+    CBuildPtr, CBuildRange, CBuildRangeOut, INVALID_DSA_POINTER, SIFT_TIER_COLD_L2, sift_r3_bs_dsa_alloc_try,
+    sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address, sift_r3_bs_granule_rows, sift_r3_bs_needs_unique_sort_try,
 };
 use crate::f2::storage::codec::p1::{
-    CF2Rel, sift_r3_p1_build_shared_codecs, sift_r3_shared_codecs_deserialize,
-    sift_r3_shared_codecs_serialize,
+    CF2Rel, sift_r3_p1_build_shared_codecs, sift_r3_shared_codecs_deserialize, sift_r3_shared_codecs_serialize,
 };
 use crate::f2::storage::common::{maxalign, scope_free};
 use core::ffi::{c_int, c_void};
@@ -136,10 +132,7 @@ fn bufferalign(n: usize) -> usize {
 }
 #[inline]
 unsafe fn scan_of(sh: *mut CF2BuildShared) -> *mut c_void {
-    unsafe {
-        sh.byte_add(bufferalign(core::mem::size_of::<CF2BuildShared>()))
-            .cast()
-    }
+    unsafe { sh.byte_add(bufferalign(core::mem::size_of::<CF2BuildShared>())).cast() }
 }
 #[inline]
 unsafe fn range_out_of(sh: *mut CF2BuildShared) -> *mut CBuildRangeOut {
@@ -182,19 +175,16 @@ pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_par_add_worker_batches, sift_r3_par_barrier_arrive_try, sift_r3_par_barrier_await_try,
     sift_r3_par_barrier_init, sift_r3_par_barrier_lead_try, sift_r3_par_beginscan_parallel_try,
     sift_r3_par_bulk_file_private, sift_r3_par_commit_tranche_try, sift_r3_par_common_init,
-    sift_r3_par_dsa_attach_in_place_try, sift_r3_par_dsa_create_in_place_try,
-    sift_r3_par_dsa_detach, sift_r3_par_dsa_min_size, sift_r3_par_enter_try,
-    sift_r3_par_fileset_attach_try, sift_r3_par_fileset_init_try, sift_r3_par_fuse_par_cleanup_try,
-    sift_r3_par_fuse_par_leader_try, sift_r3_par_fuse_par_worker_try, sift_r3_par_fuse_share_try,
-    sift_r3_par_init_scan_try, sift_r3_par_launch_try, sift_r3_par_merge_worker_batches,
-    sift_r3_par_pcxt_nworkers, sift_r3_par_pcxt_seg, sift_r3_par_scan_est_try,
-    sift_r3_par_set_col_workers, sift_r3_par_setup_try, sift_r3_par_spin_acquire,
-    sift_r3_par_spin_init, sift_r3_par_spin_release, sift_r3_par_stage_dsa_tranche_try,
-    sift_r3_par_tranche_register, sift_r3_par_tuplesort_attach_try, sift_r3_par_tuplesort_est,
-    sift_r3_par_tuplesort_init_try, sift_r3_par_wait_try, sift_r3_par_worker_begin_try,
-    sift_r3_par_worker_clear_abort, sift_r3_par_worker_enter_globals,
-    sift_r3_par_worker_leave_globals, sift_r3_par_worker_number, sift_r3_par_worker_register_abort,
-    sift_r3_par_workers_info_try,
+    sift_r3_par_dsa_attach_in_place_try, sift_r3_par_dsa_create_in_place_try, sift_r3_par_dsa_detach,
+    sift_r3_par_dsa_min_size, sift_r3_par_enter_try, sift_r3_par_fileset_attach_try, sift_r3_par_fileset_init_try,
+    sift_r3_par_fuse_par_cleanup_try, sift_r3_par_fuse_par_leader_try, sift_r3_par_fuse_par_worker_try,
+    sift_r3_par_fuse_share_try, sift_r3_par_init_scan_try, sift_r3_par_launch_try, sift_r3_par_merge_worker_batches,
+    sift_r3_par_pcxt_nworkers, sift_r3_par_pcxt_seg, sift_r3_par_scan_est_try, sift_r3_par_set_col_workers,
+    sift_r3_par_setup_try, sift_r3_par_spin_acquire, sift_r3_par_spin_init, sift_r3_par_spin_release,
+    sift_r3_par_stage_dsa_tranche_try, sift_r3_par_tranche_register, sift_r3_par_tuplesort_attach_try,
+    sift_r3_par_tuplesort_est, sift_r3_par_tuplesort_init_try, sift_r3_par_wait_try, sift_r3_par_worker_begin_try,
+    sift_r3_par_worker_clear_abort, sift_r3_par_worker_enter_globals, sift_r3_par_worker_leave_globals,
+    sift_r3_par_worker_number, sift_r3_par_worker_register_abort, sift_r3_par_workers_info_try,
 };
 #[inline]
 fn cancel_condition_wait() {
@@ -208,8 +198,7 @@ fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, parts_writt
         sift_r3_par_add_worker_batches(&mut sh.worker_entity_batches);
         sift_r3_par_spin_release(&mut sh.mutex);
         if parts_written > 0 {
-            sh.parts_written
-                .fetch_add(parts_written as u32, Ordering::SeqCst);
+            sh.parts_written.fetch_add(parts_written as u32, Ordering::SeqCst);
         }
     }
 }
@@ -272,12 +261,7 @@ unsafe fn leader_publish_codecs(
             let fsz = sift_r3_par_fuse_size(fz.cast());
             let fdp = sift_r3_bs_dsa_alloc_try(dsa, fsz)?;
             sh.fuse_dp = fdp;
-            sift_r3_par_fuse_share_try(
-                fz,
-                sift_r3_bs_dsa_get_address(dsa, fdp),
-                sh.fileset.as_mut_ptr(),
-                pcxt.cast(),
-            )?;
+            sift_r3_par_fuse_share_try(fz, sift_r3_bs_dsa_get_address(dsa, fdp), sh.fileset.as_mut_ptr(), pcxt.cast())?;
         }
         sh.shared_codecs_dp = sc_dp;
         sh.shared_codecs_len = sc_len;
@@ -285,11 +269,7 @@ unsafe fn leader_publish_codecs(
         Ok(fz)
     }
 }
-unsafe fn worker_take_codecs(
-    sh: &CF2BuildShared,
-    bs: *mut HostF2Build,
-    dsa: *mut PgDsaArea,
-) -> Result<(), SiftError> {
+unsafe fn worker_take_codecs(sh: &CF2BuildShared, bs: *mut HostF2Build, dsa: *mut PgDsaArea) -> Result<(), SiftError> {
     unsafe {
         let mut sc = ptr::null_mut();
         sift_r3_shared_codecs_deserialize(
@@ -320,30 +300,17 @@ unsafe fn compute_layout(
     unsafe {
         let b = CBuildPtr(crate::host::input_ptr(leader));
         let nranges = if staged { *b.ranges() as usize } else { 0 };
-        let slot_sz = if staged {
-            core::mem::size_of::<CStageWorkerSlot>()
-        } else {
-            core::mem::size_of::<CBuildHand>()
-        };
+        let slot_sz =
+            if staged { core::mem::size_of::<CStageWorkerSlot>() } else { core::mem::size_of::<CBuildHand>() };
         let parts_size = slot_sz * ((nworkers + 1) as usize);
         let usort = sift_r3_bs_needs_unique_sort_try(leader)?;
-        let sort_bytes = if usort {
-            sift_r3_par_tuplesort_est(nworkers + 1)
-        } else {
-            0
-        };
+        let sort_bytes = if usort { sift_r3_par_tuplesort_est(nworkers + 1) } else { 0 };
         let pscan_est = sift_r3_par_scan_est_try(b.heap().cast(), snapshot)?;
         let scan_end = bufferalign(bufferalign(core::mem::size_of::<CF2BuildShared>()) + pscan_est);
         let range_offset = maxalign(scan_end + sort_bytes);
-        let range_parts_offset =
-            maxalign(range_offset + nranges * core::mem::size_of::<CBuildRange>());
-        let dsa_offset =
-            maxalign(range_parts_offset + nranges * core::mem::size_of::<CBuildRangeOut>());
-        let dsa_size = if staged {
-            maxalign(sift_r3_par_dsa_min_size().max(64 * 1024))
-        } else {
-            0
-        };
+        let range_parts_offset = maxalign(range_offset + nranges * core::mem::size_of::<CBuildRange>());
+        let dsa_offset = maxalign(range_parts_offset + nranges * core::mem::size_of::<CBuildRangeOut>());
+        let dsa_size = if staged { maxalign(sift_r3_par_dsa_min_size().max(64 * 1024)) } else { 0 };
         let shared_size = dsa_offset + dsa_size;
         Ok(ParLayout {
             scan_end,
@@ -393,19 +360,14 @@ unsafe fn init_shared(
         if probe_bytes > 0 {
             let probe = *drv.add(64).cast::<*const u8>();
             sh.derived_probe_offset = lay.shared_size;
-            sift_pg_base::guard::copy_opt(
-                probe,
-                sh_ptr.cast::<u8>().add(sh.derived_probe_offset),
-                probe_bytes,
-            );
+            sift_pg_base::guard::copy_opt(probe, sh_ptr.cast::<u8>().add(sh.derived_probe_offset), probe_bytes);
         }
         sift_r3_par_spin_init(&mut sh.mutex);
         sift_r3_par_barrier_init(sh.phase.as_mut_ptr());
         let seg = sift_r3_par_pcxt_seg(ldr.pcxt);
         if lay.staged {
             let worker_budget =
-                sift_r3_f2_build_budget(sh.nparticipants, if lay.sort_bytes > 0 { 2 } else { 1 })
-                    as usize;
+                sift_r3_f2_build_budget(sh.nparticipants, if lay.sort_bytes > 0 { 2 } else { 1 }) as usize;
             let pool_cap = stage_pool_cap_impl(worker_budget);
             let maint_cap = (sift_r3_st_mem_maint_kb() * 1024 * 3 / 4).max(64 * 1024);
             let total_pool_cap = (pool_cap * (sh.nparticipants as usize)).min(maint_cap);

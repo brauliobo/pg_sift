@@ -17,11 +17,7 @@ pub(crate) fn sift_derived_step_cap(
     let (step_active, vac_cap, step_budget, step_spent) = {
         let active = sift_maint_step_active();
         let vac = sift_vacuum_rewrite_cap();
-        let (sb, spent) = if active {
-            (sift_f2_step_budget(), sift_maint_step_bytes())
-        } else {
-            (0, 0)
-        };
+        let (sb, spent) = if active { (sift_f2_step_budget(), sift_maint_step_bytes()) } else { (0, 0) };
         (active, vac, sb, spent)
     };
     compute_step_cap(ComputeStepCapArgs {
@@ -46,10 +42,7 @@ pub(crate) unsafe fn sift_derived_budget_hit(build: *const SiftDerivedBuildPrefi
     };
     is_budget_hit(b.scan_cap, b.scanned_bytes, step_active, step_spent)
 }
-pub(crate) unsafe fn sift_derived_budget_yield(
-    build: *mut SiftDerivedBuildPrefix,
-    next_granule: u32,
-) -> bool {
+pub(crate) unsafe fn sift_derived_budget_yield(build: *mut SiftDerivedBuildPrefix, next_granule: u32) -> bool {
     unsafe {
         let Some(b) = build.as_mut() else {
             return false;

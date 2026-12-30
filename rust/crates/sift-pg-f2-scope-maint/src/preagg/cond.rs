@@ -71,18 +71,11 @@ fn pred_to_safe(p: &SiftPreaggCondPred) -> CondPred {
                 op: op_from_u8(t.op),
                 val_kind: vk_from_u8(t.val_kind),
                 val_i64: t.val_i64,
-                str_val: if t.val_kind == SIFT_PCOND_VAL_STR {
-                    t.str_val[..sl].to_vec()
-                } else {
-                    Vec::new()
-                },
+                str_val: if t.val_kind == SIFT_PCOND_VAL_STR { t.str_val[..sl].to_vec() } else { Vec::new() },
             }
         })
         .collect();
-    CondPred {
-        pred_hash: p.pred_hash,
-        terms,
-    }
+    CondPred { pred_hash: p.pred_hash, terms }
 }
 #[inline]
 fn cmp_ord(ord: Ordering, op: u8) -> bool {
@@ -140,10 +133,7 @@ pub(crate) unsafe fn sift_preagg_cond_canonicalize(pred: *mut SiftPreaggCondPred
         dst.str_val[..src.str_val.len()].copy_from_slice(&src.str_val);
     }
 }
-pub(crate) unsafe fn sift_preagg_cond_pred_equal(
-    a: *const SiftPreaggCondPred,
-    b: *const SiftPreaggCondPred,
-) -> bool {
+pub(crate) unsafe fn sift_preagg_cond_pred_equal(a: *const SiftPreaggCondPred, b: *const SiftPreaggCondPred) -> bool {
     unsafe {
         let (Some(pa), Some(pb)) = (a.as_ref(), b.as_ref()) else {
             return false;
@@ -165,11 +155,7 @@ pub(crate) unsafe fn sift_preagg_cond_eval_batch(
             return;
         }
         let nwords = n.div_ceil(64);
-        let (p, bm, sel) = (
-            &*pred,
-            opt_slice_mut(bits, nwords),
-            (!selected.is_null()).then(|| opt_slice(selected, n)),
-        );
+        let (p, bm, sel) = (&*pred, opt_slice_mut(bits, nwords), (!selected.is_null()).then(|| opt_slice(selected, n)));
         bm.fill(u64::MAX);
         let rem = n & 63;
         if rem > 0 {
@@ -223,21 +209,14 @@ pub(crate) unsafe fn sift_preagg_cond_eval_batch(
                 }
                 SIFT_PCOND_VAL_STR => {
                     let rhs = &t.str_val[..(t.str_len as usize).min(SIFT_PREAGG_COND_STR_MAX)];
-                    let dict_opt = if dicts.is_null() {
-                        None
-                    } else {
-                        (*dicts.add(usize::from(t.leaf))).as_ref()
-                    };
+                    let dict_opt = if dicts.is_null() { None } else { (*dicts.add(usize::from(t.leaf))).as_ref() };
                     if c.kind == SIFT_CELL_STR
                         && let Some(d) = dict_opt
                         && !c.dcode.is_null()
                     {
                         let dn = d.n as usize;
-                        let (ps, ls, dcodes) = (
-                            opt_slice(d.p.cast_const(), dn),
-                            opt_slice(d.len.cast_const(), dn),
-                            opt_slice(c.dcode, n),
-                        );
+                        let (ps, ls, dcodes) =
+                            (opt_slice(d.p.cast_const(), dn), opt_slice(d.len.cast_const(), dn), opt_slice(c.dcode, n));
                         let mut lut = vec![false; dn];
                         let mut any_match = false;
                         for (code, slot) in lut.iter_mut().enumerate() {

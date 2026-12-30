@@ -22,12 +22,7 @@ pub fn ts_safe_depth(
         if host.node_tag(ts_arg)? == TAG_FUNCEXPR {
             let (fid, fargs) = host.func_info(ts_arg)?;
             let nf = host.list_len(fargs)?;
-            if nf == 1
-                && matches!(
-                    fid,
-                    F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE | F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP
-                )
-            {
+            if nf == 1 && matches!(fid, F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE | F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP) {
                 if matches!(fid, F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP) {
                     check_hi = true;
                 }
@@ -36,10 +31,7 @@ pub fn ts_safe_depth(
             }
             if nf >= 2
                 && host.node_tag(host.list_nth(fargs, 0)?)? == TAG_CONST
-                && matches!(
-                    fid,
-                    F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TSTZ_TZ
-                )
+                && matches!(fid, F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TSTZ_TZ)
             {
                 check_hi = true;
                 ts_arg = host.list_nth(fargs, 1)?;
@@ -48,11 +40,7 @@ pub fn ts_safe_depth(
         }
         break;
     }
-    if ts_arg == 0
-        || host.node_tag(ts_arg)? != TAG_VAR
-        || quals == 0
-        || host.var_info(ts_arg)?.2 != 0
-    {
+    if ts_arg == 0 || host.node_tag(ts_arg)? != TAG_VAR || quals == 0 || host.var_info(ts_arg)?.2 != 0 {
         return Ok(false);
     }
     let vtype = host.var_info(ts_arg)?.3;
@@ -173,18 +161,13 @@ pub fn run_date_op_safe(
         };
         return date_in_range_depth(host, d, lo, hi, true, quals, rtable, 0);
     }
-    if matches!(
-        name,
-        "date_pl_interval" | "date_mi_interval" | "interval_pl_date"
-    ) && n == 2
-    {
+    if matches!(name, "date_pl_interval" | "date_mi_interval" | "interval_pl_date") && n == 2 {
         let ivf = name == "interval_pl_date";
         let iv = host.list_nth(args, usize::from(!ivf))?;
         let d = host.list_nth(args, usize::from(ivf))?;
         let min_d = min_d_base + 2;
         let max_d = max_ts_d_base - 2;
-        let Some((mut iv_lo, mut iv_hi)) = run_interval_day_bounds(host, iv, rtable, queries)?
-        else {
+        let Some((mut iv_lo, mut iv_hi)) = run_interval_day_bounds(host, iv, rtable, queries)? else {
             return Ok(false);
         };
         if name == "date_mi_interval" {
@@ -200,14 +183,10 @@ pub fn run_date_op_safe(
         }
         let dlo = i64::from(min_d).max(i64::from(min_d) - iv_lo);
         let dhi = i64::from(max_d).min(i64::from(max_d) - iv_hi);
-        if dlo <= dhi
-            && date_in_range_depth(host, d, dlo as i32, dhi as i32, true, quals, rtable, 0)?
-        {
+        if dlo <= dhi && date_in_range_depth(host, d, dlo as i32, dhi as i32, true, quals, rtable, 0)? {
             return Ok(true);
         }
-        return Ok(iv_lo >= -200_000
-            && iv_hi <= 200_000
-            && ts_safe_depth(host, d, quals, rtable, queries, true, 0)?);
+        return Ok(iv_lo >= -200_000 && iv_hi <= 200_000 && ts_safe_depth(host, d, quals, rtable, queries, true, 0)?);
     }
     Ok(false)
 }

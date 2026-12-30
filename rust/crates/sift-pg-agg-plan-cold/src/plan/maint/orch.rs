@@ -6,8 +6,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CSiftExtent;
 use sift_host::SiftError;
 use sift_maint::orch::{
-    MakeRoomAction, SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, eval_make_room_step,
-    self_promote_threshold, should_self_promote,
+    MakeRoomAction, SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, eval_make_room_step, self_promote_threshold,
+    should_self_promote,
 };
 use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::host_result;
@@ -35,30 +35,20 @@ pub use crate::hooks::{
     host_bulk_load_pending as sift_maint_host_bulk_load_pending,
     host_bulk_load_publish as sift_maint_host_bulk_load_publish,
     host_check_interrupts_try as sift_maint_host_check_interrupts_try,
-    host_claim_wait_try as sift_maint_host_claim_wait_try,
-    host_cut_free_end_try as sift_maint_host_cut_free_end_try,
-    host_dir_snap_info_try as sift_maint_host_dir_snap_info_try,
-    host_errctx_pop as sift_maint_host_errctx_pop, host_errctx_push as sift_maint_host_errctx_push,
-    host_imm_extents_try as sift_maint_host_imm_extents_try,
-    host_lock_try as sift_maint_host_lock_try,
-    host_log_rewrite_try as sift_maint_host_log_rewrite_try,
-    host_log_stall_try as sift_maint_host_log_stall_try,
-    host_merge_next_try as sift_maint_host_merge_next_try,
-    host_mops_is_index_try as sift_maint_host_mops_is_index_try,
-    host_note_wait_done as sift_maint_host_note_wait_done, host_now_us as sift_maint_host_now_us,
-    host_page_unlock as sift_maint_host_page_unlock,
-    host_progress_begin_try as sift_maint_host_progress_begin_try,
-    host_progress_end as sift_maint_host_progress_end,
-    host_promote_next_try as sift_maint_host_promote_next_try,
-    host_rewrite_due_try as sift_maint_host_rewrite_due_try,
-    host_schedule_f1_retry_try as sift_maint_host_schedule_f1_retry_try,
-    host_seal_try as sift_maint_host_seal_try,
-    host_step_lock_mode as sift_maint_host_step_lock_mode,
-    host_vac_budget_try as sift_maint_host_vac_budget_try,
+    host_claim_wait_try as sift_maint_host_claim_wait_try, host_cut_free_end_try as sift_maint_host_cut_free_end_try,
+    host_dir_snap_info_try as sift_maint_host_dir_snap_info_try, host_errctx_pop as sift_maint_host_errctx_pop,
+    host_errctx_push as sift_maint_host_errctx_push, host_imm_extents_try as sift_maint_host_imm_extents_try,
+    host_lock_try as sift_maint_host_lock_try, host_log_rewrite_try as sift_maint_host_log_rewrite_try,
+    host_log_stall_try as sift_maint_host_log_stall_try, host_merge_next_try as sift_maint_host_merge_next_try,
+    host_mops_is_index_try as sift_maint_host_mops_is_index_try, host_note_wait_done as sift_maint_host_note_wait_done,
+    host_now_us as sift_maint_host_now_us, host_page_unlock as sift_maint_host_page_unlock,
+    host_progress_begin_try as sift_maint_host_progress_begin_try, host_progress_end as sift_maint_host_progress_end,
+    host_promote_next_try as sift_maint_host_promote_next_try, host_rewrite_due_try as sift_maint_host_rewrite_due_try,
+    host_schedule_f1_retry_try as sift_maint_host_schedule_f1_retry_try, host_seal_try as sift_maint_host_seal_try,
+    host_step_lock_mode as sift_maint_host_step_lock_mode, host_vac_budget_try as sift_maint_host_vac_budget_try,
     host_vac_ops_flags as sift_maint_host_vac_ops_flags,
     host_vac_say_deferred_try as sift_maint_host_vac_say_deferred_try,
-    host_wait_claim_try as sift_maint_host_wait_claim_try,
-    host_worker_ok_try as sift_maint_host_worker_ok_try,
+    host_wait_claim_try as sift_maint_host_wait_claim_try, host_worker_ok_try as sift_maint_host_worker_ok_try,
 };
 pub use sift_pg_base::abi::engine::CSiftMaintInputs;
 pub unsafe extern "C" fn sift_mops_register(ops: *const sift_abi::HostMaintOps) {
@@ -121,8 +111,7 @@ pub unsafe fn sift_rs_maint_inputs(
             }
             total_bytes = total_bytes.saturating_add(seg.bytes);
         }
-        let rel_ptr =
-            sift_pg_base::pg::mem::alloc_typed::<CSiftExtent>(release_vec.len().max(1), false)?;
+        let rel_ptr = sift_pg_base::pg::mem::alloc_typed::<CSiftExtent>(release_vec.len().max(1), false)?;
         sift_pg_base::guard::write_slice(rel_ptr, release_vec.as_ref());
         sift_pg_base::guard::write_opt(
             out,
@@ -176,18 +165,15 @@ unsafe fn with_step_lock_progress<R>(
 ) -> Result<Option<R>, SiftError> {
     unsafe {
         let mode = sift_maint_host_step_lock_mode(ops);
-        let got = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_maint_host_lock_try(index, wait, mode, output, eb)
-        })?;
+        let got =
+            sift_pg_base::guard::host_out(false, |output, eb| sift_maint_host_lock_try(index, wait, mode, output, eb))?;
         if !got {
             return Ok(None);
         }
         sift_maint_host_errctx_push(errctx_buf, index);
         let mut began = false;
         let res = (|| -> Result<R, SiftError> {
-            sift_pg_base::host_result!(sift_maint_host_progress_begin_try(
-                index, job, phase, &mut began
-            ))?;
+            sift_pg_base::host_result!(sift_maint_host_progress_begin_try(index, job, phase, &mut began))?;
             f()
         })();
         sift_maint_host_progress_end(began);
@@ -263,15 +249,9 @@ pub unsafe fn sift_rs_mops_promote(
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = with_step_lock_progress(
-            ops,
-            index,
-            wait,
-            errctx_buf,
-            SIFT_JOB_PROMOTE,
-            c"promote".as_ptr(),
-            || promote_sealed_inner(ops, index, false, limit),
-        )?
+        let n = with_step_lock_progress(ops, index, wait, errctx_buf, SIFT_JOB_PROMOTE, c"promote".as_ptr(), || {
+            promote_sealed_inner(ops, index, false, limit)
+        })?
         .unwrap_or(0);
         if let Some(o) = out.as_mut() {
             *o = n;
@@ -317,30 +297,12 @@ pub unsafe fn sift_rs_mops_merge_step(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let r = with_step_lock_progress(
-            ops,
-            index,
-            wait,
-            errctx_buf,
-            SIFT_JOB_MERGE,
-            c"merge".as_ptr(),
-            || {
-                let (_busy, step) =
-                    sift_pg_base::guard::host_out((0u64, SIFT_STEP_IDLE), |(busy, step), eb| {
-                        sift_maint_host_merge_next_try(
-                            ops,
-                            index,
-                            false,
-                            SIFT_GOAL_BACKGROUND,
-                            false,
-                            busy,
-                            step,
-                            eb,
-                        )
-                    })?;
-                Ok(step)
-            },
-        )?;
+        let r = with_step_lock_progress(ops, index, wait, errctx_buf, SIFT_JOB_MERGE, c"merge".as_ptr(), || {
+            let (_busy, step) = sift_pg_base::guard::host_out((0u64, SIFT_STEP_IDLE), |(busy, step), eb| {
+                sift_maint_host_merge_next_try(ops, index, false, SIFT_GOAL_BACKGROUND, false, busy, step, eb)
+            })?;
+            Ok(step)
+        })?;
         if let Some(o) = out.as_mut() {
             *o = r == Some(SIFT_STEP_DONE);
         }
@@ -410,9 +372,7 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
         sift_maint_host_errctx_push(errctx_buf, index);
         let mut why = ptr::null();
         let mut all = true;
-        let due_res = sift_pg_base::host_result!(sift_maint_host_rewrite_due_try(
-            ops, index, &mut why, &mut all
-        ));
+        let due_res = sift_pg_base::host_result!(sift_maint_host_rewrite_due_try(ops, index, &mut why, &mut all));
         if due_res.is_err() || why.is_null() {
             sift_maint_host_errctx_pop(errctx_buf);
             sift_maint_host_page_unlock(index, mode);
@@ -426,32 +386,18 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
         let mut locked = true;
         let mut n = 0i32;
         let run_res = (|| -> Result<(), SiftError> {
-            host_result!(sift_maint_host_progress_begin_try(
-                index,
-                SIFT_JOB_REWRITE,
-                c"promote".as_ptr(),
-                &mut began
-            ))?;
+            host_result!(sift_maint_host_progress_begin_try(index, SIFT_JOB_REWRITE, c"promote".as_ptr(), &mut began))?;
             let mut sealed = 0;
             sift_rs_mops_promote_locked(ops, index, true, true, &mut sealed)?;
             if let Some(po) = promoted_out.as_mut() {
                 *po = sealed;
             }
             let mut dummy = false;
-            host_result!(sift_maint_host_progress_begin_try(
-                index,
-                -1,
-                c"merge".as_ptr(),
-                &mut dummy
-            ))?;
+            host_result!(sift_maint_host_progress_begin_try(index, -1, c"merge".as_ptr(), &mut dummy))?;
             loop {
                 let mut busy = 0u64;
                 let mut r = SIFT_STEP_IDLE;
-                let goal = if all {
-                    SIFT_GOAL_REWRITE
-                } else {
-                    SIFT_GOAL_ANY
-                };
+                let goal = if all { SIFT_GOAL_REWRITE } else { SIFT_GOAL_ANY };
                 let step_res = sift_pg_base::host_result!(sift_maint_host_merge_next_try(
                     ops, index, false, goal, true, &mut busy, &mut r
                 ));
@@ -475,12 +421,7 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
             }
             if n > 0 {
                 let mut dummy = false;
-                host_result!(sift_maint_host_progress_begin_try(
-                    index,
-                    -1,
-                    c"space".as_ptr(),
-                    &mut dummy
-                ))?;
+                host_result!(sift_maint_host_progress_begin_try(index, -1, c"space".as_ptr(), &mut dummy))?;
                 host_result!(sift_maint_host_cut_free_end_try(ops, index, true))?;
             }
             Ok(())

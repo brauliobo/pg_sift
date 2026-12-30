@@ -33,11 +33,7 @@ pub fn ord_u64_of_f64(v: f64) -> u64 {
     } else {
         v.to_bits()
     };
-    if (bits & ORD_SIGN64) != 0 {
-        !bits
-    } else {
-        bits | ORD_SIGN64
-    }
+    if (bits & ORD_SIGN64) != 0 { !bits } else { bits | ORD_SIGN64 }
 }
 
 /// Extracts the order-preserving `u64` key for row `row` of `cmp`, or `None` if
@@ -59,9 +55,7 @@ pub fn argext_cmp_key(cmp: &ColVec<'_>, row: usize) -> Option<u64> {
         ColData::Const(ConstVal::Bool(b)) => Some(ord_u64_of_i64(i64::from(b))),
         ColData::Const(ConstVal::I32(x)) => Some(ord_u64_of_i64(i64::from(x))),
         ColData::Const(ConstVal::I64(x)) => Some(ord_u64_of_i64(x)),
-        ColData::Const(ConstVal::Num64 {
-            val, is_nan: false, ..
-        }) => Some(ord_u64_of_i64(val)),
+        ColData::Const(ConstVal::Num64 { val, is_nan: false, .. }) => Some(ord_u64_of_i64(val)),
         ColData::Const(ConstVal::F64(x)) => Some(ord_u64_of_f64(x)),
         _ => None,
     }

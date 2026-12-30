@@ -46,12 +46,7 @@ pub const fn spill_same_key(a: &TouchedSpillRec, b: &TouchedSpillRec) -> bool {
 }
 
 #[inline]
-pub const fn spill_rec_matches(
-    rec: &TouchedSpillRec,
-    loc: Option<RelFileLocator>,
-    part_id: u64,
-    subxid: u32,
-) -> bool {
+pub const fn spill_rec_matches(rec: &TouchedSpillRec, loc: Option<RelFileLocator>, part_id: u64, subxid: u32) -> bool {
     match loc {
         None => true,
         Some(l) => {
@@ -73,11 +68,8 @@ pub const fn esc_eff_caps(
     if lim < SIFT_ROWLOCK_ESCALATE_AT as u32 || backend_cache_kb < 4096 || temp_file_limit >= 0 {
         (lim, base_rel_cap)
     } else if mode >= LOCK_TUPLE_EXCLUSIVE_RAW {
-        let rc = if base_rel_cap > SIFT_ROWLOCK_ESCALATE_AT as u32 {
-            base_rel_cap
-        } else {
-            SIFT_ROWLOCK_ESCALATE_AT as u32
-        };
+        let rc =
+            if base_rel_cap > SIFT_ROWLOCK_ESCALATE_AT as u32 { base_rel_cap } else { SIFT_ROWLOCK_ESCALATE_AT as u32 };
         (SIFT_ROWLOCK_ESCALATE_AT as u32, rc)
     } else {
         (SIFT_ROWLOCK_SPILL_CAP, SIFT_ROWLOCK_SPILL_CAP)

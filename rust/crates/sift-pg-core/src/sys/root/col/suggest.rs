@@ -38,11 +38,7 @@ pub unsafe fn sift_rs_suggest_hit(
     num_str: *const c_char,
 ) {
     let (t, s) = unsafe {
-        let s = if kind == 3 && !num_str.is_null() {
-            CStr::from_ptr(num_str).to_str().unwrap_or("")
-        } else {
-            ""
-        };
+        let s = if kind == 3 && !num_str.is_null() { CStr::from_ptr(num_str).to_str().unwrap_or("") } else { "" };
         (&mut *tree, s)
     };
     t.record_hit(node, kind, val_len, s);
@@ -55,11 +51,7 @@ pub unsafe fn sift_rs_suggest_emit(
 ) -> *mut c_char {
     unsafe {
         let (t, col_str) = {
-            let s = if col.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(col).to_str().unwrap_or("")
-            };
+            let s = if col.is_null() { "" } else { CStr::from_ptr(col).to_str().unwrap_or("") };
             (&mut *tree, s)
         };
         let out = t.emit_spec(col_str, SUGGEST_MAX_SPEC_BYTES);

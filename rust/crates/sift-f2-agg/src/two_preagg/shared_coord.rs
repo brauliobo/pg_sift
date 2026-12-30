@@ -112,10 +112,7 @@ impl TwoSharedCacheState {
     }
 
     pub fn payload_get(&self, key: SharedGranKey) -> Option<usize> {
-        self.payload
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| *v)
+        self.payload.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
     }
 
     pub fn payload_has_room(&self) -> bool {
@@ -247,9 +244,7 @@ pub(crate) fn cov_hash(part_gen: u64, granule: u32) -> u32 {
 
 /// Computes new hash-table capacity when growing `SiftTwoCoverage.ht`.
 pub fn cov_ht_next_cap(nentries: usize) -> usize {
-    (nentries.saturating_add(1).saturating_mul(4))
-        .max(16)
-        .next_power_of_two()
+    (nentries.saturating_add(1).saturating_mul(4)).max(16).next_power_of_two()
 }
 
 /// Rehashes `entries` (`(part_gen, granule)`) into a fresh zeroed `ht` slice (`1`-based indices).
@@ -310,17 +305,8 @@ pub fn month_plans_equal(
 }
 
 /// Propagates bailing across paired arms (`shared_bail_paired`).
-pub fn bail_paired_arms(
-    bailed: &mut [bool],
-    active: &mut [bool],
-    pair_ok: &[usize],
-    pair_check: &[usize],
-) {
-    let n = bailed
-        .len()
-        .min(active.len())
-        .min(pair_ok.len())
-        .min(pair_check.len());
+pub fn bail_paired_arms(bailed: &mut [bool], active: &mut [bool], pair_ok: &[usize], pair_check: &[usize]) {
+    let n = bailed.len().min(active.len()).min(pair_ok.len()).min(pair_check.len());
     for i in 0..n {
         if !bailed[i] || (pair_ok[i] == 0 && pair_check[i] == 0) {
             continue;
@@ -329,9 +315,7 @@ pub fn bail_paired_arms(
             if j == i {
                 continue;
             }
-            if (pair_ok[i] != 0 && pair_check[j] == pair_ok[i])
-                || (pair_check[i] != 0 && pair_ok[j] == pair_check[i])
-            {
+            if (pair_ok[i] != 0 && pair_check[j] == pair_ok[i]) || (pair_check[i] != 0 && pair_ok[j] == pair_check[i]) {
                 bailed[j] = true;
                 active[j] = false;
             }
@@ -423,8 +407,7 @@ pub fn decide_granule_step(
     let mut lead_idx = inp.lead_idx;
     let mut lead_ok = inp.lead_ok;
 
-    let can_partial_cov =
-        inp.deferred_stream && inp.has_cov && !inp.any_partial && narms <= 32 && inp.any_data_rej;
+    let can_partial_cov = inp.deferred_stream && inp.has_cov && !inp.any_partial && narms <= 32 && inp.any_data_rej;
     let per_gran_rej = inp.any_data_rej && (can_partial_cov || !inp.deferred_stream || n_ok == 0);
 
     if !per_gran_rej
@@ -494,13 +477,7 @@ pub fn decide_granule_step(
         SharedStepAction::ReturnNormal
     };
 
-    GranuleStepOutput {
-        action,
-        new_lead_idx: lead_idx,
-        new_lead_ok: lead_ok,
-        first_ok,
-        ok_mask,
-    }
+    GranuleStepOutput { action, new_lead_idx: lead_idx, new_lead_ok: lead_ok, first_ok, ok_mask }
 }
 
 /// Evaluates post-loop bail/coverage transitions for `shared_try_whole_part`.
@@ -528,14 +505,9 @@ pub fn decide_whole_part_step(
     let mut ok_mask = ok_mask_in;
     let mut lead_idx = lead_idx_in;
 
-    let can_partial_cov =
-        deferred_stream && has_cov && !_any_partial && active.len() <= 32 && any_data_rej;
+    let can_partial_cov = deferred_stream && has_cov && !_any_partial && active.len() <= 32 && any_data_rej;
 
-    if !can_partial_cov
-        && (any_data_rej || (first_ok >= 0 && !all_ok))
-        && has_cov
-        && allow_bail_all
-        && !cov_any_covered
+    if !can_partial_cov && (any_data_rej || (first_ok >= 0 && !all_ok)) && has_cov && allow_bail_all && !cov_any_covered
     {
         if first_ok < 0 {
             return GranuleStepOutput {
@@ -551,9 +523,7 @@ pub fn decide_whole_part_step(
             if !active[i] {
                 continue;
             }
-            if data_rejected.get(i).copied().unwrap_or(false)
-                || !arm_whole_done.get(i).copied().unwrap_or(false)
-            {
+            if data_rejected.get(i).copied().unwrap_or(false) || !arm_whole_done.get(i).copied().unwrap_or(false) {
                 arm_bailed[i] = true;
                 active[i] = false;
             }
@@ -575,20 +545,10 @@ pub fn decide_whole_part_step(
     }
 
     let action = if deferred_stream && first_ok >= 0 {
-        if all_ok && same_cov {
-            SharedStepAction::RecordCovAndReturnTrue
-        } else {
-            SharedStepAction::DisableDeferred
-        }
+        if all_ok && same_cov { SharedStepAction::RecordCovAndReturnTrue } else { SharedStepAction::DisableDeferred }
     } else {
         SharedStepAction::ReturnNormal
     };
 
-    GranuleStepOutput {
-        action,
-        new_lead_idx: lead_idx,
-        new_lead_ok: all_ok,
-        first_ok,
-        ok_mask,
-    }
+    GranuleStepOutput { action, new_lead_idx: lead_idx, new_lead_ok: all_ok, first_ok, ok_mask }
 }

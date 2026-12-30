@@ -2,12 +2,8 @@
 //! (`src/agg/win/{func,x_glue,frame_plan,runner}.c`).
 
 use crate::win::frame_math::FrameDesc;
-use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
-};
-use sift_abi::pg::{
-    DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
+use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
+use sift_abi::pg::{DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 
 // SiftVecType codes (`src/agg/vec.h`)
 
@@ -74,10 +70,7 @@ const SWIN_EXCL_TIES: u32 = 3;
 /// Returns whether a `SiftWinFuncKind` accepts value/text/datum/numeric arguments.
 #[inline]
 pub const fn win_func_is_value_kind(kind: u32) -> bool {
-    matches!(
-        kind,
-        SWIN_FIRST_VALUE | SWIN_LAST_VALUE | SWIN_NTH_VALUE | SWIN_LAG | SWIN_LEAD | SWIN_COUNT
-    )
+    matches!(kind, SWIN_FIRST_VALUE | SWIN_LAST_VALUE | SWIN_NTH_VALUE | SWIN_LAG | SWIN_LEAD | SWIN_COUNT)
 }
 
 /// Returns whether `vec_type` is accepted as argument for `kind`.
@@ -86,11 +79,7 @@ pub const fn win_func_arg_vec_ok(kind: u32, vec_type: u32) -> bool {
     if matches!(vec_type, SVEC_I32 | SVEC_I64 | SVEC_F64) {
         return true;
     }
-    win_func_is_value_kind(kind)
-        && matches!(
-            vec_type,
-            SVEC_BOOL | SVEC_STRVIEW | SVEC_DATUM | SVEC_NUM64 | SVEC_NUM128
-        )
+    win_func_is_value_kind(kind) && matches!(vec_type, SVEC_BOOL | SVEC_STRVIEW | SVEC_DATUM | SVEC_NUM64 | SVEC_NUM128)
 }
 
 /// Zone entry for `sift_win_tail_tie_first`.
@@ -186,9 +175,7 @@ pub const fn winx_pow10(mut e: i32) -> i64 {
 /// Returns whether `SiftWinxSpec` results are order-free (`sift_agg_winx_order_free`).
 pub fn winx_order_free(range_frame: bool, func_kinds: &[u32]) -> bool {
     for &k in func_kinds {
-        let range_agg = range_frame
-            && k >= SWX_COUNT_STAR
-            && !matches!(k, SWX_LAG | SWX_LEAD | SWX_FIRST_VALUE);
+        let range_agg = range_frame && k >= SWX_COUNT_STAR && !matches!(k, SWX_LAG | SWX_LEAD | SWX_FIRST_VALUE);
         if !range_agg && k != SWX_RANK && k != SWX_DENSE_RANK {
             return false;
         }
@@ -206,8 +193,7 @@ pub fn win_parse_frame_options(
     end_const_ok: bool,
     end_const_val: i64,
 ) -> Option<(i32, bool, FrameDesc)> {
-    let excl =
-        FRAMEOPTION_EXCLUDE_CURRENT_ROW | FRAMEOPTION_EXCLUDE_GROUP | FRAMEOPTION_EXCLUDE_TIES;
+    let excl = FRAMEOPTION_EXCLUDE_CURRENT_ROW | FRAMEOPTION_EXCLUDE_GROUP | FRAMEOPTION_EXCLUDE_TIES;
     let offs = FRAMEOPTION_START_OFFSET_PRECEDING
         | FRAMEOPTION_START_OFFSET_FOLLOWING
         | FRAMEOPTION_END_OFFSET_PRECEDING
@@ -264,18 +250,7 @@ pub fn win_parse_frame_options(
         end_const_ok,
         end_const_val,
     )?;
-    Some((
-        range,
-        true,
-        FrameDesc {
-            mode,
-            start_kind,
-            end_kind,
-            start_off,
-            end_off,
-            exclude,
-        },
-    ))
+    Some((range, true, FrameDesc { mode, start_kind, end_kind, start_off, end_off, exclude }))
 }
 
 fn parse_bound(
@@ -298,11 +273,7 @@ fn parse_bound(
         if !const_ok || const_val < 0 {
             return None;
         }
-        let kind = if (o & off_p) != 0 {
-            SWIN_BND_OFFSET_PRECEDING
-        } else {
-            SWIN_BND_OFFSET_FOLLOWING
-        };
+        let kind = if (o & off_p) != 0 { SWIN_BND_OFFSET_PRECEDING } else { SWIN_BND_OFFSET_FOLLOWING };
         Some((kind, const_val))
     } else {
         None
@@ -311,10 +282,7 @@ fn parse_bound(
 
 /// Checks whether a window function name is compatible with a prefix ORDER BY (`wc_prefix_funcs_ok`).
 pub fn win_prefix_func_ok(name: &[u8], rows_frame: bool) -> bool {
-    if matches!(
-        name,
-        b"rank" | b"dense_rank" | b"percent_rank" | b"cume_dist"
-    ) {
+    if matches!(name, b"rank" | b"dense_rank" | b"percent_rank" | b"cume_dist") {
         return false;
     }
     rows_frame || matches!(name, b"row_number" | b"lag" | b"lead")
@@ -323,10 +291,7 @@ pub fn win_prefix_func_ok(name: &[u8], rows_frame: bool) -> bool {
 /// Checks `int_order_type` (`src/agg/topn/topn.c`).
 #[inline]
 pub const fn topn_int_order_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | FLOAT8OID
-    )
+    matches!(typid, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | FLOAT8OID)
 }
 
 /// Checks `table_key_type_ok` (`src/agg/topn/topn.c`).
@@ -334,18 +299,12 @@ pub const fn topn_int_order_type(typid: u32) -> bool {
 pub const fn topn_table_key_type_ok(typid: u32) -> bool {
     use sift_abi::pg::{BPCHAROID, BYTEAOID, NAMEOID, TEXTOID, UUIDOID, VARCHAROID};
 
-    matches!(
-        typid,
-        UUIDOID | BYTEAOID | TEXTOID | VARCHAROID | BPCHAROID | NAMEOID | NUMERICOID
-    ) || topn_int_order_type(typid)
+    matches!(typid, UUIDOID | BYTEAOID | TEXTOID | VARCHAROID | BPCHAROID | NAMEOID | NUMERICOID)
+        || topn_int_order_type(typid)
 }
 
 /// Checks `index_key_type_ok` (`src/agg/topn/topn.c`).
 #[inline]
 pub const fn topn_index_key_type_ok(typid: u32, vec_type: u32) -> bool {
-    if typid == NUMERICOID {
-        vec_type == SVEC_NUM64
-    } else {
-        vec_type == SVEC_STRVIEW || topn_int_order_type(typid)
-    }
+    if typid == NUMERICOID { vec_type == SVEC_NUM64 } else { vec_type == SVEC_STRVIEW || topn_int_order_type(typid) }
 }

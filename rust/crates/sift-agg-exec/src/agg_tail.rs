@@ -6,8 +6,7 @@
 use crate::unnest::plan::{SAGG_J_RANGE_SMALL, SAGG_SRC_ATTR};
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID,
-    TEXTOID, VARCHAROID,
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TEXTOID, VARCHAROID,
 };
 pub(crate) const F_FLOAT8_JSONB: u32 = 2580;
 const F_NUMERIC_JSONB: u32 = 3449;
@@ -77,14 +76,7 @@ pub const fn rdim_iv_pay_ok(
 
 /// Checks `two_key_input` dim branch (`src/agg/unnest/cells.c`).
 #[inline]
-pub const fn two_key_input_dim_ok(
-    derive: i32,
-    src: u32,
-    dim: i32,
-    lookup_dims: u32,
-    slot: i32,
-    max_pay: i32,
-) -> bool {
+pub const fn two_key_input_dim_ok(derive: i32, src: u32, dim: i32, lookup_dims: u32, slot: i32, max_pay: i32) -> bool {
     derive == 0
         && src == SAGG_SRC_DIM
         && dim >= 0
@@ -95,11 +87,7 @@ pub const fn two_key_input_dim_ok(
 }
 
 /// Checks `filter_dist_only_notnull` (`src/agg/unnest/cells.c`).
-pub fn filter_dist_only_notnull(
-    fclause_1based: i32,
-    agg_fclauses: &[i32],
-    agg_kinds: &[u32],
-) -> bool {
+pub fn filter_dist_only_notnull(fclause_1based: i32, agg_fclauses: &[i32], agg_kinds: &[u32]) -> bool {
     let mut used = false;
     for (&fc, &k) in agg_fclauses.iter().zip(agg_kinds.iter()) {
         if fc != fclause_1based {
@@ -220,12 +208,7 @@ pub const fn recfn_col_vec_type(typid: u32, agg_cls: u32) -> u32 {
 
 /// Checks element/lookup base-type compatibility (`types_compatible` in `exists_lookup.c`).
 #[inline]
-pub const fn exists_types_compatible(
-    fn_type: u32,
-    fn_base: u32,
-    lk_type: u32,
-    lk_base: u32,
-) -> bool {
+pub const fn exists_types_compatible(fn_type: u32, fn_base: u32, lk_type: u32, lk_base: u32) -> bool {
     if fn_base != fn_type || lk_base != lk_type {
         return false;
     }
@@ -235,10 +218,7 @@ pub const fn exists_types_compatible(
     let lk_txt = matches!(lk_type, TEXTOID | VARCHAROID);
     let fn_flt = matches!(fn_type, FLOAT4OID | FLOAT8OID);
     let lk_flt = matches!(lk_type, FLOAT4OID | FLOAT8OID);
-    (fn_int && lk_int)
-        || (fn_txt && lk_txt)
-        || (fn_flt && lk_flt)
-        || (fn_type == BOOLOID && lk_type == BOOLOID)
+    (fn_int && lk_int) || (fn_txt && lk_txt) || (fn_flt && lk_flt) || (fn_type == BOOLOID && lk_type == BOOLOID)
 }
 
 /// Checks array element OID eligibility (`elem_type_ok` in `array_test.c`).
@@ -306,17 +286,8 @@ pub fn topn_partition_payload(
 
 /// Computes `part_spec.groups_est` and `scan_spec.groups_est` (`sift_agg_par_engine_make`).
 #[inline]
-pub const fn par_groups_est_split(
-    groups_est: u64,
-    radix_nparts: u32,
-    share: u64,
-    scan_group_bytes: u64,
-) -> (u64, u64) {
-    let np = if radix_nparts > 0 {
-        radix_nparts as u64
-    } else {
-        1
-    };
+pub const fn par_groups_est_split(groups_est: u64, radix_nparts: u32, share: u64, scan_group_bytes: u64) -> (u64, u64) {
+    let np = if radix_nparts > 0 { radix_nparts as u64 } else { 1 };
     let part_est = groups_est / np;
     let cap = match share.checked_div(scan_group_bytes) {
         Some(c) => c,

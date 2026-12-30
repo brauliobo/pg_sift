@@ -59,13 +59,7 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
     // SAFETY: caller passes valid fetch data, snapshot, and offmask.
     unsafe {
         crate::common::tbl_pg_out(fetch_rel(data.cast()).cast(), 0, |out| {
-            crate::leaf::slot_fetch::ft_filter_page_try(
-                data.cast(),
-                snap.cast(),
-                vblock,
-                offmask,
-                out,
-            )
+            crate::leaf::slot_fetch::ft_filter_page_try(data.cast(), snap.cast(), vblock, offmask, out)
         })
     }
 }
@@ -124,15 +118,11 @@ pub unsafe fn sift_vac_needs_compaction(
     keep_dead: bool,
 ) -> bool {
     // SAFETY: caller passes valid part descriptor pointer.
-    unsafe {
-        crate::f2::vacuum::sift_rs_vac_needs_compaction(d, target.value, dead_scale, keep_dead)
-    }
+    unsafe { crate::f2::vacuum::sift_rs_vac_needs_compaction(d, target.value, dead_scale, keep_dead) }
 }
 pub use crate::f2::vacuum::sift_rs_vac_part_mem as sift_vac_part_mem;
 pub fn sift_vac_cutoff_fx(next: CFullTransactionId, xid: u32) -> CFullTransactionId {
-    CFullTransactionId {
-        value: crate::f2::vacuum::sift_rs_vac_cutoff_fx(next.value, xid),
-    }
+    CFullTransactionId { value: crate::f2::vacuum::sift_rs_vac_cutoff_fx(next.value, xid) }
 }
 pub unsafe fn sift_vac_stage_run_c(
     rel: *mut sift_abi::HostRel,
@@ -177,14 +167,7 @@ pub unsafe fn sift_vac_runs_finish_rs(
     // SAFETY: caller passes valid vacuum runs pool and file handles.
     unsafe {
         crate::common::tbl_pg_val(ptr::null_mut(), || {
-            crate::f2::vac_dml_scan::sift_rs_f2_vac_runs_finish(
-                pool,
-                [file0, file1],
-                runs_n,
-                by_key,
-                mixed,
-                item_size,
-            )
+            crate::f2::vac_dml_scan::sift_rs_f2_vac_runs_finish(pool, [file0, file1], runs_n, by_key, mixed, item_size)
         })
     }
 }

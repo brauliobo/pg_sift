@@ -123,8 +123,7 @@ pub fn decode_legacy_entry(bytes: &[u8; LEGACY_ENTRY_SIZE]) -> GranuleState {
 pub fn valid_entries(entries: &[GranuleState], col_count: u32) -> bool {
     entries.windows(2).all(|pair| pair[0].slot < pair[1].slot)
         && entries.iter().all(|e| {
-            e.flags & !SIFT_GSTATE_KNOWN == 0
-                && u64::from(e.col_off) + u64::from(e.col_count) <= u64::from(col_count)
+            e.flags & !SIFT_GSTATE_KNOWN == 0 && u64::from(e.col_off) + u64::from(e.col_count) <= u64::from(col_count)
         })
 }
 

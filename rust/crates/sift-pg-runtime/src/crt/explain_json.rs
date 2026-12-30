@@ -2,14 +2,13 @@ use super::{copy_cstr, cstr_or_empty};
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
 pub(crate) use crate::crt::host::misc::{
     sift_r3_host_explain_append, sift_r3_host_explain_init_buf, sift_r3_host_explain_is_text,
-    sift_r3_host_explain_is_verbose, sift_r3_host_explain_prop_float,
-    sift_r3_host_explain_prop_int, sift_r3_host_explain_prop_text,
+    sift_r3_host_explain_is_verbose, sift_r3_host_explain_prop_float, sift_r3_host_explain_prop_int,
+    sift_r3_host_explain_prop_text,
 };
 use core::ffi::c_char;
 pub use sift_abi::ffi::CStringInfoData;
 use sift_maint::explain::{
-    EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT, FormatExplainRefusalArgs, format_explain_item,
-    format_explain_refusal,
+    EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT, FormatExplainRefusalArgs, format_explain_item, format_explain_refusal,
 };
 pub use sift_pg_base::abi::engine::CExplainLine;
 fn append_str(buf: *mut CStringInfoData, s: &str) {
@@ -17,27 +16,13 @@ fn append_str(buf: *mut CStringInfoData, s: &str) {
         unsafe { sift_r3_host_explain_append(buf, s.as_ptr().cast::<c_char>(), s.len()) };
     }
 }
-fn text_item(
-    ln: &mut CExplainLine,
-    num: &str,
-    unit: *const c_char,
-    words: *const c_char,
-    flags: i32,
-) {
-    let (u, w) = unsafe {
-        (
-            (!unit.is_null()).then(|| cstr_or_empty(unit)),
-            (!words.is_null()).then(|| cstr_or_empty(words)),
-        )
-    };
+fn text_item(ln: &mut CExplainLine, num: &str, unit: *const c_char, words: *const c_char, flags: i32) {
+    let (u, w) =
+        unsafe { ((!unit.is_null()).then(|| cstr_or_empty(unit)), (!words.is_null()).then(|| cstr_or_empty(words))) };
     let frag = format_explain_item(ln.buf.len > 0, &mut ln.open, num, u, w, flags);
     append_str(&raw mut ln.buf, &frag);
 }
-pub unsafe fn sift_explain_begin(
-    ln: *mut CExplainLine,
-    es: *mut sift_abi::PgExplainState,
-    label: *const c_char,
-) {
+pub unsafe fn sift_explain_begin(ln: *mut CExplainLine, es: *mut sift_abi::PgExplainState, label: *const c_char) {
     unsafe {
         (*ln).es = es;
         (*ln).label = label;

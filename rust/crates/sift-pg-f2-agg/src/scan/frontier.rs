@@ -1,16 +1,13 @@
 use super::layout::ScanState;
 use crate::common::host_free_ptr;
 use crate::leaf::pg::{
-    CSiftPlanPartList, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_unit_call,
-    sift_f2as_pg_part_key_marks, sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux,
-    sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold,
-    sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey, sift_f2as_pg_stat_add,
-    sift_f2as_pg_stride_read_tstride, sift_f2as_pg_stride_sub_count,
-    sift_f2as_pg_stride_sub_overlaps, sift_f2as_pg_stride_sub_time,
+    CSiftPlanPartList, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_unit_call, sift_f2as_pg_part_key_marks,
+    sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open,
+    sift_f2as_pg_pin_unhold, sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey, sift_f2as_pg_stat_add,
+    sift_f2as_pg_stride_read_tstride, sift_f2as_pg_stride_sub_count, sift_f2as_pg_stride_sub_overlaps,
+    sift_f2as_pg_stride_sub_time,
 };
-use crate::proj::ord_frontier::{
-    sift_f2as_pg_frontier_partition_step, sift_f2as_pg_frontier_walk_begin,
-};
+use crate::proj::ord_frontier::{sift_f2as_pg_frontier_partition_step, sift_f2as_pg_frontier_walk_begin};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
@@ -21,9 +18,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::root::range::{SiftBound, SiftComp, sift_bound_comp, sift_bound_unpack};
 use sift_pg_f2_storage::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_TSTRIDE_ROWS};
 use sift_pg_f2_storage::storage::abi::base::CVariantExcSummary;
-use sift_pg_f2_storage::storage::abi::consts::{
-    SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1,
-};
+use sift_pg_f2_storage::storage::abi::consts::{SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView};
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_sparse;
@@ -40,10 +35,7 @@ pub(crate) unsafe fn frontier_bound(s: *mut c_void) -> (*const CSiftF2Bound, c_i
         let leaf = if state.sink_leaves.is_null() {
             -1
         } else {
-            opt_slice(state.sink_leaves, (state.bound_sink_leaf as usize) + 1)
-                .last()
-                .copied()
-                .unwrap_or(-1)
+            opt_slice(state.sink_leaves, (state.bound_sink_leaf as usize) + 1).last().copied().unwrap_or(-1)
         };
         (state.bound, leaf)
     }
@@ -105,11 +97,7 @@ pub(crate) fn zone_ordered_range(z: &SiftZone, nulls_first: bool) -> Option<(i64
     }
     if (z.flags & SIFT_ZONE_FLOAT) != 0 {
         let lo = f64_order_i64(f64::from_bits(z.min_bits));
-        let hi = if (z.flags & SIFT_ZONE_HAS_NAN) != 0 {
-            i64::MAX
-        } else {
-            f64_order_i64(f64::from_bits(z.max_bits))
-        };
+        let hi = if (z.flags & SIFT_ZONE_HAS_NAN) != 0 { i64::MAX } else { f64_order_i64(f64::from_bits(z.max_bits)) };
         return Some((lo, hi));
     }
     Some((z.min_bits as i64, z.max_bits as i64))
@@ -135,11 +123,7 @@ fn bound_lead_int(packed: *const u8, flags: u32) -> Option<i64> {
         if sift_bound_comp(&b, 0, &mut stored) != SiftComp::Value {
             return None;
         }
-        Some(if (flags & SIFT_KEY_DESC) != 0 {
-            !stored
-        } else {
-            stored
-        })
+        Some(if (flags & SIFT_KEY_DESC) != 0 { !stored } else { stored })
     }
 }
 #[inline]
@@ -153,11 +137,7 @@ pub(crate) unsafe fn frontier_note_pruned(s: *mut c_void, n: u32) {
     }
 }
 #[inline]
-unsafe fn frontier_part_ngranules(
-    plan: *const sift_abi::handles::Plan,
-    pi: c_int,
-    pj: c_int,
-) -> u32 {
+unsafe fn frontier_part_ngranules(plan: *const sift_abi::handles::Plan, pi: c_int, pj: c_int) -> u32 {
     unsafe {
         let plan_r = &*plan.cast::<sift_pg_table::types::CPlanSnapshot>();
         let lists: *const CSiftPlanPartList = plan_r.partlists.cast();
@@ -173,11 +153,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_survey(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: u64 = if scan.is_null() {
-            0
-        } else {
-            sift_f2as_pg_scan_survey(scan, err)
-        };
+        let _res: u64 = if scan.is_null() { 0 } else { sift_f2as_pg_scan_survey(scan, err) };
         finish_out(out, err, _res)
     }
 }
@@ -212,14 +188,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
             let dm = crate::common::call_eb(|eb| sift_f2as_pg_pin_aux(rel, pin_p, 4, 0, eb))?;
             let query_tw = |col: c_int| -> (bool, i64, i64) {
                 let (mut use_w, mut lo, mut hi) = (false, 0i64, 0i64);
-                let ok = sift_f2_time_window_leaf(
-                    col,
-                    preds.cast(),
-                    npreds,
-                    &mut use_w,
-                    &mut lo,
-                    &mut hi,
-                );
+                let ok = sift_f2_time_window_leaf(col, preds.cast(), npreds, &mut use_w, &mut lo, &mut hi);
                 (ok && use_w, lo, hi)
             };
             part_preds.daymask = dm;
@@ -230,8 +199,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
                 part_preds.dm_hi = dm_hi;
             }
             let part = (&*pin_p).part;
-            let km =
-                crate::common::call_eb(|eb| sift_f2as_pg_part_key_marks(rel, part, f, &mut *eb))?;
+            let km = crate::common::call_eb(|eb| sift_f2as_pg_part_key_marks(rel, part, f, &mut *eb))?;
             if let Some(kmr) = km.cast::<SiftKeyMarksC>().as_ref()
                 && kmr.has_sub
             {
@@ -255,9 +223,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
                     part_preds.stride_lo = slo;
                     part_preds.stride_hi = shi;
                     if use_s {
-                        let sz = crate::common::call_eb(|eb| {
-                            sift_f2as_pg_pin_aux(rel, pin_p, 3, sl as u32, eb)
-                        })?;
+                        let sz = crate::common::call_eb(|eb| sift_f2as_pg_pin_aux(rel, pin_p, 3, sl as u32, eb))?;
                         part_preds.stride_zones = sz.cast();
                     }
                 }
@@ -300,9 +266,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
             let lim = fr.nkey.min(km_nkey).max(0) as usize;
             for &key_col in &fr.key_cols[..lim] {
                 let kc = c_int::from(key_col);
-                if sift_f2_exc_has(patch.cast(), npatch, g, kc)
-                    || sift_f2_exc_has(exc.cast(), nexc, g, kc)
-                {
+                if sift_f2_exc_has(patch.cast(), npatch, g, kc) || sift_f2_exc_has(exc.cast(), nexc, g, kc) {
                     key_ok_init = false;
                     break;
                 }
@@ -330,27 +294,17 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
             let key_ok = mv.key_ok_init;
             let time_ok = mv.sub_time_use && mv.sub_time_col > 0 && {
                 let tc = i32::from(mv.sub_time_col) - 1;
-                !sift_f2_exc_has(mv.patch.cast(), mv.npatch, g, tc)
-                    && !sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, tc)
+                !sift_f2_exc_has(mv.patch.cast(), mv.npatch, g, tc) && !sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, tc)
             };
             let marks = &*mv.sub_km.cast::<SiftKeyMarksC>();
             let nf = sift_f2as_pg_stride_sub_count(marks, g);
             let expected_nf = (nrows.max(0) as u32).div_ceil(SIFT_KEY_SUBGRAN_ROWS);
             if (key_ok || time_ok) && nf == expected_nf {
-                for (i, words) in active
-                    .chunks_mut(SIFT_KEY_SUBGRAN_ROWS as usize / 64)
-                    .enumerate()
-                {
+                for (i, words) in active.chunks_mut(SIFT_KEY_SUBGRAN_ROWS as usize / 64).enumerate() {
                     let i = i as u32;
                     let mut keep = true;
                     if key_ok {
-                        keep = sift_f2as_pg_stride_sub_overlaps(
-                            mv.sub_plan.cast(),
-                            marks,
-                            g,
-                            i,
-                            mv.sub_key_bytes,
-                        );
+                        keep = sift_f2as_pg_stride_sub_overlaps(mv.sub_plan.cast(), marks, g, i, mv.sub_key_bytes);
                     }
                     if keep && time_ok {
                         let mut tmin = 0i64;
@@ -368,10 +322,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
             }
         }
         let stride_exc = sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, mv.stride_leaf);
-        let Some(z) = (!stride_exc)
-            .then(|| opt_slice(mv.stride_zones, (g as usize) + 1).last())
-            .flatten()
-        else {
+        let Some(z) = (!stride_exc).then(|| opt_slice(mv.stride_zones, (g as usize) + 1).last()).flatten() else {
             return err_status(err);
         };
         if (z.min_bits as i64) >= mv.stride_lo && (z.max_bits as i64) <= mv.stride_hi {
@@ -382,9 +333,8 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
         if err_failed(err) || strides.is_null() {
             return err_status(err);
         }
-        for (st, words) in opt_slice(strides, n.max(0) as usize)
-            .iter()
-            .zip(active.chunks_mut(SIFT_TSTRIDE_ROWS as usize / 64))
+        for (st, words) in
+            opt_slice(strides, n.max(0) as usize).iter().zip(active.chunks_mut(SIFT_TSTRIDE_ROWS as usize / 64))
         {
             if !time_meets(st.time_min, st.time_max, mv.stride_lo, mv.stride_hi) {
                 sift_f2as_pg_stat_add(1, clear_active(words));
@@ -414,12 +364,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_point(
             let pin_p = pin.cast::<CSiftF2PartPin>();
             let pin_r = &*pin_p;
             let (router, part) = (state.router, pin_r.part);
-            if !router.is_null()
-                && sift_scope_router_sparse(
-                    router.cast(),
-                    pin_r.desc.part_gen,
-                    (&*part).hdr.ngranules,
-                )
+            if !router.is_null() && sift_scope_router_sparse(router.cast(), pin_r.desc.part_gen, (&*part).hdr.ngranules)
             {
                 return ptr::null_mut();
             }
@@ -427,16 +372,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_point(
             if err_failed(err) || pd.is_null() {
                 return ptr::null_mut();
             }
-            if sift_f2as_pg_point_dir_cands(
-                rel,
-                part,
-                pd,
-                schema.cast(),
-                state.preds.cast(),
-                npreds,
-                cands,
-                err,
-            ) {
+            if sift_f2as_pg_point_dir_cands(rel, part, pd, schema.cast(), state.preds.cast(), npreds, cands, err) {
                 cands
             } else {
                 ptr::null_mut()
@@ -454,36 +390,23 @@ fn part_desc_bound(
 ) -> Option<i64> {
     let d = unsafe { &*info.desc };
     if lead_key {
-        if let (Some(lo), Some(hi)) = (
-            bound_lead_int(d.key_lo.as_ptr(), sort_flag0),
-            bound_lead_int(d.key_hi.as_ptr(), sort_flag0),
-        ) {
+        if let (Some(lo), Some(hi)) =
+            (bound_lead_int(d.key_lo.as_ptr(), sort_flag0), bound_lead_int(d.key_hi.as_ptr(), sort_flag0))
+        {
             let mn = lo.min(hi);
             let mx = lo.max(hi);
             return Some(if b.desc { mx } else { mn });
         }
     }
     if time_slot >= 0 && !b.nulls_first {
-        let dirty = if time_slot == 0 {
-            SIFT_CDLA_DIRTY_TIME0
-        } else {
-            SIFT_CDLA_DIRTY_TIME1
-        };
-        let has = if time_slot == 0 {
-            SIFT_PART_FLAG_HAS_TIME0 as u16
-        } else {
-            SIFT_PART_FLAG_HAS_TIME1 as u16
-        };
+        let dirty = if time_slot == 0 { SIFT_CDLA_DIRTY_TIME0 } else { SIFT_CDLA_DIRTY_TIME1 };
+        let has = if time_slot == 0 { SIFT_PART_FLAG_HAS_TIME0 as u16 } else { SIFT_PART_FLAG_HAS_TIME1 as u16 };
         let ts = time_slot as usize;
         if (!info.has_col_delta || (info.cd_flags & dirty) == 0)
             && (d.flags & has) != 0
             && d.time_min[ts] <= d.time_max[ts]
         {
-            return Some(if b.desc {
-                d.time_max[ts]
-            } else {
-                d.time_min[ts]
-            });
+            return Some(if b.desc { d.time_max[ts] } else { d.time_min[ts] });
         }
     }
     None
@@ -513,8 +436,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
             tails: ptr::null(),
             plan_hydrated: plan.cast(),
         };
-        let total_parts =
-            sift_f2as_pg_frontier_walk_begin(rel, s, plan, staged, nstaged, &mut wv, err);
+        let total_parts = sift_f2as_pg_frontier_walk_begin(rel, s, plan, staged, nstaged, &mut wv, err);
         if err_failed(err) || wv.bound.is_null() {
             return err_status(err);
         }
@@ -567,21 +489,9 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                         frontier_note_pruned(s, desc.ngranules);
                         continue;
                     }
-                    cands.push(FrontierPart {
-                        pi,
-                        pj,
-                        known: true,
-                        best_val,
-                        rank: b.rank_for(best_val),
-                    });
+                    cands.push(FrontierPart { pi, pj, known: true, best_val, rank: b.rank_for(best_val) });
                 } else {
-                    cands.push(FrontierPart {
-                        pi,
-                        pj,
-                        known: false,
-                        best_val: 0,
-                        rank: i64::MIN,
-                    });
+                    cands.push(FrontierPart { pi, pj, known: false, best_val: 0, rank: i64::MIN });
                 }
             }
             if !pinfo.is_null() {
@@ -593,16 +503,13 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                 if !cand.known {
                     let mut best_val = 0i64;
                     let ok = (|| -> bool {
-                        let Some(plan) = crate::views::PlanView::from_raw(wv.plan_hydrated.cast())
-                        else {
+                        let Some(plan) = crate::views::PlanView::from_raw(wv.plan_hydrated.cast()) else {
                             return false;
                         };
                         let pi = cand.pi as usize;
-                        let (Some(e_ref), Some(tv_ref), Some(d_ref)) = (
-                            plan.partition(pi),
-                            plan.tail(pi),
-                            plan.part_descs(pi).get(cand.pj as usize),
-                        ) else {
+                        let (Some(e_ref), Some(tv_ref), Some(d_ref)) =
+                            (plan.partition(pi), plan.tail(pi), plan.part_descs(pi).get(cand.pj as usize))
+                        else {
                             return false;
                         };
                         let e = core::ptr::from_ref(e_ref);
@@ -643,19 +550,14 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                                 return false;
                             }
                         }
-                        let pin =
-                            sift_f2as_pg_pin_open(rel, d, e_ref.part_id as u32, true, true, err);
+                        let pin = sift_f2as_pg_pin_open(rel, d, e_ref.part_id as u32, true, true, err);
                         if err_failed(err) || pin.is_null() {
                             return false;
                         }
-                        let zones = sift_f2as_pg_pin_aux(rel, pin, 3, wv.bleaf as u32, err)
-                            .cast::<SiftZone>();
+                        let zones = sift_f2as_pg_pin_aux(rel, pin, 3, wv.bleaf as u32, err).cast::<SiftZone>();
                         let mut nexc = 0i32;
-                        let exc = if !err_failed(err) {
-                            sift_f2as_pg_pin_exc(rel, pin, &mut nexc, err)
-                        } else {
-                            ptr::null()
-                        };
+                        let exc =
+                            if !err_failed(err) { sift_f2as_pg_pin_exc(rel, pin, &mut nexc, err) } else { ptr::null() };
                         let ng = (&*(&*pin).part).hdr.ngranules;
                         let b_ref = &*wv.bound;
                         let mut good = !err_failed(err) && !zones.is_null() && ng > 0;
@@ -664,21 +566,12 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                             if !good {
                                 break;
                             }
-                            if sift_f2_exc_has(
-                                exc.cast::<CVariantExcSummary>(),
-                                nexc,
-                                g as u32,
-                                wv.bleaf,
-                            ) {
+                            if sift_f2_exc_has(exc.cast::<CVariantExcSummary>(), nexc, g as u32, wv.bleaf) {
                                 good = false;
                                 break;
                             }
                             if let Some((zlo, zhi)) = zone_ordered_range(zg, b_ref.nulls_first) {
-                                best = if b_ref.desc {
-                                    best.max(zhi)
-                                } else {
-                                    best.min(zlo)
-                                };
+                                best = if b_ref.desc { best.max(zhi) } else { best.min(zlo) };
                             } else {
                                 good = false;
                                 break;
@@ -722,10 +615,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                 continue;
             };
             let pi = cands[k].pi as usize;
-            let (Some(e_ref), Some(d_ref)) = (
-                plan.partition(pi),
-                plan.part_descs(pi).get(cands[k].pj as usize),
-            ) else {
+            let (Some(e_ref), Some(d_ref)) = (plan.partition(pi), plan.part_descs(pi).get(cands[k].pj as usize)) else {
                 continue;
             };
             let e = core::ptr::from_ref(e_ref);
@@ -733,14 +623,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
             let tv_ref = &*tv;
             let d = core::ptr::from_ref(d_ref);
             let mver = plan.manifest_version();
-            let px = sift_f2as_pg_pending_head(
-                rel,
-                e_ref.part_id,
-                tv_ref.pd_head,
-                snap,
-                wv.staged_px,
-                err,
-            );
+            let px = sift_f2as_pg_pending_head(rel, e_ref.part_id, tv_ref.pd_head, snap, wv.staged_px, err);
             if err_failed(err) {
                 return err_status(err);
             }

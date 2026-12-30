@@ -40,8 +40,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                     *w.ended() = {
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.cx());
                         if !(*w.ended()).is_null() {
-                            crate::f2::storage::common::host_realloc((*w.ended()).cast(), bytes)?
-                                .cast::<CPendDelRec>()
+                            crate::f2::storage::common::host_realloc((*w.ended()).cast(), bytes)?.cast::<CPendDelRec>()
                         } else {
                             scope_alloc(bytes, false)?.cast::<CPendDelRec>()
                         }
@@ -49,11 +48,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                     *w.ended_cap() = new_cap;
                 }
                 let idx = *w.nended() as usize;
-                *(*w.ended()).add(idx) = CPendDelRec {
-                    tid: *cur.tid.add(r),
-                    xmax: del.xmax,
-                    cmax: del.cmax,
-                };
+                *(*w.ended()).add(idx) = CPendDelRec { tid: *cur.tid.add(r), xmax: del.xmax, cmax: del.cmax };
                 *w.nended() += 1;
                 cur.del_at += 1;
             }
@@ -70,18 +65,10 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
         }
         let dst = rb.n as usize;
         *rb.tid.add(dst) = *cur.tid.add(r);
-        *rb.xmin.add(dst) = if cur.all_frozen {
-            FROZEN_TRANSACTION_ID
-        } else {
-            *cur.xmin.add(r)
-        };
+        *rb.xmin.add(dst) = if cur.all_frozen { FROZEN_TRANSACTION_ID } else { *cur.xmin.add(r) };
         *rb.cmin.add(dst) = if cur.all_frozen { 0 } else { *cur.cmin.add(r) };
         *rb.subxid.add(dst) = 0;
-        sift_pg_base::guard::copy_opt(
-            cur.keys.add(r).cast::<u8>(),
-            rb.keys.add(dst).cast::<u8>(),
-            SIFT_BOUND_BYTES,
-        );
+        sift_pg_base::guard::copy_opt(cur.keys.add(r).cast::<u8>(), rb.keys.add(dst).cast::<u8>(), SIFT_BOUND_BYTES);
         unsafe fn copy_cursor_cell_to_rowbuf(
             rb: &mut CRowBuf,
             cv: &crate::f2::storage::build::core::CStageColView,
@@ -93,11 +80,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             unsafe {
                 let nu = cv.all_null || (!cv.isnull.is_null() && *cv.isnull.add(src_idx));
                 *(*rb.isnull.add(c)).add(dst_idx) = nu;
-                *(*rb.tag.add(c)).add(dst_idx) = if !cv.tag.is_null() {
-                    *cv.tag.add(src_idx)
-                } else {
-                    0
-                };
+                *(*rb.tag.add(c)).add(dst_idx) = if !cv.tag.is_null() { *cv.tag.add(src_idx) } else { 0 };
                 let kind = *rb.kinds.add(c);
                 if kind == SIFT_CELL_INT as i32 {
                     *(*rb.i.add(c)).add(dst_idx) = if nu { 0 } else { *cv.i.add(src_idx) };
@@ -108,12 +91,11 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                     *(*rb.slen.add(c)).add(dst_idx) = 0;
                 } else {
                     let slen = *cv.slen.add(src_idx);
-                    *(*rb.s.add(c)).add(dst_idx) =
-                        crate::f2::storage::root::entry::sift_str_arena_copy(
-                            rb.strs.as_mut_ptr().cast(),
-                            *cv.s.add(src_idx),
-                            slen,
-                        );
+                    *(*rb.s.add(c)).add(dst_idx) = crate::f2::storage::root::entry::sift_str_arena_copy(
+                        rb.strs.as_mut_ptr().cast(),
+                        *cv.s.add(src_idx),
+                        slen,
+                    );
                     *(*rb.slen.add(c)).add(dst_idx) = slen;
                 }
                 if !cv.xpay.is_null() && *cv.xplen.add(src_idx) > 0 {
@@ -152,9 +134,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             for k in k0..k1 {
                 let c = *rb.children.add(k) as usize;
                 let cv = &*cur.cols.add(c);
-                crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_reserve_child(
-                    rb, c as i32, cnt as u32,
-                )?;
+                crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_reserve_child(rb, c as i32, cnt as u32)?;
                 let ecap = *rb.ecap.add(c) as usize;
                 for j in 0..cnt {
                     copy_cursor_cell_to_rowbuf(rb, cv, c, e0 + j, edst + j, ecap)?;
@@ -189,10 +169,7 @@ pub unsafe fn sift_r3_part_stream_begin(
         *w.rel() = b.index().cast();
         *w.rel_info() = f;
         *w.part_id() = (*(*b.splits()).add(part_idx as usize)).id as u32;
-        *w.part_gen() =
-            crate::f2::storage::build::core::build::exports::sift_r3_f2_build_part_gen(
-                bs, part_idx,
-            )?;
+        *w.part_gen() = crate::f2::storage::build::core::build::exports::sift_r3_f2_build_part_gen(bs, part_idx)?;
         *w.level() = SIFT_MAX_PART_LEVEL;
         *w.tier() = SIFT_TIER_COLD_L2;
         *w.budget() = *b.budget() as usize;
@@ -200,13 +177,8 @@ pub unsafe fn sift_r3_part_stream_begin(
         *w.cx() = cx;
         *w.granule_cx() = bs_allocset_create(cx, c"sift f2 stream granule".as_ptr())?;
         *w.gbuf() = bs_rowbuf_new(spec)?;
-        *w.chunk_bodies() =
-            scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
-        *w.chunk_refs() = scope_alloc(
-            ((nc + 1) as usize) * core::mem::size_of::<CChunkRef>(),
-            true,
-        )?
-        .cast();
+        *w.chunk_bodies() = scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
+        *w.chunk_refs() = scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CChunkRef>(), true)?.cast();
         *w.gcols() = scope_alloc((nc as usize) * core::mem::size_of::<CColIn>(), true)?.cast();
         *w.dcodes() = scope_alloc((nc as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
         *w.dict_seen() = scope_alloc((nc as usize) * 8, true)?.cast();
@@ -222,18 +194,13 @@ pub unsafe fn sift_r3_part_stream_begin(
         dummy.ncols = (*f).ncols;
         dummy.ncol_ids = (*spec).ncol_ids;
         dummy.col_ids = (*spec).col_ids;
-        *w.range_types() = crate::f2::storage::granule::put::sift_range_zone_types(
-            *w.rel(),
-            (&dummy as *const CRows).cast(),
-        );
-        *w.col_stats() =
-            crate::f2::storage::meta::stats::sift_col_stats_begin((*f).ncols as u16).cast();
+        *w.range_types() =
+            crate::f2::storage::granule::put::sift_range_zone_types(*w.rel(), (&dummy as *const CRows).cast());
+        *w.col_stats() = crate::f2::storage::meta::stats::sift_col_stats_begin((*f).ncols as u16).cast();
         if !(*w.rel()).is_null() {
             let minor = sift_r3_saux_meta_minor(*w.rel())?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
-                *w.mstats() =
-                    crate::f2::storage::meta::mstats_build::sift_mstats_begin((*f).ncols as u16)
-                        .cast();
+                *w.mstats() = crate::f2::storage::meta::mstats_build::sift_mstats_begin((*f).ncols as u16).cast();
                 if (*spec).time_cols[0] > 0 {
                     *w.daymask() = crate::f2::storage::meta::daymask::sift_daymask_begin(
                         ((*spec).time_cols[0] - 1) as u16,
@@ -243,37 +210,21 @@ pub unsafe fn sift_r3_part_stream_begin(
                 }
             }
         }
-        let has_km =
-            crate::f2::storage::part::marks::sift_f2_rel_key_spec(f.cast(), w.km_spec().cast());
+        let has_km = crate::f2::storage::part::marks::sift_f2_rel_key_spec(f.cast(), w.km_spec().cast());
         *w.has_km_spec() = has_km;
         if has_km {
-            let km =
-                crate::f2::storage::meta::key_marks::sift_key_marks_begin(w.km_spec().cast(), true);
+            let km = crate::f2::storage::meta::key_marks::sift_key_marks_begin(w.km_spec().cast(), true);
             *w.km_builder() = km.cast();
             if !(*w.rel()).is_null() {
                 let minor = sift_r3_saux_meta_minor(*w.rel())?;
                 if minor >= u32::from(SIFT_F2_FMT_2_4) {
-                    crate::f2::storage::meta::key_marks::sift_key_marks_enable_subgran(
-                        km,
-                        (*spec).time_cols[0] as u16,
-                    );
+                    crate::f2::storage::meta::key_marks::sift_key_marks_enable_subgran(km, (*spec).time_cols[0] as u16);
                 }
             }
         }
-        let int_card = if !shared.is_null() {
-            shared_int_card(shared)
-        } else {
-            ptr::null()
-        };
+        let int_card = if !shared.is_null() { shared_int_card(shared) } else { ptr::null() };
         let mut drv = ptr::null_mut();
-        sift_r3_bs_derived_begin_try(
-            *w.rel(),
-            (*f).ncols,
-            (*spec).preagg_decl,
-            b.derived_ptr(),
-            int_card,
-            &mut drv,
-        )?;
+        sift_r3_bs_derived_begin_try(*w.rel(), (*f).ncols, (*spec).preagg_decl, b.derived_ptr(), int_card, &mut drv)?;
         *w.derived() = drv;
         *w.want_preagg() = (*spec).preagg;
         if *w.want_preagg() {
@@ -311,18 +262,10 @@ pub unsafe fn sift_r3_part_stream_begin(
         *w.want_point() = (*spec).ncol_ids == 0 && est_rows >= SIFT_POINT_MIN_ROWS;
         *w.pt_mem_cap() = (*w.budget() / 4).clamp(128 << 10, 64 << 20);
         if !(*spec).kll.is_null() && est_rows >= SIFT_AUX_KLL_MIN_ROWS as u64 {
-            sift_pg_base::guard::copy_opt(
-                (*spec).kll.cast::<u8>(),
-                w.kll_cols(),
-                SIFT_KLL_COLS_SIZE,
-            );
+            sift_pg_base::guard::copy_opt((*spec).kll.cast::<u8>(), w.kll_cols(), SIFT_KLL_COLS_SIZE);
             let kn = *w.kll_cols().cast::<c_int>();
             let kk = w.kll_cols().add(516).cast::<u16>();
-            let cap_k = if est_rows < SIFT_AUX_KLL_FULL_ROWS as u64 {
-                SIFT_AUX_KLL_SMALL_K as u16
-            } else {
-                u16::MAX
-            };
+            let cap_k = if est_rows < SIFT_AUX_KLL_FULL_ROWS as u64 { SIFT_AUX_KLL_SMALL_K as u16 } else { u16::MAX };
             for s in 0..kn as usize {
                 *kk.add(s) = (*kk.add(s)).min(cap_k);
             }
@@ -332,14 +275,7 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.has_kll() = true;
         }
         let mut uf = ptr::null_mut();
-        {
-            crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_begin(
-                *w.rel(),
-                est_rows,
-                cx,
-                &mut uf,
-            )
-        }?;
+        { crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_begin(*w.rel(), est_rows, cx, &mut uf) }?;
         *w.uniq_filter() = uf;
         Ok(w_raw.cast())
     }
@@ -365,9 +301,7 @@ pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void) -> Result<(), SiftErr
             sift_r3_bs_bulk_end_try(w.fallback_w())?;
             *w.fallback_open() = false;
         }
-        crate::f2::storage::lookup::build_read::finish::sift_derived_list_abort(
-            (*w.derived()).cast(),
-        );
+        crate::f2::storage::lookup::build_read::finish::sift_derived_list_abort((*w.derived()).cast());
         let mut freed = sift_r3_p1_ctx_mem_allocated(*w.cx());
         if !(*w.gbuf()).is_null() {
             freed += sift_r3_p1_ctx_mem_allocated((**w.gbuf()).cx.cast());

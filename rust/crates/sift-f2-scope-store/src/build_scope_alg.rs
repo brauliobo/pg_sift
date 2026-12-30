@@ -26,9 +26,7 @@ pub fn select_dual_excl_leaf(cands: &[DualExclCand]) -> i16 {
         if !c.is_ts && nonnull == 0 {
             continue;
         }
-        if u128::from(nonnull) * 100 <= u128::from(c.nrows) * 10
-            && (best < 0 || nonnull < best_nonnull)
-        {
+        if u128::from(nonnull) * 100 <= u128::from(c.nrows) * 10 && (best < 0 || nonnull < best_nonnull) {
             best_nonnull = nonnull;
             best = c.leaf;
         }
@@ -66,9 +64,7 @@ pub fn sum_part_runs_rows(
     mut gran_rows: impl FnMut(u32, u32) -> u64,
 ) -> u64 {
     let mut ord: Vec<usize> = (0..slots.len()).collect();
-    sift_host::sort::sort_unstable_by_key(&mut ord[..], |&i| {
-        (slots[i].part_gen, slots[i].phys_first)
-    });
+    sift_host::sort::sort_unstable_by_key(&mut ord[..], |&i| (slots[i].part_gen, slots[i].phys_first));
     let mut total = 0u64;
     for grp in ord.chunk_by(|&a, &b| slots[a].part_gen == slots[b].part_gen) {
         let (ngranules, whole_rows) = part_shape(slots[grp[0]].slot_idx);
@@ -151,9 +147,7 @@ pub fn solve_par_build_budget(
             continue;
         }
         let shard_keys = nkeys.div_ceil(np);
-        let kb = builder_part
-            .saturating_mul(u64::from(shard_keys))
-            .saturating_mul(key_bytes_per_key);
+        let kb = builder_part.saturating_mul(u64::from(shard_keys)).saturating_mul(key_bytes_per_key);
         let key_min = (2 * spill_blk).max(kb) as usize;
         let mut shared = base_layout_bytes.saturating_add(maxalign8(np_u * handoff_len_size));
         if shared > shared_cap || held.saturating_add(key_min.max(sort_bytes)) > budget / np_u {
@@ -161,23 +155,16 @@ pub fn solve_par_build_budget(
         }
         let handoff_bytes = obj_limit.min((shared_cap - shared) as u64);
         shared = shared.saturating_add(handoff_bytes as usize);
-        let share = (fold / np_u).min(
-            (budget.saturating_sub(shared).saturating_sub(held) / np_u)
-                .min((budget / np_u).saturating_sub(held)),
-        );
+        let share = (fold / np_u)
+            .min((budget.saturating_sub(shared).saturating_sub(held) / np_u).min((budget / np_u).saturating_sub(held)));
         if share < key_min {
             continue;
         }
-        let need = shared
-            .saturating_add(held)
-            .saturating_add(key_min.saturating_mul(np_u));
+        let need = shared.saturating_add(held).saturating_add(key_min.saturating_mul(np_u));
         let avail = budget.saturating_sub(need);
         let merge_handoff_bytes = obj_limit.min((budget / 8).min(avail) as u64);
         let merge_share = (fold / np_u).min(
-            (budget
-                .saturating_sub(shared.saturating_add(merge_handoff_bytes as usize))
-                .saturating_sub(held)
-                / np_u)
+            (budget.saturating_sub(shared.saturating_add(merge_handoff_bytes as usize)).saturating_sub(held) / np_u)
                 .min((budget / np_u).saturating_sub(held)),
         );
         return Some(ParBudgetSolution {
@@ -267,10 +254,7 @@ pub fn compute_scope_open_masks(
     let valid_mask = MeasMask::low_bits(nmeas);
     let base_mask = MeasMask::low_bits(base_nmeas);
     if requested.andnot(valid_mask).any() {
-        return ScopeOpenMasks {
-            valid: false,
-            ..Default::default()
-        };
+        return ScopeOpenMasks { valid: false, ..Default::default() };
     }
     let new_float = cfg_float_meas.and(valid_mask);
     let mut new_bin = cfg_bin_meas.and(valid_mask.andnot(base_mask));
@@ -285,16 +269,8 @@ pub fn compute_scope_open_masks(
     let path_meas = requested.and(cfg_path_meas);
     let map_meas = virt_mask.andnot(cfg_list_slot_mask);
     let list_meas = virt_mask.and(cfg_list_slot_mask);
-    let need_meas = if live {
-        requested.and(base_mask)
-    } else {
-        MeasMask::ALL
-    };
-    let need_map = if live {
-        map_meas.or(list_meas)
-    } else {
-        MeasMask::ALL
-    };
+    let need_meas = if live { requested.and(base_mask) } else { MeasMask::ALL };
+    let need_map = if live { map_meas.or(list_meas) } else { MeasMask::ALL };
     ScopeOpenMasks {
         path_meas,
         map_meas,

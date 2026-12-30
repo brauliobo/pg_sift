@@ -36,11 +36,7 @@ struct Host {
 impl Host {
     fn over(steps: &[i32]) -> Self {
         Self {
-            inputs: SweepInputs {
-                nentries: steps.len() as i32,
-                vac_hold: true,
-                ..SweepInputs::default()
-            },
+            inputs: SweepInputs { nentries: steps.len() as i32, vac_hold: true, ..SweepInputs::default() },
             steps: steps.to_vec(),
             ..Self::default()
         }
@@ -202,10 +198,7 @@ fn a_partition_with_delta_work_left_is_not_finished() {
 fn a_parallel_window_is_read_to_its_end_before_the_sweep_stops() {
     let mut h = Host::over(&[SIFT_MSTEP_MORE, SIFT_MSTEP_DEFERRED]);
     h.window = 2;
-    assert_eq!(
-        h.sweep(SIFT_F2_VACUUM_MAINTAIN),
-        (SIFT_MSTEP_MORE, false, 20)
-    );
+    assert_eq!(h.sweep(SIFT_F2_VACUUM_MAINTAIN), (SIFT_MSTEP_MORE, false, 20));
     assert!(h.did("window 0") && !h.did("compact 0"));
 }
 
@@ -215,10 +208,7 @@ fn full_and_merge_all_sweeps_open_parallel_windows_when_multiple_partitions() {
         let mut h = Host::over(&[SIFT_MSTEP_DONE, SIFT_MSTEP_DONE, SIFT_MSTEP_DONE]);
         h.window = 3;
         assert_eq!(h.sweep(mode), (SIFT_MSTEP_DONE, true, 30));
-        assert!(
-            h.did("window 0") && !h.did("compact 0"),
-            "mode {mode} must invoke open_window for nentries > 1"
-        );
+        assert!(h.did("window 0") && !h.did("compact 0"), "mode {mode} must invoke open_window for nentries > 1");
         assert_eq!(h.finished, [0, 1, 2]);
     }
 }
@@ -227,15 +217,9 @@ fn full_and_merge_all_sweeps_open_parallel_windows_when_multiple_partitions() {
 fn col_delta_prefix_runs_serially_then_batches_following_partitions_in_parallel() {
     assert_eq!(plan_index_window(&[], 64), (false, 1));
     assert_eq!(plan_index_window(&[true, false, false], 64), (false, 1));
-    assert_eq!(
-        plan_index_window(&[true, true, false, false], 64),
-        (false, 2)
-    );
+    assert_eq!(plan_index_window(&[true, true, false, false], 64), (false, 2));
     assert_eq!(plan_index_window(&[false, true, false], 64), (false, 1));
-    assert_eq!(
-        plan_index_window(&[false, false, true, false], 64),
-        (true, 2)
-    );
+    assert_eq!(plan_index_window(&[false, false, true, false], 64), (true, 2));
 
     let mut h = Host::over(&[SIFT_MSTEP_DONE; 5]);
     h.col_delta = vec![true, true, false, false, false];
@@ -251,11 +235,7 @@ fn col_delta_prefix_runs_serially_then_batches_following_partitions_in_parallel(
 #[test]
 fn an_owing_run_compacts_nothing() {
     let mut h = Host::over(&[SIFT_MSTEP_DONE]);
-    (
-        h.inputs.has_preagg,
-        h.inputs.has_list_lookup,
-        h.inputs.snapshot_blocked,
-    ) = (true, true, true);
+    (h.inputs.has_preagg, h.inputs.has_list_lookup, h.inputs.snapshot_blocked) = (true, true, true);
     assert_eq!(h.sweep(SIFT_F2_VACUUM_FULL), (SIFT_MSTEP_DONE, false, 0));
     assert!(h.did("owe") && h.did("planned 0") && !h.did("compact 0"));
 }
@@ -263,30 +243,19 @@ fn an_owing_run_compacts_nothing() {
 #[test]
 fn upkeep_under_backpressure_defers_the_rewrites() {
     let mut h = Host::default();
-    let refreshed =
-        run_post_compaction(&mut h, SIFT_F2_VACUUM_FULL, true, true, 5, 1).expect("upkeep");
+    let refreshed = run_post_compaction(&mut h, SIFT_F2_VACUUM_FULL, true, true, 5, 1).expect("upkeep");
     assert_eq!(refreshed, 0);
     assert_eq!(h.log, ["deferred", "defer scopes"]);
 }
 
 #[test]
 fn a_relocation_packs_the_tails_only_in_a_maintain_run() {
-    for (mode, packs) in [
-        (SIFT_F2_VACUUM_MAINTAIN, true),
-        (SIFT_F2_VACUUM_FULL, false),
-    ] {
+    for (mode, packs) in [(SIFT_F2_VACUUM_MAINTAIN, true), (SIFT_F2_VACUUM_FULL, false)] {
         let mut h = Host {
-            reloc: RelocInputs {
-                reusable: 1000,
-                high_water: 1000,
-                ..RelocInputs::default()
-            },
+            reloc: RelocInputs { reusable: 1000, high_water: 1000, ..RelocInputs::default() },
             ..Host::default()
         };
-        let so_far = RunSoFar {
-            quarantine_released: true,
-            ..RunSoFar::default()
-        };
+        let so_far = RunSoFar { quarantine_released: true, ..RunSoFar::default() };
         let out = run_tail_reloc(&mut h, mode, so_far, &mut false).expect("reloc");
         assert!(h.did("relocate"));
         assert_eq!(out.post_packed, packs);
@@ -295,19 +264,11 @@ fn a_relocation_packs_the_tails_only_in_a_maintain_run() {
 
 #[test]
 fn only_a_complete_run_records_the_relation_clean() {
-    for (sweep_completed, run_step, records) in [
-        (true, SIFT_MSTEP_DONE, true),
-        (false, SIFT_MSTEP_DONE, false),
-        (true, SIFT_MSTEP_MORE, false),
-    ] {
+    for (sweep_completed, run_step, records) in
+        [(true, SIFT_MSTEP_DONE, true), (false, SIFT_MSTEP_DONE, false), (true, SIFT_MSTEP_MORE, false)]
+    {
         let mut h = Host::default();
-        let end = RunEnd {
-            here: true,
-            within: true,
-            sweep_completed,
-            run_step,
-            ..RunEnd::default()
-        };
+        let end = RunEnd { here: true, within: true, sweep_completed, run_step, ..RunEnd::default() };
         assert!(!finish_run(&mut h, end).expect("finish"));
         assert_eq!(h.did("record clean"), records);
         assert!(h.did("shrink") && h.did("clear asked") && h.did("end"));

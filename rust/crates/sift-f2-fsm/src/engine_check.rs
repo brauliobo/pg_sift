@@ -1,9 +1,7 @@
 //! Diagnostics & integrity verification on [`FsmEngine`]: `check`,
 //! `stats_fast`, `quarantine_peek`, and `tail_blocker` (`src/core/f2/fsm/check.c`).
 
-use sift_f2_wire::caps::{
-    SIFT_COMPAT_FSM_STRUCT_Q, SIFT_ROCOMPAT_FSM_CHAIN, SIFT_ROCOMPAT_FSM_ROOT_V2,
-};
+use sift_f2_wire::caps::{SIFT_COMPAT_FSM_STRUCT_Q, SIFT_ROCOMPAT_FSM_CHAIN, SIFT_ROCOMPAT_FSM_ROOT_V2};
 use sift_host::{BlockNo, ExtentRange, Host, SiftError, check_interrupts};
 
 use crate::engine::FsmEngine;
@@ -27,8 +25,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         };
         for k in 0..SIFT_FSM_NCLASSES {
             st.class_extents[k] = root.meta.class_free_extents[k];
-            st.class_blocks[k] =
-                u64::from(root.meta.class_free_extents[k]) * u64::from(class_blocks(k));
+            st.class_blocks[k] = u64::from(root.meta.class_free_extents[k]) * u64::from(class_blocks(k));
         }
         for s in &root.slabs {
             st.meta_total += u64::from(s.nblocks);
@@ -56,11 +53,8 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
 
         for k in 0..SIFT_FSM_NCLASSES {
             check_interrupts(self.host)?;
-            let (entries, pages) = self.walk_list(
-                BlockNo::new(root.meta.class_head[k]),
-                k as u16,
-                meta.high_water.max(16) as usize,
-            )?;
+            let (entries, pages) =
+                self.walk_list(BlockNo::new(root.meta.class_head[k]), k as u16, meta.high_water.max(16) as usize)?;
             if entries.len() != root.meta.class_free_extents[k] as usize {
                 return Err(SiftError::corrupt_index(format!(
                     "Class {k} lists {} extents, the root counts {}.",
@@ -110,20 +104,17 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         if qsummary.quarantine_min_count != root.root_v2.quarantine_min_count
             || qsummary.quarantine_min_safexid != root.root_v2.quarantine_min_safexid
         {
-            return Err(SiftError::corrupt_index(
-                "The allocator root disagrees with the quarantine horizons.",
-            )
-            .with_detail(format!(
-                "expected ({}, {}), root ({}, {})",
-                qsummary.quarantine_min_safexid,
-                qsummary.quarantine_min_count,
-                root.root_v2.quarantine_min_safexid,
-                root.root_v2.quarantine_min_count
-            )));
+            return Err(SiftError::corrupt_index("The allocator root disagrees with the quarantine horizons.")
+                .with_detail(format!(
+                    "expected ({}, {}), root ({}, {})",
+                    qsummary.quarantine_min_safexid,
+                    qsummary.quarantine_min_count,
+                    root.root_v2.quarantine_min_safexid,
+                    root.root_v2.quarantine_min_count
+                )));
         }
 
-        let (struct_entries, spages) =
-            walk_struct_queue(self.host, self.rel, root, meta.high_water.max(16) as usize)?;
+        let (struct_entries, spages) = walk_struct_queue(self.host, self.rel, root, meta.high_water.max(16) as usize)?;
         list_pages.extend(spages);
         for e in &struct_entries {
             all.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
@@ -131,14 +122,10 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         st.struct_pending_blocks = root.struct_queue.blocks;
 
         if (meta.common.compat_flags & SIFT_COMPAT_FSM_STRUCT_Q) == 0 {
-            return Err(SiftError::corrupt_index(
-                "The structural queue format disagrees with the metapage.",
-            ));
+            return Err(SiftError::corrupt_index("The structural queue format disagrees with the metapage."));
         }
         if (meta.common.ro_compat_flags & SIFT_ROCOMPAT_FSM_ROOT_V2) == 0 {
-            return Err(SiftError::corrupt_index(
-                "The allocator root version disagrees with the metapage.",
-            ));
+            return Err(SiftError::corrupt_index("The allocator root version disagrees with the metapage."));
         }
 
         let dir = self.load_slab_dir_with_hw(root, meta.high_water)?;

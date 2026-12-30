@@ -16,11 +16,7 @@ unsafe fn emit_stream_alloc_init(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let tfl = sift_f2a_temp_file_limit();
         let cap = if tfl == 0 {
-            if pool_limit > 0 {
-                pool_limit.min(SIFT_MEM_POOL_MAX_INLINE)
-            } else {
-                SIFT_EMIT_STREAM_POOL_CAP
-            }
+            if pool_limit > 0 { pool_limit.min(SIFT_MEM_POOL_MAX_INLINE) } else { SIFT_EMIT_STREAM_POOL_CAP }
         } else if pool_limit > 0 {
             pool_limit.min(SIFT_EMIT_STREAM_POOL_CAP)
         } else {
@@ -58,87 +54,31 @@ unsafe fn emit_stream_alloc_init(
             Ok(())
         };
         let mut status: Result<(), sift_host::SiftError> = Ok(());
-        let mut init_one = |cond: bool,
-                            pool: *mut SiftScopePoolC,
-                            wr: Option<*mut SiftScopeWriteC>,
-                            flag: *mut bool| {
-            if status.is_ok() && cond {
-                status = init_list(&mut [(pool, wr, flag)]);
-            }
-        };
+        let mut init_one =
+            |cond: bool, pool: *mut SiftScopePoolC, wr: Option<*mut SiftScopeWriteC>, flag: *mut bool| {
+                if status.is_ok() && cond {
+                    status = init_list(&mut [(pool, wr, flag)]);
+                }
+            };
         for (cond, pool, flag) in [
             (true, &raw mut s.root_pool, &raw mut s.has_root_pool),
             (true, &raw mut s.l1_desc_pool, &raw mut s.has_l1_desc_pool),
-            (
-                s.has_time,
-                &raw mut s.year_desc_pool,
-                &raw mut s.has_year_desc_pool,
-            ),
-            (
-                s.has_time,
-                &raw mut s.day_desc_pool,
-                &raw mut s.has_day_desc_pool,
-            ),
-            (
-                s.has_excl,
-                &raw mut s.excl_key_pool,
-                &raw mut s.has_excl_key_pool,
-            ),
-            (
-                s.has_excl,
-                &raw mut s.excl_year_pool,
-                &raw mut s.has_excl_year_pool,
-            ),
-            (
-                s.has_excl,
-                &raw mut s.excl_month_pool,
-                &raw mut s.has_excl_month_pool,
-            ),
-            (
-                s.has_excl,
-                &raw mut s.excl_db_pool,
-                &raw mut s.has_excl_db_pool,
-            ),
+            (s.has_time, &raw mut s.year_desc_pool, &raw mut s.has_year_desc_pool),
+            (s.has_time, &raw mut s.day_desc_pool, &raw mut s.has_day_desc_pool),
+            (s.has_excl, &raw mut s.excl_key_pool, &raw mut s.has_excl_key_pool),
+            (s.has_excl, &raw mut s.excl_year_pool, &raw mut s.has_excl_year_pool),
+            (s.has_excl, &raw mut s.excl_month_pool, &raw mut s.has_excl_month_pool),
+            (s.has_excl, &raw mut s.excl_db_pool, &raw mut s.has_excl_db_pool),
         ] {
             init_one(cond, pool, None, flag);
         }
         for (cond, pool, wr, flag) in [
-            (
-                true,
-                &raw mut s.topk_pool,
-                &raw mut s.topk_wr,
-                &raw mut s.has_topk_pool,
-            ),
-            (
-                true,
-                &raw mut s.mm_pool,
-                &raw mut s.mm_wr,
-                &raw mut s.has_mm_pool,
-            ),
-            (
-                true,
-                &raw mut s.l2_pool,
-                &raw mut s.l2_wr,
-                &raw mut s.has_l2_pool,
-            ),
-            (
-                s.has_time,
-                &raw mut s.year_pool,
-                &raw mut s.year_wr,
-                &raw mut s.has_year_pool,
-            ),
-            (
-                s.has_time,
-                &raw mut s.day_pool,
-                &raw mut s.day_wr,
-                &raw mut s.has_day_pool,
-            ),
-            (
-                s.has_excl,
-                &raw mut s.excl_pool,
-                &raw mut s.excl_wr,
-                &raw mut s.has_excl_pool,
-            ),
+            (true, &raw mut s.topk_pool, &raw mut s.topk_wr, &raw mut s.has_topk_pool),
+            (true, &raw mut s.mm_pool, &raw mut s.mm_wr, &raw mut s.has_mm_pool),
+            (true, &raw mut s.l2_pool, &raw mut s.l2_wr, &raw mut s.has_l2_pool),
+            (s.has_time, &raw mut s.year_pool, &raw mut s.year_wr, &raw mut s.has_year_pool),
+            (s.has_time, &raw mut s.day_pool, &raw mut s.day_wr, &raw mut s.has_day_pool),
+            (s.has_excl, &raw mut s.excl_pool, &raw mut s.excl_wr, &raw mut s.has_excl_pool),
         ] {
             init_one(cond, pool, Some(wr), flag);
         }
@@ -168,9 +108,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let use_opt = !emr.legacy_f2
             && !emr.no_opt_streams
-            && (emr.ndims_meta > 0
-                || emr.nrollups_meta > 0
-                || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);
+            && (emr.ndims_meta > 0 || emr.nrollups_meta > 0 || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);
         let nrings = sift_hdr_rings(&emr.hdr);
         let raw = match emit_stream_alloc_init(
             parent,
@@ -195,18 +133,9 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         s.local_out = zero_write();
         s.local_out.append = sift_f2a_scope_write_flat_fn();
         s.local_out.arg = flat.cast();
-        s.local_out.len = if !flat.is_null() {
-            (&*flat).len as u64
-        } else {
-            0
-        };
-        s.out = if stream.is_null() {
-            &mut s.local_out
-        } else {
-            stream
-        };
-        s.raw_topk =
-            (emr.hdr.flags & SIFT_SMETA_L2_ONLY) != 0 && sift_host_colz_available(SIFT_CC_ALG_ZSTD);
+        s.local_out.len = if !flat.is_null() { (&*flat).len as u64 } else { 0 };
+        s.out = if stream.is_null() { &mut s.local_out } else { stream };
+        s.raw_topk = (emr.hdr.flags & SIFT_SMETA_L2_ONLY) != 0 && sift_host_colz_available(SIFT_CC_ALG_ZSTD);
         let bsrc = (&*s.out).borrow_source;
         let bfn = sift_f2a_scpool_borrow_fn();
         s.topk_pool.borrow_source = bsrc;
@@ -222,22 +151,10 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         s.day_wr.borrow = bfn;
         s.excl_wr.borrow = bfn;
         drop(_mcxt);
-        let res = sift_rs_f2a_emit_l0_section(
-            s.out,
-            s.dir.as_mut_ptr(),
-            &mut s.nsec,
-            em,
-            &mut s.l0_off64,
-        )
-        .and_then(|()| {
-            sift_rs_f2a_emit_begin_section(
-                s.out,
-                s.dir.as_mut_ptr(),
-                &mut s.nsec,
-                SEC_SCOPE_L1,
-                &mut s.l1_start,
-            )
-        });
+        let res =
+            sift_rs_f2a_emit_l0_section(s.out, s.dir.as_mut_ptr(), &mut s.nsec, em, &mut s.l0_off64).and_then(|()| {
+                sift_rs_f2a_emit_begin_section(s.out, s.dir.as_mut_ptr(), &mut s.nsec, SEC_SCOPE_L1, &mut s.l1_start)
+            });
         if let Err(e) = res {
             stream_close(raw, true);
             return Err(e);
@@ -258,9 +175,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
     unsafe {
         let caller = sift_host_current_mcxt();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let raw = match emit_stream_alloc_init(
-            caller, wide, nrings, has_time, has_excl, true, false, pool_limit,
-        ) {
+        let raw = match emit_stream_alloc_init(caller, wide, nrings, has_time, has_excl, true, false, pool_limit) {
             Ok(p) => p,
             Err(e) => {
                 drop(_mcxt);
@@ -288,12 +203,7 @@ unsafe fn stream_put_ring_as(
                 sift_rs_f2a_scope_topk_get_ring(rec.from, &rec.root, r, e.as_mut_ptr(), &mut n)?;
             } else {
                 let start = sift_ring_start(&rec.root, r, rec.topk_wide);
-                sift_topk_read(
-                    rec.topk.add(start as usize),
-                    n,
-                    rec.topk_wide,
-                    e.as_mut_ptr(),
-                );
+                sift_topk_read(rec.topk.add(start as usize), n, rec.topk_wide, e.as_mut_ptr());
             }
             let h = SiftTopKHeapC {
                 n,
@@ -341,10 +251,7 @@ pub(super) unsafe fn stream_pack_topk_block(
                 )
             })?;
             let extra = if legacy { 4usize } else { 0usize };
-            if clen > 0
-                && (clen + extra) * 100
-                    <= (raw_len as usize) * (100 - SIFT_SCOPE_TOPK_LZ4_MIN_PCT as usize)
-            {
+            if clen > 0 && (clen + extra) * 100 <= (raw_len as usize) * (100 - SIFT_SCOPE_TOPK_LZ4_MIN_PCT as usize) {
                 or.len = start as i32;
                 if legacy {
                     si_append(out.cast(), &raw32.to_ne_bytes())?;
@@ -356,24 +263,15 @@ pub(super) unsafe fn stream_pack_topk_block(
         Ok(())
     }
 }
-pub(super) unsafe fn stream_topk_flush_block(
-    s: &mut SiftEmitStreamState,
-) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn stream_topk_flush_block(s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.mcxt);
-        s.topk_dir.push(SiftScopeTopKBlock64C {
-            raw_off: s.topk_raw,
-            stored_off: s.topk_pool.len,
-        });
+        s.topk_dir.push(SiftScopeTopKBlock64C { raw_off: s.topk_raw, stored_off: s.topk_pool.len });
         s.topk_raw += s.topk_blk.len as u64;
         let mut _packed = false;
         let mut st = stream_pack_topk_block(&mut s.topk_blk, 0, false, &mut _packed);
         if st.is_ok() {
-            st = sift_rs_f2a_scpool_append(
-                &mut s.topk_pool,
-                s.topk_blk.data.cast(),
-                s.topk_blk.len as u64,
-            );
+            st = sift_rs_f2a_scpool_append(&mut s.topk_pool, s.topk_blk.data.cast(), s.topk_blk.len as u64);
         }
         s.topk_blk.len = 0;
         s.topk_blk.cursor = 0;
@@ -401,12 +299,7 @@ pub(super) unsafe fn stream_topk_append_raw(
             let fm = &*rec.from;
             let off = scope_ring_offset(&rec.root);
             let mut tmp = vec![0u8; bytes as usize];
-            sift_f2a_bytes_read(
-                ptr::from_ref(&fm.topk),
-                off,
-                u64::from(bytes),
-                tmp.as_mut_ptr().cast(),
-            )?;
+            sift_f2a_bytes_read(ptr::from_ref(&fm.topk), off, u64::from(bytes), tmp.as_mut_ptr().cast())?;
             return si_append(ptr::from_mut(&mut s.topk_blk).cast(), &tmp);
         }
         if bytes > 0 {

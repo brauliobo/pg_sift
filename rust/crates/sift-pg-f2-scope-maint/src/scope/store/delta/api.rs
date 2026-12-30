@@ -4,27 +4,20 @@ use crate::scope::store::added_rows::sift_rs_f2b_added_keyset;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::map_cells::{
-    CMapDispatch, CSiftScopeMapMeasure, sift_rs_f2b_map_accum_cells, sift_rs_f2b_map_part_code,
-    sift_rs_f2b_map_strings,
+    CMapDispatch, CSiftScopeMapMeasure, sift_rs_f2b_map_accum_cells, sift_rs_f2b_map_part_code, sift_rs_f2b_map_strings,
 };
 use crate::scope::store::over::core::{
-    CSiftF2sSink, CSiftPendDelIndex, sift_rs_f2b_keys_mask, sift_rs_f2b_px_may_hit,
-    sift_rs_f2b_rowset_index, sift_rs_f2b_rowset_run_sink, sift_rs_f2b_rowset_sink,
-    sift_rs_f2b_sink_add, sift_rs_f2b_slot_pending,
+    CSiftF2sSink, CSiftPendDelIndex, sift_rs_f2b_keys_mask, sift_rs_f2b_px_may_hit, sift_rs_f2b_rowset_index,
+    sift_rs_f2b_rowset_run_sink, sift_rs_f2b_rowset_sink, sift_rs_f2b_sink_add, sift_rs_f2b_slot_pending,
 };
 use crate::scope::store::over::dv::{
-    sift_rs_f2b_decode_dv_granules, sift_rs_f2b_dv_entry_rows, sift_rs_f2b_gone_cube,
-    sift_rs_f2b_slot_dirty,
+    sift_rs_f2b_decode_dv_granules, sift_rs_f2b_dv_entry_rows, sift_rs_f2b_gone_cube, sift_rs_f2b_slot_dirty,
 };
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn sift_f2s_rowset_index(p: *mut c_void, a: *mut c_void) {
-    unsafe {
-        crate::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_rowset_index(p, a)
-        })
-    };
+    unsafe { crate::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_rowset_index(p, a)) };
 }
 pub(crate) unsafe fn sift_f2s_sink_one(o: *mut c_void, s: *const c_void) -> CSiftF2sSink {
     let mut sink: Option<CSiftF2sSink> = None;
@@ -42,12 +35,7 @@ pub(crate) unsafe fn sift_f2s_sink_one(o: *mut c_void, s: *const c_void) -> CSif
 pub(crate) unsafe fn sift_f2s_sink_add(k: *mut CSiftF2sSink, r: *const c_void, i: u32, t: i64) {
     unsafe { pg_global::result(|| sift_rs_f2b_sink_add(k, r, i, t)) };
 }
-pub(crate) unsafe fn sift_f2s_rowset_run_sink(
-    a: *const c_void,
-    r: u32,
-    sp: CSiftScopeSpan,
-    k: *mut CSiftF2sSink,
-) {
+pub(crate) unsafe fn sift_f2s_rowset_run_sink(a: *const c_void, r: u32, sp: CSiftScopeSpan, k: *mut CSiftF2sSink) {
     unsafe { pg_global::result(|| sift_rs_f2b_rowset_run_sink(a, r, sp, k)) };
 }
 pub(crate) unsafe fn sift_f2s_rowset_sink(
@@ -58,9 +46,7 @@ pub(crate) unsafe fn sift_f2s_rowset_sink(
     sk: &mut CSiftF2sSink,
 ) {
     unsafe {
-        crate::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_rowset_sink(p, a, k, sp, sk)
-        });
+        crate::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_rowset_sink(p, a, k, sp, sk));
     }
 }
 pub(crate) unsafe fn sift_f2s_slot_pending(
@@ -70,9 +56,7 @@ pub(crate) unsafe fn sift_f2s_slot_pending(
 ) -> *const CSiftPendDelIndex {
     let mut r = ptr::null();
     unsafe {
-        crate::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_slot_pending(p, s, pd, &mut r)
-        });
+        crate::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_slot_pending(p, s, pd, &mut r));
     }
     r
 }
@@ -84,9 +68,7 @@ pub(crate) unsafe fn sift_f2s_px_may_hit(
 ) -> bool {
     let mut r = false;
     unsafe {
-        crate::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_px_may_hit(p, s, g, t, &mut r)
-        });
+        crate::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_px_may_hit(p, s, g, t, &mut r));
     }
     r
 }
@@ -95,22 +77,12 @@ pub(crate) unsafe fn sift_f2s_keys_mask(
     sp: *const CSiftScopeSpan,
 ) -> *const c_void {
     let mut r = ptr::null();
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_keys_mask(p, sp, &mut r)
-        })
-    };
+    unsafe { sift_pg_base::pg::frame::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_keys_mask(p, sp, &mut r)) };
     r
 }
-pub unsafe fn sift_f2s_map_strings(
-    p: *mut crate::scope::store::structs::CScopeParts,
-) -> *const CMapDispatch {
+pub unsafe fn sift_f2s_map_strings(p: *mut crate::scope::store::structs::CScopeParts) -> *const CMapDispatch {
     let mut r = ptr::null();
-    unsafe {
-        crate::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_map_strings(p, &mut r)
-        })
-    };
+    unsafe { crate::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_map_strings(p, &mut r)) };
     r
 }
 pub unsafe fn sift_f2s_map_part_code(
@@ -121,9 +93,7 @@ pub unsafe fn sift_f2s_map_part_code(
 ) -> i32 {
     let mut r = -1i32;
     unsafe {
-        crate::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_map_part_code(p, s, m, kl, &mut r)
-        });
+        crate::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_map_part_code(p, s, m, kl, &mut r));
     }
     r
 }
@@ -137,9 +107,7 @@ pub(crate) unsafe fn sift_f2s_map_accum_cells(
 ) -> bool {
     let mut r = false;
     unsafe {
-        crate::pg_result(rel, || {
-            sift_rs_f2b_map_accum_cells(rel, pp, c, dn, cnt, ix, &mut r)
-        });
+        crate::pg_result(rel, || sift_rs_f2b_map_accum_cells(rel, pp, c, dn, cnt, ix, &mut r));
     }
     r
 }
@@ -160,21 +128,12 @@ pub(crate) unsafe fn sift_f2s_decode_dv_granules(
     o: *mut c_void,
 ) {
     unsafe {
-        crate::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_decode_dv_granules(p, s, dv, nd, pr, t, o)
-        });
+        crate::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_decode_dv_granules(p, s, dv, nd, pr, t, o));
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_dirty(
-    p: *mut crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_slot_dirty(p: *mut crate::scope::store::structs::CScopeParts, s: *mut c_void) -> bool {
     let mut r = false;
-    unsafe {
-        crate::pg_try_fn(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_slot_dirty(p, s.cast(), &mut r)
-        })
-    };
+    unsafe { crate::pg_try_fn(parts_rel(p.cast()).cast(), || sift_rs_f2b_slot_dirty(p, s.cast(), &mut r)) };
     r
 }
 pub(crate) unsafe extern "C" fn sift_f2s_gone_cube(
@@ -201,9 +160,7 @@ pub(crate) unsafe fn sift_f2s_added_keyset(
 ) -> bool {
     let mut r = false;
     unsafe {
-        crate::pg_result(parts_rel(p.cast()).cast(), || {
-            sift_rs_f2b_added_keyset(p, mr, f, ks, em, &mut r)
-        });
+        crate::pg_result(parts_rel(p.cast()).cast(), || sift_rs_f2b_added_keyset(p, mr, f, ks, em, &mut r));
     }
     r
 }

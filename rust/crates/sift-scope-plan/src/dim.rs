@@ -64,12 +64,7 @@ pub fn is_dim_col(dims: &[LayoutDimDesc], col: i32) -> bool {
 }
 
 /// Checks whether a candidate `ARR_FLAGS` layout dim path matches `(arr_key, fld)`.
-pub fn arr_flag_path_matches(
-    parent_path: Option<&str>,
-    col_path: &str,
-    arr_key: Option<&str>,
-    fld: &str,
-) -> bool {
+pub fn arr_flag_path_matches(parent_path: Option<&str>, col_path: &str, arr_key: Option<&str>, fld: &str) -> bool {
     let pdot = parent_path.and_then(|p| p.find('.').map(|i| &p[i + 1..]));
     match arr_key {
         None => {
@@ -115,14 +110,7 @@ pub struct DimFilterCompileOut {
 
 impl DimFilterCompileOut {
     fn new(tag: i32, dim: i32, neg: u8, fclause: i32, need_str: Option<String>) -> Self {
-        Self {
-            fclause,
-            dim_bit: 1u32 << (dim as u32),
-            need_str,
-            tag,
-            dim,
-            neg,
-        }
+        Self { fclause, dim_bit: 1u32 << (dim as u32), need_str, tag, dim, neg }
     }
 }
 
@@ -146,13 +134,9 @@ pub fn compile_dim_filter_pred(
             make_dim_fclause(FCLAUSE_DIM_NULL, dim, n, 0),
             None,
         )),
-        DimPredKind::BoolVar => Some(DimFilterCompileOut::new(
-            FCLAUSE_DIM_EQ_INT,
-            dim,
-            0,
-            0,
-            Some(if neg { "0" } else { "1" }.to_owned()),
-        )),
+        DimPredKind::BoolVar => {
+            Some(DimFilterCompileOut::new(FCLAUSE_DIM_EQ_INT, dim, 0, 0, Some(if neg { "0" } else { "1" }.to_owned())))
+        }
         DimPredKind::KeyExists => Some(DimFilterCompileOut::new(
             FCLAUSE_DIM_KEY_EX,
             dim,
@@ -160,20 +144,8 @@ pub fn compile_dim_filter_pred(
             make_dim_fclause(FCLAUSE_DIM_KEY_EX, dim, n, 0),
             None,
         )),
-        DimPredKind::CmpInt => Some(DimFilterCompileOut::new(
-            FCLAUSE_DIM_EQ_INT,
-            dim,
-            n,
-            0,
-            Some(ival.to_string()),
-        )),
-        DimPredKind::CmpStr => Some(DimFilterCompileOut::new(
-            FCLAUSE_DIM_EQ_STR,
-            dim,
-            n,
-            0,
-            Some(str_val?.to_owned()),
-        )),
+        DimPredKind::CmpInt => Some(DimFilterCompileOut::new(FCLAUSE_DIM_EQ_INT, dim, n, 0, Some(ival.to_string()))),
+        DimPredKind::CmpStr => Some(DimFilterCompileOut::new(FCLAUSE_DIM_EQ_STR, dim, n, 0, Some(str_val?.to_owned()))),
         DimPredKind::ArrFlag => None,
     }
 }
@@ -189,13 +161,7 @@ pub struct DimQualCompileOut {
 }
 
 /// Compiles a classified dim predicate for a fact-level `WHERE` qual.
-pub fn compile_dim_qual_pred(
-    kind: DimPredKind,
-    dim: i32,
-    neg: bool,
-    ival: i64,
-    bit: i32,
-) -> Option<DimQualCompileOut> {
+pub fn compile_dim_qual_pred(kind: DimPredKind, dim: i32, neg: bool, ival: i64, bit: i32) -> Option<DimQualCompileOut> {
     if !(0..32).contains(&dim) {
         return None;
     }
@@ -203,55 +169,25 @@ pub fn compile_dim_qual_pred(
     match kind {
         DimPredKind::NullTest => Some(DimQualCompileOut {
             dim,
-            op: if neg {
-                SDFLT_IS_NOT_NULL
-            } else {
-                SDFLT_IS_NULL
-            },
+            op: if neg { SDFLT_IS_NOT_NULL } else { SDFLT_IS_NULL },
             neg: 0,
             ival: 0,
             need_str: false,
         }),
-        DimPredKind::BoolVar => Some(DimQualCompileOut {
-            dim,
-            op: SDFLT_EQ_INT,
-            neg: 0,
-            ival: if neg { 0 } else { 1 },
-            need_str: false,
-        }),
-        DimPredKind::KeyExists => Some(DimQualCompileOut {
-            dim,
-            op: SDFLT_KEY_EXISTS,
-            neg: n,
-            ival: 1,
-            need_str: false,
-        }),
+        DimPredKind::BoolVar => {
+            Some(DimQualCompileOut { dim, op: SDFLT_EQ_INT, neg: 0, ival: if neg { 0 } else { 1 }, need_str: false })
+        }
+        DimPredKind::KeyExists => {
+            Some(DimQualCompileOut { dim, op: SDFLT_KEY_EXISTS, neg: n, ival: 1, need_str: false })
+        }
         DimPredKind::ArrFlag => {
             if !(0..63).contains(&bit) {
                 return None;
             }
-            Some(DimQualCompileOut {
-                dim,
-                op: SDFLT_ARR_FLAG_HAS,
-                neg: n,
-                ival: 1i64 << (bit as u32),
-                need_str: false,
-            })
+            Some(DimQualCompileOut { dim, op: SDFLT_ARR_FLAG_HAS, neg: n, ival: 1i64 << (bit as u32), need_str: false })
         }
-        DimPredKind::CmpInt => Some(DimQualCompileOut {
-            dim,
-            op: SDFLT_EQ_INT,
-            neg: n,
-            ival,
-            need_str: false,
-        }),
-        DimPredKind::CmpStr => Some(DimQualCompileOut {
-            dim,
-            op: SDFLT_EQ_STR,
-            neg: n,
-            ival: 0,
-            need_str: true,
-        }),
+        DimPredKind::CmpInt => Some(DimQualCompileOut { dim, op: SDFLT_EQ_INT, neg: n, ival, need_str: false }),
+        DimPredKind::CmpStr => Some(DimQualCompileOut { dim, op: SDFLT_EQ_STR, neg: n, ival: 0, need_str: true }),
     }
 }
 
@@ -293,20 +229,11 @@ pub fn finalize_dims(
     }
     for (j, a) in aggs.iter().enumerate() {
         let is_map = j < 32 && ((map_agg_mask >> (j as u32)) & 1) != 0;
-        let att_in_bin = a.attno >= 0
-            && a.attno < 128
-            && ((bin_meas[(a.attno as usize) >> 6] >> ((a.attno as u32) & 63)) & 1) != 0;
-        let bin_ok =
-            a.fclause >= 1 && a.fclause <= 63 && if is_map { map_has_cuts } else { att_in_bin };
-        let dist_ok = is_map
-            && map_each
-            && a.kind == SAGG_COUNT_DISTINCT
-            && a.fclause == FCLAUSE_DIST_NOTNULL;
-        if a.fclause > 0
-            && (a.fclause & (FCLAUSE_ARR_FLAG | FCLAUSE_DIM_TAG_MASK)) == 0
-            && !dist_ok
-            && !bin_ok
-        {
+        let att_in_bin =
+            a.attno >= 0 && a.attno < 128 && ((bin_meas[(a.attno as usize) >> 6] >> ((a.attno as u32) & 63)) & 1) != 0;
+        let bin_ok = a.fclause >= 1 && a.fclause <= 63 && if is_map { map_has_cuts } else { att_in_bin };
+        let dist_ok = is_map && map_each && a.kind == SAGG_COUNT_DISTINCT && a.fclause == FCLAUSE_DIST_NOTNULL;
+        if a.fclause > 0 && (a.fclause & (FCLAUSE_ARR_FLAG | FCLAUSE_DIM_TAG_MASK)) == 0 && !dist_ok && !bin_ok {
             return None;
         }
     }
@@ -407,24 +334,13 @@ pub fn pack_dims(
         out.extend_from_slice(&[g.dim, g.ty as i32, g.coll as i32, g.join, g.attr]);
     }
     for j in joins {
-        out.extend_from_slice(&[
-            j.dim,
-            j.nout,
-            j.nfilters,
-            i32::from(j.left),
-            i32::from(j.check_dup),
-        ]);
+        out.extend_from_slice(&[j.dim, j.nout, j.nfilters, i32::from(j.left), i32::from(j.check_dup)]);
     }
     out
 }
 
 /// Unpacked dim pack bundle `(hdr, filters, groups, joins)`.
-pub(crate) type UnpackedDims = (
-    DimPackHdr,
-    Vec<DimFilterPack>,
-    Vec<DimGroupPack>,
-    Vec<DimJoinPack>,
-);
+pub(crate) type UnpackedDims = (DimPackHdr, Vec<DimFilterPack>, Vec<DimGroupPack>, Vec<DimJoinPack>);
 
 /// Unpacks and validates the integer wire format of `sift_agg_scope_dim_unpack`.
 pub fn unpack_dims(ints: &[i32]) -> Option<UnpackedDims> {

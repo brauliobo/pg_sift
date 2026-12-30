@@ -36,9 +36,7 @@ fn longest(w: &Word<'_>, tab: &[Suffix]) -> Option<Suffix> {
         return None;
     }
     let last = w.buf[w.len - 1];
-    tab.iter()
-        .find(|&&entry| entry.s[entry.s.len() - 1] == last && ends(w, entry.s))
-        .copied()
+    tab.iter().find(|&&entry| entry.s[entry.s.len() - 1] == last && ends(w, entry.s)).copied()
 }
 
 #[inline]
@@ -62,8 +60,7 @@ fn shortv(w: &Word<'_>, end: usize) -> bool {
     let s = &w.buf[..w.len];
     if end >= 3 {
         let c = s[end - 1];
-        if !is_v(c) && c != b'w' && c != b'x' && c != b'Y' && is_v(s[end - 2]) && !is_v(s[end - 3])
-        {
+        if !is_v(c) && c != b'w' && c != b'x' && c != b'Y' && is_v(s[end - 2]) && !is_v(s[end - 3]) {
             return true;
         }
     }
@@ -74,255 +71,78 @@ fn shortv(w: &Word<'_>, end: usize) -> bool {
 }
 
 const EXCEPTION1_TAB: &[Suffix] = &[
-    Suffix {
-        s: b"skis",
-        to: b"ski",
-    },
-    Suffix {
-        s: b"skies",
-        to: b"sky",
-    },
-    Suffix {
-        s: b"idly",
-        to: b"idl",
-    },
-    Suffix {
-        s: b"gently",
-        to: b"gentl",
-    },
-    Suffix {
-        s: b"ugly",
-        to: b"ugli",
-    },
-    Suffix {
-        s: b"early",
-        to: b"earli",
-    },
-    Suffix {
-        s: b"only",
-        to: b"onli",
-    },
-    Suffix {
-        s: b"singly",
-        to: b"singl",
-    },
-    Suffix {
-        s: b"sky",
-        to: b"sky",
-    },
-    Suffix {
-        s: b"news",
-        to: b"news",
-    },
-    Suffix {
-        s: b"howe",
-        to: b"howe",
-    },
-    Suffix {
-        s: b"atlas",
-        to: b"atlas",
-    },
-    Suffix {
-        s: b"cosmos",
-        to: b"cosmos",
-    },
-    Suffix {
-        s: b"bias",
-        to: b"bias",
-    },
-    Suffix {
-        s: b"andes",
-        to: b"andes",
-    },
+    Suffix { s: b"skis", to: b"ski" },
+    Suffix { s: b"skies", to: b"sky" },
+    Suffix { s: b"idly", to: b"idl" },
+    Suffix { s: b"gently", to: b"gentl" },
+    Suffix { s: b"ugly", to: b"ugli" },
+    Suffix { s: b"early", to: b"earli" },
+    Suffix { s: b"only", to: b"onli" },
+    Suffix { s: b"singly", to: b"singl" },
+    Suffix { s: b"sky", to: b"sky" },
+    Suffix { s: b"news", to: b"news" },
+    Suffix { s: b"howe", to: b"howe" },
+    Suffix { s: b"atlas", to: b"atlas" },
+    Suffix { s: b"cosmos", to: b"cosmos" },
+    Suffix { s: b"bias", to: b"bias" },
+    Suffix { s: b"andes", to: b"andes" },
     // Idempotent exception outputs
-    Suffix {
-        s: b"ski",
-        to: b"ski",
-    },
-    Suffix {
-        s: b"idl",
-        to: b"idl",
-    },
-    Suffix {
-        s: b"gentl",
-        to: b"gentl",
-    },
-    Suffix {
-        s: b"ugli",
-        to: b"ugli",
-    },
-    Suffix {
-        s: b"earli",
-        to: b"earli",
-    },
-    Suffix {
-        s: b"onli",
-        to: b"onli",
-    },
-    Suffix {
-        s: b"singl",
-        to: b"singl",
-    },
+    Suffix { s: b"ski", to: b"ski" },
+    Suffix { s: b"idl", to: b"idl" },
+    Suffix { s: b"gentl", to: b"gentl" },
+    Suffix { s: b"ugli", to: b"ugli" },
+    Suffix { s: b"earli", to: b"earli" },
+    Suffix { s: b"onli", to: b"onli" },
+    Suffix { s: b"singl", to: b"singl" },
 ];
 
 const STEP2_TAB: &[Suffix] = &[
-    Suffix {
-        s: b"ization",
-        to: b"ize",
-    },
-    Suffix {
-        s: b"ational",
-        to: b"ate",
-    },
-    Suffix {
-        s: b"fulness",
-        to: b"ful",
-    },
-    Suffix {
-        s: b"ousness",
-        to: b"ous",
-    },
-    Suffix {
-        s: b"iveness",
-        to: b"ive",
-    },
-    Suffix {
-        s: b"tional",
-        to: b"tion",
-    },
-    Suffix {
-        s: b"biliti",
-        to: b"ble",
-    },
-    Suffix {
-        s: b"lessli",
-        to: b"less",
-    },
-    Suffix {
-        s: b"entli",
-        to: b"ent",
-    },
-    Suffix {
-        s: b"ation",
-        to: b"ate",
-    },
-    Suffix {
-        s: b"alism",
-        to: b"al",
-    },
-    Suffix {
-        s: b"aliti",
-        to: b"al",
-    },
-    Suffix {
-        s: b"ousli",
-        to: b"ous",
-    },
-    Suffix {
-        s: b"iviti",
-        to: b"ive",
-    },
-    Suffix {
-        s: b"fulli",
-        to: b"ful",
-    },
-    Suffix {
-        s: b"ogist",
-        to: b"og",
-    },
-    Suffix {
-        s: b"enci",
-        to: b"ence",
-    },
-    Suffix {
-        s: b"anci",
-        to: b"ance",
-    },
-    Suffix {
-        s: b"abli",
-        to: b"able",
-    },
-    Suffix {
-        s: b"izer",
-        to: b"ize",
-    },
-    Suffix {
-        s: b"ator",
-        to: b"ate",
-    },
-    Suffix {
-        s: b"alli",
-        to: b"al",
-    },
-    Suffix {
-        s: b"bli",
-        to: b"ble",
-    },
+    Suffix { s: b"ization", to: b"ize" },
+    Suffix { s: b"ational", to: b"ate" },
+    Suffix { s: b"fulness", to: b"ful" },
+    Suffix { s: b"ousness", to: b"ous" },
+    Suffix { s: b"iveness", to: b"ive" },
+    Suffix { s: b"tional", to: b"tion" },
+    Suffix { s: b"biliti", to: b"ble" },
+    Suffix { s: b"lessli", to: b"less" },
+    Suffix { s: b"entli", to: b"ent" },
+    Suffix { s: b"ation", to: b"ate" },
+    Suffix { s: b"alism", to: b"al" },
+    Suffix { s: b"aliti", to: b"al" },
+    Suffix { s: b"ousli", to: b"ous" },
+    Suffix { s: b"iviti", to: b"ive" },
+    Suffix { s: b"fulli", to: b"ful" },
+    Suffix { s: b"ogist", to: b"og" },
+    Suffix { s: b"enci", to: b"ence" },
+    Suffix { s: b"anci", to: b"ance" },
+    Suffix { s: b"abli", to: b"able" },
+    Suffix { s: b"izer", to: b"ize" },
+    Suffix { s: b"ator", to: b"ate" },
+    Suffix { s: b"alli", to: b"al" },
+    Suffix { s: b"bli", to: b"ble" },
     Suffix { s: b"ogi", to: b"" },
     Suffix { s: b"li", to: b"" },
 ];
 
 const STEP3_TAB: &[Suffix] = &[
-    Suffix {
-        s: b"ational",
-        to: b"ate",
-    },
-    Suffix {
-        s: b"tional",
-        to: b"tion",
-    },
-    Suffix {
-        s: b"alize",
-        to: b"al",
-    },
-    Suffix {
-        s: b"icate",
-        to: b"ic",
-    },
-    Suffix {
-        s: b"iciti",
-        to: b"ic",
-    },
-    Suffix {
-        s: b"ative",
-        to: b"*",
-    },
-    Suffix {
-        s: b"ical",
-        to: b"ic",
-    },
-    Suffix {
-        s: b"ness",
-        to: b"",
-    },
+    Suffix { s: b"ational", to: b"ate" },
+    Suffix { s: b"tional", to: b"tion" },
+    Suffix { s: b"alize", to: b"al" },
+    Suffix { s: b"icate", to: b"ic" },
+    Suffix { s: b"iciti", to: b"ic" },
+    Suffix { s: b"ative", to: b"*" },
+    Suffix { s: b"ical", to: b"ic" },
+    Suffix { s: b"ness", to: b"" },
     Suffix { s: b"ful", to: b"" },
 ];
 
 const STEP4_TAB: &[Suffix] = &[
-    Suffix {
-        s: b"ement",
-        to: b"",
-    },
-    Suffix {
-        s: b"ance",
-        to: b"",
-    },
-    Suffix {
-        s: b"ence",
-        to: b"",
-    },
-    Suffix {
-        s: b"able",
-        to: b"",
-    },
-    Suffix {
-        s: b"ible",
-        to: b"",
-    },
-    Suffix {
-        s: b"ment",
-        to: b"",
-    },
+    Suffix { s: b"ement", to: b"" },
+    Suffix { s: b"ance", to: b"" },
+    Suffix { s: b"ence", to: b"" },
+    Suffix { s: b"able", to: b"" },
+    Suffix { s: b"ible", to: b"" },
+    Suffix { s: b"ment", to: b"" },
     Suffix { s: b"ant", to: b"" },
     Suffix { s: b"ent", to: b"" },
     Suffix { s: b"ism", to: b"" },
@@ -331,10 +151,7 @@ const STEP4_TAB: &[Suffix] = &[
     Suffix { s: b"ous", to: b"" },
     Suffix { s: b"ive", to: b"" },
     Suffix { s: b"ize", to: b"" },
-    Suffix {
-        s: b"ion",
-        to: b"*",
-    },
+    Suffix { s: b"ion", to: b"*" },
     Suffix { s: b"al", to: b"" },
     Suffix { s: b"er", to: b"" },
     Suffix { s: b"ic", to: b"" },
@@ -369,9 +186,7 @@ fn prelude(w: &mut Word<'_>) -> bool {
 }
 
 fn mark_regions(w: &mut Word<'_>) {
-    const PRE: &[&[u8]] = &[
-        b"gener", b"commun", b"arsen", b"past", b"univers", b"later", b"emerg", b"organ", b"inter",
-    ];
+    const PRE: &[&[u8]] = &[b"gener", b"commun", b"arsen", b"past", b"univers", b"later", b"emerg", b"organ", b"inter"];
     w.p1 = w.len;
     w.p2 = w.len;
     let mut c = None;
@@ -418,9 +233,7 @@ fn step_1a(w: &mut Word<'_>) {
 }
 
 fn step_1b_general(w: &mut Word<'_>, bra: usize) {
-    const DBL: &[&[u8]] = &[
-        b"bb", b"dd", b"ff", b"gg", b"mm", b"nn", b"pp", b"rr", b"tt",
-    ];
+    const DBL: &[&[u8]] = &[b"bb", b"dd", b"ff", b"gg", b"mm", b"nn", b"pp", b"rr", b"tt"];
     if !has_vowel(&w.buf[..bra]) {
         return;
     }
@@ -567,12 +380,7 @@ pub fn stem_en_in_place(s: &mut [u8], len: usize) -> usize {
             return len;
         }
     }
-    let mut w = Word {
-        buf: s,
-        len,
-        p1: 0,
-        p2: 0,
-    };
+    let mut w = Word { buf: s, len, p1: 0, p2: 0 };
     if exception1(&mut w) || len < 3 {
         return w.len;
     }

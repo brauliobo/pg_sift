@@ -1,9 +1,7 @@
 //! Safe deletion-vector granule decoding, union merge, and delta-tail parsing
 //! algorithms.
 
-use crate::delvec::{
-    DvKind, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32, SIFT_DVG_RLE_MAX_UNIQ,
-};
+use crate::delvec::{DvKind, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32, SIFT_DVG_RLE_MAX_UNIQ};
 
 pub const DV_KIND_ARRAY16: u8 = DvKind::Array16 as u8;
 pub const DV_KIND_BITMAP: u8 = DvKind::Bitmap as u8;
@@ -86,8 +84,7 @@ pub fn dv_decode_granule_rows(
         let mut k = 0u32;
         let mut last = 0u32;
         for (wi, ch) in src.chunks_exact(8).enumerate() {
-            let mut w =
-                u64::from_ne_bytes([ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7]]);
+            let mut w = u64::from_ne_bytes([ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7]]);
             while w != 0 {
                 let bit = w.trailing_zeros();
                 let row = (wi as u32) * 64 + bit;
@@ -147,22 +144,13 @@ pub fn dv_decode_granule_xmax(
         }
         let mut uniq = [(0u32, 0u32); SIFT_DVG_RLE_MAX_UNIQ];
         let pal_start = xoff + 4;
-        for (dst, ch) in uniq
-            .iter_mut()
-            .take(nu as usize)
-            .zip(bytes[pal_start..pal_start + (nu as usize) * 8].chunks_exact(8))
+        for (dst, ch) in
+            uniq.iter_mut().take(nu as usize).zip(bytes[pal_start..pal_start + (nu as usize) * 8].chunks_exact(8))
         {
-            *dst = (
-                u32::from_ne_bytes([ch[0], ch[1], ch[2], ch[3]]),
-                u32::from_ne_bytes([ch[4], ch[5], ch[6], ch[7]]),
-            );
+            *dst = (u32::from_ne_bytes([ch[0], ch[1], ch[2], ch[3]]), u32::from_ne_bytes([ch[4], ch[5], ch[6], ch[7]]));
         }
         let idx_start = pal_start + (nu as usize) * 8;
-        for (dst, &ix) in dst_xmax
-            .iter_mut()
-            .take(ndead)
-            .zip(&bytes[idx_start..idx_start + ndead])
-        {
+        for (dst, &ix) in dst_xmax.iter_mut().take(ndead).zip(&bytes[idx_start..idx_start + ndead]) {
             if (ix as u16) >= nu {
                 return Err(DvDecodeErr::PalIdx);
             }
@@ -176,23 +164,13 @@ pub fn dv_decode_granule_xmax(
     }
     if single {
         let s = &bytes[xoff..xoff + 8];
-        let entry = (
-            u32::from_ne_bytes([s[0], s[1], s[2], s[3]]),
-            u32::from_ne_bytes([s[4], s[5], s[6], s[7]]),
-        );
+        let entry = (u32::from_ne_bytes([s[0], s[1], s[2], s[3]]), u32::from_ne_bytes([s[4], s[5], s[6], s[7]]));
         for dst in dst_xmax.iter_mut().take(ndead) {
             *dst = entry;
         }
     } else {
-        for (dst, ch) in dst_xmax
-            .iter_mut()
-            .take(ndead)
-            .zip(bytes[xoff..xoff + ndead * 8].chunks_exact(8))
-        {
-            *dst = (
-                u32::from_ne_bytes([ch[0], ch[1], ch[2], ch[3]]),
-                u32::from_ne_bytes([ch[4], ch[5], ch[6], ch[7]]),
-            );
+        for (dst, ch) in dst_xmax.iter_mut().take(ndead).zip(bytes[xoff..xoff + ndead * 8].chunks_exact(8)) {
+            *dst = (u32::from_ne_bytes([ch[0], ch[1], ch[2], ch[3]]), u32::from_ne_bytes([ch[4], ch[5], ch[6], ch[7]]));
         }
     }
     Ok(())
@@ -248,49 +226,20 @@ pub fn dv_decode_delta_chunk_hdr(buf: &[u8]) -> Result<DvDeltaChunkParsed, DvDec
     }
     let (nmarks, granule_id, chunk_flags, pad, xmax, cmax, total_bytes) = if is32 {
         let nm = ne_u16(buf, 2);
-        (
-            nm,
-            ne_u32(buf, 4),
-            ne_u16(buf, 8),
-            ne_u16(buf, 10),
-            ne_u32(buf, 12),
-            ne_u32(buf, 16),
-            dv_chunk32_bytes(nm),
-        )
+        (nm, ne_u32(buf, 4), ne_u16(buf, 8), ne_u16(buf, 10), ne_u32(buf, 12), ne_u32(buf, 16), dv_chunk32_bytes(nm))
     } else {
         let gid = ne_u16(buf, 2) as u32;
         let nm = ne_u16(buf, 4);
-        (
-            nm,
-            gid,
-            ne_u16(buf, 6),
-            0,
-            ne_u32(buf, 8),
-            ne_u32(buf, 12),
-            dv_chunk16_bytes(nm),
-        )
+        (nm, gid, ne_u16(buf, 6), 0, ne_u32(buf, 8), ne_u32(buf, 12), dv_chunk16_bytes(nm))
     };
     if pad != 0 {
         return Err(DvDecodeErr::TailPad);
     }
-    Ok(DvDeltaChunkParsed {
-        magic,
-        nmarks,
-        granule_id,
-        chunk_flags,
-        xmax,
-        cmax,
-        hdr_bytes,
-        total_bytes,
-    })
+    Ok(DvDeltaChunkParsed { magic, nmarks, granule_id, chunk_flags, xmax, cmax, hdr_bytes, total_bytes })
 }
 
 /// Decodes and validates strictly increasing row indices of a delta chunk.
-pub fn dv_decode_delta_chunk_rows(
-    row_bytes: &[u8],
-    nmarks: usize,
-    grows: u16,
-) -> Result<Vec<u16>, DvDecodeErr> {
+pub fn dv_decode_delta_chunk_rows(row_bytes: &[u8], nmarks: usize, grows: u16) -> Result<Vec<u16>, DvDecodeErr> {
     if row_bytes.len() < nmarks * 2 {
         return Err(DvDecodeErr::TailCut);
     }

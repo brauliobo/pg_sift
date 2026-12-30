@@ -18,13 +18,7 @@ struct MiscState {
 }
 impl MiscState {
     const fn new() -> Self {
-        Self {
-            xst_last: 0,
-            xst_last_st: 0,
-            made: [(0, 0); MADE_N],
-            made_head: 0,
-            looks: [(0, 0); LOOKS],
-        }
+        Self { xst_last: 0, xst_last_st: 0, made: [(0, 0); MADE_N], made_head: 0, looks: [(0, 0); LOOKS] }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -36,11 +30,7 @@ pub fn sift_rs_f1_wbuf_xst_cached(xid: u32) -> u8 {
     }
     STATE.with(|s| {
         let st = s.borrow();
-        if st.xst_last == xid {
-            st.xst_last_st
-        } else {
-            0xFF
-        }
+        if st.xst_last == xid { st.xst_last_st } else { 0xFF }
     })
 }
 pub fn sift_rs_f1_wbuf_xst_store(xid: u32, status: u8) {
@@ -113,8 +103,7 @@ pub fn sift_rs_f1_maint_tick_due(index_oid: u32, now_us: i64, naptime_us: i64) -
         true
     })
 }
-pub type SiftColLeafKeysFn =
-    unsafe extern "C" fn(c_int, *const c_void, *mut i64, *mut i64, *mut bool) -> bool;
+pub type SiftColLeafKeysFn = unsafe extern "C" fn(c_int, *const c_void, *mut i64, *mut i64, *mut bool) -> bool;
 pub unsafe fn sift_rs_f1_key_range_build(
     cut: *const c_int,
     ncut: c_int,
@@ -157,24 +146,12 @@ pub unsafe fn sift_rs_f1_key_range_build(
                     let _ = upto.push_i64(hi);
                 }
                 let hi_bound = upto.prefix_next().unwrap_or_else(SiftBound::empty);
-                *out = SiftKeyRangeC {
-                    keys: SiftRangeC {
-                        lo: from.into(),
-                        hi: hi_bound.into(),
-                    },
-                    shared,
-                };
+                *out = SiftKeyRangeC { keys: SiftRangeC { lo: from.into(), hi: hi_bound.into() }, shared };
                 return true;
             }
         }
         let hi_bound = eq.prefix_next().unwrap_or_else(SiftBound::empty);
-        *out = SiftKeyRangeC {
-            keys: SiftRangeC {
-                lo: eq.into(),
-                hi: hi_bound.into(),
-            },
-            shared,
-        };
+        *out = SiftKeyRangeC { keys: SiftRangeC { lo: eq.into(), hi: hi_bound.into() }, shared };
         bounded
     }
 }

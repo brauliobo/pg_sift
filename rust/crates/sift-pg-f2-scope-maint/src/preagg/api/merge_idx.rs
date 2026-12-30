@@ -1,8 +1,6 @@
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::pdl::preagg::{
-    sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit,
-};
+use crate::f2::preagg::pdl::preagg::{sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit};
 use crate::host::{sift_granule_state_read, sift_part_decoded_size};
 use sift_abi::handles::*;
 #[inline]
@@ -10,29 +8,23 @@ unsafe fn sift_transform_preagg_corrs_free(corrs: *mut CTransformPreaggCorrs) {
     unsafe { crate::host::sift_transform_preagg_corrs_free(corrs.cast()) }
 }
 use super::super::corr::SiftPreaggCorrFilterC;
-use super::super::derived_ledger_api::{
-    sift_derived_append, sift_derived_get, sift_derived_record,
-};
+use super::super::derived_ledger_api::{sift_derived_append, sift_derived_get, sift_derived_record};
 use super::abi::{CDerivedBase, CPart, CPreaggIndexSpec, CTransformPreaggCorrs};
 use super::cd_stamp::sift_preagg_cd_folded_matches;
 use super::contrib_tree::sift_preagg_record_mergeable;
 use super::delta_merge::sift_preagg_plan_keeps_fact_lists;
 use super::merge_exec::merge_opened_parts;
 use super::merge_relink::relink_or_lookup_merge;
-use super::merge_runs::{
-    sift_merge_sources_sliced, sift_merge_try_col_lineage_carry, sift_preagg_read_run,
-};
+use super::merge_runs::{sift_merge_sources_sliced, sift_merge_try_col_lineage_carry, sift_preagg_read_run};
 use crate::f2::consts::{
-    SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS, SIFT_F24_LOGICAL_LINEAGE, SIFT_PREAGG_GLOBAL,
-    SIFT_PSTREAM_EXTREMA,
+    SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS, SIFT_F24_LOGICAL_LINEAGE, SIFT_PREAGG_GLOBAL, SIFT_PSTREAM_EXTREMA,
 };
 use crate::f2::preagg::api::am::sift_col_meta_read;
 use crate::f2::preagg::common::{
     MemoryContextDelete, MemoryContextReset, SIFT_CLNG_GRANULE_CONCAT, SIFT_DERIVED_BASE_DICT_REF,
-    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
-    SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
-    SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
+    SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
+    SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
 };
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::{host_alloc_bytes, sift_part_section};
@@ -45,9 +37,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-use sift_pg_core::sys::runtime::spool::{
-    sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_rewind,
-};
+use sift_pg_core::sys::runtime::spool::{sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_rewind};
 pub unsafe extern "C" fn sift_preagg_index_merge(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -61,11 +51,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
     unsafe {
         let src_ref = &*src;
         let desc = &src_ref.part;
-        if src_ref.patched
-            || desc.dv_blk != INVALID_BLOCK_NUMBER
-            || desc.ndead != 0
-            || desc.col_delta_nblocks != 0
-        {
+        if src_ref.patched || desc.dv_blk != INVALID_BLOCK_NUMBER || desc.ndead != 0 || desc.col_delta_nblocks != 0 {
             return false;
         }
         let cbase = base.cast::<CDerivedBase>();
@@ -87,8 +73,8 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         }
         let by_granule = spec_ref.granularity == SIFT_PREAGG_GRANULE as i32;
         let part = sift_part_open_desc(base_rel, desc, src_ref.part_id).cast::<CPart>();
-        let relevant_fold = (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0
-            && (lin.hdr.folded_att_bloom & spec_ref.att_bloom) != 0;
+        let relevant_fold =
+            (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0 && (lin.hdr.folded_att_bloom & spec_ref.att_bloom) != 0;
         let folded_gs = if relevant_fold {
             if !lin.event_folded_gs.is_null() {
                 lin.event_folded_gs
@@ -140,9 +126,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             sift_transform_preagg_corrs_free(&mut corrs_buf);
             return ok;
         }
-        if spec_ref.ncond_streams > 0
-            || (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) == 0
-            || lin.hdr.out_nrows != desc.nrows
+        if spec_ref.ncond_streams > 0 || (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) == 0 || lin.hdr.out_nrows != desc.nrows
         {
             sift_transform_preagg_corrs_free(&mut corrs_buf);
             return false;
@@ -158,10 +142,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let mut any_part_partials = false;
         let mut can_rollup = (lin.hdr.flags & SIFT_CLNG_GRANULE_CONCAT as u32) != 0;
         let (mut slot_base, mut rows) = (0u32, 0u64);
-        for (i, s) in sift_pg_base::guard::opt_slice(lin.sources, n)
-            .iter()
-            .enumerate()
-        {
+        for (i, s) in sift_pg_base::guard::opt_slice(lin.sources, n).iter().enumerate() {
             let m = sift_derived_record(previous, s.src_gen);
             if m.is_null() || ((*m).link.flags & SIFT_DERIVED_HAS_WHERE_EXC) != 0 {
                 sift_transform_preagg_corrs_free(&mut corrs_buf);
@@ -195,8 +176,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                     );
                 if !have_corrs
                     || !corrs_complete
-                    || ((*m).link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV))
-                        != 0
+                    || ((*m).link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) != 0
                     || (dv_miss && ((*m).link.src_dv_gen != 0 || (*m).link.src_ndead != 0))
                     || (cd_miss && ((*m).link.flags & SIFT_DERIVED_BATCH_CD) != 0)
                     || (!dv_miss && !cd_miss)
@@ -230,20 +210,14 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             all_global_members &= (m_ref.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
             slot_base += s.ngranules;
             *src_parts.add(i) = sift_part_open_desc(index, &m_ref.part, SIFT_DERIVED_PART_ID);
-            let sr = if s.live_rows != 0 || s.ndead != 0 {
-                s.live_rows
-            } else {
-                m_ref.part.nrows
-            };
+            let sr = if s.live_rows != 0 || s.ndead != 0 { s.live_rows } else { m_ref.part.nrows };
             *src_nrows.add(i) = sr;
             rows += sr;
         }
         let keeps_facts = sift_preagg_plan_keeps_fact_lists(&spec_ref.plan);
         let want_pp = spec_ref.granularity == SIFT_PREAGG_PART as i32
             && desc.ngranules > 1
-            && ((spec_ref.stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0
-                || keeps_facts
-                || any_part_partials);
+            && ((spec_ref.stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0 || keeps_facts || any_part_partials);
         let keep_pp = want_pp && can_rollup && slot_base == desc.ngranules;
         let mut record = SiftDerivedRecord::default();
         record.link.src_gen = desc.part_gen;
@@ -312,8 +286,7 @@ pub unsafe fn sift_preagg_global_merge(
                 + size_of::<crate::shared::CPreaggPart>() as u64
                 + 256
                 + (ncols as u64) * size_of::<*const u32>() as u64;
-            let input_est =
-                fixed + largest.max(2 * BLCKSZ as u64) + if !runs.is_null() { largest } else { 0 };
+            let input_est = fixed + largest.max(2 * BLCKSZ as u64) + if !runs.is_null() { largest } else { 0 };
             let fan = RUN_CAP.min((limit / input_est) as c_int);
             if fan < count.min(2) {
                 if !runs.is_null() {
@@ -322,11 +295,7 @@ pub unsafe fn sift_preagg_global_merge(
                 ok = false;
                 break;
             }
-            let next = if count > fan {
-                sift_spool_budget(((*build).budget / 16) as usize)
-            } else {
-                ptr::null_mut()
-            };
+            let next = if count > fan { sift_spool_budget(((*build).budget / 16) as usize) } else { ptr::null_mut() };
             largest = 0;
             let mut start: c_int = 0;
             loop {
@@ -356,23 +325,16 @@ pub unsafe fn sift_preagg_global_merge(
                             sift_derived_get(&(*build).ledger, cursor, &mut item);
                             cursor += 1;
                             let skip = !sift_preagg_record_mergeable(&item)
-                                || (!prior.is_null()
-                                    && (item.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0);
+                                || (!prior.is_null() && (item.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0);
                             if !skip {
                                 break;
                             }
                         }
-                        parts[i] =
-                            sift_part_open_desc(index, &item.part, SIFT_DERIVED_PART_ID).cast();
+                        parts[i] = sift_part_open_desc(index, &item.part, SIFT_DERIVED_PART_ID).cast();
                         rows[i] = item.part.nrows;
                     }
-                    let sec = sift_part_section(
-                        parts[i].cast(),
-                        sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
-                    );
-                    if !sec.is_null()
-                        && ((*sec).flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0
-                    {
+                    let sec = sift_part_section(parts[i].cast(), sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16);
+                    if !sec.is_null() && ((*sec).flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
                         charge += sift_part_decoded_size(index, parts[i].cast(), &*sec);
                         if charge > limit {
                             ok = false;
@@ -380,11 +342,7 @@ pub unsafe fn sift_preagg_global_merge(
                         }
                     }
                 }
-                let before = if !next.is_null() {
-                    sift_spool_len(next)
-                } else {
-                    0
-                };
+                let before = if !next.is_null() { sift_spool_len(next) } else { 0 };
                 if ok {
                     sift_host_preagg_mem_commit(batch.cast(), charge);
                     ok = merge_opened_parts(

@@ -18,15 +18,9 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 vr.fs = cio.b1;
                 vr.elevel = if cio.b2 { 17 } else { 13 };
                 vr.oldest_mxact = cio.c;
-                let next = CFullTransactionId {
-                    value: sift_f2d_read_next_fxid(),
-                };
+                let next = CFullTransactionId { value: sift_f2d_read_next_fxid() };
                 vr.raw_o = sift_vac_cutoff_fx(next, cio.a).value;
-                let safe = if vr.ag {
-                    vr.raw_o
-                } else {
-                    sift_standby_safe_horizon(vr.rel, false)
-                };
+                let safe = if vr.ag { vr.raw_o } else { sift_standby_safe_horizon(vr.rel, false) };
                 vr.old_fx = safe.min(vr.raw_o);
                 vr.frz_fx = sift_vac_cutoff_fx(next, cio.b).value;
                 vr.tgt_fx = if vr.ag { vr.old_fx } else { vr.frz_fx };
@@ -42,34 +36,16 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let mut cloc = CRelFileLocator::default();
                 let (mut rid, mut flags) = (0u32, 0u8);
                 sift_f2_pg_rel_info(vr.rel, &mut cloc, &mut rid, ptr::null_mut(), &mut flags);
-                let sloc = RelFileLocator {
-                    spc_oid: cloc.spc_oid,
-                    db_oid: cloc.db_oid,
-                    rel_number: cloc.rel_number,
-                };
+                let sloc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
                 vr.gbef = meta.next_gen.min(sift_lease_gen_cursor(&sloc));
                 vr.tr = !vr.fs && (cio.u0 & 1) != 0 && (*vr.store).opts.vacuum_truncate;
                 vr.ski = vr.fs || (cio.u0 & 2) != 0;
                 vr.kd = vr.ski && (flags & 4) != 0;
-                d2_op(
-                    12,
-                    &mut CSiftF2PgIo {
-                        b0: vr.fs,
-                        b1: sift_worker_paced(),
-                        ..Default::default()
-                    },
-                )?;
+                d2_op(12, &mut CSiftF2PgIo { b0: vr.fs, b1: sift_worker_paced(), ..Default::default() })?;
                 vr.bown = (cio.u0 & 4) != 0 && sift_maint_step_begin();
                 sift_f2_pin_cache_off(true);
                 vr.vhold = sift_maint_rel_vacuum_begin(rid, true);
-                d2_op(
-                    18,
-                    &mut CSiftF2PgIo {
-                        p0: vr.rel.cast(),
-                        a: 0,
-                        ..Default::default()
-                    },
-                )?;
+                d2_op(18, &mut CSiftF2PgIo { p0: vr.rel.cast(), a: 0, ..Default::default() })?;
                 if vr.elevel == 17 {
                     d2_op(
                         18,
@@ -82,11 +58,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     )?;
                 }
                 if !vr.ski {
-                    let mut iio = CSiftF2PgIo {
-                        p0: vr.rel.cast(),
-                        b0: true,
-                        ..Default::default()
-                    };
+                    let mut iio = CSiftF2PgIo { p0: vr.rel.cast(), b0: true, ..Default::default() };
                     d2_op(13, &mut iio)?;
                     vr.vc.nindexes = iio.a as c_int;
                     vr.vc.indexes = iio.p1.cast();
@@ -98,38 +70,15 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let (raw_e, _) = if m2.partdir_root_blk == INVALID_BLOCK_NUMBER {
                     (Vec::new(), 0)
                 } else {
-                    collect_range_inner(
-                        vr.rel,
-                        m2.partdir_root_blk,
-                        m2.partdir_level as u16,
-                        None,
-                        None,
-                        false,
-                    )?
+                    collect_range_inner(vr.rel, m2.partdir_root_blk, m2.partdir_level as u16, None, None, false)?
                 };
-                vr.entries = raw_e
-                    .into_iter()
-                    .map(|e| core::ptr::read(ptr::from_ref(&e).cast()))
-                    .collect();
-                d2_op(
-                    18,
-                    &mut CSiftF2PgIo {
-                        p0: vr.rel.cast(),
-                        a: 1,
-                        ..Default::default()
-                    },
-                )?;
-                let mut nb_io = CSiftF2PgIo {
-                    p0: vr.rel.cast(),
-                    ..Default::default()
-                };
+                vr.entries = raw_e.into_iter().map(|e| core::ptr::read(ptr::from_ref(&e).cast())).collect();
+                d2_op(18, &mut CSiftF2PgIo { p0: vr.rel.cast(), a: 1, ..Default::default() })?;
+                let mut nb_io = CSiftF2PgIo { p0: vr.rel.cast(), ..Default::default() };
                 c_op(6, &mut nb_io)?;
                 vr.vc.nblocks = nb_io.a;
                 vr.vc.parts_total = vr.entries.iter().map(|e| e.nparts as c_int).sum();
-                host_result!(sift_f2s3_chk_mcxt_create_try(
-                    c"sift table vacuum partition".as_ptr(),
-                    &mut vr.pcx
-                ))?;
+                host_result!(sift_f2s3_chk_mcxt_create_try(c"sift table vacuum partition".as_ptr(), &mut vr.pcx))?;
                 vr.rb = sift_vacuum_rewrite_budget(vr.ag);
                 if vr.em && vr.entries.len() > 1 {
                     let mut wb: Box<CSiftMaintWindow> = Box::new(FromZeros::new_zeroed());
@@ -152,21 +101,8 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             22 => vc_collect_part(vr, io.i0 as usize)?,
             23 => {
                 let (mut pending, mut idef, mut asw) = (0u32, false, false);
-                d2_op(
-                    18,
-                    &mut CSiftF2PgIo {
-                        a: 3,
-                        b: 1,
-                        c: 1,
-                        ..Default::default()
-                    },
-                )?;
-                sift_rs_f2_vac_batch_stats(
-                    vr.vc.rs_batch,
-                    &mut pending,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
+                d2_op(18, &mut CSiftF2PgIo { a: 3, b: 1, c: 1, ..Default::default() })?;
+                sift_rs_f2_vac_batch_stats(vr.vc.rs_batch, &mut pending, ptr::null_mut(), ptr::null_mut());
                 if pending > 0 && !sift_maint_step_spent(sift_f2_step_budget()) {
                     let pr = sift_tbl_vm_orphan_prep(
                         vr.rel,
@@ -177,14 +113,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     asw = !idef && sift_tbl_vm_orphan_prep_complete(pr.cast());
                     sift_tbl_vm_orphan_prep_free(pr.cast());
                 }
-                d2_op(
-                    18,
-                    &mut CSiftF2PgIo {
-                        a: 2,
-                        b: PROGRESS_VACUUM_PHASE_VACUUM_HEAP,
-                        ..Default::default()
-                    },
-                )?;
+                d2_op(18, &mut CSiftF2PgIo { a: 2, b: PROGRESS_VACUUM_PHASE_VACUUM_HEAP, ..Default::default() })?;
                 if vr.ag {
                     sift_tbl_rowlock_clear_lockers(vr.rel);
                 }
@@ -200,11 +129,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let cand = vr.entries[io.i0 as usize];
                 let res = (|| -> Result<u64, SiftError> {
                     crate::leaf::check_interrupts()?;
-                    if let Some(e) = crate::leaf::find_manifest_entry_res(
-                        vr.rel,
-                        cand.part_id,
-                        cand.key_lo.as_ptr(),
-                    )? {
+                    if let Some(e) = crate::leaf::find_manifest_entry_res(vr.rel, cand.part_id, cand.key_lo.as_ptr())? {
                         vc_part_old(vr.rel, &e, vr.old_fx)
                     } else {
                         Ok(vr.old_fx)
@@ -215,10 +140,8 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 io.a = res?;
             }
             25 => {
-                let wb = vr
-                    .win_buf
-                    .as_mut()
-                    .ok_or_else(|| SiftError::invariant("vacuum window buffer not initialized"))?;
+                let wb =
+                    vr.win_buf.as_mut().ok_or_else(|| SiftError::invariant("vacuum window buffer not initialized"))?;
                 let idxs = io.cp.cast::<i32>();
                 let defs = io.p.cast::<bool>();
                 wb.n = io.i0;
@@ -259,14 +182,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             )?,
             28 => {
                 let h = if io.a < vr.old_fx { io.a } else { 0 };
-                d2_op(
-                    15,
-                    &mut CSiftF2PgIo {
-                        p0: vr.rel.cast(),
-                        u0: h,
-                        ..Default::default()
-                    },
-                )?;
+                d2_op(15, &mut CSiftF2PgIo { p0: vr.rel.cast(), u0: h, ..Default::default() })?;
                 d2_op(
                     17,
                     &mut CSiftF2PgIo {
@@ -302,12 +218,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     },
                 );
                 io.b0 = idef || !vm_ok;
-                sift_rs_f2_vac_batch_stats(
-                    vr.vc.rs_batch,
-                    ptr::null_mut(),
-                    &mut tot_dead,
-                    ptr::null_mut(),
-                );
+                sift_rs_f2_vac_batch_stats(vr.vc.rs_batch, ptr::null_mut(), &mut tot_dead, ptr::null_mut());
                 let mt0 = crate::leaf::read_col_meta(vr.rel)?;
                 let dc = !vr.em || tot_dead > 0 || asw || mt0.manifest_version != vr.mbef;
                 if dc && !vr.ski && vr.vc.nindexes > 0 {
@@ -339,14 +250,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 if (*vr.store).nscopes > 0 {
                     let _ = sift_f2_scope_refresh(vr.rel);
                 }
-                d2_op(
-                    18,
-                    &mut CSiftF2PgIo {
-                        a: 2,
-                        b: PROGRESS_VACUUM_PHASE_FINAL_CLEANUP,
-                        ..Default::default()
-                    },
-                )?;
+                d2_op(18, &mut CSiftF2PgIo { a: 2, b: PROGRESS_VACUUM_PHASE_FINAL_CLEANUP, ..Default::default() })?;
                 if dc {
                     let m_meta = crate::leaf::read_col_meta(vr.rel)?;
                     let (m2, _) = if m_meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
@@ -364,26 +268,12 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     let mut lo = vr.old_fx;
                     for e in &m2 {
                         crate::leaf::check_interrupts()?;
-                        lo = vc_part_old(
-                            vr.rel,
-                            &*ptr::from_ref(e).cast::<CSiftPartitionEntry>(),
-                            lo,
-                        )?;
+                        lo = vc_part_old(vr.rel, &*ptr::from_ref(e).cast::<CSiftPartitionEntry>(), lo)?;
                     }
                     let h = if lo < vr.old_fx { lo } else { 0 };
-                    d2_op(
-                        15,
-                        &mut CSiftF2PgIo {
-                            p0: vr.rel.cast(),
-                            u0: h,
-                            ..Default::default()
-                        },
-                    )?;
+                    d2_op(15, &mut CSiftF2PgIo { p0: vr.rel.cast(), u0: h, ..Default::default() })?;
                     let mt = crate::leaf::read_col_meta(vr.rel)?;
-                    let mut nb_io = CSiftF2PgIo {
-                        p0: vr.rel.cast(),
-                        ..Default::default()
-                    };
+                    let mut nb_io = CSiftF2PgIo { p0: vr.rel.cast(), ..Default::default() };
                     c_op(6, &mut nb_io)?;
                     let (mut av, mut af, mut avf) = (0u32, 0u32, 0.0f64);
                     sift_tbl_vm_fractions(vr.rel, nb_io.a, &mut av, &mut af, &mut avf);
@@ -407,14 +297,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             31 => sift_horizon_vacuum_read_end(vr.rel),
             32 => {
                 sift_f2s_bridge_prune(vr.rel);
-                d2_op(
-                    18,
-                    &mut CSiftF2PgIo {
-                        a: 2,
-                        b: PROGRESS_VACUUM_PHASE_TRUNCATE,
-                        ..Default::default()
-                    },
-                )?;
+                d2_op(18, &mut CSiftF2PgIo { a: 2, b: PROGRESS_VACUUM_PHASE_TRUNCATE, ..Default::default() })?;
                 let qb = sift_fsm_stats_fast(vr.rel).quarantine_blocks;
                 if !(vr.tr && qb > 0 && vc_reclaim_ex(vr.rel.cast(), false)?) {
                     let _ = sift_fsm_reclaim(vr.rel);
@@ -424,21 +307,9 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     sift_mem_trim_os();
 
                     let st = store_open_impl(vr.rel)?;
-                    let gcut = if vr.em || sift_maint_step_active() {
-                        vr.gbef
-                    } else {
-                        0
-                    };
-                    let _ = sift_f2_tail_relocate_ex(
-                        vr.rel,
-                        st,
-                        vr.old_fx,
-                        i64::MIN,
-                        false,
-                        vr.kd,
-                        gcut,
-                        ptr::null_mut(),
-                    );
+                    let gcut = if vr.em || sift_maint_step_active() { vr.gbef } else { 0 };
+                    let _ =
+                        sift_f2_tail_relocate_ex(vr.rel, st, vr.old_fx, i64::MIN, false, vr.kd, gcut, ptr::null_mut());
                     let _ = sift_fsm_tail_shrink(vr.rel, false);
                 }
                 io.b0 = !vr.ski && !io.b0 && !sift_maint_step_spent(sift_f2_step_budget());
@@ -462,13 +333,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         ..Default::default()
                     },
                 )?;
-                d2_op(
-                    18,
-                    &mut CSiftF2PgIo {
-                        a: 6,
-                        ..Default::default()
-                    },
-                )?;
+                d2_op(18, &mut CSiftF2PgIo { a: 6, ..Default::default() })?;
                 sift_r3_l0_pace_pay_try()?;
             }
             33 => {
@@ -481,13 +346,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 sift_f2_pin_cache_off(false);
                 if vr.vhold {
                     let mut rid = 0u32;
-                    sift_f2_pg_rel_info(
-                        vr.rel,
-                        ptr::null_mut(),
-                        &mut rid,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    );
+                    sift_f2_pg_rel_info(vr.rel, ptr::null_mut(), &mut rid, ptr::null_mut(), ptr::null_mut());
                     sift_maint_rel_vacuum_end(rid, io.b0, false);
                 }
                 if vr.bown {
@@ -503,26 +362,17 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
         Ok(())
     }
 }
-pub unsafe fn vac_dead_tids_try(
-    vcp: *mut VacCtx,
-    tids: *const u64,
-    nt: u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn vac_dead_tids_try(vcp: *mut VacCtx, tids: *const u64, nt: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let vc = &mut *vcp.cast::<VacCtx>();
         let mut mx = vc_max_t(vc.nindexes);
         let mut rest = sift_pg_base::guard::opt_slice(tids, nt as usize);
         while !rest.is_empty() {
             if mx == 0 {
-                let _ = sift_maint_step_can_write_est(
-                    sift_f2_step_budget(),
-                    tbl_vacuum_tid_cost(vc.nindexes),
-                    false,
-                );
+                let _ = sift_maint_step_can_write_est(sift_f2_step_budget(), tbl_vacuum_tid_cost(vc.nindexes), false);
                 break;
             }
-            let pushed =
-                sift_rs_f2_vac_batch_push(vc.rs_batch, rest.as_ptr(), rest.len() as u32, mx);
+            let pushed = sift_rs_f2_vac_batch_push(vc.rs_batch, rest.as_ptr(), rest.len() as u32, mx);
             rest = &rest[pushed as usize..];
             if !rest.is_empty() {
                 if !vc_flush(vc, ptr::null())? {
@@ -571,14 +421,7 @@ unsafe fn vc_chunk_run_cb(ctx: *mut c_void, gens: *const u64, k: c_int, out: u64
     if !unsafe { sift_f2_vac_can_rewrite(out, k) } {
         return false;
     }
-    let wr = vc_cmp_grp(
-        c.r,
-        c.s,
-        c.e,
-        unsafe { opt_slice(gens, k.max(0) as usize) },
-        (false, false, c.kd),
-        c.ox,
-    );
+    let wr = vc_cmp_grp(c.r, c.s, c.e, unsafe { opt_slice(gens, k.max(0) as usize) }, (false, false, c.kd), c.ox);
     *rl = rl.saturating_sub(wr);
     true
 }
@@ -604,15 +447,7 @@ pub unsafe fn vac_compact_chunks_try(
                 key_hi: d.key_hi,
             });
         }
-        let mut ctx = ChunkRunCtx {
-            r,
-            s: s.cast(),
-            e: e.cast(),
-            kd,
-            ox: ox_u,
-            rl,
-            err: None,
-        };
+        let mut ctx = ChunkRunCtx { r, s: s.cast(), e: e.cast(), kd, ox: ox_u, rl, err: None };
         sift_rs_f2_vac_plan_chunks(
             &inp,
             gens,
@@ -677,19 +512,7 @@ pub struct SiftVacSettleArgs {
     pub kd: bool,
     pub l: *mut u64,
 }
-pub unsafe fn sift_vac_settle(
-    SiftVacSettleArgs {
-        r,
-        s,
-        c,
-        o,
-        rw,
-        t,
-        ag,
-        kd,
-        l,
-    }: SiftVacSettleArgs,
-) -> bool {
+pub unsafe fn sift_vac_settle(SiftVacSettleArgs { r, s, c, o, rw, t, ag, kd, l }: SiftVacSettleArgs) -> bool {
     unsafe {
         let mut sc = VacSettleCtx {
             rel: r.cast(),

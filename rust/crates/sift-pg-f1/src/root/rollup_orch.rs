@@ -23,8 +23,7 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
-pub type LeafLabelFn =
-    unsafe fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
+pub type LeafLabelFn = unsafe fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
 pub type IsDoneFn = unsafe fn(index: *mut sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
@@ -41,20 +40,14 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cx = create_context(cur, c"sift_col refresh census", false)?;
-        let max_fmt = if format_minor >= SIFT_COL_FORMAT_PRESENCE {
-            SIFT_COL_FORMAT_MAX_READ as u8
-        } else {
-            format_minor as u8
-        };
+        let max_fmt =
+            if format_minor >= SIFT_COL_FORMAT_PRESENCE { SIFT_COL_FORMAT_MAX_READ as u8 } else { format_minor as u8 };
         let mut n = 0usize;
         let nsegs_u = nsegs.max(0) as usize;
         let gens_sl = opt_slice_mut(gens_out, nsegs_u);
         let res = (|| -> Result<(), SiftError> {
             for e in opt_slice(segs, nsegs_u) {
-                if e.kind != SIFT_SEG_IMMUTABLE
-                    || (e.flags & SIFT_SEG_SCOPE) != 0
-                    || e.format > max_fmt
-                {
+                if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 || e.format > max_fmt {
                     continue;
                 }
                 if is_done_fn(index, e.seg_gen, opt_hash) {
@@ -195,10 +188,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                                 }
                                 if sp.pres[l]
                                     && pres_ok
-                                    && !matches!(
-                                        sv.kind,
-                                        SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS
-                                    )
+                                    && !matches!(sv.kind, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS)
                                 {
                                     no_pres[l] += 1;
                                 }
@@ -237,10 +227,8 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         if j > 0 {
                             s.push_str(", ");
                         }
-                        let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(
-                            index,
-                            &sc_cols[sp.rollup[r].dim[j] as usize],
-                        ));
+                        let lbl =
+                            sift_pg_base::guard::cstr_or_empty(label_fn(index, &sc_cols[sp.rollup[r].dim[j] as usize]));
                         s.push_str(lbl);
                     }
                     s.push('\0');
@@ -287,16 +275,11 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                 pos += flat[pos..].iter().take_while(|&&b| b != 0).count() + 1;
                 let val_start = pos;
                 pos += flat[pos..].iter().take_while(|&&b| b != 0).count() + 1;
-                add_fn(
-                    ctx,
-                    flat.as_ptr().add(id_start).cast(),
-                    flat.as_ptr().add(val_start).cast(),
-                );
+                add_fn(ctx, flat.as_ptr().add(id_start).cast(), flat.as_ptr().add(val_start).cast());
             }
             let mut missing = [0; SIFT_COL_MAX_COLS];
             let ncal = if sp.cal_all {
-                (sift_cpagg_cal_missing(sc, spec, missing.as_mut_ptr(), SIFT_COL_MAX_COLS as i32))
-                    as usize
+                (sift_cpagg_cal_missing(sc, spec, missing.as_mut_ptr(), SIFT_COL_MAX_COLS as i32)) as usize
             } else {
                 0
             };
@@ -306,8 +289,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     if !what.is_empty() {
                         what.push_str(", ");
                     }
-                    let lbl =
-                        sift_pg_base::guard::cstr_or_empty(label_fn(index, &sc_cols[m as usize]));
+                    let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(index, &sc_cols[m as usize]));
                     what.push_str(lbl);
                 }
                 what.push('\0');

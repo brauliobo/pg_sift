@@ -23,11 +23,7 @@ pub(crate) const SIFT_SIP_FLAG_BLOOM_OFF: u32 = 1 << 5;
 
 #[inline]
 const fn prev_pow2_u32(x: u32) -> u32 {
-    if x == 0 {
-        0
-    } else {
-        1u32 << (31 - x.leading_zeros())
-    }
+    if x == 0 { 0 } else { 1u32 << (31 - x.leading_zeros()) }
 }
 
 #[inline]
@@ -46,31 +42,17 @@ const fn next_pow2_u32(x: u32) -> u32 {
 pub const fn sip_budget_for_kb(work_mem_kb: u64) -> u64 {
     let eighth = work_mem_kb.saturating_mul(1024) / 8;
     let min_bytes = (SIFT_SIP_MIN_BLOCKS as u64) * (SBBF_BLOCK_BYTES as u64);
-    let capped = if eighth > SIFT_SIP_MAX_BYTES {
-        SIFT_SIP_MAX_BYTES
-    } else {
-        eighth
-    };
-    if capped < min_bytes {
-        min_bytes
-    } else {
-        capped
-    }
+    let capped = if eighth > SIFT_SIP_MAX_BYTES { SIFT_SIP_MAX_BYTES } else { eighth };
+    if capped < min_bytes { min_bytes } else { capped }
 }
 
 /// Computes the power-of-two SBBF block count for `est_ndv` within `max_bytes`.
 #[inline]
 pub fn sip_blocks_for(est_ndv: u64, max_bytes: u64) -> u32 {
-    let cap_blocks = (max_bytes / SBBF_BLOCK_BYTES as u64)
-        .min(1u64 << 31)
-        .max(u64::from(SIFT_SIP_MIN_BLOCKS)) as u32;
+    let cap_blocks = (max_bytes / SBBF_BLOCK_BYTES as u64).min(1u64 << 31).max(u64::from(SIFT_SIP_MIN_BLOCKS)) as u32;
     let max_blocks = prev_pow2_u32(cap_blocks);
     let want = blocks_for(est_ndv, SIFT_SIP_BITS_PER_KEY);
-    let pow2 = if want > (1u32 << 31) {
-        1u32 << 31
-    } else {
-        next_pow2_u32(want)
-    };
+    let pow2 = if want > (1u32 << 31) { 1u32 << 31 } else { next_pow2_u32(want) };
     pow2.max(SIFT_SIP_MIN_BLOCKS).min(max_blocks)
 }
 
@@ -151,11 +133,7 @@ pub fn sip_finalize_flags(n_inserted: u64, hash_only: bool, exact_open: bool, fp
                 flags |= SIP_FLAG_HAS_EXACT;
             }
         }
-        flags |= if fpr <= SIP_MAX_FPR {
-            SIP_FLAG_HAS_BLOOM
-        } else {
-            SIFT_SIP_FLAG_BLOOM_OFF
-        };
+        flags |= if fpr <= SIP_MAX_FPR { SIP_FLAG_HAS_BLOOM } else { SIFT_SIP_FLAG_BLOOM_OFF };
     }
     flags
 }
@@ -318,16 +296,9 @@ pub fn sip_adapt_update_batch(
         disable_hit_rate,
     }: SipAdaptUpdateBatchArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
-    let hit = if rows_in > 0 {
-        f64::from(left) / f64::from(rows_in)
-    } else {
-        1.0
-    };
-    *ewma_hit_rate = if *batches_probed == 0 {
-        hit
-    } else {
-        *ewma_hit_rate + SIFT_SIP_EWMA_ALPHA * (hit - *ewma_hit_rate)
-    };
+    let hit = if rows_in > 0 { f64::from(left) / f64::from(rows_in) } else { 1.0 };
+    *ewma_hit_rate =
+        if *batches_probed == 0 { hit } else { *ewma_hit_rate + SIFT_SIP_EWMA_ALPHA * (hit - *ewma_hit_rate) };
     *batches_probed += 1;
     if reprobing {
         *reprobe_in += u32::from(rows_in);
@@ -370,11 +341,7 @@ pub fn sip_adapt_finish_granule(
     }: SipAdaptFinishGranuleArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if *reprobing {
-        let hit = if *reprobe_in > 0 {
-            f64::from(*reprobe_out) / f64::from(*reprobe_in)
-        } else {
-            1.0
-        };
+        let hit = if *reprobe_in > 0 { f64::from(*reprobe_out) / f64::from(*reprobe_in) } else { 1.0 };
         *reprobing = false;
         *reprobe_in = 0;
         *reprobe_out = 0;

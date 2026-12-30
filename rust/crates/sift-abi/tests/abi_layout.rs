@@ -1,8 +1,8 @@
 use core::mem::{align_of, offset_of, size_of};
 
 use sift_abi::{
-    HostBuf, SIFT_RS_ERR_DETAIL_CAP, SIFT_RS_ERR_HINT_CAP, SIFT_RS_ERR_MSG_CAP, SiftErrBuf,
-    SiftErrBufUninit, SiftHostBlockRead, SiftHostSliceCopy, SiftRsCpu, SiftStatus,
+    HostBuf, SIFT_RS_ERR_DETAIL_CAP, SIFT_RS_ERR_HINT_CAP, SIFT_RS_ERR_MSG_CAP, SiftErrBuf, SiftErrBufUninit,
+    SiftHostBlockRead, SiftHostSliceCopy, SiftRsCpu, SiftStatus,
 };
 
 #[test]
@@ -20,55 +20,22 @@ fn abi_layouts_match_c_header() {
     assert_eq!(size_of::<SiftHostBlockRead>(), 8);
     assert_eq!(size_of::<SiftHostSliceCopy>(), 16);
 
-    assert_eq!(
-        size_of::<SiftErrBuf>(),
-        6 * 4 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP + SIFT_RS_ERR_HINT_CAP
-    );
+    assert_eq!(size_of::<SiftErrBuf>(), 6 * 4 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP + SIFT_RS_ERR_HINT_CAP);
     assert_eq!(offset_of!(SiftErrBuf, msg), 24);
     assert_eq!(offset_of!(SiftErrBuf, detail), 24 + SIFT_RS_ERR_MSG_CAP);
-    assert_eq!(
-        offset_of!(SiftErrBuf, hint),
-        24 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP
-    );
+    assert_eq!(offset_of!(SiftErrBuf, hint), 24 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP);
 
     assert_eq!(size_of::<SiftErrBufUninit>(), size_of::<SiftErrBuf>());
     assert_eq!(align_of::<SiftErrBufUninit>(), align_of::<SiftErrBuf>());
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, status),
-        offset_of!(SiftErrBuf, status)
-    );
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, arg0),
-        offset_of!(SiftErrBuf, arg0)
-    );
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, arg1),
-        offset_of!(SiftErrBuf, arg1)
-    );
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, msg_len),
-        offset_of!(SiftErrBuf, msg_len)
-    );
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, detail_len),
-        offset_of!(SiftErrBuf, detail_len)
-    );
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, hint_len),
-        offset_of!(SiftErrBuf, hint_len)
-    );
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, msg),
-        offset_of!(SiftErrBuf, msg)
-    );
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, detail),
-        offset_of!(SiftErrBuf, detail)
-    );
-    assert_eq!(
-        offset_of!(SiftErrBufUninit, hint),
-        offset_of!(SiftErrBuf, hint)
-    );
+    assert_eq!(offset_of!(SiftErrBufUninit, status), offset_of!(SiftErrBuf, status));
+    assert_eq!(offset_of!(SiftErrBufUninit, arg0), offset_of!(SiftErrBuf, arg0));
+    assert_eq!(offset_of!(SiftErrBufUninit, arg1), offset_of!(SiftErrBuf, arg1));
+    assert_eq!(offset_of!(SiftErrBufUninit, msg_len), offset_of!(SiftErrBuf, msg_len));
+    assert_eq!(offset_of!(SiftErrBufUninit, detail_len), offset_of!(SiftErrBuf, detail_len));
+    assert_eq!(offset_of!(SiftErrBufUninit, hint_len), offset_of!(SiftErrBuf, hint_len));
+    assert_eq!(offset_of!(SiftErrBufUninit, msg), offset_of!(SiftErrBuf, msg));
+    assert_eq!(offset_of!(SiftErrBufUninit, detail), offset_of!(SiftErrBuf, detail));
+    assert_eq!(offset_of!(SiftErrBufUninit, hint), offset_of!(SiftErrBuf, hint));
 }
 
 #[test]

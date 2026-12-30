@@ -1,7 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::abi::consts::{
-    PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS,
-};
+use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::inlines::{copy_string, host_op};
 use crate::plan::host::{inspect, operations, pg};
@@ -19,19 +17,14 @@ pub fn is_true(node: *mut sift_abi::PgNode) -> bool {
 }
 pub fn procedure_flags(oid: u64) -> Result<u64, SiftError> {
     let proc = pg::lookup_procedure(oid)?;
-    Ok(if proc.found == 0 {
-        0
-    } else {
-        (proc.flags & 15) | ((proc.flags & 32) >> 1)
-    })
+    Ok(if proc.found == 0 { 0 } else { (proc.flags & 15) | ((proc.flags & 32) >> 1) })
 }
 pub fn operator_flags(oid: u64, ty: u64) -> Result<u64, SiftError> {
     if oid == 0 {
         return Ok(0);
     }
     let info = pg::operator_info(oid)?;
-    let immutable =
-        oid < u64::from(sift_abi::pg::FIRST_NORMAL_OID) && info.volatility == u64::from(b'i');
+    let immutable = oid < u64::from(sift_abi::pg::FIRST_NORMAL_OID) && info.volatility == u64::from(b'i');
     Ok(u64::from(immutable) | ((pg::join_support(oid, ty)?.flags & 3) << 1))
 }
 pub fn plan(a: &[u64]) -> Result<[*mut PgNode; 8], SiftError> {
@@ -84,12 +77,7 @@ pub fn columns(a: &[u64]) -> Result<[u64; 8], SiftError> {
     let mut out = [0u64; 8];
     let mut ap = crate::plan::host::operations::ApCteColumns::default();
     if a[0] == 4 {
-        host_op!(
-            ap,
-            cte_columns,
-            u = [a[4], a[5], a[6]],
-            p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[5])]
-        )?;
+        host_op!(ap, cte_columns, u = [a[4], a[5], a[6]], p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[5])])?;
         out[0..3].copy_from_slice(&[ap.kind, ap.numeric_paths, ap.type_id]);
     } else {
         let mut ap = crate::plan::host::operations::ApCteHost {

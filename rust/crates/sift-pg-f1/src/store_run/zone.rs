@@ -1,11 +1,10 @@
 use crate::abi::src::{ScanKeyDataC, SiftAggSpecC};
 use crate::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
-    SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS,
-    SIFT_STAR_MAX_KEYS, SK_ISNULL, SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC,
-    SiftStarPushC, collation_is_det_try, deconstruct_text_array_try, f1_idx_reader_ptr,
-    jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try,
-    text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try,
+    SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SK_ISNULL,
+    SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC, SiftStarPushC, collation_is_det_try,
+    deconstruct_text_array_try, f1_idx_reader_ptr, jsonb_key_leaf_try, rd_layout_try, shape_qual_try,
+    star_attr_pushes_try, text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try,
     zone_fold_run_try, zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -24,11 +23,7 @@ pub unsafe extern "C" fn sift_f1_spec_scan(
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> SiftF1ScanC {
     unsafe {
-        let mut out: SiftF1ScanC = if scan.is_null() {
-            sift_pg_base::zero::FromZeros::new_zeroed()
-        } else {
-            *scan
-        };
+        let mut out: SiftF1ScanC = if scan.is_null() { sift_pg_base::zero::FromZeros::new_zeroed() } else { *scan };
         let sp = &*(spec as *const SiftAggSpecC);
         out.tid_range = sp.tid_range;
         out.tid_lo = sp.tid_lo;
@@ -68,20 +63,10 @@ pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
         })
     }
 }
-unsafe fn str_key(
-    lay: *const SiftSrcLayoutC,
-    k: &ScanKeyDataC,
-    out: &mut SiftSrcPruneC,
-) -> Result<bool, SiftError> {
+unsafe fn str_key(lay: *const SiftSrcLayoutC, k: &ScanKeyDataC, out: &mut SiftSrcPruneC) -> Result<bool, SiftError> {
     unsafe {
-        let (sk_flags, sk_attno, sk_strategy, sk_subtype, sk_collation, sk_arg) = (
-            k.sk_flags,
-            k.sk_attno,
-            k.sk_strategy,
-            k.sk_subtype,
-            k.sk_collation,
-            k.sk_argument,
-        );
+        let (sk_flags, sk_attno, sk_strategy, sk_subtype, sk_collation, sk_arg) =
+            (k.sk_flags, k.sk_attno, k.sk_strategy, k.sk_subtype, k.sk_collation, k.sk_argument);
         let l = sift_f1_att_leaf(lay, c_int::from(sk_attno));
         if l.is_null() {
             return Ok(false);
@@ -111,12 +96,8 @@ unsafe fn str_key(
         if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
             deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n)?;
         }
-        let strs = pg_alloc(
-            ptr::null_mut(),
-            (n.max(1) as usize) * size_of::<SiftColValueC>(),
-            8,
-            true,
-        )? as *mut SiftColValueC;
+        let strs =
+            pg_alloc(ptr::null_mut(), (n.max(1) as usize) * size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.leaf = lr.id;
         out.strs = strs;
@@ -144,17 +125,9 @@ pub(crate) unsafe fn f1_key_scan_impl(
     spec: *const SiftAggSpecC,
 ) -> Result<SiftF1ScanC, SiftError> {
     unsafe {
-        let nprune: c_int = if spec.is_null() {
-            0
-        } else {
-            (*(spec as *const SiftAggSpecC)).vqual_prune_n
-        };
-        let cap = (nkeys.max(0) as usize)
-            + (nprune.max(0) as usize)
-            + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS
-            + 1;
-        let prunes = pg_alloc(ptr::null_mut(), cap * size_of::<SiftSrcPruneC>(), 8, true)?
-            as *mut SiftSrcPruneC;
+        let nprune: c_int = if spec.is_null() { 0 } else { (*(spec as *const SiftAggSpecC)).vqual_prune_n };
+        let cap = (nkeys.max(0) as usize) + (nprune.max(0) as usize) + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS + 1;
+        let prunes = pg_alloc(ptr::null_mut(), cap * size_of::<SiftSrcPruneC>(), 8, true)? as *mut SiftSrcPruneC;
         let mut scan: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         scan.prunes = prunes;
         let lay = rd_layout_try(f1_idx_reader_ptr(), index)?;
@@ -184,29 +157,16 @@ pub(crate) unsafe fn f1_key_scan_impl(
             } else {
                 let name = text_datum_cstring_try(sk_arg)?;
                 let leaf = jsonb_key_leaf_try(indexoid, sk_attno, name)?;
-                scan.types[scan.ntypes as usize] = SiftF1TypeTestC {
-                    leaf,
-                    types: SIFT_SRC_JT_ALL & !SIFT_SRC_JT_NONE,
-                    key: true,
-                    rootless: false,
-                };
+                scan.types[scan.ntypes as usize] =
+                    SiftF1TypeTestC { leaf, types: SIFT_SRC_JT_ALL & !SIFT_SRC_JT_NONE, key: true, rootless: false };
             }
             scan.ntypes += 1;
         }
         if nprune > 0 {
             let vqual = (*(spec as *const SiftAggSpecC)).vqual as *const u8;
-            for q in
-                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).take(nprune as usize)
-            {
+            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).take(nprune as usize) {
                 let ok = host_out(false, |output, err| {
-                    shape_qual_try(
-                        index,
-                        lay,
-                        q,
-                        scan.prunes.add(scan.nprunes as usize),
-                        output,
-                        err,
-                    )
+                    shape_qual_try(index, lay, q, scan.prunes.add(scan.nprunes as usize), output, err)
                 })?;
                 if ok {
                     scan.nprunes += 1;
@@ -238,41 +198,26 @@ pub(crate) unsafe fn f1_star_prunes_impl(
         }
         const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
         let mut att: [c_int; MAX_ZONE_PUSHES] = [0; MAX_ZONE_PUSHES];
-        let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] =
-            sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] = sift_pg_base::zero::FromZeros::new_zeroed();
         let np = star_attr_pushes_try(star, att.as_mut_ptr(), push.as_mut_ptr())?;
         if np == 0 {
             return Ok(());
         }
         let lay = rd_layout_try(f1_idx_reader_ptr(), index)?;
         for i in 0..(np as usize) {
-            let l = if att[i] > 0 {
-                sift_f1_att_leaf(lay, att[i])
-            } else {
-                ptr::null()
-            };
+            let l = if att[i] > 0 { sift_f1_att_leaf(lay, att[i]) } else { ptr::null() };
             if l.is_null() {
                 continue;
             }
             let lr = &*l;
-            if lr.wide
-                || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64)
-                || push[i].kind != SSP_RANGE_LIST as i32
-            {
+            if lr.wide || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64) || push[i].kind != SSP_RANGE_LIST as i32 {
                 continue;
             }
             let nr = push[i].nranges.max(0) as usize;
-            let kids = pg_alloc(
-                ptr::null_mut(),
-                nr.max(1) * size_of::<SiftSrcPruneC>(),
-                8,
-                true,
-            )? as *mut SiftSrcPruneC;
+            let kids =
+                pg_alloc(ptr::null_mut(), nr.max(1) * size_of::<SiftSrcPruneC>(), 8, true)? as *mut SiftSrcPruneC;
             let kids_sl = sift_pg_base::guard::opt_slice_mut(kids, nr);
-            for (kid, r) in kids_sl
-                .iter_mut()
-                .zip(sift_pg_base::guard::opt_slice(push[i].ranges, nr))
-            {
+            for (kid, r) in kids_sl.iter_mut().zip(sift_pg_base::guard::opt_slice(push[i].ranges, nr)) {
                 kid.leaf = lr.id;
                 kid.lo = r.lo;
                 kid.hi = r.hi;

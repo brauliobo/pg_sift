@@ -3,9 +3,9 @@
 
 use crate::cte_plan::read_walk::{RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W, RT_WHOLE};
 use crate::cte_plan::{
-    QF_CTES, QF_DISTINCT, QF_FROM_EMPTY, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS,
-    QF_HAS_JT, QF_HAVING, QF_JT_QUALS, QF_LIMIT, QF_OFFSET, QF_QUALS_CONST, QF_ROWMARKS, QF_SELECT,
-    QF_SETOP, QF_SORT, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
+    QF_CTES, QF_DISTINCT, QF_FROM_EMPTY, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING,
+    QF_JT_QUALS, QF_LIMIT, QF_OFFSET, QF_QUALS_CONST, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SORT, QF_SUBLINKS,
+    QF_TARGET_SRFS, QF_WINDOW,
 };
 
 #[derive(Debug)]
@@ -51,12 +51,7 @@ pub fn compute_q_flags(
 }
 
 /// Validates structural query shape for `lateral_nonempty_rarg` subquery hop.
-pub fn lateral_rarg_subquery_step(
-    depth: i32,
-    sub_flags: u64,
-    sub_volatile: bool,
-    sub_quals_ok: bool,
-) -> u8 {
+pub fn lateral_rarg_subquery_step(depth: i32, sub_flags: u64, sub_volatile: bool, sub_quals_ok: bool) -> u8 {
     if (sub_flags & QF_SELECT) == 0
         || (sub_flags
             & (QF_LIMIT
@@ -83,11 +78,7 @@ pub fn lateral_rarg_subquery_step(
         let quals_ok = (sub_flags & QF_JT_QUALS) == 0 || (sub_flags & QF_QUALS_CONST) != 0;
         return u8::from(depth == 0 && quals_ok);
     }
-    if (sub_flags & QF_FROM_ONE_REF) != 0 {
-        2
-    } else {
-        0
-    }
+    if (sub_flags & QF_FROM_ONE_REF) != 0 { 2 } else { 0 }
 }
 
 #[derive(Debug)]
@@ -132,7 +123,5 @@ pub fn post_srf_reader_shape_ok(
         && ((q_flags & (QF_LIMIT | QF_OFFSET)) == 0 || grouped_bounds)
         && (f_flags & QF_FROM_ONE_REF) != 0
         && from_rti == rti
-        && (body_flags
-            & (QF_HAVING | QF_SORT | QF_LIMIT | QF_OFFSET | QF_HAS_AGGS | QF_GROUP | QF_SETOP))
-            == 0
+        && (body_flags & (QF_HAVING | QF_SORT | QF_LIMIT | QF_OFFSET | QF_HAS_AGGS | QF_GROUP | QF_SETOP)) == 0
 }

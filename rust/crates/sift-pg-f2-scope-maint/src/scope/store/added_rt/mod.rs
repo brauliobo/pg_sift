@@ -7,13 +7,11 @@ use super::map_cells::sift_rs_f2b_granule_cells;
 use super::pg_leaf::sift_pg_rel_locator_hash;
 use super::structs::{CScopeHandle, CScopeParts, CScopeRowSet};
 use crate::f2::cube::abi::{
-    SIFT_L2_PART_LOCAL, SIFT_SCOPE_META_VER_V3, SIFT_SMETA_NATIVE_V3, SiftMeasMaskC,
-    SiftScopeCubeAccC, SiftScopeDeltaStatsC, SiftScopeDirtyC, SiftScopeEditC, SiftScopeL2RootC,
-    SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopeQueryNeedsC, SiftScopeSpanC,
+    SIFT_L2_PART_LOCAL, SIFT_SCOPE_META_VER_V3, SIFT_SMETA_NATIVE_V3, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeDeltaStatsC, SiftScopeDirtyC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopePairMapC,
+    SiftScopeQueryNeedsC, SiftScopeSpanC,
 };
-use crate::f2::cube::cube::{
-    sift_rs_f2a_scube_init, sift_rs_f2a_scube_merge, sift_scube_dset_ids, sift_scube_free,
-};
+use crate::f2::cube::cube::{sift_rs_f2a_scube_init, sift_rs_f2a_scube_merge, sift_scube_dset_ids, sift_scube_free};
 use crate::f2::cube::dayblock::sift_scube_flatten_leaves;
 use crate::f2::cube::delta::{sift_rs_f2a_scope_months_live, sift_rs_f2a_scope_object_cube_live};
 use crate::f2::cube::ent_month_day::sift_rs_f2a_scope_entity_month_day_presence;
@@ -21,35 +19,27 @@ use crate::f2::cube::extrema::mm_or;
 use crate::f2::cube::native_v3_read::query::{
     read_excl_month_range_stored, read_l2_month_range_stored, sift_rs_f2a_v3_excl_cube,
 };
-use crate::f2::cube::native_v3_read::{
-    sift_rs_f2a_v3_dayrange_cube_with_root, sift_rs_f2a_v3_key_cube_needs,
-};
+use crate::f2::cube::native_v3_read::{sift_rs_f2a_v3_dayrange_cube_with_root, sift_rs_f2a_v3_key_cube_needs};
 use crate::f2::cube::object::query::{
-    sift_rs_f2a_scope_key_dayrange_cube_mask_with_root,
-    sift_rs_f2a_scope_key_year_cube_mask_with_root,
+    sift_rs_f2a_scope_key_dayrange_cube_mask_with_root, sift_rs_f2a_scope_key_year_cube_mask_with_root,
 };
-use crate::f2::cube::object::{
-    sift_rs_f2a_scope_key_cube_mask_stored, sift_rs_f2a_scope_l2_find_ord,
-};
+use crate::f2::cube::object::{sift_rs_f2a_scope_key_cube_mask_stored, sift_rs_f2a_scope_l2_find_ord};
 use crate::f2::cube::object_excl::{
     sift_rs_f2a_scope_excl_cube_mask_stored, sift_rs_f2a_scope_excl_dayrange_cube_mask_stored,
     sift_rs_f2a_scope_excl_year_cube_mask_stored,
 };
 use crate::f2::cube::overlay::{
-    sift_rs_f2a_scope_overlay_classify, sift_rs_f2a_scope_overlay_key_cube,
-    sift_rs_f2a_scope_overlay_slice, sift_scope_edit_free,
+    sift_rs_f2a_scope_overlay_classify, sift_rs_f2a_scope_overlay_key_cube, sift_rs_f2a_scope_overlay_slice,
+    sift_scope_edit_free,
 };
 use crate::scope::store::delta::rt::{
     SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
-    sift_host_pg_mcxt_reset, sift_pg_call_added_cube, sift_pg_f2_key_set_bounds,
-    sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info, sift_pg_over_cached_slab_cells,
-    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get,
-    sift_pg_rowbuf_copy_cells,
+    sift_host_pg_mcxt_reset, sift_pg_call_added_cube, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in,
+    sift_pg_f2_rel_key_info, sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup,
+    sift_pg_over_live_cube_store, sift_pg_over_pairs_get, sift_pg_rowbuf_copy_cells,
 };
 use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::store::over::core::{
-    CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, CSiftScopeShape,
-};
+use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, CSiftScopeShape};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -68,14 +58,8 @@ unsafe fn merge_added_cube_opt(
             return Ok(());
         }
         let (mut a, mut has_a) = (SiftScopeCubeAccC::default(), false);
-        let st = sift_pg_call_added_cube(
-            sc.entity.added_cube,
-            sc.entity.arg,
-            key,
-            span,
-            (&raw mut a).cast(),
-            &mut has_a,
-        );
+        let st =
+            sift_pg_call_added_cube(sc.entity.added_cube, sc.entity.arg, key, span, (&raw mut a).cast(), &mut has_a);
         if st.is_err() || !has_a {
             return st;
         }
@@ -150,31 +134,13 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
             *have = false;
             return Ok(());
         }
-        return unsafe {
-            sift_pg_call_added_cube(
-                sc.entity.added_cube,
-                sc.entity.arg,
-                key,
-                span,
-                out_ptr,
-                have,
-            )
-        };
+        return unsafe { sift_pg_call_added_cube(sc.entity.added_cube, sc.entity.arg, key, span, out_ptr, have) };
     }
     let mp = sc.entity.arg;
     let mut hv = false;
     let mut hit = false;
     unsafe {
-        sift_pg_over_live_cube_lookup(
-            mp,
-            key,
-            qq.month,
-            qq.unfiltered_excl,
-            qq.distinct,
-            out_ptr,
-            &mut hv,
-            &mut hit,
-        )
+        sift_pg_over_live_cube_lookup(mp, key, qq.month, qq.unfiltered_excl, qq.distinct, out_ptr, &mut hv, &mut hit)
     }?;
     if !hit {
         unsafe {
@@ -189,18 +155,9 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
             )?;
             let is_exact = !dstats.aborted;
             *ex = is_exact;
-            if is_exact
-                && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0)
-            {
+            if is_exact && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0) {
                 let store_p = if hv { out_ptr } else { ptr::null() };
-                sift_pg_over_live_cube_store(
-                    mp,
-                    key,
-                    qq.month,
-                    qq.unfiltered_excl,
-                    qq.distinct,
-                    store_p,
-                )?;
+                sift_pg_over_live_cube_store(mp, key, qq.month, qq.unfiltered_excl, qq.distinct, store_p)?;
             }
         }
     }
@@ -295,12 +252,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
         sift_rs_f2a_scube_init(out_ptr, sh)?;
         let (mut s_buf, mut r) = (SiftScopeL2RootC::default(), ptr::null());
         sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, &mut s_buf, ptr::null_mut(), &mut r)?;
-        let span = SiftScopeSpanC {
-            lo,
-            hi,
-            all: false,
-            hi_open: false,
-        };
+        let span = SiftScopeSpanC { lo, hi, all: false, hi_open: false };
         sift_rs_f2a_scope_overlay_slice(
             (&raw const sc.meta),
             r,
@@ -418,9 +370,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         let mut ex = SiftScopeCubeAccC::default();
         let (mut hv, mut ge) = (false, false);
         let st = if kind == 0 {
-            let s1 = sift_rs_f2a_scope_key_year_cube_mask_with_root(
-                m, rb, ord, a, need_c, out_ptr, &mut hv,
-            );
+            let s1 = sift_rs_f2a_scope_key_year_cube_mask_with_root(m, rb, ord, a, need_c, out_ptr, &mut hv);
             if s1.is_ok() && ue && hex {
                 sift_rs_f2a_scope_excl_year_cube_mask_stored(m_v, ord, a, need_c, &mut ex, &mut ge)
             } else {
@@ -428,15 +378,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
             }
         } else if kind == 1 {
             let s1 = if is_pl && m.delta_overlay.is_null() {
-                sift_rs_f2a_v3_key_cube_needs(
-                    m,
-                    ord,
-                    a,
-                    need_c.distinct,
-                    need_c.dim_bins,
-                    out_ptr,
-                    &mut hv,
-                )
+                sift_rs_f2a_v3_key_cube_needs(m, ord, a, need_c.distinct, need_c.dim_bins, out_ptr, &mut hv)
             } else {
                 sift_rs_f2a_scope_key_cube_mask_stored(m, rb, a, need_c, out_ptr, &mut hv)
             };
@@ -457,9 +399,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
                 s1
             }
         } else {
-            let s1 = sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
-                m, rb, ord, a, b, need_c, out_ptr, &mut hv,
-            );
+            let s1 = sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(m, rb, ord, a, b, need_c, out_ptr, &mut hv);
             if s1.is_ok() && ue && hex {
                 if is_pl {
                     sift_rs_f2a_v3_dayrange_cube_with_root(
@@ -473,9 +413,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
                         &mut ge,
                     )
                 } else {
-                    sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
-                        m_v, ord, a, b, need_c, &mut ex, &mut ge,
-                    )
+                    sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(m_v, ord, a, b, need_c, &mut ex, &mut ge)
                 }
             } else {
                 s1
@@ -527,11 +465,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
         let out = &mut *out_ptr;
         *ids = sift_scube_dset_ids(cand, 0, nent);
         out.shape.ndsets = (*p.sc).shape.ndsets;
-        *d1m = if out.shape.ndsets >= 2 && sc.dset_filter_meas >= 0 {
-            sc.dset_filter_meas
-        } else {
-            -1
-        };
+        *d1m = if out.shape.ndsets >= 2 && sc.dset_filter_meas >= 0 { sc.dset_filter_meas } else { -1 };
     }
 }
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -575,19 +509,12 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_scope_key(
         } else {
             CRelFileLocator::default()
         };
-        let (has_delta_overlay, ov_meta_epoch, ov_max_part_gen, ov_em_off, ov_em_len) =
-            if !m.delta_overlay.is_null() {
-                let ov = &*m.delta_overlay;
-                (
-                    true,
-                    ov.hdr.meta_epoch,
-                    ov.hdr.max_part_gen,
-                    ov.entity_month.off,
-                    ov.entity_month.len,
-                )
-            } else {
-                (false, 0, 0, 0, 0)
-            };
+        let (has_delta_overlay, ov_meta_epoch, ov_max_part_gen, ov_em_off, ov_em_len) = if !m.delta_overlay.is_null() {
+            let ov = &*m.delta_overlay;
+            (true, ov.hdr.meta_epoch, ov.hdr.max_part_gen, ov.entity_month.off, ov.entity_month.len)
+        } else {
+            (false, 0, 0, 0, 0)
+        };
         (
             EmDayMemoKey {
                 rel_locator,
@@ -670,11 +597,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_info(
         *tu = sc.time_unit;
         *ml = sc.member_leaf;
         *sp = p.added_span;
-        *cmp = nkey > 0
-            && col0 == sc.member_leaf
-            && p.nfkeys > 0
-            && p.nchanged == 0
-            && sc.mem.is_null();
+        *cmp = nkey > 0 && col0 == sc.member_leaf && p.nfkeys > 0 && p.nchanged == 0 && sc.mem.is_null();
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_added_keyset_time(
@@ -703,8 +626,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
         *nm = 0;
         *mids = ptr::null();
         let p = &*p_ptr.cast::<CScopeParts>();
-        let mut need =
-            p.nadd > 0 || { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr.cast(), mr_ptr) };
+        let mut need = p.nadd > 0 || { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr.cast(), mr_ptr) };
         if !need {
             let mr_n = core::ptr::read_unaligned(mr_ptr.cast::<u8>().add(8).cast::<i32>());
             for tv in sift_pg_base::guard::opt_slice(p.tails, mr_n.max(0) as usize) {

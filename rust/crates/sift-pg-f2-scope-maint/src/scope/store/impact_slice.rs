@@ -1,7 +1,7 @@
 use super::impact_members::CSiftScopeImpactPlan;
 use sift_f2_scope_store::hooks_exec::{
-    ImpactPartInfo, InputSliceSummary, apply_pair_impact, compute_base_impact,
-    input_slice_accum_part, plan_input_slice_take,
+    ImpactPartInfo, InputSliceSummary, apply_pair_impact, compute_base_impact, input_slice_accum_part,
+    plan_input_slice_take,
 };
 pub use sift_f2_scope_store::store_impact_slice_wire_types::{ImpactPartInfoC, InputSliceAccC};
 pub(crate) unsafe fn sift_rs_f2b_impact_base(
@@ -22,24 +22,9 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
             .iter()
             .map(
                 |&ImpactPartInfoC {
-                     part_gen,
-                     ngranules,
-                     dirty_granules,
-                     nrows,
-                     ndead,
-                     nbytes,
-                     has_col_delta,
-                     ..
+                     part_gen, ngranules, dirty_granules, nrows, ndead, nbytes, has_col_delta, ..
                  }| {
-                    ImpactPartInfo {
-                        part_gen,
-                        ngranules,
-                        dirty_granules,
-                        nrows,
-                        ndead,
-                        nbytes,
-                        has_col_delta,
-                    }
+                    ImpactPartInfo { part_gen, ngranules, dirty_granules, nrows, ndead, nbytes, has_col_delta }
                 },
             )
             .collect();
@@ -102,13 +87,7 @@ pub(crate) fn sift_rs_f2b_impact_pair(
     o.dirty_rows = dr;
     o.est_rewrite_bytes = eb;
 }
-pub(crate) fn sift_rs_f2b_input_slice_take(
-    nbytes: &[u64],
-
-    blcksz: u64,
-    cap: u64,
-    bytes_out: &mut u64,
-) -> u32 {
+pub(crate) fn sift_rs_f2b_input_slice_take(nbytes: &[u64], blcksz: u64, cap: u64, bytes_out: &mut u64) -> u32 {
     let sl = nbytes;
     let (take, bytes) = plan_input_slice_take(sl, blcksz, cap);
     *bytes_out = bytes;
@@ -133,15 +112,7 @@ pub(crate) fn sift_rs_f2b_input_slice_accum(
         ndistinct_parts: a.ndistinct_parts,
         multi_part_ids: a.multi_part_ids,
     };
-    let base = input_slice_accum_part(
-        &mut sum,
-        part_gen,
-        nrows,
-        nbytes,
-        ngranules,
-        part_id,
-        page_payload,
-    );
+    let base = input_slice_accum_part(&mut sum, part_gen, nrows, nbytes, ngranules, part_id, page_payload);
     a.rows = sum.rows;
     a.pages = sum.pages;
     a.max_gen = sum.max_gen;

@@ -7,15 +7,13 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::proj::{FirstKeyIntPred, first_key_bounds};
 pub(crate) use sift_pg_agg_exec::f2_proj::{
-    CSiftAggProjChoice, CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjColumns,
-    CSiftProjKey, CSiftProjPartServe, CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
-    SRV_END, SRV_TAKE,
+    CSiftAggProjChoice, CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjColumns, CSiftProjKey,
+    CSiftProjPartServe, CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT, SRV_END, SRV_TAKE,
 };
 pub(crate) const SPW_COL_DELTA: u8 = 4;
 pub(crate) use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_MEM_INIT_BLOCK;
-pub type SiftAggSortVetFn =
-    Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool>;
+pub type SiftAggSortVetFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool>;
 pub use sift_pg_agg_exec::f2_proj::CSiftAggSortUse;
 /// C-ABI mirror of `SiftAggSortStats` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
@@ -119,56 +117,42 @@ pub struct SiftAggSortScan {
 pub(crate) mod ext {
     use super::*;
     pub(crate) use crate::proj::merge::{
-        sift_proj_merge_free, sift_proj_merge_new, sift_proj_merge_source, sift_proj_topk_accepts,
-        sift_proj_topk_add, sift_proj_topk_free, sift_proj_topk_new, sift_proj_topk_stale,
-        sift_proj_topk_stream, sift_proj_topk_worst,
+        sift_proj_merge_free, sift_proj_merge_new, sift_proj_merge_source, sift_proj_topk_accepts, sift_proj_topk_add,
+        sift_proj_topk_free, sift_proj_topk_new, sift_proj_topk_stale, sift_proj_topk_stream, sift_proj_topk_worst,
     };
     pub(crate) use sift_pg_agg_exec::f2_proj::sift_agg_sort_use;
     pub(crate) use sift_pg_agg_exec::f2_proj_pred::{
-        sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_preds,
-        sift_agg_in_seek_values, sift_proj_preds_decidable, sift_proj_row_verdict,
+        sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_preds, sift_agg_in_seek_values,
+        sift_proj_preds_decidable, sift_proj_row_verdict,
     };
     pub(crate) use sift_pg_f2_storage::storage::build::proj::{
-        sift_proj_cursor_columns, sift_proj_cursor_reverse, sift_proj_cursor_stats,
-        sift_proj_cursor_window,
+        sift_proj_cursor_columns, sift_proj_cursor_reverse, sift_proj_cursor_stats, sift_proj_cursor_window,
     };
     pub(crate) use sift_pg_f2_storage::storage::derived::core::sift_proj_link_of;
     pub(crate) unsafe fn sift_proj_cursor_progressive(cur: *mut sift_abi::handles::SiftProjCursor) {
-        unsafe {
-            sift_pg_f2_storage::storage::build::proj::sift_proj_cursor_progressive(cur.cast())
-        };
+        unsafe { sift_pg_f2_storage::storage::build::proj::sift_proj_cursor_progressive(cur.cast()) };
     }
     pub(crate) use crate::leaf::pg_context::{
-        sift_r3_pg_count_index_scan, sift_r3_pg_mcxt_alloc_bytes, sift_r3_pg_mcxt_child_delta,
-        sift_r3_pg_mcxt_create, sift_r3_pg_mem_work_half,
+        sift_r3_pg_count_index_scan, sift_r3_pg_mcxt_alloc_bytes, sift_r3_pg_mcxt_child_delta, sift_r3_pg_mcxt_create,
+        sift_r3_pg_mem_work_half,
     };
     pub(crate) use crate::leaf::trampolines::sift_r3_pg_sort_part_next_cb;
     pub(crate) use crate::proj::ctx_key::sift_agg_proj_query_pred;
     pub(crate) use crate::proj::sort::{
         sift_r3_pg_phase_open_stream, sift_r3_pg_phase_open_streams, sift_r3_pg_sort_call_vet,
-        sift_r3_pg_sort_ctx_alloc_open, sift_r3_pg_sort_cursor_close,
-        sift_r3_pg_sort_cursor_on_seek, sift_r3_pg_sort_cursor_step, sift_r3_pg_sort_host_view,
-        sift_r3_pg_sort_open_read, sift_r3_pg_sort_part_dead_new, sift_r3_pg_sort_part_spec_new,
-        sift_r3_pg_sort_pps_fill_want, sift_r3_pg_sort_row_dead, sift_r3_pg_sort_scan_rest,
-        sift_r3_pg_sort_served_gens,
+        sift_r3_pg_sort_ctx_alloc_open, sift_r3_pg_sort_cursor_close, sift_r3_pg_sort_cursor_on_seek,
+        sift_r3_pg_sort_cursor_step, sift_r3_pg_sort_host_view, sift_r3_pg_sort_open_read,
+        sift_r3_pg_sort_part_dead_new, sift_r3_pg_sort_part_spec_new, sift_r3_pg_sort_pps_fill_want,
+        sift_r3_pg_sort_row_dead, sift_r3_pg_sort_scan_rest, sift_r3_pg_sort_served_gens,
     };
     unsafe extern "C" {
         pub(crate) fn sift_proj_merge_add(m: *mut SiftProjMerge, s: CSiftProjStream);
-        pub(crate) fn sift_proj_merge_next(
-            m: *mut SiftProjMerge,
-            tid: *mut u64,
-            row: *mut *const CSiftCell,
-        ) -> bool;
+        pub(crate) fn sift_proj_merge_next(m: *mut SiftProjMerge, tid: *mut u64, row: *mut *const CSiftCell) -> bool;
     }
 }
 use ext::*;
 #[inline]
-unsafe fn needs_vet(
-    vet_all: bool,
-    preds: *const CSiftProjPred,
-    npreds: c_int,
-    row: *const CSiftCell,
-) -> bool {
+unsafe fn needs_vet(vet_all: bool, preds: *const CSiftProjPred, npreds: c_int, row: *const CSiftCell) -> bool {
     if vet_all {
         return true;
     }
@@ -251,11 +235,7 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
         }
     }
 }
-pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(
-    arg: *mut c_void,
-    tid: u64,
-    row: *const CSiftCell,
-) {
+pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(arg: *mut c_void, tid: u64, row: *const CSiftCell) {
     unsafe {
         let s = &mut *arg.cast::<SiftAggSortScan>();
         let quals = needs_vet(s.vet_rest, s.preds, s.npreds, row);
@@ -312,11 +292,7 @@ unsafe fn compute_first_key_bounds(
         let mut meta: Vec<(i32, u32)> = Vec::new();
         let lead_leaf = i32::from(spec.key[0].leaf);
         for p in sift_pg_base::guard::opt_slice(preds, npreds as usize) {
-            if i32::from(p.leaf) != lead_leaf
-                || p.kind != SIFT_CELL_INT
-                || p.nvals < 1
-                || p.vals.is_null()
-            {
+            if i32::from(p.leaf) != lead_leaf || p.kind != SIFT_CELL_INT || p.nvals < 1 || p.vals.is_null() {
                 continue;
             }
             let raw = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
@@ -330,11 +306,7 @@ unsafe fn compute_first_key_bounds(
         let adapted: Vec<FirstKeyIntPred<'_>> = meta
             .iter()
             .zip(vals_storage.iter())
-            .map(|(&(leaf, op), vs)| FirstKeyIntPred {
-                leaf,
-                op,
-                vals: vs.as_slice(),
-            })
+            .map(|(&(leaf, op), vs)| FirstKeyIntPred { leaf, op, vals: vs.as_slice() })
             .collect();
         first_key_bounds(lead_leaf, &adapted)
     }
@@ -354,13 +326,8 @@ pub(crate) unsafe fn init_stream(
         let spec = &*s.sv.spec;
         let (mut stream_preds, mut npreds) = (preds, s.hv.npreds);
         if stale && npreds > 0 {
-            let kp = host_alloc_in(
-                ptr::null_mut(),
-                (npreds as usize) * size_of::<CSiftProjPred>(),
-                8,
-                false,
-            )
-            .cast::<CSiftProjPred>();
+            let kp = host_alloc_in(ptr::null_mut(), (npreds as usize) * size_of::<CSiftProjPred>(), 8, false)
+                .cast::<CSiftProjPred>();
             if !kp.is_null() {
                 let mut nk = 0usize;
                 for &pr in sift_pg_base::guard::opt_slice(preds, npreds as usize) {
@@ -376,8 +343,7 @@ pub(crate) unsafe fn init_stream(
                 npreds = nk as i32;
             }
         }
-        let (cur, seeked) =
-            sift_r3_pg_sort_cursor_on_seek(read, s.pps, s.sv.spec, preds, s.hv.npreds, s.seek_cx)?;
+        let (cur, seeked) = sift_r3_pg_sort_cursor_on_seek(read, s.pps, s.sv.spec, preds, s.hv.npreds, s.seek_cx)?;
         if seeked {
             s.nseeked += 1;
         }
@@ -426,17 +392,14 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
         if h.is_null() || rq.is_null() {
             return Ok(ptr::null_mut());
         }
-        let scan_cx = call_eb(|eb| {
-            sift_r3_pg_mcxt_create(cx, c"sift projection streams".as_ptr(), &mut *eb)
-        })?;
+        let scan_cx = call_eb(|eb| sift_r3_pg_mcxt_create(cx, c"sift projection streams".as_ptr(), &mut *eb))?;
         if scan_cx.is_null() {
             return Ok(ptr::null_mut());
         }
         let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
         let mut s_ptr = ptr::null_mut::<SiftAggSortScan>();
         let open_res = (|| -> Result<bool, sift_host::SiftError> {
-            s_ptr = host_alloc_in(ptr::null_mut(), size_of::<SiftAggSortScan>(), 8, true)
-                .cast::<SiftAggSortScan>();
+            s_ptr = host_alloc_in(ptr::null_mut(), size_of::<SiftAggSortScan>(), 8, true).cast::<SiftAggSortScan>();
             if s_ptr.is_null() {
                 return Ok(false);
             }
@@ -576,9 +539,7 @@ pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSif
         st
     }
 }
-pub(crate) unsafe fn sift_r3_rs_proj_sort_end(
-    s: *mut SiftAggSortScan,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_rs_proj_sort_end(s: *mut SiftAggSortScan) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(scan) = s.as_mut() else {
             return Ok(());

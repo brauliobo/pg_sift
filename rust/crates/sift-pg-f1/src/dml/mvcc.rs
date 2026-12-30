@@ -64,8 +64,7 @@ pub(crate) fn clear_chain_hops_for_st(st_key: usize) {
     });
 }
 use crate::dml::leaf::{
-    Q_F1_REL_FIELDS, t1_invariant_fail as sift_t1_invariant_fail,
-    t1_rel_id_tomb_gen as sift_t1_rel_id_tomb_gen,
+    Q_F1_REL_FIELDS, t1_invariant_fail as sift_t1_invariant_fail, t1_rel_id_tomb_gen as sift_t1_rel_id_tomb_gen,
     t1_serial_conflict_out as sift_t1_serial_conflict_out, t1_snap_info as sift_t1_snap_info,
     t1_snap_set_dirty as sift_t1_snap_set_dirty, t1_xid_did_abort as sift_t1_xid_did_abort,
     t1_xid_dirty_status as sift_t1_xid_dirty_status, t1_xid_in_progress as sift_t1_xid_in_progress,
@@ -75,11 +74,7 @@ use crate::dml::leaf::{
 };
 use crate::tomb::entry::{sift_tomb_deletes as sift_t1_tomb_deletes, sift_tomb_find};
 #[inline]
-unsafe fn sift_t1_tomb_find(
-    st: *const sift_abi::HostTableState,
-    key: u64,
-    n_out: &mut i32,
-) -> *const CSiftTomb {
+unsafe fn sift_t1_tomb_find(st: *const sift_abi::HostTableState, key: u64, n_out: &mut i32) -> *const CSiftTomb {
     let tomb_ptr = crate::table::f2::leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st.cast(), ptr::null(), 4);
     unsafe { sift_tomb_find(tomb_ptr.cast(), key, n_out) }
 }
@@ -92,11 +87,7 @@ pub fn sift_tbl_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {
     }
     sift_t1_xid_removable(rel, xid)
 }
-pub unsafe fn sift_tbl_del_state(
-    st: *const sift_abi::HostTableState,
-    key: u64,
-    del_out: *mut CSiftTblDel,
-) {
+pub unsafe fn sift_tbl_del_state(st: *const sift_abi::HostTableState, key: u64, del_out: *mut CSiftTblDel) {
     // SAFETY: the caller passes a live state and a writable `del_out`.
     unsafe {
         let mut n = 0i32;
@@ -106,10 +97,7 @@ pub unsafe fn sift_tbl_del_state(
 }
 /// What the tombstones of one row say about its deletion.
 pub(crate) fn del_of(ents: &[CSiftTomb]) -> CSiftTblDel {
-    let mut del = CSiftTblDel {
-        state: DelState::None as i32,
-        ..CSiftTblDel::default()
-    };
+    let mut del = CSiftTblDel { state: DelState::None as i32, ..CSiftTblDel::default() };
     for e in ents {
         let status = sift_t1_xid_dirty_status(e.xid);
         if e.kind == SIFT_TOMB_LOCK {
@@ -139,11 +127,7 @@ pub(crate) fn del_of(ents: &[CSiftTomb]) -> CSiftTblDel {
     }
     del
 }
-pub unsafe fn sift_tbl_hot_next(
-    st: *const sift_abi::HostTableState,
-    key: u64,
-    succ_out: &mut u64,
-) -> bool {
+pub unsafe fn sift_tbl_hot_next(st: *const sift_abi::HostTableState, key: u64, succ_out: &mut u64) -> bool {
     let mut del = CSiftTblDel::default();
     unsafe { sift_tbl_del_state(st, key, &mut del) };
     *succ_out = del.succ;
@@ -185,11 +169,7 @@ pub unsafe fn sift_tbl_inserted_visible(
             SNAPSHOT_DIRTY | SNAPSHOT_NON_VACUUMABLE => {
                 let status = sift_t1_xid_dirty_status(rv.xmin);
                 if status == DIRTY_XID_RUNNING && stype == SNAPSHOT_DIRTY {
-                    let tok = if (rv.flags & SIFT_TBL_REC_SPEC) != 0 {
-                        rv.token
-                    } else {
-                        0
-                    };
+                    let tok = if (rv.flags & SIFT_TBL_REC_SPEC) != 0 { rv.token } else { 0 };
                     sift_t1_snap_set_dirty(snapshot.cast(), rv.xmin, 0, tok);
                 }
                 let aborted = status == DIRTY_XID_ABORTED;
@@ -219,11 +199,7 @@ pub unsafe fn sift_tbl_ver_state(
             return VerState::Rows as i32;
         }
         if sift_t1_xid_is_current(sum.xmin_lo) {
-            return if sum.cmin_hi < curcid {
-                VerState::All as i32
-            } else {
-                VerState::Rows as i32
-            };
+            return if sum.cmin_hi < curcid { VerState::All as i32 } else { VerState::Rows as i32 };
         }
         let rv = CSiftTblRowVer {
             key: 0,
@@ -308,10 +284,7 @@ pub unsafe fn sift_tbl_deleted_by_self(
         }
         let ents = crate::guard::opt_slice(e_ptr, n.max(0) as usize);
         for e in ents {
-            if e.kind != SIFT_TOMB_LOCK
-                && sift_t1_xid_is_current(e.xid)
-                && sift_t1_tomb_deletes(snapshot, e)
-            {
+            if e.kind != SIFT_TOMB_LOCK && sift_t1_xid_is_current(e.xid) && sift_t1_tomb_deletes(snapshot, e) {
                 return true;
             }
         }
@@ -337,10 +310,7 @@ pub unsafe fn sift_tbl_chain_skip(
             CHAIN_HOPS.with(|cell| {
                 let mut tbl = cell.borrow_mut();
                 let entry = tbl.entry(st_key).or_default();
-                if entry.relid != relid
-                    || entry.relnumber != relnumber
-                    || entry.generation != tomb_gen
-                {
+                if entry.relid != relid || entry.relnumber != relnumber || entry.generation != tomb_gen {
                     entry.map.clear();
                     entry.relid = relid;
                     entry.relnumber = relnumber;

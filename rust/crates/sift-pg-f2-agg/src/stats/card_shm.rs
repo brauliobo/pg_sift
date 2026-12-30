@@ -35,9 +35,9 @@ pub struct CCardShmKey {
     pub pad: u8,
 }
 const _: () = assert!(size_of::<CCardShmKey>() == 80);
-pub use sift_f2_agg::stats_card_shm_wire_types::{CSiftPlanCardPart, CSiftSampleGranule};
-use sift_abi::ffi::CSiftCardZone;
 use sift_abi::HostRel;
+use sift_abi::ffi::CSiftCardZone;
+pub use sift_f2_agg::stats_card_shm_wire_types::{CSiftPlanCardPart, CSiftSampleGranule};
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CardShmData {
@@ -211,11 +211,7 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
     if !for_store {
         return -1;
     }
-    if empty >= 0 {
-        empty
-    } else {
-        (shm.next_victim.fetch_add(1, Ordering::Relaxed) as usize % CARD_SHM_SLOTS) as i32
-    }
+    if empty >= 0 { empty } else { (shm.next_victim.fetch_add(1, Ordering::Relaxed) as usize % CARD_SHM_SLOTS) as i32 }
 }
 pub(crate) unsafe fn card_shm_make_key_impl(
     rel: *mut HostRel,
@@ -260,8 +256,7 @@ pub(crate) unsafe fn card_shm_make_key_impl(
         {
             return false;
         }
-        sift_pg_base::guard::opt_slice_mut((&raw mut *out).cast::<u8>(), size_of::<CCardShmKey>())
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut((&raw mut *out).cast::<u8>(), size_of::<CCardShmKey>()).fill(0);
         *out = CCardShmKey {
             locator,
             manifest_version,
@@ -349,11 +344,7 @@ pub(crate) unsafe fn card_shm_load_impl(
         }
         if copy.ncols > 0 {
             sift_pg_base::guard::copy_opt(copy.cols.as_ptr(), imp.cols, copy.ncols as usize);
-            sift_pg_base::guard::copy_opt(
-                copy.col_loaded.as_ptr(),
-                imp.col_loaded,
-                copy.ncols as usize,
-            );
+            sift_pg_base::guard::copy_opt(copy.col_loaded.as_ptr(), imp.col_loaded, copy.ncols as usize);
         }
         if copy.nparts > 0 {
             sift_pg_base::guard::copy_opt(copy.parts.as_ptr(), imp.parts, copy.nparts as usize);
@@ -364,11 +355,8 @@ pub(crate) unsafe fn card_shm_load_impl(
             for (c, cz_slot) in col_zones.iter_mut().enumerate() {
                 let zs = copy.col_zslot[c];
                 if zs >= 0 && (zs as usize) < CARD_SHM_MAX_ZCOLS {
-                    *cz_slot = sift_f2e_pg_card_shm_alloc_zones(
-                        card_cx,
-                        copy.n_sample,
-                        copy.col_zones[zs as usize].as_ptr(),
-                    );
+                    *cz_slot =
+                        sift_f2e_pg_card_shm_alloc_zones(card_cx, copy.n_sample, copy.col_zones[zs as usize].as_ptr());
                 }
             }
         }
@@ -404,12 +392,7 @@ pub(crate) unsafe fn card_shm_store_impl(
         let idx = card_shm_find_slot(shm, key_ref, true) as usize;
         let sl = &mut shm.slots[idx];
         let s = sl.seq.load(Ordering::Relaxed);
-        if (s & 1) != 0
-            || sl
-                .seq
-                .compare_exchange(s, s.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed)
-                .is_err()
-        {
+        if (s & 1) != 0 || sl.seq.compare_exchange(s, s.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed).is_err() {
             return;
         }
         fence(Ordering::Release);
@@ -430,47 +413,26 @@ pub(crate) unsafe fn card_shm_store_impl(
         sl.data.n_zcols = 0;
         sl.data.n_joints = exp.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
         if sl.data.n_joints > 0 && !exp.joints.is_null() {
-            sift_pg_base::guard::copy_opt(
-                exp.joints,
-                sl.data.joints.as_mut_ptr(),
-                sl.data.n_joints as usize,
-            );
+            sift_pg_base::guard::copy_opt(exp.joints, sl.data.joints.as_mut_ptr(), sl.data.n_joints as usize);
         }
         sl.data.col_loaded.fill(0);
         if exp.ncols > 0 {
-            sift_pg_base::guard::copy_opt(
-                exp.col_loaded,
-                sl.data.col_loaded.as_mut_ptr(),
-                exp.ncols as usize,
-            );
+            sift_pg_base::guard::copy_opt(exp.col_loaded, sl.data.col_loaded.as_mut_ptr(), exp.ncols as usize);
             sift_pg_base::guard::copy_opt(exp.cols, sl.data.cols.as_mut_ptr(), exp.ncols as usize);
         }
         sl.data.col_zslot.fill(-1);
         if exp.nparts > 0 {
-            sift_pg_base::guard::copy_opt(
-                exp.parts,
-                sl.data.parts.as_mut_ptr(),
-                exp.nparts as usize,
-            );
+            sift_pg_base::guard::copy_opt(exp.parts, sl.data.parts.as_mut_ptr(), exp.nparts as usize);
         }
         if exp.n_sample > 0 {
-            sift_pg_base::guard::copy_opt(
-                exp.sample,
-                sl.data.sample.as_mut_ptr(),
-                exp.n_sample as usize,
-            );
+            sift_pg_base::guard::copy_opt(exp.sample, sl.data.sample.as_mut_ptr(), exp.n_sample as usize);
         }
         if sl.data.nsampled > 0 && !sampled.is_null() {
-            sift_pg_base::guard::copy_opt(
-                sampled,
-                sl.data.sampled.as_mut_ptr(),
-                sl.data.nsampled as usize,
-            );
+            sift_pg_base::guard::copy_opt(sampled, sl.data.sampled.as_mut_ptr(), sl.data.nsampled as usize);
         }
         fence(Ordering::Release);
         let next_seq = s.wrapping_add(2);
-        sl.seq
-            .store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
+        sl.seq.store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
     }
 }
 pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_void, col: u32) {
@@ -493,10 +455,7 @@ pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_vo
         let s1 = sl.seq.load(Ordering::Relaxed);
         if s1 == 0
             || (s1 & 1) != 0
-            || sl
-                .seq
-                .compare_exchange(s1, s1.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed)
-                .is_err()
+            || sl.seq.compare_exchange(s1, s1.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed).is_err()
         {
             return;
         }
@@ -524,7 +483,6 @@ pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_vo
         }
         fence(Ordering::Release);
         let next_seq = s1.wrapping_add(2);
-        sl.seq
-            .store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
+        sl.seq.store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
     }
 }

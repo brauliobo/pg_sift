@@ -29,18 +29,13 @@ use crate::{
 };
 fn value_expr(typid: u32, col: &str) -> (String, String) {
     match typid {
-        DATEOID => (
-            format!("({col} - DATE '2000-01-01')::float8"),
-            format!(" AND pg_catalog.isfinite({col})"),
-        ),
+        DATEOID => (format!("({col} - DATE '2000-01-01')::float8"), format!(" AND pg_catalog.isfinite({col})")),
         TIMESTAMPOID => (
             format!("(extract(epoch FROM ({col} - TIMESTAMP '2000-01-01')) * 1000000)::float8"),
             format!(" AND pg_catalog.isfinite({col})"),
         ),
         TIMESTAMPTZOID => (
-            format!(
-                "(extract(epoch FROM ({col} - TIMESTAMPTZ '2000-01-01 00:00:00+00')) * 1000000)::float8"
-            ),
+            format!("(extract(epoch FROM ({col} - TIMESTAMPTZ '2000-01-01 00:00:00+00')) * 1000000)::float8"),
             format!(" AND pg_catalog.isfinite({col})"),
         ),
         _ => (format!("({col})::float8"), String::new()),
@@ -75,11 +70,7 @@ pub unsafe fn sift_rs_approx_quantile(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let ps_slice = if np == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(ps, np as usize)
-        };
+        let ps_slice = if np == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(ps, np as usize) };
         for &p in ps_slice {
             if !(0.0..=1.0).contains(&p) {
                 let st = sift_r3_kll_sql_out_of_range(p, &mut eb);
@@ -110,9 +101,7 @@ pub unsafe fn sift_rs_approx_quantile(
                 let mut sk: SiftKll = FromZeros::new_zeroed();
                 let cxt = sift_r3_kll_sql_current_cx();
                 if !sift_kll_init(&raw mut sk, SIFT_KLL_K_DEFAULT, cxt) {
-                    return Err(SiftError::invariant(
-                        "sift: the default sketch parameter k is out of range",
-                    ));
+                    return Err(SiftError::invariant("sift: the default sketch parameter k is out of range"));
                 }
                 let mut ok = false;
                 let st = sift_r3_kll_sql_index_sketch(&target, &mut sk, &mut ok, &mut eb);
@@ -146,13 +135,7 @@ pub unsafe fn sift_rs_approx_quantile(
             "SELECT pg_catalog.percentile_disc($1) WITHIN GROUP (ORDER BY v) FROM (SELECT {expr} AS v FROM {qrel_s} WHERE ({where_s}){finite}) s WHERE v < 'Infinity'::float8 AND v > '-Infinity'::float8\0"
         );
         let mut found = false;
-        sift_r3_kll_sql_exec_exact(
-            query.as_ptr().cast(),
-            scalar,
-            ps_datum,
-            exact_out,
-            &mut found,
-        )?;
+        sift_r3_kll_sql_exec_exact(query.as_ptr().cast(), scalar, ps_datum, exact_out, &mut found)?;
         *mode_out = if found { 2 } else { 0 };
         Ok(())
     }

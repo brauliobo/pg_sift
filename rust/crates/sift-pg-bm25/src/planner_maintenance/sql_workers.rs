@@ -2,11 +2,10 @@ use super::host;
 #[cfg(feature = "testing")]
 use crate::bm25::sift_store_meta_upgrade_bm25_f21;
 use crate::bm25::{
-    maint_lock_mode, sift_check_maintain, sift_col_is_index, sift_dir_read, sift_inspect_expect,
-    sift_job_name, sift_lane_extents, sift_lane_flag_sealed, sift_maint_inputs,
-    sift_maint_worker_options, sift_mem_allocset_create, sift_mem_budget_bytes, sift_mem_maint_kb,
-    sift_mem_trim_if_free, sift_meta_peek_format, sift_par_worker_end, sift_store_free_stats,
-    sift_try_open_index, sift_wt_charge, sift_wt_expect, sift_wt_pace_worker,
+    maint_lock_mode, sift_check_maintain, sift_col_is_index, sift_dir_read, sift_inspect_expect, sift_job_name,
+    sift_lane_extents, sift_lane_flag_sealed, sift_maint_inputs, sift_maint_worker_options, sift_mem_allocset_create,
+    sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_trim_if_free, sift_meta_peek_format, sift_par_worker_end,
+    sift_store_free_stats, sift_try_open_index, sift_wt_charge, sift_wt_expect, sift_wt_pace_worker,
 };
 use crate::dispatch::live::pg_dir_segs;
 use crate::host::pg_mcxt_current;
@@ -15,12 +14,11 @@ use crate::index_access::doc::sift_doctext_open;
 use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info};
 use crate::planner_maintenance::exports_plan::sift_maintenance_busy;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, AllocSetContextCreateInternal, BuildIndexInfo, CommitTransactionCommand,
-    ConditionalLockPage, EXCLUSIVE_LOCK, GetAccessStrategy, GetCurrentTimestamp, IndexGetRelation,
-    InitMaterializedSRF, MemoryContextDelete, ROW_EXCLUSIVE_LOCK, RecoveryInProgress,
-    RelationGetNumberOfBlocksInFork, SIFT_SEG_WBUF_SEALED, bm25_pg_start_xact_cmd, get_rel_name,
-    index_close, index_open, pg_try, pg_verifymbstr, relation_close, sift_rel_must_exist,
-    sift_vacuum_delay_point, table_close, table_open, try_relation_open, unpack_sql_state,
+    ACCESS_SHARE_LOCK, AllocSetContextCreateInternal, BuildIndexInfo, CommitTransactionCommand, ConditionalLockPage,
+    EXCLUSIVE_LOCK, GetAccessStrategy, GetCurrentTimestamp, IndexGetRelation, InitMaterializedSRF, MemoryContextDelete,
+    ROW_EXCLUSIVE_LOCK, RecoveryInProgress, RelationGetNumberOfBlocksInFork, SIFT_SEG_WBUF_SEALED,
+    bm25_pg_start_xact_cmd, get_rel_name, index_close, index_open, pg_try, pg_verifymbstr, relation_close,
+    sift_rel_must_exist, sift_vacuum_delay_point, table_close, table_open, try_relation_open, unpack_sql_state,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -31,10 +29,7 @@ const ALLOCSET_SMALL_MIN: usize = 0;
 const ALLOCSET_SMALL_INIT: usize = 1024;
 const ALLOCSET_SMALL_MAX: usize = 8192;
 const BAS_BULKREAD: c_int = 1;
-unsafe fn open_bm25_rel_rs(
-    relid: u32,
-    col_fn: *const c_char,
-) -> Result<*mut sift_abi::HostRel, SiftError> {
+unsafe fn open_bm25_rel_rs(relid: u32, col_fn: *const c_char) -> Result<*mut sift_abi::HostRel, SiftError> {
     let mut info = Bm25aIndexInfo::default();
     let idx = pg_try(|| unsafe {
         crate::bm25::require_inspect_access(sift_rel_must_exist(relid));
@@ -54,18 +49,13 @@ unsafe fn open_bm25_rel_rs(
         ic
     })?;
     let rname = pg_try(|| unsafe { get_rel_name(relid) })?;
-    let name_s = if rname.is_null() {
-        "?"
-    } else {
-        unsafe { CStr::from_ptr(rname) }.to_str().unwrap_or("?")
-    };
+    let name_s = if rname.is_null() { "?" } else { unsafe { CStr::from_ptr(rname) }.to_str().unwrap_or("?") };
     if is_col {
         let hint = (!col_fn.is_null()).then(|| {
             let cfn = unsafe { CStr::from_ptr(col_fn) }.to_string_lossy();
             std::ffi::CString::new(format!("Use sift.{cfn}.")).unwrap_or_default()
         });
-        let msg =
-            std::ffi::CString::new(format!("\"{name_s}\" is a sift_col index")).unwrap_or_default();
+        let msg = std::ffi::CString::new(format!("\"{name_s}\" is a sift_col index")).unwrap_or_default();
         unsafe {
             host_status!(
                 bm25a_ereport_try,
@@ -76,21 +66,14 @@ unsafe fn open_bm25_rel_rs(
             )
         }?;
     } else {
-        let msg =
-            std::ffi::CString::new(format!("\"{name_s}\" is not a sift index")).unwrap_or_default();
+        let msg = std::ffi::CString::new(format!("\"{name_s}\" is not a sift index")).unwrap_or_default();
         unsafe { host_status!(bm25a_ereport_try, 6, msg.as_ptr(), ptr::null(), ptr::null()) }?;
     }
     Ok(ptr::null_mut())
 }
 #[inline]
 pub(crate) fn rel_name_or(rname: *const c_char, fallback: &'static str) -> &'static str {
-    if rname.is_null() {
-        fallback
-    } else {
-        unsafe { CStr::from_ptr(rname) }
-            .to_str()
-            .unwrap_or(fallback)
-    }
+    if rname.is_null() { fallback } else { unsafe { CStr::from_ptr(rname) }.to_str().unwrap_or(fallback) }
 }
 fn ereport_bad_rel(rname: *const c_char, suffix: &str) -> Result<(), SiftError> {
     let name_s = rel_name_or(rname, "?");
@@ -123,10 +106,7 @@ fn worker_open_rs(relid: u32) -> Result<*mut sift_abi::HostRel, SiftError> {
         Ok(idx)
     }
 }
-pub unsafe extern "C" fn sift_rs_bm25_merge_worker(
-    seg: *mut sift_abi::handles::DsmSegment,
-    toc: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     crate::index_access::pg_call(ptr::null_mut(), || {
         let mut w = [0usize; 16];
         let wp = w.as_mut_ptr().cast();
@@ -203,10 +183,7 @@ pub(super) fn open_step(oid: u64) -> Result<OpenStep, SiftError> {
             bm25a_index_info(idx, &mut info);
             ok = info.is_sift_am && sift_maint_worker_options(idx);
         }
-        OpenStep {
-            index: idx,
-            valid: ok,
-        }
+        OpenStep { index: idx, valid: ok }
     })
 }
 pub(super) fn report_failure(error: *mut sift_abi::PgErrorData, oid: u64) -> Result<(), SiftError> {
@@ -256,24 +233,13 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
                 ALLOCSET_SMALL_MAX,
             )
         } else {
-            sift_mem_allocset_create(pg_mcxt_current(), c"sift segment stream merge".as_ptr())
-                .cast()
+            sift_mem_allocset_create(pg_mcxt_current(), c"sift segment stream merge".as_ptr()).cast()
         };
         let guard = crate::dispatch::PgMcxtGuard::switch(cx);
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let mt = host::inner_tracker(cx.cast(), bud as u64);
-        let strat = if bulk {
-            GetAccessStrategy(BAS_BULKREAD)
-        } else {
-            ptr::null_mut()
-        };
-        MergeContext {
-            context: cx,
-            guard,
-            tracker: mt,
-            strategy: strat.cast(),
-            budget: bud as u64,
-        }
+        let strat = if bulk { GetAccessStrategy(BAS_BULKREAD) } else { ptr::null_mut() };
+        MergeContext { context: cx, guard, tracker: mt, strategy: strat.cast(), budget: bud as u64 }
     })
 }
 #[derive(Default)]
@@ -377,11 +343,7 @@ pub(super) fn begin_merge(
             sift_vacuum_delay_point();
             sift_wt_charge(wt, (*segs.add(i)).bytes / 8192);
         }
-        let dt = if need_dt {
-            sift_doctext_open(idx, false, false)
-        } else {
-            ptr::null_mut()
-        };
+        let dt = if need_dt { sift_doctext_open(idx, false, false) } else { ptr::null_mut() };
         BeginMerge {
             context: cx.cast(),
             guard,
@@ -423,17 +385,9 @@ pub(super) fn sql_open(
         let idx = open_bm25_rel_rs(relid, col_fn)?;
         pg_try(|| {
             let snap = sift_dir_read(idx);
-            let fs = if want_free {
-                sift_store_free_stats(idx)
-            } else {
-                sift_pg_base::zero::FromZeros::new_zeroed()
-            };
+            let fs = if want_free { sift_store_free_stats(idx) } else { sift_pg_base::zero::FromZeros::new_zeroed() };
             let meta = host::metadata(snap);
-            let nblks = if want_free {
-                u64::from(RelationGetNumberOfBlocksInFork(idx, 0))
-            } else {
-                0
-            };
+            let nblks = if want_free { u64::from(RelationGetNumberOfBlocksInFork(idx, 0)) } else { 0 };
             let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift sql".as_ptr());
             SqlOpen {
                 index: idx,
@@ -466,10 +420,7 @@ pub(super) struct WorkerDirSql {
     pub sealed: u64,
     pub failures: u64,
 }
-pub(super) fn worker_dir_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    history: bool,
-) -> Result<WorkerDirSql, SiftError> {
+pub(super) fn worker_dir_sql(fcinfo: *mut sift_abi::HostCallInfo, history: bool) -> Result<WorkerDirSql, SiftError> {
     unsafe {
         let mut result: WorkerDirSql = Default::default();
         let oid = host::first_arg(fcinfo) as u32;
@@ -491,9 +442,7 @@ pub(super) fn worker_dir_sql(
                 let m = host::worker_history(snap, true);
                 let jname = sift_job_name(m.retry as i32);
                 relation_close(idx, ACCESS_SHARE_LOCK);
-                result.state = if jname.is_null() { c"".as_ptr() } else { jname }
-                    .cast_mut()
-                    .cast();
+                result.state = if jname.is_null() { c"".as_ptr() } else { jname }.cast_mut().cast();
                 result.start = m.code;
                 result.timestamp = m.timestamp;
                 result.segments = m.failures;
@@ -515,17 +464,11 @@ pub(super) fn worker_dir_sql(
             let m = host::worker_history(snap, false);
             let sqlst = unpack_sql_state(m.code as c_int);
             let msg_p = m.message.cast::<c_char>();
-            let ok_utf8 = !msg_p.is_null()
-                && pg_verifymbstr(msg_p, CStr::from_ptr(msg_p).to_bytes().len() as c_int, true);
+            let ok_utf8 =
+                !msg_p.is_null() && pg_verifymbstr(msg_p, CStr::from_ptr(msg_p).to_bytes().len() as c_int, true);
             relation_close(idx, ACCESS_SHARE_LOCK);
             result.state = sqlst.cast();
-            result.message = if ok_utf8 {
-                msg_p
-            } else {
-                c"(unreadable)".as_ptr()
-            }
-            .cast_mut()
-            .cast();
+            result.message = if ok_utf8 { msg_p } else { c"(unreadable)".as_ptr() }.cast_mut().cast();
             result.timestamp = m.timestamp;
             result.retry = m.retry;
             result.segments = nsegs as u64;
@@ -567,15 +510,7 @@ pub(super) fn verify_heap(
         let heap = table_open(IndexGetRelation(info.relid, false), ACCESS_SHARE_LOCK);
         let ii = BuildIndexInfo(index);
         let rowcx = sift_mem_allocset_create(row_context, c"sift verify heap row".as_ptr());
-        host::heap_check(
-            index,
-            heap,
-            ii.cast(),
-            snapshot,
-            rowcx.cast(),
-            state,
-            row_context,
-        );
+        host::heap_check(index, heap, ii.cast(), snapshot, rowcx.cast(), state, row_context);
         MemoryContextDelete(rowcx.cast());
         table_close(heap, ACCESS_SHARE_LOCK);
     })
@@ -602,10 +537,7 @@ pub(super) fn test_upgrade(fcinfo: *mut sift_abi::HostCallInfo) -> Result<TestUp
         }
         pg_try(|| {
             let upgraded = sift_store_meta_upgrade_bm25_f21(idx);
-            TestUpgrade {
-                index: idx,
-                upgraded,
-            }
+            TestUpgrade { index: idx, upgraded }
         })
     }
 }

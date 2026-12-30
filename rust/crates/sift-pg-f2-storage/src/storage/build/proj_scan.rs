@@ -1,8 +1,6 @@
 use crate::f2::storage::common::{opt_raw_slice, raw_slice, raw_slice_mut};
 use core::ffi::c_int;
-use sift_f2_l0::proj_algo::{
-    proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable, window_rows,
-};
+use sift_f2_l0::proj_algo::{proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable, window_rows};
 /// C-ABI mirror of `SiftF2Bound` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -50,11 +48,7 @@ pub(crate) unsafe fn sift_rs_proj_mark_read_columns(
 ) -> Result<(), sift_host::SiftError> {
     let (nl, nc) = (nlay.max(0) as usize, ncols.max(0) as usize);
     unsafe {
-        proj_mark_read_columns(
-            raw_slice(lay_leaves, nl),
-            opt_raw_slice(parent, nc),
-            raw_slice_mut(want, nc),
-        );
+        proj_mark_read_columns(raw_slice(lay_leaves, nl), opt_raw_slice(parent, nc), raw_slice_mut(want, nc));
     }
     Ok(())
 }
@@ -66,10 +60,7 @@ pub(crate) unsafe fn sift_rs_proj_leaves_unique(
     unique_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ks, is) = (
-            raw_slice(key_leaves, nkeys.max(0) as usize),
-            raw_slice(inc_leaves, ninc.max(0) as usize),
-        );
+        let (ks, is) = (raw_slice(key_leaves, nkeys.max(0) as usize), raw_slice(inc_leaves, ninc.max(0) as usize));
         let ok = proj_leaves_unique(ks, is);
         if let Some(p) = unique_out.as_mut() {
             *p = ok;
@@ -77,10 +68,7 @@ pub(crate) unsafe fn sift_rs_proj_leaves_unique(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_proj_oid_orderable(
-    typid: u32,
-    res_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_proj_oid_orderable(typid: u32, res_out: *mut c_int) -> Result<(), sift_host::SiftError> {
     let v = match proj_oid_fixed_orderable(typid) {
         Some(true) => 1,
         Some(false) => 0,

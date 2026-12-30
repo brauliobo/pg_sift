@@ -1,6 +1,4 @@
-use crate::abi::bm::{
-    SIFT_COL_CUT_MAX, SiftColFillC, SiftColFirstUnitFn, SiftColSBRefC, SiftMemTrackerC, VersUnitC,
-};
+use crate::abi::bm::{SIFT_COL_CUT_MAX, SiftColFillC, SiftColFirstUnitFn, SiftColSBRefC, SiftMemTrackerC, VersUnitC};
 use crate::core::SiftCZoneC;
 use crate::core::batch_dead::SiftColFoundViewC;
 use crate::core::spool::SiftEntSetC;
@@ -189,24 +187,15 @@ pub unsafe fn sift_colw_full(w: *mut ColSegWriter) -> bool {
     unsafe {
         let w = &mut *w;
         let pressure = crate::abi::bm::sift_r3_mem_pressure(&mut w.tracker, true);
-        pressure >= crate::abi::bm::SOFT_MEMORY_PRESSURE
-            || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
+        pressure >= crate::abi::bm::SOFT_MEMORY_PRESSURE || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
     }
 }
-pub unsafe fn sift_colw_on_first_unit(
-    w: *mut ColSegWriter,
-    fn_ptr: SiftColFirstUnitFn,
-    arg: *mut c_void,
-) {
+pub unsafe fn sift_colw_on_first_unit(w: *mut ColSegWriter, fn_ptr: SiftColFirstUnitFn, arg: *mut c_void) {
     let w = unsafe { &mut *w };
     w.first_fn = fn_ptr;
     w.first_arg = arg;
 }
-pub unsafe fn sift_colw_entry_leaves(
-    spec: *const SiftCPaggSpecC,
-    ncols: c_int,
-    ords: &mut c_int,
-) -> c_int {
+pub unsafe fn sift_colw_entry_leaves(spec: *const SiftCPaggSpecC, ncols: c_int, ords: &mut c_int) -> c_int {
     let spec = unsafe { &*spec };
     let (mut leaves, mut nords) = (0i32, 0i32);
     for c in 0..(ncols.max(0) as usize) {

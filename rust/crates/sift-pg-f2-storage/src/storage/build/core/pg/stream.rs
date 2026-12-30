@@ -10,51 +10,27 @@ use sift_abi::{HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 /* ---- `build_ffi/externs.rs` hooks ---- */
-pub unsafe fn sift_r3_bs_needs_unique_sort_try(
-    bs: *const sift_abi::HostF2Build,
-) -> Result<bool, SiftError> {
+pub unsafe fn sift_r3_bs_needs_unique_sort_try(bs: *const sift_abi::HostF2Build) -> Result<bool, SiftError> {
     let mut r = BuildIndex::new(4, 2, bs);
     unsafe { r.build_result()? };
     Ok(r.result_code != 0)
 }
-pub unsafe fn sift_r3_bs_dsa_alloc_try(
-    dsa: *mut PgDsaArea,
-    bytes: usize,
-) -> Result<u64, SiftError> {
-    let mut r = BuildIndex {
-        value: bytes as u64,
-        ..BuildIndex::new(6, 0, dsa)
-    };
+pub unsafe fn sift_r3_bs_dsa_alloc_try(dsa: *mut PgDsaArea, bytes: usize) -> Result<u64, SiftError> {
+    let mut r = BuildIndex { value: bytes as u64, ..BuildIndex::new(6, 0, dsa) };
     unsafe { r.build_result()? };
     Ok(r.value)
 }
 pub unsafe fn sift_r3_bs_dsa_free_try(dsa: *mut PgDsaArea, dp: u64) -> Result<(), SiftError> {
-    let mut r = BuildIndex {
-        value: dp,
-        ..BuildIndex::new(6, 3, dsa)
-    };
+    let mut r = BuildIndex { value: dp, ..BuildIndex::new(6, 3, dsa) };
     unsafe { r.build_result() }
 }
 pub unsafe fn sift_r3_bs_dsa_get_address(dsa: *mut PgDsaArea, dp: u64) -> *mut c_void {
-    let mut r = BuildIndex {
-        value: dp,
-        ..BuildIndex::new(6, 4, dsa)
-    };
+    let mut r = BuildIndex { value: dp, ..BuildIndex::new(6, 4, dsa) };
     let mut eb = SiftErrBuf::zero();
-    if unsafe { r.build(&mut eb) } == SiftStatus::Ok {
-        r.index.cast()
-    } else {
-        ptr::null_mut()
-    }
+    if unsafe { r.build(&mut eb) } == SiftStatus::Ok { r.index.cast() } else { ptr::null_mut() }
 }
 pub unsafe fn sift_r3_bs_alloc_grow_try(cap: usize, need: usize) -> Result<usize, SiftError> {
-    let mut r = BuildIndex {
-        kind: 4,
-        mode: 3,
-        value: cap as u64,
-        size: need as u64,
-        ..Default::default()
-    };
+    let mut r = BuildIndex { kind: 4, mode: 3, value: cap as u64, size: need as u64, ..Default::default() };
     unsafe { r.build_result()? };
     Ok(r.value as usize)
 }
@@ -72,12 +48,7 @@ pub unsafe fn sift_r3_bs_fuse_begin_try(
     ranges: c_int,
     npart: c_int,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = BuildIndex {
-        index: index.cast(),
-        result_code: ranges,
-        count: npart,
-        ..BuildIndex::new(5, 1, heap)
-    };
+    let mut r = BuildIndex { index: index.cast(), result_code: ranges, count: npart, ..BuildIndex::new(5, 1, heap) };
     unsafe { r.build_result()? };
     Ok(r.info.cast())
 }
@@ -103,11 +74,7 @@ pub unsafe fn sift_r3_bs_fuse_decide_try(
     sc: *const c_void,
     npart: c_int,
 ) -> Result<bool, SiftError> {
-    let mut r = BuildIndex {
-        result_code: npart,
-        index: crate::host::input_ptr(sc),
-        ..BuildIndex::new(5, 4, fuse)
-    };
+    let mut r = BuildIndex { result_code: npart, index: crate::host::input_ptr(sc), ..BuildIndex::new(5, 4, fuse) };
     unsafe { r.build_result()? };
     Ok(r.count != 0)
 }
@@ -118,29 +85,18 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
     fs: *mut c_void,
     who: c_int,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = BuildIndex {
-        index: index.cast(),
-        result_code: who,
-        info: at.cast(),
-        state: fs,
-        ..BuildIndex::new(5, 5, heap)
-    };
+    let mut r =
+        BuildIndex { index: index.cast(), result_code: who, info: at.cast(), state: fs, ..BuildIndex::new(5, 5, heap) };
     unsafe { r.build_result()? };
     Ok(r.slot.cast())
 }
 pub unsafe fn sift_r3_bs_fuse_finish_try(fuse: *mut c_void, mode: c_int) -> Result<u32, SiftError> {
-    let mut r = BuildIndex {
-        result_code: mode,
-        ..BuildIndex::new(5, 6, fuse)
-    };
+    let mut r = BuildIndex { result_code: mode, ..BuildIndex::new(5, 6, fuse) };
     unsafe { r.build_result()? };
     Ok(r.oid)
 }
 pub unsafe fn sift_r3_bs_fuse_end_try(fuse: *mut c_void, unwind: bool) -> Result<(), SiftError> {
-    let mut r = BuildIndex {
-        result_code: i32::from(unwind),
-        ..BuildIndex::new(5, 7, fuse)
-    };
+    let mut r = BuildIndex { result_code: i32::from(unwind), ..BuildIndex::new(5, 7, fuse) };
     unsafe { r.build_result() }
 }
 pub unsafe fn sift_r3_bs_manifest_commit_many_try(
@@ -174,9 +130,7 @@ pub unsafe fn sift_r3_bs_preagg_add_granule_try(
     dicts: *const *const c_void,
     enc_len: u64,
 ) -> Result<bool, SiftError> {
-    Ok(unsafe {
-        sift_preagg_v2_add_granule(pa.cast(), g, gcols.cast(), cnt, dicts.cast(), enc_len)
-    })
+    Ok(unsafe { sift_preagg_v2_add_granule(pa.cast(), g, gcols.cast(), cnt, dicts.cast(), enc_len) })
 }
 pub unsafe fn sift_r3_bs_derived_begin_try(
     rel: *mut HostRel,
@@ -238,11 +192,7 @@ pub unsafe fn sift_r3_bs_fsm_alloc_bulk_extent_try(
     ext_out: *mut CExtent,
     run_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex {
-        index: ext_out.cast(),
-        oid: want,
-        ..BuildIndex::new(4, 5, rel)
-    };
+    let mut r = BuildIndex { index: ext_out.cast(), oid: want, ..BuildIndex::new(4, 5, rel) };
     unsafe { r.build_result() }?;
     unsafe { *run_out = r.info.cast() };
     Ok(())
@@ -250,30 +200,12 @@ pub unsafe fn sift_r3_bs_fsm_alloc_bulk_extent_try(
 pub unsafe fn sift_r3_bs_bulk_run_end_try(run: *mut c_void) -> Result<(), SiftError> {
     unsafe { BuildIndex::new(4, 14, run).build_result() }
 }
-pub unsafe fn sift_r3_bs_bulk_begin_try(
-    bw: *mut c_void,
-    rel: *mut HostRel,
-) -> Result<(), SiftError> {
-    unsafe {
-        BuildIndex {
-            index: bw.cast(),
-            ..BuildIndex::new(4, 11, rel)
-        }
-        .build_result()
-    }
+pub unsafe fn sift_r3_bs_bulk_begin_try(bw: *mut c_void, rel: *mut HostRel) -> Result<(), SiftError> {
+    unsafe { BuildIndex { index: bw.cast(), ..BuildIndex::new(4, 11, rel) }.build_result() }
 }
-pub unsafe fn sift_r3_bs_bulk_extend_try(
-    rel: *mut HostRel,
-    ext: *const CExtent,
-    n: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_bs_bulk_extend_try(rel: *mut HostRel, ext: *const CExtent, n: c_int) -> Result<(), SiftError> {
     unsafe {
-        BuildIndex {
-            result_code: n,
-            index: crate::host::input_ptr(ext),
-            ..BuildIndex::new(4, 12, rel)
-        }
-        .build_result()
+        BuildIndex { result_code: n, index: crate::host::input_ptr(ext), ..BuildIndex::new(4, 12, rel) }.build_result()
     }
 }
 pub unsafe fn sift_r3_bs_bulk_end_try(bw: *mut c_void) -> Result<(), SiftError> {
@@ -309,31 +241,19 @@ pub unsafe fn sift_r3_p1_cdict_in(
     raw: *const u8,
     len: usize,
 ) -> Result<(*mut c_void, *mut sift_abi::handles::ZstdCDict), SiftError> {
-    let mut r = BuildIndex {
-        index: crate::host::input_ptr(raw),
-        value: len as u64,
-        ..BuildIndex::new(6, 5, cx)
-    };
+    let mut r = BuildIndex { index: crate::host::input_ptr(raw), value: len as u64, ..BuildIndex::new(6, 5, cx) };
     unsafe { r.build_result()? };
     Ok((r.info.cast(), r.state.cast()))
 }
 pub unsafe fn sift_r3_p1_cdict_disown(cb: *mut c_void, cdict: *mut sift_abi::handles::ZstdCDict) {
-    let mut r = BuildMetadata {
-        info: cdict.cast(),
-        ..BuildMetadata::new(2, 13, cb)
-    };
+    let mut r = BuildMetadata { info: cdict.cast(), ..BuildMetadata::new(2, 13, cb) };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_stage_count_chunk() {
     unsafe { BuildMetadata::run(2, 14) };
 }
-pub unsafe fn sift_r3_stage_buffile_tell(
-    out: *mut sift_abi::HostBufFile,
-) -> Result<(c_int, i64), SiftError> {
-    let mut r = PartitionTier {
-        partition: ptr::null_mut(),
-        ..PartitionTier::new(11, 0, out)
-    };
+pub unsafe fn sift_r3_stage_buffile_tell(out: *mut sift_abi::HostBufFile) -> Result<(c_int, i64), SiftError> {
+    let mut r = PartitionTier { partition: ptr::null_mut(), ..PartitionTier::new(11, 0, out) };
     crate::guard::call_host(|err| unsafe { r.read(err) })?;
     Ok((r.mode, r.position))
 }

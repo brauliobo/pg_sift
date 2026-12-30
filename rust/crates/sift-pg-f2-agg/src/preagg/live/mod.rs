@@ -17,9 +17,7 @@ pub(crate) fn sift_col_delta_patch_next(it: &mut CSiftColDeltaPatchIter) -> *con
         }
         let cmp_cell = |a: *const CLivePatch, b: *const CLivePatch| -> core::cmp::Ordering {
             let (ar, br) = (&*a, &*b);
-            ar.attnum
-                .cmp(&br.attnum)
-                .then_with(|| ar.row_ordinal.cmp(&br.row_ordinal))
+            ar.attnum.cmp(&br.attnum).then_with(|| ar.row_ordinal.cmp(&br.row_ordinal))
         };
         let mut best: *const CLivePatch = ptr::null();
         for i in 0..n {
@@ -49,8 +47,7 @@ pub(crate) use crate::consts::{
 };
 use crate::preagg::core::abi::CSiftF2StoreView;
 use crate::preagg::core::host::{
-    pg_alloc_cur, pg_bms_next, pp_agg_correction_view, sift_f2e_pg_bms_is_member,
-    sift_pg_pp_note_stat,
+    pg_alloc_cur, pg_bms_next, pp_agg_correction_view, sift_f2e_pg_bms_is_member, sift_pg_pp_note_stat,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
@@ -63,8 +60,8 @@ use pred_rows::live_filter_pred_dead;
 use sift_abi::HostRel;
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_f2_agg::preagg::live_engine::{
-    LivePatchVal, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KIND_MASK, SIFT_CELL_F8, SIFT_CELL_INT,
-    SIFT_CELL_STR, SIFT_PDIM_DICT32, live_dim_transform, patch_vals_equal,
+    LivePatchVal, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KIND_MASK, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
+    SIFT_PDIM_DICT32, live_dim_transform, patch_vals_equal,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
@@ -74,9 +71,7 @@ use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_pending_mask;
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
 use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
-use sift_pg_f2_storage::storage::granule::core::{
-    sift_rs_granule_point_f8, sift_rs_granule_point_ints,
-};
+use sift_pg_f2_storage::storage::granule::core::{sift_rs_granule_point_f8, sift_rs_granule_point_ints};
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
 pub(crate) const SIFT_PM_IS_NUM64: u32 = 32;
 pub(crate) use crate::consts::{
@@ -203,21 +198,10 @@ pub(crate) struct CellDicts {
 }
 impl CellDicts {
     pub(crate) const fn new() -> Self {
-        Self {
-            dicts: [CLivePartDict::empty(); SIFT_PREAGG_MAX_DIMS],
-            ptrs: [ptr::null(); SIFT_PREAGG_MAX_DIMS],
-        }
+        Self { dicts: [CLivePartDict::empty(); SIFT_PREAGG_MAX_DIMS], ptrs: [ptr::null(); SIFT_PREAGG_MAX_DIMS] }
     }
-    pub(crate) unsafe fn bind(
-        &mut self,
-        cd: &CSiftPreaggCubeDesc,
-        keys: *const CSiftKeyDict,
-        reads: &mut CLiveReads,
-    ) {
-        for (d, kd) in unsafe { sift_pg_base::guard::opt_slice(keys, usize::from(cd.ndims)) }
-            .iter()
-            .enumerate()
-        {
+    pub(crate) unsafe fn bind(&mut self, cd: &CSiftPreaggCubeDesc, keys: *const CSiftKeyDict, reads: &mut CLiveReads) {
+        for (d, kd) in unsafe { sift_pg_base::guard::opt_slice(keys, usize::from(cd.ndims)) }.iter().enumerate() {
             if cd.dim_kind[d] == SIFT_PDIM_DICT32 && !kd.d.off.is_null() {
                 self.dicts[d] = CLivePartDict {
                     n: kd.d.n,
@@ -340,14 +324,11 @@ pub(crate) unsafe fn extend_key_dict(
         if new_blen > (u32::MAX as usize) {
             return None;
         }
-        let new_off =
-            crate::common::host_alloc_in(alloc_cx, (old_n + 2) * size_of::<u32>(), 4, false)
-                .cast::<u32>();
+        let new_off = crate::common::host_alloc_in(alloc_cx, (old_n + 2) * size_of::<u32>(), 4, false).cast::<u32>();
         if new_off.is_null() {
             return None;
         }
-        let new_bytes =
-            crate::common::host_alloc_in(alloc_cx, new_blen.max(1), 1, false).cast::<u8>();
+        let new_bytes = crate::common::host_alloc_in(alloc_cx, new_blen.max(1), 1, false).cast::<u8>();
         if new_bytes.is_null() {
             return None;
         }
@@ -374,12 +355,8 @@ pub(crate) unsafe fn append_patched_i64_dist(
     let mut buf = [0u8; 9];
     buf[..8].copy_from_slice(&val.to_ne_bytes());
     buf[8] = 1;
-    *rref = CLiveDistRef {
-        off: gran.dist.len as u32,
-        len: 9,
-        mode: SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED,
-        count: 1,
-    };
+    *rref =
+        CLiveDistRef { off: gran.dist.len as u32, len: 9, mode: SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED, count: 1 };
     call_eb(|eb| unsafe {
         let _ = sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append(
             ptr::addr_of_mut!(gran.dist).cast(),
@@ -463,9 +440,7 @@ pub(crate) unsafe fn live_changed_rows(
             let w = (pr.row_ordinal >> 6) as usize;
             if pr.attnum == SIFT_CD_ATT_TID_REMAP {
                 ignored[w] |= bit;
-            } else if relevant
-                && sift_f2e_pg_bms_is_member(c_int::from(pr.attnum) - 1, stored.inputs)
-            {
+            } else if relevant && sift_f2e_pg_bms_is_member(c_int::from(pr.attnum) - 1, stored.inputs) {
                 changed[w] |= bit;
             }
         }
@@ -510,11 +485,7 @@ pub(crate) unsafe fn live_open_view(
     unsafe {
         let (ncols, _) = part_hdr_dims((*o).part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        sift_rs_preagg_v2_subtract_cols(
-            cd,
-            reads.cast(),
-            opt_slice_mut(want, (ncols as i32).max(0) as usize),
-        )?;
+        sift_rs_preagg_v2_subtract_cols(cd, reads.cast(), opt_slice_mut(want, (ncols as i32).max(0) as usize))?;
         if !partial_inputs.is_null() {
             let mut c = -1;
             loop {
@@ -552,11 +523,7 @@ pub(crate) unsafe fn live_cell_from(
             } else if kind == SIFT_CELL_F8 {
                 sift_rs_granule_point_f8(v.cast(), leaf, &r, 1, &mut cell.f, &mut cell.isnull)?;
             } else if kind == SIFT_CELL_STR {
-                let mut sc = CLiveStrCell {
-                    p: ptr::null(),
-                    len: 0,
-                    isnull: false,
-                };
+                let mut sc = CLiveStrCell { p: ptr::null(), len: 0, isnull: false };
                 sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())?;
                 cell.isnull = sc.isnull;
                 cell.s = sc.p.cast();

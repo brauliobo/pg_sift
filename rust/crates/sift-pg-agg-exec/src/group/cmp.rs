@@ -107,9 +107,7 @@ fn cmp_alloc_raw(c: &CSiftCompact, n: usize, align: usize, zero: bool) -> *mut c
         if !c.arena.is_null() {
             return (*c.arena).alloc(n, align, zero);
         }
-        allocate(c.cx, n, align, zero)
-            .unwrap_or(ptr::null_mut())
-            .cast()
+        allocate(c.cx, n, align, zero).unwrap_or(ptr::null_mut()).cast()
     }
 }
 #[inline]
@@ -135,17 +133,9 @@ unsafe fn regrow(c: &CSiftCompact, old: *mut c_void, oldn: usize, newn: usize) -
 fn ht_cap_for(intern: &CIntern, n: u64) -> u32 {
     let mut cap = u64::from(intern.cap);
     while n.saturating_mul(2) > cap {
-        cap = if cap == 0 {
-            1024
-        } else {
-            cap.saturating_mul(2)
-        };
+        cap = if cap == 0 { 1024 } else { cap.saturating_mul(2) };
     }
-    if cap.saturating_mul(size_of::<u32>() as u64) > PG_MAX_ALLOC_SIZE as u64 {
-        0
-    } else {
-        cap as u32
-    }
+    if cap.saturating_mul(size_of::<u32>() as u64) > PG_MAX_ALLOC_SIZE as u64 { 0 } else { cap as u32 }
 }
 #[inline]
 fn str_cap_for(intern: &CIntern, n: u64) -> u32 {
@@ -154,36 +144,19 @@ fn str_cap_for(intern: &CIntern, n: u64) -> u32 {
     } else {
         n.max(u64::from(intern.str_cap).saturating_mul(2)).max(1024)
     };
-    if cap.saturating_mul(size_of::<CIStr>() as u64) > PG_MAX_ALLOC_SIZE as u64 {
-        0
-    } else {
-        cap as u32
-    }
+    if cap.saturating_mul(size_of::<CIStr>() as u64) > PG_MAX_ALLOC_SIZE as u64 { 0 } else { cap as u32 }
 }
 #[inline]
 fn arena_cap_for(intern: &CIntern, need: usize) -> usize {
     if !intern.arena.is_null() && need <= intern.arena_cap {
         return intern.arena_cap;
     }
-    let limit =
-        unsafe { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) }
-            as usize;
-    if need > limit {
-        0
-    } else {
-        intern
-            .arena_cap
-            .saturating_mul(2)
-            .max(need)
-            .max(4096)
-            .min(limit)
-    }
+    let limit = unsafe { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) } as usize;
+    if need > limit { 0 } else { intern.arena_cap.saturating_mul(2).max(need).max(4096).min(limit) }
 }
 #[inline]
 fn cmp_intern_bytes(intern: &CIntern) -> usize {
-    (intern.cap as usize) * size_of::<u32>()
-        + (intern.str_cap as usize) * size_of::<CIStr>()
-        + intern.arena_cap
+    (intern.cap as usize) * size_of::<u32>() + (intern.str_cap as usize) * size_of::<CIStr>() + intern.arena_cap
 }
 pub fn cmp_layout(c: &mut CSiftCompact, key1_u32: bool, max_words: c_int) -> bool {
     let t = &mut *c;
@@ -192,8 +165,7 @@ pub fn cmp_layout(c: &mut CSiftCompact, key1_u32: bool, max_words: c_int) -> boo
         return false;
     }
     t.strm = t.strk == 0 && t.kw == 1 && t.nsum == 0;
-    t.cnt_hi = t.strm
-        || (key1_u32 && t.kw == 2 && t.strk < 0 && cmp_slot_words(need - 1) < cmp_slot_words(need));
+    t.cnt_hi = t.strm || (key1_u32 && t.kw == 2 && t.strk < 0 && cmp_slot_words(need - 1) < cmp_slot_words(need));
     need -= i32::from(t.cnt_hi);
     if need > max_words {
         return false;
@@ -203,11 +175,7 @@ pub fn cmp_layout(c: &mut CSiftCompact, key1_u32: bool, max_words: c_int) -> boo
     t.cw = if t.cnt_hi { 1 } else { t.kw };
     t.cshift = if t.cnt_hi { 32 } else { 0 };
     t.cinc = 1u64 << t.cshift;
-    t.last_mask = if t.cnt_hi && !t.strm {
-        u64::from(u32::MAX)
-    } else {
-        u64::MAX
-    };
+    t.last_mask = if t.cnt_hi && !t.strm { u64::from(u32::MAX) } else { u64::MAX };
     true
 }
 pub unsafe fn cmp_init(c: *mut CSiftCompact, cap: u64) -> bool {
@@ -221,11 +189,7 @@ pub unsafe fn cmp_init(c: *mut CSiftCompact, cap: u64) -> bool {
 }
 pub fn cmp_bytes(c: &CSiftCompact) -> u64 {
     let t = c;
-    let code_elem = if t.strm {
-        size_of::<u64>()
-    } else {
-        size_of::<u32>()
-    };
+    let code_elem = if t.strm { size_of::<u64>() } else { size_of::<u32>() };
     t.cap * (t.sw as u64) * (size_of::<u64>() as u64)
         + (cmp_intern_bytes(&t.intern) as u64)
         + ((t.code_cap as usize) * code_elem) as u64
@@ -234,30 +198,16 @@ pub unsafe fn cmp_grow_peak(c: *const CSiftCompact, bytes: usize, n: u32) -> usi
     unsafe {
         let t = &*c;
         let intern = &t.intern;
-        let hcap = if n == 0 {
-            intern.cap
-        } else {
-            ht_cap_for(intern, u64::from(intern.n) + u64::from(n))
-        };
-        let scap = if n == 0 {
-            intern.str_cap
-        } else {
-            str_cap_for(intern, u64::from(intern.n) + u64::from(n))
-        };
+        let hcap = if n == 0 { intern.cap } else { ht_cap_for(intern, u64::from(intern.n) + u64::from(n)) };
+        let scap = if n == 0 { intern.str_cap } else { str_cap_for(intern, u64::from(intern.n) + u64::from(n)) };
         let acap = arena_cap_for(intern, intern.used.saturating_add(bytes));
         if (n > 0 && (hcap == 0 || scap == 0)) || acap == 0 {
             return usize::MAX;
         }
         let base = cmp_bytes(&*c) as usize;
-        base + if hcap != intern.cap {
-            (hcap as usize) * size_of::<u32>()
-        } else {
-            0
-        } + if scap != intern.str_cap {
-            (scap as usize) * size_of::<CIStr>()
-        } else {
-            0
-        } + if acap != intern.arena_cap { acap } else { 0 }
+        base + if hcap != intern.cap { (hcap as usize) * size_of::<u32>() } else { 0 }
+            + if scap != intern.str_cap { (scap as usize) * size_of::<CIStr>() } else { 0 }
+            + if acap != intern.arena_cap { acap } else { 0 }
     }
 }
 fn intern_grow(c: &mut CSiftCompact) -> bool {
@@ -266,8 +216,7 @@ fn intern_grow(c: &mut CSiftCompact) -> bool {
         if ncap == 0 {
             return false;
         }
-        let ht = cmp_alloc_raw(c, (ncap as usize) * size_of::<u32>(), CMP_ARRAY_ALIGN, true)
-            .cast::<u32>();
+        let ht = cmp_alloc_raw(c, (ncap as usize) * size_of::<u32>(), CMP_ARRAY_ALIGN, true).cast::<u32>();
         if ht.is_null() {
             return false;
         }
@@ -355,11 +304,7 @@ pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: 
             }
         }
         let mask = t.intern.cap - 1;
-        let probe_b = if len == 0 || p.is_null() {
-            &[]
-        } else {
-            crate::guard::opt_slice(p.cast::<u8>(), len as usize)
-        };
+        let probe_b = if len == 0 || p.is_null() { &[] } else { crate::guard::opt_slice(p.cast::<u8>(), len as usize) };
         let mut i = (h as u32) & mask;
         loop {
             let entry = *t.intern.ht.add(i as usize);
@@ -371,10 +316,7 @@ pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: 
                 let cur_b = if len == 0 {
                     &[]
                 } else {
-                    crate::guard::opt_slice(
-                        t.intern.arena.add(is.off as usize).cast::<u8>(),
-                        len as usize,
-                    )
+                    crate::guard::opt_slice(t.intern.arena.add(is.off as usize).cast::<u8>(), len as usize)
                 };
                 if cur_b == probe_b {
                     return entry - 1;
@@ -406,15 +348,8 @@ pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: 
 pub unsafe fn cmp_key_hash(c: &CSiftCompact, k: *const u64) -> u64 {
     let key = unsafe { crate::guard::opt_slice(k, c.kw as usize) };
     let last = key.len() - 1;
-    let high = if c.kw == 2 && c.strk < 0 && c.cnt_hi {
-        u64::from(key[last] as u32)
-    } else {
-        key[last]
-    };
-    key[..last]
-        .iter()
-        .rev()
-        .fold(hash1(high), |h, word| hash1(word ^ h))
+    let high = if c.kw == 2 && c.strk < 0 && c.cnt_hi { u64::from(key[last] as u32) } else { key[last] };
+    key[..last].iter().rev().fold(hash1(high), |h, word| hash1(word ^ h))
 }
 fn cmp_grow(c: &mut CSiftCompact, budget: u64) -> bool {
     unsafe {

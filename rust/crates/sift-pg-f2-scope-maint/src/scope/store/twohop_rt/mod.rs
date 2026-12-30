@@ -13,14 +13,11 @@ use crate::f2::cube::abi::SiftScopePairMapC;
 use crate::f2::cube::pairmap::sift_spm_build;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::{CScopeCfgFull, CScopeKeyDecl};
-use crate::scope::store::cow::api::{
-    sift_scope_spool_new, sift_scope_spool_next, sift_scope_spool_sort,
-};
+use crate::scope::store::cow::api::{sift_scope_spool_new, sift_scope_spool_next, sift_scope_spool_sort};
 use crate::scope::store::pg::{
-    sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5b_check_pair_types,
-    sift_pg_w5b_hop_index, sift_pg_w5b_journal_probe, sift_pg_w5b_key_index,
-    sift_pg_w5b_keymap_collect_begin, sift_pg_w5b_keymap_collect_end, sift_pg_w5b_mem_init,
-    sift_pg_w5b_probe_keys, sift_pg_w5b_probe_via, sift_pg_w5b_rel_index, sift_pg_w5b_scan_pairs,
+    sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5b_check_pair_types, sift_pg_w5b_hop_index,
+    sift_pg_w5b_journal_probe, sift_pg_w5b_key_index, sift_pg_w5b_keymap_collect_begin, sift_pg_w5b_keymap_collect_end,
+    sift_pg_w5b_mem_init, sift_pg_w5b_probe_keys, sift_pg_w5b_probe_via, sift_pg_w5b_rel_index, sift_pg_w5b_scan_pairs,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -64,23 +61,15 @@ pub(super) unsafe fn sift_pg_w5b_mem_end(mem: *mut sift_pg_base::abi::engine::CM
     unsafe { sift_mem_end(mem) };
 }
 use crate::host::{
-    sift_scope_hop_journal as sift_pg_w5b_hop_journal,
-    sift_scope_journal_index as sift_pg_w5b_journal_index,
+    sift_scope_hop_journal as sift_pg_w5b_hop_journal, sift_scope_journal_index as sift_pg_w5b_journal_index,
 };
 pub(crate) fn sift_f2s_join_via_step(emit_keys: bool) {
-    (if emit_keys {
-        Phase::EmitKeys
-    } else {
-        Phase::NextGroup
-    })
-    .visit();
+    (if emit_keys { Phase::EmitKeys } else { Phase::NextGroup }).visit();
 }
 pub(crate) fn sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_pg_w5a_mcxt_alloc_huge((n.max(1) as usize) * width, &mut out)
-        })
+        crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w5a_mcxt_alloc_huge((n.max(1) as usize) * width, &mut out))
     };
     out
 }
@@ -155,31 +144,9 @@ pub(super) unsafe fn scan_hops(
         let (g1, k1, b1, g2, m2, b2) = open_two_hops(heap, index, spec, &mut joined, &mut via);
         crate::pg_try_fn(index, || {
             let mut dummy = groups;
-            sift_pg_w5b_scan_pairs(
-                b1,
-                joined,
-                g1,
-                ptr::null_mut(),
-                k1,
-                km,
-                snap,
-                groups,
-                read,
-                &mut dummy,
-            )?;
+            sift_pg_w5b_scan_pairs(b1, joined, g1, ptr::null_mut(), k1, km, snap, groups, read, &mut dummy)?;
             let mut dummy2 = hop;
-            sift_pg_w5b_scan_pairs(
-                b2,
-                via,
-                g2,
-                ptr::null_mut(),
-                m2,
-                mm,
-                snap,
-                hop,
-                ptr::null_mut(),
-                &mut dummy2,
-            )
+            sift_pg_w5b_scan_pairs(b2, via, g2, ptr::null_mut(), m2, mm, snap, hop, ptr::null_mut(), &mut dummy2)
         });
         join_via(groups, hop, pairs);
         sift_scope_spool_free(groups);
@@ -214,11 +181,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
         crate::pg_try_fn(index, || {
             sift_pg_w5b_rel_index(heap, index, spec, &mut rel, &mut m0, &mut k0, &mut b0)?;
             sift_pg_w5b_check_pair_types(rel, m0, k0, (*spec).key_name)?;
-            sift_pg_w5b_mem_init(
-                mem.as_mut_ptr().cast(),
-                c"scope pairs".as_ptr(),
-                if intern { 4 } else { 1 },
-            )
+            sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pairs".as_ptr(), if intern { 4 } else { 1 })
         });
         let mut pairs = sift_scope_spool_new(mem.as_mut_ptr().cast(), run_kind);
         {
@@ -230,18 +193,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
             }
             let mut out_p = pairs;
             crate::pg_result(index, || {
-                sift_pg_w5b_scan_pairs(
-                    b0,
-                    rel,
-                    m0,
-                    mm,
-                    k0,
-                    km,
-                    snap,
-                    pairs,
-                    ptr::null_mut(),
-                    &mut out_p,
-                )
+                sift_pg_w5b_scan_pairs(b0, rel, m0, mm, k0, km, snap, pairs, ptr::null_mut(), &mut out_p)
             });
             let spec_r = &*spec;
             if !spec_r.joined.is_null() {
@@ -255,11 +207,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
                     mem.as_mut_ptr().cast(),
                     pairs,
                     ptr::null_mut(),
-                    if intern {
-                        SIFT_RUN_BUILD
-                    } else {
-                        SIFT_RUN_READ
-                    },
+                    if intern { SIFT_RUN_BUILD } else { SIFT_RUN_READ },
                 );
             }
             let (mut mc, mut kc) = (ptr::null_mut::<u32>(), ptr::null_mut::<u32>());
@@ -271,9 +219,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
             }
             sift_pg_w4_table_close_nolock(rel);
             if coded {
-                crate::pg_result(index, || {
-                    sift_rs_f2b_spool_remap_codes(&mut pairs, mem.as_mut_ptr().cast(), mc, kc)
-                });
+                crate::pg_result(index, || sift_rs_f2b_spool_remap_codes(&mut pairs, mem.as_mut_ptr().cast(), mc, kc));
             }
             sift_pg_base::guard::free_opt(mc);
             sift_pg_base::guard::free_opt(kc);
@@ -294,12 +240,8 @@ pub(super) unsafe fn probe_hops(
     pairs: *mut ScopeSpool,
 ) -> bool {
     unsafe {
-        let (mut joined, mut via, mut jix, mut vix) = (
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        let (mut joined, mut via, mut jix, mut vix) =
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let (g1, k1, b1, g2, m2, b2) = open_two_hops(heap, index, spec, &mut joined, &mut via);
         crate::pg_try_fn(index, || {
             sift_pg_w5b_key_index(joined, b1, k1, g1, &mut jix)?;
@@ -328,20 +270,7 @@ pub(super) unsafe fn probe_hops(
                     false,
                     &mut vis,
                 )?;
-                sift_pg_w5b_probe_via(
-                    via.cast(),
-                    vix,
-                    g2,
-                    m2,
-                    mm,
-                    snap,
-                    groups,
-                    pairs,
-                    ptr::null(),
-                    0,
-                    false,
-                    &mut vis,
-                )
+                sift_pg_w5b_probe_via(via.cast(), vix, g2, m2, mm, snap, groups, pairs, ptr::null(), 0, false, &mut vis)
             });
             sift_scope_spool_free(groups);
         }
@@ -379,9 +308,7 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
         let mut mem = [0u64; 14];
         let mm = sift_f2s_mem_map(sc.mem.cast());
         let mut vis = 0u64;
-        crate::pg_result(index, || {
-            sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pairs".as_ptr(), 1)
-        });
+        crate::pg_result(index, || sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pairs".as_ptr(), 1));
         let pairs = sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_READ_INDEXED);
         crate::pg_result(index, || {
             sift_pg_w5b_probe_keys(
@@ -407,59 +334,29 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
         sift_pg_w4_table_close_nolock(rel.cast());
         let spec_r = &*spec;
         let probed = spec_r.joined.is_null()
-            || probe_hops(
-                heap,
-                index,
-                spec,
-                mm,
-                km,
-                snap,
-                keys,
-                nkeys,
-                mem.as_mut_ptr().cast(),
-                pairs,
-            );
+            || probe_hops(heap, index, spec, mm, km, snap, keys, nkeys, mem.as_mut_ptr().cast(), pairs);
         if !probed {
             sift_scope_spool_free(pairs);
             sift_pg_w5b_mem_end(mem.as_mut_ptr().cast());
             return ptr::null_mut();
         }
-        spool_map(
-            c"scope pair map",
-            pairs,
-            mem.as_mut_ptr().cast(),
-            sift_pg_pairs_multiset(index.cast(), spec.cast()),
-        )
+        spool_map(c"scope pair map", pairs, mem.as_mut_ptr().cast(), sift_pg_pairs_multiset(index.cast(), spec.cast()))
     }
 }
-unsafe fn probe_edited_inner(
-    p_ptr: *mut CScopeParts,
-) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
+unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         let spec = sc.spec;
         let spec_r = &*spec;
-        let owner = if !sc.owner.is_null() {
-            sc.owner
-        } else {
-            p.rel.cast()
-        };
+        let owner = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
         let multiset = sift_pg_pairs_multiset(owner, spec.cast());
         let mm = sift_f2s_mem_map(sc.mem.cast());
         let kf = if p.nfkeys > 0 { p.fkeys } else { ptr::null() };
         let mut direct = ptr::null_mut();
         let (mut member, mut key, mut b0) = (0i16, 0i16, 0u32);
         let mut mem = [0u64; 14];
-        sift_pg_w5b_rel_index(
-            p.heap,
-            owner.cast(),
-            spec,
-            &mut direct,
-            &mut member,
-            &mut key,
-            &mut b0,
-        )?;
+        sift_pg_w5b_rel_index(p.heap, owner.cast(), spec, &mut direct, &mut member, &mut key, &mut b0)?;
         sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pair edits".as_ptr(), 1)?;
         let pairs = sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_READ_INDEXED);
         let report = |_map: *mut SiftScopePairMapC, _visits: u64| {
@@ -558,44 +455,17 @@ unsafe fn probe_edited_inner(
             return Ok(ptr::null_mut());
         }
         if spec_r.joined.is_null() {
-            let map = spool_map(
-                c"scope pair edit map",
-                pairs,
-                mem.as_mut_ptr().cast(),
-                multiset,
-            );
+            let map = spool_map(c"scope pair edit map", pairs, mem.as_mut_ptr().cast(), multiset);
             report(map, visits);
             return Ok(map);
         }
         let (mut joined, mut via, mut jix) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let (mut g1, mut k1, mut g2, mut m2) = (0i16, 0i16, 0i16, 0i16);
         let (mut b1, mut b2) = (0u32, 0u32);
-        sift_pg_w5b_hop_index(
-            p.heap,
-            owner.cast(),
-            spec,
-            1,
-            &mut joined,
-            &mut g1,
-            &mut k1,
-            &mut b1,
-        )?;
-        sift_pg_w5b_hop_index(
-            p.heap,
-            owner.cast(),
-            spec,
-            2,
-            &mut via,
-            &mut g2,
-            &mut m2,
-            &mut b2,
-        )?;
+        sift_pg_w5b_hop_index(p.heap, owner.cast(), spec, 1, &mut joined, &mut g1, &mut k1, &mut b1)?;
+        sift_pg_w5b_hop_index(p.heap, owner.cast(), spec, 2, &mut via, &mut g2, &mut m2, &mut b2)?;
         sift_pg_w5b_key_index(joined, b1, g1, k1, &mut jix)?;
-        let jjournal = if jix.is_null() {
-            sift_pg_w5b_hop_journal(joined.cast(), 1, g1, k1, b1)
-        } else {
-            INVALID_OID
-        };
+        let jjournal = if jix.is_null() { sift_pg_w5b_hop_journal(joined.cast(), 1, g1, k1, b1) } else { INVALID_OID };
         let groups = sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_READ);
         let mut gok = false;
         if !jix.is_null() || jjournal != INVALID_OID {
@@ -696,12 +566,7 @@ unsafe fn probe_edited_inner(
             }
             {
                 sift_scope_spool_free(groups);
-                let map = spool_map(
-                    c"scope pair edit map",
-                    pairs,
-                    mem.as_mut_ptr().cast(),
-                    multiset,
-                );
+                let map = spool_map(c"scope pair edit map", pairs, mem.as_mut_ptr().cast(), multiset);
                 report(map, visits + v);
                 map
             }
@@ -724,11 +589,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     unsafe {
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
-        let owner = if !sc.owner.is_null() {
-            sc.owner
-        } else {
-            p.rel.cast()
-        };
+        let owner = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
         crate::pg_result(owner.cast(), || {
             map = probe_edited_inner(p_ptr)?;
             Ok(())
@@ -763,15 +624,7 @@ pub(super) unsafe fn open_rel_and_key_ix(
     let (mut member, mut key, mut btree) = (0i16, 0i16, 0u32);
     unsafe {
         crate::pg_try_fn(index, || {
-            sift_pg_w5b_rel_index(
-                heap,
-                index,
-                spec,
-                &mut rel,
-                &mut member,
-                &mut key,
-                &mut btree,
-            )?;
+            sift_pg_w5b_rel_index(heap, index, spec, &mut rel, &mut member, &mut key, &mut btree)?;
             if check_types {
                 sift_pg_w5b_check_pair_types(rel, member, key, (*spec).key_name)?;
             }
@@ -799,9 +652,7 @@ unsafe fn probe_key_index_once(
 ) -> bool {
     unsafe {
         let mut ix = ptr::null_mut();
-        crate::pg_result(owner.cast(), || {
-            sift_pg_w5b_key_index(rel, btree, key_att, mem_att, &mut ix)
-        });
+        crate::pg_result(owner.cast(), || sift_pg_w5b_key_index(rel, btree, key_att, mem_att, &mut ix));
         if ix.is_null() {
             return false;
         }

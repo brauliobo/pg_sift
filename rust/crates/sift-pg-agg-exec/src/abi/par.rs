@@ -140,28 +140,15 @@ impl CSiftAggParDsmHdr {
     }
     #[inline]
     pub unsafe fn stats(&mut self, pid: i32) -> *mut CSiftAggParWorkerStats {
-        unsafe {
-            (self as *mut Self)
-                .byte_add(self.stats_off)
-                .cast::<CSiftAggParWorkerStats>()
-                .offset(pid as isize)
-        }
+        unsafe { (self as *mut Self).byte_add(self.stats_off).cast::<CSiftAggParWorkerStats>().offset(pid as isize) }
     }
     #[inline]
     pub unsafe fn dist_total(&mut self, s: u32) -> *const AtomicU64 {
-        unsafe {
-            (self as *mut Self)
-                .byte_add(self.dist_off + (s as usize) * 128)
-                .cast()
-        }
+        unsafe { (self as *mut Self).byte_add(self.dist_off + (s as usize) * 128).cast() }
     }
     #[inline]
     pub unsafe fn staged_starts(&self) -> *mut u64 {
-        unsafe {
-            (self as *const Self as *mut Self)
-                .byte_add(self.staged_dead_off)
-                .cast()
-        }
+        unsafe { (self as *const Self as *mut Self).byte_add(self.staged_dead_off).cast() }
     }
 }
 /// C-ABI mirror of `SiftRadixPart` (`src/agg/gen/gen.h`, size 128, align 128).
@@ -247,8 +234,7 @@ pub struct CSiftAggParEngine {
             *mut c_void,
         ),
     >,
-    pub scan_morsel:
-        Option<unsafe extern "C" fn(*mut c_void, *const CSiftMorsel, *mut CSiftAggParWorkerStats)>,
+    pub scan_morsel: Option<unsafe extern "C" fn(*mut c_void, *const CSiftMorsel, *mut CSiftAggParWorkerStats)>,
     pub scan_unmatched: Option<unsafe extern "C" fn(*mut c_void)>,
     pub local_load: Option<unsafe extern "C" fn(*const c_void) -> u64>,
     pub local_groups: Option<unsafe extern "C" fn(*const c_void) -> u64>,

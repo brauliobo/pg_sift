@@ -15,9 +15,7 @@ unsafe fn concat_sec_vals(
 ) -> Result<(u64, u64, u64), sift_host::SiftError> {
     let (mut s0, mut delta, mut pool) = (0u64, 0u64, 0u64);
     unsafe {
-        begin_concat_sec(
-            out, dir, nsec, tag, old_s, old_len, pat_s, pat_len, &mut s0, &mut delta, &mut pool,
-        )?;
+        begin_concat_sec(out, dir, nsec, tag, old_s, old_len, pat_s, pat_len, &mut s0, &mut delta, &mut pool)?;
     }
     Ok((s0, delta, pool))
 }
@@ -32,14 +30,7 @@ unsafe fn stream_sec_recs(
     if count == 0 {
         return Ok(());
     }
-    unsafe {
-        sift_rs_f2a_scope_stream_range(
-            out,
-            sec,
-            roff + u64::from(first) * rec_sz,
-            u64::from(count) * rec_sz,
-        )
-    }
+    unsafe { sift_rs_f2a_scope_stream_range(out, sec, roff + u64::from(first) * rec_sz, u64::from(count) * rec_sz) }
 }
 unsafe fn end_sec_footer(
     out: &mut SiftScopeWriteC,
@@ -85,9 +76,7 @@ unsafe fn sum_sec_recs<T: Copy + Default>(
 }
 /// Rejects append-only patching once accumulated dead L1 nodes or dayblock pool
 /// bytes exceed 12.5% of live data, forcing a streaming refresh to reclaim space.
-pub(crate) unsafe fn try_patch_old_bloated(
-    oldr: &SiftScopeMetaC,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mut old_nnodes, mut old_l1_roff, mut old_l1_pool, mut f1) = (0u32, 0u64, 0u64, false);
         let (mut old_nl2, mut old_l2_roff, mut old_l2_pool, mut f2) = (0u32, 0u64, 0u64, false);
@@ -111,9 +100,7 @@ pub(crate) unsafe fn try_patch_old_bloated(
         );
         if f1 && f2 && old_nnodes > 0 && old_nl2 > 0 {
             let live_nnodes =
-                sum_sec_recs(&oldr.l2, old_l2_roff, old_nl2, |r: &SiftScopeL2RootC| {
-                    u64::from(r.l1_count)
-                })?;
+                sum_sec_recs(&oldr.l2, old_l2_roff, old_nl2, |r: &SiftScopeL2RootC| u64::from(r.l1_count))?;
             if u64::from(old_nnodes) * 8 > live_nnodes * 9 {
                 return Ok(true);
             }
@@ -130,12 +117,8 @@ pub(crate) unsafe fn try_patch_old_bloated(
                 &mut fdb,
             );
             if fdb && db_pool > 0 && ndb > 0 {
-                let live_db = sum_sec_recs(
-                    &oldr.dayblocks,
-                    db_roff,
-                    ndb,
-                    |e: &SiftScopeDayBlockEntryC| u64::from(e.len),
-                )?;
+                let live_db =
+                    sum_sec_recs(&oldr.dayblocks, db_roff, ndb, |e: &SiftScopeDayBlockEntryC| u64::from(e.len))?;
                 if db_pool * 8 > live_db * 9 {
                     return Ok(true);
                 }
@@ -167,27 +150,25 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let out = sinfo.output;
         let (oldr, freshr, emr) = (&*old, &*fresh, &mut *em);
         let eligible = !out.is_null()
-            && sift_f2_cube::pcontrib_order::try_patch_eligible(
-                sift_f2_cube::pcontrib_order::TryPatchEligibility {
-                    has_borrow: !(&*out).borrow.is_null() && !(&*out).borrow_source.is_null(),
-                    legacy_f2: sinfo.legacy_f2,
-                    renumber,
-                    nretired_gens: snap.nretired_gens,
-                    nchanged: snap.nchanged,
-                    track_pcontrib,
-                    has_delta_overlay: !oldr.delta_overlay.is_null(),
-                    old_nkeys: oldr.hdr.nkeys,
-                    nplans: snap.nplans,
-                    old_pcontrib_len: oldr.part_contrib.len,
-                    old_part_cubes_len: oldr.part_cubes.len,
-                    old_key_part_route_len: oldr.key_part_route.len,
-                    old_excl_len: oldr.excl.len,
-                    fresh_excl_len: freshr.excl.len,
-                    old_em_len: oldr.entity_month.len,
-                    fresh_em_len: freshr.entity_month.len,
-                    off64: (oldr.hdr.flags & (SIFT_SMETA_L1_OFF64 | SIFT_SMETA_OFF64)) != 0,
-                },
-            );
+            && sift_f2_cube::pcontrib_order::try_patch_eligible(sift_f2_cube::pcontrib_order::TryPatchEligibility {
+                has_borrow: !(&*out).borrow.is_null() && !(&*out).borrow_source.is_null(),
+                legacy_f2: sinfo.legacy_f2,
+                renumber,
+                nretired_gens: snap.nretired_gens,
+                nchanged: snap.nchanged,
+                track_pcontrib,
+                has_delta_overlay: !oldr.delta_overlay.is_null(),
+                old_nkeys: oldr.hdr.nkeys,
+                nplans: snap.nplans,
+                old_pcontrib_len: oldr.part_contrib.len,
+                old_part_cubes_len: oldr.part_cubes.len,
+                old_key_part_route_len: oldr.key_part_route.len,
+                old_excl_len: oldr.excl.len,
+                fresh_excl_len: freshr.excl.len,
+                old_em_len: oldr.entity_month.len,
+                fresh_em_len: freshr.entity_month.len,
+                off64: (oldr.hdr.flags & (SIFT_SMETA_L1_OFF64 | SIFT_SMETA_OFF64)) != 0,
+            });
         if !eligible {
             return Ok(());
         }
@@ -203,8 +184,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 return Ok(());
             }
             if ip > 0 {
-                let prev = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)
-                    [(ip - 1) as usize];
+                let prev = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[(ip - 1) as usize];
                 if pl.old_ord <= prev.old_ord {
                     return Ok(());
                 }
@@ -213,9 +193,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let cur_cx = sift_host_current_mcxt();
         let use_opt = !emr.legacy_f2
             && !emr.no_opt_streams
-            && (emr.ndims_meta > 0
-                || emr.nrollups_meta > 0
-                || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);
+            && (emr.ndims_meta > 0 || emr.nrollups_meta > 0 || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);
         let mut opt_wr: SiftOptWritersC = FromZeros::new_zeroed();
         if use_opt {
             sift_opt_writers_init(&raw mut opt_wr, cur_cx, pool_inline, ptr::null_mut());
@@ -240,14 +218,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         pat_em.entity_month = zero_sec;
         pat_em.no_opt_streams = true;
         let mut pst = ptr::null_mut();
-        sift_rs_f2a_emit_stream_begin(
-            ptr::null_mut(),
-            &mut pat_wr,
-            &pat_em,
-            pool_inline,
-            cur_cx,
-            &mut pst,
-        )?;
+        sift_rs_f2a_emit_stream_begin(ptr::null_mut(), &mut pat_wr, &pat_em, pool_inline, cur_cx, &mut pst)?;
         if use_opt {
             sift_emit_stream_set_opt(pst, &raw mut opt_wr);
         }
@@ -268,12 +239,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             let mut kp = *pl;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
             let mut fbuf = SiftScopeL2RootC::default();
-            let has_f = match crate::f2::cube::assemble::seek_fresh_key(
-                fresh,
-                &mut fresh_ik,
-                pl.key,
-                &mut fbuf,
-            ) {
+            let has_f = match crate::f2::cube::assemble::seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf) {
                 Ok(v) => v,
                 Err(e) => {
                     status = Err(e);
@@ -285,14 +251,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             }
             if status.is_ok() {
                 if !has_f && pl.ndrop == 0 && kp.kept_cube.is_null() {
-                    status = sift_rs_f2a_join_rec_copy_stream(
-                        pst,
-                        old,
-                        pl.old_ord,
-                        pl.old,
-                        ptr::null(),
-                        ptr::null_mut(),
-                    );
+                    status =
+                        sift_rs_f2a_join_rec_copy_stream(pst, old, pl.old_ord, pl.old, ptr::null(), ptr::null_mut());
                     if status.is_ok() && track_pcontrib {
                         status = sift_rs_f2a_pcw_copy_key_filtered(
                             &raw mut pat_pcw,
@@ -332,10 +292,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                             !has_f && pl.npatched_pcontrib == 0,
                         );
                         if status.is_ok() {
-                            for pc in sift_pg_base::guard::opt_slice(
-                                pl.patched_pcontrib,
-                                pl.npatched_pcontrib as usize,
-                            ) {
+                            for pc in sift_pg_base::guard::opt_slice(pl.patched_pcontrib, pl.npatched_pcontrib as usize)
+                            {
                                 status = sift_rs_f2a_pcw_add_bytes(
                                     &raw mut pat_pcw,
                                     pl.old_ord,
@@ -429,24 +387,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                         Some(&mut pat_l1_off64),
                         &mut f2,
                     ),
-                    (
-                        &oldr.l2,
-                        l2sz,
-                        &mut old_nl2,
-                        &mut old_l2_roff,
-                        &mut old_l2_pool,
-                        None,
-                        &mut f3,
-                    ),
-                    (
-                        &patched.l2,
-                        l2sz,
-                        &mut pat_nl2,
-                        &mut pat_l2_roff,
-                        &mut pat_l2_pool,
-                        None,
-                        &mut f4,
-                    ),
+                    (&oldr.l2, l2sz, &mut old_nl2, &mut old_l2_roff, &mut old_l2_pool, None, &mut f3),
+                    (&patched.l2, l2sz, &mut pat_nl2, &mut pat_l2_roff, &mut pat_l2_pool, None, &mut f4),
                 ];
                 for (sec, sz, nrec, roff, pool, hi, ok_f) in footers {
                     let _ = read_sec_footer(sec, sz, nrec, roff, pool, hi, ok_f);
@@ -495,43 +437,22 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let l1sz = size_of::<SiftScopeL1NodeC>() as u64;
         stream_sec_recs(&mut *out, &oldr.l1, old_l1_roff, 0, old_nnodes, l1sz)?;
         for j in 0..pat_nnodes {
-            let mut d: SiftScopeL1NodeC = crate::f2::cube::read_pod(
-                ptr::from_ref(&patched.l1),
-                pat_l1_roff + u64::from(j) * l1sz,
-            )?;
+            let mut d: SiftScopeL1NodeC =
+                crate::f2::cube::read_pod(ptr::from_ref(&patched.l1), pat_l1_roff + u64::from(j) * l1sz)?;
             let mut b = 0u64;
             sift_rs_f2a_scope_l1_base(patched, &d, &mut b)?;
             let at = l1_delta + b;
-            let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 {
-                0
-            } else {
-                d.ref_off
-            };
+            let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { d.ref_off };
             d.node_id = old_nnodes + j;
-            d.key_ordinal = sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)
-                [d.key_ordinal as usize]
-                .old_ord;
+            d.key_ordinal =
+                sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[d.key_ordinal as usize].old_ord;
             sift_emit_relocate_l1_node(&mut d, old_base, at);
             crate::f2::cube::write_pod_st(out, &d)?;
         }
-        end_sec_footer(
-            &mut *out,
-            dir.as_mut_ptr(),
-            &mut nsec,
-            s,
-            old_nnodes + pat_nnodes,
-            0,
-            pool_l1,
-        )?;
+        end_sec_footer(&mut *out, dir.as_mut_ptr(), &mut nsec, s, old_nnodes + pat_nnodes, 0, pool_l1)?;
         let (mut topk_flags, mut topk_delta) = (0u16, 0u64);
         sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, &mut s)?;
-        sift_rs_f2a_scope_topk_append_blocks(
-            old,
-            &patched.topk,
-            out,
-            &mut topk_flags,
-            &mut topk_delta,
-        )?;
+        sift_rs_f2a_scope_topk_append_blocks(old, &patched.topk, out, &mut topk_flags, &mut topk_delta)?;
         dir[nsec as usize].flags = topk_flags;
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         let (s_mm, mm_delta, _) = concat_sec_vals(
@@ -562,25 +483,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
         for ip in 0..snap.nplans {
             let ord = plans_s[ip as usize].old_ord;
-            stream_sec_recs(
-                &mut *out,
-                &oldr.l2,
-                old_l2_roff,
-                cur,
-                ord.saturating_sub(cur),
-                l2sz,
-            )?;
-            let mut r: SiftScopeL2RootC =
-                match crate::f2::cube::read_pod_at(&patched.l2, pat_l2_roff, ip) {
-                    Ok(v) => v,
-                    Err(st) => return Err(st),
-                };
-            let at = l2_delta + scope_l2_base(&r);
-            let old_base = if (r.flags & SIFT_L2_REL_OFF) != 0 {
-                0
-            } else {
-                r.all_cube_off
+            stream_sec_recs(&mut *out, &oldr.l2, old_l2_roff, cur, ord.saturating_sub(cur), l2sz)?;
+            let mut r: SiftScopeL2RootC = match crate::f2::cube::read_pod_at(&patched.l2, pat_l2_roff, ip) {
+                Ok(v) => v,
+                Err(st) => return Err(st),
             };
+            let at = l2_delta + scope_l2_base(&r);
+            let old_base = if (r.flags & SIFT_L2_REL_OFF) != 0 { 0 } else { r.all_cube_off };
             let mdir_rel = r.month_dir_off.wrapping_sub(old_base);
             r.l1_first += old_nnodes;
             r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
@@ -602,23 +511,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             crate::f2::cube::write_pod_st(out, &r)?;
             cur = ord + 1;
         }
-        stream_sec_recs(
-            &mut *out,
-            &oldr.l2,
-            old_l2_roff,
-            cur,
-            old_nl2.saturating_sub(cur),
-            l2sz,
-        )?;
-        end_sec_footer(
-            &mut *out,
-            dir.as_mut_ptr(),
-            &mut nsec,
-            s,
-            old_nl2,
-            0,
-            pool_l2,
-        )?;
+        stream_sec_recs(&mut *out, &oldr.l2, old_l2_roff, cur, old_nl2.saturating_sub(cur), l2sz)?;
+        end_sec_footer(&mut *out, dir.as_mut_ptr(), &mut nsec, s, old_nl2, 0, pool_l2)?;
         for (tag, old_s, pat_s, rsz, is_yr) in [
             (
                 SEC_SCOPE_L2_YEAR,
@@ -636,25 +530,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             ),
         ] {
             if (&*old_s).len > 0 && (&*pat_s).len > 0 {
-                patch_desc_section(
-                    out,
-                    dir.as_mut_ptr(),
-                    &mut nsec,
-                    tag,
-                    old_s,
-                    pat_s,
-                    &snap,
-                    rsz,
-                    is_yr,
-                )?;
+                patch_desc_section(out, dir.as_mut_ptr(), &mut nsec, tag, old_s, pat_s, &snap, rsz, is_yr)?;
             }
         }
         let mut hdr = emr.hdr;
-        hdr.flags = (if wide {
-            hdr.flags | SIFT_SMETA_TOPK_WIDE
-        } else {
-            hdr.flags & !SIFT_SMETA_TOPK_WIDE
-        }) | SIFT_SMETA_VAR_TOPK
+        hdr.flags = (if wide { hdr.flags | SIFT_SMETA_TOPK_WIDE } else { hdr.flags & !SIFT_SMETA_TOPK_WIDE })
+            | SIFT_SMETA_VAR_TOPK
             | SIFT_SMETA_TOPK_DELTA;
         let any_off64 = l0_off64
             || (oldr.hdr.flags & SIFT_SMETA_OFF64) != 0
@@ -666,12 +547,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let nkeydir = (oldr.keydir.len / 8) as u32;
         let mut keydir = vec![0i64; (nkeydir as usize).max(1)];
         if nkeydir > 0 {
-            sift_f2a_bytes_read(
-                ptr::from_ref(&oldr.keydir),
-                0,
-                u64::from(nkeydir) * 8,
-                keydir.as_mut_ptr().cast(),
-            )?;
+            sift_f2a_bytes_read(ptr::from_ref(&oldr.keydir), 0, u64::from(nkeydir) * 8, keydir.as_mut_ptr().cast())?;
         }
         let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
         sift_rs_f2a_scpool_init(&raw mut mp_pool, cur_cx, pool_inline)?;
@@ -679,13 +555,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut pc_pool_inited = false;
         let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut have_em_pool = false;
-        let mut status = crate::f2::cube::assemble::merge_mpost_checked(
-            old,
-            fresh,
-            job,
-            &raw mut mp_pool,
-            &mut emr.member_postings,
-        );
+        let mut status =
+            crate::f2::cube::assemble::merge_mpost_checked(old, fresh, job, &raw mut mp_pool, &mut emr.member_postings);
         if status.is_ok() && (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
             let added_grans = u64::from(snap.all_hi - snap.all_lo);
             let old_dm = (oldr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
@@ -701,11 +572,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                         em_pool.borrow_source = (&*out).borrow_source;
                         have_em_pool = true;
                         let mut em_wr = crate::f2::cube::pool_writer(&raw mut em_pool, true);
-                        status = sift_rs_f2a_em_merge_sections(
-                            em_secs.as_ptr(),
-                            2,
-                            ptr::from_mut(&mut em_wr),
-                        );
+                        status = sift_rs_f2a_em_merge_sections(em_secs.as_ptr(), 2, ptr::from_mut(&mut em_wr));
                         if status.is_ok() {
                             emr.entity_month = sift_scpool_section(&raw const em_pool);
                             if !(old_dm && fresh_dm) {
@@ -742,13 +609,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 if status.is_ok() {
                     pc_pool_inited = true;
                     pc_pool.borrow_source = (&*out).borrow_source;
-                    status = build_patched_pcontrib_pool(
-                        old,
-                        &pat_pcontrib,
-                        &snap,
-                        &raw mut pc_pool,
-                        &mut emr.part_contrib,
-                    );
+                    status =
+                        build_patched_pcontrib_pool(old, &pat_pcontrib, &snap, &raw mut pc_pool, &mut emr.part_contrib);
                 }
             }
         }
@@ -763,11 +625,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 old_nnodes + pat_nnodes,
                 keydir.as_ptr(),
                 nkeydir,
-                if use_opt {
-                    &raw mut opt_wr
-                } else {
-                    ptr::null_mut()
-                },
+                if use_opt { &raw mut opt_wr } else { ptr::null_mut() },
                 &[],
             );
         }

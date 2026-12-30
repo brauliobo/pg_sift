@@ -8,8 +8,8 @@ pub mod stream;
 
 pub(crate) use exact::{ColShape, SIFT_PAG_AGG_CAP, SIFT_PAG_ROLLUP_MIN_FOLD};
 pub use exact::{
-    FoldCol, FoldCubeOpts, FoldDict, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COLTAG_JNULL,
-    SIFT_PSK_HLL_BYTES, is_fact_rollup, measure_add_f8_exact, nan_fold,
+    FoldCol, FoldCubeOpts, FoldDict, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COLTAG_JNULL, SIFT_PSK_HLL_BYTES,
+    is_fact_rollup, measure_add_f8_exact, nan_fold,
 };
 pub use stream::{StreamFoldState, StreamFoldStep};
 
@@ -22,17 +22,14 @@ use sift_sketches::hll::{hash_bytes, hash_i32, hash_i64};
 
 use crate::distinct::{DistinctSet, SketchState};
 use crate::wire::{
-    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggGroupHdr,
-    PreaggMeasure, PreaggSketchSpec, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PCUBE_NULL_GROUPS,
-    SIFT_PCUBE_PER_FACT, SIFT_PGRP_DIST_OVERFLOW, SIFT_PM_EXTREMA_MASK, SIFT_PM_IS_FLOAT,
-    SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS, SketchKind, WireLayout, enum_hash, key_cmp,
+    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggGroupHdr, PreaggMeasure,
+    PreaggSketchSpec, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
+    SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PGRP_DIST_OVERFLOW,
+    SIFT_PM_EXTREMA_MASK, SIFT_PM_IS_FLOAT, SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS, SketchKind, WireLayout, enum_hash,
+    key_cmp,
 };
 
-use exact::{
-    FactSums, SIFT_PSK_HLL32, SIFT_PSK_HLL64, cube_exact, elem_group_leaf, kll_scaled_value,
-    sketch_exact,
-};
+use exact::{FactSums, SIFT_PSK_HLL32, SIFT_PSK_HLL64, cube_exact, elem_group_leaf, kll_scaled_value, sketch_exact};
 
 type FxHashMap<K, V> = HashMap<K, V, FxBuildHasher>;
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -110,12 +107,7 @@ impl GranFoldAcc {
 
     /// Reconfigures this accumulator for another cube/granule while retaining
     /// allocated `groups` and `index` capacities.
-    pub fn reconfigure(
-        &mut self,
-        cd: PreaggCubeDesc,
-        sketches: &[PreaggSketchSpec],
-        opts: FoldCubeOpts,
-    ) {
+    pub fn reconfigure(&mut self, cd: PreaggCubeDesc, sketches: &[PreaggSketchSpec], opts: FoldCubeOpts) {
         self.cd = cd;
         self.sketches.clear();
         self.sketches.extend_from_slice(sketches);
@@ -161,11 +153,7 @@ impl GranFoldAcc {
             nullmask,
             key,
             m: vec![PreaggMeasure::default(); nm],
-            fm: if per_fact {
-                vec![PreaggMeasure::default(); nm]
-            } else {
-                Vec::new()
-            },
+            fm: if per_fact { vec![PreaggMeasure::default(); nm] } else { Vec::new() },
             d: vec![DistinctSet::new(self.opts.packed_distinct); nd],
             sketch: vec![SketchState::Empty; nsk],
             bins: PreaggBins::default(),
@@ -176,14 +164,8 @@ impl GranFoldAcc {
             rf_slot: 0,
         });
         let base = if id == 0 { 16384u64 } else { 0u64 };
-        let per_grp = 512u64
-            + (nm as u64) * 48 * if per_fact { 2 } else { 1 }
-            + (nd as u64) * 64
-            + (nsk as u64) * 64;
-        self.approx_bytes = self
-            .approx_bytes
-            .saturating_add(base)
-            .saturating_add(per_grp);
+        let per_grp = 512u64 + (nm as u64) * 48 * if per_fact { 2 } else { 1 } + (nd as u64) * 64 + (nsk as u64) * 64;
+        self.approx_bytes = self.approx_bytes.saturating_add(base).saturating_add(per_grp);
         if self.approx_bytes > SIFT_PAG_AGG_CAP {
             return None;
         }
@@ -307,12 +289,7 @@ impl GranFoldAcc {
                 let h = if code < self.enum_dict_n {
                     self.enum_hash[code as usize]
                 } else {
-                    let Some(entry) = dicts
-                        .get(eleaf)
-                        .copied()
-                        .flatten()
-                        .and_then(|ed| ed.get(code as usize))
-                    else {
+                    let Some(entry) = dicts.get(eleaf).copied().flatten().and_then(|ed| ed.get(code as usize)) else {
                         return false;
                     };
                     enum_hash(entry)
@@ -373,11 +350,7 @@ impl GranFoldAcc {
             let leaf = usize::from(self.cd.dist_leaf[d]);
             let c = &cols[leaf];
             let dr = if c.group1 == 0 { r } else { e };
-            let slot = if self.cd.bin_meas != 0 {
-                d * (SIFT_PAG_NBINS + 1) + bin
-            } else {
-                d
-            };
+            let slot = if self.cd.bin_meas != 0 { d * (SIFT_PAG_NBINS + 1) + bin } else { d };
             if let Some(v) = c.dim_value(DimKind::Int64, dr) {
                 let before_len = g.d[slot].entry_count();
                 g.d[slot].packed = self.opts.packed_distinct;
@@ -415,11 +388,8 @@ impl GranFoldAcc {
                         let Some(dcode) = c.dcode else {
                             return false;
                         };
-                        let Some(bytes) = dicts
-                            .get(leaf)
-                            .copied()
-                            .flatten()
-                            .and_then(|dict| dict.get(dcode[sr] as usize))
+                        let Some(bytes) =
+                            dicts.get(leaf).copied().flatten().and_then(|dict| dict.get(dcode[sr] as usize))
                         else {
                             return false;
                         };
@@ -445,11 +415,7 @@ impl GranFoldAcc {
                 }
             }
             if was_empty && !matches!(g.sketch[i], SketchState::Empty) {
-                let add = if SketchKind::from_u16(sp.kind).is_some_and(SketchKind::is_kll) {
-                    2048u64
-                } else {
-                    1024u64
-                };
+                let add = if SketchKind::from_u16(sp.kind).is_some_and(SketchKind::is_kll) { 2048u64 } else { 1024u64 };
                 self.approx_bytes = self.approx_bytes.saturating_add(add);
                 if self.approx_bytes > SIFT_PAG_AGG_CAP {
                     return false;
@@ -541,10 +507,7 @@ impl GranFoldAcc {
                             let slot = self.rfa.len();
                             g.rf_row = stamp;
                             g.rf_slot = slot;
-                            self.rfa.push(RowFactAcc {
-                                group: gid,
-                                f: FactSums::default(),
-                            });
+                            self.rfa.push(RowFactAcc { group: gid, f: FactSums::default() });
                             Some(slot)
                         }
                     } else {
@@ -578,9 +541,7 @@ impl GranFoldAcc {
             facts += g.fact_count;
             rows += g.rows;
         }
-        if facts >= SIFT_PAG_ROLLUP_MIN_FOLD * ng
-            || (self.opts.keep_rollup && (facts > ng || rows > ng))
-        {
+        if facts >= SIFT_PAG_ROLLUP_MIN_FOLD * ng || (self.opts.keep_rollup && (facts > ng || rows > ng)) {
             return true;
         }
         if *unfolded + bytes > slack {
@@ -593,11 +554,7 @@ impl GranFoldAcc {
     /// Computes cumulative element count (excluding element-null sentinel rows) matching `v2.c`.
     pub(crate) fn elem_row_total(&self) -> u64 {
         let is_elem = (self.cd.flags & SIFT_PCUBE_ELEMENTS) != 0 && self.cd.ndims > 1;
-        let mask = if is_elem {
-            1u16 << (self.cd.ndims - 1)
-        } else {
-            0
-        };
+        let mask = if is_elem { 1u16 << (self.cd.ndims - 1) } else { 0 };
         let mut sum = 0u64;
         for g in &self.groups {
             if !is_elem || (g.nullmask & mask) == 0 {
@@ -624,8 +581,7 @@ impl GranFoldAcc {
         }
         let ndims = usize::from(self.cd.ndims);
         let canonical = self.groups.windows(2).all(|w| {
-            key_cmp(w[0].nullmask, &w[0].key, w[1].nullmask, &w[1].key, ndims)
-                != core::cmp::Ordering::Greater
+            key_cmp(w[0].nullmask, &w[0].key, w[1].nullmask, &w[1].key, ndims) != core::cmp::Ordering::Greater
         });
         if !canonical {
             sift_host::sort::sort_by(&mut self.groups[..], &mut |a, b| {
@@ -633,11 +589,7 @@ impl GranFoldAcc {
             });
         }
 
-        let extrema_mask = if self.opts.extrema_counts {
-            u32::MAX
-        } else {
-            !SIFT_PM_EXTREMA_MASK
-        };
+        let extrema_mask = if self.opts.extrema_counts { u32::MAX } else { !SIFT_PM_EXTREMA_MASK };
         let nd = self.cd.cell_ndist();
         let nm = usize::from(self.cd.nmeasures);
         let per_fact = (self.cd.flags & SIFT_PCUBE_PER_FACT) != 0;
@@ -666,8 +618,7 @@ impl GranFoldAcc {
                     pm.flags |= SIFT_PM_IS_FLOAT;
                 } else if mk == MeasKind::Num64 {
                     pm.flags |= SIFT_PM_IS_NUM64;
-                    pm.scale_or_special =
-                        u32::from(shapes[usize::from(self.cd.meas_leaf[m])].scale);
+                    pm.scale_or_special = u32::from(shapes[usize::from(self.cd.meas_leaf[m])].scale);
                 }
                 measures.push(pm);
             }
@@ -692,17 +643,10 @@ impl GranFoldAcc {
             }
             let mut dists = Vec::with_capacity(nd);
             for slot in 0..nd {
-                let d_idx = if self.cd.bin_meas != 0 {
-                    slot / (SIFT_PAG_NBINS + 1)
-                } else {
-                    slot
-                };
+                let d_idx = if self.cd.bin_meas != 0 { slot / (SIFT_PAG_NBINS + 1) } else { slot };
                 let leaf = usize::from(self.cd.dist_leaf[d_idx]);
-                let dict_len = if shapes[leaf].kind == SIFT_CELL_STR {
-                    dicts.get(leaf).copied().flatten()
-                } else {
-                    None
-                };
+                let dict_len =
+                    if shapes[leaf].kind == SIFT_CELL_STR { dicts.get(leaf).copied().flatten() } else { None };
                 let mut dref = g.d[slot].write_to(&mut local_dist, dict_len);
                 if dref.mode == crate::wire::SIFT_PDIST_OVERFLOW {
                     flags |= SIFT_PGRP_DIST_OVERFLOW;
@@ -763,10 +707,7 @@ impl GranFoldAcc {
                 None => nrows as u64,
                 Some(sel) => sel.iter().take(nrows).filter(|&&b| b).count() as u64,
             };
-            let hdr = PreaggGroupHdr {
-                row_count,
-                ..PreaggGroupHdr::default()
-            };
+            let hdr = PreaggGroupHdr { row_count, ..PreaggGroupHdr::default() };
             hdr.encode_into(WireLayout::Compact, cells_dst);
             return (Some((1, 0)), 0);
         }
@@ -778,20 +719,9 @@ impl GranFoldAcc {
         if !ok {
             return (None, probes);
         }
-        let shapes: Vec<ColShape> = cols
-            .iter()
-            .map(|c| ColShape {
-                kind: c.kind,
-                scale: c.scale,
-            })
-            .collect();
+        let shapes: Vec<ColShape> = cols.iter().map(|c| ColShape { kind: c.kind, scale: c.scale }).collect();
         let dict_lens: Vec<Option<u32>> = dicts.iter().map(|d| d.map(|dt| dt.len())).collect();
-        (
-            Some(self.emit(
-                &shapes, &dict_lens, unfolded, slack, cells_dst, dist_dst, dist_base,
-            )),
-            probes,
-        )
+        (Some(self.emit(&shapes, &dict_lens, unfolded, slack, cells_dst, dist_dst, dist_base)), probes)
     }
 }
 
@@ -812,7 +742,5 @@ pub fn fold_cube_granule<H: Host>(
     dist_base: u32,
 ) -> (Option<(u32, u8)>, u64) {
     let mut acc = GranFoldAcc::new(*cd, sketches.to_vec(), opts);
-    acc.fold_granule(
-        host, cols, nrows, dicts, selected, unfolded, slack, cells_dst, dist_dst, dist_base,
-    )
+    acc.fold_granule(host, cols, nrows, dicts, selected, unfolded, slack, cells_dst, dist_dst, dist_base)
 }

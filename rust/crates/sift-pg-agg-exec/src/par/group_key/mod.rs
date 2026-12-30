@@ -4,8 +4,7 @@ mod record;
 use crate::abi::par::SIFT_PAR_GROUP_BY_KEY;
 use crate::c::sift_host_limit_get;
 use crate::consts::{
-    SIFT_PAR_GROUP_KEY_WORDS, SIFT_PAR_GROUP_MAX_KEYS, SIFT_PAR_GROUP_MAX_SUM,
-    SIFT_PAR_GROUP_TOPK_MAX,
+    SIFT_PAR_GROUP_KEY_WORDS, SIFT_PAR_GROUP_MAX_KEYS, SIFT_PAR_GROUP_MAX_SUM, SIFT_PAR_GROUP_TOPK_MAX,
 };
 use crate::group::cmp::{CSiftCompact, cmp_intern_h, cmp_layout, cmp_reserve};
 use core::ffi::c_int;
@@ -61,11 +60,7 @@ pub struct CSiftParGroupKey {
 }
 #[inline]
 const fn pad8(len: u32) -> u32 {
-    if len == SIFT_STR_NULL {
-        0
-    } else {
-        (len + 7) & !7u32
-    }
+    if len == SIFT_STR_NULL { 0 } else { (len + 7) & !7u32 }
 }
 #[inline]
 const fn is_str(sp: &CSiftParGroupSpec, j: usize) -> bool {
@@ -104,11 +99,7 @@ pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     let flags = (d_fl | s_fl) << FSUM_FLAG_SHIFT;
     if (s_fl & FSUM_FLAG_NAN) != 0 {
         let s_nan_raw = f64::from_bits(s[1]);
-        let s_nan = if (s_n & FSUM_COUNT_MASK) == 1 {
-            s_nan_raw
-        } else {
-            f64::from_bits(s[1] | 0x0008_0000_0000_0000)
-        };
+        let s_nan = if (s_n & FSUM_COUNT_MASK) == 1 { s_nan_raw } else { f64::from_bits(s[1] | 0x0008_0000_0000_0000) };
         let out_nan = if (d_fl & FSUM_FLAG_NAN) != 0 {
             let d_nan = if (d_n & FSUM_COUNT_MASK) == 1 {
                 f64::from_bits(d[1])
@@ -182,12 +173,8 @@ pub unsafe fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
         let s = &*sp;
         let nkeys = i32::from(s.nk) - i32::from(s.has_knulls);
         let mm = minmax_mask(s);
-        let max_keys =
-            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64);
-        let max_sums = sift_host_limit_get(
-            c"par_group_sums".as_ptr(),
-            i64::from(SIFT_PAR_GROUP_MAX_SUM),
-        );
+        let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64);
+        let max_sums = sift_host_limit_get(c"par_group_sums".as_ptr(), i64::from(SIFT_PAR_GROUP_MAX_SUM));
         nkeys >= 1
             && i64::from(nkeys) <= max_keys
             && (u64::from(s.strs) >> nkeys) == 0
@@ -201,12 +188,7 @@ pub unsafe fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
             && (s.order <= s.nsum || s.order == SIFT_PAR_GROUP_BY_KEY)
     }
 }
-pub unsafe fn pgk_slot_row(
-    c: &CSiftCompact,
-    sp: &CSiftParGroupSpec,
-    s: *const u64,
-    r: *mut CSiftParGroupRow,
-) {
+pub unsafe fn pgk_slot_row(c: &CSiftCompact, sp: &CSiftParGroupSpec, s: *const u64, r: *mut CSiftParGroupRow) {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(r.cast::<u8>(), size_of::<CSiftParGroupRow>()).fill(0);
         let (t, spec, row) = (c, sp, &mut *r);
@@ -216,28 +198,19 @@ pub unsafe fn pgk_slot_row(
             {
                 let off = (*s >> 32) as usize;
                 let len = *s.add(1) as u32;
-                row.str_vals[0] = CSiftStrRef {
-                    p: t.intern.arena.add(off).cast::<u8>(),
-                    len,
-                };
+                row.str_vals[0] = CSiftStrRef { p: t.intern.arena.add(off).cast::<u8>(), len };
             }
         } else {
             for (j, &w) in opt_slice(s, spec.nk as usize).iter().enumerate() {
                 if !is_str(spec, j) {
-                    row.key[j] = if j + 1 == spec.nk as usize {
-                        w & t.last_mask
-                    } else {
-                        w
-                    };
+                    row.key[j] = if j + 1 == spec.nk as usize { w & t.last_mask } else { w };
                 } else if (w as u32) == CMP_NO_ID {
                     row.str_vals[j].len = SIFT_STR_NULL;
                 } else {
                     {
                         let is = *t.intern.str_arr.add(w as u32 as usize);
-                        row.str_vals[j] = CSiftStrRef {
-                            p: t.intern.arena.add(is.off as usize).cast::<u8>(),
-                            len: is.len,
-                        };
+                        row.str_vals[j] =
+                            CSiftStrRef { p: t.intern.arena.add(is.off as usize).cast::<u8>(), len: is.len };
                     }
                 }
             }
@@ -248,12 +221,7 @@ pub unsafe fn pgk_slot_row(
         row.sum[..nsum].copy_from_slice(opt_slice(s.add(sum0), nsum));
     }
 }
-pub unsafe fn pgk_add(
-    c: *mut CSiftCompact,
-    sp: &CSiftParGroupSpec,
-    r: &CSiftParGroupRow,
-    h32: *const u32,
-) -> bool {
+pub unsafe fn pgk_add(c: *mut CSiftCompact, sp: &CSiftParGroupSpec, r: &CSiftParGroupRow, h32: *const u32) -> bool {
     unsafe {
         let (t, spec, row) = (&mut *c, sp, r);
         let slot = if t.strm && row.str_vals[0].len == SIFT_STR_NULL {
@@ -266,16 +234,9 @@ pub unsafe fn pgk_add(
                 let h = if !h32.is_null() {
                     *h32
                 } else {
-                    cmp_h32(cmp_str_hash(opt_slice(
-                        row.str_vals[0].p,
-                        row.str_vals[0].len as usize,
-                    )))
+                    cmp_h32(cmp_str_hash(opt_slice(row.str_vals[0].p, row.str_vals[0].len as usize)))
                 };
-                sstr_upsert(
-                    t,
-                    h,
-                    opt_slice(row.str_vals[0].p, row.str_vals[0].len as usize),
-                )
+                sstr_upsert(t, h, opt_slice(row.str_vals[0].p, row.str_vals[0].len as usize))
             } else {
                 let mut w = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
                 for (j, slot_w) in w.iter_mut().enumerate().take(spec.nk as usize) {
@@ -287,10 +248,7 @@ pub unsafe fn pgk_add(
                         let h = if !h32.is_null() {
                             u64::from(*h32.add(j))
                         } else {
-                            u64::from(cmp_h32(cmp_str_hash(opt_slice(
-                                row.str_vals[j].p,
-                                row.str_vals[j].len as usize,
-                            ))))
+                            u64::from(cmp_h32(cmp_str_hash(opt_slice(row.str_vals[j].p, row.str_vals[j].len as usize))))
                         };
                         let id = cmp_intern_h(t, h, row.str_vals[j].p.cast(), row.str_vals[j].len);
                         if id == CMP_NO_ID {
@@ -339,9 +297,7 @@ pub(super) fn combine_sums(spec: &CSiftParGroupSpec, sums: &mut [u64], input: &[
                 let d_lo = sums[m];
                 let (lo, carry) = d_lo.overflowing_add(input[m]);
                 sums[m] = lo;
-                sums[m + 1] = sums[m + 1]
-                    .wrapping_add(input[m + 1])
-                    .wrapping_add(u64::from(carry));
+                sums[m + 1] = sums[m + 1].wrapping_add(input[m + 1]).wrapping_add(u64::from(carry));
             }
             m += 2;
         } else if (((spec.min_i64 | spec.max_i64) >> m) & 1) != 0 {

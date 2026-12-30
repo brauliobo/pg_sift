@@ -3,12 +3,11 @@
 use std::collections::BTreeSet;
 
 use crate::pg_ast::{
-    EC_ALLOW_IS_NULL, EC_ALLOW_NON_HASH_OP, PG_JOIN_FULL, PG_NODE_CONST, PG_NODE_JOIN_EXPR,
-    PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE,
-    PG_Q_HAS_GSETS, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
-    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_LATERAL,
-    PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr, RT_LOCAL_UNCOND_W,
-    RT_UNCOND, RT_UNCOND_W, RT_WHOLE, find_cte_by_name, list_ptrs, rte_at,
+    EC_ALLOW_IS_NULL, EC_ALLOW_NON_HASH_OP, PG_JOIN_FULL, PG_NODE_CONST, PG_NODE_JOIN_EXPR, PG_NODE_QUERY,
+    PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_LIMIT,
+    PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW,
+    PG_Q_SELECT, PG_RTE_CTE, PG_RTE_LATERAL, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
+    RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W, RT_WHOLE, find_cte_by_name, list_ptrs, rte_at,
 };
 
 /// Result of looking up a `TargetEntry` by `resno`.
@@ -58,11 +57,7 @@ fn window_quals_safe<H: CteWindowHost>(h: &mut H, quals: PgPtr) -> Result<bool, 
     Ok(!h.has_outer_ref(quals)? && !h.planner_replaces(quals)? && !h.contain_volatile(quals)?)
 }
 
-fn attno_in_all_window_partitions<H: CteWindowHost>(
-    h: &mut H,
-    attno: i16,
-    sub: PgPtr,
-) -> Result<bool, H::Error> {
+fn attno_in_all_window_partitions<H: CteWindowHost>(h: &mut H, attno: i16, sub: PgPtr) -> Result<bool, H::Error> {
     if attno <= 0 {
         return Ok(false);
     }
@@ -158,9 +153,7 @@ fn window_quals_status<H: CteWindowHost>(
             if v.levelsup != 0 || v.varno != rti {
                 return Ok(false);
             }
-            let Some(cols) =
-                map_var_to_win_cols(h, v.varattno, &check.wrappers, &check.wrapper_rtis, start)?
-            else {
+            let Some(cols) = map_var_to_win_cols(h, v.varattno, &check.wrappers, &check.wrapper_rtis, start)? else {
                 return Ok(false);
             };
             for col in cols {
@@ -191,12 +184,7 @@ fn window_quals_status<H: CteWindowHost>(
     Ok(true)
 }
 
-fn window_input<H: CteWindowHost>(
-    h: &mut H,
-    q: PgPtr,
-    rti: u32,
-    stack: &mut Vec<PgPtr>,
-) -> Result<PgPtr, H::Error> {
+fn window_input<H: CteWindowHost>(h: &mut H, q: PgPtr, rti: u32, stack: &mut Vec<PgPtr>) -> Result<PgPtr, H::Error> {
     let Some(rte) = rte_at(h, q, rti) else {
         return Ok(PgPtr::default());
     };
@@ -266,9 +254,7 @@ fn window_over_full_join<H: CteWindowHost>(
         if (qi.flags & PG_Q_HAS_WINDOW) != 0 {
             return Ok(false);
         }
-        return Ok(
-            run_window_subquery_props_inner(h, q, fq, stack, false, 0, folded_cache, true)?.matched,
-        );
+        return Ok(run_window_subquery_props_inner(h, q, fq, stack, false, 0, folded_cache, true)?.matched);
     }
     let from = h.list_nth(fj.a, 0);
     let from_j = h.join_info(from);
@@ -294,8 +280,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
 ) -> Result<WindowPropsResult, H::Error> {
     let qi = h.query_info(q);
     let fqi = h.query_info(f);
-    const Q_BLOCKED: u32 =
-        PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET | PG_Q_HAS_SETOPS | PG_Q_HAS_ROWMARKS | PG_Q_HAS_SRFS;
+    const Q_BLOCKED: u32 = PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET | PG_Q_HAS_SETOPS | PG_Q_HAS_ROWMARKS | PG_Q_HAS_SRFS;
     if (qi.flags & Q_BLOCKED) != 0 || fqi.having.is_some() || fqi.jointree.is_none() {
         return Ok(WindowPropsResult::default());
     }
@@ -307,10 +292,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
         return Ok(WindowPropsResult::default());
     };
     let first_from = h.join_info(f0);
-    if first_from.kind != PG_NODE_RANGE_TBL_REF
-        || first_from.rti <= 0
-        || !window_quals_safe(h, fj.quals)?
-    {
+    if first_from.kind != PG_NODE_RANGE_TBL_REF || first_from.rti <= 0 || !window_quals_safe(h, fj.quals)? {
         return Ok(WindowPropsResult::default());
     }
 
@@ -338,10 +320,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
         }
         let sqi = h.query_info(sub);
         const SUB_BAD: u32 = PG_Q_HAS_ROWMARKS | PG_Q_HAS_SETOPS | PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET;
-        if (sqi.flags & PG_Q_SELECT) == 0
-            || (sqi.flags & SUB_BAD) != 0
-            || h.contain_volatile(sub)?
-        {
+        if (sqi.flags & PG_Q_SELECT) == 0 || (sqi.flags & SUB_BAD) != 0 || h.contain_volatile(sub)? {
             break;
         }
         let fsub = h.folded_query_cached(folded_cache, sub)?;
@@ -350,8 +329,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
         }
         if (sqi.flags & PG_Q_HAS_WINDOW) != 0 && h.list_len(sqi.wclause) > 0 {
             check.window = sub;
-            full_join =
-                want_post_join && window_over_full_join(h, sub, &mut cur_stack, folded_cache)?;
+            full_join = want_post_join && window_over_full_join(h, sub, &mut cur_stack, folded_cache)?;
             break;
         }
         let fsub_qi = h.query_info(fsub);
@@ -403,12 +381,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
     {
         rt_flag |= RT_UNCOND_W | RT_LOCAL_UNCOND_W;
     }
-    Ok(WindowPropsResult {
-        matched: true,
-        post_join_filter: !check.simple,
-        rti,
-        rt_flag,
-    })
+    Ok(WindowPropsResult { matched: true, post_join_filter: !check.simple, rti, rt_flag })
 }
 
 /// Public entry for `sift_cte_window_subquery_props`.
@@ -423,14 +396,5 @@ pub fn run_window_subquery_props<H: CteWindowHost>(
     want_post_join: bool,
 ) -> Result<WindowPropsResult, H::Error> {
     let stack = list_ptrs(h, stack_list);
-    run_window_subquery_props_inner(
-        h,
-        q,
-        f,
-        &stack,
-        whole,
-        nrtable,
-        folded_cache,
-        want_post_join,
-    )
+    run_window_subquery_props_inner(h, q, f, &stack, whole, nrtable, folded_cache, want_post_join)
 }

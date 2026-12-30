@@ -1,9 +1,7 @@
 use crate::engine::preagg_orch::{AggAccC, SiftSrcRollupC, extreme_acc};
 use crate::engine::unnest::sift_rs_eng_unnest_apply_need;
 use core::ffi::{c_int, c_void};
-use sift_abi::agg::{
-    SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SVEC_I64, SVEC_STRVIEW,
-};
+use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::abi::consts_shared::SAGG_SRC_ELEM;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const UN_ROWS_ONLY: c_int = -1;
@@ -100,10 +98,7 @@ pub unsafe fn sift_rs_eng_unnest_apply_tests(
             if !flag_needed[k] {
                 continue;
             }
-            let (fd, fv) = (
-                opt_slice(flag_data, count)[k],
-                opt_slice(flag_valid, count)[k],
-            );
+            let (fd, fv) = (opt_slice(flag_data, count)[k], opt_slice(flag_valid, count)[k]);
             let (data, valid, yes, held) = (
                 opt_slice_mut(fd, n as usize),
                 opt_slice_mut(fv, words as usize),
@@ -209,11 +204,8 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
         };
         let nel_u = nel.max(0) as usize;
         let naggs_u = naggs.max(0) as usize;
-        let (eleaf, evtype, cdim) = (
-            opt_slice(elem_leaf, nel_u),
-            opt_slice(elem_vtype, nel_u),
-            opt_slice_mut(cdim_out, nel_u),
-        );
+        let (eleaf, evtype, cdim) =
+            (opt_slice(elem_leaf, nel_u), opt_slice(elem_vtype, nel_u), opt_slice_mut(cdim_out, nel_u));
         for e in 0..nel_u {
             if ((dims_mask >> e) & 1) == 0 {
                 continue;
@@ -221,9 +213,7 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
             let t = evtype[e] as u32;
             let d = find_dim(eleaf[e]);
             cdim[e] = d;
-            if d < 0
-                || (t != SVEC_STRVIEW && t != SVEC_I64)
-                || (!rr.dict[d as usize].is_null()) != (t == SVEC_STRVIEW)
+            if d < 0 || (t != SVEC_STRVIEW && t != SVEC_I64) || (!rr.dict[d as usize].is_null()) != (t == SVEC_STRVIEW)
             {
                 return false;
             }
@@ -238,16 +228,10 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
         for j in 0..naggs_u {
             let kind = akind[j] as u32;
             let src = asrc[j];
-            if kind == SAGG_COUNT_DISTINCT
-                || (kind != SAGG_COUNT_STAR && src != SAGG_SRC_ELEM as i32)
-            {
+            if kind == SAGG_COUNT_DISTINCT || (kind != SAGG_COUNT_STAR && src != SAGG_SRC_ELEM as i32) {
                 return false;
             }
-            let leaf = if kind == SAGG_COUNT_STAR {
-                -1
-            } else {
-                eleaf[aslot[j] as usize]
-            };
+            let leaf = if kind == SAGG_COUNT_STAR { -1 } else { eleaf[aslot[j] as usize] };
             let flt = af64[j];
             let d = if leaf >= 0 { find_dim(leaf) } else { -1 };
             let m = if leaf >= 0 { find_meas(leaf) } else { -1 };
@@ -275,11 +259,7 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
                         return false;
                     }
                 } else {
-                    let ok = if flt {
-                        !rr.sumf[mu].is_null()
-                    } else {
-                        !rr.sum[mu].is_null()
-                    };
+                    let ok = if flt { !rr.sumf[mu].is_null() } else { !rr.sum[mu].is_null() };
                     if !ok {
                         return false;
                     }
@@ -289,20 +269,10 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
         true
     }
 }
-pub unsafe fn sift_rs_eng_unnest_bq_split(
-    n: u32,
-    mask: *mut u64,
-    poison: *const u64,
-    heap_out: *mut u64,
-) -> u32 {
+pub unsafe fn sift_rs_eng_unnest_bq_split(n: u32, mask: *mut u64, poison: *const u64, heap_out: *mut u64) -> u32 {
     let words = n.div_ceil(64) as usize;
-    let (mask, poison, heap) = unsafe {
-        (
-            opt_slice_mut(mask, words),
-            opt_slice(poison, words),
-            opt_slice_mut(heap_out, words),
-        )
-    };
+    let (mask, poison, heap) =
+        unsafe { (opt_slice_mut(mask, words), opt_slice(poison, words), opt_slice_mut(heap_out, words)) };
     let mut active = 0;
     for ((m, &p), h) in mask.iter_mut().zip(poison).zip(heap) {
         *h = *m & p;
@@ -525,11 +495,7 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
                         let fmax = if flt { opt_slice(rr.maxf[mu], nt)[tu] } else { 0.0 };
                         extreme_acc(flt, kind == SAGG_MIN, nn, imin, imax, fmin, fmax, out);
                     } else {
-                        let isum = if flt {
-                            0
-                        } else {
-                            rr.sum[mu].cast::<i128>().add(tu).read_unaligned()
-                        };
+                        let isum = if flt { 0 } else { rr.sum[mu].cast::<i128>().add(tu).read_unaligned() };
                         let fsum = if flt { opt_slice(rr.sumf[mu], nt)[tu] } else { 0.0 };
                         sift_f1_sum_acc(flt, nn, isum, fsum, out);
                     }

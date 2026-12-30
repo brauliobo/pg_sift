@@ -9,14 +9,12 @@ use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, ChangeVarNodes, ExecDropSingleTupleTableSlot, FreeExecutorState,
-    MemoryContextDelete, OutputFunctionCall, PopActiveSnapshot, RELKIND_HAS_STORAGE_I,
-    cstring_to_text, find_all_inheritors, fmgr_info_cxt, get_rel_relkind, getTypeOutputInfo,
-    index_close, index_open, lappend, list_copy, make_func_expr, make_opclause,
-    memory_context_alloc_zero, pg_detoast_datum_packed, pull_vars_of_level, relation_close,
-    relation_open, set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send,
-    shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_close, table_open,
-    table_slot_create, try_index_open, tuplestore_putvalues,
+    ACCESS_SHARE_LOCK, ChangeVarNodes, ExecDropSingleTupleTableSlot, FreeExecutorState, MemoryContextDelete,
+    OutputFunctionCall, PopActiveSnapshot, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors, fmgr_info_cxt,
+    get_rel_relkind, getTypeOutputInfo, index_close, index_open, lappend, list_copy, make_func_expr, make_opclause,
+    memory_context_alloc_zero, pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open,
+    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender,
+    sift_spool_arena_init, table_close, table_open, table_slot_create, try_index_open, tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan::ast::node_inspect;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -39,11 +37,7 @@ pub(crate) unsafe fn type_outfn_setup_rs(
         })
     }
 }
-pub(crate) unsafe fn outfn_call_rs(
-    finfo: *mut c_void,
-    val: u64,
-    out_cstr: &mut *mut c_char,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn outfn_call_rs(finfo: *mut c_void, val: u64, out_cstr: &mut *mut c_char) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out_cstr = OutputFunctionCall(finfo.cast(), val as usize) })
 }
 pub(crate) unsafe fn match_selectivity_rs(
@@ -89,12 +83,7 @@ pub(crate) unsafe fn match_selectivity_rs(
                 let mut est = crate::eval_api::CSiftEstimate::default();
                 sift_estimate_cached(idx, &mut qt, 1, &mut est);
                 index_close(idx, ACCESS_SHARE_LOCK);
-                let denom = if rel_tuples > 0.0 {
-                    rel_tuples
-                } else {
-                    est.ndocs
-                }
-                .max(1.0);
+                let denom = if rel_tuples > 0.0 { rel_tuples } else { est.ndocs }.max(1.0);
                 sel = est.docs / denom;
                 break;
             }
@@ -102,9 +91,7 @@ pub(crate) unsafe fn match_selectivity_rs(
     }
     Ok(sel.clamp(0.0, 1.0))
 }
-pub(crate) unsafe fn build_info_srf_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn build_info_srf_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let a = unsafe { requests::BuildInfoRows::run_ok(|r| r.call = fcinfo.cast()) }?;
     let (res, desc, ver, pg, lz4, zstd, asserts) = (
         a.store,
@@ -115,19 +102,11 @@ pub(crate) unsafe fn build_info_srf_rs(
         a.data.cast::<c_char>(),
         a.result.cast::<c_char>(),
     );
-    let rows: [(&CStr, *const c_char); 5] = [
-        (c"version", ver),
-        (c"postgres", pg),
-        (c"lz4", lz4),
-        (c"zstd", zstd),
-        (c"assertions", asserts),
-    ];
+    let rows: [(&CStr, *const c_char); 5] =
+        [(c"version", ver), (c"postgres", pg), (c"lz4", lz4), (c"zstd", zstd), (c"assertions", asserts)];
     guarded_call(|| unsafe {
         for (k, v) in rows {
-            let mut vs = [
-                cstring_to_text(k.as_ptr()) as usize,
-                cstring_to_text(v) as usize,
-            ];
+            let mut vs = [cstring_to_text(k.as_ptr()) as usize, cstring_to_text(v) as usize];
             let mut ns = [false, false];
             tuplestore_putvalues(res.cast(), desc.cast(), vs.as_mut_ptr(), ns.as_mut_ptr());
         }
@@ -144,10 +123,7 @@ pub(super) enum QueueEndpoint {
     Receiver { context: *mut c_void, worker: c_int },
     Sender { segment: *mut c_void },
 }
-pub(super) unsafe fn attach_queue(
-    shared: *mut c_void,
-    endpoint: QueueEndpoint,
-) -> *mut sift_abi::handles::ShmMqHandle {
+pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) -> *mut sift_abi::handles::ShmMqHandle {
     unsafe {
         let args = requests::AttachQueue::run_checked(|r| {
             r.shared = shared.cast();
@@ -163,13 +139,7 @@ pub(super) unsafe fn attach_queue(
                 }
             }
         });
-        let requests::AttachQueue {
-            queue,
-            process,
-            segment,
-            handle,
-            ..
-        } = args;
+        let requests::AttachQueue { queue, process, segment, handle, .. } = args;
         let mq = match endpoint {
             QueueEndpoint::Receiver { .. } => {
                 let mq = shm_mq_create(queue, args.size as usize);
@@ -187,21 +157,14 @@ pub(super) unsafe fn attach_queue(
 }
 fn queue_error(message: &CStr) {
     let mut err = SiftErrBuf::default();
-    unsafe {
-        check_st(
-            bm25a_ereport_try(0, message.as_ptr(), ptr::null(), ptr::null(), &mut err),
-            &err,
-        )
-    };
+    unsafe { check_st(bm25a_ereport_try(0, message.as_ptr(), ptr::null(), ptr::null(), &mut err), &err) };
 }
 pub(super) unsafe fn send_range(queue: *mut sift_abi::handles::ShmMqHandle, bytes: &[u8]) {
     if unsafe { shm_mq_send(queue, bytes.len(), bytes.as_ptr().cast(), false, true) } != 0 {
         queue_error(c"posting range receiver detached");
     }
 }
-pub(super) unsafe fn receive_range(
-    queue: *mut sift_abi::handles::ShmMqHandle,
-) -> (*const u8, usize) {
+pub(super) unsafe fn receive_range(queue: *mut sift_abi::handles::ShmMqHandle) -> (*const u8, usize) {
     let mut err = SiftErrBuf::default();
     let (mut len, mut data) = (0, ptr::null_mut());
     unsafe {
@@ -350,36 +313,18 @@ pub(crate) unsafe fn support_make_match_idx_rs(
         guarded_call(|| {
             let a = requests::Simplify::run_checked(|r| r.request = req.cast());
             let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
-            let cnst = crate::planner_maintenance::pg_syms::make_const(
-                26,
-                -1,
-                0,
-                4,
-                analyzer_oid as usize,
-                false,
-                true,
-            );
+            let cnst =
+                crate::planner_maintenance::pg_syms::make_const(26, -1, 0, 4, analyzer_oid as usize, false, true);
             let new_args = lappend(list_copy(args.cast()), cnst.cast());
             *out_node = make_func_expr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0).cast();
         })
     }
 }
-pub(crate) unsafe fn support_make_index_cond_rs(
-    req: *mut c_void,
-    out_node: &mut *mut c_void,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn support_make_index_cond_rs(req: *mut c_void, out_node: &mut *mut c_void) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             let a = requests::IndexCondition::run_checked(|r| r.request = req.cast());
-            let op = make_opclause(
-                a.operator as u32,
-                16,
-                false,
-                a.args.cast(),
-                a.query.cast(),
-                0,
-                a.collation as u32,
-            );
+            let op = make_opclause(a.operator as u32, 16, false, a.args.cast(), a.query.cast(), 0, a.collation as u32);
             *out_node = lappend(ptr::null_mut(), op.cast()).cast();
         })
     }
@@ -446,12 +391,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
         })
     }
 }
-unsafe fn conjunct_matches_rs(
-    n: *mut PgNode,
-    varno: i64,
-    match_fn: u64,
-    match_idx_fn: u64,
-) -> bool {
+unsafe fn conjunct_matches_rs(n: *mut PgNode, varno: i64, match_fn: u64, match_idx_fn: u64) -> bool {
     if n.is_null() {
         return false;
     }
@@ -468,14 +408,10 @@ unsafe fn conjunct_matches_rs(
             if fid != match_fn && fid != match_idx_fn {
                 return false;
             }
-            let arg0 = unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }
-                .next()
-                .unwrap_or(ptr::null_mut());
+            let arg0 = unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }.next().unwrap_or(ptr::null_mut());
             let vars = unsafe { pull_vars_of_level(arg0, 0) };
             let nv = unsafe { list_len(vars.cast()) };
-            nv > 0
-                && unsafe { list_iter_ptr::<PgNode>(vars.cast()) }
-                    .all(|v| node_inspect(v).kind == varno)
+            nv > 0 && unsafe { list_iter_ptr::<PgNode>(vars.cast()) }.all(|v| node_inspect(v).kind == varno)
         }
         _ => false,
     }
@@ -523,9 +459,7 @@ pub(crate) unsafe fn call_quiet_check_rs(
             } else if a.kind == 2 {
                 *mode_out = if a.valid { 1 } else { 2 };
                 if !a.valid {
-                    *q_text_out = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(
-                        a.function as usize,
-                    ));
+                    *q_text_out = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.function as usize));
                     *idx_oid_out = a.oid as u32;
                 }
             }
@@ -547,8 +481,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let concurrent =
-                crate::index_access::host::build::bm25a_build_index_info_concurrent(info.cast());
+            let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info.cast());
             let ldr = sift_par_enter(concurrent);
             let part_sz = requests::PartitionSize::default().invoke_checked().size as usize;
             let lref = &*lay;
@@ -572,11 +505,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
                 r.leader_participates = concurrent;
             });
             sift_spool_arena_init(init_a.fileset.cast(), lref.spool_budget);
-            requests::ParallelScan {
-                heap: heap.cast(),
-                scan: ldr.cast(),
-            }
-            .invoke_checked();
+            requests::ParallelScan { heap: heap.cast(), scan: ldr.cast() }.invoke_checked();
             if sift_par_launch(ldr, c"sift".as_ptr(), index, nworkers, ptr::null_mut()) {
                 *out_ldr = ldr;
                 *out_shared = init_a.shared.cast();
@@ -633,8 +562,7 @@ pub(crate) unsafe fn doc_key_to_text_rs(
                 *out = cstring_to_text(s).cast();
                 crate::planner_maintenance::pg_syms::pfree(s.cast());
             } else {
-                *out =
-                    pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(val as usize));
+                *out = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(val as usize));
             }
         })
     }

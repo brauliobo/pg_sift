@@ -1,9 +1,7 @@
 //! Safe-Rust join pair-column validation and period bounds-range AST planning for
 //! `src/agg/join/{pairs,period}.c`.
 
-use sift_abi::pg::{
-    BTLESS_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, DATEOID, INT4OID, INT8OID,
-};
+use sift_abi::pg::{BTLESS_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, DATEOID, INT4OID, INT8OID};
 
 use crate::plan_tail::{SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS, upsert_bounded_slot};
 
@@ -29,11 +27,7 @@ pub const fn pair_flag_attno_valid(attno: i32, ntests: i32) -> bool {
 
 /// Plans reuse or insertion of a residual pair column slot in `SiftAggExt.rcol`.
 #[inline]
-pub const fn pair_resid_slot_plan(
-    nrcol: usize,
-    max_resid: usize,
-    found_idx: Option<usize>,
-) -> Option<(usize, bool)> {
+pub const fn pair_resid_slot_plan(nrcol: usize, max_resid: usize, found_idx: Option<usize>) -> Option<(usize, bool)> {
     upsert_bounded_slot(nrcol, max_resid, found_idx)
 }
 
@@ -48,13 +42,7 @@ pub fn pair_need_block(
     having_raises: bool,
     tlist_raises: bool,
 ) -> bool {
-    has_limit
-        || tuple_fraction > 0.0
-        || has_window
-        || has_srf
-        || sorts_raise
-        || having_raises
-        || tlist_raises
+    has_limit || tuple_fraction > 0.0 || has_window || has_srf || sorts_raise || having_raises || tlist_raises
 }
 
 /// Pure AST construction plan for `period.c:build_bounds_range_ast`.
@@ -73,16 +61,8 @@ pub struct BoundsRangePlan {
 /// Computes the range-constructor flags, comparison strategy, and overflow-guard CASE arms.
 #[inline]
 pub const fn plan_bounds_range(typid: u32, lo_inc: bool, hi_inc: bool) -> BoundsRangePlan {
-    let flags = [
-        if lo_inc { b'[' } else { b'(' },
-        if hi_inc { b']' } else { b')' },
-        0,
-    ];
-    let cmp_strategy = if lo_inc {
-        BTLESSEQUAL_STRATEGY_NUMBER
-    } else {
-        BTLESS_STRATEGY_NUMBER
-    };
+    let flags = [if lo_inc { b'[' } else { b'(' }, if hi_inc { b']' } else { b')' }, 0];
+    let cmp_strategy = if lo_inc { BTLESSEQUAL_STRATEGY_NUMBER } else { BTLESS_STRATEGY_NUMBER };
     let int_max_nullif_width = if hi_inc && typid == INT4OID {
         4
     } else if hi_inc && typid == INT8OID {

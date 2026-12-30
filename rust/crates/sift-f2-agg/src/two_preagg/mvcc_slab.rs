@@ -13,11 +13,7 @@ pub use sift_abi::xid::xid_precedes;
 /// Returns the older of `snap_xmin` and `stamp_xmin` (`mvcc_from_xid`).
 #[inline]
 pub const fn mvcc_from_xid(snap_xmin: u32, stamp_xmin: u32) -> u32 {
-    if xid_precedes(snap_xmin, stamp_xmin) {
-        snap_xmin
-    } else {
-        stamp_xmin
-    }
+    if xid_precedes(snap_xmin, stamp_xmin) { snap_xmin } else { stamp_xmin }
 }
 
 /// Verdict from checking an existing MVCC cache entry against a derived list part.
@@ -46,15 +42,13 @@ pub const fn eval_mvcc_cache_entry(
 ) -> MvccEntryVerdict {
     if entry_ok {
         if bypass_only
-            || (!xid_precedes(entity_from, entry_entity_from)
-                && !xid_precedes(lookup_from, entry_lookup_from))
+            || (!xid_precedes(entity_from, entry_entity_from) && !xid_precedes(lookup_from, entry_lookup_from))
         {
             MvccEntryVerdict::HitValid
         } else {
             MvccEntryVerdict::UpgradeCandidate
         }
-    } else if bypass_only || (entity_from == entry_entity_from && lookup_from == entry_lookup_from)
-    {
+    } else if bypass_only || (entity_from == entry_entity_from && lookup_from == entry_lookup_from) {
         MvccEntryVerdict::HitInvalid
     } else {
         MvccEntryVerdict::NoMatch

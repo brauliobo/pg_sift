@@ -1,37 +1,42 @@
 use super::core_walk_meta::sift_rs_f2_codec_class;
 use super::pg_io::{pg_call_res, rel_nblocks};
+use crate::abi::consts::SIFT_JOB_NONE;
+use crate::f2::consts::{SIFT_F2_PHASE_SAMPLE, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_SCOPE};
 use crate::f2::storage::meta::ux::{
-    SiftF2Census, SiftF2Choices, SiftF2IndexFacts, SiftF2TableFacts, SiftUxOp,
-    sift_f2_ux_build_extra, sift_f2_ux_choices, sift_f2_ux_chose, sift_f2_ux_log_due,
-    sift_f2_ux_maintain_op, sift_f2_ux_table_vacuum_line, sift_f2_ux_vacuum_op,
+    SiftF2Census, SiftF2Choices, SiftF2IndexFacts, SiftF2TableFacts, SiftUxOp, sift_f2_ux_build_extra,
+    sift_f2_ux_choices, sift_f2_ux_chose, sift_f2_ux_log_due, sift_f2_ux_maintain_op, sift_f2_ux_table_vacuum_line,
+    sift_f2_ux_vacuum_op,
 };
 use crate::host::sift_mem_maint_kb;
 use crate::host::{
-    sift_progress_begin, sift_progress_build_phase, sift_progress_build_rows, sift_progress_end,
-    sift_progress_phase, sift_progress_phase_total, sift_progress_step,
+    sift_progress_begin, sift_progress_build_phase, sift_progress_build_rows, sift_progress_end, sift_progress_phase,
+    sift_progress_phase_total, sift_progress_step,
 };
 use crate::manifest::core_f2::{Cf2QualifiedName, Cf2ReadGranule, Cf2ScopeCount, PeekReport};
 use crate::manifest::core_f2::{
     GetCurrentTimestamp, MemoryContextDelete, cf2_env_flags, cf2_rel_flags, is_parallel_worker,
-    pgstat_progress_end_command, pgstat_progress_parallel_incr_param,
-    pgstat_progress_start_command, pgstat_progress_update_multi_param,
-    pgstat_progress_update_param, sift_build_heap_total,
+    pgstat_progress_end_command, pgstat_progress_parallel_incr_param, pgstat_progress_start_command,
+    pgstat_progress_update_multi_param, pgstat_progress_update_param, sift_build_heap_total,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
+use sift_f2_manifest::manifest_prog_vm_rt_records::{
+    CENSUS_SAMPLE_PARTS, PROGRESS_COMMAND_VACUUM, PROGRESS_CREATEIDX_PARTITIONS_DONE,
+    PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_VACUUM_DEAD_TUPLE_BYTES, PROGRESS_VACUUM_HEAP_BLKS_SCANNED,
+    PROGRESS_VACUUM_INDEXES_PROCESSED, PROGRESS_VACUUM_INDEXES_TOTAL, PROGRESS_VACUUM_MAX_DEAD_TUPLE_BYTES,
+    PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS, PROGRESS_VACUUM_NUM_INDEX_VACUUMS, PROGRESS_VACUUM_PHASE,
+    PROGRESS_VACUUM_PHASE_SCAN_HEAP, PROGRESS_VACUUM_TOTAL_HEAP_BLKS, SIFT_UX_LINE,
+};
+pub use sift_f2_manifest::manifest_prog_vm_rt_records::{CSiftF2RowTicker, CSiftF2TableTrace};
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
 use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::format_ux::{
-    sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build,
-    sift_ux_should_emit_timing, sift_ux_vacuum_line,
+    sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build, sift_ux_should_emit_timing,
+    sift_ux_vacuum_line,
 };
-use sift_f2_manifest::manifest_prog_vm_rt_records::{CENSUS_SAMPLE_PARTS, PROGRESS_COMMAND_VACUUM, PROGRESS_CREATEIDX_PARTITIONS_DONE, PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_VACUUM_DEAD_TUPLE_BYTES, PROGRESS_VACUUM_HEAP_BLKS_SCANNED, PROGRESS_VACUUM_INDEXES_PROCESSED, PROGRESS_VACUUM_INDEXES_TOTAL, PROGRESS_VACUUM_MAX_DEAD_TUPLE_BYTES, PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS, PROGRESS_VACUUM_NUM_INDEX_VACUUMS, PROGRESS_VACUUM_PHASE, PROGRESS_VACUUM_PHASE_SCAN_HEAP, PROGRESS_VACUUM_TOTAL_HEAP_BLKS, SIFT_UX_LINE};
-pub use sift_f2_manifest::manifest_prog_vm_rt_records::{CSiftF2RowTicker, CSiftF2TableTrace};
-use crate::abi::consts::SIFT_JOB_NONE;
-use crate::f2::consts::{SIFT_F2_PHASE_SAMPLE, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_SCOPE};
-use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
 /* PG commands/progress.h constants */
 use crate::abi::consts::{
     PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL,
@@ -52,12 +57,8 @@ sift_pg_base::pg_backend_local! {
     static VACUUM_TOTAL_BLOCKS: Cell<u32> = const { Cell::new(0) };
 }
 fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const c_char) {
-    let mut a = PeekReport {
-        n0: lvl,
-        p2: hint.cast_mut().cast(),
-        p1: detail.cast_mut().cast(),
-        p0: msg.cast_mut().cast(),
-    };
+    let mut a =
+        PeekReport { n0: lvl, p2: hint.cast_mut().cast(), p1: detail.cast_mut().cast(), p0: msg.cast_mut().cast() };
     unsafe { a.read() };
 }
 /* ---- Progress, Census & UX exports ---- */
@@ -72,11 +73,7 @@ pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
                 )
             })?
         };
-        Ok(SiftF2Choices {
-            key_order,
-            paths,
-            scope,
-        })
+        Ok(SiftF2Choices { key_order, paths, scope })
     })
 }
 #[unsafe(no_mangle)]
@@ -114,13 +111,7 @@ pub unsafe extern "C" fn sift_f2_progress_parts(index: *mut HostRel, rows: u64, 
             PROGRESS_CREATEIDX_PARTITIONS_TOTAL,
             PROGRESS_CREATEIDX_PARTITIONS_DONE,
         ];
-        let val = [
-            i64::from(SIFT_F2_PHASE_SCAN),
-            rows as i64,
-            0,
-            i64::from(parts),
-            0,
-        ];
+        let val = [i64::from(SIFT_F2_PHASE_SCAN), rows as i64, 0, i64::from(parts), 0];
         pgstat_progress_update_multi_param(if is_part { 3 } else { 5 }, idx.as_ptr(), val.as_ptr());
     }
 }
@@ -148,10 +139,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut
             pg_call_res(index, || {
                 let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
                 a.try_call()?;
-                let idx = [
-                    PROGRESS_CREATEIDX_PARTITIONS_TOTAL,
-                    PROGRESS_CREATEIDX_PARTITIONS_DONE,
-                ];
+                let idx = [PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_CREATEIDX_PARTITIONS_DONE];
                 let val = [i64::from(a.n0), 0];
                 pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr());
                 Ok(())
@@ -183,12 +171,7 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let read_guard = crate::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
-            let (mr, _meta) = crate::manifest::mf::rt_read::read_range_inner(
-                read_guard.as_ref(),
-                None,
-                None,
-                false,
-            )?;
+            let (mr, _meta) = crate::manifest::mf::rt_read::read_range_inner(read_guard.as_ref(), None, None, false)?;
             for ent in sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) {
                 let parts = crate::manifest::mf::rt_parts::read_parts_vec(
                     rel,
@@ -212,11 +195,7 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
                         c.granules += u64::from(ng);
                         if c.parts + (p as u64) < CENSUS_SAMPLE_PARTS && ng > 0 {
                             let mut slots = [0u64; 5];
-                            let mut ta = Cf2ReadGranule {
-                                p2: slots.as_mut_ptr().cast(),
-                                p1: part,
-                                p0: rel.cast(),
-                            };
+                            let mut ta = Cf2ReadGranule { p2: slots.as_mut_ptr().cast(), p1: part, p0: rel.cast() };
                             { ta.try_call() }?;
                             c.codecs.constant += slots[0];
                             c.codecs.delta += slots[1];
@@ -256,8 +235,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
             let reason = crate::host::sift_maint_worker_blocker(&diag);
             if !reason.is_null() {
                 let rname = sift_pg_base::cstr::cstr_lossy(irf.p2.cast());
-                let msg =
-                    format!("sift_col index \"{rname}\": background maintenance is unavailable\0");
+                let msg = format!("sift_col index \"{rname}\": background maintenance is unavailable\0");
                 pg_ereport(4, msg.as_ptr().cast(), reason, ptr::null());
             }
         }
@@ -307,19 +285,10 @@ pub unsafe extern "C" fn sift_f2_say_build(
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_f2_trace_begin(
-    t: *mut CSiftF2Trace,
-    index: *mut HostRel,
-    job: c_int,
-    census: bool,
-) {
+pub unsafe extern "C" fn sift_f2_trace_begin(t: *mut CSiftF2Trace, index: *mut HostRel, job: c_int, census: bool) {
     pg_call_res(index, || unsafe {
         let pages_before = u64::from(rel_nblocks(index)?);
-        let before = if census {
-            f2_census(index, true)?
-        } else {
-            SiftF2Census::default()
-        };
+        let before = if census { f2_census(index, true)? } else { SiftF2Census::default() };
         *t = CSiftF2Trace {
             index,
             start: GetCurrentTimestamp(),
@@ -347,16 +316,11 @@ pub unsafe extern "C" fn sift_f2_trace_end(t: *mut CSiftF2Trace) {
         (*t).began = false;
     }
 }
-fn index_facts(
-    t: &CSiftF2Trace,
-    dead_rows: u64,
-    shrink_deferred: bool,
-) -> Result<SiftF2IndexFacts, SiftError> {
+fn index_facts(t: &CSiftF2Trace, dead_rows: u64, shrink_deferred: bool) -> Result<SiftF2IndexFacts, SiftError> {
     unsafe {
         let pages = rel_nblocks(t.index)?;
-        let meta = sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(t.index)
-        })?;
+        let meta =
+            sift_pg_base::pg::pg_try_call(|| crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(t.index))?;
         let high = meta.high_water;
         let irf = cf2_rel_flags(t.index);
         Ok(SiftF2IndexFacts {
@@ -373,12 +337,7 @@ fn index_facts(
         })
     }
 }
-pub unsafe fn sift_f2_say_vacuum(
-    t: *const CSiftF2Trace,
-    elevel: c_int,
-    tuples_removed: f64,
-    shrink_deferred: bool,
-) {
+pub unsafe fn sift_f2_say_vacuum(t: *const CSiftF2Trace, elevel: c_int, tuples_removed: f64, shrink_deferred: bool) {
     unsafe {
         if elevel != 17 {
             return;
@@ -425,10 +384,7 @@ pub unsafe fn sift_f2_vacuum_progress_begin(rel: *mut HostRel) {
         let relid = cf2_rel_flags(rel).n1;
         pgstat_progress_start_command(PROGRESS_COMMAND_VACUUM, relid);
         let idx = [PROGRESS_VACUUM_PHASE, PROGRESS_VACUUM_MAX_DEAD_TUPLE_BYTES];
-        let val = [
-            PROGRESS_VACUUM_PHASE_SCAN_HEAP,
-            i64::from(sift_mem_maint_kb()) * 1024,
-        ];
+        let val = [PROGRESS_VACUUM_PHASE_SCAN_HEAP, i64::from(sift_mem_maint_kb()) * 1024];
         pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr());
     }
 }
@@ -455,19 +411,11 @@ pub fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: u64, cycles
         PROGRESS_VACUUM_MAX_DEAD_TUPLE_BYTES,
         PROGRESS_VACUUM_NUM_INDEX_VACUUMS,
     ];
-    let val = [
-        ids as i64,
-        bytes as i64,
-        max_bytes as i64,
-        i64::from(cycles),
-    ];
+    let val = [ids as i64, bytes as i64, max_bytes as i64, i64::from(cycles)];
     unsafe { pgstat_progress_update_multi_param(4, idx.as_ptr(), val.as_ptr()) };
 }
 pub fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_int) {
-    let idx = [
-        PROGRESS_VACUUM_INDEXES_TOTAL,
-        PROGRESS_VACUUM_INDEXES_PROCESSED,
-    ];
+    let idx = [PROGRESS_VACUUM_INDEXES_TOTAL, PROGRESS_VACUUM_INDEXES_PROCESSED];
     let val = [i64::from(nindexes), i64::from(processed)];
     unsafe { pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr()) };
 }

@@ -11,11 +11,6 @@ pub struct CParSizes {
 impl From<ParArenaSizes> for CParSizes {
     #[inline]
     fn from(s: ParArenaSizes) -> Self {
-        Self {
-            scratch: s.scratch,
-            work: s.work,
-            state_min: s.state_min,
-            state_want: s.state_want,
-        }
+        Self { scratch: s.scratch, work: s.work, state_min: s.state_min, state_want: s.state_want }
     }
 }

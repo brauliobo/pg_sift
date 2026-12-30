@@ -47,10 +47,7 @@ pub struct SafeRouteReader {
 
 impl SafeRouteReader {
     /// Opens and validates the chunked header and plane spans from `sec_len` bytes.
-    pub fn open<E>(
-        sec_len: u64,
-        mut read_sec: impl FnMut(u64, &mut [u8]) -> Result<(), E>,
-    ) -> Result<Option<Self>, E> {
+    pub fn open<E>(sec_len: u64, mut read_sec: impl FnMut(u64, &mut [u8]) -> Result<(), E>) -> Result<Option<Self>, E> {
         if sec_len < 8 {
             return Ok(None);
         }
@@ -73,18 +70,11 @@ impl SafeRouteReader {
         } else {
             u64::from(rawlen32)
         };
-        if rawlen == 0
-            || rawlen / (ROUTE_CHUNK_BYTES as u64) >= u64::from(u32::MAX)
-            || nspans > ROUTE_SECTIONS_CAP
-        {
+        if rawlen == 0 || rawlen / (ROUTE_CHUNK_BYTES as u64) >= u64::from(u32::MAX) || nspans > ROUTE_SECTIONS_CAP {
             return Ok(None);
         }
         let nchunks = rawlen.div_ceil(ROUTE_CHUNK_BYTES as u64) as u32;
-        let index_off = if wide {
-            16u64
-        } else {
-            8u64 + (nspans as u64) * 12u64
-        };
+        let index_off = if wide { 16u64 } else { 8u64 + (nspans as u64) * 12u64 };
         let entry_sz: u64 = if wide { 16 } else { 12 };
         if sec_len < index_off.saturating_add(u64::from(nchunks).saturating_mul(entry_sz)) {
             return Ok(None);
@@ -125,11 +115,7 @@ impl SafeRouteReader {
 
     #[inline]
     fn index_offset(&self) -> u64 {
-        if self.wide {
-            16
-        } else {
-            8 + (self.spans.len() as u64) * 12
-        }
+        if self.wide { 16 } else { 8 + (self.spans.len() as u64) * 12 }
     }
 
     fn chunk_dir<E>(
@@ -203,14 +189,10 @@ impl SafeRouteReader {
             }
         }
 
-        let mut c = self
-            .chunk_dir(number, read_sec)
-            .map_err(RouteReaderErr::Host)?;
+        let mut c = self.chunk_dir(number, read_sec).map_err(RouteReaderErr::Host)?;
         let transposed = (c.len & ROUTE_CHUNK_PLANES) != 0;
         c.len &= !ROUTE_CHUNK_PLANES;
-        let len = (ROUTE_CHUNK_BYTES as u64)
-            .min(self.rawlen - u64::from(number) * (ROUTE_CHUNK_BYTES as u64))
-            as usize;
+        let len = (ROUTE_CHUNK_BYTES as u64).min(self.rawlen - u64::from(number) * (ROUTE_CHUNK_BYTES as u64)) as usize;
         let entry_sz: u64 = if self.wide { 16 } else { 12 };
         let data_start = self.index_offset() + u64::from(self.nchunks) * entry_sz;
         if c.off < data_start
@@ -220,14 +202,10 @@ impl SafeRouteReader {
             || u64::from(c.len) > self.sec_len - c.off
             || (transposed && ((c.len as usize) == len || self.wide))
         {
-            return Err(RouteReaderErr::Corrupt(
-                "Invalid scope chunk directory entry.",
-            ));
+            return Err(RouteReaderErr::Corrupt("Invalid scope chunk directory entry."));
         }
 
-        let mut buf = self.slots[victim]
-            .take()
-            .map_or_else(|| vec![0u8; ROUTE_CHUNK_BYTES], |(_, _, b)| b);
+        let mut buf = self.slots[victim].take().map_or_else(|| vec![0u8; ROUTE_CHUNK_BYTES], |(_, _, b)| b);
         if buf.len() < len {
             buf.resize(ROUTE_CHUNK_BYTES, 0);
         }
@@ -240,8 +218,7 @@ impl SafeRouteReader {
             }
             let clen = c.len as usize;
             read_sec(c.off, &mut self.packed[..clen]).map_err(RouteReaderErr::Host)?;
-            let decomp_ok =
-                zstd_decomp(&self.packed[..clen], &mut buf[..len]).map_err(RouteReaderErr::Host)?;
+            let decomp_ok = zstd_decomp(&self.packed[..clen], &mut buf[..len]).map_err(RouteReaderErr::Host)?;
             if !decomp_ok {
                 return Err(RouteReaderErr::Corrupt("Invalid compressed scope chunk."));
             }
@@ -281,8 +258,7 @@ impl SafeRouteReader {
             let chunk_no = (off / (ROUTE_CHUNK_BYTES as u64)) as u32;
             let local = (off % (ROUTE_CHUNK_BYTES as u64)) as usize;
             let take = dst.len().min(ROUTE_CHUNK_BYTES - local);
-            let slot_idx =
-                self.get_chunk_slot(chunk_no, &mut read_sec, &mut zstd_decomp, &crc32c)?;
+            let slot_idx = self.get_chunk_slot(chunk_no, &mut read_sec, &mut zstd_decomp, &crc32c)?;
             if let Some((_, _, ref bytes)) = self.slots[slot_idx] {
                 dst[..take].copy_from_slice(&bytes[local..local + take]);
             }

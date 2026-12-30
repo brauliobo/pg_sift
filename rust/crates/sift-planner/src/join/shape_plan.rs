@@ -247,11 +247,7 @@ fn inner_join_in(inp: &MakeDimsInput, sj_idx: usize, rest: &RelSet) -> bool {
         return false;
     }
     for (oi, o) in inp.sjs.iter().enumerate() {
-        if oi != sj_idx
-            && o.min_lefthand
-                .union(&o.min_righthand)
-                .overlaps(&sj.syn_righthand)
-        {
+        if oi != sj_idx && o.min_lefthand.union(&o.min_righthand).overlaps(&sj.syn_righthand) {
             return false;
         }
     }
@@ -259,18 +255,14 @@ fn inner_join_in(inp: &MakeDimsInput, sj_idx: usize, rest: &RelSet) -> bool {
 }
 
 fn dim_function(rels: &[BaseRelDesc], rest: &RelSet, r: u32) -> bool {
-    find_rel(rels, r).is_some_and(|info| {
-        info.is_func && !info.lateral_relids.is_empty() && info.lateral_relids.is_subset(rest)
-    })
+    find_rel(rels, r)
+        .is_some_and(|info| info.is_func && !info.lateral_relids.is_empty() && info.lateral_relids.is_subset(rest))
 }
 
 fn dim_function_left_join(inp: &MakeDimsInput, sj: &SpecialJoinDesc, rest: &RelSet) -> bool {
     sj.jointype == PG_JOIN_LEFT
         && single_in(&sj.min_righthand, rest)
-        && sj
-            .min_righthand
-            .singleton_member()
-            .is_some_and(|r| dim_function(&inp.rels, rest, r))
+        && sj.min_righthand.singleton_member().is_some_and(|r| dim_function(&inp.rels, rest, r))
 }
 
 fn commuted_rhs(inp: &MakeDimsInput, sj: &SpecialJoinDesc, rest: &RelSet) -> RelSet {
@@ -296,13 +288,7 @@ fn add_dim(dims: &mut Vec<BuiltDim>, rels: RelSet, mode: u32) -> bool {
     if dims.len() >= SHAPE_MAX_DIMS || dims.iter().any(|d| d.rels.overlaps(&rels)) {
         return false;
     }
-    dims.push(BuiltDim {
-        rels,
-        mode,
-        closing: false,
-        ojrelid: 0,
-        under: RelSet::default(),
-    });
+    dims.push(BuiltDim { rels, mode, closing: false, ojrelid: 0, under: RelSet::default() });
     true
 }
 
@@ -315,12 +301,7 @@ fn preserved_dim(
     under: RelSet,
     closing: bool,
 ) -> bool {
-    if elem_relid != 0
-        && !sj
-            .syn_lefthand
-            .union(&sj.syn_righthand)
-            .contains(elem_relid)
-    {
+    if elem_relid != 0 && !sj.syn_lefthand.union(&sj.syn_righthand).contains(elem_relid) {
         return false;
     }
     if !add_dim(dims, rels, mode) {
@@ -346,27 +327,11 @@ fn special_preserved_or_fact(
     closing_match: bool,
 ) -> bool {
     if closing_match {
-        return preserved_dim(
-            dims,
-            elem_relid,
-            closing_rel.clone(),
-            mode,
-            sj,
-            closing_under.clone(),
-            true,
-        );
+        return preserved_dim(dims, elem_relid, closing_rel.clone(), mode, sj, closing_under.clone(), true);
     }
     sj.min_righthand == *fact
         && kept_in(&sj.min_lefthand, rest)
-        && preserved_dim(
-            dims,
-            elem_relid,
-            sj.min_lefthand.clone(),
-            mode,
-            sj,
-            sj.syn_righthand.clone(),
-            false,
-        )
+        && preserved_dim(dims, elem_relid, sj.min_lefthand.clone(), mode, sj, sj.syn_righthand.clone(), false)
 }
 
 fn special_dim(
@@ -396,8 +361,8 @@ fn special_dim(
                 }
                 return true;
             }
-            let closing_ok = single_in(l, rest)
-                && commuted_rhs(inp, sj, rest).intersect(&before) == before.difference(l);
+            let closing_ok =
+                single_in(l, rest) && commuted_rhs(inp, sj, rest).intersect(&before) == before.difference(l);
             special_preserved_or_fact(
                 dims,
                 inp.elem_relid,
@@ -411,8 +376,7 @@ fn special_dim(
             )
         }
         PG_JOIN_FULL => {
-            let closing_ok =
-                single_in(r, rest) && sj.syn_lefthand.intersect(&before) == before.difference(r);
+            let closing_ok = single_in(r, rest) && sj.syn_lefthand.intersect(&before) == before.difference(r);
             special_preserved_or_fact(
                 dims,
                 inp.elem_relid,
@@ -441,8 +405,7 @@ fn special_dim(
             r_base.is_subset(rest) && add_dim(dims, r.clone(), SAGG_J_ANTI_EQUI)
         }
         PG_JOIN_SEMI => {
-            r.difference(&inp.outer_join_rels).is_subset(rest)
-                && add_dim(dims, r.clone(), SAGG_J_SEMI_EQUI)
+            r.difference(&inp.outer_join_rels).is_subset(rest) && add_dim(dims, r.clone(), SAGG_J_SEMI_EQUI)
         }
         _ => false,
     }
@@ -452,18 +415,13 @@ fn under_semi(sjs: &[SpecialJoinDesc], sj_idx: usize) -> bool {
     let sj = &sjs[sj_idx];
     let rels = sj.min_lefthand.union(&sj.min_righthand);
     sjs.iter().enumerate().any(|(oi, o)| {
-        oi != sj_idx
-            && (o.jointype == PG_JOIN_SEMI || o.jointype == PG_JOIN_ANTI)
-            && rels.is_subset(&o.min_righthand)
+        oi != sj_idx && (o.jointype == PG_JOIN_SEMI || o.jointype == PG_JOIN_ANTI) && rels.is_subset(&o.min_righthand)
     })
 }
 
 fn elem_left_join(inp: &MakeDimsInput, sj_idx: usize, elem_nest: &mut RelSet) -> bool {
     let sj = &inp.sjs[sj_idx];
-    if inp.elem_relid == 0
-        || sj.jointype != PG_JOIN_LEFT
-        || !sj.min_righthand.contains(inp.elem_relid)
-    {
+    if inp.elem_relid == 0 || sj.jointype != PG_JOIN_LEFT || !sj.min_righthand.contains(inp.elem_relid) {
         return false;
     }
     let mut rest = sj.min_righthand.clone();
@@ -491,11 +449,7 @@ fn dim_filter(inp: &MakeDimsInput, sj: &SpecialJoinDesc, rest: &RelSet) -> bool 
     (sj.jointype == PG_JOIN_SEMI || sj.jointype == PG_JOIN_ANTI)
         && single_in(&sj.min_lefthand, rest)
         && sj.min_righthand.is_subset(rest)
-        && lateral_within(
-            &inp.rels,
-            &sj.min_righthand,
-            &sj.min_lefthand.union(&sj.min_righthand),
-        )
+        && lateral_within(&inp.rels, &sj.min_righthand, &sj.min_lefthand.union(&sj.min_righthand))
 }
 
 fn joined_to(rels: &[BaseRelDesc], r: u32, reached: &RelSet) -> bool {
@@ -628,10 +582,8 @@ pub fn make_dims_plan(inp: &MakeDimsInput) -> Option<MakeDimsOutput> {
 
     rest.difference_assign(&filtering);
     rest.difference_assign(&funcs);
-    let new_funcs: Vec<_> = (rest.as_slice())
-        .into_iter()
-        .filter_map(|&r| (dim_function(&inp.rels, &rest, r)).then(|| r))
-        .collect();
+    let new_funcs: Vec<_> =
+        (rest.as_slice()).into_iter().filter_map(|&r| (dim_function(&inp.rels, &rest, r)).then(|| r)).collect();
     for r in new_funcs {
         funcs.insert(r);
     }
@@ -651,19 +603,13 @@ pub fn make_dims_plan(inp: &MakeDimsInput) -> Option<MakeDimsOutput> {
                 rels.union_assign(&sj.min_righthand);
             }
         }
-        inner.push(BuiltDim {
-            rels,
-            mode: SAGG_J_INNER_EQUI,
-            closing: false,
-            ojrelid: 0,
-            under: RelSet::default(),
-        });
+        inner.push(BuiltDim { rels, mode: SAGG_J_INNER_EQUI, closing: false, ojrelid: 0, under: RelSet::default() });
     }
     inner.extend(dims);
     let mut all_dims = inner;
 
-    if let Some(p) = (0..all_dims.len().saturating_sub(1))
-        .find(|&i| star_preserves_dim(all_dims[i].mode) && all_dims[i].closing)
+    if let Some(p) =
+        (0..all_dims.len().saturating_sub(1)).find(|&i| star_preserves_dim(all_dims[i].mode) && all_dims[i].closing)
     {
         let keep = all_dims.remove(p);
         all_dims.push(keep);
@@ -681,25 +627,18 @@ pub fn make_dims_plan(inp: &MakeDimsInput) -> Option<MakeDimsOutput> {
             .enumerate()
             .find(|&(i, sj)| ojs.contains(i as u32) && sj.min_righthand.contains(r))
             .map(|(i, _)| i);
-        let lat = find_rel(&inp.rels, r)
-            .map(|x| &x.lateral_relids)
-            .cloned()
-            .unwrap_or_default();
+        let lat = find_rel(&inp.rels, r).map(|x| &x.lateral_relids).cloned().unwrap_or_default();
         let d = all_dims.iter_mut().find(|d| lat.is_subset(&d.rels))?;
         if d.mode != SAGG_J_INNER_EQUI && d.mode != SAGG_J_LEFT_EQUI {
             return None;
         }
         if let Some(si) = sj_idx {
             let sj = &inp.sjs[si];
-            if !sj.commute_below_r.is_empty()
-                && (d.ojrelid == 0 || sj.commute_below_r != RelSet::singleton(d.ojrelid))
+            if !sj.commute_below_r.is_empty() && (d.ojrelid == 0 || sj.commute_below_r != RelSet::singleton(d.ojrelid))
             {
                 return None;
             }
-            left_func_steps.push(LeftFuncJoinStep {
-                sj_idx: si as u32,
-                pre_rels: d.rels.clone(),
-            });
+            left_func_steps.push(LeftFuncJoinStep { sj_idx: si as u32, pre_rels: d.rels.clone() });
             d.rels.insert(r);
             d.rels.insert(sj.ojrelid);
         } else {
@@ -707,10 +646,5 @@ pub fn make_dims_plan(inp: &MakeDimsInput) -> Option<MakeDimsOutput> {
         }
     }
 
-    Some(MakeDimsOutput {
-        dims: all_dims,
-        elem_left,
-        elem_nest,
-        left_func_steps,
-    })
+    Some(MakeDimsOutput { dims: all_dims, elem_left, elem_nest, left_func_steps })
 }

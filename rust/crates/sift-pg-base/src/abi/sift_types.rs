@@ -1,9 +1,7 @@
 use super::consts::SIFT_MAINT_MAX_WORKERS;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
-pub use sift_host::sift_abi_types::{
-    CSiftCatalog, CSiftColVerSum, CSiftMaintOptions, CTimeStride, SiftChunkRef,
-};
+pub use sift_host::sift_abi_types::{CSiftCatalog, CSiftColVerSum, CSiftMaintOptions, CTimeStride, SiftChunkRef};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -24,10 +22,7 @@ impl SiftGranuleDict {
         }
         unsafe {
             let [start, end] = *self.off.add(code as usize).cast::<[u32; 2]>();
-            crate::guard::opt_slice(
-                self.bytes.add(start as usize).cast(),
-                end.saturating_sub(start) as usize,
-            )
+            crate::guard::opt_slice(self.bytes.add(start as usize).cast(), end.saturating_sub(start) as usize)
         }
     }
 }
@@ -150,12 +145,7 @@ pub struct CSiftAggKey {
 }
 impl Default for CSiftAggKey {
     fn default() -> Self {
-        Self {
-            expr: core::ptr::null(),
-            opno: 0,
-            collid: 0,
-            null_safe: false,
-        }
+        Self { expr: core::ptr::null(), opno: 0, collid: 0, null_safe: false }
     }
 }
 /// C-ABI mirror of `SiftTblScanState` (`src/table/f1/ffi.h`, 40 bytes).
@@ -195,11 +185,7 @@ pub struct CSiftStrCell {
 }
 impl Default for CSiftStrCell {
     fn default() -> Self {
-        Self {
-            p: core::ptr::null(),
-            len: 0,
-            isnull: false,
-        }
+        Self { p: core::ptr::null(), len: 0, isnull: false }
     }
 }
 /// C-ABI mirror of `SiftCell` (`src/core/scan_types.h`, 56 bytes).
@@ -217,16 +203,7 @@ pub struct CSiftCell {
 }
 impl Default for CSiftCell {
     fn default() -> Self {
-        Self {
-            isnull: false,
-            tag: 0,
-            i: 0,
-            f: 0.0,
-            s: core::ptr::null(),
-            slen: 0,
-            xp: core::ptr::null(),
-            xplen: 0,
-        }
+        Self { isnull: false, tag: 0, i: 0, f: 0.0, s: core::ptr::null(), slen: 0, xp: core::ptr::null(), xplen: 0 }
     }
 }
 /// C-ABI mirror of `SiftF2Spans` (136 bytes).

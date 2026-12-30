@@ -2,17 +2,16 @@ use crate::c::sift_host_free;
 use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
-    agg_plan_fields, agg_plan_seed_fields, allow_batches, const_fields, cte_fields,
-    func_expr_fields, group_by_distinct, list_first, list_len, list_nth, node_kind, pg_str_eq_ci,
-    planner_fields, query_fields, range_table_fields, relation_fields, rte_inherits,
-    starts_with_const, strip_relabel_node, sublink_is_any_or_exists, var_fields,
+    agg_plan_fields, agg_plan_seed_fields, allow_batches, const_fields, cte_fields, func_expr_fields,
+    group_by_distinct, list_first, list_len, list_nth, node_kind, pg_str_eq_ci, planner_fields, query_fields,
+    range_table_fields, relation_fields, rte_inherits, starts_with_const, strip_relabel_node, sublink_is_any_or_exists,
+    var_fields,
 };
 use crate::plan::ir::extract::*;
 use crate::plan::join::pg::u64_p;
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::normalize::{
-    SiftRsCalendarGrainStepArgs, sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit,
-    sift_rs_date_trunc_unit,
+    SiftRsCalendarGrainStepArgs, sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -33,18 +32,13 @@ struct GrainWalkCtx {
     keep: i32,
     any: bool,
 }
-fn grain_unit_from_const(
-    args: *const sift_abi::PgNode,
-    is_field: bool,
-) -> Result<Option<(i32, i32)>, SiftError> {
+fn grain_unit_from_const(args: *const sift_abi::PgNode, is_field: bool) -> Result<Option<(i32, i32)>, SiftError> {
     unsafe {
         let Some(datum) = crate::plan::bridge::support::text_const_datum(list_first(args)) else {
             return Ok(None);
         };
         let mut name_p = ptr::null_mut();
-        planner::call_host(|e| {
-            planner::sift_pg_plan_text_datum_get_cstring_7_0(&raw mut name_p, datum, e)
-        })?;
+        planner::call_host(|e| planner::sift_pg_plan_text_datum_get_cstring_7_0(&raw mut name_p, datum, e))?;
         let name = name_p.cast::<c_char>();
         let (mut keep, mut stays) = (0i32, 0i32);
         let ok = sift_rs_calendar_grain_unit(is_field, name, cstr_len(name), &mut keep, &mut stays);
@@ -69,18 +63,10 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
         }
         let mut arg = list_nth(args.cast(), nargs - 1);
         let in_clock;
-        let mut own = GrainChain {
-            clock: PG_CK_PLAIN,
-            keep: 0,
-            stays: ALL_CELLS,
-        };
+        let mut own = GrainChain { clock: PG_CK_PLAIN, keep: 0, stays: ALL_CELLS };
         match fid {
             F_DATE_TRUNC_TEXT_TIMESTAMP | F_DATE_TRUNC_TEXT_TIMESTAMPTZ => {
-                in_clock = if fid == F_DATE_TRUNC_TEXT_TIMESTAMP {
-                    PG_CK_PLAIN
-                } else {
-                    PG_CK_LOCAL
-                };
+                in_clock = if fid == F_DATE_TRUNC_TEXT_TIMESTAMP { PG_CK_PLAIN } else { PG_CK_LOCAL };
                 own.clock = in_clock;
                 let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
                     return Ok(None);
@@ -110,10 +96,7 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
             | F_DATE_PART_TEXT_TIMESTAMP
             | F_EXTRACT_TEXT_TIMESTAMPTZ
             | F_DATE_PART_TEXT_TIMESTAMPTZ => {
-                in_clock = if matches!(
-                    fid,
-                    F_EXTRACT_TEXT_TIMESTAMPTZ | F_DATE_PART_TEXT_TIMESTAMPTZ
-                ) {
+                in_clock = if matches!(fid, F_EXTRACT_TEXT_TIMESTAMPTZ | F_DATE_PART_TEXT_TIMESTAMPTZ) {
                     PG_CK_LOCAL
                 } else {
                     PG_CK_PLAIN
@@ -134,18 +117,10 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
             }
             F_TIMESTAMP_DATE | F_TIMESTAMPTZ_DATE => {
                 in_clock = PG_CK_PLAIN;
-                own.clock = if fid == F_TIMESTAMP_DATE {
-                    PG_CK_PLAIN
-                } else {
-                    PG_CK_LOCAL
-                };
+                own.clock = if fid == F_TIMESTAMP_DATE { PG_CK_PLAIN } else { PG_CK_LOCAL };
             }
             F_DATE_TIMESTAMP | F_DATE_TIMESTAMPTZ => {
-                in_clock = if fid == F_DATE_TIMESTAMP {
-                    PG_CK_PLAIN
-                } else {
-                    PG_CK_LOCAL
-                };
+                in_clock = if fid == F_DATE_TIMESTAMP { PG_CK_PLAIN } else { PG_CK_LOCAL };
                 own.clock = PG_CK_PLAIN;
                 own.keep = SIFT_AGG_CELL_DAY;
             }
@@ -154,11 +129,7 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
         let Some(inner) = grain_chain_of(arg, relid)? else {
             return Ok(None);
         };
-        let mut out = GrainChain {
-            clock: 0,
-            keep: 0,
-            stays: 0,
-        };
+        let mut out = GrainChain { clock: 0, keep: 0, stays: 0 };
         let ok = sift_rs_calendar_grain_step(SiftRsCalendarGrainStepArgs {
             in_clock,
             own_clock: own.clock,
@@ -179,18 +150,11 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
     let mut vi = [0u64; 6];
     let _ = var_fields(n, vi.as_mut_ptr().cast());
     let vartype = vi[3] as u32;
-    if (vi[0] as u32) != relid
-        || (vi[2] as u32) != 0
-        || !matches!(vartype, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
-    {
+    if (vi[0] as u32) != relid || (vi[2] as u32) != 0 || !matches!(vartype, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID) {
         return Ok(None);
     }
     Ok(Some(GrainChain {
-        clock: if vartype == TIMESTAMPTZOID {
-            PG_CK_UTC
-        } else {
-            PG_CK_PLAIN
-        },
+        clock: if vartype == TIMESTAMPTZOID { PG_CK_UTC } else { PG_CK_PLAIN },
         keep: 0,
         stays: ALL_CELLS,
     }))
@@ -219,11 +183,7 @@ pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mu
     stop
 }
 pub unsafe extern "C" fn sift_agg_calendar_grains(e: *const c_void, relid: u32) -> c_int {
-    let mut c = GrainWalkCtx {
-        relid,
-        keep: ALL_CELLS,
-        any: false,
-    };
+    let mut c = GrainWalkCtx { relid, keep: ALL_CELLS, any: false };
     let _ = unsafe { sift_rs_plan_grain_walker_node(e.cast_mut(), (&raw mut c).cast()) };
     if c.any { c.keep } else { 0 }
 }
@@ -241,10 +201,7 @@ fn const_text_eq(node: *const sift_abi::PgNode, expected: &str) -> Result<bool, 
     unsafe { sift_host_free(s) };
     Ok(ok)
 }
-pub unsafe extern "C" fn sift_agg_date_trunc_unit(
-    node: *const c_void,
-    stride_us: *mut i64,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_date_trunc_unit(node: *const c_void, stride_us: *mut i64) -> bool {
     unsafe {
         if node_kind(node.cast()) != 2 {
             return false;
@@ -264,10 +221,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_unit(
         ok
     }
 }
-pub unsafe extern "C" fn sift_agg_date_trunc_source(
-    expr: *const c_void,
-    stride_us: *mut i64,
-) -> *const c_void {
+pub unsafe extern "C" fn sift_agg_date_trunc_source(expr: *const c_void, stride_us: *mut i64) -> *const c_void {
     unsafe {
         if node_kind(expr.cast()) != 3 {
             return ptr::null();
@@ -296,9 +250,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
                 let cargs = crate::pg::u64_const::<PgList>(cfi[4]);
                 if cfid == F_TIMESTAMP_DATE {
                     src = list_first(cargs.cast());
-                } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ
-                    && const_text_eq(list_first(cargs.cast()), "Etc/UTC")?
-                {
+                } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ && const_text_eq(list_first(cargs.cast()), "Etc/UTC")? {
                     src = list_nth(cargs.cast(), 1);
                 }
             }
@@ -321,31 +273,21 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
     }
 }
 /* ---- 4. Fact, Distinct & Semi-Scope Helpers ---- */
-pub unsafe extern "C" fn sift_agg_compile_fact_source(
-    p: *mut c_void,
-    extra: *mut c_void,
-    rel: *mut c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mut c_void, rel: *mut c_void) -> bool {
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
         let groups = planner::pg_try(|| unsafe {
             crate::plan::pb::exports::sift_agg_group_exprs_of(
-                (*(p as *const crate::plan::abi::rewrite::CAggPlan))
-                    .root
-                    .cast(),
+                (*(p as *const crate::plan::abi::rewrite::CAggPlan)).root.cast(),
             )
         })?;
         let mut pi = [0u64; 16];
         let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
         if pi[2] != 0 {
-            planner::pg_try(|| unsafe {
-                crate::plan::cte::exports::sift_agg_plan_index(p.cast(), rel.cast())
-            })?;
+            planner::pg_try(|| unsafe { crate::plan::cte::exports::sift_agg_plan_index(p.cast(), rel.cast()) })?;
         } else {
             let relid = unsafe { (*(p as *const crate::plan::abi::rewrite::CAggPlan)).relid };
-            if !planner::pg_try(|| unsafe {
-                crate::plan::cte::exports::sift_agg_plan_table(p.cast(), relid)
-            })? {
+            if !planner::pg_try(|| unsafe { crate::plan::cte::exports::sift_agg_plan_table(p.cast(), relid) })? {
                 return Ok(());
             }
         }
@@ -427,36 +369,18 @@ pub(crate) fn distinct_paths_impl(
     let tlist = qi[3].cast::<c_void>();
     for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(dcl.cast()) } {
         keys = planner::pg_try(|| unsafe {
-            let expr =
-                sift_pg_base::pg::server::get_sortgroupclause_expr(i_item.cast(), tlist.cast());
+            let expr = sift_pg_base::pg::server::get_sortgroupclause_expr(i_item.cast(), tlist.cast());
             sift_pg_base::pg::server::lappend(keys.cast(), expr.cast()).cast()
         })?;
     }
     let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
     let _ = relation_fields(input_rel.cast(), ir.as_mut_ptr().cast());
     let call_paths = |sub: u8| -> Result<(), SiftError> {
-        let (r, i, o, k) = (
-            root.cast(),
-            input_rel.cast(),
-            output_rel.cast(),
-            keys.cast(),
-        );
+        let (r, i, o, k) = (root.cast(), input_rel.cast(), output_rel.cast(), keys.cast());
         planner::pg_try(|| unsafe {
             match sub {
-                0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(
-                    r,
-                    i,
-                    o,
-                    ptr::null_mut(),
-                    k,
-                ),
-                1 => crate::plan::rewrites::partition::sift_agg_partition_paths(
-                    r,
-                    i,
-                    o,
-                    ptr::null_mut(),
-                    k,
-                ),
+                0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(r, i, o, ptr::null_mut(), k),
+                1 => crate::plan::rewrites::partition::sift_agg_partition_paths(r, i, o, ptr::null_mut(), k),
                 _ => crate::plan::rewrites::plan::sift_agg_scan_paths(r, i, o, ptr::null_mut(), k),
             }
         })
@@ -465,11 +389,7 @@ pub(crate) fn distinct_paths_impl(
         call_paths(0)?;
     } else {
         if !planner::pg_try(|| unsafe {
-            crate::plan::pb::exports::sift_agg_plan_shape(
-                root.cast(),
-                input_rel.cast(),
-                output_rel.cast(),
-            )
+            crate::plan::pb::exports::sift_agg_plan_shape(root.cast(), input_rel.cast(), output_rel.cast())
         })? {
             return Ok(());
         }
@@ -493,15 +413,12 @@ fn distinct_scope_ok(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let fl = u64_p(qi[1]);
     let fromlist = qi[7].cast_const();
     let flen = list_len(fromlist.cast());
-    let joined =
-        (fl & 8) != 0 || flen > 1 || (flen == 1 && node_kind(list_first(fromlist.cast())) == 13);
+    let joined = (fl & 8) != 0 || flen > 1 || (flen == 1 && node_kind(list_first(fromlist.cast())) == 13);
     let bad = 2048 | 1024 | 8192 | 32 | 128 | 16 | 4096 | 256 | 1;
     if u64_p(qi[0]) != CMD_SELECT || (fl & 64) == 0 || (fl & bad) != 0 || !joined {
         return Ok(false);
     }
-    if planner::pg_try(|| unsafe {
-        sift_pg_base::pg::server::contain_volatile_functions(qi[3].cast())
-    })? {
+    if planner::pg_try(|| unsafe { sift_pg_base::pg::server::contain_volatile_functions(qi[3].cast()) })? {
         return Ok(false);
     }
     let rtable = qi[2].cast_const();
@@ -514,10 +431,7 @@ fn distinct_scope_ok(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
-    n: *mut c_void,
-    ctx: *mut c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(n: *mut c_void, ctx: *mut c_void) -> bool {
     unsafe {
         if n.is_null() || starts_with_const(n.cast_const().cast()) != 0 {
             return false;
@@ -563,8 +477,7 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
                 if ri[0] == RTE_SUBQUERY && (ri[2] & 8) == 0 {
                     let saved = w.in_sublink;
                     w.in_sublink = 0;
-                    let _ =
-                        sift_rs_plan_distinct_walker_node(crate::pg::node_ptr(ri[6]).cast(), ctx);
+                    let _ = sift_rs_plan_distinct_walker_node(crate::pg::node_ptr(ri[6]).cast(), ctx);
                     w.in_sublink = saved;
                 }
             }
@@ -583,10 +496,7 @@ pub unsafe extern "C" fn sift_agg_distinct_semi_scope(q: *mut c_void) -> bool {
     if qi[0] != CMD_SELECT {
         return false;
     }
-    let mut w = DistinctScopeWalk {
-        found: false,
-        in_sublink: 0,
-    };
+    let mut w = DistinctScopeWalk { found: false, in_sublink: 0 };
     let _ = unsafe { sift_rs_plan_distinct_walker_node(q, (&raw mut w).cast()) };
     w.found
 }

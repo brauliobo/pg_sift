@@ -1,5 +1,8 @@
 pub(crate) use crate::abi::consts::{SIFT_API_COL, SIFT_API_TABLE};
 use crate::abi::consts::{SIFT_API_PROJ, SIFT_API_SCOPE};
+pub use crate::abi::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE};
+pub(crate) use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
+pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 use crate::f2::manifest::fsm_quarantine::sift_rs_fsm_shrink_block;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::manifest::fsm::check::{
@@ -18,19 +21,19 @@ use core::ptr;
 use sift_abi::handles::PartRow;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::inspect::{
-    CSecDirEntry, compute_space_f2_blocks, extract_quarantine_info, preagg_section_bytes,
-    summarize_free_classes, tally_l0_backlog,
+    CSecDirEntry, compute_space_f2_blocks, extract_quarantine_info, preagg_section_bytes, summarize_free_classes,
+    tally_l0_backlog,
+};
+pub use sift_f2_manifest::manifest_rt_inspect_records::CSiftF2Free;
+pub(crate) use sift_f2_manifest::manifest_rt_inspect_records::{
+    DUE_COL_DELTA_FOLD, DUE_DEAD_REWRITE, DUE_L0_COMPACT, DUE_MERGE, DUE_NONE, DUE_PEND_DEL, DUE_PEND_DEL_SHORT,
+    DUE_SCOPE_REFRESH, DUE_SLAB_FLUSH, DUE_SPLIT, DUE_TAIL_SHRINK, SIFT_PARTENTRY_SPLITTING,
 };
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
-pub use sift_f2_manifest::manifest_rt_inspect_records::{CSiftF2Free};
-pub(crate) use sift_f2_manifest::manifest_rt_inspect_records::{DUE_COL_DELTA_FOLD, DUE_DEAD_REWRITE, DUE_L0_COMPACT, DUE_MERGE, DUE_NONE, DUE_PEND_DEL, DUE_PEND_DEL_SHORT, DUE_SCOPE_REFRESH, DUE_SLAB_FLUSH, DUE_SPLIT, DUE_TAIL_SHRINK, SIFT_PARTENTRY_SPLITTING};
-pub(crate) use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
-pub use crate::abi::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE};
-pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 const INSPECT_MAX_BLOCK: u64 = sift_pg_base::abi::consts::MAX_BLOCK_NUMBER as u64;
-pub use sift_pg_table::types::CSiftF2Counts;
 pub use sift_pg_base::abi::engine::CMetaPeek as CSiftMetaPeek;
+pub use sift_pg_table::types::CSiftF2Counts;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CInspectRelation {
@@ -119,11 +122,10 @@ pub(crate) use crate::manifest::core_f2_wrap_f2i::{
     sift_f2i_pg_derived_parts_try, sift_f2i_pg_derived_space_try, sift_f2i_pg_emit_buffer_try,
     sift_f2i_pg_emit_part_try, sift_f2i_pg_fill_status_row_try, sift_f2i_pg_fold_due_try,
     sift_f2i_pg_horizon_guard_try, sift_f2i_pg_horizon_unguard, sift_f2i_pg_l0_crowded_try,
-    sift_f2i_pg_maintain_acl_and_lock_try, sift_f2i_pg_maintain_run_try,
-    sift_f2i_pg_maintain_unlock, sift_f2i_pg_part_dirty_remote_try,
-    sift_f2i_pg_part_open_inspect_try, sift_f2i_pg_pdel_idx_build_try, sift_f2i_pg_pdel_idx_free,
-    sift_f2i_pg_pend_del_pages_try, sift_f2i_pg_pend_read_live_try, sift_f2i_pg_scope_inspect_try,
-    sift_f2i_pg_set_busy, sift_f2i_pg_shm_mf_invalidate, sift_f2i_pg_slab_rows_try,
+    sift_f2i_pg_maintain_acl_and_lock_try, sift_f2i_pg_maintain_run_try, sift_f2i_pg_maintain_unlock,
+    sift_f2i_pg_part_dirty_remote_try, sift_f2i_pg_part_open_inspect_try, sift_f2i_pg_pdel_idx_build_try,
+    sift_f2i_pg_pdel_idx_free, sift_f2i_pg_pend_del_pages_try, sift_f2i_pg_pend_read_live_try,
+    sift_f2i_pg_scope_inspect_try, sift_f2i_pg_set_busy, sift_f2i_pg_shm_mf_invalidate, sift_f2i_pg_slab_rows_try,
     sift_f2i_pg_space_extras, sift_f2i_pg_visit_cb_try,
 };
 pub use sift_pg_table::types::SiftF2PartitionFn;
@@ -145,8 +147,7 @@ impl Drop for InspectHorizonGuard {
 pub(crate) fn inspect_free_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftF2Free, SiftError> {
     let mut st = CSiftFsmStats::default();
     unsafe { sift_rs_fsm_stats_fast(rel, &mut st) }?;
-    let (reusable_blocks, reusable_extents, largest) =
-        summarize_free_classes(&st.class_blocks, &st.class_extents);
+    let (reusable_blocks, reusable_extents, largest) = summarize_free_classes(&st.class_blocks, &st.class_extents);
     Ok(CSiftF2Free {
         reusable_blocks,
         reusable_extents,
@@ -177,11 +178,7 @@ where
     unsafe {
         let mut count = CSiftF2Counts::default();
         let _hg = InspectHorizonGuard::enter(rel)?;
-        let scratch = if read_lists {
-            Some(ScratchMcxtGuard::aside(c"sift inspect partition")?)
-        } else {
-            None
-        };
+        let scratch = if read_lists { Some(ScratchMcxtGuard::aside(c"sift inspect partition")?) } else { None };
         let read = StructReadGuard::begin(rel)?;
         let walk = open_walk_from_read(rel, read.as_ref())?;
         struct WalkDrop(*mut SiftPartitionEntry);
@@ -228,9 +225,7 @@ pub unsafe fn sift_f2_inspect_partitions(
             let Some(cb) = visit else {
                 return Ok(true);
             };
-            unsafe {
-                sift_f2i_pg_visit_cb_try(cb, rel, e, tail, parts.as_ptr(), parts.len() as i32, arg)
-            }
+            unsafe { sift_f2i_pg_visit_cb_try(cb, rel, e, tail, parts.as_ptr(), parts.len() as i32, arg) }
         })
     })
 }
@@ -259,9 +254,7 @@ pub unsafe extern "C" fn sift_f2_quarantine_info(
             let Some(m) = sift_f2i_pg_col_meta_read_now_try(index)? else {
                 return Ok(false);
             };
-            let Some((code, msg)) =
-                extract_quarantine_info(m.state_flags, m.maint_errcode, &m.maint_errmsg)
-            else {
+            let Some((code, msg)) = extract_quarantine_info(m.state_flags, m.maint_errcode, &m.maint_errmsg) else {
                 return Ok(false);
             };
             sift_pg_base::guard::write_opt(sqlerrcode, code);
@@ -288,11 +281,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
         pg_call_res(rel, || {
             let sp = &mut *s;
             let derived = rel_info.am >= SIFT_API_PROJ && rel_info.am <= SIFT_API_SCOPE;
-            let _hg = if derived {
-                Some(InspectHorizonGuard::enter(rel)?)
-            } else {
-                None
-            };
+            let _hg = if derived { Some(InspectHorizonGuard::enter(rel)?) } else { None };
             let meta = col_meta_read(rel)?;
             let st = inspect_free_inner(rel)?;
             let rel_blks = sp.relation_blocks as u32;
@@ -301,20 +290,13 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
             sp.largest_free_extent = st.largest_extent as i64;
             sp.struct_pending_blocks = st.struct_pending_blocks as i64;
             let mut tail_blks = 0u64;
-            sift_rs_fsm_tail_blocks_and_slab(
-                rel,
-                meta.high_water,
-                rel_blks,
-                ptr::null_mut(),
-                &mut tail_blks,
-            )?;
+            sift_rs_fsm_tail_blocks_and_slab(rel, meta.high_water, rel_blks, ptr::null_mut(), &mut tail_blks)?;
             sp.tail_blocks = tail_blks as i64;
             let eff_hw = sift_rs_fsm_effective_high_water(rel, meta.high_water, rel_blks)?;
             sp.high_water = i64::from(eff_hw);
             let mut cow_dead = 0u64;
             if derived {
-                let (nparts, cd) =
-                    sift_f2i_pg_derived_space_try(rel, &meta, rel_info.am == SIFT_API_SCOPE)?;
+                let (nparts, cd) = sift_f2i_pg_derived_space_try(rel, &meta, rel_info.am == SIFT_API_SCOPE)?;
                 sp.parts = nparts;
                 cow_dead = cd;
             } else {

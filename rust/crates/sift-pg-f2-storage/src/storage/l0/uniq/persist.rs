@@ -1,9 +1,9 @@
 use crate::f2::storage::common::scope_free;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
-    CRelFileLocator, CUniqPartId, sift_fmix64, sift_fold64, sift_r3_uniq_cache_room,
-    sift_r3_uniq_dsm_try, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
-    sift_r3_uniq_lwlock_rel, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, uniq_bloom_bytes,
+    CRelFileLocator, CUniqPartId, sift_fmix64, sift_fold64, sift_r3_uniq_cache_room, sift_r3_uniq_dsm_try,
+    sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init, sift_r3_uniq_lwlock_rel, sift_r3_uniq_tranche_new,
+    sift_r3_uniq_tranche_reg, uniq_bloom_bytes,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -47,8 +47,7 @@ fn uniq_shard_of(loc: &CRelFileLocator, id: &CUniqPartId) -> usize {
 unsafe extern "C" fn uniq_pool_init(ptr_raw: *mut c_void) {
     let u = ptr_raw.cast::<UniqBloomPool>();
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(u.cast::<u8>(), core::mem::size_of::<UniqBloomPool>())
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut(u.cast::<u8>(), core::mem::size_of::<UniqBloomPool>()).fill(0);
         let tr = sift_r3_uniq_tranche_new(c"SiftUniqBloom".as_ptr());
         (*u).tranche = tr;
         (*u).clock.store(0, Ordering::Relaxed);
@@ -119,11 +118,7 @@ pub(crate) fn uniq_persist_load_impl(
         sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
         for s in &sh.slots {
             if slot_matches(s, loc, id) && uniq_bloom_bytes(s.nblocks) == bytes {
-                sift_pg_base::guard::copy_opt(
-                    s.words.as_ptr().cast::<u8>(),
-                    copy.cast::<u8>(),
-                    bytes,
-                );
+                sift_pg_base::guard::copy_opt(s.words.as_ptr().cast::<u8>(), copy.cast::<u8>(), bytes);
                 let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
                 s.tick.store(t, Ordering::Relaxed);
                 u.hits.fetch_add(1, Ordering::Relaxed);
@@ -182,11 +177,7 @@ pub(crate) unsafe fn sift_uniq_persist_store(
             s.ntags = ntags;
             let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
             s.tick.store(t, Ordering::Relaxed);
-            sift_pg_base::guard::copy_opt(
-                bloom.cast::<u8>(),
-                s.words.as_mut_ptr().cast::<u8>(),
-                bytes,
-            );
+            sift_pg_base::guard::copy_opt(bloom.cast::<u8>(), s.words.as_mut_ptr().cast::<u8>(), bytes);
             u.stores.fetch_add(1, Ordering::Relaxed);
         }
         sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());

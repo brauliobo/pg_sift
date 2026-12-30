@@ -38,11 +38,7 @@ pub const fn is_outer_fixed_type(t: u32) -> bool {
 pub(crate) fn spine_key_hash(vals: &[i64], valid: u32) -> u64 {
     let mut h = mix64(u64::from(valid));
     for (s, &v) in vals.iter().enumerate() {
-        let word = if ((valid >> s) & 1) != 0 {
-            v as u64
-        } else {
-            SIFT_FIB64
-        };
+        let word = if ((valid >> s) & 1) != 0 { v as u64 } else { SIFT_FIB64 };
         h = fold64(h, word);
     }
     fmix64(h)
@@ -198,16 +194,15 @@ pub struct DictResolveTodoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
 /// Resolves `codes_out[0..m]`, optional `e0_valid`, and unique unseen `todo` dict codes (`dict_emit.c`).
 /// Returns `(ntodo, elem0_all_valid)`.
 pub fn dict_resolve_todo(
-    DictResolveTodoArgs {
-        eidx,
-        codes,
-        valid0,
-        dict_n,
-        codes_out,
-        e0_valid,
-        seen,
-        todo,
-    }: DictResolveTodoArgs<'_, '_, '_, '_, '_, '_, '_>,
+    DictResolveTodoArgs { eidx, codes, valid0, dict_n, codes_out, e0_valid, seen, todo }: DictResolveTodoArgs<
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+    >,
 ) -> (usize, bool) {
     let m = eidx.len();
     let mut e0v = e0_valid;
@@ -218,9 +213,7 @@ pub fn dict_resolve_todo(
     let mut ntodo = 0usize;
     for i in 0..m {
         let e = eidx[i];
-        let code = if e != u32::MAX
-            && valid0.is_none_or(|v| ((v[(e as usize) >> 6] >> ((e as usize) & 63)) & 1) != 0)
-        {
+        let code = if e != u32::MAX && valid0.is_none_or(|v| ((v[(e as usize) >> 6] >> ((e as usize) & 63)) & 1) != 0) {
             codes[e as usize]
         } else {
             dict_n
@@ -289,8 +282,7 @@ pub fn gather_dict_fixed(
         let dst_off = i * width;
         if ok {
             let src_off = cu * width;
-            dst_data[dst_off..(dst_off + width)]
-                .copy_from_slice(&dict_data[src_off..(src_off + width)]);
+            dst_data[dst_off..(dst_off + width)].copy_from_slice(&dict_data[src_off..(src_off + width)]);
             dst_valid[i >> 6] |= 1u64 << (i & 63);
         } else {
             dst_data[dst_off..(dst_off + width)].fill(0);

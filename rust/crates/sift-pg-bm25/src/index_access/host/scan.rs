@@ -61,10 +61,7 @@ pub(crate) unsafe fn bm25a_cscan_rescan_leaf(
     pg_handles: *mut crate::index_access::scan_exec::CScanHead,
     node: *mut sift_abi::PgNode,
 ) {
-    let a = requests::Rescan {
-        scan: pg_handles.cast(),
-        state: node.cast(),
-    };
+    let a = requests::Rescan { scan: pg_handles.cast(), state: node.cast() };
     unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
@@ -73,9 +70,7 @@ pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
     max_score: f32,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `pg_handles` is the head of a live `CScanPg`; `bm25a_csc_fill_slot` runs inside `guarded_call`.
-    crate::index_access::guarded_call(|| unsafe {
-        bm25a_csc_fill_slot(pg_handles.cast(), score, max_score).cast()
-    })
+    crate::index_access::guarded_call(|| unsafe { bm25a_csc_fill_slot(pg_handles.cast(), score, max_score).cast() })
 }
 pub(crate) unsafe fn bm25a_cscan_count_slot_try(
     pg_handles: *mut crate::index_access::scan_exec::CScanHead,
@@ -97,26 +92,14 @@ pub(crate) unsafe fn bm25a_cscan_count_slot_try(
     }?;
     Ok(a.slot.cast())
 }
-pub(crate) unsafe fn bm25a_cscan_count_tuples(
-    pg_handles: *mut crate::index_access::scan_exec::CScanHead,
-    n: i64,
-) {
-    let a = requests::CountTuples {
-        count: n,
-        scan: pg_handles.cast(),
-    };
+pub(crate) unsafe fn bm25a_cscan_count_tuples(pg_handles: *mut crate::index_access::scan_exec::CScanHead, n: i64) {
+    let a = requests::CountTuples { count: n, scan: pg_handles.cast() };
     unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_cscan_epq_fetch_try(
     pg_handles: *mut crate::index_access::scan_exec::CScanHead,
 ) -> Result<bool, SiftError> {
-    let a = unsafe {
-        requests::FetchEpq {
-            scan: pg_handles.cast(),
-            ..Default::default()
-        }
-        .invoke()
-    }?;
+    let a = unsafe { requests::FetchEpq { scan: pg_handles.cast(), ..Default::default() }.invoke() }?;
     Ok(a.found)
 }
 pub(crate) unsafe fn bm25a_cscan_attr_append(
@@ -174,26 +157,9 @@ pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
             a.relation = rel.cast();
         })
     }?;
-    Ok((
-        a.total_cost,
-        a.tuples,
-        a.rows,
-        a.operator_cost,
-        f64::from_bits(a.tuple_cost_bits),
-    ))
+    Ok((a.total_cost, a.tuples, a.rows, a.operator_cost, f64::from_bits(a.tuple_cost_bits)))
 }
-pub(crate) unsafe fn bm25a_fb_publish_finish_try(
-    rel: *mut HostRel,
-    startup: f64,
-    total: f64,
-) -> Result<(), SiftError> {
-    unsafe {
-        requests::PublishPath {
-            startup,
-            total,
-            relation: rel.cast(),
-        }
-        .invoke()
-    }?;
+pub(crate) unsafe fn bm25a_fb_publish_finish_try(rel: *mut HostRel, startup: f64, total: f64) -> Result<(), SiftError> {
+    unsafe { requests::PublishPath { startup, total, relation: rel.cast() }.invoke() }?;
     Ok(())
 }

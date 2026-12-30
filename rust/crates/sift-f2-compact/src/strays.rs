@@ -9,13 +9,12 @@ use sift_f2_wire::tags::SIFT_PART_FLAG_UNFROZEN;
 use sift_host::SiftError;
 
 use crate::plan::{
-    CompactGroup, CompactMode, CompactPartView, add_group_ex, fit_budget, fit_smallest,
-    fit_smallest_generic, parts_overlap,
+    CompactGroup, CompactMode, CompactPartView, add_group_ex, fit_budget, fit_smallest, fit_smallest_generic,
+    parts_overlap,
 };
 use crate::tiered::{
-    DEFAULT_DEAD_REWRITE_PCT, SIFT_COMPACT_L2_BG_SHARE, SIFT_COMPACT_L2_DEAD_BYTES,
-    SIFT_COMPACT_L2_SHARE, SIFT_COMPACT_STRAY_BYTES, SIFT_MAX_PART_LEVEL, l0_due, l1_due,
-    part_plannable,
+    DEFAULT_DEAD_REWRITE_PCT, SIFT_COMPACT_L2_BG_SHARE, SIFT_COMPACT_L2_DEAD_BYTES, SIFT_COMPACT_L2_SHARE,
+    SIFT_COMPACT_STRAY_BYTES, SIFT_MAX_PART_LEVEL, l0_due, l1_due, part_plannable,
 };
 
 /// Diagnostic phase checkpoints visited during compaction planning.
@@ -102,11 +101,7 @@ pub(crate) struct Endpoint {
     pub is_host: bool,
 }
 
-fn smaller_host_generic<P: CompactPartView>(
-    parts: &[P],
-    a: Option<usize>,
-    b: Option<usize>,
-) -> Option<usize> {
+fn smaller_host_generic<P: CompactPartView>(parts: &[P], a: Option<usize>, b: Option<usize>) -> Option<usize> {
     match (a, b) {
         (None, x) | (x, None) => x,
         (Some(ai), Some(bi)) => {
@@ -122,11 +117,7 @@ fn smaller_host_generic<P: CompactPartView>(
 }
 
 /// Fenwick-tree sweep matching non-host stray parts against smallest enclosing host parts.
-pub(crate) fn match_hosts_sweep<P: CompactPartView>(
-    parts: &[P],
-    v: &mut [Endpoint],
-    best: &mut [Option<usize>],
-) {
+pub(crate) fn match_hosts_sweep<P: CompactPartView>(parts: &[P], v: &mut [Endpoint], best: &mut [Option<usize>]) {
     sift_host::sort::sort_by(&mut v[..], &mut |x, y| {
         parts[x.part_idx]
             .is_cold()
@@ -135,19 +126,15 @@ pub(crate) fn match_hosts_sweep<P: CompactPartView>(
             .then_with(|| parts[y.part_idx].key_hi().cmp(parts[x.part_idx].key_hi()))
             .then_with(|| y.is_host.cmp(&x.is_host))
     });
-    for group in v.chunk_by_mut(|a, b| {
-        a.epoch == b.epoch && parts[a.part_idx].is_cold() == parts[b.part_idx].is_cold()
-    }) {
+    for group in v.chunk_by_mut(|a, b| a.epoch == b.epoch && parts[a.part_idx].is_cold() == parts[b.part_idx].is_cold())
+    {
         for (i, item) in group.iter_mut().enumerate() {
             item.rank = i + 1;
         }
         let span = group.len();
         let mut tree: Vec<Option<usize>> = vec![None; span];
         sift_host::sort::sort_by(group, &mut |x, y| {
-            parts[x.part_idx]
-                .key_lo()
-                .cmp(parts[y.part_idx].key_lo())
-                .then_with(|| y.is_host.cmp(&x.is_host))
+            parts[x.part_idx].key_lo().cmp(parts[y.part_idx].key_lo()).then_with(|| y.is_host.cmp(&x.is_host))
         });
         for item in group.iter() {
             let idx = item.part_idx;
@@ -275,17 +262,8 @@ pub(crate) fn strays_of(
             {
                 continue;
             }
-            let ep = if pass == 0 {
-                pe.map_or(0, |p| p[i].ep)
-            } else {
-                0
-            };
-            v.push(Endpoint {
-                part_idx: i,
-                epoch: ep,
-                rank: 0,
-                is_host,
-            });
+            let ep = if pass == 0 { pe.map_or(0, |p| p[i].ep) } else { 0 };
+            v.push(Endpoint { part_idx: i, epoch: ep, rank: 0, is_host });
         }
         hooks.on_phase(PlanPhase::MatchHosts);
         crate::strays::match_hosts_sweep(parts, &mut v, &mut best);
@@ -322,8 +300,7 @@ fn has_key_range(d: &SiftPartDesc) -> bool {
 #[inline]
 pub(crate) fn l2_dead_bytes_due(part: &SiftPartDesc) -> bool {
     part.ndead > 0
-        && (part.nbytes as f64) * (part.ndead as f64)
-            >= (SIFT_COMPACT_L2_DEAD_BYTES as f64) * (part.nrows as f64)
+        && (part.nbytes as f64) * (part.ndead as f64) >= (SIFT_COMPACT_L2_DEAD_BYTES as f64) * (part.nrows as f64)
 }
 
 fn component_end(parts: &[SiftPartDesc], idxs: &[usize], start: usize) -> usize {
@@ -343,16 +320,11 @@ fn component_end(parts: &[SiftPartDesc], idxs: &[usize], start: usize) -> usize 
 
 fn should_reorder_sorted(parts: &[SiftPartDesc], starts: &[usize]) -> bool {
     let mut ends: Vec<usize> = starts.to_vec();
-    sift_host::sort::sort_by(&mut ends[..], &mut |&a, &b| {
-        parts[a].key_hi.cmp(&parts[b].key_hi)
-    });
+    sift_host::sort::sort_by(&mut ends[..], &mut |&a, &b| parts[a].key_hi.cmp(&parts[b].key_hi));
     let mut expired = 0usize;
     let mut depth = 0u64;
     for (i, &si) in starts.iter().enumerate() {
-        expired += ends[expired..i]
-            .iter()
-            .take_while(|&&e| parts[e].key_hi < parts[si].key_lo)
-            .count();
+        expired += ends[expired..i].iter().take_while(|&&e| parts[e].key_hi < parts[si].key_lo).count();
         depth += (i + 1 - expired) as u64;
     }
     depth >= (starts.len() as u64) * 4
@@ -440,9 +412,7 @@ pub(crate) fn plan_overlap(
     if idxs.len() < 16 {
         return Ok(false);
     }
-    sift_host::sort::sort_by(&mut idxs[..], &mut |&a, &b| {
-        parts[a].key_lo.cmp(&parts[b].key_lo)
-    });
+    sift_host::sort::sort_by(&mut idxs[..], &mut |&a, &b| parts[a].key_lo.cmp(&parts[b].key_lo));
     let mut i = 0usize;
     while i != idxs.len() {
         let end = component_end(parts, &idxs, i);
@@ -453,11 +423,7 @@ pub(crate) fn plan_overlap(
                 {
                     continue;
                 }
-                let limit = if j == i {
-                    end
-                } else {
-                    component_end(parts, &idxs[..end], j)
-                };
+                let limit = if j == i { end } else { component_end(parts, &idxs[..end], j) };
                 let mut cnt = fit_budget(parts, &idxs[j..limit], budget, 1);
                 if cold && mode != CompactMode::Foreground && hooks.has_ranges() {
                     let mut k = 1usize;
@@ -525,11 +491,7 @@ pub(crate) fn attach_l2_overlaps(
     let mut have_trange = false;
     let mut tmin = i64::MAX;
     let mut tmax = i64::MIN;
-    let share = if mode == CompactMode::Foreground {
-        SIFT_COMPACT_L2_SHARE
-    } else {
-        SIFT_COMPACT_L2_BG_SHARE
-    };
+    let share = if mode == CompactMode::Foreground { SIFT_COMPACT_L2_SHARE } else { SIFT_COMPACT_L2_BG_SHARE };
     for &i in at.iter() {
         keyed &= part_keyed(&parts[i]);
         if sift_f2_manifest::part_has_time(&parts[i], 0) {
@@ -538,9 +500,7 @@ pub(crate) fn attach_l2_overlaps(
             tmax = tmax.max(parts[i].time_max[0]);
         }
     }
-    sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| {
-        parts[a].key_lo.cmp(&parts[b].key_lo)
-    });
+    sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| parts[a].key_lo.cmp(&parts[b].key_lo));
     let zero_ref = &[0u8; 40];
     let mut ends = vec![zero_ref; n];
     index_ends(parts, at, &mut ends, 0, n);
@@ -573,9 +533,7 @@ pub(crate) fn attach_l2_overlaps(
     }
 
     at.extend(overlaps);
-    sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| {
-        parts[a].key_lo.cmp(&parts[b].key_lo)
-    });
+    sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| parts[a].key_lo.cmp(&parts[b].key_lo));
     let mut kept = Vec::new();
     let mut rewrite_kept = false;
     let mut i = 0usize;
@@ -603,24 +561,12 @@ pub(crate) fn attach_l2_overlaps(
             for &k in slice.iter() {
                 taken[k] = true;
             }
-            emit_fitted_group(
-                out,
-                parts,
-                taken,
-                slice,
-                budget,
-                false,
-                all,
-                strays.as_deref_mut(),
-                hooks,
-            );
+            emit_fitted_group(out, parts, taken, slice, budget, false, all, strays.as_deref_mut(), hooks);
         }
         i = end;
     }
 
-    if let Some((grp, is_multi)) =
-        resolve_kept_l1(parts, &mut kept, taken, budget, rewrite_kept, rewrite)
-    {
+    if let Some((grp, is_multi)) = resolve_kept_l1(parts, &mut kept, taken, budget, rewrite_kept, rewrite) {
         let gi = add_group_ex(out, parts, &grp, false, true, strays, hooks);
         if is_multi {
             out[gi].drain_l1 = all;

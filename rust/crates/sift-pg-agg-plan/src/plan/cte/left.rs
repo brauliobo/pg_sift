@@ -1,15 +1,14 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::{
-    run_series_nonempty_direct, run_target_series_nonempty_direct,
-    run_target_series_nonempty_ex_rs, run_values_query_quiet_direct,
+    run_series_nonempty_direct, run_target_series_nonempty_direct, run_target_series_nonempty_ex_rs,
+    run_values_query_quiet_direct,
 };
 use crate::plan::cte::fold::folded_query_cached_rs;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
-    FD_Q_HAS_SRFS, FD_Q_JOINTREE, FD_Q_SETOPS, FD_RTR_RTI, NK_PARAM, NK_QUERY, NK_RTR, NK_SUBLINK,
-    NK_SUBPLAN, NK_VAR, fd_get, fd_ptr, node_tags, p_bms_add, p_bms_empty, p_bms_free,
-    p_bms_member, p_list_free, p_u64s_to_list,
+    FD_Q_HAS_SRFS, FD_Q_JOINTREE, FD_Q_SETOPS, FD_RTR_RTI, NK_PARAM, NK_QUERY, NK_RTR, NK_SUBLINK, NK_SUBPLAN, NK_VAR,
+    fd_get, fd_ptr, node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_list_free, p_u64s_to_list,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
 use crate::plan::host::client::read;
@@ -24,9 +23,8 @@ use sift_plan_ir::cte::body_driver::{ColReachParams, run_col_reaches_rel};
 use sift_plan_ir::cte::props_driver::run_series_nonempty_ex;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_vec::cte_plan::left_engine::{
-    run_grouped_barrier, run_grouped_setop, run_lat_fn_after_body, run_lat_join_after_uncond,
-    run_lat_subq_after_body, run_left_nonempty_walk, run_projection_source, run_quals_ec_safe,
-    run_rte_subquery,
+    run_grouped_barrier, run_grouped_setop, run_lat_fn_after_body, run_lat_join_after_uncond, run_lat_subq_after_body,
+    run_left_nonempty_walk, run_projection_source, run_quals_ec_safe, run_rte_subquery,
 };
 use sift_vec::cte_plan::pg::PgAstHost;
 
@@ -71,9 +69,7 @@ impl PgAstHost for LeftHost<'_> {
         match op {
             100 => {
                 if c != 0 {
-                    out[0] = u64::from(run_target_series_nonempty_ex_rs(
-                        a, in_u64, b as u8, in_i32,
-                    )?);
+                    out[0] = u64::from(run_target_series_nonempty_ex_rs(a, in_u64, b as u8, in_i32)?);
                 } else {
                     let oq = p_u64s_to_list(in_u64)?;
                     let mut tr = ptr::null_mut::<PgNode>();
@@ -81,13 +77,8 @@ impl PgAstHost for LeftHost<'_> {
                         tr = p_bms_add(tr, x)?;
                     }
                     let mut host = PgCteHost;
-                    let ok = run_series_nonempty_ex(
-                        &mut host,
-                        PgPtr::new(a_ptr),
-                        PgPtr::new(oq),
-                        b as u8,
-                        PgPtr::new(tr),
-                    )?;
+                    let ok =
+                        run_series_nonempty_ex(&mut host, PgPtr::new(a_ptr), PgPtr::new(oq), b as u8, PgPtr::new(tr))?;
                     p_bms_free(tr);
                     p_list_free(oq);
                     out[0] = u64::from(ok);
@@ -96,8 +87,7 @@ impl PgAstHost for LeftHost<'_> {
             103 => {
                 let mut host = PgCteHost;
                 let ok = run_series_nonempty_direct(&mut host, a_ptr, in_u64)?
-                    || (run_target_series_nonempty_direct(a, in_u64)?
-                        && run_values_query_quiet_direct(a, in_u64)?)
+                    || (run_target_series_nonempty_direct(a, in_u64)? && run_values_query_quiet_direct(a, in_u64)?)
                     || (b == 0 && fd_get(a_ptr, FD_Q_HAS_SRFS) != 0);
                 out[0] = u64::from(ok);
             }
@@ -113,56 +103,51 @@ impl PgAstHost for LeftHost<'_> {
                     let mut has_uncond = false;
                     let mut bad = false;
                     let mut host = PgCteHost;
-                    walk_expr(
-                        crate::plan::host::client::fd_ptr(a_ptr, fields::FD_FUNCEXPR_ARGS),
-                        true,
-                        &mut |n| {
-                            if bad {
-                                return Ok(WalkCtrl::Stop);
-                            }
-                            let (_, k, _) = node_tags(n);
-                            if k == NK_VAR {
-                                if read::var_levelsup(n) as i32 != c {
-                                    bad = true;
-                                    return Ok(WalkCtrl::Stop);
-                                }
-                                let vno = read::var_no(n) as u32;
-                                if p_bms_member(cx.uncond_reach_rtis, vno as i32) {
-                                    let params = ColReachParams {
-                                        parents_top_first: PgPtr::new(cx.parents_top_first),
-                                        owner: PgPtr::new(cx.owner),
-                                        body: PgPtr::new(cx.body),
-                                        name: cx.name_str.clone(),
-                                        safe_queries: PgPtr::new(cx.safe_queries),
-                                        reader_varno: vno,
-                                        fn_rte: PgPtr::new(b_ptr),
-                                        depth: c,
-                                        where_raises: cx.where_raises,
-                                        require_body: true,
-                                    };
-                                    if run_col_reaches_rel(
-                                        &mut host,
-                                        PgPtr::new(cx.lat_q),
-                                        PgPtr::new(cx.stack_list),
-                                        vno,
-                                        read::var_attno(n) as i16,
-                                        &params,
-                                        0,
-                                    )? {
-                                        has_uncond = true;
-                                    }
-                                }
-                                return Ok(WalkCtrl::Skip);
-                            }
-                            if matches!(k, NK_QUERY | NK_PARAM | NK_SUBLINK | NK_SUBPLAN) {
+                    walk_expr(crate::plan::host::client::fd_ptr(a_ptr, fields::FD_FUNCEXPR_ARGS), true, &mut |n| {
+                        if bad {
+                            return Ok(WalkCtrl::Stop);
+                        }
+                        let (_, k, _) = node_tags(n);
+                        if k == NK_VAR {
+                            if read::var_levelsup(n) as i32 != c {
                                 bad = true;
                                 return Ok(WalkCtrl::Stop);
                             }
-                            Ok(WalkCtrl::Recurse)
-                        },
-                    )?;
-                    *cx.is_jsonb_srf.borrow_mut() =
-                        is_jsonb_srf_oid_rs(read::func_id(a_ptr) as u32)?;
+                            let vno = read::var_no(n) as u32;
+                            if p_bms_member(cx.uncond_reach_rtis, vno as i32) {
+                                let params = ColReachParams {
+                                    parents_top_first: PgPtr::new(cx.parents_top_first),
+                                    owner: PgPtr::new(cx.owner),
+                                    body: PgPtr::new(cx.body),
+                                    name: cx.name_str.clone(),
+                                    safe_queries: PgPtr::new(cx.safe_queries),
+                                    reader_varno: vno,
+                                    fn_rte: PgPtr::new(b_ptr),
+                                    depth: c,
+                                    where_raises: cx.where_raises,
+                                    require_body: true,
+                                };
+                                if run_col_reaches_rel(
+                                    &mut host,
+                                    PgPtr::new(cx.lat_q),
+                                    PgPtr::new(cx.stack_list),
+                                    vno,
+                                    read::var_attno(n) as i16,
+                                    &params,
+                                    0,
+                                )? {
+                                    has_uncond = true;
+                                }
+                            }
+                            return Ok(WalkCtrl::Skip);
+                        }
+                        if matches!(k, NK_QUERY | NK_PARAM | NK_SUBLINK | NK_SUBPLAN) {
+                            bad = true;
+                            return Ok(WalkCtrl::Stop);
+                        }
+                        Ok(WalkCtrl::Recurse)
+                    })?;
+                    *cx.is_jsonb_srf.borrow_mut() = is_jsonb_srf_oid_rs(read::func_id(a_ptr) as u32)?;
                     out[0] = u64::from(!bad && has_uncond);
                 }
             }
@@ -182,17 +167,11 @@ pub fn run_rte_subquery_rs(
     run_rte_subquery(&mut host, u64_p(q), stack, rti, inline_only)
 }
 
-pub fn run_right_grouped_barrier_rs(
-    q: *mut PgNode,
-    stack: &[u64],
-    node: *mut PgNode,
-) -> Result<bool, SiftError> {
+pub fn run_right_grouped_barrier_rs(q: *mut PgNode, stack: &[u64], node: *mut PgNode) -> Result<bool, SiftError> {
     if node.is_null() || node_tags(node).1 != NK_RTR {
         return Ok(false);
     }
-    let Some((sub, sub_stack)) =
-        run_rte_subquery_rs(q, stack, fd_get(node, FD_RTR_RTI) as i32, true)?
-    else {
+    let Some((sub, sub_stack)) = run_rte_subquery_rs(q, stack, fd_get(node, FD_RTR_RTI) as i32, true)? else {
         return Ok(false);
     };
     let mut host = LeftHost { cx: None };
@@ -203,21 +182,12 @@ pub fn run_right_grouped_barrier_rs(
     run_grouped_barrier(&mut host, sub, &sub_stack, 0)
 }
 
-pub fn run_projection_source_rs(
-    q: u64,
-    stack: &[u64],
-    rti: u32,
-    cross: bool,
-) -> Result<bool, SiftError> {
+pub fn run_projection_source_rs(q: u64, stack: &[u64], rti: u32, cross: bool) -> Result<bool, SiftError> {
     let mut host = LeftHost { cx: None };
     run_projection_source(&mut host, q, stack, rti as i32, cross)
 }
 
-pub fn run_left_column_nonconstant_rs(
-    q: u64,
-    stack: &[u64],
-    var: *mut PgNode,
-) -> Result<bool, SiftError> {
+pub fn run_left_column_nonconstant_rs(q: u64, stack: &[u64], var: *mut PgNode) -> Result<bool, SiftError> {
     let leaf_rtr = checks::range_ref(read::var_no(var))?;
     let tracked = [read::var_attno(var) as i32];
     let mut host = LeftHost { cx: None };
@@ -236,12 +206,7 @@ pub fn run_quals_ec_safe_seen_rs(
 impl LeftLatCx {
     pub(super) fn function_after_body(self, rte: *mut PgNode) -> Result<(bool, bool), SiftError> {
         let mut host = LeftHost { cx: Some(&self) };
-        let ok = run_lat_fn_after_body(
-            &mut host,
-            u64_p(self.lat_q),
-            u64_p(rte),
-            !p_bms_empty(self.uncond_reach_rtis),
-        )?;
+        let ok = run_lat_fn_after_body(&mut host, u64_p(self.lat_q), u64_p(rte), !p_bms_empty(self.uncond_reach_rtis))?;
         Ok((ok, self.is_jsonb_srf.into_inner()))
     }
 

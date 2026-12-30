@@ -124,11 +124,7 @@ pub fn scope_shape_why_rs(
                 }
                 let lbuf = legs_ptr.cast::<u64>();
                 for k in 0..nl {
-                    legs.push((
-                        *lbuf.add(k * 3) as u32,
-                        *lbuf.add(k * 3 + 1) as u32,
-                        *lbuf.add(k * 3 + 2) as i16,
-                    ));
+                    legs.push((*lbuf.add(k * 3) as u32, *lbuf.add(k * 3 + 1) as u32, *lbuf.add(k * 3 + 2) as i16));
                 }
             }
         }
@@ -139,9 +135,7 @@ pub fn scope_shape_why_rs(
                 return None;
             }
             let oid = rti.relid as u32;
-            legs.iter()
-                .copied()
-                .find(|&(lr, vr, _)| oid == lr || oid == vr)
+            legs.iter().copied().find(|&(lr, vr, _)| oid == lr || oid == vr)
         };
         let mut scoped: Vec<i32> = Vec::new();
         let mut all_rels: Vec<i32> = Vec::new();
@@ -164,10 +158,7 @@ pub fn scope_shape_why_rs(
         if scoped.is_empty() {
             return Ok(ptr::null());
         }
-        let key_table_why = |leg: (u32, u32, i16),
-                             s: i32,
-                             k: i32|
-         -> Result<*const c_char, SiftError> {
+        let key_table_why = |leg: (u32, u32, i16), s: i32, k: i32| -> Result<*const c_char, SiftError> {
             let rta = query::planner_rt(root, k as u64);
             let rti = query::rte_info(rta.cast());
             if rti.kind != RTE_RELATION {
@@ -198,12 +189,8 @@ pub fn scope_shape_why_rs(
                     return Ok(sift_rs_f6_scope_shape_reason(5));
                 }
             }
-            let ke = backend::win_scope::scope_summary::join_equivalence(
-                root.cast(),
-                leg.2 as i64,
-                s as i64,
-                k as i64,
-            )?;
+            let ke =
+                backend::win_scope::scope_summary::join_equivalence(root.cast(), leg.2 as i64, s as i64, k as i64)?;
             if !ke.is_null() {
                 let expr = super::cstr_opt(ke.cast()).unwrap_or("");
                 return Ok(pg_pstrdup(&format!(
@@ -212,11 +199,7 @@ pub fn scope_shape_why_rs(
             }
             Ok(ptr::null())
         };
-        let keys_why = |leg: (u32, u32, i16),
-                        s: i32,
-                        others: &[i32],
-                        semi: bool|
-         -> Result<*const c_char, SiftError> {
+        let keys_why = |leg: (u32, u32, i16), s: i32, others: &[i32], semi: bool| -> Result<*const c_char, SiftError> {
             if others.len() > 1 {
                 return Ok(sift_rs_f6_scope_shape_reason(if semi { 1 } else { 6 }));
             }
@@ -231,9 +214,7 @@ pub fn scope_shape_why_rs(
             if sji_kind != JOIN_SEMI {
                 continue;
             }
-            let rhs: Vec<i32> = super::bms_iter(sji_rel.cast())
-                .filter(|&b| bms_is_member(b, all_base))
-                .collect();
+            let rhs: Vec<i32> = super::bms_iter(sji_rel.cast()).filter(|&b| bms_is_member(b, all_base)).collect();
             if rhs.len() < 2 || !rhs.iter().any(|x| scoped.contains(x)) {
                 continue;
             }
@@ -241,11 +222,7 @@ pub fn scope_shape_why_rs(
                 return Ok(sift_rs_f6_scope_shape_reason(0));
             }
             let rhs_scoped: Vec<i32> = rhs.iter().copied().filter(|x| scoped.contains(x)).collect();
-            let rhs_other: Vec<i32> = rhs
-                .iter()
-                .copied()
-                .filter(|x| !scoped.contains(x))
-                .collect();
+            let rhs_other: Vec<i32> = rhs.iter().copied().filter(|x| !scoped.contains(x)).collect();
             if rhs_scoped.len() == 1
                 && let Some(leg) = leg_of(rhs_scoped[0])
             {
@@ -263,10 +240,7 @@ pub fn scope_shape_why_rs(
         let Some(leg) = leg_of(s) else {
             return Ok(ptr::null());
         };
-        let others: Vec<i32> = all_rels
-            .into_iter()
-            .filter(|x| *x != s && !facts.contains(x))
-            .collect();
+        let others: Vec<i32> = all_rels.into_iter().filter(|x| *x != s && !facts.contains(x)).collect();
         let w = keys_why(leg, s, &others, false)?;
         if !w.is_null() {
             return Ok(w);
@@ -281,10 +255,7 @@ pub fn scope_shape_why_rs(
         Ok(ptr::null())
     }
 }
-pub fn marker_take_rs(
-    p: *mut sift_abi::PgNode,
-    ri: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn marker_take_rs(p: *mut sift_abi::PgNode, ri: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
     let (has_marker, is_top) = backend::win_scope::scope_summary::marker_flags(cl)?;

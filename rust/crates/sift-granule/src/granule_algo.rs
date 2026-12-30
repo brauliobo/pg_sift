@@ -21,9 +21,7 @@ pub fn invert_bits(bits: &mut [u64], n: u32) {
 pub fn bitmap_rank_set(live: Option<&[u64]>, rank: usize) -> bool {
     match live {
         None => true,
-        Some(words) => words
-            .get(rank >> 6)
-            .is_some_and(|&w| ((w >> (rank & 63)) & 1) != 0),
+        Some(words) => words.get(rank >> 6).is_some_and(|&w| ((w >> (rank & 63)) & 1) != 0),
     }
 }
 
@@ -80,13 +78,7 @@ pub fn dict_set_code_range(bits: &mut [u64], from: u32, to: u32) {
 
 /// Marks every dictionary code matching any string in `needles` inside `bits`,
 /// using binary search for small needle sets and sort-merge for larger sets.
-pub fn dict_set_equal_codes(
-    bits: &mut [u64],
-    needles: &[&[u8]],
-    bytes: &[u8],
-    off: &[u32],
-    n: u32,
-) {
+pub fn dict_set_equal_codes(bits: &mut [u64], needles: &[&[u8]], bytes: &[u8], off: &[u32], n: u32) {
     let m = needles.len();
     if m <= 8 || (m as u64) * 16 < n as u64 {
         for &needle in needles {
@@ -199,20 +191,12 @@ pub fn array_layout_from_dense_vals(
 pub fn str_total_bytes(slens: &[u32], isnull: Option<&[bool]>) -> u64 {
     match isnull {
         None => slens.iter().map(|&l| l as u64).sum(),
-        Some(nu) => slens
-            .iter()
-            .zip(nu.iter())
-            .filter_map(|(&l, &is_n)| (!is_n).then_some(l as u64))
-            .sum(),
+        Some(nu) => slens.iter().zip(nu.iter()).filter_map(|(&l, &is_n)| (!is_n).then_some(l as u64)).sum(),
     }
 }
 
 /// Counts non-null strings and returns `None` if any non-null string exceeds `max_len`.
-pub fn count_nonnull_under_limit(
-    slens: &[u32],
-    isnull: Option<&[bool]>,
-    max_len: u32,
-) -> Option<usize> {
+pub fn count_nonnull_under_limit(slens: &[u32], isnull: Option<&[bool]>, max_len: u32) -> Option<usize> {
     let mut nn = 0usize;
     for (i, &l) in slens.iter().enumerate() {
         if isnull.is_none_or(|nu| !nu[i]) {
@@ -226,12 +210,7 @@ pub fn count_nonnull_under_limit(
 }
 
 /// Maps dense non-null dictionary codes through sorted `rank` into per-row `row_codes`.
-pub fn assign_dict_row_codes(
-    isnull: Option<&[bool]>,
-    code: &[u32],
-    rank: &[u32],
-    row_codes: &mut [u32],
-) {
+pub fn assign_dict_row_codes(isnull: Option<&[bool]>, code: &[u32], rank: &[u32], row_codes: &mut [u32]) {
     let mut k = 0usize;
     for (i, dst) in row_codes.iter_mut().enumerate() {
         if isnull.is_some_and(|nu| nu[i]) {
@@ -296,11 +275,7 @@ pub fn array_layout_from_sparse_vals(
             validity_bytes[off + 6],
             validity_bytes[off + 7],
         ]);
-        let word = if count < 64 {
-            raw_word & ((1u64 << count) - 1)
-        } else {
-            raw_word
-        };
+        let word = if count < 64 { raw_word & ((1u64 << count) - 1) } else { raw_word };
         if let Some(ref mut dv) = doc_valid {
             dv[b] |= word;
         }
@@ -475,13 +450,7 @@ pub fn analyze_skip_int_col(
 
 /// Extracts unique 3-byte trigrams from `s` into `(tri_tab, tris, nt)`, returning
 /// `false` if saturation limit `saturate` is reached.
-pub fn collect_str_trigrams(
-    s: &[u8],
-    tri_tab: &mut [u32],
-    tris: &mut [u32],
-    nt: &mut usize,
-    saturate: usize,
-) -> bool {
+pub fn collect_str_trigrams(s: &[u8], tri_tab: &mut [u32], tris: &mut [u32], nt: &mut usize, saturate: usize) -> bool {
     if s.len() < 3 || tri_tab.is_empty() {
         return true;
     }

@@ -6,20 +6,15 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_f2_preagg::compact::{rollup_elidable, unpack_cell};
 use sift_f2_preagg::wire::{
-    PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
-    SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, Span,
+    PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
+    SIFT_PCUBE_ROLLUP_ELIDED, Span,
 };
 const WIRE_LEGACY_V2: u32 = 1;
 const WIRE_COMPACT: u32 = 3;
 const WIRE_SOA: u32 = 4;
 use core::cmp::Ordering;
-use sift_f2_preagg::rollup_elide::{
-    children_by_group, elide_rollup_cells, group_end, project_child, projected_cmp,
-};
-pub unsafe fn sift_preagg_rollup_elidable(
-    full: *const SiftPreaggCubeDesc,
-    cd: *const SiftPreaggCubeDesc,
-) -> bool {
+use sift_f2_preagg::rollup_elide::{children_by_group, elide_rollup_cells, group_end, project_child, projected_cmp};
+pub unsafe fn sift_preagg_rollup_elidable(full: *const SiftPreaggCubeDesc, cd: *const SiftPreaggCubeDesc) -> bool {
     unsafe {
         let (Some(f), Some(c)) = (full.as_ref(), cd.as_ref()) else {
             return false;
@@ -58,13 +53,9 @@ pub unsafe fn sift_preagg_rollup_elide(
     }: SiftPreaggRollupElideArgs<'_>,
 ) -> bool {
     unsafe {
-        let (Some(c), Some(fc_buf), Some(c_buf), Some(d_buf), Some(out_buf)) = (
-            cd.as_ref(),
-            fcells.as_ref(),
-            cells.as_ref(),
-            dist.as_ref(),
-            out.as_mut(),
-        ) else {
+        let (Some(c), Some(fc_buf), Some(c_buf), Some(d_buf), Some(out_buf)) =
+            (cd.as_ref(), fcells.as_ref(), cells.as_ref(), dist.as_ref(), out.as_mut())
+        else {
             return false;
         };
         if ffirst.is_null() || first.is_null() || out_first.is_null() {
@@ -78,16 +69,8 @@ pub unsafe fn sift_preagg_rollup_elide(
             sift_pg_base::guard::opt_slice(first, ng_u + 1),
             sift_pg_base::guard::opt_slice_mut(out_first, ng_u + 1),
         );
-        let (fc_bytes, c_bytes, dist_bytes) = (
-            part_buf_bytes(fc_buf),
-            part_buf_bytes(c_buf),
-            part_buf_bytes(d_buf),
-        );
-        *out_buf = SiftPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
+        let (fc_bytes, c_bytes, dist_bytes) = (part_buf_bytes(fc_buf), part_buf_bytes(c_buf), part_buf_bytes(d_buf));
+        *out_buf = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let Some(scratch) = elide_rollup_cells(
             csize,
             ndims,
@@ -123,33 +106,18 @@ pub unsafe fn sift_preagg_rollup_fill(
         };
         let csize = c.cell_size();
         let (ndims, nf, ns) = (usize::from(c.ndims), nfull as usize, nstored as usize);
-        let full_s = if nf == 0 || full.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(full, nf * csize)
-        };
-        let stored_s = if ns == 0 || stored.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(stored, ns * csize)
-        };
+        let full_s = if nf == 0 || full.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(full, nf * csize) };
+        let stored_s =
+            if ns == 0 || stored.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(stored, ns * csize) };
         let out_cap = (nf + ns) * csize;
         if out_cap > 0 && out.is_null() {
             return u32::MAX;
         }
-        let out_s = if out_cap == 0 {
-            &mut [][..]
-        } else {
-            sift_pg_base::guard::opt_slice_mut(out, out_cap)
-        };
+        let out_s = if out_cap == 0 { &mut [][..] } else { sift_pg_base::guard::opt_slice_mut(out, out_cap) };
         let idx = children_by_group(full_s, nf, csize, ndims);
         let (mut n, mut at, mut j) = (0usize, 0usize, 0usize);
         while at != nf || j != ns {
-            let end = if at < nf {
-                group_end(full_s, csize, ndims, &idx, at)
-            } else {
-                at
-            };
+            let end = if at < nf { group_end(full_s, csize, ndims, &idx, at) } else { at };
             let child = (at < nf).then(|| &full_s[idx[at] * csize..(idx[at] + 1) * csize]);
             let cmp = match child {
                 None => Ordering::Greater,
@@ -186,11 +154,7 @@ fn encode_measure_aos(m: &PreaggMeasure, out: &mut Vec<u8>) {
         out.extend_from_slice(&w.to_le_bytes());
     }
 }
-fn encode_aos_cell(
-    cd: &PreaggCubeDesc,
-    cell: &sift_f2_preagg::wire::PreaggCell,
-    out: &mut Vec<u8>,
-) {
+fn encode_aos_cell(cd: &PreaggCubeDesc, cell: &sift_f2_preagg::wire::PreaggCell, out: &mut Vec<u8>) {
     out.extend_from_slice(&cell.hdr.row_count.to_le_bytes());
     out.extend_from_slice(&cell.hdr.dim_null_mask.to_le_bytes());
     out.push(cell.hdr.flags);
@@ -251,11 +215,7 @@ fn sec_gran_unpack(
         let csize = cd.cell_size();
         let hdr_v2_size = 48usize;
         let hdr_size = core::mem::size_of::<SiftPreaggGroupHdr>();
-        let wsize = if layout == WIRE_LEGACY_V2 {
-            hdr_v2_size + (csize - hdr_size)
-        } else {
-            csize
-        };
+        let wsize = if layout == WIRE_LEGACY_V2 { hdr_v2_size + (csize - hdr_size) } else { csize };
         if pf0 > pf1 || cd.cells_off > sec.len() as u64 {
             return false;
         }
@@ -297,13 +257,7 @@ fn sec_gran_unpack(
         let wire_len = (pf1 - pf0) as usize;
         let wire = &sec[wire_start..wire_start + wire_len];
         if layout == WIRE_SOA {
-            return sift_preagg_soa_gran_unpack_into(
-                cd,
-                wire.as_ptr().cast(),
-                wire_len as u64,
-                cells,
-                ncells,
-            );
+            return sift_preagg_soa_gran_unpack_into(cd, wire.as_ptr().cast(), wire_len as u64, cells, ncells);
         }
         if wire_len == 0 {
             *ncells = 0;
@@ -342,16 +296,7 @@ pub struct SiftPreaggSecGranCellsArgs<'a0> {
     pub ncells_ref: &'a0 mut u32,
 }
 pub unsafe fn sift_preagg_sec_gran_cells(
-    SiftPreaggSecGranCellsArgs {
-        sec,
-        slen,
-        layout,
-        cubes,
-        k,
-        g,
-        cells,
-        ncells_ref,
-    }: SiftPreaggSecGranCellsArgs<'_>,
+    SiftPreaggSecGranCellsArgs { sec, slen, layout, cubes, k, g, cells, ncells_ref }: SiftPreaggSecGranCellsArgs<'_>,
 ) -> bool {
     unsafe {
         if sec.is_null() || cubes.is_null() || cells.is_null() || k < 0 {
@@ -371,11 +316,7 @@ pub unsafe fn sift_preagg_sec_gran_cells(
         if k == 0 || (cd.flags & SIFT_PCUBE_ROLLUP_ELIDED) == 0 || *ncells_ref == 0 {
             return true;
         }
-        let mut full = SiftPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
+        let mut full = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let mut nfull = 0u32;
         if !sec_gran_unpack(sec_s, layout, &cubes_s[0], g, &mut full, &mut nfull) {
             part_buf_free(&mut full);
@@ -385,14 +326,7 @@ pub unsafe fn sift_preagg_sec_gran_cells(
             let cap = ((nfull as usize) + (*ncells_ref as usize)) * csize;
             let mut filled = vec![0u8; cap];
             let stored_ptr = cells_buf.data.add(base as usize);
-            let n = sift_preagg_rollup_fill(
-                cd,
-                full.data,
-                nfull,
-                stored_ptr,
-                *ncells_ref,
-                filled.as_mut_ptr(),
-            );
+            let n = sift_preagg_rollup_fill(cd, full.data, nfull, stored_ptr, *ncells_ref, filled.as_mut_ptr());
             part_buf_free(&mut full);
             if n == u32::MAX {
                 return false;

@@ -2,9 +2,7 @@ use crate::f2::consts::{SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_
 use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeGranRefC, SiftScopeL2RootC};
 use crate::f2::cube::object::{sift_rs_f2a_scope_key_refs, sift_rs_f2a_scope_l2_find_ord};
 use crate::f2::cube::overlay::{sift_rs_f2a_scope_overlay_classify, sift_scope_edit_free};
-use crate::host::{
-    sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_new,
-};
+use crate::host::{sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_new};
 use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::dv_rt::sift_f2b_hook_slot_dirty_run;
 use crate::scope::store::ent_rt::sift_f2s_owns;
@@ -12,14 +10,13 @@ use crate::scope::store::list::cube::{
     CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
 };
 use crate::scope::store::list::cube_overlay_scan::{
-    GranScanCtx, SLC_OVERLAY_MAX_ROWS, configure_overlay_builder, extract_rowbuf_fact,
-    finish_overlay_builder, replacement_touches_list_cube,
+    GranScanCtx, SLC_OVERLAY_MAX_ROWS, configure_overlay_builder, extract_rowbuf_fact, finish_overlay_builder,
+    replacement_touches_list_cube,
 };
 use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_detect;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use crate::scope::store::slot_abi::{
-    CScopeRowSetFull, sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read, sift_pg_w5a_rowbuf_free,
-    sift_pg_w5a_rowbuf_new,
+    CScopeRowSetFull, sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new,
 };
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::slot_rt::sift_f2s_slot_of;
@@ -190,13 +187,8 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
         let parent_cx = sift_host_current_mcxt();
         let mut gcx = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        if sift_pg_mcxt_create(
-            parent_cx,
-            c"sift scope slc overlay".as_ptr(),
-            false,
-            &mut gcx,
-            &mut eb,
-        ) != SiftStatus::Ok
+        if sift_pg_mcxt_create(parent_cx, c"sift scope slc overlay".as_ptr(), false, &mut gcx, &mut eb)
+            != SiftStatus::Ok
         {
             return None;
         }
@@ -273,9 +265,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                 let ords = opt_slice(ords_ptr, nd as usize);
                 match ctx.scan_granule(s_ptr, g, Some(ords), false, None, |m, tb, es, ev| {
                     for &sk in keys {
-                        let is_added = added_by_key
-                            .get(&sk)
-                            .is_some_and(|v| v.binary_search(&m).is_ok());
+                        let is_added = added_by_key.get(&sk).is_some_and(|v| v.binary_search(&m).is_ok());
                         if !is_added && sift_f2s_owns(p_ptr, m, sk) {
                             sift_rs_slc_builder_add_fact(sub_lcb, 0, sk, m, tb, es, ev);
                             dirty_member_days.insert((sk, m, tb));
@@ -309,11 +299,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                 if !a.time_null.is_null() && *a.time_null.add(i) != 0 {
                     continue;
                 }
-                let tb = if is_day {
-                    scope_day_of(time_s[i])
-                } else {
-                    scope_month_of(time_s[i])
-                };
+                let tb = if is_day { scope_day_of(time_s[i]) } else { scope_month_of(time_s[i]) };
                 if ranged && (tb < t_lo || tb > t_hi) {
                     continue;
                 }
@@ -323,10 +309,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                 }
                 let src = src_s[i];
                 if (src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
-                    by_cslab
-                        .entry(src & !SIFT_F2S_SRC_CACHED_SLAB)
-                        .or_default()
-                        .push((i, m, tb));
+                    by_cslab.entry(src & !SIFT_F2S_SRC_CACHED_SLAB).or_default().push((i, m, tb));
                 } else if (src & SIFT_F2S_SRC_PART) == 0 {
                     ctx.rows_used += 1;
                     if ctx.rows_used > SLC_OVERLAY_MAX_ROWS || a.bufs.is_null() {
@@ -358,10 +341,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                         ok = false;
                         break;
                     }
-                    by_gran
-                        .entry((slot_idx, g))
-                        .or_default()
-                        .push(row_ord as u16);
+                    by_gran.entry((slot_idx, g)).or_default().push(row_ord as u16);
                 }
             }
             if ok && !by_cslab.is_empty() {
@@ -375,24 +355,15 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                     let step_ok = (|| -> bool {
                         let mut rb = ptr::null_mut();
-                        if sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb).is_err() || rb.is_null()
-                        {
+                        if sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb).is_err() || rb.is_null() {
                             return false;
                         }
                         let inner_ok = if sref.is_href {
                             if af.tid.is_null() {
                                 false
                             } else {
-                                let want_tids: Vec<u64> =
-                                    items.iter().map(|&(idx, _, _)| *af.tid.add(idx)).collect();
-                                if sift_pg_w5a_href_rows(
-                                    p.rel,
-                                    p.snap,
-                                    &want_tids,
-                                    want_tids.len() as u32,
-                                    rb,
-                                )
-                                .is_err()
+                                let want_tids: Vec<u64> = items.iter().map(|&(idx, _, _)| *af.tid.add(idx)).collect();
+                                if sift_pg_w5a_href_rows(p.rel, p.snap, &want_tids, want_tids.len() as u32, rb).is_err()
                                 {
                                     false
                                 } else {
@@ -400,22 +371,20 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                                     let rb_n = (*rb).n as usize;
                                     items.iter().all(|&(idx, m, tb)| {
                                         let want_t = *af.tid.add(idx);
-                                        (0..rb_n)
-                                            .position(|k| *rb_tid.add(k) == want_t)
-                                            .is_some_and(|pos| {
-                                                extract_and_add_rowbuf(
-                                                    p_ptr,
-                                                    add_lcb.cast(),
-                                                    keys,
-                                                    rb.cast(),
-                                                    pos,
-                                                    &grp,
-                                                    m,
-                                                    tb,
-                                                    &mut elem_strs,
-                                                    &mut elem_vals,
-                                                )
-                                            })
+                                        (0..rb_n).position(|k| *rb_tid.add(k) == want_t).is_some_and(|pos| {
+                                            extract_and_add_rowbuf(
+                                                p_ptr,
+                                                add_lcb.cast(),
+                                                keys,
+                                                rb.cast(),
+                                                pos,
+                                                &grp,
+                                                m,
+                                                tb,
+                                                &mut elem_strs,
+                                                &mut elem_vals,
+                                            )
+                                        })
                                     })
                                 }
                             }
@@ -488,16 +457,9 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                 if s_ptr.is_null() {
                     continue;
                 }
-                match ctx.scan_granule(
-                    s_ptr,
-                    g,
-                    None,
-                    false,
-                    Some(&all_removed_members),
-                    |m, tb, es, ev| {
-                        add_fact_from_key_map(sub_lcb.cast(), keys, &removed_by_key, m, tb, es, ev);
-                    },
-                ) {
+                match ctx.scan_granule(s_ptr, g, None, false, Some(&all_removed_members), |m, tb, es, ev| {
+                    add_fact_from_key_map(sub_lcb.cast(), keys, &removed_by_key, m, tb, es, ev);
+                }) {
                     Ok(true) => {}
                     _ => {
                         ok = false;
@@ -513,24 +475,9 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                 let s_ptr = p.s.add(si);
                 let ng_slot = (*s_ptr).ng;
                 for g in 0..ng_slot {
-                    match ctx.scan_granule(
-                        s_ptr,
-                        g,
-                        None,
-                        true,
-                        Some(&all_added_members),
-                        |m, tb, es, ev| {
-                            add_fact_from_key_map(
-                                add_lcb.cast(),
-                                keys,
-                                &added_by_key,
-                                m,
-                                tb,
-                                es,
-                                ev,
-                            );
-                        },
-                    ) {
+                    match ctx.scan_granule(s_ptr, g, None, true, Some(&all_added_members), |m, tb, es, ev| {
+                        add_fact_from_key_map(add_lcb.cast(), keys, &added_by_key, m, tb, es, ev);
+                    }) {
                         Ok(true) => {}
                         _ => {
                             ok = false;

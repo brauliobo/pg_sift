@@ -36,8 +36,7 @@ pub(super) const MAINT_HOST: MaintHost = MaintHost {
     sift_maint_clean_set: crate::sys::maint::sched::sift_maint_clean_set,
     sift_maint_step_lock: crate::sys::maint::step_drain::sift_maint_step_lock,
     sift_maint_rel_vacuum_begin: crate::sys::maint::step_drain::sift_maint_rel_vacuum_begin,
-    sift_maint_rel_vacuum_compacted:
-        crate::sys::maint::step_drain_ops::sift_maint_rel_vacuum_compacted,
+    sift_maint_rel_vacuum_compacted: crate::sys::maint::step_drain_ops::sift_maint_rel_vacuum_compacted,
     sift_maint_rel_vacuum_end: crate::sys::maint::step_drain::sift_maint_rel_vacuum_end,
     sift_vacuum_owes: crate::sys::maint::vacuum::sift_vacuum_owes,
     sift_vacuum_rewrite_budget: crate::sys::maint::vacuum::sift_vacuum_rewrite_budget,

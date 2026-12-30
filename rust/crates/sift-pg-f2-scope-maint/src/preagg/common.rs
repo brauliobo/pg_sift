@@ -1,27 +1,19 @@
 pub(crate) use crate::f2::consts::{
-    F2C_PV_ELIDE, F2C_PV_ELIDE_CHILDREN, F2C_PV_ELIDE_GRANULE, F2C_PV_ELIDE_GROUP_END,
-    F2C_PV_ELIDE_SAME_REFS, F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT,
-    F2C_PV_LDEP_MAP_HASH, F2C_PV_LDEP_RANGE_OVERLAP, F2C_PV_LDEP_SORT_UNIQUE,
-    F2C_PV_LDEP_V2_CONTAINS, F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_V2_POOLED_VAL,
-    F2C_PV_LDEP_V2_VALIDATE, F2C_PV_LDEP_VEC_PUSH, F2C_PV_SOA_BINS_PICK, F2C_PV_SOA_BINS_TRACK,
-    F2C_PV_SOA_PACK_BINS, F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD,
+    F2C_PV_ELIDE, F2C_PV_ELIDE_CHILDREN, F2C_PV_ELIDE_GRANULE, F2C_PV_ELIDE_GROUP_END, F2C_PV_ELIDE_SAME_REFS,
+    F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT, F2C_PV_LDEP_MAP_HASH, F2C_PV_LDEP_RANGE_OVERLAP,
+    F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS, F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_V2_POOLED_VAL,
+    F2C_PV_LDEP_V2_VALIDATE, F2C_PV_LDEP_VEC_PUSH, F2C_PV_SOA_BINS_PICK, F2C_PV_SOA_BINS_TRACK, F2C_PV_SOA_PACK_BINS,
+    F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD,
 };
 #[cfg(feature = "testing")]
-pub(crate) use crate::f2::consts::{
-    F2C_PV_SOA_GET_MEAS_HEAD, F2C_PV_SOA_UNPACK_BINS, F2C_PV_SOA_UNPACK_FACT,
-};
+pub(crate) use crate::f2::consts::{F2C_PV_SOA_GET_MEAS_HEAD, F2C_PV_SOA_UNPACK_BINS, F2C_PV_SOA_UNPACK_FACT};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub use sift_f2_preagg::maint_common_consts::*;
-pub(crate) fn host_err_from_buf(
-    st: sift_abi::SiftStatus,
-    eb: &sift_abi::SiftErrBuf,
-) -> sift_host::SiftError {
+pub(crate) fn host_err_from_buf(st: sift_abi::SiftStatus, eb: &sift_abi::SiftErrBuf) -> sift_host::SiftError {
     let n = (eb.msg_len as usize).min(eb.msg.len());
-    let msg = core::str::from_utf8(&eb.msg[..n])
-        .unwrap_or("host callback error")
-        .to_owned();
+    let msg = core::str::from_utf8(&eb.msg[..n]).unwrap_or("host callback error").to_owned();
     if st == sift_abi::SiftStatus::ErrCorruptIndex {
         sift_host::SiftError::corrupt_index(msg)
     } else {
@@ -38,10 +30,7 @@ pub(crate) fn try_host_status(
 }
 #[inline]
 pub(crate) unsafe fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {
-    unsafe {
-        sift_pg_f2_storage::storage::common::host_alloc_bytes(n.max(1) * size_of::<T>(), zeroed)
-            .cast::<T>()
-    }
+    unsafe { sift_pg_f2_storage::storage::common::host_alloc_bytes(n.max(1) * size_of::<T>(), zeroed).cast::<T>() }
 }
 #[inline]
 pub(crate) unsafe fn read_pod<T: Default>(src: *const u8) -> T {
@@ -50,11 +39,7 @@ pub(crate) unsafe fn read_pod<T: Default>(src: *const u8) -> T {
     out
 }
 #[inline]
-pub(crate) unsafe fn write_pod_and_tail<'a, H, T>(
-    buf: *mut u8,
-    hdr: &H,
-    count: usize,
-) -> &'a mut [T] {
+pub(crate) unsafe fn write_pod_and_tail<'a, H, T>(buf: *mut u8, hdr: &H, count: usize) -> &'a mut [T] {
     unsafe {
         sift_pg_base::guard::copy_opt(core::ptr::from_ref(hdr).cast::<u8>(), buf, size_of::<H>());
         {
@@ -105,9 +90,7 @@ pub fn f2c_phase_visit(which: c_int) {
 pub fn f2c_phase_visit(_which: c_int) {}
 #[inline]
 pub fn format_24_ext_write_allowed() -> bool {
-    unsafe {
-        sift_format_version >= 4 && sift_format_write_ceiling >= 4 && sift_format_24_compat >= 1
-    }
+    unsafe { sift_format_version >= 4 && sift_format_write_ceiling >= 4 && sift_format_24_compat >= 1 }
 }
 /// Converts between two identical-size `#[repr(C)]` mirrors of the same C struct without `transmute`.
 #[inline]
@@ -146,24 +129,18 @@ pub use crate::abi::externs::MemoryContextDelete;
 #[cfg(feature = "testing")]
 pub use crate::host::sift_part_read_granule;
 pub use crate::host::{
-    sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_granule_strs,
-    sift_part_dict_load,
+    sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_granule_strs, sift_part_dict_load,
 };
 pub use crate::pg::externs::{
-    MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset,
-    UnlockRelationOid, UnregisterSnapshot, bms_is_member, index_close, sift_crc32c,
-    sift_manifest_new_gen,
+    MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset, UnlockRelationOid,
+    UnregisterSnapshot, bms_is_member, index_close, sift_crc32c, sift_manifest_new_gen,
 };
 #[inline]
 pub unsafe fn sift_part_granule_dir(
     a0: *mut sift_abi::HostRel,
     a1: *const sift_pg_col::host::types::CSiftPart,
 ) -> *const sift_abi::ffi::CSiftGranuleDesc {
-    unsafe {
-        crate::host::sift_part_granule_dir(a0, a1)
-            .cast_const()
-            .cast()
-    }
+    unsafe { crate::host::sift_part_granule_dir(a0, a1).cast_const().cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
@@ -199,18 +176,7 @@ pub(crate) unsafe fn sift_bsort_begin_raw(
     cmp: unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> c_int,
     arg: *mut c_void,
 ) -> *mut c_void {
-    unsafe {
-        crate::host::sift_bsort_begin_raw(
-            cx.cast(),
-            budget as _,
-            limit,
-            dedup,
-            in_mem,
-            Some(cmp),
-            arg,
-        )
-        .cast()
-    }
+    unsafe { crate::host::sift_bsort_begin_raw(cx.cast(), budget as _, limit, dedup, in_mem, Some(cmp), arg).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_bsort_put_raw(
@@ -234,10 +200,7 @@ pub(crate) unsafe fn sift_bsort_next_raw(
     unsafe { crate::host::sift_bsort_next_raw(bs.cast(), data, len) }
 }
 #[inline]
-pub(crate) unsafe fn sift_plan_cache_get<T>(
-    rel: *mut sift_abi::HostRel,
-    cx: *mut sift_abi::HostMemCtx,
-) -> *const T {
+pub(crate) unsafe fn sift_plan_cache_get<T>(rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) -> *const T {
     unsafe { crate::host::sift_plan_cache_get(rel, cx).cast() }
 }
 #[inline]
@@ -249,9 +212,7 @@ pub unsafe fn sift_part_read_granule_into(
     a4: *const core::ffi::c_void,
     a5: *mut core::ffi::c_char,
 ) {
-    unsafe {
-        crate::host::sift_part_read_granule_into(a0, a1.cast(), a2, a3, a4.cast(), a5.cast())
-    };
+    unsafe { crate::host::sift_part_read_granule_into(a0, a1.cast(), a2, a3, a4.cast(), a5.cast()) };
 }
 pub use crate::abi::consts::ACCESS_SHARE_LOCK;
 pub use crate::abi::consts::NO_LOCK;
@@ -265,23 +226,19 @@ pub use crate::f2::consts::SIFT_MEM_MAX_BLOCK;
 #[cfg(feature = "testing")]
 pub use crate::f2::consts::SIFT_PAG_NBINS;
 pub use crate::f2::consts::{SIFT_AM_SCOPE, SIFT_CLNG_GRANULE_CONCAT};
+pub use crate::f2::consts::{SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_BUILDING};
 pub use crate::f2::consts::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_BUILDING,
+    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_LIST_BYPASS_ONLY,
 };
 pub use crate::f2::consts::{
-    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
-    SIFT_DERIVED_LIST_BYPASS_ONLY,
-};
-pub use crate::f2::consts::{
-    SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED,
-    SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_DICT_KIND_STR,
+    SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED, SIFT_DERIVED_SRC_PATCHED,
+    SIFT_DERIVED_UNSETTLED_DV, SIFT_DICT_KIND_STR,
 };
 pub use crate::f2::consts::{SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 pub use crate::f2::consts::{
-    SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
-    SIFT_PREAGG_GRANULE, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
-    SIFT_PREAGG_PART, SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SIFT_SEC_FLAG_BLOCKED,
-    SIFT_SEC_FLAG_COMPRESSED,
+    SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_GRANULE,
+    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_PART, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
+    SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
 };
 pub use sift_pg_f2_storage::host::SIFT_PREAGG_MAX_SKETCHES;
 #[derive(Copy, Clone, Debug, Default)]
@@ -313,11 +270,7 @@ pub const fn sift_derived_classify_leaf(inp: &CSiftDerivedLeafInput) -> u32 {
     if !inp.has_derived {
         return 3;
     }
-    if !inp.has_col_delta
-        && !inp.has_dv_delta
-        && !inp.has_rel_edit
-        && (!inp.has_prior_cd || inp.cd_matches)
-    {
+    if !inp.has_col_delta && !inp.has_dv_delta && !inp.has_rel_edit && (!inp.has_prior_cd || inp.cd_matches) {
         return crate::f2::consts::SIFT_COV_DIRECT;
     }
     if !inp.live_enabled || !inp.baseline_valid || !inp.delta_bounded {

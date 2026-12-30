@@ -2,8 +2,8 @@ use super::{CRelFileLocator, sift_fmix64, sift_fold64};
 pub use crate::abi::consts::{SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
 pub(crate) use crate::crt::host::runtime::{
     sift_r3_host_lwlock_acquire, sift_r3_host_lwlock_cond_acquire, sift_r3_host_lwlock_release,
-    sift_r3_host_part_append_slots, sift_r3_host_part_lock_acquire,
-    sift_r3_host_part_lock_mode_held, sift_r3_host_part_lock_release, sift_r3_host_part_stripes,
+    sift_r3_host_part_append_slots, sift_r3_host_part_lock_acquire, sift_r3_host_part_lock_mode_held,
+    sift_r3_host_part_lock_release, sift_r3_host_part_stripes,
 };
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -22,18 +22,11 @@ pub const fn part_shard_hash(loc: &CRelFileLocator, part_id: u64, shard: u32) ->
     let h = sift_fold64(h, ((loc.rel_number as u64) << 32) | (shard as u64));
     sift_fmix64(sift_fold64(h, part_id))
 }
-pub unsafe extern "C" fn sift_part_shard_stripe(
-    locator: *const CRelFileLocator,
-    part_id: u64,
-    shard: u32,
-) -> u32 {
+pub unsafe extern "C" fn sift_part_shard_stripe(locator: *const CRelFileLocator, part_id: u64, shard: u32) -> u32 {
     let loc = unsafe { &*locator };
     (part_shard_hash(loc, part_id, shard) as u32) & ((SIFT_PART_LOCK_STRIPES as u32) - 1)
 }
-pub unsafe extern "C" fn sift_part_lock_stripe(
-    locator: *const CRelFileLocator,
-    part_id: u32,
-) -> u32 {
+pub unsafe extern "C" fn sift_part_lock_stripe(locator: *const CRelFileLocator, part_id: u32) -> u32 {
     unsafe { sift_part_shard_stripe(locator, u64::from(part_id), 0) }
 }
 pub(crate) unsafe fn sift_rs_r3_part_lock_conditional(
@@ -44,16 +37,10 @@ pub(crate) unsafe fn sift_rs_r3_part_lock_conditional(
     unsafe {
         let base = sift_r3_host_part_stripes()?;
         let idx = sift_part_lock_stripe(locator, part_id) as usize;
-        Ok(sift_r3_host_lwlock_cond_acquire(
-            base.byte_add(idx * STRIPE_SIZE),
-            mode,
-        ))
+        Ok(sift_r3_host_lwlock_cond_acquire(base.byte_add(idx * STRIPE_SIZE), mode))
     }
 }
-pub(crate) unsafe fn sift_rs_r3_part_unlock(
-    locator: *const CRelFileLocator,
-    part_id: u32,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_r3_part_unlock(locator: *const CRelFileLocator, part_id: u32) -> Result<(), SiftError> {
     unsafe {
         let base = sift_r3_host_part_stripes()?;
         let idx = sift_part_lock_stripe(locator, part_id) as usize;
@@ -68,10 +55,8 @@ unsafe fn resolve_stripe_pair(
 ) -> Result<(*mut u8, usize, usize), SiftError> {
     unsafe {
         let base = sift_r3_host_part_stripes()?;
-        let (sa, sb) = (
-            sift_part_lock_stripe(locator, part_a) as usize,
-            sift_part_lock_stripe(locator, part_b) as usize,
-        );
+        let (sa, sb) =
+            (sift_part_lock_stripe(locator, part_a) as usize, sift_part_lock_stripe(locator, part_b) as usize);
         Ok((base, sa.min(sb), sa.max(sb)))
     }
 }
@@ -122,20 +107,10 @@ pub unsafe fn sift_rs_r3_part_lock_acquire(
 ) -> SiftStatus {
     unsafe { sift_r3_host_part_lock_acquire(rel, part_id, kind, mode, nowait, out_ok, &mut *err) }
 }
-pub unsafe extern "C" fn sift_part_lock_release(
-    rel: *mut HostRel,
-    part_id: u32,
-    kind: i32,
-    mode: i32,
-) {
+pub unsafe extern "C" fn sift_part_lock_release(rel: *mut HostRel, part_id: u32, kind: i32, mode: i32) {
     unsafe { sift_r3_host_part_lock_release(rel, part_id, kind, mode) };
 }
-pub unsafe extern "C" fn sift_part_lock_mode_held(
-    rel: *mut HostRel,
-    part_id: u32,
-    kind: i32,
-    mode: i32,
-) -> bool {
+pub unsafe extern "C" fn sift_part_lock_mode_held(rel: *mut HostRel, part_id: u32, kind: i32, mode: i32) -> bool {
     unsafe { sift_r3_host_part_lock_mode_held(rel, part_id, kind, mode) }
 }
 pub(crate) unsafe fn sift_rs_r3_part_append_counter(
@@ -145,14 +120,9 @@ pub(crate) unsafe fn sift_rs_r3_part_append_counter(
 ) -> Result<*mut AtomicU64, SiftError> {
     unsafe {
         let slots = sift_r3_host_part_append_slots()?;
-        let idx =
-            (part_shard_hash(&*locator, u64::from(part_id), 0) as usize) % SIFT_PART_APPEND_SLOTS;
+        let idx = (part_shard_hash(&*locator, u64::from(part_id), 0) as usize) % SIFT_PART_APPEND_SLOTS;
         let slot = slots.add(idx);
-        Ok(if cd {
-            &raw mut (*slot).cd_appends
-        } else {
-            &raw mut (*slot).appends
-        })
+        Ok(if cd { &raw mut (*slot).cd_appends } else { &raw mut (*slot).appends })
     }
 }
 pub(crate) unsafe fn sift_rs_r3_part_appends_read(

@@ -35,9 +35,7 @@ pub use sift_abi::hash::splitmix64;
 pub fn wbuf_open_tag(spc_oid: u32, db_oid: u32, rel_number: u32, seg_gen: u64) -> u64 {
     let k0 = (u64::from(spc_oid) << 32) | u64::from(db_oid);
     let k1 = u64::from(rel_number);
-    let h = splitmix64(k0 ^ 0x5742_5546)
-        ^ splitmix64(k1.wrapping_mul(0x9E37_79B1))
-        ^ splitmix64(seg_gen);
+    let h = splitmix64(k0 ^ 0x5742_5546) ^ splitmix64(k1.wrapping_mul(0x9E37_79B1)) ^ splitmix64(seg_gen);
     let even = h & !1u64;
     if even == 0 { 2 } else { even }
 }
@@ -51,12 +49,7 @@ pub fn init_open_slots<'a>(mut slot_at: impl FnMut(usize) -> &'a WbufOpenSlot) {
     }
 }
 
-pub fn wbuf_open_add_with<'a>(
-    tag: u64,
-    ndocs: u64,
-    sum_dl: u64,
-    slot_at: impl Fn(usize) -> &'a WbufOpenSlot,
-) {
+pub fn wbuf_open_add_with<'a>(tag: u64, ndocs: u64, sum_dl: u64, slot_at: impl Fn(usize) -> &'a WbufOpenSlot) {
     let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
     for i in 0..WBUF_OPEN_PROBES {
         let s = slot_at(base + i);
@@ -93,10 +86,7 @@ pub fn wbuf_open_add_with<'a>(
         }
         if let Some(i) = first_empty {
             let s = slot_at(base + i);
-            if s.tag
-                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-            {
+            if s.tag.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
                 s.ndocs.store(ndocs, Ordering::Relaxed);
                 s.sum_dl.store(sum_dl, Ordering::Relaxed);
                 fence(Ordering::Release);
@@ -113,11 +103,7 @@ pub fn wbuf_open_add_with<'a>(
             s.sum_dl.fetch_add(sum_dl, Ordering::Relaxed);
             return;
         }
-        if (cur & 1) == 0
-            && s.tag
-                .compare_exchange(cur, 1, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-        {
+        if (cur & 1) == 0 && s.tag.compare_exchange(cur, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
             s.ndocs.store(ndocs, Ordering::Relaxed);
             s.sum_dl.store(sum_dl, Ordering::Relaxed);
             fence(Ordering::Release);
@@ -132,16 +118,11 @@ pub fn wbuf_open_clear_with<'a>(tag: u64, slot_at: impl Fn(usize) -> &'a WbufOpe
     let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
     for i in 0..WBUF_OPEN_PROBES {
         let s = slot_at(base + i);
-        let _ = s
-            .tag
-            .compare_exchange(tag, 0, Ordering::AcqRel, Ordering::Relaxed);
+        let _ = s.tag.compare_exchange(tag, 0, Ordering::AcqRel, Ordering::Relaxed);
     }
 }
 
-pub fn wbuf_open_totals_with<'a>(
-    tag: u64,
-    slot_at: impl Fn(usize) -> &'a WbufOpenSlot,
-) -> Option<(u64, u64)> {
+pub fn wbuf_open_totals_with<'a>(tag: u64, slot_at: impl Fn(usize) -> &'a WbufOpenSlot) -> Option<(u64, u64)> {
     let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
     for attempt in 0..64 {
         let mut found = false;

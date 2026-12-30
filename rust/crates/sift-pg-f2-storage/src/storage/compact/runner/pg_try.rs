@@ -120,20 +120,9 @@ pub struct CCompactFoldCallbacks {
     >,
     pub folds_part: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     pub folds_granule: Option<unsafe extern "C" fn(*mut c_void, u64, u32) -> bool>,
-    pub apply: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            u64,
-            u32,
-            u32,
-            *mut c_void,
-            *mut *mut CExtent,
-            *mut c_int,
-        ),
-    >,
+    pub apply: Option<unsafe extern "C" fn(*mut c_void, u64, u32, u32, *mut c_void, *mut *mut CExtent, *mut c_int)>,
     pub row_tids: Option<unsafe extern "C" fn(*mut c_void, u64, u32, *mut u64, u32)>,
-    pub prepare:
-        Option<unsafe extern "C" fn(*mut c_void, u64, *const u8, *const CSiftPartDesc, c_int)>,
+    pub prepare: Option<unsafe extern "C" fn(*mut c_void, u64, *const u8, *const CSiftPartDesc, c_int)>,
     pub commit: Option<
         unsafe extern "C" fn(
             *mut c_void,
@@ -171,8 +160,7 @@ pub(crate) fn sift_f2c_compact_visit(tag: c_int) {
 }
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_holdoff_count, sift_f2c_interrupts_hold, sift_f2c_page_lock, sift_f2c_page_unlock,
-    sift_f2c_rowbuf_caps,
+    sift_f2c_holdoff_count, sift_f2c_interrupts_hold, sift_f2c_page_lock, sift_f2c_page_unlock, sift_f2c_rowbuf_caps,
 };
 use crate::storage::compact::runner::rust_deps::sift_part_tail_read;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_NONE};
@@ -246,11 +234,7 @@ pub(crate) unsafe fn part_zones_time_bounds(
                     *tmax.add(s) = (*tmax.add(s)).max(zmax);
                 }
             }
-            flags |= if s == 0 {
-                SIFT_PART_FLAG_HAS_TIME0
-            } else {
-                SIFT_PART_FLAG_HAS_TIME1
-            };
+            flags |= if s == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
         }
     }
     flags
@@ -319,11 +303,7 @@ pub unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRe
     unsafe { pg_result(rel, f) }
 }
 #[inline]
-pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
-    rel: *mut HostRel,
-    default: R,
-    f: F,
-) -> R {
+pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(rel: *mut HostRel, default: R, f: F) -> R {
     unsafe {
         pg_result_out(rel, default, |out| {
             *out = f()?;
@@ -361,11 +341,7 @@ pub(crate) struct PageLockGuard {
     blkno: u32,
 }
 impl PageLockGuard {
-    pub(crate) unsafe fn acquire(
-        rel: *mut HostRel,
-        blkno: u32,
-        nowait: bool,
-    ) -> Result<Option<Self>, SiftError> {
+    pub(crate) unsafe fn acquire(rel: *mut HostRel, blkno: u32, nowait: bool) -> Result<Option<Self>, SiftError> {
         let got = unsafe { pg_try(move || sift_f2c_page_lock(rel, blkno, nowait))? };
         Ok(got.then_some(Self { rel, blkno }))
     }
@@ -400,11 +376,7 @@ impl CommitLockGuard {
     pub(crate) unsafe fn acquire() -> Option<Self> {
         unsafe {
             let holdoff = sift_f2c_holdoff_count();
-            if sift_maint_par_commit_lock() {
-                Some(Self { holdoff })
-            } else {
-                None
-            }
+            if sift_maint_par_commit_lock() { Some(Self { holdoff }) } else { None }
         }
     }
 }

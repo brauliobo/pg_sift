@@ -78,9 +78,7 @@ pub(crate) fn part_is_packed(p: *const sift_pg_col::host::types::CSiftPart) -> b
     unsafe { &*p }.is_packed
 }
 #[inline]
-pub(crate) fn part_decoded_slot(
-    p: *const sift_pg_col::host::types::CSiftPart,
-) -> *mut *mut CSecDecoded {
+pub(crate) fn part_decoded_slot(p: *const sift_pg_col::host::types::CSiftPart) -> *mut *mut CSecDecoded {
     unsafe { (&raw mut (*p.cast_mut()).decoded).cast() }
 }
 #[inline]
@@ -92,12 +90,7 @@ pub(crate) unsafe fn sift_r3_part_crc32c(data: *const u8, len: usize) -> u32 {
     sift_simd::agg::crc32c(unsafe { opt_slice(data.cast::<u8>(), len) })
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_part_crc32c_pair(
-    a: *const c_void,
-    alen: usize,
-    b: *const c_void,
-    blen: usize,
-) -> u32 {
+pub(crate) unsafe fn sift_r3_part_crc32c_pair(a: *const c_void, alen: usize, b: *const c_void, blen: usize) -> u32 {
     unsafe {
         let mut crc = 0xFFFF_FFFFu32;
         if alen > 0 {
@@ -110,9 +103,8 @@ pub(crate) unsafe fn sift_r3_part_crc32c_pair(
     }
 }
 pub use crate::f2::storage::root::stor::{
-    sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
-    sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try,
-    sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,
+    sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try, sift_r3_part_read_single_req_try,
+    sift_r3_part_read_streamed_try, sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,
     sift_r3_wide_read_block_try,
 };
 sift_pg_base::ptr_field_accessors! { val;

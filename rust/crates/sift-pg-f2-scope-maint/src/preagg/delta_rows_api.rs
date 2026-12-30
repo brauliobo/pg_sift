@@ -1,6 +1,5 @@
 use crate::f2::preagg::pdl::preagg::{
-    sift_preagg_host_pending_mask_visit, sift_preagg_host_pending_rows,
-    sift_preagg_host_unseen_rows,
+    sift_preagg_host_pending_mask_visit, sift_preagg_host_pending_rows, sift_preagg_host_unseen_rows,
 };
 use sift_pg_base::guard::opt_slice;
 #[inline]
@@ -64,11 +63,7 @@ struct OfferRowInfo {
 unsafe fn offer_info(o: *const CF2GranOffer) -> OfferRowInfo {
     unsafe {
         let offer = &*o;
-        let gm = if offer.vis == SIFT_GVIS_HEAP {
-            offer.patch
-        } else {
-            ptr::null()
-        };
+        let gm = if offer.vis == SIFT_GVIS_HEAP { offer.patch } else { ptr::null() };
         OfferRowInfo {
             has_gd: !offer.gd.is_null(),
             has_px: !offer.px.is_null(),
@@ -76,11 +71,7 @@ unsafe fn offer_info(o: *const CF2GranOffer) -> OfferRowInfo {
             pend_hit: offer.pend_hit,
             gran_remaps: !gm.is_null() && ((*gm).attnum_bloom & SIFT_CD_ATT_TID_REMAP_BIT) != 0,
             is_per_row: offer.vis == SIFT_GVIS_PER_ROW,
-            nrows: if !offer.gd.is_null() {
-                (*offer.gd).nrows
-            } else {
-                0
-            },
+            nrows: if !offer.gd.is_null() { (*offer.gd).nrows } else { 0 },
         }
     }
 }
@@ -104,10 +95,7 @@ pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool
         if usize::from(n) > PREAGG_DEAD_MAX {
             return false;
         }
-        sift_preagg_mask_rows(
-            opt_slice(rows.as_ptr(), c_int::from(n).max(0) as usize),
-            dead,
-        );
+        sift_preagg_mask_rows(opt_slice(rows.as_ptr(), c_int::from(n).max(0) as usize), dead);
         true
     }
 }
@@ -121,12 +109,7 @@ pub unsafe fn sift_preagg_dead_rows(o: *const CF2GranOffer, dead: *mut u16) -> c
         let mut pend = [0u16; PREAGG_DEAD_MAX];
         let ndv = if info.has_dead {
             let offer = &*o.cast::<CF2GranOffer>();
-            sift_dv_visible_rows(
-                offer.dead.cast(),
-                offer.snap,
-                dv.as_mut_ptr(),
-                PREAGG_DEAD_MAX as u16,
-            )
+            sift_dv_visible_rows(offer.dead.cast(), offer.snap, dv.as_mut_ptr(), PREAGG_DEAD_MAX as u16)
         } else {
             0
         };
@@ -168,13 +151,6 @@ pub unsafe fn sift_preagg_excl_rows(o: *const c_void, excl: *mut u16) -> c_int {
         if nunseen < 0 {
             return -1;
         }
-        sift_preagg_merge_excluded(
-            dead.as_ptr(),
-            ndead,
-            unseen.as_ptr(),
-            nunseen,
-            u32::from(info.nrows),
-            excl,
-        )
+        sift_preagg_merge_excluded(dead.as_ptr(), ndead, unseen.as_ptr(), nunseen, u32::from(info.nrows), excl)
     }
 }

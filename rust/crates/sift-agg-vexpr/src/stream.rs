@@ -39,9 +39,7 @@ pub(crate) fn stream_key_type_ok(vec_type: u32) -> bool {
 
 #[inline]
 pub(crate) fn stream_value_type_ok(vec_type: u32, typid: u32) -> bool {
-    stream_key_type_ok(vec_type)
-        || vec_type == SVEC_NUM64
-        || (vec_type == SVEC_F64 && typid == OID_FLOAT8)
+    stream_key_type_ok(vec_type) || vec_type == SVEC_NUM64 || (vec_type == SVEC_F64 && typid == OID_FLOAT8)
 }
 
 /// Expected PostgreSQL result OID for a streaming aggregate over a column (`InvalidOid` = 0).
@@ -150,11 +148,7 @@ pub fn plan_stream_datum(
     match u32::try_from(kind) {
         Ok(SAGG_SUM) => {
             if is_f64 {
-                if v_fsum_overflow {
-                    StreamDatumPlan::OverflowFloat8
-                } else {
-                    StreamDatumPlan::Float8(v_fsum)
-                }
+                if v_fsum_overflow { StreamDatumPlan::OverflowFloat8 } else { StreamDatumPlan::Float8(v_fsum) }
             } else if restype == OID_NUMERIC {
                 StreamDatumPlan::NumericSum
             } else {
@@ -194,11 +188,7 @@ pub fn plan_stream_datum(
 }
 
 /// Fills `SiftBatchSel` mask from optional `src_mask` for `n` rows; returns `(n_active, all_active)`.
-pub fn fill_stream_batch_sel(
-    dst_mask: &mut [u64],
-    src_mask: Option<&[u64]>,
-    n: u16,
-) -> (u16, bool) {
+pub fn fill_stream_batch_sel(dst_mask: &mut [u64], src_mask: Option<&[u64]>, n: u16) -> (u16, bool) {
     for w in dst_mask.iter_mut() {
         *w = 0;
     }
@@ -294,22 +284,12 @@ pub struct StreamSpecState {
 }
 
 impl StreamSpecState {
-    pub fn add_key(
-        &mut self,
-        slot: i32,
-        vec_type: u32,
-        typid: u32,
-        bin: Option<(i64, i64)>,
-    ) -> bool {
+    pub fn add_key(&mut self, slot: i32, vec_type: u32, typid: u32, bin: Option<(i64, i64)>) -> bool {
         if slot < 0 || !stream_key_type_ok(vec_type) {
             return false;
         }
         if let Some((stride_us, origin)) = bin {
-            self.bins.push(StreamBinSpec {
-                key: self.key_slots.len() as i32,
-                stride_us,
-                origin,
-            });
+            self.bins.push(StreamBinSpec { key: self.key_slots.len() as i32, stride_us, origin });
         }
         self.key_slots.push(slot);
         self.key_typids.push(typid);
@@ -321,27 +301,14 @@ impl StreamSpecState {
         self.bins.iter().all(|b| b.key == last_key)
     }
 
-    pub(crate) fn intern_val(
-        &mut self,
-        slot: i32,
-        filter: i32,
-        typid: u32,
-        scale: i32,
-        is_f64: bool,
-    ) -> i32 {
+    pub(crate) fn intern_val(&mut self, slot: i32, filter: i32, typid: u32, scale: i32, is_f64: bool) -> i32 {
         for (i, v) in self.vals.iter().enumerate() {
             if v.slot == slot && v.filter == filter {
                 return i as i32;
             }
         }
         let idx = self.vals.len() as i32;
-        self.vals.push(StreamValSpec {
-            slot,
-            filter,
-            typid,
-            scale,
-            is_f64,
-        });
+        self.vals.push(StreamValSpec { slot, filter, typid, scale, is_f64 });
         idx
     }
 
@@ -349,16 +316,8 @@ impl StreamSpecState {
         if nargs != 0 || restype != OID_INT8 {
             return false;
         }
-        let val = if filter < 0 {
-            -1
-        } else {
-            self.intern_val(-1, filter, 0, 0, false)
-        };
-        self.aggs.push(StreamAggSpec {
-            kind: SAGG_COUNT_STAR as i32,
-            restype,
-            val,
-        });
+        let val = if filter < 0 { -1 } else { self.intern_val(-1, filter, 0, 0, false) };
+        self.aggs.push(StreamAggSpec { kind: SAGG_COUNT_STAR as i32, restype, val });
         true
     }
 
@@ -445,11 +404,7 @@ pub fn build_stream_spec<H: StreamHost>(h: &mut H) -> Result<bool, H::Err> {
         let Some(info) = h.spec_read_agg(j)? else {
             return Ok(false);
         };
-        let filter = if info.filter_ptr == 0 {
-            -1
-        } else {
-            h.spec_intern_filter(info.filter_ptr)?
-        };
+        let filter = if info.filter_ptr == 0 { -1 } else { h.spec_intern_filter(info.filter_ptr)? };
         let ok = if info.kind == SAGG_COUNT_STAR as i32 {
             state.add_agg_count_star(info.restype, info.nargs, filter)
         } else {

@@ -3,8 +3,8 @@
 //! for Format 2.5 scopes (`#![forbid(unsafe_code)]`).
 
 use sift_f2_cube::shape::{
-    scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first,
-    scope_month_of, scope_month_start, scope_year_end, scope_year_of, scope_year_start,
+    scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first, scope_month_of,
+    scope_month_start, scope_year_end, scope_year_of, scope_year_start,
 };
 
 /// Safe mirror of `SiftScopeSpan`.
@@ -17,12 +17,7 @@ pub struct SpanBounds {
 }
 
 impl SpanBounds {
-    pub const ALL: Self = Self {
-        lo: 0,
-        hi: 0,
-        all: true,
-        hi_open: false,
-    };
+    pub const ALL: Self = Self { lo: 0, hi: 0, all: true, hi_open: false };
 
     #[inline]
     pub const fn has(&self, time: i64, time_null: bool) -> bool {
@@ -96,11 +91,7 @@ pub fn build_key_run_index(pairs: &mut [(i64, u32)]) -> KeyRunIndex {
         key_run.push(run);
     }
     key_off.push(n as u32);
-    KeyRunIndex {
-        key_val,
-        key_off,
-        key_run,
-    }
+    KeyRunIndex { key_val, key_off, key_run }
 }
 
 /// Decomposed day bounds for a half-open timestamp range `[c_lo, c_hi)`.
@@ -120,25 +111,10 @@ impl RangeDayBounds {
     #[inline]
     pub const fn from_timestamps(c_lo: i64, c_hi: i64) -> Self {
         let d_lo = scope_day_of(c_lo);
-        let w_dlo = if c_lo == scope_day_start(d_lo) {
-            d_lo
-        } else {
-            d_lo + 1
-        };
+        let w_dlo = if c_lo == scope_day_start(d_lo) { d_lo } else { d_lo + 1 };
         let d_hi = scope_day_of(c_hi - 1);
-        let w_dhi = if c_hi >= scope_day_end(d_hi) {
-            d_hi
-        } else {
-            d_hi - 1
-        };
-        Self {
-            d_lo,
-            w_dlo,
-            d_hi,
-            w_dhi,
-            whole_lo: scope_day_start(w_dlo),
-            whole_hi: scope_day_end(w_dhi),
-        }
+        let w_dhi = if c_hi >= scope_day_end(d_hi) { d_hi } else { d_hi - 1 };
+        Self { d_lo, w_dlo, d_hi, w_dhi, whole_lo: scope_day_start(w_dlo), whole_hi: scope_day_end(w_dhi) }
     }
 
     /// True if both endpoints align cleanly to day boundaries.
@@ -203,10 +179,7 @@ pub fn decompose_range_periods(w_dlo: i32, w_dhi: i32, has_l2_year: bool) -> Vec
             if let Some(RangePeriodStep::DayBlock { hi_day, .. }) = steps.last_mut() {
                 *hi_day = sub_hi;
             } else {
-                steps.push(RangePeriodStep::DayBlock {
-                    lo_day: cur,
-                    hi_day: sub_hi,
-                });
+                steps.push(RangePeriodStep::DayBlock { lo_day: cur, hi_day: sub_hi });
             }
             cur = sub_hi + 1;
         }
@@ -220,21 +193,13 @@ pub fn decompose_range_periods(w_dlo: i32, w_dhi: i32, has_l2_year: bool) -> Vec
 pub fn distinct_candidate_month_range(w_dlo: i32, w_dhi: i32) -> (i32, i32) {
     let mo_lo = scope_month_of(scope_day_start(w_dlo));
     let mo_hi = scope_month_of(scope_day_start(w_dhi));
-    if i64::from(mo_hi) - i64::from(mo_lo) > 12 {
-        (i32::MIN, i32::MIN)
-    } else {
-        (mo_lo, mo_hi)
-    }
+    if i64::from(mo_hi) - i64::from(mo_lo) > 12 { (i32::MIN, i32::MIN) } else { (mo_lo, mo_hi) }
 }
 
 /// Computes the candidate month list for distinct-day queries (`[i32::MIN]` when > 12 months).
 pub fn distinct_candidate_months(w_dlo: i32, w_dhi: i32) -> Vec<i32> {
     let (mo_lo, mo_hi) = distinct_candidate_month_range(w_dlo, w_dhi);
-    if mo_lo == i32::MIN {
-        vec![i32::MIN]
-    } else {
-        (mo_lo..=mo_hi).collect()
-    }
+    if mo_lo == i32::MIN { vec![i32::MIN] } else { (mo_lo..=mo_hi).collect() }
 }
 
 /// Matches gone rows of granule `g` against sorted `prefix_sel` cache keys,

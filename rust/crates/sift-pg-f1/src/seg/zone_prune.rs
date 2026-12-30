@@ -1,13 +1,11 @@
 use crate::abi::bm::{
-    DICTS_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_KINDS,
-    SIFT_COL_MAX_COLS, SIFT_COLK_GROUP, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP,
-    SIFT_SEG_LSTATS, ZONES_MAGIC, ZoneArraysC,
+    DICTS_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_KINDS, SIFT_COL_MAX_COLS,
+    SIFT_COLK_GROUP, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEG_LSTATS, ZONES_MAGIC, ZoneArraysC,
 };
 use crate::common::{align8, align8_u64, host_out};
 use crate::core::unit_read::sift_cunit_parse_head;
 use crate::core::{
-    SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC,
-    SiftCUnitViewC, SiftCZoneC,
+    SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
 };
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
 use crate::seg::core::seg_read_impl;
@@ -15,13 +13,10 @@ use crate::seg::gorder::sub::{cseg_gorder_has_impl, seg_gord_leaf_impl};
 use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl, seg_set_leaf_impl};
 use crate::seg::{
     LST_ANY_INL, LST_ANY_OVF, LST_HAS_JNULL, LST_HAS_OVF, LST_HAS_RANGE, LST_HAS_SUM, LST_NOKINDS,
-    SIFT_COL_ZONE_SAMPLE, SIFT_CSET_HDR, SiftColLeafStatsC, SiftColSegmentC, head_cached,
-    payload_bytes, seg_corrupt, seg_sec_ref, sift_r3_cseg_unit_fill, sift_r3_cseg_unit_head,
-    sift_r3_cunit_chunk, sift_r3_seg_points_read,
+    SIFT_COL_ZONE_SAMPLE, SIFT_CSET_HDR, SiftColLeafStatsC, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt,
+    seg_sec_ref, sift_r3_cseg_unit_fill, sift_r3_cseg_unit_head, sift_r3_cunit_chunk, sift_r3_seg_points_read,
 };
-use crate::table::col::api::{
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef,
-};
+use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
@@ -52,13 +47,7 @@ pub fn sift_lst_nsample(nsb: u32) -> u32 {
 }
 pub unsafe fn sift_col_leaf_stats_init(acc: *mut SiftColLeafStatsC) {
     let a = unsafe { &mut *acc };
-    *a = SiftColLeafStatsC {
-        min: i64::MAX,
-        max: i64::MIN,
-        has_range: true,
-        has_sum: true,
-        ..Default::default()
-    };
+    *a = SiftColLeafStatsC { min: i64::MAX, max: i64::MIN, has_range: true, has_sum: true, ..Default::default() };
 }
 #[inline]
 fn kinds_exact_at(format: i32, def: &SiftColDef, nnull: u32, nvals: u32) -> bool {
@@ -242,10 +231,7 @@ unsafe fn zone_words(cx: *mut HostMemCtx, z: &mut ZoneArraysC, nsb: u32) {
         z.wbad = wbad;
     }
 }
-pub(crate) unsafe fn zone_arrays_impl(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-) -> Result<*const ZoneArraysC, SiftError> {
+pub(crate) unsafe fn zone_arrays_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<*const ZoneArraysC, SiftError> {
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
@@ -346,10 +332,7 @@ unsafe fn read_leaf_offset_table(
         let mut hdr = [0u32; 2];
         seg_read_impl(seg, sec_off, 8, hdr.as_mut_ptr().cast())?;
         if hdr[0] != magic || hdr[1] != (ncols as u32) {
-            return Err(seg_corrupt(format!(
-                "{label} section starts with 0x{:08x}, {} leaves.",
-                hdr[0], hdr[1]
-            )));
+            return Err(seg_corrupt(format!("{label} section starts with 0x{:08x}, {} leaves.", hdr[0], hdr[1])));
         }
         let mut tab = [0u64; SIFT_COL_MAX_COLS];
         (seg_read_impl(seg, sec_off + 8, ncols * 8, tab.as_mut_ptr().cast()))?;
@@ -403,10 +386,7 @@ unsafe fn sample_overflow(
         let s = &*seg;
         let ncols = (&*s.schema).ncols as usize;
         let zflags = opt_slice(z.flags, s.nsb as usize);
-        let flagged = zflags
-            .iter()
-            .filter(|&&f| (f & SIFT_COLZ_OVERFLOW) != 0)
-            .count() as u32;
+        let flagged = zflags.iter().filter(|&&f| (f & SIFT_COLZ_OVERFLOW) != 0).count() as u32;
         let stride = (flagged / OVF_STATS_UNITS).max(1);
         let mut k = 0u32;
         for (u_idx, &zf) in zflags.iter().enumerate() {
@@ -432,9 +412,7 @@ unsafe fn sample_overflow(
             let coff = opt_slice(v.chunk_off, ncols)[col as usize];
             host_result!(sift_r3_cseg_unit_fill(seg, u, coff, clen))?;
             let mut ch = SiftCChunkC::default();
-            let ok = host_out(false, |output, err| {
-                sift_r3_cunit_chunk(&v, col, &mut ch, output, err)
-            })?;
+            let ok = host_out(false, |output, err| sift_r3_cunit_chunk(&v, col, &mut ch, output, err))?;
             if !ok {
                 continue;
             }
@@ -474,9 +452,7 @@ pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, S
                     || h.ncols != ncols
                     || h.nsb != s.nsb
                     || h.nsample != sift_lst_nsample(s.nsb)
-                    || h.len
-                        < (size_of::<LstHeaderC>() as u64)
-                            + u64::from(h.ncols) * (size_of::<LstLeafC>() as u64)
+                    || h.len < (size_of::<LstHeaderC>() as u64) + u64::from(h.ncols) * (size_of::<LstLeafC>() as u64)
                     || at + h.len > size
                 {
                     return Err(seg_corrupt(format!(
@@ -503,10 +479,7 @@ pub(crate) unsafe fn lst_sample(blk: *const u8, col: usize) -> *const i64 {
     unsafe {
         let h = &*blk.cast::<LstHeaderC>();
         let off = lst_leaf_ref(blk, col).sample_off;
-        if off == 0
-            || !off.is_multiple_of(8)
-            || off + 2 * u64::from(h.nsample) * (size_of::<i64>() as u64) > h.len
-        {
+        if off == 0 || !off.is_multiple_of(8) || off + 2 * u64::from(h.nsample) * (size_of::<i64>() as u64) > h.len {
             return ptr::null();
         }
         blk.add(off as usize).cast::<i64>()
@@ -528,41 +501,19 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
             let sampled = sift_lst_sampled(def);
             if sampled != (have.sample_off != 0) || (have.sample_off != 0 && smp.is_null()) {
                 let kind = if have.sample_off != 0 { "a" } else { "no" };
-                return Err(seg_corrupt(format!(
-                    "The leaf statistics of leaf {c} have {kind} sample."
-                )));
+                return Err(seg_corrupt(format!("The leaf statistics of leaf {c} have {kind} sample.")));
             }
-            let mut buf = if smp.is_null() {
-                Vec::new()
-            } else {
-                vec![0i64; 2 * ns]
-            };
-            let lo = if buf.is_empty() {
-                ptr::null_mut()
-            } else {
-                buf.as_mut_ptr()
-            };
-            let hi = if buf.is_empty() {
-                ptr::null_mut()
-            } else {
-                lo.add(ns)
-            };
+            let mut buf = if smp.is_null() { Vec::new() } else { vec![0i64; 2 * ns] };
+            let lo = if buf.is_empty() { ptr::null_mut() } else { buf.as_mut_ptr() };
+            let hi = if buf.is_empty() { ptr::null_mut() } else { lo.add(ns) };
             let za = zone_arrays_impl(seg, c as i32)?;
             let mut want = LstLeafC::default();
-            sift_lst_leaf(
-                def,
-                i32::from(s.entry.format),
-                s.nsb,
-                &*za,
-                &mut want,
-                lo,
-                hi,
-            );
+            sift_lst_leaf(def, i32::from(s.entry.format), s.nsb, &*za, &mut want, lo, hi);
             want.sample_off = have.sample_off;
             let want_bytes: *const u8 = (&raw const want).cast();
             let have_bytes: *const u8 = (have as *const LstLeafC).cast();
-            let same_leaf = opt_slice(want_bytes, size_of::<LstLeafC>())
-                == opt_slice(have_bytes, size_of::<LstLeafC>());
+            let same_leaf =
+                opt_slice(want_bytes, size_of::<LstLeafC>()) == opt_slice(have_bytes, size_of::<LstLeafC>());
             let same_smp = buf.is_empty() || opt_slice(smp, 2 * ns) == buf.as_slice();
             if !same_leaf || !same_smp {
                 return Err(seg_corrupt(format!(
@@ -584,11 +535,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
         let ncols = sc.ncols as usize;
         let def = &opt_slice(sc.cols, ncols)[c];
         let blk = lst_block(seg)?;
-        let l = if blk.is_null() {
-            None
-        } else {
-            Some(lst_leaf_ref(blk, c))
-        };
+        let l = if blk.is_null() { None } else { Some(lst_leaf_ref(blk, c)) };
         let inl = if let Some(l) = l.filter(|l| (l.flags & LST_ANY_OVF) == 0) {
             acc.nunits += f64::from(s.nsb);
             acc.nvals += l.nvals;
@@ -611,12 +558,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
             (l.flags & LST_ANY_INL) != 0
         } else {
             let z = &*zone_arrays_impl(seg, col)?;
-            zone_stats(
-                def,
-                i32::from(s.entry.format),
-                &Zones::new(z, s.nsb as usize),
-                acc,
-            );
+            zone_stats(def, i32::from(s.entry.format), &Zones::new(z, s.nsb as usize), acc);
             if z.any_ovf {
                 sample_overflow(seg, col, z, acc)?;
             }
@@ -646,14 +588,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
             let stride = (s.nsb / SET_STATS_UNITS).max(1) as usize;
             let (mut seen, mut with) = (0u32, 0u32);
             for u in (0..s.nsb).step_by(stride) {
-                let mut r = SiftCRunC {
-                    kind: 0,
-                    width: 0,
-                    n: 0,
-                    nvals: 0,
-                    nnull: 0,
-                    heads: 0,
-                };
+                let mut r = SiftCRunC { kind: 0, width: 0, n: 0, nvals: 0, nnull: 0, heads: 0 };
                 let mut at = 0u64;
                 if cseg_run_impl(seg, col, u, &mut r, &mut at)? && r.heads > 0 {
                     with += 1;
@@ -684,11 +619,8 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                     acc.gord_perm += 1.0;
                 }
                 if gr.hdr.strbytes != 0 {
-                    acc.gord_coll = if acc.gord_coll != 0 && acc.gord_coll != gr.hdr.collid {
-                        u32::MAX
-                    } else {
-                        gr.hdr.collid
-                    };
+                    acc.gord_coll =
+                        if acc.gord_coll != 0 && acc.gord_coll != gr.hdr.collid { u32::MAX } else { gr.hdr.collid };
                 }
                 if gr.hdr.gcol >= 0 {
                     acc.gord_grp_rows += f64::from(gr.hdr.entries);

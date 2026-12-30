@@ -6,9 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_COMPS;
-use sift_abi::pg::{
-    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
-};
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -35,14 +33,8 @@ unsafe fn read_filter_clause(
     fam: u32,
 ) -> Result<leaf::RootFilterClause, SiftError> {
     let mut rc = leaf::RootFilterClause::default();
-    if let Err(e) = unsafe {
-        host_result!(leaf::f2r_filter_clause(
-            root.cast(),
-            (*rinfos.add(j)).cast(),
-            fam,
-            &mut rc
-        ))
-    } {
+    if let Err(e) = unsafe { host_result!(leaf::f2r_filter_clause(root.cast(), (*rinfos.add(j)).cast(), fam, &mut rc)) }
+    {
         if !rinfos.is_null() {
             unsafe { pg_free(rinfos) };
         }
@@ -58,22 +50,13 @@ unsafe fn enough_groups(
 ) -> Result<bool, SiftError> {
     let mut estimate = 0.0;
     unsafe {
-        host_result!(leaf::f2r_num_groups(
-            root.cast(),
-            path,
-            exprs.as_ptr(),
-            exprs.len() as i32,
-            &mut estimate,
-        ))?;
+        host_result!(leaf::f2r_num_groups(root.cast(), path, exprs.as_ptr(), exprs.len() as i32, &mut estimate,))?;
     }
     let sample = SIFT_POINT_SAMPLE as f64;
     Ok(card_ndv(estimate, rows, sample) >= sample / 4.0)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut HostRel,
-) {
+pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut sift_abi::HostPlannerInfo, rel: *mut HostRel) {
     unsafe {
         pg_global::result(|| {
             let mut bc = leaf::RootPlannerIndexes::default();
@@ -97,10 +80,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut HostRel,
-) {
+pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut sift_abi::HostPlannerInfo, rel: *mut HostRel) {
     unsafe {
         pg_global::result(|| {
             let mut c = leaf::RootOrderedPaths::default();
@@ -136,11 +116,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(
                             ))?;
                             let lt = cc.left_type;
                             let rt = cc.right_type;
-                            if !cc.matches
-                                || !ord_key_type(lt)
-                                || !ord_key_type(rt)
-                                || (lt != rt && ord_is_time(lt))
-                            {
+                            if !cc.matches || !ord_key_type(lt) || !ord_key_type(rt) || (lt != rt && ord_is_time(lt)) {
                                 ok = false;
                                 break;
                             }
@@ -201,9 +177,7 @@ pub(super) unsafe fn cost_gather_rust(
         let (cpu_index_tuple_cost, seq_page_cost) = (c0.cpu_index_tuple_cost, c0.seq_page_cost);
         let (index_pages, f_time, sel, f_mark) = (c0.index_pages, c0.f_time, c0.sel, c0.f_mark);
         let rel_tuples = c0.rel_tuples.max(1.0);
-        let loc = core::ptr::read(crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(
-            irel.cast(),
-        ));
+        let loc = core::ptr::read(crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(irel.cast()));
         let lead_corr = if has_pathkeys && has_sortopfamily {
             let mut cc = 0.0;
             host_result!(leaf::f2r_correlation(root.cast(), path, &mut cc))?;
@@ -280,9 +254,7 @@ pub(super) unsafe fn cost_gather_rust(
                 host_result!(leaf::f2r_point_clause(path, ci, &mut cc))?;
                 let (icol, et, det, nv) = (cc.col, cc.expr_type, cc.deterministic, cc.values);
                 let expr = cc.expr;
-                let ok_ty = ord_key_type(et)
-                    || et == UUIDOID
-                    || ((et == TEXTOID || et == VARCHAROID) && det);
+                let ok_ty = ord_key_type(et) || et == UUIDOID || ((et == TEXTOID || et == VARCHAROID) && det);
                 if icol == lead_col || !ok_ty || nv == 0 || nv > point_max_vals {
                     continue;
                 }
@@ -337,12 +309,7 @@ pub(super) unsafe fn cost_gather_rust(
         };
         if nkey > 0 && lead_col >= 0 {
             let mut kc = leaf::RootColumnClauses::default();
-            host_result!(leaf::f2r_column_clauses(
-                root.cast(),
-                path,
-                lead_col,
-                &mut kc
-            ))?;
+            host_result!(leaf::f2r_column_clauses(root.cast(), path, lead_col, &mut kc))?;
             let (nr, rinfos, fam) = (kc.count as usize, kc.clauses, kc.family);
             let (mut cs_loaded, mut cs_has_range, mut cs_min) = (false, false, 0i64);
             let mut cs_max = 0i64;
@@ -355,19 +322,13 @@ pub(super) unsafe fn cost_gather_rust(
                 if kind == 2 && eq_strat {
                     (*sin).has_eq = true;
                 } else if kind == 3 && use_or && eq_strat {
-                    let nv = if is_const {
-                        rc.length as f64
-                    } else {
-                        rc.estimate as f64
-                    };
+                    let nv = if is_const { rc.length as f64 } else { rc.estimate as f64 };
                     if nv >= 2.0 {
                         (*sin).has_in = true;
                         if is_const && const_nonnull && nv <= 256.0 && arrs.len() < 8 {
                             if !cs_loaded {
                                 let mut vc = leaf::RootCardRange::default();
-                                if let Err(e) =
-                                    host_result!(leaf::f2r_card_range(path, irel.cast(), &mut vc))
-                                {
+                                if let Err(e) = host_result!(leaf::f2r_card_range(path, irel.cast(), &mut vc)) {
                                     if !rinfos.is_null() {
                                         pg_free(rinfos);
                                     }

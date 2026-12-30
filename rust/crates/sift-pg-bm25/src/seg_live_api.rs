@@ -1,8 +1,8 @@
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::host::{alloc_cur_pair, unwrap_or_raise};
 use crate::liveness::{
-    seg_live_mask_rs, seg_live_rank_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs,
-    sift_rs_r3_count_dead, sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs,
+    seg_live_mask_rs, seg_live_rank_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs, sift_rs_r3_count_dead,
+    sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs,
 };
 use crate::livestream::{
     sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_readers, sift_rs_r3_seg_stream,
@@ -39,10 +39,9 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
                 let g_ptr = sift_seg_live_rows(&mut *seg, dc.sb, &mut legacy);
                 if !g_ptr.is_null() {
                     let g = &*g_ptr;
-                    let len = (swar_pc64(g.pages[0])
-                        + swar_pc64(g.pages[1])
-                        + swar_pc64(g.pages[2])
-                        + swar_pc64(g.pages[3])) as usize;
+                    let len =
+                        (swar_pc64(g.pages[0]) + swar_pc64(g.pages[1]) + swar_pc64(g.pages[2]) + swar_pc64(g.pages[3]))
+                            as usize;
                     lc.c.g = *g;
                     let nbytes = len * (g.w as usize);
                     sift_pg_base::guard::copy_opt(g.off, lc.c.buf, nbytes);
@@ -73,19 +72,10 @@ pub(crate) unsafe fn seg_live_cursor_new_rs(
     }
 }
 /* ---- Liveness & Livestream C-ABI entrypoints ---- */
-pub unsafe fn sift_seg_live_rows(
-    seg: &mut CSiftSegment,
-    sb: u32,
-    legacy: &mut SiftGrp,
-) -> *const SiftGrp {
+pub unsafe fn sift_seg_live_rows(seg: &mut CSiftSegment, sb: u32, legacy: &mut SiftGrp) -> *const SiftGrp {
     unwrap_or_raise(unsafe { seg_live_rows_rs(seg, sb, legacy) })
 }
-pub unsafe extern "C" fn sift_seg_live_mask(
-    seg: *mut CSiftSegment,
-    sb: u32,
-    page: c_int,
-    mask: *mut u64,
-) -> c_int {
+pub unsafe extern "C" fn sift_seg_live_mask(seg: *mut CSiftSegment, sb: u32, page: c_int, mask: *mut u64) -> c_int {
     unwrap_or_raise(unsafe { seg_live_mask_rs(&mut *seg, sb, page, mask) })
 }
 pub unsafe extern "C" fn sift_seg_page_live(
@@ -141,16 +131,7 @@ pub unsafe extern "C" fn sift_seg_cursor(
 ) -> *mut SiftSegCursor {
     let mut c: *mut c_void = core::ptr::null_mut();
     unsafe {
-        checked_call(|eb| {
-            sift_rs_r3_seg_cursor(
-                seg,
-                pool.cast(),
-                lo.cast::<u8>(),
-                lolen,
-                (&raw mut c).cast(),
-                eb,
-            )
-        })
+        checked_call(|eb| sift_rs_r3_seg_cursor(seg, pool.cast(), lo.cast::<u8>(), lolen, (&raw mut c).cast(), eb))
     };
     c.cast()
 }

@@ -57,11 +57,8 @@ pub fn datebin_row(ts: i64, origin: i64, stride: i64, recip: u128) -> Result<i64
     let Some(diff) = ts.checked_sub(origin) else {
         return Err(DateBinStatus::IntervalRange);
     };
-    let rem = if recip != 0 && diff >= 0 {
-        fast_mod64(diff as u64, recip, stride as u64) as i64
-    } else {
-        diff % stride
-    };
+    let rem =
+        if recip != 0 && diff >= 0 { fast_mod64(diff as u64, recip, stride as u64) as i64 } else { diff % stride };
     let mut res = origin.wrapping_add(diff - rem);
     if rem < 0 {
         let Some(adj) = res.checked_sub(stride) else {
@@ -120,11 +117,7 @@ fn numvar_lead(m: u128, scale: i32) -> (i32, i32) {
     let e10 = u128_digits(m) - 1 - scale;
     let w = if e10 >= 0 { e10 / 4 } else { -((-e10 + 3) / 4) };
     let sh = scale + 4 * w;
-    let first = if sh >= 0 {
-        (m / u128_pow10(sh)) as i32
-    } else {
-        (m * u128_pow10(-sh)) as i32
-    };
+    let first = if sh >= 0 { (m / u128_pow10(sh)) as i32 } else { (m * u128_pow10(-sh)) as i32 };
     (w, first)
 }
 
@@ -167,12 +160,5 @@ pub fn numavg_exact_pg(sum: i128, count: u64, sum_scale: i32) -> (i32, Option<Nu
         }
         q += 1;
     }
-    (
-        rscale,
-        Some(NumAvgExact {
-            neg: neg && q != 0,
-            mag: q,
-            scale: rscale,
-        }),
-    )
+    (rscale, Some(NumAvgExact { neg: neg && q != 0, mag: q, scale: rscale }))
 }

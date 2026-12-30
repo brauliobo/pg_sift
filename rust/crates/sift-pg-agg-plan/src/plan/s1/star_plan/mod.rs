@@ -2,10 +2,9 @@
 pub mod tail;
 use super::{op_d, u2p};
 use crate::hooks::{
-    sift_agg_dim_dense_bytes, sift_agg_dim_rel_readable_lim, sift_agg_ec_equates,
-    sift_agg_in_target, sift_agg_join_add_result, sift_agg_join_charge_and_lift,
-    sift_agg_join_dim_guards, sift_agg_join_first_quals, sift_agg_join_key_op,
-    sift_agg_join_key_prune_one, sift_agg_key_type_ok, sift_agg_key_types_agree,
+    sift_agg_dim_dense_bytes, sift_agg_dim_rel_readable_lim, sift_agg_ec_equates, sift_agg_in_target,
+    sift_agg_join_add_result, sift_agg_join_charge_and_lift, sift_agg_join_dim_guards, sift_agg_join_first_quals,
+    sift_agg_join_key_op, sift_agg_join_key_prune_one, sift_agg_key_type_ok, sift_agg_key_types_agree,
     sift_agg_pair_expr, sift_agg_std_ec_ops, sift_store_ops_for_oid,
 };
 use crate::ile::dim_keys::sift_agg_dim_path;
@@ -27,12 +26,8 @@ use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::join::lookup_found::sift_agg_found_planned;
 use crate::plan::node::datum::type_generic;
 use crate::plan::pb::core::{sift_freg_count, sift_freg_truncate};
-use crate::plan::pb::exports::card::{
-    sift_agg_dim_cost, sift_agg_lookups_guess, sift_agg_series_column,
-};
-use crate::plan::pb::exports::{
-    sift_agg_arm_refused_by, sift_agg_plan_base_relids, sift_agg_plan_query_ok,
-};
+use crate::plan::pb::exports::card::{sift_agg_dim_cost, sift_agg_lookups_guess, sift_agg_series_column};
+use crate::plan::pb::exports::{sift_agg_arm_refused_by, sift_agg_plan_base_relids, sift_agg_plan_query_ok};
 use crate::plan::pb::refuse;
 use crate::plan::pb::rules::sift_agg_path_is_agg;
 use crate::plan::rewrites::partition::sift_agg_join_fact_ok;
@@ -47,10 +42,7 @@ use crate::plan::unnest::plan::sift_agg_unnest_ready;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
-pub fn copy(
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn copy(a1: *mut sift_abi::PgNode, a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let v = pg::ast_copy(a1)?;
     let nr = read::var_nulling(v);
     let rr = fd_ptr(a2, FD_RELOPTINFO_RELIDS);
@@ -64,14 +56,7 @@ pub fn function_info(a0: u64) -> Result<u64, SiftError> {
 }
 pub fn aggplan_spec_ext_fields(
     a0: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
     let ext = fd_ptr(a0, FD_AGGPLAN_SPEC_EXT);
     let dr = fd_ptr(a0, FD_AGGPLAN_DIM_RELS);
@@ -80,18 +65,11 @@ pub fn aggplan_spec_ext_fields(
     out[0] = root.cast();
     Ok((out[0].cast(), out[1].cast(), out[2].cast()))
 }
-pub fn type_native(
-    a0: *mut sift_abi::PgNode,
-    a1: u64,
-    a2: u64,
-    a3: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn type_native(a0: *mut sift_abi::PgNode, a1: u64, a2: u64, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let root = fd_ptr(a0, FD_AGGPLAN_ROOT).cast::<sift_abi::HostPlannerInfo>();
     let ok_t = crate::plan::node::datum::type_native(a1 as u32)?
         || (a2 != 0 && type_generic(a1 as u32)? && genkey_supported(a1 as u32)?);
-    let raises = u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
-        root, a3,
-    )?);
+    let raises = u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(root, a3)?);
     Ok(u64::from(ok_t) | (raises << 1))
 }
 pub fn relation_estimates(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
@@ -104,11 +82,7 @@ pub fn relation_estimates(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u
     out[0] = rows;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn dim_payload_expr(
-    a0: *mut sift_abi::PgNode,
-    a1: u64,
-    a2: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn dim_payload_expr(a0: *mut sift_abi::PgNode, a1: u64, a2: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p = [a0], u[1] = [a1, a2], i = [6]);
     Ok(op_d(10, ap)?.plan.cast())
@@ -131,21 +105,13 @@ pub fn ec_equates(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), Sif
     let br = fd_get(a0, FD_EQUIVALENCECLASS_EC_BROKEN);
     let ms = fd_get(a0, FD_EQUIVALENCECLASS_EC_MEMBERS);
     let co = fd_get(a0, FD_EQUIVALENCECLASS_EC_COLLATION);
-    if hc != 0
-        || hv != 0
-        || br != 0
-        || invoke::bool_ptr(sift_agg_ec_equates as *mut sift_abi::PgNode, a0)? == 0
-    {
+    if hc != 0 || hv != 0 || br != 0 || invoke::bool_ptr(sift_agg_ec_equates as *mut sift_abi::PgNode, a0)? == 0 {
         return {
             out[0] = 0;
             Ok((out[0], out[1], out[2], out[3]))
         };
     }
-    out[1..4].copy_from_slice(&[
-        ms,
-        co,
-        invoke::bool_ptr(sift_agg_std_ec_ops as *mut sift_abi::PgNode, a0)?,
-    ]);
+    out[1..4].copy_from_slice(&[ms, co, invoke::bool_ptr(sift_agg_std_ec_ops as *mut sift_abi::PgNode, a0)?]);
     out[0] = 1;
     Ok((out[0], out[1], out[2], out[3]))
 }
@@ -218,14 +184,8 @@ pub fn membership(
     let keep = cur
         && rid != 0
         && crate::plan::host::client::bitmap(rids.cast()).membership() == 1
-        && unsafe {
-            sift_agg_rel_unique_on(
-                (a1).cast_const().cast(),
-                (a3) as i32,
-                (a2).cast_const().cast(),
-            )
-        }
-        .map(u64::from)?
+        && unsafe { sift_agg_rel_unique_on((a1).cast_const().cast(), (a3) as i32, (a2).cast_const().cast()) }
+            .map(u64::from)?
             != 0;
     fd_set(a0, FD_AGGPLAN_EXT_NO_FANOUT, u64::from(keep));
     let dr = field_pointer(a0, FD_AGGPLAN_DIM_RELS);
@@ -241,19 +201,12 @@ pub fn features(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let urr = u64::from((features.json & 8) != 0);
     Ok(u64::from(it != 0) | (morsels << 1) | (urr << 2))
 }
-pub fn star_plan_features(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn star_plan_features(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     fd_set_ptr(a0, FD_AGGPLAN_PG_INPUT, a1);
     let ops = field_pointer(a0, FD_AGGPLAN_OPS);
     let zn = fd_get(ops, FD_SIFTSTOREOPS_ZONE);
     let features = inspect::features(ops);
-    fd_set(
-        a0,
-        FD_AGGPLAN_CHECK_PATH_AVG,
-        u64::from(zn != 0 && (features.json & (1 << 13)) != 0),
-    );
+    fd_set(a0, FD_AGGPLAN_CHECK_PATH_AVG, u64::from(zn != 0 && (features.json & (1 << 13)) != 0));
     Ok(())
 }
 pub fn unnest_exists_compile(
@@ -269,19 +222,10 @@ pub fn unnest_exists_compile(
     let cut_eq = (a4 & 2) != 0;
     let topk = a3 as u32;
     let ok = if tests && topk == 0 {
-        invoke::bool_ptr_ptr_ptr(
-            sift_agg_unnest_exists_compile as *mut sift_abi::PgNode,
-            a0,
-            a1,
-            a2,
-        )? != 0
+        invoke::bool_ptr_ptr_ptr(sift_agg_unnest_exists_compile as *mut sift_abi::PgNode, a0, a1, a2)? != 0
     } else {
         let c = if topk > 0 {
-            invoke::bool_ptr_u32(
-                sift_agg_rows_compile as *mut sift_abi::PgNode,
-                a0,
-                u64::from(topk),
-            )? != 0
+            invoke::bool_ptr_u32(sift_agg_rows_compile as *mut sift_abi::PgNode, a0, u64::from(topk))? != 0
         } else {
             crate::plan::rewrites::plan::compile_on_impl(a0.cast(), a1, a2)?
         };
@@ -299,16 +243,8 @@ pub fn unnest_exists_compile(
     let sp = ap_host::fd_addr(a0, FD_AGGPLAN_SPEC);
     let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
     if cut_eq && !iq.is_null() {
-        let stripped = invoke::ptr_ptr_ptr(
-            sift_agg_strip_safe_json_casts as *mut sift_abi::PgNode,
-            a0,
-            iq,
-        )?;
-        if crate::ile::safety_pred::planned_expr_may_raise_after_impl(
-            root,
-            stripped,
-            ptr::null_mut(),
-        )? {
+        let stripped = invoke::ptr_ptr_ptr(sift_agg_strip_safe_json_casts as *mut sift_abi::PgNode, a0, iq)?;
+        if crate::ile::safety_pred::planned_expr_may_raise_after_impl(root, stripped, ptr::null_mut())? {
             return {
                 out[0] = 0;
                 Ok(out[0])
@@ -323,11 +259,7 @@ pub fn unnest_exists_compile(
     fd_set(xs, FD_SIFTAGGEXT_EMPTY_READS, er);
     fd_set(xs, FD_SIFTAGGEXT_DIM_EMPTY_NONE, a5 >> 32);
     let fq = if er == 1 {
-        invoke::ptr_ptr_ptr(
-            sift_agg_join_first_quals as *mut sift_abi::PgNode,
-            root.cast(),
-            rel,
-        )?
+        invoke::ptr_ptr_ptr(sift_agg_join_first_quals as *mut sift_abi::PgNode, root.cast(), rel)?
     } else {
         ptr::null_mut()
     };
@@ -354,23 +286,9 @@ pub fn found_planned(
     let relid = fd_get(a0, FD_AGGPLAN_RELID);
     let ext = fd_ptr(a0, FD_AGGPLAN_SPEC_EXT);
     let rel = fd_ptr(a0, FD_AGGPLAN_REL);
-    let f = it == 0
-        && sift_agg_found_planned(
-            root.cast(),
-            ops.cast(),
-            relid as u32,
-            ext.cast(),
-            i1 as i32,
-            a1.cast(),
-        )?;
+    let f = it == 0 && sift_agg_found_planned(root.cast(), ops.cast(), relid as u32, ext.cast(), i1 as i32, a1.cast())?;
     if !a3.is_null() {
-        invoke::void_ptr_ptr_ptr_ptr(
-            sift_agg_join_key_prune_one as *mut sift_abi::PgNode,
-            a0,
-            a3,
-            a2,
-            a4,
-        )?;
+        invoke::void_ptr_ptr_ptr_ptr(sift_agg_join_key_prune_one as *mut sift_abi::PgNode, a0, a3, a2, a4)?;
     }
     Ok((
         u64::from(f),
@@ -411,14 +329,7 @@ pub fn scope_route_price(
 pub fn planner_settings(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
 
     let value: Result<u64, SiftError> = {
@@ -435,37 +346,23 @@ pub fn planner_settings(
 pub fn store_ops_for_oid(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let oid = fd_get(a0, FD_INDEXOPTINFO_INDEXOID);
     let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, oid, 0)?;
-    Ok(u64::from(
-        !ops.is_null() && fd_get(ops, FD_SIFTSTOREOPS_CONN) != 0,
-    ))
+    Ok(u64::from(!ops.is_null() && fd_get(ops, FD_SIFTSTOREOPS_CONN) != 0))
 }
-pub fn path_total(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<(u64, u64), SiftError> {
+pub fn path_total(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
     out[1] = read::path_total(a1);
     let dis = inspect::disabled(a1);
     let noted = refuse::arms_noted() && sift_agg_path_is_agg(a1.cast_const().cast());
-    let pk = pg::pathkeys_contained(
-        field_pointer(a0, FD_PLANNERINFO_QUERY_PATHKEYS),
-        field_pointer(a1, FD_PATH_PATHKEYS),
-    )?;
+    let pk =
+        pg::pathkeys_contained(field_pointer(a0, FD_PLANNERINFO_QUERY_PATHKEYS), field_pointer(a1, FD_PATH_PATHKEYS))?;
     out[0] = dis | (u64::from(noted) << 1) | (pk << 2);
     Ok((out[0], out[1]))
 }
-pub fn dim_rel_readable_lim(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<(u64, u64), SiftError> {
+pub fn dim_rel_readable_lim(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ok = false;
-    out[1] = invoke::bool_ptr_ptr_ptr(
-        sift_agg_dim_rel_readable_lim as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        (&raw mut ok).cast(),
-    )?;
+    out[1] =
+        invoke::bool_ptr_ptr_ptr(sift_agg_dim_rel_readable_lim as *mut sift_abi::PgNode, a0, a1, (&raw mut ok).cast())?;
     out[2] = u64::from(ok);
     out[0] = u64::from(ok);
     Ok((out[0], out[1]))
@@ -477,11 +374,7 @@ pub fn star_plan_membership(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64,
     let sing = crate::plan::host::client::bitmap(sr.cast()).membership() == 1;
     Ok((
         jt | (u64::from(sing) << 8),
-        if sing {
-            crate::plan::host::client::bitmap(sr.cast()).next(-1) as u64
-        } else {
-            0
-        },
+        if sing { crate::plan::host::client::bitmap(sr.cast()).next(-1) as u64 } else { 0 },
         (sr) as usize as u64,
         sl,
     ))
@@ -495,11 +388,7 @@ pub fn join_for_clauses(
     pack!(ap, p = [a0, a1, a2].map(|p| p.cast::<c_void>()), i = [8]);
     Ok(op_d(10, ap)?.action)
 }
-pub fn expression_info(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: u64,
-) -> Result<(u64, u64), SiftError> {
+pub fn expression_info(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode, a2: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let root = fd_ptr(a0, FD_AGGPLAN_ROOT).cast::<sift_abi::HostPlannerInfo>();
     let ext = fd_ptr(a0, FD_AGGPLAN_SPEC_EXT);
@@ -513,24 +402,16 @@ pub fn expression_info(
     let bt = pg::type_base(ta.ty as u32)?;
     let rt = bt;
     let raises = if !root.is_null() {
-        unsafe { agg_planned_virtual_expr_may_raise((root).cast(), (a1).cast()) }.map(u64::from)?
-            != 0
+        unsafe { agg_planned_virtual_expr_may_raise((root).cast(), (a1).cast()) }.map(u64::from)? != 0
     } else {
         crate::ile::safety_pred::node_may_raise_impl(a1)?
     };
-    let [jrow, jx] = if !ext.is_null() {
-        fd_batch(ext, [FD_SIFTAGGEXT_JEXPR_ROW, FD_SIFTAGGEXT_JEXPR])
-    } else {
-        [0, 0]
-    };
+    let [jrow, jx] =
+        if !ext.is_null() { fd_batch(ext, [FD_SIFTAGGEXT_JEXPR_ROW, FD_SIFTAGGEXT_JEXPR]) } else { [0, 0] };
     let piped = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(ext));
     let gr = u64::from(cols_api::gen_raises_rs(gw)?);
     let abj = invoke::ptr_ptr(sift_agg_placeholder_above_join as *mut sift_abi::PgNode, a1)?;
-    let pgok = invoke::bool_ptr_ptr(
-        sift_agg_pgexpr_plan_ok as *mut sift_abi::PgNode,
-        root.cast(),
-        abj,
-    )?;
+    let pgok = invoke::bool_ptr_ptr(sift_agg_pgexpr_plan_ok as *mut sift_abi::PgNode, root.cast(), abj)?;
     let cvc = pg::ast_has_vars(a1)?;
     let nat = u64::from(crate::plan::node::datum::type_native(rt as u32)?);
     let gen_ok = u64::from(a2 != 0 && type_generic(rt as u32)? && genkey_supported(rt as u32)?);
@@ -584,36 +465,22 @@ pub fn pair_expr(
     out[0] = 1;
     Ok((out[0], out[1]))
 }
-pub fn alternativesubplan_subplans(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn alternativesubplan_subplans(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_ALTERNATIVESUBPLAN_SUBPLANS))
 }
-pub fn placeholder_above_join(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn placeholder_above_join(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     invoke::ptr_ptr(sift_agg_placeholder_above_join as *mut sift_abi::PgNode, a0)
 }
 pub fn in_target(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::bool_ptr_ptr(sift_agg_in_target as *mut sift_abi::PgNode, a0, a1)
 }
 pub fn key_types_agree(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
-    invoke::bool_u32_u32_u32(
-        sift_agg_key_types_agree as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-    )
+    invoke::bool_u32_u32_u32(sift_agg_key_types_agree as *mut sift_abi::PgNode, a0, a1, a2)
 }
-pub fn plannerinfo_eq_classes(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn plannerinfo_eq_classes(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_PLANNERINFO_EQ_CLASSES))
 }
-pub fn unnest_exists_seed(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn unnest_exists_seed(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::bool_ptr_ptr(sift_agg_unnest_exists_seed as *mut sift_abi::PgNode, a0, a1)
 }
 pub fn dim_cost(
@@ -623,15 +490,10 @@ pub fn dim_cost(
 ) -> Result<u64, SiftError> {
     invoke::f64_ptr_ptr_ptr(sift_agg_dim_cost as *mut sift_abi::PgNode, a0, a1, a2)
 }
-pub fn join_fact_ok(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn join_fact_ok(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::bool_ptr_ptr(sift_agg_join_fact_ok as *mut sift_abi::PgNode, a0, a1)
 }
-pub fn plannerinfo_join_info_list(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn plannerinfo_join_info_list(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_PLANNERINFO_JOIN_INFO_LIST))
 }
 pub fn series_column(

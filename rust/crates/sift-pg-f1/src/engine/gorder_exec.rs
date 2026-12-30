@@ -18,8 +18,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_exec(
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let close_reader = keep.is_none();
-        let Some((mut host, spec, reader)) = gorder_op::begin_walk(sh, heap, index, snap, keep)?
-        else {
+        let Some((mut host, spec, reader)) = gorder_op::begin_walk(sh, heap, index, snap, keep)? else {
             return Ok((false, SiftF1GWinnersC::default()));
         };
         let result = sift_rs_f1_gwalk_run(&spec, &mut host);
@@ -62,8 +61,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
         if !answered {
             let cx = create_context(caller, c"sift f1 rows", false)?;
             let r = gorder_op::finish_order(
-                cx, spec, rows, totals, star, heap, index, keys, nkeys, quals, snap, stats,
-                next_chunk, chunk_arg,
+                cx, spec, rows, totals, star, heap, index, keys, nkeys, quals, snap, stats, next_chunk, chunk_arg,
             );
             let dr = host_mcxt_delete(cx);
             r.and(dr)?;

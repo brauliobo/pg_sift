@@ -1,9 +1,7 @@
 use core::hint::black_box;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use sift_abi::{
-    SIFT_CPU_AVX2, SIFT_RS_ABI_VERSION, SIFT_SIMD_AVX2, SiftErrBuf, SiftRsCpu, SiftStatus,
-};
+use sift_abi::{SIFT_CPU_AVX2, SIFT_RS_ABI_VERSION, SIFT_SIMD_AVX2, SiftErrBuf, SiftRsCpu, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::{ffi_guard, guard};
 use sift_rs::alloc::SiftSystemAlloc;
@@ -20,11 +18,7 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {
 #[test]
 fn abi_version_and_init_work() {
     assert_eq!(sift_rs_abi_version(), SIFT_RS_ABI_VERSION);
-    let cpu = SiftRsCpu {
-        flags: SIFT_CPU_AVX2,
-        detected: SIFT_SIMD_AVX2,
-        active: SIFT_SIMD_AVX2,
-    };
+    let cpu = SiftRsCpu { flags: SIFT_CPU_AVX2, detected: SIFT_SIMD_AVX2, active: SIFT_SIMD_AVX2 };
     let mut eb = SiftErrBuf::default();
     // SAFETY: stack references to `cpu` and `eb` are valid for the call.
     let st = unsafe { sift_rs_init(&cpu, &mut eb) };
@@ -46,9 +40,7 @@ fn ffi_guard_catches_panic() {
 #[test]
 fn ffi_guard_maps_sift_error() {
     let mut eb = SiftErrBuf::default();
-    let st = ffi_guard!(&mut eb, {
-        Err(SiftError::limit("cap exceeded", "Raise work_mem."))
-    });
+    let st = ffi_guard!(&mut eb, { Err(SiftError::limit("cap exceeded", "Raise work_mem.")) });
     assert_eq!(st, SiftStatus::ErrLimit);
     assert_eq!(eb.msg_str(), "cap exceeded");
     assert_eq!(eb.hint_str(), "Raise work_mem.");

@@ -9,14 +9,7 @@ use sift_pg_base::{
 fn bounded_c_strings_reserve_the_terminator() {
     let src = cstring_lossy(b"a\0b");
     assert_eq!(src.as_bytes(), b"a b");
-    for (cap, expected) in [
-        (0, &b""[..]),
-        (1, b"\0"),
-        (2, b"a\0"),
-        (3, b"a \0"),
-        (4, b"a b\0"),
-        (5, b"a b\0"),
-    ] {
+    for (cap, expected) in [(0, &b""[..]), (1, b"\0"), (2, b"a\0"), (3, b"a \0"), (4, b"a b\0"), (5, b"a b\0")] {
         let mut dst = [0xff; 6];
         let n = write_cstr_buf(&mut dst[..cap], src.as_bytes());
         assert_eq!(n, expected.len().saturating_sub(1));
@@ -55,9 +48,6 @@ fn failed_host_outputs_retain_full_width_error_arguments() {
             SiftStatus::ErrArenaFull
         })
         .unwrap_err();
-        assert_eq!(
-            err.kind(),
-            sift_host::SiftError::arena_full(requested, 0).kind()
-        );
+        assert_eq!(err.kind(), sift_host::SiftError::arena_full(requested, 0).kind());
     }
 }

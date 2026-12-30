@@ -1,39 +1,28 @@
 use sift_table_am::chain_cache::{
-    CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp, ChainSlot, FitsMemo,
-    PdHeadMemo, eval_chain_fits_fast, eval_chain_fits_rows,
+    CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp, ChainSlot, FitsMemo, PdHeadMemo,
+    eval_chain_fits_fast, eval_chain_fits_rows,
 };
 use sift_table_am::dispatch::{
-    PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts,
-    pg_hash_combine,
+    PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts, pg_hash_combine,
 };
 use sift_table_am::lock_ovf::{
-    OVF_HPAGE_CAP, OVF_HPAGE_MASK, OVF_HPAGE_SHIFT, OVF_ROOT_INLINE_CHUNKS, OVF_SLOT_EMPTY,
-    OVF_SLOT_TOMB, SIFT_ROWLOCK_CHUNK_ENTRIES, find_tagged_index, ovf_hash, root_can_drop_dir,
-    root_chunk_cap, root_dir_coords, root_max_entries, root_needs_dir_spare, root_needs_hash_spare,
-    root_needs_rehash, root_should_shrink_hash, rowlock_tag, slot_pack, slot_unpack,
+    OVF_HPAGE_CAP, OVF_HPAGE_MASK, OVF_HPAGE_SHIFT, OVF_ROOT_INLINE_CHUNKS, OVF_SLOT_EMPTY, OVF_SLOT_TOMB,
+    SIFT_ROWLOCK_CHUNK_ENTRIES, find_tagged_index, ovf_hash, root_can_drop_dir, root_chunk_cap, root_dir_coords,
+    root_max_entries, root_needs_dir_spare, root_needs_hash_spare, root_needs_rehash, root_should_shrink_hash,
+    rowlock_tag, slot_pack, slot_unpack,
 };
 use sift_table_am::page_sample::{PageRowBuffer, SampleSpanCollector, part_needs_sparse_refine};
 use sift_table_am::vac_order::{SIFT_COMPACT_STRAY_BYTES, VacPartMeta, order_vac_chunks};
 use sift_table_am::vm_plan::{
-    SIFT_VM_BLOCKS_PER_PAGE, SIFT_VM_WORDS_PER_PAGE, VmGapRange, coalesce_u64_ranges,
-    tids_to_vblock_spans, vm_all_swept, vm_compute_orphan_gaps, vm_count_window_vblocks,
-    vm_next_sweep_base, vm_orphan_gap_contains, vm_orphan_reaped_check, vm_swept_find_idx,
-    vm_words_mark,
+    SIFT_VM_BLOCKS_PER_PAGE, SIFT_VM_WORDS_PER_PAGE, VmGapRange, coalesce_u64_ranges, tids_to_vblock_spans,
+    vm_all_swept, vm_compute_orphan_gaps, vm_count_window_vblocks, vm_next_sweep_base, vm_orphan_gap_contains,
+    vm_orphan_reaped_check, vm_swept_find_idx, vm_words_mark,
 };
 
 #[test]
 fn vm_spans_coalescing_sweep_bitmap_and_orphan_gaps() {
-    let tids = [
-        (5u64 << 16) | 1,
-        (2u64 << 16) | 3,
-        (3u64 << 16) | 2,
-        (2u64 << 16) | 7,
-        (10u64 << 16) | 1,
-    ];
-    assert_eq!(
-        tids_to_vblock_spans(&tids, 0xFFFF_FFFF_FFFF),
-        vec![(2, 3), (5, 5), (10, 10)]
-    );
+    let tids = [(5u64 << 16) | 1, (2u64 << 16) | 3, (3u64 << 16) | 2, (2u64 << 16) | 7, (10u64 << 16) | 1];
+    assert_eq!(tids_to_vblock_spans(&tids, 0xFFFF_FFFF_FFFF), vec![(2, 3), (5, 5), (10, 10)]);
 
     let mut ranges = vec![(10, 12), (1, 3), (4, 6), (5, 8), (20, 20)];
     let n = coalesce_u64_ranges(&mut ranges);
@@ -59,14 +48,7 @@ fn vm_spans_coalescing_sweep_bitmap_and_orphan_gaps() {
     assert_eq!(words[0], 0b0101_0101);
 
     let gaps = vm_compute_orphan_gaps(&[(2, 4), (10, 12)], &[(5, 6)], 15);
-    assert_eq!(
-        gaps,
-        vec![
-            VmGapRange::new(0, 1),
-            VmGapRange::new(7, 9),
-            VmGapRange::new(13, 14)
-        ]
-    );
+    assert_eq!(gaps, vec![VmGapRange::new(0, 1), VmGapRange::new(7, 9), VmGapRange::new(13, 14)]);
     assert!(vm_orphan_gap_contains(&gaps, 8));
     assert!(!vm_orphan_gap_contains(&gaps, 5));
     assert_eq!(vm_swept_find_idx(&[2, 5, 9], 5), Some(1));
@@ -88,18 +70,8 @@ fn bound(v: u8) -> [u8; 40] {
 #[test]
 fn vac_order_attaches_strays_to_oldest_overlapping_host() {
     let parts = vec![
-        VacPartMeta {
-            age: 0,
-            nbytes: SIFT_COMPACT_STRAY_BYTES * 2,
-            key_lo: bound(10),
-            key_hi: bound(30),
-        },
-        VacPartMeta {
-            age: 1,
-            nbytes: SIFT_COMPACT_STRAY_BYTES * 2,
-            key_lo: bound(20),
-            key_hi: bound(40),
-        },
+        VacPartMeta { age: 0, nbytes: SIFT_COMPACT_STRAY_BYTES * 2, key_lo: bound(10), key_hi: bound(30) },
+        VacPartMeta { age: 1, nbytes: SIFT_COMPACT_STRAY_BYTES * 2, key_lo: bound(20), key_hi: bound(40) },
         VacPartMeta {
             age: 2,
             nbytes: 1024, // overlaps both hosts -> attaches to oldest host (0)
@@ -127,21 +99,9 @@ fn vac_order_attaches_strays_to_oldest_overlapping_host() {
 #[test]
 fn chain_cache_lru_memos_and_invalidation() {
     let mut cc: ChainCacheCore<u64, u64> = ChainCacheCore::new();
-    let loc = CacheRelLocator {
-        spc_oid: 1,
-        db_oid: 2,
-        rel_number: 3,
-    };
-    let k1 = ChainKey {
-        part_id: 1,
-        loc,
-        head: 10,
-    };
-    let k2 = ChainKey {
-        part_id: 2,
-        loc,
-        head: 20,
-    };
+    let loc = CacheRelLocator { spc_oid: 1, db_oid: 2, rel_number: 3 };
+    let k1 = ChainKey { part_id: 1, loc, head: 10 };
+    let k2 = ChainKey { part_id: 2, loc, head: 20 };
     let make_slot = |key: ChainKey, relhash: u32, tick: u64, ready: bool| ChainSlot {
         key,
         cx: key.part_id * 100,
@@ -223,10 +183,7 @@ fn sample_span_map_page_buffer_lock_ovf_and_paths() {
     let packed = slot_pack(12, tg, 37);
     assert_eq!(slot_unpack(packed), (12, tg, 37));
     assert_eq!(root_dir_coords(10), None);
-    assert_eq!(
-        root_dir_coords(OVF_ROOT_INLINE_CHUNKS as u32 + 5),
-        Some((0, 5))
-    );
+    assert_eq!(root_dir_coords(OVF_ROOT_INLINE_CHUNKS as u32 + 5), Some((0, 5)));
     assert!(root_chunk_cap(0) == OVF_ROOT_INLINE_CHUNKS as u32);
     assert!(root_max_entries() > 700_000);
     assert!(root_needs_dir_spare(255, 0));
@@ -248,14 +205,8 @@ fn sample_span_map_page_buffer_lock_ovf_and_paths() {
     assert_eq!(below, b".items[]");
     assert_ne!(tag & (1 << 20), 0);
     assert_eq!(pg_hash_combine(1, 2), pg_hash_combine(1, 2));
-    assert_eq!(
-        check_path_hashes_distinct(&[10, 0, 20]),
-        Some(PathHashIssue::ZeroHash(1))
-    );
-    assert_eq!(
-        check_path_hashes_distinct(&[10, 30, 10]),
-        Some(PathHashIssue::Duplicate(0, 2))
-    );
+    assert_eq!(check_path_hashes_distinct(&[10, 0, 20]), Some(PathHashIssue::ZeroHash(1)));
+    assert_eq!(check_path_hashes_distinct(&[10, 30, 10]), Some(PathHashIssue::Duplicate(0, 2)));
     assert_eq!(check_path_hashes_distinct(&[10, 20, 30]), None);
 }
 
@@ -289,9 +240,7 @@ struct SynthOvfRoot {
 
 impl SynthOvfRoot {
     fn new(init_pages: u32) -> Self {
-        let hash_pages = (0..init_pages)
-            .map(|_| vec![OVF_SLOT_EMPTY; OVF_HPAGE_CAP as usize])
-            .collect();
+        let hash_pages = (0..init_pages).map(|_| vec![OVF_SLOT_EMPTY; OVF_HPAGE_CAP as usize]).collect();
         Self {
             chunks: Vec::new(),
             hash_pages,
@@ -312,8 +261,7 @@ impl SynthOvfRoot {
         let mut first_tomb = u32::MAX;
         for step in 0..cap {
             let p = (pos + step) & mask;
-            let slot =
-                self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
+            let slot = self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
             if slot == OVF_SLOT_EMPTY {
                 let dst = if first_tomb != u32::MAX {
                     self.ntomb -= 1;
@@ -321,8 +269,7 @@ impl SynthOvfRoot {
                 } else {
                     p
                 };
-                self.hash_pages[(dst >> OVF_HPAGE_SHIFT) as usize]
-                    [(dst & OVF_HPAGE_MASK) as usize] = packed;
+                self.hash_pages[(dst >> OVF_HPAGE_SHIFT) as usize][(dst & OVF_HPAGE_MASK) as usize] = packed;
                 self.nused += 1;
                 return;
             }
@@ -331,8 +278,7 @@ impl SynthOvfRoot {
             }
         }
         if first_tomb != u32::MAX {
-            self.hash_pages[(first_tomb >> OVF_HPAGE_SHIFT) as usize]
-                [(first_tomb & OVF_HPAGE_MASK) as usize] = packed;
+            self.hash_pages[(first_tomb >> OVF_HPAGE_SHIFT) as usize][(first_tomb & OVF_HPAGE_MASK) as usize] = packed;
             self.ntomb -= 1;
             self.nused += 1;
         }
@@ -345,8 +291,7 @@ impl SynthOvfRoot {
         let want_tg = k.tag();
         for step in 0..cap {
             let p = (pos + step) & mask;
-            let slot =
-                self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
+            let slot = self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
             if slot == OVF_SLOT_EMPTY {
                 return None;
             }
@@ -363,8 +308,7 @@ impl SynthOvfRoot {
 
     fn hash_delete(&mut self, k: SynthKey) -> Option<(u32, u32)> {
         let (pos, cid, idx) = self.hash_find(k)?;
-        self.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize][(pos & OVF_HPAGE_MASK) as usize] =
-            OVF_SLOT_TOMB;
+        self.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize][(pos & OVF_HPAGE_MASK) as usize] = OVF_SLOT_TOMB;
         self.nused -= 1;
         self.ntomb += 1;
         self.tombstones_written += 1;
@@ -376,8 +320,7 @@ impl SynthOvfRoot {
         self.nhash_pages = new_pages;
         self.hash_pages.truncate(new_pages as usize);
         while self.hash_pages.len() < new_pages as usize {
-            self.hash_pages
-                .push(vec![OVF_SLOT_EMPTY; OVF_HPAGE_CAP as usize]);
+            self.hash_pages.push(vec![OVF_SLOT_EMPTY; OVF_HPAGE_CAP as usize]);
         }
         for pg in &mut self.hash_pages {
             pg.fill(OVF_SLOT_EMPTY);
@@ -393,10 +336,8 @@ impl SynthOvfRoot {
     }
 
     fn insert(&mut self, k: SynthKey) {
-        if self.chunks.is_empty() || self.chunks.last().unwrap().len() >= SIFT_ROWLOCK_CHUNK_ENTRIES
-        {
-            self.chunks
-                .push(Vec::with_capacity(SIFT_ROWLOCK_CHUNK_ENTRIES));
+        if self.chunks.is_empty() || self.chunks.last().unwrap().len() >= SIFT_ROWLOCK_CHUNK_ENTRIES {
+            self.chunks.push(Vec::with_capacity(SIFT_ROWLOCK_CHUNK_ENTRIES));
         }
         if root_needs_hash_spare(self.nentries, self.nhash_pages, self.nhash_pages) {
             self.hash_rebuild(self.nhash_pages * 2);
@@ -453,8 +394,8 @@ impl SynthOvfRoot {
             self.nentries -= 1;
             self.chunks[e_cid as usize][e_idx as usize] = last;
             if let Some(pos) = last_pos {
-                self.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize]
-                    [(pos & OVF_HPAGE_MASK) as usize] = slot_pack(e_cid, last.1, e_idx);
+                self.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize][(pos & OVF_HPAGE_MASK) as usize] =
+                    slot_pack(e_cid, last.1, e_idx);
             } else {
                 self.hash_insert(last.0, e_cid, e_idx, last.1);
             }
@@ -497,11 +438,7 @@ fn ovf_inplace_slot_swap_and_deferred_rehash_bench() {
     const TOTAL: usize = 8_192;
     const DRAIN: usize = 8_000;
     let keys: Vec<SynthKey> = (0..TOTAL)
-        .map(|i| SynthKey {
-            db_oid: 1,
-            rel_number: 42,
-            tid: ((i as u64 + 1) << 16) | ((i % 200) as u64 + 1),
-        })
+        .map(|i| SynthKey { db_oid: 1, rel_number: 42, tid: ((i as u64 + 1) << 16) | ((i % 200) as u64 + 1) })
         .collect();
 
     let mut legacy = SynthOvfRoot::new(1);
@@ -574,11 +511,7 @@ fn settle_batch_single_pass_bucketing_and_esc_batching_bench() {
 
     let recs: Vec<(SynthKey, u64)> = (0..NRECS)
         .map(|i| {
-            let k = SynthKey {
-                db_oid: 1,
-                rel_number: 7,
-                tid: ((i as u64 + 1) << 16) | 1,
-            };
+            let k = SynthKey { db_oid: 1, rel_number: 7, tid: ((i as u64 + 1) << 16) | 1 };
             (k, (i % 4) as u64)
         })
         .collect();

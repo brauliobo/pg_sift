@@ -3,9 +3,7 @@ use crate::dml::leaf::{t1_xid_did_commit, t1_xid_in_progress, t1_xid_is_current}
 use crate::dml::mvcc::{CSiftTblDel, del_of, sift_tbl_xid_aborted};
 use crate::table::common::tbl_pg_val;
 use crate::tomb::abi::{CSiftTombLog, CSiftTombWalk};
-use crate::tomb::iter::{
-    sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next, sift_tomb_walk_end,
-};
+use crate::tomb::iter::{sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next, sift_tomb_walk_end};
 use crate::tomb::runtime::{sift_rs_f1_tomb_find, sift_rs_f1_tomb_hot_pred, sift_rs_f1_tomb_sync};
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -17,8 +15,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_table_f1::vac_engine::{
-    F1DelLookup, F1MaintRuntime, F1TombView, F1VacBatch, F1VacOracle, FROZEN_XID, TombKeepAction,
-    xid_precedes,
+    F1DelLookup, F1MaintRuntime, F1TombView, F1VacBatch, F1VacOracle, FROZEN_XID, TombKeepAction, xid_precedes,
 };
 const _: () = assert!(size_of::<CSiftTblDel>() == 40);
 sift_pg_base::pg_backend_local! {
@@ -61,10 +58,7 @@ impl VacOracle {
 }
 /// # Safety
 /// `rel` is an open relation and `oracle` was made from its state.
-pub(crate) unsafe fn sync_all_tombs(
-    rel: *mut HostRel,
-    oracle: &VacOracle,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sync_all_tombs(rel: *mut HostRel, oracle: &VacOracle) -> Result<(), SiftError> {
     // SAFETY: the caller passes an open relation; its log and the directory slot of the log are live.
     unsafe { sift_rs_f1_tomb_sync(rel, oracle.tomb, (*(*oracle.tomb).dir).cast(), true) }
 }
@@ -78,9 +72,7 @@ impl TombWalk {
     }
     pub(crate) fn next_view(&mut self) -> Result<Option<F1TombView>, SiftError> {
         // SAFETY: the walk returns a live entry, which is copied before the walk goes on.
-        Ok(self
-            .next_entry()?
-            .map(|e| tomb_view(unsafe { &*e.as_ptr() })))
+        Ok(self.next_entry()?.map(|e| tomb_view(unsafe { &*e.as_ptr() })))
     }
 }
 impl Drop for TombWalk {
@@ -110,12 +102,7 @@ impl F1VacOracle for VacOracle {
             opt_slice(found, n.max(0) as usize)
         };
         let del = del_of(ents);
-        Ok(F1DelLookup {
-            state: del.state,
-            xid: del.xid,
-            hot: del.hot,
-            succ: del.succ,
-        })
+        Ok(F1DelLookup { state: del.state, xid: del.xid, hot: del.hot, succ: del.succ })
     }
     fn hot_member(&mut self, key: u64) -> Result<bool, SiftError> {
         Ok(self.hot_pred(key)?.is_some())
@@ -128,26 +115,13 @@ fn ip_to_key(ip: CItemPointerData) -> u64 {
 }
 #[inline]
 fn tomb_view(e: &CSiftTomb) -> F1TombView {
-    F1TombView {
-        key: e.key,
-        xid: e.xid,
-        cid: e.cid,
-        succ: e.succ,
-        kind: e.kind,
-        flags: e.flags,
-    }
+    F1TombView { key: e.key, xid: e.xid, cid: e.cid, succ: e.succ, kind: e.kind, flags: e.flags }
 }
-pub(crate) unsafe extern "C" fn vac_dead_has(
-    ip: *mut CItemPointerData,
-    batch: *mut F1VacBatch,
-) -> bool {
+pub(crate) unsafe extern "C" fn vac_dead_has(ip: *mut CItemPointerData, batch: *mut F1VacBatch) -> bool {
     // SAFETY: the bulk delete passes a row address and the batch it was started with.
     unsafe { (*batch).dead_has(ip_to_key(*ip)) }
 }
-pub(crate) unsafe extern "C" fn vac_index_dead_has(
-    ip: *mut CItemPointerData,
-    batch: *mut F1VacBatch,
-) -> bool {
+pub(crate) unsafe extern "C" fn vac_index_dead_has(ip: *mut CItemPointerData, batch: *mut F1VacBatch) -> bool {
     // SAFETY: the index bulk delete passes a row address and the batch it was started with.
     unsafe { (*batch).index_dead_has(ip_to_key(*ip)) }
 }
@@ -157,18 +131,13 @@ pub(crate) struct TombKeep<'a> {
 }
 impl TombKeep<'_> {
     pub(crate) fn keep(&mut self, e: CSiftTomb) -> Result<Option<CSiftTomb>, SiftError> {
-        let action = self
-            .batch
-            .eval_tomb_keep(&mut self.oracle, &tomb_view(&e))?;
+        let action = self.batch.eval_tomb_keep(&mut self.oracle, &tomb_view(&e))?;
         Ok(match action {
             TombKeepAction::Drop => None,
             TombKeepAction::KeepUnchanged => Some(e),
-            TombKeepAction::KeepRewrite { new_succ } => Some(CSiftTomb {
-                succ: new_succ,
-                xid: FROZEN_XID,
-                cid: 0,
-                ..e
-            }),
+            TombKeepAction::KeepRewrite { new_succ } => {
+                Some(CSiftTomb { succ: new_succ, xid: FROZEN_XID, cid: 0, ..e })
+            }
         })
     }
 }
@@ -224,10 +193,7 @@ pub(crate) fn sift_rs_f1_maint_pass_worked(
     blocks_before: u32,
     blocks_after: u32,
 ) -> bool {
-    F1_MAINT_RT.with(|c| {
-        c.borrow()
-            .pass_found_work(promoted, merged, blocks_before, blocks_after)
-    })
+    F1_MAINT_RT.with(|c| c.borrow().pass_found_work(promoted, merged, blocks_before, blocks_after))
 }
 pub(crate) fn sift_rs_f1_maint_worker_idle(
     initial: bool,

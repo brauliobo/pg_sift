@@ -43,11 +43,7 @@ pub unsafe fn sift_agg_preagg_scope_bind(
         if out.is_null() {
             return false;
         }
-        *out = CSiftPreaggScopeBind {
-            mode: SIFT_PSCOPE_NONE,
-            scope_dim: -1,
-            weights: ptr::null(),
-        };
+        *out = CSiftPreaggScopeBind { mode: SIFT_PSCOPE_NONE, scope_dim: -1, weights: ptr::null() };
         if weights.is_null() {
             return true;
         }
@@ -76,11 +72,7 @@ pub unsafe fn sift_agg_preagg_scope_bind(
             return false;
         }
         let unit = sift_f2_agg_unit_weights(weights);
-        (*out).mode = if unit {
-            SIFT_PSCOPE_MEMBERSHIP
-        } else {
-            SIFT_PSCOPE_MULTIPLICITY
-        };
+        (*out).mode = if unit { SIFT_PSCOPE_MEMBERSHIP } else { SIFT_PSCOPE_MULTIPLICITY };
         (*out).scope_dim = dim;
         (*out).weights = weights;
         true
@@ -119,19 +111,11 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
             }
             let code = key as usize;
             let (start, end) = (*d.off.add(code), *d.off.add(code + 1));
-            sift_agg_scope_weight_str(
-                sbr.weights.cast(),
-                d.bytes.add(start as usize),
-                (end - start) as i32,
-            )
+            sift_agg_scope_weight_str(sbr.weights.cast(), d.bytes.add(start as usize), (end - start) as i32)
         } else {
             sift_agg_scope_weight_i64(sbr.weights.cast(), gr.keys[sd])
         };
-        if sbr.mode == SIFT_PSCOPE_MEMBERSHIP {
-            u32::from(w > 0)
-        } else {
-            w
-        }
+        if sbr.mode == SIFT_PSCOPE_MEMBERSHIP { u32::from(w > 0) } else { w }
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(

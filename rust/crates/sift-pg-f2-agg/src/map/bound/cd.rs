@@ -85,10 +85,8 @@ pub(crate) fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
     unsafe {
         let attno = *store.leaf_attno.add(leaf as usize);
         let first = *store.att_first.add(attno as usize);
-        let n = crate::source::store_schema::sift_f2_store_attr_leaves(
-            ptr::addr_of!(*store).cast(),
-            c_int::from(attno),
-        );
+        let n =
+            crate::source::store_schema::sift_f2_store_attr_leaves(ptr::addr_of!(*store).cast(), c_int::from(attno));
         for l in first..(first + n) {
             if l >= 0 && (l as usize) < store.ncols as usize {
                 let lu = l as usize;
@@ -98,12 +96,7 @@ pub(crate) fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
     }
 }
 #[inline]
-pub(crate) fn mark_cube(
-    used: &mut [u64],
-    store: &CMapF2Store,
-    cd: &CSiftPreaggCubeDesc,
-    bail: &mut bool,
-) {
+pub(crate) fn mark_cube(used: &mut [u64], store: &CMapF2Store, cd: &CSiftPreaggCubeDesc, bail: &mut bool) {
     if cd.nsketches > 0 {
         *bail = true;
         return;
@@ -135,12 +128,7 @@ pub(crate) unsafe fn cd_mark_quals_and_filter<L: Copy + Into<c_int>>(
         let mut attnos = [0i32; 256];
         let natt = crate::common::or_err(
             err,
-            sift_pg_map_pull_quals_attnos(
-                index,
-                fact_quals.cast(),
-                attnos.as_mut_ptr(),
-                attnos.len() as i32,
-            ),
+            sift_pg_map_pull_quals_attnos(index, fact_quals.cast(), attnos.as_mut_ptr(), attnos.len() as i32),
             -1,
         );
         if err_failed(err) || natt < 0 {
@@ -163,13 +151,7 @@ pub(crate) unsafe fn cd_mark_quals_and_filter<L: Copy + Into<c_int>>(
         let mut new_bloom = stored_att_bloom;
         let filtered = crate::common::or_err(
             err,
-            sift_pg_map_filter_inputs_bms(
-                stored_inputs,
-                store,
-                used.as_ptr(),
-                used.len() as i32,
-                &mut new_bloom,
-            ),
+            sift_pg_map_filter_inputs_bms(stored_inputs, store, used.as_ptr(), used.len() as i32, &mut new_bloom),
             stored_inputs,
         );
         return_on_error!(err);
@@ -188,16 +170,8 @@ pub(crate) unsafe fn map_cd_filter_rs(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        *att_bloom_out = if !stored.is_null() {
-            (*stored).att_bloom
-        } else {
-            0
-        };
-        *inputs_out = if !stored.is_null() {
-            (*stored).inputs
-        } else {
-            ptr::null()
-        };
+        *att_bloom_out = if !stored.is_null() { (*stored).att_bloom } else { 0 };
+        *inputs_out = if !stored.is_null() { (*stored).inputs } else { ptr::null() };
         if stored.is_null() {
             return;
         }

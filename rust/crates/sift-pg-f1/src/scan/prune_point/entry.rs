@@ -61,14 +61,7 @@ unsafe fn prune_keys(
             return prune_point_tids(src, c, i, col, keys, keep);
         }
         let (mut rows, mut nrows) = (ptr::null_mut(), 0u32);
-        if !cseg_point_rows_try(
-            seg,
-            col,
-            keys.as_ptr(),
-            keys.len() as i32,
-            &mut rows,
-            &mut nrows,
-        )? {
+        if !cseg_point_rows_try(seg, col, keys.as_ptr(), keys.len() as i32, &mut rows, &mut nrows)? {
             return Ok(false);
         }
         if !c.prow.is_null() {
@@ -134,16 +127,8 @@ pub(crate) unsafe fn scan_prune_places_impl(
             ((*(src as *const SiftColSourceC)).flags, sg.nsb, sg.sbdir)
         };
         let op_ok = (p.op as u32) == SIFT_COL_CMP_PREFIX
-            || matches!(
-                p.op as u32,
-                SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE
-            );
-        if (flags & SIFT_COLO_POINT_TIDS) == 0
-            || !c.prow.is_null()
-            || c.ptids
-            || p.nvals != 1
-            || !op_ok
-        {
+            || matches!(p.op as u32, SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE);
+        if (flags & SIFT_COLO_POINT_TIDS) == 0 || !c.prow.is_null() || c.ptids || p.nvals != 1 || !op_ok {
             return Ok(false);
         }
         let mut from = 0u32;
@@ -160,11 +145,7 @@ pub(crate) unsafe fn scan_prune_places_impl(
         {
             return Ok(false);
         }
-        if (flags & SIFT_COLO_POINT_LAZY) != 0
-            && !c.others
-            && n >= SIFT_CPOINT_CHUNK_MIN
-            && keep_some(nsb, keep)
-        {
+        if (flags & SIFT_COLO_POINT_LAZY) != 0 && !c.others && n >= SIFT_CPOINT_CHUNK_MIN && keep_some(nsb, keep) {
             let ps = cseg_point_stream_open_places_try(seg, col, from, to)?;
             if !ps.is_null() {
                 c.ps = ps;
@@ -200,12 +181,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
     unsafe {
         let (schema, nsb, sbdir, flags) = {
             let sg = &*(seg as *const SiftColSegmentC);
-            (
-                sg.schema,
-                sg.nsb,
-                sg.sbdir,
-                (*(src as *const SiftColSourceC)).flags,
-            )
+            (sg.schema, sg.nsb, sg.sbdir, (*(src as *const SiftColSourceC)).flags)
         };
         let parent = (*(*schema).cols.add(col as usize)).parent;
         if (!c.prow.is_null() && parent < 0) || c.ptids {
@@ -225,14 +201,13 @@ pub(crate) unsafe fn scan_prune_point_impl(
             if pnk > 0 {
                 let pcnt = cseg_point_count(seg, col);
                 let est = f64::from(nkeys) * (pcnt as f64) / (pnk as f64);
-                let cap = f64::from(SIFT_CPOINT_DENSE_ROWS)
-                    .max((total_rows as f64) / f64::from(SIFT_CPOINT_DENSE_SHARE));
+                let cap =
+                    f64::from(SIFT_CPOINT_DENSE_ROWS).max((total_rows as f64) / f64::from(SIFT_CPOINT_DENSE_SHARE));
                 if est > cap {
                     return Ok(false);
                 }
             }
-            if nkeys > SIFT_CPOINT_MIN_KEYS
-                && (nkeys as u64) > u64::from(kept_units(nsb, keep)) * SIFT_CPOINT_UNIT_KEYS
+            if nkeys > SIFT_CPOINT_MIN_KEYS && (nkeys as u64) > u64::from(kept_units(nsb, keep)) * SIFT_CPOINT_UNIT_KEYS
             {
                 return Ok(false);
             }

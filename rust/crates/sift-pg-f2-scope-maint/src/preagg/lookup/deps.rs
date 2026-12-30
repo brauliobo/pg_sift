@@ -2,18 +2,16 @@ use crate::c::{sift_host_hash_bytes, sift_host_hash_bytes_ext};
 use crate::f2::preagg::common::host_alloc_array;
 use crate::host::{host_free_ptr, sift_deps_pool_parse};
 use crate::preagg::{
-    F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT, F2C_PV_LDEP_MAP_HASH,
-    F2C_PV_LDEP_RANGE_OVERLAP, F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS,
-    F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_VEC_PUSH, f2c_phase_visit,
+    F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT, F2C_PV_LDEP_MAP_HASH, F2C_PV_LDEP_RANGE_OVERLAP,
+    F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS, F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_VEC_PUSH, f2c_phase_visit,
 };
 use core::ffi::{CStr, c_char};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_f2_derived::lookup::{
-    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY,
-    SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED,
-    SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_MAP_COMPLETE,
-    SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2,
+    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP,
+    SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED, SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_FK_COMPLETE,
+    SIFT_LDEP_SLOT_MAP_COMPLETE, SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2,
     make_lookup_spec,
 };
 const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
@@ -49,8 +47,7 @@ const _: () = assert!(offset_of!(SiftDerivedListPart, deps_loaded) == 405);
 pub use crate::host::maxalign64 as align8;
 pub(crate) use sift_f2_derived::lookup_deps_ops::{
     LookupDepsSlotMeta, deps_slot_validate_meta, deps_spec_valid, ldep_packed_bytes,
-    range_overlaps_sorted as pure_range_overlaps_sorted, sets_intersect_packed,
-    sorted_i64_bytes_contains,
+    range_overlaps_sorted as pure_range_overlaps_sorted, sets_intersect_packed, sorted_i64_bytes_contains,
 };
 fn sets_intersect_impl(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: &[i64]) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_INTERSECT);
@@ -175,18 +172,11 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
                 return false;
             }
             let dh = &*p.deps_v2_hdr;
-            let expected_spec = make_lookup_spec(
-                p.hdr.lk_attr_attnum,
-                p.hdr.lk_key_attnum[0],
-                p.hdr.lk_key_attnum[1],
-            );
-            let known_flags = SIFT_LDEP_HDR_BYPASS_ONLY
-                | SIFT_LDEP_HDR_HAS_REFS
-                | SIFT_LDEP_HDR_HAS_RDEP
-                | SIFT_LDEP_HDR_REFS_POOLED;
+            let expected_spec = make_lookup_spec(p.hdr.lk_attr_attnum, p.hdr.lk_key_attnum[0], p.hdr.lk_key_attnum[1]);
+            let known_flags =
+                SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED;
             if dh.magic != SIFT_LOOKUP_DEPS_MAGIC
-                || (dh.version != SIFT_LOOKUP_DEPS_VERSION
-                    && dh.version != SIFT_LOOKUP_DEPS_VERSION_V2)
+                || (dh.version != SIFT_LOOKUP_DEPS_VERSION && dh.version != SIFT_LOOKUP_DEPS_VERSION_V2)
                 || (dh.flags & !known_flags) != 0
                 || dh.directory_off != size_of::<SiftLookupDepsHdr>() as u32
                 || g >= dh.ngranules
@@ -196,8 +186,8 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
                 *corrupt = true;
                 return false;
             }
-            let dir_end = u64::from(dh.directory_off)
-                + u64::from(dh.ngranules) * (size_of::<SiftLookupDepsSlot>() as u64);
+            let dir_end =
+                u64::from(dh.directory_off) + u64::from(dh.ngranules) * (size_of::<SiftLookupDepsSlot>() as u64);
             if dir_end > p.deps_v2_len
                 || if (dh.flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 {
                     dh.data_bytes > p.deps_v2_len - dir_end
@@ -210,9 +200,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
             }
             let mut payload_end = dir_end + dh.data_bytes;
             if (dh.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 {
-                if dh.version < SIFT_LOOKUP_DEPS_VERSION_V2
-                    || (dh.flags & SIFT_LDEP_HDR_HAS_REFS) == 0
-                {
+                if dh.version < SIFT_LOOKUP_DEPS_VERSION_V2 || (dh.flags & SIFT_LDEP_HDR_HAS_REFS) == 0 {
                     *corrupt = true;
                     return false;
                 }
@@ -236,9 +224,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
                 sift_pg_base::guard::opt_slice(p.deps_v2_data, p.deps_v2_len as usize),
                 &*p.deps_v2_slots.add(g as usize),
             );
-            if deps_slot_validate(sec_slice, s, dh.version, dh.flags, dir_end, payload_end)
-                .is_some()
-            {
+            if deps_slot_validate(sec_slice, s, dh.version, dh.flags, dir_end, payload_end).is_some() {
                 *corrupt = true;
                 return false;
             }
@@ -257,10 +243,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
             };
             let (mut entity_hit, mut map_hit) = (false, false);
             if !dv.entity_unchanged {
-                if !dv.entity_exact
-                    || dv.entity_unkeyed_add
-                    || (s.flags & SIFT_LDEP_SLOT_FK_COMPLETE) == 0
-                {
+                if !dv.entity_exact || dv.entity_unkeyed_add || (s.flags & SIFT_LDEP_SLOT_FK_COMPLETE) == 0 {
                     return false;
                 }
                 let eids = conn_keys_slice(&dv.entity_ids);
@@ -282,14 +265,8 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
                         let off = s.fk_off as usize;
                         let bw = sec_slice[off];
                         let bytes = ldep_packed_bytes(s.nfks, bw) as usize;
-                        entity_hit = sets_intersect_impl(
-                            &sec_slice[off..off + bytes],
-                            s.fk_min,
-                            bw,
-                            true,
-                            s.nfks,
-                            eids,
-                        );
+                        entity_hit =
+                            sets_intersect_impl(&sec_slice[off..off + bytes], s.fk_min, bw, true, s.nfks, eids);
                     } else {
                         entity_hit = true;
                     }
@@ -326,8 +303,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
             *corrupt = true;
             return false;
         }
-        let span_bytes =
-            sift_pg_base::guard::opt_slice(p.ref_data.add(rspan.off as usize), rspan.len as usize);
+        let span_bytes = sift_pg_base::guard::opt_slice(p.ref_data.add(rspan.off as usize), rspan.len as usize);
         let mut deps = SiftDerivedGranDeps::default();
         sift_pg_base::guard::copy_opt(
             span_bytes.as_ptr(),
@@ -356,14 +332,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
                 && range_overlaps_sorted(eids, deps.fk_min, deps.fk_max)
                 && bloom_may_match(deps.fk_bloom, eids, dv.entity_bloom_union)
             {
-                entity_hit = sets_intersect_impl(
-                    &span_bytes[fk_off..map_off],
-                    0,
-                    0,
-                    false,
-                    deps.n_fks,
-                    eids,
-                );
+                entity_hit = sets_intersect_impl(&span_bytes[fk_off..map_off], 0, 0, false, deps.n_fks, eids);
             }
         }
         if !dv.lookup_unchanged {
@@ -372,14 +341,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
             }
             let mhs = conn_keys_slice(&dv.map_hashes);
             if deps.n_maps > 0 && bloom_may_match(deps.map_bloom, mhs, dv.map_bloom_union) {
-                map_hit = sets_intersect_impl(
-                    &span_bytes[map_off..need as usize],
-                    0,
-                    0,
-                    false,
-                    deps.n_maps,
-                    mhs,
-                );
+                map_hit = sets_intersect_impl(&span_bytes[map_off..need as usize], 0, 0, false, deps.n_maps, mhs);
             }
         }
         !entity_hit && !map_hit
@@ -428,10 +390,7 @@ unsafe fn sort_dedup_i64_raw(ptr_i64: *mut i64, n: &mut u32) {
         *n = w as u32;
     }
 }
-pub unsafe extern "C" fn sift_gran_deps_finish(
-    buf: *mut SiftGranDepsBuf,
-    hdr: *mut SiftDerivedGranDeps,
-) -> u64 {
+pub unsafe extern "C" fn sift_gran_deps_finish(buf: *mut SiftGranDepsBuf, hdr: *mut SiftDerivedGranDeps) -> u64 {
     unsafe {
         f2c_phase_visit(F2C_PV_LDEP_GRAN_FINISH);
         let (b, h) = (&mut *buf, &mut *hdr);
@@ -460,31 +419,22 @@ pub unsafe extern "C" fn sift_gran_deps_finish(
         (size_of::<SiftDerivedGranDeps>() as u64) + u64::from(b.n_fks) * 8 + u64::from(b.n_maps) * 8
     }
 }
-pub(crate) unsafe fn sift_lookup_deps_has_map(
-    p: &SiftDerivedListPart,
-    g: u32,
-    map_hash: i64,
-) -> bool {
+pub(crate) unsafe fn sift_lookup_deps_has_map(p: &SiftDerivedListPart, g: u32, map_hash: i64) -> bool {
     unsafe {
         if !p.deps_v2_slots.is_null() {
             let s = &*p.deps_v2_slots.add(g as usize);
             if s.nmaps == 0 || s.map_codec != SIFT_LDEP_CODEC_FIXED64 || p.deps_v2_data.is_null() {
                 return false;
             }
-            let m = sift_pg_base::guard::opt_slice(
-                p.deps_v2_data.add(s.map_off as usize),
-                (s.nmaps as usize) * 8,
-            );
+            let m = sift_pg_base::guard::opt_slice(p.deps_v2_data.add(s.map_off as usize), (s.nmaps as usize) * 8);
             return sorted_i64_contains(m, s.nmaps, map_hash);
         }
-        if (p.hdr.flags & SIFT_DERIVED_LIST_DEPS) != 0 && !p.refs.is_null() && !p.ref_data.is_null()
-        {
+        if (p.hdr.flags & SIFT_DERIVED_LIST_DEPS) != 0 && !p.refs.is_null() && !p.ref_data.is_null() {
             let rs = *p.refs.add(g as usize);
             if (rs.len as usize) < size_of::<SiftDerivedGranDeps>() {
                 return false;
             }
-            let sb =
-                sift_pg_base::guard::opt_slice(p.ref_data.add(rs.off as usize), rs.len as usize);
+            let sb = sift_pg_base::guard::opt_slice(p.ref_data.add(rs.off as usize), rs.len as usize);
             let deps: SiftDerivedGranDeps = crate::preagg::read_pod(sb.as_ptr());
             if deps.n_maps == 0 {
                 return false;

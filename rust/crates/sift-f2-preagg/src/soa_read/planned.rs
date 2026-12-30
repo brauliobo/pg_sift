@@ -49,21 +49,8 @@ where
         });
     }
     let layout = AosCellLayout::from_cube(cd);
-    let iter = plan
-        .kept_blocks
-        .iter()
-        .zip(blocks.iter())
-        .map(|(kb, &blk)| (kb.ncells as usize, blk));
-    decode_aos_blocks_into(
-        cd,
-        &layout,
-        plan.kept_cells,
-        plan.max_blk_cells,
-        iter,
-        spec,
-        stats,
-        alloc_buf,
-    )
+    let iter = plan.kept_blocks.iter().zip(blocks.iter()).map(|(kb, &blk)| (kb.ncells as usize, blk));
+    decode_aos_blocks_into(cd, &layout, plan.kept_cells, plan.max_blk_cells, iter, spec, stats, alloc_buf)
 }
 
 /// Decodes pre-selected micro-block byte slices directly into a reusable
@@ -92,10 +79,5 @@ pub fn soa_decode_planned_blocks_into_soa(
         decode_block(cd, blk, n, spec, None, Some(soa_dst), out_pos, &mut stats)?;
         out_pos += n;
     }
-    Ok(SoaReuseResult {
-        ncells: plan.kept_cells,
-        pruned_all: false,
-        budget_exceeded: false,
-        stats,
-    })
+    Ok(SoaReuseResult { ncells: plan.kept_cells, pruned_all: false, budget_exceeded: false, stats })
 }

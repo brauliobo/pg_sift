@@ -1,9 +1,7 @@
 use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::dir_cov::CSiftColDeltaDirEntry;
 use crate::cd::dir_cov_pg::CSiftCdCoverage;
-use crate::cd::dir_io::{
-    sift_rs_cddir_cov_batches_extract, sift_rs_cddir_cov_chunk_take, sift_rs_cddir_parts_summary,
-};
+use crate::cd::dir_io::{sift_rs_cddir_cov_batches_extract, sift_rs_cddir_cov_chunk_take, sift_rs_cddir_parts_summary};
 use crate::cd::point::sift_rs_col_delta_index_pages;
 pub use crate::cd::xlog::{CSiftXlCddirAppend, CSiftXlCddirNewHdr};
 use crate::host_helpers::host_free;
@@ -13,9 +11,7 @@ use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_table_f2::col_delta::dir_cov::{
-    self, DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF,
-};
+use sift_table_f2::col_delta::dir_cov::{self, DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF};
 use sift_table_f2::col_delta::disk;
 use sift_table_f2::col_delta::disk::{
     BatchDirSummary, DirEntryItem, DirHeadSnapshot, DiskDirHost, XlCddirAppendRec, XlCddirNewHdrRec,
@@ -62,12 +58,7 @@ impl Default for CDiskOpArg {
         }
     }
 }
-pub type DiskOpFn = unsafe fn(
-    ctx: *mut c_void,
-    op: c_int,
-    arg: *mut CDiskOpArg,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+pub type DiskOpFn = unsafe fn(ctx: *mut c_void, op: c_int, arg: *mut CDiskOpArg, err: *mut SiftErrBuf) -> SiftStatus;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(i32)]
 enum CdDiskOp {
@@ -161,11 +152,7 @@ impl PgDiskDirHost {
         v2: bool,
         f: impl FnOnce(*mut CSiftCdCoverage, u32) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
-        let (cov, ncov) = if v2 {
-            self.extract_cov_range(at, len, first_ord)?
-        } else {
-            (ptr::null_mut(), 0)
-        };
+        let (cov, ncov) = if v2 { self.extract_cov_range(at, len, first_ord)? } else { (ptr::null_mut(), 0) };
         let res = f(cov, ncov);
         if !cov.is_null() {
             unsafe { host_free(cov) };
@@ -183,30 +170,14 @@ impl DiskDirHost for PgDiskDirHost {
         share_lock: bool,
         _n: usize,
     ) -> Result<(DirHeadSnapshot, bool), SiftError> {
-        let mut arg = CDiskOpArg {
-            blk: dh,
-            flag_a: share_lock,
-            ..CDiskOpArg::default()
-        };
+        let mut arg = CDiskOpArg { blk: dh, flag_a: share_lock, ..CDiskOpArg::default() };
         self.call_op(CdDiskOp::LockHead as i32, &mut arg)?;
         self.head_page = arg.page_out;
         let page = unsafe { opt_slice(self.head_page.cast::<u8>(), SIFT_RS_BLCKSZ) };
         let hdr = DirHdr::decode_le(&page[PAGE_DATA_OFF..]);
         let is_v2 = dir_cov::page_is_v2(page);
-        let prefix = if (hdr.flags & 1) != 0 {
-            hdr.chain_mask
-        } else {
-            u32::MAX
-        };
-        Ok((
-            DirHeadSnapshot {
-                hdr,
-                is_v2,
-                prefix,
-                room_ok: false,
-            },
-            true,
-        ))
+        let prefix = if (hdr.flags & 1) != 0 { hdr.chain_mask } else { u32::MAX };
+        Ok((DirHeadSnapshot { hdr, is_v2, prefix, room_ok: false }, true))
     }
     fn check_v2_room(&mut self, fit: usize, total_delta: u32) -> Result<bool, SiftError> {
         let (cov, ncov) = self.extract_cov_range(0, self.n, total_delta)?;
@@ -228,34 +199,18 @@ impl DiskDirHost for PgDiskDirHost {
         (lo, hi, tb)
     }
     fn test_fault_commit(&mut self) -> Result<(), SiftError> {
-        let mut arg = CDiskOpArg {
-            i32_a: 0,
-            ..CDiskOpArg::default()
-        };
+        let mut arg = CDiskOpArg { i32_a: 0, ..CDiskOpArg::default() };
         self.call_op(CdDiskOp::TestFault as i32, &mut arg)
     }
     fn test_fault_ovf_split(&mut self) -> Result<(), SiftError> {
-        let mut arg = CDiskOpArg {
-            i32_a: 1,
-            ..CDiskOpArg::default()
-        };
+        let mut arg = CDiskOpArg { i32_a: 1, ..CDiskOpArg::default() };
         self.call_op(CdDiskOp::TestFault as i32, &mut arg)
     }
-    fn append_inpl_fast(
-        &mut self,
-        xl: &XlCddirAppendRec,
-        ents: &[DirEntryItem],
-        _v2: bool,
-    ) -> Result<(), SiftError> {
+    fn append_inpl_fast(&mut self, xl: &XlCddirAppendRec, ents: &[DirEntryItem], _v2: bool) -> Result<(), SiftError> {
         let c_ents: Vec<CSiftColDeltaDirEntry> = ents.iter().map(to_c_entry).collect();
         let c_xl = to_c_xl(xl);
-        let mut arg = CDiskOpArg {
-            xl: &c_xl,
-            ents: c_ents.as_ptr(),
-            cov: self.acov,
-            u32_a: self.ancov,
-            ..CDiskOpArg::default()
-        };
+        let mut arg =
+            CDiskOpArg { xl: &c_xl, ents: c_ents.as_ptr(), cov: self.acov, u32_a: self.ancov, ..CDiskOpArg::default() };
         self.head_page = ptr::null();
         self.call_op(CdDiskOp::AppendInpl as i32, &mut arg)
     }
@@ -297,12 +252,7 @@ impl DiskDirHost for PgDiskDirHost {
         out.extend_from_slice(add_ents);
         Ok(out)
     }
-    fn cov_chunk_take(
-        &mut self,
-        at: usize,
-        rem: usize,
-        first_ord: u32,
-    ) -> Result<usize, SiftError> {
+    fn cov_chunk_take(&mut self, at: usize, rem: usize, first_ord: u32) -> Result<usize, SiftError> {
         let (cov, _ncov, tk) = unsafe {
             let (blks, parts) = (self.blks.add(at), self.parts.add(at));
             sift_rs_cddir_cov_chunk_take(self.rel, blks, parts, rem as i32, first_ord)?
@@ -318,10 +268,7 @@ impl DiskDirHost for PgDiskDirHost {
         Ok(arg.blk)
     }
     fn reserve_gens(&mut self, count: u32) -> Result<u64, SiftError> {
-        let mut arg = CDiskOpArg {
-            u32_a: count,
-            ..CDiskOpArg::default()
-        };
+        let mut arg = CDiskOpArg { u32_a: count, ..CDiskOpArg::default() };
         self.call_op(CdDiskOp::ReserveGens as i32, &mut arg)?;
         Ok(arg.u64_a)
     }
@@ -350,24 +297,18 @@ impl DiskDirHost for PgDiskDirHost {
             next_dir_blk: nh.next_dir_blk,
             prefix: nh.prefix,
         };
-        self.run_cov_op(
-            at,
-            ents.len(),
-            xl.prev_total_delta_pages,
-            v2,
-            |cov, ncov| {
-                let mut arg = CDiskOpArg {
-                    blk,
-                    xl: &c_xl,
-                    nh: &c_nh,
-                    ents: c_ents.as_ptr(),
-                    cov,
-                    u32_a: ncov,
-                    ..CDiskOpArg::default()
-                };
-                self.call_op(CdDiskOp::WriteOvfTail as i32, &mut arg)
-            },
-        )
+        self.run_cov_op(at, ents.len(), xl.prev_total_delta_pages, v2, |cov, ncov| {
+            let mut arg = CDiskOpArg {
+                blk,
+                xl: &c_xl,
+                nh: &c_nh,
+                ents: c_ents.as_ptr(),
+                cov,
+                u32_a: ncov,
+                ..CDiskOpArg::default()
+            };
+            self.call_op(CdDiskOp::WriteOvfTail as i32, &mut arg)
+        })
     }
     fn format_dir_page(
         &mut self,
@@ -404,11 +345,7 @@ impl DiskDirHost for PgDiskDirHost {
     }
     fn cleanup_on_error(&mut self, created: &[u32]) {
         self.head_page = ptr::null();
-        let mut arg = CDiskOpArg {
-            blks: created.as_ptr(),
-            i32_a: created.len() as i32,
-            ..CDiskOpArg::default()
-        };
+        let mut arg = CDiskOpArg { blks: created.as_ptr(), i32_a: created.len() as i32, ..CDiskOpArg::default() };
         let _ = self.call_op(CdDiskOp::CleanupErr as i32, &mut arg);
     }
 }
@@ -446,8 +383,7 @@ pub unsafe fn sift_rs_disk_dir_add(
     }: DiskDirAddReq<'_, '_>,
 ) -> Result<(), SiftError> {
     let count = n.max(0) as usize;
-    let (blk_slice, part_slice, allocs) =
-        unsafe { (opt_slice(blks, count), opt_slice(parts, count), alloc_blks) };
+    let (blk_slice, part_slice, allocs) = unsafe { (opt_slice(blks, count), opt_slice(parts, count), alloc_blks) };
     let summaries: Vec<BatchDirSummary> = blk_slice
         .iter()
         .zip(part_slice.iter())
@@ -474,16 +410,7 @@ pub unsafe fn sift_rs_disk_dir_add(
         acov: ptr::null_mut(),
         ancov: 0,
     };
-    let res = disk::run_disk_dir_add(
-        &mut host,
-        part_id,
-        is_index,
-        dh,
-        &summaries,
-        allocs,
-        has_capture,
-        tail_blk,
-    )?;
+    let res = disk::run_disk_dir_add(&mut host, part_id, is_index, dh, &summaries, allocs, has_capture, tail_blk)?;
     let mut rec_arg = CDiskOpArg {
         blk: dh,
         flag_a: res.tail_committed,

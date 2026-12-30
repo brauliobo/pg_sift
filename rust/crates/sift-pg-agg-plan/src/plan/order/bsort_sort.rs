@@ -1,6 +1,6 @@
 use super::bsort::{
-    BsEntry, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp, bsort_alloc_in_cx,
-    bsort_compare_rows, bsort_fits, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
+    BsEntry, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp, bsort_alloc_in_cx, bsort_compare_rows, bsort_fits,
+    sift_apc_bsort_par_run, sift_apc_bsort_pfree,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -114,13 +114,7 @@ struct BsParSortJob {
 unsafe extern "C" fn bsort_par_worker(_worker: c_int, ctx: *mut c_void) {
     unsafe {
         let job = &*ctx.cast::<BsParSortJob>();
-        let o = BsOrder {
-            s: ptr::null_mut(),
-            arena: job.arena,
-            cmp: job.cmp,
-            arg: job.arg.cast(),
-            stop: &job.stop,
-        };
+        let o = BsOrder { s: ptr::null_mut(), arena: job.arena, cmp: job.cmp, arg: job.arg.cast(), stop: &job.stop };
         loop {
             if job.stop.load(Ordering::Relaxed) != 0 {
                 return;
@@ -131,14 +125,9 @@ unsafe extern "C" fn bsort_par_worker(_worker: c_int, ctx: *mut c_void) {
             }
             let (lo, hi) = bsort_slice_range(job.nrows, s, job.nslices);
             if hi > lo {
-                let sub =
-                    crate::guard::opt_slice_mut(job.entries.add(lo as usize), (hi - lo) as usize);
-                let _ = fallible_introsort_stoppable(
-                    sub,
-                    job.depth,
-                    &mut |a, b| o.cmp_entries(a, b),
-                    &mut || o.stopped(),
-                );
+                let sub = crate::guard::opt_slice_mut(job.entries.add(lo as usize), (hi - lo) as usize);
+                let _ =
+                    fallible_introsort_stoppable(sub, job.depth, &mut |a, b| o.cmp_entries(a, b), &mut || o.stopped());
             }
         }
     }
@@ -153,10 +142,8 @@ pub unsafe fn bsort_sort_in_memory(s: &mut CSiftBlockSort) -> Result<(), SiftErr
             return Ok(());
         }
         let depth = bsort_log2_depth(s.nrows);
-        let pool_ok = !s.is_tuple
-            && s.parallel_safe
-            && s.nrows >= BSORT_PAR_MIN_ROWS
-            && crate::hooks::sift_par_pool_usable();
+        let pool_ok =
+            !s.is_tuple && s.parallel_safe && s.nrows >= BSORT_PAR_MIN_ROWS && crate::hooks::sift_par_pool_usable();
         if pool_ok && let Some(raw_cmp) = s.raw_cmp {
             let mut nt = crate::hooks::sift_par_pool_threads();
             if nt > 1 {
@@ -206,12 +193,9 @@ pub unsafe fn bsort_sort_in_memory(s: &mut CSiftBlockSort) -> Result<(), SiftErr
                         let mid = bounds[p + 1] as usize;
                         if p + 1 < slices {
                             let hi = bounds[p + 2] as usize;
-                            merge_sorted_slices(
-                                &src_s[lo..mid],
-                                &src_s[mid..hi],
-                                &mut dst_s[lo..hi],
-                                |a, b| raw_entry_cmp(arena, raw_cmp, raw_arg.cast(), a, b),
-                            );
+                            merge_sorted_slices(&src_s[lo..mid], &src_s[mid..hi], &mut dst_s[lo..hi], |a, b| {
+                                raw_entry_cmp(arena, raw_cmp, raw_arg.cast(), a, b)
+                            });
                             next_slices += 1;
                             next_bounds[next_slices] = bounds[p + 2];
                         } else {
@@ -242,16 +226,9 @@ pub unsafe fn bsort_sort_in_memory(s: &mut CSiftBlockSort) -> Result<(), SiftErr
             ));
         }
         let (entries_ptr, nrows) = (s.entries, s.nrows as usize);
-        let o = BsOrder {
-            s: ptr::null_mut(),
-            arena: s.arena,
-            cmp: s.raw_cmp,
-            arg: s.raw_arg.cast(),
-            stop: ptr::null(),
-        };
+        let o =
+            BsOrder { s: ptr::null_mut(), arena: s.arena, cmp: s.raw_cmp, arg: s.raw_arg.cast(), stop: ptr::null() };
         let arr = sift_pg_base::guard::opt_slice_mut(entries_ptr, nrows);
-        fallible_introsort_stoppable(arr, depth, &mut |a, b| o.cmp_entries(a, b), &mut || {
-            o.stopped()
-        })
+        fallible_introsort_stoppable(arr, depth, &mut |a, b| o.cmp_entries(a, b), &mut || o.stopped())
     }
 }

@@ -7,8 +7,8 @@ use sift_host::Host;
 
 use crate::kernels::{CcStats, bytes_for};
 use crate::policy::{
-    CC_MIN_GAIN, CC_MIN_WRAP, CC_NS_LZ4, CC_NS_ZSTD, CC_RHO_COLD, CC_RHO_HOT, CC_ZSTD_MIN_RAW,
-    CC_ZSTD_PCT, CC_ZSTD_SMALL_PCT, CcAlg, CcMode, CcPolicy, CcScan, scan_lz4,
+    CC_MIN_GAIN, CC_MIN_WRAP, CC_NS_LZ4, CC_NS_ZSTD, CC_RHO_COLD, CC_RHO_HOT, CC_ZSTD_MIN_RAW, CC_ZSTD_PCT,
+    CC_ZSTD_SMALL_PCT, CcAlg, CcMode, CcPolicy, CcScan, scan_lz4,
 };
 use crate::{CC_NHDR, colz_compress_into, pad8, put_i64_le, put_u32_le};
 
@@ -26,11 +26,7 @@ pub(crate) struct CcZTry {
 
 #[inline]
 fn alg_ns(alg: CcAlg) -> f64 {
-    if alg == CcAlg::Lz4 {
-        CC_NS_LZ4
-    } else {
-        CC_NS_ZSTD
-    }
+    if alg == CcAlg::Lz4 { CC_NS_LZ4 } else { CC_NS_ZSTD }
 }
 
 fn wrap_choose_keep_buf<H: Host>(
@@ -45,11 +41,7 @@ fn wrap_choose_keep_buf<H: Host>(
     if matches!(pol.mode, CcMode::None) || rawlen < CC_MIN_WRAP {
         return (None, None);
     }
-    let mut rho = if role == CcRole::Hot {
-        CC_RHO_HOT
-    } else {
-        CC_RHO_COLD
-    };
+    let mut rho = if role == CcRole::Hot { CC_RHO_HOT } else { CC_RHO_COLD };
     let mut algs: [CcAlg; 2] = [CcAlg::None; 2];
     let mut nalg = 0usize;
     match pol.mode {
@@ -85,11 +77,7 @@ fn wrap_choose_keep_buf<H: Host>(
         if stop {
             break;
         }
-        let level = if matches!(pol.mode, CcMode::Layer) {
-            i32::from(pol.level)
-        } else {
-            0
-        };
+        let level = if matches!(pol.mode, CcMode::Layer) { i32::from(pol.level) } else { 0 };
         if rawlen > 32_768 {
             let mut sample = [0u8; 16_384];
             for q in 0..4usize {
@@ -98,9 +86,7 @@ fn wrap_choose_keep_buf<H: Host>(
             }
             match colz_compress_into(host, alg, level, &sample, scratch) {
                 Some(sl) => {
-                    let est = ((sl as f64) / 16_384.0) * (rawlen as f64)
-                        + 16.0
-                        + rho * (rawlen as f64) * alg_ns(alg);
+                    let est = ((sl as f64) / 16_384.0) * (rawlen as f64) + 16.0 + rho * (rawlen as f64) * alg_ns(alg);
                     if est >= best_cost {
                         continue;
                     }
@@ -118,30 +104,20 @@ fn wrap_choose_keep_buf<H: Host>(
         {
             stop = true;
         }
-        let mut cost =
-            (align8(clen) as f64) + (CC_NHDR as f64) + rho * (rawlen as f64) * alg_ns(alg);
+        let mut cost = (align8(clen) as f64) + (CC_NHDR as f64) + rho * (rawlen as f64) * alg_ns(alg);
         if alg == CcAlg::Lz4 {
             lz4_len = clen;
         }
         if alg == CcAlg::Zstd
             && pol.fast_decode
             && lz4_len > 0
-            && clen * 100
-                > lz4_len
-                    * if rawlen >= CC_ZSTD_MIN_RAW {
-                        CC_ZSTD_PCT
-                    } else {
-                        CC_ZSTD_SMALL_PCT
-                    }
+            && clen * 100 > lz4_len * if rawlen >= CC_ZSTD_MIN_RAW { CC_ZSTD_PCT } else { CC_ZSTD_SMALL_PCT }
         {
             cost = best_cost;
         }
         if clen == 0 || cost >= best_cost {
             if keep_lz4 && alg == CcAlg::Lz4 && clen > 0 {
-                lz4_kept = Some(CcZTry {
-                    alg,
-                    buf: scratch[..clen].to_vec(),
-                });
+                lz4_kept = Some(CcZTry { alg, buf: scratch[..clen].to_vec() });
             }
             continue;
         }
@@ -152,10 +128,7 @@ fn wrap_choose_keep_buf<H: Host>(
             lz4_kept = Some(prev);
         }
         best_cost = cost;
-        best = Some(CcZTry {
-            alg,
-            buf: scratch[..clen].to_vec(),
-        });
+        best = Some(CcZTry { alg, buf: scratch[..clen].to_vec() });
     }
     (best, lz4_kept)
 }
@@ -170,22 +143,12 @@ pub(crate) fn wrap_choose_buf<H: Host>(
     wrap_choose_keep_buf(pol, host, raw, role, false, scratch).0
 }
 
-pub(crate) fn wrap_choose<H: Host>(
-    pol: CcPolicy,
-    host: &H,
-    raw: &[u8],
-    role: CcRole,
-) -> Option<CcZTry> {
+pub(crate) fn wrap_choose<H: Host>(pol: CcPolicy, host: &H, raw: &[u8], role: CcRole) -> Option<CcZTry> {
     let mut scratch = Vec::new();
     wrap_choose_keep_buf(pol, host, raw, role, false, &mut scratch).0
 }
 
-pub(crate) fn wrap_choose_scan<H: Host>(
-    pol: CcPolicy,
-    host: &H,
-    raw: &[u8],
-    scan: &mut CcScan,
-) -> Option<CcZTry> {
+pub(crate) fn wrap_choose_scan<H: Host>(pol: CcPolicy, host: &H, raw: &[u8], scan: &mut CcScan) -> Option<CcZTry> {
     scan.seen = false;
     scan.lz4 = false;
     let mut scratch = Vec::new();
@@ -228,11 +191,7 @@ fn emit_delta_byte_node(v: &[i64], dmin: i64, b: u32) -> Vec<u8> {
     put_head(&mut out, CcTag::DeltaByte, b as u8, 0);
     put_i64_le(&mut out, v[0]);
     put_i64_le(&mut out, dmin);
-    for &val in v
-        .iter()
-        .skip(CC_DBYTE_BLOCK as usize)
-        .step_by(CC_DBYTE_BLOCK as usize)
-    {
+    for &val in v.iter().skip(CC_DBYTE_BLOCK as usize).step_by(CC_DBYTE_BLOCK as usize) {
         put_i64_le(&mut out, val);
     }
     let start = out.len();
@@ -327,10 +286,7 @@ pub(super) fn cc_cold_active(pol: CcPolicy, role: CcRole) -> bool {
 
 #[inline]
 fn cold_new_nodes(pol: CcPolicy, n: u32) -> bool {
-    matches!(pol.mode, CcMode::Layer)
-        && pol.alg == CcAlg::Zstd
-        && !pol.explicit_encs
-        && n >= CC_COLD_MIN_ROWS
+    matches!(pol.mode, CcMode::Layer) && pol.alg == CcAlg::Zstd && !pol.explicit_encs && n >= CC_COLD_MIN_ROWS
 }
 
 struct ColdPick {
@@ -357,11 +313,7 @@ fn cold_pick_offer<H: Host>(
         None => cand.len(),
     };
     let take = (z.is_some() || !need_wrapped)
-        && if gain_pct != 0 {
-            (sz as u64) * 100 <= (pk.size as u64) * (100 - gain_pct)
-        } else {
-            sz < pk.size
-        };
+        && if gain_pct != 0 { (sz as u64) * 100 <= (pk.size as u64) * (100 - gain_pct) } else { sz < pk.size };
     if take {
         pk.node = cand;
         pk.z = z;
@@ -385,11 +337,7 @@ pub(super) fn cc_cold_leaf<H: Host>(
     let n = v.len() as u32;
     let more = cold_new_nodes(pol, n);
     let b = bytes_for(st.range);
-    let gain = if pol.fast_decode {
-        CC_COLD_GAIN_PCT
-    } else {
-        CC_COLD_GAIN_L2_PCT
-    };
+    let gain = if pol.fast_decode { CC_COLD_GAIN_PCT } else { CC_COLD_GAIN_L2_PCT };
 
     let init_node = out[start..].to_vec();
     let init_z = wrap_choose_keep_buf(pol, host, &init_node, role, false, scratch).0;
@@ -397,56 +345,21 @@ pub(super) fn cc_cold_leaf<H: Host>(
         Some(zt) => CC_NHDR + align8(zt.buf.len()),
         None => init_node.len(),
     };
-    let mut pk = ColdPick {
-        node: init_node,
-        z: init_z,
-        size: init_sz,
-        tag,
-    };
+    let mut pk = ColdPick { node: init_node, z: init_z, size: init_sz, tag };
 
     if tag == CcTag::ForBit && (w <= 16 || (more && st.range <= u64::from(u32::MAX))) {
         let mut cand = Vec::new();
         emit_forbyte(&mut cand, v, st.min, b);
-        cold_pick_offer(
-            &mut pk,
-            pol,
-            host,
-            role,
-            cand,
-            CcTag::ForByte,
-            if w <= 16 { 0 } else { gain },
-            false,
-            scratch,
-        );
+        cold_pick_offer(&mut pk, pol, host, role, cand, CcTag::ForByte, if w <= 16 { 0 } else { gain }, false, scratch);
     }
     if more {
         if st.drange <= u64::from(u32::MAX) {
             let cand = emit_delta_byte_node(v, st.dmin, bytes_for(st.drange));
-            cold_pick_offer(
-                &mut pk,
-                pol,
-                host,
-                role,
-                cand,
-                CcTag::DeltaByte,
-                gain,
-                true,
-                scratch,
-            );
+            cold_pick_offer(&mut pk, pol, host, role, cand, CcTag::DeltaByte, gain, true, scratch);
         }
         if b >= 2 {
             let cand = emit_bss_node(v, st.min, b);
-            cold_pick_offer(
-                &mut pk,
-                pol,
-                host,
-                role,
-                cand,
-                CcTag::Bss,
-                gain,
-                true,
-                scratch,
-            );
+            cold_pick_offer(&mut pk, pol, host, role, cand, CcTag::Bss, gain, true, scratch);
         }
     }
     out.truncate(start);

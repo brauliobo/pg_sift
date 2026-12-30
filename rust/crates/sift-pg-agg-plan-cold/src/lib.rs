@@ -6,8 +6,8 @@ pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard};
 #[cfg(feature = "host-pg")]
 pub mod plan {
     pub use sift_pg_agg_plan::plan::{
-        abi, bridge, common, consts, cte, dim, expr, fuse, group, host, hybrid, ir, join,
-        maint_types, order, par, pb, qual, rewrites, s1, scope, spill, star, tail, unnest,
+        abi, bridge, common, consts, cte, dim, expr, fuse, group, host, hybrid, ir, join, maint_types, order, par, pb,
+        qual, rewrites, s1, scope, spill, star, tail, unnest,
     };
     pub mod cost {
         pub use sift_pg_agg_plan::plan::cost::*;

@@ -1,6 +1,4 @@
-use crate::f2::storage::abi::base::{
-    CColDef, CColPred, CGranuleDesc, CSecDirEntry, CVariantExcSummary,
-};
+use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc, CSecDirEntry, CVariantExcSummary};
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::{CSiftKeyPlan, CSiftPart};
 use crate::f2::storage::part::prune::{CF2KeySet, CF2Spans, CF2TimeWin};
@@ -29,9 +27,7 @@ pub struct CSiftF2PullSpec {
     pub nelem_pred: c_int,
     pub _pad84: [u8; 4],
     pub elem_pred: *const CColPred,
-    pub gran_sink: Option<
-        unsafe extern "C" fn(*mut c_void, *const sift_abi::handles::SiftF2GranOffer) -> bool,
-    >,
+    pub gran_sink: Option<unsafe extern "C" fn(*mut c_void, *const sift_abi::handles::SiftF2GranOffer) -> bool>,
     pub gran_flush: Option<unsafe extern "C" fn(*mut c_void)>,
     pub gran_arg: *mut c_void,
     pub gran_bail: *const bool,
@@ -45,7 +41,7 @@ pub struct CSiftF2PullSpec {
 }
 sift_pg_base::from_zeros!(CSiftF2PullSpec);
 const _: () = assert!(core::mem::size_of::<CSiftF2PullSpec>() == 168);
-pub use sift_f2_part::part_pull_prune_wire_types::{CSiftF2PullStats};
+pub use sift_f2_part::part_pull_prune_wire_types::CSiftF2PullStats;
 /// C-ABI mirror of `SiftCfiltPred` (`src/col/granule/filter.h`, 192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

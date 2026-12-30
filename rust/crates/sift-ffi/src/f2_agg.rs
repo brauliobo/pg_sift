@@ -20,18 +20,16 @@ static TABLE: F2AggHost = F2AggHost {
     sift_progress_inputs: sift_pg_runtime::crt::progress_ops::sift_progress_inputs,
     sift_rs_r3_horizon_read_guard: sift_pg_runtime::crt::horizon::sift_rs_r3_horizon_read_guard,
     sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
-        sift_pg_runtime::crt::memtrack::sift_rs_r3_mem_init(
-            sift_pg_runtime::crt::memtrack::SiftRsR3MemInitArgs {
-                t,
-                name,
-                parent_cx,
-                create_child,
-                cls,
-                nparticipants,
-                noperators,
-                err,
-            },
-        )
+        sift_pg_runtime::crt::memtrack::sift_rs_r3_mem_init(sift_pg_runtime::crt::memtrack::SiftRsR3MemInitArgs {
+            t,
+            name,
+            parent_cx,
+            create_child,
+            cls,
+            nparticipants,
+            noperators,
+            err,
+        })
     },
     sift_xid_cache_init: sift_pg_runtime::crt::xid_cache::sift_xid_cache_init,
     zone_cover: sift_pg_runtime::root::zoneoff::zone_cover,

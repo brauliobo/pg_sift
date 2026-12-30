@@ -19,15 +19,8 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            nspans = crate::host::sift_f2_granule_spans(
-                rel,
-                part,
-                f.cast(),
-                keys.cast(),
-                plan.cast(),
-                sp_buf.cast(),
-                mcxt,
-            );
+            nspans =
+                crate::host::sift_f2_granule_spans(rel, part, f.cast(), keys.cast(), plan.cast(), sp_buf.cast(), mcxt);
             *items_out = *(sp_buf.cast::<*const [u32; 2]>());
         })
     }?;
@@ -50,13 +43,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         *sk_out = ptr::null_mut();
         *q_out = ptr::null_mut();
         *skip_all_out = false;
-        let pr = CColPred {
-            col: lf,
-            op: COL_CMP_IN,
-            nvals: n as i32,
-            vals: vals.cast(),
-            ..Default::default()
-        };
+        let pr = CColPred { col: lf, op: COL_CMP_IN, nvals: n as i32, vals: vals.cast(), ..Default::default() };
         let mut dt = ptr::null();
         if has_mem {
             sift_pg_part_dict_load(rel, part, lf, &mut dt)?;
@@ -85,9 +72,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
             ps.cx = ps_cx;
             let sk = crate::host::sift_skip_open(rel, part);
             *sk_out = sk.cast();
-            *q_out =
-                crate::host::sift_skip_query(sk, def.cast(), &pr, dc.cast(), (&raw mut ps).cast())
-                    .cast();
+            *q_out = crate::host::sift_skip_query(sk, def.cast(), &pr, dc.cast(), (&raw mut ps).cast()).cast();
         })
     }
 }
@@ -101,8 +86,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_probe(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            *prune_out =
-                crate::host::sift_skip_probe(rel, part, sk.cast(), q.cast(), g, false) == 0; // SIFT_SKIP_PRUNE
+            *prune_out = crate::host::sift_skip_probe(rel, part, sk.cast(), q.cast(), g, false) == 0; // SIFT_SKIP_PRUNE
         })
     }
 }
@@ -116,13 +100,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     ps_cx: *mut HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
     let mut none = false;
-    let pr = CColPred {
-        col: lf,
-        op: COL_CMP_IN,
-        nvals: n as i32,
-        vals: vals.cast(),
-        ..Default::default()
-    };
+    let pr = CColPred { col: lf, op: COL_CMP_IN, nvals: n as i32, vals: vals.cast(), ..Default::default() };
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();

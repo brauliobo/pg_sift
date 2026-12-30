@@ -2,24 +2,20 @@ use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{list_len, list_nth_ptr};
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggSpec};
 use crate::group::summary::{
-    sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_spill_parts,
-    sift_agg_group_spill_stats,
+    sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_spill_parts, sift_agg_group_spill_stats,
 };
 use crate::host::{explain_group, explain_int, explain_text};
 use crate::shared::externs as pg;
 use crate::two::abi::{
-    CTwoStateTail, SIFT_AGG_XELEM_COLS, TWO_DIM_ANTI, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SEMI,
-    TWO_DIM_SPINE_LEFT, pg_bms_is_member, pg_exec_proc_node, pg_hash_next, pg_hash_probe_each,
-    state_tail,
+    CTwoStateTail, SIFT_AGG_XELEM_COLS, TWO_DIM_ANTI, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SEMI, TWO_DIM_SPINE_LEFT,
+    pg_bms_is_member, pg_exec_proc_node, pg_hash_next, pg_hash_probe_each, state_tail,
 };
 use crate::two::fold::{TwoFold, sift_two_fold_cells};
 use crate::two::hash::{
     CTwoHash, sift_two_hash_close, sift_two_hash_left, sift_two_hash_nrows, sift_two_hash_spilled,
     sift_two_hash_unmatched,
 };
-use crate::two::join::{
-    sift_rs_two_fmt_io_mem, sift_rs_two_pair_elem_check, sift_rs_two_partition_arm_cohorts,
-};
+use crate::two::join::{sift_rs_two_fmt_io_mem, sift_rs_two_pair_elem_check, sift_rs_two_partition_arm_cohorts};
 use crate::two::plan_bridges::{
     sift_rs_two_accum_arm_stats, sift_rs_two_add_group_stats, sift_rs_two_explain_has_stats,
     sift_rs_two_star_dims_compat, sift_two_xdim_keys_match,
@@ -41,14 +37,7 @@ pub unsafe fn two_fold_pair(
         if !st.post.is_null() {
             let mut qualifies = false;
             crate::guard::call_host(|eb| {
-                pg::sift_two_pg_qual(
-                    &mut qualifies,
-                    st.post.cast(),
-                    st.post_cx.cast(),
-                    cell.cast(),
-                    sp.cast(),
-                    eb,
-                )
+                pg::sift_two_pg_qual(&mut qualifies, st.post.cast(), st.post_cx.cast(), cell.cast(), sp.cast(), eb)
             })?;
             if !qualifies {
                 return Ok(());
@@ -62,11 +51,7 @@ struct TwoSpillEmit {
     fold: *mut TwoFold,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn fold_spilled_pair(
-    arg: *mut c_void,
-    cell: *mut sift_abi::HostSlot,
-    sp: *mut sift_abi::HostSlot,
-) {
+unsafe extern "C" fn fold_spilled_pair(arg: *mut c_void, cell: *mut sift_abi::HostSlot, sp: *mut sift_abi::HostSlot) {
     unsafe {
         let se = &mut *arg.cast::<TwoSpillEmit>();
         if se.err.is_some() {
@@ -85,8 +70,7 @@ pub unsafe fn two_fold_unmatched(
     unsafe {
         let st = state_tail(st_ptr);
         let arm0 = list_nth_ptr(st.arms, 0);
-        let null_slot =
-            super::abi::output(|slot, eb| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))?;
+        let null_slot = super::abi::output(|slot, eb| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))?;
         let none = null_slot;
         let mut res = Ok(());
         loop {
@@ -99,8 +83,7 @@ pub unsafe fn two_fold_unmatched(
                 break;
             }
         }
-        let _ = super::ops::drop_slot(none.cast())
-            .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+        let _ = super::ops::drop_slot(none.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         res
     }
 }
@@ -113,26 +96,15 @@ pub unsafe fn two_fold_hashed(
         let st = state_tail(st_ptr);
         let narms = list_len(st.arms);
         if sift_two_hash_spilled(hash) {
-            let arm0 = if narms > 0 {
-                list_nth_ptr(st.arms, 0)
-            } else {
-                ptr::null_mut()
-            };
+            let arm0 = if narms > 0 { list_nth_ptr(st.arms, 0) } else { ptr::null_mut() };
             for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
                 while let Some(cell) = pg_exec_proc_node(arm)? {
                     crate::guard::call_host(|eb| {
-                        crate::common::status(
-                            crate::two::hash::sift_r3_th_put_cell_pg(hash, cell.cast()),
-                            &mut *eb,
-                        )
+                        crate::common::status(crate::two::hash::sift_r3_th_put_cell_pg(hash, cell.cast()), &mut *eb)
                     })?;
                 }
             }
-            let mut se = TwoSpillEmit {
-                st: st_ptr,
-                fold,
-                err: None,
-            };
+            let mut se = TwoSpillEmit { st: st_ptr, fold, err: None };
             crate::guard::call_host(|eb| {
                 pg::sift_two_pg_spill(
                     hash.cast(),
@@ -147,17 +119,12 @@ pub unsafe fn two_fold_hashed(
                 Some(e) => Err(e),
             };
         }
-        if !sift_two_hash_spilled(hash)
-            && sift_two_hash_nrows(hash) == 0
-            && !sift_two_hash_left(hash)
-        {
+        if !sift_two_hash_spilled(hash) && sift_two_hash_nrows(hash) == 0 && !sift_two_hash_left(hash) {
             return Ok(());
         }
         for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
             while let Some(cell) = pg_exec_proc_node(arm)? {
-                pg_hash_probe_each(hash, cell, |sp| {
-                    two_fold_pair(st_ptr, fold, cell.cast(), sp.cast())
-                })?;
+                pg_hash_probe_each(hash, cell, |sp| two_fold_pair(st_ptr, fold, cell.cast(), sp.cast()))?;
             }
         }
         if sift_two_hash_left(hash) {
@@ -166,11 +133,7 @@ pub unsafe fn two_fold_hashed(
         Ok(())
     }
 }
-unsafe fn store_dim(
-    st: &CTwoStateTail,
-    d: c_int,
-    sp: *mut sift_abi::handles::SiftAggSpec,
-) -> Result<(), SiftError> {
+unsafe fn store_dim(st: &CTwoStateTail, d: c_int, sp: *mut sift_abi::handles::SiftAggSpec) -> Result<(), SiftError> {
     unsafe {
         super::ops_exec::store_dimension(
             st.dim_slot.cast(),
@@ -194,16 +157,9 @@ unsafe fn probe_dims(
         }
         let kind = *st.dim_kind.add(d as usize);
         crate::guard::call_host(|eb| {
-            pg::sift_two_pg_probe(
-                st.hash_cx.cast(),
-                st.dim_slot.cast(),
-                (hashes[d as usize]).cast(),
-                cell.cast(),
-                eb,
-            )
+            pg::sift_two_pg_probe(st.hash_cx.cast(), st.dim_slot.cast(), (hashes[d as usize]).cast(), cell.cast(), eb)
         })?;
-        let next_sp =
-            || -> Result<*mut sift_abi::HostSlot, SiftError> { pg_hash_next(hashes[d as usize]) };
+        let next_sp = || -> Result<*mut sift_abi::HostSlot, SiftError> { pg_hash_next(hashes[d as usize]) };
         if kind == TWO_DIM_SEMI {
             let sp = next_sp()?;
             if !sp.is_null() {
@@ -236,10 +192,7 @@ unsafe fn probe_dims(
         Ok(())
     }
 }
-pub unsafe fn two_fold_arms(
-    st_ptr: *mut PgCustomScanState,
-    fold: *mut TwoFold,
-) -> Result<(), SiftError> {
+pub unsafe fn two_fold_arms(st_ptr: *mut PgCustomScanState, fold: *mut TwoFold) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
         if st.ndims == 0 {
@@ -288,13 +241,7 @@ pub unsafe fn two_fold_arms(
                 let i = i as i32;
                 let disj = pg_bms_is_member(i, st.disjoint_arms);
                 let afold = if disj {
-                    let new_fold = super::direct::new_fold(
-                        st.spec,
-                        st.inputs,
-                        st.fold_cx,
-                        st.gcx,
-                        scan_desc.cast(),
-                    )?;
+                    let new_fold = super::direct::new_fold(st.spec, st.inputs, st.fold_cx, st.gcx, scan_desc.cast())?;
                     new_fold
                 } else {
                     fold
@@ -306,10 +253,7 @@ pub unsafe fn two_fold_arms(
                 }
                 if disj {
                     let folded_group = super::abi::output(|out, eb| {
-                        crate::common::status(
-                            super::fold::sift_rs_two_fold_finish(afold, out),
-                            &mut *eb,
-                        )
+                        crate::common::status(super::fold::sift_rs_two_fold_finish(afold, out), &mut *eb)
                     })?;
                     let idx = st.n_arm_groups as usize;
                     *st.arm_groups.add(idx) = folded_group;
@@ -320,9 +264,7 @@ pub unsafe fn two_fold_arms(
             }
             if sift_two_hash_left(hashes[0]) {
                 let arm0 = list_nth_ptr(st.arms, 0);
-                let null_slot = super::abi::output(|slot, eb| {
-                    pg::sift_two_pg_null_slot(arm0.cast(), slot, eb)
-                })?;
+                let null_slot = super::abi::output(|slot, eb| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))?;
                 none = null_slot.cast();
 
                 super::ops::clear_slot(st.dim_slot.cast())?;
@@ -338,8 +280,7 @@ pub unsafe fn two_fold_arms(
             Ok(())
         })();
         if !none.is_null() {
-            let _ = super::ops::drop_slot(none.cast())
-                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+            let _ = super::ops::drop_slot(none.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         }
         for h in hashes {
             if !h.is_null() {
@@ -379,10 +320,7 @@ pub unsafe fn two_explain_routes(
             let Some(spec) = state.spec.as_ref() else {
                 continue;
             };
-            let Some(route) = spec
-                .route
-                .cast::<crate::shared::plan::scope_route_cache::CSiftAggScopeRoute>()
-                .as_ref()
+            let Some(route) = spec.route.cast::<crate::shared::plan::scope_route_cache::CSiftAggScopeRoute>().as_ref()
             else {
                 continue;
             };
@@ -391,11 +329,7 @@ pub unsafe fn two_explain_routes(
             }
             routes.push((route, spec.relid));
             keys.push(sift_agg_two::cohort::ExplainRouteKey {
-                eff_oid: if route.summary_oid == 0 {
-                    spec.relid
-                } else {
-                    route.summary_oid
-                },
+                eff_oid: if route.summary_oid == 0 { spec.relid } else { route.summary_oid },
                 ord: route.ord as u32,
                 once: route.once,
                 has_router: !route.router.is_null(),
@@ -407,9 +341,7 @@ pub unsafe fn two_explain_routes(
         if let Some(&first) = sel.first() {
             let emit_one = |idx: usize| {
                 let (route, relid) = routes[idx];
-                crate::abi::pg_leaves::c_try(|| {
-                    crate::host::sift_agg_scope_route_explain(route, relid, es)
-                })
+                crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_scope_route_explain(route, relid, es))
             };
             emit_one(first)?;
             if sel.len() > 1 {
@@ -417,13 +349,9 @@ pub unsafe fn two_explain_routes(
                 crate::guard::call_host(|eb| explain_group(true, es, grp, grp, false, eb))?;
                 for sidx in sel {
                     let rlbl = c"Route".as_ptr();
-                    crate::guard::call_host(|eb| {
-                        explain_group(true, es, rlbl, ptr::null(), true, eb)
-                    })?;
+                    crate::guard::call_host(|eb| explain_group(true, es, rlbl, ptr::null(), true, eb))?;
                     emit_one(sidx)?;
-                    crate::guard::call_host(|eb| {
-                        explain_group(false, es, rlbl, ptr::null(), true, eb)
-                    })?;
+                    crate::guard::call_host(|eb| explain_group(false, es, rlbl, ptr::null(), true, eb))?;
                 }
                 crate::guard::call_host(|eb| explain_group(false, es, grp, grp, false, eb))?;
             }
@@ -462,13 +390,7 @@ pub unsafe fn two_explain_arms(
         if text_fmt {
             if star_passes > 1 {
                 crate::guard::call_host(|eb| {
-                    explain_int(
-                        es,
-                        c"Lookup Passes".as_ptr(),
-                        ptr::null(),
-                        i64::from(star_passes),
-                        eb,
-                    )
+                    explain_int(es, c"Lookup Passes".as_ptr(), ptr::null(), i64::from(star_passes), eb)
                 })?;
             }
             if ex.spill_count > 0 || verbose {
@@ -484,9 +406,7 @@ pub unsafe fn two_explain_arms(
                     buf.len(),
                 );
 
-                crate::guard::call_host(|eb| {
-                    explain_text(es, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb)
-                })?;
+                crate::guard::call_host(|eb| explain_text(es, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb))?;
             }
             return Ok(());
         }
@@ -513,15 +433,7 @@ unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
         }
         let mut compatible = false;
         let ok = crate::guard::call_host(|eb| {
-            pg::sift_two_pg_same_dim(
-                &mut compatible,
-                i64::from(d),
-                i64::from(j),
-                c.estate.cast(),
-                c.pa,
-                c.pb,
-                eb,
-            )
+            pg::sift_two_pg_same_dim(&mut compatible, i64::from(d), i64::from(j), c.estate.cast(), c.pa, c.pb, eb)
         })
         .is_ok();
         ok && compatible
@@ -622,14 +534,7 @@ unsafe fn arms_scan_compatible(
             };
             let npa = list_len(ctx.pa.cast());
             let npb = list_len(ctx.pb.cast());
-            if !sift_rs_two_star_dims_compat(
-                ctx.x,
-                ctx.y,
-                npa,
-                npb,
-                (&raw mut ctx).cast(),
-                dim_compat_cb,
-            ) {
+            if !sift_rs_two_star_dims_compat(ctx.x, ctx.y, npa, npb, (&raw mut ctx).cast(), dim_compat_cb) {
                 return false;
             }
         }

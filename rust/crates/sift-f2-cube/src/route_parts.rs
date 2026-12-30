@@ -18,10 +18,7 @@ pub struct RouteMerge<S> {
 
 impl<S: RouteSource> RouteMerge<S> {
     pub fn new(sources: Vec<S>) -> Result<Self, S::Error> {
-        let mut merge = Self {
-            heap: BinaryHeap::with_capacity(sources.len()),
-            sources,
-        };
+        let mut merge = Self { heap: BinaryHeap::with_capacity(sources.len()), sources };
         merge.rewind()?;
         Ok(merge)
     }
@@ -31,8 +28,7 @@ impl<S: RouteSource> RouteMerge<S> {
         for index in 0..self.sources.len() {
             self.sources[index].rewind();
             if let Some(rec) = self.sources[index].read()? {
-                self.heap
-                    .push(Reverse((rec.entity_id, rec.home, rec.part_gen, index)));
+                self.heap.push(Reverse((rec.entity_id, rec.home, rec.part_gen, index)));
             }
         }
         Ok(())
@@ -53,11 +49,7 @@ impl<S: RouteSource> RouteMerge<S> {
                 PeekMut::pop(head);
             }
         }
-        Ok(Some(SiftEntRoutePartRecC {
-            entity_id,
-            home,
-            part_gen,
-        }))
+        Ok(Some(SiftEntRoutePartRecC { entity_id, home, part_gen }))
     }
 }
 

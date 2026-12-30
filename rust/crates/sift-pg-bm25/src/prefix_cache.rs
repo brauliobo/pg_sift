@@ -70,11 +70,7 @@ struct PrefixCache {
 impl PrefixCache {
     #[allow(clippy::too_many_arguments)]
     fn new() -> Self {
-        Self {
-            next_id: 1,
-            lru: LruByteCache::new(),
-            by_key: HashMap::new(),
-        }
+        Self { next_id: 1, lru: LruByteCache::new(), by_key: HashMap::new() }
     }
     fn drop_entry(&mut self, id: u64) {
         if let Some(e) = self.lru.remove_entry(&id)
@@ -96,12 +92,11 @@ impl PrefixCache {
     }
     fn ensure_room(&mut self, limit_bytes: usize, need: usize, stress: bool) -> bool {
         let by_key = &mut self.by_key;
-        self.lru
-            .ensure_room_with(limit_bytes, limit_bytes / 2, need, stress, |e| {
-                if !e.stale {
-                    by_key.remove(&e.key);
-                }
-            })
+        self.lru.ensure_room_with(limit_bytes, limit_bytes / 2, need, stress, |e| {
+            if !e.stale {
+                by_key.remove(&e.key);
+            }
+        })
     }
     fn find_id(
         &self,
@@ -117,11 +112,7 @@ impl PrefixCache {
         min_bound: u8,
         key: &[u8],
     ) -> Option<u64> {
-        let nr = if sb_lo != seg_sb_lo || sb_hi != seg_sb_hi {
-            2
-        } else {
-            1
-        };
+        let nr = if sb_lo != seg_sb_lo || sb_hi != seg_sb_hi { 2 } else { 1 };
         let rlo = [seg_sb_lo, sb_lo];
         let rhi = [seg_sb_hi, sb_hi];
         let nb = if min_bound > 0 { 2 } else { 1 };
@@ -154,8 +145,7 @@ impl PrefixCache {
         None
     }
 }
-static PREFIX_CACHE: LazyLock<Mutex<PrefixCache>> =
-    LazyLock::new(|| Mutex::new(PrefixCache::new()));
+static PREFIX_CACHE: LazyLock<Mutex<PrefixCache>> = LazyLock::new(|| Mutex::new(PrefixCache::new()));
 pub extern "C" fn sift_rs_prefix_oldest(_ctx: *mut c_void) -> u64 {
     lock_unpoison(&PREFIX_CACHE).lru.oldest_tick()
 }
@@ -209,20 +199,12 @@ pub(crate) struct PrefixProbe {
     pub(crate) key: *const c_char,
     pub(crate) keylen: c_int,
 }
-fn with_prefix_entry<R>(
-    p: &PrefixProbe,
-    default: R,
-    f: impl FnOnce(u64, &mut PrefixEntry) -> R,
-) -> R {
+fn with_prefix_entry<R>(p: &PrefixProbe, default: R, f: impl FnOnce(u64, &mut PrefixEntry) -> R) -> R {
     if p.key.is_null() || p.keylen <= 0 {
         return default;
     }
-    let (rel_v, key_bytes) = unsafe {
-        (
-            *p.rel,
-            sift_pg_base::guard::opt_slice(p.key.cast::<u8>(), p.keylen.max(0) as usize),
-        )
-    };
+    let (rel_v, key_bytes) =
+        unsafe { (*p.rel, sift_pg_base::guard::opt_slice(p.key.cast::<u8>(), p.keylen.max(0) as usize)) };
     let mut cache = lock_unpoison(&PREFIX_CACHE);
     let Some(id) = cache.find_id(
         rel_v,
@@ -307,22 +289,11 @@ pub unsafe fn sift_rs_prefix_cache_put(
         if key.is_null() || keylen <= 0 || limit_bytes == 0 {
             return;
         }
-        let (rel_v, key_bytes, info_v) = (
-            *rel,
-            sift_pg_base::guard::opt_slice(key.cast::<u8>(), keylen.max(0) as usize),
-            *info,
-        );
-        let blob_len = if blob.is_null() {
-            0usize
-        } else {
-            info_v.post_len as usize
-        };
-        let entry_bytes = core::mem::size_of::<PrefixEntry>()
-            + if blob.is_null() {
-                0
-            } else {
-                blob_len + SIFT_KERN_PAD
-            };
+        let (rel_v, key_bytes, info_v) =
+            (*rel, sift_pg_base::guard::opt_slice(key.cast::<u8>(), keylen.max(0) as usize), *info);
+        let blob_len = if blob.is_null() { 0usize } else { info_v.post_len as usize };
+        let entry_bytes =
+            core::mem::size_of::<PrefixEntry>() + if blob.is_null() { 0 } else { blob_len + SIFT_KERN_PAD };
         let pk = PrefixKey {
             rel: rel_v,
             seg_gen,

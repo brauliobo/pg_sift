@@ -23,12 +23,10 @@ fn assert_add_one_matches_merge(is_float: bool, seq: &[i64]) {
     let (mut b_min, mut b_max, mut b_mc, mut b_xc, mut b_m2, mut b_x2) = (0, 0, 0, 0, 0, 0);
     for (idx, &v) in seq.iter().enumerate() {
         let first = idx == 0;
-        ext_add_one2_raw(
-            is_float, first, v, &mut a_min, &mut a_max, &mut a_mc, &mut a_xc, &mut a_m2, &mut a_x2,
-        );
+        ext_add_one2_raw(is_float, first, v, &mut a_min, &mut a_max, &mut a_mc, &mut a_xc, &mut a_m2, &mut a_x2);
         ext_merge2_raw(
-            is_float, !first, true, &mut b_min, &mut b_max, &mut b_mc, &mut b_xc, &mut b_m2,
-            &mut b_x2, v, v, 1, 1, 0, 0,
+            is_float, !first, true, &mut b_min, &mut b_max, &mut b_mc, &mut b_xc, &mut b_m2, &mut b_x2, v, v, 1, 1, 0,
+            0,
         );
         assert_eq!(
             (a_min, a_max, a_mc, a_xc, a_m2, a_x2),
@@ -52,15 +50,7 @@ fn ext_add_one2_raw_matches_merge2_raw() {
     }
     let float_vals: &[&[f64]] = &[
         &[1.5, 1.5, 0.5, 3.0, 2.0, 0.5, 3.0, -0.0, 0.0],
-        &[
-            f64::NEG_INFINITY,
-            -1.0,
-            0.0,
-            1.0,
-            f64::INFINITY,
-            f64::NAN,
-            f64::NAN,
-        ],
+        &[f64::NEG_INFINITY, -1.0, 0.0, 1.0, f64::INFINITY, f64::NAN, f64::NAN],
         &[f64::NAN, 1.0, -1.0, f64::NEG_INFINITY, f64::INFINITY, 0.0],
     ];
     for seq in float_vals {
@@ -98,14 +88,7 @@ fn ext_add_one2_raw_property_int_sequences() {
         &[i64::MAX, i64::MAX, i64::MAX - 1, i64::MAX - 2, i64::MIN],
         &[i64::MIN, i64::MAX, i64::MIN + 1, i64::MAX - 1, 0, -1, 1],
         &[0, i64::MIN, i64::MAX, 0, i64::MIN + 1, i64::MAX - 1, 0],
-        &[
-            i64::MIN + 5,
-            i64::MIN,
-            i64::MIN + 2,
-            i64::MIN + 2,
-            i64::MAX - 5,
-            i64::MAX,
-        ],
+        &[i64::MIN + 5, i64::MIN, i64::MIN + 2, i64::MIN + 2, i64::MAX - 5, i64::MAX],
     ];
     for seq in extremes {
         assert_add_one_matches_merge(false, seq);
@@ -210,17 +193,7 @@ fn bench_ext_add_one2_raw_int_and_float() {
     let t0 = Instant::now();
     let (mut mn, mut mx, mut mc, mut xc, mut m2, mut x2) = (0, 0, 0, 0, 0, 0);
     for (idx, &v) in int_vals.iter().enumerate() {
-        ext_add_one2_raw(
-            false,
-            idx == 0,
-            black_box(v),
-            &mut mn,
-            &mut mx,
-            &mut mc,
-            &mut xc,
-            &mut m2,
-            &mut x2,
-        );
+        ext_add_one2_raw(false, idx == 0, black_box(v), &mut mn, &mut mx, &mut mc, &mut xc, &mut m2, &mut x2);
     }
     let dt_int = t0.elapsed();
     assert_eq!((mn, mx, mc, xc), (0, 1000, 1, 1));
@@ -239,30 +212,10 @@ fn bench_ext_add_one2_raw_int_and_float() {
     let t1 = Instant::now();
     let (mut fmn, mut fmx, mut fmc, mut fxc, mut fm2, mut fx2) = (0, 0, 0, 0, 0, 0);
     for (idx, &v) in flt_vals.iter().enumerate() {
-        ext_add_one2_raw(
-            true,
-            idx == 0,
-            black_box(v),
-            &mut fmn,
-            &mut fmx,
-            &mut fmc,
-            &mut fxc,
-            &mut fm2,
-            &mut fx2,
-        );
+        ext_add_one2_raw(true, idx == 0, black_box(v), &mut fmn, &mut fmx, &mut fmc, &mut fxc, &mut fm2, &mut fx2);
     }
     let dt_flt = t1.elapsed();
-    assert_eq!(
-        (fmn, fmx, fmc, fxc, fm2, fx2),
-        (
-            0.0_f64.to_bits() as i64,
-            1000.0_f64.to_bits() as i64,
-            1,
-            1,
-            0,
-            0
-        )
-    );
+    assert_eq!((fmn, fmx, fmc, fxc, fm2, fx2), (0.0_f64.to_bits() as i64, 1000.0_f64.to_bits() as i64, 1, 1, 0, 0));
 
     eprintln!(
         "bench_ext_add_one2_raw (N={N}): int={:.2}ms ({:.2} ns/op), float={:.2}ms ({:.2} ns/op)",

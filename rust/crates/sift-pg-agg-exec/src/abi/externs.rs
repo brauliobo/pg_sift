@@ -5,19 +5,14 @@ use crate::abi::win_topn::{CSiftSpoolArena, CSiftSpoolRef};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::{FileSet, SiftSpool};
 pub use sift_pg_core::sys::runtime::spool::{
-    sift_spool_arena_size, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_seek,
-    sift_spool_write,
+    sift_spool_arena_size, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_seek, sift_spool_write,
 };
 #[inline]
 pub unsafe fn sift_spool_arena_init(ar: *mut CSiftSpoolArena, budget: usize) {
     unsafe { sift_pg_core::sys::runtime::spool::sift_spool_arena_init(ar.cast(), budget) };
 }
 #[inline]
-pub unsafe fn sift_spool_shared(
-    ar: *mut CSiftSpoolArena,
-    fs: *mut FileSet,
-    name: *const c_char,
-) -> *mut SiftSpool {
+pub unsafe fn sift_spool_shared(ar: *mut CSiftSpoolArena, fs: *mut FileSet, name: *const c_char) -> *mut SiftSpool {
     unsafe { sift_pg_core::sys::runtime::spool::sift_spool_shared(ar.cast(), fs.cast(), name) }
 }
 #[inline]
@@ -27,34 +22,17 @@ pub unsafe fn sift_spool_open(
     name: *const c_char,
     r: CSiftSpoolRef,
 ) -> *mut SiftSpool {
-    let rf = sift_pg_core::sys::runtime::spool::CSiftSpoolRef {
-        len: r.len,
-        mem: r.mem,
-        first: r.first,
-    };
+    let rf = sift_pg_core::sys::runtime::spool::CSiftSpoolRef { len: r.len, mem: r.mem, first: r.first };
     unsafe { sift_pg_core::sys::runtime::spool::sift_spool_open(ar.cast(), fs.cast(), name, rf) }
 }
 #[inline]
 pub unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSiftSpoolRef {
     let rf = unsafe { sift_pg_core::sys::runtime::spool::sift_spool_export(sp) };
-    CSiftSpoolRef {
-        len: rf.len,
-        mem: rf.mem,
-        first: rf.first,
-    }
+    CSiftSpoolRef { len: rf.len, mem: rf.mem, first: rf.first }
 }
 #[inline]
-pub unsafe fn sift_spool_delete(
-    ar: *mut CSiftSpoolArena,
-    fs: *mut FileSet,
-    name: *const c_char,
-    r: CSiftSpoolRef,
-) {
-    let rf = sift_pg_core::sys::runtime::spool::CSiftSpoolRef {
-        len: r.len,
-        mem: r.mem,
-        first: r.first,
-    };
+pub unsafe fn sift_spool_delete(ar: *mut CSiftSpoolArena, fs: *mut FileSet, name: *const c_char, r: CSiftSpoolRef) {
+    let rf = sift_pg_core::sys::runtime::spool::CSiftSpoolRef { len: r.len, mem: r.mem, first: r.first };
     unsafe { sift_pg_core::sys::runtime::spool::sift_spool_delete(ar.cast(), fs.cast(), name, rf) };
 }
 macro_rules! report {

@@ -148,9 +148,7 @@ pub const SIFT_TTL_PARTIAL: i32 = 1;
 pub use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 pub use crate::f2::consts::SIFT_TTL_EXPIRED;
 #[cfg(feature = "host-pg")]
-pub use crate::f2::consts::{
-    SIFT_DICT_KIND_STR, SIFT_PAG_BUDGET_SLACK, SIFT_PARTENTRY_TAIL_BACKED,
-};
+pub use crate::f2::consts::{SIFT_DICT_KIND_STR, SIFT_PAG_BUDGET_SLACK, SIFT_PARTENTRY_TAIL_BACKED};
 #[cfg(feature = "host-pg")]
 pub use sift_f2_manifest::wire::SIFT_PARTENTRY_HAS_COL_DELTA;
 #[cfg(feature = "host-pg")]
@@ -162,9 +160,7 @@ pub use crate::f2::consts::{DERIVED_DICT_BYTES, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_DLPART_PREAGG: usize = 272;
 #[cfg(feature = "host-pg")]
-pub use crate::f2::consts::{
-    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_DERIVED_UNSETTLED_DV,
-};
+pub use crate::f2::consts::{SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_DERIVED_UNSETTLED_DV};
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_LEDGER_N: usize = 264;
 #[cfg(feature = "host-pg")]
@@ -223,9 +219,7 @@ pub unsafe fn sift_f2_pg_next_full_xid() -> u64 {
     unsafe { crate::pg::externs::ReadNextFullTransactionId() }
 }
 #[cfg(feature = "host-pg")]
-pub use crate::pg::externs::{
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_raise_status,
-};
+pub use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_raise_status};
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(

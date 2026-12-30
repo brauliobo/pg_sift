@@ -17,10 +17,7 @@ use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
-    dir: *mut c_void,
-    nsegs_out: &mut c_int,
-) -> *mut SiftSegEntry {
+pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(dir: *mut c_void, nsegs_out: &mut c_int) -> *mut SiftSegEntry {
     unsafe {
         let hdr = dir.cast::<crate::store::types::CSiftF1DirHeader>();
         let n = i32::from(crate::store::types::CSiftF1DirHeader::nsegs(hdr));
@@ -37,10 +34,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_begin(
     Ok(core::ptr::with_exposed_provenance_mut(c as usize))
 }
 pub(crate) use pg::sort_start as sift_r3_sort_pg_ts_begin;
-pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
-    pg_ts: *mut c_void,
-    count_stats: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_r3_sort_pg_ts_end(pg_ts: *mut c_void, count_stats: bool) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::sort_end(pg_ts.cast(), count_stats, err) })
 }
 unsafe fn pack_sort_row(
@@ -55,11 +49,7 @@ unsafe fn pack_sort_row(
             *buf.data = 0;
         }
         appendStringInfoSpaces(buf, 4);
-        crate::pg::externs::appendBinaryStringInfo(
-            ptr::from_mut(buf).cast(),
-            k.ver.as_ptr().cast(),
-            8,
-        );
+        crate::pg::externs::appendBinaryStringInfo(ptr::from_mut(buf).cast(), k.ver.as_ptr().cast(), 8);
         sift_colrow_pack(ptr::from_mut(buf).cast(), schema, row);
         let sz = (buf.len as u32) << 2;
         ptr::write_unaligned(buf.data.cast::<u32>(), sz);
@@ -106,9 +96,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
         let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
         drop(_old_mcxt);
-        crate::common::host_out((), |_, err| {
-            sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err)
-        })?;
+        crate::common::host_out((), |_, err| sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err))?;
         crate::common::host_out((), |_, err| crate::abi::bm::sift_r3_mcxt_reset(rcx, err))?;
     }
     Ok(true)
@@ -116,10 +104,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
 pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::sort_drop(pg_ts.cast(), err) })
 }
-pub(crate) fn sift_r3_sort_spill_gate(
-    rows: u64,
-    nranges: c_int,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_sort_spill_gate(rows: u64, nranges: c_int) -> Result<(), sift_host::SiftError> {
     unsafe { pg::spill_gate(rows, i64::from(nranges)) }
 }
 pub(crate) unsafe fn sift_r3_sort_read_keys(
@@ -133,11 +118,7 @@ pub(crate) unsafe fn sift_r3_sort_read_keys(
     unsafe {
         let leaf_sl = opt_slice(leaf, nl);
         let max_lf = leaf_sl.iter().copied().max().unwrap_or(-1);
-        let vals_sl = if max_lf >= 0 {
-            opt_slice(row.val, max_lf as usize + 1)
-        } else {
-            &[]
-        };
+        let vals_sl = if max_lf >= 0 { opt_slice(row.val, max_lf as usize + 1) } else { &[] };
         for (i, &lf) in leaf_sl.iter().enumerate() {
             let v = &vals_sl[lf as usize];
             let nul = v.isnull || v.overflow;
@@ -197,11 +178,7 @@ pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
                     xplen: 0,
                     tag: SIFT_COLTAG_UNKNOWN,
                 };
-            } else if !kept_sl.is_empty()
-                && !kept_sl[id]
-                && col.kind != SIFT_COLK_GROUP
-                && col.store != SIFT_COLS_VAR
-            {
+            } else if !kept_sl.is_empty() && !kept_sl[id] && col.kind != SIFT_COLK_GROUP && col.store != SIFT_COLS_VAR {
                 *val = SiftColValueC {
                     v: 0,
                     len: 0,

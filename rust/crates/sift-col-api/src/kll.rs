@@ -14,12 +14,7 @@ pub struct CSiftF2KllCols {
 
 impl Default for CSiftF2KllCols {
     fn default() -> Self {
-        Self {
-            n: 0,
-            col: [0; SIFT_F2_KLL_MAX_COLS],
-            k: [0; SIFT_F2_KLL_MAX_COLS],
-            typid: [0; SIFT_F2_KLL_MAX_COLS],
-        }
+        Self { n: 0, col: [0; SIFT_F2_KLL_MAX_COLS], k: [0; SIFT_F2_KLL_MAX_COLS], typid: [0; SIFT_F2_KLL_MAX_COLS] }
     }
 }
 
@@ -31,9 +26,7 @@ impl CSiftF2KllCols {
         mut init: impl FnMut(&mut core::mem::MaybeUninit<T>, u16, u64) -> bool,
     ) -> bool {
         slots.iter_mut().enumerate().all(|(i, slot)| {
-            let seed = part_gen
-                .wrapping_mul(1_000_003)
-                .wrapping_add(u64::from(self.col[i]));
+            let seed = part_gen.wrapping_mul(1_000_003).wrapping_add(u64::from(self.col[i]));
             init(slot, self.k[i], seed)
         })
     }
@@ -51,11 +44,7 @@ impl CSiftF2KllCols {
     }
 }
 
-pub fn integer_values(
-    values: impl Iterator<Item = i64>,
-    typid: u32,
-    scale: u8,
-) -> impl Iterator<Item = f64> {
+pub fn integer_values(values: impl Iterator<Item = i64>, typid: u32, scale: u8) -> impl Iterator<Item = f64> {
     let divisor = (0..scale).fold(1.0, |div, _| div * 10.0);
     values.filter_map(move |value| {
         let infinite = match typid {
@@ -67,26 +56,14 @@ pub fn integer_values(
     })
 }
 
-pub fn add_values(
-    values: impl Iterator<Item = i64>,
-    float: bool,
-    typid: u32,
-    scale: u8,
-    add: impl FnMut(f64),
-) {
+pub fn add_values(values: impl Iterator<Item = i64>, float: bool, typid: u32, scale: u8, add: impl FnMut(f64)) {
     if float {
-        values
-            .map(|bits| f64::from_bits(bits as u64))
-            .filter(|v| v.is_finite())
-            .for_each(add);
+        values.map(|bits| f64::from_bits(bits as u64)).filter(|v| v.is_finite()).for_each(add);
     } else {
         integer_values(values, typid, scale).for_each(add);
     }
 }
 
 pub fn present_values<'a, T>(values: &'a [T], nulls: &'a [bool]) -> impl Iterator<Item = &'a T> {
-    values
-        .iter()
-        .enumerate()
-        .filter_map(|(i, value)| (!nulls.get(i).copied().unwrap_or(false)).then_some(value))
+    values.iter().enumerate().filter_map(|(i, value)| (!nulls.get(i).copied().unwrap_or(false)).then_some(value))
 }

@@ -4,9 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 const SIFT_PAR_TWO_STAGE_MERGE_RATIO: f64 = 0.05;
-use crate::abi::par::{
-    SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_SERIAL, SAGG_P_TWO_STAGE,
-};
+use crate::abi::par::{SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_SERIAL, SAGG_P_TWO_STAGE};
 pub type CostWorkersFn = unsafe extern "C" fn(arg: *mut c_void, max_w: c_int) -> c_int;
 /// C-ABI mirror of `SiftAggParInput` (`src/agg/gen/gen.h`, size 96).
 #[repr(C)]
@@ -34,11 +32,7 @@ pub struct CSiftAggParInput {
 #[inline]
 const fn two_stage_cap(workers: u32) -> u32 {
     let per = 262_144u32 / workers;
-    if per < SIFT_PAR_TWO_STAGE_MAX_GROUPS {
-        per
-    } else {
-        SIFT_PAR_TWO_STAGE_MAX_GROUPS
-    }
+    if per < SIFT_PAR_TWO_STAGE_MAX_GROUPS { per } else { SIFT_PAR_TWO_STAGE_MAX_GROUPS }
 }
 pub unsafe fn sift_agg_par_choose_strategy(
     input: *const CSiftAggParInput,
@@ -67,11 +61,8 @@ pub unsafe fn sift_agg_par_choose_strategy(
             *why = gate;
             return SAGG_P_SERIAL;
         }
-        let workers = if inp.force {
-            inp.max_workers
-        } else {
-            f64::from(inp.max_workers).min(inp.granule_workers) as i32
-        };
+        let workers =
+            if inp.force { inp.max_workers } else { f64::from(inp.max_workers).min(inp.granule_workers) as i32 };
         let w = if workers < 1 {
             0
         } else if inp.force {
@@ -93,11 +84,7 @@ pub unsafe fn sift_agg_par_choose_strategy(
         let nw = w.min(workers).min((SIFT_RADIX_MAX_WORKERS - 1) as i32);
         *nworkers = nw;
         if inp.has_distinct {
-            return if inp.nkeys == 0 && inp.nsets == 0 {
-                SAGG_P_RADIX_UNGROUPED_DIST
-            } else {
-                SAGG_P_RADIX_GROUPED
-            };
+            return if inp.nkeys == 0 && inp.nsets == 0 { SAGG_P_RADIX_UNGROUPED_DIST } else { SAGG_P_RADIX_GROUPED };
         }
         let ring_bytes = inp.est_groups * f64::from(nw) * inp.state_bytes;
         if inp.est_groups <= f64::from(two_stage_cap(nw as u32))

@@ -140,10 +140,7 @@ pub struct DvXmaxEntry {
 }
 
 impl DvXmaxEntry {
-    pub const SETTLED: Self = Self {
-        xmax: INVALID_XID,
-        cmax: 0,
-    };
+    pub const SETTLED: Self = Self { xmax: INVALID_XID, cmax: 0 };
 }
 
 pub(crate) fn corrupt(msg: &str) -> SiftError {

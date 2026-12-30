@@ -3,8 +3,8 @@
 use sift_host::SiftError;
 
 use crate::query::{
-    QKind, QNode, Query, SIFT_MAX_BOOST, SIFT_MAX_DEPTH, SIFT_MAX_LEAVES, SIFT_MAX_PHRASE,
-    SIFT_MAX_REGEX_BYTES, SIFT_QUERY_ANY_MAX_BYTES, SIFT_QUERY_MAX_BYTES, WORD_SPECIALS,
+    QKind, QNode, Query, SIFT_MAX_BOOST, SIFT_MAX_DEPTH, SIFT_MAX_LEAVES, SIFT_MAX_PHRASE, SIFT_MAX_REGEX_BYTES,
+    SIFT_QUERY_ANY_MAX_BYTES, SIFT_QUERY_MAX_BYTES, WORD_SPECIALS,
 };
 
 /// Configurable query parser/analyzer limits (mirrors `sift_limit` overrides in testing).
@@ -104,15 +104,7 @@ struct QTok {
 
 impl Default for QTok {
     fn default() -> Self {
-        Self {
-            kind: TokKind::Eof,
-            loc: 1,
-            spaced: false,
-            leaf: QKind::Term,
-            fuzzy: 0,
-            text: Vec::new(),
-            field: None,
-        }
+        Self { kind: TokKind::Eof, loc: 1, spaced: false, leaf: QKind::Term, fuzzy: 0, text: Vec::new(), field: None }
     }
 }
 
@@ -198,15 +190,7 @@ pub(crate) fn canon_pattern(pat: &[u8]) -> (Vec<u8>, usize, bool) {
 
 impl<'a> Parser<'a> {
     fn new(src: &'a [u8], nleaves: usize, lim: QueryLimits, utf8: bool) -> Self {
-        Self {
-            src,
-            pos: 0,
-            cpos: 1,
-            nleaves,
-            utf8,
-            lim,
-            tok: QTok::default(),
-        }
+        Self { src, pos: 0, cpos: 1, nleaves, utf8, lim, tok: QTok::default() }
     }
 
     #[inline]
@@ -221,11 +205,7 @@ impl<'a> Parser<'a> {
 
     #[inline]
     fn mb_len(&self, slice: &[u8]) -> usize {
-        if self.utf8 {
-            char_len(slice)
-        } else {
-            usize::from(!slice.is_empty())
-        }
+        if self.utf8 { char_len(slice) } else { usize::from(!slice.is_empty()) }
     }
 
     fn syntax(&self, loc: usize, msg: impl Into<String>) -> SiftError {
@@ -233,10 +213,7 @@ impl<'a> Parser<'a> {
     }
 
     fn limit_err(&self, loc: usize, msg: impl Into<String>, hint: &str) -> SiftError {
-        SiftError::limit(
-            format!("sift query: {} at position {loc}", msg.into()),
-            hint,
-        )
+        SiftError::limit(format!("sift query: {} at position {loc}", msg.into()), hint)
     }
 
     fn advance(&mut self, buf: Option<&mut Vec<u8>>) {
@@ -248,23 +225,14 @@ impl<'a> Parser<'a> {
         self.cpos += 1;
     }
 
-    fn lex_quoted(
-        &mut self,
-        loc: usize,
-        close: u8,
-        keep_escapes: bool,
-    ) -> Result<Vec<u8>, SiftError> {
+    fn lex_quoted(&mut self, loc: usize, close: u8, keep_escapes: bool) -> Result<Vec<u8>, SiftError> {
         let mut buf = Vec::new();
         self.advance(None);
         while self.at_end() || self.cur() != close {
             if self.at_end() {
                 return Err(self.syntax(
                     loc,
-                    if close == b'"' {
-                        "unterminated phrase"
-                    } else {
-                        "unterminated regular expression"
-                    },
+                    if close == b'"' { "unterminated phrase" } else { "unterminated regular expression" },
                 ));
             }
             if self.cur() == b'\\' {
@@ -287,16 +255,10 @@ impl<'a> Parser<'a> {
         if name.is_empty() || !(name[0].is_ascii_lowercase() || name[0] == b'_') {
             return false;
         }
-        if !name[1..]
-            .iter()
-            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        {
+        if !name[1..].iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') {
             return false;
         }
-        next == b'('
-            || next == b'{'
-            || next == b'"'
-            || (!is_space(next) && !is_special(next) && next != 0)
+        next == b'(' || next == b'{' || next == b'"' || (!is_space(next) && !is_special(next) && next != 0)
     }
 
     fn lex_word(&mut self, loc: usize, spaced: bool) -> Result<QTok, SiftError> {
@@ -308,12 +270,7 @@ impl<'a> Parser<'a> {
         let mut field: Option<String> = None;
 
         while !self.at_end() && !is_space(self.cur()) && !is_special(self.cur()) {
-            if self.cur() == b':'
-                && !meta
-                && !escaped
-                && field.is_none()
-                && self.field_follows(&lit)
-            {
+            if self.cur() == b':' && !meta && !escaped && field.is_none() && self.field_follows(&lit) {
                 self.advance(None);
                 field = Some(String::from_utf8_lossy(&lit).into_owned());
                 if self.cur() == b'(' || self.cur() == b'{' {
@@ -329,15 +286,7 @@ impl<'a> Parser<'a> {
                 }
                 if self.cur() == b'"' {
                     let text = self.lex_quoted(loc, b'"', false)?;
-                    return Ok(QTok {
-                        kind: TokKind::Phrase,
-                        loc,
-                        spaced,
-                        leaf: QKind::Phrase,
-                        fuzzy: 0,
-                        text,
-                        field,
-                    });
+                    return Ok(QTok { kind: TokKind::Phrase, loc, spaced, leaf: QKind::Phrase, fuzzy: 0, text, field });
                 }
                 lit.clear();
                 pat.clear();
@@ -411,15 +360,7 @@ impl<'a> Parser<'a> {
             }
         }
 
-        Ok(QTok {
-            kind,
-            loc,
-            spaced,
-            leaf,
-            fuzzy,
-            text,
-            field,
-        })
+        Ok(QTok { kind, loc, spaced, leaf, fuzzy, text, field })
     }
 
     fn next_token(&mut self) -> Result<(), SiftError> {
@@ -431,12 +372,7 @@ impl<'a> Parser<'a> {
         let loc = self.cpos;
         let c = self.cur();
         self.tok = if self.at_end() {
-            QTok {
-                kind: TokKind::Eof,
-                loc,
-                spaced,
-                ..QTok::default()
-            }
+            QTok { kind: TokKind::Eof, loc, spaced, ..QTok::default() }
         } else if c == b'"' || c == b'/' {
             let text = self.lex_quoted(loc, c, c == b'/')?;
             if c == b'/' {
@@ -446,27 +382,16 @@ impl<'a> Parser<'a> {
                 if text.len() > self.lim.max_regex_bytes {
                     return Err(self.limit_err(
                         loc,
-                        format!(
-                            "regular expression longer than {} bytes",
-                            self.lim.max_regex_bytes
-                        ),
+                        format!("regular expression longer than {} bytes", self.lim.max_regex_bytes),
                         "Use a shorter regular expression.",
                     ));
                 }
             }
             QTok {
-                kind: if c == b'"' {
-                    TokKind::Phrase
-                } else {
-                    TokKind::Regex
-                },
+                kind: if c == b'"' { TokKind::Phrase } else { TokKind::Regex },
                 loc,
                 spaced,
-                leaf: if c == b'"' {
-                    QKind::Phrase
-                } else {
-                    QKind::Regex
-                },
+                leaf: if c == b'"' { QKind::Phrase } else { QKind::Regex },
                 fuzzy: 0,
                 text,
                 field: None,
@@ -482,12 +407,7 @@ impl<'a> Parser<'a> {
                 _ => TokKind::Caret,
             };
             self.advance(None);
-            QTok {
-                kind,
-                loc,
-                spaced,
-                ..QTok::default()
-            }
+            QTok { kind, loc, spaced, ..QTok::default() }
         } else {
             self.lex_word(loc, spaced)?
         };
@@ -524,18 +444,12 @@ impl<'a> Parser<'a> {
         if ndig == 0 || self.pos - start > 64 || !ends_suffix(self.cur()) {
             return Err(self.syntax(at, "boost must be a non-negative number"));
         }
-        let s = std::str::from_utf8(&self.src[start..self.pos])
-            .map_err(|_| self.syntax(at, "invalid boost number"))?;
-        let f: f32 = s
-            .parse()
-            .map_err(|_| self.syntax(at, "boost must be a non-negative number"))?;
+        let s = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| self.syntax(at, "invalid boost number"))?;
+        let f: f32 = s.parse().map_err(|_| self.syntax(at, "boost must be a non-negative number"))?;
         if f.is_nan() || f64::from(f) > self.lim.max_boost {
             return Err(self.limit_err(
                 at,
-                format!(
-                    "boost must be between 0 and {}",
-                    fmt_limit_g(self.lim.max_boost)
-                ),
+                format!("boost must be between 0 and {}", fmt_limit_g(self.lim.max_boost)),
                 "Use a smaller boost value.",
             ));
         }
@@ -578,13 +492,9 @@ impl<'a> Parser<'a> {
 
     fn expect_operand(&self, after: &str) -> Result<(), SiftError> {
         if !Self::starts_operand(self.tok.kind) {
-            return Err(self.syntax(
-                self.tok.loc,
-                format!(
-                    "expected a term after {after}, found {}",
-                    self.tok.kind.name()
-                ),
-            ));
+            return Err(
+                self.syntax(self.tok.loc, format!("expected a term after {after}, found {}", self.tok.kind.name()))
+            );
         }
         Ok(())
     }
@@ -602,10 +512,7 @@ impl<'a> Parser<'a> {
         if self.tok.kind != TokKind::RBrace {
             return Err(self.syntax(
                 self.tok.loc,
-                format!(
-                    "{{ }} may only hold words, patterns and regular expressions, found {}",
-                    self.tok.kind.name()
-                ),
+                format!("{{ }} may only hold words, patterns and regular expressions, found {}", self.tok.kind.name()),
             ));
         }
         if kids.is_empty() {
@@ -650,17 +557,13 @@ impl<'a> Parser<'a> {
                     return Err(self.syntax(open, "unclosed \"(\""));
                 }
                 if self.tok.kind != TokKind::RParen {
-                    return Err(
-                        self.syntax(self.tok.loc, format!("unexpected {}", self.tok.kind.name()))
-                    );
+                    return Err(self.syntax(self.tok.loc, format!("unexpected {}", self.tok.kind.name())));
                 }
                 inner
             }
             TokKind::Word | TokKind::Phrase | TokKind::Regex => self.leaf_from_token()?,
             _ => {
-                return Err(
-                    self.syntax(self.tok.loc, format!("unexpected {}", self.tok.kind.name()))
-                );
+                return Err(self.syntax(self.tok.loc, format!("unexpected {}", self.tok.kind.name())));
             }
         };
 
@@ -704,10 +607,7 @@ impl<'a> Parser<'a> {
             return Ok(n);
         }
         if n.kind == QKind::Not {
-            Ok(n.children
-                .into_iter()
-                .next()
-                .unwrap_or_else(|| QNode::new(QKind::Nothing, loc)))
+            Ok(n.children.into_iter().next().unwrap_or_else(|| QNode::new(QKind::Nothing, loc)))
         } else {
             Ok(QNode::new_not(n, loc))
         }
@@ -782,11 +682,7 @@ pub fn parse_query_bytes_with_limits(
     if src.len() > lim.query_bytes {
         return Err(SiftError::limit_with_detail(
             "sift query is too long",
-            format!(
-                "The query has {} bytes, the maximum is {}.",
-                src.len(),
-                lim.query_bytes
-            ),
+            format!("The query has {} bytes, the maximum is {}.", src.len(), lim.query_bytes),
         ));
     }
     let mut p = Parser::new(src, nleaves, lim, utf8);
@@ -798,23 +694,12 @@ pub fn parse_query_bytes_with_limits(
     if p.tok.kind != TokKind::Eof {
         return Err(p.syntax(p.tok.loc, format!("unexpected {}", p.tok.kind.name())));
     }
-    Ok(Query {
-        root,
-        nleaves: p.nleaves,
-        analyzed: false,
-        needs_recheck: false,
-    })
+    Ok(Query { root, nleaves: p.nleaves, analyzed: false, needs_recheck: false })
 }
 
 // ---- Canonical Deparser ----
 
-fn append_escaped_bytes(
-    out: &mut Vec<u8>,
-    s: &[u8],
-    specials: &[u8],
-    escape_space: bool,
-    utf8: bool,
-) {
+fn append_escaped_bytes(out: &mut Vec<u8>, s: &[u8], specials: &[u8], escape_space: bool, utf8: bool) {
     let mut rest = s;
     while let Some(&b) = rest.first() {
         let l = if utf8 { char_len(rest) } else { 1 };
@@ -833,20 +718,11 @@ fn append_word_bytes(out: &mut Vec<u8>, s: &[u8], utf8: bool) {
     append_escaped_bytes(out, s, WORD_SPECIALS, true, utf8);
 }
 
-fn deparse_node_bytes<F: Fn(f32) -> String>(
-    out: &mut Vec<u8>,
-    n: &QNode,
-    parent: QKind,
-    utf8: bool,
-    fmt_f32: &F,
-) {
+fn deparse_node_bytes<F: Fn(f32) -> String>(out: &mut Vec<u8>, n: &QNode, parent: QKind, utf8: bool, fmt_f32: &F) {
     let boosted = n.boost != 1.0;
     let group = (n.kind == QKind::Not && boosted)
         || (matches!(n.kind, QKind::And | QKind::Or)
-            && (boosted
-                || parent == QKind::Not
-                || parent == n.kind
-                || (parent == QKind::And && n.kind == QKind::Or)));
+            && (boosted || parent == QKind::Not || parent == n.kind || (parent == QKind::And && n.kind == QKind::Or)));
     if group {
         out.push(b'(');
     }
@@ -920,11 +796,7 @@ fn deparse_node_bytes<F: Fn(f32) -> String>(
             out.push(b'"');
         }
         QKind::And | QKind::Or => {
-            let sep = if n.kind == QKind::And {
-                b" AND ".as_slice()
-            } else {
-                b" OR ".as_slice()
-            };
+            let sep = if n.kind == QKind::And { b" AND ".as_slice() } else { b" OR ".as_slice() };
             for (i, ch) in n.children.iter().enumerate() {
                 if i > 0 {
                     out.extend_from_slice(sep);

@@ -1,14 +1,12 @@
 use crate::abi::bm::sift_r3_si_init;
 use crate::c::sift_host_stringinfo_reset;
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
-use crate::wbuf::arena::{
-    wbuf_arena_read_impl, wbuf_arena_rebuild_enter_impl, wbuf_arena_rebuild_exit_impl,
-};
+use crate::wbuf::arena::{wbuf_arena_read_impl, wbuf_arena_rebuild_enter_impl, wbuf_arena_rebuild_exit_impl};
 use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::core_wbuf::{wbuf_cursor_set, wbuf_rec_at_impl};
 use crate::wbuf::{
-    ARENA_REBUILD_NO_SLOT, PageCursorC, RawRecC, RefRowC, SIFT_COLR_DELETED, SIFT_COLR_REF,
-    SIFT_COLR_XMIN, SiftCWbufReaderC, ref_fetch_try, ref_rebuild_gate_try, tid_cmp,
+    ARENA_REBUILD_NO_SLOT, PageCursorC, RawRecC, RefRowC, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN,
+    SiftCWbufReaderC, ref_fetch_try, ref_rebuild_gate_try, tid_cmp,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -16,13 +14,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::sift_host_current_mcxt;
 fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     unsafe {
-        let mut c = PageCursorC {
-            index: r.cur.index,
-            page: ptr::null_mut(),
-            hs: r.hs,
-            pos: 0,
-            used: 0,
-        };
+        let mut c = PageCursorC { index: r.cur.index, page: ptr::null_mut(), hs: r.hs, pos: 0, used: 0 };
         wbuf_cursor_set(&mut c, r.page);
         c.pos = from;
         r.nref = 0;
@@ -47,18 +39,9 @@ fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
                     };
                     r.refcap = grown;
                 }
-                let xmin =
-                    ptr::read_unaligned(core::ptr::from_ref(h).cast::<u8>().add(12) as *const u32);
-                *r.ref_rows.add(r.nref as usize) = RefRowC {
-                    pos: c.pos,
-                    tid: h.tid,
-                    xmin,
-                    off: 0,
-                    len: 0,
-                    live: false,
-                    gone: false,
-                    got: false,
-                };
+                let xmin = ptr::read_unaligned(core::ptr::from_ref(h).cast::<u8>().add(12) as *const u32);
+                *r.ref_rows.add(r.nref as usize) =
+                    RefRowC { pos: c.pos, tid: h.tid, xmin, off: 0, len: 0, live: false, gone: false, got: false };
                 r.nref += 1;
             }
             c.pos += sz;
@@ -83,11 +66,7 @@ fn ref_missing(r: &mut SiftCWbufReaderC) -> Vec<*mut RefRowC> {
 fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     unsafe {
         if r.refpay.data.is_null() {
-            let cx = if r.mcxt.is_null() {
-                sift_host_current_mcxt()
-            } else {
-                r.mcxt
-            };
+            let cx = if r.mcxt.is_null() { sift_host_current_mcxt() } else { r.mcxt };
             sift_r3_si_init(cx, (&raw mut r.refpay))?;
         }
         sift_host_stringinfo_reset((&raw mut r.refpay).cast());
@@ -118,11 +97,7 @@ fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) fn wbuf_ref_values_impl(
-    r: &mut SiftCWbufReaderC,
-    pos: usize,
-    rec: &mut RawRecC,
-) -> Result<bool, SiftError> {
+pub(crate) fn wbuf_ref_values_impl(r: &mut SiftCWbufReaderC, pos: usize, rec: &mut RawRecC) -> Result<bool, SiftError> {
     unsafe {
         if !r.refready {
             ref_page(r, pos)?;

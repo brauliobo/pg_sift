@@ -1,6 +1,6 @@
 use sift_f1_col::fold_marks::{
-    FROZEN_XID, FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, dedup_sorted, fold_pays,
-    fold_price, newest_record_xid,
+    FROZEN_XID, FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, dedup_sorted, fold_pays, fold_price,
+    newest_record_xid,
 };
 use sift_f1_store::tomb::SiftTombKind;
 use sift_host::SiftError;
@@ -8,12 +8,7 @@ use sift_host::SiftError;
 const HORIZON: u32 = 1000;
 
 fn mark(key: u64, xid: u32, kind: SiftTombKind) -> LogMark {
-    LogMark {
-        key,
-        xid,
-        rows: 0,
-        kind: kind as u16,
-    }
+    LogMark { key, xid, rows: 0, kind: kind as u16 }
 }
 
 /// Transactions below 500 committed, the rest aborted; frozen marks of even keys are dead.
@@ -28,11 +23,7 @@ struct Log {
 
 impl Log {
     fn new(marks: Vec<LogMark>, space: usize) -> Self {
-        Self {
-            marks,
-            keys: vec![0; space],
-            ..Self::default()
-        }
+        Self { marks, keys: vec![0; space], ..Self::default() }
     }
 
     fn batches(mut self, cap: u32) -> (Vec<Vec<u64>>, u32) {
@@ -105,37 +96,23 @@ fn folds_only_marks_no_snapshot_can_miss() {
     ];
     for (m, folds) in cases {
         let (batches, _) = Log::new(vec![m], 4).batches(4);
-        assert_eq!(
-            batches,
-            if folds { vec![vec![m.key]] } else { vec![] },
-            "{m:?}"
-        );
+        assert_eq!(batches, if folds { vec![vec![m.key]] } else { vec![] }, "{m:?}");
     }
 }
 
 #[test]
 fn reports_the_newest_normal_transaction_folded() {
     use SiftTombKind::Delete;
-    let marks = vec![
-        mark(2, 300, Delete),
-        mark(4, FROZEN_XID, Delete),
-        mark(5, 200, Delete),
-    ];
+    let marks = vec![mark(2, 300, Delete), mark(4, FROZEN_XID, Delete), mark(5, 200, Delete)];
     assert_eq!(Log::new(marks, 4).batches(4).1, 300);
 }
 
 #[test]
 fn keys_beyond_the_cap_come_back_in_batches_through_the_file() {
-    let marks: Vec<_> = (0..1000u64)
-        .map(|k| mark(k / 2, 100, SiftTombKind::Delete))
-        .collect();
+    let marks: Vec<_> = (0..1000u64).map(|k| mark(k / 2, 100, SiftTombKind::Delete)).collect();
     for (space, cap) in [(2, 2000), (4, 64), (64, 64), (1, 7)] {
         let (batches, _) = Log::new(marks.clone(), space).batches(cap);
-        assert!(
-            batches
-                .iter()
-                .all(|b| b.len() <= cap as usize && b.windows(2).all(|w| w[0] < w[1]))
-        );
+        assert!(batches.iter().all(|b| b.len() <= cap as usize && b.windows(2).all(|w| w[0] < w[1])));
         let mut all: Vec<u64> = batches.concat();
         all.dedup();
         assert_eq!(all, (0..500).collect::<Vec<_>>(), "space {space} cap {cap}");
@@ -160,20 +137,14 @@ fn counts_marks_and_record_rows_before_the_horizon() {
         mark(3, HORIZON + 1, SiftTombKind::Delete),
         mark(4, 100, SiftTombKind::Lock),
     ];
-    assert_eq!(
-        count_foldable(&mut Log::new(marks, 1), HORIZON).unwrap(),
-        (2, 40)
-    );
+    assert_eq!(count_foldable(&mut Log::new(marks, 1), HORIZON).unwrap(), (2, 40));
 }
 
 #[test]
 fn newest_record_is_the_newest_committed_one_before_the_horizon() {
     let marks = [100, 400, 450, 700, HORIZON + 5].map(|xid| mark(0, xid, SiftTombKind::Dvec));
     let mut log = Log::new(marks.to_vec(), 1);
-    assert_eq!(
-        newest_record_xid(&mut log, HORIZON, |x| Ok(x < 420)).unwrap(),
-        400
-    );
+    assert_eq!(newest_record_xid(&mut log, HORIZON, |x| Ok(x < 420)).unwrap(), 400);
 }
 
 #[test]

@@ -1,17 +1,13 @@
 use crate::consts::SIFT_BLCKSZ;
 use crate::pg::externs::sift_xid_unassignable;
-use crate::store::shrink_layout::{
-    sift_rs_f1_shrink_layout, sift_store_shrink_above, sift_store_shrink_layout_free,
-};
+use crate::store::shrink_layout::{sift_rs_f1_shrink_layout, sift_store_shrink_above, sift_store_shrink_layout_free};
 use crate::store::space::{
-    CUT_BUSY, CUT_BUSY_MS, CUT_FALLBACK, CUT_NOWAIT, SHRINK_SHARE, SIFT_SHRINK_OPEN, SKIP_FALLBACK,
-    SPACE_COPIED, SPACE_QUANTUM, SPACE_RESUME, SPACE_ROUNDS, cut_locked, cut_skipped, free_stats,
-    lock_for_cut, note_shrink, online_cut, online_cut_wanted, rel_nblocks, seg_extents,
-    shrink_chain, shrink_fit, shrink_keep, sift_cut_say_relocated, sift_cut_say_truncated,
-    sift_f1s_check_interrupts_try, sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new,
-    sift_f1s_run_shrink_step_try, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
-    sift_f1s_store_truncate_try, sift_f1s_unlock_rel, sift_vacuum_rewrite_cap, space_budget_rs,
-    worth,
+    CUT_BUSY, CUT_BUSY_MS, CUT_FALLBACK, CUT_NOWAIT, SHRINK_SHARE, SIFT_SHRINK_OPEN, SKIP_FALLBACK, SPACE_COPIED,
+    SPACE_QUANTUM, SPACE_RESUME, SPACE_ROUNDS, cut_locked, cut_skipped, free_stats, lock_for_cut, note_shrink,
+    online_cut, online_cut_wanted, rel_nblocks, seg_extents, shrink_chain, shrink_fit, shrink_keep,
+    sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_check_interrupts_try, sift_f1s_orphan_sweep_try,
+    sift_f1s_rel_file_is_new, sift_f1s_run_shrink_step_try, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
+    sift_f1s_store_truncate_try, sift_f1s_unlock_rel, sift_vacuum_rewrite_cap, space_budget_rs, worth,
 };
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -120,10 +116,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_target(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_buffer_above_shrink(
-    rel: *mut HostRel,
-    above_out: *mut bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_buffer_above_shrink(rel: *mut HostRel, above_out: *mut bool) -> Result<(), SiftError> {
     unsafe {
         let dir = crate::store::space::dir_read_snap(rel)?;
         let hwm = dir.hwm;
@@ -242,11 +235,8 @@ pub(crate) unsafe fn sift_rs_f1_cut_released(
 ) -> Result<(), SiftError> {
     SPACE_COPIED.with(|c| c.set(0));
     CUT_BUSY.with(|c| c.set(false));
-    let freed = if online_cut_wanted(rel) {
-        online_cut(rel, elevel)?
-    } else {
-        cut_locked(rel, ptr::null(), elevel, 0)?
-    };
+    let freed =
+        if online_cut_wanted(rel) { online_cut(rel, elevel)? } else { cut_locked(rel, ptr::null(), elevel, 0)? };
     unsafe { *freed_out = freed };
     Ok(())
 }
@@ -263,19 +253,11 @@ pub(crate) fn sift_rs_f1_space_rounds(
     let res = (|| -> Result<(), SiftError> {
         let mut copied = 0u64;
         for _ in 0..SPACE_ROUNDS {
-            let freed = space_budget_rs(
-                rel,
-                relocate_page,
-                elevel,
-                budget.saturating_sub(copied).min(quantum),
-            )?;
+            let freed = space_budget_rs(rel, relocate_page, elevel, budget.saturating_sub(copied).min(quantum))?;
             let round_copied = SPACE_COPIED.with(Cell::get);
             copied += round_copied;
             let nb = rel_nblocks(rel)?;
-            if budget == 0
-                || copied >= budget
-                || (round_copied == 0 && !worth(i64::from(freed), nb + freed))
-            {
+            if budget == 0 || copied >= budget || (round_copied == 0 && !worth(i64::from(freed), nb + freed)) {
                 break;
             }
             SPACE_RESUME.with(|c| c.set(round_copied > 0));

@@ -5,8 +5,8 @@
 //! 100% `#![forbid(unsafe_code)]`.
 
 use crate::agg_root::{
-    PG_BOOLOID, PG_DATEOID, PG_FLOAT4OID, PG_FLOAT8OID, PG_INT2OID, PG_INT4OID, PG_INT8OID,
-    PG_NUMERICOID, PG_TEXTOID, PG_TIMESTAMPOID, PG_TIMESTAMPTZOID, PG_VARCHAROID,
+    PG_BOOLOID, PG_DATEOID, PG_FLOAT4OID, PG_FLOAT8OID, PG_INT2OID, PG_INT4OID, PG_INT8OID, PG_NUMERICOID, PG_TEXTOID,
+    PG_TIMESTAMPOID, PG_TIMESTAMPTZOID, PG_VARCHAROID,
 };
 use crate::group::PG_BPCHAROID;
 use sift_vec::VEC_WORDS;
@@ -16,8 +16,8 @@ use crate::arith::pow10_i64;
 use crate::ext::{lookup_extract_field, lookup_trunc_unit};
 
 pub use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SVEC_BOOL, SVEC_DATUM,
+    SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
 
 pub const SIFT_AGG_SCALE_DATUM: i16 = -1;
@@ -109,11 +109,7 @@ pub fn input_col(is_table: bool, nkeys: i32, keys: &[i16], attno: i16) -> i32 {
         return -1;
     }
     if is_table {
-        return if i32::from(attno) <= nkeys {
-            i32::from(attno) - 1
-        } else {
-            -1
-        };
+        return if i32::from(attno) <= nkeys { i32::from(attno) - 1 } else { -1 };
     }
     let nk = (nkeys.max(0) as usize).min(keys.len());
     for (i, &k) in keys.iter().enumerate().take(nk) {
@@ -162,9 +158,7 @@ pub fn f4_bits_to_f64(bits: u32) -> f64 {
     if !f.is_nan() {
         return f64::from(f);
     }
-    let w = (u64::from(bits >> 31) << 63)
-        | 0x7FF0_0000_0000_0000u64
-        | (u64::from(bits & 0x7F_FFFF) << 29);
+    let w = (u64::from(bits >> 31) << 63) | 0x7FF0_0000_0000_0000u64 | (u64::from(bits & 0x7F_FFFF) << 29);
     f64::from_bits(w)
 }
 
@@ -194,17 +188,8 @@ pub fn pow10_for_scale(scale: i32) -> Option<i64> {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum BinaryPlan {
     Reject,
-    Cmp {
-        cmp: i32,
-        collid: u32,
-        distinct: bool,
-        is_num: bool,
-    },
-    Arith {
-        kind: u32,
-        flags: u16,
-        is_num: bool,
-    },
+    Cmp { cmp: i32, collid: u32, distinct: bool, is_num: bool },
+    Arith { kind: u32, flags: u16, is_num: bool },
 }
 
 /// Plans a binary operator (`binary_node` in `src/agg/vexpr.c`).
@@ -229,11 +214,7 @@ pub fn plan_binary(
         }
         return BinaryPlan::Cmp {
             cmp,
-            collid: if dl == VexprDomain::Text {
-                input_collid
-            } else {
-                0
-            },
+            collid: if dl == VexprDomain::Text { input_collid } else { 0 },
             distinct,
             is_num: dl == VexprDomain::Num,
         };
@@ -256,11 +237,7 @@ pub fn plan_binary(
     } else {
         0
     };
-    BinaryPlan::Arith {
-        kind,
-        flags,
-        is_num: dl == VexprDomain::Num,
-    }
+    BinaryPlan::Arith { kind, flags, is_num: dl == VexprDomain::Num }
 }
 
 /// Plans unary negation (`op_node` 1-arg branch): returns `Some(flags)` if valid.
@@ -269,11 +246,7 @@ pub fn plan_unary_neg(name: &str, arg_base: u32, res_base: u32) -> Option<u16> {
     if name != "-" || !domain_is_arith(domain_of(arg_base)) {
         return None;
     }
-    Some(if res_base == PG_INT2OID {
-        VEXPR_FLAG_INT2
-    } else {
-        0
-    })
+    Some(if res_base == PG_INT2OID { VEXPR_FLAG_INT2 } else { 0 })
 }
 
 /// Lowering plan for 1-arg scalar `func_node` (`abs` and casts).
@@ -286,22 +259,10 @@ pub enum FuncPlan {
 }
 
 /// Plans 1-arg builtin function lowering (`func_node` in `src/agg/vexpr.c`).
-pub fn plan_func(
-    name: &str,
-    arg_oid: u32,
-    arg_base: u32,
-    res_base: u32,
-    arg_vtype: u32,
-) -> FuncPlan {
+pub fn plan_func(name: &str, arg_oid: u32, arg_base: u32, res_base: u32, arg_vtype: u32) -> FuncPlan {
     let d = domain_of(arg_base);
     if name == "abs" && domain_is_arith(d) {
-        return FuncPlan::Abs {
-            flags: if res_base == PG_INT2OID {
-                VEXPR_FLAG_INT2
-            } else {
-                0
-            },
-        };
+        return FuncPlan::Abs { flags: if res_base == PG_INT2OID { VEXPR_FLAG_INT2 } else { 0 } };
     }
     if d != VexprDomain::Int
         && !(d == VexprDomain::Num && name == "float8")
@@ -319,13 +280,9 @@ pub fn plan_func(
                 FuncPlan::Cast { to_vtype: SVEC_F64 }
             }
         }
-        "numeric" if arg_oid != PG_INT2OID => FuncPlan::Cast {
-            to_vtype: if arg_vtype == SVEC_I32 {
-                SVEC_NUM64
-            } else {
-                SVEC_NUM128
-            },
-        },
+        "numeric" if arg_oid != PG_INT2OID => {
+            FuncPlan::Cast { to_vtype: if arg_vtype == SVEC_I32 { SVEC_NUM64 } else { SVEC_NUM128 } }
+        }
         _ => FuncPlan::Reject,
     }
 }
@@ -341,18 +298,8 @@ pub struct CalendarPlan {
 }
 
 /// Plans `date_trunc(unit, ts [, tz])` and `extract(field, ts)`.
-pub fn plan_calendar(
-    word: &str,
-    trunc: bool,
-    arg_base: u32,
-    has_exp_zone: bool,
-    is_utc: bool,
-) -> Option<CalendarPlan> {
-    let which = if trunc {
-        lookup_trunc_unit(word)?
-    } else {
-        lookup_extract_field(word)?
-    };
+pub fn plan_calendar(word: &str, trunc: bool, arg_base: u32, has_exp_zone: bool, is_utc: bool) -> Option<CalendarPlan> {
+    let which = if trunc { lookup_trunc_unit(word)? } else { lookup_extract_field(word)? };
     let d = domain_of(arg_base);
     if !(d == VexprDomain::Ts || d == VexprDomain::Tstz || (!trunc && d == VexprDomain::Date)) {
         return None;
@@ -395,11 +342,7 @@ pub fn plan_any_set(op_name: &str, left_base: u32, elt_base: u32, xt: u32) -> Op
     } else {
         SPK_NUM
     };
-    Some(AnySetPlan {
-        set_kind,
-        is_num: d == VexprDomain::Num,
-        is_f64: d == VexprDomain::F64,
-    })
+    Some(AnySetPlan { set_kind, is_num: d == VexprDomain::Num, is_f64: d == VexprDomain::F64 })
 }
 
 /// Initializes/copies the active filter bitmap for `sift_agg_vexpr_filter`.

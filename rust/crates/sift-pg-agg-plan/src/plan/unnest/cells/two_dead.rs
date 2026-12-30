@@ -1,26 +1,22 @@
 use crate::hooks::{
-    agg_class_of_oid, sift_agg_two_fact_probe, sift_rs_two_is_mapped_pres_rcol,
-    sift_rs_two_mapping_entity_dim,
+    agg_class_of_oid, sift_agg_two_fact_probe, sift_rs_two_is_mapped_pres_rcol, sift_rs_two_mapping_entity_dim,
 };
 use crate::plan::abi::unnest::{
-    AND_EXPR, CSiftTwoExtPlan, F_TEXTEQ, INDEX_VAR, IS_FALSE, IS_NOT_NULL, IS_NULL, IS_TRUE,
-    NOT_EXPR, SAGG_J_LEFT_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT,
+    AND_EXPR, CSiftTwoExtPlan, F_TEXTEQ, INDEX_VAR, IS_FALSE, IS_NOT_NULL, IS_NULL, IS_TRUE, NOT_EXPR,
+    SAGG_J_LEFT_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
-pub use crate::plan::unnest::cells::two_bind::{
-    elem_single_eq_slot_inner, jexpr_injective_dim_pay_inner,
-};
+pub use crate::plan::unnest::cells::two_bind::{elem_single_eq_slot_inner, jexpr_injective_dim_pay_inner};
 use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
-    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
-    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host::{
-    ast_set_lhs, contain_volatile, expr_collation, get_opcode, lappend, list_first, list_len,
-    list_nth, make_var, mcxt_alloc, node_inspect, pg_copy, requests, strip_relabel_const,
+    ast_set_lhs, contain_volatile, expr_collation, get_opcode, lappend, list_first, list_len, list_nth, make_var,
+    mcxt_alloc, node_inspect, pg_copy, requests, strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, safety_flag, xdim_key_col};
 use core::ffi::c_int;
@@ -113,10 +109,7 @@ unsafe fn expr_false_when_mapped(
         Ok(false)
     }
 }
-fn direct_col<'a>(
-    x: &'a CSiftAggExt,
-    expr: *const sift_abi::PgNode,
-) -> Result<Option<&'a CSiftAggCol>, SiftError> {
+fn direct_col<'a>(x: &'a CSiftAggExt, expr: *const sift_abi::PgNode) -> Result<Option<&'a CSiftAggCol>, SiftError> {
     let vn = node_inspect(strip_relabel_const(expr.cast())?.cast())?;
     if vn.tag != TAG_VAR
         || vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
@@ -127,11 +120,7 @@ fn direct_col<'a>(
         return Ok(None);
     }
     let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
-    if rc.derive != 0 {
-        Ok(None)
-    } else {
-        Ok(Some(rc))
-    }
+    if rc.derive != 0 { Ok(None) } else { Ok(Some(rc)) }
 }
 unsafe fn gated_key(
     expr: *const sift_abi::PgNode,
@@ -211,19 +200,13 @@ pub(crate) fn two_dead_left_dim_impl(x_ptr: *const CSiftAggExt) -> Result<c_int,
 pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -> c_int {
     pg_call_ret(-1, || two_dead_left_dim_impl(x_ptr))
 }
-pub unsafe extern "C" fn sift_two_unused_left_dim(
-    x_ptr: *const CSiftAggExt,
-    states: *const sift_abi::PgList,
-) -> c_int {
+pub unsafe extern "C" fn sift_two_unused_left_dim(x_ptr: *const CSiftAggExt, states: *const sift_abi::PgList) -> c_int {
     pg_call_ret(-1, || unsafe {
         let x = &*x_ptr;
         let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
         let mut elig = 0u32;
         let mut guards = [0u32; SIFT_STAR_MAX_DIMS];
-        for (d, state) in crate::plan::unnest::host::list_ptrs(states.cast())
-            .take(nd)
-            .enumerate()
-        {
+        for (d, state) in crate::plan::unnest::host::list_ptrs(states.cast()).take(nd).enumerate() {
             let xd = &x.dim[d];
             guards[d] = xd.guard_dims;
             if xd.at_most_one
@@ -240,21 +223,14 @@ pub unsafe extern "C" fn sift_two_unused_left_dim(
 pub fn classify_mapping_dim_inner(ext: &mut CSiftTwoExtPlan, key_lookup_dims: u32) {
     if ext.mapping_entity_dim < 0 && key_lookup_dims == 0 && ext.lookup_dims.count_ones() == 1 {
         ext.mapping_entity_dim = unsafe {
-            sift_rs_two_mapping_entity_dim(
-                ext.dead_lookup.key_mask,
-                ext.dead_lookup.key.as_ptr(),
-                ext.lookup_dims,
-            )
+            sift_rs_two_mapping_entity_dim(ext.dead_lookup.key_mask, ext.dead_lookup.key.as_ptr(), ext.lookup_dims)
         };
         if ext.mapping_entity_dim >= 0 {
             ext.lookup_dims = 0;
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_two_classify_mapping_dim(
-    ext: *mut CSiftTwoExtPlan,
-    key_lookup_dims: u32,
-) {
+pub unsafe extern "C" fn sift_agg_two_classify_mapping_dim(ext: *mut CSiftTwoExtPlan, key_lookup_dims: u32) {
     unsafe { classify_mapping_dim_inner(&mut *ext, key_lookup_dims) };
 }
 unsafe fn mapped_elem<'a>(
@@ -300,10 +276,7 @@ pub fn coll_det(collid: u32) -> Result<bool, SiftError> {
 fn resid_arg(q_raw: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let q = strip_relabel_const(q_raw.cast())?;
     let qn = node_inspect(q.cast())?;
-    if qn.tag == TAG_NULLTEST
-        && qn.i32s[1] == 0
-        && (qn.i32s[0] == IS_NOT_NULL || qn.i32s[0] == IS_NULL)
-    {
+    if qn.tag == TAG_NULLTEST && qn.i32s[1] == 0 && (qn.i32s[0] == IS_NOT_NULL || qn.i32s[0] == IS_NULL) {
         return Ok(qn.ptrs[0].cast());
     }
     if qn.tag == TAG_OPEXPR
@@ -359,22 +332,12 @@ fn build_dead_lookup(
             let expr = list_nth(x.kexpr.cast(), dim.kx[k] - 1)?;
             let mut mr = mapped_rcol;
             let key = gated_key(expr.cast(), x, &mut mr, true)?;
-            if let Some(col) = direct_col(
-                x,
-                if !key.is_null() {
-                    key.cast()
-                } else {
-                    expr.cast()
-                },
-            )? {
+            if let Some(col) = direct_col(x, if !key.is_null() { key.cast() } else { expr.cast() })? {
                 out.key[k] = *col;
                 out.key_mask |= 1u32 << (k as u32);
             }
         }
-        for (s, expr) in crate::plan::unnest::host::list_ptrs(x.jexpr.cast())
-            .take(njexpr.max(0) as usize)
-            .enumerate()
-        {
+        for (s, expr) in crate::plan::unnest::host::list_ptrs(x.jexpr.cast()).take(njexpr.max(0) as usize).enumerate() {
             let mut other = ptr::null_mut();
             if mapped_elem(x, mapped_rcol, expr.cast(), &mut other, true)?.is_none() {
                 continue;
@@ -383,19 +346,14 @@ fn build_dead_lookup(
                 && col.src == SAGG_SRC_DIM
                 && col.dim == d
             {
-                crate::guard::opt_slice_mut(out.jexpr_dead_pay, njexpr as usize)[s] =
-                    col.slot as i8;
+                crate::guard::opt_slice_mut(out.jexpr_dead_pay, njexpr as usize)[s] = col.slot as i8;
             }
         }
         for q in crate::plan::unnest::host::list_ptrs(x.resid.cast()) {
             let expr = resid_arg(q.cast())?;
             let mut other = ptr::null_mut();
             let raw_opt = mapped_elem(x, mapped_rcol, expr.cast(), &mut other, true)?;
-            let mapped_opt = if raw_opt.is_some() {
-                direct_col(x, other.cast())?
-            } else {
-                None
-            };
+            let mapped_opt = if raw_opt.is_some() { direct_col(x, other.cast())? } else { None };
             if let (Some(raw), Some(mapped)) = (raw_opt, mapped_opt)
                 && mapped.src == SAGG_SRC_DIM
                 && mapped.dim == d
@@ -416,11 +374,7 @@ fn build_dead_lookup(
         Ok(())
     }
 }
-fn dead_resid_ok(
-    x: &CSiftAggExt,
-    mapped_rcol: c_int,
-    ext: &mut CSiftTwoExtPlan,
-) -> Result<bool, SiftError> {
+fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan) -> Result<bool, SiftError> {
     for item in crate::plan::unnest::host::list_ptrs(x.resid.cast()) {
         let q = strip_relabel_const(item.cast())?;
         let arg = resid_arg(q.cast_const().cast())?;
@@ -428,8 +382,7 @@ fn dead_resid_ok(
             return Ok(false);
         }
         let qn = node_inspect(q.cast())?;
-        let slot = if let Some(slot) = unsafe { dead_jexpr_elem_inner(x, mapped_rcol, arg.cast())? }
-        {
+        let slot = if let Some(slot) = unsafe { dead_jexpr_elem_inner(x, mapped_rcol, arg.cast())? } {
             slot
         } else {
             let Some(col) = direct_col(x, arg.cast())? else {
@@ -449,14 +402,7 @@ fn dead_resid_ok(
         } else {
             let is_op = qn.tag == TAG_OPEXPR;
             let copy = pg_copy(q.cast())?;
-            let v = make_var(
-                INDEX_VAR as u32,
-                SIFT_AGG_ELEM_VATT + slot,
-                TEXTOID,
-                -1,
-                expr_collation(arg.cast())?,
-                0,
-            )?;
+            let v = make_var(INDEX_VAR as u32, SIFT_AGG_ELEM_VATT + slot, TEXTOID, -1, expr_collation(arg.cast())?, 0)?;
             ast_set_lhs(if is_op { 11 } else { 4 }, copy.cast(), v.cast())?;
             ext.mapped_elem_quals = lappend(ext.mapped_elem_quals.cast(), copy)?.cast();
             ext.mapped_elem_where_cols |= 1u64 << (slot as u32);
@@ -504,8 +450,7 @@ pub unsafe fn filter_dims_ok_inner(
         *mapped_rcol_out = -1;
         for d in 0..nd {
             let xd = &x.dim[d];
-            let dead_cand = !found_dead
-                && (d as i32 == unused_left_dim || dead_left_ok(x, d, mapped_rcol_out)?);
+            let dead_cand = !found_dead && (d as i32 == unused_left_dim || dead_left_ok(x, d, mapped_rcol_out)?);
             if dead_cand {
                 found_dead = true;
             }
@@ -532,18 +477,13 @@ pub unsafe fn filter_dims_ok_inner(
         let (dl, mut lookup_dims) = (res.dead_left, res.lookup_dims);
         *dead_left_out = dl;
         let ext = &mut *ext_ptr;
-        if !x.resid.is_null()
-            && (dl < 0 || *mapped_rcol_out < 0 || !dead_resid_ok(x, *mapped_rcol_out, ext)?)
-        {
+        if !x.resid.is_null() && (dl < 0 || *mapped_rcol_out < 0 || !dead_resid_ok(x, *mapped_rcol_out, ext)?) {
             return Ok(false);
         }
         build_dead_lookup(x, dl, *mapped_rcol_out, ext)?;
         if lookup_dims.count_ones() > 1 {
-            ext.mapping_entity_dim = sift_rs_two_mapping_entity_dim(
-                ext.dead_lookup.key_mask,
-                ext.dead_lookup.key.as_ptr(),
-                lookup_dims,
-            );
+            ext.mapping_entity_dim =
+                sift_rs_two_mapping_entity_dim(ext.dead_lookup.key_mask, ext.dead_lookup.key.as_ptr(), lookup_dims);
             if ext.mapping_entity_dim >= 0 {
                 lookup_dims &= !(1u32 << (ext.mapping_entity_dim as u32));
             }

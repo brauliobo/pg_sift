@@ -99,11 +99,7 @@ pub fn vm_page_clear_words(page: &mut [u8; BLCKSZ], words: &[u64]) -> bool {
 
 /// Filters `(word_idx, bit_or)` to only words that actually set new bits on `page`
 /// (`sift_vm_apply_set` in `vm_xlog.c`). Returns `(filtered_idx, filtered_bits, page_was_blank)`.
-pub fn vm_page_filter_set(
-    page: &[u8; BLCKSZ],
-    word_idx: &[u16],
-    bit_or: &[u64],
-) -> (Vec<u16>, Vec<u64>, bool) {
+pub fn vm_page_filter_set(page: &[u8; BLCKSZ], word_idx: &[u16], bit_or: &[u64]) -> (Vec<u16>, Vec<u64>, bool) {
     let blank = vm_page_blank(page);
     let n = word_idx.len().min(bit_or.len());
     let mut out_idx = Vec::with_capacity(n);
@@ -121,11 +117,7 @@ pub fn vm_page_filter_set(
 /// Unpacks and applies a `SIFT_XLOG_VM_SET` payload (`uint16 idx[nwords]` followed by
 /// `uint64 bits[nwords]`) onto `page` (`redo_set` in `vm_xlog.c`).
 /// Returns `Err(word_idx)` if any word index is out of range (`>= SIFT_VM_WORDS_PER_PAGE`).
-pub fn vm_page_redo_set_payload(
-    page: &mut [u8; BLCKSZ],
-    nwords: usize,
-    payload: &[u8],
-) -> Result<(), u16> {
+pub fn vm_page_redo_set_payload(page: &mut [u8; BLCKSZ], nwords: usize, payload: &[u8]) -> Result<(), u16> {
     let expected = nwords * (2 + 8);
     if payload.len() != expected {
         return Err(u16::MAX);

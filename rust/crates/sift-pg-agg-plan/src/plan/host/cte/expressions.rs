@@ -20,10 +20,7 @@ pub(crate) fn group_sets(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> {
     Ok(from_ptr(ap))
 }
 pub(crate) fn ext_piped(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApCtePredicate {
-        node: node.cast(),
-        ..Default::default()
-    };
+    let mut ap = crate::plan::host::operations::ApCtePredicate { node: node.cast(), ..Default::default() };
     operations::ext_piped(&mut ap)?;
     Ok(ap.predicate)
 }
@@ -49,22 +46,13 @@ pub(crate) fn make_const(node: u64, other: u64, third: u64) -> Result<PgPtr, Sif
         -1,
         0,
         if other == 1 { 4 } else { 8 },
-        if other == 1 {
-            third as u32 as u64
-        } else {
-            third
-        },
+        if other == 1 { third as u32 as u64 } else { third },
         0,
         1,
     )?))
 }
-pub(crate) fn index_relation(
-    node: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ap = crate::plan::host::operations::ApCtePredicate {
-        node: node.cast(),
-        ..Default::default()
-    };
+pub(crate) fn index_relation(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut ap = crate::plan::host::operations::ApCtePredicate { node: node.cast(), ..Default::default() };
     operations::index_relation(&mut ap)?;
     Ok(crate::pg::node_ptr(ap.predicate))
 }
@@ -88,10 +76,7 @@ pub(crate) fn store_sizes() -> Result<u64, SiftError> {
     let settings = snapshot::planner_constants();
     Ok(settings.store_sizes)
 }
-pub(crate) fn runs_agg(
-    node: *mut sift_abi::PgNode,
-    other: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub(crate) fn runs_agg(node: *mut sift_abi::PgNode, other: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApCtePredicate {
         node: node.cast(),
         context: other.cast(),

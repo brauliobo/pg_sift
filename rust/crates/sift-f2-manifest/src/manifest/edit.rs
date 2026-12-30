@@ -8,22 +8,17 @@ use sift_host::{BlockNo, SiftError};
 
 use crate::bounds::{BoundBytes, bound_cmp, bound_inf};
 use crate::wire::{
-    SIFT_PART_DESC_EXACT_MASK, SIFT_PART_DESC_MEMBER_BLOOM, SIFT_PART_EXT_REMOTE,
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTITION_MERGE_BYTES, SiftPartDesc, SiftPartitionEntry,
+    SIFT_PART_DESC_EXACT_MASK, SIFT_PART_DESC_MEMBER_BLOOM, SIFT_PART_EXT_REMOTE, SIFT_PARTENTRY_HAS_COL_DELTA,
+    SIFT_PARTITION_MERGE_BYTES, SiftPartDesc, SiftPartitionEntry,
 };
 
 /// Validates that `part` has a valid header/remote flag, non-zero gen, ordered key
 /// bounds, and lies strictly inside partition `entry` (`sift_mf_check_added`).
-pub fn check_part_in_partition(
-    entry: &SiftPartitionEntry,
-    part: &SiftPartDesc,
-) -> Result<(), SiftError> {
-    let valid_hdr =
-        BlockNo::new(part.header_blk).is_valid() || (part.ext_flags & SIFT_PART_EXT_REMOTE) != 0;
+pub fn check_part_in_partition(entry: &SiftPartitionEntry, part: &SiftPartDesc) -> Result<(), SiftError> {
+    let valid_hdr = BlockNo::new(part.header_blk).is_valid() || (part.ext_flags & SIFT_PART_EXT_REMOTE) != 0;
     let ordered = bound_cmp(&part.key_lo, &part.key_hi) != Ordering::Greater;
     let in_lo = bound_cmp(&part.key_lo, &entry.key_lo) != Ordering::Less;
-    let in_hi =
-        bound_inf(&entry.key_hi) || bound_cmp(&part.key_hi, &entry.key_hi) == Ordering::Less;
+    let in_hi = bound_inf(&entry.key_hi) || bound_cmp(&part.key_hi, &entry.key_hi) == Ordering::Less;
     if !(valid_hdr && part.part_gen != 0 && ordered && in_lo && in_hi) {
         return Err(SiftError::invalid(format!(
             "part {} does not lie inside partition {}",
@@ -51,14 +46,11 @@ pub fn check_expected_part(now: &SiftPartDesc, expect: &SiftPartDesc) -> Result<
 /// Preserves sticky `SIFT_PART_DESC_EXACT_MASK` and `SIFT_PART_DESC_MEMBER_BLOOM`
 /// summary metadata when an update descriptor does not explicitly recompute them.
 pub fn merge_preserved_part_flags(prev: &SiftPartDesc, mut upd: SiftPartDesc) -> SiftPartDesc {
-    if (upd.section_flags & SIFT_PART_DESC_EXACT_MASK) == 0
-        && (prev.section_flags & SIFT_PART_DESC_EXACT_MASK) != 0
-    {
+    if (upd.section_flags & SIFT_PART_DESC_EXACT_MASK) == 0 && (prev.section_flags & SIFT_PART_DESC_EXACT_MASK) != 0 {
         upd.section_flags |= SIFT_PART_DESC_EXACT_MASK;
         upd.variant_exact_mask = prev.variant_exact_mask;
     }
-    if (upd.section_flags & SIFT_PART_DESC_MEMBER_BLOOM) == 0
-        && (prev.section_flags & SIFT_PART_DESC_MEMBER_BLOOM) != 0
+    if (upd.section_flags & SIFT_PART_DESC_MEMBER_BLOOM) == 0 && (prev.section_flags & SIFT_PART_DESC_MEMBER_BLOOM) != 0
     {
         upd.section_flags |= SIFT_PART_DESC_MEMBER_BLOOM;
         upd.member_min = prev.member_min;
@@ -84,11 +76,7 @@ pub fn drop_parts_from_slice(
     part_id: u64,
 ) -> Result<DropPartsOutcome, SiftError> {
     if drop_gens.is_empty() {
-        return Ok(DropPartsOutcome {
-            kept: parts.to_vec(),
-            dropped: Vec::new(),
-            expired_remote: Vec::new(),
-        });
+        return Ok(DropPartsOutcome { kept: parts.to_vec(), dropped: Vec::new(), expired_remote: Vec::new() });
     }
     let mut gen_idx: HashMap<u64, usize> = HashMap::with_capacity(parts.len());
     for (i, p) in parts.iter().enumerate() {
@@ -99,14 +87,10 @@ pub fn drop_parts_from_slice(
     let mut expired_remote = Vec::new();
     for &g in drop_gens {
         let Some(&at) = gen_idx.get(&g) else {
-            return Err(SiftError::invalid(format!(
-                "partition {part_id} has no part of generation {g}"
-            )));
+            return Err(SiftError::invalid(format!("partition {part_id} has no part of generation {g}")));
         };
         if gone[at] {
-            return Err(SiftError::invalid(format!(
-                "partition {part_id} has no part of generation {g}"
-            )));
+            return Err(SiftError::invalid(format!("partition {part_id} has no part of generation {g}")));
         }
         gone[at] = true;
         dropped.push(parts[at]);
@@ -114,15 +98,8 @@ pub fn drop_parts_from_slice(
             expired_remote.push(g);
         }
     }
-    let kept: Vec<_> = (parts.iter().enumerate())
-        .into_iter()
-        .filter_map(|(i, &p)| (!gone[i]).then(|| p))
-        .collect();
-    Ok(DropPartsOutcome {
-        kept,
-        dropped,
-        expired_remote,
-    })
+    let kept: Vec<_> = (parts.iter().enumerate()).into_iter().filter_map(|(i, &p)| (!gone[i]).then(|| p)).collect();
+    Ok(DropPartsOutcome { kept, dropped, expired_remote })
 }
 
 /// One applied part update (`prev -> updated`) returned for packed-owner bookkeeping.
@@ -146,9 +123,7 @@ pub fn apply_part_updates_in_place(
     if let Some(exp) = expects
         && exp.len() != updates.len()
     {
-        return Err(SiftError::invalid(
-            "expect_parts length must match update_parts length",
-        ));
+        return Err(SiftError::invalid("expect_parts length must match update_parts length"));
     }
     let mut gen_idx: HashMap<u64, usize> = HashMap::with_capacity(parts.len());
     for (i, p) in parts.iter().enumerate() {
@@ -185,18 +160,12 @@ pub fn split_partition_entry(
     if bound_cmp(split_key, &ent.key_lo) != Ordering::Greater
         || (!bound_inf(&ent.key_hi) && bound_cmp(split_key, &ent.key_hi) != Ordering::Less)
     {
-        return Err(SiftError::invalid(format!(
-            "the split key is not inside partition {}",
-            ent.part_id
-        )));
+        return Err(SiftError::invalid(format!("the split key is not inside partition {}", ent.part_id)));
     }
     for p in parts {
         if bound_cmp(&p.key_hi, split_key) != Ordering::Less {
             return Err(SiftError::prereq(
-                format!(
-                    "part {} of partition {} reaches the split key",
-                    p.part_gen, ent.part_id
-                ),
+                format!("part {} of partition {} reaches the split key", p.part_gen, ent.part_id),
                 "Compact the partition so that no part spans the split key.",
             ));
         }
@@ -233,9 +202,7 @@ pub fn merge_partition_bounds(
     drop_ent: &SiftPartitionEntry,
     drop_is_right: bool,
 ) -> Result<(), SiftError> {
-    if drop_ent.nparts != 0
-        && keep.total_bytes.saturating_add(drop_ent.total_bytes) >= SIFT_PARTITION_MERGE_BYTES
-    {
+    if drop_ent.nparts != 0 && keep.total_bytes.saturating_add(drop_ent.total_bytes) >= SIFT_PARTITION_MERGE_BYTES {
         return Err(SiftError::prereq(
             format!(
                 "partitions {} and {} hold {} bytes together, past the {} a merge may join",
@@ -254,9 +221,6 @@ pub fn merge_partition_bounds(
         keep.key_lo = drop_ent.key_lo;
         Ok(())
     } else {
-        Err(SiftError::invalid(format!(
-            "partitions {} and {} are not neighbours",
-            keep.part_id, drop_ent.part_id
-        )))
+        Err(SiftError::invalid(format!("partitions {} and {} are not neighbours", keep.part_id, drop_ent.part_id)))
     }
 }

@@ -6,23 +6,21 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::cost::model::{
-    SiftCardEst, SiftCardMcv, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot,
-    SiftCardStatsView, SiftCardZone, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs,
-    SiftRsAggEstimateCostArgs, SiftRsInterval, SiftRsPbCostParams, SiftSampleGranule,
-    sift_card_mean, sift_card_ndv, sift_card_ndv_multi, sift_card_scope_rows,
-    sift_rs_agg_choose_workers, sift_rs_agg_cold_share, sift_rs_agg_estimate_cost,
+    SiftCardEst, SiftCardMcv, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot, SiftCardStatsView,
+    SiftCardZone, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs, SiftRsAggEstimateCostArgs,
+    SiftRsInterval, SiftRsPbCostParams, SiftSampleGranule, sift_card_mean, sift_card_ndv, sift_card_ndv_multi,
+    sift_card_scope_rows, sift_rs_agg_choose_workers, sift_rs_agg_cold_share, sift_rs_agg_estimate_cost,
     sift_rs_card_estimate, sift_rs_card_sample_kept, sift_rs_range_join_merge_intervals,
     sift_rs_range_join_sample_share,
 };
 use sift_pg_agg_plan::plan::hybrid::chooser::{
-    SiftHybridCosts, SiftHybridEst, sift_hybrid_beats, sift_hybrid_choose, sift_hybrid_dir_name,
-    sift_hybrid_pick,
+    SiftHybridCosts, SiftHybridEst, sift_hybrid_beats, sift_hybrid_choose, sift_hybrid_dir_name, sift_hybrid_pick,
 };
 use sift_pg_agg_plan::plan::ir::shape_refuse::{
-    SiftAsofShape, SiftAsofSpec, SiftDateBin, SiftDateBinShape, SiftInterval16, SiftJoinShape,
-    SiftWinShape, SiftWinShapeFunc, sift_agg_refusal_row, sift_rs_freg_add, sift_rs_freg_count,
-    sift_rs_freg_create, sift_rs_freg_drop, sift_rs_freg_truncate, sift_rs_refuse_candidate_label,
-    sift_shape_asof, sift_shape_build_bytes, sift_shape_datebin, sift_shape_join, sift_shape_winx,
+    SiftAsofShape, SiftAsofSpec, SiftDateBin, SiftDateBinShape, SiftInterval16, SiftJoinShape, SiftWinShape,
+    SiftWinShapeFunc, sift_agg_refusal_row, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create,
+    sift_rs_freg_drop, sift_rs_freg_truncate, sift_rs_refuse_candidate_label, sift_shape_asof, sift_shape_build_bytes,
+    sift_shape_datebin, sift_shape_join, sift_shape_winx,
 };
 use sift_pg_col::scope_options::{
     SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
@@ -61,13 +59,7 @@ pub unsafe extern "C" fn sift_host_alloc(
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
     // SAFETY: valid layout.
-    let raw = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let raw = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     if raw.is_null() {
         return ptr::null_mut();
     }
@@ -111,10 +103,7 @@ pub unsafe extern "C" fn sift_host_buffile_create_temp(
     out: *mut *mut HostBufFile,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let f = Box::into_raw(Box::new(MemBufFile {
-        data: Vec::new(),
-        pos: 0,
-    }));
+    let f = Box::into_raw(Box::new(MemBufFile { data: Vec::new(), pos: 0 }));
     // SAFETY: `out` is writable.
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe { *out = f.cast() };
@@ -134,8 +123,7 @@ pub unsafe extern "C" fn sift_host_buffile_write(
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
         let mf = &mut *f.cast::<MemBufFile>();
-        mf.data
-            .extend_from_slice(core::slice::from_raw_parts(data, len));
+        mf.data.extend_from_slice(core::slice::from_raw_parts(data, len));
     }
     SiftStatus::Ok
 }
@@ -274,26 +262,10 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         let ds = [10.0, 20.0];
         assert!(sift_card_ndv_multi(opt_slice(ds.as_ptr(), 2), 2, 1000.0, 0.0) > 20.0);
 
-        let parts = [SiftCardPartition {
-            rows: 10_000,
-            lo: 1,
-            hi: 100,
-        }];
-        let sample = [SiftSampleGranule {
-            part_idx: 0,
-            nrows: 1000,
-            pad: 0,
-            weight: 10.0,
-            pad2: 0,
-            tid_min: 0,
-            tid_max: 0,
-        }];
-        let zones = [SiftCardZone {
-            min: 1,
-            max: 100,
-            nnull: 0,
-            flags: 0,
-        }];
+        let parts = [SiftCardPartition { rows: 10_000, lo: 1, hi: 100 }];
+        let sample =
+            [SiftSampleGranule { part_idx: 0, nrows: 1000, pad: 0, weight: 10.0, pad2: 0, tid_min: 0, tid_max: 0 }];
+        let zones = [SiftCardZone { min: 1, max: 100, nnull: 0, flags: 0 }];
         let roots = [SiftCardScopeRoot { key: 7, nrows: 123 }];
         let sv = SiftCardStatsView {
             total_live_rows: 10_000,
@@ -349,19 +321,15 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
             npayload: 0,
             has_uncovered: false,
         };
-        let mut est =
-            core::mem::MaybeUninit::new(<SiftCardEst as FromZeros>::new_zeroed()).assume_init();
+        let mut est = core::mem::MaybeUninit::new(<SiftCardEst as FromZeros>::new_zeroed()).assume_init();
         sift_rs_card_estimate(&sv, &q, &mut est);
         assert!(est.est_rows > 500.0 && est.est_rows < 2000.0);
         let mut kept = [false; 1];
         sift_rs_card_sample_kept(&sv, &q, kept.as_mut_ptr());
         assert!(kept[0]);
 
-        let mut ivs = [
-            SiftRsInterval { lo: 10, hi: 20 },
-            SiftRsInterval { lo: 1, hi: 11 },
-            SiftRsInterval { lo: 50, hi: 60 },
-        ];
+        let mut ivs =
+            [SiftRsInterval { lo: 10, hi: 20 }, SiftRsInterval { lo: 1, hi: 11 }, SiftRsInterval { lo: 50, hi: 60 }];
         assert_eq!(sift_rs_range_join_merge_intervals(ivs.as_mut_ptr(), 3), 2);
         let nr = [1000u16];
         assert!(
@@ -407,10 +375,7 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         assert_eq!(dir, 1); // COL_TO_BM25
         assert!(sift_hybrid_beats(hc.col_to_bm25, &hc));
         assert_eq!(sift_hybrid_pick(&he), 1);
-        assert_eq!(
-            CStr::from_ptr(sift_hybrid_dir_name(1)).to_str().unwrap(),
-            "Columnar filter first"
-        );
+        assert_eq!(CStr::from_ptr(sift_hybrid_dir_name(1)).to_str().unwrap(), "Columnar filter first");
 
         // Scope parse
         let mut parsed = ptr::null_mut();
@@ -424,17 +389,11 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
             SiftStatus::Ok
         );
         assert_eq!(sift_rs_scope_parsed_len(parsed), 1);
-        let mut svw = core::mem::MaybeUninit::new(<SiftRsScopeSpecView as FromZeros>::new_zeroed())
-            .assume_init();
+        let mut svw = core::mem::MaybeUninit::new(<SiftRsScopeSpecView as FromZeros>::new_zeroed()).assume_init();
         assert!(sift_rs_scope_parsed_get(parsed, 0, &mut svw));
         assert_eq!(CStr::from_ptr(svw.key_name).to_str().unwrap(), "tenant");
         assert_eq!(svw.ncols, 2);
-        assert_eq!(
-            CStr::from_ptr(sift_rs_scope_parsed_col(parsed, 0, 1))
-                .to_str()
-                .unwrap(),
-            "b"
-        );
+        assert_eq!(CStr::from_ptr(sift_rs_scope_parsed_col(parsed, 0, 1)).to_str().unwrap(), "b");
         sift_rs_scope_parsed_drop(parsed.cast());
 
         // Shape & Refusal registry
@@ -483,49 +442,21 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
             origin_const: true,
             origin_null: false,
             source_ok: true,
-            stride: SiftInterval16 {
-                time: 60_000_000,
-                day: 0,
-                month: 0,
-            },
+            stride: SiftInterval16 { time: 60_000_000, day: 0, month: 0 },
             origin: 0,
         };
         assert_eq!(sift_shape_datebin(&dbsh, &mut db), 0);
-        let wf = [SiftWinShapeFunc {
-            kind: 5,
-            arg_type: 4,
-            has_filter: true,
-            known: true,
-        }];
-        let wsh = SiftWinShape {
-            nfuncs: 1,
-            func: wf.as_ptr(),
-            frame_from_start: true,
-            window_mode: true,
-            topk: false,
-        };
+        let wf = [SiftWinShapeFunc { kind: 5, arg_type: 4, has_filter: true, known: true }];
+        let wsh = SiftWinShape { nfuncs: 1, func: wf.as_ptr(), frame_from_start: true, window_mode: true, topk: false };
         assert_eq!(sift_shape_winx(&wsh), 0);
 
-        let (mut slug, mut text, mut act, mut lim) = (
-            ptr::null::<c_char>(),
-            ptr::null::<c_char>(),
-            ptr::null::<c_char>(),
-            false,
-        );
+        let (mut slug, mut text, mut act, mut lim) =
+            (ptr::null::<c_char>(), ptr::null::<c_char>(), ptr::null::<c_char>(), false);
         for i in 1..=25 {
-            assert!(sift_agg_refusal_row(
-                i, &mut slug, &mut text, &mut act, &mut lim
-            ));
+            assert!(sift_agg_refusal_row(i, &mut slug, &mut text, &mut act, &mut lim));
             assert!(!slug.is_null() && !text.is_null() && !act.is_null());
         }
-        assert!(!sift_agg_refusal_row(
-            26, &mut slug, &mut text, &mut act, &mut lim
-        ));
-        assert_eq!(
-            CStr::from_ptr(sift_rs_refuse_candidate_label(c"single".as_ptr()))
-                .to_str()
-                .unwrap(),
-            "Aggregate"
-        );
+        assert!(!sift_agg_refusal_row(26, &mut slug, &mut text, &mut act, &mut lim));
+        assert_eq!(CStr::from_ptr(sift_rs_refuse_candidate_label(c"single".as_ptr())).to_str().unwrap(), "Aggregate");
     }
 }

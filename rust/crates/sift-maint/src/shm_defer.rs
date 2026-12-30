@@ -10,10 +10,9 @@ use crate::maint_shm_types::CMaintStats;
 use crate::types::{MAINT_SLOTS, PacerTier};
 use core::mem::size_of;
 use sift_host::pg_consts::{
-    SIFT_MK_COMPACT_PART, SIFT_MK_SLAB_FLUSH, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_LOCK_BUSY,
-    SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_STANDBY_LAG,
-    SIFT_SKIP_STANDBY_STREAM, SIFT_TIER_P0 as PG_SIFT_TIER_P0, SIFT_TIER_P1 as PG_SIFT_TIER_P1,
-    SIFT_TIER_P3 as PG_SIFT_TIER_P3,
+    SIFT_MK_COMPACT_PART, SIFT_MK_SLAB_FLUSH, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP,
+    SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
+    SIFT_TIER_P0 as PG_SIFT_TIER_P0, SIFT_TIER_P1 as PG_SIFT_TIER_P1, SIFT_TIER_P3 as PG_SIFT_TIER_P3,
 };
 use sift_host::pg_consts_shared::SIFT_MK_COMPACT_L2 as PG_SIFT_MK_COMPACT_L2;
 
@@ -195,11 +194,7 @@ pub const fn fast_reserve(limit: i32) -> i32 {
 
 #[inline]
 pub const fn pool_of_tier(tier: u32) -> u8 {
-    if tier == SIFT_TIER_P0_UINT {
-        SIFT_MPOOL_FAST
-    } else {
-        SIFT_MPOOL_HEAVY
-    }
+    if tier == SIFT_TIER_P0_UINT { SIFT_MPOOL_FAST } else { SIFT_MPOOL_HEAVY }
 }
 
 #[inline]

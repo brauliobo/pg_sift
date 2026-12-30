@@ -1,6 +1,6 @@
 use crate::abi::bm::{
-    SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_SEG_ROWS,
-    SIFT_CPOINT_TID_LIST, SIFT_CPOINT_TID_MAXOFF, sift_r3_mcxt_current,
+    SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_LIST,
+    SIFT_CPOINT_TID_MAXOFF, sift_r3_mcxt_current,
 };
 use crate::seg::core::{seg_read_impl, sift_cseg_unit_of_sb};
 use crate::seg::points_read::seg_points_read_impl;
@@ -20,11 +20,7 @@ pub const SIFT_CPOINT_CHUNK_LAST: c_int = 4096;
 pub const SIFT_CPOINT_CHUNK_ROWS: u64 = 16u64 << 20;
 #[inline]
 fn cpoint_pos(hash: u64, nslots: u32, exact: bool) -> u32 {
-    if exact {
-        (((hash >> 32) * u64::from(nslots)) >> 32) as u32
-    } else {
-        ((hash >> 32) as u32) & (nslots - 1)
-    }
+    if exact { (((hash >> 32) * u64::from(nslots)) >> 32) as u32 } else { ((hash >> 32) as u32) & (nslots - 1) }
 }
 #[inline]
 fn cpoint_slot_is(slot: u64, hash: u64) -> bool {
@@ -213,12 +209,7 @@ where
             return Ok(());
         };
         let mut se = [0u32; 2];
-        seg_read_impl(
-            seg,
-            pl.at + u64::from(bucket) * 4,
-            8,
-            se.as_mut_ptr().cast(),
-        )?;
+        seg_read_impl(seg, pl.at + u64::from(bucket) * 4, 8, se.as_mut_ptr().cast())?;
         if se[0] > se[1] || se[1] > pl.nslots {
             return Err(seg_corrupt(format!(
                 "The packed point directory of leaf {col} has the bucket {bucket} from entry {} to {} of {}.",
@@ -273,28 +264,17 @@ where
         let mut win = [0u64; 8];
         for steps in 0.. {
             if steps > max_steps {
-                return Err(seg_corrupt(format!(
-                    "The point directory of leaf {col} has no empty slot."
-                )));
+                return Err(seg_corrupt(format!("The point directory of leaf {col} has no empty slot.")));
             }
             let m = 8u32.min(pl.nslots - p);
-            seg_read_impl(
-                seg,
-                pl.at + u64::from(p) * 8,
-                (m as usize) * 8,
-                win.as_mut_ptr().cast(),
-            )?;
+            seg_read_impl(seg, pl.at + u64::from(p) * 8, (m as usize) * 8, win.as_mut_ptr().cast())?;
             let mut stop = false;
             for (j, &slot) in win.iter().take(m as usize).enumerate() {
                 if slot == SIFT_CPOINT_EMPTY {
                     stop = true;
                     break;
                 }
-                let matched = if pl.tids {
-                    cpoint_tid_slot_is(slot, h)
-                } else {
-                    cpoint_slot_is(slot, h)
-                };
+                let matched = if pl.tids { cpoint_tid_slot_is(slot, h) } else { cpoint_slot_is(slot, h) };
                 if matched {
                     f(slot, p + (j as u32))?;
                 }
@@ -372,11 +352,7 @@ pub(crate) fn seg_tid_slot_read_impl(a: &mut TidAccC, slot: u64) -> Result<(), S
                 pl.words
             )));
         }
-        let room = if a.limit != 0 {
-            a.limit.saturating_sub(a.n)
-        } else {
-            u32::MAX
-        };
+        let room = if a.limit != 0 { a.limit.saturating_sub(a.n) } else { u32::MAX };
         let (mut cnt, mut nwords) = (0u32, 0u32);
         let codes = seg_point_list_read_vec(
             a.seg,
@@ -454,11 +430,7 @@ pub(crate) unsafe fn point_tids_impl(
             let (full, rem) = (nsb / 64, nsb % 64);
             for (w_idx, &raw) in opt_slice(keep, nw as usize).iter().enumerate() {
                 let w = w_idx as u32;
-                let bits = if w == full {
-                    raw & ((1u64 << rem) - 1)
-                } else {
-                    raw
-                };
+                let bits = if w == full { raw & ((1u64 << rem) - 1) } else { raw };
                 if bits != 0 {
                     a.last_keep = w * 64 + 63 - bits.leading_zeros();
                     a.some = true;
@@ -540,8 +512,7 @@ pub unsafe fn sift_rs_seg_point_list_read(
             *nwords = nw;
             if let Some(v) = vec {
                 let cx = sift_r3_mcxt_current();
-                let dst: *mut u64 =
-                    host_alloc(cx, v.len().max(1) * size_of::<u64>(), 8, false).cast();
+                let dst: *mut u64 = host_alloc(cx, v.len().max(1) * size_of::<u64>(), 8, false).cast();
                 sift_pg_base::guard::write_slice(dst, v.as_ref());
                 *out = dst;
             } else {
@@ -689,20 +660,13 @@ pub(super) unsafe fn point_leaf_field(
         let _f = || {
             let pl = seg_points_read_impl(seg)?;
             let ncols = (&*(&*seg).schema).ncols as usize;
-            *out = if pl.is_null() {
-                0
-            } else {
-                field(&opt_slice(pl, ncols)[col as usize])
-            };
+            *out = if pl.is_null() { 0 } else { field(&opt_slice(pl, ncols)[col as usize]) };
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe fn row_point_leaf<'a>(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-) -> Result<Option<&'a PointLeafC>, SiftError> {
+unsafe fn row_point_leaf<'a>(seg: *mut SiftColSegmentC, col: c_int) -> Result<Option<&'a PointLeafC>, SiftError> {
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
         if pl_arr.is_null() {
@@ -750,39 +714,21 @@ pub unsafe fn sift_rs_cseg_point_has(
             let off = payload & !SIFT_CPOINT_LIST as u32;
             if pl.zrows {
                 let mut cnt = 0u32;
-                let code = seg_point_list_read_vec(
-                    seg,
-                    col,
-                    pl,
-                    off,
-                    SIFT_CPOINT_SEG_ROWS - 1,
-                    u32::MAX,
-                    &mut cnt,
-                    None,
-                )?
-                .unwrap_or_default();
+                let code =
+                    seg_point_list_read_vec(seg, col, pl, off, SIFT_CPOINT_SEG_ROWS - 1, u32::MAX, &mut cnt, None)?
+                        .unwrap_or_default();
                 found |= code.binary_search(&u64::from(row)).is_ok();
                 return Ok(());
             }
             let cnt = seg_point_list_count_impl(seg, col, pl, off)?;
             let lo = sift_host::sort::try_partition_point_usize(0, cnt as usize, |mid| {
                 let mut v = 0u32;
-                seg_read_impl(
-                    seg,
-                    base + u64::from(off + 1 + mid as u32) * 4,
-                    4,
-                    (&raw mut v).cast(),
-                )?;
+                seg_read_impl(seg, base + u64::from(off + 1 + mid as u32) * 4, 4, (&raw mut v).cast())?;
                 Ok(v < row)
             })? as u32;
             if lo < cnt {
                 let mut v = 0u32;
-                seg_read_impl(
-                    seg,
-                    base + u64::from(off + 1 + lo) * 4,
-                    4,
-                    (&raw mut v).cast(),
-                )?;
+                seg_read_impl(seg, base + u64::from(off + 1 + lo) * 4, 4, (&raw mut v).cast())?;
                 found |= v == row;
             }
             Ok(())
@@ -819,17 +765,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_tids(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ok = point_tids_impl(
-            seg,
-            col,
-            keys,
-            nkeys,
-            keep,
-            SIFT_CPOINT_MAX_ROWS,
-            ptr::null_mut(),
-            tids,
-            ntids,
-        )?;
+        let ok = point_tids_impl(seg, col, keys, nkeys, keep, SIFT_CPOINT_MAX_ROWS, ptr::null_mut(), tids, ntids)?;
         *out = ok;
         Ok(())
     }

@@ -2,9 +2,7 @@ use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::pg::phase_stats::{
-    sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock,
-};
+use crate::scope::store::pg::phase_stats::{sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock};
 use crate::scope::store::pg::probe::*;
 use crate::scope::store::spool::ScopeSpool;
 use crate::scope::store::structs::CScopeParts;
@@ -28,26 +26,14 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         Phase::ProbeVia.visit();
-        let mut pr = ProberState::init(
-            via.cast(),
-            ix.cast(),
-            member_att,
-            group_att,
-            mm,
-            ptr::null_mut(),
-            snap,
-        )?;
+        let mut pr = ProberState::init(via.cast(), ix.cast(), member_att, group_att, mm, ptr::null_mut(), snap)?;
         let res: Result<(), sift_host::SiftError> = (|| {
             let mut cur_grp = 0i64;
             let mut cur_key = 0i64;
             let mut more = false;
             crate::scope::store::pg::pg_try_copy(|| {
                 crate::scope::store::cow::api::sift_scope_spool_sort(groups);
-                more = crate::scope::store::cow::api::sift_scope_spool_next(
-                    &mut *groups,
-                    &mut cur_grp,
-                    &mut cur_key,
-                );
+                more = crate::scope::store::cow::api::sift_scope_spool_next(&mut *groups, &mut cur_grp, &mut cur_key);
             })?;
             let mut end = 0u64;
             let mut grp_run = sift_f2_cube::pcontrib_order::ViaGroupRun::new();
@@ -80,9 +66,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                             crate::scope::store::pg::pg_try_copy(|| {
                                 for &sk in chunk {
                                     let (k0, k1) = if reverse { (sk, code) } else { (code, sk) };
-                                    crate::scope::store::cow::api::sift_scope_spool_put(
-                                        pairs, k0, k1,
-                                    );
+                                    crate::scope::store::cow::api::sift_scope_spool_put(pairs, k0, k1);
                                 }
                             })?;
                         }
@@ -98,11 +82,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                         let mut sk = 0i64;
                         let mut ok = false;
                         crate::scope::store::pg::pg_try_copy(|| {
-                            ok = crate::scope::store::cow::api::sift_scope_spool_next(
-                                &mut *groups,
-                                &mut sg,
-                                &mut sk,
-                            );
+                            ok = crate::scope::store::cow::api::sift_scope_spool_next(&mut *groups, &mut sg, &mut sk);
                         })?;
                         if !ok {
                             return crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(
@@ -119,10 +99,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                     }
                     if has_more {
                         crate::scope::store::pg::pg_try_copy(|| {
-                            crate::scope::store::cow::api::sift_scope_spool_seek(
-                                &mut *groups,
-                                end + 1,
-                            );
+                            crate::scope::store::cow::api::sift_scope_spool_seek(&mut *groups, end + 1);
                         })?;
                     }
                     Ok(())
@@ -135,10 +112,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
         res
     }
 }
-pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(
-    arg: *mut c_void,
-    slot: *mut sift_abi::HostSlot,
-) -> bool {
+pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut sift_abi::HostSlot) -> bool {
     unsafe {
         let j = &mut *arg.cast::<JournalCtx>();
         let mut ta_u1: u64 = 0;
@@ -213,18 +187,8 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
         let _ = unsafe { keymap_hold_opt(ma, false) };
         return Err(e);
     }
-    let mut ctx = JournalCtx {
-        pred: [ptr::null_mut(); 2],
-        att_a,
-        att_b,
-        ma,
-        mb,
-        filter,
-        nfilter,
-        reverse,
-        out,
-        visits: 0,
-    };
+    let mut ctx =
+        JournalCtx { pred: [ptr::null_mut(); 2], att_a, att_b, ma, mb, filter, nfilter, reverse, out, visits: 0 };
     let codec = if probe_att == att_a && !ma.is_null() {
         ma
     } else if probe_att == att_b && !mb.is_null() {
@@ -261,20 +225,13 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         *out = ptr::null_mut();
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
-        let ow = if sc.owner.is_null() {
-            p.rel
-        } else {
-            sc.owner.cast()
-        };
+        let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let (prel, ix, att_a, att_b) =
             crate::scope::store::pg::probe::open_pair_rel_and_bt(p.heap, ow.cast(), sc.spec)?;
         let ma = rel_attr_meta(prel.cast(), att_a);
         let ka = rel_attr_meta(prel.cast(), att_b);
         let mut inda_p1 = core::ptr::null_mut();
-        let nkey = crate::scope::store::pg::reads::sift_f2s_pg_rel_indkey_find(
-            ix.cast(),
-            &raw mut inda_p1,
-        ) as i32;
+        let nkey = crate::scope::store::pg::reads::sift_f2s_pg_rel_indkey_find(ix.cast(), &raw mut inda_p1) as i32;
         let vals = inda_p1.cast::<i16>();
         let find_att = |att: i16| -> i16 {
             let vals_s = sift_pg_base::guard::opt_slice(vals, nkey.max(0) as usize);
@@ -290,9 +247,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         if mp == 0 || kp == 0 {
             sift_pg_w4_index_close_nolock(ix.cast());
             sift_pg_w4_table_close_nolock(prel.cast());
-            return crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(
-                c"sift: btree missing col".as_ptr(),
-            );
+            return crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(c"sift: btree missing col".as_ptr());
         }
         let bm = mp == 1;
         let mm = crate::scope::store::mem_replace::sift_f2s_mem_map(sc.mem.cast());
@@ -350,8 +305,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             };
             init_skey(sk[msk_idx].as_mut_ptr().cast(), mp, ma)?;
             init_skey(sk[ksk_idx].as_mut_ptr().cast(), kp, ka)?;
-            let pair_changed_s =
-                sift_pg_base::guard::opt_slice(p.pair_changed, p.npair_changed as usize);
+            let pair_changed_s = sift_pg_base::guard::opt_slice(p.pair_changed, p.npair_changed as usize);
             for i in 0..p.npair_changed as usize {
                 sift_pg_base::pg::error::check_interrupts()?;
                 let m = pair_changed_s[i];
@@ -366,9 +320,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                             )
                         })?;
                         while let Some((_, _, y, ny)) =
-                            crate::scope::store::pg::probe::ixscan::ixscan_next_checked(
-                                scan.as_mut_ptr().cast(),
-                            )?
+                            crate::scope::store::pg::probe::ixscan::ixscan_next_checked(scan.as_mut_ptr().cast())?
                         {
                             if !ny {
                                 let k = ixscan_key_code(ka.typid, p.km, y)?;
@@ -379,8 +331,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                         }
                     } else {
                         for &fk in sift_pg_base::guard::opt_slice(p.fkeys, p.nfkeys as usize) {
-                            let kd =
-                                set_skey_id(sk[ksk_idx].as_mut_ptr().cast(), ka.typid, p.km, fk)?;
+                            let kd = set_skey_id(sk[ksk_idx].as_mut_ptr().cast(), ka.typid, p.km, fk)?;
                             let fk_res: Result<(), sift_host::SiftError> = (|| {
                                 sift_pg_base::guard::call_host(|err| {
                                     crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
@@ -393,12 +344,9 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                                     nw.push(SiftScopeMemberKeyC { member: m, key: fk });
                                 }
                                 Ok(())
-                            })(
-                            );
+                            })();
                             if !ka.byval && kd != 0 {
-                                sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(
-                                    kd as usize,
-                                ));
+                                sift_host_free(core::ptr::with_exposed_provenance_mut::<u8>(kd as usize));
                             }
                             fk_res?;
                         }
@@ -423,20 +371,10 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         sift_host::sort::sort_unstable_by_key(&mut nw[..], |x| (x.member, x.key));
         nw.dedup_by_key(|x| (x.member, x.key));
         let dummy_mk = SiftScopeMemberKeyC { member: 0, key: 0 };
-        let nw_ptr = if nw.is_empty() {
-            &raw const dummy_mk
-        } else {
-            nw.as_ptr()
-        };
+        let nw_ptr = if nw.is_empty() { &raw const dummy_mk } else { nw.as_ptr() };
         let u = nw.len() as u32;
         let ret = crate::scope::store::pg::pg_try_copy(|| {
-            *out = crate::f2::cube::api_io::sift_spm_patched(
-                obj,
-                p.pair_changed,
-                p.npair_changed,
-                nw_ptr,
-                u,
-            )
+            *out = crate::f2::cube::api_io::sift_spm_patched(obj, p.pair_changed, p.npair_changed, nw_ptr, u)
         });
         drop(nw);
         ret

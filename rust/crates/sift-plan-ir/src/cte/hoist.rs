@@ -14,12 +14,7 @@ pub const DEFERRED_LOC_BASE: i32 = -100_000;
 /// - `1`: matching earlier sibling exists and is hoist-safe (non-recursive,
 ///   SELECT, no rowMarks, no modifying CTE, non-volatile)
 /// - `2`: matching earlier sibling exists and is NOT hoist-safe
-pub fn is_hoistable_cte_ref(
-    cte_levelsup: u32,
-    self_reference: bool,
-    depth: i32,
-    sibling_state: u8,
-) -> bool {
+pub fn is_hoistable_cte_ref(cte_levelsup: u32, self_reference: bool, depth: i32, sibling_state: u8) -> bool {
     let body_level = (depth + 1) as u32;
     if cte_levelsup < body_level {
         return true;
@@ -55,9 +50,7 @@ pub fn cte_needs_materialization(body_flags: u32, dep_flags: &[u32], shared_mult
         return false;
     }
     dep_flags.iter().any(|&df| {
-        (df & CTE_MAT_HAS_QUERY) != 0
-            && (df & CTE_MAT_IS_INLINED) != 0
-            && query_flags_block_inline(df, true)
+        (df & CTE_MAT_HAS_QUERY) != 0 && (df & CTE_MAT_IS_INLINED) != 0 && query_flags_block_inline(df, true)
     })
 }
 
@@ -81,8 +74,7 @@ const HOIST_REQUIRED_MASK: u32 = HOIST_IS_ANY_SUBLINK
 
 /// Pure decision rule for `sift_cte_hoistable`.
 pub fn cte_sublink_hoistable(flags: u32, restated: bool) -> bool {
-    (flags & HOIST_REQUIRED_MASK) == HOIST_REQUIRED_MASK
-        && (restated || (flags & HOIST_HAS_AGG_OR_WIN) != 0)
+    (flags & HOIST_REQUIRED_MASK) == HOIST_REQUIRED_MASK && (restated || (flags & HOIST_HAS_AGG_OR_WIN) != 0)
 }
 
 /// Allocates the next hoisted CTE numeric suffix `> cur_id` not present in `used_ids`.
@@ -138,8 +130,7 @@ pub struct CteSafeQueryGraph {
 
 impl CteSafeQueryGraph {
     fn refs_read_cte(refs: &[CteUnnullableRef], name: &str, expected_levelsup: u32) -> bool {
-        refs.iter()
-            .any(|r| r.levelsup == expected_levelsup && r.name == name)
+        refs.iter().any(|r| r.levelsup == expected_levelsup && r.name == name)
     }
 
     /// Computes whether `body` reads `deps[dep_idx]` on an unnullable path,
@@ -206,11 +197,7 @@ impl CteSafeQueryGraph {
     /// Evaluates `sift_cte_prepare_safe_queries` over all dependencies.
     pub fn solve(&self, raises_below: bool) -> SafeQueryPlan {
         if !raises_below {
-            return SafeQueryPlan {
-                ok: true,
-                force_where_raises: false,
-                accepted_dep_indices: Vec::new(),
-            };
+            return SafeQueryPlan { ok: true, force_where_raises: false, accepted_dep_indices: Vec::new() };
         }
         let mut accepted = Vec::new();
         let mut force = false;
@@ -227,27 +214,15 @@ impl CteSafeQueryGraph {
             let where_raises = if inlined_ok {
                 dep.where_raises
             } else {
-                if !dep.has_query
-                    || dep.is_inlined
-                    || !dep.has_aggs_or_group
-                    || self.body_has_aggs_or_group
-                {
-                    return SafeQueryPlan {
-                        ok: false,
-                        force_where_raises: false,
-                        accepted_dep_indices: Vec::new(),
-                    };
+                if !dep.has_query || dep.is_inlined || !dep.has_aggs_or_group || self.body_has_aggs_or_group {
+                    return SafeQueryPlan { ok: false, force_where_raises: false, accepted_dep_indices: Vec::new() };
                 }
                 true
             };
             accepted.push(idx as u32);
             force |= where_raises;
         }
-        SafeQueryPlan {
-            ok: true,
-            force_where_raises: force,
-            accepted_dep_indices: accepted,
-        }
+        SafeQueryPlan { ok: true, force_where_raises: force, accepted_dep_indices: accepted }
     }
 }
 

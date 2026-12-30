@@ -12,9 +12,7 @@ unsafe extern "C" fn merge_keys_serial_tr(
     _arg: *mut c_void,
 ) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_keys_serial(job, sb, wide, st.cast(), rcx)
-        });
+        rs_void(|| crate::f2::cube::merge::sift_rs_f2a_merge_keys_serial(job, sb, wide, st.cast(), rcx));
     }
 }
 pub(crate) unsafe fn sift_scope_merge(job: *const SiftScopeMergeJobC, out: *mut StringInfoDataC) {
@@ -36,9 +34,7 @@ pub(crate) unsafe fn sift_scope_build_seed_strs(
     lens: *const u32,
     n: u32,
 ) {
-    unsafe {
-        rs_void(|| crate::f2::cube::build::sift_rs_f2a_scope_build_seed_strs(b, strs, lens, n))
-    };
+    unsafe { rs_void(|| crate::f2::cube::build::sift_rs_f2a_scope_build_seed_strs(b, strs, lens, n)) };
 }
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_set_list_cube as sift_scope_build_set_list_cube;
 pub(crate) unsafe fn sift_scope_build_try_preagg_part(
@@ -49,9 +45,7 @@ pub(crate) unsafe fn sift_scope_build_try_preagg_part(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(
-                b, src, base_gidx, ngranules, o,
-            )
+            crate::f2::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(b, src, base_gidx, ngranules, o)
         })
     }
 }
@@ -64,11 +58,7 @@ pub(crate) unsafe fn sift_scope_cube_live(
     out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(m, r, q, e, out, st_in, o)
-        })
-    }
+    unsafe { rs_out(false, |o| crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(m, r, q, e, out, st_in, o)) }
 }
 pub(crate) unsafe fn sift_scope_dirty_rows(
     old: *const SiftScopeMetaC,
@@ -82,9 +72,7 @@ pub(crate) unsafe fn sift_scope_dirty_rows(
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o| {
-            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(
-                old, pm, members, nm, held, nh, whole, out, o,
-            )
+            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(old, pm, members, nm, held, nh, whole, out, o)
         })
     }
 }
@@ -119,11 +107,7 @@ pub unsafe extern "C" fn sift_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
     crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap(maint_eighth)
 }
 pub(crate) unsafe fn sift_scope_member_iter_open(m: &SiftScopeMetaC) -> *mut SiftPairIterC {
-    unsafe {
-        rs_out(ptr::null_mut(), |o| {
-            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_scope_member_iter_open(m, o)
-        })
-    }
+    unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::pair_ckpt::view::sift_rs_f2a_scope_member_iter_open(m, o)) }
 }
 pub(crate) unsafe fn sift_scope_par_merge_finish(
     job: *const SiftScopeMergeJobC,
@@ -134,13 +118,7 @@ pub(crate) unsafe fn sift_scope_par_merge_finish(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::merge_par::finish::sift_rs_f2a_scope_par_merge_finish(
-                job,
-                plan,
-                fs.cast(),
-                prefix,
-                shm,
-            )
+            crate::f2::cube::merge_par::finish::sift_rs_f2a_scope_par_merge_finish(job, plan, fs.cast(), prefix, shm)
         })
     };
 }
@@ -149,11 +127,7 @@ pub(crate) unsafe fn sift_scope_par_merge_plan(
     np: i32,
     plan: *mut SiftScopeParMergePlanC,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_plan(job, np, plan, o)
-        })
-    }
+    unsafe { rs_out(false, |o| crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_plan(job, np, plan, o)) }
 }
 pub(crate) unsafe fn sift_scope_par_merge_worker(
     job: *const SiftScopeMergeJobC,
@@ -162,13 +136,7 @@ pub(crate) unsafe fn sift_scope_par_merge_worker(
     prefix: *const c_char,
     shm: *mut c_char,
 ) {
-    unsafe {
-        rs_void(|| {
-            crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_worker(
-                job, plan, fs, prefix, shm,
-            )
-        })
-    };
+    unsafe { rs_void(|| crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_worker(job, plan, fs, prefix, shm)) };
 }
 pub(crate) unsafe fn sift_scope_refresh_combined(
     old: *const SiftScopeMetaC,
@@ -218,9 +186,7 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(
-                old, spec, pm, swap, src, out, stats,
-            )
+            crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(old, spec, pm, swap, src, out, stats)
         })
     };
 }
@@ -230,11 +196,7 @@ pub(crate) unsafe fn sift_scope_ring_excl_mask(
     r: *const c_void,
     ring: u32,
 ) -> u64 {
-    unsafe {
-        rs_out(0u64, |o| {
-            crate::f2::cube::object_excl::sift_rs_f2a_scope_ring_excl_mask(m, r, ring, o)
-        })
-    }
+    unsafe { rs_out(0u64, |o| crate::f2::cube::object_excl::sift_rs_f2a_scope_ring_excl_mask(m, r, ring, o)) }
 }
 pub(crate) unsafe fn sift_scope_rmask_build(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -248,9 +210,7 @@ pub(crate) unsafe fn sift_scope_rmask_build(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(
-                m, keys, nkeys, changed, nchanged, src, &*span, out,
-            )
+            crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(m, keys, nkeys, changed, nchanged, src, &*span, out)
         })
     };
 }
@@ -264,11 +224,7 @@ pub unsafe fn sift_scope_rmask_members(
     out: *mut SiftScopeReadMaskC,
 ) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(
-                m, keys, nkeys, members, nmembers, src, out,
-            )
-        })
+        rs_void(|| crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(m, keys, nkeys, members, nmembers, src, out))
     };
 }
 pub unsafe extern "C" fn sift_scope_stream_range(
@@ -277,17 +233,11 @@ pub unsafe extern "C" fn sift_scope_stream_range(
     off: u64,
     len: u64,
 ) {
-    unsafe {
-        rs_void(|| {
-            crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range(out, section, off, len)
-        })
-    };
+    unsafe { rs_void(|| crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range(out, section, off, len)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_write_flat(arg: *mut c_void, bytes: *const u8, n: u64) {
-    unsafe {
-        rs_void(|| crate::f2::cube::emit::sift_rs_f2a_scope_write_flat(arg, bytes.cast(), n))
-    };
+    unsafe { rs_void(|| crate::f2::cube::emit::sift_rs_f2a_scope_write_flat(arg, bytes.cast(), n)) };
 }
 pub(crate) unsafe extern "C" fn sift_scpool_borrow(
     arg: *mut c_void,
@@ -295,11 +245,7 @@ pub(crate) unsafe extern "C" fn sift_scpool_borrow(
     off: u64,
     len: u64,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::pool::sift_rs_f2a_scpool_borrow(arg.cast(), &*s, off, len, o)
-        })
-    }
+    unsafe { rs_out(false, |o| crate::f2::cube::pool::sift_rs_f2a_scpool_borrow(arg.cast(), &*s, off, len, o)) }
 }
 pub(crate) unsafe fn sift_scpool_copy_blocks(
     p: *mut SiftScopePoolC,
@@ -307,23 +253,11 @@ pub(crate) unsafe fn sift_scpool_copy_blocks(
     off: u64,
     len: u64,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::pool::sift_rs_f2a_scpool_copy_blocks(p, src, off, len, o)
-        })
-    }
+    unsafe { rs_out(false, |o| crate::f2::cube::pool::sift_rs_f2a_scpool_copy_blocks(p, src, off, len, o)) }
 }
-pub unsafe extern "C" fn sift_scpool_init(
-    p: *mut SiftScopePoolC,
-    mcxt: *mut HostMemCtx,
-    limit: u64,
-) {
+pub unsafe extern "C" fn sift_scpool_init(p: *mut SiftScopePoolC, mcxt: *mut HostMemCtx, limit: u64) {
     unsafe { rs_void(|| crate::f2::cube::pool::sift_rs_f2a_scpool_init(p, mcxt, limit)) };
 }
 pub unsafe extern "C" fn sift_scpool_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
-    unsafe {
-        rs_void(|| {
-            crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(arg.cast(), off, len, dst.cast())
-        })
-    };
+    unsafe { rs_void(|| crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(arg.cast(), off, len, dst.cast())) };
 }

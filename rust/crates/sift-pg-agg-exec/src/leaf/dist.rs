@@ -4,12 +4,10 @@ use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_F64;
 use crate::distinct::exports::{
     sift_rs_distinct_bytes, sift_rs_distinct_count, sift_rs_distinct_create, sift_rs_distinct_drop,
-    sift_rs_distinct_drop_mem, sift_rs_distinct_reset, sift_rs_distinct_set_budget,
-    sift_rs_distinct_stats, sift_rs_distinct_visit_values,
+    sift_rs_distinct_drop_mem, sift_rs_distinct_reset, sift_rs_distinct_set_budget, sift_rs_distinct_stats,
+    sift_rs_distinct_visit_values,
 };
-use crate::distinct::fused_spill::{
-    sift_rs_fused_spill_drop, sift_rs_fused_spill_drop_mem, sift_rs_fused_spill_stats,
-};
+use crate::distinct::fused_spill::{sift_rs_fused_spill_drop, sift_rs_fused_spill_drop_mem, sift_rs_fused_spill_stats};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
 use crate::group::dist::{dist_valued, sift_rs_group_dist_dist_of};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
@@ -73,11 +71,7 @@ pub struct FusedSpillWrap {
 pub unsafe extern "C" fn fused_spill_wrap_drop(p: *mut c_void) {
     unsafe {
         if let Some(w) = sift_pg_base::guard::take_raw_box(p.cast::<FusedSpillWrap>()) {
-            crate::leaf::drop_tx_guarded(
-                w.rs,
-                sift_rs_fused_spill_drop,
-                sift_rs_fused_spill_drop_mem,
-            );
+            crate::leaf::drop_tx_guarded(w.rs, sift_rs_fused_spill_drop, sift_rs_fused_spill_drop_mem);
         }
     }
 }
@@ -114,11 +108,7 @@ pub(crate) unsafe fn try_bytes_put_raw(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::distinct::key::append(k, crate::guard::opt_slice(src, len as usize)) }
 }
-unsafe fn dkey_append_vec(
-    k: *mut CSiftBytes,
-    v: *const CSiftVec,
-    r: u16,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn dkey_append_vec(k: *mut CSiftBytes, v: *const CSiftVec, r: u16) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !crate::distinct::key::vector(&mut *k, &*v, u32::from(r), ptr::null())? {
             return Ok(());
@@ -205,9 +195,7 @@ pub(crate) unsafe fn dist_group_state(
             let data = prefix.add(8);
             if set.wide {
                 let len = plen - 8;
-                let hash = sift_ht::hash1(
-                    sift_ht::hash_bytes(crate::guard::opt_slice(data, len as usize)) ^ nulls,
-                );
+                let hash = sift_ht::hash1(sift_ht::hash_bytes(crate::guard::opt_slice(data, len as usize)) ^ nulls);
                 let key = InsertKey::Wide(data, len, ptr::null(), 0, nulls);
                 (slot, _) = ht_probe_insert(&mut *ht, hash, key, false)?;
             } else {
@@ -237,10 +225,7 @@ pub(crate) unsafe fn dist_create_for_set(
         let g = &*g;
         let rs = sift_rs_distinct_create(g.cx, budget, grouped);
         if rs.is_null() {
-            return Err(sift_host::SiftError::oom(
-                "out of memory creating distinct set",
-                String::new(),
-            ));
+            return Err(sift_host::SiftError::oom("out of memory creating distinct set", String::new()));
         }
         if grouped && !g.gkeys.is_null() {
             (*rs.cast::<crate::distinct::exact::RsDistinct>()).key_set = set;
@@ -249,14 +234,8 @@ pub(crate) unsafe fn dist_create_for_set(
         if has_visit {
             sift_rs_distinct_visit_values(rs, g.dvalued, g.dvalued_words, true);
         }
-        let wrap = Box::into_raw(Box::new(DistinctWrap {
-            cx: g.cx,
-            own: ptr::null_mut(),
-            rs,
-            set,
-            grouped,
-            has_visit,
-        }));
+        let wrap =
+            Box::into_raw(Box::new(DistinctWrap { cx: g.cx, own: ptr::null_mut(), rs, set, grouped, has_visit }));
         (*wrap).own = register_owned_wrap(g.cx, wrap.cast(), distinct_wrap_drop)?.cast();
         *out = wrap.cast();
         Ok(())
@@ -284,11 +263,7 @@ pub(crate) unsafe fn dist_add_raw(
         st
     }
 }
-pub unsafe fn sift_r3_dist_add_u64(
-    d: *mut c_void,
-    slot: u32,
-    val: u64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_dist_add_u64(d: *mut c_void, slot: u32, val: u64) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_dist_add_raw(d, slot, (&raw const val).cast(), size_of::<u64>() as u32) }
 }
 pub unsafe fn sift_r3_dist_add_dkey(
@@ -356,10 +331,7 @@ unsafe fn try_value_visit_one(
             let mut state = ptr::null_mut();
             let st = dist_group_state(set, k.add(size_of::<u32>()), plen, &mut state);
             st?;
-            (
-                state.add(*(*g).off.add(agg_idx) as usize).cast::<CAggAcc>(),
-                k.add(size_of::<u32>() + plen as usize),
-            )
+            (state.add(*(*g).off.add(agg_idx) as usize).cast::<CAggAcc>(), k.add(size_of::<u32>() + plen as usize))
         };
         let mut x = 0i64;
         sift_pg_base::guard::copy_opt(valp.add(1), (&raw mut x).cast::<u8>(), size_of::<i64>());
@@ -401,13 +373,7 @@ pub unsafe fn sift_r3_dist_flat_add_u64(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_out(
-            || {
-                u64::from(crate::pipe::pg_exec::sift_du64_add(
-                    flat.cast(),
-                    vals.cast_mut(),
-                    n,
-                ))
-            },
+            || u64::from(crate::pipe::pg_exec::sift_du64_add(flat.cast(), vals.cast_mut(), n)),
             |value| *done_out = value as u32,
         )
     }
@@ -437,11 +403,7 @@ pub unsafe fn sift_r3_dist_flat_move(
         let d = sift_rs_group_dist_dist_of(g, set)?;
         let set = &*set;
         let flat_p = set.dstate.flat.add(slot as usize);
-        let mut ctx = FlatMoveCtx {
-            d: d.cast(),
-            slot,
-            err: None,
-        };
+        let mut ctx = FlatMoveCtx { d: d.cast(), slot, err: None };
         super::direct::try_pg(|| {
             crate::pipe::pg_exec::sift_du64_each(
                 (*flat_p).cast(),

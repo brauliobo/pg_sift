@@ -4,8 +4,8 @@
 //! 100% `#![forbid(unsafe_code)]`.
 
 use crate::ast::{
-    EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_NULLTEST, EK_OP, EK_ROWCMP, EK_SCALAR_ARRAY, EK_VAR,
-    OID_BOOL, PgAstHost, PgPtr,
+    EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_NULLTEST, EK_OP, EK_ROWCMP, EK_SCALAR_ARRAY, EK_VAR, OID_BOOL, PgAstHost,
+    PgPtr,
 };
 
 pub(crate) const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
@@ -50,8 +50,7 @@ pub fn col_scan_fetch_cost(
     spc_random: f64,
     cpu_operator_cost: f64,
 ) -> f64 {
-    rows * (fetch_cost + SIFT_HEAP_VISIT_OPS * cpu_operator_cost)
-        + cold_share * rows.min(pages.max(1.0)) * spc_random
+    rows * (fetch_cost + SIFT_HEAP_VISIT_OPS * cpu_operator_cost) + cold_share * rows.min(pages.max(1.0)) * spc_random
 }
 
 /// Computes `(startup, total)` path costs for a covering or heap-fetching `Sift Scan`.
@@ -71,9 +70,7 @@ pub fn col_scan_path_costs(
 ) -> (f64, f64) {
     let startup = open + target_startup + qual_startup;
     let total = if cover {
-        scan + target_startup
-            + qual_startup
-            + (cpu_tuple_cost + target_per_tuple + qual_per_tuple) * rows
+        scan + target_startup + qual_startup + (cpu_tuple_cost + target_per_tuple + qual_per_tuple) * rows
     } else {
         scan + fetch_cost
             + target_startup
@@ -174,11 +171,7 @@ pub fn is_index_opfamily_clause<H: ColScanHost>(
                 return Ok(false);
             }
             let vi = h.var_info(arg)?;
-            Ok(
-                vi.varno == relid
-                    && vi.varlevelsup == 0
-                    && h.ix_key_pos(ix, vi.varattno)?.is_some(),
-            )
+            Ok(vi.varno == relid && vi.varlevelsup == 0 && h.ix_key_pos(ix, vi.varattno)?.is_some())
         }
         EK_OP => {
             let oi = h.op_or_func_info(clause)?;
@@ -193,8 +186,7 @@ pub fn is_index_opfamily_clause<H: ColScanHost>(
                     && vi.varlevelsup == 0
                     && !h.expr_refs_rel(root, r, relid)?
                     && let Some(k) = h.ix_key_pos(ix, vi.varattno)?
-                    && (h.ix_op_in_opfamily(ix, k, oi.opno)?
-                        || !h.ix_has_eq_member(ix, k, vi.vartype)?)
+                    && (h.ix_op_in_opfamily(ix, k, oi.opno)? || !h.ix_has_eq_member(ix, k, vi.vartype)?)
                 {
                     return Ok(true);
                 }
@@ -207,9 +199,7 @@ pub fn is_index_opfamily_clause<H: ColScanHost>(
                     && let Some(k) = h.ix_key_pos(ix, vi.varattno)?
                 {
                     let comm = h.commutator(oi.opno)?;
-                    if (comm != 0 && h.ix_op_in_opfamily(ix, k, comm)?)
-                        || !h.ix_has_eq_member(ix, k, vi.vartype)?
-                    {
+                    if (comm != 0 && h.ix_op_in_opfamily(ix, k, comm)?) || !h.ix_has_eq_member(ix, k, vi.vartype)? {
                         return Ok(true);
                     }
                 }

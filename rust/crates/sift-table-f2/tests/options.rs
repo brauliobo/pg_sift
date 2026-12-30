@@ -1,6 +1,4 @@
-use sift_table_f2::options::{
-    F2_HIDDEN_OPTION_NAMES, F2_OPTION_NAMES, option_default, option_kind,
-};
+use sift_table_f2::options::{F2_HIDDEN_OPTION_NAMES, F2_OPTION_NAMES, option_default, option_kind};
 
 #[test]
 fn option_ids_and_cluster_defaults() {

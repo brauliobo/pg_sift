@@ -7,29 +7,25 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::l0::del::bulk::{
-    PartLocateHit, sift_rs_del_combine_recs, sift_rs_del_locate_part_with_cs,
-    sift_rs_del_unresolved_waiting_alloc,
+    PartLocateHit, sift_rs_del_combine_recs, sift_rs_del_locate_part_with_cs, sift_rs_del_unresolved_waiting_alloc,
 };
 use crate::f2::storage::l0::del::delete::CandSet;
 use crate::f2::storage::l0::del::pend::{
-    CPendDelSnap, SiftR3PendDelReadChainArgs, sift_r3_pend_del_read_chain,
-    sift_r3_pend_del_settleable, sift_r3_pend_del_stamp, sift_r3_pend_del_trim_settled,
+    CPendDelSnap, SiftR3PendDelReadChainArgs, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable,
+    sift_r3_pend_del_stamp, sift_r3_pend_del_trim_settled,
 };
 use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
 use crate::f2::storage::l0::del::{
-    CPartTailViewBuf, CPartitionEntryBuf, CPendDelRec, del_manifest_find_entry,
-    sift_r3_del_manifest_find_key_try, sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try,
-    sift_r3_del_pd_append_try,
+    CPartTailViewBuf, CPartitionEntryBuf, CPendDelRec, del_manifest_find_entry, sift_r3_del_manifest_find_key_try,
+    sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
 };
 use crate::f2::storage::l0::delvec::{
-    CChainStamp, CDvAppend, CDvImage, CDvMark, CDvStream, sift_r3_dv_image_merge,
-    sift_r3_dv_prepare_delta, sift_r3_dv_stamp, sift_r3_dv_write_streams_try,
+    CChainStamp, CDvAppend, CDvImage, CDvMark, CDvStream, sift_r3_dv_image_merge, sift_r3_dv_prepare_delta,
+    sift_r3_dv_stamp, sift_r3_dv_write_streams_try,
 };
 use crate::f2::storage::l0::ops::sift_r3_l0_manifest_route_check_try;
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
-use crate::f2::storage::root::pg_prims::{
-    sift_f2_pg_check_interrupts_try, sift_f2_pg_maint_step_budget_spent,
-};
+use crate::f2::storage::root::pg_prims::{sift_f2_pg_check_interrupts_try, sift_f2_pg_maint_step_budget_spent};
 use crate::storage::l0::del::bulk_orch::api::*;
 use core::ffi::c_int;
 use core::ptr;
@@ -52,13 +48,8 @@ pub(super) unsafe fn combine_recs(
     recs_in: *const CPendDelRec,
     n_in: c_int,
 ) -> Result<CombinedRecs, SiftError> {
-    let mut out = CombinedRecs {
-        recs: ptr::null_mut(),
-        keep: ptr::null_mut(),
-        nkeep: 0,
-        running: ptr::null_mut(),
-        n: 0,
-    };
+    let mut out =
+        CombinedRecs { recs: ptr::null_mut(), keep: ptr::null_mut(), nkeep: 0, running: ptr::null_mut(), n: 0 };
     unsafe {
         sift_rs_del_combine_recs(
             pend,
@@ -93,15 +84,7 @@ pub(super) unsafe fn route_check(
     key_hi: *const u8,
     out_entry: &mut CSiftPartitionEntry,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        sift_r3_l0_manifest_route_check_try(
-            rel,
-            part_id,
-            key_lo,
-            key_hi,
-            core::ptr::from_mut(out_entry).cast(),
-        )
-    }
+    unsafe { sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, core::ptr::from_mut(out_entry).cast()) }
 }
 pub(super) unsafe fn del_entry_tail(
     rel: *mut HostRel,
@@ -111,20 +94,11 @@ pub(super) unsafe fn del_entry_tail(
     tv: &mut CPartTailViewBuf,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let found = del_manifest_find_entry(
-            rel,
-            part_id,
-            key_lo,
-            core::ptr::from_mut(e).cast::<CPartitionEntryBuf>(),
-        )?;
+        let found = del_manifest_find_entry(rel, part_id, key_lo, core::ptr::from_mut(e).cast::<CPartitionEntryBuf>())?;
         if !found {
             return Ok(false);
         }
-        sift_r3_del_part_tail_read_try(
-            rel,
-            core::ptr::from_ref(e).cast::<CPartitionEntryBuf>(),
-            tv,
-        )?;
+        sift_r3_del_part_tail_read_try(rel, core::ptr::from_ref(e).cast::<CPartitionEntryBuf>(), tv)?;
         Ok(true)
     }
 }
@@ -145,24 +119,10 @@ unsafe fn locate_part_if_candidate(
         if !is_remapped && !cs.may_hold(done.as_ptr(), full.tid_min, full.tid_max) {
             return Ok(None);
         }
-        let (eff_tid_min, eff_tid_max) = if is_remapped {
-            (0, 0)
-        } else {
-            (full.tid_min, full.tid_max)
-        };
+        let (eff_tid_min, eff_tid_max) = if is_remapped { (0, 0) } else { (full.tid_min, full.tid_max) };
         pcx.switch();
-        sift_rs_del_locate_part_with_cs(
-            rel,
-            d,
-            part_id,
-            cs,
-            eff_tid_min,
-            eff_tid_max,
-            done.as_mut_ptr(),
-            rm_ptr,
-            false,
-        )
-        .map(Some)
+        sift_rs_del_locate_part_with_cs(rel, d, part_id, cs, eff_tid_min, eff_tid_max, done.as_mut_ptr(), rm_ptr, false)
+            .map(Some)
     }
 }
 
@@ -190,34 +150,12 @@ pub(super) unsafe fn write_merged_dv(
         let dv_gen = *dv_gen_cur;
         *dv_gen_cur += 1;
         let (mut bytes, mut len) = (ptr::null_mut(), 0u32);
-        sift_r3_dv_image_merge(
-            img,
-            v,
-            nm,
-            (*d).part_gen,
-            dv_gen,
-            ngranules,
-            grows,
-            &mut len,
-            &mut bytes,
-        )?;
-        let stream = CDvStream {
-            dv_gen,
-            bytes,
-            len,
-            _pad: 0,
-        };
+        sift_r3_dv_image_merge(img, v, nm, (*d).part_gen, dv_gen, ngranules, grows, &mut len, &mut bytes)?;
+        let stream = CDvStream { dv_gen, bytes, len, _pad: 0 };
         *outp = *d;
         (*outp).dv_blk = INVALID_BLOCK_NUMBER;
         let mut descs_arr = [outp];
-        sift_r3_dv_write_streams_try(
-            rel,
-            part_id,
-            &stream,
-            descs_arr.as_mut_ptr(),
-            1,
-            guard.cast(),
-        )
+        sift_r3_dv_write_streams_try(rel, part_id, &stream, descs_arr.as_mut_ptr(), 1, guard.cast())
     }
 }
 pub(super) unsafe fn compute_pend_settleable(
@@ -230,20 +168,8 @@ pub(super) unsafe fn compute_pend_settleable(
 ) -> Result<(c_int, c_int, u32), SiftError> {
     unsafe {
         let (mut nin_recs, mut npin) = (0, 0);
-        (sift_r3_pend_del_settleable(
-            rel,
-            part_id,
-            pend_pages,
-            check_np,
-            nsettle,
-            &mut nin_recs,
-            &mut npin,
-        ))?;
-        let pend_base = if npin > 0 {
-            *pend_pages.add((npin - 1) as usize)
-        } else {
-            settled
-        };
+        (sift_r3_pend_del_settleable(rel, part_id, pend_pages, check_np, nsettle, &mut nin_recs, &mut npin))?;
+        let pend_base = if npin > 0 { *pend_pages.add((npin - 1) as usize) } else { settled };
         Ok((nin_recs, npin, pend_base))
     }
 }
@@ -282,16 +208,10 @@ pub(super) unsafe fn append_pend_release_extents(
     unsafe {
         let mut init_exts = Vec::new();
         for i in npin..npend_pages {
-            init_exts.push(CExtent {
-                start: *pend_pages.add(i as usize),
-                nblocks: 1,
-            });
+            init_exts.push(CExtent { start: *pend_pages.add(i as usize), nblocks: 1 });
         }
         for i in 0..nsettled_pages {
-            init_exts.push(CExtent {
-                start: *settled_pages.add(i as usize),
-                nblocks: 1,
-            });
+            init_exts.push(CExtent { start: *settled_pages.add(i as usize), nblocks: 1 });
         }
         if !init_exts.is_empty() {
             sift_pg_core::sys::root::extent::sift_ext_append(
@@ -344,13 +264,7 @@ unsafe fn stage_fold_pend(
         ed.set_pend_del = ed.new_pend_del_blk != tv.pd_head();
         if ed.set_pend_del && ed.new_pend_del_blk != INVALID_BLOCK_NUMBER {
             let mut pst = CChainStamp::default();
-            sift_r3_pend_del_stamp(
-                rel,
-                part_id,
-                ed.new_pend_del_blk,
-                SIFT_PD_CHAIN_ALL,
-                &mut pst,
-            )?;
+            sift_r3_pend_del_stamp(rel, part_id, ed.new_pend_del_blk, SIFT_PD_CHAIN_ALL, &mut pst)?;
             ed.new_pend_del_pages = pst.pages;
             ed.new_pend_del_recs = pst.count;
         }
@@ -484,25 +398,14 @@ where
 {
     unsafe {
         let pcx = CxScopeGuard::create_inactive(cx_name)?;
-        let cs = CandSet::build(sift_pg_base::guard::opt_slice(
-            args.comb.recs,
-            args.comb.n.max(0) as usize,
-        ));
+        let cs = CandSet::build(sift_pg_base::guard::opt_slice(args.comb.recs, args.comb.n.max(0) as usize));
         for p in 0..args.nparts.max(0) as usize {
             if args.remaining <= 0 || (args.budgeted && sift_f2_pg_maint_step_budget_spent()) {
                 break;
             }
             let d = args.parts.add(p);
-            let Some(hit) = locate_part_if_candidate(
-                args.rel,
-                d,
-                args.part_id,
-                &cs,
-                args.done,
-                args.remapped,
-                args.rm_ptr,
-                &pcx,
-            )?
+            let Some(hit) =
+                locate_part_if_candidate(args.rel, d, args.part_id, &cs, args.done, args.remapped, args.rm_ptr, &pcx)?
             else {
                 continue;
             };
@@ -525,15 +428,11 @@ pub(crate) unsafe fn del_bulk_range_orch(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let nested = sift_r3_del_part_lock_held(rel, part_id);
-        let max_retries =
-            sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES)
-                as c_int;
+        let max_retries = sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES) as c_int;
         if n_in == 0 {
             let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut tv = CPartTailViewBuf([0; 264]);
-            if del_entry_tail(rel, part_id, key_lo, &mut entry, &mut tv)?
-                && tv.pd_head() == INVALID_BLOCK_NUMBER
-            {
+            if del_entry_tail(rel, part_id, key_lo, &mut entry, &mut tv)? && tv.pd_head() == INVALID_BLOCK_NUMBER {
                 return Ok(0);
             }
         }
@@ -545,10 +444,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
             for attempt in 0..max_retries {
                 if attempt > 0 {
                     sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
-                    if n_in == 0
-                        && sift_r3_del_maint_step_active()
-                        && sift_f2_pg_maint_step_budget_spent()
-                    {
+                    if n_in == 0 && sift_r3_del_maint_step_active() && sift_f2_pg_maint_step_budget_spent() {
                         return Ok(0);
                     }
                 }
@@ -612,10 +508,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                     allow_flush.then_some(&mut flush),
                 )?
             };
-            if resolved < 0
-                || flush == INVALID_BLOCK_NUMBER
-                || (n_in == 0 && sift_f2_pg_maint_step_budget_spent())
-            {
+            if resolved < 0 || flush == INVALID_BLOCK_NUMBER || (n_in == 0 && sift_f2_pg_maint_step_budget_spent()) {
                 break;
             }
             let mut flushed_ign = false;

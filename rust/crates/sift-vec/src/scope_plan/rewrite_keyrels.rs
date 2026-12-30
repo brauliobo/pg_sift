@@ -7,10 +7,9 @@ use std::collections::HashSet;
 use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::{
-    SE_ANDS_EXPLICIT, SE_ANDS_IMPLICIT, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE,
-    SE_ELEM_ARRAY_TYPE, SE_HASHABLE_DET, SE_NODE_QUIET, SE_PLAIN_VAR, SE_PULL_VARNOS, SN_FROMEXPR,
-    SN_OPEXPR, SN_SCALAR_ARRAY_OP, SN_SUBLINK, SN_TLE, ST_OPEXPR, ST_PARAM, ST_SCALAR_ARRAY_OP,
-    ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
+    SE_ANDS_EXPLICIT, SE_ANDS_IMPLICIT, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SE_HASHABLE_DET,
+    SE_NODE_QUIET, SE_PLAIN_VAR, SE_PULL_VARNOS, SN_FROMEXPR, SN_OPEXPR, SN_SCALAR_ARRAY_OP, SN_SUBLINK, SN_TLE,
+    ST_OPEXPR, ST_PARAM, ST_SCALAR_ARRAY_OP, ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
 };
 
 /// Pure graph tree verification matching `side_is_tree` in `src/agg/scope/key_rels.c`.
@@ -101,10 +100,7 @@ pub struct ScopeKeys {
 
 pub trait ScopeRewrite: ScopeHost {
     fn collect_scopes(&self, root: *mut sift_abi::PgNode) -> Result<ScopeKeys, Self::Error>;
-    fn queries(
-        &self,
-        root: *mut sift_abi::PgNode,
-    ) -> Result<Vec<*mut sift_abi::PgNode>, Self::Error>;
+    fn queries(&self, root: *mut sift_abi::PgNode) -> Result<Vec<*mut sift_abi::PgNode>, Self::Error>;
     fn reads_relations(&self, query: u64, relations: &HashSet<u32>) -> Result<bool, Self::Error>;
     fn make_in(&self, clause: u64, target: u64) -> Result<u64, Self::Error>;
     fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, Self::Error>;
@@ -157,22 +153,14 @@ fn output_of<H: ScopeHost>(h: &H, q: u64) -> Result<u64, H::Error> {
     Ok(0)
 }
 
-fn key_column<H: ScopeHost>(
-    h: &H,
-    key_pairs: &[(u32, i32)],
-    q: u64,
-    rti: i32,
-    attno: i16,
-) -> Result<bool, H::Error> {
+fn key_column<H: ScopeHost>(h: &H, key_pairs: &[(u32, i32)], q: u64, rti: i32, attno: i16) -> Result<bool, H::Error> {
     let rtable = h.squery(q, 0)?[1];
     let rte = h.slist_nth(rtable, rti - 1)?;
     let ri = h.srte(rte, 0)?;
     let rkind = ri[0] & 0xF;
     if rkind == 5 {
         let relid = h.srte(rte, 1)?[0] as u32;
-        return Ok(key_pairs
-            .iter()
-            .any(|&(r, a)| r == relid && a == i32::from(attno)));
+        return Ok(key_pairs.iter().any(|&(r, a)| r == relid && a == i32::from(attno)));
     }
     let sq = if rkind == 2 { ri[1] } else { 0 };
     if sq == 0 {
@@ -215,14 +203,8 @@ fn key_column<H: ScopeHost>(
     Ok(vf[2] == 0 && key_column(h, key_pairs, sq, vf[0] as i32, vf[1] as i16)?)
 }
 
-pub fn run_scope_rewrite<H: ScopeRewrite>(
-    h: &H,
-    root: *mut sift_abi::PgNode,
-) -> Result<bool, H::Error> {
-    let ScopeKeys {
-        columns: key_pairs,
-        relations,
-    } = h.collect_scopes(root)?;
+pub fn run_scope_rewrite<H: ScopeRewrite>(h: &H, root: *mut sift_abi::PgNode) -> Result<bool, H::Error> {
+    let ScopeKeys { columns: key_pairs, relations } = h.collect_scopes(root)?;
     if relations.is_empty() {
         return Ok(false);
     }
@@ -256,8 +238,7 @@ pub fn run_scope_rewrite<H: ScopeRewrite>(
                             let te = output_of(h, slf[1])?;
                             let te_expr = h.snode(te, SN_TLE)?[0];
                             let arr_t = h.sexpr_type(a1)?.0;
-                            let arr_elem =
-                                h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(arr_t), 0)? as u32;
+                            let arr_elem = h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(arr_t), 0)? as u32;
                             if h.sexpr_type(te_expr)?.0 == arr_elem {
                                 repl = h.make_in(c, te)?;
                             }
@@ -393,16 +374,7 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
             if !h.sbms_has(krels, vf[0] as i32)? {
                 return Ok(None);
             }
-            let u = h.ext(
-                KR_EC_EQ_UNIQUE,
-                root,
-                ec,
-                1,
-                &[],
-                &[vf[0] as i32, vf[1] as i32],
-                &mut [],
-            )?[0]
-                != 0;
+            let u = h.ext(KR_EC_EQ_UNIQUE, root, ec, 1, &[], &[vf[0] as i32, vf[1] as i32], &mut [])?[0] != 0;
             Ok(Some((vf[0] as u32, u)))
         };
         let Some((va_no, ua)) = check_unique(va)? else {
@@ -417,11 +389,7 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
             if pairs_col != 0 {
                 return Ok(None);
             }
-            pairs_col = if v0f[0] as i32 == pairs_rti {
-                vs[0]
-            } else {
-                vs[1]
-            };
+            pairs_col = if v0f[0] as i32 == pairs_rti { vs[0] } else { vs[1] };
             root_var = va;
             root_unique = ua;
             edges.push((va_no, 0, true, ua, false));
@@ -443,9 +411,8 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
             h.sbms_free(vnos)?;
             continue;
         }
-        let ok = h.sbms_subset(vnos, krels)?
-            && h.sexpr_bool(SE_NODE_QUIET, g, 0)?
-            && h.sexpr_bool(SE_HASHABLE_DET, g, 0)?;
+        let ok =
+            h.sbms_subset(vnos, krels)? && h.sexpr_bool(SE_NODE_QUIET, g, 0)? && h.sexpr_bool(SE_HASHABLE_DET, g, 0)?;
         h.sbms_free(vnos)?;
         if !ok {
             return Ok(None);
@@ -454,17 +421,7 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
             grp_exprs = h.slist_append(grp_exprs, g)?;
         }
     }
-    if h.ext(
-        KR_OUT_WALK,
-        root,
-        krels,
-        0,
-        &[out_rel, having, grp_exprs],
-        &[],
-        &mut [],
-    )?[0]
-        == 0
-    {
+    if h.ext(KR_OUT_WALK, root, krels, 0, &[out_rel, having, grp_exprs], &[], &mut [])?[0] == 0 {
         return Ok(None);
     }
     Ok(Some((krels, pairs_col, root_var, grp_exprs)))
@@ -504,17 +461,7 @@ pub fn run_try_key_rels<H: ScopeHost>(
             else {
                 continue;
             };
-            if h.ext(
-                KR_TRY_PAIR,
-                root,
-                2,
-                f,
-                &[krels, pairs_col, root_var, grp_exprs],
-                &[s],
-                &mut [],
-            )?[0]
-                != 0
-            {
+            if h.ext(KR_TRY_PAIR, root, 2, f, &[krels, pairs_col, root_var, grp_exprs], &[s], &mut [])?[0] != 0 {
                 return Ok(true);
             }
         }
@@ -522,11 +469,7 @@ pub fn run_try_key_rels<H: ScopeHost>(
     Ok(false)
 }
 
-fn walk_plan_tree<H: ScopeHost, T, F>(
-    h: &H,
-    seeds: &[u64],
-    mut visit: F,
-) -> Result<Option<T>, H::Error>
+fn walk_plan_tree<H: ScopeHost, T, F>(h: &H, seeds: &[u64], mut visit: F) -> Result<Option<T>, H::Error>
 where
     F: FnMut(&H, u64) -> Result<(Option<T>, [u64; 3]), H::Error>,
 {
@@ -567,12 +510,7 @@ pub fn run_stmt_has<H: ScopeHost>(h: &H, ps: u64, test_kind: i32) -> Result<bool
     .is_some())
 }
 
-fn plan_scans_scope<H: ScopeHost>(
-    h: &H,
-    ps: u64,
-    rels: u64,
-    root_plan: u64,
-) -> Result<bool, H::Error> {
+fn plan_scans_scope<H: ScopeHost>(h: &H, ps: u64, rels: u64, root_plan: u64) -> Result<bool, H::Error> {
     Ok(walk_plan_tree(h, &[root_plan], |host, p| {
         let s = host.ext(HO_PLAN_STEP, p, ps, 10, &[rels], &[], &mut [])?;
         Ok(((s[0] != 0).then_some(()), [s[1], s[2], s[3]]))
@@ -580,12 +518,7 @@ fn plan_scans_scope<H: ScopeHost>(
     .is_some())
 }
 
-fn plan_has_lateral_scope<H: ScopeHost>(
-    h: &H,
-    ps: u64,
-    rels: u64,
-    root_plan: u64,
-) -> Result<bool, H::Error> {
+fn plan_has_lateral_scope<H: ScopeHost>(h: &H, ps: u64, rels: u64, root_plan: u64) -> Result<bool, H::Error> {
     Ok(walk_plan_tree(h, &[root_plan], |host, p| {
         let s = host.ext0(HO_PLAN_STEP, p, ps, 11)?;
         let hit = s[0] != 0 && plan_scans_scope(host, ps, rels, s[0])?;

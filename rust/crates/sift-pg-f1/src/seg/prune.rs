@@ -1,10 +1,7 @@
-use crate::abi::bm::{
-    LstHeaderC, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS, ZoneArraysC,
-};
+use crate::abi::bm::{LstHeaderC, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS, ZoneArraysC};
 use crate::core::ctest::{
-    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL,
-    COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS, SiftCTestC,
-    sift_ctest_zone,
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL, COL_TEST_NOT_RANGE,
+    COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS, SiftCTestC, sift_ctest_zone,
 };
 use crate::core::f1_limit;
 use crate::core::store_card::SiftColZonesC;
@@ -15,12 +12,12 @@ use crate::seg::gorder::sub::{seg_gord_dirent_impl, seg_gord_leaf_impl};
 use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::sets::cseg_prune_sets_impl;
 use crate::seg::zone_prune::{
-    Zones, cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone,
-    sift_col_leaf_stats_init, zone_arrays_impl,
+    Zones, cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone, sift_col_leaf_stats_init,
+    zone_arrays_impl,
 };
 use crate::seg::{
-    SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC, sift_r3_colk_zone_notnull,
-    sift_r3_colk_zone_range, sift_r3_colk_zone_set, sift_r3_cseg_ecube,
+    SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC, sift_r3_colk_zone_notnull, sift_r3_colk_zone_range,
+    sift_r3_colk_zone_set, sift_r3_cseg_ecube,
 };
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 use core::ffi::c_int;
@@ -93,10 +90,7 @@ fn sample_offer(zs: &mut SiftColZonesC) -> bool {
         true
     }
 }
-pub unsafe fn sift_rs_cseg_zone_sample(
-    seg: *mut SiftColSegmentC,
-    zs: *mut SiftColZonesC,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cseg_zone_sample(seg: *mut SiftColSegmentC, zs: *mut SiftColZonesC) -> Result<(), SiftError> {
     unsafe {
         let (s, zsr) = (&*seg, &mut *zs);
         let ncols = ((&*s.schema).ncols as usize).min(zsr.ncols as usize);
@@ -160,10 +154,7 @@ pub unsafe fn sift_rs_cseg_zone_sample(
     }
 }
 /* ---------- prune.c ---------- */
-pub(crate) unsafe fn sift_rs_cseg_preagg_units(
-    seg: *mut SiftColSegmentC,
-    out: &mut u32,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_cseg_preagg_units(seg: *mut SiftColSegmentC, out: &mut u32) -> Result<(), SiftError> {
     unsafe {
         let (nsb, mut n) = ((&*seg).nsb, 0u32);
         for u in 0..nsb {
@@ -193,8 +184,7 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
     unsafe {
         let (s, sp) = (&*seg, &*spec);
         let exact = cseg_kinds_exact_impl(seg)?;
-        let minmax =
-            sp.minmax && sp.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
+        let minmax = sp.minmax && sp.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
         let n = if sample > 0 { sample.min(s.nsb) } else { s.nsb };
         sift_pg_base::zero::zero_slice(c, 1);
         for k in 0..n {
@@ -229,9 +219,7 @@ unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<
         if def.store == SIFT_COLS_STR {
             return Ok(!ls.inl && ls.dict_n <= cap);
         }
-        Ok(def.store == SIFT_COLS_INT
-            && ls.has_range
-            && (ls.max as f64) - (ls.min as f64) + 1.0 <= f64::from(cap))
+        Ok(def.store == SIFT_COLS_INT && ls.has_range && (ls.max as f64) - (ls.min as f64) + 1.0 <= f64::from(cap))
     }
 }
 pub(crate) unsafe fn sift_rs_cseg_pre_stale(
@@ -252,13 +240,8 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
             return Ok(());
         }
         for i in 0..(sp.ndims as usize) {
-            let cap = if sp.fixed {
-                sp.max_groups
-            } else {
-                sp.max_groups.min(32)
-            };
-            if !sp.dim[i].cal && cr.dim[i] == 0 && leaf_fits(seg, c_int::from(sp.dim[i].leaf), cap)?
-            {
+            let cap = if sp.fixed { sp.max_groups } else { sp.max_groups.min(32) };
+            if !sp.dim[i].cal && cr.dim[i] == 0 && leaf_fits(seg, c_int::from(sp.dim[i].leaf), cap)? {
                 *out = true;
                 return Ok(());
             }
@@ -267,9 +250,7 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
             let rcap = f1_limit(c"rollup_tuples", SIFT_PAGG_ROLLUP_TUPLES as i64) as u32;
             for r in 0..(sp.nrollups as usize) {
                 let rows = sp.rollup[r].list < 0;
-                if rows
-                    && (setting < i32::from(SIFT_COL_FORMAT_ROWS) || !cseg_kinds_exact_impl(seg)?)
-                {
+                if rows && (setting < i32::from(SIFT_COL_FORMAT_ROWS) || !cseg_kinds_exact_impl(seg)?) {
                     continue;
                 }
                 let mut fits = sp.rfixed || rows || i32::from(s.entry.format) < PAGG_ECUBE_MINOR;
@@ -312,25 +293,12 @@ unsafe fn prune_notnull_and_sets(
 ) -> Result<(), SiftError> {
     unsafe {
         let kw = keep[lo as usize / 64..].as_mut_ptr();
-        sift_r3_colk_zone_notnull(
-            z.nnull[lo as usize..].as_ptr(),
-            z.nvals[lo as usize..].as_ptr(),
-            n,
-            kw,
-        );
+        sift_r3_colk_zone_notnull(z.nnull[lo as usize..].as_ptr(), z.nvals[lo as usize..].as_ptr(), n, kw);
         if t.fold_valid && !z.set.is_empty() {
             sift_r3_colk_zone_set(z.set[lo as usize..].as_ptr(), n, t.fold.as_ptr(), kw);
         }
         if sets {
-            cseg_prune_sets_impl(
-                seg,
-                col,
-                t,
-                keep.as_mut_ptr(),
-                ulo.max(lo),
-                uhi.min(hi),
-                setcut,
-            )?;
+            cseg_prune_sets_impl(seg, col, t, keep.as_mut_ptr(), ulo.max(lo), uhi.min(hi), setcut)?;
         }
         Ok(())
     }
@@ -354,11 +322,7 @@ unsafe fn prune_words(
         let nw = (n as usize).div_ceil(64);
         let start = lo as usize / 64;
         let mut tmp = vec![0u64; nw.div_ceil(8) * 8 + 8];
-        let save = if z.any_ovf || z.any_inl {
-            Some(keep[start..start + nw].to_vec())
-        } else {
-            None
-        };
+        let save = if z.any_ovf || z.any_inl { Some(keep[start..start + nw].to_vec()) } else { None };
         match t.kind {
             COL_TEST_NONE => {
                 keep[start..start + nw].fill(0);
@@ -412,9 +376,7 @@ unsafe fn prune_words(
                 for u in lo..hi {
                     let nn = z.nnull[u as usize];
                     let nv = z.nvals[u as usize];
-                    if (nn < nv && z.min[u as usize] >= t.lo && z.max[u as usize] <= t.hi)
-                        || nn == nv
-                    {
+                    if (nn < nv && z.min[u as usize] >= t.lo && z.max[u as usize] <= t.hi) || nn == nv {
                         keep[u as usize / 64] &= !(1u64 << (u % 64));
                     }
                 }
@@ -485,10 +447,7 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
             let wmax = crate::guard::opt_slice(z.wmax, w1);
             let wbad = crate::guard::opt_slice(z.wbad, w1.div_ceil(64));
             for w in w0..w1 {
-                if keep[w] != 0
-                    && ((wbad[w / 64] >> (w % 64)) & 1) == 0
-                    && (wmax[w] < tr.lo || wmin[w] > tr.hi)
-                {
+                if keep[w] != 0 && ((wbad[w / 64] >> (w % 64)) & 1) == 0 && (wmax[w] < tr.lo || wmin[w] > tr.hi) {
                     keep[w] = 0;
                 }
             }
@@ -503,25 +462,8 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
                 w += 1;
                 continue;
             }
-            let e = w
-                + 1
-                + keep[w + 1..w1]
-                    .iter()
-                    .take_while(|&&kv| kv != 0 || tr.kind == COL_TEST_NONE)
-                    .count();
-            prune_words(
-                seg,
-                col,
-                tr,
-                keep,
-                ulo,
-                uhi,
-                setcut,
-                &zones,
-                (w as u32) * 64,
-                nsb.min((e as u32) * 64),
-                sets,
-            )?;
+            let e = w + 1 + keep[w + 1..w1].iter().take_while(|&&kv| kv != 0 || tr.kind == COL_TEST_NONE).count();
+            prune_words(seg, col, tr, keep, ulo, uhi, setcut, &zones, (w as u32) * 64, nsb.min((e as u32) * 64), sets)?;
             w = e;
         }
         Ok(())

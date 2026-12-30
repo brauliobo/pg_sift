@@ -8,9 +8,7 @@ use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LT};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 pub use sift_pg_f2_storage::host::CSiftPreaggQual;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
-};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTimeBoundOut {
@@ -58,11 +56,7 @@ unsafe fn init_bound_pred(
         col: 0,
         op,
         nvals,
-        vals: if nvals > 0 {
-            &raw const qr.val
-        } else {
-            ptr::null()
-        },
+        vals: if nvals > 0 { &raw const qr.val } else { ptr::null() },
         collid: 0,
         exc_pass: false,
     };
@@ -97,8 +91,8 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             if *nl + 2 > PREAGG_QUAL_MAX_LEAVES {
                 return false;
             }
-            let kids = host_alloc_in(ptr::null_mut(), 2 * size_of::<CSiftPreaggQual>(), 8, true)
-                .cast::<CSiftPreaggQual>();
+            let kids =
+                host_alloc_in(ptr::null_mut(), 2 * size_of::<CSiftPreaggQual>(), 8, true).cast::<CSiftPreaggQual>();
             if kids.is_null() {
                 return false;
             }
@@ -118,11 +112,7 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             }
             let lid = *nl;
             *nl += 1;
-            let op = if tb.has_lo {
-                SIFT_COL_CMP_GE
-            } else {
-                SIFT_COL_CMP_LT
-            };
+            let op = if tb.has_lo { SIFT_COL_CMP_GE } else { SIFT_COL_CMP_LT };
             let val = if tb.has_lo { tb.lo } else { tb.hi };
             init_bound_pred(q, lid, &tb, op, val, 1);
             return true;
@@ -146,11 +136,7 @@ unsafe fn qual_pred_safe(
         if or.gd.is_null() || or.part.is_null() {
             return false;
         }
-        let col = if qr.attno <= 0 {
-            -1
-        } else {
-            sift_agg_preagg_qual_col(pb.cast(), o, q)
-        };
+        let col = if qr.attno <= 0 { -1 } else { sift_agg_preagg_qual_col(pb.cast(), o, q) };
         if col < 0 {
             return false;
         }
@@ -178,10 +164,7 @@ unsafe fn qual_pred_safe(
         )
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_quals_safe(
-    pb: *const c_void,
-    o: *const CSiftF2GranOffer,
-) -> bool {
+pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: *const c_void, o: *const CSiftF2GranOffer) -> bool {
     unsafe {
         if pb.is_null() || o.is_null() {
             return false;

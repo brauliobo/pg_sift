@@ -1,29 +1,23 @@
 use super::caches::CSiftScopeSpan;
 use super::sibling_preagg_rt::CPreaggPart;
 use super::structs::{CScopeDv, CScopeParts, CScopeSlot};
-use crate::f2::cube::abi::{
-    SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopeShapeC,
-};
+use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopeShapeC};
 use crate::scope::store::cfg::structs::{CGranuleView, CRowBuf, CScopeCfgFull};
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{
-    count_member_first_skip, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room,
-    sift_pg_w5a_build_col_map, sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps,
-    sift_pg_w5a_cdi_read_tids, sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info,
-    sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows,
-    sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints, sift_pg_w5a_href_rows,
-    sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_l0_slab_read,
-    sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_latest_snap, sift_pg_w5a_mcxt_alloc_huge,
-    sift_pg_w5a_note_decoded, sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check,
-    sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_granule_hdrlen,
-    sift_pg_w5a_part_read_granule_into, sift_pg_w5a_part_read_nonnull_rows,
-    sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_read_tstride, sift_pg_w5a_part_read_vers,
-    sift_pg_w5a_part_set_read_page, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has,
-    sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head,
-    sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_new,
-    sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_store_f2_rel,
-    sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build,
+    count_member_first_skip, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_build_col_map,
+    sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps, sift_pg_w5a_cdi_read_tids, sift_pg_w5a_cdi_snapshot_map,
+    sift_pg_w5a_col_map_info, sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows,
+    sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints, sift_pg_w5a_href_rows, sift_pg_w5a_in_xact_xid,
+    sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_latest_snap,
+    sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_note_decoded, sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check,
+    sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_granule_hdrlen, sift_pg_w5a_part_read_granule_into,
+    sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_read_tstride,
+    sift_pg_w5a_part_read_vers, sift_pg_w5a_part_set_read_page, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has,
+    sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head, sift_pg_w5a_read_mask,
+    sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc,
+    sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build,
     sift_pg_w5a_xs_add, sift_pg_w5a_xs_bypass,
 };
 #[cfg(feature = "testing")]
@@ -161,7 +155,7 @@ pub(crate) struct CGranViewWrap {
     pub projected_all: bool,
     pub _pad1: [u8; 6],
 }
-pub use sift_f2_scope_store::store_slot_records::{CCachedSlabRef};
+pub use sift_f2_scope_store::store_slot_records::CCachedSlabRef;
 pub(crate) use sift_f2_scope_store::store_slot_records::{CScopeAdded, CScopeZone};
 /// Exact C ABI mirror of `SiftScopeGranHead` (208 bytes).
 #[repr(C)]
@@ -381,10 +375,7 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_free(rb: *mut CRowBuf) {
     unsafe { crate::host::sift_rowbuf_free(rb) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_entry_overlaps(
-    e: *const CSiftPartitionEntry,
-    ks: *const c_void,
-) -> bool {
+pub(crate) unsafe fn sift_pg_w5a_entry_overlaps(e: *const CSiftPartitionEntry, ks: *const c_void) -> bool {
     unsafe { crate::host::sift_f2_entry_overlaps(e.cast(), ks.cast()) }
 }
 #[inline]
@@ -392,17 +383,11 @@ pub(crate) unsafe fn sift_pg_w5a_part_overlaps(d: *const CSiftPartDesc, ks: *con
     unsafe { crate::host::sift_f2_part_overlaps(d.cast(), ks.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_bridge_is_replacement(
-    p: *const CScopeParts,
-    part_gen: u64,
-) -> bool {
+pub(crate) unsafe fn sift_pg_w5a_bridge_is_replacement(p: *const CScopeParts, part_gen: u64) -> bool {
     unsafe { super::bridge_skip::sift_f2s_bridge_is_replacement(p.cast(), part_gen) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_bridge_unnamed(
-    p: *const CScopeParts,
-    n_out: &mut u32,
-) -> *const CBridgeUnnamed {
+pub(crate) unsafe fn sift_pg_w5a_bridge_unnamed(p: *const CScopeParts, n_out: &mut u32) -> *const CBridgeUnnamed {
     unsafe { super::bridge_skip::sift_f2s_bridge_unnamed(p.cast(), n_out).cast() }
 }
 pub(crate) use crate::f2::cube::api::sift_scope_build_em_live;
@@ -424,20 +409,12 @@ pub(crate) unsafe fn ensure_parts_cx(
     }
     Ok(unsafe { (*slot).cast() })
 }
-pub(crate) unsafe fn reset_parts_gcx(
-    p: *mut CScopeParts,
-) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+pub(crate) unsafe fn reset_parts_gcx(p: *mut CScopeParts) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
     let gcx_slot = unsafe { &mut (*p).gcx };
     if gcx_slot.is_null() {
         let parent = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
         sift_pg_base::guard::call_host(|err| unsafe {
-            super::pg_leaf::sift_pg_mcxt_create(
-                parent,
-                c"sift scope granule".as_ptr(),
-                false,
-                gcx_slot,
-                err,
-            )
+            super::pg_leaf::sift_pg_mcxt_create(parent, c"sift scope granule".as_ptr(), false, gcx_slot, err)
         })?;
     } else {
         sift_pg_base::guard::call_host(|err| unsafe {

@@ -63,11 +63,7 @@ pub(crate) const fn is_key_dim(c: &DimColMeta) -> bool {
 
 #[inline]
 pub(crate) const fn dim_col_eligible(c: &DimColMeta) -> bool {
-    c.kept
-        && (c.flags & (COLD_DERIVED | COLD_SCOPE | COLD_LOSSY)) == 0
-        && c.lanes <= 1
-        && c.lane == 0
-        && !c.is_present
+    c.kept && (c.flags & (COLD_DERIVED | COLD_SCOPE | COLD_LOSSY)) == 0 && c.lanes <= 1 && c.lane == 0 && !c.is_present
 }
 
 /// Mirrors `sift_f2s_dim_zones` in `dims.c`.
@@ -92,11 +88,7 @@ pub fn dim_needs_zones(
 /// Mirrors `sift_f2s_dim_reads` in `dims.c`.
 #[inline]
 pub const fn dim_reads_leaf(c: &DimColMeta, has_key_leaf_array: bool) -> bool {
-    if !c.kept
-        || (c.flags & (COLD_DERIVED | COLD_SCOPE | COLD_LOSSY)) != 0
-        || c.lanes > 1
-        || c.lane != 0
-    {
+    if !c.kept || (c.flags & (COLD_DERIVED | COLD_SCOPE | COLD_LOSSY)) != 0 || c.lanes > 1 || c.lane != 0 {
         return false;
     }
     if c.is_present {
@@ -129,10 +121,7 @@ pub fn validate_explicit_dim_list(cols: &[DimColMeta], explicit_leaves: &[i32]) 
         if !dim_col_eligible(c) {
             return false;
         }
-        let ok = (c.plain_leaf && c.col_type == COLT_BOOL)
-            || is_int_dim(c)
-            || is_text_dim(c)
-            || is_key_dim(c);
+        let ok = (c.plain_leaf && c.col_type == COLT_BOOL) || is_int_dim(c) || is_text_dim(c) || is_key_dim(c);
         if !ok {
             return false;
         }
@@ -146,11 +135,7 @@ pub enum DimInferAction {
     Skip,
     EmitBoolInt,
     SampleInt,
-    CollectText {
-        exact: bool,
-        sel_kex: bool,
-        is_jkey: bool,
-    },
+    CollectText { exact: bool, sel_kex: bool, is_jkey: bool },
     EmitKeyExists,
     CollectArrFlags,
 }
@@ -186,17 +171,9 @@ pub fn classify_dim_candidate(
         return DimInferAction::SampleInt;
     }
     if is_text_dim(c) {
-        let exact = if c.plain_leaf {
-            !is_table || !c.inexact
-        } else {
-            !c.inexact
-        };
+        let exact = if c.plain_leaf { !is_table || !c.inexact } else { !c.inexact };
         let sel_kex = is_jkey && c.present && c.absent;
-        return DimInferAction::CollectText {
-            exact,
-            sel_kex,
-            is_jkey,
-        };
+        return DimInferAction::CollectText { exact, sel_kex, is_jkey };
     }
     if is_jkey && c.present && c.absent {
         return DimInferAction::EmitKeyExists;
@@ -281,16 +258,8 @@ pub struct EntColumns<'a> {
 
 impl EntColumns<'_> {
     /// Row `i` is included, non-null, alive and, on an impure granule, owned.
-    fn visible<E>(
-        &self,
-        i: usize,
-        impure: bool,
-        owns: &mut impl FnMut(i64) -> Result<bool, E>,
-    ) -> Result<bool, E> {
-        if self.excluded.is_some_and(|ex| ex[i] != 0)
-            || self.val_null[i] != 0
-            || u16_in_sorted(self.dead, i as u32)
-        {
+    fn visible<E>(&self, i: usize, impure: bool, owns: &mut impl FnMut(i64) -> Result<bool, E>) -> Result<bool, E> {
+        if self.excluded.is_some_and(|ex| ex[i] != 0) || self.val_null[i] != 0 || u16_in_sorted(self.dead, i as u32) {
             return Ok(false);
         }
         Ok(!impure || (self.member_null[i] == 0 && owns(self.members[i])?))
@@ -349,8 +318,7 @@ pub fn select_granule_cube_rows(
         if excluded.is_some_and(|ex| ex[i] != 0) {
             continue;
         }
-        if month == SIFT_SCOPE_NO_MONTH || (time_null[i] == 0 && scope_month_of(times[i]) == month)
-        {
+        if month == SIFT_SCOPE_NO_MONTH || (time_null[i] == 0 && scope_month_of(times[i]) == month) {
             out.push(i as u32);
         }
     }
@@ -466,28 +434,14 @@ pub fn plan_decode_sel(inp: &DecodeSelInput) -> DecodeSelPlan {
     let dset_p1 = if (inp.need & SIFT_F2S_NEED_MEAS) != 0
         && inp.ndsets >= 2
         && inp.dset_filter_meas >= 0
-        && inp
-            .meas_mask
-            .or(inp.map_mask)
-            .test(inp.dset_filter_meas as u32)
+        && inp.meas_mask.or(inp.map_mask).test(inp.dset_filter_meas as u32)
     {
         (inp.dset_filter_meas as u8) + 1
     } else {
         0
     };
-    let project_need = if reuse {
-        inp.need & !SIFT_F2S_NEED_MEMBER
-    } else {
-        inp.need
-    };
-    DecodeSelPlan {
-        want_filter,
-        batch,
-        reuse,
-        member_first,
-        dset_p1,
-        project_need,
-    }
+    let project_need = if reuse { inp.need & !SIFT_F2S_NEED_MEMBER } else { inp.need };
+    DecodeSelPlan { want_filter, batch, reuse, member_first, dset_p1, project_need }
 }
 
 /// Converts exclusion-column null flags (`enl[i] != 0` means live) into excluded flags

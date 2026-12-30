@@ -9,8 +9,8 @@ use core::ffi::{CStr, c_char, c_int};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_agg_exec::tseries_fast::{
-    TSeriesPackErr, tseries_extract_sel, tseries_pack_key_nonnull, tseries_pack_null_aware,
-    tseries_pack_sum_nonnull, tseries_valid_from_isnull, tseries_window_mask,
+    TSeriesPackErr, tseries_extract_sel, tseries_pack_key_nonnull, tseries_pack_null_aware, tseries_pack_sum_nonnull,
+    tseries_valid_from_isnull, tseries_window_mask,
 };
 use sift_pg_base::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL, SIFT_VEC_PAD};
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
@@ -81,28 +81,15 @@ unsafe fn bin_column(
     err: *mut CSiftErr,
 ) -> *const i64 {
     unsafe {
-        let bs_p = a
-            .alloc(size_of::<CSiftBatchSel>(), SIFT_ARENA_ALIGN, false)
-            .cast::<CSiftBatchSel>();
-        let valid_p = a
-            .alloc(VEC_WORDS * size_of::<u64>(), SIFT_ARENA_ALIGN, false)
-            .cast::<u64>();
-        let bins_p = a
-            .alloc(
-                n.max(1) * size_of::<i64>() + SIFT_VEC_PAD,
-                SIFT_ARENA_ALIGN,
-                false,
-            )
-            .cast::<i64>();
+        let bs_p = a.alloc(size_of::<CSiftBatchSel>(), SIFT_ARENA_ALIGN, false).cast::<CSiftBatchSel>();
+        let valid_p = a.alloc(VEC_WORDS * size_of::<u64>(), SIFT_ARENA_ALIGN, false).cast::<u64>();
+        let bins_p = a.alloc(n.max(1) * size_of::<i64>() + SIFT_VEC_PAD, SIFT_ARENA_ALIGN, false).cast::<i64>();
         if bs_p.is_null() || valid_p.is_null() || bins_p.is_null() {
             arena_full(a, err);
             return ptr::null();
         }
-        let (bs, valid, isnull_all) = (
-            &mut *bs_p,
-            crate::guard::opt_slice_mut(valid_p, VEC_WORDS),
-            crate::guard::opt_slice(c.isnull, n),
-        );
+        let (bs, valid, isnull_all) =
+            (&mut *bs_p, crate::guard::opt_slice_mut(valid_p, VEC_WORDS), crate::guard::opt_slice(c.isnull, n));
         for at in (0..n).step_by(VEC_LEN) {
             let cnt = (n - at).min(VEC_LEN);
             let n_act = tseries_window_mask(&active[at / 64..], cnt, &mut bs.mask);
@@ -143,11 +130,7 @@ unsafe fn bin_column(
 }
 #[inline]
 fn col_isnull_slice<'a>(c: &CSiftParCol, n: usize) -> &'a [bool] {
-    if n == 0 || c.isnull.is_null() {
-        &[]
-    } else {
-        unsafe { crate::guard::opt_slice(c.isnull, n) }
-    }
+    if n == 0 || c.isnull.is_null() { &[] } else { unsafe { crate::guard::opt_slice(c.isnull, n) } }
 }
 pub unsafe extern "C" fn sift_tseries_batch(
     sh: *const CSiftTsShape,
@@ -163,39 +146,19 @@ pub unsafe extern "C" fn sift_tseries_batch(
         let n_usize = n.max(0) as usize;
         let nact_usize = nact as usize;
         let words = n_usize.div_ceil(64);
-        let (shape, arena, act_s) = (
-            &*sh,
-            &mut *a,
-            if words == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(active, words)
-            },
-        );
-        let (nk, nsum, ncount) = (
-            shape.nk as usize,
-            shape.nsum as usize,
-            shape.ncount as usize,
-        );
+        let (shape, arena, act_s) =
+            (&*sh, &mut *a, if words == 0 { &[] } else { crate::guard::opt_slice(active, words) });
+        let (nk, nsum, ncount) = (shape.nk as usize, shape.nsum as usize, shape.ncount as usize);
         let mut bins = [ptr::null::<i64>(); 32];
         let mut key = [ptr::null_mut::<u64>(); 32];
         let mut sum = [ptr::null_mut::<u64>(); 64];
         for j in 0..nk {
-            key[j] = arena
-                .alloc(nact_usize * size_of::<u64>(), 8, false)
-                .cast::<u64>();
+            key[j] = arena.alloc(nact_usize * size_of::<u64>(), 8, false).cast::<u64>();
             if key[j].is_null() {
                 return arena_full(arena, err);
             }
             if shape.key[j].binned {
-                let bp = bin_column(
-                    &shape.key[j],
-                    &*col.add(shape.key[j].at as usize),
-                    act_s,
-                    n_usize,
-                    arena,
-                    err,
-                );
+                let bp = bin_column(&shape.key[j], &*col.add(shape.key[j].at as usize), act_s, n_usize, arena, err);
                 if bp.is_null() {
                     return false;
                 }
@@ -203,20 +166,14 @@ pub unsafe extern "C" fn sift_tseries_batch(
             }
         }
         for slot in sum.iter_mut().take(nsum) {
-            *slot = arena
-                .alloc(nact_usize * size_of::<u64>(), 8, false)
-                .cast::<u64>();
+            *slot = arena.alloc(nact_usize * size_of::<u64>(), 8, false).cast::<u64>();
             if slot.is_null() {
                 return arena_full(arena, err);
             }
         }
-        let any_null = (0..nk).any(|j| {
-            col_isnull_slice(&*col.add(shape.key[j].at as usize), n_usize).contains(&true)
-        }) || (0..nsum).any(|m| {
-            col_isnull_slice(&*col.add(shape.sum_at[m] as usize), n_usize).contains(&true)
-        }) || (0..ncount).any(|c| {
-            col_isnull_slice(&*col.add(shape.count_at[c] as usize), n_usize).contains(&true)
-        });
+        let any_null = (0..nk).any(|j| col_isnull_slice(&*col.add(shape.key[j].at as usize), n_usize).contains(&true))
+            || (0..nsum).any(|m| col_isnull_slice(&*col.add(shape.sum_at[m] as usize), n_usize).contains(&true))
+            || (0..ncount).any(|c| col_isnull_slice(&*col.add(shape.count_at[c] as usize), n_usize).contains(&true));
         if any_null {
             let res = {
                 let mut count_nulls = [&[][..]; 64];
@@ -257,17 +214,13 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 let msg = match e {
                     TSeriesPackErr::NullInCountedCol => c"a NULL in a counted column",
                     TSeriesPackErr::NullInSummedCol => c"a NULL in a summed column",
-                    TSeriesPackErr::KeyCollidesWithNullWord => {
-                        c"a key that is the word of the NULL key"
-                    }
+                    TSeriesPackErr::KeyCollidesWithNullWord => c"a key that is the word of the NULL key",
                 };
                 return serial_err(err, msg);
             }
         } else {
             let sel_slice = if nact_usize < n_usize {
-                let sp = arena
-                    .alloc(nact_usize.max(1) * size_of::<u32>(), 8, false)
-                    .cast::<u32>();
+                let sp = arena.alloc(nact_usize.max(1) * size_of::<u32>(), 8, false).cast::<u32>();
                 if sp.is_null() {
                     return arena_full(arena, err);
                 }
@@ -286,15 +239,8 @@ pub unsafe extern "C" fn sift_tseries_batch(
             }
             for j in 0..nk {
                 let (src, dst) = {
-                    let src_p = if !bins[j].is_null() {
-                        bins[j]
-                    } else {
-                        (*col.add(shape.key[j].at as usize)).v
-                    };
-                    (
-                        crate::guard::opt_slice(src_p, n_usize),
-                        crate::guard::opt_slice_mut(key[j], nact_usize),
-                    )
+                    let src_p = if !bins[j].is_null() { bins[j] } else { (*col.add(shape.key[j].at as usize)).v };
+                    (crate::guard::opt_slice(src_p, n_usize), crate::guard::opt_slice_mut(key[j], nact_usize))
                 };
                 if !tseries_pack_key_nonnull(src, sel_slice, dst) {
                     return serial_err(err, c"a key that is the word of the NULL key");

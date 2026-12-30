@@ -1,9 +1,7 @@
 use sift_pg_table::host::ManifestBHost;
 pub(super) static TABLE: ManifestBHost = ManifestBHost {
-    sift_col_delta_stage_part_bytes:
-        crate::f2::manifest::col_delta::stage::sift_col_delta_stage_part_bytes,
-    sift_col_delta_stage_promote_sub:
-        crate::f2::manifest::col_delta::stage::sift_col_delta_stage_promote_sub,
+    sift_col_delta_stage_part_bytes: crate::f2::manifest::col_delta::stage::sift_col_delta_stage_part_bytes,
+    sift_col_delta_stage_promote_sub: crate::f2::manifest::col_delta::stage::sift_col_delta_stage_promote_sub,
     sift_col_delta_stage_release: crate::f2::manifest::fm_entry::sift_col_delta_stage_release,
     sift_f2_cddir_handle_error: crate::f2::manifest::mf::rt_tail::sift_f2_cddir_handle_error,
     sift_f2_inspect_partitions: crate::f2::manifest::rt::inspect::sift_f2_inspect_partitions,
@@ -21,11 +19,9 @@ pub(super) static TABLE: ManifestBHost = ManifestBHost {
     sift_f2_vacuum_progress_begin: crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_begin,
     sift_f2_vacuum_progress_dead: crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_dead,
     sift_f2_vacuum_progress_end: crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_end,
-    sift_f2_vacuum_progress_indexes:
-        crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_indexes,
+    sift_f2_vacuum_progress_indexes: crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_indexes,
     sift_f2_vacuum_progress_phase: crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_phase,
-    sift_f2_vacuum_progress_scanned:
-        crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_scanned,
+    sift_f2_vacuum_progress_scanned: crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_scanned,
     sift_fsm_alloc: crate::f2::manifest::fsm::rt::sift_fsm_alloc,
     sift_fsm_alloc_meta_page: crate::f2::manifest::fsm::rt_release::sift_fsm_alloc_meta_page,
     sift_fsm_alloc_stream: crate::f2::manifest::fsm::rt::sift_fsm_alloc_stream,
@@ -70,16 +66,7 @@ pub(super) static TABLE: ManifestBHost = ManifestBHost {
     sift_part_tail_read_current: crate::f2::manifest::mf::rt_tail::sift_part_tail_read_current,
     sift_r3_lru_hold: crate::f2::manifest::fm::sift_r3_lru_hold,
     sift_rs_col_delta_batch_add: crate::f2::manifest::col_delta::chain::sift_rs_col_delta_batch_add,
-    sift_rs_col_delta_collect_page: |c,
-                                     page,
-                                     from_used,
-                                     to_used,
-                                     part_gen,
-                                     ngranules,
-                                     granule,
-                                     ops,
-                                     why,
-                                     out_ok| unsafe {
+    sift_rs_col_delta_collect_page: |c, page, from_used, to_used, part_gen, ngranules, granule, ops, why, out_ok| unsafe {
         crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_collect_page(
             crate::f2::manifest::col_delta_overlay::SiftRsColDeltaCollectPageArgs {
                 c,
@@ -97,26 +84,18 @@ pub(super) static TABLE: ManifestBHost = ManifestBHost {
     },
     sift_rs_col_delta_collect_page_by_gen:
         crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_collect_page_by_gen,
-    sift_rs_col_delta_collector_new:
-        crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_collector_new,
+    sift_rs_col_delta_collector_new: crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_collector_new,
     sift_rs_col_delta_page_cut: crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_page_cut,
-    sift_rs_col_delta_page_summary:
-        crate::f2::manifest::col_delta::chain::sift_rs_col_delta_page_summary,
+    sift_rs_col_delta_page_summary: crate::f2::manifest::col_delta::chain::sift_rs_col_delta_page_summary,
     sift_rs_col_delta_part_map_free: |m, err| unsafe {
         crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free(m.cast(), err)
     },
     sift_rs_col_delta_part_map_unref: |map, err| unsafe {
-        crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_unref(
-            map.cast(),
-            err,
-        )
+        crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_unref(map.cast(), err)
     },
-    sift_rs_col_delta_part_map_take:
-        crate::f2::manifest::col_delta_overlay::map::sift_rs_col_delta_part_map_take,
-    sift_rs_col_delta_stage_by_part:
-        crate::f2::manifest::col_delta::stage::sift_rs_col_delta_stage_by_part,
-    sift_rs_col_delta_stage_release:
-        crate::f2::manifest::col_delta::stage::sift_rs_col_delta_stage_release,
+    sift_rs_col_delta_part_map_take: crate::f2::manifest::col_delta_overlay::map::sift_rs_col_delta_part_map_take,
+    sift_rs_col_delta_stage_by_part: crate::f2::manifest::col_delta::stage::sift_rs_col_delta_stage_by_part,
+    sift_rs_col_delta_stage_release: crate::f2::manifest::col_delta::stage::sift_rs_col_delta_stage_release,
     sift_source_begin: crate::f2::manifest::mf::rt_parts::sift_source_begin,
     sift_source_close: crate::f2::manifest::mf::rt_parts::sift_source_close,
     sift_source_next: crate::f2::manifest::mf::rt_parts::sift_source_next,

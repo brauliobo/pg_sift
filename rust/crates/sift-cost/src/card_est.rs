@@ -2,12 +2,10 @@
 //! `src/agg/cost/card_est.c`).
 
 use crate::card_stats::{
-    CARD_MAX_PREDS, CARD_MCV_MAX, CSTAT_HAS_HIST, CSTAT_HAS_KEY_PRESENT, CSTAT_HAS_MCV,
-    CSTAT_HAS_MSTATS, CSTAT_HAS_NDV, CSTAT_HAS_RANGE, CSTAT_HAS_SKIP, CSTAT_HIST_REST,
-    CSTAT_KEY_LEAF, CSTAT_SAMPLED, CZONE_KEY_ALL, CZONE_KEY_NONE, CardEst, CardEstBuf,
-    CardPartition, CardPredKind, CardPredRef, CardQuerySource, CardStatsSource, CardZone,
-    ColCardStatsSource, MCV_IS_HASH, card_scope_rows, clamp01, frac_of, hist_range, mcv_sum,
-    null_frac,
+    CARD_MAX_PREDS, CARD_MCV_MAX, CSTAT_HAS_HIST, CSTAT_HAS_KEY_PRESENT, CSTAT_HAS_MCV, CSTAT_HAS_MSTATS,
+    CSTAT_HAS_NDV, CSTAT_HAS_RANGE, CSTAT_HAS_SKIP, CSTAT_HIST_REST, CSTAT_KEY_LEAF, CSTAT_SAMPLED, CZONE_KEY_ALL,
+    CZONE_KEY_NONE, CardEst, CardEstBuf, CardPartition, CardPredKind, CardPredRef, CardQuerySource, CardStatsSource,
+    CardZone, ColCardStatsSource, MCV_IS_HASH, card_scope_rows, clamp01, frac_of, hist_range, mcv_sum, null_frac,
 };
 
 const DEFAULT_EQ_SEL: f64 = 0.005;
@@ -69,11 +67,7 @@ fn eq_rest<C: ColCardStatsSource>(cs: &C) -> (f64, f64) {
         if n_mcv == CARD_MCV_MAX {
             sel = sel.min(f64::from(cs.mcv(n_mcv - 1).freq));
         }
-        let conf = if (flags & CSTAT_HAS_MSTATS) != 0 {
-            1.0
-        } else {
-            0.8
-        };
+        let conf = if (flags & CSTAT_HAS_MSTATS) != 0 { 1.0 } else { 0.8 };
         return (sel, conf);
     }
     (DEFAULT_EQ_SEL, CONF_DEFAULT)
@@ -93,13 +87,8 @@ fn sort_pred_vals(slice: &mut [u64], is_hash: bool) {
     }
 }
 
-fn prepare_pred_vals<'a>(
-    p: &CardPredRef<'a>,
-    scratch: &mut [u64],
-    scratch_used: &mut usize,
-) -> PredVals<'a> {
-    if !matches!(p.kind, CardPredKind::Eq | CardPredKind::In) || p.unknown_len || p.vals.len() <= 1
-    {
+fn prepare_pred_vals<'a>(p: &CardPredRef<'a>, scratch: &mut [u64], scratch_used: &mut usize) -> PredVals<'a> {
+    if !matches!(p.kind, CardPredKind::Eq | CardPredKind::In) || p.unknown_len || p.vals.len() <= 1 {
         return PredVals::Borrowed(p.vals);
     }
     let sorted_unique = if p.is_hash {
@@ -137,30 +126,17 @@ fn vals_lower_bound_i64(vals: &[u64], x: i64) -> usize {
 }
 
 fn vals_has(vals: &[u64], v: u64, is_hash: bool) -> bool {
-    if is_hash {
-        vals.binary_search(&v).is_ok()
-    } else {
-        vals.binary_search_by_key(&(v as i64), |&x| x as i64)
-            .is_ok()
-    }
+    if is_hash { vals.binary_search(&v).is_ok() } else { vals.binary_search_by_key(&(v as i64), |&x| x as i64).is_ok() }
 }
 
 fn single_eq<C: ColCardStatsSource>(p: &CardPredRef<'_>, cs: &C) -> Single {
     if p.dict_absent {
-        return Single {
-            sel: 0.0,
-            conf: 1.0,
-            exact_zero: true,
-        };
+        return Single { sel: 0.0, conf: 1.0, exact_zero: true };
     }
     let flags = cs.flags();
     let v = p.vals.first().copied().unwrap_or(0);
     if p.is_hash && (flags & CSTAT_HAS_MSTATS) == 0 {
-        return Single {
-            sel: DEFAULT_EQ_SEL,
-            conf: CONF_DEFAULT,
-            exact_zero: false,
-        };
+        return Single { sel: DEFAULT_EQ_SEL, conf: CONF_DEFAULT, exact_zero: false };
     }
     let (sel, conf) = if out_of_range(cs, v, p.is_hash) {
         (0.0, 1.0)
@@ -169,48 +145,27 @@ fn single_eq<C: ColCardStatsSource>(p: &CardPredRef<'_>, cs: &C) -> Single {
     } else {
         eq_rest(cs)
     };
-    Single {
-        sel,
-        conf,
-        exact_zero: sel == 0.0 && conf == 1.0 && (flags & CSTAT_SAMPLED) == 0,
-    }
+    Single { sel, conf, exact_zero: sel == 0.0 && conf == 1.0 && (flags & CSTAT_SAMPLED) == 0 }
 }
 
 fn single_in<C: ColCardStatsSource>(p: &CardPredRef<'_>, cs: &C, pv: &[u64]) -> Single {
     let flags = cs.flags();
     if p.unknown_len {
-        let ndv = if (flags & CSTAT_HAS_NDV) != 0 {
-            cs.ndv_est().max(1.0)
-        } else {
-            0.0
-        };
+        let ndv = if (flags & CSTAT_HAS_NDV) != 0 { cs.ndv_est().max(1.0) } else { 0.0 };
         return if ndv > 0.0 {
-            Single {
-                sel: PARAM_IN_MAX.min(ndv * PARAM_IN_FRACTION) / ndv,
-                conf: 0.7,
-                exact_zero: false,
-            }
+            Single { sel: PARAM_IN_MAX.min(ndv * PARAM_IN_FRACTION) / ndv, conf: 0.7, exact_zero: false }
         } else {
-            Single {
-                sel: DEFAULT_KEY_SEL,
-                conf: CONF_DEFAULT,
-                exact_zero: false,
-            }
+            Single { sel: DEFAULT_KEY_SEL, conf: CONF_DEFAULT, exact_zero: false }
         };
     }
-    let (first, end) =
-        if !p.is_hash && (flags & (CSTAT_HAS_RANGE | CSTAT_SAMPLED)) == CSTAT_HAS_RANGE {
-            let f = vals_lower_bound_i64(pv, cs.min_i64());
-            let max_v = cs.max_i64();
-            let e = if max_v == i64::MAX {
-                pv.len()
-            } else {
-                vals_lower_bound_i64(pv, max_v + 1)
-            };
-            (f, e)
-        } else {
-            (0, pv.len())
-        };
+    let (first, end) = if !p.is_hash && (flags & (CSTAT_HAS_RANGE | CSTAT_SAMPLED)) == CSTAT_HAS_RANGE {
+        let f = vals_lower_bound_i64(pv, cs.min_i64());
+        let max_v = cs.max_i64();
+        let e = if max_v == i64::MAX { pv.len() } else { vals_lower_bound_i64(pv, max_v + 1) };
+        (f, e)
+    } else {
+        (0, pv.len())
+    };
     let slice = &pv[first..end];
     let mut sel = 0.0;
     let mut conf: f64 = 1.0;
@@ -219,9 +174,7 @@ fn single_in<C: ColCardStatsSource>(p: &CardPredRef<'_>, cs: &C, pv: &[u64]) -> 
         let n_mcv = cs.n_mcv().min(CARD_MCV_MAX);
         for i in 0..n_mcv {
             let m = cs.mcv(i);
-            if ((m.flags & MCV_IS_HASH) != 0) == p.is_hash
-                && vals_has(slice, m.val_or_hash, p.is_hash)
-            {
+            if ((m.flags & MCV_IS_HASH) != 0) == p.is_hash && vals_has(slice, m.val_or_hash, p.is_hash) {
                 sel += f64::from(m.freq);
                 hits += 1;
             }
@@ -233,11 +186,7 @@ fn single_in<C: ColCardStatsSource>(p: &CardPredRef<'_>, cs: &C, pv: &[u64]) -> 
         conf = conf.min(rest_conf);
     }
     sel = sel.min(1.0 - null_frac(cs));
-    Single {
-        sel,
-        conf,
-        exact_zero: sel == 0.0 && conf == 1.0 && (flags & CSTAT_SAMPLED) == 0,
-    }
+    Single { sel, conf, exact_zero: sel == 0.0 && conf == 1.0 && (flags & CSTAT_SAMPLED) == 0 }
 }
 
 fn mcv_range<C: ColCardStatsSource>(cs: &C, lo: i64, hi: i64) -> f64 {
@@ -248,10 +197,7 @@ fn mcv_range<C: ColCardStatsSource>(cs: &C, lo: i64, hi: i64) -> f64 {
     let mut sum = 0.0;
     for i in 0..n_mcv {
         let m = cs.mcv(i);
-        if (m.flags & MCV_IS_HASH) == 0
-            && (m.val_or_hash as i64) >= lo
-            && (m.val_or_hash as i64) <= hi
-        {
+        if (m.flags & MCV_IS_HASH) == 0 && (m.val_or_hash as i64) >= lo && (m.val_or_hash as i64) <= hi {
             sum += f64::from(m.freq);
         }
     }
@@ -263,35 +209,19 @@ fn single_range<C: ColCardStatsSource>(p: &CardPredRef<'_>, cs: &C) -> Single {
     let mut lo = if p.has_lo { p.lo } else { i64::MIN };
     let mut hi = if p.has_hi { p.hi } else { i64::MAX };
     if (flags & CSTAT_HAS_RANGE) == 0 {
-        return Single {
-            sel: DEFAULT_RANGE_SEL,
-            conf: CONF_DEFAULT,
-            exact_zero: false,
-        };
+        return Single { sel: DEFAULT_RANGE_SEL, conf: CONF_DEFAULT, exact_zero: false };
     }
     if lo > hi {
-        return Single {
-            sel: 0.0,
-            conf: 1.0,
-            exact_zero: true,
-        };
+        return Single { sel: 0.0, conf: 1.0, exact_zero: true };
     }
     let sampled = (flags & CSTAT_SAMPLED) != 0;
     let min_v = cs.min_i64();
     let max_v = cs.max_i64();
     if hi < min_v || lo > max_v {
         return if sampled {
-            Single {
-                sel: DEFAULT_RANGE_SEL,
-                conf: CONF_DEFAULT,
-                exact_zero: false,
-            }
+            Single { sel: DEFAULT_RANGE_SEL, conf: CONF_DEFAULT, exact_zero: false }
         } else {
-            Single {
-                sel: 0.0,
-                conf: 1.0,
-                exact_zero: true,
-            }
+            Single { sel: 0.0, conf: 1.0, exact_zero: true }
         };
     }
     let nonnull = 1.0 - null_frac(cs);
@@ -299,10 +229,8 @@ fn single_range<C: ColCardStatsSource>(p: &CardPredRef<'_>, cs: &C) -> Single {
     lo = lo.max(min_v);
     hi = hi.min(max_v);
     let n_mcv = cs.n_mcv().min(CARD_MCV_MAX);
-    let mcv_complete = (flags & CSTAT_HAS_MCV) != 0
-        && (flags & CSTAT_HAS_NDV) != 0
-        && (n_mcv as f64) >= cs.ndv_est()
-        && n_mcv > 0;
+    let mcv_complete =
+        (flags & CSTAT_HAS_MCV) != 0 && (flags & CSTAT_HAS_NDV) != 0 && (n_mcv as f64) >= cs.ndv_est() && n_mcv > 0;
     let fences = cs.hist_fences();
     let sel = if mcv_complete {
         mcv_range(cs, lo, hi)
@@ -322,11 +250,7 @@ fn single_range<C: ColCardStatsSource>(p: &CardPredRef<'_>, cs: &C) -> Single {
         };
         nonnull * span
     };
-    Single {
-        sel: clamp01(sel),
-        conf,
-        exact_zero: false,
-    }
+    Single { sel: clamp01(sel), conf, exact_zero: false }
 }
 
 fn single_of<S: CardStatsSource>(s: &S, p: &CardPredRef<'_>, pv: &[u64]) -> Single {
@@ -339,19 +263,13 @@ fn single_of<S: CardStatsSource>(s: &S, p: &CardPredRef<'_>, pv: &[u64]) -> Sing
         };
     }
     let Some(cs) = s.col(p.col as usize) else {
-        return Single {
-            sel: DEFAULT_EQ_SEL,
-            conf: CONF_DEFAULT,
-            exact_zero: false,
-        };
+        return Single { sel: DEFAULT_EQ_SEL, conf: CONF_DEFAULT, exact_zero: false };
     };
     let flags = cs.flags();
     match p.kind {
-        CardPredKind::IsNull => Single {
-            sel: null_frac(cs),
-            conf: 1.0,
-            exact_zero: cs.null_rows() == 0 && (flags & CSTAT_SAMPLED) == 0,
-        },
+        CardPredKind::IsNull => {
+            Single { sel: null_frac(cs), conf: 1.0, exact_zero: cs.null_rows() == 0 && (flags & CSTAT_SAMPLED) == 0 }
+        }
         CardPredKind::IsNotNull => Single {
             sel: 1.0 - null_frac(cs),
             conf: 1.0,
@@ -359,19 +277,14 @@ fn single_of<S: CardStatsSource>(s: &S, p: &CardPredRef<'_>, pv: &[u64]) -> Sing
         },
         CardPredKind::KeyExists | CardPredKind::KeyAbsent => {
             if (flags & CSTAT_HAS_KEY_PRESENT) == 0 {
-                let counted =
-                    (flags & (CSTAT_HAS_NDV | CSTAT_HAS_RANGE)) != 0 && cs.total_rows() > 0;
+                let counted = (flags & (CSTAT_HAS_NDV | CSTAT_HAS_RANGE)) != 0 && cs.total_rows() > 0;
                 let held = if counted {
                     clamp01(1.0 - null_frac(cs) + frac_of(cs.unheld_rows(), cs.total_rows()))
                 } else {
                     DEFAULT_KEY_SEL
                 };
                 return Single {
-                    sel: if p.kind == CardPredKind::KeyExists {
-                        held
-                    } else {
-                        1.0 - held
-                    },
+                    sel: if p.kind == CardPredKind::KeyExists { held } else { 1.0 - held },
                     conf: if counted { CONF_LINEAR } else { CONF_DEFAULT },
                     exact_zero: false,
                 };
@@ -387,42 +300,22 @@ fn single_of<S: CardStatsSource>(s: &S, p: &CardPredRef<'_>, pv: &[u64]) -> Sing
                 docs.saturating_sub(cs.key_present_rows().min(docs))
             };
             let sel = frac_of(part, cs.total_rows());
-            Single {
-                sel,
-                conf: 1.0,
-                exact_zero: sel == 0.0 && (flags & CSTAT_SAMPLED) == 0,
-            }
+            Single { sel, conf: 1.0, exact_zero: sel == 0.0 && (flags & CSTAT_SAMPLED) == 0 }
         }
         CardPredKind::Eq => single_eq(p, cs),
         CardPredKind::In => single_in(p, cs, pv),
         CardPredKind::Range => single_range(p, cs),
         CardPredKind::LikePrefix => {
             if p.dict_n == 0 {
-                Single {
-                    sel: DEFAULT_PREFIX_SEL,
-                    conf: CONF_DEFAULT,
-                    exact_zero: false,
-                }
+                Single { sel: DEFAULT_PREFIX_SEL, conf: CONF_DEFAULT, exact_zero: false }
             } else if p.dict_hi < p.dict_lo {
-                Single {
-                    sel: 0.0,
-                    conf: 1.0,
-                    exact_zero: true,
-                }
+                Single { sel: 0.0, conf: 1.0, exact_zero: true }
             } else {
                 let frac = clamp01(((p.dict_hi - p.dict_lo + 1) as f64) / (p.dict_n as f64));
-                Single {
-                    sel: frac * (1.0 - null_frac(cs)),
-                    conf: 1.0,
-                    exact_zero: false,
-                }
+                Single { sel: frac * (1.0 - null_frac(cs)), conf: 1.0, exact_zero: false }
             }
         }
-        CardPredKind::ScopeIn => Single {
-            sel: 1.0,
-            conf: 0.0,
-            exact_zero: false,
-        },
+        CardPredKind::ScopeIn => Single { sel: 1.0, conf: 0.0, exact_zero: false },
     }
 }
 
@@ -466,9 +359,7 @@ fn zone_decides(p: &CardPredRef<'_>, z: CardZone, nrows: u32) -> bool {
     match p.kind {
         CardPredKind::Eq | CardPredKind::In | CardPredKind::Range => z.nnull == 0 && z.min == z.max,
         CardPredKind::IsNull | CardPredKind::IsNotNull => z.nnull == 0 || z.nnull == nrows,
-        CardPredKind::KeyExists | CardPredKind::KeyAbsent => {
-            (z.flags & (CZONE_KEY_ALL | CZONE_KEY_NONE)) != 0
-        }
+        CardPredKind::KeyExists | CardPredKind::KeyAbsent => (z.flags & (CZONE_KEY_ALL | CZONE_KEY_NONE)) != 0,
         CardPredKind::LikePrefix | CardPredKind::ScopeIn => false,
     }
 }
@@ -499,11 +390,7 @@ fn zone_sel<C: ColCardStatsSource>(
             if (z.flags & CZONE_KEY_ALL) != 0 {
                 0.0
             } else if (z.flags & CZONE_KEY_NONE) != 0 {
-                if (cs.flags() & CSTAT_KEY_LEAF) != 0 {
-                    1.0
-                } else {
-                    nn_frac
-                }
+                if (cs.flags() & CSTAT_KEY_LEAF) != 0 { 1.0 } else { nn_frac }
             } else {
                 single
             }
@@ -517,11 +404,7 @@ fn zone_sel<C: ColCardStatsSource>(
                 if at == pv.len() || (pv[at] as i64) > z.max {
                     return 0.0;
                 }
-                let end = if z.max == i64::MAX {
-                    pv.len()
-                } else {
-                    vals_lower_bound_i64(pv, z.max + 1)
-                };
+                let end = if z.max == i64::MAX { pv.len() } else { vals_lower_bound_i64(pv, z.max + 1) };
                 let count = (end - at) as f64;
                 return single.max(nn_frac * (count / range_ndv(cs, z)).min(1.0));
             }
@@ -536,8 +419,8 @@ fn zone_sel<C: ColCardStatsSource>(
             if lo <= z.min && hi >= z.max {
                 return nn_frac;
             }
-            let overlap = ((hi.min(z.max) as f64) - (lo.max(z.min) as f64) + 1.0)
-                / ((z.max as f64) - (z.min as f64) + 1.0);
+            let overlap =
+                ((hi.min(z.max) as f64) - (lo.max(z.min) as f64) + 1.0) / ((z.max as f64) - (z.min as f64) + 1.0);
             nn_frac * overlap.max(1.0 / (nrows.max(1) as f64))
         }
         CardPredKind::LikePrefix | CardPredKind::ScopeIn => single,
@@ -729,10 +612,7 @@ pub fn card_estimate_from<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q) 
     let rows_part: f64 = if nparts == 0 {
         n_rows
     } else {
-        (0..nparts)
-            .filter_map(|i| s.part(i))
-            .map(|pe| part_fraction(q, pe) * (pe.rows as f64))
-            .sum()
+        (0..nparts).filter_map(|i| s.part(i)).map(|pe| part_fraction(q, pe) * (pe.rows as f64)).sum()
     };
     let s_part = clamp01(rows_part / n_rows);
     let mut zero = rows_part == 0.0 && !s.has_l0() && nparts > 0;
@@ -740,8 +620,7 @@ pub fn card_estimate_from<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q) 
     // Step 2: Single-predicate selectivity via leaf MCV / 16-bucket histogram / range
     let mut scratch = [0u64; PRED_VALS_SCRATCH];
     let mut scratch_used = 0usize;
-    let mut pvs: [PredVals<'_>; CARD_MAX_PREDS] =
-        [const { PredVals::Borrowed(&[]) }; CARD_MAX_PREDS];
+    let mut pvs: [PredVals<'_>; CARD_MAX_PREDS] = [const { PredVals::Borrowed(&[]) }; CARD_MAX_PREDS];
     let mut sg = [Single::default(); CARD_MAX_PREDS];
     for i in 0..np {
         pvs[i] = prepare_pred_vals(&preds[i], &mut scratch, &mut scratch_used);
@@ -755,8 +634,7 @@ pub fn card_estimate_from<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q) 
         zero |= single.exact_zero;
         prod *= single.sel;
         let eq_guessed = matches!(p.kind, CardPredKind::Eq | CardPredKind::In)
-            && s.col(p.col as usize)
-                .is_some_and(|c| (c.flags() & CSTAT_HAS_MCV) == 0);
+            && s.col(p.col as usize).is_some_and(|c| (c.flags() & CSTAT_HAS_MCV) == 0);
         if !eq_guessed {
             min_sel = min_sel.min(single.sel);
         }
@@ -790,17 +668,14 @@ pub fn card_estimate_from<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q) 
             let sgr = s.sample(g);
             let w = f64::from(sgr.weight);
             let rows = f64::from(sgr.nrows) * w;
-            let mut pg = s
-                .part(sgr.part_idx as usize)
-                .map_or(1.0, |pe| part_fraction(q, pe));
+            let mut pg = s.part(sgr.part_idx as usize).map_or(1.0, |pe| part_fraction(q, pe));
 
             for i in 0..np {
                 if pg <= 0.0 {
                     break;
                 }
                 let pr = &preds[i];
-                let (p_i, has_zone, z) =
-                    eval_sample_pred(s, pr, pvs[i].as_slice(&scratch), sg[i].sel, g, sgr.nrows);
+                let (p_i, has_zone, z) = eval_sample_pred(s, pr, pvs[i].as_slice(&scratch), sg[i].sel, g, sgr.nrows);
                 pj[i] = p_i;
                 if p_i > 0.0
                     && matches!(pr.kind, CardPredKind::Eq | CardPredKind::In)
@@ -861,10 +736,8 @@ pub fn card_estimate_from<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q) 
         let single_hist_range = np == 1
             && preds[0].kind == CardPredKind::Range
             && fg >= 1.0 - 1e-9
-            && s.col(preds[0].col as usize)
-                .is_some_and(|c| (c.flags() & CSTAT_HAS_HIST) != 0);
-        if !sample_full || (np == 1 && (preds[0].kind != CardPredKind::Range || single_hist_range))
-        {
+            && s.col(preds[0].col as usize).is_some_and(|c| (c.flags() & CSTAT_HAS_HIST) != 0);
+        if !sample_full || (np == 1 && (preds[0].kind != CardPredKind::Range || single_hist_range)) {
             bounded = bounded.max(s_part * prod);
         }
         (bounded, fg)
@@ -910,8 +783,7 @@ pub fn card_estimate_from<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q) 
     if let Some(lc_idx) = q.lead_col()
         && let Some(lc) = s.col(lc_idx as usize)
     {
-        out.key_correlation =
-            clamp01(lc.zone_monotonicity().abs() * (1.0 - clamp01(lc.zone_overlap_ratio())));
+        out.key_correlation = clamp01(lc.zone_monotonicity().abs() * (1.0 - clamp01(lc.zone_overlap_ratio())));
     }
     out
 }
@@ -922,11 +794,7 @@ pub fn card_estimate<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q) -> Ca
 }
 
 /// Zero-allocation sampled granule survival writer (`sift_card_sample_kept`).
-pub fn card_sample_kept_into<S: CardStatsSource, Q: CardQuerySource>(
-    s: &S,
-    q: &Q,
-    out: &mut [bool],
-) {
+pub fn card_sample_kept_into<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q, out: &mut [bool]) {
     let n_sample = s.n_sample().min(out.len());
     if n_sample == 0 {
         return;
@@ -935,8 +803,7 @@ pub fn card_sample_kept_into<S: CardStatsSource, Q: CardQuerySource>(
     let mut scratch = [0u64; PRED_VALS_SCRATCH];
     let mut scratch_used = 0usize;
     let mut preds_buf = [CardPredRef::EMPTY; CARD_MAX_PREDS];
-    let mut pvs: [PredVals<'_>; CARD_MAX_PREDS] =
-        [const { PredVals::Borrowed(&[]) }; CARD_MAX_PREDS];
+    let mut pvs: [PredVals<'_>; CARD_MAX_PREDS] = [const { PredVals::Borrowed(&[]) }; CARD_MAX_PREDS];
     let mut sg = [Single::default(); CARD_MAX_PREDS];
     for i in 0..np {
         preds_buf[i] = q.pred(i);
@@ -945,21 +812,12 @@ pub fn card_sample_kept_into<S: CardStatsSource, Q: CardQuerySource>(
     }
     for (g, dst) in out.iter_mut().take(n_sample).enumerate() {
         let sgr = s.sample(g);
-        let mut pg = s
-            .part(sgr.part_idx as usize)
-            .map_or(1.0, |pe| part_fraction(q, pe));
+        let mut pg = s.part(sgr.part_idx as usize).map_or(1.0, |pe| part_fraction(q, pe));
         for i in 0..np {
             if pg <= 0.0 {
                 break;
             }
-            let (p_i, _, _) = eval_sample_pred(
-                s,
-                &preds_buf[i],
-                pvs[i].as_slice(&scratch),
-                sg[i].sel,
-                g,
-                sgr.nrows,
-            );
+            let (p_i, _, _) = eval_sample_pred(s, &preds_buf[i], pvs[i].as_slice(&scratch), sg[i].sel, g, sgr.nrows);
             if p_i <= 0.0 {
                 pg = 0.0;
             }

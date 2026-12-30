@@ -12,9 +12,7 @@ use crate::posting::tf::CTfPos;
 use crate::posting::tf::post_fmt11_bytes;
 use crate::posting::tf::stream_tf_after_l1;
 use crate::posting::tf::stream_tf_after_nib;
-use crate::posting::{
-    SIFT_BMW128_SHIFT, SIFT_GS_ALL_TF1, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SiftBmw128,
-};
+use crate::posting::{SIFT_BMW128_SHIFT, SIFT_GS_ALL_TF1, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SiftBmw128};
 use crate::varint::{get_u24, get_varint_n};
 
 fn decode_list_restart(raw: &[u8]) -> CListRestart {
@@ -29,16 +27,8 @@ fn decode_list_restart(raw: &[u8]) -> CListRestart {
 fn decode_tf_ckpt(raw: &[u8]) -> CTfCkpt {
     CTfCkpt {
         group_idx: u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]),
-        nib_rel: [
-            [raw[4], raw[5], raw[6]],
-            [raw[7], raw[8], raw[9]],
-            [raw[10], raw[11], raw[12]],
-        ],
-        esc_rel: [
-            [raw[13], raw[14], raw[15]],
-            [raw[16], raw[17], raw[18]],
-            [raw[19], raw[20], raw[21]],
-        ],
+        nib_rel: [[raw[4], raw[5], raw[6]], [raw[7], raw[8], raw[9]], [raw[10], raw[11], raw[12]]],
+        esc_rel: [[raw[13], raw[14], raw[15]], [raw[16], raw[17], raw[18]], [raw[19], raw[20], raw[21]]],
         reserved: u16::from_le_bytes([raw[22], raw[23]]),
     }
 }
@@ -91,34 +81,18 @@ impl PostStreamState {
         self.list_span_lo = rank_lo;
         self.list_span_hi = rank_hi;
         self.list_span_prev = prev;
-        Ok(ListSpanSlice {
-            len,
-            prev,
-            n: rank_hi - rank_lo,
-            rank_lo,
-            rank_hi,
-        })
+        Ok(ListSpanSlice { len, prev, n: rank_hi - rank_lo, rank_lo, rank_hi })
     }
 
-    pub fn list_seek_target_span<H: PostStreamHost>(
-        &self,
-        host: &mut H,
-        target: u32,
-    ) -> Result<u32, SiftError> {
-        let cur_sp = if self.list_span_idx > 0 {
-            self.list_span_idx - 1
-        } else {
-            0
-        };
+    pub fn list_seek_target_span<H: PostStreamHost>(&self, host: &mut H, target: u32) -> Result<u32, SiftError> {
+        let cur_sp = if self.list_span_idx > 0 { self.list_span_idx - 1 } else { 0 };
         let mut sp = cur_sp;
         if self.nlist_restart > 0 {
             let tkey = (u64::from(target) << SIFT_GROUP_SHIFT) << self.list_ob;
             let start = if self.list_span_idx > 0 { cur_sp } else { 0 };
-            let lo = sift_host::sort::try_partition_point_u64(
-                u64::from(start),
-                u64::from(self.nlist_restart),
-                |mid| Ok(self.read_list_restart(host, mid as u32)?.prev_key < tkey),
-            )? as u32;
+            let lo = sift_host::sort::try_partition_point_u64(u64::from(start), u64::from(self.nlist_restart), |mid| {
+                Ok(self.read_list_restart(host, mid as u32)?.prev_key < tkey)
+            })? as u32;
             if lo > sp {
                 sp = lo;
             }
@@ -155,11 +129,7 @@ impl PostStreamState {
         Ok(Some(self.load_list_spans(host, sp_lo, sp_hi)?))
     }
 
-    fn tf_ckpt_find_stream<H: PostStreamHost>(
-        &self,
-        host: &mut H,
-        gidx: u32,
-    ) -> Result<Option<CTfCkpt>, SiftError> {
+    fn tf_ckpt_find_stream<H: PostStreamHost>(&self, host: &mut H, gidx: u32) -> Result<Option<CTfCkpt>, SiftError> {
         let hi = self.ntf_ckpts;
         if hi == 0 {
             return Ok(None);
@@ -185,11 +155,7 @@ impl PostStreamState {
         Ok(found)
     }
 
-    pub fn group_all_tf1<H: PostStreamHost>(
-        &mut self,
-        host: &mut H,
-        gr_i: u32,
-    ) -> Result<bool, SiftError> {
+    pub fn group_all_tf1<H: PostStreamHost>(&mut self, host: &mut H, gr_i: u32) -> Result<bool, SiftError> {
         let slot = self.ensure_window(host, gr_i)?;
         let w = &self.win[slot];
         Ok((w.score[(gr_i - w.first) as usize].flags & SIFT_GS_ALL_TF1) != 0)
@@ -221,16 +187,8 @@ impl PostStreamState {
             let gs = w.score[i];
             start_nib = gs.nib_base;
             start_esc = gs.esc_base;
-            ne = if i + 1 < w.n as usize {
-                w.score[i + 1].nib_base
-            } else {
-                w.next_nib
-            };
-            ee = if i + 1 < w.n as usize {
-                u64::from(w.score[i + 1].esc_base)
-            } else {
-                u64::from(w.next_esc)
-            };
+            ne = if i + 1 < w.n as usize { w.score[i + 1].nib_base } else { w.next_nib };
+            ee = if i + 1 < w.n as usize { u64::from(w.score[i + 1].esc_base) } else { u64::from(w.next_esc) };
             if gr_i + 1 == self.ng {
                 ne = self.nnib;
                 ee = self.end - self.esc;
@@ -313,10 +271,7 @@ impl PostStreamState {
         host.on_stream_bytes(self.approx_mem_bytes());
         self.tf_buf[nib_start..nib_start + nbytes + SIFT_KERN_PAD].fill(0);
         if nbytes > 0 {
-            host.read_bytes(
-                self.nib + nib_read_off,
-                &mut self.tf_buf[nib_start..nib_start + nbytes],
-            )?;
+            host.read_bytes(self.nib + nib_read_off, &mut self.tf_buf[nib_start..nib_start + nbytes])?;
         }
         let Some((skip_esc, blk_ne, nib_off)) = stream_tf_after_nib(
             &self.tf_buf[nib_start..nib_start + nbytes],
@@ -337,11 +292,7 @@ impl PostStreamState {
                 &mut self.tf_buf[esc_start..esc_start + blk_ne_u],
             )?;
         }
-        let mut pos = CTfPos {
-            rank: (l1_from & 7) + skip_r,
-            nib: nib_off,
-            esc: 0,
-        };
+        let mut pos = CTfPos { rank: (l1_from & 7) + skip_r, nib: nib_off, esc: 0 };
         host.on_tf_decode(is_block, blk_cnt);
         let (l1_s, rest) = self.tf_buf.split_at(nib_start);
         let (nib_s, esc_s) = rest.split_at(nbytes + SIFT_KERN_PAD);
@@ -377,12 +328,7 @@ impl PostStreamState {
             let n = (bhi - i + 1).min(64) as usize;
             host.read_bytes(self.bmw + u64::from(i) * 4, &mut raw[..n * 4])?;
             for j in 0..n {
-                buf[j] = SiftBmw128::from_le_bytes([
-                    raw[j * 4],
-                    raw[j * 4 + 1],
-                    raw[j * 4 + 2],
-                    raw[j * 4 + 3],
-                ]);
+                buf[j] = SiftBmw128::from_le_bytes([raw[j * 4], raw[j * 4 + 1], raw[j * 4 + 2], raw[j * 4 + 3]]);
             }
             let s = host.bmw128_ub_scan(&buf[..n], k1_1mb, k1_b_inv, w_scale);
             if s > best {

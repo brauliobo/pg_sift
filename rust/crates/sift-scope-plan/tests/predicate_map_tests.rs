@@ -1,8 +1,8 @@
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{FLOAT8OID, INT4OID, INT8OID, TEXTOID, VARHDRSZ};
 use sift_scope_plan::predicate_map::{
-    NUM_ABOVE, NUM_AT, NUM_BELOW, NUM_INSIDE, NUM_NAN, filter_num_map, filter_op_of,
-    filter_pred_kind, numeric_typmod_scale,
+    NUM_ABOVE, NUM_AT, NUM_BELOW, NUM_INSIDE, NUM_NAN, filter_num_map, filter_op_of, filter_pred_kind,
+    numeric_typmod_scale,
 };
 use sift_scope_plan::window::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
 

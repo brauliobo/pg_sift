@@ -64,22 +64,11 @@ pub const fn def_kind(store: u8) -> i32 {
 
 /// Computes `SiftColHint` for a column leaf (`sift_f2_def_hint`).
 #[inline]
-pub const fn def_hint(
-    store: u8,
-    col_type: u8,
-    lanes: u8,
-    flags: u16,
-    has_kinds: bool,
-    is_present: bool,
-) -> u8 {
+pub const fn def_hint(store: u8, col_type: u8, lanes: u8, flags: u16, has_kinds: bool, is_present: bool) -> u8 {
     if store == COLS_INT && col_type == COLT_NUMERIC && lanes < 2 {
         CHINT_NUM64
     } else if store == COLS_INT && col_type == COLT_BOOL {
-        if has_kinds && is_present {
-            CHINT_DOC_PRESENT
-        } else {
-            CHINT_BOOL
-        }
+        if has_kinds && is_present { CHINT_DOC_PRESENT } else { CHINT_BOOL }
     } else if store == COLS_F4 {
         CHINT_F4
     } else if store == COLS_STR && col_type == COLT_UUID {
@@ -97,13 +86,7 @@ const fn is_bare_char(c: u8) -> bool {
 }
 
 /// Extracts `(offset_in_path, len)` of a top-level JSONB key (`sift_f2_def_top_key`).
-pub fn def_top_key(
-    parent: i16,
-    lane: u8,
-    flags: u16,
-    name: Option<&[u8]>,
-    path: &[u8],
-) -> Option<(usize, usize)> {
+pub fn def_top_key(parent: i16, lane: u8, flags: u16, name: Option<&[u8]>, path: &[u8]) -> Option<(usize, usize)> {
     if parent >= 0 || lane > 0 || path.is_empty() || (flags & COLD_DERIVED) != 0 {
         return None;
     }
@@ -114,11 +97,7 @@ pub fn def_top_key(
     }
     let key = &path[nl + 1..];
     let k = key.iter().take_while(|&&b| is_bare_char(b)).count();
-    if k > 0 && (k == key.len() || &key[k..] == b"[]") {
-        Some((nl + 1, k))
-    } else {
-        None
-    }
+    if k > 0 && (k == key.len() || &key[k..] == b"[]") { Some((nl + 1, k)) } else { None }
 }
 
 /// Checks whether a leaf is a map `#key` child (`sift_f2_def_map_key`).
@@ -178,24 +157,11 @@ pub fn select_time_leaves(key_cols: &[u16], cols: &[TimeLeafMetaC]) -> ([u16; 2]
             return;
         }
         let m = &cols[c];
-        if !is_time_leaf(
-            m.path_empty,
-            m.store,
-            m.lanes,
-            m.lane,
-            m.kind,
-            m.parent,
-            m.flags,
-            m.col_type,
-        ) {
+        if !is_time_leaf(m.path_empty, m.store, m.lanes, m.lane, m.kind, m.parent, m.flags, m.col_type) {
             return;
         }
         time_cols[n] = col1;
-        time_unit[n] = if m.col_type == COLT_DATE {
-            USECS_PER_DAY
-        } else {
-            1
-        };
+        time_unit[n] = if m.col_type == COLT_DATE { USECS_PER_DAY } else { 1 };
         n += 1;
     };
     for &kc in key_cols {
@@ -225,17 +191,13 @@ fn take_skip_ident(input: &str) -> Result<(String, &str), String> {
                     && first != ':'
                     && first != ','
                 {
-                    return Err(format!(
-                        "invalid list of column names: \"{rest}\" follows a quoted name"
-                    ));
+                    return Err(format!("invalid list of column names: \"{rest}\" follows a quoted name"));
                 }
                 return Ok((out, rest));
             }
             out.push(ch);
         }
-        return Err(format!(
-            "invalid list of column names: the quote that opens at \"{s}\" is not closed"
-        ));
+        return Err(format!("invalid list of column names: the quote that opens at \"{s}\" is not closed"));
     }
     let end = s.find([':', ',']).unwrap_or(s.len());
     let name = s[..end].trim_end_matches(|c: char| c.is_ascii_whitespace());
@@ -244,11 +206,7 @@ fn take_skip_ident(input: &str) -> Result<(String, &str), String> {
 
 /// Parses `skip_index` option string into per-leaf `SIFT_SKIP_DECL_*` flags
 /// (`sift_f2_skip_decl` in `src/col/f2/rel.c`). Returns `Ok(None)` when no flag matches.
-pub fn parse_skip_decl(
-    opt: &str,
-    col_names: &[Option<&str>],
-    eligible: &[bool],
-) -> Result<Option<Vec<u8>>, String> {
+pub fn parse_skip_decl(opt: &str, col_names: &[Option<&str>], eligible: &[bool]) -> Result<Option<Vec<u8>>, String> {
     if opt.is_empty() {
         return Ok(None);
     }
@@ -283,11 +241,7 @@ pub const fn cell_tag(isnull: bool, overflow: bool, tag: u8) -> u8 {
     if !isnull {
         tag
     } else if overflow {
-        if tag == COLTAG_UNKNOWN {
-            COLTAG_UNSURE
-        } else {
-            tag
-        }
+        if tag == COLTAG_UNKNOWN { COLTAG_UNSURE } else { tag }
     } else if tag == COLTAG_JNULL {
         COLTAG_JNULL
     } else {
@@ -328,9 +282,7 @@ pub fn scatter_copy<T: Copy>(rows: &[u16], vals: &[T], dst: &mut [T]) {
 pub fn collect_exc_rows(isnull: &[bool], tags: &[u8]) -> Vec<u32> {
     let n = isnull.len().min(tags.len());
     let out: Vec<_> = (0..n)
-        .filter_map(|r| {
-            (isnull[r] && (COLTAG_STRING..=COLTAG_ARRAY).contains(&tags[r])).then(|| r as u32)
-        })
+        .filter_map(|r| (isnull[r] && (COLTAG_STRING..=COLTAG_ARRAY).contains(&tags[r])).then(|| r as u32))
         .collect();
     out
 }
@@ -379,10 +331,7 @@ pub fn plan_granule_hdr_ranges_gdir(
 ) -> Result<Vec<ByteRange>, u32> {
     let mut out = Vec::with_capacity(gdir.len());
     for (g, gd) in gdir.iter().enumerate() {
-        if !has_sec
-            || gd.data_off.saturating_add(u64::from(hdrlen)) > sec_len
-            || hdrlen > gd.data_len
-        {
+        if !has_sec || gd.data_off.saturating_add(u64::from(hdrlen)) > sec_len || hdrlen > gd.data_len {
             return Err(g as u32);
         }
         out.push(ByteRange {

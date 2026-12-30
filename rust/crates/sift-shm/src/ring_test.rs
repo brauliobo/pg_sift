@@ -23,9 +23,7 @@ pub struct RingSiteTracker {
 
 impl RingSiteTracker {
     pub const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+        Self { entries: Vec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -58,12 +56,7 @@ impl RingSiteTracker {
         if self.entries.len() >= RING_SITES_MAX {
             return Err(RingSitesFull);
         }
-        self.entries.push(RingSiteEntry {
-            site: site.to_owned(),
-            takes: 1,
-            wraps: 0,
-            last: at,
-        });
+        self.entries.push(RingSiteEntry { site: site.to_owned(), takes: 1, wraps: 0, last: at });
         Ok(())
     }
 }
@@ -75,19 +68,12 @@ pub const fn ring_walk_params_valid(slots: u32, steps: u32) -> bool {
 
 /// Runs the two wraparound walks (around `2^31` and around `2^32`) over a power-of-two ring,
 /// recording each take under `"walk"` in `tracker`.
-pub fn ring_walk_verify(
-    slots: u32,
-    steps: u32,
-    tracker: &mut RingSiteTracker,
-) -> Result<bool, RingSitesFull> {
+pub fn ring_walk_verify(slots: u32, steps: u32, tracker: &mut RingSiteTracker) -> Result<bool, RingSitesFull> {
     if !ring_walk_params_valid(slots, steps) {
         return Ok(false);
     }
     let mask = slots - 1;
-    let starts = [
-        0x8000_0000u32.wrapping_sub(steps / 2),
-        0u32.wrapping_sub(steps / 2),
-    ];
+    let starts = [0x8000_0000u32.wrapping_sub(steps / 2), 0u32.wrapping_sub(steps / 2)];
     let mut ok = true;
     for from in starts {
         let mut cursor = from;

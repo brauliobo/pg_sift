@@ -19,10 +19,7 @@ fn tracking_checks_identity_and_preserves_unrelated_flags() {
                     ..Default::default()
                 };
                 let same_probe = flags & PROBED != 0 && witness == 1 && xid == 2;
-                assert_eq!(
-                    attempt.should_apply(&m),
-                    same_probe && flags & QUARANTINED == 0
-                );
+                assert_eq!(attempt.should_apply(&m), same_probe && flags & QUARANTINED == 0);
                 assert_eq!(probe.should_apply(&m), !same_probe || flags & HEARD != 0);
                 let other = flags & !(PROBED | HEARD);
                 probe.apply(&mut m);
@@ -57,17 +54,9 @@ fn confirmed_probe_and_copy_trigger() {
 
 #[test]
 fn failure_counters_saturate_and_keep_first_or_quarantined_message() {
-    let mut m = SiftColMetaPageData {
-        failures_total: u32::MAX - 2,
-        ..Default::default()
-    };
+    let mut m = SiftColMetaPageData { failures_total: u32::MAX - 2, ..Default::default() };
     for (ts, code, expected) in [(1, 5, 1), (2, 5, 1), (3, 6, 3)] {
-        MetaEdit::Failure {
-            errcode: code,
-            now_ts: ts,
-            msg: &[ts as u8; SIFT_COL_MAINT_ERR_LEN],
-        }
-        .apply(&mut m);
+        MetaEdit::Failure { errcode: code, now_ts: ts, msg: &[ts as u8; SIFT_COL_MAINT_ERR_LEN] }.apply(&mut m);
         assert_eq!(m.maint_errcode, code);
         assert_eq!(m.maint_errmsg, [expected; SIFT_COL_MAINT_ERR_LEN]);
         assert_eq!(m.maint_failed_at, ts);
@@ -76,12 +65,7 @@ fn failure_counters_saturate_and_keep_first_or_quarantined_message() {
     }
     m.state_flags = 1 << 6;
     m.failures_consec = u32::MAX - 1;
-    MetaEdit::Failure {
-        errcode: 7,
-        now_ts: 4,
-        msg: &[4; SIFT_COL_MAINT_ERR_LEN],
-    }
-    .apply(&mut m);
+    MetaEdit::Failure { errcode: 7, now_ts: 4, msg: &[4; SIFT_COL_MAINT_ERR_LEN] }.apply(&mut m);
     assert_eq!(m.maint_errcode, 6);
     assert_eq!(m.maint_errmsg, [3; SIFT_COL_MAINT_ERR_LEN]);
     assert_eq!(m.maint_failed_at, 4);

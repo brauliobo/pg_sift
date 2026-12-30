@@ -1,13 +1,13 @@
 use super::{
-    SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS,
-    SIFT_NSECTIONS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
+    SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS, SIFT_NSECTIONS,
+    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
 };
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CSiftSectionRef;
 pub use sift_bm25::seg_abi_types::{
-    CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef,
-    CSiftLive2HeaderData, CSiftLive2RegionRef,
+    CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftLive2HeaderData,
+    CSiftLive2RegionRef,
 };
 use sift_pg_core::bm25::simd::SiftGrp;
 #[cfg(feature = "host-embed")]
@@ -250,17 +250,8 @@ sift_pg_base::from_zeros!(CDocCache);
 pub struct CSiftSegSink {
     pub docs: Option<unsafe extern "C" fn(*mut c_void, *const u64, *const u16, *const u16, c_int)>,
     pub term: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
-    pub postings: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const u64,
-            *const u8,
-            *const u16,
-            *const u8,
-            *const u32,
-            c_int,
-        ),
-    >,
+    pub postings:
+        Option<unsafe extern "C" fn(*mut c_void, *const u64, *const u8, *const u16, *const u8, *const u32, c_int)>,
     pub field_posting_dl: bool,
 }
 sift_pg_base::from_zeros!(CSiftSegSink);

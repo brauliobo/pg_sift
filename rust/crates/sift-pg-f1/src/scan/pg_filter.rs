@@ -1,7 +1,6 @@
 use crate::abi::ws::SiftColSelC;
 use crate::col::pg_prim::{
-    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_shared_blks_read,
-    sift_cpg_strinfo_init,
+    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_shared_blks_read, sift_cpg_strinfo_init,
 };
 use crate::common::host_out;
 use crate::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
@@ -16,16 +15,14 @@ use crate::host::{sift_rs_cc_drop, sift_rs_cc_get, sift_rs_cc_open};
 use crate::scan::source::ops::sift_col_sel_count;
 use crate::scan::unit::seg::sift_rs_unit_chunk_sel;
 use crate::scan::{
-    COL_TEST_RANGE, ColCursorC, ColMemC, ColUnitC, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX,
-    SIFT_COL_CMP_SUFFIX, SIFT_COLENC_CC, bit_test,
+    COL_TEST_RANGE, ColCursorC, ColMemC, ColUnitC, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
+    SIFT_COLENC_CC, bit_test,
 };
 use crate::seg::core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
 use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_bytes_read};
 use crate::seg::unitbuf::sift_cseg_unit_release;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
-use crate::shred::{
-    SiftLikeNeedle, SiftLikeShape, sift_like_dict, sift_like_needle_borrow, sift_like_shape_holds,
-};
+use crate::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_dict, sift_like_needle_borrow, sift_like_shape_holds};
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::sift_crun_entries;
@@ -58,23 +55,15 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
             let nw = chr.n.div_ceil(64) as usize;
             let cur = sift_cpg_mcxt_current();
             let mut off = ptr::null_mut();
-            let bytes: *mut c_char = host_out(ptr::null_mut(), |output, err| {
-                sift_rs_cchunk_strs(ch, cur, &mut off, output, err)
-            })?;
+            let bytes: *mut c_char =
+                host_out(ptr::null_mut(), |output, err| sift_rs_cchunk_strs(ch, cur, &mut off, output, err))?;
             let mut nd: SiftLikeNeedle = FromZeros::new_zeroed();
             sift_like_needle_borrow(&raw mut nd, cr.v as *const u8, cr.len, false);
             let nd = nd;
             let bits_sl = opt_slice_mut(bits, nw);
             if op == SIFT_COL_CMP_CONTAINS as i32 {
                 let mut matched = vec![0u64; nw.max(1)];
-                sift_like_dict(
-                    &nd,
-                    chr.n,
-                    off,
-                    bytes.cast::<u8>(),
-                    matched.as_mut_ptr(),
-                    ptr::null_mut(),
-                );
+                sift_like_dict(&nd, chr.n, off, bytes.cast::<u8>(), matched.as_mut_ptr(), ptr::null_mut());
                 let nulls_sl = opt_slice(chr.nulls, nw);
                 let ovf_sl = opt_slice(chr.ovf, nw);
                 for (w, slot) in bits_sl.iter_mut().enumerate() {
@@ -106,12 +95,7 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                             true
                         } else {
                             let (o0, o1) = (off_sl[r as usize], off_sl[r as usize + 1]);
-                            let holds = sift_like_shape_holds(
-                                shape,
-                                &nd,
-                                bytes.cast::<u8>().add(o0 as usize),
-                                o1 - o0,
-                            );
+                            let holds = sift_like_shape_holds(shape, &nd, bytes.cast::<u8>().add(o0 as usize), o1 - o0);
                             holds == negate
                         };
                         if drop_row {
@@ -142,17 +126,11 @@ impl RunProbe<'_> {
         if !self.ents.is_null() {
             ord = 0;
             for b in 0..self.width {
-                let byte = unsafe {
-                    *self
-                        .ents
-                        .add((pos as usize) * (self.width as usize) + b as usize)
-                };
+                let byte = unsafe { *self.ents.add((pos as usize) * (self.width as usize) + b as usize) };
                 ord |= u32::from(byte) << (8 * b);
             }
             if ord >= self.c.n {
-                return Err(SiftError::corrupt_index(
-                    "The sorted run holds a row past the end of its unit.",
-                ));
+                return Err(SiftError::corrupt_index("The sorted run holds a row past the end of its unit."));
             }
         }
         let mut k = 0i64;
@@ -164,12 +142,10 @@ impl RunProbe<'_> {
         Ok(k)
     }
     fn bound(&self, lo: u32, key: i64, upper: bool) -> Result<u32, SiftError> {
-        Ok(
-            sift_host::sort::try_partition_point_usize(lo as usize, self.nvals as usize, |mid| {
-                let mk = self.key(mid as u32)?;
-                Ok(if upper { mk <= key } else { mk < key })
-            })? as u32,
-        )
+        Ok(sift_host::sort::try_partition_point_usize(lo as usize, self.nvals as usize, |mid| {
+            let mk = self.key(mid as u32)?;
+            Ok(if upper { mk <= key } else { mk < key })
+        })? as u32)
     }
 }
 pub(crate) unsafe fn filter_run_window_try(
@@ -200,8 +176,7 @@ pub(crate) unsafe fn filter_run_window_try(
         })?;
         if (z.flags & SIFT_COLZ_INLINE) == 0
             && z.max > z.min
-            && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0
-                > (z.max as f64) - (z.min as f64)
+            && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0 > (z.max as f64) - (z.min as f64)
         {
             return Ok(());
         }
@@ -209,14 +184,7 @@ pub(crate) unsafe fn filter_run_window_try(
             cur.run.col = col;
             cur.run.known = true;
             let found = sift_pg_base::guard::result_out(false, |output| {
-                sift_rs_cseg_run(
-                    cur.seg,
-                    col,
-                    cur.u,
-                    (&raw mut cur.run.r).cast(),
-                    &mut cur.run.at,
-                    output,
-                )
+                sift_rs_cseg_run(cur.seg, col, cur.u, (&raw mut cur.run.r).cast(), &mut cur.run.at, output)
             })?;
             cur.run.found = found;
         }
@@ -237,22 +205,9 @@ pub(crate) unsafe fn filter_run_window_try(
         };
         let mut cc = ptr::null_mut();
         if cr.enc == SIFT_COLENC_CC {
-            sift_pg_base::host_result!(sift_rs_cc_open(
-                cr.payload,
-                cr.paylen as usize,
-                false,
-                true,
-                cr.n,
-                &mut cc
-            ))?;
+            sift_pg_base::host_result!(sift_rs_cc_open(cr.payload, cr.paylen as usize, false, true, cr.n, &mut cc))?;
         }
-        let rp = RunProbe {
-            c: cr,
-            cc,
-            ents,
-            width: u32::from(rr.width),
-            nvals: rr.nvals,
-        };
+        let rp = RunProbe { c: cr, cc, ents, width: u32::from(rr.width), nvals: rr.nvals };
         let step = (|| -> Result<bool, SiftError> {
             let first = rp.bound(0, tr.lo, false)?;
             let probe_end = first + cr.n / 8;
@@ -270,9 +225,7 @@ pub(crate) unsafe fn filter_run_window_try(
                     buf.as_ptr().add((first as usize) * usize::from(rr.width))
                 };
                 if !sift_crun_entries(rr, src_p, first, last - first, ords.as_mut_ptr()) {
-                    return Err(SiftError::corrupt_index(
-                        "The sorted run entries are not rows of their unit.",
-                    ));
+                    return Err(SiftError::corrupt_index("The sorted run entries are not rows of their unit."));
                 }
                 let nw = (*sel).nwords as usize;
                 let mut mask = vec![0u64; nw.max(1)];
@@ -294,11 +247,7 @@ pub(crate) unsafe fn filter_run_window_try(
         Ok(())
     }
 }
-pub(crate) unsafe fn unit_group_pg_try(
-    cu: *mut ColUnitC,
-    group: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn unit_group_pg_try(cu: *mut ColUnitC, group: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let cur = &mut *cu;
@@ -313,18 +262,8 @@ pub(crate) unsafe fn unit_group_pg_try(
             let cap_counts = ((n as usize + 15) & !15) + 17;
             let cap_eoff = ((n as usize + 16) & !15) + 16;
             let (mut lead_raw, mut eoff_raw) = (ptr::null_mut(), ptr::null_mut());
-            sift_pg_base::host_result!(sift_cpg_palloc(
-                arena,
-                cap_counts * size_of::<u32>(),
-                true,
-                &mut lead_raw
-            ))?;
-            sift_pg_base::host_result!(sift_cpg_palloc(
-                arena,
-                cap_eoff * size_of::<u32>(),
-                true,
-                &mut eoff_raw
-            ))?;
+            sift_pg_base::host_result!(sift_cpg_palloc(arena, cap_counts * size_of::<u32>(), true, &mut lead_raw))?;
+            sift_pg_base::host_result!(sift_cpg_palloc(arena, cap_eoff * size_of::<u32>(), true, &mut eoff_raw))?;
             let lead = lead_raw.cast::<u32>();
             g.counts = lead.add(1);
             g.eoff = eoff_raw.cast::<u32>();
@@ -409,9 +348,7 @@ pub(crate) unsafe fn load_stored_pg_try(
             cur.seg = seg;
             cur.u = u;
             cur.sb = opt_slice(seg_ref.sbdir, seg_ref.nsb as usize)[u as usize].id;
-            let ok = host_out(false, |output, err| {
-                sift_rs_cseg_unit_view(seg, u, &mut cur.v, output, err)
-            })?;
+            let ok = host_out(false, |output, err| sift_rs_cseg_unit_view(seg, u, &mut cur.v, output, err))?;
             if !ok {
                 return Err(SiftError::corrupt_index(format!(
                     "Unit {u} of segment {} does not parse.",
@@ -434,9 +371,8 @@ pub(crate) unsafe fn load_stored_pg_try(
                     src.plan_want = p.cast();
                 }
                 let ul = src.units_loaded;
-                for (dst, &cu_val) in opt_slice_mut(src.plan_want, ncols)
-                    .iter_mut()
-                    .zip(opt_slice(src.chunk_units, ncols))
+                for (dst, &cu_val) in
+                    opt_slice_mut(src.plan_want, ncols).iter_mut().zip(opt_slice(src.chunk_units, ncols))
                 {
                     *dst = u8::from(cu_val == ul);
                 }
@@ -445,20 +381,15 @@ pub(crate) unsafe fn load_stored_pg_try(
                 src.plan_cold = planned > 0;
             }
             src.units_loaded += 1;
-            let ld = host_out(ptr::null_mut(), |output, err| {
-                sift_cpg_palloc(src.arena, ncols.max(1), true, output, err)
-            })?;
+            let ld =
+                host_out(ptr::null_mut(), |output, err| sift_cpg_palloc(src.arena, ncols.max(1), true, output, err))?;
             cur.loaded = ld.cast();
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-pub(crate) unsafe fn load_memory_pg_try(
-    cu: *mut ColUnitC,
-    m: *const ColMemC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn load_memory_pg_try(cu: *mut ColUnitC, m: *const ColMemC, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let (cur, mr) = (&mut *cu, &*m);
@@ -468,31 +399,14 @@ pub(crate) unsafe fn load_memory_pg_try(
             if im.is_null() {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(br.mcxt);
                 let enc_res = (|| -> Result<*mut SiftColImageC, SiftError> {
-                    let mut buf = StringInfoDataC {
-                        data: ptr::null_mut(),
-                        len: 0,
-                        maxlen: 0,
-                        cursor: 0,
-                    };
+                    let mut buf = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
                     sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))?;
                     let im_raw = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_palloc(
-                            ptr::null_mut(),
-                            size_of::<SiftColImageC>(),
-                            false,
-                            output,
-                            err,
-                        )
+                        sift_cpg_palloc(ptr::null_mut(), size_of::<SiftColImageC>(), false, output, err)
                     })?;
                     let ncols = (*br.schema).ncols.max(0) as usize;
                     let zones_raw = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_palloc(
-                            ptr::null_mut(),
-                            ncols.max(1) * size_of::<SiftCZoneC>(),
-                            false,
-                            output,
-                            err,
-                        )
+                        sift_cpg_palloc(ptr::null_mut(), ncols.max(1) * size_of::<SiftCZoneC>(), false, output, err)
                     })?;
                     #[cfg(feature = "testing")]
                     {
@@ -527,15 +441,8 @@ pub(crate) unsafe fn load_memory_pg_try(
             }
             let imr = &*im;
             cur.mzones = imr.zones;
-            if !sift_cunit_parse(
-                imr.buf.cast::<u8>().add(imr.off),
-                imr.len as u32,
-                br.schema,
-                &mut cur.v,
-            ) {
-                return Err(SiftError::invariant(
-                    "sift_col: an in-memory unit does not parse",
-                ));
+            if !sift_cunit_parse(imr.buf.cast::<u8>().add(imr.off), imr.len as u32, br.schema, &mut cur.v) {
+                return Err(SiftError::invariant("sift_col: an in-memory unit does not parse"));
             }
             cur.batch = b;
             cur.sb = br.sb;
@@ -549,13 +456,7 @@ pub(crate) unsafe fn load_memory_pg_try(
                 let nw = cur.v.nrows.div_ceil(64) as usize;
                 let alloc_nw = crate::abi::ws::col_nwords(cur.v.nrows as usize).max(1);
                 let live_raw = host_out(ptr::null_mut(), |output, err| {
-                    sift_cpg_palloc(
-                        ptr::null_mut(),
-                        alloc_nw * size_of::<u64>(),
-                        true,
-                        output,
-                        err,
-                    )
+                    sift_cpg_palloc(ptr::null_mut(), alloc_nw * size_of::<u64>(), true, output, err)
                 })?;
                 cur.live = live_raw.cast();
                 let dnw = (br.deadrows / 64) as usize;

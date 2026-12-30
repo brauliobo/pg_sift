@@ -2,20 +2,13 @@ use sift_granule::selection::Validity;
 
 #[test]
 fn ranks_follow_the_cursor_across_partial_words_and_backwards() {
-    let bits = [
-        0x95, 0, 0, 0, 0, 0, 0, 0x80, 0x81, 0, 0, 0, 0, 0, 0, 0x40, 0x05,
-    ];
+    let bits = [0x95, 0, 0, 0, 0, 0, 0, 0x80, 0x81, 0, 0, 0, 0, 0, 0, 0x40, 0x05];
     let mut word = 0;
     let mut rank = 0;
     let validity = Validity::Bitmap(&bits);
     for row in (0..=131).chain((0..=131).rev()) {
-        let expected = (0..row)
-            .filter(|&i| bits[i / 8] & (1 << (i % 8)) != 0)
-            .count();
-        assert_eq!(
-            validity.rank(&mut word, &mut rank, row as i32),
-            expected as i32
-        );
+        let expected = (0..row).filter(|&i| bits[i / 8] & (1 << (i % 8)) != 0).count();
+        assert_eq!(validity.rank(&mut word, &mut rank, row as i32), expected as i32);
     }
 }
 

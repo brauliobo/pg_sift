@@ -38,16 +38,9 @@ unsafe fn to_dict_src<'a>(src: *const CSiftDictSrc) -> Option<DictSrc<'a>> {
         }
         let offsets = crate::guard::opt_slice(s.off, n + 1);
         let total = offsets[n] as usize;
-        let bytes = if total == 0 || s.bytes.is_null() {
-            &[]
-        } else {
-            crate::guard::opt_slice(s.bytes.cast::<u8>(), total)
-        };
-        Some(DictSrc {
-            gen_id: s.gen_id,
-            offsets,
-            bytes,
-        })
+        let bytes =
+            if total == 0 || s.bytes.is_null() { &[] } else { crate::guard::opt_slice(s.bytes.cast::<u8>(), total) };
+        Some(DictSrc { gen_id: s.gen_id, offsets, bytes })
     }
 }
 pub fn sift_rs_dictseen_create(cap_bytes: u64) -> *mut SiftRsDictSeen {
@@ -98,23 +91,15 @@ pub unsafe fn sift_rs_dictseen_batch(
         st.reset_pending();
         let n_rows = n_raw as usize;
         let n_words = n_rows.div_ceil(64);
-        let (codes, take_s) = (
-            crate::guard::opt_slice(code, n_rows),
-            crate::guard::opt_slice(take, n_words),
-        );
-        let valid_s = if n_words == 0 || valid.is_null() {
-            None
-        } else {
-            Some(crate::guard::opt_slice(valid, n_words))
-        };
+        let (codes, take_s) = (crate::guard::opt_slice(code, n_rows), crate::guard::opt_slice(take, n_words));
+        let valid_s =
+            if n_words == 0 || valid.is_null() { None } else { Some(crate::guard::opt_slice(valid, n_words)) };
         let mut tmp_data = core::mem::take(&mut st.pending_data);
         let mut tmp_lens = core::mem::take(&mut st.pending_lens);
-        let ok = st
-            .inner
-            .add_batch(&dsrc, codes, take_s, valid_s, n_rows, |bytes| {
-                tmp_data.extend_from_slice(bytes);
-                tmp_lens.push(bytes.len() as u32);
-            });
+        let ok = st.inner.add_batch(&dsrc, codes, take_s, valid_s, n_rows, |bytes| {
+            tmp_data.extend_from_slice(bytes);
+            tmp_lens.push(bytes.len() as u32);
+        });
         st.pending_data = tmp_data;
         st.pending_lens = tmp_lens;
         ok
@@ -172,11 +157,7 @@ pub unsafe fn sift_rs_dictseen_drain(d: *mut SiftRsDictSeen) {
     st.pending_data = tmp_data;
     st.pending_lens = tmp_lens;
 }
-pub unsafe fn sift_rs_dictseen_next_emit(
-    d: *mut SiftRsDictSeen,
-    bytes_out: &mut *const u8,
-    len_out: &mut u32,
-) -> bool {
+pub unsafe fn sift_rs_dictseen_next_emit(d: *mut SiftRsDictSeen, bytes_out: &mut *const u8, len_out: &mut u32) -> bool {
     unsafe {
         let Some(st) = d.as_mut() else {
             return false;
@@ -189,11 +170,7 @@ pub unsafe fn sift_rs_dictseen_next_emit(
         let off = st.cursor_off;
         st.cursor_idx += 1;
         st.cursor_off = off + len as usize;
-        let ptr_val = if len == 0 {
-            ptr::null()
-        } else {
-            st.pending_data.as_ptr().add(off)
-        };
+        let ptr_val = if len == 0 { ptr::null() } else { st.pending_data.as_ptr().add(off) };
         *bytes_out = ptr_val;
         *len_out = len;
         true

@@ -1,17 +1,14 @@
-use crate::abi::pg_req::{
-    RootArgument, RootCache, RootDescriptor, RootFormat, RootOptions, RootPage, RootWriteBuffer,
-};
+use crate::abi::pg_req::{RootArgument, RootCache, RootDescriptor, RootFormat, RootOptions, RootPage, RootWriteBuffer};
 use crate::abi::ws::SK_SEARCHARRAY;
 use crate::conn::SIFT_TOMB_KEY_WITNESS;
 use crate::consts::BT_EQUAL as BTEQUAL_STRAT;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, NO_LOCK, cstr_of,
-    list_free, mcxt_create, mcxt_delete, mcxt_reset, opt_str, pg_error, pg_notice, rel_meta_info,
-    xid_is_current,
+    ACCESS_SHARE_LOCK, ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, NO_LOCK, cstr_of, list_free, mcxt_create,
+    mcxt_delete, mcxt_reset, opt_str, pg_error, pg_notice, rel_meta_info, xid_is_current,
 };
 use crate::root::rowkey::{
-    dead_share_begin_impl, dead_share_finish_impl, dead_share_get_impl, dead_share_push_impl,
-    dead_share_reset_impl, row_key_attno_impl, row_key_notnull_impl, row_key_unique_impl,
+    dead_share_begin_impl, dead_share_finish_impl, dead_share_get_impl, dead_share_push_impl, dead_share_reset_impl,
+    row_key_attno_impl, row_key_notnull_impl, row_key_unique_impl,
 };
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_create_impl, col_log_impl};
@@ -31,8 +28,7 @@ pub(crate) unsafe fn rk_check_column_rs(
     unsafe {
         let hmeta = rel_meta_info(heap)?;
         let imeta = rel_meta_info(index)?;
-        let r_an =
-            pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: name.cast_mut()).try_run()?;
+        let r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: name.cast_mut()).try_run()?;
         let att = r_an.i32s_2 as i16;
         let nm_s = sift_pg_base::guard::cstr_or_empty(name);
         let hnm_s = sift_pg_base::guard::cstr_or_empty(hmeta.name);
@@ -45,8 +41,7 @@ pub(crate) unsafe fn rk_check_column_rs(
                 None,
             );
         }
-        let covered = sift_pg_base::guard::opt_slice(imeta.indkey, imeta.nkeyatts.max(0) as usize)
-            .contains(&att);
+        let covered = sift_pg_base::guard::opt_slice(imeta.indkey, imeta.nkeyatts.max(0) as usize).contains(&att);
         if !covered {
             return pg_error(
                 ERRCODE_INVALID_PARAM,
@@ -61,9 +56,7 @@ pub(crate) unsafe fn rk_check_column_rs(
                     ERRCODE_INVALID_PARAM,
                     &format!("track_changes: column \"{nm_s}\" can be NULL"),
                     None,
-                    Some(
-                        "A row is found by its key: declare the column NOT NULL, or use its primary key.",
-                    ),
+                    Some("A row is found by its key: declare the column NOT NULL, or use its primary key."),
                 );
             }
             if row_key_unique_impl(heap, att)? == INVALID_OID {
@@ -77,9 +70,7 @@ pub(crate) unsafe fn rk_check_column_rs(
                         Some(
                             "Reads check the heap until the table has a UNIQUE or PRIMARY KEY constraint on the column alone, and a row written before that is not in the log, so the log stays incomplete after it.",
                         ),
-                        Some(&format!(
-                            "REINDEX INDEX {iref} gives it a baseline once the constraint exists."
-                        )),
+                        Some(&format!("REINDEX INDEX {iref} gives it a baseline once the constraint exists.")),
                     )?;
                 } else {
                     return pg_error(
@@ -98,10 +89,7 @@ pub(crate) unsafe fn rk_check_column_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn rk_add_point_tid_rs(
-    index: *mut sift_abi::HostRel,
-    rk: *const c_char,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn rk_add_point_tid_rs(index: *mut sift_abi::HostRel, rk: *const c_char) -> Result<(), SiftError> {
     unsafe {
         let tid = opt_str(index, 1);
         if crate::keycols::sift_col_list_has(tid, rk) {
@@ -164,14 +152,9 @@ unsafe fn other_tracker_rs(
             let other = r_po.p1;
             let ometa = rel_meta_info(other.cast());
             let same = match ometa {
-                Ok(om)
-                    if om.is_ready
-                        && om.is_col_index
-                        && super::rowkey::row_key_on_impl(other.cast()) =>
-                {
+                Ok(om) if om.is_ready && om.is_col_index && super::rowkey::row_key_on_impl(other.cast()) => {
                     let rk = opt_str(other.cast(), 0);
-                    let mut r_an =
-                        pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: rk.cast_mut());
+                    let mut r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: rk.cast_mut());
 
                     let _ = r_an.try_call();
 
@@ -203,18 +186,13 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
         let r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 4, p0: dk.index).try_run()?;
         let journal = r_fl.b2;
         let write = dk.tombstone || journal;
-        let uoid = if write {
-            row_key_unique_impl(dk.heap, hatt)?
-        } else {
-            INVALID_OID
-        };
+        let uoid = if write { row_key_unique_impl(dk.heap, hatt)? } else { INVALID_OID };
         if !(row_key_notnull_impl(dk.heap, hatt)?) || (write && uoid == INVALID_OID) {
             let log = col_log_impl(dk.index, true)?;
             if !log.is_null() {
                 let r_l = pg_leaf!(RootCache; i32s_0: 2, p0: log).try_run()?;
                 if r_l.u32s_4 != 0 {
-                    let _r_sc = pg_leaf!(RootCache; i32s_0: 3, p0: dk.index, p1: log, b1: true)
-                        .try_run()?;
+                    let _r_sc = pg_leaf!(RootCache; i32s_0: 3, p0: dk.index, p1: log, b1: true).try_run()?;
                 }
             }
             return Ok(());
@@ -231,23 +209,19 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                 log = col_log_impl(dk.index, true)?;
             }
             if journal {
-                let r_oa =
-                    pg_leaf!(RootDescriptor; i32s_0: i32::from(oatt), p0: dk.old_rel).try_run()?;
+                let r_oa = pg_leaf!(RootDescriptor; i32s_0: i32::from(oatt), p0: dk.old_rel).try_run()?;
                 let typid = r_oa.u32s_0;
                 let r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: dk.old_rel, b0: true).try_run()?;
                 let old_slot = r_sl.p1;
                 let mut recs = Vec::<SiftTombC>::with_capacity(DEAD_KEYS_CHUNK);
                 let jres = (|| -> Result<(), SiftError> {
-                    let _r_rs =
-                        pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true).try_run()?;
+                    let _r_rs = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true).try_run()?;
                     loop {
-                        let r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot)
-                            .try_run()?;
+                        let r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot).try_run()?;
                         if !r_gt.b0 {
                             break;
                         }
-                        let mut r_ga =
-                            pg_leaf!(RootPage; i32s_0: 10, p0: old_slot, i32s_2: i32::from(oatt));
+                        let mut r_ga = pg_leaf!(RootPage; i32s_0: 10, p0: old_slot, i32s_2: i32::from(oatt));
                         r_ga.try_call()?;
                         if !r_ga.b0 {
                             let mut rec = SiftTombC::default();
@@ -277,24 +251,14 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
 
                 jres?;
             }
-            let r_db =
-                pg_leaf!(RootCache; i32s_0: 8, i32s_2: 4, p0: dk.index, p1: log, p2: dk.old_rel)
-                    .try_run()?;
+            let r_db = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 4, p0: dk.index, p1: log, p2: dk.old_rel).try_run()?;
             dead = r_db.p3;
         }
         let hmeta = rel_meta_info(dk.heap)?;
         if !dead.is_null() {
             let mut shared_keys = ptr::null();
             let mut nshared = 0;
-            if dead_share_get_impl(
-                hmeta.oid,
-                uoid,
-                dk.old_rows,
-                dk.cid,
-                dk.sub,
-                &mut shared_keys,
-                &mut nshared,
-            ) {
+            if dead_share_get_impl(hmeta.oid, uoid, dk.old_rows, dk.cid, dk.sub, &mut shared_keys, &mut nshared) {
                 let sl = crate::guard::opt_slice(shared_keys, nshared.max(0) as usize);
                 for &kk in sl {
                     add_dead_key(log, dead, kk)?;
@@ -331,8 +295,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
             let _r_rs = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true).try_run()?;
             let mut more = true;
             let seen_typid = if dead.is_null() {
-                let r_ha =
-                    pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: dk.heap).try_run()?;
+                let r_ha = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: dk.heap).try_run()?;
                 r_ha.u32s_0
             } else {
                 INVALID_OID
@@ -344,8 +307,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                     if nkeys >= DEAD_KEYS_CHUNK {
                         break;
                     }
-                    let r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot)
-                        .try_run()?;
+                    let r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot).try_run()?;
                     more = r_gt.b0;
                     if !more {
                         break;
@@ -355,8 +317,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                         pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, i32s_3: i32::from(oatt), p0: dead, p1: old_slot, b1: true).try_run()?
                     ;
                     }
-                    let mut r_ga =
-                        pg_leaf!(RootPage; i32s_0: 10, p0: old_slot, i32s_2: i32::from(oatt));
+                    let mut r_ga = pg_leaf!(RootPage; i32s_0: 10, p0: old_slot, i32s_2: i32::from(oatt));
                     r_ga.try_call()?;
                     if r_ga.b0 {
                         continue;
@@ -368,16 +329,13 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                     nkeys += 1;
                 }
                 if nkeys > 0 {
-                    let r_ma = pg_leaf!(RootPage; i32s_0: 10, p0: arr_st, p1: chunk_cxt, b1: true)
-                        .try_run()?;
+                    let r_ma = pg_leaf!(RootPage; i32s_0: 10, p0: arr_st, p1: chunk_cxt, b1: true).try_run()?;
                     let _r_sc =
                     pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: SK_SEARCHARRAY as i32, i32s_3: 1, u32s_0: intype, u32s_1: coll0, u32s_2: eq, u64s_0: r_ma.u64s_0).try_run()?
                 ;
                     if dead.is_null() {
                         loop {
-                            let r_ns =
-                                pg_leaf!(RootPage; i32s_0: 1, p0: scan, p1: seen_slot, b3: true)
-                                    .try_run()?;
+                            let r_ns = pg_leaf!(RootPage; i32s_0: 1, p0: scan, p1: seen_slot, b3: true).try_run()?;
                             if !r_ns.b0 {
                                 break;
                             }
@@ -385,8 +343,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                             r_hd.try_call()?;
                             if r_hd.b0 && r_hd.u32s_3 == dk.cid && xid_is_current(r_hd.u32s_2) {
                                 let r_ga =
-                                pg_leaf!(RootPage; i32s_0: 10, p0: seen_slot, i32s_2: i32::from(hatt)).try_run()?
-                            ;
+                                    pg_leaf!(RootPage; i32s_0: 10, p0: seen_slot, i32s_2: i32::from(hatt)).try_run()?;
                                 let mut rec = SiftTombC::default();
                                 let r_cr2 =
                                 pg_leaf!(RootPage; i32s_0: 1, p0: dk.index, p1: (&raw mut rec), u32s_0: seen_typid, u32s_1: u32::from(SIFT_TOMB_KEY_WITNESS), u64s_0: r_ga.u64s_0).try_run()?
@@ -450,8 +407,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
 unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(), SiftError> {
     unsafe {
         if !own_tomb_entry(log, kk) {
-            let _r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead, u64s_0: kk, b0: true)
-                .try_run()?;
+            let _r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead, u64s_0: kk, b0: true).try_run()?;
         }
         Ok(())
     }
@@ -461,10 +417,8 @@ pub(super) fn open_unique_index(uoid: u32) -> Result<(*mut c_void, u32, u32, u32
     let umeta = unsafe { rel_meta_info(uidx.cast())? };
     let intype = umeta.opcintype0;
     let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };
-    let r_opc = unsafe {
-        pg_leaf!(RootFormat; i32s_0: 13, u32s_0: opf0, u32s_2: intype, i32s_2: BTEQUAL_STRAT)
-            .try_run()?
-    };
+    let r_opc =
+        unsafe { pg_leaf!(RootFormat; i32s_0: 13, u32s_0: opf0, u32s_2: intype, i32s_2: BTEQUAL_STRAT).try_run()? };
     let eq = r_opc.u32s_1;
     Ok((uidx.cast(), intype, coll0, eq))
 }
@@ -473,8 +427,6 @@ pub(super) unsafe fn begin_unique_scan(
     uidx: *mut c_void,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let r_bs = unsafe {
-        pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: uidx, p2: snap, i32s_2: 1).try_run()?
-    };
+    let r_bs = unsafe { pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: uidx, p2: snap, i32s_2: 1).try_run()? };
     Ok((r_bs.p3.cast(), r_bs.p4.cast()))
 }

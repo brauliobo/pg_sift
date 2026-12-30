@@ -1,14 +1,12 @@
 use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_log};
 use crate::hooks::{
-    osa_mode_canonical_f8, osa_mode_count_run, osa_mode_countable, osa_mode_drop_inner,
-    osa_mode_finish_run, osa_mode_new_inner, osa_mode_spill_run, osa_ship_drop_inner,
-    osa_ship_new_inner, osa_ship_note_pair_inner, osa_ship_pos_get_inner, osa_ship_pos_set_inner,
-    osa_ship_take_hdr_inner, sift_cache_cx_bytes,
+    osa_mode_canonical_f8, osa_mode_count_run, osa_mode_countable, osa_mode_drop_inner, osa_mode_finish_run,
+    osa_mode_new_inner, osa_mode_spill_run, osa_ship_drop_inner, osa_ship_new_inner, osa_ship_note_pair_inner,
+    osa_ship_pos_get_inner, osa_ship_pos_set_inner, osa_ship_take_hdr_inner, sift_cache_cx_bytes,
 };
 use crate::plan::node::ca;
 use crate::plan::node::{
-    FLOAT8OID, OwnedSlot, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out,
-    rs_void,
+    FLOAT8OID, OwnedSlot, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out, rs_void,
 };
 use crate::plan::spill::ht::buffile_tell;
 use core::ffi::{c_char, c_int, c_void};
@@ -19,8 +17,7 @@ use sift_pg_agg_abi::acc::{CAggAcc, CSiftHugeBytes};
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::crt::osa_order::{
-    OSA_MODE_CMP, OSA_MODE_COPY, OSA_MODE_EQ, OSA_MODE_HASH, OSA_MODE_INTR, OSA_MODE_KEEP,
-    OSA_MODE_MEM, OSA_MODE_SPILL,
+    OSA_MODE_CMP, OSA_MODE_COPY, OSA_MODE_EQ, OSA_MODE_HASH, OSA_MODE_INTR, OSA_MODE_KEEP, OSA_MODE_MEM, OSA_MODE_SPILL,
 };
 const F_MODE: u32 = 3984;
 const OSA_RECORD_BYTES: usize = 64 * 1024;
@@ -131,22 +128,14 @@ pub unsafe fn agg_mode_new(
     if !osa_mode_countable(typid, collid, dc.flag2, sortop, tc.oid2, tc.oid3) {
         return Ok(ptr::null_mut());
     }
-    let m =
-        pg_alloc_cx(cx, size_of::<RsAggMode>(), align_of::<RsAggMode>(), true)?.cast::<RsAggMode>();
+    let m = pg_alloc_cx(cx, size_of::<RsAggMode>(), align_of::<RsAggMode>(), true)?.cast::<RsAggMode>();
     let mcx = pg_mcxt_create(0, cx, c"sift agg mode")?;
     let ss = ca::sort_support(cx.cast(), collid, sortop)?;
     let tbl = osa_mode_new_inner(mem_kb);
     let own = own_in_cx(mcx, tbl.cast(), drop_osa_mode_cb)?;
     unsafe {
-        *m = RsAggMode {
-            cx: mcx,
-            typid,
-            typlen: tc.index0 as i16,
-            typbyval: tc.flag2,
-            order: ss,
-            tbl: tbl.cast(),
-            own,
-        };
+        *m =
+            RsAggMode { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss, tbl: tbl.cast(), own };
     }
     Ok(m)
 }
@@ -163,12 +152,7 @@ pub fn mode_free_res(m: *mut RsAggMode) {
     }
 }
 fn mode_context(ga: *mut sift_abi::PgNode) -> Result<ModeCbCtx<'static>, SiftError> {
-    Ok(ModeCbCtx {
-        m: ga_mode_info(ga.cast())?.arg1.cast(),
-        agen: ptr::null_mut(),
-        ga,
-        accs: &[],
-    })
+    Ok(ModeCbCtx { m: ga_mode_info(ga.cast())?.arg1.cast(), agen: ptr::null_mut(), ga, accs: &[] })
 }
 fn mode_spill_res(ga: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {
@@ -181,25 +165,12 @@ fn mode_spill_res(ga: *mut sift_abi::PgNode) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn mode_take_count_res(
-    ga: *mut sift_abi::PgNode,
-    sid: u32,
-    value: usize,
-    count: i64,
-) -> Result<bool, SiftError> {
+pub fn mode_take_count_res(ga: *mut sift_abi::PgNode, sid: u32, value: usize, count: i64) -> Result<bool, SiftError> {
     unsafe {
         let mut ctx = mode_context(ga)?;
         let m = ctx.m;
         let (tbl, mut kept) = ((&*m).tbl, false);
-        (osa_mode_count_run(
-            tbl.cast(),
-            (&raw mut ctx).cast(),
-            mode_cb,
-            sid,
-            value as u64,
-            count,
-            &mut kept,
-        ))?;
+        (osa_mode_count_run(tbl.cast(), (&raw mut ctx).cast(), mode_cb, sid, value as u64, count, &mut kept))?;
         if kept {
             return Ok(true);
         }
@@ -218,12 +189,7 @@ pub unsafe fn agg_mode_finish(
     unsafe {
         let info = ga_mode_info(ga)?;
         let m = info.arg1.cast::<RsAggMode>();
-        let mut ctx = ModeCbCtx {
-            m,
-            agen: agen.cast(),
-            ga: ga.cast(),
-            accs: opt_slice(accs, nsid as usize),
-        };
+        let mut ctx = ModeCbCtx { m, agen: agen.cast(), ga: ga.cast(), accs: opt_slice(accs, nsid as usize) };
         let tbl = (&*m).tbl;
         osa_mode_finish_run(tbl.cast(), (&raw mut ctx).cast(), mode_cb, nsid)
     }
@@ -238,24 +204,9 @@ struct RsOsaHeld {
     own: *mut OwnedSlot,
 }
 pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const sift_abi::handles::Aggref) -> bool {
-    rs_out(|| {
-        Ok(ca::eval(
-            false,
-            a as *mut sift_abi::PgNode,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            4,
-        )?
-        .0)
-    })
+    rs_out(|| Ok(ca::eval(false, a as *mut sift_abi::PgNode, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 4)?.0))
 }
-pub unsafe extern "C" fn sift_ca_osa_hold_pair(
-    arg: *mut c_void,
-    sid: u32,
-    value: usize,
-    count: i64,
-) {
+pub unsafe extern "C" fn sift_ca_osa_hold_pair(arg: *mut c_void, sid: u32, value: usize, count: i64) {
     unsafe {
         rs_void(|| {
             let h = &mut *arg.cast::<RsOsaHeld>();
@@ -267,13 +218,7 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
                 buffile_tell(h.pairs, &mut f, &mut o);
                 osa_ship_pos_set_inner(h.rs.cast(), sid, f, o, 0, false);
             }
-            let (buf_p, _, len) = ca::serialize(
-                h.typbyval,
-                ptr::null_mut(),
-                i32::from(h.typlen),
-                value as u64,
-                2,
-            )?;
+            let (buf_p, _, len) = ca::serialize(h.typbyval, ptr::null_mut(), i32::from(h.typlen), value as u64, 2)?;
             let buf = buf_p.cast::<u8>();
             let write_res: Result<(), SiftError> = (|| {
                 sift_pg_base::c::buffile_write(h.pairs, (&raw const count).cast::<u8>(), 8)?;
@@ -285,10 +230,7 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
         });
     }
 }
-pub unsafe extern "C" fn agg_osa_hold(
-    agen: *mut sift_abi::handles::AggGen,
-    ga: *mut sift_abi::handles::AggGenAgg,
-) {
+pub unsafe extern "C" fn agg_osa_hold(agen: *mut sift_abi::handles::AggGen, ga: *mut sift_abi::handles::AggGenAgg) {
     unsafe {
         rs_void(|| {
             let info = ga_mode_info(ga.cast())?;
@@ -300,22 +242,14 @@ pub unsafe extern "C" fn agg_osa_hold(
             let cx = pg_mcxt_create(0, ginfo.arg1.cast(), c"sift agg ordered-set inputs held")?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res: Result<(), SiftError> = (|| {
-                let h = pg_alloc_cx(cx, size_of::<RsOsaHeld>(), align_of::<RsOsaHeld>(), true)?
-                    .cast::<RsOsaHeld>();
+                let h = pg_alloc_cx(cx, size_of::<RsOsaHeld>(), align_of::<RsOsaHeld>(), true)?.cast::<RsOsaHeld>();
                 let pairs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_host_buffile_create_temp(false, output, eb)
                 })?;
                 let rs = osa_ship_new_inner(nsid);
                 let own = own_in_cx(cx, rs.cast(), drop_osa_ship_cb)?;
                 let tc = ca::type_info(info.oid2, ptr::null_mut(), ptr::null_mut())?;
-                *h = RsOsaHeld {
-                    cx,
-                    pairs,
-                    typlen: tc.index0 as i16,
-                    typbyval: tc.flag2,
-                    rs: rs.cast(),
-                    own,
-                };
+                *h = RsOsaHeld { cx, pairs, typlen: tc.index0 as i16, typbyval: tc.flag2, rs: rs.cast(), own };
                 crate::plan::node::snapshot::hold_pairs(ga.cast(), h.cast())?;
                 if !info.arg1.is_null() {
                     mode_spill_res(ga.cast())?;
@@ -354,10 +288,7 @@ pub unsafe fn agg_osa_put(
                 sift_pg_base::c::buffile_read_exact(h.pairs, (&raw mut count).cast::<u8>(), 8)?;
                 sift_pg_base::c::buffile_read_exact(h.pairs, (&raw mut len).cast::<u8>(), 4)?;
             }
-            for (ptr_v, sz) in [
-                ((&raw const count).cast::<u8>(), 8u32),
-                ((&raw const len).cast(), 4u32),
-            ] {
+            for (ptr_v, sz) in [((&raw const count).cast::<u8>(), 8u32), ((&raw const len).cast(), 4u32)] {
                 crate::plan::node::hbytes_put(buf.cast(), ptr_v.cast(), sz)?;
             }
             let room = crate::plan::node::direct::hbytes_room_raw(buf.cast(), u64::from(len))?;
@@ -394,12 +325,7 @@ pub unsafe fn agg_osa_take(
         let (tmp_ec, tmp_ptm) = (ginfo.arg2, ginfo.arg3);
         let mut v1 = (&*dst).v1 as u64;
         let (mut nsid, mut sid) = (info.oid5, 0u32);
-        let npairs = osa_ship_take_hdr_inner(
-            opt_slice(tail.cast::<u8>(), 4),
-            &mut v1,
-            &mut nsid,
-            &mut sid,
-        );
+        let npairs = osa_ship_take_hdr_inner(opt_slice(tail.cast::<u8>(), 4), &mut v1, &mut nsid, &mut sid);
         (&mut *dst).v1 = v1 as i64;
         ca::gen_info(false, 4, ga.cast(), ptr::null_mut(), nsid)?;
         tail = tail.add(4);
@@ -409,21 +335,13 @@ pub unsafe fn agg_osa_take(
             let step: Result<(), SiftError> = (|| {
                 let (mut count, mut len) = (0i64, 0u32);
                 sift_pg_base::guard::copy_opt(tail.cast::<u8>(), (&raw mut count).cast::<u8>(), 8);
-                sift_pg_base::guard::copy_opt(
-                    tail.cast::<u8>().add(8),
-                    (&raw mut len).cast::<u8>(),
-                    4,
-                );
-                let (_, val_u64, _) =
-                    ca::serialize(false, tail.add(12) as *mut sift_abi::PgNode, 0, 0, 1)?;
+                sift_pg_base::guard::copy_opt(tail.cast::<u8>().add(8), (&raw mut len).cast::<u8>(), 4);
+                let (_, val_u64, _) = ca::serialize(false, tail.add(12) as *mut sift_abi::PgNode, 0, 0, 1)?;
                 let value = val_u64 as usize;
                 (&mut *dst).aux += count;
                 let cur_mode = ga_mode_info(ga)?.arg1;
-                let taken = if !cur_mode.is_null() {
-                    mode_take_count_res(ga.cast(), sid, value, count)?
-                } else {
-                    false
-                };
+                let taken =
+                    if !cur_mode.is_null() { mode_take_count_res(ga.cast(), sid, value, count)? } else { false };
                 if !taken {
                     ca::weighted(false, count, ga.cast(), value as u64, sid)?;
                 }

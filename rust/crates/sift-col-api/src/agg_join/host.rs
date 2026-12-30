@@ -285,34 +285,22 @@ impl AggJoinOp {
 /// Mode helper predicates mirroring `src/agg/engine.h`.
 #[inline]
 pub const fn star_period(mode: u32) -> bool {
-    matches!(
-        mode,
-        JM_RANGE_SMALL | JM_RANGE_SEMI | JM_RANGE_ANTI | JM_RANGE_RIGHT | JM_RANGE_LEFT
-    )
+    matches!(mode, JM_RANGE_SMALL | JM_RANGE_SEMI | JM_RANGE_ANTI | JM_RANGE_RIGHT | JM_RANGE_LEFT)
 }
 
 #[inline]
 pub const fn star_filters(mode: u32) -> bool {
-    matches!(
-        mode,
-        JM_SEMI_EQUI | JM_ANTI_EQUI | JM_RANGE_SEMI | JM_RANGE_ANTI
-    )
+    matches!(mode, JM_SEMI_EQUI | JM_ANTI_EQUI | JM_RANGE_SEMI | JM_RANGE_ANTI)
 }
 
 #[inline]
 pub const fn star_preserves_dim(mode: u32) -> bool {
-    matches!(
-        mode,
-        JM_RIGHT_EQUI | JM_FULL_EQUI | JM_RANGE_RIGHT | JM_RIGHT_ANTI
-    )
+    matches!(mode, JM_RIGHT_EQUI | JM_FULL_EQUI | JM_RANGE_RIGHT | JM_RIGHT_ANTI)
 }
 
 #[inline]
 pub const fn star_emptied_by_dim(mode: u32) -> bool {
-    matches!(
-        mode,
-        JM_INNER_EQUI | JM_SEMI_EQUI | JM_RANGE_SMALL | JM_RANGE_SEMI
-    )
+    matches!(mode, JM_INNER_EQUI | JM_SEMI_EQUI | JM_RANGE_SMALL | JM_RANGE_SEMI)
 }
 
 #[inline]
@@ -544,12 +532,7 @@ pub trait JoinHost {
 
     fn shape_dim_key(&self, sh: u64, d: usize, k: usize) -> Result<ShapeDimKey, Self::Error> {
         let r = self.pg(AggJoinOp::ShapeDimKey as u32, sh, d as u64, k as i32)?;
-        let r2 = self.pg(
-            AggJoinOp::ShapeDimKey as u32,
-            sh,
-            (d as u64) | (1u64 << 32),
-            k as i32,
-        )?;
+        let r2 = self.pg(AggJoinOp::ShapeDimKey as u32, sh, (d as u64) | (1u64 << 32), k as i32)?;
         Ok(ShapeDimKey {
             probe: r[0],
             key_var: r[1],
@@ -573,14 +556,7 @@ pub trait JoinHost {
     }
 
     #[inline]
-    fn ext_u64(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        in_u64: &[u64],
-    ) -> Result<[u64; 4], Self::Error> {
+    fn ext_u64(&self, op: u32, a: u64, b: u64, c: i32, in_u64: &[u64]) -> Result<[u64; 4], Self::Error> {
         self.ext(op, a, b, c, in_u64, &[], &mut [])
     }
 
@@ -785,11 +761,7 @@ pub struct ShapeHdr {
 impl ShapeHdr {
     #[inline]
     pub(crate) const fn eff_nmain(&self) -> usize {
-        if self.semi || self.has_test_dims {
-            self.nmain
-        } else {
-            self.nd
-        }
+        if self.semi || self.has_test_dims { self.nmain } else { self.nd }
     }
 }
 

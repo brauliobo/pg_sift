@@ -36,11 +36,7 @@ pub fn window_rows(iv: &[i64], nv: &[bool], tv: &[u8], key_lo: i64, key_hi: i64)
 /// `nwin` windows have already been read.
 #[inline]
 pub const fn win_width(nwin: i32, gn: u16) -> i32 {
-    if nwin >= 0 && nwin < PROJ_WIN_DOUBLED {
-        PROJ_WIN_FIRST << (nwin as u32)
-    } else {
-        gn as i32
-    }
+    if nwin >= 0 && nwin < PROJ_WIN_DOUBLED { PROJ_WIN_FIRST << (nwin as u32) } else { gn as i32 }
 }
 
 /// Computes the next `[next_lo, next_hi)` progressive window bounds inside a granule.
@@ -76,12 +72,7 @@ pub(crate) fn proj_run_cmp(
 
 /// Restores min-heap property in `heap` starting at `start`, where each heap
 /// element is an index into parallel `keys` and `tids` arrays.
-pub fn proj_heap_sift_down(
-    heap: &mut [i32],
-    keys: &[[u8; SIFT_BOUND_BYTES]],
-    tids: &[u64],
-    mut i: usize,
-) {
+pub fn proj_heap_sift_down(heap: &mut [i32], keys: &[[u8; SIFT_BOUND_BYTES]], tids: &[u64], mut i: usize) {
     let n = heap.len();
     let is_better = |cand_idx: usize, cur_idx: usize| -> bool {
         let ci = cand_idx;
@@ -225,8 +216,7 @@ impl ProjSpans {
     }
 
     pub fn next_granule(&mut self) -> Option<u32> {
-        while (self.at as usize) < self.spans.len() && self.next >= self.spans[self.at as usize][1]
-        {
+        while (self.at as usize) < self.spans.len() && self.next >= self.spans[self.at as usize][1] {
             self.at += 1;
             if (self.at as usize) < self.spans.len() {
                 self.next = self.spans[self.at as usize][0];
@@ -242,11 +232,7 @@ impl ProjSpans {
 
     pub fn reverse(&mut self) {
         self.at = (self.spans.len() as isize) - 1;
-        self.next = if self.at >= 0 {
-            self.spans[self.at as usize][1]
-        } else {
-            0
-        };
+        self.next = if self.at >= 0 { self.spans[self.at as usize][1] } else { 0 };
     }
 
     pub fn prev_granule(&mut self) -> Option<u32> {
@@ -340,18 +326,8 @@ impl ProjCursorState {
     /// Decides whether the cursor needs a new granule and whether to load whole or windowed.
     pub fn next_granule_to_open(&mut self) -> Option<u32> {
         let windows = self.progressive && !self.keyed;
-        if !windows
-            || (if self.backward {
-                self.lo == 0
-            } else {
-                self.hi == self.gn
-            })
-        {
-            let g = if self.backward {
-                self.spans.prev_granule()
-            } else {
-                self.spans.next_granule()
-            };
+        if !windows || (if self.backward { self.lo == 0 } else { self.hi == self.gn }) {
+            let g = if self.backward { self.spans.prev_granule() } else { self.spans.next_granule() };
             return g;
         }
         None
@@ -360,12 +336,7 @@ impl ProjCursorState {
     #[inline]
     pub fn needs_new_granule(&self) -> bool {
         let windows = self.progressive && !self.keyed;
-        !windows
-            || (if self.backward {
-                self.lo == 0
-            } else {
-                self.hi == self.gn
-            })
+        !windows || (if self.backward { self.lo == 0 } else { self.hi == self.gn })
     }
 
     pub fn note_granule_opened(&mut self, g: u32, gn: u16) {
@@ -396,18 +367,10 @@ impl ProjCursorState {
     pub fn note_window_loaded(&mut self, lo: u16, hi: u16, use_point: bool, one_n: i32) {
         self.one_n = one_n;
         if use_point {
-            self.r = if self.backward {
-                (hi as i32) - (lo as i32) - 1
-            } else {
-                0
-            };
+            self.r = if self.backward { (hi as i32) - (lo as i32) - 1 } else { 0 };
             self.r0 = lo as i32;
         } else {
-            self.r = if self.backward {
-                (hi as i32) - 1
-            } else {
-                lo as i32
-            };
+            self.r = if self.backward { (hi as i32) - 1 } else { lo as i32 };
             self.r0 = 0;
         }
     }
@@ -423,11 +386,7 @@ pub struct ProjRunMergeHeap {
 
 impl ProjRunMergeHeap {
     pub fn with_runs(nruns: usize) -> Self {
-        Self {
-            keys: vec![[0u8; SIFT_BOUND_BYTES]; nruns],
-            tids: vec![0u64; nruns],
-            heap: Vec::with_capacity(nruns),
-        }
+        Self { keys: vec![[0u8; SIFT_BOUND_BYTES]; nruns], tids: vec![0u64; nruns], heap: Vec::with_capacity(nruns) }
     }
 
     pub fn push_initial(&mut self, run_idx: usize, key: [u8; SIFT_BOUND_BYTES], tid: u64) {
@@ -468,12 +427,7 @@ impl ProjRunMergeHeap {
 
 /// Checks whether a base part can be reused for a projection (`proj_reuse_part`).
 #[inline]
-pub const fn proj_part_reusable(
-    has_old: bool,
-    patched: bool,
-    dv_settled: bool,
-    sort_sparse: bool,
-) -> bool {
+pub const fn proj_part_reusable(has_old: bool, patched: bool, dv_settled: bool, sort_sparse: bool) -> bool {
     has_old && !patched && (!dv_settled || sort_sparse)
 }
 
@@ -500,6 +454,5 @@ pub const fn proj_merge_lineage_ok(
     if !whole_parts || nsources == 0 || out_nrows != desc_nrows {
         return false;
     }
-    !(delta_folded
-        && (proj_bloom == 0 || folded_att_bloom == 0 || (folded_att_bloom & proj_bloom) != 0))
+    !(delta_folded && (proj_bloom == 0 || folded_att_bloom == 0 || (folded_att_bloom & proj_bloom) != 0))
 }

@@ -3,17 +3,15 @@
 //! V3 partmap extraction (`f2b_pg_hooks3.c`, `f2b_pg_hooks10.c`, `f2b_pg_hooks12_ext.c`).
 
 use crate::chunk_wire::{
-    SIFT_SCOPE_CTREE_MAGIC, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_CTREE_VER,
-    SIFT_SCOPE_CTREE_VER_OPT_SPLIT, SIFT_SCOPE_CTREE_VER_V4, extent_slots_for_version,
+    SIFT_SCOPE_CTREE_MAGIC, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
+    SIFT_SCOPE_CTREE_VER_V4, extent_slots_for_version,
 };
 use crate::dims_slot_ent_exec::{
-    COLK_GROUP, COLK_SCALAR, COLS_INT, COLS_STR, COLT_BOOL, COLT_INT2, COLT_INT8, COLT_TEXT,
-    DimColMeta, dim_col_eligible, is_key_dim,
+    COLK_GROUP, COLK_SCALAR, COLS_INT, COLS_STR, COLT_BOOL, COLT_INT2, COLT_INT8, COLT_TEXT, DimColMeta,
+    dim_col_eligible, is_key_dim,
 };
 use crate::lineage_handoff::HandoffPartSlot;
-use crate::lineage_handoff_exec::{
-    V3_PDIR_BYTES, V3_RUN_BYTES, V3PartDirEntry, V3RootHeader, decode_v3_run,
-};
+use crate::lineage_handoff_exec::{V3_PDIR_BYTES, V3_RUN_BYTES, V3PartDirEntry, V3RootHeader, decode_v3_run};
 
 pub(crate) const SIFT_SCOPE_SECTIONS_CAP: usize = 32;
 
@@ -62,10 +60,7 @@ impl CtreeHdrWire {
             cold_stream_off: u64::from_le_bytes(b[24..32].try_into().ok()?),
             raw_total_len: u64::from_le_bytes(b[32..40].try_into().ok()?),
             chunks_off: u64::from_le_bytes(b[40..48].try_into().ok()?),
-            reserved: [
-                u64::from_le_bytes(b[48..56].try_into().ok()?),
-                u64::from_le_bytes(b[56..64].try_into().ok()?),
-            ],
+            reserved: [u64::from_le_bytes(b[48..56].try_into().ok()?), u64::from_le_bytes(b[56..64].try_into().ok()?)],
         })
     }
 
@@ -198,9 +193,7 @@ pub fn validate_ctree_hdr_prefix(
     let hdr = CtreeHdrWire::decode(first)?;
     let ver = hdr.version;
     if hdr.magic != SIFT_SCOPE_CTREE_MAGIC
-        || (ver != SIFT_SCOPE_CTREE_VER_OPT_SPLIT
-            && ver != SIFT_SCOPE_CTREE_VER
-            && ver != SIFT_SCOPE_CTREE_VER_V4)
+        || (ver != SIFT_SCOPE_CTREE_VER_OPT_SPLIT && ver != SIFT_SCOPE_CTREE_VER && ver != SIFT_SCOPE_CTREE_VER_V4)
         || hdr.nchunks == 0
         || usize::from(hdr.nchunks) > SIFT_SCOPE_CTREE_MAX_CHUNKS
     {
@@ -272,9 +265,7 @@ pub fn parse_ctree_directory(
     let chunks_off = hdr.chunks_off as usize;
     for c in 0..nc {
         let o = chunks_off + c * KEY_RANGE_CHUNK_BYTES;
-        chunks.push(CtreeChunkWire::decode(
-            hbuf.get(o..o + KEY_RANGE_CHUNK_BYTES)?,
-        )?);
+        chunks.push(CtreeChunkWire::decode(hbuf.get(o..o + KEY_RANGE_CHUNK_BYTES)?)?);
     }
     let mut at = chunks_off + nc * KEY_RANGE_CHUNK_BYTES;
     let rd_u64 = |pos: &mut usize| -> Option<u64> {
@@ -339,11 +330,7 @@ pub fn parse_ctree_directory(
     let mut key_chunk_max_hi: Vec<i64> = Vec::with_capacity(key_chunks.len());
     for (i, &kc) in key_chunks.iter().enumerate() {
         let hi = chunks[usize::from(kc)].key_hi;
-        key_chunk_max_hi.push(if i == 0 {
-            hi
-        } else {
-            key_chunk_max_hi[i - 1].max(hi)
-        });
+        key_chunk_max_hi.push(if i == 0 { hi } else { key_chunk_max_hi[i - 1].max(hi) });
     }
     let hh_off = u64::from(hdr.hot_hdr_off);
     let hh_len = u64::from(hdr.hot_hdr_len);
@@ -441,11 +428,7 @@ pub fn fast_flip_inplace_span(
         let a0 = sec_off / payload;
         let na = (sec_off + (CTREE_HDR_BYTES as u64) - 1) / payload - a0 + 1;
         let b0 = (sec_off + hh_off) / payload;
-        let nb = if hsp != 0 {
-            (sec_off + hh_off + hsp - 1) / payload - b0 + 1
-        } else {
-            0
-        };
+        let nb = if hsp != 0 { (sec_off + hh_off + hsp - 1) / payload - b0 + 1 } else { 0 };
         let sh = ((a0 + na).min(b0 + nb) as i64) - (a0.max(b0) as i64);
         let shared = if sh > 0 { sh as u64 } else { 0 };
         if na + nb - shared + 1 > MAX_GENERIC_XLOG_PAGES {
@@ -487,11 +470,7 @@ pub fn fast_flip_find_meta_hdr_in_hraw(
         let tag = u16::from_le_bytes(e[0..2].try_into().ok()?);
         let off = u64::from_le_bytes(e[8..16].try_into().ok()?);
         let len = u64::from_le_bytes(e[16..24].try_into().ok()?);
-        if tag == SEC_SCOPE_HDR
-            && len >= min_hdr_len
-            && off >= hot_hdr_start
-            && off + min_hdr_len <= dict_start
-        {
+        if tag == SEC_SCOPE_HDR && len >= min_hdr_len && off >= hot_hdr_start && off + min_hdr_len <= dict_start {
             return Some((off - hot_hdr_start) as usize);
         }
     }
@@ -559,13 +538,7 @@ pub fn fast_flip_build_rewrite_prefix(
     cth.chunks_off = coff;
     cth.hot_hdr_off = mend as u32;
 
-    fn place_span(
-        pos: &mut u64,
-        spans: &mut Vec<FlipCopySpan>,
-        old_off: u64,
-        len: u64,
-        align: bool,
-    ) -> u64 {
+    fn place_span(pos: &mut u64, spans: &mut Vec<FlipCopySpan>, old_off: u64, len: u64, align: bool) -> u64 {
         if len == 0 {
             return *pos;
         }
@@ -575,11 +548,7 @@ pub fn fast_flip_build_rewrite_prefix(
             *pos = ((*pos / payload) + 1) * payload;
         }
         let at = *pos;
-        spans.push(FlipCopySpan {
-            dst_off: at,
-            old_off,
-            len,
-        });
+        spans.push(FlipCopySpan { dst_off: at, old_off, len });
         *pos += len;
         at
     }
@@ -588,52 +557,23 @@ pub fn fast_flip_build_rewrite_prefix(
     let mut spans = Vec::with_capacity(2 * chs.len() + 5);
     let mut pos = mend + u64::from(hlz4_len);
     for c in 0..chs.len() {
-        chs[c].hot_off = place_span(
-            &mut pos,
-            &mut spans,
-            orig_chunks[c].hot_off,
-            u64::from(orig_chunks[c].hot_len),
-            true,
-        );
+        chs[c].hot_off =
+            place_span(&mut pos, &mut spans, orig_chunks[c].hot_off, u64::from(orig_chunks[c].hot_len), true);
     }
     cth.cold_stream_off = pos;
     for c in 0..chs.len() {
-        chs[c].cold_off = place_span(
-            &mut pos,
-            &mut spans,
-            orig_chunks[c].cold_off,
-            u64::from(orig_chunks[c].cold_len),
-            true,
-        );
+        chs[c].cold_off =
+            place_span(&mut pos, &mut spans, orig_chunks[c].cold_off, u64::from(orig_chunks[c].cold_len), true);
     }
     if orig_hdr.reserved[1] != 0 {
-        cth.reserved[0] = place_span(
-            &mut pos,
-            &mut spans,
-            orig_hdr.reserved[0],
-            orig_hdr.reserved[1],
-            false,
-        );
+        cth.reserved[0] = place_span(&mut pos, &mut spans, orig_hdr.reserved[0], orig_hdr.reserved[1], false);
         cth.reserved[1] = orig_hdr.reserved[1];
     } else {
         cth.reserved = [0, 0];
     }
-    let (eo, el) = if em_len != 0 {
-        (
-            place_span(&mut pos, &mut spans, em_off, em_len, false),
-            em_len,
-        )
-    } else {
-        (0, 0)
-    };
-    let (d_o, d_l) = if dict_len != 0 {
-        (
-            place_span(&mut pos, &mut spans, dict_off, dict_len, false),
-            dict_len,
-        )
-    } else {
-        (0, 0)
-    };
+    let (eo, el) = if em_len != 0 { (place_span(&mut pos, &mut spans, em_off, em_len, false), em_len) } else { (0, 0) };
+    let (d_o, d_l) =
+        if dict_len != 0 { (place_span(&mut pos, &mut spans, dict_off, dict_len, false), dict_len) } else { (0, 0) };
     if dr.blob_len != 0 {
         dr.blob_off = place_span(&mut pos, &mut spans, dr.blob_off, dr.blob_len, false);
     }
@@ -673,19 +613,12 @@ pub fn fast_flip_build_rewrite_prefix(
     if pfx.len() as u64 != mend {
         return None;
     }
-    Some(FlipRewritePlan {
-        pfx,
-        spans,
-        total_pos: pos,
-    })
+    Some(FlipRewritePlan { pfx, spans, total_pos: pos })
 }
 
 /// Extracts flat `(partmap, owners)` arrays from a serialized `v3_part_dir` buffer
 /// (`sift_f2b_hook_handoff_rewrite_mpost_run`).
-pub fn mpost_extract_v3_partmap(
-    v3_part_dir: &[u8],
-    new_nparts: usize,
-) -> Option<(Vec<HandoffPartSlot>, Vec<u64>)> {
+pub fn mpost_extract_v3_partmap(v3_part_dir: &[u8], new_nparts: usize) -> Option<(Vec<HandoffPartSlot>, Vec<u64>)> {
     let rt = V3RootHeader::decode(v3_part_dir)?;
     let dir_off = rt.directory_off as usize;
     let np_dir = rt.npartitions as usize;
@@ -693,9 +626,8 @@ pub fn mpost_extract_v3_partmap(
     let mut parts = vec![HandoffPartSlot::default(); new_nparts];
     let mut owners = vec![0u64; new_nparts];
     for p in 0..np_dir {
-        let pdir = V3PartDirEntry::decode(
-            v3_part_dir.get(dir_off + p * V3_PDIR_BYTES..dir_off + (p + 1) * V3_PDIR_BYTES)?,
-        )?;
+        let pdir =
+            V3PartDirEntry::decode(v3_part_dir.get(dir_off + p * V3_PDIR_BYTES..dir_off + (p + 1) * V3_PDIR_BYTES)?)?;
         let r0 = ((pdir.generation_runs_off as usize) - ro) / V3_RUN_BYTES;
         let rcnt = pdir.generation_runs_count as usize;
         for r in 0..rcnt {
@@ -752,21 +684,10 @@ pub struct P1DimColStats {
 /// Dimension candidate produced by [`select_p1_dim_candidates`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum P1DimCandidate {
-    Int {
-        leaf: i16,
-        card: u32,
-    },
-    Dict {
-        leaf: i16,
-        items: Vec<(Vec<u8>, u64)>,
-    },
-    KeyExists {
-        leaf: i16,
-    },
-    ArrFlags {
-        leaf: i16,
-        top: Vec<(Vec<u8>, u64)>,
-    },
+    Int { leaf: i16, card: u32 },
+    Dict { leaf: i16, items: Vec<(Vec<u8>, u64)> },
+    KeyExists { leaf: i16 },
+    ArrFlags { leaf: i16, top: Vec<(Vec<u8>, u64)> },
 }
 
 fn flag_better(sa: &[u8], fa: u64, sb: &[u8], fb: u64) -> bool {
@@ -794,24 +715,15 @@ pub fn select_p1_dim_candidates(
         let d = &cols[i];
         let sc = &p1[i];
         let i_i32 = i as i32;
-        if i_i32 == member_leaf
-            || i_i32 == time_leaf
-            || i_i32 == excl_leaf
-            || d.is_key_order
-            || !dim_col_eligible(d)
-        {
+        if i_i32 == member_leaf || i_i32 == time_leaf || i_i32 == excl_leaf || d.is_key_order || !dim_col_eligible(d) {
             continue;
         }
         let is_jkey = is_key_dim(d);
         if d.plain_leaf && d.col_type == COLT_BOOL {
-            out.push(P1DimCandidate::Int {
-                leaf: i as i16,
-                card: 3,
-            });
+            out.push(P1DimCandidate::Int { leaf: i as i16, card: 3 });
             continue;
         }
-        if d.plain_leaf && d.store == COLS_INT && d.col_type >= COLT_INT2 && d.col_type <= COLT_INT8
-        {
+        if d.plain_leaf && d.store == COLS_INT && d.col_type >= COLT_INT2 && d.col_type <= COLT_INT8 {
             let nn = sc.non_null.min(total_rows);
             let nl = total_rows - nn;
             if total_rows > 0 && nn > 0 {
@@ -819,21 +731,11 @@ pub fn select_p1_dim_candidates(
                     && sc.int_max >= sc.int_min
                     && (sc.int_max as u64).wrapping_sub(sc.int_min as u64) < SIFT_F2S_DIM_MAX_CARD
                 {
-                    let card = ((sc.int_max as u64).wrapping_sub(sc.int_min as u64) + 1) as u32
-                        + u32::from(nl > 0);
-                    out.push(P1DimCandidate::Int {
-                        leaf: i as i16,
-                        card,
-                    });
-                } else if !sc.int_overflow
-                    && sc.int_ndist > 0
-                    && !(nn >= 32 && u64::from(sc.int_ndist) * 4 > nn)
-                {
+                    let card = ((sc.int_max as u64).wrapping_sub(sc.int_min as u64) + 1) as u32 + u32::from(nl > 0);
+                    out.push(P1DimCandidate::Int { leaf: i as i16, card });
+                } else if !sc.int_overflow && sc.int_ndist > 0 && !(nn >= 32 && u64::from(sc.int_ndist) * 4 > nn) {
                     let card = sc.int_ndist + u32::from(nl > 0);
-                    out.push(P1DimCandidate::Int {
-                        leaf: i as i16,
-                        card,
-                    });
+                    out.push(P1DimCandidate::Int { leaf: i as i16, card });
                 }
             }
             continue;
@@ -869,10 +771,7 @@ pub fn select_p1_dim_candidates(
                 okv = okv && !items.is_empty();
             }
             if okv && (!is_jkey || items.len() >= 2 || !sel_kex) {
-                out.push(P1DimCandidate::Dict {
-                    leaf: i as i16,
-                    items,
-                });
+                out.push(P1DimCandidate::Dict { leaf: i as i16, items });
                 if sel_kex && deferred_kex.len() < SIFT_DIM_RAW_CAP {
                     deferred_kex.push(i as i16);
                 }
@@ -896,16 +795,10 @@ pub fn select_p1_dim_candidates(
         {
             let mut top: Vec<(Vec<u8>, u64)> = Vec::with_capacity(3);
             for (s, f) in &sc.dict_vals {
-                if *f == 0
-                    || s.len() > SIFT_F2S_DIM_STR_MAX
-                    || (!s.is_empty() && core::str::from_utf8(s).is_err())
-                {
+                if *f == 0 || s.len() > SIFT_F2S_DIM_STR_MAX || (!s.is_empty() && core::str::from_utf8(s).is_err()) {
                     continue;
                 }
-                let pos = top
-                    .iter()
-                    .take_while(|t| !flag_better(s, *f, &t.0, t.1))
-                    .count();
+                let pos = top.iter().take_while(|t| !flag_better(s, *f, &t.0, t.1)).count();
                 if pos >= 3 {
                     continue;
                 }
@@ -918,10 +811,7 @@ pub fn select_p1_dim_candidates(
                 top[pos] = (s.clone(), *f);
             }
             if !top.is_empty() {
-                out.push(P1DimCandidate::ArrFlags {
-                    leaf: i as i16,
-                    top,
-                });
+                out.push(P1DimCandidate::ArrFlags { leaf: i as i16, top });
             }
         }
     }

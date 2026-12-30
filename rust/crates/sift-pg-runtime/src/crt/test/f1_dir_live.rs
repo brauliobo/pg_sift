@@ -1,8 +1,6 @@
 use crate::crt::test::TestRelation;
 use crate::crt::test::f1_dir::prelude::*;
-use crate::crt::test::f1_dir::{
-    BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED,
-};
+use crate::crt::test::f1_dir::{BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED};
 use core::ffi::c_void;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
@@ -24,17 +22,14 @@ pub(super) fn legacy_dirty_bit_rs(l: &CSiftLiveBridge, sbidx: u32) -> CtResult<(
                 return Err(e);
             }
         };
-        *rp.add(SIFT_PAGE_DATA_OFFSET + (b % SIFT_PAGE_PAYLOAD as u64) as usize) &=
-            !(1u8 << (sbidx % 8));
+        *rp.add(SIFT_PAGE_DATA_OFFSET + (b % SIFT_PAGE_PAYLOAD as u64) as usize) &= !(1u8 << (sbidx % 8));
         MarkBufferDirty(right);
         UnlockReleaseBuffer(right);
         let (hit, hp) = if image < SIFT_BLCKSZ as u64 {
             let mut cond = false;
-            if let Err(e) = sift_pg_base::host_result!(crate::f1::store::host::lock_buf_op(
-                first,
-                PG_BUF_EXCL,
-                &mut cond,
-            )) {
+            if let Err(e) =
+                sift_pg_base::host_result!(crate::f1::store::host::lock_buf_op(first, PG_BUF_EXCL, &mut cond,))
+            {
                 ReleaseBuffer(first);
                 return Err(e);
             }
@@ -49,11 +44,7 @@ pub(super) fn legacy_dirty_bit_rs(l: &CSiftLiveBridge, sbidx: u32) -> CtResult<(
                 }
             }
         };
-        let off = if image < SIFT_BLCKSZ as u64 {
-            image as usize
-        } else {
-            (image - SIFT_BLCKSZ as u64) as usize
-        };
+        let off = if image < SIFT_BLCKSZ as u64 { image as usize } else { (image - SIFT_BLCKSZ as u64) as usize };
         *hp.add(off) |= 1u8 << (sbidx % 8);
         MarkBufferDirty(hit);
         UnlockReleaseBuffer(hit);
@@ -68,9 +59,7 @@ pub(super) fn run_live_repair(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
         let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
         let nsb = fc_i32(fc, 1)? as u32;
         let (sb_raw, nsbs) = fc_array_raw(fc, 2)?;
-        let sbs: Vec<u32> = (0..nsbs)
-            .map(|i| sb_raw.cast::<i32>().add(i).read_unaligned() as u32)
-            .collect();
+        let sbs: Vec<u32> = (0..nsbs).map(|i| sb_raw.cast::<i32>().add(i).read_unaligned() as u32).collect();
         srf_init(fc)?;
         maint_lock(idx.cast(), true)?;
         let mut l = CSiftLiveBridge {
@@ -82,9 +71,7 @@ pub(super) fn run_live_repair(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
             _pad: 0,
             nbits: u64::from(nsb),
         };
-        if let Err(e) =
-            sift_pg_base::host_result!(sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation,))
-        {
+        if let Err(e) = sift_pg_base::host_result!(sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation,)) {
             maint_unlock(idx.cast(), true);
             let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
             return Err(e);
@@ -97,26 +84,14 @@ pub(super) fn run_live_repair(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
                 return Err(e);
             }
         };
-        sift_live_write(
-            wt.cast(),
-            l.generation,
-            nsb,
-            l.nbits,
-            &mut l.first,
-            &mut l.npages,
-        );
+        sift_live_write(wt.cast(), l.generation, nsb, l.nbits, &mut l.first, &mut l.npages);
         if let Err(e) = wt_finish_ct(wt) {
             maint_unlock(idx.cast(), true);
             let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
             return Err(e);
         }
-        let units: Vec<CSiftLiveUnit> = (0..nsb)
-            .map(|i| CSiftLiveUnit {
-                sbidx: i,
-                nrows: 1,
-                rank_base: u64::from(i),
-            })
-            .collect();
+        let units: Vec<CSiftLiveUnit> =
+            (0..nsb).map(|i| CSiftLiveUnit { sbidx: i, nrows: 1, rank_base: u64::from(i) }).collect();
         for &sb in &sbs {
             let rank = u64::from(sb);
             sift_live_clear(&l, sb, &rank, 1);
@@ -139,33 +114,29 @@ pub(super) fn run_live_repair(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
         };
         let lp = ptr::from_ref(&l).cast();
         let mut aud = CSiftLiveAudit::default();
-        let run_pass =
-            |repair: bool, stage: &str, dr: i32, aud: &mut CSiftLiveAudit| -> CtResult<()> {
-                let r = if repair {
-                    sift_rs_f1_live_repair(lp, opt_slice(units.as_ptr(), nsb as usize), aud)
-                } else {
-                    sift_rs_f1_live_audit(lp, opt_slice(units.as_ptr(), nsb as usize), aud)
-                };
-                if let Err(e) = r {
-                    maint_unlock(idx.cast(), true);
-                    let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
-                    return Err(e);
-                }
-                if dr >= -1 {
-                    put_stage(stage, aud, dr)?;
-                }
-                Ok(())
+        let run_pass = |repair: bool, stage: &str, dr: i32, aud: &mut CSiftLiveAudit| -> CtResult<()> {
+            let r = if repair {
+                sift_rs_f1_live_repair(lp, opt_slice(units.as_ptr(), nsb as usize), aud)
+            } else {
+                sift_rs_f1_live_audit(lp, opt_slice(units.as_ptr(), nsb as usize), aud)
             };
+            if let Err(e) = r {
+                maint_unlock(idx.cast(), true);
+                let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
+                return Err(e);
+            }
+            if dr >= -1 {
+                put_stage(stage, aud, dr)?;
+            }
+            Ok(())
+        };
         run_pass(false, "damaged", -1, &mut aud)?;
         run_pass(true, "repaired", -1, &mut aud)?;
         run_pass(false, "audit", -1, &mut aud)?;
         run_pass(true, "", -2, &mut aud)?;
         let mut dirty = vec![0u8; (nsb as usize).div_ceil(8)];
         sift_live_dirty(&l, dirty.as_mut_ptr());
-        let nread: i32 = sbs
-            .iter()
-            .map(|&sb| i32::from((dirty[sb as usize / 8] >> (sb % 8)) & 1))
-            .sum();
+        let nread: i32 = sbs.iter().map(|&sb| i32::from((dirty[sb as usize / 8] >> (sb % 8)) & 1)).sum();
         put_stage("again", &aud, nread)?;
         maint_unlock(idx.cast(), true);
         close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)
@@ -182,8 +153,7 @@ pub(super) unsafe extern "C" fn publish_all_cb(
 ) {
     unsafe {
         let p = &*(arg.cast::<PublishArg>());
-        ptr::addr_of_mut!((*meta.cast::<crate::maint::core::CMetaPageHead>()).next_gen)
-            .write_unaligned(p.n as u64 + 1);
+        ptr::addr_of_mut!((*meta.cast::<crate::maint::core::CMetaPageHead>()).next_gen).write_unaligned(p.n as u64 + 1);
         let dir_head = dir.cast::<crate::maint::core::CDirectoryHead>();
         if p.n > 0 {
             sift_pg_base::guard::copy_opt(
@@ -195,11 +165,7 @@ pub(super) unsafe extern "C" fn publish_all_cb(
         ptr::addr_of_mut!((*dir_head).nsegs).write_unaligned(p.n as u16);
     }
 }
-pub(super) fn wt_begin_meta_finish<F>(
-    index: *mut sift_abi::HostRel,
-    mode: u32,
-    f: F,
-) -> CtResult<()>
+pub(super) fn wt_begin_meta_finish<F>(index: *mut sift_abi::HostRel, mode: u32, f: F) -> CtResult<()>
 where
     F: FnOnce(*mut c_void) -> CtResult<()>,
 {
@@ -239,10 +205,7 @@ pub(crate) fn run_test_ambuild(
     })?;
     let n = entries.len();
     if n > 0 {
-        let mut pub_arg = PublishArg {
-            n: n as i32,
-            entries: entries.as_ptr(),
-        };
+        let mut pub_arg = PublishArg { n: n as i32, entries: entries.as_ptr() };
         let chg = CSiftDirChange {
             fn_cb: Some(publish_all_cb),
             arg: ptr::from_mut(&mut pub_arg).cast(),
@@ -253,8 +216,7 @@ pub(crate) fn run_test_ambuild(
         sift_pg_base::host_result!(dir_update_rs(index, &chg))?;
     }
     let mut eb = SiftErrBuf::default();
-    let res = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), 16, 8, true, &mut eb) }
-        .cast::<f64>();
+    let res = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), 16, 8, true, &mut eb) }.cast::<f64>();
     if res.is_null() {
         return Err(sift_host::SiftError::oom("out of memory", ""));
     }

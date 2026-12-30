@@ -1,29 +1,26 @@
 pub(crate) use crate::runtime::maint::pick::sift_maint_runnable;
 pub(crate) use crate::runtime::maint::sched::{
-    CMaintDbDir, CMaintDbState, CMaintLive, CMaintRelHold, CMaintSlot, CMaintWorkerSlot,
-    SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE,
-    SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
-    SIFT_REFRESH_BUILDING_FAST, SIFT_REFRESH_BUILDING_SCOPE,
+    CMaintDbDir, CMaintDbState, CMaintLive, CMaintRelHold, CMaintSlot, CMaintWorkerSlot, SIFT_MAINT_DB_DIR_CAP,
+    SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE, SIFT_MAINT_DBSTATE_HASH,
+    SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS, SIFT_REFRESH_BUILDING_FAST, SIFT_REFRESH_BUILDING_SCOPE,
 };
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 pub use sift_maint::maint_shm_consts::*;
 pub use sift_maint::maint_shm_types::{CMaintRecent, CMaintStats, CMaintTicket};
 pub use sift_maint::shm_defer::{
-    CMaintDeferDbs, CMaintJobErr, CMaintRelState, CMaintStatus, SIFT_MAINT_AGE_QUANTUM_US,
-    SIFT_MAINT_AGE_STEP, SIFT_MAINT_AGED_MAX, SIFT_MAINT_BACKOFF_MAX_MS, SIFT_MAINT_BUSY_US,
-    SIFT_MAINT_COALESCE_OCCUPANCY, SIFT_MAINT_COMPACT_L2_REL_CAP,
-    SIFT_MAINT_CONNECT_BACKOFF_MAX_US, SIFT_MAINT_CONNECT_BACKOFF_US, SIFT_MAINT_DEFER_DBS_MAX,
-    SIFT_MAINT_DEFER_US, SIFT_MAINT_DERIVED_INCR_BYTES, SIFT_MAINT_ERR_DETAIL_LEN,
+    CMaintDeferDbs, CMaintJobErr, CMaintRelState, CMaintStatus, SIFT_MAINT_AGE_QUANTUM_US, SIFT_MAINT_AGE_STEP,
+    SIFT_MAINT_AGED_MAX, SIFT_MAINT_BACKOFF_MAX_MS, SIFT_MAINT_BUSY_US, SIFT_MAINT_COALESCE_OCCUPANCY,
+    SIFT_MAINT_COMPACT_L2_REL_CAP, SIFT_MAINT_CONNECT_BACKOFF_MAX_US, SIFT_MAINT_CONNECT_BACKOFF_US,
+    SIFT_MAINT_DEFER_DBS_MAX, SIFT_MAINT_DEFER_US, SIFT_MAINT_DERIVED_INCR_BYTES, SIFT_MAINT_ERR_DETAIL_LEN,
     SIFT_MAINT_FAIR_EVERY, SIFT_MAINT_FREE_WORDS, SIFT_MAINT_HASH_SIZE, SIFT_MAINT_JOB_ERRS,
-    SIFT_MAINT_L0_BACKOFF_MAX_MS, SIFT_MAINT_L0_WATCHDOG_HITS, SIFT_MAINT_LEASE_US,
-    SIFT_MAINT_MODE_LOCAL, SIFT_MAINT_PACER_RECHECK_US, SIFT_MAINT_RECENT, SIFT_MAINT_REFUSED,
-    SIFT_MAINT_SNAP_TRIES, SIFT_MK_BM25_MERGE, SIFT_MK_COMPACT_L2_UINT as SIFT_MK_COMPACT_L2,
-    SIFT_MK_COMPACT_L2_UINT, SIFT_MK_L0_SETTLE, SIFT_MK_MERGE_PART, SIFT_MK_PEND_DEL_FOLD,
-    SIFT_MK_SCOPE_REFRESH, SIFT_MK_TAIL_SHRINK, SIFT_TIER_P0_UINT as SIFT_TIER_P0,
-    SIFT_TIER_P0_UINT, SIFT_TIER_P1_UINT as SIFT_TIER_P1, SIFT_TIER_P1_UINT,
-    SIFT_TIER_P3_UINT as SIFT_TIER_P3, SIFT_TIER_P3_UINT, defer_add, defer_has, fast_reserve,
-    fmix32, is_l0_drain, part_parallel, pool_of_tier, skip_is_transient,
+    SIFT_MAINT_L0_BACKOFF_MAX_MS, SIFT_MAINT_L0_WATCHDOG_HITS, SIFT_MAINT_LEASE_US, SIFT_MAINT_MODE_LOCAL,
+    SIFT_MAINT_PACER_RECHECK_US, SIFT_MAINT_RECENT, SIFT_MAINT_REFUSED, SIFT_MAINT_SNAP_TRIES, SIFT_MK_BM25_MERGE,
+    SIFT_MK_COMPACT_L2_UINT as SIFT_MK_COMPACT_L2, SIFT_MK_COMPACT_L2_UINT, SIFT_MK_L0_SETTLE, SIFT_MK_MERGE_PART,
+    SIFT_MK_PEND_DEL_FOLD, SIFT_MK_SCOPE_REFRESH, SIFT_MK_TAIL_SHRINK, SIFT_TIER_P0_UINT as SIFT_TIER_P0,
+    SIFT_TIER_P0_UINT, SIFT_TIER_P1_UINT as SIFT_TIER_P1, SIFT_TIER_P1_UINT, SIFT_TIER_P3_UINT as SIFT_TIER_P3,
+    SIFT_TIER_P3_UINT, defer_add, defer_has, fast_reserve, fmix32, is_l0_drain, part_parallel, pool_of_tier,
+    skip_is_transient,
 };
 use sift_maint::types::MAX_WORKERS;
 pub use sift_pg_agg_abi::sys::shm_maint::{
@@ -61,11 +58,7 @@ pub fn refresh_ready(p: CRefreshPolicy) -> bool {
 }
 #[inline]
 pub fn refresh_debounce(p: CRefreshPolicy, now: i64) -> i64 {
-    if refresh_ready(p) || p.delay_ms == 0 {
-        0
-    } else {
-        now.wrapping_add(i64::from(p.delay_ms) * 1000)
-    }
+    if refresh_ready(p) || p.delay_ms == 0 { 0 } else { now.wrapping_add(i64::from(p.delay_ms) * 1000) }
 }
 pub use sift_pg_f2_storage::host::CMaintReq;
 const _: () = assert!(size_of::<CMaintReq>() == 104);
@@ -270,11 +263,7 @@ pub unsafe fn load_u64(p: *const AtomicU64) -> u64 {
 }
 #[inline]
 pub const fn building_flag(is_scope: bool) -> u8 {
-    if is_scope {
-        SIFT_REFRESH_BUILDING_SCOPE
-    } else {
-        SIFT_REFRESH_BUILDING_FAST
-    }
+    if is_scope { SIFT_REFRESH_BUILDING_SCOPE } else { SIFT_REFRESH_BUILDING_FAST }
 }
 pub const DB_DIR_CAP: usize = SIFT_MAINT_DB_DIR_CAP;
 pub const DB_DIR_HASH: usize = SIFT_MAINT_DB_DIR_HASH;
@@ -284,14 +273,12 @@ pub const DBSTATE_HASH: usize = SIFT_MAINT_DBSTATE_HASH;
 pub const REL_BUCKETS: usize = SIFT_MAINT_REL_BUCKETS;
 pub const REL_HOLDS: usize = SIFT_MAINT_REL_HOLDS;
 pub use crate::abi::consts::{
-    PICK_BEST, PICK_FAIR, PICK_STARVED, PICK_UNSERVED, SIFT_KICK_SPAWNED,
-    SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER,
-    SIFT_MAINT_MODE_OFF, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_COMPACT_PART, SIFT_MK_DERIVED_REFRESH,
-    SIFT_MK_N, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SLAB_FLUSH, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
-    SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE, SIFT_SKIP_CAP_REACHED,
-    SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED,
-    SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG,
-    SIFT_SKIP_STANDBY_STREAM,
+    PICK_BEST, PICK_FAIR, PICK_STARVED, PICK_UNSERVED, SIFT_KICK_SPAWNED, SIFT_MAINT_COALESCED_SHARDS,
+    SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_MODE_OFF, SIFT_MAINT_TIER_DEFAULT,
+    SIFT_MK_COMPACT_PART, SIFT_MK_DERIVED_REFRESH, SIFT_MK_N, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SLAB_FLUSH,
+    SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE,
+    SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP,
+    SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
 };
 pub(crate) use crate::maint::sched::host_lock as sift_maint_host_lock;
 pub(crate) use crate::maint::sched::host_lock_shared as sift_maint_host_lock_shared;
@@ -305,9 +292,9 @@ pub(crate) use crate::maint::sched::host_watch_enqueued as sift_maint_host_watch
 pub(crate) use crate::maint::sched::host_watch_wakes as sift_maint_host_watch_wakes;
 pub(crate) use crate::maint::sched::host_workers_limit as sift_maint_host_workers_limit;
 pub(crate) use crate::maint::sched::{
-    sift_maint_admission, sift_maint_admission_blocker, sift_maint_begin, sift_maint_due_soon_idx,
-    sift_maint_end, sift_maint_evict_victim, sift_maint_has_due_p0, sift_maint_heat,
-    sift_maint_heat_decay_due, sift_maint_idx_insert, sift_maint_idx_remove,
-    sift_maint_needs_worker, sift_maint_next_due_us, sift_maint_pick, sift_maint_pick_derived_incr,
-    sift_maint_reap, sift_maint_reap_due, sift_maint_worker_free, sift_maint_worker_starts_blocked,
+    sift_maint_admission, sift_maint_admission_blocker, sift_maint_begin, sift_maint_due_soon_idx, sift_maint_end,
+    sift_maint_evict_victim, sift_maint_has_due_p0, sift_maint_heat, sift_maint_heat_decay_due, sift_maint_idx_insert,
+    sift_maint_idx_remove, sift_maint_needs_worker, sift_maint_next_due_us, sift_maint_pick,
+    sift_maint_pick_derived_incr, sift_maint_reap, sift_maint_reap_due, sift_maint_worker_free,
+    sift_maint_worker_starts_blocked,
 };

@@ -72,18 +72,10 @@ pub fn order_vac_chunks(parts: &[VacPartMeta]) -> VacOrderOutput {
         }
     }
     if hosts.is_empty() || strays.is_empty() {
-        return VacOrderOutput {
-            order: (0..len).collect(),
-            attached: vec![false; len],
-        };
+        return VacOrderOutput { order: (0..len).collect(), attached: vec![false; len] };
     }
 
-    let cmp_by_lo = |&a: &usize, &b: &usize| {
-        parts[a]
-            .key_lo
-            .cmp(&parts[b].key_lo)
-            .then_with(|| a.cmp(&b))
-    };
+    let cmp_by_lo = |&a: &usize, &b: &usize| parts[a].key_lo.cmp(&parts[b].key_lo).then_with(|| a.cmp(&b));
     sift_host::sort::sort_unstable_by(&mut hosts[..], &mut |a, b| cmp_by_lo(a, b));
     sift_host::sort::sort_unstable_by(&mut strays[..], &mut |a, b| cmp_by_lo(a, b));
 
@@ -102,10 +94,7 @@ pub fn order_vac_chunks(parts: &[VacPartMeta]) -> VacOrderOutput {
 
     for &s_age in &strays {
         let sd = &parts[s_age];
-        let add = hosts[hcur..nh]
-            .iter()
-            .take_while(|&&h| parts[h].key_lo <= sd.key_lo)
-            .count();
+        let add = hosts[hcur..nh].iter().take_while(|&&h| parts[h].key_lo <= sd.key_lo).count();
         for idx in hcur..hcur + add {
             heap.push(Reverse((hosts[idx], idx)));
         }

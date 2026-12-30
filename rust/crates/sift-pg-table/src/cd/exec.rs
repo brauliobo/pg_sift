@@ -32,9 +32,7 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     if page.is_null() {
-        return Err(SiftError::corrupt_data(
-            "null page in sift_rs_cdc_page_recs_extract",
-        ));
+        return Err(SiftError::corrupt_data("null page in sift_rs_cdc_page_recs_extract"));
     }
     unsafe {
         let (_, mut it) = init_page_recs(page, false);
@@ -57,9 +55,7 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
         let mut recs: Vec<u8> = Vec::with_capacity(SIFT_RS_BLCKSZ);
         while count > 0 && (it.left > 0 || it.p < it.end) {
             if !sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
-                return Err(SiftError::corrupt_data(
-                    "a column delta page has fewer records than its summary says",
-                ));
+                return Err(SiftError::corrupt_data("a column delta page has fewer records than its summary says"));
             }
             count -= 1;
             offs.push(recs.len() as u32);
@@ -67,18 +63,9 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
         }
         let n = offs.len() as u32;
         let rbuf = host_alloc(ptr::null_mut(), recs.len().max(1), 8, false).cast::<u8>();
-        let obuf = host_alloc(
-            ptr::null_mut(),
-            offs.len().max(1) * size_of::<u32>(),
-            4,
-            false,
-        )
-        .cast::<u32>();
+        let obuf = host_alloc(ptr::null_mut(), offs.len().max(1) * size_of::<u32>(), 4, false).cast::<u32>();
         if rbuf.is_null() || obuf.is_null() {
-            return Err(SiftError::oom(
-                "out of memory allocating column delta page record buffers",
-                String::new(),
-            ));
+            return Err(SiftError::oom("out of memory allocating column delta page record buffers", String::new()));
         }
         sift_pg_base::guard::write_slice(rbuf, recs.as_ref());
         sift_pg_base::guard::write_slice(obuf, offs.as_ref());
@@ -88,12 +75,7 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cdc_decode_col_attnums(
-    rec: *const u8,
-    rec_bytes: u16,
-    ncols: u8,
-    out: *mut i16,
-) -> bool {
+pub unsafe fn sift_rs_cdc_decode_col_attnums(rec: *const u8, rec_bytes: u16, ncols: u8, out: *mut i16) -> bool {
     if rec.is_null() || out.is_null() {
         return ncols == 0;
     }
@@ -127,11 +109,7 @@ pub unsafe fn sift_rs_cdp_scan_page_postings(
         let (mut rec_ptr, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();
-            let tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) {
-                mv.new_tid
-            } else {
-                0
-            };
+            let tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) { mv.new_tid } else { 0 };
             items.push(CPointRecInfo {
                 part_gen: h.part_gen,
                 granule_id: h.granule_id,
@@ -140,18 +118,10 @@ pub unsafe fn sift_rs_cdp_scan_page_postings(
                 move_tid: tid,
             });
         }
-        let buf = host_alloc(
-            ptr::null_mut(),
-            items.len().max(1) * size_of::<CPointRecInfo>(),
-            8,
-            false,
-        )
-        .cast::<CPointRecInfo>();
+        let buf = host_alloc(ptr::null_mut(), items.len().max(1) * size_of::<CPointRecInfo>(), 8, false)
+            .cast::<CPointRecInfo>();
         if buf.is_null() {
-            return Err(SiftError::oom(
-                "out of memory allocating point postings array",
-                String::new(),
-            ));
+            return Err(SiftError::oom("out of memory allocating point postings array", String::new()));
         }
         sift_pg_base::guard::write_slice(buf, items.as_ref());
         *out = buf;
@@ -165,8 +135,7 @@ pub struct CVisitPageStats {
     pub batches_skipped: u64,
     pub granule_records: u64,
 }
-pub type CdpVisTryFn =
-    unsafe fn(ops: *const c_void, xmin: u32, cid: u32) -> Result<bool, sift_host::SiftError>;
+pub type CdpVisTryFn = unsafe fn(ops: *const c_void, xmin: u32, cid: u32) -> Result<bool, sift_host::SiftError>;
 pub type CdpCollectTryFn = unsafe fn(
     col: *mut CSiftColDeltaCollector,
     rec: *const u8,
@@ -184,10 +153,7 @@ pub unsafe fn sift_rs_cdp_visit_page(
     unsafe {
         let (page_bytes, mut it) = init_page_recs(pg, col.is_null());
         if !col.is_null() {
-            let chain_pages = u16::from_le_bytes([
-                page_bytes[PAGE_DATA_OFF + 18],
-                page_bytes[PAGE_DATA_OFF + 19],
-            ]);
+            let chain_pages = u16::from_le_bytes([page_bytes[PAGE_DATA_OFF + 18], page_bytes[PAGE_DATA_OFF + 19]]);
             sift_col_delta_collector_page(col, chain_pages);
         }
         let target = &mut *t;
@@ -196,9 +162,7 @@ pub unsafe fn sift_rs_cdp_visit_page(
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();
             if rev {
-                if !sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv)
-                    || mv.new_tid != target.tid
-                {
+                if !sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) || mv.new_tid != target.tid {
                     continue;
                 }
             } else {
@@ -223,20 +187,13 @@ pub unsafe fn sift_rs_cdp_visit_page(
             } else if !col.is_null() {
                 collect_try(col, rec_ptr, &h)?;
             } else {
-                target.tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) {
-                    mv.new_tid
-                } else {
-                    0
-                };
+                target.tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) { mv.new_tid } else { 0 };
             }
         }
         Ok(stats)
     }
 }
-pub unsafe fn sift_rs_decode_head_mask_page(
-    page: *const c_char,
-    is_dir: bool,
-) -> Option<page::HeadMaskPageFields> {
+pub unsafe fn sift_rs_decode_head_mask_page(page: *const c_char, is_dir: bool) -> Option<page::HeadMaskPageFields> {
     let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
     page::decode_head_mask_page(buf, is_dir)
 }
@@ -311,20 +268,14 @@ pub unsafe fn sift_rs_cdi_admit_plan(
     use crate::types::CSiftColDeltaPolicyIn;
     use sift_pg_base::abi::consts_shared::SIFT_CD_OK;
     const SIFT_CD_CHAIN_FULL: c_int = 9;
-    use sift_pg_base::abi::consts_shared::{
-        SIFT_COL_DELTA_MAX_COLS_PER_REC, SIFT_COL_DELTA_MAX_PAGES,
-    };
+    use sift_pg_base::abi::consts_shared::{SIFT_COL_DELTA_MAX_COLS_PER_REC, SIFT_COL_DELTA_MAX_PAGES};
     unsafe {
         let payload_bytes = if overflow || nchanged > SIFT_COL_DELTA_MAX_COLS_PER_REC as i32 {
             u32::MAX
         } else {
             sift_col_delta_payload_bytes(cols, nchanged)
         };
-        let staged_bytes = if stg.is_null() {
-            0
-        } else {
-            sift_col_delta_stage_part_bytes(stg, part_id)
-        };
+        let staged_bytes = if stg.is_null() { 0 } else { sift_col_delta_stage_part_bytes(stg, part_id) };
         let staged_pages = page::staged_pages_from_bytes(staged_bytes, page_room);
         let policy_in = CSiftColDeltaPolicyIn {
             live_attrs,

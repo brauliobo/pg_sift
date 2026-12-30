@@ -85,11 +85,7 @@ pub(crate) fn follow_ref(
         return true;
     }
     if c.kind == NAME_TABLE {
-        let was = if host == c.relid {
-            c.from_schema
-        } else {
-            now_schema
-        };
+        let was = if host == c.relid { c.from_schema } else { now_schema };
         let eff_schema = schema.as_deref().unwrap_or(was);
         if eff_schema == c.from_schema && name == c.from {
             name.clear();
@@ -141,29 +137,11 @@ fn follow_scope_rel(
     match &mut r.b {
         Some(b) => {
             let mut cols = [&mut r.a, b];
-            follow_ref(
-                c,
-                host,
-                now_schema,
-                resolve_oid,
-                &mut r.schema,
-                &mut r.name,
-                &mut cols,
-                Some(&mut r.index_name),
-            )
+            follow_ref(c, host, now_schema, resolve_oid, &mut r.schema, &mut r.name, &mut cols, Some(&mut r.index_name))
         }
         None => {
             let mut cols = [&mut r.a];
-            follow_ref(
-                c,
-                host,
-                now_schema,
-                resolve_oid,
-                &mut r.schema,
-                &mut r.name,
-                &mut cols,
-                Some(&mut r.index_name),
-            )
+            follow_ref(c, host, now_schema, resolve_oid, &mut r.schema, &mut r.name, &mut cols, Some(&mut r.index_name))
         }
     }
 }
@@ -191,14 +169,7 @@ fn put_ref(
 }
 
 fn put_scope_rel(out: &mut String, quote: &mut impl FnMut(&str) -> String, r: &ScopeRelRef) {
-    put_ref(
-        out,
-        quote,
-        r.schema.as_deref(),
-        &r.name,
-        &r.a,
-        r.b.as_deref(),
-    );
+    put_ref(out, quote, r.schema.as_deref(), &r.name, &r.a, r.b.as_deref());
     if let Some(ix) = &r.index_name {
         out.push_str(" using ");
         out.push_str(&quote(ix));
@@ -223,29 +194,14 @@ pub fn rewrite_connect(
     for (i, s) in items.iter_mut().enumerate() {
         changed |= follow_host(c, host, &mut s.fk);
         let mut keys = [&mut s.parent_key];
-        changed |= follow_ref(
-            c,
-            host,
-            now_schema,
-            resolve_oid,
-            &mut s.parent_schema,
-            &mut s.parent_table,
-            &mut keys,
-            None,
-        );
+        changed |=
+            follow_ref(c, host, now_schema, resolve_oid, &mut s.parent_schema, &mut s.parent_table, &mut keys, None);
         if i > 0 {
             out.push_str("; ");
         }
         out.push_str(&quote(&s.fk));
         out.push_str(" -> ");
-        put_ref(
-            &mut out,
-            quote,
-            s.parent_schema.as_deref(),
-            &s.parent_table,
-            &s.parent_key,
-            None,
-        );
+        put_ref(&mut out, quote, s.parent_schema.as_deref(), &s.parent_table, &s.parent_key, None);
     }
     changed.then_some(out)
 }
@@ -356,16 +312,7 @@ pub fn rewrite_list_lookup(
     changed |= follow_host(c, host, &mut d.fk);
     {
         let mut cols0 = [&mut d.entity_pk, &mut d.entity_attr];
-        changed |= follow_ref(
-            c,
-            host,
-            now_schema,
-            resolve_oid,
-            &mut d.schema0,
-            &mut d.rel0,
-            &mut cols0,
-            None,
-        );
+        changed |= follow_ref(c, host, now_schema, resolve_oid, &mut d.schema0, &mut d.rel0, &mut cols0, None);
     }
     {
         let mut cols1: Vec<&mut String> = Vec::with_capacity(5);
@@ -380,16 +327,7 @@ pub fn rewrite_list_lookup(
                 cols1.push(s);
             }
         }
-        changed |= follow_ref(
-            c,
-            host,
-            now_schema,
-            resolve_oid,
-            &mut d.schema1,
-            &mut d.rel1,
-            &mut cols1,
-            None,
-        );
+        changed |= follow_ref(c, host, now_schema, resolve_oid, &mut d.schema1, &mut d.rel1, &mut cols1, None);
     }
     if let Some(w) = d.where_sql.as_mut()
         && c.kind == NAME_COLUMN

@@ -205,33 +205,20 @@ fn reg_real(
         })
     }
 }
-fn reg_str(
-    name: &CStr,
-    desc: &'static CStr,
-    var: *mut *mut c_char,
-    show_id: i64,
-) -> Result<(), SiftError> {
+fn reg_str(name: &CStr, desc: &'static CStr, var: *mut *mut c_char, show_id: i64) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| {
             pg_externs::DefineCustomStringVariable(
                 name.as_ptr(),
                 desc.as_ptr(),
                 ptr::null(),
-                if show_id == 1 {
-                    OPEN_STATS_UNUSED.as_ptr()
-                } else {
-                    var
-                },
+                if show_id == 1 { OPEN_STATS_UNUSED.as_ptr() } else { var },
                 c"".as_ptr(),
                 PGC_USERSET,
                 GUC_NOT_IN_SAMPLE,
                 None,
                 None,
-                if show_id == 1 {
-                    Some(show_open_stats)
-                } else {
-                    None
-                },
+                if show_id == 1 { Some(show_open_stats) } else { None },
             )
         })
     }
@@ -360,13 +347,13 @@ pub unsafe extern "C" fn sift_rs_col_test_gucs(err: *mut SiftErrBuf) -> SiftStat
                 1000.0,
             )?;
             reg_real(
-            c"sift.test_col_merge_wal_pct",
-            c"Testing: percent of max_wal_size one pass of the merge of the overlays may write (0 = no share).",
-            SIFT_COL_AUTO_MERGE_WAL_PCT.as_ptr().cast(),
-            5.0,
-            0.0,
-            100.0,
-        )?;
+                c"sift.test_col_merge_wal_pct",
+                c"Testing: percent of max_wal_size one pass of the merge of the overlays may write (0 = no share).",
+                SIFT_COL_AUTO_MERGE_WAL_PCT.as_ptr().cast(),
+                5.0,
+                0.0,
+                100.0,
+            )?;
             reg_real(
                 c"sift.test_col_merge_buf_pct",
                 c"Testing: percent of its rows the write buffer holds above which it is due.",

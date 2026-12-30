@@ -5,8 +5,8 @@ use crate::win::stream_step::{sift_window_free, sift_window_stats};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_agg_exec::topn::tourn::TOURN_MAX_KEYS;
 use sift_agg_exec::win::plan::{
-    WinZoneEntry, win_parse_frame_options, win_prefix_func_ok, win_tail_tie_first, winx_arg_oid_ok,
-    winx_kind_by_name, winx_order_free, winx_value_oid_ok,
+    WinZoneEntry, win_parse_frame_options, win_prefix_func_ok, win_tail_tie_first, winx_arg_oid_ok, winx_kind_by_name,
+    winx_order_free, winx_value_oid_ok,
 };
 pub use sift_agg_exec::win_plan_exports_wire_types::{CSiftTournBound, CSiftWinZone};
 /// C-ABI mirror of `SiftTopNWinRow` (`src/agg/two/ffi.h`).
@@ -26,13 +26,7 @@ pub unsafe fn sift_win_tail_tie_first(zones: *const CSiftWinZone, n: u32) -> u32
         return 0;
     }
     let raw = unsafe { crate::guard::opt_slice(zones, n as usize) };
-    let entries: Vec<WinZoneEntry> = raw
-        .iter()
-        .map(|z| WinZoneEntry {
-            max: z.max,
-            has_null: z.has_null,
-        })
-        .collect();
+    let entries: Vec<WinZoneEntry> = raw.iter().map(|z| WinZoneEntry { max: z.max, has_null: z.has_null }).collect();
     win_tail_tie_first(&entries)
 }
 pub unsafe fn sift_agg_winx_order_free(s: *const CSiftWinxSpec) -> bool {
@@ -52,10 +46,7 @@ pub unsafe fn sift_agg_winx_order_free(s: *const CSiftWinxSpec) -> bool {
 /* ---- Window & Winx planning bridges ---- */
 pub unsafe fn sift_rs_winx_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
     unsafe {
-        let Some(k) = (!name.is_null())
-            .then(|| CStr::from_ptr(name).to_bytes())
-            .and_then(winx_kind_by_name)
-        else {
+        let Some(k) = (!name.is_null()).then(|| CStr::from_ptr(name).to_bytes()).and_then(winx_kind_by_name) else {
             return false;
         };
         if let Some(dst) = kind_out.as_mut() {

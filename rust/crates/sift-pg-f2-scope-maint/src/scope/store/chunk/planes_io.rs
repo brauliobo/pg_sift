@@ -1,9 +1,8 @@
 use crate::scope::store::{
-    CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_HDR,
-    SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_TOPK,
-    SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_CHUNK_BYTES,
-    SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_META_MAGIC, SIFT_SCOPE_SECTIONS_CAP,
-    SIFT_SEC_FOOTER_OFF64, SIFT_SEC_TOPK_BLOCKS, SIFT_SMETA_TOPK_WIDE,
+    CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_HDR, SEC_SCOPE_L0_SLICE,
+    SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_TOPK, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER,
+    SIFT_PAGE_PAYLOAD, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_META_MAGIC,
+    SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SEC_TOPK_BLOCKS, SIFT_SMETA_TOPK_WIDE,
 };
 use core::ffi::c_void;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -19,19 +18,15 @@ use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_packed_read;
 pub(crate) use crate::scope::store::pg_leaf::sift_f2b_hook_write_add_len;
 use crate::scope::store::pg_leaf::sift_f2b_hook_write_mark;
 pub(crate) use crate::scope::store::pg_leaf::{
-    count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused,
-    count_reused_payload, sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info,
-    sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_mark_reused, sift_f2b_hook_write_meta,
+    count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused, count_reused_payload,
+    sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow,
+    sift_f2b_hook_write_mark_reused, sift_f2b_hook_write_meta,
 };
 use crate::scope::store::syn_rt::ctree_verify_part as sift_f2b_hook_ctree_verify_part;
 fn raw_read(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     crate::scope::store::section_read_bytes(obj, off, dst)
 }
-pub(crate) fn bytes_read(
-    obj: *const CSiftScopeSection,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
+pub(crate) fn bytes_read(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     crate::scope::store::section_read_bytes(obj, off, dst)
 }
 fn footer_span_sec(
@@ -47,22 +42,14 @@ fn footer_span_sec(
     raw_read(obj, e_off + e_len - 16, &mut f)?;
     let nrec = le_u32(&f, 0);
     let flags = le_u32(&f, 4);
-    let extra = if (flags & SIFT_SEC_FOOTER_OFF64) != 0 {
-        u64::from(nrec) * 4
-    } else {
-        0
-    };
+    let extra = if (flags & SIFT_SEC_FOOTER_OFF64) != 0 { u64::from(nrec) * 4 } else { 0 };
     let span_bytes = u64::from(nrec) * u64::from(width);
     if span_bytes > e_len - 16 || extra > e_len - 16 - span_bytes {
         return Ok(None);
     }
     let span_off = e_off + e_len - 16 - extra - span_bytes;
     if span_off <= u64::from(u32::MAX) && span_bytes <= u64::from(u32::MAX) - span_off {
-        return Ok(Some(Some(CScopePlaneSpan {
-            off: span_off as u32,
-            nrec,
-            width,
-        })));
+        return Ok(Some(Some(CScopePlaneSpan { off: span_off as u32, nrec, width })));
     }
     Ok(Some(None))
 }
@@ -112,11 +99,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
         }
         let hdr_flags = le_u32(&hdr, 8);
         let hdr_nkeys = le_u32(&hdr, 16);
-        let ring = if (hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0 {
-            TOPK_ENTRY_WIDE_SIZE
-        } else {
-            TOPK_ENTRY_SIZE
-        };
+        let ring = if (hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0 { TOPK_ENTRY_WIDE_SIZE } else { TOPK_ENTRY_SIZE };
         let mut out_spans: Vec<CScopePlaneSpan> = Vec::with_capacity(SIFT_SCOPE_SECTIONS_CAP);
         for i in 0..(nsec as usize) {
             let b = &dir_buf[i * 24..(i + 1) * 24];
@@ -147,15 +130,10 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
                             && nrec <= u64::from(u32::MAX)
                             && nrec * u64::from(ring) <= u64::from(u32::MAX) - off
                         {
-                            out_spans.push(CScopePlaneSpan {
-                                off: off as u32,
-                                nrec: nrec as u32,
-                                width: ring,
-                            });
+                            out_spans.push(CScopePlaneSpan { off: off as u32, nrec: nrec as u32, width: ring });
                         }
                     } else if flags == SIFT_SEC_TOPK_BLOCKS as u16 && len >= TOPK_BLOCK_SIZE {
-                        let nblocks =
-                            u64::from(hdr_nkeys).div_ceil(SIFT_SCOPE_KEY_BLOCK as u64) + 1;
+                        let nblocks = u64::from(hdr_nkeys).div_ceil(SIFT_SCOPE_KEY_BLOCK as u64) + 1;
                         let body = len.wrapping_sub(nblocks * TOPK_BLOCK_SIZE);
                         let nrec = body / u64::from(ring);
                         let mut end = [0u8; 8];
@@ -168,11 +146,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
                             && nrec <= u64::from(u32::MAX)
                             && nrec * u64::from(ring) <= u64::from(u32::MAX) - off
                         {
-                            out_spans.push(CScopePlaneSpan {
-                                off: off as u32,
-                                nrec: nrec as u32,
-                                width: ring,
-                            });
+                            out_spans.push(CScopePlaneSpan { off: off as u32, nrec: nrec as u32, width: ring });
                         }
                     }
                 }
@@ -186,20 +160,13 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
                     let nentities = le_u32(&rh, 8);
                     let nhome = le_u32(&rh, 16);
                     let nfences = le_u32(&rh, 20);
-                    if r_magic == SIFT_ENT_ROUTE_MAGIC
-                        && r_ver == SIFT_ENT_ROUTE_VER
-                        && nentities > 0
-                    {
+                    if r_magic == SIFT_ENT_ROUTE_MAGIC && r_ver == SIFT_ENT_ROUTE_VER && nentities > 0 {
                         let ids_off = off + 32 + 8 * u64::from(nhome) + 8 * u64::from(nfences);
                         let refs_off = ids_off + 8 * u64::from(nentities);
                         let refs_end = refs_off + 4 * u64::from(nentities);
                         if refs_end <= off + len && refs_end <= u64::from(u32::MAX) {
                             for (o, w) in [(ids_off as u32, 8u32), (refs_off as u32, 4u32)] {
-                                out_spans.push(CScopePlaneSpan {
-                                    off: o,
-                                    nrec: nentities,
-                                    width: w,
-                                });
+                                out_spans.push(CScopePlaneSpan { off: o, nrec: nentities, width: w });
                             }
                         }
                     }
@@ -223,15 +190,12 @@ pub(crate) unsafe fn sift_rs_f2b_align_chunk_out(
     let fits_one_page = len64 > 0 && len64.div_ceil(SIFT_PAGE_PAYLOAD as u64) == 1;
     if !has_mark
         && fits_one_page
-        && (out_len + len64 - 1) / (SIFT_PAGE_PAYLOAD as u64)
-            != out_len / (SIFT_PAGE_PAYLOAD as u64)
+        && (out_len + len64 - 1) / (SIFT_PAGE_PAYLOAD as u64) != out_len / (SIFT_PAGE_PAYLOAD as u64)
     {
         let next = (out_len / (SIFT_PAGE_PAYLOAD as u64) + 1) * (SIFT_PAGE_PAYLOAD as u64);
         let pad = (next - out_len) as usize;
         let zeros = vec![0u8; pad];
-        unsafe {
-            crate::scope::store::common::write_scope_data(out, zeros.as_ptr().cast(), pad as u64)
-        }?;
+        unsafe { crate::scope::store::common::write_scope_data(out, zeros.as_ptr().cast(), pad as u64) }?;
     }
     Ok(())
 }
@@ -244,37 +208,22 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
     off_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (out_len, has_mark, has_mark_reused, ref_reused) =
-            crate::scope::store::scope_write_meta(out);
+        let (out_len, has_mark, has_mark_reused, ref_reused) = crate::scope::store::scope_write_meta(out);
         if ref_reused && (old_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
             *off_out = old_off;
             return Ok(());
         }
-        let old_has_cow = if old.is_null() {
-            false
-        } else {
-            sift_f2b_hook_ctree_has_cow(old.cast())
-        };
+        let old_has_cow = if old.is_null() { false } else { sift_f2b_hook_ctree_has_cow(old.cast()) };
         if has_mark_reused
             && old_has_cow
-            && crate::scope::store::scope_write_try_mark_reused(
-                out,
-                old_off,
-                u64::from(old_len),
-                SEC_SCOPE_COW_CHUNK,
-            )?
+            && crate::scope::store::scope_write_try_mark_reused(out, old_off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)?
         {
             *off_out = out_len;
             return Ok(());
         }
         count_reused_payload(u64::from(old_len));
         let read_packed = |off_p: u64, dst_b: &mut [u8]| -> Result<(), SiftError> {
-            sift_f2b_hook_ctree_packed_read(
-                old,
-                off_p,
-                dst_b.len() as u64,
-                dst_b.as_mut_ptr().cast(),
-            )
+            sift_f2b_hook_ctree_packed_read(old, off_p, dst_b.len() as u64, dst_b.as_mut_ptr().cast())
         };
         let off = if align_page && u64::from(old_len) <= (SIFT_PAGE_PAYLOAD as u64) {
             let mut buf = vec![0u8; old_len as usize];

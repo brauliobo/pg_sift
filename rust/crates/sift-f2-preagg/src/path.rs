@@ -4,9 +4,7 @@
 
 use sift_host::SiftError;
 
-use crate::wire::{
-    DimKind, PreaggSketchSpec, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SketchKind,
-};
+use crate::wire::{DimKind, PreaggSketchSpec, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SketchKind};
 
 /// Aggregate function declared in a preagg measure (`SiftPreaggMeasureFn`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
@@ -198,9 +196,7 @@ pub(crate) fn find_leaf(base: &ColSchema, parent: Option<usize>, name: &str) -> 
     if name.is_empty() {
         return None;
     }
-    let group = parent
-        .and_then(|p| base.cols.get(p))
-        .and_then(|c| c.path.as_deref());
+    let group = parent.and_then(|p| base.cols.get(p)).and_then(|c| c.path.as_deref());
     for (i, leaf) in base.cols.iter().enumerate() {
         if leaf.parent == parent
             && leaf.kind == ColKind::Scalar
@@ -245,20 +241,13 @@ pub fn filter_kind(d: &ColDef) -> Option<DimKind> {
 /// True when a column leaf supports numeric preagg measures (`numeric_leaf`).
 pub(crate) fn numeric_leaf(leaf: &ColDef) -> bool {
     !leaf.is_wide()
-        && matches!(
-            leaf.col_type,
-            ColType::Int2 | ColType::Int4 | ColType::Int8 | ColType::Float4 | ColType::Float8
-        )
+        && matches!(leaf.col_type, ColType::Int2 | ColType::Int4 | ColType::Int8 | ColType::Float4 | ColType::Float8)
         || (!leaf.is_wide() && leaf.col_type == ColType::Numeric && leaf.store == ColStore::Int)
 }
 
 fn measure_leaf(base: &ColSchema, group: Option<usize>, m: &PreaggPathMeasure) -> Option<usize> {
     let name = m.name.as_deref()?;
-    let leaf = if m.fact {
-        None
-    } else {
-        find_leaf(base, group, name)
-    };
+    let leaf = if m.fact { None } else { find_leaf(base, group, name) };
     if leaf.is_some() || m.func != MeasureFn::CountDistinct {
         return leaf;
     }
@@ -269,19 +258,13 @@ fn measure_leaf(base: &ColSchema, group: Option<usize>, m: &PreaggPathMeasure) -
 /// Validates option bucket cuts (`sift_preagg_bucket_check`).
 pub fn bucket_check(col: &ColDef, name: &str, cuts: [f64; 2]) -> Result<(), SiftError> {
     if !cuts[0].is_finite() || !cuts[1].is_finite() || cuts[0] >= cuts[1] {
-        return Err(SiftError::invalid(
-            "buckets require two finite ascending cuts",
-        ));
+        return Err(SiftError::invalid("buckets require two finite ascending cuts"));
     }
     if !matches!(col.store, ColStore::Int | ColStore::F4 | ColStore::F8) {
-        return Err(SiftError::invalid(format!(
-            "bucket leaf \"{name}\" is not a number"
-        )));
+        return Err(SiftError::invalid(format!("bucket leaf \"{name}\" is not a number")));
     }
     if col.store == ColStore::Int && col.scale > 0 {
-        return Err(SiftError::invalid(format!(
-            "scaled numeric bucket leaf \"{name}\" is not supported"
-        )));
+        return Err(SiftError::invalid(format!("scaled numeric bucket leaf \"{name}\" is not supported")));
     }
     let max_exact: f64 = 4_503_599_627_370_496.0; // 0x1p52
     if col.store == ColStore::Int
@@ -290,32 +273,16 @@ pub fn bucket_check(col: &ColDef, name: &str, cuts: [f64; 2]) -> Result<(), Sift
             || cuts[0].abs() > max_exact
             || cuts[1].abs() > max_exact)
     {
-        return Err(SiftError::invalid(format!(
-            "the cuts of the integer bucket leaf \"{name}\" must be integers"
-        )));
+        return Err(SiftError::invalid(format!("the cuts of the integer bucket leaf \"{name}\" must be integers")));
     }
     Ok(())
 }
 
-fn validate_lookup_paths(
-    base: &ColSchema,
-    decl: &ListLookupDecl,
-    out: &mut PreaggPaths,
-) -> Result<(), SiftError> {
-    let list = out
-        .group
-        .and_then(|g| base.cols.get(g))
-        .and_then(|c| c.path.as_deref())
-        .is_some_and(|p| p.ends_with("[]"));
-    if !list
-        || decl
-            .list_path
-            .as_deref()
-            .is_some_and(|lp| find_group(base, lp) != out.group)
-    {
-        return Err(SiftError::invalid(
-            "list_lookup must name the shredded list selected by unnest",
-        ));
+fn validate_lookup_paths(base: &ColSchema, decl: &ListLookupDecl, out: &mut PreaggPaths) -> Result<(), SiftError> {
+    let list =
+        out.group.and_then(|g| base.cols.get(g)).and_then(|c| c.path.as_deref()).is_some_and(|p| p.ends_with("[]"));
+    if !list || decl.list_path.as_deref().is_some_and(|lp| find_group(base, lp) != out.group) {
+        return Err(SiftError::invalid("list_lookup must name the shredded list selected by unnest"));
     }
     let fk = find_leaf(base, None, &decl.fk);
     let fk_ok = fk.is_some_and(|idx| {
@@ -344,8 +311,7 @@ fn validate_lookup_paths(
         out.bypass = find_leaf(base, None, bypass_name);
         if out.bypass.is_none() || (decl.out[1].is_some() && out.raw[1].is_none()) {
             return Err(SiftError::invalid(
-                "list_lookup bypass requires an indexed row leaf and a raw key for each output"
-                    .to_owned(),
+                "list_lookup bypass requires an indexed row leaf and a raw key for each output".to_owned(),
             ));
         }
     }
@@ -370,17 +336,12 @@ pub fn validate_paths(base: &ColSchema, spec: &PreaggPathSpec) -> Result<PreaggP
     };
 
     if let Some(unnest) = spec.unnest.as_deref() {
-        let g = find_group(base, unnest).ok_or_else(|| {
-            SiftError::invalid(format!(
-                "unnest path \"{unnest}\" is not a group in the base paths"
-            ))
-        })?;
+        let g = find_group(base, unnest)
+            .ok_or_else(|| SiftError::invalid(format!("unnest path \"{unnest}\" is not a group in the base paths")))?;
         paths.group = Some(g);
     }
     if spec.per_fact && paths.group.is_none() {
-        return Err(SiftError::invalid(
-            "per_fact requires a shredded unnest group",
-        ));
+        return Err(SiftError::invalid("per_fact requires a shredded unnest group"));
     }
     if spec.dims.len() > SIFT_PREAGG_MAX_DIMS {
         return Err(SiftError::invalid("too many preagg dimensions"));
@@ -404,20 +365,13 @@ pub fn validate_paths(base: &ColSchema, spec: &PreaggPathSpec) -> Result<PreaggP
         {
             leaf = Some(fact);
         }
-        let leaf_idx = leaf.ok_or_else(|| {
-            SiftError::invalid(format!(
-                "dimension \"{name}\" is not in the selected base paths"
-            ))
-        })?;
+        let leaf_idx =
+            leaf.ok_or_else(|| SiftError::invalid(format!("dimension \"{name}\" is not in the selected base paths")))?;
         if leaf_idx < base.cols.len() && dimension_kind(&base.cols[leaf_idx]).is_none() {
-            return Err(SiftError::invalid(format!(
-                "dimension \"{name}\" cannot be grouped in preagg cells"
-            )));
+            return Err(SiftError::invalid(format!("dimension \"{name}\" cannot be grouped in preagg cells")));
         }
         if paths.dims.contains(&leaf_idx) {
-            return Err(SiftError::invalid(format!(
-                "dimension \"{name}\" is listed more than once"
-            )));
+            return Err(SiftError::invalid(format!("dimension \"{name}\" is listed more than once")));
         }
         paths.dims.push(leaf_idx);
     }
@@ -439,10 +393,7 @@ pub fn validate_paths(base: &ColSchema, spec: &PreaggPathSpec) -> Result<PreaggP
                 m.name.as_deref().unwrap_or("")
             ))
         })?;
-        if m.func != MeasureFn::Count
-            && m.func != MeasureFn::CountDistinct
-            && !numeric_leaf(&base.cols[leaf_idx])
-        {
+        if m.func != MeasureFn::Count && m.func != MeasureFn::CountDistinct && !numeric_leaf(&base.cols[leaf_idx]) {
             return Err(SiftError::invalid(format!(
                 "measure \"{}\" requires a numeric base leaf",
                 m.name.as_deref().unwrap_or("")
@@ -453,9 +404,7 @@ pub fn validate_paths(base: &ColSchema, spec: &PreaggPathSpec) -> Result<PreaggP
 
     if let Some(bucket_name) = spec.bucket.as_deref() {
         let b = find_leaf(base, paths.group, bucket_name).ok_or_else(|| {
-            SiftError::invalid(format!(
-                "bucket \"{bucket_name}\" is not a numeric leaf of the selected base paths"
-            ))
+            SiftError::invalid(format!("bucket \"{bucket_name}\" is not a numeric leaf of the selected base paths"))
         })?;
         if !numeric_leaf(&base.cols[b]) {
             return Err(SiftError::invalid(format!(
@@ -477,13 +426,10 @@ pub fn validate_paths(base: &ColSchema, spec: &PreaggPathSpec) -> Result<PreaggP
             .and_then(|g| base.cols.get(g))
             .and_then(|c| c.path.as_deref())
             .is_some_and(|p| p.ends_with("[]"));
-        let ok = spec.per_fact
-            && is_list
-            && el.is_some_and(|idx| dimension_kind(&base.cols[idx]) == Some(DimKind::Dict32));
+        let ok =
+            spec.per_fact && is_list && el.is_some_and(|idx| dimension_kind(&base.cols[idx]) == Some(DimKind::Dict32));
         if !ok {
-            return Err(SiftError::invalid(
-                "element_enum requires a shredded text leaf of a per_fact list.",
-            ));
+            return Err(SiftError::invalid("element_enum requires a shredded text leaf of a per_fact list."));
         }
         paths.enum_leaf = el;
     }
@@ -500,9 +446,7 @@ pub fn validate_sketch_path(
     k: u16,
 ) -> Result<PreaggSketchSpec, SiftError> {
     let leaf = find_leaf(base, group, name).ok_or_else(|| {
-        SiftError::invalid(format!(
-            "sketch \"{name}\" is not a supported leaf of the selected base paths"
-        ))
+        SiftError::invalid(format!("sketch \"{name}\" is not a supported leaf of the selected base paths"))
     })?;
     let d = &base.cols[leaf];
     if d.is_wide() {
@@ -521,24 +465,15 @@ pub fn validate_sketch_path(
         Some(SketchKind::HllBytes)
     } else if matches!(d.col_type, ColType::Int2 | ColType::Int4 | ColType::Date) {
         Some(SketchKind::Hll32)
-    } else if matches!(
-        d.col_type,
-        ColType::Int8 | ColType::Timestamp | ColType::Timestamptz
-    ) {
+    } else if matches!(d.col_type, ColType::Int8 | ColType::Timestamp | ColType::Timestamptz) {
         Some(SketchKind::Hll64)
     } else {
         None
     };
-    let spec = PreaggSketchSpec {
-        leaf: leaf as u16,
-        kind: kind.map_or(0, |k| k as u16),
-        k: if kll { k } else { 0 },
-        pad: 0,
-    };
+    let spec =
+        PreaggSketchSpec { leaf: leaf as u16, kind: kind.map_or(0, |k| k as u16), k: if kll { k } else { 0 }, pad: 0 };
     if !spec.is_valid(base.cols.len()) {
-        return Err(SiftError::invalid(format!(
-            "sketch \"{name}\" has an unsupported type or parameter"
-        )));
+        return Err(SiftError::invalid(format!("sketch \"{name}\" has an unsupported type or parameter")));
     }
     Ok(spec)
 }

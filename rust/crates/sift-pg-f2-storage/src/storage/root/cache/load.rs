@@ -3,9 +3,7 @@ use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
-use crate::f2::storage::root::tail::prims::{
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes,
-};
+use crate::f2::storage::root::tail::prims::{sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes};
 use crate::guard::opt_slice;
 use crate::host::sift_cache_limit_bytes;
 use core::ffi::c_int;
@@ -22,19 +20,13 @@ unsafe fn load_snap(
     is_unique: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let src = if !prev.is_null() {
-            prev
-        } else {
-            s.cast_const()
-        };
+        let src = if !prev.is_null() { prev } else { s.cast_const() };
         leaf::f2r_visit_load();
         let mut at = *registry;
         let mut scopes = ptr::null_mut();
         let mut nscopes: c_int = 0;
         let mut scratch = ptr::null_mut();
-        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
-                c"sift plan snapshot read".as_ptr(),
-                &mut scratch))?;
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift plan snapshot read".as_ptr(), &mut scratch))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let res = (|| -> Result<bool, SiftError> {
             let struct_guard = crate::f2::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
@@ -60,8 +52,7 @@ unsafe fn load_snap(
             let admitted = (dir_bytes as usize) <= sift_cache_limit_bytes() && room_ok;
             let scx = (*s).cx;
             let _scx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
-            let lists = alloc_in(scx.cast(), nn.max(1) * size_of::<CPlanPartList>(), true)?
-                .cast::<CPlanPartList>();
+            let lists = alloc_in(scx.cast(), nn.max(1) * size_of::<CPlanPartList>(), true)?.cast::<CPlanPartList>();
             let mut reused = vec![false; sn.max(1)];
             if sn > 0 {
                 let src_ref = &*src;
@@ -79,20 +70,11 @@ unsafe fn load_snap(
                 let new_pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
                 let new_gens: Vec<u64> = mr_ents.iter().map(|e| e.manifest_gen).collect();
                 let mut matches = vec![-1i32; nn.max(1)];
-                let ht_len = if src_ref.part_id_ht.is_null() {
-                    0
-                } else {
-                    src_ref.part_id_mask + 1
-                };
+                let ht_len = if src_ref.part_id_ht.is_null() { 0 } else { src_ref.part_id_mask + 1 };
                 sift_f2_agg::f2_root::cache_plan::match_reused_partlists(
                     &old_pids,
                     &old_gens,
-                    (ht_len > 0).then(|| {
-                        (
-                            opt_slice(src_ref.part_id_ht, ht_len as usize),
-                            src_ref.part_id_mask,
-                        )
-                    }),
+                    (ht_len > 0).then(|| (opt_slice(src_ref.part_id_ht, ht_len as usize), src_ref.part_id_mask)),
                     &new_pids,
                     &new_gens,
                     &mut matches[..nn],
@@ -172,18 +154,10 @@ unsafe fn load_snap(
                 }
                 next
             };
-            let entries = alloc_in(
-                scx.cast(),
-                nn.max(1) * size_of::<CSiftPartitionEntry>(),
-                false,
-            )?
-            .cast::<CSiftPartitionEntry>();
-            let kept = alloc_in(
-                scx.cast(),
-                ns.max(1) * size_of::<CSiftManifestScopeRef>(),
-                false,
-            )?
-            .cast::<CSiftManifestScopeRef>();
+            let entries = alloc_in(scx.cast(), nn.max(1) * size_of::<CSiftPartitionEntry>(), false)?
+                .cast::<CSiftPartitionEntry>();
+            let kept = alloc_in(scx.cast(), ns.max(1) * size_of::<CSiftManifestScopeRef>(), false)?
+                .cast::<CSiftManifestScopeRef>();
             if nn > 0 {
                 sift_pg_base::guard::copy_opt(mr.entries, entries, nn);
             }
@@ -207,10 +181,7 @@ unsafe fn load_snap(
             for i in 0..nn {
                 new_nparts += (*lists.add(i)).nparts.max(0) as u32;
             }
-            let mut sampled = [F2RsPartKeyC {
-                part_gen: 0,
-                header_blk: 0,
-            }; 16];
+            let mut sampled = [F2RsPartKeyC { part_gen: 0, header_blk: 0 }; 16];
             let nsam = src_ref.card_nsampled.clamp(0, 16) as usize;
             for k in 0..nsam {
                 sampled[k] = F2RsPartKeyC {
@@ -222,10 +193,7 @@ unsafe fn load_snap(
             for pl in opt_slice(lists, nn) {
                 for j in 0..usize::try_from(pl.nparts).unwrap_or(0) {
                     let d = &*pl.parts.add(j);
-                    live.push(F2RsPartKeyC {
-                        part_gen: d.part_gen,
-                        header_blk: d.header_blk,
-                    });
+                    live.push(F2RsPartKeyC { part_gen: d.part_gen, header_blk: d.header_blk });
                 }
             }
             let km = F2RsCardKeepMetaC {
@@ -247,13 +215,8 @@ unsafe fn load_snap(
                 new_nparts,
             };
             let mut new_card_version = 0u64;
-            let keep_card = sift_f2rs_should_keep_card_view(
-                &km,
-                &reused[..sn],
-                &sampled[..nsam],
-                &live,
-                &mut new_card_version,
-            );
+            let keep_card =
+                sift_f2rs_should_keep_card_view(&km, &reused[..sn], &sampled[..nsam], &live, &mut new_card_version);
             let mut parts_fp = 0u64;
             let mut vis_fp = 0u64;
             if is_unique {
@@ -277,14 +240,7 @@ unsafe fn load_snap(
                     }
                 }
                 let mut visited = 0u64;
-                sift_f2rs_fingerprint_plan_parts(
-                    &pids,
-                    &nper_fp,
-                    &fp_parts,
-                    &mut parts_fp,
-                    &mut vis_fp,
-                    &mut visited,
-                );
+                sift_f2rs_fingerprint_plan_parts(&pids, &nper_fp, &fp_parts, &mut parts_fp, &mut vis_fp, &mut visited);
                 leaf::f2r_count_unique_warm_fp_part(visited);
             }
             if prev.is_null() {
@@ -333,13 +289,9 @@ unsafe fn load_snap(
                 sr.card_built = false;
                 sr.card_nsampled = 0;
             }
-            for old_ptr in [
-                sr.partlists.cast(),
-                sr.partitions.cast(),
-                sr.scopes.cast(),
-                sr.part_id_ht.cast(),
-                sr.scope_maps,
-            ] {
+            for old_ptr in
+                [sr.partlists.cast(), sr.partitions.cast(), sr.scopes.cast(), sr.part_id_ht.cast(), sr.scope_maps]
+            {
                 if !old_ptr.is_null() {
                     pg_free(old_ptr);
                 }
@@ -394,11 +346,7 @@ pub(super) unsafe fn build_snap(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
             let mut cx = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
-            let cst = sift_f2s3_chk_mcxt_create_try(
-                c"sift cache plan snapshot".as_ptr(),
-                &mut cx,
-                &mut eb,
-            );
+            let cst = sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshot".as_ptr(), &mut cx, &mut eb);
             drop(_mcxt);
             sift_pg_base::pg::error::check_status(cst, &eb)?;
             s = { alloc_in(cx, size_of::<CSiftPlanSnapshot>(), true)? }.cast();

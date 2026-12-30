@@ -1,13 +1,12 @@
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::uniq::{
-    CItemPointerData, CRelFileLocator, CShmUniqEntry, CUniqHit, CUniqHits, CUniqKey, SIFT_FIB64,
-    SIFT_UNIQ_HITS, SIFT_UNIQ_INLINE_MAX, SIFT_UNIQ_LEN_EXTERNAL, SIFT_UNIQ_SHM_BUCKETS,
-    SIFT_UNIQ_SHM_SLOTS, SIFT_UNIQ_SHM_SPARE, SIFT_UNIQ_SHM_STRIPES, sift_fmix64,
-    sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_dsm_try, sift_r3_uniq_dsm_why,
-    sift_r3_uniq_gate_abort, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
+    CItemPointerData, CRelFileLocator, CShmUniqEntry, CUniqHit, CUniqHits, CUniqKey, SIFT_FIB64, SIFT_UNIQ_HITS,
+    SIFT_UNIQ_INLINE_MAX, SIFT_UNIQ_LEN_EXTERNAL, SIFT_UNIQ_SHM_BUCKETS, SIFT_UNIQ_SHM_SLOTS, SIFT_UNIQ_SHM_SPARE,
+    SIFT_UNIQ_SHM_STRIPES, sift_fmix64, sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_dsm_try,
+    sift_r3_uniq_dsm_why, sift_r3_uniq_gate_abort, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
     sift_r3_uniq_lwlock_rel, sift_r3_uniq_register_shm_cbs_try, sift_r3_uniq_step_unlink,
-    sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg,
-    sift_r3_uniq_varlena_inline, sift_r3_uniq_xid_runs,
+    sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, sift_r3_uniq_varlena_inline,
+    sift_r3_uniq_xid_runs,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_int, c_void};
@@ -86,16 +85,10 @@ fn registry() -> Result<*mut UniqShm, SiftError> {
             if raw.is_null() {
                 let why = {
                     let s = sift_r3_uniq_dsm_why();
-                    if s.is_null() {
-                        String::new()
-                    } else {
-                        CStr::from_ptr(s).to_string_lossy().into_owned()
-                    }
+                    if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() }
                 };
                 return Err(SiftError::oom(
-                    format!(
-                        "could not map the registry of the keys of UNIQUE sift_col indexes: {why}"
-                    ),
+                    format!("could not map the registry of the keys of UNIQUE sift_col indexes: {why}"),
                     "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).",
                 ));
             }
@@ -108,11 +101,7 @@ fn registry() -> Result<*mut UniqShm, SiftError> {
 }
 #[inline]
 fn entry_is(e: &CShmUniqEntry, k: &CUniqKey) -> bool {
-    if e.key_hash != k.hash
-        || e.key_fp64 != k.fp64
-        || e.inline_len != k.len
-        || e.locator != k.locator
-    {
+    if e.key_hash != k.hash || e.key_fp64 != k.fp64 || e.inline_len != k.len || e.locator != k.locator {
         return false;
     }
     k.len == SIFT_UNIQ_LEN_EXTERNAL || e.inline_key[..k.len as usize] == k.bytes[..k.len as usize]
@@ -170,9 +159,7 @@ fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
                 sift_r3_uniq_lwlock_acq(lock_ptr, true);
                 for item in grp {
                     let sl = item.slot;
-                    if u.slot[sl as usize].state == SIFT_UNIQ_ACTIVE
-                        && u.slot[sl as usize].xid == item.xid
-                    {
+                    if u.slot[sl as usize].state == SIFT_UNIQ_ACTIVE && u.slot[sl as usize].xid == item.xid {
                         entry_free(u, sl);
                     }
                 }
@@ -275,12 +262,7 @@ fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
     let i = take_free(u, st_idx);
     if i != 0 { i } else { take_spare(u) }
 }
-pub unsafe fn sift_uniq_key_begin(
-    k: *mut CUniqKey,
-    locator: &CRelFileLocator,
-    hash: u32,
-    ncols: c_int,
-) {
+pub unsafe fn sift_uniq_key_begin(k: *mut CUniqKey, locator: &CRelFileLocator, hash: u32, ncols: c_int) {
     unsafe {
         *k = CUniqKey {
             locator: *locator,
@@ -304,13 +286,8 @@ pub unsafe fn sift_uniq_key_add(
     hash64: u64,
 ) {
     unsafe {
-        k.fp64 = sift_fmix64(
-            k.fp64
-                ^ hash64
-                    .wrapping_add(SIFT_FIB64)
-                    .wrapping_add(k.fp64 << 6)
-                    .wrapping_add(k.fp64 >> 2),
-        );
+        k.fp64 =
+            sift_fmix64(k.fp64 ^ hash64.wrapping_add(SIFT_FIB64).wrapping_add(k.fp64 << 6).wrapping_add(k.fp64 >> 2));
         k.added += 1;
         if k.len == SIFT_UNIQ_LEN_EXTERNAL || isnull || typlen == 0 || (typlen < 0 && k.ncols > 1) {
             k.len = SIFT_UNIQ_LEN_EXTERNAL;
@@ -331,11 +308,7 @@ pub unsafe fn sift_uniq_key_add(
             return;
         }
         if !p.is_null() {
-            sift_pg_base::guard::copy_opt(
-                p,
-                k.bytes.as_mut_ptr().add(k.len as usize),
-                len.max(0) as usize,
-            );
+            sift_pg_base::guard::copy_opt(p, k.bytes.as_mut_ptr().add(k.len as usize), len.max(0) as usize);
         } else {
             let v = value as u64;
             for b in 0..len as usize {
@@ -356,11 +329,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_on_xact_end() {
     owned_release_where(0, |_| true);
     OWNED.with(|c| c.borrow_mut().clear());
 }
-pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(
-    is_abort: bool,
-    my_subid: u32,
-    parent_subid: u32,
-) {
+pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(is_abort: bool, my_subid: u32, parent_subid: u32) {
     if is_abort {
         sift_r3_uniq_gate_abort();
         let first = OWNED.with(|c| {
@@ -410,8 +379,7 @@ pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Res
         }
         sift_r3_uniq_lwlock_rel(lock_ptr);
         let n = cand.len();
-        let hit_buf =
-            scope_alloc(n.max(1) * core::mem::size_of::<CUniqHit>(), false)?.cast::<CUniqHit>();
+        let hit_buf = scope_alloc(n.max(1) * core::mem::size_of::<CUniqHit>(), false)?.cast::<CUniqHit>();
         let mut ended = vec![false; n];
         let (mut any_ended, mut nhits) = (false, 0usize);
         for c in 0..n {
@@ -441,11 +409,7 @@ pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Res
         Ok(())
     }
 }
-pub(crate) fn uniq_shm_reserve_impl(
-    k: &CUniqKey,
-    xid: u32,
-    tid: CItemPointerData,
-) -> Result<bool, SiftError> {
+pub(crate) fn uniq_shm_reserve_impl(k: &CUniqKey, xid: u32, tid: CItemPointerData) -> Result<bool, SiftError> {
     unsafe {
         let u = &mut *registry()?;
         sift_r3_uniq_register_shm_cbs_try()?;
@@ -484,13 +448,7 @@ pub(crate) fn uniq_shm_reserve_impl(
         u.bucket[bidx] = i + 1;
         let subid = sift_r3_uniq_cur_subxid();
         OWNED.with(|c| {
-            c.borrow_mut().push(Owned {
-                slot: i,
-                stripe: st_idx as u32,
-                xid,
-                subid,
-                locator: k.locator,
-            });
+            c.borrow_mut().push(Owned { slot: i, stripe: st_idx as u32, xid, subid, locator: k.locator });
         });
         sift_r3_uniq_lwlock_rel(lock_ptr);
         Ok(true)
@@ -511,10 +469,7 @@ pub unsafe fn sift_r3_uniq_shm_reserve(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
-    out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(out: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let u = &*registry()?;
@@ -529,10 +484,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
         })
     }
 }
-pub unsafe extern "C" fn sift_r3_uniq_shm_test_sweep(
-    stripe: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_r3_uniq_shm_test_sweep(stripe: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let u = &mut *registry()?;

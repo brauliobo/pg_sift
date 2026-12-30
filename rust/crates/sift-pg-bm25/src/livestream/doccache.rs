@@ -2,9 +2,8 @@ use super::{DOCSET_MAX_RESERVE, doccache_release};
 use crate::host::{alloc_typed, pg_alloc_res, res_out_to_status, res_to_status};
 use crate::liveness::seg_live_rows_rs;
 use crate::seg_abi::{
-    CDocCache, CDocMap, CDocSet, CSBDocSlots, CSBDocs, CSiftDocChunk, CSiftSegment,
-    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, dl_code_bits, dl_row_bytes,
-    seg_note_stream_docs, sift_key_block,
+    CDocCache, CDocMap, CDocSet, CSBDocSlots, CSBDocs, CSiftDocChunk, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
+    SIFT_SEG_DIRTY, dl_code_bits, dl_row_bytes, seg_note_stream_docs, sift_key_block,
 };
 use crate::segment::{indexed_rs, seg_corrupt_err, seg_docs_rs, sift_seg_release_sb};
 use core::mem::size_of;
@@ -61,12 +60,7 @@ unsafe fn bits_or(mut dst: *mut u8, pos: u32, mut m: u64) {
         }
     }
 }
-unsafe fn sbdocs_mark_dead(
-    seg: &mut CSiftSegment,
-    dm: &CDocMap,
-    sb: u32,
-    e: &mut CSBDocs,
-) -> Result<bool, SiftError> {
+unsafe fn sbdocs_mark_dead(seg: &mut CSiftSegment, dm: &CDocMap, sb: u32, e: &mut CSBDocs) -> Result<bool, SiftError> {
     unsafe {
         let mut legacy = <SiftGrp as FromZeros>::new_zeroed();
         let g_ptr = seg_live_rows_rs(seg, sb, &raw mut legacy)?;
@@ -75,10 +69,7 @@ unsafe fn sbdocs_mark_dead(
         let gw = g_ref.map_or(0, |g| g.w as usize);
         let (ix, mut any) = (&*dm.ix, 0u64);
         for p in 0..SIFT_SB_PAGES {
-            let present = opt_slice(
-                dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS),
-                SIFT_OFFMASK_WORDS,
-            );
+            let present = opt_slice(dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS), SIFT_OFFMASK_WORDS);
             let mut live = [0u64; SIFT_OFFMASK_WORDS];
             if let Some(g) = g_ref
                 && ((g.pages[p / 64] >> (p % 64)) & 1) != 0
@@ -122,10 +113,7 @@ unsafe fn sbdocs_build(dc: &mut CDocCache, sb: u32) -> Result<*mut CSBDocs, Sift
         let seg = &mut *dc.seg;
         let mut ch = <CSiftDocChunk as FromZeros>::new_zeroed();
         if !seg_docs_rs(seg, sb, &mut ch)? {
-            return Err(seg_corrupt_err(
-                seg,
-                c"A posting lies in a superblock without docs.",
-            ));
+            return Err(seg_corrupt_err(seg, c"A posting lies in a superblock without docs."));
         }
         seg_note_stream_docs(ch.ndocs);
         ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
@@ -134,11 +122,7 @@ unsafe fn sbdocs_build(dc: &mut CDocCache, sb: u32) -> Result<*mut CSBDocs, Sift
         let mut slots = <CSBDocSlots as FromZeros>::new_zeroed();
         let total = sbdocs_layout(dm, bits, &mut slots);
         let dllen = ((total as usize) * bits) / 8;
-        let deadlen = if ch.dirty {
-            (total as usize).div_ceil(8)
-        } else {
-            0
-        };
+        let deadlen = if ch.dirty { (total as usize).div_ceil(8) } else { 0 };
         let e_ptr = sbdocs_room(dc, size_of::<CSBDocs>() + dllen + deadlen)?;
         let e = &mut *e_ptr;
         e.dc = dc;
@@ -160,10 +144,7 @@ pub(super) unsafe fn sbdocs_get_rs(dc: &mut CDocCache, sb: u32) -> Result<*mut C
     unsafe {
         let (set_ptr, seg_gen) = (dc.set, (&*dc.seg).entry.seg_gen);
         let nbuckets = (&*set_ptr).nbuckets;
-        let bidx = ((u64::from(sb)
-            .wrapping_mul(0x9e37_79b1)
-            .wrapping_add(seg_gen))
-            % (nbuckets as u64)) as usize;
+        let bidx = ((u64::from(sb).wrapping_mul(0x9e37_79b1).wrapping_add(seg_gen)) % (nbuckets as u64)) as usize;
         let bucket = &mut opt_slice_mut((&*set_ptr).buckets, nbuckets)[bidx];
         let mut e = *bucket;
         while !e.is_null() {
@@ -243,11 +224,7 @@ pub(super) unsafe fn docset_init_rs(
             set.share = ptr::null_mut();
             set.buckets = alloc_typed::<*mut CSBDocs>(mcxt, n, false, false)?;
         }
-        sift_pg_base::guard::opt_slice_mut(
-            set.buckets.cast::<u8>(),
-            n * core::mem::size_of::<*mut CSBDocs>(),
-        )
-        .fill(0);
+        sift_pg_base::guard::opt_slice_mut(set.buckets.cast::<u8>(), n * core::mem::size_of::<*mut CSBDocs>()).fill(0);
     }
     Ok(())
 }
@@ -259,22 +236,11 @@ pub(super) unsafe fn doccache_init_rs(
     shared: *mut CDocSet,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(
-            (dc as *mut CDocCache).cast::<u8>(),
-            core::mem::size_of::<CDocCache>(),
-        )
-        .fill(0);
+        sift_pg_base::guard::opt_slice_mut((dc as *mut CDocCache).cast::<u8>(), core::mem::size_of::<CDocCache>())
+            .fill(0);
         dc.seg = seg;
-        dc.mcxt = if !shared.is_null() {
-            (&*shared).entries
-        } else {
-            mcxt
-        };
-        dc.set = if !shared.is_null() {
-            shared
-        } else {
-            &raw mut dc.own
-        };
+        dc.mcxt = if !shared.is_null() { (&*shared).entries } else { mcxt };
+        dc.set = if !shared.is_null() { shared } else { &raw mut dc.own };
         if shared.is_null() && budget > 0 {
             docset_init_rs(&mut dc.own, mcxt, budget, false)?;
         }

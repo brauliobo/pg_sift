@@ -26,11 +26,10 @@ pub(crate) struct CDelCommitEdit {
 }
 pub(super) use crate::f2::storage::l0::del::pg::{
     sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
-    sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_guard_finish,
-    sift_r3_del_guard_new_try, sift_r3_del_l0_lock_range_try, sift_r3_del_lf_snapshot_try,
-    sift_r3_del_lock_pair_try, sift_r3_del_maint_step_active, sift_r3_del_mem_begin_try,
-    sift_r3_del_mem_end, sift_r3_del_mem_used, sift_r3_del_pend_chain_try,
-    sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try,
+    sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_guard_finish, sift_r3_del_guard_new_try,
+    sift_r3_del_l0_lock_range_try, sift_r3_del_lf_snapshot_try, sift_r3_del_lock_pair_try,
+    sift_r3_del_maint_step_active, sift_r3_del_mem_begin_try, sift_r3_del_mem_end, sift_r3_del_mem_used,
+    sift_r3_del_pend_chain_try, sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try,
     sift_r3_del_rel_is_index_appends,
 };
 #[inline]
@@ -56,9 +55,7 @@ pub(super) unsafe fn pd_level(d: *const CPartDesc) -> u8 {
 #[inline]
 pub(super) unsafe fn dvd_part_takes(d: *const CPartDesc) -> bool {
     unsafe {
-        (*d).dv_blk != INVALID_BLOCK_NUMBER
-            && ((*d).flags & SIFT_PART_FLAG_DV_SETTLED as u16) == 0
-            && pd_ndead(d) > 0
+        (*d).dv_blk != INVALID_BLOCK_NUMBER && ((*d).flags & SIFT_PART_FLAG_DV_SETTLED as u16) == 0 && pd_ndead(d) > 0
     }
 }
 pub(super) struct CxScopeGuard {
@@ -75,16 +72,10 @@ impl CxScopeGuard {
     pub(super) unsafe fn create_inactive(name: *const c_char) -> Result<Self, SiftError> {
         let old = unsafe { sift_r3_mcxt_current() };
         let cx = unsafe { sift_r3_rb_ctx_create(old, name)? };
-        Ok(Self {
-            guard: core::cell::Cell::new(None),
-            old,
-            cx,
-        })
+        Ok(Self { guard: core::cell::Cell::new(None), old, cx })
     }
     pub(super) unsafe fn switch(&self) {
-        self.guard.set(Some(unsafe {
-            sift_pg_base::pg::PgMcxtGuard::switch(self.cx)
-        }));
+        self.guard.set(Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.cx) }));
     }
     pub(super) fn restore(&self) {
         self.guard.set(None);
@@ -104,10 +95,7 @@ pub(super) struct MemGuard {
 }
 impl MemGuard {
     pub(super) unsafe fn enter(root_cx: *mut sift_abi::HostMemCtx, mem: *mut c_void) -> Self {
-        Self {
-            _guard: Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(root_cx) }),
-            mem,
-        }
+        Self { _guard: Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(root_cx) }), mem }
     }
 }
 impl Drop for MemGuard {
@@ -124,10 +112,7 @@ pub(crate) struct UncommittedGuard {
 }
 impl UncommittedGuard {
     pub(super) unsafe fn new(rel: *mut HostRel) -> Result<Self, SiftError> {
-        Ok(Self {
-            ptr: unsafe { sift_r3_del_guard_new_try(rel)? },
-            committed: false,
-        })
+        Ok(Self { ptr: unsafe { sift_r3_del_guard_new_try(rel)? }, committed: false })
     }
     pub(super) fn disarm(&mut self) {
         self.committed = true;
@@ -183,12 +168,7 @@ impl Drop for PendRollbackGuard {
     fn drop(&mut self) {
         if self.active {
             unsafe {
-                sift_r3_pend_release_until_quiet(
-                    self.rel,
-                    self.part_id,
-                    self.pend_head,
-                    self.pend_base,
-                );
+                sift_r3_pend_release_until_quiet(self.rel, self.part_id, self.pend_head, self.pend_base);
                 let _ = sift_r3_del_pend_release_trimmed_try(
                     self.rel,
                     self.part_id,

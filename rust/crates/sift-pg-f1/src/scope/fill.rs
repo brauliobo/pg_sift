@@ -53,11 +53,10 @@ pub struct ScopeFillState {
 #[cfg(feature = "testing")]
 use crate::conn::pg::dispatch::sift_r3_scope_snap_xmin;
 use crate::conn::pg::dispatch::{
-    sift_r3_scope_carry_info, sift_r3_scope_close_rel, sift_r3_scope_cut_info,
-    sift_r3_scope_fill_init_hook, sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes,
-    sift_r3_scope_maint_work_mem_kb, sift_r3_scope_open_all, sift_r3_scope_parent_rows,
-    sift_r3_scope_probe_begin, sift_r3_scope_probe_key, sift_r3_scope_scan_pairs,
-    sift_r3_scope_snap_begin, sift_r3_scope_snap_end,
+    sift_r3_scope_carry_info, sift_r3_scope_close_rel, sift_r3_scope_cut_info, sift_r3_scope_fill_init_hook,
+    sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes, sift_r3_scope_maint_work_mem_kb,
+    sift_r3_scope_open_all, sift_r3_scope_parent_rows, sift_r3_scope_probe_begin, sift_r3_scope_probe_key,
+    sift_r3_scope_scan_pairs, sift_r3_scope_snap_begin, sift_r3_scope_snap_end,
 };
 pub(super) use crate::conn::pg::dispatch::{
     sift_r3_scope_probe_close_run, sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
@@ -92,13 +91,7 @@ unsafe fn list_load(
         }
         *budget -= (n as usize) * pair_sz;
         let mut v: Vec<SiftScopePairC> = Vec::with_capacity(n as usize);
-        sift_r3_scope_scan_pairs(
-            src,
-            snap,
-            add_pair_cb,
-            (&mut v as *mut Vec<SiftScopePairC>).cast(),
-            false,
-        )?;
+        sift_r3_scope_scan_pairs(src, snap, add_pair_cb, (&mut v as *mut Vec<SiftScopePairC>).cast(), false)?;
         pairs_distinct(&mut v);
         Ok(Some(v))
     }
@@ -121,14 +114,8 @@ fn walk_join_runs(
             }
             continue;
         }
-        let ie = i + v[i..]
-            .iter()
-            .take_while(|x| x.member == v[i].member)
-            .count();
-        let je = j + g[j..]
-            .iter()
-            .take_while(|x| x.member == g[j].member)
-            .count();
+        let ie = i + v[i..].iter().take_while(|x| x.member == v[i].member).count();
+        let je = j + g[j..].iter().take_while(|x| x.member == g[j].member).count();
         on_match(&v[i..ie], &g[j..je]);
         i = ie;
         j = je;
@@ -145,10 +132,7 @@ fn join_via_append(v: &[SiftScopePairC], g: &[SiftScopePairC], out: &mut Vec<Sif
     walk_join_runs(v, g, |vs, gs| {
         for vx in vs {
             for gy in gs {
-                out.push(SiftScopePairC {
-                    member: vx.key,
-                    key: gy.key,
-                });
+                out.push(SiftScopePairC { member: vx.key, key: gy.key });
             }
         }
     });
@@ -198,13 +182,7 @@ unsafe fn probe_begin(
     } else {
         ptr::null_mut()
     };
-    Ok(ScopeProbe {
-        probe,
-        out_att,
-        km,
-        seen: HashMap::with_capacity(1024),
-        pool: Vec::new(),
-    })
+    Ok(ScopeProbe { probe, out_att, km, seen: HashMap::with_capacity(1024), pool: Vec::new() })
 }
 unsafe fn map_begin(
     cx: *mut HostMemCtx,
@@ -241,27 +219,12 @@ unsafe fn map_begin(
         } else {
             (None, None, None)
         };
-        Ok(ScopeMap {
-            njournals: nj,
-            stamp,
-            fk_leaf,
-            kma: srcs[0].kma,
-            ids: Vec::new(),
-            pairs,
-            hops,
-            d,
-            v,
-            g,
-        })
+        Ok(ScopeMap { njournals: nj, stamp, fk_leaf, kma: srcs[0].kma, ids: Vec::new(), pairs, hops, d, v, g })
     }
 }
-unsafe fn alloc_fill(
-    mcxt: *mut HostMemCtx,
-    state: ScopeFillState,
-) -> Result<*mut SiftScopeFillHeadC, SiftError> {
+unsafe fn alloc_fill(mcxt: *mut HostMemCtx, state: ScopeFillState) -> Result<*mut SiftScopeFillHeadC, SiftError> {
     unsafe {
-        let head: *mut SiftScopeFillHeadC =
-            (host_alloc(mcxt, size_of::<SiftScopeFillHeadC>(), 8, true)).cast();
+        let head: *mut SiftScopeFillHeadC = (host_alloc(mcxt, size_of::<SiftScopeFillHeadC>(), 8, true)).cast();
         let (st_ptr, _) = crate::pg::mcxt::pg_own_box(mcxt, state)?;
         sift_r3_scope_fill_init_hook(head);
         (*head).state = st_ptr.cast();
@@ -276,11 +239,7 @@ pub(super) fn run_trim(p: &mut ScopeProbe) {
         p.pool.clear();
     }
 }
-pub(super) unsafe fn run_answer(
-    p: &mut ScopeProbe,
-    run: *mut c_void,
-    val: i64,
-) -> Result<(usize, usize), SiftError> {
+pub(super) unsafe fn run_answer(p: &mut ScopeProbe, run: *mut c_void, val: i64) -> Result<(usize, usize), SiftError> {
     if let Some(&range) = p.seen.get(&val) {
         return Ok(range);
     }
@@ -291,10 +250,7 @@ pub(super) unsafe fn run_answer(
     keys.dedup();
     let cnt = keys.len();
     for k in keys {
-        p.pool.push(SiftScopePairC {
-            member: val,
-            key: k,
-        });
+        p.pool.push(SiftScopePairC { member: val, key: k });
     }
     p.seen.insert(val, (start, cnt));
     Ok((start, cnt))
@@ -318,11 +274,7 @@ pub fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnS
     if a.lineage != b.lineage || a.xmin < 3 || b.xmin < 3 {
         return SiftConnStampC::default();
     }
-    if (a.xmin.wrapping_sub(b.xmin) as i32) < 0 {
-        a
-    } else {
-        b
-    }
+    if (a.xmin.wrapping_sub(b.xmin) as i32) < 0 { a } else { b }
 }
 pub unsafe fn sift_rs_scope_fill_begin(
     index: *mut HostRel,
@@ -370,19 +322,8 @@ pub unsafe fn sift_rs_scope_fill_begin(
             if !probing && !is_par && !snap.is_null() {
                 sift_r3_scope_snap_end(snap)?;
             }
-            let kept_snap = if !probing || is_par {
-                ptr::null_mut()
-            } else {
-                snap
-            };
-            alloc_fill(
-                mcxt,
-                ScopeFillState {
-                    _cx: mcxt,
-                    snap: kept_snap,
-                    maps,
-                },
-            )
+            let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap };
+            alloc_fill(mcxt, ScopeFillState { _cx: mcxt, snap: kept_snap, maps })
         })();
         let head = res?;
         *out = head;
@@ -404,51 +345,20 @@ pub struct SiftRsScopeFillBeginRelArgs {
 }
 #[cfg(feature = "testing")]
 pub unsafe fn sift_rs_scope_fill_begin_rel(
-    SiftRsScopeFillBeginRelArgs {
-        mcxt,
-        rel,
-        btree,
-        member,
-        key,
-        rows,
-        out,
-        err,
-    }: SiftRsScopeFillBeginRelArgs,
+    SiftRsScopeFillBeginRelArgs { mcxt, rel, btree, member, key, rows, out, err }: SiftRsScopeFillBeginRelArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
             let (snap, is_par) = sift_r3_scope_snap_begin()?;
-            let src = ScopeSrcC {
-                rel,
-                btree,
-                a: member,
-                b: key,
-                km: ptr::null_mut(),
-                kma: ptr::null_mut(),
-            };
-            let stamp = SiftConnStampC {
-                lineage: 0,
-                xmin: sift_r3_scope_snap_xmin(snap),
-                reserved: 0,
-            };
+            let src = ScopeSrcC { rel, btree, a: member, b: key, km: ptr::null_mut(), kma: ptr::null_mut() };
+            let stamp = SiftConnStampC { lineage: 0, xmin: sift_r3_scope_snap_xmin(snap), reserved: 0 };
             let m = map_begin(mcxt, &[src], snap, rows, &[stamp], 0)?;
             let probing = m.d.is_some();
             if !probing && !is_par && !snap.is_null() {
                 sift_r3_scope_snap_end(snap)?;
             }
-            let kept_snap = if !probing || is_par {
-                ptr::null_mut()
-            } else {
-                snap
-            };
-            let head = alloc_fill(
-                mcxt,
-                ScopeFillState {
-                    _cx: mcxt,
-                    snap: kept_snap,
-                    maps: vec![m],
-                },
-            )?;
+            let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap };
+            let head = alloc_fill(mcxt, ScopeFillState { _cx: mcxt, snap: kept_snap, maps: vec![m] })?;
             *out = head;
             Ok(())
         };
@@ -485,14 +395,7 @@ pub unsafe fn sift_rs_scope_fill_carry(
                     g: None,
                 });
             }
-            let head = alloc_fill(
-                mcxt,
-                ScopeFillState {
-                    _cx: mcxt,
-                    snap: ptr::null_mut(),
-                    maps,
-                },
-            )?;
+            let head = alloc_fill(mcxt, ScopeFillState { _cx: mcxt, snap: ptr::null_mut(), maps })?;
             *out = head;
             Ok(())
         };
@@ -524,10 +427,7 @@ pub unsafe fn sift_scope_fill_fk_leaf(f: *const SiftScopeFillHeadC, scope: c_int
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
     st.maps[scope as usize].fk_leaf
 }
-pub unsafe extern "C" fn sift_rs_scope_hook_journals(
-    f: *const SiftScopeFillHeadC,
-    scope: c_int,
-) -> c_int {
+pub unsafe extern "C" fn sift_rs_scope_hook_journals(f: *const SiftScopeFillHeadC, scope: c_int) -> c_int {
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
     st.maps[scope as usize].njournals as i32
 }
@@ -539,11 +439,7 @@ pub unsafe extern "C" fn sift_rs_scope_hook_stamp(
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
     st.maps[scope as usize].stamp[journal as usize]
 }
-pub unsafe fn sift_scope_fill_hook(
-    f: *mut SiftScopeFillHeadC,
-    conn: *mut c_void,
-    nconn: c_int,
-) -> *mut SiftColFillC {
+pub unsafe fn sift_scope_fill_hook(f: *mut SiftScopeFillHeadC, conn: *mut c_void, nconn: c_int) -> *mut SiftColFillC {
     unsafe {
         (*f).conn = conn;
         (*f).nconn = nconn;

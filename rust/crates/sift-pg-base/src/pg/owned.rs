@@ -32,11 +32,7 @@ impl<T> PgOwned<T> {
     pub unsafe fn alloc_in(cx: *mut HostMemCtx, val: T) -> Result<Self, SiftError> {
         // SAFETY: caller guarantees `cx` is null or a valid `MemoryContext`.
         let (ptr, slot) = unsafe { pg_own_box(cx, val) }?;
-        Ok(Self {
-            ptr,
-            slot,
-            _marker: PhantomData,
-        })
+        Ok(Self { ptr, slot, _marker: PhantomData })
     }
 
     /// Boxes `val` and registers its destructor on `cx` (or `CurrentMemoryContext`
@@ -45,10 +41,7 @@ impl<T> PgOwned<T> {
     /// # Safety
     /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
     #[inline]
-    pub unsafe fn new_in(
-        cx: *mut HostMemCtx,
-        val: T,
-    ) -> Result<(*mut T, *mut SiftRsOwned), SiftError> {
+    pub unsafe fn new_in(cx: *mut HostMemCtx, val: T) -> Result<(*mut T, *mut SiftRsOwned), SiftError> {
         // SAFETY: caller guarantees `cx` is null or a valid `MemoryContext`.
         unsafe { pg_own_box(cx, val) }
     }

@@ -1,11 +1,7 @@
 use sift_scope_plan::or_keys::{Arm, Candidate, Disjunction, Restriction};
 
 fn equal(vals: &[usize]) -> Restriction {
-    Restriction::Equal {
-        elemtype: 23,
-        collid: 0,
-        vals: vals.to_vec(),
-    }
+    Restriction::Equal { elemtype: 23, collid: 0, vals: vals.to_vec() }
 }
 
 fn arm(terms: Vec<(usize, Restriction)>) -> Arm {
@@ -19,35 +15,20 @@ fn arm(terms: Vec<(usize, Restriction)>) -> Arm {
 #[test]
 fn common_columns_keep_the_tightest_bound_per_arm() {
     let mut plan = Disjunction::default();
-    assert!(plan.include(arm(vec![
-        (0, equal(&[1, 2, 3])),
-        (1, equal(&[4])),
-        (0, equal(&[1]))
-    ])));
+    assert!(plan.include(arm(vec![(0, equal(&[1, 2, 3])), (1, equal(&[4])), (0, equal(&[1]))])));
     assert!(plan.include(arm(vec![(0, equal(&[1, 3]))])));
     assert!(!plan.exact);
     assert!(!plan.empty);
     assert_eq!(
         plan.candidates,
-        Some(vec![
-            Some(Candidate {
-                elemtype: 23,
-                collid: 0,
-                vals: vec![1, 1, 3],
-                allow_null: false
-            }),
-            None
-        ])
+        Some(vec![Some(Candidate { elemtype: 23, collid: 0, vals: vec![1, 1, 3], allow_null: false }), None])
     );
 }
 
 #[test]
 fn null_and_equality_are_order_independent() {
     for reverse in [false, true] {
-        let mut arms = [
-            arm(vec![(1, Restriction::Null)]),
-            arm(vec![(1, equal(&[7]))]),
-        ];
+        let mut arms = [arm(vec![(1, Restriction::Null)]), arm(vec![(1, equal(&[7]))])];
         if reverse {
             arms.reverse();
         }
@@ -58,15 +39,7 @@ fn null_and_equality_are_order_independent() {
         assert!(plan.exact);
         assert_eq!(
             plan.candidates,
-            Some(vec![
-                None,
-                Some(Candidate {
-                    elemtype: 23,
-                    collid: 0,
-                    vals: vec![7],
-                    allow_null: true
-                })
-            ])
+            Some(vec![None, Some(Candidate { elemtype: 23, collid: 0, vals: vec![7], allow_null: true })])
         );
     }
 }
@@ -74,16 +47,8 @@ fn null_and_equality_are_order_independent() {
 #[test]
 fn incompatible_or_unbounded_arms_drop_the_key() {
     for term in [
-        Restriction::Equal {
-            elemtype: 20,
-            collid: 0,
-            vals: vec![3],
-        },
-        Restriction::Equal {
-            elemtype: 23,
-            collid: 1,
-            vals: vec![3],
-        },
+        Restriction::Equal { elemtype: 20, collid: 0, vals: vec![3] },
+        Restriction::Equal { elemtype: 23, collid: 1, vals: vec![3] },
         equal(&[3, 4]),
         Restriction::NotNull,
     ] {

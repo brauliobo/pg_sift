@@ -1,12 +1,8 @@
 //! Pure Format 2 inspection & maintenance-status computation helpers
 //! (`#![forbid(unsafe_code)]`, replacing pure logic in `src/core/f2/inspect.c`).
 
-use sift_f2_fsm::wire::{
-    SIFT_FSM_NCLASSES, SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS, class_blocks,
-};
-use sift_f2_wire::abi_consts::storage::{
-    SIFT_META_FLAG_QUARANTINE_INFO, SIFT_META_FLAG_QUARANTINED,
-};
+use sift_f2_fsm::wire::{SIFT_FSM_NCLASSES, SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS, class_blocks};
+use sift_f2_wire::abi_consts::storage::{SIFT_META_FLAG_QUARANTINE_INFO, SIFT_META_FLAG_QUARANTINED};
 use sift_f2_wire::caps::SIFT_COMPAT_PACK_OWNERS;
 use sift_f2_wire::page::BLCKSZ;
 
@@ -59,16 +55,8 @@ pub const fn compute_maintain_result(
     before_parts: i64,
     after_parts: i64,
 ) -> (i64, i32, i32) {
-    let dead_rows = if before_dead > after_dead {
-        (before_dead - after_dead) as i64
-    } else {
-        0
-    };
-    let promoted = if before_slabs > after_slabs {
-        (before_slabs - after_slabs) as i32
-    } else {
-        0
-    };
+    let dead_rows = if before_dead > after_dead { (before_dead - after_dead) as i64 } else { 0 };
+    let promoted = if before_slabs > after_slabs { (before_slabs - after_slabs) as i32 } else { 0 };
     let merged_raw = before_parts + (promoted as i64) - after_parts;
     let merged = if merged_raw > 0 { merged_raw as i32 } else { 0 };
     (dead_rows, promoted, merged)
@@ -252,11 +240,7 @@ pub const fn f2_codec_class(enc: u16) -> u32 {
 pub const fn io_stream_mode_policy(mode: u32, nblocks: u64, nbuffers: i32) -> (u8, bool, u8) {
     // mode: 0 = FULL_SEQ, 1 = MAINT_SEQ, 2 = SELECTIVE, else DEFAULT
     let min_ring = {
-        let q = if nbuffers > 0 {
-            (nbuffers as u64) / 4
-        } else {
-            0
-        };
+        let q = if nbuffers > 0 { (nbuffers as u64) / 4 } else { 0 };
         if q > 16 { q } else { 16 }
     };
     let use_ring = nblocks > 0 && nblocks >= min_ring;
@@ -273,28 +257,17 @@ pub const fn io_stream_mode_policy(mode: u32, nblocks: u64, nbuffers: i32) -> (u
 pub fn extract_live_pend_tids(raw_tids: &[u64]) -> Vec<u64> {
     const SIFT_PD_TID_SUCC: u64 = 1u64 << 62;
     const SIFT_PD_TID_MASK: u64 = (1u64 << 48) - 1;
-    raw_tids
-        .iter()
-        .filter(|&&t| (t & SIFT_PD_TID_SUCC) == 0)
-        .map(|&t| t & SIFT_PD_TID_MASK)
-        .collect()
+    raw_tids.iter().filter(|&&t| (t & SIFT_PD_TID_SUCC) == 0).map(|&t| t & SIFT_PD_TID_MASK).collect()
 }
 
 /// Extracts quarantine error code and NUL-terminated reason bytes from Block 0 fields
 /// (`sift_f2_quarantine_info` in `inspect.c`).
-pub fn extract_quarantine_info(
-    state_flags: u32,
-    maint_errcode: u32,
-    maint_errmsg: &[u8],
-) -> Option<(i32, Vec<u8>)> {
+pub fn extract_quarantine_info(state_flags: u32, maint_errcode: u32, maint_errmsg: &[u8]) -> Option<(i32, Vec<u8>)> {
     const STAMPED: u32 = SIFT_META_FLAG_QUARANTINED | SIFT_META_FLAG_QUARANTINE_INFO;
     if (state_flags & STAMPED) != STAMPED {
         return None;
     }
-    let len = maint_errmsg
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(maint_errmsg.len());
+    let len = maint_errmsg.iter().position(|&b| b == 0).unwrap_or(maint_errmsg.len());
     Some((maint_errcode as i32, maint_errmsg[..len].to_vec()))
 }
 
@@ -313,18 +286,11 @@ pub const fn compute_space_f2_blocks(
     let pending_blocks = (quarantine_blocks + struct_pending_blocks) as i64;
     let mut free_blocks = (reusable_blocks as i64) + pending_blocks;
     let _ = relation_blocks;
-    let mut used_blocks = if (eff_hw as u64) > (free_blocks as u64) {
-        ((eff_hw as u64) - (free_blocks as u64)) as i64
-    } else {
-        0
-    };
+    let mut used_blocks =
+        if (eff_hw as u64) > (free_blocks as u64) { ((eff_hw as u64) - (free_blocks as u64)) as i64 } else { 0 };
     if cow_dead_bytes > 0 {
         let dead_blocks = (cow_dead_bytes / (BLCKSZ as u64)) as i64;
-        let clamped = if dead_blocks < used_blocks {
-            dead_blocks
-        } else {
-            used_blocks
-        };
+        let clamped = if dead_blocks < used_blocks { dead_blocks } else { used_blocks };
         free_blocks += clamped;
         used_blocks -= clamped;
     }
@@ -356,8 +322,7 @@ pub fn stamp_quarantine_meta_page(page: &mut [u8; BLCKSZ], sqlerrcode: i32, reas
             while cut > 0 && !reason.is_char_boundary(cut) {
                 cut -= 1;
             }
-            payload[MAINT_ERRMSG_OFF..MAINT_ERRMSG_OFF + cut]
-                .copy_from_slice(&reason.as_bytes()[..cut]);
+            payload[MAINT_ERRMSG_OFF..MAINT_ERRMSG_OFF + cut].copy_from_slice(&reason.as_bytes()[..cut]);
         }
     }
     crate::le::put_u32_at(payload, STATE_FLAGS_OFF, flags);

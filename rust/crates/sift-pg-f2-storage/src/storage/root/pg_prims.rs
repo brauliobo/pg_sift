@@ -1,12 +1,8 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-pub use crate::f2::storage::l0::del::pg_hooks::{
-    del_manifest_find_entry, sift_r3_del_manifest_find_entry_try,
-};
-pub use crate::f2::storage::l0::ops::pg::l0::{
-    sift_r3_l0_part_lock_acquire_try,
-};
+pub use crate::f2::storage::l0::del::pg_hooks::{del_manifest_find_entry, sift_r3_del_manifest_find_entry_try};
+pub use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_part_lock_acquire_try;
 use crate::host::{sift_horizon_vacuum_read_end, sift_part_lock_release};
 use core::ffi::c_int;
 use core::ptr;
@@ -26,9 +22,7 @@ sift_pg_base::pg_status! {
 pub use sift_pg_table::types::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try};
 #[inline]
 pub unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
-    (unsafe {
-        crate::f2::storage::compact::runner::vac::pg_leaves::sift_f2_pg_check_interrupts_try(err)
-    }) as SiftStatus
+    (unsafe { crate::f2::storage::compact::runner::vac::pg_leaves::sift_f2_pg_check_interrupts_try(err) }) as SiftStatus
 }
 #[derive(Debug)]
 pub struct VacReadGuard {
@@ -59,12 +53,7 @@ impl PartChangeLockGuard {
 impl Drop for PartChangeLockGuard {
     fn drop(&mut self) {
         unsafe {
-            sift_part_lock_release(
-                self.rel,
-                self.part_id as u32,
-                SIFT_PART_CHANGE,
-                PG_EXCLUSIVE_LOCK,
-            );
+            sift_part_lock_release(self.rel, self.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
         }
     }
 }
@@ -76,11 +65,7 @@ pub unsafe fn mf_read_parts(
     unsafe { sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel, e, &mut out, &mut np)) }?;
     Ok((out, np))
 }
-pub unsafe fn mf_read_range(
-    rel: *mut HostRel,
-    lo: *const u8,
-    hi: *const u8,
-) -> Result<CSiftManifestRead, SiftError> {
+pub unsafe fn mf_read_range(rel: *mut HostRel, lo: *const u8, hi: *const u8) -> Result<CSiftManifestRead, SiftError> {
     sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |out, eb| unsafe {
         sift_f2_pg_mf_read_range_try(rel, lo, hi, out, eb)
     })
@@ -103,7 +88,5 @@ pub fn pace_pay() -> Result<(), SiftError> {
     unsafe { crate::storage::l0::ops::pg::l0::pace_pay() }
 }
 pub unsafe fn meta_manifest_version(rel: *mut HostRel) -> Result<u64, SiftError> {
-    sift_pg_base::guard::host_out(0, |ver, eb| unsafe {
-        sift_f2_pg_meta_manifest_version_try(rel, ver, eb)
-    })
+    sift_pg_base::guard::host_out(0, |ver, eb| unsafe { sift_f2_pg_meta_manifest_version_try(rel, ver, eb) })
 }

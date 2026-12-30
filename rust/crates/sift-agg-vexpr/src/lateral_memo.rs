@@ -68,12 +68,7 @@ impl LateralMemoRegistry {
         if let Some(pos) = self.globs.iter().position(|g| g.glob == glob) {
             return (pos, false);
         }
-        self.globs.push(GlobMemo {
-            glob,
-
-            dims: Vec::new(),
-            keyed: Vec::new(),
-        });
+        self.globs.push(GlobMemo { glob, dims: Vec::new(), keyed: Vec::new() });
         (self.globs.len() - 1, true)
     }
 
@@ -84,17 +79,11 @@ impl LateralMemoRegistry {
     }
 
     pub fn dims_of(&self, glob: PgPtr) -> &[DimMemoEntry] {
-        self.globs
-            .iter()
-            .find(|g| g.glob == glob)
-            .map_or(&[], |g| &g.dims)
+        self.globs.iter().find(|g| g.glob == glob).map_or(&[], |g| &g.dims)
     }
 
     pub fn keyed_of(&self, glob: PgPtr) -> &[KeyedMemoEntry] {
-        self.globs
-            .iter()
-            .find(|g| g.glob == glob)
-            .map_or(&[], |g| &g.keyed)
+        self.globs.iter().find(|g| g.glob == glob).map_or(&[], |g| &g.keyed)
     }
 
     pub fn push_dim(&mut self, glob: PgPtr, _cxt: PgPtr, entry: DimMemoEntry) {
@@ -124,12 +113,7 @@ impl LateralMemoRegistry {
     }
 
     pub fn take_stats(&mut self, reset: bool) -> (i64, i64, i64, i64) {
-        let out = (
-            self.dim_subq_plans,
-            self.keyed_subq_plans,
-            self.dim_memo_hits,
-            self.keyed_memo_hits,
-        );
+        let out = (self.dim_subq_plans, self.keyed_subq_plans, self.dim_memo_hits, self.keyed_memo_hits);
         if reset {
             self.dim_subq_plans = 0;
             self.keyed_subq_plans = 0;
@@ -147,18 +131,8 @@ pub trait LateralMemoHost: PgAstHost {
     fn root_parent(&mut self, root: PgPtr) -> Result<PgPtr, Self::Err>;
     fn bms_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, Self::Err>;
     fn bms_is_subset(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, Self::Err>;
-    fn call_superset(
-        &mut self,
-        build_sup: PgPtr,
-        sup_arg: PgPtr,
-        have: PgPtr,
-    ) -> Result<PgPtr, Self::Err>;
-    fn copy_in_cxt(
-        &mut self,
-        cxt: PgPtr,
-        q: PgPtr,
-        attrs: PgPtr,
-    ) -> Result<(PgPtr, PgPtr), Self::Err>;
+    fn call_superset(&mut self, build_sup: PgPtr, sup_arg: PgPtr, have: PgPtr) -> Result<PgPtr, Self::Err>;
+    fn copy_in_cxt(&mut self, cxt: PgPtr, q: PgPtr, attrs: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err>;
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, Self::Err>;
     fn plan_keyed_once(
         &mut self,
@@ -198,10 +172,7 @@ pub(crate) fn collect_keyed_cte_roots<H: LateralMemoHost>(
 }
 
 /// Checks whether `keys` has a lateral `RTE_FUNCTION` carrying a deferred-fenced SRF location.
-pub(crate) fn keys_has_deferred_srf<H: LateralMemoHost>(
-    h: &mut H,
-    keys: PgPtr,
-) -> Result<bool, H::Err> {
+pub(crate) fn keys_has_deferred_srf<H: LateralMemoHost>(h: &mut H, keys: PgPtr) -> Result<bool, H::Err> {
     if keys == 0 {
         return Ok(false);
     }
@@ -330,10 +301,7 @@ pub fn memo_plan_keyed<H: LateralMemoHost>(
     let cte_roots = collect_keyed_cte_roots(h, args.root, args.keys)?;
     let snapshot: Vec<KeyedMemoEntry> = args.reg.keyed_of(glob).to_vec();
     for e in &snapshot {
-        if e.cte_roots == cte_roots
-            && h.bms_equal(e.attrs, args.attrs)?
-            && h.equal_nodes(e.kq, args.kq)?
-        {
+        if e.cte_roots == cte_roots && h.bms_equal(e.attrs, args.attrs)? && h.equal_nodes(e.kq, args.kq)? {
             args.reg.note_keyed_hit();
             return Ok((e.ok, e.plan));
         }
@@ -366,16 +334,6 @@ pub fn memo_plan_keyed<H: LateralMemoHost>(
         }
     }
     let (kq_copy, attrs_copy) = h.copy_in_cxt(cxt, kq_key, args.attrs)?;
-    args.reg.push_keyed(
-        glob,
-        cxt,
-        KeyedMemoEntry {
-            kq: kq_copy,
-            attrs: attrs_copy,
-            cte_roots,
-            ok,
-            plan,
-        },
-    );
+    args.reg.push_keyed(glob, cxt, KeyedMemoEntry { kq: kq_copy, attrs: attrs_copy, cte_roots, ok, plan });
     Ok((ok, plan))
 }

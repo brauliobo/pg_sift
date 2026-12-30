@@ -8,8 +8,8 @@ use crate::f2::storage::tier::s3::{
 };
 use crate::f2::storage::tier::s3_multi::sift_rs_s3_multipart;
 use crate::f2::storage::tier::s3_open::{
-    sift_r3_s3_async_cancel, sift_r3_s3_async_step, sift_r3_s3_async_submit, sift_r3_s3_close,
-    sift_rs_s3_async_pop, sift_rs_s3_list,
+    sift_r3_s3_async_cancel, sift_r3_s3_async_step, sift_r3_s3_async_submit, sift_r3_s3_close, sift_rs_s3_async_pop,
+    sift_rs_s3_list,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -56,11 +56,7 @@ unsafe extern "C" fn s3_get_c(
     }
     rc
 }
-unsafe extern "C" fn s3_del_c(
-    be: *mut CTierBackend,
-    key: *const c_char,
-    err: *mut SiftTierErrC,
-) -> c_int {
+unsafe extern "C" fn s3_del_c(be: *mut CTierBackend, key: *const c_char, err: *mut SiftTierErrC) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe { pg_global::result(|| sift_rs_s3_del(be, key, err, &mut rc)) };
     rc
@@ -88,9 +84,7 @@ unsafe extern "C" fn s3_multipart_c(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_s3_multipart(be, key, src.cast(), crc, sha, info, err, &mut rc)
-        });
+        pg_global::result(|| sift_rs_s3_multipart(be, key, src.cast(), crc, sha, info, err, &mut rc));
     }
     rc
 }
@@ -106,11 +100,7 @@ unsafe extern "C" fn s3_get_batch_c(
     }
     rc
 }
-unsafe extern "C" fn s3_async_pop_c(
-    be: *mut CTierBackend,
-    owner: *mut c_void,
-    done: *mut c_void,
-) -> bool {
+unsafe extern "C" fn s3_async_pop_c(be: *mut CTierBackend, owner: *mut c_void, done: *mut c_void) -> bool {
     let mut popped = false;
     unsafe {
         pg_global::result(|| sift_rs_s3_async_pop(be, owner, done.cast(), &mut popped));

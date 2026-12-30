@@ -1,9 +1,8 @@
 use crate::f2::cube::abi::{
-    SIFT_GRANULE_ROWS, SIFT_SCOPE_ABSORBED_DELTAS_MAGIC, SIFT_SCOPE_ABSORBED_MAGIC,
-    SiftKeepPartFnC, SiftScopeAbsorbedC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC,
-    SiftScopeAbsorbedDeltasHdrC, SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, sift_f2a_bytes_read,
-    sift_f2a_call_keep_part, sift_f2a_phase_visit_row_delta, sift_f2a_scope_write,
-    sift_f2a_scope_write_pad, sift_f2a_section_len,
+    SIFT_GRANULE_ROWS, SIFT_SCOPE_ABSORBED_DELTAS_MAGIC, SIFT_SCOPE_ABSORBED_MAGIC, SiftKeepPartFnC,
+    SiftScopeAbsorbedC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC, SiftScopeAbsorbedDeltasHdrC,
+    SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, sift_f2a_bytes_read, sift_f2a_call_keep_part,
+    sift_f2a_phase_visit_row_delta, sift_f2a_scope_write, sift_f2a_scope_write_pad, sift_f2a_section_len,
 };
 use crate::f2::cube::{align8_u64, palloc, repalloc_or_alloc};
 use crate::guard::opt_slice;
@@ -13,9 +12,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_f2_cube::absorbed_alg::{
-    absorbed_cells_digest, absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound,
-    ent_cmp, ent_lower_bound, merge_sorted_u16_rows, validate_absorbed_deltas,
-    validate_absorbed_rows,
+    absorbed_cells_digest, absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound, ent_cmp,
+    ent_lower_bound, merge_sorted_u16_rows, validate_absorbed_deltas, validate_absorbed_rows,
 };
 unsafe fn alloc_read_pair<A, B>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -46,10 +44,7 @@ unsafe fn read_and_validate_pair<A, B>(
 ) -> Result<(), sift_host::SiftError> {
     let (sl_a, sl_b) = unsafe {
         alloc_read_pair(sec, off, counts, (&mut *outs.0, &mut *outs.1))?;
-        (
-            opt_slice(*outs.0, counts.0 as usize),
-            opt_slice(*outs.1, counts.1 as usize),
-        )
+        (opt_slice(*outs.0, counts.0 as usize), opt_slice(*outs.1, counts.1 as usize))
     };
     if let Err(msg) = validate(sl_a, sl_b) {
         return Err(crate::err_of(SiftStatus::ErrCorruptIndex, msg));
@@ -85,16 +80,11 @@ unsafe fn read_deltas(
             sift_f2a_bytes_read(sec, at, hdr_sz, ptr::from_mut(&mut h).cast())?;
         }
         let delta_bytes = u64::from(h.nparts) * (size_of::<SiftScopeAbsorbedDeltaC>() as u64);
-        let cell_bytes = h
-            .ncells
-            .saturating_mul(size_of::<SiftScopeAbsorbedCellC>() as u64);
+        let cell_bytes = h.ncells.saturating_mul(size_of::<SiftScopeAbsorbedCellC>() as u64);
         if h.magic != SIFT_SCOPE_ABSORBED_DELTAS_MAGIC
             || h.seen == 0
             || h.ncells > slen
-            || slen
-                != parts_at
-                    .saturating_add(delta_bytes)
-                    .saturating_add(cell_bytes)
+            || slen != parts_at.saturating_add(delta_bytes).saturating_add(cell_bytes)
         {
             return Err(crate::err_of(
                 SiftStatus::ErrCorruptIndex,
@@ -152,11 +142,7 @@ unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
         let move_n = (*n - at) as usize;
         if move_n > 0 {
             let arr_ref = &*arr;
-            ptr::copy(
-                arr_ref.add(at as usize),
-                arr_ref.add(at as usize + 1),
-                move_n,
-            );
+            ptr::copy(arr_ref.add(at as usize), arr_ref.add(at as usize + 1), move_n);
         }
         arr.add(at as usize).write(val);
         *n += 1;
@@ -191,10 +177,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
             || slen < body
             || (h.nentries == 0 && slen < align8_u64(body) + deltas_hdr_sz)
         {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptIndex,
-                "corrupt scope object: absorbed rows section",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: absorbed rows section"));
         }
         if slen >= align8_u64(body) + 8 {
             read_deltas(sec, slen, align8_u64(body), or)?;
@@ -216,19 +199,8 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &*a;
-        let h = SiftScopeAbsorbedHdrC {
-            magic: SIFT_SCOPE_ABSORBED_MAGIC,
-            nentries: ar.nentries,
-            nrows: ar.nrows,
-        };
-        write_hdr_and_pair(
-            &mut *out,
-            &h,
-            ar.ent,
-            u64::from(ar.nentries),
-            ar.rows,
-            ar.nrows,
-        )?;
+        let h = SiftScopeAbsorbedHdrC { magic: SIFT_SCOPE_ABSORBED_MAGIC, nentries: ar.nentries, nrows: ar.nrows };
+        write_hdr_and_pair(&mut *out, &h, ar.ent, u64::from(ar.nentries), ar.rows, ar.nrows)?;
         let st = sift_f2a_scope_write_pad(out);
         if !st.is_ok() || ar.seen == 0 {
             return st;
@@ -239,14 +211,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
             seen: ar.seen,
             ncells: ar.ncells,
         };
-        write_hdr_and_pair(
-            &mut *out,
-            &dh,
-            ar.deltas,
-            u64::from(ar.ndeltas),
-            ar.cells,
-            ar.ncells,
-        )
+        write_hdr_and_pair(&mut *out, &dh, ar.deltas, u64::from(ar.ndeltas), ar.cells, ar.ncells)
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_rows(
@@ -284,12 +249,7 @@ pub(crate) unsafe fn sift_scope_absorbed_span_rows(
         }
         sift_f2a_phase_visit_row_delta(19);
         let ar = &*a;
-        absorbed_span_rows(
-            opt_slice(ar.ent, ar.nentries as usize),
-            part_gen,
-            first,
-            count,
-        )
+        absorbed_span_rows(opt_slice(ar.ent, ar.nentries as usize), part_gen, first, count)
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_add(
@@ -323,8 +283,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
         let add_rows = opt_slice(rows, n as usize);
         let merged = merge_sorted_u16_rows(old_rows, add_rows);
         let new_nrows = ar.nrows + u64::from(n);
-        ar.rows = repalloc_or_alloc(ar.rows.cast(), (new_nrows as usize) * size_of::<u16>())
-            .cast::<u16>();
+        ar.rows = repalloc_or_alloc(ar.rows.cast(), (new_nrows as usize) * size_of::<u16>()).cast::<u16>();
         let tail = (ar.nrows - at - u64::from(had)) as usize;
         if tail > 0 {
             ptr::copy(
@@ -340,12 +299,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
                 &mut ar.ent,
                 &mut ar.nentries,
                 i as u32,
-                SiftScopeAbsorbedEntC {
-                    part_gen,
-                    granule,
-                    n: 0,
-                    off: at,
-                },
+                SiftScopeAbsorbedEntC { part_gen, granule, n: 0, off: at },
             );
         }
         let ent_mut = sift_pg_base::guard::opt_slice_mut(ar.ent, ar.nentries as usize);
@@ -374,23 +328,14 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
         )?;
         ar.nentries = w;
         ar.nrows = rw;
-        let (dw, cw) = compact_kept(
-            ar.deltas,
-            ar.ndeltas,
-            ar.cells,
-            retain,
-            |d| (d.part_gen, d.off, d.n),
-            |d, off| d.off = off,
-        )?;
+        let (dw, cw) =
+            compact_kept(ar.deltas, ar.ndeltas, ar.cells, retain, |d| (d.part_gen, d.off, d.n), |d, off| d.off = off)?;
         ar.ndeltas = dw;
         ar.ncells = cw;
         Ok(())
     }
 }
-pub unsafe fn sift_scope_absorbed_delta(
-    a: *const SiftScopeAbsorbedC,
-    part_gen: u64,
-) -> *const SiftScopeAbsorbedDeltaC {
+pub unsafe fn sift_scope_absorbed_delta(a: *const SiftScopeAbsorbedC, part_gen: u64) -> *const SiftScopeAbsorbedDeltaC {
     if a.is_null() {
         return ptr::null();
     }
@@ -399,11 +344,7 @@ pub unsafe fn sift_scope_absorbed_delta(
         let ar = &*a;
         let deltas = opt_slice(ar.deltas, ar.ndeltas as usize);
         let i = delta_lower_bound(deltas, part_gen);
-        if i < deltas.len() && deltas[i].part_gen == part_gen {
-            ar.deltas.add(i)
-        } else {
-            ptr::null()
-        }
+        if i < deltas.len() && deltas[i].part_gen == part_gen { ar.deltas.add(i) } else { ptr::null() }
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_set_cells(
@@ -432,19 +373,12 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
         let digest = absorbed_cells_digest(opt_slice(cells, n as usize));
         if n > had {
             let new_cap = (ar.ncells + n - had) as usize;
-            ar.cells = repalloc_or_alloc(
-                ar.cells.cast(),
-                new_cap * size_of::<SiftScopeAbsorbedCellC>(),
-            )
-            .cast::<SiftScopeAbsorbedCellC>();
+            ar.cells = repalloc_or_alloc(ar.cells.cast(), new_cap * size_of::<SiftScopeAbsorbedCellC>())
+                .cast::<SiftScopeAbsorbedCellC>();
         }
         let tail = (ar.ncells - at - had) as usize;
         if tail > 0 && n != had {
-            ptr::copy(
-                ar.cells.add((at + had) as usize),
-                ar.cells.add((at + n) as usize),
-                tail,
-            );
+            ptr::copy(ar.cells.add((at + had) as usize), ar.cells.add((at + n) as usize), tail);
         }
         if n > 0 {
             sift_pg_base::guard::copy_opt(cells, ar.cells.add(at as usize), n as usize);
@@ -461,12 +395,7 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
                 &mut ar.deltas,
                 &mut ar.ndeltas,
                 i as u32,
-                SiftScopeAbsorbedDeltaC {
-                    part_gen,
-                    digest,
-                    off: at,
-                    n,
-                },
+                SiftScopeAbsorbedDeltaC { part_gen, digest, off: at, n },
             );
         }
         let deltas_mut = if ar.ndeltas == 0 {
@@ -475,12 +404,7 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
             sift_pg_base::guard::opt_slice_mut(ar.deltas, ar.ndeltas as usize)
         };
         if n > 0 {
-            deltas_mut[i] = SiftScopeAbsorbedDeltaC {
-                part_gen,
-                digest,
-                off: at,
-                n,
-            };
+            deltas_mut[i] = SiftScopeAbsorbedDeltaC { part_gen, digest, off: at, n };
         }
         let start_k = i + usize::from(n > 0);
         for d in &mut deltas_mut[start_k..] {

@@ -22,9 +22,7 @@ pub const fn scale_time(v: i64, unit: i64) -> i64 {
 pub fn rowset_sort_perm(members: &[i64]) -> Vec<u32> {
     let mut perm: Vec<u32> = (0..members.len() as u32).collect();
     sift_host::sort::sort_unstable_by(&mut perm[..], &mut |&a, &b| {
-        members[a as usize]
-            .cmp(&members[b as usize])
-            .then_with(|| a.cmp(&b))
+        members[a as usize].cmp(&members[b as usize]).then_with(|| a.cmp(&b))
     });
     perm
 }
@@ -59,9 +57,8 @@ pub fn permute_column_in_place(col: &mut [u8], width: usize, perm: &[u32]) {
 
 /// Builds `run_first[0..=nruns]` from a member-sorted `members` slice.
 pub fn compute_run_first(members: &[i64]) -> Vec<u32> {
-    let mut run_first: Vec<_> = (0..members.len())
-        .filter_map(|i| (i == 0 || members[i] != members[i - 1]).then(|| i as u32))
-        .collect();
+    let mut run_first: Vec<_> =
+        (0..members.len()).filter_map(|i| (i == 0 || members[i] != members[i - 1]).then(|| i as u32)).collect();
     run_first.push(members.len() as u32);
     run_first
 }
@@ -95,10 +92,7 @@ pub fn select_key_runs<E>(
     let mut c = 0usize;
     for &run in &key_run[first..last] {
         let member = members[run_first[run as usize] as usize];
-        c += pair_changed[c..]
-            .iter()
-            .take_while(|&&v| v < member)
-            .count();
+        c += pair_changed[c..].iter().take_while(|&&v| v < member).count();
         if c == pair_changed.len() || pair_changed[c] != member {
             out.push(run);
         }
@@ -114,12 +108,7 @@ pub fn select_key_runs<E>(
 }
 
 /// Extracts and sorts all non-null month IDs across the selected `runs`.
-pub fn collect_added_months(
-    runs: &[u32],
-    run_first: &[u32],
-    time: &[i64],
-    time_null: &[u8],
-) -> Vec<i32> {
+pub fn collect_added_months(runs: &[u32], run_first: &[u32], time: &[i64], time_null: &[u8]) -> Vec<i32> {
     let mut nrows = 0usize;
     for &r in runs {
         let ru = r as usize;
@@ -144,16 +133,8 @@ pub fn collect_added_months(
 #[inline]
 pub const fn overlay_row_cap(object_rows: u64) -> u64 {
     let pct = (object_rows / 100) * OVERLAY_PCT;
-    let lo = if pct > OVERLAY_MIN_ROWS {
-        pct
-    } else {
-        OVERLAY_MIN_ROWS
-    };
-    if lo < OVERLAY_MAX_ROWS {
-        lo
-    } else {
-        OVERLAY_MAX_ROWS
-    }
+    let lo = if pct > OVERLAY_MIN_ROWS { pct } else { OVERLAY_MIN_ROWS };
+    if lo < OVERLAY_MAX_ROWS { lo } else { OVERLAY_MAX_ROWS }
 }
 
 /// Computes the complement `0..nrows \ gone` for sorted `gone` row ordinals.
@@ -255,10 +236,7 @@ pub fn count_cached_slab_matches(
 /// 64-bit mixing step matching `mix64` in `over_delta.c`.
 #[inline]
 pub(crate) const fn mix64(h: u64, v: u64) -> u64 {
-    h ^ v
-        .wrapping_add(0x9E37_79B9_7F4A_7C15)
-        .wrapping_add(h << 6)
-        .wrapping_add(h >> 2)
+    h ^ v.wrapping_add(0x9E37_79B9_7F4A_7C15).wrapping_add(h << 6).wrapping_add(h >> 2)
 }
 
 /// Computes the deterministic DV-signature over dirty part stamps `(part_gen, dv_gen, lsn, count, pages)`.
@@ -309,9 +287,7 @@ pub fn span_meets_entry_bounds(
             if has_col_delta && (cd_flags & dirty_time_flags[i]) != 0 {
                 return true;
             }
-            if time_max[i] < time_min[i]
-                || !span_meets_scaled(span, time_min[i], time_max[i], time_unit)
-            {
+            if time_max[i] < time_min[i] || !span_meets_scaled(span, time_min[i], time_max[i], time_unit) {
                 return false;
             }
         }
@@ -364,11 +340,8 @@ where
 /// Extracts non-null values from `(vals, nulls)`, sorts and deduplicates them
 /// (`member_list_router` in `route.c`).
 pub fn collect_unique_sorted_nonnull_i64(vals: &[i64], nulls: &[bool]) -> Vec<i64> {
-    let mut out: Vec<i64> = vals
-        .iter()
-        .zip(nulls.iter())
-        .filter_map(|(&v, &nl)| if nl { None } else { Some(v) })
-        .collect();
+    let mut out: Vec<i64> =
+        vals.iter().zip(nulls.iter()).filter_map(|(&v, &nl)| if nl { None } else { Some(v) }).collect();
     out.sort_unstable();
     out.dedup();
     out

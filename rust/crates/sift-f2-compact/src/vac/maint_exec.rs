@@ -87,20 +87,14 @@ pub trait MaintStepHost: CompactWalkHost {
     fn scope_refresh(&mut self) -> Result<i32, SiftError>;
     fn has_pack_owners_compat(&mut self) -> Result<bool, SiftError>;
     fn standby_blocks_tail(&mut self) -> Result<bool, SiftError>;
-    fn shrink_tail(&mut self, cursor: &mut VacMaintCursor)
-    -> Result<(bool, bool, bool), SiftError>;
+    fn shrink_tail(&mut self, cursor: &mut VacMaintCursor) -> Result<(bool, bool, bool), SiftError>;
     fn pacer_note_lock_yield(&mut self) -> Result<(), SiftError>;
     fn set_cursor(&mut self, cursor: &VacMaintCursor) -> Result<(), SiftError>;
     fn track_seal_step(&mut self, is_probe: bool, enqueued_at: i64) -> Result<i32, SiftError>;
     fn maint_stage(&mut self, phase: i32, done: i32, total: i32);
     fn maint_skip_until(&mut self, reason: i32, xid: u64);
-    fn post_compact_target(
-        &mut self,
-        target: &VacPartInfo,
-        backpressure: bool,
-    ) -> Result<bool, SiftError>;
-    fn chain_after_compact(&mut self, merge_due: bool, backpressure: bool)
-    -> Result<(), SiftError>;
+    fn post_compact_target(&mut self, target: &VacPartInfo, backpressure: bool) -> Result<bool, SiftError>;
+    fn chain_after_compact(&mut self, merge_due: bool, backpressure: bool) -> Result<(), SiftError>;
     fn check_struct_pending_reclaim(&mut self) -> Result<bool, SiftError>;
     fn with_vac_read_guard<F, T>(&mut self, f: F) -> Result<T, SiftError>
     where
@@ -194,11 +188,7 @@ pub(crate) fn run_compact_part_step<H: MaintStepHost>(
 
     let (r, merge_due) = host.with_vac_read_guard(|h| {
         let step = run_compact_walk(h, &wctx, written, progress, &mut target, &mut cursor)?;
-        let md = if target.part_id != 0 {
-            h.post_compact_target(&target, backpressure)?
-        } else {
-            false
-        };
+        let md = if target.part_id != 0 { h.post_compact_target(&target, backpressure)? } else { false };
         Ok((step, md))
     })?;
 
@@ -208,21 +198,14 @@ pub(crate) fn run_compact_part_step<H: MaintStepHost>(
         host.chain_after_compact(merge_due, bp_now)?;
     }
     if cursor.active || cursor.compact != 0 || ctx.cursor.active || ctx.cursor.compact != 0 {
-        let save = if r == SIFT_MSTEP_MORE || cursor.compact != 0 {
-            cursor
-        } else {
-            VacMaintCursor::default()
-        };
+        let save = if r == SIFT_MSTEP_MORE || cursor.compact != 0 { cursor } else { VacMaintCursor::default() };
         host.set_cursor(&save)?;
     }
     Ok(r)
 }
 
 /// Runs the complete `sift_f2_maint_step` state machine (`maint.c`).
-pub fn run_maint_step<H: MaintStepHost>(
-    host: &mut H,
-    ctx: &MaintStepCtx,
-) -> Result<MaintStepOut, SiftError> {
+pub fn run_maint_step<H: MaintStepHost>(host: &mut H, ctx: &MaintStepCtx) -> Result<MaintStepOut, SiftError> {
     let mut written = 0u64;
     let mut progress = false;
     let mut standby_skipped = false;
@@ -341,19 +324,12 @@ pub fn run_maint_step<H: MaintStepHost>(
     let cur_bytes = host.step_bytes()?;
     let note_ok = !standby_skipped
         && (r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE)
-        && (written > 0
-            || progress
-            || (ctx.kind != SIFT_MK_SLAB_FLUSH && cur_bytes > ctx.started_bytes))
+        && (written > 0 || progress || (ctx.kind != SIFT_MK_SLAB_FLUSH && cur_bytes > ctx.started_bytes))
         && (!ctx.is_index || ctx.indisvalid);
     if standby_skipped {
         host.maint_skip(SIFT_SKIP_STANDBY_STREAM);
     }
-    Ok(MaintStepOut {
-        step: r,
-        job_kind: maint_job_of(ctx.kind),
-        standby_skipped,
-        note_ok,
-    })
+    Ok(MaintStepOut { step: r, job_kind: maint_job_of(ctx.kind), standby_skipped, note_ok })
 }
 
 /// Evaluates `sift_f2_maint_note_flushes` over all flushed partition entries (`maint.c`).

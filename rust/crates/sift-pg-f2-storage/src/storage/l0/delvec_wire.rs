@@ -1,8 +1,8 @@
 use core::ffi::c_char;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_l0::delvec::{
-    DvCoverage, DvHeader, SIFT_DV_COV_SIZE, SIFT_DV_ENTRY_SIZE, SIFT_DV_FLAG_DELTA_TAIL,
-    SIFT_DV_HDR_SIZE, SIFT_DV_MAGIC,
+    DvCoverage, DvHeader, SIFT_DV_COV_SIZE, SIFT_DV_ENTRY_SIZE, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_HDR_SIZE,
+    SIFT_DV_MAGIC,
 };
 use sift_f2_l0::delvec_codec::{check_v2_coverage, dv_base_crc};
 use sift_f2_l0::l0_wire::l0_slab_sum_ok;
@@ -26,16 +26,12 @@ pub unsafe fn sift_dv_cov_check_stream(
     if (base_len as usize) < SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE {
         return c"the v2 deletion vector is too short for its coverage header".as_ptr();
     }
-    let Ok(cov) = DvCoverage::decode(&buf[SIFT_DV_HDR_SIZE..SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE])
-    else {
+    let Ok(cov) = DvCoverage::decode(&buf[SIFT_DV_HDR_SIZE..SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE]) else {
         return c"the v2 deletion vector is too short for its coverage header".as_ptr();
     };
     let expect_nwords = u64::from(hdr.ngranules).div_ceil(64);
     let expect_off = (SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE) as u64 + expect_nwords * 8;
-    if cov.coverage_flags != 0
-        || u64::from(cov.nwords) != expect_nwords
-        || u64::from(cov.entries_off) != expect_off
-    {
+    if cov.coverage_flags != 0 || u64::from(cov.nwords) != expect_nwords || u64::from(cov.entries_off) != expect_off {
         return c"the v2 deletion vector coverage header does not match its granule count".as_ptr();
     }
     if expect_off > u64::from(base_len) {
@@ -85,16 +81,11 @@ pub unsafe fn sift_dvd_check_stream(
         if !cwhy.is_null() {
             return cwhy;
         }
-        let expect_crc = if tail {
-            dv_base_crc(buf, blen as usize).unwrap_or(0)
-        } else {
-            crc32c(&buf[12..])
-        };
+        let expect_crc = if tail { dv_base_crc(buf, blen as usize).unwrap_or(0) } else { crc32c(&buf[12..]) };
         if hdr.crc32c != expect_crc {
             return c"the deletion vector has the wrong checksum".as_ptr();
         }
-        let entries_end =
-            u64::from(ent_off) + u64::from(hdr.ndirty_granules) * (SIFT_DV_ENTRY_SIZE as u64);
+        let entries_end = u64::from(ent_off) + u64::from(hdr.ndirty_granules) * (SIFT_DV_ENTRY_SIZE as u64);
         if hdr.part_gen != part_gen || hdr.dv_gen != dv_gen || entries_end > u64::from(blen) {
             return c"the deletion vector belongs to another part or generation".as_ptr();
         }

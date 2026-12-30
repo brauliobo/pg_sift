@@ -4,25 +4,22 @@
 use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::periods_engine::{
-    PE_CONST_DATUM_EQ, PE_CONST_TEXT_BYTES, PE_DERIVED_SUBST_EVAL, PE_MAKE_NULL_CONST,
-    PE_PLAN_INFO, PE_READ_INTERVAL, PE_SHIFT_TS_CONST, PE_TEXT_DATE_IN, PE_TIME_VAR, SN_BOOLEXPR,
-    SN_BOOLTEST, SN_CASEEXPR, SN_CASEWHEN, SN_COALESCE, SN_COERCE_IO, SN_FUNCEXPR, SN_NULLTEST,
-    SN_OPEXPR, SN_RELABEL, check_label_type_ok, is_period_values_label,
+    PE_CONST_DATUM_EQ, PE_CONST_TEXT_BYTES, PE_DERIVED_SUBST_EVAL, PE_MAKE_NULL_CONST, PE_PLAN_INFO, PE_READ_INTERVAL,
+    PE_SHIFT_TS_CONST, PE_TEXT_DATE_IN, PE_TIME_VAR, SN_BOOLEXPR, SN_BOOLTEST, SN_CASEEXPR, SN_CASEWHEN, SN_COALESCE,
+    SN_COERCE_IO, SN_FUNCEXPR, SN_NULLTEST, SN_OPEXPR, SN_RELABEL, check_label_type_ok, is_period_values_label,
 };
 use crate::scope_plan::periods_math::{
-    PG_TS_NOBEGIN, PG_TS_NOEND, SpanNorm, TimeSpan, bound_finite, date_to_ts_checked,
-    guc_indep_io_or_uuid, guc_indep_jsonb_arg, negate_interval_checked, norm_span,
-    refine_span_by_arms, text_is_safe_date_literal, tighten_hi, tighten_lo,
+    PG_TS_NOBEGIN, PG_TS_NOEND, SpanNorm, TimeSpan, bound_finite, date_to_ts_checked, guc_indep_io_or_uuid,
+    guc_indep_jsonb_arg, negate_interval_checked, norm_span, refine_span_by_arms, text_is_safe_date_literal,
+    tighten_hi, tighten_lo,
 };
 use crate::scope_plan::{
-    BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, OID_CSTRING, OID_DATE, OID_INTERVAL,
-    OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ, OID_VARCHAR, SE_ACT_STRAT,
-    SE_CHECK_INTERRUPTS, SE_COLL_DET, SE_COMMUTATOR, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VOLATILE,
-    SE_DEF_BTREE_OPF, SE_EXPR_MAY_RAISE, SE_FUNC_VOLATILE, SE_GUC_INDEP_IO, SE_HAS_PARAM,
-    SE_IS_AND, SE_NODE_COLLS_DET, SE_OPCODE, SE_OPF_BTORDER, SE_RETURNS_SET, ST_BOOLEXPR,
-    ST_BOOLTEST, ST_CASEEXPR, ST_CASETEST, ST_CASEWHEN, ST_COALESCE, ST_COERCE_IO, ST_CONST,
-    ST_DISTINCT, ST_FUNCEXPR, ST_INT_OID_XID_LIST, ST_LIST, ST_NULLIF, ST_NULLTEST, ST_OPEXPR,
-    ST_RELABEL, ST_VAR, ScopeHostExt,
+    BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, OID_CSTRING, OID_DATE, OID_INTERVAL, OID_JSONB, OID_TEXT,
+    OID_TIMESTAMP, OID_TIMESTAMPTZ, OID_VARCHAR, SE_ACT_STRAT, SE_CHECK_INTERRUPTS, SE_COLL_DET, SE_COMMUTATOR,
+    SE_CONTAIN_SUBPLANS, SE_CONTAIN_VOLATILE, SE_DEF_BTREE_OPF, SE_EXPR_MAY_RAISE, SE_FUNC_VOLATILE, SE_GUC_INDEP_IO,
+    SE_HAS_PARAM, SE_IS_AND, SE_NODE_COLLS_DET, SE_OPCODE, SE_OPF_BTORDER, SE_RETURNS_SET, ST_BOOLEXPR, ST_BOOLTEST,
+    ST_CASEEXPR, ST_CASETEST, ST_CASEWHEN, ST_COALESCE, ST_COERCE_IO, ST_CONST, ST_DISTINCT, ST_FUNCEXPR,
+    ST_INT_OID_XID_LIST, ST_LIST, ST_NULLIF, ST_NULLTEST, ST_OPEXPR, ST_RELABEL, ST_VAR, ScopeHostExt,
 };
 
 const F_TIMESTAMP_DATE: u32 = 2024;
@@ -50,12 +47,7 @@ pub(crate) struct CaseShiftSpecRs {
     pub final_coll: u32,
 }
 
-fn case_test<H: ScopeHost>(
-    h: &H,
-    p: u64,
-    n: u64,
-    time_type_io: &mut u32,
-) -> Result<Option<(i32, u64)>, H::Error> {
+fn case_test<H: ScopeHost>(h: &H, p: u64, n: u64, time_type_io: &mut u32) -> Result<Option<(i32, u64)>, H::Error> {
     if h.stag(n)? != ST_OPEXPR {
         return Ok(None);
     }
@@ -104,11 +96,7 @@ fn case_arm_span<H: ScopeHost>(
     time_type_io: &mut u32,
 ) -> Result<(SpanNorm, TimeSpan), H::Error> {
     let is_and = h.sexpr_bool(SE_IS_AND, n, 0)?;
-    let conj = if is_and {
-        h.snode(n, SN_BOOLEXPR)?[0]
-    } else {
-        0
-    };
+    let conj = if is_and { h.snode(n, SN_BOOLEXPR)?[0] } else { 0 };
     let items = if is_and {
         h.slist_items(conj)?
     } else {
@@ -203,9 +191,7 @@ fn case_expr_ok<H: ScopeHost>(
         return Ok(false);
     }
     if text_to_date {
-        if (casetype != OID_TEXT && casetype != OID_VARCHAR)
-            || !h.sexpr_bool(SE_COLL_DET, u64::from(casecoll), 0)?
-        {
+        if (casetype != OID_TEXT && casetype != OID_VARCHAR) || !h.sexpr_bool(SE_COLL_DET, u64::from(casecoll), 0)? {
             return Ok(false);
         }
     } else if allow_any_type {
@@ -245,18 +231,11 @@ pub(crate) fn unwrap_case_expr<H: ScopeHost>(
     allow_any_type: bool,
 ) -> Result<Option<CaseShiftSpecRs>, H::Error> {
     let (mut tag, mut n) = h.strip_relabel(orig)?;
-    if n == 0
-        || (tag != ST_CASEEXPR && tag != ST_COERCE_IO && tag != ST_FUNCEXPR && tag != ST_OPEXPR)
-    {
+    if n == 0 || (tag != ST_CASEEXPR && tag != ST_COERCE_IO && tag != ST_FUNCEXPR && tag != ST_OPEXPR) {
         return Ok(None);
     }
     let (final_type, _, final_coll) = h.sexpr_type(orig)?;
-    let mut out = CaseShiftSpecRs {
-        orig,
-        final_type,
-        final_coll,
-        ..Default::default()
-    };
+    let mut out = CaseShiftSpecRs { orig, final_type, final_coll, ..Default::default() };
     let type_ok = if allow_any_type {
         h.sexpr_bool(SE_COLL_DET, u64::from(final_coll), 0)?
     } else {
@@ -315,11 +294,7 @@ pub(crate) fn unwrap_case_expr<H: ScopeHost>(
     if iv_node != 0 && iv_tag == ST_VAR {
         let v = h.svar(iv_node)?;
         let vt = h.svar_type(iv_node)?;
-        if v[0] as u32 == period_relid
-            && v[2] == 0
-            && (v[1] as i32) > 0
-            && vt[0] as u32 == OID_INTERVAL
-        {
+        if v[0] as u32 == period_relid && v[2] == 0 && (v[1] as i32) > 0 && vt[0] as u32 == OID_INTERVAL {
             out.iv_var_attno = v[1] as i32;
         } else {
             return Ok(None);
@@ -484,11 +459,7 @@ fn expr_may_raise<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<bool, H::Error>
         || h.sexpr_bool(SE_EXPR_MAY_RAISE, root, n)?)
 }
 
-fn derived_case_label<H: ScopeHost>(
-    h: &H,
-    p: u64,
-    n: u64,
-) -> Result<Option<Vec<CaseShiftSpecRs>>, H::Error> {
+fn derived_case_label<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<Option<Vec<CaseShiftSpecRs>>, H::Error> {
     if n == 0 {
         return Ok(None);
     }
@@ -543,12 +514,7 @@ pub fn run_period_same_labels<H: ScopeHost>(h: &H, a: u64, b: u64) -> Result<boo
     Ok(true)
 }
 
-fn eval_case_shift<H: ScopeHost>(
-    h: &H,
-    spec: &CaseShiftSpecRs,
-    vrow: u64,
-    c_raw: u64,
-) -> Result<u64, H::Error> {
+fn eval_case_shift<H: ScopeHost>(h: &H, spec: &CaseShiftSpecRs, vrow: u64, c_raw: u64) -> Result<u64, H::Error> {
     let (ctag, mut c) = h.strip_relabel(c_raw)?;
     if c == 0 || ctag != ST_CONST {
         return Ok(0);
@@ -576,11 +542,7 @@ fn eval_case_shift<H: ScopeHost>(
     }
     let ci = h.sconst(c)?;
     if ci[0] != 0 || ici[0] != 0 {
-        return Ok(h.ext2(
-            PE_MAKE_NULL_CONST,
-            u64::from(spec.final_type),
-            u64::from(spec.final_coll),
-        )?);
+        return Ok(h.ext2(PE_MAKE_NULL_CONST, u64::from(spec.final_type), u64::from(spec.final_coll))?);
     }
     let iv_r = h.ext0(PE_READ_INTERVAL, iv_c, 0, 0)?;
     if iv_r[0] == 0 {

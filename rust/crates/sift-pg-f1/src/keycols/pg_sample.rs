@@ -1,6 +1,4 @@
-use crate::keycols::cube::{
-    ArrCandResC, CUBE_STRETCH_BLOCKS, CUBE_STRETCHES, CubeCandC, RowsPairC,
-};
+use crate::keycols::cube::{ArrCandResC, CUBE_STRETCH_BLOCKS, CUBE_STRETCHES, CubeCandC, RowsPairC};
 use crate::keycols::pg::*;
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
@@ -19,20 +17,11 @@ const ARR_SET_BITS: u32 = 19;
 const ARR_SAMPLE_ROWS: usize = 4096;
 const ARR_SAMPLE_ELEMS: u64 = 200_000;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-unsafe fn sample_row_mcxt(
-    name: &'static core::ffi::CStr,
-    small: bool,
-) -> Result<*mut HostMemCtx, SiftError> {
+unsafe fn sample_row_mcxt(name: &'static core::ffi::CStr, small: bool) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         let cur = crate::abi::bm::sift_r3_mcxt_current();
         crate::common::host_out(ptr::null_mut(), |row_cx, err| {
-            crate::leaf::segment_callbacks::sift_r3_mcxt_create(
-                cur,
-                name.as_ptr(),
-                small,
-                row_cx,
-                err,
-            )
+            crate::leaf::segment_callbacks::sift_r3_mcxt_create(cur, name.as_ptr(), small, row_cx, err)
         })
     }
 }
@@ -45,22 +34,11 @@ unsafe fn open_heap_stretch(
     let start = ((s as u64) * u64::from(nblocks) / (nst as u64)) as u32;
     let len = CUBE_STRETCH_BLOCKS.min(nblocks / (nst as u32));
     let sc = pg::run(|err| unsafe {
-        pg::raw::heap_scan_begin(
-            heap,
-            core::ptr::null_mut(),
-            u64::from(start),
-            u64::from(len),
-            true,
-            err,
-        )
+        pg::raw::heap_scan_begin(heap, core::ptr::null_mut(), u64::from(start), u64::from(len), true, err)
     })?;
     Ok((sc.0.cast(), sc.1))
 }
-unsafe fn sample_hash_hatt(
-    heap: *mut HostRel,
-    slot: *mut sift_abi::HostSlot,
-    hatt: i16,
-) -> Result<u64, SiftError> {
+unsafe fn sample_hash_hatt(heap: *mut HostRel, slot: *mut sift_abi::HostSlot, hatt: i16) -> Result<u64, SiftError> {
     pg::run(|err| unsafe { pg::raw::slot_value(slot, i64::from(hatt), heap, err) })
 }
 unsafe fn close_heap_stretch(scan: *mut sift_abi::HostIndexScan, slot: *mut sift_abi::HostSlot) {
@@ -90,8 +68,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                 seen.fill(0);
                 let step = (|| -> Result<(), SiftError> {
                     loop {
-                        let nc =
-                            pg::run(|err| pg::raw::heap_scan_next(scan.cast(), slot.cast(), err))?;
+                        let nc = pg::run(|err| pg::raw::heap_scan_next(scan.cast(), slot.cast(), err))?;
                         if nc == 0 {
                             break;
                         }
@@ -112,9 +89,8 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                             Ok(())
                         })();
                         drop(_old_mcxt);
-                        let reset_res = sift_pg_base::guard::call_host(|err| {
-                            crate::abi::bm::sift_r3_mcxt_reset(row_cx, err)
-                        });
+                        let reset_res =
+                            sift_pg_base::guard::call_host(|err| crate::abi::bm::sift_r3_mcxt_reset(row_cx, err));
                         row_res?;
                         reset_res?;
                     }
@@ -157,23 +133,20 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                 let mut rows = 0usize;
                 let step = (|| -> Result<(), SiftError> {
                     for _ in 0..ROWS_CAP {
-                        let nc =
-                            pg::run(|err| pg::raw::heap_scan_next(scan.cast(), slot.cast(), err))?;
+                        let nc = pg::run(|err| pg::raw::heap_scan_next(scan.cast(), slot.cast(), err))?;
                         if nc == 0 {
                             break;
                         }
                         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
                         let row_res = (|| -> Result<(), SiftError> {
                             for k in 0..mu {
-                                keys[k][rows] =
-                                    sample_hash_hatt(heap, slot.cast(), (*cands.add(k)).hatt)?;
+                                keys[k][rows] = sample_hash_hatt(heap, slot.cast(), (*cands.add(k)).hatt)?;
                             }
                             Ok(())
                         })();
                         drop(_old_mcxt);
-                        let reset_res = sift_pg_base::guard::call_host(|err| {
-                            crate::abi::bm::sift_r3_mcxt_reset(row_cx, err)
-                        });
+                        let reset_res =
+                            sift_pg_base::guard::call_host(|err| crate::abi::bm::sift_r3_mcxt_reset(row_cx, err));
                         row_res?;
                         reset_res?;
                         rows += 1;
@@ -214,12 +187,7 @@ struct ArrSetCtx {
 unsafe extern "C" fn arr_el_add_cb(arg: *mut c_void, h: u64) {
     unsafe {
         let ctx = &*arg.cast::<ArrSetCtx>();
-        let _ = crate::root::scan_sample_exports::sift_rs_kc_arr_set_add(
-            ctx.slot,
-            1u64 << ARR_SET_BITS,
-            ctx.n,
-            h,
-        );
+        let _ = crate::root::scan_sample_exports::sift_rs_kc_arr_set_add(ctx.slot, 1u64 << ARR_SET_BITS, ctx.n, h);
     }
 }
 unsafe fn sample_arr_row(
@@ -236,10 +204,7 @@ unsafe fn sample_arr_row(
             for k in 0..arrs.len() {
                 let cr = &mut *cands.add(k);
                 cr.seen += 1;
-                let mut el_ctx = ArrSetCtx {
-                    slot: els[k].as_mut_ptr(),
-                    n: &raw mut cr.distinct_els,
-                };
+                let mut el_ctx = ArrSetCtx { slot: els[k].as_mut_ptr(), n: &raw mut cr.distinct_els };
                 let c = pg::run(|err| {
                     pg::raw::slot_values(
                         slot.cast(),
@@ -267,8 +232,7 @@ unsafe fn sample_arr_row(
             Ok(())
         })();
         drop(_old_mcxt);
-        let reset_res =
-            sift_pg_base::guard::call_host(|err| crate::abi::bm::sift_r3_mcxt_reset(row_cx, err));
+        let reset_res = sift_pg_base::guard::call_host(|err| crate::abi::bm::sift_r3_mcxt_reset(row_cx, err));
         row_res?;
         reset_res
     }
@@ -336,17 +300,8 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                 let step = (|| -> Result<(), SiftError> {
                     for r in 0..rows {
                         let idx = r as u64 * sample_nrows as u64 / rows as u64;
-                        pg::run(|err| {
-                            pg::raw::slot_store(sample.cast(), idx, slot, err)
-                        })?;
-                        sample_arr_row(
-                            slot.cast(),
-                            cands_out,
-                            &mut arrs,
-                            &mut els,
-                            &byvals,
-                            row_cx,
-                        )?;
+                        pg::run(|err| pg::raw::slot_store(sample.cast(), idx, slot, err))?;
+                        sample_arr_row(slot.cast(), cands_out, &mut arrs, &mut els, &byvals, row_cx)?;
                     }
                     Ok(())
                 })();
@@ -358,20 +313,11 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                     let (scan, slot) = open_heap_stretch(heap, s, nst, nblocks)?;
                     let step = (|| -> Result<(), SiftError> {
                         for _ in 0..(ARR_SAMPLE_ROWS / nst) {
-                            let nc = pg::run(|err| {
-                                pg::raw::heap_scan_next(scan.cast(), slot.cast(), err)
-                            })?;
+                            let nc = pg::run(|err| pg::raw::heap_scan_next(scan.cast(), slot.cast(), err))?;
                             if nc == 0 {
                                 break;
                             }
-                            sample_arr_row(
-                                slot.cast(),
-                                cands_out,
-                                &mut arrs,
-                                &mut els,
-                                &byvals,
-                                row_cx,
-                            )?;
+                            sample_arr_row(slot.cast(), cands_out, &mut arrs, &mut els, &byvals, row_cx)?;
                         }
                         Ok(())
                     })();
@@ -411,9 +357,5 @@ pub unsafe extern "C" fn sift_col_auto_paths(
     index: *mut HostRel,
     sample: *const sift_abi::handles::SiftColSample,
 ) {
-    unsafe {
-        pg_result(index, || {
-            crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample.cast())
-        })
-    };
+    unsafe { pg_result(index, || crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample.cast())) };
 }

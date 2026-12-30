@@ -29,9 +29,7 @@ pub unsafe extern "C" fn sift_dayblock_unpack_to_table(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::dayblock::unpack::sift_rs_f2a_dayblock_unpack_to_table(
-                bytes, &*entry, dst, o,
-            )
+            crate::f2::cube::dayblock::unpack::sift_rs_f2a_dayblock_unpack_to_table(bytes, &*entry, dst, o)
         })
     }
 }
@@ -43,11 +41,7 @@ pub unsafe extern "C" fn sift_em_add_cube(
     src: *const SiftScopeCubeAccC,
 ) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(
-                a, entity_id, month_id, is_excl, src,
-            )
-        })
+        rs_void(|| crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(a, entity_id, month_id, is_excl, src))
     };
 }
 pub unsafe extern "C" fn sift_em_begin(
@@ -59,9 +53,7 @@ pub unsafe extern "C" fn sift_em_begin(
 ) -> *mut SiftEntityMonthAccC {
     unsafe {
         rs_out(ptr::null_mut(), |o| {
-            crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
-                mcxt, shape, bin_cut, budget, nrows, o,
-            )
+            crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(mcxt, shape, bin_cut, budget, nrows, o)
         })
     }
 }
@@ -69,31 +61,17 @@ pub unsafe extern "C" fn sift_em_finish(
     a: *mut SiftEntityMonthAccC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(a, out, o)
-        })
-    }
+    unsafe { rs_out(false, |o| crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(a, out, o)) }
 }
 pub unsafe extern "C" fn sift_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
 ) {
-    unsafe {
-        rs_void(|| {
-            crate::f2::cube::ent_month_read::merge_sec::sift_rs_f2a_em_merge_sections(
-                secs, nsecs, out,
-            )
-        })
-    };
+    unsafe { rs_void(|| crate::f2::cube::ent_month_read::merge_sec::sift_rs_f2a_em_merge_sections(secs, nsecs, out)) };
 }
 pub unsafe extern "C" fn sift_em_nentries(sec: *const SiftScopeSectionC) -> u32 {
-    unsafe {
-        rs_out(0u32, |o| {
-            crate::f2::cube::ent_month_read::sift_rs_f2a_em_nentries(sec, o)
-        })
-    }
+    unsafe { rs_out(0u32, |o| crate::f2::cube::ent_month_read::sift_rs_f2a_em_nentries(sec, o)) }
 }
 pub unsafe extern "C" fn sift_emit_begin_section(
     out: *mut SiftScopeWriteC,
@@ -101,30 +79,13 @@ pub unsafe extern "C" fn sift_emit_begin_section(
     nsec: *mut u32,
     tag: u16,
 ) -> u64 {
-    unsafe {
-        rs_out(0u64, |o| {
-            crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, o)
-        })
-    }
+    unsafe { rs_out(0u64, |o| crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, o)) }
 }
-pub unsafe extern "C" fn sift_l1_days_read(
-    bytes: *const c_char,
-    len: u32,
-    dst: *mut SiftScopeDayTableC,
-) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_read(bytes, len, dst, o)
-        })
-    }
+pub unsafe extern "C" fn sift_l1_days_read(bytes: *const c_char, len: u32, dst: *mut SiftScopeDayTableC) -> bool {
+    unsafe { rs_out(false, |o| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_read(bytes, len, dst, o)) }
 }
-pub unsafe extern "C" fn sift_l1_days_write(
-    days: *const SiftScopeDayTableC,
-    out: *mut sift_abi::ffi::CStringInfoData,
-) {
-    unsafe {
-        rs_void(|| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_write(days, out.cast()))
-    };
+pub unsafe extern "C" fn sift_l1_days_write(days: *const SiftScopeDayTableC, out: *mut sift_abi::ffi::CStringInfoData) {
+    unsafe { rs_void(|| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_write(days, out.cast())) };
 }
 pub unsafe extern "C" fn sift_l1_excl_read(
     bytes: *const c_char,
@@ -134,11 +95,7 @@ pub unsafe extern "C" fn sift_l1_excl_read(
     days: *mut SiftScopeDayTableC,
 ) -> bool {
     unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_read(
-                bytes, len, all, months, days, o,
-            )
-        })
+        rs_out(false, |o| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_read(bytes, len, all, months, days, o))
     }
 }
 pub unsafe extern "C" fn sift_l1_excl_write(
@@ -147,23 +104,10 @@ pub unsafe extern "C" fn sift_l1_excl_write(
     days: *const SiftScopeDayTableC,
     out: *mut sift_abi::ffi::CStringInfoData,
 ) {
-    unsafe {
-        rs_void(|| {
-            crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_write(
-                all,
-                months,
-                days,
-                out.cast(),
-            )
-        })
-    };
+    unsafe { rs_void(|| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_write(all, months, days, out.cast())) };
 }
 pub unsafe extern "C" fn sift_mpost_check(s: *const SiftScopeSectionC) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(s, o)
-        })
-    }
+    unsafe { rs_out(false, |o| crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(s, o)) }
 }
 pub unsafe extern "C" fn sift_mpost_close(a: *mut SiftMpostAccC) {
     unsafe { rs_void(|| crate::f2::cube::mpost::sift_rs_f2a_mpost_close(a)) };
@@ -178,9 +122,7 @@ pub unsafe extern "C" fn sift_mpost_finish(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::mpost::serialize::sift_rs_f2a_mpost_finish(
-                a, parts, part_ids, nparts, out_pool, out_sec,
-            )
+            crate::f2::cube::mpost::serialize::sift_rs_f2a_mpost_finish(a, parts, part_ids, nparts, out_pool, out_sec)
         })
     };
 }
@@ -243,21 +185,11 @@ pub unsafe extern "C" fn sift_mpost_merge_sources(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(
-                job.cast(),
-                out_pool,
-                out_sec,
-                o,
-            )
+            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(job.cast(), out_pool, out_sec, o)
         })
     }
 }
-pub unsafe extern "C" fn sift_mpost_note(
-    a: *mut SiftMpostAccC,
-    part_id: u64,
-    member: i64,
-    gidx: u32,
-) {
+pub unsafe extern "C" fn sift_mpost_note(a: *mut SiftMpostAccC, part_id: u64, member: i64, gidx: u32) {
     unsafe { rs_void(|| crate::f2::cube::mpost::sift_rs_f2a_mpost_note(a, part_id, member, gidx)) };
 }
 pub unsafe extern "C" fn sift_mpost_refresh_merge(
@@ -269,9 +201,7 @@ pub unsafe extern "C" fn sift_mpost_refresh_merge(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(
-                old, fresh, job, out_pool, out_sec, o,
-            )
+            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(old, fresh, job, out_pool, out_sec, o)
         })
     }
 }
@@ -292,16 +222,9 @@ pub(crate) unsafe fn sift_pair_iter_diff(
     };
 }
 pub(crate) unsafe fn sift_pck2_exact(s: *const SiftScopeSectionC) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(s, o)
-        })
-    }
+    unsafe { rs_out(false, |o| crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(s, o)) }
 }
-pub(crate) unsafe fn sift_pck2_iter_open_from(
-    s: *const SiftScopeSectionC,
-    start_member: i64,
-) -> *mut SiftPairIterC {
+pub(crate) unsafe fn sift_pck2_iter_open_from(s: *const SiftScopeSectionC, start_member: i64) -> *mut SiftPairIterC {
     unsafe {
         rs_out(ptr::null_mut(), |o| {
             crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_open_from(s, start_member, o)
@@ -331,9 +254,7 @@ pub(crate) unsafe fn sift_scope_build_add_part_owned(
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o| {
-            crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-                &mut *b, part_gen, ngranules, part_id, o,
-            )
+            crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(&mut *b, part_gen, ngranules, part_id, o)
         })
     }
 }
@@ -341,11 +262,7 @@ pub(crate) unsafe fn sift_scope_build_begin(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
 ) -> *mut crate::cube::abi::RustScopeBuild {
-    unsafe {
-        rs_out(ptr::null_mut(), |o| {
-            crate::f2::cube::build::sift_rs_f2a_scope_build_begin(spec, pm, o)
-        })
-    }
+    unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::build::sift_rs_f2a_scope_build_begin(spec, pm, o)) }
 }
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_em_live as sift_scope_build_em_live;
 pub(crate) unsafe fn sift_scope_build_end(
@@ -353,11 +270,7 @@ pub(crate) unsafe fn sift_scope_build_end(
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
-    unsafe {
-        rs_void(|| {
-            crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, out, stats)
-        })
-    };
+    unsafe { rs_void(|| crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, out, stats)) };
 }
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_key_bytes as sift_scope_build_key_bytes;
 pub(crate) unsafe fn sift_scope_build_on_granule(
@@ -365,9 +278,7 @@ pub(crate) unsafe fn sift_scope_build_on_granule(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
 ) {
-    unsafe {
-        rs_void(|| crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(b, src, gidx))
-    };
+    unsafe { rs_void(|| crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(b, src, gidx)) };
 }
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_ring_order as sift_scope_build_ring_order;
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_reports_granule as sift_scope_build_reports_granule;

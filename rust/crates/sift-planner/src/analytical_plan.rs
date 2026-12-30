@@ -78,11 +78,7 @@ pub fn is_pg_count_agg(
 
 /// Computes `parts_none` and surviving partition count after runtime partition pruning.
 #[inline]
-pub const fn part_prune_outcome(
-    kept_count: i32,
-    nparts: i32,
-    preserves_dims: bool,
-) -> (bool, i32, i32) {
+pub const fn part_prune_outcome(kept_count: i32, nparts: i32, preserves_dims: bool) -> (bool, i32, i32) {
     let empty = kept_count == 0;
     let parts_none = empty && !preserves_dims;
     let effective_kept = if empty { 1 } else { kept_count };
@@ -127,11 +123,7 @@ pub const fn single_format_lacks(
         return FormatLackCode::NoOps;
     }
     if !has_zone {
-        return if open_scan_ok {
-            FormatLackCode::Ok
-        } else {
-            FormatLackCode::NoZoneOpenOnly
-        };
+        return if open_scan_ok { FormatLackCode::Ok } else { FormatLackCode::NoZoneOpenOnly };
     }
     if !batch_fits {
         return FormatLackCode::BatchTooManyCols;
@@ -157,11 +149,7 @@ pub const fn single_format_lacks(
 /// Encodes `range_prune in (0, 1)` as parts-per-million (`>= 1`), or `0` outside `(0, 1)`.
 #[inline]
 pub fn single_prune_share_ppm(range_prune: f64) -> i32 {
-    if range_prune > 0.0 && range_prune < 1.0 {
-        ((range_prune * 1_000_000.0 + 0.5) as i32).max(1)
-    } else {
-        0
-    }
+    if range_prune > 0.0 && range_prune < 1.0 { ((range_prune * 1_000_000.0 + 0.5) as i32).max(1) } else { 0 }
 }
 
 /// Discounts deferred dead-dimension startup and total costs by the covered share.

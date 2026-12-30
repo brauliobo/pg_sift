@@ -1,13 +1,12 @@
 use crate::hooks::{
-    sift_agg_elem_late, sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_unnest_group_of,
-    sift_agg_unnest_member_leaf, sift_rs_un_array_elem_type_ok, sift_rs_un_elem_null_cast_raises,
-    sift_rs_un_members_cast_type_ok,
+    sift_agg_elem_late, sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf,
+    sift_rs_un_array_elem_type_ok, sift_rs_un_elem_null_cast_raises, sift_rs_un_members_cast_type_ok,
 };
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::unnest::{
-    INDEX_VAR, MCXT_ALLOC_ZERO, OID_ARRAY_CONTAINED_OP, OID_ARRAY_CONTAINS_OP,
-    OID_ARRAY_OVERLAP_OP, SAGG_E_MEMBERS, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AGG_ORD_LEAF,
-    SIFT_AGG_XPARTS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, ext_stream, ext_stream_mut,
+    INDEX_VAR, MCXT_ALLOC_ZERO, OID_ARRAY_CONTAINED_OP, OID_ARRAY_CONTAINS_OP, OID_ARRAY_OVERLAP_OP, SAGG_E_MEMBERS,
+    SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AGG_ORD_LEAF, SIFT_AGG_XPARTS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, ext_stream,
+    ext_stream_mut,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
@@ -15,17 +14,15 @@ pub use crate::plan::unnest::elements_quals::{
     elem_qual_inner, unnest_elem_clause_exec_inner, unnest_elem_quals_inner,
 };
 use crate::plan::unnest::host::{
-    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
-    requests,
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP,
+    UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    cb_finish, deconstruct_array_datum, expr_collation, expr_input_collation, expr_type,
-    expr_typmod, get_element_type, get_opcode, get_typlenbyvalalign, lappend, list_first, list_len,
-    list_make1, list_nth, list_nth_cell_ptr_addr, make_const, make_string_cstr, make_var,
-    mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel,
-    text_datum_to_cstr,
+    cb_finish, deconstruct_array_datum, expr_collation, expr_input_collation, expr_type, expr_typmod, get_element_type,
+    get_opcode, get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth, list_nth_cell_ptr_addr,
+    make_const, make_string_cstr, make_var, mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals,
+    strip_relabel, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, agg_plan_view, rel_info};
 use crate::plan::unnest::jsonb::unnest_array_rte_inner;
@@ -65,31 +62,20 @@ fn call_sides(
     let scalar = en.tag == TAG_SAOP;
     let opno = en.u32s[0];
     if scalar {
-        if en.i32s[0] == 0 || ln.tag != TAG_CONST || rn.tag == TAG_CONST || opno >= FIRST_NORMAL_OID
-        {
+        if en.i32s[0] == 0 || ln.tag != TAG_CONST || rn.tag == TAG_CONST || opno >= FIRST_NORMAL_OID {
             return Ok(None);
         }
-        if (crate::plan::host::pg::join_support(u64::from(opno), u64::from(ln.u32s[0]))?.flags & 2)
-            == 0
-        {
+        if (crate::plan::host::pg::join_support(u64::from(opno), u64::from(ln.u32s[0]))?.flags & 2) == 0 {
             return Ok(None);
         }
         return Ok(Some((l.cast(), r.cast(), true)));
     }
-    if opno != OID_ARRAY_CONTAINS_OP
-        && opno != OID_ARRAY_CONTAINED_OP
-        && opno != OID_ARRAY_OVERLAP_OP
-    {
+    if opno != OID_ARRAY_CONTAINS_OP && opno != OID_ARRAY_CONTAINED_OP && opno != OID_ARRAY_OVERLAP_OP {
         return Ok(None);
     }
-    let left =
-        opno == OID_ARRAY_CONTAINED_OP || (opno == OID_ARRAY_OVERLAP_OP && ln.tag == TAG_CONST);
+    let left = opno == OID_ARRAY_CONTAINED_OP || (opno == OID_ARRAY_OVERLAP_OP && ln.tag == TAG_CONST);
     let (c, arr, cn, an) = if left { (l, r, ln, rn) } else { (r, l, rn, ln) };
-    if cn.tag == TAG_CONST && an.tag != TAG_CONST {
-        Ok(Some((c.cast(), arr.cast(), false)))
-    } else {
-        Ok(None)
-    }
+    if cn.tag == TAG_CONST && an.tag != TAG_CONST { Ok(Some((c.cast(), arr.cast(), false))) } else { Ok(None) }
 }
 fn collation_ok(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let coll = expr_input_collation(e.cast())?;
@@ -98,21 +84,13 @@ fn collation_ok(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     Ok(crate::plan::host::pg::deterministic(coll)? != 0)
 }
-fn const_values(
-    c_ptr: *mut sift_abi::PgNode,
-    scalar: bool,
-    elem: u32,
-) -> Result<*mut sift_abi::PgList, SiftError> {
+fn const_values(c_ptr: *mut sift_abi::PgNode, scalar: bool, elem: u32) -> Result<*mut sift_abi::PgList, SiftError> {
     let c = node_inspect(c_ptr.cast())?;
     if c.i32s[2] != 0 {
         return Ok(ptr::null_mut());
     }
     if scalar {
-        return if c.u32s[0] == elem {
-            list_make1(c_ptr.cast()).map(|p| p.cast())
-        } else {
-            Ok(ptr::null_mut())
-        };
+        return if c.u32s[0] == elem { list_make1(c_ptr.cast()).map(|p| p.cast()) } else { Ok(ptr::null_mut()) };
     }
     let mut ar = requests::Array::default();
     ar.i32s[0] = 0;
@@ -142,9 +120,7 @@ fn const_values(
     }
     Ok(out.cast())
 }
-fn call_values(
-    e: *const sift_abi::PgNode,
-) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
+fn call_values(e: *const sift_abi::PgNode) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let Some((c, arr, scalar)) = call_sides(e.cast())? else {
         return Ok((ptr::null_mut(), ptr::null_mut()));
     };
@@ -157,15 +133,11 @@ fn call_values(
 pub fn array_test_call_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(!call_values(e)?.0.is_null())
 }
-pub fn array_test_array_inner(
-    e: *const sift_abi::PgNode,
-) -> Result<*const sift_abi::PgNode, SiftError> {
+pub fn array_test_array_inner(e: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
     let (vals, arr) = call_values(e)?;
     Ok(if vals.is_null() { ptr::null() } else { arr })
 }
-pub fn array_test_parts_inner(
-    e: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn array_test_parts_inner(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let (vals, _) = call_values(e.cast())?;
     let mut preds = ptr::null_mut();
     for item in crate::plan::unnest::host::list_ptrs(vals.cast()) {
@@ -176,11 +148,7 @@ pub fn array_test_parts_inner(
     let en = node_inspect(e.cast())?;
     let every = en.tag == TAG_OPEXPR && en.u32s[0] != OID_ARRAY_OVERLAP_OP;
     if !every {
-        return if preds.is_null() {
-            Ok(ptr::null_mut())
-        } else {
-            list_make1(list_make1(preds)?)
-        };
+        return if preds.is_null() { Ok(ptr::null_mut()) } else { list_make1(list_make1(preds)?) };
     }
     let mut parts = ptr::null_mut();
     for p in crate::plan::unnest::host::list_ptrs(preds.cast()) {
@@ -230,16 +198,11 @@ fn member_name(
     n: *const sift_abi::PgNode,
 ) -> Result<*mut c_char, SiftError> {
     let ni = node_inspect(n.cast())?;
-    if ni.tag != TAG_OPEXPR
-        || list_len(ni.ptrs[0].cast())? != 2
-        || get_opcode(ni.u32s[0])? != F_JSONB_OBJECT_FIELD_TEXT
+    if ni.tag != TAG_OPEXPR || list_len(ni.ptrs[0].cast())? != 2 || get_opcode(ni.u32s[0])? != F_JSONB_OBJECT_FIELD_TEXT
     {
         return Ok(ptr::null_mut());
     }
-    let (v, k) = (
-        node_inspect(list_first(ni.ptrs[0].cast())?)?,
-        node_inspect(list_nth(ni.ptrs[0].cast(), 1)?)?,
-    );
+    let (v, k) = (node_inspect(list_first(ni.ptrs[0].cast())?)?, node_inspect(list_nth(ni.ptrs[0].cast(), 1)?)?);
     let pv = agg_plan_view(p);
     let elem_relid = unsafe { rel_info((*pv.elem_rel).cast())?.i32s[0] };
     if v.tag != TAG_VAR
@@ -256,11 +219,7 @@ fn member_name(
 }
 fn counts_nulls(n: *const sift_abi::PgNode, e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let ni = node_inspect(n.cast())?;
-    if ni.tag != TAG_AGGREF
-        || ni.u32s[0] != F_COUNT_ANY
-        || !ni.ptrs[3].is_null()
-        || list_len(ni.ptrs[0].cast())? != 1
-    {
+    if ni.tag != TAG_AGGREF || ni.u32s[0] != F_COUNT_ANY || !ni.ptrs[3].is_null() || list_len(ni.ptrs[0].cast())? != 1 {
         return Ok(false);
     }
     let te = node_inspect(list_first(ni.ptrs[0].cast())?)?;
@@ -276,9 +235,7 @@ fn null_reads_walk(
         return Ok(false);
     }
     let ni = node_inspect(n.cast())?;
-    if (ni.tag == TAG_NULLTEST && pg_equal(ni.ptrs[0].cast_const().cast(), e.cast())?)
-        || counts_nulls(n, e)?
-    {
+    if (ni.tag == TAG_NULLTEST && pg_equal(ni.ptrs[0].cast_const().cast(), e.cast())?) || counts_nulls(n, e)? {
         *nulls += 1;
         if ni.tag == TAG_AGGREF {
             if !ni.ptrs[1].is_null() {
@@ -308,10 +265,7 @@ fn null_reads_walk(
     }
     Ok(false)
 }
-fn reads_nulls_only(
-    root: *mut sift_abi::HostPlannerInfo,
-    e: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+fn reads_nulls_only(root: *mut sift_abi::HostPlannerInfo, e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let parse = crate::plan::unnest::host::planner_info(root.cast())?.arg0;
     let qn = node_inspect(parse)?;
     let mut nulls = 0;
@@ -387,11 +341,7 @@ pub unsafe fn members_column_inner(
                 el.group_leaf = -1;
                 eff_leaf = -1;
             }
-            let ok_new = if el.group_leaf < 0 {
-                sift_agg_table_elem_type(typ)
-            } else {
-                held || valid_type != 0
-            };
+            let ok_new = if el.group_leaf < 0 { sift_agg_table_elem_type(typ) } else { held || valid_type != 0 };
             if el.ncols as usize == SIFT_AGG_XELEM_COLS || !ok_new {
                 return Ok(None);
             }
@@ -402,9 +352,7 @@ pub unsafe fn members_column_inner(
             el.ncols += 1;
             *names_ptr = lappend(*names_ptr, make_string_cstr(name)?)?;
         }
-        Ok(Some(crate::plan::unnest::host::elem_col(
-            el.attno, typ, at as i32,
-        )))
+        Ok(Some(crate::plan::unnest::host::elem_col(el.attno, typ, at as i32)))
     }
 }
 pub unsafe extern "C" fn sift_agg_elem_col_vec(
@@ -445,20 +393,12 @@ pub unsafe extern "C" fn sift_agg_elem_col_vec(
 }
 pub fn elem_null_cast_raises_inner(e: &CSiftAggXElem, c: c_int) -> Result<bool, SiftError> {
     let (_, _, _, _, null_cast_raises) = pg_globals()?;
-    Ok(sift_rs_un_elem_null_cast_raises(
-        null_cast_raises,
-        e.r#fn,
-        c,
-        e.vread,
-    ))
+    Ok(sift_rs_un_elem_null_cast_raises(null_cast_raises, e.r#fn, c, e.vread))
 }
 pub unsafe fn sift_agg_elem_null_cast_raises(e: *const CSiftAggXElem, c: c_int) -> bool {
     pg_call_ret(false, || unsafe { elem_null_cast_raises_inner(&*e, c) })
 }
-pub unsafe fn col_late(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    slot: c_int,
-) -> Result<bool, SiftError> {
+pub unsafe fn col_late(p: *mut crate::plan::abi::rewrite::CAggPlan, slot: c_int) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p);
     unsafe {
         let el = ext_stream(&*(*pv.xseed), *pv.elem_stream);
@@ -496,10 +436,7 @@ struct ElemReadsCtx {
     p: *mut c_void,
     in_short: c_int,
 }
-fn elem_reads_mut_node(
-    n: *mut sift_abi::PgNode,
-    ctx: *mut ElemReadsCtx,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn elem_reads_mut_node(n: *mut sift_abi::PgNode, ctx: *mut ElemReadsCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         if n.is_null() || node_inspect(n.cast())?.tag == TAG_VAR {
             return Ok(n.cast());
@@ -553,10 +490,7 @@ pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
         if unsafe { (*pv.elem_rel).is_null() } {
             return Ok(e);
         }
-        let mut ctx = ElemReadsCtx {
-            p: p.cast(),
-            in_short: 0,
-        };
+        let mut ctx = ElemReadsCtx { p: p.cast(), in_short: 0 };
         elem_reads_mut_node(e.cast(), &mut ctx).map(|p| p.cast())
     })
 }

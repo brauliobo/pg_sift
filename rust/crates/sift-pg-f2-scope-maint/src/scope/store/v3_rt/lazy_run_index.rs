@@ -10,8 +10,8 @@ use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::sift_f2b_hook_part_shape_run;
 use crate::scope::store::types::{
-    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_limit_exceeded_err,
-    sift_pg_meta_map, sift_pg_scan_parts_add, sift_pg_scan_parts_new,
+    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_limit_exceeded_err, sift_pg_meta_map,
+    sift_pg_scan_parts_add, sift_pg_scan_parts_new,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -34,8 +34,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
         p.mr_n = mr.n;
         p.mr_version = mr.version;
         p.lazy_loaded = md;
-        let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?)
-            .cast::<i32>();
+        let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?).cast::<i32>();
         if so.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
@@ -68,18 +67,7 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
     unsafe {
         let cx = crate::f2::scope::store::common::mcxt_create_child(c"scope refresh parts", false)?;
         let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        refresh_parts_in_cx(
-            h,
-            rel,
-            st,
-            cfg,
-            sn,
-            pm,
-            mr_ptr.cast(),
-            old_ptr,
-            diff_ptr,
-            out_ptr,
-        )
+        refresh_parts_in_cx(h, rel, st, cfg, sn, pm, mr_ptr.cast(), old_ptr, diff_ptr, out_ptr)
     }
 }
 pub(super) unsafe fn refresh_parts_in_cx(
@@ -97,24 +85,13 @@ pub(super) unsafe fn refresh_parts_in_cx(
     unsafe {
         let mr = &*mr_ptr.cast::<CManifestRead>();
         let old = &*old_ptr;
-        let mr_parts: u32 = (0..mr.n.max(0) as usize)
-            .map(|k| (*mr.entries.add(k)).nparts)
-            .sum();
-        let nadded = if diff_ptr.is_null() {
-            0
-        } else {
-            (*diff_ptr).nadded
-        };
+        let mr_parts: u32 = (0..mr.n.max(0) as usize).map(|k| (*mr.entries.add(k)).nparts).sum();
+        let nadded = if diff_ptr.is_null() { 0 } else { (*diff_ptr).nadded };
         let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
         let mut p_ptr = ptr::null_mut();
         sift_pg_scan_parts_new(rel, st, h.cast(), cfg, sn, pm, scap, &mut p_ptr)?;
         let iv3 = is_native_v3(old);
-        let mut named = CGenMap {
-            gen_arr: ptr::null_mut(),
-            val_arr: ptr::null_mut(),
-            mask: 0,
-            _pad: 0,
-        };
+        let mut named = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         let mut v3i: CV3RunIndex = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut md = ptr::null_mut();
         let (mut lr, mut lp, mut zp) = (0u64, mr.n as u32, 0u32);
@@ -125,8 +102,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 for i in 0..(df.nadded as usize) {
                     fp.push((*df.added.cast::<CScopeNewPart>().add(i)).part_id);
                 }
-                let absorbing_s =
-                    sift_pg_base::guard::opt_slice(df.absorbing, df.nabsorbing as usize);
+                let absorbing_s = sift_pg_base::guard::opt_slice(df.absorbing, df.nabsorbing as usize);
                 for i in 0..(df.nabsorbing as usize) {
                     fp.push(absorbing_s[i]);
                 }
@@ -137,11 +113,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             sift_f2b_hook_v3_runs_build_run(
                 old_ptr,
                 mr_ptr.cast(),
-                if fp.is_empty() {
-                    ptr::null()
-                } else {
-                    fp.as_ptr()
-                },
+                if fp.is_empty() { ptr::null() } else { fp.as_ptr() },
                 fp.len() as u32,
                 allow_lazy,
                 &raw mut v3i,
@@ -156,12 +128,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
         let has_add = nadded > 0;
         let mut abase: Vec<u64> = Vec::new();
         let mut anext: Vec<u32> = Vec::new();
-        let mut ahead = CGenMap {
-            gen_arr: ptr::null_mut(),
-            val_arr: ptr::null_mut(),
-            mask: 0,
-            _pad: 0,
-        };
+        let mut ahead = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         if has_add {
             let (df, mut nxt) = (&*diff_ptr, old.hdr.total_granules);
             abase.resize(nadded as usize, 0);
@@ -181,22 +148,14 @@ pub(super) unsafe fn refresh_parts_in_cx(
             for i in (0..(nadded as usize)).rev() {
                 let pg = (*df.added.cast::<CScopeNewPart>().add(i)).part_gen;
                 let mut pv = 0u32;
-                anext[i] = if sift_pg_gen_map_find((&raw const ahead).cast(), pg, &mut pv) {
-                    pv
-                } else {
-                    u32::MAX
-                };
+                anext[i] = if sift_pg_gen_map_find((&raw const ahead).cast(), pg, &mut pv) { pv } else { u32::MAX };
                 sift_pg_gen_map_put(&mut ahead, pg, i as u32);
             }
         }
         Phase::RefreshParts.visit();
         #[cfg(feature = "testing")]
         let (mut descriptors, mut visits) = (0, 0);
-        let nm_map: *const CGenMap = if iv3 {
-            &raw const v3i.head
-        } else {
-            &raw const named
-        };
+        let nm_map: *const CGenMap = if iv3 { &raw const v3i.head } else { &raw const named };
         let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize);
         for k in 0..mr.n.max(0) as usize {
             if !md.is_null() && !*md.add(k) {
@@ -253,18 +212,10 @@ pub(super) unsafe fn refresh_parts_in_cx(
                         let mut pe = SiftScopePartMapEntryC::default();
                         sift_f2a_scope_part_at(old_ptr, at, &mut pe)?;
                         let mut sl_ptr = ptr::null_mut();
-                        sift_pg_scan_parts_add(
-                            p_ptr,
-                            pd,
-                            e.part_id,
-                            pe.base_granule_idx,
-                            ng,
-                            &mut sl_ptr,
-                        )?;
+                        sift_pg_scan_parts_add(p_ptr, pd, e.part_id, pe.base_granule_idx, ng, &mut sl_ptr)?;
                     }
                 }
-                if has_add && sift_pg_gen_map_find((&raw const ahead).cast(), pd.part_gen, &mut at)
-                {
+                if has_add && sift_pg_gen_map_find((&raw const ahead).cast(), pd.part_gen, &mut at) {
                     let (df, mut i) = (&*diff_ptr, at);
                     while i != u32::MAX {
                         let ad = *df.added.cast::<CScopeNewPart>().add(i as usize);

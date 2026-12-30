@@ -61,18 +61,8 @@ fn trme_base_and_v2_roundtrip_alignment_and_corruption() {
         }],
         codes: vec![2, 0, 1],
         col_digests: vec![
-            SiftTransformColDigest {
-                attnum: 1,
-                reserved: [0; 3],
-                hash_lo: 0x1111,
-                hash_hi: 0x2222,
-            },
-            SiftTransformColDigest {
-                attnum: 2,
-                reserved: [0; 3],
-                hash_lo: 0x3333,
-                hash_hi: 0x4444,
-            },
+            SiftTransformColDigest { attnum: 1, reserved: [0; 3], hash_lo: 0x1111, hash_hi: 0x2222 },
+            SiftTransformColDigest { attnum: 2, reserved: [0; 3], hash_lo: 0x3333, hash_hi: 0x4444 },
         ],
     };
 

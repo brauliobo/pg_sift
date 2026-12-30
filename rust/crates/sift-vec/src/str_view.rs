@@ -27,11 +27,7 @@ enum StrStorage<'a> {
 }
 
 impl<'a> StrView<'a> {
-    pub const EMPTY: Self = Self {
-        len: 0,
-        prefix: [0; 4],
-        storage: StrStorage::Inline([0; 8]),
-    };
+    pub const EMPTY: Self = Self { len: 0, prefix: [0; 4], storage: StrStorage::Inline([0; 8]) };
 
     #[inline]
     pub fn from_bytes(bytes: &'a [u8]) -> Self {
@@ -44,17 +40,9 @@ impl<'a> StrView<'a> {
             if bytes.len() > 4 {
                 tail[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
             }
-            Self {
-                len,
-                prefix,
-                storage: StrStorage::Inline(tail),
-            }
+            Self { len, prefix, storage: StrStorage::Inline(tail) }
         } else {
-            Self {
-                len,
-                prefix,
-                storage: StrStorage::Borrowed(bytes),
-            }
+            Self { len, prefix, storage: StrStorage::Borrowed(bytes) }
         }
     }
 
@@ -129,8 +117,7 @@ impl Ord for StrView<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
         let mut a_buf = [0u8; STRVIEW_INLINE_MAX];
         let mut b_buf = [0u8; STRVIEW_INLINE_MAX];
-        self.as_bytes_with(&mut a_buf)
-            .cmp(other.as_bytes_with(&mut b_buf))
+        self.as_bytes_with(&mut a_buf).cmp(other.as_bytes_with(&mut b_buf))
     }
 }
 
@@ -179,11 +166,7 @@ pub struct OwnedDict {
 impl OwnedDict {
     #[inline]
     pub fn as_view(&self) -> DictView<'_> {
-        DictView {
-            offsets: &self.offsets,
-            bytes: &self.bytes,
-            part_gen: self.part_gen,
-        }
+        DictView { offsets: &self.offsets, bytes: &self.bytes, part_gen: self.part_gen }
     }
 
     #[inline]

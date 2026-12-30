@@ -38,11 +38,7 @@ pub struct RelFileLocator {
 impl RelFileLocator {
     #[inline]
     pub const fn new(spc_oid: Oid, db_oid: Oid, rel_number: u32) -> Self {
-        Self {
-            spc_oid,
-            db_oid,
-            rel_number,
-        }
+        Self { spc_oid, db_oid, rel_number }
     }
 }
 

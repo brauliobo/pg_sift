@@ -42,9 +42,8 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             let rel_blocks = i64::from(rel_nblocks(index.cast()));
             let size = rel_blocks * (BLCKSZ as i64);
             let reusable_bytes = st.reusable_blocks as i64 * (BLCKSZ as i64);
-            let free_bytes = (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks)
-                as i64
-                * (BLCKSZ as i64);
+            let free_bytes =
+                (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks) as i64 * (BLCKSZ as i64);
             let info = sift_pdl_pg_api_shrink_blocked_by(
                 index.cast(),
                 u64::from(meta.shrink_blocked),
@@ -70,20 +69,13 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             let mut derived_lag: *const c_char = ptr::null();
             if !e.is_null() {
                 let _ = crate::host::sift_damage_caught(e);
-                let fn_a = sift_pdl_pg_psprintf(
-                    e.cast(),
-                    u64::from(meta.format_major),
-                    u64::from(meta.format_minor),
-                )?;
+                let fn_a = sift_pdl_pg_psprintf(e.cast(), u64::from(meta.format_major), u64::from(meta.format_minor))?;
                 format_note = fn_a.cast();
                 state_str = c"failing".as_ptr();
                 sift_pdl_pg_free_error_data(e)?;
             } else {
-                let hw = i64::from(crate::host::sift_fsm_effective_high_water(
-                    index,
-                    meta.high_water,
-                    rel_blocks as u32,
-                ));
+                let hw =
+                    i64::from(crate::host::sift_fsm_effective_high_water(index, meta.high_water, rel_blocks as u32));
                 due_str = due_cb(
                     ctx.out.state,
                     ctx.out.lagging,
@@ -97,19 +89,13 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 derived_lag = ctx.out.derived_lag;
                 state_str = sift_derived_state_label(ctx.out.state, meta.failures_consec, busy);
             }
-            let scopes = if e.is_null()
-                && (ctx.out.state == PDL_DERIVED_READY || ctx.out.state == PDL_DERIVED_STALE)
-            {
+            let scopes = if e.is_null() && (ctx.out.state == PDL_DERIVED_READY || ctx.out.state == PDL_DERIVED_STALE) {
                 1i64
             } else {
                 0
             };
             let scope_stale =
-                if scopes > 0 && (ctx.out.state == PDL_DERIVED_STALE || ctx.out.lagging) {
-                    1i64
-                } else {
-                    0
-                };
+                if scopes > 0 && (ctx.out.state == PDL_DERIVED_STALE || ctx.out.lagging) { 1i64 } else { 0 };
             let vals = [
                 ctx.out.live_rows,
                 size,
@@ -123,31 +109,16 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 scope_stale,
                 st.struct_pending_blocks as i64,
             ];
-            let strs = [
-                format_note,
-                derived_lag,
-                state_str,
-                due_str,
-                shrink_blocked_by,
-            ];
+            let strs = [format_note, derived_lag, state_str, due_str, shrink_blocked_by];
             let fl = u64::from(ctx.out.has_slack)
                 | (u64::from(ctx.out.dirty.dirty_known) << 1)
                 | (u64::from(is_scope) << 2)
                 | (u64::from(busy) << 3);
-            sift_pdl_pg_status_row(
-                row,
-                (&raw const meta).cast(),
-                vals.as_ptr().cast(),
-                strs.as_ptr().cast(),
-                fl,
-            )
+            sift_pdl_pg_status_row(row, (&raw const meta).cast(), vals.as_ptr().cast(), strs.as_ptr().cast(), fl)
         });
     }
 }
-pub(crate) unsafe fn sift_host_derived_note_building(
-    index: *mut sift_abi::HostRel,
-    is_scope: bool,
-) {
+pub(crate) unsafe fn sift_host_derived_note_building(index: *mut sift_abi::HostRel, is_scope: bool) {
     let db = sift_pdl_my_database();
     unsafe {
         crate::host::sift_maint_note_derived_building(
@@ -176,11 +147,7 @@ pub(crate) unsafe fn sift_host_derived_publish_hooks(
             unsafe {
                 crate::host::sift_progress_build_count(1, 1);
                 crate::host::sift_progress_build_phase(
-                    if is_more {
-                        c"checkpoint".as_ptr()
-                    } else {
-                        c"publish".as_ptr()
-                    },
+                    if is_more { c"checkpoint".as_ptr() } else { c"publish".as_ptr() },
                     0,
                 );
             }
@@ -197,11 +164,7 @@ pub(crate) fn sift_host_derived_now_and_io(io_snap_out: *mut c_void) -> i64 {
 pub(crate) unsafe fn sift_host_derived_log_io_debug(has_io: bool, io_snap: *const c_void) {
     pg_call(|| sift_pdl_pg_elog(io_snap.cast_mut(), u64::from(has_io)));
 }
-pub(crate) unsafe fn sift_host_derived_step_open(
-    indexoid: u32,
-    is_manual: bool,
-    out: *mut CStepOpen,
-) -> bool {
+pub(crate) unsafe fn sift_host_derived_step_open(indexoid: u32, is_manual: bool, out: *mut CStepOpen) -> bool {
     unsafe {
         let out = &mut *out;
         pg_call_val(|| {
@@ -219,10 +182,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
                 };
                 return Ok(false);
             }
-            let lh = sift_pdl_pg_conditional_lock_relation_oid(
-                u64::from(heapoid),
-                PDL_ACCESS_SHARE_LOCK,
-            )?;
+            let lh = sift_pdl_pg_conditional_lock_relation_oid(u64::from(heapoid), PDL_ACCESS_SHARE_LOCK)?;
             if lh == 0 {
                 {
                     out.status = PDL_MSTEP_BUSY
@@ -237,10 +197,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
                 };
                 return Ok(false);
             }
-            let li = sift_pdl_pg_conditional_lock_relation_oid(
-                u64::from(indexoid),
-                PDL_SHARE_UPDATE_EXCL_LOCK,
-            )?;
+            let li = sift_pdl_pg_conditional_lock_relation_oid(u64::from(indexoid), PDL_SHARE_UPDATE_EXCL_LOCK)?;
             if li == 0 {
                 sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
                 {
@@ -261,10 +218,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
                 if !index.is_null() {
                     sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
                 } else {
-                    sift_pdl_pg_unlock_relation_oid(
-                        u64::from(indexoid),
-                        PDL_SHARE_UPDATE_EXCL_LOCK,
-                    )?;
+                    sift_pdl_pg_unlock_relation_oid(u64::from(indexoid), PDL_SHARE_UPDATE_EXCL_LOCK)?;
                 }
                 sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
                 {
@@ -289,13 +243,8 @@ pub(crate) unsafe fn sift_host_derived_step_open(
                 }
             }
             let mut locks = ptr::null_mut();
-            let locked = {
-                crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(
-                    heap.cast(),
-                    index.cast(),
-                    &mut locks,
-                )
-            };
+            let locked =
+                { crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(heap.cast(), index.cast(), &mut locks) };
             if !locked {
                 {
                     crate::f2::scope::store::cur_rt::sift_f2s_scope_tables_unlock(locks.cast())
@@ -324,11 +273,7 @@ pub(crate) fn sift_host_derived_wal_bytes() -> u64 {
 pub(crate) fn sift_host_derived_maintain_open(indexoid: u32) -> *mut c_void {
     pg_call_val(|| {
         let hr = sift_pdl_pg_index_get_relation(u64::from(indexoid), 0)?;
-        let heap = sift_pdl_pg_table_open(
-            u64::from(hr as u32),
-            PDL_ACCESS_SHARE_LOCK,
-            u64::from(false),
-        )?;
+        let heap = sift_pdl_pg_table_open(u64::from(hr as u32), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
         sift_pdl_pg_inspect_maintain_table_acl(heap, u64::from(indexoid))?;
         Ok(heap.cast())
     })

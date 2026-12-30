@@ -2,10 +2,9 @@ use crate::abi::core_args::SiftCoreBArgs;
 use crate::c::sift_host_free;
 use crate::common::{alloc_owned_wrapper, pg_run_void};
 use crate::host::{
-    sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish,
-    sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step,
-    sift_rs_tourn_progress, sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats,
-    sift_rs_tourn_theta,
+    sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish, sift_rs_tourn_next,
+    sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step, sift_rs_tourn_progress,
+    sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats, sift_rs_tourn_theta,
 };
 use crate::pg::externs::sift_rs_owned_drop;
 use crate::shared::plan::order_tournament::SiftRsTournament;
@@ -13,12 +12,8 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_core::sys::runtime::shm_morsel::{
-    CMorselQueue, sift_morsel_theta_load, sift_morsel_theta_raise,
-};
-use sift_planner::tourn_sched::{
-    SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats,
-};
+use sift_pg_core::sys::runtime::shm_morsel::{CMorselQueue, sift_morsel_theta_load, sift_morsel_theta_raise};
+use sift_planner::tourn_sched::{SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats};
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTournament {
@@ -48,11 +43,7 @@ pub unsafe extern "C" fn sift_tourn_create(
         if !st.is_ok() {
             return Err(SiftError::from_err_buf(st, &inner_eb));
         }
-        let t = alloc_owned_wrapper::<CSiftTournament, SiftRsTournament>(
-            cxt.cast(),
-            rs,
-            sift_rs_tourn_drop,
-        )?;
+        let t = alloc_owned_wrapper::<CSiftTournament, SiftRsTournament>(cxt.cast(), rs, sift_rs_tourn_drop)?;
         (*t).queue = queue;
         out = t;
         Ok(())
@@ -88,11 +79,7 @@ pub unsafe extern "C" fn sift_tourn_push(
 ) -> bool {
     unsafe {
         let t = &*t;
-        let shared = if t.queue.is_null() {
-            0
-        } else {
-            sift_morsel_theta_load(t.queue)
-        };
+        let shared = if t.queue.is_null() { 0 } else { sift_morsel_theta_load(t.queue) };
         let mut accepted = false;
         let mut tokens = 0u32;
         sift_tourn_note_push();
@@ -116,17 +103,12 @@ pub unsafe extern "C" fn sift_tourn_push(
         accepted
     }
 }
-pub unsafe extern "C" fn sift_tourn_offer(
-    t: *mut CSiftTournament,
-    row: *const SiftTopNWinRow,
-) -> bool {
+pub unsafe extern "C" fn sift_tourn_offer(t: *mut CSiftTournament, row: *const SiftTopNWinRow) -> bool {
     let mut accepted = false;
     let mut pub_theta = 0u64;
     let mut win_added = false;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_tourn_offer((*t).rs, row, &mut accepted, &mut pub_theta, &mut win_added)
-        });
+        pg_global::result(|| sift_rs_tourn_offer((*t).rs, row, &mut accepted, &mut pub_theta, &mut win_added));
     }
     if win_added {
         unsafe { sift_tourn_note_add() };
@@ -138,11 +120,7 @@ pub unsafe extern "C" fn sift_tourn_offer(
     }
     accepted
 }
-pub unsafe fn sift_tourn_theta(
-    t: *const CSiftTournament,
-    key0: *mut i64,
-    null0: *mut bool,
-) -> bool {
+pub unsafe fn sift_tourn_theta(t: *const CSiftTournament, key0: *mut i64, null0: *mut bool) -> bool {
     unsafe { sift_rs_tourn_theta((*t).rs, key0, null0) }
 }
 pub unsafe fn sift_tourn_rewind(t: *mut CSiftTournament, skip: u64) {
@@ -151,27 +129,16 @@ pub unsafe fn sift_tourn_rewind(t: *mut CSiftTournament, skip: u64) {
 pub unsafe extern "C" fn sift_tourn_finish(t: *mut CSiftTournament) {
     unsafe { pg_global::result(|| sift_rs_tourn_finish((*t).rs)) };
 }
-pub unsafe extern "C" fn sift_tourn_next(
-    t: *mut CSiftTournament,
-    row: *mut SiftTopNWinRow,
-) -> bool {
+pub unsafe extern "C" fn sift_tourn_next(t: *mut CSiftTournament, row: *mut SiftTopNWinRow) -> bool {
     let mut has_row = false;
     unsafe {
         pg_global::result(|| sift_rs_tourn_next((*t).rs, row, &mut has_row));
     }
     has_row
 }
-unsafe fn tourn_step_inner(
-    t: *mut CSiftTournament,
-    ops: *const c_void,
-    src: *mut u8,
-) -> Result<bool, SiftError> {
+unsafe fn tourn_step_inner(t: *mut CSiftTournament, ops: *const c_void, src: *mut u8) -> Result<bool, SiftError> {
     unsafe {
-        let shared = if (*t).queue.is_null() {
-            0
-        } else {
-            sift_morsel_theta_load((*t).queue)
-        };
+        let shared = if (*t).queue.is_null() { 0 } else { sift_morsel_theta_load((*t).queue) };
         let mut tok = SiftTopNSchedTok {
             best_val: 0,
             best_tie: 0,

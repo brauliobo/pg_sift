@@ -3,15 +3,14 @@
 //! dict remap lookup, granule-run coalescing, and hybrid distinct/skip-bitset remapping.
 
 use sift_f2_wire::transform_log::{
-    SIFT_XFORM_PART_FOLDED, SIFT_XFORM_RUN_COL_LINEAGE, SIFT_XFORM_RUN_DELTA_FOLDED,
-    SIFT_XFORM_RUN_DV_EXCISED, SIFT_XFORM_RUN_EXACT, SiftTransformPart, SiftTransformRun,
+    SIFT_XFORM_PART_FOLDED, SIFT_XFORM_RUN_COL_LINEAGE, SIFT_XFORM_RUN_DELTA_FOLDED, SIFT_XFORM_RUN_DV_EXCISED,
+    SIFT_XFORM_RUN_EXACT, SiftTransformPart, SiftTransformRun,
 };
 
 use crate::digest::{
-    CompactLineageDict, CompactLineageGran, CompactLineageHdr, CompactLineageSrc,
-    SIFT_CLNG_DICT_IDENTITY, SIFT_CLNG_DICT_REMAPPED, SIFT_CLNG_DICT_UNMAPPED,
-    SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_SRC_DICT_IDENTITY,
-    SIFT_CLNG_WHOLE_PARTS, SIFT_COMPACT_LINEAGE_MAGIC, SIFT_COMPACT_LINEAGE_VERSION,
+    CompactLineageDict, CompactLineageGran, CompactLineageHdr, CompactLineageSrc, SIFT_CLNG_DICT_IDENTITY,
+    SIFT_CLNG_DICT_REMAPPED, SIFT_CLNG_DICT_UNMAPPED, SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_MAP,
+    SIFT_CLNG_SRC_DICT_IDENTITY, SIFT_CLNG_WHOLE_PARTS, SIFT_COMPACT_LINEAGE_MAGIC, SIFT_COMPACT_LINEAGE_VERSION,
 };
 
 pub(crate) const CLNG_HDR_BYTES: usize = 56;
@@ -28,13 +27,7 @@ pub enum LineageBlobCheck {
     Truncated,
     InvalidLength,
     DictOutOfRange,
-    Valid {
-        hdr: CompactLineageHdr,
-        sources_off: usize,
-        grans_off: usize,
-        dicts_off: usize,
-        codes_off: usize,
-    },
+    Valid { hdr: CompactLineageHdr, sources_off: usize, grans_off: usize, dicts_off: usize, codes_off: usize },
 }
 
 /// Validates a raw `SEC_COMPACT_LINEAGE` section buffer (`sift_compact_lineage_read_for_ledger`).
@@ -83,26 +76,13 @@ pub fn validate_lineage_blob(blob: &[u8]) -> LineageBlobCheck {
             return LineageBlobCheck::DictOutOfRange;
         }
     }
-    LineageBlobCheck::Valid {
-        hdr,
-        sources_off,
-        grans_off,
-        dicts_off,
-        codes_off,
-    }
+    LineageBlobCheck::Valid { hdr, sources_off, grans_off, dicts_off, codes_off }
 }
 
 /// Checks whether a lineage granule map is an exact sequential concatenation of all
 /// source granules (`lineage_gmap_is_concat` in `lineage.c`).
-pub fn lineage_gmap_is_concat(
-    hdr_flags: u32,
-    sources: &[CompactLineageSrc],
-    grans: &[CompactLineageGran],
-) -> bool {
-    if (hdr_flags & SIFT_CLNG_WHOLE_PARTS) == 0
-        || (hdr_flags & SIFT_CLNG_GRANULE_MAP) == 0
-        || grans.is_empty()
-    {
+pub fn lineage_gmap_is_concat(hdr_flags: u32, sources: &[CompactLineageSrc], grans: &[CompactLineageGran]) -> bool {
+    if (hdr_flags & SIFT_CLNG_WHOLE_PARTS) == 0 || (hdr_flags & SIFT_CLNG_GRANULE_MAP) == 0 || grans.is_empty() {
         return false;
     }
     let mut at = 0usize;
@@ -113,10 +93,7 @@ pub fn lineage_gmap_is_concat(
         }
         for k in 0..sg {
             let g = &grans[at];
-            if (g.flags & SIFT_CLNG_GRAN_EXACT) == 0
-                || g.src_idx != i as u32
-                || g.src_granule != k as u32
-            {
+            if (g.flags & SIFT_CLNG_GRAN_EXACT) == 0 || g.src_idx != i as u32 || g.src_granule != k as u32 {
                 return false;
             }
             at += 1;
@@ -134,11 +111,7 @@ pub enum SourceGenMatch {
 }
 
 /// Matches `ggens` (`SEC_GRANULE_SOURCE_GENS`) against `sources`.
-pub fn match_lineage_source_gens(
-    sources: &[CompactLineageSrc],
-    ggens: &[u64],
-    part_ngranules: u32,
-) -> SourceGenMatch {
+pub fn match_lineage_source_gens(sources: &[CompactLineageSrc], ggens: &[u64], part_ngranules: u32) -> SourceGenMatch {
     let ns = sources.len();
     if ns == 0 || ggens.len() != ns {
         return SourceGenMatch::None;
@@ -207,10 +180,7 @@ pub fn lineage_dict_map_lookup(
             if (d.flags & SIFT_CLNG_DICT_UNMAPPED) != 0 {
                 return DictMapLookup::Unmapped;
             }
-            return DictMapLookup::Mapped {
-                off: d.off,
-                ncodes: d.ncodes,
-            };
+            return DictMapLookup::Mapped { off: d.off, ncodes: d.ncodes };
         }
     }
     if dicts.is_empty()
@@ -300,10 +270,7 @@ pub fn coalesce_granule_runs(
 }
 
 /// Builds whole-source concatenation runs when output granule count equals sum of sources.
-pub fn build_concat_runs(
-    srcs: &[SiftTransformPart],
-    out_ngranules: u32,
-) -> Option<Vec<SiftTransformRun>> {
+pub fn build_concat_runs(srcs: &[SiftTransformPart], out_ngranules: u32) -> Option<Vec<SiftTransformRun>> {
     let total: u64 = srcs.iter().map(|s| u64::from(s.ngranules)).sum();
     if total != u64::from(out_ngranules) {
         return None;
@@ -356,12 +323,7 @@ pub fn remap_distinct_u32_list(raw: &[u8], code_map: &[u32]) -> Option<Vec<u8>> 
 }
 
 /// Remaps a byte-granular distinct dictionary bitmap (`SIFT_PDIST_DICT_BM`).
-pub fn remap_distinct_bitmap(
-    bm: &[u8],
-    code_map: &[u32],
-    list_max: usize,
-    bm_max_bits: u32,
-) -> Option<RemappedDist> {
+pub fn remap_distinct_bitmap(bm: &[u8], code_map: &[u32], list_max: usize, bm_max_bits: u32) -> Option<RemappedDist> {
     let mut codes = Vec::new();
     let mut max_code = 0u32;
     for (b, &byte) in bm.iter().enumerate() {

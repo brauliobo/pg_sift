@@ -2,20 +2,18 @@ use crate::f2::consts::INVALID_BLK;
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::manifest::core::sift_manifest_overlaps;
 use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartDesc, CSiftPartTailView,
-    CSiftPartitionEntry,
+    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::exec_gran::{part_open_slot_impl, scan_span_impl};
 use crate::f2::storage::build::scan::sparse_part::sparse_part_scan_impl;
 use crate::f2::storage::build::scan::sparse_run::slab_wanted_impl;
 use crate::f2::storage::build::scan::types::{
-    CF2Unit, COL_CMP_KEY_EXISTS, CPartCx, CScanBatchView, CScanOp, CScanPgInfo, CSiftF2Spans,
-    CSiftUniqLookup, FLG_COMPILED, FLG_FRONTIER_READY, FLG_HAS_GRAN_SINK, FLG_HAS_PART_DICT_SINK,
-    FLG_HAS_PART_SINK, FLG_HAS_PINWIN, FLG_HAS_SINK, FLG_HAS_ZONE_SINK, FLG_POSSIBLE, FLG_SURVEY,
-    FLG_TIDS_UNNEEDED, FLG_WHOLE_PARTS, GSTAT_L0_SLABS, GSTAT_PRUNED_DICT,
-    STAT_PARTITIONS_TIME_SKIPPED, STAT_PARTS_READ, STAT_PARTS_TIME_SKIPPED, V_MAYBE, V_NO,
-    ensure_part_cx_guard, rel_key_sig, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb,
-    sift_scan_pg_pdel_has, sift_scan_pg_set, sift_scan_pg_stat,
+    CF2Unit, COL_CMP_KEY_EXISTS, CPartCx, CScanBatchView, CScanOp, CScanPgInfo, CSiftF2Spans, CSiftUniqLookup,
+    FLG_COMPILED, FLG_FRONTIER_READY, FLG_HAS_GRAN_SINK, FLG_HAS_PART_DICT_SINK, FLG_HAS_PART_SINK, FLG_HAS_PINWIN,
+    FLG_HAS_SINK, FLG_HAS_ZONE_SINK, FLG_POSSIBLE, FLG_SURVEY, FLG_TIDS_UNNEEDED, FLG_WHOLE_PARTS, GSTAT_L0_SLABS,
+    GSTAT_PRUNED_DICT, STAT_PARTITIONS_TIME_SKIPPED, STAT_PARTS_READ, STAT_PARTS_TIME_SKIPPED, V_MAYBE, V_NO,
+    ensure_part_cx_guard, rel_key_sig, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_pdel_has,
+    sift_scan_pg_set, sift_scan_pg_stat,
 };
 use crate::f2::storage::build::scan::{
     cur_mcxt, scan_emit_impl, sift_f2_first_reaching, sift_f2_part_wanted, sift_f2_select_entry,
@@ -51,11 +49,7 @@ unsafe fn sink_leaves_patched(
     snap: *mut HostSnap,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if info.nsink_leaves <= 0
-            || info.sink_leaves.is_null()
-            || schema.is_null()
-            || snap.is_null()
-        {
+        if info.nsink_leaves <= 0 || info.sink_leaves.is_null() || schema.is_null() || snap.is_null() {
             return Ok(true);
         }
         let cols = (*schema).cols;
@@ -81,11 +75,7 @@ unsafe fn sink_leaves_patched(
                 head_mask: ptr::null_mut(),
             };
             let mut head_mask = u32::MAX;
-            sift_pg_table::cd::io::sift_rs_col_delta_head_mask(
-                (&raw mut d).cast(),
-                tv.cast(),
-                &mut head_mask,
-            )?;
+            sift_pg_table::cd::io::sift_rs_col_delta_head_mask((&raw mut d).cast(), tv.cast(), &mut head_mask)?;
             if (head_mask & ((want_bloom | (want_bloom >> 32)) as u32)) == 0 {
                 return Ok(false);
             }
@@ -127,65 +117,31 @@ unsafe fn scan_pinned(
             return Ok(());
         }
         let mut spans: CSiftF2Spans = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut nspans =
-            super::op_dispatch_ops::scan_granule_spans(rel, s, f, pin, &raw mut spans)?;
+        let mut nspans = super::op_dispatch_ops::scan_granule_spans(rel, s, f, pin, &raw mut spans)?;
         struct SpansGuard(*mut CSiftF2Spans);
         impl Drop for SpansGuard {
             fn drop(&mut self) {
-                let mut mop = CScanOp {
-                    p0: self.0.cast(),
-                    ..Default::default()
-                };
+                let mut mop = CScanOp { p0: self.0.cast(), ..Default::default() };
                 unsafe { sift_scan_pg_misc_cb(3, &mut mop) };
             }
         }
         let _sg = SpansGuard(&raw mut spans);
         let info = CScanPgInfo::load(s);
         if !info.router.is_null() {
-            nspans = sift_scope_router_filter_spans(
-                info.router.cast(),
-                (*pin).desc.part_gen,
-                spans.items,
-                nspans,
-            );
+            nspans = sift_scope_router_filter_spans(info.router.cast(), (*pin).desc.part_gen, spans.items, nspans);
         }
         sift_scan_pg_stat(STAT_PARTS_READ, 1);
         let only_g = if has_cd && nspans == 1 {
             let sp0 = *spans.items;
-            if sp0[1] == sp0[0] + 1 {
-                sp0[0]
-            } else {
-                u32::MAX
-            }
+            if sp0[1] == sp0[0] + 1 { sp0[0] } else { u32::MAX }
         } else {
             u32::MAX
         };
         if nspans > 0 {
             let mut cx: CPartCx = sift_pg_base::zero::FromZeros::new_zeroed();
-            if part_open_slot_impl(
-                rel,
-                s,
-                ptr::null_mut(),
-                schema,
-                e,
-                tv,
-                ver,
-                pin,
-                snap,
-                only_g,
-                &raw mut cx,
-            )? {
-                if nspans > 1
-                    && !info.router.is_null()
-                    && !info.flag(FLG_SURVEY)
-                    && !info.flag(FLG_HAS_GRAN_SINK)
-                {
-                    super::op_dispatch_ops::scan_prefetch_spans(
-                        rel,
-                        pin,
-                        spans.items,
-                        nspans.min(32),
-                    )?;
+            if part_open_slot_impl(rel, s, ptr::null_mut(), schema, e, tv, ver, pin, snap, only_g, &raw mut cx)? {
+                if nspans > 1 && !info.router.is_null() && !info.flag(FLG_SURVEY) && !info.flag(FLG_HAS_GRAN_SINK) {
+                    super::op_dispatch_ops::scan_prefetch_spans(rel, pin, spans.items, nspans.min(32))?;
                 }
                 if info.flag(FLG_FRONTIER_READY) && info.preloaded.is_null() {
                     super::op_dispatch_ops::scan_pinned_frontier(
@@ -238,10 +194,7 @@ unsafe fn scan_part(
         struct PinGuard(*mut CSiftF2PartPin);
         impl Drop for PinGuard {
             fn drop(&mut self) {
-                let mut mop = CScanOp {
-                    pin: self.0,
-                    ..Default::default()
-                };
+                let mut mop = CScanOp { pin: self.0, ..Default::default() };
                 unsafe { sift_scan_pg_misc_cb(1, &mut mop) };
             }
         }
@@ -256,8 +209,7 @@ unsafe fn scan_part(
             None
         };
         let zone_cd = has_cd
-            && (!info.flag(FLG_HAS_ZONE_SINK)
-                || sink_leaves_patched(rel, s, &info, schema, e, tv, pin, ver, snap)?);
+            && (!info.flag(FLG_HAS_ZONE_SINK) || sink_leaves_patched(rel, s, &info, schema, e, tv, pin, ver, snap)?);
         if !super::op_dispatch_ops::scan_zones_answer(rel, s, pin, e, zone_cd, d, px)? {
             scan_pinned(rel, s, f, schema, e, tv, ver, pin, px, snap)?;
         }
@@ -278,11 +230,7 @@ pub(crate) unsafe fn scan_slab_impl(
     unsafe {
         let cur = cur_mcxt();
         let mut slab_cx = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_host_alloc_exact_cx(
-            cur,
-            c"sift f2 scan slab".as_ptr(),
-            &mut slab_cx
-        ))?;
+        sift_pg_base::host_result!(sift_r3_host_alloc_exact_cx(cur, c"sift f2 scan slab".as_ptr(), &mut slab_cx))?;
         struct SlabCxGuard(*mut c_void);
         impl Drop for SlabCxGuard {
             fn drop(&mut self) {
@@ -291,16 +239,13 @@ pub(crate) unsafe fn scan_slab_impl(
         }
         let _sg = SlabCxGuard(slab_cx.cast());
         let nc = { (*schema).ncols }.max(0) as usize;
-        let views =
-            pg_alloc_in(slab_cx, nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
+        let views = pg_alloc_in(slab_cx, nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
         let used = pg_alloc_in(slab_cx, nc.max(1), true)?.cast::<bool>();
         let mut all_used = false;
         sift_f2_scan_used_cols(s, schema.cast(), used, &mut all_used);
         let rb = {
             let _mg = McxtRestoreGuard::switch_to(slab_cx);
-            super::op_dispatch_ops::scan_read_l0_slab_rows(
-                rel, f, e, l0_head, snap, all_used, used,
-            )?
+            super::op_dispatch_ops::scan_read_l0_slab_rows(rel, f, e, l0_head, snap, all_used, used)?
         };
         let bmask = super::op_dispatch_ops::scan_rowbuf_views(s, f, rb, views, all_used, used)?;
         let info = CScanPgInfo::load(s);
@@ -312,11 +257,7 @@ pub(crate) unsafe fn scan_slab_impl(
                 if cv.keyp.is_null() {
                     let kp = pg_alloc_in(slab_cx, rbn.max(1), false)?;
                     let isnull = crate::guard::opt_slice(cv.isnull, rbn);
-                    let tags = if cv.tag.is_null() {
-                        None
-                    } else {
-                        Some(crate::guard::opt_slice(cv.tag, rbn))
-                    };
+                    let tags = if cv.tag.is_null() { None } else { Some(crate::guard::opt_slice(cv.tag, rbn)) };
                     let dst = crate::guard::opt_slice_mut(kp.cast::<bool>(), rbn);
                     build_keyp_from_rowbuf(isnull, tags, dst);
                     cv.keyp = kp.cast();
@@ -332,11 +273,7 @@ pub(crate) unsafe fn scan_slab_impl(
             (ptr::null_mut(), ptr::null_mut())
         };
         let tids = crate::guard::opt_slice((*rb).tid, rbn);
-        let bm_opt = if bmask.is_null() {
-            None
-        } else {
-            Some(crate::guard::opt_slice(bmask, nwords))
-        };
+        let bm_opt = if bmask.is_null() { None } else { Some(crate::guard::opt_slice(bmask, nwords)) };
         let mut live_rows = vec![0i32; rbn];
         let nlive = filter_slab_live_rows(
             tids,
@@ -380,9 +317,7 @@ pub unsafe extern "C" fn scan_slab(
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
 ) {
-    run_pg(rel, || unsafe {
-        scan_slab_impl(rel, s, f, schema, e, l0_head, px, snap)
-    });
+    run_pg(rel, || unsafe { scan_slab_impl(rel, s, f, schema, e, l0_head, px, snap) });
 }
 
 pub(crate) unsafe fn walk_units_impl(
@@ -399,20 +334,10 @@ pub(crate) unsafe fn walk_units_impl(
     unsafe {
         let info = CScanPgInfo::load(s);
         if want_px && info.flag(FLG_FRONTIER_READY) {
-            return super::op_dispatch_ops::scan_walk_units_frontier(
-                rel, s, plan, snap, staged, nstaged, fn_cb, arg,
-            );
+            return super::op_dispatch_ops::scan_walk_units_frontier(rel, s, plan, snap, staged, nstaged, fn_cb, arg);
         }
-        let staged_px = if want_px {
-            sift_f2_staged_index(staged, nstaged)
-        } else {
-            ptr::null_mut()
-        };
-        let tails_field = {
-            *plan
-                .byte_add(size_of::<CPlanSnapshotPrefix>())
-                .cast::<*const CSiftPartTailView>()
-        };
+        let staged_px = if want_px { sift_f2_staged_index(staged, nstaged) } else { ptr::null_mut() };
+        let tails_field = { *plan.byte_add(size_of::<CPlanSnapshotPrefix>()).cast::<*const CSiftPartTailView>() };
         let tails = if !tails_field.is_null() {
             tails_field
         } else {
@@ -426,12 +351,7 @@ pub(crate) unsafe fn walk_units_impl(
             let e = (*plan).partitions.add(i as usize);
             let list = &*(*plan).partlists.add(i as usize);
             let tv = tails.add(i as usize);
-            if !sift_manifest_overlaps(
-                (*e).key_lo.as_ptr(),
-                (*e).key_hi.as_ptr(),
-                ptr::null(),
-                info.keys_hi,
-            ) {
+            if !sift_manifest_overlaps((*e).key_lo.as_ptr(), (*e).key_hi.as_ptr(), ptr::null(), info.keys_hi) {
                 break;
             }
             let mut win = CF2TimeWin::default();
@@ -441,12 +361,7 @@ pub(crate) unsafe fn walk_units_impl(
             let in_window = sift_f2_entry_meets_time(e.cast(), &win as *const CF2TimeWin);
             super::op_dispatch_ops::scan_maint_note_part(rel, e)?;
             let slab_ok = !info.flag(FLG_SURVEY)
-                && sift_f2_l0_bounds_wanted(
-                    tv.cast(),
-                    info.keys_ptr.cast(),
-                    info.time_ptr.cast(),
-                    key_sig,
-                );
+                && sift_f2_l0_bounds_wanted(tv.cast(), info.keys_ptr.cast(), info.time_ptr.cast(), key_sig);
             if !in_window && !slab_ok {
                 sift_scan_pg_stat(STAT_PARTITIONS_TIME_SKIPPED, 1);
                 sift_scan_pg_stat(STAT_PARTS_TIME_SKIPPED, list.nparts.max(0) as u64);
@@ -464,20 +379,14 @@ pub(crate) unsafe fn walk_units_impl(
             }
             let mut pxg = PxGuard(ptr::null_mut(), staged_px);
             for p in 0..=list.nparts {
-                let d = if p < list.nparts {
-                    list.parts.add(p as usize)
-                } else {
-                    ptr::null()
-                };
+                let d = if p < list.nparts { list.parts.add(p as usize) } else { ptr::null() };
                 if d.is_null() {
                     if !slab_ok || !slab_wanted_impl(rel, s, e, tv)? {
                         continue;
                     }
                 } else if !sift_f2_part_wanted(s, tv, d) {
                     continue;
-                } else if !in_window
-                    || !sift_f2_part_meets_time(d.cast(), &win as *const CF2TimeWin)
-                {
+                } else if !in_window || !sift_f2_part_meets_time(d.cast(), &win as *const CF2TimeWin) {
                     sift_scan_pg_stat(STAT_PARTS_TIME_SKIPPED, 1);
                     continue;
                 }
@@ -492,13 +401,7 @@ pub(crate) unsafe fn walk_units_impl(
                     pxg.0 = px;
                     loaded = true;
                 }
-                let unit = CF2Unit {
-                    e,
-                    d,
-                    px,
-                    tv,
-                    manifest_ver: (*plan).manifest_version,
-                };
+                let unit = CF2Unit { e, d, px, tv, manifest_ver: (*plan).manifest_version };
                 super::op_dispatch_ops::scan_invoke_unit_cb(rel, s, fn_cb, &raw const unit, arg)?;
             }
             drop(pxg);
@@ -517,9 +420,7 @@ pub unsafe extern "C" fn walk_units(
     fn_cb: *const c_void,
     arg: *mut c_void,
 ) {
-    run_pg(rel, || unsafe {
-        walk_units_impl(rel, s, plan, snap, staged, nstaged, want_px, fn_cb, arg)
-    });
+    run_pg(rel, || unsafe { walk_units_impl(rel, s, plan, snap, staged, nstaged, want_px, fn_cb, arg) });
 }
 #[repr(C)]
 struct CollectCtx {
@@ -527,21 +428,12 @@ struct CollectCtx {
     schema: *const CSiftColSchema,
     snap: *mut HostSnap,
 }
-unsafe extern "C" fn collect_unit_cb(
-    s: *mut HostF2Scan,
-    rel: *mut HostRel,
-    u: *const CF2Unit,
-    arg: *mut c_void,
-) {
+unsafe extern "C" fn collect_unit_cb(s: *mut HostF2Scan, rel: *mut HostRel, u: *const CF2Unit, arg: *mut c_void) {
     run_pg(rel, || unsafe {
         let c = &*arg.cast::<CollectCtx>();
         let ur = &*u;
         if ur.d.is_null() {
-            let l0_head = if ur.tv.is_null() {
-                INVALID_BLK
-            } else {
-                (*ur.tv).l0_head
-            };
+            let l0_head = if ur.tv.is_null() { INVALID_BLK } else { (*ur.tv).l0_head };
             return scan_slab_impl(rel, s, c.f, c.schema, ur.e, l0_head, ur.px, c.snap);
         }
         let patched = !ur.tv.is_null() && (*ur.tv).has_col_delta;
@@ -550,41 +442,20 @@ unsafe extern "C" fn collect_unit_cb(
         let info = CScanPgInfo::load(s);
         let mut answered = false;
         if info.flag(FLG_HAS_PART_SINK) && info.npreds == 0 {
-            let clean = info.flag(FLG_WHOLE_PARTS)
-                && ur.px.is_null()
-                && (*ur.d).dv_blk == INVALID_BLK
-                && !patched;
+            let clean = info.flag(FLG_WHOLE_PARTS) && ur.px.is_null() && (*ur.d).dv_blk == INVALID_BLK && !patched;
             answered = super::op_dispatch_ops::scan_call_part_sink(s, ur.d, clean)?;
         }
         let info2 = CScanPgInfo::load(s);
         sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
         if !answered {
-            scan_part(
-                rel,
-                s,
-                c.f,
-                c.schema,
-                ur.e,
-                ur.tv,
-                ur.manifest_ver,
-                ur.d,
-                ur.px,
-                c.snap,
-            )?;
+            scan_part(rel, s, c.f, c.schema, ur.e, ur.tv, ur.manifest_ver, ur.d, ur.px, c.snap)?;
         }
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_f2_scan_collect(
-    scan: *mut sift_abi::HostIndexScan,
-    s: *mut HostF2Scan,
-) {
+pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan, s: *mut HostF2Scan) {
     unsafe {
-        let mut meta = CScanOp {
-            s,
-            p0: scan.cast(),
-            ..Default::default()
-        };
+        let mut meta = CScanOp { s, p0: scan.cast(), ..Default::default() };
         sift_scan_pg_misc_cb(4, &mut meta);
         let rel = meta.rel;
         run_pg(rel, || {
@@ -595,10 +466,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
             }
             let old_cx = cur_mcxt();
             sift_scan_pg_set(s, 4, old_cx as usize);
-            let mut push_op = CScanOp {
-                s,
-                ..Default::default()
-            };
+            let mut push_op = CScanOp { s, ..Default::default() };
             sift_scan_pg_misc_cb(2, &mut push_op);
             struct CollectGuard {
                 s: *mut HostF2Scan,
@@ -609,21 +477,14 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
                 fn drop(&mut self) {
                     unsafe {
                         if self.has_grans {
-                            let mut pop = CScanOp {
-                                p0: self.prev_cache,
-                                ..Default::default()
-                            };
+                            let mut pop = CScanOp { p0: self.prev_cache, ..Default::default() };
                             sift_scan_pg_misc_cb(0, &mut pop);
                         }
                         sift_scan_pg_set(self.s, 4, 0);
                     }
                 }
             }
-            let _cg = CollectGuard {
-                s,
-                has_grans: !info.grans.is_null(),
-                prev_cache: push_op.p0,
-            };
+            let _cg = CollectGuard { s, has_grans: !info.grans.is_null(), prev_cache: push_op.p0 };
             let _mg = McxtRestoreGuard::switch_to(info.cx);
             if info.pinned_plan.is_null() && !meta.b0 {
                 let mut lu: CSiftUniqLookup = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -631,10 +492,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
                     sift_scan_pg_set(s, 5, lu.plan as usize);
                     for i in 0..lu.hits.n.max(0) as usize {
                         let tid = crate::guard::opt_slice(lu.hits.hit, lu.hits.n as usize)[i].tid;
-                        let mut top = CScanOp {
-                            p0: crate::host::input_ptr(&raw const tid),
-                            ..Default::default()
-                        };
+                        let mut top = CScanOp { p0: crate::host::input_ptr(&raw const tid), ..Default::default() };
                         sift_scan_pg_misc_cb(12, &mut top);
                         scan_emit_impl(s, meta.schema, top.u0, V_MAYBE as i32, ptr::null(), 0)?;
                     }
@@ -654,11 +512,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
             if info2.pinned_plan.is_null() {
                 sift_scan_pg_set(s, 9, (*plan).manifest_version as usize);
             }
-            let mut ctx = CollectCtx {
-                f: meta.f.cast(),
-                schema: meta.schema,
-                snap: meta.snap,
-            };
+            let mut ctx = CollectCtx { f: meta.f.cast(), schema: meta.schema, snap: meta.snap };
             walk_units_impl(
                 rel,
                 s,

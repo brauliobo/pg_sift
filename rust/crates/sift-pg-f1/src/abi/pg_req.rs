@@ -5,8 +5,8 @@ pub use crate::abi::consts::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_WRONG_OBJEC
 pub(crate) use crate::abi::consts_shared::ERRCODE_UNDEFINED_COLUMN;
 use core::ffi::c_void;
 use sift_abi::handles::{
-    IndexFetchTableData, Plan, PlannedStmt, ResourceOwnerData, SiftCcPolicy, SiftColParGate,
-    SiftLeafClust, Tuplesortstate,
+    IndexFetchTableData, Plan, PlannedStmt, ResourceOwnerData, SiftCcPolicy, SiftColParGate, SiftLeafClust,
+    Tuplesortstate,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_pg_base::pg::frame::pg_rs_call;

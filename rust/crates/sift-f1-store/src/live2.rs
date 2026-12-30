@@ -20,9 +20,5 @@ pub const fn live2_bounds_cap(nsb: u32, nslots: u32) -> u32 {
         if a > 256 { a } else { 256 }
     };
     let m = if max_pairs < want { max_pairs } else { want };
-    if m < SIFT_LIVE2_BOUNDS_MAX as u64 {
-        m as u32
-    } else {
-        SIFT_LIVE2_BOUNDS_MAX
-    }
+    if m < SIFT_LIVE2_BOUNDS_MAX as u64 { m as u32 } else { SIFT_LIVE2_BOUNDS_MAX }
 }

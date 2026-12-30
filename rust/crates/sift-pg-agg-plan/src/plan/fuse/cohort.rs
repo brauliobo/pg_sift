@@ -2,9 +2,7 @@ use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_new_within}
 use crate::plan::node::ca;
 use crate::plan::node::direct;
 use crate::plan::node::driver::CExecArgs;
-use crate::plan::node::{
-    SSO_SCAN, exec_slot_meta, pg_bms_add, pg_bms_free, pg_gucs, pg_mcxt_create,
-};
+use crate::plan::node::{SSO_SCAN, exec_slot_meta, pg_bms_add, pg_bms_free, pg_gucs, pg_mcxt_create};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::CSiftAggScanArm;
@@ -67,16 +65,9 @@ pub fn fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
             star_ok = false;
         }
     }
-    let same_parts = if star_ok {
-        direct::fuse_same_parts(st.cast(), owner)?
-    } else {
-        false
-    };
-    let routers_ok = if same_parts && !a.ptr_c.is_null() {
-        direct::scope_routers_equal(owner, a.ptr_c.cast())?
-    } else {
-        same_parts
-    };
+    let same_parts = if star_ok { direct::fuse_same_parts(st.cast(), owner)? } else { false };
+    let routers_ok =
+        if same_parts && !a.ptr_c.is_null() { direct::scope_routers_equal(owner, a.ptr_c.cast())? } else { same_parts };
     if routers_ok {
         a.flag_a = true;
         if a.ptr_c.is_null() {
@@ -181,13 +172,7 @@ pub fn fused_scan_passes(a: &mut CExecArgs) -> Result<(), SiftError> {
             for i in 0..narms {
                 arms[i].spec = ca::source_info(owners[i], k)?.0.cast();
             }
-            ca::scan_arms(
-                st.cast(),
-                a.ptr_b.cast(),
-                a.ptr_a.cast(),
-                arms.as_mut_ptr().cast(),
-                k,
-            )?;
+            ca::scan_arms(st.cast(), a.ptr_b.cast(), a.ptr_a.cast(), arms.as_mut_ptr().cast(), k)?;
         }
         finish_arms(&arms, &owners)?;
         crate::plan::node::snapshot::mark_cohort_run(st.cast(), a.ptr_a.cast())?;
@@ -195,10 +180,7 @@ pub fn fused_scan_passes(a: &mut CExecArgs) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn finish_arms(
-    arms: &[CSiftAggScanArm],
-    owners: &[*mut sift_abi::PgNode],
-) -> Result<(), SiftError> {
+fn finish_arms(arms: &[CSiftAggScanArm], owners: &[*mut sift_abi::PgNode]) -> Result<(), SiftError> {
     for (arm, &owner) in arms.iter().zip(owners) {
         if !arm.star.is_null() {
             ca::finish_scan(true, owner, ptr::null_mut())?;

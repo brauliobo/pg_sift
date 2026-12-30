@@ -73,11 +73,7 @@ pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(
                 hybrid_unscored_plan(sh)?;
             }
             let budget = (wm_kb.max(1) as u64) * 1024 / 2;
-            let lim_and_bc = if a {
-                0u64
-            } else {
-                1u64 | ((if ranked { k.max(0) as u64 } else { 0 }) << 1)
-            };
+            let lim_and_bc = if a { 0u64 } else { 1u64 | ((if ranked { k.max(0) as u64 } else { 0 }) << 1) };
             let run = exec::begin_hybrid(sh, cxt, u64::from(dir2), budget, 0, lim_and_bc)?;
             (*ptr).run = run;
             if a {
@@ -117,8 +113,7 @@ pub fn store_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = exec::set_output_tid(sh, key)?;
-        let (ncols, out_tid_ptr, heapslot) =
-            ((*ptr).cols.len(), (*ptr).out_tid_ptr, (*ptr).heapslot);
+        let (ncols, out_tid_ptr, heapslot) = ((*ptr).cols.len(), (*ptr).out_tid_ptr, (*ptr).heapslot);
         let mut score_datum = None;
         for c in 0..ncols {
             let col = (&(*ptr).cols)[c];
@@ -165,17 +160,12 @@ pub fn next_a(
     }
     let got = exec::fetch_visible(sh, key)?;
     if got.0 == 0 {
-        return Err(SiftError::invalid(
-            "sift: a hit of the hybrid scan is no longer visible",
-        ));
+        return Err(SiftError::invalid("sift: a hit of the hybrid scan is no longer visible"));
     }
     store_row(sh, ptr, slot, None, got.1, sc)?;
     Ok(slot)
 }
-pub fn hybrid_next(
-    sh: *mut sift_abi::PgNode,
-    slot: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn hybrid_next(sh: *mut sift_abi::PgNode, slot: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         if !(*ptr).started {
@@ -290,12 +280,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let ptr = hybrid_open(sh, estate, crate::pg::node_ptr(p[2]))?;
                 setup_columns(sh, ptr)?;
             }
-            251 => {
-                r.out[0] = u64_p(hybrid_next(
-                    crate::pg::node_ptr(r.subject),
-                    crate::pg::node_ptr(r.input),
-                )?)
-            }
+            251 => r.out[0] = u64_p(hybrid_next(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input))?),
             252 => {
                 let sh = crate::pg::node_ptr(r.subject);
                 let ptr = hyb_state_ptr(sh)?;
@@ -326,11 +311,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 hybrid_close(sh)?;
             }
             254 => {
-                let (sh, ancestors, es) = (
-                    crate::pg::node_ptr(r.subject),
-                    r.input,
-                    crate::pg::node_ptr(r.context),
-                );
+                let (sh, ancestors, es) = (crate::pg::node_ptr(r.subject), r.input, crate::pg::node_ptr(r.context));
                 hybrid_explain_strategy(sh, ancestors, es)?;
                 let fl = exec::explainstate_analyze_fields(es)?;
                 if (fl & 1) == 0 {
@@ -347,11 +328,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     (*ptr).dir,
                     (*ptr).empty,
                 );
-                let s = if started && run != 0 {
-                    hyb_run_stats(run)?
-                } else {
-                    stats
-                };
+                let s = if started && run != 0 { hyb_run_stats(run)? } else { stats };
                 hyb_explain_int(es, c"Candidate Row Batches", None, s.chunks as i64)?;
                 hyb_explain_int(es, c"Candidate Tuple IDs", None, s.bridge_tids as i64)?;
                 hyb_explain_int(es, c"Exact Candidate Pages", None, s.pages_exact as i64)?;
@@ -374,12 +351,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     hyb_explain_bool(es, c"Candidate Point Lookup", s.point)?;
                     hyb_explain_bool(es, c"Empty Candidate Set", s.empty || empty)?;
                     hyb_explain_int(es, c"Heap Rechecks", None, s.heap_verifies as i64)?;
-                    hyb_explain_int(
-                        es,
-                        c"Lossy Candidate Rechecks",
-                        None,
-                        s.lossy_rechecks as i64,
-                    )?;
+                    hyb_explain_int(es, c"Lossy Candidate Rechecks", None, s.lossy_rechecks as i64)?;
                 }
             }
             255 => {
@@ -430,9 +402,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             260..=267 => crate::plan::hybrid::agg::dispatch::dispatch(entry, r)?,
             _ => {
-                return Err(SiftError::invalid(format!(
-                    "s1_hybrid_exec: unknown entry {entry}"
-                )));
+                return Err(SiftError::invalid(format!("s1_hybrid_exec: unknown entry {entry}")));
             }
         }
         Ok(())

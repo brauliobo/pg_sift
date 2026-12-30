@@ -1,14 +1,13 @@
 //! Safe Rust driver for FULL JOIN input origin pinning (`src/agg/plan/cte_join_pin.c`).
 
 use crate::pg_ast::{
-    PG_JOIN_FULL, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_RTE_CTE, PG_RTE_LATERAL,
-    PG_RTE_RELATION, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY,
-    PgAstRead, PgPtr, direct_sub_and_cte_queries, find_cte_by_name, list_ptrs,
+    PG_JOIN_FULL, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_RTE_CTE, PG_RTE_LATERAL, PG_RTE_RELATION,
+    PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
+    direct_sub_and_cte_queries, find_cte_by_name, list_ptrs,
 };
 
 /// Prefix stored in planner-only `Alias.aliasname` tags (`ORIGIN_PREFIX` in `cte_join_pin.c`).
-pub const ORIGIN_PREFIX: &str =
-    "pg_sift full join input origin (planner metadata, never an SQL identifier) ";
+pub const ORIGIN_PREFIX: &str = "pg_sift full join input origin (planner metadata, never an SQL identifier) ";
 
 /// Parses a tagged `Alias.aliasname` into its scan origin ID, or `-1` if untagged.
 pub fn parse_scan_origin_id(aliasname: &str) -> i32 {
@@ -70,27 +69,12 @@ pub trait CteJoinPinHost: PgAstRead {
     fn query_id(&self, q: PgPtr) -> i64;
     fn set_query_id(&mut self, q: PgPtr, qid: i64) -> Result<(), Self::Error>;
     fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, Self::Error>;
-    fn body_raises_non_union(&mut self, q: PgPtr, ancestors: &[PgPtr])
-    -> Result<bool, Self::Error>;
+    fn body_raises_non_union(&mut self, q: PgPtr, ancestors: &[PgPtr]) -> Result<bool, Self::Error>;
     fn union_shell_raises(&mut self, q: PgPtr) -> Result<bool, Self::Error>;
-    fn body_exact_bounded(
-        &mut self,
-        top: PgPtr,
-        parents_top: &[PgPtr],
-        cte: PgPtr,
-    ) -> Result<bool, Self::Error>;
+    fn body_exact_bounded(&mut self, top: PgPtr, parents_top: &[PgPtr], cte: PgPtr) -> Result<bool, Self::Error>;
     fn series_nonempty(&mut self, body: PgPtr, outer: &[PgPtr]) -> Result<bool, Self::Error>;
-    fn origins_find_or_add_cte(
-        &mut self,
-        origins: PgPtr,
-        cte: PgPtr,
-    ) -> Result<(i32, bool), Self::Error>;
-    fn origins_mark_cte_flag(
-        &mut self,
-        origins: PgPtr,
-        id: i32,
-        raising: bool,
-    ) -> Result<(), Self::Error>;
+    fn origins_find_or_add_cte(&mut self, origins: PgPtr, cte: PgPtr) -> Result<(i32, bool), Self::Error>;
+    fn origins_mark_cte_flag(&mut self, origins: PgPtr, id: i32, raising: bool) -> Result<(), Self::Error>;
     fn origins_add_scan(
         &mut self,
         origins: PgPtr,
@@ -101,30 +85,16 @@ pub trait CteJoinPinHost: PgAstRead {
         cte_id: i32,
     ) -> Result<(PgPtr, i32), Self::Error>;
     fn origins_reserve_query(&mut self, origins: PgPtr) -> Result<i32, Self::Error>;
-    fn origins_set_query_scans(
-        &mut self,
-        origins: PgPtr,
-        id: i32,
-        scans: &[PgPtr],
-    ) -> Result<(), Self::Error>;
+    fn origins_set_query_scans(&mut self, origins: PgPtr, id: i32, scans: &[PgPtr]) -> Result<(), Self::Error>;
     fn origins_query_scans(&self, origins: PgPtr, id: i32) -> Vec<PinOriginSnap>;
-    fn origins_mark_quiet_lookup(
-        &mut self,
-        origins: PgPtr,
-        scan_id: i32,
-    ) -> Result<(), Self::Error>;
+    fn origins_mark_quiet_lookup(&mut self, origins: PgPtr, scan_id: i32) -> Result<(), Self::Error>;
     fn sublink_info(&self, sl: PgPtr) -> PinSublinkInfo;
     fn collect_sublinks(&mut self, node: PgPtr, is_query: bool) -> Result<Vec<PgPtr>, Self::Error>;
     fn sublink_is_quiet_lookup(&mut self, sl: PgPtr, stack: &[PgPtr]) -> Result<bool, Self::Error>;
     fn rte_alias_info(&self, rte: PgPtr) -> PinRteAliasInfo;
     fn set_rte_origin_tag(&mut self, rte: PgPtr, tag: &str) -> Result<(), Self::Error>;
     fn stmt_rtable(&self, stmt: PgPtr) -> PgPtr;
-    fn restore_rte_from_origin(
-        &mut self,
-        rte: PgPtr,
-        origins: PgPtr,
-        id: i32,
-    ) -> Result<(), Self::Error>;
+    fn restore_rte_from_origin(&mut self, rte: PgPtr, origins: PgPtr, id: i32) -> Result<(), Self::Error>;
 }
 
 fn from_has_full_join<H: CteJoinPinHost>(h: &mut H, node: PgPtr) -> Result<bool, H::Error> {
@@ -191,11 +161,7 @@ fn sublink_has_full_join<H: CteJoinPinHost>(h: &mut H, sl: PgPtr) -> Result<bool
     Ok(false)
 }
 
-fn cte_body_raises<H: CteJoinPinHost>(
-    h: &mut H,
-    q: PgPtr,
-    ancestors: &[PgPtr],
-) -> Result<bool, H::Error> {
+fn cte_body_raises<H: CteJoinPinHost>(h: &mut H, q: PgPtr, ancestors: &[PgPtr]) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
     let qi = h.query_info(q);
     if qi.setops.is_none() || !h.cte_union_all(qi.setops)? {
@@ -269,8 +235,7 @@ fn scan_description<H: CteJoinPinHost>(
             }
         }
     }
-    let (scan_ptr, _) =
-        h.origins_add_scan(origins, rte, cte_ptr, cte_owner, &cte_ancestors, cte_id)?;
+    let (scan_ptr, _) = h.origins_add_scan(origins, rte, cte_ptr, cte_owner, &cte_ancestors, cte_id)?;
     Ok(scan_ptr)
 }
 
@@ -333,9 +298,7 @@ fn describe_query<H: CteJoinPinHost>(
     let mut scans = Vec::new();
     for rte in list_ptrs(h, qi.rtable) {
         let ri = h.rte_info(rte);
-        if (ri.flags & PG_RTE_LATERAL) == 0
-            && matches!(ri.kind, PG_RTE_CTE | PG_RTE_SUBQUERY | PG_RTE_RELATION)
-        {
+        if (ri.flags & PG_RTE_LATERAL) == 0 && matches!(ri.kind, PG_RTE_CTE | PG_RTE_SUBQUERY | PG_RTE_RELATION) {
             scans.push(scan_description(h, rte, origins, stack)?);
         }
     }
@@ -345,10 +308,7 @@ fn describe_query<H: CteJoinPinHost>(
 }
 
 /// Public entry for `sift_cte_mark_join_origins`.
-pub fn run_mark_join_origins<H: CteJoinPinHost>(
-    h: &mut H,
-    query: PgPtr,
-) -> Result<PgPtr, H::Error> {
+pub fn run_mark_join_origins<H: CteJoinPinHost>(h: &mut H, query: PgPtr) -> Result<PgPtr, H::Error> {
     if !query_has_full_join(h, query)? {
         return Ok(PgPtr::default());
     }
@@ -359,18 +319,10 @@ pub fn run_mark_join_origins<H: CteJoinPinHost>(
     Ok(origins)
 }
 
-fn same_rte<H: CteJoinPinHost>(
-    h: &mut H,
-    a: PgPtr,
-    origin: &PinOriginSnap,
-    stack: &[PgPtr],
-) -> Result<bool, H::Error> {
+fn same_rte<H: CteJoinPinHost>(h: &mut H, a: PgPtr, origin: &PinOriginSnap, stack: &[PgPtr]) -> Result<bool, H::Error> {
     let ai = h.rte_info(a);
     let bi = h.rte_info(origin.rte);
-    if ai.kind != bi.kind
-        || ai.relid != bi.relid
-        || (ai.flags & PG_RTE_LATERAL) != (bi.flags & PG_RTE_LATERAL)
-    {
+    if ai.kind != bi.kind || ai.relid != bi.relid || (ai.flags & PG_RTE_LATERAL) != (bi.flags & PG_RTE_LATERAL) {
         return Ok(false);
     }
     let aa = h.rte_alias_info(a);
@@ -411,12 +363,7 @@ fn tag_sublink<H: CteJoinPinHost>(
     Ok(())
 }
 
-fn tag_query<H: CteJoinPinHost>(
-    h: &mut H,
-    q: PgPtr,
-    origins: PgPtr,
-    stack: &mut Vec<PgPtr>,
-) -> Result<(), H::Error> {
+fn tag_query<H: CteJoinPinHost>(h: &mut H, q: PgPtr, origins: PgPtr, stack: &mut Vec<PgPtr>) -> Result<(), H::Error> {
     if q.is_none() {
         return Ok(());
     }
@@ -429,11 +376,7 @@ fn tag_query<H: CteJoinPinHost>(
     } else {
         -1i64
     };
-    let scans = if id >= 0 {
-        h.origins_query_scans(origins, id as i32)
-    } else {
-        Vec::new()
-    };
+    let scans = if id >= 0 { h.origins_query_scans(origins, id as i32) } else { Vec::new() };
     stack.push(q);
     let qi = h.query_info(q);
     for rte in list_ptrs(h, qi.rtable) {
@@ -463,21 +406,13 @@ fn tag_query<H: CteJoinPinHost>(
 }
 
 /// Public entry for `sift_cte_tag_join_inputs`.
-pub fn run_tag_join_inputs<H: CteJoinPinHost>(
-    h: &mut H,
-    query: PgPtr,
-    origins: PgPtr,
-) -> Result<(), H::Error> {
+pub fn run_tag_join_inputs<H: CteJoinPinHost>(h: &mut H, query: PgPtr, origins: PgPtr) -> Result<(), H::Error> {
     let mut stack = Vec::new();
     tag_query(h, query, origins, &mut stack)
 }
 
 /// Public entry for `sift_cte_restore_join_origins`.
-pub fn run_restore_join_origins<H: CteJoinPinHost>(
-    h: &mut H,
-    stmt: PgPtr,
-    origins: PgPtr,
-) -> Result<(), H::Error> {
+pub fn run_restore_join_origins<H: CteJoinPinHost>(h: &mut H, stmt: PgPtr, origins: PgPtr) -> Result<(), H::Error> {
     for rte in list_ptrs(h, h.stmt_rtable(stmt)) {
         let info = h.rte_alias_info(rte);
         let id = parse_scan_origin_id(&info.alias_name);

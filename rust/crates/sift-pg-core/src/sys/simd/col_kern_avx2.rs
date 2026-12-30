@@ -1,13 +1,12 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::codec_kern::{cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, zero_pad_bits};
 use super::codec_kern_avx2::{
-    cc_f8_from_keys_avx2, cc_for_i64_u8_avx2, cc_for_i64_u16_avx2, cc_for_i64_u32_avx2,
-    cc_for_i64_u64_avx2, cc_for_sel_u64_avx2, cc_gather_u32_avx2, cc_range_u8_avx2,
-    cc_range_u16_avx2, cc_range_u32_avx2, cc_range_u64_avx2,
+    cc_f8_from_keys_avx2, cc_for_i64_u8_avx2, cc_for_i64_u16_avx2, cc_for_i64_u32_avx2, cc_for_i64_u64_avx2,
+    cc_for_sel_u64_avx2, cc_gather_u32_avx2, cc_range_u8_avx2, cc_range_u16_avx2, cc_range_u32_avx2, cc_range_u64_avx2,
 };
 use super::col_kern::{
-    SiftColKernels, anc_match_vec, anc_one, anc32_one, call_bits_to_flags, call_zone_notnull,
-    call_zone_range, colk_int_stats_sc, colk_tail, expand_parents_vec, str_contains_vec,
+    SiftColKernels, anc_match_vec, anc_one, anc32_one, call_bits_to_flags, call_zone_notnull, call_zone_range,
+    colk_int_stats_sc, colk_tail, expand_parents_vec, str_contains_vec,
 };
 use core::arch::x86_64::*;
 use core::ffi::{c_char, c_void};
@@ -18,26 +17,14 @@ unsafe fn lut8x32_avx2(p: *const u8, tlo: __m256i, thi: __m256i, pw: __m256i) ->
     unsafe {
         let x = _mm256_loadu_si256(p.cast());
         let idx = _mm256_and_si256(_mm256_srli_epi16::<3>(x), _mm256_set1_epi8(0x0F));
-        let b = _mm256_blendv_epi8(
-            _mm256_shuffle_epi8(tlo, idx),
-            _mm256_shuffle_epi8(thi, idx),
-            x,
-        );
+        let b = _mm256_blendv_epi8(_mm256_shuffle_epi8(tlo, idx), _mm256_shuffle_epi8(thi, idx), x);
         let m = _mm256_shuffle_epi8(pw, _mm256_and_si256(x, _mm256_set1_epi8(7)));
-        !(_mm256_movemask_epi8(_mm256_cmpeq_epi8(
-            _mm256_and_si256(b, m),
-            _mm256_setzero_si256(),
-        )) as u32)
+        !(_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_and_si256(b, m), _mm256_setzero_si256())) as u32)
     }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn colk_lut_u8_avx2(
-    a: *const c_void,
-    n: u32,
-    lutbits: *const u64,
-    bits: *mut u64,
-) {
+unsafe extern "C" fn colk_lut_u8_avx2(a: *const c_void, n: u32, lutbits: *const u64, bits: *mut u64) {
     let p = a.cast::<u8>();
     unsafe {
         let tlo = _mm256_broadcastsi128_si256(_mm_loadu_si128(lutbits.cast()));
@@ -75,8 +62,7 @@ unsafe fn lut_wide_avx2<T: Copy + Default>(
             let mut m = 0u64;
             for k in 0..8usize {
                 let x = load8(src.add(8 * k));
-                let w =
-                    _mm256_i32gather_epi32::<4>(lutbits.cast::<i32>(), _mm256_srli_epi32::<5>(x));
+                let w = _mm256_i32gather_epi32::<4>(lutbits.cast::<i32>(), _mm256_srli_epi32::<5>(x));
                 let sh = _mm256_sub_epi32(v31, _mm256_and_si256(x, v31));
                 let b8 = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_sllv_epi32(w, sh))) as u32;
                 m |= u64::from(b8) << (8 * k);
@@ -98,26 +84,14 @@ unsafe fn lut_wide_avx2<T: Copy + Default>(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn colk_lut_u16_avx2(
-    a: *const c_void,
-    n: u32,
-    lutbits: *const u64,
-    bits: *mut u64,
-) {
+unsafe extern "C" fn colk_lut_u16_avx2(a: *const c_void, n: u32, lutbits: *const u64, bits: *mut u64) {
     unsafe {
-        lut_wide_avx2::<u16>(a, n, lutbits, bits, |src| {
-            _mm256_cvtepu16_epi32(_mm_loadu_si128(src.cast()))
-        });
+        lut_wide_avx2::<u16>(a, n, lutbits, bits, |src| _mm256_cvtepu16_epi32(_mm_loadu_si128(src.cast())));
     }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn colk_lut_u32_avx2(
-    a: *const c_void,
-    n: u32,
-    lutbits: *const u64,
-    bits: *mut u64,
-) {
+unsafe extern "C" fn colk_lut_u32_avx2(a: *const c_void, n: u32, lutbits: *const u64, bits: *mut u64) {
     unsafe { lut_wide_avx2::<u32>(a, n, lutbits, bits, |src| _mm256_loadu_si256(src.cast())) };
 }
 #[inline(always)]
@@ -145,15 +119,7 @@ unsafe fn bits_op_avx2(
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn colk_bits_and_avx2(dst: *mut u64, src: *const u64, nwords: u32) {
-    unsafe {
-        bits_op_avx2(
-            dst,
-            src,
-            nwords,
-            |a, b| _mm256_and_si256(a, b),
-            |a, b| a & b,
-        )
-    };
+    unsafe { bits_op_avx2(dst, src, nwords, |a, b| _mm256_and_si256(a, b), |a, b| a & b) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -164,13 +130,7 @@ unsafe extern "C" fn colk_bits_or_avx2(dst: *mut u64, src: *const u64, nwords: u
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn colk_bits_andnot_avx2(dst: *mut u64, src: *const u64, nwords: u32) {
     unsafe {
-        bits_op_avx2(
-            dst,
-            src,
-            nwords,
-            |a, b| _mm256_andnot_si256(b, a),
-            |a, b| a & !b,
-        );
+        bits_op_avx2(dst, src, nwords, |a, b| _mm256_andnot_si256(b, a), |a, b| a & !b);
     }
 }
 #[inline(never)]
@@ -196,12 +156,7 @@ unsafe extern "C" fn colk_bits_and_count_avx2(a: *const u64, b: *const u64, nwor
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn colk_bits_to_idx_avx2(
-    bits: *const u64,
-    nwords: u32,
-    base: u32,
-    idx: *mut u32,
-) -> u32 {
+unsafe extern "C" fn colk_bits_to_idx_avx2(bits: *const u64, nwords: u32, base: u32, idx: *mut u32) -> u32 {
     if nwords == 0 {
         return 0;
     }
@@ -215,28 +170,12 @@ unsafe extern "C" fn colk_bits_to_idx_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn colk_zone_range_avx2(
-    mn: *const i64,
-    mx: *const i64,
-    n: u32,
-    lo: i64,
-    hi: i64,
-    keep: *mut u64,
-) {
-    unsafe {
-        call_zone_range(mn, mx, n, lo, hi, keep, |a, b, l, h, k| {
-            zone_range_avx2(a, b, l, h, k)
-        })
-    };
+unsafe extern "C" fn colk_zone_range_avx2(mn: *const i64, mx: *const i64, n: u32, lo: i64, hi: i64, keep: *mut u64) {
+    unsafe { call_zone_range(mn, mx, n, lo, hi, keep, |a, b, l, h, k| zone_range_avx2(a, b, l, h, k)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn colk_zone_set_avx2(
-    set: *const [u64; 4],
-    n: u32,
-    probe: *const u64,
-    keep: *mut u64,
-) {
+unsafe extern "C" fn colk_zone_set_avx2(set: *const [u64; 4], n: u32, probe: *const u64, keep: *mut u64) {
     unsafe {
         let pr = _mm256_loadu_si256(probe.cast());
         let mut w = 0u32;
@@ -262,12 +201,7 @@ unsafe extern "C" fn colk_zone_set_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn colk_zone_notnull_avx2(
-    nnull: *const u32,
-    nvals: *const u32,
-    n: u32,
-    keep: *mut u64,
-) {
+unsafe extern "C" fn colk_zone_notnull_avx2(nnull: *const u32, nvals: *const u32, n: u32, keep: *mut u64) {
     unsafe { call_zone_notnull(nnull, nvals, n, keep, |a, b, k| zone_notnull_avx2(a, b, k)) };
 }
 #[inline(always)]
@@ -310,48 +244,18 @@ unsafe extern "C" fn colk_unpack_avx2(src: *const u8, bits: u32, n: u32, dst: *m
         cb[o..o + 4].copy_from_slice(&[b + 1, b + 2, b + 3, b + 4]);
     }
     unsafe {
-        let (va, vb) = (
-            _mm256_loadu_si256(ca.as_ptr().cast()),
-            _mm256_loadu_si256(cb.as_ptr().cast()),
-        );
-        let (vs, vs2) = (
-            _mm256_loadu_si256(sh.as_ptr().cast()),
-            _mm256_loadu_si256(sh2.as_ptr().cast()),
-        );
-        let mask = _mm256_set1_epi32(
-            (if bits >= 32 {
-                u32::MAX
-            } else {
-                (1u32 << bits) - 1
-            }) as i32,
-        );
+        let (va, vb) = (_mm256_loadu_si256(ca.as_ptr().cast()), _mm256_loadu_si256(cb.as_ptr().cast()));
+        let (vs, vs2) = (_mm256_loadu_si256(sh.as_ptr().cast()), _mm256_loadu_si256(sh2.as_ptr().cast()));
+        let mask = _mm256_set1_epi32((if bits >= 32 { u32::MAX } else { (1u32 << bits) - 1 }) as i32);
         let mut i = 0u32;
         while i + 8 <= n {
-            let v = unpack8_avx2(
-                src.add(((i >> 3) as usize) * (bits as usize)),
-                lane1,
-                va,
-                vb,
-                vs,
-                vs2,
-                mask,
-                wide,
-            );
+            let v = unpack8_avx2(src.add(((i >> 3) as usize) * (bits as usize)), lane1, va, vb, vs, vs2, mask, wide);
             _mm256_storeu_si256(dst.add(i as usize).cast(), v);
             i += 8;
         }
         if i < n {
             let mut tmp = [0u32; 8];
-            let v = unpack8_avx2(
-                src.add(((i >> 3) as usize) * (bits as usize)),
-                lane1,
-                va,
-                vb,
-                vs,
-                vs2,
-                mask,
-                wide,
-            );
+            let v = unpack8_avx2(src.add(((i >> 3) as usize) * (bits as usize)), lane1, va, vb, vs, vs2, mask, wide);
             _mm256_storeu_si256(tmp.as_mut_ptr().cast(), v);
             sift_pg_base::guard::copy_opt(tmp.as_ptr(), dst.add(i as usize), (n - i) as usize);
         }
@@ -405,14 +309,7 @@ pub(crate) unsafe extern "C" fn colk_int_stats_avx2(
             }
         }
         let (mut rmn, mut rmx, mut rsum, mut rsq) = (i64::MAX, i64::MIN, 0i64, [0u64; 2]);
-        colk_int_stats_sc(
-            a.add(i as usize),
-            n - i,
-            &mut rmn,
-            &mut rmx,
-            &mut rsum,
-            rsq.as_mut_ptr(),
-        );
+        colk_int_stats_sc(a.add(i as usize), n - i, &mut rmn, &mut rmx, &mut rsum, rsq.as_mut_ptr());
         *mn = lo.min(rmn);
         *mx = hi.max(rmx);
         *sum = s.wrapping_add(rsum as u64) as i64;
@@ -498,32 +395,17 @@ unsafe extern "C" fn colk_str_contains_avx2(
 ) {
     let span = (m as usize).saturating_sub(1);
     unsafe {
-        str_contains_vec::<32>(
-            out,
-            bytes,
-            off,
-            n,
-            needle,
-            m,
-            fold,
-            |fb, lb, fm, lm, buf, pos| {
-                let va = _mm256_cmpeq_epi8(
-                    _mm256_or_si256(
-                        _mm256_loadu_si256(buf.add(pos).cast()),
-                        _mm256_set1_epi8(fm as i8),
-                    ),
-                    _mm256_set1_epi8(fb as i8),
-                );
-                let vb = _mm256_cmpeq_epi8(
-                    _mm256_or_si256(
-                        _mm256_loadu_si256(buf.add(pos + span).cast()),
-                        _mm256_set1_epi8(lm as i8),
-                    ),
-                    _mm256_set1_epi8(lb as i8),
-                );
-                u64::from(_mm256_movemask_epi8(_mm256_and_si256(va, vb)) as u32)
-            },
-        );
+        str_contains_vec::<32>(out, bytes, off, n, needle, m, fold, |fb, lb, fm, lm, buf, pos| {
+            let va = _mm256_cmpeq_epi8(
+                _mm256_or_si256(_mm256_loadu_si256(buf.add(pos).cast()), _mm256_set1_epi8(fm as i8)),
+                _mm256_set1_epi8(fb as i8),
+            );
+            let vb = _mm256_cmpeq_epi8(
+                _mm256_or_si256(_mm256_loadu_si256(buf.add(pos + span).cast()), _mm256_set1_epi8(lm as i8)),
+                _mm256_set1_epi8(lb as i8),
+            );
+            u64::from(_mm256_movemask_epi8(_mm256_and_si256(va, vb)) as u32)
+        });
     }
 }
 #[inline(never)]
@@ -551,10 +433,7 @@ unsafe extern "C" fn colk_anc_match_avx2(
             |p| {
                 let x = _mm256_xor_si256(_mm256_loadu_si256(p.cast()), vf);
                 let b = _mm256_and_si256(x, _mm256_sub_epi64(zero, x));
-                let t = _mm256_add_epi64(
-                    _mm256_slli_epi64::<1>(_mm256_and_si256(vc, _mm256_sub_epi64(zero, b))),
-                    b,
-                );
+                let t = _mm256_add_epi64(_mm256_slli_epi64::<1>(_mm256_and_si256(vc, _mm256_sub_epi64(zero, b))), b);
                 let bs = _mm256_xor_si256(b, sign);
                 let ok = _mm256_andnot_si256(
                     _mm256_cmpgt_epi64(bs, vmax_s),
@@ -611,12 +490,7 @@ unsafe extern "C" fn colk_anc_match32_avx2(
     }
 }
 pub(crate) const COL_TABLE_AVX2: SiftColKernels = SiftColKernels {
-    range: [
-        cc_range_u8_avx2,
-        cc_range_u16_avx2,
-        cc_range_u32_avx2,
-        cc_range_u64_avx2,
-    ],
+    range: [cc_range_u8_avx2, cc_range_u16_avx2, cc_range_u32_avx2, cc_range_u64_avx2],
     lut: [colk_lut_u8_avx2, colk_lut_u16_avx2, colk_lut_u32_avx2],
     bits_and: colk_bits_and_avx2,
     bits_or: colk_bits_or_avx2,
@@ -628,18 +502,8 @@ pub(crate) const COL_TABLE_AVX2: SiftColKernels = SiftColKernels {
     zone_set: colk_zone_set_avx2,
     zone_notnull: colk_zone_notnull_avx2,
     unpack: colk_unpack_avx2,
-    for_i64: [
-        cc_for_i64_u8_avx2,
-        cc_for_i64_u16_avx2,
-        cc_for_i64_u32_avx2,
-        cc_for_i64_u64_avx2,
-    ],
-    for_i64_sel: [
-        cc_for_sel_u8_sc,
-        cc_for_sel_u16_sc,
-        cc_for_sel_u32_sc,
-        cc_for_sel_u64_avx2,
-    ],
+    for_i64: [cc_for_i64_u8_avx2, cc_for_i64_u16_avx2, cc_for_i64_u32_avx2, cc_for_i64_u64_avx2],
+    for_i64_sel: [cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_avx2],
     gather_u32: cc_gather_u32_avx2,
     int_stats: colk_int_stats_avx2,
     gather_stats: colk_gather_stats_avx2,

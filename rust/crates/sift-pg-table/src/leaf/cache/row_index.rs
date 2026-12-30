@@ -9,11 +9,7 @@ use sift_table_f2::row_index::{RowChains, link};
 
 const REALLOC_CAP: usize = 512 << 20;
 
-unsafe fn cx_alloc_huge(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-) -> Result<*mut u8, SiftError> {
+unsafe fn cx_alloc_huge(cx: *mut HostMemCtx, bytes: usize, align: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc_huge(cx, bytes.max(1), align, false, &mut eb) };
     if p.is_null() {
@@ -36,8 +32,7 @@ pub(super) unsafe fn cx_resize_array<T>(
     }
     if new_bytes <= REALLOC_CAP {
         let mut eb = SiftErrBuf::default();
-        let p =
-            unsafe { sift_host_realloc(old.cast(), ptr::null_mut(), new_bytes.max(1), &mut eb) };
+        let p = unsafe { sift_host_realloc(old.cast(), ptr::null_mut(), new_bytes.max(1), &mut eb) };
         if p.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
@@ -61,11 +56,7 @@ pub(super) struct PgRowIndex {
 
 impl PgRowIndex {
     pub(super) const fn empty() -> Self {
-        Self {
-            mask: 0,
-            newest: ptr::null_mut(),
-            prev: ptr::null_mut(),
-        }
+        Self { mask: 0, newest: ptr::null_mut(), prev: ptr::null_mut() }
     }
 
     pub(super) unsafe fn reserve(
@@ -80,14 +71,11 @@ impl PgRowIndex {
             unsafe { sift_host_free(self.newest) };
             self.newest = ptr::null_mut();
         }
-        self.newest =
-            unsafe { cx_alloc_huge(cx, cap * size_of::<i32>(), align_of::<i32>())? }.cast();
+        self.newest = unsafe { cx_alloc_huge(cx, cap * size_of::<i32>(), align_of::<i32>())? }.cast();
         self.mask = (cap - 1) as u32;
         unsafe { self.newest.write_bytes(0xff, cap) };
         let heads = unsafe { sift_pg_base::guard::opt_slice_mut(self.newest, cap) };
-        let prev = unsafe {
-            sift_pg_base::guard::opt_slice_mut(self.prev.cast::<MaybeUninit<i32>>(), room)
-        };
+        let prev = unsafe { sift_pg_base::guard::opt_slice_mut(self.prev.cast::<MaybeUninit<i32>>(), room) };
         for (i, tid) in tids.enumerate() {
             prev[i].write(link(heads, i as i32, tid));
         }
@@ -95,17 +83,12 @@ impl PgRowIndex {
     }
 
     pub(super) unsafe fn add(&mut self, tid: u64, rec: i32) {
-        let heads =
-            unsafe { sift_pg_base::guard::opt_slice_mut(self.newest, self.mask as usize + 1) };
+        let heads = unsafe { sift_pg_base::guard::opt_slice_mut(self.newest, self.mask as usize + 1) };
         let older = link(heads, rec, Some(tid));
         unsafe { self.prev.add(rec as usize).write(older) };
     }
 
-    pub(super) unsafe fn chains<'a, T>(
-        &'a self,
-        records: &'a [T],
-        tid: fn(&T) -> u64,
-    ) -> RowChains<'a, T> {
+    pub(super) unsafe fn chains<'a, T>(&'a self, records: &'a [T], tid: fn(&T) -> u64) -> RowChains<'a, T> {
         RowChains {
             heads: unsafe { sift_pg_base::guard::opt_slice(self.newest, self.mask as usize + 1) },
             prev: unsafe { sift_pg_base::guard::opt_slice(self.prev, records.len()) },

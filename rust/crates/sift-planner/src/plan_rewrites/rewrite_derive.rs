@@ -3,15 +3,13 @@
 //! derivation packing/unpacking for `src/agg/plan/rewrite.c`.
 
 use super::{
-    BR_CATALOG, BR_NODE_META, BR_READ_NODE, DATEOID, FN_DATE_TIMESTAMP, FN_DATE_TIMESTAMPTZ,
-    FN_DATE_TRUNC_TS, FN_DATE_TRUNC_TSTZ, FN_FLOAT8_INT2, FN_FLOAT8_INT4, FN_FLOAT8_INT8,
-    FN_FLOAT8_MI, FN_FLOAT8_MUL, FN_FLOAT8_PL, FN_TIMESTAMP_DATE, FN_TIMESTAMPTZ_DATE, NT_CONST,
-    NT_FUNC, NT_OP, PlanHost, PlanHostOps, TIMESTAMPOID,
+    BR_CATALOG, BR_NODE_META, BR_READ_NODE, DATEOID, FN_DATE_TIMESTAMP, FN_DATE_TIMESTAMPTZ, FN_DATE_TRUNC_TS,
+    FN_DATE_TRUNC_TSTZ, FN_FLOAT8_INT2, FN_FLOAT8_INT4, FN_FLOAT8_INT8, FN_FLOAT8_MI, FN_FLOAT8_MUL, FN_FLOAT8_PL,
+    FN_TIMESTAMP_DATE, FN_TIMESTAMPTZ_DATE, NT_CONST, NT_FUNC, NT_OP, PlanHost, PlanHostOps, TIMESTAMPOID,
     rewrite::{
-        RW_DATE_TRUNC, RW_DERIVE_ENV, RW_DERIVE_WRITE, RW_RESOLVE_COL, RW_VN_DERIVE, SAGG_C_I32,
-        SAGG_C_TEXT, SIFT_AGG_ELSE_BYTES, SIFT_ARITH_ADD, SIFT_ARITH_COL, SIFT_ARITH_CONST,
-        SIFT_ARITH_MUL, SIFT_ARITH_SUB, SVD_ARITH, SVD_CASE_STR, SVD_EXTRACT, SVD_STRLEN,
-        SVD_URL_HOST, func_named, op_func_name,
+        RW_DATE_TRUNC, RW_DERIVE_ENV, RW_DERIVE_WRITE, RW_RESOLVE_COL, RW_VN_DERIVE, SAGG_C_I32, SAGG_C_TEXT,
+        SIFT_AGG_ELSE_BYTES, SIFT_ARITH_ADD, SIFT_ARITH_COL, SIFT_ARITH_CONST, SIFT_ARITH_MUL, SIFT_ARITH_SUB,
+        SVD_ARITH, SVD_CASE_STR, SVD_EXTRACT, SVD_STRLEN, SVD_URL_HOST, func_named, op_func_name,
     },
 };
 use crate::runtime_layout::SIFT_DATEBIN_DAY;
@@ -169,13 +167,7 @@ pub fn encode_derive_spec(spec: &DerivePackSpec) -> Vec<i32> {
 }
 
 /// Pure-Rust decoder matching `sift_agg_derive_unpack()`.
-pub fn decode_derive_spec(
-    ints: &[i32],
-    start: usize,
-    nkeys: usize,
-    naggs: usize,
-    nfcols: usize,
-) -> DerivePackSpec {
+pub fn decode_derive_spec(ints: &[i32], start: usize, nkeys: usize, naggs: usize, nfcols: usize) -> DerivePackSpec {
     let mut at = start;
     let nderive = ints[at] as usize;
     at += 1;
@@ -216,17 +208,7 @@ pub fn decode_derive_spec(
             *b = ints[at] as u8;
             at += 1;
         }
-        derives.push(DeriveEntry {
-            kind,
-            src,
-            ncond,
-            else_len,
-            utf8,
-            aux,
-            cond,
-            cval,
-            else_bytes,
-        });
+        derives.push(DeriveEntry { kind, src, ncond, else_len, utf8, aux, cond, cval, else_bytes });
     }
     let key_derives = ints[at..at + nkeys].to_vec();
     at += nkeys;
@@ -279,16 +261,11 @@ pub fn decode_derive_spec(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_date_trunc_bin`.
-pub(crate) fn run_date_trunc_bin<H: PlanHost>(
-    host: &H,
-    rs: u64,
-    e: u64,
-) -> Result<Option<(i64, bool)>, H::Error> {
+pub(crate) fn run_date_trunc_bin<H: PlanHost>(host: &H, rs: u64, e: u64) -> Result<Option<(i64, bool)>, H::Error> {
     if e != 0 && host.node_tag(e)? == NT_FUNC {
         let out_f = host.func_fields(e)?;
         let out_fn = out_f[1] as u32;
-        if matches!(out_fn, FN_DATE_TIMESTAMPTZ | FN_DATE_TIMESTAMP) && host.len_of(out_f[0])? == 1
-        {
+        if matches!(out_fn, FN_DATE_TIMESTAMPTZ | FN_DATE_TIMESTAMP) && host.len_of(out_f[0])? == 1 {
             let tnode = host.nth_ptr(out_f[0], 0)?;
             if host.node_tag(tnode)? == NT_FUNC {
                 let tf = host.func_fields(tnode)?;
@@ -357,11 +334,7 @@ impl ArithState {
     }
 }
 
-fn resolve_derive_col<H: PlanHost>(
-    host: &H,
-    rs: u64,
-    e: u64,
-) -> Result<Option<DeriveCol>, H::Error> {
+fn resolve_derive_col<H: PlanHost>(host: &H, rs: u64, e: u64) -> Result<Option<DeriveCol>, H::Error> {
     let r = host.ext0(RW_RESOLVE_COL, rs, e, 0)?;
     if r[0] == 0 {
         return Ok(None);
@@ -401,12 +374,7 @@ fn arith_col<H: PlanHost>(host: &H, rs: u64, a: &mut ArithState, e: u64) -> Resu
     Ok(a.max_depth > 0)
 }
 
-fn arith_walk<H: PlanHost>(
-    host: &H,
-    rs: u64,
-    a: &mut ArithState,
-    e: u64,
-) -> Result<bool, H::Error> {
+fn arith_walk<H: PlanHost>(host: &H, rs: u64, a: &mut ArithState, e: u64) -> Result<bool, H::Error> {
     let tag = host.node_tag(e)?;
     if tag == NT_OP {
         let op = host.op_fields(e)?;
@@ -418,8 +386,7 @@ fn arith_walk<H: PlanHost>(
                 FN_FLOAT8_MUL => SIFT_ARITH_MUL,
                 _ => return Ok(false),
             };
-            if !arith_walk(host, rs, a, host.nth_ptr(op[0], 0)?)?
-                || !arith_walk(host, rs, a, host.nth_ptr(op[0], 1)?)?
+            if !arith_walk(host, rs, a, host.nth_ptr(op[0], 0)?)? || !arith_walk(host, rs, a, host.nth_ptr(op[0], 1)?)?
             {
                 return Ok(false);
             }
@@ -429,12 +396,7 @@ fn arith_walk<H: PlanHost>(
     }
     if tag == NT_FUNC {
         let f = host.func_fields(e)?;
-        if host.len_of(f[0])? == 1
-            && matches!(
-                f[1] as u32,
-                FN_FLOAT8_INT2 | FN_FLOAT8_INT4 | FN_FLOAT8_INT8
-            )
-        {
+        if host.len_of(f[0])? == 1 && matches!(f[1] as u32, FN_FLOAT8_INT2 | FN_FLOAT8_INT4 | FN_FLOAT8_INT8) {
             return arith_col(host, rs, a, host.nth_ptr(f[0], 0)?);
         }
     }
@@ -457,11 +419,7 @@ fn arith_walk<H: PlanHost>(
     Ok(false)
 }
 
-fn read_text_const<H: PlanHost>(
-    host: &H,
-    e: u64,
-    buf: &mut [u8],
-) -> Result<Option<usize>, H::Error> {
+fn read_text_const<H: PlanHost>(host: &H, e: u64, buf: &mut [u8]) -> Result<Option<usize>, H::Error> {
     if e == 0 || host.node_tag(e)? != NT_CONST {
         return Ok(None);
     }
@@ -496,25 +454,12 @@ fn write_derive<H: PlanHost>(host: &H, d: &DeriveEntry) -> Result<(), H::Error> 
         u64s.push(d.cval.get(i).copied().unwrap_or(0) as u64);
     }
     let mut eb = d.else_bytes;
-    let _ = host.ext(
-        RW_DERIVE_WRITE,
-        0,
-        0,
-        d.cond.len() as i32,
-        &u64s,
-        &[],
-        &mut eb,
-    )?;
+    let _ = host.ext(RW_DERIVE_WRITE, 0, 0, d.cond.len() as i32, &u64s, &[], &mut eb)?;
     Ok(())
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_derive_of`.
-pub fn run_derive_of<H: PlanHost>(
-    host: &H,
-    rs: u64,
-    e: u64,
-    key: bool,
-) -> Result<Option<u32>, H::Error> {
+pub fn run_derive_of<H: PlanHost>(host: &H, rs: u64, e: u64, key: bool) -> Result<Option<u32>, H::Error> {
     let env = host.ext0(RW_DERIVE_ENV, rs, 0, 0)?;
     let (arith_ok, is_utf8, utf8_or_1b) = ((env[0] & 1) != 0, (env[0] & 2) != 0, (env[0] & 4) != 0);
     let (max_case, max_tokens, max_stack) = (env[1] as usize, env[2] as usize, env[3] as i32);
@@ -529,8 +474,7 @@ pub fn run_derive_of<H: PlanHost>(
         if nargs == 3
             && func_named(host, fnoid, "regexp_replace")?
             && let Some(l1) = read_text_const(host, host.nth_ptr(f[0], 1)?, &mut tbuf)?
-            && core::str::from_utf8(&tbuf[..l1.min(tbuf.len())]).ok()
-                == Some("^https?://(?:www\\.)?([^/]+)/.*$")
+            && core::str::from_utf8(&tbuf[..l1.min(tbuf.len())]).ok() == Some("^https?://(?:www\\.)?([^/]+)/.*$")
             && let Some(l2) = read_text_const(host, host.nth_ptr(f[0], 2)?, &mut tbuf)?
             && core::str::from_utf8(&tbuf[..l2.min(tbuf.len())]).ok() == Some("\\1")
             && let Some(src) = resolve_derive_col(host, rs, host.nth_ptr(f[0], 0)?)?
@@ -565,12 +509,7 @@ pub fn run_derive_of<H: PlanHost>(
 
     if key {
         let ci = host.br0(BR_READ_NODE, e, 1, 0)?;
-        if ci[0] != 0
-            && ci[1] == 0
-            && host.len_of(ci[2])? == 1
-            && ci[3] != 0
-            && host.node_tag(ci[3])? == NT_CONST
-        {
+        if ci[0] != 0 && ci[1] == 0 && host.len_of(ci[2])? == 1 && ci[3] != 0 && host.node_tag(ci[3])? == NT_CONST {
             let wf = host.br0(BR_READ_NODE, host.nth_ptr(ci[2], 0)?, 2, 0)?;
             let mut ebuf = [0u8; 32];
             if let Some(elen) = read_text_const(host, ci[3], &mut ebuf)?
@@ -590,11 +529,7 @@ pub fn run_derive_of<H: PlanHost>(
                     if !ok {
                         break;
                     }
-                    let q = if is_and {
-                        host.nth_ptr(cond_list, i)?
-                    } else {
-                        wf[0]
-                    };
+                    let q = if is_and { host.nth_ptr(cond_list, i)? } else { wf[0] };
                     if host.node_tag(q)? != NT_OP {
                         ok = false;
                         break;
@@ -613,11 +548,7 @@ pub fn run_derive_of<H: PlanHost>(
                     let mut fbuf = [0u8; 64];
                     let flen = op_func_name(host, op[1] as u32, &mut fbuf)?;
                     let fname = core::str::from_utf8(&fbuf[1..1 + flen]).unwrap_or("");
-                    if kh.is_null
-                        || fname.len() < 4
-                        || !fname.starts_with("int")
-                        || !fname.ends_with("eq")
-                    {
+                    if kh.is_null || fname.len() < 4 || !fname.starts_with("int") || !fname.ends_with("eq") {
                         ok = false;
                         break;
                     }
@@ -625,8 +556,7 @@ pub fn run_derive_of<H: PlanHost>(
                         ok = false;
                         break;
                     };
-                    if host.br0(BR_CATALOG, u64::from(cc.typid), 6, 0)?[2] != u64::from(SAGG_C_I32)
-                    {
+                    if host.br0(BR_CATALOG, u64::from(cc.typid), 6, 0)?[2] != u64::from(SAGG_C_I32) {
                         ok = false;
                         break;
                     }

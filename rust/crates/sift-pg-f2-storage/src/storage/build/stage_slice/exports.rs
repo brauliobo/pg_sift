@@ -1,7 +1,5 @@
 use super::*;
-use sift_f2_l0::stage_slice::{
-    stage_del_hash_fill, stage_del_hash_probe, stage_del_hash_size, stage_find_split_perm,
-};
+use sift_f2_l0::stage_slice::{stage_del_hash_fill, stage_del_hash_probe, stage_del_hash_size, stage_find_split_perm};
 pub unsafe fn sift_stage_del_hash_find(dh: *const CStageDelHash, tid: u64) -> *const CPendDelRec {
     unsafe {
         let Some(dh) = dh.as_ref() else {
@@ -54,22 +52,13 @@ pub unsafe fn sift_r3_stage_append_slice_perm(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_stage_measure_slice(
-    rb: *const CRowBuf,
-    out_len: &mut usize,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_measure_slice(rb: *const CRowBuf, out_len: &mut usize) -> Result<(), sift_host::SiftError> {
     let rb = unsafe { &*rb };
     if rb.n == 0 {
         *out_len = 0;
         return Ok(());
     }
-    let mut out = CStringInfoData {
-        data: ptr::null_mut(),
-        len: 0,
-        maxlen: 0,
-        cursor: 0,
-        pad: 0,
-    };
+    let mut out = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     sb_init(&mut out)?;
     let r = append_slice_perm_impl(rb, ptr::null(), 0, rb.n, ptr::null(), 0, &mut out);
     let len = out.len as usize;
@@ -78,11 +67,7 @@ pub unsafe fn sift_r3_stage_measure_slice(
     *out_len = len;
     Ok(())
 }
-fn buffile_write_raw(
-    out: *mut sift_abi::HostBufFile,
-    data: *const u8,
-    len: usize,
-) -> Result<(), SiftError> {
+fn buffile_write_raw(out: *mut sift_abi::HostBufFile, data: *const u8, len: usize) -> Result<(), SiftError> {
     unsafe { sift_pg_base::c::buffile_write(out, data, len) }
 }
 pub unsafe fn sift_r3_stage_stream_begin(
@@ -91,12 +76,7 @@ pub unsafe fn sift_r3_stage_stream_begin(
     offset: &mut i64,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let shdr = CStageSliceHdr {
-        magic: STAGE_SLICE_MAGIC,
-        nchunks: 0,
-        nrows: 0,
-        ndels: 0,
-    };
+    let shdr = CStageSliceHdr { magic: STAGE_SLICE_MAGIC, nchunks: 0, nrows: 0, ndels: 0 };
     sift_r3_stage_progress_spill(true);
     unsafe { (*fileno, *offset) = sift_r3_stage_buffile_tell(out)? };
     let sz = core::mem::size_of::<CStageSliceHdr>();
@@ -117,17 +97,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
         return Ok(());
     }
     let (mut raw, mut comp_tmp, mut payload) = (Vec::new(), Vec::new(), Vec::new());
-    let hdr = encode_chunk(
-        rb_ref,
-        None,
-        0,
-        rb_ref.n.max(0) as usize,
-        0,
-        del_s,
-        &mut raw,
-        &mut comp_tmp,
-        &mut payload,
-    );
+    let hdr = encode_chunk(rb_ref, None, 0, rb_ref.n.max(0) as usize, 0, del_s, &mut raw, &mut comp_tmp, &mut payload);
     let hsz = core::mem::size_of::<CStageChunkHdr>();
     buffile_write_raw(out, (&raw const hdr).cast(), hsz)?;
     buffile_write_raw(out, payload.as_ptr(), payload.len())?;
@@ -156,11 +126,7 @@ pub unsafe fn sift_r3_stage_del_hash_build(
         let slots_ptr = scope_alloc(size * 4, true)?.cast::<u32>();
         let (slots, recs) = (raw_slice_mut(slots_ptr, size), raw_slice(ended, n));
         stage_del_hash_fill(slots, recs.len(), |i| recs[i].tid);
-        *out = CStageDelHash {
-            ended,
-            slots: slots_ptr,
-            mask: size - 1,
-        };
+        *out = CStageDelHash { ended, slots: slots_ptr, mask: size - 1 };
         Ok(())
     }
 }

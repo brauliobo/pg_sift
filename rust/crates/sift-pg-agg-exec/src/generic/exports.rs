@@ -1,7 +1,5 @@
 use crate::abi::pg_leaves::{list_iter_ptr, u64_p};
-use crate::generic::eval::{
-    CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, agg_xvec, anon_rec, entries,
-};
+use crate::generic::eval::{CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, agg_xvec, anon_rec, entries};
 use core::ptr;
 use sift_pg_base::guard;
 
@@ -39,8 +37,7 @@ pub fn gen_mem_bytes_impl(ag_u64: *mut u8) -> Result<u64, SiftError> {
             ag.last_direct = bytes;
             let mut nested = crate::host::s1_allocated(res_cx, 1)?.saturating_sub(res);
             for (pt_cx, dir_b) in cxs {
-                nested +=
-                    crate::host::s1_allocated(pt_cx, 1)?.saturating_sub(dir_b as usize as u64);
+                nested += crate::host::s1_allocated(pt_cx, 1)?.saturating_sub(dir_b as usize as u64);
             }
             ag.nested_bytes = nested;
             Ok(bytes + nested)
@@ -92,11 +89,7 @@ pub fn gen_attr_step(n: *mut sift_abi::PgNode, vars_ptr: *mut u64) -> Result<u64
                 }
             }
             if at < 0 {
-                vl = (crate::host::s1_append(
-                    vl.cast(),
-                    u64_p::<c_void>(native_ast::copy(n.cast_const())?),
-                )?)
-                .cast();
+                vl = (crate::host::s1_append(vl.cast(), u64_p::<c_void>(native_ast::copy(n.cast_const())?))?).cast();
                 *vars_ptr = vl as usize as u64;
                 at = native_ast::length(vl.cast_const()) as i64 - 1;
             }
@@ -105,8 +98,7 @@ pub fn gen_attr_step(n: *mut sift_abi::PgNode, vars_ptr: *mut u64) -> Result<u64
             let vc = native_ast::var_collation(n.cast_const());
             return Ok(crate::host::s1_make_variable(vt, vc, at + 1, vm)?);
         }
-        crate::host::s1_mutate_tree(n.cast(), 86, vars_ptr.cast())
-            .map(|node| (node) as usize as u64)
+        crate::host::s1_mutate_tree(n.cast(), 86, vars_ptr.cast()).map(|node| (node) as usize as u64)
     }
 }
 fn eval_const_arg(expr: *mut u8, cx: *mut u8, typid: u32) -> Result<(u64, bool), SiftError> {
@@ -118,11 +110,7 @@ fn eval_const_arg(expr: *mut u8, cx: *mut u8, typid: u32) -> Result<(u64, bool),
     let (len, bv) = ((tb & 0xffff) as u16, ((tb >> 16) & 1) != 0);
     if !nl {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-        d = crate::host::s1_copy_datum(
-            d,
-            i64::from(u64::from(bv) != 0),
-            i64::from(u64::from(len) as i16),
-        )?;
+        d = crate::host::s1_copy_datum(d, i64::from(u64::from(bv) != 0), i64::from(u64::from(len) as i16))?;
     }
     let _ = crate::host::s1_free_expression_context(ec)?;
     Ok((d, nl))
@@ -151,21 +139,14 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let dir_list = u64_p::<sift_abi::PgList>(crate::host::s1_aggregate_checks(aref)?.1);
         for (i, d_expr) in list_iter_ptr::<sift_abi::PgNode>(dir_list.cast()).enumerate() {
-            let (dv, dn) = eval_const_arg(
-                d_expr.cast(),
-                cx.cast(),
-                native_ast::expr_type(d_expr.cast_const())? as u32,
-            )?;
-            let _ =
-                crate::host::s1_set_direct_argument(ga_u64, u64_p(i as u64), dv, u64::from(dn))?;
+            let (dv, dn) =
+                eval_const_arg(d_expr.cast(), cx.cast(), native_ast::expr_type(d_expr.cast_const())? as u32)?;
+            let _ = crate::host::s1_set_direct_argument(ga_u64, u64_p(i as u64), dv, u64::from(dn))?;
         }
         let mut atts: Vec<c_int> = Vec::new();
         for te in list_iter_ptr::<u8>(rargs.cast()) {
             let te_expr = u64_p::<c_void>(native_ast::target_expr(te.cast()));
-            let vl = crate::host::s1_var_clause(
-                te_expr,
-                i64::from(pg_layout().pvc_recurse_placeholders),
-            )?;
+            let vl = crate::host::s1_var_clause(te_expr, i64::from(pg_layout().pvc_recurse_placeholders))?;
             for v in list_iter_ptr::<sift_abi::PgNode>(vl.cast()) {
                 let att = var_attno(v);
                 if !atts.contains(&att) {
@@ -190,12 +171,7 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
             } else {
                 agg_xvec(spec, j) + (c as i32) - 2
             };
-            ga.col[c] = CAggGenCol {
-                att,
-                vec: vec_idx,
-                typid: col.typid,
-                scale: col.scale,
-            };
+            ga.col[c] = CAggGenCol { att, vec: vec_idx, typid: col.typid, scale: col.scale };
             if att > ag.natts {
                 ag.natts = att;
             }
@@ -203,10 +179,7 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
         for (i, te) in list_iter_ptr::<u8>(rargs.cast()).enumerate() {
             let te_expr = u64_p::<sift_abi::PgNode>(native_ast::target_expr(te.cast()));
             let pe = u64_p::<sift_abi::PgNode>(native_ast::strip(te_expr.cast_const()));
-            let vars = crate::host::s1_var_clause(
-                pe.cast(),
-                i64::from(pg_layout().pvc_recurse_placeholders),
-            )?;
+            let vars = crate::host::s1_var_clause(pe.cast(), i64::from(pg_layout().pvc_recurse_placeholders))?;
             let nvars = native_ast::length(vars.cast_const().cast()) as usize;
             let arg = &mut *ga.arg.add(i);
             arg.typid = native_ast::expr_type(te_expr.cast_const())? as u32;
@@ -222,8 +195,7 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
                 }
             } else {
                 arg.expr = crate::host::s1_init_expr(te_expr.cast(), ptr::null_mut())?;
-                let buf = (crate::host::s1_context_alloc(cx, (nvars * size_of::<c_int>()) as u64)?)
-                    .cast::<c_int>();
+                let buf = (crate::host::s1_context_alloc(cx, (nvars * size_of::<c_int>()) as u64)?).cast::<c_int>();
                 arg.var = buf;
                 arg.nvars = 0;
                 for v in list_iter_ptr::<sift_abi::PgNode>(vars.cast()) {
@@ -243,10 +215,7 @@ pub fn sift_agg_spec_has_gen(spec: *const u8) -> bool {
     s1_enter(entries::spec_has_gen_entry, S1Io::handles([handle(spec)]))[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_vec_of_gen(spec: *const c_void, v: c_int) -> bool {
-    s1_enter(
-        entries::vec_of_gen_entry,
-        S1Io::handles([handle(spec)]).ints([i64::from(v)]),
-    )[0] != 0
+    s1_enter(entries::vec_of_gen_entry, S1Io::handles([handle(spec)]).ints([i64::from(v)]))[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_gen_fits(spec: *const c_void, groups: f64) -> bool {
     unsafe {
@@ -257,48 +226,19 @@ pub unsafe extern "C" fn sift_agg_gen_fits(spec: *const c_void, groups: f64) -> 
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_gen_compile(
-    p: *mut c_void,
-    a: *mut c_void,
-    out: *mut c_void,
-) -> *mut c_void {
-    u64_p(
-        s1_enter(
-            entries::gen_compile_entry,
-            S1Io::handles([handle(p), handle(a), handle(out)]),
-        )[0],
-    )
+pub unsafe extern "C" fn sift_agg_gen_compile(p: *mut c_void, a: *mut c_void, out: *mut c_void) -> *mut c_void {
+    u64_p(s1_enter(entries::gen_compile_entry, S1Io::handles([handle(p), handle(a), handle(out)]))[0])
 }
-pub unsafe fn sift_agg_gen_serial_why(
-    root: *mut sift_abi::HostPlannerInfo,
-    a: *const u8,
-) -> *const c_char {
-    u64_p::<c_char>(
-        s1_enter(
-            entries::gen_serial_why_entry,
-            S1Io::handles([handle(root), handle(a)]),
-        )[0],
-    )
-    .cast_const()
+pub unsafe fn sift_agg_gen_serial_why(root: *mut sift_abi::HostPlannerInfo, a: *const u8) -> *const c_char {
+    u64_p::<c_char>(s1_enter(entries::gen_serial_why_entry, S1Io::handles([handle(root), handle(a)]))[0]).cast_const()
 }
 pub fn agg_gen_new(spec: *const u8, cx: *mut u8, limit: u64) -> *mut u8 {
-    u64_p(
-        s1_enter(
-            entries::agg_gen_new_entry,
-            S1Io::handles([handle(spec), handle(cx)]).word(2, limit),
-        )[0],
-    )
+    u64_p(s1_enter(entries::agg_gen_new_entry, S1Io::handles([handle(spec), handle(cx)]).word(2, limit))[0])
 }
 pub fn agg_gen_free(ag: *mut u8) {
     let _ = s1_enter(entries::agg_gen_free_entry, S1Io::handles([handle(ag)]));
 }
-pub unsafe extern "C" fn agg_gen_fold(
-    ag: *mut c_void,
-    j: c_int,
-    acc: *mut c_void,
-    argvec: *const *mut c_void,
-    r: u16,
-) {
+pub unsafe extern "C" fn agg_gen_fold(ag: *mut c_void, j: c_int, acc: *mut c_void, argvec: *const *mut c_void, r: u16) {
     let _ = s1_enter(
         entries::agg_gen_fold_entry,
         S1Io::handles([handle(ag), handle(acc), handle(argvec)]).ints([i64::from(j), i64::from(r)]),
@@ -310,37 +250,18 @@ pub fn agg_gen_combine(ag: *mut u8, j: c_int, d: *mut u8, s: *const u8) {
         S1Io::handles([handle(ag), handle(d), handle(s)]).ints([i64::from(j)]),
     );
 }
-pub unsafe extern "C" fn agg_gen_datum(
-    ag: *mut c_void,
-    j: c_int,
-    acc: *mut c_void,
-    isnull: *mut bool,
-) -> usize {
-    let out = s1_enter(
-        entries::agg_gen_datum_entry,
-        S1Io::handles([handle(ag), handle(acc)]).ints([i64::from(j)]),
-    );
+pub unsafe extern "C" fn agg_gen_datum(ag: *mut c_void, j: c_int, acc: *mut c_void, isnull: *mut bool) -> usize {
+    let out = s1_enter(entries::agg_gen_datum_entry, S1Io::handles([handle(ag), handle(acc)]).ints([i64::from(j)]));
     unsafe { *isnull = out[1] != 0 };
     out[0] as usize
 }
 pub fn agg_gen_finish(ag: *mut u8, g: *mut u8) {
-    let _ = s1_enter(
-        entries::agg_gen_finish_entry,
-        S1Io::handles([handle(ag), handle(g)]),
-    );
+    let _ = s1_enter(entries::agg_gen_finish_entry, S1Io::handles([handle(ag), handle(g)]));
 }
-pub fn agg_gen_state_stream(
-    ag: *mut u8,
-    j: c_int,
-    acc: *const u8,
-    out: *mut u8,
-    buf: *mut u8,
-    first: bool,
-) -> bool {
+pub fn agg_gen_state_stream(ag: *mut u8, j: c_int, acc: *const u8, out: *mut u8, buf: *mut u8, first: bool) -> bool {
     s1_enter(
         entries::agg_gen_state_stream_entry,
-        S1Io::handles([handle(ag), handle(acc), handle(out), handle(buf)])
-            .ints([i64::from(j), i64::from(first)]),
+        S1Io::handles([handle(ag), handle(acc), handle(out), handle(buf)]).ints([i64::from(j), i64::from(first)]),
     )[0] != 0
 }
 pub fn agg_gen_state_put(ag: *mut u8, j: c_int, acc: *const u8, buf: *mut u8) {
@@ -359,8 +280,7 @@ pub unsafe fn agg_gen_state_take(
     u64_p::<c_char>(
         s1_enter(
             entries::agg_gen_state_take_entry,
-            S1Io::handles([handle(ag), handle(dst), handle(src), handle(tail)])
-                .ints([i64::from(j)]),
+            S1Io::handles([handle(ag), handle(dst), handle(src), handle(tail)]).ints([i64::from(j)]),
         )[0],
     )
     .cast_const()
@@ -381,10 +301,7 @@ pub unsafe fn agg_gen_bytes(ag: *const u8) -> u64 {
     s1_enter(entries::agg_gen_bytes_entry, S1Io::handles([handle(ag)]))[0]
 }
 pub unsafe fn agg_gen_can_spill(ag: *const u8) -> bool {
-    s1_enter(
-        entries::agg_gen_can_spill_entry,
-        S1Io::handles([handle(ag)]),
-    )[0] != 0
+    s1_enter(entries::agg_gen_can_spill_entry, S1Io::handles([handle(ag)]))[0] != 0
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_gen_keep_result(
@@ -396,9 +313,7 @@ pub unsafe extern "C" fn agg_gen_keep_result(
 ) {
     let _ = s1_enter(
         entries::agg_gen_keep_result_entry,
-        S1Io::handles([handle(ag), handle(ga), handle(acc)])
-            .word(3, value as u64)
-            .ints([i64::from(isnull)]),
+        S1Io::handles([handle(ag), handle(ga), handle(acc)]).word(3, value as u64).ints([i64::from(isnull)]),
     );
 }
 #[unsafe(no_mangle)]
@@ -411,19 +326,10 @@ pub unsafe extern "C" fn agg_gen_sort_put_weighted(
 ) {
     let _ = s1_enter(
         entries::agg_gen_sort_put_weighted_entry,
-        S1Io::handles([handle(s), ptr::null(), handle(args), handle(nulls)])
-            .word(1, u64::from(sid))
-            .ints([count]),
+        S1Io::handles([handle(s), ptr::null(), handle(args), handle(nulls)]).word(1, u64::from(sid)).ints([count]),
     );
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_sort_each(
-    s: *mut c_void,
-    fn_ptr: *const c_void,
-    arg: *mut c_void,
-) {
-    let _ = s1_enter(
-        entries::agg_gen_sort_each_entry,
-        S1Io::handles([handle(s), handle(fn_ptr), handle(arg)]),
-    );
+pub unsafe extern "C" fn agg_gen_sort_each(s: *mut c_void, fn_ptr: *const c_void, arg: *mut c_void) {
+    let _ = s1_enter(entries::agg_gen_sort_each_entry, S1Io::handles([handle(s), handle(fn_ptr), handle(arg)]));
 }

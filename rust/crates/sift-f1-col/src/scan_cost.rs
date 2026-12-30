@@ -44,8 +44,7 @@ pub fn combine_scan_cost(
 ) -> (f64, f64) {
     let kept_units = kept * units;
     let repeat = loop_count.max(1.0);
-    let startup_core = COL_SCAN_FIXED
-        - (if nprobes > 0 { tid } else { 0.0 }) * (COL_SCAN_FIXED - COL_SCAN_FIXED_TID)
+    let startup_core = COL_SCAN_FIXED - (if nprobes > 0 { tid } else { 0.0 }) * (COL_SCAN_FIXED - COL_SCAN_FIXED_TID)
         + if nprobes > 0 {
             nprobes as f64 * COL_SCAN_PROBE + kept_units * COL_SCAN_WORD
         } else {
@@ -58,38 +57,22 @@ pub fn combine_scan_cost(
     } else {
         kept_units * COL_SCAN_UNIT
     };
-    let unit_io =
-        kept_units * COL_SCAN_UNIT_PAGES.min((index_pages / units).max(1.0)) * seq_page_cost;
-    let filter_rows = if nprobes > 0 {
-        idx_rows * (1.0 - tid)
-    } else {
-        kept * rel_tuples
-    };
+    let unit_io = kept_units * COL_SCAN_UNIT_PAGES.min((index_pages / units).max(1.0)) * seq_page_cost;
+    let filter_rows = if nprobes > 0 { idx_rows * (1.0 - tid) } else { kept * rel_tuples };
     let sa_term = if nprobes == 0 || extra > 0.0 {
-        (num_sa_scans / redundant - 1.0).max(0.0)
-            * COL_SCAN_KEY
-            * (kept_units / COL_SCAN_KEY_UNITS).min(1.0)
-            * scale
+        (num_sa_scans / redundant - 1.0).max(0.0) * COL_SCAN_KEY * (kept_units / COL_SCAN_KEY_UNITS).min(1.0) * scale
     } else {
         0.0
     };
     let fetch_term = if is_index_scan {
-        idx_rows
-            * (if repeat > 1.0 {
-                COL_SCAN_FETCH
-            } else {
-                COL_SCAN_FETCH_ROW
-            })
-            * scale
+        idx_rows * (if repeat > 1.0 { COL_SCAN_FETCH } else { COL_SCAN_FETCH_ROW }) * scale
     } else if repeat > 1.0 {
         COL_SCAN_IOS_PROBE * scale
     } else {
         0.0
     };
     let emit_per_row = if is_index_only {
-        COL_SCAN_EMIT_IOS
-            + COL_SCAN_EMIT_IOS_COL * nkeycolumns as f64
-            + COL_SCAN_EMIT_IOS_VAR * ios_var_cols as f64
+        COL_SCAN_EMIT_IOS + COL_SCAN_EMIT_IOS_COL * nkeycolumns as f64 + COL_SCAN_EMIT_IOS_VAR * ios_var_cols as f64
     } else {
         COL_SCAN_EMIT
     };

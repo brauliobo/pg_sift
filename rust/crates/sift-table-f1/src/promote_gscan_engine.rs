@@ -35,18 +35,9 @@ pub trait F1AuxHost {
     type Err;
 
     fn flag_and_load_sealed(&mut self, seg_idx: usize) -> Result<u32, Self::Err>;
-    fn read_sealed_page_recs(
-        &mut self,
-        seg_idx: usize,
-        page_idx: u32,
-    ) -> Result<Option<SealedPageRecs>, Self::Err>;
+    fn read_sealed_page_recs(&mut self, seg_idx: usize, page_idx: u32) -> Result<Option<SealedPageRecs>, Self::Err>;
     fn xid_aborted(&mut self, xid: u32) -> bool;
-    fn promote_begin_seg(
-        &mut self,
-        seg_idx: usize,
-        npages: u32,
-        unfrozen: bool,
-    ) -> Result<(), Self::Err>;
+    fn promote_begin_seg(&mut self, seg_idx: usize, npages: u32, unfrozen: bool) -> Result<(), Self::Err>;
     fn promote_emit_row(
         &mut self,
         seg_idx: usize,
@@ -86,9 +77,7 @@ pub fn run_promote_sealed<H: F1AuxHost>(
                 continue;
             };
             for &(_off, flags, xmin, _cmin) in &recs {
-                match fm.check_pass1(flags, xmin, oldest, vacuum, pressure, |x| {
-                    host.xid_aborted(x)
-                }) {
+                match fm.check_pass1(flags, xmin, oldest, vacuum, pressure, |x| host.xid_aborted(x)) {
                     PromoteCheckOutcome::Ok => {}
                     PromoteCheckOutcome::MarkUnfrozen => unf = true,
                     PromoteCheckOutcome::MustWait => {
@@ -133,10 +122,7 @@ pub fn run_promote_sealed<H: F1AuxHost>(
 /// Filters and sorts immutable segment indices by `sb_lo` for `sift_tbl_bulk_copy`.
 #[must_use]
 pub fn plan_bulk_copy_segments(segs: &[F1DirSegMeta]) -> Vec<usize> {
-    let mut imm: Vec<&F1DirSegMeta> = segs
-        .iter()
-        .filter(|s| s.kind == SIFT_SEG_IMMUTABLE)
-        .collect();
+    let mut imm: Vec<&F1DirSegMeta> = segs.iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE).collect();
     sift_host::sort::sort_by_key(&mut imm[..], |s| s.sb_lo);
     imm.into_iter().map(|s| s.index).collect()
 }
@@ -144,10 +130,7 @@ pub fn plan_bulk_copy_segments(segs: &[F1DirSegMeta]) -> Vec<usize> {
 /// Filters immutable segment indices for `tbl_verify_run`.
 #[must_use]
 pub fn plan_verify_segments(segs: &[F1DirSegMeta]) -> Vec<(usize, u64)> {
-    segs.iter()
-        .filter(|s| s.kind == SIFT_SEG_IMMUTABLE)
-        .map(|s| (s.index, s.gen_id))
-        .collect()
+    segs.iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE).map(|s| (s.index, s.gen_id)).collect()
 }
 
 // ============================================================================
@@ -228,11 +211,7 @@ impl F1GScanNav {
             while let Some(sb) = host.col_next(k)? {
                 ordinal = if sb == prev_sb { ordinal + 1 } else { 0 };
                 prev_sb = sb;
-                list.push(F1UnitRef {
-                    src: k,
-                    sb,
-                    ordinal,
-                });
+                list.push(F1UnitRef { src: k, sb, ordinal });
             }
         }
         self.units = Some(list);

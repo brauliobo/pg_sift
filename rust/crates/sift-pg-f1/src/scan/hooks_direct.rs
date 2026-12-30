@@ -72,12 +72,7 @@ pub unsafe fn cseg_unit_fill_try(
     len: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        seg_direct_status(
-            seg,
-            crate::seg::core_exports::sift_rs_cseg_unit_fill(seg, u, off, len, err),
-        )
-    }
+    unsafe { seg_direct_status(seg, crate::seg::core_exports::sift_rs_cseg_unit_fill(seg, u, off, len, err)) }
 }
 
 #[inline]
@@ -87,12 +82,7 @@ pub unsafe fn cseg_dict_try(
     out: &mut *mut SiftCDictC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        seg_direct_status(
-            seg,
-            crate::seg::dict_exports::sift_rs_cseg_dict(seg, col, out, err),
-        )
-    }
+    unsafe { seg_direct_status(seg, crate::seg::dict_exports::sift_rs_cseg_dict(seg, col, out, err)) }
 }
 
 #[inline]
@@ -106,9 +96,7 @@ pub unsafe fn cseg_dict_search_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::guard::run_ffi(err, || {
-                crate::seg::dict_search_exports::sift_rs_cseg_dict_search(seg, col, op, out)
-            }),
+            crate::guard::run_ffi(err, || crate::seg::dict_search_exports::sift_rs_cseg_dict_search(seg, col, op, out)),
         )
     }
 }

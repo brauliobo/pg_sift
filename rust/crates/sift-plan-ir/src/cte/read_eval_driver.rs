@@ -8,12 +8,11 @@ use crate::cte::read_eval::{
 };
 
 use crate::pg_ast::{
-    PG_JOIN_FULL, PG_NODE_COALESCE, PG_NODE_CONST, PG_NODE_FROM_EXPR, PG_NODE_FUNC_EXPR,
-    PG_NODE_JOIN_EXPR, PG_NODE_LIST, PG_NODE_OPER_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
-    PG_NODE_RELABEL, PG_NODE_SETOP, PG_NODE_TARGET_ENTRY, PG_NODE_VAR, PG_Q_HAS_AGGS,
-    PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_SELECT, PG_RTE_CTE,
-    PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr, PgVarInfo,
-    collect_child_queries, list_ptrs,
+    PG_JOIN_FULL, PG_NODE_COALESCE, PG_NODE_CONST, PG_NODE_FROM_EXPR, PG_NODE_FUNC_EXPR, PG_NODE_JOIN_EXPR,
+    PG_NODE_LIST, PG_NODE_OPER_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_RELABEL, PG_NODE_SETOP,
+    PG_NODE_TARGET_ENTRY, PG_NODE_VAR, PG_Q_HAS_AGGS, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
+    PG_Q_SELECT, PG_RTE_CTE, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
+    PgVarInfo, collect_child_queries, list_ptrs,
 };
 
 /// Extracted properties of one target entry for `tlist_raising_ok` / `postagg_mat_dep_ok`.
@@ -41,33 +40,17 @@ pub trait CteReadEvalHost: PgAstRead {
     fn has_any_sublink_in_expr(&mut self, expr: PgPtr) -> Result<bool, Self::Error>;
     fn query_conds_implicit(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn having_non_agg_conds(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn cond_on_folded_ok(
-        &mut self,
-        cond: PgPtr,
-        rti: u32,
-        folded: PgPtr,
-    ) -> Result<bool, Self::Error>;
+    fn cond_on_folded_ok(&mut self, cond: PgPtr, rti: u32, folded: PgPtr) -> Result<bool, Self::Error>;
     fn grouped_bounds_ok(&mut self, q: PgPtr) -> Result<bool, Self::Error>;
     fn fold_having_keeps_rows(&mut self, q: PgPtr) -> Result<(bool, bool), Self::Error>;
     fn expr_has_early_stop_sublink(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
     fn query_exprs_drop_rows(&mut self, q: PgPtr, body: PgPtr) -> Result<bool, Self::Error>;
-    fn sgc_expr_is_col(
-        &mut self,
-        q: PgPtr,
-        sgc: PgPtr,
-        rti: u32,
-        col: i16,
-    ) -> Result<bool, Self::Error>;
+    fn sgc_expr_is_col(&mut self, q: PgPtr, sgc: PgPtr, rti: u32, col: i16) -> Result<bool, Self::Error>;
     fn te_kept_and_expr(&self, te: PgPtr, all: bool, used: PgPtr) -> (bool, PgPtr);
     fn agg_arg_has_col(&mut self, expr: PgPtr, rti: u32, col: i16) -> Result<bool, Self::Error>;
 
     fn rtf_is_jsonb_srf(&mut self, rtf: PgPtr) -> Result<bool, Self::Error>;
-    fn rte_subquery_step(
-        &mut self,
-        q: PgPtr,
-        stack: PgPtr,
-        varno: u32,
-    ) -> Result<Option<(PgPtr, PgPtr)>, Self::Error>;
+    fn rte_subquery_step(&mut self, q: PgPtr, stack: PgPtr, varno: u32) -> Result<Option<(PgPtr, PgPtr)>, Self::Error>;
     fn list_free(&mut self, list: PgPtr);
     fn list_cons(&mut self, elem: PgPtr, list: PgPtr) -> Result<PgPtr, Self::Error>;
     fn te_by_resno(&self, tlist: PgPtr, attno: i16) -> PgPtr;
@@ -103,8 +86,7 @@ pub trait CteReadEvalHost: PgAstRead {
     ) -> Result<(bool, bool), Self::Error>;
     fn rte_other_raises(&mut self, chk: PgPtr, rte: PgPtr) -> Result<bool, Self::Error>;
     fn where_qual_raises(&mut self, chk: PgPtr, qual: PgPtr) -> Result<bool, Self::Error>;
-    fn pull_expr_varnos(&mut self, expr: PgPtr)
-    -> Result<(BTreeSet<u32>, bool, bool), Self::Error>;
+    fn pull_expr_varnos(&mut self, expr: PgPtr) -> Result<(BTreeSet<u32>, bool, bool), Self::Error>;
     fn sorts_or_having_raises(
         &mut self,
         chk: PgPtr,
@@ -143,19 +125,16 @@ pub fn run_cte_union_all<H: CteReadEvalHost>(host: &mut H, n: PgPtr) -> Result<b
 }
 
 /// Runs `sift_cte_from_has_full_join`.
-pub fn run_from_has_full_join<H: CteReadEvalHost>(
-    host: &mut H,
-    n: PgPtr,
-) -> Result<bool, H::Error> {
+pub fn run_from_has_full_join<H: CteReadEvalHost>(host: &mut H, n: PgPtr) -> Result<bool, H::Error> {
     if n.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
     let ji = host.join_info(n);
     match ji.kind {
-        PG_NODE_JOIN_EXPR => Ok(ji.jtype == PG_JOIN_FULL
-            || run_from_has_full_join(host, ji.a)?
-            || run_from_has_full_join(host, ji.b)?),
+        PG_NODE_JOIN_EXPR => {
+            Ok(ji.jtype == PG_JOIN_FULL || run_from_has_full_join(host, ji.a)? || run_from_has_full_join(host, ji.b)?)
+        }
         PG_NODE_FROM_EXPR => {
             for item in list_ptrs(host, ji.a) {
                 if run_from_has_full_join(host, item)? {
@@ -169,11 +148,7 @@ pub fn run_from_has_full_join<H: CteReadEvalHost>(
 }
 
 /// Runs `sift_cte_full_join_reads_both`.
-pub fn run_full_join_reads_both<H: CteReadEvalHost>(
-    host: &mut H,
-    n: PgPtr,
-    readers: PgPtr,
-) -> Result<bool, H::Error> {
+pub fn run_full_join_reads_both<H: CteReadEvalHost>(host: &mut H, n: PgPtr, readers: PgPtr) -> Result<bool, H::Error> {
     if n.is_none() {
         return Ok(false);
     }
@@ -189,14 +164,10 @@ pub fn run_full_join_reads_both<H: CteReadEvalHost>(
             Ok(false)
         }
         PG_NODE_JOIN_EXPR => {
-            if ji.jtype == PG_JOIN_FULL
-                && host.relids_overlap(ji.a, readers)?
-                && host.relids_overlap(ji.b, readers)?
-            {
+            if ji.jtype == PG_JOIN_FULL && host.relids_overlap(ji.a, readers)? && host.relids_overlap(ji.b, readers)? {
                 return Ok(true);
             }
-            Ok(run_full_join_reads_both(host, ji.a, readers)?
-                || run_full_join_reads_both(host, ji.b, readers)?)
+            Ok(run_full_join_reads_both(host, ji.a, readers)? || run_full_join_reads_both(host, ji.b, readers)?)
         }
         _ => Ok(false),
     }
@@ -223,11 +194,7 @@ fn collect_full_join_leaves<H: CteReadEvalHost>(
 }
 
 /// Runs `sift_cte_full_join_leaves`, returning a PG `Bitmapset *`.
-pub fn run_full_join_leaves<H: CteReadEvalHost>(
-    host: &mut H,
-    q: PgPtr,
-    j: PgPtr,
-) -> Result<PgPtr, H::Error> {
+pub fn run_full_join_leaves<H: CteReadEvalHost>(host: &mut H, q: PgPtr, j: PgPtr) -> Result<PgPtr, H::Error> {
     if j.is_none() {
         return Ok(PgPtr::default());
     }
@@ -266,12 +233,7 @@ fn merged_key_leaves<H: CteReadEvalHost>(
         return Ok(true);
     }
     if kind == PG_NODE_VAR {
-        let PgVarInfo {
-            varno,
-            varattno: attno,
-            levelsup,
-            ..
-        } = host.var_info(n);
+        let PgVarInfo { varno, varattno: attno, levelsup, .. } = host.var_info(n);
         if levelsup != 0 || attno <= 0 {
             return Ok(false);
         }
@@ -284,13 +246,7 @@ fn merged_key_leaves<H: CteReadEvalHost>(
         let rte = host.rte_info(rte_ptr);
         if rte.kind == PG_RTE_JOIN && rte.jtype == PG_JOIN_FULL {
             let aliasvars = host.rte_info(rte_ptr).aux;
-            return merged_key_leaves(
-                host,
-                q,
-                host.list_nth(aliasvars, (attno - 1) as usize),
-                leaves,
-                covered,
-            );
+            return merged_key_leaves(host, q, host.list_nth(aliasvars, (attno - 1) as usize), leaves, covered);
         }
     }
     Ok(false)
@@ -342,11 +298,7 @@ fn tree_writes_or_locks<H: CteReadEvalHost>(host: &mut H, q: PgPtr) -> Result<bo
     Ok(false)
 }
 
-fn tree_outer_selfref<H: CteReadEvalHost>(
-    host: &mut H,
-    q: PgPtr,
-    depth: u32,
-) -> Result<bool, H::Error> {
+fn tree_outer_selfref<H: CteReadEvalHost>(host: &mut H, q: PgPtr, depth: u32) -> Result<bool, H::Error> {
     if q.is_none() {
         return Ok(false);
     }
@@ -355,8 +307,7 @@ fn tree_outer_selfref<H: CteReadEvalHost>(
     let qi = host.query_info(q);
     for rte_ptr in list_ptrs(host, qi.rtable) {
         let rte = host.rte_info(rte_ptr);
-        if rte.kind == PG_RTE_CTE && (rte.flags & PG_RTE_SELF_REF) != 0 && rte.ctelevelsup >= next_d
-        {
+        if rte.kind == PG_RTE_CTE && (rte.flags & PG_RTE_SELF_REF) != 0 && rte.ctelevelsup >= next_d {
             return Ok(true);
         }
     }
@@ -386,31 +337,18 @@ pub fn run_cte_inlined<H: CteReadEvalHost>(host: &mut H, cte: PgPtr) -> Result<b
     Ok(!host.contain_volatile(q)?)
 }
 
-fn jointree_quals_and_single_rtr<H: CteReadEvalHost>(
-    host: &H,
-    jointree: PgPtr,
-) -> (bool, bool, bool) {
+fn jointree_quals_and_single_rtr<H: CteReadEvalHost>(host: &H, jointree: PgPtr) -> (bool, bool, bool) {
     if jointree.is_none() {
         return (false, false, false);
     }
     let jt = host.join_info(jointree);
-    (
-        true,
-        jt.quals.is_some(),
-        host.list_single(jt.a)
-            .is_some_and(|a0| host.node_kind(a0) == PG_NODE_RANGE_TBL_REF),
-    )
+    (true, jt.quals.is_some(), host.list_single(jt.a).is_some_and(|a0| host.node_kind(a0) == PG_NODE_RANGE_TBL_REF))
 }
 
-fn body_single_rel_info<H: CteReadEvalHost>(
-    host: &H,
-    body: PgPtr,
-) -> (u32, bool, bool, bool, bool) {
+fn body_single_rel_info<H: CteReadEvalHost>(host: &H, body: PgPtr) -> (u32, bool, bool, bool, bool) {
     let qi = host.query_info(body);
     let (has_jt, jt_quals, jt_single_rtr) = jointree_quals_and_single_rtr(host, qi.jointree);
-    let single_rel = host
-        .list_single(qi.rtable)
-        .is_some_and(|r0| host.rte_info(r0).kind == PG_RTE_RELATION);
+    let single_rel = host.list_single(qi.rtable).is_some_and(|r0| host.rte_info(r0).kind == PG_RTE_RELATION);
     (qi.flags, has_jt, jt_quals, jt_single_rtr, single_rel)
 }
 
@@ -455,11 +393,7 @@ pub fn run_record_lat_fence<H: CteReadEvalHost>(
         false
     };
     if lat_fence_needed(flags, where_has_any, has_jt, jt_single_rtr, single_rel) {
-        let target = if is_jsonb {
-            deferred_fence_rtes
-        } else {
-            fence_rtes
-        };
+        let target = if is_jsonb { deferred_fence_rtes } else { fence_rtes };
         append_fence_rtis(host, q, uncond_reach_rtis, target)?;
     }
     Ok(())
@@ -540,11 +474,7 @@ fn query_is_passthrough_wrapper<H: CteReadEvalHost>(host: &H, q: PgPtr) -> bool 
     is_passthrough_wrapper(qi.flags, has_jt, jt_quals, jt_single_rtr)
 }
 
-fn count_union_arms<H: CteReadEvalHost>(
-    host: &mut H,
-    uq: PgPtr,
-    n: PgPtr,
-) -> Result<i32, H::Error> {
+fn count_union_arms<H: CteReadEvalHost>(host: &mut H, uq: PgPtr, n: PgPtr) -> Result<i32, H::Error> {
     if n.is_none() {
         return Ok(0);
     }
@@ -554,11 +484,7 @@ fn count_union_arms<H: CteReadEvalHost>(
         let rtable = host.query_info(uq).rtable;
         let mut sub = if rti >= 1 && rti <= host.list_len(rtable) {
             let r = host.rte_info(host.list_nth(rtable, rti - 1));
-            if r.kind == PG_RTE_SUBQUERY {
-                r.subquery
-            } else {
-                PgPtr::default()
-            }
+            if r.kind == PG_RTE_SUBQUERY { r.subquery } else { PgPtr::default() }
         } else {
             PgPtr::default()
         };
@@ -567,17 +493,11 @@ fn count_union_arms<H: CteReadEvalHost>(
             && query_is_passthrough_wrapper(host, sub)
         {
             let sqi = host.query_info(sub);
-            let srti = host
-                .join_info(host.list_nth(host.join_info(sqi.jointree).a, 0))
-                .rti as usize;
+            let srti = host.join_info(host.list_nth(host.join_info(sqi.jointree).a, 0)).rti as usize;
             let srtable = sqi.rtable;
             sub = if srti >= 1 && srti <= host.list_len(srtable) {
                 let sr = host.rte_info(host.list_nth(srtable, srti - 1));
-                if sr.kind == PG_RTE_SUBQUERY {
-                    sr.subquery
-                } else {
-                    PgPtr::default()
-                }
+                if sr.kind == PG_RTE_SUBQUERY { sr.subquery } else { PgPtr::default() }
             } else {
                 PgPtr::default()
             };
@@ -605,9 +525,8 @@ pub fn run_note_exact_reader<H: CteReadEvalHost>(
 ) -> Result<(), H::Error> {
     let qi = host.query_info(q);
     let mut owner_q = PgPtr::default();
-    let in_union_init = (qi.flags & PG_Q_HAS_AGGS) != 0
-        && (qi.flags & PG_Q_HAS_GROUP_CLAUSE) != 0
-        && host.list_len(stack) >= 2;
+    let in_union_init =
+        (qi.flags & PG_Q_HAS_AGGS) != 0 && (qi.flags & PG_Q_HAS_GROUP_CLAUSE) != 0 && host.list_len(stack) >= 2;
     if in_union_init {
         for &uq in &host.list_items(stack)[1..] {
             let u_setops = host.query_info(uq).setops;
@@ -619,19 +538,10 @@ pub fn run_note_exact_reader<H: CteReadEvalHost>(
         }
     }
     let in_union = owner_q.is_some();
-    let upd = eval_exact_reader_update(
-        readers,
-        in_union,
-        union_owner.is_none(),
-        *union_owner == owner_q,
-    );
+    let upd = eval_exact_reader_update(readers, in_union, union_owner.is_none(), *union_owner == owner_q);
     if upd.set_owner {
         *union_owner = if in_union { owner_q } else { PgPtr::default() };
-        *union_arms = if in_union {
-            count_union_arms(host, owner_q, host.query_info(owner_q).setops)?
-        } else {
-            0
-        };
+        *union_arms = if in_union { count_union_arms(host, owner_q, host.query_info(owner_q).setops)? } else { 0 };
     }
     if upd.set_mixed {
         *mixed_readers = true;
@@ -640,11 +550,7 @@ pub fn run_note_exact_reader<H: CteReadEvalHost>(
 }
 
 /// Runs `sift_cte_drops_rows` on a `Query *` (or expression node).
-pub fn run_drops_rows<H: CteReadEvalHost>(
-    host: &mut H,
-    n: PgPtr,
-    body: PgPtr,
-) -> Result<bool, H::Error> {
+pub fn run_drops_rows<H: CteReadEvalHost>(host: &mut H, n: PgPtr, body: PgPtr) -> Result<bool, H::Error> {
     if n.is_none() || n == body {
         return Ok(false);
     }
@@ -657,42 +563,24 @@ pub fn run_drops_rows<H: CteReadEvalHost>(
     let (jt_quals, jt_len, jt_first_rtr) = if has_jt {
         let jt = host.join_info(qi.jointree);
         let len = host.list_len(jt.a);
-        (
-            jt.quals.is_some(),
-            len,
-            len > 0 && host.node_kind(host.list_nth(jt.a, 0)) == PG_NODE_RANGE_TBL_REF,
-        )
+        (jt.quals.is_some(), len, len > 0 && host.node_kind(host.list_nth(jt.a, 0)) == PG_NODE_RANGE_TBL_REF)
     } else {
         (false, 0, false)
     };
-    let gb_ok =
-        if (qi.flags & (crate::pg_ast::PG_Q_HAS_LIMIT | crate::pg_ast::PG_Q_HAS_OFFSET)) != 0 {
-            host.grouped_bounds_ok(n)?
-        } else {
-            true
-        };
+    let gb_ok = if (qi.flags & (crate::pg_ast::PG_Q_HAS_LIMIT | crate::pg_ast::PG_Q_HAS_OFFSET)) != 0 {
+        host.grouped_bounds_ok(n)?
+    } else {
+        true
+    };
     let (having_folded, having_non_agg) = host.fold_having_keeps_rows(n)?;
-    if !query_keeps_rows(
-        qi.flags,
-        gb_ok,
-        has_jt,
-        jt_quals,
-        jt_len,
-        jt_first_rtr,
-        having_folded,
-        having_non_agg,
-    ) {
+    if !query_keeps_rows(qi.flags, gb_ok, has_jt, jt_quals, jt_len, jt_first_rtr, having_folded, having_non_agg) {
         return Ok(true);
     }
     host.query_exprs_drop_rows(n, body)
 }
 
 /// Runs `float_arith_node_ok` over an expression/list tree.
-pub(crate) fn run_float_arith_node_ok<H: CteReadEvalHost>(
-    host: &mut H,
-    n: PgPtr,
-    q: PgPtr,
-) -> Result<bool, H::Error> {
+pub(crate) fn run_float_arith_node_ok<H: CteReadEvalHost>(host: &mut H, n: PgPtr, q: PgPtr) -> Result<bool, H::Error> {
     if n.is_none() {
         return Ok(true);
     }
@@ -731,27 +619,12 @@ pub fn run_float_agg_ok<H: CteReadEvalHost>(
     quiet_args: bool,
 ) -> Result<bool, H::Error> {
     let (aggfnoid, flags, args_list) = host.aggref_float_info(a)?;
-    if !float_agg_ok(
-        (flags & 1) != 0,
-        (flags & 2) != 0,
-        (flags & 4) != 0,
-        aggfnoid,
-        true,
-    ) {
+    if !float_agg_ok((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, aggfnoid, true) {
         return Ok(false);
     }
-    let args_ok = if quiet_args {
-        !host.expr_may_raise(q, args_list)?
-    } else {
-        run_float_arith_node_ok(host, args_list, q)?
-    };
-    Ok(float_agg_ok(
-        (flags & 1) != 0,
-        (flags & 2) != 0,
-        (flags & 4) != 0,
-        aggfnoid,
-        args_ok,
-    ))
+    let args_ok =
+        if quiet_args { !host.expr_may_raise(q, args_list)? } else { run_float_arith_node_ok(host, args_list, q)? };
+    Ok(float_agg_ok((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, aggfnoid, args_ok))
 }
 
 pub use crate::cte::read_eval_quiet::run_postagg_mat_dep_ok;

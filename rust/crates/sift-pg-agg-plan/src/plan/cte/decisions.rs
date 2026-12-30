@@ -1,13 +1,12 @@
 use core::ffi::c_char;
 use sift_planner::{
-    ArithBound, advice_trunc_unit, agg_members_again, arith_add_sub, arith_const_bound, arith_div,
-    arith_mul, cte_alt_agg_ok, cte_alt_order_ok, cte_lateral_beats, int_width_max_abs,
-    semi_rel_too_small, series_cost_exact, star_fit_int_keys, star_fit_int_ranges, truth_apply_op,
-    truth_passes_mask,
+    ArithBound, advice_trunc_unit, agg_members_again, arith_add_sub, arith_const_bound, arith_div, arith_mul,
+    cte_alt_agg_ok, cte_alt_order_ok, cte_lateral_beats, int_width_max_abs, semi_rel_too_small, series_cost_exact,
+    star_fit_int_keys, star_fit_int_ranges, truth_apply_op, truth_passes_mask,
 };
 use sift_scope_plan::{
-    BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder,
-    marker_join_reason, scope_shape_reason,
+    BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder, marker_join_reason,
+    scope_shape_reason,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -18,20 +17,12 @@ pub struct SiftRsArithBound {
 }
 impl From<SiftRsArithBound> for ArithBound {
     fn from(b: SiftRsArithBound) -> Self {
-        Self {
-            max_abs: b.max_abs,
-            min_nz: b.min_nz,
-            nonzero: b.nonzero,
-        }
+        Self { max_abs: b.max_abs, min_nz: b.min_nz, nonzero: b.nonzero }
     }
 }
 impl From<ArithBound> for SiftRsArithBound {
     fn from(b: ArithBound) -> Self {
-        Self {
-            max_abs: b.max_abs,
-            min_nz: b.min_nz,
-            nonzero: b.nonzero,
-        }
+        Self { max_abs: b.max_abs, min_nz: b.min_nz, nonzero: b.nonzero }
     }
 }
 pub unsafe fn sift_rs_f6_arith_const_bound(v: f64, out: *mut SiftRsArithBound) -> bool {
@@ -83,13 +74,7 @@ pub fn sift_rs_f6_advice_trunc_unit(stride_us: i64) -> *const c_char {
         _ => core::ptr::null(),
     }
 }
-pub unsafe fn sift_rs_f6_star_fit_int_keys(
-    src: *const i64,
-    n: u32,
-    tlo: i64,
-    thi: i64,
-    dst: *mut i64,
-) -> u32 {
+pub unsafe fn sift_rs_f6_star_fit_int_keys(src: *const i64, n: u32, tlo: i64, thi: i64, dst: *mut i64) -> u32 {
     unsafe {
         if src.is_null() || dst.is_null() || n == 0 {
             return 0;
@@ -100,13 +85,7 @@ pub unsafe fn sift_rs_f6_star_fit_int_keys(
         star_fit_int_keys(s, tlo, thi, d) as u32
     }
 }
-pub unsafe fn sift_rs_f6_star_fit_int_ranges(
-    los: *mut i64,
-    his: *mut i64,
-    n: u32,
-    tlo: i64,
-    thi: i64,
-) -> u32 {
+pub unsafe fn sift_rs_f6_star_fit_int_ranges(los: *mut i64, his: *mut i64, n: u32, tlo: i64, thi: i64) -> u32 {
     unsafe {
         if los.is_null() || his.is_null() || n == 0 {
             return 0;
@@ -245,24 +224,9 @@ pub fn sift_rs_f6_cte_alt_agg_ok(
     trial_has_family: bool,
     plain_has_family: bool,
 ) -> bool {
-    cte_alt_agg_ok(
-        trial_has_agg,
-        union_scans_safe,
-        union_collapsed,
-        left_partials,
-        trial_has_family,
-        plain_has_family,
-    )
+    cte_alt_agg_ok(trial_has_agg, union_scans_safe, union_collapsed, left_partials, trial_has_family, plain_has_family)
 }
-pub fn sift_rs_f6_cte_lateral_beats(
-    order_ok: bool,
-    ds: i32,
-    db: i32,
-    cs: f64,
-    extra: f64,
-    cb: f64,
-    fuzz: f64,
-) -> bool {
+pub fn sift_rs_f6_cte_lateral_beats(order_ok: bool, ds: i32, db: i32, cs: f64, extra: f64, cb: f64, fuzz: f64) -> bool {
     cte_lateral_beats(order_ok, ds, db, cs, extra, cb, fuzz)
 }
 pub fn sift_rs_f6_agg_members_again(
@@ -274,15 +238,7 @@ pub fn sift_rs_f6_agg_members_again(
     members_raise: bool,
     has_post_filter: bool,
 ) -> bool {
-    agg_members_again(
-        members,
-        reads_map_members,
-        ok,
-        int_casts,
-        exact_values,
-        members_raise,
-        has_post_filter,
-    )
+    agg_members_again(members, reads_map_members, ok, int_casts, exact_values, members_raise, has_post_filter)
 }
 pub fn sift_rs_f6_series_cost(pairs: f64, cpu_operator_cost: f64) -> f64 {
     series_cost_exact(pairs, cpu_operator_cost)

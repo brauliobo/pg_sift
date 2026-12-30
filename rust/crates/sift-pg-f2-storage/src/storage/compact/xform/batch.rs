@@ -1,19 +1,14 @@
-use crate::f2::consts::{
-    SEC_COMPACT_LINEAGE, SEC_JOIN_SOURCE_GENS, SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT,
-};
+use crate::f2::consts::{SEC_COMPACT_LINEAGE, SEC_JOIN_SOURCE_GENS, SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT};
 use crate::f2::storage::abi::base::{
-    CRelFileLocator, INVALID_BLOCK_NUMBER, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS,
-    pg_free, sift_f2d_part_section, sift_f2d_rel_locator,
+    CRelFileLocator, INVALID_BLOCK_NUMBER, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS, pg_free,
+    sift_f2d_part_section, sift_f2d_rel_locator,
 };
 use crate::f2::storage::abi::structs::{
-    CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftPart, CSiftTransformEvent,
-    CSiftTransformEventView,
+    CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftPart, CSiftTransformEvent, CSiftTransformEventView,
 };
 use crate::f2::storage::common::compact_visit;
 use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
-use crate::f2::storage::compact::runner::xform_log_api::{
-    open_part_try, read_sec_raw_try, with_scratch_mcxt,
-};
+use crate::f2::storage::compact::runner::xform_log_api::{open_part_try, read_sec_raw_try, with_scratch_mcxt};
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::compact::xform::ops::{
     CSiftCompactLineageView, c_src_to_rust, opt_off_ptr, pg_dup_slice, rust_src_to_c, to_c_clng_hdr,
@@ -24,12 +19,10 @@ use core::cell::RefCell;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::digest::{
-    CompactLineageGran, CompactLineageSrc, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
-    SIFT_CLNG_WHOLE_PARTS,
+    CompactLineageGran, CompactLineageSrc, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_WHOLE_PARTS,
 };
 use sift_f2_compact::lineage_codec::{
-    LineageBlobCheck, SourceGenMatch, lineage_gmap_is_concat, match_lineage_source_gens,
-    validate_lineage_blob,
+    LineageBlobCheck, SourceGenMatch, lineage_gmap_is_concat, match_lineage_source_gens, validate_lineage_blob,
 };
 use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_draft::build_legacy_lineage_fallback;
@@ -47,11 +40,7 @@ fn rel_loc_key(rel: *mut HostRel) -> [u32; 3] {
     unsafe { sift_f2d_rel_locator(rel, &mut loc) };
     [loc.spc_oid, loc.db_oid, loc.rel_number]
 }
-fn ev_cache_get_pg(
-    loc: [u32; 3],
-    gen_val: u64,
-    header_blk: u32,
-) -> Result<(*mut u8, u64), SiftError> {
+fn ev_cache_get_pg(loc: [u32; 3], gen_val: u64, header_blk: u32) -> Result<(*mut u8, u64), SiftError> {
     XFORM_EV_CACHE.with(|c| {
         let cache = c.borrow();
         let Some(bytes) = cache.get(loc, gen_val, header_blk) else {
@@ -69,24 +58,12 @@ fn parse_event(raw: *mut u8, len: u64) -> Result<CSiftTransformEventView, SiftEr
             let msg = match e {
                 EventParseErr::Truncated => "The transformation event section is truncated.",
                 EventParseErr::InvalidHeader => "The transformation event header is invalid.",
-                EventParseErr::InvalidV1DigestCount => {
-                    "The transformation event header has invalid v1 digest count."
-                }
-                EventParseErr::LengthMismatch => {
-                    "The transformation event byte length does not match."
-                }
-                EventParseErr::ChecksumMismatch => {
-                    "The transformation event checksum does not match."
-                }
-                EventParseErr::PayloadSizeMismatch => {
-                    "The transformation event payload size does not match counts."
-                }
-                EventParseErr::DictOutOfRange => {
-                    "The transformation event dictionary remap is out of range."
-                }
-                EventParseErr::ColDigestOutOfRange => {
-                    "The transformation event column digest slice is out of range."
-                }
+                EventParseErr::InvalidV1DigestCount => "The transformation event header has invalid v1 digest count.",
+                EventParseErr::LengthMismatch => "The transformation event byte length does not match.",
+                EventParseErr::ChecksumMismatch => "The transformation event checksum does not match.",
+                EventParseErr::PayloadSizeMismatch => "The transformation event payload size does not match counts.",
+                EventParseErr::DictOutOfRange => "The transformation event dictionary remap is out of range.",
+                EventParseErr::ColDigestOutOfRange => "The transformation event column digest slice is out of range.",
             };
             corrupt_err(msg)
         })?;
@@ -114,11 +91,7 @@ fn parse_event(raw: *mut u8, len: u64) -> Result<CSiftTransformEventView, SiftEr
         }
     }
 }
-fn parse_corr_into_view(
-    raw: *mut u8,
-    len: u64,
-    out: &mut CSiftTransformEventView,
-) -> Result<(), SiftError> {
+fn parse_corr_into_view(raw: *mut u8, len: u64, out: &mut CSiftTransformEventView) -> Result<(), SiftError> {
     unsafe {
         compact_visit(CompactVisit::ParseCorrBytes);
         let (slice, expect_nc) = (opt_slice(raw, len as usize), out.hdr.ncorrections);
@@ -126,25 +99,13 @@ fn parse_corr_into_view(
             let msg = match e {
                 CorrParseErr::Truncated => "The transformation corrections section is truncated.",
                 CorrParseErr::InvalidHeader => "The transformation corrections header is invalid.",
-                CorrParseErr::InvalidLength => {
-                    "The transformation corrections section length is invalid."
-                }
-                CorrParseErr::PayloadOutOfRange => {
-                    "The transformation correction payload is out of range."
-                }
+                CorrParseErr::InvalidLength => "The transformation corrections section length is invalid.",
+                CorrParseErr::PayloadOutOfRange => "The transformation correction payload is out of range.",
             };
             corrupt_err(msg)
         })?;
-        out.corrs = if lay.ncorrections > 0 {
-            raw.add(lay.corrs_off).cast()
-        } else {
-            ptr::null()
-        };
-        out.corr_payload = if lay.payload_bytes > 0 {
-            raw.add(lay.payload_off)
-        } else {
-            ptr::null()
-        };
+        out.corrs = if lay.ncorrections > 0 { raw.add(lay.corrs_off).cast() } else { ptr::null() };
+        out.corr_payload = if lay.payload_bytes > 0 { raw.add(lay.payload_off) } else { ptr::null() };
         out.corr_payload_bytes = lay.payload_bytes;
         out.corr_backing = raw.cast();
         Ok(())
@@ -163,9 +124,7 @@ fn read_event_section_kept(
         drop(_mcxt);
         let (raw, len) = res?;
         if raw.is_null() {
-            return Err(corrupt_err(format!(
-                "The transformation event part is missing {name}."
-            )));
+            return Err(corrupt_err(format!("The transformation event part is missing {name}.")));
         }
         Ok((raw.cast(), len))
     }
@@ -188,13 +147,7 @@ pub(crate) unsafe fn sift_rs_xform_read_event_full(
         }
         with_scratch_mcxt(c"sift transform event part".as_ptr(), |view_cx| {
             let part = open_part_try(rel, de.header_blk, de.event_gen)?;
-            let (raw, len) = read_event_section_kept(
-                rel,
-                part,
-                SEC_TRANSFORM_EVENT,
-                "SEC_TRANSFORM_EVENT",
-                view_cx,
-            )?;
+            let (raw, len) = read_event_section_kept(rel, part, SEC_TRANSFORM_EVENT, "SEC_TRANSFORM_EVENT", view_cx)?;
             let mut view = parse_event(raw, len)?;
             let raw_sl = opt_slice(raw, len as usize);
             XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, de.event_gen, de.header_blk, raw_sl));
@@ -313,22 +266,12 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                     return Err(corrupt_err("The compaction lineage section is truncated."));
                 }
                 LineageBlobCheck::InvalidLength => {
-                    return Err(corrupt_err(
-                        "The compaction lineage section has invalid length.",
-                    ));
+                    return Err(corrupt_err("The compaction lineage section has invalid length."));
                 }
                 LineageBlobCheck::DictOutOfRange => {
-                    return Err(corrupt_err(
-                        "The compaction lineage dictionary remap is out of range.",
-                    ));
+                    return Err(corrupt_err("The compaction lineage dictionary remap is out of range."));
                 }
-                LineageBlobCheck::Valid {
-                    hdr,
-                    sources_off,
-                    grans_off,
-                    dicts_off,
-                    codes_off,
-                } => {
+                LineageBlobCheck::Valid { hdr, sources_off, grans_off, dicts_off, codes_off } => {
                     let base = blob.cast::<u8>();
                     let mut view = CSiftCompactLineageView {
                         hdr: to_c_clng_hdr(hdr),
@@ -352,13 +295,10 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                                 let ptr: *const u64 = gptr.cast();
                                 opt_slice(ptr, view.hdr.nsources as usize)
                             };
-                            let r_srcs: Vec<CompactLineageSrc> =
-                                c_srcs.iter().map(c_src_to_rust).collect();
+                            let r_srcs: Vec<CompactLineageSrc> = c_srcs.iter().map(c_src_to_rust).collect();
                             match match_lineage_source_gens(&r_srcs, ggens, part_ng) {
                                 SourceGenMatch::None => {}
-                                SourceGenMatch::Concat => {
-                                    view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT
-                                }
+                                SourceGenMatch::Concat => view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT,
                                 SourceGenMatch::GranuleMap(gmap) => {
                                     let c_gmap: Vec<CSiftCompactLineageGran> = gmap
                                         .iter()
@@ -383,10 +323,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                         );
                         let r_srcs: Vec<CompactLineageSrc> = c_srcs
                             .iter()
-                            .map(|s| CompactLineageSrc {
-                                ngranules: s.ngranules,
-                                ..Default::default()
-                            })
+                            .map(|s| CompactLineageSrc { ngranules: s.ngranules, ..Default::default() })
                             .collect();
                         let r_grans: Vec<CompactLineageGran> = c_grans
                             .iter()
@@ -425,9 +362,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
             return Ok(());
         }
         if !glen.is_multiple_of(8) || glen / 8 > i32::MAX as u64 {
-            return Err(corrupt_err(
-                "The joined part has an invalid source generation section.",
-            ));
+            return Err(corrupt_err("The joined part has an invalid source generation section."));
         }
         let n = (glen / 8) as usize;
         let gens = {

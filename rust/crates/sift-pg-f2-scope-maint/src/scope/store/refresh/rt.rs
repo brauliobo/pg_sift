@@ -1,7 +1,5 @@
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
-use crate::f2::cube::abi::{
-    SiftScopeAbsorbedC, SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at,
-};
+use crate::f2::cube::abi::{SiftScopeAbsorbedC, SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_read;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pool::sift_scpool_attach_budget;
@@ -13,27 +11,22 @@ use crate::scope::store::absorb_rt::{
 use crate::scope::store::cfg::rt::{sift_f2b_hook_cfg_nscopes, sift_f2b_hook_cfg_supported};
 use crate::scope::store::cow::ext_rt::sift_f2b_hook_cow_obj_init;
 use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
-use crate::scope::store::impact_slice::{
-    InputSliceAccC, sift_rs_f2b_input_slice_accum, sift_rs_f2b_input_slice_take,
-};
+use crate::scope::store::impact_slice::{InputSliceAccC, sift_rs_f2b_input_slice_accum, sift_rs_f2b_input_slice_take};
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_maint_request_scope, sift_pg_manifest_read_range, sift_pg_pair_edits_count,
-    sift_pg_register_latest_snap, sift_pg_scope_object_open,
+    sift_pg_maint_request_scope, sift_pg_manifest_read_range, sift_pg_pair_edits_count, sift_pg_register_latest_snap,
+    sift_pg_scope_object_open,
 };
 #[cfg(feature = "testing")]
 use crate::scope::store::pg_leaf::sift_pg_debug1;
-use crate::scope::store::pg_leaf::{
-    create_temp_mcxt, enter_temp_mcxt, sift_host_current_mcxt, sift_pg_part_open_desc,
-};
+use crate::scope::store::pg_leaf::{create_temp_mcxt, enter_temp_mcxt, sift_host_current_mcxt, sift_pg_part_open_desc};
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_f2s_due};
 use crate::scope::store::refresh::parts::{sift_f2s_v3_plan_diff_free, sift_rs_f2b_v3_plan_diff};
 use crate::scope::store::scan_rt::sift_f2b_hook_capture_run;
 use crate::scope::store::spill_handoff::CSiftScopePoolBudget;
 use crate::scope::store::types::{
-    CGenMap, CManifestRead, CScopeCursor, CScopeInput, CScopeInputPart, CScopeObjectOutput,
-    sift_pg_bridge_coverage, sift_pg_buffile_close, sift_pg_buffile_read_exact,
-    sift_pg_buffile_write, sift_pg_fileset_create_parts, sift_pg_fileset_export_close,
-    sift_pg_fileset_open_parts_rd, sift_pg_gen_map_init, sift_pg_gen_map_put,
+    CGenMap, CManifestRead, CScopeCursor, CScopeInput, CScopeInputPart, CScopeObjectOutput, sift_pg_bridge_coverage,
+    sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_fileset_create_parts,
+    sift_pg_fileset_export_close, sift_pg_fileset_open_parts_rd, sift_pg_gen_map_init, sift_pg_gen_map_put,
     sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_mem_budget_maint, sift_pg_meta_map,
 };
 use crate::scope::store::{Phase, SIFT_PAGE_PAYLOAD};
@@ -93,13 +86,7 @@ pub(crate) unsafe fn sift_f2b_hook_budget_bind_spec(
         sift_pg_debug1(c"scope refresh budget bound".as_ptr());
     }
 }
-pub(crate) fn sift_f2b_hook_budget_log_slice(
-    _take: u32,
-    _total: u32,
-    _bytes: u64,
-    _cap: u64,
-    _is_build: bool,
-) {
+pub(crate) fn sift_f2b_hook_budget_log_slice(_take: u32, _total: u32, _bytes: u64, _cap: u64, _is_build: bool) {
     #[cfg(feature = "testing")]
     unsafe {
         sift_pg_debug1(c"scope quantum slice".as_ptr())
@@ -119,11 +106,7 @@ unsafe fn read_input_part(
             sift_pg_fileset_open_parts_rd(cur, inp.files.as_ptr() as *mut _, file)?;
         }
         let mut part: CScopeInputPart = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_buffile_read_exact(
-            *file,
-            (&raw mut part).cast(),
-            size_of::<CScopeInputPart>() as u64,
-        )?;
+        sift_pg_buffile_read_exact(*file, (&raw mut part).cast(), size_of::<CScopeInputPart>() as u64)?;
         Ok(part)
     }
 }
@@ -170,12 +153,8 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         }
         sift_pg_buffile_close(&mut inf, false)?;
         let mut bytes = 0u64;
-        let take = sift_rs_f2b_input_slice_take(
-            opt_slice(nbs.as_ptr(), sref.nparts as usize),
-            BLCKSZ as u64,
-            cap,
-            &mut bytes,
-        );
+        let take =
+            sift_rs_f2b_input_slice_take(opt_slice(nbs.as_ptr(), sref.nparts as usize), BLCKSZ as u64, cap, &mut bytes);
         if take >= sref.nparts {
             return Ok(());
         }
@@ -226,14 +205,9 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
                         let _ = sift_pg_buffile_close(&mut outf, true);
                         return rs;
                     }
-                    out.local
-                        .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
+                    out.local.fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
                 }
-                let rs = sift_pg_buffile_write(
-                    outf,
-                    (&raw const pt).cast(),
-                    size_of::<CScopeInputPart>() as u64,
-                );
+                let rs = sift_pg_buffile_write(outf, (&raw const pt).cast(), size_of::<CScopeInputPart>() as u64);
                 if rs.is_err() {
                     let _ = sift_pg_buffile_close(&mut inf, true);
                     let _ = sift_pg_buffile_close(&mut outf, true);
@@ -300,13 +274,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
                 }
                 let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut opened = false;
-                status = sift_pg_scope_object_open(
-                    rel,
-                    s,
-                    (&raw mut m).cast(),
-                    SIFT_SMETA_OPEN_LAZY_TOPK,
-                    &mut opened,
-                );
+                status = sift_pg_scope_object_open(rel, s, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK, &mut opened);
                 if status.is_err() {
                     break;
                 }
@@ -318,8 +286,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
                 sift_f2s_diff_parts(rel, (&raw const m), (&raw const mr).cast(), &mut d);
                 let mut pedits = 0u32;
                 if !snap.is_null() {
-                    status =
-                        sift_pg_pair_edits_count(rel, s, (&raw const m).cast(), snap, &mut pedits);
+                    status = sift_pg_pair_edits_count(rel, s, (&raw const m).cast(), snap, &mut pedits);
                 }
                 let close_st = sift_rs_f2a_scope_meta_close(&mut m);
                 if status.is_err() {
@@ -411,21 +378,12 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             d_ptr,
             &mut v3f,
         )?;
-        let nman = if v3f {
-            v3p.dirty_nman
-        } else {
-            (0..mr.n.max(0) as usize)
-                .map(|k| (*mr.entries.add(k)).nparts)
-                .sum()
-        };
+        let nman =
+            if v3f { v3p.dirty_nman } else { (0..mr.n.max(0) as usize).map(|k| (*mr.entries.add(k)).nparts).sum() };
         let nold = if v3f { v3p.nruns } else { old.hdr.nparts };
         let mut seen = vec![false; (nold as usize).max(1)];
-        let [mut named, mut live, mut covered] = [CGenMap {
-            gen_arr: ptr::null_mut(),
-            val_arr: ptr::null_mut(),
-            mask: 0,
-            _pad: 0,
-        }; 3];
+        let [mut named, mut live, mut covered] =
+            [CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 }; 3];
         let mut added_rows = vec![0u64; (nman as usize).max(1)];
         let mut bu_rows = 0u64;
         let av_on = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0;
@@ -439,29 +397,16 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         if !v3f {
             sift_pg_meta_map(old_ptr, &mut named)?;
         }
-        let np_map: *const CGenMap = if v3f {
-            &raw const v3p.named
-        } else {
-            &raw const named
-        };
+        let np_map: *const CGenMap = if v3f { &raw const v3p.named } else { &raw const named };
         sift_pg_gen_map_init(&mut live, nman.max(1))?;
         sift_pg_gen_map_init(&mut covered, nman.max(1))?;
-        d.retired =
-            crate::f2::scope::store::common::host_palloc((nold as usize).max(1) * 8, false)?.cast();
-        d.added = crate::f2::scope::store::common::host_palloc(
-            (nman as usize).max(1) * size_of::<CScopeNewPart>(),
-            false,
-        )?
-        .cast();
-        d.added_bytes =
-            crate::f2::scope::store::common::host_palloc((nman as usize).max(1) * 8, false)?.cast();
-        d.absorbing =
-            crate::f2::scope::store::common::host_palloc((nman as usize).max(1) * 8, false)?.cast();
-        if d.retired.is_null()
-            || d.added.is_null()
-            || d.added_bytes.is_null()
-            || d.absorbing.is_null()
-        {
+        d.retired = crate::f2::scope::store::common::host_palloc((nold as usize).max(1) * 8, false)?.cast();
+        d.added =
+            crate::f2::scope::store::common::host_palloc((nman as usize).max(1) * size_of::<CScopeNewPart>(), false)?
+                .cast();
+        d.added_bytes = crate::f2::scope::store::common::host_palloc((nman as usize).max(1) * 8, false)?.cast();
+        d.absorbing = crate::f2::scope::store::common::host_palloc((nman as usize).max(1) * 8, false)?.cast();
+        if d.retired.is_null() || d.added.is_null() || d.added_bytes.is_null() || d.absorbing.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         #[cfg(feature = "testing")]
@@ -490,13 +435,8 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                     continue;
                 }
                 let (mut ng, mut nr) = (0u32, 0u64);
-                let rs = sift_f2b_hook_part_shape_run(
-                    rel,
-                    core::ptr::from_ref(pd).cast(),
-                    pid as u32,
-                    &mut ng,
-                    &mut nr,
-                );
+                let rs =
+                    sift_f2b_hook_part_shape_run(rel, core::ptr::from_ref(pd).cast(), pid as u32, &mut ng, &mut nr);
                 if rs.is_err() {
                     sift_pg_base::guard::free_opt(parts);
                     return rs;
@@ -533,10 +473,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                         0
                     };
                     d.absorbable_rows += ab_r;
-                    if ab_r > 0
-                        && (d.nabsorbing == 0
-                            || *d.absorbing.add((d.nabsorbing - 1) as usize) != pid)
-                    {
+                    if ab_r > 0 && (d.nabsorbing == 0 || *d.absorbing.add((d.nabsorbing - 1) as usize) != pid) {
                         *d.absorbing.add(d.nabsorbing as usize) = pid;
                         d.nabsorbing += 1;
                     }
@@ -554,10 +491,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                 pe.part_gen
             };
             let mut at = 0u32;
-            if gen_id != 0
-                && !seen[e as usize]
-                && !sift_pg_gen_map_find((&raw const live).cast(), gen_id, &mut at)
-            {
+            if gen_id != 0 && !seen[e as usize] && !sift_pg_gen_map_find((&raw const live).cast(), gen_id, &mut at) {
                 *d.retired.add(d.nretired as usize) = gen_id;
                 d.nretired += 1;
             }

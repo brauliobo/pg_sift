@@ -2,8 +2,8 @@ use crate::f2::storage::codec::core::export_vec_buf;
 use core::ffi::c_char;
 use core::ptr;
 use sift_f2_cube::map_meas::{
-    SiftScopeBaseBins, SiftScopeMapMeasure, SiftScopeMapMeasures, base_bins_of, decode_base_bins,
-    decode_map_meas, encode_base_bins, encode_map_meas,
+    SiftScopeBaseBins, SiftScopeMapMeasure, SiftScopeMapMeasures, base_bins_of, decode_base_bins, decode_map_meas,
+    encode_base_bins, encode_map_meas,
 };
 use sift_f2_cube::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS, SiftMeasMask};
 const MEAS_CAP: usize = SIFT_SCOPE_MEAS_CAP as usize;
@@ -87,18 +87,13 @@ pub struct CListMeasures {
     pub entry: [CListMeasure; LIST_MAX],
 }
 fn c_str_bytes(arr: &[c_char]) -> &[u8] {
-    let raw: &[u8] =
-        unsafe { sift_pg_base::guard::opt_slice(arr.as_ptr().cast::<u8>(), arr.len()) };
+    let raw: &[u8] = unsafe { sift_pg_base::guard::opt_slice(arr.as_ptr().cast::<u8>(), arr.len()) };
     let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
     &raw[..len]
 }
 fn maps_from_c(c: &CMapMeasures) -> SiftScopeMapMeasures {
     let n = usize::from(c.n).min(MEAS_CAP);
-    let mut out = SiftScopeMapMeasures {
-        built_n: c.built_n,
-        entries: Vec::with_capacity(n),
-        slot_cut: c.slot_cut,
-    };
+    let mut out = SiftScopeMapMeasures { built_n: c.built_n, entries: Vec::with_capacity(n), slot_cut: c.slot_cut };
     for e in &c.entry[..n] {
         let key = String::from_utf8_lossy(c_str_bytes(&e.key)).into_owned();
         out.entries.push(SiftScopeMapMeasure {
@@ -129,11 +124,7 @@ pub(crate) unsafe fn sift_rs_scope_map_meas_write(
         export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
 }
-pub(crate) unsafe fn sift_rs_scope_map_meas_read(
-    maps: *mut CMapMeasures,
-    bytes: *const u8,
-    len: u64,
-) -> bool {
+pub(crate) unsafe fn sift_rs_scope_map_meas_read(maps: *mut CMapMeasures, bytes: *const u8, len: u64) -> bool {
     unsafe {
         if maps.is_null() || bytes.is_null() {
             return false;
@@ -176,24 +167,11 @@ pub unsafe fn sift_scope_base_bins_of(
         if out.is_null() {
             return;
         }
-        let rust_maps = if maps.is_null() {
-            None
-        } else {
-            Some(maps_from_c(&*maps))
-        };
-        let cuts_opt: Option<&[[f64; 2]]> = if bin_cut.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(bin_cut, MEAS_CAP))
-        };
+        let rust_maps = if maps.is_null() { None } else { Some(maps_from_c(&*maps)) };
+        let cuts_opt: Option<&[[f64; 2]]> =
+            if bin_cut.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(bin_cut, MEAS_CAP)) };
         let res = base_bins_of(SiftMeasMask::from(bin_meas), cuts_opt, rust_maps.as_ref());
-        ptr::write(
-            out,
-            CBaseBins {
-                bin_meas: CMeasMask::from(res.bin_meas),
-                bin_cut: res.bin_cut,
-            },
-        );
+        ptr::write(out, CBaseBins { bin_meas: CMeasMask::from(res.bin_meas), bin_cut: res.bin_cut });
     }
 }
 pub(crate) unsafe fn sift_rs_scope_base_bins_write(
@@ -208,10 +186,7 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_write(
             return;
         }
         let b = &*bins;
-        let rust_bins = SiftScopeBaseBins {
-            bin_meas: SiftMeasMask::from(b.bin_meas),
-            bin_cut: b.bin_cut,
-        };
+        let rust_bins = SiftScopeBaseBins { bin_meas: SiftMeasMask::from(b.bin_meas), bin_cut: b.bin_cut };
         let wire = encode_base_bins(&rust_bins);
         export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
@@ -225,13 +200,8 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_read(
     if bins.is_null() || maps.is_null() || bytes.is_null() {
         return false;
     }
-    let (dst_bins, dst_maps, raw) = unsafe {
-        (
-            &mut *bins,
-            &mut *maps,
-            sift_pg_base::guard::opt_slice(bytes, len as usize),
-        )
-    };
+    let (dst_bins, dst_maps, raw) =
+        unsafe { (&mut *bins, &mut *maps, sift_pg_base::guard::opt_slice(bytes, len as usize)) };
     let mut rust_maps = maps_from_c(dst_maps);
     let Ok(decoded) = decode_base_bins(raw, Some(&mut rust_maps)) else {
         dst_bins.bin_meas = CMeasMask::default();
@@ -297,14 +267,8 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
     if lists.is_null() || maps.is_null() || base_bins.is_null() || bytes.is_null() {
         return false;
     }
-    let (dst_lists, dst_maps, bb, raw) = unsafe {
-        (
-            &mut *lists,
-            &mut *maps,
-            &*base_bins,
-            sift_pg_base::guard::opt_slice(bytes, len as usize),
-        )
-    };
+    let (dst_lists, dst_maps, bb, raw) =
+        unsafe { (&mut *lists, &mut *maps, &*base_bins, sift_pg_base::guard::opt_slice(bytes, len as usize)) };
     dst_lists.n = 0;
     if raw.len() < 4 {
         return false;
@@ -327,8 +291,7 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
         let flags = raw[off + 8];
         let nenums = raw[off + 9];
         let wpad = u16::from_le_bytes([raw[off + 10], raw[off + 11]]);
-        let enum_complete_mask =
-            u32::from_le_bytes([raw[off + 12], raw[off + 13], raw[off + 14], raw[off + 15]]);
+        let enum_complete_mask = u32::from_le_bytes([raw[off + 12], raw[off + 13], raw[off + 14], raw[off + 15]]);
         let cut0 = f64::from_bits(crate::guard::read_le_u64(raw, off + 16));
         let cut1 = f64::from_bits(crate::guard::read_le_u64(raw, off + 24));
         off += 32;
@@ -342,8 +305,7 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
             || (i > 0 && avg_slot != expect_slot)
             || wpad != 0
             || (flags & !LIST_MEAS_BINS) != 0
-            || ((flags & LIST_MEAS_BINS) != 0
-                && (!cut0.is_finite() || !cut1.is_finite() || cut0 >= cut1))
+            || ((flags & LIST_MEAS_BINS) != 0 && (!cut0.is_finite() || !cut1.is_finite() || cut0 >= cut1))
         {
             return false;
         }

@@ -7,32 +7,25 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::preagg::derived::check::{
-    sift_derived_granules_agree, sift_derived_packed_dv_src_gens,
-    sift_derived_plan_dv_check_extent, sift_derived_source_extent, sift_derived_totals_agree,
+    sift_derived_granules_agree, sift_derived_packed_dv_src_gens, sift_derived_plan_dv_check_extent,
+    sift_derived_source_extent, sift_derived_totals_agree,
 };
-use crate::f2::preagg::derived::maintenance::{
-    sift_host_derived_check_proj_begin, sift_host_derived_check_scope_part,
-};
+use crate::f2::preagg::derived::maintenance::{sift_host_derived_check_proj_begin, sift_host_derived_check_scope_part};
 use crate::f2::preagg::derived::status::sift_derived_payload_reps;
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_ledger_read;
-use crate::f2::preagg::derived_ledger_api::{
-    record_granule_span, record_slice_offset, sift_derived_record,
-};
+use crate::f2::preagg::derived_ledger_api::{record_granule_span, record_slice_offset, sift_derived_record};
 use crate::f2::preagg::derived_run::{
     sift_host_derived_check_base_manifest_ver, sift_host_derived_check_close_base,
     sift_host_derived_check_collect_base_parts, sift_host_derived_check_open_base_dir,
-    sift_host_derived_check_packed_dv, sift_host_derived_check_part_blocks,
-    sift_host_derived_check_part_open, sift_host_derived_check_preagg_part,
-    sift_host_derived_check_proj_part, sift_host_derived_check_read_meta,
-    sift_host_derived_check_route_sec, sift_host_derived_check_scope_cow_part,
-    sift_host_derived_dir_offset,
+    sift_host_derived_check_packed_dv, sift_host_derived_check_part_blocks, sift_host_derived_check_part_open,
+    sift_host_derived_check_preagg_part, sift_host_derived_check_proj_part, sift_host_derived_check_read_meta,
+    sift_host_derived_check_route_sec, sift_host_derived_check_scope_cow_part, sift_host_derived_dir_offset,
 };
 use crate::f2::preagg::lookup::route::sift_lookup_route_validate;
 use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_bind_base;
 use crate::f2::preagg::pdl::derived_run::{
-    sift_host_derived_check_interrupts, sift_host_derived_check_kind,
-    sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
-    sift_host_derived_seg_corrupt,
+    sift_host_derived_check_interrupts, sift_host_derived_check_kind, sift_host_derived_check_run_steps,
+    sift_host_derived_corrupt, sift_host_derived_corrupt_fmt, sift_host_derived_seg_corrupt,
 };
 use crate::host::{host_alloc_bytes, sift_horizon_read_unguard};
 use crate::shared::SiftPartDesc;
@@ -85,26 +78,15 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         let mut guarded = false;
         let mut meta_buf = [0u8; 512];
         let mut totals = CCheckMetaTotals::default();
-        sift_host_derived_check_read_meta(
-            index,
-            &mut guarded,
-            meta_buf.as_mut_ptr().cast(),
-            &mut totals,
-        );
+        sift_host_derived_check_read_meta(index, &mut guarded, meta_buf.as_mut_ptr().cast(), &mut totals);
         let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, false);
-        let check_dv =
-            kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+        let check_dv = kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let mut dv_base_buf = [0u8; 64];
         let mut dv_info = CCheckBaseInfo::default();
         let (mut dv_base_matches, mut base_guarded) = (false, false);
         if check_dv {
-            sift_host_derived_check_bind_base(
-                ctx.heap,
-                index,
-                dv_base_buf.as_mut_ptr().cast(),
-                &mut dv_info,
-            );
+            sift_host_derived_check_bind_base(ctx.heap, index, dv_base_buf.as_mut_ptr().cast(), &mut dv_info);
             dv_base_matches = sift_f2_derived::check::dv_base_identity_matches(
                 dv_info.has_rel,
                 dv_info.relnumber,
@@ -122,12 +104,8 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         let mut bp_found: *mut bool = ptr::null_mut();
         let mut bp_descs: *mut SiftPartDesc = ptr::null_mut();
         let mut bp_pids: *mut u32 = ptr::null_mut();
-        let part_cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx(),
-            c"sift check derived part".as_ptr(),
-        );
-        let reps = host_alloc_bytes((ledger.n.max(1) as usize) * size_of::<c_int>(), false)
-            .cast::<c_int>();
+        let part_cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift check derived part".as_ptr());
+        let reps = host_alloc_bytes((ledger.n.max(1) as usize) * size_of::<c_int>(), false).cast::<c_int>();
         let nreps = sift_derived_payload_reps(ledger.records, ledger.n, true, reps);
         let reps_s = sift_pg_base::guard::opt_slice(reps, (nreps) as usize);
         for k in 0..nreps {
@@ -137,13 +115,8 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             let saved = sift_pg_base::pg::mcxt_current();
             let _mcxt_saved = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
             let (mut part_ng, mut part_nrows, mut has_dv_sec) = (0u32, 0u64, false);
-            let part = sift_host_derived_check_part_open(
-                index,
-                &r.part,
-                &mut part_ng,
-                &mut part_nrows,
-                &mut has_dv_sec,
-            );
+            let part =
+                sift_host_derived_check_part_open(index, &r.part, &mut part_ng, &mut part_nrows, &mut has_dv_sec);
             if (r.part.flags & (SIFT_PART_FLAG_SCOPE as u16)) != 0 {
                 sift_host_derived_check_scope_part(ctx.heap, index, part);
             } else if is_lookup_route_gen(r.link.src_gen) {
@@ -161,11 +134,8 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                 sift_host_derived_check_preagg_part(index, part);
                 let is_batch_dv = (r.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
                 if check_dv
-                    && (sift_f2_derived::check::is_packed_dv_root(
-                        r.link.derived_gen,
-                        r.granule,
-                        r.link.flags,
-                    ) || is_batch_dv)
+                    && (sift_f2_derived::check::is_packed_dv_root(r.link.derived_gen, r.granule, r.link.flags)
+                        || is_batch_dv)
                 {
                     let (mut rest, mut rest_rows, mut full_ng) = (0u32, 0u64, 0u32);
                     let mut covered = 0u64;
@@ -180,11 +150,8 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                         );
                     } else if has_dv_sec && dv_base_matches {
                         let first = sift_derived_record(&ledger, r.link.src_gen);
-                        let start_idx = if !first.is_null() {
-                            first.offset_from(ledger.records) as i32
-                        } else {
-                            ledger.n
-                        };
+                        let start_idx =
+                            if !first.is_null() { first.offset_from(ledger.records) as i32 } else { ledger.n };
                         sift_derived_source_extent(
                             ledger.records,
                             ledger.n,
@@ -215,18 +182,14 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                             sift_host_derived_seg_corrupt(
                                 index,
                                 r.part.part_gen,
-                                c"The packed pre-aggregate deletion vector has no base index."
-                                    .as_ptr(),
+                                c"The packed pre-aggregate deletion vector has no base index.".as_ptr(),
                             );
                         }
                         if dv_base_matches {
                             if !bp_loaded {
                                 let _mcxt_old_cx = sift_pg_base::pg::PgMcxtGuard::switch(saved);
-                                bp_gens = host_alloc_bytes(
-                                    (ledger.n.max(1) as usize) * size_of::<u64>(),
-                                    false,
-                                )
-                                .cast::<u64>();
+                                bp_gens = host_alloc_bytes((ledger.n.max(1) as usize) * size_of::<u64>(), false)
+                                    .cast::<u64>();
                                 bp_ngens = sift_derived_packed_dv_src_gens(
                                     opt_slice(ledger.records, ledger.n.max(0) as usize),
                                     ledger.n,
@@ -260,9 +223,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                             }
                             match match_idx {
                                 None => {
-                                    let bver = sift_host_derived_check_base_manifest_ver(
-                                        dv_info.rel.cast(),
-                                    );
+                                    let bver = sift_host_derived_check_base_manifest_ver(dv_info.rel.cast());
                                     if sift_f2_derived::check::missing_base_part_is_corrupt(
                                         bver,
                                         ledger.header.synced_base_manifest_version,
@@ -270,8 +231,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                         sift_host_derived_seg_corrupt(
                                             index,
                                             r.link.src_gen,
-                                            c"The packed pre-aggregate names a base part that is gone."
-                                                .as_ptr(),
+                                            c"The packed pre-aggregate names a base part that is gone.".as_ptr(),
                                         );
                                     }
                                 }
@@ -284,12 +244,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                         &mut bng,
                                         &mut bdir,
                                     );
-                                    if !sift_derived_granules_agree(
-                                        bng,
-                                        base_ng,
-                                        r.link.src_gen,
-                                        &ledger,
-                                    ) {
+                                    if !sift_derived_granules_agree(bng, base_ng, r.link.src_gen, &ledger) {
                                         sift_host_derived_seg_corrupt(
                                             index,
                                             r.link.src_gen,
@@ -325,23 +280,11 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         sift_host_free(reps);
         MemoryContextDelete(part_cx.cast());
         if check_dv {
-            sift_host_derived_check_close_base(
-                ctx.heap,
-                dv_base_buf.as_mut_ptr().cast(),
-                base_guarded,
-            );
+            sift_host_derived_check_close_base(ctx.heap, dv_base_buf.as_mut_ptr().cast(), base_guarded);
         }
         let scope_base_rows = (totals.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
-        if !sift_derived_totals_agree(
-            &ledger,
-            totals.total_rows,
-            totals.total_bytes,
-            scope_base_rows,
-        ) {
-            sift_host_derived_corrupt(
-                index,
-                c"The derived link ledger totals do not agree with its parts.".as_ptr(),
-            );
+        if !sift_derived_totals_agree(&ledger, totals.total_rows, totals.total_bytes, scope_base_rows) {
+            sift_host_derived_corrupt(index, c"The derived link ledger totals do not agree with its parts.".as_ptr());
         }
         sift_horizon_read_unguard(index, guarded);
     }

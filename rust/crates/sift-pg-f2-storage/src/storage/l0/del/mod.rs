@@ -22,10 +22,10 @@ pub use crate::storage::l0::del::pend::*;
 pub use crate::storage::l0::del::pend_xlog::*;
 pub use crate::storage::l0::del::pg::{
     del_manifest_find_entry, sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
-    sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try,
-    sift_r3_del_maint_request_fold_try, sift_r3_del_manifest_find_entry_try,
-    sift_r3_del_manifest_find_key_try, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
-    sift_r3_del_pd_read_page_try, sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
+    sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
+    sift_r3_del_manifest_find_entry_try, sift_r3_del_manifest_find_key_try, sift_r3_del_part_tail_read_try,
+    sift_r3_del_pd_append_try, sift_r3_del_pd_read_page_try, sift_r3_del_rel_index_invalid,
+    sift_r3_del_xid_in_progress,
 };
 pub use crate::storage::l0::del::route_slab::*;
 use core::ffi::c_int;
@@ -34,8 +34,7 @@ use sift_pg_base::pg::frame::pg_result_out;
 pub const SIFT_PEND_DEL_PLAIN: u16 = 1 << 4;
 pub use crate::f2::consts::SIFT_PEND_DEL_WAIT_INDEX;
 pub use crate::f2::storage::abi::consts::{SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING};
-pub const SIFT_PEND_DEL_WAIT_MASK: u16 =
-    SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB;
+pub const SIFT_PEND_DEL_WAIT_MASK: u16 = SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB;
 pub use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
 pub const SIFT_PEND_DEL_PAGES_SHIFT: u32 = 8;
 pub const SIFT_PEND_DEL_PAGES_MASK: u16 = 0xFF00;
@@ -49,9 +48,7 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_DEL_SLAB_BUSY, SIFT_L0_SLAB_FLUSH_ROWS, SIFT_SLAB_ABSENT, SIFT_SLAB_DUE, SIFT_SLAB_WAITING,
 };
 pub const SIFT_L0_GRACE_PAGES: u32 = 8;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_L0_SLAB_HEAPREF, SIFT_PD_CHAIN_ALL, SIFT_PD_CHAIN_UNSETTLED,
-};
+pub use crate::f2::storage::abi::consts::{SIFT_L0_SLAB_HEAPREF, SIFT_PD_CHAIN_ALL, SIFT_PD_CHAIN_UNSETTLED};
 pub const PD_MAX_RECS: c_int = (u16::MAX as i32) - 1;
 /// C-ABI mirror of `SiftPendDelPageData` header (32 bytes before `recs[]`).
 #[repr(C)]
@@ -145,11 +142,7 @@ pub unsafe fn sift_r3_del_part_lock_held(rel: *mut HostRel, part_id: u64) -> boo
         )
     }
 }
-pub unsafe extern "C" fn sift_pd_apply(
-    page: *mut u8,
-    rec: *const CXlPdAppend,
-    enc: *const CPendDelRec,
-) {
+pub unsafe extern "C" fn sift_pd_apply(page: *mut u8, rec: *const CXlPdAppend, enc: *const CPendDelRec) {
     unsafe {
         pg_global::result(|| crate::storage::l0::del::pend_xlog::sift_r3_pd_apply(page, rec, enc));
     }
@@ -183,11 +176,7 @@ pub unsafe fn sift_pend_del_chain_ready_at(
         })
     }
 }
-pub unsafe fn sift_pend_del_worker_ready(
-    rel: *mut HostRel,
-    e: *const CPartitionEntryBuf,
-    urgent: bool,
-) -> bool {
+pub unsafe fn sift_pend_del_worker_ready(rel: *mut HostRel, e: *const CPartitionEntryBuf, urgent: bool) -> bool {
     unsafe {
         sift_pend_del_chain_ready_at(
             rel,
@@ -202,11 +191,7 @@ pub unsafe fn sift_pend_del_worker_ready(
         )
     }
 }
-pub(crate) unsafe fn sift_l0_slab_due(
-    rel: *mut HostRel,
-    entry: *const CPartitionEntryBuf,
-    horizon: u64,
-) -> CSlabDue {
+pub(crate) unsafe fn sift_l0_slab_due(rel: *mut HostRel, entry: *const CPartitionEntryBuf, horizon: u64) -> CSlabDue {
     unsafe {
         pg_result_out(rel, FromZeros::new_zeroed(), |d| {
             crate::storage::l0::del::route_slab::sift_r3_l0_slab_due(rel, entry, horizon, d)
@@ -242,12 +227,7 @@ pub unsafe extern "C" fn sift_pend_del_read_live(
         })
     }
 }
-pub unsafe fn sift_pend_del_stamp(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    scope: c_int,
-) -> CChainStamp {
+pub unsafe fn sift_pend_del_stamp(rel: *mut HostRel, part_id: u64, head: u32, scope: c_int) -> CChainStamp {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, FromZeros::new_zeroed(), |st| {
             crate::storage::l0::del::pend::sift_r3_pend_del_stamp(rel, part_id, head, scope, st)

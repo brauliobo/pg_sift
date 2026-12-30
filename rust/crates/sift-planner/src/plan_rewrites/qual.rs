@@ -2,8 +2,8 @@
 //! for `src/agg/plan/qual.c`.
 
 use super::{
-    BR_CATALOG, BR_NODE_META, BR_READ_NODE, BR_WALK_COLLECT, NT_CONST, NT_NULLTEST, NT_OP,
-    NT_RELABEL, NT_VAR, PlanHost, PlanHostOps,
+    BR_CATALOG, BR_NODE_META, BR_READ_NODE, BR_WALK_COLLECT, NT_CONST, NT_NULLTEST, NT_OP, NT_RELABEL, NT_VAR,
+    PlanHost, PlanHostOps,
 };
 use sift_abi::pg::{BOOLOID, JSONBOID, NUMERICOID};
 
@@ -77,19 +77,10 @@ pub fn decide_compare_strategy(i: CompareStrategyIn) -> i32 {
         return 0;
     }
     match strat {
-        BTLESS_STRAT | BTLESS_EQUAL_STRAT | BTGREATER_EQUAL_STRAT | BTGREATER_STRAT if !text => {
-            strat
-        }
+        BTLESS_STRAT | BTLESS_EQUAL_STRAT | BTGREATER_EQUAL_STRAT | BTGREATER_STRAT if !text => strat,
         BTEQUAL_STRAT => strat,
-        COL_STRAT_NE
-            if i.col_class != u64::from(SAGG_C_F64)
-                && (i.op_typid == i.col_typid || i.int_pair) =>
-        {
-            strat
-        }
-        COL_STRAT_LIKE | COL_STRAT_NOT_LIKE if index && text && i.is_const_op && i.like_exact => {
-            strat
-        }
+        COL_STRAT_NE if i.col_class != u64::from(SAGG_C_F64) && (i.op_typid == i.col_typid || i.int_pair) => strat,
+        COL_STRAT_LIKE | COL_STRAT_NOT_LIKE if index && text && i.is_const_op && i.like_exact => strat,
         _ => 0,
     }
 }
@@ -106,25 +97,14 @@ pub struct QualStageState {
 
 impl Default for QualStageState {
     fn default() -> Self {
-        Self {
-            prev_max_stage: -1,
-            prev_max_raising: -1,
-            vqual_ordered: false,
-            vqual_prune_n: 0,
-        }
+        Self { prev_max_stage: -1, prev_max_raising: -1, vqual_ordered: false, vqual_prune_n: 0 }
     }
 }
 
 impl QualStageState {
     /// Updates stage bounds after one clause compiled with `[min_st, max_st]`.
     /// Returns `false` when the clause violates PostgreSQL's error-ordering guarantee.
-    pub fn record(
-        &mut self,
-        mut min_st: i32,
-        mut max_st: i32,
-        ri_raises: bool,
-        vqual_len: i32,
-    ) -> bool {
+    pub fn record(&mut self, mut min_st: i32, mut max_st: i32, ri_raises: bool, vqual_len: i32) -> bool {
         let violation = min_st < self.prev_max_raising
             || (ri_raises
                 && (min_st < self.prev_max_stage
@@ -167,20 +147,10 @@ fn domain_column<H: PlanHost>(host: &H, n: u64) -> Result<u64, H::Error> {
     let atype = host.br0(BR_NODE_META, rl[0], 0, 0)?[0] as u32;
     let base = host.br0(BR_CATALOG, u64::from(atype), 3, 0)?[1] as u32;
     let rtype = rl[1] as u32;
-    if base == rtype || host.br0(BR_CATALOG, u64::from(base), 11, rtype as i32)?[0] != 0 {
-        Ok(rl[0])
-    } else {
-        Ok(n)
-    }
+    if base == rtype || host.br0(BR_CATALOG, u64::from(base), 11, rtype as i32)?[0] != 0 { Ok(rl[0]) } else { Ok(n) }
 }
 
-fn col_opfamily<H: PlanHost>(
-    host: &H,
-    p: u64,
-    attno: i32,
-    typid: u32,
-    jleaf: i32,
-) -> Result<u32, H::Error> {
+fn col_opfamily<H: PlanHost>(host: &H, p: u64, attno: i32, typid: u32, jleaf: i32) -> Result<u32, H::Error> {
     if jleaf > 0 {
         Ok(host.br0(BR_CATALOG, u64::from(typid), 10, 0)?[0] as u32)
     } else {
@@ -190,22 +160,12 @@ fn col_opfamily<H: PlanHost>(
 
 type KeyColInfo = (i32, u32, i32, i32);
 
-fn lookup_key_col<H: PlanHost>(
-    host: &H,
-    p: u64,
-    expr: u64,
-    numeric_ok: bool,
-) -> Result<Option<KeyColInfo>, H::Error> {
+fn lookup_key_col<H: PlanHost>(host: &H, p: u64, expr: u64, numeric_ok: bool) -> Result<Option<KeyColInfo>, H::Error> {
     let kc = host.ext0(QL_KEY_COL, p, expr, i32::from(numeric_ok))?;
     if kc[0] == 0 {
         return Ok(None);
     }
-    Ok(Some((
-        kc[1] as i32,
-        (kc[1] >> 32) as u32,
-        kc[2] as i32,
-        (kc[2] >> 32) as i32,
-    )))
+    Ok(Some((kc[1] as i32, (kc[1] >> 32) as u32, kc[2] as i32, (kc[2] >> 32) as i32)))
 }
 
 fn qual_compare<H: PlanHost>(host: &H, p: u64, op_node: u64) -> Result<u64, H::Error> {
@@ -242,14 +202,7 @@ fn qual_compare<H: PlanHost>(host: &H, p: u64, op_node: u64) -> Result<u64, H::E
         p,
         op_node,
         0,
-        &[
-            u64::from(opno),
-            u64::from(family),
-            u64::from(col_typid),
-            scale as u32 as u64,
-            l,
-            r,
-        ],
+        &[u64::from(opno), u64::from(family), u64::from(col_typid), scale as u32 as u64, l, r],
         &[],
         &mut [],
     )?;
@@ -267,10 +220,7 @@ fn qual_compare<H: PlanHost>(host: &H, p: u64, op_node: u64) -> Result<u64, H::E
     let numeric_exact_ok = if in_filter {
         num_exact_filter
     } else {
-        !is_table
-            && (BTLESS_STRAT..=BTGREATER_STRAT).contains(&pub_strat)
-            && is_const
-            && num_key_fits
+        !is_table && (BTLESS_STRAT..=BTGREATER_STRAT).contains(&pub_strat) && is_const && num_key_fits
     };
     let strat = decide_compare_strategy(CompareStrategyIn {
         is_table,
@@ -309,14 +259,7 @@ fn qual_compare<H: PlanHost>(host: &H, p: u64, op_node: u64) -> Result<u64, H::E
         op_node,
         l,
         strat,
-        &[
-            r,
-            u64::from(opno),
-            attno as u32 as u64,
-            u64::from(col_typid),
-            u64::from(family),
-            u64::from(commuted),
-        ],
+        &[r, u64::from(opno), attno as u32 as u64, u64::from(col_typid), u64::from(family), u64::from(commuted)],
         &[],
         &mut [],
     )?[0])
@@ -360,22 +303,12 @@ fn qual_in_list<H: PlanHost>(host: &H, p: u64, sa: u64) -> Result<u64, H::Error>
             p,
             sa,
             0,
-            &[
-                u64::from(opno),
-                0,
-                u64::from(col_typid),
-                scale as u32 as u64,
-                lhs,
-                arr,
-            ],
+            &[u64::from(opno), 0, u64::from(col_typid), scale as u32 as u64, lhs, arr],
             &[],
             &mut [],
         )?;
-        let ok = if in_filter {
-            (cm[2] & 1) != 0
-        } else {
-            !is_table && host.node_tag(arr)? == NT_CONST && (cm[2] & 2) != 0
-        };
+        let ok =
+            if in_filter { (cm[2] & 1) != 0 } else { !is_table && host.node_tag(arr)? == NT_CONST && (cm[2] & 2) != 0 };
         if !ok {
             return Ok(0);
         }
@@ -389,18 +322,12 @@ fn qual_in_list<H: PlanHost>(host: &H, p: u64, sa: u64) -> Result<u64, H::Error>
             return Ok(0);
         }
     }
-    let eff_op = if use_or {
-        opno
-    } else {
-        host.br0(BR_CATALOG, u64::from(opno), 1, 0)?[3] as u32
-    };
+    let eff_op = if use_or { opno } else { host.br0(BR_CATALOG, u64::from(opno), 1, 0)?[3] as u32 };
     let family = col_opfamily(host, p, attno, col_typid, jleaf)?;
     if host.br0(BR_CATALOG, u64::from(eff_op), 2, family as i32)?[0] as i32 != BTEQUAL_STRAT {
         return Ok(0);
     }
-    if cls == u64::from(SAGG_C_TEXT)
-        && (is_table || host.br0(BR_CATALOG, u64::from(incoll), 4, 0)?[0] == 0)
-    {
+    if cls == u64::from(SAGG_C_TEXT) && (is_table || host.br0(BR_CATALOG, u64::from(incoll), 4, 0)?[0] == 0) {
         return Ok(0);
     }
     Ok(host.ext_u64(QL_MAKE_IN, sa, lhs, attno)?)
@@ -532,12 +459,7 @@ pub(crate) fn run_conjuncts<H: PlanHost>(host: &H, clause: u64) -> Result<u64, H
 }
 
 /// Safe-Rust implementation of `sift_agg_guarded_qual`.
-pub(crate) fn run_guarded_qual<H: PlanHost>(
-    host: &H,
-    root: u64,
-    rel: u64,
-    ri: u64,
-) -> Result<u64, H::Error> {
+pub(crate) fn run_guarded_qual<H: PlanHost>(host: &H, root: u64, rel: u64, ri: u64) -> Result<u64, H::Error> {
     let rm = host.ext0(QL_RI_META, ri, rel, 0)?;
     let (clause, sec_lvl, br_list) = (rm[0], rm[1], rm[2]);
     let ci = host.br0(BR_READ_NODE, clause, 1, 0)?;
@@ -604,11 +526,7 @@ fn compile_clause<H: PlanHost>(
     let ch = host.ext0(QL_CLAUSE_HELP, p, ri, 0)?;
     let (root, rel, is_pseudo, has_zone) = (ch[0], ch[1], (ch[2] & 1) != 0, (ch[2] & 2) != 0);
     let cl = run_guarded_qual(host, root, rel, ri)?;
-    let mut q = if !is_pseudo && has_zone {
-        run_index_qual(host, p, cl)?
-    } else {
-        0
-    };
+    let mut q = if !is_pseudo && has_zone { run_index_qual(host, p, cl)? } else { 0 };
     if q == 0 && !is_pseudo {
         q = host.ext_u64(QL_CLAUSE_HELP, p, cl, 1)?;
     }
@@ -623,9 +541,7 @@ fn compile_clause<H: PlanHost>(
         let _ = host.ext0(QL_CLAUSE_HELP, p, jq, 5)?;
         return Ok(true);
     }
-    if host.ext_u64(QL_CLAUSE_HELP, p, ri, 6)? == 0
-        && batch_clause(host, p, cl, allow_imply, imply_idx, bq_stage)?
-    {
+    if host.ext_u64(QL_CLAUSE_HELP, p, ri, 6)? == 0 && batch_clause(host, p, cl, allow_imply, imply_idx, bq_stage)? {
         let _ = host.ext0(QL_CLAUSE_HELP, p, ri, 7)?;
         return Ok(true);
     }
@@ -660,11 +576,7 @@ fn compile_clause<H: PlanHost>(
     let nt = host.len_of(tests)?;
     for i in 0..nt {
         let t = host.nth_ptr(tests, i)?;
-        let nq = if host.node_tag(t)? == NT_NULLTEST {
-            qual_null_test(host, p, t)?
-        } else {
-            0
-        };
+        let nq = if host.node_tag(t)? == NT_NULLTEST { qual_null_test(host, p, t)? } else { 0 };
         if nq != 0 {
             let _ = host.ext0(QL_CLAUSE_HELP, p, nq, 12)?;
         } else {
@@ -696,35 +608,19 @@ pub(crate) fn run_compile_quals<H: PlanHost>(host: &H, p: u64) -> Result<bool, H
         if pre[0] == 1 {
             continue;
         }
-        let (idx_b, vq_b, bq_b, tx_tid) =
-            (pre[1] as i32, (pre[1] >> 32) as i32, pre[2] as i32, pre[3]);
+        let (idx_b, vq_b, bq_b, tx_tid) = (pre[1] as i32, (pre[1] >> 32) as i32, pre[2] as i32, pre[3]);
         let mut imply = 0i32;
         let mut bq_st = -1i32;
         let (min_st, max_st) = if pre[0] == 2 {
             (SIFT_BQ_SCAN, SIFT_BQ_SCAN)
         } else {
             let ok = pre[0] == 3
-                || compile_clause(
-                    host,
-                    p,
-                    ri,
-                    stage.prev_max_raising <= SIFT_BQ_SCAN,
-                    &mut imply,
-                    &mut bq_st,
-                )?;
+                || compile_clause(host, p, ri, stage.prev_max_raising <= SIFT_BQ_SCAN, &mut imply, &mut bq_st)?;
             if !ok {
                 let _ = host.ext0(QL_COMPILE_FINAL, p, ri, -1)?;
                 return Ok(false);
             }
-            let sr = host.ext(
-                QL_COMPILE_STEP,
-                p,
-                tx_tid,
-                1,
-                &[],
-                &[idx_b, imply, vq_b, bq_b, bq_st],
-                &mut [],
-            )?;
+            let sr = host.ext(QL_COMPILE_STEP, p, tx_tid, 1, &[], &[idx_b, imply, vq_b, bq_b, bq_st], &mut [])?;
             (sr[0] as i32, sr[1] as i32)
         };
         let post = host.ext0(QL_COMPILE_STEP, p, ri, vq_b + 2)?;

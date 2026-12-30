@@ -50,11 +50,7 @@ pub struct EmptyReadsState {
 
 impl EmptyReadsState {
     fn unknown() -> Self {
-        Self {
-            reads: SAGG_EMPTY_UNKNOWN,
-            none_rels: RelSet::default(),
-            merge_preserved: RelSet::default(),
-        }
+        Self { reads: SAGG_EMPTY_UNKNOWN, none_rels: RelSet::default(), merge_preserved: RelSet::default() }
     }
 }
 
@@ -71,11 +67,7 @@ const fn same_reads(a: u32, b: u32) -> u32 {
 
 fn same_state(mut a: EmptyReadsState, b: u32) -> EmptyReadsState {
     a.reads = same_reads(a.reads, b);
-    if a.reads == SAGG_EMPTY_UNKNOWN {
-        EmptyReadsState::unknown()
-    } else {
-        a
-    }
+    if a.reads == SAGG_EMPTY_UNKNOWN { EmptyReadsState::unknown() } else { a }
 }
 
 fn eval_join_step(
@@ -101,17 +93,11 @@ fn eval_join_step(
             return same_state(in_s, SAGG_EMPTY_NONE);
         }
         if st.join_kind == JOIN_KIND_NEST && st.outer {
-            let r = if !st.o_param_null && st.o_ppi_may_raise {
-                SAGG_EMPTY_ALL
-            } else {
-                SAGG_EMPTY_NONE
-            };
+            let r = if !st.o_param_null && st.o_ppi_may_raise { SAGG_EMPTY_ALL } else { SAGG_EMPTY_NONE };
             return same_state(in_s, r);
         }
         if st.join_kind == JOIN_KIND_MERGE {
-            let r = if (st.outer && st.merge_sorts_outer)
-                || (!st.outer && st.keeps_s && st.merge_has_innersort)
-            {
+            let r = if (st.outer && st.merge_sorts_outer) || (!st.outer && st.keeps_s && st.merge_has_innersort) {
                 SAGG_EMPTY_ALL
             } else {
                 SAGG_EMPTY_NONE
@@ -122,11 +108,7 @@ fn eval_join_step(
             return same_state(in_s, SAGG_EMPTY_ALL);
         }
         if st.keeps_o && (st.join_kind == JOIN_KIND_HASH || st.s_param_null) {
-            let r = if st.keys_non_null {
-                SAGG_EMPTY_NONE
-            } else {
-                SAGG_EMPTY_NULLS
-            };
+            let r = if st.keys_non_null { SAGG_EMPTY_NONE } else { SAGG_EMPTY_NULLS };
             return same_state(in_s, r);
         }
         return same_state(in_s, SAGG_EMPTY_NONE);
@@ -145,9 +127,7 @@ fn eval_join_step(
     }
 
     let reads = if st.outer && st.outer_first {
-        if st.join_kind == JOIN_KIND_NEST
-            || (st.join_kind == JOIN_KIND_MERGE && st.merge_sorts_outer)
-        {
+        if st.join_kind == JOIN_KIND_NEST || (st.join_kind == JOIN_KIND_MERGE && st.merge_sorts_outer) {
             SAGG_EMPTY_ALL
         } else if st.s_fact_serial_seq_scan {
             SAGG_EMPTY_FIRST
@@ -160,10 +140,7 @@ fn eval_join_step(
         SAGG_EMPTY_ALL
     };
 
-    if preserved_merge
-        && st.o_rels.len() == 1
-        && !(st.any_row && st.merge_has_innersort && st.keys_non_null)
-    {
+    if preserved_merge && st.o_rels.len() == 1 && !(st.any_row && st.merge_has_innersort && st.keys_non_null) {
         if !st.merge_has_clauses || !st.o_param_null || !st.merge_only_merge_quals {
             return EmptyReadsState::unknown();
         }
@@ -188,20 +165,12 @@ fn eval_join_step(
         } else {
             true
         };
-        return if ok {
-            same_state(in_s, SAGG_EMPTY_ALL)
-        } else {
-            EmptyReadsState::unknown()
-        };
+        return if ok { same_state(in_s, SAGG_EMPTY_ALL) } else { EmptyReadsState::unknown() };
     }
 
     if st.o_rels.len() != 1 {
         let res = same_state(in_s, reads);
-        return if res.reads == SAGG_EMPTY_ALL && res.none_rels.is_empty() {
-            res
-        } else {
-            EmptyReadsState::unknown()
-        };
+        return if res.reads == SAGG_EMPTY_ALL && res.none_rels.is_empty() { res } else { EmptyReadsState::unknown() };
     }
 
     if !st.outer
@@ -301,10 +270,7 @@ pub fn eval_empty_reads_all(
         None => EmptyReadsState::unknown(),
     };
     for path in regular_paths.iter().skip(1) {
-        acc = merge_states(
-            acc,
-            eval_empty_reads_path(path, for_probe, key_raises, track_none),
-        );
+        acc = merge_states(acc, eval_empty_reads_path(path, for_probe, key_raises, track_none));
     }
     for path in partial_paths {
         let mut pr = eval_empty_reads_path(path, for_probe, key_raises, track_none);
@@ -399,29 +365,18 @@ pub const fn classify_probe_key_first_join(
     {
         return PKF_RECURSE_OUTER;
     }
-    if inner_has_fact_and_dim
-        && !outer_overlaps_dim
-        && join_kind == JOIN_KIND_HASH
-        && !hash_outer_first
-    {
+    if inner_has_fact_and_dim && !outer_overlaps_dim && join_kind == JOIN_KIND_HASH && !hash_outer_first {
         return PKF_RECURSE_INNER;
     }
     PKF_REJECT
 }
 
 /// Checks `sift_agg_join_lateral_arm_post_join_safe` non-AST preconditions.
-pub fn lateral_arm_precheck(
-    flags: u32,
-    derive_kinds: &[u32],
-    svd_arith: u32,
-    svd_num_expr: u32,
-) -> bool {
+pub fn lateral_arm_precheck(flags: u32, derive_kinds: &[u32], svd_arith: u32, svd_num_expr: u32) -> bool {
     if flags != 0 {
         return false;
     }
-    !derive_kinds
-        .iter()
-        .any(|&k| k == svd_arith || k == svd_num_expr)
+    !derive_kinds.iter().any(|&k| k == svd_arith || k == svd_num_expr)
 }
 
 // Keep unused-import lint clean for mode constants used in tests/callers.

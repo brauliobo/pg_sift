@@ -5,8 +5,8 @@ pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 use sift_planner::agg2::unnest_float_to_int;
 pub use sift_planner::unnest_exec::CSiftUnnestCursor;
 use sift_planner::unnest_exec::{
-    UnnestCountCodesArgs, unnest_any, unnest_count_bits, unnest_count_codes, unnest_elem_mask,
-    unnest_expand, unnest_int_cells, unnest_semi, unnest_weights,
+    UnnestCountCodesArgs, unnest_any, unnest_count_bits, unnest_count_codes, unnest_elem_mask, unnest_expand,
+    unnest_int_cells, unnest_semi, unnest_weights,
 };
 #[derive(Copy, Clone)]
 struct UnnestSlices<'a> {
@@ -58,19 +58,7 @@ pub unsafe fn sift_unnest_expand(
             opt_slice_mut(fallback, u.pwords),
         )
     };
-    unnest_expand(
-        u.n_parents,
-        u.offsets,
-        u.pmask,
-        u.emask,
-        u.poison,
-        u.dvalid,
-        u.left,
-        c,
-        pidx,
-        eidx,
-        fb,
-    )
+    unnest_expand(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, u.left, c, pidx, eidx, fb)
 }
 pub unsafe fn sift_unnest_any(
     lay_ptr: *const CSiftArrayLayout,
@@ -104,37 +92,14 @@ pub unsafe fn sift_unnest_count_bits(bits: *const u64, lo: u32, hi: u32) -> u32 
     let b = unsafe { opt_slice(bits, words) };
     unnest_count_bits(b, lo, hi)
 }
-pub unsafe fn sift_unnest_weights(
-    input: *const CSiftUnnestIn,
-    weight: *mut u32,
-    fallback: *mut u64,
-) -> u64 {
+pub unsafe fn sift_unnest_weights(input: *const CSiftUnnestIn, weight: *mut u32, fallback: *mut u64) -> u64 {
     let (u, wt, fb) = unsafe {
         let u = borrow_unnest_in(&*input);
-        (
-            u,
-            c_slice_mut(weight, u.n_parents as usize),
-            opt_slice_mut(fallback, u.pwords),
-        )
+        (u, c_slice_mut(weight, u.n_parents as usize), opt_slice_mut(fallback, u.pwords))
     };
-    unnest_weights(
-        u.n_parents,
-        u.offsets,
-        u.pmask,
-        u.emask,
-        u.poison,
-        u.dvalid,
-        u.left,
-        wt,
-        fb,
-    )
+    unnest_weights(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, u.left, wt, fb)
 }
-pub unsafe fn sift_unnest_elem_mask(
-    input: *const CSiftUnnestIn,
-    out: *mut u64,
-    lo: *mut u32,
-    hi: *mut u32,
-) -> u32 {
+pub unsafe fn sift_unnest_elem_mask(input: *const CSiftUnnestIn, out: *mut u64, lo: *mut u32, hi: *mut u32) -> u32 {
     unsafe {
         let (inp, lay) = (&*input, &*(*input).lay);
         let np = lay.n_parents as usize;
@@ -149,8 +114,7 @@ pub unsafe fn sift_unnest_elem_mask(
             opt_slice(inp.doc_valid, pwords),
             c_slice_mut(out, ewords),
         );
-        let (cnt, lo_v, hi_out) =
-            unnest_elem_mask(lay.n_parents, offsets, pmask, emask, poison, dvalid, out_s);
+        let (cnt, lo_v, hi_out) = unnest_elem_mask(lay.n_parents, offsets, pmask, emask, poison, dvalid, out_s);
         *lo = lo_v;
         *hi = hi_out;
         cnt
@@ -169,17 +133,7 @@ pub struct SiftUnnestCountCodesArgs {
     pub cells: *mut u64,
 }
 pub unsafe fn sift_unnest_count_codes(
-    SiftUnnestCountCodesArgs {
-        code0,
-        valid0,
-        code1,
-        valid1,
-        ncodes1,
-        sel,
-        lo,
-        hi,
-        cells,
-    }: SiftUnnestCountCodesArgs,
+    SiftUnnestCountCodesArgs { code0, valid0, code1, valid1, ncodes1, sel, lo, hi, cells }: SiftUnnestCountCodesArgs,
 ) {
     unsafe {
         if lo >= hi || code0.is_null() || cells.is_null() {
@@ -187,11 +141,7 @@ pub unsafe fn sift_unnest_count_codes(
         }
         let len = hi as usize;
         let words = hi.div_ceil(64) as usize;
-        let stride = if !code1.is_null() {
-            (ncodes1 as usize) + 1
-        } else {
-            1
-        };
+        let stride = if !code1.is_null() { (ncodes1 as usize) + 1 } else { 1 };
         let (c0, v0, c1, v1, sel_s) = (
             c_slice(code0, len),
             opt_slice(valid0, words),
@@ -215,29 +165,12 @@ pub unsafe fn sift_unnest_count_codes(
         });
     }
 }
-pub unsafe fn sift_unnest_semi(
-    input: *const CSiftUnnestIn,
-    hit_out: *mut u64,
-    fallback: *mut u64,
-) -> u32 {
+pub unsafe fn sift_unnest_semi(input: *const CSiftUnnestIn, hit_out: *mut u64, fallback: *mut u64) -> u32 {
     let (u, hout, fb) = unsafe {
         let u = borrow_unnest_in(&*input);
-        (
-            u,
-            c_slice_mut(hit_out, u.pwords),
-            opt_slice_mut(fallback, u.pwords),
-        )
+        (u, c_slice_mut(hit_out, u.pwords), opt_slice_mut(fallback, u.pwords))
     };
-    unnest_semi(
-        u.n_parents,
-        u.offsets,
-        u.pmask,
-        u.emask,
-        u.poison,
-        u.dvalid,
-        hout,
-        fb,
-    )
+    unnest_semi(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, hout, fb)
 }
 pub unsafe fn sift_unnest_float_int(bits: c_int, f: f64, out: *mut i64) -> bool {
     let Some(v) = unnest_float_to_int(bits, f) else {

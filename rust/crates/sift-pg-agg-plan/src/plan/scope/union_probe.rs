@@ -1,12 +1,11 @@
 use crate::plan::abi::scope::CSiftScopeUnionProbe;
 use crate::plan::common::write_opt;
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_ACCESS_SHARE, get_atttype, index_close, index_open, scope_pg_call, table_close,
-    table_open,
+    PG_LOCK_ACCESS_SHARE, get_atttype, index_close, index_open, scope_pg_call, table_close, table_open,
 };
 use crate::plan::scope::union::{
-    union_collect_scope_ix, union_find_rev_idx, union_init_qual, union_match_precheck,
-    union_open_scope_ix, union_probe_pair, union_probe_twohop, union_try_match_ix,
+    union_collect_scope_ix, union_find_rev_idx, union_init_qual, union_match_precheck, union_open_scope_ix,
+    union_probe_pair, union_probe_twohop, union_try_match_ix,
 };
 use core::cell::RefCell;
 use core::ptr;
@@ -48,25 +47,14 @@ pub unsafe fn sift_agg_scope_match_union_probe(
                 return Ok(false);
             };
             let subq_addr = subq as usize;
-            if has_memo
-                && let Some(e) =
-                    UNION_MEMO_TLS.with(|c| c.borrow_mut().get(plan, subq_addr, inval, cid))
-            {
+            if has_memo && let Some(e) = UNION_MEMO_TLS.with(|c| c.borrow_mut().get(plan, subq_addr, inval, cid)) {
                 if e.matched {
-                    write_union_match_outs(
-                        &e,
-                        scope_ix_out,
-                        scope_ord_out,
-                        key_out,
-                        key_type_out,
-                        via_rel_out,
-                    );
+                    write_union_match_outs(&e, scope_ix_out, scope_ord_out, key_out, key_type_out, via_rel_out);
                     return Ok(true);
                 }
                 return Ok(false);
             }
-            let cached: Option<Vec<u32>> =
-                SCOPE_IX_CACHE_TLS.with(|c| c.borrow().get(scope_am).map(|s| s.to_vec()));
+            let cached: Option<Vec<u32>> = SCOPE_IX_CACHE_TLS.with(|c| c.borrow().get(scope_am).map(|s| s.to_vec()));
             let oids = match cached {
                 Some(v) => v,
                 None => {
@@ -100,14 +88,7 @@ pub unsafe fn sift_agg_scope_match_union_probe(
                 UNION_MEMO_TLS.with(|c| c.borrow_mut().put(plan, subq_addr, entry));
             }
             if entry.matched {
-                write_union_match_outs(
-                    &entry,
-                    scope_ix_out,
-                    scope_ord_out,
-                    key_out,
-                    key_type_out,
-                    via_rel_out,
-                );
+                write_union_match_outs(&entry, scope_ix_out, scope_ord_out, key_out, key_type_out, via_rel_out);
                 return Ok(true);
             }
             Ok(false)
@@ -161,15 +142,10 @@ pub unsafe fn sift_agg_scope_union_probe_open(
             if ix.is_null() {
                 return Ok(false);
             }
-            let nlegs = crate::plan::pb::core::scope_legs_rs(
-                ix.cast(),
-                scope_ord,
-                p.legs.as_mut_ptr().cast(),
-            )
-            .unwrap_or(0);
+            let nlegs =
+                crate::plan::pb::core::scope_legs_rs(ix.cast(), scope_ord, p.legs.as_mut_ptr().cast()).unwrap_or(0);
             index_close(ix.cast(), PG_LOCK_ACCESS_SHARE)?;
-            if nlegs != 2 || p.legs[0].btree == 0 || p.legs[1].btree == 0 || p.legs[1].via_rel == 0
-            {
+            if nlegs != 2 || p.legs[0].btree == 0 || p.legs[1].btree == 0 || p.legs[1].via_rel == 0 {
                 return Ok(false);
             }
             p.leg0_rel = table_open(p.legs[0].rel, PG_LOCK_ACCESS_SHARE)?.cast();
@@ -177,16 +153,8 @@ pub unsafe fn sift_agg_scope_union_probe_open(
             p.leg1_rel = table_open(p.legs[1].rel, PG_LOCK_ACCESS_SHARE)?.cast();
             p.leg1_idx = index_open(p.legs[1].btree, PG_LOCK_ACCESS_SHARE)?.cast();
             p.via_rel = table_open(p.legs[1].via_rel, PG_LOCK_ACCESS_SHARE)?.cast();
-            let via_oid = union_find_rev_idx(
-                p.legs[1].via_rel,
-                p.legs[1].via_member,
-                p.legs[1].via_pred.cast(),
-            )?;
-            p.via_idx = if via_oid != 0 {
-                index_open(via_oid, PG_LOCK_ACCESS_SHARE)?.cast()
-            } else {
-                ptr::null_mut()
-            };
+            let via_oid = union_find_rev_idx(p.legs[1].via_rel, p.legs[1].via_member, p.legs[1].via_pred.cast())?;
+            p.via_idx = if via_oid != 0 { index_open(via_oid, PG_LOCK_ACCESS_SHARE)?.cast() } else { ptr::null_mut() };
             p.via_pred_state = if !p.legs[1].via_pred.is_null() {
                 union_init_qual(p.legs[1].via_pred.cast())?.cast()
             } else {
@@ -276,8 +244,6 @@ pub unsafe fn sift_agg_scope_union_probe_covers_sorted(
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
     unsafe {
-        scope_pg_call(false, || {
-            crate::plan::scope::union::exec::probe_covers_sorted(pr, live, nlive, econtext, snap)
-        })
+        scope_pg_call(false, || crate::plan::scope::union::exec::probe_covers_sorted(pr, live, nlive, econtext, snap))
     }
 }

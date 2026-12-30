@@ -31,20 +31,9 @@ pub struct SiftColJournalOps {
     pub accepts_auto_key: bool,
     pub ready: Option<unsafe extern "C" fn(*mut HostRel, *mut HostRel) -> bool>,
     pub on: unsafe extern "C" fn(*mut HostRel) -> bool,
-    pub take: unsafe extern "C" fn(
-        *mut HostRel,
-        *mut HostRel,
-        *mut HostSnap,
-        *mut SiftConnStampC,
-    ) -> c_int,
-    pub vouches: unsafe extern "C" fn(
-        *mut HostRel,
-        *mut HostRel,
-        *const SiftConnStampC,
-        *mut HostSnap,
-    ) -> c_int,
-    pub inserted_rows:
-        unsafe extern "C" fn(*mut HostRel, *mut HostRel, *const SiftConnStampC) -> u64,
+    pub take: unsafe extern "C" fn(*mut HostRel, *mut HostRel, *mut HostSnap, *mut SiftConnStampC) -> c_int,
+    pub vouches: unsafe extern "C" fn(*mut HostRel, *mut HostRel, *const SiftConnStampC, *mut HostSnap) -> c_int,
+    pub inserted_rows: unsafe extern "C" fn(*mut HostRel, *mut HostRel, *const SiftConnStampC) -> u64,
     pub changed: unsafe extern "C" fn(
         *mut HostRel,
         *mut HostRel,
@@ -54,28 +43,15 @@ pub struct SiftColJournalOps {
         bool,
         *mut SiftConnKeysC,
     ) -> c_int,
-    pub unchanged: Option<
-        unsafe extern "C" fn(
-            *mut HostRel,
-            *mut HostRel,
-            *const SiftConnStampC,
-            *mut HostSnap,
-        ) -> bool,
-    >,
+    pub unchanged:
+        Option<unsafe extern "C" fn(*mut HostRel, *mut HostRel, *const SiftConnStampC, *mut HostSnap) -> bool>,
     pub state: unsafe extern "C" fn(*mut HostRel, *mut u64, *mut u64) -> bool,
     pub alter: unsafe extern "C" fn(*mut HostRel, *mut HostRel),
     pub fill: unsafe extern "C" fn(*mut HostRel, *mut sift_abi::HostCallInfo) -> usize,
 }
 impl Default for SiftConnKeysC {
     fn default() -> Self {
-        Self {
-            keys: ptr::null_mut(),
-            kept: ptr::null_mut(),
-            added: ptr::null_mut(),
-            n: 0,
-            cap: 0,
-            nkept: 0,
-        }
+        Self { keys: ptr::null_mut(), kept: ptr::null_mut(), added: ptr::null_mut(), n: 0, cap: 0, nkept: 0 }
     }
 }
 #[derive(Copy, Clone, Default)]
@@ -153,10 +129,9 @@ impl ScopeJournals {
     }
     fn add(&mut self, rel: *mut HostRel, joid: u32, lock: i64) -> Result<(), SiftError> {
         journal_step()?;
-        let c_index: *mut HostRel =
-            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                crate::pg_prim::sift_cpg_index_open(joid, lock as i32, output, eb)
-            })?;
+        let c_index: *mut HostRel = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+            crate::pg_prim::sift_cpg_index_open(joid, lock as i32, output, eb)
+        })?;
         self.jidx[self.n] = c_index.cast();
         self.rel[self.n] = rel.cast();
         self.n += 1;
@@ -191,8 +166,7 @@ pub(super) fn journals_open(
     j_out: &mut ScopeJournals,
 ) -> Result<bool, SiftError> {
     *j_out = ScopeJournals::empty(index, scope);
-    let (c_count, c_paths, _, c_fact) =
-        unsafe { super::host_b2::specs_info(index.cast(), i64::from(scope)) }?;
+    let (c_count, c_paths, _, c_fact) = unsafe { super::host_b2::specs_info(index.cast(), i64::from(scope)) }?;
     let nscopes = c_count as c_int;
     let njournals = c_paths as usize;
     let fact_oid = c_fact as u32;
@@ -202,11 +176,7 @@ pub(super) fn journals_open(
     let idx_oid = unsafe { sift_cpg_rel_oid(index) };
     let gen_val = catmemo_begin(0)?;
     let memo_hit = SJ.with(|s| {
-        s.borrow()
-            .j_memo
-            .iter()
-            .copied()
-            .find(|m| m.index == idx_oid && m.scope == scope && m.gen_val == gen_val)
+        s.borrow().j_memo.iter().copied().find(|m| m.index == idx_oid && m.scope == scope && m.gen_val == gen_val)
     });
     if let Some(m) = memo_hit {
         super::host_b2::memo_hit();
@@ -216,25 +186,21 @@ pub(super) fn journals_open(
         for j in 0..m.n {
             journal_step()?;
             j_out.skey[j] = m.skey[j];
-            let tc_relation: *mut HostRel =
-                sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                    crate::pg_prim::sift_cpg_table_open(m.rel[j], ACCESS_SHARE_LOCK, output, eb)
-                })?;
+            let tc_relation: *mut HostRel = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                crate::pg_prim::sift_cpg_table_open(m.rel[j], ACCESS_SHARE_LOCK, output, eb)
+            })?;
             j_out.add(tc_relation, m.jidx[j], lock)?;
         }
         return Ok(true);
     }
-    let hc_relation: *mut HostRel =
-        sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-            crate::pg_prim::sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, output, eb)
-        })?;
+    let hc_relation: *mut HostRel = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+        crate::pg_prim::sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, output, eb)
+    })?;
     let heap = hc_relation;
     let loop_res = (|| -> Result<bool, SiftError> {
         for j in 0..njournals {
             journal_step()?;
-            let rc = unsafe {
-                super::host_b2::resolve_hop(heap.cast(), index.cast(), i64::from(scope), j as i64)
-            }?;
+            let rc = unsafe { super::host_b2::resolve_hop(heap.cast(), index.cast(), i64::from(scope), j as i64) }?;
             let rel = rc.relation;
             let btree = rc.btree as u32;
             let joid = rc.journal as u32;
@@ -281,8 +247,7 @@ pub(super) fn journals_open(
         }
         SJ.with(|s| {
             let mut g = s.borrow_mut();
-            let slot =
-                crate::datum_cache::memo_slot(&mut g.j_slot, JOURNAL_MEMO_N, c"journal_memo_ring");
+            let slot = crate::datum_cache::memo_slot(&mut g.j_slot, JOURNAL_MEMO_N, c"journal_memo_ring");
             g.j_memo[slot] = entry;
         });
     }
@@ -290,15 +255,7 @@ pub(super) fn journals_open(
 }
 /* ---- Groups memo cache callbacks ---- */
 pub extern "C" fn sift_rs_sj_groups_oldest() -> u64 {
-    SJ.with(|s| {
-        s.borrow()
-            .g_memo
-            .iter()
-            .filter(|m| !m.groups.is_empty())
-            .map(|m| m.used)
-            .min()
-            .unwrap_or(0)
-    })
+    SJ.with(|s| s.borrow().g_memo.iter().filter(|m| !m.groups.is_empty()).map(|m| m.used).min().unwrap_or(0))
 }
 pub extern "C" fn sift_rs_sj_groups_evict_one() -> bool {
     SJ.with(|s| {
@@ -388,27 +345,24 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
                 super::host_b2::tags_add(tags, groups.as_mut_ptr().cast(), groups.len() as u64);
             } else {
                 let mut fc_groups: *mut i64 = Default::default();
-                let fc_ngroups: u32 =
-                    sift_pg_base::guard::host_out(Default::default(), |output, eb| {
-                        super::ffi::sift_sc_groups(
-                            g.j.index,
-                            g.j.scope,
-                            g.km.cast(),
-                            g.snap,
-                            g.keys,
-                            g.nkeys,
-                            &mut fc_groups,
-                            output,
-                            eb,
-                        )
-                    })?;
+                let fc_ngroups: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+                    super::ffi::sift_sc_groups(
+                        g.j.index,
+                        g.j.scope,
+                        g.km.cast(),
+                        g.snap,
+                        g.keys,
+                        g.nkeys,
+                        &mut fc_groups,
+                        output,
+                        eb,
+                    )
+                })?;
                 let now_ptr = fc_groups;
                 let now_n = fc_ngroups as usize;
                 super::host_b2::tags_add(tags, now_ptr.cast(), now_n as u64);
                 let ch = &*g.changed;
-                if usable
-                    && super::ffi::sift_sc_memo_valid(1, gen_val)
-                    && now_n + (ch.n as usize) <= GROUPS_MEMO_GROUPS
+                if usable && super::ffi::sift_sc_memo_valid(1, gen_val) && now_n + (ch.n as usize) <= GROUPS_MEMO_GROUPS
                 {
                     let need_reg = SJ.with(|s| {
                         let mut st = s.borrow_mut();
@@ -424,21 +378,14 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
                         all.extend_from_slice(sift_pg_base::guard::opt_slice(now_ptr, now_n));
                     }
                     if ch.n > 0 {
-                        all.extend_from_slice(sift_pg_base::guard::opt_slice(
-                            ch.keys,
-                            ch.n as usize,
-                        ));
+                        all.extend_from_slice(sift_pg_base::guard::opt_slice(ch.keys, ch.n as usize));
                     }
                     all.sort_unstable();
                     all.dedup();
                     let tc_tick = crate::host::sys::sift_cache_tick();
                     SJ.with(|s| {
                         let mut st = s.borrow_mut();
-                        let slot = crate::datum_cache::memo_slot(
-                            &mut st.g_slot,
-                            GROUPS_MEMO_N,
-                            c"groups_memo_ring",
-                        );
+                        let slot = crate::datum_cache::memo_slot(&mut st.g_slot, GROUPS_MEMO_N, c"groups_memo_ring");
                         st.g_memo[slot] = GroupsMemoEntry {
                             used: tc_tick,
                             index: idx_oid,
@@ -477,15 +424,7 @@ pub(super) fn journals_changed(
     unsafe {
         let mut k = [SiftConnKeysC::default(); SIFT_SCOPE_JOURNALS];
         let mut why = SIFT_CONN_OK;
-        let mut g = GroupTagsCtx {
-            j,
-            snap,
-            keys,
-            nkeys,
-            km,
-            stamp: stamp.add(1),
-            changed: ptr::null(),
-        };
+        let mut g = GroupTagsCtx { j, snap, keys, nkeys, km, stamp: stamp.add(1), changed: ptr::null() };
         let mut via_tags: *mut c_void = ptr::null_mut();
         for idx in 0..j.n {
             if why != SIFT_CONN_OK {
@@ -497,11 +436,7 @@ pub(super) fn journals_changed(
                 tags = super::host_b2::tags_make(
                     idx as i64,
                     i64::from(j.skey[idx]),
-                    if idx == 2 {
-                        (&g as *const GroupTagsCtx<'_>) as *mut _
-                    } else {
-                        keys as *mut _
-                    },
+                    if idx == 2 { (&g as *const GroupTagsCtx<'_>) as *mut _ } else { keys as *mut _ },
                     km.cast(),
                     u64::from(nkeys),
                 )?;
@@ -581,14 +516,7 @@ pub(super) fn journals_changed(
             if overflow {
                 why = SIFT_CONN_OVERFLOW;
             } else {
-                *out = SiftConnKeysC {
-                    keys: m_keys,
-                    kept: m_kept,
-                    added: m_added,
-                    n: m_n,
-                    cap: m_n,
-                    nkept: 0,
-                };
+                *out = SiftConnKeysC { keys: m_keys, kept: m_kept, added: m_added, n: m_n, cap: m_n, nkept: 0 };
             }
         }
         for item in k.iter_mut().take(j.n) {
@@ -598,21 +526,14 @@ pub(super) fn journals_changed(
     }
 }
 /* ---- Exported FFI entrypoints ---- */
-pub unsafe fn sift_rs_scope_has_journal(
-    index: *mut HostRel,
-    scope: c_int,
-    out: *mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_has_journal(index: *mut HostRel, scope: c_int, out: *mut bool) -> Result<(), SiftError> {
     let mut j = ScopeJournals::empty(index, scope);
     let ok = journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)?;
     j.close()?;
     unsafe { *out = ok };
     Ok(())
 }
-pub unsafe fn sift_rs_scope_two_paths(
-    index: *mut HostRel,
-    out: &mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_two_paths(index: *mut HostRel, out: &mut bool) -> Result<(), SiftError> {
     let (_, _, c_joined, _) = unsafe { super::host_b2::specs_info(index.cast(), -1) }?;
     *out = c_joined;
     Ok(())
@@ -684,18 +605,17 @@ pub unsafe fn sift_rs_scope_vouch(
                     if why != SIFT_CONN_OK {
                         break;
                     }
-                    let c_why: i32 =
-                        sift_pg_base::guard::host_out(Default::default(), |output, eb| {
-                            super::ffi::sift_sc_vouches(
-                                j.index,
-                                j.rel[i].cast(),
-                                j.jidx[i].cast(),
-                                stamp.add(i),
-                                snap,
-                                output,
-                                eb,
-                            )
-                        })?;
+                    let c_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+                        super::ffi::sift_sc_vouches(
+                            j.index,
+                            j.rel[i].cast(),
+                            j.jidx[i].cast(),
+                            stamp.add(i),
+                            snap,
+                            output,
+                            eb,
+                        )
+                    })?;
                     why = c_why;
                 }
             }
@@ -745,9 +665,7 @@ pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Resu
         return Ok(());
     }
     let nscope = (super::decl::specs_count(index)? as usize).min(SIFT_SCOPE_MAX);
-    let mut js: Vec<ScopeJournals> = (0..nscope)
-        .map(|i| ScopeJournals::empty(index, i as c_int))
-        .collect();
+    let mut js: Vec<ScopeJournals> = (0..nscope).map(|i| ScopeJournals::empty(index, i as c_int)).collect();
     let mut all: Vec<(*mut c_void, *mut c_void, i16)> = Vec::new();
     let mut rel_oids: Vec<u32> = Vec::new();
     let mut jidx_oids: Vec<u32> = Vec::new();
@@ -776,12 +694,7 @@ pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Resu
             for &idx in &ordered[..nordered as usize] {
                 let (rel, jidx, skey) = all[idx as usize];
                 unsafe {
-                    sift_pg_base::host_result!(super::ffi::sift_sc_enable(
-                        rel.cast(),
-                        jidx.cast(),
-                        read_after,
-                        skey
-                    ))
+                    sift_pg_base::host_result!(super::ffi::sift_sc_enable(rel.cast(), jidx.cast(), read_after, skey))
                 }?;
             }
         }
@@ -807,14 +720,7 @@ pub(super) fn take_journals_loop(
     let mut why = SIFT_CONN_OK;
     for i in 0..j.n {
         let c_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-            super::ffi::sift_sc_take(
-                j.rel[i].cast(),
-                j.jidx[i].cast(),
-                snap,
-                stamp.add(i),
-                output,
-                eb,
-            )
+            super::ffi::sift_sc_take(j.rel[i].cast(), j.jidx[i].cast(), snap, stamp.add(i), output, eb)
         })?;
         let jwhy = c_why;
         if jwhy != SIFT_CONN_OK && why == SIFT_CONN_OK {

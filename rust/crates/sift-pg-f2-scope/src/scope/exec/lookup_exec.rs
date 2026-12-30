@@ -1,22 +1,16 @@
 use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeSpecInfo, SpecView, check_interrupts_rs, read_spec_info,
-    scope_rec_size, scope_rec_view,
+    Datum, ScopeAggAccC, ScopeSpecInfo, SpecView, check_interrupts_rs, read_spec_info, scope_rec_size, scope_rec_view,
 };
-use crate::f2::scope::exec::dimension_filter::{
-    sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
-};
+use crate::f2::scope::exec::dimension_filter::{sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out};
 use crate::f2::scope::exec::lookup_dist::{
-    accumulate_cube_slot, accumulate_dim_member_dist, find_or_add_bucket, for_each_lookup_match,
-    lookup_dim_slots_ok,
+    accumulate_cube_slot, accumulate_dim_member_dist, find_or_add_bucket, for_each_lookup_match, lookup_dim_slots_ok,
 };
 use crate::f2::scope::exec::lookup_prep::{
-    LookupAccum, LookupBucket, LookupState, SIFT_SCOPE_LAYOUT_MEAS, pg_lookup_emit_bucket,
-    pg_lookup_emit_zero, pg_scope_bucket_ok, pg_scope_ext_lookup_ptr, pg_scope_read_member_cb,
-    pg_scope_set_fallback, pg_scope_work_mem_half,
+    LookupAccum, LookupBucket, LookupState, SIFT_SCOPE_LAYOUT_MEAS, pg_lookup_emit_bucket, pg_lookup_emit_zero,
+    pg_scope_bucket_ok, pg_scope_ext_lookup_ptr, pg_scope_read_member_cb, pg_scope_set_fallback,
+    pg_scope_work_mem_half,
 };
-use crate::f2::scope::exec::map_each::{
-    sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
-};
+use crate::f2::scope::exec::map_each::{sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc};
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -35,11 +29,7 @@ impl LookupAccum {
         inexact: &mut bool,
     ) -> Option<Self> {
         unsafe {
-            let ls_ptr = if ext.is_null() {
-                ptr::null()
-            } else {
-                pg_scope_ext_lookup_ptr(ext)
-            };
+            let ls_ptr = if ext.is_null() { ptr::null() } else { pg_scope_ext_lookup_ptr(ext) };
             if ls_ptr.is_null() {
                 *inexact = true;
                 return None;
@@ -68,11 +58,7 @@ impl LookupAccum {
             let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
             let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
             if info.map_each {
-                sift_f2_scope_build_slot_groups(
-                    sp.cast(),
-                    slot_grp.as_mut_ptr(),
-                    grp_rep.as_mut_ptr(),
-                );
+                sift_f2_scope_build_slot_groups(sp.cast(), slot_grp.as_mut_ptr(), grp_rep.as_mut_ptr());
             }
             Some(Self {
                 key,
@@ -144,8 +130,7 @@ impl LookupAccum {
             inexact,
             |lv, ln, inexact| {
                 let Some(b_idx) = find_or_add_bucket(
-                    info, ext, ls, self, mgrp, bucket, member_id, &dvals, &dnulls, lv, ln, true,
-                    inexact,
+                    info, ext, ls, self, mgrp, bucket, member_id, &dvals, &dnulls, lv, ln, true, inexact,
                 )?
                 else {
                     return Ok(());
@@ -179,11 +164,7 @@ impl LookupAccum {
         map_gen: u32,
         inexact: &mut bool,
     ) -> Result<(), sift_host::SiftError> {
-        let mgrp = if map_slot >= 0 {
-            self.slot_grp[map_slot as usize]
-        } else {
-            0
-        };
+        let mgrp = if map_slot >= 0 { self.slot_grp[map_slot as usize] } else { 0 };
         self.for_each_bucket(
             info,
             ext,
@@ -279,8 +260,7 @@ impl LookupAccum {
             }
             let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
             if info.has_dim_usage {
-                let Some((sd_ptr, nk, dim_slot, _hd)) =
-                    crate::f2::scope::exec::map_dim::setup_dim_view(sp, ext, cube)
+                let Some((sd_ptr, nk, dim_slot, _hd)) = crate::f2::scope::exec::map_dim::setup_dim_view(sp, ext, cube)
                 else {
                     *inexact = true;
                     return Ok(());
@@ -293,19 +273,11 @@ impl LookupAccum {
                 let rsz = scope_rec_size(&c.shape, nk);
                 for i in 0..sd.ngroups {
                     check_interrupts_rs()?;
-                    let rv =
-                        scope_rec_view(&c.shape, sd.groups.cast::<u8>().add(i as usize * rsz), nk);
+                    let rv = scope_rec_view(&c.shape, sd.groups.cast::<u8>().add(i as usize * rsz), nk);
                     if rv.cnt == 0 {
                         continue;
                     }
-                    let matched = sift_f2_scope_ext_cell_matches(
-                        sp,
-                        sc,
-                        dx,
-                        rv.keys,
-                        dim_slot.as_ptr(),
-                        inexact,
-                    );
+                    let matched = sift_f2_scope_ext_cell_matches(sp, sc, dx, rv.keys, dim_slot.as_ptr(), inexact);
                     if *inexact {
                         return Ok(());
                     }
@@ -331,11 +303,7 @@ impl LookupAccum {
                         }
                     }
                     if info.map_each {
-                        let mgen = if info.map_distinct_id {
-                            self.next_map_gen()
-                        } else {
-                            0
-                        };
+                        let mgen = if info.map_distinct_id { self.next_map_gen() } else { 0 };
                         for s in 0..nmap {
                             if *inexact {
                                 break;
@@ -343,15 +311,15 @@ impl LookupAccum {
                             let att = i32::from(info.map_slots[s]);
                             if (*rv.gm.add(att as usize)).nn > 0 {
                                 self.accum_dim_slot(
-                                    sp, info, sc, dx, ext, ls, c.shape, &rv, &dim_slot, member_id,
-                                    bucket, member_seq, s as i32, att, mgen, inexact,
+                                    sp, info, sc, dx, ext, ls, c.shape, &rv, &dim_slot, member_id, bucket, member_seq,
+                                    s as i32, att, mgen, inexact,
                                 )?;
                             }
                         }
                     } else {
                         self.accum_dim_slot(
-                            sp, info, sc, dx, ext, ls, c.shape, &rv, &dim_slot, member_id, bucket,
-                            member_seq, -1, 0, 0, inexact,
+                            sp, info, sc, dx, ext, ls, c.shape, &rv, &dim_slot, member_id, bucket, member_seq, -1, 0,
+                            0, inexact,
                         )?;
                     }
                     if *inexact {
@@ -359,11 +327,7 @@ impl LookupAccum {
                     }
                 }
             } else if info.map_each {
-                let mgen = if info.map_distinct_id {
-                    self.next_map_gen()
-                } else {
-                    0
-                };
+                let mgen = if info.map_distinct_id { self.next_map_gen() } else { 0 };
                 for s in 0..nmap {
                     let attno = i32::from(info.map_slots[s]);
                     if (attno as u16) >= c.shape.nmeas || c.leaf.is_null() {
@@ -399,15 +363,7 @@ impl LookupAccum {
                                 }
                                 b.map_gen = mgen;
                             }
-                            accumulate_cube_slot(
-                                info,
-                                &acc.aggs_desc,
-                                c,
-                                attno,
-                                member_seq,
-                                b,
-                                inexact,
-                            );
+                            accumulate_cube_slot(info, &acc.aggs_desc, c, attno, member_seq, b, inexact);
                             Ok(())
                         },
                     )?;
@@ -429,15 +385,7 @@ impl LookupAccum {
                     bucket,
                     inexact,
                     |acc, b_idx, inexact| {
-                        accumulate_cube_slot(
-                            info,
-                            &acc.aggs_desc,
-                            c,
-                            0,
-                            member_seq,
-                            &mut acc.buckets[b_idx],
-                            inexact,
-                        );
+                        accumulate_cube_slot(info, &acc.aggs_desc, c, 0, member_seq, &mut acc.buckets[b_idx], inexact);
                         Ok(())
                     },
                 )?;
@@ -489,11 +437,7 @@ impl LookupAccum {
 }
 #[inline]
 fn opt_ptr<T>(v: &[T]) -> *const T {
-    if v.is_empty() {
-        ptr::null()
-    } else {
-        v.as_ptr()
-    }
+    if v.is_empty() { ptr::null() } else { v.as_ptr() }
 }
 pub unsafe fn sift_rs_scope_lookup_emit(
     sp: *const sift_abi::handles::SiftAggSpec,
@@ -581,8 +525,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), sc, &mut info);
         let mut inex = false;
-        let Some(mut acc) = LookupAccum::new(sp.cast(), &info, ext, kdatum, grain, &mut inex)
-        else {
+        let Some(mut acc) = LookupAccum::new(sp.cast(), &info, ext, kdatum, grain, &mut inex) else {
             *inexact = inex;
             return Ok(false);
         };
@@ -600,24 +543,12 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
                 if bucket_bad {
                     pg_scope_set_fallback(
                         &mut cb_fb,
-                        c"a bucket of the dates from 294277-01-01 on, which date_trunc raises on"
-                            .as_ptr(),
+                        c"a bucket of the dates from 294277-01-01 on, which date_trunc raises on".as_ptr(),
                     );
                     cb_inex = true;
                     return Ok(());
                 }
-                acc.add_cube(
-                    sp,
-                    &info,
-                    sc,
-                    dx,
-                    ext,
-                    cube,
-                    eid,
-                    bucket,
-                    true,
-                    &mut cb_inex,
-                )
+                acc.add_cube(sp, &info, sc, dx, ext, cube, eid, bucket, true, &mut cb_inex)
             };
             let read_ok = pg_scope_read_member_cb(
                 sc,

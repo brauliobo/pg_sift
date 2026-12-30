@@ -3,17 +3,12 @@ use super::COL_CSTR;
 use super::maint::open_buffer_due;
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
-use super::{
-    COL_BOOL, COL_F32, COL_I32, COL_I64, COL_RAW, hook_dispatch, host, pg_emit_row, pg_result_row,
-};
+use super::{COL_BOOL, COL_F32, COL_I32, COL_I64, COL_RAW, hook_dispatch, host, pg_emit_row, pg_result_row};
 use crate::consts::{SIFT_BIND_SCORE, SIFT_SEG_WBUF_OPEN, SIFT_TBR_EXACT};
 use crate::dispatch::io::pg_dir_segs;
-use crate::dispatch::{
-    pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree,
-};
+use crate::dispatch::{pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
 use crate::eval::{
-    sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir,
-    sift_rs_r3_state_query, sift_state_close,
+    sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query, sift_state_close,
 };
 use crate::guard::opt_slice;
 use crate::planner_maintenance::{maintenance, write_buffer};
@@ -38,9 +33,7 @@ struct Xoshiro {
 }
 impl Xoshiro {
     fn new(seed: u64) -> Self {
-        Self {
-            s: seed ^ 0x9E37_79B9_7F4A_7C15,
-        }
+        Self { s: seed ^ 0x9E37_79B9_7F4A_7C15 }
     }
     fn next_u64(&mut self) -> u64 {
         let mut z = self.s.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -60,10 +53,7 @@ fn put_varint(out: &mut Vec<u8>, mut v: u64) {
     }
     out.push(v as u8);
 }
-pub(crate) fn sql_test_posblk(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sql_test_posblk(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
         let args = host::position_args(fcinfo);
         let mut rng = Xoshiro::new(args.value);
@@ -114,35 +104,15 @@ pub(crate) fn sql_test_posblk(
                 }
                 off[i + 1] = off[i] + (cnt[i] as usize);
             }
-            let mut blk = SiftPosBytes {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-                mcxt,
-            };
-            let mut back = SiftPosBytes {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-                mcxt,
-            };
+            let mut blk = SiftPosBytes { data: ptr::null_mut(), len: 0, cap: 0, mcxt };
+            let mut back = SiftPosBytes { data: ptr::null_mut(), len: 0, cap: 0, mcxt };
             sift_posblk_put(rec.as_ptr(), rec.len(), k as u32, &raw mut blk);
             let mut buf = vec![0u8; blk.len + 8];
             sift_pg_base::guard::copy_opt(blk.data, buf.as_mut_ptr(), blk.len);
             let mut same = true;
-            let leb_ok = sift_posblk_leb(
-                buf.as_ptr(),
-                blk.len as u32,
-                k as u32,
-                &raw mut back,
-                lend.as_mut_ptr(),
-            );
+            let leb_ok = sift_posblk_leb(buf.as_ptr(), blk.len as u32, k as u32, &raw mut back, lend.as_mut_ptr());
             let back_slice = opt_slice(back.data, back.len);
-            if !leb_ok
-                || back.len != rec.len()
-                || back_slice != rec.as_slice()
-                || lend[k - 1] != back.len
-            {
+            if !leb_ok || back.len != rec.len() || back_slice != rec.as_slice() || lend[k - 1] != back.len {
                 same = false;
             }
             let mut bk: SiftPosBlk = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -174,13 +144,7 @@ pub(crate) fn sql_test_posblk(
                     let pos = rng.range(0, (blk.len - 1) as u64) as usize;
                     dmg[pos] = rng.next_u64() as u8;
                     back.len = 0;
-                    let _ = sift_posblk_leb(
-                        dmg.as_ptr(),
-                        blk.len as u32,
-                        k as u32,
-                        &raw mut back,
-                        lend.as_mut_ptr(),
-                    );
+                    let _ = sift_posblk_leb(dmg.as_ptr(), blk.len as u32, k as u32, &raw mut back, lend.as_mut_ptr());
                     if sift_posblk_open(&raw mut bk, dmg.as_ptr(), blk.len as u32, k as u32) {
                         for i in 0..k {
                             let mut v = vec![0u32; bk.cnt[i] as usize];
@@ -204,10 +168,7 @@ pub(crate) fn sql_test_posblk(
     }
 }
 /* ---- Read stats, wbuf test hooks, bridge test, build mem_sample (`bm25_test.c`) ---- */
-pub(crate) fn sql_test_bm25_wbuf_seal(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sql_test_bm25_wbuf_seal(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
     let r = host::test_index(fcinfo, true)?;
     let index = r;
     let sealed = wbuf_seal(index, true);
@@ -215,10 +176,7 @@ pub(crate) fn sql_test_bm25_wbuf_seal(
     unsafe { *out = u64::from(sealed? != 0) };
     Ok(())
 }
-pub(crate) fn sql_test_wbuf_reads(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
     let r = host::test_index(fcinfo, false)?;
     let index = r;
     let snap = maintenance::read_dir(index)?.snap;
@@ -359,20 +317,10 @@ pub(crate) fn sql_test_read_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result
         ];
         const SQL_TEST_READ_STATS_KINDS: [u8; 2] = [COL_CSTR, COL_I64];
         for (i, name) in EXT_NAMES.iter().enumerate() {
-            pg_emit_row(
-                fcinfo,
-                &SQL_TEST_READ_STATS_KINDS,
-                &[name.as_ptr() as usize as u64, ext[i]],
-                &[false; 2],
-            )?;
+            pg_emit_row(fcinfo, &SQL_TEST_READ_STATS_KINDS, &[name.as_ptr() as usize as u64, ext[i]], &[false; 2])?;
         }
         for (k, v) in rs_vals {
-            pg_emit_row(
-                fcinfo,
-                &SQL_TEST_READ_STATS_KINDS,
-                &[k.as_ptr() as usize as u64, v],
-                &[false; 2],
-            )?;
+            pg_emit_row(fcinfo, &SQL_TEST_READ_STATS_KINDS, &[k.as_ptr() as usize as u64, v], &[false; 2])?;
         }
         Ok(())
     }
@@ -415,15 +363,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
         .collect();
     let cur = unsafe { pg_mcxt_current() };
     let mut cx = ptr::null_mut();
-    unsafe {
-        host_status!(
-            pg_mcxt_create,
-            cur,
-            c"sift bridge test".as_ptr(),
-            false,
-            &raw mut cx
-        )
-    }?;
+    unsafe { host_status!(pg_mcxt_create, cur, c"sift bridge test".as_ptr(), false, &raw mut cx) }?;
     let outer = unsafe { pg_mcxt_current() };
     let res = (|| -> Result<(), SiftError> {
         let _mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
@@ -434,30 +374,13 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
         unsafe { sift_tidbridge_finalize(br) };
         keys.sort_unstable();
         let mut st = ptr::null_mut();
-        unsafe {
-            host_status!(
-                sift_rs_r3_state_open_dir,
-                index,
-                cx,
-                ptr::null(),
-                &raw mut st
-            )
-        }?;
+        unsafe { host_status!(sift_rs_r3_state_open_dir, index, cx, ptr::null(), &raw mut st) }?;
         let mut qy = ptr::null_mut();
         let sr = (|| -> Result<(), SiftError> {
             unsafe { host_status!(sift_rs_r3_state_query, st, q_ptr, q_len, &raw mut qy) }?;
             let mut pl = ptr::null_mut();
             sift_pg_base::guard::call_host(|eb| unsafe {
-                sift_rs_r3_plan_bind(
-                    st,
-                    &raw mut qy,
-                    1,
-                    SIFT_BIND_SCORE,
-                    ptr::null(),
-                    ptr::null(),
-                    &raw mut pl,
-                    eb,
-                )
+                sift_rs_r3_plan_bind(st, &raw mut qy, 1, SIFT_BIND_SCORE, ptr::null(), ptr::null(), &raw mut pl, eb)
             })?;
             unsafe { sift_plan_set_tidbridge(pl, br.cast()) };
             let mut rk = ptr::null_mut();
@@ -473,11 +396,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
             }?;
             let rr = (|| -> Result<(), SiftError> {
                 let mut nret = 0i64;
-                let mut tid = CItemPointerData {
-                    bi_hi: 0,
-                    bi_lo: 0,
-                    ip_posid: 0,
-                };
+                let mut tid = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 };
                 let mut sc = 0.0f32;
                 const SQL_TEST_BRIDGE_SEARCH_KINDS: [u8; 2] = [COL_RAW, COL_F32];
                 loop {
@@ -485,15 +404,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                         break;
                     }
                     let mut ok = false;
-                    unsafe {
-                        host_status!(
-                            sift_rs_r3_rank_next,
-                            rk,
-                            &raw mut tid,
-                            &raw mut sc,
-                            &raw mut ok
-                        )
-                    }?;
+                    unsafe { host_status!(sift_rs_r3_rank_next, rk, &raw mut tid, &raw mut sc, &raw mut ok) }?;
                     if !ok {
                         break;
                     }
@@ -536,13 +447,7 @@ struct MemWatchState {
 #[cfg(feature = "testing")]
 impl Default for MemWatchState {
     fn default() -> Self {
-        Self {
-            root: ptr::null_mut(),
-            tracker: ptr::null_mut(),
-            shared: ptr::null_mut(),
-            slot: -1,
-            merges: 0,
-        }
+        Self { root: ptr::null_mut(), tracker: ptr::null_mut(), shared: ptr::null_mut(), slot: -1, merges: 0 }
     }
 }
 #[cfg(feature = "testing")]
@@ -568,10 +473,7 @@ pub(crate) fn mem_sample_rs() -> Result<(), SiftError> {
     Ok(())
 }
 #[cfg(feature = "testing")]
-pub(crate) fn mem_watch_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    tracker: *mut c_void,
-) -> Result<(), SiftError> {
+pub(crate) fn mem_watch_rs(root: *mut sift_abi::HostPlannerInfo, tracker: *mut c_void) -> Result<(), SiftError> {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
         st.root = root;

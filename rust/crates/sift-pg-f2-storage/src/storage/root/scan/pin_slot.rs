@@ -19,12 +19,7 @@ pub unsafe fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
                     }
                     let job = &wr.jobs[jobno as usize];
                     let pt = &wr.parts[job.part as usize];
-                    sift_f2s3_pin_win_read_tids_try(
-                        wr.rel,
-                        pt.c_part,
-                        job.granule,
-                        wr.tids.as_mut_ptr(),
-                    )?;
+                    sift_f2s3_pin_win_read_tids_try(wr.rel, pt.c_part, job.granule, wr.tids.as_mut_ptr())?;
                     wr.tid_job = jobno;
                     Ok(())
                 })
@@ -69,12 +64,7 @@ pub unsafe extern "C" fn sift_pin_win_json(
         ptr::null_mut()
     }
 }
-pub unsafe extern "C" fn sift_pin_win_drain(
-    w: *mut PinWin,
-    granules: *mut u64,
-    parts: *mut u64,
-    batches: *mut u64,
-) {
+pub unsafe extern "C" fn sift_pin_win_drain(w: *mut PinWin, granules: *mut u64, parts: *mut u64, batches: *mut u64) {
     unsafe {
         let wr = &mut *w;
         let (njobs, nparts, cx) = (wr.jobs.len() as u64, wr.parts.len() as u64, wr.cx);
@@ -83,11 +73,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                 let mut ceb = SiftErrBuf::default();
                 let _top_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let mut bcx = ptr::null_mut();
-                let st = sift_f2s3_chk_mcxt_create_try(
-                    c"sift pin window batch".as_ptr(),
-                    &mut bcx,
-                    &mut ceb,
-                );
+                let st = sift_f2s3_chk_mcxt_create_try(c"sift pin window batch".as_ptr(), &mut bcx, &mut ceb);
                 drop(_top_mcxt);
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let old = sift_pg_base::pg::mcxt_current();
@@ -105,10 +91,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                         let mut gids = [0u32; SIFT_GRANULE_READ_BATCH];
                         let mut decs = [ptr::null::<bool>(); SIFT_GRANULE_READ_BATCH];
                         let (mut bytes, mut n) = (0usize, 0usize);
-                        while i + n < wr.jobs.len()
-                            && n < SIFT_GRANULE_READ_BATCH
-                            && wr.jobs[i + n].part == part_id
-                        {
+                        while i + n < wr.jobs.len() && n < SIFT_GRANULE_READ_BATCH && wr.jobs[i + n].part == part_id {
                             let g = wr.jobs[i + n].granule;
                             let gl = sift_f2s3_pin_win_gran_len(pt.pin, g);
                             bytes += (gl + 7) & !7;
@@ -256,17 +239,7 @@ pub struct SiftPinSlotViewAArgs {
     pub out: *mut c_void,
 }
 pub unsafe fn sift_pin_slot_view_a(
-    SiftPinSlotViewAArgs {
-        sl,
-        a,
-        err,
-        memo,
-        leaf,
-        codes,
-        rows,
-        nrows,
-        out,
-    }: SiftPinSlotViewAArgs,
+    SiftPinSlotViewAArgs { sl, a, err, memo, leaf, codes, rows, nrows, out }: SiftPinSlotViewAArgs,
 ) -> bool {
     unsafe {
         let s = &*sl.cast::<CPinSlot>();

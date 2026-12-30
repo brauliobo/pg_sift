@@ -1,11 +1,11 @@
 use crate::types::{
-    CColPred, CGranuleDesc, CPartDesc, CShmIndexMeta, CSiftF2Loc, CSiftPartitionEntry,
-    CSiftPlanSnapshot, CTidHashMatchFn, CVariantExcSummary, TidScan,
+    CColPred, CGranuleDesc, CPartDesc, CShmIndexMeta, CSiftF2Loc, CSiftPartitionEntry, CSiftPlanSnapshot,
+    CTidHashMatchFn, CVariantExcSummary, TidScan,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::{
-    SiftDictPredCache, SiftF2GranuleBuf, SiftF2PartPin, SiftParPartRef, SiftPendDelIndex,
-    SiftPredSet, SiftSkipQuery, SiftSkipReader, SiftXidHorizonCache, SiftZone,
+    SiftDictPredCache, SiftF2GranuleBuf, SiftF2PartPin, SiftParPartRef, SiftPendDelIndex, SiftPredSet, SiftSkipQuery,
+    SiftSkipReader, SiftXidHorizonCache, SiftZone,
 };
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 host_table! {

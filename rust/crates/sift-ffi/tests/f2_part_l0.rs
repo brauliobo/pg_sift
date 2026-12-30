@@ -8,8 +8,7 @@ use sift_f2_l0::l0_wire::{format_batch_slab_page, seal_slab_page};
 use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_part::prune::{SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN};
 use sift_f2_part::rdep::{
-    RdepBuilder, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP, varint_get,
-    varint_put,
+    RdepBuilder, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP, varint_get, varint_put,
 };
 use sift_f2_wire::page::crc32c;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::SiftCfBounds;
@@ -28,28 +27,21 @@ use sift_pg_f2_storage::storage::codec::cfilt::vert::sift_cf_for_vert;
 use sift_pg_f2_storage::storage::l0::delvec_wire::{
     sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
 };
-use sift_pg_f2_storage::storage::l0::rdep::{
-    SiftRdepEncodeCompositeArgs, sift_rdep_encode_composite,
-};
+use sift_pg_f2_storage::storage::l0::rdep::{SiftRdepEncodeCompositeArgs, sift_rdep_encode_composite};
 use sift_pg_f2_storage::storage::l0::rdep_read::{
-    SiftRdepBmCtx, SiftRdepLookupHashArgs, sift_rdep_lookup_hash, sift_rdep_lookup_i64,
-    sift_rdep_mark_bm, sift_rdep_validate, sift_rdep_validate_header,
+    SiftRdepBmCtx, SiftRdepLookupHashArgs, sift_rdep_lookup_hash, sift_rdep_lookup_i64, sift_rdep_mark_bm,
+    sift_rdep_validate, sift_rdep_validate_header,
 };
-use sift_pg_f2_storage::storage::l0::rowbuf_reorder::{
-    sift_rowbuf_drop_at, sift_rowbuf_drop_sub, sift_rowbuf_permute,
-};
+use sift_pg_f2_storage::storage::l0::rowbuf_reorder::{sift_rowbuf_drop_at, sift_rowbuf_drop_sub, sift_rowbuf_permute};
 use sift_pg_f2_storage::storage::l0::rowbuf_sort::{
-    SiftPartSpec, SiftRowBuf, SiftStrArena, sift_rowbuf_cmp_val, sift_rowbuf_sort,
-    sift_rowbuf_sort_perm,
+    SiftPartSpec, SiftRowBuf, SiftStrArena, sift_rowbuf_cmp_val, sift_rowbuf_sort, sift_rowbuf_sort_perm,
 };
 use sift_pg_f2_storage::storage::l0::vers_codec::{
-    SIFT_PART_F24_COMPACT_VERS, SiftPartBuf, SiftRowVer, SiftVersV2Hdr, sift_vers_v2_decode_slice,
-    sift_vers_v2_encode, sift_vers_v2_maybe_compact, sift_vers_v2_validate,
-    sift_vers_v2_validate_hdr,
+    SIFT_PART_F24_COMPACT_VERS, SiftPartBuf, SiftRowVer, SiftVersV2Hdr, sift_vers_v2_decode_slice, sift_vers_v2_encode,
+    sift_vers_v2_maybe_compact, sift_vers_v2_validate, sift_vers_v2_validate_hdr,
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
-    sift_f2_zone_verdict,
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
 };
 
 // ============================================================================
@@ -79,13 +71,7 @@ pub unsafe extern "C" fn sift_host_alloc(
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
     // SAFETY: valid layout.
-    let raw = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let raw = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     if raw.is_null() {
         return ptr::null_mut();
     }
@@ -129,8 +115,7 @@ pub unsafe extern "C" fn sift_host_realloc(
         let dst = sift_host_alloc(ptr::null_mut(), tracker, new_bytes, 16, false, err);
         if !ptr_in.is_null() && !dst.is_null() {
             let user = ptr_in.cast::<u8>();
-            let old = ptr::read(user.sub(16).cast::<usize>())
-                .saturating_sub(ptr::read(user.sub(8).cast::<usize>()));
+            let old = ptr::read(user.sub(16).cast::<usize>()).saturating_sub(ptr::read(user.sub(8).cast::<usize>()));
             ptr::copy_nonoverlapping(user, dst.cast::<u8>(), old.min(new_bytes));
             sift_host_free(ptr_in);
         }
@@ -153,15 +138,7 @@ pub extern "C" fn sift_f2e_pg_collate_is_c(_collid: u32) -> bool {
 // ============================================================================
 
 fn cf_range(lo: i64, hi: i64) -> SiftCfTest {
-    SiftCfTest {
-        kind: SiftCfKind::Range,
-        lo,
-        hi,
-        set: ptr::null(),
-        nset: 0,
-        member: ptr::null(),
-        nmember: 0,
-    }
+    SiftCfTest { kind: SiftCfKind::Range, lo, hi, set: ptr::null(), nset: 0, member: ptr::null(), nmember: 0 }
 }
 
 #[test]
@@ -190,14 +167,8 @@ fn cfilt_for_rle_dict_bool_and_vert_parity() {
     // Dict filter
     let mb = [(1u64 << 1) | (1u64 << 3)];
     let codes = [0u8, 1, 2, 3, 4, 1, 3, 0];
-    let cdict = SiftCfDict {
-        dict_n: 5,
-        bits: 8,
-        n: 8,
-        packed: codes.as_ptr(),
-        match_bits: mb.as_ptr(),
-        live: ptr::null(),
-    };
+    let cdict =
+        SiftCfDict { dict_n: 5, bits: 8, n: 8, packed: codes.as_ptr(), match_bits: mb.as_ptr(), live: ptr::null() };
     let mut dout = [0u64; 1];
     // SAFETY: valid dict filter inputs.
     let dict_res = unsafe { sift_cf_dict(&cdict, dout.as_mut_ptr()) };
@@ -240,11 +211,7 @@ fn cfilt_for_rle_dict_bool_and_vert_parity() {
         n: 10,
         check: ptr::null(),
         words: ptr::null(),
-        range: SiftCfBounds {
-            known: true,
-            vmin: 100,
-            vmax: 145,
-        },
+        range: SiftCfBounds { known: true, vmin: 100, vmax: 145 },
         live: ptr::null(),
     };
     let dtest = cf_range(110, 125);
@@ -261,26 +228,18 @@ fn cfilt_for_rle_dict_bool_and_vert_parity() {
 
 #[test]
 fn vers_v2_roundtrip_and_compact() {
-    let rows: Vec<SiftRowVer> = (0..256u32)
-        .map(|i| SiftRowVer {
-            xmin: 1000 + (i % 4),
-            cmin: i % 2,
-        })
-        .collect();
+    let rows: Vec<SiftRowVer> = (0..256u32).map(|i| SiftRowVer { xmin: 1000 + (i % 4), cmin: i % 2 }).collect();
     let mut enc_buf: *mut c_char = ptr::null_mut();
     let mut enc_len = 0u64;
     // SAFETY: valid `rows` slice and output pointers.
-    let ok = unsafe {
-        sift_vers_v2_encode(rows.as_ptr(), rows.len() as u64, &mut enc_buf, &mut enc_len)
-    };
+    let ok = unsafe { sift_vers_v2_encode(rows.as_ptr(), rows.len() as u64, &mut enc_buf, &mut enc_len) };
     assert!(ok);
     assert!(!enc_buf.is_null());
     assert!(enc_len < (rows.len() * 8) as u64);
 
     let mut hdr = SiftVersV2Hdr::default();
     // SAFETY: `enc_buf` holds `enc_len` valid bytes.
-    let vhdr =
-        unsafe { sift_vers_v2_validate_hdr(enc_buf.cast(), enc_len, rows.len() as u64, &mut hdr) };
+    let vhdr = unsafe { sift_vers_v2_validate_hdr(enc_buf.cast(), enc_len, rows.len() as u64, &mut hdr) };
     assert!(vhdr.is_null());
     assert_eq!(hdr.bit_width, 2);
     assert_eq!(hdr.palette_n, 4);
@@ -293,15 +252,7 @@ fn vers_v2_roundtrip_and_compact() {
     let dec_ok = unsafe {
         let pal = enc_buf.add(16).cast::<SiftRowVer>();
         let packed = enc_buf.add(16 + 4 * 8 + 1).cast::<u8>();
-        sift_vers_v2_decode_slice(
-            pal,
-            hdr.palette_n,
-            hdr.bit_width,
-            packed,
-            2,
-            20,
-            decoded.as_mut_ptr(),
-        )
+        sift_vers_v2_decode_slice(pal, hdr.palette_n, hdr.bit_width, packed, 2, 20, decoded.as_mut_ptr())
     };
     assert!(dec_ok);
     assert_eq!(&decoded[..], &rows[5..25]);
@@ -311,25 +262,10 @@ fn vers_v2_roundtrip_and_compact() {
     // Test `sift_vers_v2_maybe_compact`
     let raw_bytes = rows.len() * core::mem::size_of::<SiftRowVer>();
     // SAFETY: allocates host buffer matching C `SiftPartBuf`.
-    let raw_ptr = unsafe {
-        sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            raw_bytes,
-            8,
-            false,
-            ptr::null_mut(),
-        )
-    };
+    let raw_ptr = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), raw_bytes, 8, false, ptr::null_mut()) };
     // SAFETY: copies `rows` into `raw_ptr`.
-    unsafe {
-        ptr::copy_nonoverlapping(rows.as_ptr().cast::<u8>(), raw_ptr.cast::<u8>(), raw_bytes)
-    };
-    let mut pb = SiftPartBuf {
-        data: raw_ptr.cast(),
-        len: raw_bytes as u64,
-        cap: raw_bytes as u64,
-    };
+    unsafe { ptr::copy_nonoverlapping(rows.as_ptr().cast::<u8>(), raw_ptr.cast::<u8>(), raw_bytes) };
+    let mut pb = SiftPartBuf { data: raw_ptr.cast(), len: raw_bytes as u64, cap: raw_bytes as u64 };
     let mut flags = 0u32;
     // SAFETY: `pb` owns host-allocated memory.
     assert!(unsafe { sift_vers_v2_maybe_compact(true, &mut pb, &mut flags) });
@@ -359,12 +295,7 @@ fn zone_verdict_int_and_float_nan_semantics() {
         lane: 0,
         name: ptr::null(),
     };
-    let zone = SiftZone {
-        min_bits: 10i64 as u64,
-        max_bits: 20i64 as u64,
-        nnull: 0,
-        flags: 0,
-    };
+    let zone = SiftZone { min_bits: 10i64 as u64, max_bits: 20i64 as u64, nnull: 0, flags: 0 };
     let val5 = SiftColValue {
         v: SiftColValUnion { i: 5 },
         len: 0,
@@ -375,56 +306,28 @@ fn zone_verdict_int_and_float_nan_semantics() {
         xplen: 0,
         tag: 0,
     };
-    let pred = |op: u32, vals: *const SiftColValue| SiftColPred {
-        col: 0,
-        op,
-        nvals: 1,
-        vals,
-        collid: 0,
-        exc_pass: false,
-    };
+    let pred =
+        |op: u32, vals: *const SiftColValue| SiftColPred { col: 0, op, nvals: 1, vals, collid: 0, exc_pass: false };
     let verdict = |def: &SiftColDef, p: &SiftColPred, z: &SiftZone| {
         // SAFETY: valid pointers.
         unsafe { sift_f2_zone_verdict(def, p, z, 100, false, ptr::null_mut()) }
     };
-    assert_eq!(
-        verdict(&int_def, &pred(1, &val5), &zone),
-        ZoneVerdict::ZNone
-    );
+    assert_eq!(verdict(&int_def, &pred(1, &val5), &zone), ZoneVerdict::ZNone);
     assert_eq!(verdict(&int_def, &pred(6, &val5), &zone), ZoneVerdict::ZAll);
 
     // Float zone with NaN + ALL_INT_EXACT
-    let f_def = SiftColDef {
-        store: 3,
-        col_type: 6,
-        ..int_def
-    };
+    let f_def = SiftColDef { store: 3, col_type: 6, ..int_def };
     let fzone = SiftZone {
         min_bits: 1.0f64.to_bits(),
         max_bits: 10.0f64.to_bits(),
         nnull: 0,
         flags: SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN | SIFT_ZONE_ALL_INT_EXACT,
     };
-    let val_frac = SiftColValue {
-        v: SiftColValUnion { f: 3.5 },
-        ..val5
-    };
-    assert_eq!(
-        verdict(&f_def, &pred(1, &val_frac), &fzone),
-        ZoneVerdict::ZNone
-    );
-    let fzone_nan = SiftZone {
-        flags: SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN,
-        ..fzone
-    };
-    let val_nan = SiftColValue {
-        v: SiftColValUnion { f: f64::NAN },
-        ..val5
-    };
-    assert_eq!(
-        verdict(&f_def, &pred(1, &val_nan), &fzone_nan),
-        ZoneVerdict::ZMaybe
-    );
+    let val_frac = SiftColValue { v: SiftColValUnion { f: 3.5 }, ..val5 };
+    assert_eq!(verdict(&f_def, &pred(1, &val_frac), &fzone), ZoneVerdict::ZNone);
+    let fzone_nan = SiftZone { flags: SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN, ..fzone };
+    let val_nan = SiftColValue { v: SiftColValUnion { f: f64::NAN }, ..val5 };
+    assert_eq!(verdict(&f_def, &pred(1, &val_nan), &fzone_nan), ZoneVerdict::ZMaybe);
 }
 
 // ============================================================================
@@ -447,15 +350,7 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
     for slice in [5, 500, 5000, 50_000] {
         builder.add_hash(SIFT_RDEP_DOMAIN_LOOKUP_MAP, 2, 0xCAFE, slice);
     }
-    builder.add_composite(
-        SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-        3,
-        0xBEEF,
-        Some(b"alpha"),
-        Some(b"beta"),
-        None,
-        19,
-    );
+    builder.add_composite(SIFT_RDEP_DOMAIN_LOOKUP_MAP, 3, 0xBEEF, Some(b"alpha"), Some(b"beta"), None, 19);
     let section = builder.finish(50_000).unwrap().unwrap();
     let sec = section.as_ptr().cast();
     let sec_len = section.len() as u64;
@@ -467,11 +362,7 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
 
     // Lookup into bitmap via `sift_rdep_mark_bm`
     let mut bm = [0u8; 8];
-    let mut bm_ctx = SiftRdepBmCtx {
-        bm: bm.as_mut_ptr(),
-        limit: 64,
-        nset: 0,
-    };
+    let mut bm_ctx = SiftRdepBmCtx { bm: bm.as_mut_ptr(), limit: 64, nset: 0 };
     // SAFETY: valid `sec` and `bm_ctx`.
     let hit = unsafe {
         sift_rdep_lookup_i64(
@@ -534,17 +425,8 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
     unsafe fn alloc_copy<T: Copy>(src: &[T]) -> *mut T {
         let bytes = core::mem::size_of_val(src);
         // SAFETY: test allocator.
-        let p = unsafe {
-            sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                bytes,
-                8,
-                false,
-                ptr::null_mut(),
-            )
-            .cast::<T>()
-        };
+        let p =
+            unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 8, false, ptr::null_mut()).cast::<T>() };
         // SAFETY: copies `src` into newly allocated `p`.
         unsafe { ptr::copy_nonoverlapping(src.as_ptr(), p, src.len()) };
         p
@@ -614,13 +496,8 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
     assert_eq!(unsafe { sift_rowbuf_cmp_val(&rb, 1, 1, 3) }, 1);
 
     let sort_cols = [0u16, 1u16];
-    let spec = SiftPartSpec {
-        ncols: 2,
-        kinds: kinds.as_ptr(),
-        nsort: 2,
-        sort_cols: sort_cols.as_ptr(),
-        sort_flags: [0u8; 8],
-    };
+    let spec =
+        SiftPartSpec { ncols: 2, kinds: kinds.as_ptr(), nsort: 2, sort_cols: sort_cols.as_ptr(), sort_flags: [0u8; 8] };
     let mut perm: [c_int; 4] = [0; 4];
     // SAFETY: valid `rb`, `spec`, `perm`.
     unsafe { sift_rowbuf_sort_perm(&rb, &spec, perm.as_mut_ptr()) };
@@ -702,23 +579,13 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
 
     let mut ent_off = 0u32;
     // SAFETY: valid v2 DV20 stream.
-    let cov_err = unsafe {
-        sift_dv_cov_check_stream(stream.as_ptr().cast(), stream.len() as u32, &mut ent_off)
-    };
+    let cov_err = unsafe { sift_dv_cov_check_stream(stream.as_ptr().cast(), stream.len() as u32, &mut ent_off) };
     assert!(cov_err.is_null());
     assert_eq!(ent_off as usize, total_len);
 
     let mut base_len = 0u32;
     // SAFETY: valid v2 DV20 stream.
-    let chk_err = unsafe {
-        sift_dvd_check_stream(
-            stream.as_ptr().cast(),
-            stream.len() as u32,
-            42,
-            7,
-            &mut base_len,
-        )
-    };
+    let chk_err = unsafe { sift_dvd_check_stream(stream.as_ptr().cast(), stream.len() as u32, 42, 7, &mut base_len) };
     assert!(chk_err.is_null());
     assert_eq!(base_len as usize, stream.len());
     // SAFETY: computes base CRC.
@@ -730,9 +597,7 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
     bad[0] ^= 0xFF;
     let mut base_len2 = 0u32;
     // SAFETY: checks corrupt stream returns non-null C error string.
-    let bad_err = unsafe {
-        sift_dvd_check_stream(bad.as_ptr().cast(), bad.len() as u32, 42, 7, &mut base_len2)
-    };
+    let bad_err = unsafe { sift_dvd_check_stream(bad.as_ptr().cast(), bad.len() as u32, 42, 7, &mut base_len2) };
     assert!(!bad_err.is_null());
     // SAFETY: `bad_err` is a static NUL-terminated string.
     assert!(!unsafe { CStr::from_ptr(bad_err) }.to_bytes().is_empty());

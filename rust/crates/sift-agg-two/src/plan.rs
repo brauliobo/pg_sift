@@ -44,54 +44,29 @@ pub fn two_gen_fits_generic_keys(
         return false;
     }
     let need_slots =
-        ((g_set * (SIFT_HT_MAX_LOAD_DEN as f64) / (SIFT_HT_MAX_LOAD_NUM as f64)).ceil() as u64)
-            .max(SIFT_HT_MIN_SLOTS);
+        ((g_set * (SIFT_HT_MAX_LOAD_DEN as f64) / (SIFT_HT_MAX_LOAD_NUM as f64)).ceil() as u64).max(SIFT_HT_MIN_SLOTS);
     let ht_cap = need_slots.next_power_of_two();
     let grow_at = ht_cap * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN;
     let g_ceil = g_set.ceil() as u64;
-    let ext_cap = if naggs > 1 {
-        g_ceil.max(SIFT_HT_MIN_SLOTS).next_power_of_two()
-    } else {
-        0
-    };
-    let ht_mult = if g_ceil.saturating_add(SIFT_VEC_LEN as u64) > grow_at {
-        3.0
-    } else {
-        1.0
-    };
+    let ext_cap = if naggs > 1 { g_ceil.max(SIFT_HT_MIN_SLOTS).next_power_of_two() } else { 0 };
+    let ht_mult = if g_ceil.saturating_add(SIFT_VEC_LEN as u64) > grow_at { 3.0 } else { 1.0 };
     let set_bytes = ht_mult * (ht_cap as f64) * (SIFT_AGG_SLOT64_SIZE + 1.0)
         + (ext_cap as f64) * (naggs.max(0) as f64) * AGG_ACC_SIZE;
     let vcap = g_ceil.max(64).next_power_of_two();
-    let tslots = ((g_set * 2.0).ceil() as u64 + 1)
-        .max(64)
-        .next_power_of_two();
+    let tslots = ((g_set * 2.0).ceil() as u64 + 1).max(64).next_power_of_two();
 
     let mut wide_per_group = 0.0;
     if keys.len() > 1 {
         for k in keys {
-            wide_per_group += if !k.is_generic && k.is_text {
-                4.0 + (k.avg_width.max(16) as f64)
-            } else {
-                8.0
-            };
+            wide_per_group += if !k.is_generic && k.is_text { 4.0 + (k.avg_width.max(16) as f64) } else { 8.0 };
         }
     }
-    let mut bytes = ks
-        * (set_bytes
-            + if keys.len() > 1 {
-                g_set * wide_per_group
-            } else {
-                0.0
-            });
+    let mut bytes = ks * (set_bytes + if keys.len() > 1 { g_set * wide_per_group } else { 0.0 });
     for k in keys {
         if !k.is_generic {
             continue;
         }
-        let w = if k.typbyval {
-            0.0
-        } else {
-            k.avg_width.max(24) as f64
-        };
+        let w = if k.typbyval { 0.0 } else { k.avg_width.max(24) as f64 };
         let raw_w = k.avg_width.max(8) as f64;
         bytes += (SIFT_VEC_LEN as f64) * 8.0
             + g_set * w
@@ -109,11 +84,7 @@ pub fn two_gen_fits_generic_keys(
 #[inline]
 pub fn two_gen_avail_mem(hash_limit: u64, work_mem_kb: i32, has_dist: bool) -> f64 {
     let budget = hash_limit as f64;
-    if has_dist {
-        budget - (budget / 2.0).min((work_mem_kb as f64) * 1024.0)
-    } else {
-        budget
-    }
+    if has_dist { budget - (budget / 2.0).min((work_mem_kb as f64) * 1024.0) } else { budget }
 }
 
 /// Computes `sift_two_gen_fits` when `keyed_sets == 0`.
@@ -128,11 +99,7 @@ pub fn two_common_key_mask(nkeys: i32, set_masks: &[u32]) -> u32 {
         return 0;
     }
     if set_masks.is_empty() {
-        return if nkeys >= 32 {
-            u32::MAX
-        } else {
-            (1u32 << (nkeys as u32)) - 1
-        };
+        return if nkeys >= 32 { u32::MAX } else { (1u32 << (nkeys as u32)) - 1 };
     }
     let mut mask = set_masks[0];
     for &m in &set_masks[1..] {
@@ -153,23 +120,13 @@ pub const fn two_const_bitwise_ok(const_type: u32, text_bytes_eq: bool) -> bool 
 
 /// Computes blended cost for a stored/scope arm (`two_arm_stored_blend`).
 #[inline]
-pub fn two_arm_stored_blend(
-    stored: f64,
-    stored_read_cost: f64,
-    stream_cost: f64,
-    children_cost: f64,
-) -> f64 {
+pub fn two_arm_stored_blend(stored: f64, stored_read_cost: f64, stream_cost: f64, children_cost: f64) -> f64 {
     stored * (children_cost + stored_read_cost) + (1.0 - stored) * stream_cost
 }
 
 /// Computes scope arm `(fold_cells, total_cost)`.
 #[inline]
-pub fn two_arm_scope_cost(
-    arm_rows: f64,
-    stored: f64,
-    read_cost: f64,
-    stream_cost: f64,
-) -> (f64, f64) {
+pub fn two_arm_scope_cost(arm_rows: f64, stored: f64, read_cost: f64, stream_cost: f64) -> (f64, f64) {
     let fold_cells = stored + arm_rows * (1.0 - stored);
     let cost = two_arm_stored_blend(stored, read_cost, stream_cost, 0.0);
     (fold_cells, cost)
@@ -177,12 +134,7 @@ pub fn two_arm_scope_cost(
 
 /// Computes stored-preagg arm fallback cost when no summary read cost applies.
 #[inline]
-pub fn two_arm_stored_fallback_cost(
-    cp_total_cost: f64,
-    cp_rows: f64,
-    cpu_tuple_cost: f64,
-    stored: f64,
-) -> f64 {
+pub fn two_arm_stored_fallback_cost(cp_total_cost: f64, cp_rows: f64, cpu_tuple_cost: f64, stored: f64) -> f64 {
     (cp_total_cost - cp_rows * cpu_tuple_cost * (0.5 + 0.5 * stored)).max(0.0)
 }
 
@@ -208,13 +160,7 @@ pub fn two_bin_op_of_name(name: &[u8], swapped: bool) -> Option<u8> {
 
 /// Computes `mapping_entity_dim`: returns the unique dim index in `dims` referenced by
 /// `dead_lookup` keys (`key_mask`), or `-1` if 0 or >1 dims match.
-pub fn two_mapping_entity_dim(
-    key_mask: u32,
-    key_srcs: &[u32],
-    key_dims: &[i32],
-    max_dims: i32,
-    dims: u32,
-) -> i32 {
+pub fn two_mapping_entity_dim(key_mask: u32, key_srcs: &[u32], key_dims: &[i32], max_dims: i32, dims: u32) -> i32 {
     const SAGG_SRC_DIM: u32 = 1;
     let mut entity_dims = 0u32;
     let mut m = key_mask;
@@ -230,11 +176,7 @@ pub fn two_mapping_entity_dim(
             entity_dims |= dims & (1u32 << (key_dims[idx] as u32));
         }
     }
-    if entity_dims.count_ones() == 1 {
-        entity_dims.trailing_zeros() as i32
-    } else {
-        -1
-    }
+    if entity_dims.count_ones() == 1 { entity_dims.trailing_zeros() as i32 } else { -1 }
 }
 
 /// Checks whether any arm in `SiftAggExt` has a star join preserving the dimension side.
@@ -375,21 +317,13 @@ pub const fn two_map_inner_elem_agg(
     }
     let num_cls = matches!(oa_cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_F64);
     if ia_kind == SAGG_SUM && (oa_kind == SAGG_SUM || oa_kind == SAGG_AVG) && num_cls {
-        let src = if oa_kind == SAGG_SUM {
-            STWO_AGG_ELEM_SUM
-        } else {
-            STWO_AGG_ELEM_SUM_AVG
-        };
+        let src = if oa_kind == SAGG_SUM { STWO_AGG_ELEM_SUM } else { STWO_AGG_ELEM_SUM_AVG };
         return (src, ia_slot);
     }
-    if ((oa_kind == SAGG_MIN && ia_kind == SAGG_MIN)
-        || (oa_kind == SAGG_MAX && ia_kind == SAGG_MAX))
-        && num_cls
-    {
+    if ((oa_kind == SAGG_MIN && ia_kind == SAGG_MIN) || (oa_kind == SAGG_MAX && ia_kind == SAGG_MAX)) && num_cls {
         return (STWO_AGG_ELEM_MINMAX, ia_slot);
     }
-    if (oa_kind == SAGG_SUM || oa_kind == SAGG_AVG) && ia_kind == SAGG_COUNT && oa_typid == INT8OID
-    {
+    if (oa_kind == SAGG_SUM || oa_kind == SAGG_AVG) && ia_kind == SAGG_COUNT && oa_typid == INT8OID {
         return (STWO_AGG_ELEM_CNT_COL, ia_slot);
     }
     (0, 0)

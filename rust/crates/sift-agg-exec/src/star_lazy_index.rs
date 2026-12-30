@@ -86,8 +86,5 @@ pub const fn lazy_const_op_matches(
     op_inputcollid: u32,
     opcode: u32,
 ) -> bool {
-    opno != 0
-        && strategy == bt_equal_strategy
-        && (indcollation == 0 || indcollation == op_inputcollid)
-        && opcode != 0
+    opno != 0 && strategy == bt_equal_strategy && (indcollation == 0 || indcollation == op_inputcollid) && opcode != 0
 }

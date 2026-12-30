@@ -1,23 +1,19 @@
 use crate::f2::scope::common::Datum;
 pub(crate) use crate::f2::scope::leaf::custom_scan::{
-    f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_scope_view,
-    f2s_pg_state_tail, f2s_pg_tz_op, fallback_reason, scan_column_type, start_memory_tracking,
-    store_result_row,
+    f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_scope_view, f2s_pg_state_tail,
+    f2s_pg_tz_op, fallback_reason, scan_column_type, start_memory_tracking, store_result_row,
 };
 pub(crate) use crate::f2::scope::leaf::entity_probe::{
-    EntityOp, base_type, bind_index_quals, btree_cursor_close, btree_cursor_eval,
-    btree_cursor_matches, btree_cursor_open, btree_cursor_probe, clause_text_equality,
-    constant_fields, dimension_predicates_match, drop_tuple_slot, element_leaf_supported,
-    excluded_column_supported, f2s_pg_entity_op, fold_distinct_batch, fold_group_batch,
-    free_expression_context, index_store_pointer, load_scope_config, make_expression_context,
-    make_tuple_slot, pair_layout_supported, reset_expression_context, scope_member_set,
-    scope_readiness, slot_step, spine_key_value, spine_next_group, star_dimension_pointer,
-    storage_read_step,
+    EntityOp, base_type, bind_index_quals, btree_cursor_close, btree_cursor_eval, btree_cursor_matches,
+    btree_cursor_open, btree_cursor_probe, clause_text_equality, constant_fields, dimension_predicates_match,
+    drop_tuple_slot, element_leaf_supported, excluded_column_supported, f2s_pg_entity_op, fold_distinct_batch,
+    fold_group_batch, free_expression_context, index_store_pointer, load_scope_config, make_expression_context,
+    make_tuple_slot, pair_layout_supported, reset_expression_context, scope_member_set, scope_readiness, slot_step,
+    spine_key_value, spine_next_group, star_dimension_pointer, storage_read_step,
 };
 pub(crate) use crate::f2::scope::leaf::plan::{
-    close_relation, decode_scope_key, encode_scope_key, f2s_pg_derived_init,
-    f2s_pg_live_key_members, open_relation, plan_keymap, relation_identity, relation_store_shape,
-    release_relation, repeatable_read_state,
+    close_relation, decode_scope_key, encode_scope_key, f2s_pg_derived_init, f2s_pg_live_key_members, open_relation,
+    plan_keymap, relation_identity, relation_store_shape, release_relation, repeatable_read_state,
 };
 use crate::scope::exec::run::abi::{CScopeStateTail, ScopeView};
 pub use crate::scope::exec::run::cube::*;
@@ -43,8 +39,8 @@ pub const PV_TWO_EMIT: u32 = 8;
 pub const PV_TWO_TARGET: u32 = 9;
 
 pub use crate::pg::externs::{
-    sift_f2agg_mcxt_create, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+    sift_f2agg_mcxt_create, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes, sift_host_pg_mcxt_delete,
+    sift_host_pg_mcxt_reset,
 };
 
 #[inline]
@@ -82,10 +78,7 @@ pub unsafe fn scope_view(sc: *const sift_abi::HostScope) -> ScopeView {
 }
 
 #[inline]
-pub unsafe fn pg_mcxt_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-) -> Result<*mut HostMemCtx, SiftError> {
+pub unsafe fn pg_mcxt_create(parent: *mut HostMemCtx, name: *const c_char) -> Result<*mut HostMemCtx, SiftError> {
     call_host_init(ptr::null_mut(), |out, err| {
         let cx = unsafe { sift_f2agg_mcxt_create(parent, name, err) };
         if cx.is_null() {
@@ -115,22 +108,9 @@ pub unsafe fn pg_pfree<T>(p: *mut T) {
 }
 
 #[inline]
-pub unsafe fn pg_alloc_aligned(
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> Result<*mut u8, SiftError> {
+pub unsafe fn pg_alloc_aligned(bytes: usize, align: usize, zero: bool) -> Result<*mut u8, SiftError> {
     call_host_init(ptr::null_mut(), |out, err| {
-        let p = unsafe {
-            crate::c::sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                bytes.max(1),
-                align,
-                zero,
-                err,
-            )
-        };
+        let p = unsafe { crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes.max(1), align, zero, err) };
         if p.is_null() {
             SiftStatus::ErrHostPropagate
         } else {
@@ -172,26 +152,15 @@ pub unsafe fn list_const(l: *const c_void, idx: i32) -> (Datum, bool) {
 }
 
 pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
-    let text = unsafe {
-        primitive::StrVal::new(list_nth(l.cast(), idx).cast())
-            .query()
-            .arg0
-            .cast::<c_char>()
-    };
-    (
-        text,
-        unsafe { sift_pg_base::cstr::cstr_bytes(text) }.len() as u32,
-    )
+    let text = unsafe { primitive::StrVal::new(list_nth(l.cast(), idx).cast()).query().arg0.cast::<c_char>() };
+    (text, unsafe { sift_pg_base::cstr::cstr_bytes(text) }.len() as u32)
 }
 
 pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
     unsafe {
         let pair = list_nth(l.cast(), idx);
         if node_view(pair.cast(), false).kind != 8 {
-            return (
-                pg_list_nth_int(pair.cast(), 0),
-                pg_list_nth_int(pair.cast(), 1),
-            );
+            return (pg_list_nth_int(pair.cast(), 0), pg_list_nth_int(pair.cast(), 1));
         }
         let integer = |i| primitive::IntVal::new(list_nth(pair.cast(), i).cast());
         let first = integer(0).query().index0;
@@ -202,12 +171,9 @@ pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
 
 pub unsafe fn const_lists_equal(l: *const c_void, i: i32, j: i32) -> bool {
     unsafe {
-        leaf::custom_scan::ConstantListsEqual::new(
-            list_nth(l.cast(), i).cast(),
-            list_nth(l.cast(), j).cast(),
-        )
-        .query()
-        .equal
+        leaf::custom_scan::ConstantListsEqual::new(list_nth(l.cast(), i).cast(), list_nth(l.cast(), j).cast())
+            .query()
+            .equal
     }
 }
 
@@ -231,15 +197,8 @@ pub struct CssMeta {
 #[inline]
 pub unsafe fn css_meta(css: *mut PgCustomScanState) -> CssMeta {
     let meta = unsafe { leaf::custom_scan::Spec::new(css.cast()).query() };
-    let leaf::custom_scan::Spec {
-        arg1: ps_list,
-        arg2: expr_list,
-        arg3: tlist,
-        arg4: ec,
-        arg5: snap,
-        arg6: ps,
-        ..
-    } = meta;
+    let leaf::custom_scan::Spec { arg1: ps_list, arg2: expr_list, arg3: tlist, arg4: ec, arg5: snap, arg6: ps, .. } =
+        meta;
     CssMeta {
         nps: meta.index0,
         nexprs: meta.index1,
@@ -255,29 +214,13 @@ pub unsafe fn css_meta(css: *mut PgCustomScanState) -> CssMeta {
 unsafe fn child_run(child: *mut c_void, rescan: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
         let estate = *child.cast::<*mut c_void>().add(2);
-        let query = call_host_init(
-            leaf::preaggregate::EsQueryCxt::new(estate.cast()),
-            |r, err| r.call(err),
-        )?;
+        let query = call_host_init(leaf::preaggregate::EsQueryCxt::new(estate.cast()), |r, err| r.call(err))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(query.arg0.cast());
         let res = if rescan {
-            call_host_init(
-                leaf::custom_scan::ExecReScan::new(child.cast()),
-                |r, err| r.call(err),
-            )
-            .map(|_| child)
+            call_host_init(leaf::custom_scan::ExecReScan::new(child.cast()), |r, err| r.call(err)).map(|_| child)
         } else {
-            call_host_init(
-                leaf::custom_scan::ExecProcNode::new(child.cast()),
-                |r, err| r.call(err),
-            )
-            .map(|next| {
-                if next.flag0 {
-                    ptr::null_mut()
-                } else {
-                    next.arg0.cast()
-                }
-            })
+            call_host_init(leaf::custom_scan::ExecProcNode::new(child.cast()), |r, err| r.call(err))
+                .map(|next| if next.flag0 { ptr::null_mut() } else { next.arg0.cast() })
         };
         drop(_mcxt);
         res
@@ -298,10 +241,7 @@ pub(super) unsafe fn output_attrs(
     lengths: &mut [i16],
     byval: &mut [bool],
 ) -> Result<i32, SiftError> {
-    let desc = call_host_init(
-        leaf::custom_scan::ExecGetResultType::new(plan.cast()),
-        |r, err| unsafe { r.call(err) },
-    )?;
+    let desc = call_host_init(leaf::custom_scan::ExecGetResultType::new(plan.cast()), |r, err| unsafe { r.call(err) })?;
     let natts = desc.index1;
     if !desc.arg0.is_null() && natts >= skip + lengths.len() as i32 {
         for (i, (len, byval)) in lengths.iter_mut().zip(byval).enumerate() {
@@ -316,25 +256,12 @@ pub(super) unsafe fn output_attrs(
     Ok(natts)
 }
 
-pub unsafe fn slot_col(
-    slot: *mut sift_abi::HostSlot,
-    attno: i32,
-) -> Result<(Datum, bool, u32, i16, bool), SiftError> {
-    let value = call_host_init(
-        leaf::custom_scan::SlotGetattr::new(attno, slot.cast()),
-        |r, err| unsafe { r.call(err) },
-    )?;
-    let attr = call_host_init(
-        leaf::primitives::TupleDescAttr::new(9, attno, value.arg1),
-        |r, err| unsafe { r.call(err) },
-    )?;
-    Ok((
-        value.value0 as Datum,
-        value.flag0,
-        attr.oid0,
-        attr.index1 as i16,
-        attr.flag0,
-    ))
+pub unsafe fn slot_col(slot: *mut sift_abi::HostSlot, attno: i32) -> Result<(Datum, bool, u32, i16, bool), SiftError> {
+    let value =
+        call_host_init(leaf::custom_scan::SlotGetattr::new(attno, slot.cast()), |r, err| unsafe { r.call(err) })?;
+    let attr =
+        call_host_init(leaf::primitives::TupleDescAttr::new(9, attno, value.arg1), |r, err| unsafe { r.call(err) })?;
+    Ok((value.value0 as Datum, value.flag0, attr.oid0, attr.index1 as i16, attr.flag0))
 }
 
 unsafe fn eval_in_plan(
@@ -354,10 +281,7 @@ unsafe fn eval_in_plan(
     Ok((value.value0 as Datum, value.flag0))
 }
 
-pub unsafe fn eval_expr(
-    es: *mut sift_abi::PgExplainState,
-    ec: *mut c_void,
-) -> Result<(Datum, bool), SiftError> {
+pub unsafe fn eval_expr(es: *mut sift_abi::PgExplainState, ec: *mut c_void) -> Result<(Datum, bool), SiftError> {
     unsafe { eval_in_plan(es, ec, ptr::null_mut()) }
 }
 
@@ -365,14 +289,9 @@ pub unsafe fn init_expr(
     ps: *mut sift_abi::handles::PlanState,
     expr: *mut sift_abi::PgNode,
 ) -> Result<(*mut c_void, u32), SiftError> {
-    let typ = call_host_init(
-        leaf::primitives::ExprType::new(3, expr.cast()),
-        |r, err| unsafe { r.call(err) },
-    )?;
-    let state = call_host_init(
-        leaf::custom_scan::ExecInitExpr::new(expr.cast(), ps.cast()),
-        |r, err| unsafe { r.call(err) },
-    )?;
+    let typ = call_host_init(leaf::primitives::ExprType::new(3, expr.cast()), |r, err| unsafe { r.call(err) })?;
+    let state =
+        call_host_init(leaf::custom_scan::ExecInitExpr::new(expr.cast(), ps.cast()), |r, err| unsafe { r.call(err) })?;
     Ok((state.arg0.cast(), typ.oid0))
 }
 
@@ -386,85 +305,43 @@ pub unsafe fn init_and_eval_expr(
     Ok((value, null, oid))
 }
 
-pub unsafe fn type_ops(
-    typid: u32,
-) -> Result<(*mut c_void, *mut c_void, i16, bool, bool), SiftError> {
-    let ops = call_host_init(
-        leaf::primitives::LookupTypeCache::new(5, typid),
-        |r, err| unsafe { r.call(err) },
-    )?;
-    let ty = call_host_init(
-        leaf::primitives::GetTyplenbyval::new(typid),
-        |r, err| unsafe { r.call(err) },
-    )?;
-    Ok((
-        ops.arg0.cast(),
-        ops.arg1.cast(),
-        ty.index0 as i16,
-        ty.flag0,
-        ops.flag0,
-    ))
+pub unsafe fn type_ops(typid: u32) -> Result<(*mut c_void, *mut c_void, i16, bool, bool), SiftError> {
+    let ops = call_host_init(leaf::primitives::LookupTypeCache::new(5, typid), |r, err| unsafe { r.call(err) })?;
+    let ty = call_host_init(leaf::primitives::GetTyplenbyval::new(typid), |r, err| unsafe { r.call(err) })?;
+    Ok((ops.arg0.cast(), ops.arg1.cast(), ty.index0 as i16, ty.flag0, ops.flag0))
 }
 
 pub unsafe fn hash1_coll(fmgr: *mut c_void, coll: u32, val: Datum) -> Result<u32, SiftError> {
-    call_host_init(
-        primitive::DatumGetUint32::new(coll, fmgr.cast(), val as u64),
-        |r, err| unsafe { r.call(err) },
-    )
-    .map(|hash| hash.oid0)
+    call_host_init(primitive::DatumGetUint32::new(coll, fmgr.cast(), val as u64), |r, err| unsafe { r.call(err) })
+        .map(|hash| hash.oid0)
 }
 
-pub unsafe fn eq2_coll(
-    fmgr: *mut c_void,
-    coll: u32,
-    a: Datum,
-    b: Datum,
-) -> Result<bool, SiftError> {
-    call_host_init(
-        primitive::EqualDatums::new(fmgr.cast(), coll, a as u64, b as u64),
-        |r, err| unsafe { r.call(err) },
-    )
-    .map(|equal| equal.equal)
+pub unsafe fn eq2_coll(fmgr: *mut c_void, coll: u32, a: Datum, b: Datum) -> Result<bool, SiftError> {
+    call_host_init(primitive::EqualDatums::new(fmgr.cast(), coll, a as u64, b as u64), |r, err| unsafe { r.call(err) })
+        .map(|equal| equal.equal)
 }
 
 pub unsafe fn cmp2_c_coll(fmgr: *mut c_void, a: Datum, b: Datum) -> Result<i32, SiftError> {
-    call_host_init(
-        primitive::DatumGetInt32::new(0, fmgr.cast(), a as u64, b as u64),
-        |r, err| unsafe { r.call(err) },
-    )
-    .map(|cmp| cmp.index0)
+    call_host_init(primitive::DatumGetInt32::new(0, fmgr.cast(), a as u64, b as u64), |r, err| unsafe { r.call(err) })
+        .map(|cmp| cmp.index0)
 }
 
 pub unsafe fn datum_copy(d: Datum, byval: bool, len: i16) -> Result<(Datum, usize), SiftError> {
-    let copy = call_host_init(
-        primitive::DatumGetSize::new(d as u64, byval, i32::from(len)),
-        |r, err| unsafe { r.call(err) },
-    )?;
+    let copy =
+        call_host_init(primitive::DatumGetSize::new(d as u64, byval, i32::from(len)), |r, err| unsafe { r.call(err) })?;
     Ok((copy.value0 as Datum, copy.value1 as usize))
 }
 
 #[inline]
 pub unsafe fn cstring_to_text(s: *const c_char, len: i32) -> Result<Datum, SiftError> {
-    call_host_init(0usize, |out, err| unsafe {
-        f2s_pg_datum_op(7, 0.0, 0, 0, len, 0, 0, s, out, err)
-    })
+    call_host_init(0usize, |out, err| unsafe { f2s_pg_datum_op(7, 0.0, 0, 0, len, 0, 0, s, out, err) })
 }
 
 #[inline]
 pub unsafe fn tz_is_utc() -> bool {
     let mut oi = 0i32;
     let _ = crate::call_host_ptr(|eb| unsafe {
-        f2s_pg_tz_op(
-            -1,
-            0,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut oi,
-            eb,
-        )
+        f2s_pg_tz_op(-1, 0, 0, 0, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut oi, eb)
     });
     oi != 0
 }
@@ -475,8 +352,6 @@ pub unsafe fn list_first_int(l: *const c_void, idx: i32) -> i32 {
         if node_view(pair.cast(), false).kind != 8 {
             return pg_list_nth_int(pair.cast(), 0);
         }
-        primitive::IntVal::new(list_nth(pair.cast(), 0).cast())
-            .query()
-            .index0
+        primitive::IntVal::new(list_nth(pair.cast(), 0).cast()).query().index0
     }
 }

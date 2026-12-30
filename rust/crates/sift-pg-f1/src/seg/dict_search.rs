@@ -1,20 +1,17 @@
 use crate::core::ctest::{
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
-    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_PREFIX,
-    SIFT_COL_CMP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
-use crate::host::{
-    sift_cseg_bisect, sift_cseg_bisect_slots, sift_cseg_dict_heavy, sift_cseg_dict_spent,
-};
+use crate::host::{sift_cseg_bisect, sift_cseg_bisect_slots, sift_cseg_dict_heavy, sift_cseg_dict_spent};
 use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{
-    BISECT_MIN, cdict_hash_cb, cdict_hash_pos, cdict_hash_slots, cseg_dict_perm_read_impl,
-    dict_count_head, dict_count_nb, look_code_str_impl,
+    BISECT_MIN, cdict_hash_cb, cdict_hash_pos, cdict_hash_slots, cseg_dict_perm_read_impl, dict_count_head,
+    dict_count_nb, look_code_str_impl,
 };
 use crate::seg::vers_live::look_load_impl;
 use crate::seg::{
-    BISECT_NOSTR, BISECT_STR, BisectSlotC, DICT_BLOCK, DICT_PARSE_COST, DICT_READ_COST,
-    DICT_ZSTD_COST, DictLookC, SiftCBisectSlotsC, head_cached, seg_corrupt,
+    BISECT_NOSTR, BISECT_STR, BisectSlotC, DICT_BLOCK, DICT_PARSE_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
+    SiftCBisectSlotsC, head_cached, seg_corrupt,
 };
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
@@ -29,9 +26,7 @@ pub(super) const SIG_CHUNK: u32 = 64 * 1024;
 pub(super) const COUNT_PACKED_MAX: usize = DICT_BLOCK * 32 / 8;
 #[inline]
 pub(super) fn colop_scans(op: c_int) -> bool {
-    (op as u32) == SIFT_COL_CMP_CONTAINS
-        || (op as u32) == SIFT_COL_CMP_ICONTAINS
-        || (op as u32) == SIFT_COL_CMP_SUFFIX
+    (op as u32) == SIFT_COL_CMP_CONTAINS || (op as u32) == SIFT_COL_CMP_ICONTAINS || (op as u32) == SIFT_COL_CMP_SUFFIX
 }
 #[inline]
 pub(super) fn tsig_bit(tri: &[u8], lg: u32) -> u32 {
@@ -70,10 +65,7 @@ pub(super) unsafe fn look_perm(l: *const DictLookC, pos: u32) -> Result<u32, Sif
         Ok(code)
     }
 }
-pub(super) unsafe fn look_sorted_bytes(
-    l: *mut DictLookC,
-    pos: u32,
-) -> Result<(*const u8, usize), SiftError> {
+pub(super) unsafe fn look_sorted_bytes(l: *mut DictLookC, pos: u32) -> Result<(*const u8, usize), SiftError> {
     unsafe {
         let lr = &mut *l;
         let s = look_slot(lr, pos);
@@ -96,17 +88,9 @@ pub(super) unsafe fn look_sorted_bytes(
                 sr.pos1 = pos + 1;
                 sr.code = code;
                 sr.hits = 0;
-                sr.len = if (slen as usize) <= BISECT_STR {
-                    slen as u16
-                } else {
-                    BISECT_NOSTR
-                };
+                sr.len = if (slen as usize) <= BISECT_STR { slen as u16 } else { BISECT_NOSTR };
                 if sr.len != BISECT_NOSTR {
-                    sift_pg_base::guard::copy_opt(
-                        ptr.cast::<u8>(),
-                        sr.str_buf.as_mut_ptr().cast(),
-                        slen as usize,
-                    );
+                    sift_pg_base::guard::copy_opt(ptr.cast::<u8>(), sr.str_buf.as_mut_ptr().cast(), slen as usize);
                 }
             } else {
                 sr.hits -= 1;
@@ -128,38 +112,20 @@ pub(super) unsafe fn look_cache(lr: &mut DictLookC) {
         }
     }
 }
-pub(super) unsafe fn sorted_cmp(
-    l: *mut DictLookC,
-    pos: u32,
-    key: &[u8],
-) -> Result<Ordering, SiftError> {
+pub(super) unsafe fn sorted_cmp(l: *mut DictLookC, pos: u32, key: &[u8]) -> Result<Ordering, SiftError> {
     let (p, n) = unsafe { look_sorted_bytes(l, pos)? };
     let s = unsafe { crate::guard::opt_slice(p, n) };
     Ok(s.cmp(key))
 }
-pub(super) unsafe fn sorted_bound(
-    l: *mut DictLookC,
-    key: &[u8],
-    upper: bool,
-) -> Result<u32, SiftError> {
+pub(super) unsafe fn sorted_bound(l: *mut DictLookC, key: &[u8], upper: bool) -> Result<u32, SiftError> {
     unsafe {
-        Ok(
-            sift_host::sort::try_partition_point_usize(0, (*l).n as usize, |mid| {
-                let ord = sorted_cmp(l, mid as u32, key)?;
-                Ok(if upper {
-                    ord != Ordering::Greater
-                } else {
-                    ord == Ordering::Less
-                })
-            })? as u32,
-        )
+        Ok(sift_host::sort::try_partition_point_usize(0, (*l).n as usize, |mid| {
+            let ord = sorted_cmp(l, mid as u32, key)?;
+            Ok(if upper { ord != Ordering::Greater } else { ord == Ordering::Less })
+        })? as u32)
     }
 }
-pub(super) unsafe fn sorted_range(
-    l: *mut DictLookC,
-    op: c_int,
-    c: &SiftColValueC,
-) -> Result<(u32, u32), SiftError> {
+pub(super) unsafe fn sorted_range(l: *mut DictLookC, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
     unsafe {
         let key = sift_pg_base::guard::opt_slice(c.as_str_ptr(), c.len as usize);
         let n = (*l).n;
@@ -188,11 +154,7 @@ pub(super) unsafe fn sorted_range(
         }
     }
 }
-pub(super) unsafe fn look_find_hash(
-    l: *mut DictLookC,
-    s: *const c_char,
-    len: u32,
-) -> Result<i64, SiftError> {
+pub(super) unsafe fn look_find_hash(l: *mut DictLookC, s: *const c_char, len: u32) -> Result<i64, SiftError> {
     unsafe {
         let lr = &mut *l;
         let h = sift_cdict_hash(s, len);
@@ -208,12 +170,7 @@ pub(super) unsafe fn look_find_hash(
                 break;
             }
             let k = HASH_WINDOW.min(ns - i);
-            seg_read_impl(
-                lr.seg,
-                lr.hash_at + u64::from(i) * 4,
-                (k as usize) * 4,
-                win.as_mut_ptr().cast(),
-            )?;
+            seg_read_impl(lr.seg, lr.hash_at + u64::from(i) * 4, (k as usize) * 4, win.as_mut_ptr().cast())?;
             for &slot in win.iter().take(k as usize) {
                 probed += 1;
                 if slot == 0 {
@@ -232,11 +189,7 @@ pub(super) unsafe fn look_find_hash(
                 let loads = lr.loads;
                 let mut slen = 0u32;
                 let str_ptr = look_code_str_impl(l, code, &mut slen, lr.buf.as_mut_ptr())?;
-                let cost = if lr.loads != loads {
-                    DICT_ZSTD_COST
-                } else {
-                    DICT_READ_COST
-                };
+                let cost = if lr.loads != loads { DICT_ZSTD_COST } else { DICT_READ_COST };
                 sift_cseg_dict_spent(lr.seg.cast(), lr.col, cost);
                 if slen == len {
                     let hay = sift_pg_base::guard::opt_slice(str_ptr.cast::<u8>(), slen as usize);
@@ -265,16 +218,8 @@ pub(super) unsafe fn look_contains(
         } else {
             0
         };
-        let sigbytes = if lr.sig_at != 0 {
-            (1u32 << lr.sig_lg) / 8
-        } else {
-            0
-        };
-        let per = if nbits > 0 {
-            (SIG_CHUNK / sigbytes).max(1)
-        } else {
-            1
-        };
+        let sigbytes = if lr.sig_at != 0 { (1u32 << lr.sig_lg) / 8 } else { 0 };
+        let per = if nbits > 0 { (SIG_CHUNK / sigbytes).max(1) } else { 1 };
         let mut bits = Vec::new();
         let mut sig = Vec::new();
         if nbits > 0 {
@@ -321,37 +266,21 @@ pub(super) unsafe fn look_contains(
             if lr.blkno != b {
                 look_load_impl(lr, b)?;
             }
-            for (slot, &boff) in off
-                .iter_mut()
-                .zip(lr.blkoff.iter())
-                .take((cnt as usize) + 1)
-            {
+            for (slot, &boff) in off.iter_mut().zip(lr.blkoff.iter()).take((cnt as usize) + 1) {
                 *slot = u32::from(boff);
             }
             if (op as u32) == SIFT_COL_CMP_SUFFIX {
                 let mut w = 0u64;
                 for i in 0..(cnt as usize) {
-                    let ok = sift_cstr_matches(
-                        op,
-                        lr.blkraw.as_ptr().add(off[i] as usize).cast(),
-                        off[i + 1] - off[i],
-                        c,
-                    );
+                    let ok =
+                        sift_cstr_matches(op, lr.blkraw.as_ptr().add(off[i] as usize).cast(), off[i + 1] - off[i], c);
                     if ok {
                         w |= 1u64 << i;
                     }
                 }
                 *lut.add(b as usize) = w;
             } else {
-                sift_cstrs_contains(
-                    lut.add(b as usize),
-                    lr.blkraw.as_ptr().cast(),
-                    off.as_ptr(),
-                    cnt,
-                    op,
-                    c,
-                    nvals,
-                );
+                sift_cstrs_contains(lut.add(b as usize), lr.blkraw.as_ptr().cast(), off.as_ptr(), cnt, op, c, nvals);
             }
             count += (*lut.add(b as usize)).count_ones();
         }
@@ -370,24 +299,10 @@ pub(super) fn count_block(
     unsafe {
         let mut rec = [0u32; 4];
         let mut cmin = 0u8;
-        seg_read_impl(
-            l.seg,
-            l.cum_at + u64::from(b) * 8,
-            16,
-            rec.as_mut_ptr().cast(),
-        )?;
-        seg_read_impl(
-            l.seg,
-            l.cum_at + 8 * u64::from(dict_count_nb(l.n) + 1) + u64::from(b),
-            1,
-            &mut cmin,
-        )?;
+        seg_read_impl(l.seg, l.cum_at + u64::from(b) * 8, 16, rec.as_mut_ptr().cast())?;
+        seg_read_impl(l.seg, l.cum_at + 8 * u64::from(dict_count_nb(l.n) + 1) + u64::from(b), 1, &mut cmin)?;
         let bytes = rec[3].wrapping_sub(rec[1]);
-        if rec[3] < rec[1]
-            || !bytes.is_multiple_of(8)
-            || (bytes as usize) > COUNT_PACKED_MAX
-            || rec[2] < rec[0]
-        {
+        if rec[3] < rec[1] || !bytes.is_multiple_of(8) || (bytes as usize) > COUNT_PACKED_MAX || rec[2] < rec[0] {
             return Err(seg_corrupt(format!(
                 "The row counts of the dictionary of leaf {} are malformed at block {b}.",
                 l.col
@@ -431,12 +346,7 @@ pub(super) fn look_cum(l: &DictLookC, pos: u32) -> Result<u32, SiftError> {
         let b = pos / (DICT_BLOCK as u32);
         if pos.is_multiple_of(DICT_BLOCK as u32) {
             let mut base = 0u32;
-            seg_read_impl(
-                l.seg,
-                l.cum_at + u64::from(b) * 8,
-                4,
-                (&raw mut base).cast(),
-            )?;
+            seg_read_impl(l.seg, l.cum_at + u64::from(b) * 8, 4, (&raw mut base).cast())?;
             return Ok(base);
         }
         let mut base = 0u32;
@@ -448,21 +358,13 @@ pub(super) fn look_cum(l: &DictLookC, pos: u32) -> Result<u32, SiftError> {
         Ok(base)
     }
 }
-pub(super) unsafe fn dict_places(
-    l: *mut DictLookC,
-    op: c_int,
-    c: &SiftColValueC,
-) -> Result<(u32, u32), SiftError> {
+pub(super) unsafe fn dict_places(l: *mut DictLookC, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
     unsafe {
         look_cache(&mut *l);
         if (op as u32) == SIFT_COL_CMP_EQ {
             let key = sift_pg_base::guard::opt_slice(c.as_str_ptr(), c.len as usize);
             let from = sorted_bound(l, key, false)?;
-            let to = if from < (*l).n && sorted_cmp(l, from, key)? == Ordering::Equal {
-                from + 1
-            } else {
-                from
-            };
+            let to = if from < (*l).n && sorted_cmp(l, from, key)? == Ordering::Equal { from + 1 } else { from };
             Ok((from, to))
         } else {
             sorted_range(l, op, c)

@@ -12,11 +12,10 @@ mod x86;
 pub use neon::{crc32c_update_neon, ht_match16_neon, ht_next_occupied_neon};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use x86::{
-    agg_hash_core_sse42, cmp_f64_avx2, cmp_f64_avx512, cmp_i32_avx2, cmp_i32_avx512, cmp_i64_avx2,
-    cmp_i64_avx512, crc32c_update_sse42, hash_i64_avx2, hash_i64_avx512, ht_match16_avx2,
-    ht_next_occupied_avx2, ht_next_occupied_avx512, in_set_i64_avx2, in_set_i64_avx512,
-    minmax_f64_avx2, minmax_i64_avx2, minmax_i64_avx512, sum_f64_avx2, sum_f64_avx512,
-    sum_i64_avx2, sum_i64_avx512, wide_batch_hash_sse42,
+    agg_hash_core_sse42, cmp_f64_avx2, cmp_f64_avx512, cmp_i32_avx2, cmp_i32_avx512, cmp_i64_avx2, cmp_i64_avx512,
+    crc32c_update_sse42, hash_i64_avx2, hash_i64_avx512, ht_match16_avx2, ht_next_occupied_avx2,
+    ht_next_occupied_avx512, in_set_i64_avx2, in_set_i64_avx512, minmax_f64_avx2, minmax_i64_avx2, minmax_i64_avx512,
+    sum_f64_avx2, sum_f64_avx512, sum_i64_avx2, sum_i64_avx512, wide_batch_hash_sse42,
 };
 
 /// Predicate comparison operator mirroring `SiftCmpOp` in `src/agg/vec.h`.
@@ -36,11 +35,7 @@ const F8_FLIP: i64 = i64::MAX;
 
 #[inline(always)]
 fn canon_nan(x: f64) -> f64 {
-    if x.is_nan() {
-        f64::from_bits(F8_NAN_BITS)
-    } else {
-        x
-    }
+    if x.is_nan() { f64::from_bits(F8_NAN_BITS) } else { x }
 }
 
 /// Three-way comparison in PostgreSQL `float8` total order:
@@ -49,11 +44,7 @@ fn canon_nan(x: f64) -> f64 {
 pub fn f8_cmp(a: f64, b: f64) -> i32 {
     let an = a.is_nan();
     let bn = b.is_nan();
-    if an || bn {
-        i32::from(an) - i32::from(bn)
-    } else {
-        i32::from(a > b) - i32::from(a < b)
-    }
+    if an || bn { i32::from(an) - i32::from(bn) } else { i32::from(a > b) - i32::from(a < b) }
 }
 
 #[inline(always)]
@@ -100,11 +91,7 @@ pub(super) fn any_row_selected(mask: Option<&[u64]>, n: usize) -> bool {
     };
     let nw = n.div_ceil(64).min(m.len());
     for (w, &word) in m[..nw].iter().enumerate() {
-        let valid = if w + 1 == nw && (n & 63) != 0 {
-            (1u64 << (n & 63)) - 1
-        } else {
-            u64::MAX
-        };
+        let valid = if w + 1 == nw && (n & 63) != 0 { (1u64 << (n & 63)) - 1 } else { u64::MAX };
         if (word & valid) != 0 {
             return true;
         }
@@ -165,26 +152,13 @@ pub(super) fn f64_tree_sum(a: [f64; 8], init: f64) -> f64 {
 /// The values of `v`, whose first row is `from`, that `mask` selects.
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
-pub(super) fn selected<'a, T: Copy>(
-    v: &'a [T],
-    mask: Option<&'a [u64]>,
-    from: usize,
-) -> impl Iterator<Item = T> + 'a {
-    v.iter()
-        .enumerate()
-        .filter(move |&(i, _)| row_selected(mask, from + i))
-        .map(|(_, &x)| x)
+pub(super) fn selected<'a, T: Copy>(v: &'a [T], mask: Option<&'a [u64]>, from: usize) -> impl Iterator<Item = T> + 'a {
+    v.iter().enumerate().filter(move |&(i, _)| row_selected(mask, from + i)).map(|(_, &x)| x)
 }
 
 /// Adds the rows of `v`, whose first row is `from`, to their lanes of `a` and reduces the lanes.
 #[inline(always)]
-pub(super) fn f64_tail_sum(
-    mut a: [f64; 8],
-    v: &[f64],
-    mask: Option<&[u64]>,
-    from: usize,
-    init: f64,
-) -> f64 {
+pub(super) fn f64_tail_sum(mut a: [f64; 8], v: &[f64], mask: Option<&[u64]>, from: usize, init: f64) -> f64 {
     for (i, &x) in (from..).zip(v) {
         a[i & 7] += if row_selected(mask, i) { x } else { 0.0 };
     }
@@ -207,11 +181,7 @@ const CRC32C_TABLES: [[u32; 256]; 8] = {
         let mut c = i as u32;
         let mut k = 0;
         while k != 8 {
-            c = if (c & 1) != 0 {
-                (c >> 1) ^ 0x82F6_3B78
-            } else {
-                c >> 1
-            };
+            c = if (c & 1) != 0 { (c >> 1) ^ 0x82F6_3B78 } else { c >> 1 };
             k += 1;
         }
         tabs[0][i] = c;
@@ -249,16 +219,10 @@ fn crc32c_sw_u8(crc: u32, b: u8) -> u32 {
 }
 
 /// Per-lane stride (bytes) for 3-way parallel hardware CRC32C folding.
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(super) const CRC32C_STRIDE: usize = 256;
 
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 const fn gf2_matrix_times(mat: &[u32; 32], mut vec: u32) -> u32 {
     let mut sum = 0u32;
     let mut i = 0usize;
@@ -272,10 +236,7 @@ const fn gf2_matrix_times(mat: &[u32; 32], mut vec: u32) -> u32 {
     sum
 }
 
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 const fn gf2_matrix_square(mat: &[u32; 32]) -> [u32; 32] {
     let mut out = [0u32; 32];
     let mut n = 0usize;
@@ -287,10 +248,7 @@ const fn gf2_matrix_square(mat: &[u32; 32]) -> [u32; 32] {
 }
 
 /// Precomputed 4x256 byte lookup table shifting a CRC32C state by a fixed number of zero bytes.
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 const fn shift_table(bytes: usize) -> [[u32; 256]; 4] {
     let mut odd = [0u32; 32];
     odd[0] = 0x82F6_3B78;
@@ -340,10 +298,7 @@ const fn shift_table(bytes: usize) -> [[u32; 256]; 4] {
     tab
 }
 
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 fn crc32c_shift<const BYTES: usize>(crc: u32) -> u32 {
     let table = &const { shift_table(BYTES) };
@@ -364,12 +319,7 @@ pub(super) fn hash_lanes<const L: usize>(
     mut block: impl FnMut(&mut [u64; L], &[i64; L]),
 ) {
     match sel {
-        None => map_chunks(
-            v,
-            h,
-            |v, h| block(h, v),
-            |v, h| hash_i64_scalar(h, v, None, mix),
-        ),
+        None => map_chunks(v, h, |v, h| block(h, v), |v, h| hash_i64_scalar(h, v, None, mix)),
         Some(s) => map_chunks(
             s,
             h,
@@ -381,20 +331,14 @@ pub(super) fn hash_lanes<const L: usize>(
 
 /// Hardware CRC32C: three interleaved `CRC32C_STRIDE` lanes while they fit, then 8, 4, 2 and 1 bytes. `S` is the
 /// register type of the 64-bit step.
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 unsafe fn read_u64_le(p: *const u8, off: usize) -> u64 {
     // SAFETY: caller guarantees 8 readable bytes at `p + off`.
     u64::from_le(unsafe { p.add(off).cast::<u64>().read_unaligned() })
 }
 
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 pub(super) fn crc32c_hw<S: Copy>(
     mut crc: u32,
@@ -456,10 +400,7 @@ pub(super) fn crc32c_hw<S: Copy>(
 }
 
 /// Processes a `< 8`-byte tail at `p` in little-endian 4/2/1-byte chunks.
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 pub(crate) unsafe fn tail_lt8<A>(
     mut acc: A,
@@ -495,9 +436,7 @@ pub(crate) unsafe fn tail_lt8<A>(
 #[inline(always)]
 fn cmp_scalar<T: Copy>(out: &mut [u64], v: &[T], op: CmpOp, cmp: impl Fn(T) -> i32) {
     for (slot, chunk) in out.iter_mut().zip(v.chunks(64)) {
-        *slot = chunk.iter().enumerate().fold(0u64, |w, (j, &x)| {
-            w | (u64::from(op_holds(op, cmp(x))) << j)
-        });
+        *slot = chunk.iter().enumerate().fold(0u64, |w, (j, &x)| w | (u64::from(op_holds(op, cmp(x))) << j));
     }
 }
 
@@ -515,10 +454,7 @@ pub fn cmp_f64_scalar(out: &mut [u64], v: &[f64], op: CmpOp, c: f64) {
 
 pub fn in_set_i64_scalar(out: &mut [u64], v: &[i64], set: &[i64]) {
     for (slot, chunk) in out.iter_mut().zip(v.chunks(64)) {
-        *slot = chunk
-            .iter()
-            .enumerate()
-            .fold(0u64, |w, (j, x)| w | (u64::from(set.contains(x)) << j));
+        *slot = chunk.iter().enumerate().fold(0u64, |w, (j, x)| w | (u64::from(set.contains(x)) << j));
     }
 }
 
@@ -570,11 +506,7 @@ pub fn minmax_f64_scalar(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f64)> 
             any = true;
         }
     }
-    if any {
-        Some(f8_extrema_resolve(lo, hi, v, mask))
-    } else {
-        None
-    }
+    if any { Some(f8_extrema_resolve(lo, hi, v, mask)) } else { None }
 }
 
 pub fn hash_i64_scalar(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
@@ -620,11 +552,7 @@ pub fn ht_match16_scalar(ctrl: &[u8; 16], byte: u8) -> u32 {
 
 pub fn ht_next_occupied_scalar(ctrl: &[u8], pos: usize) -> usize {
     let start = pos.min(ctrl.len());
-    start
-        + ctrl[start..]
-            .iter()
-            .position(|&c| (c & 0x80) != 0)
-            .unwrap_or(ctrl.len() - start)
+    start + ctrl[start..].iter().position(|&c| (c & 0x80) != 0).unwrap_or(ctrl.len() - start)
 }
 
 // ---------------------------------------------------------------------------
@@ -704,12 +632,7 @@ pub fn hash_i64(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
 }
 
 #[inline(always)]
-fn key_lanes(
-    [mut c0, mut c1, mut c2]: [u32; 3],
-    first: u64,
-    rest: &[u8],
-    step: impl Fn(u32, u64) -> u32,
-) -> [u32; 3] {
+fn key_lanes([mut c0, mut c1, mut c2]: [u32; 3], first: u64, rest: &[u8], step: impl Fn(u32, u64) -> u32) -> [u32; 3] {
     use sift_abi::bytes::{u64_at, word_at_le};
     c0 = step(c0, first);
     let (blocks, tail) = rest.as_chunks::<24>();

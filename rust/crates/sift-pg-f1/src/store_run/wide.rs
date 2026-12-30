@@ -1,6 +1,6 @@
 use crate::abi::ws::{
-    SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, sift_col_numimg_digits,
-    sift_col_numimg_to_text, sift_host_current_mcxt, text_numeric_try, w128_to_decimal,
+    SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, sift_col_numimg_digits, sift_col_numimg_to_text,
+    sift_host_current_mcxt, text_numeric_try, w128_to_decimal,
 };
 use crate::common::{corrupt_data_err, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
@@ -9,8 +9,7 @@ use core::ffi::{c_char, c_int};
 use sift_abi::align::align8;
 use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
 use sift_f1_col::wide_num::{
-    IMG_DIGITS_MAX, encode_image_numeric_digits, encode_nan_numeric, encode_w128_numeric,
-    wide_join, wide_key_hash,
+    IMG_DIGITS_MAX, encode_image_numeric_digits, encode_nan_numeric, encode_w128_numeric, wide_join, wide_key_hash,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -36,10 +35,7 @@ fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
 fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
     unsafe {
         let target = 2u32.saturating_mul(n.max(1));
-        let nslot = target
-            .checked_next_power_of_two()
-            .unwrap_or(u32::MAX)
-            .max(64);
+        let nslot = target.checked_next_power_of_two().unwrap_or(u32::MAX).max(64);
         if w.nslot < nslot {
             pg_free(w.slot);
             w.slot = core::ptr::null_mut();
@@ -90,10 +86,8 @@ unsafe fn add_entry(
 ) -> Result<u32, SiftError> {
     unsafe {
         if w.nd == w.dcap {
-            let new_dcap = w
-                .dcap
-                .checked_mul(2)
-                .ok_or_else(|| SiftError::oom("wide store directory capacity overflow", ""))?;
+            let new_dcap =
+                w.dcap.checked_mul(2).ok_or_else(|| SiftError::oom("wide store directory capacity overflow", ""))?;
             let dcap = new_dcap as usize;
             let off_bytes = dcap
                 .checked_add(1)
@@ -114,9 +108,8 @@ unsafe fn add_entry(
         if need_bytes > w.bcap {
             let mut new_bcap = w.bcap.max(1);
             while need_bytes > new_bcap {
-                new_bcap = new_bcap
-                    .checked_mul(2)
-                    .ok_or_else(|| SiftError::oom("wide store byte capacity overflow", ""))?;
+                new_bcap =
+                    new_bcap.checked_mul(2).ok_or_else(|| SiftError::oom("wide store byte capacity overflow", ""))?;
             }
             w.bytes = pg_realloc(w.bytes.cast(), new_bcap)?.cast();
             w.bcap = new_bcap;
@@ -174,22 +167,17 @@ fn numeric_entry(
                 IMG_DIGITS_MAX as u32,
                 &mut nd,
             );
-            let len =
-                encode_image_numeric_digits(kind, neg, exp10, &dig[..nd as usize], dscale, out);
+            let len = encode_image_numeric_digits(kind, neg, exp10, &dig[..nd as usize], dscale, out);
             if len != 0 {
                 return Ok(len);
             }
-            let tlen =
-                sift_col_numimg_to_text(img_ptr, ilen, dscale, w.txt, SIFT_NIMG_TEXT_MAX as u32);
+            let tlen = sift_col_numimg_to_text(img_ptr, ilen, dscale, w.txt, SIFT_NIMG_TEXT_MAX as u32);
             if tlen == 0 {
                 return Err(corrupt_data_err("sift_col: a numeric image is damaged"));
             }
             return text_numeric(w.txt, out);
         }
-        let (hi, lo) = (
-            opt_slice(lanes[0].i, i + 1)[i],
-            opt_slice(lanes[1].i, i + 1)[i],
-        );
+        let (hi, lo) = (opt_slice(lanes[0].i, i + 1)[i], opt_slice(lanes[1].i, i + 1)[i]);
         let v128 = wide_join(hi, lo);
         let len = encode_w128_numeric(v128, c_int::from(def.scale), out);
         if len != 0 {
@@ -231,16 +219,8 @@ pub(crate) unsafe fn srcwide_build_impl(
         let nu = n as usize;
         let lane0_codes = opt_slice(lanes[0].codes, nu);
         let lane0_i = opt_slice(lanes[0].i, nu);
-        let lane1_i = if nlanes > 1 {
-            opt_slice(lanes[1].i, nu)
-        } else {
-            &[]
-        };
-        let lane2_i = if nlanes > 2 {
-            opt_slice(lanes[2].i, nu)
-        } else {
-            &[]
-        };
+        let lane1_i = if nlanes > 1 { opt_slice(lanes[1].i, nu) } else { &[] };
+        let lane2_i = if nlanes > 2 { opt_slice(lanes[2].i, nu) } else { &[] };
         let mut scratch = vec![0u8; SIFT_NIMG_TEXT_MAX + 64];
         for i in 0..nu {
             let mut k = [0u64; 3];

@@ -6,11 +6,10 @@ use sift_plan_ir::PgCostParams;
 
 use crate::card_stats::card_ndv;
 use crate::model::{
-    CostInputs, CostPair, SIFT_CACHED_OPEN_OPS, SIFT_COLLATE_CMP_OPS, SIFT_COST_R_BW_CPU,
-    SIFT_HEAP_VISIT_OPS, SIFT_IMAGE_INFLATE, SIFT_IN_BITMAP_SPAN, SIFT_IN_LEVEL_OPS,
-    SIFT_INDEX_DESCENT_OPS, SIFT_OPEN_F2_PART_OPS, SIFT_OPEN_MAP_OPS, SIFT_OPEN_OPS,
-    SIFT_OPEN_PART_OPS, SIFT_SUBSELECT_RUN_OPS, SIFT_TABLE_FETCH_OPS, SIFT_TABLE_VET_OPS,
-    cold_share, estimate_cost,
+    CostInputs, CostPair, SIFT_CACHED_OPEN_OPS, SIFT_COLLATE_CMP_OPS, SIFT_COST_R_BW_CPU, SIFT_HEAP_VISIT_OPS,
+    SIFT_IMAGE_INFLATE, SIFT_IN_BITMAP_SPAN, SIFT_IN_LEVEL_OPS, SIFT_INDEX_DESCENT_OPS, SIFT_OPEN_F2_PART_OPS,
+    SIFT_OPEN_MAP_OPS, SIFT_OPEN_OPS, SIFT_OPEN_PART_OPS, SIFT_SUBSELECT_RUN_OPS, SIFT_TABLE_FETCH_OPS,
+    SIFT_TABLE_VET_OPS, cold_share, estimate_cost,
 };
 use crate::price::{SIFT_AGG_GROUP_HEADROOM, SIFT_AGG_SPILL_ROW_FIXED, SIFT_AGG_SPILL_VALUE_BYTES};
 
@@ -38,16 +37,10 @@ pub fn group_spill_cost_exact(
         return (0.0, need_bytes);
     }
     let held = budget_bytes / (per_group * SIFT_AGG_GROUP_HEADROOM);
-    let spilled = if eff_groups > held {
-        rows * (1.0 - held / eff_groups)
-    } else {
-        0.0
-    };
-    let pages = spilled
-        * (SIFT_AGG_SPILL_ROW_FIXED + SIFT_AGG_SPILL_VALUE_BYTES * ((nkeys + naggs) as f64))
+    let spilled = if eff_groups > held { rows * (1.0 - held / eff_groups) } else { 0.0 };
+    let pages = spilled * (SIFT_AGG_SPILL_ROW_FIXED + SIFT_AGG_SPILL_VALUE_BYTES * ((nkeys + naggs) as f64))
         / (SIFT_RS_BLCKSZ as f64);
-    let cost = pages * 2.0 * (params.random_page_cost + params.seq_page_cost)
-        + spilled * 2.0 * params.cpu_tuple_cost;
+    let cost = pages * 2.0 * (params.random_page_cost + params.seq_page_cost) + spilled * 2.0 * params.cpu_tuple_cost;
     (cost, need_bytes)
 }
 
@@ -105,11 +98,7 @@ pub fn open_cost_exact(cached: bool, is_map_each: bool, cpu_operator_cost: f64) 
 /// Single-key NDV from `pg_statistic.stadistinct` (`sift_agg_key_pg_ndv`).
 #[inline]
 pub fn key_pg_ndv(stadistinct: f64, rows: f64) -> f64 {
-    if stadistinct < 0.0 {
-        -stadistinct * rows
-    } else {
-        stadistinct.min(rows)
-    }
+    if stadistinct < 0.0 { -stadistinct * rows } else { stadistinct.min(rows) }
 }
 
 /// Columnar scan savings for a Two-Level Aggregate fusing multiple arms (`sift_agg_two_shared_savings`).
@@ -130,12 +119,7 @@ pub fn two_shared_savings(own_costs: &[f64]) -> f64 {
 
 /// Extra floor cost for unindexed dimension scans in Two-Level Aggregates (`sift_agg_two_dim_cost`).
 #[inline]
-pub fn two_dim_floor_extra(
-    parent_pages: f64,
-    parent_tuples: f64,
-    child_total: f64,
-    params: &PgCostParams,
-) -> f64 {
+pub fn two_dim_floor_extra(parent_pages: f64, parent_tuples: f64, child_total: f64, params: &PgCostParams) -> f64 {
     let floor_cost = parent_pages.max(1.0) * params.seq_page_cost
         + parent_tuples * (params.cpu_tuple_cost + params.cpu_operator_cost * 2.0);
     (floor_cost - child_total).max(0.0)
@@ -144,11 +128,7 @@ pub fn two_dim_floor_extra(
 /// Yao granule survival probability for a scattered predicate (`yao_share`).
 #[inline]
 pub(crate) fn yao_share(sel: f64, granule_rows: f64) -> f64 {
-    if sel >= 1.0 {
-        1.0
-    } else {
-        -(granule_rows * (-sel).ln_1p()).exp_m1()
-    }
+    if sel >= 1.0 { 1.0 } else { -(granule_rows * (-sel).ln_1p()).exp_m1() }
 }
 
 /// Exact granule share for a single clause given correlation and selectivity (`clause_share`).
@@ -180,46 +160,23 @@ pub fn tid_share_exact(tid_mins: &[u64], tid_maxs: &[u64], lo: u64, hi: u64) -> 
 
 /// Fraction of virtual blocks covered by TID range `[lo, hi)` (`block_share`).
 #[inline]
-pub fn block_share_exact(
-    nblocks: f64,
-    lo: u64,
-    hi: u64,
-    has_lead_att: bool,
-    granule_rows: f64,
-) -> f64 {
+pub fn block_share_exact(nblocks: f64, lo: u64, hi: u64, has_lead_att: bool, granule_rows: f64) -> f64 {
     let blocks = nblocks.max(1.0);
     let first = (lo >> 16) as f64;
-    let last = if hi <= lo {
-        -1.0
-    } else {
-        (((hi - 1) >> 16) as f64).min(blocks - 1.0)
-    };
+    let last = if hi <= lo { -1.0 } else { (((hi - 1) >> 16) as f64).min(blocks - 1.0) };
     if last < first {
         return 0.0;
     }
     let frac = (last - first + 1.0) / blocks;
-    if !has_lead_att {
-        frac
-    } else {
-        yao_share(frac, granule_rows)
-    }
+    if !has_lead_att { frac } else { yao_share(frac, granule_rows) }
 }
 
 /// Per-row decoded array image bytes from `pg_statistic` (`image_bytes`).
 #[inline]
-pub fn image_bytes_exact(
-    stadistinct: f64,
-    stawidth: f64,
-    total_live_rows: f64,
-    total_granules: f64,
-) -> f64 {
+pub fn image_bytes_exact(stadistinct: f64, stawidth: f64, total_live_rows: f64, total_granules: f64) -> f64 {
     let rows = total_live_rows.max(1.0);
     let g_rows = rows / total_granules.max(1.0);
-    let raw_ndv = if stadistinct < 0.0 {
-        -stadistinct * rows
-    } else {
-        stadistinct
-    };
+    let raw_ndv = if stadistinct < 0.0 { -stadistinct * rows } else { stadistinct };
     SIFT_IMAGE_INFLATE * stawidth * card_ndv(raw_ndv, rows, g_rows) / g_rows
 }
 
@@ -254,16 +211,9 @@ pub fn in_test_ops_exact(
 
 /// Exact open cost across F2 parts (`open_parts_cost`).
 #[inline]
-pub fn parts_open_cost_exact(
-    base: f64,
-    parts: f64,
-    table_rows: f64,
-    granule_rows: f64,
-    cpu_operator_cost: f64,
-) -> f64 {
+pub fn parts_open_cost_exact(base: f64, parts: f64, table_rows: f64, granule_rows: f64, cpu_operator_cost: f64) -> f64 {
     let full = (table_rows / granule_rows.max(1.0)).ceil().max(1.0);
-    base + (parts.min(full) * SIFT_OPEN_PART_OPS + (parts - full).max(0.0) * SIFT_OPEN_F2_PART_OPS)
-        * cpu_operator_cost
+    base + (parts.min(full) * SIFT_OPEN_PART_OPS + (parts - full).max(0.0) * SIFT_OPEN_F2_PART_OPS) * cpu_operator_cost
 }
 
 /// Pre-aggregate scaling factor applied to `f_prune` and `surv` (`sift_agg_agg_price`).
@@ -309,11 +259,7 @@ pub fn pg_qual_rows_cost_exact(sel: f64, pg_sel: f64, ops: f64, cpu_operator_cos
 /// Row fetch cost for table vs index (`sift_agg_fetch_cost`).
 #[inline]
 pub fn fetch_cost_exact(is_table: bool, params: &PgCostParams) -> f64 {
-    if is_table {
-        SIFT_TABLE_FETCH_OPS * params.cpu_operator_cost
-    } else {
-        params.cpu_tuple_cost
-    }
+    if is_table { SIFT_TABLE_FETCH_OPS * params.cpu_operator_cost } else { params.cpu_tuple_cost }
 }
 
 /// Cached relation sequential read cost (`sift_agg_rel_read_cost`).
@@ -334,11 +280,7 @@ pub fn rel_read_cost_exact(
 /// Scales a cost discount proportionally (`scale_discount`).
 #[inline]
 pub fn scale_discount_exact(total: f64, sum: f64, disc: f64) -> f64 {
-    let d = if total < sum && sum > 0.0 {
-        disc * (total / sum)
-    } else {
-        disc
-    };
+    let d = if total < sum && sum > 0.0 { disc * (total / sum) } else { disc };
     (total - d).max(0.0)
 }
 
@@ -351,11 +293,7 @@ pub(crate) fn seq_cold_discount_exact(pages: f64, spc_seq: f64, params: &PgCostP
 /// Non-C collation comparison ops across a B-tree descent (`collate_ops`).
 #[inline]
 pub fn collate_ops_exact(non_c_coll: bool, tuples: f64) -> f64 {
-    if non_c_coll {
-        tuples.max(2.0).log2().ceil() * SIFT_COLLATE_CMP_OPS
-    } else {
-        0.0
-    }
+    if non_c_coll { tuples.max(2.0).log2().ceil() * SIFT_COLLATE_CMP_OPS } else { 0.0 }
 }
 
 /// Cached B-tree index probe cost (`cached_probe_cost`).
@@ -369,8 +307,7 @@ pub fn cached_probe_cost_exact(
     per_row_qual: f64,
     params: &PgCostParams,
 ) -> f64 {
-    let cpu = (descents * (SIFT_INDEX_DESCENT_OPS + extra_ops)
-        + rows.min(pages.max(1.0)) * SIFT_HEAP_VISIT_OPS)
+    let cpu = (descents * (SIFT_INDEX_DESCENT_OPS + extra_ops) + rows.min(pages.max(1.0)) * SIFT_HEAP_VISIT_OPS)
         * params.cpu_operator_cost
         + rows * (params.cpu_index_tuple_cost + params.cpu_tuple_cost + per_row_qual);
     cpu + cold_share(pages, params) * raw_cost
@@ -388,8 +325,7 @@ pub fn native_btree_read_cost_exact(
     per_row_qual: f64,
     params: &PgCostParams,
 ) -> f64 {
-    let cpu = ((SIFT_INDEX_DESCENT_OPS + extra_ops)
-        + rows.min(rel_pages.max(1.0)) * SIFT_HEAP_VISIT_OPS)
+    let cpu = ((SIFT_INDEX_DESCENT_OPS + extra_ops) + rows.min(rel_pages.max(1.0)) * SIFT_HEAP_VISIT_OPS)
         * params.cpu_operator_cost
         + rows * (params.cpu_index_tuple_cost + params.cpu_tuple_cost + per_row_qual);
     best.min(cpu + pages_fetched * spc_random)
@@ -407,8 +343,7 @@ pub fn dim_size_exceeds_fact(
     (fact_pages > 0.0
         && rel_pages > fact_pages * 2.0
         && (rel_scannable || (fact_tuples > 0.0 && rel_tuples > fact_tuples)))
-        || (fact_tuples > 0.0
-            && (rel_tuples > fact_tuples * 2.0 || (rel_tuples > fact_tuples && rel_scannable)))
+        || (fact_tuples > 0.0 && (rel_tuples > fact_tuples * 2.0 || (rel_tuples > fact_tuples && rel_scannable)))
 }
 
 /// Discounted sequential-scan dimension price (`dim_price` seqscan arm).
@@ -441,15 +376,7 @@ pub fn plan_cached_probe_cost_exact(
     is_wrapped: bool,
     params: &PgCostParams,
 ) -> f64 {
-    let mut probe = cached_probe_cost_exact(
-        pages,
-        fetch_rows,
-        1.0,
-        scan_total,
-        0.0,
-        per_row_qual,
-        params,
-    );
+    let mut probe = cached_probe_cost_exact(pages, fetch_rows, 1.0, scan_total, 0.0, per_row_qual, params);
     if reltuples > 0.0 && fetch_rows > 0.0 {
         let extra_io = pages.min(pages * (fetch_rows / reltuples)) * spc_random;
         probe = (probe + extra_io).min(scan_total);
@@ -476,21 +403,13 @@ pub fn card_real_pred_bound(c: f64, op_code: u8, swapped: bool) -> Option<(u8, i
         1 | 2 => {
             // < or <=
             let adj_op = if swapped { 4 } else { 2 }; // >= vs <=
-            let val = if swapped {
-                c.ceil() as i64
-            } else {
-                c.floor() as i64
-            };
+            let val = if swapped { c.ceil() as i64 } else { c.floor() as i64 };
             Some((adj_op, val, false))
         }
         3 | 4 => {
             // > or >=
             let adj_op = if swapped { 2 } else { 4 }; // <= vs >=
-            let val = if swapped {
-                c.floor() as i64
-            } else {
-                c.ceil() as i64
-            };
+            let val = if swapped { c.floor() as i64 } else { c.ceil() as i64 };
             Some((adj_op, val, false))
         }
         _ => None,
@@ -526,32 +445,16 @@ pub fn card_shape_prune_factor(sel: f64, zone_overlap_ratio: f64, total_granules
 
 /// Distinct modulo-key group cap (`modulo_groups`).
 #[inline]
-pub fn card_modulo_groups(
-    values: f64,
-    rows: f64,
-    has_range: bool,
-    min_i64: i64,
-    divisor: i64,
-) -> f64 {
+pub fn card_modulo_groups(values: f64, rows: f64, has_range: bool, min_i64: i64, divisor: i64) -> f64 {
     let base = if values >= 0.0 { values } else { rows };
     let abs_m = (divisor as f64).abs();
-    let cap = if has_range && min_i64 >= 0 {
-        abs_m
-    } else {
-        2.0 * abs_m - 1.0
-    };
+    let cap = if has_range && min_i64 >= 0 { abs_m } else { 2.0 * abs_m - 1.0 };
     base.min(cap)
 }
 
 /// Whether PG's own statistics are fresh enough to prefer PG's multi-key group estimate (`mstats_pg_fresh`).
-pub fn card_mstats_pg_fresh(
-    rel_tuples: f64,
-    total_live_rows: u64,
-    d_est: &[f64],
-    pg_est: &[f64],
-) -> bool {
-    if d_est.is_empty() || d_est.len() != pg_est.len() || rel_tuples <= 0.0 || total_live_rows == 0
-    {
+pub fn card_mstats_pg_fresh(rel_tuples: f64, total_live_rows: u64, d_est: &[f64], pg_est: &[f64]) -> bool {
+    if d_est.is_empty() || d_est.len() != pg_est.len() || rel_tuples <= 0.0 || total_live_rows == 0 {
         return false;
     }
     let live = total_live_rows as f64;

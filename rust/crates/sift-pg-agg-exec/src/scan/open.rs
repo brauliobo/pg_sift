@@ -9,8 +9,7 @@ use crate::vexpr::expr_str::CSiftAggDerive;
 use core::ffi::c_int;
 use core::ptr;
 use sift_agg_exec::open_scan::{
-    BatchColSet, col_batch_attno, col_class, open_scan_agg_ok, open_scan_col_ok,
-    open_scan_wide_vec_type,
+    BatchColSet, col_batch_attno, col_class, open_scan_agg_ok, open_scan_col_ok, open_scan_wide_vec_type,
 };
 use sift_pg_base::abi::consts::{SAGG_SRC_DIM, SIFT_AGG_MAX_COLS, SVD_PG_EXPR};
 use sift_pg_base::zero::FromZeros;
@@ -32,15 +31,7 @@ fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
         }
         c = d.src;
     }
-    let attno = col_batch_attno(
-        c.attno,
-        c.typid,
-        c.jleaf,
-        c.jmember,
-        c.jtype,
-        c.jsonb_cast,
-        c.jint,
-    );
+    let attno = col_batch_attno(c.attno, c.typid, c.jleaf, c.jmember, c.jtype, c.jsonb_cast, c.jint);
     let cls = col_class(c.typid, c.scale);
     bc.insert(attno, c.jmember, cls);
 }
@@ -98,8 +89,7 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
         for k in 0..(spec.nderive.max(0) as usize) {
             push_derive_cols(&mut bc, spec, &spec.derive[k]);
         }
-        let qcols =
-            sift_pg_qual_var_count(spec.indexqual.cast(), spec.vqual.cast()).max(0) as usize;
+        let qcols = sift_pg_qual_var_count(spec.indexqual.cast(), spec.vqual.cast()).max(0) as usize;
         bc.fits(qcols)
     }
 }
@@ -133,20 +123,8 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
         }
         let aggs = spec_calls(spec);
         for a in aggs {
-            let arg_ok = open_scan_col_ok(
-                a.arg.attno,
-                a.arg.src,
-                a.arg.jleaf,
-                a.arg.derive,
-                a.arg.typid,
-            );
-            let arg2_ok = open_scan_col_ok(
-                a.arg2.attno,
-                a.arg2.src,
-                a.arg2.jleaf,
-                a.arg2.derive,
-                a.arg2.typid,
-            );
+            let arg_ok = open_scan_col_ok(a.arg.attno, a.arg.src, a.arg.jleaf, a.arg.derive, a.arg.typid);
+            let arg2_ok = open_scan_col_ok(a.arg2.attno, a.arg2.src, a.arg2.jleaf, a.arg2.derive, a.arg2.typid);
             if !open_scan_agg_ok(a.kind, a.fclause, a.nxcols, arg_ok, a.arg2.attno, arg2_ok) {
                 return false;
             }
@@ -154,11 +132,7 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
         sift_agg_spec_batch_fits(s, SIFT_AGG_MAX_COLS as i32)
     }
 }
-pub unsafe fn sift_rs_open_scan_slot_of(
-    cols: *mut CSiftAggInCol,
-    ncols: *mut c_int,
-    c: *const CSiftAggInCol,
-) -> c_int {
+pub unsafe fn sift_rs_open_scan_slot_of(cols: *mut CSiftAggInCol, ncols: *mut c_int, c: *const CSiftAggInCol) -> c_int {
     if cols.is_null() || ncols.is_null() || c.is_null() {
         return -1;
     }
@@ -207,10 +181,7 @@ pub unsafe fn sift_rs_open_scan_bind_slots(
     }
     unsafe {
         let sp = &*spec;
-        for (i, k) in opt_slice(sp.key, sp.nkeys.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, k) in opt_slice(sp.key, sp.nkeys.max(0) as usize).iter().enumerate() {
             let sl = col_slot(cols, ncols, k);
             if sl < 0 {
                 return false;

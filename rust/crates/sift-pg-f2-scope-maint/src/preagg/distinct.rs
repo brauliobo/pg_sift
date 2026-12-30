@@ -3,10 +3,9 @@ use crate::shared::{SiftPartBuf, SiftPreaggDistRef, SiftSpan};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_preagg::wire::{
-    SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED,
-    SIFT_PDIST_DICT_BM, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C,
-    SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32,
-    SIFT_PDIST_MODE_MASK, SIFT_PDIST_U32_LIST, Span, unzigzag,
+    SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED, SIFT_PDIST_DICT_BM,
+    SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST,
+    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_U32_LIST, Span, unzigzag,
 };
 pub const SIFT_PDIST_MULT_SAT: u32 = u32::MAX;
 pub use sift_pg_f2_storage::host::SiftDictEnc;
@@ -87,11 +86,7 @@ pub const fn fmix64(mut k: u64) -> u64 {
 }
 #[inline]
 pub(crate) const fn mult_add(a: u32, b: u32) -> u32 {
-    if a >= SIFT_PDIST_MULT_SAT - b {
-        SIFT_PDIST_MULT_SAT
-    } else {
-        a + b
-    }
+    if a >= SIFT_PDIST_MULT_SAT - b { SIFT_PDIST_MULT_SAT } else { a + b }
 }
 #[inline]
 pub(crate) fn dist_mult_ptr(a: &SiftPreaggDistinct) -> *mut u32 {
@@ -156,10 +151,7 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_init(
         let mode = r.mode & SIFT_PDIST_MODE_MASK;
         let out = &mut *it;
         *out = SiftPreaggDistIter {
-            span: SiftSpan {
-                ptr: bytes,
-                len: usize::from(r.len),
-            },
+            span: SiftSpan { ptr: bytes, len: usize::from(r.len) },
             counts: ptr::null(),
             n: 0,
             i: 0,
@@ -196,11 +188,7 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_init(
         if bytes.is_null() && r.len > 0 {
             return false;
         }
-        let slice_b = if r.len == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(bytes, usize::from(r.len))
-        };
+        let slice_b = if r.len == 0 { &[] } else { sift_pg_base::guard::opt_slice(bytes, usize::from(r.len)) };
         let mut sp = Span::new(slice_b);
         if mode == SIFT_PDIST_I64_DELTA_C || mode == SIFT_PDIST_I64_COUNTED {
             let Some(hdr) = sp.read_u8() else {
@@ -279,19 +267,13 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_next(
                 s.bad = true;
                 return false;
             };
-            i64::from_le_bytes([
-                raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
-            ])
+            i64::from_le_bytes([raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7]])
         } else {
             let Some(z) = sp.read_varint() else {
                 s.bad = true;
                 return false;
             };
-            if i == 0 {
-                unzigzag(z)
-            } else {
-                (s.last as u64).wrapping_add(z) as i64
-            }
+            if i == 0 { unzigzag(z) } else { (s.last as u64).wrapping_add(z) as i64 }
         };
         let m = if s.mode != SIFT_PDIST_I64_COUNTED {
             let code = if s.counts.is_null() {
@@ -300,11 +282,7 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_next(
                 let byte = *s.counts.add((i >> 2) as usize);
                 (byte >> ((i & 3) * 2)) & 3
             };
-            if code == 3 {
-                SIFT_PDIST_MULT_SAT
-            } else {
-                u32::from(code)
-            }
+            if code == 3 { SIFT_PDIST_MULT_SAT } else { u32::from(code) }
         } else {
             let Some(exact) = sp.read_varint() else {
                 s.bad = true;
@@ -335,10 +313,7 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_next(
 impl SiftPreaggDistIter {
     pub(super) fn zero() -> Self {
         Self {
-            span: SiftSpan {
-                ptr: ptr::null(),
-                len: 0,
-            },
+            span: SiftSpan { ptr: ptr::null(), len: 0 },
             counts: ptr::null(),
             n: 0,
             i: 0,
@@ -379,18 +354,12 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
                     let Some(raw) = sp.take(8) else {
                         return u32::MAX;
                     };
-                    i64::from_le_bytes([
-                        raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
-                    ])
+                    i64::from_le_bytes([raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7]])
                 } else {
                     let Some(z) = sp.read_varint() else {
                         return u32::MAX;
                     };
-                    if i == 0 {
-                        unzigzag(z)
-                    } else {
-                        (last as u64).wrapping_add(z) as i64
-                    }
+                    if i == 0 { unzigzag(z) } else { (last as u64).wrapping_add(z) as i64 }
                 };
                 if i != 0 && v <= last {
                     return u32::MAX;
@@ -400,11 +369,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
                     values_s[i as usize] = v;
                 }
             }
-            return if sp.remaining() != 0 {
-                u32::MAX
-            } else {
-                n.min(cap + 1)
-            };
+            return if sp.remaining() != 0 { u32::MAX } else { n.min(cap + 1) };
         }
         let (mut v, mut m) = (0i64, 0u32);
         while sift_preagg_dist_iter_next(&mut it, &mut v, &mut m) {
@@ -433,11 +398,8 @@ pub unsafe fn sift_preagg_dist_decode(
         }
         let r = *ref_ptr;
         let mode = r.mode & SIFT_PDIST_MODE_MASK;
-        let bslice = if r.len == 0 || bytes.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(bytes, usize::from(r.len))
-        };
+        let bslice =
+            if r.len == 0 || bytes.is_null() { &[] } else { sift_pg_base::guard::opt_slice(bytes, usize::from(r.len)) };
         let mut n = 0u32;
         match mode {
             SIFT_PDIST_U32_LIST => {
@@ -495,10 +457,7 @@ pub unsafe fn sift_preagg_dist_decode(
                 *out = i64::from(r.off);
                 1
             }
-            SIFT_PDIST_I64_DELTA
-            | SIFT_PDIST_I64_FIXED
-            | SIFT_PDIST_I64_DELTA_C
-            | SIFT_PDIST_I64_COUNTED => {
+            SIFT_PDIST_I64_DELTA | SIFT_PDIST_I64_FIXED | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED => {
                 sift_preagg_distinct_unpack(ref_ptr, bytes, out, ptr::null_mut(), cap)
             }
             SIFT_PDIST_DICT_BM => {

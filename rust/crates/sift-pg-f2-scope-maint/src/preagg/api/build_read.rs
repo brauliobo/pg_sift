@@ -4,18 +4,15 @@ use super::super::ops::SiftPartDictC;
 use super::super::plan::SiftColIn;
 use super::super::spec::sift_rs_preagg_compute_rem_want;
 use super::engine_v2::{
-    CPreaggImage, CPreaggStream, sift_preagg_stream_add, sift_preagg_v2_add_selected,
-    sift_preagg_v2_skip_granule,
+    CPreaggImage, CPreaggStream, sift_preagg_stream_add, sift_preagg_v2_add_selected, sift_preagg_v2_skip_granule,
 };
 use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
-    FIRST_LOW_INVALID_HEAP_ATTNUM, MemoryContextReset, SIFT_DICT_KIND_STR, bms_add_member,
-    bms_is_member,
+    FIRST_LOW_INVALID_HEAP_ATTNUM, MemoryContextReset, SIFT_DICT_KIND_STR, bms_add_member, bms_is_member,
 };
 use crate::host::{
-    host_alloc_bytes, sift_derived_list_add, sift_derived_list_skip_granule, sift_dv_granule,
-    sift_f2_store_attr_leaves,
+    host_alloc_bytes, sift_derived_list_add, sift_derived_list_skip_granule, sift_dv_granule, sift_f2_store_attr_leaves,
 };
 use crate::shared::CPreaggBuild;
 use core::ffi::{c_char, c_int, c_void};
@@ -35,20 +32,13 @@ pub(crate) unsafe fn sift_part_dict_load(
 ) -> *const SiftPartDictC {
     unsafe { crate::f2::preagg::common::sift_part_dict_load(rel, part, leaf, kind) }.cast()
 }
-pub(crate) unsafe fn sift_preagg_want_predicate(
-    input: *const super::abi::CPreaggPartInput,
-    want: *mut bool,
-) {
+pub(crate) unsafe fn sift_preagg_want_predicate(input: *const super::abi::CPreaggPartInput, want: *mut bool) {
     unsafe {
         let inp = &*input;
         let inp = &*inp;
         let store = (*inp.base).store;
         for bit in sift_pg_base::pg::ast::bms_iter((*inp.predicate).attrs.cast()) {
-            let first = c_int::from(
-                *(*inp.base)
-                    .leaf
-                    .offset((bit + FIRST_LOW_INVALID_HEAP_ATTNUM) as isize),
-            );
+            let first = c_int::from(*(*inp.base).leaf.offset((bit + FIRST_LOW_INVALID_HEAP_ATTNUM) as isize));
             let attno = c_int::from(*(*store).leaf_attno.add(first as usize));
             let end = first + sift_f2_store_attr_leaves(store.cast(), attno);
             for leaf in first..end {
@@ -57,24 +47,13 @@ pub(crate) unsafe fn sift_preagg_want_predicate(
         }
     }
 }
-pub(crate) unsafe fn sift_preagg_physical_columns(
-    input: *const c_void,
-    want: *const bool,
-) -> *mut bool {
+pub(crate) unsafe fn sift_preagg_physical_columns(input: *const c_void, want: *const bool) -> *mut bool {
     unsafe {
         let inp = &*input.cast::<super::abi::CPreaggPartInput>();
         let inp = &*inp;
         let store_ncols = (*(*inp.base).store).spec.ncols;
-        let part_ncols = if !inp.part.is_null() {
-            c_int::from((*inp.part).hdr.ncols)
-        } else {
-            0
-        };
-        let remap_phys = if !inp.remap.is_null() {
-            (*inp.remap).phys
-        } else {
-            ptr::null()
-        };
+        let part_ncols = if !inp.part.is_null() { c_int::from((*inp.part).hdr.ncols) } else { 0 };
+        let remap_phys = if !inp.remap.is_null() { (*inp.remap).phys } else { ptr::null() };
         let phys_want = host_alloc_bytes(part_ncols.max(1) as usize, true).cast::<bool>();
         pg_global::result(|| {
             sift_rs_preagg_physical_columns(
@@ -126,11 +105,7 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
 ) -> bool {
     unsafe {
         let get = |dv: *const c_void, slot: u32| -> (*const u16, c_int) {
-            let dg = if !dv.is_null() {
-                sift_dv_granule(dv.cast(), slot)
-            } else {
-                ptr::null()
-            };
+            let dg = if !dv.is_null() { sift_dv_granule(dv.cast(), slot) } else { ptr::null() };
             if !dg.is_null() {
                 let dg = &*dg;
                 (dg.rows as *const u16, dg.ndead)
@@ -273,21 +248,10 @@ pub(crate) unsafe fn sift_preagg_read_granule(
     }
 }
 /// Points `enc` at `n` strings stored back to back in `bytes` and delimited by `off[0..=n]`.
-pub(crate) unsafe fn dict_enc_set_items(
-    enc: &mut SiftDictEnc,
-    n: usize,
-    bytes: *const c_char,
-    off: *const u32,
-) {
+pub(crate) unsafe fn dict_enc_set_items(enc: &mut SiftDictEnc, n: usize, bytes: *const c_char, off: *const u32) {
     unsafe {
-        let (p, len) = (
-            host_alloc_array::<*const c_char>(n, false),
-            host_alloc_array::<u32>(n, false),
-        );
-        for (k, w) in sift_pg_base::guard::opt_slice(off, n + 1)
-            .windows(2)
-            .enumerate()
-        {
+        let (p, len) = (host_alloc_array::<*const c_char>(n, false), host_alloc_array::<u32>(n, false));
+        for (k, w) in sift_pg_base::guard::opt_slice(off, n + 1).windows(2).enumerate() {
             p.add(k).write(bytes.add(w[0] as usize));
             len.add(k).write(w[1] - w[0]);
         }
@@ -324,11 +288,7 @@ pub(crate) unsafe fn sift_preagg_part_dicts(
         let cremap = remap;
         let mut local = bms_copy(cspec.image_leaves.cast());
         for leaf in sift_pg_base::pg::ast::bms_iter(cspec.dict_leaves.cast()) {
-            let phys = if !cremap.is_null() {
-                c_int::from(*(*cremap).phys.add(leaf as usize))
-            } else {
-                leaf
-            };
+            let phys = if !cremap.is_null() { c_int::from(*(*cremap).phys.add(leaf as usize)) } else { leaf };
             if phys >= 0 && !bms_is_member(leaf, local) {
                 let d = sift_preagg_index_dictionary(rel, part, phys);
                 *dicts.add(leaf as usize) = d;
@@ -359,11 +319,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
     unsafe {
         let gd_ref = &*gd;
         let store_ncols = (*(*(*input).base).store).spec.ncols;
-        let cols = host_alloc_bytes(
-            (store_ncols.max(1) as usize) * size_of::<SiftColIn>(),
-            false,
-        )
-        .cast::<SiftColIn>();
+        let cols = host_alloc_bytes((store_ncols.max(1) as usize) * size_of::<SiftColIn>(), false).cast::<SiftColIn>();
         let mut selected = ptr::null();
         let mut nrows = c_int::from(gd_ref.nrows);
         if sift_preagg_read_granule(
@@ -393,24 +349,9 @@ pub(crate) unsafe fn sift_preagg_add_granule(
                 );
             }
             if !stream.is_null() {
-                return sift_preagg_stream_add(
-                    stream,
-                    cols,
-                    nrows,
-                    dicts,
-                    selected,
-                    u64::from(gd_ref.data_len),
-                );
+                return sift_preagg_stream_add(stream, cols, nrows, dicts, selected, u64::from(gd_ref.data_len));
             }
-            return sift_preagg_v2_add_selected(
-                pa,
-                slot,
-                cols,
-                nrows,
-                dicts,
-                selected,
-                u64::from(gd_ref.data_len),
-            );
+            return sift_preagg_v2_add_selected(pa, slot, cols, nrows, dicts, selected, u64::from(gd_ref.data_len));
         }
         if !lookup.is_null() {
             sift_derived_list_skip_granule(lookup.cast(), slot);
@@ -432,11 +373,7 @@ pub(super) unsafe fn read_granule_pred_sel(
 ) -> bool {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
-        let cols = host_alloc_bytes(
-            (store_ncols.max(1) as usize) * size_of::<SiftColIn>(),
-            false,
-        )
-        .cast::<SiftColIn>();
+        let cols = host_alloc_bytes((store_ncols.max(1) as usize) * size_of::<SiftColIn>(), false).cast::<SiftColIn>();
         let ok = sift_preagg_read_granule(
             input,
             ptr::null(),

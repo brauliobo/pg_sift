@@ -28,31 +28,17 @@ pub extern "C" fn sift_rs_f1_gcache_drop(st: *mut c_void) {
     #[cfg(feature = "host-pg")]
     crate::dml::aux_bulk::pls_cache_drop(st);
 }
-pub fn sift_rs_f1_gcache_schema_by_gen(
-    st: *const sift_abi::HostTableState,
-    gen_id: u64,
-) -> *mut c_void {
+pub fn sift_rs_f1_gcache_schema_by_gen(st: *const sift_abi::HostTableState, gen_id: u64) -> *mut c_void {
     if st.is_null() {
         return ptr::null_mut();
     }
-    (with_gcache(st as usize, |gc| {
-        gc.schema_by_gen(gen_id)
-            .map_or(ptr::null_mut(), |p| p as *mut u8)
-    }))
-    .cast()
+    (with_gcache(st as usize, |gc| gc.schema_by_gen(gen_id).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
 }
-pub fn sift_rs_f1_gcache_schema_by_hash(
-    st: *const sift_abi::HostTableState,
-    hash: u64,
-) -> *mut c_void {
+pub fn sift_rs_f1_gcache_schema_by_hash(st: *const sift_abi::HostTableState, hash: u64) -> *mut c_void {
     if st.is_null() {
         return ptr::null_mut();
     }
-    (with_gcache(st as usize, |gc| {
-        gc.schema_by_hash(hash)
-            .map_or(ptr::null_mut(), |p| p as *mut u8)
-    }))
-    .cast()
+    (with_gcache(st as usize, |gc| gc.schema_by_hash(hash).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
 }
 pub fn sift_rs_f1_gcache_schema_put(
     st: *const sift_abi::HostTableState,
@@ -106,8 +92,7 @@ pub unsafe fn sift_rs_f1_gcache_vg_copy(
             return 0;
         };
         let n = vg.sbs.len().min(cap as usize);
-        let (sbs_out, sums_out) =
-            unsafe { (opt_slice_mut(sbs_dst, n), opt_slice_mut(sums_dst, n)) };
+        let (sbs_out, sums_out) = unsafe { (opt_slice_mut(sbs_dst, n), opt_slice_mut(sums_dst, n)) };
         sbs_out.copy_from_slice(&vg.sbs[..n]);
         for (dst, src) in sums_out.iter_mut().zip(&vg.sums[..n]) {
             *dst = CSiftColVerSum {
@@ -166,9 +151,7 @@ pub fn sift_rs_f1_pwb_needs_page(
     if st.is_null() {
         return true;
     }
-    with_gcache(st as usize, |gc| {
-        gc.path_wbuf_needs_page(gen_id, page_idx as usize, nrows, ncols.max(0) as usize)
-    })
+    with_gcache(st as usize, |gc| gc.path_wbuf_needs_page(gen_id, page_idx as usize, nrows, ncols.max(0) as usize))
 }
 pub unsafe fn sift_rs_f1_pwb_finish_page(
     st: *const sift_abi::HostTableState,
@@ -232,11 +215,7 @@ pub fn sift_rs_f1_fcache_find(st: *const sift_abi::HostTableState, sb: u32) -> *
     if st.is_null() {
         return ptr::null_mut();
     }
-    (with_gcache(st as usize, |gc| {
-        gc.fetch_find_sb(sb)
-            .map_or(ptr::null_mut(), |p| p as *mut u8)
-    }))
-    .cast()
+    (with_gcache(st as usize, |gc| gc.fetch_find_sb(sb).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
 }
 pub unsafe fn sift_rs_f1_fcache_drain_all(
     st: *const sift_abi::HostTableState,
@@ -278,22 +257,16 @@ pub unsafe fn sift_rs_f1_fcache_pick(
     }
     let mut arr = [0u64; SIFT_TBL_FETCH_SCANS];
     arr.copy_from_slice(unsafe { opt_slice(bytes, SIFT_TBL_FETCH_SCANS) });
-    with_gcache(st as usize, |gc| {
-        match gc.fetch_pick_slot(&arr, budget, begin) {
-            Ok(idx) => idx as i32,
-            Err(victim) => -(victim as i32) - 1,
-        }
+    with_gcache(st as usize, |gc| match gc.fetch_pick_slot(&arr, budget, begin) {
+        Ok(idx) => idx as i32,
+        Err(victim) => -(victim as i32) - 1,
     })
 }
 pub fn sift_rs_f1_fcache_take(st: *const sift_abi::HostTableState, idx: c_int) -> *mut c_void {
     if st.is_null() || idx < 0 {
         return ptr::null_mut();
     }
-    (with_gcache(st as usize, |gc| {
-        gc.fetch_take_slot(idx as usize)
-            .map_or(ptr::null_mut(), |p| p as *mut u8)
-    }))
-    .cast()
+    (with_gcache(st as usize, |gc| gc.fetch_take_slot(idx as usize).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
 }
 pub fn sift_rs_f1_fcache_install(
     st: *const sift_abi::HostTableState,
@@ -310,10 +283,7 @@ pub fn sift_rs_f1_fcache_install(
         gc.fetch_install_slot(idx as usize, scan as usize, sb, dir_version, tx_xmin);
     });
 }
-pub fn sift_rs_f1_fcache_push_dropped(
-    st: *const sift_abi::HostTableState,
-    scan: *mut sift_abi::HostIndexScan,
-) {
+pub fn sift_rs_f1_fcache_push_dropped(st: *const sift_abi::HostTableState, scan: *mut sift_abi::HostIndexScan) {
     if st.is_null() || scan.is_null() {
         return;
     }
@@ -358,12 +328,7 @@ pub struct CF1BulkPlan {
 }
 pub(crate) fn sift_rs_f1_bulk_plan_init(plan: &mut CF1BulkPlan, next_vblock: u64) {
     let p = F1BulkPlan::new(next_vblock);
-    *plan = CF1BulkPlan {
-        vbase: p.vbase,
-        nrows: p.nrows,
-        cur_sb: p.cur_sb,
-        nsegs: p.nsegs as u32,
-    };
+    *plan = CF1BulkPlan { vbase: p.vbase, nrows: p.nrows, cur_sb: p.cur_sb, nsegs: p.nsegs as u32 };
 }
 pub(crate) fn sift_rs_f1_bulk_plan_next(
     raw: &mut CF1BulkPlan,
@@ -371,12 +336,7 @@ pub(crate) fn sift_rs_f1_bulk_plan_next(
     off_out: &mut u16,
     sb_out: &mut u32,
 ) -> bool {
-    let mut p = F1BulkPlan {
-        vbase: raw.vbase,
-        nrows: raw.nrows,
-        cur_sb: raw.cur_sb,
-        nsegs: raw.nsegs as usize,
-    };
+    let mut p = F1BulkPlan { vbase: raw.vbase, nrows: raw.nrows, cur_sb: raw.cur_sb, nsegs: raw.nsegs as usize };
     let (vb, off, sb, switched) = p.next_row();
     raw.nrows = p.nrows;
     raw.cur_sb = p.cur_sb;
@@ -386,11 +346,5 @@ pub(crate) fn sift_rs_f1_bulk_plan_next(
     switched
 }
 pub(crate) fn sift_rs_f1_bulk_plan_final_vb(raw: &CF1BulkPlan) -> u64 {
-    F1BulkPlan {
-        vbase: raw.vbase,
-        nrows: raw.nrows,
-        cur_sb: raw.cur_sb,
-        nsegs: raw.nsegs as usize,
-    }
-    .final_next_vblock()
+    F1BulkPlan { vbase: raw.vbase, nrows: raw.nrows, cur_sb: raw.cur_sb, nsegs: raw.nsegs as usize }.final_next_vblock()
 }

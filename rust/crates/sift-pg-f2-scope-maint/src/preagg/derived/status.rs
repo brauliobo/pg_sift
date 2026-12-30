@@ -7,14 +7,10 @@ use sift_f2_derived::ledger_ops::payload_slack_bytes;
 use sift_f2_derived::record::is_lookup_route_gen;
 pub(crate) use sift_f2_derived::status::SiftDerivedDirty;
 use sift_f2_derived::status::{
-    DiagSizes, DueInput, cached_diag_applies, maint_due, part_is_incremental, state_label,
-    within_diag_budget,
+    DiagSizes, DueInput, cached_diag_applies, maint_due, part_is_incremental, state_label, within_diag_budget,
 };
 use std::collections::HashSet;
-pub(crate) unsafe fn sift_derived_dirty_add_part(
-    dirty: *mut SiftDerivedDirty,
-    part: *const SiftPartDesc,
-) {
+pub(crate) unsafe fn sift_derived_dirty_add_part(dirty: *mut SiftDerivedDirty, part: *const SiftPartDesc) {
     let (dirty, part) = unsafe { (&mut *dirty, &*part) };
     dirty.add_part(part.ngranules, part.nrows, part.nbytes);
 }
@@ -28,13 +24,7 @@ pub(crate) fn sift_derived_within_diag_budget(
     granule_rows: u64,
     epoch_pages: c_int,
 ) -> bool {
-    within_diag_budget(DiagSizes {
-        links,
-        base_partitions,
-        base_rows,
-        granule_rows,
-        epoch_pages,
-    })
+    within_diag_budget(DiagSizes { links, base_partitions, base_rows, granule_rows, epoch_pages })
 }
 pub(crate) fn sift_derived_cached_diag_applies(
     ready: bool,
@@ -51,18 +41,12 @@ pub(crate) unsafe fn sift_derived_plan_is_incremental(
 ) -> bool {
     let parts = unsafe { opt_slice(parts, n.max(0) as usize) };
     (!parts.is_empty() && dirty_parts < parts.len() as u64)
-        || parts
-            .iter()
-            .any(|p| part_is_incremental(p.reuse, p.has_lineage, p.ngranules, p.dirty_granules))
+        || parts.iter().any(|p| part_is_incremental(p.reuse, p.has_lineage, p.ngranules, p.dirty_granules))
 }
 pub(crate) fn sift_derived_lag_asks_refresh(dirty: &SiftDerivedDirty, scope: bool) -> bool {
     dirty.lag_asks_refresh(scope)
 }
-pub(crate) fn sift_derived_lag_asks_pairs(
-    dirty: &SiftDerivedDirty,
-    scope: bool,
-    needs_refresh: bool,
-) -> bool {
+pub(crate) fn sift_derived_lag_asks_pairs(dirty: &SiftDerivedDirty, scope: bool, needs_refresh: bool) -> bool {
     dirty.lag_asks_pairs(scope, needs_refresh)
 }
 pub(crate) unsafe fn sift_derived_lag_text(
@@ -98,15 +82,7 @@ pub(crate) fn sift_derived_maint_due(
     tail_blocks: i64,
     dirty: &SiftDerivedDirty,
 ) -> *const c_char {
-    let input = DueInput {
-        state,
-        lagging,
-        scope,
-        reusable_blocks,
-        high_water,
-        rel_blocks,
-        tail_blocks,
-    };
+    let input = DueInput { state, lagging, scope, reusable_blocks, high_water, rel_blocks, tail_blocks };
     maint_due(input, dirty).map_or(ptr::null(), CStr::as_ptr)
 }
 pub(crate) fn sift_derived_state_label(state: u8, failures: u32, busy: bool) -> *const c_char {
@@ -114,10 +90,7 @@ pub(crate) fn sift_derived_state_label(state: u8, failures: u32, busy: bool) -> 
 }
 pub(crate) unsafe fn sift_derived_slack_bytes(records: *const SiftDerivedRecord, n: c_int) -> u64 {
     let records = unsafe { opt_slice(records, n.max(0) as usize) };
-    records
-        .iter()
-        .map(|r| payload_slack_bytes(r.link.derived_gen, r.part.nbytes))
-        .sum()
+    records.iter().map(|r| payload_slack_bytes(r.link.derived_gen, r.part.nbytes)).sum()
 }
 pub(crate) unsafe fn sift_derived_payload_reps(
     records: *const SiftDerivedRecord,

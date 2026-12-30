@@ -10,12 +10,6 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 /// Pure-Rust mirror of `sift_f2_pred_nleaves` (`col/f2/pred/ffi.h`).
 #[inline]
 pub unsafe fn sift_f2_pred_nleaves(defs: *const SiftColDef, p: *const SiftColPred) -> c_int {
-    unsafe {
-        if (*p).op == SIFT_COL_CMP_SHAPE {
-            c_int::from((*defs.add((*p).col as usize)).lanes)
-        } else {
-            1
-        }
-    }
+    unsafe { if (*p).op == SIFT_COL_CMP_SHAPE { c_int::from((*defs.add((*p).col as usize)).lanes) } else { 1 } }
 }
 pub(crate) use crate::abi_readers::sift_f2e_pg_part_read_sec;

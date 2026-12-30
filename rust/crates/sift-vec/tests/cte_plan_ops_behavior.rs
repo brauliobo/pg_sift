@@ -52,13 +52,7 @@ impl sift_vec::cte_plan::pg::CteRead for MockPgHost {
         Ok(self.lists.borrow().get(&list).map_or(0, |v| v.len() as i32))
     }
     fn nth(&self, list: u64, index: i32) -> Result<u64, ()> {
-        Ok(self
-            .lists
-            .borrow()
-            .get(&list)
-            .and_then(|v| v.get(index as usize))
-            .copied()
-            .unwrap_or(0))
+        Ok(self.lists.borrow().get(&list).and_then(|v| v.get(index as usize)).copied().unwrap_or(0))
     }
     fn append(&self, list: u64, node: u64) -> Result<u64, ()> {
         let id = if list == 0 {
@@ -209,16 +203,7 @@ impl PgAstHost for MockPgHost {
     fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = ()> {
         self
     }
-    fn ext(
-        &self,
-        _op: u32,
-        _a: u64,
-        _b: u64,
-        _c: i32,
-        _u: &[u64],
-        _i: &[i32],
-        _io: &mut [u8],
-    ) -> Result<[u64; 4], ()> {
+    fn ext(&self, _op: u32, _a: u64, _b: u64, _c: i32, _u: &[u64], _i: &[i32], _io: &mut [u8]) -> Result<[u64; 4], ()> {
         Ok([0; 4])
     }
 }
@@ -233,8 +218,7 @@ fn left_engine_mock_host_walkers() {
     h.tags.insert(31, TAG_REF);
     h.lists.borrow_mut().insert(11, vec![20]);
     h.fields.insert((10, 1), [11, 0, 0, 0]);
-    h.fields
-        .insert((20, 2), [u64::from(JOIN_KIND_LEFT), 30, 31, 0]);
+    h.fields.insert((20, 2), [u64::from(JOIN_KIND_LEFT), 30, 31, 0]);
     h.fields.insert((30, 0), [1, 0, 0, 0]);
     h.fields.insert((31, 0), [2, 0, 0, 0]);
 

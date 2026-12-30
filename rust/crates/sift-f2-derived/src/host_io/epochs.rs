@@ -4,17 +4,16 @@
 //! reader/writer backing `src/col/f2/derived/ledger_epochs.c`.
 
 use sift_f2_wire::epoch_wire::{
-    EPOCH_CAP, EPOCH_MAGIC, EPOCH_REV_MAGIC, EPOCH_TREE_BRANCH_CAP, EPOCH_TREE_FLAG_LZ4,
-    EPOCH_TREE_HDR, EPOCH_TREE_LEAF_CAP, EPOCH_TREE_LEVELS, EPOCH_TREE_LZ4_CAP, EPOCH_TREE_MAGIC,
-    EPOCH_TREE_PAYLOAD, SiftDerivedEpoch, SiftDerivedWatermark,
+    EPOCH_CAP, EPOCH_MAGIC, EPOCH_REV_MAGIC, EPOCH_TREE_BRANCH_CAP, EPOCH_TREE_FLAG_LZ4, EPOCH_TREE_HDR,
+    EPOCH_TREE_LEAF_CAP, EPOCH_TREE_LEVELS, EPOCH_TREE_LZ4_CAP, EPOCH_TREE_MAGIC, EPOCH_TREE_PAYLOAD, SiftDerivedEpoch,
+    SiftDerivedWatermark,
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
 
 use crate::dir_codec::compute_tree_shape_levels;
 use crate::ledger_ops::{
-    count_reusable_epoch_pages, decode_epoch_leaf_payload, encode_epoch_leaf_payload,
-    plan_epoch_tree_layout,
+    count_reusable_epoch_pages, decode_epoch_leaf_payload, encode_epoch_leaf_payload, plan_epoch_tree_layout,
 };
 use crate::record::INVALID_BLOCK_NUMBER;
 use crate::v4::Lz4Codec;
@@ -63,21 +62,9 @@ pub fn read_epoch_chain_io<H: DerivedPageHost>(
 ) -> Result<EpochChainReadOut, SiftError> {
     host.note_read_epochs();
     let count = mark.count as usize;
-    let npages = if count == 0 {
-        0
-    } else {
-        count.div_ceil(EPOCH_CAP)
-    };
-    let mut epochs = if collect {
-        vec![SiftDerivedEpoch::default(); count]
-    } else {
-        Vec::new()
-    };
-    let mut blocks = if collect {
-        vec![INVALID_BLOCK_NUMBER; npages]
-    } else {
-        Vec::new()
-    };
+    let npages = if count == 0 { 0 } else { count.div_ceil(EPOCH_CAP) };
+    let mut epochs = if collect { vec![SiftDerivedEpoch::default(); count] } else { Vec::new() };
+    let mut blocks = if collect { vec![INVALID_BLOCK_NUMBER; npages] } else { Vec::new() };
     let mut blk = mark.head;
     let mut same = true;
     let mut rev = false;
@@ -128,13 +115,7 @@ pub fn read_epoch_chain_io<H: DerivedPageHost>(
         blk = next;
     }
 
-    Ok(EpochChainReadOut {
-        epochs,
-        blocks,
-        is_rev: rev,
-        same,
-        pages_read,
-    })
+    Ok(EpochChainReadOut { epochs, blocks, is_rev: rev, same, pages_read })
 }
 
 /// Result of reading a Format 2.5 `PGE3` EpochTree (`sift_derived_read_epoch_tree`).
@@ -179,17 +160,9 @@ impl<H: DerivedPageHost, C: Lz4Codec> TreeReadCtx<'_, H, C> {
         let flags = u16::from_le_bytes(payload[12..14].try_into().unwrap_or([0; 2]));
         let reserved = u16::from_le_bytes(payload[14..16].try_into().unwrap_or([0; 2]));
         let is_lz4 = (flags & EPOCH_TREE_FLAG_LZ4) != 0;
-        let esz = if level == 0 {
-            EPOCH_BYTES
-        } else {
-            EPOCH_BRANCH_BYTES
-        };
+        let esz = if level == 0 { EPOCH_BYTES } else { EPOCH_BRANCH_BYTES };
         let cap = if level == 0 {
-            if is_lz4 {
-                EPOCH_TREE_LZ4_CAP
-            } else {
-                EPOCH_TREE_LEAF_CAP
-            }
+            if is_lz4 { EPOCH_TREE_LZ4_CAP } else { EPOCH_TREE_LEAF_CAP }
         } else {
             EPOCH_TREE_BRANCH_CAP
         };
@@ -206,31 +179,20 @@ impl<H: DerivedPageHost, C: Lz4Codec> TreeReadCtx<'_, H, C> {
         }
         self.visited_pages += 1;
         if self.visited_pages > self.expected_pages {
-            return Err(SiftError::corrupt_index(format!(
-                "EpochTree at block {blk} exceeds its recorded page count."
-            )));
+            return Err(SiftError::corrupt_index(format!("EpochTree at block {blk} exceeds its recorded page count.")));
         }
         if self.collect {
             self.level_blks[level].push(blk);
         }
         if level == 0 {
             if expected_sub != 0 && n as u32 != expected_sub {
-                return Err(SiftError::corrupt_index(format!(
-                    "Block {blk} has an EpochTree leaf count mismatch."
-                )));
+                return Err(SiftError::corrupt_index(format!("Block {blk} has an EpochTree leaf count mismatch.")));
             }
             if self.read_count + n > self.total_count {
-                return Err(SiftError::corrupt_index(format!(
-                    "Block {blk} exceeds the EpochTree entry count."
-                )));
+                return Err(SiftError::corrupt_index(format!("Block {blk} exceeds the EpochTree entry count.")));
             }
-            let (raw_dec, last_ep) = decode_epoch_leaf_payload(
-                self.lz4,
-                &payload[EPOCH_TREE_HDR..],
-                n,
-                is_lz4,
-                self.prev_epoch,
-            )?;
+            let (raw_dec, last_ep) =
+                decode_epoch_leaf_payload(self.lz4, &payload[EPOCH_TREE_HDR..], n, is_lz4, self.prev_epoch)?;
             let Some(decoded) = decode_epoch_slice(&raw_dec, n) else {
                 return Err(corrupt_blk(blk, "Format 2.5 EpochTree page"));
             };
@@ -261,9 +223,7 @@ impl<H: DerivedPageHost, C: Lz4Codec> TreeReadCtx<'_, H, C> {
             branches.push(b);
         }
         if expected_sub != 0 && sum != u64::from(expected_sub) {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blk} has an EpochTree branch count mismatch."
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {blk} has an EpochTree branch count mismatch.")));
         }
         for b in branches {
             self.visit(b.child_blk, level - 1, b.subtree_count)?;
@@ -283,11 +243,8 @@ pub fn read_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
     collect: bool,
 ) -> Result<EpochTreeReadOut, SiftError> {
     let lv = usize::from(levels);
-    if lv == 0 || lv > EPOCH_TREE_LEVELS || expected_pages == 0 || mark.head == INVALID_BLOCK_NUMBER
-    {
-        return Err(SiftError::corrupt_index(
-            "Invalid Format 2.5 EpochTree anchor.",
-        ));
+    if lv == 0 || lv > EPOCH_TREE_LEVELS || expected_pages == 0 || mark.head == INVALID_BLOCK_NUMBER {
+        return Err(SiftError::corrupt_index("Invalid Format 2.5 EpochTree anchor."));
     }
     let total = mark.count as usize;
     let mut ctx = TreeReadCtx {
@@ -299,11 +256,7 @@ pub fn read_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
         read_count: 0,
         expected_pages,
         visited_pages: 0,
-        epochs: if collect {
-            vec![SiftDerivedEpoch::default(); total]
-        } else {
-            Vec::new()
-        },
+        epochs: if collect { vec![SiftDerivedEpoch::default(); total] } else { Vec::new() },
         leaf_ends: Vec::new(),
         level_blks: [Vec::new(), Vec::new(), Vec::new()],
         prev_epoch: None,
@@ -312,9 +265,7 @@ pub fn read_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
     };
     ctx.visit(mark.head, lv - 1, mark.count)?;
     if ctx.read_count != total || ctx.visited_pages != expected_pages {
-        return Err(SiftError::corrupt_index(
-            "Format 2.5 EpochTree totals disagree with its root.",
-        ));
+        return Err(SiftError::corrupt_index("Format 2.5 EpochTree totals disagree with its root."));
     }
     let mut blocks = Vec::new();
     if collect {
@@ -343,11 +294,7 @@ pub fn write_epoch_chain_io<H: DerivedPageHost>(
     below: u32,
 ) -> Result<(u32, Vec<u32>), SiftError> {
     host.note_write_epochs();
-    let count = if epochs.is_empty() {
-        0
-    } else {
-        epochs.len().div_ceil(EPOCH_CAP)
-    };
+    let count = if epochs.is_empty() { 0 } else { epochs.len().div_ceil(EPOCH_CAP) };
     if count == 0 {
         return Ok((INVALID_BLOCK_NUMBER, Vec::new()));
     }
@@ -368,11 +315,7 @@ pub fn write_epoch_chain_io<H: DerivedPageHost>(
             blks.push(b);
         }
         let mut imgs = Vec::with_capacity(rewrite);
-        let prev_head = if reuse > 0 {
-            pages[reuse - 1]
-        } else {
-            INVALID_BLOCK_NUMBER
-        };
+        let prev_head = if reuse > 0 { pages[reuse - 1] } else { INVALID_BLOCK_NUMBER };
         for p in 0..rewrite {
             let page_idx = reuse + p;
             let start = page_idx * EPOCH_CAP;
@@ -420,19 +363,11 @@ pub fn write_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
     allow_lz4: bool,
 ) -> Result<EpochTreeWriteOut, SiftError> {
     if epochs.is_empty() {
-        return Ok(EpochTreeWriteOut {
-            root_blk: INVALID_BLOCK_NUMBER,
-            pages: Vec::new(),
-            levels: 0,
-            npages: 0,
-        });
+        return Ok(EpochTreeWriteOut { root_blk: INVALID_BLOCK_NUMBER, pages: Vec::new(), levels: 0, npages: 0 });
     }
     let old_shape = if let Some(o) = old {
-        let (oc, oo, ol, _on) = compute_tree_shape_levels(
-            EPOCH_TREE_BRANCH_CAP as i32,
-            EPOCH_TREE_LEVELS,
-            o.leaf_ends.len() as i32,
-        )?;
+        let (oc, oo, ol, _on) =
+            compute_tree_shape_levels(EPOCH_TREE_BRANCH_CAP as i32, EPOCH_TREE_LEVELS, o.leaf_ends.len() as i32)?;
         Some((o, oc, oo, ol as usize))
     } else {
         None
@@ -440,37 +375,23 @@ pub fn write_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
 
     let mut epochs_raw = Vec::with_capacity(epochs.len() * EPOCH_BYTES);
     encode_epoch_slice(epochs, &mut epochs_raw);
-    let old_ends_usize: Vec<usize> = old
-        .map(|o| o.leaf_ends.iter().map(|&e| e as usize).collect())
-        .unwrap_or_default();
+    let old_ends_usize: Vec<usize> = old.map(|o| o.leaf_ends.iter().map(|&e| e as usize).collect()).unwrap_or_default();
     let old_ep_opt = old.map(|o| o.epochs);
     let old_levels_i = old_shape.as_ref().map_or(0i32, |s| s.3 as i32);
-    let (end_usize, prior) = plan_epoch_tree_layout(
-        lz4,
-        epochs,
-        &epochs_raw,
-        old_ep_opt,
-        &old_ends_usize,
-        old_levels_i,
-        allow_lz4,
-    );
+    let (end_usize, prior) =
+        plan_epoch_tree_layout(lz4, epochs, &epochs_raw, old_ep_opt, &old_ends_usize, old_levels_i, allow_lz4);
     let end: Vec<i32> = end_usize.iter().map(|&e| e as i32).collect();
     let leaves = end.len();
-    let (count, offset, levels_i, npages_i) = compute_tree_shape_levels(
-        EPOCH_TREE_BRANCH_CAP as i32,
-        EPOCH_TREE_LEVELS,
-        leaves as i32,
-    )?;
+    let (count, offset, levels_i, npages_i) =
+        compute_tree_shape_levels(EPOCH_TREE_BRANCH_CAP as i32, EPOCH_TREE_LEVELS, leaves as i32)?;
     let levels = levels_i as usize;
     let npages = npages_i as usize;
     let mut pages = vec![INVALID_BLOCK_NUMBER; npages];
     let mut seps = vec![EpochBranch::default(); npages];
 
-    let leaf_start =
-        |ends: &[i32], at: usize| -> usize { if at == 0 { 0 } else { ends[at - 1] as usize } };
-    let leaf_count = |ends: &[i32], at: usize| -> usize {
-        ends[at] as usize - if at == 0 { 0 } else { ends[at - 1] as usize }
-    };
+    let leaf_start = |ends: &[i32], at: usize| -> usize { if at == 0 { 0 } else { ends[at - 1] as usize } };
+    let leaf_count =
+        |ends: &[i32], at: usize| -> usize { ends[at] as usize - if at == 0 { 0 } else { ends[at - 1] as usize } };
 
     for level in 0..levels {
         let mut pending_blks = Vec::with_capacity(64);
@@ -504,11 +425,8 @@ pub fn write_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
                 }
                 let blk = host.alloc_meta()?;
                 pages[lvl_off + at] = blk;
-                seps[lvl_off + at] = EpochBranch {
-                    max_src_gen: epochs[start + n - 1].src_gen,
-                    child_blk: blk,
-                    subtree_count: n as u32,
-                };
+                seps[lvl_off + at] =
+                    EpochBranch { max_src_gen: epochs[start + n - 1].src_gen, child_blk: blk, subtree_count: n as u32 };
                 let mut leaf_buf = vec![0u8; EPOCH_TREE_PAYLOAD];
                 let (written, flags) = encode_epoch_leaf_payload(
                     lz4,
@@ -530,19 +448,14 @@ pub fn write_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
                 pending_imgs.push(seal_derived_page(generation, &payload)?);
             } else {
                 let child_base = offset[level - 1] as usize + at * EPOCH_TREE_BRANCH_CAP;
-                let n = EPOCH_TREE_BRANCH_CAP
-                    .min(count[level - 1] as usize - at * EPOCH_TREE_BRANCH_CAP);
-                let total: u32 = seps[child_base..child_base + n]
-                    .iter()
-                    .map(|c| c.subtree_count)
-                    .sum();
+                let n = EPOCH_TREE_BRANCH_CAP.min(count[level - 1] as usize - at * EPOCH_TREE_BRANCH_CAP);
+                let total: u32 = seps[child_base..child_base + n].iter().map(|c| c.subtree_count).sum();
                 let max_sg = seps[child_base + n - 1].max_src_gen;
                 if let Some((o, ref oc, ref oo, ol)) = old_shape
                     && level < ol
                     && at < oc[level] as usize
                 {
-                    let old_n = EPOCH_TREE_BRANCH_CAP
-                        .min(oc[level - 1] as usize - at * EPOCH_TREE_BRANCH_CAP);
+                    let old_n = EPOCH_TREE_BRANCH_CAP.min(oc[level - 1] as usize - at * EPOCH_TREE_BRANCH_CAP);
                     if n == old_n {
                         let ob = o.blocks[oo[level] as usize + at];
                         let old_cb = oo[level - 1] as usize + at * EPOCH_TREE_BRANCH_CAP;
@@ -550,22 +463,15 @@ pub fn write_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
                             && pages[child_base..child_base + n] == o.blocks[old_cb..old_cb + n]
                         {
                             pages[lvl_off + at] = ob;
-                            seps[lvl_off + at] = EpochBranch {
-                                max_src_gen: max_sg,
-                                child_blk: ob,
-                                subtree_count: total,
-                            };
+                            seps[lvl_off + at] =
+                                EpochBranch { max_src_gen: max_sg, child_blk: ob, subtree_count: total };
                             continue;
                         }
                     }
                 }
                 let blk = host.alloc_meta()?;
                 pages[lvl_off + at] = blk;
-                seps[lvl_off + at] = EpochBranch {
-                    max_src_gen: max_sg,
-                    child_blk: blk,
-                    subtree_count: total,
-                };
+                seps[lvl_off + at] = EpochBranch { max_src_gen: max_sg, child_blk: blk, subtree_count: total };
                 let mut payload = Vec::with_capacity(EPOCH_TREE_HDR + n * EPOCH_BRANCH_BYTES);
                 payload.extend_from_slice(&EPOCH_TREE_MAGIC.to_le_bytes());
                 payload.extend_from_slice(&(level as u16).to_le_bytes());
@@ -588,10 +494,5 @@ pub fn write_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
         flush_batch(host, &mut pending_blks, &mut pending_imgs)?;
     }
 
-    Ok(EpochTreeWriteOut {
-        root_blk: pages[npages - 1],
-        pages,
-        levels: levels as u16,
-        npages: npages as u32,
-    })
+    Ok(EpochTreeWriteOut { root_blk: pages[npages - 1], pages, levels: levels as u16, npages: npages as u32 })
 }

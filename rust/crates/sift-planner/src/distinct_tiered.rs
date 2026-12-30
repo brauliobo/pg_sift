@@ -39,12 +39,7 @@ struct TierPool {
 
 impl Default for TierPool {
     fn default() -> Self {
-        Self {
-            chunks: Vec::new(),
-            chunk_blocks: Vec::new(),
-            used_in_last: 0,
-            free_head: TIER_NO_HANDLE,
-        }
+        Self { chunks: Vec::new(), chunk_blocks: Vec::new(), used_in_last: 0, free_head: TIER_NO_HANDLE }
     }
 }
 
@@ -141,21 +136,12 @@ pub fn tiered_finalize(acc: &mut TieredAcc) {
         SIFT_TIER_BITSET => acc.aux as u64,
         _ => 0,
     };
-    *acc = TieredAcc {
-        n: 0,
-        v0: cnt,
-        v1: 0,
-        aux: has_nan,
-    };
+    *acc = TieredAcc { n: 0, v0: cnt, v1: 0, aux: has_nan };
 }
 
 impl TieredSetCore {
     pub fn new(budget: u64) -> Self {
-        Self {
-            budget,
-            bytes: size_of::<Self>() as u64,
-            pool: core::array::from_fn(|_| TierPool::default()),
-        }
+        Self { budget, bytes: size_of::<Self>() as u64, pool: core::array::from_fn(|_| TierPool::default()) }
     }
 
     #[inline]
@@ -199,9 +185,7 @@ impl TieredSetCore {
             if self.bytes + u64::from(cbytes) > self.budget {
                 return TIER_NO_HANDLE;
             }
-            self.pool[cls]
-                .chunks
-                .push(vec![0u64; (cbytes / 8) as usize]);
+            self.pool[cls].chunks.push(vec![0u64; (cbytes / 8) as usize]);
             self.pool[cls].chunk_blocks.push(blocks);
             self.pool[cls].used_in_last = 0;
             self.bytes += u64::from(cbytes);
@@ -240,21 +224,12 @@ impl TieredSetCore {
         acc.v0 = mn as u64;
         acc.v1 = mx;
         acc.aux = 0;
-        acc.n = (SIFT_TIER_SLAB
-            | nan_bit
-            | (4u64 << SIFT_TIER_SLAB_SHIFT)
-            | (u64::from(h) << SIFT_TIER_HANDLE_SHIFT)) as i64;
+        acc.n = (SIFT_TIER_SLAB | nan_bit | (4u64 << SIFT_TIER_SLAB_SHIFT) | (u64::from(h) << SIFT_TIER_HANDLE_SHIFT))
+            as i64;
         true
     }
 
-    fn promote_slab_to_bitset(
-        &mut self,
-        acc: &mut TieredAcc,
-        h_slab: u32,
-        mn: i64,
-        mx: i64,
-        val: u64,
-    ) -> bool {
+    fn promote_slab_to_bitset(&mut self, acc: &mut TieredAcc, h_slab: u32, mn: i64, mx: i64, val: u64) -> bool {
         let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
         let span = (mx as u64).wrapping_sub(mn as u64).wrapping_add(1);
         let bcls = bitset_class_for(span);
@@ -496,28 +471,10 @@ impl TieredSetCore {
                 let new_nbits = 512u64 << nbcls;
                 let slack = new_nbits - need_span;
                 let shift = back + slack - (slack >> 2);
-                return i32::from(self.grow_bitset(
-                    acc,
-                    bcls,
-                    h,
-                    base,
-                    nbits,
-                    base.wrapping_sub(shift),
-                    nbcls,
-                    val,
-                ));
+                return i32::from(self.grow_bitset(acc, bcls, h, base, nbits, base.wrapping_sub(shift), nbcls, val));
             }
         } else if off < SIFT_TIER2_MAX_BITS && ((acc.aux + 1) as u64) * 32 > off {
-            return i32::from(self.grow_bitset(
-                acc,
-                bcls,
-                h,
-                base,
-                nbits,
-                base,
-                bitset_class_for(off + 1),
-                val,
-            ));
+            return i32::from(self.grow_bitset(acc, bcls, h, base, nbits, base, bitset_class_for(off + 1), val));
         }
         self.promote_bitset_to_gflat(budget, gflat, acc, gid, bcls, h, base, nbits, val, stats)
     }
@@ -562,12 +519,7 @@ impl TieredSetCore {
         let vals = [acc.v0, acc.v1 as u64, acc.aux as u64];
         let take = cnt.min(3).min(out.len());
         out[..take].copy_from_slice(&vals[..take]);
-        *acc = TieredAcc {
-            n: 0,
-            v0: 0,
-            v1: 0,
-            aux: has_nan,
-        };
+        *acc = TieredAcc { n: 0, v0: 0, v1: 0, aux: has_nan };
         take as u32
     }
 
@@ -612,12 +564,7 @@ impl TieredSetCore {
             }
             _ => {}
         }
-        *acc = TieredAcc {
-            n: 0,
-            v0: 0,
-            v1: 0,
-            aux: has_nan,
-        };
+        *acc = TieredAcc { n: 0, v0: 0, v1: 0, aux: has_nan };
         n as u32
     }
 
@@ -625,12 +572,7 @@ impl TieredSetCore {
         if acc.n == 0 || out.is_empty() {
             let has_nan = i64::from(((acc.n as u64) & SIFT_TIER_NAN_BIT) != 0);
             if acc.n != 0 {
-                *acc = TieredAcc {
-                    n: 0,
-                    v0: 0,
-                    v1: 0,
-                    aux: has_nan,
-                };
+                *acc = TieredAcc { n: 0, v0: 0, v1: 0, aux: has_nan };
             }
             return 0;
         }
@@ -641,12 +583,7 @@ impl TieredSetCore {
             return Self::drain_inline_acc(acc, out);
         }
         if tag == SIFT_TIER_SPILLABLE || tag == SIFT_TIER_EMPTY {
-            *acc = TieredAcc {
-                n: 0,
-                v0: 0,
-                v1: 0,
-                aux: has_nan,
-            };
+            *acc = TieredAcc { n: 0, v0: 0, v1: 0, aux: has_nan };
             return 0;
         }
         ts.map_or(0, |t| t.drain_values(acc, out))

@@ -1,23 +1,12 @@
-use sift_f2_tier::obj::{
-    ParsedV2IdxBlock, parse_base_tail, parse_header, parse_v2_idx_block, parse_v2_root,
-};
+use sift_f2_tier::obj::{ParsedV2IdxBlock, parse_base_tail, parse_header, parse_v2_idx_block, parse_v2_root};
 use sift_f2_tier::wire::*;
 use sift_f2_tier::writer::{
-    feed_ranges, hash_stream, initialize_buffers, plan_object, tail_size, write_base_tail,
-    write_v2_tail,
+    feed_ranges, hash_stream, initialize_buffers, plan_object, tail_size, write_base_tail, write_v2_tail,
 };
 use sift_f2_tier::{TierStatus, crc32c_extend};
 
 fn ranges(count: u32) -> Vec<RemoteRange> {
-    (0..count)
-        .map(|i| RemoteRange {
-            col: i % 5,
-            granule: i,
-            off: u64::from(i) * 7,
-            len: 5,
-            crc32c: 0,
-        })
-        .collect()
+    (0..count).map(|i| RemoteRange { col: i % 5, granule: i, off: u64::from(i) * 7, len: 5, crc32c: 0 }).collect()
 }
 
 #[test]
@@ -31,10 +20,7 @@ fn checksums_are_independent_of_chunk_size() {
         }
         assert_eq!(cursor, input.len());
         for r in input {
-            assert_eq!(
-                r.crc32c,
-                crc32c_extend(0, &data[r.off as usize..r.end() as usize])
-            );
+            assert_eq!(r.crc32c, crc32c_extend(0, &data[r.off as usize..r.end() as usize]));
         }
     }
 }
@@ -49,12 +35,7 @@ fn base_header_and_table_round_trip() {
         assert_eq!(parse_header(&bytes).unwrap(), hdr);
         let mut tail = vec![0xff; (hdr.total_len - hdr.footer_off) as usize];
         write_base_tail(&input, &mut tail, false);
-        assert_eq!(
-            RemoteFooter::decode(&tail[input.len() * RemoteRange::WIRE_SIZE..])
-                .unwrap()
-                .table_crc32c,
-            0
-        );
+        assert_eq!(RemoteFooter::decode(&tail[input.len() * RemoteRange::WIRE_SIZE..]).unwrap().table_crc32c, 0);
         write_base_tail(&input, &mut tail, true);
         assert_eq!(parse_base_tail(&hdr, &tail).unwrap(), input);
     }
@@ -62,13 +43,7 @@ fn base_header_and_table_round_trip() {
 
 #[test]
 fn v2_inline_and_external_ranges_round_trip() {
-    for count in [
-        0,
-        1,
-        SIFT_REMOTE_V2_LEAF_RANGES,
-        SIFT_REMOTE_V2_LEAF_RANGES + 1,
-        4096,
-    ] {
+    for count in [0, 1, SIFT_REMOTE_V2_LEAF_RANGES, SIFT_REMOTE_V2_LEAF_RANGES + 1, 4096] {
         let input = ranges(count);
         let stream_len = u64::from(count) * 7;
         let hdr = plan_object(7, 1, b"image", stream_len, &input, true).unwrap();
@@ -80,19 +55,14 @@ fn v2_inline_and_external_ranges_round_trip() {
             tail: TierRefTail::V2(locator),
             ..Default::default()
         };
-        let root = parse_v2_root(
-            &tail[(locator.root_off - stream_len) as usize..],
-            &reference,
-        )
-        .unwrap();
+        let root = parse_v2_root(&tail[(locator.root_off - stream_len) as usize..], &reference).unwrap();
         assert_eq!(root.header, hdr);
         assert_eq!(root.image, b"image");
         let mut decoded = root.inline_ranges;
         for entry in root.root_entries {
             let start = (entry.blk_off - stream_len) as usize;
             let block = &tail[start..start + entry.blk_len as usize];
-            let ParsedV2IdxBlock::Leaf(items) =
-                parse_v2_idx_block(block, 0, entry.blk_crc32c, stream_len).unwrap()
+            let ParsedV2IdxBlock::Leaf(items) = parse_v2_idx_block(block, 0, entry.blk_crc32c, stream_len).unwrap()
             else {
                 panic!("expected leaf");
             };

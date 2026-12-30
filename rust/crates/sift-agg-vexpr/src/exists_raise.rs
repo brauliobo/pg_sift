@@ -6,9 +6,7 @@
 use crate::ast::{F_JSONB_TO_RECORDSET, PgPtr, RTEK_FUNCTION, RTEK_RELATION};
 use crate::jsonb_check::jsonb_srf_want_type;
 use crate::lateral_keys::LateralKeysHost;
-use crate::pipe::{
-    JMODE_RANGE_SMALL, JMODE_RIGHT_EQUI, mode_anti, mode_keeps_fact, mode_preserves_dim,
-};
+use crate::pipe::{JMODE_RANGE_SMALL, JMODE_RIGHT_EQUI, mode_anti, mode_keeps_fact, mode_preserves_dim};
 
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExistsShapeSnap {
@@ -38,40 +36,16 @@ pub struct ExistsDimSnap {
 
 /// Host callbacks for `sift_agg_keyed_dim_may_raise` on top of `LateralKeysHost`.
 pub trait ExistsRaiseHost: LateralKeysHost {
-    fn kld_subroots(
-        &mut self,
-        kld_subroot: PgPtr,
-    ) -> Result<(PgPtr, PgPtr, PgPtr, PgPtr), Self::Err>;
+    fn kld_subroots(&mut self, kld_subroot: PgPtr) -> Result<(PgPtr, PgPtr, PgPtr, PgPtr), Self::Err>;
     fn planned_query_raises(&mut self, subroot: PgPtr) -> Result<bool, Self::Err>;
     fn planned_expr_raises(&mut self, subroot: PgPtr, node: PgPtr) -> Result<bool, Self::Err>;
-    fn keys_copy_without_fn_raises(
-        &mut self,
-        keys_root: PgPtr,
-        fn_rti: u32,
-        fn_rte: PgPtr,
-    ) -> Result<bool, Self::Err>;
-    fn expr_typeof_checked(
-        &mut self,
-        root: PgPtr,
-        fact: PgPtr,
-        arg: PgPtr,
-        want: &str,
-    ) -> Result<bool, Self::Err>;
+    fn keys_copy_without_fn_raises(&mut self, keys_root: PgPtr, fn_rti: u32, fn_rte: PgPtr) -> Result<bool, Self::Err>;
+    fn expr_typeof_checked(&mut self, root: PgPtr, fact: PgPtr, arg: PgPtr, want: &str) -> Result<bool, Self::Err>;
     fn elem_last_in_keys_plan(&mut self, keys_root: PgPtr, fn_rti: u32) -> Result<bool, Self::Err>;
     fn exists_shape_snap(&mut self, root: PgPtr, sh: PgPtr) -> Result<ExistsShapeSnap, Self::Err>;
     fn exists_dim_snap(&mut self, sh: PgPtr, d: usize) -> Result<ExistsDimSnap, Self::Err>;
-    fn dim_probe_overlaps(
-        &mut self,
-        root: PgPtr,
-        sh: PgPtr,
-        d: usize,
-        left_rels: PgPtr,
-    ) -> Result<bool, Self::Err>;
-    fn is_union_collapse_values(
-        &mut self,
-        root: PgPtr,
-        d: &ExistsDimSnap,
-    ) -> Result<bool, Self::Err>;
+    fn dim_probe_overlaps(&mut self, root: PgPtr, sh: PgPtr, d: usize, left_rels: PgPtr) -> Result<bool, Self::Err>;
+    fn is_union_collapse_values(&mut self, root: PgPtr, d: &ExistsDimSnap) -> Result<bool, Self::Err>;
     fn is_test_dim_elem(&mut self, sh: PgPtr, rel: PgPtr) -> Result<bool, Self::Err>;
     fn ri_extra(
         &mut self,
@@ -86,12 +60,7 @@ pub trait ExistsRaiseHost: LateralKeysHost {
     fn mark_outer_covered(&mut self, sh: PgPtr) -> Result<(), Self::Err>;
 }
 
-fn clause_in_keys<H: LateralKeysHost>(
-    h: &mut H,
-    ri: PgPtr,
-    map: &[u32],
-    included: PgPtr,
-) -> Result<bool, H::Err> {
+fn clause_in_keys<H: LateralKeysHost>(h: &mut H, ri: PgPtr, map: &[u32], included: PgPtr) -> Result<bool, H::Err> {
     let (clause, req, _) = h.rinfo_info(ri)?;
     if !h.bms_is_subset(req, included)? || h.node_may_raise(clause)? || h.node_volatile(clause)? {
         return Ok(false);
@@ -157,9 +126,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         return Ok(false);
     }
 
-    let sz = h
-        .root_rel_array_size(root)?
-        .max(h.root_rtable_len(root)? + 1);
+    let sz = h.root_rel_array_size(root)?.max(h.root_rtable_len(root)? + 1);
     let mut map = vec![0u32; sz.max(1)];
     let mut included = 0u64;
     for (i, rel) in h.list_items(rels)?.into_iter().enumerate() {
@@ -192,8 +159,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         let rinfo = h.rte_info(root, rte)?;
         if rinfo.has_tablesample
             || rinfo.has_sec_quals
-            || (rinfo.kind == RTEK_RELATION
-                && (rinfo.has_rls || h.rel_has_subclass(rinfo.relid)?))
+            || (rinfo.kind == RTEK_RELATION && (rinfo.has_rls || h.rel_has_subclass(rinfo.relid)?))
         {
             return Ok(false);
         }
@@ -268,8 +234,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
             }
         }
         for ri in h.list_items(rs.joininfo)? {
-            let (is_this_or_clone, is_pushed, _, crelids) =
-                h.ri_extra(root, ss.fact, ri, this_sp)?;
+            let (is_this_or_clone, is_pushed, _, crelids) = h.ri_extra(root, ss.fact, ri, this_sp)?;
             if is_this_or_clone {
                 continue;
             }
@@ -283,12 +248,10 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
                     continue;
                 }
             }
-            let need_check = is_pushed
-                || h.bms_overlap(req, oj_rels)?
-                || (!pseudo && h.bms_is_subset(req, included)?);
+            let need_check =
+                is_pushed || h.bms_overlap(req, oj_rels)? || (!pseudo && h.bms_is_subset(req, included)?);
             if need_check
-                && ((pseudo && !h.bms_is_member(rs.relid, included)?)
-                    || !clause_in_keys(h, ri, &map, included)?)
+                && ((pseudo && !h.bms_is_member(rs.relid, included)?) || !clause_in_keys(h, ri, &map, included)?)
             {
                 return Ok(false);
             }
@@ -310,9 +273,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
                 continue;
             }
             let (_, _, pseudo) = h.rinfo_info(ri)?;
-            if (pseudo && !h.bms_is_subset(ec_relids, included)?)
-                || !clause_in_keys(h, ri, &map, included)?
-            {
+            if (pseudo && !h.bms_is_subset(ec_relids, included)?) || !clause_in_keys(h, ri, &map, included)? {
                 return Ok(false);
             }
         }
@@ -321,10 +282,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
             if is_child {
                 continue;
             }
-            if !h.bms_is_subset(em_relids, included)?
-                || h.node_may_raise(em_expr)?
-                || h.node_volatile(em_expr)?
-            {
+            if !h.bms_is_subset(em_relids, included)? || h.node_may_raise(em_expr)? || h.node_volatile(em_expr)? {
                 return Ok(false);
             }
             let (_, ok) = h.remap_columns_ok(em_expr, &map)?;
@@ -417,17 +375,7 @@ pub fn keyed_dim_may_raise<H: ExistsRaiseHost>(
     {
         return Ok(false);
     }
-    if keys_covers_outer_filters(
-        h,
-        root,
-        sh,
-        at,
-        rels,
-        keys_root,
-        fn_rti,
-        this_sp,
-        outer_resid_len,
-    )? {
+    if keys_covers_outer_filters(h, root, sh, at, rels, keys_root, fn_rti, this_sp, outer_resid_len)? {
         h.mark_outer_covered(sh)?;
         return Ok(false);
     }

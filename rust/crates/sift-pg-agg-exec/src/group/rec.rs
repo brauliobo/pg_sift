@@ -3,9 +3,7 @@ use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::CSiftAggCall;
 use crate::abi::vec::{CSiftTwoLevelHT, PG_MAX_ALLOC_SIZE};
 use crate::common::agg_class_of_oid;
-use crate::consts::{
-    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_SUM, SAGG_SUM_DISTINCT,
-};
+use crate::consts::{SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_SUM, SAGG_SUM_DISTINCT};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -50,27 +48,15 @@ pub fn fsum_of_double(sum: f64, count: i64) -> CAggAcc {
     let (n, v0, v1, aux) = safe_fsum_of_double(sum, count);
     CAggAcc { n, v0, v1, aux }
 }
-pub unsafe fn sift_rs_group_acc_of_in(
-    a_raw: *const CSiftAggCall,
-    in_raw: *const CSiftAggAccIn,
-    out: *mut CAggAcc,
-) {
+pub unsafe fn sift_rs_group_acc_of_in(a_raw: *const CSiftAggCall, in_raw: *const CSiftAggAccIn, out: *mut CAggAcc) {
     unsafe {
         let (a, inp) = (&*a_raw, &*in_raw);
-        let mut acc = CAggAcc {
-            n: inp.n,
-            v0: inp.v0,
-            v1: inp.v1,
-            aux: if inp.fsum { inp.aux } else { 0 },
-        };
+        let mut acc = CAggAcc { n: inp.n, v0: inp.v0, v1: inp.v1, aux: if inp.fsum { inp.aux } else { 0 } };
         let (kind, typid) = (a.kind, a.arg.typid);
         let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         let is_fsum_op = !exact_f
             && agg_class_of_oid(typid) == SAGG_C_F64
-            && matches!(
-                kind,
-                SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-            );
+            && matches!(kind, SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT);
         if !inp.fsum && is_fsum_op {
             acc = fsum_of_double(f64::from_bits(inp.v0), inp.n);
         }
@@ -104,19 +90,13 @@ pub(crate) unsafe fn group_rec_state(
             (*g).slots.as_mut_ptr(),
         )?;
         let slot = (*g).slots[0];
-        let ht = if (*tl).two_level {
-            &(*tl).buckets[((*slot).hash64 >> 56) as usize]
-        } else {
-            &(*tl).single
-        };
+        let ht = if (*tl).two_level { &(*tl).buckets[((*slot).hash64 >> 56) as usize] } else { &(*tl).single };
         Ok(sift_ht_ext_ptr(ht, slot))
     }
 }
 #[inline]
 fn bulk_bytes_calc(nkeys: usize, naggs: usize, n: u64) -> u64 {
-    n.saturating_mul(
-        (nkeys * size_of::<i64>() + size_of::<u64>() + naggs * size_of::<CAggAcc>()) as u64,
-    )
+    n.saturating_mul((nkeys * size_of::<i64>() + size_of::<u64>() + naggs * size_of::<CAggAcc>()) as u64)
 }
 pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64) -> bool {
     let (g, spec, set0_nk) = unsafe {
@@ -136,8 +116,7 @@ pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64)
         || g.ndist != 0
         || g.nfilters != 0
         || !g.r#gen.is_null()
-        || bulk_bytes_calc(nkeys as usize, naggs as usize, records)
-            > g.budget.min(PG_MAX_ALLOC_SIZE as u64)
+        || bulk_bytes_calc(nkeys as usize, naggs as usize, records) > g.budget.min(PG_MAX_ALLOC_SIZE as u64)
     {
         return false;
     }
@@ -223,16 +202,9 @@ pub unsafe fn sift_rs_group_bulk_needs_flush(g_raw: *const CSiftAggGroup) -> boo
             return false;
         }
         let set0 = &*g.set;
-        let cnt = if !set0.tlht.is_null() {
-            (*set0.tlht.cast::<CSiftTwoLevelHT>()).count
-        } else {
-            u64::from(set0.ht.count)
-        };
-        let cmp_cnt = if set0.cmp.is_null() {
-            0
-        } else {
-            (*set0.cmp).count
-        };
+        let cnt =
+            if !set0.tlht.is_null() { (*set0.tlht.cast::<CSiftTwoLevelHT>()).count } else { u64::from(set0.ht.count) };
+        let cmp_cnt = if set0.cmp.is_null() { 0 } else { (*set0.cmp).count };
         cnt != 0 || cmp_cnt != 0 || g.spilled
     }
 }

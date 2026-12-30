@@ -3,116 +3,49 @@ use crate::plan::node::direct;
 use sift_host::SiftError;
 type Ptr = *mut sift_abi::PgNode;
 pub(crate) fn plan_state(state: Ptr, scan: bool) -> Result<ca::Planstate, SiftError> {
-    ca::Planstate {
-        state,
-        scan,
-        ..Default::default()
-    }
-    .run()
+    ca::Planstate { state, scan, ..Default::default() }.run()
 }
 pub(crate) fn scan_state(state: Ptr, keys: Ptr) -> Result<ca::Children, SiftError> {
-    ca::Children {
-        oid0: 1,
-        state,
-        keys,
-        ..Default::default()
-    }
-    .run()
+    ca::Children { oid0: 1, state, keys, ..Default::default() }.run()
 }
 pub(crate) fn plan_tree(plan: Ptr, statement: Ptr) -> Result<ca::Plan, SiftError> {
-    ca::Plan {
-        plan,
-        external_params: statement,
-        ..Default::default()
-    }
-    .run()
+    ca::Plan { plan, external_params: statement, ..Default::default() }.run()
 }
 pub(crate) fn plan_details(plan: Ptr) -> Result<ca::Join, SiftError> {
-    ca::Join {
-        oid0: 1,
-        plan,
-        ..Default::default()
-    }
-    .run()
+    ca::Join { oid0: 1, plan, ..Default::default() }.run()
 }
 pub(crate) fn sort_keys(plan: Ptr, ordering: bool) -> Result<ca::Ordering, SiftError> {
-    ca::Ordering {
-        plan,
-        ordering,
-        ..Default::default()
-    }
-    .run()
+    ca::Ordering { plan, ordering, ..Default::default() }.run()
 }
-pub(crate) fn subplan(
-    statement: Ptr,
-    subplan: Ptr,
-    relation: u32,
-) -> Result<ca::Statement, SiftError> {
-    ca::Statement {
-        statement,
-        subplan,
-        relation,
-        ..Default::default()
-    }
-    .run()
+pub(crate) fn subplan(statement: Ptr, subplan: Ptr, relation: u32) -> Result<ca::Statement, SiftError> {
+    ca::Statement { statement, subplan, relation, ..Default::default() }.run()
 }
 pub(crate) fn expression(node: Ptr) -> Result<ca::Restriction, SiftError> {
-    ca::Restriction {
-        node,
-        ..Default::default()
-    }
-    .run()
+    ca::Restriction { node, ..Default::default() }.run()
 }
 pub(crate) fn scan_node(state: Ptr) -> Result<ca::State, SiftError> {
-    ca::State {
-        state,
-        ..Default::default()
-    }
-    .run()
+    ca::State { state, ..Default::default() }.run()
 }
 pub(crate) fn aggregate(state: Ptr) -> Result<ca::Execution, SiftError> {
-    ca::Execution {
-        state,
-        ..Default::default()
-    }
-    .run()
+    ca::Execution { state, ..Default::default() }.run()
 }
 pub(crate) fn run_state(state: Ptr) -> Result<ca::Outputs, SiftError> {
-    ca::Outputs {
-        index0: 1,
-        state,
-        ..Default::default()
-    }
-    .run()
+    ca::Outputs { index0: 1, state, ..Default::default() }.run()
 }
 pub(crate) fn take_contexts(state: Ptr) -> Result<(Ptr, Ptr), SiftError> {
     ca::release_contexts(state)
 }
 pub(crate) fn runtime_keys(state: Ptr) -> Result<ca::Keys, SiftError> {
-    ca::Keys {
-        index0: 3,
-        state,
-        ..Default::default()
-    }
-    .run()
+    ca::Keys { index0: 3, state, ..Default::default() }.run()
 }
 pub(crate) fn source_keys(state: Ptr, index: i32) -> Result<(Ptr, i32), SiftError> {
     ca::source_info(state, index)
 }
 pub(crate) fn fetch_state(state: Ptr) -> Result<ca::Skipped, SiftError> {
-    ca::Skipped {
-        state,
-        ..Default::default()
-    }
-    .run()
+    ca::Skipped { state, ..Default::default() }.run()
 }
 pub(crate) fn result_slot(state: Ptr, slot: Ptr) -> Result<ca::Values, SiftError> {
-    ca::Values {
-        state,
-        slot,
-        ..Default::default()
-    }
-    .run()
+    ca::Values { state, slot, ..Default::default() }.run()
 }
 pub(crate) fn run_stats(state: Ptr) -> Result<(bool, Ptr), SiftError> {
     ca::run_done(state)
@@ -130,17 +63,13 @@ pub(crate) struct StarBudget {
     pub(crate) one_pass: bool,
 }
 pub(crate) fn star_budget(state: Ptr, budget: Ptr) -> Result<StarBudget, SiftError> {
-    Ok(StarBudget {
-        one_pass: direct::star_set_budget_one_pass(state, budget)?,
-    })
+    Ok(StarBudget { one_pass: direct::star_set_budget_one_pass(state, budget)? })
 }
 pub(crate) struct ParallelAttached {
     pub(crate) attached: bool,
 }
 pub(crate) fn parallel_attached(state: Ptr) -> Result<ParallelAttached, SiftError> {
-    Ok(ParallelAttached {
-        attached: direct::par_attached(state)?,
-    })
+    Ok(ParallelAttached { attached: direct::par_attached(state)? })
 }
 pub(crate) fn path_avgs(state: Ptr, estate: Ptr) -> Result<bool, SiftError> {
     ca::retain(false, state, estate, core::ptr::null_mut())
@@ -167,17 +96,13 @@ pub(crate) struct PartsSignature {
     pub(crate) signature: u64,
 }
 pub(crate) fn parts_signature(state: Ptr) -> Result<PartsSignature, SiftError> {
-    Ok(PartsSignature {
-        signature: direct::fuse_parts_sig(state)?,
-    })
+    Ok(PartsSignature { signature: direct::fuse_parts_sig(state)? })
 }
 pub(crate) struct RowAvailability {
     pub(crate) found: bool,
 }
 pub(crate) fn next_row(state: Ptr) -> Result<RowAvailability, SiftError> {
-    Ok(RowAvailability {
-        found: direct::rows_next(state)?.is_some(),
-    })
+    Ok(RowAvailability { found: direct::rows_next(state)?.is_some() })
 }
 pub(crate) struct CohortState {
     pub(crate) budget: Ptr,
@@ -186,11 +111,7 @@ pub(crate) struct CohortState {
 }
 pub(crate) fn cohort_state(state: Ptr, cohort: Ptr) -> Result<CohortState, SiftError> {
     let (budget, arms, unnest) = direct::cohort_info(state, cohort);
-    Ok(CohortState {
-        budget,
-        arms,
-        unnest,
-    })
+    Ok(CohortState { budget, arms, unnest })
 }
 pub(crate) struct StarCounts {
     pub(crate) passes: u32,
@@ -204,8 +125,7 @@ pub(crate) fn fuse_check(state: Ptr) -> Result<(bool, u32), SiftError> {
     ca::allowed(state)
 }
 pub(crate) fn custom_scan(state: Ptr) -> Result<(Ptr, Ptr, Ptr), SiftError> {
-    let (_, rewritten, targets, children) =
-        ca::custom_op(false, false, false, false, state, core::ptr::null_mut())?;
+    let (_, rewritten, targets, children) = ca::custom_op(false, false, false, false, state, core::ptr::null_mut())?;
     Ok((rewritten, targets, children))
 }
 pub(crate) fn clear_store(store: Ptr) -> Result<(), SiftError> {

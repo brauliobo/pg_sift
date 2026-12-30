@@ -49,11 +49,7 @@ pub const fn op_matches_key_types(
         return None;
     }
     if is_int_or_bool(ltype) && is_int_or_bool(rtype) {
-        let ok = if ltype == OID_BOOL && rtype == OID_BOOL {
-            eq_bool_fam
-        } else {
-            eq_int_fam
-        };
+        let ok = if ltype == OID_BOOL && rtype == OID_BOOL { eq_bool_fam } else { eq_int_fam };
         if ok { Some(false) } else { None }
     } else if is_text_oid(ltype) && is_text_oid(rtype) {
         if eq_text_fam { Some(true) } else { None }
@@ -125,36 +121,19 @@ pub fn compile_lookup_keys(
             if !map_each {
                 return false;
             }
-            dst_keys[i] = LookupKeyCompileOut {
-                kind: LKEY_MAP_KEY,
-                dim: -1,
-            };
+            dst_keys[i] = LookupKeyCompileOut { kind: LKEY_MAP_KEY, dim: -1 };
         } else if k.fact_idx_col > 0 && k.fact_idx_col == member_col && k.kind == LKEY_DIM_INT {
             if !has_entity_month || !has_dsets {
                 return false;
             }
-            dst_keys[i] = LookupKeyCompileOut {
-                kind: LKEY_MEMBER,
-                dim: -1,
-            };
+            dst_keys[i] = LookupKeyCompileOut { kind: LKEY_MEMBER, dim: -1 };
         } else {
-            let dk = if k.kind == LKEY_DIM_DICT {
-                SLDIM_DICT
-            } else {
-                SLDIM_INT
-            };
-            let d = if k.fact_idx_col > 0 {
-                find_layout_dim(dims, k.fact_idx_col, 0, dk)
-            } else {
-                -1
-            };
+            let dk = if k.kind == LKEY_DIM_DICT { SLDIM_DICT } else { SLDIM_INT };
+            let d = if k.fact_idx_col > 0 { find_layout_dim(dims, k.fact_idx_col, 0, dk) } else { -1 };
             if d < 0 {
                 return false;
             }
-            dst_keys[i] = LookupKeyCompileOut {
-                kind: k.kind,
-                dim: d,
-            };
+            dst_keys[i] = LookupKeyCompileOut { kind: k.kind, dim: d };
             *dim_mask |= 1u32 << (d as u32);
         }
     }
@@ -188,13 +167,7 @@ pub fn finalize_lookups(
         return false;
     }
     if has_member || by_member {
-        if !has_entity_month
-            || !has_dsets
-            || !key_given
-            || key_array
-            || by_key
-            || nkey_rel_groups > 0
-        {
+        if !has_entity_month || !has_dsets || !key_given || key_array || by_key || nkey_rel_groups > 0 {
             return false;
         }
         if by_month && month_grain != GRAIN_MONTH {
@@ -216,13 +189,7 @@ pub fn finalize_lookups(
 }
 
 /// Computes total deferred lookup join cost (`lookup.c::sift_agg_scope_lookup_cost`).
-pub fn lookup_total_cost(
-    dim_costs: &[f64],
-    rel_rows: &[f64],
-    nkeys: &[i32],
-    out_rows: f64,
-    cpu_op_cost: f64,
-) -> f64 {
+pub fn lookup_total_cost(dim_costs: &[f64], rel_rows: &[f64], nkeys: &[i32], out_rows: f64, cpu_op_cost: f64) -> f64 {
     let n = dim_costs.len().min(rel_rows.len()).min(nkeys.len());
     let mut total = 0.0f64;
     for k in 0..n {

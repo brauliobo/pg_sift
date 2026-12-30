@@ -1,23 +1,17 @@
-use crate::abi::vec::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
-};
+use crate::abi::vec::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use crate::vexpr::types::{
-    CSiftVecOp, CSiftVecOpImm, CSiftVexprNode, CSiftVexprProg, MAX_DEPTH, SIFT_VEXPR_MAX_MASKS,
-    SIFT_VEXPR_MAX_OPS, SIFT_VEXPR_MAX_REGS, SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE,
-    SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL, SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT,
-    SVX_IN, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_JSONB_TEXT, SVX_MASK_IN, SVX_MOD, SVX_MUL, SVX_NEG,
-    SVX_NOT, SVX_NULL, SVX_OR, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY,
-    SVX_SUB, Ti, VEXPR_ABS, VEXPR_ACT_AND, VEXPR_ACT_ANDN, VEXPR_ACT_COPY, VEXPR_ACT_NOTFALSE,
-    VEXPR_ACT_NOTVALID, VEXPR_ACT_UNKNOWN, VEXPR_ADD, VEXPR_BLEND, VEXPR_CAST, VEXPR_CMP,
-    VEXPR_COPY, VEXPR_DATE_TRUNC, VEXPR_DIV, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B,
-    VEXPR_FLAG_DISTINCT, VEXPR_FLAG_EXPLICIT_TZ, VEXPR_FLAG_FLOAT4, VEXPR_FLAG_INT2,
-    VEXPR_FLAG_NOT_IN, VEXPR_FLAG_STRICT, VEXPR_IN, VEXPR_INIT_NULL, VEXPR_IS_NULL,
-    VEXPR_JSONB_TEXT, VEXPR_LOAD_COL, VEXPR_LOAD_CONST, VEXPR_LOAD_NULL, VEXPR_MASK_AND,
-    VEXPR_MASK_BLEND, VEXPR_MASK_CMP, VEXPR_MASK_CONST, VEXPR_MASK_IN, VEXPR_MASK_ISNULL,
-    VEXPR_MASK_NOT, VEXPR_MASK_OR, VEXPR_MASK_UNKNOWN, VEXPR_MOD, VEXPR_MUL, VEXPR_NEG,
-    VEXPR_RESCALE, VEXPR_SKIP_IF_EMPTY, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_SUBSTR,
-    VEXPR_STR_UNARY, VEXPR_SUB, arity_ok, is_bool_node, is_numeric, limit_get, op_of, set_imm,
-    ti_finite, ti_of, unify,
+    CSiftVecOp, CSiftVecOpImm, CSiftVexprNode, CSiftVexprProg, MAX_DEPTH, SIFT_VEXPR_MAX_MASKS, SIFT_VEXPR_MAX_OPS,
+    SIFT_VEXPR_MAX_REGS, SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL,
+    SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IN, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_JSONB_TEXT, SVX_MASK_IN,
+    SVX_MOD, SVX_MUL, SVX_NEG, SVX_NOT, SVX_NULL, SVX_OR, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY,
+    SVX_SUB, Ti, VEXPR_ABS, VEXPR_ACT_AND, VEXPR_ACT_ANDN, VEXPR_ACT_COPY, VEXPR_ACT_NOTFALSE, VEXPR_ACT_NOTVALID,
+    VEXPR_ACT_UNKNOWN, VEXPR_ADD, VEXPR_BLEND, VEXPR_CAST, VEXPR_CMP, VEXPR_COPY, VEXPR_DATE_TRUNC, VEXPR_DIV,
+    VEXPR_EXTRACT, VEXPR_FLAG_CONST_B, VEXPR_FLAG_DISTINCT, VEXPR_FLAG_EXPLICIT_TZ, VEXPR_FLAG_FLOAT4, VEXPR_FLAG_INT2,
+    VEXPR_FLAG_NOT_IN, VEXPR_FLAG_STRICT, VEXPR_IN, VEXPR_INIT_NULL, VEXPR_IS_NULL, VEXPR_JSONB_TEXT, VEXPR_LOAD_COL,
+    VEXPR_LOAD_CONST, VEXPR_LOAD_NULL, VEXPR_MASK_AND, VEXPR_MASK_BLEND, VEXPR_MASK_CMP, VEXPR_MASK_CONST,
+    VEXPR_MASK_IN, VEXPR_MASK_ISNULL, VEXPR_MASK_NOT, VEXPR_MASK_OR, VEXPR_MASK_UNKNOWN, VEXPR_MOD, VEXPR_MUL,
+    VEXPR_NEG, VEXPR_RESCALE, VEXPR_SKIP_IF_EMPTY, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_SUBSTR,
+    VEXPR_STR_UNARY, VEXPR_SUB, arity_ok, is_bool_node, is_numeric, limit_get, op_of, set_imm, ti_finite, ti_of, unify,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -47,8 +41,7 @@ fn fits_imm(n: &CSiftVexprNode, tn: &Ti, target: &Ti) -> bool {
         && target.ty != SVEC_NUM128
         && target.ty != SVEC_DATUM
         && target.ty != SVEC_STRVIEW
-        && (target.ty != SVEC_I32
-            || (n.i64_val >= i64::from(i32::MIN) && n.i64_val <= i64::from(i32::MAX)))
+        && (target.ty != SVEC_I32 || (n.i64_val >= i64::from(i32::MIN) && n.i64_val <= i64::from(i32::MAX)))
 }
 #[inline]
 const fn orders_infinity(t: &Ti, tc: &Ti) -> bool {
@@ -221,14 +214,8 @@ impl Comp<'_> {
                 }
                 t
             };
-            let (ox, oy) = (
-                target_for(&tx),
-                if unary {
-                    target_for(&tx)
-                } else {
-                    target_for(&ty_opt.unwrap_or_default())
-                },
-            );
+            let (ox, oy) =
+                (target_for(&tx), if unary { target_for(&tx) } else { target_for(&ty_opt.unwrap_or_default()) });
             let mut o = op_of(code, tc.ty, act);
             o.flags = n.flags & (VEXPR_FLAG_INT2 | VEXPR_FLAG_FLOAT4);
             o.scale = res.scale as i16;
@@ -353,9 +340,7 @@ impl Comp<'_> {
                     self.coerce(d, &from, &t, act);
                     d
                 }
-                SVX_ADD | SVX_SUB | SVX_MUL | SVX_DIV | SVX_MOD | SVX_NEG | SVX_ABS => {
-                    self.comp_arith(n, act)
-                }
+                SVX_ADD | SVX_SUB | SVX_MUL | SVX_DIV | SVX_MOD | SVX_NEG | SVX_ABS => self.comp_arith(n, act),
                 SVX_COALESCE => self.comp_coalesce(n, act, &t),
                 SVX_CASE => self.comp_case(n, act, &t),
                 SVX_DATE_TRUNC | SVX_EXTRACT => {
@@ -364,15 +349,8 @@ impl Comp<'_> {
                         self.fail = true;
                         return d;
                     };
-                    let mut o = op_of(
-                        if n.kind == SVX_DATE_TRUNC {
-                            VEXPR_DATE_TRUNC
-                        } else {
-                            VEXPR_EXTRACT
-                        },
-                        ta.ty,
-                        act,
-                    );
+                    let mut o =
+                        op_of(if n.kind == SVX_DATE_TRUNC { VEXPR_DATE_TRUNC } else { VEXPR_EXTRACT }, ta.ty, act);
                     o.type_to = t.ty as u8;
                     o.scale = t.scale as i16;
                     o.dst = d as u8;
@@ -562,30 +540,12 @@ impl Comp<'_> {
                     let is_and = n.kind == SVX_AND;
                     let ms = self.comp_bool(n.args[0], act);
                     let mact = self.mask_alloc();
-                    let act_op = if is_and {
-                        if n.flag {
-                            VEXPR_ACT_AND
-                        } else {
-                            VEXPR_ACT_NOTFALSE
-                        }
-                    } else {
-                        VEXPR_ACT_ANDN
-                    };
+                    let act_op =
+                        if is_and { if n.flag { VEXPR_ACT_AND } else { VEXPR_ACT_NOTFALSE } } else { VEXPR_ACT_ANDN };
                     self.emit_act(act_op, SVEC_I64, mact, act, ms, act);
                     let sk = self.skip_on(mact);
                     let _ = self.comp_bool(n.args[1], mact);
-                    self.emit_act(
-                        if is_and {
-                            VEXPR_MASK_AND
-                        } else {
-                            VEXPR_MASK_OR
-                        },
-                        SVEC_I64,
-                        ms,
-                        ms,
-                        mact + 1,
-                        act,
-                    );
+                    self.emit_act(if is_and { VEXPR_MASK_AND } else { VEXPR_MASK_OR }, SVEC_I64, ms, ms, mact + 1, act);
                     self.patch_skip(sk);
                     self.nmasks = ms + 1;
                     ms
@@ -597,20 +557,12 @@ impl Comp<'_> {
                 }
                 SVX_IS_NULL | SVX_IS_NOT_NULL => {
                     let b = is_bool_node(&*n.args[0]);
-                    let src = if b {
-                        self.comp_bool(n.args[0], act)
-                    } else {
-                        self.comp_val(n.args[0], act)
-                    };
+                    let src = if b { self.comp_bool(n.args[0], act) } else { self.comp_val(n.args[0], act) };
                     if !b {
                         self.nregs = src;
                     }
                     let ms = if b { src } else { self.mask_alloc() };
-                    let mut o = op_of(
-                        if b { VEXPR_MASK_ISNULL } else { VEXPR_IS_NULL },
-                        SVEC_I64,
-                        act,
-                    );
+                    let mut o = op_of(if b { VEXPR_MASK_ISNULL } else { VEXPR_IS_NULL }, SVEC_I64, act);
                     o.dst = ms as u8;
                     o.a = src as u8;
                     o.aux = i32::from(n.kind == SVX_IS_NOT_NULL);
@@ -619,15 +571,8 @@ impl Comp<'_> {
                 }
                 SVX_MASK_IN | SVX_BOOL_CONST => {
                     let ms = self.mask_alloc();
-                    let mut o = op_of(
-                        if n.kind == SVX_MASK_IN {
-                            VEXPR_MASK_IN
-                        } else {
-                            VEXPR_MASK_CONST
-                        },
-                        SVEC_I64,
-                        act,
-                    );
+                    let mut o =
+                        op_of(if n.kind == SVX_MASK_IN { VEXPR_MASK_IN } else { VEXPR_MASK_CONST }, SVEC_I64, act);
                     o.dst = ms as u8;
                     o.aux = if n.kind == SVX_MASK_IN {
                         n.aux
@@ -678,11 +623,7 @@ impl Comp<'_> {
         ms
     }
 }
-pub unsafe fn sift_vexpr_value_type(
-    n: *const CSiftVexprNode,
-    ty_out: &mut u32,
-    scale_out: &mut c_int,
-) -> bool {
+pub unsafe fn sift_vexpr_value_type(n: *const CSiftVexprNode, ty_out: &mut u32, scale_out: &mut c_int) -> bool {
     let Some(t) = (unsafe { ti_of(n, 0) }) else {
         return false;
     };
@@ -693,10 +634,7 @@ pub unsafe fn sift_vexpr_value_type(
     *scale_out = t.scale;
     true
 }
-pub unsafe extern "C" fn sift_vexpr_compile(
-    root: *const CSiftVexprNode,
-    out: *mut CSiftVexprProg,
-) -> bool {
+pub unsafe extern "C" fn sift_vexpr_compile(root: *const CSiftVexprNode, out: *mut CSiftVexprProg) -> bool {
     unsafe {
         if root.is_null() || out.is_null() {
             return false;
@@ -707,30 +645,15 @@ pub unsafe extern "C" fn sift_vexpr_compile(
         let root_ref = &*root;
         prog.out_is_bool = is_bool_node(root_ref);
         let t = if prog.out_is_bool {
-            Ti {
-                ty: SVEC_BOOL,
-                scale: 0,
-                bound: 0.0,
-                inf: false,
-            }
+            Ti { ty: SVEC_BOOL, scale: 0, bound: 0.0, inf: false }
         } else {
             let Some(ft) = ti_finite(root, 0) else {
                 return false;
             };
             ft
         };
-        let mut c = Comp {
-            p: prog,
-            nregs: 0,
-            nmasks: 1,
-            depth: 0,
-            fail: false,
-        };
-        let out_slot = if c.p.out_is_bool {
-            c.comp_bool(root, 0)
-        } else {
-            c.comp_val(root, 0)
-        };
+        let mut c = Comp { p: prog, nregs: 0, nmasks: 1, depth: 0, fail: false };
+        let out_slot = if c.p.out_is_bool { c.comp_bool(root, 0) } else { c.comp_val(root, 0) };
         let failed = c.fail;
         prog.out = out_slot as u8;
         prog.out_type = t.ty;

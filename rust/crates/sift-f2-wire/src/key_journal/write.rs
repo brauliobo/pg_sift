@@ -12,11 +12,7 @@ pub trait Writer: Pages + Xids<Error = <Self as Pages>::Error> {
     /// Ends one write into the locked page and releases it: logs `payload` as
     /// its new contents, or nothing when it is `None`. `compared` records were
     /// looked for on the page.
-    fn wrote(
-        &mut self,
-        payload: Option<&[u8]>,
-        compared: u32,
-    ) -> Result<(), <Self as Pages>::Error>;
+    fn wrote(&mut self, payload: Option<&[u8]>, compared: u32) -> Result<(), <Self as Pages>::Error>;
 }
 
 /// The header's say in what a slot page is written as, and the running counts.
@@ -136,15 +132,8 @@ fn push(page: &mut Slot<&mut [u8]>, cap: usize, rec: &Held) {
         });
         return;
     }
-    let (before, after) = (
-        rec.edit_flags & FL_BEFORE != 0,
-        rec.edit_flags & FL_AFTER != 0,
-    );
-    page.push_legacy(
-        if before { rec.key } else { rec.after_key },
-        rec.xid,
-        rec.kind,
-    );
+    let (before, after) = (rec.edit_flags & FL_BEFORE != 0, rec.edit_flags & FL_AFTER != 0);
+    page.push_legacy(if before { rec.key } else { rec.after_key }, rec.xid, rec.kind);
     if before && after && rec.key != rec.after_key && page.nrec() < cap {
         page.push_legacy(rec.after_key, rec.xid, rec.kind);
     }
@@ -225,12 +214,7 @@ impl Append<'_> {
 
     /// Appends `run` from `start`, compacting full slots and at last evicting
     /// the oldest one.
-    pub fn run<W: Writer>(
-        &mut self,
-        host: &mut W,
-        start: usize,
-        run: &[Held],
-    ) -> Result<(), <W as Pages>::Error> {
+    pub fn run<W: Writer>(&mut self, host: &mut W, start: usize, run: &[Held]) -> Result<(), <W as Pages>::Error> {
         let mut cur = start % SLOTS;
         let mut rest = run;
         while !rest.is_empty() {
@@ -244,21 +228,13 @@ impl Append<'_> {
                     }
                     let s = (cur + probe) % SLOTS;
                     host.lock(s, true)?;
-                    take =
-                        self.write(host, s, rest, Make::Compact(horizon), &mut memo, &mut cur)?;
+                    take = self.write(host, s, rest, Make::Compact(horizon), &mut memo, &mut cur)?;
                 }
             }
             if take == 0 {
                 let s = victim.unwrap_or(cur);
                 host.lock(s, true)?;
-                take = self.write(
-                    host,
-                    s,
-                    rest,
-                    Make::Evict,
-                    &mut XidMemo::default(),
-                    &mut cur,
-                )?;
+                take = self.write(host, s, rest, Make::Evict, &mut XidMemo::default(), &mut cur)?;
             }
             rest = &rest[take..];
             *self.flushed += take as i32;
@@ -297,10 +273,7 @@ pub fn trim_slot<T: Trimmer>(
     if page.lineage() != lineage || nrec == 0 || settled {
         let empty = page.lineage() != lineage || nrec == 0;
         host.release();
-        return Ok(Trimmed {
-            changed: false,
-            empty,
-        });
+        return Ok(Trimmed { changed: false, empty });
     }
     let (kept, aged) = survivors(&Slot(&*page.0), horizon, &mut XidMemo::default(), host)?;
     let mut summary = Summary::default();
@@ -314,10 +287,7 @@ pub fn trim_slot<T: Trimmer>(
     let n = kept.len();
     if n > page.cap() || (n == nrec && !clean && normal(stats.min_xid)) {
         host.release();
-        return Ok(Trimmed {
-            changed: false,
-            empty: nrec == 0,
-        });
+        return Ok(Trimmed { changed: false, empty: nrec == 0 });
     }
     page.set_nrec(n);
     if aged {
@@ -325,18 +295,11 @@ pub fn trim_slot<T: Trimmer>(
     }
     let used = page.finish(summary, clean);
     host.store(&image[..used])?;
-    Ok(Trimmed {
-        changed: n != nrec,
-        empty: n == 0,
-    })
+    Ok(Trimmed { changed: n != nrec, empty: n == 0 })
 }
 
 /// The greatest trim of the slot pages when none of this lineage holds a record.
-pub fn empty_trim<P: Pages>(
-    pages: &mut P,
-    lineage: u64,
-    mut trim: u32,
-) -> Result<Option<u32>, P::Error> {
+pub fn empty_trim<P: Pages>(pages: &mut P, lineage: u64, mut trim: u32) -> Result<Option<u32>, P::Error> {
     for s in 0..SLOTS {
         pages.lock(s, false)?;
         let page = Slot(pages.page());

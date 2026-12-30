@@ -7,18 +7,16 @@ use core::ptr;
 use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftTomb};
 use sift_abi::handles::{
-    BoolExpr, BoundKey, Const, Expr, FromExpr, IndexPath, OrderCtx, Path, ScanKeyData,
-    SiftAggBatch, SiftAggGranCounts, SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch,
-    SiftColFill, SiftColPred, SiftColRel, SiftColSample, SiftColSchema, SiftColSegment,
-    SiftColUnit, SiftColValue, SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps, SiftF1Rel,
-    SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftMergePolicy, SiftScopeStale, SiftSegEntry,
-    SiftSrcLayout, SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone,
-    SiftSrcZoneTests, SiftTidBridge, SiftTombEach, SiftTombWalk, TIDBitmap, Tuplestorestate,
+    BoolExpr, BoundKey, Const, Expr, FromExpr, IndexPath, OrderCtx, Path, ScanKeyData, SiftAggBatch, SiftAggGranCounts,
+    SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch, SiftColFill, SiftColPred, SiftColRel, SiftColSample,
+    SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue, SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps,
+    SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftMergePolicy, SiftScopeStale, SiftSegEntry, SiftSrcLayout,
+    SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests, SiftTidBridge,
+    SiftTombEach, SiftTombWalk, TIDBitmap, Tuplestorestate,
 };
 use sift_abi::{
-    HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel,
-    HostRelOptInfo, HostSlot, HostSnap, PgBitmapset, PgExecutorState, PgList, PgNode, PgTupleDesc,
-    SiftErrBuf, SiftStatus,
+    HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSlot,
+    HostSnap, PgBitmapset, PgExecutorState, PgList, PgNode, PgTupleDesc, SiftErrBuf, SiftStatus,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::{ast, buf, externs as pg_externs, server as pg_server};
@@ -220,19 +218,13 @@ sift_pg_base::pg_try_res_fns! {
 }
 
 #[inline]
-pub(crate) unsafe fn relation_locator(
-    loc: *mut c_void,
-    ptr: *const HostRel,
-) -> (u64, *mut CRelFileLocator) {
+pub(crate) unsafe fn relation_locator(loc: *mut c_void, ptr: *const HostRel) -> (u64, *mut CRelFileLocator) {
     unsafe {
         let l = pg_sys::pg_layout();
         let out = loc.cast::<CRelFileLocator>();
         (*out).spc_oid = ptr.byte_add(l.relation_spc).cast::<u32>().read_unaligned();
         (*out).db_oid = ptr.byte_add(l.relation_db).cast::<u32>().read_unaligned();
-        (*out).rel_number = ptr
-            .byte_add(l.relation_number)
-            .cast::<u32>()
-            .read_unaligned();
+        (*out).rel_number = ptr.byte_add(l.relation_number).cast::<u32>().read_unaligned();
         (0, out)
     }
 }
@@ -259,25 +251,12 @@ pub(crate) unsafe fn inspect_node(
         t if t == l.t_param => 11,
         _ => -1,
     };
-    let (mut v1, mut v2, mut p2, mut f1, mut f2, mut v3, mut n2, mut n3, mut n4) = (
-        0u32,
-        0u32,
-        ptr::null_mut(),
-        false,
-        false,
-        0u64,
-        0i32,
-        0i32,
-        0i32,
-    );
+    let (mut v1, mut v2, mut p2, mut f1, mut f2, mut v3, mut n2, mut n3, mut n4) =
+        (0u32, 0u32, ptr::null_mut(), false, false, 0u64, 0i32, 0i32, 0i32);
     unsafe {
         match kind {
             1 | 2 => {
-                v1 = if kind == 1 {
-                    pg_sys::pg_op_no(ptr.cast())
-                } else {
-                    pg_sys::pg_saop_opno(ptr.cast())
-                };
+                v1 = if kind == 1 { pg_sys::pg_op_no(ptr.cast()) } else { pg_sys::pg_saop_opno(ptr.cast()) };
                 v2 = if kind == 1 {
                     pg_sys::pg_op_inputcollid(ptr.cast())
                 } else {
@@ -293,10 +272,7 @@ pub(crate) unsafe fn inspect_node(
                     let mut eb = SiftErrBuf::default();
                     let det = pg_externs::sift_f2e_pg_collation_deterministic(v2, &mut eb);
                     if eb.status != 0 {
-                        return Err(crate::common::err_from_buf(
-                            SiftStatus::from_u32(eb.status),
-                            &eb,
-                        ));
+                        return Err(crate::common::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
                     }
                     f2 = det;
                 }
@@ -323,11 +299,7 @@ pub(crate) unsafe fn inspect_node(
                     7 => pg_sys::pg_bool_args(ptr.cast()).cast(),
                     _ => pg_sys::pg_rinfo_clause(ptr.cast()).cast(),
                 };
-                v1 = if kind == 6 {
-                    pg_sys::pg_relabel_resulttype(ptr.cast())
-                } else {
-                    0
-                };
+                v1 = if kind == 6 { pg_sys::pg_relabel_resulttype(ptr.cast()) } else { 0 };
                 f1 = kind == 7 && pg_sys::pg_bool_op(ptr.cast()) == l.and_expr;
                 f2 = kind == 7 && pg_sys::pg_bool_op(ptr.cast()) == l.or_expr;
             }
@@ -340,27 +312,13 @@ pub(crate) unsafe fn inspect_node(
 #[inline]
 pub(crate) unsafe fn path_info(
     ptr: *mut IndexPath,
-) -> (
-    *mut HostIndexOptInfo,
-    *mut PgList,
-    *mut PgList,
-    *mut PgList,
-    *mut PgList,
-    *mut PgBitmapset,
-    bool,
-    bool,
-    i32,
-    f64,
-) {
+) -> (*mut HostIndexOptInfo, *mut PgList, *mut PgList, *mut PgList, *mut PgList, *mut PgBitmapset, bool, bool, i32, f64)
+{
     unsafe {
         let l = pg_sys::pg_layout();
         let (ip, path) = (ptr.cast::<pg_sys::IndexPath>(), ptr.cast::<pg_sys::Path>());
         let param = pg_sys::pg_path_param(path);
-        let req_outer = if param.is_null() {
-            ptr::null_mut()
-        } else {
-            pg_sys::pg_param_outer(param).cast()
-        };
+        let req_outer = if param.is_null() { ptr::null_mut() } else { pg_sys::pg_param_outer(param).cast() };
         let ptype = pg_sys::pg_path_type(path);
         (
             pg_sys::pg_idxpath_indexinfo(ip).cast(),
@@ -395,19 +353,13 @@ pub(crate) unsafe fn query_info(
 ) {
     unsafe {
         let root = ptr.cast::<pg_sys::PlannerInfo>();
-        let (q, parent, sra) = (
-            pg_sys::pg_planner_parse(root),
-            pg_sys::pg_planner_parent(root),
-            pg_sys::pg_planner_rels(root),
-        );
+        let (q, parent, sra) =
+            (pg_sys::pg_planner_parse(root), pg_sys::pg_planner_parent(root), pg_sys::pg_planner_rels(root));
         let jt = pg_sys::pg_query_jointree(q);
         let (jt_quals, jt_from) = if jt.is_null() {
             (ptr::null_mut(), ptr::null_mut())
         } else {
-            (
-                pg_sys::pg_from_quals(jt).cast(),
-                pg_sys::pg_from_list(jt).cast(),
-            )
+            (pg_sys::pg_from_quals(jt).cast(), pg_sys::pg_from_list(jt).cast())
         };
         let (group, gsets, dist, sort) = (
             pg_sys::pg_query_group_clause(q),
@@ -416,18 +368,12 @@ pub(crate) unsafe fn query_info(
             pg_sys::pg_query_sort_clause(q),
         );
         let has_wf = pg_sys::pg_query_has_window_funcs(q);
-        let has_agg_like = pg_sys::pg_query_has_aggs(q)
-            || !group.is_null()
-            || !gsets.is_null()
-            || !dist.is_null()
-            || has_wf;
-        let simple_order =
-            group.is_null() && gsets.is_null() && dist.is_null() && !has_wf && sort.is_null();
+        let has_agg_like =
+            pg_sys::pg_query_has_aggs(q) || !group.is_null() || !gsets.is_null() || !dist.is_null() || has_wf;
+        let simple_order = group.is_null() && gsets.is_null() && dist.is_null() && !has_wf && sort.is_null();
         let has_topn = !sort.is_null()
-            && (!pg_sys::pg_query_limit_count(q).is_null()
-                || !pg_sys::pg_query_limit_offset(q).is_null());
-        let has_sub_or_rls =
-            pg_sys::pg_query_has_sub_links(q) || pg_sys::pg_query_has_row_security(q);
+            && (!pg_sys::pg_query_limit_count(q).is_null() || !pg_sys::pg_query_limit_offset(q).is_null());
+        let has_sub_or_rls = pg_sys::pg_query_has_sub_links(q) || pg_sys::pg_query_has_row_security(q);
         (
             parent.cast(),
             sra.cast(),

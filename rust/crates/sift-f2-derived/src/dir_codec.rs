@@ -6,10 +6,10 @@ use sift_f2_wire::caps::{
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE, SiftDerivedLinkMode, SiftDerivedState,
 };
 use sift_f2_wire::epoch_wire::{
-    DERIVED_ROOT_V3_DIAG_VERSION, DERIVED_ROOT_V3_HAS_CORR_ACK, DERIVED_ROOT_V3_HAS_DIAG,
-    DERIVED_ROOT_V3_HAS_DV, DERIVED_ROOT_V3_HAS_LOOKUP_CERT, DERIVED_ROOT_V3_HAS_RESUME,
-    DERIVED_ROOT_V3_HAS_VALIDATED, DERIVED_ROOT_V3_KNOWN_FLAGS, DerivedBranchEntry, SiftConnStamp,
-    SiftDerivedResumeCursor, SiftDerivedWatermark, V4_LEAF_LZ4_CAP,
+    DERIVED_ROOT_V3_DIAG_VERSION, DERIVED_ROOT_V3_HAS_CORR_ACK, DERIVED_ROOT_V3_HAS_DIAG, DERIVED_ROOT_V3_HAS_DV,
+    DERIVED_ROOT_V3_HAS_LOOKUP_CERT, DERIVED_ROOT_V3_HAS_RESUME, DERIVED_ROOT_V3_HAS_VALIDATED,
+    DERIVED_ROOT_V3_KNOWN_FLAGS, DerivedBranchEntry, SiftConnStamp, SiftDerivedResumeCursor, SiftDerivedWatermark,
+    V4_LEAF_LZ4_CAP,
 };
 use sift_host::SiftError;
 
@@ -55,11 +55,7 @@ pub const fn compute_step_cap(
         budget
     };
     if step_active {
-        let rem = if step_spent < step_budget {
-            step_budget - step_spent
-        } else {
-            1
-        };
+        let rem = if step_spent < step_budget { step_budget - step_spent } else { 1 };
         if rem < cap {
             cap = rem;
         }
@@ -69,12 +65,7 @@ pub const fn compute_step_cap(
 
 /// Pure-Rust budget exhaustion check (`sift_derived_budget_hit`).
 #[inline]
-pub const fn is_budget_hit(
-    scan_cap: u64,
-    scanned_bytes: u64,
-    step_active: bool,
-    step_spent: bool,
-) -> bool {
+pub const fn is_budget_hit(scan_cap: u64, scanned_bytes: u64, step_active: bool, step_spent: bool) -> bool {
     if scan_cap > 0 && scan_cap < u64::MAX && scanned_bytes >= scan_cap {
         return true;
     }
@@ -83,12 +74,7 @@ pub const fn is_budget_hit(
 
 /// Pure-Rust V4 directory selection (`sift_derived_dir_wants_v4`).
 #[inline]
-pub const fn wants_v4_dir(
-    f25_ok: bool,
-    prev_v4: bool,
-    nrecords: i32,
-    validated_count: u32,
-) -> bool {
+pub const fn wants_v4_dir(f25_ok: bool, prev_v4: bool, nrecords: i32, validated_count: u32) -> bool {
     if !f25_ok {
         return false;
     }
@@ -160,9 +146,7 @@ pub fn compute_tree_shape_levels(
     leaves: i32,
 ) -> Result<(Vec<i32>, Vec<i32>, i32, i32), SiftError> {
     if fan <= 0 || leaves <= 0 || max_levels == 0 {
-        return Err(SiftError::invalid(format!(
-            "invalid tree shape parameters: fan={fan} leaves={leaves}"
-        )));
+        return Err(SiftError::invalid(format!("invalid tree shape parameters: fan={fan} leaves={leaves}")));
     }
     let mut count = vec![0i32; max_levels];
     let mut offset = vec![0i32; max_levels];
@@ -178,9 +162,7 @@ pub fn compute_tree_shape_levels(
             break;
         }
         if k + 1 >= max_levels {
-            return Err(SiftError::corrupt_index(
-                "derived directory levels exceed limit",
-            ));
+            return Err(SiftError::corrupt_index("derived directory levels exceed limit"));
         }
         count[k + 1] = (count[k] + fan - 1) / fan;
         levels += 1;
@@ -226,11 +208,7 @@ pub fn validate_v3_root_fields(
     }
     out.has_dv = (root.flags & DERIVED_ROOT_V3_HAS_DV) != 0;
     out.next_slice_id = root.next_slice_id;
-    out.corr_ack_seq = if (root.flags & DERIVED_ROOT_V3_HAS_CORR_ACK) != 0 {
-        root.corr_ack_seq
-    } else {
-        0
-    };
+    out.corr_ack_seq = if (root.flags & DERIVED_ROOT_V3_HAS_CORR_ACK) != 0 { root.corr_ack_seq } else { 0 };
     out.lookup_certified = (root.flags & DERIVED_ROOT_V3_HAS_LOOKUP_CERT) != 0;
     if out.lookup_certified {
         out.certified_lookup = root.certified_lookup;
@@ -309,8 +287,7 @@ pub fn validate_v4_root(
     {
         return Err("Format 2.5 derived directory root");
     }
-    if (v3_flags & !DERIVED_ROOT_V3_KNOWN_FLAGS) != 0
-        || (v4_flags & !sift_f2_wire::epoch_wire::V4_FLAG_LEAF_HASH) != 0
+    if (v3_flags & !DERIVED_ROOT_V3_KNOWN_FLAGS) != 0 || (v4_flags & !sift_f2_wire::epoch_wire::V4_FLAG_LEAF_HASH) != 0
     {
         return Err("Format 2.5 derived root extension");
     }
@@ -370,11 +347,7 @@ pub fn encode_v3_root(
 }
 
 /// Validates a V3/V4 directory branch page's separator entries (`sift_derived_v3_check_branch`).
-pub fn check_v3_branch(
-    entries: &[DerivedBranchEntry],
-    is_root: bool,
-    total_records: i32,
-) -> Result<(), &'static str> {
+pub fn check_v3_branch(entries: &[DerivedBranchEntry], is_root: bool, total_records: i32) -> Result<(), &'static str> {
     let mut sum = 0u64;
     for (i, e) in entries.iter().enumerate() {
         if e.child_blk == INVALID_BLOCK_NUMBER || e.subtree_records == 0 {
@@ -446,10 +419,7 @@ pub fn v3_branch_reusable(
     let cur_start = (shape_offset_prev + at * shape_fan) as usize;
     let old_start = (old_offset_prev + at * old_fan) as usize;
     let nu = n as usize;
-    match (
-        pages.get(cur_start..cur_start + nu),
-        old_blocks.get(old_start..old_start + nu),
-    ) {
+    match (pages.get(cur_start..cur_start + nu), old_blocks.get(old_start..old_start + nu)) {
         (Some(a), Some(b)) => a == b,
         _ => false,
     }
@@ -457,15 +427,10 @@ pub fn v3_branch_reusable(
 
 /// Binary searches a V3/V4 branch separator array for `(gen, granule)`.
 /// Returns `Some(index)` of the first entry with `(max_src_gen, max_subkey) >= (gen, granule)`.
-pub fn v3_branch_bsearch(
-    entries: &[DerivedBranchEntry],
-    src_gen: u64,
-    granule: u32,
-) -> Option<usize> {
+pub fn v3_branch_bsearch(entries: &[DerivedBranchEntry], src_gen: u64, granule: u32) -> Option<usize> {
     let subkey = u64::from(granule);
-    let idx = entries.partition_point(|e| {
-        e.max_src_gen < src_gen || (e.max_src_gen == src_gen && e.max_subkey < subkey)
-    });
+    let idx =
+        entries.partition_point(|e| e.max_src_gen < src_gen || (e.max_src_gen == src_gen && e.max_subkey < subkey));
     (idx < entries.len()).then_some(idx)
 }
 
@@ -481,11 +446,7 @@ pub fn check_dir_record(
     let cmp_prev_ge = prev.is_some_and(|p| cmp_records_for_mode(link_mode, p, rec) >= 0);
     if link_mode != SiftDerivedLinkMode::GranuleLinks as u8 {
         let slice = rec.is_slice();
-        if slice
-            || rec.payload_slice != 0
-            || rec.link.src_gen == 0
-            || rec.link.derived_gen != rec.part.part_gen
-        {
+        if slice || rec.payload_slice != 0 || rec.link.src_gen == 0 || rec.link.derived_gen != rec.part.part_gen {
             return false;
         }
         if let Some(p) = prev {
@@ -502,9 +463,7 @@ pub fn check_dir_record(
     }
 
     let expected_granule = match prev {
-        Some(p) if p.link.src_gen == rec.link.src_gen => {
-            u64::from(p.granule) + u64::from(p.granule_span())
-        }
+        Some(p) if p.link.src_gen == rec.link.src_gen => u64::from(p.granule) + u64::from(p.granule_span()),
         _ => 0,
     };
     let span = rec.granule_span();
@@ -531,24 +490,14 @@ pub fn check_dir_record(
 /// Compares two records under `link_mode` (`sift_derived_record_cmp`).
 pub(crate) fn cmp_records_for_mode(link_mode: u8, a: &DerivedRecord, b: &DerivedRecord) -> i32 {
     if a.link.src_gen != b.link.src_gen {
-        return if a.link.src_gen < b.link.src_gen {
-            -1
-        } else {
-            1
-        };
+        return if a.link.src_gen < b.link.src_gen { -1 } else { 1 };
     }
     if link_mode == SiftDerivedLinkMode::GranuleLinks as u8 {
         if a.granule != b.granule {
             return if a.granule < b.granule { -1 } else { 1 };
         }
-    } else if link_mode == SiftDerivedLinkMode::MultiGen as u8
-        && a.link.derived_gen != b.link.derived_gen
-    {
-        return if a.link.derived_gen < b.link.derived_gen {
-            -1
-        } else {
-            1
-        };
+    } else if link_mode == SiftDerivedLinkMode::MultiGen as u8 && a.link.derived_gen != b.link.derived_gen {
+        return if a.link.derived_gen < b.link.derived_gen { -1 } else { 1 };
     }
     0
 }
@@ -594,11 +543,7 @@ pub const fn claim_worker_cap(total_granules: u64, participants: usize) -> u64 {
     let share = total_granules.div_ceil(n);
     let half_total = total_granules.div_ceil(2);
     let cap_share = share + share / 2;
-    if half_total < cap_share {
-        half_total
-    } else {
-        cap_share
-    }
+    if half_total < cap_share { half_total } else { cap_share }
 }
 
 /// Planned claim assignment emitted by [`plan_split_claims`].
@@ -611,23 +556,14 @@ pub struct SplitClaim {
 
 /// Splits a single source part of `ng` granules across `loads` (`assign_split` in `schedule.c`).
 /// Updates `loads` in place and returns the assigned `(owner, first, end)` claims.
-pub fn plan_split_claims(
-    ng: u32,
-    loads: &mut [u64],
-    cap: u64,
-    split_remaining: u64,
-) -> Vec<SplitClaim> {
+pub fn plan_split_claims(ng: u32, loads: &mut [u64], cap: u64, split_remaining: u64) -> Vec<SplitClaim> {
     if loads.is_empty() || ng == 0 {
         return Vec::new();
     }
     let owner = least_loaded_worker(loads);
     if loads[owner].saturating_add(u64::from(ng)) <= cap {
         loads[owner] = loads[owner].saturating_add(u64::from(ng));
-        return vec![SplitClaim {
-            owner,
-            first: 0,
-            end: ng,
-        }];
+        return vec![SplitClaim { owner, first: 0, end: ng }];
     }
     let mut claims = Vec::new();
     let mut first = 0u32;
@@ -640,11 +576,7 @@ pub fn plan_split_claims(
         let span = crate::refresh::build_span_level(remaining, &loads[i..], 0);
         let take = u64::from(ng - first).min(span.end) as u32;
         if take > 0 {
-            claims.push(SplitClaim {
-                owner: i,
-                first,
-                end: first + take,
-            });
+            claims.push(SplitClaim { owner: i, first, end: first + take });
             loads[i] = loads[i].saturating_add(u64::from(take));
             first += take;
         }
@@ -658,12 +590,7 @@ pub use sift_abi::ffi::CSiftExtent as TailExtent;
 
 /// Slices `want` blocks sequentially from `to` starting at `(*to_at, *to_used)`
 /// (`sift_derived_tail_take_extents` in `idle_tail.c`).
-pub fn take_tail_extents(
-    to: &[TailExtent],
-    to_at: &mut usize,
-    to_used: &mut u32,
-    want: u64,
-) -> Vec<TailExtent> {
+pub fn take_tail_extents(to: &[TailExtent], to_at: &mut usize, to_used: &mut u32, want: u64) -> Vec<TailExtent> {
     let mut out = Vec::new();
     let mut rem = want;
     while rem > 0 && *to_at < to.len() {
@@ -675,10 +602,7 @@ pub fn take_tail_extents(
             continue;
         }
         let take = rem.min(u64::from(avail)) as u32;
-        out.push(TailExtent {
-            start: cur.start + *to_used,
-            nblocks: take,
-        });
+        out.push(TailExtent { start: cur.start + *to_used, nblocks: take });
         rem -= u64::from(take);
         *to_used += take;
         if *to_used == cur.nblocks {
@@ -724,10 +648,7 @@ pub fn batch_tail_meta_need(
     }: BatchTailMetaNeedArgs<'_, '_, '_>,
 ) -> u32 {
     let mut want_meta = dir_meta;
-    let n = total_extents
-        .len()
-        .min(extents_off.len())
-        .min(inline_meta_len.len());
+    let n = total_extents.len().min(extents_off.len()).min(inline_meta_len.len());
     for i in 0..n {
         let extents = 2u32.saturating_mul(total_extents[i]).saturating_add(nto);
         let used_hdr = extents_off[i].saturating_add(inline_meta_len[i]);
@@ -787,18 +708,10 @@ pub fn compute_refresh_resume(
     }: ComputeRefreshResumeArgs,
 ) -> RefreshResumeOutcome {
     if !did_work && plan_budget_deferred && last_planned_gen != 0 {
-        next_cursor = SiftDerivedResumeCursor {
-            src_gen: last_planned_gen,
-            granule: 0,
-            flags: 0,
-        };
+        next_cursor = SiftDerivedResumeCursor { src_gen: last_planned_gen, granule: 0, flags: 0 };
     }
     if next_cursor.src_gen != 0 && target_gen != 0 {
-        next_cursor = SiftDerivedResumeCursor::with_target(
-            next_cursor.src_gen,
-            next_cursor.granule,
-            target_gen,
-        );
+        next_cursor = SiftDerivedResumeCursor::with_target(next_cursor.src_gen, next_cursor.granule, target_gen);
     }
     let resume = if !more {
         SiftDerivedResumeCursor::default()
@@ -810,20 +723,12 @@ pub fn compute_refresh_resume(
         SiftDerivedResumeCursor::default()
     };
     let diag_dirty_granules = if more {
-        let rem = if candidate_granules > granules_read {
-            candidate_granules - granules_read
-        } else {
-            1
-        };
+        let rem = if candidate_granules > granules_read { candidate_granules - granules_read } else { 1 };
         rem.min(u64::from(u32::MAX)) as u32
     } else {
         0
     };
-    RefreshResumeOutcome {
-        resume,
-        diag_has_dirty: more,
-        diag_dirty_granules,
-    }
+    RefreshResumeOutcome { resume, diag_has_dirty: more, diag_dirty_granules }
 }
 
 /// Computes the sorted unchanged source-generation set by comparing `previous` and

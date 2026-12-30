@@ -1,7 +1,7 @@
 use crate::amscan::SiftOrdMergeC;
 use crate::amscan::ord_merge::{
-    ordm_next_impl, ordm_open_from_impl, ordm_state_impl, sift_ordm_group, sift_ordm_short,
-    sift_ordm_src, sift_rs_ordm_values,
+    ordm_next_impl, ordm_open_from_impl, ordm_state_impl, sift_ordm_group, sift_ordm_short, sift_ordm_src,
+    sift_rs_ordm_values,
 };
 use crate::amscan::ord_merge_cut_group::{
     sift_ordm_pending, sift_ordm_pending_done, sift_rs_ordm_pend_str, sift_rs_ordm_skip,
@@ -82,11 +82,7 @@ impl TieGroup {
         if row.isnull != self.isnull || row.isnull {
             return row.isnull == self.isnull;
         }
-        if is_text {
-            text == self.str_bytes.as_slice()
-        } else {
-            row.key == self.key
-        }
+        if is_text { text == self.str_bytes.as_slice() } else { row.key == self.key }
     }
 }
 #[inline]
@@ -108,11 +104,7 @@ impl CursorState {
     unsafe fn next(&mut self) -> Result<Option<GRow>, SiftError> {
         let mut key = 0i64;
         let mut isnull = false;
-        let mut tid = CItemPointerData {
-            bi_hi: 0,
-            bi_lo: 0,
-            ip_posid: 0,
-        };
+        let mut tid = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 };
         let more = unsafe { ordm_next_impl(self.m, &mut key, &mut isnull, &mut tid)? };
         if !more {
             return Ok(None);
@@ -124,19 +116,11 @@ impl CursorState {
         }
         let src = unsafe { sift_ordm_src(&*self.m) };
         let st = unsafe { ordm_state_impl(self.m, &tid)? };
-        Ok(Some(GRow {
-            tid,
-            key,
-            isnull,
-            exact: st == SIFT_GORD_EXACT,
-            src,
-        }))
+        Ok(Some(GRow { tid, key, isnull, exact: st == SIFT_GORD_EXACT, src }))
     }
     unsafe fn skip(&mut self, host: &WalkHost, n: u64) -> Result<u64, SiftError> {
         let lim = n.min(u64::from(u32::MAX)) as u32;
-        let exact = host_out(0u32, |exact, eb| unsafe {
-            sift_rs_ordm_skip(self.m, lim, exact, eb)
-        })?;
+        let exact = host_out(0u32, |exact, eb| unsafe { sift_rs_ordm_skip(self.m, lim, exact, eb) })?;
         let mut np = 0u32;
         let pend = unsafe { sift_ordm_pending(&*self.m, &mut np) };
         let mut rows = 0u64;
@@ -231,18 +215,12 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         if !has_quals && sp.skip >= GORD_SKIP_MIN {
             skipped = cur.skip(host, sp.skip)?;
         }
-        let mut close_group = |cur: &mut CursorState,
-                               gr: &mut TieGroup|
-         -> Result<bool, SiftError> {
+        let mut close_group = |cur: &mut CursorState, gr: &mut TieGroup| -> Result<bool, SiftError> {
             let gn = gr.ent.len();
             let thrown = skipped + (win_tid.len() as u64) + (gn as u64) <= sp.skip;
             let need_row = has_quals || (!thrown && nk > 1);
             let use_units = need_row && gn >= GORD_VALUES_MIN && uquals && (thrown || host.ukeys);
-            let lead_val = if gr.isnull {
-                0
-            } else {
-                host.lead_datum(gr.key, &gr.str_bytes)?
-            };
+            let lead_val = if gr.isnull { 0 } else { host.lead_datum(gr.key, &gr.str_bytes)? };
             let mut uv: Vec<i64> = Vec::new();
             let mut ust: Vec<u8> = Vec::new();
             let mut exact_cnt = 0usize;
@@ -345,8 +323,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     gr.str_bytes.extend_from_slice(text);
                 }
                 if !row.exact {
-                    let (got_fetch, ok) =
-                        host.fetch_confirm(&row.tid, row.isnull, row.key, true, text)?;
+                    let (got_fetch, ok) = host.fetch_confirm(&row.tid, row.isnull, row.key, true, text)?;
                     if got_fetch {
                         cur.fetched += 1;
                     }
@@ -369,12 +346,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     gr.nul.extend_from_slice(&tn[..nk]);
                     idx
                 };
-                gr.ent.push(GEnt {
-                    tid: row.tid,
-                    src: row.src,
-                    exact: row.exact,
-                    at,
-                });
+                gr.ent.push(GEnt { tid: row.tid, src: row.src, exact: row.exact, at });
             }
         }
         if !closed && !gr.ent.is_empty() && !cur.over {

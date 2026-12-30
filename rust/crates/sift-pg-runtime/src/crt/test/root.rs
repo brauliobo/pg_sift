@@ -2,14 +2,13 @@ use crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 use crate::crt::test::f1_store::close_rel;
 use crate::crt::test::gucs::{CRASH_POINT_NAMES, crash_point_armed};
 use crate::crt::test::{
-    CtResult, TestRelation, TestRoot, ct_err, ct_err_code, fc_arg, fc_array_raw, fc_bool, fc_fxid,
-    fc_i32, fc_i64, fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array, res_row,
-    sift_core_test_guc_var, sift_ring_test_start, srf_init, srf_per_query_mcxt, srf_put,
-    text_datum,
+    CtResult, TestRelation, TestRoot, ct_err, ct_err_code, fc_arg, fc_array_raw, fc_bool, fc_fxid, fc_i32, fc_i64,
+    fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array, res_row, sift_core_test_guc_var, sift_ring_test_start,
+    srf_init, srf_per_query_mcxt, srf_put, text_datum,
 };
 use crate::crt::test_harnesses::{
-    sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get,
-    sift_rs_ring_test_note, sift_rs_ring_test_walk,
+    sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get, sift_rs_ring_test_note,
+    sift_rs_ring_test_walk,
 };
 use crate::f1::store::host::{PG_ACCESS_SHARE_LOCK, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
 use crate::f1::store::ops::sift_wal_flush_inserted;
@@ -124,18 +123,8 @@ pub extern "C" fn sift_crash_point(cp: i32) {
             return;
         }
         let mut eb = SiftErrBuf::default();
-        let tag = CRASH_POINT_NAMES
-            .get(cp as usize)
-            .copied()
-            .unwrap_or("unknown");
-        let _ = raise_ereport(
-            PG_ELEVEL_LOG,
-            0,
-            &format!("sift test: crash point {tag}"),
-            None,
-            None,
-            &mut eb,
-        );
+        let tag = CRASH_POINT_NAMES.get(cp as usize).copied().unwrap_or("unknown");
+        let _ = raise_ereport(PG_ELEVEL_LOG, 0, &format!("sift test: crash point {tag}"), None, None, &mut eb);
         sift_wal_flush_inserted();
         use crate::abi::externs::getpid;
         kill(getpid(), 9);
@@ -155,12 +144,7 @@ fn filter_block_has(f: *const c_void, key: u64) -> bool {
         let page = (blk as usize) & (SIFT_SB_PAGES - 1);
         let off = ((key & 0xFFFF) as usize).saturating_sub(1);
         let mut mask = [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
-        sift_filter_block(
-            f.cast(),
-            fs,
-            (page / SIFT_BLK_PAGES) as i32,
-            mask.as_mut_ptr(),
-        );
+        sift_filter_block(f.cast(), fs, (page / SIFT_BLK_PAGES) as i32, mask.as_mut_ptr());
         ((mask[page % SIFT_BLK_PAGES][off / 64] >> (off & 63)) & 1) != 0
     }
 }
@@ -251,18 +235,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 )
             };
             let arr = make_bool_array(&has)?;
-            res_row(
-                fc,
-                &[nsb, ep, lp, tups, arr, mismatches as u64],
-                &[false; 6],
-            )
-            .map(Some)
+            res_row(fc, &[nsb, ep, lp, tups, arr, mismatches as u64], &[false; 6]).map(Some)
         }
         83 => {
-            let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
-                    .try_run()?
-            };
+            let oa = unsafe { pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).try_run()? };
             let rel = oa.p0;
             let ma = unsafe { pg_leaf!(TestRoot; n0: 3, p0: rel).try_run()? };
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK)?;
@@ -332,7 +308,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 }
             };
             unsafe {
-                pg_leaf!(TestRoot; b0: fc_bool(fc, 1)?, n3: fc_oid(fc, 3)?, n2: fc_oid(fc, 2)?, n1: k, n0: 6).try_call()?
+                pg_leaf!(TestRoot; b0: fc_bool(fc, 1)?, n3: fc_oid(fc, 3)?, n2: fc_oid(fc, 2)?, n1: k, n0: 6)
+                    .try_call()?
             };
             Ok(Some(0))
         }
@@ -351,15 +328,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                     let mut name: [c_char; 128] = [0; 128];
                     let mut takes = 0u64;
                     let mut wraps = 0u64;
-                    if unsafe {
-                        sift_rs_ring_test_get(
-                            i,
-                            name.as_mut_ptr(),
-                            name.len(),
-                            &mut takes,
-                            &mut wraps,
-                        )
-                    } {
+                    if unsafe { sift_rs_ring_test_get(i, name.as_mut_ptr(), name.len(), &mut takes, &mut wraps) } {
                         let ns = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy();
                         srf_put(fc, &[text_datum(&ns)?, takes, wraps], &[false; 3])?;
                     }
@@ -377,14 +346,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             Ok(Some(u64::from(ok)))
         }
         95 => {
-            let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
-                    .try_run()?
-            };
+            let oa = unsafe { pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).try_run()? };
             let rel = oa.p0;
-            let wa = unsafe {
-                pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc, 1)?).try_run()?
-            };
+            let wa = unsafe { pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc, 1)?).try_run()? };
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK)?;
             Ok(Some(u64::from(wa.b0)))
         }

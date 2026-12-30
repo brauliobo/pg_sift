@@ -1,8 +1,8 @@
 use crate::f2::storage::tier::cache::CFcEvicted;
 use crate::f2::storage::tier::fc_shm::{
-    CFcDirEntry, CFcSlot, sift_rs_fc_dir_op, sift_rs_fc_shm_insert_locked,
-    sift_rs_fc_shm_pin_locked, sift_rs_fc_shm_remove_locked, sift_rs_fc_shm_remove_seg_locked,
-    sift_rs_fc_shm_unpin_locked, sift_rs_fc_sweep_dead_tmp,
+    CFcDirEntry, CFcSlot, sift_rs_fc_dir_op, sift_rs_fc_shm_insert_locked, sift_rs_fc_shm_pin_locked,
+    sift_rs_fc_shm_remove_locked, sift_rs_fc_shm_remove_seg_locked, sift_rs_fc_shm_unpin_locked,
+    sift_rs_fc_sweep_dead_tmp,
 };
 use crate::f2::storage::tier::nvmeseg::CFcLoc;
 use crate::f2::storage::tier::vac::sift_rs_fc_key_route;
@@ -38,20 +38,12 @@ unsafe fn sift_shm_host_lwlock_rel(lock: *mut sift_abi::handles::LWLock) {
 }
 fn get_shm_view() -> Option<CFcShmView> {
     let mut v = CFcShmView::new_zeroed();
-    unsafe {
-        if sift_fc_shm_host_get((&raw mut v).cast()) {
-            Some(v)
-        } else {
-            None
-        }
-    }
+    unsafe { if sift_fc_shm_host_get((&raw mut v).cast()) { Some(v) } else { None } }
 }
 fn shard_idx(dh: u64, hi: u64, lo: u64, idx: u32) -> usize {
     let mut sh = 0u32;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_fc_key_route(dh, hi, lo, idx, ptr::null_mut(), &mut sh, ptr::null_mut())
-        });
+        pg_global::result(|| sift_rs_fc_key_route(dh, hi, lo, idx, ptr::null_mut(), &mut sh, ptr::null_mut()));
     }
     (sh as usize) % FC_SHARDS
 }
@@ -99,114 +91,44 @@ pub(crate) unsafe fn sift_fc_shm_register_dir(dir: *const c_char, dh: u64) -> bo
 pub(crate) fn sift_fc_directory_ready(hash: u64, publish: bool) -> bool {
     let mut ready = false;
     unsafe {
-        fc_dir_call(
-            1,
-            publish,
-            hash,
-            ptr::null(),
-            publish,
-            0,
-            0,
-            &mut ready,
-            ptr::null_mut(),
-        );
+        fc_dir_call(1, publish, hash, ptr::null(), publish, 0, 0, &mut ready, ptr::null_mut());
     }
     ready
 }
 pub(crate) fn sift_fc_recover_begin(hash: u64, last_seg_id: &mut u32) -> bool {
     let (mut claimed, mut last) = (false, 0u32);
     unsafe {
-        fc_dir_call(
-            2,
-            true,
-            hash,
-            ptr::null(),
-            false,
-            0,
-            0,
-            &mut claimed,
-            &mut last,
-        );
+        fc_dir_call(2, true, hash, ptr::null(), false, 0, 0, &mut claimed, &mut last);
         *last_seg_id = last;
     }
     claimed
 }
 pub(crate) fn sift_fc_recover_advance(hash: u64, seg_id: u32, next_seg_id: u32) {
     unsafe {
-        fc_dir_call(
-            3,
-            true,
-            hash,
-            ptr::null(),
-            false,
-            seg_id,
-            next_seg_id,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        fc_dir_call(3, true, hash, ptr::null(), false, seg_id, next_seg_id, ptr::null_mut(), ptr::null_mut());
     }
 }
 pub(crate) fn sift_fc_recover_end(hash: u64, finished: bool) {
     unsafe {
-        fc_dir_call(
-            4,
-            true,
-            hash,
-            ptr::null(),
-            finished,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        fc_dir_call(4, true, hash, ptr::null(), finished, 0, 0, ptr::null_mut(), ptr::null_mut());
     }
 }
 pub(crate) fn sift_fc_dir_get_active_seg(hash: u64) -> u32 {
     let mut seg = 0u32;
     unsafe {
-        fc_dir_call(
-            5,
-            false,
-            hash,
-            ptr::null(),
-            false,
-            0,
-            0,
-            ptr::null_mut(),
-            &mut seg,
-        );
+        fc_dir_call(5, false, hash, ptr::null(), false, 0, 0, ptr::null_mut(), &mut seg);
     }
     seg
 }
 pub(crate) fn sift_fc_dir_set_active_seg(hash: u64, seg_id: u32, next_seg_id: u32) {
     unsafe {
-        fc_dir_call(
-            6,
-            true,
-            hash,
-            ptr::null(),
-            false,
-            seg_id,
-            next_seg_id,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        fc_dir_call(6, true, hash, ptr::null(), false, seg_id, next_seg_id, ptr::null_mut(), ptr::null_mut());
     }
 }
 pub(crate) fn sift_fc_dir_next_seg_id(hash: u64) -> u32 {
     let mut seg = 1u32;
     unsafe {
-        fc_dir_call(
-            7,
-            true,
-            hash,
-            ptr::null(),
-            false,
-            0,
-            0,
-            ptr::null_mut(),
-            &mut seg,
-        );
+        fc_dir_call(7, true, hash, ptr::null(), false, 0, 0, ptr::null_mut(), &mut seg);
     }
     seg
 }
@@ -222,13 +144,7 @@ where
     run_shard_locked(&v, si, |v, si, delta| f(v, si, &mut out, delta));
     out
 }
-pub(crate) unsafe fn sift_fc_shm_pin_loc(
-    dh: u64,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-    loc_out: *mut CFcLoc,
-) -> bool {
+pub(crate) unsafe fn sift_fc_shm_pin_loc(dh: u64, hi: u64, lo: u64, idx: u32, loc_out: *mut CFcLoc) -> bool {
     unsafe {
         run_key_shard_bool(dh, hi, lo, idx, false, |v, si, found, _| {
             sift_rs_fc_shm_pin_locked(
@@ -245,13 +161,7 @@ pub(crate) unsafe fn sift_fc_shm_pin_loc(
         })
     }
 }
-pub(crate) fn sift_fc_shm_unpin(
-    dh: u64,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-    unlink_out: &mut CFcEvicted,
-) -> bool {
+pub(crate) fn sift_fc_shm_unpin(dh: u64, hi: u64, lo: u64, idx: u32, unlink_out: &mut CFcEvicted) -> bool {
     unsafe {
         run_key_shard_bool(dh, hi, lo, idx, false, |v, si, do_unlink, _| {
             sift_rs_fc_shm_unpin_locked(
@@ -284,10 +194,7 @@ pub(crate) unsafe fn sift_fc_shm_insert_loc(
             return 0;
         };
         let mut dir_id = u8::MAX;
-        for (i, d) in sift_pg_base::guard::opt_slice(v.dirs, FC_DIR_COUNT)
-            .iter()
-            .enumerate()
-        {
+        for (i, d) in sift_pg_base::guard::opt_slice(v.dirs, FC_DIR_COUNT).iter().enumerate() {
             if d.in_use && d.dir_hash == dh {
                 dir_id = i as u8;
                 break;

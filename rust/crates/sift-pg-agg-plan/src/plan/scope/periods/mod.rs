@@ -9,25 +9,21 @@ use crate::plan::consts::{OID_DATE, OID_INT4, OID_TIMESTAMP};
 use crate::plan::host::{client, fields};
 use crate::plan::pb::cost;
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
-use crate::plan::scope::keys_cube::keys::{
-    any_sublink_lhs, key_bound, key_count_ok, pairs_attno, runtime_stable_expr,
-};
+use crate::plan::scope::keys_cube::keys::{any_sublink_lhs, key_bound, key_count_ok, pairs_attno, runtime_stable_expr};
 use crate::plan::scope::match_driver::{
-    sift_agg_scope_folded_semi, sift_agg_scope_match_two_paths, sift_agg_scope_pairs_joined,
-    sift_agg_scope_pairs_ok, sift_agg_scope_rel_is_semi,
+    sift_agg_scope_folded_semi, sift_agg_scope_match_two_paths, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok,
+    sift_agg_scope_rel_is_semi,
 };
 use crate::plan::scope::matching::pairs::{member_equality, plain_relation};
-use crate::plan::scope::matching::{
-    key_clause, only_varno, plain_rel_rte, plain_select, pred_exact,
-};
+use crate::plan::scope::matching::{key_clause, only_varno, plain_rel_rte, plain_select, pred_exact};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, TryAuxCtx, bms_add, bms_copy, bms_del,
-    bms_free, bms_intersect, bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_union,
-    copy_obj, expr_eq, expr_type_mod_coll, init_aux_scope_plan, lappend, lappend_int, list_first,
-    list_len, list_make1, list_member, list_nth, make_time_const, p2u, pg_alloc_typed, pg_free,
-    pg_only_host, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
+    PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, TryAuxCtx, bms_add, bms_copy, bms_del, bms_free, bms_intersect,
+    bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_union, copy_obj, expr_eq, expr_type_mod_coll,
+    init_aux_scope_plan, lappend, lappend_int, list_first, list_len, list_make1, list_member, list_nth,
+    make_time_const, p2u, pg_alloc_typed, pg_free, pg_only_host, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag,
+    text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -38,13 +34,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::window::{
-    classify_month_group, classify_period_interval_op, eval_range_bounds, is_period_day_int_op,
-    normalize_interval, parse_time_grain, shift_ts_safe, time_type_ok, unwrap_date_cast_bound,
-    unwrap_date_trunc_bound,
+    classify_month_group, classify_period_interval_op, eval_range_bounds, is_period_day_int_op, normalize_interval,
+    parse_time_grain, shift_ts_safe, time_type_ok, unwrap_date_cast_bound, unwrap_date_trunc_bound,
 };
 use sift_vec::scope_plan::cover_engine::{
-    run_compile_member_cover, run_cover_semi, run_match_mat_cte, run_nested_arm, run_outer_join,
-    run_topk_in_reach, semi_ok_check,
+    run_compile_member_cover, run_cover_semi, run_match_mat_cte, run_nested_arm, run_outer_join, run_topk_in_reach,
+    semi_ok_check,
 };
 use sift_vec::scope_plan::periods_engine::{
     run_compile_periods, run_period_col, run_period_rel_rows, run_periods_begin, run_try_periods,
@@ -53,17 +48,11 @@ use sift_vec::scope_plan::rewrite_keyrels::run_try_key_rels;
 const OID_INTERVAL: u32 = 1186;
 use crate::plan::consts::{OID_DATERANGE, OID_JSONB, OID_TSRANGE, OID_TSTZRANGE};
 pub(crate) const PG_CATALOG_NS: u32 = 11;
-use crate::abi::consts::{
-    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
-};
+use crate::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE};
 use crate::plan::consts::{F_ELEM_CONTAINED_BY_RANGE, F_RANGE_CONTAINS_ELEM};
 const SCOPE_BOUND_UTC_ONLY: i32 = 0x100;
 pub use sift_pg_core::sys::root::col::abi::PgInterval;
-const ZERO_INTERVAL: PgInterval = PgInterval {
-    time: 0,
-    day: 0,
-    month: 0,
-};
+const ZERO_INTERVAL: PgInterval = PgInterval { time: 0, day: 0, month: 0 };
 #[inline]
 pub fn is_var_att(n: u64, varno: i32, attno: i16) -> Result<bool, SiftError> {
     let (t, bare) = strip_relabel(n)?;
@@ -118,11 +107,7 @@ fn periods_ext(
             }
             101 => {
                 let p = &*a.cast::<CScopePlan>();
-                let pr_id = if p.period_rel.is_null() {
-                    0
-                } else {
-                    scope_pg::relation_base(p.period_rel.cast())?.0
-                };
+                let pr_id = if p.period_rel.is_null() { 0 } else { scope_pg::relation_base(p.period_rel.cast())?.0 };
                 let psv_att = if p.period_shift_var.is_null() {
                     0
                 } else {
@@ -138,11 +123,7 @@ fn periods_ext(
                     1 => u64::from(p.spec.time_type),
                     _ => u64::from(p.period_shift_neg),
                 };
-                out[2] = if c == 0 {
-                    p.spec.nperiods as u64
-                } else {
-                    (p.period_rel) as usize as u64
-                };
+                out[2] = if c == 0 { p.spec.nperiods as u64 } else { (p.period_rel) as usize as u64 };
                 out[3] = if c == 0 {
                     u64::from(!p.leaf.is_null())
                         | ((p.ndim_rels as u16 as u64) << 8)
@@ -192,18 +173,10 @@ fn periods_ext(
                 let rte = rte_fetch(a, relid)?.cast::<PgNode>();
                 let r0 = scope_pg::range_entry(rte.cast())?;
                 let k = r0.0 & 0xF;
-                let body = if k == 3 {
-                    cost::cte_root_rs(a.cast(), rte)
-                } else {
-                    ptr::null_mut()
-                };
+                let body = if k == 3 { cost::cte_root_rs(a.cast(), rte) } else { ptr::null_mut() };
                 out[0] = (if k == 1 || k == 3 { k } else { 0 }) | (r0.0 & !0xFu64);
                 out[1] = if k == 1 { r0.1 } else { 0 };
-                out[2] = if body.is_null() {
-                    0
-                } else {
-                    client::fd_get(body.cast(), fields::FD_PLANNERINFO_PARSE)
-                };
+                out[2] = if body.is_null() { 0 } else { client::fd_get(body.cast(), fields::FD_PLANNERINFO_PARSE) };
             }
             108 => {
                 let p = &*a.cast::<CScopePlan>();
@@ -247,11 +220,7 @@ fn periods_ext(
                 let arr = pg_alloc_typed::<PgInterval>(n, false)?;
                 let sl = guard::opt_slice_mut(arr, n);
                 for i in 0..n {
-                    sl[i] = PgInterval {
-                        time: in_u64[i] as i64,
-                        day: in_i32[i * 2 + 1],
-                        month: in_i32[i * 2],
-                    };
+                    sl[i] = PgInterval { time: in_u64[i] as i64, day: in_i32[i * 2 + 1], month: in_i32[i * 2] };
                 }
                 p.spec.period_shift = arr.cast();
                 p.spec.has_period_shift = true;
@@ -272,8 +241,7 @@ fn periods_ext(
                 let r = cat::tail::parse_date(sp)?;
                 pg_free(sp)?;
                 if r.0 != 0 {
-                    out[0] = cat::make_const(u64::from(OID_DATE), 0, 4, r.1, 1, u64::MAX)? as usize
-                        as u64;
+                    out[0] = cat::make_const(u64::from(OID_DATE), 0, 4, r.1, 1, u64::MAX)? as usize as u64;
                 }
             }
             114 => {
@@ -287,11 +255,9 @@ fn periods_ext(
                     )?;
                     let target_ty = in_i32[2] as u32;
                     out[0] = if target_ty == OID_DATE {
-                        cat::make_const(u64::from(OID_DATE), 0, 4, r.1, 1, u64::MAX)? as usize
-                            as u64
+                        cat::make_const(u64::from(OID_DATE), 0, 4, r.1, 1, u64::MAX)? as usize as u64
                     } else {
-                        cat::make_const(u64::from(OID_TIMESTAMP), 0, 8, r.0, 1, u64::MAX)? as usize
-                            as u64
+                        cat::make_const(u64::from(OID_TIMESTAMP), 0, 8, r.0, 1, u64::MAX)? as usize as u64
                     };
                 }
             }
@@ -312,11 +278,7 @@ fn periods_ext(
             117 => {
                 let p = &*a.cast::<CScopePlan>();
                 let vrow = (in_i32[0] as u32 as u64) | ((in_i32[1] as u32 as u64) << 32);
-                let pr_id = if p.period_rel.is_null() {
-                    0
-                } else {
-                    scope_pg::relation_base(p.period_rel.cast())?.0
-                };
+                let pr_id = if p.period_rel.is_null() { 0 } else { scope_pg::relation_base(p.period_rel.cast())?.0 };
                 let copied = copy_obj(b)?;
                 let mr = cat::cat_ap_var_mut_cb(
                     copied,
@@ -338,28 +300,15 @@ fn periods_ext(
                     && nodes::planned_raises(p.root.cast(), subst.cast())? == 0
                 {
                     let folded = (nodes::eval_const(subst)?) as usize as u64;
-                    out[0] = if tag(folded)? == 2 {
-                        folded
-                    } else {
-                        eval_const_node(folded, folded)?
-                    };
+                    out[0] = if tag(folded)? == 2 { folded } else { eval_const_node(folded, folded)? };
                 }
             }
             118 => {
                 if let Some(tc) = tc {
-                    let mut p =
-                        init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
+                    let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
                     p.period_rel = a.cast();
-                    let pairs_ji = if p.pairs.is_null() {
-                        0
-                    } else {
-                        scope_pg::relation_shape(p.pairs.cast())?.2
-                    };
-                    let fact_ji = if p.fact.is_null() {
-                        0
-                    } else {
-                        scope_pg::relation_shape(p.fact.cast())?.2
-                    };
+                    let pairs_ji = if p.pairs.is_null() { 0 } else { scope_pg::relation_shape(p.pairs.cast())?.2 };
+                    let fact_ji = if p.fact.is_null() { 0 } else { scope_pg::relation_shape(p.fact.cast())?.2 };
                     if !p.fact.is_null()
                         && !p.pairs.is_null()
                         && pairs_ji == 0
@@ -408,30 +357,23 @@ fn periods_ext(
     }
 }
 pub fn period_col(p: *mut CScopePlan, n: *const PgNode) -> Result<i32, SiftError> {
-    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
-    });
+    let h =
+        PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib));
     run_period_col(&h, p2u(p), p2u(n))
 }
 pub fn periods_begin(p: *mut CScopePlan) -> Result<(), SiftError> {
-    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
-    });
+    let h =
+        PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib));
     run_periods_begin(&h, p2u(p))
 }
-pub fn period_rel_rows(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const PgNode,
-) -> Result<u64, SiftError> {
-    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
-    });
+pub fn period_rel_rows(root: *mut sift_abi::HostPlannerInfo, rel: *const PgNode) -> Result<u64, SiftError> {
+    let h =
+        PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib));
     run_period_rel_rows(&h, (root) as usize as u64, (rel.cast_mut()) as usize as u64)
 }
 pub fn compile_periods(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
-    });
+    let h =
+        PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib));
     run_compile_periods(&h, p2u(p))
 }
 pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
@@ -454,8 +396,8 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
     if t == 21 {
         let ar = nodes::aggref_args_fields(crate::pg::node_ptr(n))?;
         let a_args = nodes::varnos(ptr::null_mut(), ar.0)?;
-        let bad = bms_overlap(rels, a_args)?
-            || (ar.1 != 0 && bms_overlap(rels, nodes::varnos(ptr::null_mut(), ar.1)?)?);
+        let bad =
+            bms_overlap(rels, a_args)? || (ar.1 != 0 && bms_overlap(rels, nodes::varnos(ptr::null_mut(), ar.1)?)?);
         if bad {
             return Ok(true);
         }
@@ -550,9 +492,7 @@ pub fn try_key_rels(
                 let fact = rel_at(root.cast(), c)?;
                 if b == 0 {
                     res[0] = u64::from(
-                        !fact.is_null()
-                            && fact_ok(root, fact.cast())?
-                            && scope_pg::relation_shape(fact)?.2 == 0,
+                        !fact.is_null() && fact_ok(root, fact.cast())? && scope_pg::relation_shape(fact)?.2 == 0,
                     );
                 } else if b == 1 {
                     let mut p: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -591,11 +531,9 @@ pub fn try_key_rels(
                         let pt = cat::empty_target()?;
                         let mv = cat::make_var(rv0[0], rv1[0], rv1[1], rv1[2], rv0[1])?;
                         let _ = cat::add_column(pt, mv)?;
-                        for item in unsafe {
-                            sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(
-                                p.key_rel_group_exprs.cast(),
-                            )
-                        } {
+                        for item in
+                            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(p.key_rel_group_exprs.cast()) }
+                        {
                             let ge = crate::pg::node_ptr(copy_obj(item as usize as u64)?);
                             let _ = cat::add_column(pt, ge)?;
                         }
@@ -620,12 +558,7 @@ pub fn try_key_rels(
                                 },
                             );
                             if ok {
-                                add_path_parts(
-                                    list_make1(crate::pg::p2u((&raw const p)))?,
-                                    input_rel,
-                                    out_rel,
-                                    extra,
-                                )?;
+                                add_path_parts(list_make1(crate::pg::p2u((&raw const p)))?, input_rel, out_rel, extra)?;
                                 res[0] = 1;
                             }
                         }

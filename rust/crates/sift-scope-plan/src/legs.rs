@@ -45,12 +45,7 @@ pub(crate) struct ScopeLeg {
 }
 
 impl ScopeLeg {
-    pub(crate) const fn one_hop(
-        rel_oid: u32,
-        member_att: i16,
-        key_att: i16,
-        btree_oid: u32,
-    ) -> Self {
+    pub(crate) const fn one_hop(rel_oid: u32, member_att: i16, key_att: i16, btree_oid: u32) -> Self {
         Self {
             rel_oid,
             member_att,
@@ -93,12 +88,7 @@ impl ScopeLeg {
 pub(crate) fn canonicalize_legs(layout: &ScopeLayout) -> Vec<ScopeLeg> {
     let mut legs = Vec::with_capacity(2);
     if layout.pairs_rel_oid != 0 {
-        legs.push(ScopeLeg::one_hop(
-            layout.pairs_rel_oid,
-            layout.pairs_member_att,
-            layout.pairs_key_att,
-            0,
-        ));
+        legs.push(ScopeLeg::one_hop(layout.pairs_rel_oid, layout.pairs_member_att, layout.pairs_key_att, 0));
     }
     if let Some(via_oid) = layout.via_rel_oid {
         legs.push(ScopeLeg::two_hop(
@@ -169,8 +159,7 @@ pub(crate) fn scope_member_instr(c: &ScopeCounts) -> f64 {
 
 #[inline]
 pub(crate) fn scope_members_leaf(c: &ScopeCounts) -> f64 {
-    SIFT_SCOPE_LEAF_PAIR_INSTR * (c.pairs as f64)
-        + SIFT_SCOPE_SCAN_PAIR_INSTR * (c.scan_pairs as f64)
+    SIFT_SCOPE_LEAF_PAIR_INSTR * (c.pairs as f64) + SIFT_SCOPE_SCAN_PAIR_INSTR * (c.scan_pairs as f64)
 }
 
 #[inline]
@@ -232,27 +221,15 @@ pub(crate) fn scope_units_cost(
 pub(crate) fn scope_entry_cost(c: &ScopeCounts) -> f64 {
     SIFT_SCOPE_ENTRY_INSTR
         + c.entry_instr
-        + if c.once {
-            SIFT_SCOPE_DEDUPE_INSTR * f64::from(c.drops)
-        } else {
-            0.0
-        }
-        + if c.changed > 0 {
-            SIFT_SCOPE_EXCEPT_INSTR
-        } else {
-            0.0
-        }
+        + if c.once { SIFT_SCOPE_DEDUPE_INSTR * f64::from(c.drops) } else { 0.0 }
+        + if c.changed > 0 { SIFT_SCOPE_EXCEPT_INSTR } else { 0.0 }
 }
 
 #[inline]
 pub fn scope_rows_price(c: &ScopeCounts) -> f64 {
     let rows = 1.0 - c.preagg;
     let skip = if c.changed > 0 { 0.0 } else { c.skip };
-    let except = if c.changed > 0 {
-        SIFT_SCOPE_EXCEPT_INSTR
-    } else {
-        0.0
-    };
+    let except = if c.changed > 0 { SIFT_SCOPE_EXCEPT_INSTR } else { 0.0 };
     let entry = scope_entry_cost(c) - except;
     scope_units_cost(
         c,
@@ -268,8 +245,7 @@ pub fn scope_topn_price(c: &ScopeCounts) -> f64 {
     SIFT_SCOPE_TOPN_SETUP_INSTR
         + SIFT_SCOPE_TOPN_UNIT_INSTR * (c.units as f64)
         + (SIFT_SCOPE_UNIT_INSTR
-            + (SIFT_SCOPE_ENTRY_INSTR + c.entry_instr) * (c.entries as f64)
-                / (c.units.max(1) as f64))
+            + (SIFT_SCOPE_ENTRY_INSTR + c.entry_instr) * (c.entries as f64) / (c.units.max(1) as f64))
             * (c.walk_units as f64)
         + scope_list_price(c)
         + scope_changed_price(c)
@@ -277,11 +253,7 @@ pub fn scope_topn_price(c: &ScopeCounts) -> f64 {
 
 #[inline]
 pub fn scope_units_price(c: &ScopeCounts) -> f64 {
-    if c.topn {
-        scope_topn_price(c)
-    } else {
-        scope_rows_price(c)
-    }
+    if c.topn { scope_topn_price(c) } else { scope_rows_price(c) }
 }
 
 #[inline]

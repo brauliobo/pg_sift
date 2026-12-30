@@ -14,23 +14,16 @@ use sift_pg_f2_storage::storage::leaf;
 pub(crate) unsafe fn open_relation(oid: u32, f0: bool, f1: bool) -> Result<*mut u8, SiftError> {
     unsafe {
         match (f0, f1) {
-            (true, true) => {
-                call_host_init(leaf::primitives::TryOpenRelation::new(oid, 1), |r, e| {
-                    r.call(e)
-                })
-                .map(|r| r.relation.cast())
+            (true, true) => call_host_init(leaf::primitives::TryOpenRelation::new(oid, 1), |r, e| r.call(e))
+                .map(|r| r.relation.cast()),
+            (false, true) => {
+                call_host_init(leaf::primitives::TryOpenIndex::new(oid, 1), |r, e| r.call(e)).map(|r| r.index.cast())
             }
-            (false, true) => call_host_init(leaf::primitives::TryOpenIndex::new(oid, 1), |r, e| {
-                r.call(e)
-            })
-            .map(|r| r.index.cast()),
             (true, false) => {
-                call_host_init(leaf::primitives::TableOpen::new(oid, 1), |r, e| r.call(e))
-                    .map(|r| r.arg0.cast())
+                call_host_init(leaf::primitives::TableOpen::new(oid, 1), |r, e| r.call(e)).map(|r| r.arg0.cast())
             }
             (false, false) => {
-                call_host_init(leaf::primitives::IndexOpen::new(oid, 1), |r, e| r.call(e))
-                    .map(|r| r.arg0.cast())
+                call_host_init(leaf::primitives::IndexOpen::new(oid, 1), |r, e| r.call(e)).map(|r| r.arg0.cast())
             }
         }
     }
@@ -41,11 +34,7 @@ pub(crate) unsafe fn close_relation(f0: bool, f1: bool, rel: *mut HostRel) {
         if !rel.is_null() {
             let lock = i32::from(f1);
             if f0 {
-                leaf::primitives::RelationClose {
-                    arg0: rel.cast(),
-                    index0: lock,
-                }
-                .query();
+                leaf::primitives::RelationClose { arg0: rel.cast(), index0: lock }.query();
             } else {
                 leaf::primitives::IndexClose::new(lock, rel.cast()).query();
             }
@@ -66,10 +55,7 @@ pub(crate) unsafe fn relation_store_shape(
     p1: *mut *mut u8,
     p2: *mut *mut u8,
 ) -> Result<(), SiftError> {
-    let a = call_host_init(
-        leaf::primitives::F2StoreOpen::new(rel.cast(), f0),
-        |r, e| unsafe { r.call(e) },
-    )?;
+    let a = call_host_init(leaf::primitives::F2StoreOpen::new(rel.cast(), f0), |r, e| unsafe { r.call(e) })?;
     let sc = unsafe { &*a.arg1.cast::<crate::shared::SiftColSchema>() };
     unsafe {
         *p0 = sc.cols.cast();
@@ -87,31 +73,18 @@ pub(crate) unsafe fn relation_store_shape(
 }
 #[inline]
 pub(crate) unsafe fn encode_scope_key(oid: u32, km: *mut u8, d: Datum) -> Result<i64, SiftError> {
-    call_host_init(
-        leaf::custom_scan::ScopeKeyCode::new(oid, km.cast(), d as u64),
-        |r, e| unsafe { r.call(e) },
-    )
-    .map(|r| r.number0)
+    call_host_init(leaf::custom_scan::ScopeKeyCode::new(oid, km.cast(), d as u64), |r, e| unsafe { r.call(e) })
+        .map(|r| r.number0)
 }
 #[inline]
 pub(crate) unsafe fn decode_scope_key(oid: u32, km: *mut u8, k: i64) -> Result<Datum, SiftError> {
-    call_host_init(
-        leaf::custom_scan::ScopeKeyDatum::new(oid, km.cast(), k),
-        |r, e| unsafe { r.call(e) },
-    )
-    .map(|r| r.value0 as usize)
+    call_host_init(leaf::custom_scan::ScopeKeyDatum::new(oid, km.cast(), k), |r, e| unsafe { r.call(e) })
+        .map(|r| r.value0 as usize)
 }
 #[inline]
-pub(crate) unsafe fn plan_keymap(
-    oid: u32,
-    rel: *mut HostRel,
-    ord: i32,
-) -> Result<*mut u8, SiftError> {
-    call_host_init(
-        leaf::custom_scan::F2ScopePlanKeymap::new(oid, ord, rel.cast()),
-        |r, e| unsafe { r.call(e) },
-    )
-    .map(|r| r.arg0.cast())
+pub(crate) unsafe fn plan_keymap(oid: u32, rel: *mut HostRel, ord: i32) -> Result<*mut u8, SiftError> {
+    call_host_init(leaf::custom_scan::F2ScopePlanKeymap::new(oid, ord, rel.cast()), |r, e| unsafe { r.call(e) })
+        .map(|r| r.arg0.cast())
 }
 #[inline]
 pub(crate) unsafe fn release_relation(rel: *mut HostRel) -> Result<(), SiftError> {
@@ -141,64 +114,38 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     de: *mut u8,
     dd: *mut CSiftScopeDerivedDim,
 ) -> Result<bool, SiftError> {
-    let mut iv = F2sVarFind {
-        ninputs: 0,
-        max_dim: 0,
-        inputs: [CSiftScopeDerivedInput::default(); 32],
-        bad: false,
-    };
-    call_host_init(
-        leaf::custom_scan::F2SFindVarWalk::new(de.cast(), (&raw mut iv).cast()),
-        |r, e| unsafe { r.call(e) },
-    )?;
+    let mut iv = F2sVarFind { ninputs: 0, max_dim: 0, inputs: [CSiftScopeDerivedInput::default(); 32], bad: false };
+    call_host_init(leaf::custom_scan::F2SFindVarWalk::new(de.cast(), (&raw mut iv).cast()), |r, e| unsafe {
+        r.call(e)
+    })?;
     if iv.bad || iv.ninputs <= 0 {
         return Ok(false);
     }
-    let td = call_host_init(
-        leaf::custom_scan::CreateTemplateTupleDesc::new(iv.max_dim + 1),
-        |r, e| unsafe { r.call(e) },
-    )?;
+    let td =
+        call_host_init(leaf::custom_scan::CreateTemplateTupleDesc::new(iv.max_dim + 1), |r, e| unsafe { r.call(e) })?;
     let desc = td.arg0;
     for a_idx in 0..=iv.max_dim {
-        let _ = unsafe {
-            leaf::custom_scan::TupleDescInitEntry::new(INT4OID, a_idx + 1, -1, desc).query()
-        };
+        let _ = unsafe { leaf::custom_scan::TupleDescInitEntry::new(INT4OID, a_idx + 1, -1, desc).query() };
     }
     for i in 0..iv.ninputs as usize {
         let inp = iv.inputs[i];
         let att = inp.dim + 1;
-        let _ = unsafe {
-            leaf::custom_scan::TupleDescInitEntry::new(inp.in_type, att, inp.in_typmod, desc)
-                .query()
-        };
+        let _ = unsafe { leaf::custom_scan::TupleDescInitEntry::new(inp.in_type, att, inp.in_typmod, desc).query() };
         if inp.in_collid != 0 {
-            let _ = unsafe {
-                leaf::custom_scan::TupleDescInitEntryCollation::new(inp.in_collid, att, desc)
-                    .query()
-            };
+            let _ = unsafe { leaf::custom_scan::TupleDescInitEntryCollation::new(inp.in_collid, att, desc).query() };
         }
     }
     let _ = unsafe { leaf::custom_scan::TupdescFinalize::new(desc).query() };
-    let sl = call_host_init(
-        leaf::custom_scan::MakeSingleTupleTableSlot::new(desc),
-        |r, e| unsafe { r.call(e) },
-    )?;
+    let sl = call_host_init(leaf::custom_scan::MakeSingleTupleTableSlot::new(desc), |r, e| unsafe { r.call(e) })?;
     let m = unsafe { leaf::custom_scan::Spec::new(css.cast()).query() };
     let ps = m.arg6;
     let estate = unsafe { *ps.cast::<*mut u8>().add(2) };
     let ec = call_host_init(
-        leaf::custom_scan::CreateStandaloneExprContext {
-            arg0: estate.cast(),
-            ..Default::default()
-        },
+        leaf::custom_scan::CreateStandaloneExprContext { arg0: estate.cast(), ..Default::default() },
         |r, e| unsafe { r.call(e) },
     )?;
-    let _ =
-        unsafe { leaf::custom_scan::EcxtScantuple::new(ec.arg0.cast(), sl.arg0.cast()).query() };
-    let ie = call_host_init(
-        leaf::custom_scan::ExecInitExpr::new(de.cast(), ps),
-        |r, e| unsafe { r.call(e) },
-    )?;
+    let _ = unsafe { leaf::custom_scan::EcxtScantuple::new(ec.arg0.cast(), sl.arg0.cast()).query() };
+    let ie = call_host_init(leaf::custom_scan::ExecInitExpr::new(de.cast(), ps), |r, e| unsafe { r.call(e) })?;
     let in_bytes = (iv.ninputs as usize) * size_of::<CSiftScopeDerivedInput>();
     let in_buf = call_host_init(ptr::null_mut(), |out, err| {
         let p = unsafe { pg_mcxt_alloc(ptr::null_mut(), in_bytes, 0, false, err) };
@@ -235,18 +182,10 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
         let use_snap = if !snap.is_null() {
             snap
         } else {
-            call_host_init(leaf::custom_scan::F2SFreshSnapshot::new(true), |r, e| {
-                r.call(e)
-            })?
-            .arg0
-            .cast()
+            call_host_init(leaf::custom_scan::F2SFreshSnapshot::new(true), |r, e| r.call(e))?.arg0.cast()
         };
         let res = (|| -> Result<Option<(*mut i64, i32)>, SiftError> {
-            let sspec = call_host_init(
-                leaf::custom_scan::ScopeSpecs::new(ord, owner.cast()),
-                |r, e| r.call(e),
-            )?
-            .arg0;
+            let sspec = call_host_init(leaf::custom_scan::ScopeSpecs::new(ord, owner.cast()), |r, e| r.call(e))?.arg0;
             if use_snap.is_null() || sspec.is_null() {
                 return Ok(None);
             }
@@ -254,11 +193,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                 base
             } else {
                 let rm = leaf::primitives::RelationGetDescr::new(base.cast()).query();
-                call_host_init(leaf::primitives::TableOpen::new(rm.oid2, 1), |r, e| {
-                    r.call(e)
-                })?
-                .arg0
-                .cast()
+                call_host_init(leaf::primitives::TableOpen::new(rm.oid2, 1), |r, e| r.call(e))?.arg0.cast()
             };
             if heap.is_null() {
                 return Ok(None);
@@ -317,8 +252,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     share as u64,
                 )
                 .query();
-                r.limit = (share / (size_of::<i64>() + size_of::<u32>()))
-                    .min((i32::MAX - 1) as usize) as u32;
+                r.limit = (share / (size_of::<i64>() + size_of::<u32>())).min((i32::MAX - 1) as usize) as u32;
                 let inner = (|| -> Result<Option<(*mut i64, i32)>, SiftError> {
                     let scx: *mut HostMemCtx = call_host_init(
                         leaf::primitives::MemAllocsetExactCreate::new(
@@ -330,10 +264,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     .arg0
                     .cast();
                     let sb = call_host_init(
-                        leaf::custom_scan::SpoolBudget {
-                            value0: (share / 16) as u64,
-                            ..Default::default()
-                        },
+                        leaf::custom_scan::SpoolBudget { value0: (share / 16) as u64, ..Default::default() },
                         |req, e| req.call(e),
                     );
                     let sb = match sb {
@@ -386,12 +317,9 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                         .cast::<i64>();
                         if !buf.is_null() {
                             out_ptr = buf;
-                            let _ = leaf::custom_scan::SpoolBudget {
-                                index1: 2,
-                                arg0: r.rows.cast(),
-                                ..Default::default()
-                            }
-                            .query();
+                            let _ =
+                                leaf::custom_scan::SpoolBudget { index1: 2, arg0: r.rows.cast(), ..Default::default() }
+                                    .query();
                             for i in 0..r.total as usize {
                                 let mut row = CSiftF2MemberRow::default();
                                 let _ = leaf::custom_scan::SpoolBudget::new(
@@ -408,12 +336,8 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     Ok(Some((out_ptr, nout)))
                 })();
                 if !r.rows.is_null() {
-                    let _cl = leaf::custom_scan::SpoolBudget {
-                        index1: 4,
-                        arg0: r.rows.cast(),
-                        ..Default::default()
-                    }
-                    .query();
+                    let _cl =
+                        leaf::custom_scan::SpoolBudget { index1: 4, arg0: r.rows.cast(), ..Default::default() }.query();
                 }
                 let memory = (&raw mut r.mem).cast();
                 leaf::primitives::MemUsed::new(memory).query();
@@ -428,11 +352,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
             body_res
         })();
         if snap.is_null() && !use_snap.is_null() {
-            let _ur = leaf::custom_scan::F2SFreshSnapshot {
-                arg0: use_snap.cast(),
-                ..Default::default()
-            }
-            .query();
+            let _ur = leaf::custom_scan::F2SFreshSnapshot { arg0: use_snap.cast(), ..Default::default() }.query();
         }
         res
     }

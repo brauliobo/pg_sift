@@ -76,12 +76,7 @@ pub fn lookup_keys_guess(
 
 /// Combined lookup multiplier across multiple star dimensions, taking max per
 /// shared fact attribute and capping by `fact_rows / input_rows` (`sift_agg_lookups_guess`).
-pub fn lookups_guess(
-    fact_atts: &[i16],
-    per_dim_guess: &[f64],
-    fact_rows: f64,
-    input_rows: f64,
-) -> f64 {
+pub fn lookups_guess(fact_atts: &[i16], per_dim_guess: &[f64], fact_rows: f64, input_rows: f64) -> f64 {
     let mut factor = 1.0;
     for (d, &att) in fact_atts.iter().enumerate() {
         let mut most = per_dim_guess.get(d).copied().unwrap_or(1.0);

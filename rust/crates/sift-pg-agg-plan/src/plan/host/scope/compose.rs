@@ -20,29 +20,20 @@ use sift_pg_agg_abi::externs::{FunctionCall1Coll, FunctionCall2Coll};
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {}
 use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
-pub fn scope_catalog(
-    a: &mut crate::plan::host::operations::ApScopeCatalog,
-) -> Result<bool, SiftError> {
+pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> Result<bool, SiftError> {
     let sub = a.action;
     let v0 = a.lookup;
     let v1 = a.flags;
     let [p0, p1] = [a.object, a.descriptor.cast()];
     let in_u = |i: usize| -> *mut sift_abi::PgNode {
-        if a.context.is_null() {
-            ptr::null_mut()
-        } else {
-            unsafe { *a.context.cast::<*mut sift_abi::PgNode>().add(i) }
-        }
+        if a.context.is_null() { ptr::null_mut() } else { unsafe { *a.context.cast::<*mut sift_abi::PgNode>().add(i) } }
     };
     if sub == 3 && (a.kind == 7 || a.kind == 8) {
         a.action = if a.kind == 7 {
             unsafe {
                 pg_try_call(|| {
-                    (FunctionCall1Coll(
-                        (in_u(0)).cast(),
-                        ((in_u(1)) as usize as u64) as u32,
-                        (in_u(2)) as usize as u64,
-                    )) as u64
+                    (FunctionCall1Coll((in_u(0)).cast(), ((in_u(1)) as usize as u64) as u32, (in_u(2)) as usize as u64))
+                        as u64
                 })
             }?
         } else {
@@ -60,9 +51,7 @@ pub fn scope_catalog(
         return Ok(true);
     }
     if sub == 4 {
-        let in_u = |i: usize| -> u64 {
-            unsafe { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) }
-        };
+        let in_u = |i: usize| -> u64 { unsafe { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) } };
         let ops = fd_ptr(a.object.cast_const().cast(), FD_SCOPEPLAN_OPS);
         let jb = fd_ptr(ops, FD_SIFTSTOREOPS_JSONB);
         if jb.is_null() || fd_get(jb, FD_SIFTJSONBOPS_EXACT_VALUES) == 0 {
@@ -91,25 +80,14 @@ pub fn scope_catalog(
                 sift_agg_scope_expr_hashable_det as *mut sift_abi::PgNode,
                 p0.cast(),
             )?,
-            37 => u64::from(crate::ile::safety::rel_security_ok_impl(
-                p0.cast(),
-                p1.cast(),
-            )?),
-            40 => u64::from(crate::ile::safety_pred::planned_dim_may_raise_impl(
-                p0.cast(),
-                p1.cast(),
-            )?),
-            41 => u64::from(crate::ile::safety_pred::planned_query_may_raise_impl(
-                p0.cast(),
-            )?),
+            37 => u64::from(crate::ile::safety::rel_security_ok_impl(p0.cast(), p1.cast())?),
+            40 => u64::from(crate::ile::safety_pred::planned_dim_may_raise_impl(p0.cast(), p1.cast())?),
+            41 => u64::from(crate::ile::safety_pred::planned_query_may_raise_impl(p0.cast())?),
             45 => u64::from(crate::ile::safety::rinfos_may_raise_impl(p0.cast())?),
             46 => unsafe { pg_try_call(|| u64::from(lut_subplan_ok(p0.cast(), p1.cast()))) }?,
             _ => {
-                (unsafe {
-                    pg_try_call(|| {
-                        (sift_agg_strip_zero_interval(p0.cast())).cast::<sift_abi::PgNode>()
-                    })
-                }?) as usize as u64
+                (unsafe { pg_try_call(|| (sift_agg_strip_zero_interval(p0.cast())).cast::<sift_abi::PgNode>()) }?)
+                    as usize as u64
             }
         };
         return Ok(true);
@@ -138,22 +116,13 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                     ))
                 })
             }? != 0;
-        fd_set(
-            a.relation.cast(),
-            FD_SIFTAGGSPLITQUALS_HAS_MACHINE,
-            u64::from(!a.input.is_null()),
-        );
+        fd_set(a.relation.cast(), FD_SIFTAGGSPLITQUALS_HAS_MACHINE, u64::from(!a.input.is_null()));
         a.action = u64::from(ok);
         return Ok(true);
     }
     if a.action == 4 && a.kind >= 0 && !a.plan.is_null() {
-        let opf = arr_rw(
-            field_pointer(a.plan.cast_const().cast(), FD_RELATIONDATA_RD_OPFAMILY),
-            4,
-            a.kind as u64,
-            false,
-            0,
-        );
+        let opf =
+            arr_rw(field_pointer(a.plan.cast_const().cast(), FD_RELATIONDATA_RD_OPFAMILY), 4, a.kind as u64, false, 0);
         let s = pg::operator_strategy(a.value, opf)?;
         let relation_attr = inspect::relation_attr(a.plan.cast_const().cast(), a.kind + 1);
         let bt = pg::type_base(relation_attr.ty as u32)?;
@@ -166,12 +135,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
     let (sub, k) = (a.action, a.hook);
     if sub == 0 && k == 1 {
         let fc = a.query;
-        let mut ra = crate::plan::host::operations::ApPlanHooks {
-            action: 0,
-            hook: 1,
-            query: fc,
-            ..Default::default()
-        };
+        let mut ra = crate::plan::host::operations::ApPlanHooks { action: 0, hook: 1, query: fc, ..Default::default() };
         operations::pg_plan_hooks(&mut ra)?;
         let (raw, sql) = (ra.query, ra.sql);
         let stmt = field_pointer(raw, FD_RAWSTMT_STMT);
@@ -200,14 +164,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             })
         }?;
         let g0 = snapshot::planner_settings();
-        *a = crate::plan::host::operations::ApPlanHooks::default().ptrs((
-            raw,
-            sql,
-            stmt,
-            sr,
-            sd,
-            g0.current_context,
-        ));
+        *a = crate::plan::host::operations::ApPlanHooks::default().ptrs((raw, sql, stmt, sr, sd, g0.current_context));
         return Ok(true);
     }
     if sub == 3 && k == 5 {
@@ -222,11 +179,8 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 })
             }?;
             loop {
-                let rd = unsafe {
-                    pg_try_call(|| {
-                        (hash_seq_search(sq.as_mut_ptr().cast())).cast::<sift_abi::PgNode>()
-                    })
-                }?;
+                let rd =
+                    unsafe { pg_try_call(|| (hash_seq_search(sq.as_mut_ptr().cast())).cast::<sift_abi::PgNode>()) }?;
                 if rd.is_null() {
                     break;
                 }
@@ -251,16 +205,8 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     hash_destroy(names.cast());
                 })
             }?;
-            fd_set_ptr(
-                m.cast(),
-                FD_SCANMEMO_CTES,
-                ptr::null_mut::<sift_abi::PgNode>(),
-            );
-            fd_set_ptr(
-                m.cast(),
-                FD_SCANMEMO_NAMES,
-                ptr::null_mut::<sift_abi::PgNode>(),
-            );
+            fd_set_ptr(m.cast(), FD_SCANMEMO_CTES, ptr::null_mut::<sift_abi::PgNode>());
+            fd_set_ptr(m.cast(), FD_SCANMEMO_NAMES, ptr::null_mut::<sift_abi::PgNode>());
         }
         return Ok(true);
     }
@@ -291,11 +237,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 && (sc.is_null() || cols_api::read_of_rs(p, a.statement.cast(), false, sc)?);
             if ok {
                 let h1 = invoke::bool_ptr_ptr(has_var, p, a.sql.cast())?;
-                let h2 = if !a.statement.is_null() {
-                    invoke::bool_ptr_ptr(has_var, p, a.statement.cast())?
-                } else {
-                    0
-                };
+                let h2 = if !a.statement.is_null() { invoke::bool_ptr_ptr(has_var, p, a.statement.cast())? } else { 0 };
                 *a = crate::plan::host::operations::ApPlanHooks::default()
                     .ptrs((fd_addr_p(p, FD_AGGPLAN_SPEC), bc, sc))
                     .with_u(&[1, h1 | (h2 << 1)]);

@@ -100,40 +100,21 @@ pub fn option_kind(name: &str) -> Option<usize> {
     F2_OPTION_NAMES
         .iter()
         .position(|n| n.to_bytes() == name.as_bytes())
-        .or_else(|| {
-            F2_HIDDEN_OPTION_NAMES
-                .iter()
-                .position(|&n| n == name)
-                .map(|i| 100 + i)
-        })
+        .or_else(|| F2_HIDDEN_OPTION_NAMES.iter().position(|&n| n == name).map(|i| 100 + i))
 }
 
 /// Returns the default value and optional backing cluster GUC name for `name`.
-pub fn option_default(
-    name: &str,
-    cluster_dead_rewrite_pct: i32,
-    cluster_async_maintenance: bool,
-) -> OptionDefault {
+pub fn option_default(name: &str, cluster_dead_rewrite_pct: i32, cluster_async_maintenance: bool) -> OptionDefault {
     match name {
-        "compact_l0_threshold" | "dead_scale_factor" => OptionDefault {
-            value: "-1".to_owned(),
-            cluster_setting: None,
-        },
+        "compact_l0_threshold" | "dead_scale_factor" => OptionDefault { value: "-1".to_owned(), cluster_setting: None },
         "dead_rewrite_pct" => OptionDefault {
             value: cluster_dead_rewrite_pct.to_string(),
             cluster_setting: Some("sift.dead_rewrite_pct"),
         },
         "auto_defrag" => OptionDefault {
-            value: if cluster_async_maintenance {
-                "on".to_owned()
-            } else {
-                "off".to_owned()
-            },
+            value: if cluster_async_maintenance { "on".to_owned() } else { "off".to_owned() },
             cluster_setting: Some("sift.async_maintenance"),
         },
-        _ => OptionDefault {
-            value: String::new(),
-            cluster_setting: None,
-        },
+        _ => OptionDefault { value: String::new(), cluster_setting: None },
     }
 }

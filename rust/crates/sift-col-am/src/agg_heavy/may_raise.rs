@@ -5,10 +5,7 @@ use crate::expr_plan::{PARAM_EXEC, TAG_SUBPLAN};
 use crate::pg::{TAG_CASEEXPR, TAG_CONST, TAG_OPEXPR, TAG_SUBLINK};
 use sift_host::SiftError;
 
-use super::tree::{
-    CteRef, OuterRefs, QueryWalk, TAG_AGGREF, TAG_PARAM, TAG_QUERY, TAG_RTE, TAG_VAR, TreeHost,
-    any_of,
-};
+use super::tree::{CteRef, OuterRefs, QueryWalk, TAG_AGGREF, TAG_PARAM, TAG_QUERY, TAG_RTE, TAG_VAR, TreeHost, any_of};
 
 const TAG_WINDOW_FUNC: u64 = 13;
 const TAG_ROW_COMPARE: u64 = 26;
@@ -149,12 +146,7 @@ pub trait RaiseHost: TreeHost {
         walk: &RaiseWalk,
     ) -> Result<Option<bool>, SiftError>;
     fn builds_variadic_json(&self, fid: u32) -> Result<bool, SiftError>;
-    fn builtin_raises(
-        &self,
-        call: &Call,
-        scope: CallScope<'_>,
-        walk: &RaiseWalk,
-    ) -> Result<bool, SiftError>;
+    fn builtin_raises(&self, call: &Call, scope: CallScope<'_>, walk: &RaiseWalk) -> Result<bool, SiftError>;
 
     fn volatility(&self, fid: u32) -> Result<Volatility, SiftError>;
     fn polymorphic(&self, typid: u32) -> Result<bool, SiftError>;
@@ -204,11 +196,7 @@ impl RaiseWalk {
             glob,
             planned: root,
             base_queries: 1,
-            flags: WalkFlags {
-                unrun: true,
-                top_quals: true,
-                ..WalkFlags::default()
-            },
+            flags: WalkFlags { unrun: true, top_quals: true, ..WalkFlags::default() },
             ..RaiseWalk::default()
         }
     }
@@ -244,8 +232,7 @@ impl RaiseWalk {
             TAG_SUBPLAN => return self.subplan_raises(host, node),
             TAG_PARAM => {
                 host.param_kind(node)? == PARAM_EXEC
-                    && (self.root != 0
-                        || (self.inits != 0 && host.exec_param_raises(self.inits, node)?))
+                    && (self.root != 0 || (self.inits != 0 && host.exec_param_raises(self.inits, node)?))
             }
             TAG_AGGREF => host.aggregate_raises(node)?,
             TAG_WINDOW_FUNC => host.window_func_raises(node)?,
@@ -288,29 +275,13 @@ impl RaiseWalk {
         if call.fid == 0 {
             return Ok(true);
         }
-        self.call_raises(
-            host,
-            &Call {
-                collation: 0,
-                inlinable: false,
-                unfolded: true,
-                ..call
-            },
-        )
+        self.call_raises(host, &Call { collation: 0, inlinable: false, unfolded: true, ..call })
     }
 
     fn call_raises(&mut self, host: &impl RaiseHost, call: &Call) -> Result<bool, SiftError> {
         let level = self.queries.len();
-        let quals = if self.active.is_empty() && level == self.base_queries {
-            self.quals
-        } else {
-            0
-        };
-        let queries: &[u64] = if self.flags.virtual_top && level == 1 {
-            &[]
-        } else {
-            &self.queries
-        };
+        let quals = if self.active.is_empty() && level == self.base_queries { self.quals } else { 0 };
+        let queries: &[u64] = if self.flags.virtual_top && level == 1 { &[] } else { &self.queries };
         let scope = CallScope { quals, queries };
         if call.fid >= FIRST_NORMAL_OID {
             if self.folds_to_const(host, call)? || host.quiet_text_search(call, queries)? {
@@ -328,11 +299,7 @@ impl RaiseWalk {
     }
 
     fn folds_to_const(&self, host: &impl RaiseHost, call: &Call) -> Result<bool, SiftError> {
-        if call.unfolded
-            || self.in_body != 0
-            || self.flags.unplanned
-            || !host.foldable(call.fid, call.result)?
-        {
+        if call.unfolded || self.in_body != 0 || self.flags.unplanned || !host.foldable(call.fid, call.result)? {
             return Ok(false);
         }
         if call.args == 0 {
@@ -365,11 +332,7 @@ impl RaiseWalk {
         raises
     }
 
-    pub fn inlined_body_raises(
-        &mut self,
-        host: &impl RaiseHost,
-        call: &Call,
-    ) -> Result<bool, SiftError> {
+    pub fn inlined_body_raises(&mut self, host: &impl RaiseHost, call: &Call) -> Result<bool, SiftError> {
         let (body, kept) = host.inline_call(call)?;
         let Some(call_expr) = kept else {
             return self.raises(host, body);
@@ -393,8 +356,7 @@ impl RaiseWalk {
             return Ok(true);
         }
         self.queries.push(query);
-        let top =
-            self.flags.top_quals && self.planned != 0 && query == host.root_parse(self.planned)?;
+        let top = self.flags.top_quals && self.planned != 0 && query == host.root_parse(self.planned)?;
         let raises = if top {
             self.top_query_raises(host, query)
         } else {
@@ -416,11 +378,7 @@ impl RaiseWalk {
         for cte in host.cte_queries(query)? {
             raises = raises || self.raises(host, cte)?;
         }
-        self.quals = if !raises && parts.jointree != 0 {
-            host.inner_quals(parts.jointree)?
-        } else {
-            0
-        };
+        self.quals = if !raises && parts.jointree != 0 { host.inner_quals(parts.jointree)? } else { 0 };
         raises = raises || {
             let outputs = host.output_children(query)?;
             self.any_raises(host, outputs)?
@@ -436,11 +394,7 @@ impl RaiseWalk {
         })
     }
 
-    fn planned_rtable_raises(
-        &mut self,
-        host: &impl RaiseHost,
-        root: u64,
-    ) -> Result<bool, SiftError> {
+    fn planned_rtable_raises(&mut self, host: &impl RaiseHost, root: u64) -> Result<bool, SiftError> {
         let Some(rtes) = host.planned_rtes(root)? else {
             let children = host.rtable_children(host.root_parse(root)?)?;
             return self.any_raises(host, children);
@@ -450,30 +404,19 @@ impl RaiseWalk {
             raises |= match rte {
                 PlannedRte::Skipped => false,
                 PlannedRte::Scan(rte) => self.planned_rte_raises(host, rte)?,
-                PlannedRte::Planned {
-                    security_quals,
-                    subroot,
-                } => {
+                PlannedRte::Planned { security_quals, subroot } => {
                     if self.raises(host, security_quals)? {
                         return Ok(true);
                     }
                     self.subroot_raises(host, subroot)?
                 }
-                PlannedRte::Appended {
-                    security_quals,
-                    rti,
-                } => {
-                    if self.raises(host, security_quals)?
-                        || self.appended_raises(host, root, rti)?
-                    {
+                PlannedRte::Appended { security_quals, rti } => {
+                    if self.raises(host, security_quals)? || self.appended_raises(host, root, rti)? {
                         return Ok(true);
                     }
                     false
                 }
-                PlannedRte::Unplanned {
-                    security_quals,
-                    subquery,
-                } => {
+                PlannedRte::Unplanned { security_quals, subquery } => {
                     if self.raises(host, security_quals)? {
                         return Ok(true);
                     }
@@ -493,12 +436,7 @@ impl RaiseWalk {
         Ok(raises)
     }
 
-    fn appended_raises(
-        &mut self,
-        host: &impl RaiseHost,
-        root: u64,
-        rti: u32,
-    ) -> Result<bool, SiftError> {
+    fn appended_raises(&mut self, host: &impl RaiseHost, root: u64, rti: u32) -> Result<bool, SiftError> {
         for child in host.append_children(root, rti)? {
             let raises = match child {
                 AppendChild::Planned(subroot) => self.subroot_raises(host, subroot)?,
@@ -517,12 +455,7 @@ impl RaiseWalk {
         RaiseWalk::planned_query(subroot, glob).raises(host, parse)
     }
 
-    fn cte_raises(
-        &mut self,
-        host: &impl RaiseHost,
-        rte: u64,
-        cte: CteRef,
-    ) -> Result<bool, SiftError> {
+    fn cte_raises(&mut self, host: &impl RaiseHost, rte: u64, cte: CteRef) -> Result<bool, SiftError> {
         if cte.self_reference {
             return Ok(false);
         }
@@ -567,11 +500,7 @@ impl RaiseWalk {
 
     fn subplan_raises(&mut self, host: &impl RaiseHost, node: u64) -> Result<bool, SiftError> {
         let plan = host.subplan(node)?;
-        let sub = if self.glob != 0 {
-            host.subroot(self.glob, plan.plan_id)?
-        } else {
-            0
-        };
+        let sub = if self.glob != 0 { host.subroot(self.glob, plan.plan_id)? } else { 0 };
         let mut inner = self.clone();
         let mut raises = sub == 0
             || (row_sublink(plan.kind) && !host.one_row(host.root_parse(sub)?)?)
@@ -591,8 +520,7 @@ impl RaiseWalk {
         let link = host.sublink(node)?;
         Ok((row_sublink(link.kind) && !host.one_row(link.subselect)?)
             || (link.kind == ARRAY_SUBLINK
-                && host
-                    .accumulates_arrays(ARRAY_SUBLINK, host.first_column_type(link.subselect)?)?)
+                && host.accumulates_arrays(ARRAY_SUBLINK, host.first_column_type(link.subselect)?)?)
             || (link.kind == ANY_SUBLINK && host.hashed_test_raises(link.testexpr, self)?))
     }
 
@@ -608,11 +536,7 @@ impl RaiseWalk {
                 return Ok(true);
             }
             if case.arg == 0 && when != 0 {
-                self.quals = if quals != 0 && level == base {
-                    host.and_clause(quals, when)?
-                } else {
-                    when
-                };
+                self.quals = if quals != 0 && level == base { host.and_clause(quals, when)? } else { when };
                 self.base_queries = level;
             }
             let raises = self.raises(host, result)?;
@@ -625,28 +549,15 @@ impl RaiseWalk {
     }
 
     /// An initplan or lookup sub-plan of `root` that may run when the node starts.
-    pub fn runs_quietly_at_start(
-        host: &impl RaiseHost,
-        root: u64,
-        sub: u64,
-        glob: u64,
-    ) -> Result<bool, SiftError> {
+    pub fn runs_quietly_at_start(host: &impl RaiseHost, root: u64, sub: u64, glob: u64) -> Result<bool, SiftError> {
         let query = host.root_parse(sub)?;
         let mut walk = RaiseWalk {
             root,
             glob,
             planned: sub,
-            flags: WalkFlags {
-                unrun: true,
-                ..WalkFlags::default()
-            },
+            flags: WalkFlags { unrun: true, ..WalkFlags::default() },
             ..RaiseWalk::default()
         };
-        Ok(!walk.raises(host, query)?
-            && !OuterRefs {
-                root: sub,
-                depth: 0,
-            }
-            .in_query(host, query)?)
+        Ok(!walk.raises(host, query)? && !OuterRefs { root: sub, depth: 0 }.in_query(host, query)?)
     }
 }

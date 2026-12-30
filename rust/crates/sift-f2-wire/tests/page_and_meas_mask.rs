@@ -5,11 +5,7 @@ fn ref_crc32c(bytes: &[u8]) -> u32 {
     for &b in bytes {
         crc ^= u32::from(b);
         for _ in 0..8 {
-            crc = if (crc & 1) != 0 {
-                (crc >> 1) ^ 0x82F6_3B78
-            } else {
-                crc >> 1
-            };
+            crc = if (crc & 1) != 0 { (crc >> 1) ^ 0x82F6_3B78 } else { crc >> 1 };
         }
     }
     crc ^ 0xFFFF_FFFF
@@ -27,14 +23,8 @@ fn crc32c_matches_rfc3720_and_streaming() {
     assert_eq!(h.finalize(), 0xE306_9283);
 
     // Exhaustive lengths 0..=4096 (with unaligned offsets) & incremental updates across SIMD modes
-    let buf: Vec<u8> = (0usize..(4096 + 16))
-        .map(|i| ((i.wrapping_mul(131) ^ (i >> 3)) & 0xFF) as u8)
-        .collect();
-    for mode in [
-        sift_simd::SimdMode::Scalar,
-        sift_simd::SimdMode::Sse42,
-        sift_simd::SimdMode::Auto,
-    ] {
+    let buf: Vec<u8> = (0usize..(4096 + 16)).map(|i| ((i.wrapping_mul(131) ^ (i >> 3)) & 0xFF) as u8).collect();
+    for mode in [sift_simd::SimdMode::Scalar, sift_simd::SimdMode::Sse42, sift_simd::SimdMode::Auto] {
         sift_simd::rebind_mode(mode);
         for len in 0..=4096usize {
             let off = len & 15;

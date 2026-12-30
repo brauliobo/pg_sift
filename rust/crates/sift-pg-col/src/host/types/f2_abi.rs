@@ -60,9 +60,12 @@ pub struct CColPred {
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CColPred);
 
-pub use sift_col_api::host_types_f2_abi_wire_abi::{SIFT_IOS_SELECTIVE, SIFT_MSTATS_JOINT_MAX};
 #[cfg(feature = "host-pg")]
-pub use sift_col_api::host_types_f2_abi_wire_abi::{CColPromo, CDvXmaxEntry, CExcHeader, CFrameRef, CGranuleHeader, CPromoPrefix, CRangeZone, CRowVer, CSecDirEntry, CVariantExcSummary};
+pub use sift_col_api::host_types_f2_abi_wire_abi::{
+    CColPromo, CDvXmaxEntry, CExcHeader, CFrameRef, CGranuleHeader, CPromoPrefix, CRangeZone, CRowVer, CSecDirEntry,
+    CVariantExcSummary,
+};
+pub use sift_col_api::host_types_f2_abi_wire_abi::{SIFT_IOS_SELECTIVE, SIFT_MSTATS_JOINT_MAX};
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftGranuleDesc` (64 bytes).
@@ -116,9 +119,6 @@ pub struct CPartDesc {
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CPartDesc);
-
-
-
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftChunk` (88 bytes).
@@ -177,7 +177,6 @@ pub struct CExcReader {
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CExcReader);
 
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftFsstChunk` (80 bytes).
 #[repr(C)]
@@ -198,7 +197,6 @@ pub struct CFsstChunk {
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CFsstChunk);
-
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftGranuleIn` (96 bytes).
@@ -262,7 +260,6 @@ sift_pg_base::from_zeros!(CGranuleView);
 
 #[cfg(feature = "host-pg")]
 pub use super::part::CPartDicts;
-
 
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -406,7 +403,6 @@ pub struct CSiftPart {
     pub _pad5: u32,
 }
 
-
 #[cfg(feature = "host-pg")]
 pub type CLoadDictFn = Option<
     unsafe extern "C" fn(
@@ -459,27 +455,16 @@ impl CColValue {
     pub fn from_i64(val: i64, isnull: bool) -> Self {
         let mut rest = [0u8; 32];
         rest[8] = u8::from(isnull);
-        Self {
-            v_bits: val as u64,
-            len: 0,
-            _pad: 0,
-            _rest: rest,
-        }
+        Self { v_bits: val as u64, len: 0, _pad: 0, _rest: rest }
     }
 
     #[inline]
     pub fn from_str_ptr(p: *const c_char, len: u32, isnull: bool) -> Self {
         let mut rest = [0u8; 32];
         rest[8] = u8::from(isnull);
-        Self {
-            v_bits: p as usize as u64,
-            len,
-            _pad: 0,
-            _rest: rest,
-        }
+        Self { v_bits: p as usize as u64, len, _pad: 0, _rest: rest }
     }
 }
-
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartHeaderData` (104 bytes).
@@ -558,6 +543,3 @@ pub struct CSiftF2PartPin {
     pub daymask_read: bool,
     pub _pad12: [u8; 7],
 }
-
-
-

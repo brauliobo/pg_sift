@@ -50,11 +50,7 @@ pub enum ScopeWeightMode {
 ///
 /// `kind` matches `SiftAggKind` (`src/agg/engine.h`), `is_f64` is `sift_agg_class(typid) == SAGG_C_F64`.
 #[inline]
-pub const fn classify_scope_weight_mode(
-    kind: u32,
-    is_f64: bool,
-    exact_float: bool,
-) -> ScopeWeightMode {
+pub const fn classify_scope_weight_mode(kind: u32, is_f64: bool, exact_float: bool) -> ScopeWeightMode {
     // SAGG_COUNT_STAR=0, SAGG_COUNT=1, SAGG_SUM=2, SAGG_AVG=3, SAGG_MIN=4, SAGG_MAX=5,
     // SAGG_COUNT_DISTINCT=6, SAGG_SUM_DISTINCT=7, SAGG_AVG_DISTINCT=8,
     // SAGG_BOOL_OR=11, SAGG_BOOL_AND=12, SAGG_ARG_MAX=14, SAGG_ARG_MIN=15, SAGG_GROUPING=18

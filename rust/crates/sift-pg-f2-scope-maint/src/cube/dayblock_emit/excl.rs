@@ -41,15 +41,10 @@ unsafe fn copy_excl_from_meta(
     unsafe {
         let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
         sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl);
-        let Some((slen, ft)) = crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl)?
-        else {
+        let Some((slen, ft)) = crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl)? else {
             return Ok(());
         };
-        if ft.nkeys == 0
-            || ft.keys_off > slen
-            || ft.years_off > slen
-            || ft.months_off > slen
-            || ft.dayblocks_off > slen
+        if ft.nkeys == 0 || ft.keys_off > slen || ft.years_off > slen || ft.months_off > slen || ft.dayblocks_off > slen
         {
             return Ok(());
         }
@@ -58,8 +53,7 @@ unsafe fn copy_excl_from_meta(
         if at_key == ft.nkeys {
             return Ok(());
         }
-        let mut ek: SiftScopeExclKeyC =
-            crate::f2::cube::read_pod(excl, ft.keys_off + u64::from(at_key) * ek_sz)?;
+        let mut ek: SiftScopeExclKeyC = crate::f2::cube::read_pod(excl, ft.keys_off + u64::from(at_key) * ek_sz)?;
         if ek.key_ord != old_ord {
             return Ok(());
         }
@@ -67,14 +61,7 @@ unsafe fn copy_excl_from_meta(
         let (y_base, m_base) = (*ny, *nm);
         ek.all_len = copy_or_rebind_cube(out, m, excl, ek.all_off, ek.all_len, opt)?;
         ek.all_off = at;
-        let ctx = ExclCopyCtx {
-            m,
-            excl,
-            out,
-            base,
-            dir_mcxt,
-            opt,
-        };
+        let ctx = ExclCopyCtx { m, excl, out, base, dir_mcxt, opt };
         ctx.copy_cells(
             (ft.years_off, ek.year_dir_off, ek.nyears),
             (years, ny, cy, 32),
@@ -97,19 +84,7 @@ unsafe fn copy_excl_from_meta(
         )?;
         ek.month_dir_off = m_base;
         ek.key_ord = new_ord;
-        copy_dayblock_run(
-            excl,
-            ft.dayblocks_off,
-            ft.ndayblocks,
-            old_ord,
-            new_ord,
-            out,
-            base,
-            dbs,
-            ndb,
-            cdb,
-            dir_mcxt,
-        )?;
+        copy_dayblock_run(excl, ft.dayblocks_off, ft.ndayblocks, old_ord, new_ord, out, base, dbs, ndb, cdb, dir_mcxt)?;
         dir_push(dir_mcxt, keys, nk, ck, 32, ek)
     }
 }
@@ -131,14 +106,10 @@ impl ExclCopyCtx {
     ) -> Result<(), sift_host::SiftError> {
         let sz = size_of::<T>() as u64;
         for j in 0..u32::from(count) {
-            let mut cell: T = unsafe {
-                crate::f2::cube::read_pod(self.excl, dir_off + u64::from(first + j) * sz)
-            }?;
+            let mut cell: T = unsafe { crate::f2::cube::read_pod(self.excl, dir_off + u64::from(first + j) * sz) }?;
             let at = unsafe { sift_f2a_write_len(self.out) } - self.base;
             let (off, len) = get_cube(&cell);
-            let new_len = unsafe {
-                copy_or_rebind_cube(&mut *self.out, self.m, self.excl, off, len, self.opt)
-            }?;
+            let new_len = unsafe { copy_or_rebind_cube(&mut *self.out, self.m, self.excl, off, len, self.opt) }?;
             set_cube(&mut cell, at, new_len);
             unsafe { dir_push(self.dir_mcxt, cells, n, cap, init_cap, cell) }?;
         }
@@ -160,13 +131,7 @@ pub(super) unsafe fn emit_year_table_cells(
     unsafe {
         for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
             let (at, clen) = stream_cube_at(&mut *out, base, &ye.cube, opt)?;
-            let cell = SiftScopeYearCellC {
-                key_ord,
-                year: ye.year,
-                cube_off: at,
-                cube_len: clen,
-                pad: 0,
-            };
+            let cell = SiftScopeYearCellC { key_ord, year: ye.year, cube_off: at, cube_len: clen, pad: 0 };
             dir_push(dir_mcxt, cells, nc, cap, init_cap, cell)?;
         }
         Ok(())
@@ -236,17 +201,9 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         if ex.all.row_count == 0 {
             return Ok(());
         }
-        let mut ek = SiftScopeExclKeyC {
-            key_ord,
-            ..SiftScopeExclKeyC::default()
-        };
+        let mut ek = SiftScopeExclKeyC { key_ord, ..SiftScopeExclKeyC::default() };
         if (rr.root.flags & SIFT_L2_PART_LOCAL) != 0 {
-            if (ex.ring_excl_mask[0]
-                | ex.ring_excl_mask[1]
-                | ex.ring_excl_mask[2]
-                | ex.ring_excl_mask[3])
-                == 0
-            {
+            if (ex.ring_excl_mask[0] | ex.ring_excl_mask[1] | ex.ring_excl_mask[2] | ex.ring_excl_mask[3]) == 0 {
                 return Ok(());
             }
             ek.ring_excl_mask = ex.ring_excl_mask;
@@ -270,19 +227,13 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         ek.all_len = stream_cube(&mut *out, &ex.all, opt)?;
         ek.year_dir_off = *ny;
         ek.nyears = ex.years.n as u16;
-        emit_year_table_cells(
-            key_ord, &ex.years, out, base, years, ny, cy, 32, dir_mcxt, opt,
-        )?;
+        emit_year_table_cells(key_ord, &ex.years, out, base, years, ny, cy, 32, dir_mcxt, opt)?;
         sift_smonth_sort(&ex.months);
         ek.month_dir_off = *nm;
         ek.nmonths = ex.months.n as u16;
         for me in sift_pg_base::guard::opt_slice(ex.months.e, ex.months.n.max(0) as usize) {
             let (at, clen) = stream_cube_at(&mut *out, base, &me.cube, opt)?;
-            let cell = SiftScopeExclMonthCellC {
-                month_id: me.month_id,
-                cube_len: clen,
-                cube_off: at,
-            };
+            let cell = SiftScopeExclMonthCellC { month_id: me.month_id, cube_len: clen, cube_off: at };
             dir_push(dir_mcxt, months, nm, cm, 64, cell)?;
         }
         pack_day_table(key_ord, &ex.days, out, base, dbs, ndb, cdb, dir_mcxt)?;
@@ -342,11 +293,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
                 };
                 macro_rules! dir_tab {
                     ($ptr:expr, $n:expr, $ty:ty, $slot:expr) => {
-                        (
-                            $ptr.cast(),
-                            u64::from($n) * (size_of::<$ty>() as u64),
-                            $slot,
-                        )
+                        ($ptr.cast(), u64::from($n) * (size_of::<$ty>() as u64), $slot)
                     };
                 }
                 let tables: [(*const u8, u64, &mut u64); 4] = [

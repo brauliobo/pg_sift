@@ -4,12 +4,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::cstr::write_cstr_buf;
-use sift_pg_base::guard::{
-    check_status, drop_raw_box, drop_raw_box_opt, err_from_buf, result_to_status, status_out,
-};
-use sift_pg_base::pg::mem::{
-    alloc_typed_with, checked_array_bytes, checked_grow_cap, zero_grown_tail,
-};
+use sift_pg_base::guard::{check_status, drop_raw_box, drop_raw_box_opt, err_from_buf, result_to_status, status_out};
+use sift_pg_base::pg::mem::{alloc_typed_with, checked_array_bytes, checked_grow_cap, zero_grown_tail};
 
 #[test]
 fn checked_array_bytes_guards_overflow_and_isize_max() {
@@ -19,10 +15,7 @@ fn checked_array_bytes_guards_overflow_and_isize_max() {
     assert!(checked_array_bytes::<()>(isize::MAX as usize + 1).is_err());
     assert!(checked_array_bytes::<u64>(usize::MAX).is_err());
     assert!(checked_array_bytes::<u64>((isize::MAX as usize / 8) + 1).is_err());
-    assert_eq!(
-        checked_array_bytes::<u64>(isize::MAX as usize / 8).ok(),
-        Some((isize::MAX as usize / 8) * 8)
-    );
+    assert_eq!(checked_array_bytes::<u64>(isize::MAX as usize / 8).ok(), Some((isize::MAX as usize / 8) * 8));
 }
 
 #[test]
@@ -31,10 +24,7 @@ fn checked_grow_cap_doubles_clamps_and_rejects_excess() {
     assert_eq!(checked_grow_cap(4, 5, 1024).ok(), Some(8));
     assert_eq!(checked_grow_cap(4, 100, 1024).ok(), Some(100));
     assert_eq!(checked_grow_cap(600, 700, 1024).ok(), Some(1024));
-    assert_eq!(
-        checked_grow_cap(usize::MAX / 2 + 1, 10, 1024).ok(),
-        Some(1024)
-    );
+    assert_eq!(checked_grow_cap(usize::MAX / 2 + 1, 10, 1024).ok(), Some(1024));
     assert!(checked_grow_cap(4, 2048, 1024).is_err());
     assert!(checked_grow_cap(4, isize::MAX as usize + 1, usize::MAX).is_err());
 }
@@ -73,17 +63,11 @@ fn result_to_status_status_out_and_check_status_roundtrip() {
     // SAFETY: `eb` and `out` are live writable stack locals.
     unsafe {
         assert_eq!(result_to_status(&mut eb, Ok(())), SiftStatus::Ok);
-        assert_eq!(
-            status_out(Ok(42u64), &mut out, &mut eb),
-            SiftStatus::Ok
-        );
+        assert_eq!(status_out(Ok(42u64), &mut out, &mut eb), SiftStatus::Ok);
         assert_eq!(out, 42);
 
         // Null `out` pointer is safely ignored on Ok.
-        assert_eq!(
-            status_out(Ok(99u64), core::ptr::null_mut(), &mut eb),
-            SiftStatus::Ok
-        );
+        assert_eq!(status_out(Ok(99u64), core::ptr::null_mut(), &mut eb), SiftStatus::Ok);
 
         let err = SiftError::invalid("bad parameter");
         let st = result_to_status(&mut eb, Err(err));
@@ -104,22 +88,13 @@ fn result_to_status_status_out_and_check_status_roundtrip() {
         assert_eq!(eb.msg_str(), "oom");
 
         // Null `err_out` still returns the status code without UB.
-        assert_eq!(
-            result_to_status(core::ptr::null_mut(), Err(SiftError::invalid("x"))),
-            SiftStatus::ErrInvalidParam
-        );
+        assert_eq!(result_to_status(core::ptr::null_mut(), Err(SiftError::invalid("x"))), SiftStatus::ErrInvalidParam);
     }
 
     let mut arena_eb = SiftErrBuf::default();
     arena_eb.set_args(512, 64);
     let arena_err = err_from_buf(SiftStatus::ErrArenaFull, &arena_eb);
-    assert!(matches!(
-        arena_err.kind(),
-        SiftErrorKind::ArenaFull {
-            requested: 512,
-            remaining: 64
-        }
-    ));
+    assert!(matches!(arena_err.kind(), SiftErrorKind::ArenaFull { requested: 512, remaining: 64 }));
 }
 
 #[test]

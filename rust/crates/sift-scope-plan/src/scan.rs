@@ -6,9 +6,8 @@ use crate::scan_routing::scope_parallel_body_cost;
 
 /// `SiftAggKind` ordinals verified against `src/agg/engine.h`.
 pub use sift_abi::agg::{
-    SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR,
-    SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-    SAGG_SUM_DISTINCT,
+    SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_COUNT,
+    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
 };
 
 /// Weight handling mode matching `WeightMode` in `src/agg/scope/scan.c`.
@@ -24,10 +23,8 @@ pub enum ScanWeightMode {
 #[inline]
 pub const fn scan_weight_mode(kind: u32, is_f64: bool, exact_float: bool) -> ScanWeightMode {
     match kind {
-        SAGG_MIN | SAGG_MAX | SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-        | SAGG_BOOL_OR | SAGG_BOOL_AND | SAGG_ARG_MAX | SAGG_ARG_MIN | SAGG_GROUPING => {
-            ScanWeightMode::Idempotent
-        }
+        SAGG_MIN | SAGG_MAX | SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT | SAGG_BOOL_OR
+        | SAGG_BOOL_AND | SAGG_ARG_MAX | SAGG_ARG_MIN | SAGG_GROUPING => ScanWeightMode::Idempotent,
         SAGG_COUNT_STAR | SAGG_COUNT => ScanWeightMode::Scalable,
         SAGG_SUM | SAGG_AVG => {
             if is_f64 && exact_float {
@@ -96,12 +93,7 @@ pub fn sorted_member_contains(v: &[i64], key: i64) -> bool {
 }
 
 /// Decrements active row weights by 1 and clears exhausted rows from `active_mask` (`scan.c::decrement_weights`).
-pub fn decrement_weights(
-    n_raw: u16,
-    weight: &mut [u32],
-    active_mask: &mut [u64],
-    n_active: &mut u16,
-) {
+pub fn decrement_weights(n_raw: u16, weight: &mut [u32], active_mask: &mut [u64], n_active: &mut u16) {
     let nblocks = (n_raw as usize).div_ceil(64).min(active_mask.len());
     for (block, mask_slot) in active_mask.iter_mut().enumerate().take(nblocks) {
         let mut remaining = *mask_slot;
@@ -123,16 +115,8 @@ pub fn decrement_weights(
 /// Builds the selection mask of rows with `weight[r] > 1` (`scan.c::sift_agg_scope_fold`).
 ///
 /// Returns `(n_active, last_row)`.
-pub fn build_extra_sel(
-    n_raw: u16,
-    active_mask: &[u64],
-    weight: &[u32],
-    extra_mask: &mut [u64],
-) -> (u16, u16) {
-    let nblocks = (n_raw as usize)
-        .div_ceil(64)
-        .min(active_mask.len())
-        .min(extra_mask.len());
+pub fn build_extra_sel(n_raw: u16, active_mask: &[u64], weight: &[u32], extra_mask: &mut [u64]) -> (u16, u16) {
+    let nblocks = (n_raw as usize).div_ceil(64).min(active_mask.len()).min(extra_mask.len());
     for slot in extra_mask.iter_mut().take(nblocks) {
         *slot = 0;
     }
@@ -173,11 +157,7 @@ pub fn weigh_rows_sorted(
         *slot = 0;
     }
     let use_i32 = member_vals_i64.is_empty() && !member_vals_i32.is_empty();
-    let val_len = if use_i32 {
-        member_vals_i32.len()
-    } else {
-        member_vals_i64.len()
-    };
+    let val_len = if use_i32 { member_vals_i32.len() } else { member_vals_i64.len() };
     let mut n_active: u16 = 0;
     let mut max_w: u32 = 0;
     let limit = (n_raw as usize).min(weight.len()).min(val_len);
@@ -186,11 +166,7 @@ pub fn weigh_rows_sorted(
         let bit = 1u64 << (r & 63);
         if blk < bs_mask.len() && (bs_mask[blk] & bit) != 0 {
             let valid = all_valid || (blk < member_valid.len() && (member_valid[blk] & bit) != 0);
-            let key = if use_i32 {
-                i64::from(member_vals_i32[r])
-            } else {
-                member_vals_i64[r]
-            };
+            let key = if use_i32 { i64::from(member_vals_i32[r]) } else { member_vals_i64[r] };
             let w = u32::from(valid && sorted_member_contains(sorted, key));
             weight[r] = w;
             if w != 0 {
@@ -229,14 +205,7 @@ pub const fn use_hash_filter(
 
 /// Computes power-of-two capacity for the scope member weight table (`scan.c::weight_capacity`).
 #[inline]
-pub const fn weight_capacity(
-    n: u32,
-    is_table: bool,
-    unnest: bool,
-    once: bool,
-    hash_filter: bool,
-    pairs: i64,
-) -> u64 {
+pub const fn weight_capacity(n: u32, is_table: bool, unnest: bool, once: bool, hash_filter: bool, pairs: i64) -> u64 {
     let n64 = n as u64;
     if n64 == 0 {
         return 0;
@@ -277,16 +246,10 @@ pub fn source_scan_price(
     let mut share = 1.0f64;
     let mut parts = source_parts;
     if has_router {
-        share = if total_granules > 0 {
-            (kept_granules as f64) / (total_granules as f64)
-        } else {
-            0.0
-        };
+        share = if total_granules > 0 { (kept_granules as f64) / (total_granules as f64) } else { 0.0 };
         parts = router_nparts;
         if total_granules > 0 && lead_member_ndv > 0.0 {
-            let ndv_share = (f64::from(members_n) / lead_member_ndv)
-                .min(1.0)
-                .max(1.0 / (total_granules as f64));
+            let ndv_share = (f64::from(members_n) / lead_member_ndv).min(1.0).max(1.0 / (total_granules as f64));
             if ndv_share < share {
                 share = ndv_share;
             }
@@ -332,11 +295,7 @@ pub fn scan_run_verdict(
     if over_mem || bytes > work_mem_bytes {
         return ScanRunVerdict::ExceedsWorkMem;
     }
-    let scale = if est_pairs > 0.0 {
-        ((actual_pairs as f64) / est_pairs).max(1.0)
-    } else {
-        1.0
-    };
+    let scale = if est_pairs > 0.0 { ((actual_pairs as f64) / est_pairs).max(1.0) } else { 1.0 };
     if cost > join_cost * scale {
         return ScanRunVerdict::JoinCheaper;
     }
@@ -416,26 +375,12 @@ pub fn eval_scan_groups(
         over_mem |= c.over_mem;
         bytes = bytes.saturating_add(c.bytes);
         cost += c.price;
-        pairs = if by_key {
-            pairs + c.pairs
-        } else {
-            pairs.max(c.pairs)
-        };
+        pairs = if by_key { pairs + c.pairs } else { pairs.max(c.pairs) };
     }
     if by_key && pairs > 0 {
         cost += first_out_cost;
     }
-    let verdict = scan_run_verdict(
-        by_key,
-        nkeys,
-        max_keys,
-        over_mem,
-        bytes,
-        work_mem_bytes,
-        cost,
-        join_cost,
-        est_pairs,
-        pairs,
-    );
+    let verdict =
+        scan_run_verdict(by_key, nkeys, max_keys, over_mem, bytes, work_mem_bytes, cost, join_cost, est_pairs, pairs);
     (total_members, verdict)
 }

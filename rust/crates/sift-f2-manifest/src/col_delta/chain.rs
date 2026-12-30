@@ -7,10 +7,10 @@ use crate::io::{ChainReadSpec, ChainReader, read_checked_page};
 use crate::wire::{SIFT_CDLA_INDEXED_DIR, SiftColDeltaAnchor};
 
 use super::{
-    ColDeltaRecord, SIFT_CDD_FLAGS_KNOWN, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_ENTRY_SIZE,
-    SIFT_CDDIR_HDR_SIZE, SIFT_CDDIR_MAGIC, SIFT_CDDIR_MAX_ENTRIES, SIFT_CDDIR_VER_BASE,
-    SIFT_CDDIR_VER_V2, SIFT_CDPG_KNOWN, SIFT_COL_DELTA_HDR_SIZE, SIFT_COL_DELTA_MAGIC,
-    SIFT_COL_DELTA_VERSION, SiftColDeltaDirEntry, SiftColDeltaDirHdr, SiftColDeltaPageData,
+    ColDeltaRecord, SIFT_CDD_FLAGS_KNOWN, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_ENTRY_SIZE, SIFT_CDDIR_HDR_SIZE,
+    SIFT_CDDIR_MAGIC, SIFT_CDDIR_MAX_ENTRIES, SIFT_CDDIR_VER_BASE, SIFT_CDDIR_VER_V2, SIFT_CDPG_KNOWN,
+    SIFT_COL_DELTA_HDR_SIZE, SIFT_COL_DELTA_MAGIC, SIFT_COL_DELTA_VERSION, SiftColDeltaDirEntry, SiftColDeltaDirHdr,
+    SiftColDeltaPageData,
 };
 
 // ---------------------------------------------------------------------------
@@ -73,10 +73,7 @@ pub(crate) fn decode_col_delta_page(
         || (hdr.flags & !SIFT_CDPG_KNOWN) != 0
         || hdr.chain_pages == 0
     {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: invalid ColDelta page header.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {}: invalid ColDelta page header.", blk.as_u32())));
     }
     let mut records = Vec::with_capacity(usize::from(hdr.nentries));
     let mut off = SIFT_COL_DELTA_HDR_SIZE;
@@ -92,12 +89,7 @@ pub(crate) fn decode_col_delta_page(
             payload.len()
         )));
     }
-    Ok(DecodedColDeltaPage {
-        blk,
-        page_gen: reader.opaque().generation,
-        hdr,
-        records,
-    })
+    Ok(DecodedColDeltaPage { blk, page_gen: reader.opaque().generation, hdr, records })
 }
 
 /// Decodes and validates a `CDDR` (v1 or v2) directory page (`sift_cddir_page_check`).
@@ -121,10 +113,7 @@ pub(crate) fn decode_col_delta_dir_page(
         || payload.len() != SIFT_CDDIR_HDR_SIZE + n * SIFT_CDDIR_ENTRY_SIZE
         || hdr.total_delta_pages < hdr.nentries
     {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: invalid ColDeltaDir page header.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {}: invalid ColDeltaDir page header.", blk.as_u32())));
     }
     let mut entries = Vec::with_capacity(n);
     for i in 0..n {
@@ -140,12 +129,7 @@ pub(crate) fn decode_col_delta_dir_page(
         }
         entries.push(e);
     }
-    Ok(DecodedColDeltaDirPage {
-        blk,
-        page_gen: reader.opaque().generation,
-        hdr,
-        entries,
-    })
+    Ok(DecodedColDeltaDirPage { blk, page_gen: reader.opaque().generation, hdr, entries })
 }
 
 /// Decoded column-delta chain (flat or indexed via `CDDR`), oldest data page first.
@@ -169,9 +153,7 @@ pub fn read_col_delta_chain<H: Host>(
         return Ok(ColDeltaChain::default());
     }
     if !anchor.is_sane() {
-        return Err(SiftError::corrupt_index(format!(
-            "Partition {part_id}: insane SiftColDeltaAnchor."
-        )));
+        return Err(SiftError::corrupt_index(format!("Partition {part_id}: insane SiftColDeltaAnchor.")));
     }
     let limit = max_pages.max(usize::from(anchor.npages) + 16);
 
@@ -181,13 +163,7 @@ pub fn read_col_delta_chain<H: Host>(
     if (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
         let mut dir_pages = Vec::new();
         let mut dir_blocks = Vec::new();
-        let spec = cd_chain_spec(
-            "ColDeltaDir",
-            SiftPageType::ColDeltaDir,
-            SIFT_CDDIR_MAGIC,
-            part_id,
-            limit,
-        );
+        let spec = cd_chain_spec("ColDeltaDir", SiftPageType::ColDeltaDir, SIFT_CDDIR_MAGIC, part_id, limit);
         let _ = chain_reader.walk(head, &spec, |blk, raw| {
             let dp = decode_col_delta_dir_page(raw, blk, part_id)?;
             let next = BlockNo::new(dp.hdr.next_dir_blk);
@@ -225,33 +201,15 @@ pub fn read_col_delta_chain<H: Host>(
                 continue;
             }
             let dblk = BlockNo::new(e.blkno);
-            let raw = read_checked_page(
-                host,
-                rel,
-                dblk,
-                SiftPageType::ColDelta,
-                SIFT_COL_DELTA_MAGIC,
-                0,
-                part_id,
-            )?;
+            let raw = read_checked_page(host, rel, dblk, SiftPageType::ColDelta, SIFT_COL_DELTA_MAGIC, 0, part_id)?;
             pages.push(decode_col_delta_page(&raw, dblk, part_id)?);
         }
-        Ok(ColDeltaChain {
-            pages,
-            dir_blocks,
-            total_data_pages: all_entries.len(),
-        })
+        Ok(ColDeltaChain { pages, dir_blocks, total_data_pages: all_entries.len() })
     } else {
         // Flat CDLT chain linked newest -> oldest via prev_blk.
         let mut pages = Vec::with_capacity(usize::from(anchor.npages));
         let mut expect_depth = anchor.npages;
-        let spec = cd_chain_spec(
-            "flat ColDelta chain",
-            SiftPageType::ColDelta,
-            SIFT_COL_DELTA_MAGIC,
-            part_id,
-            limit,
-        );
+        let spec = cd_chain_spec("flat ColDelta chain", SiftPageType::ColDelta, SIFT_COL_DELTA_MAGIC, part_id, limit);
         let _ = chain_reader.walk(head, &spec, |blk, raw| {
             let dp = decode_col_delta_page(raw, blk, part_id)?;
             if dp.hdr.chain_pages != expect_depth {
@@ -275,11 +233,7 @@ pub fn read_col_delta_chain<H: Host>(
         }
         pages.reverse();
         let total = pages.len();
-        Ok(ColDeltaChain {
-            pages,
-            dir_blocks: Vec::new(),
-            total_data_pages: total,
-        })
+        Ok(ColDeltaChain { pages, dir_blocks: Vec::new(), total_data_pages: total })
     }
 }
 
@@ -290,12 +244,5 @@ fn cd_chain_spec(
     expected_part_id: u32,
     max_pages: usize,
 ) -> ChainReadSpec<'static> {
-    ChainReadSpec {
-        what,
-        page_type,
-        magic,
-        expected_gen: 0,
-        expected_part_id,
-        max_pages,
-    }
+    ChainReadSpec { what, page_type, magic, expected_gen: 0, expected_part_id, max_pages }
 }

@@ -31,11 +31,7 @@ pub struct L1DayIndexEntry {
 impl L1DayIndexEntry {
     #[inline]
     pub const fn empty() -> Self {
-        Self {
-            excl_day_min: L1_DAYINDEX_EMPTY_EXCL_MIN,
-            excl_day_max: L1_DAYINDEX_EMPTY_EXCL_MAX,
-            day_bits: 0,
-        }
+        Self { excl_day_min: L1_DAYINDEX_EMPTY_EXCL_MIN, excl_day_max: L1_DAYINDEX_EMPTY_EXCL_MAX, day_bits: 0 }
     }
 
     #[inline]
@@ -53,27 +49,15 @@ impl L1DayIndexEntry {
 #[inline]
 pub const fn l1_dayindex_conservative_entry(has_live: bool, has_excl: bool) -> L1DayIndexEntry {
     L1DayIndexEntry {
-        excl_day_min: if has_excl {
-            i32::MIN
-        } else {
-            L1_DAYINDEX_EMPTY_EXCL_MIN
-        },
-        excl_day_max: if has_excl {
-            i32::MAX
-        } else {
-            L1_DAYINDEX_EMPTY_EXCL_MAX
-        },
+        excl_day_min: if has_excl { i32::MIN } else { L1_DAYINDEX_EMPTY_EXCL_MIN },
+        excl_day_max: if has_excl { i32::MAX } else { L1_DAYINDEX_EMPTY_EXCL_MAX },
         day_bits: if has_live { u64::MAX } else { 0 },
     }
 }
 
 /// Builds a 16-byte `L1DayIndexEntry` from an L1 node's minimum day, live day list,
 /// and exclusive day list.
-pub fn l1_dayindex_entry_from_days(
-    node_min_day: i32,
-    live_days: &[i32],
-    excl_days: &[i32],
-) -> L1DayIndexEntry {
+pub fn l1_dayindex_entry_from_days(node_min_day: i32, live_days: &[i32], excl_days: &[i32]) -> L1DayIndexEntry {
     let mut excl_day_min = L1_DAYINDEX_EMPTY_EXCL_MIN;
     let mut excl_day_max = L1_DAYINDEX_EMPTY_EXCL_MAX;
     for &d in excl_days {
@@ -85,11 +69,7 @@ pub fn l1_dayindex_entry_from_days(
         }
     }
     let day_bits = pcontrib_day_mask_from_days(node_min_day, live_days.iter().copied());
-    L1DayIndexEntry {
-        excl_day_min,
-        excl_day_max,
-        day_bits,
-    }
+    L1DayIndexEntry { excl_day_min, excl_day_max, day_bits }
 }
 
 #[inline]
@@ -123,29 +103,18 @@ pub fn decode_l1_dayindex_hdr(bytes: &[u8]) -> Result<L1DayIndexHdr, SiftError> 
     }
     let nnodes = u32_at(hdr, 8);
     let flags = u32_at(hdr, 12);
-    Ok(L1DayIndexHdr {
-        magic,
-        version,
-        nnodes,
-        flags,
-    })
+    Ok(L1DayIndexHdr { magic, version, nnodes, flags })
 }
 
 pub fn decode_l1_dayindex_entry_raw(entry_bytes: &[u8]) -> Result<L1DayIndexEntry, SiftError> {
     let sl = check_len(entry_bytes, L1_DAYINDEX_ENTRY_LEN, "l1_dayindex entry")?;
-    Ok(L1DayIndexEntry {
-        excl_day_min: i32_at(sl, 0),
-        excl_day_max: i32_at(sl, 4),
-        day_bits: u64_at(sl, 8),
-    })
+    Ok(L1DayIndexEntry { excl_day_min: i32_at(sl, 0), excl_day_max: i32_at(sl, 4), day_bits: u64_at(sl, 8) })
 }
 
 pub fn decode_l1_dayindex_entry(bytes: &[u8], idx: u32) -> Result<L1DayIndexEntry, SiftError> {
     let hdr = decode_l1_dayindex_hdr(bytes)?;
     if idx >= hdr.nnodes {
-        return Err(SiftError::corrupt_data(
-            "l1_dayindex entry index out of range",
-        ));
+        return Err(SiftError::corrupt_data("l1_dayindex entry index out of range"));
     }
     let off = L1_DAYINDEX_HDR_LEN
         .checked_add((idx as usize).saturating_mul(L1_DAYINDEX_ENTRY_LEN))
@@ -165,12 +134,7 @@ pub const fn l1_excl_may_overlap(entry: &L1DayIndexEntry, lo_day: i32, hi_day: i
 }
 
 #[inline]
-const fn daymask_may_overlap_bits(
-    node_min_day: i32,
-    day_bits: u64,
-    lo_day: i32,
-    hi_day: i32,
-) -> bool {
+const fn daymask_may_overlap_bits(node_min_day: i32, day_bits: u64, lo_day: i32, hi_day: i32) -> bool {
     if lo_day > hi_day || day_bits == 0 || hi_day < node_min_day {
         return false;
     }
@@ -183,27 +147,14 @@ const fn daymask_may_overlap_bits(
         return false;
     }
     let bit_lo = if rel_lo < 0 { 0u32 } else { rel_lo as u32 };
-    let bit_hi = if rel_hi >= L1_DAYINDEX_SPAN_BITS as i64 {
-        L1_DAYINDEX_SPAN_BITS - 1
-    } else {
-        rel_hi as u32
-    };
+    let bit_hi = if rel_hi >= L1_DAYINDEX_SPAN_BITS as i64 { L1_DAYINDEX_SPAN_BITS - 1 } else { rel_hi as u32 };
     let width = bit_hi - bit_lo + 1;
-    let qmask = if width >= L1_DAYINDEX_SPAN_BITS {
-        u64::MAX
-    } else {
-        ((1u64 << width) - 1) << bit_lo
-    };
+    let qmask = if width >= L1_DAYINDEX_SPAN_BITS { u64::MAX } else { ((1u64 << width) - 1) << bit_lo };
     (day_bits & qmask) != 0
 }
 
 #[inline]
-pub const fn l1_live_daymask_may_overlap(
-    node_min_day: i32,
-    entry: &L1DayIndexEntry,
-    lo_day: i32,
-    hi_day: i32,
-) -> bool {
+pub const fn l1_live_daymask_may_overlap(node_min_day: i32, entry: &L1DayIndexEntry, lo_day: i32, hi_day: i32) -> bool {
     daymask_may_overlap_bits(node_min_day, entry.day_bits, lo_day, hi_day)
 }
 

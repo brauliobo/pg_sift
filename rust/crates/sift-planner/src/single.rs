@@ -4,14 +4,13 @@
 //! (`src/agg/plan/{plan,gsets,const_keys,pk_strip,order,part,having_filter,index_advice}.c`).
 
 use sift_cost::{
-    CostInputs, PartitionLeafPrice, SIFT_CACHED_OPEN_OPS, SIFT_OPEN_OPS, card_ndv, card_ndv_multi,
-    choose_workers, cold_share, distinct_sort_cost, group_spill_cost, price_partitioned_scan,
+    CostInputs, PartitionLeafPrice, SIFT_CACHED_OPEN_OPS, SIFT_OPEN_OPS, card_ndv, card_ndv_multi, choose_workers,
+    cold_share, distinct_sort_cost, group_spill_cost, price_partitioned_scan,
 };
 use sift_plan_ir::{
-    AggPathDecision, CmpOp, CustomPathSpec, ExprId, ExprKind, ExprProps, OrderedAggPathSpec,
-    PathCost, PlanAction, PlanDecision, QualId, QueryFlags, QueryIr, RefusalRecord, RefusalSlug,
-    RelId, RteKind, StoreCatalogSnapshot, StoreIndexSnapshot, collect_var_refs, expr_has_prop,
-    strip_relabel,
+    AggPathDecision, CmpOp, CustomPathSpec, ExprId, ExprKind, ExprProps, OrderedAggPathSpec, PathCost, PlanAction,
+    PlanDecision, QualId, QueryFlags, QueryIr, RefusalRecord, RefusalSlug, RelId, RteKind, StoreCatalogSnapshot,
+    StoreIndexSnapshot, collect_var_refs, expr_has_prop, strip_relabel,
 };
 
 use crate::PlannerConfig;
@@ -61,11 +60,7 @@ pub(crate) fn plan_single_agg(
     let mut has_unsorted_distinct_agg = false;
     for t in &ir.targets {
         if expr_has_prop(&ir.exprs, t.expr, ExprProps::VOLATILE) {
-            trace.record(RefusalRecord::new(
-                "single",
-                RefusalSlug::Key,
-                "volatile expression in target list",
-            ));
+            trace.record(RefusalRecord::new("single", RefusalSlug::Key, "volatile expression in target list"));
             return;
         }
         collect_agg_refs(ir, t.expr, &mut agg_exprs, &mut has_unsorted_distinct_agg);
@@ -73,8 +68,7 @@ pub(crate) fn plan_single_agg(
     for &eid in &agg_exprs {
         if let Some(ExprKind::AggRef { kind: None, .. }) = ir.expr(eid).map(|e| &e.kind) {
             trace.record(
-                RefusalRecord::new("single", RefusalSlug::Aggregate, "unsupported aggregate")
-                    .with_rows(fact.pg_rows),
+                RefusalRecord::new("single", RefusalSlug::Aggregate, "unsupported aggregate").with_rows(fact.pg_rows),
             );
             return;
         }
@@ -104,14 +98,12 @@ pub(crate) fn plan_single_agg(
         }
     }
 
-    let is_distinct_only =
-        agg_exprs.is_empty() && group_keys.is_empty() && !ir.distinct_clause.is_empty();
+    let is_distinct_only = agg_exprs.is_empty() && group_keys.is_empty() && !ir.distinct_clause.is_empty();
     if is_distinct_only {
         for d in &ir.distinct_clause {
             if let Some(eid) = d.expr {
                 group_keys.push(eid);
-                if let Some(ExprKind::Var { rti, attno, .. }) =
-                    ir.expr(strip_relabel(&ir.exprs, eid)).map(|e| &e.kind)
+                if let Some(ExprKind::Var { rti, attno, .. }) = ir.expr(strip_relabel(&ir.exprs, eid)).map(|e| &e.kind)
                     && *rti == fact.rti
                 {
                     group_atts.push(*attno);
@@ -123,10 +115,7 @@ pub(crate) fn plan_single_agg(
     // PK stripping: if a primary/unique key is in group_atts, functionally dependent non-PK keys can be stripped.
     let mut stripped_pk_keys = Vec::new();
     if ir.grouping_sets.is_empty()
-        && let Some(pk) = fact
-            .unique_key_sets
-            .iter()
-            .find(|u| u.is_primary && u.enforced && !u.attnums.is_empty())
+        && let Some(pk) = fact.unique_key_sets.iter().find(|u| u.is_primary && u.enforced && !u.attnums.is_empty())
         && pk.attnums.iter().all(|a| group_atts.contains(a))
     {
         for &a in &group_atts {
@@ -153,22 +142,13 @@ pub(crate) fn plan_single_agg(
         }
     }
     for &(rti, attno) in &referenced_atts {
-        if rti == fact.rti
-            && attno > 0
-            && !store.schema.covers_att(attno)
-            && !missing_atts.contains(&attno)
-        {
+        if rti == fact.rti && attno > 0 && !store.schema.covers_att(attno) && !missing_atts.contains(&attno) {
             missing_atts.push(attno);
         }
     }
     if !missing_atts.is_empty() {
-        let advice = format!(
-            "add attnos {:?} to sift_col index '{}'",
-            missing_atts, store.name
-        );
-        trace.record(
-            RefusalRecord::new("single", RefusalSlug::Where, advice).with_rows(fact.pg_rows),
-        );
+        let advice = format!("add attnos {:?} to sift_col index '{}'", missing_atts, store.name);
+        trace.record(RefusalRecord::new("single", RefusalSlug::Where, advice).with_rows(fact.pg_rows));
         return;
     }
 
@@ -193,52 +173,20 @@ pub(crate) fn plan_single_agg(
     let b_io = (store.stats.stored_bytes as f64).max(b_dec * 0.5) * (g_eff / g_total);
     let f_cold = cold_share(fact.pg_pages * (g_eff / g_total), &ir.cost_params);
 
-    let open_ops = if store.caps.cached_open {
-        SIFT_CACHED_OPEN_OPS
-    } else {
-        SIFT_OPEN_OPS
-    };
+    let open_ops = if store.caps.cached_open { SIFT_CACHED_OPEN_OPS } else { SIFT_OPEN_OPS };
     let open_cost = open_ops * ir.cost_params.cpu_operator_cost;
     let use_preagg = store.caps.supports_preagg_cubes && store.stats.preagg_answered_share > 0.0;
 
-    let inputs = CostInputs {
-        g_eff,
-        b_dec,
-        b_io,
-        n_groups: est_groups,
-        f_join: 1.0,
-        f_cold,
-        ..CostInputs::default()
-    };
+    let inputs = CostInputs { g_eff, b_dec, b_io, n_groups: est_groups, f_join: 1.0, f_cold, ..CostInputs::default() };
 
-    let max_workers = if store.caps.supports_parallel {
-        ir.cost_params.max_parallel_workers_per_gather
-    } else {
-        0
-    };
-    let choice = choose_workers(
-        &inputs,
-        &ir.cost_params,
-        sel,
-        use_preagg,
-        is_streaming,
-        open_cost,
-        max_workers,
-    );
+    let max_workers = if store.caps.supports_parallel { ir.cost_params.max_parallel_workers_per_gather } else { 0 };
+    let choice = choose_workers(&inputs, &ir.cost_params, sel, use_preagg, is_streaming, open_cost, max_workers);
 
-    let spill = group_spill_cost(
-        group_keys.len() as u32,
-        agg_exprs.len() as u32,
-        est_groups,
-        est_rows,
-        &ir.cost_params,
-    );
+    let spill =
+        group_spill_cost(group_keys.len() as u32, agg_exprs.len() as u32, est_groups, est_rows, &ir.cost_params);
 
-    let partition_rel_ids: Vec<RelId> = fact
-        .partition_rtis
-        .iter()
-        .filter_map(|&prti| ir.rel_by_rti(prti).map(|(id, _)| id))
-        .collect();
+    let partition_rel_ids: Vec<RelId> =
+        fact.partition_rtis.iter().filter_map(|&prti| ir.rel_by_rti(prti).map(|(id, _)| id)).collect();
 
     let (mut startup, mut total) = if !partition_rel_ids.is_empty() {
         let leaves: Vec<PartitionLeafPrice> = partition_rel_ids
@@ -264,10 +212,7 @@ pub(crate) fn plan_single_agg(
 
     if has_unsorted_distinct_agg {
         let extra = distinct_sort_cost(est_rows, 1.0, &ir.cost_params);
-        decision.push_action(PlanAction::PriceDistinctSorts {
-            output_rel: ir.output_rel_node,
-            extra_cost: extra,
-        });
+        decision.push_action(PlanAction::PriceDistinctSorts { output_rel: ir.output_rel_node, extra_cost: extra });
         total += extra;
     }
 
@@ -282,50 +227,43 @@ pub(crate) fn plan_single_agg(
             RefusalSlug::Cost
         };
         trace.record(
-            RefusalRecord::new(
-                "single",
-                slug,
-                format!("scan={total:.2} normal={normal_cost:.2}"),
-            )
-            .with_rows(fact.pg_rows)
-            .with_costs(total, normal_cost),
+            RefusalRecord::new("single", slug, format!("scan={total:.2} normal={normal_cost:.2}"))
+                .with_rows(fact.pg_rows)
+                .with_costs(total, normal_cost),
         );
         return;
     }
 
     trace.mark_used("single");
     let cost = PathCost::new(startup, total);
-    decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::SingleAgg(
-        AggPathDecision {
-            fact_rel: fact_id,
-            index_id,
-            is_table: store.is_table,
-            group_keys: group_keys.clone(),
-            grouping_set_masks,
-            pruned_const_keys,
-            agg_exprs,
-            pushed_quals,
-            residual_having: ir.having_quals.clone(),
-            stripped_pk_keys,
-            is_distinct_only,
-            is_streaming,
-            use_preagg,
-            partition_rel_ids,
-            workers: choice.workers,
-            spill_bytes: spill.need_bytes,
-            est_groups,
-            cost,
-            index_advice: None,
-        },
-    )));
+    decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::SingleAgg(AggPathDecision {
+        fact_rel: fact_id,
+        index_id,
+        is_table: store.is_table,
+        group_keys: group_keys.clone(),
+        grouping_set_masks,
+        pruned_const_keys,
+        agg_exprs,
+        pushed_quals,
+        residual_having: ir.having_quals.clone(),
+        stripped_pk_keys,
+        is_distinct_only,
+        is_streaming,
+        use_preagg,
+        partition_rel_ids,
+        workers: choice.workers,
+        spill_bytes: spill.need_bytes,
+        est_groups,
+        cost,
+        index_advice: None,
+    })));
 
     // Add ordered aggregate copy when `ORDER BY` matches group keys (`order.c`).
     if !ir.sort_clause.is_empty() && choice.workers == 0 {
         let sort_keys: Vec<ExprId> = ir.sort_clause.iter().filter_map(|s| s.expr).collect();
         let sort_desc: Vec<bool> = ir.sort_clause.iter().map(|s| s.desc).collect();
         if !sort_keys.is_empty() && sort_keys.iter().all(|k| group_keys.contains(k)) {
-            let sort_cost =
-                2.0 * ir.cost_params.cpu_operator_cost * est_groups * est_groups.max(2.0).log2();
+            let sort_cost = 2.0 * ir.cost_params.cpu_operator_cost * est_groups * est_groups.max(2.0).log2();
             decision.push_action(PlanAction::AddOrderedAggPath(OrderedAggPathSpec {
                 target_rel: fact_id,
                 sort_keys,
@@ -353,12 +291,8 @@ fn pick_covering_store<'a>(
 ) -> Option<(sift_plan_ir::IndexId, &'a StoreIndexSnapshot)> {
     let Some(src) = &fact.sift_source else {
         trace.record(
-            RefusalRecord::new(
-                "single",
-                RefusalSlug::NoSource,
-                "no sift_col index or sift_table",
-            )
-            .with_rows(fact.pg_rows),
+            RefusalRecord::new("single", RefusalSlug::NoSource, "no sift_col index or sift_table")
+                .with_rows(fact.pg_rows),
         );
         return None;
     };
@@ -373,12 +307,8 @@ fn pick_covering_store<'a>(
         }
         if !store.caps.supports_zone_scan {
             trace.record(
-                RefusalRecord::new(
-                    "single",
-                    RefusalSlug::Format,
-                    "store format lacks zone scan capability",
-                )
-                .with_rows(fact.pg_rows),
+                RefusalRecord::new("single", RefusalSlug::Format, "store format lacks zone scan capability")
+                    .with_rows(fact.pg_rows),
             );
             continue;
         }
@@ -386,32 +316,18 @@ fn pick_covering_store<'a>(
     }
     if partial_refused {
         trace.record(
-            RefusalRecord::new(
-                "single",
-                RefusalSlug::Predicate,
-                "query WHERE does not imply partial index predicate",
-            )
-            .with_rows(fact.pg_rows),
+            RefusalRecord::new("single", RefusalSlug::Predicate, "query WHERE does not imply partial index predicate")
+                .with_rows(fact.pg_rows),
         );
     } else {
         trace.record(
-            RefusalRecord::new(
-                "single",
-                RefusalSlug::NoSource,
-                "no usable Sift store found",
-            )
-            .with_rows(fact.pg_rows),
+            RefusalRecord::new("single", RefusalSlug::NoSource, "no usable Sift store found").with_rows(fact.pg_rows),
         );
     }
     None
 }
 
-fn collect_agg_refs(
-    ir: &QueryIr,
-    root: ExprId,
-    out: &mut Vec<ExprId>,
-    has_unsorted_distinct: &mut bool,
-) {
+fn collect_agg_refs(ir: &QueryIr, root: ExprId, out: &mut Vec<ExprId>, has_unsorted_distinct: &mut bool) {
     let mut stack = vec![root];
     let mut steps = 0usize;
     let limit = ir.exprs.len().saturating_mul(4).max(64);
@@ -450,11 +366,8 @@ fn collect_const_eq_atts(ir: &QueryIr, fact_rti: u32) -> Vec<i16> {
         if q.is_join_clause {
             continue;
         }
-        if let Some(ExprKind::Op {
-            cmp: Some(CmpOp::Eq),
-            args,
-            ..
-        }) = ir.expr(strip_relabel(&ir.exprs, q.expr)).map(|e| &e.kind)
+        if let Some(ExprKind::Op { cmp: Some(CmpOp::Eq), args, .. }) =
+            ir.expr(strip_relabel(&ir.exprs, q.expr)).map(|e| &e.kind)
             && args.len() == 2
         {
             let a0 = ir.expr(strip_relabel(&ir.exprs, args[0])).map(|e| &e.kind);
@@ -481,10 +394,7 @@ fn compile_grouping_sets(ir: &QueryIr) -> Vec<u32> {
     for set in &ir.grouping_sets {
         let mut mask = 0u32;
         for &sgref in set {
-            if let Some(pos) = ir
-                .group_clause
-                .iter()
-                .position(|g| g.tle_sort_group_ref == sgref)
+            if let Some(pos) = ir.group_clause.iter().position(|g| g.tle_sort_group_ref == sgref)
                 && pos < 32
             {
                 mask |= 1u32 << pos;
@@ -495,12 +405,7 @@ fn compile_grouping_sets(ir: &QueryIr) -> Vec<u32> {
     masks
 }
 
-fn estimate_groups(
-    _ir: &QueryIr,
-    fact: &sift_plan_ir::RelIr,
-    group_atts: &[i16],
-    grouping_set_masks: &[u32],
-) -> f64 {
+fn estimate_groups(_ir: &QueryIr, fact: &sift_plan_ir::RelIr, group_atts: &[i16], grouping_set_masks: &[u32]) -> f64 {
     let rows = fact.pg_rows.max(1.0);
     let total = fact.pg_tuples.max(rows);
     if group_atts.is_empty() {
@@ -511,9 +416,7 @@ fn estimate_groups(
         .map(|&att| {
             fact.col_stat(att)
                 .filter(|s| !s.is_default && s.ndistinct > 0.0)
-                .map_or((rows * 0.1).max(1.0), |s| {
-                    card_ndv(s.ndistinct, total, rows)
-                })
+                .map_or((rows * 0.1).max(1.0), |s| card_ndv(s.ndistinct, total, rows))
         })
         .collect();
     if grouping_set_masks.is_empty() {
@@ -525,17 +428,9 @@ fn estimate_groups(
             sum += 1.0;
             continue;
         }
-        let sub: Vec<f64> = ndvs
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| (mask & (1u32 << (*i as u32))) != 0)
-            .map(|(_, &d)| d)
-            .collect();
-        sum += if sub.is_empty() {
-            1.0
-        } else {
-            card_ndv_multi(&sub, rows, 0.0).max(1.0)
-        };
+        let sub: Vec<f64> =
+            ndvs.iter().enumerate().filter(|(i, _)| (mask & (1u32 << (*i as u32))) != 0).map(|(_, &d)| d).collect();
+        sum += if sub.is_empty() { 1.0 } else { card_ndv_multi(&sub, rows, 0.0).max(1.0) };
     }
     sum.max(1.0)
 }

@@ -76,24 +76,18 @@ where
         let base = u64_at(p, 8);
         let mut v = vec![0i64; n];
         if p[0] == SIFT_CCN_BSS {
-            if !(2..=8).contains(&bw)
-                || (NODE_HEAD as u64) + rup8((n as u64) * (bw as u64)) > p.len() as u64
-            {
+            if !(2..=8).contains(&bw) || (NODE_HEAD as u64) + rup8((n as u64) * (bw as u64)) > p.len() as u64 {
                 return Err("a byte plane node of a chunk is shorter than its rows");
             }
             for (i, dst) in v.iter_mut().enumerate() {
-                let x = (0..bw).fold(0u64, |acc, b| {
-                    acc | (u64::from(p[NODE_HEAD + b * n + i]) << (8 * b))
-                });
+                let x = (0..bw).fold(0u64, |acc, b| acc | (u64::from(p[NODE_HEAD + b * n + i]) << (8 * b)));
                 *dst = base.wrapping_add(x) as i64;
             }
             return Ok(v);
         }
         let ckpts = (n - 1) / ROW_BLOCK;
         let res_off = NODE_HEAD + 8 + 8 * ckpts;
-        if !(1..=4).contains(&bw)
-            || (res_off as u64) + rup8((n as u64) * (bw as u64)) > p.len() as u64
-        {
+        if !(1..=4).contains(&bw) || (res_off as u64) + rup8((n as u64) * (bw as u64)) > p.len() as u64 {
             return Err("a byte delta node of a chunk is shorter than its rows");
         }
         let mind = u64_at(p, NODE_HEAD);
@@ -103,9 +97,7 @@ where
             let mut x_bytes = [0u8; 8];
             let at = res_off + i * bw;
             x_bytes[..bw].copy_from_slice(&p[at..at + bw]);
-            cur = cur
-                .wrapping_add(mind)
-                .wrapping_add(u64::from_ne_bytes(x_bytes));
+            cur = cur.wrapping_add(mind).wrapping_add(u64::from_ne_bytes(x_bytes));
             *dst = cur as i64;
         }
         Ok(v)
@@ -120,10 +112,7 @@ where
             return Ok(());
         }
         let v = self.byte_values(p)?;
-        let (lo, hi) = v
-            .iter()
-            .copied()
-            .fold((v[0], v[0]), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        let (lo, hi) = v.iter().copied().fold((v[0], v[0]), |(lo, hi), x| (lo.min(x), hi.max(x)));
         let bw = bytes_for((hi as u64).wrapping_sub(lo as u64)) as usize;
         self.put(&[SIFT_CCN_FORBYTE, bw as u8, 0, 0, 0, 0, 0, 0]);
         self.put(&lo.to_ne_bytes());
@@ -156,11 +145,7 @@ where
             return Err("a node of a chunk is shorter than its head");
         }
         let na = u32_at(p, len_off) as usize;
-        let nb = if two {
-            u32_at(p, len_off + 4) as usize
-        } else {
-            0
-        };
+        let nb = if two { u32_at(p, len_off + 4) as usize } else { 0 };
         if (head as u64) + (na as u64) + (nb as u64) > p.len() as u64 {
             return Err("a node of a chunk is longer than its parent says");
         }
@@ -198,10 +183,7 @@ where
         if 16u64 + (clen as u64) > p.len() as u64 {
             return Err("a wrapper of a chunk is longer than its parent says");
         }
-        if rawlen < NODE_HEAD
-            || (rawlen & 7) != 0
-            || (rawlen as u64) > (self.rows as u64) * 9 + 4096 + 64
-        {
+        if rawlen < NODE_HEAD || (rawlen & 7) != 0 || (rawlen as u64) > (self.rows as u64) * 9 + 4096 + 64 {
             return Err("a wrapper of a chunk unwraps to a length out of range");
         }
         self.found = true;
@@ -252,10 +234,7 @@ where
 /// Validates and unwraps zstd/`DELTA_BYTE`/`BSS` nodes in a codec blob for Vulkan GPU decode.
 ///
 /// Returns `Ok(BlobUnwrapOutcome::Unchanged)` when the blob needs no rewriting.
-pub fn unwrap_codec_blob<F>(
-    bytes: &[u8],
-    mut zstd_decompress: F,
-) -> Result<BlobUnwrapOutcome, &'static str>
+pub fn unwrap_codec_blob<F>(bytes: &[u8], mut zstd_decompress: F) -> Result<BlobUnwrapOutcome, &'static str>
 where
     F: FnMut(&[u8], &mut [u8]) -> Result<(), &'static str>,
 {
@@ -267,26 +246,14 @@ where
         return Err("a blob of a chunk has more rows than a chunk holds");
     }
     let root = &bytes[BLOB_HEAD..bytes.len() - BLOB_TAIL];
-    let mut look = Unwrap {
-        out: None,
-        zstd_decompress: &mut zstd_decompress,
-        found: false,
-        rows,
-        depth: 0,
-    };
+    let mut look = Unwrap { out: None, zstd_decompress: &mut zstd_decompress, found: false, rows, depth: 0 };
     look.node(root)?;
     if !look.found {
         return Ok(BlobUnwrapOutcome::Unchanged);
     }
     let mut tmp = Vec::with_capacity(bytes.len());
     tmp.extend_from_slice(&bytes[..BLOB_HEAD]);
-    let mut work = Unwrap {
-        out: Some(&mut tmp),
-        zstd_decompress: &mut zstd_decompress,
-        found: false,
-        rows,
-        depth: 0,
-    };
+    let mut work = Unwrap { out: Some(&mut tmp), zstd_decompress: &mut zstd_decompress, found: false, rows, depth: 0 };
     work.node(root)?;
     tmp.extend_from_slice(&bytes[bytes.len() - BLOB_TAIL..]);
     Ok(BlobUnwrapOutcome::Rewritten(tmp))

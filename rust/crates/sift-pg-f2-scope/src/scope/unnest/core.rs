@@ -4,10 +4,9 @@ use core::ffi::c_void;
 use sift_abi::agg::SVEC_DICT32;
 use sift_f2_agg::two_scope::compute_bin_mask;
 use sift_f2_agg::unnest::exec::{
-    SCMP_EQ, SCMP_NE, XTestConj, XTestEngine, XTestExecPlan, XTestPart, active_elem_range,
-    coalesce_active_spans_based, complement_chunk_bits, find_map_dict_code, or_jnull_chunk,
-    two_stream_date_bounds, two_stream_trunc_unit_supported, unnest_any_parents_based,
-    unnest_any_parents_pair_based,
+    SCMP_EQ, SCMP_NE, XTestConj, XTestEngine, XTestExecPlan, XTestPart, active_elem_range, coalesce_active_spans_based,
+    complement_chunk_bits, find_map_dict_code, or_jnull_chunk, two_stream_date_bounds, two_stream_trunc_unit_supported,
+    unnest_any_parents_based, unnest_any_parents_pair_based,
 };
 pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoBinPred as SiftTwoBinPredC;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -68,13 +67,7 @@ pub unsafe fn sift_rs_unnest_find_map_dict(
     }
     let hi_u = hi as usize;
     let (ok, at) = unsafe {
-        find_map_dict_code(
-            opt_slice(codes, hi_u),
-            opt_slice(valid, hi_u.div_ceil(64)),
-            lo as usize,
-            hi_u,
-            target,
-        )
+        find_map_dict_code(opt_slice(codes, hi_u), opt_slice(valid, hi_u.div_ceil(64)), lo as usize, hi_u, target)
     };
     *at_out = at;
     ok
@@ -94,11 +87,7 @@ pub unsafe fn sift_rs_unnest_active_elem_range(
         let np = n_parents as usize;
         let pw = np.div_ceil(64);
         let h = opt_slice(held, pw);
-        let dv = if doc_valid.is_null() {
-            None
-        } else {
-            Some(opt_slice(doc_valid, pw))
-        };
+        let dv = if doc_valid.is_null() { None } else { Some(opt_slice(doc_valid, pw)) };
         let offs = opt_slice(offsets, np + 1);
         let Some((lo, hi)) = active_elem_range(h, dv, offs, np) else {
             return false;
@@ -124,9 +113,7 @@ pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut XTestEngine, k: i32, stream: i3
         return;
     }
     eng.items[ku].stream = stream as usize;
-    eng.items[ku].parts = (0..(nparts as usize))
-        .map(|_| XTestPart { conj: Vec::new() })
-        .collect();
+    eng.items[ku].parts = (0..(nparts as usize)).map(|_| XTestPart { conj: Vec::new() }).collect();
 }
 #[derive(Debug)]
 pub struct SiftRsXtestAddConjArgs {
@@ -164,11 +151,7 @@ pub unsafe fn sift_rs_xtest_add_conj(
         if ku >= eng.items.len() || pu >= eng.items[ku].parts.len() {
             return;
         }
-        let sv = if is_text {
-            opt_slice(str_val, str_len as usize).to_vec()
-        } else {
-            Vec::new()
-        };
+        let sv = if is_text { opt_slice(str_val, str_len as usize).to_vec() } else { Vec::new() };
         eng.items[ku].parts[pu].conj.push(XTestConj {
             vcol: vcol as usize,
             kcol: (kcol >= 0).then_some(kcol as usize),
@@ -213,9 +196,7 @@ pub unsafe fn sift_rs_xtest_plan(ptr: *const XTestEngine, k: i32) -> XTestExecPl
         return XTestExecPlan::EvalSolo;
     }
     let eng = unsafe { &*ptr };
-    eng.items
-        .get(k as usize)
-        .map_or(XTestExecPlan::EvalSolo, |it| it.plan)
+    eng.items.get(k as usize).map_or(XTestExecPlan::EvalSolo, |it| it.plan)
 }
 fn prepare_conj_dict(cj: &mut XTestConj, evs: &[CSiftVec]) {
     unsafe {
@@ -294,13 +275,7 @@ fn eval_conj_base_ffi<'a>(
         vvalid
     }
 }
-fn apply_kcol_jnull(
-    kcol: Option<usize>,
-    ev: &[CSiftVec],
-    abs_at: usize,
-    cnt: usize,
-    bits: &mut [u64; VEC_WORDS],
-) {
+fn apply_kcol_jnull(kcol: Option<usize>, ev: &[CSiftVec], abs_at: usize, cnt: usize, bits: &mut [u64; VEC_WORDS]) {
     let Some(kcol) = kcol else {
         return;
     };
@@ -319,13 +294,7 @@ fn apply_kcol_jnull(
         or_jnull_chunk(kinds, kvalid, &mut bits[..nwords]);
     }
 }
-fn eval_conj_chunk_ffi(
-    cj: &XTestConj,
-    ev: &[CSiftVec],
-    abs_at: usize,
-    cnt: usize,
-    bits: &mut [u64; VEC_WORDS],
-) {
+fn eval_conj_chunk_ffi(cj: &XTestConj, ev: &[CSiftVec], abs_at: usize, cnt: usize, bits: &mut [u64; VEC_WORDS]) {
     eval_conj_base_ffi(cj, ev, abs_at, cnt, bits);
     apply_kcol_jnull(cj.kcol, ev, abs_at, cnt, bits);
 }
@@ -342,11 +311,7 @@ fn xtest_unpack_inputs<'a>(
         let evs = sift_pg_base::guard::opt_slice(ev, nev as usize);
         let offs = sift_pg_base::guard::opt_slice(offsets_in, np + 1);
         let held_sl = sift_pg_base::guard::opt_slice(held, VEC_WORDS);
-        let dv_sl = if doc_valid.is_null() {
-            None
-        } else {
-            Some(opt_slice(doc_valid, pwords))
-        };
+        let dv_sl = if doc_valid.is_null() { None } else { Some(opt_slice(doc_valid, pwords)) };
         (evs, offs, held_sl, dv_sl)
     }
 }
@@ -382,8 +347,7 @@ pub unsafe fn sift_rs_xtest_eval_item(
         }
         let np = n_parents as usize;
         let pwords = np.div_ceil(64);
-        let (evs, offs_in, held_sl, dv_sl) =
-            xtest_unpack_inputs(ev, nev, offsets_in, np, held, doc_valid);
+        let (evs, offs_in, held_sl, dv_sl) = xtest_unpack_inputs(ev, nev, offsets_in, np, held, doc_valid);
         let yes = &mut *yes_out.cast::<[u64; VEC_WORDS]>();
         let known = &mut *known_out.cast::<[u64; VEC_WORDS]>();
         let base = offs_in[0] & !63u32;
@@ -499,16 +463,11 @@ pub unsafe fn sift_rs_xtest_eval_pair(
         }
         let eng = &mut *ptr;
         let (ku1, ku2) = (k1 as usize, k2 as usize);
-        if ku1 >= eng.items.len()
-            || ku2 >= eng.items.len()
-            || !eng.items[ku1].active
-            || !eng.items[ku2].active
-        {
+        if ku1 >= eng.items.len() || ku2 >= eng.items.len() || !eng.items[ku1].active || !eng.items[ku2].active {
             return false;
         }
         let np = n_parents as usize;
-        let (evs, offs_in, held_sl, dv_sl) =
-            xtest_unpack_inputs(ev, nev, offsets_in, np, held, doc_valid);
+        let (evs, offs_in, held_sl, dv_sl) = xtest_unpack_inputs(ev, nev, offsets_in, np, held, doc_valid);
         let yes1 = &mut *yes1_out.cast::<[u64; VEC_WORDS]>();
         let known1 = &mut *known1_out.cast::<[u64; VEC_WORDS]>();
         let yes2 = &mut *yes2_out.cast::<[u64; VEC_WORDS]>();

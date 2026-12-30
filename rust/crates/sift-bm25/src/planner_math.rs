@@ -36,11 +36,7 @@ pub fn compute_bm25_index_work(
     let total_cost = dict_cost
         + (pages - lookup_pages - range_pages) * seq_cost
         + postings * cpu_operator_cost * POSTING_CPU_FRACTION;
-    Bm25IndexWork {
-        pages,
-        dict_cost,
-        total_cost,
-    }
+    Bm25IndexWork { pages, dict_cost, total_cost }
 }
 
 /// BM25 INCLUDE-column attribute test operators (`SIFT_AT_*` in `src/bm25/attr.h`).
@@ -98,10 +94,7 @@ pub fn span_intersect(a: PushdownSpan, b: PushdownSpan) -> PushdownSpan {
 #[inline]
 #[must_use]
 pub fn span_union(a: PushdownSpan, b: PushdownSpan) -> PushdownSpan {
-    PushdownSpan {
-        lo: a.lo.min(b.lo),
-        hi: a.hi.max(b.hi),
-    }
+    PushdownSpan { lo: a.lo.min(b.lo), hi: a.hi.max(b.hi) }
 }
 
 /// Mixes a column span with the whole heap according to physical correlation `rho`.
@@ -109,16 +102,10 @@ pub fn span_union(a: PushdownSpan, b: PushdownSpan) -> PushdownSpan {
 #[must_use]
 pub fn span_correlate(mut span: PushdownSpan, rho: f64) -> PushdownSpan {
     if rho < 0.0 {
-        span = PushdownSpan {
-            lo: 1.0 - span.hi,
-            hi: 1.0 - span.lo,
-        };
+        span = PushdownSpan { lo: 1.0 - span.hi, hi: 1.0 - span.lo };
     }
     let r2 = rho * rho;
-    PushdownSpan {
-        lo: r2 * span.lo,
-        hi: 1.0 - r2 * (1.0 - span.hi),
-    }
+    PushdownSpan { lo: r2 * span.lo, hi: 1.0 - r2 * (1.0 - span.hi) }
 }
 
 /// Computes `btree_descent_cost` (`pushdown.c`).
@@ -171,11 +158,7 @@ pub fn filter_estimate_finish(
 ) -> (f64, f64, f64, f64) {
     let minpages = ((tuples / rel_tuples.max(1.0) * rel_pages).ceil()).min(pages);
     pages = minpages + (1.0 - correlation * correlation) * (pages - minpages);
-    let lossy = if pages > maxentries {
-        1.0 - maxentries / pages
-    } else {
-        0.0
-    };
+    let lossy = if pages > maxentries { 1.0 - maxentries / pages } else { 0.0 };
     let mut sel = (tuples / rel_tuples.max(1.0)).min(1.0);
     sel += ((pages / rel_pages.max(1.0)).min(1.0) - sel) * lossy;
     let cost = index_cost + (tuples + pages.min(maxentries)) * filter_entry_cost;

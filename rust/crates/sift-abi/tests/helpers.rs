@@ -3,19 +3,17 @@ use std::cmp::Ordering;
 use sift_abi::align::{align_up, align4, align8, align8_u32, align8_u64, pad8};
 use sift_abi::bits::{bit_clear, bit_set, bit_test, popcount, words_for};
 use sift_abi::bytes::{
-    i16_at, i32_at, i64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at,
-    read_u16_le, read_u32_le, read_u64_le, try_i16_at, try_i32_at, try_i64_at, try_u16_at,
-    try_u32_at, try_u64_at, u16_at, u32_at, u64_at, word_at_le, write_u16_le, write_u32_le,
-    write_u64_le,
+    i16_at, i32_at, i64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at, read_u16_le,
+    read_u32_le, read_u64_le, try_i16_at, try_i32_at, try_i64_at, try_u16_at, try_u32_at, try_u64_at, u16_at, u32_at,
+    u64_at, word_at_le, write_u16_le, write_u32_le, write_u64_le,
 };
 use sift_abi::calendar::{
-    DAYS_1970_TO_2000, civil_from_days, date_month, days_from_civil, floor_div, month_first_day,
-    timestamp_month,
+    DAYS_1970_TO_2000, civil_from_days, date_month, days_from_civil, floor_div, month_first_day, timestamp_month,
 };
 use sift_abi::float::{f8_cmp, f8_order, f64_order_i64, kahan_add};
 use sift_abi::hash::{
-    crc32c, crc32c_extend, crc32c_update, du64_mix, du64_pair_hash, fmix32, fmix64, fold64,
-    hash_combine64, splitmix64, splitmix64_mix,
+    crc32c, crc32c_extend, crc32c_update, du64_mix, du64_pair_hash, fmix32, fmix64, fold64, hash_combine64, splitmix64,
+    splitmix64_mix,
 };
 use sift_abi::pg::{FROZEN_XID, USECS_PER_DAY};
 use sift_abi::varint::{get_varint_upto, put_varint, unzigzag, varint_len, zigzag};
@@ -112,10 +110,7 @@ fn byte_fields_roundtrip_unaligned() {
 
     assert_eq!(word_at_le(&[]), 0);
     assert_eq!(word_at_le(&[0x12, 0x34, 0x56]), 0x0056_3412);
-    assert_eq!(
-        word_at_le(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
-        u64::from_le_bytes([1, 2, 3, 4, 5, 6, 7, 8])
-    );
+    assert_eq!(word_at_le(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), u64::from_le_bytes([1, 2, 3, 4, 5, 6, 7, 8]));
 }
 
 #[test]
@@ -207,10 +202,7 @@ fn civil_dates_roundtrip_every_day_of_eight_centuries() {
         prev = (y, m, d);
     }
     assert_eq!(civil_from_days(DAYS_1970_TO_2000), (2000, 1, 1));
-    assert_eq!(
-        [floor_div(7, -2), floor_div(-7, -2), floor_div(-6, 3)],
-        [-4, 3, -2]
-    );
+    assert_eq!([floor_div(7, -2), floor_div(-7, -2), floor_div(-6, 3)], [-4, 3, -2]);
 }
 
 #[test]

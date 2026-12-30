@@ -3,8 +3,8 @@
 //! `src/agg/scope/{periods.c,periods_case.c,cover.c}`.
 
 use crate::scope_plan::{
-    BOUND_FLAG_UTC_ONLY, BT_LESS_EQUAL, OID_BOOL, OID_DATE, OID_INT2, OID_INT4, OID_INT8, OID_JSON,
-    OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ, OID_UNKNOWN, OID_UUID, OID_VARCHAR,
+    BOUND_FLAG_UTC_ONLY, BT_LESS_EQUAL, OID_BOOL, OID_DATE, OID_INT2, OID_INT4, OID_INT8, OID_JSON, OID_JSONB,
+    OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ, OID_UNKNOWN, OID_UUID, OID_VARCHAR,
 };
 
 /// PostgreSQL date/timestamp epoch and finite range constants.
@@ -65,18 +65,11 @@ pub const fn bound_finite(time_type: u32, val: i64) -> bool {
 pub const fn step_bound(time_type: u32, val: i64, delta: i32) -> Option<i64> {
     if time_type == OID_DATE {
         let d = val as i32;
-        let ok = if delta < 0 {
-            d > i32::MIN + 1 && is_valid_date(d - 1)
-        } else {
-            d < i32::MAX - 1 && is_valid_date(d + 1)
-        };
+        let ok =
+            if delta < 0 { d > i32::MIN + 1 && is_valid_date(d - 1) } else { d < i32::MAX - 1 && is_valid_date(d + 1) };
         if ok { Some((d + delta) as i64) } else { None }
     } else {
-        let ok = if delta < 0 {
-            val > PG_MIN_TIMESTAMP
-        } else {
-            val < PG_END_TIMESTAMP - 1
-        };
+        let ok = if delta < 0 { val > PG_MIN_TIMESTAMP } else { val < PG_END_TIMESTAMP - 1 };
         if ok { Some(val + delta as i64) } else { None }
     }
 }
@@ -186,9 +179,7 @@ pub const fn span_contains(outer: TimeSpan, inner: TimeSpan, time_type: u32) -> 
 pub fn spans_pairwise_disjoint(spans: &[TimeSpan], time_type: u32) -> bool {
     for i in 0..spans.len() {
         for j in 0..i {
-            if !span_before(spans[i], spans[j], time_type)
-                && !span_before(spans[j], spans[i], time_type)
-            {
+            if !span_before(spans[i], spans[j], time_type) && !span_before(spans[j], spans[i], time_type) {
                 return false;
             }
         }
@@ -199,40 +190,24 @@ pub fn spans_pairwise_disjoint(spans: &[TimeSpan], time_type: u32) -> bool {
 /// Tightens `span.lo` with `(val, strict)`.
 pub fn tighten_lo(span: &mut TimeSpan, val: i64, strict: bool, time_type: u32) {
     if !span.lo.has {
-        span.lo = TimeBound {
-            has: true,
-            strict,
-            val,
-        };
+        span.lo = TimeBound { has: true, strict, val };
         return;
     }
     let r = cmp_time(time_type, val, span.lo.val);
     if r > 0 || (r == 0 && strict) {
-        span.lo = TimeBound {
-            has: true,
-            strict,
-            val,
-        };
+        span.lo = TimeBound { has: true, strict, val };
     }
 }
 
 /// Tightens `span.hi` with `(val, strict)`.
 pub fn tighten_hi(span: &mut TimeSpan, val: i64, strict: bool, time_type: u32) {
     if !span.hi.has {
-        span.hi = TimeBound {
-            has: true,
-            strict,
-            val,
-        };
+        span.hi = TimeBound { has: true, strict, val };
         return;
     }
     let r = cmp_time(time_type, val, span.hi.val);
     if r < 0 || (r == 0 && strict) {
-        span.hi = TimeBound {
-            has: true,
-            strict,
-            val,
-        };
+        span.hi = TimeBound { has: true, strict, val };
     }
 }
 
@@ -275,11 +250,7 @@ pub fn refine_span_by_arms(
                         }
                         Some(prev) => {
                             let mut side = r;
-                            side.hi = TimeBound {
-                                has: true,
-                                strict: false,
-                                val: prev,
-                            };
+                            side.hi = TimeBound { has: true, strict: false, val: prev };
                             if span_nonempty(side, time_type) {
                                 next_rem.push(side);
                             }
@@ -295,11 +266,7 @@ pub fn refine_span_by_arms(
                         }
                         Some(next) => {
                             let mut side = r;
-                            side.lo = TimeBound {
-                                has: true,
-                                strict: false,
-                                val: next,
-                            };
+                            side.lo = TimeBound { has: true, strict: false, val: next };
                             if span_nonempty(side, time_type) {
                                 next_rem.push(side);
                             }
@@ -384,13 +351,7 @@ pub const fn date_to_ts_checked(d: i32) -> Option<i64> {
 }
 
 /// Matches `const_hi_micros` in `src/agg/scope/cover.c`.
-pub const fn const_hi_micros(
-    coltype: u32,
-    consttype: u32,
-    isnull: bool,
-    val: i64,
-    strat_raw: i32,
-) -> Option<i64> {
+pub const fn const_hi_micros(coltype: u32, consttype: u32, isnull: bool, val: i64, strat_raw: i32) -> Option<i64> {
     if isnull {
         return None;
     }

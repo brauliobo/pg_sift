@@ -1,8 +1,7 @@
 use sift_pg_agg_exec::host::PlanUnnestHooks;
 pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
     #[cfg(feature = "host-pg")]
-    sift_agg_two_dead_left_dim:
-        crate::agg::plan::unnest::cells::two_dead::sift_agg_two_dead_left_dim,
+    sift_agg_two_dead_left_dim: crate::agg::plan::unnest::cells::two_dead::sift_agg_two_dead_left_dim,
     #[cfg(feature = "host-pg")]
     sift_unnest_any: crate::agg::plan::unnest::cursor::sift_unnest_any,
     #[cfg(feature = "host-pg")]
@@ -14,9 +13,7 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
     #[cfg(feature = "host-pg")]
     un_pairs_eidx: |a0| unsafe { crate::agg::plan::unnest::pairs::un_pairs_eidx(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    un_pairs_emit: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::unnest::pairs::un_pairs_emit(a0.cast(), a1, a2, a3)
-    },
+    un_pairs_emit: |a0, a1, a2, a3| unsafe { crate::agg::plan::unnest::pairs::un_pairs_emit(a0.cast(), a1, a2, a3) },
     #[cfg(feature = "host-pg")]
     un_pairs_pidx: |a0| unsafe { crate::agg::plan::unnest::pairs::un_pairs_pidx(a0.cast()) },
     #[cfg(feature = "host-pg")]
@@ -27,13 +24,6 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
     },
     #[cfg(feature = "host-pg")]
     sift_rs_un_gather_dict_strview: |a0, a1, a2, a3, a4, a5| unsafe {
-        crate::agg::plan::unnest::pairs_api::sift_rs_un_gather_dict_strview(
-            a0,
-            a1,
-            a2.cast(),
-            a3,
-            a4,
-            a5,
-        )
+        crate::agg::plan::unnest::pairs_api::sift_rs_un_gather_dict_strview(a0, a1, a2.cast(), a3, a4, a5)
     },
 };

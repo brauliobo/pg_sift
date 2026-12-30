@@ -1,8 +1,6 @@
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
 use crate::common::host_out;
-use crate::conn::{
-    SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_changed_impl, sift_conn_keys_free,
-};
+use crate::conn::{SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_changed_impl, sift_conn_keys_free};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use crate::seg::core_exports::sift_rs_col_dir_read;
@@ -89,9 +87,8 @@ pub unsafe fn sift_rs_conn_found_proof(
     why_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err)
-        })?;
+        let dir: *mut c_void =
+            host_out(ptr::null_mut(), |output, err| sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err))?;
         *oldest = SiftConnStampC::default();
         *clean = true;
         let mut nsegs: c_int = 0;
@@ -113,11 +110,7 @@ pub unsafe fn sift_rs_conn_found_proof(
                 continue;
             }
             let seg: *mut SiftColSegmentC = cseg_open_impl(index, e, cur)?;
-            let st = if c < (*seg).nconn {
-                (*seg).conn[c as usize]
-            } else {
-                SiftConnStampC::default()
-            };
+            let st = if c < (*seg).nconn { (*seg).conn[c as usize] } else { SiftConnStampC::default() };
             cseg_close_impl(seg)?;
             all_clean &= (st.reserved & SIFT_CONN_STAMP_CLEAN) != 0;
             if st.lineage == 0 {

@@ -5,8 +5,8 @@ use crate::window::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQU
 use core::ffi::c_int;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
-    TIMESTAMPTZOID, VARCHAROID, VARHDRSZ,
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
+    VARCHAROID, VARHDRSZ,
 };
 
 pub const NUM_AT: u32 = 0;
@@ -75,14 +75,7 @@ pub fn filter_num_map(op: u32, place: u32, key: i64) -> Option<(u32, i64)> {
             },
             i64::MAX,
         ),
-        NUM_BELOW => (
-            if op == OP_EQ || lower {
-                OP_IN
-            } else {
-                OP_NOT_NULL
-            },
-            0,
-        ),
+        NUM_BELOW => (if op == OP_EQ || lower { OP_IN } else { OP_NOT_NULL }, 0),
         NUM_NAN => (
             if op == OP_EQ || op == OP_GE {
                 OP_GT
@@ -97,11 +90,7 @@ pub fn filter_num_map(op: u32, place: u32, key: i64) -> Option<(u32, i64)> {
         ),
         _ => return None,
     };
-    let final_i = if mapped_op == OP_IN || mapped_op == OP_NOT_NULL {
-        0
-    } else {
-        raw_i
-    };
+    let final_i = if mapped_op == OP_IN || mapped_op == OP_NOT_NULL { 0 } else { raw_i };
     Some((mapped_op, final_i))
 }
 
@@ -110,13 +99,10 @@ pub fn filter_pred_kind(col_class: u32, coltype: u32, valtype: u32, op: u32) -> 
     let is_text = |t: u32| matches!(t, TEXTOID | VARCHAROID);
     match col_class {
         SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL => ((is_int(coltype) && is_int(valtype))
-            || (coltype == valtype
-                && matches!(coltype, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | BOOLOID)))
+            || (coltype == valtype && matches!(coltype, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | BOOLOID)))
         .then_some(KIND_INT),
         SAGG_C_F64 => (valtype == FLOAT4OID || valtype == FLOAT8OID).then_some(KIND_F64),
-        SAGG_C_TEXT => {
-            (is_text(valtype) && (op == OP_EQ || op == OP_NE || op == OP_IN)).then_some(KIND_STR)
-        }
+        SAGG_C_TEXT => (is_text(valtype) && (op == OP_EQ || op == OP_NE || op == OP_IN)).then_some(KIND_STR),
         _ => None,
     }
 }

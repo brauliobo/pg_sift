@@ -21,10 +21,7 @@ fn int_op_range(
             && b.lo != i64::MIN
         {
             let abs = b.lo.abs();
-            return Ok(Some(IRange {
-                lo: -(abs - 1),
-                hi: abs - 1,
-            }));
+            return Ok(Some(IRange { lo: -(abs - 1), hi: abs - 1 }));
         }
     }
     let Some(a) = int_range_of(host, a0, quals, rtable)? else {
@@ -41,10 +38,7 @@ fn int_op_range(
     if op != 6 && op != 7 && n != 2 {
         return Ok(None);
     }
-    let same_nv = op == 2
-        && n == 2
-        && host.equal(a0, host.list_nth(args, 1)?)?
-        && !host.contain_volatile(a0)?;
+    let same_nv = op == 2 && n == 2 && host.equal(a0, host.list_nth(args, 1)?)? && !host.contain_volatile(a0)?;
     Ok(host.int_op_range(op, a, b, same_nv))
 }
 
@@ -59,39 +53,25 @@ fn int_call_range(
     if fid >= FIRST_NORMAL_OID || !(1..=3).contains(&n) {
         return Ok(None);
     }
-    if matches!(
-        fid,
-        F_GEN_SERIES_I4_2 | F_GEN_SERIES_I4_3 | F_GEN_SERIES_I8_2 | F_GEN_SERIES_I8_3
-    ) {
+    if matches!(fid, F_GEN_SERIES_I4_2 | F_GEN_SERIES_I4_3 | F_GEN_SERIES_I8_2 | F_GEN_SERIES_I8_3) {
         let a0 = host.list_nth(args, 0)?;
         let a1 = host.list_nth(args, 1)?;
         if host.node_tag(a0)? != TAG_CONST || host.node_tag(a1)? != TAG_CONST {
             return Ok(None);
         }
-        let (Some(a), Some(b)) = (int_range_of(host, a0, 0, 0)?, int_range_of(host, a1, 0, 0)?)
-        else {
+        let (Some(a), Some(b)) = (int_range_of(host, a0, 0, 0)?, int_range_of(host, a1, 0, 0)?) else {
             return Ok(None);
         };
-        return Ok(Some(IRange {
-            lo: a.lo.min(b.lo),
-            hi: a.hi.max(b.hi),
-        }));
+        return Ok(Some(IRange { lo: a.lo.min(b.lo), hi: a.hi.max(b.hi) }));
     }
     if matches!(fid, F_INT8_INT4 | F_INT8_INT2 | F_INT4_INT2) {
         return int_range_of(host, host.list_nth(args, 0)?, quals, rtable);
     }
     if matches!(
         fid,
-        F_LENGTH_TEXT
-            | F_CHAR_LENGTH_TEXT
-            | F_CHARACTER_LENGTH_TEXT
-            | F_OCTET_LENGTH_TEXT
-            | F_LENGTH_BPCHAR
+        F_LENGTH_TEXT | F_CHAR_LENGTH_TEXT | F_CHARACTER_LENGTH_TEXT | F_OCTET_LENGTH_TEXT | F_LENGTH_BPCHAR
     ) {
-        return Ok(Some(IRange {
-            lo: 0,
-            hi: MAX_ALLOC_SIZE,
-        }));
+        return Ok(Some(IRange { lo: 0, hi: MAX_ALLOC_SIZE }));
     }
     if fid == F_INT4_NUMERIC
         && let Some((lo, hi)) = run_extract_date_range(host, args, quals, rtable)?
@@ -136,10 +116,7 @@ pub(crate) fn int_range_of(
             let ctag = host.node_tag(c)?;
             if ctag == TAG_SAOP {
                 let (_opno, use_or, sargs) = host.saop_info(c)?;
-                if use_or
-                    && host.list_len(sargs)? == 2
-                    && host.equal(host.list_nth(sargs, 0)?, n)?
-                {
+                if use_or && host.list_len(sargs)? == 2 && host.equal(host.list_nth(sargs, 0)?, n)? {
                     let a = host.list_nth(sargs, 1)?;
                     if host.node_tag(a)? == TAG_CONST
                         && let Some(b) = host.const_int_array_bounds(c)?
@@ -208,8 +185,8 @@ pub fn run_int_op_overflows(
     if !hit {
         return Ok(false);
     }
-    let safe = int_op_range(host, op, args, quals, rtable)?
-        .is_some_and(|r| r.lo <= r.hi && r.lo >= -max - 1 && r.hi <= max);
+    let safe =
+        int_op_range(host, op, args, quals, rtable)?.is_some_and(|r| r.lo <= r.hi && r.lo >= -max - 1 && r.hi <= max);
     Ok(!safe)
 }
 
@@ -247,8 +224,7 @@ pub(crate) fn run_int_expr_in(
     if n == 0 || host.contain_volatile(n)? {
         return Ok(false);
     }
-    Ok(int_range_of(host, n, quals, rtable)?
-        .is_some_and(|r| r.lo <= r.hi && r.lo >= lo && r.hi <= hi))
+    Ok(int_range_of(host, n, quals, rtable)?.is_some_and(|r| r.lo <= r.hi && r.lo >= lo && r.hi <= hi))
 }
 
 pub fn run_extract_date_range(
@@ -280,18 +256,7 @@ pub fn run_extract_date_range(
         return Ok(None);
     };
     let (min_d, max_date_d, _) = host.date_limits();
-    if !noi
-        && !date_in_range_depth(
-            host,
-            host.list_nth(fargs, 1)?,
-            min_d,
-            max_date_d,
-            false,
-            quals,
-            rtable,
-            0,
-        )?
-    {
+    if !noi && !date_in_range_depth(host, host.list_nth(fargs, 1)?, min_d, max_date_d, false, quals, rtable, 0)? {
         return Ok(None);
     }
     Ok(Some((flo, fhi)))

@@ -1,19 +1,17 @@
 use super::distinct::SiftDictEnc;
 use super::elem::{
-    PAG_MAP_GROUPS, PAG_MAP_ROW_DIMS, PAG_MAP_ROW_ELEM_GROUPS, PAG_MAP_ROW_GROUPS,
-    SIFT_PAG_DERIVED_CARD, SIFT_PCUBE_KIND, add_cube_group, add_map_row_cube, attach_elem_enum,
-    best_nullflag_leaf, cube_exists_group, date_time_leaf, elem_cube_flags, joint_fits_group,
-    pick_enum_leaf, sort_entity_leaf,
+    PAG_MAP_GROUPS, PAG_MAP_ROW_DIMS, PAG_MAP_ROW_ELEM_GROUPS, PAG_MAP_ROW_GROUPS, SIFT_PAG_DERIVED_CARD,
+    SIFT_PCUBE_KIND, add_cube_group, add_map_row_cube, attach_elem_enum, best_nullflag_leaf, cube_exists_group,
+    date_time_leaf, elem_cube_flags, joint_fits_group, pick_enum_leaf, sort_entity_leaf,
 };
 use super::plan::{
-    SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_PAG_DECLARED_GROUPS, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
-    SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, SiftPreaggPlan, SiftRows, sift_pag_derived_dist,
-    sift_pag_dict_codes_kept,
+    SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_PAG_DECLARED_GROUPS, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
+    SIFT_PDIM_NULLFLAG, SiftPreaggPlan, SiftRows, sift_pag_derived_dist, sift_pag_dict_codes_kept,
 };
 use core::ffi::c_int;
 use sift_f2_preagg::wire::{
-    SIFT_PAG_ENUM_SLOTS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS,
-    SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
+    SIFT_PAG_ENUM_SLOTS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_PER_FACT,
+    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
 };
 #[derive(Debug)]
 pub struct SiftPagPlanDerivedArgs {
@@ -27,16 +25,7 @@ pub struct SiftPagPlanDerivedArgs {
     pub row_card: *const u8,
 }
 pub unsafe fn sift_pag_plan_derived(
-    SiftPagPlanDerivedArgs {
-        rows,
-        dicts,
-        plan,
-        fk,
-        month,
-        nout,
-        raw,
-        row_card,
-    }: SiftPagPlanDerivedArgs,
+    SiftPagPlanDerivedArgs { rows, dicts, plan, fk, month, nout, raw, row_card }: SiftPagPlanDerivedArgs,
 ) -> bool {
     unsafe {
         let (r, pl) = (&*rows, &mut *plan);
@@ -50,35 +39,12 @@ pub unsafe fn sift_pag_plan_derived(
         pl.ncols = r.ncols;
         for n in 1..=(nout.max(0) as usize) {
             let dims = [fk, month, first, first + 1];
-            let kinds = [
-                SIFT_PDIM_INT64,
-                SIFT_PDIM_MONTH,
-                SIFT_PDIM_DICT32,
-                SIFT_PDIM_DICT32,
-            ];
+            let kinds = [SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_DICT32];
             if month >= 0 {
                 let cap = if n == 1 { 4096 } else { 8192 };
-                add_cube_group(
-                    r,
-                    pl,
-                    flags,
-                    group1,
-                    &dims[..n + 2],
-                    &kinds[..n + 2],
-                    cap,
-                    &[],
-                );
+                add_cube_group(r, pl, flags, group1, &dims[..n + 2], &kinds[..n + 2], cap, &[]);
             }
-            add_cube_group(
-                r,
-                pl,
-                flags,
-                group1,
-                &dims[2..2 + n],
-                &kinds[2..2 + n],
-                4096,
-                &dist[..ndist],
-            );
+            add_cube_group(r, pl, flags, group1, &dims[2..2 + n], &kinds[2..2 + n], 4096, &dist[..ndist]);
         }
         pl.exempt = (1u64 << pl.ncubes) - 1;
         let mut best: [(c_int, u8, u32); PAG_MAP_ROW_DIMS] = [(0, 0, 0); PAG_MAP_ROW_DIMS];
@@ -162,12 +128,7 @@ pub unsafe fn sift_pag_plan_derived(
         if enum_leaf >= 0 {
             for i in 0..(pl.ncubes.max(0) as usize) {
                 let cd = &mut pl.cube[i];
-                cd.flags |= SIFT_PCUBE_ELEM_ENUM
-                    | if cd.bin_meas != 0 {
-                        SIFT_PCUBE_ELEM_ENUM_NN
-                    } else {
-                        0
-                    };
+                cd.flags |= SIFT_PCUBE_ELEM_ENUM | if cd.bin_meas != 0 { SIFT_PCUBE_ELEM_ENUM_NN } else { 0 };
                 cd.enum_leaf = enum_leaf as u16;
             }
         }
@@ -221,16 +182,7 @@ fn add_elem_combo_group(
         return;
     }
     if !cube_exists_group(Some(rows), plan, flags, group1, &dims[..nd], &dkind[..nd]) {
-        add_cube_group(
-            rows,
-            plan,
-            flags,
-            group1,
-            &dims[..nd],
-            &dkind[..nd],
-            groups,
-            dist,
-        );
+        add_cube_group(rows, plan, flags, group1, &dims[..nd], &dkind[..nd], groups, dist);
     }
 }
 fn add_elem_combo(
@@ -249,9 +201,7 @@ fn add_elem_combo(
 ) {
     unsafe {
         let g1 = (*rows.cols.add(elem_leaf as usize)).group1;
-        add_elem_combo_group(
-            rows, plan, flags, g1, nf_leaf, d0, k0, d1, k1, elem_leaf, elem_kind, groups, dist,
-        );
+        add_elem_combo_group(rows, plan, flags, g1, nf_leaf, d0, k0, d1, k1, elem_leaf, elem_kind, groups, dist);
     }
 }
 fn is_primary_bucket_cube(rows: &SiftRows, plan: &SiftPreaggPlan, k: usize) -> bool {
@@ -294,11 +244,7 @@ unsafe fn add_map_row_dim_cubes(
     dist: &[c_int],
 ) {
     unsafe {
-        let groups = if flags == SIFT_PCUBE_ELEMENTS {
-            PAG_MAP_ROW_ELEM_GROUPS
-        } else {
-            PAG_MAP_ROW_GROUPS
-        };
+        let groups = if flags == SIFT_PCUBE_ELEMENTS { PAG_MAP_ROW_ELEM_GROUPS } else { PAG_MAP_ROW_GROUPS };
         let mut emitted = 0usize;
         for i in 0..cand_dims.len() {
             if emitted >= PAG_MAP_ROW_DIMS || (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
@@ -306,12 +252,7 @@ unsafe fn add_map_row_dim_cubes(
             }
             let rdim = cand_dims[i];
             let rkind = cand_kinds[i];
-            if rdim == ent_leaf
-                || rdim == mon_leaf
-                || rdim == nf_leaf
-                || rdim < 0
-                || rdim >= rows.ncols
-            {
+            if rdim == ent_leaf || rdim == mon_leaf || rdim == nf_leaf || rdim < 0 || rdim >= rows.ncols {
                 continue;
             }
             let mut dims: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
@@ -328,21 +269,11 @@ unsafe fn add_map_row_dim_cubes(
                 continue;
             }
             let exists = cube_exists_group(Some(rows), plan, flags, g1, &dims[..nd], &dkind[..nd]);
-            let fits = !exists
-                && joint_fits_group(rows, dicts, flags, g1, &dims[..nd], &dkind[..nd], groups);
+            let fits = !exists && joint_fits_group(rows, dicts, flags, g1, &dims[..nd], &dkind[..nd], groups);
             if !fits {
                 continue;
             }
-            add_cube_group(
-                rows,
-                plan,
-                flags,
-                g1,
-                &dims[..nd],
-                &dkind[..nd],
-                groups,
-                dist,
-            );
+            add_cube_group(rows, plan, flags, g1, &dims[..nd], &dkind[..nd], groups, dist);
             if flags == SIFT_PCUBE_KIND {
                 let last = (plan.ncubes - 1) as usize;
                 attach_elem_enum(rows, dicts, &mut plan.cube[last], g1);
@@ -366,20 +297,11 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
         let rf = row_first.max(0) as usize;
         let rl = row_last.max(0) as usize;
         let nelem = pl.ncubes.max(0) as usize;
-        let nf_leaf = if rf < rl {
-            best_nullflag_leaf(pl, rf, rl)
-        } else {
-            -1
-        };
+        let nf_leaf = if rf < rl { best_nullflag_leaf(pl, rf, rl) } else { -1 };
         let ent_leaf = sort_entity_leaf(r, nf_leaf);
         let mon_leaf = date_time_leaf(r, nf_leaf, ent_leaf);
         let ent_dist: Vec<c_int> = if ent_leaf >= 0 {
-            dist_s
-                .iter()
-                .copied()
-                .filter(|&d| d != ent_leaf)
-                .take(SIFT_PREAGG_MAX_DIST)
-                .collect()
+            dist_s.iter().copied().filter(|&d| d != ent_leaf).take(SIFT_PREAGG_MAX_DIST).collect()
         } else {
             dist_s.to_vec()
         };
@@ -405,20 +327,7 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
             }
             let before = pl.ncubes as usize;
             if flags == SIFT_PCUBE_KIND && nf_leaf >= 0 {
-                add_elem_combo(
-                    r,
-                    pl,
-                    flags,
-                    nf_leaf,
-                    -1,
-                    0,
-                    -1,
-                    0,
-                    el,
-                    ek,
-                    PAG_MAP_GROUPS,
-                    dist_s,
-                );
+                add_elem_combo(r, pl, flags, nf_leaf, -1, 0, -1, 0, el, ek, PAG_MAP_GROUPS, dist_s);
             }
             for (d1, k1, d2, k2) in [
                 (ent_leaf, SIFT_PDIM_INT64, -1, 0),
@@ -426,20 +335,7 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
                 (ent_leaf, SIFT_PDIM_INT64, mon_leaf, SIFT_PDIM_MONTH),
             ] {
                 if d1 >= 0 && (d2 >= 0 || k2 == 0) {
-                    add_elem_combo(
-                        r,
-                        pl,
-                        flags,
-                        nf_leaf,
-                        d1,
-                        k1,
-                        d2,
-                        k2,
-                        el,
-                        ek,
-                        PAG_MAP_ROW_GROUPS,
-                        dist_s,
-                    );
+                    add_elem_combo(r, pl, flags, nf_leaf, d1, k1, d2, k2, el, ek, PAG_MAP_ROW_GROUPS, dist_s);
                 }
             }
             if flags == SIFT_PCUBE_KIND {
@@ -500,21 +396,7 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
                         dist_s,
                     );
                 }
-                add_elem_combo_group(
-                    r,
-                    pl,
-                    flags,
-                    g1,
-                    nf_leaf,
-                    -1,
-                    0,
-                    -1,
-                    0,
-                    -1,
-                    0,
-                    PAG_MAP_GROUPS,
-                    dist_s,
-                );
+                add_elem_combo_group(r, pl, flags, g1, nf_leaf, -1, 0, -1, 0, -1, 0, PAG_MAP_GROUPS, dist_s);
                 for j in before..(pl.ncubes as usize) {
                     attach_elem_enum(r, dicts, &mut pl.cube[j], g1);
                 }
@@ -530,14 +412,12 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
             if flags == SIFT_PCUBE_KIND {
                 let d_use: &[c_int] = if ent_leaf >= 0 { &ent_dist } else { dist_s };
                 add_map_row_dim_cubes(
-                    r, dicts, pl, flags, g1, nf_leaf, ent_leaf, mon_leaf, -1, 0, cdims, ckinds,
-                    d_use,
+                    r, dicts, pl, flags, g1, nf_leaf, ent_leaf, mon_leaf, -1, 0, cdims, ckinds, d_use,
                 );
             } else if flags == SIFT_PCUBE_ELEMENTS {
                 let d_use: &[c_int] = if ent_leaf >= 0 { &[] } else { dist_s };
                 add_map_row_dim_cubes(
-                    r, dicts, pl, flags, g1, nf_leaf, ent_leaf, mon_leaf, el, ek, cdims, ckinds,
-                    d_use,
+                    r, dicts, pl, flags, g1, nf_leaf, ent_leaf, mon_leaf, el, ek, cdims, ckinds, d_use,
                 );
             }
         }
@@ -546,9 +426,7 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
                 if (pl.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
                     break;
                 }
-                if !is_primary_bucket_cube(r, pl, k)
-                    || (pl.cube[k].flags & SIFT_PCUBE_KIND) != SIFT_PCUBE_KIND
-                {
+                if !is_primary_bucket_cube(r, pl, k) || (pl.cube[k].flags & SIFT_PCUBE_KIND) != SIFT_PCUBE_KIND {
                     continue;
                 }
                 let el = c_int::from(pl.cube[k].dim_leaf[0]);
@@ -589,14 +467,7 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
                         dims[nd] = sec as i32;
                         dkind[nd] = SIFT_PDIM_DICT32;
                         nd += 1;
-                        let exists = cube_exists_group(
-                            Some(r),
-                            pl,
-                            SIFT_PCUBE_KIND,
-                            g1,
-                            &dims[..nd],
-                            &dkind[..nd],
-                        );
+                        let exists = cube_exists_group(Some(r), pl, SIFT_PCUBE_KIND, g1, &dims[..nd], &dkind[..nd]);
                         let fits = !exists
                             && joint_fits_group(
                                 r,
@@ -680,9 +551,7 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
                     continue;
                 }
                 let tier_dims = match tier {
-                    0 if ent_leaf >= 0 && mon_leaf >= 0 => {
-                        Some((ent_leaf, SIFT_PDIM_INT64, mon_leaf, SIFT_PDIM_MONTH))
-                    }
+                    0 if ent_leaf >= 0 && mon_leaf >= 0 => Some((ent_leaf, SIFT_PDIM_INT64, mon_leaf, SIFT_PDIM_MONTH)),
                     1 if ent_leaf >= 0 => Some((ent_leaf, SIFT_PDIM_INT64, -1, 0)),
                     2 if mon_leaf >= 0 => Some((mon_leaf, SIFT_PDIM_MONTH, -1, 0)),
                     _ => None,

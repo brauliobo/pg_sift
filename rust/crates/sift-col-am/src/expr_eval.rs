@@ -42,12 +42,7 @@ pub trait ExprEvalHost {
     fn coal_put_const_batch(&mut self, val: u64, mask: &[u64], nw: usize) -> Result<(), SiftError>;
     fn coal_put_const_row(&mut self, val: u64, r: u16) -> Result<(), SiftError>;
     fn coal_put_vec_word(&mut self, in_idx: usize, take: u64, w: u16) -> Result<(), SiftError>;
-    fn derive_put_mask(
-        &mut self,
-        mask: &[u64],
-        nw: usize,
-        all_valid: &mut bool,
-    ) -> Result<(), SiftError>;
+    fn derive_put_mask(&mut self, mask: &[u64], nw: usize, all_valid: &mut bool) -> Result<(), SiftError>;
     fn derive_end(&mut self, all_valid: bool) -> Result<(), SiftError>;
     fn reset_result_cx(&mut self) -> Result<(), SiftError>;
     fn reset_econtext(&mut self) -> Result<(), SiftError>;
@@ -58,11 +53,7 @@ pub trait ExprEvalHost {
     fn val_cache_step_row(&mut self, r: u16) -> Result<(), SiftError>;
     fn val_cache_finish_batch(&mut self) -> Result<(), SiftError>;
     fn has_step(&self) -> bool;
-    fn step_runs(
-        &mut self,
-        heads_mask: &mut [u64; VEC_WORDS],
-        head_of: &mut [u16; VEC_LEN],
-    ) -> Result<u16, SiftError>;
+    fn step_runs(&mut self, heads_mask: &mut [u64; VEC_WORDS], head_of: &mut [u16; VEC_LEN]) -> Result<u16, SiftError>;
     fn copy_eval_from_head(&mut self, dst: u16, src: u16);
     fn zero_out_valid(&mut self);
     fn or_out_valid_word(&mut self, w: usize, bits: u64);
@@ -112,11 +103,7 @@ pub fn run_coal_eval(
                     let bit = b.trailing_zeros() as u16;
                     b &= b - 1;
                     let r = (w as u16) * 64 + bit;
-                    let v = if !byval {
-                        host.copy_eval_datum(ca.const_val)?
-                    } else {
-                        ca.const_val
-                    };
+                    let v = if !byval { host.copy_eval_datum(ca.const_val)? } else { ca.const_val };
                     host.set_eval_row(r, v, false);
                 }
             }
@@ -203,14 +190,7 @@ pub fn run_pgexpr_eval(
     let mut heads_mask = [0u64; VEC_WORDS];
     let mut head_of = [0u16; VEC_LEN];
     let _ = host.step_runs(&mut heads_mask, &mut head_of)?;
-    run_eval_rows(
-        host,
-        coal_active,
-        coal_all_simple,
-        coal_args,
-        &heads_mask,
-        n_raw,
-    )?;
+    run_eval_rows(host, coal_active, coal_all_simple, coal_args, &heads_mask, n_raw)?;
     let nw = mask_nwords(n_raw);
     for w in 0..nw {
         let mut b = mask[w] & !heads_mask[w];

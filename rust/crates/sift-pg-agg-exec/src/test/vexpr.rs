@@ -2,9 +2,9 @@ use crate::abi::vec::CSiftI128;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::test::leaves::{check_eval, check_free, check_zone};
 use crate::test::pg::{
-    TestResult, fc_arg, fc_string, init_srf, pg_datum_fmt, pg_jsonb_exists, pg_numeric_is_nan,
-    pg_palloc_aligned, pg_raise, pg_read_jsonb_arr, pg_read_numeric_arr, read_bool_arr,
-    read_f64_arr, read_i32_arr, read_i64_arr, read_raw_arr, srf_put, str_to_text_datum,
+    TestResult, fc_arg, fc_string, init_srf, pg_datum_fmt, pg_jsonb_exists, pg_numeric_is_nan, pg_palloc_aligned,
+    pg_raise, pg_read_jsonb_arr, pg_read_numeric_arr, read_bool_arr, read_f64_arr, read_i32_arr, read_i64_arr,
+    read_raw_arr, srf_put, str_to_text_datum,
 };
 use crate::test::win::fmt_scaled_i128;
 use crate::vexpr::compile::sift_vexpr_compile;
@@ -13,16 +13,16 @@ use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{
-    SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL,
-    SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
+    SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_F64, SVEC_I32,
+    SVEC_I64, SVEC_NUM64, SVEC_NUM128,
 };
 use sift_abi::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID};
 use sift_pg_base::zero::FromZeros;
 const ERRCODE_SYNTAX_ERROR: i32 = 0x0100_0212;
 use crate::consts::{
-    SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL,
-    SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN,
-    SVX_MOD, SVX_MUL, SVX_NEG, SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
+    SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL, SVX_CONST,
+    SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN, SVX_MOD, SVX_MUL, SVX_NEG,
+    SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
 };
 use sift_pg_base::abi::consts::{ERRCODE_FEATURE_NOT_SUPPORTED, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 struct VxParser<'a> {
@@ -51,10 +51,7 @@ impl<'a> VxParser<'a> {
     fn read_word(&mut self) -> String {
         self.skip_ws();
         let start = self.pos;
-        while self.pos < self.bytes.len()
-            && self.bytes[self.pos] != b' '
-            && self.bytes[self.pos] != b')'
-        {
+        while self.pos < self.bytes.len() && self.bytes[self.pos] != b' ' && self.bytes[self.pos] != b')' {
             self.pos += 1;
         }
         String::from_utf8_lossy(&self.bytes[start..self.pos]).into_owned()
@@ -69,13 +66,7 @@ impl<'a> VxParser<'a> {
             self.parse_atom(&atom)
         }
     }
-    fn alloc_col(
-        &mut self,
-        ty: u32,
-        aux: i32,
-        scale: i16,
-        prec: u8,
-    ) -> TestResult<*mut CSiftVexprNode> {
+    fn alloc_col(&mut self, ty: u32, aux: i32, scale: i16, prec: u8) -> TestResult<*mut CSiftVexprNode> {
         let n = self.alloc(SVX_COL, ty)?;
         unsafe {
             let n = &mut *n;
@@ -114,11 +105,7 @@ impl<'a> VxParser<'a> {
                 && matches!(a.as_bytes()[a.len() - 2], b'n' | b'N')
                 && a.as_bytes()[a.len() - 1].is_ascii_digit() =>
             {
-                let ty = if a.as_bytes()[a.len() - 2] == b'n' {
-                    SVEC_NUM64
-                } else {
-                    SVEC_NUM128
-                };
+                let ty = if a.as_bytes()[a.len() - 2] == b'n' { SVEC_NUM64 } else { SVEC_NUM128 };
                 let n = self.alloc(SVX_CONST, ty)?;
                 let num = a[..a.len() - 2].parse::<i64>().unwrap_or(0);
                 let scale = i16::from(a.as_bytes()[a.len() - 1] - b'0');
@@ -147,10 +134,7 @@ impl<'a> VxParser<'a> {
                 }
                 Ok(n)
             }
-            _ => Err(pg_raise(
-                ERRCODE_SYNTAX_ERROR,
-                &format!("unknown atom \"{a}\""),
-            )),
+            _ => Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown atom \"{a}\""))),
         }
     }
     fn expect_close(&mut self, msg: &str) -> TestResult<()> {
@@ -165,10 +149,7 @@ impl<'a> VxParser<'a> {
     fn parse_list(&mut self) -> TestResult<*mut CSiftVexprNode> {
         let op = self.read_word();
         if op == "when" || op == "else" {
-            return Err(pg_raise(
-                ERRCODE_SYNTAX_ERROR,
-                &format!("\"{op}\" outside a case"),
-            ));
+            return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("\"{op}\" outside a case")));
         }
         if op.len() >= 7 && op.starts_with("cast_n") && op.as_bytes()[6].is_ascii_digit() {
             let n = self.alloc(SVX_CAST, SVEC_NUM128)?;
@@ -179,11 +160,8 @@ impl<'a> VxParser<'a> {
                 (*n).args[0] = arg0;
                 (*n).nargs = 1;
                 let arg0 = &*arg0;
-                (*n).r#type = if arg0.r#type == SVEC_I32 || arg0.r#type == SVEC_NUM64 {
-                    SVEC_NUM64
-                } else {
-                    SVEC_NUM128
-                };
+                (*n).r#type =
+                    if arg0.r#type == SVEC_I32 || arg0.r#type == SVEC_NUM64 { SVEC_NUM64 } else { SVEC_NUM128 };
             }
             return Ok(n);
         }
@@ -216,33 +194,19 @@ impl<'a> VxParser<'a> {
             "extract" => (SVX_EXTRACT, 0),
             "extracttz" => (SVX_EXTRACT, 1),
             _ => {
-                return Err(pg_raise(
-                    ERRCODE_SYNTAX_ERROR,
-                    &format!("unknown operator \"{op}\""),
-                ));
+                return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown operator \"{op}\"")));
             }
         };
         let n = self.alloc(kind, SVEC_I64)?;
         unsafe { (*n).aux = aux };
         if kind == SVX_DATE_TRUNC || kind == SVX_EXTRACT {
-            const UNITS: &[&str] = &[
-                "second", "minute", "hour", "day", "week", "month", "quarter", "year",
-            ];
-            const FIELDS: &[&str] = &[
-                "year", "quarter", "month", "day", "dow", "isodow", "doy", "hour", "minute",
-                "epoch",
-            ];
+            const UNITS: &[&str] = &["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
+            const FIELDS: &[&str] =
+                &["year", "quarter", "month", "day", "dow", "isodow", "doy", "hour", "minute", "epoch"];
             let word = self.read_word();
-            let list = if kind == SVX_DATE_TRUNC {
-                UNITS
-            } else {
-                FIELDS
-            };
+            let list = if kind == SVX_DATE_TRUNC { UNITS } else { FIELDS };
             let Some(found) = list.iter().position(|&w| w == word) else {
-                return Err(pg_raise(
-                    ERRCODE_SYNTAX_ERROR,
-                    &format!("unknown calendar name \"{word}\""),
-                ));
+                return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown calendar name \"{word}\"")));
             };
             let arg0 = self.parse_expr()?;
             self.expect_close("a list is not closed")?;
@@ -251,11 +215,7 @@ impl<'a> VxParser<'a> {
                 (*n).zone = if aux != 0 { self.zone } else { ptr::null_mut() };
                 (*n).args[0] = arg0;
                 (*n).nargs = 1;
-                (*n).r#type = if kind == SVX_DATE_TRUNC {
-                    SVEC_I64
-                } else {
-                    SVEC_NUM64
-                };
+                (*n).r#type = if kind == SVX_DATE_TRUNC { SVEC_I64 } else { SVEC_NUM64 };
             }
             return Ok(n);
         }
@@ -318,10 +278,8 @@ impl<'a> VxParser<'a> {
                 (*n).r#type = if aux != 0 { SVEC_F64 } else { SVEC_I64 };
             } else if kind == SVX_CASE {
                 (*n).r#type = (*(*n).args[1]).r#type;
-            } else if matches!(
-                kind,
-                SVX_CMP | SVX_AND | SVX_OR | SVX_NOT | SVX_IS_NULL | SVX_IS_NOT_NULL | SVX_MASK_IN
-            ) {
+            } else if matches!(kind, SVX_CMP | SVX_AND | SVX_OR | SVX_NOT | SVX_IS_NULL | SVX_IS_NOT_NULL | SVX_MASK_IN)
+            {
                 (*n).r#type = SVEC_BOOL;
             } else if (*n).nargs > 0 {
                 (*n).r#type = (*(*n).args[0]).r#type;
@@ -332,19 +290,10 @@ impl<'a> VxParser<'a> {
 }
 fn compile_vx_text(text: &str, prog: &mut CSiftVexprProg) -> TestResult<(bool, i32)> {
     unsafe {
-        let mut parser = VxParser {
-            bytes: text.as_bytes(),
-            pos: 0,
-            pool: Vec::new(),
-            zone: check_zone()?.cast(),
-        };
+        let mut parser = VxParser { bytes: text.as_bytes(), pos: 0, pool: Vec::new(), zone: check_zone()?.cast() };
         let root = parser.parse_expr()?;
         let root = &*root;
-        let ts_kind = if root.kind == SVX_DATE_TRUNC {
-            if root.zone.is_null() { 1 } else { 2 }
-        } else {
-            0
-        };
+        let ts_kind = if root.kind == SVX_DATE_TRUNC { if root.zone.is_null() { 1 } else { 2 } } else { 0 };
         let ok = sift_vexpr_compile(root, prog);
         Ok((ok, ts_kind))
     }
@@ -379,10 +328,7 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
         let mut prog: CSiftVexprProg = FromZeros::new_zeroed();
         let (ok, ts_kind) = compile_vx_text(&text, &mut prog)?;
         if !ok {
-            return Err(pg_raise(
-                ERRCODE_FEATURE_NOT_SUPPORTED as i32,
-                "the program is not one the machine runs",
-            ));
+            return Err(pg_raise(ERRCODE_FEATURE_NOT_SUPPORTED as i32, "the program is not one the machine runs"));
         }
         let (c0, n0) = read_i64_arr(fcinfo, 1)?;
         let n = c0.len();
@@ -395,29 +341,16 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
         let (c4, n4) = read_f64_arr(fcinfo, 5)?;
         let (md, mn) = read_bool_arr(fcinfo, 6)?;
         let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7)?;
-        let opt_read =
-            |idx: i32,
-             f: fn(*mut sift_abi::HostCallInfo, i32) -> TestResult<(Vec<u64>, Vec<bool>)>|
-             -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
-                let (_, isnull, _) = fc_arg(fcinfo, idx)?;
-                if isnull {
-                    Ok(None)
-                } else {
-                    Ok(Some(f(fcinfo, idx)?))
-                }
-            };
+        let opt_read = |idx: i32,
+                        f: fn(*mut sift_abi::HostCallInfo, i32) -> TestResult<(Vec<u64>, Vec<bool>)>|
+         -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
+            let (_, isnull, _) = fc_arg(fcinfo, idx)?;
+            if isnull { Ok(None) } else { Ok(Some(f(fcinfo, idx)?)) }
+        };
         let (_, act_null, _) = fc_arg(fcinfo, 8)?;
-        let act_arr = if act_null {
-            None
-        } else {
-            Some(read_bool_arr(fcinfo, 8)?)
-        };
+        let act_arr = if act_null { None } else { Some(read_bool_arr(fcinfo, 8)?) };
         let (_, c5_null, _) = fc_arg(fcinfo, 9)?;
-        let c5 = if c5_null {
-            None
-        } else {
-            Some(read_i64_arr(fcinfo, 9)?)
-        };
+        let c5 = if c5_null { None } else { Some(read_i64_arr(fcinfo, 9)?) };
         let c6 = opt_read(10, pg_read_numeric_arr)?;
         let c7 = opt_read(11, |fc, i| read_raw_arr(fc, i, TIMESTAMPOID))?;
         let c8 = opt_read(12, |fc, i| read_raw_arr(fc, i, DATEOID))?;
@@ -546,18 +479,9 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
             }
         }
         let masks = [
-            CSiftVexprMaskIn {
-                bits: bits[0].as_ptr(),
-                valid: mvalid[0].as_ptr(),
-            },
-            CSiftVexprMaskIn {
-                bits: bits[1].as_ptr(),
-                valid: mvalid[1].as_ptr(),
-            },
-            CSiftVexprMaskIn {
-                bits: bits[2].as_ptr(),
-                valid: mvalid[2].as_ptr(),
-            },
+            CSiftVexprMaskIn { bits: bits[0].as_ptr(), valid: mvalid[0].as_ptr() },
+            CSiftVexprMaskIn { bits: bits[1].as_ptr(), valid: mvalid[1].as_ptr() },
+            CSiftVexprMaskIn { bits: bits[2].as_ptr(), valid: mvalid[2].as_ptr() },
         ];
         let mut active = [0u64; SIFT_VEC_WORDS];
         match &act_arr {
@@ -574,21 +498,12 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
                 }
             }
         }
-        let vin = CSiftVexprIn {
-            cols: vecs.as_ptr(),
-            masks: masks.as_ptr(),
-        };
-        let mut vout = CSiftVexprOut {
-            is_bool: false,
-            vec: ptr::null(),
-            true_bits: ptr::null(),
-            known_bits: ptr::null(),
-        };
+        let vin = CSiftVexprIn { cols: vecs.as_ptr(), masks: masks.as_ptr() };
+        let mut vout =
+            CSiftVexprOut { is_bool: false, vec: ptr::null(), true_bits: ptr::null(), known_bits: ptr::null() };
         let vctx = check_eval(
             (&raw mut prog).cast(),
-            (&raw const vin)
-                .cast::<sift_abi::handles::SiftVexprIn>()
-                .cast_mut(),
+            (&raw const vin).cast::<sift_abi::handles::SiftVexprIn>().cast_mut(),
             active.as_mut_ptr(),
             n as i32,
             (&raw mut vout).cast(),
@@ -613,17 +528,12 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
                     rnulls[1] = !ok_v;
                     if ok_v {
                         let txt = match ov.r#type {
-                            SVEC_I32 => {
-                                core::ptr::read_unaligned(ov.data.cast::<i32>().add(i)).to_string()
-                            }
+                            SVEC_I32 => core::ptr::read_unaligned(ov.data.cast::<i32>().add(i)).to_string(),
                             SVEC_I64 if ts_kind != 0 => {
-                                let ts =
-                                    core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)) as u64;
+                                let ts = core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)) as u64;
                                 pg_datum_fmt(ts_kind, ts, 0.0, 0)?
                             }
-                            SVEC_I64 => {
-                                core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)).to_string()
-                            }
+                            SVEC_I64 => core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)).to_string(),
                             SVEC_NUM64 => {
                                 let v = core::ptr::read_unaligned(ov.data.cast::<i64>().add(i));
                                 fmt_vx_i128(v as u64, if v < 0 { -1 } else { 0 }, ov.scale)

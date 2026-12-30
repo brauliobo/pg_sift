@@ -5,11 +5,7 @@
 /// (`sift_vacuum_rewrite_cap`).
 #[inline]
 pub const fn rewrite_cap(vacuum_rewrite_limit_mb: u32) -> u64 {
-    if vacuum_rewrite_limit_mb == 0 {
-        u64::MAX
-    } else {
-        (vacuum_rewrite_limit_mb as u64) << 20
-    }
+    if vacuum_rewrite_limit_mb == 0 { u64::MAX } else { (vacuum_rewrite_limit_mb as u64) << 20 }
 }
 
 /// Bytes of rewriting a VACUUM pass may start (`sift_vacuum_rewrite_budget`).
@@ -17,16 +13,8 @@ pub const fn rewrite_cap(vacuum_rewrite_limit_mb: u32) -> u64 {
 /// Only non-aggressive autovacuum workers are held to `vacuum_rewrite_limit_mb`;
 /// `VACUUM FREEZE`, anti-wraparound, and explicit user `VACUUM` are never cut short.
 #[inline]
-pub const fn rewrite_budget(
-    vacuum_rewrite_limit_mb: u32,
-    aggressive: bool,
-    is_autovacuum: bool,
-) -> u64 {
-    if aggressive || !is_autovacuum {
-        u64::MAX
-    } else {
-        rewrite_cap(vacuum_rewrite_limit_mb)
-    }
+pub const fn rewrite_budget(vacuum_rewrite_limit_mb: u32, aggressive: bool, is_autovacuum: bool) -> u64 {
+    if aggressive || !is_autovacuum { u64::MAX } else { rewrite_cap(vacuum_rewrite_limit_mb) }
 }
 
 /// Action decided by [`VacuumRewritePolicy`] after each VACUUM merge step.
@@ -60,10 +48,7 @@ impl VacuumRewritePolicy {
     /// Decide whether a space/truncation cleanup step must be deferred to pre-commit
     /// because VACUUM is running inside a parallel worker without a transaction ID or snapshot.
     #[inline]
-    pub const fn check_parallel_space_step(
-        in_parallel_mode: bool,
-        has_active_snapshot: bool,
-    ) -> VacuumPolicyAction {
+    pub const fn check_parallel_space_step(in_parallel_mode: bool, has_active_snapshot: bool) -> VacuumPolicyAction {
         if in_parallel_mode || !has_active_snapshot {
             VacuumPolicyAction::DeferToPreCommit
         } else {

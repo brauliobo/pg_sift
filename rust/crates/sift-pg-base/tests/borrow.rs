@@ -24,22 +24,12 @@ static sift_pg_layout: SiftPgLayout = SiftPgLayout {
 #[test]
 fn nullable_nodes_preserve_list_positions() {
     let tags = [11, 13];
-    let cells = [
-        ptr::from_ref(&tags[0]),
-        ptr::null(),
-        ptr::from_ref(&tags[1]),
-    ];
-    let header = Header {
-        len: 3,
-        cells: cells.as_ptr(),
-    };
+    let cells = [ptr::from_ref(&tags[0]), ptr::null(), ptr::from_ref(&tags[1])];
+    let header = Header { len: 3, cells: cells.as_ptr() };
     // SAFETY: the test layout describes the immutable cells and node headers.
     let list = unsafe { PgListRef::<Node>::from_raw(ptr::from_ref(&header).cast()) };
     assert_eq!(list.len(), 3);
-    assert_eq!(
-        list.iter().map(|n| n.map(|n| n.tag())).collect::<Vec<_>>(),
-        [Some(11), None, Some(13)]
-    );
+    assert_eq!(list.iter().map(|n| n.map(|n| n.tag())).collect::<Vec<_>>(), [Some(11), None, Some(13)]);
     assert!(list.get(usize::MAX).is_none());
     assert!(list.get(0).unwrap().var().is_none());
     // SAFETY: NIL is empty.

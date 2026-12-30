@@ -3,15 +3,9 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_bm25::posting::phrase::pos_next_record;
 use sift_bm25::posting::posblk_stream::{
-    PosStreamBits, PosblkStreamPlan, posblk_stream_plan, posblk_stream_put_gap,
-    posblk_stream_write_preamble,
+    PosStreamBits, PosblkStreamPlan, posblk_stream_plan, posblk_stream_put_gap, posblk_stream_write_preamble,
 };
-pub unsafe fn sift_rs_pos_next(
-    p: *const u8,
-    end: *const u8,
-    n_out: &mut u32,
-    last_out: &mut u32,
-) -> *const u8 {
+pub unsafe fn sift_rs_pos_next(p: *const u8, end: *const u8, n_out: &mut u32, last_out: &mut u32) -> *const u8 {
     unsafe {
         if p.is_null() || end.is_null() || p >= end {
             return ptr::null();
@@ -53,10 +47,8 @@ pub unsafe fn sift_rs_posctx_rank(
         let widx = *widx_io;
         let pop = active_kernels().popcount;
         if idx > widx {
-            let delta = pop(
-                off_bytes.add((widx as usize) * (w as usize)),
-                ((idx - widx) as usize) * (w as usize),
-            ) as u32;
+            let delta =
+                pop(off_bytes.add((widx as usize) * (w as usize)), ((idx - widx) as usize) * (w as usize)) as u32;
             *wrank_io += delta;
         }
         *widx_io = idx;
@@ -110,20 +102,10 @@ pub unsafe fn sift_rs_posblk_bits_preamble(
         return;
     }
     let (wr, fs, cs) = unsafe { (&mut *w, first, count) };
-    let plan = PosblkStreamPlan {
-        header,
-        width,
-        multi,
-        kr: kr.max(0) as u32,
-    };
+    let plan = PosblkStreamPlan { header, width, multi, kr: kr.max(0) as u32 };
     posblk_stream_write_preamble(wr, plan, fs, cs);
 }
-pub unsafe fn sift_rs_posblk_bits_gap(
-    w: *mut PosStreamBits,
-    gap: u32,
-    kr: c_int,
-    upper: bool,
-) -> usize {
+pub unsafe fn sift_rs_posblk_bits_gap(w: *mut PosStreamBits, gap: u32, kr: c_int, upper: bool) -> usize {
     if w.is_null() {
         return 0;
     }

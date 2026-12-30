@@ -2,17 +2,14 @@ use crate::SiftTermFreq;
 use crate::consts::LIMIT_FACET_CHUNK_SBS;
 use crate::guard::opt_slice;
 use crate::index_access::facet::FacetRlsState;
-use crate::index_access::facet_exec::{
-    facet_f2_chunk_run_rs, facet_f2_tidbridge_add_rs, facet_f2_tidbridge_probe_rs,
-};
+use crate::index_access::facet_exec::{facet_f2_chunk_run_rs, facet_f2_tidbridge_add_rs, facet_f2_tidbridge_probe_rs};
 pub(crate) use crate::index_access::facet_reduce::{FacetBufferState, FacetReduceState};
 use crate::index_access::host::build::{
-    Bm25aHybridBatch, bm25a_facet_f2_fetch_tag_try, bm25a_facet_f2_find_store_try,
-    bm25a_facet_stat_inc,
+    Bm25aHybridBatch, bm25a_facet_f2_fetch_tag_try, bm25a_facet_f2_find_store_try, bm25a_facet_stat_inc,
 };
 use crate::index_access::host::system::{
-    bm25a_analyze_doc_try, bm25a_format_version, bm25a_index_close, bm25a_limit, bm25a_mcxt_delete,
-    bm25a_mcxt_reset, bm25a_pfree, bm25a_phase_visit, bm25a_text_slice, bm25a_work_mem_kb,
+    bm25a_analyze_doc_try, bm25a_format_version, bm25a_index_close, bm25a_limit, bm25a_mcxt_delete, bm25a_mcxt_reset,
+    bm25a_pfree, bm25a_phase_visit, bm25a_text_slice, bm25a_work_mem_kb,
 };
 use crate::index_access::{block_sb, with_mcxt};
 use core::ffi::{c_int, c_void};
@@ -51,13 +48,7 @@ impl F2FacetState {
     fn flush_counts(&mut self, last: bool) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_FLUSH_COUNTS);
         if self.reduce.is_none() {
-            self.reduce = Some(FacetReduceState::begin(
-                self.mcxt,
-                self.rsinfo,
-                self.lim,
-                !last,
-                0,
-            )?);
+            self.reduce = Some(FacetReduceState::begin(self.mcxt, self.rsinfo, self.lim, !last, 0)?);
         }
         if let Some(red) = self.reduce.as_mut() {
             for (k, v) in self.counts.drain() {
@@ -69,16 +60,7 @@ impl F2FacetState {
     }
     fn add_value(&mut self, s: &[u8]) -> Result<(), SiftError> {
         let (mut terms, mut dl, mut nterms) = (ptr::null_mut::<SiftTermFreq>(), 0u32, 0);
-        unsafe {
-            bm25a_analyze_doc_try(
-                self.fan,
-                s.as_ptr(),
-                s.len() as i32,
-                &mut terms,
-                &mut dl,
-                &mut nterms,
-            )
-        }?;
+        unsafe { bm25a_analyze_doc_try(self.fan, s.as_ptr(), s.len() as i32, &mut terms, &mut dl, &mut nterms) }?;
         if nterms <= 0 {
             return Ok(());
         }
@@ -98,18 +80,12 @@ impl F2FacetState {
         }
         Ok(())
     }
-    fn add_page(
-        &mut self,
-        blk: u32,
-        offmask: &[u64; SIFT_OFFMASK_WORDS],
-    ) -> Result<bool, SiftError> {
+    fn add_page(&mut self, blk: u32, offmask: &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError> {
         let sb = block_sb(blk);
         if self.nsbs == 0 || sb != self.last_sb {
             let mut br_bytes = 0usize;
             if self.nsbs > 0 {
-                unsafe {
-                    facet_f2_tidbridge_add_rs(self.br.cast(), 0, ptr::null(), &mut br_bytes)
-                }?;
+                unsafe { facet_f2_tidbridge_add_rs(self.br.cast(), 0, ptr::null(), &mut br_bytes) }?;
                 if self.nsbs == self.chunk_sbs || br_bytes >= self.bridge_bytes {
                     self.cutoff_sb = sb;
                     self.chunk_cut = true;
@@ -134,9 +110,7 @@ impl F2FacetState {
             unsafe { opt_slice(b.live, nw) }
         } else {
             probed.resize(nw.max(1), 0);
-            let hits = unsafe {
-                facet_f2_tidbridge_probe_rs(self.br.cast(), b.tid, b.live, b.n, probed.as_mut_ptr())
-            };
+            let hits = unsafe { facet_f2_tidbridge_probe_rs(self.br.cast(), b.tid, b.live, b.n, probed.as_mut_ptr()) };
             if hits == 0 {
                 return Ok(());
             }
@@ -151,15 +125,7 @@ impl F2FacetState {
                 if has_tag {
                     let packed = unsafe { *b.tid.add(r) };
                     let (mut t, mut must_free) = (ptr::null_mut(), false);
-                    unsafe {
-                        bm25a_facet_f2_fetch_tag_try(
-                            self.rc,
-                            self.attno,
-                            packed,
-                            &mut t,
-                            &mut must_free,
-                        )
-                    }?;
+                    unsafe { bm25a_facet_f2_fetch_tag_try(self.rc, self.attno, packed, &mut t, &mut must_free) }?;
                     if !t.is_null() {
                         let (mut sp, mut sl) = (ptr::null(), 0);
                         unsafe { bm25a_text_slice(t, &mut sp, &mut sl) };
@@ -198,8 +164,7 @@ pub(crate) fn try_f2_facets(
             bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1);
             return Ok(false);
         }
-        let (ok, attno, leaf, col_idx, ops, tquals, fan) =
-            bm25a_facet_f2_find_store_try(heap, findex, mcxt)?;
+        let (ok, attno, leaf, col_idx, ops, tquals, fan) = bm25a_facet_f2_find_store_try(heap, findex, mcxt)?;
         if !ok {
             bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1);
             return Ok(false);
@@ -237,29 +202,16 @@ pub(crate) fn try_f2_facets(
                 st.rc = ptr::null_mut();
                 let st_ptr: *mut F2FacetState = &mut st;
                 let chunk_res = with_mcxt(chunkcx, || {
-                    let emit_fn: Box<
-                        dyn FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>,
-                    > = Box::new(move |blk, mask| { &mut *st_ptr }.add_page(blk, mask));
+                    let emit_fn: Box<dyn FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> =
+                        Box::new(move |blk, mask| { &mut *st_ptr }.add_page(blk, mask));
                     let mut rls = FacetRlsState::open(heap, ptr::null_mut(), chunkcx, emit_fn)?;
                     struct F2PageCtx<'a> {
                         st: *mut F2FacetState,
                         rls: &'a mut Option<
-                            FacetRlsState<
-                                Box<
-                                    dyn FnMut(
-                                        u32,
-                                        &[u64; SIFT_OFFMASK_WORDS],
-                                    )
-                                        -> Result<bool, SiftError>,
-                                >,
-                            >,
+                            FacetRlsState<Box<dyn FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>>>,
                         >,
                     }
-                    unsafe extern "C" fn f2_page_cb(
-                        arg: *mut c_void,
-                        blk: u32,
-                        offmask: *const u64,
-                    ) -> bool {
+                    unsafe extern "C" fn f2_page_cb(arg: *mut c_void, blk: u32, offmask: *const u64) -> bool {
                         unsafe {
                             let ctx = &mut *(arg.cast::<F2PageCtx<'_>>());
                             let st = &mut *ctx.st;
@@ -303,10 +255,7 @@ pub(crate) fn try_f2_facets(
                             }
                         }
                     }
-                    let mut pctx = F2PageCtx {
-                        st: st_ptr,
-                        rls: &mut rls,
-                    };
+                    let mut pctx = F2PageCtx { st: st_ptr, rls: &mut rls };
                     let ntids = sift_pg_base::guard::host_out(0u64, |output, eb| {
                         facet_f2_chunk_run_rs(
                             heap,
@@ -348,9 +297,7 @@ pub(crate) fn try_f2_facets(
                     break;
                 }
                 if st.cutoff_sb <= lo_sb {
-                    return Err(SiftError::invariant(format!(
-                        "sift.facets f2 chunk made no progress at sb {lo_sb}"
-                    )));
+                    return Err(SiftError::invariant(format!("sift.facets f2 chunk made no progress at sb {lo_sb}")));
                 }
                 lo_sb = st.cutoff_sb;
             }

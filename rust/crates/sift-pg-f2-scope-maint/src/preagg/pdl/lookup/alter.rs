@@ -2,10 +2,7 @@
 
 use crate::preagg::pdl::lookup::*;
 
-pub unsafe extern "C" fn sift_list_lookup_journal_alter(
-    index: *mut sift_abi::HostRel,
-    before: u64,
-) {
+pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut sift_abi::HostRel, before: u64) {
     pg_call(|| {
         f2c_phase_visit(165);
         let ok_a = sift_pdl_pg_am_col_amoptions(before)?;
@@ -31,9 +28,7 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(
                 let rn = sift_pdl_pg_get_rel_name(u64::from(edge.rel))?;
                 ereport_err(
                     PDL_ERR_LOCK_NOT_AVAIL,
-                    &format!("could not lock dependent index \"{}\"", unsafe {
-                        cstr_to_str(rn)
-                    }),
+                    &format!("could not lock dependent index \"{}\"", unsafe { cstr_to_str(rn) }),
                     None,
                     None,
                 )?;
@@ -67,10 +62,7 @@ pub unsafe extern "C" fn sift_list_lookup_check_type(heap: u32, col: *const c_ch
         }
         let preagg_am = sift_pdl_preagg_am();
         depend_scan_each(heap, |edge| {
-            if edge.subid != i32::from(att)
-                || edge.deptype != PDL_DEPENDENCY_NORMAL
-                || edge.rel_subid != 0
-            {
+            if edge.subid != i32::from(att) || edge.deptype != PDL_DEPENDENCY_NORMAL || edge.rel_subid != 0 {
                 return Ok(());
             }
             let isc = sift_pdl_pg_col_is_index_oid(u64::from(edge.rel))?;
@@ -81,11 +73,9 @@ pub unsafe extern "C" fn sift_list_lookup_check_type(heap: u32, col: *const c_ch
                 ereport_err(
                     PDL_ERR_DEP_OBJECTS,
                     "cannot alter type of a column used by list_lookup",
-                    Some(&format!(
-                        "Index {} depends on column \"{}\".",
-                        unsafe { cstr_to_str(rn) },
-                        unsafe { cstr_to_str(col) }
-                    )),
+                    Some(&format!("Index {} depends on column \"{}\".", unsafe { cstr_to_str(rn) }, unsafe {
+                        cstr_to_str(col)
+                    })),
                     None,
                 )?;
             }

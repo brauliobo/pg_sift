@@ -5,9 +5,7 @@ use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::distinct::fused_spill::{sift_rs_fused_spill_create, sift_rs_fused_spill_next_emit};
 use crate::distinct::key::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
-use crate::group::dist_tiered::{
-    DIST_TIER_ACTIVE, DIST_TIER_IDLE, group_dist_live_bytes, sift_ht_ext_ptr,
-};
+use crate::group::dist_tiered::{DIST_TIER_ACTIVE, DIST_TIER_IDLE, group_dist_live_bytes, sift_ht_ext_ptr};
 use crate::group::summary::group_dist_note_peak;
 use crate::leaf::dist::{FusedSpillWrap, fused_spill_wrap_drop, register_owned_wrap};
 use crate::leaf::dist_rows::{DrainCtx, group_dist_put_slot_prefix, sift_r3_dist_row_to_dist_pg};
@@ -33,9 +31,7 @@ pub fn sift_r3_dt_tiered_try_inline(acc: &mut CAggAcc, val: u64) -> bool {
     let tag = (w & SIFT_TIER_TAG_MASK) as u32;
     if tag == SIFT_TIER_EMPTY {
         acc.v0 = val;
-        acc.n = ((w & SIFT_TIER_NAN_BIT)
-            | u64::from(SIFT_TIER_INLINE)
-            | (1u64 << SIFT_TIER_CNT_SHIFT)) as i64;
+        acc.n = ((w & SIFT_TIER_NAN_BIT) | u64::from(SIFT_TIER_INLINE) | (1u64 << SIFT_TIER_CNT_SHIFT)) as i64;
         return true;
     }
     if tag == SIFT_TIER_INLINE {
@@ -87,9 +83,7 @@ unsafe extern "C" fn drain_tiered_cb(arg: *mut c_void, val: u64) {
     unsafe {
         let c = &mut *arg.cast::<DrainCtx>();
         if c.st.is_ok() {
-            c.st = crate::leaf::dist_rows::group_dist_add_pair(
-                c.g, c.set, c.slot, c.k, c.s, val as i64,
-            );
+            c.st = crate::leaf::dist_rows::group_dist_add_pair(c.g, c.set, c.slot, c.k, c.s, val as i64);
         }
     }
 }
@@ -159,23 +153,11 @@ unsafe fn ensure_fused_spill(
             }
         };
         let has_gk = set.nk > 0 && !(*g).gkeys.is_null();
-        let rs = sift_rs_fused_spill_create(
-            (*g).cx,
-            avail,
-            (*g).exec_budget,
-            if has_gk { set } else { ptr::null() },
-        );
+        let rs = sift_rs_fused_spill_create((*g).cx, avail, (*g).exec_budget, if has_gk { set } else { ptr::null() });
         if rs.is_null() {
-            return Err(sift_host::SiftError::oom(
-                "out of memory creating fused spill",
-                String::new(),
-            ));
+            return Err(sift_host::SiftError::oom("out of memory creating fused spill", String::new()));
         }
-        let wrap = Box::into_raw(Box::new(FusedSpillWrap {
-            cx: (*g).cx,
-            own: ptr::null_mut(),
-            rs,
-        }));
+        let wrap = Box::into_raw(Box::new(FusedSpillWrap { cx: (*g).cx, own: ptr::null_mut(), rs }));
         (*wrap).own = register_owned_wrap((*g).cx, wrap.cast(), fused_spill_wrap_drop)?.cast();
         *slot_p = wrap.cast();
         Ok(wrap.cast())
@@ -192,14 +174,7 @@ unsafe fn fused_spill_put(
         let w = &*fs;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
         let mut ci = false;
-        let st = crate::distinct::fused_spill::fused_spill_put(
-            w.rs.cast(),
-            gkey,
-            gkey_len,
-            val,
-            mask,
-            &mut ci,
-        );
+        let st = crate::distinct::fused_spill::fused_spill_put(w.rs.cast(), gkey, gkey_len, val, mask, &mut ci);
         drop(_old_mcxt);
         if st.is_ok() && ci {
             crate::abi::pg_leaves::check_interrupts()?;
@@ -232,11 +207,7 @@ unsafe extern "C" fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut ma
             if !c.st.is_ok() {
                 return;
             }
-            let s = if !c.by_gid.is_null() {
-                *c.by_gid.add(gid as usize)
-            } else {
-                ptr::null()
-            };
+            let s = if !c.by_gid.is_null() { *c.by_gid.add(gid as usize) } else { ptr::null() };
             if let Some(fp) = (*c.g).dist_fused_put {
                 let set_idx = c.set.offset_from((*c.g).set) as u32;
                 let f_idx = c.fg.offset_from((*c.g).fused_plan) as u32;
@@ -256,17 +227,9 @@ unsafe extern "C" fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut ma
                         c.st = st;
                         return;
                     }
-                    c.st = crate::leaf::dist::try_call_dist_put(
-                        c.g,
-                        c.set,
-                        dslot,
-                        (*c.k).buf,
-                        (*c.k).len,
-                    );
+                    c.st = crate::leaf::dist::try_call_dist_put(c.g, c.set, dslot, (*c.k).buf, (*c.k).len);
                 } else {
-                    c.st = crate::leaf::dist_rows::group_dist_add_pair(
-                        c.g, c.set, dslot, c.k, s, val as i64,
-                    );
+                    c.st = crate::leaf::dist_rows::group_dist_add_pair(c.g, c.set, dslot, c.k, s, val as i64);
                 }
                 if !c.st.is_ok() {
                     return;
@@ -288,23 +251,13 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
     slot: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut k = CSiftBytes {
-            cx: ptr::null_mut(),
-            buf: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
-        let ts = if !(*set).dstate.tiered.is_null() {
-            *(*set).dstate.tiered.add(slot as usize)
-        } else {
-            ptr::null_mut()
-        };
+        let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
+        let ts =
+            if !(*set).dstate.tiered.is_null() { *(*set).dstate.tiered.add(slot as usize) } else { ptr::null_mut() };
         let j = *(*g).dagg.add(slot as usize) as usize;
         sift_dkey_init(&raw mut k, (*g).cx);
         let groups_in_pairs = crate::group::dist_ops::group_dist_groups_in_pairs(g, set);
-        if !(*set).dstate.tier.is_null()
-            && *(*set).dstate.tier.add(slot as usize) == DIST_TIER_ACTIVE
-        {
+        if !(*set).dstate.tier.is_null() && *(*set).dstate.tier.add(slot as usize) == DIST_TIER_ACTIVE {
             let mut ctx = DrainCtx {
                 g,
                 set,
@@ -323,9 +276,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
                     continue;
                 }
                 let s = ht.slots.add(i);
-                let acc = sift_ht_ext_ptr(ht, s)
-                    .add(*(*g).off.add(j) as usize)
-                    .cast::<CAggAcc>();
+                let acc = sift_ht_ext_ptr(ht, s).add(*(*g).off.add(j) as usize).cast::<CAggAcc>();
                 let tag = tiered_tag(acc);
                 if groups_in_pairs && tag == 0 {
                     let st = crate::group::dist_ops::group_dist_note_group(g, set, s);
@@ -400,21 +351,11 @@ unsafe fn try_run_emit_with_by_gid(
         if grouped {
             super::direct::try_pg(|| {
                 crate::pipe::pg_exec::sift_du64g_set_budget(target.cast(), avail);
-                crate::pipe::pg_exec::sift_du64g_groups(
-                    target.cast(),
-                    cb.cast(),
-                    (&raw mut ctx).cast(),
-                );
+                crate::pipe::pg_exec::sift_du64g_groups(target.cast(), cb.cast(), (&raw mut ctx).cast());
             })
         } else {
             crate::guard::call_host(|eb| {
-                super::leaves::sift_pg_fused_each(
-                    target.cast(),
-                    cb,
-                    (&raw mut ctx).cast(),
-                    avail,
-                    eb,
-                )
+                super::leaves::sift_pg_fused_each(target.cast(), cb, (&raw mut ctx).cast(), avail, eb)
             })
         }?;
         ctx.st
@@ -478,12 +419,7 @@ pub(crate) unsafe fn dt_fused_spill_finish(
         let (mut nparts, mut part) = (0u32, 0u32);
         loop {
             crate::abi::pg_leaves::check_interrupts()?;
-            crate::distinct::fused_spill::fused_spill_finish_part(
-                w.rs.cast(),
-                part,
-                avail,
-                &mut nparts,
-            )?;
+            crate::distinct::fused_spill::fused_spill_finish_part(w.rs.cast(), part, avail, &mut nparts)?;
             let (mut prefix, mut plen, mut mask) = (ptr::null(), 0u32, 0u64);
             while sift_rs_fused_spill_next_emit(w.rs, &mut prefix, &mut plen, &mut mask) {
                 crate::group::dist::group_dist_emit_mask(g, set, fg, prefix, plen, mask)?;
@@ -532,12 +468,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
             return Ok(());
         }
         group_dist_note_peak(g.cast());
-        let mut k = CSiftBytes {
-            cx: ptr::null_mut(),
-            buf: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
+        let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
         sift_dkey_init(&raw mut k, (*g).cx);
         let by_gid = if (*set).nk > 0 {
             match crate::group::dist_ops::group_dist_slots_by_gid(&(*set).ht) {
@@ -580,9 +511,8 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
                 }
             }
         };
-        let st = crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_fused_drain(fd.cast(), cb, (&raw mut ctx).cast(), eb)
-        });
+        let st =
+            crate::guard::call_host(|eb| super::leaves::sift_pg_fused_drain(fd.cast(), cb, (&raw mut ctx).cast(), eb));
         if !by_gid.is_null() {
             sift_host_free(by_gid);
         }
@@ -598,9 +528,7 @@ pub(crate) unsafe fn dt_fused_create(
 ) -> Result<(), sift_host::SiftError> {
     let mut value = core::ptr::null_mut();
     unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_fused_create(cx.cast(), &mut value, avail, eb)
-        })?;
+        crate::guard::call_host(|eb| super::leaves::sift_pg_fused_create(cx.cast(), &mut value, avail, eb))?;
         *out = value.cast();
     }
     Ok(())
@@ -688,11 +616,7 @@ pub(crate) unsafe fn dt_fused_spill_put_pfx(
         }
         let k = &raw mut (*g).dkey;
         sift_dkey_reset(&mut *k);
-        crate::leaf::dist::try_bytes_put_raw(
-            &mut *k,
-            (&raw const plen).cast(),
-            size_of::<u32>() as u32,
-        )?;
+        crate::leaf::dist::try_bytes_put_raw(&mut *k, (&raw const plen).cast(), size_of::<u32>() as u32)?;
         crate::leaf::dist::try_bytes_put_raw(&mut *k, prefix, plen)?;
         let k = &*k;
         fused_spill_put(fs.cast(), k.buf, k.len, val, mask)

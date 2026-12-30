@@ -86,28 +86,16 @@ pub fn decimal_to_w128(raw: &[u8], scale: i32) -> Result<i128, i32> {
         over = mul10_add(&mut u, 0);
     }
     if over || u > if neg { W128_MAXNEG } else { W128_MAXPOS } {
-        return Err(if neg {
-            SIFT_W128_BELOW
-        } else {
-            SIFT_W128_ABOVE
-        });
+        return Err(if neg { SIFT_W128_BELOW } else { SIFT_W128_ABOVE });
     }
-    Ok(if neg {
-        0u128.wrapping_sub(u) as i128
-    } else {
-        u as i128
-    })
+    Ok(if neg { 0u128.wrapping_sub(u) as i128 } else { u as i128 })
 }
 
 /// Formats `val / 10^scale` as NUL-terminated ASCII decimal into `dst` (at least 48 bytes),
 /// returning length excluding NUL (`sift_col_w128_to_decimal`).
 pub fn w128_to_decimal(val: i128, scale: i32, dst: &mut [u8]) -> usize {
     let neg = val < 0;
-    let mut u = if neg {
-        0u128.wrapping_sub(val as u128)
-    } else {
-        val as u128
-    };
+    let mut u = if neg { 0u128.wrapping_sub(val as u128) } else { val as u128 };
     let mut digits = [0u8; 48];
     let mut nd = 0usize;
     loop {
@@ -201,11 +189,7 @@ pub fn numimg_from_text(raw: &[u8]) -> Option<(Vec<u8>, i32)> {
     dst.push((biased as u8) ^ inv);
     for i in (0..nd).step_by(2) {
         let d0 = u32::from(dig(lead + i) - b'0');
-        let d1 = if i + 1 < nd {
-            u32::from(dig(lead + i + 1) - b'0')
-        } else {
-            0
-        };
+        let d1 = if i + 1 < nd { u32::from(dig(lead + i + 1) - b'0') } else { 0 };
         dst.push(((d0 * 10 + d1 + 1) as u8) ^ inv);
     }
     if neg {
@@ -229,10 +213,7 @@ fn img_parse(img: &[u8]) -> Option<ImgInfo> {
     let kind = img[0];
     match kind {
         SIFT_NIMG_NINF | SIFT_NIMG_ZERO | SIFT_NIMG_PINF | SIFT_NIMG_NAN => {
-            return (img.len() == 1).then_some(ImgInfo {
-                kind,
-                ..ImgInfo::default()
-            });
+            return (img.len() == 1).then_some(ImgInfo { kind, ..ImgInfo::default() });
         }
         SIFT_NIMG_NEG | SIFT_NIMG_POS => {}
         _ => return None,
@@ -248,8 +229,7 @@ fn img_parse(img: &[u8]) -> Option<ImgInfo> {
     if end < 5 {
         return None;
     }
-    let exp_u =
-        (u32::from(img[1] ^ inv) << 16) | (u32::from(img[2] ^ inv) << 8) | u32::from(img[3] ^ inv);
+    let exp_u = (u32::from(img[1] ^ inv) << 16) | (u32::from(img[2] ^ inv) << 8) | u32::from(img[3] ^ inv);
     let exp10 = (exp_u as i64) - EXP_BIAS;
     if !(SIFT_NIMG_EXP_MIN..=SIFT_NIMG_EXP_MAX).contains(&exp10) {
         return None;
@@ -269,12 +249,7 @@ fn img_parse(img: &[u8]) -> Option<ImgInfo> {
         return None;
     }
     let nd = 2 * np - u32::from(last.is_multiple_of(10));
-    Some(ImgInfo {
-        kind,
-        exp10: exp10 as i32,
-        nd,
-        inv,
-    })
+    Some(ImgInfo { kind, exp10: exp10 as i32, nd, inv })
 }
 
 #[inline]
@@ -316,11 +291,7 @@ pub fn numimg_to_text(img: &[u8], dscale: i32, dst: &mut [u8]) -> u32 {
             0
         };
     }
-    let int_digits: u64 = if info.kind != SIFT_NIMG_ZERO && info.exp10 > 0 {
-        info.exp10 as u64
-    } else {
-        1
-    };
+    let int_digits: u64 = if info.kind != SIFT_NIMG_ZERO && info.exp10 > 0 { info.exp10 as u64 } else { 1 };
     let frac_bytes: u64 = if dscale > 0 { 1 + dscale as u64 } else { 0 };
     let need = u64::from(info.kind == SIFT_NIMG_NEG) + int_digits + frac_bytes + 1;
     if need > dst.len() as u64 {
@@ -371,11 +342,7 @@ pub fn numimg_digits(img: &[u8], dig_dst: &mut [u8]) -> NumImgDigits {
         return NumImgDigits::InvalidOrSpecial;
     }
     if img[0] == SIFT_NIMG_ZERO {
-        return if img.len() == 1 {
-            NumImgDigits::Zero
-        } else {
-            NumImgDigits::InvalidOrSpecial
-        };
+        return if img.len() == 1 { NumImgDigits::Zero } else { NumImgDigits::InvalidOrSpecial };
     }
     let Some(info) = img_parse(img) else {
         return NumImgDigits::InvalidOrSpecial;
@@ -390,9 +357,5 @@ pub fn numimg_digits(img: &[u8], dig_dst: &mut [u8]) -> NumImgDigits {
         dig_dst[2 * k] = pair / 10;
         dig_dst[2 * k + 1] = pair % 10;
     }
-    NumImgDigits::Finite {
-        neg: info.kind == SIFT_NIMG_NEG,
-        exp10: info.exp10,
-        nd: info.nd,
-    }
+    NumImgDigits::Finite { neg: info.kind == SIFT_NIMG_NEG, exp10: info.exp10, nd: info.nd }
 }

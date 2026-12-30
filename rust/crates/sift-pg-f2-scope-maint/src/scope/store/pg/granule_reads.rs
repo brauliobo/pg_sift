@@ -64,14 +64,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_vers<V>(
     out: &mut *mut V,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        part_read_gran_ptr(
-            crate::scope::store::pg::storage::sift_f2s_pg_part_read_vers,
-            rel,
-            part,
-            dir.cast(),
-            g,
-            out,
-        )
+        part_read_gran_ptr(crate::scope::store::pg::storage::sift_f2s_pg_part_read_vers, rel, part, dir.cast(), g, out)
     }
 }
 unsafe fn part_read_gran_ptr<V, P, O>(
@@ -277,8 +270,7 @@ pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out =
-                crate::host::sift_f2_path_granule_exact(rel, part.cast(), gdir.cast(), exc.cast())
+            *ok_out = crate::host::sift_f2_path_granule_exact(rel, part.cast(), gdir.cast(), exc.cast())
         })
     }
 }
@@ -309,14 +301,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::host::sift_preagg_stored_open(
-                st_p.cast(),
-                heap,
-                base,
-                oid,
-                pred.cast(),
-                map_group_leaf,
-            )
+            *ok_out = crate::host::sift_preagg_stored_open(st_p.cast(), heap, base, oid, pred.cast(), map_group_leaf)
         })
     }
 }
@@ -325,9 +310,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_ensure_ledger<S>(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::host::sift_preagg_stored_ensure_ledger(st_p.cast())
-        })
+        crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_preagg_stored_ensure_ledger(st_p.cast()))
     }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_stored_part<S, R>(
@@ -382,21 +365,14 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open_part_sec<P>(
 ) -> Result<(), sift_host::SiftError> {
     let mut a_u1: u64 = 0;
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_derived_part_id(
-            index.cast(),
-            &raw mut a_u1,
-            err,
-        )
+        crate::scope::store::pg::storage::sift_f2s_pg_derived_part_id(index.cast(), &raw mut a_u1, err)
     })?;
     let pid = a_u1 as u32;
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let ppart = crate::host::sift_part_open_desc(index, d.cast(), pid);
             *ppart_out = ppart;
-            *pp_out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open_section(
-                index, ppart, sec_tag,
-            )
-            .cast();
+            *pp_out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open_section(index, ppart, sec_tag).cast();
         })
     }
 }
@@ -409,13 +385,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_read<P, G>(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::f2::preagg::api::engine_v2::sift_preagg_gran_read(
-                index,
-                pp.cast(),
-                cube,
-                g,
-                out.cast(),
-            );
+            crate::f2::preagg::api::engine_v2::sift_preagg_gran_read(index, pp.cast(), cube, g, out.cast());
         })
     }
 }
@@ -452,13 +422,7 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
         crate::scope::store::pg::pg_try_copy(|| {
             let _ = crate::host::sift_dv_refresh_desc(base, pd.cast());
             if (*pd).dv_blk != crate::scope::store::INVALID_BLOCK_NUMBER {
-                *dg_out = crate::host::sift_dv_dirty_granules(
-                    base,
-                    pd.cast(),
-                    ptr::null_mut(),
-                    ng,
-                    ptr::null_mut(),
-                );
+                *dg_out = crate::host::sift_dv_dirty_granules(base, pd.cast(), ptr::null_mut(), ng, ptr::null_mut());
             }
         })
     }
@@ -475,9 +439,7 @@ pub(crate) unsafe fn sift_pg_w6a_dv_stream_len(
                 *len_out = 0;
                 return SiftStatus::Ok;
             }
-            host_try_copy(err, || {
-                *len_out = crate::host::sift_dv_stream_len(rel, dv_blk)
-            })
+            host_try_copy(err, || *len_out = crate::host::sift_dv_stream_len(rel, dv_blk))
         })
     }
 }

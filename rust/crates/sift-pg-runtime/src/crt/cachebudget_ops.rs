@@ -1,11 +1,10 @@
 use super::cachebudget::{
-    CACHE, CContainerSlot, CEntrySlot, alloc_tracking_slot, cache_sync_container,
-    detach_tracked_entry, free_container, free_tracking_slot, register_container,
-    release_container_slot, resolve_resets, resync_entry, sift_r3_host_cache_create_child,
-    sift_r3_host_cache_create_retired, sift_r3_host_cache_create_root, sift_r3_host_hash_destroy,
-    sift_r3_host_mcxt_chunk_ctx, sift_r3_host_mcxt_delete, sift_r3_host_mcxt_firstchild,
-    sift_r3_host_mcxt_nextchild, sift_r3_host_mcxt_parent, sift_r3_host_mcxt_register_cb,
-    sift_r3_host_mcxt_set_parent, sift_r3_host_pfree, track_entry,
+    CACHE, CContainerSlot, CEntrySlot, alloc_tracking_slot, cache_sync_container, detach_tracked_entry, free_container,
+    free_tracking_slot, register_container, release_container_slot, resolve_resets, resync_entry,
+    sift_r3_host_cache_create_child, sift_r3_host_cache_create_retired, sift_r3_host_cache_create_root,
+    sift_r3_host_hash_destroy, sift_r3_host_mcxt_chunk_ctx, sift_r3_host_mcxt_delete, sift_r3_host_mcxt_firstchild,
+    sift_r3_host_mcxt_nextchild, sift_r3_host_mcxt_parent, sift_r3_host_mcxt_register_cb, sift_r3_host_mcxt_set_parent,
+    sift_r3_host_pfree, track_entry,
 };
 use super::memtrack::CMemContextCallback;
 use core::ffi::{c_char, c_void};
@@ -103,45 +102,26 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
                 Err(e) => return write_error(err, &e),
             }
         };
-        let (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve) = CACHE
-            .with(|cell| {
-                let s = cell.borrow();
-                let self_c = s.find_container_raw(cx);
-                let self_te = if self_c.is_null() {
-                    s.find_tracked_entry(cx)
-                } else {
-                    core::ptr::null_mut()
-                };
-                let cx_parent = sift_r3_host_mcxt_parent(cx);
-                let old_ate = if self_c.is_null() && self_te.is_null() && !cx_parent.is_null() {
-                    s.ancestor_tracked_entry(cx_parent)
-                } else {
-                    core::ptr::null_mut()
-                };
-                let new_owner = s.find_container_raw(parent);
-                let new_ate = if new_owner.is_null() {
-                    s.ancestor_tracked_entry(parent)
-                } else {
-                    core::ptr::null_mut()
-                };
-                let need_sync_new = !new_owner.is_null() && {
-                    let owner = &*new_owner;
-                    sift_r3_host_mcxt_firstchild(owner.cx) != owner.last_head
-                };
-                let need_reserve = self_c.is_null()
-                    && self_te.is_null()
-                    && !new_owner.is_null()
-                    && s.reserved_entry.is_null();
-                (
-                    self_c,
-                    self_te,
-                    old_ate,
-                    new_owner,
-                    new_ate,
-                    need_sync_new,
-                    need_reserve,
-                )
-            });
+        let (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve) = CACHE.with(|cell| {
+            let s = cell.borrow();
+            let self_c = s.find_container_raw(cx);
+            let self_te = if self_c.is_null() { s.find_tracked_entry(cx) } else { core::ptr::null_mut() };
+            let cx_parent = sift_r3_host_mcxt_parent(cx);
+            let old_ate = if self_c.is_null() && self_te.is_null() && !cx_parent.is_null() {
+                s.ancestor_tracked_entry(cx_parent)
+            } else {
+                core::ptr::null_mut()
+            };
+            let new_owner = s.find_container_raw(parent);
+            let new_ate = if new_owner.is_null() { s.ancestor_tracked_entry(parent) } else { core::ptr::null_mut() };
+            let need_sync_new = !new_owner.is_null() && {
+                let owner = &*new_owner;
+                sift_r3_host_mcxt_firstchild(owner.cx) != owner.last_head
+            };
+            let need_reserve =
+                self_c.is_null() && self_te.is_null() && !new_owner.is_null() && s.reserved_entry.is_null();
+            (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve)
+        });
         if need_sync_new && let Err(e) = cache_sync_container(new_owner) {
             return write_error(err, &e);
         }
@@ -171,11 +151,7 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
             }
             sift_r3_host_mcxt_set_parent(cx, parent);
             if !self_c.is_null() && !s.in_budget(parent) {
-                let active: Vec<*mut CEntrySlot> = s
-                    .active_entries
-                    .iter()
-                    .map(|&a| a as *mut CEntrySlot)
-                    .collect();
+                let active: Vec<*mut CEntrySlot> = s.active_entries.iter().map(|&a| a as *mut CEntrySlot).collect();
                 for te in active {
                     if (&*te).owner == self_c {
                         detach_tracked_entry(&mut s, te);
@@ -241,10 +217,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_retire_context(cx: *mut HostMemCtx) -> Res
         host_result!(sift_rs_r3_cache_adopt_in(cx, retired))
     }
 }
-pub unsafe fn sift_rs_r3_cache_resync_context(
-    cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_cache_resync_context(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
     if cx.is_null() {
         return SiftStatus::Ok;
     }
@@ -300,11 +273,7 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
             let mut s = cell.borrow_mut();
             let (was_ev, prev_del) = (s.evicting, s.deleting_cx);
             let c = s.find_container_raw(cx);
-            let te = if c.is_null() {
-                s.find_tracked_entry(cx)
-            } else {
-                core::ptr::null_mut()
-            };
+            let te = if c.is_null() { s.find_tracked_entry(cx) } else { core::ptr::null_mut() };
             {
                 let parent = sift_r3_host_mcxt_parent(cx);
                 let ate = if s.in_budget(cx) && c.is_null() && te.is_null() {

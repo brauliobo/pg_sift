@@ -18,8 +18,7 @@ pub use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
 use sift_pg_base::guard::opt_slice;
 pub const SIFT_SPILL_LOCAL_CAP: u64 = 4096;
 pub use crate::consts::{
-    MAX_ALLOC_SIZE, SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS, SIFT_REC_OWN, SIFT_TWOLEVEL_BUCKETS,
-    SIFT_TWOLEVEL_THRESHOLD,
+    MAX_ALLOC_SIZE, SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS, SIFT_REC_OWN, SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD,
 };
 pub use sift_pg_base::abi::consts::SIFT_MEM_MIN_QUERY_BYTES;
 pub const OWN_HDR: usize = 24;
@@ -48,12 +47,10 @@ pub struct SiftTextSlot {
 }
 #[inline]
 pub fn sift_r3_sp_agg_class(typid: u32) -> i32 {
-    use sift_abi::agg::{
-        SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
-    };
+    use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT};
     use sift_abi::pg::{
-        BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
-        TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+        BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
+        TIMESTAMPTZOID, VARCHAROID,
     };
     (match typid {
         INT2OID | INT4OID | DATEOID => SAGG_C_I32,
@@ -86,10 +83,9 @@ pub unsafe fn sift_r3_sp_group_freeze(g: *mut c_void) -> Result<(), sift_host::S
     unsafe { native_sp_group_freeze(g.cast()) }
 }
 pub use crate::leaf::{
-    sift_distinct_bytes, sift_r3_sp_agg_gen_state_put, sift_r3_sp_agg_gen_state_take,
-    sift_r3_sp_arena_limit, sift_r3_sp_datum_size, sift_r3_sp_gspill_iter_begin,
-    sift_r3_sp_hbytes_free, sift_r3_sp_hbytes_init_cur, sift_r3_sp_hbytes_put,
-    sift_r3_sp_hbytes_put1, sift_r3_sp_hbytes_room_zero, sift_r3_sp_install_own_cbs,
+    sift_distinct_bytes, sift_r3_sp_agg_gen_state_put, sift_r3_sp_agg_gen_state_take, sift_r3_sp_arena_limit,
+    sift_r3_sp_datum_size, sift_r3_sp_gspill_iter_begin, sift_r3_sp_hbytes_free, sift_r3_sp_hbytes_init_cur,
+    sift_r3_sp_hbytes_put, sift_r3_sp_hbytes_put1, sift_r3_sp_hbytes_room_zero, sift_r3_sp_install_own_cbs,
     sift_r3_sp_mem_begin, sift_r3_sp_merge_acc, sift_r3_sp_own_put_cb, sift_r3_sp_tlht_free,
 };
 pub(crate) use crate::spill::rows::native_group_freeze as native_sp_group_freeze;
@@ -121,11 +117,7 @@ pub fn aggk_hash1(mut x: u64) -> u64 {
 }
 #[inline]
 pub fn prevpower2_32(x: u32) -> u32 {
-    if x == 0 {
-        0
-    } else {
-        1u32 << (31 - x.leading_zeros())
-    }
+    if x == 0 { 0 } else { 1u32 << (31 - x.leading_zeros()) }
 }
 #[inline]
 pub unsafe fn set_at(g: *const CSiftAggGroup, s: i32) -> *const CAggSet {
@@ -194,11 +186,7 @@ pub unsafe fn spill_cache_budget(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let avail = spill_avail(g);
         let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * (spill_active_sets(g) as u64);
-        if avail > total_io + (avail / 4) {
-            avail - total_io
-        } else {
-            avail / 2
-        }
+        if avail > total_io + (avail / 4) { avail - total_io } else { avail / 2 }
     }
 }
 #[inline]
@@ -209,18 +197,13 @@ pub unsafe fn spill_local_cap(g: &CSiftAggGroup) -> u32 {
         let per_slot = SIZEOF_SLOT64 + 1 + stride as u64;
         let avail = spill_avail(g);
         let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * active;
-        let bytes = if avail > total_io + (avail / 4) {
-            (avail - total_io) / active
-        } else {
-            avail / active / 4
-        };
-        let floor = if (active == 1 && avail < SIFT_MEM_MIN_QUERY_BYTES as u64)
-            || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP
-        {
-            SIFT_SPILL_LOCAL_CAP
-        } else {
-            SIFT_HT_MIN_SLOTS as u64
-        };
+        let bytes = if avail > total_io + (avail / 4) { (avail - total_io) / active } else { avail / active / 4 };
+        let floor =
+            if (active == 1 && avail < SIFT_MEM_MIN_QUERY_BYTES as u64) || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP {
+                SIFT_SPILL_LOCAL_CAP
+            } else {
+                SIFT_HT_MIN_SLOTS as u64
+            };
         let target = floor.max((bytes / per_slot).min(1u64 << 30)) as u32;
         prevpower2_32(target)
     }
@@ -250,16 +233,8 @@ pub unsafe fn values_held(g: *const CSiftAggGroup) -> u64 {
         let (tx_cap, gkeys) = (g.tx.cap, g.gkeys);
         let agen = g.r#gen;
         tx_cap
-            + if !gkeys.is_null() {
-                sift_agg_genkeys_bytes(gkeys)
-            } else {
-                0
-            }
-            + if !agen.is_null() {
-                agg_gen_bytes(agen.cast_const().cast())
-            } else {
-                0
-            }
+            + if !gkeys.is_null() { sift_agg_genkeys_bytes(gkeys) } else { 0 }
+            + if !agen.is_null() { agg_gen_bytes(agen.cast_const().cast()) } else { 0 }
     }
 }
 #[inline]

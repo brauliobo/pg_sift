@@ -35,12 +35,7 @@ pub fn pack_valid_from_isnull(isnull: &[bool], valid: &mut [u64]) -> bool {
 }
 
 /// Slices `active[woff..woff + words]` into `dst_mask` for `cnt` rows; returns `n_active`.
-pub fn slice_active_mask(
-    active: &[u64],
-    at: usize,
-    cnt: usize,
-    dst_mask: &mut [u64; VEC_WORDS],
-) -> u16 {
+pub fn slice_active_mask(active: &[u64], at: usize, cnt: usize, dst_mask: &mut [u64; VEC_WORDS]) -> u16 {
     let c = cnt.min(VEC_LEN);
     let words = c.div_ceil(64);
     let woff = at / 64;
@@ -103,10 +98,7 @@ pub fn pin_arenas_fit(
     }
     let share = per_thread_bytes - fixed;
     let nt = nthreads.max(1) as u64;
-    let state = ((4 * rec * rows / nt)
-        .min(share * 5 / 6)
-        .min(SIFT_PAR_GROUP_ARENA_MAX as u64))
-    .max(STATE_MIN_PIN);
+    let state = ((4 * rec * rows / nt).min(share * 5 / 6).min(SIFT_PAR_GROUP_ARENA_MAX as u64)).max(STATE_MIN_PIN);
     let sink = ((2 * out_rec * rows / nt).min((share / 6).min(share - state))).max(SINK_MIN_BYTES);
     Some((state as usize, sink as usize))
 }
@@ -157,11 +149,7 @@ pub fn par_group_sizes(
     let granule_rows = sift_abi::format::SIFT_GRANULE_ROWS as u64;
     let words = u64::from(nk + nsum);
     let texts = u64::from(strs_mask.count_ones());
-    let rec = if texts > 0 {
-        8 * words + 56 * texts
-    } else {
-        word_rec_size
-    };
+    let rec = if texts > 0 { 8 * words + 56 * texts } else { word_rec_size };
     let slot = 8 * slot_words;
     let scratch = (granule_rows * (8 * (words + texts) + 16 * nleaves as u64)) as usize;
     let batch_state = if u64::from(groups_est) <= SIFT_PAR_GROUP_LOW {
@@ -171,23 +159,11 @@ pub fn par_group_sizes(
     };
     let nt = nthreads.max(1) as u64;
     let per = rows / nt;
-    let g_term = if u64::from(groups_est) > SIFT_PAR_GROUP_LOW {
-        per
-    } else {
-        per.min(u64::from(groups_est))
-    };
-    let extra = if topk == 0 {
-        2 * rec * u64::from(groups_est) / nt
-    } else {
-        0
-    };
+    let g_term = if u64::from(groups_est) > SIFT_PAR_GROUP_LOW { per } else { per.min(u64::from(groups_est)) };
+    let extra = if topk == 0 { 2 * rec * u64::from(groups_est) / nt } else { 0 };
     let cap4m = (4u64 << 20).min(each / 6) as usize;
     ParArenaSizes {
-        scratch: if scratch > (4usize << 20) {
-            scratch
-        } else {
-            cap4m
-        },
+        scratch: if scratch > (4usize << 20) { scratch } else { cap4m },
         work: cap4m,
         state_min: STATE_MIN,
         state_want: (STATE_MIN as u64 + batch_state + 4 * rec * g_term + extra) as usize,
@@ -208,17 +184,7 @@ pub struct ParDistinctSizesArgs {
 }
 /// Computes per-thread arena sizes for parallel distinct aggregation.
 pub fn par_distinct_sizes(
-    ParDistinctSizesArgs {
-        each,
-        kw_raw,
-        kstr,
-        vstr,
-        nsum,
-        nmm,
-        groups_est,
-        rows,
-        nthreads,
-    }: ParDistinctSizesArgs,
+    ParDistinctSizesArgs { each, kw_raw, kstr, vstr, nsum, nmm, groups_est, rows, nthreads }: ParDistinctSizesArgs,
 ) -> ParArenaSizes {
     const STATE_MIN: u64 = 1 << 20;
     const DIRECT_MAX: u64 = 1 << 16;
@@ -227,26 +193,14 @@ pub fn par_distinct_sizes(
     let per = rows / nt;
     let per_hi = rows.min(per * 2);
     let grouped = kw_raw > 0 || kstr;
-    let keys = if grouped {
-        per_hi.min(if groups_est > 0 {
-            u64::from(groups_est)
-        } else {
-            per_hi / 8
-        })
-    } else {
-        0
-    };
+    let keys = if grouped { per_hi.min(if groups_est > 0 { u64::from(groups_est) } else { per_hi / 8 }) } else { 0 };
     let texts = if vstr { per_hi / 8 } else { 0 };
     let direct = kw_raw == 1 && !kstr;
     let kw = kw_raw + u32::from(kw_raw > 0);
     let pay = 2 + nsum + 3 * nmm;
-    let key_bytes = u64::from(5 * (SIFT_KEY_HEAD + kw + pay) + 8 + pay) * size_of::<u64>() as u64
-        + if kstr { 64 } else { 0 };
-    let direct_bytes = if direct {
-        (DIRECT_MAX * u64::from(pay) * size_of::<u64>() as u64).min(each / 8)
-    } else {
-        0
-    };
+    let key_bytes =
+        u64::from(5 * (SIFT_KEY_HEAD + kw + pay) + 8 + pay) * size_of::<u64>() as u64 + if kstr { 64 } else { 0 };
+    let direct_bytes = if direct { (DIRECT_MAX * u64::from(pay) * size_of::<u64>() as u64).min(each / 8) } else { 0 };
     let pair_sz = if grouped { 16u64 } else { 8u64 };
     let base = STATE_MIN + direct_bytes + 3 * pair_sz * per_hi + key_bytes * keys + 256 * texts;
     ParArenaSizes {
@@ -344,23 +298,14 @@ pub fn decode_lead_int_bound(packed: &[u8; BOUND_BYTES], flags: u32) -> Option<i
     if first_tag == TAG_TID || first_tag == TAG_NULL || first_tag == TAG_NULL_FIRST {
         return None;
     }
-    let u = u64::from_be_bytes([
-        packed[1], packed[2], packed[3], packed[4], packed[5], packed[6], packed[7], packed[8],
-    ]);
+    let u =
+        u64::from_be_bytes([packed[1], packed[2], packed[3], packed[4], packed[5], packed[6], packed[7], packed[8]]);
     let stored = (u ^ (1u64 << 63)) as i64;
-    Some(if (flags & KEY_DESC_FLAG) != 0 {
-        !stored
-    } else {
-        stored
-    })
+    Some(if (flags & KEY_DESC_FLAG) != 0 { !stored } else { stored })
 }
 
 /// Extracts the leading integer key range `(min, max)` from `(lo, hi)` packed F2 bounds.
-pub fn decode_lead_int_range(
-    lo: &[u8; BOUND_BYTES],
-    hi: &[u8; BOUND_BYTES],
-    flags: u32,
-) -> Option<(i64, i64)> {
+pub fn decode_lead_int_range(lo: &[u8; BOUND_BYTES], hi: &[u8; BOUND_BYTES], flags: u32) -> Option<(i64, i64)> {
     let a = decode_lead_int_bound(lo, flags)?;
     let b = decode_lead_int_bound(hi, flags)?;
     Some((a.min(b), a.max(b)))

@@ -68,21 +68,12 @@ pub fn partition_common_quals(arm_qual_ids: &[Vec<u32>]) -> (Vec<u32>, Vec<Vec<u
     if arm_qual_ids.is_empty() {
         return (Vec::new(), Vec::new());
     }
-    let mut rem: Vec<Vec<(u32, u32)>> = arm_qual_ids
-        .iter()
-        .map(|arm| {
-            arm.iter()
-                .enumerate()
-                .map(|(pos, &id)| (pos as u32, id))
-                .collect()
-        })
-        .collect();
+    let mut rem: Vec<Vec<(u32, u32)>> =
+        arm_qual_ids.iter().map(|arm| arm.iter().enumerate().map(|(pos, &id)| (pos as u32, id)).collect()).collect();
     let mut common = Vec::new();
     let arm0_snapshot: Vec<u32> = arm_qual_ids[0].clone();
     for qid in arm0_snapshot {
-        let shared = rem[1..]
-            .iter()
-            .all(|arm| arm.iter().any(|&(_, id)| id == qid));
+        let shared = rem[1..].iter().all(|arm| arm.iter().any(|&(_, id)| id == qid));
         if !shared {
             continue;
         }
@@ -93,10 +84,7 @@ pub fn partition_common_quals(arm_qual_ids: &[Vec<u32>]) -> (Vec<u32>, Vec<Vec<u
             }
         }
     }
-    let residuals = rem
-        .into_iter()
-        .map(|arm| arm.into_iter().map(|(pos, _)| pos).collect())
-        .collect();
+    let residuals = rem.into_iter().map(|arm| arm.into_iter().map(|(pos, _)| pos).collect()).collect();
     (common, residuals)
 }
 
@@ -139,11 +127,7 @@ pub enum CollapseMode {
 }
 
 /// Parses a single arm's 1..=2 residual quals into a [`ParsedArmBranch`].
-pub fn parse_arm_branch(
-    quals: &[BranchQualInput],
-    key_type: u32,
-    range_type: u32,
-) -> Option<ParsedArmBranch> {
+pub fn parse_arm_branch(quals: &[BranchQualInput], key_type: u32, range_type: u32) -> Option<ParsedArmBranch> {
     if quals.is_empty() || quals.len() > 2 {
         return None;
     }
@@ -217,33 +201,18 @@ pub fn select_collapse_mode(
     let any_param = branches.iter().any(|b| b.has_param);
     let all_range_val = branches.iter().all(|b| b.is_range_val);
     let first = branches[0];
-    let uniform_bounds = branches.iter().all(|b| {
-        !b.is_range_val
-            && b.has_lo
-            && b.has_hi
-            && b.lo_inc == first.lo_inc
-            && b.hi_inc == first.hi_inc
-    });
+    let uniform_bounds = branches
+        .iter()
+        .all(|b| !b.is_range_val && b.has_lo && b.has_hi && b.lo_inc == first.lo_inc && b.hi_inc == first.hi_inc);
 
     if all_eq {
         return CollapseMode::AllEq;
     }
     if any_param && uniform_bounds {
-        let lo_ok = if first.lo_inc {
-            has_lo_ge_op
-        } else {
-            has_lo_gt_op
-        };
-        let hi_ok = if first.hi_inc {
-            has_hi_le_op
-        } else {
-            has_hi_lt_op
-        };
+        let lo_ok = if first.lo_inc { has_lo_ge_op } else { has_lo_gt_op };
+        let hi_ok = if first.hi_inc { has_hi_le_op } else { has_hi_lt_op };
         if lo_ok && hi_ok {
-            return CollapseMode::ParamUniformBounds {
-                lo_inc: first.lo_inc,
-                hi_inc: first.hi_inc,
-            };
+            return CollapseMode::ParamUniformBounds { lo_inc: first.lo_inc, hi_inc: first.hi_inc };
         }
         return CollapseMode::Reject;
     }
@@ -276,10 +245,7 @@ pub struct GuardedQualsPlan {
 }
 
 /// Plans `guarded_quals` over common quals.
-pub fn plan_guarded_quals(
-    quals: &[CommonQualFlags],
-    fact_is_part_or_inh: bool,
-) -> GuardedQualsPlan {
+pub fn plan_guarded_quals(quals: &[CommonQualFlags], fact_is_part_or_inh: bool) -> GuardedQualsPlan {
     let mut quiet = Vec::new();
     let mut raising: Option<usize> = None;
 
@@ -333,11 +299,7 @@ pub fn plan_guarded_quals(
 }
 
 /// Evaluates `raising_filter_safe`: returns `(safe, exact_safe)`.
-pub const fn eval_raising_filter_safe(
-    aggs_raise: bool,
-    need_exact: bool,
-    exact_bounded: bool,
-) -> (bool, bool) {
+pub const fn eval_raising_filter_safe(aggs_raise: bool, need_exact: bool, exact_bounded: bool) -> (bool, bool) {
     if !aggs_raise && !need_exact {
         return (true, false);
     }
@@ -411,16 +373,10 @@ pub fn plan_merge_column(
         }
         if let Some(first_wrap) = arms.iter().position(|a| a.is_date_shift) {
             let all_shift_ok = arms.iter().all(|a| {
-                if a.expr_eq_shift_base {
-                    !a.zero_shift_raises
-                } else {
-                    a.is_date_shift && a.shift_base_eq_first
-                }
+                if a.expr_eq_shift_base { !a.zero_shift_raises } else { a.is_date_shift && a.shift_base_eq_first }
             });
             if all_shift_ok {
-                return MergeColStrategy::IntervalShiftValues {
-                    wrapper_arm: first_wrap as u32,
-                };
+                return MergeColStrategy::IntervalShiftValues { wrapper_arm: first_wrap as u32 };
             }
         }
     }

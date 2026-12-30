@@ -1,29 +1,24 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::handles::sift_agg_par_admit;
 use crate::abi::par::{
-    CSiftAggDistRec, CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParShape, CSiftAggRecHdr,
-    CSiftMorselLanePlan, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_BUDGET_HASH_MEM,
-    SIFT_BUDGET_WORK_MEM, SSO_SCAN,
+    CSiftAggDistRec, CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParShape, CSiftAggRecHdr, CSiftMorselLanePlan,
+    CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_WORK_MEM, SSO_SCAN,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    GetMemoryChunkSpace, ReinitializeParallelWorkers, c_try, fast_workers, is_parallel_worker,
-    mcxt_alloc, mcxt_alloc0, palloc, palloc0, phase_visit, pwt_pg_entry, sift_f2_granule_rows,
-    sift_mem_fits,
+    GetMemoryChunkSpace, ReinitializeParallelWorkers, c_try, fast_workers, is_parallel_worker, mcxt_alloc, mcxt_alloc0,
+    palloc, palloc0, phase_visit, pwt_pg_entry, sift_f2_granule_rows, sift_mem_fits,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreOps, CSiftStoreParOps};
 use crate::host::{
     sift_agg_par_count_distinct, sift_agg_par_strategy_name, sift_agg_scope_route_bind_star,
-    sift_agg_scope_route_clear_star, sift_agg_star_flat_bytes, sift_agg_star_flat_write,
-    sift_agg_star_immutable, sift_agg_star_map, sift_agg_star_one_pass, sift_agg_star_open,
-    sift_agg_star_scan_keys, sift_mem_budget_bytes, sift_mem_commit, sift_mem_raw_bytes,
-    sift_rs_par_chunk_budget, sift_rs_par_participants, sift_struct_epoch_hold,
+    sift_agg_scope_route_clear_star, sift_agg_star_flat_bytes, sift_agg_star_flat_write, sift_agg_star_immutable,
+    sift_agg_star_map, sift_agg_star_one_pass, sift_agg_star_open, sift_agg_star_scan_keys, sift_mem_budget_bytes,
+    sift_mem_commit, sift_mem_raw_bytes, sift_rs_par_chunk_budget, sift_rs_par_participants, sift_struct_epoch_hold,
 };
 use crate::par::dist::sift_agg_par_dist_lean;
-use crate::par::dsm::{
-    sift_agg_par_admit_fits, sift_agg_par_chunks, sift_agg_par_dsm_size, sift_agg_par_radix_parts,
-};
+use crate::par::dsm::{sift_agg_par_admit_fits, sift_agg_par_chunks, sift_agg_par_dsm_size, sift_agg_par_radix_parts};
 use crate::par::units::{sift_agg_par_stream_rebalance, sift_agg_par_stream_units};
 use crate::pg::externs::{get_hash_memory_limit, parallel_leader_participation, pfree};
 use crate::scan::stats::{CSiftAggParSummary, sift_rs_par_worker_to_summary};
@@ -46,17 +41,8 @@ const fn maxalign(n: usize) -> usize {
 pub unsafe fn par_ref(refs: *const c_void, ref_bytes: usize, i: u32) -> *const CSiftParPartHdr {
     unsafe { refs.byte_add((i as usize) * ref_bytes).cast() }
 }
-pub unsafe fn sift_agg_par_ops(
-    sp: &CSiftAggSpec,
-    ops: *const CSiftStoreOps,
-) -> *const CSiftStoreParOps {
-    unsafe {
-        if !sp.ext.is_null() && (*sp.ext).unnest {
-            (*(*ops).jsonb).unnest_par
-        } else {
-            (*ops).par
-        }
-    }
+pub unsafe fn sift_agg_par_ops(sp: &CSiftAggSpec, ops: *const CSiftStoreOps) -> *const CSiftStoreParOps {
+    unsafe { if !sp.ext.is_null() && (*sp.ext).unnest { (*(*ops).jsonb).unnest_par } else { (*ops).par } }
 }
 pub unsafe fn sift_agg_src_par(src: *const CSiftAggScanSrc) -> *const CSiftStoreParOps {
     unsafe { sift_agg_par_ops(&*(*src).spec, (*src).ops) }
@@ -78,10 +64,8 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(4);
-            let pn =
-                &mut *mcxt_alloc0(mcx, size_of::<CSiftAggParNode>())?.cast::<CSiftAggParNode>();
-            let srcs_copy = mcxt_alloc(mcx, (ns as usize) * size_of::<CSiftAggScanSrc>())?
-                .cast::<CSiftAggScanSrc>();
+            let pn = &mut *mcxt_alloc0(mcx, size_of::<CSiftAggParNode>())?.cast::<CSiftAggParNode>();
+            let srcs_copy = mcxt_alloc(mcx, (ns as usize) * size_of::<CSiftAggScanSrc>())?.cast::<CSiftAggScanSrc>();
             sift_pg_base::guard::copy_opt(srcs, srcs_copy, ns.max(0) as usize);
             pn.spec = sp;
             pn.desc = desc.cast();
@@ -172,13 +156,7 @@ pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> 
         pn.alone = rc != SSO_SCAN as u32 || !sift_agg_star_one_pass(st.cast());
         if pn.alone {
             let n = pn.nsources;
-            c_try(|| {
-                sift_agg_scope_route_clear_star(
-                    pn.spec.cast::<c_void>().cast_mut(),
-                    pn.sources.cast(),
-                    n,
-                )
-            })?;
+            c_try(|| sift_agg_scope_route_clear_star(pn.spec.cast::<c_void>().cast_mut(), pn.sources.cast(), n))?;
             for k in 0..(n as usize) {
                 keys_reset(pn, k)?;
             }
@@ -236,10 +214,7 @@ pub unsafe fn lookup_share(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_par_node_summary(
-    pn: *const CSiftAggParNode,
-    o: *mut CSiftAggParSummary,
-) {
+pub unsafe extern "C" fn sift_agg_par_node_summary(pn: *const CSiftAggParNode, o: *mut CSiftAggParSummary) {
     unsafe {
         let pn = &*pn;
         let name = sift_agg_par_strategy_name((*pn.spec).par_strategy);
@@ -282,9 +257,7 @@ pub unsafe extern "C" fn sift_agg_par_shape_fill(
             granules_total: 0,
             max_chunks: sift_agg_par_chunks(st, bgt),
             radix_nparts: sift_agg_par_radix_parts(st, nw),
-            plain_slot_bytes: (size_of::<CSiftAggRecHdr>()
-                + (naggs.max(1) as usize) * size_of::<CAggAcc>())
-                as u32,
+            plain_slot_bytes: (size_of::<CSiftAggRecHdr>() + (naggs.max(1) as usize) * size_of::<CAggAcc>()) as u32,
             lookup_bytes: lkb,
             mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64,
             prefix_bytes: 0,
@@ -342,11 +315,7 @@ pub unsafe fn par_src_begin(
 }
 pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError> {
     unsafe {
-        let cls = if (*(*pn_ptr).spec).rows {
-            SIFT_BUDGET_WORK_MEM
-        } else {
-            SIFT_BUDGET_HASH_MEM
-        };
+        let cls = if (*(*pn_ptr).spec).rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM };
         let raw = sift_mem_budget_bytes(cls, 1, 1);
         let ldr = sift_agg_par_leader_bytes(pn_ptr);
         let bgt = raw.max(ldr.saturating_add((*pn_ptr).plan_window));
@@ -356,11 +325,7 @@ pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError>
             if let Some(clean_fn) = (*pn_ptr).cleanup.func {
                 c_try(|| clean_fn(pn_ptr.cast()))?;
             }
-            let (r, sd, ss) = (
-                (*pn_ptr).plan.refs,
-                (*pn_ptr).plan.staged_dead,
-                (*pn_ptr).staged_start,
-            );
+            let (r, sd, ss) = ((*pn_ptr).plan.refs, (*pn_ptr).plan.staged_dead, (*pn_ptr).staged_start);
             c_try(|| {
                 pfree(r.cast());
                 if !sd.is_null() {
@@ -427,11 +392,7 @@ pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError>
         for k in 0..ns {
             staged[k] = u64::from(pn.plan.nstaged);
             for i in 0..each[k].nrefs {
-                let dst = &mut *pn
-                    .plan
-                    .refs
-                    .byte_add((pn.plan.nrefs as usize) * rb)
-                    .cast::<CSiftParPartHdr>();
+                let dst = &mut *pn.plan.refs.byte_add((pn.plan.nrefs as usize) * rb).cast::<CSiftParPartHdr>();
                 pn.plan.nrefs += 1;
                 sift_pg_base::guard::copy_opt(
                     par_ref(each[k].refs, each[k].ref_bytes, i).cast::<u8>(),
@@ -453,8 +414,7 @@ pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError>
                 c_try(|| pfree(each[k].staged_dead.cast()))?;
             }
             c_try(|| pfree(each[k].refs.cast()))?;
-            let end_fn =
-                sift_pg_base::guard::require_cb((*sift_agg_src_par(&sources[k])).end, "end")?;
+            let end_fn = sift_pg_base::guard::require_cb((*sift_agg_src_par(&sources[k])).end, "end")?;
             let sck = sc[k];
             c_try(|| end_fn(sck))?;
         }
@@ -563,33 +523,18 @@ pub unsafe fn sift_agg_par_node_estimate_planned(
 ) -> usize {
     unsafe { pwt_pg_entry(|| estimate_shape(&mut *pn, pcxt, 0)) }
 }
-pub unsafe extern "C" fn sift_agg_par_node_estimate(
-    pn: *mut CSiftAggParNode,
-    pcxt: *mut ParallelContext,
-) -> usize {
+pub unsafe extern "C" fn sift_agg_par_node_estimate(pn: *mut CSiftAggParNode, pcxt: *mut ParallelContext) -> usize {
     unsafe {
         pwt_pg_entry(|| {
             let pn = &mut *pn;
             let lkb = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
-                let lkb = if !pn.star.is_null() && !pn.force_alone {
-                    lookup_read(pn)?
-                } else {
-                    0
-                };
-                let cls = if (*pn.spec).rows {
-                    SIFT_BUDGET_WORK_MEM
-                } else {
-                    SIFT_BUDGET_HASH_MEM
-                };
+                let lkb = if !pn.star.is_null() && !pn.force_alone { lookup_read(pn)? } else { 0 };
+                let cls = if (*pn.spec).rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM };
                 let raw = sift_mem_raw_bytes(cls);
                 if !pn.alone
                     && pn.plan_window != 0
-                    && !sift_mem_fits(
-                        raw,
-                        sift_agg_par_leader_bytes(ptr::from_mut(pn)),
-                        pn.plan_window,
-                    )
+                    && !sift_mem_fits(raw, sift_agg_par_leader_bytes(ptr::from_mut(pn)), pn.plan_window)
                 {
                     pn.alone = true;
                 }
@@ -636,11 +581,7 @@ pub unsafe fn units_share(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> bo
         let ns = pn.nsources as usize;
         sift_pg_base::guard::copy_opt(pn.staged_start, ss, ns + 1);
         if pn.plan.nstaged != 0 {
-            sift_pg_base::guard::copy_opt(
-                pn.plan.staged_dead,
-                ss.add(ns + 1),
-                pn.plan.nstaged as usize,
-            );
+            sift_pg_base::guard::copy_opt(pn.plan.staged_dead, ss.add(ns + 1), pn.plan.nstaged as usize);
         }
         h.streamed = pn.cleanup.func.is_some();
         h.n_parts = pn.plan.nrefs;
@@ -648,10 +589,7 @@ pub unsafe fn units_share(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> bo
         true
     }
 }
-pub unsafe fn rebal_morsels(
-    pn: &CSiftAggParNode,
-    h: &mut CSiftAggParDsmHdr,
-) -> Result<(), SiftError> {
+pub unsafe fn rebal_morsels(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> Result<(), SiftError> {
     unsafe {
         let q = &mut *h.morsels();
         if pn.alone || q.n_lanes <= 1 || q.total == 0 {
@@ -664,11 +602,7 @@ pub unsafe fn rebal_morsels(
         for i in 0..pn.plan.nrefs {
             let r = &*par_ref(pn.plan.refs, pn.plan.ref_bytes, i);
             if r.ngranules != 0 {
-                tw += if r.est_work != 0 {
-                    r.est_work
-                } else {
-                    u64::from(r.ngranules)
-                };
+                tw += if r.est_work != 0 { r.est_work } else { u64::from(r.ngranules) };
             }
         }
         if tw == 0 {

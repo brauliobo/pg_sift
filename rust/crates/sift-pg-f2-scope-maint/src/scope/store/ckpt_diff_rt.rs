@@ -10,13 +10,12 @@ use super::v3_rt::{
 };
 use crate::c::sift_host_realloc;
 use crate::f2::cube::abi::{
-    SiftPairCkptV2HdrC, SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeMetaC,
-    SiftScopePairMapC,
+    SiftPairCkptV2HdrC, SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC,
 };
 use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_read_hdr;
 use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at,
-    sift_rs_f2a_spm_member_lower_bound, sift_rs_f2a_spm_ordinal_at, sift_spm_build,
+    sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at, sift_rs_f2a_spm_member_lower_bound,
+    sift_rs_f2a_spm_ordinal_at, sift_spm_build,
 };
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::scope::store::Phase;
@@ -147,13 +146,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
         }
         let parent_cx = sift_host_current_mcxt();
         sift_pg_base::guard::call_host(|err| {
-            sift_pg_mcxt_create(
-                parent_cx,
-                c"sift scope pair delta checkpoint".as_ptr(),
-                false,
-                &mut out.cx,
-                err,
-            )
+            sift_pg_mcxt_create(parent_cx, c"sift scope pair delta checkpoint".as_ptr(), false, &mut out.cx, err)
         })?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.cx);
         let (mut op, mut np) = (0u64, 0u64);
@@ -166,15 +159,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                 sift_rs_f2b_build_pairs(h.cast(), ow.cast(), cfg_ptr.cast(), sn, km, &mut pm)?;
                 out.live = pm.cast();
             } else {
-                sift_pg_v3_load_pairs(
-                    h.cast(),
-                    ow.cast(),
-                    cfg_ptr.cast(),
-                    sn,
-                    km,
-                    false,
-                    &mut out.live,
-                )?;
+                sift_pg_v3_load_pairs(h.cast(), ow.cast(), cfg_ptr.cast(), sn, km, false, &mut out.live)?;
             }
             sift_pg_pck2_iter_diff_live(
                 old_ptr.cast(),
@@ -234,8 +219,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         *ok_out = false;
         let cfg = &mut *cfg_ptr.cast::<CScopeCfgFull>();
         let mut mem_p = ptr::null_mut();
-        ((|| sift_rs_f2b_mem_open(h.cast(), ow.cast(), store, cfg_ptr.cast(), true, &mut mem_p))(
-        ))?;
+        ((|| sift_rs_f2b_mem_open(h.cast(), ow.cast(), store, cfg_ptr.cast(), true, &mut mem_p))())?;
         cfg.mem = mem_p.cast();
         let mut d: CCkptDiff = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut got_ch = false;
@@ -316,11 +300,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 total_members: d.ckpt_members.max(u64::from(live_r.nmembers)),
                 ckpt_pairs: d.ckpt_pairs,
                 live_pairs: live_r.npairs,
-                granules: if lr != 0 {
-                    lr
-                } else {
-                    old.hdr.total_granules.max(1)
-                },
+                granules: if lr != 0 { lr } else { old.hdr.total_granules.max(1) },
                 rounds: (d.total_changed_members + u64::from(tk) - 1) / u64::from(tk).max(2),
                 rebuild_steps: rs_steps,
                 can_resume: old.pair_ckpt_v2.len > 0 && (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0,
@@ -338,8 +318,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
             }
         }
         let keys_copy = if tk > 0 {
-            let p = crate::f2::scope::store::common::host_palloc((tk as usize) * 8, false)?
-                .cast::<i64>();
+            let p = crate::f2::scope::store::common::host_palloc((tk as usize) * 8, false)?.cast::<i64>();
             if p.is_null() {
                 sift_f2b_hook_checkpoint_diff_free(&raw mut d);
                 return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));

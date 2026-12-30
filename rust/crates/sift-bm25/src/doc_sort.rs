@@ -21,14 +21,7 @@ pub struct DocOccurrence {
 
 impl Default for DocOccurrence {
     fn default() -> Self {
-        Self {
-            term: [0u8; SIFT_MAX_TERM_BYTES],
-            len: 0,
-            pos: 0,
-            count: 0,
-            step: 0,
-            positioned: false,
-        }
+        Self { term: [0u8; SIFT_MAX_TERM_BYTES], len: 0, pos: 0, count: 0, step: 0, positioned: false }
     }
 }
 
@@ -101,18 +94,10 @@ pub fn decode_event(src: &[u8], out: &mut DocOccurrence) -> bool {
 /// Tries to coalesce `(term, pos, positioned)` into `slot` (`put_occurrence` in `document.c`).
 /// Returns `None` if coalesced in place (or if `slot` was empty), or `Some(evicted)` with the
 /// displaced occurrence that must be flushed before continuing.
-pub fn coalesce_occurrence(
-    slot: &mut DocOccurrence,
-    term: &[u8],
-    pos: u32,
-    positioned: bool,
-) -> Option<DocOccurrence> {
+pub fn coalesce_occurrence(slot: &mut DocOccurrence, term: &[u8], pos: u32, positioned: bool) -> Option<DocOccurrence> {
     let len = term.len();
     if slot.len as usize == len && &slot.term[..len] == term {
-        let step = pos.wrapping_sub(
-            slot.pos
-                .wrapping_add((slot.count - 1).wrapping_mul(slot.step)),
-        );
+        let step = pos.wrapping_sub(slot.pos.wrapping_add((slot.count - 1).wrapping_mul(slot.step)));
         if !positioned || slot.count == 1 || step == slot.step {
             slot.step = step;
             slot.count += 1;
@@ -143,14 +128,7 @@ pub fn fill_step_varints(step: u32, count_minus_1: u32, buf: &mut [u8]) -> (usiz
 }
 
 /// Accumulates one term's field document length into `fdl[..fields]` (`document_fields` in `document.c`).
-pub fn accum_doc_field_dl(
-    term: &[u8],
-    count: u32,
-    fields: usize,
-    max_tf: u32,
-    max_dl: u32,
-    fdl: &mut [u16],
-) {
+pub fn accum_doc_field_dl(term: &[u8], count: u32, fields: usize, max_tf: u32, max_dl: u32, fdl: &mut [u16]) {
     if fields == 0 || term.len() <= 1 || term[1] == SIFT_PREFIX_SEP {
         return;
     }
@@ -191,10 +169,7 @@ pub fn encode_doc_term_prefix(
     p += write_varint(&mut out[p..], u64::from(dl));
     let pos_start = p;
     if positioned {
-        p += write_varint(
-            &mut out[p..],
-            (u64::from(first_pos) << 1) | u64::from(count > 1),
-        );
+        p += write_varint(&mut out[p..], (u64::from(first_pos) << 1) | u64::from(count > 1));
         if count > 1 {
             p += write_varint(&mut out[p..], u64::from(count - 2));
         }

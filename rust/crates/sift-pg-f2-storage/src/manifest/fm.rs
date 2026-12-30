@@ -9,9 +9,7 @@ use crate::f2::manifest::mf::rt_parts::read_parts_vec;
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_chain_inner;
 use crate::f2::manifest::mf::state::ScratchMcxtGuard;
-use crate::f2::manifest::rt::bulk::{
-    CSiftChainReadSpec, CSiftChainSpec, chain_read_inner, chain_write_inner,
-};
+use crate::f2::manifest::rt::bulk::{CSiftChainReadSpec, CSiftChainSpec, chain_read_inner, chain_write_inner};
 use crate::f2::manifest::{CSiftExtent, CSiftPartTailView};
 use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaLast};
 use crate::manifest::col_delta_idx::SiftCdGroupCellFn;
@@ -20,8 +18,7 @@ use crate::manifest::core_ext_vis::{
     CSiftVisF2Guard, sift_rs_extlist_decode_page, sift_rs_extlist_fill_page, sift_rs_vis_f2_part,
 };
 use crate::manifest::core_f2::{
-    Cf2Gate, Cf2InvalidateBlocks, Cf2Resize, Cf2StoreContext, Cf2TryRelation, Cf2WaitTail,
-    PeekPhase, PeekRuntime,
+    Cf2Gate, Cf2InvalidateBlocks, Cf2Resize, Cf2StoreContext, Cf2TryRelation, Cf2WaitTail, PeekPhase, PeekRuntime,
 };
 use crate::manifest::fsm::entry::sift_uncommitted_guard_alloc_meta;
 use crate::manifest::fsm::shrink::CSiftTailShrinkResult;
@@ -49,11 +46,7 @@ pub(crate) unsafe fn sift_r3_palloc_try(
     let flags = (if zero { 0x04 } else { 0 }) | (if huge { 0x01 } else { 0 });
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let cx = if cx.is_null() {
-                sift_pg_base::pg::externs::CurrentMemoryContext
-            } else {
-                cx
-            };
+            let cx = if cx.is_null() { sift_pg_base::pg::externs::CurrentMemoryContext } else { cx };
             sift_pg_base::pg::externs::MemoryContextAllocExtended(cx, bytes, flags)
         })
     }
@@ -88,13 +81,7 @@ pub(crate) unsafe fn sift_r3_gen_mcxt_create_try(
     const GEN_BLOCK_BYTES: usize = 64 * 1024;
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            GenerationContextCreate(
-                parent,
-                name,
-                crate::consts::SIFT_MEM_INIT_BLOCK,
-                GEN_BLOCK_BYTES,
-                GEN_BLOCK_BYTES,
-            )
+            GenerationContextCreate(parent, name, crate::consts::SIFT_MEM_INIT_BLOCK, GEN_BLOCK_BYTES, GEN_BLOCK_BYTES)
         })
     }
 }
@@ -153,10 +140,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_append_head_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_cd_writer_reserve_gens_try(
-    w: *const c_void,
-    n: u32,
-) -> Result<u64, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_cd_writer_reserve_gens_try(w: *const c_void, n: u32) -> Result<u64, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
     unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).reserve_gens)((*wr).ctx, n)) }
 }
@@ -178,9 +162,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_new_page_try(
     pgen: u64,
 ) -> Result<u32, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| ((*wr).new_page)((*wr).ctx, b.cast(), prev, depth, pgen))
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).new_page)((*wr).ctx, b.cast(), prev, depth, pgen)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_writer_dir_add_try(
@@ -191,11 +173,7 @@ pub(crate) unsafe fn sift_r3_cd_writer_dir_add_try(
     n: c_int,
 ) -> Result<u32, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            ((*wr).dir_add)((*wr).ctx, dir_head, blks, parts.cast(), n)
-        })
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).dir_add)((*wr).ctx, dir_head, blks, parts.cast(), n)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_reader_read_try(
@@ -216,12 +194,7 @@ pub(crate) unsafe fn sift_r3_cddir_chain_read_try(
 ) -> Result<(), sift_host::SiftError> {
     *out_why = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_table::cd::api::sift_cddir_chain_read(
-                anchor.cast(),
-                reader.cast(),
-                prune.cast(),
-                out.cast(),
-            )
+            sift_pg_table::cd::api::sift_cddir_chain_read(anchor.cast(), reader.cast(), prune.cast(), out.cast())
         })?
     };
     Ok(())
@@ -248,22 +221,14 @@ pub(crate) unsafe fn sift_r3_cd_ops_judge_try(
                 (false, true, false, false)
             } else if ((*o).visible)((*o).ctx, l.xid, l.cid) {
                 (false, false, true, false)
-            } else if sift_pg_table::cd::epq::sift_epq_ack_matches(
-                loc.cast(),
-                tid,
-                cid,
-                last.cast(),
-            ) {
+            } else if sift_pg_table::cd::epq::sift_epq_ack_matches(loc.cast(), tid, cid, last.cast()) {
                 (false, false, false, true)
             } else {
                 (false, false, false, false)
             }
         })
     };
-    let (b0, b1, b2, b3) = res
-        .as_ref()
-        .copied()
-        .unwrap_or((false, false, false, false));
+    let (b0, b1, b2, b3) = res.as_ref().copied().unwrap_or((false, false, false, false));
     *out_is_current = b0;
     *out_in_progress = b1;
     *out_visible = b2;
@@ -352,10 +317,7 @@ pub unsafe fn sift_r3_cache_create_context_in_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_cache_create_context_try(
-    name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> *mut HostMemCtx {
+pub(crate) unsafe fn sift_r3_cache_create_context_try(name: *const c_char, err: &mut SiftErrBuf) -> *mut HostMemCtx {
     unsafe { sift_r3_cache_create_context_in_try(ptr::null_mut(), name, err) }
 }
 #[inline]
@@ -433,13 +395,7 @@ struct ExtWriteArg {
 unsafe extern "C" fn ext_alloc_meta(rel: *mut HostRel, arg: *mut c_void) -> u32 {
     unsafe { sift_uncommitted_guard_alloc_meta(arg.cast(), rel) }
 }
-unsafe extern "C" fn ext_fill_cb(
-    img: *mut c_char,
-    from: c_int,
-    cnt: c_int,
-    next: u32,
-    arg: *mut c_void,
-) {
+unsafe extern "C" fn ext_fill_cb(img: *mut c_char, from: c_int, cnt: c_int, next: u32, arg: *mut c_void) {
     unsafe {
         let a = &*arg.cast::<ExtWriteArg>();
         sift_rs_extlist_fill_page(img.cast(), a.part_gen, a.part_id, a.ext, from, cnt, next);
@@ -453,19 +409,12 @@ struct ExtReadArg {
     out: *mut CSiftExtent,
     pages: *mut u32,
 }
-unsafe extern "C" fn ext_read_cb(
-    rel: *mut HostRel,
-    blk: u32,
-    page: *mut u8,
-    arg: *mut c_void,
-) -> u32 {
+unsafe extern "C" fn ext_read_cb(rel: *mut HostRel, blk: u32, page: *mut u8, arg: *mut c_void) -> u32 {
     let mut next = INVALID_BLOCK_NUMBER;
     unsafe {
         let a = &mut *arg.cast::<ExtReadArg>();
         pg_result(rel, || {
-            sift_rs_extlist_decode_page(
-                blk, page, a.part_gen, a.n, a.out, a.pages, &mut a.got, &mut a.np, &mut next,
-            )
+            sift_rs_extlist_decode_page(blk, page, a.part_gen, a.n, a.out, a.pages, &mut a.got, &mut a.np, &mut next)
         });
     }
     next
@@ -480,11 +429,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
     part_id: u32,
     ext: *const CSiftExtent,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut wa = ExtWriteArg {
-        part_gen,
-        part_id,
-        ext,
-    };
+    let mut wa = ExtWriteArg { part_gen, part_id, ext };
     let spec = CSiftChainSpec {
         n,
         cap,
@@ -505,14 +450,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
     out_ext: *mut CSiftExtent,
     out_pages: *mut u32,
 ) -> Result<(c_int, c_int), sift_host::SiftError> {
-    let mut ra = ExtReadArg {
-        part_gen,
-        n,
-        got: 0,
-        np: 0,
-        out: out_ext,
-        pages: out_pages,
-    };
+    let mut ra = ExtReadArg { part_gen, n, got: 0, np: 0, out: out_ext, pages: out_pages };
     let spec = CSiftChainReadSpec {
         what: c"the extent list of a part".as_ptr(),
         ptype: SIFT_PT_EXTLIST,
@@ -548,20 +486,15 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
         *out_dv_gen = dr.dv_gen;
         *out_dv_blk = dr.dv_blk;
         *out_dv_len = 0;
-        let takes = dr.dv_blk != INVALID_BLOCK_NUMBER
-            && (u32::from(dr.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
-            && dr.ndead > 0;
+        let takes =
+            dr.dv_blk != INVALID_BLOCK_NUMBER && (u32::from(dr.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 && dr.ndead > 0;
         if !takes {
             *out_moved = false;
             return Ok(());
         }
         let mut dv_len = 0u32;
         let untailed = sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::l0::delvec::v2_append::sift_dv_stream_untailed(
-                index,
-                dr.dv_blk,
-                &mut dv_len,
-            )
+            crate::f2::storage::l0::delvec::v2_append::sift_dv_stream_untailed(index, dr.dv_blk, &mut dv_len)
         })?;
         *out_dv_len = dv_len;
         *out_moved = !untailed;
@@ -569,13 +502,9 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_vis_f2_manifest_now_try(
-    index: *mut HostRel,
-) -> Result<u64, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_vis_f2_manifest_now_try(index: *mut HostRel) -> Result<u64, sift_host::SiftError> {
     let meta = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(index)
-        })?
+        sift_pg_base::pg::pg_try_call(|| crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(index))?
     };
     Ok(meta.manifest_version)
 }
@@ -608,9 +537,7 @@ pub(crate) unsafe fn sift_r3_vis_dv_stream_len_try(
     out_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     *out_len = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::l0::delvec::api::sift_dv_stream_len(index, dv_blk)
-        })?
+        sift_pg_base::pg::pg_try_call(|| crate::f2::storage::l0::delvec::api::sift_dv_stream_len(index, dv_blk))?
     };
     Ok(())
 }
@@ -629,9 +556,7 @@ pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
             return Ok(false);
         }
         Ok(match read_parts_vec(index, &e, None, None, None, None)? {
-            Some(parts) => parts
-                .iter()
-                .any(|p| p.part_gen == part_gen && p.dv_gen == dv_gen),
+            Some(parts) => parts.iter().any(|p| p.part_gen == part_gen && p.dv_gen == dv_gen),
             None => false,
         })
     }
@@ -663,17 +588,13 @@ pub(crate) fn sift_r3_fsm_gate_tail_shrink_try() -> Result<(), sift_host::SiftEr
     let mut a = Cf2Gate { n0: 0 };
     unsafe { a.try_call() }
 }
-pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(
-    rel: *mut HostRel,
-    header_blk: u32,
-    part_gen: u64,
-    part_id: u32,
-) {
+pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(rel: *mut HostRel, header_blk: u32, part_gen: u64, part_id: u32) {
     unsafe {
         sift_r3_hold_interrupts();
         let (mut eb, mut ok) = (SiftErrBuf::default(), false);
         if let Ok(scratch) = ScratchMcxtGuard::aside(c"sift release part quiet") {
-            let mut a = pg_leaf!(Cf2StoreContext; p1: scratch.cx, p0: rel, n2: part_id, n1: header_blk, n0: 0, u0: part_gen);
+            let mut a =
+                pg_leaf!(Cf2StoreContext; p1: scratch.cx, p0: rel, n2: part_id, n1: header_blk, n0: 0, u0: part_gen);
             if a.call(&mut eb) == SiftStatus::Ok {
                 ok = true;
                 let blocks = a.p3.cast::<CSiftExtent>();

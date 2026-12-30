@@ -2,28 +2,23 @@
 pub mod dispatch;
 use crate::guard::opt_slice;
 use crate::hooks::sift_agg_group_mode;
-use crate::plan::consts::{
-    PAGES_PER_SUPERBLOCK as SIFT_SB_PAGES, SIFT_RADIX_DSM_POOL_MAX_BYTES, SIFT_TIDB_POINT_MAX,
-};
+use crate::plan::consts::{PAGES_PER_SUPERBLOCK as SIFT_SB_PAGES, SIFT_RADIX_DSM_POOL_MAX_BYTES, SIFT_TIDB_POINT_MAX};
 use crate::plan::hybrid::bitmask::{
-    CHybridParHdr, hybrid_par_hdr_init_core, hybrid_par_hdr_publish_core,
-    hybrid_par_hdr_totals_core,
+    CHybridParHdr, hybrid_par_hdr_init_core, hybrid_par_hdr_publish_core, hybrid_par_hdr_totals_core,
 };
 use crate::plan::hybrid::exec::{
-    check_interrupts, hyb_fold_sink_impl, hyb_par_iter_hit_impl, hyb_point_fold_loop_impl,
-    setup_point_cols,
+    check_interrupts, hyb_fold_sink_impl, hyb_par_iter_hit_impl, hyb_point_fold_loop_impl, setup_point_cols,
 };
 use crate::plan::hybrid::quals::hybrid_open;
 use crate::plan::hybrid::state::{
-    CSiftAggFoldCol, CSiftHybridStats, INVALID_DSA_POINTER, RustHybPar, RustHybState,
-    SIFT_HYB_ADAPTIVE, SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25, SIFT_HYB_HOST_TABLE,
-    SIFT_HYB_OR, hyb_explain_bool, hyb_explain_int, hyb_explain_text, hyb_matches_ptr,
-    hyb_or_taken_max, hyb_plan_recheck_needed, hyb_pm_ptr, hyb_run_stats, hyb_shell_ptrs,
-    hyb_start_or_tail, hyb_state_ptr,
+    CSiftAggFoldCol, CSiftHybridStats, INVALID_DSA_POINTER, RustHybPar, RustHybState, SIFT_HYB_ADAPTIVE,
+    SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25, SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, hyb_explain_bool, hyb_explain_int,
+    hyb_explain_text, hyb_matches_ptr, hyb_or_taken_max, hyb_plan_recheck_needed, hyb_pm_ptr, hyb_run_stats,
+    hyb_shell_ptrs, hyb_start_or_tail, hyb_state_ptr,
 };
 use crate::plan::hybrid::store::{
-    hybrid_bind, hybrid_bind_candidates, hybrid_close, hybrid_explain_strategy, hybrid_finish,
-    hybrid_open_visibility, hybrid_runtime_route,
+    hybrid_bind, hybrid_bind_candidates, hybrid_close, hybrid_explain_strategy, hybrid_finish, hybrid_open_visibility,
+    hybrid_runtime_route,
 };
 use crate::plan::join::pg::u64_p;
 use crate::plan::par::coord::sift_agg_par_strategy_name;
@@ -32,8 +27,7 @@ use core::ffi::c_int;
 use core::{mem, ptr};
 use sift_host::SiftError;
 use sift_planner::hybrid_scan::{
-    INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_par_chunk_budget, hybrid_par_morsel_blocks,
-    hybrid_par_plan_units,
+    INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_par_chunk_budget, hybrid_par_morsel_blocks, hybrid_par_plan_units,
 };
 const SIFT_HYB_PAR_MAGIC: u32 = 0x5348_5041;
 /* ---- Hybrid Aggregate ---- */
@@ -46,24 +40,13 @@ fn agg_fold_begin(
     store_index: u64,
 ) -> Result<[u64; 4], SiftError> {
     let mut fio_f: [f64; 4] = [0.0; 4];
-    let fio_out = crate::plan::s1::hybrid::exec::fold_begin(
-        sh,
-        ops,
-        spec,
-        group,
-        heap,
-        store_index as i64,
-        &mut fio_f,
-    )?;
+    let fio_out =
+        crate::plan::s1::hybrid::exec::fold_begin(sh, ops, spec, group, heap, store_index as i64, &mut fio_f)?;
     Ok(fio_out)
 }
 fn hyb_run_point_fold(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(), SiftError> {
     unsafe {
-        let (has_rank, has_mit, p3) = (
-            (*ptr).rank != 0,
-            !(*hyb_matches_ptr(&*ptr)).it.is_null(),
-            (*ptr).plan,
-        );
+        let (has_rank, has_mit, p3) = ((*ptr).rank != 0, !(*hyb_matches_ptr(&*ptr)).it.is_null(), (*ptr).plan);
         if !has_rank && !has_mit {
             let rk = crate::plan::s1::hybrid::exec::rank_begin(sh, p3, 0, 2, 0)?;
             (*ptr).rank = rk;
@@ -84,26 +67,11 @@ fn fold_rows(
         let wm_kb = p[19] as i64;
         let (dir, reads_score, exact_quals, res_st, ex_st, hints_exact) = {
             let st = &*ptr;
-            (
-                st.dir,
-                st.reads_score,
-                st.exact_quals,
-                st.residual_state,
-                st.exists_state,
-                st.hints_exact,
-            )
+            (st.dir, st.reads_score, st.exact_quals, st.residual_state, st.exists_state, st.hints_exact)
         };
         let (host, is_table, or_col_empty, heap, text_index, plan, cxt) = {
             let st = &*ptr;
-            (
-                st.host,
-                st.is_table,
-                st.or_col_empty,
-                st.heap,
-                st.text_index,
-                st.plan,
-                st.cxt,
-            )
+            (st.host, st.is_table, st.or_col_empty, st.heap, st.text_index, st.plan, st.cxt)
         };
         let recheck_all = !(exact_quals && res_st == 0 && (ex_st == 0 || hints_exact));
         if dir == SIFT_HYB_OR {
@@ -148,14 +116,7 @@ fn fold_rows(
             u64::from(is_table),
             u64::from(exact_quals),
         )?;
-        let run = crate::plan::s1::hybrid::exec::begin_hybrid(
-            sh,
-            cxt,
-            u64::from(SIFT_HYB_BM25_TO_COL),
-            budget,
-            1,
-            0,
-        )?;
+        let run = crate::plan::s1::hybrid::exec::begin_hybrid(sh, cxt, u64::from(SIFT_HYB_BM25_TO_COL), budget, 1, 0)?;
         let (cur_dir, plan2) = {
             (*ptr).recheck_all = recheck_all;
             (*ptr).run = run;
@@ -164,14 +125,8 @@ fn fold_rows(
         let plan_docs = crate::plan::hybrid::state::hyb_plan_docs(crate::pg::node_ptr(plan2))?;
         let pc_ok = setup_point_cols(sh, ptr, cols_p, ncols)?;
         if cur_dir == SIFT_HYB_COL_TO_BM25 {
-            let a_run = crate::plan::s1::hybrid::exec::begin_hybrid(
-                sh,
-                cxt,
-                u64::from(SIFT_HYB_COL_TO_BM25),
-                budget,
-                0,
-                0,
-            )?;
+            let a_run =
+                crate::plan::s1::hybrid::exec::begin_hybrid(sh, cxt, u64::from(SIFT_HYB_COL_TO_BM25), budget, 0, 0)?;
             let ar = crate::plan::s1::hybrid::exec::hybrid_a_bridge(crate::pg::node_ptr(a_run))?;
             let cand = crate::pg::node_ptr(ar.0);
             let is_empty = (ar.1 & 1) != 0;
@@ -202,8 +157,7 @@ fn fold_rows(
         } else if reads_score || hyb_plan_recheck_needed(plan2) {
             let rk = crate::plan::s1::hybrid::exec::rank_begin(sh, plan2, 0, 1, 0)?;
             (*ptr).rank = rk;
-            let _ =
-                crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 3, 0, u64::from(reads_score))?;
+            let _ = crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 3, 0, u64::from(reads_score))?;
         } else {
             let it = crate::plan::s1::hybrid::exec::iter_begin(sh, plan2, 0)?;
             (*ptr).agg_it = u64_p(it);
@@ -223,37 +177,17 @@ fn agg_par_publish(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<
             return Ok(());
         }
         par.published = true;
-        (
-            par.hdr,
-            (*ptr).run,
-            (*ptr).stats,
-            (*ptr).granules_seen,
-            (*ptr).granules_skipped,
-        )
+        (par.hdr, (*ptr).run, (*ptr).stats, (*ptr).granules_seen, (*ptr).granules_skipped)
     };
     let rs = if run != 0 { hyb_run_stats(run)? } else { stats };
     let fs = crate::plan::s1::hybrid::exec::add_scan_stats(sh, 0)?;
-    let is_worker =
-        crate::plan::s1::hybrid::exec::parallel_end(sh, 0, core::ptr::null_mut())?.1 != 0;
+    let is_worker = crate::plan::s1::hybrid::exec::parallel_end(sh, 0, core::ptr::null_mut())?.1 != 0;
     unsafe {
-        hybrid_par_hdr_publish_core(
-            &*hdr,
-            rs.chunks,
-            rs.bridge_tids,
-            gs,
-            gsk,
-            fs.0,
-            fs.1,
-            is_worker,
-        );
+        hybrid_par_hdr_publish_core(&*hdr, rs.chunks, rs.bridge_tids, gs, gsk, fs.0, fs.1, is_worker);
     }
     Ok(())
 }
-fn agg_par_shutdown(
-    sh: *mut sift_abi::PgNode,
-    ptr: *mut RustHybState,
-    is_rescan: bool,
-) -> Result<(), SiftError> {
+fn agg_par_shutdown(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState, is_rescan: bool) -> Result<(), SiftError> {
     unsafe {
         let (has_par, run, agg_hdr, hdr, have_total, dir_dp, dir_buf) = {
             let Some(par) = (*ptr).agg_par.as_ref() else {
@@ -320,10 +254,7 @@ fn agg_par_init_or_reinit(
 ) -> Result<(), SiftError> {
     unsafe {
         let (heap, text_index, mcx, prev_run, prev_dp, prev_buf) = {
-            let par = (*ptr)
-                .agg_par
-                .as_ref()
-                .ok_or_else(|| SiftError::invalid("sift: missing parallel agg state"))?;
+            let par = (*ptr).agg_par.as_ref().ok_or_else(|| SiftError::invalid("sift: missing parallel agg state"))?;
             (
                 (*ptr).heap,
                 (*ptr).text_index,
@@ -335,11 +266,7 @@ fn agg_par_init_or_reinit(
         };
         if reinit {
             if prev_run != 0 {
-                let _ = crate::plan::s1::hybrid::exec::parallel_end(
-                    sh,
-                    prev_run,
-                    core::ptr::null_mut(),
-                )?;
+                let _ = crate::plan::s1::hybrid::exec::parallel_end(sh, prev_run, core::ptr::null_mut())?;
             }
             if prev_dp != INVALID_DSA_POINTER {
                 let _ = crate::plan::s1::hybrid::exec::table_quals(sh, prev_dp)?;
@@ -362,17 +289,8 @@ fn agg_par_init_or_reinit(
             (*ptr).shared_dir = 0;
         }
         let (mut dir_buf, mut dir_len, n_units, blk_step, nblocks) = {
-            let par = (*ptr)
-                .agg_par
-                .as_ref()
-                .ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
-            (
-                par.dir_buf,
-                par.dir_len,
-                par.n_units,
-                par.blk_step,
-                par.nblocks,
-            )
+            let par = (*ptr).agg_par.as_ref().ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
+            (par.dir_buf, par.dir_len, par.n_units, par.blk_step, par.nblocks)
         };
         if dir_buf == 0 {
             let ex = crate::plan::s1::hybrid::exec::index_directory(sh, text_index)?;
@@ -385,11 +303,7 @@ fn agg_par_init_or_reinit(
         }
         let mut dp = INVALID_DSA_POINTER;
         if dir_buf != 0 && dir_len > 0 {
-            let da = crate::plan::s1::hybrid::exec::scan_quals(
-                sh,
-                crate::pg::node_ptr(dir_buf),
-                dir_len as u64,
-            )?;
+            let da = crate::plan::s1::hybrid::exec::scan_quals(sh, crate::pg::node_ptr(dir_buf), dir_len as u64)?;
             if da.0 != INVALID_DSA_POINTER {
                 dp = da.0;
                 let _ = crate::plan::host::pg::free(crate::pg::node_ptr(dir_buf))?;

@@ -2,8 +2,8 @@
 //! (`src/agg/expr/eval_pg.c`).
 
 pub(crate) use crate::pg::{
-    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, TAG_CASEEXPR, TAG_COALESCE, TAG_CONST, TAG_FUNCEXPR,
-    TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR,
+    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, TAG_CASEEXPR, TAG_COALESCE, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM,
+    TAG_SUBLINK, TAG_VAR,
 };
 pub use crate::pg::{INT2OID, INT4OID, INTERVALOID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
@@ -100,11 +100,7 @@ fn int_const_is(host: &impl ExprPlanHost, n: u64, v: i64) -> Result<bool, SiftEr
     Ok(!isnull && (ty == INT4OID || ty == INT2OID) && val == v)
 }
 
-pub fn run_case_count_pred(
-    host: &impl ExprPlanHost,
-    raw: u64,
-    sum: bool,
-) -> Result<Option<(u64, u64)>, SiftError> {
+pub fn run_case_count_pred(host: &impl ExprPlanHost, raw: u64, sum: bool) -> Result<Option<(u64, u64)>, SiftError> {
     let e = host.peel(raw)?;
     if e == 0 || host.node_tag(e)? != TAG_CASEEXPR {
         return Ok(None);
@@ -133,8 +129,7 @@ pub fn run_strip_zero_interval(host: &impl ExprPlanHost, mut e: u64) -> Result<u
         let tag = host.node_tag(e)?;
         if tag == TAG_FUNCEXPR {
             let (fid, fargs) = host.func_info(e)?;
-            if host.list_len(fargs)? == 1 && (fid == F_DATE_TIMESTAMP || fid == F_DATE_TIMESTAMPTZ)
-            {
+            if host.list_len(fargs)? == 1 && (fid == F_DATE_TIMESTAMP || fid == F_DATE_TIMESTAMPTZ) {
                 let inner = host.list_nth(fargs, 0)?;
                 if host.node_tag(inner)? == TAG_OPEXPR {
                     let (fn_oid, oargs) = host.op_info(inner)?;
@@ -181,9 +176,7 @@ fn plan_ok_walk(
             if kind == PARAM_EXTERN && (bound || root != 0) {
                 return Ok(true);
             }
-            if kind != PARAM_EXEC
-                || (!subparams.contains(&pid) && (root == 0 || !host.initplan_ok(root, n)?))
-            {
+            if kind != PARAM_EXEC || (!subparams.contains(&pid) && (root == 0 || !host.initplan_ok(root, n)?)) {
                 return Ok(false);
             }
             Ok(true)
@@ -200,8 +193,8 @@ fn plan_ok_walk(
             }
             Ok(true)
         }
-        TAG_ALT_SUBPLAN | TAG_SUBLINK | TAG_AGGREG | TAG_GROUPINGFUNC | TAG_WINFUNC | TAG_PHV
-        | TAG_CURRENTOF | TAG_NEXTVALUE => Ok(false),
+        TAG_ALT_SUBPLAN | TAG_SUBLINK | TAG_AGGREG | TAG_GROUPINGFUNC | TAG_WINFUNC | TAG_PHV | TAG_CURRENTOF
+        | TAG_NEXTVALUE => Ok(false),
         TAG_VAR => {
             let (_, attno, lup) = host.var_info(n)?;
             Ok(lup == 0 && attno > 0)
@@ -217,12 +210,7 @@ fn plan_ok_walk(
     }
 }
 
-pub fn run_plan_ok(
-    host: &impl ExprPlanHost,
-    root: u64,
-    e: u64,
-    bound: bool,
-) -> Result<bool, SiftError> {
+pub fn run_plan_ok(host: &impl ExprPlanHost, root: u64, e: u64, bound: bool) -> Result<bool, SiftError> {
     if host.volatile_or_srf(e)? {
         return Ok(false);
     }
@@ -275,15 +263,7 @@ pub fn run_collect_vars(
     let mut seen = Vec::new();
     let mut overflow = false;
     let mut foreign = false;
-    vars_walk(
-        host,
-        e,
-        relid,
-        elem_relid,
-        &mut seen,
-        &mut overflow,
-        &mut foreign,
-    )?;
+    vars_walk(host, e, relid, elem_relid, &mut seen, &mut overflow, &mut foreign)?;
     let vars = seen.into_iter().map(|(_, _, v)| v).collect();
     Ok((vars, !overflow && !foreign))
 }
@@ -364,12 +344,7 @@ pub fn run_coal_plan_init(
             }
             let detoast = !isnull && !eval_byval && (bcty == TEXTOID || bcty == VARCHAROID);
             let val = host.coal_const_val(a, detoast)?;
-            out.args.push(CoalPlanArg {
-                is_const: true,
-                const_isnull: isnull,
-                in_idx: 0,
-                const_val: val,
-            });
+            out.args.push(CoalPlanArg { is_const: true, const_isnull: isnull, in_idx: 0, const_val: val });
             if !isnull {
                 break;
             }
@@ -386,12 +361,7 @@ pub fn run_coal_plan_init(
                 all_simple = false;
                 break;
             }
-            out.args.push(CoalPlanArg {
-                is_const: false,
-                const_isnull: false,
-                in_idx: idx as i32,
-                const_val: 0,
-            });
+            out.args.push(CoalPlanArg { is_const: false, const_isnull: false, in_idx: idx as i32, const_val: 0 });
         } else {
             all_simple = false;
             break;
@@ -404,12 +374,7 @@ pub fn run_coal_plan_init(
     Ok(out)
 }
 
-fn cache_ok_walk(
-    host: &impl ExprPlanHost,
-    n: u64,
-    ps: u64,
-    subparams: &mut Vec<i32>,
-) -> Result<bool, SiftError> {
+fn cache_ok_walk(host: &impl ExprPlanHost, n: u64, ps: u64, subparams: &mut Vec<i32>) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(true);
     }

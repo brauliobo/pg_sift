@@ -1,8 +1,7 @@
 //! Safe MultiXact overflow, `SiftXidAsk` state, and 2PC lock mode algorithms.
 
 use crate::lock::{
-    LockConflictMatrix, LockTupleMode, RowLockEntry, RowLockHolder, SIFT_ROWLOCK_INLINE_MAX,
-    SIFT_ROWLOCK_PREPARE_HELD,
+    LockConflictMatrix, LockTupleMode, RowLockEntry, RowLockHolder, SIFT_ROWLOCK_INLINE_MAX, SIFT_ROWLOCK_PREPARE_HELD,
 };
 
 pub const SIFT_ASK_MAX: usize = 32;
@@ -112,12 +111,7 @@ pub fn mx_held_mode(members: &[PgMxMember], mut is_cur: impl FnMut(u32) -> bool)
 /// Filters `members` to drop or lower `xid` to `keep_mode` (`-1` = remove).
 /// Writes filtered members into `out` (which must have length >= `members.len() + 1`).
 /// Returns `(was_strictly_above, written_count)`.
-pub fn mx_lower_filter(
-    members: &[PgMxMember],
-    xid: u32,
-    keep_mode: i32,
-    out: &mut [PgMxMember],
-) -> (bool, usize) {
+pub fn mx_lower_filter(members: &[PgMxMember], xid: u32, keep_mode: i32, out: &mut [PgMxMember]) -> (bool, usize) {
     let mut above = false;
     let mut w = 0usize;
     for &mem in members {
@@ -133,9 +127,7 @@ pub fn mx_lower_filter(
     if above && keep_mode >= 0 && w < out.len() {
         out[w] = PgMxMember {
             xid,
-            status: mode_to_mx_status(
-                LockTupleMode::from_u8(keep_mode as u8).unwrap_or(LockTupleMode::KeyShare),
-            ),
+            status: mode_to_mx_status(LockTupleMode::from_u8(keep_mode as u8).unwrap_or(LockTupleMode::KeyShare)),
         };
         w += 1;
     }
@@ -222,11 +214,7 @@ fn hold_drop_swap(e: &mut RowLockEntry, i: usize) {
 }
 
 /// Drops inline holders of `entry` that `ask` knows have ended.
-pub fn hold_drop_ended(
-    entry: &mut RowLockEntry,
-    ask: Option<&mut XidAskBuf>,
-    mut is_cur: impl FnMut(u32) -> bool,
-) {
+pub fn hold_drop_ended(entry: &mut RowLockEntry, ask: Option<&mut XidAskBuf>, mut is_cur: impl FnMut(u32) -> bool) {
     let mut ask = ask;
     let mut i = 0usize;
     while i != entry.nholders as usize {
@@ -244,19 +232,13 @@ pub fn hold_drop_ended(
 }
 
 /// Queues XID status lookups needed to judge `entry` against `mode`.
-pub fn hold_ask(
-    entry: &RowLockEntry,
-    mode: i32,
-    ask: Option<&mut XidAskBuf>,
-    mut is_cur: impl FnMut(u32) -> bool,
-) {
+pub fn hold_ask(entry: &RowLockEntry, mode: i32, ask: Option<&mut XidAskBuf>, mut is_cur: impl FnMut(u32) -> bool) {
     let Some(a) = ask else {
         return;
     };
     let req = LockTupleMode::from_u8(mode as u8).unwrap_or(LockTupleMode::Exclusive);
     let mask = mode_conflicts_bitmask(req);
-    let all = entry.nholders as usize == SIFT_ROWLOCK_INLINE_MAX
-        || (entry.flags & SIFT_ROWLOCK_PREPARE_HELD) != 0;
+    let all = entry.nholders as usize == SIFT_ROWLOCK_INLINE_MAX || (entry.flags & SIFT_ROWLOCK_PREPARE_HELD) != 0;
     for i in 0..entry.nholders as usize {
         if all || (mask & (1u8 << (entry.holder_mode(i) as u8))) != 0 {
             let _ = a.ask_running(entry.holders[i].xid, &mut is_cur);
@@ -355,10 +337,7 @@ pub fn hold_add(
     }
     if (entry.nholders as usize) < SIFT_ROWLOCK_INLINE_MAX {
         let idx = entry.nholders as usize;
-        entry.holders[idx] = RowLockHolder {
-            xid: cur_xid,
-            subxid: cur_subxid,
-        };
+        entry.holders[idx] = RowLockHolder { xid: cur_xid, subxid: cur_subxid };
         entry.set_holder_mode(idx, req);
         entry.nholders += 1;
         return HoldAddOutcome::Added;

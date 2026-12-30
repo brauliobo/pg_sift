@@ -27,13 +27,7 @@ pub struct SpillEstimate {
 
 /// Spill cost of hash-aggregate groups exceeding `work_mem * hash_mem_multiplier`
 /// using `1.75x` headroom (`sift_agg_group_spill_cost`).
-pub fn group_spill_cost(
-    nkeys: u32,
-    naggs: u32,
-    groups: f64,
-    rows: f64,
-    params: &PgCostParams,
-) -> SpillEstimate {
+pub fn group_spill_cost(nkeys: u32, naggs: u32, groups: f64, rows: f64, params: &PgCostParams) -> SpillEstimate {
     let per_group = SIFT_AGG_SLOT64_BYTES
         + 1.0
         + (nkeys.saturating_sub(1) as f64) * 8.0
@@ -42,41 +36,22 @@ pub fn group_spill_cost(
     let eff = groups.max(1.0);
     let need_bytes = eff * per_group;
     if need_bytes <= budget || nkeys == 0 {
-        return SpillEstimate {
-            spill_cost: 0.0,
-            need_bytes,
-            budget_bytes: budget,
-            spilled_rows: 0.0,
-        };
+        return SpillEstimate { spill_cost: 0.0, need_bytes, budget_bytes: budget, spilled_rows: 0.0 };
     }
     let held = budget / (per_group * SIFT_AGG_GROUP_HEADROOM);
-    let spilled = if eff > held {
-        rows.max(0.0) * (1.0 - held / eff)
-    } else {
-        0.0
-    };
-    let row_bytes =
-        SIFT_AGG_SPILL_ROW_FIXED + SIFT_AGG_SPILL_VALUE_BYTES * ((nkeys + naggs) as f64);
+    let spilled = if eff > held { rows.max(0.0) * (1.0 - held / eff) } else { 0.0 };
+    let row_bytes = SIFT_AGG_SPILL_ROW_FIXED + SIFT_AGG_SPILL_VALUE_BYTES * ((nkeys + naggs) as f64);
     let pages = spilled * row_bytes / (SIFT_RS_BLCKSZ as f64);
-    let spill_cost = pages * 2.0 * (params.random_page_cost + params.seq_page_cost)
-        + spilled * 2.0 * params.cpu_tuple_cost;
-    SpillEstimate {
-        spill_cost,
-        need_bytes,
-        budget_bytes: budget,
-        spilled_rows: spilled,
-    }
+    let spill_cost =
+        pages * 2.0 * (params.random_page_cost + params.seq_page_cost) + spilled * 2.0 * params.cpu_tuple_cost;
+    SpillEstimate { spill_cost, need_bytes, budget_bytes: budget, spilled_rows: spilled }
 }
 
 /// Extra heap cost for `OFFSET` in Top-K (`sift_agg_topk_offset_cost`).
 #[inline]
 pub fn topk_offset_cost(n: f64, k: f64, page: f64, params: &PgCostParams) -> f64 {
     let heap = |m: f64| -> f64 {
-        let entered = if n > m && m > 0.0 {
-            m * (1.0 + (n / m).ln())
-        } else {
-            n
-        };
+        let entered = if n > m && m > 0.0 { m * (1.0 + (n / m).ln()) } else { n };
         params.cpu_operator_cost * (entered + n.min(m)) * m.max(2.0).log2()
     };
     (heap(k) - heap(page)).max(0.0)
@@ -101,43 +76,25 @@ pub struct PlanCostSummary {
 /// (`sift_agg_plan_no_costlier`).
 #[inline]
 pub fn plan_no_costlier(a: PathCost, b: PathCost, fuzz: f64) -> bool {
-    if a.disabled_nodes != b.disabled_nodes {
-        a.disabled_nodes < b.disabled_nodes
-    } else {
-        a.total <= b.total * fuzz
-    }
+    if a.disabled_nodes != b.disabled_nodes { a.disabled_nodes < b.disabled_nodes } else { a.total <= b.total * fuzz }
 }
 
 /// Computes equivalent cost of a plain plan against a rewritten plan
 /// (`sift_agg_plan_equiv_cost`), clamping scaled cost to `plain_total`.
 #[inline]
-pub fn plan_equiv_cost(
-    plain_total: f64,
-    plain_own_cost: f64,
-    child_scaled_cost: f64,
-    row_scale: f64,
-) -> f64 {
+pub fn plan_equiv_cost(plain_total: f64, plain_own_cost: f64, child_scaled_cost: f64, row_scale: f64) -> f64 {
     let scaled = child_scaled_cost + plain_own_cost.max(0.0) * row_scale.max(0.0);
     scaled.min(plain_total).max(0.0)
 }
 
 /// Compares `rewritten` against `plain` with [`CTE_COST_FUZZ`] (`1.01`) and
 /// returns `(wins, effective_plain_cost)` (`sift_agg_plan_no_costlier_plain`).
-pub fn plan_no_costlier_plain(
-    rewritten: PathCost,
-    plain: PlanCostSummary,
-    fuzz: f64,
-) -> (bool, f64) {
+pub fn plan_no_costlier_plain(rewritten: PathCost, plain: PlanCostSummary, fuzz: f64) -> (bool, f64) {
     if rewritten.disabled_nodes != plain.cost.disabled_nodes {
-        return (
-            rewritten.disabled_nodes < plain.cost.disabled_nodes,
-            plain.cost.total,
-        );
+        return (rewritten.disabled_nodes < plain.cost.disabled_nodes, plain.cost.total);
     }
     let eff_plain = if plain.cost.disabled_nodes == 0 {
-        plain
-            .equiv_total
-            .map_or(plain.cost.total, |eq| plain.cost.total.min(eq))
+        plain.equiv_total.map_or(plain.cost.total, |eq| plain.cost.total.min(eq))
     } else {
         plain.cost.total
     };
@@ -197,19 +154,13 @@ pub fn price_partitioned_scan(
     let used_template = leaves.len() > TEMPLATE_MIN_PARTS && all_alike;
     if used_template {
         let mut order: Vec<usize> = (0..leaves.len()).collect();
-        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
-            leaves[a].tuples.total_cmp(&leaves[b].tuples)
-        });
+        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| leaves[a].tuples.total_cmp(&leaves[b].tuples));
         let n = leaves.len();
         let picks = [order[0], order[n / 2], order[n - 1]];
         let total_tuples: f64 = leaves.iter().map(|l| l.tuples.max(0.0)).sum();
         let sampled_tuples: f64 = picks.iter().map(|&i| leaves[i].tuples.max(0.0)).sum();
         let fixed_w = (n as f64) / (TEMPLATE_SAMPLES as f64);
-        let var_w = if sampled_tuples > 0.0 {
-            total_tuples / sampled_tuples
-        } else {
-            fixed_w
-        };
+        let var_w = if sampled_tuples > 0.0 { total_tuples / sampled_tuples } else { fixed_w };
         for &idx in &picks {
             add_leaf(&leaves[idx], fixed_w, var_w);
         }

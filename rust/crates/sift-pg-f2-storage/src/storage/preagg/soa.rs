@@ -1,8 +1,6 @@
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::part_buf_append;
-use crate::f2::storage::preagg::types::{
-    SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust,
-};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust};
 use core::ffi::c_int;
 use sift_f2_preagg::soa::codec::{decode_u64, encode_u64, put_bitmap};
 use sift_f2_preagg::soa::prune::soa_try_skip;
@@ -16,11 +14,7 @@ unsafe fn req_bytes<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
         Some(unsafe { sift_pg_base::guard::opt_slice(ptr, len) })
     }
 }
-pub unsafe fn sift_preagg_cube_find_dim(
-    cd: *const SiftPreaggCubeDesc,
-    leaf: u16,
-    kind: u8,
-) -> c_int {
+pub unsafe fn sift_preagg_cube_find_dim(cd: *const SiftPreaggCubeDesc, leaf: u16, kind: u8) -> c_int {
     let Some(cd_ref) = (unsafe { cd.as_ref() }) else {
         return -1;
     };
@@ -32,10 +26,7 @@ pub unsafe fn sift_preagg_cube_find_dim(
     }
     -1
 }
-pub unsafe fn sift_preagg_cube_dims_subset(
-    sub: *const SiftPreaggCubeDesc,
-    sup: *const SiftPreaggCubeDesc,
-) -> bool {
+pub unsafe fn sift_preagg_cube_dims_subset(sub: *const SiftPreaggCubeDesc, sup: *const SiftPreaggCubeDesc) -> bool {
     unsafe {
         let (Some(sub_r), Some(sup_r)) = (sub.as_ref(), sup.as_ref()) else {
             return false;

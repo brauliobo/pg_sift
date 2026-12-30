@@ -48,10 +48,7 @@ pub struct LazyChainNode {
 /// Returns true iff `typid` is an integer or text type supported by lazy B-tree probing.
 #[inline]
 pub const fn lazy_key_type_ok(typid: u32) -> bool {
-    matches!(
-        typid,
-        INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID
-    )
+    matches!(typid, INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID)
 }
 
 /// Initial dimension-shape eligibility gate (`sift_star_lazy_try`).
@@ -120,12 +117,7 @@ pub fn classify_probed_chain(nodes: &[LazyChainNode]) -> Option<ProbedChainPlan>
 
     for (i, n) in nodes.iter().enumerate() {
         if n.tag == LPN_INDEX_SCAN || n.tag == LPN_INDEX_ONLY_SCAN {
-            return Some(ProbedChainPlan {
-                join_idx: join_idx?,
-                limit_idx: limit_idx?,
-                sort_idx,
-                scan_idx: i,
-            });
+            return Some(ProbedChainPlan { join_idx: join_idx?, limit_idx: limit_idx?, sort_idx, scan_idx: i });
         }
         if (n.flags & LPF_HAS_QUAL) != 0 {
             return None;
@@ -170,26 +162,16 @@ pub struct UnprobedChainPlan {
 }
 
 /// Walks an unprobed `PlanState` chain and returns `(uniq, sort, scan)`.
-pub fn classify_unprobed_chain(
-    nodes: &[LazyChainNode],
-    first_row: bool,
-) -> Option<UnprobedChainPlan> {
+pub fn classify_unprobed_chain(nodes: &[LazyChainNode], first_row: bool) -> Option<UnprobedChainPlan> {
     let mut uniq_idx = -1i32;
     let mut sort_idx = -1i32;
 
     for (i, n) in nodes.iter().enumerate() {
-        if matches!(
-            n.tag,
-            LPN_SEQ_SCAN | LPN_INDEX_SCAN | LPN_INDEX_ONLY_SCAN | LPN_BITMAP_HEAP_SCAN
-        ) {
+        if matches!(n.tag, LPN_SEQ_SCAN | LPN_INDEX_SCAN | LPN_INDEX_ONLY_SCAN | LPN_BITMAP_HEAP_SCAN) {
             if uniq_idx < 0 && !first_row {
                 return None;
             }
-            return Some(UnprobedChainPlan {
-                uniq_idx,
-                sort_idx,
-                scan_idx: i,
-            });
+            return Some(UnprobedChainPlan { uniq_idx, sort_idx, scan_idx: i });
         }
         if (n.flags & LPF_HAS_QUAL) != 0 {
             return None;
@@ -328,9 +310,7 @@ pub fn lazy_col_to_key_and_range_ok(
         return (false, 0);
     }
     let last_k = col_to_key_dst[nk - 1] as usize;
-    let ok = last_k < key_cls.len()
-        && key_cls[last_k] == STAR_SSC_INT
-        && (last_indopt & PG_INDOPTION_DESC) == 0;
+    let ok = last_k < key_cls.len() && key_cls[last_k] == STAR_SSC_INT && (last_indopt & PG_INDOPTION_DESC) == 0;
     (ok, last_k)
 }
 
@@ -354,12 +334,7 @@ pub struct LazySpecIr {
 }
 
 /// Compares two `LazySpecIr` structs (`lazy_spec_equal`).
-pub fn lazy_spec_equal(
-    a: &LazySpecIr,
-    b: &LazySpecIr,
-    check_kcls: bool,
-    quals_equal: bool,
-) -> bool {
+pub fn lazy_spec_equal(a: &LazySpecIr, b: &LazySpecIr, check_kcls: bool, quals_equal: bool) -> bool {
     if !quals_equal
         || a.heap_relid != b.heap_relid
         || a.index_relid != b.index_relid
@@ -413,21 +388,13 @@ pub struct LazySharedMerge {
 
 /// Attempts to map `lz_att[0..lz_npay]`/`lz_cls[0..lz_npay]` onto an existing
 /// shared cache's payload slots, extending up to `STAR_MAX_PAY`.
-pub fn lazy_shared_merge_pay(
-    c_att: &[i16],
-    c_cls: &[u8],
-    lz_att: &[i16],
-    lz_cls: &[u8],
-) -> Option<LazySharedMerge> {
+pub fn lazy_shared_merge_pay(c_att: &[i16], c_cls: &[u8], lz_att: &[i16], lz_cls: &[u8]) -> Option<LazySharedMerge> {
     let c_npay = c_att.len().min(c_cls.len());
     let lz_npay = lz_att.len().min(lz_cls.len());
     if c_npay > STAR_MAX_PAY || lz_npay > STAR_MAX_PAY {
         return None;
     }
-    let mut out = LazySharedMerge {
-        new_npay: c_npay,
-        ..LazySharedMerge::default()
-    };
+    let mut out = LazySharedMerge { new_npay: c_npay, ..LazySharedMerge::default() };
     for p in 0..lz_npay {
         let mut sp = -1i32;
         for q in 0..c_npay {
@@ -481,11 +448,7 @@ pub fn lazy_shared_init_meta(npay: usize, budget: u64) -> (u32, u64) {
 /// - `clear_ntb`: tiebreak was satisfied by index order (`spec.ntb = 0`)
 /// - `chosen_dir`: `ScanDirection` to record on `lz->spec.dir`
 #[inline]
-pub const fn lazy_pick_fallback_decision(
-    have_ix: bool,
-    want_tiebreak: bool,
-    tb_dir: i32,
-) -> (bool, bool, bool, i32) {
+pub const fn lazy_pick_fallback_decision(have_ix: bool, want_tiebreak: bool, tb_dir: i32) -> (bool, bool, bool, i32) {
     let ordered = want_tiebreak && tb_dir != SCAN_DIR_NONE;
     if !have_ix || ordered {
         let dir = if ordered { tb_dir } else { SCAN_DIR_FORWARD };

@@ -1,8 +1,8 @@
 use crate::c::CAbiHost;
 use crate::core::{
-    SIFT_COL_PAD, SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF, SIFT_COLC_TAGS, SIFT_COLENC_CC,
-    SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SiftCChunkC, bit_test,
-    codec_paylen, codec_valid, swar_popcount64, tags_bytes, words_of,
+    SIFT_COL_PAD, SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF, SIFT_COLC_TAGS, SIFT_COLENC_CC, SIFT_COLENC_CONST,
+    SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SiftCChunkC, bit_test, codec_paylen, codec_valid,
+    swar_popcount64, tags_bytes, words_of,
 };
 use crate::table::col::dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
 use crate::table::host_helpers::host_alloc;
@@ -10,8 +10,8 @@ use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX, SIFT_COLTAG_NUMBER,
-    SIFT_COLTAG_OVF_MAX, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
+    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX, SIFT_COLTAG_NUMBER, SIFT_COLTAG_OVF_MAX,
+    SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
 };
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, decode_strs};
@@ -77,11 +77,7 @@ pub(crate) fn unpack_lsb_at(payload: &[u8], bits: u32, idx: usize) -> u32 {
     let bitpos = (idx as u64) * u64::from(bits);
     let byte_at = (bitpos >> 3) as usize;
     let shift = (bitpos & 7) as u32;
-    let mask = if bits >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << bits) - 1
-    };
+    let mask = if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 };
     let w = if byte_at + 8 <= payload.len() {
         let b = &payload[byte_at..byte_at + 8];
         u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
@@ -96,10 +92,7 @@ pub(crate) fn unpack_lsb_at(payload: &[u8], bits: u32, idx: usize) -> u32 {
 }
 pub(crate) fn decode_strs_inner(cr: &SiftCChunkC) -> Result<(Vec<u32>, Vec<u8>), SiftError> {
     if cr.enc != SIFT_COLENC_STRS && cr.enc != SIFT_COLENC_ISTR {
-        return Err(corrupt_data(format!(
-            "invalid column chunk: encoding {} holds no strings",
-            cr.enc
-        )));
+        return Err(corrupt_data(format!("invalid column chunk: encoding {} holds no strings", cr.enc)));
     }
     if cr.payload.is_null() {
         return Err(corrupt_data("invalid column chunk: null string payload"));
@@ -107,9 +100,7 @@ pub(crate) fn decode_strs_inner(cr: &SiftCChunkC) -> Result<(Vec<u32>, Vec<u8>),
     let pl = unsafe { crate::guard::opt_slice(cr.payload, cr.paylen as usize) };
     let str_blob = if cr.enc == SIFT_COLENC_ISTR {
         let Some((_, s)) = istr_split_slice(pl) else {
-            return Err(corrupt_data(
-                "invalid column chunk: the inline text payload is malformed",
-            ));
+            return Err(corrupt_data("invalid column chunk: the inline text payload is malformed"));
         };
         s
     } else {
@@ -168,18 +159,12 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
             let (off, bytes) = decode_strs_inner(cr)?;
             let off_ptr = host_alloc(mcxt, off.len() * size_of::<u32>(), 4, false).cast::<u32>();
             if off_ptr.is_null() {
-                return Err(SiftError::oom(
-                    "out of memory allocating string offsets",
-                    String::new(),
-                ));
+                return Err(SiftError::oom("out of memory allocating string offsets", String::new()));
             }
             sift_pg_base::guard::write_slice(off_ptr, off.as_ref());
             let bytes_ptr = host_alloc(mcxt, bytes.len() + 1, 1, false).cast::<u8>();
             if bytes_ptr.is_null() {
-                return Err(SiftError::oom(
-                    "out of memory allocating string bytes",
-                    String::new(),
-                ));
+                return Err(SiftError::oom("out of memory allocating string bytes", String::new()));
             }
             sift_pg_base::guard::write_slice(bytes_ptr, bytes.as_ref());
             opt_slice_mut(bytes_ptr, bytes.len() + 1)[bytes.len()] = 0;
@@ -215,44 +200,26 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
             let (off, bytes) = decode_strs_inner(cr)?;
             let dict = sift_cdict_create(mcxt);
             if dict.is_null() {
-                return Err(SiftError::oom(
-                    "out of memory creating inline dictionary",
-                    String::new(),
-                ));
+                return Err(SiftError::oom("out of memory creating inline dictionary", String::new()));
             }
             let n = cr.n as usize;
-            let codes_ptr =
-                host_alloc(mcxt, n * size_of::<u32>() + SIFT_COL_PAD, 8, true).cast::<u32>();
+            let codes_ptr = host_alloc(mcxt, n * size_of::<u32>() + SIFT_COL_PAD, 8, true).cast::<u32>();
             if codes_ptr.is_null() {
-                return Err(SiftError::oom(
-                    "out of memory allocating inline codes",
-                    String::new(),
-                ));
+                return Err(SiftError::oom("out of memory allocating inline codes", String::new()));
             }
             let codes = opt_slice_mut(codes_ptr, n);
             let idx_sl = opt_slice(idx, m as usize);
             let count = if !idx_sl.is_empty() { m as usize } else { n };
             for k in 0..count {
-                let i = if !idx_sl.is_empty() {
-                    idx_sl[k]
-                } else {
-                    k as u32
-                };
+                let i = if !idx_sl.is_empty() { idx_sl[k] } else { k as u32 };
                 if !bit_test(cr.nulls, i) {
                     let s0 = off[i as usize] as usize;
                     let s1 = off[i as usize + 1] as usize;
                     let mut ieb = SiftErrBuf::default();
-                    let code = sift_rs_cdict_intern(
-                        dict,
-                        bytes.as_ptr().add(s0).cast::<c_char>(),
-                        (s1 - s0) as u32,
-                        &mut ieb,
-                    );
+                    let code =
+                        sift_rs_cdict_intern(dict, bytes.as_ptr().add(s0).cast::<c_char>(), (s1 - s0) as u32, &mut ieb);
                     if code == u32::MAX && ieb.status != SiftStatus::Ok as u32 {
-                        return Err(SiftError::from_err_buf(
-                            SiftStatus::from_u32(ieb.status),
-                            &ieb,
-                        ));
+                        return Err(SiftError::from_err_buf(SiftStatus::from_u32(ieb.status), &ieb));
                     }
                     codes[i as usize] = code;
                 }
@@ -280,9 +247,7 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
         bits: raw[1],
         flags: raw[2],
         n: u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]),
-        base: i64::from_le_bytes([
-            raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
-        ]),
+        base: i64::from_le_bytes([raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15]]),
         ..SiftCChunkC::zero()
     };
     let all_flags = SIFT_COLC_NULLS | SIFT_COLC_OVF | SIFT_COLC_TAGS | SIFT_COLC_KINDS;
@@ -297,10 +262,7 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
     let words = words_of(chunk.n);
     let mut pos = CHUNK_HEAD;
     let bm_bytes = words * 8;
-    for (flag, slot) in [
-        (SIFT_COLC_NULLS, &mut chunk.nulls),
-        (SIFT_COLC_OVF, &mut chunk.ovf),
-    ] {
+    for (flag, slot) in [(SIFT_COLC_NULLS, &mut chunk.nulls), (SIFT_COLC_OVF, &mut chunk.ovf)] {
         if (chunk.flags & flag) != 0 {
             if pos + bm_bytes > raw.len() {
                 return false;
@@ -350,16 +312,9 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
             }
         }
     }
-    let whole = matches!(
-        chunk.enc,
-        SIFT_COLENC_CC | SIFT_COLENC_STRS | SIFT_COLENC_ISTR
-    );
+    let whole = matches!(chunk.enc, SIFT_COLENC_CC | SIFT_COLENC_STRS | SIFT_COLENC_ISTR);
     let paylen_u64 = if whole {
-        if pos <= raw.len() {
-            (raw.len() - pos) as u64
-        } else {
-            0
-        }
+        if pos <= raw.len() { (raw.len() - pos) as u64 } else { 0 }
     } else {
         codec_paylen(chunk.enc, chunk.bits, chunk.n)
     };
@@ -370,9 +325,7 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
     }
     chunk.paylen = paylen_u64 as u32;
     chunk.payload = unsafe { p.add(pos) };
-    if chunk.enc == SIFT_COLENC_ISTR
-        && istr_split_slice(&raw[pos..pos + (chunk.paylen as usize)]).is_none()
-    {
+    if chunk.enc == SIFT_COLENC_ISTR && istr_split_slice(&raw[pos..pos + (chunk.paylen as usize)]).is_none() {
         return false;
     }
     let nul_s = unsafe { opt_slice(chunk.nulls, words) };
@@ -417,14 +370,8 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
         for (w, &m) in ks.iter().enumerate() {
             let nul = if !nul_s.is_empty() { nul_s[w] } else { 0 };
             let ovf = if !ovf_s.is_empty() { ovf_s[w] } else { 0 };
-            let bad_tail = w == (chunk.n / 64) as usize
-                && !chunk.n.is_multiple_of(64)
-                && (m >> (chunk.n % 64)) != 0;
-            let bad_null = if tag == (SIFT_COLTAG_JNULL as usize) {
-                (m & !nul) != 0
-            } else {
-                (m & nul) != 0
-            };
+            let bad_tail = w == (chunk.n / 64) as usize && !chunk.n.is_multiple_of(64) && (m >> (chunk.n % 64)) != 0;
+            let bad_null = if tag == (SIFT_COLTAG_JNULL as usize) { (m & !nul) != 0 } else { (m & nul) != 0 };
             if bad_tail || (m & ovf) != 0 || bad_null {
                 return false;
             }
@@ -522,11 +469,8 @@ pub unsafe extern "C" fn sift_cchunk_tag_bits(c: *const SiftCChunkC, tag: u8, bi
         if !cr.ovf.is_null() {
             let mut k = 0usize;
             let ovf = opt_slice(cr.ovf, nw);
-            let tags_s = if cr.tags.is_null() {
-                &[]
-            } else {
-                opt_slice(cr.tags, tags_bytes(bitmap_count(cr.ovf, cr.n)))
-            };
+            let tags_s =
+                if cr.tags.is_null() { &[] } else { opt_slice(cr.tags, tags_bytes(bitmap_count(cr.ovf, cr.n))) };
             for (w, &word) in ovf.iter().enumerate() {
                 let mut m = word;
                 while m != 0 {
@@ -545,10 +489,7 @@ pub unsafe extern "C" fn sift_cchunk_tag_bits(c: *const SiftCChunkC, tag: u8, bi
             }
         }
         let tidx = usize::from(tag);
-        if tag != SIFT_COLTAG_UNKNOWN
-            && tidx <= (SIFT_COLTAG_MAX as usize)
-            && !cr.kind[tidx].is_null()
-        {
+        if tag != SIFT_COLTAG_UNKNOWN && tidx <= (SIFT_COLTAG_MAX as usize) && !cr.kind[tidx].is_null() {
             let ks = crate::guard::opt_slice(cr.kind[tidx], nw);
             for w in 0..nw {
                 out[w] |= ks[w];

@@ -2,26 +2,23 @@ mod side;
 use super::bounds::sift_agg_keyed_dim_may_raise;
 use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_keys::{
-    gated_probe_impl, key_rels_impl, key_ties_impl, keys_order_impl, keys_query_impl,
-    keys_rows_impl, outer_cols_impl, outer_cols_match_impl,
+    gated_probe_impl, key_rels_impl, key_ties_impl, keys_order_impl, keys_query_impl, keys_rows_impl, outer_cols_impl,
+    outer_cols_match_impl,
 };
 use super::lat_memo::{
-    CSiftAggLatLevels, lat_levels_of_impl, lat_levels_query, lat_lift_columns_impl,
-    lateral_memo_find_dim_impl, lateral_memo_plan_keyed_impl, lateral_memo_put_dim_impl,
+    CSiftAggLatLevels, lat_levels_of_impl, lat_levels_query, lat_lift_columns_impl, lateral_memo_find_dim_impl,
+    lateral_memo_plan_keyed_impl, lateral_memo_put_dim_impl,
 };
 use super::native;
-use super::safety::{
-    agg_planned_dim_may_raise, node_may_raise_impl, planned_query_may_raise_impl, rte_has_rls_impl,
-};
+use super::safety::{agg_planned_dim_may_raise, node_may_raise_impl, planned_query_may_raise_impl, rte_has_rls_impl};
 use crate::abi::consts::{RTE_SUBQUERY, SAGG_J_LEFT_EQUI};
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::set_join_quals;
 use crate::ile::pg::{
-    TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_OPEXPR, TAG_RANGETBLREF, TAG_VAR, copy_object,
-    expr_type, index_opt_keys, list_append, list_append_int, list_concat, list_first, list_len,
-    list_nth, node_tag, pg_globals, u64_ptr,
+    TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_OPEXPR, TAG_RANGETBLREF, TAG_VAR, copy_object, expr_type, index_opt_keys,
+    list_append, list_append_int, list_concat, list_first, list_len, list_nth, node_tag, pg_globals, u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
@@ -34,8 +31,7 @@ use sift_abi::PgNode;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
 use sift_ht::lateral_driver::{
-    LatConjunctInfo, LatDimProbeMeta, LatLoadInputs, LatPlanHost, LatPtr, LatUnreadMeta,
-    lat_run_join_dim,
+    LatConjunctInfo, LatDimProbeMeta, LatLoadInputs, LatPlanHost, LatPtr, LatUnreadMeta, lat_run_join_dim,
 };
 use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
 use sift_pg_agg_exec::shared::fields;
@@ -70,10 +66,7 @@ fn build_dim_rel(
     sub: *mut PgNode,
     out: &mut CSiftAggLateralDim,
 ) -> Result<*mut sift_abi::HostRelOptInfo, SiftError> {
-    Ok(dimension_rel(
-        h.root, h.lateral, h.relid, sub, &h.t, h.attrs, h.map, out, h.fl_low,
-    )?
-    .cast())
+    Ok(dimension_rel(h.root, h.lateral, h.relid, sub, &h.t, h.attrs, h.map, out, h.fl_low)?.cast())
 }
 impl LatPlanHost for IleLatHost {
     fn precheck_and_shape(&mut self) -> Result<Option<LatShapeIn>, SiftError> {
@@ -87,11 +80,8 @@ impl LatPlanHost for IleLatHost {
         let rt = pg_fields::rtable(q.cast()).cast::<c_void>();
         let flist = u64_ptr::<sift_abi::PgNode>(native_ast::fromlist(q.cast()));
         let jquals = native_ast::quals(q.cast());
-        let rte = if list_len(rt.cast_const().cast()) == 1 {
-            list_first(rt.cast_const().cast())
-        } else {
-            ptr::null_mut()
-        };
+        let rte =
+            if list_len(rt.cast_const().cast()) == 1 { list_first(rt.cast_const().cast()) } else { ptr::null_mut() };
         self.source = rte;
         const DISALLOWED: u64 = (1 << 2)
             | (1 << 3)
@@ -114,19 +104,12 @@ impl LatPlanHost for IleLatHost {
             && node_tag(list_first(flist.cast_const().cast())) == TAG_RANGETBLREF;
         let lim_c = count_of(pg_fields::limit(q.cast()).cast())?;
         let loff = u64_ptr::<sift_abi::PgNode>(fields::query((q).cast())[6]);
-        let off_c = if loff.is_null() {
-            0
-        } else {
-            count_of(loff.cast())?
-        };
+        let off_c = if loff.is_null() { 0 } else { count_of(loff.cast())? };
         let has_sort = !pg_fields::sort(q.cast()).is_null();
         let safe_src = if basic {
             let rfl = native_ast::rte_flags(rte.cast())?;
             let stored = (rfl & 0xff) as u32 == RTE_RELATION
-                && matches!(
-                    ((rfl >> 8) & 0xff) as u32,
-                    RELKIND_RELATION | RELKIND_MATVIEW
-                );
+                && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW);
             let relid = pg_fields::relid(rte.cast());
             let tl = pg_fields::targets(q.cast()).cast::<PgNode>();
             let jt = crate::pg::node_ptr(fields::query((q).cast())[3]);
@@ -145,29 +128,17 @@ impl LatPlanHost for IleLatHost {
             | (u32::from(!loff.is_null()) << 1)
             | (u32::from(has_sort) << 2)
             | (u32::from(safe_src) << 3);
-        Ok(Some(LatShapeIn {
-            flags,
-            limit_count: lim_c,
-            offset_count: off_c,
-        }))
+        Ok(Some(LatShapeIn { flags, limit_count: lim_c, offset_count: off_c }))
     }
     fn where_conjuncts(&mut self) -> Result<Vec<LatConjunctInfo>, SiftError> {
         let q = pg_fields::subquery(self.lrte.cast()).cast::<PgNode>();
-        let conjs = u64_ptr::<c_void>(native_ast::implicit(
-            (native_ast::quals(q.cast_const())) as *const _,
-        )?);
-        let conjs_iter =
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(conjs.cast()) };
+        let conjs = u64_ptr::<c_void>(native_ast::implicit((native_ast::quals(q.cast_const())) as *const _)?);
+        let conjs_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(conjs.cast()) };
         let mut out = Vec::with_capacity(conjs_iter.len());
         for qual in conjs_iter {
             let ns = native::operand_bool(14, qual, 0, 0, ptr::null_mut())?
-                && node_tag(native::operand_ptr(13, qual, 0, 0, ptr::null_mut())?)
-                    == LAT_PLAN_HOST_TAG_DISTINCT_EXPR;
-            let oe = if ns {
-                native::operand_ptr(13, qual, 0, 0, ptr::null_mut())?
-            } else {
-                qual
-            };
+                && node_tag(native::operand_ptr(13, qual, 0, 0, ptr::null_mut())?) == LAT_PLAN_HOST_TAG_DISTINCT_EXPR;
+            let oe = if ns { native::operand_ptr(13, qual, 0, 0, ptr::null_mut())? } else { qual };
             let is_op = node_tag(qual) == TAG_OPEXPR || ns;
             let r = lat_levels_of_impl(qual)?;
             let (nargs, opno, icoll) = if is_op {
@@ -207,19 +178,12 @@ impl LatPlanHost for IleLatHost {
                     inner_attno: 0,
                 },
             );
-            let (mut k0, mut p0, mut k1, mut p1) =
-                (ptr::null(), ptr::null_mut(), ptr::null(), ptr::null_mut());
+            let (mut k0, mut p0, mut k1, mut p1) = (ptr::null(), ptr::null_mut(), ptr::null(), ptr::null_mut());
             if is_op && nargs == 2 && opno < FIRST_NORMAL_OID && (r.up1 || r.up2) && !r.deeper {
                 let args = pg_fields::op_args(oe.cast()).cast::<c_void>();
                 let a0 = list_first(args.cast_const().cast());
                 let a1 = list_nth(args.cast_const().cast(), 1);
-                hj = native::operand_bool(
-                    22,
-                    u64::from(opno),
-                    u64::from(expr_type(a0)?),
-                    0,
-                    ptr::null_mut(),
-                )?;
+                hj = native::operand_bool(22, u64::from(opno), u64::from(expr_type(a0)?), 0, ptr::null_mut())?;
                 if hj {
                     (s0, k0, p0) = self.pack_side(a0, a1, icoll)?;
                     (s1, k1, p1) = self.pack_side(a1, a0, icoll)?;
@@ -288,8 +252,7 @@ impl LatPlanHost for IleLatHost {
                 self.t.probes = list_append(self.t.probes, u64_ptr(probes[k].0))?;
                 self.t.colls = native::append_oid_ptr(self.t.colls as *mut _, u64::from(colls[k]))?;
                 self.t.ops = native::append_oid_ptr(self.t.ops as *mut _, u64::from(ops[k]))?;
-                self.t.null_safe =
-                    list_append_int(self.t.null_safe.cast(), i32::from(null_safe[k]))?.cast();
+                self.t.null_safe = list_append_int(self.t.null_safe.cast(), i32::from(null_safe[k]))?.cast();
             }
         }
         for r in rest {
@@ -307,30 +270,22 @@ impl LatPlanHost for IleLatHost {
         let lexprs = crate::pg::node_ptr(native::rel_paths_raw(self.lateral as *mut _)?[1]);
         self.attrs = native::attributes_ptr(lexprs, lw[0], self.attrs as *mut _)?;
         let lbr = u64_ptr::<c_void>(lw[6]);
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lbr).cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lbr).cast()) } {
             let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
             self.attrs = native::attributes_ptr(cl, lw[0], self.attrs as *mut _)?;
         }
         let subq = pg_fields::subquery(self.lrte.cast());
         let stl = pg_fields::targets(subq.cast());
         let mut any_v = false;
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((stl).cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((stl).cast()) } {
             let meta = pg_fields::target_info((item) as *const _);
-            if (meta & 1) == 0
-                && needed_column(self.attrs, ((meta >> 33) & 0xffff) as i16, self.fl_low)?
-            {
+            if (meta & 1) == 0 && needed_column(self.attrs, ((meta >> 33) & 0xffff) as i16, self.fl_low)? {
                 any_v = true;
             }
         }
         let lji = u64_ptr::<c_void>(lw[7]);
         let mut jb = false;
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lji).cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lji).cast()) } {
             let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
             jb |= node_may_raise_impl(cl.cast())? || native_ast::volatile(cl.cast_const())? != 0;
         }
@@ -366,39 +321,23 @@ impl LatPlanHost for IleLatHost {
         } else {
             ptr::null()
         };
-        let ix = if !ip.is_null() {
-            u64_ptr::<c_void>(native::path_info_raw(ip as *mut _)?[2])
-        } else {
-            ptr::null_mut()
-        };
+        let ix =
+            if !ip.is_null() { u64_ptr::<c_void>(native::path_info_raw(ip as *mut _)?[2]) } else { ptr::null_mut() };
         let mut ks = Vec::with_capacity(32);
         for (((expr, opno), collid), ns) in unsafe {
             sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(self.t.keys.cast())
                 .zip(sift_pg_base::pg::ast::list_iter_oid(self.t.ops.cast()))
                 .zip(sift_pg_base::pg::ast::list_iter_oid(self.t.colls.cast()))
-                .zip(sift_pg_base::pg::ast::list_iter_int(
-                    self.t.null_safe.cast(),
-                ))
+                .zip(sift_pg_base::pg::ast::list_iter_int(self.t.null_safe.cast()))
         }
         .take(8)
         {
-            ks.push(CSiftAggKey {
-                expr: expr.cast(),
-                opno,
-                collid,
-                null_safe: ns != 0,
-            });
+            ks.push(CSiftAggKey { expr: expr.cast(), opno, collid, null_safe: ns != 0 });
         }
         let nk_keys = ks.len();
         let src_oid = pg_fields::relid(self.source.cast()) as u32;
         let uniq = unsafe {
-            super::keys_src::sift_agg_unique_key_under(
-                src_oid,
-                1,
-                ks.len() as i32,
-                ks.as_ptr(),
-                self.t.rest,
-            )
+            super::keys_src::sift_agg_unique_key_under(src_oid, 1, ks.len() as i32, ks.as_ptr(), self.t.rest)
         };
         let subq = pg_fields::subquery(self.lrte.cast());
         let scl = pg_fields::sort(subq.cast()).cast::<c_void>();
@@ -407,30 +346,20 @@ impl LatPlanHost for IleLatHost {
         if !uniq && !scl.is_null() && list_len(self.t.keys.cast()) <= 32 {
             let mut ok_o = true;
             let mut no = 0usize;
-            for sgc in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((scl).cast()) }
-            {
+            for sgc in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((scl).cast()) } {
                 let v = u64_ptr::<sift_abi::PgNode>(native_ast::sort_expr(sgc.cast(), stl.cast())?);
                 if node_tag(v.cast_const().cast()) != TAG_VAR || ks.len() == 32 {
                     ok_o = false;
                     break;
                 }
                 let vv = pg_fields::var_info(v.cast());
-                if (vv & 0xffff) != 1
-                    || ((vv >> 32) & 0xffff) != 0
-                    || ((vv >> 16) & 0xffff) as i16 <= 0
-                {
+                if (vv & 0xffff) != 1 || ((vv >> 32) & 0xffff) != 0 || ((vv >> 16) & 0xffff) as i16 <= 0 {
                     ok_o = false;
                     break;
                 }
                 let eqop = fields::sort_group((sgc).cast())[1] as u32;
                 let vc = pg_fields::var_collation(v.cast()) as u32;
-                ks.push(CSiftAggKey {
-                    expr: v.cast(),
-                    opno: eqop,
-                    collid: vc,
-                    null_safe: false,
-                });
+                ks.push(CSiftAggKey { expr: v.cast(), opno: eqop, collid: vc, null_safe: false });
                 no += 1;
             }
             if ok_o {
@@ -438,25 +367,14 @@ impl LatPlanHost for IleLatHost {
             }
         }
         let mut rr = false;
-        for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((stl).cast()) }
-        {
+        for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((stl).cast()) } {
             let meta = pg_fields::target_info(te.cast());
-            if (meta & 1) == 0
-                && needed_column(self.attrs, ((meta >> 33) & 0xffff) as i16, self.fl_low)?
-            {
-                rr |= native::operand_bool(
-                    2,
-                    pg_fields::target_expr(te.cast()),
-                    0,
-                    0,
-                    ptr::null_mut(),
-                )?;
+            if (meta & 1) == 0 && needed_column(self.attrs, ((meta >> 33) & 0xffff) as i16, self.fl_low)? {
+                rr |= native::operand_bool(2, pg_fields::target_expr(te.cast()), 0, 0, ptr::null_mut())?;
             }
         }
         let mut tie_attnos = Vec::new();
-        for k in unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((self.t.keys).cast())
-        } {
+        for k in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((self.t.keys).cast()) } {
             if node_tag(k) == TAG_VAR && tie_attnos.len() < 8 {
                 tie_attnos.push(((pg_fields::var_info(k.cast()) >> 16) & 0xffff) as i16);
             }
@@ -525,14 +443,7 @@ impl LatPlanHost for IleLatHost {
         let dq = if strat == 1 {
             ranked_query(self.attrs, subq, &self.t, from, to, &mut r, self.fl_low)?
         } else {
-            dimension_query(
-                self.attrs,
-                subq,
-                &self.t,
-                strat == 2,
-                ix_p.cast_const().cast(),
-                self.fl_low,
-            )?
+            dimension_query(self.attrs, subq, &self.t, strat == 2, ix_p.cast_const().cast(), self.fl_low)?
         };
         if strat != 1 && !dq.is_null() {
             if unread {
@@ -544,11 +455,7 @@ impl LatPlanHost for IleLatHost {
         let mut plan = CLatDimPlan::default();
         let mut ok = false;
         if !dq.is_null() && !r.up1 && !r.up2 && !r.deeper {
-            let ix_oid = if ix_p.is_null() {
-                0
-            } else {
-                native::index_info_raw(ix_p as *mut _)?[1] as u32
-            };
+            let ix_oid = if ix_p.is_null() { 0 } else { native::index_info_raw(ix_p as *mut _)?[1] as u32 };
             let mut sup = SupArg {
                 sub: subq,
                 map: ptr::null(),
@@ -582,69 +489,33 @@ impl LatPlanHost for IleLatHost {
                 if ix_p.is_null() {
                     plan.subpath = cheap;
                 } else {
-                    let brel = native::make_raw(
-                        11,
-                        plan.sub,
-                        0,
-                        0,
-                        0,
-                        0,
-                        ptr::null_mut(),
-                        0,
-                        ptr::null_mut(),
-                    )?[5];
-                    let bplist =
-                        u64_ptr::<c_void>(native::join_path_raw(0, brel, 0, 0, 0, 0, 0, 0, 0)?[2]);
+                    let brel = native::make_raw(11, plan.sub, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[5];
+                    let bplist = u64_ptr::<c_void>(native::join_path_raw(0, brel, 0, 0, 0, 0, 0, 0, 0)?[2]);
                     let nk = list_len(self.t.keys.cast());
                     let cheap_rows = native::join_path_raw(2, cheap, 0, 0, 0, 0, 0, 0, 0)?[5];
-                    let f_ut = native::make_raw(
-                        11,
-                        plan.sub,
-                        0,
-                        0,
-                        0,
-                        0,
-                        ptr::null_mut(),
-                        0,
-                        ptr::null_mut(),
-                    )?[4];
-                    for p in unsafe {
-                        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((bplist).cast())
-                    } {
+                    let f_ut = native::make_raw(11, plan.sub, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[4];
+                    for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((bplist).cast()) } {
                         let sp = scan_of(p)?;
                         if node_tag(sp) != TAG_INDEX_PATH {
                             continue;
                         }
                         let spw = native::path_info_raw(sp as *mut _)?;
                         let sp_oid = native::index_info_raw((spw[2]) as *mut _)?[1] as u32;
-                        let p_has_param =
-                            (native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?[0] & 1) != 0;
+                        let p_has_param = (native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?[0] & 1) != 0;
                         let pks = u64_ptr::<c_void>(native::path_info_raw(p as *mut _)?[3]);
                         if sp_oid == ix_oid
                             && !p_has_param
                             && spw[7] == FORWARD_SCAN
                             && list_len(pks.cast_const().cast()) >= nk
                         {
-                            let uq = native::upper_ptr(
-                                29, plan.sub, fin, p, nk as u64, cheap_rows, 0, 0,
-                            )?;
-                            plan.subpath =
-                                native::upper_ptr(28, plan.sub, fin, uq, f_ut, 0, 0, 0)?.cast();
+                            let uq = native::upper_ptr(29, plan.sub, fin, p, nk as u64, cheap_rows, 0, 0)?;
+                            plan.subpath = native::upper_ptr(28, plan.sub, fin, uq, f_ut, 0, 0, 0)?.cast();
                             break;
                         }
                     }
                 }
                 ok = !plan.subpath.is_null();
-                lateral_memo_put_dim_impl(
-                    self.root,
-                    dqk,
-                    ix_oid,
-                    self.attrs,
-                    unread,
-                    strat == 1,
-                    ok,
-                    &plan,
-                )?;
+                lateral_memo_put_dim_impl(self.root, dqk, ix_oid, self.attrs, unread, strat == 1, ok, &plan)?;
             }
         }
         if ok {
@@ -670,11 +541,7 @@ impl LatPlanHost for IleLatHost {
         let pw = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?;
         let sw = native::join_path_raw(2, sub, 0, 0, 0, 0, 0, 0, 0)?;
         let fact = unsafe { (*self.sh).fact };
-        let rc = if keyed {
-            0.0
-        } else {
-            native::upper_f64(21, self.root, sub, fact, 0, 0, 0, 0)?
-        };
+        let rc = if keyed { 0.0 } else { native::upper_f64(21, self.root, sub, fact, 0, 0, 0, 0)? };
         let g = pg_globals()?;
         Ok(LatLoadInputs {
             total_cost: f64::from_bits(pw[4]),
@@ -684,10 +551,7 @@ impl LatPlanHost for IleLatHost {
             cpu_op_cost: g.cpu_operator_cost,
         })
     }
-    fn build_keyed_dim(
-        &mut self,
-        is_ranked: bool,
-    ) -> Result<Option<(f64, f64, f64, f64, f64)>, SiftError> {
+    fn build_keyed_dim(&mut self, is_ranked: bool) -> Result<Option<(f64, f64, f64, f64, f64)>, SiftError> {
         if is_ranked || !native::scan_cost_bool(11, self.lateral, ptr::null_mut(), 0, 0, 0, 0)? {
             return Ok(None);
         }
@@ -712,9 +576,7 @@ impl LatPlanHost for IleLatHost {
             return Ok(None);
         }
         let mut kquals = list_concat(key_ties_impl(self.root, rels)?.cast(), self.t.gates)?;
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((sh.resid).cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((sh.resid).cast()) } {
             let riw = native::restriction_raw(item)?;
             if (riw[6] & 1) == 0
                 && !node_may_raise_impl(u64_ptr(riw[0]))?
@@ -728,13 +590,7 @@ impl LatPlanHost for IleLatHost {
             return Ok(None);
         }
         if !sh.elem.is_null() {
-            keys_order_impl(
-                keys,
-                cols.cast(),
-                self.t.keys,
-                self.t.probes,
-                native_scan(self.lateral)?,
-            )?;
+            keys_order_impl(keys, cols.cast(), self.t.keys, self.t.probes, native_scan(self.lateral)?)?;
         }
         let kq = keyed_query(self.attrs, sub, keys, &self.t, cols.cast(), self.fl_low)?;
         let mut sup = SupArg {
@@ -769,8 +625,7 @@ impl LatPlanHost for IleLatHost {
         attach_dim_path(kld.rel.cast(), kp.final_path.cast())?;
         self.krels = rels;
         let krows = keys_rows_impl(self.root, rels, cols.cast())?;
-        let orows =
-            f64::from_bits(native::join_path_raw(2, kp.outerjoinpath, 0, 0, 0, 0, 0, 0, 0)?[5]);
+        let orows = f64::from_bits(native::join_path_raw(2, kp.outerjoinpath, 0, 0, 0, 0, 0, 0, 0)?[5]);
         let dcost = native::upper_f64(22, self.root, kp.outerjoinpath, sh.fact, 0, 0, 0, 0)?;
         let g = pg_globals()?;
         Ok(Some((krows, orows, dcost, kp.run_cost, g.cpu_tuple_cost)))
@@ -822,17 +677,10 @@ impl LatPlanHost for IleLatHost {
         u.probe[gk as usize] = gated_probe_impl(u.probe[gk as usize].cast(), gates)?.cast();
         Ok(())
     }
-    fn dim_key_checks(
-        &mut self,
-        probed: bool,
-    ) -> Result<(Vec<i32>, Vec<bool>, Vec<bool>), SiftError> {
+    fn dim_key_checks(&mut self, probed: bool) -> Result<(Vec<i32>, Vec<bool>, Vec<bool>), SiftError> {
         let u = *self.used_dim(probed);
         let n = u.nkeys.clamp(0, 8) as usize;
-        let (mut roles, mut iv, mut po) = (
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-        );
+        let (mut roles, mut iv, mut po) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
         for k in 0..n {
             roles.push(leaf::expression_role(self.sh.cast(), u.probe[k].cast())? as i64 as i32);
             let is_v = node_tag(u.probe[k].cast()) == TAG_VAR;

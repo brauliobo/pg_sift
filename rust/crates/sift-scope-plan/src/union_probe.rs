@@ -68,52 +68,18 @@ pub struct PairProbePlan {
 }
 
 /// Plans a 2-key btree equality probe, sorting keys by index attribute number.
-pub fn plan_pair_probe(
-    indkeys: &[i16],
-    a1: i16,
-    v1: i64,
-    t1: u32,
-    a2: i16,
-    v2: i64,
-    t2: u32,
-) -> PairProbePlan {
+pub fn plan_pair_probe(indkeys: &[i16], a1: i16, v1: i64, t1: u32, a2: i16, v2: i64, t2: u32) -> PairProbePlan {
     let ia1 = find_index_attno(indkeys, a1);
     let ia2 = find_index_attno(indkeys, a2);
     let eq1 = i64_eq_func(t1);
     let eq2 = i64_eq_func(t2);
-    if ia1 == 0
-        || ia2 == 0
-        || eq1 == 0
-        || eq2 == 0
-        || !i64_fits_type(v1, t1)
-        || !i64_fits_type(v2, t2)
-    {
+    if ia1 == 0 || ia2 == 0 || eq1 == 0 || eq2 == 0 || !i64_fits_type(v1, t1) || !i64_fits_type(v2, t2) {
         return PairProbePlan::default();
     }
     if ia1 <= ia2 {
-        PairProbePlan {
-            ok: true,
-            att0: ia1,
-            eq0: eq1,
-            val0: v1,
-            typ0: t1,
-            att1: ia2,
-            eq1: eq2,
-            val1: v2,
-            typ1: t2,
-        }
+        PairProbePlan { ok: true, att0: ia1, eq0: eq1, val0: v1, typ0: t1, att1: ia2, eq1: eq2, val1: v2, typ1: t2 }
     } else {
-        PairProbePlan {
-            ok: true,
-            att0: ia2,
-            eq0: eq2,
-            val0: v2,
-            typ0: t2,
-            att1: ia1,
-            eq1,
-            val1: v1,
-            typ1: t1,
-        }
+        PairProbePlan { ok: true, att0: ia2, eq0: eq2, val0: v2, typ0: t2, att1: ia1, eq1, val1: v1, typ1: t1 }
     }
 }
 
@@ -133,11 +99,7 @@ pub const fn orient_union_semi_join(
     has_sjinfo: bool,
     pg19_plus: bool,
 ) -> UnionJoinOrient {
-    let fail = UnionJoinOrient {
-        ok: false,
-        swap_sides: false,
-        need_unique_outer: false,
-    };
+    let fail = UnionJoinOrient { ok: false, swap_sides: false, need_unique_outer: false };
     let (swap_sides, need_unique_outer) = match jointype {
         JT_INNER | JT_UNIQUE_INNER | JT_UNIQUE_OUTER => {
             if inner_is_union {
@@ -154,11 +116,7 @@ pub const fn orient_union_semi_join(
     if need_unique_outer && !has_sjinfo {
         return fail;
     }
-    UnionJoinOrient {
-        ok: true,
-        swap_sides,
-        need_unique_outer: need_unique_outer && !pg19_plus,
-    }
+    UnionJoinOrient { ok: true, swap_sides, need_unique_outer: need_unique_outer && !pg19_plus }
 }
 
 /// Evaluates selectivity and cost threshold for union semi-probe; returns `Some(probe_cost)` if viable.
@@ -179,8 +137,7 @@ pub fn check_union_probe_cost(
         return None;
     }
     let extra_rows = (outer_rows - probes).max(0.0);
-    let probe_cost = probes
-        * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost))
+    let probe_cost = probes * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost))
         + extra_rows * cpu_operator_cost;
     if probe_cost >= inner_total_cost {
         return None;
@@ -190,12 +147,7 @@ pub fn check_union_probe_cost(
 
 /// Computes corrected join row estimate for union semi-probe (`clamp_row_est` semantics).
 #[inline]
-pub fn estimate_union_probe_rows(
-    outer_rows: f64,
-    inner_rows: f64,
-    joinrel_rows: f64,
-    outer_is_via: bool,
-) -> f64 {
+pub fn estimate_union_probe_rows(outer_rows: f64, inner_rows: f64, joinrel_rows: f64, outer_is_via: bool) -> f64 {
     let cap = outer_rows.max(1.0).min(inner_rows.max(1.0));
     let est = joinrel_rows.max(if outer_is_via { cap } else { cap * 0.5 });
     if est <= 1.0 { 1.0 } else { est.round() }
@@ -210,21 +162,12 @@ const LOAD_BYTES_PER_MEMBER: f64 = 32.0;
 /// none when the plan already expects more probes than the `load_blocks` of the read
 /// are worth, `u64::MAX` when the set is expected not to fit `budget_bytes`.
 #[inline]
-pub fn probes_before_load(
-    load_blocks: u64,
-    outer_rows: f64,
-    member_rows: f64,
-    budget_bytes: u64,
-) -> u64 {
+pub fn probes_before_load(load_blocks: u64, outer_rows: f64, member_rows: f64, budget_bytes: u64) -> u64 {
     if member_rows * LOAD_BYTES_PER_MEMBER > budget_bytes as f64 {
         return u64::MAX;
     }
     let breakeven = load_blocks / BLOCKS_PER_PROBE;
-    if outer_rows >= breakeven as f64 {
-        0
-    } else {
-        breakeven
-    }
+    if outer_rows >= breakeven as f64 { 0 } else { breakeven }
 }
 
 /// What a member set read earlier says of a member.
@@ -300,11 +243,7 @@ impl ScopeIndexOidCache {
     }
 
     pub fn get(&self, scope_am: u32) -> Option<&[u32]> {
-        if self.valid && self.scope_am == scope_am {
-            Some(&self.oids)
-        } else {
-            None
-        }
+        if self.valid && self.scope_am == scope_am { Some(&self.oids) } else { None }
     }
 
     pub fn set(&mut self, scope_am: u32, oids: &[u32]) {
@@ -347,18 +286,9 @@ impl UnionProbeMemoCache {
         }
     }
 
-    pub fn get(
-        &mut self,
-        plan_epoch: u64,
-        subq_addr: usize,
-        inval: u64,
-        cid: u32,
-    ) -> Option<UnionProbeMemoEntry> {
+    pub fn get(&mut self, plan_epoch: u64, subq_addr: usize, inval: u64, cid: u32) -> Option<UnionProbeMemoEntry> {
         self.ensure_epoch(plan_epoch);
-        self.entries
-            .get(&subq_addr)
-            .copied()
-            .filter(|e| e.inval == inval && e.cid == cid)
+        self.entries.get(&subq_addr).copied().filter(|e| e.inval == inval && e.cid == cid)
     }
 
     pub fn put(&mut self, plan_epoch: u64, subq_addr: usize, entry: UnionProbeMemoEntry) {

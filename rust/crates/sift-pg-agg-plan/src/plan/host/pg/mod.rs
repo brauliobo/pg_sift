@@ -59,14 +59,8 @@ macro_rules! pg_call {
 unsafe extern "C" {
     fn sift_ap_stack_ok() -> bool;
     fn list_delete_last(list: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
-    fn list_concat_unique_ptr(
-        list1: *mut sift_abi::PgList,
-        list2: *const sift_abi::PgList,
-    ) -> *mut sift_abi::PgList;
-    fn list_append_unique_ptr(
-        list: *mut sift_abi::PgList,
-        datum: *mut core::ffi::c_void,
-    ) -> *mut sift_abi::PgList;
+    fn list_concat_unique_ptr(list1: *mut sift_abi::PgList, list2: *const sift_abi::PgList) -> *mut sift_abi::PgList;
+    fn list_append_unique_ptr(list: *mut sift_abi::PgList, datum: *mut core::ffi::c_void) -> *mut sift_abi::PgList;
     fn contain_aggs_of_level(node: Ptr, levelsup: c_int) -> bool;
     fn checkExprHasSubLink(node: Ptr) -> bool;
     fn expression_returns_set(clause: Ptr) -> bool;
@@ -149,8 +143,7 @@ pub(crate) fn bms_copy(set: Ptr) -> Result<Ptr, SiftError> {
         return Ok(ptr::null_mut());
     }
     // SAFETY: `set` is a non-null live PG `Bitmapset`.
-    let sz = sys::pg_layout().bitmap_words
-        + unsafe { sys::pg_bitmap_nwords(set.cast()) } as usize * size_of::<usize>();
+    let sz = sys::pg_layout().bitmap_words + unsafe { sys::pg_bitmap_nwords(set.cast()) } as usize * size_of::<usize>();
     let cp = mcxt::pg_alloc_cur(sz, false)?;
     // SAFETY: `set` and `cp` are distinct valid buffers of `sz` bytes.
     unsafe { sift_pg_base::guard::copy_opt(set.cast::<u8>(), cp, sz) };
@@ -187,9 +180,7 @@ pub(crate) fn duplicate(value: ConstPtr) -> Result<Ptr, SiftError> {
 pub(crate) fn duplicate_n(value: ConstPtr, bytes: u64) -> Result<Ptr, SiftError> {
     let (max, src) = (bytes as usize, value.cast::<u8>());
     // SAFETY: `src` is readable up to the first NUL or `max` bytes.
-    let len = (0..max)
-        .find(|&i| unsafe { *src.add(i) } == 0)
-        .unwrap_or(max);
+    let len = (0..max).find(|&i| unsafe { *src.add(i) } == 0).unwrap_or(max);
     let cp = mcxt::pg_alloc_cur(len + 1, false)?;
     // SAFETY: `src` has `len` readable bytes and `cp` has `len + 1` writable bytes.
     unsafe {
@@ -252,12 +243,7 @@ pg_direct!(pub(crate) ast_equal(n: Ptr, other: Ptr) -> u64 => if n == other { 1 
 #[inline]
 fn bool_op_is(n: Ptr, op: i32) -> u64 {
     let l = sys::pg_layout();
-    u64::from(
-        !n.is_null()
-            && unsafe {
-                sys::pg_node_tag(n.cast()) == l.t_boolexpr && sys::pg_bool_op(n.cast()) == op
-            },
-    )
+    u64::from(!n.is_null() && unsafe { sys::pg_node_tag(n.cast()) == l.t_boolexpr && sys::pg_bool_op(n.cast()) == op })
 }
 pg_call!(pub ast_has_vars, sift_ap_ast_has_vars, (n: Ptr), u64);
 pg_direct!(pub(crate) ast_vars_at_level(n: Ptr, index: i64) -> u64 => {
@@ -300,11 +286,7 @@ pg_call!(ast_leaked_vars, sift_ap_ast_leaked_vars, (n: Ptr), u64);
 #[inline]
 pub(crate) fn ast_const_list(n: Ptr) -> u64 {
     let l = sys::pg_layout();
-    if n.is_null()
-        || unsafe {
-            sys::pg_node_tag(n.cast()) != l.t_arrayexpr || sys::pg_array_multidims(n.cast())
-        }
-    {
+    if n.is_null() || unsafe { sys::pg_node_tag(n.cast()) != l.t_arrayexpr || sys::pg_array_multidims(n.cast()) } {
         return 0;
     }
     let elems = unsafe { sys::pg_array_elements(n.cast()) };
@@ -349,8 +331,7 @@ pub(crate) fn ast_not_arg(n: Ptr) -> Ptr {
         return ptr::null_mut();
     }
     // SAFETY: caller supplies a `BoolExpr` NOT clause with at least one argument.
-    unsafe { sys::pg_list_nth_ptr::<sift_abi::PgNode>(sys::pg_bool_args(n.cast()), 0) }
-        .unwrap_or(ptr::null_mut())
+    unsafe { sys::pg_list_nth_ptr::<sift_abi::PgNode>(sys::pg_bool_args(n.cast()), 0) }.unwrap_or(ptr::null_mut())
 }
 pg_call!(ast_strip_coercions, sift_ap_ast_strip_coercions, (n: Ptr), Ptr);
 #[inline]
@@ -413,18 +394,8 @@ pg_call!(bool_const, sift_ap_bool_const, (value: u64, is_null: u64), Ptr);
 pg_call!(null_const, sift_ap_null_const, (ty: u64, typmod: i64, coll: u64), Ptr);
 pg_direct!(pub(crate) bool_expr(kind: i64, args: Ptr, location: i64) -> Ptr => externs::makeBoolExpr(kind as c_int, args.cast(), location as c_int).cast());
 #[inline]
-pub(crate) fn target_entry(
-    expr: Ptr,
-    resno: i64,
-    name: Ptr,
-    dup: u64,
-    junk: i64,
-) -> Result<Ptr, SiftError> {
-    let resname = if !name.is_null() && dup != 0 {
-        duplicate(name)?
-    } else {
-        name
-    };
+pub(crate) fn target_entry(expr: Ptr, resno: i64, name: Ptr, dup: u64, junk: i64) -> Result<Ptr, SiftError> {
+    let resname = if !name.is_null() && dup != 0 { duplicate(name)? } else { name };
     // SAFETY: allocates a PG `TargetEntry` node in `CurrentMemoryContext`.
     try_pg(|| unsafe { server::makeTargetEntry(expr, resno as i16, resname.cast(), junk != 0) })
 }

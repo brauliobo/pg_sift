@@ -3,24 +3,21 @@ use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
 use crate::c::sift_host_limit_get;
 use crate::common::{agg_class_of_oid, opt_slice};
 use crate::consts::{
-    INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM,
-    SIFT_PAR_WORD_AGGS, SIFT_TS_LEAVES_MAX,
+    INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_PAR_WORD_AGGS,
+    SIFT_TS_LEAVES_MAX,
 };
 use crate::group::cmp::CSiftArena;
 use crate::host::{
-    par_arena_full, par_rows_array, sift_par_pool_threads, sift_rs_pin_fit_threads,
-    sift_unnest_done, sift_unnest_expand,
+    par_arena_full, par_rows_array, sift_par_pool_threads, sift_rs_pin_fit_threads, sift_unnest_done,
+    sift_unnest_expand,
 };
 use crate::par::derive::CColView;
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::CSiftParGroupSpec;
-use crate::par::tseries::{
-    CSiftErr, CSiftParCol, CSiftParGroupBatch, CSiftTsKey, sift_tseries_batch,
-};
+use crate::par::tseries::{CSiftErr, CSiftParCol, CSiftParGroupBatch, CSiftTsKey, sift_tseries_batch};
 use crate::par::winpart::SIFT_ERR_SERIAL;
 use crate::par::wordsink::{
-    CSiftParWordShape, SAGG_SRC_ATTR, SIFT_ERR_ARENA_FULL, SIFT_PAR_GROUP_MAX_SUM,
-    sift_par_word_shape,
+    CSiftParWordShape, SAGG_SRC_ATTR, SIFT_ERR_ARENA_FULL, SIFT_PAR_GROUP_MAX_SUM, sift_par_word_shape,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
@@ -84,9 +81,7 @@ pub struct CSiftUnSlot {
     pub strings: *mut sift_abi::HostMemCtx,
 }
 use crate::host::sift_agg_key_generic;
-use crate::host::{
-    sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a,
-};
+use crate::host::{sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a};
 #[inline]
 unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
     unsafe { crate::abi::handles::sift_par_words_halted(w.cast()) }
@@ -96,10 +91,7 @@ pub unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut u8
     unsafe { (*a).alloc(n, align, false).cast() }
 }
 /* ---- 1. Direct exports for star & unnest shapes / pair expansion ---- */
-pub unsafe extern "C" fn sift_par_star_shape(
-    sp: *const CSiftAggSpec,
-    sh: *mut CSiftParWordShape,
-) -> bool {
+pub unsafe extern "C" fn sift_par_star_shape(sp: *const CSiftAggSpec, sh: *mut CSiftParWordShape) -> bool {
     if sp.is_null() || sh.is_null() {
         return false;
     }
@@ -110,8 +102,7 @@ pub unsafe extern "C" fn sift_par_star_shape(
             return false;
         }
         let x = &*s.ext;
-        if x.unnest || x.ndims < 1 || !x.kexpr.is_null() || !x.jexpr.is_null() || !x.resid.is_null()
-        {
+        if x.unnest || x.ndims < 1 || !x.kexpr.is_null() || !x.jexpr.is_null() || !x.resid.is_null() {
             return false;
         }
         let nd = x.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
@@ -124,10 +115,7 @@ pub unsafe extern "C" fn sift_par_star_shape(
         sift_par_word_shape(sp.cast(), SAGG_SRC_DIM, false, sh.cast())
     }
 }
-pub unsafe extern "C" fn sift_par_unnest_shape(
-    spec: *const CSiftAggSpec,
-    sh: *mut CSiftParWordShape,
-) -> bool {
+pub unsafe extern "C" fn sift_par_unnest_shape(spec: *const CSiftAggSpec, sh: *mut CSiftParWordShape) -> bool {
     if spec.is_null() || sh.is_null() {
         return false;
     }
@@ -171,17 +159,8 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
         let mut none = [0u64; VEC_WORDS];
         let pidx = crate::host::un_pairs_pidx(p.cast());
         let eidx = crate::host::un_pairs_eidx(p.cast());
-        while !sift_unnest_done(&input, &cur)
-            && (halt.is_null() || !sift_par_words_halted(halt.cast()))
-        {
-            let m = sift_unnest_expand(
-                &input,
-                &mut cur,
-                pidx,
-                eidx,
-                SIFT_UN_BATCH_UINT,
-                none.as_mut_ptr(),
-            );
+        while !sift_unnest_done(&input, &cur) && (halt.is_null() || !sift_par_words_halted(halt.cast())) {
+            let m = sift_unnest_expand(&input, &mut cur, pidx, eidx, SIFT_UN_BATCH_UINT, none.as_mut_ptr());
             if m > 0 {
                 crate::host::un_pairs_emit(p.cast(), s.col.as_ptr(), s.elem.as_ptr(), m);
             }
@@ -219,14 +198,11 @@ pub unsafe fn sift_rs_par_ts_shape(
         return false;
     }
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(sh_out.cast::<u8>(), size_of::<CSiftTsShapeFull>())
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut(sh_out.cast::<u8>(), size_of::<CSiftTsShapeFull>()).fill(0);
         *nleaves_out = 0;
         let s = &*sp;
-        let max_keys =
-            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
-        let max_sums =
-            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
+        let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
+        let max_sums = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         if s.is_table
             || s.nparts != 0
             || !s.ext.is_null()
@@ -256,15 +232,10 @@ pub unsafe fn sift_rs_par_ts_shape(
         sh.nk = s.nkeys;
         for (i, c) in keys.iter().enumerate() {
             let cl = agg_class_of_oid(c.typid);
-            if !ts_plain(c) || (cl != SAGG_C_I32 && cl != SAGG_C_I64) || sift_agg_key_generic(sp, c)
-            {
+            if !ts_plain(c) || (cl != SAGG_C_I32 && cl != SAGG_C_I64) || sift_agg_key_generic(sp, c) {
                 return false;
             }
-            let lf = if first.is_null() {
-                0
-            } else {
-                *first.add(c.attno as usize)
-            };
+            let lf = if first.is_null() { 0 } else { *first.add(c.attno as usize) };
             let at = ts_add_leaf(leaves, nl, lf);
             if at < 0 {
                 return false;
@@ -294,11 +265,7 @@ pub unsafe fn sift_rs_par_ts_shape(
             if !ts_plain(&a.arg) {
                 return false;
             }
-            let lf = if first.is_null() {
-                0
-            } else {
-                *first.add(a.arg.attno as usize)
-            };
+            let lf = if first.is_null() { 0 } else { *first.add(a.arg.attno as usize) };
             if a.kind == SAGG_COUNT {
                 if sh.ncount >= max_sums {
                     return false;
@@ -399,10 +366,7 @@ pub unsafe fn sift_agg_pin_slot_cols(
                 return false;
             }
             let cv_val = cv;
-            *col.add(i) = CSiftParCol {
-                v: cv_val.i,
-                isnull: cv_val.isnull.cast::<bool>(),
-            };
+            *col.add(i) = CSiftParCol { v: cv_val.i, isnull: cv_val.isnull.cast::<bool>() };
         }
         true
     }
@@ -417,21 +381,10 @@ pub unsafe fn sift_rs_par_ts_fill(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let mut col = [CSiftParCol {
-            v: ptr::null(),
-            isnull: ptr::null(),
-        }; SIFT_TS_LEAVES_MAX + SIFT_PAR_GROUP_MAX_KEYS];
+        let mut col =
+            [CSiftParCol { v: ptr::null(), isnull: ptr::null() }; SIFT_TS_LEAVES_MAX + SIFT_PAR_GROUP_MAX_KEYS];
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
-        if !sift_agg_pin_slot_cols(
-            sl,
-            sc,
-            err,
-            leaves,
-            nleaves,
-            col.as_mut_ptr(),
-            &mut act,
-            &mut na,
-        ) {
+        if !sift_agg_pin_slot_cols(sl, sc, err, leaves, nleaves, col.as_mut_ptr(), &mut act, &mut na) {
             return false;
         }
         if na == 0 {
@@ -454,15 +407,9 @@ pub unsafe fn sift_rs_par_ts_fill(
                 continue;
             }
             let c = col[sh.key[j].at as usize];
-            let bs = arena_alloc(sc, size_of::<CSiftBatchSel>(), SIFT_ARENA_ALIGN)
-                .cast::<CSiftBatchSel>();
+            let bs = arena_alloc(sc, size_of::<CSiftBatchSel>(), SIFT_ARENA_ALIGN).cast::<CSiftBatchSel>();
             let valid = arena_alloc(sc, VEC_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
-            let bins = arena_alloc(
-                sc,
-                (nrows.max(1) as usize) * 8 + SIFT_VEC_PAD,
-                SIFT_ARENA_ALIGN,
-            )
-            .cast::<i64>();
+            let bins = arena_alloc(sc, (nrows.max(1) as usize) * 8 + SIFT_VEC_PAD, SIFT_ARENA_ALIGN).cast::<i64>();
             if bs.is_null() || valid.is_null() || bins.is_null() {
                 sift_err_fill(
                     err.cast(),
@@ -494,37 +441,17 @@ pub unsafe fn sift_rs_par_ts_fill(
                 };
                 inv.r#type = SVEC_I64;
                 let mut err_row = 0u32;
-                if sift_datebin_batch(&sh.key[j].bin, bs, &inv, bins.add(at), &mut err_row)
-                    != SDB_OK
-                {
-                    sift_err_fill(
-                        err.cast(),
-                        SIFT_ERR_SERIAL,
-                        0,
-                        0,
-                        c"a bin that raises is the scan's".as_ptr(),
-                    );
+                if sift_datebin_batch(&sh.key[j].bin, bs, &inv, bins.add(at), &mut err_row) != SDB_OK {
+                    sift_err_fill(err.cast(), SIFT_ERR_SERIAL, 0, 0, c"a bin that raises is the scan's".as_ptr());
                     return false;
                 }
             }
-            col[nc] = CSiftParCol {
-                v: bins,
-                isnull: c.isnull,
-            };
+            col[nc] = CSiftParCol { v: bins, isnull: c.isnull };
             sh.key[j].at = nc as i32;
             sh.key[j].binned = false;
             nc += 1;
         }
-        sift_tseries_batch(
-            ptr::addr_of!(sh).cast(),
-            col.as_ptr(),
-            act,
-            na,
-            nrows,
-            sc,
-            err,
-            out,
-        )
+        sift_tseries_batch(ptr::addr_of!(sh).cast(), col.as_ptr(), act, na, nrows, sc, err, out)
     }
 }
 #[inline]

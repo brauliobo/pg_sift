@@ -11,15 +11,13 @@ use crate::plan::scope::matching::{key_clause, pred_implied, scope_quals};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_ACCESS_SHARE, bms_is_member, bms_is_subset, copy_obj, cost_snapshot, expr_eq,
-    expr_type_mod_coll, guc_snapshot, lappend, list_first, list_free, list_len, list_make1,
-    list_nth, rel_at, rte_fetch, scope_pg_call, sift_agg_scope_union_path_methods,
-    sift_agg_scope_union_semi_probe_methods, tag, u2p,
+    PG_LOCK_ACCESS_SHARE, bms_is_member, bms_is_subset, copy_obj, cost_snapshot, expr_eq, expr_type_mod_coll,
+    guc_snapshot, lappend, list_first, list_free, list_len, list_make1, list_nth, rel_at, rte_fetch, scope_pg_call,
+    sift_agg_scope_union_path_methods, sift_agg_scope_union_semi_probe_methods, tag, u2p,
 };
 use crate::plan::scope::union_probe::{
-    sift_agg_scope_match_union_probe, sift_agg_scope_union_probe_close,
-    sift_agg_scope_union_probe_has_member, sift_agg_scope_union_probe_has_via_key,
-    sift_agg_scope_union_probe_open, union_ix_cache_inval,
+    sift_agg_scope_match_union_probe, sift_agg_scope_union_probe_close, sift_agg_scope_union_probe_has_member,
+    sift_agg_scope_union_probe_has_via_key, sift_agg_scope_union_probe_open, union_ix_cache_inval,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -28,8 +26,8 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
 use sift_scope_plan::union_probe::{
-    Membership, check_union_probe_cost, estimate_union_probe_rows, find_index_attno, i64_eq_func,
-    i64_fits_type, member_lookup, orient_union_semi_join, plan_pair_probe, probes_before_load,
+    Membership, check_union_probe_cost, estimate_union_probe_rows, find_index_attno, i64_eq_func, i64_fits_type,
+    member_lookup, orient_union_semi_join, plan_pair_probe, probes_before_load,
 };
 const OID_OID: u32 = 26;
 use crate::abi::consts::BTREE_AM_OID;
@@ -108,11 +106,7 @@ pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut sift_abi::PgNode, SiftE
     }
     Ok(ix)
 }
-pub fn union_find_rev_idx(
-    relid: u32,
-    lead_attno: i16,
-    via_pred: *mut sift_abi::PgNode,
-) -> Result<u32, SiftError> {
+pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
     let rel = cat::relation_open(u64::from(relid))?;
     let idxlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut best = 0u32;
@@ -121,11 +115,7 @@ pub fn union_find_rev_idx(
         let ix = cat::index_open(u64::from(ixoid))?;
         let meta = cat::tail::relation_shape(ix)?;
         let nkey = ((meta.2 >> 8) & 0xFFFF) as u16;
-        let k0 = if nkey >= 1 && meta.3 != 0 {
-            unsafe { *u2p::<i16>(meta.3) }
-        } else {
-            0
-        };
+        let k0 = if nkey >= 1 && meta.3 != 0 { unsafe { *u2p::<i16>(meta.3) } } else { 0 };
         if meta.0 as u32 == BTREE_AM_OID && (meta.2 & 3) == 3 && nkey >= 1 && k0 == lead_attno {
             let pred = cat::tail::index_predicate(ix)?;
             if !pred.is_null() && !via_pred.is_null() && expr_eq(pred, via_pred)? {
@@ -219,11 +209,7 @@ pub fn union_probe_twohop(
         let mut found = false;
         while crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(sc, slot, 1)? != 0 {
             if !p.via_pred_state.is_null() && !econtext.is_null() {
-                let ok = crate::plan::scope::pg::exec::exec_qual(
-                    p.via_pred_state.cast(),
-                    econtext.cast(),
-                    slot,
-                )?;
+                let ok = crate::plan::scope::pg::exec::exec_qual(p.via_pred_state.cast(), econtext.cast(), slot)?;
                 if ok == 0 {
                     continue;
                 }
@@ -254,9 +240,7 @@ pub fn union_probe_twohop(
         Ok(found)
     }
 }
-pub fn union_match_precheck(
-    subq: *const sift_abi::PgNode,
-) -> Result<Option<(u32, bool, u64, u64, u32)>, SiftError> {
+pub fn union_match_precheck(subq: *const sift_abi::PgNode) -> Result<Option<(u32, bool, u64, u64, u32)>, SiftError> {
     let _ = cat::tail::watched_snapshot()?;
     let ci = cat::tail::catalog_state()?;
     let scope_am = ci.0 as u32;
@@ -354,8 +338,7 @@ pub fn union_try_match_ix(
                     continue;
                 }
                 let mut why = ptr::null();
-                let matched =
-                    sift_agg_scope_match_two_paths(subq.cast(), legs.as_ptr(), true, &mut why);
+                let matched = sift_agg_scope_match_two_paths(subq.cast(), legs.as_ptr(), true, &mut why);
                 if matched.is_null() {
                     continue;
                 }
@@ -365,11 +348,7 @@ pub fn union_try_match_ix(
                 if legs[0].btree == 0
                     || legs[1].btree == 0
                     || legs[1].via_rel == 0
-                    || union_find_rev_idx(
-                        legs[1].via_rel,
-                        legs[1].via_member,
-                        legs[1].via_pred.cast(),
-                    )? == 0
+                    || union_find_rev_idx(legs[1].via_rel, legs[1].via_member, legs[1].via_pred.cast())? == 0
                 {
                     continue;
                 }
@@ -428,10 +407,7 @@ fn outer_matches_via_member(
         };
         let ty = expr_type_mod_coll(other)?.0;
         let eq_fn = i64_eq_func(ty);
-        if eq_fn != 0
-            && nodes::operator_info(op.1)? as u32 == eq_fn
-            && same_var_expr(other, outer_expr)?
-        {
+        if eq_fn != 0 && nodes::operator_info(op.1)? as u32 == eq_fn && same_var_expr(other, outer_expr)? {
             return Ok(true);
         }
     }
@@ -483,9 +459,7 @@ pub fn find_outer_via_const(
     for rti in unsafe { sift_pg_base::pg::ast::bms_iter(out_relids as *const _) } {
         if rti > 0 && rti < sz {
             let rel = rel_at(root, rti)?;
-            if !rel.is_null()
-                && scope_pg::range_relation(rte_fetch(root, rti as u32)?)?.0 as u32 == via_rel
-            {
+            if !rel.is_null() && scope_pg::range_relation(rte_fetch(root, rti as u32)?)?.0 as u32 == via_rel {
                 cands.push((rti, rel));
             }
         }
@@ -503,8 +477,7 @@ pub fn find_outer_via_const(
     if nlegs != 2 || legs[1].via_rel != via_rel {
         return Ok(None);
     }
-    let (pool, sjs) =
-        crate::plan::scope::dim_compose::pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
+    let (pool, sjs) = crate::plan::scope::dim_compose::pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
     for (rti, bm_rel) in cands {
         let rti_u = rti as u32;
         let nullable = sjs.iter().any(|sj| {
@@ -514,16 +487,7 @@ pub fn find_outer_via_const(
                     || rti_in_span(&pool, sj.min_rh.off, sj.min_rh.len, rti_u)
                     || rti_in_span(&pool, sj.syn_rh.off, sj.syn_rh.len, rti_u))
         });
-        if nullable
-            || !outer_matches_via_member(
-                root,
-                bm_rel,
-                out_relids,
-                outer_expr,
-                rti,
-                legs[1].via_member,
-            )?
-        {
+        if nullable || !outer_matches_via_member(root, bm_rel, out_relids, outer_expr, rti, legs[1].via_member)? {
             continue;
         }
         let bris = scope_pg::relation_base(bm_rel)?.1;
@@ -531,16 +495,9 @@ pub fn find_outer_via_const(
         let mut via_key = None;
         for item in crate::plan::scope::pg_leaf::list_ptrs(bris) {
             let cl = nodes::restrict_info_fields(item)?.0;
-            clauses = if clauses == 0 {
-                list_make1(cl)?
-            } else {
-                lappend(clauses, cl)?
-            };
+            clauses = if clauses == 0 { list_make1(cl)? } else { lappend(clauses, cl)? };
             let mut kexpr = 0u64;
-            if via_key.is_none()
-                && key_clause(cl, rti, legs[1].via_join, &mut kexpr)?
-                && kexpr != 0
-                && tag(kexpr)? == 2
+            if via_key.is_none() && key_clause(cl, rti, legs[1].via_join, &mut kexpr)? && kexpr != 0 && tag(kexpr)? == 2
             {
                 let kc = scope_pg::constant(kexpr, 0)?;
                 if kc[0] == 0 {

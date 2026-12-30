@@ -69,23 +69,14 @@ pub trait SemiPlanHost {
         cap: i32,
         rest_nodes: &[u64],
     ) -> Result<u64, SiftError>;
-    fn install_alt_quals(
-        &self,
-        alt: u64,
-        orig_quals: &[u64],
-        keysets: &[u64],
-    ) -> Result<(), SiftError>;
+    fn install_alt_quals(&self, alt: u64, orig_quals: &[u64], keysets: &[u64]) -> Result<(), SiftError>;
 }
 
 const TAG_RTR: u64 = 15;
 const RTE_RELATION: u8 = 0;
 const RELKIND_RELATION: u8 = b'r';
 
-fn simple_subquery(
-    host: &impl SemiPlanHost,
-    sub: u64,
-    need_quals: bool,
-) -> Result<bool, SiftError> {
+fn simple_subquery(host: &impl SemiPlanHost, sub: u64, need_quals: bool) -> Result<bool, SiftError> {
     let fl = host.query_flags(sub)?;
     let forbid = (1 << 2)
         | (1 << 3)
@@ -140,11 +131,7 @@ fn join_clause(host: &impl SemiPlanHost, quals: u64) -> Result<Option<(u64, u64,
     Ok(None)
 }
 
-fn any_clause(
-    host: &impl SemiPlanHost,
-    testexpr: u64,
-    sub: u64,
-) -> Result<Option<(u64, u64, u64)>, SiftError> {
+fn any_clause(host: &impl SemiPlanHost, testexpr: u64, sub: u64) -> Result<Option<(u64, u64, u64)>, SiftError> {
     if host.node_tag(testexpr)? != TAG_OPEXPR {
         return Ok(None);
     }
@@ -187,12 +174,7 @@ fn any_clause(
     Ok(Some((testexpr, found, l)))
 }
 
-fn exists_key_set(
-    host: &impl SemiPlanHost,
-    parse: u64,
-    sl: u64,
-    nquals: i32,
-) -> Result<u64, SiftError> {
+fn exists_key_set(host: &impl SemiPlanHost, parse: u64, sl: u64, nquals: i32) -> Result<u64, SiftError> {
     let (sl_type, sub, testexpr) = host.sublink_info(sl)?;
     let is_exists = sl_type == SUBLINK_EXISTS;
     if (!is_exists && sl_type != SUBLINK_ANY)
@@ -207,11 +189,7 @@ fn exists_key_set(
         return Ok(0);
     }
     let sub_quals = host.and_list(host.query_quals(sub)?)?;
-    let pair = if is_exists {
-        join_clause(host, sub_quals)?
-    } else {
-        any_clause(host, testexpr, sub)?
-    };
+    let pair = if is_exists { join_clause(host, sub_quals)? } else { any_clause(host, testexpr, sub)? };
     let Some((join_op, inner, outer)) = pair else {
         return Ok(0);
     };
@@ -228,10 +206,8 @@ fn exists_key_set(
     if cap < 1 {
         return Ok(0);
     }
-    let rest: Vec<_> = (host.list_items(sub_quals)?)
-        .into_iter()
-        .filter_map(|q| (!is_exists || q != join_op).then(|| q))
-        .collect();
+    let rest: Vec<_> =
+        (host.list_items(sub_quals)?).into_iter().filter_map(|q| (!is_exists || q != join_op).then(|| q)).collect();
     let (outer_varno, outer_attno, outer_lsup, _) = host.var_info(outer)?;
     if outer_lsup != u16::from(is_exists) || !host.rest_outer_refs_and_quiet(&rest)? {
         return Ok(0);
@@ -241,16 +217,7 @@ fn exists_key_set(
     if orkind != RTE_RELATION || osec || !host.col_key_indexed(orelid, outer_attno)? {
         return Ok(0);
     }
-    host.build_keyset_saop(
-        sub,
-        inner,
-        outer,
-        join_op,
-        inner_relid,
-        inner_attno,
-        cap,
-        &rest,
-    )
+    host.build_keyset_saop(sub, inner, outer, join_op, inner_relid, inner_attno, cap, &rest)
 }
 
 /// Safe Rust entrypoint for `exists_as_arrays` in `src/agg/hybrid/semi_plan.c`.
@@ -292,11 +259,7 @@ pub fn run_exists_as_arrays(host: &impl SemiPlanHost, parse: u64) -> Result<u64,
     let mut set_vec = Vec::with_capacity(naq);
     let mut changed = false;
     for q in host.list_items(aquals)? {
-        let set = if host.node_tag(q)? == TAG_SUBLINK {
-            exists_key_set(host, alt, q, naq as i32)?
-        } else {
-            0
-        };
+        let set = if host.node_tag(q)? == TAG_SUBLINK { exists_key_set(host, alt, q, naq as i32)? } else { 0 };
         changed |= set != 0;
         orig_vec.push(q);
         set_vec.push(set);

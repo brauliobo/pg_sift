@@ -1,9 +1,9 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use crate::bm25::simd::{
-    EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
-    and_wide_gen, andnot_wide_gen, ef_rank_inline, finish_postw_stats, grp_and_count_inline,
-    grp_and2_inline, grp_andnot_inline, grp_count_mask_inline, grp_or2_inline, grp_ranks_inline,
-    grp_scan_tail, grp_tids_inline, max_off_tail, om_scan_tail, or_wide_gen, popcount_words_inline,
+    EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels, and_wide_gen,
+    andnot_wide_gen, ef_rank_inline, finish_postw_stats, grp_and_count_inline, grp_and2_inline, grp_andnot_inline,
+    grp_count_mask_inline, grp_or2_inline, grp_ranks_inline, grp_scan_tail, grp_tids_inline, max_off_tail,
+    om_scan_tail, or_wide_gen, popcount_words_inline,
 };
 use core::arch::aarch64::*;
 use core::ffi::c_int;
@@ -21,14 +21,8 @@ unsafe extern "C" fn bm25_popcount_neon(p: *const u8, n: usize) -> u64 {
                 let lim = (i + 64 * 1000).min(n);
                 while i + 64 <= lim {
                     let c = vaddq_u8(
-                        vaddq_u8(
-                            vcntq_u8(vld1q_u8(p.add(i))),
-                            vcntq_u8(vld1q_u8(p.add(i + 16))),
-                        ),
-                        vaddq_u8(
-                            vcntq_u8(vld1q_u8(p.add(i + 32))),
-                            vcntq_u8(vld1q_u8(p.add(i + 48))),
-                        ),
+                        vaddq_u8(vcntq_u8(vld1q_u8(p.add(i))), vcntq_u8(vld1q_u8(p.add(i + 16)))),
+                        vaddq_u8(vcntq_u8(vld1q_u8(p.add(i + 32))), vcntq_u8(vld1q_u8(p.add(i + 48)))),
                     );
                     a16 = vpadalq_u8(a16, c);
                     i += 64;
@@ -50,12 +44,7 @@ unsafe extern "C" fn bm25_and2_neon(
     unsafe { grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| and_wide_gen(d, x, y, w)) };
 }
 #[inline(never)]
-unsafe extern "C" fn bm25_or2_neon(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
-    o: *mut SiftGrp,
-    buf: *mut u8,
-) {
+unsafe extern "C" fn bm25_or2_neon(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
         grp_or2_inline(&*a, &*b, o, buf, |d, x, wx, y, wy, w| {
             or_wide_gen(d, x, wx, y, wy, w);
@@ -63,16 +52,9 @@ unsafe extern "C" fn bm25_or2_neon(
     }
 }
 #[inline(never)]
-unsafe extern "C" fn bm25_andnot_neon(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
-    o: *mut SiftGrp,
-    buf: *mut u8,
-) {
+unsafe extern "C" fn bm25_andnot_neon(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
-        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| {
-            andnot_wide_gen(d, x, y, wy, w)
-        });
+        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| andnot_wide_gen(d, x, y, wy, w));
     }
 }
 #[inline(never)]
@@ -88,38 +70,19 @@ unsafe extern "C" fn bm25_tids_neon(g: *const SiftGrp, m: *const u64, out: *mut 
     unsafe { grp_tids_inline(&*g, m, out) }
 }
 #[inline(never)]
-unsafe extern "C" fn bm25_ranks_neon(
-    src: *const SiftGrp,
-    sub: *const SiftGrp,
-    rank: *mut u32,
-) -> u32 {
+unsafe extern "C" fn bm25_ranks_neon(src: *const SiftGrp, sub: *const SiftGrp, rank: *mut u32) -> u32 {
     unsafe { grp_ranks_inline(&*src, &*sub, rank) }
 }
 #[inline(never)]
 unsafe extern "C" fn bm25_vop_neon(o: *mut u64, a: *const u64, b: *const u64, n: usize, op: c_int) {
     unsafe {
-        crate::bm25_vop_vec_body!(
-            o,
-            a,
-            b,
-            n,
-            op,
-            2,
-            vld1q_u64,
-            vst1q_u64,
-            vandq_u64,
-            vorrq_u64,
-            |vb, va| vbicq_u64(va, vb)
-        );
+        crate::bm25_vop_vec_body!(o, a, b, n, op, 2, vld1q_u64, vst1q_u64, vandq_u64, vorrq_u64, |vb, va| vbicq_u64(
+            va, vb
+        ));
     }
 }
 #[inline(never)]
-unsafe extern "C" fn bm25_ef_rank_neon(
-    highs: *const u8,
-    end: *const u8,
-    h: u64,
-    pos: *mut u64,
-) -> u64 {
+unsafe extern "C" fn bm25_ef_rank_neon(highs: *const u8, end: *const u8, h: u64, pos: *mut u64) -> u64 {
     unsafe { ef_rank_inline(highs, end, h, pos) }
 }
 #[inline(never)]
@@ -146,10 +109,7 @@ unsafe extern "C" fn bm25_max_off_neon(t: *const u64, n: u32) -> u32 {
         let mut vmax = vdupq_n_u32(1);
         let mut i = 0u32;
         while i + 2 <= n {
-            vmax = vmaxq_u32(
-                vmax,
-                vreinterpretq_u32_u64(vandq_u64(vld1q_u64(t.add(i as usize)), mask)),
-            );
+            vmax = vmaxq_u32(vmax, vreinterpretq_u32_u64(vandq_u64(vld1q_u64(t.add(i as usize)), mask)));
             i += 2;
         }
         max_off_tail(t, i, n, vmaxvq_u32(vmax))
@@ -186,19 +146,8 @@ unsafe extern "C" fn bm25_grp_scan_neon(
             j += 2;
         }
         let mo = vmaxvq_u32(vmax);
-        let last = if j > 0 {
-            vgetq_lane_u64(prev_pg, 1) as u32
-        } else {
-            u32::MAX
-        };
-        grp_scan_tail(
-            t,
-            j,
-            n,
-            gid,
-            (np, mo, last),
-            GrpScanOut::new(cnt, npages, maxoff),
-        );
+        let last = if j > 0 { vgetq_lane_u64(prev_pg, 1) as u32 } else { u32::MAX };
+        grp_scan_tail(t, j, n, gid, (np, mo, last), GrpScanOut::new(cnt, npages, maxoff));
     }
 }
 #[inline(never)]
@@ -219,26 +168,13 @@ unsafe extern "C" fn bm25_ef_pack_neon(
             args,
             2,
             (vld1q_u64, vst1q_u64, vdupq_n_u64, vld1q_u64(k01.as_ptr())),
-            (
-                vshlq_u64,
-                vshlq_u64,
-                |v| vshrq_n_u64(v, 16),
-                vandq_u64,
-                vorrq_u64,
-                vsubq_u64,
-                vaddq_u64
-            ),
+            (vshlq_u64, vshlq_u64, |v| vshrq_n_u64(v, 16), vandq_u64, vorrq_u64, vsubq_u64, vaddq_u64),
             (shifts.0, shifts.1)
         );
     }
 }
 #[inline(never)]
-unsafe extern "C" fn bm25_om_scan_neon(
-    om: *const u64,
-    nwords: u32,
-    count: *mut u32,
-    maxbit: *mut u32,
-) {
+unsafe extern "C" fn bm25_om_scan_neon(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {
     unsafe { om_scan_tail(om, 0, nwords, (0, 1), count, maxbit) };
 }
 #[inline(never)]
@@ -262,18 +198,7 @@ unsafe extern "C" fn bm25_postw_stats_neon(
             ne += u32::from(vaddvq_u8(vshrq_n_u8(vcgeq_u8(vt, v17), 7)));
             i += 16;
         }
-        finish_postw_stats(
-            bound,
-            tf,
-            i,
-            n,
-            (vmaxvq_u8(vmax), nb, ne),
-            PostwOut {
-                max_bound,
-                nnib,
-                nesc,
-            },
-        );
+        finish_postw_stats(bound, tf, i, n, (vmaxvq_u8(vmax), nb, ne), PostwOut { max_bound, nnib, nesc });
     }
 }
 #[inline(never)]

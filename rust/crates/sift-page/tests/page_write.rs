@@ -1,7 +1,7 @@
 use sift_host::SiftError;
 use sift_page::{
-    ByteSink, ByteSource, MAX_EDIT_PAGES, MemPages, PageAt, PageEdit, PageEditor, PageId, PageSink,
-    PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter,
+    ByteSink, ByteSource, MAX_EDIT_PAGES, MemPages, PageAt, PageEdit, PageEditor, PageId, PageSink, PageSource,
+    PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter,
 };
 
 const ID: PageId = PageId::new(5, 9);
@@ -19,9 +19,7 @@ fn byte(pages: &MemPages, block: u32) -> Result<u8, SiftError> {
 
 #[test]
 fn small_writes_give_the_same_bytes_as_one_write() {
-    let data: Vec<u8> = (0..SIFT_PAGE_PAYLOAD * 5 + 77)
-        .map(|i| (i % 253) as u8)
-        .collect();
+    let data: Vec<u8> = (0..SIFT_PAGE_PAYLOAD * 5 + 77).map(|i| (i % 253) as u8).collect();
     let pages = MemPages::with_runs_of(2);
     let mut writer = StreamWriter::new(pages.clone(), ID);
     for chunk in data.chunks(1009) {
@@ -31,10 +29,7 @@ fn small_writes_give_the_same_bytes_as_one_write() {
     let extents = writer.finish().unwrap();
     assert_eq!(extents.iter().map(|e| e.nblocks).sum::<u32>(), 6);
     let mut out = vec![0; data.len()];
-    StreamReader::open(pages, extents, ID)
-        .unwrap()
-        .read(0, &mut out)
-        .unwrap();
+    StreamReader::open(pages, extents, ID).unwrap().read(0, &mut out).unwrap();
     assert!(out == data);
 }
 
@@ -52,29 +47,14 @@ fn finish_returns_unused_blocks_for_the_next_reservation() {
 
 #[test]
 fn align_counts_from_the_start_of_the_page() {
-    for before in [
-        0,
-        1,
-        7,
-        8,
-        SIFT_PAGE_PAYLOAD - 1,
-        SIFT_PAGE_PAYLOAD,
-        SIFT_PAGE_PAYLOAD + 3,
-    ] {
+    for before in [0, 1, 7, 8, SIFT_PAGE_PAYLOAD - 1, SIFT_PAGE_PAYLOAD, SIFT_PAGE_PAYLOAD + 3] {
         for align in [1, 8, 64] {
             let mut writer = StreamWriter::new(MemPages::new(), ID);
             writer.write(&vec![1; before]).unwrap();
             writer.align(align).unwrap();
             let at = writer.tell() as usize;
-            assert!(
-                at >= before && at < before + 2 * align,
-                "{before} {align} {at}"
-            );
-            assert_eq!(
-                (DATA + at % SIFT_PAGE_PAYLOAD) % align,
-                0,
-                "{before} {align}"
-            );
+            assert!(at >= before && at < before + 2 * align, "{before} {align} {at}");
+            assert_eq!((DATA + at % SIFT_PAGE_PAYLOAD) % align, 0, "{before} {align}");
         }
     }
     let mut bytes = Vec::new();
@@ -90,10 +70,7 @@ fn append_copies_a_whole_source() {
     writer.append(&mut data.as_slice()).unwrap();
     let extents = writer.finish().unwrap();
     let mut out = vec![0; data.len()];
-    StreamReader::open(pages, extents, ID)
-        .unwrap()
-        .read(0, &mut out)
-        .unwrap();
+    StreamReader::open(pages, extents, ID).unwrap().read(0, &mut out).unwrap();
     assert!(out == data);
 }
 
@@ -114,13 +91,7 @@ fn an_edit_changes_all_pages_at_commit_or_none() {
             drop(edit);
         }
         let want = if commit { 8 } else { 7 };
-        assert_eq!(
-            [
-                byte(&pages, first).unwrap(),
-                byte(&pages, first + 1).unwrap()
-            ],
-            [want; 2]
-        );
+        assert_eq!([byte(&pages, first).unwrap(), byte(&pages, first + 1).unwrap()], [want; 2]);
     }
 }
 
@@ -159,8 +130,5 @@ fn an_edit_takes_a_limited_number_of_pages() {
     for i in 0..MAX_EDIT_PAGES as u32 {
         edit.change(PageAt::main(first + i)).unwrap();
     }
-    assert!(
-        edit.change(PageAt::main(first + MAX_EDIT_PAGES as u32))
-            .is_err()
-    );
+    assert!(edit.change(PageAt::main(first + MAX_EDIT_PAGES as u32)).is_err());
 }

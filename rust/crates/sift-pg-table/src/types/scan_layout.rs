@@ -1,6 +1,6 @@
 use crate::types::{
-    CColPred, CGranuleView, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
-    CSiftTidBridge, CXidCache, SIFT_F2_MAX_RANGES,
+    CColPred, CGranuleView, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry, CSiftTidBridge,
+    CXidCache, SIFT_F2_MAX_RANGES,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftRowVer;
@@ -265,8 +265,7 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, vie
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, tids) == 240);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, vers) == 248);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, single_xmin) == 256);
-const _: () =
-    assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, is_single_xact) == 264);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, is_single_xact) == 264);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, is_all_frozen) == 265);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, col_decoded) == 272);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, col_isnull) == 312);
@@ -358,8 +357,7 @@ pub struct CSiftStoreScanOpts {
 }
 sift_pg_base::from_zeros!(CSiftStoreScanOpts);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftStoreScanOpts>() == 280);
-const _: () =
-    assert!(core::mem::offset_of!(crate::types::CSiftStoreScanOpts, part_dict_sink) == 272);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftStoreScanOpts, part_dict_sink) == 272);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblVis {

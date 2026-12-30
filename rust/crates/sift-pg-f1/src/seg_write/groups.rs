@@ -1,7 +1,7 @@
 use crate::abi::bm::{
-    SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_PAGG_KEYGROUP_MINMAX_GROUPS,
-    SIFT_PAGG_KEYGROUP_PERMILLE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_reset, sift_r3_si_init,
+    SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_PAGG_KEYGROUP_MINMAX_GROUPS, SIFT_PAGG_KEYGROUP_PERMILLE,
+    SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, sift_r3_mcxt_create, sift_r3_mcxt_current,
+    sift_r3_mcxt_reset, sift_r3_si_init,
 };
 use crate::common::{check_host_st, zero_si};
 use crate::core::f1_limit;
@@ -9,14 +9,11 @@ use crate::pagg::build::sift_cpagg_cube;
 use crate::pagg::read::sift_cpagg_decode;
 use crate::pagg::super_leaf::sift_cpagg_super_cube;
 use crate::pagg::types::{
-    SIFT_CAL_DAY, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_KEYGROUP_CAL_GROUPS,
-    SIFT_PAGG_MAX_DIMS, SiftCHistC, SiftCPaggSpecC, sift_cdsets_build, sift_cdsets_leaves,
-    sift_cdsets_ordinal,
+    SIFT_CAL_DAY, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_KEYGROUP_CAL_GROUPS, SIFT_PAGG_MAX_DIMS, SiftCHistC,
+    SiftCPaggSpecC, sift_cdsets_build, sift_cdsets_leaves, sift_cdsets_ordinal,
 };
 use crate::seg_write::ColSegWriter;
-use crate::table::col::api::{
-    SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
-};
+use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc, si_append, si_reset};
@@ -30,10 +27,7 @@ use sift_pg_base::zero::FromZeros;
 const KG_ROWS_MIN: u32 = 1024;
 #[inline]
 pub(crate) const fn super_x(merged: usize, extra: usize, rollup: bool, sets: u32) -> u64 {
-    (merged as u64)
-        | ((extra as u64) << 32)
-        | ((sets as u64) << 56)
-        | (if rollup { 1u64 << 63 } else { 0 })
+    (merged as u64) | ((extra as u64) << 32) | ((sets as u64) << 56) | (if rollup { 1u64 << 63 } else { 0 })
 }
 #[derive(Debug)]
 pub(crate) struct KeyGroups {
@@ -203,8 +197,7 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         let ovf = opt_slice_mut(g.ovf, g.nleaf);
         let ready = opt_slice_mut(g.ready, g.nleaf);
         for i in 0..g.nleaf {
-            vals[i] =
-                host_alloc(w.mcxt, (KG_ROWS_MIN as usize) * size_of::<i64>(), 8, false).cast();
+            vals[i] = host_alloc(w.mcxt, (KG_ROWS_MIN as usize) * size_of::<i64>(), 8, false).cast();
             nulls[i] = host_alloc(w.mcxt, words * size_of::<u64>(), 8, true).cast();
             ovf[i] = host_alloc(w.mcxt, words * size_of::<u64>(), 8, true).cast();
             ready[i] = true;
@@ -216,12 +209,7 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         *g.cubeoff = 0;
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
-        host_result!(sift_r3_mcxt_create(
-            w.mcxt,
-            c"sift col key groups".as_ptr(),
-            false,
-            &mut g.cx
-        ))?;
+        host_result!(sift_r3_mcxt_create(w.mcxt, c"sift col key groups".as_ptr(), false, &mut g.cx))?;
         sift_r3_si_init(w.mcxt, &mut g.cube)?;
         sift_r3_si_init(w.mcxt, &mut g.sets)?;
         w.kg = Some(g);
@@ -266,14 +254,7 @@ fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC)
             lens[i] = blen;
             anycube |= blen > 0;
         }
-        let ok = anycube
-            && sift_cpagg_super_cube(
-                w.schema,
-                &blobs,
-                &lens,
-                n,
-                ptr::from_mut(merged).cast(),
-            );
+        let ok = anycube && sift_cpagg_super_cube(w.schema, &blobs, &lens, n, ptr::from_mut(merged).cast());
         if !ok {
             si_reset(ptr::from_mut(merged).cast());
         }
@@ -329,8 +310,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         if g.calspec.ndims == 0 || n == 0 {
             return Ok(0);
         }
-        let unit_bytes: usize = opt_slice(w.sbdir, g.first as usize + g.nunits as usize)
-            [g.first as usize..]
+        let unit_bytes: usize = opt_slice(w.sbdir, g.first as usize + g.nunits as usize)[g.first as usize..]
             .iter()
             .map(|e| e.len as usize)
             .sum();
@@ -378,13 +358,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         }
         if sets.len > 0 {
             let mut cal = 0i32;
-            let nleaves = sift_cdsets_leaves(
-                w.schema,
-                sets.data.cast(),
-                sets.len as u32,
-                &mut cal,
-                leaf.as_mut_ptr(),
-            );
+            let nleaves = sift_cdsets_leaves(w.schema, sets.data.cast(), sets.len as u32, &mut cal, leaf.as_mut_ptr());
             for &lf in leaf.iter().take(nleaves.max(0) as usize) {
                 let ord = sift_cdsets_ordinal(w.schema, lf);
                 mask |= 1u32 << ord;
@@ -392,19 +366,13 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
             let dlen = days.len as u64;
             let p_ptr = core::ptr::from_mut(part).cast::<u8>();
             let _ = si_append(p_ptr.cast(), &dlen.to_ne_bytes());
-            let _ = si_append(
-                p_ptr.cast(),
-                crate::guard::opt_slice(days.data.cast::<u8>(), days.len.max(0) as usize),
-            );
+            let _ = si_append(p_ptr.cast(), crate::guard::opt_slice(days.data.cast::<u8>(), days.len.max(0) as usize));
             let rem = (part.len as usize) % size_of::<u64>();
             if rem != 0 {
                 let zeros = [0u8; 8];
                 let _ = si_append(p_ptr.cast(), &zeros[..(size_of::<u64>() - rem)]);
             }
-            let _ = si_append(
-                p_ptr.cast(),
-                crate::guard::opt_slice(sets.data.cast::<u8>(), sets.len.max(0) as usize),
-            );
+            let _ = si_append(p_ptr.cast(), crate::guard::opt_slice(sets.data.cast::<u8>(), sets.len.max(0) as usize));
         }
         host_free(days.data);
         host_free(none.data);
@@ -437,16 +405,12 @@ fn kg_extra(
         let mut xs = g.spec;
         xs.ndims = 0;
         for d in 0..(g.spec.ndims as usize) {
-            if !h.dim[..h.ndims as usize]
-                .iter()
-                .any(|hd| hd.leaf == i32::from(g.spec.dim[d].leaf))
-            {
+            if !h.dim[..h.ndims as usize].iter().any(|hd| hd.leaf == i32::from(g.spec.dim[d].leaf)) {
                 xs.dim[xs.ndims as usize] = g.spec.dim[d];
                 xs.ndims += 1;
             }
         }
-        let unit_bytes: usize = opt_slice(w.sbdir, g.first as usize + g.nunits as usize)
-            [g.first as usize..]
+        let unit_bytes: usize = opt_slice(w.sbdir, g.first as usize + g.nunits as usize)[g.first as usize..]
             .iter()
             .map(|e| e.len as usize)
             .sum();
@@ -502,11 +466,7 @@ fn kg_push(
             opt_slice_mut(g.gn, cap)[ng] = n;
             opt_slice_mut(g.xsplit, cap)[ng] = super_x(
                 merged.len as usize,
-                if rollup.len > 0 {
-                    extra.len as usize
-                } else {
-                    0
-                },
+                if rollup.len > 0 { extra.len as usize } else { 0 },
                 rollup.len > 0,
                 setmask,
             );
@@ -536,9 +496,7 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     kg_extra(w, &g, &merged, &mut extra, &mut rollup);
                     let setmask = kg_sets(w, &g, &mut sets)?;
                     let (g_first, g_nunits) = (g.first, g.nunits);
-                    kg_push(
-                        &mut g, g_first, g_nunits, &merged, &extra, &sets, setmask, &rollup,
-                    );
+                    kg_push(&mut g, g_first, g_nunits, &merged, &extra, &sets, setmask, &rollup);
                     let (fan, mut at) = (u32::from(w.pagg.super_fan), 0u32);
                     while g_nunits > fan && at + SIFT_SUPER_MIN_FAN <= g_nunits {
                         let n = fan.min(g_nunits - at);
@@ -561,11 +519,7 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
         res
     }
 }
-pub(crate) fn segw_kg_add(
-    w: &mut ColSegWriter,
-    cols: &[SiftCPaggColC],
-    nrows: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn segw_kg_add(w: &mut ColSegWriter, cols: &[SiftCPaggColC], nrows: u32) -> Result<(), SiftError> {
     unsafe {
         if !w.kg_known {
             let _ = kg_begin(w)?;
@@ -581,11 +535,7 @@ pub(crate) fn segw_kg_add(
         let one = z.nnull == 0 && z.min == z.max;
         let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u32;
         let need_close = if let Some(ref g) = w.kg {
-            g.nunits > 0
-                && !(one
-                    && z.min == g.key
-                    && g.nunits < fan_max
-                    && g.rows + nrows <= SIFT_SUPER_KEY_ROWS)
+            g.nunits > 0 && !(one && z.min == g.key && g.nunits < fan_max && g.rows + nrows <= SIFT_SUPER_KEY_ROWS)
         } else {
             false
         };
@@ -620,10 +570,7 @@ pub(crate) fn segw_kg_add(
             } else {
                 sift_pg_base::guard::copy_opt(c.key, vdst, nrows as usize);
             }
-            for (bits, mask, present) in [
-                (c.nulls, nulls[i], &mut anynull[i]),
-                (c.ovf, ovf[i], &mut anyovf[i]),
-            ] {
+            for (bits, mask, present) in [(c.nulls, nulls[i], &mut anynull[i]), (c.ovf, ovf[i], &mut anyovf[i])] {
                 if !bits.is_null() {
                     let src = opt_slice(bits, nrows.div_ceil(64) as usize);
                     let words = (rows_off + nrows as usize) / 64 + 2;

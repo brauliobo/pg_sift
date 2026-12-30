@@ -3,12 +3,9 @@
 //! (`#![forbid(unsafe_code)]`).
 
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-    SIFT_STR_NULL,
+    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SIFT_STR_NULL,
 };
-use sift_abi::pg::{
-    DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
+use sift_abi::pg::{DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 pub(crate) const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 
 const FSUM_BITS: i32 = 26;
@@ -60,11 +57,7 @@ pub fn fsum_of_double(sum: f64, count: i64) -> (i64, u64, i64, i64) {
     let d0 = (t >> (2 * FSUM_BITS)) as i64;
     let d1 = ((t >> FSUM_BITS) & FSUM_MASK) as i64;
     let d2 = (t & FSUM_MASK) as i64;
-    if (u >> 63) != 0 {
-        (n, (-d0) as u64, -d1, -d2)
-    } else {
-        (n, d0 as u64, d1, d2)
-    }
+    if (u >> 63) != 0 { (n, (-d0) as u64, -d1, -d2) } else { (n, d0 as u64, d1, d2) }
 }
 
 /// Computes accumulator word count for one aggregate call in `PAR_KIND_GROUP` (`grp_agg_words`).
@@ -101,10 +94,7 @@ pub const fn grp_agg_words(
     }
     if (kind == SAGG_MIN || kind == SAGG_MAX)
         && !has_derive
-        && matches!(
-            typid,
-            INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | FLOAT8OID
-        )
+        && matches!(typid, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | FLOAT8OID)
     {
         return 2;
     }
@@ -283,10 +273,7 @@ pub fn unpack_grp_accs(
 ) {
     let mut m = 0usize;
     for (j, &kind) in agg_kinds.iter().enumerate() {
-        let mut a = UnpackedAcc {
-            mm_idx: -1,
-            ..UnpackedAcc::default()
-        };
+        let mut a = UnpackedAcc { mm_idx: -1, ..UnpackedAcc::default() };
         if kind == SAGG_COUNT_STAR {
             a.n = row_count as i64;
         } else if kind == SAGG_COUNT {
@@ -366,10 +353,7 @@ pub fn unpack_dist_accs(
     let mut m = 0usize;
     let mut mm = 0i32;
     for (j, &kind) in agg_kinds.iter().enumerate() {
-        let mut a = UnpackedAcc {
-            mm_idx: -1,
-            ..UnpackedAcc::default()
-        };
+        let mut a = UnpackedAcc { mm_idx: -1, ..UnpackedAcc::default() };
         if kind == SAGG_COUNT_DISTINCT {
             a.v0 = row_distinct;
         } else if kind == SAGG_MIN || kind == SAGG_MAX {
@@ -415,25 +399,14 @@ pub fn unpack_pin_fold_accs(
                 }
             }
         };
-        let n = if na >= 0 {
-            row_sums[na as usize] as i64
-        } else {
-            row_count as i64
-        };
+        let n = if na >= 0 { row_sums[na as usize] as i64 } else { row_count as i64 };
         let (v0, v1) = if va >= 0 {
             let v = row_sums[va as usize];
             (v, if (v as i64) < 0 { -1 } else { 0 })
         } else {
             (0, 0)
         };
-        out[j] = UnpackedAcc {
-            n,
-            v0,
-            v1,
-            fsum: false,
-            aux: 0,
-            mm_idx: -1,
-        };
+        out[j] = UnpackedAcc { n, v0, v1, fsum: false, aux: 0, mm_idx: -1 };
     }
 }
 
@@ -448,20 +421,12 @@ pub fn unpack_pin_word_keys(
     let mut nl = 0u64;
     for i in 0..nk {
         let is_str = ((u64::from(strs_mask) >> i) & 1) != 0;
-        let is_null = if is_str {
-            str_lens[i] == SIFT_STR_NULL
-        } else {
-            row_keys[i] == u64::MAX
-        };
+        let is_null = if is_str { str_lens[i] == SIFT_STR_NULL } else { row_keys[i] == u64::MAX };
         if is_null {
             nl |= 1u64 << i;
         }
         if !is_str {
-            dst_keys[i] = if is_null {
-                0
-            } else {
-                (row_keys[i] ^ PAR_SIGN_FLIP) as i64
-            };
+            dst_keys[i] = if is_null { 0 } else { (row_keys[i] ^ PAR_SIGN_FLIP) as i64 };
         }
     }
     nl
@@ -471,13 +436,7 @@ pub fn unpack_pin_word_keys(
 /// returns `0` (OK), `1` (tail+distinct ungrouped), or `2` (too many distincts).
 #[inline]
 #[must_use]
-pub const fn par_distinct_why_code(
-    ndist: u32,
-    has_tail: bool,
-    nkeys: i32,
-    nsets: i32,
-    max_dist: u32,
-) -> u8 {
+pub const fn par_distinct_why_code(ndist: u32, has_tail: bool, nkeys: i32, nsets: i32, max_dist: u32) -> u8 {
     if has_tail && ndist > 0 && nkeys == 0 && nsets == 0 {
         1
     } else if ndist > max_dist {
@@ -499,13 +458,7 @@ pub const fn is_par_plain_col(
     ixpr_vatt: i32,
     typid: u32,
 ) -> bool {
-    src == 0
-        && derive == 0
-        && jleaf == 0
-        && scale == 0
-        && attno > 0
-        && attno < ixpr_vatt
-        && typid != NUMERICOID
+    src == 0 && derive == 0 && jleaf == 0 && scale == 0 && attno > 0 && attno < ixpr_vatt && typid != NUMERICOID
 }
 
 /// Inserts or deduplicates `leaf` in `leaves[..*nleaves]` (`par_add_leaf` in `threads_pg.c`).

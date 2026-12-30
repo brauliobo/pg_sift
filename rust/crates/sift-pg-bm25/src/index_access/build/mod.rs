@@ -4,40 +4,36 @@ pub(crate) mod progress;
 pub(crate) mod ranges;
 pub(crate) mod runs;
 pub(crate) use crate::consts::{
-    ERR_INSUFFICIENT_RESOURCES, INDEX_MAX_KEYS, KNOB_TESTING_ENABLED, PHASE_MERGE, PHASE_SCAN,
-    PHASE_SPILL, PHASE_WRITE, PROGRESS_DOCS, RANGE_QUEUE_BYTES,
+    ERR_INSUFFICIENT_RESOURCES, INDEX_MAX_KEYS, KNOB_TESTING_ENABLED, PHASE_MERGE, PHASE_SCAN, PHASE_SPILL,
+    PHASE_WRITE, PROGRESS_DOCS, RANGE_QUEUE_BYTES,
 };
 use crate::entry::build_plan::SiftBuildParLayoutC;
 use crate::guard::opt_slice;
 use crate::index_access::build::extract::{BuildTextBuf, build_document_space, extract_key_text};
 use crate::index_access::build::progress::{
-    build_home_init_rs, build_mem_tracker_rs, build_par_wait_end_rs, build_progress_docs_rs,
-    build_progress_end_rs, build_progress_phase_rs, build_progress_start_rs, build_wt_begin_rs,
+    build_home_init_rs, build_mem_tracker_rs, build_par_wait_end_rs, build_progress_docs_rs, build_progress_end_rs,
+    build_progress_phase_rs, build_progress_start_rs, build_wt_begin_rs,
 };
 use crate::index_access::build::ranges::{ranges_check_unique, ranges_close_impl};
 use crate::index_access::build::runs::{build_scan_left, end_segment, flush_page, spill};
 use crate::index_access::doc::{build_attr_layout, keys_doc_impl, keys_unique_impl};
 use crate::index_access::host::build::{
-    Bm25aSharedInfo, bm25a_build_analyzer_setup_try, bm25a_build_check_heap_try,
-    bm25a_build_doc_sizes_try, bm25a_build_heap_reltuples, bm25a_build_index_info_concurrent,
-    bm25a_build_index_info_par_workers, bm25a_build_inv_create_try, bm25a_build_key_space,
-    bm25a_build_par_add_counts, bm25a_build_par_divisor, bm25a_build_publish_dir_try,
-    bm25a_build_result_alloc_try, bm25a_build_shared_info, bm25a_build_table_scan_try,
+    Bm25aSharedInfo, bm25a_build_analyzer_setup_try, bm25a_build_check_heap_try, bm25a_build_doc_sizes_try,
+    bm25a_build_heap_reltuples, bm25a_build_index_info_concurrent, bm25a_build_index_info_par_workers,
+    bm25a_build_inv_create_try, bm25a_build_key_space, bm25a_build_par_add_counts, bm25a_build_par_divisor,
+    bm25a_build_publish_dir_try, bm25a_build_result_alloc_try, bm25a_build_shared_info, bm25a_build_table_scan_try,
     bm25a_build_wt_finish_try,
 };
 use crate::index_access::host::system::{
-    Bm25aIndexInfo, bm25a_alloc_small_max, bm25a_analyzer_cfg_from_index_try, bm25a_attr_datum,
-    bm25a_blcksz, bm25a_budget_bytes, bm25a_format_version, bm25a_index_info, bm25a_mcxt_current,
-    bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_now_us, bm25a_palloc_try,
-    bm25a_rel_name, bm25a_rel_nblocks_try, bm25a_testing_knob, bm25a_text_slice, bm25a_varhdrsz,
-    bm25a_vis_nblocks_try,
+    Bm25aIndexInfo, bm25a_alloc_small_max, bm25a_analyzer_cfg_from_index_try, bm25a_attr_datum, bm25a_blcksz,
+    bm25a_budget_bytes, bm25a_format_version, bm25a_index_info, bm25a_mcxt_current, bm25a_mcxt_delete,
+    bm25a_mcxt_reset, bm25a_mem_sample, bm25a_now_us, bm25a_palloc_try, bm25a_rel_name, bm25a_rel_nblocks_try,
+    bm25a_testing_knob, bm25a_text_slice, bm25a_varhdrsz, bm25a_vis_nblocks_try,
 };
 use crate::index_access::index_support::{build_par_enter_setup_rs, build_par_scan_end_rs};
 pub(crate) use crate::index_access::parallel_build::build_unique_partition;
 use crate::index_access::parallel_build::{build_worker_impl, export_keys};
-use crate::index_access::ranges_exec::{
-    build_forget_file_rs, build_par_adopt_runs_rs, build_unique_spool_write_rs,
-};
+use crate::index_access::ranges_exec::{build_forget_file_rs, build_par_adopt_runs_rs, build_unique_spool_write_rs};
 use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::{pg_call, pg_ereport, status_from_err, with_mcxt};
 use crate::seg_abi::{CSiftScoreRef, SIFT_ATTR_MAXCOLS};
@@ -48,8 +44,8 @@ use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::build_plan::{
-    build_bounds, build_budget_split, build_participant_min, build_phase_name,
-    build_serial_budgets, compute_parallel_layout, estimate_doc_alloc_bytes,
+    build_bounds, build_budget_split, build_participant_min, build_phase_name, build_serial_budgets,
+    compute_parallel_layout, estimate_doc_alloc_bytes,
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
@@ -170,12 +166,7 @@ pub(crate) fn build_begin(
             let keys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 bm25a_palloc_try(scancxt, 4096, true, false, output, eb)
             })?;
-            crate::index_access::host::system::bm25a_doc_keys_init_try(
-                index,
-                keys_buf,
-                scancxt,
-                info.is_unique,
-            )?;
+            crate::index_access::host::system::bm25a_doc_keys_init_try(index, keys_buf, scancxt, info.is_unique)?;
             let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
             let attr_layout = build_attr_layout(index, &mut attr_types);
             let inv = bm25a_build_inv_create_try(
@@ -190,11 +181,7 @@ pub(crate) fn build_begin(
             )?;
             let blcksz = bm25a_blcksz();
             let pt_knob = bm25a_testing_knob(KNOB_PAGE_TEXT);
-            let page_text = if pt_knob > 0 {
-                (pt_knob as usize).min(blcksz)
-            } else {
-                blcksz
-            };
+            let page_text = if pt_knob > 0 { (pt_knob as usize).min(blcksz) } else { blcksz };
             let maxdocs = (blcksz / core::mem::size_of::<PageDoc>()).max(1);
             let mut _tr = ptr::null_mut();
             build_mem_tracker_rs(0, cxt.cast(), ptr::null(), 0, 0, &mut _tr)?;
@@ -220,12 +207,7 @@ pub(crate) fn build_begin(
                 key_space,
                 page_text,
                 wt: ptr::null_mut(),
-                sref: CSiftScoreRef {
-                    k1: info.k1,
-                    b: info.b,
-                    avgdl: 0.0,
-                    avgdl_ref: [0.0; SIFT_MAX_FIELDS],
-                },
+                sref: CSiftScoreRef { k1: info.k1, b: info.b, avgdl: 0.0, avgdl_ref: [0.0; SIFT_MAX_FIELDS] },
                 page: u32::MAX,
                 docs: Vec::with_capacity(maxdocs.min(256)),
                 maxdocs,
@@ -265,16 +247,7 @@ fn build_key(bs: &mut BuildCtx, blk: u32, off: u16, key: u64) -> Result<(), Sift
     if !bs.shared.is_null() {
         let p = (key as usize) % bs.unique_partitions;
         unsafe {
-            build_unique_spool_write_rs(
-                bs.shared,
-                bs.cxt,
-                bs.worker,
-                p as i32,
-                &mut bs.unique_keys[p],
-                key,
-                blk,
-                off,
-            )
+            build_unique_spool_write_rs(bs.shared, bs.cxt, bs.worker, p as i32, &mut bs.unique_keys[p], key, blk, off)
         }
     } else if let Some(ub) = bs.uniq.as_mut() {
         ub.add(blk, off, key)
@@ -320,11 +293,7 @@ fn build_cb_impl(
             bs.nextbound += 1;
         }
     }
-    let mut doc = PageDoc {
-        blk,
-        off_num: off,
-        ..PageDoc::default()
-    };
+    let mut doc = PageDoc { blk, off_num: off, ..PageDoc::default() };
     if bs.attr_layout != 0 {
         let ncols = usize::from(bs.attr_layout & 0xFF);
         let stored = (bs.attr_layout >> 8) as u8;
@@ -384,13 +353,7 @@ fn build_cb_impl(
             doc.len = source.len as u32;
             if !source.file.is_null() {
                 flush_page(bs)?;
-                crate::index_access::build::runs::build_stream_doc(
-                    bs,
-                    &doc,
-                    Some(&source),
-                    ptr::null(),
-                    ptr::null(),
-                )?;
+                crate::index_access::build::runs::build_stream_doc(bs, &doc, Some(&source), ptr::null(), ptr::null())?;
                 bs.indexed += 1.0;
             } else {
                 build_buffer_doc(bs, doc, &source.buf)?;
@@ -451,11 +414,7 @@ pub(crate) fn build_scan(
 ) -> Result<f64, SiftError> {
     unsafe {
         let mut reltuples = 0.0f64;
-        let shared = if use_parallel {
-            bs.shared
-        } else {
-            ptr::null_mut()
-        };
+        let shared = if use_parallel { bs.shared } else { ptr::null_mut() };
         (host_result!(bm25a_build_table_scan_try(
             heap,
             bs.index,
@@ -492,9 +451,7 @@ fn build_participant_minimum(index: *mut HostRel, unique: bool) -> Result<usize,
         let key_sp = bm25a_build_key_space(index);
         let blcksz = bm25a_blcksz();
         let small_max = bm25a_alloc_small_max();
-        Ok(build_participant_min(
-            unique, inv_sp, doc_sp, key_sp, blcksz, small_max,
-        ))
+        Ok(build_participant_min(unique, inv_sp, doc_sp, key_sp, blcksz, small_max))
     }
 }
 fn ambuild_impl(
@@ -533,10 +490,7 @@ fn ambuild_impl(
                 ERR_INSUFFICIENT_RESOURCES,
                 &format!("maintenance_work_mem is too low to build sift index \"{rname}\""),
                 None,
-                Some(&format!(
-                    "Set maintenance_work_mem to at least {} kB.",
-                    minimum / 1024
-                )),
+                Some(&format!("Set maintenance_work_mem to at least {} kB.", minimum / 1024)),
             ));
         }
         let reltuples_est = bm25a_build_heap_reltuples(heap);
@@ -547,9 +501,7 @@ fn ambuild_impl(
         if idx_info.build_segments == 0 && par_workers > 0 {
             let mut cfg = crate::index_access::zeroed_analyzer_cfg();
             bm25a_analyzer_cfg_from_index_try(index, &mut cfg)?;
-            if let Some((nworkers, scan_b, spool_b)) =
-                build_budget_split(total_budget, par_workers, minimum, blcksz)
-            {
+            if let Some((nworkers, scan_b, spool_b)) = build_budget_split(total_budget, par_workers, minimum, blcksz) {
                 if nworkers >= 1 {
                     let conc = bm25a_build_index_info_concurrent(info);
                     let (mut scan_end, mut spool_ref_sz) = (0usize, 0usize);
@@ -585,15 +537,7 @@ fn ambuild_impl(
         let mut sinfo = Bm25aSharedInfo::default();
         let mut bs = if !ldr.is_null() {
             bm25a_build_shared_info(shared, ldr, &mut sinfo);
-            let mut b = build_begin(
-                index,
-                &idx_info,
-                sinfo.budget,
-                sinfo.budget,
-                sinfo.scan_budget,
-                f21,
-                false,
-            )?;
+            let mut b = build_begin(index, &idx_info, sinfo.budget, sinfo.budget, sinfo.scan_budget, f21, false)?;
             b.shared = shared;
             b.pcxt = pcxt;
             b.shared_budget = sinfo.budget;
@@ -603,15 +547,7 @@ fn ambuild_impl(
             b.unique_partitions = sinfo.unique_partitions.max(0) as usize;
             b
         } else {
-            build_begin(
-                index,
-                &idx_info,
-                inv_budget,
-                workspace,
-                total_budget,
-                f21,
-                false,
-            )?
+            build_begin(index, &idx_info, inv_budget, workspace, total_budget, f21, false)?
         };
         let build_cxt = bs.cxt;
         let res = with_mcxt(build_cxt, || {
@@ -620,42 +556,17 @@ fn ambuild_impl(
                 unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?;
                 bs.uniq = Some(UniqueBuilder::begin(heap, index, unique_cxt, reserve)?);
             }
-            let mt_budget = if !ldr.is_null() {
-                sinfo.budget * (sinfo.nparticipants.max(1) as usize)
-            } else {
-                total_budget
-            };
+            let mt_budget =
+                if !ldr.is_null() { sinfo.budget * (sinfo.nparticipants.max(1) as usize) } else { total_budget };
             let mut tracker = ptr::null_mut();
-            build_mem_tracker_rs(
-                0,
-                bs.cxt.cast(),
-                c"bm25_build".as_ptr(),
-                mt_budget,
-                0,
-                &mut tracker,
-            )?;
-            bs.home = build_home_init_rs(
-                bs.cxt,
-                shared,
-                bs.worker,
-                if !ldr.is_null() {
-                    sinfo.resident_budget
-                } else {
-                    0
-                },
-            )?;
+            build_mem_tracker_rs(0, bs.cxt.cast(), c"bm25_build".as_ptr(), mt_budget, 0, &mut tracker)?;
+            bs.home =
+                build_home_init_rs(bs.cxt, shared, bs.worker, if !ldr.is_null() { sinfo.resident_budget } else { 0 })?;
             if ldr.is_null() {
                 let mut nblocks = 0u32;
                 bm25a_vis_nblocks_try(heap, &mut nblocks)?;
                 bs.bounds = build_bounds(nblocks, idx_info.build_segments.max(0) as usize);
-                build_wt_begin_rs(
-                    index,
-                    false,
-                    total_budget / 16,
-                    bs.cfg.hash,
-                    bs.cfg.tsconfig.as_ptr(),
-                    &mut bs.wt,
-                )?;
+                build_wt_begin_rs(index, false, total_budget / 16, bs.cfg.hash, bs.cfg.tsconfig.as_ptr(), &mut bs.wt)?;
             } else if testing {
                 let mut _t = ptr::null_mut();
                 build_mem_tracker_rs(3, shared, ptr::null(), 0, bs.worker, &mut _t)?;
@@ -663,10 +574,7 @@ fn ambuild_impl(
             bm25a_mem_sample();
             progress_phase(&mut bs, PHASE_SCAN)?;
             let mut heap_tuples = 0.0f64;
-            if ldr.is_null()
-                || bm25a_build_par_divisor(sinfo.nworkers_launched)
-                    > f64::from(sinfo.nworkers_launched)
-            {
+            if ldr.is_null() || bm25a_build_par_divisor(sinfo.nworkers_launched) > f64::from(sinfo.nworkers_launched) {
                 heap_tuples = build_scan(&mut bs, heap, info, !ldr.is_null(), true)?;
             }
             let mut index_tuples = bs.indexed;
@@ -690,14 +598,7 @@ fn ambuild_impl(
                 if unique {
                     ranges_check_unique(shared, heap, index, sinfo.nworkers_launched + 1)?;
                 }
-                build_wt_begin_rs(
-                    index,
-                    false,
-                    total_budget / 16,
-                    bs.cfg.hash,
-                    bs.cfg.tsconfig.as_ptr(),
-                    &mut bs.wt,
-                )?;
+                build_wt_begin_rs(index, false, total_budget / 16, bs.cfg.hash, bs.cfg.tsconfig.as_ptr(), &mut bs.wt)?;
                 bs.budget *= bs.nparticipants;
             }
             bs.scanned = true;

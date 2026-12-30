@@ -15,11 +15,7 @@ pub fn fill_dense_sel_mask(n: u32, mask_dst: &mut [u64]) {
     let words = (n as usize).div_ceil(64).min(mask_dst.len());
     for (w, dst) in mask_dst.iter_mut().take(words).enumerate() {
         let rem = n & 63;
-        *dst = if w + 1 < words || rem == 0 {
-            u64::MAX
-        } else {
-            (1u64 << rem) - 1
-        };
+        *dst = if w + 1 < words || rem == 0 { u64::MAX } else { (1u64 << rem) - 1 };
     }
 }
 
@@ -69,21 +65,9 @@ pub const fn two_preagg_gran_bytes(
         + nsets * dist_set_sz
         + if nsets != 0 { nvalues * 8 } else { 0 }
         + fold_gran_sz
-        + if has_lookup {
-            ncells * lookup_entry_sz
-        } else {
-            0
-        }
-        + if nmonth != 0 {
-            (nmonth + ncells) * 4
-        } else {
-            0
-        }
-        + if nkeys != 0 {
-            nkeys * key_val_sz + ncells * 5
-        } else {
-            0
-        };
+        + if has_lookup { ncells * lookup_entry_sz } else { 0 }
+        + if nmonth != 0 { (nmonth + ncells) * 4 } else { 0 }
+        + if nkeys != 0 { nkeys * key_val_sz + ncells * 5 } else { 0 };
     if has_unshared_comp {
         bytes += (comp_mask as u64 + 1) * 4;
     }
@@ -92,12 +76,7 @@ pub const fn two_preagg_gran_bytes(
 
 /// Checks whether worker-side reduction key types and collations are supported
 /// (`two_preagg_par.c:can_worker_reduce`).
-pub fn can_worker_reduce_keys(
-    key_types: &[u32],
-    collids: &[u32],
-    default_coll: u32,
-    c_coll: u32,
-) -> bool {
+pub fn can_worker_reduce_keys(key_types: &[u32], collids: &[u32], default_coll: u32, c_coll: u32) -> bool {
     for (&t, &coll) in key_types.iter().zip(collids.iter()) {
         if t != SVEC_I32 && t != SVEC_I64 && t != SVEC_BOOL && t != SVEC_STRVIEW {
             return false;
@@ -157,19 +136,11 @@ pub fn group_dist_aggs(
 }
 
 /// Filters `grp_aggs` matching bin `b` into `out` (`two_preagg.c:two_preagg_fold_dist`).
-pub fn filter_bin_aggs(
-    grp_aggs: &[i32],
-    bin_masks: &[u8],
-    cd_bin_meas: u8,
-    b: usize,
-    out: &mut [i32],
-) -> usize {
+pub fn filter_bin_aggs(grp_aggs: &[i32], bin_masks: &[u8], cd_bin_meas: u8, b: usize, out: &mut [i32]) -> usize {
     let mut nbin = 0usize;
     for &g in grp_aggs {
         let gu = g as usize;
-        if (cd_bin_meas == 0 || (gu < bin_masks.len() && ((bin_masks[gu] >> b) & 1) != 0))
-            && nbin < out.len()
-        {
+        if (cd_bin_meas == 0 || (gu < bin_masks.len() && ((bin_masks[gu] >> b) & 1) != 0)) && nbin < out.len() {
             out[nbin] = g;
             nbin += 1;
         }

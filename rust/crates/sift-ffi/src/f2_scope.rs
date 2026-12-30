@@ -1,18 +1,13 @@
 use sift_pg_f2_scope::host::{F2ScopeHost, register_host};
 static TABLE: F2ScopeHost = F2ScopeHost {
     desc_part_gen: |a0| unsafe { crate::f2::agg::abi_readers::desc_part_gen(a0.cast()) },
-    mcxt_register_cb: |a0, a1, a2, a3| unsafe {
-        sift_pg_runtime::crt::entry::mcxt_register_cb(a0, a1, a2, a3.cast())
-    },
+    mcxt_register_cb: |a0, a1, a2, a3| unsafe { sift_pg_runtime::crt::entry::mcxt_register_cb(a0, a1, a2, a3.cast()) },
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
     sift_agg_preagg_fn_map: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map,
     sift_agg_preagg_fn_ok: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok,
-    sift_agg_preagg_month_start_date:
-        crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_month_start_date,
-    sift_agg_preagg_star_vec_type:
-        crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_star_vec_type,
-    sift_agg_preagg_visible_parts:
-        crate::f2::agg::preagg::core::source::sift_agg_preagg_visible_parts,
+    sift_agg_preagg_month_start_date: crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_month_start_date,
+    sift_agg_preagg_star_vec_type: crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_star_vec_type,
+    sift_agg_preagg_visible_parts: crate::f2::agg::preagg::core::source::sift_agg_preagg_visible_parts,
     sift_agg_vis_free: crate::f2::agg::stats::colstat::sift_agg_vis_free,
     sift_agg_vis_open: crate::f2::agg::stats::colstat::sift_agg_vis_open,
     sift_agg_vis_part: crate::f2::agg::stats::colstat::sift_agg_vis_part,
@@ -28,8 +23,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_damage_caught: sift_pg_runtime::maint::sift_damage_caught,
     sift_errctx_pop: sift_pg_runtime::crt::errctx_extlock::sift_errctx_pop,
     sift_errctx_push: sift_pg_runtime::crt::errctx_extlock::sift_errctx_push,
-    sift_f2_agg_dict_resolve_cached:
-        crate::f2::agg::scan::fill::member::sift_f2_agg_dict_resolve_cached,
+    sift_f2_agg_dict_resolve_cached: crate::f2::agg::scan::fill::member::sift_f2_agg_dict_resolve_cached,
     sift_f2_pace_pay: sift_pg_runtime::maint::pace_crash::sift_f2_pace_pay,
     sift_f2_pull_stats: crate::f2::agg::sink::core::sift_f2_pull_stats,
     sift_f2_step_budget: sift_pg_runtime::maint::pace_crash::sift_f2_step_budget,
@@ -175,34 +169,27 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_maint_aux_workers: sift_pg_runtime::maint::runtime_loops::sift_maint_aux_workers,
     sift_maint_clear_job_err: sift_pg_runtime::shm::maint::snapshot::sift_maint_clear_job_err,
     sift_maint_here_available: sift_pg_runtime::maint::runtime::sift_maint_here_available,
-    sift_maint_note_derived_building:
-        sift_pg_runtime::shm::maint::claim::sift_maint_note_derived_building,
+    sift_maint_note_derived_building: sift_pg_runtime::shm::maint::claim::sift_maint_note_derived_building,
     sift_maint_objects: sift_pg_runtime::maint::runtime_loops::sift_maint_objects,
     sift_maint_page_write_cost: sift_pg_runtime::maint::runtime_loops::sift_maint_page_write_cost,
     sift_maint_set_phase: sift_pg_runtime::maint::runtime_loops::sift_maint_set_phase,
     sift_maint_skip: sift_pg_runtime::maint::runtime_loops::sift_maint_skip,
     sift_maint_stage: sift_pg_runtime::maint::runtime_loops::sift_maint_stage,
-    sift_maint_standby_blocks_tail:
-        sift_pg_runtime::maint::pace_crash::sift_maint_standby_blocks_tail,
+    sift_maint_standby_blocks_tail: sift_pg_runtime::maint::pace_crash::sift_maint_standby_blocks_tail,
     sift_maint_standby_streams: crate::f1::store::space_ops::sift_maint_standby_streams,
     sift_maint_step_active: sift_pg_runtime::maint::runtime::sift_maint_step_active,
     sift_maint_step_bytes: sift_pg_runtime::maint::runtime::sift_maint_step_bytes,
-    sift_maint_step_can_reserve_since:
-        sift_pg_runtime::maint::runtime_loops::sift_maint_step_can_reserve_since,
-    sift_maint_step_can_write_est:
-        sift_pg_runtime::maint::runtime_loops::sift_maint_step_can_write_est,
-    sift_maint_step_can_write_since:
-        sift_pg_runtime::maint::runtime_loops::sift_maint_step_can_write_since,
+    sift_maint_step_can_reserve_since: sift_pg_runtime::maint::runtime_loops::sift_maint_step_can_reserve_since,
+    sift_maint_step_can_write_est: sift_pg_runtime::maint::runtime_loops::sift_maint_step_can_write_est,
+    sift_maint_step_can_write_since: sift_pg_runtime::maint::runtime_loops::sift_maint_step_can_write_since,
     sift_maint_step_cap_yield: sift_pg_runtime::maint::step_drain::sift_maint_step_cap_yield,
     sift_maint_step_lock_waiter: sift_pg_runtime::maint::step_drain::sift_maint_step_lock_waiter,
     sift_maint_step_spent: sift_pg_runtime::maint::runtime::sift_maint_step_spent,
     sift_maint_step_watch_rel: sift_pg_runtime::maint::step_drain::sift_maint_step_watch_rel,
     sift_maint_table: sift_pg_runtime::maint::runtime::sift_maint_table,
     sift_maint_worker_options: sift_pg_runtime::maint::pacer::sift_maint_worker_options,
-    sift_mem_allocset_create:
-        sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_create,
-    sift_mem_allocset_exact_create:
-        sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_exact_create,
+    sift_mem_allocset_create: sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_create,
+    sift_mem_allocset_exact_create: sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_exact_create,
     sift_mem_budget_bytes: sift_pg_runtime::crt::memtrack::sift_mem_budget_bytes,
     sift_mem_delete_release: sift_pg_runtime::crt::memtrack::sift_mem_delete_release,
     sift_mem_end: sift_pg_runtime::crt::memtrack::sift_mem_end,
@@ -251,11 +238,9 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_pin_cache_touch: sift_pg_runtime::root::cache::slot::sift_pin_cache_touch,
     sift_pin_cache_unpin: sift_pg_runtime::root::cache::slot::sift_pin_cache_unpin,
     sift_pin_cache_victim: sift_pg_runtime::root::cache::slot::sift_pin_cache_victim,
-    sift_preagg_stored_candidates:
-        crate::f2::agg::preagg::core::source::sift_preagg_stored_candidates,
+    sift_preagg_stored_candidates: crate::f2::agg::preagg::core::source::sift_preagg_stored_candidates,
     sift_preagg_stored_close: crate::f2::agg::preagg::core::source_ledger::sift_preagg_stored_close,
-    sift_preagg_stored_ensure_ledger:
-        crate::f2::agg::preagg::core::source_ledger::sift_preagg_stored_ensure_ledger,
+    sift_preagg_stored_ensure_ledger: crate::f2::agg::preagg::core::source_ledger::sift_preagg_stored_ensure_ledger,
     sift_preagg_stored_open: crate::f2::agg::preagg::core::source::sift_preagg_stored_open,
     sift_preagg_stored_part: crate::f2::agg::preagg::core::source_ledger::sift_preagg_stored_part,
     sift_progress_begin: sift_pg_runtime::crt::progress_ops::sift_progress_begin,
@@ -280,10 +265,8 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_r3_pg_list_append_in: crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_list_append_in,
     sift_r3_pg_list_len: crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_list_len,
     sift_r3_pg_list_nth: crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_list_nth,
-    sift_r3_rs_f2_store_bind_quals:
-        crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_bind_quals,
-    sift_r3_rs_f2_store_compile_quals:
-        crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_compile_quals,
+    sift_r3_rs_f2_store_bind_quals: crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_bind_quals,
+    sift_r3_rs_f2_store_compile_quals: crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_compile_quals,
     sift_r3_rs_pull_begin: crate::f2::agg::sink::core::sift_r3_rs_pull_begin,
     sift_r3_rs_pull_begin_units: crate::f2::agg::sink::core::sift_r3_rs_pull_begin_units,
     sift_r3_rs_pull_end: crate::f2::agg::sink::core::sift_r3_rs_pull_end,
@@ -296,35 +279,31 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_rs_map_preagg_end: crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_end,
     sift_rs_map_preagg_try_granule: crate::f2::agg::map::cover::sift_rs_mc_try_granule,
     sift_rs_par_run: |cfg, ops, ctx, arenas, out_ok, out_rethrow_worker, out_worker_err, err| unsafe {
-        sift_pg_runtime::csys::par_morsel::sift_rs_par_run(
-            sift_pg_runtime::csys::par_morsel::SiftRsParRunArgs {
-                cfg,
-                ops,
-                ctx,
-                arenas,
-                out_ok,
-                out_rethrow_worker,
-                out_worker_err,
-                err,
-            },
-        )
+        sift_pg_runtime::csys::par_morsel::sift_rs_par_run(sift_pg_runtime::csys::par_morsel::SiftRsParRunArgs {
+            cfg,
+            ops,
+            ctx,
+            arenas,
+            out_ok,
+            out_rethrow_worker,
+            out_worker_err,
+            err,
+        })
     },
     sift_rs_r3_cache_adopt_in: sift_pg_runtime::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in,
     sift_rs_r3_cache_commit: sift_pg_runtime::crt::cachebudget_evict::sift_rs_r3_cache_commit,
     sift_rs_r3_cache_room: sift_pg_runtime::crt::cachebudget_evict::sift_rs_r3_cache_room,
     sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
-        sift_pg_runtime::crt::memtrack::sift_rs_r3_mem_init(
-            sift_pg_runtime::crt::memtrack::SiftRsR3MemInitArgs {
-                t,
-                name,
-                parent_cx,
-                create_child,
-                cls,
-                nparticipants,
-                noperators,
-                err,
-            },
-        )
+        sift_pg_runtime::crt::memtrack::sift_rs_r3_mem_init(sift_pg_runtime::crt::memtrack::SiftRsR3MemInitArgs {
+            t,
+            name,
+            parent_cx,
+            create_child,
+            cls,
+            nparticipants,
+            noperators,
+            err,
+        })
     },
     sift_snap_vis_bytes: sift_pg_runtime::root::vis_snapkey::sift_snap_vis_bytes,
     sift_snap_vis_copy: sift_pg_runtime::root::vis_snapkey::sift_snap_vis_copy,

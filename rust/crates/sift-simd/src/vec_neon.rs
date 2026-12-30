@@ -1,8 +1,8 @@
 //! Safe AArch64 NEON load, store and mask helpers over fixed-size arrays.
 
 use core::arch::aarch64::{
-    uint8x16_t, uint64x2_t, vaddlvq_u16, vaddv_u8, vandq_u8, vdupq_n_u8, vdupq_n_u16, vget_high_u8,
-    vget_low_u8, vld1q_u8, vld1q_u64, vpadalq_u8, vst1q_u8, vst1q_u64, vsubq_u8,
+    uint8x16_t, uint64x2_t, vaddlvq_u16, vaddv_u8, vandq_u8, vdupq_n_u8, vdupq_n_u16, vget_high_u8, vget_low_u8,
+    vld1q_u8, vld1q_u64, vpadalq_u8, vst1q_u8, vst1q_u64, vsubq_u8,
 };
 
 #[inline]

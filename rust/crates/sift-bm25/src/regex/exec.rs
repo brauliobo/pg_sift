@@ -77,8 +77,7 @@ impl ExecState<'_> {
         if (st.cls | st.ncls) != 0 {
             for (k, &cc) in ALL_CLASSES.iter().enumerate() {
                 let bit = 1u32 << k;
-                if ((st.cls & bit) != 0 && ccis(cc, ch)) || ((st.ncls & bit) != 0 && !ccis(cc, ch))
-                {
+                if ((st.cls & bit) != 0 && ccis(cc, ch)) || ((st.ncls & bit) != 0 && !ccis(cc, ch)) {
                     return true;
                 }
             }
@@ -94,11 +93,7 @@ impl ExecState<'_> {
                 inside = self.inrng(st, flipped);
             }
         }
-        if st.neg {
-            !inside && !(self.rx.nlstop && ch == u32::from(b'\n'))
-        } else {
-            inside
-        }
+        if st.neg { !inside && !(self.rx.nlstop && ch == u32::from(b'\n')) } else { inside }
     }
 
     #[inline]
@@ -159,9 +154,7 @@ impl ExecState<'_> {
             x if x == AssertKind::Nwb as u8 => prev == next,
             x if x == AssertKind::Bos as u8 => pos == 0,
             x if x == AssertKind::Eos as u8 => pos == len,
-            x if x == AssertKind::Bol as u8 => {
-                pos == 0 || (self.rx.nlanch && self.s[pos - 1] == u32::from(b'\n'))
-            }
+            x if x == AssertKind::Bol as u8 => pos == 0 || (self.rx.nlanch && self.s[pos - 1] == u32::from(b'\n')),
             _ => pos == len || (self.rx.nlanch && self.s[pos] == u32::from(b'\n')),
         }
     }
@@ -183,11 +176,7 @@ impl ExecState<'_> {
         }
         self.look_gen = outer;
         self.nest -= 1;
-        if r == R_BUDGET {
-            R_BUDGET
-        } else {
-            isize::from(r >= 0)
-        }
+        if r == R_BUDGET { R_BUDGET } else { isize::from(r >= 0) }
     }
 
     fn run(&mut self, mut pc: usize, mut pos: usize, target: isize) -> isize {
@@ -199,11 +188,7 @@ impl ExecState<'_> {
                 return R_BUDGET;
             }
             let already = if self.rx.memo {
-                if self.nest > 0 {
-                    self.look_gen != 0 && self.visited_look(pc, pos)
-                } else {
-                    self.visited(pc, pos)
-                }
+                if self.nest > 0 { self.look_gen != 0 && self.visited_look(pc, pos) } else { self.visited(pc, pos) }
             } else {
                 false
             };
@@ -248,11 +233,7 @@ impl ExecState<'_> {
                     Op::Back => {
                         let g = inst.x as usize;
                         let b = self.rx.slots[2 * g];
-                        let n = if inst.y != 0 {
-                            0usize
-                        } else {
-                            (self.rx.slots[2 * g + 1] - b) as usize
-                        };
+                        let n = if inst.y != 0 { 0usize } else { (self.rx.slots[2 * g + 1] - b) as usize };
                         if b >= 0 && pos + n <= len {
                             let bu = b as usize;
                             let matched = if self.rx.icase {
@@ -289,11 +270,7 @@ impl ExecState<'_> {
                     }
                     Op::Chk => {
                         let slot = inst.x as usize;
-                        pc = if self.rx.slots[slot] != pos as i32 {
-                            pc + 1
-                        } else {
-                            inst.y as usize
-                        };
+                        pc = if self.rx.slots[slot] != pos as i32 { pc + 1 } else { inst.y as usize };
                         continue;
                     }
                     Op::Look => {
@@ -339,22 +316,13 @@ impl Regex {
     /// On match, fills `matches` (if non-empty) and returns `Ok(())`.
     /// Returns `Err(RegexError::NoMatch)` on no match, or `Err(RegexError::ESpace)`
     /// if the memoization or step budget is exceeded.
-    pub fn exec(
-        &mut self,
-        data: &[u32],
-        search_start: usize,
-        matches: &mut [RegMatch],
-    ) -> Result<(), RegexError> {
+    pub fn exec(&mut self, data: &[u32], search_start: usize, matches: &mut [RegMatch]) -> Result<(), RegexError> {
         let len = data.len();
         self.stk.clear();
         self.slots.fill(-1);
 
         if self.memo {
-            let bits = self
-                .prog
-                .len()
-                .checked_mul(len + 1)
-                .ok_or(RegexError::ESpace)?;
+            let bits = self.prog.len().checked_mul(len + 1).ok_or(RegexError::ESpace)?;
             if bits > MAXMEMO {
                 return Err(RegexError::ESpace);
             }
@@ -372,13 +340,7 @@ impl Regex {
         let mut st = search_start;
         let mut end = R_FAIL;
         {
-            let mut state = ExecState {
-                rx: self,
-                s: data,
-                steps: 0,
-                nest: 0,
-                look_gen: 0,
-            };
+            let mut state = ExecState { rx: self, s: data, steps: 0, nest: 0, look_gen: 0 };
             while st <= max_start && end < 0 {
                 end = state.run(0, st, -1);
                 if end == R_BUDGET {
@@ -397,14 +359,9 @@ impl Regex {
                 m.rm_so = (st - 1) as isize;
                 m.rm_eo = end;
             } else {
-                let set =
-                    i * 2 + 1 < self.nslots && self.slots[2 * i] >= 0 && self.slots[2 * i + 1] >= 0;
+                let set = i * 2 + 1 < self.nslots && self.slots[2 * i] >= 0 && self.slots[2 * i + 1] >= 0;
                 m.rm_so = if set { self.slots[2 * i] as isize } else { -1 };
-                m.rm_eo = if set {
-                    self.slots[2 * i + 1] as isize
-                } else {
-                    -1
-                };
+                m.rm_eo = if set { self.slots[2 * i + 1] as isize } else { -1 };
             }
         }
         Ok(())

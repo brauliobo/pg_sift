@@ -12,8 +12,8 @@ use crate::par::distinct::CSiftDistCache;
 use crate::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
 use crate::spill::set::{
     sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_mem_bytes,
-    sift_rs_spill_nparts_of, sift_rs_spill_part_bytes, sift_rs_spill_part_records,
-    sift_rs_spill_total_bytes, sift_rs_spill_total_records, spill_flush, spill_put, spill_rewind,
+    sift_rs_spill_nparts_of, sift_rs_spill_part_bytes, sift_rs_spill_part_records, sift_rs_spill_total_bytes,
+    sift_rs_spill_total_records, spill_flush, spill_put, spill_rewind,
 };
 use core::mem::size_of;
 use core::num::NonZeroU32;
@@ -22,8 +22,8 @@ use sift_abi::HostMemCtx;
 use sift_abi::hash::{SIFT_FIB64, fmix64};
 pub use sift_agg_exec::distinct_pack::{
     DIST_MIN_BUDGET, DIST_MIN_CAP, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP, DIST_SORT_EXTRA,
-    DistinctFullStats as CSiftDistinctFullStats, SIFT_DISTINCT_MAX_LEVEL, dist_group_bytes,
-    dist_pack, dist_unpack, plan_distinct_nparts, slot_is_valued_bits, spill_part_of,
+    DistinctFullStats as CSiftDistinctFullStats, SIFT_DISTINCT_MAX_LEVEL, dist_group_bytes, dist_pack, dist_unpack,
+    plan_distinct_nparts, slot_is_valued_bits, spill_part_of,
 };
 use sift_pg_base::host_result;
 #[derive(Copy, Clone, Debug)]
@@ -107,11 +107,7 @@ impl RsDistinct {
             + (self.arena.capacity() as u64)
             + (self.count.len() as u64) * 8
             + spill_b
-            + if self.cache.is_empty() {
-                0
-            } else {
-                (SIFT_DIST_CACHE_SLOTS * size_of::<CSiftDistCache>()) as u64
-            }
+            + if self.cache.is_empty() { 0 } else { (SIFT_DIST_CACHE_SLOTS * size_of::<CSiftDistCache>()) as u64 }
             + (self.rec_tmp.capacity() as u64)
     }
     #[inline]
@@ -194,22 +190,13 @@ impl RsDistinct {
         }
         false
     }
-    fn put_spill(
-        &mut self,
-        part: u32,
-        hash: u64,
-        slot: u32,
-        key: &[u8],
-    ) -> Result<(), sift_host::SiftError> {
+    fn put_spill(&mut self, part: u32, hash: u64, slot: u32, key: &[u8]) -> Result<(), sift_host::SiftError> {
         if self.cache_seen(hash, slot, key) {
             return Ok(());
         }
         if (key.len() as u64) + 4 + DIST_SORT_EXTRA > PG_MAX_ALLOC_SIZE as u64 {
-            return Err(sift_host::SiftError::limit(
-                "a COUNT(DISTINCT) value is over 1 GB",
-                "Count shorter values.",
-            )
-            .with_detail("A spilled value is written as one record."));
+            return Err(sift_host::SiftError::limit("a COUNT(DISTINCT) value is over 1 GB", "Count shorter values.")
+                .with_detail("A spilled value is written as one record."));
         }
         let n = 4 + key.len();
         self.rec_tmp.clear();
@@ -225,16 +212,7 @@ impl RsDistinct {
             dist_pack(&mut self.pack_tmp, &self.rec_tmp);
             &self.pack_tmp
         };
-        unsafe {
-            spill_put(
-                self.spill.cast(),
-                part,
-                0,
-                record.as_ptr(),
-                record.len() as u32,
-                &mut false,
-            )
-        }
+        unsafe { spill_put(self.spill.cast(), part, 0, record.as_ptr(), record.len() as u32, &mut false) }
     }
     fn evict(&mut self) -> Result<(), sift_host::SiftError> {
         if self.spill.is_null() {
@@ -242,12 +220,7 @@ impl RsDistinct {
             self.spill = unsafe { sift_rs_spill_create(self.cx, np) };
             if self.cache.is_empty() {
                 self.cache = vec![
-                    CSiftDistCache {
-                        hash: 0,
-                        tag: 0,
-                        len1: 0,
-                        bytes: [0; SIFT_DIST_CACHE_BYTES],
-                    };
+                    CSiftDistCache { hash: 0, tag: 0, len1: 0, bytes: [0; SIFT_DIST_CACHE_BYTES] };
                     SIFT_DIST_CACHE_SLOTS
                 ];
             }
@@ -340,19 +313,13 @@ impl RsDistinct {
         }
         loop {
             let grow = self.tab.is_empty() || (self.nent + 1) * 10 > (self.tab.len() as u64) * 7;
-            let extra = if grow {
-                ((self.tab.len() * 2).max(DIST_MIN_CAP) as u64) * 24
-            } else {
-                0
-            } + if self.arena.len() + key.len() > self.arena.capacity() {
-                (self.arena.capacity().max(key.len()).max(256)) as u64
-            } else {
-                0
-            };
-            if self.level < SIFT_DISTINCT_MAX_LEVEL
-                && self.nent > 0
-                && self.bytes_used() + extra > self.budget
-            {
+            let extra = if grow { ((self.tab.len() * 2).max(DIST_MIN_CAP) as u64) * 24 } else { 0 }
+                + if self.arena.len() + key.len() > self.arena.capacity() {
+                    (self.arena.capacity().max(key.len()).max(256)) as u64
+                } else {
+                    0
+                };
+            if self.level < SIFT_DISTINCT_MAX_LEVEL && self.nent > 0 && self.bytes_used() + extra > self.budget {
                 self.evict()?;
                 let part = self.part_of(h, key);
                 if part != self.resident {
@@ -391,18 +358,13 @@ impl RsDistinct {
         if !self.has_emit {
             let su = slot as usize;
             if su >= self.count.len() {
-                self.count
-                    .resize((self.count.len() * 2).max(su + 1).max(64), 0);
+                self.count.resize((self.count.len() * 2).max(su + 1).max(64), 0);
             }
             self.count[su] += 1;
         }
         Ok(())
     }
-    fn emit_in_memory<FG, FV>(
-        &mut self,
-        on_group: &mut FG,
-        on_value: &mut FV,
-    ) -> Result<(), sift_host::SiftError>
+    fn emit_in_memory<FG, FV>(&mut self, on_group: &mut FG, on_value: &mut FV) -> Result<(), sift_host::SiftError>
     where
         FG: FnMut(u32, &[u8], u64) -> Result<(), sift_host::SiftError>,
         FV: FnMut(u32, &[u8]) -> Result<(), sift_host::SiftError>,
@@ -434,10 +396,7 @@ impl RsDistinct {
                 while idx_tab[s] != usize::MAX {
                     let gi = idx_tab[s];
                     let item = &gmap[gi];
-                    if item.0 == gh
-                        && item.1 == e.slot
-                        && &self.arena[item.2..item.2 + item.3] == pfx
-                    {
+                    if item.0 == gh && item.1 == e.slot && &self.arena[item.2..item.2 + item.3] == pfx {
                         hit = Some(gi);
                         break;
                     }
@@ -485,8 +444,7 @@ impl RsDistinct {
             } else {
                 let su = slot0 as usize;
                 if su >= self.count.len() {
-                    self.count
-                        .resize((self.count.len() * 2).max(su + 1).max(64), 0);
+                    self.count.resize((self.count.len() * 2).max(su + 1).max(64), 0);
                 }
                 self.count[su] += cnt;
             }
@@ -523,12 +481,7 @@ impl RsDistinct {
                     Some((_, r)) => r,
                     None => break,
                 };
-                sift_pg_base::host_result!(sift_rs_bsort_put_raw(
-                    sort.0,
-                    0,
-                    rec.as_ptr(),
-                    rec.len() as u32
-                ))?;
+                sift_pg_base::host_result!(sift_rs_bsort_put_raw(sort.0, 0, rec.as_ptr(), rec.len() as u32))?;
             }
             sift_rs_spill_drop_part(self.spill.cast(), p);
             host_result!(sift_rs_bsort_finish(sort.0))?;
@@ -547,11 +500,7 @@ impl RsDistinct {
                 let k = dist_unpack(raw, &mut scratch);
                 let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
                 let body = &k[4..];
-                let glen = if self.has_emit {
-                    dist_group_bytes(body)
-                } else {
-                    0
-                };
+                let glen = if self.has_emit { dist_group_bytes(body) } else { 0 };
                 let g_bytes = &body[..glen];
                 let v_bytes = &body[glen..];
                 let gh = self.group_hash_of(g_bytes);
@@ -601,11 +550,7 @@ impl RsDistinct {
             Ok(())
         }
     }
-    pub fn finish_all<FG, FV>(
-        &mut self,
-        on_group: &mut FG,
-        on_value: &mut FV,
-    ) -> Result<(), sift_host::SiftError>
+    pub fn finish_all<FG, FV>(&mut self, on_group: &mut FG, on_value: &mut FV) -> Result<(), sift_host::SiftError>
     where
         FG: FnMut(u32, &[u8], u64) -> Result<(), sift_host::SiftError>,
         FV: FnMut(u32, &[u8]) -> Result<(), sift_host::SiftError>,
@@ -637,11 +582,8 @@ impl RsDistinct {
                 }
                 let pbytes = sift_rs_spill_part_bytes(self.spill.cast(), p);
                 let open_bufs = u64::from(nparts - p) * 8192;
-                let child_budget = if self.budget > open_bufs + DIST_MIN_BUDGET {
-                    self.budget - open_bufs
-                } else {
-                    DIST_MIN_BUDGET
-                };
+                let child_budget =
+                    if self.budget > open_bufs + DIST_MIN_BUDGET { self.budget - open_bufs } else { DIST_MIN_BUDGET };
                 let part_need = records.saturating_mul(24).saturating_add(pbytes);
                 spill_rewind(self.spill.cast(), p)?;
                 if self.level >= SIFT_DISTINCT_MAX_LEVEL - 1
@@ -651,8 +593,7 @@ impl RsDistinct {
                     self.finish_sorted_partition(p, child_budget, &mut buf, on_group, on_value)?;
                     continue;
                 }
-                let mut child =
-                    RsDistinct::new(self.cx, self.level + 1, child_budget, self.has_emit);
+                let mut child = RsDistinct::new(self.cx, self.level + 1, child_budget, self.has_emit);
                 child.key_set = self.key_set;
                 child.value_slots = self.value_slots.clone();
                 child.has_value_visit = self.has_value_visit;
@@ -672,8 +613,7 @@ impl RsDistinct {
                         continue;
                     }
                     if s >= self.count.len() {
-                        self.count
-                            .resize((self.count.len() * 2).max(s + 1).max(64), 0);
+                        self.count.resize((self.count.len() * 2).max(s + 1).max(64), 0);
                     }
                     self.count[s] += c_val;
                 }

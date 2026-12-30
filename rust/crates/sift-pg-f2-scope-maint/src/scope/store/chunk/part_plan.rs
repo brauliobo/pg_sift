@@ -2,8 +2,8 @@ pub(crate) use crate::f2::consts::L2_ROOT_SIZE;
 use crate::scope::store::CSiftScopeSection;
 pub(crate) use crate::scope::store::dj_rt::sift_f2b_hook_preserve_check;
 pub use sift_f2_scope_store::chunk_part_plan::{
-    CScopeStreamSeg, CSiftScopeSecEntry, KeyBin, PlanItem, ScopeKeyLayoutMeta, SecPlan, SlotTarget,
-    ceil_div_u64, emit_byte_split, emit_footer_split, footer_rec_size, le_i64, le_u32, le_u64,
+    CScopeStreamSeg, CSiftScopeSecEntry, KeyBin, PlanItem, ScopeKeyLayoutMeta, SecPlan, SlotTarget, ceil_div_u64,
+    emit_byte_split, emit_footer_split, footer_rec_size, le_i64, le_u32, le_u64,
 };
 use sift_host::SiftError;
 
@@ -35,11 +35,7 @@ impl CScopeKeyLayout {
     }
 }
 
-pub(crate) fn raw_read(
-    obj: *const CSiftScopeSection,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
+pub(crate) fn raw_read(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     unsafe {
         if dst.is_empty() {
             return Ok(());
@@ -58,9 +54,7 @@ pub(crate) fn read_footer_meta_inner(
     e: CSiftScopeSecEntry,
     rec_size: u32,
 ) -> Result<Option<(u32, u64, u64, bool)>, SiftError> {
-    sift_f2_scope_store::chunk_part_plan::read_footer_meta_with(e, rec_size, |off, dst| {
-        raw_read(obj, off, dst)
-    })
+    sift_f2_scope_store::chunk_part_plan::read_footer_meta_with(e, rec_size, |off, dst| raw_read(obj, off, dst))
 }
 
 pub(crate) fn emit_key_bin(
@@ -70,14 +64,9 @@ pub(crate) fn emit_key_bin(
     segs: &mut [CScopeStreamSeg],
     nsegs: u16,
 ) -> Result<u16, SiftError> {
-    sift_f2_scope_store::chunk_part_plan::emit_key_bin_with(
-        &kl.meta(),
-        sp,
-        bin,
-        segs,
-        nsegs,
-        |off, dst| raw_read(kl.obj, off, dst),
-    )
+    sift_f2_scope_store::chunk_part_plan::emit_key_bin_with(&kl.meta(), sp, bin, segs, nsegs, |off, dst| {
+        raw_read(kl.obj, off, dst)
+    })
 }
 
 pub(crate) fn plan_stream_items(

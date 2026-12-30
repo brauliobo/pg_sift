@@ -7,13 +7,11 @@ use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use sift_f2_part::lookup::cube_has_lookup_out_dim as safe_cube_has_lookup_out_dim;
 use sift_f2_part::lookup::{
-    DerivedHdrErr, DerivedListHdrCheck, RawCubeShape, RouteViewFields, SIFT_DERIVED_LEAF_BASE,
-    SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG, SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF,
-    SIFT_PGRP_MASK_OFF, build_raw_cube_dims,
+    DerivedHdrErr, DerivedListHdrCheck, RawCubeShape, RouteViewFields, SIFT_DERIVED_LEAF_BASE, SIFT_PDIM_DICT32,
+    SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG, SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF, SIFT_PGRP_MASK_OFF,
+    build_raw_cube_dims,
 };
-use sift_f2_part::lookup::{
-    raw_cube_same_payload, sort_preagg_group_cells, validate_derived_list_hdr,
-};
+use sift_f2_part::lookup::{raw_cube_same_payload, sort_preagg_group_cells, validate_derived_list_hdr};
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, dim_null_mask) == SIFT_PGRP_MASK_OFF);
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, keys) == SIFT_PGRP_KEYS_OFF);
@@ -98,11 +96,7 @@ fn map_build_typed(
     raw_cd: &mut SiftPreaggCubeDesc,
     m: &mut CRawCubeMap,
 ) -> bool {
-    let n_raw = if h.raw_key_leaf[1] >= 0 {
-        2usize
-    } else {
-        1usize
-    };
+    let n_raw = if h.raw_key_leaf[1] >= 0 { 2usize } else { 1usize };
     let Some((ndims, dim_leaf, dim_kind, rmap)) = build_raw_cube_dims(
         out_cd.ndims,
         &out_cd.dim_leaf,
@@ -127,11 +121,7 @@ fn map_build_typed(
     };
     true
 }
-pub(crate) fn cube_has_lookup_out_dim(
-    cd: &SiftPreaggCubeDesc,
-    base_ncols: c_int,
-    n_out: u16,
-) -> bool {
+pub(crate) fn cube_has_lookup_out_dim(cd: &SiftPreaggCubeDesc, base_ncols: c_int, n_out: u16) -> bool {
     safe_cube_has_lookup_out_dim(cd.ndims, &cd.dim_leaf, base_ncols, n_out)
 }
 pub(crate) unsafe fn match_raw_cube(
@@ -143,18 +133,10 @@ pub(crate) unsafe fn match_raw_cube(
 ) -> Option<usize> {
     unsafe {
         let hdr = &*h.cast::<CDerivedListHdr>();
-        let n_raw = if hdr.raw_key_leaf[1] >= 0 {
-            2usize
-        } else {
-            1usize
-        };
+        let n_raw = if hdr.raw_key_leaf[1] >= 0 { 2usize } else { 1usize };
         let mut expected = *out_cd;
-        let mut em = CRawCubeMap {
-            fk_dim: -1,
-            raw_dim: [-1, -1],
-            bypass_dim: -1,
-            out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
-        };
+        let mut em =
+            CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
         if !map_build_typed(out_cd, hdr, base_ncols, &mut expected, &mut em) {
             return None;
         }
@@ -183,30 +165,20 @@ pub(crate) unsafe fn match_raw_cube(
         }
         let best_k = best?;
         let rcd = &rpa.cube[best_k];
-        *m_out = CRawCubeMap {
-            fk_dim: -1,
-            raw_dim: [-1, -1],
-            bypass_dim: -1,
-            out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
-        };
+        *m_out = CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
         m_out.fk_dim = sift_preagg_cube_find_dim(rcd, hdr.fk_leaf as u16, SIFT_PDIM_INT64) as i8;
         for i in 0..n_raw {
-            m_out.raw_dim[i] = sift_preagg_cube_find_dim(
-                rcd,
-                SIFT_DERIVED_LEAF_BASE + (i as u16),
-                SIFT_PDIM_DICT32,
-            ) as i8;
+            m_out.raw_dim[i] =
+                sift_preagg_cube_find_dim(rcd, SIFT_DERIVED_LEAF_BASE + (i as u16), SIFT_PDIM_DICT32) as i8;
         }
         if hdr.bypass_leaf >= 0 {
-            m_out.bypass_dim =
-                sift_preagg_cube_find_dim(rcd, hdr.bypass_leaf as u16, SIFT_PDIM_NULLFLAG) as i8;
+            m_out.bypass_dim = sift_preagg_cube_find_dim(rcd, hdr.bypass_leaf as u16, SIFT_PDIM_NULLFLAG) as i8;
         }
         for d in 0..usize::from(out_cd.ndims) {
             if em.out_to_raw[d] < 0 {
                 m_out.out_to_raw[d] = em.out_to_raw[d];
             } else {
-                m_out.out_to_raw[d] =
-                    sift_preagg_cube_find_dim(rcd, out_cd.dim_leaf[d], out_cd.dim_kind[d]) as i8;
+                m_out.out_to_raw[d] = sift_preagg_cube_find_dim(rcd, out_cd.dim_leaf[d], out_cd.dim_kind[d]) as i8;
             }
         }
         Some(best_k)
@@ -216,17 +188,9 @@ pub(crate) fn sort_cells_vec(cells: &mut [u8], nc: usize, csize: usize) {
     sort_preagg_group_cells(cells, nc, csize);
 }
 /* ---- Direct Pure Exports ---- */
-pub unsafe fn sift_derived_list_matches_plan(
-    src: *const u8,
-    plan: *const SiftPreaggPlan,
-    base_ncols: c_int,
-) -> bool {
+pub unsafe fn sift_derived_list_matches_plan(src: *const u8, plan: *const SiftPreaggPlan, base_ncols: c_int) -> bool {
     unsafe {
-        let pp_ptr = {
-            src.byte_add(OFF_DLPART_PREAGG)
-                .cast::<*const CPreaggPart>()
-                .read()
-        };
+        let pp_ptr = { src.byte_add(OFF_DLPART_PREAGG).cast::<*const CPreaggPart>().read() };
         let (Some(pp), pl) = (pp_ptr.as_ref(), &*plan) else {
             return false;
         };
@@ -236,19 +200,13 @@ pub unsafe fn sift_derived_list_matches_plan(
         for k in 0..(pl.ncubes.max(0) as usize) {
             let want = &pl.cube[k];
             let stored = &pp.cube[k];
-            if stored.ndims != want.ndims
-                || stored.cell_size() != want.cell_size()
-                || !same_payload_impl(want, stored)
+            if stored.ndims != want.ndims || stored.cell_size() != want.cell_size() || !same_payload_impl(want, stored)
             {
                 return false;
             }
             for d in 0..usize::from(want.ndims) {
                 let i = i32::from(want.dim_leaf[d]) - base_ncols;
-                let expect_leaf = if i < 0 {
-                    want.dim_leaf[d]
-                } else {
-                    SIFT_DERIVED_LEAF_BASE + (i as u16)
-                };
+                let expect_leaf = if i < 0 { want.dim_leaf[d] } else { SIFT_DERIVED_LEAF_BASE + (i as u16) };
                 if stored.dim_kind[d] != want.dim_kind[d] || stored.dim_leaf[d] != expect_leaf {
                     return false;
                 }
@@ -298,8 +256,7 @@ pub(crate) unsafe fn sift_raw_cube_source_view(
             vw.sketches[k] = st.sketches[rk];
             let df = &mut *dim_from.add(k);
             for (d, slot) in df.iter_mut().enumerate().take(usize::from(want.ndims)) {
-                *slot = sift_preagg_cube_find_dim(&st.cube[rk], want.dim_leaf[d], want.dim_kind[d])
-                    as i8;
+                *slot = sift_preagg_cube_find_dim(&st.cube[rk], want.dim_leaf[d], want.dim_kind[d]) as i8;
             }
         }
         true
@@ -312,15 +269,7 @@ pub(crate) unsafe fn sift_raw_cube_map_build(
     raw_cd: *mut SiftPreaggCubeDesc,
     m: *mut CRawCubeMap,
 ) -> bool {
-    unsafe {
-        map_build_typed(
-            &*out_cd,
-            &*h.cast::<CDerivedListHdr>(),
-            base_ncols,
-            &mut *raw_cd,
-            &mut *m,
-        )
-    }
+    unsafe { map_build_typed(&*out_cd, &*h.cast::<CDerivedListHdr>(), base_ncols, &mut *raw_cd, &mut *m) }
 }
 /* ---- Lookup Route & Derived-List Header Guarded Shims ---- */
 pub(crate) fn route_view_fields_of(hdr: &CDerivedListHdr) -> RouteViewFields {

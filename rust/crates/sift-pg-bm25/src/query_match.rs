@@ -6,12 +6,9 @@ use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{SIFT_TERM_TAIL, term_encode_field_lim};
-use sift_bm25::query::{
-    QKind, fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match,
-};
+use sift_bm25::query::{QKind, fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match};
 use sift_bm25::{
-    SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES,
-    SIFT_MAX_TF, SIFT_PREFIX_SEP,
+    SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP,
 };
 use sift_host::SiftError;
 use std::collections::HashMap;
@@ -22,11 +19,7 @@ fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, S
             QKind::Term => Ok(term == ltext),
             QKind::Prefix => Ok(term.starts_with(ltext) || prefix_of_hashed_bytes(ltext, term)),
             QKind::Wildcard => Ok(wild_match(ltext, term)),
-            QKind::Regex => sift_bm25_host_regex_exec(
-                leaf.re,
-                term.as_ptr().cast::<c_char>(),
-                term.len() as i32,
-            ),
+            QKind::Regex => sift_bm25_host_regex_exec(leaf.re, term.as_ptr().cast::<c_char>(), term.len() as i32),
             QKind::Fuzzy => {
                 let hl = leaf.headlen.max(0) as usize;
                 let k = leaf.fuzzy.max(0) as usize;
@@ -41,10 +34,7 @@ fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, S
                 let tw = bytes_to_pg_wchars(&term[hl..], utf8);
                 Ok(lev_within_u32(qw, &tw, k))
             }
-            _ => Err(SiftError::invariant(format!(
-                "sift: query node kind {} has no term matcher",
-                leaf.kind
-            ))),
+            _ => Err(SiftError::invariant(format!("sift: query node kind {} has no term matcher", leaf.kind))),
         }
     }
 }
@@ -58,9 +48,7 @@ pub unsafe fn sift_rs_query_leaf_match(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let node = leaf
-                .as_ref()
-                .ok_or_else(|| SiftError::invalid("sift_query_leaf_match: null leaf"))?;
+            let node = leaf.as_ref().ok_or_else(|| SiftError::invalid("sift_query_leaf_match: null leaf"))?;
             let bytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
             let m = leaf_match_inner(node, bytes, utf8)?;
             sift_pg_base::guard::write_opt(out_match, m);
@@ -88,10 +76,8 @@ pub unsafe fn sift_rs_query_leaf_dead_prefix(
         } else {
             opt_slice(node.text.cast::<u8>(), hl)
         };
-        let (qw, bytes) = (
-            opt_slice(node.tail, node.ntail.max(0) as usize),
-            opt_slice(term.cast::<u8>(), len.max(0) as usize),
-        );
+        let (qw, bytes) =
+            (opt_slice(node.tail, node.ntail.max(0) as usize), opt_slice(term.cast::<u8>(), len.max(0) as usize));
         fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as i32
     }
 }
@@ -109,11 +95,7 @@ pub struct RsDoc {
 }
 impl core::fmt::Debug for DocTok {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("DocTok")
-            .field("len", &self.term.len())
-            .field("pos", &self.pos)
-            .field("sec", &self.sec)
-            .finish()
+        f.debug_struct("DocTok").field("len", &self.term.len()).field("pos", &self.pos).field("sec", &self.sec).finish()
     }
 }
 impl RsDoc {
@@ -134,23 +116,11 @@ impl RsDoc {
                     break;
                 }
                 cur_sec += 1;
-                sep = text[sp + 1..]
-                    .iter()
-                    .position(|&b| b == SIFT_FIELD_SEP)
-                    .map(|d| sp + 1 + d);
+                sep = text[sp + 1..].iter().position(|&b| b == SIFT_FIELD_SEP).map(|d| sp + 1 + d);
             }
-            toks.push(DocTok {
-                term: t.term,
-                pos: t.pos,
-                sec: cur_sec.min(usize::from(u8::MAX)) as u8,
-            });
+            toks.push(DocTok { term: t.term, pos: t.pos, sec: cur_sec.min(usize::from(u8::MAX)) as u8 });
         }
-        Ok(Self {
-            utf8: an.inner.utf8(),
-            toks,
-            grouped: None,
-            field_dl_cache: [0; SIFT_MAX_FIELDS],
-        })
+        Ok(Self { utf8: an.inner.utf8(), toks, grouped: None, field_dl_cache: [0; SIFT_MAX_FIELDS] })
     }
     fn ensure_grouped(&mut self) {
         if self.grouped.is_some() {
@@ -162,16 +132,8 @@ impl RsDoc {
         }
         self.grouped = Some(map);
     }
-    fn leaf_match_word(
-        &self,
-        leaf: &SiftQNode,
-        word: &[u8],
-        max_term_bytes: usize,
-    ) -> Result<bool, SiftError> {
-        if leaf.field > 0
-            && u32_to_qkind(leaf.kind) != QKind::Term
-            && 1 + word.len() > max_term_bytes
-        {
+    fn leaf_match_word(&self, leaf: &SiftQNode, word: &[u8], max_term_bytes: usize) -> Result<bool, SiftError> {
+        if leaf.field > 0 && u32_to_qkind(leaf.kind) != QKind::Term && 1 + word.len() > max_term_bytes {
             let enc = term_encode_field_lim(leaf.field, word, self.utf8, max_term_bytes);
             return leaf_match_inner(leaf, &enc[1..], self.utf8);
         }
@@ -185,13 +147,8 @@ impl RsDoc {
             let nt = n.nterms as usize;
             let tptrs = opt_slice(n.terms, nt);
             let tlens = opt_slice(n.termlens, nt);
-            let offs = if n.offs.is_null() {
-                None
-            } else {
-                Some(opt_slice(n.offs, nt))
-            };
-            let term_at =
-                |i: usize| -> &[u8] { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) };
+            let offs = if n.offs.is_null() { None } else { Some(opt_slice(n.offs, nt)) };
+            let term_at = |i: usize| -> &[u8] { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) };
             let off_at = |i: usize| -> u32 { offs.map_or(i as u32, |o| o[i].max(0) as u32) };
             self.ensure_grouped();
             let Some(ref map) = self.grouped else {
@@ -224,13 +181,10 @@ impl RsDoc {
                         continue;
                     }
                     let want = start_pos + off_at(i);
-                    let found = list_i
-                        .binary_search_by_key(&want, |&ti| self.toks[ti].pos)
-                        .ok()
-                        .is_some_and(|k| {
-                            let ti = list_i[k];
-                            n.field == 0 || self.toks[ti].sec + 1 == n.field
-                        });
+                    let found = list_i.binary_search_by_key(&want, |&ti| self.toks[ti].pos).ok().is_some_and(|k| {
+                        let ti = list_i[k];
+                        n.field == 0 || self.toks[ti].sec + 1 == n.field
+                    });
                     if !found {
                         ok = false;
                         break;
@@ -244,11 +198,7 @@ impl RsDoc {
         }
     }
     fn children(n: &SiftQNode) -> impl Iterator<Item = &SiftQNode> {
-        unsafe {
-            opt_slice(n.child, n.nchild.max(0) as usize)
-                .iter()
-                .map(|&p| &*p)
-        }
+        unsafe { opt_slice(n.child, n.nchild.max(0) as usize).iter().map(|&p| &*p) }
     }
     fn eval_node(&mut self, n: &SiftQNode, max_term_bytes: usize) -> Result<bool, SiftError> {
         let kind = u32_to_qkind(n.kind);
@@ -325,8 +275,7 @@ pub unsafe fn sift_rs_doc_open(
     lim: *const SiftBm25Limits,
     out_doc: &mut *mut RsDoc,
 ) -> Result<(), sift_host::SiftError> {
-    let an =
-        unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
+    let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
 
     let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
     let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
@@ -356,22 +305,14 @@ pub unsafe fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int {
             *counts.entry(t.term.as_slice()).or_insert(0) += 1;
         }
     }
-    let dl = counts
-        .values()
-        .map(|&c| c.min(usize::from(SIFT_MAX_TF)))
-        .sum::<usize>()
-        .min(usize::from(SIFT_MAX_DL)) as i32;
+    let dl =
+        counts.values().map(|&c| c.min(usize::from(SIFT_MAX_TF))).sum::<usize>().min(usize::from(SIFT_MAX_DL)) as i32;
     if field >= 1 && (field as usize) <= SIFT_MAX_FIELDS {
         doc.field_dl_cache[(field - 1) as usize] = dl + 1;
     }
     dl
 }
-pub unsafe fn sift_rs_doc_term_tf(
-    d: *mut RsDoc,
-    term: *const c_char,
-    len: c_int,
-    max_term_bytes: c_int,
-) -> c_int {
+pub unsafe fn sift_rs_doc_term_tf(d: *mut RsDoc, term: *const c_char, len: c_int, max_term_bytes: c_int) -> c_int {
     let Some(doc) = (unsafe { d.as_mut() }) else {
         return 0;
     };
@@ -386,11 +327,8 @@ pub unsafe fn sift_rs_doc_term_tf(
     }
     if bytes.first() == Some(&SIFT_PREFIX_SEP) {
         let pfx = &bytes[1..];
-        return doc
-            .toks
-            .iter()
-            .filter(|t| (field == 0 || t.sec + 1 == field) && t.term.starts_with(pfx))
-            .count() as i32;
+        return doc.toks.iter().filter(|t| (field == 0 || t.sec + 1 == field) && t.term.starts_with(pfx)).count()
+            as i32;
     }
     doc.ensure_grouped();
     let Some(ref map) = doc.grouped else {
@@ -400,10 +338,7 @@ pub unsafe fn sift_rs_doc_term_tf(
         return map.get(bytes).map_or(0, |v| v.len() as i32);
     }
     if let Some(indices) = map.get(bytes) {
-        return indices
-            .iter()
-            .filter(|&&ti| doc.toks[ti].sec + 1 == field)
-            .count() as i32;
+        return indices.iter().filter(|&&ti| doc.toks[ti].sec + 1 == field).count() as i32;
     }
     if bytes.len() >= SIFT_TERM_TAIL
         && &bytes[bytes.len() - SIFT_TERM_TAIL..bytes.len() - SIFT_TERM_TAIL + 3] == b"\xEF\xBF\xBF"
@@ -413,10 +348,7 @@ pub unsafe fn sift_rs_doc_term_tf(
             if 1 + word.len() > lim {
                 let enc = term_encode_field_lim(field, word, doc.utf8, lim);
                 if enc.len() == 1 + bytes.len() && &enc[1..] == bytes {
-                    return indices
-                        .iter()
-                        .filter(|&&ti| doc.toks[ti].sec + 1 == field)
-                        .count() as i32;
+                    return indices.iter().filter(|&&ti| doc.toks[ti].sec + 1 == field).count() as i32;
                 }
             }
         }
@@ -441,10 +373,7 @@ pub unsafe fn sift_rs_doc_leaf_tf(
             let utf8 = doc.utf8;
             if let Some(ref map) = doc.grouped {
                 for (word, indices) in map {
-                    let matched = if node.field > 0
-                        && u32_to_qkind(node.kind) != QKind::Term
-                        && 1 + word.len() > lim
-                    {
+                    let matched = if node.field > 0 && u32_to_qkind(node.kind) != QKind::Term && 1 + word.len() > lim {
                         let enc = term_encode_field_lim(node.field, word, utf8, lim);
                         leaf_match_inner(node, &enc[1..], utf8)?
                     } else {
@@ -456,10 +385,7 @@ pub unsafe fn sift_rs_doc_leaf_tf(
                     let n = if node.field == 0 {
                         indices.len()
                     } else {
-                        indices
-                            .iter()
-                            .filter(|&&ti| doc.toks[ti].sec + 1 == node.field)
-                            .count()
+                        indices.iter().filter(|&&ti| doc.toks[ti].sec + 1 == node.field).count()
                     };
                     if n > best {
                         best = n;
@@ -502,15 +428,7 @@ pub unsafe fn sift_rs_doc_match(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        run_doc_bool(
-            d,
-            n,
-            max_term_bytes,
-            out_match,
-            err,
-            "sift_doc_match",
-            |doc, node, lim| doc.eval_node(node, lim),
-        )
+        run_doc_bool(d, n, max_term_bytes, out_match, err, "sift_doc_match", |doc, node, lim| doc.eval_node(node, lim))
     }
 }
 pub unsafe fn sift_rs_doc_recheck(
@@ -521,15 +439,7 @@ pub unsafe fn sift_rs_doc_recheck(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        run_doc_bool(
-            d,
-            q,
-            max_term_bytes,
-            out_match,
-            err,
-            "sift_doc_recheck",
-            |doc, cq, lim| doc.recheck(cq, lim),
-        )
+        run_doc_bool(d, q, max_term_bytes, out_match, err, "sift_doc_recheck", |doc, cq, lim| doc.recheck(cq, lim))
     }
 }
 pub unsafe fn sift_rs_query_match_doc(
@@ -556,10 +466,7 @@ pub unsafe fn sift_rs_query_match_doc(
         let limits = lim.as_ref().copied().unwrap_or_default();
         let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
         let mut doc = RsDoc::open(an, src, limits)?;
-        let m = doc.eval_node(
-            root,
-            (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES),
-        )?;
+        let m = doc.eval_node(root, (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES))?;
         *out_match = m;
         Ok(())
     }

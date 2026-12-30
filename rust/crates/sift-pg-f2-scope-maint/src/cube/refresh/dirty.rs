@@ -65,22 +65,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             (sinfo, &*old)
         };
         let np = oldr.hdr.nparts;
-        let parts = palloc(
-            (np as usize).max(1) * size_of::<SiftScopePartMapEntryC>(),
-            false,
-        )
-        .cast::<SiftScopePartMapEntryC>();
+        let parts =
+            palloc((np as usize).max(1) * size_of::<SiftScopePartMapEntryC>(), false).cast::<SiftScopePartMapEntryC>();
         let is_pa = (oldr.hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0;
-        let part_ids = if is_pa {
-            palloc((np as usize).max(1) * 8, true).cast::<u64>()
-        } else {
-            ptr::null_mut()
-        };
-        let part_phys_first = if is_pa {
-            palloc((np as usize).max(1) * 4, true).cast::<u32>()
-        } else {
-            ptr::null_mut()
-        };
+        let part_ids = if is_pa { palloc((np as usize).max(1) * 8, true).cast::<u64>() } else { ptr::null_mut() };
+        let part_phys_first =
+            if is_pa { palloc((np as usize).max(1) * 4, true).cast::<u32>() } else { ptr::null_mut() };
         let mut status = sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first);
         if status.is_ok() {
             status = sift_rs_f2a_refresh_kept_init(job, &*spec);
@@ -111,11 +101,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 &mut held_off,
             );
         }
-        let plans = palloc(
-            (ndirty as usize).max(1) * size_of::<SiftCubeKeyPlanC>(),
-            true,
-        )
-        .cast::<SiftCubeKeyPlanC>();
+        let plans = palloc((ndirty as usize).max(1) * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
         let sub_g_ptr = sift_f2a_rjob_sub_granules_ptr(job);
         let mut keys = Vec::with_capacity(ndirty as usize);
         if status.is_ok() {
@@ -125,26 +111,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 let (hk, nhk): (*const u32, u32) = if !held.is_null() {
                     let (o0, o1) = (
                         sift_pg_base::guard::opt_slice(held_off, ndirty as usize + 1)[k] as usize,
-                        sift_pg_base::guard::opt_slice(held_off, ndirty as usize + 1)[k + 1]
-                            as usize,
+                        sift_pg_base::guard::opt_slice(held_off, ndirty as usize + 1)[k + 1] as usize,
                     );
                     (held.add(o0).cast_const(), (o1 - o0) as u32)
                 } else {
                     (ptr::null(), 0)
                 };
-                status = plan_dirty_key(
-                    old,
-                    spec,
-                    pm,
-                    dk,
-                    src,
-                    hit_k,
-                    hk,
-                    nhk,
-                    plans.add(k),
-                    sub_g_ptr,
-                    job,
-                );
+                status = plan_dirty_key(old, spec, pm, dk, src, hit_k, hk, nhk, plans.add(k), sub_g_ptr, job);
                 if !status.is_ok() {
                     break;
                 }
@@ -154,12 +127,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         pfree(held_off);
         let (mut sub, mut pass, mut npass) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         if status.is_ok() {
-            status = key_pairs(
-                pm,
-                &keys,
-                (sinfo.flags & SIFT_SMETA_MULTISET) != 0,
-                &mut sub,
-            );
+            status = key_pairs(pm, &keys, (sinfo.flags & SIFT_SMETA_MULTISET) != 0, &mut sub);
         }
         if status.is_ok() {
             status = pass_list(
@@ -226,11 +194,7 @@ struct TouchedHitCtx {
     nkeys: u32,
     err: Option<sift_host::SiftError>,
 }
-pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(
-    pm: *const SiftScopePairMapC,
-    m: i64,
-    arg: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(pm: *const SiftScopePairMapC, m: i64, arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<TouchedHitCtx>();
         if c.err.is_some() {
@@ -310,8 +274,7 @@ pub(super) unsafe fn keys_touched(
             let (mut _ns, mut _rep, mut _hm, mut _fm) = (0u32, false, false, 0i64);
             let (mut _hlb, mut _hlm, mut _hrh) = (false, false, false);
             crate::f2::cube::abi::sift_f2a_probe_meta(
-                pmr.probe, &mut _ns, &mut _rep, &mut _hm, &mut lazy, &mut _fm, &mut _hlb,
-                &mut _hlm, &mut _hrh,
+                pmr.probe, &mut _ns, &mut _rep, &mut _hm, &mut lazy, &mut _fm, &mut _hlb, &mut _hlm, &mut _hrh,
             );
         }
         if lazy {
@@ -327,11 +290,7 @@ pub(super) unsafe fn keys_touched(
             return Ok(());
         }
         let mut hit = vec![false; pmr.nkeys as usize];
-        let mut ctx = TouchedHitCtx {
-            hit: hit.as_mut_ptr(),
-            nkeys: pmr.nkeys,
-            err: None,
-        };
+        let mut ctx = TouchedHitCtx { hit: hit.as_mut_ptr(), nkeys: pmr.nkeys, err: None };
         sift_f2a_refresh_walk_touched(pm, src, lo, hi, ptr::from_mut(&mut ctx).cast::<c_void>())?;
         if let Some(e) = ctx.err {
             return Err(e);
@@ -359,11 +318,7 @@ unsafe fn retire_parts(
             old.hdr.nparts as usize
         };
         let parts = sift_pg_base::guard::opt_slice_mut(parts, nparts);
-        let mut ix: Vec<_> = parts
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.part_gen, i))
-            .collect();
+        let mut ix: Vec<_> = parts.iter().enumerate().map(|(i, p)| (p.part_gen, i)).collect();
         sift_host::sort::sort_unstable_by_key(&mut ix[..], |&(g, _)| g);
         for &pgen in opt_slice(swap.old_gens, swap.nold as usize) {
             let pos = ix.partition_point(|&(g, _)| g < pgen);
@@ -397,19 +352,10 @@ pub(super) unsafe fn prepare_part_swap(
             (&*old, &*swap)
         };
         let cap_p = (oldr.hdr.nparts + swr.nadded + 1) as usize;
-        let parts = palloc(cap_p * size_of::<SiftScopePartMapEntryC>(), false)
-            .cast::<SiftScopePartMapEntryC>();
+        let parts = palloc(cap_p * size_of::<SiftScopePartMapEntryC>(), false).cast::<SiftScopePartMapEntryC>();
         let is_pa = (oldr.hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0;
-        let part_ids = if is_pa {
-            palloc(cap_p * 8, true).cast::<u64>()
-        } else {
-            ptr::null_mut()
-        };
-        let part_phys_first = if is_pa {
-            palloc(cap_p * 4, true).cast::<u32>()
-        } else {
-            ptr::null_mut()
-        };
+        let part_ids = if is_pa { palloc(cap_p * 8, true).cast::<u64>() } else { ptr::null_mut() };
+        let part_phys_first = if is_pa { palloc(cap_p * 4, true).cast::<u32>() } else { ptr::null_mut() };
         let dirty_part_ids = if is_pa {
             palloc(((oldr.hdr.nparts + swr.nadded) as usize).max(1) * 8, false).cast::<u64>()
         } else {
@@ -425,14 +371,10 @@ pub(super) unsafe fn prepare_part_swap(
                 let mut old_pe = SiftScopePartMapEntryC::default();
                 sift_f2a_scope_part_at(old, p, &mut old_pe)?;
                 if old_pe.part_gen != 0 {
-                    retired_out.push(SiftScopeGranRangeC {
-                        lo: pe.base_granule_idx,
-                        hi: pe.base_granule_idx + pe.ngranules,
-                    });
+                    retired_out
+                        .push(SiftScopeGranRangeC { lo: pe.base_granule_idx, hi: pe.base_granule_idx + pe.ngranules });
                     if !part_ids.is_null() {
-                        let pid =
-                            sift_pg_base::guard::opt_slice(part_ids, oldr.hdr.nparts as usize)
-                                [p as usize];
+                        let pid = sift_pg_base::guard::opt_slice(part_ids, oldr.hdr.nparts as usize)[p as usize];
                         if pid != 0 {
                             dirty_part_ids.add(ndirty_part_ids as usize).write(pid);
                             ndirty_part_ids += 1;
@@ -448,9 +390,7 @@ pub(super) unsafe fn prepare_part_swap(
             if !part_ids.is_null() {
                 part_ids.add(nparts as usize).write(add.part_id);
                 if add.part_id != 0 {
-                    dirty_part_ids
-                        .add(ndirty_part_ids as usize)
-                        .write(add.part_id);
+                    dirty_part_ids.add(ndirty_part_ids as usize).write(add.part_id);
                     ndirty_part_ids += 1;
                 }
             }
@@ -482,10 +422,7 @@ pub(super) unsafe fn prepare_part_swap(
             pfree(part_ids);
             pfree(part_phys_first);
             pfree(dirty_part_ids);
-            let msg = format!(
-                "scope summary live granule count {live_granules} exceeds {} limit",
-                u32::MAX
-            );
+            let msg = format!("scope summary live granule count {live_granules} exceeds {} limit", u32::MAX);
             return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
                 &msg,

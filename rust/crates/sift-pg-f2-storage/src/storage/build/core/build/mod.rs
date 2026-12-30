@@ -7,38 +7,34 @@ pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::commit::{
-    sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop,
-    sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide, sift_r3_f2_build_fuse_end,
-    sift_r3_f2_build_refresh_budget, sift_r3_f2_build_stage_begin, sift_r3_f2_build_stage_end,
-    sift_r3_f2_build_stage_merge, sift_r3_f2_build_stage_p1_summary,
-    sift_r3_f2_build_stage_set_shared_codecs,
+    sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop, sift_r3_f2_build_fuse_begin,
+    sift_r3_f2_build_fuse_decide, sift_r3_f2_build_fuse_end, sift_r3_f2_build_refresh_budget,
+    sift_r3_f2_build_stage_begin, sift_r3_f2_build_stage_end, sift_r3_f2_build_stage_merge,
+    sift_r3_f2_build_stage_p1_summary, sift_r3_f2_build_stage_set_shared_codecs,
 };
 use crate::f2::storage::build::core::stage::{
-    sift_r3_f2_stage_flush_work, sift_r3_f2_stage_scan_done, sift_r3_f2_stage_work_full,
-    stage_direct_spill_impl, stage_pool_cap_impl,
+    sift_r3_f2_stage_flush_work, sift_r3_f2_stage_scan_done, sift_r3_f2_stage_work_full, stage_direct_spill_impl,
+    stage_pool_cap_impl,
 };
 use crate::f2::storage::build::core::stage_abi::{
-    BLCKSZ, SIFT_EPOCH_NONE, sift_r3_st_epoch_cut_splits, sift_r3_st_epoch_part_flag,
-    sift_r3_st_mem_maint_kb, sift_r3_st_rel_cut, sift_r3_st_rowbuf_add_try,
-    sift_r3_st_rowbuf_at_cap, sift_r3_st_temp_file_limit, spec_int_keys,
+    BLCKSZ, SIFT_EPOCH_NONE, sift_r3_st_epoch_cut_splits, sift_r3_st_epoch_part_flag, sift_r3_st_mem_maint_kb,
+    sift_r3_st_rel_cut, sift_r3_st_rowbuf_add_try, sift_r3_st_rowbuf_at_cap, sift_r3_st_temp_file_limit, spec_int_keys,
 };
 use crate::f2::storage::build::core::stream_write::build_rowbuf_reset_impl;
 use crate::f2::storage::build::core::{
-    CBuildPtr, CBuildRange, CManifestEdit, SIFT_MAX_PART_LEVEL, SIFT_PACKED_SLOT_MAX_BYTES,
-    SIFT_TIER_COLD_L2, bs_allocset_create, bs_rowbuf_new, f2rel_spec, sift_r3_bs_granule_rows,
-    sift_r3_bs_rowbuf_free, sift_r3_bs_shred_reset_keys_try,
+    CBuildPtr, CBuildRange, CManifestEdit, SIFT_MAX_PART_LEVEL, SIFT_PACKED_SLOT_MAX_BYTES, SIFT_TIER_COLD_L2,
+    bs_allocset_create, bs_rowbuf_new, f2rel_spec, sift_r3_bs_granule_rows, sift_r3_bs_rowbuf_free,
+    sift_r3_bs_shred_reset_keys_try,
 };
 use crate::f2::storage::build::stage_slice::exports::sift_r3_stage_measure_slice;
 use crate::f2::storage::codec::p1::{
     CF2Rel, sift_r3_p1_build_shared_codecs, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
 };
-use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, corrupt_err, host_realloc, scope_alloc, scope_free,
-};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, host_realloc, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
 use crate::f2::storage::l0::rowbuf::{
-    CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
-    sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset,
+    CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, sift_r3_rb_ctx_delete,
+    sift_r3_rb_ctx_reset,
 };
 pub use crate::storage::build::core::build::exports::*;
 use core::ffi::{c_int, c_void};
@@ -50,12 +46,12 @@ pub const SIFT_PARTLIST_CAP: usize = 25;
 pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
 pub use crate::abi::consts::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN};
 pub use crate::f2::consts::{
-    SIFT_AM_COL, SIFT_BUILD_MAX_PARTS, SIFT_BUILD_PART_FLOOR_BYTES, SIFT_BUILD_TARGET_PART_BYTES,
-    SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_WRITE,
+    SIFT_AM_COL, SIFT_BUILD_MAX_PARTS, SIFT_BUILD_PART_FLOOR_BYTES, SIFT_BUILD_TARGET_PART_BYTES, SIFT_F2_PHASE_SCAN,
+    SIFT_F2_PHASE_WRITE,
 };
 pub use crate::f2::storage::abi::consts::{
-    SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS, SIFT_COMPAT_TRACK_DELETES,
-    SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING, SIFT_META_FLAG_UNKEYED,
+    SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS, SIFT_COMPAT_TRACK_DELETES, SIFT_F2_PHASE_SAMPLE,
+    SIFT_META_FLAG_AUTO_PENDING, SIFT_META_FLAG_UNKEYED,
 };
 /// C-ABI mirror of `SiftF2BuildGens` (24 bytes).
 #[repr(C)]
@@ -254,10 +250,7 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
     }
 }
 #[inline]
-pub unsafe fn sift_r3_bld_rowbuf_sort_try(
-    rb: *mut CRowBuf,
-    spec: *const CPartSpec,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_bld_rowbuf_sort_try(rb: *mut CRowBuf, spec: *const CPartSpec) -> Result<(), SiftError> {
     unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.cast(), spec.cast()) };
     Ok(())
 }
@@ -275,14 +268,13 @@ pub unsafe fn sift_r3_bld_row_key_prefix(spec: &CPartSpec, cells: *const CCell, 
 }
 pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;
 pub use crate::f2::storage::build::core::pg::build::{
-    sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try,
-    sift_r3_bld_ambuild_prelude_try, sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try,
-    sift_r3_bld_derived_view_end, sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try,
-    sift_r3_bld_f2_progress_heap, sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row,
-    sift_r3_bld_f2_progress_rows_flush, sift_r3_bld_f2_rel_try, sift_r3_bld_f2_row_try,
-    sift_r3_bld_forget_file_try, sift_r3_bld_gate_scan_try, sift_r3_bld_gate_write_try,
-    sift_r3_bld_info_flags, sift_r3_bld_manifest_commit_try, sift_r3_bld_manifest_new_gen_try,
-    sift_r3_bld_manifest_split_empty_try, sift_r3_bld_part_write_rows_try,
+    sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try, sift_r3_bld_ambuild_prelude_try,
+    sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try, sift_r3_bld_derived_view_end,
+    sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try, sift_r3_bld_f2_progress_heap,
+    sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row, sift_r3_bld_f2_progress_rows_flush,
+    sift_r3_bld_f2_rel_try, sift_r3_bld_f2_row_try, sift_r3_bld_forget_file_try, sift_r3_bld_gate_scan_try,
+    sift_r3_bld_gate_write_try, sift_r3_bld_info_flags, sift_r3_bld_manifest_commit_try,
+    sift_r3_bld_manifest_new_gen_try, sift_r3_bld_manifest_split_empty_try, sift_r3_bld_part_write_rows_try,
     sift_r3_bld_read_ended_try, sift_r3_bld_sample_plan_try, sift_r3_bld_sample_visit_try,
     sift_r3_bld_set_col_building, sift_r3_bld_stage_check_unique_try, sift_r3_bld_stats_monotonic,
     sift_r3_bld_stats_on_error, sift_r3_bld_stats_set, sift_r3_bld_table_index_scan_try,
@@ -300,8 +292,7 @@ fn run_full(b: CBuildPtr) -> bool {
             || rb.mem_bytes >= *b.budget()
             || (rb.n > 0
                 && rb.n % grows == 0
-                && (rb.mem_bytes as f64) * ((rb.n + grows) as f64) / (rb.n as f64)
-                    > (*b.budget() as f64))
+                && (rb.mem_bytes as f64) * ((rb.n + grows) as f64) / (rb.n as f64) > (*b.budget() as f64))
     }
 }
 fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {

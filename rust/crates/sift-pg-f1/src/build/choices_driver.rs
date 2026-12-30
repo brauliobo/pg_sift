@@ -1,11 +1,10 @@
 use crate::abi::bm::{
-    SIFT_COL_FORMAT_EXACTSLOT, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY,
-    SIFT_COL_FORMAT_TWOHOP,
+    SIFT_COL_FORMAT_EXACTSLOT, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_TWOHOP,
 };
 use crate::build::choices::sift_rs_bld_minor_lib;
 use crate::build::choices_orch::{
-    SiftMsgRowC, sift_rs_ch_derive_key_overflow, sift_rs_ch_derive_order_arrays,
-    sift_rs_ch_derive_order_layout, sift_rs_ch_find_msg_row, sift_rs_ch_help_run,
+    SiftMsgRowC, sift_rs_ch_derive_key_overflow, sift_rs_ch_derive_order_arrays, sift_rs_ch_derive_order_layout,
+    sift_rs_ch_find_msg_row, sift_rs_ch_help_run,
 };
 use crate::build::pg::choices_par;
 use crate::build::pg::choices_par::{
@@ -16,8 +15,8 @@ use crate::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
 use crate::host::sift_agg_refusal_row;
 use crate::root::am::SIFT_COL_FORMAT_MINOR;
 use crate::root::choices_cube_exports::{
-    sift_rs_ch_after_auto_off, sift_rs_ch_filter_point_tid, sift_rs_ch_format_notice,
-    sift_rs_ch_kind_bit, sift_rs_ch_split_paths,
+    sift_rs_ch_after_auto_off, sift_rs_ch_filter_point_tid, sift_rs_ch_format_notice, sift_rs_ch_kind_bit,
+    sift_rs_ch_split_paths,
 };
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
@@ -28,11 +27,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 fn cstr_opt(p: *const c_char) -> &'static str {
-    if p.is_null() {
-        ""
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("")
-    }
+    if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
 }
 fn to_cstring(s: &str) -> CString {
     CString::new(s).unwrap_or_default()
@@ -59,10 +54,7 @@ impl DeriveState {
     fn msg_row(&self, id: &CStr) -> Result<*const SiftMsgRowC, SiftError> {
         let r = unsafe { sift_rs_ch_find_msg_row(self.rows_ptr, self.nrows, id.as_ptr()) };
         if r.is_null() {
-            return Err(SiftError::invariant(format!(
-                "docs/messages.tsv has no row \"{}\"",
-                id.to_string_lossy()
-            )));
+            return Err(SiftError::invariant(format!("docs/messages.tsv has no row \"{}\"", id.to_string_lossy())));
         }
         Ok(r)
     }
@@ -149,18 +141,8 @@ fn derive_all(
             } else {
                 ""
             };
-            let is_scope = !scs.is_empty()
-                && aas.starts_with(scs)
-                && aas.as_bytes().get(scs.len()) == Some(&b',');
-            d.add(
-                if is_scope {
-                    c"key-order-scope"
-                } else {
-                    c"key-order-auto"
-                },
-                to_cstring(aas),
-                None,
-            )?;
+            let is_scope = !scs.is_empty() && aas.starts_with(scs) && aas.as_bytes().get(scs.len()) == Some(&b',');
+            d.add(if is_scope { c"key-order-scope" } else { c"key-order-auto" }, to_cstring(aas), None)?;
         } else {
             let kos = cstr_opt(ko);
             if !kos.is_empty() && kos != "off" {
@@ -170,15 +152,7 @@ fn derive_all(
         d.add_nonempty(c"array-lengths", choices_par::array_lengths_names(index)?)?;
         if let Some(paths) = choices_par::auto_paths_opt(index)? {
             let (mut js_need, mut ar_need) = (0usize, 0usize);
-            sift_rs_ch_split_paths(
-                paths,
-                ptr::null_mut(),
-                0,
-                &mut js_need,
-                ptr::null_mut(),
-                0,
-                &mut ar_need,
-            );
+            sift_rs_ch_split_paths(paths, ptr::null_mut(), 0, &mut js_need, ptr::null_mut(), 0, &mut ar_need);
             let mut js = vec![0u8; js_need.max(1)];
             let mut ar = vec![0u8; ar_need.max(1)];
             sift_rs_ch_split_paths(
@@ -214,10 +188,7 @@ fn derive_all(
                     let ls = d.stats()?;
                     for c in 0..(d.defs_ncols.max(0) as usize) {
                         if (*ls.add(c)).point_tid_units > 0.0 {
-                            d.need_minor(
-                                i32::from(SIFT_COL_FORMAT_EXACTSLOT),
-                                c"point-tid-explicit",
-                            )?;
+                            d.need_minor(i32::from(SIFT_COL_FORMAT_EXACTSLOT), c"point-tid-explicit")?;
                             d.add(c"point-tid-explicit", to_cstring(shown), None)?;
                             break;
                         }
@@ -248,17 +219,9 @@ fn derive_all(
                 &mut cost,
                 &mut minor,
             ) {
-                let id = if al {
-                    c"order-array-auto"
-                } else {
-                    c"order-array-listed"
-                };
+                let id = if al { c"order-array-auto" } else { c"order-array-listed" };
                 d.need_minor(minor, id)?;
-                d.add(
-                    id,
-                    to_cstring(cstr_opt(val)),
-                    (!cost.is_null()).then(|| to_cstring(cstr_opt(cost))),
-                )?;
+                d.add(id, to_cstring(cstr_opt(val)), (!cost.is_null()).then(|| to_cstring(cstr_opt(cost))))?;
             }
             if !oa_opt.is_empty() {
                 let (mut lval, mut lcost) = (ptr::null_mut(), ptr::null_mut());
@@ -303,11 +266,7 @@ fn derive_all(
                 d.add(c"track-changes-concurrent", to_cstring(rk_s), None)?;
             }
         } else if !rk_why.is_null() {
-            d.add(
-                c"sift-col-index-does-not-track-changes",
-                to_cstring(cstr_opt(rk_why)),
-                None,
-            )?;
+            d.add(c"sift-col-index-does-not-track-changes", to_cstring(cstr_opt(rk_why)), None)?;
         }
         if !heap.is_null() {
             let note = crate::root::cluster::col_key_cut_note_impl(index)?;
@@ -326,10 +285,7 @@ fn derive_all(
             }
         }
         if !heap.is_null() {
-            d.add_nonempty(
-                c"foreign-key-not-indexed",
-                choices_par::unindexed_fk_names(heap, index)?,
-            )?;
+            d.add_nonempty(c"foreign-key-not-indexed", choices_par::unindexed_fk_names(heap, index)?)?;
             let names = choices_par::indexed_att_names(heap, index)?;
             let mut cols = String::new();
             for nm_p in names {
@@ -347,9 +303,7 @@ fn derive_all(
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
             choices_par::run_col_caps(
                 index,
-                (caps_add_cb as *const ())
-                    .cast::<core::ffi::c_void>()
-                    .cast_mut(),
+                (caps_add_cb as *const ()).cast::<core::ffi::c_void>().cast_mut(),
                 ptr::from_mut(&mut d).cast(),
             )?;
         }
@@ -419,11 +373,7 @@ pub(crate) fn choices_say_impl(
                 detail.len(),
                 &mut dneed,
             );
-            let lib = if minor > 0 {
-                sift_rs_bld_minor_lib(minor)
-            } else {
-                ptr::null()
-            };
+            let lib = if minor > 0 { sift_rs_bld_minor_lib(minor) } else { ptr::null() };
             choices_par::say_final_layout(
                 index,
                 name,
@@ -460,10 +410,8 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
         Ok(())
     })();
     let cl_res = unsafe {
-        let r1 =
-            crate::root::pg_callbacks::table_close(heap, crate::abi::consts::ACCESS_SHARE_LOCK);
-        let r2 =
-            crate::root::pg_callbacks::index_close(index, crate::abi::consts::ACCESS_SHARE_LOCK);
+        let r1 = crate::root::pg_callbacks::table_close(heap, crate::abi::consts::ACCESS_SHARE_LOCK);
+        let r2 = crate::root::pg_callbacks::index_close(index, crate::abi::consts::ACCESS_SHARE_LOCK);
         r1.and(r2)
     };
     res?;
@@ -471,15 +419,5 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
 }
 pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
     let (rsi, rows_ptr, nrows, all, slug) = unsafe { choices_par::explain_options_srf(fcinfo)? };
-    unsafe {
-        sift_rs_ch_help_run(
-            rsi.cast(),
-            rows_ptr,
-            nrows,
-            all,
-            slug,
-            sift_agg_refusal_row,
-            sift_cpg_ch_help_row,
-        )
-    }
+    unsafe { sift_rs_ch_help_run(rsi.cast(), rows_ptr, nrows, all, slug, sift_agg_refusal_row, sift_cpg_ch_help_row) }
 }

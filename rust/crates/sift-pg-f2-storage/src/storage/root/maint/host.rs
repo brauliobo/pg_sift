@@ -68,9 +68,8 @@ pub(super) unsafe fn pack_commit_batch_rs(
         }
         crate::f2::manifest::mf::rt_owners::require_owners_inner(rel)?;
         let mut guard_ptr = ptr::null_mut();
-        let sl = sift_pg_base::guard::host_out(false, |output, eb| {
-            f2e_pack_begin(rel, fp, &mut guard_ptr, output, eb)
-        })?;
+        let sl =
+            sift_pg_base::guard::host_out(false, |output, eb| f2e_pack_begin(rel, fp, &mut guard_ptr, output, eb))?;
         let mut lg = PackLocksGuard {
             rel,
             groups: groups.iter().map(|g| g.part_id).collect(),
@@ -84,9 +83,8 @@ pub(super) unsafe fn pack_commit_batch_rs(
             return Ok(0);
         }
         for g in 0..ngu {
-            let acquired_out = sift_pg_base::guard::host_out(false, |output, eb| {
-                f2e_pack_lock(rel, lg.groups[g], false, output, eb)
-            })?;
+            let acquired_out =
+                sift_pg_base::guard::host_out(false, |output, eb| f2e_pack_lock(rel, lg.groups[g], false, output, eb))?;
             lg.cl[g] = acquired_out;
         }
         for g in 0..ngu {
@@ -101,10 +99,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
         let mut upd = [SiftPartDesc::default(); SIFT_PACKED_MAX_SLOTS];
         let mut exp = [SiftPartDesc::default(); SIFT_PACKED_MAX_SLOTS];
         let mut tgts: [Option<usize>; SIFT_PACKED_MAX_SLOTS] = [None; SIFT_PACKED_MAX_SLOTS];
-        let mut rext = [CSiftExtent {
-            start: 0,
-            nblocks: 0,
-        }; SIFT_PACKED_MAX_SLOTS];
+        let mut rext = [CSiftExtent { start: 0, nblocks: 0 }; SIFT_PACKED_MAX_SLOTS];
         let mut eds_meta: Vec<(u64, usize, usize, usize, usize, usize)> = Vec::new();
         let mut nupd = 0usize;
         let mut nrel = 0usize;
@@ -120,8 +115,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
             }
             ents[g] = ent;
             let mut np: c_int = 0;
-            let parts =
-                read_parts_bounded_inner(rel, &ents[g], &mut np, ptr::null_mut(), ptr::null_mut())?;
+            let parts = read_parts_bounded_inner(rel, &ents[g], &mut np, ptr::null_mut(), ptr::null_mut())?;
             let mut si = [0i32; SIFT_PACKED_MAX_SLOTS];
             let mut li = [0i32; SIFT_PACKED_MAX_SLOTS];
             let mut rb = [INVALID_BLOCK_NUMBER; SIFT_PACKED_MAX_SLOTS];
@@ -142,10 +136,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 upd[nupd + m] = pd;
                 tgts[si[m] as usize] = Some(nupd + m);
                 if rb[m] != INVALID_BLOCK_NUMBER {
-                    rext[nrel] = CSiftExtent {
-                        start: rb[m],
-                        nblocks: 1,
-                    };
+                    rext[nrel] = CSiftExtent { start: rb[m], nblocks: 1 };
                     nrel += 1;
                 }
             }
@@ -211,11 +202,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
         Ok(nupd as i32)
     }
 }
-pub(super) unsafe fn insp_pages_exact_rs(
-    rel: *mut HostRel,
-    nblocks: u32,
-    bytes: &mut [u64],
-) -> Result<u64, SiftError> {
+pub(super) unsafe fn insp_pages_exact_rs(rel: *mut HostRel, nblocks: u32, bytes: &mut [u64]) -> Result<u64, SiftError> {
     unsafe {
         let mut dp = 0u64;
         for b in 0..nblocks {
@@ -250,19 +237,11 @@ pub(super) unsafe fn load_col_stats(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
 ) -> Result<Option<crate::f2::storage::meta::stats::SiftColStatsC>, SiftError> {
-    let mut cs = crate::f2::storage::meta::stats::SiftColStatsC {
-        hdr: ptr::null(),
-        recs: ptr::null(),
-        nulls: ptr::null(),
-    };
+    let mut cs =
+        crate::f2::storage::meta::stats::SiftColStatsC { hdr: ptr::null(), recs: ptr::null(), nulls: ptr::null() };
     let mut has = false;
     unsafe {
-        crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(
-            rel,
-            part,
-            (&raw mut cs).cast(),
-            &mut has,
-        )
+        crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(rel, part, (&raw mut cs).cast(), &mut has)
     }?;
     Ok(has.then_some(cs))
 }
@@ -326,11 +305,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
             let nchunks = usize::from((*v.hdr).nchunks);
             for i in 0..nchunks {
                 let mut ch = CChunk::default();
-                crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(
-                    (&raw const v),
-                    i as i32,
-                    (&raw mut ch),
-                )?;
+                crate::f2::storage::granule::dec::exports::sift_r3_chunk_open((&raw const v), i as i32, (&raw mut ch))?;
                 let chunk = &*ch.ref_;
                 let clen = u64::from(chunk.len);
                 chs += clen;

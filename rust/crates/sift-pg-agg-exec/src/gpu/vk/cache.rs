@@ -1,24 +1,20 @@
 use crate::gpu::vk::abi::{
-    Buf, Ent, K_DEVICE, MIN_SLABS, SIFT_VK_CACHE_MIN, SIFT_VK_DC_ALL_NULL, SLAB_BYTES, SLAB_WORDS,
-    SiftVk, SiftVkJob, SiftVkKey, Slab, TAB_BYTES_MAX, TAB_MAX, UP_CAP,
-    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-    VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_ENT_NONE, VkBufferCopy,
+    Buf, Ent, K_DEVICE, MIN_SLABS, SIFT_VK_CACHE_MIN, SIFT_VK_DC_ALL_NULL, SLAB_BYTES, SLAB_WORDS, SiftVk, SiftVkJob,
+    SiftVkKey, Slab, TAB_BYTES_MAX, TAB_MAX, UP_CAP, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+    VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_ENT_NONE, VkBufferCopy,
 };
 use crate::gpu::vk::mem::{
-    account, account_job_host, buf_free, buf_new, cstr_to_str, heap_budget_free, host_alloc_fits,
-    write_cstr,
+    account, account_job_host, buf_free, buf_new, cstr_to_str, heap_budget_free, host_alloc_fits, write_cstr,
 };
 use crate::gpu::vk::pipe::{bind_buffers, slots_alloc, slots_release};
 use crate::gpu::vk::run::{copy_buffer, settle_all};
 use sift_gpu::slab_cache::{
-    ENT_PER_SLAB, cache_delete_slot as pure_cache_delete_slot, cache_find_idx_raw,
-    cache_slabs_for_budget, compute_ent_sizes, ent_grow_table, release_held_slabs,
-    slab_evict as pure_slab_evict, slab_for as pure_slab_for, slab_link as pure_slab_link,
-    slab_lru as pure_slab_lru, vk_key_hash,
+    ENT_PER_SLAB, cache_delete_slot as pure_cache_delete_slot, cache_find_idx_raw, cache_slabs_for_budget,
+    compute_ent_sizes, ent_grow_table, release_held_slabs, slab_evict as pure_slab_evict, slab_for as pure_slab_for,
+    slab_link as pure_slab_link, slab_lru as pure_slab_lru, vk_key_hash,
 };
-const ARENA_USAGE: u32 = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
-    | VK_BUFFER_USAGE_TRANSFER_DST_BIT
-    | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+const ARENA_USAGE: u32 =
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 fn cache_slabs(vk: &SiftVk, bytes: u64) -> u32 {
     cache_slabs_for_budget(vk.props.max_storage_buffer_range(), vk.envelope, bytes)
 }
@@ -41,29 +37,17 @@ pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
     let mut n = cache_slabs(vk, bytes.min(budget));
     let mut arena = Buf::default();
     while n >= MIN_SLABS {
-        if buf_new(
-            vk,
-            &mut arena,
-            u64::from(n) * SLAB_BYTES,
-            ARENA_USAGE,
-            K_DEVICE,
-        ) {
+        if buf_new(vk, &mut arena, u64::from(n) * SLAB_BYTES, ARENA_USAGE, K_DEVICE) {
             break;
         }
         n /= 2;
     }
     if n < MIN_SLABS {
         let name = cstr_to_str(unsafe {
-            crate::guard::opt_slice(
-                vk.props.device_name().as_ptr().cast::<core::ffi::c_char>(),
-                100,
-            )
+            crate::guard::opt_slice(vk.props.device_name().as_ptr().cast::<core::ffi::c_char>(), 100)
         })
         .to_owned();
-        write_cstr(
-            &mut vk.err,
-            &format!("\"{name}\" has no room for a cache of {} MiB", bytes >> 20),
-        );
+        write_cstr(&mut vk.err, &format!("\"{name}\" has no room for a cache of {} MiB", bytes >> 20));
         return false;
     }
     vk.arena = arena;
@@ -73,8 +57,7 @@ pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
     vk.nent_max = nent_max;
     vk.used = 0;
     vk.ent = vec![Ent::default(); nent as usize];
-    let host_bytes = (n as usize * core::mem::size_of::<Slab>()
-        + nent as usize * core::mem::size_of::<Ent>()) as i64;
+    let host_bytes = (n as usize * core::mem::size_of::<Slab>() + nent as usize * core::mem::size_of::<Ent>()) as i64;
     account(vk, host_bytes);
     vk.cur = -1;
     vk.clock = 1;
@@ -96,13 +79,7 @@ pub fn cache_remove_key(vk: &mut SiftVk, k: &SiftVkKey) {
     }
 }
 fn slab_evict(vk: &mut SiftVk, si: usize) {
-    pure_slab_evict(
-        &mut vk.slab,
-        &mut vk.ent,
-        &mut vk.used,
-        &mut vk.evict_gen,
-        si,
-    );
+    pure_slab_evict(&mut vk.slab, &mut vk.ent, &mut vk.used, &mut vk.evict_gen, si);
 }
 fn ent_grow(vk: &mut SiftVk) -> bool {
     let delta = ent_grow_table(&mut vk.slab, &mut vk.ent, vk.nslab as usize);
@@ -115,13 +92,7 @@ pub fn cache_insert(vk: &mut SiftVk, k: &SiftVkKey, words: u32, woff: &mut u32) 
             continue;
         }
         let lru = pure_slab_lru(&vk.slab, vk.nslab as usize, vk.done_batch)?;
-        pure_slab_evict(
-            &mut vk.slab,
-            &mut vk.ent,
-            &mut vk.used,
-            &mut vk.evict_gen,
-            lru,
-        );
+        pure_slab_evict(&mut vk.slab, &mut vk.ent, &mut vk.used, &mut vk.evict_gen, lru);
     }
     let si = pure_slab_for(
         &mut vk.slab,
@@ -184,11 +155,7 @@ pub unsafe fn job_resident(vk: &mut SiftVk, job: &SiftVkJob) -> bool {
 pub fn job_release(vk: &mut SiftVk) {
     release_held_slabs(&mut vk.slab, vk.nslab as usize);
 }
-pub unsafe extern "C" fn sift_vk_resident_share(
-    vk: *mut SiftVk,
-    keys: *const SiftVkKey,
-    n: u32,
-) -> f64 {
+pub unsafe extern "C" fn sift_vk_resident_share(vk: *mut SiftVk, keys: *const SiftVkKey, n: u32) -> f64 {
     if n == 0 {
         return 0.0;
     }
@@ -196,17 +163,11 @@ pub unsafe extern "C" fn sift_vk_resident_share(
     let mut hit = 0u32;
     for base in (0..n).step_by(res.len()) {
         let take = (n - base).min(res.len() as u32);
-        hit +=
-            unsafe { sift_vk_resident_batch(vk, keys.add(base as usize), take, res.as_mut_ptr()) };
+        hit += unsafe { sift_vk_resident_batch(vk, keys.add(base as usize), take, res.as_mut_ptr()) };
     }
     f64::from(hit) / f64::from(n)
 }
-pub unsafe fn sift_vk_resident_batch(
-    vk: *mut SiftVk,
-    keys: *const SiftVkKey,
-    n: u32,
-    resident: *mut u8,
-) -> u32 {
+pub unsafe fn sift_vk_resident_batch(vk: *mut SiftVk, keys: *const SiftVkKey, n: u32, resident: *mut u8) -> u32 {
     unsafe {
         let v = &*vk;
         if v.released {
@@ -216,10 +177,7 @@ pub unsafe fn sift_vk_resident_batch(
             return 0;
         }
         let mut hit = 0u32;
-        for (i, k) in sift_pg_base::guard::opt_slice(keys, n as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, k) in sift_pg_base::guard::opt_slice(keys, n as usize).iter().enumerate() {
             let present = u8::from(cache_find_idx(v, k).is_some());
             *resident.add(i) = present;
             hit += u32::from(present);
@@ -241,24 +199,14 @@ fn resize_cache(vk: &mut SiftVk, n: u32) -> bool {
         account(vk, (add * core::mem::size_of::<Slab>()) as i64);
     }
     let mut arena = Buf::default();
-    if !buf_new(
-        vk,
-        &mut arena,
-        u64::from(n) * SLAB_BYTES,
-        ARENA_USAGE,
-        K_DEVICE,
-    ) {
+    if !buf_new(vk, &mut arena, u64::from(n) * SLAB_BYTES, ARENA_USAGE, K_DEVICE) {
         return false;
     }
     let mut copies = Vec::with_capacity(keep as usize);
     for i in 0..keep as usize {
         if vk.slab[i].used > 0 {
             let off = (i as u64) * SLAB_BYTES;
-            copies.push(VkBufferCopy {
-                src_offset: off,
-                dst_offset: off,
-                size: u64::from(vk.slab[i].used) * 4,
-            });
+            copies.push(VkBufferCopy { src_offset: off, dst_offset: off, size: u64::from(vk.slab[i].used) * 4 });
         }
     }
     let old_arena = vk.arena;
@@ -300,11 +248,8 @@ pub unsafe extern "C" fn sift_vk_set_cache(vk: *mut SiftVk, bytes: u64) -> bool 
 pub unsafe extern "C" fn sift_vk_fit_cache(vk: *mut SiftVk, tables: u64) -> bool {
     let v = unsafe { &mut *vk };
     let ceiling = v.caps.cache_bytes;
-    let room = if tables < v.caps.table_bytes {
-        v.caps.table_bytes - tables + SIFT_VK_CACHE_MIN
-    } else {
-        SIFT_VK_CACHE_MIN
-    };
+    let room =
+        if tables < v.caps.table_bytes { v.caps.table_bytes - tables + SIFT_VK_CACHE_MIN } else { SIFT_VK_CACHE_MIN };
     let n = (ceiling.min(room) / SLAB_BYTES) as u32;
     v.envelope == 0 || v.released || resize_cache(v, n)
 }
@@ -401,11 +346,7 @@ pub fn free_tabs(vk: &mut SiftVk) {
 fn tab_older(vk: &SiftVk, a: usize, b: usize) -> bool {
     let sa = !tab_valid(vk, a);
     let sb = !tab_valid(vk, b);
-    if sa != sb {
-        sa
-    } else {
-        vk.tab[a].used < vk.tab[b].used
-    }
+    if sa != sb { sa } else { vk.tab[a].used < vk.tab[b].used }
 }
 fn tab_slot(vk: &mut SiftVk, bytes: u64) -> usize {
     loop {
@@ -434,24 +375,11 @@ fn tab_slot(vk: &mut SiftVk, bytes: u64) -> usize {
         }
     }
 }
-fn tab_upload(
-    vk: &mut SiftVk,
-    dst_buf: crate::gpu::vk::abi::VkHandle,
-    host: &[u32],
-    bytes: u64,
-) -> bool {
+fn tab_upload(vk: &mut SiftVk, dst_buf: crate::gpu::vk::abi::VkHandle, host: &[u32], bytes: u64) -> bool {
     unsafe {
-        sift_pg_base::guard::copy_opt(
-            host.as_ptr().cast::<u8>(),
-            vk.slot[0].stage.map.cast::<u8>(),
-            bytes as usize,
-        );
+        sift_pg_base::guard::copy_opt(host.as_ptr().cast::<u8>(), vk.slot[0].stage.map.cast::<u8>(), bytes as usize);
         let stage_b = vk.slot[0].stage.b;
-        let cp = VkBufferCopy {
-            src_offset: 0,
-            dst_offset: 0,
-            size: bytes,
-        };
+        let cp = VkBufferCopy { src_offset: 0, dst_offset: 0, size: bytes };
         crate::gpu::vk::run::submit_one_shot(vk, None, |vk, ccb| {
             if let Some(copy_cb) = vk.fns.cmd_copy_buf {
                 copy_cb(ccb, stage_b, dst_buf, 1, &cp);
@@ -471,13 +399,7 @@ pub fn tab_store(vk: &mut SiftVk, job: &SiftVkJob, host: &[u32], slab_gen: u64) 
     }
     let idx = tab_slot(vk, bytes);
     let mut b = Buf::default();
-    if !buf_new(
-        vk,
-        &mut b,
-        bytes,
-        VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        K_DEVICE,
-    ) {
+    if !buf_new(vk, &mut b, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, K_DEVICE) {
         return false;
     }
     let nrows = u64::from(job.ngran) * u64::from(job.ncols);
@@ -520,10 +442,7 @@ pub unsafe fn tab_verify(vk: &mut SiftVk, job: &SiftVkJob, idx: usize) -> bool {
         if vk.tab[idx].host.is_empty() {
             return true;
         }
-        for (g, gr) in (sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize))
-            .iter()
-            .enumerate()
-        {
+        for (g, gr) in (sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize)).iter().enumerate() {
             for c in 0..job.ncols as usize {
                 let ch = gr.col[c];
                 let mut want = [0u32, SIFT_VK_DC_ALL_NULL, 0, 0, 0, 0, 0, 0];
@@ -538,9 +457,7 @@ pub unsafe fn tab_verify(vk: &mut SiftVk, job: &SiftVkJob, idx: usize) -> bool {
                 if vk.tab[idx].host[base..base + 8] != want {
                     write_cstr(
                         &mut vk.err,
-                        &format!(
-                            "the descriptor table differs from the chunks at granule {g}, column {c}"
-                        ),
+                        &format!("the descriptor table differs from the chunks at granule {g}, column {c}"),
                     );
                     return false;
                 }

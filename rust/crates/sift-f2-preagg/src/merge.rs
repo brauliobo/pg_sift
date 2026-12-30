@@ -2,8 +2,8 @@
 //! HLL/KLL sketch merge, and fragmented slice coalescing (`src/col/f2/preagg/merge.c`).
 
 use crate::wire::{
-    PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggMeasure, SIFT_PAG_ENUM_SLOTS,
-    SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
+    PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS,
+    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
 };
 
 fn combine_bins(dst: &mut PreaggBins, src: &PreaggBins) -> bool {
@@ -16,20 +16,11 @@ fn combine_bins(dst: &mut PreaggBins, src: &PreaggBins) -> bool {
     true
 }
 
-pub(crate) fn combine_enum_slots(
-    cd: &PreaggCubeDesc,
-    dst: &mut PreaggCell,
-    src: &PreaggCell,
-    is_add: bool,
-) -> bool {
+pub(crate) fn combine_enum_slots(cd: &PreaggCubeDesc, dst: &mut PreaggCell, src: &PreaggCell, is_add: bool) -> bool {
     let dst_ee = dst.fact_enum.get_or_insert_with(PreaggElemEnum::default);
     let src_ee = src.fact_enum.unwrap_or_default();
     let has_nn = (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0;
-    let dst_nn = if has_nn {
-        Some(dst.fact_enum_nn.get_or_insert([0; SIFT_PAG_ENUM_SLOTS]))
-    } else {
-        None
-    };
+    let dst_nn = if has_nn { Some(dst.fact_enum_nn.get_or_insert([0; SIFT_PAG_ENUM_SLOTS])) } else { None };
     let src_nn = src.fact_enum_nn.unwrap_or([0; SIFT_PAG_ENUM_SLOTS]);
     let mut dst_nn_local = dst_nn.as_ref().map(|a| **a);
 
@@ -38,10 +29,7 @@ pub(crate) fn combine_enum_slots(
             continue;
         }
         let mut slot = 0usize;
-        while slot < SIFT_PAG_ENUM_SLOTS
-            && (!is_add || dst_ee.hash[slot] != 0)
-            && dst_ee.hash[slot] != src_ee.hash[i]
-        {
+        while slot < SIFT_PAG_ENUM_SLOTS && (!is_add || dst_ee.hash[slot] != 0) && dst_ee.hash[slot] != src_ee.hash[i] {
             slot += 1;
         }
         if slot == SIFT_PAG_ENUM_SLOTS {
@@ -169,13 +157,5 @@ pub fn merge_cell(cd: &PreaggCubeDesc, dst: &mut PreaggCell, src: &PreaggCell) -
         *a = v;
         true
     };
-    combine_cell_parts(
-        cd,
-        dst,
-        src,
-        add_u64,
-        PreaggMeasure::merge,
-        combine_bins,
-        combine_enum_merge,
-    )
+    combine_cell_parts(cd, dst, src, add_u64, PreaggMeasure::merge, combine_bins, combine_enum_merge)
 }

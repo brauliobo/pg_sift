@@ -1,7 +1,7 @@
 use sift_abi::pg::{DATEOID, FLOAT8OID, INT4OID, INT8OID, TEXTOID};
 use sift_f1_col::build_choose::{
-    COLB_BTREE, COLB_HEAP, COLB_OLD, PickSim, choose_source, clamp_us, heap_floor_us,
-    key_type_ordered, old_us, price_files,
+    COLB_BTREE, COLB_HEAP, COLB_OLD, PickSim, choose_source, clamp_us, heap_floor_us, key_type_ordered, old_us,
+    price_files,
 };
 use sift_f1_col::key_ranges::{cut_ranges, isolate_ranges, range_of_key};
 use sift_f1_col::scan_cost::{combine_scan_cost, range_meets_i64};
@@ -52,22 +52,10 @@ fn pick_sim_and_source_selection() {
     assert!(key_type_ordered(DATEOID));
     assert!(key_type_ordered(FLOAT8OID));
     assert!(!key_type_ordered(TEXTOID));
-    assert_eq!(
-        choose_source(true, 10.0, true, 20.0, 30.0, false, false, false, 0),
-        COLB_OLD
-    );
-    assert_eq!(
-        choose_source(false, 10.0, true, 20.0, 30.0, false, false, false, 0),
-        COLB_BTREE
-    );
-    assert_eq!(
-        choose_source(false, 10.0, true, 50.0, 30.0, false, false, false, 0),
-        COLB_HEAP
-    );
-    assert_eq!(
-        choose_source(false, 10.0, true, 50.0, 30.0, true, false, false, 0),
-        COLB_BTREE
-    );
+    assert_eq!(choose_source(true, 10.0, true, 20.0, 30.0, false, false, false, 0), COLB_OLD);
+    assert_eq!(choose_source(false, 10.0, true, 20.0, 30.0, false, false, false, 0), COLB_BTREE);
+    assert_eq!(choose_source(false, 10.0, true, 50.0, 30.0, false, false, false, 0), COLB_HEAP);
+    assert_eq!(choose_source(false, 10.0, true, 50.0, 30.0, true, false, false, 0), COLB_BTREE);
     assert!(old_us(10, 1.0, 100) < heap_floor_us(10, 1.0, 100));
 }
 
@@ -95,8 +83,7 @@ fn key_ranges_cut_and_isolate() {
 #[test]
 fn scan_cost_and_range_meets() {
     let (startup, total) = combine_scan_cost(
-        10.0, 0.5, 0, 0.0, 0.0, 100.0, 1000.0, 50.0, 1.0, 1.0, 1.0, 0.01, 1.0, 1.0, 0.01, 0.005,
-        true, false, 2, 0, 0.0,
+        10.0, 0.5, 0, 0.0, 0.0, 100.0, 1000.0, 50.0, 1.0, 1.0, 1.0, 0.01, 1.0, 1.0, 0.01, 0.005, true, false, 2, 0, 0.0,
     );
     assert!(startup > 0.0);
     assert!(total >= startup);

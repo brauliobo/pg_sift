@@ -3,18 +3,17 @@ use crate::f2::scope::unnest::par::UnParSlotFull;
 pub use crate::f2::scope::unnest::par::gen_types::*;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::{
-    agg_class_of_oid, sift_par_group_spec_holds, sift_par_unnest_shape, sift_rs_star_probe,
-    sift_unnest_done, sift_unnest_expand,
+    agg_class_of_oid, sift_par_group_spec_holds, sift_par_unnest_shape, sift_rs_star_probe, sift_unnest_done,
+    sift_unnest_expand,
 };
 use crate::shared::{
-    CSiftParGroupBatch, CSiftParWordShape, CSiftStarDim, CSiftStrRef, CSiftStrView, CSiftUnnestIn,
-    CSiftVec,
+    CSiftParGroupBatch, CSiftParWordShape, CSiftStarDim, CSiftStrRef, CSiftStrView, CSiftUnnestIn, CSiftVec,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_STR_NULL, SIFT_VEC_WORDS, SVEC_BOOL,
-    SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
+    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_STR_NULL, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DICT32, SVEC_F64,
+    SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
 use sift_f2_agg::two_scope::exec::fsum_of_double;
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
@@ -39,35 +38,17 @@ fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
             if opt_slice(u.cols, u.ncols as usize)[ps as usize].json {
                 return None;
             }
-            return Some(CUnParSrc {
-                kind: UPS_ATTR,
-                slot: ps,
-                pay: 0,
-                typid,
-                is_str: cls == UN_CLS_TEXT,
-            });
+            return Some(CUnParSrc { kind: UPS_ATTR, slot: ps, pay: 0, typid, is_str: cls == UN_CLS_TEXT });
         }
         if ps < u.ncols + u.nel {
-            return Some(CUnParSrc {
-                kind: UPS_ELEM,
-                slot: ps - u.ncols,
-                pay: 0,
-                typid,
-                is_str: cls == UN_CLS_TEXT,
-            });
+            return Some(CUnParSrc { kind: UPS_ELEM, slot: ps - u.ncols, pay: 0, typid, is_str: cls == UN_CLS_TEXT });
         }
         if ps < u.ncols + u.nel + spec.nderive {
             let dk = (ps - (u.ncols + u.nel)) as usize;
             if !dict_drv_active(u, dk) {
                 return None;
             }
-            return Some(CUnParSrc {
-                kind: UPS_DERIVE,
-                slot: dk as i32,
-                pay: 0,
-                typid,
-                is_str: cls == UN_CLS_TEXT,
-            });
+            return Some(CUnParSrc { kind: UPS_DERIVE, slot: dk as i32, pay: 0, typid, is_str: cls == UN_CLS_TEXT });
         }
         for d in 0..(p.ndims.max(0) as usize) {
             if ps >= p.pay_slot[d] && ps < p.pay_slot[d] + x.dim[d].npay {
@@ -91,10 +72,7 @@ fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
         None
     }
 }
-pub(super) fn build_par_plan(
-    u_ptr: *const CUnRun,
-    sh: &mut CSiftParWordShape,
-) -> Option<UnParPlan> {
+pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -> Option<UnParPlan> {
     if u_ptr.is_null() {
         return None;
     }
@@ -103,9 +81,8 @@ pub(super) fn build_par_plan(
         return None;
     }
     let (sp, p, x) = unsafe { (&*u.spec, &*u.pipe, &*u.x) };
-    let max_keys = unsafe {
-        crate::c::sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64)
-    } as c_int;
+    let max_keys =
+        unsafe { crate::c::sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) } as c_int;
     if sp.is_table
         || sp.nparts != 0
         || sp.rows
@@ -199,10 +176,7 @@ pub(super) fn build_par_plan(
         }
     }
     let key_slots = unsafe { opt_slice(p.key_slot, sp.nkeys as usize) };
-    for (i, c) in unsafe { opt_slice(sp.key, sp.nkeys as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (i, c) in unsafe { opt_slice(sp.key, sp.nkeys as usize) }.iter().enumerate() {
         let cls = agg_class_of_oid(c.typid);
         if unsafe { sift_agg_key_generic(u.spec, c) } {
             return None;
@@ -216,14 +190,9 @@ pub(super) fn build_par_plan(
     }
     let (mut wm, mut hm, mut exact_f) = (0, 0, false);
     u_pg_globals(&mut wm, &mut hm, &mut exact_f);
-    let max_sums = unsafe {
-        crate::c::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64)
-    } as i32;
+    let max_sums = unsafe { crate::c::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64) } as i32;
     let arg_slots = unsafe { opt_slice(p.arg_slot, sp.naggs as usize) };
-    for (j, a) in unsafe { opt_slice(sp.agg, sp.naggs as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (j, a) in unsafe { opt_slice(sp.agg, sp.naggs as usize) }.iter().enumerate() {
         sh.n_slot[j] = -1;
         sh.v_slot[j] = -1;
         if a.fclause != 0 || a.nxcols != 0 {
@@ -307,10 +276,7 @@ pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const CUnRun) -> bool {
 }
 #[inline]
 fn read_typed_cell(data: *const u8, vtype: u32, idx: usize) -> (bool, i64, f64, CSiftStrRef) {
-    let empty = CSiftStrRef {
-        p: ptr::null(),
-        len: 0,
-    };
+    let empty = CSiftStrRef { p: ptr::null(), len: 0 };
     unsafe {
         let raw = opt_slice(data, (idx + 1) * 16);
         match vtype {
@@ -346,15 +312,7 @@ fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, 
             !nc.is_null() && opt_slice(nc, row + 1)[row] != 0
         };
         if is_null {
-            return (
-                false,
-                0,
-                0.0,
-                CSiftStrRef {
-                    p: ptr::null(),
-                    len: 0,
-                },
-            );
+            return (false, 0, 0.0, CSiftStrRef { p: ptr::null(), len: 0 });
         }
         let bits = if dim.dense {
             sift_pg_agg_plan::plan::abi::star::star_dense_bits(dim, pay, row as u32)
@@ -371,25 +329,9 @@ fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, 
             let p = dim.arena.cast::<u8>().byte_add(bits as usize);
             (true, 0, 0.0, CSiftStrRef { p, len })
         } else if cls == SSC_F64 {
-            (
-                true,
-                0,
-                f64::from_bits(bits),
-                CSiftStrRef {
-                    p: ptr::null(),
-                    len: 0,
-                },
-            )
+            (true, 0, f64::from_bits(bits), CSiftStrRef { p: ptr::null(), len: 0 })
         } else {
-            (
-                true,
-                bits as i64,
-                0.0,
-                CSiftStrRef {
-                    p: ptr::null(),
-                    len: 0,
-                },
-            )
+            (true, bits as i64, 0.0, CSiftStrRef { p: ptr::null(), len: 0 })
         }
     }
 }
@@ -402,10 +344,7 @@ fn read_src_cell(
     match_arr: &[u32; SIFT_STAR_MAX_DIMS],
 ) -> (bool, i64, f64, CSiftStrRef) {
     unsafe {
-        let empty = CSiftStrRef {
-            p: ptr::null(),
-            len: 0,
-        };
+        let empty = CSiftStrRef { p: ptr::null(), len: 0 };
         let (v, idx) = match s.kind {
             UPS_ATTR => (&sl.base.col[s.slot as usize], pidx as usize),
             UPS_ELEM => {
@@ -438,50 +377,25 @@ fn read_src_cell(
             _ => return (false, 0, 0.0, empty),
         };
         let wi = idx >> 6;
-        let valid = v.all_valid
-            || v.valid.is_null()
-            || ((opt_slice(v.valid, wi + 1)[wi] >> (idx & 63)) & 1) != 0;
+        let valid = v.all_valid || v.valid.is_null() || ((opt_slice(v.valid, wi + 1)[wi] >> (idx & 63)) & 1) != 0;
         if !valid {
             return (false, 0, 0.0, empty);
         }
         if v.r#type == SVEC_DICT32 {
             let d = &*v.dict.cast::<CSiftGranuleDict>();
-            let code = v
-                .data
-                .cast::<u8>()
-                .byte_add(idx * 4)
-                .cast::<u32>()
-                .read_unaligned() as usize;
+            let code = v.data.cast::<u8>().byte_add(idx * 4).cast::<u32>().read_unaligned() as usize;
             let doff = opt_slice(d.off, code + 2);
             let off0 = doff[code] as usize;
             let off1 = doff[code + 1] as usize;
             let ptr = d.bytes.cast::<u8>().byte_add(off0);
-            return (
-                true,
-                0,
-                0.0,
-                CSiftStrRef {
-                    p: ptr,
-                    len: (off1 - off0) as u32,
-                },
-            );
+            return (true, 0, 0.0, CSiftStrRef { p: ptr, len: (off1 - off0) as u32 });
         }
         read_typed_cell(v.data, v.r#type, idx)
     }
 }
-fn finish_probe_vec(
-    w: &mut UnParWorker,
-    k: usize,
-    is_str: bool,
-    m: usize,
-    all_valid: bool,
-) -> bool {
+fn finish_probe_vec(w: &mut UnParWorker, k: usize, is_str: bool, m: usize, all_valid: bool) -> bool {
     w.dkey_v[k] = CSiftVec {
-        data: if is_str {
-            w.dkey_s[k].as_mut_ptr().cast()
-        } else {
-            w.dkey_i[k].as_mut_ptr().cast()
-        },
+        data: if is_str { w.dkey_s[k].as_mut_ptr().cast() } else { w.dkey_i[k].as_mut_ptr().cast() },
         valid: w.dkey_valid[k].as_mut_ptr(),
         sel: ptr::null_mut(),
         len: m as u16,
@@ -524,24 +438,15 @@ fn build_probe_vec(
             let dict_codes = opt_slice(sl.dict_codes, sl.base.nelems as usize);
             for i in 0..m {
                 let e = w.eidx[i];
-                let code = if e == SIFT_UNNEST_NONE {
-                    sl.dict_n as usize
-                } else {
-                    dict_codes[e as usize] as usize
-                };
+                let code = if e == SIFT_UNNEST_NONE { sl.dict_n as usize } else { dict_codes[e as usize] as usize };
                 if ((ke_valid[code >> 6] >> (code & 63)) & 1) != 0 {
                     w.dkey_valid[k][i >> 6] |= 1u64 << (i & 63);
                     if is_str {
                         let ke_svs_p: *const CSiftStrView = ke.data.cast();
                         w.dkey_s[k][i] = opt_slice(ke_svs_p, ncodes)[code];
                     } else if ke.r#type == SVEC_I32 {
-                        w.dkey_i[k][i] = i64::from(
-                            ke.data
-                                .cast::<u8>()
-                                .byte_add(code * 4)
-                                .cast::<i32>()
-                                .read_unaligned(),
-                        );
+                        w.dkey_i[k][i] =
+                            i64::from(ke.data.cast::<u8>().byte_add(code * 4).cast::<i32>().read_unaligned());
                     } else if ke.r#type == SVEC_BOOL {
                         w.dkey_i[k][i] = i64::from(opt_slice(ke.data.cast::<u8>(), ncodes)[code]);
                     } else {
@@ -603,10 +508,7 @@ unsafe fn star_probe_check_multi(
             let match_s = opt_slice(out_match, nu);
             let next_s = opt_slice(dim.next, dim.nrows as usize);
             for (i, &m) in match_s.iter().enumerate() {
-                if ((active_s[i >> 6] >> (i & 63)) & 1) != 0
-                    && m != 0
-                    && next_s[(m - 1) as usize] != 0
-                {
+                if ((active_s[i >> 6] >> (i & 63)) & 1) != 0 && m != 0 && next_s[(m - 1) as usize] != 0 {
                     return true;
                 }
             }
@@ -705,18 +607,11 @@ pub(super) fn par_gen_fill(
                     let dim_multis = opt_slice(sl.dim_multi[d], ncodes);
                     for i in 0..m {
                         let e = w.eidx[i];
-                        let code = if e == SIFT_UNNEST_NONE {
-                            sl.dict_n as usize
-                        } else {
-                            dict_codes[e as usize] as usize
-                        };
+                        let code =
+                            if e == SIFT_UNNEST_NONE { sl.dict_n as usize } else { dict_codes[e as usize] as usize };
                         w.match_buf[d][i] = dim_rows[code];
                         if dim_multis[code] != 0 {
-                            set_worker_err(
-                                err,
-                                SIFT_ERR_SERIAL,
-                                c"multi-match dimension key".as_ptr(),
-                            );
+                            set_worker_err(err, SIFT_ERR_SERIAL, c"multi-match dimension key".as_ptr());
                             return false;
                         }
                     }
@@ -774,29 +669,14 @@ pub(super) fn par_gen_fill(
                         w.key[0][out_n] = 0;
                     }
                     for j in 0..plan.nk {
-                        let (ok, iv, _fv, sr) =
-                            read_src_cell(plan, sl, &plan.key[j], w.pidx[i], w.eidx[i], &pmatch);
+                        let (ok, iv, _fv, sr) = read_src_cell(plan, sl, &plan.key[j], w.pidx[i], w.eidx[i], &pmatch);
                         if ((plan.strs_mask >> j) & 1) != 0 {
-                            w.str_buf[j][out_n] = if ok {
-                                sr
-                            } else {
-                                CSiftStrRef {
-                                    p: ptr::null(),
-                                    len: SIFT_STR_NULL,
-                                }
-                            };
+                            w.str_buf[j][out_n] =
+                                if ok { sr } else { CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL } };
                         } else {
-                            let kw = if ok {
-                                (iv as u64) ^ GROUP_SIGN_BIT
-                            } else {
-                                GROUP_NULL_WORD
-                            };
+                            let kw = if ok { (iv as u64) ^ GROUP_SIGN_BIT } else { GROUP_NULL_WORD };
                             if ok && kw == GROUP_NULL_WORD {
-                                set_worker_err(
-                                    err,
-                                    SIFT_ERR_SERIAL,
-                                    c"the NULL key word is the scan's".as_ptr(),
-                                );
+                                set_worker_err(err, SIFT_ERR_SERIAL, c"the NULL key word is the scan's".as_ptr());
                                 return false;
                             }
                             w.key[j][out_n] = kw;
@@ -807,8 +687,7 @@ pub(super) fn par_gen_fill(
                         if pa.kind == SAGG_COUNT_STAR {
                             continue;
                         }
-                        let (ok, iv, fv, _sr) =
-                            read_src_cell(plan, sl, &pa.src, w.pidx[i], w.eidx[i], &pmatch);
+                        let (ok, iv, fv, _sr) = read_src_cell(plan, sl, &pa.src, w.pidx[i], w.eidx[i], &pmatch);
                         if pa.kind == SAGG_COUNT {
                             w.arg[pa.n_slot as usize][out_n] = u64::from(ok);
                             continue;
@@ -835,26 +714,13 @@ pub(super) fn par_gen_fill(
         }
         let out = &mut *out_raw;
         out.n = out_n as u32;
-        for (dst_k, (src_k, (dst_s, src_s))) in out.key.iter_mut().zip(
-            w.key
-                .iter()
-                .zip(out.str_vals.iter_mut().zip(w.str_buf.iter())),
-        ) {
-            *dst_k = if src_k.is_empty() {
-                ptr::null()
-            } else {
-                src_k.as_ptr()
-            };
-            *dst_s = if src_s.is_empty() {
-                ptr::null()
-            } else {
-                src_s.as_ptr()
-            };
-        }
-        for (dst_a, src_a) in out.arg[..plan.nsum]
-            .iter_mut()
-            .zip(w.arg[..plan.nsum].iter())
+        for (dst_k, (src_k, (dst_s, src_s))) in
+            out.key.iter_mut().zip(w.key.iter().zip(out.str_vals.iter_mut().zip(w.str_buf.iter())))
         {
+            *dst_k = if src_k.is_empty() { ptr::null() } else { src_k.as_ptr() };
+            *dst_s = if src_s.is_empty() { ptr::null() } else { src_s.as_ptr() };
+        }
+        for (dst_a, src_a) in out.arg[..plan.nsum].iter_mut().zip(w.arg[..plan.nsum].iter()) {
             *dst_a = src_a.as_ptr();
         }
         true

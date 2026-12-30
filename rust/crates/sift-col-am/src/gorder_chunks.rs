@@ -4,9 +4,7 @@ use sift_abi::align::pad8;
 use sift_codec::{CcKind, CcPolicy, encode_chunk};
 use sift_host::Host;
 
-use crate::gorder_seek::{
-    GordChunkEncoded, SIFT_CGORD_SUB, addr_codes_slice, encode_pos_chunk, encode_seek_chunk,
-};
+use crate::gorder_seek::{GordChunkEncoded, SIFT_CGORD_SUB, addr_codes_slice, encode_pos_chunk, encode_seek_chunk};
 use crate::gquant_enc::encode_gq_sh_to_vec;
 
 pub const SIFT_CGORD_GAPS_FLAG: u32 = 1;
@@ -96,17 +94,11 @@ fn encode_compact_chunk<H: Host>(
 ) {
     let m = kv.len();
     let tgt = if m > 1 {
-        (kv[m - 1] as u64).wrapping_sub(kv[0] as u64)
-            / ((m - 1) as u64)
-            / u64::from(SIFT_GQ_QUANT_DIV)
+        (kv[m - 1] as u64).wrapping_sub(kv[0] as u64) / ((m - 1) as u64) / u64::from(SIFT_GQ_QUANT_DIV)
     } else {
         0
     };
-    let sh = if tgt >= 2 {
-        63 - tgt.leading_zeros()
-    } else {
-        0
-    };
+    let sh = if tgt >= 2 { 63 - tgt.leading_zeros() } else { 0 };
     let k0 = body.len();
     encode_gq_sh_to_vec(body, kv, sh);
     d.klen = (body.len() - k0) as u32;
@@ -139,14 +131,7 @@ pub fn encode_plain_chunk<H: Host>(
     pad8(body);
 }
 
-pub fn seek_upgrade(
-    pb: &mut Vec<u8>,
-    d: &mut GordChunkEncoded,
-    kv: &[i64],
-    av: &[i64],
-    dense: bool,
-    seek_pct: i64,
-) {
+pub fn seek_upgrade(pb: &mut Vec<u8>, d: &mut GordChunkEncoded, kv: &[i64], av: &[i64], dense: bool, seek_pct: i64) {
     if !dense || kv.len() < SIFT_CGORD_SUB || seek_pct <= 0 {
         return;
     }
@@ -166,11 +151,7 @@ pub fn longest_run(kv: &[i64], e: Option<&[OrdEnt]>) -> u32 {
             Some(es) => i > 0 && es[i].group == es[i - 1].group,
             None => true,
         };
-        run = if i > 0 && kv[i] == kv[i - 1] && same_grp {
-            run + 1
-        } else {
-            1
-        };
+        run = if i > 0 && kv[i] == kv[i - 1] && same_grp { run + 1 } else { 1 };
         best = best.max(run);
     }
     best
@@ -274,8 +255,7 @@ pub fn compact_smaller<H: Host>(
         }
     };
     encode_plain_chunk(&mut wb, &mut wd, kv, av, dense, pol, host);
-    let smaller = ok
-        && (force || ((cb.len() as u64) * 5 <= (wb.len() as u64) * 4 && best < SIFT_CGORD_TIE_RUN));
+    let smaller = ok && (force || ((cb.len() as u64) * 5 <= (wb.len() as u64) * 4 && best < SIFT_CGORD_TIE_RUN));
     if smaller && best >= SIFT_CGORD_TIE_RUN {
         cd.pad |= SIFT_CGORD_TIES_FLAG;
     }

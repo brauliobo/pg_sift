@@ -1,17 +1,13 @@
 use super::attrs::{
-    dl_code, dl_row_bytes_pack, flush_attr, flush_fields, report_write, slot_bytes, sw_pad4,
-    write_region,
+    dl_code, dl_row_bytes_pack, flush_attr, flush_fields, report_write, slot_bytes, sw_pad4, write_region,
 };
 use super::{CSiftSegmentWriter, OFFMASK_BYTES};
-use crate::host::{
-    pg_alloc_res, pg_pfree, pg_spool_close, repalloc_res, spool_read, spool_rewind, spool_write,
-};
+use crate::host::{pg_alloc_res, pg_pfree, pg_spool_close, repalloc_res, spool_read, spool_rewind, spool_write};
 use crate::seg_abi::{
-    CSiftAttrDirEntry, CSiftDocSBRef, CSiftFieldDlRef, CSiftFieldDlTrailer, CSiftScoreRef,
-    SIFT_ATTR_HAS_FIELDDL, SIFT_ATTR_MAXCOLS, SIFT_ATTR_ZONES, SIFT_MAX_OFFSET,
-    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEGFMT_ATTR,
-    SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POSBLK,
-    seg_chunk_encode, seg_dictw_begin, seg_postw_open, seg_sw_tell, seg_sw_write,
+    CSiftAttrDirEntry, CSiftDocSBRef, CSiftFieldDlRef, CSiftFieldDlTrailer, CSiftScoreRef, SIFT_ATTR_HAS_FIELDDL,
+    SIFT_ATTR_MAXCOLS, SIFT_ATTR_ZONES, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEC_DOCMAP,
+    SIFT_SEC_POSTINGS, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_PACKED,
+    SIFT_SEGFMT_POSBLK, seg_chunk_encode, seg_dictw_begin, seg_postw_open, seg_sw_tell, seg_sw_write,
     seg_sw_write_spool,
 };
 use core::mem::size_of;
@@ -51,16 +47,8 @@ pub(super) unsafe fn flush_sb(w: &mut CSiftSegmentWriter) -> Result<(), SiftErro
             flush_fields(w)?;
         }
         sw_pad4(w.sw)?;
-        let sbref = CSiftDocSBRef {
-            sb: w.sb,
-            ndocs: w.sb_ndocs,
-            off: seg_sw_tell(w.sw),
-        };
-        spool_write(
-            w.sbdir,
-            (&raw const sbref).cast(),
-            size_of::<CSiftDocSBRef>(),
-        )?;
+        let sbref = CSiftDocSBRef { sb: w.sb, ndocs: w.sb_ndocs, off: seg_sw_tell(w.sw) };
+        spool_write(w.sbdir, (&raw const sbref).cast(), size_of::<CSiftDocSBRef>())?;
         w.nsb += 1;
         let hdr = [w.sb_ndocs | ((code as u32) << 30), clen];
         seg_sw_write(w.sw, hdr.as_ptr().cast(), size_of::<[u32; 2]>())?;
@@ -71,18 +59,10 @@ pub(super) unsafe fn flush_sb(w: &mut CSiftSegmentWriter) -> Result<(), SiftErro
                 continue;
             }
             let mut buf = [0u8; SIFT_MAX_OFFSET];
-            let (row_bytes, rlen) = dl_row_bytes_pack(
-                w.dl.add(w.rowstart[p] as usize),
-                w.maxoff[p] as usize,
-                code,
-                &mut buf,
-            );
+            let (row_bytes, rlen) =
+                dl_row_bytes_pack(w.dl.add(w.rowstart[p] as usize), w.maxoff[p] as usize, code, &mut buf);
             seg_sw_write(w.sw, row_bytes.cast(), rlen)?;
-            sift_pg_base::guard::opt_slice_mut(
-                w.offmask.add(p * SIFT_OFFMASK_WORDS),
-                SIFT_OFFMASK_WORDS,
-            )
-            .fill(0);
+            sift_pg_base::guard::opt_slice_mut(w.offmask.add(p * SIFT_OFFMASK_WORDS), SIFT_OFFMASK_WORDS).fill(0);
             w.maxoff[p] = 0;
         }
         w.pagemask.fill(0);
@@ -105,18 +85,9 @@ pub(super) unsafe fn reserve_slots(w: &mut CSiftSegmentWriter, need: u32) -> Res
     unsafe {
         w.pool.used += slot_bytes(w, cap) - slot_bytes(w, w.slotcap);
         w.dl = repalloc_res(w.dl, (cap as usize) * size_of::<u16>(), false)?;
-        sift_pg_base::guard::opt_slice_mut(
-            w.dl.add(w.slotcap as usize),
-            (cap - w.slotcap) as usize,
-        )
-        .fill(0);
+        sift_pg_base::guard::opt_slice_mut(w.dl.add(w.slotcap as usize), (cap - w.slotcap) as usize).fill(0);
         if w.nf > 0 {
-            let fdl = pg_alloc_res::<u16>(
-                w.mcxt,
-                (w.nf as usize) * (cap as usize) * size_of::<u16>(),
-                true,
-                false,
-            )?;
+            let fdl = pg_alloc_res::<u16>(w.mcxt, (w.nf as usize) * (cap as usize) * size_of::<u16>(), true, false)?;
             for f in 0..(w.nf as usize) {
                 sift_pg_base::guard::copy_opt(
                     w.fdl.add(f * (w.slotcap as usize)),
@@ -142,11 +113,7 @@ unsafe fn write_trailer(w: &mut CSiftSegmentWriter) -> Result<(), SiftError> {
         let mut fstart = 0u64;
         let nc = w.attr.ncols.max(0) as u32;
         let colflags = if nc > 0 { nc | SIFT_ATTR_ZONES } else { 0 }
-            | if w.fmt >= SIFT_SEGFMT_F21 && w.nf > 0 {
-                SIFT_ATTR_HAS_FIELDDL
-            } else {
-                0
-            };
+            | if w.fmt >= SIFT_SEGFMT_F21 && w.nf > 0 { SIFT_ATTR_HAS_FIELDDL } else { 0 };
         for (c, slot) in astart.iter_mut().enumerate().take(nc as usize) {
             *slot = seg_sw_tell(w.sw);
             seg_sw_write_spool(w.sw, w.arecs[c].cast())?;
@@ -164,17 +131,9 @@ unsafe fn write_trailer(w: &mut CSiftSegmentWriter) -> Result<(), SiftError> {
             for _ in 0..w.nsb {
                 for &base_off in astart.iter().take(nc as usize) {
                     let mut entry = CSiftAttrDirEntry::default();
-                    spool_read(
-                        w.adir,
-                        (&raw mut entry).cast(),
-                        size_of::<CSiftAttrDirEntry>(),
-                    )?;
+                    spool_read(w.adir, (&raw mut entry).cast(), size_of::<CSiftAttrDirEntry>())?;
                     entry.rf.off += base_off;
-                    seg_sw_write(
-                        w.sw,
-                        (&raw const entry).cast(),
-                        size_of::<CSiftAttrDirEntry>(),
-                    )?;
+                    seg_sw_write(w.sw, (&raw const entry).cast(), size_of::<CSiftAttrDirEntry>())?;
                 }
             }
             pg_spool_close(w.adir);
@@ -184,24 +143,12 @@ unsafe fn write_trailer(w: &mut CSiftSegmentWriter) -> Result<(), SiftError> {
             spool_rewind(w.fdir)?;
             for _ in 0..((w.nsb as usize) * (w.nf as usize)) {
                 let mut entry = CSiftFieldDlRef::default();
-                spool_read(
-                    w.fdir,
-                    (&raw mut entry).cast(),
-                    size_of::<CSiftFieldDlRef>(),
-                )?;
+                spool_read(w.fdir, (&raw mut entry).cast(), size_of::<CSiftFieldDlRef>())?;
                 entry.off += fstart;
-                seg_sw_write(
-                    w.sw,
-                    (&raw const entry).cast(),
-                    size_of::<CSiftFieldDlRef>(),
-                )?;
+                seg_sw_write(w.sw, (&raw const entry).cast(), size_of::<CSiftFieldDlRef>())?;
             }
             pg_spool_close(w.fdir);
-            seg_sw_write(
-                w.sw,
-                (&raw const w.ft).cast(),
-                size_of::<CSiftFieldDlTrailer>(),
-            )?;
+            seg_sw_write(w.sw, (&raw const w.ft).cast(), size_of::<CSiftFieldDlTrailer>())?;
         }
         for (p, sz) in [
             ((&raw const recs_end).cast::<u8>(), size_of::<u64>()),
@@ -244,10 +191,7 @@ pub(super) unsafe fn finish_docs_rs(w: &mut CSiftSegmentWriter) -> Result<(), Si
             w.hdr.sections[SIFT_SEC_DOCMAP].len = pos;
             w.hdr.sections[SIFT_SEC_POSTINGS].off = pos;
             w.rf = score_ref_of(w);
-            w.pool.used = w
-                .pool
-                .used
-                .saturating_sub(OFFMASK_BYTES + slot_bytes(w, w.slotcap));
+            w.pool.used = w.pool.used.saturating_sub(OFFMASK_BYTES + slot_bytes(w, w.slotcap));
             pg_pfree(w.offmask);
             w.offmask = ptr::null_mut();
             pg_pfree(w.dl);

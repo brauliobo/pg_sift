@@ -12,16 +12,14 @@ unsafe extern "C" {
 }
 pub(crate) fn invoke_u64(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
-        let f: unsafe extern "C" fn(*mut c_void, u64) =
-            crate::abi::pg_leaves::fn_ptr(a.p0.cast_const().cast());
+        let f: unsafe extern "C" fn(*mut c_void, u64) = crate::abi::pg_leaves::fn_ptr(a.p0.cast_const().cast());
         let (p1, u0) = (a.p1, a.u0);
         c_try(|| f(p1, u0))
     }
 }
 pub(crate) fn invoke_u32_u64(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
-        let f: unsafe extern "C" fn(*mut c_void, u32, u64) =
-            crate::abi::pg_leaves::fn_ptr(a.p0.cast_const().cast());
+        let f: unsafe extern "C" fn(*mut c_void, u32, u64) = crate::abi::pg_leaves::fn_ptr(a.p0.cast_const().cast());
         let (p1, u0, u1) = (a.p1, a.u0 as u32, a.u1);
         c_try(|| f(p1, u0, u1))
     }

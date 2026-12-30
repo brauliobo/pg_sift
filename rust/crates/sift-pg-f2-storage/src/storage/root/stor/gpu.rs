@@ -8,8 +8,7 @@ use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::build::metadata_hooks::{sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit};
 use crate::f2::storage::granule::core::sift_rs_granule_open_part;
 use crate::f2::storage::granule::part::read_exports::{
-    sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc, sift_r3_part_dict_load,
-    sift_r3_part_read_gdesc,
+    sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc, sift_r3_part_dict_load, sift_r3_part_read_gdesc,
 };
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::granule::part::{CLazyGranule, SEC_ZONES, part_ngranules};
@@ -18,21 +17,20 @@ use crate::f2::storage::l0::gbuf::CPinPtr;
 use crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx;
 use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_open, sift_f2_pin_release};
 use crate::f2::storage::l0::uniq::{
-    CF2KeySet, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, plan_manifest_ver, plan_npartitions,
-    plan_partitions, plan_partlists, plan_tails, tv_l0_head,
+    CF2KeySet, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, plan_manifest_ver, plan_npartitions, plan_partitions,
+    plan_partlists, plan_tails, tv_l0_head,
 };
 use crate::f2::storage::part::base::part_ncols;
 use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section_bytes};
 use crate::f2::storage::part::marks::sift_f2_key_plan;
 use crate::f2::storage::part::prune::{sift_f2_key_set, sift_f2_part_overlaps};
 use crate::f2::storage::root::stor::gbuf::{
-    CGbufPinSlot, pin_slot_attach, pin_slot_detach, sift_f2_pin_disown, sift_f2_pin_hold,
-    sift_f2_pin_unhold,
+    CGbufPinSlot, pin_slot_attach, pin_slot_detach, sift_f2_pin_disown, sift_f2_pin_hold, sift_f2_pin_unhold,
 };
 use crate::f2::storage::root::stor::hooks::sift_f2d_rel_locator;
 use crate::f2::storage::root::stor::{
-    ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, StoreLayout,
-    stor_mcxt_alloc_zero, stor_mcxt_create, stor_mcxt_reg_cb, stor_store_info,
+    ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, StoreLayout, stor_mcxt_alloc_zero,
+    stor_mcxt_create, stor_mcxt_reg_cb, stor_store_info,
 };
 use crate::f2::storage::store::store_open_impl;
 use crate::host::{CR3AdmittedPart, CR3GpuQueryView, CSiftGpuDictView, sift_gpu_dead_count};
@@ -41,8 +39,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_CELL_STR};
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
-    SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
@@ -97,10 +94,7 @@ fn col_op_of(cmp: c_int) -> c_int {
 }
 pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
     unsafe {
-        let mut r = StorageAccess {
-            kind: 8,
-            ..Default::default()
-        };
+        let mut r = StorageAccess { kind: 8, ..Default::default() };
         r.context = si.cast();
         let mut eb = SiftErrBuf::zero();
         if { r.open(&mut eb) } != SiftStatus::Ok {
@@ -113,11 +107,7 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
         let q = &*q_raw.cast::<CSiftGpuQueryFull>();
         let rel = q.rel;
         let Ok(store) = store_open_impl(rel) else {
-            sift_pg_base::guard::opt_slice_mut(
-                out.cast::<u8>(),
-                core::mem::size_of::<CR3GpuQueryView>(),
-            )
-            .fill(0);
+            sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), core::mem::size_of::<CR3GpuQueryView>()).fill(0);
             return;
         };
         let s0 = stor_store_info(store.cast(), 0);
@@ -146,9 +136,7 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
         o.nzone = q.nzone;
         let nz = (o.nzone as usize).min(o.zone.len());
         o.zone[..nz].copy_from_slice(&q.zone[..nz]);
-        o.ops = crate::f2::storage::root::stor::stor_sift_globals()
-            .name
-            .cast();
+        o.ops = crate::f2::storage::root::stor::stor_sift_globals().name.cast();
     }
 }
 pub unsafe fn sift_r3_gpu_plan_cx_create(
@@ -227,8 +215,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             let nz = q.nzone as usize;
             let nin = q.nin as usize;
             let mut preds: Vec<CColPred> = Vec::with_capacity(nz + nin + 1);
-            let mut zvals: Vec<CColValue> =
-                vec![sift_pg_base::zero::FromZeros::new_zeroed(); nz + 1];
+            let mut zvals: Vec<CColValue> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nz + 1];
             let mut in_vecs: Vec<Vec<CColValue>> = Vec::new();
             for (i, zi) in q.zone[..nz].iter().enumerate() {
                 zvals[i].v_bits = zi.val as u64;
@@ -247,8 +234,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 if ii.negate {
                     continue;
                 }
-                let mut iv =
-                    vec![<CColValue as sift_pg_base::zero::FromZeros>::new_zeroed(); ii.n as usize];
+                let mut iv = vec![<CColValue as sift_pg_base::zero::FromZeros>::new_zeroed(); ii.n as usize];
                 let values = sift_pg_base::guard::opt_slice(ii.vals, iv.len());
                 for (dst, &value) in iv.iter_mut().zip(values) {
                     dst.v_bits = value as u64;
@@ -302,11 +288,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
         unit_to_status(res, err)
     }
 }
-pub unsafe fn sift_r3_gpu_needs_heap_vet(
-    q_raw: *const c_void,
-    vet_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_gpu_needs_heap_vet(q_raw: *const c_void, vet_out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         *vet_out = false;
         let res = (|| -> Result<(), SiftError> {
@@ -316,10 +298,7 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(
             let s0 = stor_store_info(store, 0);
             if s0.status != 0 {
                 let mut meta = [0u8; 384];
-                let mut mr = ColumnProjection {
-                    index: (meta.as_mut_ptr()).cast(),
-                    ..ColumnProjection::new(6, 0, rel)
-                };
+                let mut mr = ColumnProjection { index: (meta.as_mut_ptr()).cast(), ..ColumnProjection::new(6, 0, rel) };
                 mr.buffer_result()?;
                 let mut vr = PartitionTier {
                     partition: store.cast(),
@@ -338,17 +317,13 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
     unsafe {
         let mut b = first;
         while last >= b {
-            let page_end = (u64::from(last)).min(
-                (u64::from(b) / u64::from(VM_BLOCKS_PER_PAGE) + 1) * u64::from(VM_BLOCKS_PER_PAGE)
-                    - 1,
-            ) as u32;
+            let page_end = (u64::from(last))
+                .min((u64::from(b) / u64::from(VM_BLOCKS_PER_PAGE) + 1) * u64::from(VM_BLOCKS_PER_PAGE) - 1)
+                as u32;
             if (b & 0xFFFF) == 0 {
                 sift_pg_base::pg::check_interrupts()?;
             }
-            let mut vr = ColumnProjection {
-                oid: b,
-                ..ColumnProjection::new(2, vm.vmbuf, vm.heap)
-            };
+            let mut vr = ColumnProjection { oid: b, ..ColumnProjection::new(2, vm.vmbuf, vm.heap) };
             vr.buffer_result()?;
             vm.vmbuf = vr.mode;
             if (vr.block & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 || vr.index.is_null() {
@@ -358,21 +333,14 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
             while page_end >= b {
                 let at = b % VM_BLOCKS_PER_PAGE;
                 if at % VM_WORD_BLOCKS == 0 && b + VM_WORD_BLOCKS - 1 <= page_end {
-                    let w = u64::from_ne_bytes(
-                        *(map
-                            .add((at / VM_BLOCKS_PER_BYTE) as usize)
-                            .cast::<[u8; 8]>()),
-                    );
+                    let w = u64::from_ne_bytes(*(map.add((at / VM_BLOCKS_PER_BYTE) as usize).cast::<[u8; 8]>()));
                     if (w & VM_VISIBLE_BITS) != VM_VISIBLE_BITS {
                         return Ok(false);
                     }
                     b += VM_WORD_BLOCKS - 1;
                 } else {
                     let byte = *map.add((at / VM_BLOCKS_PER_BYTE) as usize);
-                    if ((u32::from(byte) >> (2 * (at % VM_BLOCKS_PER_BYTE)))
-                        & VISIBILITYMAP_ALL_VISIBLE as u32)
-                        == 0
-                    {
+                    if ((u32::from(byte) >> (2 * (at % VM_BLOCKS_PER_BYTE))) & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 {
                         return Ok(false);
                     }
                 }
@@ -421,17 +389,11 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             let snap = q.snap;
             let w = { stor_mcxt_alloc_zero(plan_cx, size_of::<PlanWalk>())? }.cast::<PlanWalk>();
             let store = store_open_impl(rel)?;
-            let mut pr = ColumnProjection {
-                index: mcxt.cast(),
-                ..ColumnProjection::new(8, 0, rel)
-            };
+            let mut pr = ColumnProjection { index: mcxt.cast(), ..ColumnProjection::new(8, 0, rel) };
             pr.buffer_result()?;
             let mut view = pr.predicate;
             if plan_tails(view).is_null() {
-                let mut hr = ColumnProjection {
-                    index: plan_cx.cast(),
-                    ..ColumnProjection::new(8, 1, rel)
-                };
+                let mut hr = ColumnProjection { index: plan_cx.cast(), ..ColumnProjection::new(8, 1, rel) };
                 hr.buffer_result()?;
                 view = hr.predicate;
             }
@@ -461,17 +423,8 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             }
             let mut bloom = 0u64;
             for &leaf in &q.leaf[..q.ncols as usize] {
-                let att = {
-                    crate::f2::storage::root::stor::compact_prune::sift_f2d_store_delta_attnum(
-                        store, leaf,
-                    )
-                };
-                let mut br = StoreLayout {
-                    kind: 8,
-                    mode: 10,
-                    result_code: i32::from(att),
-                    ..Default::default()
-                };
+                let att = { crate::f2::storage::root::stor::compact_prune::sift_f2d_store_delta_attnum(store, leaf) };
+                let mut br = StoreLayout { kind: 8, mode: 10, result_code: i32::from(att), ..Default::default() };
                 br.inspect();
                 bloom |= br.value;
             }
@@ -567,14 +520,9 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
 ) -> SiftStatus {
     unsafe {
         let (w, kp) = (&*walk_p.cast::<PlanWalk>(), &*kp_p.cast::<KeyPrune>());
-        let d = {
-            (*plan_partlists(w.view).add(part_idx as usize))
-                .parts
-                .add(j as usize)
-        };
+        let d = { (*plan_partlists(w.view).add(part_idx as usize)).parts.add(j as usize) };
         let nrows = (*d).nrows;
-        let skip = nrows == 0
-            || (has_in_vals && !has_cd && !{ sift_f2_part_overlaps(d.cast(), (&raw const kp.ks)) });
+        let skip = nrows == 0 || (has_in_vals && !has_cd && !{ sift_f2_part_overlaps(d.cast(), (&raw const kp.ks)) });
         {
             *desc_out = d.cast();
             *skip_out = skip;
@@ -637,11 +585,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     };
                     pr.buffer_result()?;
                     if heap_vm_clean(&mut w.vm, (tid_min >> 16) as u32, (tid_max >> 16) as u32)? {
-                        let mut cr = ColumnProjection {
-                            kind: 5,
-                            mode: 2,
-                            ..Default::default()
-                        };
+                        let mut cr = ColumnProjection { kind: 5, mode: 2, ..Default::default() };
                         cr.index = w.vm.guard.as_mut_ptr().cast();
                         cr.buffer_result()?;
                         clean = cr.result_code != 0;
@@ -692,10 +636,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let kinds = s0.kinds.cast::<i32>();
             let hints = s0.columns.cast::<u8>();
             let (map, o) = (
-                (*pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>())
-                    .col_map
-                    .cast::<u8>()
-                    .cast_const(),
+                (*pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>()).col_map.cast::<u8>().cast_const(),
                 &mut *out,
             );
             let ncols = q.ncols as usize;
@@ -707,19 +648,12 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 let text = sift_gpu_dict_leaf_ok(*kinds.add(l as usize), *hints.add(l as usize));
                 o.phys[c] = l as u32;
                 if !map.is_null() {
-                    let (cur_nc, phys_arr, mode_arr) = {
-                        (
-                            *map.cast::<c_int>(),
-                            *map.add(16).cast::<*const i16>(),
-                            *map.add(24).cast::<*const u8>(),
-                        )
-                    };
-                    if l >= cur_nc || { *mode_arr.add(l as usize) } != SIFT_CMAP_DIRECT || {
-                        *phys_arr.add(l as usize)
-                    } < 0
+                    let (cur_nc, phys_arr, mode_arr) =
+                        { (*map.cast::<c_int>(), *map.add(16).cast::<*const i16>(), *map.add(24).cast::<*const u8>()) };
+                    if l >= cur_nc || { *mode_arr.add(l as usize) } != SIFT_CMAP_DIRECT || { *phys_arr.add(l as usize) }
+                        < 0
                     {
-                        *why_out =
-                            c"the part was written before a column was added or changed".as_ptr();
+                        *why_out = c"the part was written before a column was added or changed".as_ptr();
                         ok = false;
                         break;
                     }
@@ -727,14 +661,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 }
                 if text {
                     let pd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                        sift_r3_part_dict_load(
-                            rel,
-                            part.cast(),
-                            o.phys[c] as c_int,
-                            SIFT_DICT_KIND_STR,
-                            output,
-                            eb,
-                        )
+                        sift_r3_part_dict_load(rel, part.cast(), o.phys[c] as c_int, SIFT_DICT_KIND_STR, output, eb)
                     })?;
                     if pd.is_null() {
                         *why_out = c"a text column of the part has no dictionary of codes".as_ptr();
@@ -749,15 +676,9 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     };
                 }
             }
-            let zs = if ok {
-                sift_part_section(part.cast(), SEC_ZONES)
-            } else {
-                ptr::null()
-            };
+            let zs = if ok { sift_part_section(part.cast(), SEC_ZONES) } else { ptr::null() };
             let p_ncols = part_ncols(part.cast());
-            if ok
-                && (zs.is_null() || { (*zs).len }
-                    != u64::from(p_ncols) * u64::from(ng) * (size_of::<CZone>() as u64))
+            if ok && (zs.is_null() || { (*zs).len } != u64::from(p_ncols) * u64::from(ng) * (size_of::<CZone>() as u64))
             {
                 *why_out = c"the part keeps no zones".as_ptr();
                 ok = false;
@@ -777,26 +698,18 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     ))?;
                 }
                 if !w.cur_pdel.is_null() {
-                    let masks = {
-                        stor_mcxt_alloc_zero(plan_cx, (ng.max(1) as usize) * size_of::<*mut u64>())?
-                    }
-                    .cast::<*mut u64>();
+                    let masks = { stor_mcxt_alloc_zero(plan_cx, (ng.max(1) as usize) * size_of::<*mut u64>())? }
+                        .cast::<*mut u64>();
                     let tidx = sift_f2_pin_tidx(rel, pin);
                     let gdir = pp.gdir();
                     for g in 0..ng {
-                        if !{
-                            sift_f2d_pdel_idx_may_hit(
-                                w.cur_pdel,
-                                (tidx.byte_add((g as usize) * 24)).cast(),
-                            )
-                        } {
+                        if !{ sift_f2d_pdel_idx_may_hit(w.cur_pdel, (tidx.byte_add((g as usize) * 24)).cast()) } {
                             continue;
                         }
                         let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                             sift_r3_part_read_tids(rel, part.cast(), gdir, g, output, eb)
                         })?;
-                        let mask = { stor_mcxt_alloc_zero(plan_cx, SIFT_DV_MASK_WORDS * 8)? }
-                            .cast::<u64>();
+                        let mask = { stor_mcxt_alloc_zero(plan_cx, SIFT_DV_MASK_WORDS * 8)? }.cast::<u64>();
                         let nrows = usize::from((*gdir.add(g as usize)).nrows);
                         for r in 0..nrows {
                             if sift_f2d_pdel_idx_has(w.cur_pdel, *tids.add(r)) {
@@ -812,8 +725,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     }
                     o.pend = masks;
                 }
-                let pslot = { stor_mcxt_alloc_zero(plan_cx, size_of::<CGbufPinSlot>())? }
-                    .cast::<CGbufPinSlot>();
+                let pslot = { stor_mcxt_alloc_zero(plan_cx, size_of::<CGbufPinSlot>())? }.cast::<CGbufPinSlot>();
                 {
                     pin_slot_attach(pin.cast(), pslot, ptr::null_mut());
                     (*pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>()).ext_holds += 1;
@@ -846,12 +758,7 @@ pub unsafe fn sift_r3_gpu_plan_walk_end(walk_p: *mut c_void) {
             w.cur_pdel = ptr::null_mut();
         }
         if w.vm.vmbuf != INVALID_BUFFER {
-            let mut r = StoreLayout {
-                kind: 8,
-                mode: 6,
-                result_code: w.vm.vmbuf,
-                ..Default::default()
-            };
+            let mut r = StoreLayout { kind: 8, mode: 6, result_code: w.vm.vmbuf, ..Default::default() };
             r.inspect();
             w.vm.vmbuf = INVALID_BUFFER;
         }

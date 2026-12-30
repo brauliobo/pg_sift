@@ -16,10 +16,7 @@ pub unsafe fn sift_rs_fsm_queue_select(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2_pg_phase_visit(PV_QUEUE_SELECT);
-        let mut forest = CFsmQueueForest {
-            trees: [CFsmQueueTree::default(); 32],
-            n: 0,
-        };
+        let mut forest = CFsmQueueForest { trees: [CFsmQueueTree::default(); 32], n: 0 };
         queue_load_inner(rel, head, &mut forest)?;
         if forest.trees[0].dir.rank == u32::MAX {
             *out_ok = false;
@@ -37,10 +34,7 @@ pub unsafe fn sift_rs_fsm_queue_select(
             first.dir.repair_tree = tree.blk;
             while tree.dir.min_safexid != minimum || tree.local_count == 0 {
                 if tree.dir.rank == 0 || tree.dir.rank >= 32 || bit == (1u32 << 31) {
-                    return Err(corrupt_err(format!(
-                        "Invalid quarantine minimum at block {}.",
-                        tree.blk
-                    )));
+                    return Err(corrupt_err(format!("Invalid quarantine minimum at block {}.", tree.blk)));
                 }
                 let left = read_tree(rel, tree.next)?;
                 if has_minimum(&left, minimum) {
@@ -61,9 +55,7 @@ pub unsafe fn sift_rs_fsm_queue_select(
             *out_ok = true;
             return Ok(());
         }
-        Err(corrupt_err(
-            "The quarantine directory disagrees with its root.",
-        ))
+        Err(corrupt_err("The quarantine directory disagrees with its root."))
     }
 }
 pub(super) unsafe fn queue_summary(
@@ -73,11 +65,7 @@ pub(super) unsafe fn queue_summary(
 ) -> Result<SiftFsmRootV2, SiftError> {
     unsafe {
         sift_f2_pg_phase_visit(PV_QUEUE_SUMMARY);
-        let mut summary = SiftFsmRootV2 {
-            quarantine_min_safexid: 0,
-            quarantine_min_count: 0,
-            window_prev: [0; 3],
-        };
+        let mut summary = SiftFsmRootV2 { quarantine_min_safexid: 0, quarantine_min_count: 0, window_prev: [0; 3] };
         let nblocks = rel_nblocks(rel)?;
         let bound = u64::from(nblocks).max(16) + 1;
         let (mut steps, mut blk) = (0u64, head);
@@ -85,9 +73,7 @@ pub(super) unsafe fn queue_summary(
         while blk != INVALID_BLOCK_NUMBER {
             steps += 1;
             if steps > bound {
-                return Err(corrupt_err(
-                    "A chain of the allocator quarantine loops or runs past the file.",
-                ));
+                return Err(corrupt_err("A chain of the allocator quarantine loops or runs past the file."));
             }
             read_list_page_copy(rel, blk, SIFT_FSM_CLASS_QUEUE, &mut img)?;
             let p = img.as_ptr().add(SIFT_PAGE_DATA_OFFSET);
@@ -130,19 +116,13 @@ pub unsafe fn sift_rs_fsm_quarantine_refresh(
         let mut summary = queue_summary(rel, dir.after, false)?;
         note_min(&mut summary, dir.children_min, dir.children_count);
         note_page(&mut summary, queue, false);
-        let v2_ptr: *mut SiftFsmRootV2 = root
-            .add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF)
-            .cast();
+        let v2_ptr: *mut SiftFsmRootV2 = root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF).cast();
         (*v2_ptr).quarantine_min_safexid = summary.quarantine_min_safexid;
         (*v2_ptr).quarantine_min_count = summary.quarantine_min_count;
         Ok(())
     }
 }
-pub(crate) fn quarantine_lag_inner(
-    rel: *mut sift_abi::HostRel,
-    held: u64,
-    standby_lag: u64,
-) -> Result<u64, SiftError> {
+pub(crate) fn quarantine_lag_inner(rel: *mut sift_abi::HostRel, held: u64, standby_lag: u64) -> Result<u64, SiftError> {
     let nblocks = rel_nblocks(rel)?;
     Ok(fsm_quarantine_lag(nblocks, held, standby_lag))
 }
@@ -156,9 +136,7 @@ pub fn sift_rs_fsm_quarantine_lag(
     *out_lag = lag;
     Ok(())
 }
-pub(crate) unsafe fn quarantine_peek_inner(
-    rel: *mut sift_abi::HostRel,
-) -> Result<CSiftFsmQuarantinePeek, SiftError> {
+pub(crate) unsafe fn quarantine_peek_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftFsmQuarantinePeek, SiftError> {
     unsafe {
         let rp = peek_root(rel)?;
         let mut p = CSiftFsmQuarantinePeek {
@@ -204,9 +182,7 @@ pub(crate) unsafe fn quarantine_peek_inner(
         Ok(p)
     }
 }
-pub unsafe fn sift_rs_fsm_quarantine_peek(
-    rel: *mut sift_abi::HostRel,
-) -> Result<CSiftFsmQuarantinePeek, SiftError> {
+pub unsafe fn sift_rs_fsm_quarantine_peek(rel: *mut sift_abi::HostRel) -> Result<CSiftFsmQuarantinePeek, SiftError> {
     unsafe { quarantine_peek_inner(rel) }
 }
 fn to_fsm_peek(p: &CSiftFsmQuarantinePeek) -> QuarantinePeek {
@@ -260,18 +236,13 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c
         }
         let (mut end_slab, mut tail) = (false, 0u64);
         sift_rs_fsm_tail_blocks_and_slab(hrel, hw, nblocks, &mut end_slab, &mut tail)?;
-        Ok(c_int::from(
-            eval_tail_blocker(nblocks, eff_hw, reusable, tail, end_slab) as u16,
-        ))
+        Ok(c_int::from(eval_tail_blocker(nblocks, eff_hw, reusable, tail, end_slab) as u16))
     }
 }
 pub unsafe fn sift_rs_fsm_tail_blocker(rel: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
     unsafe { tail_blocker_inner(rel) }
 }
-pub unsafe fn sift_rs_fsm_shrink_block(
-    rel: *mut sift_abi::HostRel,
-    shrink_blocked: u16,
-) -> Result<c_int, SiftError> {
+pub unsafe fn sift_rs_fsm_shrink_block(rel: *mut sift_abi::HostRel, shrink_blocked: u16) -> Result<c_int, SiftError> {
     unsafe {
         let p = quarantine_peek_inner(rel)?;
         let nblocks = rel_nblocks(rel)?;
@@ -290,13 +261,7 @@ pub unsafe fn sift_rs_fsm_shrink_block(
             standby_conflicts: standby_blocks,
             ..FsmHorizons::default()
         };
-        let mut res = eval_shrink_block(
-            nblocks,
-            &to_fsm_peek(&p),
-            &horizons,
-            recorded,
-            SiftShrinkBlock::Open,
-        ) as i32;
+        let mut res = eval_shrink_block(nblocks, &to_fsm_peek(&p), &horizons, recorded, SiftShrinkBlock::Open) as i32;
         if res == SHRINK_STILL_OPEN {
             res = tail_blocker_inner(rel)?;
         }

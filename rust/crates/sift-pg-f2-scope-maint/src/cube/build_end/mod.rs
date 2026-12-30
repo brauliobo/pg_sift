@@ -1,49 +1,42 @@
 use crate::f2::cube::abi::{
-    KeyAccC, KeyExclAccC, NodeRecC, PG_MAX_ALLOC_SIZE, SIFT_EMIT_STREAM_NPOOLS,
-    SIFT_EMIT_STREAM_POOL_CAP, SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_IMPURE,
-    SIFT_L1_MONTHS_FROM_DAYS, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_NULL_TIME,
-    SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1, SIFT_SCOPE_L1_CAP,
-    SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS,
+    KeyAccC, KeyExclAccC, NodeRecC, PG_MAX_ALLOC_SIZE, SIFT_EMIT_STREAM_NPOOLS, SIFT_EMIT_STREAM_POOL_CAP,
+    SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_IMPURE, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L2_HAS_MONTHMAP,
+    SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1,
+    SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS,
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_TWO_HOP,
-    SIFT_TOPK_COMPACT_GRANS, SiftArrivalRangeC, SiftBuildSpecSnapC, SiftBuildViewC, SiftEmitC,
-    SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC, SiftPartContribWriterC, SiftScopeBaseBinsC,
-    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranRefC, SiftScopeL1NodeC,
-    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC,
-    SiftScopeSortC, SiftScopeWriteC, SiftScopeYearTableC, StringInfoDataC,
-    sift_f2a_allocset_exact_create, sift_f2a_bld_base_bins_of, sift_f2a_bld_cmp_u32_cb,
-    sift_f2a_bld_coalesced_cmp_cb, sift_f2a_bld_mem_end, sift_f2a_bld_mem_used,
-    sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase, sift_f2a_bld_register_key_cb,
-    sift_f2a_bld_stats_copy, sift_f2a_bld_testing_log_fanout, sift_f2a_bld_zero_time_runs,
-    sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_mcxt_delete, sift_f2a_mcxt_delete_release,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
+    SIFT_TOPK_COMPACT_GRANS, SiftArrivalRangeC, SiftBuildSpecSnapC, SiftBuildViewC, SiftEmitC, SiftKeyExclC,
+    SiftKeyNodeRecC, SiftKeyRecC, SiftPartContribWriterC, SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeDayTableC,
+    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePoolC, SiftScopeSectionC,
+    SiftScopeShapeC, SiftScopeSortC, SiftScopeWriteC, SiftScopeYearTableC, StringInfoDataC,
+    sift_f2a_allocset_exact_create, sift_f2a_bld_base_bins_of, sift_f2a_bld_cmp_u32_cb, sift_f2a_bld_coalesced_cmp_cb,
+    sift_f2a_bld_mem_end, sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase,
+    sift_f2a_bld_register_key_cb, sift_f2a_bld_stats_copy, sift_f2a_bld_testing_log_fanout,
+    sift_f2a_bld_zero_time_runs, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_mcxt_delete,
+    sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::{
     sift_rs_f2a_sbld_encode_l1_node, sift_rs_f2a_sbld_fold_l1_to_l2, sift_sbld_release_open_l1,
 };
 use crate::f2::cube::build_run::{
-    SiftSbldRawIterState, sift_rs_f2a_sbld_raw_close, sift_rs_f2a_sbld_raw_next,
-    sift_rs_f2a_sbld_raw_open, sift_rs_f2a_sbld_runs_end,
+    SiftSbldRawIterState, sift_rs_f2a_sbld_raw_close, sift_rs_f2a_sbld_raw_next, sift_rs_f2a_sbld_raw_open,
+    sift_rs_f2a_sbld_runs_end,
 };
-use crate::f2::cube::build_time::{
-    sift_rs_f2a_sbld_time_cut, sift_rs_f2a_sbld_time_emit, sift_scope_build_abort,
-};
+use crate::f2::cube::build_time::{sift_rs_f2a_sbld_time_cut, sift_rs_f2a_sbld_time_emit, sift_scope_build_abort};
 use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 use crate::f2::cube::cube::{
-    scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge,
-    sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_scube_sort, sift_smonth_free,
-    sift_smonth_init, sift_smonth_sort,
+    scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
+    sift_scube_free, sift_scube_sort, sift_smonth_free, sift_smonth_init, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge,
-    sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init, sift_sday_sort, sift_syear_free,
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge, sift_rs_f2a_syear_from_months,
+    sift_sday_free, sift_sday_init, sift_sday_sort, sift_syear_free,
 };
 use crate::f2::cube::emit::{scope_l0_entry_bytes, sift_emit_parts, sift_rs_f2a_l2_block_ex};
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_is_shard,
-    sift_emit_stream_mem_used, sift_emit_stream_opt, sift_emit_stream_set_budget,
-    sift_emit_stream_set_peak, sift_emit_stream_share_room, sift_rs_f2a_emit_stream_begin,
-    sift_rs_f2a_emit_stream_finish, sift_rs_f2a_emit_stream_key_begin,
+    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_is_shard, sift_emit_stream_mem_used,
+    sift_emit_stream_opt, sift_emit_stream_set_budget, sift_emit_stream_set_peak, sift_emit_stream_share_room,
+    sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish, sift_rs_f2a_emit_stream_key_begin,
     sift_rs_f2a_emit_stream_key_finish, sift_rs_f2a_emit_stream_l1_node,
 };
 use crate::f2::cube::ent_month::sift_rs_f2a_em_finish;
@@ -53,23 +46,18 @@ use crate::f2::cube::evict::{
 };
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_low_bits};
 use crate::f2::cube::heap::{sift_mheap_free, sift_topk_release};
-use crate::f2::cube::join_coal::{
-    sift_rs_f2a_join_coal_fold_members, sift_rs_f2a_l1_encode_full_ex,
-};
+use crate::f2::cube::join_coal::{sift_rs_f2a_join_coal_fold_members, sift_rs_f2a_l1_encode_full_ex};
 use crate::f2::cube::mpost::{sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish_source};
 use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_close, sift_rs_f2a_pcw_finish, sift_rs_f2a_sbld_pcontrib_fold_key,
     sift_rs_f2a_sbld_pcontrib_prepare,
 };
 use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_blk,
-    sift_rs_f2a_scpool_seal, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put,
-    sift_scpool_attach_budget, sift_scpool_close, sift_scpool_close_unwind, sift_scpool_section,
-    sift_scsort_close, sift_scsort_init,
+    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_seal,
+    sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_attach_budget, sift_scpool_close,
+    sift_scpool_close_unwind, sift_scpool_section, sift_scsort_close, sift_scsort_init,
 };
-use crate::f2::cube::topk::{
-    sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_write, sift_rs_f2a_rings_write,
-};
+use crate::f2::cube::topk::{sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_write, sift_rs_f2a_rings_write};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
@@ -84,11 +72,7 @@ pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
 }
 use crate::f2::cube::build::scope_independent_slices;
 #[inline]
-const fn mmap_stored(
-    a: &crate::f2::cube::abi::SiftMonthMapAccC,
-    ngranules: u32,
-    nl2_months: u32,
-) -> bool {
+const fn mmap_stored(a: &crate::f2::cube::abi::SiftMonthMapAccC, ngranules: u32, nl2_months: u32) -> bool {
     a.n > 0 && (ngranules > 1 || a.n > nl2_months)
 }
 #[inline]
@@ -135,12 +119,7 @@ struct CoalescedRec {
 sift_pg_base::from_zeros!(CoalescedRec);
 pub unsafe extern "C" fn sift_rs_f2a_sbld_coalesced_cmp(a: *const c_void, b: *const c_void) -> i32 {
     let (x, y) = unsafe { (&*a.cast::<CoalescedRec>(), &*b.cast::<CoalescedRec>()) };
-    match x
-        .node
-        .member_lo
-        .cmp(&y.node.member_lo)
-        .then_with(|| x.first_arrival.cmp(&y.first_arrival))
-    {
+    match x.node.member_lo.cmp(&y.node.member_lo).then_with(|| x.first_arrival.cmp(&y.first_arrival)) {
         Ordering::Less => -1,
         Ordering::Greater => 1,
         Ordering::Equal => 0,
@@ -160,10 +139,7 @@ fn end_node_section(
     out: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
     if nd.block_off > l1_sec.len || u64::from(nd.block_len) > l1_sec.len - nd.block_off {
-        return Err(crate::err_of(
-            SiftStatus::ErrInvariant,
-            "scope build: L1 block outside pool",
-        ));
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: L1 block outside pool"));
     }
     let mut block = *l1_sec;
     if !block.p.is_null() {
@@ -218,12 +194,7 @@ unsafe fn load_end_node_at(
             u64::from(node.d.ref_off),
             u64::from(node.d.ref_len),
         )?;
-        let st = decode_l1_refs(
-            bytes,
-            node.d.ref_len,
-            u32::from(node.d.nrefs),
-            &mut end.refs,
-        );
+        let st = decode_l1_refs(bytes, node.d.ref_len, u32::from(node.d.nrefs), &mut end.refs);
         if !owned.is_null() {
             pfree(owned);
         }
@@ -240,8 +211,7 @@ unsafe fn view_read_cube_from_block(
     err_msg: &str,
 ) -> Result<SiftScopeCubeAccC, sift_host::SiftError> {
     unsafe {
-        let (owned, bytes) =
-            crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len))?;
+        let (owned, bytes) = crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len))?;
         let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
         let res = sift_rs_f2a_scube_read_bytes(bytes, len, &raw mut c, true, true, &mut ok);
@@ -296,10 +266,8 @@ unsafe fn decode_end_block(
         }
         let mcsz = size_of::<SiftScopeMonthCellC>() as u64;
         for j in 0..u32::from(nd.nmonths) {
-            let cell: SiftScopeMonthCellC = crate::f2::cube::read_pod(
-                ptr::from_ref(block),
-                u64::from(nd.month_dir_off) + u64::from(j) * mcsz,
-            )?;
+            let cell: SiftScopeMonthCellC =
+                crate::f2::cube::read_pod(ptr::from_ref(block), u64::from(nd.month_dir_off) + u64::from(j) * mcsz)?;
             decode_merge_block_cube(
                 block,
                 cell.cube_off,
@@ -340,12 +308,7 @@ unsafe fn decode_end_block(
                 ));
             }
             if from_days {
-                crate::f2::cube::join::monthmap::merge_and_free_days(
-                    &raw mut tmp_days,
-                    l1_sh,
-                    c_months,
-                    c_days,
-                )?;
+                crate::f2::cube::join::monthmap::merge_and_free_days(&raw mut tmp_days, l1_sh, c_months, c_days)?;
             }
         }
         if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nd.excl_len > 0 {
@@ -360,11 +323,7 @@ unsafe fn decode_end_block(
             let res = sift_rs_f2a_l1_excl_fold(
                 bytes,
                 nd.excl_len,
-                if !c_all.is_null() {
-                    &raw mut ea
-                } else {
-                    ptr::null_mut()
-                },
+                if !c_all.is_null() { &raw mut ea } else { ptr::null_mut() },
                 &mut ce.months,
                 &mut ce.days,
                 &mut ok,
@@ -461,7 +420,6 @@ pub(crate) mod coalesce;
 pub(crate) mod emit;
 pub use coalesce::*;
 use coalesce::{
-    emit_key_nodes_coalesced_stream, emit_node_direct, end_next_key, release_key_acc, settle_key,
-    update_stream_room,
+    emit_key_nodes_coalesced_stream, emit_node_direct, end_next_key, release_key_acc, settle_key, update_stream_room,
 };
 pub use emit::*;

@@ -59,11 +59,7 @@ impl ForeignRun {
     #[inline]
     pub const fn step_to(&self, h: &ForeignEntryHdr) -> u64 {
         let tid = h.tid();
-        if self.step > 0 {
-            self.step as u64
-        } else {
-            tid.saturating_sub(self.tid)
-        }
+        if self.step > 0 { self.step as u64 } else { tid.saturating_sub(self.tid) }
     }
 
     #[inline]
@@ -97,11 +93,7 @@ impl ForeignRun {
         }
         let d = tid - self.tid;
         let step = if self.step == 0 { 1 } else { self.step as u64 };
-        if d.is_multiple_of(step) && d / step < (self.len as u64) {
-            Some((d / step) as usize)
-        } else {
-            None
-        }
+        if d.is_multiple_of(step) && d / step < (self.len as u64) { Some((d / step) as usize) } else { None }
     }
 
     #[inline]
@@ -124,10 +116,7 @@ impl ForeignRun {
 
 /// Compacts `runs` in place, retaining only elements satisfying `keep`.
 /// Returns the new length.
-pub fn retain_runs_in_place(
-    runs: &mut [ForeignRun],
-    mut keep: impl FnMut(&ForeignRun) -> bool,
-) -> usize {
+pub fn retain_runs_in_place(runs: &mut [ForeignRun], mut keep: impl FnMut(&ForeignRun) -> bool) -> usize {
     let mut out = 0usize;
     for i in 0..runs.len() {
         if keep(&runs[i]) {
@@ -145,14 +134,9 @@ pub fn retain_runs_in_place(
 pub fn merge_runs_tail(runs: &mut [ForeignRun], sorted: usize) {
     let k = runs.len().saturating_sub(sorted);
     if k > 1 {
-        sift_host::sort::sort_unstable_by(&mut runs[sorted..], &mut |a, b| {
-            a.tid.cmp(&b.tid).then(a.seq.cmp(&b.seq))
-        });
+        sift_host::sort::sort_unstable_by(&mut runs[sorted..], &mut |a, b| a.tid.cmp(&b.tid).then(a.seq.cmp(&b.seq)));
     }
-    if k == 0
-        || sorted == 0
-        || (runs[sorted - 1].tid, runs[sorted - 1].seq) <= (runs[sorted].tid, runs[sorted].seq)
-    {
+    if k == 0 || sorted == 0 || (runs[sorted - 1].tid, runs[sorted - 1].seq) <= (runs[sorted].tid, runs[sorted].seq) {
         return;
     }
     let mut stack_tail = [ForeignRun::default(); 16];
@@ -168,10 +152,7 @@ pub fn merge_runs_tail(runs: &mut [ForeignRun], sorted: usize) {
     let mut j = tail.len() as isize - 1;
     let mut o = runs.len() as isize - 1;
     while j >= 0 {
-        if i >= 0
-            && (runs[i as usize].tid, runs[i as usize].seq)
-                > (tail[j as usize].tid, tail[j as usize].seq)
-        {
+        if i >= 0 && (runs[i as usize].tid, runs[i as usize].seq) > (tail[j as usize].tid, tail[j as usize].seq) {
             runs[o as usize] = runs[i as usize];
             i -= 1;
         } else {
@@ -198,11 +179,7 @@ impl Default for ScanHdrs {
 
 impl ScanHdrs {
     pub fn new() -> Self {
-        Self {
-            buf: [ForeignEntryHdr::default(); INLINE_SCAN_CAP],
-            len: 0,
-            heap: Vec::new(),
-        }
+        Self { buf: [ForeignEntryHdr::default(); INLINE_SCAN_CAP], len: 0, heap: Vec::new() }
     }
 
     pub fn push(&mut self, h: ForeignEntryHdr) {
@@ -219,11 +196,7 @@ impl ScanHdrs {
     }
 
     pub fn as_slice(&self) -> &[ForeignEntryHdr] {
-        if self.heap.is_empty() {
-            &self.buf[..self.len]
-        } else {
-            self.heap.as_slice()
-        }
+        if self.heap.is_empty() { &self.buf[..self.len] } else { self.heap.as_slice() }
     }
 }
 
@@ -252,11 +225,8 @@ pub fn scan_matching_runs(runs: &[ForeignRun], maxspan: u32, tid: u64) -> ScanHd
             }
         }
     }
-    let before: &mut [(u64, usize, usize)] = if before_heap.is_empty() {
-        &mut before_buf[..before_len]
-    } else {
-        &mut before_heap
-    };
+    let before: &mut [(u64, usize, usize)] =
+        if before_heap.is_empty() { &mut before_buf[..before_len] } else { &mut before_heap };
     if before.len() > 1 {
         sift_host::sort::sort_unstable_by_key(&mut before[..], |b| core::cmp::Reverse(b.0));
     }
@@ -264,8 +234,8 @@ pub fn scan_matching_runs(runs: &[ForeignRun], maxspan: u32, tid: u64) -> ScanHd
     let mut i = end as isize - 1;
     let mut j = 0usize;
     while i >= at as isize || j < before.len() {
-        let take_at = i >= at as isize
-            && (j == before.len() || runs[i as usize].seq.cmp(&before[j].0) == Ordering::Greater);
+        let take_at =
+            i >= at as isize && (j == before.len() || runs[i as usize].seq.cmp(&before[j].0) == Ordering::Greater);
         if take_at {
             out.push(runs[i as usize].hdr_at(0));
             i -= 1;

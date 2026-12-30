@@ -95,25 +95,15 @@ pub fn partition_fused_arms(kept_raw: &[bool], detached: &[bool]) -> (Vec<bool>,
     let n = kept_raw.len().min(detached.len());
     let kept_cnt = kept_raw[..n].iter().filter(|&&k| k).count();
     let multi = kept_cnt >= 2;
-    let final_kept: Vec<bool> = if multi {
-        kept_raw[..n].to_vec()
-    } else {
-        vec![false; n]
-    };
-    let alone: Vec<_> = (0..n)
-        .filter_map(|i| (!final_kept[i] && !detached[i]).then(|| i))
-        .collect();
+    let final_kept: Vec<bool> = if multi { kept_raw[..n].to_vec() } else { vec![false; n] };
+    let alone: Vec<_> = (0..n).filter_map(|i| (!final_kept[i] && !detached[i]).then(|| i)).collect();
     (final_kept, alone, multi)
 }
 
 /// Computes the effective group Top-K bound (`bind_group_bound`).
 #[inline]
 pub const fn effective_group_topk(par_strategy: i32, given_k: u32, max_k: u32) -> u32 {
-    if par_strategy != 0 && given_k > max_k {
-        0
-    } else {
-        given_k
-    }
+    if par_strategy != 0 && given_k > max_k { 0 } else { given_k }
 }
 
 /// Computes `spec->skip_rows` for row Top-N (`agg_run_rows`).

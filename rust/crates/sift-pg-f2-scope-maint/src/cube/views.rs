@@ -6,9 +6,9 @@
 
 use crate::f2::consts::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_ROLLUPS_CAP};
 use crate::f2::cube::abi::{
-    SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDimC, SiftScopeDimDescC, SiftScopeL0SliceEntryC,
-    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMetaHeaderC,
-    SiftScopePartMapEntryC, SiftScopeRollupDefC, SiftScopeShapeC,
+    SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDimC, SiftScopeDimDescC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC,
+    SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePartMapEntryC,
+    SiftScopeRollupDefC, SiftScopeShapeC,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
@@ -39,11 +39,7 @@ impl<'a> MetaView<'a> {
     /// that outlives `'a`.
     #[inline]
     pub unsafe fn from_ptr(ptr: *const SiftScopeMetaC) -> Option<Self> {
-        if ptr.is_null() {
-            None
-        } else {
-            Some(Self(unsafe { &*ptr }))
-        }
+        if ptr.is_null() { None } else { Some(Self(unsafe { &*ptr })) }
     }
 
     #[inline]
@@ -63,11 +59,7 @@ impl<'a> MetaView<'a> {
 
     #[inline]
     pub fn delta_overlay(&self) -> Option<&'a SiftScopeMetaC> {
-        if self.0.delta_overlay.is_null() {
-            None
-        } else {
-            Some(unsafe { &*self.0.delta_overlay })
-        }
+        if self.0.delta_overlay.is_null() { None } else { Some(unsafe { &*self.0.delta_overlay }) }
     }
 
     #[inline]
@@ -131,11 +123,7 @@ impl<'a> CubeAccView<'a> {
     /// that outlives `'a`.
     #[inline]
     pub unsafe fn from_ptr(ptr: *const SiftScopeCubeAccC) -> Option<Self> {
-        if ptr.is_null() {
-            None
-        } else {
-            Some(Self(unsafe { &*ptr }))
-        }
+        if ptr.is_null() { None } else { Some(Self(unsafe { &*ptr })) }
     }
 
     #[inline]
@@ -172,11 +160,7 @@ impl<'a> CubeAccView<'a> {
             return None;
         }
         let ptr = self.0.dset[idx];
-        if ptr.is_null() {
-            None
-        } else {
-            Some(unsafe { &*ptr })
-        }
+        if ptr.is_null() { None } else { Some(unsafe { &*ptr }) }
     }
 }
 
@@ -197,11 +181,7 @@ impl<'a> CubeAccViewMut<'a> {
     /// `SiftScopeCubeAccC` that outlives `'a`.
     #[inline]
     pub unsafe fn from_ptr(ptr: *mut SiftScopeCubeAccC) -> Option<Self> {
-        if ptr.is_null() {
-            None
-        } else {
-            Some(Self(unsafe { &mut *ptr }))
-        }
+        if ptr.is_null() { None } else { Some(Self(unsafe { &mut *ptr })) }
     }
 
     #[inline]
@@ -264,12 +244,7 @@ impl<'a> CubeAccViewMut<'a> {
         other: CubeAccView<'_>,
         mut f: impl FnMut(u32, &mut SiftScopeLeafAggC, &SiftScopeLeafAggC),
     ) {
-        for (m, (dst, src)) in self
-            .measures_mut()
-            .iter_mut()
-            .zip(other.measures().iter())
-            .enumerate()
-        {
+        for (m, (dst, src)) in self.measures_mut().iter_mut().zip(other.measures().iter()).enumerate() {
             f(m as u32, dst, src);
         }
     }
@@ -293,10 +268,6 @@ impl<'a> CubeAccViewMut<'a> {
             return None;
         }
         let ptr = self.0.dset[idx];
-        if ptr.is_null() {
-            None
-        } else {
-            Some(unsafe { &mut *ptr })
-        }
+        if ptr.is_null() { None } else { Some(unsafe { &mut *ptr }) }
     }
 }

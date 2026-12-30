@@ -1,6 +1,6 @@
 use crate::types::{
-    CSiftCompactBatch, CSiftCompactCut, CSiftCompactGroup, CSiftCompactPolicy, CSiftCompactResult,
-    CSiftMaintWindow, CSiftPartitionEntry,
+    CSiftCompactBatch, CSiftCompactCut, CSiftCompactGroup, CSiftCompactPolicy, CSiftCompactResult, CSiftMaintWindow,
+    CSiftPartitionEntry,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel};

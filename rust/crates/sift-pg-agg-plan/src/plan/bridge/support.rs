@@ -19,10 +19,7 @@ pub(crate) unsafe fn initialized_slot<'a, T>(ptr: *const T, index: usize) -> &'a
     unsafe { &crate::guard::opt_slice(ptr.add(index), 1)[0] }
 }
 #[inline]
-pub(crate) unsafe fn output_slots<'a, T>(
-    ptr: *mut T,
-    len: usize,
-) -> &'a mut [core::mem::MaybeUninit<T>] {
+pub(crate) unsafe fn output_slots<'a, T>(ptr: *mut T, len: usize) -> &'a mut [core::mem::MaybeUninit<T>] {
     unsafe { crate::guard::opt_slice_mut(ptr.cast(), len) }
 }
 pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
@@ -59,8 +56,7 @@ pub unsafe fn host_free_ptr<T>(p: *mut T) {
     }
 }
 use crate::plan::abi::star::{
-    SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_filters, star_keeps_fact,
-    star_period,
+    SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_filters, star_keeps_fact, star_period,
 };
 use core::ffi::{c_char, c_int};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
@@ -148,20 +144,18 @@ pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     }
 }
 pub(crate) use planner_reads::{
-    add_statistic, agg_plan_fields, agg_plan_seed_fields, aggref_fields, allow_batches,
-    arm_has_marker, array_op_fields, bin_fields, bind_relation_leaves, bool_expr_fields,
-    column_has_array_length, column_is_keymap_type, const_fields, cte_fields, current_context,
-    estate_query_context, expression_kind, func_expr_fields, fuse_cohort_arms_offset,
-    group_by_distinct, has_many_members, heap_vet_stats, in_parallel_worker, index_key_at,
-    join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build, join_dsm_fields,
-    join_dsm_has_error, join_dsm_init, join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats,
-    join_dsm_set_error, null_test_fields, op_expr_fields, page_cost_or_alignment, param_fields,
-    path_fields, plan_disabled_cost, plan_fields, planned_statement_fields, planner_fields,
-    prunes_partitions_at_start, query_fields, range_table_fields, relabel_arg, relation_fields,
-    relation_tuples_or_operator_cost, restrict_clause, restrict_fields, rte_inherits,
-    scope_show_fields, set_left_plan, set_list_item, set_plan_tree, set_right_plan,
-    set_subquery_plan, sort_group_fields, spec_part_source, starts_with_const, string_value,
-    sublink_is_any_or_exists, target_entry_fields, two_input_states, var_fields,
+    add_statistic, agg_plan_fields, agg_plan_seed_fields, aggref_fields, allow_batches, arm_has_marker,
+    array_op_fields, bin_fields, bind_relation_leaves, bool_expr_fields, column_has_array_length,
+    column_is_keymap_type, const_fields, cte_fields, current_context, estate_query_context, expression_kind,
+    func_expr_fields, fuse_cohort_arms_offset, group_by_distinct, has_many_members, heap_vet_stats, in_parallel_worker,
+    index_key_at, join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build, join_dsm_fields,
+    join_dsm_has_error, join_dsm_init, join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats, join_dsm_set_error,
+    null_test_fields, op_expr_fields, page_cost_or_alignment, param_fields, path_fields, plan_disabled_cost,
+    plan_fields, planned_statement_fields, planner_fields, prunes_partitions_at_start, query_fields,
+    range_table_fields, relabel_arg, relation_fields, relation_tuples_or_operator_cost, restrict_clause,
+    restrict_fields, rte_inherits, scope_show_fields, set_left_plan, set_list_item, set_plan_tree, set_right_plan,
+    set_subquery_plan, sort_group_fields, spec_part_source, starts_with_const, string_value, sublink_is_any_or_exists,
+    target_entry_fields, two_input_states, var_fields,
 };
 #[inline]
 pub fn node_kind(n: *const sift_abi::PgNode) -> u64 {
@@ -215,20 +209,12 @@ pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {
     Ok(v as u32)
 }
 #[inline]
-pub fn walk_ast_sub(
-    sub: i64,
-    node: *mut sift_abi::PgNode,
-    ctx: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn walk_ast_sub(sub: i64, node: *mut sift_abi::PgNode, ctx: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut v = 0;
     crate::plan::bridge::pg::planner::call_host(|e| unsafe {
         match sub {
-            0 => crate::plan::bridge::pg::planner::sift_pg_plan_expression_tree_walker(
-                node, ctx, &raw mut v, e,
-            ),
-            2 => crate::plan::bridge::pg::planner::sift_pg_plan_query_tree_walker(
-                node, ctx, &raw mut v, e,
-            ),
+            0 => crate::plan::bridge::pg::planner::sift_pg_plan_expression_tree_walker(node, ctx, &raw mut v, e),
+            2 => crate::plan::bridge::pg::planner::sift_pg_plan_query_tree_walker(node, ctx, &raw mut v, e),
             _ => sift_abi::SiftStatus::ErrInvalidParam,
         }
     })?;
@@ -238,12 +224,7 @@ pub fn walk_ast_sub(
 pub fn var_info(expr: *const sift_abi::PgNode) -> (u32, i16, u32, u32) {
     let mut vi = [0u64; 6];
     let _ = var_fields(expr, vi.as_mut_ptr().cast());
-    (
-        vi[0] as u32,
-        vi[1] as i64 as i16,
-        vi[2] as u32,
-        vi[3] as u32,
-    )
+    (vi[0] as u32, vi[1] as i64 as i16, vi[2] as u32, vi[3] as u32)
 }
 #[derive(Debug, Clone, Copy)]
 pub struct BinaryOperator {
@@ -314,20 +295,12 @@ pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> Si
 pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCardStatsView {
     unsafe { util::sift_agg_rel_card_view(relid, is_table) }.cast()
 }
-pub unsafe fn sift_agg_scope_route_same(
-    a: *const sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> bool {
+pub unsafe fn sift_agg_scope_route_same(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> bool {
     unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast()) }
 }
 pub use super::host_alloc_in;
-pub unsafe fn host_realloc_ptr(
-    p: *mut sift_abi::PgNode,
-    new_bytes: usize,
-) -> *mut sift_abi::PgNode {
-    unsafe {
-        sift_host_realloc(p.cast(), ptr::null_mut(), new_bytes.max(1), ptr::null_mut()).cast()
-    }
+pub unsafe fn host_realloc_ptr(p: *mut sift_abi::PgNode, new_bytes: usize) -> *mut sift_abi::PgNode {
+    unsafe { sift_host_realloc(p.cast(), ptr::null_mut(), new_bytes.max(1), ptr::null_mut()).cast() }
 }
 pub unsafe fn sift_agg_param_value(
     params: *const sift_abi::PgNode,

@@ -4,12 +4,8 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use crate::ast::{
-    EK_VAR, PgAstHost, PgPtr, RTEK_CTE, RTEK_FUNCTION, RTEK_RELATION, RTEK_SUBQUERY, RTEK_VALUES,
-};
-use crate::pipe::{
-    JMODE_INNER_EQUI, JMODE_RANGE_SEMI, JMODE_RANGE_SMALL, JMODE_SEMI_EQUI, mode_preserves_dim,
-};
+use crate::ast::{EK_VAR, PgAstHost, PgPtr, RTEK_CTE, RTEK_FUNCTION, RTEK_RELATION, RTEK_SUBQUERY, RTEK_VALUES};
+use crate::pipe::{JMODE_INNER_EQUI, JMODE_RANGE_SEMI, JMODE_RANGE_SMALL, JMODE_SEMI_EQUI, mode_preserves_dim};
 
 pub(crate) const DEFAULT_NUM_DISTINCT: f64 = 200.0;
 pub(crate) const ROLE_FACT: i32 = -2;
@@ -66,13 +62,7 @@ pub trait LateralKeysHost: PgAstHost {
 
     fn sj_info(&mut self, sj: PgPtr) -> Result<(i32, PgPtr, PgPtr, PgPtr, u32), Self::Err>;
     fn rinfo_info(&mut self, ri: PgPtr) -> Result<(PgPtr, PgPtr, bool), Self::Err>;
-    fn gen_join_implied_eqs(
-        &mut self,
-        root: PgPtr,
-        all: PgPtr,
-        outer: PgPtr,
-        rel: PgPtr,
-    ) -> Result<PgPtr, Self::Err>;
+    fn gen_join_implied_eqs(&mut self, root: PgPtr, all: PgPtr, outer: PgPtr, rel: PgPtr) -> Result<PgPtr, Self::Err>;
     fn pull_var_clause(&mut self, node: PgPtr) -> Result<PgPtr, Self::Err>;
 
     fn rinfos_may_raise(&mut self, l: PgPtr) -> Result<bool, Self::Err>;
@@ -122,11 +112,7 @@ const JOIN_FULL: i32 = 2;
 const JOIN_SEMI: i32 = 4;
 
 /// Implements `sift_agg_outer_cols_match`.
-pub fn outer_cols_match<H: PgAstHost>(
-    h: &mut H,
-    cols: PgPtr,
-    probes: PgPtr,
-) -> Result<bool, H::Err> {
+pub fn outer_cols_match<H: PgAstHost>(h: &mut H, cols: PgPtr, probes: PgPtr) -> Result<bool, H::Err> {
     let nc = h.list_len(cols)?;
     if nc == 0 {
         return Ok(false);
@@ -142,10 +128,7 @@ pub fn outer_cols_match<H: PgAstHost>(
     }
     for c in h.list_items(cols)? {
         let vi = h.var_info(c)?;
-        if !pvars
-            .iter()
-            .any(|&(vn, va)| vn == vi.varno && va == vi.varattno)
-        {
+        if !pvars.iter().any(|&(vn, va)| vn == vi.varno && va == vi.varattno) {
             return Ok(false);
         }
     }
@@ -188,11 +171,7 @@ fn filter_rte_ok<H: LateralKeysHost>(h: &mut H, root: PgPtr, rte: PgPtr) -> Resu
             Ok(!recursive && cq != 0 && !h.node_volatile(cq)? && !h.node_may_raise(cq)?)
         }
         RTEK_SUBQUERY => {
-            if ri.subquery == 0
-                || ri.security_barrier
-                || ri.lateral
-                || h.query_has_mod_or_rowmarks(ri.subquery)?
-            {
+            if ri.subquery == 0 || ri.security_barrier || ri.lateral || h.query_has_mod_or_rowmarks(ri.subquery)? {
                 return Ok(false);
             }
             Ok(!h.node_volatile(ri.subquery)?
@@ -222,12 +201,7 @@ fn filter_rel_ok<H: LateralKeysHost>(h: &mut H, root: PgPtr, rel: PgPtr) -> Resu
         && !h.node_volatile(rs.baserestrictinfo)?)
 }
 
-fn tie_ok<H: LateralKeysHost>(
-    h: &mut H,
-    all: PgPtr,
-    rel_ids: PgPtr,
-    ri: PgPtr,
-) -> Result<bool, H::Err> {
+fn tie_ok<H: LateralKeysHost>(h: &mut H, all: PgPtr, rel_ids: PgPtr, ri: PgPtr) -> Result<bool, H::Err> {
     let (clause, req, _) = h.rinfo_info(ri)?;
     if !h.bms_is_subset(req, all)?
         || !h.bms_overlap(req, rel_ids)?
@@ -416,10 +390,7 @@ pub(crate) fn key_filter_rels<H: LateralKeysHost>(
     let oj_rels = h.root_outer_join_rels(root)?;
     for d in 0..at {
         let dim = h.shape_dim(sh, d)?;
-        if dim.lateral
-            || dim.rel == 0
-            || (dim.mode != JMODE_INNER_EQUI && dim.mode != JMODE_SEMI_EQUI)
-        {
+        if dim.lateral || dim.rel == 0 || (dim.mode != JMODE_INNER_EQUI && dim.mode != JMODE_SEMI_EQUI) {
             continue;
         }
         let mut unsafe_sj = false;
@@ -443,11 +414,7 @@ pub(crate) fn key_filter_rels<H: LateralKeysHost>(
         let mut dim_ok = true;
         let mut cands: Vec<(PgPtr, u32, PgPtr)> = Vec::new();
         for r in members {
-            let rel = if (r as usize) < sz {
-                h.root_simple_rel(root, r as usize)?
-            } else {
-                0
-            };
+            let rel = if (r as usize) < sz { h.root_simple_rel(root, r as usize)? } else { 0 };
             if rel == 0 || !filter_rel_ok(h, root, rel)? {
                 dim_ok = false;
                 break;
@@ -498,12 +465,7 @@ pub(crate) fn key_filter_rels<H: LateralKeysHost>(
 }
 
 /// Implements `sift_agg_keys_rows`.
-pub fn keys_rows<H: LateralKeysHost>(
-    h: &mut H,
-    root: PgPtr,
-    rels: PgPtr,
-    cols: PgPtr,
-) -> Result<f64, H::Err> {
+pub fn keys_rows<H: LateralKeysHost>(h: &mut H, root: PgPtr, rels: PgPtr, cols: PgPtr) -> Result<f64, H::Err> {
     let rel_items = h.list_items(rels)?;
     let fact = rel_items[0];
     let mut rows = h.fact_filtered_rows(root, fact)?;
@@ -528,12 +490,7 @@ pub fn keys_rows<H: LateralKeysHost>(
     Ok(rows.min(keys))
 }
 
-fn filter_dim_ok<H: LateralKeysHost>(
-    h: &mut H,
-    root: PgPtr,
-    dim: &JoinDimSnap,
-    have: PgPtr,
-) -> Result<bool, H::Err> {
+fn filter_dim_ok<H: LateralKeysHost>(h: &mut H, root: PgPtr, dim: &JoinDimSnap, have: PgPtr) -> Result<bool, H::Err> {
     let Some(r) = h.bms_singleton(dim.rels)? else {
         return Ok(false);
     };
@@ -560,13 +517,7 @@ fn filter_dim_ok<H: LateralKeysHost>(
         }
     }
     let rinfo = h.rte_info(root, rte)?;
-    h.filter_dim_keys_unique(
-        root,
-        rel,
-        have,
-        dim.mode == JMODE_SEMI_EQUI,
-        rinfo.kind == RTEK_RELATION,
-    )
+    h.filter_dim_keys_unique(root, rel, have, dim.mode == JMODE_SEMI_EQUI, rinfo.kind == RTEK_RELATION)
 }
 
 /// Implements `sift_agg_keys_filter_dims`.
@@ -624,24 +575,14 @@ pub(crate) fn keys_filter_dims<H: LateralKeysHost>(
     Ok(rels)
 }
 
-fn key_rel<H: LateralKeysHost>(
-    h: &mut H,
-    root: PgPtr,
-    sh: PgPtr,
-    at: usize,
-    col: PgPtr,
-) -> Result<PgPtr, H::Err> {
+fn key_rel<H: LateralKeysHost>(h: &mut H, root: PgPtr, sh: PgPtr, at: usize, col: PgPtr) -> Result<PgPtr, H::Err> {
     let role = h.join_role(sh, col)?;
     let vi = h.var_info(col)?;
     let rte = h.planner_rt_fetch(root, vi.varno)?;
     let rinfo = h.rte_info(root, rte)?;
     if role == ROLE_ELEM {
         let rel = h.shape_elem_key_rel(sh, vi.varno)?;
-        return Ok(if rel != 0 && rinfo.kind == RTEK_FUNCTION {
-            rel
-        } else {
-            0
-        });
+        return Ok(if rel != 0 && rinfo.kind == RTEK_FUNCTION { rel } else { 0 });
     }
     let sz = h.root_rel_array_size(root)?;
     if (vi.varno as usize) >= sz {
@@ -657,10 +598,7 @@ fn key_rel<H: LateralKeysHost>(
     if role >= 0 && (role as usize) < at {
         let dim = h.shape_dim(sh, role as usize)?;
         let rs = h.rel_snap(rel)?;
-        let ok_kind = matches!(
-            rinfo.kind,
-            RTEK_RELATION | RTEK_SUBQUERY | RTEK_CTE | RTEK_VALUES
-        );
+        let ok_kind = matches!(rinfo.kind, RTEK_RELATION | RTEK_SUBQUERY | RTEK_CTE | RTEK_VALUES);
         if !dim.lateral && !rs.has_lateral && ok_kind {
             return Ok(rel);
         }
@@ -689,12 +627,7 @@ pub fn key_rels<H: LateralKeysHost>(
     rels = key_filter_rels(h, root, sh, at, rels)?;
     for d in 0..at {
         let jd = h.shape_dim(sh, d)?;
-        if !jd.lateral
-            && matches!(
-                jd.mode,
-                JMODE_INNER_EQUI | JMODE_SEMI_EQUI | JMODE_RANGE_SMALL | JMODE_RANGE_SEMI
-            )
-        {
+        if !jd.lateral && matches!(jd.mode, JMODE_INNER_EQUI | JMODE_SEMI_EQUI | JMODE_RANGE_SMALL | JMODE_RANGE_SEMI) {
             for r in h.bms_members(jd.rels)? {
                 keys_add_scope_rel(h, root, r as i32, &mut rels)?;
             }
@@ -724,10 +657,7 @@ pub fn key_ties<H: LateralKeysHost>(h: &mut H, root: PgPtr, rels: PgPtr) -> Resu
         let joins = h.list_concat(eqs, rs.joininfo)?;
         for ri in h.list_items(joins)? {
             let (clause, req, _) = h.rinfo_info(ri)?;
-            if h.bms_is_subset(req, all)?
-                && !h.node_may_raise(clause)?
-                && !h.node_volatile(clause)?
-            {
+            if h.bms_is_subset(req, all)? && !h.node_may_raise(clause)? && !h.node_volatile(clause)? {
                 ties = h.list_append_unique_ptr(ties, clause)?;
             }
         }
@@ -743,9 +673,7 @@ pub fn keys_query<H: LateralKeysHost>(
     quals: PgPtr,
     cols: PgPtr,
 ) -> Result<PgPtr, H::Err> {
-    let sz = h
-        .root_rel_array_size(root)?
-        .max(h.root_rtable_len(root)? + 1);
+    let sz = h.root_rel_array_size(root)?.max(h.root_rtable_len(root)? + 1);
     let mut map = vec![0u32; sz.max(1)];
     for (i, rel) in h.list_items(rels)?.into_iter().enumerate() {
         let rs = h.rel_snap(rel)?;

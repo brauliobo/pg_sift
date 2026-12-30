@@ -7,9 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::probe_write::{
-    PendDelRecC, ProbeDeadHitC, ProbeEntryC, probe_same_tid_end, probe_stream_next_span,
-};
+use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC, ProbeEntryC, probe_same_tid_end, probe_stream_next_span};
 use sift_host::SiftError;
 #[repr(C)]
 struct HpStreamStateC {
@@ -70,11 +68,10 @@ pub struct HeapVisibilityProbe {
     pub vm_overflow_skips: u64,
 }
 use crate::storage::root::dml::prims::{
-    sift_f2s3_hp_apply_batch_try, sift_f2s3_hp_begin_try, sift_f2s3_hp_build_gate_21_try,
-    sift_f2s3_hp_end, sift_f2s3_hp_ended_try, sift_f2s3_hp_release_buf, sift_f2s3_hp_row_gone_try,
-    sift_f2s3_hp_tuplesort_next_try, sift_f2s3_hp_tuplesort_put_try,
-    sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try, sift_f2s3_hp_vm_check_try,
-    sift_f2s3_hp_vm_contains,
+    sift_f2s3_hp_apply_batch_try, sift_f2s3_hp_begin_try, sift_f2s3_hp_build_gate_21_try, sift_f2s3_hp_end,
+    sift_f2s3_hp_ended_try, sift_f2s3_hp_release_buf, sift_f2s3_hp_row_gone_try, sift_f2s3_hp_tuplesort_next_try,
+    sift_f2s3_hp_tuplesort_put_try, sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try,
+    sift_f2s3_hp_vm_check_try, sift_f2s3_hp_vm_contains,
 };
 pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
     entries: *const ProbeEntryC,
@@ -107,22 +104,11 @@ pub unsafe extern "C" fn sift_f2s3_hp_same_tid_end_rs(
     let sl = unsafe { opt_slice(entries, lim) };
     probe_same_tid_end(sl, st, lim) as i32
 }
-unsafe fn flush_hits(
-    hits: &mut Vec<ProbeDeadHitC>,
-    apply: DeadBatchFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
+unsafe fn flush_hits(hits: &mut Vec<ProbeDeadHitC>, apply: DeadBatchFn, arg: *mut c_void) -> Result<(), SiftError> {
     if hits.is_empty() {
         return Ok(());
     }
-    unsafe {
-        sift_pg_base::host_result!(sift_f2s3_hp_apply_batch_try(
-            apply,
-            arg,
-            hits.as_ptr(),
-            hits.len() as i32
-        ))
-    }?;
+    unsafe { sift_pg_base::host_result!(sift_f2s3_hp_apply_batch_try(apply, arg, hits.as_ptr(), hits.len() as i32)) }?;
     hits.clear();
     Ok(())
 }
@@ -199,10 +185,7 @@ impl HeapVisibilityProbe {
             self.ordered_pending = true;
             if !self.ordered.is_null() {
                 let val = (packed ^ (1u64 << 63)) as i64;
-                sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_put_try(
-                    self.ordered.cast(),
-                    val
-                ))?;
+                sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_put_try(self.ordered.cast(), val))?;
             } else {
                 if self.packed.capacity() < self.max_packed && self.packed.is_empty() {
                     self.packed.reserve_exact(self.max_packed);
@@ -215,11 +198,7 @@ impl HeapVisibilityProbe {
             Ok(())
         }
     }
-    unsafe fn read_sorted_batch(
-        &mut self,
-        boundary: c_int,
-        next_block: u32,
-    ) -> Result<c_int, SiftError> {
+    unsafe fn read_sorted_batch(&mut self, boundary: c_int, next_block: u32) -> Result<c_int, SiftError> {
         if self.sift_table {
             unsafe { sift_pg_base::host_result!(sift_f2s3_hp_build_gate_21_try()) }?;
             let keep = self.entries.len();
@@ -230,11 +209,7 @@ impl HeapVisibilityProbe {
                 let tid = self.entries[i].tid;
                 let next = probe_same_tid_end(&self.entries, i, keep);
                 self.tids_probed += 1;
-                let mut rec = PendDelRecC {
-                    tid: 0,
-                    xmax: 0,
-                    cmax: 0,
-                };
+                let mut rec = PendDelRecC { tid: 0, xmax: 0, cmax: 0 };
                 let mut gone = false;
                 unsafe {
                     sift_pg_base::host_result!(sift_f2s3_hp_row_gone_try(
@@ -257,11 +232,7 @@ impl HeapVisibilityProbe {
             unsafe { (*arg.cast::<Vec<(u32, u32, PendDelRecC)>>()).push((i0, i1, rec)) };
         }
         let mut hits: Vec<ProbeDeadHitC> = Vec::new();
-        let mut st_buf = HpStreamStateC {
-            entries: self.entries.as_ptr(),
-            n: self.entries.len() as i32,
-            pos: 0,
-        };
+        let mut st_buf = HpStreamStateC { entries: self.entries.as_ptr(), n: self.entries.len() as i32, pos: 0 };
         let mut rs_ptr = ptr::null_mut();
         let mut strategy = ptr::null_mut();
         let mut carried = 0;
@@ -334,11 +305,7 @@ impl HeapVisibilityProbe {
         rec: PendDelRecC,
     ) -> Result<(), SiftError> {
         for e in &self.entries[range] {
-            hits.push(ProbeDeadHitC {
-                part_slot: e.part_slot,
-                pad: [0; 6],
-                rec,
-            });
+            hits.push(ProbeDeadHitC { part_slot: e.part_slot, pad: [0; 6], rec });
             self.dead_found += 1;
             if hits.len() >= self.hit_max {
                 unsafe { flush_hits(hits, self.apply, self.apply_arg)? };
@@ -353,8 +320,7 @@ impl HeapVisibilityProbe {
             }
             self.batches += 1;
             if self.entries.capacity() < self.max_entries {
-                self.entries
-                    .reserve(self.max_entries - self.entries.capacity());
+                self.entries.reserve(self.max_entries - self.entries.capacity());
             }
             self.entries.clear();
             if !self.ordered.is_null() {
@@ -414,11 +380,7 @@ impl HeapVisibilityProbe {
                         boundary = self.read_sorted_batch(boundary, blk)?;
                         self.entries.clear();
                     }
-                    self.entries.push(ProbeEntryC {
-                        tid,
-                        part_slot: packed as u16,
-                        pad: [0; 6],
-                    });
+                    self.entries.push(ProbeEntryC { tid, part_slot: packed as u16, pad: [0; 6] });
                 }
                 if !self.entries.is_empty() {
                     boundary = self.read_sorted_batch(boundary, INVALID_BLOCK_NUMBER)?;
@@ -433,9 +395,7 @@ impl HeapVisibilityProbe {
                 sift_f2s3_hp_release_buf(vm_buf);
             }
             if !self.ordered.is_null() {
-                let _ = sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_reset_try(
-                    self.ordered.cast()
-                ));
+                let _ = sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_reset_try(self.ordered.cast()));
             }
             self.packed.clear();
             self.ordered_pending = false;
@@ -443,8 +403,8 @@ impl HeapVisibilityProbe {
         }
     }
     pub unsafe fn end(mut self) {
-        let freed_extra = self.packed.capacity() * size_of::<u64>()
-            + self.entries.capacity() * size_of::<ProbeEntryC>();
+        let freed_extra =
+            self.packed.capacity() * size_of::<u64>() + self.entries.capacity() * size_of::<ProbeEntryC>();
         self.packed = Vec::new();
         self.entries = Vec::new();
         let mut vm_pages = 0u64;
@@ -479,11 +439,7 @@ pub unsafe extern "C" fn sift_heap_probe_ended(
     cmin: *mut u32,
     del: *mut PendDelRecC,
 ) -> bool {
-    unsafe {
-        pg_rs_call_out(heap, false, |out, eb| {
-            sift_f2s3_hp_ended_try(heap, tid, xmin, cmin, del, out, eb)
-        })
-    }
+    unsafe { pg_rs_call_out(heap, false, |out, eb| sift_f2s3_hp_ended_try(heap, tid, xmin, cmin, del, out, eb)) }
 }
 unsafe extern "C" {
     fn f2e_probe_next(

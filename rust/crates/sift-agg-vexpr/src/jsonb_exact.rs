@@ -5,17 +5,15 @@
 
 use crate::agg_root::agg_json_value_type_safe;
 use crate::ast::{
-    EK_AGGREF, EK_COALESCE, EK_COERCE_IO, EK_CONST, EK_FIELDSELECT, EK_FUNC, EK_NULLIF, EK_OP,
-    EK_RTE, EK_VAR, F_COUNT_ANY, F_COUNT_STAR, F_FLOAT4_INT2, F_FLOAT4_INT4, F_FLOAT4_INT8,
-    F_FLOAT4DIV, F_FLOAT4MI, F_FLOAT4MUL, F_FLOAT4PL, F_FLOAT8_FLOAT4, F_FLOAT8_INT2,
-    F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8DIV, F_FLOAT8MI, F_FLOAT8MUL, F_FLOAT8PL, F_FLOAT48DIV,
-    F_FLOAT48MI, F_FLOAT48MUL, F_FLOAT48PL, F_FLOAT84DIV, F_FLOAT84MI, F_FLOAT84MUL, F_FLOAT84PL,
-    F_INT4_INT2, F_INT4_NUMERIC, F_INT8_INT2, F_INT8_INT4, F_INT8PL, F_JSON_BUILD_OBJECT_ANY,
-    F_JSON_BUILD_OBJECT_EMPTY, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT,
-    F_JSONB_BUILD_OBJECT_ANY, F_JSONB_BUILD_OBJECT_EMPTY, F_JSONB_EACH, F_JSONB_EACH_TEXT,
-    F_JSONB_EXTRACT_PATH_TEXT, F_JSONB_OBJECT_FIELD_TEXT, F_JSONB_TO_RECORDSET, F_SUM_INT8,
-    OID_BOOL, OID_FLOAT4, OID_FLOAT8, OID_INT2, OID_INT4, OID_INT8, OID_JSON, OID_JSONB,
-    OID_NUMERIC, OID_TEXT, OID_TEXTARRAY, OID_UNKNOWN, OID_VARCHAR, PgAstHost, PgPtr, RTEK_CTE,
+    EK_AGGREF, EK_COALESCE, EK_COERCE_IO, EK_CONST, EK_FIELDSELECT, EK_FUNC, EK_NULLIF, EK_OP, EK_RTE, EK_VAR,
+    F_COUNT_ANY, F_COUNT_STAR, F_FLOAT4_INT2, F_FLOAT4_INT4, F_FLOAT4_INT8, F_FLOAT4DIV, F_FLOAT4MI, F_FLOAT4MUL,
+    F_FLOAT4PL, F_FLOAT8_FLOAT4, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8DIV, F_FLOAT8MI, F_FLOAT8MUL,
+    F_FLOAT8PL, F_FLOAT48DIV, F_FLOAT48MI, F_FLOAT48MUL, F_FLOAT48PL, F_FLOAT84DIV, F_FLOAT84MI, F_FLOAT84MUL,
+    F_FLOAT84PL, F_INT4_INT2, F_INT4_NUMERIC, F_INT8_INT2, F_INT8_INT4, F_INT8PL, F_JSON_BUILD_OBJECT_ANY,
+    F_JSON_BUILD_OBJECT_EMPTY, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_BUILD_OBJECT_ANY,
+    F_JSONB_BUILD_OBJECT_EMPTY, F_JSONB_EACH, F_JSONB_EACH_TEXT, F_JSONB_EXTRACT_PATH_TEXT, F_JSONB_OBJECT_FIELD_TEXT,
+    F_JSONB_TO_RECORDSET, F_SUM_INT8, OID_BOOL, OID_FLOAT4, OID_FLOAT8, OID_INT2, OID_INT4, OID_INT8, OID_JSON,
+    OID_JSONB, OID_NUMERIC, OID_TEXT, OID_TEXTARRAY, OID_UNKNOWN, OID_VARCHAR, PgAstHost, PgPtr, RTEK_CTE,
     RTEK_FUNCTION, RTEK_JOIN, RTEK_RELATION, RTEK_SUBQUERY,
 };
 
@@ -23,11 +21,7 @@ use crate::ast::{
 pub fn is_exact_jsonb_srf(fid: u32) -> bool {
     matches!(
         fid,
-        F_JSONB_TO_RECORDSET
-            | F_JSONB_EACH
-            | F_JSONB_EACH_TEXT
-            | F_JSONB_ARRAY_ELEMENTS
-            | F_JSONB_ARRAY_ELEMENTS_TEXT
+        F_JSONB_TO_RECORDSET | F_JSONB_EACH | F_JSONB_EACH_TEXT | F_JSONB_ARRAY_ELEMENTS | F_JSONB_ARRAY_ELEMENTS_TEXT
     )
 }
 
@@ -35,13 +29,7 @@ pub fn is_exact_jsonb_srf(fid: u32) -> bool {
 pub(crate) fn is_float_widen_cast(fid: u32) -> bool {
     matches!(
         fid,
-        F_FLOAT8_INT2
-            | F_FLOAT8_INT4
-            | F_FLOAT8_INT8
-            | F_FLOAT8_FLOAT4
-            | F_FLOAT4_INT2
-            | F_FLOAT4_INT4
-            | F_FLOAT4_INT8
+        F_FLOAT8_INT2 | F_FLOAT8_INT4 | F_FLOAT8_INT8 | F_FLOAT8_FLOAT4 | F_FLOAT4_INT2 | F_FLOAT4_INT4 | F_FLOAT4_INT8
     )
 }
 
@@ -83,10 +71,7 @@ pub(crate) fn is_float_div_oid(fid: u32) -> bool {
 
 #[inline]
 pub(crate) fn is_jsonb_build_key_type(oid: u32) -> bool {
-    matches!(
-        oid,
-        OID_TEXT | OID_VARCHAR | OID_UNKNOWN | OID_INT2 | OID_INT4 | OID_INT8 | OID_BOOL
-    )
+    matches!(oid, OID_TEXT | OID_VARCHAR | OID_UNKNOWN | OID_INT2 | OID_INT4 | OID_INT8 | OID_BOOL)
 }
 
 #[inline]
@@ -96,10 +81,7 @@ pub(crate) fn is_json_build_key_type(oid: u32) -> bool {
 
 #[inline]
 pub(crate) fn is_json_build_scalar_val_type(oid: u32) -> bool {
-    matches!(
-        oid,
-        OID_INT2 | OID_INT4 | OID_INT8 | OID_FLOAT4 | OID_FLOAT8 | OID_NUMERIC | OID_BOOL
-    )
+    matches!(oid, OID_INT2 | OID_INT4 | OID_INT8 | OID_FLOAT4 | OID_FLOAT8 | OID_NUMERIC | OID_BOOL)
 }
 
 /// Checks whether a schema group column path covers an SRF target path (`sift_exact_schema_covers_path`).
@@ -111,9 +93,7 @@ pub fn srf_group_path_matches(col_path: &str, single_key: Option<&str>) -> bool 
             let Some((_, after_dot)) = col_path.split_once('.') else {
                 return false;
             };
-            after_dot
-                .strip_prefix(want)
-                .is_some_and(|rest| rest == "[]")
+            after_dot.strip_prefix(want).is_some_and(|rest| rest == "[]")
         }
     }
 }
@@ -179,13 +159,7 @@ pub trait JsonbExactHost: PgAstHost {
     fn query_qual_may_raise(&mut self, q: PgPtr, quals: PgPtr) -> Result<bool, Self::Err>;
     fn query_jointree_quals(&mut self, q: PgPtr) -> Result<PgPtr, Self::Err>;
 
-    fn schema_covers_path(
-        &mut self,
-        cx: PgPtr,
-        att: i16,
-        path: PgPtr,
-        is_srf: bool,
-    ) -> Result<bool, Self::Err>;
+    fn schema_covers_path(&mut self, cx: PgPtr, att: i16, path: PgPtr, is_srf: bool) -> Result<bool, Self::Err>;
     fn rel_exact_bounded(
         &mut self,
         relid: u32,
@@ -217,11 +191,7 @@ pub(crate) fn trace_expr_to_rel<H: JsonbExactHost>(
 ) -> Result<TraceRelResult, H::Err> {
     let mut stk = h.list_copy(stack)?;
     let e = h.strip_relabel(expr)?;
-    let (mut v, head) = if e != 0 && h.expr_type(e)? == OID_JSONB {
-        h.doc_chain(e)?
-    } else {
-        (0, 0)
-    };
+    let (mut v, head) = if e != 0 && h.expr_type(e)? == OID_JSONB { h.doc_chain(e)? } else { (0, 0) };
     let mut cur_path = match &path_io {
         Some(p) => h.list_concat(head, **p)?,
         None => {
@@ -247,10 +217,7 @@ pub(crate) fn trace_expr_to_rel<H: JsonbExactHost>(
         let mut sub = 0u64;
         if rinfo.kind == RTEK_SUBQUERY {
             sub = rinfo.subquery;
-        } else if rinfo.kind == RTEK_CTE
-            && !rinfo.self_reference
-            && (rinfo.ctelevelsup as usize) < h.list_len(stk)?
-        {
+        } else if rinfo.kind == RTEK_CTE && !rinfo.self_reference && (rinfo.ctelevelsup as usize) < h.list_len(stk)? {
             let owner = h.list_nth(stk, rinfo.ctelevelsup as usize)?;
             sub = crate::ast::find_nonrec_cte_query(h, owner, rinfo.ctename)?;
             if sub != 0 && rinfo.ctelevelsup > 0 {
@@ -404,12 +371,7 @@ fn check_coalesce_all<H: JsonbExactHost>(
     Ok(true)
 }
 
-fn is_count_derived_expr<H: JsonbExactHost>(
-    h: &mut H,
-    mut e: PgPtr,
-    stack: PgPtr,
-    depth: u32,
-) -> Result<bool, H::Err> {
+fn is_count_derived_expr<H: JsonbExactHost>(h: &mut H, mut e: PgPtr, stack: PgPtr, depth: u32) -> Result<bool, H::Err> {
     loop {
         e = h.strip_relabel(e)?;
         if e == 0 || h.expr_kind(e)? != EK_FUNC {
@@ -427,16 +389,12 @@ fn is_count_derived_expr<H: JsonbExactHost>(
     }
     match h.expr_kind(e)? {
         EK_CONST => Ok(const_is_small_nonneg_int(&h.const_snap(e)?)),
-        EK_COALESCE => {
-            check_coalesce_all(h, e, |h, a| is_count_derived_expr(h, a, stack, depth + 1))
-        }
+        EK_COALESCE => check_coalesce_all(h, e, |h, a| is_count_derived_expr(h, a, stack, depth + 1)),
         EK_AGGREF => {
             let fid = h.aggref_fnoid(e)?;
             Ok(fid == F_COUNT_STAR || fid == F_COUNT_ANY)
         }
-        EK_VAR => trace_var_and_check(h, e, stack, true, |h, expr, stk| {
-            is_count_derived_expr(h, expr, stk, depth + 1)
-        }),
+        EK_VAR => trace_var_and_check(h, e, stack, true, |h, expr, stk| is_count_derived_expr(h, expr, stk, depth + 1)),
         _ => Ok(false),
     }
 }
@@ -493,21 +451,15 @@ fn check_build_object_args<H: JsonbExactHost>(
         let et = h.expr_type(a)?;
         let t = h.base_type(et)?;
         if idx.is_multiple_of(2) {
-            let key_ok = if for_jsonb {
-                is_jsonb_build_key_type(t)
-            } else {
-                is_json_build_key_type(t)
-            };
+            let key_ok = if for_jsonb { is_jsonb_build_key_type(t) } else { is_json_build_key_type(t) };
             if h.expr_kind(a)? != EK_CONST || h.const_snap(a)?.is_null || !key_ok {
                 return Ok(false);
             }
         } else {
             let val_ok = if for_jsonb {
-                agg_json_value_type_safe(t, true)
-                    || (t == OID_JSON && json_expr_safe_for_jsonb(h, a, stack, depth)?)
+                agg_json_value_type_safe(t, true) || (t == OID_JSON && json_expr_safe_for_jsonb(h, a, stack, depth)?)
             } else {
-                is_json_build_scalar_val_type(t)
-                    || (t == OID_JSON && json_expr_safe_for_jsonb(h, a, stack, depth)?)
+                is_json_build_scalar_val_type(t) || (t == OID_JSON && json_expr_safe_for_jsonb(h, a, stack, depth)?)
             };
             if !val_ok {
                 return Ok(false);
@@ -529,16 +481,14 @@ fn json_expr_safe_for_jsonb<H: JsonbExactHost>(
     }
     match h.expr_kind(e)? {
         EK_CONST => Ok(true),
-        EK_COALESCE => check_coalesce_all(h, e, |h, a| {
-            json_expr_safe_for_jsonb(h, a, stack, depth + 1)
-        }),
+        EK_COALESCE => check_coalesce_all(h, e, |h, a| json_expr_safe_for_jsonb(h, a, stack, depth + 1)),
         EK_FIELDSELECT => {
             let (arg, fieldnum) = h.fieldselect_info(e)?;
             Ok(resolve_json_source_subquery(h, arg, stack, depth + 1, fieldnum)? == Some(true))
         }
-        EK_VAR => trace_var_and_check(h, e, stack, false, |h, expr, stk| {
-            json_expr_safe_for_jsonb(h, expr, stk, depth + 1)
-        }),
+        EK_VAR => {
+            trace_var_and_check(h, e, stack, false, |h, expr, stk| json_expr_safe_for_jsonb(h, expr, stk, depth + 1))
+        }
         EK_FUNC => {
             let fi = h.op_or_func_info(e)?;
             let cat_oid = h.json_build_object_catalog_oid()?;
@@ -573,9 +523,7 @@ fn bounded_float_op_oid<H: JsonbExactHost>(
         }
         let a0 = h.list_nth(args, 0)?;
         let a1 = h.list_nth(args, 1)?;
-        return Ok(
-            is_count_derived_expr(h, a0, stack, 0)? && is_count_derived_expr(h, a1, stack, 0)?
-        );
+        return Ok(is_count_derived_expr(h, a0, stack, 0)? && is_count_derived_expr(h, a1, stack, 0)?);
     }
     if fid == F_INT4_NUMERIC {
         if nargs == 1 {
@@ -616,11 +564,7 @@ fn numeric_cast_arg_covered<H: JsonbExactHost>(
         h.coerce_io_info(n)?.0
     } else if kind == EK_FUNC {
         let fi = h.op_or_func_info(n)?;
-        if fi.nargs == 1 {
-            h.list_nth(fi.args, 0)?
-        } else {
-            0
-        }
+        if fi.nargs == 1 { h.list_nth(fi.args, 0)? } else { 0 }
     } else {
         0
     };
@@ -629,9 +573,7 @@ fn numeric_cast_arg_covered<H: JsonbExactHost>(
         return Ok(false);
     }
     let oi = h.op_or_func_info(arg)?;
-    if (oi.funcid != F_JSONB_OBJECT_FIELD_TEXT && oi.funcid != F_JSONB_EXTRACT_PATH_TEXT)
-        || oi.nargs != 2
-    {
+    if (oi.funcid != F_JSONB_OBJECT_FIELD_TEXT && oi.funcid != F_JSONB_EXTRACT_PATH_TEXT) || oi.nargs != 2 {
         return Ok(false);
     }
     let doc = h.list_nth(oi.args, 0)?;
@@ -703,11 +645,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
             h.coerce_io_info(n)?.0
         } else {
             let fi = h.op_or_func_info(n)?;
-            if fi.nargs == 1 {
-                h.list_nth(fi.args, 0)?
-            } else {
-                0
-            }
+            if fi.nargs == 1 { h.list_nth(fi.args, 0)? } else { 0 }
         };
         let atyp = if arg != 0 { h.expr_type(arg)? } else { 0 };
         if kind == EK_FUNC && !matches!(atyp, OID_TEXT | OID_JSONB | OID_VARCHAR) {
@@ -732,9 +670,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
                                 let fe = h.rtf_single_funcexpr(rinfo.functions)?;
                                 if fe != 0 {
                                     let fi = h.op_or_func_info(fe)?;
-                                    if (fi.funcid == F_JSONB_EACH || fi.funcid == F_JSONB_EACH_TEXT)
-                                        && fi.nargs == 1
-                                    {
+                                    if (fi.funcid == F_JSONB_EACH || fi.funcid == F_JSONB_EACH_TEXT) && fi.nargs == 1 {
                                         let srf_stk = if vi.varlevelsup > 0 {
                                             h.list_copy_tail(stack, vi.varlevelsup as usize)?
                                         } else {
@@ -742,15 +678,8 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
                                         };
                                         let mut path = 0u64;
                                         let farg = h.list_nth(fi.args, 0)?;
-                                        let tr = trace_expr_to_rel(
-                                            h,
-                                            farg,
-                                            srf_stk,
-                                            target_relid,
-                                            Some(&mut path),
-                                        )?;
-                                        let cov = tr.found
-                                            && h.schema_covers_path(cx, tr.heap_att, path, true)?;
+                                        let tr = trace_expr_to_rel(h, farg, srf_stk, target_relid, Some(&mut path))?;
+                                        let cov = tr.found && h.schema_covers_path(cx, tr.heap_att, path, true)?;
                                         if srf_stk != stack {
                                             h.list_free(srf_stk)?;
                                         }
@@ -773,8 +702,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
         if kind == EK_FUNC && is_exact_jsonb_srf(info.funcid) {
             return check_exact_srf_args(h, info.nargs, info.args, cx, stack, target_relid);
         }
-        let bounded = allow_float_arith
-            && bounded_float_op_oid(h, info.funcid, info.args, info.nargs, stack)?;
+        let bounded = allow_float_arith && bounded_float_op_oid(h, info.funcid, info.args, info.nargs, stack)?;
         if !bounded && h.shallow_call_raises(n)? {
             if stack != 0 {
                 let q0 = h.list_nth(stack, 0)?;
@@ -790,9 +718,7 @@ pub fn check_exact_expr_node<H: JsonbExactHost>(
         let (arg, restype) = h.coerce_io_info(n)?;
         let atyp = h.expr_type(arg)?;
         if (restype == OID_JSON && atyp == OID_JSONB)
-            || (restype == OID_JSONB
-                && atyp == OID_JSON
-                && json_expr_safe_for_jsonb(h, arg, stack, 0)?)
+            || (restype == OID_JSONB && atyp == OID_JSON && json_expr_safe_for_jsonb(h, arg, stack, 0)?)
         {
             return Ok(ExactWalkAction::SafeRecurse);
         }
@@ -841,19 +767,13 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
             let mut found_rel = false;
             for (i, rte) in h.list_items(rt)?.into_iter().enumerate() {
                 let rinfo = h.rte_info(0, rte)?;
-                if rinfo.kind == RTEK_RELATION
-                    && h.rel_exact_bounded(rinfo.relid, (i + 1) as u32, q, quals, top)?
-                {
+                if rinfo.kind == RTEK_RELATION && h.rel_exact_bounded(rinfo.relid, (i + 1) as u32, q, quals, top)? {
                     found_rel = true;
                     break;
                 }
             }
             if !found_rel {
-                return Ok(CteBodyCheckResult {
-                    ok: false,
-                    saw_raising: true,
-                    children: Vec::new(),
-                });
+                return Ok(CteBodyCheckResult { ok: false, saw_raising: true, children: Vec::new() });
             }
         }
         for rte in h.list_items(rt)? {
@@ -873,19 +793,11 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
             let a0 = h.list_nth(fi.args, 0)?;
             let tr = trace_expr_to_rel(h, a0, cur_stack, 0, None)?;
             if !tr.found {
-                return Ok(CteBodyCheckResult {
-                    ok: false,
-                    saw_raising: true,
-                    children: Vec::new(),
-                });
+                return Ok(CteBodyCheckResult { ok: false, saw_raising: true, children: Vec::new() });
             }
             let rel_quals = h.query_jointree_quals(tr.rel_q)?;
             if !h.rel_exact_bounded(tr.relid, tr.varno, tr.rel_q, rel_quals, top)? {
-                return Ok(CteBodyCheckResult {
-                    ok: false,
-                    saw_raising: true,
-                    children: Vec::new(),
-                });
+                return Ok(CteBodyCheckResult { ok: false, saw_raising: true, children: Vec::new() });
             }
         }
     }
@@ -893,10 +805,7 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
     let mut children = Vec::new();
     for rte in h.list_items(rt)? {
         let rinfo = h.rte_info(0, rte)?;
-        if rinfo.kind == RTEK_CTE
-            && !rinfo.self_reference
-            && (rinfo.ctelevelsup as usize) < h.list_len(cur_stack)?
-        {
+        if rinfo.kind == RTEK_CTE && !rinfo.self_reference && (rinfo.ctelevelsup as usize) < h.list_len(cur_stack)? {
             let owner = h.list_nth(cur_stack, rinfo.ctelevelsup as usize)?;
             let ctes = h.query_ctelist(owner)?;
             for cte in h.list_items(ctes)? {
@@ -911,9 +820,5 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
             children.push((rinfo.subquery, 0));
         }
     }
-    Ok(CteBodyCheckResult {
-        ok: true,
-        saw_raising,
-        children,
-    })
+    Ok(CteBodyCheckResult { ok: true, saw_raising, children })
 }

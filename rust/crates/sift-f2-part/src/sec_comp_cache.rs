@@ -25,11 +25,7 @@ pub const fn sfbs_blk_cache_budget(limit_bytes: usize) -> usize {
         0
     } else if limit_bytes >= SIFT_SFBS_LARGE_LIMIT_THRESHOLD {
         let scaled = (limit_bytes / 8).saturating_mul(7) + ((limit_bytes % 8) * 7) / 8;
-        if scaled < SIFT_SFBS_BLK_CACHE_MAX_BYTES {
-            scaled
-        } else {
-            SIFT_SFBS_BLK_CACHE_MAX_BYTES
-        }
+        if scaled < SIFT_SFBS_BLK_CACHE_MAX_BYTES { scaled } else { SIFT_SFBS_BLK_CACHE_MAX_BYTES }
     } else {
         limit_bytes / 2
     }
@@ -68,12 +64,7 @@ struct LruList {
 
 impl LruList {
     const fn empty() -> Self {
-        Self {
-            head: SFBS_LRU_NONE,
-            tail: SFBS_LRU_NONE,
-            bytes: 0,
-            len: 0,
-        }
+        Self { head: SFBS_LRU_NONE, tail: SFBS_LRU_NONE, bytes: 0, len: 0 }
     }
 }
 
@@ -153,17 +144,14 @@ impl SfbsBlockCache {
 
     #[inline]
     pub fn oldest_tick(&self) -> u64 {
-        self.tail_tick(self.probation)
-            .min(self.tail_tick(self.protected))
+        self.tail_tick(self.probation).min(self.tail_tick(self.protected))
     }
 
     #[inline]
     pub fn evict_one(&mut self) -> bool {
         let prob_tick = self.tail_tick(self.probation);
         let prot_tick = self.tail_tick(self.protected);
-        if self.probation.tail != SFBS_LRU_NONE
-            && (self.protected.tail == SFBS_LRU_NONE || prob_tick <= prot_tick)
-        {
+        if self.probation.tail != SFBS_LRU_NONE && (self.protected.tail == SFBS_LRU_NONE || prob_tick <= prot_tick) {
             self.remove_slot(self.probation.tail)
         } else if self.protected.tail != SFBS_LRU_NONE {
             self.remove_slot(self.protected.tail)
@@ -212,13 +200,7 @@ impl SfbsBlockCache {
         self.index.get(key).copied()
     }
 
-    pub fn get_slice(
-        &mut self,
-        key: &SfbsBlockKey,
-        in_blk: usize,
-        dst: &mut [u8],
-        max_bytes: usize,
-    ) -> bool {
+    pub fn get_slice(&mut self, key: &SfbsBlockKey, in_blk: usize, dst: &mut [u8], max_bytes: usize) -> bool {
         self.get_slice_with(key, in_blk, dst, max_bytes, |_, _| false)
     }
 
@@ -276,12 +258,7 @@ impl SfbsBlockCache {
 
     /// Copies the entire cached payload into `dst` on hit, without requiring
     /// the caller to know the decoded length in advance.
-    pub fn get_into_vec(
-        &mut self,
-        key: &SfbsBlockKey,
-        dst: &mut Vec<u8>,
-        max_bytes: usize,
-    ) -> bool {
+    pub fn get_into_vec(&mut self, key: &SfbsBlockKey, dst: &mut Vec<u8>, max_bytes: usize) -> bool {
         self.get_into_vec_with(key, dst, max_bytes, |_, _| false)
     }
 
@@ -320,27 +297,12 @@ impl SfbsBlockCache {
         true
     }
 
-    pub fn insert(
-        &mut self,
-        key: SfbsBlockKey,
-        rel_hash: u32,
-        data: Box<[u8]>,
-        max_bytes: usize,
-    ) {
+    pub fn insert(&mut self, key: SfbsBlockKey, rel_hash: u32, data: Box<[u8]>, max_bytes: usize) {
         self.insert_tick(key, rel_hash, data, max_bytes, 0);
     }
 
-    pub fn insert_tick(
-        &mut self,
-        key: SfbsBlockKey,
-        rel_hash: u32,
-        data: Box<[u8]>,
-        max_bytes: usize,
-        tick: u64,
-    ) {
-        self.insert_payload_tick(key, rel_hash, SfbsPayload::Raw(data), max_bytes, tick, &mut |_| {
-            None
-        });
+    pub fn insert_tick(&mut self, key: SfbsBlockKey, rel_hash: u32, data: Box<[u8]>, max_bytes: usize, tick: u64) {
+        self.insert_payload_tick(key, rel_hash, SfbsPayload::Raw(data), max_bytes, tick, &mut |_| None);
     }
 
     pub fn insert_compressed_tick_with(
@@ -379,10 +341,7 @@ impl SfbsBlockCache {
         let payload = if max_bytes > 0 && self.total_bytes >= max_bytes / 2 {
             match compress(&data) {
                 Some(comp) if !comp.is_empty() && comp.len() < data.len() => {
-                    SfbsPayload::Compressed {
-                        raw_len: data.len(),
-                        data: comp,
-                    }
+                    SfbsPayload::Compressed { raw_len: data.len(), data: comp }
                 }
                 _ => SfbsPayload::Raw(data),
             }
@@ -449,18 +408,10 @@ impl SfbsBlockCache {
         self.invalidate_list(self.protected.head, hashvalue, &mut matches);
     }
 
-    fn invalidate_list(
-        &mut self,
-        mut cur: u32,
-        hashvalue: u32,
-        matches: &mut impl FnMut(u32, u32) -> bool,
-    ) {
+    fn invalidate_list(&mut self, mut cur: u32, hashvalue: u32, matches: &mut impl FnMut(u32, u32) -> bool) {
         while cur != SFBS_LRU_NONE {
-            let Some((next, rel_hash)) = self
-                .slots
-                .get(cur as usize)
-                .and_then(|s| s.as_ref())
-                .map(|e| (e.next, e.rel_hash))
+            let Some((next, rel_hash)) =
+                self.slots.get(cur as usize).and_then(|s| s.as_ref()).map(|e| (e.next, e.rel_hash))
             else {
                 break;
             };
@@ -478,11 +429,7 @@ impl SfbsBlockCache {
 
     #[inline]
     fn shift_threshold(&self) -> u32 {
-        self.index
-            .len()
-            .saturating_mul(2)
-            .max(32)
-            .min(u32::MAX as usize) as u32
+        self.index.len().saturating_mul(2).max(32).min(u32::MAX as usize) as u32
     }
 
     #[inline]
@@ -490,10 +437,7 @@ impl SfbsBlockCache {
         if list.tail == SFBS_LRU_NONE {
             return u64::MAX;
         }
-        self.slots
-            .get(list.tail as usize)
-            .and_then(|s| s.as_ref())
-            .map_or(u64::MAX, |e| e.tick)
+        self.slots.get(list.tail as usize).and_then(|s| s.as_ref()).map_or(u64::MAX, |e| e.tick)
     }
 
     #[inline]
@@ -507,12 +451,7 @@ impl SfbsBlockCache {
     fn touch_hit(&mut self, slot: u32, max_bytes: usize) {
         self.consecutive_misses = 0;
         self.last_touched = slot;
-        let Some(seg) = self
-            .slots
-            .get(slot as usize)
-            .and_then(|s| s.as_ref())
-            .map(|e| e.seg)
-        else {
+        let Some(seg) = self.slots.get(slot as usize).and_then(|s| s.as_ref()).map(|e| e.seg) else {
             return;
         };
         match seg {
@@ -577,19 +516,11 @@ impl SfbsBlockCache {
     }
 
     fn push_end(&mut self, slot: u32, seg: Segment, front: bool) {
-        let Some(bytes) = self
-            .slots
-            .get(slot as usize)
-            .and_then(|s| s.as_ref())
-            .map(|e| e.payload.stored_bytes())
+        let Some(bytes) = self.slots.get(slot as usize).and_then(|s| s.as_ref()).map(|e| e.payload.stored_bytes())
         else {
             return;
         };
-        let old_end = if front {
-            self.list_mut(seg).head
-        } else {
-            self.list_mut(seg).tail
-        };
+        let old_end = if front { self.list_mut(seg).head } else { self.list_mut(seg).tail };
         if let Some(e) = self.slot_mut(slot) {
             e.seg = seg;
             e.prev = if front { SFBS_LRU_NONE } else { old_end };
@@ -637,9 +568,7 @@ impl SfbsBlockCache {
             return false;
         };
         self.index.remove(&entry.key);
-        self.total_bytes = self
-            .total_bytes
-            .saturating_sub(entry.payload.stored_bytes());
+        self.total_bytes = self.total_bytes.saturating_sub(entry.payload.stored_bytes());
         self.free.push(slot);
         true
     }
@@ -654,19 +583,12 @@ impl SfbsBlockCache {
         }
     }
 
-    fn try_compress_slot(
-        &mut self,
-        slot: u32,
-        compress: &mut impl FnMut(&[u8]) -> Option<Box<[u8]>>,
-    ) -> bool {
+    fn try_compress_slot(&mut self, slot: u32, compress: &mut impl FnMut(&[u8]) -> Option<Box<[u8]>>) -> bool {
         if slot == SFBS_LRU_NONE {
             return false;
         }
-        let Some((seg, raw_len, comp)) = self
-            .slots
-            .get(slot as usize)
-            .and_then(|s| s.as_ref())
-            .and_then(|e| match &e.payload {
+        let Some((seg, raw_len, comp)) =
+            self.slots.get(slot as usize).and_then(|s| s.as_ref()).and_then(|e| match &e.payload {
                 SfbsPayload::Raw(raw) => compress(raw).map(|c| (e.seg, raw.len(), c)),
                 SfbsPayload::Compressed { .. } => None,
             })
@@ -678,10 +600,7 @@ impl SfbsBlockCache {
             return false;
         }
         if let Some(e) = self.slot_mut(slot) {
-            e.payload = SfbsPayload::Compressed {
-                raw_len,
-                data: comp,
-            };
+            e.payload = SfbsPayload::Compressed { raw_len, data: comp };
         }
         let list = self.list_mut(seg);
         list.bytes = list.bytes.saturating_sub(saved);
@@ -689,17 +608,9 @@ impl SfbsBlockCache {
         true
     }
 
-    fn evict_for_insert_with(
-        &mut self,
-        use_mru: bool,
-        compress: &mut impl FnMut(&[u8]) -> Option<Box<[u8]>>,
-    ) -> bool {
+    fn evict_for_insert_with(&mut self, use_mru: bool, compress: &mut impl FnMut(&[u8]) -> Option<Box<[u8]>>) -> bool {
         let victim = if use_mru {
-            if self.probation.head != SFBS_LRU_NONE {
-                self.probation.head
-            } else {
-                self.protected.tail
-            }
+            if self.probation.head != SFBS_LRU_NONE { self.probation.head } else { self.protected.tail }
         } else if self.protected.tail != SFBS_LRU_NONE {
             // Working-set shift: drain stale protected entries so the new
             // working set can accumulate in probation and promote on re-access.

@@ -13,20 +13,11 @@ pub use sift_table_f2::col_delta_abi::CSiftParCdViewHdr;
 pub fn sift_cddir_cov_sort_merge(cov: &mut [CSiftCdCoverage]) -> u32 {
     dir_cov::cov_sort_merge(cov) as u32
 }
-pub fn sift_cddir_cov_extract_records(
-    bytes: &[u8],
-
-    page_ordinal: u16,
-    out: &mut [CSiftCdCoverage],
-) -> u32 {
+pub fn sift_cddir_cov_extract_records(bytes: &[u8], page_ordinal: u16, out: &mut [CSiftCdCoverage]) -> u32 {
     let (buf, dst) = (bytes, out);
     dir_cov::cov_extract_records(buf, page_ordinal, dst) as u32
 }
-pub unsafe fn sift_cddir_cov_extract_page(
-    page: *const c_char,
-    page_ordinal: u16,
-    out: &mut [CSiftCdCoverage],
-) -> u32 {
+pub unsafe fn sift_cddir_cov_extract_page(page: *const c_char, page_ordinal: u16, out: &mut [CSiftCdCoverage]) -> u32 {
     let (buf, dst) = unsafe { (opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ), out) };
     dir_cov::cov_extract_page(buf, page_ordinal, dst) as u32
 }
@@ -59,11 +50,7 @@ pub unsafe fn sift_cddir_cov_page_check(page: *const c_char) -> *const c_char {
         Err(msg) => msg.as_ptr(),
     }
 }
-pub unsafe fn sift_cddir_cov_page_room(
-    page: *const c_char,
-    add_entries: c_int,
-    add_cov: u32,
-) -> bool {
+pub unsafe fn sift_cddir_cov_page_room(page: *const c_char, add_entries: c_int, add_cov: u32) -> bool {
     let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
     dir_cov::cov_page_room(buf, add_entries, add_cov)
 }
@@ -72,12 +59,7 @@ pub unsafe fn sift_rs_cddir_cov_can_widen_last(page: *const c_char, batch_bytes:
     dir_cov::cov_can_widen_last(buf, batch)
 }
 pub unsafe fn sift_rs_cddir_cov_page_widen_last(page: *mut c_char, batch_bytes: &[u8]) -> bool {
-    let (buf, batch) = unsafe {
-        (
-            opt_slice_mut(page.cast::<u8>(), SIFT_RS_BLCKSZ),
-            batch_bytes,
-        )
-    };
+    let (buf, batch) = unsafe { (opt_slice_mut(page.cast::<u8>(), SIFT_RS_BLCKSZ), batch_bytes) };
     dir_cov::cov_page_widen_last(buf, batch)
 }
 pub unsafe fn sift_rs_cddir_cov_page_append(
@@ -100,9 +82,7 @@ pub unsafe fn sift_rs_cddir_cov_page_append(
             opt_slice(cov.cast::<u8>(), n_cov * size_of::<CSiftCdCoverage>()),
         )
     };
-    dir_cov::cov_page_append(
-        buf, ent_bytes, n_entries, cov_bytes, n_cov, min_xid, max_xid,
-    )
+    dir_cov::cov_page_append(buf, ent_bytes, n_entries, cov_bytes, n_cov, min_xid, max_xid)
 }
 pub unsafe fn sift_cddir_cov_for_gen(
     cov: *const CSiftCdCoverage,
@@ -116,19 +96,10 @@ pub unsafe fn sift_cddir_cov_for_gen(
 
         *count_out = range.len() as u32;
 
-        if range.is_empty() {
-            ptr::null()
-        } else {
-            cov.add(range.start)
-        }
+        if range.is_empty() { ptr::null() } else { cov.add(range.start) }
     }
 }
-pub fn sift_cddir_cov_granule_dirty(
-    cov: &[CSiftCdCoverage],
-
-    part_gen: u64,
-    granule_id: u32,
-) -> bool {
+pub fn sift_cddir_cov_granule_dirty(cov: &[CSiftCdCoverage], part_gen: u64, granule_id: u32) -> bool {
     let slice = cov;
     dir_cov::cov_granule_dirty(slice, part_gen, granule_id)
 }
@@ -164,16 +135,10 @@ pub unsafe fn sift_rs_par_cdview_append(
         si_pad(shared, 0, 8);
         let off = sift_host_stringinfo_len(shared.cast()).max(0) as u32;
         let _ = si_append(shared.cast(), &hdr_bytes);
-        let ent_bytes = opt_slice(
-            entries.cast::<u8>(),
-            (nentries.max(0) as usize) * DIR_ENTRY_SIZE,
-        );
+        let ent_bytes = opt_slice(entries.cast::<u8>(), (nentries.max(0) as usize) * DIR_ENTRY_SIZE);
         let _ = si_append(shared.cast(), ent_bytes);
         if ncov > 0 && !cov.is_null() {
-            let cov_bytes = opt_slice(
-                cov.cast::<u8>(),
-                (ncov as usize) * size_of::<CSiftCdCoverage>(),
-            );
+            let cov_bytes = opt_slice(cov.cast::<u8>(), (ncov as usize) * size_of::<CSiftCdCoverage>());
             let _ = si_append(shared.cast(), cov_bytes);
         }
         off
@@ -188,10 +153,7 @@ pub struct ParCdviewDecoded {
     pub cov_complete: bool,
     pub magic: u32,
 }
-pub unsafe fn sift_rs_par_cdview_decode(
-    base: *const c_void,
-    off: u32,
-) -> Result<Option<ParCdviewDecoded>, u32> {
+pub unsafe fn sift_rs_par_cdview_decode(base: *const c_void, off: u32) -> Result<Option<ParCdviewDecoded>, u32> {
     if base.is_null() {
         return Ok(None);
     }

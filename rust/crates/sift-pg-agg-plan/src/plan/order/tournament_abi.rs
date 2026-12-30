@@ -1,9 +1,9 @@
 use crate::c::{CAbiHost, sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::plan::order::tournament::{
-    MAX_ALLOC_SIZE, SEEK_SET, STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PART, STOK_PARTITION,
-    SiftRsTournament, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec,
-    SiftTournStats, TOURN_STEP_EXPAND, TOURN_STEP_FRONTIER_SCAN, TOURN_STEP_SCAN, TOURN_STEP_SKIP,
-    TOURN_STEP_STOP, Verdict, best_of, row_cmp, tournament_bytes,
+    MAX_ALLOC_SIZE, SEEK_SET, STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PART, STOK_PARTITION, SiftRsTournament,
+    SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats, TOURN_STEP_EXPAND,
+    TOURN_STEP_FRONTIER_SCAN, TOURN_STEP_SCAN, TOURN_STEP_SKIP, TOURN_STEP_STOP, Verdict, best_of, row_cmp,
+    tournament_bytes,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -21,16 +21,11 @@ pub unsafe fn sift_rs_tourn_create(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let sp = unsafe { spec.as_ref() }
-            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_create: null spec"))?;
-        let out_slot = unsafe { out.as_mut() }
-            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_create: null out"))?;
+        let sp = unsafe { spec.as_ref() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_create: null spec"))?;
+        let out_slot = unsafe { out.as_mut() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_create: null out"))?;
         if sp.nkeys < 1 || usize::from(sp.nkeys) > TOURN_MAX_KEYS {
             return Err(SiftError::limit(
-                format!(
-                    "a Top-N of {} sort keys is not run by the tournament",
-                    sp.nkeys
-                ),
+                format!("a Top-N of {} sort keys is not run by the tournament", sp.nkeys),
                 format!("Use at most {TOURN_MAX_KEYS} sort keys."),
             ));
         }
@@ -60,23 +55,16 @@ pub unsafe extern "C" fn sift_rs_tourn_drop(t: *mut c_void) {
 pub unsafe fn sift_rs_tourn_stats(t: *mut SiftRsTournament) -> *mut SiftTournStats {
     unsafe { t.as_mut() }.map_or(ptr::null_mut(), |tr| &raw mut tr.st)
 }
-pub unsafe fn sift_rs_tourn_page_frontier(
-    t: *mut SiftRsTournament,
-    capacity: u32,
-) -> Result<(), sift_host::SiftError> {
-    let tr = unsafe { t.as_mut() }
-        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_page_frontier: null handle"))?;
+pub unsafe fn sift_rs_tourn_page_frontier(t: *mut SiftRsTournament, capacity: u32) -> Result<(), sift_host::SiftError> {
+    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_page_frontier: null handle"))?;
     if capacity < 4 {
-        return Err(SiftError::invalid(
-            "a Top-N frontier needs at least four tokens",
-        ));
+        return Err(SiftError::invalid("a Top-N frontier needs at least four tokens"));
     }
     tr.sched.reserve_exact(capacity as usize);
     tr.sched_cap_limit = capacity;
     tr.depth = 1;
     tr.st.frontier_capacity = capacity;
-    tr.st.frontier_bytes =
-        (capacity as usize) * size_of::<SiftTopNSchedTok>() + size_of::<SiftRsTournament>();
+    tr.st.frontier_bytes = (capacity as usize) * size_of::<SiftTopNSchedTok>() + size_of::<SiftRsTournament>();
     Ok(())
 }
 #[derive(Debug)]
@@ -107,9 +95,7 @@ pub unsafe fn sift_rs_tourn_push(
     }: SiftRsTournPushArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let tr = t
-            .as_mut()
-            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_push: null handle"))?;
+        let tr = t.as_mut().ok_or_else(|| SiftError::invalid("sift_rs_tourn_push: null handle"))?;
         if tr.k == 0 {
             if let Some(a) = accepted_out.as_mut() {
                 *a = false;
@@ -126,17 +112,8 @@ pub unsafe fn sift_rs_tourn_push(
         } else {
             (0, TOURN_NO_TIE)
         };
-        let tok = SiftTopNSchedTok {
-            best_val,
-            best_tie,
-            part_slot,
-            local_g,
-            part_idx,
-            kind,
-            null_prio,
-            tie_prio,
-            pad: 0,
-        };
+        let tok =
+            SiftTopNSchedTok { best_val, best_tie, part_slot, local_g, part_idx, kind, null_prio, tie_prio, pad: 0 };
         if tr.tok_verdict(&tok, shared_theta) != Verdict::Beat {
             tr.count_pruned(&tok);
             if let Some(a) = accepted_out.as_mut() {
@@ -162,12 +139,8 @@ pub unsafe fn sift_rs_tourn_offer(
     win_added_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let tr = t
-            .as_mut()
-            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_offer: null handle"))?;
-        let r = row
-            .as_ref()
-            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_offer: null row"))?;
+        let tr = t.as_mut().ok_or_else(|| SiftError::invalid("sift_rs_tourn_offer: null handle"))?;
+        let r = row.as_ref().ok_or_else(|| SiftError::invalid("sift_rs_tourn_offer: null row"))?;
         let was_filling = (tr.win.len() as u64) < tr.k;
         let (acc, pub_theta) = tr.offer(*r)?;
         if let Some(a) = accepted_out.as_mut() {
@@ -182,11 +155,7 @@ pub unsafe fn sift_rs_tourn_offer(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_tourn_theta(
-    t: *const SiftRsTournament,
-    key0: *mut i64,
-    null0: *mut bool,
-) -> bool {
+pub unsafe fn sift_rs_tourn_theta(t: *const SiftRsTournament, key0: *mut i64, null0: *mut bool) -> bool {
     unsafe {
         let (Some(tr), Some(k0), Some(n0)) = (t.as_ref(), key0.as_mut(), null0.as_mut()) else {
             return false;
@@ -207,12 +176,8 @@ pub unsafe fn sift_rs_tourn_merge(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let d = dst
-                .as_mut()
-                .ok_or_else(|| SiftError::invalid("sift_rs_tourn_merge: null dst"))?;
-            let s = src
-                .as_ref()
-                .ok_or_else(|| SiftError::invalid("sift_rs_tourn_merge: null src"))?;
+            let d = dst.as_mut().ok_or_else(|| SiftError::invalid("sift_rs_tourn_merge: null dst"))?;
+            let s = src.as_ref().ok_or_else(|| SiftError::invalid("sift_rs_tourn_merge: null src"))?;
             let mut best_th = 0u64;
             for &r in &s.win {
                 if let (_, Some(th)) = d.offer(r)? {
@@ -225,9 +190,7 @@ pub unsafe fn sift_rs_tourn_merge(
                 }
             }
             if !s.tie_spill.is_null() && s.tie_spilled > 0 {
-                crate::guard::call_host(|eb| {
-                    sift_host_buffile_seek(s.tie_spill, 0, 0, SEEK_SET, eb)
-                })?;
+                crate::guard::call_host(|eb| sift_host_buffile_seek(s.tie_spill, 0, 0, SEEK_SET, eb))?;
                 let host = CAbiHost;
                 for _ in 0..s.tie_spilled {
                     check_interrupts(&host)?;
@@ -255,24 +218,17 @@ pub unsafe fn sift_rs_tourn_merge(
 }
 fn seek_ties_start(tr: &SiftRsTournament) -> Result<(), SiftError> {
     if !tr.tie_spill.is_null() {
-        crate::guard::call_host(|eb| unsafe {
-            sift_host_buffile_seek(tr.tie_spill, 0, 0, SEEK_SET, eb)
-        })?;
+        crate::guard::call_host(|eb| unsafe { sift_host_buffile_seek(tr.tie_spill, 0, 0, SEEK_SET, eb) })?;
     }
     Ok(())
 }
-pub unsafe fn sift_rs_tourn_rewind(
-    t: *mut SiftRsTournament,
-    skip: u64,
-) -> Result<(), sift_host::SiftError> {
-    let tr = unsafe { t.as_mut() }
-        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_rewind: null handle"))?;
+pub unsafe fn sift_rs_tourn_rewind(t: *mut SiftRsTournament, skip: u64) -> Result<(), sift_host::SiftError> {
+    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_rewind: null handle"))?;
     tr.result_at = (tr.win.len() as u64).min(tr.spec.offset.saturating_add(skip));
     seek_ties_start(tr)
 }
 pub unsafe fn sift_rs_tourn_finish(t: *mut SiftRsTournament) -> Result<(), sift_host::SiftError> {
-    let tr = unsafe { t.as_mut() }
-        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_finish: null handle"))?;
+    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_finish: null handle"))?;
     let spec = tr.spec;
     if tr.win.len() > 1 {
         sift_host::sort::sort_by(&mut tr.win[..], &mut |a, b| row_cmp(&spec, a, b));
@@ -285,12 +241,10 @@ pub unsafe fn sift_rs_tourn_next(
     row: *mut SiftTopNWinRow,
     has_row_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let tr = unsafe { t.as_mut() }
-        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null handle"))?;
-    let out_row = unsafe { row.as_mut() }
-        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null row"))?;
-    let has_slot = unsafe { has_row_out.as_mut() }
-        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null has_row_out"))?;
+    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null handle"))?;
+    let out_row = unsafe { row.as_mut() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null row"))?;
+    let has_slot =
+        unsafe { has_row_out.as_mut() }.ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null has_row_out"))?;
     let win_len = tr.win.len() as u64;
     let tie_len = tr.tie.len() as u64;
     let at = tr.result_at;
@@ -322,8 +276,7 @@ pub unsafe fn sift_rs_tourn_pop_step(
     saved_base_out: *mut u32,
 ) -> i32 {
     unsafe {
-        let (Some(tr), Some(tok_slot), Some(base_slot)) =
-            (t.as_mut(), tok_out.as_mut(), saved_base_out.as_mut())
+        let (Some(tr), Some(tok_slot), Some(base_slot)) = (t.as_mut(), tok_out.as_mut(), saved_base_out.as_mut())
         else {
             return TOURN_STEP_STOP;
         };
@@ -378,11 +331,7 @@ pub unsafe fn sift_rs_tourn_expand_end(t: *mut SiftRsTournament, saved_base: u32
         tr.depth -= 1;
     }
 }
-pub unsafe fn sift_rs_tourn_progress(
-    t: *const SiftRsTournament,
-    tokens_out: *mut u32,
-    winners_out: *mut u32,
-) {
+pub unsafe fn sift_rs_tourn_progress(t: *const SiftRsTournament, tokens_out: *mut u32, winners_out: *mut u32) {
     unsafe {
         let Some(tr) = t.as_ref() else {
             return;

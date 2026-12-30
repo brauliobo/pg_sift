@@ -4,44 +4,33 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 mod ops;
-use crate::am::vm_clear_orphan::{
-    sift_tbl_vm_clear, sift_tbl_vm_clear_ranges, sift_tbl_vm_orphan_note,
-};
-use crate::am::vm_recycle::{
-    CSiftVmClearRange, sift_tbl_vm_recycle_confirm, sift_tbl_vm_recycle_pop,
-};
+use crate::am::vm_clear_orphan::{sift_tbl_vm_clear, sift_tbl_vm_clear_ranges, sift_tbl_vm_orphan_note};
+use crate::am::vm_recycle::{CSiftVmClearRange, sift_tbl_vm_recycle_confirm, sift_tbl_vm_recycle_pop};
 use crate::am::wal::sift_tbl_check_publication;
 use crate::cd::io::{sift_rs_col_delta_plan, sift_rs_col_delta_stage_plan};
 use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::dml::{
-    sift_rs_dml_tid_exit, sift_rs_dml_tid_subxact_end, sift_rs_dml_tid_xact_end,
-    sift_rs_tbl_f2_tid_ensure,
+    sift_rs_dml_tid_exit, sift_rs_dml_tid_subxact_end, sift_rs_dml_tid_xact_end, sift_rs_tbl_f2_tid_ensure,
 };
 use crate::f2::engines::sift_rs_f2_dml_coalesce_tids;
-use crate::f2::slot_fetch::{
-    sift_rs_tbl_f2_store_locked_row, sift_rs_tbl_f2_tuple_fetch_row_version,
-};
+use crate::f2::slot_fetch::{sift_rs_tbl_f2_store_locked_row, sift_rs_tbl_f2_tuple_fetch_row_version};
 use crate::host::{
-    pg_mcxt_delete, pg_mcxt_reset, sift_batch_flush_rows, sift_batch_route, sift_batch_row_bytes,
-    sift_batch_vblocks, sift_f2_store_pack_row, sift_f2s3_chk_mcxt_create_try, sift_l0_slab_flush,
-    sift_r3_mcxt_current, sift_r3_row_key, sift_r3_stage_add_batch, sift_r3_stage_cancel_tid,
-    sift_r3_stage_delete, sift_r3_stage_delete_spec_abort, sift_r3_stage_delete_update,
-    sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes,
-    sift_r3_stage_get, sift_stage_bulk_budget, sift_stage_peek, sift_stage_rows,
-    sift_stage_set_bulk, sift_subxact_callback, sift_tbl_vm_active, sift_tbl_vm_lease_open,
-    sift_tbl_vm_lease_set, sift_tbl_vm_lease_wake, sift_xact_callback, store_open_impl,
+    pg_mcxt_delete, pg_mcxt_reset, sift_batch_flush_rows, sift_batch_route, sift_batch_row_bytes, sift_batch_vblocks,
+    sift_f2_store_pack_row, sift_f2s3_chk_mcxt_create_try, sift_l0_slab_flush, sift_r3_mcxt_current, sift_r3_row_key,
+    sift_r3_stage_add_batch, sift_r3_stage_cancel_tid, sift_r3_stage_delete, sift_r3_stage_delete_spec_abort,
+    sift_r3_stage_delete_update, sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes,
+    sift_r3_stage_get, sift_stage_bulk_budget, sift_stage_peek, sift_stage_rows, sift_stage_set_bulk,
+    sift_subxact_callback, sift_tbl_vm_active, sift_tbl_vm_lease_open, sift_tbl_vm_lease_set, sift_tbl_vm_lease_wake,
+    sift_xact_callback, store_open_impl,
 };
 pub use crate::leaf::dml::ops::*;
 use crate::leaf::{
-    CSiftF2PgIo, CSiftTblTidPool, SIFT_TBL_ROWS_PER_VBLOCK, c_op, d_op, hold_gbuf_try,
-    sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_slot_tid, tbl_extra,
+    CSiftF2PgIo, CSiftTblTidPool, SIFT_TBL_ROWS_PER_VBLOCK, c_op, d_op, hold_gbuf_try, sift_f2_pg_gate,
+    sift_f2_pg_rel_info, sift_f2_pg_slot_tid, tbl_extra,
 };
-use crate::lock::api::{
-    sift_tbl_rowlock_spec_done, sift_tbl_rowlock_staged_flushed, sift_tbl_rowlock_staged_written,
-};
+use crate::lock::api::{sift_tbl_rowlock_spec_done, sift_tbl_rowlock_staged_flushed, sift_tbl_rowlock_staged_written};
 use crate::lock::row::{
-    RowLockModifyOut, sift_tbl_f2_lock_for_modify, sift_tbl_f2_record_delete,
-    sift_tbl_f2_record_update,
+    RowLockModifyOut, sift_tbl_f2_lock_for_modify, sift_tbl_f2_record_delete, sift_tbl_f2_record_update,
 };
 use crate::lock::tier1::{
     sift_tbl_rowlock_is_escalated, sift_tbl_rowlock_mark_col_delta, sift_tbl_rowlock_set_staged,
@@ -92,13 +81,7 @@ struct CSiftTblBulkState {
     row_bytes: u64,
 }
 use crate::leaf::cd_exec::CSiftColDeltaPlan;
-pub unsafe fn dml_rel_ctx(
-    rel: *mut HostRel,
-    relid: &mut u32,
-    sub: &mut u32,
-    is_temp: &mut bool,
-    vm_rmgr: &mut bool,
-) {
+pub unsafe fn dml_rel_ctx(rel: *mut HostRel, relid: &mut u32, sub: &mut u32, is_temp: &mut bool, vm_rmgr: &mut bool) {
     let mut flags = 0u8;
     unsafe { sift_f2_pg_rel_info(rel, ptr::null_mut(), relid, ptr::null_mut(), &mut flags) };
     let mut io = crate::leaf::CSiftF2PgIo::default();
@@ -136,24 +119,13 @@ fn bi_rbytes(s: &CSiftF2Store) -> u64 {
     sift_batch_row_bytes(s.ncols, ns, 24)
 }
 fn cur_xid_sub(rel: *mut HostRel) -> Result<(u32, u32, bool), SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p0: rel.cast(), ..Default::default() };
     d_op(3, &mut io)?;
     Ok((io.a, io.b, io.b0))
 }
 fn stage_by(xid: u32, cid: u32) -> Result<CStageBy, SiftError> {
     let (_, sub, _) = cur_xid_sub(ptr::null_mut())?;
-    Ok(CStageBy {
-        xid,
-        cid,
-        sub,
-        provisional: false,
-        unchanged: false,
-        _pad: [0; 2],
-        row_bounds: ptr::null(),
-    })
+    Ok(CStageBy { xid, cid, sub, provisional: false, unchanged: false, _pad: [0; 2], row_bounds: ptr::null() })
 }
 fn alloc_cx(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
@@ -194,21 +166,11 @@ pub unsafe fn bi_bulk_insert_try(
             let ncols = s.ncols.max(1) as usize;
             let b_raw = alloc_cx(cx, size_of::<CSiftTblBulkState>(), true)?;
             let b = &mut *b_raw.cast::<CSiftTblBulkState>();
-            b.cells = alloc_cx(
-                cx,
-                size_of::<CSiftCell>() * ncols * SIFT_BULK_PACK_ROWS,
-                false,
-            )?
-            .cast();
+            b.cells = alloc_cx(cx, size_of::<CSiftCell>() * ncols * SIFT_BULK_PACK_ROWS, false)?.cast();
             b.keys = alloc_cx(cx, SIFT_BOUND_BYTES * SIFT_BULK_PACK_ROWS, false)?.cast();
             b.tids = alloc_cx(cx, 8 * SIFT_BULK_PACK_ROWS, false)?.cast();
             b.elem = if s.has_groups {
-                alloc_cx(
-                    cx,
-                    size_of::<*mut CSiftCell>() * ncols * SIFT_BULK_PACK_ROWS,
-                    false,
-                )?
-                .cast()
+                alloc_cx(cx, size_of::<*mut CSiftCell>() * ncols * SIFT_BULK_PACK_ROWS, false)?.cast()
             } else {
                 ptr::null_mut()
             };
@@ -240,13 +202,9 @@ pub unsafe fn bi_bulk_insert_try(
                 let cnt = (total - from).min(SIFT_BULK_PACK_ROWS);
                 for i in 0..cnt {
                     let slot = *slots.add(from + i);
-                    let mut sa = CSiftF2PgIo {
-                        p1: slot,
-                        ..Default::default()
-                    };
+                    let mut sa = CSiftF2PgIo { p1: slot, ..Default::default() };
                     d_op(1, &mut sa)?;
-                    let (packed, tid) =
-                        crate::leaf::tid_next_packed(rel, rid, sub, is_temp, vm_rmgr, store_p)?;
+                    let (packed, tid) = crate::leaf::tid_next_packed(rel, rid, sub, is_temp, vm_rmgr, store_p)?;
                     sift_f2_store_pack_row(
                         rel,
                         store_p,
@@ -256,23 +214,11 @@ pub unsafe fn bi_bulk_insert_try(
                         sa.p3.cast(),
                         true,
                         b.cells.add(i * ncols),
-                        if b.elem.is_null() {
-                            ptr::null_mut()
-                        } else {
-                            b.elem.add(i * ncols)
-                        },
+                        if b.elem.is_null() { ptr::null_mut() } else { b.elem.add(i * ncols) },
                         (*b.keys.add(i)).as_mut_ptr(),
                     );
                     *b.tids.add(i) = packed;
-                    d_op(
-                        2,
-                        &mut CSiftF2PgIo {
-                            p1: slot,
-                            u0: packed,
-                            a: rid,
-                            ..Default::default()
-                        },
-                    )?;
+                    d_op(2, &mut CSiftF2PgIo { p1: slot, u0: packed, a: rid, ..Default::default() })?;
                 }
                 host_result!(sift_r3_stage_add_batch(
                     rel,
@@ -294,26 +240,14 @@ pub unsafe fn bi_bulk_insert_try(
         run_res
     }
 }
-fn dml_tid_refill(
-    rel: *mut HostRel,
-    p: &mut CSiftTblTidPool,
-    vb: u64,
-    mn: u64,
-) -> Result<bool, SiftError> {
+fn dml_tid_refill(rel: *mut HostRel, p: &mut CSiftTblTidPool, vb: u64, mn: u64) -> Result<bool, SiftError> {
     let cloc = crate::leaf::file_locator(rel);
-    let sloc = RelFileLocator {
-        spc_oid: cloc.spc_oid,
-        db_oid: cloc.db_oid,
-        rel_number: cloc.rel_number,
-    };
+    let sloc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
     let (mut got, mut tok) = (0u64, 0u64);
     let rec = unsafe { sift_tbl_vm_recycle_pop(rel, vb, mn, &mut got, &mut tok) };
     if rec != INVALID_BLOCK_NUMBER && got >= mn {
         if unsafe { sift_tbl_vm_active(rel) } {
-            let mut r = CSiftVmClearRange {
-                lo: rec,
-                hi: rec + got as u32 - 1,
-            };
+            let mut r = CSiftVmClearRange { lo: rec, hi: rec + got as u32 - 1 };
             unsafe { sift_tbl_vm_clear_ranges(rel, &mut r, 1) };
         }
         p.next_vblock = u64::from(rec);
@@ -328,12 +262,7 @@ fn dml_tid_refill(
     if tok != 0 {
         unsafe { sift_tbl_vm_recycle_confirm(&sloc, tok) };
     }
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        u0: vb,
-        u1: mn,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p0: rel.cast(), u0: vb, u1: mn, ..Default::default() };
     d_op(5, &mut io)?;
     if io.b0 {
         return Ok(true);
@@ -377,11 +306,8 @@ pub unsafe fn dml_tid_next_try(
                 p.ensure_nrows -= 1;
             }
             let blk = p.next_vblock as u32;
-            *tid_p.cast::<CItemPointerData>() = CItemPointerData {
-                bi_hi: (blk >> 16) as u16,
-                bi_lo: blk as u16,
-                ip_posid: p.next_off,
-            };
+            *tid_p.cast::<CItemPointerData>() =
+                CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16, ip_posid: p.next_off };
             p.next_off += 1;
             if u32::from(p.next_off) > SIFT_TBL_ROWS_PER_VBLOCK {
                 p.next_vblock += 1;
@@ -454,20 +380,12 @@ pub unsafe fn dml_finish_bulk_try(rel: *mut HostRel) -> Result<(), sift_host::Si
         Ok(())
     }
 }
-pub unsafe fn dml_bulk_begin_try(
-    b_p: *mut CSiftTblF2Bulk,
-    rel: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn dml_bulk_begin_try(b_p: *mut CSiftTblF2Bulk, rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     let s = store_open_impl(rel)?;
     let mut ts = ptr::null_mut();
     unsafe { crate::leaf::dml::bi_stage_bulk_try(rel, s, &mut ts) }?;
     unsafe {
-        *b_p.cast::<CSiftTblF2Bulk>() = CSiftTblF2Bulk {
-            rel,
-            store: s,
-            stage: ts,
-            nrows: 0,
-        };
+        *b_p.cast::<CSiftTblF2Bulk>() = CSiftTblF2Bulk { rel, store: s, stage: ts, nrows: 0 };
     }
     Ok(())
 }
@@ -488,15 +406,8 @@ fn dml_stage_ver(
     let s = unsafe { &*store_p };
     let ncols = s.ncols.max(1) as usize;
     let mut cells = vec![<CSiftCell as FromZeros>::new_zeroed(); ncols];
-    let mut elems = if s.has_groups {
-        vec![ptr::null_mut::<CSiftCell>(); ncols]
-    } else {
-        Vec::new()
-    };
-    let mut sa = CSiftF2PgIo {
-        p1: sl.cast(),
-        ..Default::default()
-    };
+    let mut elems = if s.has_groups { vec![ptr::null_mut::<CSiftCell>(); ncols] } else { Vec::new() };
+    let mut sa = CSiftF2PgIo { p1: sl.cast(), ..Default::default() };
     d_op(1, &mut sa)?;
     let (mut rid, mut sub, mut is_temp, mut vm_rmgr) = (0u32, 0u32, false, false);
     unsafe { dml_rel_ctx(rel, &mut rid, &mut sub, &mut is_temp, &mut vm_rmgr) };
@@ -513,21 +424,13 @@ fn dml_stage_ver(
                 sa.p3.cast(),
                 true,
                 cells.as_mut_ptr(),
-                if elems.is_empty() {
-                    ptr::null_mut()
-                } else {
-                    elems.as_mut_ptr()
-                },
+                if elems.is_empty() { ptr::null_mut() } else { elems.as_mut_ptr() },
                 key.as_mut_ptr(),
             );
         }
         let mut ts = ptr::null_mut();
         unsafe { sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts) }?;
-        let ep = if elems.is_empty() {
-            ptr::null()
-        } else {
-            elems.as_ptr().cast()
-        };
+        let ep = if elems.is_empty() { ptr::null() } else { elems.as_ptr().cast() };
         crate::leaf::stage_add_packed(rel, ts, key.as_ptr(), pk, by, cells.as_ptr().cast(), ep)
     })();
     unsafe { pg_mcxt_reset(s.row_cx) };
@@ -568,38 +471,19 @@ fn dml_key_slot(
     let sp = ptr::from_ref(&s.spec).cast();
     unsafe { sift_r3_row_key(sp, cells.as_ptr().cast(), tid, true, key.as_mut_ptr()) }
 }
-fn dml_cc_fails(
-    rel: *mut HostRel,
-    tid: *mut CItemPointerData,
-    cc: *mut c_void,
-) -> Result<bool, SiftError> {
-    let mut mv = CSiftF2PgIo {
-        p1: cc,
-        ..Default::default()
-    };
+fn dml_cc_fails(rel: *mut HostRel, tid: *mut CItemPointerData, cc: *mut c_void) -> Result<bool, SiftError> {
+    let mut mv = CSiftF2PgIo { p1: cc, ..Default::default() };
     d_op(12, &mut mv)?;
     if !mv.b0 {
         return Ok(false);
     }
-    let mut sl_io = CSiftF2PgIo {
-        p0: rel.cast(),
-        b0: false,
-        ..Default::default()
-    };
+    let mut sl_io = CSiftF2PgIo { p0: rel.cast(), b0: false, ..Default::default() };
     d_op(7, &mut sl_io)?;
     let ip = unsafe { *tid.cast::<CItemPointerData>() };
     let pk = ((u64::from(ip.bi_hi) << 16 | u64::from(ip.bi_lo)) << 16) | u64::from(ip.ip_posid);
     let mut ok = false;
-    let r = unsafe {
-        sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, cc.cast(), sl_io.p1.cast(), &mut ok)
-    };
-    let _ = c_op(
-        11,
-        &mut CSiftF2PgIo {
-            p1: sl_io.p1,
-            ..Default::default()
-        },
-    );
+    let r = unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, cc.cast(), sl_io.p1.cast(), &mut ok) };
+    let _ = c_op(11, &mut CSiftF2PgIo { p1: sl_io.p1, ..Default::default() });
     r?;
     Ok(!ok)
 }
@@ -612,10 +496,7 @@ impl RowScopeGuard {
         let cur = unsafe { sift_r3_mcxt_current() };
         let cx = crate::leaf::alloc_mcxt(cur, name)?;
         let mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) });
-        Ok(Self {
-            mcxt,
-            cx: cx.cast(),
-        })
+        Ok(Self { mcxt, cx: cx.cast() })
     }
 }
 impl Drop for RowScopeGuard {
@@ -637,36 +518,13 @@ pub unsafe fn dml_tuple_insert_try(
     let fr = (opts & TABLE_INSERT_FROZEN) != 0;
     crate::leaf::ser_insert_check(rel)?;
     let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
-    let t = dml_stage_ver(
-        rel,
-        s,
-        sl,
-        if fr { FROZEN_XID } else { cur_x },
-        if fr { 0 } else { cid },
-        &mut k,
-    )?;
+    let t = dml_stage_ver(rel, s, sl, if fr { FROZEN_XID } else { cur_x }, if fr { 0 } else { cid }, &mut k)?;
     let by = stage_by(cur_x, 0)?;
     unsafe { crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, ptr::from_ref(&by).cast(), 0) }?;
     if unsafe { sift_tbl_check_publication(rel) } {
-        d_op(
-            6,
-            &mut CSiftF2PgIo {
-                p0: rel.cast(),
-                p1: sl.cast(),
-                a: SIFT_TBL_ACT_INSERT,
-                ..Default::default()
-            },
-        )?;
+        d_op(6, &mut CSiftF2PgIo { p0: rel.cast(), p1: sl.cast(), a: SIFT_TBL_ACT_INSERT, ..Default::default() })?;
     }
-    d_op(
-        4,
-        &mut CSiftF2PgIo {
-            p0: rel.cast(),
-            a: 0,
-            u0: 1,
-            ..Default::default()
-        },
-    )?;
+    d_op(4, &mut CSiftF2PgIo { p0: rel.cast(), a: 0, u0: 1, ..Default::default() })?;
     Ok(())
 }
 pub unsafe fn dml_multi_insert_try(
@@ -707,9 +565,7 @@ pub unsafe fn dml_multi_insert_try(
                     )
                 };
                 for i in 0..nr.max(0) as usize {
-                    if !unsafe {
-                        sift_tbl_rowlock_set_staged_range(rel, lo[i], hi[i], cur_x, cur_sub)
-                    } {
+                    if !unsafe { sift_tbl_rowlock_set_staged_range(rel, lo[i], hi[i], cur_x, cur_sub) } {
                         unsafe { sift_r3_stage_flush(rel) }?;
                         unsafe { sift_tbl_rowlock_staged_written(rel) };
                         break;
@@ -722,39 +578,17 @@ pub unsafe fn dml_multi_insert_try(
         for i in 0..n.max(0) as usize {
             let mut k = [0u8; SIFT_BOUND_BYTES];
             let slot = unsafe { *sl.add(i) };
-            let t = dml_stage_ver(
-                rel,
-                s,
-                slot,
-                if fr { FROZEN_XID } else { cur_x },
-                if fr { 0 } else { cid },
-                &mut k,
-            )?;
-            unsafe {
-                crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, ptr::from_ref(&by0).cast(), 0)
-            }?;
+            let t = dml_stage_ver(rel, s, slot, if fr { FROZEN_XID } else { cur_x }, if fr { 0 } else { cid }, &mut k)?;
+            unsafe { crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, ptr::from_ref(&by0).cast(), 0) }?;
             if pub_on {
                 d_op(
                     6,
-                    &mut CSiftF2PgIo {
-                        p0: rel.cast(),
-                        p1: slot.cast(),
-                        a: SIFT_TBL_ACT_INSERT,
-                        ..Default::default()
-                    },
+                    &mut CSiftF2PgIo { p0: rel.cast(), p1: slot.cast(), a: SIFT_TBL_ACT_INSERT, ..Default::default() },
                 )?;
             }
             crate::leaf::check_interrupts()?;
         }
     }
-    d_op(
-        4,
-        &mut CSiftF2PgIo {
-            p0: rel.cast(),
-            a: 0,
-            u0: n as u64,
-            ..Default::default()
-        },
-    )?;
+    d_op(4, &mut CSiftF2PgIo { p0: rel.cast(), a: 0, u0: n as u64, ..Default::default() })?;
     Ok(())
 }

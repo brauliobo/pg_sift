@@ -4,8 +4,7 @@ use crate::c::sift_host_limit_get;
 use crate::f2::consts::SIFT_L0_GC_SHARD_MASK;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 use crate::f2::storage::l0::ops::href::{
-    SIFT_L0_GC_SHARD_HEAPREF, sift_l0_href_add, sift_l0_href_fxid, sift_r3_l0h_next_fxid,
-    sift_r3_l0h_xid_fxid_at,
+    SIFT_L0_GC_SHARD_HEAPREF, sift_l0_href_add, sift_l0_href_fxid, sift_r3_l0h_next_fxid, sift_r3_l0h_xid_fxid_at,
 };
 use crate::f2::storage::l0::ops::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
 use crate::guard::opt_slice;
@@ -13,9 +12,8 @@ use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_l0::l0_wire::{
-    L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SLAB_FLUSH_ROWS,
-    raw_page_free, shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw,
-    shard_slab_add_batch_raw, shard_slab_format_raw,
+    L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SLAB_FLUSH_ROWS, raw_page_free,
+    shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw, shard_slab_add_batch_raw, shard_slab_format_raw,
 };
 use sift_host::SiftError;
 #[repr(C)]
@@ -77,11 +75,7 @@ unsafe fn place_pages(
             let slot = items[ln.done].cast::<u8>();
             let (bytes, ndels) = (slot_slab_bytes(slot), u32::from(slot_ndels(slot)));
             let nrefs = bytes / 12;
-            ln.slab_full = if ln.href {
-                href_page_room(slab) < nrefs
-            } else {
-                raw_page_free(slab) < bytes
-            };
+            ln.slab_full = if ln.href { href_page_room(slab) < nrefs } else { raw_page_free(slab) < bytes };
             ln.pd_full = ndels > 0
                 && match pd.as_deref() {
                     None => true,
@@ -95,10 +89,7 @@ unsafe fn place_pages(
                 if ln.href {
                     sift_l0_href_add(slab.as_mut_ptr().cast(), pay.cast(), nrefs);
                 } else {
-                    let (rec_slice, xmin) = (
-                        opt_slice(pay, bytes as usize),
-                        pay.add(8).cast::<u32>().read_unaligned(),
-                    );
+                    let (rec_slice, xmin) = (opt_slice(pay, bytes as usize), pay.add(8).cast::<u32>().read_unaligned());
                     let fxid = sift_l0_href_fxid(xmin);
                     shard_slab_add_batch_raw(slab, rec_slice, fxid);
                 }
@@ -108,9 +99,7 @@ unsafe fn place_pages(
             {
                 let dels_raw = opt_slice(pay.add(bytes as usize), (ndels as usize) * 16);
                 let next_fxid = sift_r3_l0h_next_fxid();
-                shard_pd_add_raw(pd_pg, dels_raw, ndels, |xid| {
-                    sift_r3_l0h_xid_fxid_at(next_fxid, xid)
-                });
+                shard_pd_add_raw(pd_pg, dels_raw, ndels, |xid| sift_r3_l0h_xid_fxid_at(next_fxid, xid));
             }
             changed |= bytes > 0 || ndels > 0;
             ln.done += 1;
@@ -122,26 +111,12 @@ const _: () = assert!(core::mem::size_of::<ShardDirFull>() == 152);
 pub(crate) fn note_flush_dir_impl(dir: &CL0ShardDirData, shm: &CL0ShardShm, limit: u32) {
     unsafe {
         let full = &*(&raw const *dir).cast::<ShardDirFull>();
-        let lim = sift_host_limit_get(
-            c"l0_slab_flush_rows".as_ptr(),
-            i64::from(SIFT_L0_SLAB_FLUSH_ROWS),
-        ) as u32;
-        let want = shard_dir_flush_want(
-            full.nshards as usize,
-            &full.slab_rows,
-            &full.slab_pages,
-            &full.pd_pages,
-            limit,
-            lim,
-        );
+        let lim = sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(SIFT_L0_SLAB_FLUSH_ROWS)) as u32;
+        let want =
+            shard_dir_flush_want(full.nshards as usize, &full.slab_rows, &full.slab_pages, &full.pd_pages, limit, lim);
         let mut cur = shm.flush_wanted.load(Ordering::Relaxed);
         while SIFT_L0_FLUSH_RUNNING > cur && want > cur {
-            match shm.flush_wanted.compare_exchange_weak(
-                cur,
-                want,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            ) {
+            match shm.flush_wanted.compare_exchange_weak(cur, want, Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => break,
                 Err(actual) => cur = actual,
             }
@@ -154,10 +129,7 @@ pub(crate) unsafe fn shard_apply_impl(
     n: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (c, items) = (
-            &*ctx.cast::<CL0ShardCtx>(),
-            opt_slice(items_ptr, n as usize),
-        );
+        let (c, items) = (&*ctx.cast::<CL0ShardCtx>(), opt_slice(items_ptr, n as usize));
         if items.is_empty() {
             return Ok(());
         }
@@ -165,12 +137,8 @@ pub(crate) unsafe fn shard_apply_impl(
         let first = items[0].cast::<u8>();
         let (raw_sid, expect_blk) = (slot_shard_id(first), slot_expect_slab_blk(first));
         let s = (raw_sid & SIFT_L0_GC_SHARD_MASK) as usize;
-        let mut ln = LaneState {
-            done: 0,
-            slab_full: false,
-            pd_full: false,
-            href: (raw_sid & SIFT_L0_GC_SHARD_HEAPREF) != 0,
-        };
+        let mut ln =
+            LaneState { done: 0, slab_full: false, pd_full: false, href: (raw_sid & SIFT_L0_GC_SHARD_HEAPREF) != 0 };
         if expect_blk != shm.dir_blk.load(Ordering::Relaxed) {
             for &it in items {
                 slot_set_result(it.cast(), SIFT_L0_GC_STALE);
@@ -212,23 +180,13 @@ pub(crate) unsafe fn shard_apply_impl(
                 }
                 let mut sim = ln;
                 loop {
-                    place_pages(
-                        &mut slab_cp,
-                        if has_pd { Some(&mut pd_cp) } else { None },
-                        items,
-                        &mut sim,
-                    );
+                    place_pages(&mut slab_cp, if has_pd { Some(&mut pd_cp) } else { None }, items, &mut sim);
                     if !sim.slab_full && !sim.pd_full {
                         break;
                     }
                     if sim.slab_full {
                         if sim.href {
-                            sift_l0_href_format(
-                                slab_cp.as_mut_ptr().cast(),
-                                INVALID_BLOCK_NUMBER,
-                                1,
-                                0,
-                            );
+                            sift_l0_href_format(slab_cp.as_mut_ptr().cast(), INVALID_BLOCK_NUMBER, 1, 0);
                         } else {
                             shard_slab_format_raw(&mut slab_cp, INVALID_BLOCK_NUMBER, 1, 0);
                         }
@@ -262,23 +220,15 @@ pub(crate) unsafe fn shard_apply_impl(
             let pdb = shm.pd_tail[s].load(Ordering::Relaxed);
             let from = ln.done;
             sift_r3_l0h_io_rec_begin_try(c.io)?;
-            let slab_pg = sift_r3_l0h_io_rec_page_try(
-                c.io,
-                shm.tail[s].load(Ordering::Relaxed),
-                SIFT_PT_L0_SLAB,
-                false,
-            )?;
+            let slab_pg =
+                sift_r3_l0h_io_rec_page_try(c.io, shm.tail[s].load(Ordering::Relaxed), SIFT_PT_L0_SLAB, false)?;
             let mut pd_pg = ptr::null_mut();
             if pdb != INVALID_BLOCK_NUMBER {
                 pd_pg = sift_r3_l0h_io_rec_page_try(c.io, pdb, SIFT_PT_PEND_DEL, false)?;
             }
             let changed = {
                 let slab_ref = &mut *slab_pg.cast::<[u8; SIFT_RS_BLCKSZ]>();
-                let pd_opt = if pd_pg.is_null() {
-                    None
-                } else {
-                    Some(&mut *pd_pg.cast::<[u8; SIFT_RS_BLCKSZ]>())
-                };
+                let pd_opt = if pd_pg.is_null() { None } else { Some(&mut *pd_pg.cast::<[u8; SIFT_RS_BLCKSZ]>()) };
                 place_pages(slab_ref, pd_opt, items, &mut ln)
             };
             if changed {
@@ -309,15 +259,10 @@ pub(crate) unsafe fn shard_apply_impl(
                                   update: &mut dyn FnMut(&mut ShardDirFull)|
                  -> Result<(), SiftError> {
                     {
-                        let dir = &mut *sift_r3_pf_page_data(dp)
-                            .byte_add(SIZEOF_L0_SLAB_HDR as usize)
-                            .cast::<ShardDirFull>();
+                        let dir =
+                            &mut *sift_r3_pf_page_data(dp).byte_add(SIZEOF_L0_SLAB_HDR as usize).cast::<ShardDirFull>();
                         update(dir);
-                        note_flush_dir_impl(
-                            &*(&raw const *dir).cast::<CL0ShardDirData>(),
-                            shm,
-                            c.flush_now_pages,
-                        );
+                        note_flush_dir_impl(&*(&raw const *dir).cast::<CL0ShardDirData>(), shm, c.flush_now_pages);
                     }
                     sift_r3_l0h_io_rec_done_try(c.io)
                 };
@@ -332,15 +277,9 @@ pub(crate) unsafe fn shard_apply_impl(
                         sift_l0_href_seal(op);
                         sift_l0_href_format(np, old_blk, cp + 1, cr);
                     } else {
-                        (*osl).flags =
-                            ((*osl).flags | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
+                        (*osl).flags = ((*osl).flags | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
                         sift_r3_pf_page_seal(op);
-                        shard_slab_format_raw(
-                            &mut *np.cast::<[u8; SIFT_RS_BLCKSZ]>(),
-                            old_blk,
-                            cp + 1,
-                            cr,
-                        );
+                        shard_slab_format_raw(&mut *np.cast::<[u8; SIFT_RS_BLCKSZ]>(), old_blk, cp + 1, cr);
                     }
                     (cp, cr)
                 };
@@ -367,21 +306,12 @@ pub(crate) unsafe fn shard_apply_impl(
                 }
                 let dp = rec_pg(shm.dir_blk.load(Ordering::Relaxed), SIFT_PT_L0_SLAB, false)?;
                 {
-                    let dir = &mut *sift_r3_pf_page_data(dp)
-                        .byte_add(SIZEOF_L0_SLAB_HDR as usize)
-                        .cast::<ShardDirFull>();
+                    let dir =
+                        &mut *sift_r3_pf_page_data(dp).byte_add(SIZEOF_L0_SLAB_HDR as usize).cast::<ShardDirFull>();
                     dir.pd_pages[s] = dir.pd_pages[s].saturating_add(1);
-                    shard_pd_format_raw(
-                        &mut *np.cast::<[u8; SIFT_RS_BLCKSZ]>(),
-                        old_blk,
-                        dir.pd_pages[s],
-                    );
+                    shard_pd_format_raw(&mut *np.cast::<[u8; SIFT_RS_BLCKSZ]>(), old_blk, dir.pd_pages[s]);
                     dir.pd_tail[s] = nb;
-                    note_flush_dir_impl(
-                        &*(&raw const *dir).cast::<CL0ShardDirData>(),
-                        shm,
-                        c.flush_now_pages,
-                    );
+                    note_flush_dir_impl(&*(&raw const *dir).cast::<CL0ShardDirData>(), shm, c.flush_now_pages);
                 }
                 sift_r3_l0h_io_rec_done_try(c.io)?;
                 shm.pd_tail[s].store(nb, Ordering::Release);

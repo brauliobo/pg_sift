@@ -1,20 +1,17 @@
 use super::cursor::seg_cursor_rs;
 use crate::eval_abi::{
-    CIterCurs, CSiftFilter, CSiftFilterSB, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
-    CSiftTidBridge, CSiftTidBridgeSB, SIFT_TIDPROBE_NO, eval_andnot_cursor, eval_call_next_range,
-    eval_cur_seek_eq, eval_phrases_hold, eval_posctx_bind_leaf, eval_posctx_create,
-    eval_tidbridge_block_mask, eval_tidbridge_probe_tid,
+    CIterCurs, CSiftFilter, CSiftFilterSB, CSiftMatchIter, CSiftPageMatch, CSiftPlan, CSiftTidBridge, CSiftTidBridgeSB,
+    SIFT_TIDPROBE_NO, eval_andnot_cursor, eval_call_next_range, eval_cur_seek_eq, eval_phrases_hold,
+    eval_posctx_bind_leaf, eval_posctx_create, eval_tidbridge_block_mask, eval_tidbridge_probe_tid,
 };
 use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, res_out_to_status};
 use crate::liveness::seg_live_mask_rs;
 use crate::seg_abi::{
-    CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS,
-    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_SIMD_ALIGN, pc64, seg_cur_seek,
-    seg_sr_release, sift_block_sb, sift_key_block,
+    CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
+    SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_SIMD_ALIGN, pc64, seg_cur_seek, seg_sr_release, sift_block_sb, sift_key_block,
 };
 use crate::segment::{
-    seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols,
-    sift_seg_attr_page_mask,
+    seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_seg_attr_page_mask,
 };
 use crate::views::{Bm25PlanView, FilterView};
 use core::ffi::{c_int, c_void};
@@ -33,17 +30,10 @@ pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB 
         let Some(fv) = FilterView::from_raw((&*it.plan).filter) else {
             return ptr::null();
         };
-        fv.sbs
-            .get(it.flt_pos as usize)
-            .map_or(ptr::null(), ptr::from_ref)
+        fv.sbs.get(it.flt_pos as usize).map_or(ptr::null(), ptr::from_ref)
     }
 }
-pub unsafe fn filter_page_mask(
-    f: *const CSiftFilter,
-    fs_ref: &CSiftFilterSB,
-    page: c_int,
-    mask: *mut u64,
-) -> bool {
+pub unsafe fn filter_page_mask(f: *const CSiftFilter, fs_ref: &CSiftFilterSB, page: c_int, mask: *mut u64) -> bool {
     // SAFETY: caller guarantees `f` and `mask` (at least `SIFT_OFFMASK_WORDS` u64s) are valid.
     unsafe {
         let Some(fv) = FilterView::from_raw(f) else {
@@ -129,13 +119,7 @@ unsafe fn iter_merge(
         let mut cur_block = -1i32;
         if ncols > 0 {
             let mut excl = false;
-            host_result!(sift_rs_r3_seg_attr_excludes(
-                seg,
-                g.gid,
-                p.attrs,
-                p.nattrs,
-                &raw mut excl
-            ))?;
+            host_result!(sift_rs_r3_seg_attr_excludes(seg, g.gid, p.attrs, p.nattrs, &raw mut excl))?;
             if excl {
                 seg_sr_release(&raw mut (&mut *seg).sr);
                 return Ok(());
@@ -154,11 +138,7 @@ unsafe fn iter_merge(
         let mut off = g.off;
         for wd in 0..SIFT_PAGEMASK_WORDS {
             let pages = g.pages[wd];
-            let selected = if let Some(ref b) = bridge {
-                pages & (&*b.sb).page_mask[wd]
-            } else {
-                pages
-            };
+            let selected = if let Some(ref b) = bridge { pages & (&*b.sb).page_mask[wd] } else { pages };
             let (mut page_data, mut m) = (off, selected);
             while m != 0 {
                 let bit = m.trailing_zeros() as usize;
@@ -166,8 +146,7 @@ unsafe fn iter_merge(
                 let mut mask = [0u64; SIFT_OFFMASK_WORDS];
                 let mut unknown = [0u64; SIFT_OFFMASK_WORDS];
                 if bridge.is_some() {
-                    page_data =
-                        off.add((pc64(pages & ((1u64 << bit) - 1)) as usize) * (g.w as usize));
+                    page_data = off.add((pc64(pages & ((1u64 << bit) - 1)) as usize) * (g.w as usize));
                 }
                 sift_pg_base::guard::copy_opt(page_data, mask.as_mut_ptr().cast(), g.w as usize);
                 if let Some(ref mut b) = bridge {
@@ -181,9 +160,7 @@ unsafe fn iter_merge(
                         *mw &= b.offsets[in_blk][k];
                     }
                 }
-                if !fs.is_null()
-                    && !filter_page_mask(p.filter, &*fs, page as i32, mask.as_mut_ptr())
-                {
+                if !fs.is_null() && !filter_page_mask(p.filter, &*fs, page as i32, mask.as_mut_ptr()) {
                     page_data = page_data.add(g.w as usize);
                     m &= m - 1;
                     continue;
@@ -209,11 +186,7 @@ unsafe fn iter_merge(
                     }
                 }
                 for at in attrs_sl {
-                    let ab = if at.col < ncols {
-                        &raw const attr[at.col as usize]
-                    } else {
-                        ptr::null()
-                    };
+                    let ab = if at.col < ncols { &raw const attr[at.col as usize] } else { ptr::null() };
                     sift_seg_attr_page_mask(
                         ab,
                         (page % SIFT_BLK_PAGES) as i32,
@@ -238,51 +211,27 @@ unsafe fn iter_merge(
                 }
                 if mask.iter().any(|&v| v != 0) {
                     if sure {
-                        mask_or(
-                            &mut it.spages,
-                            opt_slice_mut(it.som, SIFT_SB_PAGES),
-                            page,
-                            &mask,
-                        );
+                        mask_or(&mut it.spages, opt_slice_mut(it.som, SIFT_SB_PAGES), page, &mask);
                     } else {
                         if p.nphr > 0 && segheap_s {
                             it.heap[wd] |= 1u64 << (page & 63);
                         }
-                        mask_or(
-                            &mut it.pages,
-                            opt_slice_mut(it.om, SIFT_SB_PAGES),
-                            page,
-                            &mask,
-                        );
+                        mask_or(&mut it.pages, opt_slice_mut(it.om, SIFT_SB_PAGES), page, &mask);
                         if decided {
-                            mask_or(
-                                &mut it.spages,
-                                opt_slice_mut(it.som, SIFT_SB_PAGES),
-                                page,
-                                &mask,
-                            );
+                            mask_or(&mut it.spages, opt_slice_mut(it.som, SIFT_SB_PAGES), page, &mask);
                         }
                         if !it.aom.is_null() {
                             for k in 0..SIFT_OFFMASK_WORDS {
                                 mask[k] &= !unknown[k];
                             }
-                            mask_or(
-                                &mut it.apages,
-                                opt_slice_mut(it.aom, SIFT_SB_PAGES),
-                                page,
-                                &mask,
-                            );
+                            mask_or(&mut it.apages, opt_slice_mut(it.aom, SIFT_SB_PAGES), page, &mask);
                         }
                     }
                 }
                 page_data = page_data.add(g.w as usize);
                 m &= m - 1;
             }
-            off = if bridge.is_some() {
-                off.add((pc64(pages) as usize) * (g.w as usize))
-            } else {
-                page_data
-            };
+            off = if bridge.is_some() { off.add((pc64(pages) as usize) * (g.w as usize)) } else { page_data };
         }
         seg_sr_release(&raw mut (&mut *seg).sr);
     }
@@ -293,9 +242,7 @@ fn iter_start_at(it: &mut CSiftMatchIter, sb: u32) {
     unsafe {
         let p = &*it.plan;
         let mhits = opt_slice(p.mhit, p.nmhit.max(0) as usize);
-        while (it.mpos as usize) < mhits.len()
-            && sift_block_sb(sift_key_block(mhits[it.mpos as usize].key)) < sb
-        {
+        while (it.mpos as usize) < mhits.len() && sift_block_sb(sift_key_block(mhits[it.mpos as usize].key)) < sb {
             it.mpos += 1;
         }
     }
@@ -317,10 +264,7 @@ fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
         lo < sbs.len()
     }
 }
-pub(crate) unsafe fn iter_find_sb_rs(
-    it: &mut CSiftMatchIter,
-    sbp: &mut u32,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn iter_find_sb_rs(it: &mut CSiftMatchIter, sbp: &mut u32) -> Result<bool, SiftError> {
     unsafe {
         loop {
             let mut sb = u32::MAX;
@@ -340,9 +284,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
             if !bridge.is_null() {
                 let br = &*bridge;
                 let br_sbs = opt_slice(br.sbs, br.nsbs.max(0) as usize);
-                while (it.bridge_pos as usize) < br_sbs.len()
-                    && br_sbs[it.bridge_pos as usize].sb < it.next_sb
-                {
+                while (it.bridge_pos as usize) < br_sbs.len() && br_sbs[it.bridge_pos as usize].sb < it.next_sb {
                     it.bridge_pos += 1;
                 }
                 if (it.bridge_pos as usize) == br_sbs.len() {
@@ -358,11 +300,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
             let ns = p.nsegs.max(0) as usize;
             let grps = opt_slice_mut(it.grp, ns);
             for (slot, &r) in grps.iter_mut().zip(opt_slice(it.root, ns).iter()) {
-                let g = if r.is_null() {
-                    ptr::null()
-                } else {
-                    seg_cur_seek(r, it.next_sb)
-                };
+                let g = if r.is_null() { ptr::null() } else { seg_cur_seek(r, it.next_sb) };
                 *slot = g;
                 if !g.is_null() && (&*g).gid < sb {
                     sb = (&*g).gid;
@@ -406,11 +344,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
 fn iter_next_page(it: &CSiftMatchIter) -> usize {
     let start_wd = (it.page as usize) / 64;
     for wd in start_wd..SIFT_PAGEMASK_WORDS {
-        let mask = if wd == start_wd {
-            !0u64 << ((it.page as usize) & 63)
-        } else {
-            !0u64
-        };
+        let mask = if wd == start_wd { !0u64 << ((it.page as usize) & 63) } else { !0u64 };
         let m = it.pages[wd] & mask;
         if m != 0 {
             return wd * 64 + m.trailing_zeros() as usize;
@@ -418,10 +352,7 @@ fn iter_next_page(it: &CSiftMatchIter) -> usize {
     }
     SIFT_SB_PAGES
 }
-pub(crate) unsafe fn iter_begin_rs(
-    plan: *mut CSiftPlan,
-    zero: bool,
-) -> Result<*mut CSiftMatchIter, SiftError> {
+pub(crate) unsafe fn iter_begin_rs(plan: *mut CSiftPlan, zero: bool) -> Result<*mut CSiftMatchIter, SiftError> {
     unsafe {
         let p = &mut *plan;
         host_result!(crate::tail::sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY))?;
@@ -434,16 +365,9 @@ pub(crate) unsafe fn iter_begin_rs(
         let nsegs = p.nsegs.max(0) as usize;
         it.root = alloc_typed::<*mut c_void>(cx, ns, true, false)?;
         it.grp = alloc_typed::<*const SiftGrp>(cx, ns, true, false)?;
-        it.om = alloc_aligned::<u64>(
-            cx,
-            SIFT_SB_PAGES * SIFT_OFFMASK_WORDS,
-            SIFT_SIMD_ALIGN,
-            false,
-        )?
-        .cast();
+        it.om = alloc_aligned::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?.cast();
         if p.nattrs > 0 {
-            it.aom =
-                alloc_typed::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, false, false)?.cast();
+            it.aom = alloc_typed::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, false, false)?.cast();
         }
         it.page = SIFT_SB_PAGES as i32;
         it.sb_end = u32::MAX;
@@ -452,13 +376,7 @@ pub(crate) unsafe fn iter_begin_rs(
             it.curs = alloc_typed::<CIterCurs>(cx, ns, true, false)?;
         }
         if p.heap {
-            it.som = alloc_aligned::<u64>(
-                cx,
-                SIFT_SB_PAGES * SIFT_OFFMASK_WORDS,
-                SIFT_SIMD_ALIGN,
-                false,
-            )?
-            .cast();
+            it.som = alloc_aligned::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?.cast();
             it.sure = alloc_typed::<*mut c_void>(cx, ns, true, false)?;
         }
         host_result!(crate::eval::sift_rs_r3_plan_prefetch_blobs(plan))?;
@@ -467,8 +385,7 @@ pub(crate) unsafe fn iter_begin_rs(
         for s in 0..nsegs {
             let ic = if !it.curs.is_null() {
                 let c_ref = &mut opt_slice_mut(it.curs, nsegs)[s];
-                c_ref.leafpc =
-                    alloc_typed::<*mut *mut c_void>(cx, p.nleaves.max(1) as usize, true, false)?;
+                c_ref.leafpc = alloc_typed::<*mut *mut c_void>(cx, p.nleaves.max(1) as usize, true, false)?;
                 c_ref.pos = it.pos;
                 c_ref as *const CIterCurs
             } else {
@@ -491,10 +408,7 @@ pub(crate) unsafe fn iter_begin_rs(
         Ok(raw)
     }
 }
-pub(crate) unsafe fn iter_next_rs(
-    it: &mut CSiftMatchIter,
-    out: &mut CSiftPageMatch,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMatch) -> Result<bool, SiftError> {
     unsafe {
         let mut page = iter_next_page(it);
         if page == SIFT_SB_PAGES {
@@ -505,8 +419,7 @@ pub(crate) unsafe fn iter_next_rs(
                     let br = &*p.bridge;
                     Some(BridgeMask {
                         bridge: p.bridge,
-                        sb: &raw const opt_slice(br.sbs, br.nsbs.max(0) as usize)
-                            [it.bridge_pos as usize],
+                        sb: &raw const opt_slice(br.sbs, br.nsbs.max(0) as usize)[it.bridge_pos as usize],
                         block: -1,
                         offsets: [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
                     })
@@ -523,11 +436,7 @@ pub(crate) unsafe fn iter_next_rs(
                     if !g.is_null() && (&*g).gid == sb {
                         let sg = if !it.sure.is_null() {
                             let su = opt_slice(it.sure, nsegs)[s];
-                            if !su.is_null() {
-                                eval_cur_seek_eq(su, sb)
-                            } else {
-                                ptr::null()
-                            }
+                            if !su.is_null() { eval_cur_seek_eq(su, sb) } else { ptr::null() }
                         } else {
                             ptr::null()
                         };
@@ -547,8 +456,7 @@ pub(crate) unsafe fn iter_next_rs(
                     }
                     it.mpos += 1;
                     if (it.zero && h.score > 0.0)
-                        || (!p.bridge.is_null()
-                            && eval_tidbridge_probe_tid(p.bridge, h.key) == SIFT_TIDPROBE_NO)
+                        || (!p.bridge.is_null() && eval_tidbridge_probe_tid(p.bridge, h.key) == SIFT_TIDPROBE_NO)
                     {
                         continue;
                     }

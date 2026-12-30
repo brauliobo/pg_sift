@@ -221,11 +221,7 @@ pub trait PgAstHost {
 }
 
 /// Finds a non-recursive CTE's `Query*` by name in `qowner->cteList`.
-pub(crate) fn find_nonrec_cte_query<H: PgAstHost>(
-    h: &mut H,
-    qowner: PgPtr,
-    ctename: PgPtr,
-) -> Result<PgPtr, H::Err> {
+pub(crate) fn find_nonrec_cte_query<H: PgAstHost>(h: &mut H, qowner: PgPtr, ctename: PgPtr) -> Result<PgPtr, H::Err> {
     let ctes = h.query_ctelist(qowner)?;
     for cte in h.list_items(ctes)? {
         let (name, recursive, q) = h.cte_info(cte)?;

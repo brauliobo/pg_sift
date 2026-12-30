@@ -1,19 +1,18 @@
 use crate::hooks::{
     agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound, group_bulk_settle,
-    group_compact_batch, group_dist_init, group_gid_fold_slice, group_sets_settle, mcxt_chunk_cx,
-    sift_agg_first_new, sift_agg_first_next, sift_agg_first_offer, sift_agg_key_expr_reset,
-    sift_agg_par_node_summary, sift_agg_rows_finish, sift_agg_rows_next, sift_agg_rows_skip,
-    sift_agg_star_close, sift_agg_star_one_pass, sift_ht_presize, sift_ht_reserve_batch,
-    sift_ht_upsert_batch, sift_ht_upsert_wide_lazy,
+    group_compact_batch, group_dist_init, group_gid_fold_slice, group_sets_settle, mcxt_chunk_cx, sift_agg_first_new,
+    sift_agg_first_next, sift_agg_first_offer, sift_agg_key_expr_reset, sift_agg_par_node_summary,
+    sift_agg_rows_finish, sift_agg_rows_next, sift_agg_rows_skip, sift_agg_star_close, sift_agg_star_one_pass,
+    sift_ht_presize, sift_ht_reserve_batch, sift_ht_upsert_batch, sift_ht_upsert_wide_lazy,
     sift_mem_allocset_create_export as sift_mem_allocset_create,
-    sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create,
-    sift_rec_distinct_count, sift_rec_flush_ht, sift_rec_merge, sift_rec_merge_state,
-    sift_str_batch_upsert, sift_tlht_upsert_batch, sift_wide_batch_init,
+    sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create, sift_rec_distinct_count,
+    sift_rec_flush_ht, sift_rec_merge, sift_rec_merge_state, sift_str_batch_upsert, sift_tlht_upsert_batch,
+    sift_wide_batch_init,
 };
 use crate::plan::fuse::scope;
 use crate::plan::order::bsort_cursor::{
-    sift_bsort_begin_raw, sift_bsort_finish, sift_bsort_get_slot, sift_bsort_next_raw,
-    sift_bsort_put_raw, sift_bsort_put_slot,
+    sift_bsort_begin_raw, sift_bsort_finish, sift_bsort_get_slot, sift_bsort_next_raw, sift_bsort_put_raw,
+    sift_bsort_put_slot,
 };
 use crate::plan::pb::exports::join::sift_agg_marker_explain;
 use crate::plan::scope::route_plan;
@@ -23,11 +22,10 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc;
 use sift_pg_agg_abi::externs::{
-    AllocSetContextCreateInternal, ExplainPropertyFloat, ExplainPropertyInteger,
-    ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger, FunctionCall1Coll,
-    FunctionCall2Coll, MemoryContextAllocAligned, cstring_to_text_with_len, datum_copy_try,
-    datumGetSize, estimate_num_groups, float_overflow_error, tuplestore_begin_heap, tuplestore_end,
-    tuplestore_putvalues,
+    AllocSetContextCreateInternal, ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList,
+    ExplainPropertyText, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll, MemoryContextAllocAligned,
+    cstring_to_text_with_len, datum_copy_try, datumGetSize, estimate_num_groups, float_overflow_error,
+    tuplestore_begin_heap, tuplestore_end, tuplestore_putvalues,
 };
 use sift_pg_agg_abi::fuse_scope;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, CSiftRadixShape};
@@ -36,8 +34,7 @@ use sift_pg_agg_abi::stream_exec;
 use sift_pg_agg_abi::stream_state::agg_state_tail;
 use sift_pg_agg_abi::vector;
 use sift_pg_agg_exec::group::fast::{
-    SiftRsWideDictUpsertArgs, sift_rs_wide_batch_build, sift_rs_wide_batch_upsert,
-    sift_rs_wide_dict_upsert,
+    SiftRsWideDictUpsertArgs, sift_rs_wide_batch_build, sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
 };
 use sift_pg_base::guard::call_host;
 use sift_pg_base::zero::FromZeros;
@@ -57,17 +54,8 @@ unsafe extern "C" {
         labeled: bool,
         es: *mut sift_abi::PgExplainState,
     );
-    fn ExplainPropertyListNested(
-        qlabel: *const c_char,
-        data: *mut c_void,
-        es: *mut sift_abi::PgExplainState,
-    );
-    pub fn tuplestore_gettupleslot(
-        ts: *mut c_void,
-        fwd: bool,
-        copy: bool,
-        slot: *mut sift_abi::HostSlot,
-    ) -> bool;
+    fn ExplainPropertyListNested(qlabel: *const c_char, data: *mut c_void, es: *mut sift_abi::PgExplainState);
+    pub fn tuplestore_gettupleslot(ts: *mut c_void, fwd: bool, copy: bool, slot: *mut sift_abi::HostSlot) -> bool;
     fn tuplestore_clear(ts: *mut c_void);
 }
 
@@ -98,13 +86,9 @@ pub(crate) fn alloc_context(kind: u32, parent: Ptr, name: Ptr) -> Result<Ptr, Si
         Ok(match kind {
             0 => c_try(|| sift_mem_allocset_create(parent.cast(), name.cast()))?.cast(),
             3 => c_try(|| sift_mem_allocset_exact_create(parent.cast(), name.cast()))?.cast(),
-            5 => {
-                c_try(|| AllocSetContextCreateInternal(parent.cast(), name.cast(), 0, 1024, 8192))?
-                    .cast()
-            }
+            5 => c_try(|| AllocSetContextCreateInternal(parent.cast(), name.cast(), 0, 1024, 8192))?.cast(),
             _ if !parent.is_null() => {
-                c_try(|| crate::hooks::sift_cache_create_context_in(parent.cast(), name.cast()))?
-                    .cast()
+                c_try(|| crate::hooks::sift_cache_create_context_in(parent.cast(), name.cast()))?.cast()
             }
             _ => c_try(|| crate::hooks::sift_cache_create_context(name.cast()))?.cast(),
         })
@@ -178,12 +162,7 @@ pub(crate) fn explain_float(
 }
 
 #[inline]
-pub(crate) fn explain_list(
-    es: Ptr,
-    label: *const core::ffi::c_char,
-    data: Ptr,
-    nested: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn explain_list(es: Ptr, label: *const core::ffi::c_char, data: Ptr, nested: bool) -> Result<(), SiftError> {
     unsafe {
         if nested {
             c_try(|| ExplainPropertyListNested(label, data.cast(), es.cast()))
@@ -194,12 +173,7 @@ pub(crate) fn explain_list(
 }
 
 #[inline]
-pub(crate) fn explain_marker(
-    marker: Ptr,
-    route: Ptr,
-    es: Ptr,
-    relid: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn explain_marker(marker: Ptr, route: Ptr, es: Ptr, relid: u32) -> Result<(), SiftError> {
     unsafe {
         c_try(|| {
             sift_agg_marker_explain(marker.cast(), relid, es.cast());
@@ -212,9 +186,7 @@ pub(crate) fn fifo_init(fifo: Ptr, cx: Ptr) -> Result<(), SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let res = (|| -> Result<(), SiftError> {
-            let rcx = c_try(|| {
-                AllocSetContextCreateInternal(cx.cast(), c"sift agg tuple".as_ptr(), 0, 1024, 8192)
-            })?;
+            let rcx = c_try(|| AllocSetContextCreateInternal(cx.cast(), c"sift agg tuple".as_ptr(), 0, 1024, 8192))?;
             let wm = sift_pg_agg_abi::externs::work_mem.max(1024);
             let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
             let f = &mut *fifo.cast::<stream_exec::CSiftAggFifo>();
@@ -228,15 +200,8 @@ pub(crate) fn fifo_init(fifo: Ptr, cx: Ptr) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub(crate) fn tuplestore_put(
-    store: Ptr,
-    desc: Ptr,
-    values: Ptr,
-    isnull: Ptr,
-) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| tuplestore_putvalues(store.cast(), desc.cast(), values.cast(), isnull.cast()))
-    }
+pub(crate) fn tuplestore_put(store: Ptr, desc: Ptr, values: Ptr, isnull: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| tuplestore_putvalues(store.cast(), desc.cast(), values.cast(), isnull.cast())) }
 }
 
 #[inline]
@@ -276,17 +241,7 @@ pub(crate) fn key_expr_reset(expr: Ptr) -> Result<(), SiftError> {
 
 #[inline]
 pub(crate) fn estimate_groups(root: Ptr, exprs: Ptr, input_rows: f64) -> Result<f64, SiftError> {
-    unsafe {
-        c_try(|| {
-            estimate_num_groups(
-                root.cast(),
-                exprs.cast(),
-                input_rows,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        })
-    }
+    unsafe { c_try(|| estimate_num_groups(root.cast(), exprs.cast(), input_rows, ptr::null_mut(), ptr::null_mut())) }
 }
 
 #[inline]
@@ -298,8 +253,7 @@ pub(crate) fn bsort_get_slot(bs: Ptr, slot: Ptr) -> Result<bool, SiftError> {
 pub(crate) fn bsort_next_raw(bs: Ptr) -> Result<Option<(Ptr, u32)>, SiftError> {
     let mut ptr: Ptr = ptr::null_mut();
     let mut len: u32 = 0;
-    let got =
-        unsafe { c_try(|| sift_bsort_next_raw(bs.cast(), (&raw mut ptr).cast(), &raw mut len))? };
+    let got = unsafe { c_try(|| sift_bsort_next_raw(bs.cast(), (&raw mut ptr).cast(), &raw mut len))? };
     Ok(got.then_some((ptr, len)))
 }
 
@@ -322,12 +276,7 @@ pub(crate) fn bsort_finish(bs: Ptr) -> Result<(), SiftError> {
 pub(crate) fn bsort_begin_raw(cxt: Ptr, budget: u64, cmp: Ptr, arg: Ptr) -> Result<Ptr, SiftError> {
     unsafe {
         let cmp_fn = (!cmp.is_null()).then(|| fn_ptr(cmp.cast_const().cast()));
-        Ok(
-            c_try(|| {
-                sift_bsort_begin_raw(cxt.cast(), budget, -1, false, true, cmp_fn, arg.cast())
-            })?
-            .cast(),
-        )
+        Ok(c_try(|| sift_bsort_begin_raw(cxt.cast(), budget, -1, false, true, cmp_fn, arg.cast()))?.cast())
     }
 }
 
@@ -348,15 +297,7 @@ pub(crate) fn first_next(first: Ptr, slot: Ptr) -> Result<bool, SiftError> {
 
 #[inline]
 pub(crate) fn overflow_error(wide: bool) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            if wide {
-                crate::hooks::sift_agg_wide_overflow()
-            } else {
-                float_overflow_error()
-            }
-        })
-    }
+    unsafe { c_try(|| if wide { crate::hooks::sift_agg_wide_overflow() } else { float_overflow_error() }) }
 }
 
 #[inline]
@@ -385,8 +326,7 @@ pub(crate) fn group_init_gen(g: Ptr, spec: Ptr) -> Result<(), SiftError> {
     unsafe {
         let gp = g.cast::<CSiftAggGroup>();
         let group = &mut *gp;
-        group.r#gen =
-            c_try(|| agg_gen_new(spec.cast_const().cast(), group.cx.cast(), group.budget))?.cast();
+        group.r#gen = c_try(|| agg_gen_new(spec.cast_const().cast(), group.cx.cast(), group.budget))?.cast();
         Ok(())
     }
 }
@@ -422,24 +362,8 @@ pub(crate) fn group_gen_cleanup(g: Ptr, free: bool) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub(crate) fn rec_flush_ht(
-    rec: Ptr,
-    ht: Ptr,
-    acc: Ptr,
-    emit: Ptr,
-    ctx: Ptr,
-) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            sift_rec_flush_ht(
-                rec.cast(),
-                ht.cast(),
-                acc,
-                fn_ptr(emit.cast_const().cast()),
-                ctx,
-            )
-        })
-    }
+pub(crate) fn rec_flush_ht(rec: Ptr, ht: Ptr, acc: Ptr, emit: Ptr, ctx: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_rec_flush_ht(rec.cast(), ht.cast(), acc, fn_ptr(emit.cast_const().cast()), ctx)) }
 }
 
 #[inline]
@@ -494,13 +418,7 @@ pub(crate) fn radix_held(shape: Ptr) -> Result<u64, SiftError> {
 }
 
 #[inline]
-pub(crate) fn group_compact_batch_run(
-    g: Ptr,
-    set: Ptr,
-    a: Ptr,
-    b: Ptr,
-    c: Ptr,
-) -> Result<bool, SiftError> {
+pub(crate) fn group_compact_batch_run(g: Ptr, set: Ptr, a: Ptr, b: Ptr, c: Ptr) -> Result<bool, SiftError> {
     unsafe { c_try(|| group_compact_batch(g.cast(), set.cast(), a.cast(), b.cast(), c.cast())) }
 }
 
@@ -510,11 +428,7 @@ pub(crate) fn group_gid_fold(g: Ptr, set: Ptr, n: u16, data: Ptr) -> Result<(), 
 }
 
 #[inline]
-pub(crate) fn hbytes_put_raw(
-    buf: Ptr,
-    src: *const sift_abi::PgNode,
-    len: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn hbytes_put_raw(buf: Ptr, src: *const sift_abi::PgNode, len: u32) -> Result<(), SiftError> {
     unsafe { c_try(|| crate::hooks::sift_hbytes_put(buf.cast(), src.cast(), len as usize)) }
 }
 
@@ -681,12 +595,7 @@ pub(crate) fn wide_dict_upsert(g: Ptr, set: Ptr, keyvec: Ptr, n: u16) -> Result<
 }
 
 #[inline]
-pub(crate) fn wide_batch_build_upsert(
-    g: Ptr,
-    set: Ptr,
-    keyvec: Ptr,
-    n: u16,
-) -> Result<(), SiftError> {
+pub(crate) fn wide_batch_build_upsert(g: Ptr, set: Ptr, keyvec: Ptr, n: u16) -> Result<(), SiftError> {
     unsafe {
         let gp = &mut *g.cast::<CSiftAggGroup>();
         let sp = &mut *set.cast::<CAggSet>();
@@ -703,13 +612,7 @@ pub(crate) fn wide_batch_build_upsert(
             if !st.is_ok() {
                 return st;
             }
-            sift_rs_wide_batch_upsert(
-                &raw mut sp.ht,
-                &raw mut gp.wb,
-                n,
-                gp.slots.as_mut_ptr(),
-                err,
-            )
+            sift_rs_wide_batch_upsert(&raw mut sp.ht, &raw mut gp.wb, n, gp.slots.as_mut_ptr(), err)
         })
     }
 }
@@ -760,9 +663,7 @@ pub(crate) fn star_cache(state: Ptr) -> Result<(u32, u32), SiftError> {
     let (mut hits, mut misses) = (0u32, 0u32);
     unsafe {
         let st = agg_state_tail(state.cast());
-        let _ = c_try(|| {
-            key_filters::sift_agg_star_cache(st.star.cast(), &raw mut hits, &raw mut misses)
-        })?;
+        let _ = c_try(|| key_filters::sift_agg_star_cache(st.star.cast(), &raw mut hits, &raw mut misses))?;
     }
     Ok((hits, misses))
 }
@@ -788,14 +689,7 @@ pub(crate) fn fuse_same_parts(state: Ptr, other: Ptr) -> Result<bool, SiftError>
     unsafe {
         let st = agg_state_tail(state.cast());
         let st1 = agg_state_tail(other.cast());
-        c_try(|| {
-            scope::sift_agg_fuse_same_parts(
-                st.spec.cast(),
-                st.nsources,
-                st1.spec.cast(),
-                st1.nsources,
-            )
-        })
+        c_try(|| scope::sift_agg_fuse_same_parts(st.spec.cast(), st.nsources, st1.spec.cast(), st1.nsources))
     }
 }
 

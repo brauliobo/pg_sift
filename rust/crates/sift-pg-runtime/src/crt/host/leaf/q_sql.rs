@@ -4,11 +4,10 @@ use crate::col::compress::{sift_colz_thread_fini, sift_colz_thread_init};
 use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc_exit_cb};
 use crate::crt::host::leaf::queries::{relid_relam, type_align};
 use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, GetCurrentCommandId, InterruptHoldoffCount, IsTransactionState,
-    ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending, SharedInvalidMessageCounter,
-    get_op_opfamily_strategy, on_proc_exit, pgWalUsage, pthread_atfork, pthread_sigmask,
-    relation_close, sift_catalog, sift_dsm_try, sift_format_version, sift_page_init_data,
-    sigdelset, sigfillset,
+    ACCESS_SHARE_LOCK, GetCurrentCommandId, InterruptHoldoffCount, IsTransactionState, ProcDiePending,
+    QueryCancelHoldoffCount, QueryCancelPending, SharedInvalidMessageCounter, get_op_opfamily_strategy, on_proc_exit,
+    pgWalUsage, pthread_atfork, pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version,
+    sift_page_init_data, sigdelset, sigfillset,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::host::{par, pg};
@@ -42,8 +41,7 @@ pub(crate) unsafe fn sql_rel_close_share(p0: *mut u8) -> u64 {
 }
 pub(crate) unsafe fn sql_now_and_wal(p0: *mut u8, p1: *mut u8) -> u64 {
     unsafe {
-        p0.cast::<i64>()
-            .write_unaligned(crate::crt::host::sift_r3_host_now_us());
+        p0.cast::<i64>().write_unaligned(crate::crt::host::sift_r3_host_now_us());
         p1.cast::<u64>().write_unaligned(pgWalUsage.wal_bytes);
         0
     }
@@ -113,8 +111,7 @@ pub(crate) fn store_relid_relam(i0: i64) -> u64 {
 }
 pub(crate) unsafe fn qual_col_info(p0: *const u8, p1: *mut u8, i0: i64) -> u64 {
     unsafe {
-        let col = pg::sift_crt_pg_schema_column(p0.cast(), i0 as i16)
-            .cast::<sift_abi::ffi::CSiftColDef>();
+        let col = pg::sift_crt_pg_schema_column(p0.cast(), i0 as i16).cast::<sift_abi::ffi::CSiftColDef>();
         let out = &mut *p1.cast::<store_qual::CTableColInfo>();
         sift_pg_base::zero::zero_slice(out, 1);
         if !col.is_null() {
@@ -210,11 +207,7 @@ pub(crate) unsafe fn store_memo_env(p0: *mut u8) -> u64 {
         out.inval = SharedInvalidMessageCounter;
         out.qgen = qgen;
         out.in_tx = IsTransactionState();
-        out.cid = if out.in_tx {
-            GetCurrentCommandId(false)
-        } else {
-            0
-        };
+        out.cid = if out.in_tx { GetCurrentCommandId(false) } else { 0 };
         out.fmt = sift_format_version;
         out.quar = quar;
         0
@@ -264,8 +257,7 @@ pub(crate) fn par_should_cancel() -> u64 {
     unsafe {
         u64::from(
             InterruptHoldoffCount == 0
-                && (ProcDiePending != 0
-                    || (QueryCancelPending != 0 && QueryCancelHoldoffCount == 0)),
+                && (ProcDiePending != 0 || (QueryCancelPending != 0 && QueryCancelHoldoffCount == 0)),
         )
     }
 }
@@ -278,11 +270,8 @@ pub(crate) unsafe fn par_sigmask_push(p0: *mut u8, i0: i64) -> u64 {
         if sigfillset(full.as_mut_ptr().cast()) != 0 {
             return 0;
         }
-        let fault_sigs: [c_int; 7] = if cfg!(target_os = "macos") {
-            [4, 5, 6, 8, 10, 11, 12]
-        } else {
-            [4, 5, 6, 7, 8, 11, 31]
-        };
+        let fault_sigs: [c_int; 7] =
+            if cfg!(target_os = "macos") { [4, 5, 6, 8, 10, 11, 12] } else { [4, 5, 6, 7, 8, 11, 31] };
         for sig in fault_sigs {
             let _ = sigdelset(full.as_mut_ptr().cast(), sig);
         }
@@ -300,24 +289,9 @@ pub(crate) unsafe fn par_arena_init(p0: *mut u8, p1: *mut u8, sz: &[usize; 3]) {
         use types::CArena;
         let arenas = p0.cast::<CArena>();
         let slab = p1;
-        *arenas = CArena {
-            base: slab,
-            cap: sz[0],
-            used: 0,
-            high_water: 0,
-        };
-        *arenas.add(1) = CArena {
-            base: slab.add(sz[0]),
-            cap: sz[1],
-            used: 0,
-            high_water: 0,
-        };
-        *arenas.add(2) = CArena {
-            base: slab.add(sz[0] + sz[1]),
-            cap: sz[2],
-            used: 0,
-            high_water: 0,
-        };
+        *arenas = CArena { base: slab, cap: sz[0], used: 0, high_water: 0 };
+        *arenas.add(1) = CArena { base: slab.add(sz[0]), cap: sz[1], used: 0, high_water: 0 };
+        *arenas.add(2) = CArena { base: slab.add(sz[0] + sz[1]), cap: sz[2], used: 0, high_water: 0 };
     }
 }
 pub(crate) unsafe fn page_init(p0: *mut u8, p1: *const u8, i0: i64) -> u64 {

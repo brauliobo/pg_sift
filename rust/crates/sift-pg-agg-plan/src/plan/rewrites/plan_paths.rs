@@ -10,27 +10,22 @@ use crate::hooks::{sift_store_ops_at, sift_store_ops_count};
 use crate::ile::host_spec;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::abi::rewrite::{
-    AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL,
-    RELOPT_OTHER_MEMBER_REL, SIFT_AGG_ARM_SEARCH, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
+    AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL,
+    SIFT_AGG_ARM_SEARCH, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
 };
 use crate::plan::bridge::pg::{
-    bms_membership, bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3,
-    list_to_vec,
+    bms_membership, bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3, list_to_vec,
 };
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::plan::host::client::{field_pointer, read};
-use crate::plan::host::fields::{
-    FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS, FD_SIFTSTOREOPS_SCOPE,
-};
+use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS, FD_SIFTSTOREOPS_SCOPE};
 use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::node::misc::sift_agg_numeric_paths;
-use crate::plan::pb::exports::card::{
-    sift_agg_aggs_row_cost, sift_agg_reported_groups, sift_agg_source_group_path,
-};
+use crate::plan::pb::exports::card::{sift_agg_aggs_row_cost, sift_agg_reported_groups, sift_agg_source_group_path};
 use crate::plan::pb::exports::{
     sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows, sift_agg_refuse,
 };
@@ -45,12 +40,8 @@ use crate::plan::unnest::plan_cost::unnest_upper_paths_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_planner::analytical_plan::{
-    single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm,
-};
-use sift_vec::cte_plan::plan::{
-    join_path_finalize_costs, join_path_group_counts, scale_preagg_extra_total,
-};
+use sift_planner::analytical_plan::{single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm};
+use sift_vec::cte_plan::plan::{join_path_finalize_costs, join_path_group_counts, scale_preagg_extra_total};
 fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError> {
     let _ = unsafe {
         sift_agg_arm_refused_rows(
@@ -68,48 +59,46 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
         let (hz, ho_ord, hj, zbits, obits, jbits, pbits) = if ho {
             let o0 = nodes::store_ops(p.ops.cast());
             let o1 = nodes::features(p.ops.cast());
-            (
-                o0[0] != 0,
-                o0[1] != 0,
-                o0[2] != 0,
-                o1[0],
-                o1[1],
-                o1[2],
-                o1[3],
-            )
+            (o0[0] != 0, o0[1] != 0, o0[2] != 0, o1[0], o1[1], o1[2], o1[3])
         } else {
             (false, false, false, 0, 0, 0, 0)
         };
         let iu = !p.spec.ext.is_null() && (*p.spec.ext).unnest;
-        let open_ok = if ho && !hz {
-            sift_agg_open_scan_ok(&raw const p.spec)
-        } else {
-            true
-        };
+        let open_ok = if ho && !hz { sift_agg_open_scan_ok(&raw const p.spec) } else { true };
         let bcols = (zbits >> 32) as i32;
-        let batch_fits =
-            !hz || bcols == 0 || { sift_agg_spec_batch_fits(&raw const p.spec, bcols) };
+        let batch_fits = !hz || bcols == 0 || { sift_agg_spec_batch_fits(&raw const p.spec, bcols) };
         let scan_rows_ok = ho_ord && ((obits >> 8) & 1) != 0;
-        let par_ok = ho
-            && if iu {
-                hj && ((jbits >> 4) & 1) != 0
-            } else {
-                (pbits & 1) != 0
-            };
+        let par_ok = ho && if iu { hj && ((jbits >> 4) & 1) != 0 } else { (pbits & 1) != 0 };
         use sift_planner::analytical_plan::FormatLackCode;
-        match single_format_lacks(ho, hz, open_ok, batch_fits, p.is_table, p.spec.text_indexoid != 0, hz && (zbits & 1) != 0, agg_ext_piped(p.spec.ext), hz && ((zbits >> 1) & 1) != 0, p.spec.rows, scan_rows_ok, iu, hj, p.spec.par_strategy != 0, par_ok) {
-        FormatLackCode::Ok => None,
-        FormatLackCode::NoOps => Some(b"the index holds nothing this library reads\0"),
-        FormatLackCode::NoZoneOpenOnly => Some(
-            b"the format reads whole batches: no condition, computed column, FILTER or generic aggregate\0",
-        ),
-        FormatLackCode::BatchTooManyCols => Some(b"more columns than a batch of the format holds\0"),
-        FormatLackCode::TableText => Some(b"a text search of a sift_table\0"),
-        FormatLackCode::TableStar => Some(b"a dimension joined to a sift_table\0"),
-        FormatLackCode::OrderRows => Some(b"the rows of an ORDER BY .. LIMIT\0"),
-        FormatLackCode::JsonbUnnest => Some(b"an unnest of a jsonb array\0"),
-        FormatLackCode::ParallelScan => Some(b"a parallel scan\0"),
-    }
+        match single_format_lacks(
+            ho,
+            hz,
+            open_ok,
+            batch_fits,
+            p.is_table,
+            p.spec.text_indexoid != 0,
+            hz && (zbits & 1) != 0,
+            agg_ext_piped(p.spec.ext),
+            hz && ((zbits >> 1) & 1) != 0,
+            p.spec.rows,
+            scan_rows_ok,
+            iu,
+            hj,
+            p.spec.par_strategy != 0,
+            par_ok,
+        ) {
+            FormatLackCode::Ok => None,
+            FormatLackCode::NoOps => Some(b"the index holds nothing this library reads\0"),
+            FormatLackCode::NoZoneOpenOnly => {
+                Some(b"the format reads whole batches: no condition, computed column, FILTER or generic aggregate\0")
+            }
+            FormatLackCode::BatchTooManyCols => Some(b"more columns than a batch of the format holds\0"),
+            FormatLackCode::TableText => Some(b"a text search of a sift_table\0"),
+            FormatLackCode::TableStar => Some(b"a dimension joined to a sift_table\0"),
+            FormatLackCode::OrderRows => Some(b"the rows of an ORDER BY .. LIMIT\0"),
+            FormatLackCode::JsonbUnnest => Some(b"an unnest of a jsonb array\0"),
+            FormatLackCode::ParallelScan => Some(b"a parallel scan\0"),
+        }
     }
 }
 pub fn add_join_path_impl(
@@ -149,25 +138,18 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         let floor_g = crate::plan::unnest::plan_cost::unnest_floor_groups_impl(p.cast(), pg_rows)?;
-        let sg_est =
-            crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, true)?;
-        let sg_raw = crate::plan::pb::price::sets_groups_rs(
-            p.cast(),
-            group_exprs.cast(),
-            input_rows,
-            false,
-        )?;
-        let (g_ok, groups, held) =
-            join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
-                nkeys: ap.spec.nkeys,
-                nsets: ap.spec.nsets,
-                floor_groups: floor_g,
-                sets_groups_est: sg_est,
-                sets_groups_raw: sg_raw,
-                postgres,
-                nparts: ap.spec.nparts,
-                has_text: !ap.text.is_null(),
-            });
+        let sg_est = crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, true)?;
+        let sg_raw = crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, false)?;
+        let (g_ok, groups, held) = join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
+            nkeys: ap.spec.nkeys,
+            nsets: ap.spec.nsets,
+            floor_groups: floor_g,
+            sets_groups_est: sg_est,
+            sets_groups_raw: sg_raw,
+            postgres,
+            nparts: ap.spec.nparts,
+            has_text: !ap.text.is_null(),
+        });
         if !g_ok {
             return Ok(());
         }
@@ -177,22 +159,14 @@ pub fn add_join_path_impl(
             held.to_bits(),
         )? == 0
         {
-            let msg =
-                b"the states of a generic aggregate for the groups pass the hash memory limit\0";
+            let msg = b"the states of a generic aggregate for the groups pass the hash memory limit\0";
             refuse_single_rows(AGG_REFUSE_AGGREGATE, msg, tuples)?;
             return Ok(());
         }
         if !ap.text.is_null() {
             let relid = read::relopt_relid(rel) & 0xFFFF;
-            let tsel = crate::plan::pb::cost_scan::quals_sel_rs(
-                root.cast(),
-                ap.text_quals.cast(),
-                relid as i32,
-            )?;
-            if sift_agg_search_key_first((root).cast(), (rel).cast(), tuples * tsel)
-                .map(u64::from)?
-                != 0
-            {
+            let tsel = crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), ap.text_quals.cast(), relid as i32)?;
+            if sift_agg_search_key_first((root).cast(), (rel).cast(), tuples * tsel).map(u64::from)? != 0 {
                 let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
                 let _ = invoke::void_ptr_u32_ptr_f64_f64(
                     sift_agg_refuse as *mut sift_abi::PgNode,
@@ -208,11 +182,7 @@ pub fn add_join_path_impl(
         let pg_path = if !ap.numeric_fallback.is_null() {
             ap.numeric_fallback.cast()
         } else if postgres {
-            let inp = if !ap.pg_input.is_null() {
-                ap.pg_input
-            } else {
-                rel
-            };
+            let inp = if !ap.pg_input.is_null() { ap.pg_input } else { rel };
             let tgt = crate::pg::node_ptr(nodes::relation_target(out_rel.cast())[0]);
             postgres_path_for(root, inp.cast(), out_rel.cast(), tgt, having, groups, false)?
         } else {
@@ -250,25 +220,16 @@ pub fn add_join_path_impl(
         crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
         let mut agg_rows = input_rows;
         let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
-        crate::plan::ir::emit_cost::plan_scan_cost_impl(
-            p.cast(),
-            groups,
-            &raw mut cp_st,
-            &raw mut cp_tot,
-        )?;
+        crate::plan::ir::emit_cost::plan_scan_cost_impl(p.cast(), groups, &raw mut cp_st, &raw mut cp_tot)?;
         set::path_cost(cp, cp_st.to_bits(), cp_tot.to_bits());
         ap.spec.prune_share_ppm = if !ap.scan.is_null() {
-            single_prune_share_ppm(f64::from_bits(
-                nodes::range_prune(ap.scan as *mut sift_abi::PgNode)[0],
-            ))
+            single_prune_share_ppm(f64::from_bits(nodes::range_prune(ap.scan as *mut sift_abi::PgNode)[0]))
         } else {
             0
         };
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
-        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(out_rel.cast(), cp_tot)?
-            || arms_noted
-        {
+        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(out_rel.cast(), cp_tot)? || arms_noted {
             agg_rows = f64::from_bits(invoke::f64_ptr_ptr_u32_ptr_ptr_f64_f64_ptr_ptr(
                 sift_agg_price_preagg as *mut sift_abi::PgNode,
                 root,
@@ -293,20 +254,13 @@ pub fn add_join_path_impl(
         let force = snapshot::planner_settings().flags & 2 != 0;
         if !ap.elem_rel.is_null()
             && !force
-            && crate::plan::unnest::plan_cost::unnest_native_wins_impl(
-                p.cast(),
-                f64::from_bits(cp1[1]),
-            )?
+            && crate::plan::unnest::plan_cost::unnest_native_wins_impl(p.cast(), f64::from_bits(cp1[1]))?
         {
             return Ok(());
         }
         if ap.spec.derived_list_uncovered_share < 1.0 && ap.spec.topk == 0 && ap.dead_dim_idx >= 0 {
             let rkind = ((nodes::relation(rel.cast())[0] >> 16) & 0xFF) as u32;
-            let mode = if ap.is_table || rkind == crate::plan::abi::rewrite::RELOPT_BASEREL {
-                1
-            } else {
-                0
-            };
+            let mode = if ap.is_table || rkind == crate::plan::abi::rewrite::RELOPT_BASEREL { 1 } else { 0 };
             if sift_agg_two_dim_deferred(&raw const ap.spec, mode) == ap.dead_dim_idx {
                 let (ns, nt) = single_adjust_dead_dim_cost(
                     ap.spec.derived_list_uncovered_share,
@@ -319,8 +273,7 @@ pub fn add_join_path_impl(
                 extra_total = nt;
             }
         }
-        let aggs_rc =
-            sift_agg_aggs_row_cost((root).cast(), ((&raw const ap.spec).cast_mut()).cast())?;
+        let aggs_rc = sift_agg_aggs_row_cost((root).cast(), ((&raw const ap.spec).cast_mut()).cast())?;
         let mut passes = 1.0f64;
         let passes_extra = crate::plan::ir::emit_cost::star_pass_cost_impl(
             ap.spec.ext,
@@ -332,12 +285,8 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         let mut need = 0.0f64;
-        let spill = crate::plan::pb::cost::group_spill_cost_rs(
-            (&raw const ap.spec).cast(),
-            held,
-            agg_rows,
-            &raw mut need,
-        )?;
+        let spill =
+            crate::plan::pb::cost::group_spill_cost_rs((&raw const ap.spec).cast(), held, agg_rows, &raw mut need)?;
         let max_par = snapshot::planner_settings().max_workers as i32;
         let (fin_st, fin_tot, groups_est, try_par, par_safe_base) =
             join_path_finalize_costs(sift_vec::cte_plan::plan::JoinPathFinalizeCostsArgs {
@@ -433,8 +382,7 @@ pub fn add_join_path_impl(
         {
             ap.spec.may_raise = false;
         } else {
-            let (fuse_ok, dr) =
-                crate::plan::fuse::api::fuse_plan_ok_impl(root.cast(), &raw const ap.spec)?;
+            let (fuse_ok, dr) = crate::plan::fuse::api::fuse_plan_ok_impl(root.cast(), &raw const ap.spec)?;
             ap.spec.date_range_raises = dr;
             ap.spec.may_raise = !fuse_ok;
         }
@@ -536,19 +484,11 @@ struct RootRelMask {
 
 impl RootRelMask {
     const fn zero() -> Self {
-        Self {
-            epoch: 0,
-            root: 0,
-            tested: 0,
-            has_idx: 0,
-        }
+        Self { epoch: 0, root: 0, tested: 0, has_idx: 0 }
     }
 }
 
-fn relids_have_index_fast(
-    root: *mut sift_abi::PgNode,
-    relids: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+fn relids_have_index_fast(root: *mut sift_abi::PgNode, relids: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if relids.is_null() {
         return Ok(false);
     }
@@ -582,21 +522,12 @@ fn relids_have_index_fast(
         if let Some(hit) = cached {
             return Ok(hit);
         }
-        let res = invoke::bool_ptr_ptr(
-            sift_agg_rels_have_index as *mut sift_abi::PgNode,
-            root,
-            relids,
-        )? != 0;
+        let res = invoke::bool_ptr_ptr(sift_agg_rels_have_index as *mut sift_abi::PgNode, root, relids)? != 0;
         MASK_CACHE.with(|c| {
             let mut arr = c.borrow_mut();
             let e = &mut arr[slot];
             if e.epoch != epoch || e.root != root_key {
-                *e = RootRelMask {
-                    epoch,
-                    root: root_key,
-                    tested: 0,
-                    has_idx: 0,
-                };
+                *e = RootRelMask { epoch, root: root_key, tested: 0, has_idx: 0 };
             }
             if !res {
                 e.tested |= mask;
@@ -607,11 +538,7 @@ fn relids_have_index_fast(
         });
         return Ok(res);
     }
-    Ok(invoke::bool_ptr_ptr(
-        sift_agg_rels_have_index as *mut sift_abi::PgNode,
-        root,
-        relids,
-    )? != 0)
+    Ok(invoke::bool_ptr_ptr(sift_agg_rels_have_index as *mut sift_abi::PgNode, root, relids)? != 0)
 }
 
 pub fn upper_paths_impl(
@@ -679,12 +606,7 @@ pub fn upper_paths_impl(
                     group_exprs.cast(),
                 )?;
                 unnest_upper_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra)?;
-                join_push_paths_impl(
-                    root.cast(),
-                    input_rel.cast(),
-                    output_rel.cast(),
-                    extra.cast(),
-                )?;
+                join_push_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra.cast())?;
                 Ok(())
             })();
             crate::plan::scope::plan_path::emit::restore_skip_preagg_impl(prev_skip);
@@ -698,11 +620,7 @@ pub fn upper_paths_impl(
                 )?;
             }
         }
-    } else if crate::plan::pb::core::plan_shape_rs(
-        root.cast(),
-        input_rel.cast(),
-        output_rel.cast(),
-    )? {
+    } else if crate::plan::pb::core::plan_shape_rs(root.cast(), input_rel.cast(), output_rel.cast())? {
         let mut group_exprs = ptr::null_mut::<c_void>();
         let raw_ge = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
         for e in list_to_vec(raw_ge.cast())? {
@@ -711,14 +629,12 @@ pub fn upper_paths_impl(
             } else {
                 let top_id = bms_singleton_member(nodes::lateral_relations(input_rel)[1].cast())?;
                 let top_rel = catalog::base_rel(root, top_id as u64)?;
-                (catalog::adjust_appendrel(root, crate::pg::node_ptr(e), input_rel, top_rel)?)
-                    as usize as u64
+                (catalog::adjust_appendrel(root, crate::pg::node_ptr(e), input_rel, top_rel)?) as usize as u64
             };
             group_exprs = lappend(group_exprs.cast(), adj)?.cast();
         }
         let ps = read::relopt_scheme(input_rel);
-        let inh = !ps.is_null()
-            && ((nodes::rte(catalog::planner_rte(ir0[0] & 0xFFFF, root)?)[0] >> 16) & 1) != 0;
+        let inh = !ps.is_null() && ((nodes::rte(catalog::planner_rte(ir0[0] & 0xFFFF, root)?)[0] >> 16) & 1) != 0;
         if inh {
             partition_paths_impl(root, input_rel, output_rel, extra, group_exprs.cast())?;
         } else {
@@ -753,10 +669,7 @@ pub(crate) fn subquery_scope_upper_paths(
         let ir0 = nodes::relation(input_rel.cast());
         let kind = ((ir0[0] >> 16) & 0xFF) as u32;
         let relids = ir0[1] as usize as *mut sift_abi::PgNode;
-        if kind == RELOPT_JOINREL
-            && !relids.is_null()
-            && !relids_have_index_fast(root, relids)?
-        {
+        if kind == RELOPT_JOINREL && !relids.is_null() && !relids_have_index_fast(root, relids)? {
             let words = unsafe { sift_pg_sys::pg_bitmap_words(relids.cast()) };
             let wbits = core::mem::size_of_val(&words[0]) * 8;
             'outer: for (wi, &w) in words.iter().enumerate() {

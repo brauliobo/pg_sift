@@ -4,12 +4,9 @@ pub(super) use crate::abi::ws::{BT_EQUAL_STRATEGY, SK_ISNULL};
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::{ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d};
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, palloc_cur, rel_meta_info, table_close, table_open,
-};
+use crate::root::pg_callbacks::{ACCESS_SHARE_LOCK, NO_LOCK, palloc_cur, rel_meta_info, table_close, table_open};
 pub(super) use crate::scan::{
-    SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS,
-    SIFT_COLO_POINTS,
+    SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS,
 };
 use crate::store::eng_tbl::sift_col_maint_tick;
 use crate::table::col::api::SiftColDef;
@@ -34,27 +31,9 @@ pub(super) fn inv_err(msg: &str) -> SiftError {
 #[inline]
 pub(super) unsafe fn scan_fields(
     scan: *const sift_abi::HostIndexScan,
-) -> (
-    *mut ColScanOpaqueC,
-    *mut c_void,
-    *mut c_void,
-    *mut c_void,
-    *mut c_void,
-    i32,
-    bool,
-    bool,
-) {
+) -> (*mut ColScanOpaqueC, *mut c_void, *mut c_void, *mut c_void, *mut c_void, i32, bool, bool) {
     let r = unsafe { pg::scan_fields(scan.cast_mut()) };
-    (
-        r.0.cast(),
-        r.1.cast(),
-        r.2.cast(),
-        r.3.cast(),
-        r.4.cast(),
-        r.5,
-        r.6,
-        r.7,
-    )
+    (r.0.cast(), r.1.cast(), r.2.cast(), r.3.cast(), r.4.cast(), r.5, r.6, r.7)
 }
 #[inline]
 pub(super) unsafe fn tdesc_attr(
@@ -71,9 +50,7 @@ pub(super) unsafe fn form_index_tuple(
     vals: *const usize,
     nulls: *const bool,
 ) -> Result<(*mut c_void, usize, usize), SiftError> {
-    let r = unsafe {
-        pg::index_form_tuple(desc.cast(), vals.cast(), nulls.cast())
-    }?;
+    let r = unsafe { pg::index_form_tuple(desc.cast(), vals.cast(), nulls.cast()) }?;
     Ok((r.0.cast(), r.1 as usize, r.2 as usize))
 }
 #[inline]
@@ -95,26 +72,14 @@ unsafe fn ord_key_put(otype: u32, dst: *mut u8, key: i64) {
         match otype {
             INT2OID => {
                 let x = key as i16;
-                sift_pg_base::guard::copy_opt(
-                    ptr::from_ref(&x).cast::<u8>(),
-                    dst,
-                    size_of::<i16>(),
-                );
+                sift_pg_base::guard::copy_opt(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<i16>());
             }
             INT4OID | DATEOID => {
                 let x = key as i32;
-                sift_pg_base::guard::copy_opt(
-                    ptr::from_ref(&x).cast::<u8>(),
-                    dst,
-                    size_of::<i32>(),
-                );
+                sift_pg_base::guard::copy_opt(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<i32>());
             }
             _ => {
-                sift_pg_base::guard::copy_opt(
-                    ptr::from_ref(&key).cast::<u8>(),
-                    dst,
-                    size_of::<i64>(),
-                );
+                sift_pg_base::guard::copy_opt(ptr::from_ref(&key).cast::<u8>(), dst, size_of::<i64>());
             }
         }
     }
@@ -122,30 +87,9 @@ unsafe fn ord_key_put(otype: u32, dst: *mut u8, key: i64) {
 #[inline]
 pub(super) unsafe fn col_rel_scan_info(
     index: *mut HostRel,
-) -> Result<
-    (
-        *const SiftColDef,
-        *const c_int,
-        *const c_int,
-        *const bool,
-        *const bool,
-        c_int,
-        c_int,
-        bool,
-    ),
-    SiftError,
-> {
+) -> Result<(*const SiftColDef, *const c_int, *const c_int, *const bool, *const bool, c_int, c_int, bool), SiftError> {
     let r = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index).try_run()? };
-    Ok((
-        r.p1.cast(),
-        r.p2.cast(),
-        r.p3.cast(),
-        r.p4.cast(),
-        r.p5.cast(),
-        r.i32s_2,
-        r.i32s_3,
-        r.b0,
-    ))
+    Ok((r.p1.cast(), r.p2.cast(), r.p3.cast(), r.p4.cast(), r.p5.cast(), r.i32s_2, r.i32s_3, r.b0))
 }
 pub(crate) fn gbuf_register() {
     unsafe {
@@ -191,8 +135,7 @@ pub(crate) unsafe fn ord_tuples_pg_try(
     let key = usize::from(pair);
     nulls[key] = false;
     vals[key] = d;
-    let (ktup, start, ksz) =
-        unsafe { form_index_tuple(desc.cast(), vals.as_ptr(), nulls.as_ptr())? };
+    let (ktup, start, ksz) = unsafe { form_index_tuple(desc.cast(), vals.as_ptr(), nulls.as_ptr())? };
     let koff = match group {
         Some((_, len)) => unsafe { tdesc_attr(desc.cast(), 1, start + len as usize).3 },
         None => start,
@@ -300,11 +243,7 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
             let rg = pg_leaf!(RootPage; i32s_0: 10, p0:  (*so).slot , i32s_2: att).try_run()?;
             let isn = rg.b0;
             *isnull = isn;
-            *key = if isn {
-                0
-            } else {
-                int_key_pg(otype, rg.u64s_0 as usize)?
-            };
+            *key = if isn { 0 } else { int_key_pg(otype, rg.u64s_0 as usize)? };
         }
         *out = ok;
         Ok(())
@@ -345,9 +284,7 @@ pub(crate) unsafe fn ord_sort_put_pg_try(
 ) -> Result<(), SiftError> {
     unsafe { pg::ord_sort_put(sput.cast(), g, k, tid, knull, sort.cast()) }
 }
-pub(crate) unsafe fn ord_sort_perform_pg_try(
-    sort: *mut sift_abi::handles::Tuplesortstate,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn ord_sort_perform_pg_try(sort: *mut sift_abi::handles::Tuplesortstate) -> Result<(), SiftError> {
     unsafe { pg::ord_sort_perform(sort.cast()) }
 }
 #[allow(clippy::too_many_arguments)]
@@ -399,14 +336,8 @@ pub(crate) unsafe fn ord_pair_key_pg_try(
         if nkeys > 0 {
             let r = pg::sk_argument(scan, 0);
             let (attno, strat, flags, arg) = (r.0, r.1, r.2, r.3 as usize);
-            if nkeys != 1
-                || attno != 1
-                || strat != BT_EQUAL_STRATEGY as i32
-                || (flags & !SK_ISNULL as i32) != 0
-            {
-                return Err(inv_err(
-                    "an ordered pair scan with a condition that is not g = value",
-                ));
+            if nkeys != 1 || attno != 1 || strat != BT_EQUAL_STRATEGY as i32 || (flags & !SK_ISNULL as i32) != 0 {
+                return Err(inv_err("an ordered pair scan with a condition that is not g = value"));
             }
             if (flags & SK_ISNULL as i32) != 0 {
                 *is_null = true;
@@ -418,16 +349,11 @@ pub(crate) unsafe fn ord_pair_key_pg_try(
         Ok(())
     }
 }
-pub(crate) unsafe fn ord_check_open_pg_try(
-    scan: *mut sift_abi::HostIndexScan,
-    ordpair: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn ord_check_open_pg_try(scan: *mut sift_abi::HostIndexScan, ordpair: bool) -> Result<(), SiftError> {
     let (_, _, _, desc, _, nkeys, _, _) = unsafe { scan_fields(scan) };
     let (typid, _, _, _) = unsafe { tdesc_attr(desc.cast(), 0, 0) };
     if !((nkeys == 0 || (ordpair && nkeys == 1)) && sift_col_ordered_type(typid)) {
-        return Err(inv_err(
-            "an ordered scan with an index condition or a column it cannot order",
-        ));
+        return Err(inv_err("an ordered scan with an index condition or a column it cannot order"));
     }
     Ok(())
 }
@@ -453,11 +379,7 @@ pub(crate) unsafe fn ord_fill_pg(
             ord_key_put(otype, t.cast::<u8>().add(koff), key);
         }
         if pair {
-            ord_key_put(
-                gtype,
-                t.cast::<u8>().add(if isnull { goffn } else { goff }),
-                g,
-            );
+            ord_key_put(gtype, t.cast::<u8>().add(if isnull { goffn } else { goff }), g);
         }
         let td = &*tid;
         let blk = ((td.bi_hi as u32) << 16) | (td.bi_lo as u32);

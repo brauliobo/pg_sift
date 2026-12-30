@@ -272,12 +272,7 @@ impl<T: AstRpcTransport> PgAstHost for T {
         Ok((o[0], o[1] != 0, o[2]))
     }
     fn tle_by_resno(&mut self, tlist: PgPtr, resno: i16) -> Result<(bool, PgPtr), Self::Err> {
-        let o = self.call(
-            AstBridgeOp::TleByResno as u32,
-            tlist,
-            resno as i64 as u64,
-            0,
-        )?;
+        let o = self.call(AstBridgeOp::TleByResno as u32, tlist, resno as i64 as u64, 0)?;
         Ok((o[0] != 0, o[1]))
     }
     fn rte_clear_functions(&mut self, rte: PgPtr) -> Result<(), Self::Err> {
@@ -286,23 +281,14 @@ impl<T: AstRpcTransport> PgAstHost for T {
     }
 }
 impl<T: AstRpcTransport> JsonbCheckHost for T {
-    fn jsonpath_const_matches_numeric(
-        &mut self,
-        jp_const: PgPtr,
-        path: PgPtr,
-    ) -> Result<bool, Self::Err> {
+    fn jsonpath_const_matches_numeric(&mut self, jp_const: PgPtr, path: PgPtr) -> Result<bool, Self::Err> {
         Ok(self.call1(AstBridgeOp::JpConstNumeric as u32, jp_const, path, 0)? != 0)
     }
     fn rte_check_conjuncts(&mut self, rte: PgPtr) -> Result<PgPtr, Self::Err> {
         self.call1(AstBridgeOp::RteCheckConjs as u32, rte, 0, 0)
     }
     fn planner_rt_fetch(&mut self, root: PgPtr, relid: u32) -> Result<PgPtr, Self::Err> {
-        self.call1(
-            AstBridgeOp::PlannerRtFetch as u32,
-            root,
-            u64::from(relid),
-            0,
-        )
+        self.call1(AstBridgeOp::PlannerRtFetch as u32, root, u64::from(relid), 0)
     }
     fn query_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Err> {
         let list = self.call1(AstBridgeOp::QuerySublinkQueries as u32, q, 0, 0)?;
@@ -361,12 +347,7 @@ impl<T: AstRpcTransport> LateralKeysHost for T {
     }
     fn shape_dim(&mut self, sh: PgPtr, d: usize) -> Result<JoinDimSnap, Self::Err> {
         let o = self.call(AstBridgeOp::ShapeDim as u32, sh, d as u64, 0)?;
-        Ok(JoinDimSnap {
-            rel: o[0],
-            rels: o[1],
-            mode: o[2] as i32,
-            lateral: o[3] != 0,
-        })
+        Ok(JoinDimSnap { rel: o[0], rels: o[1], mode: o[2] as i32, lateral: o[3] != 0 })
     }
     fn shape_elem_key_rel(&mut self, sh: PgPtr, relid: u32) -> Result<PgPtr, Self::Err> {
         self.call1(AstBridgeOp::ShapeElemRel as u32, sh, u64::from(relid), 0)
@@ -429,20 +410,9 @@ impl<T: AstRpcTransport> LateralKeysHost for T {
         let o = self.call(AstBridgeOp::RinfoInfo as u32, ri, 0, 0)?;
         Ok((o[0], o[1], o[2] != 0))
     }
-    fn gen_join_implied_eqs(
-        &mut self,
-        root: PgPtr,
-        all: PgPtr,
-        outer: PgPtr,
-        rel: PgPtr,
-    ) -> Result<PgPtr, Self::Err> {
+    fn gen_join_implied_eqs(&mut self, root: PgPtr, all: PgPtr, outer: PgPtr, rel: PgPtr) -> Result<PgPtr, Self::Err> {
         let args = [root, all, outer, rel];
-        self.call1(
-            AstBridgeOp::GenImpliedEqs as u32,
-            args.as_ptr() as u64,
-            0,
-            0,
-        )
+        self.call1(AstBridgeOp::GenImpliedEqs as u32, args.as_ptr() as u64, 0, 0)
     }
     fn pull_var_clause(&mut self, node: PgPtr) -> Result<PgPtr, Self::Err> {
         self.call1(AstBridgeOp::PullVarClause as u32, node, 0, 0)
@@ -486,18 +456,8 @@ impl<T: AstRpcTransport> LateralKeysHost for T {
         semi_mode: bool,
         is_plain_rel: bool,
     ) -> Result<bool, Self::Err> {
-        let args = [
-            root,
-            rel,
-            have,
-            u64::from(semi_mode) | (u64::from(is_plain_rel) << 1),
-        ];
-        Ok(self.call1(
-            AstBridgeOp::FilterDimKeysUnique as u32,
-            args.as_ptr() as u64,
-            0,
-            0,
-        )? != 0)
+        let args = [root, rel, have, u64::from(semi_mode) | (u64::from(is_plain_rel) << 1)];
+        Ok(self.call1(AstBridgeOp::FilterDimKeysUnique as u32, args.as_ptr() as u64, 0, 0)? != 0)
     }
     fn keys_query_build(
         &mut self,
@@ -508,12 +468,7 @@ impl<T: AstRpcTransport> LateralKeysHost for T {
         map: &[u32],
     ) -> Result<PgPtr, Self::Err> {
         let args = [root, rels, quals, cols, map.as_ptr() as u64];
-        self.call1(
-            AstBridgeOp::KeysQueryBuild as u32,
-            args.as_ptr() as u64,
-            0,
-            0,
-        )
+        self.call1(AstBridgeOp::KeysQueryBuild as u32, args.as_ptr() as u64, 0, 0)
     }
     fn keys_order_apply(
         &mut self,
@@ -524,28 +479,13 @@ impl<T: AstRpcTransport> LateralKeysHost for T {
         scan: PgPtr,
     ) -> Result<(), Self::Err> {
         let args = [q, cols, keys, probes, scan];
-        let _ = self.call1(
-            AstBridgeOp::KeysOrderApply as u32,
-            args.as_ptr() as u64,
-            0,
-            0,
-        )?;
+        let _ = self.call1(AstBridgeOp::KeysOrderApply as u32, args.as_ptr() as u64, 0, 0)?;
         Ok(())
     }
     fn fact_filtered_rows(&mut self, root: PgPtr, fact: PgPtr) -> Result<f64, Self::Err> {
-        Ok(f64::from_bits(self.call1(
-            AstBridgeOp::FactFilteredRows as u32,
-            root,
-            fact,
-            0,
-        )?))
+        Ok(f64::from_bits(self.call1(AstBridgeOp::FactFilteredRows as u32, root, fact, 0)?))
     }
     fn var_num_distinct(&mut self, root: PgPtr, var: PgPtr) -> Result<f64, Self::Err> {
-        Ok(f64::from_bits(self.call1(
-            AstBridgeOp::VarNumDistinct as u32,
-            root,
-            var,
-            0,
-        )?))
+        Ok(f64::from_bits(self.call1(AstBridgeOp::VarNumDistinct as u32, root, var, 0)?))
     }
 }

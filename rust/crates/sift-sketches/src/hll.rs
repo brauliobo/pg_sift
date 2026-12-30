@@ -102,23 +102,14 @@ fn pack6(src: &[u8; HLL_M], dst: &mut [u8]) {
 fn unpack6_group(p: &[u8], g: usize) -> [u8; 4] {
     let o = g * 3;
     let v = u32::from(p[o]) | (u32::from(p[o + 1]) << 8) | (u32::from(p[o + 2]) << 16);
-    [
-        (v & 63) as u8,
-        ((v >> 6) & 63) as u8,
-        ((v >> 12) & 63) as u8,
-        ((v >> 18) & 63) as u8,
-    ]
+    [(v & 63) as u8, ((v >> 6) & 63) as u8, ((v >> 12) & 63) as u8, ((v >> 18) & 63) as u8]
 }
 
 use sift_host::corrupt_data as corrupt;
 
 #[derive(Clone, Debug)]
 enum Repr {
-    Sparse {
-        entries: Vec<u32>,
-        cap_limit: usize,
-        sorted_unique: bool,
-    },
+    Sparse { entries: Vec<u32>, cap_limit: usize, sorted_unique: bool },
     Dense(Box<[u8; HLL_M]>),
 }
 
@@ -137,13 +128,7 @@ impl Default for Hll {
 impl Hll {
     /// Creates an empty HLL sketch in sparse representation.
     pub fn new() -> Self {
-        Self {
-            repr: Repr::Sparse {
-                entries: Vec::new(),
-                cap_limit: 0,
-                sorted_unique: true,
-            },
-        }
+        Self { repr: Repr::Sparse { entries: Vec::new(), cap_limit: 0, sorted_unique: true } }
     }
 
     /// Returns `true` if no hashes have been inserted.
@@ -158,11 +143,7 @@ impl Hll {
     pub fn add_hash(&mut self, hash: u64) {
         let reg = (hash >> (64 - u32::from(HLL_P))) as u32;
         let w = hash << HLL_P;
-        let rank = if w != 0 {
-            (w.leading_zeros() + 1) as u8
-        } else {
-            HLL_MAX_RANK
-        };
+        let rank = if w != 0 { (w.leading_zeros() + 1) as u8 } else { HLL_MAX_RANK };
         self.put(reg, rank);
     }
 
@@ -194,11 +175,7 @@ impl Hll {
                     regs[idx] = rank;
                 }
             }
-            Repr::Sparse {
-                entries,
-                cap_limit,
-                sorted_unique,
-            } => {
+            Repr::Sparse { entries, cap_limit, sorted_unique } => {
                 if entries.len() == *cap_limit {
                     if *cap_limit > 0 {
                         compact_entries(entries);
@@ -215,11 +192,8 @@ impl Hll {
                         return;
                     }
                     if entries.len() >= *cap_limit / 2 {
-                        *cap_limit = if *cap_limit == 0 {
-                            INITIAL_SPARSE_CAP
-                        } else {
-                            (*cap_limit * 2).min(MAX_SPARSE_CAP)
-                        };
+                        *cap_limit =
+                            if *cap_limit == 0 { INITIAL_SPARSE_CAP } else { (*cap_limit * 2).min(MAX_SPARSE_CAP) };
                         if entries.capacity() < *cap_limit {
                             entries.reserve(*cap_limit - entries.len());
                         }
@@ -267,9 +241,7 @@ impl Hll {
         if blob[0] == HLL_FORM_LIST {
             for i in 0..n {
                 let off = HLL_HDR_LEN + 3 * i;
-                let e = u32::from(blob[off])
-                    | (u32::from(blob[off + 1]) << 8)
-                    | (u32::from(blob[off + 2]) << 16);
+                let e = u32::from(blob[off]) | (u32::from(blob[off + 1]) << 8) | (u32::from(blob[off + 2]) << 16);
                 self.put(e >> 6, (e & 63) as u8);
             }
             return Ok(());
@@ -294,22 +266,14 @@ impl Hll {
     /// Returns `None` for an empty sketch.
     pub fn encode(&self) -> Option<Vec<u8>> {
         let mut out = Vec::new();
-        if self.encode_into(&mut out) {
-            Some(out)
-        } else {
-            None
-        }
+        if self.encode_into(&mut out) { Some(out) } else { None }
     }
 
     /// Appends the canonical wire format to `out`. Returns `false` (and appends nothing)
     /// when the sketch is empty.
     pub fn encode_into(&self, out: &mut Vec<u8>) -> bool {
         match &self.repr {
-            Repr::Sparse {
-                entries,
-                sorted_unique,
-                ..
-            } => {
+            Repr::Sparse { entries, sorted_unique, .. } => {
                 if entries.is_empty() {
                     return false;
                 }
@@ -375,9 +339,7 @@ impl Hll {
             return Err(corrupt("HLL blob shorter than 8-byte header"));
         }
         if blob[1] != HLL_P || blob[2] != 0 || blob[3] != 0 {
-            return Err(corrupt(
-                "HLL blob has invalid precision or non-zero header padding",
-            ));
+            return Err(corrupt("HLL blob has invalid precision or non-zero header padding"));
         }
         let n = u32_at(blob, 4) as usize;
         match blob[0] {
@@ -391,16 +353,10 @@ impl Hll {
                 let mut prev: i64 = -1;
                 for i in 0..n {
                     let off = HLL_HDR_LEN + 3 * i;
-                    let e = u32::from(blob[off])
-                        | (u32::from(blob[off + 1]) << 8)
-                        | (u32::from(blob[off + 2]) << 16);
+                    let e = u32::from(blob[off]) | (u32::from(blob[off + 1]) << 8) | (u32::from(blob[off + 2]) << 16);
                     let rank = e & 63;
                     let reg = e >> 6;
-                    if (e >> 20) != 0
-                        || i64::from(reg) <= prev
-                        || rank < 1
-                        || rank > u32::from(HLL_MAX_RANK)
-                    {
+                    if (e >> 20) != 0 || i64::from(reg) <= prev || rank < 1 || rank > u32::from(HLL_MAX_RANK) {
                         return Err(corrupt("HLL list entry invalid or not strictly ascending"));
                     }
                     prev = i64::from(reg);
@@ -442,31 +398,18 @@ impl Hll {
             let mut entries = Vec::with_capacity(n);
             for i in 0..n {
                 let off = HLL_HDR_LEN + 3 * i;
-                let e = u32::from(blob[off])
-                    | (u32::from(blob[off + 1]) << 8)
-                    | (u32::from(blob[off + 2]) << 16);
+                let e = u32::from(blob[off]) | (u32::from(blob[off + 1]) << 8) | (u32::from(blob[off + 2]) << 16);
                 entries.push(e);
             }
-            let cap_limit = entries
-                .len()
-                .next_power_of_two()
-                .clamp(INITIAL_SPARSE_CAP, MAX_SPARSE_CAP);
-            Ok(Self {
-                repr: Repr::Sparse {
-                    entries,
-                    cap_limit,
-                    sorted_unique: true,
-                },
-            })
+            let cap_limit = entries.len().next_power_of_two().clamp(INITIAL_SPARSE_CAP, MAX_SPARSE_CAP);
+            Ok(Self { repr: Repr::Sparse { entries, cap_limit, sorted_unique: true } })
         } else {
             let mut regs = Box::new([0u8; HLL_M]);
             let payload = &blob[HLL_HDR_LEN..];
             for (g, dst_chunk) in regs.chunks_exact_mut(4).enumerate() {
                 dst_chunk.copy_from_slice(&unpack6_group(payload, g));
             }
-            Ok(Self {
-                repr: Repr::Dense(regs),
-            })
+            Ok(Self { repr: Repr::Dense(regs) })
         }
     }
 }

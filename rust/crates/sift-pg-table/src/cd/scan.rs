@@ -90,17 +90,12 @@ pub struct SiftColDeltaScanRs {
     bytes: usize,
 }
 use crate::leaf::cd_exec::{
-    CdsLoadMapReq, cdp_inc_v2_neg, cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info,
-    cds_gate_scan_view, cds_gb_pin_gran, cds_gran_changes, cds_load_map_try,
-    cds_map_key_now_try as sift_r3_cds_map_key_now_try,
-    cds_point_read_try as sift_r3_cds_point_read_try, cds_set_par_tail, cds_view_tail,
-    cds_vis_info,
+    CdsLoadMapReq, cdp_inc_v2_neg, cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info, cds_gate_scan_view,
+    cds_gb_pin_gran, cds_gran_changes, cds_load_map_try, cds_map_key_now_try as sift_r3_cds_map_key_now_try,
+    cds_point_read_try as sift_r3_cds_point_read_try, cds_set_par_tail, cds_view_tail, cds_vis_info,
 };
 const _: () = {
-    let _ = (
-        core::mem::size_of::<CSiftColDeltaAnchor>(),
-        core::mem::size_of::<CSiftColDeltaPrune>(),
-    );
+    let _ = (core::mem::size_of::<CSiftColDeltaAnchor>(), core::mem::size_of::<CSiftColDeltaPrune>());
 };
 #[inline]
 fn part_bytes(sp: &ScanPart) -> usize {
@@ -176,9 +171,7 @@ pub unsafe extern "C" fn sift_col_delta_scan_set_view(
     }
     view
 }
-pub unsafe fn sift_col_delta_scan_view(
-    ds: *const SiftColDeltaScanRs,
-) -> *const sift_abi::handles::SiftPlanSnapshot {
+pub unsafe fn sift_col_delta_scan_view(ds: *const SiftColDeltaScanRs) -> *const sift_abi::handles::SiftPlanSnapshot {
     if ds.is_null() {
         return ptr::null();
     }
@@ -220,9 +213,7 @@ pub unsafe fn sift_col_delta_scan_part_map(ds: *const SiftColDeltaScanRs) -> *mu
         return ptr::null_mut();
     }
     let s = unsafe { &*ds };
-    s.cur_key
-        .and_then(|k| s.parts.get(&k))
-        .map_or(ptr::null_mut(), |sp| sp.map)
+    s.cur_key.and_then(|k| s.parts.get(&k)).map_or(ptr::null_mut(), |sp| sp.map)
 }
 fn scan_granule_impl(
     s: &mut SiftColDeltaScanRs,
@@ -237,19 +228,9 @@ fn scan_granule_impl(
         cds_vis_info(s.vis.cast(), &mut snap_type, &mut serializable);
         let mutable_snap = s.point_lookup && snap_type != SNAPSHOT_MVCC;
         let info = cds_entry_pin_info(entry.cast(), pin.cast(), tv.cast(), granule_id);
-        let (part_id, entry_flags, part_gen, ngranules, tv_has_cd, tv_cov_clean) = (
-            info.part_id,
-            info.entry_flags,
-            info.part_gen,
-            info.ngranules,
-            info.tv_has_cd,
-            info.tv_cov_clean,
-        );
-        let has_cd = if !tv.is_null() {
-            tv_has_cd
-        } else {
-            (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
-        };
+        let (part_id, entry_flags, part_gen, ngranules, tv_has_cd, tv_cov_clean) =
+            (info.part_id, info.entry_flags, info.part_gen, info.ngranules, info.tv_has_cd, info.tv_cov_clean);
+        let has_cd = if !tv.is_null() { tv_has_cd } else { (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 };
         if !has_cd || pin.is_null() || part_gen == 0 {
             s.cur_key = None;
             return Ok(ptr::null());
@@ -282,15 +263,8 @@ fn scan_granule_impl(
             let point = latest && ngranules > 1;
             let held = (sp_cur.retained || (latest && sp_cur.valid))
                 && (!sp_cur.key.one_granule || sp_cur.key.granule == granule_id);
-            let whole = !point
-                && (sp_cur.valid
-                    || (latest && ngranules == 1)
-                    || (held && !sp_cur.key.one_granule));
-            let mut now = CScanMapKey {
-                part_id,
-                part_gen,
-                ..Default::default()
-            };
+            let whole = !point && (sp_cur.valid || (latest && ngranules == 1) || (held && !sp_cur.key.one_granule));
+            let mut now = CScanMapKey { part_id, part_gen, ..Default::default() };
             let mut keyed = false;
             sift_r3_cds_map_key_now_try(
                 s.rel,
@@ -458,10 +432,7 @@ pub unsafe fn sift_rs_col_delta_scan_attach(
         if gm.is_null() {
             return Ok(());
         }
-        let pm = s
-            .cur_key
-            .and_then(|k| s.parts.get(&k))
-            .map_or(ptr::null_mut(), |sp| sp.map);
+        let pm = s.cur_key.and_then(|k| s.parts.get(&k)).map_or(ptr::null_mut(), |sp| sp.map);
         cds_attach_gb_try(gb.cast(), pm.cast(), gm.cast())?;
         Ok(())
     }

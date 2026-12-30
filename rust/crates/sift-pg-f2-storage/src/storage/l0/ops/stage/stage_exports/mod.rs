@@ -1,10 +1,9 @@
 pub mod tail;
 pub use self::tail::{
     SiftR3StageAddBatchArgs, sift_r3_stage_add_batch, sift_r3_stage_cancel_tid, sift_r3_stage_dead,
-    sift_r3_stage_delete, sift_r3_stage_delete_spec_abort, sift_r3_stage_delete_update,
-    sift_r3_stage_find_insert, sift_r3_stage_flush, sift_r3_stage_flush_all,
-    sift_r3_stage_flush_host_pending, sift_r3_stage_flush_with_deletes, sift_r3_stage_holds_in,
-    sift_r3_stage_rows_among, sift_r3_stage_stream_dead,
+    sift_r3_stage_delete, sift_r3_stage_delete_spec_abort, sift_r3_stage_delete_update, sift_r3_stage_find_insert,
+    sift_r3_stage_flush, sift_r3_stage_flush_all, sift_r3_stage_flush_host_pending, sift_r3_stage_flush_with_deletes,
+    sift_r3_stage_holds_in, sift_r3_stage_rows_among, sift_r3_stage_stream_dead,
 };
 use super::*;
 pub unsafe fn sift_stage_define_gucs() {
@@ -23,12 +22,8 @@ pub unsafe fn sift_stage_part_changed(st: *mut sift_abi::HostTransactionStage, p
         let live = (rb_n(rb) - (*p).ndropped) as u32;
         let mb = rb_mem_bytes(rb) as u64;
         let (old_mb, old_r) = (*part_mem_seen_mut(p), *part_rows_seen_mut(p));
-        *st_mem_bytes_mut(st) = (*st_mem_bytes_mut(st))
-            .wrapping_add(mb)
-            .wrapping_sub(old_mb);
-        *st_total_rows_mut(st) = (*st_total_rows_mut(st))
-            .wrapping_add(live as u64)
-            .wrapping_sub(old_r as u64);
+        *st_mem_bytes_mut(st) = (*st_mem_bytes_mut(st)).wrapping_add(mb).wrapping_sub(old_mb);
+        *st_total_rows_mut(st) = (*st_total_rows_mut(st)).wrapping_add(live as u64).wrapping_sub(old_r as u64);
         *part_mem_seen_mut(p) = mb;
         *part_rows_seen_mut(p) = live;
         STAGES_MEM.with(|m| {
@@ -72,28 +67,18 @@ pub use crate::storage::l0::ops::stage::sift_r3_stg_bulk_budget as sift_stage_bu
 pub unsafe fn sift_stage_host_dropped(st: *mut sift_abi::HostTransactionStage, bytes: u64) {
     host_mem_set(st, bytes);
 }
-pub unsafe fn sift_stage_set_bulk(
-    st: *mut sift_abi::HostTransactionStage,
-    flush_rows: u32,
-    budget_bytes: u64,
-) {
+pub unsafe fn sift_stage_set_bulk(st: *mut sift_abi::HostTransactionStage, flush_rows: u32, budget_bytes: u64) {
     unsafe {
         *st_bulk_rows_mut(st) = flush_rows;
         *st_bulk_budget_mut(st) = budget_bytes;
     }
 }
-pub unsafe fn sift_stage_peek(
-    rel: *mut sift_abi::HostRel,
-) -> *const sift_abi::HostTransactionStage {
+pub unsafe fn sift_stage_peek(rel: *mut sift_abi::HostRel) -> *const sift_abi::HostTransactionStage {
     stage_of(rel).cast_const()
 }
 pub unsafe extern "C" fn sift_stage_rows(rel: *mut sift_abi::HostRel) -> u64 {
     let st = stage_of(rel);
-    if st.is_null() {
-        0
-    } else {
-        unsafe { *st_total_rows_mut(st) }
-    }
+    if st.is_null() { 0 } else { unsafe { *st_total_rows_mut(st) } }
 }
 pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> bool {
     let st = stage_of(rel);
@@ -103,16 +88,11 @@ pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             if kind == 1 {
-                let list: Vec<*mut sift_abi::HostTransactionStage> =
-                    STAGES.with(|c| c.borrow().clone());
+                let list: Vec<*mut sift_abi::HostTransactionStage> = STAGES.with(|c| c.borrow().clone());
                 sift_r3_stg_push_active_snap_try()?;
                 let res = (|| -> Result<(), SiftError> {
                     for st in list {
-                        let rel = if stage_holds(st) {
-                            sift_r3_stg_stage_rel_open_try(st)?
-                        } else {
-                            ptr::null_mut()
-                        };
+                        let rel = if stage_holds(st) { sift_r3_stg_stage_rel_open_try(st)? } else { ptr::null_mut() };
                         let step = if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
                             flush_rows_and_deletes_impl(rel.cast(), st, true, true)
                         } else {
@@ -159,8 +139,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let list: Vec<*mut sift_abi::HostTransactionStage> =
-                STAGES.with(|c| c.borrow().clone());
+            let list: Vec<*mut sift_abi::HostTransactionStage> = STAGES.with(|c| c.borrow().clone());
             let parent = if is_commit { parent_subid } else { 0 };
             for st in list {
                 if *st_sub_max_mut(st) >= my_subid {
@@ -175,13 +154,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                             sift_r3_stg_fsm_note_orphans_loc(&loc);
                         }
                         let mut dropped = 0;
-                        sift_r3_stg_rowbuf_drop_sub_try(
-                            (*p).rb,
-                            my_subid,
-                            parent,
-                            !(*p).sub_disordered,
-                            &mut dropped,
-                        )?;
+                        sift_r3_stg_rowbuf_drop_sub_try((*p).rb, my_subid, parent, !(*p).sub_disordered, &mut dropped)?;
                         if dropped > 0 {
                             sift_stage_part_changed(st, p);
                             sift_stage_tid_invalidate(st);
@@ -196,11 +169,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                     sift_r3_stg_cdi_sub_aborted(st.cast());
                 }
                 if !st_host_stage(st).is_null() {
-                    let ev = if is_commit {
-                        SIFT_STAGE_SUB_COMMIT
-                    } else {
-                        SIFT_STAGE_SUB_ABORT
-                    };
+                    let ev = if is_commit { SIFT_STAGE_SUB_COMMIT } else { SIFT_STAGE_SUB_ABORT };
                     sift_r3_stg_host_event_try(ptr::null_mut(), st, ev, my_subid, parent_subid)?;
                 }
             }
@@ -208,9 +177,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
         })
     }
 }
-pub unsafe fn sift_r3_stage_discard(
-    rel: *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_discard(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
     let st = stage_find(&loc);
     if !st.is_null() {
@@ -258,10 +225,7 @@ pub fn sift_r3_stage_row_added(
 ) -> Result<(), sift_host::SiftError> {
     stage_row_added_impl(st, p, tid)
 }
-pub fn sift_r3_stage_host_staged(
-    st: *mut sift_abi::HostTransactionStage,
-    bytes: u64,
-) -> Result<(), SiftError> {
+pub fn sift_r3_stage_host_staged(st: *mut sift_abi::HostTransactionStage, bytes: u64) -> Result<(), SiftError> {
     host_mem_set(st, bytes);
     bound_stages(st)
 }
@@ -277,16 +241,7 @@ pub struct SiftR3StageAddArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_stage_add(
-    SiftR3StageAddArgs {
-        rel,
-        st,
-        key,
-        tid,
-        by,
-        cells,
-        elem,
-        err,
-    }: SiftR3StageAddArgs,
+    SiftR3StageAddArgs { rel, st, key, tid, by, cells, elem, err }: SiftR3StageAddArgs,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
@@ -298,19 +253,7 @@ pub unsafe fn sift_r3_stage_add(
             }
             let mut p = ptr::null_mut();
             sift_r3_stage_part_get(rel, st, key, &mut p)?;
-            stage_row_impl(
-                rel,
-                st,
-                p,
-                key,
-                tid,
-                by.xid,
-                by.cid,
-                by.sub,
-                cells,
-                elem,
-                by.row_bounds,
-            )
+            stage_row_impl(rel, st, p, key, tid, by.xid, by.cid, by.sub, cells, elem, by.row_bounds)
         })
     }
 }

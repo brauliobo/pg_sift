@@ -1,28 +1,24 @@
 use super::abi::{
-    ACCESS_SHARE_LOCK, AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_DETACHED, AGG_REFUSE_PREDICATE,
-    CSiftDerivedPreaggCost, CSiftRefusalCandidate, NO_LOCK,
+    ACCESS_SHARE_LOCK, AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_DETACHED, AGG_REFUSE_PREDICATE, CSiftDerivedPreaggCost,
+    CSiftRefusalCandidate, NO_LOCK,
 };
 use super::cost::{
-    catalog_def_inner, derived_map_preagg_cost_inner, derived_preagg_cost_inner,
-    derived_preagg_list_cost_inner,
+    catalog_def_inner, derived_map_preagg_cost_inner, derived_preagg_cost_inner, derived_preagg_list_cost_inner,
 };
 use super::host::{
-    pg_env, pg_ix_info, pg_list_append_ptr, plan_rel_info,
-    pp_get_rel_name, pp_index_close, pp_index_open, pp_table_close, pp_table_open, pred_implied,
-    refuse_preagg_cand_rs, rel_info, rel_schema, run_pg_res, sift_agg_preagg_star_ok,
-    sift_agg_two_filter_dims_ok, sift_f2agg_mcxt_create, sift_host_current_mcxt,
+    pg_env, pg_ix_info, pg_list_append_ptr, plan_rel_info, pp_get_rel_name, pp_index_close, pp_index_open,
+    pp_table_close, pp_table_open, pred_implied, refuse_preagg_cand_rs, rel_info, rel_schema, run_pg_res,
+    sift_agg_preagg_star_ok, sift_agg_two_filter_dims_ok, sift_f2agg_mcxt_create, sift_host_current_mcxt,
     sift_preagg_plan_is_month_only, spec_range_days_rs, veto_append,
 };
 use super::plan_lookup::{
-    CSiftAggAggPrice, CSiftAggScopeRoute, load_cand_lookup, lookup_dims_cover, lookup_rels_match,
-    plan_cand_get, save_cand, spec_uses_no_lookup_elem_keys,
+    CSiftAggAggPrice, CSiftAggScopeRoute, load_cand_lookup, lookup_dims_cover, lookup_rels_match, plan_cand_get,
+    save_cand, spec_uses_no_lookup_elem_keys,
 };
 use crate::common::{call_eb, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_f2_agg::preagg::source_rank::{
-    preagg_base_scan_rows, preagg_cand_beats_best, preagg_cand_matches_query,
-};
+use sift_f2_agg::preagg::source_rank::{preagg_base_scan_rows, preagg_cand_beats_best, preagg_cand_matches_query};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::pg::error::pg_try;
@@ -106,22 +102,12 @@ unsafe fn refuse_month_only_cand(
 ) -> Result<(), SiftError> {
     unsafe {
         if elem_unnest {
-            sr.derived_list_veto =
-                veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
+            sr.derived_list_veto = veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
         }
-        refuse_preagg_cand_rs(
-            cand,
-            AGG_REFUSE_DERIVED_SHAPE,
-            relname as *const c_char,
-            true,
-        )
+        refuse_preagg_cand_rs(cand, AGG_REFUSE_DERIVED_SHAPE, relname as *const c_char, true)
     }
 }
-unsafe fn price_plan_cand(
-    cand: &CSiftRefusalCandidate,
-    cand_cost: f64,
-    normal: f64,
-) -> Result<(), SiftError> {
+unsafe fn price_plan_cand(cand: &CSiftRefusalCandidate, cand_cost: f64, normal: f64) -> Result<(), SiftError> {
     pg_try(|eb| unsafe {
         sift_pg_f2_storage::storage::leaf::preaggregate::agg_arm_candidate_priced(
             ptr::null_mut(),
@@ -164,10 +150,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             if ix_vec.is_empty() {
                 return Ok(rows);
             }
-            let elem_unnest = sr
-                .ext
-                .as_ref()
-                .is_some_and(|e| e.unnest && e.elem.group_leaf >= 0);
+            let elem_unnest = sr.ext.as_ref().is_some_and(|e| e.unnest && e.elem.group_leaf >= 0);
             let star_ok = !elem_unnest && sift_agg_preagg_star_ok(spec.cast());
             let early_exit = sr.nparts != 0
                 || (!elem_unnest
@@ -182,11 +165,8 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         let info_res = rel_info(idx.cast(), false);
                         let _ = pp_index_close(idx.cast(), ACCESS_SHARE_LOCK);
                         if info_res?.has_list_lookup {
-                            sr.derived_list_veto = veto_append(
-                                sr.derived_list_veto,
-                                ix_oid,
-                                c"derived_shape".as_ptr(),
-                            )?;
+                            sr.derived_list_veto =
+                                veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
                         }
                     }
                 }
@@ -236,25 +216,15 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 let single_key_gl = if !elem_unnest {
                     let sc = rel_schema(heap.cast(), base.cast())?.0;
                     if !sc.is_null() {
-                        call_eb(|eb| {
-                            crate::map::contract::plan::detect_single_key_map_spec(
-                                spec,
-                                sc.cast(),
-                                eb,
-                            )
-                        })?
-                        .map_or(-1, |sk| sk.group_leaf)
+                        call_eb(|eb| crate::map::contract::plan::detect_single_key_map_spec(spec, sc.cast(), eb))?
+                            .map_or(-1, |sk| sk.group_leaf)
                     } else {
                         -1
                     }
                 } else {
                     -1
                 };
-                let query_gl = if elem_unnest {
-                    (*sr.ext).elem.group_leaf
-                } else {
-                    single_key_gl
-                };
+                let query_gl = if elem_unnest { (*sr.ext).elem.group_leaf } else { single_key_gl };
                 let mut range_days: Option<(bool, [f64; 3])> = None;
                 for &(_, ix_oid, has_pred, pred_ok) in &ix_vec {
                     let (mut pc, slot_opt, key, use_memo, plan_epoch) = plan_cand_get(
@@ -293,11 +263,8 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         query_gl,
                     ) {
                         if elem_unnest && pc.is_list_lookup {
-                            sr.derived_list_veto = veto_append(
-                                sr.derived_list_veto,
-                                ix_oid,
-                                c"derived_shape".as_ptr(),
-                            )?;
+                            sr.derived_list_veto =
+                                veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
                         }
                         if env.arms_noted {
                             refuse_preagg_cand_rs(
@@ -311,83 +278,57 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     }
                     if !elem_unnest && has_pred && !pred_ok {
                         if env.arms_noted {
-                            refuse_preagg_cand_rs(
-                                &cand,
-                                AGG_REFUSE_PREDICATE,
-                                pc.relname as *const c_char,
-                                false,
-                            )?;
+                            refuse_preagg_cand_rs(&cand, AGG_REFUSE_PREDICATE, pc.relname as *const c_char, false)?;
                         }
                         continue;
                     }
                     if scratch.is_null() {
-                        scratch = call_eb(|eb| {
-                            sift_f2agg_mcxt_create(old_cx, c"sift preagg plan".as_ptr(), eb)
-                        })?;
+                        scratch = call_eb(|eb| sift_f2agg_mcxt_create(old_cx, c"sift preagg plan".as_ptr(), eb))?;
                     } else {
                         pg_try(|eb| sift_host_pg_mcxt_reset(scratch, eb))?;
                     }
                     let mut scratch_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch));
                     let mut probe = *sr;
                     if elem_unnest {
-                        if has_pred
-                            && !pred_ok
-                            && !pred_implied((pc.indpred as *mut u8).cast(), clauses.cast(), false)?
+                        if has_pred && !pred_ok && !pred_implied((pc.indpred as *mut u8).cast(), clauses.cast(), false)?
                         {
                             drop(scratch_mcxt.take());
                             if env.arms_noted {
-                                refuse_preagg_cand_rs(
-                                    &cand,
-                                    AGG_REFUSE_PREDICATE,
-                                    pc.relname as *const c_char,
-                                    false,
-                                )?;
+                                refuse_preagg_cand_rs(&cand, AGG_REFUSE_PREDICATE, pc.relname as *const c_char, false)?;
                             }
                             continue;
                         }
                         if pc.is_list_lookup {
                             let index = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
-                            let list_res =
-                                (|| -> Result<Option<CSiftDerivedPreaggCost>, SiftError> {
-                                    load_cand_lookup(
-                                        &mut pc,
-                                        heap.cast(),
-                                        base.cast(),
-                                        index.cast(),
-                                    )?;
-                                    save_cand(use_memo, plan_epoch, slot_opt, key, &pc);
-                                    if pc.lookup_ready && pc.group_leaf == query_gl {
-                                        let rels_ok = (pc.has_overall_rollup
-                                            && spec_uses_no_lookup_elem_keys(sr, &pc)?)
-                                            || lookup_rels_match(
+                            let list_res = (|| -> Result<Option<CSiftDerivedPreaggCost>, SiftError> {
+                                load_cand_lookup(&mut pc, heap.cast(), base.cast(), index.cast())?;
+                                save_cand(use_memo, plan_epoch, slot_opt, key, &pc);
+                                if pc.lookup_ready && pc.group_leaf == query_gl {
+                                    let rels_ok = (pc.has_overall_rollup && spec_uses_no_lookup_elem_keys(sr, &pc)?)
+                                        || lookup_rels_match(root.cast(), pc.lookup_relid[0], pc.lookup_relid[1])?;
+                                    if rels_ok {
+                                        let sc = rel_schema(heap.cast(), base.cast())?.0;
+                                        if lookup_dims_cover(sr, &pc, sc)? {
+                                            let sel = (rinfo.rows / rinfo.tuples.max(1.0)).min(1.0);
+                                            let cost = derived_preagg_list_cost_inner(
                                                 root.cast(),
-                                                pc.lookup_relid[0],
-                                                pc.lookup_relid[1],
+                                                rel.cast(),
+                                                heap.cast(),
+                                                index.cast(),
+                                                base.cast(),
+                                                sr,
+                                                groups,
+                                                rows,
+                                                sel,
                                             )?;
-                                        if rels_ok {
-                                            let sc = rel_schema(heap.cast(), base.cast())?.0;
-                                            if lookup_dims_cover(sr, &pc, sc)? {
-                                                let sel =
-                                                    (rinfo.rows / rinfo.tuples.max(1.0)).min(1.0);
-                                                let cost = derived_preagg_list_cost_inner(
-                                                    root.cast(),
-                                                    rel.cast(),
-                                                    heap.cast(),
-                                                    index.cast(),
-                                                    base.cast(),
-                                                    sr,
-                                                    groups,
-                                                    rows,
-                                                    sel,
-                                                )?;
-                                                if cost.cube >= 0 {
-                                                    return Ok(Some(cost));
-                                                }
+                                            if cost.cube >= 0 {
+                                                return Ok(Some(cost));
                                             }
                                         }
                                     }
-                                    Ok(None)
-                                })();
+                                }
+                                Ok(None)
+                            })();
                             let _ = pp_index_close(index.cast(), ACCESS_SHARE_LOCK);
                             drop(scratch_mcxt.take());
                             if let Some(cost) = list_res? {
@@ -396,11 +337,8 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                 if cost.rank < best_lookup_cost {
                                     best_lookup_cost = cost.rank;
                                     sr.derived_list_preagg = ix_oid;
-                                    sr.derived_list_uncovered_share = if cost.coverage >= 0.0 {
-                                        (1.0 - cost.coverage).max(0.0)
-                                    } else {
-                                        1.0
-                                    };
+                                    sr.derived_list_uncovered_share =
+                                        if cost.coverage >= 0.0 { (1.0 - cost.coverage).max(0.0) } else { 1.0 };
                                     sr.derived_dead_left_dim1 = 0;
                                     let mut ext = core::mem::MaybeUninit::<
                                         sift_pg_agg_plan::plan::abi::unnest::CSiftTwoExtPlan,
@@ -424,11 +362,8 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                 cand.linked_ratio = cost.linked_ratio;
                                 price_plan_cand(&cand, cand_cost, normal)?;
                             } else {
-                                sr.derived_list_veto = veto_append(
-                                    sr.derived_list_veto,
-                                    ix_oid,
-                                    c"derived_shape".as_ptr(),
-                                )?;
+                                sr.derived_list_veto =
+                                    veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
                                 refuse_preagg_cand_rs(
                                     &cand,
                                     AGG_REFUSE_DERIVED_SHAPE,
@@ -440,14 +375,8 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         }
                     }
                     if !env.agg_force && pc.month_only_checked && pc.is_month_only {
-                        let refuse_mo = check_month_only_refuse(
-                            root,
-                            rel,
-                            heap.cast(),
-                            base.cast(),
-                            sr,
-                            &mut range_days,
-                        );
+                        let refuse_mo =
+                            check_month_only_refuse(root, rel, heap.cast(), base.cast(), sr, &mut range_days);
                         drop(scratch_mcxt.take());
                         if refuse_mo? {
                             refuse_month_only_cand(sr, elem_unnest, ix_oid, &cand, pc.relname)?;
@@ -459,27 +388,19 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     let eval_res = (|| -> Result<Option<CSiftDerivedPreaggCost>, SiftError> {
                         if !env.agg_force && !pc.month_only_checked {
                             let def = catalog_def_inner(heap.cast(), index.cast(), base.cast())?;
-                            let is_mo =
-                                !def.is_null() && sift_preagg_plan_is_month_only(def.cast());
+                            let is_mo = !def.is_null() && sift_preagg_plan_is_month_only(def.cast());
                             pc.month_only_checked = true;
                             pc.is_month_only = is_mo;
                             save_cand(use_memo, plan_epoch, slot_opt, key, &pc);
                             if is_mo
-                                && check_month_only_refuse(
-                                    root,
-                                    rel,
-                                    heap.cast(),
-                                    base.cast(),
-                                    sr,
-                                    &mut range_days,
-                                )?
+                                && check_month_only_refuse(root, rel, heap.cast(), base.cast(), sr, &mut range_days)?
                             {
                                 return Ok(None);
                             }
                         }
                         probe.derived_preagg = ix_oid;
-                        probe.derived_quals_implied = has_pred
-                            && pred_implied(clauses, (pc.indpred as *mut u8).cast(), false)?;
+                        probe.derived_quals_implied =
+                            has_pred && pred_implied(clauses, (pc.indpred as *mut u8).cast(), false)?;
                         let base_sel = (rinfo.rows / rinfo.tuples.max(1.0)).min(1.0);
                         let route_sel = sr
                             .route
@@ -487,9 +408,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             .as_ref()
                             .map(|r| r.share)
                             .filter(|&sh| sh > 0.0 && sh < 1.0)
-                            .or_else(|| {
-                                (sr.key_share > 0.0 && sr.key_share < 1.0).then_some(sr.key_share)
-                            })
+                            .or_else(|| (sr.key_share > 0.0 && sr.key_share < 1.0).then_some(sr.key_share))
                             .unwrap_or(1.0);
                         let use_map_cost = elem_unnest || (pc.has_unnest && single_key_gl >= 0);
                         let cost = if use_map_cost {
@@ -598,13 +517,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
         })
     }
 }
-unsafe fn plan_op_note_oid(
-    root: *mut sift_abi::HostPlannerInfo,
-    oid_v: u32,
-) -> Result<(), SiftError> {
-    let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::ListAppendUniqueOid::new(
-        oid_v,
-        root.cast(),
-    );
+unsafe fn plan_op_note_oid(root: *mut sift_abi::HostPlannerInfo, oid_v: u32) -> Result<(), SiftError> {
+    let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::ListAppendUniqueOid::new(oid_v, root.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }

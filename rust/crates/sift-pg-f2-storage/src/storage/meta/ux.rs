@@ -10,8 +10,6 @@ use core::ptr;
 
 pub use sift_f2_part::meta_ux_wire_types::{SiftF2Census, SiftF2Choices, SiftF2Codecs};
 
-
-
 /// C-ABI mirror of `SiftF2IndexFacts` in `src/core/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -104,13 +102,8 @@ fn fmt_duration(usecs: i64) -> String {
 
 fn fmt_codecs(c: &SiftF2Codecs) -> String {
     let mut out = String::new();
-    let items = [
-        (c.constant, "const"),
-        (c.delta, "delta"),
-        (c.packed, "packed"),
-        (c.inlined, "inline"),
-        (c.coded, "coded"),
-    ];
+    let items =
+        [(c.constant, "const"), (c.delta, "delta"), (c.packed, "packed"), (c.inlined, "inline"), (c.coded, "coded")];
     for (n, label) in items {
         if n > 0 {
             if !out.is_empty() {
@@ -124,22 +117,14 @@ fn fmt_codecs(c: &SiftF2Codecs) -> String {
 
 /// # Safety
 /// `buf` must be writable for `len` bytes; `c` must point to a valid `SiftF2Census`.
-pub unsafe fn sift_f2_ux_build_extra(
-    buf: *mut c_char,
-    len: usize,
-    c: *const SiftF2Census,
-) -> *const c_char {
+pub unsafe fn sift_f2_ux_build_extra(buf: *mut c_char, len: usize, c: *const SiftF2Census) -> *const c_char {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() {
             return write_cstr_buf(buf, len, "");
         }
         let cr = &*c;
-        let mut out = format!(
-            "{} parts, {} granules",
-            fmt_count(cr.parts),
-            fmt_count(cr.granules)
-        );
+        let mut out = format!("{} parts, {} granules", fmt_count(cr.parts), fmt_count(cr.granules));
         let codecs = fmt_codecs(&cr.codecs);
         if !codecs.is_empty() {
             out.push_str(", codecs: ");
@@ -151,11 +136,7 @@ pub unsafe fn sift_f2_ux_build_extra(
 
 /// # Safety
 /// `buf` must be writable for `len` bytes; `c` must point to a valid `SiftF2Choices`.
-pub unsafe fn sift_f2_ux_choices(
-    buf: *mut c_char,
-    len: usize,
-    c: *const SiftF2Choices,
-) -> *const c_char {
+pub unsafe fn sift_f2_ux_choices(buf: *mut c_char, len: usize, c: *const SiftF2Choices) -> *const c_char {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() {
@@ -210,11 +191,7 @@ fn fill_index_op(v: &SiftF2IndexFacts) -> SiftUxOp {
         heap_bytes: 0,
         pages_before: v.pages_before,
         pages_after: v.pages_after,
-        shrink_deferred: if v.shrink_deferred {
-            c"a lock is held on the index".as_ptr()
-        } else {
-            ptr::null()
-        },
+        shrink_deferred: if v.shrink_deferred { c"a lock is held on the index".as_ptr() } else { ptr::null() },
         free_blocks: v.free_blocks,
     }
 }
@@ -248,22 +225,14 @@ pub(crate) unsafe fn sift_f2_ux_maintain_op(op: *mut SiftUxOp, v: &SiftF2IndexFa
 
 /// # Safety
 /// `buf` must be writable for `len` bytes; `t` must be valid with a NUL-terminated `t.name`.
-pub unsafe fn sift_f2_ux_table_vacuum_line(
-    buf: *mut c_char,
-    len: usize,
-    t: *const SiftF2TableFacts,
-) -> *const c_char {
+pub unsafe fn sift_f2_ux_table_vacuum_line(buf: *mut c_char, len: usize, t: *const SiftF2TableFacts) -> *const c_char {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.is_null() {
             return write_cstr_buf(buf, len, "");
         }
         let tr = &*t;
-        let name = if tr.name.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(tr.name).to_str().unwrap_or("")
-        };
+        let name = if tr.name.is_null() { "" } else { CStr::from_ptr(tr.name).to_str().unwrap_or("") };
         let batch_word = if tr.batches == 1 { "batch" } else { "batches" };
         let mut out = format!(
             "sift_table \"{name}\": removed {} rows ({} {batch_word}), {} live, {} dead-not-removable; parts {}->{}, size {}",
@@ -276,11 +245,7 @@ pub unsafe fn sift_f2_ux_table_vacuum_line(
             fmt_bytes(tr.bytes_after),
         );
         if tr.bytes_before > tr.bytes_after {
-            let _ = write!(
-                out,
-                " (reclaimed {})",
-                fmt_bytes(tr.bytes_before - tr.bytes_after)
-            );
+            let _ = write!(out, " (reclaimed {})", fmt_bytes(tr.bytes_before - tr.bytes_after));
         }
         let _ = write!(out, " in {}", fmt_duration(tr.elapsed_us));
         write_cstr_buf(buf, len, &out)

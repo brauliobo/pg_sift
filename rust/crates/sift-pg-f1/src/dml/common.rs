@@ -5,8 +5,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::HostRel;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 #[cfg(feature = "host-pg")]
-pub(crate) const OVF_PAYLOAD: u32 =
-    (crate::abi::consts::SIFT_PAGE_PAYLOAD as u32) - crate::abi::consts::TBL_PAGE_INIT;
+pub(crate) const OVF_PAYLOAD: u32 = (crate::abi::consts::SIFT_PAGE_PAYLOAD as u32) - crate::abi::consts::TBL_PAGE_INIT;
 #[cfg(feature = "host-pg")]
 pub(crate) const REL_TGT_BLK: usize = 448;
 #[cfg(feature = "host-pg")]

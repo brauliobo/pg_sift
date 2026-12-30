@@ -65,10 +65,9 @@ pub struct CTwoHash {
 }
 pub use crate::common::sift_r3_mcxt_reset;
 pub use crate::leaf::{
-    sift_r3_th_close_pg, sift_r3_th_eval_match, sift_r3_th_eval_spine_row,
-    sift_r3_th_exec_proc_node, sift_r3_th_finish_eval, sift_r3_th_init_pg, sift_r3_th_plan_rows,
-    sift_r3_th_probe_eval, sift_r3_th_put_cell_pg, sift_r3_th_row_equals_probe,
-    sift_r3_th_save_row_in_rows_cx, sift_r3_th_spill_create, sift_r3_th_spill_row,
+    sift_r3_th_close_pg, sift_r3_th_eval_match, sift_r3_th_eval_spine_row, sift_r3_th_exec_proc_node,
+    sift_r3_th_finish_eval, sift_r3_th_init_pg, sift_r3_th_plan_rows, sift_r3_th_probe_eval, sift_r3_th_put_cell_pg,
+    sift_r3_th_row_equals_probe, sift_r3_th_save_row_in_rows_cx, sift_r3_th_spill_create, sift_r3_th_spill_row,
     sift_r3_th_store_slot,
 };
 #[inline]
@@ -98,8 +97,7 @@ pub unsafe fn build_buckets(h: &mut CTwoHash) -> Result<(), SiftError> {
     h.mask = nb - 1;
     h.unique_keys = true;
     unsafe {
-        let bp =
-            pg_alloc_bytes(h.rows_cx, (nb as usize) * size_of::<i64>(), 8, false)?.cast::<i64>();
+        let bp = pg_alloc_bytes(h.rows_cx, (nb as usize) * size_of::<i64>(), 8, false)?.cast::<i64>();
         sift_pg_base::guard::opt_slice_mut(bp, nb as usize).fill(-1);
         h.bucket = bp;
         for i in 0..h.nrows {
@@ -124,14 +122,9 @@ unsafe fn spill_begin(
     ps: *const sift_abi::handles::PlanState,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let row_bytes = if h.nrows > 0 {
-            (h.bytes as u64 / h.nrows as u64).max(64)
-        } else {
-            128
-        };
+        let row_bytes = if h.nrows > 0 { (h.bytes as u64 / h.nrows as u64).max(64) } else { 128 };
         let plan_rows = sift_r3_th_plan_rows(ps).max(0.0);
-        let expect = ((h.bytes as u64) * 2)
-            .max((plan_rows * (row_bytes as f64)).min((u64::MAX / 2) as f64) as u64);
+        let expect = ((h.bytes as u64) * 2).max((plan_rows * (row_bytes as f64)).min((u64::MAX / 2) as f64) as u64);
         h.nparts = two_spill_nparts(expect, budget);
         h.spill = sift_r3_th_spill_create(h.cx, h.nparts)?.cast();
         for i in 0..h.nrows {
@@ -157,9 +150,7 @@ pub(crate) unsafe fn two_hash_new(
         (*h_ptr).cx = cx;
         sift_r3_th_init_pg(dim.cast(), ps.cast(), econtext, cx, h_ptr)?;
         let mut cap = 64i64;
-        (*h_ptr).row =
-            pg_alloc_bytes((*h_ptr).rows_cx, (cap as usize) * size_of::<HashRow>(), 8, false)?
-                .cast();
+        (*h_ptr).row = pg_alloc_bytes((*h_ptr).rows_cx, (cap as usize) * size_of::<HashRow>(), 8, false)?.cast();
         let budget = (*h_ptr).budget;
         loop {
             let slot = sift_r3_th_exec_proc_node(ps.cast())?;
@@ -168,16 +159,11 @@ pub(crate) unsafe fn two_hash_new(
             }
             check_interrupts()?;
             let step = (|| -> Result<(), SiftError> {
-                let (hash, tmp_tup, tlen, row_bytes, keep) =
-                    sift_r3_th_eval_spine_row(h_ptr, slot)?;
+                let (hash, tmp_tup, tlen, row_bytes, keep) = sift_r3_th_eval_spine_row(h_ptr, slot)?;
                 if !keep {
                     return Ok(());
                 }
-                let grow = if (*h_ptr).nrows == cap {
-                    (cap as usize) * size_of::<HashRow>()
-                } else {
-                    0
-                };
+                let grow = if (*h_ptr).nrows == cap { (cap as usize) * size_of::<HashRow>() } else { 0 };
                 if (*h_ptr).allow_spill
                     && (*h_ptr).spill.is_null()
                     && ((*h_ptr).bytes as u64) + (row_bytes as u64) + (grow as u64) > budget
@@ -197,11 +183,8 @@ pub(crate) unsafe fn two_hash_new(
                 } else {
                     if (*h_ptr).nrows == cap {
                         cap *= 2;
-                        (*h_ptr).row = pg_realloc_bytes(
-                            (*h_ptr).row.cast(),
-                            (cap as usize) * size_of::<HashRow>(),
-                        )?
-                        .cast();
+                        (*h_ptr).row =
+                            pg_realloc_bytes((*h_ptr).row.cast(), (cap as usize) * size_of::<HashRow>())?.cast();
                     }
                     let dst = (*h_ptr).row.add((*h_ptr).nrows as usize);
                     (*dst).hash = hash;
@@ -231,25 +214,13 @@ pub unsafe fn sift_rs_two_hash_new(
     out: *mut *mut CTwoHash,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::common::status(
-            two_hash_new(dim, ps, econtext, cx, allow_spill).map(|h| *out = h),
-            err,
-        )
-    }
+    unsafe { crate::common::status(two_hash_new(dim, ps, econtext, cx, allow_spill).map(|h| *out = h), err) }
 }
-pub(crate) unsafe fn two_hash_probe(
-    h_ptr: *mut CTwoHash,
-    cell: *mut sift_abi::HostSlot,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn two_hash_probe(h_ptr: *mut CTwoHash, cell: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
         let can_match = sift_r3_th_probe_eval(h_ptr, cell.cast())?;
         let h = &mut *h_ptr;
-        h.at = if h.nrows == 0 || !can_match {
-            -1
-        } else {
-            *h.bucket.add((h.probe_hash & h.mask) as usize)
-        };
+        h.at = if h.nrows == 0 || !can_match { -1 } else { *h.bucket.add((h.probe_hash & h.mask) as usize) };
     }
     Ok(())
 }
@@ -260,17 +231,13 @@ pub unsafe fn sift_rs_two_hash_probe(
 ) -> SiftStatus {
     unsafe { crate::common::status(two_hash_probe(h_ptr, cell), err) }
 }
-pub(crate) unsafe fn two_hash_next(
-    h_ptr: *mut CTwoHash,
-) -> Result<*mut sift_abi::HostSlot, SiftError> {
+pub(crate) unsafe fn two_hash_next(h_ptr: *mut CTwoHash) -> Result<*mut sift_abi::HostSlot, SiftError> {
     unsafe {
         while (*h_ptr).at >= 0 {
             let idx = (*h_ptr).at as usize;
             let r = (*h_ptr).row.add(idx);
             (*h_ptr).at = (*r).next;
-            if !sift_r3_th_row_equals_probe(h_ptr, r)?
-                || !sift_r3_th_eval_match(h_ptr, (*r).tuple.cast())?
-            {
+            if !sift_r3_th_row_equals_probe(h_ptr, r)? || !sift_r3_th_eval_match(h_ptr, (*r).tuple.cast())? {
                 continue;
             }
             (*r).matched = true;

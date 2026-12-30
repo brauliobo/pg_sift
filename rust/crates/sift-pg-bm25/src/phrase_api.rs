@@ -6,13 +6,9 @@ use crate::analyze::RsAnalyzer;
 use crate::bm25_kern::SiftBm25;
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
-use crate::host::{
-    bm25_raise, check_interrupts_err, host_alloc_arr_checked, pg_alloc_aligned, unwrap_or_raise,
-};
+use crate::host::{bm25_raise, check_interrupts_err, host_alloc_arr_checked, pg_alloc_aligned, unwrap_or_raise};
 use crate::query_api::check_r3 as raise_r3_if_err;
-use crate::query_api::{
-    sift_doc_leaf_tf, sift_doc_match, sift_doc_open, sift_doc_recheck, sift_doc_term_tf,
-};
+use crate::query_api::{sift_doc_leaf_tf, sift_doc_match, sift_doc_open, sift_doc_recheck, sift_doc_term_tf};
 use crate::query_match::{RsDoc, sift_doc_field_dl, sift_doc_ntokens};
 use crate::{SiftPosBuf, SiftQNode, SiftQuery};
 use core::ffi::{c_int, c_void};
@@ -52,12 +48,7 @@ use crate::dispatch::pos_text_slice;
 use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
 use crate::wbind::scoring::leaf_weighed;
 #[inline]
-pub(crate) unsafe fn posctx_group(
-    c: *mut CPosCtx,
-    leaf: c_int,
-    pc: *mut c_void,
-    g: *const SiftGrp,
-) {
+pub(crate) unsafe fn posctx_group(c: *mut CPosCtx, leaf: c_int, pc: *mut c_void, g: *const SiftGrp) {
     let i = leaf as usize;
     unsafe {
         let c = &mut *c;
@@ -90,10 +81,7 @@ pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
         c_ptr
     }
 }
-unsafe fn phrase_match_rs(
-    c: &mut CPosCtx,
-    ph: &CPhraseCheck,
-) -> Result<bool, sift_host::SiftError> {
+unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, sift_host::SiftError> {
     check_interrupts_err()?;
     // SAFETY: `c` and `ph` are valid for the duration of the phrase match.
     unsafe {
@@ -162,14 +150,8 @@ fn raise_phrase_invariant(gid: u32) -> ! {
     }
     let mut tmp = [0u8; 128];
     let len = {
-        let mut f = BufFmt {
-            b: &mut tmp,
-            pos: 0,
-        };
-        let _ = write!(
-            f,
-            "sift: a phrase term is not positioned at superblock {gid}"
-        );
+        let mut f = BufFmt { b: &mut tmp, pos: 0 };
+        let _ = write!(f, "sift: a phrase term is not positioned at superblock {gid}");
         f.pos
     };
     let mut eb = SiftErrBuf::default();
@@ -249,14 +231,9 @@ pub(crate) unsafe fn phrase_cursor(
 ) -> *mut SiftCur {
     unsafe {
         let p = &*p;
-        let phok = opt_slice(p.phok, ((s + 1).max(0) * p.nphr.max(0)) as usize)
-            [(s * p.nphr + ph) as usize];
+        let phok = opt_slice(p.phok, ((s + 1).max(0) * p.nphr.max(0)) as usize)[(s * p.nphr + ph) as usize];
         if kid.is_null() || ic.is_null() || !phok {
-            return if opt_slice(p.phr, p.nphr.max(0) as usize)[ph as usize].exclude {
-                ptr::null_mut()
-            } else {
-                kid
-            };
+            return if opt_slice(p.phr, p.nphr.max(0) as usize)[ph as usize].exclude { ptr::null_mut() } else { kid };
         }
         let pc_ptr = host_alloc_arr_checked::<PhraseCur>(cx, 1, true, false);
         let pc = &mut *pc_ptr;
@@ -314,8 +291,7 @@ unsafe fn doc_score(p: &CSiftPlan, d: *mut RsDoc) -> f32 {
         let kn = kern_knorm1(&p.bm, ntok);
         let mut score = 0.0f32;
         for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
-            if l.scoring && (l.phrase.is_null() || sift_doc_match(d, l.phrase.cast::<SiftQNode>()))
-            {
+            if l.scoring && (l.phrase.is_null() || sift_doc_match(d, l.phrase.cast::<SiftQNode>())) {
                 let lkn = if l.field != 0 && p.fscored {
                     let fdl = sift_doc_field_dl(d, c_int::from(l.field)).max(0) as u16;
                     kern_knorm1(&p.bmf[(l.field - 1) as usize], fdl)
@@ -328,11 +304,7 @@ unsafe fn doc_score(p: &CSiftPlan, d: *mut RsDoc) -> f32 {
         score
     }
 }
-pub(crate) unsafe fn doc_pass(
-    p: *mut CSiftPlan,
-    doc: *mut sift_abi::handles::Varlena,
-    score: *mut f32,
-) -> bool {
+pub(crate) unsafe fn doc_pass(p: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: *mut f32) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {
@@ -350,11 +322,7 @@ pub(crate) unsafe fn doc_pass(
     }
     true
 }
-pub unsafe fn sift_plan_eval_doc(
-    p: *mut CSiftPlan,
-    doc: *mut sift_abi::handles::Varlena,
-    score: &mut f32,
-) -> bool {
+pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: &mut f32) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {
@@ -371,10 +339,7 @@ pub unsafe fn sift_plan_eval_doc(
     true
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_recheck(
-    plan: *mut CSiftPlan,
-    doc: *mut sift_abi::handles::Varlena,
-) -> bool {
+pub unsafe extern "C" fn sift_plan_recheck(plan: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena) -> bool {
     unsafe { doc_pass(plan, doc.cast(), ptr::null_mut()) }
 }
 #[unsafe(no_mangle)]

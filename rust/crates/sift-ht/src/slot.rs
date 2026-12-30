@@ -38,9 +38,7 @@ impl InlineKey16 {
 
     #[inline]
     pub const fn from_i64(v: i64) -> Self {
-        Self {
-            words: [v as u64, 0],
-        }
+        Self { words: [v as u64, 0] }
     }
 
     #[inline]
@@ -182,26 +180,12 @@ impl Default for HtConfig {
 impl HtConfig {
     #[inline]
     pub const fn inline(min_slots: usize) -> Self {
-        Self {
-            min_slots,
-            wide_key: false,
-            ext_stride: 0,
-            inline_ext: false,
-            max_bytes: None,
-            lock_at: None,
-        }
+        Self { min_slots, wide_key: false, ext_stride: 0, inline_ext: false, max_bytes: None, lock_at: None }
     }
 
     #[inline]
     pub const fn wide(min_slots: usize) -> Self {
-        Self {
-            min_slots,
-            wide_key: true,
-            ext_stride: 0,
-            inline_ext: false,
-            max_bytes: None,
-            lock_at: None,
-        }
+        Self { min_slots, wide_key: true, ext_stride: 0, inline_ext: false, max_bytes: None, lock_at: None }
     }
 
     #[inline]
@@ -269,23 +253,15 @@ impl WideArena {
         &self.buf[off..off + len]
     }
 
-    pub(crate) fn append_parts(
-        &mut self,
-        head: &[u8],
-        tail: &[u8],
-    ) -> Result<(u32, u32), SiftError> {
+    pub(crate) fn append_parts(&mut self, head: &[u8], tail: &[u8]) -> Result<(u32, u32), SiftError> {
         let total = head
             .len()
             .checked_add(tail.len())
             .ok_or_else(|| SiftError::limit("wide key exceeds u32 length", "Reduce key width."))?;
-        let len_u32 = u32::try_from(total)
-            .map_err(|_| SiftError::limit("wide key exceeds u32 length", "Reduce key width."))?;
-        let off_u32 = u32::try_from(self.buf.len()).map_err(|_| {
-            SiftError::limit(
-                "wide key arena exceeds 4 GiB",
-                "Spill or reduce group count.",
-            )
-        })?;
+        let len_u32 =
+            u32::try_from(total).map_err(|_| SiftError::limit("wide key exceeds u32 length", "Reduce key width."))?;
+        let off_u32 = u32::try_from(self.buf.len())
+            .map_err(|_| SiftError::limit("wide key arena exceeds 4 GiB", "Spill or reduce group count."))?;
         self.buf.extend_from_slice(head);
         self.buf.extend_from_slice(tail);
         Ok((off_u32, len_u32))

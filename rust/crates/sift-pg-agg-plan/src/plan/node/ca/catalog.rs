@@ -1,11 +1,5 @@
 use super::*;
-pub fn numeric_datum(
-    digits: *const u16,
-    len: i32,
-    weight: u32,
-    sign: u32,
-    scale: u32,
-) -> Result<u64, SiftError> {
+pub fn numeric_datum(digits: *const u16, len: i32, weight: u32, sign: u32, scale: u32) -> Result<u64, SiftError> {
     let mut val = 0u64;
     unsafe {
         sift_pg_base::host_result!(sift_ca_numeric(
@@ -30,32 +24,10 @@ pub fn detoast_text(val: u64) -> Result<(Ptr, u32), SiftError> {
     Ok((ptr, len))
 }
 pub fn type_info(typid: u32, finfos: Ptr, cx: Ptr) -> Result<Type, SiftError> {
-    Type {
-        oid0: typid,
-        arg0: finfos,
-        arg1: cx,
-        ..Default::default()
-    }
-    .run()
+    Type { oid0: typid, arg0: finfos, arg1: cx, ..Default::default() }.run()
 }
-pub fn column_op(
-    oid0: u32,
-    oid1: u32,
-    oid2: u32,
-    oid3: u32,
-    oid4: u32,
-    oid5: u32,
-) -> Result<Column, SiftError> {
-    Column {
-        oid0,
-        oid1,
-        oid2,
-        oid3,
-        oid4,
-        oid5,
-        ..Default::default()
-    }
-    .run()
+pub fn column_op(oid0: u32, oid1: u32, oid2: u32, oid3: u32, oid4: u32, oid5: u32) -> Result<Column, SiftError> {
+    Column { oid0, oid1, oid2, oid3, oid4, oid5, ..Default::default() }.run()
 }
 pub fn image_hash(byval: bool, len: i32, mut val: u64, seed: u32) -> Result<u64, SiftError> {
     unsafe { sift_pg_base::host_result!(sift_ca_image_hash(byval, len, &raw mut val, seed))? };
@@ -73,13 +45,7 @@ pub fn serialize(
     mut op: u32,
 ) -> Result<(Ptr, u64, u32), SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_ca_serialize(
-            byval,
-            &raw mut arg0,
-            typlen,
-            &raw mut val,
-            &raw mut op
-        ))?;
+        sift_pg_base::host_result!(sift_ca_serialize(byval, &raw mut arg0, typlen, &raw mut val, &raw mut op))?;
     }
     Ok((arg0, val, op))
 }
@@ -115,20 +81,13 @@ request!(
 pub fn sort_support(cx: Ptr, collid: u32, sortop: u32) -> Result<Ptr, SiftError> {
     let mut out = NULL;
     unsafe {
-        sift_pg_base::host_result!(sift_ca_sort_support(
-            cx.cast(),
-            (&raw mut out).cast(),
-            collid,
-            sortop
-        ))?;
+        sift_pg_base::host_result!(sift_ca_sort_support(cx.cast(), (&raw mut out).cast(), collid, sortop))?;
     }
     Ok(out)
 }
 pub fn tell(f: Ptr) -> Result<(i32, i64), SiftError> {
     let (mut off, mut fno) = (0i64, 0i32);
-    sift_pg_base::guard::call_host(|_| unsafe {
-        sift_ca_tell(&raw mut off, f.cast(), &raw mut fno)
-    })?;
+    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_tell(&raw mut off, f.cast(), &raw mut fno) })?;
     Ok((fno, off))
 }
 pub fn compare(order: Ptr, a: u64, b: u64) -> Result<i32, SiftError> {
@@ -146,11 +105,7 @@ pub fn seek(blknum: i64, f: Ptr) -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(sift_ca_seek(blknum, f.cast())) }
 }
 pub fn indexes(heap: Ptr) -> Result<Ptr, SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::externs::RelationGetIndexList(heap.cast()).cast()
-        })
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::RelationGetIndexList(heap.cast()).cast()) }
 }
 pub fn desc_equal(d1: Ptr, d2: Ptr) -> Result<bool, SiftError> {
     let mut eq = false;
@@ -201,13 +156,7 @@ pub fn relation_info(
     }
     Ok((o1, o2, o3, a3, ok))
 }
-pub fn locator(
-    op: u32,
-    ioid: u32,
-    mut a0: Ptr,
-    a1: Ptr,
-    a2: Ptr,
-) -> Result<(bool, u32), SiftError> {
+pub fn locator(op: u32, ioid: u32, mut a0: Ptr, a1: Ptr, a2: Ptr) -> Result<(bool, u32), SiftError> {
     let (mut ok, mut o2) = (false, 0u32);
     unsafe {
         sift_pg_base::host_result!(sift_ca_locator(
@@ -223,8 +172,7 @@ pub fn locator(
     Ok((ok, o2))
 }
 pub fn procedure_meta(fid: u32) -> Result<(Ptr, Ptr, u32, i32, bool, bool), SiftError> {
-    let (mut f0, mut f1, mut f2, mut f3, mut i0, mut o0, mut o1, mut o2) =
-        (false, false, false, false, 0, 0, fid, 0);
+    let (mut f0, mut f1, mut f2, mut f3, mut i0, mut o0, mut o1, mut o2) = (false, false, false, false, 0, 0, fid, 0);
     let (mut a0, mut a1) = (NULL, NULL);
     unsafe {
         sift_pg_base::host_result!(sift_ca_procedure(
@@ -259,8 +207,7 @@ pub fn procedure_quals(
     queries: Ptr,
     ignore_bc: bool,
 ) -> Result<bool, SiftError> {
-    let (mut f0, mut f1, mut f2, mut f3, mut i0, mut o0, mut o1, mut o2) =
-        (false, false, true, false, 0, 0, fid, 0);
+    let (mut f0, mut f1, mut f2, mut f3, mut i0, mut o0, mut o1, mut o2) = (false, false, true, false, 0, 0, fid, 0);
     unsafe {
         sift_pg_base::host_result!(sift_ca_procedure(
             &raw mut f0,
@@ -420,24 +367,13 @@ pub fn phase(idx: i32) -> Result<(), SiftError> {
 pub fn deparse(prefix: bool, root: Ptr, e: Ptr) -> Result<Ptr, SiftError> {
     let mut out = NULL;
     unsafe {
-        sift_pg_base::host_result!(sift_ca_deparse(
-            prefix,
-            root.cast(),
-            e.cast(),
-            (&raw mut out).cast()
-        ))?;
+        sift_pg_base::host_result!(sift_ca_deparse(prefix, root.cast(), e.cast(), (&raw mut out).cast()))?;
     }
     Ok(out)
 }
 pub fn context(flag0: bool, a0: Ptr, a1: Ptr, mut a2: Ptr, oid1: u32) -> Result<Ptr, SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_ca_context(
-            flag0,
-            a0.cast(),
-            a1.cast(),
-            (&raw mut a2).cast(),
-            oid1
-        ))?;
+        sift_pg_base::host_result!(sift_ca_context(flag0, a0.cast(), a1.cast(), (&raw mut a2).cast(), oid1))?;
     }
     Ok(a2)
 }
@@ -455,18 +391,7 @@ pub fn rewrite(
 ) -> Result<Ptr, SiftError> {
     let mut a3 = NULL;
     unsafe {
-        sift_pg_base::host_result!(sift_ca_rewrite(
-            f0,
-            f1,
-            f2,
-            f3,
-            a0.cast(),
-            a1.cast(),
-            a2,
-            &raw mut a3,
-            oid1,
-            oid2
-        ))?;
+        sift_pg_base::host_result!(sift_ca_rewrite(f0, f1, f2, f3, a0.cast(), a1.cast(), a2, &raw mut a3, oid1, oid2))?;
     }
     Ok(a3)
 }
@@ -506,49 +431,25 @@ pub fn walk(mut state: Ptr, mode: u32) -> Result<(Ptr, u64), SiftError> {
 pub fn alias_info(mut op: u32, rti: i32, mut es: Ptr) -> Result<(Ptr, u32), SiftError> {
     let (mut a0, mut a2, mut o1) = (NULL, NULL, 0u32);
     sift_pg_base::guard::call_host(|_| unsafe {
-        sift_ca_alias(
-            &raw mut a0,
-            (&raw mut es).cast(),
-            (&raw mut a2).cast(),
-            rti,
-            &raw mut op,
-            &raw mut o1,
-        )
+        sift_ca_alias(&raw mut a0, (&raw mut es).cast(), (&raw mut a2).cast(), rti, &raw mut op, &raw mut o1)
     })?;
     Ok((a2, o1))
 }
 pub fn lookup_reads(state: Ptr) -> Result<(u64, u64, u64, u64), SiftError> {
     let (mut r, mut l, mut i, mut p) = (0, 0, 0, 0);
     unsafe {
-        sift_pg_base::host_result!(sift_ca_reads(
-            state.cast(),
-            &raw mut r,
-            &raw mut l,
-            &raw mut i,
-            &raw mut p
-        ))?;
+        sift_pg_base::host_result!(sift_ca_reads(state.cast(), &raw mut r, &raw mut l, &raw mut i, &raw mut p))?;
     }
     Ok((r, l, i, p))
 }
 pub fn param_val(params: Ptr, p: Ptr) -> Result<Option<(u64, bool)>, SiftError> {
     let (mut ok, mut isnull, mut val) = (false, false, 0u64);
     unsafe {
-        sift_pg_base::host_result!(sift_ca_param(
-            &raw mut ok,
-            &raw mut isnull,
-            params.cast(),
-            p.cast(),
-            &raw mut val
-        ))?;
+        sift_pg_base::host_result!(sift_ca_param(&raw mut ok, &raw mut isnull, params.cast(), p.cast(), &raw mut val))?;
     }
     Ok(ok.then_some((val, isnull)))
 }
-pub fn array_ints(
-    mut expr: Ptr,
-    vt: u32,
-    mut params: Ptr,
-    mut input: Ptr,
-) -> Result<Option<(Ptr, i32)>, SiftError> {
+pub fn array_ints(mut expr: Ptr, vt: u32, mut params: Ptr, mut input: Ptr) -> Result<Option<(Ptr, i32)>, SiftError> {
     let (mut ok, mut out, mut len) = (false, NULL, 0i32);
     unsafe {
         sift_pg_base::host_result!(sift_ca_array(
@@ -564,15 +465,8 @@ pub fn array_ints(
     Ok(ok.then_some((out, len)))
 }
 request!(
-    Restriction {
-        flag0: bool,
-        case_or_array: bool,
-        case_when: bool,
-        node: Ptr,
-        clause: Ptr,
-        arg2: Ptr,
-        value: u64
-    } | a,
+    Restriction { flag0: bool, case_or_array: bool, case_when: bool, node: Ptr, clause: Ptr, arg2: Ptr, value: u64 }
+        | a,
     _err | sift_ca_restriction(
         &raw mut a.flag0,
         &raw mut a.case_or_array,
@@ -592,23 +486,11 @@ pub fn integer_val(typid: u32, datum: u64) -> Result<i64, SiftError> {
 pub fn add_var(input: Ptr, var: Ptr) -> Result<(i32, i32), SiftError> {
     let (mut i0, mut i1) = (0i32, 0i32);
     unsafe {
-        sift_pg_base::host_result!(sift_ca_add_var(
-            input.cast(),
-            var.cast(),
-            &raw mut i0,
-            &raw mut i1
-        ))?;
+        sift_pg_base::host_result!(sift_ca_add_var(input.cast(), var.cast(), &raw mut i0, &raw mut i1))?;
     }
     Ok((i0, i1))
 }
-pub fn ranges(
-    keep: Ptr,
-    cl: Ptr,
-    relid: u32,
-    params: Ptr,
-    input: Ptr,
-    out: Ptr,
-) -> Result<bool, SiftError> {
+pub fn ranges(keep: Ptr, cl: Ptr, relid: u32, params: Ptr, input: Ptr, out: Ptr) -> Result<bool, SiftError> {
     let mut ok = false;
     unsafe {
         sift_pg_base::host_result!(sift_ca_ranges(
@@ -624,8 +506,7 @@ pub fn ranges(
     Ok(ok)
 }
 pub fn session_flags(sub: i32, node: Ptr) -> Result<(bool, bool, bool, bool), SiftError> {
-    let (mut f0, mut f1, mut f2, mut f3, mut f4, mut f5) =
-        (false, false, false, false, false, false);
+    let (mut f0, mut f1, mut f2, mut f3, mut f4, mut f5) = (false, false, false, false, false, false);
     unsafe {
         sift_pg_base::host_result!(sift_ca_session(
             &raw mut f0,

@@ -1,7 +1,7 @@
 use crate::f2::consts::SIFT_AM_PREAGG;
 use crate::f2::storage::abi::{
-    OFF_LEDGER_N, OFF_REC_FLAGS, OFF_REC_SRC_DV_GEN, OFF_REC_SRC_NDEAD, SIFT_DERIVED_UNSETTLED_DV,
-    SIZEOF_DERIVED_REC, SiftPartDesc,
+    OFF_LEDGER_N, OFF_REC_FLAGS, OFF_REC_SRC_DV_GEN, OFF_REC_SRC_NDEAD, SIFT_DERIVED_UNSETTLED_DV, SIZEOF_DERIVED_REC,
+    SiftPartDesc,
 };
 use crate::host::sift_derived_progress_carried;
 #[cfg(feature = "testing")]
@@ -56,10 +56,7 @@ unsafe fn sift_r3_derived_next_record_try(
     }
 }
 #[inline]
-unsafe fn sift_r3_derived_append_carried_try(
-    build: *mut c_void,
-    rec: *const u8,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn sift_r3_derived_append_carried_try(build: *mut c_void, rec: *const u8) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             sift_derived_append_carried(build, rec.cast());
@@ -126,10 +123,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
             if !old.is_null() {
                 let oflags = old.add(OFF_REC_FLAGS).cast::<u32>().read_unaligned();
                 if (oflags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
-                    build
-                        .byte_add(OFF_BUILD_GLOBAL_INVALIDATED)
-                        .cast::<bool>()
-                        .write(true);
+                    build.byte_add(OFF_BUILD_GLOBAL_INVALIDATED).cast::<bool>().write(true);
                 }
             }
             let mut cur_pos: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
@@ -139,21 +133,12 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
             let kp = kept.as_mut_ptr().cast::<u8>();
             loop {
                 let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_r3_derived_next_record_try(
-                        previous,
-                        sp.part_gen,
-                        &mut cur_pos,
-                        kp,
-                        output,
-                        eb,
-                    )
+                    sift_r3_derived_next_record_try(previous, sp.part_gen, &mut cur_pos, kp, output, eb)
                 })?;
                 if !ok {
                     break;
                 }
-                kp.add(OFF_REC_SRC_DV_GEN)
-                    .cast::<u64>()
-                    .write_unaligned(sp.dv_gen);
+                kp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().write_unaligned(sp.dv_gen);
                 kp.add(OFF_REC_SRC_NDEAD).cast::<u32>().write_unaligned(0);
                 let fp = kp.add(OFF_REC_FLAGS).cast::<u32>();
                 fp.write(SIFT_DERIVED_UNSETTLED_DV | (fp.read() & !SIFT_DERIVED_GLOBAL_MEMBER));
@@ -178,11 +163,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
             let pos_ptr = if !pos.is_null() {
                 pos
             } else {
-                sift_pg_base::host_result!(sift_r3_derived_lower_try(
-                    previous,
-                    sp.part_gen,
-                    &mut local_pos
-                ))?;
+                sift_pg_base::host_result!(sift_r3_derived_lower_try(previous, sp.part_gen, &mut local_pos))?;
                 &mut local_pos
             };
             if disp == SIFT_DPART_CLEAN_CARRY {
@@ -194,8 +175,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 {
                     let kind = ops.byte_add(OFF_OPS_KIND).cast::<c_int>().read();
                     if kind == SIFT_AM_PREAGG {
-                        sift_preagg_refresh_stats.summary_granules_reused +=
-                            i64::from(sp.ngranules);
+                        sift_preagg_refresh_stats.summary_granules_reused += i64::from(sp.ngranules);
                     }
                 }
             }
@@ -204,17 +184,11 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
         }
         if disp == SIFT_DPART_DEFERRED_PENDING && !previous.is_null() {
             let (has_merge, prev_n) = (
-                !ops.byte_add(OFF_OPS_MERGE_PART)
-                    .cast::<*const c_void>()
-                    .read()
-                    .is_null(),
+                !ops.byte_add(OFF_OPS_MERGE_PART).cast::<*const c_void>().read().is_null(),
                 previous.byte_add(OFF_LEDGER_N).cast::<c_int>().read(),
             );
             if has_merge && prev_n > 0 {
-                let budget = build
-                    .byte_add(OFF_BUILD_BUDGET)
-                    .cast::<u64>()
-                    .read_unaligned();
+                let budget = build.byte_add(OFF_BUILD_BUDGET).cast::<u64>().read_unaligned();
                 sift_r3_derived_spool_write_try(pending, budget / 16, s.cast(), SIZEOF_SPART)?;
             }
         }

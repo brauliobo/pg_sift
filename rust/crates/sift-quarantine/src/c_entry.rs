@@ -22,11 +22,7 @@ impl CQuarKey {
 
     #[inline]
     pub const fn from_rs(k: RsQuarKey) -> Self {
-        Self {
-            db: k.db,
-            spc: k.spc,
-            rel: k.rel,
-        }
+        Self { db: k.db, spc: k.spc, rel: k.rel }
     }
 }
 

@@ -62,28 +62,16 @@ pub fn write_outputs<H: WriteHost>(
     mode: WriteMode,
     settled: &mut SettledRows,
 ) -> Result<WriteReport, SiftError> {
-    let done = |written| {
-        Ok(WriteReport {
-            written,
-            ..WriteReport::default()
-        })
-    };
+    let done = |written| Ok(WriteReport { written, ..WriteReport::default() });
     let i = h.inputs()?;
     let plain = !mode.slice && !i.mapped;
     if !i.carry_lookup && plain && !i.folding && !i.drop_dead && h.try_join()? {
-        return Ok(WriteReport {
-            written: true,
-            did_join: true,
-            granules_preserved: true,
-        });
+        return Ok(WriteReport { written: true, did_join: true, granules_preserved: true });
     }
     if i.any_unsettled && !mode.lossless {
         return done(false);
     }
-    let rewrite_last = !i.any_unsettled
-        && !mode.keep_dead
-        && plain
-        && i.out_level >= u16::from(SIFT_MAX_PART_LEVEL);
+    let rewrite_last = !i.any_unsettled && !mode.keep_dead && plain && i.out_level >= u16::from(SIFT_MAX_PART_LEVEL);
     if rewrite_last && h.try_hybrid()? {
         return done(true);
     }
@@ -99,10 +87,7 @@ pub fn write_outputs<H: WriteHost>(
     merge_rows(h, settled)
 }
 
-fn merge_rows<H: WriteHost>(
-    h: &mut H,
-    settled: &mut SettledRows,
-) -> Result<WriteReport, SiftError> {
+fn merge_rows<H: WriteHost>(h: &mut H, settled: &mut SettledRows) -> Result<WriteReport, SiftError> {
     let params = h.begin_sink()?;
     let mut sink = Sink::new(h, params)?;
     while let Some(i) = h.merge_next()? {
@@ -226,10 +211,7 @@ fn commit<H: OnlineHost>(
     }
     h.test_gates()?;
     let lineage = h.wants_lineage(report.did_join, any_unsettled)?;
-    if (plan.packed && !h.lock_split()?)
-        || (lineage && !h.lock_lineage()?)
-        || !h.lock_partition()?
-    {
+    if (plan.packed && !h.lock_split()?) || (lineage && !h.lock_lineage()?) || !h.lock_partition()? {
         return Ok(Some(CommitFail::LockBusy));
     }
     h.begin_commit()?;

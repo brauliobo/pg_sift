@@ -77,9 +77,8 @@ pub(crate) use crate::table::col::setsum::{SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX, S
 pub const HLL_LIST: u32 = 0x1;
 pub const HLL_DENSE: u32 = 0x2;
 pub use sift_pg_col::host::types::{
-    BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LookKeptC,
-    PaggHeaderHeadC, PointLeafC, SegGOrdHeadC, SegHeadC, SegPrivC, SiftCBisectC, SiftCBisectSlotsC,
-    SiftColSegmentC, SiftStreamReaderC,
+    BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LookKeptC, PaggHeaderHeadC,
+    PointLeafC, SegGOrdHeadC, SegHeadC, SegPrivC, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC, SiftStreamReaderC,
 };
 pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
 pub const BISECT_NOSTR: u16 = u16::MAX;
@@ -279,10 +278,7 @@ pub(crate) fn head_cached() -> bool {
 fn segment_damage(seg: &SiftColSegmentC, detail: String) -> SiftError {
     let name = crate::store::store::rel_name(seg.index);
     crate::common::corrupt_index_err(
-        format!(
-            "sift index \"{name}\" segment {} is corrupted",
-            seg.entry.seg_gen
-        ),
+        format!("sift index \"{name}\" segment {} is corrupted", seg.entry.seg_gen),
         detail,
     )
 }
@@ -300,11 +296,7 @@ pub(crate) fn payload_bytes(npages: u32) -> u64 {
 }
 #[inline]
 pub(crate) fn payload_pages(bytes: u64) -> u32 {
-    if bytes == 0 {
-        0
-    } else {
-        bytes.div_ceil(SEGMENT_PAGE_PAYLOAD_BYTES) as u32
-    }
+    if bytes == 0 { 0 } else { bytes.div_ceil(SEGMENT_PAGE_PAYLOAD_BYTES) as u32 }
 }
 #[inline]
 pub(crate) fn ckeyed_get(buf: &[u8], bit: usize, bits: u32) -> u32 {
@@ -316,11 +308,7 @@ pub(crate) fn ckeyed_get(buf: &[u8], bit: usize, bits: u32) -> u32 {
     for (i, &b) in buf[byte..buf.len().min(byte + 8)].iter().enumerate() {
         w |= (b as u64) << (i * 8);
     }
-    let mask = if bits == 32 {
-        u64::from(u32::MAX)
-    } else {
-        (1u64 << bits) - 1
-    };
+    let mask = if bits == 32 { u64::from(u32::MAX) } else { (1u64 << bits) - 1 };
     ((w >> sh) & mask) as u32
 }
 #[inline]
@@ -334,11 +322,7 @@ pub(crate) const fn cgord_anchors(pad: u32) -> u32 {
 }
 #[inline]
 pub(crate) fn cgord_anchor_bytes(n: u32) -> u64 {
-    if n == 0 {
-        0
-    } else {
-        ((u64::from(n) * 2 + 7) & !7) + u64::from(n) * 8
-    }
+    if n == 0 { 0 } else { ((u64::from(n) * 2 + 7) & !7) + u64::from(n) * 8 }
 }
 #[inline]
 pub(crate) const fn seg_hdrlen(h: &SiftSegHeaderDataC) -> usize {

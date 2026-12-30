@@ -24,26 +24,12 @@ unsafe fn to_shred_dec(d: &SiftShredDec) -> ShredDec<'_> {
         }
     }
 }
-pub unsafe extern "C" fn sift_shred_dec_parse(
-    s: *const c_char,
-    len: c_int,
-    d: *mut SiftShredDec,
-) -> bool {
+pub unsafe extern "C" fn sift_shred_dec_parse(s: *const c_char, len: c_int, d: *mut SiftShredDec) -> bool {
     unsafe {
         if d.is_null() {
             return false;
         }
-        ptr::write(
-            d,
-            SiftShredDec {
-                neg: false,
-                ip: ptr::null(),
-                nint: 0,
-                fp: ptr::null(),
-                nfrac: 0,
-                ex: 0,
-            },
-        );
+        ptr::write(d, SiftShredDec { neg: false, ip: ptr::null(), nint: 0, fp: ptr::null(), nfrac: 0, ex: 0 });
         if s.is_null() || len <= 0 {
             return false;
         }

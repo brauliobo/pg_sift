@@ -2,10 +2,7 @@
 
 use crate::words::{pack_word, scalar_words};
 
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 macro_rules! for_i64_kernel {
     ($name:ident, $features:literal, $lanes:literal, $src:ty, $set1:expr, $add:ident, $store:ident, $widen:expr,
      $scalar:ident) => {
@@ -34,26 +31,22 @@ mod pack_x86;
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use avx2::{
-    alp_f8_from_keys_avx2, alprd_decode_f8_avx2, bss_decode_f8_avx2, bss_encode_f8_avx2,
-    delta_u32_avx2, for_i64_sel_u64_avx2, for_i64_u8_avx2, for_i64_u16_avx2, for_i64_u32_avx2,
-    for_i64_u64_avx2, i64_stats_delta_avx2, max32_avx2, prefix32_avx2, prefix64_avx2,
-    sub_base_u32_avx2,
+    alp_f8_from_keys_avx2, alprd_decode_f8_avx2, bss_decode_f8_avx2, bss_encode_f8_avx2, delta_u32_avx2,
+    for_i64_sel_u64_avx2, for_i64_u8_avx2, for_i64_u16_avx2, for_i64_u32_avx2, for_i64_u64_avx2, i64_stats_delta_avx2,
+    max32_avx2, prefix32_avx2, prefix64_avx2, sub_base_u32_avx2,
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use avx2_filter::{
-    lut_u32_avx2, range_u8_avx2, range_u16_avx2, range_u32_avx2, range_u64_avx2, zone_notnull_avx2,
-    zone_range_avx2,
+    lut_u32_avx2, range_u8_avx2, range_u16_avx2, range_u32_avx2, range_u64_avx2, zone_notnull_avx2, zone_range_avx2,
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use avx512::{
-    alp_f8_from_keys_avx512, for_i64_u8_avx512, for_i64_u16_avx512, for_i64_u32_avx512,
-    for_i64_u64_avx512, max32_avx512, range_u8_avx512, range_u16_avx512, range_u32_avx512,
-    range_u64_avx512, zone_notnull_avx512, zone_range_avx512,
+    alp_f8_from_keys_avx512, for_i64_u8_avx512, for_i64_u16_avx512, for_i64_u32_avx512, for_i64_u64_avx512,
+    max32_avx512, range_u8_avx512, range_u16_avx512, range_u32_avx512, range_u64_avx512, zone_notnull_avx512,
+    zone_range_avx512,
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
-pub use neon::{
-    alp_f8_from_keys_neon, for_i64_u32_neon, for_i64_u64_neon, max32_neon, range_u8_neon,
-};
+pub use neon::{alp_f8_from_keys_neon, for_i64_u32_neon, for_i64_u64_neon, max32_neon, range_u8_neon};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use pack_x86::{pack32_avx2, pack32_avx512, unpack32_avx2, unpack32_avx512};
 
@@ -70,11 +63,7 @@ pub struct I64StatsDelta {
 /// Number of `u32` words occupied by `rows` vertical 32-lane rows at bit width `width`.
 #[inline]
 pub const fn pack_stride(rows: u32, width: u32) -> usize {
-    if rows == 32 {
-        (32 * width) as usize
-    } else {
-        (32 * (rows * width).div_ceil(32)) as usize
-    }
+    if rows == 32 { (32 * width) as usize } else { (32 * (rows * width).div_ceil(32)) as usize }
 }
 
 /// Total `u32` words needed to bit-pack `rows` vertical 32-lane rows at bit width `width`.
@@ -92,11 +81,7 @@ pub const fn packed_u32_len(rows: u32, width: u32) -> usize {
 /// Order-preserving `i64` key of an IEEE-754 `f64` (preserving `-0.0 < +0.0`, canonicalizing NaN).
 #[inline]
 pub fn f8_to_key(f: f64) -> i64 {
-    let b = if f.is_nan() {
-        0x7FF8_0000_0000_0000u64
-    } else {
-        f.to_bits()
-    };
+    let b = if f.is_nan() { 0x7FF8_0000_0000_0000u64 } else { f.to_bits() };
     (b ^ (((b as i64) >> 63) as u64 >> 1)) as i64
 }
 
@@ -132,11 +117,7 @@ fn alprd_bits_scalar(p: &[u8], at: u64, w: u8) -> u64 {
 
 #[inline(always)]
 const fn width_mask(width: u32) -> u32 {
-    if width >= 32 {
-        u32::MAX
-    } else {
-        (1u32 << width) - 1
-    }
+    if width >= 32 { u32::MAX } else { (1u32 << width) - 1 }
 }
 
 /// Visits every row of `rows` vertical 32-lane rows packed at `width` bits: the offset of its first packed group, the
@@ -151,12 +132,7 @@ fn for_packed_rows(width: u32, rows: u32, mut row: impl FnMut(usize, usize, u32,
         for r in 0..block {
             let bit = r * width;
             let shift = bit & 31;
-            row(
-                packed + ((bit >> 5) as usize) * 32,
-                unpacked + (r as usize) * 32,
-                shift,
-                shift + width > 32,
-            );
+            row(packed + ((bit >> 5) as usize) * 32, unpacked + (r as usize) * 32, shift, shift + width > 32);
         }
         packed += pack_stride(block, width);
         unpacked += (block as usize) * 32;
@@ -182,9 +158,7 @@ fn stats_from(s: &mut I64StatsDelta, v: &[i64], from: usize) {
 #[inline(always)]
 fn delta_pairs(dst: &mut [u32], cur: &[i64], prev: &[i64], dmin: i64) {
     for ((d, &cur), &prev) in dst.iter_mut().zip(cur).zip(prev) {
-        *d = (cur as u64)
-            .wrapping_sub(prev as u64)
-            .wrapping_sub(dmin as u64) as u32;
+        *d = (cur as u64).wrapping_sub(prev as u64).wrapping_sub(dmin as u64) as u32;
     }
 }
 
@@ -316,21 +290,9 @@ pub fn i64_stats_delta_scalar(v: &[i64]) -> I64StatsDelta {
     let n = v.len();
     if n <= 1 {
         let x = if n == 1 { v[0] } else { 0 };
-        return I64StatsDelta {
-            min: x,
-            max: x,
-            dmin: 0,
-            dmax: 0,
-            nruns: n as u32,
-        };
+        return I64StatsDelta { min: x, max: x, dmin: 0, dmax: 0, nruns: n as u32 };
     }
-    let mut s = I64StatsDelta {
-        min: v[0],
-        max: v[0],
-        dmin: i64::MAX,
-        dmax: i64::MIN,
-        nruns: 1,
-    };
+    let mut s = I64StatsDelta { min: v[0], max: v[0], dmin: i64::MAX, dmax: i64::MIN, nruns: 1 };
     stats_from(&mut s, v, 1);
     s
 }
@@ -418,22 +380,14 @@ pub fn lut_u32_scalar(a: &[u32], lutbits: &[u64], bits: &mut [u64]) {
 
 pub fn zone_range_scalar(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: &mut [u64]) {
     let n = mn.len().min(mx.len());
-    for ((slot, mn), mx) in keep
-        .iter_mut()
-        .zip(mn[..n].chunks(64))
-        .zip(mx[..n].chunks(64))
-    {
+    for ((slot, mn), mx) in keep.iter_mut().zip(mn[..n].chunks(64)).zip(mx[..n].chunks(64)) {
         *slot = pack_word(mn.iter().zip(mx).map(|(&mn, &mx)| !(mx < lo || mn > hi)));
     }
 }
 
 pub fn zone_notnull_scalar(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
     let n = nnull.len().min(nvals.len());
-    for (w, ((slot, nnull), nvals)) in keep
-        .iter_mut()
-        .zip(nnull[..n].chunks(64))
-        .zip(nvals[..n].chunks(64))
-        .enumerate()
+    for (w, ((slot, nnull), nvals)) in keep.iter_mut().zip(nnull[..n].chunks(64)).zip(nvals[..n].chunks(64)).enumerate()
     {
         *slot &= pack_word(nnull.iter().zip(nvals).map(|(a, b)| a != b)) | !bit_tail_mask(n, w);
     }

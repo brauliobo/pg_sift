@@ -1,13 +1,13 @@
 use super::host;
 use crate::SiftAnalyzerConfig;
 use crate::bm25::{
-    sift_agg_live_outer_paths, sift_agg_live_upper_paths, sift_agg_refuse_enter_level,
-    sift_agg_refuse_leave_level, sift_agg_upper_paths, sift_query_touches_sift,
+    sift_agg_live_outer_paths, sift_agg_live_upper_paths, sift_agg_refuse_enter_level, sift_agg_refuse_leave_level,
+    sift_agg_upper_paths, sift_query_touches_sift,
 };
 use crate::planner_maintenance::pg_syms::{
-    AbortCurrentTransaction, CopyErrorData, FlushErrorState, GetTransactionSnapshot,
-    PopActiveSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
-    makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
+    AbortCurrentTransaction, CopyErrorData, FlushErrorState, GetTransactionSnapshot, PopActiveSnapshot,
+    PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const, makeTargetEntry, makeVar, palloc, pg_try,
+    sift_agg_adaptive_branch, sift_agg_refuse,
 };
 use crate::planner_maintenance::plan::ast::{list_iter, list_len};
 use core::ffi::{c_char, c_int, c_void};
@@ -48,10 +48,7 @@ fn append_score_target_entries(
                 }
                 None => ptr::null_mut(),
             };
-            lappend(
-                tl,
-                makeTargetEntry(copyObjectImpl(e).cast(), tlen, ps, true).cast(),
-            )
+            lappend(tl, makeTargetEntry(copyObjectImpl(e).cast(), tlen, ps, true).cast())
         })?;
     }
     if added {
@@ -73,12 +70,7 @@ unsafe fn run_upper_arms_rs(
     unsafe {
         if touches {
             if st == group_agg {
-                let _ = super::plan::count_upper_paths(
-                    r.cast(),
-                    i64::from(st),
-                    in_rel.cast(),
-                    out_rel.cast(),
-                );
+                let _ = super::plan::count_upper_paths(r.cast(), i64::from(st), in_rel.cast(), out_rel.cast());
             }
             sift_agg_upper_paths(r.cast(), st as u32, in_rel.cast(), out_rel.cast(), ex);
             sift_agg_live_upper_paths(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
@@ -118,12 +110,7 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
             *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
             let mut cfg = SiftAnalyzerConfig::default();
             crate::entry::misc_api::sift_analyzer_config_from_index(idx, &mut cfg);
-            host::check_options(
-                idx,
-                snap.cast(),
-                crate::host::ffi_input(cfg.tsconfig.as_ptr()),
-                u64::from(cfg.hash),
-            );
+            host::check_options(idx, snap.cast(), crate::host::ffi_input(cfg.tsconfig.as_ptr()), u64::from(cfg.hash));
         })
     });
 }
@@ -145,22 +132,13 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
             let rowcx = *fields.add(1);
             let rs_ctx = *fields.add(2);
             crate::dispatch::pg_mcxt_reset(rowcx.cast());
-            let t = crate::index_access::doc::sift_bm25_keys_doc(
-                keys.cast(),
-                values.cast(),
-                isnull,
-                rowcx.cast(),
-            );
+            let t = crate::index_access::doc::sift_bm25_keys_doc(keys.cast(), values.cast(), isnull, rowcx.cast());
             if !t.is_null() {
                 let mut ptr = ptr::null();
                 let mut len: c_int = 0;
                 crate::dispatch::pos_text_slice(t, &mut ptr, &mut len);
-                let _ = crate::planner_maintenance::seg_verify::bm25_heap_check_doc_cb(
-                    rs_ctx.cast(),
-                    tid.cast(),
-                    ptr,
-                    len,
-                );
+                let _ =
+                    crate::planner_maintenance::seg_verify::bm25_heap_check_doc_cb(rs_ctx.cast(), tid.cast(), ptr, len);
             }
         })
     });
@@ -185,9 +163,7 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
         for te in list_iter(tlist) {
             let ti = host::node_info(te);
             if ti.junk && !ti.detail.is_null() {
-                let nm = core::ffi::CStr::from_ptr(ti.detail.cast())
-                    .to_str()
-                    .unwrap_or("");
+                let nm = core::ffi::CStr::from_ptr(ti.detail.cast()).to_str().unwrap_or("");
                 if nm == want {
                     return makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast();
                 }
@@ -250,8 +226,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         let add_ret = |qp: *mut c_void| -> Result<(), SiftError> {
             let qi = host::query_info(qp);
             if qi.returning.is_null()
-                || (qi.command != i64::from(pg_layout().cmd_update)
-                    && qi.command != i64::from(pg_layout().cmd_delete))
+                || (qi.command != i64::from(pg_layout().cmd_update) && qi.command != i64::from(pg_layout().cmd_delete))
             {
                 return Ok(());
             }
@@ -288,14 +263,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
         let ctx = unsafe { &*p.cast::<UpperCtx>() };
         unsafe {
             let touches = sift_query_touches_sift(ctx.r.cast());
-            run_upper_arms_rs(
-                ctx.r.cast(),
-                ctx.st,
-                ctx.in_rel.cast(),
-                ctx.out_rel.cast(),
-                ctx.ex,
-                touches,
-            )
+            run_upper_arms_rs(ctx.r.cast(), ctx.st, ctx.in_rel.cast(), ctx.out_rel.cast(), ctx.ex, touches)
         };
     }
     let group_agg = pg_layout().upperrel_group_agg;
@@ -312,13 +280,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                 return true;
             }
             if abranch == SIFT_ADAPTIVE_LARGE as u32 {
-                let mut ctx = UpperCtx {
-                    r: r.cast(),
-                    st,
-                    in_rel: in_rel.cast(),
-                    out_rel: out_rel.cast(),
-                    ex,
-                };
+                let mut ctx = UpperCtx { r: r.cast(), st, in_rel: in_rel.cast(), out_rel: out_rel.cast(), ex };
                 bm25_run_with_agg_force(arms_cb, (&raw mut ctx).cast());
                 sift_agg_refuse_leave_level(prev_level);
                 return true;

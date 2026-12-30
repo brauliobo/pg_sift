@@ -1,26 +1,25 @@
 use crate::abi::entry::{sift_agg_rows_finish, sift_agg_rows_new, sift_agg_rows_next};
 use crate::abi::par::{
-    PG_PARAM_EXTERN, PWT_TAG_CONST, PWT_TAG_NULLTEST, PWT_TAG_OPEXPR, PWT_TAG_PARAM,
-    PWT_TAG_RELABEL, PWT_TAG_SCALARARRAYOP, PWT_TAG_VAR, SIFT_TOURN_MAX_KEYS,
+    PG_PARAM_EXTERN, PWT_TAG_CONST, PWT_TAG_NULLTEST, PWT_TAG_OPEXPR, PWT_TAG_PARAM, PWT_TAG_RELABEL,
+    PWT_TAG_SCALARARRAYOP, PWT_TAG_VAR, SIFT_TOURN_MAX_KEYS,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl,
-    exprType, fast_estate, get_commutator, getBaseType, lappend, list_iter_ptr, list_len,
-    list_nth_ptr, mcxt_cur, node_fields, node_tag, palloc0, pwt_pg_entry, sift_plan_array,
-    sift_plan_nulltest, sift_plan_operator, table_open, u64_p,
+    ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl, exprType, fast_estate,
+    get_commutator, getBaseType, lappend, list_iter_ptr, list_len, list_nth_ptr, mcxt_cur, node_fields, node_tag,
+    palloc0, pwt_pg_entry, sift_plan_array, sift_plan_nulltest, sift_plan_operator, table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{
-    CSiftAggSkipStats, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftStoreOps, CSiftStoreSchema,
-    CSiftTopNWinRow, CSiftTournOps,
+    CSiftAggSkipStats, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftStoreOps, CSiftStoreSchema, CSiftTopNWinRow,
+    CSiftTournOps,
 };
 use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_TEXT;
 use crate::group::topk::CSiftAggTopKItem;
 use crate::host::{
-    sift_agg_bind_params, sift_agg_input_holds, sift_agg_pgexpr_exec, sift_agg_rel_open,
-    sift_agg_vec_type, sift_mem_allocset_create, sift_store_ops_for_oid,
+    sift_agg_bind_params, sift_agg_input_holds, sift_agg_pgexpr_exec, sift_agg_rel_open, sift_agg_vec_type,
+    sift_mem_allocset_create, sift_store_ops_for_oid,
 };
 use crate::pg::externs::{get_op_opfamily_strategy, pfree, table_close};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -119,8 +118,7 @@ unsafe fn clause_to_indexqual(
                 return Ok(ptr::null_mut());
             }
             let arg = strip_domain_relabel(u64_p(nf[1]))?;
-            if node_tag(arg.cast()) == PWT_TAG_VAR && index_var_ok(arg.cast(), rti, schema, false)?
-            {
+            if node_tag(arg.cast()) == PWT_TAG_VAR && index_var_ok(arg.cast(), rti, schema, false)? {
                 return Ok(c_try(|| sift_plan_nulltest(clause.cast(), arg.cast()))?.cast());
             }
             return Ok(ptr::null_mut());
@@ -153,9 +151,7 @@ unsafe fn clause_to_indexqual(
             if !(BT_LESS_STRAT..=BT_GREATER_STRAT).contains(&strat) {
                 return Ok(ptr::null_mut());
             }
-            return Ok(
-                c_try(|| sift_plan_operator(clause.cast(), l.cast(), opno, r.cast()))?.cast(),
-            );
+            return Ok(c_try(|| sift_plan_operator(clause.cast(), l.cast(), opno, r.cast()))?.cast());
         }
         if tag == PWT_TAG_SCALARARRAYOP {
             let sf = node_fields(6, clause.cast())?;
@@ -247,9 +243,7 @@ unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 } else {
                     let q = c_try(|| copyObjectImpl(clause.cast()))?;
                     let rti = spec.rti as i32;
-                    c_try(|| {
-                        ChangeVarNodes(q.cast(), rti, crate::abi::par::SIFT_AGG_BQ_RELID as i32, 0)
-                    })?;
+                    c_try(|| ChangeVarNodes(q.cast(), rti, crate::abi::par::SIFT_AGG_BQ_RELID as i32, 0))?;
                     vqual = c_try(|| lappend(vqual.cast(), q.cast()))?.cast();
                 }
             }
@@ -313,10 +307,7 @@ unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), 
             })?;
             let (mut source, mut tid) = (0u32, 0u64);
             while c_try(|| sift_agg_rows_next(rows, &raw mut source, &raw mut tid))? {
-                let mut row = CSiftTopNWinRow {
-                    tid,
-                    ..Default::default()
-                };
+                let mut row = CSiftTopNWinRow { tid, ..Default::default() };
                 for k in 0..(spec.nkeys as usize) {
                     let mut isnull = false;
                     let d = sift_agg_rows_key(rows, k as i32, &raw mut isnull);
@@ -329,8 +320,7 @@ unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 let _ = c_try(|| sift_tourn_offer(t.cast(), (&raw const row).cast()))?;
             }
             sift_agg_rows_end(rows);
-            s.skips.granules =
-                stats.grans_pruned_zone + stats.grans_pruned_skip + stats.grans_pruned_dict;
+            s.skips.granules = stats.grans_pruned_zone + stats.grans_pruned_skip + stats.grans_pruned_dict;
             Ok(())
         })();
         drop(_old_mcxt);
@@ -385,13 +375,10 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
     unsafe {
         pwt_pg_entry(|| {
             let sp = &*spec;
-            let ops = sift_store_ops_for_oid(sp.indexoid, true)
-                .cast::<crate::abi::win_topn::CSiftStoreOps>();
+            let ops = sift_store_ops_for_oid(sp.indexoid, true).cast::<crate::abi::win_topn::CSiftStoreOps>();
             let mut use_pruned = ops.as_ref().is_some_and(|o| {
                 o.schema.is_some()
-                    && o.zone
-                        .as_ref()
-                        .is_some_and(|z| z.compile_quals.is_some() && z.bind_quals.is_some())
+                    && o.zone.as_ref().is_some_and(|z| z.compile_quals.is_some() && z.bind_quals.is_some())
                     && o.order.as_ref().is_some_and(|ord| ord.scan_rows.is_some())
             });
             if use_pruned {
@@ -410,10 +397,8 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
                     return Ok(false);
                 }
                 col.attno = sp.key[k].attno as i16;
-                let mut found = kin.col[..kin.ncols as usize]
-                    .iter()
-                    .position(|c| c.attno == col.attno)
-                    .map_or(-1i32, |c| c as i32);
+                let mut found =
+                    kin.col[..kin.ncols as usize].iter().position(|c| c.attno == col.attno).map_or(-1i32, |c| c as i32);
                 if found < 0 {
                     if (kin.ncols as usize) >= SIFT_AGG_MAX_COLS
                         || !c_try(|| {
@@ -440,34 +425,19 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
             s.key_slot[..sp.nkeys as usize].copy_from_slice(&slots[..sp.nkeys as usize]);
             if use_pruned {
                 s.ops = ops;
-                s.rel = c_try(|| {
-                    table_open(
-                        sp.indexoid,
-                        sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
-                    )
-                })?;
+                s.rel = c_try(|| table_open(sp.indexoid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
             }
             let qptr = if use_pruned { ptr::null() } else { quals };
-            s.src =
-                c_try(|| sift_agg_rel_open(estate, (&raw const kin).cast(), qptr.cast(), false))?
-                    .cast();
+            s.src = c_try(|| sift_agg_rel_open(estate, (&raw const kin).cast(), qptr.cast(), false))?.cast();
             *dst = CSiftAggTopNSource {
-                ops: CSiftTournOps {
-                    expand: Some(tbl_expand_cb),
-                    frontier_next: None,
-                    scan: Some(tbl_scan_cb),
-                },
+                ops: CSiftTournOps { expand: Some(tbl_expand_cb), frontier_next: None, scan: Some(tbl_scan_cb) },
                 src: ptr::from_mut(s).cast(),
                 device: None,
                 seed: Some(tbl_seed_cb),
                 fetch: Some(tbl_fetch_cb),
                 close: Some(tbl_close_cb),
                 fetches: Some(tbl_fetches_cb),
-                skips: if use_pruned {
-                    &raw const s.skips
-                } else {
-                    ptr::null()
-                },
+                skips: if use_pruned { &raw const s.skips } else { ptr::null() },
                 skipped: 0,
                 unsorted_f2: false,
                 global_order: false,

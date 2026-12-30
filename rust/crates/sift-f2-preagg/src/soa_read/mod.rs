@@ -41,9 +41,8 @@ use crate::soa::pack::str_meas;
 use crate::soa::prune::PreaggReadSpec;
 use crate::soa::prune::SoaDecodeStats;
 use crate::wire::{
-    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggMeasure, SIFT_PAG_NBINS,
-    SIFT_PCUBE_PER_FACT, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_MEAS, Span, corrupt,
+    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggMeasure, SIFT_PAG_NBINS, SIFT_PCUBE_PER_FACT,
+    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, Span, corrupt,
 };
 
 /// Columnar decoded granule projection (`SiftPreaggSoaGran`).
@@ -63,13 +62,7 @@ pub struct PreaggSoaGran {
 impl PreaggSoaGran {
     /// Resets and resizes only active projected columns, preserving existing
     /// `Vec` heap capacities across granules without re-zeroing all 48 `Vec`s.
-    pub(crate) fn prepare_for(
-        &mut self,
-        cd: &PreaggCubeDesc,
-        dim_mask: u16,
-        meas_mask: u16,
-        kept_cells: usize,
-    ) {
+    pub(crate) fn prepare_for(&mut self, cd: &PreaggCubeDesc, dim_mask: u16, meas_mask: u16, kept_cells: usize) {
         self.ncells = kept_cells;
         self.dim_mask = dim_mask;
         self.meas_mask = meas_mask;
@@ -121,14 +114,7 @@ pub struct SoaUnpackResult {
 
 impl SoaUnpackResult {
     fn empty(pruned_all: bool, budget_exceeded: bool, stats: SoaDecodeStats) -> Self {
-        Self {
-            cells: Vec::new(),
-            soa: None,
-            ncells: 0,
-            pruned_all,
-            budget_exceeded,
-            stats,
-        }
+        Self { cells: Vec::new(), soa: None, ncells: 0, pruned_all, budget_exceeded, stats }
     }
 }
 
@@ -158,22 +144,14 @@ pub(crate) fn parse_block_entries<'a>(
     for (idx, slot) in entries.iter_mut().enumerate().take(nent) {
         let id = sp.read_u8().ok_or_else(|| corrupt("soa stream id"))?;
         let codec = sp.read_u8().ok_or_else(|| corrupt("soa stream codec"))?;
-        let mut e = DecodedStreamEntry {
-            id,
-            codec,
-            ..DecodedStreamEntry::default()
-        };
+        let mut e = DecodedStreamEntry { id, codec, ..DecodedStreamEntry::default() };
         if codec == SIFT_SOA_CODEC_ALIAS {
             e.ref_id = sp.read_u8().ok_or_else(|| corrupt("soa alias ref"))?;
         } else if codec != SIFT_SOA_CODEC_OMIT {
-            e.len = sp
-                .read_varint32()
-                .ok_or_else(|| corrupt("soa stream len"))? as usize;
+            e.len = sp.read_varint32().ok_or_else(|| corrupt("soa stream len"))? as usize;
             e.crc = sp.read_u32_le().ok_or_else(|| corrupt("soa stream crc"))?;
             e.off = cur_off;
-            cur_off = cur_off
-                .checked_add(e.len)
-                .ok_or_else(|| corrupt("soa stream offset overflow"))?;
+            cur_off = cur_off.checked_add(e.len).ok_or_else(|| corrupt("soa stream offset overflow"))?;
             if cur_off > blk.len() {
                 return Err(corrupt("soa stream past block end"));
             }
@@ -198,9 +176,7 @@ fn verify_stream<'a>(
     stats: &mut SoaDecodeStats,
 ) -> Result<&'a DecodedStreamEntry, SiftError> {
     if e.codec != SIFT_SOA_CODEC_OMIT && e.len > 0 && !verified[idx] {
-        let slice = payload
-            .get(e.off..e.off + e.len)
-            .ok_or_else(|| corrupt("soa stream out of bounds"))?;
+        let slice = payload.get(e.off..e.off + e.len).ok_or_else(|| corrupt("soa stream out of bounds"))?;
         if crc32c(slice) != e.crc {
             return Err(corrupt("soa stream CRC32C mismatch"));
         }
@@ -275,15 +251,11 @@ pub(crate) fn unpack_meas_stream_scratch(
     if v1.len() < n {
         v1.resize(n, 0);
     }
-    let Some(mflags) =
-        get_meas_head_scratch::<true>(&mut sp, n, Some(rows), dst, &mut v0[..n], &mut v1[..n])
-    else {
+    let Some(mflags) = get_meas_head_scratch::<true>(&mut sp, n, Some(rows), dst, &mut v0[..n], &mut v1[..n]) else {
         return false;
     };
     if (mflags & SIFT_SOA_MEAS_IS_FLOAT) == 0 {
-        let read_sub = |sp: &mut Span<'_>, signed: bool, buf: &mut [u64]| -> bool {
-            get_sub_vec(sp, n, signed, buf)
-        };
+        let read_sub = |sp: &mut Span<'_>, signed: bool, buf: &mut [u64]| -> bool { get_sub_vec(sp, n, signed, buf) };
         if (mflags & SIFT_SOA_MEAS_HAS_SCALE) != 0 {
             if !read_sub(&mut sp, false, &mut v0[..n]) {
                 return false;
@@ -390,18 +362,7 @@ fn unpack_meas_stream(
     let mut v1 = Vec::new();
     let mut present = Vec::new();
     let mut float_sc = FloatDecodeScratch::default();
-    unpack_meas_stream_scratch(
-        cd,
-        data,
-        n,
-        m,
-        rows,
-        dst,
-        &mut v0,
-        &mut v1,
-        &mut present,
-        &mut float_sc,
-    )
+    unpack_meas_stream_scratch(cd, data, n, m, rows, dst, &mut v0, &mut v1, &mut present, &mut float_sc)
 }
 
 fn unpack_bins_stream(data: &[u8], codec: u8, cells: &mut [PreaggCell]) -> bool {
@@ -630,23 +591,10 @@ fn decode_block(
             continue;
         }
         let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
-        match resolve_stream_fast(
-            entries,
-            &id_to_idx,
-            payload,
-            str_dim(d),
-            &mut verified,
-            stats,
-        )? {
+        match resolve_stream_fast(entries, &id_to_idx, payload, str_dim(d), &mut verified, stats)? {
             None => tmp_vec.fill(0),
             Some(se) => {
-                if !decode_u64(
-                    se.codec,
-                    &payload[se.off..se.off + se.len],
-                    n,
-                    !uns,
-                    &mut tmp_vec,
-                ) {
+                if !decode_u64(se.codec, &payload[se.off..se.off + se.len], n, !uns, &mut tmp_vec) {
                     return Err(corrupt("invalid soa dim stream"));
                 }
             }
@@ -677,24 +625,10 @@ fn decode_block(
         if spec.is_some_and(|s| (s.meas_mask & (1u16 << m)) == 0) {
             continue;
         }
-        let se = resolve_stream_fast(
-            entries,
-            &id_to_idx,
-            payload,
-            str_meas(m),
-            &mut verified,
-            stats,
-        )?;
+        let se = resolve_stream_fast(entries, &id_to_idx, payload, str_meas(m), &mut verified, stats)?;
         let data = se.map_or(&[][..], |e| &payload[e.off..e.off + e.len]);
         if let Some(soa) = soa_dst.as_deref_mut()
-            && !unpack_meas_stream(
-                cd,
-                data,
-                n,
-                m,
-                &rows,
-                &mut soa.meas[m][cell_base..cell_base + n],
-            )
+            && !unpack_meas_stream(cd, data, n, m, &rows, &mut soa.meas[m][cell_base..cell_base + n])
         {
             return Err(corrupt("invalid soa measure stream"));
         }
@@ -712,14 +646,7 @@ fn decode_block(
 
     if let Some(cells) = aos {
         if cd.bin_meas != 0 && spec.is_none_or(|s| s.need_bins) {
-            ensure_aos_bins(
-                entries,
-                payload,
-                &mut verified,
-                stats,
-                cells,
-                &mut decoded_bins,
-            )?;
+            ensure_aos_bins(entries, payload, &mut verified, stats, cells, &mut decoded_bins)?;
         }
         let mut present_bm = Vec::new();
         if (cd.flags & SIFT_PCUBE_PER_FACT) != 0
@@ -831,23 +758,12 @@ pub fn soa_gran_unpack_projected(
         stats.stream_bytes_decoded = sp.remaining() as u64;
         let cells = unpack_granule(cd, sp.rest())?;
         let ncells = cells.len();
-        return Ok(SoaUnpackResult {
-            cells,
-            soa: None,
-            ncells,
-            pruned_all: false,
-            budget_exceeded: false,
-            stats,
-        });
+        return Ok(SoaUnpackResult { cells, soa: None, ncells, pruned_all: false, budget_exceeded: false, stats });
     }
     let (metas, keep, payload, kept_cells, _max_blk_cells, budget_exceeded) =
         aos::compact_aos::block_slice_select(cd, slice_kind, &mut sp, spec, &mut stats)?;
     if budget_exceeded || kept_cells == 0 {
-        return Ok(SoaUnpackResult::empty(
-            !budget_exceeded,
-            budget_exceeded,
-            stats,
-        ));
+        return Ok(SoaUnpackResult::empty(!budget_exceeded, budget_exceeded, stats));
     }
 
     let want_soa = spec.is_some_and(|s| s.soa_only);
@@ -855,16 +771,7 @@ pub fn soa_gran_unpack_projected(
         let mut g = PreaggSoaGran::default();
         let (dm, mm) = spec.map_or((u16::MAX, u16::MAX), |s| (s.dim_mask, s.meas_mask));
         g.prepare_for(cd, dm, mm, kept_cells);
-        decode_selected_blocks(
-            cd,
-            &metas,
-            &keep,
-            payload,
-            spec,
-            None,
-            Some(&mut g),
-            &mut stats,
-        )?;
+        decode_selected_blocks(cd, &metas, &keep, payload, spec, None, Some(&mut g), &mut stats)?;
         return Ok(SoaUnpackResult {
             cells: Vec::new(),
             soa: Some(g),
@@ -875,24 +782,8 @@ pub fn soa_gran_unpack_projected(
         });
     }
     let mut cells = vec![PreaggCell::empty_for_cube(cd); kept_cells];
-    decode_selected_blocks(
-        cd,
-        &metas,
-        &keep,
-        payload,
-        spec,
-        Some(&mut cells),
-        None,
-        &mut stats,
-    )?;
-    Ok(SoaUnpackResult {
-        cells,
-        soa: None,
-        ncells: kept_cells,
-        pruned_all: false,
-        budget_exceeded: false,
-        stats,
-    })
+    decode_selected_blocks(cd, &metas, &keep, payload, spec, Some(&mut cells), None, &mut stats)?;
+    Ok(SoaUnpackResult { cells, soa: None, ncells: kept_cells, pruned_all: false, budget_exceeded: false, stats })
 }
 
 fn decode_selected_blocks(
@@ -945,31 +836,12 @@ pub fn soa_gran_unpack_projected_into_soa(
     let (metas, keep, payload, kept_cells, _max_blk_cells, budget_exceeded) =
         aos::compact_aos::block_slice_select(cd, slice_kind, &mut sp, spec, &mut stats)?;
     if budget_exceeded || kept_cells == 0 {
-        return Ok(SoaReuseResult {
-            ncells: 0,
-            pruned_all: !budget_exceeded,
-            budget_exceeded,
-            stats,
-        });
+        return Ok(SoaReuseResult { ncells: 0, pruned_all: !budget_exceeded, budget_exceeded, stats });
     }
     let (dm, mm) = spec.map_or((u16::MAX, u16::MAX), |s| (s.dim_mask, s.meas_mask));
     soa_dst.prepare_for(cd, dm, mm, kept_cells);
-    decode_selected_blocks(
-        cd,
-        &metas,
-        &keep,
-        payload,
-        spec,
-        None,
-        Some(soa_dst),
-        &mut stats,
-    )?;
-    Ok(SoaReuseResult {
-        ncells: kept_cells,
-        pruned_all: false,
-        budget_exceeded: false,
-        stats,
-    })
+    decode_selected_blocks(cd, &metas, &keep, payload, spec, None, Some(soa_dst), &mut stats)?;
+    Ok(SoaReuseResult { ncells: kept_cells, pruned_all: false, budget_exceeded: false, stats })
 }
 
 pub use aos::compact_aos::soa_gran_lead_keys;

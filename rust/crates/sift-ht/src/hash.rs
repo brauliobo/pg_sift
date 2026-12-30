@@ -67,8 +67,7 @@ fn hash_core(w0: u64, rest: &[u8], total: u32) -> u64 {
         return h;
     }
     let [c0, c1, c2] = crc32c_key_lanes([HASH_S0, HASH_S1, HASH_S2], w0, rest);
-    let combined =
-        (((c1 as u64) << 32) | (c0 as u64)) ^ (c2 as u64).wrapping_mul(FIB64) ^ (total as u64);
+    let combined = (((c1 as u64) << 32) | (c0 as u64)) ^ (c2 as u64).wrapping_mul(FIB64) ^ (total as u64);
     hash1(combined)
 }
 

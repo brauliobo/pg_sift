@@ -87,10 +87,7 @@ pub fn build_scope_key(
     }: BuildScopeKeyArgs<'_>,
 ) -> (ScopeKey, u32) {
     h1 = fold64(h1, ((natts as u64) << 32) | u64::from(tdtypeid));
-    h2 = fold64(
-        h2,
-        (u64::from(tdtypmod as u32) << 32) | u64::from(num_defval),
-    );
+    h2 = fold64(h2, (u64::from(tdtypmod as u32) << 32) | u64::from(num_defval));
     for a in attrs {
         let w1 = (u64::from(a.atttypid) << 32) | u64::from(a.atttypmod as u32);
         let w2 = (u64::from(a.attcollation) << 16)
@@ -103,13 +100,7 @@ pub fn build_scope_key(
         h1 = fold64(h1, w1);
         h2 = fold64(h2, w2);
     }
-    let key = ScopeKey {
-        sig_h1: fmix64(h1),
-        sig_h2: fmix64(h2),
-        heap_loc,
-        btree_loc,
-        index_loc,
-    };
+    let key = ScopeKey { sig_h1: fmix64(h1), sig_h2: fmix64(h2), heap_loc, btree_loc, index_loc };
     let set_idx = scope_set_index(&key);
     (key, set_idx)
 }
@@ -118,14 +109,8 @@ pub fn build_scope_key(
 #[inline]
 pub(crate) const fn scope_set_index(k: &ScopeKey) -> u32 {
     let mut h = fold64(k.sig_h1, k.sig_h2);
-    h = fold64(
-        h,
-        ((k.btree_loc.db_oid as u64) << 32) | (k.btree_loc.rel_number as u64),
-    );
-    h = fold64(
-        h,
-        ((k.heap_loc.spc_oid as u64) << 32) | (k.heap_loc.rel_number as u64),
-    );
+    h = fold64(h, ((k.btree_loc.db_oid as u64) << 32) | (k.btree_loc.rel_number as u64));
+    h = fold64(h, ((k.heap_loc.spc_oid as u64) << 32) | (k.heap_loc.rel_number as u64));
     (fmix64(h) & ((KEYED_SCOPE_SETS - 1) as u64)) as u32
 }
 
@@ -158,10 +143,7 @@ pub fn find_scope(
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ScopeUpsertPlan {
     /// Another backend updated the same scope concurrently; check readability outside lock.
-    CheckRaced {
-        raced_gen: u64,
-        raced_stamp: ConnStamp,
-    },
+    CheckRaced { raced_gen: u64, raced_stamp: ConnStamp },
     /// Claim `way` with a fresh generation & tick.
     Install { way: usize, replace_key: bool },
 }
@@ -195,25 +177,13 @@ pub fn plan_scope_upsert(
 
     if let Some(m) = matched {
         let sc = &ways[m];
-        if sc.expr_epoch == cur_expr
-            && (!type_sensitive || sc.type_epoch == cur_type)
-            && sc.generation != stale_gen
-        {
-            return ScopeUpsertPlan::CheckRaced {
-                raced_gen: sc.generation,
-                raced_stamp: sc.stamp,
-            };
+        if sc.expr_epoch == cur_expr && (!type_sensitive || sc.type_epoch == cur_type) && sc.generation != stale_gen {
+            return ScopeUpsertPlan::CheckRaced { raced_gen: sc.generation, raced_stamp: sc.stamp };
         }
-        return ScopeUpsertPlan::Install {
-            way: m,
-            replace_key: false,
-        };
+        return ScopeUpsertPlan::Install { way: m, replace_key: false };
     }
 
-    ScopeUpsertPlan::Install {
-        way: victim,
-        replace_key: true,
-    }
+    ScopeUpsertPlan::Install { way: victim, replace_key: true }
 }
 
 #[derive(Debug)]
@@ -230,16 +200,9 @@ pub struct ApplyScopeInstallArgs<'a0> {
 /// Applies an `Install` plan to `slot`.
 #[inline]
 pub fn apply_scope_install(
-    ApplyScopeInstallArgs {
-        slot,
-        skey,
-        replace_key,
-        new_gen,
-        cur_expr,
-        cur_type,
-        stamp,
-        tick,
-    }: ApplyScopeInstallArgs<'_>,
+    ApplyScopeInstallArgs { slot, skey, replace_key, new_gen, cur_expr, cur_type, stamp, tick }: ApplyScopeInstallArgs<
+        '_,
+    >,
 ) {
     if replace_key {
         slot.used = true;
@@ -277,20 +240,12 @@ pub fn unpack_shm_probe_val<'a>(
     if &data[..kl] != key {
         return None;
     }
-    if has_row != 0 && rl > 0 {
-        Some(Some(&data[kl..kl + rl]))
-    } else {
-        Some(None)
-    }
+    if has_row != 0 && rl > 0 { Some(Some(&data[kl..kl + rl])) } else { Some(None) }
 }
 
 /// Packs `(key, row)` into an inline SHM probe payload buffer.
 /// Returns `Some((key_len, row_len, has_row))` if it fits within `KEYED_INLINE_CAP`.
-pub fn pack_shm_probe_val(
-    key: &[u8],
-    row: Option<&[u8]>,
-    dst: &mut [u8; KEYED_INLINE_CAP],
-) -> Option<(u16, u16, u8)> {
+pub fn pack_shm_probe_val(key: &[u8], row: Option<&[u8]>, dst: &mut [u8; KEYED_INLINE_CAP]) -> Option<(u16, u16, u8)> {
     let klen = key.len();
     let rlen = row.map_or(0, <[u8]>::len);
     if klen + rlen > KEYED_INLINE_CAP {
@@ -456,8 +411,7 @@ impl KeyedLocalCache {
         let hash = sift_term_hash64(key);
         let (slot, existing) = self.find_slot(key, hash);
         if let Some(idx) = existing {
-            let prev_row =
-                usize::from(self.entries[idx].has_row) * (self.entries[idx].row_len as usize);
+            let prev_row = usize::from(self.entries[idx].has_row) * (self.entries[idx].row_len as usize);
             let row_off = self.arena.len() as u32;
             if let Some(r) = row {
                 self.arena.extend_from_slice(r);
@@ -466,10 +420,7 @@ impl KeyedLocalCache {
             e.row_off = row_off;
             e.row_len = row_len as u32;
             e.has_row = row.is_some();
-            self.used_bytes = self
-                .used_bytes
-                .saturating_sub(prev_row)
-                .saturating_add(row_len);
+            self.used_bytes = self.used_bytes.saturating_sub(prev_row).saturating_add(row_len);
             return true;
         }
         let key_off = self.arena.len() as u32;

@@ -1,11 +1,7 @@
-use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_zstd_compress,
-    sift_host_zstd_decompress,
-};
+use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_zstd_compress, sift_host_zstd_decompress};
 use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
 use crate::scope::store::{
-    CRelFileLocator, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, host_palloc,
-    host_pfree,
+    CRelFileLocator, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, host_palloc, host_pfree,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -13,8 +9,8 @@ use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
-use sift_host::SiftError;
 pub use sift_f2_scope_store::store_chunk_cow_wire_types::{CScopeCowDir, CScopeCowSpan};
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeHotSubKey {
@@ -26,13 +22,10 @@ pub struct CScopeHotSubKey {
 }
 pub(crate) use crate::scope::store::cow::rt::{
     sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_link_run,
-    sift_f2b_hook_cow_plan_read_packed, sift_f2b_hook_cow_repack_run,
-    sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
-    sift_f2b_hook_cow_same_payload,
+    sift_f2b_hook_cow_plan_read_packed, sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx,
+    sift_f2b_hook_cow_root_open_dir, sift_f2b_hook_cow_same_payload,
 };
-use crate::scope::store::cow::rt::{
-    sift_f2b_hook_cow_open_raw, sift_f2b_phase_visit_cow_span_index,
-};
+use crate::scope::store::cow::rt::{sift_f2b_hook_cow_open_raw, sift_f2b_phase_visit_cow_span_index};
 use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
 pub(crate) use crate::scope::store::pg_leaf::{
     sift_f2b_hook_ctree_cow_ptr, sift_f2b_hook_scope_write, sift_f2b_hook_write_meta,
@@ -83,11 +76,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
             let n = (*dir).n;
             let raw = (sift_scope_cow_size(n) as usize) - hdr;
             let bound = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, raw);
-            let cap = if bound <= MAX_ALLOC_SIZE - hdr {
-                bound
-            } else {
-                0
-            };
+            let cap = if bound <= MAX_ALLOC_SIZE - hdr { bound } else { 0 };
             let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
             sift_pg_base::guard::copy_opt(dir.cast::<u8>(), bytes, hdr);
             let mut clen = 0usize;
@@ -137,16 +126,9 @@ unsafe fn cow_open_raw(
     let (g, blk, dlen, slen, p) = {
         let mut __ho_val = (0u64, 0u32, 0u64, 0u64, ptr::null_mut());
         let (g, blk, dlen, slen, p) = &mut __ho_val;
-        (unsafe { sift_f2b_hook_cow_open_raw(rel, root, data_sec.cast(), g, blk, dlen, slen, p) })
-            .map(|()| __ho_val)
+        (unsafe { sift_f2b_hook_cow_open_raw(rel, root, data_sec.cast(), g, blk, dlen, slen, p) }).map(|()| __ho_val)
     }?;
-    Ok(CowOpenRaw {
-        root_gen: g,
-        root_blk: blk,
-        data_len: dlen,
-        sec_len: slen,
-        raw_ptr: p,
-    })
+    Ok(CowOpenRaw { root_gen: g, root_blk: blk, data_len: dlen, sec_len: slen, raw_ptr: p })
 }
 fn cow_corrupt(rel: *mut HostRel, root_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
     unsafe { sift_f2b_hook_cow_seg_corrupt(rel, root_gen, msg.as_ptr()) }
@@ -160,30 +142,21 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
     sift_pg_base::guard::call_host(|err| unsafe {
         let _f = || {
             *dir_out = ptr::null();
-            let CowOpenRaw {
-                root_gen,
-                root_blk,
-                data_len,
-                sec_len,
-                raw_ptr,
-            } = cow_open_raw(rel, root, data_sec)?;
+            let CowOpenRaw { root_gen, root_blk, data_len, sec_len, raw_ptr } = cow_open_raw(rel, root, data_sec)?;
             if raw_ptr.is_null() {
                 return Ok(());
             }
             let mut dir = raw_ptr.cast::<CScopeCowDir>();
             let (ver, n, total_len) = ((*dir).version, (*dir).n, (*dir).len);
             let full_sz = sift_scope_cow_size(n);
-            if ver != SIFT_SCOPE_COW_VERSION || sec_len > full_sz || full_sz > MAX_ALLOC_SIZE as u64
-            {
+            if ver != SIFT_SCOPE_COW_VERSION || sec_len > full_sz || full_sz > MAX_ALLOC_SIZE as u64 {
                 return cow_corrupt(rel, root_gen, c"Invalid scope chunk directory.");
             }
             if sec_len < full_sz {
                 if !sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
                     return Err(SiftError::unsupported(
-                        "sift index has a scope chunk directory compressed with Zstandard"
-                            .to_owned(),
-                        "Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD."
-                            .to_owned(),
+                        "sift index has a scope chunk directory compressed with Zstandard".to_owned(),
+                        "Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD.".to_owned(),
                     ));
                 }
                 let hdr_sz = size_of::<CScopeCowDir>();
@@ -200,11 +173,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
                     )
                 };
                 if dst_st != SiftStatus::Ok {
-                    return cow_corrupt(
-                        rel,
-                        root_gen,
-                        c"Invalid compressed scope chunk directory.",
-                    );
+                    return cow_corrupt(rel, root_gen, c"Invalid compressed scope chunk directory.");
                 }
                 host_pfree(raw_ptr);
                 dir = unpacked.cast::<CScopeCowDir>();
@@ -234,11 +203,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
                 nlocal -= s.len;
             }
             if nlocal != data_len {
-                return cow_corrupt(
-                    rel,
-                    root_gen,
-                    c"Scope chunk directory does not match the root stream.",
-                );
+                return cow_corrupt(rel, root_gen, c"Scope chunk directory does not match the root stream.");
             }
             *dir_out = dir;
             Ok(())
@@ -246,12 +211,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
         sift_pg_base::guard::run_ffi(err, _f)
     })
 }
-pub(crate) unsafe fn sift_scope_cow_has_range(
-    dir: *const CScopeCowDir,
-    off: u64,
-    len: u64,
-    tag: u16,
-) -> bool {
+pub(crate) unsafe fn sift_scope_cow_has_range(dir: *const CScopeCowDir, off: u64, len: u64, tag: u16) -> bool {
     if dir.is_null() || len == 0 {
         return false;
     }
@@ -271,12 +231,7 @@ pub(crate) unsafe fn sift_scope_cow_has_range(
     }
     pos == end
 }
-pub unsafe extern "C" fn sift_scope_cow_key(
-    dir: *const CScopeCowDir,
-    off: u64,
-    len: u64,
-    key: *mut CScopeHotSubKey,
-) {
+pub unsafe extern "C" fn sift_scope_cow_key(dir: *const CScopeCowDir, off: u64, len: u64, key: *mut CScopeHotSubKey) {
     unsafe {
         if dir.is_null() || key.is_null() {
             return;

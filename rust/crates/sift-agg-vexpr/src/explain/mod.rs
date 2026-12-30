@@ -14,46 +14,18 @@ pub const VET_NWHY: usize = 6;
 pub(crate) const AMEM_COUNT: usize = 6;
 pub(crate) const CACHE_CLS_COUNT: usize = 4;
 
-pub(crate) const VET_WHY_NAMES: [&str; VET_NWHY] = [
-    "",
-    "not_all_visible_vm",
-    "unsettled_inserts",
-    "vm_fence_failed",
-    "l0_slab",
-    "col_delta",
-];
+pub(crate) const VET_WHY_NAMES: [&str; VET_NWHY] =
+    ["", "not_all_visible_vm", "unsettled_inserts", "vm_fence_failed", "l0_slab", "col_delta"];
 
 /// One PostgreSQL `ExplainState` emission operation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExplainOp {
-    OpenGroup {
-        label: String,
-        labeled: bool,
-    },
-    CloseGroup {
-        label: String,
-        labeled: bool,
-    },
-    PropText {
-        prop: String,
-        val: String,
-    },
-    PropInt {
-        prop: String,
-        unit: Option<String>,
-        val: i64,
-    },
-    PropUInt {
-        prop: String,
-        unit: Option<String>,
-        val: u64,
-    },
-    PropFloat {
-        prop: String,
-        unit: Option<String>,
-        val: f64,
-        ndigits: i32,
-    },
+    OpenGroup { label: String, labeled: bool },
+    CloseGroup { label: String, labeled: bool },
+    PropText { prop: String, val: String },
+    PropInt { prop: String, unit: Option<String>, val: i64 },
+    PropUInt { prop: String, unit: Option<String>, val: u64 },
+    PropFloat { prop: String, unit: Option<String>, val: f64, ndigits: i32 },
 }
 
 /// Safe owned snapshot of `SiftAggExplainStats` plus resolved relation names.
@@ -220,11 +192,7 @@ pub fn format_size_text(bytes: i64) -> String {
 /// Computes percentage `100.0 * part / whole` (or `0.0` if `whole == 0`).
 #[inline]
 pub fn pct_of(part: u64, whole: u64) -> f64 {
-    if whole != 0 {
-        100.0 * (part as f64) / (whole as f64)
-    } else {
-        0.0
-    }
+    if whole != 0 { 100.0 * (part as f64) / (whole as f64) } else { 0.0 }
 }
 
 /// Formats `Grouping Sets` text string `(a, b), (a), ()`.
@@ -248,12 +216,7 @@ pub fn format_grouping_sets_text(keys: &[&str], set_masks: &[u32]) -> String {
 }
 
 /// Formats a Top-N sort key label with optional `COLLATE`, `DESC`, and `NULLS FIRST/LAST`.
-pub fn format_topn_key_label(
-    quoted_name: &str,
-    collation_name: Option<&str>,
-    desc: bool,
-    nulls_first: bool,
-) -> String {
+pub fn format_topn_key_label(quoted_name: &str, collation_name: Option<&str>, desc: bool, nulls_first: bool) -> String {
     let mut out = String::from(quoted_name);
     if let Some(coll) = collation_name {
         out.push_str(" COLLATE ");
@@ -263,11 +226,7 @@ pub fn format_topn_key_label(
         out.push_str(" DESC");
     }
     if desc != nulls_first {
-        out.push_str(if nulls_first {
-            " NULLS FIRST"
-        } else {
-            " NULLS LAST"
-        });
+        out.push_str(if nulls_first { " NULLS FIRST" } else { " NULLS LAST" });
     }
     out
 }
@@ -285,22 +244,9 @@ pub(crate) fn format_vet_text(blocks: u64, dead: u64, why: &[u64; VET_NWHY]) -> 
     out
 }
 
-pub(crate) fn emit_vet_structured(
-    ops: &mut Vec<ExplainOp>,
-    blocks: u64,
-    dead: u64,
-    why: &[u64; VET_NWHY],
-) {
-    ops.push(ExplainOp::PropUInt {
-        prop: "Heap Blocks Checked".to_owned(),
-        unit: None,
-        val: blocks,
-    });
-    ops.push(ExplainOp::PropUInt {
-        prop: "Heap Rows Dead".to_owned(),
-        unit: None,
-        val: dead,
-    });
+pub(crate) fn emit_vet_structured(ops: &mut Vec<ExplainOp>, blocks: u64, dead: u64, why: &[u64; VET_NWHY]) {
+    ops.push(ExplainOp::PropUInt { prop: "Heap Blocks Checked".to_owned(), unit: None, val: blocks });
+    ops.push(ExplainOp::PropUInt { prop: "Heap Rows Dead".to_owned(), unit: None, val: dead });
     for i in 1..VET_NWHY {
         ops.push(ExplainOp::PropUInt {
             prop: format!("Heap Rows Checked For {}", VET_WHY_NAMES[i]),
@@ -311,18 +257,10 @@ pub(crate) fn emit_vet_structured(
 }
 
 /// Emits heap-check EXPLAIN ops (`sift_agg_explain_heap_checks`).
-pub fn build_heap_checks_ops(
-    is_text: bool,
-    blocks: u64,
-    dead: u64,
-    why: &[u64; VET_NWHY],
-) -> Vec<ExplainOp> {
+pub fn build_heap_checks_ops(is_text: bool, blocks: u64, dead: u64, why: &[u64; VET_NWHY]) -> Vec<ExplainOp> {
     let mut ops = Vec::with_capacity(if is_text { 1 } else { 7 });
     if is_text {
-        ops.push(ExplainOp::PropText {
-            prop: "Heap Checks".to_owned(),
-            val: format_vet_text(blocks, dead, why),
-        });
+        ops.push(ExplainOp::PropText { prop: "Heap Checks".to_owned(), val: format_vet_text(blocks, dead, why) });
     } else {
         emit_vet_structured(&mut ops, blocks, dead, why);
     }
@@ -357,34 +295,10 @@ pub fn build_lookup_reads_ops(
     let items: [(&str, &str, i64, bool, bool); 6] = [
         ("Lookup Rows Read", "rows read", read, true, false),
         ("Lookup Rows Loaded", "rows loaded", loaded, true, false),
-        (
-            "Lookup Index Scans",
-            "index scans",
-            index_scans,
-            false,
-            true,
-        ),
-        (
-            "Lookup Rows Shared",
-            "rows shared",
-            rows_shared,
-            false,
-            true,
-        ),
-        (
-            "First Row Lookup Tables",
-            "first row tables",
-            first_rows,
-            false,
-            true,
-        ),
-        (
-            "Child Direct Probes",
-            "child direct probes",
-            probes,
-            false,
-            true,
-        ),
+        ("Lookup Index Scans", "index scans", index_scans, false, true),
+        ("Lookup Rows Shared", "rows shared", rows_shared, false, true),
+        ("First Row Lookup Tables", "first row tables", first_rows, false, true),
+        ("Child Direct Probes", "child direct probes", probes, false, true),
     ];
     if is_text {
         let mut buf = String::new();
@@ -397,19 +311,12 @@ pub fn build_lookup_reads_ops(
             }
         }
         if !buf.is_empty() {
-            ops.push(ExplainOp::PropText {
-                prop: "Lookup Work".to_owned(),
-                val: buf,
-            });
+            ops.push(ExplainOp::PropText { prop: "Lookup Work".to_owned(), val: buf });
         }
     } else {
         for &(prop, _, v, _, opt) in &items {
             if !opt || v != 0 {
-                ops.push(ExplainOp::PropInt {
-                    prop: prop.to_owned(),
-                    unit: None,
-                    val: v,
-                });
+                ops.push(ExplainOp::PropInt { prop: prop.to_owned(), unit: None, val: v });
             }
         }
     }
@@ -433,17 +340,11 @@ pub fn build_explain_ops(
     workers_planned: i32,
 ) -> Vec<ExplainOp> {
     let mut ops = Vec::with_capacity(48);
-    ops.push(ExplainOp::OpenGroup {
-        label: "Sift".to_owned(),
-        labeled: true,
-    });
+    ops.push(ExplainOp::OpenGroup { label: "Sift".to_owned(), labeled: true });
     sections::build_storage_and_coverage(&mut ops, flags, st);
     sections::build_granules_and_filters(&mut ops, flags, st);
     sections::build_work_and_exec(&mut ops, flags, st, simd, workers_launched, workers_planned);
     sections::build_io_mem_and_tail(&mut ops, flags, st);
-    ops.push(ExplainOp::CloseGroup {
-        label: "Sift".to_owned(),
-        labeled: true,
-    });
+    ops.push(ExplainOp::CloseGroup { label: "Sift".to_owned(), labeled: true });
     ops
 }

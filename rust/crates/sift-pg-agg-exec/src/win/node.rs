@@ -1,27 +1,24 @@
-use crate::abi::handles::{
-    CSiftWinCarry, sift_win_carry_free, sift_win_carry_open, sift_win_carry_take,
-};
+use crate::abi::handles::{CSiftWinCarry, sift_win_carry_free, sift_win_carry_open, sift_win_carry_take};
 use crate::abi::par::PWT_TAG_VAR;
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    ExplainPropertyBool, c_try, check_interrupts, equal, fast_clear, fast_flags, fast_scan,
-    fast_set_state, fast_state, fast_store, fast_tuple, invariant_check, list_iter_ptr, list_len,
-    list_nth_i32, list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields,
-    node_tag, palloc0, pwt_pg_entry, sift_agg_release_src_cx, sift_pwt_rescan,
-    sift_win_partsort_open, sift_work_budget, u64_p,
+    ExplainPropertyBool, c_try, check_interrupts, equal, fast_clear, fast_flags, fast_scan, fast_set_state, fast_state,
+    fast_store, fast_tuple, invariant_check, list_iter_ptr, list_len, list_nth_i32, list_nth_ptr, mcxt_alloc_aligned,
+    mcxt_create_small, mcxt_cur, node_fields, node_tag, palloc0, pwt_pg_entry, sift_agg_release_src_cx,
+    sift_pwt_rescan, sift_win_partsort_open, sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
 use crate::guard::run_ffi;
 use crate::host::sift_agg_input_bind;
 use crate::host::{
-    sift_agg_explain_count, sift_agg_explain_index, sift_agg_numeric_nan, sift_agg_rel_open,
-    sift_agg_source_close, sift_agg_source_enter, sift_agg_source_open, sift_agg_source_over_quals,
-    sift_agg_split_quals, sift_agg_split_quals_columns, sift_agg_window_datum,
-    sift_agg_window_open, sift_agg_window_step, sift_mem_allocset_create,
+    sift_agg_explain_count, sift_agg_explain_index, sift_agg_numeric_nan, sift_agg_rel_open, sift_agg_source_close,
+    sift_agg_source_enter, sift_agg_source_open, sift_agg_source_over_quals, sift_agg_split_quals,
+    sift_agg_split_quals_columns, sift_agg_window_datum, sift_agg_window_open, sift_agg_window_step,
+    sift_mem_allocset_create,
 };
 use crate::par::win_run::{
-    CSiftAggParWinRun, sift_agg_par_win_close, sift_agg_par_win_open, sift_agg_par_win_stats,
-    sift_agg_par_win_step, sift_agg_par_win_threads, sift_agg_par_win_wanted,
+    CSiftAggParWinRun, sift_agg_par_win_close, sift_agg_par_win_open, sift_agg_par_win_stats, sift_agg_par_win_step,
+    sift_agg_par_win_threads, sift_agg_par_win_wanted,
 };
 use crate::pg::externs::MemoryContextReset;
 use crate::shared::plan::expr_lower::CSiftAggInput;
@@ -33,8 +30,8 @@ use crate::win::plan_node::*;
 use crate::win::regroup_run::sift_win_regroup_over;
 use crate::win::stream_abi::{CSiftWinStats, CSiftWinVal};
 use crate::win::winx_glue::{
-    CSiftAggWinxRun, sift_agg_winx_close, sift_agg_winx_datum, sift_agg_winx_filters,
-    sift_agg_winx_open, sift_agg_winx_step,
+    CSiftAggWinxRun, sift_agg_winx_close, sift_agg_winx_datum, sift_agg_winx_filters, sift_agg_winx_open,
+    sift_agg_winx_step,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
@@ -68,12 +65,7 @@ struct WindowState {
     started: bool,
     done: bool,
 }
-fn window_put(
-    st: &mut WindowState,
-    tag: u64,
-    res: &[u64],
-    res_null: &[bool],
-) -> Result<(), SiftError> {
+fn window_put(st: &mut WindowState, tag: u64, res: &[u64], res_null: &[bool]) -> Result<(), SiftError> {
     unsafe {
         let mut csf = [0u64; 9];
         fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
@@ -82,36 +74,17 @@ fn window_put(
         let have = if nattrs == 0 {
             true
         } else if !st.carry.is_null()
-            && c_try(|| {
-                sift_win_carry_take(
-                    st.carry,
-                    tag,
-                    st.fetched.as_mut_ptr(),
-                    st.fnull.as_mut_ptr(),
-                )
-            })?
+            && c_try(|| sift_win_carry_take(st.carry, tag, st.fetched.as_mut_ptr(), st.fnull.as_mut_ptr()))?
         {
             true
         } else {
             let fetch_fn = sift_pg_base::guard::require_cb((*st.src).fetch, "fetch")?;
             let src = st.src;
-            c_try(|| {
-                fetch_fn(
-                    src,
-                    tag,
-                    st.attnos.as_ptr(),
-                    nattrs,
-                    st.fetched.as_mut_ptr(),
-                    st.fnull.as_mut_ptr(),
-                )
-            })?
+            c_try(|| fetch_fn(src, tag, st.attnos.as_ptr(), nattrs, st.fetched.as_mut_ptr(), st.fnull.as_mut_ptr()))?
         };
         invariant_check(
             have,
-            &format!(
-                "a row of the window scan of relation {} has no columns to fetch",
-                (*st.spec).indexoid
-            ),
+            &format!("a row of the window scan of relation {} has no columns to fetch", (*st.spec).indexoid),
         )?;
         let mut tsf = [0u64; 4];
         fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
@@ -141,11 +114,7 @@ unsafe fn emit_res(
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let nf = (*st.spec).win.n_funcs as usize;
-        let (nulls_s, nans_s, vals_s) = (
-            opt_slice(nulls, nf),
-            opt_slice(nans, nf),
-            opt_slice(val, nf),
-        );
+        let (nulls_s, nans_s, vals_s) = (opt_slice(nulls, nf), opt_slice(nans, nf), opt_slice(val, nf));
         for f in 0..nf {
             st.res_null[f] = nulls_s[f];
             st.res[f] = if st.res_null[f] {
@@ -162,22 +131,9 @@ unsafe fn emit_res(
         window_put(st, tag, &res_copy, &null_copy)
     }
 }
-unsafe extern "C" fn window_emit_vals_cb(
-    arg: *mut c_void,
-    tag: u64,
-    val: *const CSiftWinVal,
-    nulls: *const bool,
-) {
+unsafe extern "C" fn window_emit_vals_cb(arg: *mut c_void, tag: u64, val: *const CSiftWinVal, nulls: *const bool) {
     unsafe {
-        pwt_pg_entry(|| {
-            emit_res(
-                &mut *arg.cast::<WindowState>(),
-                tag,
-                val,
-                nulls,
-                ptr::null(),
-            )
-        });
+        pwt_pg_entry(|| emit_res(&mut *arg.cast::<WindowState>(), tag, val, nulls, ptr::null()));
     }
 }
 unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
@@ -239,10 +195,7 @@ fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn window_start(
-    st_ptr: *mut WindowState,
-    estate: *mut sift_abi::PgExecutorState,
-) -> Result<(), SiftError> {
+unsafe fn window_start(st_ptr: *mut WindowState, estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
     unsafe {
         let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut quals: CSiftAggSplitQuals = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -299,13 +252,7 @@ unsafe fn window_start(
             })();
             drop(_old_mcxt);
             let compiled = comp?;
-            invariant_check(
-                compiled,
-                &format!(
-                    "the window scan of relation {} is not compiled",
-                    (*st.spec).indexoid
-                ),
-            )?;
+            invariant_check(compiled, &format!("the window scan of relation {} is not compiled", (*st.spec).indexoid))?;
             if (*st.spec).empty {
                 st.done = true;
                 return Ok(());
@@ -319,25 +266,13 @@ unsafe fn window_start(
                 c_try(|| sift_win_carry_open(cx, (&raw mut inp).cast(), av.cast(), na, bgt))?
             };
             let mut open_in = inp;
-            c_try(|| {
-                sift_agg_split_quals_columns((&raw mut open_in).cast(), (&raw const quals).cast())
-            })?;
+            c_try(|| sift_agg_split_quals_columns((&raw mut open_in).cast(), (&raw const quals).cast()))?;
             let sorted = !(*st.spec).partsort || (!(*st.spec).regroup && (*st.spec).win.n_part > 0);
-            let qm = if quals.has_machine {
-                quals.machine.as_ptr().cast::<c_void>()
-            } else {
-                ptr::null()
-            };
-            let raw_src =
-                c_try(|| sift_agg_rel_open(estate, (&raw const open_in).cast(), qm.cast(), sorted))?;
+            let qm = if quals.has_machine { quals.machine.as_ptr().cast::<c_void>() } else { ptr::null() };
+            let raw_src = c_try(|| sift_agg_rel_open(estate, (&raw const open_in).cast(), qm.cast(), sorted))?;
             let cx = st.cx;
             st.src = c_try(|| {
-                sift_agg_source_over_quals(
-                    cx.cast(),
-                    raw_src,
-                    (&raw const open_in).cast(),
-                    (&raw const quals).cast(),
-                )
+                sift_agg_source_over_quals(cx.cast(), raw_src, (&raw const open_in).cast(), (&raw const quals).cast())
             })?
             .cast();
             if (*st.spec).regroup {
@@ -350,15 +285,7 @@ unsafe fn window_start(
         if sift_agg_par_win_wanted((*st_ptr).spec, &raw const inp) {
             let (src, sp, ca) = ((*st_ptr).src, (*st_ptr).spec, (*st_ptr).carry);
             (*st_ptr).parallel = c_try(|| {
-                sift_agg_par_win_open(
-                    cx,
-                    sp,
-                    &raw const inp,
-                    src,
-                    ca.cast(),
-                    window_emit_vals_cb,
-                    st_ptr.cast(),
-                )
+                sift_agg_par_win_open(cx, sp, &raw const inp, src, ca.cast(), window_emit_vals_cb, st_ptr.cast())
             })?;
             return Ok(());
         }
@@ -373,16 +300,7 @@ unsafe fn window_start(
             let (wx, pslot) = ((*(*st_ptr).spec).winx, (*(*st_ptr).spec).part_slot);
             let (oslot, filt) = ((*(*st_ptr).spec).ord_slot, (*st_ptr).filters);
             (*st_ptr).winx = c_try(|| {
-                sift_agg_winx_open(
-                    cx,
-                    wx,
-                    pslot,
-                    oslot,
-                    src,
-                    filt.cast_const().cast(),
-                    winx_emit_cb,
-                    st_ptr.cast(),
-                )
+                sift_agg_winx_open(cx, wx, pslot, oslot, src, filt.cast_const().cast(), winx_emit_cb, st_ptr.cast())
             })?;
         } else {
             let (sp, ca) = ((*st_ptr).spec, (*st_ptr).carry);
@@ -415,11 +333,8 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
             let qcx: *mut HostMemCtx = u64_p(csf[5]);
             let tlist = list_nth_ptr(priv_, 1);
             let funcs = list_nth_ptr(priv_, PRIV_FUNCS);
-            let quals = if list_len(priv_) > WIN_PRIV_QUALS {
-                list_nth_ptr(priv_, WIN_PRIV_QUALS)
-            } else {
-                ptr::null_mut()
-            };
+            let quals =
+                if list_len(priv_) > WIN_PRIV_QUALS { list_nth_ptr(priv_, WIN_PRIV_QUALS) } else { ptr::null_mut() };
             let spec = mcxt_alloc_aligned(
                 mcxt_cur(),
                 size_of::<CSiftAggWindowSpec>(),
@@ -511,19 +426,12 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
                 c_try(|| sift_agg_window_step(run.cast()))?
             };
             (*st).done = !more;
-            *slot_out = if (*st).done {
-                ptr::null_mut()
-            } else {
-                slot.cast()
-            };
+            *slot_out = if (*st).done { ptr::null_mut() } else { slot.cast() };
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_win_end(
-    node: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_pwt_win_end(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let p: *mut WindowState = u64_p(fast_state(opaque(node)));
@@ -538,10 +446,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_end(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_win_rescan(
-    node: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_pwt_win_rescan(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let st = &mut *u64_p::<WindowState>(fast_state(opaque(node)));
@@ -577,33 +482,19 @@ pub unsafe extern "C" fn sift_rs_pwt_win_explain(
                 c_try(|| {
                     sift_agg_explain_count(es, c"Input Rows".as_ptr(), s.rows_in as i64);
                     sift_agg_explain_count(es, c"Output Rows".as_ptr(), s.rows_out as i64);
-                    sift_agg_explain_count(
-                        es,
-                        c"Window Partitions Skipped".as_ptr(),
-                        s.skips as i64,
-                    );
+                    sift_agg_explain_count(es, c"Window Partitions Skipped".as_ptr(), s.skips as i64);
                 })?;
                 if !st.parallel.is_null() {
                     let th = sift_agg_par_win_threads(&*st.parallel);
-                    c_try(|| {
-                        sift_agg_explain_count(es, c"Execution Threads".as_ptr(), i64::from(th))
-                    })?;
+                    c_try(|| sift_agg_explain_count(es, c"Execution Threads".as_ptr(), i64::from(th)))?;
                 }
                 if (*st.spec).regroup && !(*st.spec).partsort {
                     c_try(|| ExplainPropertyBool(c"Window Regroup Spilled".as_ptr(), true, es))?;
                 }
                 if (flags & 1) != 0 && (s.dict_hits > 0 || s.dict_entries > 0) {
                     c_try(|| {
-                        sift_agg_explain_count(
-                            es,
-                            c"Window Dict Hits".as_ptr(),
-                            s.dict_hits as i64,
-                        );
-                        sift_agg_explain_count(
-                            es,
-                            c"Window Dict Entries".as_ptr(),
-                            s.dict_entries as i64,
-                        );
+                        sift_agg_explain_count(es, c"Window Dict Hits".as_ptr(), s.dict_hits as i64);
+                        sift_agg_explain_count(es, c"Window Dict Entries".as_ptr(), s.dict_entries as i64);
                     })?;
                 }
             }

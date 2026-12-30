@@ -1,15 +1,11 @@
 use sift_f1_store::dml_scan_reader_abi_types::{CSiftTblScanSeg, CSiftWbufSpan};
 use sift_table_f1::read_plan::{
-    WideDict, analyze_plan, analyze_thin_mask, exact_share, find_exception, offmask_count,
-    offmask_subtract, wbuf_has, wbuf_window,
+    WideDict, analyze_plan, analyze_thin_mask, exact_share, find_exception, offmask_count, offmask_subtract, wbuf_has,
+    wbuf_window,
 };
 
 fn seg(vbase: u64, vcap: u16) -> CSiftTblScanSeg {
-    CSiftTblScanSeg {
-        vbase,
-        vcap,
-        ..Default::default()
-    }
+    CSiftTblScanSeg { vbase, vcap, ..Default::default() }
 }
 
 #[test]
@@ -39,21 +35,10 @@ fn subtracting_deleted_rows_counts_the_rest() {
 
 #[test]
 fn exceptions_end_at_a_truncated_image() {
-    let image = |attno: u16, bytes: &[u8]| {
-        [
-            &attno.to_ne_bytes()[..],
-            &(bytes.len() as u32).to_ne_bytes()[..],
-            bytes,
-        ]
-        .concat()
-    };
+    let image =
+        |attno: u16, bytes: &[u8]| [&attno.to_ne_bytes()[..], &(bytes.len() as u32).to_ne_bytes()[..], bytes].concat();
     let row = [image(2, b"ab"), image(5, b""), image(9, b"xyz")].concat();
-    for (attno, found) in [
-        (2, Some(&b"ab"[..])),
-        (5, Some(&b""[..])),
-        (9, Some(&b"xyz"[..])),
-        (3, None),
-    ] {
+    for (attno, found) in [(2, Some(&b"ab"[..])), (5, Some(&b""[..])), (9, Some(&b"xyz"[..])), (3, None)] {
         assert_eq!(find_exception(&row, attno), found, "attno {attno}");
     }
     for end in [0, 5, 7, row.len() - 1] {
@@ -63,25 +48,10 @@ fn exceptions_end_at_a_truncated_image() {
 
 #[test]
 fn windows_stop_at_write_buffers() {
-    let span = |vbase, count| CSiftWbufSpan {
-        vbase,
-        count,
-        _pad: 0,
-    };
+    let span = |vbase, count| CSiftWbufSpan { vbase, count, _pad: 0 };
     let spans = [span(0, 0), span(64, 40), span(320, 1)];
-    for (sb, end, has) in [
-        (0, 2, false),
-        (2, 3, true),
-        (3, 4, true),
-        (4, 10, false),
-        (10, 11, true),
-        (11, 50, false),
-    ] {
-        assert_eq!(
-            (wbuf_window(&spans, sb, 50, 32), wbuf_has(&spans, sb, 32)),
-            (end, has),
-            "sb {sb}"
-        );
+    for (sb, end, has) in [(0, 2, false), (2, 3, true), (3, 4, true), (4, 10, false), (10, 11, true), (11, 50, false)] {
+        assert_eq!((wbuf_window(&spans, sb, 50, 32), wbuf_has(&spans, sb, 32)), (end, has), "sb {sb}");
     }
     assert_eq!(exact_share([32, 33].into_iter(), 0.0, 10.0, 32), 0.7);
     assert_eq!(exact_share([320].into_iter(), 5.0, 5.0, 32), 0.0);
@@ -92,10 +62,7 @@ fn wide_dictionary_reuses_codes_and_stops_at_its_limit() {
     let mut dict = WideDict::new(24, 100);
     let codes = [&b"abc"[..], b"", b"abc", b"12345678"].map(|v| dict.intern(v, "c").unwrap());
     assert_eq!(codes, [0, 1, 0, 2]);
-    assert_eq!(
-        (dict.len(), dict.offsets(), dict.bytes().len()),
-        (3, &[0, 8, 16, 24][..], 24)
-    );
+    assert_eq!((dict.len(), dict.offsets(), dict.bytes().len()), (3, &[0, 8, 16, 24][..], 24));
     assert!(dict.intern(b"more", "c").is_err());
     assert_eq!(dict.intern(b"abc", "c").unwrap(), 0);
 }

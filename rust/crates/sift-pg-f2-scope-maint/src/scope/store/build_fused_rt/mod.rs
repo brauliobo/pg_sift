@@ -1,8 +1,7 @@
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_rt::{sift_f2s_decide, sift_f2s_spec_init, use_l1_meas_only};
 use super::fuse_refresh::{
-    sift_rs_f2b_fuse_flush_order, sift_rs_f2b_fuse_plan_dim_pack,
-    sift_rs_f2b_fuse_plan_header_layout,
+    sift_rs_f2b_fuse_flush_order, sift_rs_f2b_fuse_plan_dim_pack, sift_rs_f2b_fuse_plan_header_layout,
 };
 use super::ops_api::sift_f2s_mem_open;
 use super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share};
@@ -14,15 +13,12 @@ use crate::c::sift_host_free;
 use crate::f2::cube::abi::SiftScopePairMapC;
 use crate::f2::cube::pairmap::sift_spm_cluster_auto;
 use crate::scope::store::abi::{
-    CBuildSharedCodecs, CF2ScopeFuse, CF2sShapes, CFuseBuilder, CFuseHdr, CFuseScope,
-    CScopeBuildSpec, CScopeDimPlan, CScopeLeafShape, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L2_ONLY,
-    with_refreshes,
+    CBuildSharedCodecs, CF2ScopeFuse, CF2sShapes, CFuseBuilder, CFuseHdr, CFuseScope, CScopeBuildSpec, CScopeDimPlan,
+    CScopeLeafShape, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L2_ONLY, with_refreshes,
 };
 use crate::scope::store::cfg::api::{sift_f2s_cfg, sift_f2s_maps_from_p1};
 use crate::scope::store::cfg::maps::{sift_f2s_bind_maps, sift_f2s_nscopes, sift_f2s_supported};
-use crate::scope::store::cfg::structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, sift_pg_store_is_table,
-};
+use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, CScopeMapMeasures, sift_pg_store_is_table};
 use crate::scope::store::dims::p1::sift_f2s_dim_plan_pack;
 use crate::scope::store::dims::rt::sift_f2s_dims_seed;
 use crate::scope::store::lineage::api::{sift_f2s_dim_plan_unpack, sift_f2s_dims_from_p1};
@@ -77,11 +73,7 @@ pub(crate) unsafe fn dim_plan_bytes(plan: *const CScopeDimPlan) -> usize {
 }
 #[inline]
 pub(super) unsafe fn fuse_scope_ptr(h: *mut CFuseHdr, s: i32) -> *mut CFuseScope {
-    unsafe {
-        h.byte_add(size_of::<CFuseHdr>())
-            .cast::<CFuseScope>()
-            .add(s as usize)
-    }
+    unsafe { h.byte_add(size_of::<CFuseHdr>()).cast::<CFuseScope>().add(s as usize) }
 }
 #[inline]
 pub(super) unsafe fn fuse_lens(h: *const CFuseHdr) -> *mut u64 {
@@ -104,14 +96,8 @@ pub(super) unsafe extern "C" fn codec_shape(arg: *mut c_void, leaf: i32, sh: *mu
             let codecs = &*cs.codecs;
             let total = codecs.total_rows;
             let nn = (*codecs.non_null.add(leaf as usize)).min(total);
-            let rise =
-                u64::from((*cs.store).nkey > 0 && i32::from((*cs.store).key_cols[0]) == leaf);
-            *sh = CScopeLeafShape {
-                nrows: total,
-                nnull: total - nn,
-                nzones: 1,
-                nrise: rise,
-            };
+            let rise = u64::from((*cs.store).nkey > 0 && i32::from((*cs.store).key_cols[0]) == leaf);
+            *sh = CScopeLeafShape { nrows: total, nnull: total - nn, nzones: 1, nrise: rise };
         }
     })
 }
@@ -128,25 +114,14 @@ pub(super) unsafe fn prepare_scope(
     unsafe {
         sift_f2s_cfg(index, store.cast(), ord, core::ptr::from_mut(cfg).cast());
         cfg.nrings = i32::from(cfg.time_leaf >= 0);
-        if !sift_f2s_mem_open(
-            heap,
-            index,
-            store.cast(),
-            core::ptr::from_ref(cfg).cast(),
-            true,
-        )
-        .is_null()
-        {
+        if !sift_f2s_mem_open(heap, index, store.cast(), core::ptr::from_ref(cfg).cast(), true).is_null() {
             return false;
         }
         let mut new_gen = 0u64;
         {
             let km = sift_f2s_key_map(heap, index, cfg.spec.cast(), true);
-            *pm_out =
-                sift_f2s_build_pairs(heap, index, core::ptr::from_ref(cfg).cast(), snap, km).cast();
-            crate::pg_result(index, || {
-                sift_pg_w6b_manifest_new_gen(index, 1, &mut new_gen)
-            });
+            *pm_out = sift_f2s_build_pairs(heap, index, core::ptr::from_ref(cfg).cast(), snap, km).cast();
+            crate::pg_result(index, || sift_pg_w6b_manifest_new_gen(index, 1, &mut new_gen));
             sift_f2s_spec_init(index, store, cfg, snap, new_gen, spec);
         }
         spec.flags |= SIFT_SMETA_L2_ONLY;
@@ -178,16 +153,7 @@ unsafe fn fuse_begin_inner(
                 continue;
             }
             let mut cfg = CScopeCfgFull::default();
-            if prepare_scope(
-                heap,
-                index,
-                store.cast(),
-                s,
-                snap,
-                &mut cfg,
-                &mut specs[n],
-                &mut pms[n],
-            ) {
+            if prepare_scope(heap, index, store.cast(), s, snap, &mut cfg, &mut specs[n], &mut pms[n]) {
                 ords[n] = s;
                 n += 1;
             } else {
@@ -240,31 +206,23 @@ unsafe fn fuse_begin_inner(
             fs.spec = specs[i];
             fs.pairs_off = poffs[i];
             let pair_ref = sift_f2s_pair_share(pms[i], h.byte_add(poffs[i]).cast());
-            sift_pg_base::guard::copy_opt(
-                (&raw const pair_ref).cast::<u8>(),
-                fs.pairs.as_mut_ptr(),
-                80,
-            );
+            sift_pg_base::guard::copy_opt((&raw const pair_ref).cast::<u8>(), fs.pairs.as_mut_ptr(), 80);
             fs.spec.map_meas = ptr::null();
             fs.spec.list_meas = ptr::null();
             fs.spec.output = ptr::null_mut();
             fs.spec.scratch = ptr::null_mut();
         }
-        let owned =
-            crate::f2::scope::store::common::host_alloc_cur_a8(n * size_of::<*mut c_void>(), true)
-                .cast::<*mut SiftScopePairMapC>();
+        let owned = crate::f2::scope::store::common::host_alloc_cur_a8(n * size_of::<*mut c_void>(), true)
+            .cast::<*mut SiftScopePairMapC>();
         let owned_s = sift_pg_base::guard::opt_slice_mut(owned, n);
         for i in 0..n {
             owned_s[i] = pms[i];
         }
-        let local = crate::f2::scope::store::common::host_alloc_cur_a8(
-            n * max_p as usize * size_of::<*mut c_void>(),
-            true,
-        )
-        .cast::<*mut c_void>();
+        let local =
+            crate::f2::scope::store::common::host_alloc_cur_a8(n * max_p as usize * size_of::<*mut c_void>(), true)
+                .cast::<*mut c_void>();
         let fz =
-            crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
-                .cast::<CF2ScopeFuse>();
+            crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true).cast::<CF2ScopeFuse>();
         let fz_ref = &mut *fz;
         fz_ref.heap = heap;
         fz_ref.index = index;
@@ -303,11 +261,7 @@ pub(super) unsafe fn fuse_first_key_cb(
     unsafe {
         let pm = arg.cast::<SiftScopePairMapC>();
         let span = sift_spm_member_at(&*pm, i);
-        *ord_out = if span.first < span.end {
-            i64::from(sift_spm_ordinal_at(&*pm, span.first))
-        } else {
-            -1
-        };
+        *ord_out = if span.first < span.end { i64::from(sift_spm_ordinal_at(&*pm, span.first)) } else { -1 };
         SiftStatus::Ok
     }
 }
@@ -331,12 +285,7 @@ pub(super) unsafe fn decide_one(
         )) {
             return false;
         }
-        if !(sift_f2s_lists_from_p1(
-            store,
-            codecs as *const CBuildSharedCodecs,
-            &mut cfg,
-            &mut fs.lists,
-        )) {
+        if !(sift_f2s_lists_from_p1(store, codecs as *const CBuildSharedCodecs, &mut cfg, &mut fs.lists)) {
             return false;
         }
         fs.spec.shape.ndsets = cfg.shape.ndsets;
@@ -357,13 +306,7 @@ pub(super) unsafe fn decide_one(
                 &mut cl_flags,
             )
         });
-        fs.excl_leaf = i32::from(sift_f2s_decide(
-            shapes,
-            &mut cfg,
-            &*store,
-            cl_flags,
-            &mut fs.spec,
-        ));
+        fs.excl_leaf = i32::from(sift_f2s_decide(shapes, &mut cfg, &*store, cl_flags, &mut fs.spec));
         close_probe(&pm);
         if !(sift_f2s_dims_from_p1(
             store.cast(),
@@ -400,49 +343,26 @@ unsafe fn fuse_decide_inner(
         let (fz, codecs) = (&mut *fz_ptr, &*codecs_ptr);
         let mut store = ptr::null_mut();
         sift_pg_f2_store_open(fz.index, &mut store)?;
-        if codecs.non_null.is_null()
-            || codecs.scope_cols.is_null()
-            || codecs.ncols != (*store.cast::<CF2Store>()).ncols
+        if codecs.non_null.is_null() || codecs.scope_cols.is_null() || codecs.ncols != (*store.cast::<CF2Store>()).ncols
         {
             with_refreshes(|r| r.fused_declined += 1);
             return Ok(false);
         }
-        let mut cs = CodecShapes {
-            codecs: codecs_ptr,
-            store: store.cast(),
-        };
-        let shapes = CF2sShapes {
-            arg: (&raw mut cs).cast(),
-            direct: Some(codec_direct),
-            shape: Some(codec_shape),
-        };
-        let (dcx, old) = crate::f2::scope::store::common::mcxt_create_switch(
-            fz.index,
-            c"sift scope fused decide",
-            false,
-        );
+        let mut cs = CodecShapes { codecs: codecs_ptr, store: store.cast() };
+        let shapes = CF2sShapes { arg: (&raw mut cs).cast(), direct: Some(codec_direct), shape: Some(codec_shape) };
+        let (dcx, old) =
+            crate::f2::scope::store::common::mcxt_create_switch(fz.index, c"sift scope fused decide", false);
         let n0 = (*fz.h).nscopes.max(1) as usize;
         let mut plans: Vec<CScopeDimPlan> = vec![FromZeros::new_zeroed(); n0];
         let mut s = 0i32;
         while s < (*fz.h).nscopes {
             let fs = &mut *fuse_scope_ptr(fz.h, s);
-            if decide_one(
-                fz,
-                store.cast(),
-                &shapes,
-                codecs,
-                fs,
-                &mut plans[s as usize],
-            ) {
+            if decide_one(fz, store.cast(), &shapes, codecs, fs, &mut plans[s as usize]) {
                 s += 1;
             } else {
                 let rem = (*fz.h).nscopes - s - 1;
                 if rem > 0 {
-                    ptr::copy(
-                        fuse_scope_ptr(fz.h, s + 1),
-                        fuse_scope_ptr(fz.h, s),
-                        rem as usize,
-                    );
+                    ptr::copy(fuse_scope_ptr(fz.h, s + 1), fuse_scope_ptr(fz.h, s), rem as usize);
                 }
                 (*fz.h).nscopes -= 1;
                 with_refreshes(|r| r.fused_declined += 1);
@@ -457,11 +377,7 @@ unsafe fn fuse_decide_inner(
             let mut total = fz.size;
             for i in 0..n as usize {
                 ndicts[i] = plans[i].ndict;
-                pbytes[i] = if plans[i].ndict > 0 {
-                    dim_plan_bytes(&plans[i])
-                } else {
-                    0
-                };
+                pbytes[i] = if plans[i].ndict > 0 { dim_plan_bytes(&plans[i]) } else { 0 };
             }
             if !sift_rs_f2b_fuse_plan_dim_pack(
                 fz.size,
@@ -571,8 +487,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
     fs: *mut FileSet,
     who: i32,
 ) -> *mut CF2ScopeFuse {
-    let fz = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
-        .cast::<CF2ScopeFuse>();
+    let fz = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true).cast::<CF2ScopeFuse>();
     let mut snap = ptr::null_mut();
     unsafe {
         crate::pg_result(index, || {
@@ -620,20 +535,9 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
     unsafe {
         let (nscopes, budget) = ((*fz.h).nscopes, (*fz.h).mem_budget);
         pg_rs_call(fz.index, |eb| {
-            sift_pg_mcxt_create(
-                fz.cx.cast(),
-                c"sift scope fused builders".as_ptr(),
-                false,
-                &mut fz.bcx,
-                eb,
-            )
+            sift_pg_mcxt_create(fz.cx.cast(), c"sift scope fused builders".as_ptr(), false, &mut fz.bcx, eb)
         });
-        sift_pg_w6b_mem_init_sub(
-            &mut fz.mem,
-            c"scope_inline".as_ptr(),
-            fz.bcx,
-            budget * nscopes as u64,
-        );
+        sift_pg_w6b_mem_init_sub(&mut fz.mem, c"scope_inline".as_ptr(), fz.bcx, budget * nscopes as u64);
         let old = sift_pg_base::pg::PgMcxtGuard::switch(fz.bcx);
         let bytes = (size_of::<CFuseBuilder>() + size_of::<i32>()) * nscopes.max(1) as usize;
         fz.wb = crate::f2::scope::store::common::host_alloc_cur_a8(bytes, true).cast();
@@ -663,8 +567,7 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
             spec.partial = true;
             spec.multi_part_ids = (*fz.h).nranges > 1;
             spec.mem_budget = budget;
-            spec.pool_limit =
-                sift_scope_inline_pool_cap(sift_pg_w6b_mem_pool_cap(budget, 8) as u64);
+            spec.pool_limit = sift_scope_inline_pool_cap(sift_pg_w6b_mem_pool_cap(budget, 8) as u64);
             spec.no_opt_streams = true;
             spec.envelope = (&raw mut fz.mem).cast();
             wb.b = sift_scope_build_begin(&spec, &mut wb.pm).cast();

@@ -6,9 +6,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
-use sift_f2_compact::skip_splice::{
-    GenericDraftPartIn, LineageSrcInput, capture_generic_draft_parts,
-};
+use sift_f2_compact::skip_splice::{GenericDraftPartIn, LineageSrcInput, capture_generic_draft_parts};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLineageSrcIn {
@@ -61,8 +59,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
             ndead: d.ndead,
             dv_gen: d.dv_gen,
             ngranules: d.ngranules,
-            dv_settled: d.dv_blk != u32::MAX
-                && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0,
+            dv_settled: d.dv_blk != u32::MAX && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0,
             key_lo: d.key_lo,
         };
         let no = nold.max(0) as usize;
@@ -71,10 +68,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
             let d = &*inputs.add(i * stride).cast::<SiftPartDesc>();
             ins.push(to_in(d));
         }
-        let outs_in: Vec<GenericDraftPartIn> = opt_slice(outputs, nnew.max(0) as usize)
-            .iter()
-            .map(to_in)
-            .collect();
+        let outs_in: Vec<GenericDraftPartIn> = opt_slice(outputs, nnew.max(0) as usize).iter().map(to_in).collect();
         let res = capture_generic_draft_parts(
             &ins,
             &outs_in,
@@ -108,8 +102,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
         let runs_pg = if res.runs.is_empty() {
             ptr::null_mut()
         } else {
-            let r = pg_alloc_cur(res.runs.len() * size_of::<CSiftTransformRun>(), false)?
-                .cast::<CSiftTransformRun>();
+            let r = pg_alloc_cur(res.runs.len() * size_of::<CSiftTransformRun>(), false)?.cast::<CSiftTransformRun>();
             for (i, run) in res.runs.iter().enumerate() {
                 r.add(i).write(to_xrun_c(*run));
             }

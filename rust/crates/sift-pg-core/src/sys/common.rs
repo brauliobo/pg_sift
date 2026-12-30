@@ -8,9 +8,7 @@ pub use sift_abi::pg::BLCKSZ;
 #[cfg(feature = "host-pg")]
 pub use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_OID};
 #[cfg(feature = "host-pg")]
-use sift_abi::{
-    SIFT_RS_ERR_DETAIL_CAP, SIFT_RS_ERR_HINT_CAP, SIFT_RS_ERR_MSG_CAP, SiftErrBuf, SiftStatus,
-};
+use sift_abi::{SIFT_RS_ERR_DETAIL_CAP, SIFT_RS_ERR_HINT_CAP, SIFT_RS_ERR_MSG_CAP, SiftErrBuf, SiftStatus};
 #[repr(C, align(4096))]
 #[derive(Debug)]
 pub struct AlignedPage(pub [u8; BLCKSZ]);
@@ -153,7 +151,5 @@ pub unsafe fn cstr_or_empty<'a>(ptr: *const c_char) -> &'a str {
     if ptr.is_null() {
         return "";
     }
-    unsafe { core::ffi::CStr::from_ptr(ptr) }
-        .to_str()
-        .unwrap_or("")
+    unsafe { core::ffi::CStr::from_ptr(ptr) }.to_str().unwrap_or("")
 }

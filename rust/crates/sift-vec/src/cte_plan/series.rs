@@ -2,9 +2,8 @@
 //! tracking for `src/agg/plan/cte_read_series.c`.
 
 use crate::cte_plan::{
-    QF_DISTINCT, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING,
-    QF_JT_QUALS, QF_LIMIT, QF_OFFSET, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS,
-    QF_TARGET_SRFS, QF_WINDOW,
+    QF_DISTINCT, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING, QF_JT_QUALS, QF_LIMIT,
+    QF_OFFSET, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
 };
 
 /// Evaluates `generate_series` for `int4`/`int8` with overflow-safe wrapping math.
@@ -23,22 +22,14 @@ pub fn eval_series_int(start: i64, stop: i64, step: i64) -> (bool, bool, bool, i
     } else {
         (start as u64).wrapping_sub(stop as u64) >= (step as u64).wrapping_neg()
     };
-    let second = if multi {
-        (start as u64).wrapping_add(step as u64) as i64
-    } else {
-        0
-    };
+    let second = if multi { (start as u64).wrapping_add(step as u64) as i64 } else { 0 };
     (true, true, multi, second)
 }
 
 /// Phase-1 evaluation for `generate_series(numeric, numeric[, numeric])`.
 ///
 /// Returns `(ok, nonempty)`.
-pub fn eval_series_numeric_p1(
-    any_nan_or_inf: bool,
-    step_cmp: i32,
-    start_stop_cmp: i32,
-) -> (bool, bool) {
+pub fn eval_series_numeric_p1(any_nan_or_inf: bool, step_cmp: i32, start_stop_cmp: i32) -> (bool, bool) {
     if any_nan_or_inf || step_cmp == 0 {
         return (false, false);
     }
@@ -49,11 +40,7 @@ pub fn eval_series_numeric_p1(
 /// Phase-2 evaluation for `generate_series` (numeric or timestamp): returns `multi`.
 #[inline]
 pub fn eval_series_cmp_multi(step_cmp: i32, nxt_stop_cmp: i32) -> bool {
-    if step_cmp > 0 {
-        nxt_stop_cmp <= 0
-    } else {
-        nxt_stop_cmp >= 0
-    }
+    if step_cmp > 0 { nxt_stop_cmp <= 0 } else { nxt_stop_cmp >= 0 }
 }
 
 /// Phase-1 evaluation for `generate_series(timestamp[tz], timestamp[tz], interval)`.
@@ -151,8 +138,7 @@ pub fn values_inspect_finish(
 ) -> (bool, bool, bool) {
     let nonempty = if has_series { any_nonempty } else { true };
     let is_single_srf = allow_series && is_srf.len() == 1 && is_srf[0] != 0;
-    let final_multi = nonempty
-        && (is_single_srf
-            || (multi_ok && total_emitted >= 2 && series_distinct_vals_ok(counts, is_srf, &[])));
+    let final_multi =
+        nonempty && (is_single_srf || (multi_ok && total_emitted >= 2 && series_distinct_vals_ok(counts, is_srf, &[])));
     (nonempty, all_quiet, final_multi)
 }

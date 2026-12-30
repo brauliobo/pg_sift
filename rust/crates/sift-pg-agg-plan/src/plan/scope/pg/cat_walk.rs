@@ -22,23 +22,14 @@ pub(super) fn reads_rel(n: *mut sift_abi::PgNode, c: &mut ReadsRelCtx) -> Result
     let tag = node_tags(n, false).1;
 
     if tag == 1 {
-        return Ok(pg::walk_query(
-            n,
-            (reads_rel_cb as *mut u8).cast(),
-            core::ptr::from_mut(c).cast(),
-            1 << 4,
-        )? != 0);
+        return Ok(pg::walk_query(n, (reads_rel_cb as *mut u8).cast(), core::ptr::from_mut(c).cast(), 1 << 4)? != 0);
     }
     if tag == 23 {
         let rk = fd_get(n, FD_RANGETBLENTRY_RTEKIND);
         let rid = fd_get(n, FD_RANGETBLENTRY_RELID);
         return Ok(rk == 0 && rid as u32 == c.rel);
     }
-    Ok(pg::walk_expr(
-        n,
-        (reads_rel_cb as *mut u8).cast(),
-        core::ptr::from_mut(c).cast(),
-    )? != 0)
+    Ok(pg::walk_expr(n, (reads_rel_cb as *mut u8).cast(), core::ptr::from_mut(c).cast())? != 0)
 }
 pub unsafe extern "C" fn reads_rel_cb(
     n: *mut c_void,
@@ -46,19 +37,14 @@ pub unsafe extern "C" fn reads_rel_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe {
-        crate::plan::unnest::host::cb_finish(reads_rel(n.cast(), &mut *ctx.cast()), true, st, err)
-    }
+    unsafe { crate::plan::unnest::host::cb_finish(reads_rel(n.cast(), &mut *ctx.cast()), true, st, err) }
 }
 #[derive(Debug)]
 pub struct SublinkIdCtx {
     pub target_id: i32,
     pub found_type: i32,
 }
-pub(super) fn sublink_id(
-    n: *mut sift_abi::PgNode,
-    c: &mut SublinkIdCtx,
-) -> Result<bool, SiftError> {
+pub(super) fn sublink_id(n: *mut sift_abi::PgNode, c: &mut SublinkIdCtx) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -71,11 +57,7 @@ pub(super) fn sublink_id(
             return Ok(true);
         }
     }
-    Ok(pg::walk_expr(
-        n,
-        (sublink_id_cb as *mut u8).cast(),
-        core::ptr::from_mut(c).cast(),
-    )? != 0)
+    Ok(pg::walk_expr(n, (sublink_id_cb as *mut u8).cast(), core::ptr::from_mut(c).cast())? != 0)
 }
 pub unsafe extern "C" fn sublink_id_cb(
     n: *mut c_void,
@@ -83,9 +65,7 @@ pub unsafe extern "C" fn sublink_id_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe {
-        crate::plan::unnest::host::cb_finish(sublink_id(n.cast(), &mut *ctx.cast()), true, st, err)
-    }
+    unsafe { crate::plan::unnest::host::cb_finish(sublink_id(n.cast(), &mut *ctx.cast()), true, st, err) }
 }
 #[derive(Debug)]
 pub struct VarMutCtx {
@@ -99,22 +79,14 @@ pub struct VarMutCtx {
     pub npairs: i32,
     pub ok: bool,
 }
-pub(super) fn var_mut(
-    n: *mut sift_abi::PgNode,
-    m: &mut VarMutCtx,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(super) fn var_mut(n: *mut sift_abi::PgNode, m: &mut VarMutCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() || !m.ok {
         return Ok(ptr::null_mut());
     }
 
     if m.mode == 4 {
         let len = m.npairs as usize;
-        let (origs, vals) = unsafe {
-            (
-                crate::guard::opt_slice(m.origs, len),
-                crate::guard::opt_slice(m.vals, len),
-            )
-        };
+        let (origs, vals) = unsafe { (crate::guard::opt_slice(m.origs, len), crate::guard::opt_slice(m.vals, len)) };
         for (&orig, &val) in origs.iter().zip(vals) {
             let (o, v) = (crate::pg::node_ptr(orig), crate::pg::node_ptr(val));
             if pg::ast_equal(n, o)? != 0 {
@@ -125,19 +97,11 @@ pub(super) fn var_mut(
     if let Some(var) = unsafe { sift_pg_base::pg::ast::var_info(n.cast()) } {
         if m.mode == 0 {
             let nv = pg::ast_copy(n)?;
-            fd_set_ptr(
-                nv,
-                FD_VAR_VARNULLINGRELS,
-                ptr::null_mut::<sift_abi::PgNode>(),
-            );
+            fd_set_ptr(nv, FD_VAR_VARNULLINGRELS, ptr::null_mut::<sift_abi::PgNode>());
             return Ok(nv);
         }
         let (vno, att, lvl) = (var.varno, var.varattno, var.varlevelsup);
-        let (ty, tm, co) = (
-            u64::from(var.vartype),
-            var.vartypmod,
-            u64::from(var.varcollid),
-        );
+        let (ty, tm, co) = (u64::from(var.vartype), var.vartypmod, u64::from(var.varcollid));
         if vno as u32 == m.varno && lvl == 0 {
             if m.mode == 1 {
                 return pg::null_const(ty, tm as i64, co);
@@ -166,11 +130,7 @@ pub(super) fn var_mut(
             }
         }
     }
-    pg::mutate_expr(
-        n,
-        (var_mut_cb as *mut u8).cast(),
-        core::ptr::from_mut(m).cast(),
-    )
+    pg::mutate_expr(n, (var_mut_cb as *mut u8).cast(), core::ptr::from_mut(m).cast())
 }
 pub unsafe extern "C" fn var_mut_cb(
     n: *mut c_void,
@@ -178,20 +138,9 @@ pub unsafe extern "C" fn var_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe {
-        crate::plan::unnest::host::cb_finish(
-            var_mut(n.cast(), &mut *ctx.cast()).map(|p| p.cast()),
-            n,
-            st,
-            err,
-        )
-    }
+    unsafe { crate::plan::unnest::host::cb_finish(var_mut(n.cast(), &mut *ctx.cast()).map(|p| p.cast()), n, st, err) }
 }
-pub fn match_lax_jsonpath_filter(
-    jp_datum: u64,
-    vars_node: u64,
-    out: &mut [u64; 4],
-) -> Result<u64, SiftError> {
+pub fn match_lax_jsonpath_filter(jp_datum: u64, vars_node: u64, out: &mut [u64; 4]) -> Result<u64, SiftError> {
     let mut vars = ptr::null_mut();
     if vars_node != 0 {
         let a = pg::path_vars(u2p(vars_node))?;
@@ -248,29 +197,17 @@ pub fn match_lax_jsonpath_filter(
     if a as i32 != agg::SCMP_EQ {
         return Ok(0);
     }
-    let _args = pg::path_args(
-        cmp.as_mut_ptr().cast(),
-        lhs.as_mut_ptr().cast(),
-        rhs.as_mut_ptr().cast(),
-    )?;
-    let mut lit = unnest::CLit {
-        kind: 0,
-        s: ptr::null(),
-        len: 0,
-        num: ptr::null_mut(),
-        b: false,
-    };
-    let try_side = |k_buf: &mut [u64],
-                    l_buf: &mut [u64],
-                    lit: &mut unnest::CLit|
-     -> Result<*mut sift_abi::PgNode, SiftError> {
-        let ka = pg::path_key(k_buf.as_mut_ptr().cast())?;
-        if ka.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let la = pg::path_literal(l_buf.as_mut_ptr().cast(), vars, ptr::from_mut(lit).cast())?;
-        Ok(if la != 0 { ka } else { ptr::null_mut() })
-    };
+    let _args = pg::path_args(cmp.as_mut_ptr().cast(), lhs.as_mut_ptr().cast(), rhs.as_mut_ptr().cast())?;
+    let mut lit = unnest::CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
+    let try_side =
+        |k_buf: &mut [u64], l_buf: &mut [u64], lit: &mut unnest::CLit| -> Result<*mut sift_abi::PgNode, SiftError> {
+            let ka = pg::path_key(k_buf.as_mut_ptr().cast())?;
+            if ka.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let la = pg::path_literal(l_buf.as_mut_ptr().cast(), vars, ptr::from_mut(lit).cast())?;
+            Ok(if la != 0 { ka } else { ptr::null_mut() })
+        };
     let mut fld = try_side(&mut lhs, &mut rhs, &mut lit)?;
     if fld.is_null() {
         fld = try_side(&mut rhs, &mut lhs, &mut lit)?;

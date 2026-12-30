@@ -1,10 +1,9 @@
 use super::CRelFileLocator;
 use super::hot_cache::{
-    CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSlabCacheKey, DvSlot, ExactSlot, HOT_SUB_SLOTS,
-    HotHead, LiveCubeSlot, SlabSlot, build_hot_vis, ensure_hot_registered, hot_claim_adopted,
-    hot_finish_commit, hot_hit, mvcc_matches, need_covers, settled_visible, sift_cache_adopt,
-    sift_cache_delete_context, sift_cache_room, sift_f2b_hook_dv_delta_copy_in,
-    sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in,
+    CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSlabCacheKey, DvSlot, ExactSlot, HOT_SUB_SLOTS, HotHead, LiveCubeSlot,
+    SlabSlot, build_hot_vis, ensure_hot_registered, hot_claim_adopted, hot_finish_commit, hot_hit, mvcc_matches,
+    need_covers, settled_visible, sift_cache_adopt, sift_cache_delete_context, sift_cache_room,
+    sift_f2b_hook_dv_delta_copy_in, sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in,
     sift_f2b_hook_slab_entry_copy_in, slot_live, sub_drop, with_hot,
 };
 use crate::host::sift_pin_cache_drop_if;
@@ -50,21 +49,14 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
             let mut pick: *mut DvSlot = ptr::null_mut();
             let mut prefix: *mut DvSlot = ptr::null_mut();
             for e in st.dv_slots.iter_mut() {
-                if !slot_live(&e.h.slot)
-                    || !dv_key_base_eq(&e.key, key)
-                    || !need_covers(&e.key.need, &key.need)
-                {
+                if !slot_live(&e.h.slot) || !dv_key_base_eq(&e.key, key) || !need_covers(&e.key.need, &key.need) {
                     continue;
                 }
                 if dv_stamp_eq(&e.key, key) && { mvcc_matches(&e.mv, snap, snap_xmin) } {
                     pick = e as *mut DvSlot;
                     break;
                 }
-                let nsel = if e.val.is_null() {
-                    0
-                } else {
-                    sift_f2b_hook_dv_entry_nselected(e.val.cast())
-                };
+                let nsel = if e.val.is_null() { 0 } else { sift_f2b_hook_dv_entry_nselected(e.val.cast()) };
                 if nsel > 0
                     && e.key.dv_pages < key.dv_pages
                     && settled_visible(&e.mv, snap_xmin)
@@ -75,16 +67,8 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
             }
             let chosen = if !pick.is_null() { pick } else { prefix };
             let pool = &raw mut *st.dv_cache;
-            let h = if chosen.is_null() {
-                ptr::null_mut()
-            } else {
-                &raw mut (*chosen).h
-            };
-            let v = if hot_hit(st, pool, h, pin) {
-                (*chosen).val
-            } else {
-                ptr::null()
-            };
+            let h = if chosen.is_null() { ptr::null_mut() } else { &raw mut (*chosen).h };
+            let v = if hot_hit(st, pool, h, pin) { (*chosen).val } else { ptr::null() };
             let is_exact = !v.is_null() && { dv_stamp_eq(&(*chosen).key, key) };
             *exact = is_exact;
             if xs_on() {
@@ -105,8 +89,7 @@ fn copy_in_with_vis<V>(
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
-) -> Result<Option<(*mut HostMemCtx, *mut c_void, super::hot_cache::HotVis)>, sift_host::SiftError>
-{
+) -> Result<Option<(*mut HostMemCtx, *mut c_void, super::hot_cache::HotVis)>, sift_host::SiftError> {
     unsafe {
         let (mut cx, mut copy, mut ok) = (ptr::null_mut(), ptr::null_mut(), false);
         copy_fn(val, &mut cx, &mut copy, &mut ok)?;
@@ -123,12 +106,8 @@ fn copy_in_with_vis<V>(
         Ok(Some((cx, copy, mv)))
     }
 }
-type CopyInFn<V> = unsafe fn(
-    *const V,
-    *mut *mut HostMemCtx,
-    *mut *mut c_void,
-    *mut bool,
-) -> Result<(), sift_host::SiftError>;
+type CopyInFn<V> =
+    unsafe fn(*const V, *mut *mut HostMemCtx, *mut *mut c_void, *mut bool) -> Result<(), sift_host::SiftError>;
 type SameFn = unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool;
 trait MvccPutSlot: Sized {
     type Key: Copy;
@@ -138,11 +117,7 @@ trait MvccPutSlot: Sized {
     fn key_meta(k: &Self::Key) -> (CRelFileLocator, u32, bool);
     fn head_ptr(p: *mut Self) -> *mut super::hot_cache::HotHead;
     fn fill(&mut self, key: Self::Key, mv: super::hot_cache::HotVis, val: *mut c_void);
-    fn with_probe<R>(
-        key: &Self::Key,
-        mv: super::hot_cache::HotVis,
-        f: impl FnOnce(*const c_void) -> R,
-    ) -> R {
+    fn with_probe<R>(key: &Self::Key, mv: super::hot_cache::HotVis, f: impl FnOnce(*const c_void) -> R) -> R {
         let _ = mv;
         f(core::ptr::from_ref(key).cast())
     }
@@ -167,11 +142,7 @@ impl MvccPutSlot for DvSlot {
         self.key = key;
         self.val = val;
     }
-    fn with_probe<R>(
-        key: &Self::Key,
-        mv: super::hot_cache::HotVis,
-        f: impl FnOnce(*const c_void) -> R,
-    ) -> R {
+    fn with_probe<R>(key: &Self::Key, mv: super::hot_cache::HotVis, f: impl FnOnce(*const c_void) -> R) -> R {
         let mut claim: DvSlot = FromZeros::new_zeroed();
         claim.key = *key;
         claim.mv = mv;
@@ -230,9 +201,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
     sift_pg_base::guard::call_host(|err| unsafe {
         let _f = || {
             let (copy_in, same) = T::callbacks();
-            let Some((cx, copy, mv)) =
-                copy_in_with_vis(copy_in, val, snap, settled, settled_after)?
-            else {
+            let Some((cx, copy, mv)) = copy_in_with_vis(copy_in, val, snap, settled, settled_after)? else {
                 return Ok(());
             };
             let (loc, rh, hrh) = T::key_meta(&key);
@@ -287,11 +256,7 @@ fn finish_mvcc_hit<T: MvccPutSlot>(
             }
         }
     }
-    let h = if hit.is_null() {
-        ptr::null_mut()
-    } else {
-        T::head_ptr(hit)
-    };
+    let h = if hit.is_null() { ptr::null_mut() } else { T::head_ptr(hit) };
     hot_hit(st, pool, h, pin)
 }
 pub(crate) unsafe fn sift_rs_f2b_dv_delta_put(
@@ -329,12 +294,7 @@ fn slab_key_eq(a: &CSiftSlabCacheKey, b: &CSiftSlabCacheKey) -> bool {
         && need_covers(&b.need, &a.need)
 }
 unsafe extern "C" fn slab_same(s: *const SiftCacheSlot, key: *const c_void) -> bool {
-    unsafe {
-        slab_key_eq(
-            &(*(s.cast::<SlabSlot>())).key,
-            &*(key.cast::<CSiftSlabCacheKey>()),
-        )
-    }
+    unsafe { slab_key_eq(&(*(s.cast::<SlabSlot>())).key, &*(key.cast::<CSiftSlabCacheKey>())) }
 }
 pub(crate) unsafe fn sift_scope_slab_cache_get(
     key: &CSiftSlabCacheKey,
@@ -346,9 +306,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_get(
         with_hot(|st| {
             let mut hit: *mut SlabSlot = ptr::null_mut();
             for e in st.slab_slots.iter_mut() {
-                if slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && {
-                    mvcc_matches(&e.mv, snap, snap_xmin)
-                } {
+                if slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && { mvcc_matches(&e.mv, snap, snap_xmin) } {
                     hit = e as *mut SlabSlot;
                     break;
                 }
@@ -356,11 +314,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_get(
             let pool = &raw mut *st.slab_cache;
             let xs = &mut *sift_scope_xs.as_ptr();
             let (sh, sm) = (&raw mut xs.slab.hit, &raw mut xs.slab.miss);
-            if finish_mvcc_hit(st, pool, hit, sh, sm, pin) {
-                (*hit).val
-            } else {
-                ptr::null()
-            }
+            if finish_mvcc_hit(st, pool, hit, sh, sm, pin) { (*hit).val } else { ptr::null() }
         })
     }
 }
@@ -386,12 +340,7 @@ fn live_key_base_eq(a: &CSiftLiveCubeKey, b: &CSiftLiveCubeKey) -> bool {
         && a.month_id == b.month_id
 }
 unsafe extern "C" fn live_same(s: *const SiftCacheSlot, key: *const c_void) -> bool {
-    unsafe {
-        live_key_base_eq(
-            &(*(s.cast::<LiveCubeSlot>())).key,
-            &*(key.cast::<CSiftLiveCubeKey>()),
-        )
-    }
+    unsafe { live_key_base_eq(&(*(s.cast::<LiveCubeSlot>())).key, &*(key.cast::<CSiftLiveCubeKey>())) }
 }
 pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     key_ptr: *const CSiftLiveCubeKey,
@@ -408,10 +357,9 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
                 .live_slots
                 .iter_mut()
                 .find(|e| {
-                    slot_live(&e.h.slot)
-                        && live_key_base_eq(&e.key, key)
-                        && need_covers(&e.key.need, &key.need)
-                        && { mvcc_matches(&e.mv, snap, snap_xmin) }
+                    slot_live(&e.h.slot) && live_key_base_eq(&e.key, key) && need_covers(&e.key.need, &key.need) && {
+                        mvcc_matches(&e.mv, snap, snap_xmin)
+                    }
                 })
                 .map_or(ptr::null_mut(), |e| e as *mut LiveCubeSlot);
             let pool = &raw mut *st.live_cache;
@@ -465,11 +413,7 @@ unsafe extern "C" fn exact_same(s: *const SiftCacheSlot, key: *const c_void) -> 
     let (e, k) = unsafe { (&*(s.cast::<ExactSlot>()), &*(key.cast::<ExactSlot>())) };
     e.h.locator == k.h.locator && e.part_gen == k.part_gen
 }
-pub(crate) fn sift_scope_exact_cache_get(
-    locator: &CRelFileLocator,
-    part_gen: u64,
-    mask: &mut u64,
-) -> bool {
+pub(crate) fn sift_scope_exact_cache_get(locator: &CRelFileLocator, part_gen: u64, mask: &mut u64) -> bool {
     unsafe {
         let loc = *locator;
         with_hot(|st| {
@@ -481,11 +425,7 @@ pub(crate) fn sift_scope_exact_cache_get(
                 }
             }
             let pool = &raw mut *st.exact_cache;
-            let h = if found.is_null() {
-                ptr::null_mut()
-            } else {
-                &raw mut (*found).h
-            };
+            let h = if found.is_null() { ptr::null_mut() } else { &raw mut (*found).h };
             if !hot_hit(st, pool, h, ptr::null_mut()) {
                 return false;
             }
@@ -506,8 +446,7 @@ pub(crate) fn sift_scope_exact_cache_put(locator: &CRelFileLocator, part_gen: u6
             k.h.locator = loc;
             k.part_gen = part_gen;
             let pool = &raw mut *st.exact_cache;
-            let e = hot_claim_adopted(pool, exact_same, (&raw const k).cast(), ptr::null_mut())
-                .cast::<ExactSlot>();
+            let e = hot_claim_adopted(pool, exact_same, (&raw const k).cast(), ptr::null_mut()).cast::<ExactSlot>();
             if e.is_null() {
                 return None;
             }

@@ -1,21 +1,18 @@
 use super::scan::derive_columns_impl;
 use super::{
-    CAggRaises, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_EL_FILTER_GATED_SKIPS,
-    SIFT_EL_REJECTED_GRANULES_SKIPPED, ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl,
-    fill_scan_tidvec, raise_at_impl, spec_fvec,
+    CAggRaises, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_EL_FILTER_GATED_SKIPS, SIFT_EL_REJECTED_GRANULES_SKIPPED,
+    ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl, fill_scan_tidvec, raise_at_impl, spec_fvec,
 };
 use crate::common::{call_eb, result_to_status};
-use crate::scan::fill::pg_scan::{
-    sift_host_pg_mcxt_reset, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
-};
+use crate::scan::fill::pg_scan::{sift_host_pg_mcxt_reset, sift_pg_sf_quals_read, sift_pg_sf_stat_op};
 use crate::scan::fill::scan::filter::{cut_equi_filter_impl, pipe_raise_row_impl};
 use crate::source::pred::CColView;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_f2_agg::scan::fill_engine::{
-    SAGG_STAGE_ARG, SAGG_STAGE_GROUP_FILTER, SAGG_STAGE_JOIN, SAGG_STAGE_UNCAST_WHERE,
-    SAGG_STAGE_WHERE, aggregate_raise_masks, col_is_elided, col_only_gated, first_set_row,
+    SAGG_STAGE_ARG, SAGG_STAGE_GROUP_FILTER, SAGG_STAGE_JOIN, SAGG_STAGE_UNCAST_WHERE, SAGG_STAGE_WHERE,
+    aggregate_raise_masks, col_is_elided, col_only_gated, first_set_row,
 };
 use sift_f2_agg::scan::fill_vec::{mask_andnot_popcount, popcount_mask_rows};
 use sift_host::SiftError;
@@ -26,9 +23,7 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_WORDS;
 #[inline]
 unsafe fn bq_filter_batch(bq: *mut core::ffi::c_void, s: &mut CAggScan) -> Result<(), SiftError> {
-    sift_pg_base::pg::error::pg_try(|eb| unsafe {
-        leaf::preaggregate::agg_bq_filter(bq, (&raw mut s.bs).cast(), eb)
-    })
+    sift_pg_base::pg::error::pg_try(|eb| unsafe { leaf::preaggregate::agg_bq_filter(bq, (&raw mut s.bs).cast(), eb) })
 }
 unsafe fn fill_stage_cols(
     s: *mut CAggScan,
@@ -61,9 +56,7 @@ unsafe fn fill_stage_cols(
                 && c.stage == stage
                 && !col_is_elided(c.non_filter_use, c.fclause_reads, sr.batch_filter_all_true)
             {
-                fill_one_col_impl(
-                    s, i as i32, views, tid, score, part_gen, off, n, mask, active, raises,
-                )?;
+                fill_one_col_impl(s, i as i32, views, tid, score, part_gen, off, n, mask, active, raises)?;
             }
         }
         Ok(())
@@ -86,9 +79,7 @@ unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64) -> Result<
             let cols = opt_slice(sr.cols, sr.ncols.max(0) as usize);
             let clauses = opt_slice(sr.gate_clause, spec.nfilters.max(0) as usize);
             for (&rk, c) in opt_slice(raises, cols.len()).iter().zip(cols) {
-                if rk.is_null()
-                    || !col_only_gated(c.gates, c.fcol_used, c.ungated, c.jmember, c.json, c.jtype)
-                {
+                if rk.is_null() || !col_only_gated(c.gates, c.fcol_used, c.ungated, c.jmember, c.json, c.jtype) {
                     continue;
                 }
                 let mut keep = [0u64; VEC_WORDS];
@@ -108,10 +99,7 @@ unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64) -> Result<
                     for cl in clauses {
                         for p in 0..(cl.npred.max(0) as usize) {
                             let pv = cl.pred[p].vec;
-                            if pv < 0
-                                || fvecs.get(pv as usize).copied()
-                                    != Some(ptr::addr_of!(c.vec).cast_mut())
-                            {
+                            if pv < 0 || fvecs.get(pv as usize).copied() != Some(ptr::addr_of!(c.vec).cast_mut()) {
                                 continue;
                             }
                             sift_clause_pred_reach(
@@ -192,7 +180,19 @@ pub(crate) unsafe fn fold_prepare_impl(
     let nu = n as usize;
     unsafe {
         let mut raises: *mut *mut u64 = ptr::null_mut();
-        let (mut uncast_bs, mut join_filled, bq_uncast, bq, pipe, emit, rows, spec_ptr, gate_clause, has_gated_args, ncols) = {
+        let (
+            mut uncast_bs,
+            mut join_filled,
+            bq_uncast,
+            bq,
+            pipe,
+            emit,
+            rows,
+            spec_ptr,
+            gate_clause,
+            has_gated_args,
+            ncols,
+        ) = {
             let sr = &mut *s;
             if !sr.batch_cx.is_null() {
                 sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(sr.batch_cx, eb))?;
@@ -248,10 +248,7 @@ pub(crate) unsafe fn fold_prepare_impl(
         }
         let cut_equi = !bq.is_null()
             && !pipe.is_null()
-            && spec_ptr
-                .as_ref()
-                .and_then(|sp| sp.ext.as_ref())
-                .is_some_and(|ex| ex.cut_equi_only);
+            && spec_ptr.as_ref().and_then(|sp| sp.ext.as_ref()).is_some_and(|ex| ex.cut_equi_only);
         if cut_equi {
             if bq_uncast.is_null() {
                 run_stage(s, SAGG_STAGE_UNCAST_WHERE, &mut raises)?;
@@ -364,8 +361,17 @@ pub(crate) unsafe fn fold_prepare_impl(
                     }
                     ensure_col_leaves_impl(s, i as i32, gated.as_ptr(), true)?;
                     fill_one_col_impl(
-                        s, i as i32, views, tid, score, part_gen, off, n, gated.as_ptr(),
-                        gcnt as i32, &mut raises,
+                        s,
+                        i as i32,
+                        views,
+                        tid,
+                        score,
+                        part_gen,
+                        off,
+                        n,
+                        gated.as_ptr(),
+                        gcnt as i32,
+                        &mut raises,
                     )?;
                 } else {
                     let (bm, ba) = {
@@ -373,9 +379,7 @@ pub(crate) unsafe fn fold_prepare_impl(
                         (sr.bs.mask.as_ptr(), c_int::from(sr.bs.n_active))
                     };
                     ensure_col_leaves_impl(s, i as i32, bm, true)?;
-                    fill_one_col_impl(
-                        s, i as i32, views, tid, score, part_gen, off, n, bm, ba, &mut raises,
-                    )?;
+                    fill_one_col_impl(s, i as i32, views, tid, score, part_gen, off, n, bm, ba, &mut raises)?;
                 }
             }
         } else {
@@ -397,28 +401,17 @@ pub(crate) unsafe fn fold_prepare_impl(
             let (kept_mask, uncast_mask) = (rr.kept.mask, rr.uncast.mask);
             let raises_s = opt_slice(raises, ncols);
             let cols = opt_slice(sr.cols, ncols);
-            aggregate_raise_masks(
-                nu,
-                ncols,
-                false,
-                &mut rr.rows,
-                Some(&mut rr.r#where),
-                |k| {
-                    let rk = raises_s[k];
-                    if rk.is_null() {
-                        return None;
-                    }
-                    let is_w = !bq.is_null() && sift_pg_sf_quals_read(sr, &cols[k]);
-                    let mut rm = [0u64; VEC_WORDS];
-                    rm.copy_from_slice(opt_slice(rk, VEC_WORDS));
-                    let cm = if bq.is_null() || is_w {
-                        uncast_mask
-                    } else {
-                        kept_mask
-                    };
-                    Some((is_w, rm, cm))
-                },
-            );
+            aggregate_raise_masks(nu, ncols, false, &mut rr.rows, Some(&mut rr.r#where), |k| {
+                let rk = raises_s[k];
+                if rk.is_null() {
+                    return None;
+                }
+                let is_w = !bq.is_null() && sift_pg_sf_quals_read(sr, &cols[k]);
+                let mut rm = [0u64; VEC_WORDS];
+                rm.copy_from_slice(opt_slice(rk, VEC_WORDS));
+                let cm = if bq.is_null() || is_w { uncast_mask } else { kept_mask };
+                Some((is_w, rm, cm))
+            });
             if !pipe.is_null() && emit.is_none() {
                 if !rows.is_null() {
                     fill_scan_tidvec(s, tid, off as usize, nu);

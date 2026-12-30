@@ -11,11 +11,7 @@ pub unsafe fn sc_begin_try(
     let by_ord = (fl & (SO_TYPE_SEQSCAN | SO_TYPE_TIDRANGESCAN | SO_TYPE_ANALYZE)) != 0;
     let store = store_open_impl(rel)?;
     let cur = unsafe { crate::host::sift_r3_mcxt_current() };
-    let mut cx_io = CSiftF2PgIo {
-        p2: cur.cast(),
-        cp0: c"sift f2 scan".as_ptr().cast(),
-        ..Default::default()
-    };
+    let mut cx_io = CSiftF2PgIo { p2: cur.cast(), cp0: c"sift f2 scan".as_ptr().cast(), ..Default::default() };
     d_op(19, &mut cx_io)?;
     let cx = cx_io.p1;
     let rowcx = crate::leaf::alloc_mcxt(cx.cast(), c"sift f2 scan row")?;
@@ -30,11 +26,7 @@ pub unsafe fn sc_begin_try(
         slabs: ptr::null_mut(),
         work: CSiftScanWork::default(),
         parallel_read: false,
-        window: if by_ord || !pscan.is_null() {
-            Some(Box::new(FromZeros::new_zeroed()))
-        } else {
-            None
-        },
+        window: if by_ord || !pscan.is_null() { Some(Box::new(FromZeros::new_zeroed())) } else { None },
         cursor: None,
         root: CScanRoot::default(),
         view: ptr::null(),
@@ -103,11 +95,7 @@ pub unsafe fn sc_begin_try(
     }?;
     unsafe { crate::leaf::serializable_check(rel, rs.snap.cast(), 0, 2) }?;
     if (fl & SO_TYPE_ANALYZE) == 0 {
-        let mut fg = CSiftF2PgIo {
-            p1: ptr::from_mut(&mut rs.fg_t0).cast(),
-            a: 0,
-            ..Default::default()
-        };
+        let mut fg = CSiftF2PgIo { p1: ptr::from_mut(&mut rs.fg_t0).cast(), a: 0, ..Default::default() };
         d_op(21, &mut fg)?;
         rs.fg_sampled = fg.b0;
     }
@@ -120,14 +108,9 @@ pub unsafe fn sc_begin_try(
     Ok(sh_io.p1)
 }
 pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
-    let mut io = CSiftF2PgIo {
-        p1: sc.cast(),
-        a: 0,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p1: sc.cast(), a: 0, ..Default::default() };
     d_op(14, &mut io)?;
-    let Some(mut s) = (unsafe { sift_pg_base::guard::take_raw_box(io.p2.cast::<ScanStateRs>()) })
-    else {
+    let Some(mut s) = (unsafe { sift_pg_base::guard::take_raw_box(io.p2.cast::<ScanStateRs>()) }) else {
         return Ok(());
     };
     if s.window.is_some() {
@@ -136,24 +119,10 @@ pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::S
     if s.fg_sampled {
         let mut t = CSiftF2PgIo::default();
         let _ = d_op(17, &mut t);
-        let _ = d_op(
-            21,
-            &mut CSiftF2PgIo {
-                a: 1,
-                i0: t.i0 - s.fg_t0,
-                ..Default::default()
-            },
-        );
+        let _ = d_op(21, &mut CSiftF2PgIo { a: 1, i0: t.i0 - s.fg_t0, ..Default::default() });
     }
     sc_release(&mut s);
-    d_op(
-        14,
-        &mut CSiftF2PgIo {
-            p1: sc.cast(),
-            a: 2,
-            ..Default::default()
-        },
-    )?;
+    d_op(14, &mut CSiftF2PgIo { p1: sc.cast(), a: 2, ..Default::default() })?;
     unsafe { pg_mcxt_delete(s.cx) };
     Ok(())
 }
@@ -180,14 +149,7 @@ pub unsafe fn sc_rescan_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host
     if s.cursor.is_some() {
         sc_restart(s);
     }
-    d_op(
-        14,
-        &mut CSiftF2PgIo {
-            p1: sc.cast(),
-            a: 3,
-            ..Default::default()
-        },
-    )
+    d_op(14, &mut CSiftF2PgIo { p1: sc.cast(), a: 3, ..Default::default() })
 }
 pub unsafe fn sc_next_try(
     sc: *mut sift_abi::HostScan,
@@ -196,13 +158,7 @@ pub unsafe fn sc_next_try(
 ) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     let step = if dir < 0 { -1 } else { 1 };
-    c_op(
-        28,
-        &mut CSiftF2PgIo {
-            p1: sl.cast(),
-            ..Default::default()
-        },
-    )?;
+    c_op(28, &mut CSiftF2PgIo { p1: sl.cast(), ..Default::default() })?;
     unsafe { pg_mcxt_reset(s.rowcx) };
     if !s.started {
         s.started = true;
@@ -230,9 +186,7 @@ pub unsafe fn sc_next_try(
     };
     loop {
         while !s.loaded || {
-            s.r = unsafe {
-                sift_rs_f2_scan_next_sel(s.sel.as_ptr(), i32::from((*s.gb).nrows), s.r, step)
-            };
+            s.r = unsafe { sift_rs_f2_scan_next_sel(s.sel.as_ptr(), i32::from((*s.gb).nrows), s.r, step) };
             s.r < 0
         } {
             let mut got = false;
@@ -255,11 +209,7 @@ pub unsafe fn sc_next_try(
                     s.work.claims += 1;
                 }
                 if sc_load_g(s, s.g_cur)? {
-                    s.r = if step > 0 {
-                        -1
-                    } else {
-                        i32::from(unsafe { (*s.gb).nrows })
-                    };
+                    s.r = if step > 0 { -1 } else { i32::from(unsafe { (*s.gb).nrows }) };
                     got = true;
                     break;
                 }
@@ -271,10 +221,7 @@ pub unsafe fn sc_next_try(
         let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let mut reloc = false;
         if stype == SNAPSHOT_DIRTY {
-            let w = s
-                .window
-                .as_ref()
-                .ok_or_else(|| SiftError::invariant("scan window not initialized"))?;
+            let w = s.window.as_ref().ok_or_else(|| SiftError::invariant("scan window not initialized"))?;
             let ent = w.parts[w.units[s.unit].part_idx as usize].entry;
             let mut st_p: *mut c_void = s.store.cast();
             let (use_reloc, vis_ok) = unsafe {
@@ -293,11 +240,7 @@ pub unsafe fn sc_next_try(
                 continue;
             }
         }
-        let (gb, row) = if reloc {
-            (loc.gb.cast::<CSiftF2GranuleBuf>(), loc.row)
-        } else {
-            (s.gb, s.r as u16)
-        };
+        let (gb, row) = if reloc { (loc.gb.cast::<CSiftF2GranuleBuf>(), loc.row) } else { (s.gb, s.r as u16) };
         let mut gm = ptr::null();
         if reloc {
             // SAFETY: `gb` is a live relocated `CSiftF2GranuleBuf`.
@@ -313,34 +256,17 @@ pub unsafe fn sc_next_try(
                 )
             }?;
         }
-        let pm = if reloc {
-            unsafe { sift_col_delta_scan_part_map(s.delta.cast()) }
-        } else {
-            ptr::null_mut()
-        };
+        let pm = if reloc { unsafe { sift_col_delta_scan_part_map(s.delta.cast()) } } else { ptr::null_mut() };
         unsafe {
             sift_rs_f2_slot_store(
-                SlotStoreTarget {
-                    slot: sl,
-                    rel: s.rel,
-                    store: s.store,
-                    rowcx: s.rowcx,
-                },
-                SlotDeltaCtx {
-                    gb: gb.cast(),
-                    map: pm,
-                    gm,
-                },
+                SlotStoreTarget { slot: sl, rel: s.rel, store: s.store, rowcx: s.rowcx },
+                SlotDeltaCtx { gb: gb.cast(), map: pm, gm },
                 row,
                 ptr::null_mut(),
             )
         }?;
         let g_ref = unsafe { &*gb };
-        let map = if g_ref.pin.is_null() {
-            ptr::null()
-        } else {
-            unsafe { (*g_ref.pin).col_map }
-        };
+        let map = if g_ref.pin.is_null() { ptr::null() } else { unsafe { (*g_ref.pin).col_map } };
         let gm_eff = if !gm.is_null() { gm } else { g_ref.patch_arg };
         d_op(
             18,
@@ -362,11 +288,7 @@ pub unsafe fn sc_next_try(
         return Ok(true);
     }
 }
-pub unsafe fn sc_set_tidrange_try(
-    sc: *mut sift_abi::HostScan,
-    mn: u64,
-    mx: u64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sc_set_tidrange_try(sc: *mut sift_abi::HostScan, mn: u64, mx: u64) -> Result<(), sift_host::SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     s.has_range = true;
     s.counted = false;
@@ -380,22 +302,13 @@ pub unsafe fn sc_set_tidrange_try(
     }
     Ok(())
 }
-pub unsafe fn sc_analyze_next_block_try(
-    sc: *mut sift_abi::HostScan,
-    rs: *mut c_void,
-) -> Result<bool, SiftError> {
+pub unsafe fn sc_analyze_next_block_try(sc: *mut sift_abi::HostScan, rs: *mut c_void) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
-    let mut nb_io = CSiftF2PgIo {
-        p0: s.rel.cast(),
-        ..Default::default()
-    };
+    let mut nb_io = CSiftF2PgIo { p0: s.rel.cast(), ..Default::default() };
     c_op(6, &mut nb_io)?;
     let nb = nb_io.a.max(1);
     loop {
-        let mut bio = CSiftF2PgIo {
-            p1: rs,
-            ..Default::default()
-        };
+        let mut bio = CSiftF2PgIo { p1: rs, ..Default::default() };
         d_op(16, &mut bio)?;
         if bio.a == INVALID_BLOCK_NUMBER {
             break;
@@ -417,24 +330,13 @@ pub unsafe fn sc_analyze_next_tuple_try(
     loop {
         unsafe { pg_mcxt_reset(s.rowcx) };
         if s.loaded {
-            let r = unsafe {
-                sift_rs_f2_scan_next_sel(s.sel.as_ptr(), i32::from((*s.gb).nrows), s.r, 1)
-            };
+            let r = unsafe { sift_rs_f2_scan_next_sel(s.sel.as_ptr(), i32::from((*s.gb).nrows), s.r, 1) };
             if r >= 0 {
                 s.r = r;
                 unsafe {
                     sift_rs_f2_slot_store(
-                        SlotStoreTarget {
-                            slot: sl,
-                            rel: s.rel,
-                            store: s.store,
-                            rowcx: s.rowcx,
-                        },
-                        SlotDeltaCtx {
-                            gb: s.gb.cast(),
-                            map: ptr::null_mut(),
-                            gm: ptr::null(),
-                        },
+                        SlotStoreTarget { slot: sl, rel: s.rel, store: s.store, rowcx: s.rowcx },
+                        SlotDeltaCtx { gb: s.gb.cast(), map: ptr::null_mut(), gm: ptr::null() },
                         r as u16,
                         ptr::null_mut(),
                     )

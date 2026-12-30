@@ -5,13 +5,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 mod blended_df;
 mod widen;
-pub(crate) use blended_df::{
-    tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs,
-};
+pub(crate) use blended_df::{tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs};
 use widen::{seg_settled, seg_ub_sums, widen_seg};
-pub(crate) use widen::{
-    tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, tail_widen_leaf_rs,
-};
+pub(crate) use widen::{tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, tail_widen_leaf_rs};
 /* ---- Direct infallible C-ABI exports ---- */
 pub unsafe fn sift_plan_tail_doomed(plan: &CSiftPlan) -> bool {
     unsafe {
@@ -81,11 +77,7 @@ pub unsafe fn sift_rs_r3_plan_tail_settled(
         )
     }
 }
-pub unsafe fn sift_rs_r3_plan_widen(
-    p: *mut CSiftPlan,
-    theta: f32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_plan_widen(p: *mut CSiftPlan, theta: f32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         res_to_status(
             (|| -> Result<(), SiftError> {
@@ -132,11 +124,7 @@ pub unsafe fn sift_rs_r3_plan_warm_begin(
                         for j in 0..(plan.nleaves as usize) {
                             let lj = &mut *plan.leaves.add(j);
                             if lj.warm {
-                                let mut tt = CTopTerms {
-                                    e: 0,
-                                    n: 0,
-                                    t: ptr::null_mut(),
-                                };
+                                let mut tt = CTopTerms { e: 0, n: 0, t: ptr::null_mut() };
                                 tail_weigh_top_rs(plan, lj, &mut tt, None)?;
                                 tail_top_install_rs(plan, lj, &mut tt, lj.wide_w)?;
                                 lj.warm = false;

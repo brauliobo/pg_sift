@@ -5,9 +5,7 @@ use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::scope::store::Phase;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::structs::{CScopeCfgFull, sift_pg_store_is_table};
-use crate::scope::store::delta::api::{
-    sift_f2s_added_keyset, sift_f2s_keys_mask, sift_f2s_slot_pending,
-};
+use crate::scope::store::delta::api::{sift_f2s_added_keyset, sift_f2s_keys_mask, sift_f2s_slot_pending};
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::ent_rt::sift_f2s_decode_cols;
 use crate::scope::store::mem_repl_rt::sift_f2s_replacements;
@@ -16,30 +14,25 @@ use crate::scope::store::over::delta_rt::{
     sift_f2s_added_part_cached, sift_f2s_added_slab_cached, sift_f2s_cache_added_part,
 };
 use crate::scope::store::over::exec::{
-    sift_rs_f2b_filter_added_granule, sift_rs_f2b_live_granule_rows,
-    sift_rs_f2b_slab_bounds_meets_span, sift_rs_f2b_span_meets_scaled,
+    sift_rs_f2b_filter_added_granule, sift_rs_f2b_live_granule_rows, sift_rs_f2b_slab_bounds_meets_span,
+    sift_rs_f2b_span_meets_scaled,
 };
-use crate::scope::store::over::rowset::{
-    sift_rs_f2b_entry_meets_span, sift_rs_f2b_rowset_put_rows,
-};
+use crate::scope::store::over::rowset::{sift_rs_f2b_entry_meets_span, sift_rs_f2b_rowset_put_rows};
 use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
-    CPlanSnapshot, CScopeRowSetFull, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
-    OFF_PARTS_LIVE_OVERLAY, OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_READ_SLAB,
-    OFF_PARTS_XC, parts_field, reset_parts_gcx, sift_pg_w5a_bridge_is_replacement,
-    sift_pg_w5a_bridge_unnamed, sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted,
-    sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers,
-    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pending_dead_head,
-    sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols, sift_pg_w5a_vis_granule_inserts_settled,
-    sift_pg_w5a_vis_inserted_cached, slot_part_open,
+    CPlanSnapshot, CScopeRowSetFull, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS, OFF_PARTS_LIVE_OVERLAY,
+    OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_READ_SLAB, OFF_PARTS_XC, parts_field, reset_parts_gcx,
+    sift_pg_w5a_bridge_is_replacement, sift_pg_w5a_bridge_unnamed, sift_pg_w5a_entry_overlaps,
+    sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers,
+    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel,
+    sift_pg_w5a_store_time_cols, sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached,
+    slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_parts_visibility_begin, sift_f2s_slot_gdir, sift_f2s_slot_zone,
 };
-use crate::scope::store::slot_rt::{
-    sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put,
-};
+use crate::scope::store::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_meta_map};
 use core::ffi::c_void;
@@ -65,13 +58,7 @@ pub(crate) unsafe fn added_part_granule(
     let ngone = unsafe { sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gone) };
     let nlive = if ngone > 0 {
         let nrows = unsafe { (*sift_f2s_slot_gdir(p_ptr, s_ptr).add(g as usize)).nrows };
-        unsafe {
-            sift_rs_f2b_live_granule_rows(
-                u32::from(nrows),
-                opt_slice(gone, ngone as usize),
-                live.as_mut_ptr(),
-            )
-        }
+        unsafe { sift_rs_f2b_live_granule_rows(u32::from(nrows), opt_slice(gone, ngone as usize), live.as_mut_ptr()) }
     } else {
         0
     };
@@ -86,11 +73,7 @@ pub(crate) unsafe fn added_part_granule(
             p_ptr,
             s_ptr,
             g,
-            if ngone > 0 {
-                live.as_ptr()
-            } else {
-                ptr::null()
-            },
+            if ngone > 0 { live.as_ptr() } else { ptr::null() },
             nlive,
             SIFT_F2S_NEED_MEMBER,
             &mut r,
@@ -105,11 +88,7 @@ pub(crate) unsafe fn added_part_granule(
                 opt_slice(r.member, r.n as usize),
                 opt_slice(r.member_null, r.n as usize),
                 r.excluded,
-                if ngone > 0 {
-                    live.as_ptr()
-                } else {
-                    ptr::null()
-                },
+                if ngone > 0 { live.as_ptr() } else { ptr::null() },
                 r.n,
                 only_keys,
                 |member| Ok(sift_f2s_owns_any(p_ptr, member, keys, nkeys)),
@@ -130,11 +109,8 @@ pub(crate) unsafe fn added_part_granule(
     let _mcxt2 = unsafe { sift_pg_base::pg::PgMcxtGuard::switch((*p_ptr).gcx) };
     let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
     let mut selected: CScopeRowsFull = FromZeros::new_zeroed();
-    selected.want_extra = if unsafe { (*a_ptr).want_rings } && sc.nrings > 1 {
-        ((1u32 << (sc.nrings - 1)) - 1) as u8
-    } else {
-        0
-    };
+    selected.want_extra =
+        if unsafe { (*a_ptr).want_rings } && sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
     unsafe {
         sift_f2s_decode_cols(
             p_ptr,
@@ -146,9 +122,8 @@ pub(crate) unsafe fn added_part_granule(
             &mut selected,
         );
         selected.member = members;
-        selected.member_null = crate::pg_result_val((*p_ptr).rel, || {
-            crate::scope::store::pg::pg_alloc_raw::<u8>(n as usize, true)
-        });
+        selected.member_null =
+            crate::pg_result_val((*p_ptr).rel, || crate::scope::store::pg::pg_alloc_raw::<u8>(n as usize, true));
         drop(_mcxt2);
         sift_f2s_rowset_room(a_ptr, n);
         sift_rs_f2b_rowset_put_rows(
@@ -177,9 +152,7 @@ pub(crate) unsafe fn add_unnamed_slot(
         let p_ptr = &mut *p_ptr;
         let mut part = ptr::null_mut();
         let ng = if d_ref.ngranules == 0 {
-            crate::pg_result(p_ptr.rel, || {
-                sift_pg_w5a_part_open_desc(p_ptr.rel, d, part_id as u32, &mut part)
-            });
+            crate::pg_result(p_ptr.rel, || sift_pg_w5a_part_open_desc(p_ptr.rel, d, part_id as u32, &mut part));
             (*part).hdr.ngranules
         } else {
             d_ref.ngranules
@@ -191,12 +164,7 @@ pub(crate) unsafe fn add_unnamed_slot(
         if p.n + p.nadd == p.cap {
             let nc = (p.cap * 2).max(16);
             pg_rs_call(p.rel, |eb| {
-                let ns = sift_host_realloc(
-                    p.s.cast(),
-                    ptr::null_mut(),
-                    (nc as usize) * size_of::<CScopeSlot>(),
-                    eb,
-                );
+                let ns = sift_host_realloc(p.s.cast(), ptr::null_mut(), (nc as usize) * size_of::<CScopeSlot>(), eb);
                 if ns.is_null() {
                     return SiftStatus::ErrOom;
                 }
@@ -233,12 +201,7 @@ unsafe fn overlay_open_inner(
         let cap = sift_f2s_overlay_cap(p_ptr);
         *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_OVERLAY) = true;
         sift_f2s_parts_visibility_begin(p_ptr, plan_ptr);
-        let mut named = CGenMap {
-            gen_arr: ptr::null_mut(),
-            val_arr: ptr::null_mut(),
-            mask: 0,
-            _pad: 0,
-        };
+        let mut named = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         sift_pg_meta_map(m_ptr, &mut named)?;
         let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let partitions = plan_v.partitions();
@@ -280,26 +243,15 @@ unsafe fn overlay_open_inner(
         let have_mask = p.nfkeys > 0
             && p.nchanged == 0
             && !m_ptr.is_null()
-            && (p.bridge_rows != 0
-                || sift_f2s_pend_need_mask(p_ptr.cast(), (&raw const mr).cast()));
+            && (p.bridge_rows != 0 || sift_f2s_pend_need_mask(p_ptr.cast(), (&raw const mr).cast()));
         let mr_n = mr.n.max(0) as usize;
         let mut wanted = vec![!have_mask; mr_n.max(1)];
-        let mut part_at = CGenMap {
-            gen_arr: ptr::null_mut(),
-            val_arr: ptr::null_mut(),
-            mask: 0,
-            _pad: 0,
-        };
+        let mut part_at = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         let rs_arr = {
             let mut ptr_r: *mut bool = ptr::null_mut();
             crate::call_host_ptr(|eb| {
-                ptr_r =
-                    crate::f2::scope::store::common::host_alloc_cur(mr_n.max(1), true, eb).cast();
-                if ptr_r.is_null() {
-                    SiftStatus::ErrOom
-                } else {
-                    SiftStatus::Ok
-                }
+                ptr_r = crate::f2::scope::store::common::host_alloc_cur(mr_n.max(1), true, eb).cast();
+                if ptr_r.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
             })?;
             ptr_r
         };
@@ -328,8 +280,7 @@ unsafe fn overlay_open_inner(
         let read_slab = *parts_field::<*mut bool>(p_ptr, OFF_PARTS_READ_SLAB);
         let px_part = *parts_field::<*mut *const c_void>(p_ptr, OFF_PARTS_PX_PART);
         let px_built = *parts_field::<*mut bool>(p_ptr, OFF_PARTS_PX_BUILT);
-        let (mut npend, mut eligible, mut rows, mut ok) =
-            (u64::from(p.bridge_rows), 0u64, 0u64, true);
+        let (mut npend, mut eligible, mut rows, mut ok) = (u64::from(p.bridge_rows), 0u64, 0u64, true);
         let tails_s = sift_pg_base::guard::opt_slice(p.tails, mr_n);
         let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr_n);
         let read_slab_s = sift_pg_base::guard::opt_slice_mut(read_slab, mr_n);
@@ -347,11 +298,7 @@ unsafe fn overlay_open_inner(
                 && sift_pg_w5a_l0_bounds_wanted(
                     p.store.cast(),
                     tail,
-                    if use_ks {
-                        ks.as_ptr().cast()
-                    } else {
-                        ptr::null()
-                    },
+                    if use_ks { ks.as_ptr().cast() } else { ptr::null() },
                 )
                 && sift_rs_f2b_slab_bounds_meets_span(
                     p.added_span,
@@ -394,14 +341,7 @@ unsafe fn overlay_open_inner(
             }
             let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
             let mut idx = ptr::null();
-            sift_pg_w5a_pending_dead_head(
-                p.rel,
-                e.part_id,
-                tail.pd_head,
-                p.snap,
-                &mut dead,
-                &mut ndead,
-            )?;
+            sift_pg_w5a_pending_dead_head(p.rel, e.part_id, tail.pd_head, p.snap, &mut dead, &mut ndead)?;
             let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
             sift_pg_base::guard::free_opt(dead);
             rs?;
@@ -424,26 +364,17 @@ unsafe fn overlay_open_inner(
             }
             let ku = k as usize;
             s.partition = k as i32;
-            s.pruned =
-                !wanted[ku] || (use_ks && !sift_pg_w5a_part_overlaps(&s.d, ks.as_ptr().cast()));
+            s.pruned = !wanted[ku] || (use_ks && !sift_pg_w5a_part_overlaps(&s.d, ks.as_ptr().cast()));
             if s.pruned {
                 continue;
             }
             eligible += s.d.nrows;
             let px_p = *px_part.add(ku);
-            let pending_hits = !px_p.is_null()
-                && ((*p.tails.add(ku)).has_col_delta || sift_pg_w5a_pdel_may_hit_part(px_p, &s.d));
+            let pending_hits =
+                !px_p.is_null() && ((*p.tails.add(ku)).has_col_delta || sift_pg_w5a_pdel_may_hit_part(px_p, &s.d));
             let px_hits = pending_hits || !s.bridge_dead.is_null();
-            s.px = sift_f2s_slot_pending(
-                p_ptr,
-                s_ptr.cast(),
-                if pending_hits {
-                    px_p.cast()
-                } else {
-                    ptr::null()
-                },
-            )
-            .cast();
+            s.px =
+                sift_f2s_slot_pending(p_ptr, s_ptr.cast(), if pending_hits { px_p.cast() } else { ptr::null() }).cast();
             if i >= p.n as usize {
                 s.unseen = px_hits || !settled;
                 rows += s.d.nrows;
@@ -467,10 +398,7 @@ unsafe fn overlay_open_inner(
                     let rs = sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers);
                     drop(_mcxt);
                     rs?;
-                    let vers_s = sift_pg_base::guard::opt_slice(
-                        vers,
-                        usize::from((*dir.add(g as usize)).nrows),
-                    );
+                    let vers_s = sift_pg_base::guard::opt_slice(vers, usize::from((*dir.add(g as usize)).nrows));
                     for r in 0..usize::from((*dir.add(g as usize)).nrows) {
                         if unseen > budget {
                             break;
@@ -502,19 +430,9 @@ unsafe fn overlay_open_inner(
             || list_meas.any()
             || (p.excl_leaf >= 0 && sift_pg_store_is_table(p.store))
         {
-            let all_sp = CSiftScopeSpan {
-                lo: 0,
-                hi: 0,
-                all: true,
-                hi_open: false,
-                pad: [0; 6],
-            };
+            let all_sp = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
             let none = SiftScopeReadMaskC::default();
-            let pm_mask = if p.nfkeys != 0 {
-                sift_f2s_keys_mask(p_ptr, &all_sp).cast()
-            } else {
-                &raw const none
-            };
+            let pm_mask = if p.nfkeys != 0 { sift_f2s_keys_mask(p_ptr, &all_sp).cast() } else { &raw const none };
             for i in 0..p.n.max(0) as usize {
                 if i % SIFT_TIER_FETCH_BATCH == 0 {
                     sift_f2s_prime_slots(
@@ -550,8 +468,7 @@ unsafe fn overlay_open_inner(
                     continue;
                 }
                 crate::scope::store::slot_abi::sift_pg_w5a_xs_add(1, 1);
-                let mut key: crate::scope::store::hot_cache::CSiftSlabCacheKey =
-                    FromZeros::new_zeroed();
+                let mut key: crate::scope::store::hot_cache::CSiftSlabCacheKey = FromZeros::new_zeroed();
                 let first = (*a).n;
                 if sift_f2s_added_part_cached(a, p_ptr, i, &mut key) {
                     continue;
@@ -621,11 +538,7 @@ unsafe fn overlay_open_inner(
             sift_f2s_rowset_finish(p_ptr, a);
         }
         drop(_mcxt);
-        (*p_ptr).added = if aok && !a.is_null() && (*a).n > 0 {
-            a.cast()
-        } else {
-            ptr::null_mut()
-        };
+        (*p_ptr).added = if aok && !a.is_null() && (*a).n > 0 { a.cast() } else { ptr::null_mut() };
         Ok(aok)
     }
 }

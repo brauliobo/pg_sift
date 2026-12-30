@@ -1,9 +1,7 @@
 use crate::f2::scope::unnest::dict_map::dict_close_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::xtest_close_inner;
-use crate::host::{
-    sift_agg_vec_col, sift_f2_pull_stats, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows,
-};
+use crate::host::{sift_agg_vec_col, sift_f2_pull_stats, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows};
 use crate::scope::store::dims::rt::col_def_is_present;
 use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
 use core::ffi::{c_int, c_void};
@@ -26,8 +24,7 @@ fn vec_takes_nan(spec: &crate::shared::CSiftAggSpec, v: c_int) -> bool {
     unsafe {
         let f = v - first_filter_vec(spec);
         if f >= 0 && f < spec.nfcols {
-            return spec.fcol[f as usize].typid == UN_OID_NUMERIC
-                && spec.fcol[f as usize].derive == 0;
+            return spec.fcol[f as usize].typid == UN_OID_NUMERIC && spec.fcol[f as usize].derive == 0;
         }
         if v >= 2 * spec.naggs {
             return true;
@@ -54,9 +51,7 @@ fn vec_takes_nan(spec: &crate::shared::CSiftAggSpec, v: c_int) -> bool {
 }
 pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     unsafe {
-        for pb_ptr in
-            sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggPathBound>(u.path_bounds.cast())
-        {
+        for pb_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggPathBound>(u.path_bounds.cast()) {
             let pb = &*pb_ptr;
             let si = pb.stream as usize;
             let es = &*b.elem.cast::<CSiftF2ElemStream>().add(si);
@@ -174,14 +169,8 @@ pub(crate) unsafe fn col_index(
             } else {
                 UN_CLS_I64
             };
-            *u.cols.add(idx as usize) = CUnCol {
-                leaf,
-                cls,
-                typid: UN_OID_BOOL,
-                read: true,
-                mask: u.nmasks,
-                ..Default::default()
-            };
+            *u.cols.add(idx as usize) =
+                CUnCol { leaf, cls, typid: UN_OID_BOOL, read: true, mask: u.nmasks, ..Default::default() };
             return Ok(idx);
         }
         for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
@@ -228,9 +217,7 @@ pub(crate) unsafe fn col_index(
             ..Default::default()
         };
         let (mut key, mut klen) = (ptr::null(), 0i32);
-        if opt_slice(r.key_leaf, sch.ncols as usize)[leaf as usize]
-            && sift_f2_def_top_key(d, &mut key, &mut klen)
-        {
+        if opt_slice(r.key_leaf, sch.ncols as usize)[leaf as usize] && sift_f2_def_top_key(d, &mut key, &mut klen) {
             uc.json = true;
             uc.key = key;
             uc.keylen = klen;
@@ -279,10 +266,7 @@ unsafe fn add_col(
 pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
     unsafe {
         let (spec, x) = (&*u.spec, &*u.x);
-        for (i, k) in opt_slice(spec.key, spec.nkeys.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, k) in opt_slice(spec.key, spec.nkeys.max(0) as usize).iter().enumerate() {
             if k.src == UN_SRC_ATTR && k.derive == 0 {
                 let mo = spec_key_bin(spec, i as i32).is_some();
                 let tn = sift_agg_key_takes_nan(u.spec, i as i32);
@@ -360,20 +344,11 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), Sif
             let xt = &x.test[k];
             for c in 0..(xt.ncmps.max(0) as usize) {
                 let cmp = &xt.cmp[c];
-                let outer = CSiftAggCol {
-                    attno: cmp.outer,
-                    typid: cmp.outer_type,
-                    ..Default::default()
-                };
+                let outer = CSiftAggCol { attno: cmp.outer, typid: cmp.outer_type, ..Default::default() };
                 u.outer_slot[k * UN_XCMPS + c] = col_index(u, r, &outer, false)?;
             }
             if xt.doc_leaf >= 0 {
-                let dc = CSiftAggCol {
-                    attno: 1,
-                    typid: UN_OID_BOOL,
-                    jleaf: xt.doc_leaf + 1,
-                    ..Default::default()
-                };
+                let dc = CSiftAggCol { attno: 1, typid: UN_OID_BOOL, jleaf: xt.doc_leaf + 1, ..Default::default() };
                 let before = u.ncols;
                 let idx = col_index(u, r, &dc, false)?;
                 if u.ncols > before {
@@ -388,24 +363,16 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), Sif
     }
 }
 pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
-    let (now, st) = unsafe {
-        (
-            &*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>(),
-            &mut *u.stats,
-        )
-    };
+    let (now, st) = unsafe { (&*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>(), &mut *u.stats) };
     st.grans += (now.granules_read - since.granules_read) as u64;
-    st.grans_pruned_zone += ((now.granules_key_skipped
-        + now.granules_zone_skipped
-        + now.granules_elem_skipped)
+    st.grans_pruned_zone += ((now.granules_key_skipped + now.granules_zone_skipped + now.granules_elem_skipped)
         - (since.granules_key_skipped + since.granules_zone_skipped + since.granules_elem_skipped))
         as u64;
     st.grans_pruned_bloom += (now.granules_bloom_skipped - since.granules_bloom_skipped) as u64;
     st.grans_pruned_skip += (now.granules_skip_skipped - since.granules_skip_skipped) as u64;
     st.grans_pruned_router += (now.granules_router_skipped - since.granules_router_skipped) as u64;
     st.grans_pruned_dict += ((now.granules_dict_skipped - since.granules_dict_skipped)
-        + (now.granules_elem_dict_skipped - since.granules_elem_dict_skipped))
-        as u64;
+        + (now.granules_elem_dict_skipped - since.granules_elem_dict_skipped)) as u64;
     st.dirty_rows += (now.dirty_rows - since.dirty_rows) as u64;
     st.aio_batches += (now.aio_batches - since.aio_batches) as u64;
     st.aio_blocks += (now.aio_blocks - since.aio_blocks) as u64;
@@ -438,12 +405,7 @@ pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
         }
         for s in 0..(u.nst.max(0) as usize) {
             if !u.st[s].rec.is_null() {
-                u_pg_free_exec(
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    u.st[s].rec,
-                );
+                u_pg_free_exec(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), u.st[s].rec);
             }
         }
         sift_un_pair_buf_free(u.hb.as_mut_ptr().cast());

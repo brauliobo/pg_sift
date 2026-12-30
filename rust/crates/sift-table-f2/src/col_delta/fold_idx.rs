@@ -53,14 +53,7 @@ impl FoldIdxState {
             has_part: vec![false; ng],
             ngranules: vec![0u32; ng],
             gcount: (0..ng).map(|_| Vec::new()).collect(),
-            pages: vec![
-                FoldPageInfo {
-                    part_gen_bloom: 0,
-                    glo: u32::MAX,
-                    ghi: 0,
-                };
-                np
-            ],
+            pages: vec![FoldPageInfo { part_gen_bloom: 0, glo: u32::MAX, ghi: 0 }; np],
             fold_bits: Vec::new(),
             has_win: false,
             win_tid_only: false,
@@ -70,15 +63,7 @@ impl FoldIdxState {
         }
     }
 
-    pub fn add(
-        &mut self,
-        gen_idx: usize,
-        page: usize,
-        seq: u32,
-        part_gen: u64,
-        granule_id: u32,
-        ncols: u8,
-    ) {
+    pub fn add(&mut self, gen_idx: usize, page: usize, seq: u32, part_gen: u64, granule_id: u32, ncols: u8) {
         if gen_idx < self.has_part.len() {
             self.has_part[gen_idx] = true;
             self.ngranules[gen_idx] = self.ngranules[gen_idx].max(granule_id.saturating_add(1));
@@ -132,11 +117,7 @@ impl FoldIdxState {
 
     #[inline]
     pub fn granule_patches(&self, gen_idx: usize, granule_id: u32) -> u32 {
-        self.gcount
-            .get(gen_idx)
-            .and_then(|gc| gc.get(granule_id as usize))
-            .copied()
-            .unwrap_or(0)
+        self.gcount.get(gen_idx).and_then(|gc| gc.get(granule_id as usize)).copied().unwrap_or(0)
     }
 
     pub fn win_probe(
@@ -159,11 +140,7 @@ impl FoldIdxState {
             && granule_id < self.win_hi
             && (!self.win_tid_only || tid_remap_only)
         {
-            return if win_map_is_null {
-                FoldWinProbe::Empty
-            } else {
-                FoldWinProbe::Hit
-            };
+            return if win_map_is_null { FoldWinProbe::Empty } else { FoldWinProbe::Hit };
         }
         let mut win_hi = granule_id + 1;
         let gc = &self.gcount[g];
@@ -207,9 +184,7 @@ impl FoldIdxState {
     #[inline]
     pub fn bit_test(&self, seq: u32) -> bool {
         let word = (seq >> 6) as usize;
-        self.fold_bits
-            .get(word)
-            .is_some_and(|&w| (w & (1u64 << (seq & 63))) != 0)
+        self.fold_bits.get(word).is_some_and(|&w| (w & (1u64 << (seq & 63))) != 0)
     }
 }
 

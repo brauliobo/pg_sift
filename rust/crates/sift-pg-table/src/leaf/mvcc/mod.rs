@@ -1,31 +1,26 @@
 use sift_pg_base::zero::FromZeros;
 mod vis;
-use crate::common::{
-    INVALID_BLOCK_NUMBER, SIFT_PD_TID_MASK, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC,
-};
+use crate::common::{INVALID_BLOCK_NUMBER, SIFT_PD_TID_MASK, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
 use crate::f2::chain_cache::sift_rs_pend_del_log;
 use crate::f2::mvcc::{sift_rs_mv_page_pdel_get, sift_rs_tbl_f2_vis_begin};
 use crate::f2::pend_probe::sift_rs_f2_dense_vblock_mark;
 use crate::host::{
-    entry_current_inner, locate_checked_packed_res, sift_dv_find, sift_dv_mask64,
-    sift_f2_gbuf_unref, sift_horizon_read_unguard, sift_r3_gbuf_tids, sift_r3_pdel_idx_build,
-    sift_r3_pend_del_read_chain, sift_r3_pin_dv_granule, sift_r3_pin_tidx, sift_r3_stage_flush,
-    sift_rs_r3_horizon_read_guard, sift_stage_find_delete, sift_stage_peek,
-    sift_vis_part_inserts_settled, sift_vis_snap_xmin, sift_xid_cache_init, sift_xid_cache_status,
-    st_dels, st_ndels_mut, store_open_impl, visit_granules_res,
+    entry_current_inner, locate_checked_packed_res, sift_dv_find, sift_dv_mask64, sift_f2_gbuf_unref,
+    sift_horizon_read_unguard, sift_r3_gbuf_tids, sift_r3_pdel_idx_build, sift_r3_pend_del_read_chain,
+    sift_r3_pin_dv_granule, sift_r3_pin_tidx, sift_r3_stage_flush, sift_rs_r3_horizon_read_guard,
+    sift_stage_find_delete, sift_stage_peek, sift_vis_part_inserts_settled, sift_vis_snap_xmin, sift_xid_cache_init,
+    sift_xid_cache_status, st_dels, st_ndels_mut, store_open_impl, visit_granules_res,
 };
 pub use crate::leaf::mvcc::vis::*;
 use crate::leaf::{
-    CSiftF2PackedTry, CSiftPendDelIndex, FIRST_NORMAL_XID, SIFT_PD_TID_SUCC,
-    SIFT_TBL_OFFMASK_WORDS, SIFT_TBL_ROWS_PER_VBLOCK, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF,
-    dvd_part_takes, hold_gbuf_try, pdel_idx_has, pdel_idx_may_hit_granule, ser_op, sift_f2_pg_gate,
-    sift_f2_pg_phase_visit_tbl, sift_f2_pg_point, sift_f2_pg_slot_tid, sift_f2_pg_snap_info,
-    sift_f2_pg_snap_set_dirty, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees,
+    CSiftF2PackedTry, CSiftPendDelIndex, FIRST_NORMAL_XID, SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS,
+    SIFT_TBL_ROWS_PER_VBLOCK, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF, dvd_part_takes, hold_gbuf_try, pdel_idx_has,
+    pdel_idx_may_hit_granule, ser_op, sift_f2_pg_gate, sift_f2_pg_phase_visit_tbl, sift_f2_pg_point,
+    sift_f2_pg_slot_tid, sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_xid_flags,
+    sift_f2_pg_xid_nonmvcc_sees,
 };
 use crate::lock::api::sift_tbl_rowlock_dirty_probe;
-use crate::types::{
-    CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis,
-};
+use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -47,14 +42,7 @@ struct DirtySnap {
 unsafe fn snap_type_of(snap: *mut sift_abi::HostSnap) -> c_int {
     let mut ty = 0;
     unsafe {
-        sift_f2_pg_snap_info(
-            snap.cast(),
-            &mut ty,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        sift_f2_pg_snap_info(snap.cast(), &mut ty, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     }
     ty
 }
@@ -62,14 +50,7 @@ unsafe fn snap_type_of(snap: *mut sift_abi::HostSnap) -> c_int {
 unsafe fn snap_curcid_of(snap: *mut sift_abi::HostSnap) -> u32 {
     let mut cid = 0;
     unsafe {
-        sift_f2_pg_snap_info(
-            snap.cast(),
-            ptr::null_mut(),
-            &mut cid,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        sift_f2_pg_snap_info(snap.cast(), ptr::null_mut(), &mut cid, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     }
     cid
 }
@@ -77,14 +58,7 @@ unsafe fn snap_curcid_of(snap: *mut sift_abi::HostSnap) -> u32 {
 unsafe fn dsave(snap: *mut sift_abi::HostSnap) -> DirtySnap {
     let mut d = DirtySnap::default();
     unsafe {
-        sift_f2_pg_snap_info(
-            snap.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut d.xmin,
-            &mut d.xmax,
-            &mut d.tok,
-        );
+        sift_f2_pg_snap_info(snap.cast(), ptr::null_mut(), ptr::null_mut(), &mut d.xmin, &mut d.xmax, &mut d.tok);
     }
     d
 }
@@ -107,8 +81,7 @@ unsafe fn chg_vis(vr: &mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result
     }
     let vis = if vr.xc.is_mvcc {
         let status = unsafe { sift_xid_cache_status(&mut vr.xc, xid) };
-        status == SIFT_XSTAT_COMMITTED
-            || (status == SIFT_XSTAT_SELF && cid < unsafe { snap_curcid_of(vr.snap) })
+        status == SIFT_XSTAT_COMMITTED || (status == SIFT_XSTAT_SELF && cid < unsafe { snap_curcid_of(vr.snap) })
     } else {
         unsafe { sift_f2_pg_xid_nonmvcc_sees(vr.xc.snap.cast(), xid, ins) }
     };
@@ -132,15 +105,10 @@ unsafe fn pin_dv_granule_res(
     pin: *mut c_void,
     gid: u32,
 ) -> Result<*const crate::types::CDvGran, SiftError> {
-    sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
-        sift_r3_pin_dv_granule(rel, pin, gid, output)
-    })
+    sift_pg_base::guard::result_out(ptr::null(), |output| unsafe { sift_r3_pin_dv_granule(rel, pin, gid, output) })
 }
 #[inline]
-unsafe fn pin_tidx_res(
-    rel: *mut HostRel,
-    pin: *mut c_void,
-) -> Result<*const CSiftTidIndexEntry, SiftError> {
+unsafe fn pin_tidx_res(rel: *mut HostRel, pin: *mut c_void) -> Result<*const CSiftTidIndexEntry, SiftError> {
     let mut out = ptr::null();
     unsafe { sift_r3_pin_tidx(rel, pin, &mut out) }?;
     Ok(out.cast())
@@ -162,30 +130,18 @@ unsafe fn ins_all_vis(v: &CSiftTblVis, g: &CSiftF2GranuleBuf) -> bool {
         sift_vis_part_inserts_settled(desc, v.snap_xmin)
     }
 }
-unsafe fn dv_dead_res(
-    v: *mut CSiftTblVis,
-    dvg: *const crate::types::CDvGran,
-    r: u16,
-) -> Result<bool, SiftError> {
+unsafe fn dv_dead_res(v: *mut CSiftTblVis, dvg: *const crate::types::CDvGran, r: u16) -> Result<bool, SiftError> {
     unsafe {
         let mut d = false;
         let e = sift_dv_find(dvg, r, &mut d);
         if !d {
             return Ok(false);
         }
-        let (xm, cm) = if e.is_null() {
-            (0u32, 0u32)
-        } else {
-            ((*e).xmax, (*e).cmax)
-        };
+        let (xm, cm) = if e.is_null() { (0u32, 0u32) } else { ((*e).xmax, (*e).cmax) };
         chg_vis(&mut *v, xm, cm, false)
     }
 }
-unsafe fn row_ins_res(
-    v: *mut CSiftTblVis,
-    g: &CSiftF2GranuleBuf,
-    r: u16,
-) -> Result<bool, SiftError> {
+unsafe fn row_ins_res(v: *mut CSiftTblVis, g: &CSiftF2GranuleBuf, r: u16) -> Result<bool, SiftError> {
     unsafe {
         if g.is_all_frozen {
             return Ok(true);
@@ -210,23 +166,14 @@ unsafe fn pend_dead_res(
             return Ok(false);
         }
         let (mut xm, mut cm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-        if sift_stage_find_delete(vr.rel, tid, &mut xm, &mut cm, &mut hs, &mut sc)
-            && chg_vis(&mut *v, xm, cm, false)?
-        {
+        if sift_stage_find_delete(vr.rel, tid, &mut xm, &mut cm, &mut hs, &mut sc) && chg_vis(&mut *v, xm, cm, false)? {
             return Ok(true);
         }
         sift_f2_pg_gate(SIFT_F2_GATE_POINT_DELETE);
-        let epoch = if snap_curcid_of(vr.snap) == vr.pd_cid {
-            vr.pd_epoch
-        } else {
-            0
-        };
+        let epoch = if snap_curcid_of(vr.snap) == vr.pd_cid { vr.pd_epoch } else { 0 };
         let mut log = ptr::null();
         (sift_rs_pend_del_log(vr.rel, e.cast(), ver, epoch, &mut log))?;
-        Ok(
-            find_pending_delete(log, tid, |xmax, cmax| chg_vis(&mut *v, xmax, cmax, false))?
-                .is_some(),
-        )
+        Ok(find_pending_delete(log, tid, |xmax, cmax| chg_vis(&mut *v, xmax, cmax, false))?.is_some())
     }
 }
 unsafe fn dirty_dead_res(
@@ -246,11 +193,7 @@ unsafe fn dirty_dead_res(
                 (*g.pin).dv_current = false;
             }
         }
-        let dvg = if g.pin.is_null() {
-            ptr::null()
-        } else {
-            pin_dv_granule_res((*v).rel, g.pin.cast(), g.granule_id)?
-        };
+        let dvg = if g.pin.is_null() { ptr::null() } else { pin_dv_granule_res((*v).rel, g.pin.cast(), g.granule_id)? };
         if !dvg.is_null() && dv_dead_res(v, dvg, r)? {
             return Ok(true);
         }
@@ -287,32 +230,20 @@ unsafe fn row_vis_res(
 ) -> Result<bool, SiftError> {
     unsafe {
         let g = &*gb;
-        let dvg = if g.pin.is_null() {
-            ptr::null()
-        } else {
-            pin_dv_granule_res((*v).rel, g.pin.cast(), g.granule_id)?
-        };
+        let dvg = if g.pin.is_null() { ptr::null() } else { pin_dv_granule_res((*v).rel, g.pin.cast(), g.granule_id)? };
         let tid = *gbuf_tids_res(gb)?.add(usize::from(r));
         if !row_ins_res(v, &*gb, r)? || (!dvg.is_null() && dv_dead_res(v, dvg, r)?) {
             return Ok(false);
         }
-        let dead = if !e.is_null() {
-            pend_dead_res(v, e, ver, tid)?
-        } else {
-            !pdel.is_null() && pdel_idx_has(pdel, tid)
-        };
+        let dead =
+            if !e.is_null() { pend_dead_res(v, e, ver, tid)? } else { !pdel.is_null() && pdel_idx_has(pdel, tid) };
         Ok(!dead)
     }
 }
 pub unsafe fn vis_rel(v: *mut CSiftTblVis) -> *mut c_void {
     unsafe { (*v).rel.cast() }
 }
-pub unsafe fn vis_begin_init(
-    v: *mut CSiftTblVis,
-    rel: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    ep: u64,
-) {
+pub unsafe fn vis_begin_init(v: *mut CSiftTblVis, rel: *mut HostRel, snap: *mut sift_abi::HostSnap, ep: u64) {
     let vr = unsafe { &mut *v };
     vr.rel = rel;
     vr.snap = snap;
@@ -321,11 +252,7 @@ pub unsafe fn vis_begin_init(
     let ser = ser_op(rel, snap.cast(), 0, 0).unwrap_or(false);
     vr.serializable = ser;
     let stype = unsafe { snap_type_of(snap) };
-    vr.pd_epoch = if stype == SNAPSHOT_MVCC && !ser {
-        ep
-    } else {
-        0
-    };
+    vr.pd_epoch = if stype == SNAPSHOT_MVCC && !ser { ep } else { 0 };
     vr.pd_cid = unsafe { snap_curcid_of(snap) };
 }
 pub unsafe fn delta_visible(v: *mut CSiftTblVis, xmin: u32, cid: u32) -> bool {
@@ -344,11 +271,7 @@ pub unsafe fn pending_index_head_res(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let ts = sift_stage_peek(rel);
-        let nst = if ts.is_null() {
-            0
-        } else {
-            *st_ndels_mut(ts.cast_mut())
-        };
+        let nst = if ts.is_null() { 0 } else { *st_ndels_mut(ts.cast_mut()) };
         let stype = snap_type_of(snap);
         if (head == INVALID_BLOCK_NUMBER && nst == 0) || stype == SNAPSHOT_ANY {
             return Ok(ptr::null_mut());
@@ -377,8 +300,7 @@ pub unsafe fn pending_index_head_res(
             }
             let mut dead = Vec::with_capacity((n.max(0) + nst.max(0)) as usize);
             for &rec in sift_pg_base::guard::opt_slice(recs, n.max(0) as usize) {
-                if (rec.tid & SIFT_PD_TID_SUCC) == 0 && chg_vis(&mut v, rec.xmax, rec.cmax, false)?
-                {
+                if (rec.tid & SIFT_PD_TID_SUCC) == 0 && chg_vis(&mut v, rec.xmax, rec.cmax, false)? {
                     dead.push(rec.tid & SIFT_PD_TID_MASK);
                 }
             }
@@ -440,11 +362,7 @@ pub unsafe fn vis_inserts_try(
     let vr = unsafe { &mut *v };
     let g = unsafe { &*gb };
     let dirty = unsafe { snap_type_of(vr.snap) } == SNAPSHOT_DIRTY;
-    let ds = if dirty {
-        unsafe { dsave(vr.snap) }
-    } else {
-        DirtySnap::default()
-    };
+    let ds = if dirty { unsafe { dsave(vr.snap) } } else { DirtySnap::default() };
     let nrows = g.nrows as usize;
     let res = (|| -> Result<u16, SiftError> {
         unsafe {
@@ -468,10 +386,7 @@ pub unsafe fn vis_inserts_try(
                     sel.fill(0);
                 }
             } else {
-                for (r, &rv) in sift_pg_base::guard::opt_slice(g.vers, nrows)
-                    .iter()
-                    .enumerate()
-                {
+                for (r, &rv) in sift_pg_base::guard::opt_slice(g.vers, nrows).iter().enumerate() {
                     if !chg_vis(&mut *vr, rv.xmin, rv.cmin, true)? {
                         sel[r / 64] &= !(1u64 << (r % 64));
                     }

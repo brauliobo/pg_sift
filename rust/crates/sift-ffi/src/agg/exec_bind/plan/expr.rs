@@ -63,35 +63,31 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
     sift_vn_prefix_of: crate::agg::plan::expr::numeric::sift_vn_prefix_of,
     #[cfg(feature = "host-pg")]
     vx_ext_arith_f32: |o, x, y, c, bk, code, chk, n, f| unsafe {
-        crate::agg::plan::expr::vector::vx_ext_arith_f32(
-            crate::agg::plan::expr::vector::VxExtArithF32Args {
-                o,
-                x,
-                y,
-                c,
-                bk,
-                code,
-                chk,
-                n,
-                f,
-            },
-        )
+        crate::agg::plan::expr::vector::vx_ext_arith_f32(crate::agg::plan::expr::vector::VxExtArithF32Args {
+            o,
+            x,
+            y,
+            c,
+            bk,
+            code,
+            chk,
+            n,
+            f,
+        })
     },
     #[cfg(feature = "host-pg")]
     vx_ext_arith_i16: |o, x, y, c, bk, code, chk, n, f| unsafe {
-        crate::agg::plan::expr::vector::vx_ext_arith_i16(
-            crate::agg::plan::expr::vector::VxExtArithI16Args {
-                o,
-                x,
-                y,
-                c,
-                bk,
-                code,
-                chk,
-                n,
-                f,
-            },
-        )
+        crate::agg::plan::expr::vector::vx_ext_arith_i16(crate::agg::plan::expr::vector::VxExtArithI16Args {
+            o,
+            x,
+            y,
+            c,
+            bk,
+            code,
+            chk,
+            n,
+            f,
+        })
     },
     #[cfg(feature = "host-pg")]
     vx_ext_load_str_col: crate::agg::plan::expr::vector::vx_ext_load_str_col,

@@ -2,8 +2,8 @@ use crate::cd::xlog::CSiftColDeltaAnchor;
 pub use crate::common::sift_col_delta_part_map_unref;
 pub(super) use crate::common::sift_f2_inval_hits;
 use crate::common::{
-    SNAPSHOT_MVCC, SUBXACT_EVENT_ABORT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
-    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PREPARE,
+    SNAPSHOT_MVCC, SUBXACT_EVENT_ABORT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
+    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PREPARE,
 };
 pub use crate::host::sift_cache_room;
 use core::cell::RefCell;
@@ -12,9 +12,7 @@ use core::ptr;
 pub(super) use sift_abi::pg::BLCKSZ;
 use sift_abi::xid::xid_precedes;
 use sift_shm::RelFileLocator;
-pub(super) use sift_table_f2::col_delta::map_writers::{
-    MapWriters, advance_max_xid as advance_max,
-};
+pub(super) use sift_table_f2::col_delta::map_writers::{MapWriters, advance_max_xid as advance_max};
 use std::collections::{HashMap, HashSet, VecDeque};
 pub(super) const ALL_ATTRS: u64 = u64::MAX;
 pub(super) const PG_UINT32_MAX: u32 = u32::MAX;
@@ -45,11 +43,7 @@ pub(super) struct MapSlot {
 }
 impl MapSlot {
     pub(super) fn map_bytes(&self) -> usize {
-        if self.key.part_gen == 0 {
-            self.part_maps_bytes
-        } else {
-            self.map_bytes
-        }
+        if self.key.part_gen == 0 { self.part_maps_bytes } else { self.map_bytes }
     }
     pub(super) fn is_point(&self) -> bool {
         !self.key.mvcc && self.key.granule != PG_UINT32_MAX
@@ -58,9 +52,7 @@ impl MapSlot {
         if self.key.part_gen != 0 {
             self.map
         } else {
-            self.part_maps
-                .get(&part_gen)
-                .map_or(ptr::null_mut(), |&(m, _)| m)
+            self.part_maps.get(&part_gen).map_or(ptr::null_mut(), |&(m, _)| m)
         }
     }
     pub(super) fn clear_maps(&mut self) {
@@ -146,12 +138,8 @@ impl MapCacheState {
         }
     }
     pub(super) fn cap_evict(&mut self, keep: Option<&MapKey>, point_only: bool, cap: usize) {
-        let mut total: usize = self
-            .slots
-            .values()
-            .filter(|s| !point_only || s.is_point())
-            .map(MapSlot::map_bytes)
-            .sum();
+        let mut total: usize =
+            self.slots.values().filter(|s| !point_only || s.is_point()).map(MapSlot::map_bytes).sum();
         if total <= cap {
             return;
         }
@@ -238,13 +226,8 @@ pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c
         } else {
             &[]
         };
-        if let Some(res) = s.writers.settled_for_mvcc(
-            info.snap_xmin,
-            info.snap_xmax,
-            info.suboverflowed,
-            xips,
-            subxips,
-        ) {
+        if let Some(res) = s.writers.settled_for_mvcc(info.snap_xmin, info.snap_xmax, info.suboverflowed, xips, subxips)
+        {
             return res;
         }
         for &xid in &s.writers.recent {
@@ -294,14 +277,7 @@ pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> 
         if xmin != s.last {
             s.last = xmin;
             let (mut is_cur, mut in_prog, mut xstat, mut aborted) = (false, false, 0, false);
-            mc_xid_settled_status(
-                s.vis.cast(),
-                xmin,
-                &mut is_cur,
-                &mut in_prog,
-                &mut xstat,
-                &mut aborted,
-            );
+            mc_xid_settled_status(s.vis.cast(), xmin, &mut is_cur, &mut in_prog, &mut xstat, &mut aborted);
             s.last_is_cur = is_cur;
             s.last_settled = if s.snap_type != SNAPSHOT_MVCC {
                 is_cur || !in_prog
@@ -330,21 +306,13 @@ pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> 
 pub extern "C" fn sift_rs_mc_oldest(_ctx: *mut c_void) -> u64 {
     MC.with(|c| {
         let st = c.borrow();
-        st.lru
-            .iter()
-            .filter_map(|k| st.slots.get(k))
-            .find(|s| !s.building)
-            .map_or(u64::MAX, |s| s.tick)
+        st.lru.iter().filter_map(|k| st.slots.get(k)).find(|s| !s.building).map_or(u64::MAX, |s| s.tick)
     })
 }
 pub extern "C" fn sift_rs_mc_evict_one(_ctx: *mut c_void) -> bool {
     MC.with(|c| {
         let mut st = c.borrow_mut();
-        let victim = st
-            .lru
-            .iter()
-            .find(|k| st.slots.get(k).is_some_and(|s| !s.building))
-            .copied();
+        let victim = st.lru.iter().find(|k| st.slots.get(k).is_some_and(|s| !s.building)).copied();
         if let Some(k) = victim {
             st.drop_slot(&k);
             true
@@ -365,9 +333,8 @@ pub extern "C" fn sift_rs_mc_evict_all(_ctx: *mut c_void) {
 pub extern "C" fn sift_rs_mc_invalidate(hashvalue: u32) {
     MC.with(|c| {
         let mut st = c.borrow_mut();
-        let victims = crate::common::matching_keys(st.slots.iter(), |s| unsafe {
-            sift_f2_inval_hits(s.relhash, hashvalue)
-        });
+        let victims =
+            crate::common::matching_keys(st.slots.iter(), |s| unsafe { sift_f2_inval_hits(s.relhash, hashvalue) });
         for k in victims {
             st.retire_slot(&k);
         }
@@ -392,12 +359,7 @@ pub fn sift_rs_mc_xact_event(event: c_int, is_subxact: bool) {
     };
     MC.with(|c| {
         let mut st = c.borrow_mut();
-        let own_keys: Vec<MapKey> = st
-            .slots
-            .iter()
-            .filter(|(_, s)| s.own)
-            .map(|(k, _)| *k)
-            .collect();
+        let own_keys: Vec<MapKey> = st.slots.iter().filter(|(_, s)| s.own).map(|(k, _)| *k).collect();
         for k in own_keys {
             if commit {
                 if let Some(s) = st.slots.get_mut(&k) {

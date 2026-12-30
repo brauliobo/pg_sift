@@ -6,21 +6,19 @@ use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32,
-    SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
-    SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT, SVEC_BOOL,
-    SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
+    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64,
+    SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX,
+    SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT, SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
 };
 use sift_abi::pg::{
-    BOOLOID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID,
-    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
+    BOOLOID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
+    TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 use sift_agg_vexpr::agg_root::{linear_fits_type, linear_transform_sum};
 use sift_agg_vexpr::approx::approx_i64_uses_i32_hash;
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::abi::consts::{
-    SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM,
-    SIFT_AGG_SCORE_ATTNO,
+    SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_AGG_SCORE_ATTNO,
 };
 use sift_pg_core::sys::hll::{SiftHll, sift_hll_add};
 use sift_sketches::hll::{hash_bytes, hash_i32, hash_i64};
@@ -36,18 +34,10 @@ use crate::abi::vec::CSiftUuid16;
 use crate::host::{sift_agg_agg_linear, sift_agg_key_generic};
 use crate::pipe::sql::{approx_hash_simple_datum, sift_agg_agg_sketch};
 unsafe extern "C" {
-    fn sift_host_approx_ensure_acc(
-        ga: *mut sift_abi::handles::AggGenAgg,
-        acc: *mut CAggAcc,
-    ) -> *mut SiftHll;
+    fn sift_host_approx_ensure_acc(ga: *mut sift_abi::handles::AggGenAgg, acc: *mut CAggAcc) -> *mut SiftHll;
     fn sift_host_approx_arg0_typid(ga: *const sift_abi::handles::AggGenAgg) -> u32;
 }
-pub unsafe extern "C" fn sift_stats_index_advice(
-    rel: u32,
-    slug: *const c_char,
-    units: i64,
-    ddl: *const c_char,
-) {
+pub unsafe extern "C" fn sift_stats_index_advice(rel: u32, slug: *const c_char, units: i64, ddl: *const c_char) {
     unsafe { crate::host::sift_rs_stats_index_advice(rel, slug, units, ddl) };
 }
 #[inline]
@@ -88,21 +78,14 @@ fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
         }
         if spec.naggs > 0 && !spec.agg.is_null() {
             let aggs = crate::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize);
-            if aggs
-                .iter()
-                .any(|a| kind_reads_column(a.kind) && a.arg.attno == SIFT_AGG_SCORE_ATTNO)
-            {
+            if aggs.iter().any(|a| kind_reads_column(a.kind) && a.arg.attno == SIFT_AGG_SCORE_ATTNO) {
                 return true;
             }
         }
         false
     }
 }
-pub unsafe extern "C" fn sift_agg_linear_fits(
-    lin: *const CSiftAggLinear,
-    lo: i64,
-    hi: i64,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_linear_fits(lin: *const CSiftAggLinear, lo: i64, hi: i64) -> bool {
     let Some(l) = (unsafe { lin.as_ref() }) else {
         return false;
     };
@@ -138,8 +121,7 @@ pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -
             return false;
         }
         let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
-        aggs.iter()
-            .any(|a| a.arg.typid == NUMERICOID && a.arg.jleaf > 0)
+        aggs.iter().any(|a| a.arg.typid == NUMERICOID && a.arg.jleaf > 0)
     }
 }
 pub unsafe extern "C" fn sift_agg_path_avg_needs_check(a: *const CSiftAggCall) -> bool {
@@ -157,19 +139,11 @@ pub unsafe fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
             return 0;
         }
         let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
-        aggs.iter()
-            .filter(|a| {
-                a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG
-            })
-            .count() as i32
+        aggs.iter().filter(|a| a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG).count()
+            as i32
     }
 }
-unsafe fn agg_cubeable(
-    spec: *const CSiftAggSpec,
-    a: &CSiftAggCall,
-    sketches: bool,
-    paths: bool,
-) -> bool {
+unsafe fn agg_cubeable(spec: *const CSiftAggSpec, a: &CSiftAggCall, sketches: bool, paths: bool) -> bool {
     unsafe {
         let cls = agg_class(a.arg.typid);
         if a.kind == SAGG_GROUPING {
@@ -179,26 +153,15 @@ unsafe fn agg_cubeable(
             return false;
         }
         if a.arg.derive > 0 {
-            let mut lin = CSiftAggLinear {
-                mul: 0,
-                add: 0,
-                r#type: 0,
-            };
+            let mut lin = CSiftAggLinear { mul: 0, add: 0, r#type: 0 };
             return sift_agg_agg_linear(spec, a, &mut lin);
         }
         match a.kind {
             SAGG_COUNT_STAR => true,
             SAGG_COUNT => a.arg.attno > 0,
-            SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => {
-                cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64
-            }
+            SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64,
             SAGG_BOOL_OR | SAGG_BOOL_AND => {
-                cls == SAGG_C_BOOL
-                    && if a.arg.jleaf == 0 {
-                        a.arg.attno > 0
-                    } else {
-                        paths
-                    }
+                cls == SAGG_C_BOOL && if a.arg.jleaf == 0 { a.arg.attno > 0 } else { paths }
             }
             SAGG_COUNT_DISTINCT => {
                 cls == SAGG_C_I32
@@ -279,8 +242,7 @@ unsafe fn key_cubeable(spec: *const CSiftAggSpec, i: c_int, paths: bool, sets: b
         if !sets && key_has_bin(sp, i) {
             return false;
         }
-        let plain_cls =
-            cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT;
+        let plain_cls = cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT;
         if k.src == SAGG_SRC_DIM {
             if !sets || !agg_preagg_star_ok_inner(spec) {
                 return false;
@@ -289,16 +251,9 @@ unsafe fn key_cubeable(spec: *const CSiftAggSpec, i: c_int, paths: bool, sets: b
                 return false;
             };
             let ndims = ext.ndims;
-            return k.dim >= 0
-                && k.dim < ndims
-                && k.derive == 0
-                && plain_cls
-                && !sift_agg_key_generic(spec, k);
+            return k.dim >= 0 && k.dim < ndims && k.derive == 0 && plain_cls && !sift_agg_key_generic(spec, k);
         }
-        if k.src != SAGG_SRC_ATTR
-            || (k.jleaf != 0 && !(paths && k.jmember == 0 && !k.jtype))
-            || k.derive != 0
-        {
+        if k.src != SAGG_SRC_ATTR || (k.jleaf != 0 && !(paths && k.jmember == 0 && !k.jtype)) || k.derive != 0 {
             return false;
         }
         if paths && (k.typid == NUMERICOID || k.typid == UUIDOID || k.typid == BYTEAOID) {
@@ -352,12 +307,7 @@ pub unsafe fn sift_agg_spec_cube_aggs(spec: *const CSiftAggSpec, sketches: bool)
         sp.naggs != 0 && spec_cube_aggs(spec, sketches, false, false, false)
     }
 }
-pub unsafe fn agg_spec_cubeable_inner(
-    spec: *const CSiftAggSpec,
-    sketches: bool,
-    paths: bool,
-    sets: bool,
-) -> bool {
+pub unsafe fn agg_spec_cubeable_inner(spec: *const CSiftAggSpec, sketches: bool, paths: bool, sets: bool) -> bool {
     unsafe {
         let Some(sp) = spec.as_ref() else {
             return false;
@@ -392,11 +342,7 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
             }
             SVEC_I64 => {
                 let x = core::ptr::read_unaligned(v.data.cast::<i64>().add(r));
-                if approx_i64_uses_i32_hash(typid) {
-                    hash_i32(&CAbiHost, x as i32)
-                } else {
-                    hash_i64(&CAbiHost, x)
-                }
+                if approx_i64_uses_i32_hash(typid) { hash_i32(&CAbiHost, x as i32) } else { hash_i64(&CAbiHost, x) }
             }
             SVEC_STRVIEW => {
                 let sv = &*v.data.cast::<CSiftStrView>().add(r);
@@ -433,12 +379,7 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
         }
     }
 }
-pub unsafe extern "C" fn sift_approx_fold_vec_row(
-    ga: *mut c_void,
-    acc: *mut CAggAcc,
-    v: *const CSiftVec,
-    r: u16,
-) {
+pub unsafe extern "C" fn sift_approx_fold_vec_row(ga: *mut c_void, acc: *mut CAggAcc, v: *const CSiftVec, r: u16) {
     unsafe {
         let (vec, idx) = (&*v, r as usize);
         if !vec.valid_at(idx) {

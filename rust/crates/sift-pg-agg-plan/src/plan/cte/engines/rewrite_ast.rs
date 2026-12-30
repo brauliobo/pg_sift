@@ -7,9 +7,7 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::fields;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::join::pg::u64_p;
-use sift_planner::plan_rewrites::{
-    ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead,
-};
+use sift_planner::plan_rewrites::{ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead};
 impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     type Error = SiftError;
     fn not_arg(&self, ptr: u64) -> Result<Option<u64>, Self::Error> {
@@ -39,12 +37,7 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     }
     fn rte_head(&self, rte: u64) -> Result<RteHead, Self::Error> {
         let r = rewrite_rte(crate::pg::node_ptr(rte))?;
-        Ok(RteHead {
-            kind: (r[0] & 0xF) as u8,
-            flags: r[0] as u16,
-            payload: r[1],
-            ctelevelsup: r[2] as u32,
-        })
+        Ok(RteHead { kind: (r[0] & 0xF) as u8, flags: r[0] as u16, payload: r[1], ctelevelsup: r[2] as u32 })
     }
     fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
         let fp = crate::pg::u64_const::<c_void>(node);
@@ -52,21 +45,11 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     }
     fn join_head(&self, node: u64) -> Result<JoinHead, Self::Error> {
         let r = rewrite_join(crate::pg::node_ptr(node))?;
-        Ok(JoinHead {
-            kind: r[0] as u8,
-            larg: r[1],
-            rarg: r[2],
-            quals: r[3],
-        })
+        Ok(JoinHead { kind: r[0] as u8, larg: r[1], rarg: r[2], quals: r[3] })
     }
     fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
         let r = rewrite_const(crate::pg::node_ptr(node))?;
-        Ok(ConstHead {
-            is_null: r[0] != 0,
-            typid: r[1] as u32,
-            datum: r[2],
-            is_true: r[3] != 0,
-        })
+        Ok(ConstHead { is_null: r[0] != 0, typid: r[1] as u32, datum: r[2], is_true: r[3] != 0 })
     }
     fn nulltest_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
         let nt = fd_get(crate::pg::node_ptr(node), FD_NTEST_TYPE);

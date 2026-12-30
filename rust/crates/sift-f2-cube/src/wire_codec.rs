@@ -93,15 +93,8 @@ pub fn put_var128(out: &mut Vec<u8>, mut v: u128) {
 
 #[inline]
 pub const fn ext_wire_mode(flags: u16) -> u8 {
-    (if (flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 {
-        SIFT_EXT_WIRE_COUNTS
-    } else {
-        0
-    }) | (if (flags & SIFT_SCUBE_EXTREMA_TOP2) != 0 {
-        SIFT_EXT_WIRE_TOP2
-    } else {
-        0
-    })
+    (if (flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 { SIFT_EXT_WIRE_COUNTS } else { 0 })
+        | (if (flags & SIFT_SCUBE_EXTREMA_TOP2) != 0 { SIFT_EXT_WIRE_TOP2 } else { 0 })
 }
 
 #[inline]
@@ -116,11 +109,7 @@ pub const fn ext_pack_delta(p: u32) -> u32 {
 
 #[inline]
 pub const fn ext_pack_make(delta: u32, cnt: u8) -> u32 {
-    if cnt == 0 || delta == 0 || delta > (SIFT_EXT_TOP2_DELTA_MAX as u32) {
-        0
-    } else {
-        ((cnt as u32) << 24) | delta
-    }
+    if cnt == 0 || delta == 0 || delta > (SIFT_EXT_TOP2_DELTA_MAX as u32) { 0 } else { ((cnt as u32) << 24) | delta }
 }
 
 #[inline]
@@ -128,13 +117,7 @@ pub const fn ext_want_top2_bound(cnt: u64, cnt2: u64) -> bool {
     cnt > 0 && cnt <= SIFT_EXT_TOP2_MAX_CNT && cnt2 > 0
 }
 
-pub fn encode_time_compact(
-    out: &mut Vec<u8>,
-    has_time: bool,
-    time_min: i64,
-    time_max: i64,
-    usecs_per_day: i64,
-) {
+pub fn encode_time_compact(out: &mut Vec<u8>, has_time: bool, time_min: i64, time_max: i64, usecs_per_day: i64) {
     if !has_time {
         put_u8(out, 0);
         return;

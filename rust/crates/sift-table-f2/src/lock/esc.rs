@@ -101,43 +101,19 @@ pub struct EscModes {
 
 pub const fn esc_intent_modes(mode: LockTupleMode) -> EscModes {
     match mode {
-        LockTupleMode::KeyShare => EscModes {
-            row: PgLockMode::AccessShare,
-            key: PgLockMode::NoLock,
-        },
-        LockTupleMode::Share => EscModes {
-            row: PgLockMode::RowShare,
-            key: PgLockMode::NoLock,
-        },
-        LockTupleMode::NoKeyExclusive => EscModes {
-            row: PgLockMode::RowExclusive,
-            key: PgLockMode::NoLock,
-        },
-        LockTupleMode::Exclusive => EscModes {
-            row: PgLockMode::RowExclusive,
-            key: PgLockMode::RowExclusive,
-        },
+        LockTupleMode::KeyShare => EscModes { row: PgLockMode::AccessShare, key: PgLockMode::NoLock },
+        LockTupleMode::Share => EscModes { row: PgLockMode::RowShare, key: PgLockMode::NoLock },
+        LockTupleMode::NoKeyExclusive => EscModes { row: PgLockMode::RowExclusive, key: PgLockMode::NoLock },
+        LockTupleMode::Exclusive => EscModes { row: PgLockMode::RowExclusive, key: PgLockMode::RowExclusive },
     }
 }
 
 pub const fn esc_coarse_modes(mode: LockTupleMode) -> EscModes {
     match mode {
-        LockTupleMode::KeyShare => EscModes {
-            row: PgLockMode::AccessShare,
-            key: PgLockMode::Share,
-        },
-        LockTupleMode::Share => EscModes {
-            row: PgLockMode::Share,
-            key: PgLockMode::NoLock,
-        },
-        LockTupleMode::NoKeyExclusive => EscModes {
-            row: PgLockMode::Exclusive,
-            key: PgLockMode::NoLock,
-        },
-        LockTupleMode::Exclusive => EscModes {
-            row: PgLockMode::AccessExclusive,
-            key: PgLockMode::NoLock,
-        },
+        LockTupleMode::KeyShare => EscModes { row: PgLockMode::AccessShare, key: PgLockMode::Share },
+        LockTupleMode::Share => EscModes { row: PgLockMode::Share, key: PgLockMode::NoLock },
+        LockTupleMode::NoKeyExclusive => EscModes { row: PgLockMode::Exclusive, key: PgLockMode::NoLock },
+        LockTupleMode::Exclusive => EscModes { row: PgLockMode::AccessExclusive, key: PgLockMode::NoLock },
     }
 }
 

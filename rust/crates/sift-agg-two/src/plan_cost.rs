@@ -2,8 +2,7 @@
 //! (`src/agg/two/{plan,label,spine}.c`).
 
 use sift_abi::agg::{
-    SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT,
-    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
+    SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
 };
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, NUMERICOID};
 
@@ -178,20 +177,10 @@ pub fn is_numeric_gen_agg(
     arg_is_row: bool,
     has_distinct: bool,
 ) -> bool {
-    if !in_pg_catalog
-        || name.is_empty()
-        || has_order
-        || !is_normal_kind
-        || is_variadic
-        || nargs != 1
-        || arg_is_row
-    {
+    if !in_pg_catalog || name.is_empty() || has_order || !is_normal_kind || is_variadic || nargs != 1 || arg_is_row {
         return false;
     }
-    if matches!(
-        name,
-        b"stddev" | b"stddev_samp" | b"stddev_pop" | b"variance" | b"var_samp" | b"var_pop"
-    ) {
+    if matches!(name, b"stddev" | b"stddev_samp" | b"stddev_pop" | b"variance" | b"var_samp" | b"var_pop") {
         return true;
     }
     has_distinct && matches!(name, b"min" | b"max")
@@ -236,11 +225,7 @@ pub const fn classify_two_agg_arg(
             return AGG_ACT_GEN;
         }
     }
-    if kind == SAGG_COUNT_DISTINCT {
-        AGG_ACT_NATIVE_FUSE_DIST
-    } else {
-        AGG_ACT_NATIVE
-    }
+    if kind == SAGG_COUNT_DISTINCT { AGG_ACT_NATIVE_FUSE_DIST } else { AGG_ACT_NATIVE }
 }
 
 /// Accumulates per-arm costs and deduplicates stored summary read costs (`build_two_path`).
@@ -280,17 +265,9 @@ pub fn accumulate_two_arm_costs(arms: &[TwoArmCostEntry]) -> TwoArmCostSummary {
 /// Computes `fold_cost` (`src/agg/two/plan.c`): post-join/HAVING evaluation + group spill cost.
 #[must_use]
 pub fn compute_fold_cost(inp: &TwoFoldCostInput) -> f64 {
-    let denom = if !inp.has_having {
-        1.0
-    } else {
-        inp.having_sel.max(1.0 / inp.cells.max(1.0))
-    };
+    let denom = if !inp.has_having { 1.0 } else { inp.having_sel.max(1.0 / inp.cells.max(1.0)) };
     let groups = (inp.groups / denom).min(inp.cells.max(1.0));
-    inp.join_startup
-        + inp.test_startup
-        + inp.cells * inp.join_per_tuple
-        + groups * inp.test_per_tuple
-        + inp.spill_cost
+    inp.join_startup + inp.test_startup + inp.cells * inp.join_per_tuple + groups * inp.test_per_tuple + inp.spill_cost
 }
 
 /// Computes the startup cost prior to `sift_two_gen_fits` and outer-dim row scaling.
@@ -308,21 +285,9 @@ pub fn combine_arm_and_dim_costs(
     cpu_operator_cost: f64,
 ) -> (f64, f64, f64) {
     let (base_startup, richest, richest_rows, mut fold_cells, dup_read) = if use_stored {
-        (
-            sum.startup,
-            sum.richest,
-            sum.richest_rows,
-            sum.fold_cells,
-            sum.dup_summary_read,
-        )
+        (sum.startup, sum.richest, sum.richest_rows, sum.fold_cells, sum.dup_summary_read)
     } else {
-        (
-            sum.raw_startup,
-            sum.raw_richest,
-            sum.raw_richest_rows,
-            sum.raw_fold_cells,
-            0.0,
-        )
+        (sum.raw_startup, sum.raw_richest, sum.raw_richest_rows, sum.raw_fold_cells, 0.0)
     };
     let mut startup = if arms_stream {
         richest + (fold_cells - richest_rows).max(0.0) * cpu_tuple_cost
@@ -356,20 +321,12 @@ pub fn finalize_two_path_cost(
     cpu_operator_cost: f64,
     cpu_tuple_cost: f64,
 ) -> TwoPathCostFinal {
-    let mut startup = startup_before_fold
-        + fold_cells * cpu_operator_cost * ((nkeys + naggs) as f64)
-        + fold_extra_cost;
+    let mut startup = startup_before_fold + fold_cells * cpu_operator_cost * ((nkeys + naggs) as f64) + fold_extra_cost;
     if sorted && groups > 1.0 {
         startup += 2.0 * cpu_operator_cost * groups * groups.log2();
     }
     let groups_est = groups.clamp(0.0, i32::MAX as f64) as u32;
-    TwoPathCostFinal {
-        startup,
-        total: startup + groups * cpu_tuple_cost,
-        cells,
-        fold_cells,
-        groups_est,
-    }
+    TwoPathCostFinal { startup, total: startup + groups * cpu_tuple_cost, cells, fold_cells, groups_est }
 }
 
 /// Reduces per-arm cell classifications into a single `CellRead` (`cell_read` in `label.c`).
@@ -420,8 +377,7 @@ pub fn format_agg_label(
     if name == "count" && !has_distinct && cell_read == CELL_READ_ROW {
         return "count(*)".to_owned();
     }
-    if name == "count" && has_distinct && (cell_read == CELL_READ_ROW || cell_read == CELL_READ_KEY)
-    {
+    if name == "count" && has_distinct && (cell_read == CELL_READ_ROW || cell_read == CELL_READ_KEY) {
         return if cell_read == CELL_READ_ROW {
             "count(DISTINCT row)".to_owned()
         } else {
@@ -435,11 +391,7 @@ pub fn format_agg_label(
         _ => "key",
     };
     let dist_str = if has_distinct { "DISTINCT " } else { "" };
-    let int8_str = if name == "sum" && is_int8 {
-        " int8"
-    } else {
-        ""
-    };
+    let int8_str = if name == "sum" && is_int8 { " int8" } else { "" };
     format!("{name}({dist_str}{read_str}{int8_str})")
 }
 
@@ -524,19 +476,12 @@ pub fn resolve_vars_side(var_sides: &[i32]) -> i32 {
 /// Checks whether every Var in a join qual belongs to arms or dims `<= dim_idx` (`in_step_rels`).
 #[must_use]
 pub fn vars_in_step_rels(var_sides: &[i32], dim_idx: i32) -> bool {
-    var_sides
-        .iter()
-        .all(|&s| s >= 0 && (s == 0 || s - 1 <= dim_idx))
+    var_sides.iter().all(|&s| s >= 0 && (s == 0 || s - 1 <= dim_idx))
 }
 
 /// Checks dimension attribute-count and hash-budget limits (`try_join_path` in `spine.c`).
 #[must_use]
-pub fn join_dims_within_budget(
-    rows: &[f64],
-    widths: &[i32],
-    nattrs: &[i32],
-    hash_budget: f64,
-) -> bool {
+pub fn join_dims_within_budget(rows: &[f64], widths: &[i32], nattrs: &[i32], hash_budget: f64) -> bool {
     let mut attrs = 0i64;
     let mut total_bytes = 0.0f64;
     for ((&r, &w), &na) in rows.iter().zip(widths.iter()).zip(nattrs.iter()) {

@@ -21,12 +21,7 @@ pub(crate) const fn winvar_is_stddev(kind: u32) -> bool {
 /// Adds one `f64` value to `(n, sx, sxx)` using PostgreSQL-compatible Welford semantics.
 /// Returns `false` if finite inputs overflowed to infinity.
 pub fn winvar_f64_add(n: &mut u64, sx: &mut f64, sxx: &mut f64, x: f64) -> bool {
-    let mut acc = WelfordAcc {
-        n: *n as i64,
-        sx: *sx,
-        sxx: *sxx,
-        flags: 0,
-    };
+    let mut acc = WelfordAcc { n: *n as i64, sx: *sx, sxx: *sxx, flags: 0 };
     let old_n = *n;
     let old_sx = *sx;
     acc.add(x);
@@ -53,11 +48,7 @@ pub fn winvar_f64_final(n: u64, sxx: f64, kind: u32) -> Option<f64> {
     }
     let nf = n as f64;
     let var = sxx / if sample { nf - 1.0 } else { nf };
-    Some(if winvar_is_stddev(kind) {
-        var.sqrt()
-    } else {
-        var
-    })
+    Some(if winvar_is_stddev(kind) { var.sqrt() } else { var })
 }
 
 /// Adds `b` into 256-bit unsigned little-endian limb array `a`; returns `false` on overflow.
@@ -140,12 +131,7 @@ pub fn winvar_int_add(n: &mut u64, sx: &mut i128, sxx: &mut [u64; 4], x: i64) ->
 
 /// Finalizes exact 256-bit numerator and 128-bit denominator for integer window variance.
 /// Returns `None` on overflow; `Some((is_null, num, den))` otherwise.
-pub fn winvar_int_final(
-    n: u64,
-    sx: i128,
-    sxx: &[u64; 4],
-    kind: u32,
-) -> Option<(bool, [u64; 4], u128)> {
+pub fn winvar_int_final(n: u64, sx: i128, sxx: &[u64; 4], kind: u32) -> Option<(bool, [u64; 4], u128)> {
     let sample = winvar_is_sample(kind);
     if n == 0 || (sample && n <= 1) {
         return Some((true, [0u64; 4], 0));
@@ -159,10 +145,6 @@ pub fn winvar_int_final(
     } else {
         [0u64; 4]
     };
-    let den = if sample {
-        u128::from(n) * u128::from(n - 1)
-    } else {
-        u128::from(n) * u128::from(n)
-    };
+    let den = if sample { u128::from(n) * u128::from(n - 1) } else { u128::from(n) * u128::from(n) };
     Some((false, num, den))
 }

@@ -2,17 +2,15 @@ use super::impact_members::CScopeKeyRangeChunk;
 use super::pack_open::{sift_rs_f2b_ctree_open, sift_rs_f2b_scope_open_ref};
 use super::pg_leaf::{
     PartHdrPrefix, sift_pg_col_meta_caps, sift_pg_invariant_fail, sift_pg_maint_can_write_since,
-    sift_pg_manifest_new_gen, sift_pg_part_header_blk, sift_pg_part_open,
-    sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_part_write_cost,
-    sift_pg_seg_corrupt,
+    sift_pg_manifest_new_gen, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_read_sec_bytes,
+    sift_pg_part_section, sift_pg_part_write_cost, sift_pg_seg_corrupt,
 };
 use super::route_members::{CSiftPairCkptV2Hdr, CSiftScopeReadMask};
 use super::scan_storage::{CSiftScopeStorage, sift_rs_f2b_write_sections};
 use super::{CScopeDeltaJournalHdr, CSiftScopeSection, SIFT_SMETA_DICT64};
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{
-    SiftPairCkptV2HdrC, SiftScopeMetaC, SiftScopePoolC, SiftScopeReadMaskC, SiftScopeSectionC,
-    sift_f2a_scpool_read_fn,
+    SiftPairCkptV2HdrC, SiftScopeMetaC, SiftScopePoolC, SiftScopeReadMaskC, SiftScopeSectionC, sift_f2a_scpool_read_fn,
 };
 use crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members;
 use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_open_range};
@@ -23,11 +21,10 @@ use crate::f2::scope::common::{
 use crate::scope::store::chunk::planes_io::sift_rs_f2b_ctree_verify;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_bridge_pin_rel, sift_pg_bridge_register_cbs, sift_pg_bridge_register_mcxt,
-    sift_pg_bridge_unpin_lockrel, sift_pg_col_meta_upgrade_minor, sift_pg_delta_stats_merge,
-    sift_pg_key_members_run, sift_pg_meta_probe_step, sift_pg_par_bg_env, sift_pg_par_maint_ok,
-    sift_pg_scope_key_datum, sift_pg_spool_read_row, sift_pg_spool_rewind, sift_pg_spool_write_row,
-    sift_pg_unnamed_register, sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch,
+    sift_pg_bridge_pin_rel, sift_pg_bridge_register_cbs, sift_pg_bridge_register_mcxt, sift_pg_bridge_unpin_lockrel,
+    sift_pg_col_meta_upgrade_minor, sift_pg_delta_stats_merge, sift_pg_key_members_run, sift_pg_meta_probe_step,
+    sift_pg_par_bg_env, sift_pg_par_maint_ok, sift_pg_scope_key_datum, sift_pg_spool_read_row, sift_pg_spool_rewind,
+    sift_pg_spool_write_row, sift_pg_unnamed_register, sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch,
     sift_pg_xs_explain_info, sift_pg_xs_group, sift_pg_xs_prop_text, sift_pg_xs_prop_u64,
 };
 use crate::shared::CSecInput;
@@ -84,18 +81,14 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         *ok_out = false;
         let hdr = &*hdr_ptr;
         let mut ctree_ok = false;
-        super::ctree_open_rt::open_part_then(
-            rel,
-            hdr.base_header_blk,
-            hdr.base_part_gen,
-            |part| sift_rs_f2b_ctree_open(rel, part, m_ptr.cast(), flags, &mut ctree_ok),
-        )?;
+        super::ctree_open_rt::open_part_then(rel, hdr.base_header_blk, hdr.base_part_gen, |part| {
+            sift_rs_f2b_ctree_open(rel, part, m_ptr.cast(), flags, &mut ctree_ok)
+        })?;
         if !ctree_ok {
             sift_host_free(raw);
             return Ok(());
         }
-        let dm_raw =
-            crate::f2::scope::store::common::host_palloc(size_of::<SiftScopeMetaC>(), true)?;
+        let dm_raw = crate::f2::scope::store::common::host_palloc(size_of::<SiftScopeMetaC>(), true)?;
         let dm = dm_raw.cast::<SiftScopeMetaC>();
         let dsec = SiftScopeSectionC {
             p: raw.cast::<c_char>(),
@@ -135,8 +128,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         m.delta_base_blk = hdr.base_header_blk;
         let eff_base = dj_effective_base_nbytes(hdr.base_nbytes, hdr.reserved[0], hdr.flags);
         m.delta_base_nbytes = eff_base.min(u64::from(u32::MAX)) as u32;
-        m.delta_journal_bytes =
-            (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(hdr.comp_len);
+        m.delta_journal_bytes = (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(hdr.comp_len);
         m.hdr.nparts = dmr.hdr.nparts;
         m.hdr.max_part_gen = dmr.hdr.max_part_gen;
         m.hdr.total_granules = dmr.hdr.total_granules;
@@ -186,13 +178,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
         sift_host_free(raw);
         close_res?;
         let mut base_part = ptr::null_mut();
-        sift_pg_part_open(
-            rel,
-            hdr.base_header_blk,
-            hdr.base_part_gen,
-            0,
-            &mut base_part,
-        )?;
+        sift_pg_part_open(rel, hdr.base_header_blk, hdr.base_part_gen, 0, &mut base_part)?;
         sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel, base_part, err))
     }
 }
@@ -231,11 +217,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_base_info(
         if old.delta_base_gen != 0 {
             *base_gen = old.delta_base_gen;
             *base_blk = old.delta_base_blk;
-            *base_nbytes64 = if raw_b > 0 {
-                raw_b
-            } else {
-                u64::from(old.delta_base_nbytes)
-            };
+            *base_nbytes64 = if raw_b > 0 { raw_b } else { u64::from(old.delta_base_nbytes) };
         } else {
             *base_gen = (*ocr.part.cast::<PartHdrPrefix>()).part_gen;
             *base_blk = sift_pg_part_header_blk(ocr.part);
@@ -273,11 +255,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
         sift_pg_base::guard::call_host(|err| {
             sift_pg_col_meta_upgrade_minor(
                 rel.cast(),
-                if f25_ok {
-                    SIFT_F2_FMT_2_5
-                } else {
-                    SIFT_F2_FMT_2_4
-                },
+                if f25_ok { SIFT_F2_FMT_2_5 } else { SIFT_F2_FMT_2_4 },
                 SIFT_F25_SCOPE_OPT_SPLIT,
                 err,
             );
@@ -298,16 +276,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
             fill_arg: ptr::null_mut(),
         };
         let mut desc: CSiftPartDesc = FromZeros::new_zeroed();
-        sift_rs_f2b_write_sections(
-            rel.cast(),
-            ord,
-            &raw const sec,
-            1,
-            gen_id,
-            total_nkeys,
-            &raw mut desc,
-            ref_out,
-        )?;
+        sift_rs_f2b_write_sections(rel.cast(), ord, &raw const sec, 1, gen_id, total_nkeys, &raw mut desc, ref_out)?;
         if !summary.is_null() {
             ptr::write(summary, desc);
         }
@@ -315,9 +284,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
     }
 }
 /* ---- unnamed / chunk_part / route_members / ocr pure-Rust hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_unnamed_invariant(
-    count: i32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2b_hook_unnamed_invariant(count: i32) -> Result<(), sift_host::SiftError> {
     let msg = format!("scope: summaries of {count} relations unnamed at once");
     let cmsg = CString::new(msg).unwrap_or_default();
     unsafe { sift_pg_invariant_fail(cmsg.as_ptr()) }
@@ -344,13 +311,7 @@ pub(crate) unsafe fn sift_f2b_hook_pck2_read_hdr(
     h_out: *mut CSiftPairCkptV2Hdr,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_pck2_read_hdr(
-            s.cast::<SiftScopeSectionC>(),
-            h_out.cast::<SiftPairCkptV2HdrC>(),
-            ok_out,
-        )
-    }
+    unsafe { sift_rs_f2a_pck2_read_hdr(s.cast::<SiftScopeSectionC>(), h_out.cast::<SiftPairCkptV2HdrC>(), ok_out) }
 }
 pub(crate) unsafe fn sift_f2b_hook_meta_route_secs(
     m_ptr: *const SiftScopeMetaC,
@@ -399,13 +360,7 @@ pub(crate) unsafe fn open_active_ref_lazy(
     meta_gen: u64,
     meta: *mut SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
-    let sref = CSiftManifestScopeRef {
-        scope_ord: 0,
-        flags: 1,
-        pad: 0,
-        header_blk,
-        meta_gen,
-    };
+    let sref = CSiftManifestScopeRef { scope_ord: 0, flags: 1, pad: 0, header_blk, meta_gen };
     unsafe { sift_rs_f2b_scope_open_ref(index, &sref, meta.cast(), 1) }
 }
 pub(crate) unsafe fn open_desc_lazy(

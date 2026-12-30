@@ -1,6 +1,4 @@
-use crate::abi::spec::{
-    CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, SIFT_STAR_MAX_DIMS,
-};
+use crate::abi::spec::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, SIFT_STAR_MAX_DIMS};
 use crate::common::{agg_class_of_oid, opt_slice};
 use crate::consts::{SIFT_AGG_MAX_DERIVE, SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS, SIFT_TOURN_MAX_K};
 use crate::host::{sift_rs_un_bs_set_all, sift_rs_un_gather_dict_strview};
@@ -17,10 +15,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_agg_exec::agg_tail::{
-    array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull,
-    is_plain_date_col, par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type,
-    recfn_value_cast_fn, test_dim_rcol_attr_ok, topn_partition_payload, topn_tournament_rows,
-    two_key_input_dim_ok,
+    array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull, is_plain_date_col,
+    par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok,
+    topn_partition_payload, topn_tournament_rows, two_key_input_dim_ok,
 };
 pub use sift_pg_base::abi::consts::SVD_PG_EXPR;
 use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY};
@@ -66,11 +63,7 @@ fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
         if !d.dense {
             return *d.col[d.shape.nkeys as usize + pay].add(row);
         }
-        let width = if d.shape.pcls[pay] == SSC_INT && d.shape.pwidth[pay] != 0 {
-            d.shape.pwidth[pay]
-        } else {
-            8
-        };
+        let width = if d.shape.pcls[pay] == SSC_INT && d.shape.pwidth[pay] != 0 { d.shape.pwidth[pay] } else { 8 };
         let p = d.dpay[pay];
         match width {
             1 => (*p.cast::<i8>().add(row)) as i64 as u64,
@@ -137,11 +130,7 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
         }
         let bits = star_pay_bits(d, p, r);
         if d.shape.pcls[p] == SSC_INT {
-            *out = CPgInterval {
-                time: 0,
-                day: bits as i32,
-                month: 0,
-            };
+            *out = CPgInterval { time: 0, day: bits as i32, month: 0 };
         } else {
             sift_pg_base::guard::copy_opt(
                 d.arena.add(bits as usize).cast::<u8>(),
@@ -190,18 +179,7 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
 /* ---- 2. Bridges for month_shift.c, cells.c, recordset.c, exists_lookup.c, array_test.c, test_dim.c ---- */
 #[inline]
 fn col_is_plain_date(c: &CSiftAggCol) -> bool {
-    is_plain_date_col(
-        c.derive,
-        c.src,
-        c.attno,
-        c.scale,
-        c.jleaf,
-        c.jtype,
-        c.jsonb_cast,
-        c.jmember,
-        c.jint,
-        c.typid,
-    )
+    is_plain_date_col(c.derive, c.src, c.attno, c.scale, c.jleaf, c.jtype, c.jsonb_cast, c.jmember, c.jint, c.typid)
 }
 pub unsafe fn sift_rs_un_is_plain_date_col(dc: *const CSiftAggCol) -> bool {
     unsafe { dc.as_ref().is_some_and(col_is_plain_date) }
@@ -224,24 +202,13 @@ pub unsafe fn sift_rs_un_rdim_iv_pay(x: *const CSiftAggExt, rdim: c_int, attno: 
     }
     unsafe {
         let xe = &*x;
-        if rdim < 0
-            || rdim >= xe.ndims
-            || attno < 1
-            || attno > xe.nrcol
-            || (attno as usize) > xe.rcol.len()
-        {
+        if rdim < 0 || rdim >= xe.ndims || attno < 1 || attno > xe.nrcol || (attno as usize) > xe.rcol.len() {
             return -1;
         }
         let ic = &xe.rcol[(attno - 1) as usize];
         let rd = &xe.dim[rdim as usize];
-        let ptype = if ic.slot >= 0 && (ic.slot as usize) < SIFT_STAR_MAX_PAY {
-            rd.ptype[ic.slot as usize]
-        } else {
-            0
-        };
-        if rdim_iv_pay_ok(
-            ic.derive, ic.src, ic.dim, rdim, ic.slot, ic.typid, ic.scale, rd.mode, rd.npay, ptype,
-        ) {
+        let ptype = if ic.slot >= 0 && (ic.slot as usize) < SIFT_STAR_MAX_PAY { rd.ptype[ic.slot as usize] } else { 0 };
+        if rdim_iv_pay_ok(ic.derive, ic.src, ic.dim, rdim, ic.slot, ic.typid, ic.scale, rd.mode, rd.npay, ptype) {
             ic.slot
         } else {
             -1
@@ -258,24 +225,14 @@ pub unsafe fn sift_rs_un_two_key_dim_input(
     }
     unsafe {
         let c = &*col;
-        if two_key_input_dim_ok(
-            c.derive,
-            c.src,
-            c.dim,
-            lookup_dims,
-            c.slot,
-            SIFT_STAR_MAX_PAY as i32,
-        ) {
+        if two_key_input_dim_ok(c.derive, c.src, c.dim, lookup_dims, c.slot, SIFT_STAR_MAX_PAY as i32) {
             *key_lookup_dims |= 1u32 << (c.dim as u32);
             return true;
         }
         false
     }
 }
-pub unsafe fn sift_rs_un_filter_dist_only_notnull(
-    spec: *const CSiftAggSpec,
-    fclause_1based: c_int,
-) -> bool {
+pub unsafe fn sift_rs_un_filter_dist_only_notnull(spec: *const CSiftAggSpec, fclause_1based: c_int) -> bool {
     if spec.is_null() {
         return false;
     }
@@ -358,12 +315,7 @@ pub fn sift_rs_un_recfn_cast_fn(vread: u32, typid: u32) -> u32 {
 pub fn sift_rs_un_recfn_col_type(typid: u32) -> u32 {
     recfn_col_vec_type(typid, agg_class_of_oid(typid))
 }
-pub fn sift_rs_un_exists_types_compat(
-    fn_type: u32,
-    fn_base: u32,
-    lk_type: u32,
-    lk_base: u32,
-) -> bool {
+pub fn sift_rs_un_exists_types_compat(fn_type: u32, fn_base: u32, lk_type: u32, lk_base: u32) -> bool {
     exists_types_compatible(fn_type, fn_base, lk_type, lk_base)
 }
 pub fn sift_rs_un_array_elem_type_ok(typid: u32) -> bool {
@@ -371,15 +323,7 @@ pub fn sift_rs_un_array_elem_type_ok(typid: u32) -> bool {
 }
 pub fn sift_rs_un_test_dim_rcol_attr_ok(rc: &CSiftAggCol, is_json_vatt: bool) -> bool {
     let c = rc;
-    test_dim_rcol_attr_ok(
-        c.src,
-        c.jmember,
-        c.jint,
-        c.jleaf,
-        c.jtype,
-        is_json_vatt,
-        c.typid,
-    )
+    test_dim_rcol_attr_ok(c.src, c.jmember, c.jint, c.jleaf, c.jtype, is_json_vatt, c.typid)
 }
 /* ---- 3. Pairs gather / late mask helpers (`pairs_host.c`) ---- */
 pub unsafe fn sift_rs_un_late_elem_mask(e: *const CSiftAggXElem) -> u64 {
@@ -435,14 +379,7 @@ pub unsafe fn sift_rs_un_pairs_gather(
         let nc = ncols.max(0) as usize;
         let ne = nel.max(0) as usize;
         for i in 0..nc {
-            sift_vec_gather(
-                *out.add(i),
-                *out_valid.add(i),
-                *out_data.add(i),
-                fact.add(i),
-                pidx,
-                m,
-            );
+            sift_vec_gather(*out.add(i), *out_valid.add(i), *out_data.add(i), fact.add(i), pidx, m);
         }
         for c in 0..ne {
             if ((eused >> (c as u32)) & 1) == 0 {
@@ -450,25 +387,10 @@ pub unsafe fn sift_rs_un_pairs_gather(
             }
             let s = nc + c;
             let ev = &*elems.add(c);
-            if ev.r#type == SVEC_DICT32 && !ev.dict.is_null() && *pipe_types.add(s) == SVEC_STRVIEW
-            {
-                sift_rs_un_gather_dict_strview(
-                    *out.add(s),
-                    *out_valid.add(s),
-                    *out_data.add(s),
-                    ev,
-                    eidx,
-                    m,
-                );
+            if ev.r#type == SVEC_DICT32 && !ev.dict.is_null() && *pipe_types.add(s) == SVEC_STRVIEW {
+                sift_rs_un_gather_dict_strview(*out.add(s), *out_valid.add(s), *out_data.add(s), ev, eidx, m);
             } else {
-                sift_vec_gather(
-                    *out.add(s),
-                    *out_valid.add(s),
-                    *out_data.add(s),
-                    ev,
-                    eidx,
-                    m,
-                );
+                sift_vec_gather(*out.add(s), *out_valid.add(s), *out_data.add(s), ev, eidx, m);
             }
         }
         sift_rs_un_bs_set_all(bs, m);
@@ -543,10 +465,7 @@ pub unsafe fn sift_rs_topn_partition_payload(
     }
 }
 /* ---- 5. Parallel scan stats & engine init (`par/node_pg.c`, `par/exec_pg_ext.c`) ---- */
-pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(
-    stats: *mut CSiftAggScanStats,
-    ws: *const CSiftAggParWorkerStats,
-) {
+pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(stats: *mut CSiftAggScanStats, ws: *const CSiftAggParWorkerStats) {
     if stats.is_null() || ws.is_null() {
         return;
     }

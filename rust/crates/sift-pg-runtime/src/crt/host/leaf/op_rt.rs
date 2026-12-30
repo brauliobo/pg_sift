@@ -4,8 +4,8 @@ use crate::crt::errctx_extlock;
 use crate::crt::host::leaf::queries;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    CErrorDataHead, CSiftCheck, CSiftOwnerSql, FreeErrorData, INT8ARRAYOID, MemoryContextDelete,
-    SIFT_CHECK_WHOLE, SPI_OK_SELECT, sift_catalog, sift_pg_tranche_new, sift_pg_tranche_register,
+    CErrorDataHead, CSiftCheck, CSiftOwnerSql, FreeErrorData, INT8ARRAYOID, MemoryContextDelete, SIFT_CHECK_WHOLE,
+    SPI_OK_SELECT, sift_catalog, sift_pg_tranche_new, sift_pg_tranche_register,
 };
 use crate::crt::host::shm;
 use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, pg_err};
@@ -42,24 +42,13 @@ unsafe extern "C" fn part_appends_init(ptr: *mut c_void, _arg: *mut c_void) {
         sift_pg_base::zero::zero_slice(base, SIFT_PART_APPEND_SLOTS * 128);
     }
 }
-unsafe extern "C" fn mc_same_group(
-    a: *const combiner::CCombHdr,
-    b: *const combiner::CCombHdr,
-) -> bool {
+unsafe extern "C" fn mc_same_group(a: *const combiner::CCombHdr, b: *const combiner::CCombHdr) -> bool {
     unsafe { crate::crt::manifest_combiner::sift_rs_r3_mc_same_relation(a, b) }
 }
-unsafe extern "C" fn mc_apply_batch(
-    ctx: *mut c_void,
-    batch: *const *mut combiner::CCombHdr,
-    n: u32,
-) {
+unsafe extern "C" fn mc_apply_batch(ctx: *mut c_void, batch: *const *mut combiner::CCombHdr, n: u32) {
     unsafe { manifest_combiner::publish_batch(ctx.cast(), batch, n) }
 }
-pub(crate) unsafe fn fsm_reuse_log(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    a_u0: u64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn fsm_reuse_log(a_p0: *mut u8, a_p1: *mut u8, a_u0: u64) -> Result<(), SiftError> {
     unsafe {
         let n = (a_u0 as usize).min(64);
         if n == 0 {
@@ -68,11 +57,7 @@ pub(crate) unsafe fn fsm_reuse_log(
         let mut rel_info = [0u32; 5];
         pg::sift_crt_pg_locator(a_p0.cast_const().cast(), rel_info.as_mut_ptr().cast());
         let mut rec = CSiftXlStructReuse {
-            locator: pg_types::CRelFileLocator {
-                spc_oid: rel_info[1],
-                db_oid: rel_info[2],
-                rel_number: rel_info[3],
-            },
+            locator: pg_types::CRelFileLocator { spc_oid: rel_info[1], db_oid: rel_info[2], rel_number: rel_info[3] },
             blocks: [0; 64],
         };
         let exts = sift_pg_base::guard::opt_slice(a_p1.cast::<wire::SiftFsmExtent>(), n);
@@ -109,12 +94,7 @@ pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut u8) -> Result<(), SiftError>
     unsafe {
         let fc = a_p0;
         if pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 0) != 0 {
-            return Err(pg_err(
-                ERRCODE_NULL_NOT_ALLOWED,
-                "scope follow record must not be null",
-                None,
-                None,
-            ));
+            return Err(pg_err(ERRCODE_NULL_NOT_ALLOWED, "scope follow record must not be null", None, None));
         }
         let arg0 = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0);
         let mut ga_u1: u64 = 0;
@@ -127,22 +107,10 @@ pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut u8) -> Result<(), SiftError>
         let n2 = pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 2) != 0;
         let values = [
             arg0 as usize,
-            if n1 {
-                0
-            } else {
-                pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) as usize
-            },
-            if n2 {
-                0
-            } else {
-                pg::sift_crt_pg_arg(fc.cast_const().cast(), 2) as usize
-            },
+            if n1 { 0 } else { pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) as usize },
+            if n2 { 0 } else { pg::sift_crt_pg_arg(fc.cast_const().cast(), 2) as usize },
         ];
-        let nulls = [
-            b' ' as c_char,
-            if n1 { b'n' } else { b' ' } as c_char,
-            if n2 { b'n' } else { b' ' } as c_char,
-        ];
+        let nulls = [b' ' as c_char, if n1 { b'n' } else { b' ' } as c_char, if n2 { b'n' } else { b' ' } as c_char];
         let q = CSiftOwnerSql {
             sql: c"SELECT sift._scope_refresh_for($1, $2, $3)".as_ptr(),
             nargs: 3,
@@ -179,13 +147,7 @@ pub(crate) unsafe fn mc_submit(
 }
 pub(crate) fn part_stripes() -> Result<*mut u8, SiftError> {
     unsafe {
-        partition_memory(
-            &PART_STRIPES_SHM,
-            c"sift_part_lock".as_ptr(),
-            SIFT_PART_LOCK_STRIPES,
-            part_stripes_init,
-            true,
-        )
+        partition_memory(&PART_STRIPES_SHM, c"sift_part_lock".as_ptr(), SIFT_PART_LOCK_STRIPES, part_stripes_init, true)
     }
 }
 pub(crate) fn part_appends() -> Result<*mut u8, SiftError> {
@@ -218,11 +180,7 @@ pub(crate) unsafe fn check_put_prob(
         let ed = &*a_p1.cast::<CErrorDataHead>();
         let seg = a_u0;
         let d2 = pg::sift_crt_pg_cstring_text(ed.message.cast())?;
-        let d3 = if !ed.detail.is_null() {
-            pg::sift_crt_pg_cstring_text(ed.detail.cast())?
-        } else {
-            0
-        };
+        let d3 = if !ed.detail.is_null() { pg::sift_crt_pg_cstring_text(ed.detail.cast())? } else { 0 };
         let vals: [usize; 4] = [ck.relid as usize, seg as usize, d2, d3];
         let nulls = [false, seg == SIFT_CHECK_WHOLE, false, ed.detail.is_null()];
         let res = crate::crt::host::crt_put_srf_row(ck.rows.cast(), &vals, &nulls);
@@ -230,11 +188,7 @@ pub(crate) unsafe fn check_put_prob(
         res
     }
 }
-pub(crate) unsafe fn check_dispatch_rel(
-    a_p0: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn check_dispatch_rel(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
     unsafe {
         let relid = a_u0 as u32;
         let am = queries::relid_relam(relid);
@@ -250,34 +204,19 @@ pub(crate) unsafe fn check_dispatch_rel(
         }
     }
 }
-pub(crate) unsafe fn check_one_exec(
-    a_p0: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-    a_i0: i64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn check_one_exec(a_p0: *mut u8, a_u0: u64, a_u1: u64, a_i0: i64) -> Result<(), SiftError> {
     unsafe {
         let (fc, relid, heapall, max_problems) = (a_p0, a_u0 as u32, a_u1 != 0, a_i0 as i32);
         let rsi = pg::sift_crt_pg_init_srf(fc.cast())?;
-        let ck =
-            &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CSiftCheck>() as u64)?
-                .cast::<CSiftCheck>();
-        (ck.relid, ck.rows, ck.max_problems, ck.cx) = (
-            relid,
-            rsi.cast(),
-            max_problems,
-            crate::crt::host::pg_syms::CurrentMemoryContext,
-        );
+        let ck = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CSiftCheck>() as u64)?
+            .cast::<CSiftCheck>();
+        (ck.relid, ck.rows, ck.max_problems, ck.cx) =
+            (relid, rsi.cast(), max_problems, crate::crt::host::pg_syms::CurrentMemoryContext);
         let scratch = pg::sift_crt_pg_create_allocset(ck.cx, c"sift check".as_ptr())?;
         let res = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
             sift_pg_base::pg::pg_try(|eb| {
-                errctx_extlock::sift_rs_r3_check_relation(
-                    core::ptr::from_mut(ck).cast(),
-                    relid,
-                    heapall,
-                    eb,
-                )
+                errctx_extlock::sift_rs_r3_check_relation(core::ptr::from_mut(ck).cast(), relid, heapall, eb)
             })
         };
         MemoryContextDelete(scratch.cast());
@@ -297,14 +236,10 @@ unsafe fn partition_memory(
         sift_pg_base::pg::pg_try(|eb| unsafe {
             sift_rs_dsm_try(name, count * 128 + 128, init, true, 0, &mut raw, eb)
         })?;
-        aligned = raw
-            .wrapping_byte_add(raw.cast::<u8>().align_offset(128))
-            .cast();
+        aligned = raw.wrapping_byte_add(raw.cast::<u8>().align_offset(128)).cast();
         cache.with(|c| c.set(aligned));
         if register {
-            unsafe {
-                sift_pg_tranche_register(c_int::from(aligned.cast::<u16>().read_unaligned()), name)
-            }
+            unsafe { sift_pg_tranche_register(c_int::from(aligned.cast::<u16>().read_unaligned()), name) }
         }
     }
     Ok(aligned)

@@ -8,25 +8,23 @@ use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::xid::xid_follows;
 use sift_abi::xid::xid_precedes;
 use sift_table_am::cache_util_engine::{
-    F2OrphanBatch, F2RowIndex, classify_alter_index_opt, granule_holds_all_tids,
-    mark_dense_vblock_seen, vm_clear_ranges_page_batches, vm_clear_ranges_stripe_mask,
+    F2OrphanBatch, F2RowIndex, classify_alter_index_opt, granule_holds_all_tids, mark_dense_vblock_seen,
+    vm_clear_ranges_page_batches, vm_clear_ranges_stripe_mask,
 };
 use sift_table_am::ddl_vac_engine::{
-    CurColSpec, F2VacDeadBatch, PartColId, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
-    SIFT_CHINT_AUTO, SIFT_CHINT_F4, SIFT_CMAP_DIRECT, SIFT_CMAP_MISSING, SIFT_CMAP_RECAST,
-    SIFT_CMAP_WIDEN_N64, VacPartInput, build_col_map_plan, ddl_is_time_oid,
-    ddl_type_storage_compat, plan_compact_chunks,
+    CurColSpec, F2VacDeadBatch, PartColId, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_F4,
+    SIFT_CMAP_DIRECT, SIFT_CMAP_MISSING, SIFT_CMAP_RECAST, SIFT_CMAP_WIDEN_N64, VacPartInput, build_col_map_plan,
+    ddl_is_time_oid, ddl_type_storage_compat, plan_compact_chunks,
 };
 use sift_table_am::f2_vac_orch::{
-    F2VacFullHost, F2VacSettleHost, F2VacStageHost, VacRelstatsCurrent, VacRelstatsNew, VacRunInit,
-    VacStageItemMeta, VacStagePartMeta, dv_xmax_removable, run_vac_full, run_vac_settle,
-    run_vac_stage, select_granule_dead_rows, sort_parts_by_held, stage_window_should_flush,
-    vac_relstats_dirty, vac_should_flush_l0,
+    F2VacFullHost, F2VacSettleHost, F2VacStageHost, VacRelstatsCurrent, VacRelstatsNew, VacRunInit, VacStageItemMeta,
+    VacStagePartMeta, dv_xmax_removable, run_vac_full, run_vac_settle, run_vac_stage, select_granule_dead_rows,
+    sort_parts_by_held, stage_window_should_flush, vac_relstats_dirty, vac_should_flush_l0,
 };
 use sift_table_am::vac_order::SIFT_VAC_BOUND_BYTES;
 use sift_table_am::vac_runs_engine::{
-    F2ParImageQueue, F2PathReadyRegistry, F2ValidateBitmap, StrayRangeNode, VacSortKey,
-    increment_bound_key, sel_popcount, tags_has_wide_blob,
+    F2ParImageQueue, F2PathReadyRegistry, F2ValidateBitmap, StrayRangeNode, VacSortKey, increment_bound_key,
+    sel_popcount, tags_has_wide_blob,
 };
 use sift_table_am::vm_plan::{vm_horizon_xid, vm_stripe, xid_newest};
 
@@ -86,22 +84,8 @@ fn ddl_col_map_and_compat_cases() {
     assert_eq!(entries[1].mode, SIFT_CMAP_DIRECT);
     assert_eq!(entries[2].mode, SIFT_CMAP_MISSING);
 
-    assert!(ddl_type_storage_compat(
-        false,
-        SIFT_CELL_INT as u8,
-        SIFT_CELL_INT as u8,
-        false,
-        false,
-        false
-    ));
-    assert!(!ddl_type_storage_compat(
-        false,
-        SIFT_CELL_INT as u8,
-        SIFT_CELL_STR as u8,
-        false,
-        false,
-        false
-    ));
+    assert!(ddl_type_storage_compat(false, SIFT_CELL_INT as u8, SIFT_CELL_INT as u8, false, false, false));
+    assert!(!ddl_type_storage_compat(false, SIFT_CELL_INT as u8, SIFT_CELL_STR as u8, false, false, false));
     assert!(ddl_is_time_oid(1082));
     assert!(!ddl_is_time_oid(23));
     let _ = SIFT_CMAP_RECAST;
@@ -120,22 +104,8 @@ fn vac_dead_batch_and_chunk_planner() {
     let mut hi1 = [0u8; SIFT_VAC_BOUND_BYTES];
     hi1[0] = 2;
     let parts = vec![
-        VacPartInput {
-            part_gen: 10,
-            nbytes: 100,
-            part_mem: 200,
-            min_xid: 50,
-            key_lo: lo1,
-            key_hi: hi1,
-        },
-        VacPartInput {
-            part_gen: 11,
-            nbytes: 100,
-            part_mem: 200,
-            min_xid: 40,
-            key_lo: lo1,
-            key_hi: hi1,
-        },
+        VacPartInput { part_gen: 10, nbytes: 100, part_mem: 200, min_xid: 50, key_lo: lo1, key_hi: hi1 },
+        VacPartInput { part_gen: 11, nbytes: 100, part_mem: 200, min_xid: 40, key_lo: lo1, key_hi: hi1 },
     ];
     let groups = plan_compact_chunks(&parts, &[10, 11], 1000, 1000);
     assert_eq!(groups.len(), 1);
@@ -152,11 +122,7 @@ fn cache_util_and_vac_runs_engines() {
     assert_eq!(ridx.prev(1), 0);
     assert_eq!(ridx.prev(0), -1);
 
-    assert!(granule_holds_all_tids(
-        (1u64 << 16) | 1,
-        (1u64 << 16) | 3,
-        3
-    ));
+    assert!(granule_holds_all_tids((1u64 << 16) | 1, (1u64 << 16) | 3, 3));
     let mut seen = [0u64; 5];
     mark_dense_vblock_seen((2u64 << 16) | 1, (2u64 << 16) | 3, 2, &mut seen);
     assert_eq!(seen[0], 0b111);
@@ -178,31 +144,14 @@ fn cache_util_and_vac_runs_engines() {
     assert!(increment_bound_key(&mut key));
     assert_eq!(key[SIFT_VAC_BOUND_BYTES - 1], 0xFF);
 
-    let a = VacSortKey {
-        xid: 5,
-        gen_id: 1,
-        part_xid: 5,
-        part_gen: 1,
-        lo: [0; SIFT_VAC_BOUND_BYTES],
-    };
+    let a = VacSortKey { xid: 5, gen_id: 1, part_xid: 5, part_gen: 1, lo: [0; SIFT_VAC_BOUND_BYTES] };
     let b = VacSortKey { xid: 6, ..a };
     assert!(a.cmp_order(&b, false).is_lt());
     let n = StrayRangeNode::cover(
-        StrayRangeNode {
-            lo: [1; SIFT_VAC_BOUND_BYTES],
-            hi: [3; SIFT_VAC_BOUND_BYTES],
-            live: true,
-        },
-        StrayRangeNode {
-            lo: [2; SIFT_VAC_BOUND_BYTES],
-            hi: [4; SIFT_VAC_BOUND_BYTES],
-            live: true,
-        },
+        StrayRangeNode { lo: [1; SIFT_VAC_BOUND_BYTES], hi: [3; SIFT_VAC_BOUND_BYTES], live: true },
+        StrayRangeNode { lo: [2; SIFT_VAC_BOUND_BYTES], hi: [4; SIFT_VAC_BOUND_BYTES], live: true },
     );
-    assert!(n.overlaps(Some((
-        &[2; SIFT_VAC_BOUND_BYTES],
-        &[5; SIFT_VAC_BOUND_BYTES]
-    ))));
+    assert!(n.overlaps(Some((&[2; SIFT_VAC_BOUND_BYTES], &[5; SIFT_VAC_BOUND_BYTES]))));
 
     let mut bm = F2ValidateBitmap::new(10, 4096);
     bm.mark(2, 3, 0);
@@ -234,28 +183,10 @@ fn f2_vac_orch_and_vm_plan_engines() {
     assert_eq!(vm_horizon_xid(50, 100), 50);
     let _ = vm_stripe(42);
 
-    assert!(stage_window_should_flush(
-        1,
-        true,
-        (90, 0),
-        (20, 0),
-        (100, 1000)
-    ));
-    assert!(!stage_window_should_flush(
-        1,
-        false,
-        (90, 0),
-        (20, 0),
-        (100, 1000)
-    ));
+    assert!(stage_window_should_flush(1, true, (90, 0), (20, 0), (100, 1000)));
+    assert!(!stage_window_should_flush(1, false, (90, 0), (20, 0), (100, 1000)));
     assert!(vac_relstats_dirty(
-        VacRelstatsCurrent {
-            relpages: 10,
-            reltuples: 5.0,
-            relallvisible: 1,
-            relallfrozen: 1,
-            relfrozenxid: 10,
-        },
+        VacRelstatsCurrent { relpages: 10, reltuples: 5.0, relallvisible: 1, relallfrozen: 1, relfrozenxid: 10 },
         VacRelstatsNew {
             nb: 11,
             live: 5.0,
@@ -268,13 +199,7 @@ fn f2_vac_orch_and_vm_plan_engines() {
         },
     ));
     assert!(!vac_relstats_dirty(
-        VacRelstatsCurrent {
-            relpages: 10,
-            reltuples: 5.0,
-            relallvisible: 1,
-            relallfrozen: 1,
-            relfrozenxid: 10,
-        },
+        VacRelstatsCurrent { relpages: 10, reltuples: 5.0, relallvisible: 1, relallfrozen: 1, relfrozenxid: 10 },
         VacRelstatsNew {
             nb: 10,
             live: 5.0,
@@ -293,25 +218,11 @@ fn f2_vac_orch_and_vm_plan_engines() {
     sort_parts_by_held(&mut held);
     assert_eq!(held, vec![(1, 10), (2, 10), (0, 30)]);
 
-    let dead = select_granule_dead_rows(
-        4,
-        false,
-        false,
-        false,
-        &[1, 3],
-        &[5, 25],
-        &[4, 4, 7, 4],
-        10,
-        |x| x == 5,
-        |x| x == 7,
-    );
+    let dead =
+        select_granule_dead_rows(4, false, false, false, &[1, 3], &[5, 25], &[4, 4, 7, 4], 10, |x| x == 5, |x| x == 7);
     assert_eq!(dead, vec![1, 2]);
-    assert!(vac_should_flush_l0(
-        true, false, false, false, true, 2048, 2048
-    ));
-    assert!(!vac_should_flush_l0(
-        true, false, false, false, true, 100, 2048
-    ));
+    assert!(vac_should_flush_l0(true, false, false, false, true, 2048, 2048));
+    assert!(!vac_should_flush_l0(true, false, false, false, true, 100, 2048));
 
     struct MockStage {
         pages_left: usize,
@@ -355,32 +266,17 @@ fn f2_vac_orch_and_vm_plan_engines() {
                 return Ok(None);
             }
             self.items_left -= 1;
-            Ok(Some(VacStageItemMeta {
-                same_gen: true,
-                nbytes: 60,
-                part_mem: 100,
-            }))
+            Ok(Some(VacStageItemMeta { same_gen: true, nbytes: 60, part_mem: 100 }))
         }
         fn stage_grp_write(&mut self) -> Result<(), ()> {
             Ok(())
         }
-        fn stage_flush_window(
-            &mut self,
-            _bytes: u64,
-            _count: i32,
-            rem: &mut u64,
-            _final_win: bool,
-        ) -> Result<(), ()> {
+        fn stage_flush_window(&mut self, _bytes: u64, _count: i32, rem: &mut u64, _final_win: bool) -> Result<(), ()> {
             self.flushed += 1;
             *rem = rem.saturating_sub(10);
             Ok(())
         }
-        fn stage_batch_publish(
-            &mut self,
-            left: &mut u64,
-            rem: u64,
-            plan: &mut bool,
-        ) -> Result<(), ()> {
+        fn stage_batch_publish(&mut self, left: &mut u64, rem: u64, plan: &mut bool) -> Result<(), ()> {
             *left = rem;
             *plan = true;
             Ok(())
@@ -390,12 +286,7 @@ fn f2_vac_orch_and_vm_plan_engines() {
             Ok(0)
         }
     }
-    let mut ms = MockStage {
-        pages_left: 1,
-        items_left: 2,
-        flushed: 0,
-        ended: false,
-    };
+    let mut ms = MockStage { pages_left: 1, items_left: 2, flushed: 0, ended: false };
     let (mut left, mut plan, mut def) = (100u64, false, false);
     assert!(run_vac_stage(&mut ms, &mut left, &mut plan, &mut def).unwrap());
     assert_eq!(ms.flushed, 2);
@@ -415,12 +306,7 @@ fn f2_vac_orch_and_vm_plan_engines() {
         fn settle_delay(&mut self) -> Result<bool, ()> {
             Ok(false)
         }
-        fn settle_try_stage(
-            &mut self,
-            _: &mut u64,
-            _: &mut bool,
-            _: &mut bool,
-        ) -> Result<bool, ()> {
+        fn settle_try_stage(&mut self, _: &mut u64, _: &mut bool, _: &mut bool) -> Result<bool, ()> {
             Ok(false)
         }
         fn settle_lock(&mut self) -> Result<(), ()> {
@@ -453,11 +339,7 @@ fn f2_vac_orch_and_vm_plan_engines() {
             Ok(())
         }
     }
-    let mut mset = MockSettle {
-        locked: false,
-        unlocked: false,
-        compact_called: false,
-    };
+    let mut mset = MockSettle { locked: false, unlocked: false, compact_called: false };
     let mut l2 = 50u64;
     assert!(!run_vac_settle(&mut mset, false, &mut l2).unwrap());
     assert!(mset.locked && mset.unlocked && mset.compact_called);
@@ -470,13 +352,7 @@ fn f2_vac_orch_and_vm_plan_engines() {
     impl F2VacFullHost for MockFull {
         type Err = ();
         fn vac_begin(&mut self) -> Result<VacRunInit, ()> {
-            Ok(VacRunInit {
-                nparts: 2,
-                old_fx: 100,
-                rewrite_budget: 500,
-                use_window: false,
-                skip_indexes: false,
-            })
+            Ok(VacRunInit { nparts: 2, old_fx: 100, rewrite_budget: 500, use_window: false, skip_indexes: false })
         }
         fn vac_step_spent(&mut self) -> Result<bool, ()> {
             Ok(false)
@@ -522,11 +398,7 @@ fn f2_vac_orch_and_vm_plan_engines() {
             Ok(())
         }
     }
-    let mut mf = MockFull {
-        settled_order: Vec::new(),
-        read_ended: false,
-        finied: false,
-    };
+    let mut mf = MockFull { settled_order: Vec::new(), read_ended: false, finied: false };
     run_vac_full(&mut mf).unwrap();
     assert_eq!(mf.settled_order, vec![1, 0]);
     assert!(mf.read_ended && mf.finied);

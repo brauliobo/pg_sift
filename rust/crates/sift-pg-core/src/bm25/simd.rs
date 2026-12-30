@@ -1,7 +1,6 @@
 pub use crate::abi::consts::SIFT_GROUP_SHIFT;
 pub(crate) use crate::bm25::tails::{
-    bmw_minmax_tail, ef_pack_tail, finish_postw_stats, grp_scan_tail, max_off_tail, om_scan_tail,
-    vop_tail_inline,
+    bmw_minmax_tail, ef_pack_tail, finish_postw_stats, grp_scan_tail, max_off_tail, om_scan_tail, vop_tail_inline,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -27,47 +26,22 @@ sift_pg_base::from_zeros!(SiftGrp);
 #[derive(Copy, Clone, Debug)]
 pub struct SiftKernels {
     pub popcount: unsafe extern "C" fn(p: *const u8, n: usize) -> u64,
-    pub and2: unsafe extern "C" fn(
-        a: *const SiftGrp,
-        b: *const SiftGrp,
-        mask: *const u64,
-        o: *mut SiftGrp,
-        buf: *mut u8,
-    ),
-    pub or2:
-        unsafe extern "C" fn(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8),
-    pub andnot:
-        unsafe extern "C" fn(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8),
+    pub and2:
+        unsafe extern "C" fn(a: *const SiftGrp, b: *const SiftGrp, mask: *const u64, o: *mut SiftGrp, buf: *mut u8),
+    pub or2: unsafe extern "C" fn(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8),
+    pub andnot: unsafe extern "C" fn(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8),
     pub and_count: unsafe extern "C" fn(a: *const SiftGrp, b: *const SiftGrp) -> u64,
     pub count_mask: unsafe extern "C" fn(g: *const SiftGrp, mask: *const u64) -> u64,
     pub tids: unsafe extern "C" fn(g: *const SiftGrp, mask: *const u64, out: *mut u64) -> u32,
-    pub ranks:
-        unsafe extern "C" fn(src: *const SiftGrp, sub: *const SiftGrp, rank: *mut u32) -> u32,
-    pub vop:
-        unsafe extern "C" fn(o: *mut u64, a: *const u64, b: *const u64, nwords: usize, op: c_int),
-    pub ef_rank:
-        unsafe extern "C" fn(highs: *const u8, end: *const u8, h: u64, pos: *mut u64) -> u64,
+    pub ranks: unsafe extern "C" fn(src: *const SiftGrp, sub: *const SiftGrp, rank: *mut u32) -> u32,
+    pub vop: unsafe extern "C" fn(o: *mut u64, a: *const u64, b: *const u64, nwords: usize, op: c_int),
+    pub ef_rank: unsafe extern "C" fn(highs: *const u8, end: *const u8, h: u64, pos: *mut u64) -> u64,
     pub tids_below: unsafe extern "C" fn(t: *const u64, n: u32, lim: u64) -> u32,
     pub max_off: unsafe extern "C" fn(t: *const u64, n: u32) -> u32,
-    pub grp_scan: unsafe extern "C" fn(
-        t: *const u64,
-        n: u32,
-        gid: u32,
-        cnt: *mut u32,
-        npages: *mut u32,
-        maxoff: *mut u32,
-    ),
-    pub ef_pack: unsafe extern "C" fn(
-        t: *const u64,
-        cnt: u32,
-        ob: u32,
-        x0: u64,
-        l: u32,
-        lows: *mut u8,
-        highs: *mut u8,
-    ),
-    pub om_scan:
-        unsafe extern "C" fn(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32),
+    pub grp_scan:
+        unsafe extern "C" fn(t: *const u64, n: u32, gid: u32, cnt: *mut u32, npages: *mut u32, maxoff: *mut u32),
+    pub ef_pack: unsafe extern "C" fn(t: *const u64, cnt: u32, ob: u32, x0: u64, l: u32, lows: *mut u8, highs: *mut u8),
+    pub om_scan: unsafe extern "C" fn(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32),
     pub postw_stats: unsafe extern "C" fn(
         bound: *const u8,
         tf: *const u8,
@@ -95,11 +69,7 @@ pub(crate) struct GrpScanOut {
 impl GrpScanOut {
     #[inline(always)]
     pub const fn new(cnt: *mut u32, npages: *mut u32, maxoff: *mut u32) -> Self {
-        Self {
-            cnt,
-            npages,
-            maxoff,
-        }
+        Self { cnt, npages, maxoff }
     }
 }
 #[derive(Debug)]
@@ -115,24 +85,8 @@ pub(crate) struct EfPackInput {
 #[cfg(not(feature = "simd-none"))]
 impl EfPackInput {
     #[inline(always)]
-    pub const fn new(
-        t: *const u64,
-        cnt: u32,
-        ob: u32,
-        x0: u64,
-        l: u32,
-        lows: *mut u8,
-        highs: *mut u8,
-    ) -> Self {
-        Self {
-            t,
-            cnt,
-            ob,
-            x0,
-            l,
-            lows,
-            highs,
-        }
+    pub const fn new(t: *const u64, cnt: u32, ob: u32, x0: u64, l: u32, lows: *mut u8, highs: *mut u8) -> Self {
+        Self { t, cnt, ob, x0, l, lows, highs }
     }
 }
 #[derive(Debug)]
@@ -204,33 +158,16 @@ pub(crate) unsafe fn ldq(p: *const u8, w: u32, q: u32) -> u64 {
 }
 #[inline(always)]
 pub(crate) unsafe fn load_mask4(m: *const u64) -> [u64; 4] {
-    if m.is_null() {
-        [u64::MAX; 4]
-    } else {
-        unsafe { [*m, *m.add(1), *m.add(2), *m.add(3)] }
-    }
+    if m.is_null() { [u64::MAX; 4] } else { unsafe { [*m, *m.add(1), *m.add(2), *m.add(3)] } }
 }
 #[inline(always)]
-pub(crate) fn grp_pair_meta(
-    ga: &SiftGrp,
-    gb: &SiftGrp,
-) -> (u32, u32, u32, [u64; 4], [u64; 4], *const u8, *const u8) {
+pub(crate) fn grp_pair_meta(ga: &SiftGrp, gb: &SiftGrp) -> (u32, u32, u32, [u64; 4], [u64; 4], *const u8, *const u8) {
     (ga.gid, ga.w, gb.w, ga.pages, gb.pages, ga.off, gb.off)
 }
 #[inline(always)]
 pub(crate) unsafe fn grp_set(o: *mut SiftGrp, gid: u32, w: u32, pages: [u64; 4], off: *const u8) {
     unsafe {
-        ptr::write(
-            o,
-            SiftGrp {
-                gid,
-                w,
-                base: 0,
-                n: 0,
-                pages,
-                off,
-            },
-        );
+        ptr::write(o, SiftGrp { gid, w, base: 0, n: 0, pages, off });
     }
 }
 #[inline(always)]
@@ -267,13 +204,7 @@ pub(crate) unsafe fn or_wide_gen(d: *mut u8, a: *const u8, wa: u32, b: *const u8
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn andnot_wide_gen(
-    d: *mut u8,
-    a: *const u8,
-    b: *const u8,
-    wb: u32,
-    w: u32,
-) -> bool {
+pub(crate) unsafe fn andnot_wide_gen(d: *mut u8, a: *const u8, b: *const u8, wb: u32, w: u32) -> bool {
     let mut acc = 0u64;
     for q in (0..w).step_by(8) {
         unsafe {
@@ -341,13 +272,8 @@ pub(crate) unsafe fn grp_and2_inline<F>(
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_or2_inline<F>(
-    a: &SiftGrp,
-    b: &SiftGrp,
-    o: *mut SiftGrp,
-    buf: *mut u8,
-    mut or_wide: F,
-) where
+pub(crate) unsafe fn grp_or2_inline<F>(a: &SiftGrp, b: &SiftGrp, o: *mut SiftGrp, buf: *mut u8, mut or_wide: F)
+where
     F: FnMut(*mut u8, *const u8, u32, *const u8, u32, u32),
 {
     unsafe {
@@ -391,13 +317,8 @@ pub(crate) unsafe fn grp_or2_inline<F>(
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_andnot_inline<F>(
-    a: &SiftGrp,
-    b: &SiftGrp,
-    o: *mut SiftGrp,
-    buf: *mut u8,
-    mut andnot_wide: F,
-) where
+pub(crate) unsafe fn grp_andnot_inline<F>(a: &SiftGrp, b: &SiftGrp, o: *mut SiftGrp, buf: *mut u8, mut andnot_wide: F)
+where
     F: FnMut(*mut u8, *const u8, *const u8, u32, u32) -> bool,
 {
     unsafe {
@@ -472,11 +393,7 @@ pub(crate) unsafe fn grp_and_count_inline(a: &SiftGrp, b: &SiftGrp) -> u64 {
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn grp_count_mask_inline<P>(
-    grp: &SiftGrp,
-    m: *const u64,
-    mut popcount_fn: P,
-) -> u64
+pub(crate) unsafe fn grp_count_mask_inline<P>(grp: &SiftGrp, m: *const u64, mut popcount_fn: P) -> u64
 where
     P: FnMut(*const u8, usize) -> u64,
 {
@@ -489,10 +406,7 @@ where
             let mm = p & mj;
             let pc_p = p.count_ones();
             if mm == p {
-                c += popcount_fn(
-                    grp.off.add((r as usize) * (w as usize)),
-                    (pc_p as usize) * (w as usize),
-                );
+                c += popcount_fn(grp.off.add((r as usize) * (w as usize)), (pc_p as usize) * (w as usize));
             } else {
                 let mut rem = mm;
                 while rem != 0 {
@@ -516,11 +430,7 @@ unsafe fn emit_tids_inline(x: *const u8, w: u32, blk: u64, out: *mut u64) -> u32
     let mut n = 0u32;
     for q in (0..w).step_by(8) {
         unsafe {
-            let mut v = if w < 8 {
-                ldn(x, w)
-            } else {
-                ld8(x.add(q as usize))
-            };
+            let mut v = if w < 8 { ldn(x, w) } else { ld8(x.add(q as usize)) };
             while v != 0 {
                 *out.add(n as usize) = blk | u64::from(q * 8 + v.trailing_zeros() + 1);
                 n += 1;
@@ -544,12 +454,7 @@ pub(crate) unsafe fn grp_tids_inline(grp: &SiftGrp, m: *const u64, out: *mut u64
                 let mut rem = mm;
                 while rem != 0 {
                     let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
-                    n += emit_tids_inline(
-                        grp.off.add((r as usize) * (w as usize)),
-                        w,
-                        blk,
-                        out.add(n as usize),
-                    );
+                    n += emit_tids_inline(grp.off.add((r as usize) * (w as usize)), w, blk, out.add(n as usize));
                     r += 1;
                     rem &= rem - 1;
                 }
@@ -558,12 +463,7 @@ pub(crate) unsafe fn grp_tids_inline(grp: &SiftGrp, m: *const u64, out: *mut u64
                 while rem != 0 {
                     let idx = r + (p & ((rem & rem.wrapping_neg()) - 1)).count_ones();
                     let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
-                    n += emit_tids_inline(
-                        grp.off.add((idx as usize) * (w as usize)),
-                        w,
-                        blk,
-                        out.add(n as usize),
-                    );
+                    n += emit_tids_inline(grp.off.add((idx as usize) * (w as usize)), w, blk, out.add(n as usize));
                     rem &= rem - 1;
                 }
                 r += p.count_ones();
@@ -588,9 +488,7 @@ pub(crate) unsafe fn grp_ranks_inline(gs: &SiftGrp, gu: &SiftGrp, rank: *mut u32
                     let xu = gu.off.add((ks as usize) * (ws as usize));
                     if w <= 8 {
                         for r in done..is {
-                            cnt += u64::from(
-                                ldn(gs.off.add((r as usize) * (w as usize)), w).count_ones(),
-                            );
+                            cnt += u64::from(ldn(gs.off.add((r as usize) * (w as usize)), w).count_ones());
                         }
                     } else {
                         cnt += popcount_words_inline(
@@ -601,21 +499,12 @@ pub(crate) unsafe fn grp_ranks_inline(gs: &SiftGrp, gu: &SiftGrp, rank: *mut u32
                     done = is;
                     let mut before = 0u32;
                     for q in (0..ws).step_by(8) {
-                        let vs = if ws < 8 {
-                            ldn(xs, ws)
-                        } else {
-                            ld8(xs.add(q as usize))
-                        };
-                        let mut v = if ws < 8 {
-                            ldn(xu, ws)
-                        } else {
-                            ld8(xu.add(q as usize))
-                        };
+                        let vs = if ws < 8 { ldn(xs, ws) } else { ld8(xs.add(q as usize)) };
+                        let mut v = if ws < 8 { ldn(xu, ws) } else { ld8(xu.add(q as usize)) };
                         while v != 0 {
                             let bit_mask = (v & v.wrapping_neg()) - 1;
                             *rank.add(n as usize) =
-                                (cnt + u64::from(before) + u64::from((vs & bit_mask).count_ones()))
-                                    as u32;
+                                (cnt + u64::from(before) + u64::from((vs & bit_mask).count_ones())) as u32;
                             n += 1;
                             v &= v - 1;
                         }
@@ -631,12 +520,7 @@ pub(crate) unsafe fn grp_ranks_inline(gs: &SiftGrp, gu: &SiftGrp, rank: *mut u32
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn ef_rank_inline(
-    highs: *const u8,
-    end: *const u8,
-    h: u64,
-    pos: *mut u64,
-) -> u64 {
+pub(crate) unsafe fn ef_rank_inline(highs: *const u8, end: *const u8, h: u64, pos: *mut u64) -> u64 {
     unsafe {
         let bytes = end.offset_from(highs) as usize;
         let nw = bytes.div_ceil(8);
@@ -702,10 +586,7 @@ macro_rules! bm25_ef_pack_vec_body {
             if $args.l != 0 {
                 $st(lo_buf.as_mut_ptr().add(k as usize).cast(), $and(v, vmask));
             }
-            $st(
-                hi_buf.as_mut_ptr().add(k as usize).cast(),
-                $add($shr(v, $vl), vk),
-            );
+            $st(hi_buf.as_mut_ptr().add(k as usize).cast(), $add($shr(v, $vl), vk));
             vk = $add(vk, vstep);
             k += $step;
         }
@@ -737,10 +618,7 @@ macro_rules! bm25_bmw_minmax_vec_body {
             (i_tf, i_dl, $n),
             $dl_unknown,
             ($hmax_u8(vmtf), mdl),
-            $crate::bm25::simd::BmwMinMaxOut {
-                max_tf: $max_tf,
-                min_dl: $min_dl,
-            },
+            $crate::bm25::simd::BmwMinMaxOut { max_tf: $max_tf, min_dl: $min_dl },
         );
     };
 }

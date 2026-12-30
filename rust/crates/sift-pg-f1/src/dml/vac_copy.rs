@@ -1,7 +1,5 @@
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use crate::dml::aux_bulk::{
-    bulk_begin_rs, bulk_copy_rs, bulk_finish_rs, bulk_tuple_rs, key_order_rs,
-};
+use crate::dml::aux_bulk::{bulk_begin_rs, bulk_copy_rs, bulk_finish_rs, bulk_tuple_rs, key_order_rs};
 use crate::dml::c_prims::{rd_at, rel_off, wr_at};
 use crate::dml::core::{ensure_init_rs, fetch_row_rs, free_row_rs, refresh_rs};
 use crate::dml::core_orch::{tbl_rel_impl, zero_row_ver};
@@ -46,25 +44,18 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 ensure_init_rs(new_table)?;
                 refresh_rs(old_table, old_st.cast())?;
                 sync_all_tombs(old_table, &oracle)?;
-                let mut keep =
-                    |rv: &CSiftTblRowVer| counter.classify(&mut oracle, rv.key, rv.flags, rv.xmin);
+                let mut keep = |rv: &CSiftTblRowVer| counter.classify(&mut oracle, rv.key, rv.flags, rv.xmin);
                 let mut bulk = bulk_begin_rs(new_table, new_st.cast())?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let mode = if !old_index.is_null() {
-                    if tbl_q(Q_F1_VAC_FIELDS, old_index.cast(), ptr::null(), 9) != 0 {
-                        1
-                    } else {
-                        2
-                    }
+                    if tbl_q(Q_F1_VAC_FIELDS, old_index.cast(), ptr::null(), 9) != 0 { 1 } else { 2 }
                 } else {
                     let nk = key_order_rs(old_table, old_st.cast(), &mut att)?;
                     if nk > 0 { 3 + (nk as i64) * 16 } else { 0 }
                 };
                 if mode == 1 {
-                    let sort =
-                        crate::table::f2::pg::cluster_sort(old_table.cast(), old_index.cast())?;
-                    let scan =
-                        crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
+                    let sort = crate::table::f2::pg::cluster_sort(old_table.cast(), old_index.cast())?;
+                    let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan.cast(), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
@@ -84,8 +75,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     }
                     crate::table::f2::pg::end_sort(sort)?;
                 } else if mode == 2 {
-                    let iscan =
-                        crate::table::f2::pg::begin_index_scan(old_table.cast(), old_index.cast())?;
+                    let iscan = crate::table::f2::pg::begin_index_scan(old_table.cast(), old_index.cast())?;
                     loop {
                         let tid_a = crate::table::f2::pg::next_tid(iscan)?;
                         if !tid_a.ok {
@@ -104,33 +94,20 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     crate::table::f2::pg::end_index_scan(iscan)?;
                 } else if (mode & 15) == 3 {
                     let nk = mode >> 4;
-                    let ks = crate::table::f2::tuple::sort_keys(
-                        nk,
-                        old_table.cast(),
-                        att.as_mut_ptr().cast(),
-                    )?;
+                    let ks = crate::table::f2::tuple::sort_keys(nk, old_table.cast(), att.as_mut_ptr().cast())?;
                     let sort = ks.sort;
                     let in_slot = ks.slot;
-                    let scan =
-                        crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
+                    let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan.cast(), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
-                            crate::table::f2::pg::put_slot(
-                                sort.cast(),
-                                in_slot.cast(),
-                                rv.tuple.cast(),
-                            )?;
+                            crate::table::f2::pg::put_slot(sort.cast(), in_slot.cast(), rv.tuple.cast())?;
                         }
                         free_row_rs(&mut rv);
                     }
-                    let out_slot = crate::table::f2::tuple::sort_finish(
-                        old_table.cast(),
-                        scan.cast(),
-                        sort,
-                        in_slot.cast(),
-                    )?;
+                    let out_slot =
+                        crate::table::f2::tuple::sort_finish(old_table.cast(), scan.cast(), sort, in_slot.cast())?;
                     loop {
                         let gt = crate::table::f2::pg::get_slot(sort.cast(), out_slot.cast())?;
                         if !gt.ok {
@@ -145,8 +122,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     }
                     crate::table::f2::tuple::drop_sort(sort, out_slot.cast())?;
                 } else if !bulk_copy_rs(&mut bulk, old_table.cast(), old_st.cast(), &mut keep)? {
-                    let scan =
-                        crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
+                    let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = zero_row_ver();
                     while scan_next_stored_rs(scan.cast(), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
@@ -186,9 +162,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
             let estate = init.estate;
             let econtext = init.context;
             let slot = init.slot;
-            let cap = (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1)
-                / size_of::<CItemPointerData>())
-            .max(1024);
+            let cap = (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / size_of::<CItemPointerData>()).max(1024);
             let mut have = F1ValidateTidSet::new(cap);
             let res: Result<(), SiftError> = (|| {
                 let mut more_a = crate::table::f2::pg::validation_next(state)?;
@@ -285,13 +259,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                 }
                 Ok(())
             })();
-            let _ = crate::table::f2::pg::end_executor(
-                ptr::null_mut(),
-                slot.cast(),
-                estate,
-                index_info,
-                false,
-            );
+            let _ = crate::table::f2::pg::end_executor(ptr::null_mut(), slot.cast(), estate, index_info, false);
             res
         });
     }

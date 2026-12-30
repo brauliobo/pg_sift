@@ -1,10 +1,9 @@
 use super::host::{alloc_aligned, alloc_typed, pg_pfree, res_out_to_status};
 use super::seg_abi::{
-    CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_BM25_SEGFMT_MAX, SIFT_MAX_FIELDS, SIFT_SEC_DICT,
-    SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEGFMT_F21, SIFT_SEGFMT_FMT11,
-    SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_RANKBITS, SIFT_SIMD_ALIGN, seg_bad_format_err,
-    seg_corrupt_hdr, seg_corrupt_msg, seg_dict_open, seg_read_header, seg_sr_init, seg_sr_read,
-    seg_sr_release,
+    CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_BM25_SEGFMT_MAX, SIFT_MAX_FIELDS, SIFT_SEC_DICT, SIFT_SEC_DOCMAP,
+    SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEGFMT_F21, SIFT_SEGFMT_FMT11, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_RANKBITS,
+    SIFT_SIMD_ALIGN, seg_bad_format_err, seg_corrupt_hdr, seg_corrupt_msg, seg_dict_open, seg_read_header, seg_sr_init,
+    seg_sr_read, seg_sr_release,
 };
 use crate::SiftSegEntry;
 use core::ffi::c_int;
@@ -20,13 +19,12 @@ mod rows;
 #[cfg(feature = "testing")]
 pub(crate) use attrs::attr_block_get;
 pub use attrs::{
-    sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,
-    sift_seg_attr_page_mask,
+    sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr, sift_seg_attr_page_mask,
 };
 pub(crate) use docmap::{docmap_rs, docref_rs, index_sb_rs, load_sb_rs, note_sb_dirty};
 pub(crate) use rows::{
-    expand_row_rs, indexed_rs, loaded_rs, seg_block_dl_rs, seg_block_field_dl_rs, seg_docs_next_rs,
-    seg_docs_rs, seg_field_sums_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,
+    expand_row_rs, indexed_rs, loaded_rs, seg_block_dl_rs, seg_block_field_dl_rs, seg_docs_next_rs, seg_docs_rs,
+    seg_field_sums_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,
 };
 pub(super) const ATTR_POINT_READS: c_int = 16;
 pub(super) const ATTR_POINT_MIN: usize = 8192;
@@ -38,12 +36,7 @@ pub(crate) unsafe fn seg_corrupt_err(seg: &CSiftSegment, msg: &core::ffi::CStr) 
         Ok(()) => SiftError::corrupt_index(msg.to_string_lossy()),
     }
 }
-pub(super) unsafe fn seg_read_rs(
-    seg: &mut CSiftSegment,
-    off: u64,
-    len: usize,
-    dst: *mut u8,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn seg_read_rs(seg: &mut CSiftSegment, off: u64, len: usize, dst: *mut u8) -> Result<(), SiftError> {
     unsafe { seg_sr_read(&raw mut seg.sr, off, len, dst) }
 }
 pub(super) unsafe fn window_grow(
@@ -157,28 +150,11 @@ pub unsafe fn sift_rs_r3_seg_open(
                 || !avg_ok
                 || h.live_npages == 0
             {
-                seg_corrupt_hdr(
-                    seg.index,
-                    seg.entry.seg_gen,
-                    h.seg_gen,
-                    h.ndocs,
-                    h.sb_lo,
-                    h.sb_hi,
-                    h.avgdl_ref,
-                )?;
+                seg_corrupt_hdr(seg.index, seg.entry.seg_gen, h.seg_gen, h.ndocs, h.sb_lo, h.sb_hi, h.avgdl_ref)?;
             }
             let ext_ptr = (&raw const (*seg.hdr).nextents).add(1).cast();
-            seg_sr_init(
-                &raw mut seg.sr,
-                index,
-                ext_ptr,
-                h.nextents as i32,
-                ent.seg_gen,
-            )?;
-            let (size, s) = (
-                u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64),
-                &h.sections,
-            );
+            seg_sr_init(&raw mut seg.sr, index, ext_ptr, h.nextents as i32, ent.seg_gen)?;
+            let (size, s) = (u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64), &h.sections);
             if s[SIFT_SEC_DOCMAP].off != 0
                 || s[SIFT_SEC_DOCMAP].len < size_of::<u32>() as u64
                 || s[SIFT_SEC_POSTINGS].off != s[SIFT_SEC_DOCMAP].len

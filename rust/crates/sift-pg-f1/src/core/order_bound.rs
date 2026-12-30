@@ -9,11 +9,7 @@ use sift_f1_store::dir_substrate::wire::SiftBound;
 use sift_pg_base::guard::opt_slice;
 #[inline]
 fn crun_key(def: &SiftColDef, key: i64) -> i64 {
-    if (def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8) && key == -1 {
-        0
-    } else {
-        key
-    }
+    if (def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8) && key == -1 { 0 } else { key }
 }
 const ORDER_DEFAULT_ROWS: u32 = 1024;
 const ORDER_MAX_ROWS: u32 = 32_768;
@@ -31,29 +27,15 @@ pub struct BoundKeyC {
 pub use sift_pg_col::host::types::SiftBoundC;
 #[inline]
 fn lowest_bound() -> BoundKeyC {
-    BoundKeyC {
-        k: [i64::MIN; SIFT_BOUND_COMPS],
-        nul: [false; SIFT_BOUND_COMPS],
-        has_tid: false,
-        tid: 0,
-        rows: 0,
-    }
+    BoundKeyC { k: [i64::MIN; SIFT_BOUND_COMPS], nul: [false; SIFT_BOUND_COMPS], has_tid: false, tid: 0, rows: 0 }
 }
 #[inline]
 fn bound_to_c(b: SiftBound) -> SiftBoundC {
-    SiftBoundC {
-        len: b.len,
-        ncomp: b.ncomp,
-        bytes: b.bytes,
-    }
+    SiftBoundC { len: b.len, ncomp: b.ncomp, bytes: b.bytes }
 }
 #[inline]
 fn bound_from_c(b: &SiftBoundC) -> SiftBound {
-    SiftBound {
-        len: b.len,
-        ncomp: b.ncomp,
-        bytes: b.bytes,
-    }
+    SiftBound { len: b.len, ncomp: b.ncomp, bytes: b.bytes }
 }
 pub unsafe fn sift_colk_bound_pack(ctx: &OrderCtxC, bk: &BoundKeyC, out: *mut SiftBoundC) {
     if out.is_null() {
@@ -120,11 +102,7 @@ fn row_order(ctx: &OrderCtxC, b: crate::abi::F1BatchView<'_>, x: u32, y: u32) ->
             let ny = bit_test(cv.nulls, y);
             if nx || ny {
                 if nx != ny {
-                    return if nx {
-                        Ordering::Greater
-                    } else {
-                        Ordering::Less
-                    };
+                    return if nx { Ordering::Greater } else { Ordering::Less };
                 }
                 continue;
             }
@@ -161,11 +139,7 @@ pub unsafe fn sift_colk_batch_bound(
         let mut best = 0u32;
         for r in 1..(bv.rows() as u32) {
             let ord = row_order(cr, bv, r, best);
-            if if last {
-                ord != Ordering::Less
-            } else {
-                ord == Ordering::Less
-            } {
+            if if last { ord != Ordering::Less } else { ord == Ordering::Less } {
                 best = r;
             }
         }
@@ -286,13 +260,7 @@ pub unsafe fn sift_colk_slice_bound(
             }
             before += u64::from(e.rows);
         }
-        let bound_depth = |e: &BoundKeyC| -> u32 {
-            if e.k[1] == i64::MIN && !e.nul[1] {
-                1
-            } else {
-                2
-            }
-        };
+        let bound_depth = |e: &BoundKeyC| -> u32 { if e.k[1] == i64::MIN && !e.nul[1] { 1 } else { 2 } };
         let mut best: Option<(usize, u64)> = None;
         let mut seen = 0u64;
         for (i, e) in slice.iter().enumerate() {
@@ -304,11 +272,7 @@ pub unsafe fn sift_colk_slice_bound(
         }
         let pick = best.map_or(exact, |(i, _)| i);
         if !depth.is_null() {
-            *depth = if best.is_some() {
-                1
-            } else {
-                bound_depth(&slice[exact])
-            };
+            *depth = if best.is_some() { 1 } else { bound_depth(&slice[exact]) };
         }
         bk.add(pick)
     }
@@ -321,9 +285,5 @@ pub unsafe fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u64 {
     32 + ncols * 16
 }
 pub fn sift_colk_unit_rows(aim: u32) -> u32 {
-    if aim == 0 {
-        ORDER_DEFAULT_ROWS
-    } else {
-        aim.clamp(64, ORDER_MAX_ROWS)
-    }
+    if aim == 0 { ORDER_DEFAULT_ROWS } else { aim.clamp(64, ORDER_MAX_ROWS) }
 }

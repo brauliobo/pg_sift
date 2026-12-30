@@ -1,9 +1,6 @@
 use super::*;
 use sift_abi::PgNode;
-pub unsafe extern "C" fn sift_rs_ap_forget_cx(
-    arg: *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_ap_forget_cx(arg: *mut sift_abi::PgNode, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             refuse::on_forget_cx(arg.cast());
@@ -35,10 +32,7 @@ pub unsafe extern "C" fn sift_rs_ap_assign_count(v: bool, err: *mut SiftErrBuf) 
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_ap_normal_reset(
-    arg: *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_ap_normal_reset(arg: *mut sift_abi::PgNode, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             rules::on_normal_rels_reset(arg.cast());
@@ -53,11 +47,7 @@ pub unsafe extern "C" fn sift_rs_ap_mark_cte(
     w: *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            cte::mark_cte_cb(q.cast(), c.cast(), r.cast(), w.cast())
-        })
-    }
+    unsafe { crate::guard::run_ffi(err, || cte::mark_cte_cb(q.cast(), c.cast(), r.cast(), w.cast())) }
 }
 pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -127,12 +117,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_query(
     unsafe {
         let _f = || {
             let value = {
-                let pp = planner_params(
-                    parse.cast(),
-                    query_string,
-                    cursor_options,
-                    bound_params.cast(),
-                );
+                let pp = planner_params(parse.cast(), query_string, cursor_options, bound_params.cast());
                 cte::cte_plan_query_rs(pp)
             }?;
             *out = value.cast();
@@ -158,12 +143,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
     unsafe {
         let _f = || {
             let value = {
-                let pp = planner_params(
-                    parse.cast(),
-                    query_string,
-                    cursor_options,
-                    bound_params.cast(),
-                );
+                let pp = planner_params(parse.cast(), query_string, cursor_options, bound_params.cast());
                 cte::cte_plan_plain_in_rs(pp, ca.cast(), pcx.cast(), w.cast(), pg.cast(), si, iso)
             }?;
             *out = value.cast();
@@ -189,27 +169,19 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        plan_alt_entry(
-            parse,
-            query_string,
-            cursor_options,
-            bound_params,
-            out,
-            err,
-            |pp| {
-                cte_alt::plan_cte_alt_rs(
-                    pp,
-                    ao.cast(),
-                    w.cast(),
-                    ca.cast(),
-                    cx,
-                    po.cast(),
-                    pcx.cast(),
-                    bcx.cast(),
-                    pg.cast(),
-                )
-            },
-        )
+        plan_alt_entry(parse, query_string, cursor_options, bound_params, out, err, |pp| {
+            cte_alt::plan_cte_alt_rs(
+                pp,
+                ao.cast(),
+                w.cast(),
+                ca.cast(),
+                cx,
+                po.cast(),
+                pcx.cast(),
+                bcx.cast(),
+                pg.cast(),
+            )
+        })
     }
 }
 unsafe fn plan_alt_entry(
@@ -223,12 +195,7 @@ unsafe fn plan_alt_entry(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let pp = planner_params(
-                parse.cast(),
-                query_string,
-                cursor_options,
-                bound_params.cast(),
-            );
+            let pp = planner_params(parse.cast(), query_string, cursor_options, bound_params.cast());
             *out = f(pp)?.cast();
             Ok(())
         })
@@ -250,26 +217,9 @@ pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        plan_alt_entry(
-            parse,
-            query_string,
-            cursor_options,
-            bound_params,
-            out,
-            err,
-            |pp| {
-                cte_alt::plan_dim_alt_rs(
-                    pp,
-                    op.cast(),
-                    w.cast(),
-                    md,
-                    cx,
-                    pl.cast(),
-                    po.cast(),
-                    pcx.cast(),
-                )
-            },
-        )
+        plan_alt_entry(parse, query_string, cursor_options, bound_params, out, err, |pp| {
+            cte_alt::plan_dim_alt_rs(pp, op.cast(), w.cast(), md, cx, pl.cast(), po.cast(), pcx.cast())
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
@@ -290,12 +240,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
 ) -> SiftStatus {
     let _f = || {
         let value = {
-            let pp = planner_params(
-                parse.cast(),
-                query_string,
-                cursor_options,
-                bound_params.cast(),
-            );
+            let pp = planner_params(parse.cast(), query_string, cursor_options, bound_params.cast());
             cte_alt::plan_lateral_share_alt_rs(
                 pp,
                 lt.cast(),
@@ -325,12 +270,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
     unsafe {
         let _f = || {
             let value = {
-                let pp = planner_params(
-                    parse.cast(),
-                    query_string,
-                    cursor_options,
-                    bound_params.cast(),
-                );
+                let pp = planner_params(parse.cast(), query_string, cursor_options, bound_params.cast());
                 cte_alt::plan_union_buckets_alt_rs(pp, ca.cast())
             }?;
             *out = value.cast();

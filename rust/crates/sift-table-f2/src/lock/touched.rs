@@ -45,10 +45,7 @@ pub struct SubList {
 
 #[inline]
 pub const fn touched_hash_key(loc: RelFileLocator, tid: u64) -> usize {
-    let mixed = tid
-        ^ ((loc.rel_number as u64) << 32)
-        ^ (loc.db_oid as u64)
-        ^ (loc.spc_oid as u64).rotate_left(17);
+    let mixed = tid ^ ((loc.rel_number as u64) << 32) ^ (loc.db_oid as u64) ^ (loc.spc_oid as u64).rotate_left(17);
     fmix64(mixed) as usize
 }
 
@@ -87,8 +84,7 @@ impl TouchedStorage for VecTouchedStorage {
         self.chunks[ci][off] = slot;
     }
     fn push_chunk(&mut self) -> Result<(), SiftError> {
-        self.chunks
-            .push(vec![TouchedRowSlot::default(); TOUCHED_CHUNK].into_boxed_slice());
+        self.chunks.push(vec![TouchedRowSlot::default(); TOUCHED_CHUNK].into_boxed_slice());
         Ok(())
     }
     #[inline]
@@ -134,26 +130,17 @@ pub struct TouchedCore<S: TouchedStorage> {
 
 impl<S: TouchedStorage> TouchedCore<S> {
     pub fn with_storage(storage: S) -> Self {
-        Self {
-            storage,
-            ntouched: 0,
-            nstaged: 0,
-            owners: Vec::new(),
-            last_owner: 0,
-            subs: Vec::new(),
-        }
+        Self { storage, ntouched: 0, nstaged: 0, owners: Vec::new(), last_owner: 0, subs: Vec::new() }
     }
 
     #[inline]
     pub fn row_at(&self, i: usize) -> TouchedRowSlot {
-        self.storage
-            .row_at(i >> TOUCHED_CHUNK_SHIFT, i & (TOUCHED_CHUNK - 1))
+        self.storage.row_at(i >> TOUCHED_CHUNK_SHIFT, i & (TOUCHED_CHUNK - 1))
     }
 
     #[inline]
     fn set_row_at(&mut self, i: usize, slot: TouchedRowSlot) {
-        self.storage
-            .set_row_at(i >> TOUCHED_CHUNK_SHIFT, i & (TOUCHED_CHUNK - 1), slot);
+        self.storage.set_row_at(i >> TOUCHED_CHUNK_SHIFT, i & (TOUCHED_CHUNK - 1), slot);
     }
 
     #[inline]
@@ -165,12 +152,7 @@ impl<S: TouchedStorage> TouchedCore<S> {
     pub fn rec_at(&self, i: usize) -> TouchedSpillRec {
         let r = self.row_at(i);
         let o = &self.owners[r.owner as usize];
-        TouchedSpillRec {
-            key: RowLockKey::new(o.locator, r.tid),
-            part_id: o.part_id,
-            xid: o.xid,
-            subxid: r.subxid,
-        }
+        TouchedSpillRec { key: RowLockKey::new(o.locator, r.tid), part_id: o.part_id, xid: o.xid, subxid: r.subxid }
     }
 
     #[inline]
@@ -201,11 +183,7 @@ impl<S: TouchedStorage> TouchedCore<S> {
             }
         }
         let idx = self.owners.len();
-        self.owners.push(TouchedOwner {
-            locator: loc,
-            xid,
-            part_id,
-        });
+        self.owners.push(TouchedOwner { locator: loc, xid, part_id });
         self.last_owner = idx;
         idx as u32
     }
@@ -242,11 +220,7 @@ impl<S: TouchedStorage> TouchedCore<S> {
                     return;
                 }
                 let home = self.row_hash((entry - 1) as usize) & mask;
-                let in_interval = if i <= j {
-                    i < home && home <= j
-                } else {
-                    i < home || home <= j
-                };
+                let in_interval = if i <= j { i < home && home <= j } else { i < home || home <= j };
                 if !in_interval {
                     break;
                 }
@@ -405,13 +379,7 @@ impl<S: TouchedStorage> TouchedCore<S> {
         let idx = self.ntouched;
         self.set_row_at(
             idx,
-            TouchedRowSlot {
-                tid: rec.key.tid,
-                owner,
-                subxid: rec.subxid,
-                sub_prev: -1,
-                sub_next: -1,
-            },
+            TouchedRowSlot { tid: rec.key.tid, owner, subxid: rec.subxid, sub_prev: -1, sub_next: -1 },
         );
         let sub_pos = self.ensure_sub(rec.subxid);
         self.link_front(sub_pos, idx);

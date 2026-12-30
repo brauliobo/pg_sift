@@ -3,13 +3,13 @@
 //! `src/agg/plan/topn_rows.c`).
 
 use sift_cost::{
-    HybridDir, HybridEst, HybridHost, SIFT_HYB_HEAP_ROW, SIFT_HYB_TABLE_ROW, SIFT_OPEN_OPS,
-    hybrid_both_apply, hybrid_choose, topk_offset_cost,
+    HybridDir, HybridEst, HybridHost, SIFT_HYB_HEAP_ROW, SIFT_HYB_TABLE_ROW, SIFT_OPEN_OPS, hybrid_both_apply,
+    hybrid_choose, topk_offset_cost,
 };
 use sift_plan_ir::{
-    CustomPathSpec, ExprKind, HybridDirection, HybridPathDecision, PathCost, PlanAction,
-    PlanDecision, QueryFlags, QueryIr, RankSortDirective, RefusalRecord, RefusalSlug, RelId,
-    StoreCatalogSnapshot, TopNRowsDecision, WindowFirstDecision, strip_relabel,
+    CustomPathSpec, ExprKind, HybridDirection, HybridPathDecision, PathCost, PlanAction, PlanDecision, QueryFlags,
+    QueryIr, RankSortDirective, RefusalRecord, RefusalSlug, RelId, StoreCatalogSnapshot, TopNRowsDecision,
+    WindowFirstDecision, strip_relabel,
 };
 
 use crate::PlannerConfig;
@@ -40,29 +40,18 @@ pub(crate) fn plan_hybrid_scan(
 
         let live_rows = store.stats.live_rows.max(rel.pg_tuples).max(1.0);
         let sel_col = (rel.pg_rows / live_rows).clamp(1e-6, 1.0);
-        let has_col_quals = ir
-            .quals
-            .iter()
-            .any(|q| !q.is_join_clause && q.required_relids.contains(rel.rti));
+        let has_col_quals = ir.quals.iter().any(|q| !q.is_join_clause && q.required_relids.contains(rel.rti));
         let limit = ir.const_limit();
         let ranked = !ir.sort_clause.is_empty();
         let agg_mode = ir.flags.contains(QueryFlags::HAS_AGGS) || !ir.group_clause.is_empty();
 
         let est = HybridEst {
-            host: if store.is_table {
-                HybridHost::Table
-            } else {
-                HybridHost::Col
-            },
+            host: if store.is_table { HybridHost::Table } else { HybridHost::Col },
             rows: live_rows,
             granules: store.stats.total_granules.max(1) as f64,
             col_granules: ((store.stats.total_granules.max(1) as f64) * sel_col.sqrt()).max(1.0),
             heap_fetch: SIFT_HYB_HEAP_ROW,
-            row_fetch: if store.is_table {
-                SIFT_HYB_TABLE_ROW
-            } else {
-                SIFT_HYB_HEAP_ROW
-            },
+            row_fetch: if store.is_table { SIFT_HYB_TABLE_ROW } else { SIFT_HYB_HEAP_ROW },
             sel_col,
             sel_bm25: bm25.sel_bm25.clamp(1e-6, 1.0),
             postings: bm25.postings_est.max(1.0),
@@ -99,10 +88,7 @@ pub(crate) fn plan_hybrid_scan(
                             RefusalSlug::Cost,
                             "standard BM25 plan cheaper than hybrid bridge",
                         )
-                        .with_costs(
-                            chosen.costs.col_to_bm25.min(chosen.costs.bm25_to_col),
-                            chosen.costs.standard,
-                        ),
+                        .with_costs(chosen.costs.col_to_bm25.min(chosen.costs.bm25_to_col), chosen.costs.standard),
                     );
                     continue;
                 }
@@ -118,20 +104,18 @@ pub(crate) fn plan_hybrid_scan(
         };
 
         trace.mark_used("hybrid");
-        decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::HybridScan(
-            HybridPathDecision {
-                rel: RelId(idx as u32),
-                col_index_id,
-                bm25_index_oid: bm25.index_oid,
-                direction: dir,
-                agg_mode,
-                ranked,
-                limit,
-                hybrid_cost: hyb_cost,
-                standard_cost: chosen.costs.standard,
-                cost: PathCost::new(hyb_cost * 0.2, hyb_cost),
-            },
-        )));
+        decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::HybridScan(HybridPathDecision {
+            rel: RelId(idx as u32),
+            col_index_id,
+            bm25_index_oid: bm25.index_oid,
+            direction: dir,
+            agg_mode,
+            ranked,
+            limit,
+            hybrid_cost: hyb_cost,
+            standard_cost: chosen.costs.standard,
+            cost: PathCost::new(hyb_cost * 0.2, hyb_cost),
+        })));
     }
 }
 
@@ -173,8 +157,7 @@ pub(crate) fn plan_topn_rows(
         return;
     };
 
-    let walks_key_order =
-        store.caps.supports_topn_walk && order_atts.first().copied() == Some(store.schema.lead_att);
+    let walks_key_order = store.caps.supports_topn_walk && order_atts.first().copied() == Some(store.schema.lead_att);
     let k = (limit + offset) as f64;
     let base_open = SIFT_OPEN_OPS * ir.cost_params.cpu_operator_cost;
     let scan_cost = if walks_key_order {
@@ -191,32 +174,22 @@ pub(crate) fn plan_topn_rows(
         && scan_cost > nc
     {
         trace.record(
-            RefusalRecord::new("topn", RefusalSlug::Cost, "normal Top-N plan cheaper")
-                .with_costs(scan_cost, nc),
+            RefusalRecord::new("topn", RefusalSlug::Cost, "normal Top-N plan cheaper").with_costs(scan_cost, nc),
         );
         return;
     }
 
     trace.mark_used("topn");
-    decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::TopNRows(
-        TopNRowsDecision {
-            rel: RelId(0),
-            index_id,
-            order_atts,
-            order_desc,
-            limit,
-            offset,
-            walks_key_order,
-            cost: PathCost::new(
-                if walks_key_order {
-                    base_open
-                } else {
-                    scan_cost
-                },
-                scan_cost,
-            ),
-        },
-    )));
+    decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::TopNRows(TopNRowsDecision {
+        rel: RelId(0),
+        index_id,
+        order_atts,
+        order_desc,
+        limit,
+        offset,
+        walks_key_order,
+        cost: PathCost::new(if walks_key_order { base_open } else { scan_cost }, scan_cost),
+    })));
 }
 
 /// Plans `SiftWinx` / `rn <= K` window-first queries and post-plan rank sorts
@@ -235,12 +208,7 @@ pub(crate) fn plan_window_first(
     let Some(limit_k) = wc.run_cond_limit.filter(|&k| k > 0) else {
         return;
     };
-    let Some((rel_idx, rel)) = ir
-        .rels
-        .iter()
-        .enumerate()
-        .find(|(_, r)| r.sift_source.is_some())
-    else {
+    let Some((rel_idx, rel)) = ir.rels.iter().enumerate().find(|(_, r)| r.sift_source.is_some()) else {
         return;
     };
     let Some((index_id, store)) = first_rel_store(rel, catalog) else {
@@ -273,8 +241,8 @@ pub(crate) fn plan_window_first(
     };
 
     let est_rows = (rel.pg_rows.min((limit_k as f64) * 100.0)).max(1.0);
-    let cost_val = SIFT_OPEN_OPS * ir.cost_params.cpu_operator_cost
-        + rel.pg_rows * ir.cost_params.cpu_operator_cost * 0.8;
+    let cost_val =
+        SIFT_OPEN_OPS * ir.cost_params.cpu_operator_cost + rel.pg_rows * ir.cost_params.cpu_operator_cost * 0.8;
 
     let force = cfg.force_agg || ir.flags.contains(QueryFlags::FORCE_AGG);
     if let Some(nc) = ir.cheapest_normal_cost()
@@ -282,30 +250,24 @@ pub(crate) fn plan_window_first(
         && cost_val > nc
     {
         trace.record(
-            RefusalRecord::new(
-                "window_first",
-                RefusalSlug::Cost,
-                "normal window plan cheaper",
-            )
-            .with_costs(cost_val, nc),
+            RefusalRecord::new("window_first", RefusalSlug::Cost, "normal window plan cheaper")
+                .with_costs(cost_val, nc),
         );
         return;
     }
 
     trace.mark_used("window_first");
-    decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::WindowFirst(
-        WindowFirstDecision {
-            rel: RelId(rel_idx as u32),
-            index_id,
-            winref: wc.winref,
-            partition_atts: partition_atts.clone(),
-            order_atts: order_atts.clone(),
-            order_desc: order_desc.clone(),
-            limit_k,
-            cost: PathCost::new(cost_val, cost_val),
-            rows: est_rows,
-        },
-    )));
+    decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::WindowFirst(WindowFirstDecision {
+        rel: RelId(rel_idx as u32),
+        index_id,
+        winref: wc.winref,
+        partition_atts: partition_atts.clone(),
+        order_atts: order_atts.clone(),
+        order_desc: order_desc.clone(),
+        limit_k,
+        cost: PathCost::new(cost_val, cost_val),
+        rows: est_rows,
+    })));
     decision.push_action(PlanAction::ApplyRankSorts(RankSortDirective {
         winref: wc.winref,
         limit_k,
@@ -343,9 +305,7 @@ fn collect_covered_order_atts(
             return None;
         };
         match ir.expr(strip_relabel(&ir.exprs, eid)).map(|e| &e.kind) {
-            Some(ExprKind::Var { rti, attno, .. })
-                if *rti == rel_rti && store.schema.covers_att(*attno) =>
-            {
+            Some(ExprKind::Var { rti, attno, .. }) if *rti == rel_rti && store.schema.covers_att(*attno) => {
                 order_atts.push(*attno);
                 order_desc.push(s.desc);
             }

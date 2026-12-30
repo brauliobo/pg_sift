@@ -1,9 +1,6 @@
 use crate::storage::build::core::build::*;
 use sift_pg_base::pg::frame::global as pg_global;
-pub unsafe fn sift_r3_f2_build_part_gen(
-    bs: *mut sift_abi::HostF2Build,
-    range: c_int,
-) -> Result<u64, SiftError> {
+pub unsafe fn sift_r3_f2_build_part_gen(bs: *mut sift_abi::HostF2Build, range: c_int) -> Result<u64, SiftError> {
     unsafe {
         let b = CBuildPtr(bs.cast());
         if (*b.stage()).is_null() || (*b_gens(b)).is_null() {
@@ -23,10 +20,7 @@ pub unsafe fn sift_r3_f2_build_part_gen(
 }
 pub fn sift_r3_f2_build_budget(nparticipants: c_int, noperators: c_int) -> u64 {
     unsafe {
-        crate::c::sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, nparticipants, noperators)
-            as u64
-            * 3
-            / 4
+        crate::c::sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, nparticipants, noperators) as u64 * 3 / 4
     }
 }
 pub unsafe fn sift_r3_f2_build_begin(
@@ -47,17 +41,11 @@ pub unsafe fn sift_r3_f2_build_begin(
         let f = sift_r3_bld_f2_rel_try(index);
         *b.field::<*const CF2Rel>(16) = f;
         let spec = &*f2rel_spec(f);
-        *b_keys_cover_order(b) =
-            spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
+        *b_keys_cover_order(b) = spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
         let mut rcx = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_bld_small_allocset_try(
-            b.cx(),
-            c"sift f2 build row".as_ptr(),
-            &mut rcx
-        ))?;
+        sift_pg_base::host_result!(sift_r3_bld_small_allocset_try(b.cx(), c"sift f2 build row".as_ptr(), &mut rcx))?;
         *b_rowcxt(b) = rcx.cast();
-        *b_cells(b) =
-            scope_alloc(((*f).ncols as usize) * core::mem::size_of::<CCell>(), true)?.cast();
+        *b_cells(b) = scope_alloc(((*f).ncols as usize) * core::mem::size_of::<CCell>(), true)?.cast();
         *b_elem(b) = scope_alloc(((*f).ncols as usize) * 8, true)?.cast();
         *b_rb(b) = bs_rowbuf_new(spec)?;
         *b_runcx(b) = bs_allocset_create(b.cx(), c"sift f2 build run".as_ptr())?.cast();
@@ -89,23 +77,10 @@ pub unsafe fn sift_r3_f2_build_scan(
         let needs_usort = crate::f2::storage::build::core::sift_r3_bs_needs_unique_sort_try(bs)?;
         if !sort.is_null() || needs_usort {
             let mut u = ptr::null_mut();
-            sift_r3_bld_unique_begin_try(
-                b.heap().cast(),
-                b.index().cast(),
-                *b.nparticipants(),
-                sort,
-                &mut u,
-            )?;
+            sift_r3_bld_unique_begin_try(b.heap().cast(), b.index().cast(), *b.nparticipants(), sort, &mut u)?;
             *b_unique(b) = u;
         }
-        let reltuples = sift_r3_bld_table_index_scan_try(
-            b.heap().cast(),
-            b.index().cast(),
-            info,
-            progress,
-            bs,
-            scan,
-        )?;
+        let reltuples = sift_r3_bld_table_index_scan_try(b.heap().cast(), b.index().cast(), info, progress, bs, scan)?;
         if !(*b_unique(b)).is_null() {
             sift_r3_bld_unique_end_try(*b_unique(b), !sort.is_null())?;
         }
@@ -154,17 +129,11 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
 ) -> Result<(), SiftError> {
     unsafe {
         let b = CBuildPtr(leader.cast());
-        let all = scope_alloc(
-            (n as usize) * SIFT_PARTLIST_CAP * core::mem::size_of::<CPartDesc>(),
-            false,
-        )?
-        .cast::<CPartDesc>();
+        let all = scope_alloc((n as usize) * SIFT_PARTLIST_CAP * core::mem::size_of::<CPartDesc>(), false)?
+            .cast::<CPartDesc>();
         let res = (|| -> Result<(), SiftError> {
             let mut nall = 0usize;
-            for (i, h) in sift_pg_base::guard::opt_slice(hands, n.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, h) in sift_pg_base::guard::opt_slice(hands, n.max(0) as usize).iter().enumerate() {
                 if (h.n as usize) > SIFT_PARTLIST_CAP {
                     return Err(corrupt_err(format!(
                         "parallel build participant {} left {} parts, more than a list holds",
@@ -226,8 +195,7 @@ pub unsafe fn sift_r3_f2_ambuild(
     info: *mut sift_abi::PgIndexInfo,
 ) -> Result<*mut CIndexBuildResult, SiftError> {
     unsafe {
-        let res_ptr = scope_alloc(core::mem::size_of::<CIndexBuildResult>(), true)?
-            .cast::<CIndexBuildResult>();
+        let res_ptr = scope_alloc(core::mem::size_of::<CIndexBuildResult>(), true)?.cast::<CIndexBuildResult>();
         let cx = sift_r3_mcxt_current();
         let mut outer = 0u32;
         let mut start = 0i64;
@@ -263,10 +231,8 @@ pub unsafe fn sift_r3_f2_ambuild(
             if !ran_par {
                 sift_r3_f2_build_refresh_budget(bs_raw, 1)?;
                 if *b.ranges() > 1 || is_uniq {
-                    let direct_spill = stage_direct_spill_impl(
-                        *b_est_comp_bytes(b),
-                        stage_pool_cap_impl(*b.budget() as usize),
-                    );
+                    let direct_spill =
+                        stage_direct_spill_impl(*b_est_comp_bytes(b), stage_pool_cap_impl(*b.budget() as usize));
                     sift_r3_f2_build_stage_begin(
                         bs_raw,
                         false,
@@ -282,22 +248,14 @@ pub unsafe fn sift_r3_f2_ambuild(
                     )?;
                 }
                 sift_r3_bld_gate_scan_try()?;
-                (*res_ptr).heap_tuples =
-                    sift_r3_f2_build_scan(bs_raw, info, ptr::null_mut(), true, ptr::null_mut())?;
+                (*res_ptr).heap_tuples = sift_r3_f2_build_scan(bs_raw, info, ptr::null_mut(), true, ptr::null_mut())?;
                 if !(*b.stage()).is_null() {
                     let p1 = sift_r3_f2_build_stage_p1_summary(bs_raw);
                     let mut uok = false;
-                    sift_r3_bld_stage_check_unique_try(
-                        *b.stage(),
-                        bs_raw,
-                        ptr::null_mut(),
-                        &mut uok,
-                    )?;
+                    sift_r3_bld_stage_check_unique_try(*b.stage(), bs_raw, ptr::null_mut(), &mut uok)?;
                     sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                     let mut sc = ptr::null_mut();
-                    let p1_arr = [p1
-                        .cast::<crate::f2::storage::codec::p1::CP1WorkerSummary>()
-                        .cast_const()];
+                    let p1_arr = [p1.cast::<crate::f2::storage::codec::p1::CP1WorkerSummary>().cast_const()];
                     sift_r3_p1_build_shared_codecs(
                         &*b.f(),
                         SIFT_TIER_COLD_L2,

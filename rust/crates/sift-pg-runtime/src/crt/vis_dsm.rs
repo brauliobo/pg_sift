@@ -1,8 +1,7 @@
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 use crate::crt::entry::{
-    ACT_INSUFFICIENT_RESOURCES, ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE,
-    ERRCODE_OUT_OF_MEM, PG_ERROR, PG_LOG, core_clear_saved_err, core_ereport, core_limits,
-    sift_vis_page_cache,
+    ACT_INSUFFICIENT_RESOURCES, ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE, ERRCODE_OUT_OF_MEM, PG_ERROR,
+    PG_LOG, core_clear_saved_err, core_ereport, core_limits, sift_vis_page_cache,
 };
 use crate::csys::shm_dsmreg::SiftDsmInitFn;
 use crate::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
@@ -17,8 +16,7 @@ use sift_pg_agg_abi::sys::crt_entry::*;
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_shm::dsmreg::{
-    DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt,
-    DsmDynBytes,
+    DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt, DsmDynBytes,
 };
 
 #[repr(C)]
@@ -32,9 +30,7 @@ sift_pg_base::pg_backend_local! {
     static DIR_MADE: Cell<(bool, *mut AtomicU32)> = const { Cell::new((false, ptr::null_mut())) };
 }
 use crate::crt::host::shm::sift_shm_host_dsa_detach;
-use crate::pg::externs::{
-    IsInParallelMode, IsTransactionState, ReleaseBuffer, read_stream_end, sift_library_build,
-};
+use crate::pg::externs::{IsInParallelMode, IsTransactionState, ReleaseBuffer, read_stream_end, sift_library_build};
 unsafe extern "C" {
     pub(crate) fn sift_vis_host_relid(heap: *mut HostRel) -> u32;
     #[link_name = "BufferGetBlockNumber"]
@@ -112,11 +108,7 @@ fn copy_c_msg(dst: *mut c_char, cap: usize, src: &[u8]) {
         *dst.add(n) = 0;
     }
 }
-fn shmem_try_locked(
-    name: &'static CStr,
-    size: usize,
-    found: &mut bool,
-) -> Result<*mut c_void, sift_host::SiftError> {
+fn shmem_try_locked(name: &'static CStr, size: usize, found: &mut bool) -> Result<*mut c_void, sift_host::SiftError> {
     let mut r = EntrySharedStruct::default();
     let mut eb = SiftErrBuf::default();
     r.p0 = crate::ffi_ptr(name.as_ptr());
@@ -179,9 +171,7 @@ unsafe fn create_seg_raw(
     rel.b0 = true;
     let mut eb2 = SiftErrBuf::default();
     let _ = unsafe { rel.call(&mut eb2) };
-    if (sqlcode & 0xfff) == ACT_INSUFFICIENT_RESOURCES
-        || sqlcode == ERRCODE_DISK_FULL_CODE
-        || st == SiftStatus::ErrOom
+    if (sqlcode & 0xfff) == ACT_INSUFFICIENT_RESOURCES || sqlcode == ERRCODE_DISK_FULL_CODE || st == SiftStatus::ErrOom
     {
         let _ = unsafe { core_clear_saved_err(true) };
         let mlen = (eb.msg_len as usize).min(eb.msg.len());
@@ -280,9 +270,7 @@ pub(crate) unsafe fn dsm_host_detach(seg: *mut DsmSegment) {
 pub(crate) fn dsm_host_unpin_segment(handle: u32) {
     unsafe { dsm_unpin_segment(handle) };
 }
-pub(crate) unsafe fn dsm_host_map_entry(
-    e: &mut DsmDirEnt,
-) -> Result<*mut DsmSegment, sift_host::SiftError> {
+pub(crate) unsafe fn dsm_host_map_entry(e: &mut DsmDirEnt) -> Result<*mut DsmSegment, sift_host::SiftError> {
     let handle = e.handle;
     let existing = unsafe { dsm_find_mapping(handle) };
     if !existing.is_null() {
@@ -300,12 +288,7 @@ pub(crate) unsafe fn dsm_host_map_entry(
         }
         return Err(err);
     }
-    let mut pin = EntrySegmentPin {
-        b0: true,
-        p4: r.p4.cast(),
-        users: &raw mut e.users,
-        ..Default::default()
-    };
+    let mut pin = EntrySegmentPin { b0: true, p4: r.p4.cast(), users: &raw mut e.users, ..Default::default() };
     if let Err(err) = unsafe { pin.try_call() } {
         let partial = unsafe { dsm_find_mapping(handle) };
         if !partial.is_null() {
@@ -341,10 +324,7 @@ pub(crate) unsafe fn dsm_host_create_entry(
     }
     Ok((seg, shortage))
 }
-pub(crate) unsafe fn dsm_host_reap_warm(
-    d: &mut DsmDir,
-    indices: &[usize],
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn dsm_host_reap_warm(d: &mut DsmDir, indices: &[usize]) -> Result<(), sift_host::SiftError> {
     let mut areas = [ptr::null_mut::<sift_abi::PgDsaArea>(); DSM_DIR_ENTRIES];
     let mut res: Result<(), sift_host::SiftError> = Ok(());
     for (i, &idx) in indices.iter().enumerate() {
@@ -435,18 +415,13 @@ pub(crate) unsafe fn dsm_host_log_shortage(
     hint: *const c_char,
 ) {
     let mut reason: [c_char; 200] = [0; 200];
-    copy_c_msg(reason.as_mut_ptr(), reason.len(), unsafe {
-        sift_pg_base::cstr::cstr_bytes(msg)
-    });
+    copy_c_msg(reason.as_mut_ptr(), reason.len(), unsafe { sift_pg_base::cstr::cstr_bytes(msg) });
     if !unsafe { sift_shm_first(name, reason.as_ptr()) } {
         return;
     }
     let w = unsafe { sift_pg_base::cstr::cstr_lossy(what) };
     let rs = unsafe { CStr::from_ptr(reason.as_ptr()) }.to_string_lossy();
-    let m = std::ffi::CString::new(format!(
-        "sift: {w} are not shared with other backends: {rs}"
-    ))
-    .unwrap_or_default();
+    let m = std::ffi::CString::new(format!("sift: {w} are not shared with other backends: {rs}")).unwrap_or_default();
     let h = if !hint.is_null() {
         std::ffi::CString::new(unsafe { CStr::from_ptr(hint) }.to_bytes()).unwrap_or_default()
     } else if !guc.is_null() {
@@ -476,22 +451,16 @@ unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
     let r = unsafe { &mut *arg.cast::<AttachContext>() };
     if r.test_fail {
         let what = unsafe { sift_pg_base::cstr::cstr_lossy(r.what) };
-        let m = std::ffi::CString::new(format!("sift: test: the table of {what} fails"))
-            .unwrap_or_default();
+        let m = std::ffi::CString::new(format!("sift: test: the table of {what} fails")).unwrap_or_default();
         unsafe { core_ereport(PG_ERROR, ACT_INSUFFICIENT_RESOURCES, &m, None, None) };
     }
     let p = unsafe { crate::csys::dsmreg_entry::sift_dsm_try(r.name, r.size, r.init) };
     r.result = p;
     if p.is_null() {
-        let why =
-            unsafe { sift_pg_base::cstr::cstr_lossy(crate::csys::shm_dsmreg::sift_dsm_why()) };
+        let why = unsafe { sift_pg_base::cstr::cstr_lossy(crate::csys::shm_dsmreg::sift_dsm_why()) };
         let hp = crate::csys::shm_dsmreg::sift_rs_dsm_why_hint();
         let m = std::ffi::CString::new(format!("sift: {why}")).unwrap_or_default();
-        let h = if !hp.is_null() {
-            Some(unsafe { CStr::from_ptr(hp) })
-        } else {
-            None
-        };
+        let h = if !hp.is_null() { Some(unsafe { CStr::from_ptr(hp) }) } else { None };
         unsafe { core_ereport(PG_ERROR, ERRCODE_CONFIG_LIMIT_EXCEEDED, &m, h, None) };
     }
 }
@@ -517,14 +486,7 @@ pub(crate) unsafe fn dsm_host_run_attach_subxact(
             *hint_out = 0;
         }
 
-        let mut ctx = AttachContext {
-            name,
-            size,
-            init,
-            what,
-            test_fail,
-            result: ptr::null_mut(),
-        };
+        let mut ctx = AttachContext { name, size, init, what, test_fail, result: ptr::null_mut() };
         let mut r = EntrySubtransaction::default();
         r.p3 = msg_out.cast();
         r.p4 = hint_out.cast();
@@ -586,10 +548,7 @@ pub unsafe extern "C" fn sift_tranche_shared(name: *const c_char) -> c_int {
     if key.len() + 1 > 48 {
         let mut r = EntryInitLock::default();
         r.i32s_0 = 2;
-        r.p0 = c"sift: shared tranche name is too long"
-            .as_ptr()
-            .cast_mut()
-            .cast();
+        r.p0 = c"sift: shared tranche name is too long".as_ptr().cast_mut().cast();
         r.p1 = crate::ffi_ptr(name);
         unsafe { pg_global::call(|err| r.call(err)) };
     }

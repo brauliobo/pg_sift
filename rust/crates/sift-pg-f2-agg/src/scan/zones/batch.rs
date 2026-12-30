@@ -26,13 +26,8 @@ pub unsafe fn sift_f2_prune_preload_zones(
             return zone_by_leaf;
         }
         if zone_by_leaf.is_null() {
-            zone_by_leaf = host_alloc_in(
-                ptr::null_mut(),
-                (ncols as usize) * size_of::<*mut SiftZone>(),
-                8,
-                true,
-            )
-            .cast::<*mut SiftZone>();
+            zone_by_leaf = host_alloc_in(ptr::null_mut(), (ncols as usize) * size_of::<*mut SiftZone>(), 8, true)
+                .cast::<*mut SiftZone>();
             if zone_by_leaf.is_null() {
                 return ptr::null_mut();
             }
@@ -94,13 +89,7 @@ pub unsafe fn sift_f2_prune_exclude_part(
         nexc,
     }: SiftF2PruneExcludePartArgs,
 ) -> bool {
-    let src = ZoneSrc {
-        rel,
-        pin: ptr::null_mut(),
-        part: part.cast(),
-        zs,
-        zone_by_leaf,
-    };
+    let src = ZoneSrc { rel, pin: ptr::null_mut(), part: part.cast(), zs, zone_by_leaf };
     unsafe { any_zone_excludes(&src, schema, zones, nzones, g, nrows, exc, nexc) }
 }
 #[derive(Debug)]
@@ -232,20 +221,10 @@ pub unsafe fn sift_f2_zones_filter_batch(
         let gids_sl = opt_slice(gids, ng as usize);
         let excl_sl = opt_slice_mut(excluded, ng as usize);
         let zones_sl = opt_slice(zones, nzones as usize);
-        let src = ZoneSrc {
-            rel,
-            pin: ptr::null_mut(),
-            part: part.cast(),
-            zs,
-            zone_by_leaf,
-        };
+        let src = ZoneSrc { rel, pin: ptr::null_mut(), part: part.cast(), zs, zone_by_leaf };
         for base in (0..ng).step_by(64) {
             let cnt = (ng - base).min(64);
-            let mut alive = if cnt == 64 {
-                u64::MAX
-            } else {
-                (1u64 << cnt) - 1
-            };
+            let mut alive = if cnt == 64 { u64::MAX } else { (1u64 << cnt) - 1 };
             if cnt >= 8 {
                 for z in zones_sl {
                     if alive == 0 {
@@ -268,12 +247,10 @@ pub unsafe fn sift_f2_zones_filter_batch(
                         }
                         let def = cols.add(leaf as usize);
                         let dr = &*def;
-                        if dr.store != SIFT_COLS_INT || def_is_range_lane(def) || def_has_kinds(dr)
-                        {
+                        if dr.store != SIFT_COLS_INT || def_is_range_lane(def) || def_has_kinds(dr) {
                             continue;
                         }
-                        let Some((lo, hi, is_range)) =
-                            zone_pred_int_bounds(&*(p as *const _ as *const SiftColPred))
+                        let Some((lo, hi, is_range)) = zone_pred_int_bounds(&*(p as *const _ as *const SiftColPred))
                         else {
                             continue;
                         };
@@ -308,10 +285,7 @@ pub unsafe fn sift_f2_zones_filter_batch(
                                     }
                                     continue;
                                 }
-                                if lo <= hi
-                                    && (zv.max_bits as i64) >= lo
-                                    && (zv.min_bits as i64) <= hi
-                                {
+                                if lo <= hi && (zv.max_bits as i64) >= lo && (zv.min_bits as i64) <= hi {
                                     next_alive |= 1u64 << j;
                                 }
                             } else {
@@ -372,13 +346,7 @@ pub unsafe fn sift_f2_sparse_preload_zones(
         if zs.is_null() || npreds <= 0 || schema.is_null() || preds.is_null() || gids.is_null() {
             return;
         }
-        let src = ZoneSrc {
-            rel,
-            pin: ptr::null_mut(),
-            part: part.cast(),
-            zs,
-            zone_by_leaf: ptr::null(),
-        };
+        let src = ZoneSrc { rel, pin: ptr::null_mut(), part: part.cast(), zs, zone_by_leaf: ptr::null() };
         let sch = &*schema;
         let np = npreds as usize;
         let ngu = ng as usize;
@@ -442,11 +410,7 @@ pub unsafe fn sift_f2_entry_meets_keys(e: *const c_void, ks: *const CSiftF2KeySe
             ndead: 0,
             nbytes: 0,
             key_lo: elo,
-            key_hi: if hi_inf {
-                [0xff; SIFT_BOUND_BYTES]
-            } else {
-                ehi
-            },
+            key_hi: if hi_inf { [0xff; SIFT_BOUND_BYTES] } else { ehi },
             time_min: [0; 2],
             time_max: [0; 2],
             tid_min: 0,
@@ -470,11 +434,7 @@ pub unsafe fn sift_f2_entry_meets_keys(e: *const c_void, ks: *const CSiftF2KeySe
             }
             let n = ksr.n.max(0) as usize;
             for i in 0..n {
-                let r = if n > SIFT_F2_MAX_RANGES {
-                    &*ksr.tail.overflow.add(i)
-                } else {
-                    &ksr.range[i]
-                };
+                let r = if n > SIFT_F2_MAX_RANGES { &*ksr.tail.overflow.add(i) } else { &ksr.range[i] };
                 let rlo = if r.has_lo { r.lo.as_ptr() } else { ptr::null() };
                 let rhi = if r.has_hi { r.hi.as_ptr() } else { ptr::null() };
                 if sift_manifest_overlaps(elo.as_ptr(), ehi.as_ptr(), rlo, rhi) {

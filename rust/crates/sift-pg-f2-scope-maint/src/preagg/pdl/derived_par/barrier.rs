@@ -21,19 +21,12 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
             let lookup_view = (*build).lookup_view;
             let view_bytes = sift_derived_list_view_pack_size(lookup_view);
             let mut record_cap = 0u32;
-            if !sift_derived_par_dirty_record_cap(
-                opt_slice(split.dirty, split.ndirty.max(0) as usize),
-                &mut record_cap,
-            ) {
+            if !sift_derived_par_dirty_record_cap(opt_slice(split.dirty, split.ndirty.max(0) as usize), &mut record_cap)
+            {
                 return Ok(false);
             }
             let share = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
-            let at = sift_derived_par_dirty_layout(
-                n as u32,
-                record_cap,
-                split.ndirty as u32,
-                split.npriors as u32,
-            );
+            let at = sift_derived_par_dirty_layout(n as u32, record_cap, split.ndirty as u32, split.npriors as u32);
             let snapshot = if !lookup_view.is_null() {
                 (*lookup_view.cast::<crate::shared::CDerivedListBuildView>()).snapshot
             } else {
@@ -47,32 +40,21 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
             let mut live = false;
             let run_res = (|| -> Result<(), SiftError> {
                 #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
-                let Some(mut lf) =
-                    par_setup_build_ctx(ldr, snapshot, view_bytes, at.bytes, nworkers)?
-                else {
+                let Some(mut lf) = par_setup_build_ctx(ldr, snapshot, view_bytes, at.bytes, nworkers)? else {
                     entered = false;
                     return Ok(());
                 };
 
                 let sh = lf[0] as *mut DerivedParallelC;
                 let base_p = lf[1] as *mut u8;
-                let records = base_p
-                    .add(at.records_off as usize)
-                    .cast::<SiftDerivedRecord>();
+                let records = base_p.add(at.records_off as usize).cast::<SiftDerivedRecord>();
                 let dirty = base_p
                     .add(at.ranges_off as usize)
                     .cast::<crate::f2::preagg::derived::dirty::SiftPreaggDirtyRange>();
-                let priors = base_p
-                    .add(at.priors_off as usize)
-                    .cast::<SiftDerivedRecord>();
+                let priors = base_p.add(at.priors_off as usize).cast::<SiftDerivedRecord>();
                 ptr::write(
                     sh.cast::<ParCommonHead>(),
-                    ParCommonHead {
-                        heapoid: 0,
-                        indexoid,
-                        concurrent: false,
-                        _pad: [0; 3],
-                    },
+                    ParCommonHead { heapoid: 0, indexoid, concurrent: false, _pad: [0; 3] },
                 );
                 (*sh).refresh_heap = heapoid;
                 (*sh).has_files = false;
@@ -96,11 +78,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                 sift_pg_base::guard::copy_opt(parts, base_p.cast(), n.max(0) as usize);
                 sift_pg_base::guard::copy_opt(split.dirty, dirty, split.ndirty.max(0) as usize);
                 if split.npriors > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        split.priors.cast(),
-                        priors,
-                        split.npriors.max(0) as usize,
-                    );
+                    sift_pg_base::guard::copy_opt(split.priors.cast(), priors, split.npriors.max(0) as usize);
                 }
                 entered = false;
                 live = par_launch_workers(ldr, index, nworkers)?;
@@ -213,30 +191,15 @@ pub(crate) unsafe fn sift_bsort_begin_raw_ord(
     cmp: unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> c_int,
     arg: *mut c_void,
 ) -> *mut c_void {
-    unsafe {
-        crate::host::sift_bsort_begin_raw(
-            cx.cast(),
-            budget as u64,
-            limit,
-            dedup,
-            in_mem,
-            Some(cmp),
-            arg,
-        )
-        .cast()
-    }
+    unsafe { crate::host::sift_bsort_begin_raw(cx.cast(), budget as u64, limit, dedup, in_mem, Some(cmp), arg).cast() }
 }
 pub(super) fn participant_begin(p: &mut CParticipant) -> Result<(), SiftError> {
     let cur = sift_pdl_current_context();
     let cx = mcxt_create(cur, c"sift derived source part", false)?;
     p.cx = cx;
-    sift_pdl_pg_mem_init_sub(
-        (&raw mut p.mem).cast(),
-        c"preagg_par_build".as_ptr().cast(),
-        cx.cast(),
-        0,
-        unsafe { (*p.window).budget } as u64,
-    )?;
+    sift_pdl_pg_mem_init_sub((&raw mut p.mem).cast(), c"preagg_par_build".as_ptr().cast(), cx.cast(), 0, unsafe {
+        (*p.window).budget
+    } as u64)?;
     #[cfg(feature = "testing")]
     crate::f2::scope::store::pg_leaf::reset_directory_loads();
     Ok(())
@@ -251,10 +214,7 @@ pub(super) fn participant_end(p: &mut CParticipant) -> Result<(), SiftError> {
     mcxt_delete(p.cx)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
-    seg: *mut sift_abi::handles::DsmSegment,
-    toc: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     pg_call(|| {
         f2c_phase_visit(149);
         let w_sz = sift_pdl_worker_size();
@@ -290,20 +250,11 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
         }
         let phase = || unsafe { (&raw mut (*participant).phase).cast() };
         let body_res = (|| -> Result<(), SiftError> {
-            sift_pdl_pg_par_barrier_join(
-                phase(),
-                unsafe { (&raw mut (*w).barrier).cast() },
-                core::ptr::null_mut(),
-            )?;
+            sift_pdl_pg_par_barrier_join(phase(), unsafe { (&raw mut (*w).barrier).cast() }, core::ptr::null_mut())?;
             let ops = derived_ops_rs(index.cast())?;
             let spec = call_ops_prepare(ops, heap.cast(), index.cast(), &base, false)?;
             if spec.is_null() {
-                ereport_err(
-                    PDL_ERR_OBJ_NOT_IN_STATE,
-                    "open the validated preaggregate specification",
-                    None,
-                    None,
-                )?;
+                ereport_err(PDL_ERR_OBJ_NOT_IN_STATE, "open the validated preaggregate specification", None, None)?;
             }
             unsafe { (*participant).spec = spec.cast() };
             loop {
@@ -319,11 +270,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
                 if p.cx.is_null() {
                     participant_begin(p)?;
                 }
-                unsafe {
-                    sift_pg_base::pg::pg_try_call(|| {
-                        sift_rs_derived_sched_execute_claims(participant)
-                    })?
-                };
+                unsafe { sift_pg_base::pg::pg_try_call(|| sift_rs_derived_sched_execute_claims(participant))? };
                 let ba2 = sift_pdl_pg_par_barrier_arrive(phase())?;
                 if ba2 == 0 {
                     break;

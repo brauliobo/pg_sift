@@ -8,30 +8,24 @@
 //! - Zero-UAF `Arc<PreaggCellSlab>` shared slabs & `PreaggStream` cumulative counters
 //! - Multi-way merge, exact delta subtraction, distinct sets, and HLL/KLL sketches
 
-pub mod derived_ledger_api_dir_records;
-pub mod lookup_cache_records;
-pub mod proj_build_records;
-pub mod derived_sched_wire_types;
-pub mod derived_maint_api_wire_types;
-pub mod lookup_route_wire_types;
-pub mod pdl_abi_types;
-pub mod api_test_oracle_abi_types;
 pub mod api_abi_types;
-pub mod ops_abi_types;
-pub mod meta_abi_types;
-pub mod corr_abi_types;
-pub mod contrib_cd_abi_types;
+pub mod api_test_oracle_abi_types;
 pub mod assemble;
 pub mod cd_stamp;
 pub mod compact;
 pub mod cond_parse;
 pub mod cond_stream;
+pub mod contrib_cd_abi_types;
 pub mod contrib_tree;
+pub mod corr_abi_types;
 pub mod corr_apply;
 pub mod decl;
 pub mod delta;
 pub mod delta_exec;
 pub mod delta_rows;
+pub mod derived_ledger_api_dir_records;
+pub mod derived_maint_api_wire_types;
+pub mod derived_sched_wire_types;
 pub mod distinct;
 pub mod family_meta;
 pub mod fold;
@@ -39,12 +33,18 @@ pub mod freshness;
 pub mod global_finish;
 pub mod host_abi_types;
 pub mod image;
+pub mod lookup_cache_records;
+pub mod lookup_route_wire_types;
 pub mod maint_common_consts;
 pub mod merge;
 pub mod merge_exec;
 pub mod merge_plan;
 pub mod merge_runs_exec;
+pub mod meta_abi_types;
+pub mod ops_abi_types;
 pub mod path;
+pub mod pdl_abi_types;
+pub mod proj_build_records;
 pub mod quantile_walk;
 pub mod reader;
 pub mod rollup_elide;
@@ -75,22 +75,19 @@ pub use cond_stream::{CondOp, CondPred, CondTerm, CondValKind};
 pub use delta::subtract_cell;
 pub use merge::merge_cell;
 pub use path::{
-    ColDef, ColKind, ColSchema, ColStore, ColType, ListLookupDecl, MeasureFn, PreaggPathMeasure,
-    PreaggPathSpec, bucket_check, dimension_kind, filter_kind, find_group, validate_paths,
-    validate_sketch_path,
+    ColDef, ColKind, ColSchema, ColStore, ColType, ListLookupDecl, MeasureFn, PreaggPathMeasure, PreaggPathSpec,
+    bucket_check, dimension_kind, filter_kind, find_group, validate_paths, validate_sketch_path,
 };
 pub use soa_read::{
-    PreaggSoaGran, soa_decode_planned_blocks_into, soa_decode_planned_blocks_into_soa,
-    soa_gran_lead_keys, soa_gran_unpack_projected_into_soa,
+    PreaggSoaGran, soa_decode_planned_blocks_into, soa_decode_planned_blocks_into_soa, soa_gran_lead_keys,
+    soa_gran_unpack_projected_into_soa,
 };
 pub use spec::{
-    cube_dims_subset, cube_state_caps, date_month, month_first_day, trunc_refines, trunc_stride,
-    trunc_value,
+    cube_dims_subset, cube_state_caps, date_month, month_first_day, trunc_refines, trunc_stride, trunc_value,
 };
 pub use wire::{
-    DimKind, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggGroupHdr, PreaggMeasure,
-    PreaggSketchSpec, SIFT_PREAGG_MAGIC, SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION,
-    SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_V2_PACKED_VERSION,
-    SIFT_PREAGG_V2_SKETCH_VERSION, SIFT_PREAGG_V2_VERSION, SIFT_PREAGG_VERSION, WireLayout,
-    detect_wire_layout,
+    DimKind, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggGroupHdr, PreaggMeasure, PreaggSketchSpec,
+    SIFT_PREAGG_MAGIC, SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION,
+    SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_V2_PACKED_VERSION, SIFT_PREAGG_V2_SKETCH_VERSION, SIFT_PREAGG_V2_VERSION,
+    SIFT_PREAGG_VERSION, WireLayout, detect_wire_layout,
 };

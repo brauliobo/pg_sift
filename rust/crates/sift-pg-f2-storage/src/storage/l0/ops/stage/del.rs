@@ -1,17 +1,13 @@
-use crate::f2::storage::common::{
-    corrupt_err, raw_slice, raw_slice_mut, scope_free,
-};
+use crate::f2::storage::common::{corrupt_err, raw_slice, raw_slice_mut, scope_free};
 use crate::f2::storage::l0::ops::{
-    sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted, st_cx, st_del_htab_cap_mut,
-    st_del_htab_slot, st_dels, st_dels_disordered_mut, st_ndels_mut,
+    sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted, st_cx, st_del_htab_cap_mut, st_del_htab_slot, st_dels,
+    st_dels_disordered_mut, st_ndels_mut,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, HostTransactionStage};
-use sift_f2_l0::l0_stage_algo::{
-    del_htab_cap, del_htab_find, del_htab_insert, del_htab_rebuild, del_htab_remove,
-};
+use sift_f2_l0::l0_stage_algo::{del_htab_cap, del_htab_find, del_htab_insert, del_htab_rebuild, del_htab_remove};
 use sift_host::SiftError;
 fn index_deletes(st: *mut HostTransactionStage) {
     unsafe {
@@ -47,9 +43,7 @@ fn del_index_remove(st: *mut HostTransactionStage, row: c_int) -> Result<(), Sif
         del_htab_remove(htab, row as usize, |idx| dels[idx].tid)
     };
     if !removed {
-        return Err(corrupt_err(format!(
-            "sift: the index of the staged deletes does not name delete {row}"
-        )));
+        return Err(corrupt_err(format!("sift: the index of the staged deletes does not name delete {row}")));
     }
     Ok(())
 }
@@ -104,23 +98,12 @@ pub unsafe fn sift_stage_find_delete(
 }
 pub unsafe fn sift_stage_delete_sub(st: *const HostTransactionStage, tid: u64) -> u32 {
     let i = del_row(st, tid);
-    if i < 0 {
-        0
-    } else {
-        unsafe { (*st_dels(st).add(i as usize)).subxid }
-    }
+    if i < 0 { 0 } else { unsafe { (*st_dels(st).add(i as usize)).subxid } }
 }
 pub use self::stage_del_index_reset_impl as sift_r3_stage_del_index_reset;
-pub unsafe fn sift_r3_stage_del_end_sub(
-    st: *mut HostTransactionStage,
-    sub: u32,
-    parent: u32,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_del_end_sub(st: *mut HostTransactionStage, sub: u32, parent: u32) -> Result<(), SiftError> {
     unsafe {
-        let (disordered, ndels_init) = (
-            *st_dels_disordered_mut(st),
-            (*st_ndels_mut(st)).max(0) as usize,
-        );
+        let (disordered, ndels_init) = (*st_dels_disordered_mut(st), (*st_ndels_mut(st)).max(0) as usize);
         if !disordered {
             let mut i = (ndels_init as i32) - 1;
             while i >= 0 {

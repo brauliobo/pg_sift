@@ -89,30 +89,14 @@ fn try_match_layout(
 
     // 2. Check 2-hop join (`fact.fk = via.member AND via.via = pairs.via AND pairs.key = K`).
     if let Some(leg2) = legs.iter().find(|l| l.is_joined())
-        && let Some(m) = match_two_hop(
-            ir,
-            fact_id,
-            fact.rti,
-            fact_member_att,
-            index_id,
-            layout,
-            leg2,
-        )
+        && let Some(m) = match_two_hop(ir, fact_id, fact.rti, fact_member_att, index_id, layout, leg2)
     {
         return Some(m);
     }
 
     // 3. Check 1-hop join or semi-join (`fact.fk = pairs.member AND pairs.key = K`).
     if let Some(leg1) = legs.first()
-        && let Some(m) = match_one_hop(
-            ir,
-            fact_id,
-            fact.rti,
-            fact_member_att,
-            index_id,
-            layout,
-            leg1,
-        )
+        && let Some(m) = match_one_hop(ir, fact_id, fact.rti, fact_member_att, index_id, layout, leg1)
     {
         return Some(m);
     }
@@ -150,11 +134,7 @@ fn match_one_hop(
             via_rel: None,
             index_id,
             scope_ord: layout.ord,
-            kind: if is_semi {
-                ScopeMatchKind::OneHopSemi
-            } else {
-                ScopeMatchKind::OneHopJoin
-            },
+            kind: if is_semi { ScopeMatchKind::OneHopSemi } else { ScopeMatchKind::OneHopJoin },
             bound_keys,
             key_array,
             once,
@@ -179,29 +159,14 @@ fn match_two_hop(
         if via_rel.rti == fact_rti || via_rel.rel_oid != via_oid {
             continue;
         }
-        if !has_var_eq_var(
-            ir,
-            fact_rti,
-            fact_member_att,
-            via_rel.rti,
-            leg.via_member_att,
-        ) {
+        if !has_var_eq_var(ir, fact_rti, fact_member_att, via_rel.rti, leg.via_member_att) {
             continue;
         }
         for (p_idx, pairs_rel) in ir.rels.iter().enumerate() {
-            if pairs_rel.rti == fact_rti
-                || pairs_rel.rti == via_rel.rti
-                || pairs_rel.rel_oid != leg.rel_oid
-            {
+            if pairs_rel.rti == fact_rti || pairs_rel.rti == via_rel.rti || pairs_rel.rel_oid != leg.rel_oid {
                 continue;
             }
-            if !has_var_eq_var(
-                ir,
-                via_rel.rti,
-                leg.via_join_att,
-                pairs_rel.rti,
-                leg.member_att,
-            ) {
+            if !has_var_eq_var(ir, via_rel.rti, leg.via_join_att, pairs_rel.rti, leg.member_att) {
                 continue;
             }
             let (bound_keys, key_array) = extract_bound_keys(ir, pairs_rel.rti, leg.key_att);
@@ -243,21 +208,14 @@ fn match_cte_cover(
         let Some(cte_name) = &cte_rel.cte_name else {
             continue;
         };
-        let Some(cte_ir) = ir
-            .ctes
-            .iter()
-            .find(|c| &c.name == cte_name && c.is_scope_pairs)
-        else {
+        let Some(cte_ir) = ir.ctes.iter().find(|c| &c.name == cte_name && c.is_scope_pairs) else {
             continue;
         };
         if !has_var_eq_var(ir, fact_rti, fact_member_att, cte_rel.rti, 1) {
             continue;
         }
-        let bound_keys = cte_ir
-            .body
-            .as_deref()
-            .map(|b| extract_any_const_keys(b, layout.pairs_key_att))
-            .unwrap_or_default();
+        let bound_keys =
+            cte_ir.body.as_deref().map(|b| extract_any_const_keys(b, layout.pairs_key_att)).unwrap_or_default();
         let is_semi = is_semi_joined(ir, cte_rel.rti);
         return Some(ScopeMatch {
             fact_rel: fact_id,
@@ -343,9 +301,7 @@ fn match_two_leg_union(
 }
 
 fn is_semi_joined(ir: &QueryIr, rti: u32) -> bool {
-    ir.joins
-        .iter()
-        .any(|j| j.join_type == JoinType::Semi && j.min_righthand.contains(rti))
+    ir.joins.iter().any(|j| j.join_type == JoinType::Semi && j.min_righthand.contains(rti))
 }
 
 fn has_var_eq_var(ir: &QueryIr, rti_a: u32, att_a: i16, rti_b: u32, att_b: i16) -> bool {
@@ -356,11 +312,7 @@ fn has_var_eq_var(ir: &QueryIr, rti_a: u32, att_a: i16, rti_b: u32, att_b: i16) 
         let Some(e) = ir.expr(strip_relabel(&ir.exprs, q.expr)) else {
             continue;
         };
-        if let ExprKind::Op {
-            cmp: Some(CmpOp::Eq),
-            args,
-            ..
-        } = &e.kind
+        if let ExprKind::Op { cmp: Some(CmpOp::Eq), args, .. } = &e.kind
             && args.len() == 2
             && let (Some(va), Some(vb)) = (as_var(ir, args[0]), as_var(ir, args[1]))
             && check_pair(va, vb)
@@ -377,11 +329,7 @@ pub(crate) fn qual_eq_pair(
 ) -> Option<(sift_plan_ir::ExprId, sift_plan_ir::ExprId)> {
     let e = ir.expr(strip_relabel(&ir.exprs, expr))?;
     match &e.kind {
-        ExprKind::Op {
-            cmp: Some(CmpOp::Eq),
-            args,
-            ..
-        } if args.len() == 2 => Some((args[0], args[1])),
+        ExprKind::Op { cmp: Some(CmpOp::Eq), args, .. } if args.len() == 2 => Some((args[0], args[1])),
         _ => None,
     }
 }
@@ -406,13 +354,9 @@ fn extract_bound_keys(ir: &QueryIr, rti: u32, att: i16) -> (Vec<i64>, bool) {
             continue;
         };
         match &e.kind {
-            ExprKind::ScalarArrayOp {
-                cmp: Some(CmpOp::Eq),
-                use_or: true,
-                lhs,
-                rhs,
-                ..
-            } if as_var(ir, *lhs) == Some((rti, att)) => {
+            ExprKind::ScalarArrayOp { cmp: Some(CmpOp::Eq), use_or: true, lhs, rhs, .. }
+                if as_var(ir, *lhs) == Some((rti, att)) =>
+            {
                 if let Some(ExprKind::Const(ConstVal::IntArray(arr))) =
                     ir.expr(strip_relabel(&ir.exprs, *rhs)).map(|x| &x.kind)
                 {
@@ -440,22 +384,13 @@ fn extract_any_const_keys(ir: &QueryIr, att: i16) -> Vec<i64> {
 }
 
 fn groups_by_var(ir: &QueryIr, rti: u32, att: i16) -> bool {
-    ir.group_clause.iter().any(|g| {
-        g.expr
-            .and_then(|eid| as_var(ir, eid))
-            .is_some_and(|v| v == (rti, att))
-    })
+    ir.group_clause.iter().any(|g| g.expr.and_then(|eid| as_var(ir, eid)).is_some_and(|v| v == (rti, att)))
 }
 
 fn as_var(ir: &QueryIr, eid: sift_plan_ir::ExprId) -> Option<(u32, i16)> {
     let inner = strip_relabel(&ir.exprs, eid);
     match ir.expr(inner)?.kind {
-        ExprKind::Var {
-            rti,
-            attno,
-            levelsup: 0,
-            ..
-        } => Some((rti, attno)),
+        ExprKind::Var { rti, attno, levelsup: 0, .. } => Some((rti, attno)),
         _ => None,
     }
 }

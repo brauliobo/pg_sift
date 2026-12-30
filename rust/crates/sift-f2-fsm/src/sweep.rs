@@ -27,28 +27,18 @@ pub struct RelLocator {
 impl RelLocator {
     #[inline]
     pub const fn new(spc_oid: u32, db_oid: u32, rel_number: u32) -> Self {
-        Self {
-            spc_oid,
-            db_oid,
-            rel_number,
-        }
+        Self { spc_oid, db_oid, rel_number }
     }
 
     pub fn tag_and_slot(self) -> (u64, usize) {
         let mut h1 = 0x811c_9dc5u32;
-        for b in self
-            .spc_oid
-            .to_le_bytes()
-            .into_iter()
-            .chain(self.db_oid.to_le_bytes())
-            .chain(self.rel_number.to_le_bytes())
+        for b in
+            self.spc_oid.to_le_bytes().into_iter().chain(self.db_oid.to_le_bytes()).chain(self.rel_number.to_le_bytes())
         {
             h1 ^= u32::from(b);
             h1 = h1.wrapping_mul(0x0100_0193);
         }
-        let h2 = self.rel_number.wrapping_mul(0x85eb_ca6b)
-            ^ self.db_oid
-            ^ self.spc_oid.wrapping_mul(0x9e37_79b1);
+        let h2 = self.rel_number.wrapping_mul(0x85eb_ca6b) ^ self.db_oid ^ self.spc_oid.wrapping_mul(0x9e37_79b1);
         let raw_tag = ((u64::from(h1) << 32) | u64::from(h2)) & ORPHAN_TAG_MASK;
         let tag = if raw_tag != 0 { raw_tag } else { 0x1_0000u64 };
         (tag, (h1 as usize) % ORPHAN_HINTS_SLOTS)
@@ -132,10 +122,7 @@ impl OrphanHints {
                 break;
             }
         }
-        OrphanHintSnapshot {
-            slot_seen,
-            overflow_seen: self.overflow.load(Ordering::Acquire),
-        }
+        OrphanHintSnapshot { slot_seen, overflow_seen: self.overflow.load(Ordering::Acquire) }
     }
 
     pub fn pending(&self, loc: RelLocator) -> bool {
@@ -145,12 +132,7 @@ impl OrphanHints {
     /// Clears the hint only if no concurrent writer incremented it during the sweep.
     pub fn clear(&self, loc: RelLocator, snap: OrphanHintSnapshot) {
         if snap.overflow_seen != 0 {
-            let _ = self.overflow.compare_exchange(
-                snap.overflow_seen,
-                0,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
+            let _ = self.overflow.compare_exchange(snap.overflow_seen, 0, Ordering::AcqRel, Ordering::Acquire);
         }
         if snap.slot_seen != 0 {
             let (tag, idx0) = loc.tag_and_slot();
@@ -158,12 +140,7 @@ impl OrphanHints {
                 let slot = &self.slots[(idx0 + k) % ORPHAN_HINTS_SLOTS];
                 let cur = slot.load(Ordering::Acquire);
                 if (cur & ORPHAN_TAG_MASK) == tag {
-                    let _ = slot.compare_exchange(
-                        snap.slot_seen,
-                        0,
-                        Ordering::AcqRel,
-                        Ordering::Acquire,
-                    );
+                    let _ = slot.compare_exchange(snap.slot_seen, 0, Ordering::AcqRel, Ordering::Acquire);
                     break;
                 }
             }
@@ -196,10 +173,7 @@ impl SweepAbortReason {
 /// Planned result of computing orphan gaps below `high_water`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SweepPlan {
-    Complete {
-        orphans: Vec<ExtentRange>,
-        total_blocks: u64,
-    },
+    Complete { orphans: Vec<ExtentRange>, total_blocks: u64 },
     Aborted(SweepAbortReason),
 }
 
@@ -226,32 +200,15 @@ pub(crate) fn compute_orphan_runs(
         if e.nblocks == 0 || start < cur {
             return Ok(SweepPlan::Aborted(SweepAbortReason::OverlappingNames));
         }
-        add_slab_split_orphans(
-            cur,
-            start,
-            slabs,
-            &mut slab_idx,
-            &mut orphans,
-            &mut total_blocks,
-        )?;
+        add_slab_split_orphans(cur, start, slabs, &mut slab_idx, &mut orphans, &mut total_blocks)?;
         cur = start + u64::from(e.nblocks);
     }
     let hw = u64::from(high_water);
     if cur > hw {
         return Ok(SweepPlan::Aborted(SweepAbortReason::PastHighWater));
     }
-    add_slab_split_orphans(
-        cur,
-        hw,
-        slabs,
-        &mut slab_idx,
-        &mut orphans,
-        &mut total_blocks,
-    )?;
-    Ok(SweepPlan::Complete {
-        orphans,
-        total_blocks,
-    })
+    add_slab_split_orphans(cur, hw, slabs, &mut slab_idx, &mut orphans, &mut total_blocks)?;
+    Ok(SweepPlan::Complete { orphans, total_blocks })
 }
 
 fn add_slab_split_orphans(
@@ -277,8 +234,7 @@ fn add_slab_split_orphans(
             }
             *slab_idx += 1;
         }
-        let len = u32::try_from(stop - start)
-            .map_err(|_| SiftError::range("orphan extent length overflows u32"))?;
+        let len = u32::try_from(stop - start).map_err(|_| SiftError::range("orphan extent length overflows u32"))?;
         out.push(ExtentRange::new(BlockNo::new(start as u32), len)?);
         start = stop;
     }
@@ -297,16 +253,11 @@ pub fn check_orphans_safe(
     if orphan_blocks * 100 <= u64::from(high_water) * SIFT_FSM_SWEEP_MAX_PCT {
         return Ok(());
     }
-    let explained =
-        hinted || (root_swept_start != 0 && shm_life != 0 && root_swept_start != shm_life);
+    let explained = hinted || (root_swept_start != 0 && shm_life != 0 && root_swept_start != shm_life);
     if !explained {
         return Err(SweepAbortReason::UnexplainedMajorityOrphans);
     }
-    if second_walk_matches() {
-        Ok(())
-    } else {
-        Err(SweepAbortReason::SecondWalkDisagreed)
-    }
+    if second_walk_matches() { Ok(()) } else { Err(SweepAbortReason::SecondWalkDisagreed) }
 }
 
 /// Per-backend transaction/subtransaction tracker of relations that allocated blocks
@@ -318,18 +269,11 @@ pub struct AllocTouchTracker {
 
 impl AllocTouchTracker {
     pub const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+        Self { entries: Vec::new() }
     }
 
     pub fn track(&mut self, loc: RelLocator, subid: u32) {
-        if self
-            .entries
-            .iter()
-            .rev()
-            .any(|&(l, s)| l == loc && s == subid)
-        {
+        if self.entries.iter().rev().any(|&(l, s)| l == loc && s == subid) {
             return;
         }
         self.entries.push((loc, subid));
@@ -408,11 +352,7 @@ impl SweepAccumulator {
         self.nheld += 1;
     }
 
-    pub fn finish(
-        mut self,
-        high_water: u32,
-        slabs: &[SiftFsmSlab],
-    ) -> Result<SweepPlan, SiftError> {
+    pub fn finish(mut self, high_water: u32, slabs: &[SiftFsmSlab]) -> Result<SweepPlan, SiftError> {
         if let Some(last) = self.last.take() {
             self.held.push(last);
         }

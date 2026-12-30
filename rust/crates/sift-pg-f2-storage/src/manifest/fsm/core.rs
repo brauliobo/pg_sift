@@ -6,8 +6,8 @@ use sift_f2_fsm::pages::{FsmListPage, FsmRootPage};
 use sift_f2_fsm::quarantine::{TailCoarse, quarantine_note, summarize_queue_extents, tail_enough};
 use sift_f2_fsm::slab::{slab_init, slab_used_count};
 use sift_f2_fsm::wire::{
-    INVALID_FULL_XID, SIFT_FSM_PAGE_DIRECTORY, SiftFsmExtent, SiftFsmRootV2, SiftFsmSlab,
-    SiftQueueDirectory, class_floor,
+    INVALID_FULL_XID, SIFT_FSM_PAGE_DIRECTORY, SiftFsmExtent, SiftFsmRootV2, SiftFsmSlab, SiftQueueDirectory,
+    class_floor,
 };
 use sift_host::{BlockNo, ExtentRange, SiftError};
 pub fn sift_fsm_class_floor(nblocks: u64) -> i32 {
@@ -25,11 +25,7 @@ pub(crate) unsafe fn sift_fsm_list_page_ok(page: *const u8, size_class: u16) -> 
     };
     FsmListPage::decode(buf, size_class).is_ok()
 }
-pub unsafe fn sift_fsm_slab_insert(
-    t: *mut CSiftFsmSlabTableHdr,
-    start: u32,
-    nblocks: u32,
-) -> *mut SiftFsmSlab {
+pub unsafe fn sift_fsm_slab_insert(t: *mut CSiftFsmSlabTableHdr, start: u32, nblocks: u32) -> *mut SiftFsmSlab {
     if t.is_null() {
         return ptr::null_mut();
     }
@@ -108,9 +104,7 @@ pub unsafe fn sift_rs_fsm_release_guard_check_batch(
         return Ok(());
     }
     if ext.is_null() {
-        return Err(SiftError::invalid(
-            "sift_rs_fsm_release_guard_check_batch: ext pointer must not be null",
-        ));
+        return Err(SiftError::invalid("sift_rs_fsm_release_guard_check_batch: ext pointer must not be null"));
     }
     let slice = unsafe { sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) };
     let mut ranges = Vec::with_capacity(slice.len());
@@ -146,9 +140,7 @@ pub unsafe fn sift_rs_fsm_coalesce_and_cut(
                 return Ok(());
             }
             if in_ext.is_null() {
-                return Err(SiftError::invalid(
-                    "sift_rs_fsm_coalesce_and_cut: in_ext must not be null",
-                ));
+                return Err(SiftError::invalid("sift_rs_fsm_coalesce_and_cut: in_ext must not be null"));
             }
             let src = sift_pg_base::guard::opt_slice(in_ext, n);
             let mut ranges = Vec::with_capacity(n);
@@ -178,9 +170,7 @@ pub unsafe fn sift_rs_fsm_coalesce_and_cut(
             }
             if !pieces.is_empty() {
                 if out_ext.is_null() {
-                    return Err(SiftError::invalid(
-                        "sift_rs_fsm_coalesce_and_cut: out_ext must not be null",
-                    ));
+                    return Err(SiftError::invalid("sift_rs_fsm_coalesce_and_cut: out_ext must not be null"));
                 }
                 sift_pg_base::guard::write_slice(out_ext, pieces.as_ref());
             }

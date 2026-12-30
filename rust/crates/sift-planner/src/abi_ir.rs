@@ -118,21 +118,13 @@ pub struct SiftRsPathCost {
 
 impl From<PathCost> for SiftRsPathCost {
     fn from(c: PathCost) -> Self {
-        Self {
-            disabled_nodes: c.disabled_nodes,
-            startup: c.startup,
-            total: c.total,
-        }
+        Self { disabled_nodes: c.disabled_nodes, startup: c.startup, total: c.total }
     }
 }
 
 impl From<SiftRsPathCost> for PathCost {
     fn from(c: SiftRsPathCost) -> Self {
-        Self {
-            disabled_nodes: c.disabled_nodes,
-            startup: c.startup,
-            total: c.total,
-        }
+        Self { disabled_nodes: c.disabled_nodes, startup: c.startup, total: c.total }
     }
 }
 
@@ -156,11 +148,7 @@ pub struct SiftRsPbCostParams {
 
 impl From<SiftRsPbCostParams> for PgCostParams {
     fn from(p: SiftRsPbCostParams) -> Self {
-        let hash_mult = if p.work_mem_bytes > 0 {
-            (p.hash_mem_bytes as f64) / (p.work_mem_bytes as f64)
-        } else {
-            2.0
-        };
+        let hash_mult = if p.work_mem_bytes > 0 { (p.hash_mem_bytes as f64) / (p.work_mem_bytes as f64) } else { 2.0 };
         Self {
             seq_page_cost: p.seq_page_cost,
             random_page_cost: p.random_page_cost,

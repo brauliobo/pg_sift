@@ -1,11 +1,10 @@
 pub use crate::abi::bm::SIFT_COL_FORMAT_CONN;
 use crate::abi::bm::{
-    SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_SCOPE,
-    SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_TWOHOP, SIFT_COL_FORMAT_VERS, SIFT_COL_FORMAT_WIDE,
-    SIFT_COL_MAX_COLS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX,
-    SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_CUTREC, SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED,
-    SIFT_SEG_SCOPE, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSegHeaderDataC, VersHeaderC,
-    VersUnitC, ZoneArraysC, sift_r3_mcxt_create,
+    SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY,
+    SIFT_COL_FORMAT_TWOHOP, SIFT_COL_FORMAT_VERS, SIFT_COL_FORMAT_WIDE, SIFT_COL_MAX_COLS, SIFT_SCOPE_JOURNALS,
+    SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_CUTREC,
+    SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_SCOPE, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC,
+    SiftSegHeaderDataC, VersHeaderC, VersUnitC, ZoneArraysC, sift_r3_mcxt_create,
 };
 pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
 use crate::bm25::SiftSegEntry;
@@ -19,8 +18,8 @@ use crate::seg::dict::cseg_dict_release_impl;
 use crate::seg::unitbuf::cseg_unit_room_impl;
 use crate::seg::verify::{sift_rs_seg_mirror_attach, sift_rs_seg_mirror_copy};
 use crate::seg::{
-    DictLookC, SIFT_COL_PAD, SegHeadC, SegPrivC, SiftColSegmentC, head_cached, payload_bytes,
-    seg_corrupt, seg_hdrlen, seg_sec_ref,
+    DictLookC, SIFT_COL_PAD, SegHeadC, SegPrivC, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt, seg_hdrlen,
+    seg_sec_ref,
 };
 use crate::table::col::dict::SiftCDictC;
 use crate::table::host_helpers::host_alloc;
@@ -48,13 +47,12 @@ unsafe extern "C" {
     static mut sift_test_seg_flip_mask: u8;
 }
 pub(crate) use crate::leaf::segment_callbacks::{
-    sift_r3_dir_copy, sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs,
-    sift_r3_live_dirty_scan, sift_r3_live_ndead, sift_r3_sr_read_ranges,
+    sift_r3_dir_copy, sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs, sift_r3_live_dirty_scan,
+    sift_r3_live_ndead, sift_r3_sr_read_ranges,
 };
 use crate::leaf::segment_callbacks::{
-    sift_r3_dv_bits, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept,
-    sift_r3_seg_read_header_used, sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init,
-    sift_r3_sr_release,
+    sift_r3_dv_bits, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept, sift_r3_seg_read_header_used,
+    sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
 };
 #[inline]
 fn seg_is_keyed(e: &SiftSegEntry) -> bool {
@@ -95,11 +93,7 @@ pub(crate) unsafe fn seg_read_impl(
     }
     unsafe { seg_read_stream_impl(seg, off, len, dst) }
 }
-fn read_tail_u32_pair(
-    schema: &[u8],
-    end: &mut usize,
-    missing_msg: &str,
-) -> Result<(u32, u32), SiftError> {
+fn read_tail_u32_pair(schema: &[u8], end: &mut usize, missing_msg: &str) -> Result<(u32, u32), SiftError> {
     if *end < 8 {
         return Err(seg_corrupt(missing_msg));
     }
@@ -109,24 +103,14 @@ fn read_tail_u32_pair(
     let t1 = u32::from_ne_bytes([schema[e + 4], schema[e + 5], schema[e + 6], schema[e + 7]]);
     Ok((t0, t1))
 }
-fn head_stamps(
-    seg: &SiftColSegmentC,
-    hd: &mut SegHeadC,
-    schema: &[u8],
-    mut end: usize,
-) -> Result<usize, SiftError> {
+fn head_stamps(seg: &SiftColSegmentC, hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<usize, SiftError> {
     unsafe {
         let nconn = sift_cschema_nconn(hd.schema) as usize;
         let nscope = sift_cschema_nscope(hd.schema) as usize;
-        let (tail0, tail1) = read_tail_u32_pair(
-            schema,
-            &mut end,
-            "The schema section of a segment with derived leaves has no stamps.",
-        )?;
+        let (tail0, tail1) =
+            read_tail_u32_pair(schema, &mut end, "The schema section of a segment with derived leaves has no stamps.")?;
         let journals = tail1 == SEG_STAMPS_JOURNALS_MAGIC;
-        if journals
-            && (i32::from(seg.entry.format) < i32::from(SIFT_COL_FORMAT_TWOHOP) || end < nscope * 4)
-        {
+        if journals && (i32::from(seg.entry.format) < i32::from(SIFT_COL_FORMAT_TWOHOP) || end < nscope * 4) {
             return Err(seg_corrupt(format!(
                 "The scopes have a stamp for each journal, a segment of column format 1.{} cannot.",
                 seg.entry.format
@@ -186,16 +170,9 @@ fn head_stamps(
     }
 }
 fn head_cut(hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<(), SiftError> {
-    let (tail0, tail1) = read_tail_u32_pair(
-        schema,
-        &mut end,
-        "The schema section of a segment cut by a key has no record of the cut.",
-    )?;
-    if tail1 != SEG_CUT_MAGIC
-        || tail0 < 1
-        || (tail0 as usize) > SIFT_COL_CUT_MAX
-        || end < (tail0 as usize) * 2
-    {
+    let (tail0, tail1) =
+        read_tail_u32_pair(schema, &mut end, "The schema section of a segment cut by a key has no record of the cut.")?;
+    if tail1 != SEG_CUT_MAGIC || tail0 < 1 || (tail0 as usize) > SIFT_COL_CUT_MAX || end < (tail0 as usize) * 2 {
         return Err(seg_corrupt(
             "The schema section of a segment cut by a key has no record of the leaves it is cut by.",
         ));
@@ -207,18 +184,13 @@ fn head_cut(hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<(), Sift
         let o = end + i * 2;
         let lf = i16::from_ne_bytes([schema[o], schema[o + 1]]);
         if lf < 0 || c_int::from(lf) >= ncols {
-            return Err(seg_corrupt(format!(
-                "The segment is cut by leaf {lf}, the schema has {ncols}."
-            )));
+            return Err(seg_corrupt(format!("The segment is cut by leaf {lf}, the schema has {ncols}.")));
         }
         hd.cut[i] = c_int::from(lf);
     }
     Ok(())
 }
-unsafe fn head_read(
-    seg: *mut SiftColSegmentC,
-    cx: *mut HostMemCtx,
-) -> Result<*mut SegHeadC, SiftError> {
+unsafe fn head_read(seg: *mut SiftColSegmentC, cx: *mut HostMemCtx) -> Result<*mut SegHeadC, SiftError> {
     unsafe {
         let sr = &*seg;
         let h = &*sr.hdr;
@@ -236,35 +208,16 @@ unsafe fn head_read(
         seg_read_impl(seg, docmap.off, slen, schema_buf.as_mut_ptr())?;
         let sc = sift_cschema_parse(cx, schema_buf.as_ptr().cast(), slen);
         if sc.is_null() || (&*sc).ncols as u64 != h.nterms {
-            return Err(seg_corrupt(format!(
-                "The schema section is not a schema of {} leaves.",
-                h.nterms
-            )));
+            return Err(seg_corrupt(format!("The schema section is not a schema of {} leaves.", h.nterms)));
         }
         hdr_ref.schema = sc;
         let scr = &*sc;
         for (flag, min_fmt, what) in [
             (scr.wide, i32::from(SIFT_COL_FORMAT_WIDE), "wide leaves"),
-            (
-                scr.connected,
-                SIFT_COL_FORMAT_CONN as i32,
-                "connection flags",
-            ),
-            (
-                scr.scoped,
-                i32::from(SIFT_COL_FORMAT_SCOPE),
-                "a derived scope key",
-            ),
-            (
-                scr.coded,
-                i32::from(SIFT_COL_FORMAT_SCOPEKEY),
-                "a coded scope key",
-            ),
-            (
-                scr.contain,
-                i32::from(SIFT_COL_FORMAT_CONTAIN),
-                "containment lanes",
-            ),
+            (scr.connected, SIFT_COL_FORMAT_CONN as i32, "connection flags"),
+            (scr.scoped, i32::from(SIFT_COL_FORMAT_SCOPE), "a derived scope key"),
+            (scr.coded, i32::from(SIFT_COL_FORMAT_SCOPEKEY), "a coded scope key"),
+            (scr.contain, i32::from(SIFT_COL_FORMAT_CONTAIN), "containment lanes"),
         ] {
             if flag && i32::from(sr.entry.format) < min_fmt {
                 return Err(seg_corrupt(format!(
@@ -284,12 +237,7 @@ unsafe fn head_read(
         let nsb = h.dictroot_n as usize;
         let dir_bytes = nsb * size_of::<SiftColSBRefC>();
         let dir: *mut SiftColSBRefC = host_alloc(cx, dir_bytes.max(1), 8, false).cast();
-        seg_read_impl(
-            seg,
-            docmap.off + align8_u64(h.dictroot_off),
-            dir_bytes,
-            dir.cast(),
-        )?;
+        seg_read_impl(seg, docmap.off + align8_u64(h.dictroot_off), dir_bytes, dir.cast())?;
         let dir_sl = opt_slice(dir, nsb);
         let mut rank = 0u64;
         for (i, r) in dir_sl.iter().enumerate() {
@@ -316,10 +264,7 @@ unsafe fn head_read(
             rank += u64::from(r.nrows);
         }
         if rank != h.ndocs {
-            return Err(seg_corrupt(format!(
-                "SBDIR lists {rank} rows, the header {}.",
-                h.ndocs
-            )));
+            return Err(seg_corrupt(format!("SBDIR lists {rank} rows, the header {}.", h.ndocs)));
         }
         hdr_ref.sbdir = dir;
         Ok(hd)
@@ -335,15 +280,12 @@ pub(crate) unsafe fn cseg_open_impl(
         if er.kind != SIFT_SEG_IMMUTABLE {
             return Err(seg_corrupt("The segment is not immutable."));
         }
-        if i32::from(er.format) < SIFT_COL_FORMAT_MIN_READ
-            || i32::from(er.format) > SIFT_COL_FORMAT_MAX_READ
-        {
+        if i32::from(er.format) < SIFT_COL_FORMAT_MIN_READ || i32::from(er.format) > SIFT_COL_FORMAT_MAX_READ {
             sift_r3_format_error(index, i32::from(er.format))?;
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut SiftColSegmentC, SiftError> {
-            let seg: *mut SiftColSegmentC =
-                host_alloc(mcxt, size_of::<SiftColSegmentC>(), 8, true).cast();
+            let seg: *mut SiftColSegmentC = host_alloc(mcxt, size_of::<SiftColSegmentC>(), 8, true).cast();
             let pv: *mut SegPrivC = host_alloc(mcxt, size_of::<SegPrivC>(), 8, true).cast();
             let (sr, pvr) = (&mut *seg, &mut *pv);
             sr.index = index;
@@ -376,15 +318,12 @@ pub(crate) unsafe fn cseg_open_impl(
             if secs[SIFT_SEC_POSTINGS].off != 0
                 || secs[SIFT_SEC_DICT].off != secs[SIFT_SEC_POSTINGS].len
                 || secs[SIFT_SEC_DICTIDX].off != secs[SIFT_SEC_DICT].off + secs[SIFT_SEC_DICT].len
-                || secs[SIFT_SEC_DOCMAP].off
-                    != secs[SIFT_SEC_DICTIDX].off + secs[SIFT_SEC_DICTIDX].len
+                || secs[SIFT_SEC_DOCMAP].off != secs[SIFT_SEC_DICTIDX].off + secs[SIFT_SEC_DICTIDX].len
                 || secs[SIFT_SEC_DOCMAP].off + secs[SIFT_SEC_DOCMAP].len > size
                 || h.dictroot_off + u64::from(h.dictroot_n) * (size_of::<SiftColSBRefC>() as u64)
                     > secs[SIFT_SEC_DOCMAP].len
             {
-                return Err(seg_corrupt(format!(
-                    "Sections do not tile the {size}-byte stream."
-                )));
+                return Err(seg_corrupt(format!("Sections do not tile the {size}-byte stream.")));
             }
             sift_rs_seg_mirror_attach(seg, used as usize)?;
             let mut head: *const SegHeadC = if head_cached() {
@@ -394,13 +333,7 @@ pub(crate) unsafe fn cseg_open_impl(
             };
             if head.is_null() {
                 let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                    sift_r3_mcxt_create(
-                        mcxt,
-                        c"sift cache segment head".as_ptr(),
-                        true,
-                        output,
-                        err,
-                    )
+                    sift_r3_mcxt_create(mcxt, c"sift cache segment head".as_ptr(), true, output, err)
                 })?;
                 let hd = head_read(seg, cx)?;
                 (&mut *hd).mirror_sound = pvr.mirror_sound;
@@ -422,12 +355,9 @@ pub(crate) unsafe fn cseg_open_impl(
             sr.scope_journals = hr.scope_journals;
             sr.nsb = h.dictroot_n;
             sr.sbdir = hr.sbdir;
-            pvr.vers_at =
-                align8(h.dictroot_off as usize) + (sr.nsb as usize) * size_of::<SiftColSBRefC>();
+            pvr.vers_at = align8(h.dictroot_off as usize) + (sr.nsb as usize) * size_of::<SiftColSBRefC>();
             if (pvr.vers_at as u64) > secs[SIFT_SEC_DOCMAP].len {
-                return Err(seg_corrupt(
-                    "The DOCMAP section ends inside the unit directory.",
-                ));
+                return Err(seg_corrupt("The DOCMAP section ends inside the unit directory."));
             }
             pvr.vers_len = (secs[SIFT_SEC_DOCMAP].len as usize) - pvr.vers_at;
             let min_vers = size_of::<VersHeaderC>() + (sr.nsb as usize) * size_of::<VersUnitC>();
@@ -506,11 +436,7 @@ pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 
             return SIFT_CUNIT_UNKNOWN;
         }
         let u = sift_cseg_unit_lower_bound(s, sb);
-        if u < s.nsb && opt_slice(s.sbdir, s.nsb as usize)[u as usize].id == sb {
-            u
-        } else {
-            s.nsb
-        }
+        if u < s.nsb && opt_slice(s.sbdir, s.nsb as usize)[u as usize].id == sb { u } else { s.nsb }
     }
 }
 pub unsafe extern "C" fn sift_cseg_units_len(seg: *const SiftColSegmentC) -> u64 {
@@ -612,10 +538,7 @@ pub(crate) unsafe fn cseg_unit_view_impl(
         Ok(true)
     }
 }
-pub(crate) unsafe fn unit_stored_dirty(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn unit_stored_dirty(seg: *mut SiftColSegmentC, u: u32) -> Result<bool, SiftError> {
     unsafe {
         let s = &*seg;
         let sb_lo = (&*s.hdr).sb_lo;
@@ -638,18 +561,11 @@ pub(crate) unsafe fn unit_dirty_impl(seg: *mut SiftColSegmentC, u: u32) -> Resul
     }
     unsafe { unit_stored_dirty(seg, u) }
 }
-pub(crate) unsafe fn cseg_live_impl(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    bits: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn cseg_live_impl(seg: *mut SiftColSegmentC, u: u32, bits: *mut u64) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
         if u >= s.nsb {
-            return Err(seg_corrupt(format!(
-                "Unit {u} of {} is not a unit of this segment.",
-                s.nsb
-            )));
+            return Err(seg_corrupt(format!("Unit {u} of {} is not a unit of this segment.", s.nsb)));
         }
         let dv_bits = sift_r3_dv_bits(seg, u);
         let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];

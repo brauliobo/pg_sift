@@ -1,10 +1,7 @@
-use crate::abi::bm::{
-    SIFT_COL_FORMAT_KINDS, SIFT_COL_MAX_COLS, SIFT_COLK_GROUP, SIFT_SEG_IMMUTABLE,
-};
+use crate::abi::bm::{SIFT_COL_FORMAT_KINDS, SIFT_COL_MAX_COLS, SIFT_COLK_GROUP, SIFT_SEG_IMMUTABLE};
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::abi::pg_req::{
-    RootColumn, RootDescriptor, RootFormat, RootLimit, RootOptions, RootQuery, RootStats,
-    RootWriteBuffer,
+    RootColumn, RootDescriptor, RootFormat, RootLimit, RootOptions, RootQuery, RootStats, RootWriteBuffer,
 };
 use crate::abi::src::SiftColIndexStatsC;
 use crate::bm25::SiftSegEntry;
@@ -14,14 +11,13 @@ use crate::kll::SiftKllSpecCol;
 use crate::maint::merge::exec::SIFT_SEG_ROOTS;
 use crate::pagg::opt::{sift_cpagg_auto_list, sift_cpagg_leaf_list};
 use crate::pagg::opt_parse::{
-    sift_cpagg_calendar_apply, sift_cpagg_rollup_apply, sift_cpagg_rows_apply,
-    sift_cpagg_spec_parse,
+    sift_cpagg_calendar_apply, sift_cpagg_rollup_apply, sift_cpagg_rows_apply, sift_cpagg_spec_parse,
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::root::am::{batch_hook_impl, sift_col_format_minor, stmt_note_impl};
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of,
-    dir_read_snap, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op,
+    ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of, dir_read_snap, opt_str, pg_error,
+    pg_option_err, rel_meta_info, xid_op,
 };
 use crate::root::rel::F1RelOptViewC;
 use crate::root::supersede::{is_speculative_impl, supersede_impl};
@@ -49,11 +45,7 @@ use std::ffi::CString;
 use std::sync::atomic::Ordering;
 const F1_SEG_TOMB: u8 = 4;
 pub use sift_pg_col::host::types::SiftColPreStatsC;
-unsafe fn col_opt_err_rs(
-    opt: &'static CStr,
-    val: *const c_char,
-    err: *const c_char,
-) -> Result<(), SiftError> {
+unsafe fn col_opt_err_rs(opt: &'static CStr, val: *const c_char, err: *const c_char) -> Result<(), SiftError> {
     unsafe {
         let eb = sift_pg_base::cstr::cstr_bytes(err);
         if eb.starts_with(b"invalid list of column names:") {
@@ -77,12 +69,7 @@ pub(crate) unsafe fn relops_init_prepare_rs(
         let parsers: [(
             &'static CStr,
             i32,
-            unsafe fn(
-                *const c_char,
-                *const SiftColSchema,
-                *const *const c_char,
-                *mut SiftCPaggSpecC,
-            ) -> *const c_char,
+            unsafe fn(*const c_char, *const SiftColSchema, *const *const c_char, *mut SiftCPaggSpecC) -> *const c_char,
         ); 4] = [
             (c"preagg", 6, sift_cpagg_spec_parse),
             (c"rollup_leaves", 7, sift_cpagg_rollup_apply),
@@ -165,8 +152,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         for i in 0..n {
             if pg.gorder[i] && sift_cgord_leaf_text(&sc_cols[i]) {
                 let attno = defs_sl[i].attno;
-                let r_att =
-                    pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index).try_run()?;
+                let r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index).try_run()?;
                 pg.gorder_coll[i] = r_att.u32s_1;
             }
         }
@@ -181,10 +167,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         if !glist_b.is_empty() && glist_b != b"off" {
             let mut slice = glist_b;
             if pg.gorder_group_auto {
-                for (separator, columns) in [
-                    (b';', pg.gorder_with.as_mut_ptr()),
-                    (b',', pg.gorder_only.as_mut_ptr()),
-                ] {
+                for (separator, columns) in [(b';', pg.gorder_with.as_mut_ptr()), (b',', pg.gorder_only.as_mut_ptr())] {
                     if let Some(pos) = slice.iter().position(|&b| b == separator) {
                         let list = CString::new(&slice[pos + 1..]).unwrap_or_default();
                         let e = sift_cpagg_leaf_list(
@@ -239,18 +222,8 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
             col_opt_err_rs(c"hll_columns", hll_opt, r_h1.p4.cast())?;
         }
         let sk_opt = opt_str(index, 14);
-        let mut cols = vec![
-            SiftKllSpecCol {
-                name: ptr::null(),
-                len: 0,
-                quoted: false,
-                kll: false,
-                k: 0,
-            };
-            512
-        ];
-        let mut r_sk =
-            pg_leaf!(RootFormat; i32s_0: 12, p0: sk_opt.cast_mut(), p1: cols.as_mut_ptr());
+        let mut cols = vec![SiftKllSpecCol { name: ptr::null(), len: 0, quoted: false, kll: false, k: 0 }; 512];
+        let mut r_sk = pg_leaf!(RootFormat; i32s_0: 12, p0: sk_opt.cast_mut(), p1: cols.as_mut_ptr());
         r_sk.try_call()?;
         let nsk = r_sk.i32s_2.max(0) as usize;
         let mut hll_names = String::new();
@@ -274,10 +247,9 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         if !r_h2.p4.is_null() {
             col_opt_err_rs(c"sketches", sk_opt, r_h2.p4.cast())?;
         }
-        for (id, key, columns) in [
-            (1, c"point_tid_columns", pg.point_tid.as_mut_ptr()),
-            (4, c"count_columns", pg.count.as_mut_ptr()),
-        ] {
+        for (id, key, columns) in
+            [(1, c"point_tid_columns", pg.point_tid.as_mut_ptr()), (4, c"count_columns", pg.count.as_mut_ptr())]
+        {
             let opt = opt_str(index, id);
             let e = sift_cpoint_spec_parse(opt, schema, names_c, columns);
             if !e.is_null() {
@@ -308,10 +280,8 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
             p = r_tk.p0.cast();
             let tok: *mut c_char = r_tk.p1.cast();
             let tok_b = sift_pg_base::cstr::cstr_bytes(tok);
-            let id = names_sl
-                .iter()
-                .position(|&nm| sift_pg_base::cstr::cstr_bytes(nm) == tok_b)
-                .map_or(-1i32, |i| i as i32);
+            let id =
+                names_sl.iter().position(|&nm| sift_pg_base::cstr::cstr_bytes(nm) == tok_b).map_or(-1i32, |i| i as i32);
             let ok = if id >= 0 && *ncut < max_cut {
                 let idx = id as usize;
                 let crun = sift_crun_leaf_ok(schema, &sc_cols[idx]);
@@ -350,18 +320,15 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
     }
 }
 pub(crate) unsafe fn relops_alter_check_rs(index: *mut HostRel) -> Result<(), SiftError> {
-    if unsafe {
-        crate::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_col_paths_redecide(index))?
-    } {
-        let (snap, segs, nsegs, _, _, _, _, _, _) =
-            unsafe { dir_read_snap(index, 0, false, false)? };
+    if unsafe { crate::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_col_paths_redecide(index))? } {
+        let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
         let res = (|| -> Result<(), SiftError> {
-            let mut r_hl =
-                pg_leaf!(RootStats; i32s_0: 3, p0: segs.cast_mut(), i32s_2: nsegs, b1: true);
+            let mut r_hl = pg_leaf!(RootStats; i32s_0: 3, p0: segs.cast_mut(), i32s_2: nsegs, b1: true);
             unsafe { r_hl.try_call()? };
             if r_hl.b0 {
                 let _r_rf = unsafe {
-                    pg_leaf!(RootStats; i32s_0: 2, p0: index, p1: c"column definitions".as_ptr().cast_mut(), b1: true).try_run()?
+                    pg_leaf!(RootStats; i32s_0: 2, p0: index, p1: c"column definitions".as_ptr().cast_mut(), b1: true)
+                        .try_run()?
                 };
             }
             Ok(())
@@ -373,18 +340,11 @@ pub(crate) unsafe fn relops_alter_check_rs(index: *mut HostRel) -> Result<(), Si
         unsafe { r_ar.try_call() }
     }
 }
-pub(crate) unsafe fn relops_check_build_features_rs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn relops_check_build_features_rs(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         let meta = rel_meta_info(index)?;
         if meta.indisunique || meta.natts != meta.nkeyatts {
-            let what = if meta.indisunique {
-                "UNIQUE"
-            } else {
-                "INCLUDE columns"
-            };
+            let what = if meta.indisunique { "UNIQUE" } else { "INCLUDE columns" };
             return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
                 &format!("a sift_col index of format major 1 has no {what}"),
@@ -433,16 +393,11 @@ pub(crate) unsafe fn relops_pagg_hash_rs(index: *mut HostRel) -> Result<u32, Sif
         Ok(h)
     }
 }
-unsafe fn zones_new_rs(
-    defs: *const SiftColDef,
-    ncols: c_int,
-    cx: *mut HostMemCtx,
-) -> Result<*mut c_void, SiftError> {
+unsafe fn zones_new_rs(defs: *const SiftColDef, ncols: c_int, cx: *mut HostMemCtx) -> Result<*mut c_void, SiftError> {
     unsafe {
         let zs: *mut SiftColZonesC = (alloc_huge_in(cx, size_of::<SiftColZonesC>(), true)?).cast();
         let nc = ncols.max(0) as usize;
-        let ptrs: *mut *mut i64 =
-            (alloc_huge_in(cx, (2 * nc).max(1) * size_of::<*mut i64>(), true)?).cast();
+        let ptrs: *mut *mut i64 = (alloc_huge_in(cx, (2 * nc).max(1) * size_of::<*mut i64>(), true)?).cast();
         let zr = &mut *zs;
         zr.ncols = ncols;
         zr.stride = 1;
@@ -452,12 +407,8 @@ unsafe fn zones_new_rs(
         let hi_sl = opt_slice_mut(zr.hi, nc);
         for (c, d) in opt_slice(defs, nc).iter().enumerate() {
             if d.store == SIFT_COLS_INT && d.kind != SIFT_COLK_GROUP {
-                lo_sl[c] =
-                    alloc_huge_in(cx, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?
-                        .cast();
-                hi_sl[c] =
-                    alloc_huge_in(cx, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?
-                        .cast();
+                lo_sl[c] = alloc_huge_in(cx, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
+                hi_sl[c] = alloc_huge_in(cx, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
             }
         }
         Ok(zs.cast())
@@ -467,16 +418,7 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
     index: *mut HostRel,
     ncols: c_int,
     has_scope: bool,
-) -> Result<
-    (
-        *mut HostMemCtx,
-        *mut SiftColLeafStatsC,
-        *mut c_void,
-        *mut SiftColLeafStatsC,
-        *mut c_void,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut HostMemCtx, *mut SiftColLeafStatsC, *mut c_void, *mut SiftColLeafStatsC, *mut c_void), SiftError> {
     unsafe {
         let _r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index).try_run()?;
         let r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;
@@ -484,8 +426,7 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
         let defs = (&*schema).cols;
         let cx = super::pg_callbacks::mcxt_create_cache(c"sift cache leaf statistics")?;
         let nc = ncols.max(0) as usize;
-        let st0: *mut SiftColLeafStatsC =
-            (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
+        let st0: *mut SiftColLeafStatsC = (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
         let z0 = zones_new_rs(defs, ncols, cx)?;
         let (st1, z1) = if has_scope {
             let s = (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
@@ -497,11 +438,7 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
         Ok((cx, st0, z0, st1, z1))
     }
 }
-pub(crate) unsafe fn rc_fold_init_leaf_rs(
-    st: *mut SiftColLeafStatsC,
-    zs_p: *mut SiftColZonesC,
-    ncols: c_int,
-) {
+pub(crate) unsafe fn rc_fold_init_leaf_rs(st: *mut SiftColLeafStatsC, zs_p: *mut SiftColZonesC, ncols: c_int) {
     for slot in unsafe { opt_slice_mut(st, ncols.max(0) as usize) } {
         unsafe { sift_col_leaf_stats_init(slot) };
     }
@@ -539,17 +476,10 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
             && unsafe { *def.path } != 0
             && def.lane == 0
             && (def.flags & sift_abi::col::SIFT_COLD_DERIVED) == 0;
-        st_slot.rootless = if has_kinds[c] && total > 0.0 {
-            rootless / total
-        } else {
-            0.0
-        };
+        st_slot.rootless = if has_kinds[c] && total > 0.0 { rootless / total } else { 0.0 };
     }
     for e in entries {
-        if e.kind != SIFT_SEG_IMMUTABLE
-            && e.kind != F1_SEG_TOMB
-            && e.format < SIFT_COL_FORMAT_KINDS as u8
-        {
+        if e.kind != SIFT_SEG_IMMUTABLE && e.kind != F1_SEG_TOMB && e.format < SIFT_COL_FORMAT_KINDS as u8 {
             for (c, st_slot) in st_sl.iter_mut().enumerate() {
                 if has_kinds[c] {
                     st_slot.nokinds = true;
@@ -584,18 +514,8 @@ pub(crate) unsafe fn rc_fold_pre_add_rs(
     su: u32,
     pre_p: *mut SiftColPreStatsC,
 ) {
-    let (sp, cen, pre) = unsafe {
-        (
-            &*spec_p,
-            &*census_p,
-            &mut *(pre_p.cast::<SiftColPreStatsC>()),
-        )
-    };
-    let w = if cen.units > 0 {
-        f64::from(nsb) / f64::from(cen.units)
-    } else {
-        0.0
-    };
+    let (sp, cen, pre) = unsafe { (&*spec_p, &*census_p, &mut *(pre_p.cast::<SiftColPreStatsC>())) };
+    let w = if cen.units > 0 { f64::from(nsb) / f64::from(cen.units) } else { 0.0 };
     pre.units += f64::from(cen.units) * w;
     for k in 0..(sp.ndims.max(0) as usize) {
         let leaf = sp.dim[k].leaf as usize;
@@ -617,9 +537,7 @@ pub(crate) unsafe fn rc_fold_pre_add_rs(
         pre.sunits += f64::from(su);
     }
 }
-pub(crate) unsafe fn rc_index_meta_read_rs(
-    index: *mut HostRel,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
+pub(crate) unsafe fn rc_index_meta_read_rs(index: *mut HostRel) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let r_m = unsafe { pg_leaf!(RootColumn; i32s_0: 6, p0: index).try_run()? };
     let meta_p = r_m.p1;
     let stats = unsafe { &mut *(r_m.p2.cast::<SiftColIndexStatsC>()) };
@@ -631,15 +549,12 @@ pub(crate) unsafe fn rc_index_meta_read_rs(
             stats.nrows += e.ndocs;
             stats.bytes += e.bytes;
             stats.nsegments += 1;
-            if (e.flags & crate::abi::bm::SIFT_SEG_KEYED) != 0
-                || e.format == crate::abi::bm::SIFT_COL_FORMAT_KEYED
-            {
+            if (e.flags & crate::abi::bm::SIFT_SEG_KEYED) != 0 || e.format == crate::abi::bm::SIFT_COL_FORMAT_KEYED {
                 stats.keyed_frac += e.ndocs as f64;
             }
         } else if e.kind != F1_SEG_TOMB {
             stats.nwbuf += 1;
-            if (e.kind == crate::wbuf::SIFT_SEG_WBUF_OPEN
-                || e.kind == crate::wbuf::SIFT_SEG_WBUF_SEALED)
+            if (e.kind == crate::wbuf::SIFT_SEG_WBUF_OPEN || e.kind == crate::wbuf::SIFT_SEG_WBUF_SEALED)
                 && e.reserved != 0
             {
                 let r_sm = unsafe {
@@ -708,11 +623,7 @@ pub(crate) unsafe fn stmt_note_pg_rs(qd: *mut c_void, late: bool) -> Result<(), 
             end,
             rels_p.cast(),
             nrels,
-            if roots.is_empty() {
-                ptr::null()
-            } else {
-                roots.as_ptr()
-            },
+            if roots.is_empty() { ptr::null() } else { roots.as_ptr() },
             roots.len() as c_int,
         );
         super::pg_callbacks::pfree(rels_p);
@@ -766,10 +677,7 @@ pub(crate) unsafe fn aminsert_exec_rs(
         let hoff = tid.ip_posid;
         let supersede = rowkey && batch_updates > 0;
         let speculative = batch_stmts > 0
-            || (batch_blind
-                && !batch_blind_copy
-                && hmeta.is_heap_am
-                && is_speculative_impl(heap, hblk, hoff)?);
+            || (batch_blind && !batch_blind_copy && hmeta.is_heap_am && is_speculative_impl(heap, hblk, hoff)?);
         let xmin = if track && !speculative { xid_op(1)? } else { 0 };
         let r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 4).try_run()?;
         let ref_ok = r_fl.b0 && xmin != 0 && imeta.indisvalid && hmeta.is_heap_am;
@@ -782,7 +690,8 @@ pub(crate) unsafe fn aminsert_exec_rs(
             if r_cr2.b2 && !r_cr2.b3 {
                 let r_fl2 = pg_leaf!(RootWriteBuffer; i32s_0: 4, p0: index).try_run()?;
                 if !r_fl2.b1 && r_fl2.b2 {
-                    let _r_ar = pg_leaf!(RootWriteBuffer; i32s_0: 2, p0: index, p1: heap, p2: values, p3: isnull).try_run()?;
+                    let _r_ar =
+                        pg_leaf!(RootWriteBuffer; i32s_0: 2, p0: index, p1: heap, p2: values, p3: isnull).try_run()?;
                 }
             }
         }

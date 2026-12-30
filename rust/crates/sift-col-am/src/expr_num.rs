@@ -2,8 +2,8 @@
 //! planner rewrites (`src/agg/expr/num_pg.c`).
 
 use crate::pg::{
-    F_INT4_INT2, INT2OID, INT4OID, INT8OID, NUMERICOID, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE,
-    TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_VAR,
+    F_INT4_INT2, INT2OID, INT4OID, INT8OID, NUMERICOID, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE, TAG_CONST,
+    TAG_FUNCEXPR, TAG_NULLTEST, TAG_VAR,
 };
 use sift_host::SiftError;
 
@@ -73,13 +73,7 @@ pub trait ExprNumHost {
     fn resolve_num_col(&self, var_node: u64) -> Result<Option<(usize, i32)>, SiftError>;
     fn make_and2(&self, a: u64, b: u64) -> Result<u64, SiftError>;
     fn make_and_list(&self, nodes: &[u64]) -> Result<u64, SiftError>;
-    fn build_filtered_agg(
-        &self,
-        a: u64,
-        cond: u64,
-        val: u64,
-        count_star: bool,
-    ) -> Result<u64, SiftError>;
+    fn build_filtered_agg(&self, a: u64, cond: u64, val: u64, count_star: bool) -> Result<u64, SiftError>;
     fn build_count_star(&self, a: u64) -> Result<u64, SiftError>;
     fn build_count_arg(&self, a: u64, arg: u64, filter: u64) -> Result<u64, SiftError>;
     fn build_copy_with_filter(&self, a: u64, filter: u64) -> Result<u64, SiftError>;
@@ -110,9 +104,7 @@ fn const_is(host: &impl ExprNumHost, e: u64, n: i64) -> Result<bool, SiftError> 
     }
     match ty {
         INT2OID | INT4OID | INT8OID => Ok(iv == n),
-        NUMERICOID => Ok(host
-            .const_scaled_numeric(e)?
-            .is_some_and(|(v, sc)| v == n.wrapping_mul(pow10_i64(sc)))),
+        NUMERICOID => Ok(host.const_scaled_numeric(e)?.is_some_and(|(v, sc)| v == n.wrapping_mul(pow10_i64(sc)))),
         _ => Ok(false),
     }
 }
@@ -133,14 +125,7 @@ fn match_factor(host: &impl ExprNumHost, e: u64) -> Result<Option<NumFactor>, Si
         let Some((idx, sc)) = host.resolve_num_col(e)? else {
             return Ok(None);
         };
-        return Ok(Some(NumFactor {
-            col_idx: idx,
-            col_scale: sc,
-            k: 0,
-            neg: false,
-            p: 0,
-            s: sc,
-        }));
+        return Ok(Some(NumFactor { col_idx: idx, col_scale: sc, k: 0, neg: false, p: 0, s: sc }));
     }
     let code = host.numeric_op_code(e)?;
     if code == 0 || code == 3 {
@@ -181,14 +166,7 @@ fn match_factor(host: &impl ExprNumHost, e: u64) -> Result<Option<NumFactor>, Si
     if is_sub && col_first {
         k = -k;
     }
-    Ok(Some(NumFactor {
-        col_idx: idx,
-        col_scale: col_sc,
-        k,
-        neg,
-        p,
-        s,
-    }))
+    Ok(Some(NumFactor { col_idx: idx, col_scale: col_sc, k, neg, p, s }))
 }
 
 fn collect_factors(
@@ -201,8 +179,7 @@ fn collect_factors(
         let (_, args) = host.op_info(e)?;
         let l = host.list_nth(args, 0)?;
         let r = host.list_nth(args, 1)?;
-        return Ok(collect_factors(host, l, max_factors, out)?
-            && collect_factors(host, r, max_factors, out)?);
+        return Ok(collect_factors(host, l, max_factors, out)? && collect_factors(host, r, max_factors, out)?);
     }
     if out.len() >= max_factors {
         return Ok(false);
@@ -270,43 +247,21 @@ fn case_agg_of(
     if host.expr_type(wres)? != ctype || host.expr_coll(wres)? != ccoll {
         return Ok(None);
     }
-    let cond = if filter != 0 {
-        host.make_and2(filter, wexpr)?
-    } else {
-        wexpr
-    };
-    let def_is_null =
-        defres == 0 || (host.node_tag(defres)? == TAG_CONST && host.const_info(defres)?.1);
+    let cond = if filter != 0 { host.make_and2(filter, wexpr)? } else { wexpr };
+    let def_is_null = defres == 0 || (host.node_tag(defres)? == TAG_CONST && host.const_info(defres)?.1);
     if def_is_null {
-        return Ok(Some(CaseAggMatch {
-            cond,
-            val: wres,
-            else_zero: false,
-            typid: ctype,
-        }));
+        return Ok(Some(CaseAggMatch { cond, val: wres, else_zero: false, typid: ctype }));
     }
-    let ez =
-        allow_zero && sc && filter == 0 && const_is(host, defres, 0)? && !has_dec(host, defres)?;
+    let ez = allow_zero && sc && filter == 0 && const_is(host, defres, 0)? && !has_dec(host, defres)?;
     if !ez {
         return Ok(None);
     }
-    Ok(Some(CaseAggMatch {
-        cond,
-        val: wres,
-        else_zero: true,
-        typid: ctype,
-    }))
+    Ok(Some(CaseAggMatch { cond, val: wres, else_zero: true, typid: ctype }))
 }
 
 fn is_plain_cs(host: &impl ExprNumHost, a: u64) -> Result<bool, SiftError> {
     let (fnoid, _, _, filter, kind, star, variadic, has_ord, has_dist) = host.aggref_info(a)?;
-    Ok(fnoid == F_COUNT_STAR
-        && star
-        && filter != 0
-        && !has_dist
-        && !has_ord
-        && kind == AGGKIND_NORMAL
-        && !variadic)
+    Ok(fnoid == F_COUNT_STAR && star && filter != 0 && !has_dist && !has_ord && kind == AGGKIND_NORMAL && !variadic)
 }
 
 fn is_int_sum1(host: &impl ExprNumHost, a: u64) -> Result<bool, SiftError> {
@@ -377,8 +332,7 @@ fn split_null_filter(
         } else if v != 0
             && (!var_only || host.node_tag(v)? == TAG_VAR)
             && host.agg_class(host.expr_type(v)?)? != 0
-            && (chosen == 0
-                || (host.node_tag(chosen_arg)? != TAG_VAR && host.node_tag(v)? == TAG_VAR))
+            && (chosen == 0 || (host.node_tag(chosen_arg)? != TAG_VAR && host.node_tag(v)? == TAG_VAR))
         {
             chosen = c;
             chosen_arg = v;
@@ -425,11 +379,7 @@ pub fn run_filter_to_case(host: &impl ExprNumHost, a: u64) -> Result<u64, SiftEr
 }
 
 /// Safe Rust implementation of `sift_vn_bind_agg`.
-pub fn run_bind_agg(
-    host: &impl ExprNumHost,
-    a: u64,
-    nonempty_groups: bool,
-) -> Result<u64, SiftError> {
+pub fn run_bind_agg(host: &impl ExprNumHost, a: u64, nonempty_groups: bool) -> Result<u64, SiftError> {
     let mut cur = 0u64;
     if let Some(ca) = case_agg_of(host, a, false, true)? {
         let kc = host.node_tag(ca.val)? == TAG_CONST;
@@ -458,10 +408,7 @@ pub fn run_bind_agg(
         && kind == AGGKIND_NORMAL
         && !variadic
         && host.list_len(args)? == 1
-        && matches!(
-            host.func_code(fnoid)?,
-            FN_SUM | FN_AVG | FN_MIN | FN_MAX | FN_COUNT
-        )
+        && matches!(host.func_code(fnoid)?, FN_SUM | FN_AVG | FN_MIN | FN_MAX | FN_COUNT)
     {
         let arg = host.te_expr(host.list_nth(args, 0)?)?;
         if host.expr_safe(arg)?
@@ -538,9 +485,7 @@ pub fn run_null_mut_aggref(host: &impl ExprNumHost, a: u64) -> Result<u64, SiftE
                                 sum_fn = F_SUM_INT2;
                             }
                         }
-                        if host.node_tag(cv)? == TAG_VAR
-                            && (filter == 0 || !host.contain_volatile(filter)?)
-                        {
+                        if host.node_tag(cv)? == TAG_VAR && (filter == 0 || !host.contain_volatile(filter)?) {
                             return host.build_sum_coalesce0(a, sum_fn, cv);
                         }
                     }

@@ -6,20 +6,14 @@ use sift_f2_wire::{
 
 #[test]
 fn wire_counts_must_fit_the_remaining_input() {
-    let header = GranuleDirPageHdr {
-        ordinal: u32::MAX,
-        ..Default::default()
-    };
+    let header = GranuleDirPageHdr { ordinal: u32::MAX, ..Default::default() };
     let mut bytes = [0; 65];
     let mut pos = 1;
     encode_slice(&[header], &mut bytes, &mut pos).unwrap();
     assert_eq!(pos, bytes.len());
     for count in [0, 1] {
         let mut pos = 1;
-        assert_eq!(
-            decode_vec::<GranuleDirPageHdr>(&bytes, &mut pos, count).unwrap(),
-            vec![header; count]
-        );
+        assert_eq!(decode_vec::<GranuleDirPageHdr>(&bytes, &mut pos, count).unwrap(), vec![header; count]);
         assert_eq!(pos, 1 + count * 64);
     }
     for count in [2, usize::MAX] {

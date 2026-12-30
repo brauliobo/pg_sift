@@ -3,8 +3,8 @@
 
 use crate::le::{u16_at, u32_at, u64_at};
 use crate::page::{
-    BLCKSZ, PgPageHeader, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET,
-    SiftPageOpaque, SiftPageType, crc32c, page_layout_ok,
+    BLCKSZ, PgPageHeader, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, SiftPageType,
+    crc32c, page_layout_ok,
 };
 
 const META_MAGIC: u32 = 0x5349_4654;
@@ -56,11 +56,7 @@ pub fn peek_meta_jrnl_blk(page: &[u8; BLCKSZ], nblocks: u32) -> u32 {
     let major = u16_at(data, 4);
     let struct_size = usize::from(u16_at(data, 10));
     let stored_crc = u32_at(data, 12);
-    if magic != META_MAGIC
-        || major != META_FORMAT2_MAJOR
-        || struct_size < META_STRUCT_SIZE
-        || struct_size > used
-    {
+    if magic != META_MAGIC || major != META_FORMAT2_MAJOR || struct_size < META_STRUCT_SIZE || struct_size > used {
         return INVALID_BLK;
     }
     if stored_crc != crc32c(&data[META_CRC_FROM..struct_size]) {
@@ -124,8 +120,7 @@ pub const fn select_named_att(bound_att: i16, explicit_att: i16, referenced_key:
 /// a consumer's `referenced_key`.
 #[inline]
 pub const fn named_att_conflicts(named: i16, explicit_att: i16, referenced_key: i16) -> bool {
-    (explicit_att != INVALID_ATT && explicit_att != named)
-        || (referenced_key != INVALID_ATT && referenced_key != named)
+    (explicit_att != INVALID_ATT && explicit_att != named) || (referenced_key != INVALID_ATT && referenced_key != named)
 }
 
 /// Resolves a candidate `(att, oid)` list from unique indexes to find the sole

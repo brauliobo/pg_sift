@@ -27,24 +27,11 @@ impl ColTotalsAcc {
     /// Initial identity accumulator before scanning any rows.
     #[inline]
     pub const fn empty() -> Self {
-        Self {
-            nn: 0,
-            sum_lo: 0,
-            sum_hi: 0,
-            min: i64::MAX,
-            max: i64::MIN,
-        }
+        Self { nn: 0, sum_lo: 0, sum_hi: 0, min: i64::MAX, max: i64::MIN }
     }
 
     /// Accumulates all non-null, live integer values in `x[off..off + n]` into `self`.
-    pub fn accumulate_slice(
-        &mut self,
-        x: &[i64],
-        isnull: &[bool],
-        live: &[u64],
-        off: usize,
-        n: usize,
-    ) {
+    pub fn accumulate_slice(&mut self, x: &[i64], isnull: &[bool], live: &[u64], off: usize, n: usize) {
         let mut sum = (i128::from(self.sum_hi) << 64) | i128::from(self.sum_lo);
         let mut mn = self.min;
         let mut mx = self.max;
@@ -99,10 +86,7 @@ impl ColTotalsAcc {
 /// Returns `true` when an aggregate call is an unscaled plain int2/int4/int8 argument.
 #[inline]
 pub(crate) const fn is_plain_int_arg(derive: i32, jleaf: i32, scale: i32, typid: u32) -> bool {
-    derive == 0
-        && jleaf == 0
-        && scale == 0
-        && (typid == INT2OID || typid == INT4OID || typid == INT8OID)
+    derive == 0 && jleaf == 0 && scale == 0 && (typid == INT2OID || typid == INT4OID || typid == INT8OID)
 }
 
 /// Returns `true` when an aggregate call is eligible for per-part column totals caching.
@@ -122,24 +106,13 @@ pub const fn is_totals_agg_eligible(
     if kind == SAGG_COUNT_STAR {
         return true;
     }
-    (kind == SAGG_COUNT
-        || kind == SAGG_SUM
-        || kind == SAGG_AVG
-        || kind == SAGG_MIN
-        || kind == SAGG_MAX)
+    (kind == SAGG_COUNT || kind == SAGG_SUM || kind == SAGG_AVG || kind == SAGG_MIN || kind == SAGG_MAX)
         && is_plain_int_arg(derive, jleaf, scale, typid)
 }
 
 /// Returns `true` when an aggregate call is a plain non-float/non-text/non-bool/non-numeric MIN/MAX.
 #[inline]
-pub const fn is_minmax_only_agg(
-    kind: u32,
-    fclause: u32,
-    jleaf: i32,
-    scale: i32,
-    agg_class: u32,
-    typid: u32,
-) -> bool {
+pub const fn is_minmax_only_agg(kind: u32, fclause: u32, jleaf: i32, scale: i32, agg_class: u32, typid: u32) -> bool {
     (kind == SAGG_MIN || kind == SAGG_MAX)
         && fclause == 0
         && jleaf == 0
@@ -164,10 +137,7 @@ pub const fn stat_slot_index(rel_number: u32, part_gen: u64, leaf: i32) -> usize
 #[inline]
 pub fn count_live_words(live: &[u64], n_rows: usize) -> u64 {
     let words = n_rows.div_ceil(64).min(live.len());
-    live[..words]
-        .iter()
-        .map(|&w| u64::from(w.count_ones()))
-        .sum()
+    live[..words].iter().map(|&w| u64::from(w.count_ones())).sum()
 }
 
 /// Deduplicates leaf indices for aggregate calls into `leaf_out` and records per-agg slot in `at_out`.

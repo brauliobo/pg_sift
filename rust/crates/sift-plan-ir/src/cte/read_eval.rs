@@ -4,33 +4,16 @@
 use std::collections::BTreeSet;
 
 use crate::pg_ast::{
-    PG_CTE_MAT_DEFAULT, PG_CTE_MAT_NEVER, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE,
-    PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS,
-    PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW,
+    PG_CTE_MAT_DEFAULT, PG_CTE_MAT_NEVER, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS,
+    PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS,
+    PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW,
 };
 
 /// PostgreSQL `fmgroids.h` OIDs for float arithmetic / widening casts safe under float-agg folding.
 pub const fn is_float_arith_oid(fid: u32) -> bool {
     matches!(
         fid,
-        202 | 204
-            | 205
-            | 216
-            | 218
-            | 219
-            | 235
-            | 236
-            | 279
-            | 281
-            | 282
-            | 283
-            | 285
-            | 286
-            | 311
-            | 316
-            | 318
-            | 482
-            | 652
+        202 | 204 | 205 | 216 | 218 | 219 | 235 | 236 | 279 | 281 | 282 | 283 | 285 | 286 | 311 | 316 | 318 | 482 | 652
     )
 }
 
@@ -57,11 +40,7 @@ pub const fn float_agg_ok(
     aggfnoid: u32,
     args_ok: bool,
 ) -> bool {
-    is_normal_kind
-        && !order_raises
-        && !distinct_raises
-        && is_float_sum_avg_agg_oid(aggfnoid)
-        && args_ok
+    is_normal_kind && !order_raises && !distinct_raises && is_float_sum_avg_agg_oid(aggfnoid) && args_ok
 }
 
 /// Evaluates `sift_cte_inlined`.
@@ -94,9 +73,7 @@ pub const fn cte_body_filters(
         | PG_Q_HAS_GSETS
         | PG_Q_HAS_DISTINCT
         | PG_Q_HAS_WINDOW;
-    (q_flags & filter_flags) != 0
-        || (has_jointree && (jt_has_quals || !jt_single_rtr))
-        || !single_rel_rte
+    (q_flags & filter_flags) != 0 || (has_jointree && (jt_has_quals || !jt_single_rtr)) || !single_rel_rte
 }
 
 /// Evaluates whether `sift_cte_record_lat_fence` needs to fence `uncond_reach_rtis`.
@@ -117,19 +94,11 @@ pub const fn lat_fence_needed(
         | PG_Q_HAS_WINDOW;
     let semi = (q_flags & PG_Q_HAS_SUBLINKS) != 0 && has_any_sublink_in_where;
     let hard = semi || (q_flags & hard_flags) != 0;
-    (q_flags & PG_Q_HAS_SUBLINKS) != 0
-        || hard
-        || (has_jointree && !jt_single_rtr)
-        || !single_rel_rte
+    (q_flags & PG_Q_HAS_SUBLINKS) != 0 || hard || (has_jointree && !jt_single_rtr) || !single_rel_rte
 }
 
 /// Evaluates `passthrough_wrapper_query`.
-pub const fn is_passthrough_wrapper(
-    q_flags: u32,
-    has_jointree: bool,
-    jt_has_quals: bool,
-    jt_single_rtr: bool,
-) -> bool {
+pub const fn is_passthrough_wrapper(q_flags: u32, has_jointree: bool, jt_has_quals: bool, jt_single_rtr: bool) -> bool {
     let disqual = PG_Q_HAS_SETOPS
         | PG_Q_HAS_AGGS
         | PG_Q_HAS_GROUP_CLAUSE
@@ -207,48 +176,23 @@ pub fn eval_tlist_raising(
                 only_jsonb = false;
             }
             if (!has_uncond_reach && where_raises) || (!uncond && !filters) {
-                return TlistRaiseOutcome {
-                    ok: false,
-                    need_fence,
-                    only_jsonb,
-                };
+                return TlistRaiseOutcome { ok: false, need_fence, only_jsonb };
             }
             need_fence = true;
             continue;
         }
         if !has_uncond_reach {
-            return TlistRaiseOutcome {
-                ok: false,
-                need_fence,
-                only_jsonb,
-            };
+            return TlistRaiseOutcome { ok: false, need_fence, only_jsonb };
         }
-        if !has_aggs
-            || !uncond
-            || e.orig_has_lvl0_vars
-            || e.orig_bad_sublink
-            || e.stripped_may_raise
-        {
-            return TlistRaiseOutcome {
-                ok: false,
-                need_fence,
-                only_jsonb,
-            };
+        if !has_aggs || !uncond || e.orig_has_lvl0_vars || e.orig_bad_sublink || e.stripped_may_raise {
+            return TlistRaiseOutcome { ok: false, need_fence, only_jsonb };
         }
     }
-    TlistRaiseOutcome {
-        ok: true,
-        need_fence,
-        only_jsonb,
-    }
+    TlistRaiseOutcome { ok: true, need_fence, only_jsonb }
 }
 
 /// Evaluates `sift_cte_postagg_mat_dep_ok` early query-shape eligibility.
-pub const fn postagg_mat_dep_eligible(
-    f_flags: u32,
-    sorts_raise: bool,
-    grouped_bounds_ok: bool,
-) -> bool {
+pub const fn postagg_mat_dep_eligible(f_flags: u32, sorts_raise: bool, grouped_bounds_ok: bool) -> bool {
     let has_bounds = (f_flags & (PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET)) != 0;
     (f_flags & PG_Q_HAS_AGGS) != 0
         && (f_flags & (PG_Q_HAS_HAVING | PG_Q_HAS_SETOPS | PG_Q_HAS_ROWMARKS)) == 0
@@ -276,20 +220,11 @@ pub const fn eval_exact_reader_update(
     same_owner: bool,
 ) -> ExactReaderUpdate {
     if readers == 1 {
-        ExactReaderUpdate {
-            set_owner: true,
-            set_mixed: false,
-        }
+        ExactReaderUpdate { set_owner: true, set_mixed: false }
     } else if in_union != !cur_owner_is_null || (in_union && !same_owner) {
-        ExactReaderUpdate {
-            set_owner: false,
-            set_mixed: true,
-        }
+        ExactReaderUpdate { set_owner: false, set_mixed: true }
     } else {
-        ExactReaderUpdate {
-            set_owner: false,
-            set_mixed: false,
-        }
+        ExactReaderUpdate { set_owner: false, set_mixed: false }
     }
 }
 
@@ -305,9 +240,7 @@ pub fn eval_expr_refs_rtis(
     if !refs_reach {
         return (false, true);
     }
-    let only_jsonb_ok = !jsonb_rtis.is_empty()
-        && vnos.is_subset(jsonb_rtis)
-        && !has_planner_replaces
-        && !has_outer_vars;
+    let only_jsonb_ok =
+        !jsonb_rtis.is_empty() && vnos.is_subset(jsonb_rtis) && !has_planner_replaces && !has_outer_vars;
     (true, only_jsonb_ok)
 }

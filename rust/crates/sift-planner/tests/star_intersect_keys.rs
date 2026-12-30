@@ -19,8 +19,7 @@ fn dim_keyed_by(source: u32, attno: i32, dim: i32, slot: i32) -> CSiftStarXDimMe
 }
 
 fn same_key(a: CSiftStarXDimMeta, b: CSiftStarXDimMeta) -> bool {
-    StarIntersectPlan::new(&[a, b], [StarDimSummary::default(); STAR_MAX_DIMS])
-        .keys_match(0, 0, 1, 0)
+    StarIntersectPlan::new(&[a, b], [StarDimSummary::default(); STAR_MAX_DIMS]).keys_match(0, 0, 1, 0)
 }
 
 #[test]

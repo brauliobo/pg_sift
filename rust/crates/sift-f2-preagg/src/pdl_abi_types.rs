@@ -1,7 +1,7 @@
 //! Pure-Rust C-ABI value types and constants extracted from `sift-pg-f2-scope-maint` (`#![forbid(unsafe_code)]`).
 
 use core::ffi::c_int;
-use core::mem::{size_of, offset_of};
+use core::mem::{offset_of, size_of};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

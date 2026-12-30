@@ -3,12 +3,10 @@ use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_f2_part::lookup::cache::{
-    DirtyViewCache, EntitySetAssocCache, LookupCacheKey, LookupLruCache, StrPoolIndex,
-};
+use sift_f2_part::lookup::cache::{DirtyViewCache, EntitySetAssocCache, LookupCacheKey, LookupLruCache, StrPoolIndex};
 use sift_f2_part::lookup::decl::{
-    LookupDeclErr, SchemaLeafMeta, base_part_zones_pruned, is_bypass_suffix, lookup_stage_name,
-    match_schema_leaf, parse_lookup_decl,
+    LookupDeclErr, SchemaLeafMeta, base_part_zones_pruned, is_bypass_suffix, lookup_stage_name, match_schema_leaf,
+    parse_lookup_decl,
 };
 /// C-ABI mirror of `SiftListLookupDecl` (`src/col/api/predicate.h`, 136 bytes).
 #[repr(C)]
@@ -58,10 +56,7 @@ fn pg_strdup_opt(opt: Option<&str>) -> Result<*mut c_char, sift_host::SiftError>
 }
 /* ---- Declaration parser & schema leaf matcher (`decl.c`) ---- */
 fn pg_strdup_pair(p: &[Option<String>; 2]) -> Result<[*mut c_char; 2], sift_host::SiftError> {
-    Ok([
-        pg_strdup_opt(p[0].as_deref())?,
-        pg_strdup_opt(p[1].as_deref())?,
-    ])
+    Ok([pg_strdup_opt(p[0].as_deref())?, pg_strdup_opt(p[1].as_deref())?])
 }
 pub unsafe fn sift_rs_lookup_decl_parse(
     input: *const c_char,
@@ -73,11 +68,7 @@ pub unsafe fn sift_rs_lookup_decl_parse(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let inp = sift_pg_base::guard::cstr_or_empty(input);
-        let unn = if unnest.is_null() {
-            None
-        } else {
-            Some(CStr::from_ptr(unnest).to_str().unwrap_or(""))
-        };
+        let unn = if unnest.is_null() { None } else { Some(CStr::from_ptr(unnest).to_str().unwrap_or("")) };
         match parse_lookup_decl(inp, unn) {
             Ok(d) => {
                 let cdecl = CListLookupDecl {
@@ -113,10 +104,7 @@ pub unsafe fn sift_rs_lookup_decl_parse(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_lookup_is_bypass_suffix(
-    s: *const c_char,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_lookup_is_bypass_suffix(s: *const c_char, ok_out: *mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let text = crate::f2::storage::common::opt_cstr_str(s);
         ok_out.write(is_bypass_suffix(text));
@@ -136,13 +124,7 @@ pub unsafe fn sift_rs_lookup_match_leaf(
             .map(|c| {
                 let att = sift_pg_base::guard::cstr_or_empty(c.att_name);
                 let path = crate::f2::storage::common::opt_cstr_str(c.path);
-                SchemaLeafMeta {
-                    parent: c.parent,
-                    lane: c.lane,
-                    derived: c.derived,
-                    att_name: att,
-                    path,
-                }
+                SchemaLeafMeta { parent: c.parent, lane: c.lane, derived: c.derived, att_name: att, path }
             })
             .collect();
         let idx = match_schema_leaf(&metas, name_s, parent).map_or(-1, |i| i as i32);
@@ -227,10 +209,7 @@ pub unsafe fn sift_rs_str_pool_find(
     atom_out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (host, sl) = (
-            &*h.cast::<LookupCacheHost>(),
-            opt_slice(bytes.cast::<u8>(), len as usize),
-        );
+        let (host, sl) = (&*h.cast::<LookupCacheHost>(), opt_slice(bytes.cast::<u8>(), len as usize));
         let p = host.str_pool.find(sl) as *const u8;
         atom_out.write(p.cast());
         Ok(())
@@ -242,12 +221,7 @@ pub unsafe fn sift_rs_str_pool_insert(
     len: u32,
     atom: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let (host, sl) = unsafe {
-        (
-            &mut *h.cast::<LookupCacheHost>(),
-            opt_slice(bytes.cast::<u8>(), len as usize),
-        )
-    };
+    let (host, sl) = unsafe { (&mut *h.cast::<LookupCacheHost>(), opt_slice(bytes.cast::<u8>(), len as usize)) };
     host.str_pool.insert(sl, atom as usize);
     Ok(())
 }
@@ -273,10 +247,7 @@ pub unsafe fn sift_rs_entity_cache_put(
     host.entity.put(key, attr as usize, |_| allow_grow);
     Ok(())
 }
-pub unsafe fn sift_rs_entity_cache_erase(
-    h: *mut c_void,
-    key: i64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_entity_cache_erase(h: *mut c_void, key: i64) -> Result<(), sift_host::SiftError> {
     let host = unsafe { &mut *h.cast::<LookupCacheHost>() };
     host.entity.erase(key);
     Ok(())
@@ -291,9 +262,7 @@ pub unsafe fn sift_rs_entity_filter_missing_fks(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (host, sl) = (&*h.cast::<LookupCacheHost>(), fks);
-        let n = host
-            .entity
-            .filter_missing_fks(sl, has_last.then_some(last_fk));
+        let n = host.entity.filter_missing_fks(sl, has_last.then_some(last_fk));
         out_n.write(n as i32);
         Ok(())
     }
@@ -307,11 +276,7 @@ unsafe fn build_lookup_key(
     l2: u32,
 ) -> LookupCacheKey {
     let opt = |p: *const c_char, l: u32| -> Option<&[u8]> {
-        if p.is_null() {
-            None
-        } else {
-            Some(unsafe { opt_slice(p.cast::<u8>(), l as usize) })
-        }
+        if p.is_null() { None } else { Some(unsafe { opt_slice(p.cast::<u8>(), l as usize) }) }
     };
     LookupCacheKey::from_slices(opt(p0, l0), opt(p1, l1), opt(p2, l2))
 }
@@ -328,23 +293,10 @@ pub struct SiftRsLookupLruFindArgs {
     pub entry_out: *mut *mut c_void,
 }
 pub unsafe fn sift_rs_lookup_lru_find(
-    SiftRsLookupLruFindArgs {
-        h,
-        p0,
-        l0,
-        p1,
-        l1,
-        p2,
-        l2,
-        touch_lru,
-        entry_out,
-    }: SiftRsLookupLruFindArgs,
+    SiftRsLookupLruFindArgs { h, p0, l0, p1, l1, p2, l2, touch_lru, entry_out }: SiftRsLookupLruFindArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (host, key) = (
-            &mut *h.cast::<LookupCacheHost>(),
-            build_lookup_key(p0, l0, p1, l1, p2, l2),
-        );
+        let (host, key) = (&mut *h.cast::<LookupCacheHost>(), build_lookup_key(p0, l0, p1, l1, p2, l2));
         let ptr = host.lookup.find(&key, touch_lru) as *mut u8;
         entry_out.write(ptr.cast());
         Ok(())
@@ -364,25 +316,9 @@ pub struct SiftRsLookupLruInsertArgs {
     pub track_lru: bool,
 }
 pub unsafe fn sift_rs_lookup_lru_insert(
-    SiftRsLookupLruInsertArgs {
-        h,
-        p0,
-        l0,
-        p1,
-        l1,
-        p2,
-        l2,
-        entry,
-        charge,
-        track_lru,
-    }: SiftRsLookupLruInsertArgs,
+    SiftRsLookupLruInsertArgs { h, p0, l0, p1, l1, p2, l2, entry, charge, track_lru }: SiftRsLookupLruInsertArgs,
 ) -> Result<(), sift_host::SiftError> {
-    let (host, key) = unsafe {
-        (
-            &mut *h.cast::<LookupCacheHost>(),
-            build_lookup_key(p0, l0, p1, l1, p2, l2),
-        )
-    };
+    let (host, key) = unsafe { (&mut *h.cast::<LookupCacheHost>(), build_lookup_key(p0, l0, p1, l1, p2, l2)) };
     host.lookup.insert(key, entry as usize, charge, track_lru);
     Ok(())
 }
@@ -392,10 +328,7 @@ pub unsafe fn sift_rs_lookup_lru_evict(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let host = &mut *h.cast::<LookupCacheHost>();
-        let v = host
-            .lookup
-            .evict_lru()
-            .map_or(ptr::null_mut(), |p| p as *mut u8);
+        let v = host.lookup.evict_lru().map_or(ptr::null_mut(), |p| p as *mut u8);
         victim_out.write(v.cast());
         Ok(())
     }

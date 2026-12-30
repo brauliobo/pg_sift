@@ -62,15 +62,10 @@ pub fn dict_pair_lookup_batch(
     for i in 0..limit {
         let pr = pidx[i] as usize;
         let code = codes_out[i];
-        let a_ok = attr_all_valid
-            || attr_valid
-                .get(pr >> 6)
-                .is_some_and(|&w| ((w >> (pr & 63)) & 1) != 0);
+        let a_ok = attr_all_valid || attr_valid.get(pr >> 6).is_some_and(|&w| ((w >> (pr & 63)) & 1) != 0);
         let e_ok = if has_kexpr {
             let cu = code as usize;
-            kexpr_valid
-                .get(cu >> 6)
-                .is_some_and(|&w| ((w >> (cu & 63)) & 1) != 0)
+            kexpr_valid.get(cu >> 6).is_some_and(|&w| ((w >> (cu & 63)) & 1) != 0)
         } else {
             code < dict_n
         };
@@ -87,13 +82,8 @@ pub fn dict_pair_lookup_batch(
                 if *pair_used < UDM_PAIR_HT_MAXLOAD {
                     let uid = nuniq;
                     nuniq += 1;
-                    *ent = DictPairSlot {
-                        attr_val: aval as u64,
-                        dict_code: code,
-                        dim_row: uid as u32,
-                        multi: 0,
-                        used: 2,
-                    };
+                    *ent =
+                        DictPairSlot { attr_val: aval as u64, dict_code: code, dim_row: uid as u32, multi: 0, used: 2 };
                     *pair_used += 1;
                     uniq_attr[uid] = aval;
                     uniq_code[uid] = code;
@@ -142,11 +132,7 @@ pub fn dict_pair_lookup_batch(
             slot = (slot + 1) & ht_mask;
         }
     }
-    DictPairLookupResult {
-        nuniq: nuniq as u32,
-        nmiss: nmiss as u32,
-        has_multi,
-    }
+    DictPairLookupResult { nuniq: nuniq as u32, nmiss: nmiss as u32, has_multi }
 }
 
 /// Commits probed `mmatch` results into `pair_ht` and scatters matches into `match_out`
@@ -165,10 +151,7 @@ pub fn dict_pair_finish_batch(
     let nuniq = mmatch.len().min(uniq_slot.len());
     for j in 0..nuniq {
         let row = mmatch[j];
-        let multi = if !unique_keys
-            && row != 0
-            && dim_next.get((row - 1) as usize).copied().unwrap_or(0) != 0
-        {
+        let multi = if !unique_keys && row != 0 && dim_next.get((row - 1) as usize).copied().unwrap_or(0) != 0 {
             1u8
         } else {
             0u8
@@ -204,12 +187,7 @@ pub fn gather_u32_indexed(src: &[u32], pidx: &[u32], dst: &mut [u32]) {
 
 /// Gathers 1-key dictionary matches and reports whether any matched code is multi-valued.
 #[inline]
-pub fn gather_1key_dim_matches(
-    dim_row: &[u32],
-    dim_multi: &[u8],
-    codes_out: &[u32],
-    match_dst: &mut [u32],
-) -> bool {
+pub fn gather_1key_dim_matches(dim_row: &[u32], dim_multi: &[u8], codes_out: &[u32], match_dst: &mut [u32]) -> bool {
     let mut has_multi = false;
     let m = codes_out.len().min(match_dst.len());
     for i in 0..m {
@@ -253,11 +231,7 @@ pub fn compute_dict_map_needs(
             fact_need[i] = true;
         }
     }
-    for &sl in direct_slots
-        .iter()
-        .chain(non_dict_dim_fslots.iter())
-        .chain(on_dim_rslots.iter())
-    {
+    for &sl in direct_slots.iter().chain(non_dict_dim_fslots.iter()).chain(on_dim_rslots.iter()) {
         if sl >= 0 && (sl as usize) < n {
             fact_need[sl as usize] = true;
         }
@@ -288,11 +262,7 @@ pub fn compute_dict_use_budget(
         if kw > 0 {
             need += cap * kw + vec_pad + words * 8;
         }
-        need += if is_1key {
-            cap * (4 + 1)
-        } else {
-            (UDM_PAIR_HT_CAP as u64) * pair_slot_sz
-        };
+        need += if is_1key { cap * (4 + 1) } else { (UDM_PAIR_HT_CAP as u64) * pair_slot_sz };
     }
     need
 }

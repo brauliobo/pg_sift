@@ -13,30 +13,22 @@ use crate::crt::progress::{ProgressRead, sift_progress_visit};
 use crate::crt::progress_ops::sift_progress_test_state;
 #[cfg(feature = "testing")]
 use crate::crt::progress_ops::{
-    sift_progress_attach, sift_progress_build, sift_progress_build_end, sift_progress_build_rows,
-    sift_progress_detach, sift_progress_end, sift_progress_enter, sift_progress_inputs,
-    sift_progress_page, sift_progress_reservation,
+    sift_progress_attach, sift_progress_build, sift_progress_build_end, sift_progress_build_rows, sift_progress_detach,
+    sift_progress_end, sift_progress_enter, sift_progress_inputs, sift_progress_page, sift_progress_reservation,
 };
 #[cfg(feature = "testing")]
 use core::ffi::c_int;
 use sift_host::SiftError;
-pub(crate) unsafe fn sift_crt_progress_rows(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_crt_progress_rows(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32);
         let rsi = pg::sift_crt_pg_init_srf(fcinfo.cast())?;
-        sift_progress_visit(ProgressRead::Existing, |row| {
-            progress_legacy_inner(row, rsi)
-        })?;
+        sift_progress_visit(ProgressRead::Existing, |row| progress_legacy_inner(row, rsi))?;
         Ok(())
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_crt_test_progress_frames(
-    relid: u32,
-    count: c_int,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_crt_test_progress_frames(relid: u32, count: c_int) -> Result<bool, SiftError> {
     unsafe {
         let mut inputs = [0u64; 128];
         let rel = pg::sift_crt_pg_progress_open(u64::from(relid), inputs.as_mut_ptr().cast())?;
@@ -44,12 +36,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             let phase_id = super::pg::sift_crt_pg_agg_phase() as i32;
             let res_id = super::pg::sift_crt_pg_agg_resource() as i32;
             if count < 0 || count > (PROGRESS_HISTORY as i32) + 1 {
-                return Err(pg_err(
-                    ERRCODE_INVALID_PARAM,
-                    "invalid progress frame count",
-                    None,
-                    None,
-                ));
+                return Err(pg_err(ERRCODE_INVALID_PARAM, "invalid progress frame count", None, None));
             }
             if sift_r3_host_prog_test_off() || !sift_progress_test_state().idle {
                 return Err(pg_err(
@@ -67,9 +54,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             sift_progress_attach(stale, 1);
             let current = sift_progress_test_state();
             let cur = current.handle;
-            let mut rejected = current.ordinal == 0
-                && cur.slot == stale.slot
-                && cur.generation != stale.generation;
+            let mut rejected = current.ordinal == 0 && cur.slot == stale.slot && cur.generation != stale.generation;
             sift_progress_detach();
             sift_progress_build_rows(7);
             let before = sift_progress_test_state().seq;

@@ -1,10 +1,9 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_stringinfo_append};
 use crate::codec_policy::SiftCcPolicy;
 use crate::runtime::arena::{
-    SIFT_ARENA_ALIGN, SIFT_ERR_CORRUPT, SIFT_ERR_INVALID_PARAM, SIFT_ERR_LIMIT, SIFT_ERR_RANGE,
-    SIFT_ERR_UNSUPPORTED, arena_bump, arena_bump_zero, copy_cbytes, fill_arena_full, sift_alloc,
-    sift_util_current_mcxt, sift_util_mcxt_register_cb, sift_util_raise, sift_util_scope_get,
-    sift_util_scope_longjmp,
+    SIFT_ARENA_ALIGN, SIFT_ERR_CORRUPT, SIFT_ERR_INVALID_PARAM, SIFT_ERR_LIMIT, SIFT_ERR_RANGE, SIFT_ERR_UNSUPPORTED,
+    arena_bump, arena_bump_zero, copy_cbytes, fill_arena_full, sift_alloc, sift_util_current_mcxt,
+    sift_util_mcxt_register_cb, sift_util_raise, sift_util_scope_get, sift_util_scope_longjmp,
 };
 use crate::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -12,15 +11,15 @@ use core::ptr;
 use sift_abi::ffi::CStringInfoData;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::codec::blob::{
-    CSiftCcScan, SiftRsCcEncodeStrsArgs, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into,
-    sift_rs_cc_encode_bits, sift_rs_cc_encode_strs, sift_rs_cc_strs_bytes,
+    CSiftCcScan, SiftRsCcEncodeStrsArgs, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_encode_bits,
+    sift_rs_cc_encode_strs, sift_rs_cc_strs_bytes,
 };
 use sift_pg_f2_storage::storage::codec::core::{
     CSiftCcInfo, SiftRsCcEncodeArgs, sift_rs_cc_buf_free, sift_rs_cc_decode, sift_rs_cc_decode_f8,
-    sift_rs_cc_decode_head, sift_rs_cc_decode_off32, sift_rs_cc_decode_range,
-    sift_rs_cc_decode_sel, sift_rs_cc_decode_u32, sift_rs_cc_drop, sift_rs_cc_encode,
-    sift_rs_cc_filter_live, sift_rs_cc_get, sift_rs_cc_kind, sift_rs_cc_max, sift_rs_cc_min,
-    sift_rs_cc_nrows, sift_rs_cc_open, sift_rs_cc_order, sift_rs_cc_sum, sift_rs_cc_tag,
+    sift_rs_cc_decode_head, sift_rs_cc_decode_off32, sift_rs_cc_decode_range, sift_rs_cc_decode_sel,
+    sift_rs_cc_decode_u32, sift_rs_cc_drop, sift_rs_cc_encode, sift_rs_cc_filter_live, sift_rs_cc_get, sift_rs_cc_kind,
+    sift_rs_cc_max, sift_rs_cc_min, sift_rs_cc_nrows, sift_rs_cc_open, sift_rs_cc_order, sift_rs_cc_sum,
+    sift_rs_cc_tag,
 };
 const CC_UPGRADE_HINT: &CStr = c"Install, on every node that reads the index, the pg_sift release that wrote it (built with lz4 and zstd when a compression algorithm is missing).";
 /// Opaque column-chunk handle (`struct SiftCc` in `col/codec/codec.h`).
@@ -37,19 +36,11 @@ pub struct CSiftCc {
 }
 #[inline]
 fn errbuf_msg_bytes(eb: &SiftErrBuf) -> &[u8] {
-    if eb.msg[0] != 0 {
-        &eb.msg
-    } else {
-        b"column chunk codec error\0"
-    }
+    if eb.msg[0] != 0 { &eb.msg } else { b"column chunk codec error\0" }
 }
 #[inline]
 fn errbuf_hint_cstr(eb: &SiftErrBuf) -> &CStr {
-    if eb.hint[0] != 0 {
-        CStr::from_bytes_until_nul(&eb.hint).unwrap_or(CC_UPGRADE_HINT)
-    } else {
-        CC_UPGRADE_HINT
-    }
+    if eb.hint[0] != 0 { CStr::from_bytes_until_nul(&eb.hint).unwrap_or(CC_UPGRADE_HINT) } else { CC_UPGRADE_HINT }
 }
 #[inline]
 pub(crate) unsafe fn fill_worker_err(dst: *mut CShmErr, st: SiftStatus, eb: &SiftErrBuf) {
@@ -64,11 +55,7 @@ pub(crate) unsafe fn fill_worker_err(dst: *mut CShmErr, st: SiftStatus, eb: &Sif
             _ => (SIFT_ERR_CORRUPT, false),
         };
         out.code = code;
-        out.hint = if use_hint {
-            CC_UPGRADE_HINT.as_ptr()
-        } else {
-            ptr::null()
-        };
+        out.hint = if use_hint { CC_UPGRADE_HINT.as_ptr() } else { ptr::null() };
         copy_cbytes(&mut out.msg, errbuf_msg_bytes(eb));
     }
 }
@@ -114,13 +101,7 @@ unsafe fn alloc_in_cx_or_raise(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero
     let p = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), bytes, 0, zero, &mut eb) };
     if p.is_null() {
         let st = SiftStatus::from_u32(eb.status);
-        unsafe {
-            sift_util_raise(
-                ptr::null_mut(),
-                if st.is_ok() { SiftStatus::ErrOom } else { st },
-                &eb,
-            )
-        };
+        unsafe { sift_util_raise(ptr::null_mut(), if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb) };
     }
     p
 }
@@ -135,11 +116,7 @@ unsafe extern "C" fn cc_mcxt_reset_cb(arg: *mut c_void) {
         }
     }
 }
-unsafe fn sb_append_try(
-    out: *mut CStringInfoData,
-    src: *const u8,
-    len: usize,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn sb_append_try(out: *mut CStringInfoData, src: *const u8, len: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         if len == 0 {
             return Ok(());
@@ -182,11 +159,7 @@ unsafe fn encode_and_append(
             Ok(f) => f,
             Err(e) => cc_raise_err(e),
         };
-        let app_res = if append_when && flag && len > 0 {
-            sb_append_try(out, ptr_out, len)
-        } else {
-            Ok(())
-        };
+        let app_res = if append_when && flag && len > 0 { sb_append_try(out, ptr_out, len) } else { Ok(()) };
         sift_rs_cc_buf_free(ptr_out, len, cap);
         if let Err(e) = app_res {
             let mut eb = SiftErrBuf::default();
@@ -211,22 +184,12 @@ unsafe fn cc_acquire_try(c: *const CSiftCc) -> Result<(*mut c_void, bool), sift_
             return Ok((ptr::null_mut(), false));
         }
         let mut rs = ptr::null_mut();
-        sift_pg_base::host_result!(sift_rs_cc_open(
-            cr.lazy_blob,
-            cr.lazy_len,
-            false,
-            true,
-            cr.lazy_nrows,
-            &mut rs,
-        ))?;
+        sift_pg_base::host_result!(sift_rs_cc_open(cr.lazy_blob, cr.lazy_len, false, true, cr.lazy_nrows, &mut rs,))?;
         Ok((rs, true))
     }
 }
 #[inline]
-unsafe fn cc_call_rs(
-    c: *const CSiftCc,
-    f: impl FnOnce(*mut c_void) -> Result<(), sift_host::SiftError>,
-) {
+unsafe fn cc_call_rs(c: *const CSiftCc, f: impl FnOnce(*mut c_void) -> Result<(), sift_host::SiftError>) {
     unsafe {
         let (rs, eph) = match cc_acquire_try(c) {
             Ok(pair) => pair,
@@ -298,11 +261,7 @@ unsafe fn cc_open_common(
         let mut eb = SiftErrBuf::default();
         let sc = sift_util_scope_get();
         let (c, register_cx) = if sc.is_null() {
-            let cx = if !mcxt.is_null() {
-                mcxt
-            } else {
-                sift_util_current_mcxt()
-            };
+            let cx = if !mcxt.is_null() { mcxt } else { sift_util_current_mcxt() };
             let raw = alloc_in_cx_or_raise(cx.cast(), core::mem::size_of::<CSiftCc>(), true);
             (raw.cast::<CSiftCc>(), cx)
         } else if !mcxt.is_null() {
@@ -310,11 +269,7 @@ unsafe fn cc_open_common(
             (raw.cast::<CSiftCc>(), ptr::null_mut())
         } else {
             let scope = &*sc;
-            let raw = arena_bump_zero(
-                scope.arena,
-                core::mem::size_of::<CSiftCc>(),
-                SIFT_ARENA_ALIGN,
-            );
+            let raw = arena_bump_zero(scope.arena, core::mem::size_of::<CSiftCc>(), SIFT_ARENA_ALIGN);
             if raw.is_null() {
                 fill_arena_full(scope.err, &*scope.arena, core::mem::size_of::<CSiftCc>());
                 sift_util_scope_longjmp(sc);
@@ -340,11 +295,7 @@ unsafe fn cc_open_common(
     }
 }
 pub unsafe fn sift_cc_rs_handle(c: *const c_void) -> *mut c_void {
-    if c.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (&*c.cast::<CSiftCc>()).rs }
-    }
+    if c.is_null() { ptr::null_mut() } else { unsafe { (&*c.cast::<CSiftCc>()).rs } }
 }
 pub unsafe extern "C" fn sift_cc_open(
     mcxt: *mut sift_abi::HostMemCtx,
@@ -426,11 +377,7 @@ pub unsafe extern "C" fn sift_cc_encode(
 pub unsafe extern "C" fn sift_cc_decode(c: *const sift_abi::handles::SiftCc, dst: *mut i64) {
     unsafe { cc_call_rs(c.cast(), |rs| sift_rs_cc_decode(rs, dst)) };
 }
-pub unsafe extern "C" fn sift_cc_decode_head(
-    c: *const sift_abi::handles::SiftCc,
-    w: u32,
-    dst: *mut i64,
-) {
+pub unsafe extern "C" fn sift_cc_decode_head(c: *const sift_abi::handles::SiftCc, w: u32, dst: *mut i64) {
     unsafe { cc_call_rs(c.cast(), |rs| sift_rs_cc_decode_head(rs, w, dst)) };
 }
 pub unsafe extern "C" fn sift_cc_decode_u32(c: *const sift_abi::handles::SiftCc, dst: *mut u32) {
@@ -439,12 +386,7 @@ pub unsafe extern "C" fn sift_cc_decode_u32(c: *const sift_abi::handles::SiftCc,
 pub unsafe extern "C" fn sift_cc_decode_f8(c: *const sift_abi::handles::SiftCc, dst: *mut f64) {
     unsafe { cc_call_rs(c.cast(), |rs| sift_rs_cc_decode_f8(rs, dst)) };
 }
-pub unsafe extern "C" fn sift_cc_decode_range(
-    c: *const sift_abi::handles::SiftCc,
-    start: u32,
-    n: u32,
-    dst: *mut i64,
-) {
+pub unsafe extern "C" fn sift_cc_decode_range(c: *const sift_abi::handles::SiftCc, start: u32, n: u32, dst: *mut i64) {
     unsafe { cc_call_rs(c.cast(), |rs| sift_rs_cc_decode_range(rs, start, n, dst)) };
 }
 pub unsafe extern "C" fn sift_cc_decode_sel(
@@ -457,43 +399,21 @@ pub unsafe extern "C" fn sift_cc_decode_sel(
 }
 pub unsafe extern "C" fn sift_cc_get(c: *const sift_abi::handles::SiftCc, row: u32) -> i64 {
     let mut key = 0i64;
-    unsafe {
-        cc_call_rs(c.cast(), |rs| {
-            sift_pg_base::host_result!(sift_rs_cc_get(rs, row, &mut key))
-        })
-    };
+    unsafe { cc_call_rs(c.cast(), |rs| sift_pg_base::host_result!(sift_rs_cc_get(rs, row, &mut key))) };
     key
 }
-pub unsafe extern "C" fn sift_cc_decode_off32(
-    c: *const sift_abi::handles::SiftCc,
-    dst: *mut u32,
-) -> bool {
+pub unsafe extern "C" fn sift_cc_decode_off32(c: *const sift_abi::handles::SiftCc, dst: *mut u32) -> bool {
     let mut fits = false;
     unsafe { cc_call_rs(c.cast(), |rs| sift_rs_cc_decode_off32(rs, dst, &mut fits)) };
     fits
 }
-pub unsafe fn sift_cc_filter_live(
-    c: *const CSiftCc,
-    lo: i64,
-    hi: i64,
-    live: *const u64,
-    bits: *mut u64,
-) {
+pub unsafe fn sift_cc_filter_live(c: *const CSiftCc, lo: i64, hi: i64, live: *const u64, bits: *mut u64) {
     unsafe { cc_call_rs(c, |rs| sift_rs_cc_filter_live(rs, lo, hi, live, bits)) };
 }
-pub unsafe extern "C" fn sift_cc_filter(
-    c: *const sift_abi::handles::SiftCc,
-    lo: i64,
-    hi: i64,
-    bits: *mut u64,
-) {
+pub unsafe extern "C" fn sift_cc_filter(c: *const sift_abi::handles::SiftCc, lo: i64, hi: i64, bits: *mut u64) {
     unsafe { sift_cc_filter_live(c.cast(), lo, hi, ptr::null(), bits) };
 }
-pub unsafe extern "C" fn sift_cc_sum(
-    c: *const sift_abi::handles::SiftCc,
-    bits: *const u64,
-    sum: *mut i64,
-) -> u64 {
+pub unsafe extern "C" fn sift_cc_sum(c: *const sift_abi::handles::SiftCc, bits: *const u64, sum: *mut i64) -> u64 {
     unsafe {
         let (mut cnt, mut s) = (0u64, 0i64);
         cc_call_rs(c.cast(), |rs| sift_rs_cc_sum(rs, bits, &mut s, &mut cnt));
@@ -588,10 +508,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
                 alloc_in_cx_or_raise(mcxt.cast(), bcap, false).cast::<c_char>(),
             )
         } else {
-            (
-                sift_alloc(obytes).cast::<u32>(),
-                sift_alloc(bcap).cast::<c_char>(),
-            )
+            (sift_alloc(obytes).cast::<u32>(), sift_alloc(bcap).cast::<c_char>())
         };
         if let Err(e) = sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap) {
             cc_raise_err(e);
@@ -610,19 +527,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs(
     off: *mut *mut u32,
     bytes: *mut *mut c_char,
 ) {
-    unsafe {
-        sift_cc_decode_strs_dict(
-            mcxt,
-            blob,
-            len,
-            n,
-            min_n,
-            min_bytes,
-            off,
-            bytes,
-            ptr::null(),
-        )
-    };
+    unsafe { sift_cc_decode_strs_dict(mcxt, blob, len, n, min_n, min_bytes, off, bytes, ptr::null()) };
 }
 pub unsafe extern "C" fn sift_cc_decode_strs_into(
     blob: *const u8,
@@ -633,8 +538,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_into(
     capacity: usize,
 ) {
     unsafe {
-        if let Err(e) = sift_rs_cc_decode_strs_into(blob, len, n, ptr::null(), off, bytes, capacity)
-        {
+        if let Err(e) = sift_rs_cc_decode_strs_into(blob, len, n, ptr::null(), off, bytes, capacity) {
             cc_raise_err(e);
         }
     }
@@ -652,12 +556,7 @@ pub unsafe extern "C" fn sift_cc_encode_bits(
         });
     }
 }
-pub unsafe extern "C" fn sift_cc_decode_bits(
-    blob: *const u8,
-    len: usize,
-    nbits: u32,
-    words: *mut u64,
-) {
+pub unsafe extern "C" fn sift_cc_decode_bits(blob: *const u8, len: usize, nbits: u32, words: *mut u64) {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let st = sift_rs_cc_decode_bits(blob, len, nbits, words, &mut eb);

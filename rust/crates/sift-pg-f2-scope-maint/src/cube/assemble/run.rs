@@ -17,10 +17,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let old = snap.old;
         let oldr = &*old;
         if sinfo.ntopk_rings.max(1) != oldr.ntopk_rings {
-            let msg = format!(
-                "scope refresh: {} rings against the {} of the object",
-                sinfo.ntopk_rings, oldr.ntopk_rings
-            );
+            let msg =
+                format!("scope refresh: {} rings against the {} of the object", sinfo.ntopk_rings, oldr.ntopk_rings);
             return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
         }
         let nf_mask = SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL;
@@ -78,8 +76,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let renumber = snap.new_l0_slices == 0 && tomb > live_old;
         let wide = snap.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
         let sub_nkeys = (&*snap.sub).nkeys;
-        let mut by_ord: Vec<*const SiftCubeKeyPlanC> =
-            vec![ptr::null(); (sub_nkeys as usize).max(1)];
+        let mut by_ord: Vec<*const SiftCubeKeyPlanC> = vec![ptr::null(); (sub_nkeys as usize).max(1)];
         for p in 0..(snap.nplans as usize) {
             let pl = snap.plans.add(p);
             let mut ord = -1i32;
@@ -95,11 +92,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let mut off = vec![0u32; (sub_nkeys as usize) + 1];
         let mut total_mask = 0u64;
         for o in 0..(sub_nkeys as usize) {
-            let nm = if by_ord[o].is_null() {
-                0
-            } else {
-                (*by_ord[o]).nmask
-            };
+            let nm = if by_ord[o].is_null() { 0 } else { (*by_ord[o]).nmask };
             total_mask += u64::from(nm);
             if total_mask > u64::from(u32::MAX) {
                 pfree(swap);
@@ -117,20 +110,11 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if !by_ord[o].is_null() {
                 let pl = &*by_ord[o];
                 if pl.nmask > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        pl.mask,
-                        mgidx.add(off[o] as usize),
-                        pl.nmask as usize,
-                    );
+                    sift_pg_base::guard::copy_opt(pl.mask, mgidx.add(off[o] as usize), pl.nmask as usize);
                 }
             }
         }
-        let mask = SiftScopeGranMaskC {
-            off: off.as_ptr(),
-            gidx: mgidx,
-            all_lo: snap.all_lo,
-            all_hi: snap.all_hi,
-        };
+        let mask = SiftScopeGranMaskC { off: off.as_ptr(), gidx: mgidx, all_lo: snap.all_lo, all_hi: snap.all_hi };
         let pool_inline = sift_refresh_pool_inline(&*snap.spec_ptr);
         let own_scratch = sinfo.scratch.is_null();
         let mut scratch_pool: SiftScopePoolC = FromZeros::new_zeroed();
@@ -168,10 +152,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             return if !st.is_ok() {
                 st
             } else {
-                Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope refresh: the rebuilt nodes do not open",
-                ))
+                Err(crate::err_of(SiftStatus::ErrInvariant, "scope refresh: the rebuilt nodes do not open"))
             };
         }
         let fresh = &mut fresh;
@@ -181,11 +162,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         sift_rs_f2a_scpool_init(&raw mut pool, cur_cx, pool_inline)?;
         sift_rs_f2a_scpool_init_entries(&raw mut entries_pool, cur_cx)?;
         let (pool, entries_pool) = (&mut pool, &mut entries_pool);
-        pool.borrow_source = if !sinfo.output.is_null() {
-            (&*sinfo.output).borrow_source
-        } else {
-            ptr::null()
-        };
+        pool.borrow_source = if !sinfo.output.is_null() { (&*sinfo.output).borrow_source } else { ptr::null() };
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
         let mut nentries = 0u32;
         let swap_s = sift_pg_base::guard::opt_slice(swap, (base) as usize);
@@ -215,12 +192,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                         &mut borrowed,
                     )?;
                     if !borrowed {
-                        sift_rs_f2a_scpool_append_section(
-                            pool,
-                            &oldr.l0,
-                            coff,
-                            u64::from(e.cube_len),
-                        )?;
+                        sift_rs_f2a_scpool_append_section(pool, &oldr.l0, coff, u64::from(e.cube_len))?;
                     }
                 }
             }
@@ -230,8 +202,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         }
         pfree(swap);
         if snap.new_l0_slices > 0 {
-            let mut added: Vec<*const SiftSliceSwapC> =
-                vec![ptr::null(); snap.new_l0_slices as usize];
+            let mut added: Vec<*const SiftSliceSwapC> = vec![ptr::null(); snap.new_l0_slices as usize];
             for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize) {
                 for i in 0..(pl.nslices as usize) {
                     let sw = pl.slices.cast::<SiftSliceSwapC>().add(i);
@@ -264,18 +235,13 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let em = {
             let p = &mut em;
             p.hdr = oldr.hdr;
-            p.hdr.flags =
-                (p.hdr.flags & !SIFT_SMETA_DICT64) | (fresh.hdr.flags & SIFT_SMETA_DICT64);
+            p.hdr.flags = (p.hdr.flags & !SIFT_SMETA_DICT64) | (fresh.hdr.flags & SIFT_SMETA_DICT64);
             p.pairs = snap.pairs;
             if snap.nchanged == 0 && oldr.pair_ckpt_v2.len > 0 {
                 p.pair_ckpt_v2 = oldr.pair_ckpt_v2;
             }
             p.map_meas = ptr::from_ref(&oldr.map_meas).cast();
-            p.base_bins = if oldr.has_base_bins {
-                ptr::from_ref(&oldr.base_bins).cast()
-            } else {
-                ptr::null()
-            };
+            p.base_bins = if oldr.has_base_bins { ptr::from_ref(&oldr.base_bins).cast() } else { ptr::null() };
             p.list_meas = ptr::from_ref(&oldr.list_meas).cast();
             p.absorbed = sinfo.absorbed;
             p.hdr.meta_epoch = sinfo.meta_epoch;
@@ -295,11 +261,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             p.l0_entries = ptr::null();
             p.l0_entries_sec = sift_scpool_section(entries_pool);
             p.l0_nentries = nentries;
-            p.dict = if fresh.dict.len == oldr.dict.len && oldr.dict.len > 0 {
-                oldr.dict
-            } else {
-                fresh.dict
-            };
+            p.dict = if fresh.dict.len == oldr.dict.len && oldr.dict.len > 0 { oldr.dict } else { fresh.dict };
             p.dim_desc = oldr.dim_desc.as_ptr();
             p.ndims_meta = oldr.ndims_meta;
             p.rollup_def = oldr.rollup_def.as_ptr();
@@ -345,8 +307,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             wide,
             pool_inline,
         )?;
-        let old_bloated =
-            !fast_done && crate::cube::assemble_em::try_patch::try_patch_old_bloated(oldr)?;
+        let old_bloated = !fast_done && crate::cube::assemble_em::try_patch::try_patch_old_bloated(oldr)?;
         if !fast_done && !old_bloated {
             sift_rs_f2a_refresh_try_patch(
                 job,

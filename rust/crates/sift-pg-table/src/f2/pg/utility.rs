@@ -1,14 +1,12 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use sift_abi::handles::{
-    BuildSnapshot, DropIndexSession, GlobalVisState, HeapTupleData, LogicalDecodingContext,
-    MinimalTupleData, ParamListInfoData, PlannedStmt, QueryCompletion, QueryEnvironment,
-    SysScanDescData, TmIndexDeleteOp, XLogRecordBuffer,
+    BuildSnapshot, DropIndexSession, GlobalVisState, HeapTupleData, LogicalDecodingContext, MinimalTupleData,
+    ParamListInfoData, PlannedStmt, QueryCompletion, QueryEnvironment, SysScanDescData, TmIndexDeleteOp,
+    XLogRecordBuffer,
 };
 
 unsafe extern "C" {
-    fn detoast_external_attr(
-        attr: *mut sift_abi::handles::Varlena,
-    ) -> *mut sift_abi::handles::Varlena;
+    fn detoast_external_attr(attr: *mut sift_abi::handles::Varlena) -> *mut sift_abi::handles::Varlena;
     fn heap_form_tuple(
         tuple_desc: *mut sift_abi::PgTupleDesc,
         values: *mut u64,
@@ -20,10 +18,7 @@ unsafe extern "C" {
         values: *mut u64,
         isnull: *mut bool,
     );
-    fn RelationGetIndexAttrBitmap(
-        relation: *mut sift_abi::HostRel,
-        attr_kind: i32,
-    ) -> *mut sift_abi::PgBitmapset;
+    fn RelationGetIndexAttrBitmap(relation: *mut sift_abi::HostRel, attr_kind: i32) -> *mut sift_abi::PgBitmapset;
 }
 
 const INDEX_ATTR_BITMAP_IDENTITY_KEY: i32 = 2;

@@ -10,8 +10,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::cte_plan::read_walk_from::{ComputeQFlagsArgs, compute_q_flags};
 use crate::cte_plan::{
-    QF_DISTINCT, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_LIMIT, QF_OFFSET, QF_ROWMARKS,
-    QF_SETOP, QF_WINDOW,
+    QF_DISTINCT, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_LIMIT, QF_OFFSET, QF_ROWMARKS, QF_SETOP, QF_WINDOW,
 };
 
 /// `rt_flags` bits matching `cte_read_int.h`.
@@ -152,9 +151,7 @@ impl LevelFrame {
 
     #[inline]
     pub(crate) fn quiet_barrier(&self, quiet_body: bool) -> bool {
-        quiet_body
-            && ((!self.rtable_reads && !self.sw_reads)
-                || (self.direct == 0 && self.all_qbar && self.has_qbar))
+        quiet_body && ((!self.rtable_reads && !self.sw_reads) || (self.direct == 0 && self.all_qbar && self.has_qbar))
     }
 
     pub(crate) fn push_unique_mat_dep(&mut self, id: u64) {
@@ -254,13 +251,7 @@ pub(crate) struct NoteCteChildArgs {
 }
 impl CteReadSession {
     /// Creates a new walk session initialized for one `try_readers` pass.
-    pub fn new(
-        max_steps: u64,
-        max_copies: i32,
-        cte_refcount: i32,
-        raising_cols: &[i32],
-        flags: u32,
-    ) -> Self {
+    pub fn new(max_steps: u64, max_copies: i32, cte_refcount: i32, raising_cols: &[i32], flags: u32) -> Self {
         Self {
             max_steps,
             steps: 0,
@@ -318,10 +309,7 @@ impl CteReadSession {
         if self.aborted {
             return (BEGIN_ABORTED, VisitedState::default());
         }
-        let flags = (guaranteed_all as u8)
-            | ((whole as u8) << 1)
-            | ((uncond as u8) << 2)
-            | ((possible_all as u8) << 3);
+        let flags = (guaranteed_all as u8) | ((whole as u8) << 1) | ((uncond as u8) << 2) | ((possible_all as u8) << 3);
         let key = VisitedKey {
             q_id,
             stack: stack.to_vec(),
@@ -339,10 +327,7 @@ impl CteReadSession {
         };
         if self.visited_nodes[id].done {
             let st = self.visited_nodes[id].clone();
-            self.copies = self
-                .copies
-                .saturating_add(st.copies)
-                .min(self.max_copies.saturating_add(1));
+            self.copies = self.copies.saturating_add(st.copies).min(self.max_copies.saturating_add(1));
             return (BEGIN_CACHED, st);
         }
         self.steps += 1;
@@ -352,8 +337,7 @@ impl CteReadSession {
             self.all_covered = false;
             return (BEGIN_ABORTED, VisitedState::default());
         }
-        self.frames
-            .push(LevelFrame::new(id as u32, self.copies, whole, uncond));
+        self.frames.push(LevelFrame::new(id as u32, self.copies, whole, uncond));
         (BEGIN_RUN, VisitedState::default())
     }
 
@@ -407,10 +391,7 @@ impl CteReadSession {
         covered_cols: &[i32],
     ) -> (bool, bool, i32) {
         let u = (rt_flag & RT_UNCOND) != 0;
-        self.copies = self
-            .copies
-            .saturating_add(1)
-            .min(self.max_copies.saturating_add(1));
+        self.copies = self.copies.saturating_add(1).min(self.max_copies.saturating_add(1));
         self.rest_whole &= whole_reader || post_srf_whole;
         self.rest_uncond |= u && whole_reader;
         self.all_uncond &= u;
@@ -500,8 +481,7 @@ impl CteReadSession {
             }
         }
         if child_raises == READER_RAISES && !child_reads {
-            let lat_shape = ((where_raises && raising_empty && !rest_raises && fr.uncond)
-                || quiet_body)
+            let lat_shape = ((where_raises && raising_empty && !rest_raises && fr.uncond) || quiet_body)
                 && (fr.q_flags & (QF_LIMIT | QF_OFFSET | QF_SETOP | QF_ROWMARKS)) == 0
                 && is_subquery
                 && is_lateral;
@@ -614,11 +594,8 @@ impl CteReadSession {
         fr.all_bar &= !sw_reads;
         fr.all_qbar &= !sw_reads;
         fr.post_join_filter = post_join_filter;
-        let check_mbar = fr.reads
-            && skip_tlist_before
-            && !sw_reads
-            && sw_raises == READER_QUIET
-            && !fr.mat_bar_ctes.is_empty();
+        let check_mbar =
+            fr.reads && skip_tlist_before && !sw_reads && sw_raises == READER_QUIET && !fr.mat_bar_ctes.is_empty();
         let skip_own_tlist = skip_tlist_before && !sw_reads;
         let rest_covered = (fr.direct != 0 && !fr.uncovered && rest_raises) || quiet_body;
         let need_own = !(fr.reads && post_join_filter) && !is_safe_q;
@@ -670,12 +647,9 @@ impl CteReadSession {
             && (!has_having || grouped_stage_ok)
             && (!has_sort || grouped_stage_ok)
             && (!jt_quals_raise || exact_fold);
-        let plain_mat_reader =
-            !fr.reads && fr.no_where_conds && fr.local_mat_deps.len() == 1 && from_one_ref;
+        let plain_mat_reader = !fr.reads && fr.no_where_conds && fr.local_mat_deps.len() == 1 && from_one_ref;
 
-        if (fr.reads && (self.quiet_body || where_only))
-            || (where_only && (plain_mat_reader || exact_fold))
-        {
+        if (fr.reads && (self.quiet_body || where_only)) || (where_only && (plain_mat_reader || exact_fold)) {
             return (OWN_BRANCH_QUIET_OWN, exact_fold, plain_mat_reader, false);
         }
         self.eval_frame_own_fallback(from_one_ref, pre_scan_raises, false)
@@ -721,12 +695,7 @@ impl CteReadSession {
     }
 
     /// Records the outcome of `sift_cte_quiet_own_raises_ok`.
-    pub(crate) fn record_quiet_own_result(
-        &mut self,
-        exact_fold: bool,
-        where_float_fold: bool,
-        plain_mat_reader: bool,
-    ) {
+    pub(crate) fn record_quiet_own_result(&mut self, exact_fold: bool, where_float_fold: bool, plain_mat_reader: bool) {
         if exact_fold {
             self.used_exact_where = true;
         }
@@ -737,11 +706,7 @@ impl CteReadSession {
         } else if where_float_fold
             && plain_mat_reader
             && !exact_fold
-            && let Some(first_id) = self
-                .frames
-                .last()
-                .and_then(|f| f.local_mat_deps.first())
-                .copied()
+            && let Some(first_id) = self.frames.last().and_then(|f| f.local_mat_deps.first()).copied()
             && !self.fold_inputs.contains(&first_id)
         {
             self.fold_inputs.push(first_id);
@@ -803,8 +768,7 @@ impl CteReadSession {
             || fr.independent_rtis.len() > 1
             || (fr.sub_excused && (fr.sub_raises || fr.sub_unexcused));
         let competing = independent_raises && (fr.own_raises || fr.sub_raises || fr.sub_excused);
-        let unexcused =
-            (fr.own_unexcused || fr.sub_unexcused) && !fr.quiet_barrier(self.quiet_body);
+        let unexcused = (fr.own_unexcused || fr.sub_unexcused) && !fr.quiet_barrier(self.quiet_body);
         let full_order = fr.reads && (multi_raises || competing || unexcused) && has_full_join;
 
         if fr.reads && (full_order || competing || unexcused) {
@@ -858,12 +822,7 @@ impl CteReadSession {
             && !fr.sw_reads
             && ((fr.direct == 0 && fr.all_qbar && fr.has_qbar)
                 || has_lo
-                || (has_aggs
-                    && !has_group
-                    && !has_gsets
-                    && !has_window
-                    && !has_distinct
-                    && !has_setop));
+                || (has_aggs && !has_group && !has_gsets && !has_window && !has_distinct && !has_setop));
 
         let id = fr.visit_id as usize;
         if id < self.visited_nodes.len() {
@@ -898,25 +857,19 @@ impl CteReadSession {
     }
 
     /// Computes the final `try_readers` verdict and output flags.
-    pub fn finalize(
-        &self,
-        has_full_join_out: bool,
-        uncond_reach_resolved: bool,
-    ) -> (bool, i32, bool, bool, bool) {
+    pub fn finalize(&self, has_full_join_out: bool, uncond_reach_resolved: bool) -> (bool, i32, bool, bool, bool) {
         let mut ok = !self.aborted
             && (self.max_copies == 0 || self.copies <= self.max_copies)
             && !self.other_raises
             && (self.exact_where || !self.full_join_order_needed || has_full_join_out)
             && (!self.used_exact_where
                 || (!self.exact_mixed_readers
-                    && (self.exact_union_owner == 0
-                        || self.exact_union_arms == self.cte_refcount)))
+                    && (self.exact_union_owner == 0 || self.exact_union_arms == self.cte_refcount)))
             && (self.quiet_body
                 || (self.readers == self.cte_refcount
                     && (!self.where_raises || self.where_covered || self.used_exact_where)
                     && (!self.rest_raises || self.rest_uncond)
-                    && (!self.union_sibling_raises
-                        || (self.all_covered && self.rest_whole && self.all_uncond))
+                    && (!self.union_sibling_raises || (self.all_covered && self.rest_whole && self.all_uncond))
                     && (self.all_covered || self.raising.is_subset(&self.covered))
                     && uncond_reach_resolved));
         if ok {

@@ -14,24 +14,19 @@ use crate::f2::storage::l0::ops::shard_dir::{
 use crate::f2::storage::l0::ops::slab::{
     SiftR3L0SlabReadFullArgs, sift_r3_l0_slab_read_full, sift_r3_l0_slab_write_part,
 };
-use crate::f2::storage::l0::ops::{
-    SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, sift_f2_spec_key_sig,
-};
+use crate::f2::storage::l0::ops::{SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, sift_f2_spec_key_sig};
 use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_new_named, sift_rowbuf_free};
 use crate::f2::storage::root::stor::stor_rel_info;
-use crate::storage::l0::ops::pg::l0::{
-    sift_r3_l0_hot_scan_dir_try, sift_r3_l0_part_lock_acquire_try,
-};
+use crate::storage::l0::ops::pg::l0::{sift_r3_l0_hot_scan_dir_try, sift_r3_l0_part_lock_acquire_try};
 use crate::storage::l0::ops::pg::l0_hot::{
     DirFlushStamp, HotFlushCtx, hot_gate, hot_part_lock_release, hot_shm_load_sync, hot_xid_floor,
-    requeue_draining_flush, rs_add_flush_stamp, rs_admit_hot_part, rs_flush_anchor,
-    rs_flush_publish,
+    requeue_draining_flush, rs_add_flush_stamp, rs_admit_hot_part, rs_flush_anchor, rs_flush_publish,
 };
 use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
@@ -58,11 +53,7 @@ unsafe fn hot_flush_read_write_part(
     budgeted_gate: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
-            spec.cast(),
-            c"sift f2 rowbuf".as_ptr(),
-            rb
-        ))?;
+        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift f2 rowbuf".as_ptr(), rb))?;
         let _dummy_ok = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_r3_l0_slab_read_full(
                 rel,
@@ -85,15 +76,7 @@ unsafe fn hot_flush_read_write_part(
             hot_gate(1)?;
         }
         let mut adm = false;
-        sift_r3_l0_slab_write_part(
-            rel,
-            part_id,
-            spec,
-            (*rb).cast(),
-            part,
-            adm_ptr.cast(),
-            &mut adm,
-        )?;
+        sift_r3_l0_slab_write_part(rel, part_id, spec, (*rb).cast(), part, adm_ptr.cast(), &mut adm)?;
         Ok(adm)
     }
 }
@@ -111,201 +94,165 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
     unsafe {
         let mut admitted = false;
         let mut hf = HotFlushCtx {
-                rel,
-                part_id,
-                key_lo,
-                part: FromZeros::new_zeroed(),
-                has_part: false,
-                seal_committed: false,
-                committed: false,
-                seal_dir: INVALID_BLOCK_NUMBER,
-                key_sig: sift_f2_spec_key_sig(spec),
-                shards: ptr::null_mut(),
-                epoch: 0,
-                started: if started.is_null() { 0 } else { *started },
-                stamp: DirFlushStamp::default(),
-            };
-            let mut h = CHrefIo::zero();
-            sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
-            let budgeted = !started.is_null();
-            let mut loc = CRelFileLocator::default();
-            stor_rel_info(rel, (&raw mut loc).cast());
-            let mut rb = ptr::null_mut();
-            if shm.is_null() && !budgeted {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-                let run = (|| -> Result<(), SiftError> {
-                    let adm = hot_flush_read_write_part(
-                        rel,
-                        part_id,
-                        anchor,
-                        spec,
-                        &mut rb,
-                        &mut hf.part,
-                        ptr::null(),
-                        false,
-                    )?;
-                    admitted = adm;
-                    if adm {
-                        hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
-                        hot_flush_commit_clear(rel, &mut hf)?;
-                        sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
-                    }
-                    Ok(())
-                })();
-                drop(_mcxt);
-                if let Err(e) = run {
-                    if hf.committed {
-                        sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
-                    } else if hf.has_part {
-                        sift_compact_release_outputs_quiet(
-                            rel,
-                            part_id,
-                            (&raw mut hf.part).cast(),
-                            1,
-                        );
-                    }
-                    if !rb.is_null() {
-                        sift_rowbuf_free(rb);
-                    }
-                    sift_fsm_note_orphans((&raw const loc));
-                    return Err(e);
+            rel,
+            part_id,
+            key_lo,
+            part: FromZeros::new_zeroed(),
+            has_part: false,
+            seal_committed: false,
+            committed: false,
+            seal_dir: INVALID_BLOCK_NUMBER,
+            key_sig: sift_f2_spec_key_sig(spec),
+            shards: ptr::null_mut(),
+            epoch: 0,
+            started: if started.is_null() { 0 } else { *started },
+            stamp: DirFlushStamp::default(),
+        };
+        let mut h = CHrefIo::zero();
+        sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
+        let budgeted = !started.is_null();
+        let mut loc = CRelFileLocator::default();
+        stor_rel_info(rel, (&raw mut loc).cast());
+        let mut rb = ptr::null_mut();
+        if shm.is_null() && !budgeted {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
+            let run = (|| -> Result<(), SiftError> {
+                let adm =
+                    hot_flush_read_write_part(rel, part_id, anchor, spec, &mut rb, &mut hf.part, ptr::null(), false)?;
+                admitted = adm;
+                if adm {
+                    hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
+                    hot_flush_commit_clear(rel, &mut hf)?;
+                    sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
+                }
+                Ok(())
+            })();
+            drop(_mcxt);
+            if let Err(e) = run {
+                if hf.committed {
+                    sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
+                } else if hf.has_part {
+                    sift_compact_release_outputs_quiet(rel, part_id, (&raw mut hf.part).cast(), 1);
                 }
                 if !rb.is_null() {
                     sift_rowbuf_free(rb);
                 }
-            } else {
-                let mut f = CL0Flush {
-                    io: &raw const h.io,
-                    gc: t,
-                    shm: shm.cast(),
-                    old_dir: anchor,
-                    active_dir: INVALID_BLOCK_NUMBER,
-                    replacement: INVALID_BLOCK_NUMBER,
-                    _pad0: 0,
-                    floor: 0,
-                    flush_now_pages: 0,
-                    _pad1: 0,
-                };
-                hf.shards = &raw mut f;
-                let adm_cfg = crate::f2::storage::granule::part::write_abi::CPartAdmission {
-                    started: 0,
-                    before_write: Some(rs_admit_hot_part),
-                    arg: (&raw mut hf).cast(),
-                };
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-                let run = (|| -> Result<(), SiftError> {
-                    f.floor = hot_xid_floor();
+                sift_fsm_note_orphans((&raw const loc));
+                return Err(e);
+            }
+            if !rb.is_null() {
+                sift_rowbuf_free(rb);
+            }
+        } else {
+            let mut f = CL0Flush {
+                io: &raw const h.io,
+                gc: t,
+                shm: shm.cast(),
+                old_dir: anchor,
+                active_dir: INVALID_BLOCK_NUMBER,
+                replacement: INVALID_BLOCK_NUMBER,
+                _pad0: 0,
+                floor: 0,
+                flush_now_pages: 0,
+                _pad1: 0,
+            };
+            hf.shards = &raw mut f;
+            let adm_cfg = crate::f2::storage::granule::part::write_abi::CPartAdmission {
+                started: 0,
+                before_write: Some(rs_admit_hot_part),
+                arg: (&raw mut hf).cast(),
+            };
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
+            let run = (|| -> Result<(), SiftError> {
+                f.floor = hot_xid_floor();
+                if !shm.is_null() {
+                    hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, anchor)?;
+                }
+                if budgeted {
                     if !shm.is_null() {
-                        hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, anchor)?;
-                    }
-                    if budgeted {
-                        if !shm.is_null() {
-                            hf.epoch = sift_l0_flush_epoch(&mut f);
-                        } else {
-                            sift_r3_l0_hot_scan_dir_try(
-                                rel,
-                                part_id,
-                                anchor,
-                                Some(rs_add_flush_stamp),
-                                None,
-                                (&raw mut hf.stamp).cast(),
-                            )?;
-                        }
+                        hf.epoch = sift_l0_flush_epoch(&mut f);
                     } else {
-                        sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast())?;
-                    }
-                    hot_part_lock_release(rel, part_id);
-                    if !budgeted {
-                        hot_gate(0)?;
-                    }
-                    let adm = hot_flush_read_write_part(
-                        rel,
-                        part_id,
-                        anchor,
-                        spec,
-                        &mut rb,
-                        &mut hf.part,
-                        if budgeted {
-                            (&raw const adm_cfg).cast()
-                        } else {
-                            ptr::null()
-                        },
-                        budgeted,
-                    )?;
-                    admitted = adm;
-                    if adm {
-                        hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
-                        if bl_dsm_fail(c"l0_hot_flush") {
-                            return Err(SiftError::limit(
-                                "sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)",
-                                "Reset sift.test_dsm_fail.",
-                            ));
-                        }
-                        if !shm.is_null() {
-                            let _got = sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false)?;
-                            f.flush_now_pages = if sift_r3_sf_maint_here_available() {
-                                SIFT_L0_SLAB_ADAPT_MAX_PAGES
-                            } else {
-                                SIFT_L0_SLAB_WATCHDOG_PAGES
-                            };
-                            let pr = sift_r3_l0_flush_publish(
-                                &mut f,
-                                rs_flush_publish,
-                                (&raw mut hf).cast(),
-                            );
-                            hot_part_lock_release(rel, part_id);
-                            pr?;
-                            sift_l0_flush_retire((&raw mut f).cast());
-                        } else {
-                            let pr = hot_flush_commit_clear(rel, &mut hf);
-                            hot_part_lock_release(rel, part_id);
-                            pr?;
-                            sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
-                        }
-                    }
-                    sift_rowbuf_free(rb);
-                    rb = ptr::null_mut();
-                    Ok(())
-                })();
-                drop(_mcxt);
-                if let Err(e) = run {
-                    if hf.has_part && !hf.committed {
-                        sift_compact_release_outputs_quiet(
+                        sift_r3_l0_hot_scan_dir_try(
                             rel,
                             part_id,
-                            (&raw mut hf.part).cast(),
-                            1,
-                        );
+                            anchor,
+                            Some(rs_add_flush_stamp),
+                            None,
+                            (&raw mut hf.stamp).cast(),
+                        )?;
                     }
-                    if !shm.is_null()
-                        && !hf.committed
-                        && (hf.seal_committed
-                            || (*shm.cast::<CL0ShardShm>()).dir_blk.load(Ordering::Relaxed)
-                                == INVALID_BLOCK_NUMBER)
-                    {
-                        let target = if hf.seal_committed {
-                            hf.seal_dir
-                        } else {
-                            anchor
-                        };
-                        let _ = hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, target);
-                        if hf.seal_committed {
-                            requeue_draining_flush(
-                                rel,
-                                part_id,
-                                key_lo,
-                                &*shm.cast::<CL0ShardShm>(),
-                            );
-                        }
-                    }
-                    if !rb.is_null() {
-                        sift_rowbuf_free(rb);
-                    }
-                    sift_fsm_note_orphans((&raw const loc));
-                    return Err(e);
+                } else {
+                    sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast())?;
                 }
+                hot_part_lock_release(rel, part_id);
+                if !budgeted {
+                    hot_gate(0)?;
+                }
+                let adm = hot_flush_read_write_part(
+                    rel,
+                    part_id,
+                    anchor,
+                    spec,
+                    &mut rb,
+                    &mut hf.part,
+                    if budgeted { (&raw const adm_cfg).cast() } else { ptr::null() },
+                    budgeted,
+                )?;
+                admitted = adm;
+                if adm {
+                    hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
+                    if bl_dsm_fail(c"l0_hot_flush") {
+                        return Err(SiftError::limit(
+                            "sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)",
+                            "Reset sift.test_dsm_fail.",
+                        ));
+                    }
+                    if !shm.is_null() {
+                        let _got = sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false)?;
+                        f.flush_now_pages = if sift_r3_sf_maint_here_available() {
+                            SIFT_L0_SLAB_ADAPT_MAX_PAGES
+                        } else {
+                            SIFT_L0_SLAB_WATCHDOG_PAGES
+                        };
+                        let pr = sift_r3_l0_flush_publish(&mut f, rs_flush_publish, (&raw mut hf).cast());
+                        hot_part_lock_release(rel, part_id);
+                        pr?;
+                        sift_l0_flush_retire((&raw mut f).cast());
+                    } else {
+                        let pr = hot_flush_commit_clear(rel, &mut hf);
+                        hot_part_lock_release(rel, part_id);
+                        pr?;
+                        sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
+                    }
+                }
+                sift_rowbuf_free(rb);
+                rb = ptr::null_mut();
+                Ok(())
+            })();
+            drop(_mcxt);
+            if let Err(e) = run {
+                if hf.has_part && !hf.committed {
+                    sift_compact_release_outputs_quiet(rel, part_id, (&raw mut hf.part).cast(), 1);
+                }
+                if !shm.is_null()
+                    && !hf.committed
+                    && (hf.seal_committed
+                        || (*shm.cast::<CL0ShardShm>()).dir_blk.load(Ordering::Relaxed) == INVALID_BLOCK_NUMBER)
+                {
+                    let target = if hf.seal_committed { hf.seal_dir } else { anchor };
+                    let _ = hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, target);
+                    if hf.seal_committed {
+                        requeue_draining_flush(rel, part_id, key_lo, &*shm.cast::<CL0ShardShm>());
+                    }
+                }
+                if !rb.is_null() {
+                    sift_rowbuf_free(rb);
+                }
+                sift_fsm_note_orphans((&raw const loc));
+                return Err(e);
             }
-            Ok((admitted, hf.has_part, hf.part))
+        }
+        Ok((admitted, hf.has_part, hf.part))
     }
 }
 pub unsafe fn sift_r3_l0_hot_flush_post_try(
@@ -315,37 +262,18 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
     part_level: u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut qr = BuildRuntime {
-            kind: 1,
-            mode: 2,
-            state: rel.cast(),
-            ..Default::default()
-        };
+        let mut qr = BuildRuntime { kind: 1, mode: 2, state: rel.cast(), ..Default::default() };
         qr.value = part_id;
         qr.inspect();
-        let mut cr = BuildRuntime {
-            kind: 2,
-            mode: 12,
-            state: qr.relation.cast(),
-            ..Default::default()
-        };
+        let mut cr = BuildRuntime { kind: 2, mode: 12, state: qr.relation.cast(), ..Default::default() };
         cr.inspect();
         if has_part {
-            return StageRows {
-                result_code: i32::from(part_level),
-                ..StageRows::new(2, 4, rel)
-            }
-            .append_result();
+            return StageRows { result_code: i32::from(part_level), ..StageRows::new(2, 4, rel) }.append_result();
         }
         Ok(())
     }
 }
 pub unsafe fn sift_r3_l0_hot_test_fatal_try(part_id: u64) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        kind: 2,
-        mode: 5,
-        value: part_id,
-        ..Default::default()
-    };
+    let mut r = StageRows { kind: 2, mode: 5, value: part_id, ..Default::default() };
     unsafe { r.append_result() }
 }

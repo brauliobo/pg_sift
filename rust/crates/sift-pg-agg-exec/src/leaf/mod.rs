@@ -20,15 +20,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub use spill_stream::*;
 pub use win_topk::*;
 #[inline]
-pub unsafe fn drop_tx_guarded<T>(
-    rs: *mut T,
-    drop_tx: unsafe fn(*mut T),
-    drop_mem: unsafe fn(*mut T),
-) {
+pub unsafe fn drop_tx_guarded<T>(rs: *mut T, drop_tx: unsafe fn(*mut T), drop_mem: unsafe fn(*mut T)) {
     if !rs.is_null() {
         unsafe {
-            if crate::pg::externs::IsTransactionState() && !crate::abi::pg_sys::proc_exit_inprogress
-            {
+            if crate::pg::externs::IsTransactionState() && !crate::abi::pg_sys::proc_exit_inprogress {
                 drop_tx(rs);
             } else {
                 drop_mem(rs);
@@ -50,11 +45,8 @@ pub unsafe fn call_group_acc_fn(
         Ok(())
     }
 }
-type GroupAccFn = unsafe extern "C" fn(
-    *const sift_abi::handles::SiftAggGroup,
-    u32,
-    *const crate::abi::agg::CAggAcc,
-) -> bool;
+type GroupAccFn =
+    unsafe extern "C" fn(*const sift_abi::handles::SiftAggGroup, u32, *const crate::abi::agg::CAggAcc) -> bool;
 #[inline]
 pub unsafe fn resolve_genkeys_if_any(
     gkeys: *mut c_void,
@@ -66,8 +58,6 @@ pub unsafe fn resolve_genkeys_if_any(
         return Ok(());
     }
     unsafe {
-        crate::abi::pg_leaves::c_try(|| {
-            crate::host::sift_agg_genkeys_resolve(gkeys, values.cast(), isnull, want)
-        })
+        crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_genkeys_resolve(gkeys, values.cast(), isnull, want))
     }
 }

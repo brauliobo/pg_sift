@@ -12,9 +12,7 @@ use crate::table::col::api::SiftColSchema;
 use crate::tomb::journal::sift_rs_f1_lane_bulkdelete;
 use crate::wbuf::SiftSegEntryC;
 use crate::wbuf::arena::{ARENA_PAGE, ARENA_SEG_PAGES, ArenaC, sift_rs_wbuf_arena_full};
-use crate::wbuf::lookup::{
-    sift_rs_wbuf_collect_rows, sift_rs_wbuf_flag_row, sift_rs_wbuf_verify_page,
-};
+use crate::wbuf::lookup::{sift_rs_wbuf_collect_rows, sift_rs_wbuf_flag_row, sift_rs_wbuf_verify_page};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -44,15 +42,11 @@ pub(crate) unsafe fn tuplesort_get_try(
     let c = unsafe { pg::tuplesort_getdatum(ts.cast()) }?;
     Ok((c.0 != 0).then(|| (c.1.cast(), c.2 as usize)))
 }
-pub(crate) unsafe fn tuplesort_rescan_try(
-    ts: *mut sift_abi::handles::Tuplesortstate,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn tuplesort_rescan_try(ts: *mut sift_abi::handles::Tuplesortstate) -> Result<(), SiftError> {
     // SAFETY: caller passes valid tuplesort handle.
     unsafe { pg::tuplesort_rescan(ts.cast()) }
 }
-pub(crate) unsafe fn tuplesort_end_try(
-    ts: *mut sift_abi::handles::Tuplesortstate,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn tuplesort_end_try(ts: *mut sift_abi::handles::Tuplesortstate) -> Result<(), SiftError> {
     // SAFETY: caller passes valid tuplesort handle.
     unsafe { pg::tuplesort_end(ts.cast()) }
 }
@@ -67,24 +61,15 @@ pub(crate) unsafe fn cbatch_reset_try(b: *mut SiftColBatchC, sb: u32) -> Result<
     // SAFETY: caller passes valid batch pointer.
     unsafe { pg::cbatch_reset(b.cast(), u64::from(sb)) }
 }
-pub(crate) unsafe fn cbatch_add_try(
-    b: *mut SiftColBatchC,
-    row: *const SiftColRowC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn cbatch_add_try(b: *mut SiftColBatchC, row: *const SiftColRowC) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch and row pointers.
     unsafe { pg::cbatch_add(b.cast(), row.cast()) }
 }
-pub(crate) unsafe fn cbatch_mark_dead_try(
-    b: *mut SiftColBatchC,
-    keys: *const u64,
-    n: c_int,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn cbatch_mark_dead_try(b: *mut SiftColBatchC, keys: *const u64, n: c_int) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch and `n` keys.
     unsafe { pg::cbatch_mark_dead(b.cast(), keys.cast(), i64::from(n)) }
 }
-pub(crate) unsafe fn cache_create_context_try(
-    name: *const c_char,
-) -> Result<*mut HostMemCtx, SiftError> {
+pub(crate) unsafe fn cache_create_context_try(name: *const c_char) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: `name` is a NUL-terminated C string.
     Ok(unsafe { pg::cache_create_context(name.cast()) }? as *mut HostMemCtx)
 }
@@ -109,9 +94,7 @@ pub(crate) unsafe fn allocset_cache_try(
         sift_cpg_mcxt_create(parent, name, true, out, err)
     })
 }
-pub(crate) unsafe fn gen_context_create_try(
-    _name: *const c_char,
-) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+pub(crate) unsafe fn gen_context_create_try(_name: *const c_char) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let c = unsafe { pg::generation_context_create() }?;
     Ok(c as *mut HostMemCtx)
 }
@@ -128,9 +111,7 @@ unsafe extern "C" fn collect_rows_rs_cb(
     unsafe {
         let w = &*arg.cast::<PageWalkC>();
         let mut n = 0;
-        pg_result(w.index, || {
-            sift_rs_wbuf_collect_rows(w.index, w.hs, page.cast(), offs, tids, &mut n)
-        });
+        pg_result(w.index, || sift_rs_wbuf_collect_rows(w.index, w.hs, page.cast(), offs, tids, &mut n));
         n
     }
 }
@@ -140,9 +121,7 @@ unsafe extern "C" fn flag_row_rs_cb(page: *mut c_void, off: usize) {
 unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32) {
     unsafe {
         let w = &*arg.cast::<PageWalkC>();
-        pg_result(w.index, || {
-            sift_rs_wbuf_verify_page(w.index, w.hs, w.schema, page, blk)
-        });
+        pg_result(w.index, || sift_rs_wbuf_verify_page(w.index, w.hs, w.schema, page, blk));
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -161,11 +140,7 @@ pub(crate) unsafe fn lane_bulkdelete_try(
         let page = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
             sift_cpg_palloc(ptr::null_mut(), BLCKSZ, false, p, err)
         })?;
-        let mut w = PageWalkC {
-            index,
-            hs,
-            schema: ptr::null(),
-        };
+        let mut w = PageWalkC { index, hs, schema: ptr::null() };
         let mut live = 0;
         let res = sift_pg_base::guard::call_host(|err| {
             sift_rs_f1_lane_bulkdelete(
@@ -199,12 +174,7 @@ pub(crate) unsafe fn lane_extents_try(
     // SAFETY: caller passes valid index, entry, and out references.
     unsafe {
         let (mut blks, mut nb) = (ptr::null_mut(), 0);
-        sift_pg_base::host_result!(sift_rs_f1_lane_blocks(
-            index,
-            entry.cast(),
-            &mut nb,
-            &mut blks
-        ))?;
+        sift_pg_base::host_result!(sift_rs_f1_lane_blocks(index, entry.cast(), &mut nb, &mut blks))?;
         let (mut ne, mut exts) = (0, ptr::null_mut());
         crate::lane::lane::sift_rs_f1_blocks_to_extents(
             blks,
@@ -218,10 +188,7 @@ pub(crate) unsafe fn lane_extents_try(
         Ok(())
     }
 }
-pub(crate) unsafe fn lane_npages_try(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-) -> Result<u64, SiftError> {
+pub(crate) unsafe fn lane_npages_try(index: *mut HostRel, entry: *const SiftSegEntryC) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
     unsafe {
         let hdr = crate::lane::ops::lane_read_header_rs(index, &*entry.cast())?;
@@ -237,13 +204,7 @@ pub(crate) unsafe fn lane_verify_try(
     let mut w = PageWalkC { index, hs, schema };
     // SAFETY: caller passes valid index, entry, and schema pointers.
     unsafe {
-        sift_rs_f1_lane_verify(
-            index,
-            entry.cast(),
-            hs,
-            (verify_page_rs_cb as *const u8).cast(),
-            (&raw mut w).cast(),
-        )
+        sift_rs_f1_lane_verify(index, entry.cast(), hs, (verify_page_rs_cb as *const u8).cast(), (&raw mut w).cast())
     }
 }
 pub(crate) fn relid_by_filenumber_try(spc: u32, relnum: u32) -> Result<u32, sift_host::SiftError> {
@@ -261,10 +222,7 @@ pub(crate) unsafe fn pend_check_slots_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::check_pending_slots(index.cast(), rows.cast(), total as u64) }
 }
-pub(crate) unsafe fn seal_limit_try(
-    index: *mut HostRel,
-    limit_pages: u32,
-) -> Result<u32, SiftError> {
+pub(crate) unsafe fn seal_limit_try(index: *mut HostRel, limit_pages: u32) -> Result<u32, SiftError> {
     // SAFETY: caller passes valid index relation.
     unsafe {
         let dir = cpg_dir_read(index)?;
@@ -273,8 +231,7 @@ pub(crate) unsafe fn seal_limit_try(
         for e in sift_pg_base::guard::opt_slice(dir.segs, dir.nsegs.max(0) as usize) {
             if e.kind == SIFT_SEG_WBUF_OPEN {
                 let mut full = false;
-                res =
-                    sift_rs_wbuf_arena_full(index, e.seg_gen, (limit as usize) * BLCKSZ, &mut full);
+                res = sift_rs_wbuf_arena_full(index, e.seg_gen, (limit as usize) * BLCKSZ, &mut full);
                 if res.is_err() {
                     break;
                 }
@@ -298,29 +255,13 @@ pub(crate) unsafe fn lane_seal_try(
     quarter: bool,
 ) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index relation.
-    unsafe {
-        pg::lane_seal(
-            index.cast(),
-            force,
-            hs as u64,
-            u64::from(format),
-            u64::from(limit),
-            quarter,
-        )
-    }
+    unsafe { pg::lane_seal(index.cast(), force, hs as u64, u64::from(format), u64::from(limit), quarter) }
 }
-pub(crate) unsafe fn lane_rotate_try(
-    index: *mut HostRel,
-    hs: usize,
-    format: u16,
-) -> Result<u64, SiftError> {
+pub(crate) unsafe fn lane_rotate_try(index: *mut HostRel, hs: usize, format: u16) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index relation.
     unsafe { pg::lane_rotate(index.cast(), hs as u64, u64::from(format)) }
 }
-pub(crate) unsafe fn lane_flag_sealed_try(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn lane_flag_sealed_try(index: *mut HostRel, entry: *const SiftSegEntryC) -> Result<(), SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
     unsafe { crate::lane::lane::sift_rs_f1_lane_flag_chains(index, entry.cast(), false) }
 }
@@ -334,8 +275,7 @@ pub(crate) unsafe fn read_wbuf_page_try(
     seg_gen: u64,
     page_copy: *mut u8,
 ) -> Result<u64, sift_host::SiftError> {
-    let c =
-        unsafe { pg::lane_read_locked(index.cast(), u64::from(blk), seg_gen, page_copy.cast()) }?;
+    let c = unsafe { pg::lane_read_locked(index.cast(), u64::from(blk), seg_gen, page_copy.cast()) }?;
     Ok(c)
 }
 pub(crate) fn arena_get_try() -> Result<*mut c_void, sift_host::SiftError> {
@@ -393,11 +333,7 @@ pub(crate) fn shm_log_grow_refused() {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { pg::raw::arena_failure(&mut eb).0 };
 }
-pub(crate) unsafe fn arena_slot_alive_try(
-    indexoid: u32,
-    relnum: u32,
-    seg_gen: u64,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn arena_slot_alive_try(indexoid: u32, relnum: u32, seg_gen: u64) -> Result<bool, SiftError> {
     // SAFETY: opens index relation if still present and scans its directory snapshot.
     let c = unsafe { pg::arena_relation(u64::from(indexoid), u64::from(relnum)) }?;
     let index = core::ptr::with_exposed_provenance_mut::<c_void>(c as usize);
@@ -414,8 +350,7 @@ pub(crate) unsafe fn arena_slot_alive_try(
     };
     let mut alive = false;
     for e in unsafe { sift_pg_base::guard::opt_slice(dir.segs, dir.nsegs.max(0) as usize) } {
-        if e.seg_gen == seg_gen && (e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED)
-        {
+        if e.seg_gen == seg_gen && (e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED) {
             alive = true;
         }
     }

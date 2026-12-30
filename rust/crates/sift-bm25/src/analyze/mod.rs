@@ -14,9 +14,7 @@ use sift_abi::varint::put_varint;
 use sift_host::SiftError;
 
 use crate::varint::{FNV1A_64_INIT, fnv1a_64_update, term_hash64};
-use crate::{
-    SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP,
-};
+use crate::{SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP};
 
 /// Bump on any change to tokenization, folding, stemming, or hashing output.
 pub const SIFT_ANALYZER_VERSION: u8 = 2;
@@ -148,13 +146,7 @@ impl DocBagScratch {
         }
     }
 
-    fn add_bag(
-        &mut self,
-        term: &[u8],
-        tf: u32,
-        pos: Option<u32>,
-        max_terms: usize,
-    ) -> Result<(), SiftError> {
+    fn add_bag(&mut self, term: &[u8], tf: u32, pos: Option<u32>, max_terms: usize) -> Result<(), SiftError> {
         let h64 = term_hash64(term);
         let mask = self.table.len() - 1;
         let mut slot = (h64 as usize) & mask;
@@ -244,10 +236,7 @@ pub const fn field_byte(field: u8) -> u8 {
 /// Returns `Some(field_idx_0based)` if `b` is a field byte within `0..nfields`.
 #[inline]
 pub const fn field_term_index(b: u8, nfields: usize) -> Option<usize> {
-    if b >= SIFT_FIELD_BASE
-        && (b - SIFT_FIELD_BASE) as usize <= nfields.saturating_sub(1)
-        && nfields > 0
-    {
+    if b >= SIFT_FIELD_BASE && (b - SIFT_FIELD_BASE) as usize <= nfields.saturating_sub(1) && nfields > 0 {
         Some((b - SIFT_FIELD_BASE) as usize)
     } else {
         None
@@ -286,8 +275,7 @@ fn append_hashed_tail(dst: &mut Vec<u8>, h: u64, head_bytes: &[u8], head_lim: us
 fn cp_info(cp: u32) -> u16 {
     let stage1_idx = (cp >> tables::SIFT_CP_SHIFT) as usize;
     let block = usize::from(tables::SIFT_CP_STAGE1[stage1_idx]);
-    let idx =
-        (block << tables::SIFT_CP_SHIFT) | ((cp as usize) & ((1 << tables::SIFT_CP_SHIFT) - 1));
+    let idx = (block << tables::SIFT_CP_SHIFT) | ((cp as usize) & ((1 << tables::SIFT_CP_SHIFT) - 1));
     tables::cp_stage2(idx)
 }
 
@@ -354,20 +342,10 @@ impl Analyzer {
         for (c, slot) in ascii.iter_mut().enumerate() {
             let b = c as u8;
             if b.is_ascii_alphanumeric() {
-                *slot = if cfg.case_fold {
-                    b.to_ascii_lowercase()
-                } else {
-                    b
-                };
+                *slot = if cfg.case_fold { b.to_ascii_lowercase() } else { b };
             }
         }
-        Self {
-            cfg,
-            utf8,
-            mode,
-            ascii,
-            positions: false,
-        }
+        Self { cfg, utf8, mode, ascii, positions: false }
     }
 
     #[inline]
@@ -423,10 +401,7 @@ impl Analyzer {
             dst.clear();
             let mut cap = SIFT_MAX_TERM_BYTES;
 
-            i += s[i..]
-                .iter()
-                .take_while(|&&b| b < 0x80 && self.ascii[usize::from(b)] == 0)
-                .count();
+            i += s[i..].iter().take_while(|&&b| b < 0x80 && self.ascii[usize::from(b)] == 0).count();
             if i >= s.len() {
                 *off = i;
                 return None;
@@ -548,9 +523,7 @@ impl Analyzer {
     fn append_fold(&self, info: u16, src: &[u8], dst: &mut Vec<u8>, cap: &mut usize) {
         let rec = info & REC_MASK;
         let folded: &[u8] = if rec != 0 && self.mode != 0 {
-            let off = usize::from(tables::fold_rec(
-                usize::from(rec) * 3 + usize::from(self.mode) - 1,
-            ));
+            let off = usize::from(tables::fold_rec(usize::from(rec) * 3 + usize::from(self.mode) - 1));
             tables::fold_pool_slice(off)
         } else {
             src
@@ -664,11 +637,7 @@ impl Analyzer {
 
     #[inline]
     fn section_gap(&self, between: &[u8]) -> u32 {
-        if !self.cfg.fields.is_empty() && between.contains(&SIFT_FIELD_SEP) {
-            SIFT_FIELD_GAP
-        } else {
-            0
-        }
+        if !self.cfg.fields.is_empty() && between.contains(&SIFT_FIELD_SEP) { SIFT_FIELD_GAP } else { 0 }
     }
 
     /// Full token stream with positions and byte offsets (`sift_analyze_tokens`).
@@ -683,12 +652,7 @@ impl Analyzer {
                 break;
             };
             pos = pos.wrapping_add(self.section_gap(&text[prev..start]));
-            toks.push(Token {
-                term: scratch.clone(),
-                pos,
-                start,
-                end: off,
-            });
+            toks.push(Token { term: scratch.clone(), pos, start, end: off });
             pos = pos.wrapping_add(1);
         }
         toks
@@ -790,22 +754,14 @@ impl Analyzer {
         let mut ntok = 0u64;
         let mut gaps = 0u64;
         let mut section = 0usize;
-        let mut sep_pos = if nfields > 0 {
-            text.iter().position(|&b| b == SIFT_FIELD_SEP)
-        } else {
-            None
-        };
+        let mut sep_pos = if nfields > 0 { text.iter().position(|&b| b == SIFT_FIELD_SEP) } else { None };
 
         let res = (|| -> Result<u16, SiftError> {
             loop {
                 let mut gap = 0u32;
-                let Some(start) = self.scan_token_with_ts(
-                    text,
-                    &mut off,
-                    &mut token_scratch,
-                    &mut gap,
-                    ts_stem.as_deref_mut(),
-                ) else {
+                let Some(start) =
+                    self.scan_token_with_ts(text, &mut off, &mut token_scratch, &mut gap, ts_stem.as_deref_mut())
+                else {
                     break;
                 };
                 if let Some(sp) = sep_pos
@@ -817,10 +773,7 @@ impl Analyzer {
                             break;
                         }
                         section += 1;
-                        sep_pos = text[sp2 + 1..]
-                            .iter()
-                            .position(|&b| b == SIFT_FIELD_SEP)
-                            .map(|d| sp2 + 1 + d);
+                        sep_pos = text[sp2 + 1..].iter().position(|&b| b == SIFT_FIELD_SEP).map(|d| sp2 + 1 + d);
                     }
                     if section >= nfields {
                         sep_pos = None;
@@ -836,12 +789,7 @@ impl Analyzer {
                 scratch.add_bag(&token_scratch, 1, pos_opt, max_terms)?;
                 ntok += 1;
                 if section < nfields {
-                    let fterm = term_encode_field_lim(
-                        (section + 1) as u8,
-                        &token_scratch,
-                        self.utf8,
-                        max_term_bytes,
-                    );
+                    let fterm = term_encode_field_lim((section + 1) as u8, &token_scratch, self.utf8, max_term_bytes);
                     scratch.add_bag(&fterm, 1, pos_opt, max_terms)?;
                 }
             }
@@ -883,10 +831,8 @@ impl Analyzer {
             let tb = &scratch.term_bytes;
             scratch.out.sort_unstable_by(|a, b| {
                 a.hash.cmp(&b.hash).then_with(|| {
-                    let sa =
-                        &tb[a.term_off as usize..a.term_off as usize + usize::from(a.term_len)];
-                    let sb =
-                        &tb[b.term_off as usize..b.term_off as usize + usize::from(b.term_len)];
+                    let sa = &tb[a.term_off as usize..a.term_off as usize + usize::from(a.term_len)];
+                    let sb = &tb[b.term_off as usize..b.term_off as usize + usize::from(b.term_len)];
                     sa.cmp(sb)
                 })
             });
@@ -911,15 +857,8 @@ impl Analyzer {
         F: FnMut(&mut [u8], usize) -> i32,
     {
         let mut scratch = DocBagScratch::default();
-        let dl = self.analyze_doc_into_scratch(
-            text,
-            ts_stem,
-            max_terms,
-            max_term_bytes,
-            max_tf,
-            max_dl,
-            &mut scratch,
-        )?;
+        let dl =
+            self.analyze_doc_into_scratch(text, ts_stem, max_terms, max_term_bytes, max_tf, max_dl, &mut scratch)?;
         let terms = scratch
             .out
             .iter()
@@ -932,12 +871,7 @@ impl Analyzer {
                     let ps = s.pos_off as usize;
                     scratch.pos_bytes[ps..ps + s.pos_len as usize].to_vec()
                 };
-                TermFreq {
-                    term,
-                    tf: s.tf,
-                    hash: s.hash,
-                    pos,
-                }
+                TermFreq { term, tf: s.tf, hash: s.hash, pos }
             })
             .collect();
         Ok((terms, dl))
@@ -976,10 +910,7 @@ pub fn encode_pos_record(positions: &[u32]) -> Vec<u8> {
         put_varint(&mut out, (n - 2) as u64);
         let mut prev = positions[0];
         for &p in &positions[1..] {
-            put_varint(
-                &mut out,
-                u64::from(p.saturating_sub(prev).saturating_sub(1)),
-            );
+            put_varint(&mut out, u64::from(p.saturating_sub(prev).saturating_sub(1)));
             prev = p;
         }
     }

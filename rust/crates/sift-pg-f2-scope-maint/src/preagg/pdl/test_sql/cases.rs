@@ -21,10 +21,7 @@ pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {
 pub(crate) fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {
     sift_pdl_note_reads(pages as usize, records as usize);
 }
-pub(crate) unsafe fn sift_host_derived_test_track_retired(
-    part_cx: *mut sift_abi::HostMemCtx,
-    live: *mut u64,
-) {
+pub(crate) unsafe fn sift_host_derived_test_track_retired(part_cx: *mut sift_abi::HostMemCtx, live: *mut u64) {
     pg_call(|| {
         sift_pdl_pg_palloc_object(part_cx.cast(), live.cast())?;
         unsafe {
@@ -93,13 +90,7 @@ pub(crate) unsafe fn sift_host_test_list_emit_cube(
     preagg_len: i64,
 ) {
     pg_call(|| {
-        let v = [
-            part_gen as u64,
-            ng as u32 as u64,
-            covered as u32 as u64,
-            u64::from(ok),
-            preagg_len as u64,
-        ];
+        let v = [part_gen as u64, ng as u32 as u64, covered as u32 as u64, u64::from(ok), preagg_len as u64];
         f2t_srf_put_rs(rsi, &v, &[false; 5])
     });
 }

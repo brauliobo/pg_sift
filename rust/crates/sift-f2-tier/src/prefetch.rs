@@ -119,10 +119,7 @@ impl PrefetchPlan {
                     let new_len = (off + piece) - cur.off;
                     let new_useful = cur.useful_bytes + piece;
                     let new_gap = cur.gap_bytes + gap;
-                    if gap <= cfg.max_gap_bytes
-                        && new_len <= max_get
-                        && new_gap <= new_useful / overfetch_den
-                    {
+                    if gap <= cfg.max_gap_bytes && new_len <= max_get && new_gap <= new_useful / overfetch_den {
                         cur.len = new_len;
                         cur.useful_bytes = new_useful;
                         cur.gap_bytes = new_gap;
@@ -131,12 +128,7 @@ impl PrefetchPlan {
                         continue;
                     }
                 }
-                plan.push(PlanRange {
-                    off,
-                    len: piece,
-                    useful_bytes: piece,
-                    gap_bytes: 0,
-                });
+                plan.push(PlanRange { off, len: piece, useful_bytes: piece, gap_bytes: 0 });
                 off += piece;
                 rem -= piece;
             }

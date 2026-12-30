@@ -55,18 +55,11 @@ pub unsafe fn pg_status(
 }
 #[cfg(feature = "host-pg")]
 pub fn nullable_mut<T>(values: &mut [T]) -> *mut T {
-    if values.is_empty() {
-        core::ptr::null_mut()
-    } else {
-        values.as_mut_ptr()
-    }
+    if values.is_empty() { core::ptr::null_mut() } else { values.as_mut_ptr() }
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn pg_try_fn(
-    rel: *mut sift_abi::HostRel,
-    f: impl FnOnce() -> Result<(), sift_host::SiftError>,
-) {
+pub unsafe fn pg_try_fn(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     unsafe { sift_pg_base::pg::frame::pg_result(rel, f) }
 }
 #[cfg(feature = "host-pg")]

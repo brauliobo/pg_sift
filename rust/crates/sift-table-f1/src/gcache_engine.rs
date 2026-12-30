@@ -35,11 +35,7 @@ pub struct F1PathWbuf {
 impl F1PathWbuf {
     #[must_use]
     pub fn new(ncols: usize) -> Self {
-        Self {
-            seen: vec![u16::MAX; SIFT_TBL_MAX_WBUF_PAGES],
-            ovf: vec![false; ncols],
-            jnull: vec![false; ncols],
-        }
+        Self { seen: vec![u16::MAX; SIFT_TBL_MAX_WBUF_PAGES], ovf: vec![false; ncols], jnull: vec![false; ncols] }
     }
 }
 
@@ -116,17 +112,8 @@ impl F1GroupCache {
     }
 
     /// Checks whether a write-buffer page needs scanning for path overflow/jnull.
-    pub fn path_wbuf_needs_page(
-        &mut self,
-        gen_id: u64,
-        page_idx: usize,
-        nrows: u16,
-        ncols: usize,
-    ) -> bool {
-        let entry = self
-            .path_wbuf
-            .entry(gen_id)
-            .or_insert_with(|| F1PathWbuf::new(ncols));
+    pub fn path_wbuf_needs_page(&mut self, gen_id: u64, page_idx: usize, nrows: u16, ncols: usize) -> bool {
+        let entry = self.path_wbuf.entry(gen_id).or_insert_with(|| F1PathWbuf::new(ncols));
         if entry.ovf.len() < ncols {
             entry.ovf.resize(ncols, false);
             entry.jnull.resize(ncols, false);
@@ -138,18 +125,8 @@ impl F1GroupCache {
     }
 
     /// Records overflow/jnull flags for a scanned write-buffer page.
-    pub fn path_wbuf_finish_page(
-        &mut self,
-        gen_id: u64,
-        page_idx: usize,
-        nrows: u16,
-        ovf: &[bool],
-        jnull: &[bool],
-    ) {
-        let entry = self
-            .path_wbuf
-            .entry(gen_id)
-            .or_insert_with(|| F1PathWbuf::new(ovf.len()));
+    pub fn path_wbuf_finish_page(&mut self, gen_id: u64, page_idx: usize, nrows: u16, ovf: &[bool], jnull: &[bool]) {
+        let entry = self.path_wbuf.entry(gen_id).or_insert_with(|| F1PathWbuf::new(ovf.len()));
         if entry.ovf.len() < ovf.len() {
             entry.ovf.resize(ovf.len(), false);
             entry.jnull.resize(jnull.len(), false);
@@ -184,12 +161,7 @@ impl F1GroupCache {
     }
 
     /// Checks whether the cached fetch scans stay valid for `(dir_version, tx_xmin)`.
-    pub fn fetch_is_valid(
-        &mut self,
-        dir_version: u32,
-        tx_xmin: u32,
-        live_dir_version: impl FnOnce() -> u32,
-    ) -> bool {
+    pub fn fetch_is_valid(&mut self, dir_version: u32, tx_xmin: u32, live_dir_version: impl FnOnce() -> u32) -> bool {
         if tx_xmin == 0 || self.fetch_version != dir_version {
             return false;
         }
@@ -265,39 +237,21 @@ impl F1GroupCache {
         {
             return Err(v);
         }
-        if begin {
-            Ok(free.or(victim).unwrap_or(0))
-        } else {
-            Ok(0)
-        }
+        if begin { Ok(free.or(victim).unwrap_or(0)) } else { Ok(0) }
     }
 
     /// Removes and returns the scan pointer at `idx`, if occupied.
     pub fn fetch_take_slot(&mut self, idx: usize) -> Option<usize> {
-        self.fetch_slots
-            .get_mut(idx)
-            .and_then(Option::take)
-            .map(|s| s.scan_ptr)
+        self.fetch_slots.get_mut(idx).and_then(Option::take).map(|s| s.scan_ptr)
     }
 
     /// Installs a newly opened fetch scan into `idx` and updates clock/version/xmin.
-    pub fn fetch_install_slot(
-        &mut self,
-        idx: usize,
-        scan_ptr: usize,
-        sb: u32,
-        dir_version: u32,
-        tx_xmin: u32,
-    ) {
+    pub fn fetch_install_slot(&mut self, idx: usize, scan_ptr: usize, sb: u32, dir_version: u32, tx_xmin: u32) {
         self.fetch_clock = self.fetch_clock.wrapping_add(1);
         self.fetch_version = dir_version;
         self.fetch_xmin = tx_xmin;
         if let Some(slot) = self.fetch_slots.get_mut(idx) {
-            *slot = Some(F1FetchSlot {
-                scan_ptr,
-                cache_sb: sb,
-                used: self.fetch_clock,
-            });
+            *slot = Some(F1FetchSlot { scan_ptr, cache_sb: sb, used: self.fetch_clock });
         }
     }
 
@@ -305,10 +259,7 @@ impl F1GroupCache {
         self.dropped_scans.push(scan_ptr);
     }
 
-    pub fn sweep_dropped_scans(
-        &mut self,
-        mut should_free: impl FnMut(usize) -> bool,
-    ) -> Vec<usize> {
+    pub fn sweep_dropped_scans(&mut self, mut should_free: impl FnMut(usize) -> bool) -> Vec<usize> {
         let mut freed = Vec::new();
         self.dropped_scans.retain(|&ptr| {
             if should_free(ptr) {
@@ -406,12 +357,7 @@ impl F1BulkPlan {
     #[must_use]
     pub const fn new(next_vblock: u64) -> Self {
         let aligned = next_vblock.div_ceil(SIFT_SB_PAGES) * SIFT_SB_PAGES;
-        Self {
-            vbase: aligned,
-            nrows: 0,
-            cur_sb: (aligned / SIFT_SB_PAGES) as u32,
-            nsegs: 0,
-        }
+        Self { vbase: aligned, nrows: 0, cur_sb: (aligned / SIFT_SB_PAGES) as u32, nsegs: 0 }
     }
 
     /// Assigns the next `(vblock, off, new_sb, switched_sb)` for one bulk row.

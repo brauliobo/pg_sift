@@ -4,9 +4,8 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS,
-    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_PREFIX,
-    SIFT_COL_CMP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -14,18 +13,8 @@ use sift_pg_core::shred::{sift_like_find, sift_like_needle_borrow};
 const DICT_SORT_AFTER: u32 = 16;
 const DICT_SORT_AFTER_SHARED: u32 = 1;
 const DICT_SORT_MIN: u32 = 1024;
-pub unsafe extern "C" fn sift_cstr_cmp(
-    a: *const c_char,
-    alen: u32,
-    b: *const c_char,
-    blen: u32,
-) -> c_int {
-    let (sa, sb) = unsafe {
-        (
-            opt_slice(a.cast::<u8>(), alen as usize),
-            opt_slice(b.cast::<u8>(), blen as usize),
-        )
-    };
+pub unsafe extern "C" fn sift_cstr_cmp(a: *const c_char, alen: u32, b: *const c_char, blen: u32) -> c_int {
+    let (sa, sb) = unsafe { (opt_slice(a.cast::<u8>(), alen as usize), opt_slice(b.cast::<u8>(), blen as usize)) };
     match sa.cmp(sb) {
         Ordering::Less => -1,
         Ordering::Equal => 0,
@@ -33,12 +22,7 @@ pub unsafe extern "C" fn sift_cstr_cmp(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cstr_matches(
-    op: c_int,
-    s: *const c_char,
-    len: u32,
-    c: *const SiftColValueC,
-) -> bool {
+pub unsafe extern "C" fn sift_cstr_matches(op: c_int, s: *const c_char, len: u32, c: *const SiftColValueC) -> bool {
     unsafe {
         if c.is_null() {
             return false;
@@ -63,9 +47,7 @@ pub unsafe fn cdict_sort(d: *mut SiftCDictC) {
         let dr = &mut *d;
         let n = dr.n as usize;
         let mut codes: Vec<u32> = (0..dr.n).collect();
-        sift_host::sort::sort_unstable_by(&mut codes[..], &mut |&a, &b| {
-            cdict_slice(dr, a).cmp(cdict_slice(dr, b))
-        });
+        sift_host::sort::sort_unstable_by(&mut codes[..], &mut |&a, &b| cdict_slice(dr, a).cmp(cdict_slice(dr, b)));
         let sorted = host_alloc(dr.mcxt, n * 4, 4, false).cast::<u32>();
         if !sorted.is_null() && n > 0 {
             sift_pg_base::guard::copy_opt(codes.as_ptr(), sorted, n);
@@ -76,11 +58,7 @@ pub unsafe fn cdict_sort(d: *mut SiftCDictC) {
         }
     }
 }
-pub unsafe fn sift_csorted_bound(
-    s: *const SiftCSortedC,
-    c: *const SiftColValueC,
-    after: bool,
-) -> u32 {
+pub unsafe fn sift_csorted_bound(s: *const SiftCSortedC, c: *const SiftColValueC, after: bool) -> u32 {
     unsafe {
         if s.is_null() || c.is_null() {
             return 0;
@@ -113,12 +91,11 @@ pub unsafe fn sift_csorted_range(
             SIFT_COL_CMP_GE => (sift_csorted_bound(s, c, false), sr.n),
             _ => {
                 let start = sift_csorted_bound(s, c, false);
-                let end =
-                    sift_host::sort::partition_point_usize(start as usize, sr.n as usize, |m| {
-                        let mut len = 0u32;
-                        let p = (sr.str_fn)(sr.ctx, m as u32, &mut len);
-                        sift_cstr_matches(SIFT_COL_CMP_PREFIX as i32, p, len, c)
-                    }) as u32;
+                let end = sift_host::sort::partition_point_usize(start as usize, sr.n as usize, |m| {
+                    let mut len = 0u32;
+                    let p = (sr.str_fn)(sr.ctx, m as u32, &mut len);
+                    sift_cstr_matches(SIFT_COL_CMP_PREFIX as i32, p, len, c)
+                }) as u32;
                 (start, end)
             }
         };
@@ -139,11 +116,7 @@ pub unsafe fn sift_cdict_find_ordered(d: *const SiftCDictC, s: *const c_char, le
             return -1;
         }
         let dr = &*d;
-        let order = SiftCSortedC {
-            n: dr.n,
-            str_fn: mem_str,
-            ctx: d.cast(),
-        };
+        let order = SiftCSortedC { n: dr.n, str_fn: mem_str, ctx: d.cast() };
         let val = SiftColValueC {
             v: s as usize,
             len,
@@ -190,12 +163,7 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         let needle_bytes = opt_slice(c0.as_str_ptr(), c0.len as usize);
         let mut needle_buf = needle_bytes.to_vec();
         let mut nd = FromZeros::new_zeroed();
-        sift_like_needle_borrow(
-            &raw mut nd,
-            needle_buf.as_mut_ptr(),
-            needle_buf.len() as u32,
-            fold,
-        );
+        sift_like_needle_borrow(&raw mut nd, needle_buf.as_mut_ptr(), needle_buf.len() as u32, fold);
         let mut scratch = Vec::new();
         let (c1, c2) = if nvals >= 3 {
             let v1 = &*c.add(1);
@@ -217,19 +185,12 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         for s_idx in 0..(n as usize) {
             let (o0, o1) = (*off.add(s_idx) as usize, *off.add(s_idx + 1) as usize);
             let slen = o1 - o0;
-            let hay = if slen == 0 || bytes.is_null() {
-                &[][..]
-            } else {
-                opt_slice(bytes.cast::<u8>().add(o0), slen)
-            };
-            let mut matched = if needle_buf.is_empty() {
-                true
-            } else {
-                sift_like_find(&nd, hay.as_ptr(), hay.len()) >= 0
-            };
+            let hay = if slen == 0 || bytes.is_null() { &[][..] } else { opt_slice(bytes.cast::<u8>().add(o0), slen) };
+            let mut matched =
+                if needle_buf.is_empty() { true } else { sift_like_find(&nd, hay.as_ptr(), hay.len()) >= 0 };
             if let (Some(rep1), Some(rep2)) = (c1, c2) {
-                let has_special = hay.windows(2).any(|w| w == [0xC4, 0xB0])
-                    || hay.windows(3).any(|w| w == [0xE2, 0x84, 0xAA]);
+                let has_special =
+                    hay.windows(2).any(|w| w == [0xC4, 0xB0]) || hay.windows(3).any(|w| w == [0xE2, 0x84, 0xAA]);
                 if has_special {
                     scratch.clear();
                     let mut i = 0usize;
@@ -237,10 +198,7 @@ pub unsafe extern "C" fn sift_cstrs_contains(
                         if b0 == 0xC4 && hay.get(i + 1) == Some(&0xB0) {
                             scratch.extend_from_slice(rep1);
                             i += 2;
-                        } else if b0 == 0xE2
-                            && hay.get(i + 1) == Some(&0x84)
-                            && hay.get(i + 2) == Some(&0xAA)
-                        {
+                        } else if b0 == 0xE2 && hay.get(i + 1) == Some(&0x84) && hay.get(i + 2) == Some(&0xAA) {
                             scratch.extend_from_slice(rep2);
                             i += 3;
                         } else {
@@ -292,11 +250,7 @@ pub unsafe extern "C" fn sift_cdict_match(
             let words = opt_slice(lut, nw);
             return words.iter().map(|w| w.count_ones()).sum();
         }
-        let sort_after = if dr.built.is_some() {
-            DICT_SORT_AFTER_SHARED
-        } else {
-            DICT_SORT_AFTER
-        };
+        let sort_after = if dr.built.is_some() { DICT_SORT_AFTER_SHARED } else { DICT_SORT_AFTER };
         if op as u32 != SIFT_COL_CMP_SUFFIX && dr.sorted.is_null() && dr.n >= DICT_SORT_MIN {
             let prev = dr.tests;
             dr.tests += 1;
@@ -319,11 +273,7 @@ pub unsafe extern "C" fn sift_cdict_match(
             }
             return count;
         }
-        let order = SiftCSortedC {
-            n: dr.n,
-            str_fn: mem_str,
-            ctx: d.cast(),
-        };
+        let order = SiftCSortedC { n: dr.n, str_fn: mem_str, ctx: d.cast() };
         let mut from = 0u32;
         let mut to = 0u32;
         sift_csorted_range(&order, op, c, &mut from, &mut to);
@@ -336,16 +286,10 @@ pub unsafe extern "C" fn sift_cdict_match(
         to - from
     }
 }
-pub unsafe extern "C" fn sift_cdict_str(
-    d: *const SiftCDictC,
-    code: u32,
-    len: *mut u32,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_cdict_str(d: *const SiftCDictC, code: u32, len: *mut u32) -> *const c_char {
     unsafe {
         let dr = &*d;
         *len = cdict_len(dr, code);
-        dr.bytes
-            .add(*dr.off.add(code as usize) as usize)
-            .cast::<c_char>()
+        dr.bytes.add(*dr.off.add(code as usize) as usize).cast::<c_char>()
     }
 }

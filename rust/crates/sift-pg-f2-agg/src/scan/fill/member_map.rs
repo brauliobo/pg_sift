@@ -7,8 +7,8 @@ use crate::common::{call_eb, host_alloc_in};
 use crate::scan::batch::member_match_rust;
 use crate::scan::fill::pg_scan::{
     mem_jb_array_layout_from_lengths, mem_jb_make_array_length_expr, sf_json_array_length_raise,
-    sf_json_exception_raise, sf_json_float_int_raise, sift_f2agg_mcxt_create,
-    sift_host_pg_mcxt_reset, sift_pg_sf_stat_op,
+    sf_json_exception_raise, sf_json_float_int_raise, sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset,
+    sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
@@ -41,16 +41,12 @@ unsafe fn map_layout_for(
         }
         for i in 0..(s.map_lay_n.max(0) as usize) {
             let slot = &s.map_lay[i];
-            if slot.group_leaf == group_leaf
-                && slot.len_ptr == g.i
-                && slot.lay.n_parents >= gran_n as u32
-            {
+            if slot.group_leaf == group_leaf && slot.len_ptr == g.i && slot.lay.n_parents >= gran_n as u32 {
                 return Ok(&raw const slot.lay);
             }
         }
         if s.map_lay_cx.is_null() {
-            s.map_lay_cx =
-                call_eb(|eb| sift_f2agg_mcxt_create(s.cx, c"sift agg map layouts".as_ptr(), eb))?;
+            s.map_lay_cx = call_eb(|eb| sift_f2agg_mcxt_create(s.cx, c"sift agg map layouts".as_ptr(), eb))?;
         }
         let lay_ptr = if (s.map_lay_n as usize) < SIFT_AGG_MAX_MAP_LAYOUTS {
             let idx = s.map_lay_n as usize;
@@ -60,8 +56,7 @@ unsafe fn map_layout_for(
             slot.len_ptr = g.i;
             &raw mut slot.lay
         } else {
-            host_alloc_in(s.map_lay_cx, size_of::<CSiftArrayLayout>(), 8, false)
-                .cast::<CSiftArrayLayout>()
+            host_alloc_in(s.map_lay_cx, size_of::<CSiftArrayLayout>(), 8, false).cast::<CSiftArrayLayout>()
         };
         if lay_ptr.is_null() {
             return Ok(ptr::null());
@@ -77,11 +72,7 @@ unsafe fn map_layout_for(
     }
 }
 #[inline]
-unsafe fn load_elems_batch(
-    b: *const F2ScanBatch,
-    elems: &mut [u16],
-    leaf: c_int,
-) -> Result<(), SiftError> {
+unsafe fn load_elems_batch(b: *const F2ScanBatch, elems: &mut [u16], leaf: c_int) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::pg::error::pg_try(|eb| {
             leaf::preaggregate::load_elems(
@@ -100,10 +91,7 @@ unsafe fn ensure_deferred_leaf(
     mut leaf: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        if (*views.add(leaf as usize)).isnull.is_null()
-            && !b.is_null()
-            && (*b).load_leaves.is_some()
-        {
+        if (*views.add(leaf as usize)).isnull.is_null() && !b.is_null() && (*b).load_leaves.is_some() {
             sift_pg_base::pg::error::pg_try(|eb| {
                 leaf::preaggregate::load_leaves(
                     crate::common::host_arg(b),
@@ -131,10 +119,8 @@ unsafe fn ensure_map_key_elems(
             return Ok(());
         }
         let n_elems = (*lay).n_elems as usize;
-        let can_sparse = !s.shared_batch
-            && !b.is_null()
-            && (*b).load_elems.is_some()
-            && n_elems <= usize::from(u16::MAX);
+        let can_sparse =
+            !s.shared_batch && !b.is_null() && (*b).load_elems.is_some() && n_elems <= usize::from(u16::MAX);
         if can_sparse {
             let total: usize = runs.iter().map(|r| (r[1] - r[0]) as usize).sum();
             let already_sparse = !kv.isnull.is_null();
@@ -234,11 +220,7 @@ unsafe fn fill_map_member(
                 &mut any_found,
             );
             if any_found {
-                if !b.is_null()
-                    && (*b).load_elems.is_some()
-                    && (*lay).n_elems <= u32::from(u16::MAX)
-                    && nmatched > 0
-                {
+                if !b.is_null() && (*b).load_elems.is_some() && (*lay).n_elems <= u32::from(u16::MAX) && nmatched > 0 {
                     load_elems_batch(b, &mut match_u16[..nmatched as usize], cr.leaf)?;
                     sift_pg_sf_stat_op(0, SIFT_EL_MAP_ELEM_VALUE_DECODES, nmatched as u64, 0);
                 } else {
@@ -261,17 +243,12 @@ unsafe fn fill_map_member(
                 let mut m = if *g.isnull.add(r) {
                     cut_cell(s, cr, g, r, row_tid)?
                 } else if nruns == 0 || *(*lay).lengths.add(r) == 0 {
-                    if tests_key(cr) {
-                        Cell::int(0)
-                    } else {
-                        Cell::NULL
-                    }
+                    if tests_key(cr) { Cell::int(0) } else { Cell::NULL }
                 } else if match_elem[i] != u32::MAX {
                     if tests_key(cr) {
                         Cell::int(1)
                     } else {
-                        let cell =
-                            leaf_cell(&*s, &*views.add(cr.leaf as usize), match_elem[i] as usize);
+                        let cell = leaf_cell(&*s, &*views.add(cr.leaf as usize), match_elem[i] as usize);
                         if cr.typid == JSONBOID && cell.kind != CellKind::Jsonb {
                             row_cell(s, cr, row_tid)?
                         } else {
@@ -338,11 +315,7 @@ pub(crate) unsafe fn fill_member_impl(
                     if i >= nu {
                         break;
                     }
-                    let row_tid = if tid.is_null() {
-                        0
-                    } else {
-                        *tid.add((off as usize) + i)
-                    };
+                    let row_tid = if tid.is_null() { 0 } else { *tid.add((off as usize) + i) };
                     let m = member_cell(s, cr, views, (off as usize) + i, 0, 0, row_tid)?;
                     put_cell_or_raise(s, cr, i, &m, &mut r_mask)?;
                 }
@@ -386,15 +359,7 @@ unsafe fn member_cell_at_row(
     unsafe {
         let ru = r as usize;
         let row_tid = if tid.is_null() { 0 } else { *tid.add(ru) };
-        member_cell(
-            s,
-            c,
-            views,
-            ru,
-            members_before(c, views, ru),
-            row_members(c, views, ru),
-            row_tid,
-        )
+        member_cell(s, c, views, ru, members_before(c, views, ru), row_members(c, views, ru), row_tid)
     }
 }
 pub(crate) unsafe fn member_raise_impl(

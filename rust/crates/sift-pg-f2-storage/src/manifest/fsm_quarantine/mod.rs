@@ -1,9 +1,8 @@
 mod ops;
 pub(crate) use self::ops::quarantine_peek_inner;
 pub use self::ops::{
-    sift_rs_fsm_quarantine_lag, sift_rs_fsm_quarantine_peek, sift_rs_fsm_quarantine_refresh,
-    sift_rs_fsm_queue_select, sift_rs_fsm_reclaim_blocker, sift_rs_fsm_shrink_block,
-    sift_rs_fsm_tail_blocker,
+    sift_rs_fsm_quarantine_lag, sift_rs_fsm_quarantine_peek, sift_rs_fsm_quarantine_refresh, sift_rs_fsm_queue_select,
+    sift_rs_fsm_reclaim_blocker, sift_rs_fsm_shrink_block, sift_rs_fsm_tail_blocker,
 };
 use super::{INVALID_BLOCK_NUMBER, corrupt_err, internal_err};
 use crate::f2::manifest::CSiftFsmStats;
@@ -11,9 +10,7 @@ use crate::f2::manifest::fsm::check::{
     sift_rs_fsm_effective_high_water, sift_rs_fsm_stats_fast, sift_rs_fsm_tail_blocks_and_slab,
 };
 use crate::f2::manifest::fsm::core::{sift_fsm_quarantine_note, sift_fsm_queue_summarize};
-use crate::f2::manifest::fsm::tree::{
-    peek_root, peek_struct_head, read_list_page_copy, read_meta_hw, write_tree,
-};
+use crate::f2::manifest::fsm::tree::{peek_root, peek_struct_head, read_list_page_copy, read_meta_hw, write_tree};
 use crate::f2::manifest::pg_io::{
     rel_nblocks, sift_f2_pg_horizon_try, sift_f2_pg_phase_visit, sift_f2_pg_standby_blocks_tail,
     sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
@@ -23,15 +20,13 @@ use core::mem::size_of;
 use sift_abi::HostRel;
 use sift_f2_fsm::quarantine::tail_enough;
 use sift_f2_fsm::wire::{
-    INVALID_FULL_XID, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF, SiftFsmExtent, SiftFsmRootV2,
-    SiftQueueDirectory,
+    INVALID_FULL_XID, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF, SiftFsmExtent, SiftFsmRootV2, SiftQueueDirectory,
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 const SIFT_FSM_CLASS_QUEUE: c_int = sift_f2_fsm::wire::SIFT_FSM_CLASS_QUEUE as i32;
 use crate::f2::manifest::common::SIFT_FSM_PAGE_HDR_SIZE;
-pub(crate) const SHRINK_STILL_OPEN: c_int =
-    sift_pg_base::abi::consts_shared::SIFT_SHRINK_OPEN as i32;
+pub(crate) const SHRINK_STILL_OPEN: c_int = sift_pg_base::abi::consts_shared::SIFT_SHRINK_OPEN as i32;
 pub(crate) use crate::f2::consts::{SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY};
 pub use crate::f2::manifest::common::CSiftFsmPageHdr;
 const _: () = assert!(size_of::<CSiftFsmPageHdr>() == SIFT_FSM_PAGE_HDR_SIZE);
@@ -58,11 +53,7 @@ impl Default for CFsmQueueTree {
                 repair_tree: 0,
                 repair_path: 0,
             },
-            summary: SiftFsmRootV2 {
-                quarantine_min_safexid: 0,
-                quarantine_min_count: 0,
-                window_prev: [0; 3],
-            },
+            summary: SiftFsmRootV2 { quarantine_min_safexid: 0, quarantine_min_count: 0, window_prev: [0; 3] },
             next: 0,
             local_count: 0,
         }
@@ -110,39 +101,21 @@ fn note_min(v2: &mut SiftFsmRootV2, xid: u64, count: u32) {
 }
 #[inline]
 unsafe fn fsmq_ptr(p: *const u8, nentries: u32) -> *const SiftQueueDirectory {
-    unsafe {
-        p.add(SIFT_FSM_PAGE_HDR_SIZE + (nentries as usize) * size_of::<SiftFsmExtent>())
-            .cast()
-    }
+    unsafe { p.add(SIFT_FSM_PAGE_HDR_SIZE + (nentries as usize) * size_of::<SiftFsmExtent>()).cast() }
 }
 #[inline]
 unsafe fn fsmq_mut_ptr(p: *mut u8, nentries: u32) -> *mut SiftQueueDirectory {
-    unsafe {
-        p.add(SIFT_FSM_PAGE_HDR_SIZE + (nentries as usize) * size_of::<SiftFsmExtent>())
-            .cast()
-    }
+    unsafe { p.add(SIFT_FSM_PAGE_HDR_SIZE + (nentries as usize) * size_of::<SiftFsmExtent>()).cast() }
 }
 #[inline]
 unsafe fn read_hdr(p: *const u8) -> CSiftFsmPageHdr {
-    let mut h = CSiftFsmPageHdr {
-        magic: 0,
-        flags: 0,
-        size_class: 0,
-        crc32c: 0,
-        nentries: 0,
-        next_blk: 0,
-        pad: 0,
-    };
+    let mut h = CSiftFsmPageHdr { magic: 0, flags: 0, size_class: 0, crc32c: 0, nentries: 0, next_blk: 0, pad: 0 };
     unsafe { sift_pg_base::guard::copy_opt(p, (&raw mut h).cast::<u8>(), SIFT_FSM_PAGE_HDR_SIZE) };
     h
 }
 #[inline]
 unsafe fn read_ext(p: *const u8, i: u32) -> SiftFsmExtent {
-    let mut e = SiftFsmExtent {
-        start: 0,
-        nblocks: 0,
-        fence: 0,
-    };
+    let mut e = SiftFsmExtent { start: 0, nblocks: 0, fence: 0 };
     unsafe {
         sift_pg_base::guard::copy_opt(
             p.add(SIFT_FSM_PAGE_HDR_SIZE + (i as usize) * size_of::<SiftFsmExtent>()),
@@ -175,20 +148,12 @@ unsafe fn note_page(summary: &mut SiftFsmRootV2, p: *const u8, valid_only: bool)
 }
 #[inline]
 fn merge_min(summary: &mut SiftFsmRootV2, tree: &CFsmQueueTree) {
-    note_min(
-        summary,
-        tree.summary.quarantine_min_safexid,
-        tree.summary.quarantine_min_count,
-    );
+    note_min(summary, tree.summary.quarantine_min_safexid, tree.summary.quarantine_min_count);
 }
 unsafe fn queue_tree(blk: u32, p: *const u8) -> CFsmQueueTree {
     unsafe {
         let h = read_hdr(p);
-        let mut tree = CFsmQueueTree {
-            blk,
-            next: h.next_blk,
-            ..CFsmQueueTree::default()
-        };
+        let mut tree = CFsmQueueTree { blk, next: h.next_blk, ..CFsmQueueTree::default() };
         if (h.flags & SIFT_FSM_PAGE_DIRECTORY) == 0 {
             tree.dir.rank = u32::MAX;
             return tree;
@@ -200,11 +165,7 @@ unsafe fn queue_tree(blk: u32, p: *const u8) -> CFsmQueueTree {
         );
         tree.local_count = h.pad >> 16;
         note_min(&mut tree.summary, tree.dir.min_safexid, tree.local_count);
-        note_min(
-            &mut tree.summary,
-            tree.dir.children_min,
-            tree.dir.children_count,
-        );
+        note_min(&mut tree.summary, tree.dir.children_min, tree.dir.children_count);
         tree
     }
 }
@@ -215,11 +176,7 @@ unsafe fn read_tree(rel: *mut HostRel, blk: u32) -> Result<CFsmQueueTree, SiftEr
     Ok(unsafe { queue_tree(blk, img.as_ptr().add(SIFT_PAGE_DATA_OFFSET)) })
 }
 fn join_children(dir: &mut SiftQueueDirectory, left: &CFsmQueueTree, right: &CFsmQueueTree) {
-    let mut summary = SiftFsmRootV2 {
-        quarantine_min_safexid: 0,
-        quarantine_min_count: 0,
-        window_prev: [0; 3],
-    };
+    let mut summary = SiftFsmRootV2 { quarantine_min_safexid: 0, quarantine_min_count: 0, window_prev: [0; 3] };
     merge_min(&mut summary, left);
     merge_min(&mut summary, right);
     dir.children_min = summary.quarantine_min_safexid;
@@ -228,11 +185,7 @@ fn join_children(dir: &mut SiftQueueDirectory, left: &CFsmQueueTree, right: &CFs
     dir.right = right.blk;
     dir.after = right.dir.after;
 }
-pub unsafe fn sift_rs_fsm_queue_push(
-    f: &mut CFsmQueueForest,
-    blk: u32,
-    p: *mut u8,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_fsm_queue_push(f: &mut CFsmQueueForest, blk: u32, p: *mut u8) -> Result<(), SiftError> {
     unsafe {
         let mut h = read_hdr(p);
         let mut dir = SiftQueueDirectory {
@@ -253,9 +206,7 @@ pub unsafe fn sift_rs_fsm_queue_push(
             n -= 2;
         }
         if n >= f.trees.len() {
-            return Err(internal_err(
-                "skew binary queue fits the block address space",
-            ));
+            return Err(internal_err("skew binary queue fits the block address space"));
         }
         h.flags |= SIFT_FSM_PAGE_DIRECTORY;
         sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), p, SIFT_FSM_PAGE_HDR_SIZE);
@@ -279,17 +230,11 @@ unsafe fn repair_path(rel: *mut HostRel, mut head: CFsmQueueTree) -> Result<(), 
         while path > 1 {
             let tree = read_tree(rel, blk)?;
             if tree.dir.rank == 0 || tree.dir.rank >= 32 || n >= parents.len() {
-                return Err(corrupt_err(format!(
-                    "Invalid quarantine directory path at block {blk}."
-                )));
+                return Err(corrupt_err(format!("Invalid quarantine directory path at block {blk}.")));
             }
             parents[n] = tree;
             n += 1;
-            blk = if (path & 1) != 0 {
-                tree.dir.right
-            } else {
-                tree.next
-            };
+            blk = if (path & 1) != 0 { tree.dir.right } else { tree.next };
             path >>= 1;
         }
         while n > 0 {
@@ -310,11 +255,7 @@ unsafe fn repair_path(rel: *mut HostRel, mut head: CFsmQueueTree) -> Result<(), 
         Ok(())
     }
 }
-unsafe fn queue_load_inner(
-    rel: *mut HostRel,
-    head: u32,
-    forest: &mut CFsmQueueForest,
-) -> Result<(), SiftError> {
+unsafe fn queue_load_inner(rel: *mut HostRel, head: u32, forest: &mut CFsmQueueForest) -> Result<(), SiftError> {
     unsafe {
         sift_f2_pg_phase_visit(PV_QUEUE_LOAD);
         forest.n = 0;

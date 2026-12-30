@@ -20,8 +20,7 @@ pub use sift_abi::varint::put_varint as put_varint_vec;
 /// Decodes a 64-bit LEB128 varint matching `wire_get_var` / `sift_get_varint64_n`.
 /// Returns `(value, bytes_consumed)`.
 pub fn get_varint(src: &[u8]) -> Result<(u64, usize), SiftError> {
-    sift_abi::varint::get_varint_upto(src, 64)
-        .ok_or_else(|| SiftError::corrupt_data("truncated or overflowing varint"))
+    sift_abi::varint::get_varint_upto(src, 64).ok_or_else(|| SiftError::corrupt_data("truncated or overflowing varint"))
 }
 
 /// Zigzag-encodes a signed 64-bit integer (`sift_zigzag`).
@@ -58,9 +57,7 @@ pub struct SiftMeasMask {
 
 impl SiftMeasMask {
     pub const ZERO: Self = Self { w: [0, 0] };
-    pub const ALL: Self = Self {
-        w: [u64::MAX, u64::MAX],
-    };
+    pub const ALL: Self = Self { w: [u64::MAX, u64::MAX] };
 
     #[inline]
     pub const fn new(lo: u64, hi: u64) -> Self {
@@ -91,9 +88,7 @@ impl SiftMeasMask {
             let hi = if n > 64 { (1u64 << (n - 64)) - 1 } else { 0 };
             Self { w: [u64::MAX, hi] }
         } else if n > 0 {
-            Self {
-                w: [(1u64 << n) - 1, 0],
-            }
+            Self { w: [(1u64 << n) - 1, 0] }
         } else {
             Self::ZERO
         }
@@ -142,27 +137,21 @@ impl SiftMeasMask {
     pub const fn or(self, other: Self) -> Self {
         let [a0, a1] = self.w;
         let [b0, b1] = other.w;
-        Self {
-            w: [a0 | b0, a1 | b1],
-        }
+        Self { w: [a0 | b0, a1 | b1] }
     }
 
     #[inline]
     pub const fn and(self, other: Self) -> Self {
         let [a0, a1] = self.w;
         let [b0, b1] = other.w;
-        Self {
-            w: [a0 & b0, a1 & b1],
-        }
+        Self { w: [a0 & b0, a1 & b1] }
     }
 
     #[inline]
     pub const fn andnot(self, other: Self) -> Self {
         let [a0, a1] = self.w;
         let [b0, b1] = other.w;
-        Self {
-            w: [a0 & !b0, a1 & !b1],
-        }
+        Self { w: [a0 & !b0, a1 & !b1] }
     }
 
     #[inline]

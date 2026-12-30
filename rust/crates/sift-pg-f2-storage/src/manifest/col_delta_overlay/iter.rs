@@ -1,6 +1,6 @@
 use super::super::{
-    err_from_buf_u32, internal_err, sift_r3_mcxt_delete, sift_r3_mcxt_mem_allocated,
-    sift_r3_mcxt_set_parent, sift_r3_pfree, try_alloc,
+    err_from_buf_u32, internal_err, sift_r3_mcxt_delete, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent,
+    sift_r3_pfree, try_alloc,
 };
 use super::map::{first_not_before, iter_init, part_map_ref, patch_next};
 use super::*;
@@ -44,13 +44,8 @@ pub unsafe fn sift_rs_col_delta_part_map_context(
     out: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
-    let res = unsafe {
-        sift_r3_cache_create_context_in_try(
-            cx,
-            c"sift cache f2 column delta part map".as_ptr(),
-            &mut eb,
-        )
-    };
+    let res =
+        unsafe { sift_r3_cache_create_context_in_try(cx, c"sift cache f2 column delta part map".as_ptr(), &mut eb) };
     if res.is_null() {
         return Err(err_from_buf_u32(eb.status, &eb));
     }
@@ -71,10 +66,7 @@ pub unsafe fn sift_rs_col_delta_part_map_share(
         let mut root = PM_ROOT.load(AtomicOrdering::Relaxed);
         if root.is_null() {
             let mut eb = SiftErrBuf::default();
-            root = sift_r3_cache_create_context_try(
-                c"sift cache f2 column delta part maps".as_ptr(),
-                &mut eb,
-            );
+            root = sift_r3_cache_create_context_try(c"sift cache f2 column delta part maps".as_ptr(), &mut eb);
             if root.is_null() {
                 return Err(err_from_buf_u32(eb.status, &eb));
             }
@@ -84,11 +76,7 @@ pub unsafe fn sift_rs_col_delta_part_map_share(
         let m = &mut *map;
         m.cx = map_cx;
         m.refcnt = 1;
-        let under_bytes = if m.under.is_null() {
-            0
-        } else {
-            (*m.under).bytes
-        };
+        let under_bytes = if m.under.is_null() { 0 } else { (*m.under).bytes };
         m.bytes = sift_r3_mcxt_mem_allocated(map_cx, true) + under_bytes;
         *out = map;
         Ok(())
@@ -107,9 +95,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
                 }
                 let m = &mut *map;
                 if m.cx.is_null() || m.refcnt == 0 {
-                    return Err(internal_err(
-                        "a column delta part map was given back more often than it was held",
-                    ));
+                    return Err(internal_err("a column delta part map was given back more often than it was held"));
                 }
                 m.refcnt -= 1;
                 if m.refcnt == 1 {
@@ -162,9 +148,7 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
         }
         let map = &*m;
         if granule_id >= map.ngranules
-            || ((*map.granule_dirty_bits.add((granule_id / 64) as usize))
-                & (1u64 << (granule_id % 64)))
-                == 0
+            || ((*map.granule_dirty_bits.add((granule_id / 64) as usize)) & (1u64 << (granule_id % 64))) == 0
         {
             return ptr::null();
         }
@@ -173,10 +157,7 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
         map.grans.add(lo)
     }
 }
-pub unsafe extern "C" fn sift_col_delta_patches_all(
-    it: *mut CSiftColDeltaPatchIter,
-    gm: *const CSiftColDeltaGranMap,
-) {
+pub unsafe extern "C" fn sift_col_delta_patches_all(it: *mut CSiftColDeltaPatchIter, gm: *const CSiftColDeltaGranMap) {
     unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
 }
 pub unsafe extern "C" fn sift_col_delta_patches_of(
@@ -209,11 +190,7 @@ pub unsafe fn sift_col_delta_find_row(
         ptr::null()
     }
 }
-unsafe fn apply_cell(
-    cells: &mut COverlayCells,
-    p: &CSiftColDeltaPatch,
-    attnum: i16,
-) -> Result<(), SiftError> {
+unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: i16) -> Result<(), SiftError> {
     unsafe {
         let r = p.row_ordinal as usize;
         let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -234,11 +211,7 @@ unsafe fn apply_cell(
         if cells.kind == SIFT_CELL_INT {
             *cells.i.add(r) = if isnull { 0 } else { p.val_bits as i64 };
         } else if cells.kind == SIFT_CELL_F8 {
-            *cells.f.add(r) = if isnull {
-                0.0
-            } else {
-                f64::from_bits(p.val_bits)
-            };
+            *cells.f.add(r) = if isnull { 0.0 } else { f64::from_bits(p.val_bits) };
         } else {
             let copy = if isnull {
                 ptr::null()
@@ -251,11 +224,7 @@ unsafe fn apply_cell(
                 *dst.add(len) = 0;
                 dst.cast_const()
             };
-            *cells.s.add(r) = CSiftStrCell {
-                p: copy.cast(),
-                len: if isnull { 0 } else { u32::from(p.vlen) },
-                isnull,
-            };
+            *cells.s.add(r) = CSiftStrCell { p: copy.cast(), len: if isnull { 0 } else { u32::from(p.vlen) }, isnull };
         }
         Ok(())
     }

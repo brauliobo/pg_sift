@@ -56,8 +56,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         {
             return Ok(false);
         }
-        if oldr.delta_base_nbytes > 0
-            && dj_should_compact(oldr.delta_journal_bytes, u64::from(oldr.delta_base_nbytes))
+        if oldr.delta_base_nbytes > 0 && dj_should_compact(oldr.delta_journal_bytes, u64::from(oldr.delta_base_nbytes))
         {
             return Ok(false);
         }
@@ -73,13 +72,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                 let mut tmp_r = SiftScopeL2RootC::default();
                 let mut tmp_o = 0u32;
                 let mut found_p = ptr::null();
-                sift_rs_f2a_scope_l2_find_ord(
-                    ov_meta,
-                    pl.key,
-                    &mut tmp_r,
-                    &mut tmp_o,
-                    &mut found_p,
-                )?;
+                sift_rs_f2a_scope_l2_find_ord(ov_meta, pl.key, &mut tmp_r, &mut tmp_o, &mut found_p)?;
                 if !found_p.is_null() {
                     return Ok(false);
                 }
@@ -120,38 +113,26 @@ pub(super) unsafe fn refresh_try_delta_journal(
         }
         sift_rs_f2a_pcontrib_cursor_init(&raw mut old_pcur, old)?;
         sift_rs_f2a_pcontrib_cursor_init(&raw mut fresh_pcur, fresh)?;
-        let base_nbytes = if oldr.len > 0 {
-            oldr.len
-        } else {
-            u64::from(oldr.delta_base_nbytes)
-        };
+        let base_nbytes = if oldr.len > 0 { oldr.len } else { u64::from(oldr.delta_base_nbytes) };
         let mut dj_state = BoundedDeltaBuf::new(dj_max_raw_bytes(base_nbytes));
         let mut dj_wr = SiftScopeWriteC::default();
         dj_wr.append = (dj_write_cb as *const u8).cast();
         dj_wr.arg = ptr::from_mut(&mut dj_state).cast();
         let mut dst = ptr::null_mut();
-        sift_rs_f2a_emit_stream_begin(
-            ptr::null_mut(),
-            &raw mut dj_wr,
-            &delta_em,
-            pool_inline,
-            cur_cx,
-            &mut dst,
-        )?;
+        sift_rs_f2a_emit_stream_begin(ptr::null_mut(), &raw mut dj_wr, &delta_em, pool_inline, cur_cx, &mut dst)?;
         let mut key_cx = ptr::null_mut();
         sift_f2a_allocset_create(cur_cx, c"scope delta journal key".as_ptr(), &mut key_cx)?;
         let (mut ovi, mut ip, mut fresh_ik, mut out_keys) = (0u32, 0u32, 0u32, 0u32);
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         while res.is_ok() && !dj_state.exceeded() && (ovi < ov_nkeys || ip < snap.nplans) {
             let mut ovbuf = SiftScopeL2RootC::default();
-            let (_, step) =
-                match peek_merge_step(ov_ptr, ovi, ov_nkeys, &mut ovbuf, ip, snap, key_cx) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        res = Err(e);
-                        break;
-                    }
-                };
+            let (_, step) = match peek_merge_step(ov_ptr, ovi, ov_nkeys, &mut ovbuf, ip, snap, key_cx) {
+                Ok(v) => v,
+                Err(e) => {
+                    res = Err(e);
+                    break;
+                }
+            };
             let prev_cx = step.prev_cx;
             res = step.res.and_then(|()| {
                 if step.take_left {
@@ -160,8 +141,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     out_keys += 1;
                     ovi += 1;
                 } else {
-                    let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)
-                        [ip as usize];
+                    let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize];
                     let mut fbuf = SiftScopeL2RootC::default();
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     ip += 1;
@@ -191,13 +171,8 @@ pub(super) unsafe fn refresh_try_delta_journal(
                             &raw mut old_pcur,
                             !has_f && pl.npatched_pcontrib == 0,
                         )?;
-                        for pc in sift_pg_base::guard::opt_slice(
-                            pl.patched_pcontrib,
-                            pl.npatched_pcontrib as usize,
-                        ) {
-                            sift_rs_f2a_pcw_add_bytes(
-                                delta_pcw, out_keys, pc.part_id, pc.bytes, pc.len,
-                            )?;
+                        for pc in sift_pg_base::guard::opt_slice(pl.patched_pcontrib, pl.npatched_pcontrib as usize) {
+                            sift_rs_f2a_pcw_add_bytes(delta_pcw, out_keys, pc.part_id, pc.bytes, pc.len)?;
                         }
                         if has_f {
                             let mut ford = 0u32;

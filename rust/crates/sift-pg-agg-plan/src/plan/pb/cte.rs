@@ -3,8 +3,8 @@ use super::backend::query;
 use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
 use super::{
-    PB_TAG_FROMEXPR as TAG_FROMEXPR, PB_TAG_JOINEXPR as TAG_JOINEXPR, list_len, node_tag,
-    pg_copy_object, pg_mcxt_delete,
+    PB_TAG_FROMEXPR as TAG_FROMEXPR, PB_TAG_JOINEXPR as TAG_JOINEXPR, list_len, node_tag, pg_copy_object,
+    pg_mcxt_delete,
 };
 use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
 use crate::plan::host::{invoke, pg};
@@ -32,10 +32,7 @@ pub struct PlannerParams {
     pub explain_state: *mut sift_abi::PgNode,
 }
 impl PlannerParams {
-    pub(super) fn hybrid_plan(
-        self,
-        query: *mut sift_abi::PgNode,
-    ) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pub(super) fn hybrid_plan(self, query: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
         invoke::hybrid_plan(
             ptr::null_mut(),
             query,
@@ -76,11 +73,7 @@ pub fn stmt_total_cost(stmt: *const sift_abi::PgNode) -> f64 {
     let pi = query::tail::plan_info(psi.plan.cast_const());
     pi.total
 }
-pub fn trial_reset_arms(
-    t: &mut CteTrial,
-    scan_cost: f64,
-    normal_cost: f64,
-) -> Result<(), SiftError> {
+pub fn trial_reset_arms(t: &mut CteTrial, scan_cost: f64, normal_cost: f64) -> Result<(), SiftError> {
     arms_restore_rs(t.saved, None, 0, scan_cost, normal_cost)?;
     t.saved = arms_save_rs();
     Ok(())
@@ -123,20 +116,11 @@ pub fn plan_in_cx(
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let q = pg_copy_object(pp.parse)?;
     let qpp = PlannerParams { parse: q, ..pp };
-    let res = if postgres_only {
-        plan_postgres_rs(qpp)?
-    } else {
-        cte_plan_query_rs(qpp)?
-    };
+    let res = if postgres_only { plan_postgres_rs(qpp)? } else { cte_plan_query_rs(qpp)? };
     Ok((res, cx.cast()))
 }
-pub use super::cte_inline::{
-    cte_inline_ctes_impl as cte_inline_ctes_rs, mark_cte_impl as mark_cte_cb,
-};
-pub fn plan_scope_keys_inline(
-    pp: PlannerParams,
-    w: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub use super::cte_inline::{cte_inline_ctes_impl as cte_inline_ctes_rs, mark_cte_impl as mark_cte_cb};
+pub fn plan_scope_keys_inline(pp: PlannerParams, w: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     if wi.skipped == 0 {
         return cte_plan_query_rs(pp);
@@ -182,19 +166,10 @@ pub fn plan_with_fences(
             if !trial.saved.is_null() {
                 trial_reset_arms(trial, stmt_total_cost(rewritten), plain_cost)?;
             }
-            let plan_q = backend::cte_gsets::cte_dependencies::deferred_wrap(
-                fences.cast_mut(),
-                hit_q,
-                alt_orig,
-                partial,
-            )?;
+            let plan_q =
+                backend::cte_gsets::cte_dependencies::deferred_wrap(fences.cast_mut(), hit_q, alt_orig, partial)?;
             let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-            *rewrites = cte_rewrite_rs(
-                plan_q,
-                wi.fences as i32,
-                wi.skipped as i32,
-                (wi.flags & 1) != 0,
-            )?;
+            *rewrites = cte_rewrite_rs(plan_q, wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
             rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, plan_q, w)?;
             if !partial {
                 break;
@@ -225,14 +200,7 @@ pub fn alternative_order_ok(
     } else {
         false
     };
-    Ok(cte_alt_order_ok(
-        serial_append,
-        trial.has_par_append,
-        full_join_order,
-        hoisted,
-        bounded_u,
-        same_order,
-    ))
+    Ok(cte_alt_order_ok(serial_append, trial.has_par_append, full_join_order, hoisted, bounded_u, same_order))
 }
 pub fn alt_agg_ok(
     w: *mut sift_abi::PgNode,
@@ -242,16 +210,8 @@ pub fn alt_agg_ok(
 ) -> Result<bool, SiftError> {
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     let union_collapsed = (wi.flags & 1) != 0;
-    let safe =
-        trial.has_agg && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt, w, false);
-    Ok(cte_alt_agg_ok(
-        trial.has_agg,
-        safe,
-        union_collapsed,
-        left_partials,
-        trial.has_family,
-        plain.has_family,
-    ))
+    let safe = trial.has_agg && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt, w, false);
+    Ok(cte_alt_agg_ok(trial.has_agg, safe, union_collapsed, left_partials, trial.has_family, plain.has_family))
 }
 pub fn cte_plan_plain_in_rs(
     pp: PlannerParams,
@@ -274,18 +234,10 @@ pub fn cte_plan_plain_in_rs(
         backend::cte_gsets::cte_dependencies::tag_inputs(pg_q, w)?;
         plan_postgres_rs(PlannerParams { parse: pg_q, ..pp })
     } else if scope_inline {
-        let q = if isolate {
-            pg_copy_object(pp.parse)?
-        } else {
-            pp.parse
-        };
+        let q = if isolate { pg_copy_object(pp.parse)? } else { pp.parse };
         plan_scope_keys_inline(PlannerParams { parse: q, ..pp }, w)
     } else {
-        let q = if isolate {
-            pg_copy_object(pp.parse)?
-        } else {
-            pp.parse
-        };
+        let q = if isolate { pg_copy_object(pp.parse)? } else { pp.parse };
         cte_plan_query_rs(PlannerParams { parse: q, ..pp })
     }
 }
@@ -317,24 +269,18 @@ pub fn cte_prepare_variant_rs(
     w: *mut sift_abi::PgNode,
     cx_out: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let (q, guard) =
-        cte_prepare_variant_guard(parse, caller, cx_name, has_cte, mark_dimensions, w, cx_out)?;
+    let (q, guard) = cte_prepare_variant_guard(parse, caller, cx_name, has_cte, mark_dimensions, w, cx_out)?;
     core::mem::forget(guard);
     Ok(q)
 }
-fn collect_inner_join_quals(
-    n: *const sift_abi::PgNode,
-    quals: &mut *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+fn collect_inner_join_quals(n: *const sift_abi::PgNode, quals: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
     let tag = node_tag(n);
     if tag == TAG_FROMEXPR {
         let mi = query::node_fields::from_expr(n.cast_mut());
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((mi.from).cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((mi.from).cast()) } {
             collect_inner_join_quals(item, quals)?;
         }
         if !mi.quals.is_null() {
@@ -370,9 +316,7 @@ pub(super) fn resolve_values_rtes_rs(
     if !ql.jointree.is_null() {
         let fi = query::node_fields::from_expr(ql.jointree);
         let mut has_join = false;
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fi.from).cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fi.from).cast()) } {
             if node_tag(item) == TAG_JOINEXPR {
                 has_join = true;
                 break;
@@ -394,14 +338,12 @@ pub(super) fn resolve_values_rtes_rs(
     for (idx, rte) in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) }.enumerate() {
         let idx = idx as i32;
         let rti = query::rte_info(rte);
-        let is_cand = (rti.kind == RTE_CTE && (rti.flags & 4) == 0)
-            || (rti.kind == RTE_SUBQUERY && !rti.subquery.is_null());
+        let is_cand =
+            (rti.kind == RTE_CTE && (rti.flags & 4) == 0) || (rti.kind == RTE_SUBQUERY && !rti.subquery.is_null());
         if !is_cand {
             continue;
         }
-        let Some(vals) =
-            backend::cte_gsets::cte_dependencies::values_rows(q, rte, outer_queries.cast_mut())
-        else {
+        let Some(vals) = backend::cte_gsets::cte_dependencies::values_rows(q, rte, outer_queries.cast_mut()) else {
             continue;
         };
         if copy.is_null() {

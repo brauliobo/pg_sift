@@ -8,20 +8,17 @@ use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::arena::wbuf_arena_put_impl;
 use crate::wbuf::batches::wbuf_note_written_impl;
 use crate::wbuf::{
-    ARENA_FULL, ARENA_NOT_STORED, COLV_NULL, COLV_OVERFLOW, COLV_TAG_SHIFT, INVALID_XID,
-    PageCursorC, SIFT_COL_FORMAT_KINDS, SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_CONT, SIFT_COLR_REF,
-    SIFT_COLR_XMIN, SIFT_LANES, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS,
-    SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC,
-    SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, StringInfoDataC, WbufKeyC,
-    flag_overflow_try, flag_ref_try, get_varint64_n, invalidate_plans_try, lane_lock_tail_try,
-    lane_refresh_try, page_data, page_data_mut, page_get_used, page_set_used, recsize, unzigzag,
-    wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, write_row_try,
+    ARENA_FULL, ARENA_NOT_STORED, COLV_NULL, COLV_OVERFLOW, COLV_TAG_SHIFT, INVALID_XID, PageCursorC,
+    SIFT_COL_FORMAT_KINDS, SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_CONT, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES,
+    SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK,
+    SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC, SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, StringInfoDataC,
+    WbufKeyC, flag_overflow_try, flag_ref_try, get_varint64_n, invalidate_plans_try, lane_lock_tail_try,
+    lane_refresh_try, page_data, page_data_mut, page_get_used, page_set_used, recsize, unzigzag, wbuf_hs,
+    wbuf_key_leaf_pg, wbuf_rec_flags, write_row_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::col::{
-    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_JNULL,
-};
+use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_JNULL};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::{put_varint, zigzag};
@@ -38,13 +35,7 @@ pub unsafe fn wbuf_limit_pages(index: *mut HostRel) -> u32 {
 }
 pub unsafe fn wbuf_cursor_init(c: *mut PageCursorC, index: *mut HostRel, hs: usize) {
     unsafe {
-        *c = PageCursorC {
-            index,
-            page: ptr::null_mut(),
-            hs,
-            pos: 0,
-            used: 0,
-        };
+        *c = PageCursorC { index, page: ptr::null_mut(), hs, pos: 0, used: 0 };
     }
 }
 pub unsafe fn wbuf_cursor_set(c: *mut PageCursorC, page: *mut u8) {
@@ -54,10 +45,7 @@ pub unsafe fn wbuf_cursor_set(c: *mut PageCursorC, page: *mut u8) {
         (*c).used = page_get_used(page) - (*c).hs;
     }
 }
-pub(crate) fn wbuf_rec_at_impl(
-    c: &PageCursorC,
-    size: &mut usize,
-) -> Result<*const SiftColRecHeadC, SiftError> {
+pub(crate) fn wbuf_rec_at_impl(c: &PageCursorC, size: &mut usize) -> Result<*const SiftColRecHeadC, SiftError> {
     unsafe {
         if c.pos + size_of::<SiftColRecHeadC>() > c.used {
             return Err(corrupt_index(format!(
@@ -114,11 +102,7 @@ fn put_value(out: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC) {
 const fn value_jnull(v: &SiftColValueC) -> bool {
     v.isnull && !v.overflow && v.tag == SIFT_COLTAG_JNULL
 }
-pub(crate) fn encode_row_vec(
-    out: &mut Vec<u8>,
-    schema: &SiftColSchema,
-    row: &SiftColRowC,
-) -> (u32, u32) {
+pub(crate) fn encode_row_vec(out: &mut Vec<u8>, schema: &SiftColSchema, row: &SiftColRowC) -> (u32, u32) {
     unsafe {
         let (mut ovf, mut jnull, ncols) = (0u32, 0u32, schema.ncols as usize);
         for id in 0..ncols {
@@ -133,10 +117,7 @@ pub(crate) fn encode_row_vec(
                 }
             }
         }
-        for (id, def) in sift_pg_base::guard::opt_slice(schema.cols, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (id, def) in sift_pg_base::guard::opt_slice(schema.cols, ncols).iter().enumerate() {
             if def.parent >= 0 {
                 let pv = &*row.val.add(def.parent as usize);
                 let n = if pv.isnull { 0usize } else { pv.v };
@@ -167,11 +148,7 @@ pub unsafe fn sift_rs_wbuf_encode_row(
     unsafe {
         let mut tmp = Vec::<u8>::with_capacity(128);
         let (ovf, jn) = encode_row_vec(&mut tmp, schema, row);
-        sift_pg_base::host_result!(sift_host_stringinfo_append(
-            buf.cast(),
-            tmp.as_ptr(),
-            tmp.len()
-        ))?;
+        sift_pg_base::host_result!(sift_host_stringinfo_append(buf.cast(), tmp.as_ptr(), tmp.len()))?;
         *jnull = jn;
         *out = ovf;
         Ok(())
@@ -298,22 +275,10 @@ pub(crate) unsafe fn wbuf_flag_overflow_impl(
     if (mask & !h.ovf_known) == 0 && (jmask & !h.jnull_known) == 0 {
         return Ok(());
     }
-    unsafe {
-        flag_overflow_try(
-            index,
-            h.seg_gen,
-            mask,
-            jmask,
-            &mut h.ovf_known,
-            &mut h.jnull_known,
-        )
-    }?;
+    unsafe { flag_overflow_try(index, h.seg_gen, mask, jmask, &mut h.ovf_known, &mut h.jnull_known) }?;
     Ok(())
 }
-pub(crate) unsafe fn wbuf_flag_ref_impl(
-    index: *mut HostRel,
-    h: &mut SiftCWbufHintC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn wbuf_flag_ref_impl(index: *mut HostRel, h: &mut SiftCWbufHintC) -> Result<(), SiftError> {
     if h.ref_gen == h.seg_gen {
         return Ok(());
     }
@@ -325,11 +290,7 @@ pub unsafe fn sift_cwbuf_key_leaf(index: *mut HostRel) -> c_int {
     unsafe { wbuf_key_leaf_pg(index) }
 }
 pub unsafe fn wbuf_new_format(index: *mut HostRel) -> u16 {
-    if unsafe { sift_cwbuf_key_leaf(index) } >= 0 {
-        SIFT_COL_FORMAT_WBUFKEY as u16
-    } else {
-        SIFT_COL_FORMAT_KINDS
-    }
+    if unsafe { sift_cwbuf_key_leaf(index) } >= 0 { SIFT_COL_FORMAT_WBUFKEY as u16 } else { SIFT_COL_FORMAT_KINDS }
 }
 pub(crate) unsafe fn wbuf_refresh_impl(
     index: *mut HostRel,
@@ -338,13 +299,7 @@ pub(crate) unsafe fn wbuf_refresh_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let format = wbuf_new_format(index);
-        sift_pg_base::host_result!(lane_refresh_try(
-            index,
-            schema.hash,
-            wbuf_hs(format),
-            format,
-            h
-        ))?;
+        sift_pg_base::host_result!(lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h))?;
         wbuf_note_written_impl(index, h.seg_gen);
         Ok(())
     }
@@ -379,21 +334,12 @@ pub unsafe fn wbuf_payload_key(
     k: &mut WbufKeyC,
 ) {
     unsafe {
-        *k = WbufKeyC {
-            leaf,
-            has: false,
-            unknown: false,
-            v: 0,
-        };
+        *k = WbufKeyC { leaf, has: false, unknown: false, v: 0 };
         if leaf < 0 {
             k.unknown = true;
             return;
         }
-        let mut p = (payload as *const u8).add(if (flags & SIFT_COLR_XMIN) != 0 {
-            size_of::<u32>()
-        } else {
-            0
-        });
+        let mut p = (payload as *const u8).add(if (flags & SIFT_COLR_XMIN) != 0 { size_of::<u32>() } else { 0 });
         let cols = (*schema).cols;
         for def in sift_pg_base::guard::opt_slice(cols, leaf.max(0) as usize) {
             if def.parent < 0 {
@@ -427,10 +373,7 @@ pub(crate) unsafe fn wbuf_write_row_impl(
     unsafe {
         let limit = wbuf_limit_pages(index);
         host_out(false, |output, err| {
-            write_row_try(
-                index, h, lane, cur_buf, tid, flags, payload, len, key, limit, tail_out, output,
-                err,
-            )
+            write_row_try(index, h, lane, cur_buf, tid, flags, payload, len, key, limit, tail_out, output, err)
         })
     }
 }
@@ -472,12 +415,7 @@ pub unsafe fn sift_rs_cwbuf_append(
         }
         let (ovf, jnull) = encode_row_vec(&mut buf, &*schema, &*row);
         let mut len = buf.len();
-        let mut key = WbufKeyC {
-            leaf: -1,
-            has: false,
-            unknown: false,
-            v: 0,
-        };
+        let mut key = WbufKeyC { leaf: -1, has: false, unknown: false, v: 0 };
         let kleaf = sift_cwbuf_key_leaf(index);
         wbuf_payload_key(schema, kleaf, flags, buf.as_ptr().cast(), len, &mut key);
         let href = &mut *h;
@@ -488,43 +426,15 @@ pub unsafe fn sift_rs_cwbuf_append(
                 wbuf_refresh_impl(index, &*schema, href)?;
             }
             wbuf_flag_overflow_impl(index, href, ovf, jnull)?;
-            if lock_lane_tail_ref(
-                index,
-                href,
-                (flags & SIFT_COLR_REF) != 0,
-                &mut lane,
-                &mut tailbuf,
-            )? {
+            if lock_lane_tail_ref(index, href, (flags & SIFT_COLR_REF) != 0, &mut lane, &mut tailbuf)? {
                 break;
             }
         }
         let tid = (*row).tid;
-        let mut crossed = wbuf_ref_to_arena_impl(
-            index,
-            href.seg_gen,
-            &tid,
-            buf.as_ptr(),
-            &mut len,
-            &mut flags,
-        )?;
-        let key_ptr = if href.format >= SIFT_COL_FORMAT_WBUFKEY as u16 {
-            &key as *const WbufKeyC
-        } else {
-            ptr::null()
-        };
+        let mut crossed = wbuf_ref_to_arena_impl(index, href.seg_gen, &tid, buf.as_ptr(), &mut len, &mut flags)?;
+        let key_ptr = if href.format >= SIFT_COL_FORMAT_WBUFKEY as u16 { &key as *const WbufKeyC } else { ptr::null() };
         let mut tail = 0u32;
-        crossed |= wbuf_write_row_impl(
-            index,
-            href,
-            lane,
-            tailbuf,
-            &tid,
-            flags,
-            buf.as_ptr(),
-            len,
-            key_ptr,
-            &mut tail,
-        )?;
+        crossed |= wbuf_write_row_impl(index, href, lane, tailbuf, &tid, flags, buf.as_ptr(), len, key_ptr, &mut tail)?;
         href.tail[lane as usize] = tail;
         *out = crossed;
         Ok(())

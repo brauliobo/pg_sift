@@ -10,15 +10,17 @@ use crate::shared::{CSiftTransformPreaggCorrs, SiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+pub use sift_f2_preagg::corr_abi_types::{
+    SiftPreaggCorrFilterC, SiftPreaggCostSynopsisCubeC, SiftTransformCorrectionC,
+};
 use sift_f2_preagg::corr_apply::{
-    ApplyCorrectionsSectionArgs, ContribPatchPart, CorrFilter, CorrRecord,
-    apply_corrections_section, patch_contrib_sections, synopsis_cube_wire_size,
+    ApplyCorrectionsSectionArgs, ContribPatchPart, CorrFilter, CorrRecord, apply_corrections_section,
+    patch_contrib_sections, synopsis_cube_wire_size,
 };
 use sift_f2_preagg::delta::subtract_cell;
 use sift_f2_preagg::merge::merge_cell;
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, WireLayout};
 use sift_pg_base::pg::frame::global as pg_global;
-pub use sift_f2_preagg::corr_abi_types::{SiftPreaggCorrFilterC, SiftPreaggCostSynopsisCubeC, SiftTransformCorrectionC};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftContribPatchInputC {
@@ -56,10 +58,7 @@ pub struct SiftPreaggCostSynopsisC {
     pub hdr: SiftPreaggCostSynopsisHdrC,
     pub cube: [SiftPreaggCostSynopsisCubeC; SIFT_PREAGG_MAX_CUBES],
 }
-unsafe fn extract_dict_enc_tables<'a>(
-    dicts: *const *const SiftDictEnc,
-    ncols: usize,
-) -> Vec<Option<Vec<&'a [u8]>>> {
+unsafe fn extract_dict_enc_tables<'a>(dicts: *const *const SiftDictEnc, ncols: usize) -> Vec<Option<Vec<&'a [u8]>>> {
     unsafe {
         if dicts.is_null() || ncols == 0 {
             return Vec::new();
@@ -72,10 +71,7 @@ unsafe fn extract_dict_enc_tables<'a>(
                 continue;
             };
             let n = d.n as usize;
-            let (ps, ls) = (
-                opt_slice(d.p.cast_const(), n),
-                opt_slice(d.len.cast_const(), n),
-            );
+            let (ps, ls) = (opt_slice(d.p.cast_const(), n), opt_slice(d.len.cast_const(), n));
             let mut entries = Vec::with_capacity(n);
             for i in 0..n {
                 entries.push(opt_slice(ps[i].cast::<u8>(), ls[i] as usize));
@@ -201,15 +197,8 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = (
-            pa_data,
-            corrs,
-            payload,
-            filters,
-            &mut *out_data,
-            &mut *out_len,
-            &mut *out_ok,
-        );
+        let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) =
+            (pa_data, corrs, payload, filters, &mut *out_data, &mut *out_len, &mut *out_ok);
         *od = ptr::null_mut();
         *ol = 0;
         *ok_p = false;
@@ -247,8 +236,7 @@ pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
     out_len: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pr_ref, add_sl, ret_sl, od, ol) =
-            (&*prior, added, retired, &mut *out_data, &mut *out_len);
+        let (pr_ref, add_sl, ret_sl, od, ol) = (&*prior, added, retired, &mut *out_data, &mut *out_len);
         *od = ptr::null_mut();
         *ol = 0;
         let to_part = |inp: &SiftContribPatchInputC| -> ContribPatchPart<'_> {
@@ -260,12 +248,9 @@ pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
         let safe_prior = to_part(pr_ref);
         let safe_added: Vec<ContribPatchPart<'_>> = add_sl.iter().map(to_part).collect();
         let safe_retired: Vec<ContribPatchPart<'_>> = ret_sl.iter().map(to_part).collect();
-        if let Some(sec) = patch_contrib_sections(
-            &safe_prior,
-            &safe_added,
-            &safe_retired,
-            format_24_ext_write_allowed(),
-        ) {
+        if let Some(sec) =
+            patch_contrib_sections(&safe_prior, &safe_added, &safe_retired, format_24_ext_write_allowed())
+        {
             let p = copy_vec_to_host(&sec);
             if !p.is_null() {
                 *od = p;

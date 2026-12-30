@@ -59,20 +59,12 @@ sift_pg_base::pg_try_status_fns! {
 }
 
 #[inline]
-unsafe fn array_datum<T: Copy>(
-    vals: *const T,
-    n: c_int,
-    oid: u32,
-    to_datum: impl Fn(T) -> usize,
-) -> usize {
+unsafe fn array_datum<T: Copy>(vals: *const T, n: c_int, oid: u32, to_datum: impl Fn(T) -> usize) -> usize {
     let d = if n > 0 {
         let slice = unsafe { sift_pg_base::guard::opt_slice(vals, n.max(0) as usize) };
         let p = unsafe {
-            pg_server::MemoryContextAlloc(
-                pg_externs::CurrentMemoryContext,
-                slice.len() * core::mem::size_of::<usize>(),
-            )
-            .cast::<usize>()
+            pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, slice.len() * core::mem::size_of::<usize>())
+                .cast::<usize>()
         };
         let out = unsafe { sift_pg_base::guard::opt_slice_mut(p, slice.len()) };
         for (dst, &v) in out.iter_mut().zip(slice) {
@@ -90,10 +82,7 @@ unsafe fn array_datum<T: Copy>(
 }
 
 #[inline]
-pub unsafe fn sift_cpg_buffile_close(
-    f: *mut sift_abi::HostBufFile,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_cpg_buffile_close(f: *mut sift_abi::HostBufFile, err: *mut SiftErrBuf) -> SiftStatus {
     if f.is_null() {
         return SiftStatus::Ok;
     }
@@ -101,15 +90,9 @@ pub unsafe fn sift_cpg_buffile_close(
 }
 
 #[inline]
-pub unsafe fn palloc_in_res<T>(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut T, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        sift_cpg_palloc(cx, bytes, zero, out, eb)
-    })
-    .map(|p| p.cast())
+pub unsafe fn palloc_in_res<T>(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, eb| unsafe { sift_cpg_palloc(cx, bytes, zero, out, eb) })
+        .map(|p| p.cast())
 }
 #[inline]
 pub unsafe fn palloc_cur_res<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
@@ -121,11 +104,7 @@ pub unsafe fn palloc_cur_res<T>(n: usize, zero: bool) -> Result<*mut T, sift_hos
 #[inline]
 pub unsafe fn cstr_to_text_z(s: *const c_char) -> Result<usize, sift_host::SiftError> {
     unsafe {
-        let len = if s.is_null() {
-            0
-        } else {
-            core::ffi::CStr::from_ptr(s).to_bytes().len() as i32
-        };
+        let len = if s.is_null() { 0 } else { core::ffi::CStr::from_ptr(s).to_bytes().len() as i32 };
         let src = if s.is_null() { c"".as_ptr() } else { s };
         sift_pg_base::guard::host_out(0usize, |out, eb| sift_cpg_cstr_to_text(src, len, out, eb))
     }
@@ -134,9 +113,7 @@ pub unsafe fn cstr_to_text_z(s: *const c_char) -> Result<usize, sift_host::SiftE
 unsafe extern "C" {
     pub fn sift_col_test_inval(idx: *mut HostRel);
 }
-pub use sift_pg_base::pg::mcxt::{
-    mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch,
-};
+pub use sift_pg_base::pg::mcxt::{mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch};
 
 unsafe extern "C" {
     pub fn sift_cpg_mcxt_create(
@@ -161,11 +138,7 @@ unsafe extern "C" {
         hint: *const c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_store_new_gen(
-        index: *mut HostRel,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub fn sift_cpg_store_new_gen(index: *mut HostRel, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_store_imm_extents(
         index: *mut HostRel,
         e: *const crate::host::types::agg::SiftSegEntry,
@@ -190,28 +163,15 @@ unsafe extern "C" {
         got_out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_lock_page(
-        rel: *mut HostRel,
-        blk: u32,
-        mode: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub fn sift_cpg_lock_page(rel: *mut HostRel, blk: u32, mode: c_int, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_arg_cstr(
         fcinfo: *mut HostCallInfo,
         i: c_int,
         out: *mut *mut c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_get_attname(
-        relid: u32,
-        att: i16,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_cpg_xact_snap(
-        out: *mut *mut sift_abi::HostSnap,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub fn sift_cpg_get_attname(relid: u32, att: i16, out: *mut *mut c_char, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_cpg_xact_snap(out: *mut *mut sift_abi::HostSnap, err: *mut SiftErrBuf) -> SiftStatus;
     fn enlargeStringInfo(s: *mut sift_abi::handles::StringInfoData, needed: c_int);
     fn get_fn_expr_argtype(flinfo: *mut pg_sys::FmgrInfo, argnum: c_int) -> u32;
     pub fn sift_cpg_mcxt_register_drop(
@@ -259,18 +219,8 @@ unsafe extern "C" {
     #[link_name = "index_close"]
     pub fn sift_cpg_index_close(rel: *mut HostRel, mode: c_int);
     pub fn sift_cpg_rel_must_exist(oid: u32, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_cpg_col_open_index(
-        oid: u32,
-        mode: c_int,
-        out: *mut *mut HostRel,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_cpg_maint_lock(
-        rel: *mut HostRel,
-        wait: bool,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub fn sift_cpg_col_open_index(oid: u32, mode: c_int, out: *mut *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_cpg_maint_lock(rel: *mut HostRel, wait: bool, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_maint_unlock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     #[link_name = "GetCurrentTimestamp"]
     pub fn sift_cpg_now_ts() -> i64;
@@ -348,12 +298,7 @@ pub unsafe fn register_box_drop<T>(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         let mut slot = core::ptr::null_mut();
-        let res = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
-            cx,
-            raw.cast(),
-            drop_fn,
-            &mut slot
-        ));
+        let res = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(cx, raw.cast(), drop_fn, &mut slot));
         if res.is_err() {
             sift_pg_base::guard::drop_raw_box(raw);
         }
@@ -363,7 +308,5 @@ pub unsafe fn register_box_drop<T>(
 pub(crate) unsafe fn init_srf(
     fcinfo: *mut HostCallInfo,
 ) -> Result<*mut sift_abi::handles::ReturnSetInfo, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
-        sift_cpg_srf_init(fcinfo, output, eb)
-    })
+    sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe { sift_cpg_srf_init(fcinfo, output, eb) })
 }

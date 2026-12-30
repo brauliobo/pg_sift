@@ -47,13 +47,7 @@ const fn refusal_meta(
     by_design: bool,
     action: &'static str,
 ) -> RefusalMeta {
-    RefusalMeta {
-        slug,
-        sentence,
-        is_limit: false,
-        by_design,
-        action,
-    }
+    RefusalMeta { slug, sentence, is_limit: false, by_design, action }
 }
 
 const REFUSAL_META: [RefusalMeta; 25] = [
@@ -344,10 +338,7 @@ pub struct RefusalTrace {
 
 impl RefusalTrace {
     pub const fn new() -> Self {
-        Self {
-            records: Vec::new(),
-            used_arms: Vec::new(),
-        }
+        Self { records: Vec::new(), used_arms: Vec::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -370,10 +361,8 @@ impl RefusalTrace {
     /// a generic/cost reason on the same arm).
     pub fn record(&mut self, rec: RefusalRecord) {
         let cand_oid = rec.candidate.as_ref().map(|c| c.index_oid);
-        if let Some(existing) = self
-            .records
-            .iter_mut()
-            .find(|r| r.arm == rec.arm && r.candidate.as_ref().map(|c| c.index_oid) == cand_oid)
+        if let Some(existing) =
+            self.records.iter_mut().find(|r| r.arm == rec.arm && r.candidate.as_ref().map(|c| c.index_oid) == cand_oid)
         {
             let replace = rec.refused_rows > existing.refused_rows
                 || (rec.of_shape && existing.of_shape)
@@ -388,7 +377,6 @@ impl RefusalTrace {
 
     /// Reconciles active refusals by filtering out arms that were selected in the final plan.
     pub fn reconcile(&mut self) {
-        self.records
-            .retain(|r| !self.used_arms.iter().any(|u| u == &r.arm));
+        self.records.retain(|r| !self.used_arms.iter().any(|u| u == &r.arm));
     }
 }

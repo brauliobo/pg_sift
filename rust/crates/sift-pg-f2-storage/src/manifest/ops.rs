@@ -4,15 +4,9 @@ use core::ptr;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::manifest::edit::{merge_partition_bounds, split_partition_entry};
 use sift_f2_manifest::part_tail::validate_part_tail_payload;
-use sift_f2_manifest::partdir::{
-    dedup_sorted_leaves, int_search, leaf_search, validate_partdir_page_buf,
-};
-use sift_f2_manifest::partlist::{
-    decode_partlist_anchor_from_page, fold_entry, format_partlist_delta_page,
-};
-use sift_f2_manifest::wire::{
-    SiftColDeltaAnchor, SiftPartDesc, SiftPartDirKey, SiftPartitionEntry,
-};
+use sift_f2_manifest::partdir::{dedup_sorted_leaves, int_search, leaf_search, validate_partdir_page_buf};
+use sift_f2_manifest::partlist::{decode_partlist_anchor_from_page, fold_entry, format_partlist_delta_page};
+use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartDirKey, SiftPartitionEntry};
 use sift_host::{BlockNo, SiftError};
 use sift_pg_base::guard::opt_slice;
 pub unsafe fn sift_rs_mf_partlist_anchor(
@@ -22,9 +16,7 @@ pub unsafe fn sift_rs_mf_partlist_anchor(
     unsafe {
         let buf = page_ref(page, "sift_rs_mf_partlist_anchor")?;
         let Some(dst) = out.as_mut() else {
-            return Err(SiftError::invalid(
-                "sift_rs_mf_partlist_anchor: out must not be null",
-            ));
+            return Err(SiftError::invalid("sift_rs_mf_partlist_anchor: out must not be null"));
         };
         *dst = decode_partlist_anchor_from_page(buf)?;
         Ok(())
@@ -48,9 +40,7 @@ pub unsafe fn sift_rs_mf_format_delta_page(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ndrop < 0 || nadd < 0 || nupdate < 0 {
-            return Err(SiftError::invalid(
-                "sift_rs_mf_format_delta_page: negative counts",
-            ));
+            return Err(SiftError::invalid("sift_rs_mf_format_delta_page: negative counts"));
         }
         let buf = page_mut(img, "sift_rs_mf_format_delta_page")?;
         let drops = in_slice(drop_gens, ndrop as usize, "drop_gens")?;
@@ -71,11 +61,7 @@ pub unsafe fn sift_rs_mf_format_delta_page(
         )
     }
 }
-pub(crate) unsafe fn sift_mf_fold_entry(
-    e: *mut SiftPartitionEntry,
-    parts: &[SiftPartDesc],
-    _n: i32,
-) {
+pub(crate) unsafe fn sift_mf_fold_entry(e: *mut SiftPartitionEntry, parts: &[SiftPartDesc], _n: i32) {
     unsafe {
         let Some(entry) = e.as_mut() else {
             return;
@@ -119,40 +105,22 @@ pub(crate) unsafe fn sift_rs_part_tail_validate_payload(page: *const u8) -> *con
         Err(_) => c"a partition tail page has a header this format does not have".as_ptr(),
     }
 }
-pub unsafe fn sift_rs_mf_validate_dir_page(
-    page: *const u8,
-    blk: u32,
-    level: u16,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_mf_validate_dir_page(page: *const u8, blk: u32, level: u16) -> Result<(), sift_host::SiftError> {
     let buf = unsafe { page_ref(page, "sift_rs_mf_validate_dir_page") }?;
     validate_partdir_page_buf(buf, BlockNo::new(blk), level)
 }
-pub unsafe fn sift_rs_mf_leaf_search(
-    entries: *const SiftPartitionEntry,
-    n: i32,
-    key: *const u8,
-) -> i32 {
+pub unsafe fn sift_rs_mf_leaf_search(entries: *const SiftPartitionEntry, n: i32, key: *const u8) -> i32 {
     if entries.is_null() || key.is_null() || n <= 1 {
         return 0;
     }
-    let (slice, k) = unsafe {
-        (
-            opt_slice(entries, n.max(0) as usize),
-            &*key.cast::<BoundBytes>(),
-        )
-    };
+    let (slice, k) = unsafe { (opt_slice(entries, n.max(0) as usize), &*key.cast::<BoundBytes>()) };
     leaf_search(slice, k) as i32
 }
 pub unsafe fn sift_rs_mf_int_search(keys: *const SiftPartDirKey, n: i32, key: *const u8) -> i32 {
     if keys.is_null() || key.is_null() || n <= 1 {
         return 0;
     }
-    let (slice, k) = unsafe {
-        (
-            opt_slice(keys, n.max(0) as usize),
-            &*key.cast::<BoundBytes>(),
-        )
-    };
+    let (slice, k) = unsafe { (opt_slice(keys, n.max(0) as usize), &*key.cast::<BoundBytes>()) };
     int_search(slice, k) as i32
 }
 pub fn sift_rs_mf_dedup_leaves(leaves: &mut [i32], n: u32) -> i32 {
@@ -168,9 +136,7 @@ fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
     }
     let name = unsafe { CStr::from_ptr(rel_name) }.to_string_lossy();
     match err.into_kind() {
-        sift_host::SiftErrorKind::InvalidParam { msg } => {
-            SiftError::invalid(format!("sift index \"{name}\": {msg}"))
-        }
+        sift_host::SiftErrorKind::InvalidParam { msg } => SiftError::invalid(format!("sift index \"{name}\": {msg}")),
         sift_host::SiftErrorKind::Prereq { msg, detail, hint } => {
             SiftError::prereq(format!("sift index \"{name}\": {msg}"), hint).with_detail(detail)
         }
@@ -189,20 +155,17 @@ pub unsafe fn sift_rs_mf_split_entry(
     out_retired_tail: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (Some(entry), Some(new_dst), Some(tail_dst)) =
-            (ent.as_mut(), out_new.as_mut(), out_retired_tail.as_mut())
+        let (Some(entry), Some(new_dst), Some(tail_dst)) = (ent.as_mut(), out_new.as_mut(), out_retired_tail.as_mut())
         else {
-            return Err(SiftError::invalid(
-                "sift_rs_mf_split_entry: null entry or output pointer",
-            ));
+            return Err(SiftError::invalid("sift_rs_mf_split_entry: null entry or output pointer"));
         };
         if split_key.is_null() {
             return Err(SiftError::invalid("sift_rs_mf_split_entry: null split_key"));
         }
         let sk = &*split_key.cast::<BoundBytes>();
         let part_slice = parts;
-        let (neu, retired_tail) = split_partition_entry(entry, sk, new_id, part_slice)
-            .map_err(|e| prefix_rel_err(rel_name, e))?;
+        let (neu, retired_tail) =
+            split_partition_entry(entry, sk, new_id, part_slice).map_err(|e| prefix_rel_err(rel_name, e))?;
         *new_dst = neu;
         *tail_dst = retired_tail.map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32);
         Ok(())

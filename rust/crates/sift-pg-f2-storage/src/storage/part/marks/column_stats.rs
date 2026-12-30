@@ -1,7 +1,7 @@
 use super::*;
 use crate::f2::storage::meta::{
-    daymask::sift_daymask_concat, key_marks::sift_key_marks_concat,
-    mstats_build::sift_mstats_merge, stats::sift_col_stats_merge_with_mstats,
+    daymask::sift_daymask_concat, key_marks::sift_key_marks_concat, mstats_build::sift_mstats_merge,
+    stats::sift_col_stats_merge_with_mstats,
 };
 use sift_abi::handles::SiftMStatsBuilder;
 use sift_pg_base::pg::frame::pg_result;
@@ -40,10 +40,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
             return;
         }
         let kind = (*col.cast::<CColIn>()).kind;
-        let mut last = CKeyVal {
-            isnull: true,
-            ..CKeyVal::default()
-        };
+        let mut last = CKeyVal { isnull: true, ..CKeyVal::default() };
         for r in 0..nrows {
             let v = sift_f2_marks_cell_val(col.cast(), r);
             if v.isnull || (!last.isnull && same_key_val(kind, &last, &v)) {
@@ -53,11 +50,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
             if kind == (SIFT_CELL_STR as i32) {
                 sift_f2d_ndv_add_bytes(ndv, v.p, v.len);
             } else {
-                let bits = if kind == (SIFT_CELL_INT as i32) {
-                    v.i
-                } else {
-                    v.f.to_bits() as i64
-                };
+                let bits = if kind == (SIFT_CELL_INT as i32) { v.i } else { v.f.to_bits() as i64 };
                 sift_f2d_ndv_add_i64(ndv, bits);
             }
         }
@@ -116,12 +109,7 @@ fn fold_col_runs<K: Eq + Copy>(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_mstats_granule(
-    mb: *mut SiftMStatsBuilder,
-    cols: *const u8,
-    nc: c_int,
-    nrows: c_int,
-) {
+pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols: *const u8, nc: c_int, nrows: c_int) {
     unsafe {
         if mb.is_null() || cols.is_null() || nc <= 0 || nrows <= 0 {
             return;
@@ -137,17 +125,12 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                 break;
             }
             let col_c = &*cols_p.add(c);
-            if col_c.group1 != 0
-                || (col_c.kind != (SIFT_CELL_INT as i32) && col_c.kind != (SIFT_CELL_STR as i32))
-            {
+            if col_c.group1 != 0 || (col_c.kind != (SIFT_CELL_INT as i32) && col_c.kind != (SIFT_CELL_STR as i32)) {
                 continue;
             }
             for d in (c + 1)..ncu {
                 let col_d = &*cols_p.add(d);
-                if col_d.group1 == 0
-                    && (col_d.kind == (SIFT_CELL_INT as i32)
-                        || col_d.kind == (SIFT_CELL_STR as i32))
-                {
+                if col_d.group1 == 0 && (col_d.kind == (SIFT_CELL_INT as i32) || col_d.kind == (SIFT_CELL_STR as i32)) {
                     pairs.push((c, d));
                     if let Some(p) = in_pair.get_mut(c) {
                         *p = true;
@@ -160,14 +143,9 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
             }
         }
         let mut cached_hashes: Vec<Vec<u64>> = vec![Vec::new(); ncu];
-        for (c, col_ref) in sift_pg_base::guard::opt_slice(cols_p, ncu)
-            .iter()
-            .enumerate()
-        {
+        for (c, col_ref) in sift_pg_base::guard::opt_slice(cols_p, ncu).iter().enumerate() {
             let kind = col_ref.kind;
-            if col_ref.group1 > 0
-                || (kind != (SIFT_CELL_INT as i32) && kind != (SIFT_CELL_STR as i32))
-            {
+            if col_ref.group1 > 0 || (kind != (SIFT_CELL_INT as i32) && kind != (SIFT_CELL_STR as i32)) {
                 continue;
             }
             let keep_h = in_pair.get(c).copied().unwrap_or(false);
@@ -184,10 +162,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                     |v, h, len| builder.add_int_hashed(c, v, h, len),
                 );
             } else if !col_ref.dcode.is_null() && !col_ref.pdict.is_null() {
-                let (dcodes, pd) = (
-                    sift_pg_base::guard::opt_slice(col_ref.dcode, nr),
-                    &*col_ref.pdict,
-                );
+                let (dcodes, pd) = (sift_pg_base::guard::opt_slice(col_ref.dcode, nr), &*col_ref.pdict);
                 let dn = pd.n as usize;
                 let mut dhash = vec![0u64; dn];
                 let mut dseen = vec![false; dn];
@@ -225,10 +200,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                     if col_is_null(col_ref, r) {
                         continue;
                     }
-                    let (p, slen) = (
-                        (*col_ref.s.add(r)).cast::<u8>(),
-                        *col_ref.slen.add(r) as usize,
-                    );
+                    let (p, slen) = ((*col_ref.s.add(r)).cast::<u8>(), *col_ref.slen.add(r) as usize);
                     let cur_s = sift_pg_base::guard::opt_slice(p, slen);
                     if has_run && slen == run_slen {
                         let prev_s = sift_pg_base::guard::opt_slice(run_p, run_slen);
@@ -273,10 +245,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                 if col_is_null(ca_r, r) || col_is_null(cb_r, r) {
                     continue;
                 }
-                let (ha_v, hb_v) = (
-                    ha_arr.get(r).copied().unwrap_or(0),
-                    hb_arr.get(r).copied().unwrap_or(0),
-                );
+                let (ha_v, hb_v) = (ha_arr.get(r).copied().unwrap_or(0), hb_arr.get(r).copied().unwrap_or(0));
                 let (ha, hb) = if swapped { (hb_v, ha_v) } else { (ha_v, hb_v) };
                 builder.add_joint_slot_hash(slot, ha, hb);
             }
@@ -284,12 +253,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_col_stats_codes(
-    b: *mut c_void,
-    c: c_int,
-    dict: *const CDictEnc,
-    seen: *const u64,
-) {
+pub unsafe extern "C" fn sift_f2_col_stats_codes(b: *mut c_void, c: c_int, dict: *const CDictEnc, seen: *const u64) {
     unsafe {
         let ndv = sift_f2d_col_stats_ndv(b, c);
         let dr = &*dict;
@@ -310,10 +274,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
 ) -> *mut c_void {
     unsafe {
         if !dicts.is_null() {
-            for (c, &d) in sift_pg_base::guard::opt_slice(dicts, nc.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (c, &d) in sift_pg_base::guard::opt_slice(dicts, nc.max(0) as usize).iter().enumerate() {
                 if d.is_null() {
                     continue;
                 }
@@ -344,17 +305,9 @@ pub unsafe fn sift_rs_part_col_stats(
             sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, output, &mut blob, eb)
         })?;
         let hdr = &*part.cast::<CPartHeaderData>();
-        let emsg = crate::f2::storage::meta::stats::sift_col_stats_open(
-            blob,
-            len,
-            hdr.ncols,
-            hdr.ngranules,
-            cs.cast(),
-        );
+        let emsg = crate::f2::storage::meta::stats::sift_col_stats_open(blob, len, hdr.ncols, hdr.ngranules, cs.cast());
         if !emsg.is_null() {
-            let s = core::ffi::CStr::from_ptr(emsg)
-                .to_str()
-                .unwrap_or("corrupt col stats");
+            let s = core::ffi::CStr::from_ptr(emsg).to_str().unwrap_or("corrupt col stats");
             return Err(corrupt_err(format!("{s}.")));
         }
         *ok_out = true;
@@ -371,50 +324,37 @@ pub unsafe fn sift_rs_f2_marks_join(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
-        let read_all_blobs =
-            |tag: u16| -> Result<(Vec<*const c_void>, Vec<u64>, usize), sift_host::SiftError> {
-                let mut blobs: Vec<*const c_void> = vec![ptr::null(); nu];
-                let mut lens: Vec<u64> = vec![0; nu];
-                let mut have = 0usize;
-                for i in 0..nu {
-                    let mut b = ptr::null_mut();
-                    let mut l = 0u64;
-                    if let Err(e) = sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
-                        rel,
-                        *src.add(i),
-                        tag,
-                        &mut l,
-                        &mut b
-                    )) {
-                        for pb in &blobs[..i] {
-                            if !pb.is_null() {
-                                pg_free(pb.cast_mut());
-                            }
+        let read_all_blobs = |tag: u16| -> Result<(Vec<*const c_void>, Vec<u64>, usize), sift_host::SiftError> {
+            let mut blobs: Vec<*const c_void> = vec![ptr::null(); nu];
+            let mut lens: Vec<u64> = vec![0; nu];
+            let mut have = 0usize;
+            for i in 0..nu {
+                let mut b = ptr::null_mut();
+                let mut l = 0u64;
+                if let Err(e) =
+                    sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, *src.add(i), tag, &mut l, &mut b))
+                {
+                    for pb in &blobs[..i] {
+                        if !pb.is_null() {
+                            pg_free(pb.cast_mut());
                         }
-                        return Err(e);
                     }
-                    blobs[i] = b;
-                    lens[i] = l;
-                    if !b.is_null() {
-                        have += 1;
-                    }
+                    return Err(e);
                 }
-                Ok((blobs, lens, have))
-            };
+                blobs[i] = b;
+                lens[i] = l;
+                if !b.is_null() {
+                    have += 1;
+                }
+            }
+            Ok((blobs, lens, have))
+        };
         let (mblobs, mlens, mhave) = read_all_blobs(SEC_MERGEABLE_STATS)?;
         if mhave == nu && nu > 0 {
             let mut mlen = 0u64;
             let mjoined = sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen);
             if !mjoined.is_null() {
-                sift_f2d_part_add_section(
-                    secs,
-                    nsec,
-                    SEC_MERGEABLE_STATS,
-                    0,
-                    mjoined.cast(),
-                    mlen,
-                    false,
-                );
+                sift_f2d_part_add_section(secs, nsec, SEC_MERGEABLE_STATS, 0, mjoined.cast(), mlen, false);
             }
         }
         let specs = [
@@ -436,26 +376,14 @@ pub unsafe fn sift_rs_f2_marks_join(
             };
             if have == nu && nu > 0 {
                 let mut len = 0u64;
-                let (mbp, mlp) = if mhave == nu {
-                    (mblobs.as_ptr(), mlens.as_ptr())
-                } else {
-                    (ptr::null(), ptr::null())
-                };
+                let (mbp, mlp) =
+                    if mhave == nu { (mblobs.as_ptr(), mlens.as_ptr()) } else { (ptr::null(), ptr::null()) };
                 let joined = match tag {
-                    SEC_KEY_MARKS => {
-                        sift_key_marks_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
+                    SEC_KEY_MARKS => sift_key_marks_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len),
+                    SEC_COL_STATS => {
+                        sift_col_stats_merge_with_mstats(blobs.as_ptr(), lens.as_ptr(), mbp, mlp, n, &mut len)
                     }
-                    SEC_COL_STATS => sift_col_stats_merge_with_mstats(
-                        blobs.as_ptr(),
-                        lens.as_ptr(),
-                        mbp,
-                        mlp,
-                        n,
-                        &mut len,
-                    ),
-                    SEC_TIME_DAYMASK => {
-                        sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
-                    }
+                    SEC_TIME_DAYMASK => sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len),
                     _ => ptr::null_mut(),
                 };
                 if !joined.is_null() {

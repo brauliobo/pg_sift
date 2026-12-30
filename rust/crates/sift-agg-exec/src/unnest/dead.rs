@@ -4,14 +4,10 @@
 use crate::agg_tail::SAGG_SRC_DIM;
 use crate::unnest::plan::{SAGG_SRC_ATTR, SAGG_SRC_ELEM};
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
-use sift_abi::pg::{
-    BOOLOID, BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID,
-};
+use sift_abi::pg::{BOOLOID, BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID};
 
 use crate::unnest::exists::{ELEM_FN_EACH, ELEM_FN_MEMBERS};
-use crate::unnest::plan::{
-    SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI,
-};
+use crate::unnest::plan::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI};
 
 /// Per-dim metadata input to [`classify_two_filter_dims`].
 #[derive(Copy, Clone, Debug, Default)]
@@ -54,12 +50,7 @@ pub fn find_dead_left_dim(ndims: usize, ok_mask: u32, guard_dims: &[u32]) -> i32
 
 /// Finds the first unused unguarded LEFT dimension (`sift_two_unused_left_dim`).
 #[must_use]
-pub fn find_unused_left_dim(
-    key_raises: bool,
-    ndims: usize,
-    guard_dims: &[u32],
-    eligible_mask: u32,
-) -> i32 {
+pub fn find_unused_left_dim(key_raises: bool, ndims: usize, guard_dims: &[u32], eligible_mask: u32) -> i32 {
     if key_raises {
         return -1;
     }
@@ -69,18 +60,14 @@ pub fn find_unused_left_dim(
 /// Classifies all inner star dimensions for two-level preagg planning
 /// (`sift_agg_two_filter_dims_ok` in `src/agg/unnest/cells_two_dead.c`).
 #[must_use]
-pub fn classify_two_filter_dims(
-    dims: &[TwoFilterDimMeta],
-    unused_left_dim: i32,
-) -> TwoFilterDimsResult {
+pub fn classify_two_filter_dims(dims: &[TwoFilterDimMeta], unused_left_dim: i32) -> TwoFilterDimsResult {
     let mut has_range = false;
     let mut lookup_dims = 0u32;
     let mut dead_left = -1i32;
 
     for (d, dm) in dims.iter().enumerate() {
         let di = d as i32;
-        let const_inner =
-            (dm.mode == SAGG_J_INNER_EQUI || dm.mode == SAGG_J_SEMI_EQUI) && dm.nkeys == 0;
+        let const_inner = (dm.mode == SAGG_J_INNER_EQUI || dm.mode == SAGG_J_SEMI_EQUI) && dm.nkeys == 0;
         let lookup = dm.mode == SAGG_J_INNER_EQUI
             && dm.npay > 0
             && (const_inner || dm.ftype0_cls == SAGG_C_I32 || dm.ftype0_cls == SAGG_C_I64);
@@ -90,25 +77,13 @@ pub fn classify_two_filter_dims(
             dead_left = di;
             continue;
         }
-        let fact_probe_ok = if lookup || routed {
-            dm.fact_probe_repeated
-        } else {
-            dm.fact_probe_normal
-        };
+        let fact_probe_ok = if lookup || routed { dm.fact_probe_repeated } else { dm.fact_probe_normal };
         if dm.first_row || dm.probed || (!const_inner && !fact_probe_ok) || dm.has_on {
-            return TwoFilterDimsResult {
-                ok: false,
-                dead_left,
-                lookup_dims: 0,
-            };
+            return TwoFilterDimsResult { ok: false, dead_left, lookup_dims: 0 };
         }
         if dm.mode == SAGG_J_RANGE_SMALL {
             if has_range || dm.fatt0 <= 0 {
-                return TwoFilterDimsResult {
-                    ok: false,
-                    dead_left,
-                    lookup_dims: 0,
-                };
+                return TwoFilterDimsResult { ok: false, dead_left, lookup_dims: 0 };
             }
             has_range = true;
         } else if (dm.mode == SAGG_J_INNER_EQUI || dm.mode == SAGG_J_SEMI_EQUI) && dm.npay == 0 {
@@ -118,18 +93,10 @@ pub fn classify_two_filter_dims(
                 lookup_dims |= 1u32 << (d as u32);
             }
         } else {
-            return TwoFilterDimsResult {
-                ok: false,
-                dead_left,
-                lookup_dims: 0,
-            };
+            return TwoFilterDimsResult { ok: false, dead_left, lookup_dims: 0 };
         }
     }
-    TwoFilterDimsResult {
-        ok: true,
-        dead_left,
-        lookup_dims,
-    }
+    TwoFilterDimsResult { ok: true, dead_left, lookup_dims }
 }
 
 /// Checks whether a `jexpr` dim payload column is injective (`sift_two_jexpr_injective_dim_pay`).
@@ -154,18 +121,7 @@ pub const fn jexpr_injective_col_ok(
     {
         return false;
     }
-    matches!(
-        typid,
-        TEXTOID
-            | VARCHAROID
-            | BPCHAROID
-            | INT2OID
-            | INT4OID
-            | INT8OID
-            | BOOLOID
-            | DATEOID
-            | UUIDOID
-    )
+    matches!(typid, TEXTOID | VARCHAROID | BPCHAROID | INT2OID | INT4OID | INT8OID | BOOLOID | DATEOID | UUIDOID)
 }
 
 fn lookup_attnum_in(slot: i16, slots: &[i16], attnums: &[i16]) -> i16 {
@@ -267,9 +223,7 @@ pub fn compute_recfn_layout(
     col_types: &[u32],
     col_kinds: &[bool],
 ) -> RecFnLayout {
-    let n = (ncols.max(0) as usize)
-        .min(col_types.len())
-        .min(col_kinds.len());
+    let n = (ncols.max(0) as usize).min(col_types.len()).min(col_kinds.len());
     let mut kind_slot = -1i32;
     if fn_kind >= ELEM_FN_EACH {
         for (i, &is_kind) in col_kinds.iter().enumerate().take(n).skip(2) {
@@ -294,11 +248,7 @@ pub fn compute_recfn_layout(
             }
         }
     }
-    RecFnLayout {
-        kind_slot,
-        desc_natts,
-        has_late,
-    }
+    RecFnLayout { kind_slot, desc_natts, has_late }
 }
 
 /// Checks whether a float8 value converted from `numeric` requires exact-ordering tie-breaking
@@ -314,11 +264,7 @@ pub fn numeric_f8_needs_tiebreak(fv: f64) -> bool {
 #[inline]
 #[must_use]
 pub fn numeric_f8_tiebreak(fv: f64, cmp: i32) -> f64 {
-    if cmp > 0 {
-        fv.next_up()
-    } else {
-        fv.next_down()
-    }
+    if cmp > 0 { fv.next_up() } else { fv.next_down() }
 }
 
 /// Checks whether an outer dimension `md` meets the header prerequisites for `test_dim_outer_ok`
@@ -365,11 +311,7 @@ pub const fn test_dim_outer_key_ok(
         && fatt > 0
         && !fatt_is_json
         && ftype != JSONBOID
-        && if has_relid {
-            kvarno == 0
-        } else {
-            kvarno_in_drel
-        }
+        && if has_relid { kvarno == 0 } else { kvarno_in_drel }
 }
 
 /// Checks a non-expression key in `test_dim_keys_ok` (`src/agg/unnest/test_dim.c`).

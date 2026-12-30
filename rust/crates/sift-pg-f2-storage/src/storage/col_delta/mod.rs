@@ -9,13 +9,12 @@ pub mod srv_stage;
 pub mod validate;
 pub use self::pg_leaves::sift_cd_pg_delta_changes;
 pub(crate) use self::pg_leaves::{
-    sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_locate_ord_try,
-    sift_cd_pg_locate_pub_if_try, sift_cd_pg_move_deleted_try, sift_cd_pg_part_spec_clone_try,
-    sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_point_row_read_try,
-    sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try, sift_cd_pg_snapshot_map_try,
+    sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try,
+    sift_cd_pg_move_deleted_try, sift_cd_pg_part_spec_clone_try, sift_cd_pg_part_tail_read_captured_try,
+    sift_cd_pg_point_row_read_try, sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try, sift_cd_pg_snapshot_map_try,
     sift_cd_pg_stage_action_try, sift_cd_pg_stage_upd_prep_try, sift_cd_pg_store_spec_try,
-    sift_cd_pg_validate_locate_try, sift_cd_pg_vis_filter, sift_cd_pg_vis_inserted,
-    sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
+    sift_cd_pg_validate_locate_try, sift_cd_pg_vis_filter, sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try,
+    sift_cd_pg_xid_cache_init,
 };
 pub use self::pg_op::sift_cd_pg_rel_info;
 pub(crate) use self::pg_op::{
@@ -23,17 +22,14 @@ pub(crate) use self::pg_op::{
     sift_cd_pg_horizon_pinned_try, sift_cd_pg_host_load_info_try, sift_cd_pg_l0_scan_try,
 };
 use crate::f2::storage::abi::base::CColPred;
-use crate::f2::storage::abi::structs::{
-    CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::common::err_from_buf;
 use core::ffi::{c_char, c_int, c_void};
 pub use pg_op::sift_cd_pg_mcxt_op;
 use pg_op::{
-    sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try,
-    sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try, sift_cd_pg_scan_info,
-    sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try, sift_cd_pg_stage_fields,
-    sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write,
+    sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try,
+    sift_cd_pg_restore_step_try, sift_cd_pg_scan_info, sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try,
+    sift_cd_pg_stage_fields, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write,
     sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
 };
 use sift_abi::ffi::CRelFileLocator;
@@ -150,10 +146,8 @@ pub struct CSiftF2GranuleBufPrefix {
 pub use crate::host::CXidCache;
 pub use sift_pg_table::leaf::CMetaCommon;
 pub use sift_pg_table::types::CF2KeyRange;
-pub(crate) type RowAcceptFn =
-    unsafe fn(*const c_void, *const CSiftPartitionEntry, c_int, *mut c_void) -> bool;
-pub(crate) type LocateRemapFn =
-    unsafe fn(*const c_void, *const c_void, u64, *mut CSiftF2Loc, *mut c_void) -> bool;
+pub(crate) type RowAcceptFn = unsafe fn(*const c_void, *const CSiftPartitionEntry, c_int, *mut c_void) -> bool;
+pub(crate) type LocateRemapFn = unsafe fn(*const c_void, *const c_void, u64, *mut CSiftF2Loc, *mut c_void) -> bool;
 pub(crate) unsafe fn sift_col_delta_ops_make(
     ops: *mut CCdOps,
     ctx: *mut c_void,
@@ -184,9 +178,7 @@ pub struct McxtRestoreGuard {
 }
 impl McxtRestoreGuard {
     pub unsafe fn switch_to(cx: *mut HostMemCtx) -> Self {
-        Self {
-            _guard: unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) },
-        }
+        Self { _guard: unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) } }
     }
 }
 #[inline]
@@ -207,12 +199,7 @@ pub fn cd_att_bit(attnum: i16) -> u64 {
     h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15u64);
     1u64 << ((h >> 58) as u32)
 }
-pub(crate) fn cd_corrupt(
-    rel: *mut HostRel,
-    msg: *const c_char,
-    part_id: u64,
-    has_part: bool,
-) -> SiftError {
+pub(crate) fn cd_corrupt(rel: *mut HostRel, msg: *const c_char, part_id: u64, has_part: bool) -> SiftError {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_cd_pg_corrupt_try(rel, msg, part_id, has_part, &mut eb) };
     err_from_buf(st, &eb)
@@ -223,16 +210,15 @@ pub(crate) fn cd_serial_err(rel: *mut HostRel, recycled: bool, part_id: u64) -> 
     err_from_buf(st, &eb)
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_col_delta: sift_pg_base::FnTable<10> =
-    sift_pg_base::FnTable([
-        srv_scan::sift_cdi_map_granule as *const (),
-        srv_scan::sift_cdi_map_patch as *const (),
-        srv_scan::sift_cdi_map_remap_tids as *const (),
-        srv_scan::sift_cdi_read_tids as *const (),
-        srv_scan::sift_cdi_remap_load as *const (),
-        srv_stage::sift_cdi_flush_remapped_delete as *const (),
-        srv_stage::sift_cdi_stage_update as *const (),
-        validate::sift_cdi_validation_begin as *const (),
-        validate::sift_cdi_validation_end as *const (),
-        validate::sift_cdi_validation_holds as *const (),
-    ]);
+pub static sift_vtbl_f2_storage_storage_col_delta: sift_pg_base::FnTable<10> = sift_pg_base::FnTable([
+    srv_scan::sift_cdi_map_granule as *const (),
+    srv_scan::sift_cdi_map_patch as *const (),
+    srv_scan::sift_cdi_map_remap_tids as *const (),
+    srv_scan::sift_cdi_read_tids as *const (),
+    srv_scan::sift_cdi_remap_load as *const (),
+    srv_stage::sift_cdi_flush_remapped_delete as *const (),
+    srv_stage::sift_cdi_stage_update as *const (),
+    validate::sift_cdi_validation_begin as *const (),
+    validate::sift_cdi_validation_end as *const (),
+    validate::sift_cdi_validation_holds as *const (),
+]);

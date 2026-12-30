@@ -59,9 +59,7 @@ fn collect_union_arms<H: PlanTailHost>(
     arms: &mut Vec<u64>,
 ) -> Result<bool, H::Error> {
     let mut pairs = Vec::new();
-    let ok = collect_union_all_arms(h, rtable, node, max_arms, true, &mut pairs, &mut |sub| {
-        scalar_agg_arm_ok(h, sub)
-    })?;
+    let ok = collect_union_all_arms(h, rtable, node, max_arms, true, &mut pairs, &mut |sub| scalar_agg_arm_ok(h, sub))?;
     if ok {
         arms.extend(pairs.into_iter().map(|(_, sub)| sub));
     }
@@ -153,9 +151,7 @@ fn expr_matches_col<H: PlanTailHost>(
     want_coll: u64,
 ) -> Result<bool, H::Error> {
     let (et, em, ec) = h.expr_type_info(e)?;
-    Ok(et == want_type
-        && em == want_typmod
-        && (ec == want_coll || ec == PT_OID_INVALID || want_coll == PT_OID_INVALID))
+    Ok(et == want_type && em == want_typmod && (ec == want_coll || ec == PT_OID_INVALID || want_coll == PT_OID_INVALID))
 }
 
 fn rewrite_outer_agg_expr<H: PlanTailHost>(
@@ -178,11 +174,8 @@ fn rewrite_outer_agg_expr<H: PlanTailHost>(
         let a1 = h.read_aggref(n)?;
         let aggtype = a1[0] >> 32;
         let aggcoll = a1[1] & 0xFFFF_FFFF;
-        let v = h.build_var(
-            (2u64) | (((2 + idx) as u64) << 32),
-            aggtype | (u64::from((-1i32) as u32) << 32),
-            aggcoll,
-        )?;
+        let v =
+            h.build_var((2u64) | (((2 + idx) as u64) << 32), aggtype | (u64::from((-1i32) as u32) << 32), aggcoll)?;
         let nb = h.bitmap_copy(nulled_bms)?;
         h.set_var_nulling(v, nb)?;
         if h.expr_is_pg_count(n)? != 0 {
@@ -225,10 +218,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     }
     let setop = h.read_grouping(q)?[3];
     let mut arms = Vec::new();
-    if !collect_union_arms(h, qi.rtable, setop, nrtes, &mut arms)?
-        || arms.len() != nrtes
-        || arms.len() < 2
-    {
+    if !collect_union_arms(h, qi.rtable, setop, nrtes, &mut arms)? || arms.len() != nrtes || arms.len() < 2 {
         return Ok(0);
     }
     if !matching_base_rel(h, &arms)? {
@@ -289,9 +279,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
             return Ok(0);
         }
         let op = h.op_info(aq[0])?;
-        if h.list_len(op.args)? != 2
-            || h.expr_coll_det(op.inputcollid)? == 0
-            || h.expr_op_props(op.opno, 0, 0)?[0] == 0
+        if h.list_len(op.args)? != 2 || h.expr_coll_det(op.inputcollid)? == 0 || h.expr_op_props(op.opno, 0, 0)?[0] == 0
         {
             return Ok(0);
         }
@@ -322,11 +310,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
         if key_var == 0 {
             let tc = h.expr_typecache(vi.vartype)?;
             let arr = h.expr_func_props(vi.vartype)?[3];
-            if tc[0] == PT_OID_INVALID
-                || tc[1] == PT_OID_INVALID
-                || arr == PT_OID_INVALID
-                || opno != tc[0]
-            {
+            if tc[0] == PT_OID_INVALID || tc[1] == PT_OID_INVALID || arr == PT_OID_INVALID || opno != tc[0] {
                 return Ok(0);
             }
             key_var = lhs;
@@ -427,15 +411,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     meta.push((key_type & 0xFFFF_FFFF) | ((eq_op & 0xFFFF_FFFF) << 32));
     meta.push((key_coll & 0xFFFF_FFFF) | ((u64::from(key_typmod as u32)) << 32));
     meta.extend_from_slice(&key_consts);
-    let built = h.ext(
-        UB_EXT_BUILD_VALUES_AND_JOIN,
-        q,
-        setop,
-        arms.len() as u64,
-        ncols as i32,
-        &meta,
-        &col_flags,
-    )?;
+    let built = h.ext(UB_EXT_BUILD_VALUES_AND_JOIN, q, setop, arms.len() as u64, ncols as i32, &meta, &col_flags)?;
     if built[0] == 0 {
         return Ok(0);
     }
@@ -460,11 +436,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
         let c = col as usize;
         let new_expr = if col_is_const[c] {
             let (wt, wm, wc) = (col_types[c], col_mods[c], col_colls[c]);
-            h.build_var(
-                1u64 | ((val_att[c] as u64) << 32),
-                wt | (u64::from(wm as u32) << 32),
-                wc,
-            )?
+            h.build_var(1u64 | ((val_att[c] as u64) << 32), wt | (u64::from(wm as u32) << 32), wc)?
         } else {
             let src = h.copy_obj(h.tle_info(arm_tles[0][c])?.expr)?;
             rewrite_outer_agg_expr(h, src, &inner_aggs, nulled_bms)?
@@ -494,8 +466,7 @@ fn walk_union_buckets<H: PlanTailHost>(
     h.check_interrupts()?;
     if h.tag(n)? == PT_TAG_QUERY {
         let qi = h.query_info(n)?;
-        if (qi.flags & PT_QF_SELECT) != 0 && (qi.flags & (PT_QF_HAS_ROWMARKS | PT_QF_HAS_RLS)) == 0
-        {
+        if (qi.flags & PT_QF_SELECT) != 0 && (qi.flags & (PT_QF_HAS_ROWMARKS | PT_QF_HAS_RLS)) == 0 {
             let na = rewrite_union_buckets(h, n)?;
             if na > 0 {
                 *changed = true;
@@ -523,10 +494,7 @@ fn walk_union_buckets<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_union_buckets_rewrite`.
-pub(crate) fn run_union_buckets_rewrite<H: PlanTailHost>(
-    h: &H,
-    q: u64,
-) -> Result<(bool, usize), H::Error> {
+pub(crate) fn run_union_buckets_rewrite<H: PlanTailHost>(h: &H, q: u64) -> Result<(bool, usize), H::Error> {
     if q == 0 {
         return Ok((false, 0));
     }

@@ -1,8 +1,6 @@
 use super::layout::ScanState;
 use crate::common::err_failed;
-use crate::leaf::pg::{
-    pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux,
-};
+use crate::leaf::pg::{pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux};
 use crate::scan::am_exec::pa_zones_check_impl;
 use crate::scan::bridge::CSiftTidIndexEntry;
 use crate::scan::frontier::CSiftF2Bound;
@@ -29,22 +27,13 @@ unsafe fn scan_opaque<'a>(scan: *const sift_abi::HostIndexScan) -> &'a mut ScanS
 }
 use crate::scan::bridge::sift_cdi_map_remaps;
 /* ---- 15 zero-hook direct F2Scan setter exports (`fetch.c`) ---- */
-pub(crate) unsafe fn sift_f2_scan_set_part_sink(
-    scan: *mut sift_abi::HostIndexScan,
-    part_sink: *const c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_part_sink(scan: *mut sift_abi::HostIndexScan, part_sink: *const c_void) {
     unsafe { scan_opaque(scan).part_sink = part_sink };
 }
-pub(crate) unsafe fn sift_f2_scan_set_part_dict_sink(
-    scan: *mut sift_abi::HostIndexScan,
-    sink: *const c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_part_dict_sink(scan: *mut sift_abi::HostIndexScan, sink: *const c_void) {
     unsafe { scan_opaque(scan).part_dict_sink = sink };
 }
-pub(crate) unsafe fn sift_f2_scan_set_zone_sink(
-    scan: *mut sift_abi::HostIndexScan,
-    zone_sink: *const c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_zone_sink(scan: *mut sift_abi::HostIndexScan, zone_sink: *const c_void) {
     unsafe { scan_opaque(scan).zone_sink = zone_sink };
 }
 pub(crate) unsafe fn sift_f2_scan_set_bound(
@@ -69,33 +58,19 @@ pub(crate) unsafe fn sift_f2_scan_set_gran_sink(
         s.gran_arg = gran_arg;
     }
 }
-pub(crate) unsafe fn sift_f2_scan_count_granules(
-    scan: *mut sift_abi::HostIndexScan,
-    counts: *mut c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_count_granules(scan: *mut sift_abi::HostIndexScan, counts: *mut c_void) {
     unsafe { scan_opaque(scan).grans = counts.cast() };
 }
-pub(crate) unsafe fn sift_f2_scan_set_pin_win(
-    scan: *mut sift_abi::HostIndexScan,
-    win: *mut c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_pin_win(scan: *mut sift_abi::HostIndexScan, win: *mut c_void) {
     unsafe { scan_opaque(scan).pinwin = win };
 }
-pub(crate) unsafe fn sift_f2_scan_set_dict_leaves(
-    scan: *mut sift_abi::HostIndexScan,
-    dict_leaf: *const bool,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_dict_leaves(scan: *mut sift_abi::HostIndexScan, dict_leaf: *const bool) {
     unsafe { scan_opaque(scan).sink_dict = dict_leaf };
 }
 pub(crate) unsafe fn sift_f2_scan_set_deferred(scan: *mut sift_abi::HostIndexScan, deferred: bool) {
     unsafe { scan_opaque(scan).sink_deferred = deferred };
 }
-pub unsafe fn sift_f2_scan_set_bridge(
-    scan: *mut c_void,
-    bridge: *const c_void,
-    seen: *mut u64,
-    skipped: *mut u64,
-) {
+pub unsafe fn sift_f2_scan_set_bridge(scan: *mut c_void, bridge: *const c_void, seen: *mut u64, skipped: *mut u64) {
     unsafe {
         let s = scan_opaque(scan.cast());
         s.bridge = bridge;
@@ -103,11 +78,7 @@ pub unsafe fn sift_f2_scan_set_bridge(
         s.bridge_skipped = skipped;
     }
 }
-pub(crate) unsafe fn sift_f2_scan_set_tid_range(
-    scan: *mut sift_abi::HostIndexScan,
-    lo: u64,
-    hi: u64,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_tid_range(scan: *mut sift_abi::HostIndexScan, lo: u64, hi: u64) {
     unsafe {
         let s = scan_opaque(scan);
         s.tid_range = true;
@@ -118,10 +89,7 @@ pub(crate) unsafe fn sift_f2_scan_set_tid_range(
 pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router: *const c_void) {
     unsafe { scan_opaque(scan.cast()).router = router };
 }
-pub(crate) unsafe fn sift_f2_scan_set_row_mask(
-    scan: *mut sift_abi::HostIndexScan,
-    mask: *const c_void,
-) {
+pub(crate) unsafe fn sift_f2_scan_set_row_mask(scan: *mut sift_abi::HostIndexScan, mask: *const c_void) {
     unsafe { scan_opaque(scan).row_mask = mask };
 }
 pub unsafe fn sift_f2_scan_skip_parts(scan: *mut c_void, gens: *const u64, ngens: c_int) {
@@ -160,14 +128,8 @@ pub unsafe fn sift_f2_scan_used_cols(
             return 0;
         }
         let base = &*s.cast::<ScanState>();
-        let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) = (
-            base.preds,
-            base.npred,
-            base.sink,
-            base.nret,
-            base.sink_leaves,
-            base.nsink_leaves,
-        );
+        let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) =
+            (base.preds, base.npred, base.sink, base.nret, base.sink_leaves, base.nsink_leaves);
         let sch = &*schema;
         let ncols = sch.ncols.max(0) as usize;
         let cols_sl = opt_slice(sch.cols, ncols);
@@ -222,10 +184,7 @@ pub(crate) unsafe fn pa_zones_answer_impl(
 ) -> bool {
     unsafe {
         let mut ng = 0u32;
-        if !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err)
-            || err_failed(err)
-            || ng == 0
-        {
+        if !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err) || err_failed(err) || ng == 0 {
             return false;
         }
         let base = &*s.cast::<ScanState>();
@@ -235,15 +194,13 @@ pub(crate) unsafe fn pa_zones_answer_impl(
             return false;
         }
         let nsu = nsink as usize;
-        let zbuf: *mut CSiftF2PartZone =
-            crate::proj::sort_open::alloc_host_array(ptr::null_mut(), nsu, 8, false);
+        let zbuf: *mut CSiftF2PartZone = crate::proj::sort_open::alloc_host_array(ptr::null_mut(), nsu, 8, false);
         if zbuf.is_null() {
             return false;
         }
         let zbuf_sl = opt_slice_mut(zbuf, nsu);
         for (j, &leaf) in opt_slice(sink_leaves, nsu).iter().enumerate() {
-            let z = sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err)
-                .cast::<SiftZone>();
+            let z = sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err).cast::<SiftZone>();
             if err_failed(err) || z.is_null() {
                 return false;
             }

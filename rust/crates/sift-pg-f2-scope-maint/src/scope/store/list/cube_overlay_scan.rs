@@ -4,18 +4,13 @@ use crate::host::{
     sift_rs_slc_builder_drop, sift_rs_slc_builder_finish, sift_rs_slc_builder_set_day_bucketed,
     sift_rs_slc_builder_set_group_bins,
 };
-use crate::scope::store::cfg::rt::{
-    sift_f2b_hook_cfg_predicate_filter, sift_f2b_hook_cfg_predicate_want,
-};
+use crate::scope::store::cfg::rt::{sift_f2b_hook_cfg_predicate_filter, sift_f2b_hook_cfg_predicate_want};
 use crate::scope::store::cfg::structs::{
     CF2sGranView, CScopeCfgFull, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs,
-    sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
-    sift_pg_view_open_project,
+    sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct, sift_pg_view_open_project,
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
-use crate::scope::store::list::cube::{
-    CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
-};
+use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
@@ -74,19 +69,14 @@ pub(super) unsafe fn replacement_touches_list_cube(
         return true;
     }
     let ncols = unsafe { (*p.store).ncols };
-    let is_patched = |leaf: i32| -> bool {
-        leaf >= 0 && leaf < ncols && unsafe { *p.patched_leaves.add(leaf as usize) }
-    };
+    let is_patched =
+        |leaf: i32| -> bool { leaf >= 0 && leaf < ncols && unsafe { *p.patched_leaves.add(leaf as usize) } };
     is_patched(cfg.member_leaf)
         || is_patched(cfg.time_leaf)
         || is_patched(p.excl_leaf)
         || is_patched(i32::from(grp.parent_leaf))
-        || grp.str_leaf[..usize::from(grp.nstr)]
-            .iter()
-            .any(|&lf| is_patched(i32::from(lf)))
-        || grp.val_leaf[..usize::from(grp.nval)]
-            .iter()
-            .any(|&lf| is_patched(i32::from(lf)))
+        || grp.str_leaf[..usize::from(grp.nstr)].iter().any(|&lf| is_patched(i32::from(lf)))
+        || grp.val_leaf[..usize::from(grp.nval)].iter().any(|&lf| is_patched(i32::from(lf)))
 }
 
 struct OpenedGranule {
@@ -125,33 +115,16 @@ unsafe fn open_granule_filtered(
         if mp < 0 || tp < 0 {
             return Ok(None);
         }
-        let ep = if excl_leaf >= 0 {
-            mark_leaf(p_ptr, s_ptr, excl_leaf, &mut want)?
-        } else {
-            -1
-        };
+        let ep = if excl_leaf >= 0 { mark_leaf(p_ptr, s_ptr, excl_leaf, &mut want)? } else { -1 };
         if !p.predicate.is_null() {
             sift_f2b_hook_cfg_predicate_want(p_ptr, s_ptr.cast(), want.as_mut_ptr())?;
         }
-        let (mut pp, mut sp, mut vp) =
-            (-1i32, [-1i32; SIFT_SLC_MAX_STR], [-1i32; SIFT_SLC_MAX_VAL]);
+        let (mut pp, mut sp, mut vp) = (-1i32, [-1i32; SIFT_SLC_MAX_STR], [-1i32; SIFT_SLC_MAX_VAL]);
         if let Some(ginfo) = grp {
             pp = mark_leaf(p_ptr, s_ptr, i32::from(ginfo.parent_leaf), &mut want)?;
             if pp < 0
-                || !mark_leaf_list(
-                    p_ptr,
-                    s_ptr,
-                    &ginfo.str_leaf[..usize::from(ginfo.nstr)],
-                    &mut want,
-                    &mut sp,
-                )?
-                || !mark_leaf_list(
-                    p_ptr,
-                    s_ptr,
-                    &ginfo.val_leaf[..usize::from(ginfo.nval)],
-                    &mut want,
-                    &mut vp,
-                )?
+                || !mark_leaf_list(p_ptr, s_ptr, &ginfo.str_leaf[..usize::from(ginfo.nstr)], &mut want, &mut sp)?
+                || !mark_leaf_list(p_ptr, s_ptr, &ginfo.val_leaf[..usize::from(ginfo.nval)], &mut want, &mut vp)?
             {
                 return Ok(None);
             }
@@ -179,11 +152,9 @@ unsafe fn open_granule_filtered(
         sift_pg_granule_ints(&gv.v, mp, mem.as_mut_ptr(), mn.as_mut_ptr())?;
         if let Some(mf) = member_filter {
             let any_match = match selected_rows {
-                Some(sel) => sel.iter().any(|&r| {
-                    (r as usize) < nr
-                        && !mn[r as usize]
-                        && mf.binary_search(&mem[r as usize]).is_ok()
-                }),
+                Some(sel) => sel
+                    .iter()
+                    .any(|&r| (r as usize) < nr && !mn[r as usize] && mf.binary_search(&mem[r as usize]).is_ok()),
                 None => (0..nr).any(|r| !mn[r] && mf.binary_search(&mem[r]).is_ok()),
             };
             if !any_match {
@@ -205,10 +176,7 @@ unsafe fn open_granule_filtered(
         let mut tm = vec![0i64; nr];
         let mut tn = vec![false; nr];
         sift_pg_granule_ints(&gv.v, tp, tm.as_mut_ptr(), tn.as_mut_ptr())?;
-        let mut rows = SiftScopeRowsFullC {
-            n: nr as u32,
-            ..SiftScopeRowsFullC::default()
-        };
+        let mut rows = SiftScopeRowsFullC { n: nr as u32, ..SiftScopeRowsFullC::default() };
         let mut ex_vec: Vec<u8> = Vec::new();
         if ep >= 0 {
             let mut ev = vec![0i64; nr];
@@ -217,14 +185,7 @@ unsafe fn open_granule_filtered(
             ex_vec.extend(enl.iter().map(|&n| u8::from(!n)));
             rows.excluded = ex_vec.as_mut_ptr();
         }
-        sift_f2s_exclude_absorbed(
-            p_ptr,
-            s_ptr.cast(),
-            g,
-            ptr::null(),
-            nr as u32,
-            (&raw mut rows).cast(),
-        );
+        sift_f2s_exclude_absorbed(p_ptr, s_ptr.cast(), g, ptr::null(), nr as u32, (&raw mut rows).cast());
         if !p.predicate.is_null() {
             let mut pass = true;
             sift_f2b_hook_cfg_predicate_filter(
@@ -236,34 +197,10 @@ unsafe fn open_granule_filtered(
                 &mut pass,
             )?;
             if !pass {
-                return Ok(Some(OpenedGranule {
-                    gv,
-                    nr: 0,
-                    mem,
-                    mn,
-                    tm,
-                    tn,
-                    ex_vec,
-                    rows,
-                    pp,
-                    sp,
-                    vp,
-                }));
+                return Ok(Some(OpenedGranule { gv, nr: 0, mem, mn, tm, tn, ex_vec, rows, pp, sp, vp }));
             }
         }
-        Ok(Some(OpenedGranule {
-            gv,
-            nr,
-            mem,
-            mn,
-            tm,
-            tn,
-            ex_vec,
-            rows,
-            pp,
-            sp,
-            vp,
-        }))
+        Ok(Some(OpenedGranule { gv, nr, mem, mn, tm, tn, ex_vec, rows, pp, sp, vp }))
     }
 }
 
@@ -292,12 +229,7 @@ impl<'a> GranScanCtx<'a> {
         mut on_fact: F,
     ) -> Result<bool, sift_host::SiftError>
     where
-        F: FnMut(
-            i64,
-            i32,
-            &[[Option<&[u8]>; SIFT_SLC_MAX_STR]],
-            &[[Option<f64>; SIFT_SLC_MAX_VAL]],
-        ),
+        F: FnMut(i64, i32, &[[Option<&[u8]>; SIFT_SLC_MAX_STR]], &[[Option<f64>; SIFT_SLC_MAX_VAL]]),
     {
         unsafe {
             let mut eb = SiftErrBuf::default();
@@ -410,20 +342,10 @@ impl<'a> GranScanCtx<'a> {
                     vn_vecs[j] = vec![false; ne];
                     if self.grp.val_is_float[j] != 0 {
                         vf_vecs[j] = vec![0.0f64; ne];
-                        sift_pg_granule_f8(
-                            &og.gv.v,
-                            og.vp[j],
-                            vf_vecs[j].as_mut_ptr(),
-                            vn_vecs[j].as_mut_ptr(),
-                        )?;
+                        sift_pg_granule_f8(&og.gv.v, og.vp[j], vf_vecs[j].as_mut_ptr(), vn_vecs[j].as_mut_ptr())?;
                     } else {
                         vi_vecs[j] = vec![0i64; ne];
-                        sift_pg_granule_ints(
-                            &og.gv.v,
-                            og.vp[j],
-                            vi_vecs[j].as_mut_ptr(),
-                            vn_vecs[j].as_mut_ptr(),
-                        )?;
+                        sift_pg_granule_ints(&og.gv.v, og.vp[j], vi_vecs[j].as_mut_ptr(), vn_vecs[j].as_mut_ptr())?;
                     }
                     let vt_ok = sift_pg_granule_tags_exact(&og.gv.v, og.vp[j], ne as u32)?;
                     if !vt_ok {
@@ -452,10 +374,7 @@ impl<'a> GranScanCtx<'a> {
                                 s_row[j] = Some(if cell.len == 0 || cell.p.is_null() {
                                     &[][..]
                                 } else {
-                                    sift_pg_base::guard::opt_slice(
-                                        cell.p.cast::<u8>(),
-                                        cell.len as usize,
-                                    )
+                                    sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize)
                                 });
                             }
                         }
@@ -636,9 +555,7 @@ pub(super) unsafe fn configure_overlay_builder(
     unsafe {
         sift_rs_slc_builder_set_day_bucketed(lcb.cast(), is_day);
         if is_day && !cfg.list_meas.is_null() {
-            let lists = &*cfg
-                .list_meas
-                .cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
+            let lists = &*cfg.list_meas.cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
             for v in 0..usize::from(grp.nval) {
                 let vleaf = grp.val_leaf[v];
                 for li in 0..usize::from(lists.n).min(lists.entry.len()) {
@@ -657,14 +574,7 @@ pub(super) unsafe fn finish_overlay_builder(lcb: *mut u8) -> Option<Vec<u8>> {
     unsafe {
         let (mut wrote, mut out_ptr) = (false, ptr::null_mut());
         let (mut out_len, mut out_cap) = (0usize, 0usize);
-        let ok = sift_rs_slc_builder_finish(
-            lcb.cast(),
-            &mut wrote,
-            &mut out_ptr,
-            &mut out_len,
-            &mut out_cap,
-        )
-        .is_ok();
+        let ok = sift_rs_slc_builder_finish(lcb.cast(), &mut wrote, &mut out_ptr, &mut out_len, &mut out_cap).is_ok();
         sift_rs_slc_builder_drop(lcb.cast());
         let buf = sift_pg_base::guard::reclaim_vec(out_ptr, out_len, out_cap);
         (ok && wrote && !out_ptr.is_null()).then_some(buf)

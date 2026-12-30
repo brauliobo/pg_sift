@@ -1,14 +1,14 @@
 use crate::abi::par::PWT_TAG_CONST;
 use crate::abi::pg_leaves::{
-    c_try, getBaseType, list_iter_int, list_iter_ptr, list_len, list_nth_i32, list_nth_ptr,
-    node_fields, node_tag, palloc0, plan_param,
+    c_try, getBaseType, list_iter_int, list_iter_ptr, list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag,
+    palloc0, plan_param,
 };
 use crate::abi::vec::{SVEC_DATUM, SVEC_I32, SVEC_I64};
 use crate::abi::win_topn::CSiftWinFrameSpec;
 use crate::consts::INT4OID;
 use crate::host::{
-    sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_input_add_var,
-    sift_agg_window_alloc, sift_genkey_supported,
+    sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_input_add_var, sift_agg_window_alloc,
+    sift_genkey_supported,
 };
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
@@ -49,11 +49,7 @@ pub unsafe fn window_keep(spec: &CSiftAggWindowSpec) -> u64 {
     }
     0
 }
-unsafe fn key_slot(
-    inp: *mut CSiftAggInput,
-    v: *const c_void,
-    partsort: bool,
-) -> Result<i32, SiftError> {
+unsafe fn key_slot(inp: *mut CSiftAggInput, v: *const c_void, partsort: bool) -> Result<i32, SiftError> {
     unsafe {
         if partsort {
             let text = c_try(|| sift_agg_input_add_text(inp, v.cast()))?;
@@ -83,11 +79,7 @@ unsafe fn add_keys(
                 return Ok(false);
             }
             let col = &(*inp).col[slot as usize];
-            let ok_t = if partsort {
-                sift_win_ps_type_ok(col.r#type)
-            } else {
-                is_key_type(col)
-            };
+            let ok_t = if partsort { sift_win_ps_type_ok(col.r#type) } else { is_key_type(col) };
             if !ok_t {
                 return Ok(false);
             }
@@ -116,11 +108,7 @@ unsafe fn cond_value(
     let mut k = 1i64;
     if node_tag(n.cast()) == PWT_TAG_CONST {
         let cf = node_fields(1, n.cast())?;
-        k = if (cf[0] as u32) == INT4OID {
-            i64::from(cf[2] as i32)
-        } else {
-            cf[2] as i64
-        };
+        k = if (cf[0] as u32) == INT4OID { i64::from(cf[2] as i32) } else { cf[2] as i64 };
     } else if !params.is_null() {
         let pf = node_fields(2, n.cast())?;
         let prm = plan_param(params.cast(), pf[1] as i32)?;
@@ -134,10 +122,7 @@ unsafe fn cond_value(
     }
     Ok(k.max(0) - i64::from(strict))
 }
-unsafe fn bound_value(
-    bound: *const sift_abi::PgList,
-    params: *mut c_void,
-) -> Result<i64, SiftError> {
+unsafe fn bound_value(bound: *const sift_abi::PgList, params: *mut c_void) -> Result<i64, SiftError> {
     let mut k = i64::MAX;
     let mut it = unsafe { list_iter_ptr::<u8>(bound.cast()) };
     while let (Some(cnode), Some(snode)) = (it.next(), it.next()) {
@@ -151,11 +136,7 @@ unsafe fn ps_order(ints: *const sift_abi::PgList, out: &mut CSiftAggWindowSpec) 
         if !out.partsort {
             return;
         }
-        for (j, fl) in list_iter_int(ints.cast())
-            .skip(8)
-            .take(out.win.n_ord as usize)
-            .enumerate()
-        {
+        for (j, fl) in list_iter_int(ints.cast()).skip(8).take(out.win.n_ord as usize).enumerate() {
             *out.ps.ord.cast_mut().add(j) = CSiftWinPsKey {
                 slot: *out.ord_slot.add(j),
                 desc: (fl & 1) != 0,
@@ -209,34 +190,15 @@ pub unsafe fn build_window_spec(
         let nord = list_len(ord.cast());
         let nfuncs = list_len(funcs.cast());
         c_try(|| sift_agg_window_alloc(core::ptr::from_mut(out_r).cast(), npart, nord, nfuncs))?;
-        if !add_keys(
-            inp,
-            part.cast(),
-            out_r.part_slot,
-            &mut out_r.win.n_part,
-            out_r.part_collid,
-            ps,
-            rg,
-        )? || !add_keys(
-            inp,
-            ord.cast(),
-            out_r.ord_slot,
-            &mut out_r.win.n_ord,
-            out_r.ord_collid,
-            ps,
-            false,
-        )? {
+        if !add_keys(inp, part.cast(), out_r.part_slot, &mut out_r.win.n_part, out_r.part_collid, ps, rg)?
+            || !add_keys(inp, ord.cast(), out_r.ord_slot, &mut out_r.win.n_ord, out_r.ord_collid, ps, false)?
+        {
             return Ok(false);
         }
         if !out_r.winx.is_null() {
             if out_r.win.mode != SWIN_MODE_WINDOW
                 || topk_func >= 0
-                || !sift_agg_winx_spec(
-                    funcs.cast(),
-                    list_nth_i32(ints.cast(), 4) != 0,
-                    inp,
-                    out_r.winx,
-                )
+                || !sift_agg_winx_spec(funcs.cast(), list_nth_i32(ints.cast(), 4) != 0, inp, out_r.winx)
             {
                 return Ok(false);
             }
@@ -250,17 +212,9 @@ pub unsafe fn build_window_spec(
         ps_order(ints.cast(), out_r);
         let default_range = list_nth_i32(ints.cast(), 4) != 0;
         let mut fr_it = list_iter_int(frames.cast());
-        for (f, wf) in list_iter_ptr::<u8>(funcs.cast())
-            .take(nfuncs as usize)
-            .enumerate()
-        {
-            let mut fr = CSiftWinFrameSpec {
-                range: default_range,
-                ..Default::default()
-            };
-            if let (Some(r), Some(rf), Some(fs), Some(fe)) =
-                (fr_it.next(), fr_it.next(), fr_it.next(), fr_it.next())
-            {
+        for (f, wf) in list_iter_ptr::<u8>(funcs.cast()).take(nfuncs as usize).enumerate() {
+            let mut fr = CSiftWinFrameSpec { range: default_range, ..Default::default() };
+            if let (Some(r), Some(rf), Some(fs), Some(fe)) = (fr_it.next(), fr_it.next(), fr_it.next(), fr_it.next()) {
                 fr.range = r != 0;
                 fr.rows_frame = rf != 0;
                 fr.frame_start = fs;
@@ -281,12 +235,7 @@ pub unsafe fn build_window_spec(
                 return Ok(false);
             }
             let bv = bound_value(bound.cast(), params)?;
-            out_r.win.topk = CSiftWinTopK {
-                active: true,
-                _pad: [0; 3],
-                func: topk_func,
-                k: bv.max(1),
-            };
+            out_r.win.topk = CSiftWinTopK { active: true, _pad: [0; 3], func: topk_func, k: bv.max(1) };
             out_r.empty = bv < 1;
         }
         Ok(true)

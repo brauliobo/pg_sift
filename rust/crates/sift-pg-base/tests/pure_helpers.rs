@@ -77,16 +77,11 @@ fn a_host_error_is_kept_apart_from_a_panic() {
     let (plain, panicking) = unsafe {
         (
             guard::try_result(enter_failing, || 1u8),
-            guard::try_result(enter_failing, || -> u8 {
-                panic!("hidden by the host error")
-            }),
+            guard::try_result(enter_failing, || -> u8 { panic!("hidden by the host error") }),
         )
     };
     for result in [plain, panicking] {
-        assert_eq!(
-            result.err().as_ref().map(sift_host::SiftError::kind),
-            Some(expected.kind())
-        );
+        assert_eq!(result.err().as_ref().map(sift_host::SiftError::kind), Some(expected.kind()));
     }
 }
 
@@ -110,10 +105,7 @@ fn pg_errors_preserve_arena_arguments() {
             status
         }),
     ] {
-        assert_eq!(
-            result.err().as_ref().map(sift_host::SiftError::kind),
-            Some(expected.kind())
-        );
+        assert_eq!(result.err().as_ref().map(sift_host::SiftError::kind), Some(expected.kind()));
     }
 }
 
@@ -139,13 +131,7 @@ fn boxed_arrays_transfer_unsized_ownership() {
 #[test]
 fn dictionary_borrows_only_the_selected_bytes() {
     let offsets = [0, 2, 2, 3];
-    let dict = SiftGranuleDict {
-        n: 3,
-        off: offsets.as_ptr(),
-        bytes: b"abc".as_ptr().cast(),
-        part: false,
-        gcx_gen: 0,
-    };
+    let dict = SiftGranuleDict { n: 3, off: offsets.as_ptr(), bytes: b"abc".as_ptr().cast(), part: false, gcx_gen: 0 };
     // SAFETY: each code has a pair of offsets into the live byte array.
     unsafe {
         assert_eq!(dict.value(0), b"ab");
@@ -181,13 +167,8 @@ fn empty_snapshot_reads_unaligned_metadata_without_a_segment_tail() {
 
 #[test]
 fn float_widening_preserves_signed_zeros_and_nan_payloads() {
-    for bits in [
-        0, 1, 0x80000000, 0x7f800000, 0xff800000, 0x7fc01234, 0xff800001,
-    ] {
-        assert_eq!(
-            pg::float4::narrow(pg::float4::wide(f32::from_bits(bits))).to_bits(),
-            bits
-        );
+    for bits in [0, 1, 0x80000000, 0x7f800000, 0xff800000, 0x7fc01234, 0xff800001] {
+        assert_eq!(pg::float4::narrow(pg::float4::wide(f32::from_bits(bits))).to_bits(), bits);
     }
     assert!(pg::float4::narrow(f64::from_bits(0x7ff0000000000001)).is_nan());
 }
@@ -212,14 +193,8 @@ fn lazy_and_direct_backend_cells_reuse_the_same_storage() {
             assert_eq!(items.try_with(|v| v.borrow().len()), Ok(0));
         }};
     }
-    check!(
-        PgBackendCell::new(Cell::new(1)),
-        PgBackendCell::new(RefCell::new(Vec::new()))
-    );
-    check!(
-        PgBackendLazy::new(|| Cell::new(1)),
-        PgBackendLazy::new(|| RefCell::new(Vec::new()))
-    );
+    check!(PgBackendCell::new(Cell::new(1)), PgBackendCell::new(RefCell::new(Vec::new())));
+    check!(PgBackendLazy::new(|| Cell::new(1)), PgBackendLazy::new(|| RefCell::new(Vec::new())));
 }
 
 #[test]

@@ -1,20 +1,16 @@
 use crate::runtime::maint::sched::{CMaintLive, CMaintSlot, sift_maint_rel_bucket};
 use crate::shm::maint::db::{sift_maint_db_mark_rescan, sift_maint_rel_held};
-use crate::shm::maint::jobs::{
-    sift_maint_request_score, sift_maint_request_tier, sift_maint_score,
-};
+use crate::shm::maint::jobs::{sift_maint_request_score, sift_maint_request_tier, sift_maint_score};
 use crate::shm::maint::snapshot::sift_maint_debounce;
 use crate::shm::maint::types::{
-    CMaintCursor, CMaintFullView, CMaintHost, CMaintRefused, CMaintReq, CMaintTally,
-    SIFT_ENQ_COALESCED, SIFT_ENQ_EVICTED, SIFT_ENQ_FULL, SIFT_ENQ_QUEUED, SIFT_ENQ_UNAVAILABLE,
-    SIFT_ENQ_UPGRADED, SIFT_MAINT_COALESCE_OCCUPANCY, SIFT_MAINT_COALESCED_SHARDS,
-    SIFT_MAINT_COMPACT_L2_REL_CAP, SIFT_MAINT_FREE_WORDS, SIFT_MAINT_HASH_SIZE,
-    SIFT_MAINT_L0_WATCHDOG_HITS, SIFT_MAINT_REFUSED, SIFT_MK_COMPACT_L2, SIFT_MK_COMPACT_PART,
-    SIFT_MK_DERIVED_REFRESH, SIFT_PHASE_QUEUED, SIFT_SKIP_UNSETTLED_DV, SIFT_SLOT_CLAIMED,
-    SIFT_SLOT_QUEUED, cursor_coalesce, fetch_full_view, is_l0_drain, load_u32, part_parallel,
-    refresh_debounce, refresh_merge, refresh_ready, sift_maint_begin, sift_maint_end,
-    sift_maint_evict_victim, sift_maint_heat_decay_due, sift_maint_host_my_procno,
-    sift_maint_host_watch_enqueued, sift_maint_idx_insert, sift_maint_idx_remove,
+    CMaintCursor, CMaintFullView, CMaintHost, CMaintRefused, CMaintReq, CMaintTally, SIFT_ENQ_COALESCED,
+    SIFT_ENQ_EVICTED, SIFT_ENQ_FULL, SIFT_ENQ_QUEUED, SIFT_ENQ_UNAVAILABLE, SIFT_ENQ_UPGRADED,
+    SIFT_MAINT_COALESCE_OCCUPANCY, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_COMPACT_L2_REL_CAP, SIFT_MAINT_FREE_WORDS,
+    SIFT_MAINT_HASH_SIZE, SIFT_MAINT_L0_WATCHDOG_HITS, SIFT_MAINT_REFUSED, SIFT_MK_COMPACT_L2, SIFT_MK_COMPACT_PART,
+    SIFT_MK_DERIVED_REFRESH, SIFT_PHASE_QUEUED, SIFT_SKIP_UNSETTLED_DV, SIFT_SLOT_CLAIMED, SIFT_SLOT_QUEUED,
+    cursor_coalesce, fetch_full_view, is_l0_drain, load_u32, part_parallel, refresh_debounce, refresh_merge,
+    refresh_ready, sift_maint_begin, sift_maint_end, sift_maint_evict_victim, sift_maint_heat_decay_due,
+    sift_maint_host_my_procno, sift_maint_host_watch_enqueued, sift_maint_idx_insert, sift_maint_idx_remove,
     slot_is_building_fast,
 };
 use core::sync::atomic::{Ordering, fence};
@@ -165,11 +161,7 @@ pub(crate) unsafe fn sift_maint_slot_free(m: *mut sift_abi::HostMaintTable, i: i
         *v.free_bits.add(iu / 64) |= 1u64 << (iu % 64);
     }
 }
-pub unsafe fn sift_maint_requeue(
-    m: *mut sift_abi::HostMaintTable,
-    s: *mut CMaintSlot,
-    not_before: i64,
-) {
+pub unsafe fn sift_maint_requeue(m: *mut sift_abi::HostMaintTable, s: *mut CMaintSlot, not_before: i64) {
     unsafe {
         let v = fetch_full_view(m);
         let idx = s.offset_from(v.slot) as usize;
@@ -228,8 +220,7 @@ unsafe fn refuse_req(
             let mut victim = 0usize;
             for k in 1..nref {
                 if refused[k].score < refused[victim].score
-                    || (refused[k].score == refused[victim].score
-                        && refused[k].refused_at < refused[victim].refused_at)
+                    || (refused[k].score == refused[victim].score && refused[k].refused_at < refused[victim].refused_at)
                 {
                     victim = k;
                 }
@@ -274,15 +265,7 @@ pub(crate) unsafe fn sift_maint_requeue_refused(m: *mut sift_abi::HostMaintTable
                 part_key: f.part_key,
                 ..CMaintReq::default()
             };
-            let _ = enqueue_locked(
-                m,
-                &v,
-                &r,
-                u32::from(f.tier),
-                f.score,
-                f.refused_at,
-                f.req_seq,
-            );
+            let _ = enqueue_locked(m, &v, &r, u32::from(f.tier), f.score, f.refused_at, f.req_seq);
         }
     }
 }
@@ -307,8 +290,8 @@ unsafe fn slot_update_sched(
     unsafe {
         let s = &mut *v.slot.add(i as usize);
         let upgrade = score > s.score;
-        let reidx = s.state == SIFT_SLOT_QUEUED
-            && (upgrade || enqueued_at != s.enqueued_at || not_before != s.not_before);
+        let reidx =
+            s.state == SIFT_SLOT_QUEUED && (upgrade || enqueued_at != s.enqueued_at || not_before != s.not_before);
         if reidx {
             sift_maint_idx_remove(m, i);
         }
@@ -346,15 +329,7 @@ unsafe fn collapse_slot_to_whole(m: *mut sift_abi::HostMaintTable, v: &CMaintFul
             let d_queued = (*v.slot.add(ju)).state == SIFT_SLOT_QUEUED;
             let d_enq = (*v.slot.add(ju)).enqueued_at;
             let d_nb = (*v.slot.add(ju)).not_before;
-            slot_update_sched(
-                m,
-                v,
-                j,
-                s.score,
-                u32::from(s.tier),
-                d_enq.min(s.enqueued_at),
-                d_nb.max(s.not_before),
-            );
+            slot_update_sched(m, v, j, s.score, u32::from(s.tier), d_enq.min(s.enqueued_at), d_nb.max(s.not_before));
             *v.first_due.add(ju) = (*v.first_due.add(ju)).min(*v.first_due.add(iu));
             *v.slot_seq.add(ju) = (*v.slot_seq.add(ju)).max(*v.slot_seq.add(iu));
             let d = &mut *v.slot.add(ju);
@@ -381,22 +356,14 @@ unsafe fn collapse_parallel(m: *mut sift_abi::HostMaintTable, v: &CMaintFullView
         while at >= 0 && *v.npart_queued > 0 {
             let i = i32::from(*v.queued.add(at as usize));
             let s = &*v.slot.add(i as usize);
-            if part_parallel(u32::from(s.kind), s.part_id)
-                && (*v.cursor.add(i as usize)).compact == 0
-            {
+            if part_parallel(u32::from(s.kind), s.part_id) && (*v.cursor.add(i as usize)).compact == 0 {
                 collapse_slot_to_whole(m, v, i);
             }
             at -= 1;
         }
     }
 }
-unsafe fn collapse_compact_l2_rel(
-    m: *mut sift_abi::HostMaintTable,
-    v: &CMaintFullView,
-    db: u32,
-    rel: u32,
-    xid: u32,
-) {
+unsafe fn collapse_compact_l2_rel(m: *mut sift_abi::HostMaintTable, v: &CMaintFullView, db: u32, rel: u32, xid: u32) {
     let rb = sift_maint_rel_bucket(db, rel) as usize;
     unsafe {
         let lim = *v.nqueued;
@@ -438,9 +405,7 @@ unsafe fn enqueue_locked(
     let mut eff = *r;
     unsafe {
         if eff.kind == SIFT_MK_COMPACT_PART {
-            let mut slot = *v
-                .rel_head
-                .add(sift_maint_rel_bucket(eff.db, eff.rel) as usize);
+            let mut slot = *v.rel_head.add(sift_maint_rel_bucket(eff.db, eff.rel) as usize);
             while slot >= 0 {
                 let su = slot as usize;
                 let next = (*v.slot.add(su)).rel_next;
@@ -483,9 +448,7 @@ unsafe fn enqueue_locked(
         }
         if i < 0 && eff.kind == SIFT_MK_COMPACT_L2 && eff.part_id != 0 {
             let mut n = 0u32;
-            let mut slot = *v
-                .rel_head
-                .add(sift_maint_rel_bucket(eff.db, eff.rel) as usize);
+            let mut slot = *v.rel_head.add(sift_maint_rel_bucket(eff.db, eff.rel) as usize);
             while slot >= 0 {
                 let su = slot as usize;
                 let s = &*v.slot.add(su);
@@ -514,17 +477,13 @@ unsafe fn enqueue_locked(
                 let prev_delay_ms = cur_ref.delay_ms as u32;
                 let slots = opt_slice(v.slot, MAINT_SLOTS);
                 let pkeys = opt_slice(v.part_key, MAINT_SLOTS);
-                let was_fast =
-                    slots[iu].state == SIFT_SLOT_QUEUED && slot_is_building_fast(slots, pkeys, iu);
+                let was_fast = slots[iu].state == SIFT_SLOT_QUEUED && slot_is_building_fast(slots, pkeys, iu);
                 let merged = refresh_merge(cur_ref, eff.part_key.refresh());
                 delay_tightened = (merged.delay_ms as u32) < prev_delay_ms;
                 eff.part_key.set_refresh(merged);
                 *v.part_key.add(iu) = eff.part_key;
                 let pkeys2 = opt_slice(v.part_key, MAINT_SLOTS);
-                if slots[iu].state == SIFT_SLOT_QUEUED
-                    && !was_fast
-                    && slot_is_building_fast(slots, pkeys2, iu)
-                {
+                if slots[iu].state == SIFT_SLOT_QUEUED && !was_fast && slot_is_building_fast(slots, pkeys2, iu) {
                     *v.nqueued_building_fast += 1;
                 }
                 eff.wake_backoff |= refresh_ready(merged);
@@ -539,13 +498,8 @@ unsafe fn enqueue_locked(
             (*v.tally.add(iu)).coalesced += 1;
             let s = &mut *v.slot.add(iu);
             let tier_up = score > s.score && tier < u32::from(s.tier);
-            let unsettled_wait =
-                horizon_blocks(v, iu, eff.horizon) && score <= s.score && s.part_id == eff.part_id;
-            let mut res = if tier_up {
-                SIFT_ENQ_UPGRADED
-            } else {
-                SIFT_ENQ_COALESCED
-            };
+            let unsettled_wait = horizon_blocks(v, iu, eff.horizon) && score <= s.score && s.part_id == eff.part_id;
+            let mut res = if tier_up { SIFT_ENQ_UPGRADED } else { SIFT_ENQ_COALESCED };
             if s.part_id != eff.part_id {
                 s.part_id = 0;
             }
@@ -558,10 +512,7 @@ unsafe fn enqueue_locked(
                     not_before = 0;
                     s.backoff_hits = 0;
                     res = SIFT_ENQ_UPGRADED;
-                } else if u32::from(s.kind) == SIFT_MK_DERIVED_REFRESH
-                    && !s.backed_off
-                    && delay_tightened
-                {
+                } else if u32::from(s.kind) == SIFT_MK_DERIVED_REFRESH && !s.backed_off && delay_tightened {
                     let deb = refresh_debounce(eff.part_key.refresh(), now);
                     if deb < not_before {
                         not_before = deb;
@@ -624,24 +575,14 @@ unsafe fn enqueue_locked(
         s.part_id = eff.part_id;
         s.enqueued_at = now;
         *v.first_due.add(iu) = now;
-        let nb = if eff.wake_backoff {
-            0
-        } else {
-            eff.not_before.max(sift_maint_debounce(m, s, now))
-        };
+        let nb = if eff.wake_backoff { 0 } else { eff.not_before.max(sift_maint_debounce(m, s, now)) };
         sift_maint_requeue(m, s, nb);
         (*v.stats).enqueued += 1;
         sift_maint_host_watch_enqueued(m, v.slot.add(iu));
         res
     }
 }
-unsafe fn covered(
-    m: *mut sift_abi::HostMaintTable,
-    v: &CMaintFullView,
-    r: &CMaintReq,
-    score: u32,
-    now: i64,
-) -> bool {
+unsafe fn covered(m: *mut sift_abi::HostMaintTable, v: &CMaintFullView, r: &CMaintReq, score: u32, now: i64) -> bool {
     unsafe {
         let seq = load_u32(v.seq);
         if (seq & 1) != 0 {
@@ -653,13 +594,8 @@ unsafe fn covered(
         }
         let mut i = find_slot(v, key_hash(r), r);
         if i < 0 && part_parallel(r.kind, r.part_id) {
-            let r0 = CMaintReq {
-                db: r.db,
-                rel: r.rel,
-                kind: r.kind,
-                prepared_xid: r.prepared_xid,
-                ..CMaintReq::default()
-            };
+            let r0 =
+                CMaintReq { db: r.db, rel: r.rel, kind: r.kind, prepared_xid: r.prepared_xid, ..CMaintReq::default() };
             i = find_slot(v, key_hash(&r0), &r0);
         }
         let hit = if i >= 0 {
@@ -671,8 +607,7 @@ unsafe fn covered(
                 && s.score >= score
                 && (s.part_id == 0 || s.part_id == r.part_id)
                 && r.not_before <= s.not_before
-                && (((!r.wake_backoff || unsettled_wait) && !is_l0_drain(r.kind))
-                    || s.not_before <= now)
+                && (((!r.wake_backoff || unsettled_wait) && !is_l0_drain(r.kind)) || s.not_before <= now)
         } else {
             false
         };

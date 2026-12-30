@@ -52,13 +52,12 @@ pub struct CSiftIxScan {
 }
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
 use crate::am::relation_access::{
-    sift_r3_cache_kind_next, sift_r3_cache_stats_init, sift_r3_cache_stats_put,
-    sift_r3_ix_att_pos_pg, sift_r3_ix_rel_can_ios, sift_r3_ixscan_end_pg,
-    sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row, sift_r3_ixscan_next_non_ios,
-    sift_r3_ixscan_next_tid, sift_r3_ixscan_open_and_rescan, sift_r3_ixscan_slot_pair,
+    sift_r3_cache_kind_next, sift_r3_cache_stats_init, sift_r3_cache_stats_put, sift_r3_ix_att_pos_pg,
+    sift_r3_ix_rel_can_ios, sift_r3_ixscan_end_pg, sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row,
+    sift_r3_ixscan_next_non_ios, sift_r3_ixscan_next_tid, sift_r3_ixscan_open_and_rescan, sift_r3_ixscan_slot_pair,
     sift_r3_ixscan_vm_all_visible, sift_r3_proj_filter_served_pg, sift_r3_proj_quote_ident,
-    sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_require_stats_reader,
-    sift_r3_shm_notes_copy, sift_r3_shm_put_row,
+    sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_require_stats_reader, sift_r3_shm_notes_copy,
+    sift_r3_shm_put_row,
 };
 pub unsafe fn sift_rs_cache_stats(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -75,9 +74,7 @@ pub unsafe fn sift_rs_cache_stats(
             )));
         }
         if !all && shared {
-            sift_pg_base::host_result!(sift_r3_require_stats_reader(
-                c"sift.cache_stats('shared')".as_ptr()
-            ))?;
+            sift_pg_base::host_result!(sift_r3_require_stats_reader(c"sift.cache_stats('shared')".as_ptr()))?;
         }
         sift_r3_cache_stats_init(fcinfo)?;
         if backend {
@@ -112,10 +109,7 @@ pub unsafe fn sift_rs_cache_stats(
 fn display_name(table: &[u8]) -> Vec<u8> {
     for i in 0usize..table.len() {
         if table[i] == b'_' && i + 1 < table.len() && table[i + 1].is_ascii_digit() {
-            let q = table[i + 1..]
-                .iter()
-                .position(|b| !b.is_ascii_digit())
-                .map_or(table.len(), |p| i + 1 + p);
+            let q = table[i + 1..].iter().position(|b| !b.is_ascii_digit()).map_or(table.len(), |p| i + 1 + p);
             if q == table.len() || table[q..].starts_with(b"_seg") {
                 let mut out = Vec::with_capacity(i + (table.len() - q) + 1);
                 out.extend_from_slice(&table[..i]);
@@ -135,18 +129,11 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     &buf[..end]
 }
-pub unsafe fn sift_rs_shared_memory(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_shared_memory(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_r3_require_stats_reader(
-            c"sift.shared_memory()".as_ptr()
-        ))?;
+        sift_pg_base::host_result!(sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr()))?;
         crate::pg_prim::init_srf(fcinfo)?;
-        let mut copy = [CR3ShmNote {
-            name: [0u8; SIFT_DSM_NAME_LEN],
-            reason: [0u8; NOTE_REASON_LEN],
-        }; NOTES_MAX];
+        let mut copy = [CR3ShmNote { name: [0u8; SIFT_DSM_NAME_LEN], reason: [0u8; NOTE_REASON_LEN] }; NOTES_MAX];
         let ncopy = (sift_r3_shm_notes_copy(copy.as_mut_ptr())).clamp(0, NOTES_MAX as i32) as usize;
         let mut listed = [false; NOTES_MAX];
         let mut table = [0u8; SIFT_DSM_NAME_LEN];
@@ -173,14 +160,7 @@ pub unsafe fn sift_rs_shared_memory(
                 continue;
             }
             let dname = display_name(cbytes_of(&copy[j].name));
-            sift_r3_shm_put_row(
-                fcinfo,
-                dname.as_ptr().cast(),
-                false,
-                0,
-                false,
-                copy[j].reason.as_ptr().cast(),
-            )?;
+            sift_r3_shm_put_row(fcinfo, dname.as_ptr().cast(), false, 0, false, copy[j].reason.as_ptr().cast())?;
         }
         Ok(())
     }
@@ -219,18 +199,9 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         sql.push_str(&qname_s);
         sql.push_str(" USING sift_col (");
         for (i, &lp) in leaves.iter().enumerate() {
-            let leaf = if lp.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(lp).to_str().unwrap_or("")
-            };
+            let leaf = if lp.is_null() { "" } else { CStr::from_ptr(lp).to_str().unwrap_or("") };
             let probe = format!("CREATE INDEX ON t USING sift_col ({leaf})\0");
-            sift_pg_base::host_result!(sift_r3_proj_validate_stmt(
-                probe.as_ptr().cast(),
-                1,
-                false,
-                false
-            ))?;
+            sift_pg_base::host_result!(sift_r3_proj_validate_stmt(probe.as_ptr().cast(), 1, false, false))?;
             if i > 0 {
                 sql.push_str(", ");
             }
@@ -255,30 +226,16 @@ pub unsafe fn sift_rs_col_projection_index_sql(
             !options.is_null(),
             !filter.is_null()
         ))?;
-        let dst = crate::c::sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            sql.len(),
-            1,
-            false,
-            &mut eb,
-        )
-        .cast::<c_char>();
+        let dst =
+            crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sql.len(), 1, false, &mut eb).cast::<c_char>();
         if dst.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
+            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         sift_pg_base::guard::copy_opt(sql.as_ptr().cast(), dst, sql.len());
         Ok(dst)
     }
 }
-pub unsafe fn sift_rs_ix_att_pos(
-    ix: *mut sift_abi::HostRel,
-    att: i16,
-    out: *mut c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_ix_att_pos(ix: *mut sift_abi::HostRel, att: i16, out: *mut c_int) -> Result<(), SiftError> {
     unsafe {
         if att <= 0 {
             *out = 0;
@@ -315,21 +272,14 @@ pub unsafe fn sift_rs_ixscan_init(
         let scan = &mut *s;
         for (i, &a) in atts.iter().enumerate() {
             scan.att[i] = a;
-            let p = if a > 0 {
-                sift_r3_ix_att_pos_pg(ix.cast(), a)?
-            } else {
-                0
-            };
+            let p = if a > 0 { sift_r3_ix_att_pos_pg(ix.cast(), a)? } else { 0 };
             scan.pos[i] = p;
             scan.ios &= p > 0;
         }
     }
     Ok(())
 }
-pub unsafe fn sift_rs_ixscan_rescan(
-    s: *mut CSiftIxScan,
-    keys: *mut c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_ixscan_rescan(s: *mut CSiftIxScan, keys: *mut c_void) -> Result<(), SiftError> {
     unsafe { host_result!(sift_r3_ixscan_open_and_rescan(s, keys.cast())) }
 }
 unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, SiftError> {
@@ -342,25 +292,21 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
         }
         loop {
             let mut has_tid = false;
-            let blk = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_r3_ixscan_next_tid(s, &mut has_tid, output, eb)
-            })?;
+            let blk =
+                sift_pg_base::guard::host_out(0u32, |output, eb| sift_r3_ixscan_next_tid(s, &mut has_tid, output, eb))?;
             if !has_tid {
                 return Ok(ptr::null_mut());
             }
             sift_pg_base::pg::check_interrupts()?;
-            let vis = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_ixscan_vm_all_visible(s, blk, output, eb)
-            })?;
+            let vis =
+                sift_pg_base::guard::host_out(false, |output, eb| sift_r3_ixscan_vm_all_visible(s, blk, output, eb))?;
             if vis {
                 let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_r3_ixscan_index_row(s, blk, output, eb)
                 })?;
                 return Ok(slot.cast());
             }
-            let found = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_ixscan_fetch_heap(s, output, eb)
-            })?;
+            let found = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_ixscan_fetch_heap(s, output, eb))?;
             if found {
                 return Ok((*s).slot.cast());
             }
@@ -391,15 +337,7 @@ pub unsafe fn sift_rs_ixscan_next(
             *found_out = false;
             return Ok(());
         }
-        sift_pg_base::host_result!(sift_r3_ixscan_slot_pair(
-            slot.cast(),
-            (*s).att[0],
-            (*s).att[1],
-            a,
-            na,
-            b,
-            nb
-        ))?;
+        sift_pg_base::host_result!(sift_r3_ixscan_slot_pair(slot.cast(), (*s).att[0], (*s).att[1], a, na, b, nb))?;
         *found_out = true;
         Ok(())
     }

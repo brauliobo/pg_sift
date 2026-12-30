@@ -3,23 +3,22 @@ use crate::f2::storage::abi::granule_gp::CSiftVec;
 use crate::f2::storage::part::pull_prune::abi::CSiftF2PullSpec;
 use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 use crate::f2::storage::test_sql::host::{
-    LOCK_ACCESS_SHARE, REL_CLOSE_INDEX, REL_OPEN_PG_INDEX, RelGuard, SqlRet, arg_array_copy,
-    arg_bool, arg_i32, arg_oid, arg_string, arg_text_array, d_i64, datum_record, datum_text,
-    err_msg, pg_xact_ctx,
+    LOCK_ACCESS_SHARE, REL_CLOSE_INDEX, REL_OPEN_PG_INDEX, RelGuard, SqlRet, arg_array_copy, arg_bool, arg_i32,
+    arg_oid, arg_string, arg_text_array, d_i64, datum_record, datum_text, err_msg, pg_xact_ctx,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::host::{
-    CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullGroup, CSiftUnnestIn,
-    sift_f2_pull_stats, sift_unnest_any, sift_unnest_count_codes, sift_unnest_done,
-    sift_unnest_elem_mask, sift_unnest_expand, sift_unnest_semi, sift_unnest_weights,
+    CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullGroup, CSiftUnnestIn, sift_f2_pull_stats,
+    sift_unnest_any, sift_unnest_count_codes, sift_unnest_done, sift_unnest_elem_mask, sift_unnest_expand,
+    sift_unnest_semi, sift_unnest_weights,
 };
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
+use sift_f2_tier::test_sql_pull_prune_records::{CF2tPullStats, COL_CMP_NE, COLK_GROUP, TP_MAX, TestPred};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
-use sift_f2_tier::test_sql_pull_prune_records::{CF2tPullStats, COLK_GROUP, COL_CMP_NE, TP_MAX, TestPred};
-use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
 const VEC_WORDS: usize = VEC_LEN / 64;
 use crate::f2::consts::COL_CMP_EQ;
 const COL_CMP_LT: i32 = 3;
@@ -30,8 +29,8 @@ const COLK_SCALAR: u8 = 1;
 const COLS_INT: u8 = 1;
 const COLS_STR: u8 = 4;
 const COLT_BOOL: u8 = 1;
-use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I64};
 use crate::f2::storage::test_sql::enc::CStrViewRaw;
+use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I64};
 #[derive(Clone)]
 struct GroupCell {
     k0: Option<String>,
@@ -91,10 +90,7 @@ fn bit_at(m: *const u64, i: u32) -> bool {
 }
 fn count_bits(words: &[u64], n: u32) -> i64 {
     let full = (n / 64) as usize;
-    let mut total: i64 = words[..full]
-        .iter()
-        .map(|w| i64::from(w.count_ones()))
-        .sum();
+    let mut total: i64 = words[..full].iter().map(|w| i64::from(w.count_ones())).sum();
     let rem = n & 63;
     if rem != 0 {
         total += i64::from((words[full] & ((1u64 << rem) - 1)).count_ones());
@@ -152,11 +148,7 @@ impl PullTest {
             }
         }
         self.col_buf[nc].leaf = leaf;
-        self.col_buf[nc].vec_type = if cols[leaf as usize].r#type == COLT_BOOL {
-            SVEC_BOOL
-        } else {
-            SVEC_I64
-        };
+        self.col_buf[nc].vec_type = if cols[leaf as usize].r#type == COLT_BOOL { SVEC_BOOL } else { SVEC_I64 };
         self.spec.ncols += 1;
         nc
     }
@@ -195,19 +187,14 @@ impl PullTest {
             let (f0, nl0) = (first_s[ga] as usize, nleaves_s[ga] as usize);
             let group = (f0..f0 + nl0)
                 .find(|&i| cols[i].kind == COLK_GROUP)
-                .ok_or_else(|| {
-                    err_msg(format!("attribute {group_att} of the index is no array"))
-                })?;
+                .ok_or_else(|| err_msg(format!("attribute {group_att} of the index is no array")))?;
             self.spec.ngroups = 1;
             self.grp_buf[0].leaf = group as c_int;
             for (c, &ord) in children.iter().enumerate() {
                 let mut k = 0i32;
                 let mut found = None;
                 for i in f0..f0 + nl0 {
-                    if i32::from(cols[i].parent) == group as i32
-                        && cols[i].kind == COLK_SCALAR
-                        && cols[i].lane == 0
-                    {
+                    if i32::from(cols[i].parent) == group as i32 && cols[i].kind == COLK_SCALAR && cols[i].lane == 0 {
                         if k == ord {
                             found = Some(i);
                             break;
@@ -216,9 +203,7 @@ impl PullTest {
                     }
                 }
                 let leaf = found.ok_or_else(|| {
-                    err_msg(format!(
-                        "child {ord} of attribute {group_att} of the index does not exist"
-                    ))
+                    err_msg(format!("child {ord} of attribute {group_att} of the index does not exist"))
                 })?;
                 let vt = vec_type_of(&cols[leaf]);
                 let ci = self.grp_buf[0].nchild as usize;
@@ -235,11 +220,7 @@ impl PullTest {
             }
             for txt in epreds {
                 let (child, op, val) = parse_pred(txt)?;
-                self.et[self.net] = TestPred {
-                    slot: child,
-                    op,
-                    val,
-                };
+                self.et[self.net] = TestPred { slot: child, op, val };
                 self.vals[nv].v_bits = val as u64;
                 self.epred[self.net].col = self.grp_buf[0].child[child].leaf;
                 self.epred[self.net].op = op;
@@ -266,12 +247,7 @@ impl PullTest {
             self.hits.resize(words, 0);
         }
     }
-    fn add_group(
-        &mut self,
-        k0: Option<String>,
-        k1: Option<String>,
-        n: i64,
-    ) -> Result<(), SiftError> {
+    fn add_group(&mut self, k0: Option<String>, k1: Option<String>, n: i64) -> Result<(), SiftError> {
         for g in &mut self.groups {
             if g.k0 == k0 && g.k1 == k1 {
                 g.n += n;
@@ -286,19 +262,14 @@ impl PullTest {
     }
     fn parent_mask(&self, b: &CSiftF2ExtBatch) -> [u64; VEC_WORDS] {
         let mut mask = [0u64; VEC_WORDS];
-        let bcols = unsafe {
-            sift_pg_base::guard::opt_slice(
-                b.col.cast::<CSiftVec>(),
-                self.spec.ncols.max(0) as usize,
-            )
-        };
+        let bcols =
+            unsafe { sift_pg_base::guard::opt_slice(b.col.cast::<CSiftVec>(), self.spec.ncols.max(0) as usize) };
         for i in 0..u32::from(b.n) {
             let mut ok = bit_at(b.live, i);
             let mut k = 0;
             while ok && k < self.nrt {
                 let v = &bcols[self.rt[k].slot];
-                ok = (v.all_valid || bit_at(v.valid, i))
-                    && holds(self.rt[k].op, spec_value(v, i), self.rt[k].val);
+                ok = (v.all_valid || bit_at(v.valid, i)) && holds(self.rt[k].op, spec_value(v, i), self.rt[k].val);
                 k += 1;
             }
             mask[(i >> 6) as usize] |= u64::from(ok) << (i & 63);
@@ -309,18 +280,10 @@ impl PullTest {
         if self.nrt == 0 {
             return 0;
         }
-        let bcols = unsafe {
-            sift_pg_base::guard::opt_slice(
-                b.col.cast::<CSiftVec>(),
-                self.spec.ncols.max(0) as usize,
-            )
-        };
+        let bcols =
+            unsafe { sift_pg_base::guard::opt_slice(b.col.cast::<CSiftVec>(), self.spec.ncols.max(0) as usize) };
         let v = &bcols[self.rt[0].slot];
-        if v.all_valid || bit_at(v.valid, i) {
-            spec_value(v, i)
-        } else {
-            0
-        }
+        if v.all_valid || bit_at(v.valid, i) { spec_value(v, i) } else { 0 }
     }
     fn element_hits(&mut self, es: &CSiftF2ElemStream, lo: u32, hi: u32) {
         let w0 = (lo >> 6) as usize;
@@ -342,8 +305,7 @@ impl PullTest {
     fn count_groups(&mut self, es: &CSiftF2ElemStream, lo: u32, hi: u32) -> Result<(), SiftError> {
         let c0 = self.code_child[0];
         let c1 = (self.ncodes > 1).then_some(self.code_child[1]);
-        let coded =
-            es.child_type[c0] == SVEC_DICT32 && c1.is_none_or(|c| es.child_type[c] == SVEC_DICT32);
+        let coded = es.child_type[c0] == SVEC_DICT32 && c1.is_none_or(|c| es.child_type[c] == SVEC_DICT32);
         if coded {
             let d0 = unsafe { &*es.child_dict[c0] };
             let d1 = c1.map(|c| unsafe { &*es.child_dict[c] });
@@ -383,23 +345,14 @@ impl PullTest {
         }
         Ok(())
     }
-    fn run_group_batch(
-        &mut self,
-        mode: &str,
-        b: &CSiftF2ExtBatch,
-        mask: &[u64; VEC_WORDS],
-    ) -> Result<(), SiftError> {
+    fn run_group_batch(&mut self, mode: &str, b: &CSiftF2ExtBatch, mask: &[u64; VEC_WORDS]) -> Result<(), SiftError> {
         let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
         let bn = u32::from(b.n);
         let words = ((bn + 63) / 64) as usize;
         let poison_s = unsafe { sift_pg_base::guard::opt_slice(es.poison, words) };
         let mut fallback = [0u64; VEC_WORDS];
         for w in 0..words {
-            fallback[w] = if es.layout.n_parents < bn {
-                mask[w]
-            } else {
-                mask[w] & poison_s[w]
-            };
+            fallback[w] = if es.layout.n_parents < bn { mask[w] } else { mask[w] & poison_s[w] };
         }
         self.fallback += count_bits(&fallback, bn);
         if es.layout.n_parents < bn {
@@ -417,9 +370,7 @@ impl PullTest {
             uin.left = mode == "weights_left";
             let mut weight = [0u32; VEC_LEN];
             let mut answered = [0u64; VEC_WORDS];
-            self.out[0] +=
-                unsafe { sift_unnest_weights(&uin, weight.as_mut_ptr(), answered.as_mut_ptr()) }
-                    as i64;
+            self.out[0] += unsafe { sift_unnest_weights(&uin, weight.as_mut_ptr(), answered.as_mut_ptr()) } as i64;
             check_weights(&uin, &weight, bn)?;
             check_fallback(&fallback, &answered, bn)?;
             self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
@@ -458,9 +409,7 @@ impl PullTest {
                 return Ok(());
             }
             let mut answered = [0u64; VEC_WORDS];
-            self.out[0] += i64::from(unsafe {
-                sift_unnest_semi(&uin, hit.as_mut_ptr(), answered.as_mut_ptr())
-            });
+            self.out[0] += i64::from(unsafe { sift_unnest_semi(&uin, hit.as_mut_ptr(), answered.as_mut_ptr()) });
             check_fallback(&fallback, &answered, bn)?;
             self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
             return Ok(());
@@ -472,9 +421,7 @@ impl PullTest {
         }
         self.element_hits(es, lo, hi);
         uin.elem_mask = self.hits.as_ptr();
-        self.out[0] += i64::from(unsafe {
-            sift_unnest_elem_mask(&uin, self.emask.as_mut_ptr(), &mut lo, &mut hi)
-        });
+        self.out[0] += i64::from(unsafe { sift_unnest_elem_mask(&uin, self.emask.as_mut_ptr(), &mut lo, &mut hi) });
         if mode == "codes" {
             self.count_groups(es, lo, hi)?;
         }
@@ -523,11 +470,7 @@ impl PullTest {
                 s.push(';');
             }
             let p0 = g.k0.as_deref().unwrap_or("~");
-            let p1 = if self.ncodes > 1 {
-                g.k1.as_deref().unwrap_or("~")
-            } else {
-                ""
-            };
+            let p1 = if self.ncodes > 1 { g.k1.as_deref().unwrap_or("~") } else { "" };
             s.push_str(&format!("{p0}|{p1}={}", g.n));
         }
         s
@@ -541,23 +484,13 @@ fn spec_value(v: &CSiftVec, i: u32) -> i64 {
             let s = sift_pg_base::guard::opt_slice(v.data.cast::<u8>(), idx + 1);
             i64::from(s[idx])
         } else {
-            v.data
-                .cast::<u8>()
-                .byte_add(idx * 8)
-                .cast::<i64>()
-                .read_unaligned()
+            v.data.cast::<u8>().byte_add(idx * 8).cast::<i64>().read_unaligned()
         }
     }
 }
 #[inline]
 fn child_int(es: &CSiftF2ElemStream, c: usize, e: u32) -> (bool, i64) {
-    let v = unsafe {
-        es.child_data[c]
-            .cast::<u8>()
-            .byte_add((e as usize) * 8)
-            .cast::<i64>()
-            .read_unaligned()
-    };
+    let v = unsafe { es.child_data[c].cast::<u8>().byte_add((e as usize) * 8).cast::<i64>().read_unaligned() };
     (bit_at(es.child_valid[c], e), v)
 }
 fn dict_str(d: &CSiftGranuleDict, code: u32) -> String {
@@ -586,11 +519,7 @@ fn view_str(es: &CSiftF2ElemStream, c: usize, e: u32) -> Option<String> {
     };
     Some(String::from_utf8_lossy(bytes).into_owned())
 }
-fn check_fallback(
-    want: &[u64; VEC_WORDS],
-    got: &[u64; VEC_WORDS],
-    n: u32,
-) -> Result<(), SiftError> {
+fn check_fallback(want: &[u64; VEC_WORDS], got: &[u64; VEC_WORDS], n: u32) -> Result<(), SiftError> {
     for w in 0..((n + 63) / 64) as usize {
         if want[w] != got[w] {
             return Err(err_msg(format!(
@@ -609,14 +538,7 @@ fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result
     let mut cur = CSiftUnnestCursor::default();
     while !unsafe { sift_unnest_done(uin, &cur) } {
         let m = unsafe {
-            sift_unnest_expand(
-                uin,
-                &mut cur,
-                pidx.as_mut_ptr(),
-                eidx.as_mut_ptr(),
-                VEC_LEN as u32,
-                unused.as_mut_ptr(),
-            )
+            sift_unnest_expand(uin, &mut cur, pidx.as_mut_ptr(), eidx.as_mut_ptr(), VEC_LEN as u32, unused.as_mut_ptr())
         };
         for &p in &pidx[..m as usize] {
             seen[p as usize] += 1;
@@ -624,10 +546,7 @@ fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result
     }
     for p in 0..n as usize {
         if seen[p] != weight[p] {
-            return Err(err_msg(format!(
-                "parent {p} has weight {} and gives {} pairs",
-                weight[p], seen[p]
-            )));
+            return Err(err_msg(format!("parent {p} has weight {} and gives {} pairs", weight[p], seen[p])));
         }
     }
     Ok(())
@@ -647,28 +566,19 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let group_att = arg_i32(fcinfo, 4)?;
         let (children, _) = arg_array_copy::<i32>(fcinfo, 5)?;
         let epreds = arg_text_array(fcinfo, 6)?;
-        let rc = requests::Storage {
-            relation: (index.raw()).cast(),
-            kind: 0,
-            ..Default::default()
-        }
-        .run()?;
+        let rc = requests::Storage { relation: (index.raw()).cast(), kind: 0, ..Default::default() }.run()?;
         let schema = &*rc.schema.cast::<CF2tColSchema>();
         let first = rc.first.cast::<c_int>();
         let nleaves = rc.leaves.cast::<c_int>();
         let mut t = Box::new(PullTest::new());
-        t.setup(
-            schema, first, nleaves, &preds, group_att, &children, &epreds, hint,
-        )?;
+        t.setup(schema, first, nleaves, &preds, group_att, &children, &epreds, hint)?;
         if mode.starts_with("weights") && t.grp_buf[0].nchild > 0 {
             return Err(err_msg("weights read no element column"));
         }
         if mode == "codes" && t.ncodes == 0 {
             return Err(err_msg("codes count at least one text child"));
         }
-        if !matches!(mode.as_str(), "rows" | "elems" | "codes" | "semi" | "any")
-            && !mode.starts_with("weights")
-        {
+        if !matches!(mode.as_str(), "rows" | "elems" | "codes" | "semi" | "any") && !mode.starts_with("weights") {
             return Err(err_msg(format!("unknown mode \"{mode}\"")));
         }
         let snap = pg_xact_ctx(8)?.snap;
@@ -682,11 +592,7 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let pull = bc.pull;
         let run_res = (|| -> Result<CF2tPullStats, SiftError> {
             loop {
-                let nc = requests::NextPull {
-                    pull: (pull).cast(),
-                    ..Default::default()
-                }
-                .run()?;
+                let nc = requests::NextPull { pull: (pull).cast(), ..Default::default() }.run()?;
                 if nc.batch.is_null() {
                     break;
                 }
@@ -695,9 +601,7 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             }
             Ok(*sift_f2_pull_stats(pull).cast::<CF2tPullStats>())
         })();
-        let mut ec = requests::EndPull {
-            pull: (pull).cast(),
-        };
+        let mut ec = requests::EndPull { pull: (pull).cast() };
         let _ = ec.call();
         let st = run_res?;
         let groups_str = t.groups_text();

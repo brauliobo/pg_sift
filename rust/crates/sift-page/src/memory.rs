@@ -47,20 +47,11 @@ impl MemPages {
 
     /// Forgets which pages are cached, so that the next access counts as a miss.
     pub fn evict(&self) {
-        self.0
-            .pages
-            .borrow()
-            .values()
-            .for_each(|frame| frame.cached.set(false));
+        self.0.pages.borrow().values().for_each(|frame| frame.cached.set(false));
     }
 
     pub fn pinned(&self) -> usize {
-        self.0
-            .pages
-            .borrow()
-            .values()
-            .map(|frame| Rc::strong_count(frame) - 1)
-            .sum()
+        self.0.pages.borrow().values().map(|frame| Rc::strong_count(frame) - 1).sum()
     }
 
     pub fn free_blocks(&self) -> u32 {
@@ -68,21 +59,18 @@ impl MemPages {
     }
 
     fn put(&self, at: PageAt, bytes: Box<PageBytes>) {
-        let frame = Frame {
-            bytes: RefCell::new(bytes),
-            editing: Cell::new(false),
-            cached: Cell::new(true),
-        };
+        let frame = Frame { bytes: RefCell::new(bytes), editing: Cell::new(false), cached: Cell::new(true) };
         self.0.pages.borrow_mut().insert(at, Rc::new(frame));
-        self.0
-            .next
-            .set(self.0.next.get().max(at.block.as_u32() + 1));
+        self.0.next.set(self.0.next.get().max(at.block.as_u32() + 1));
     }
 
     fn frame(&self, at: PageAt) -> Result<Rc<Frame>, SiftError> {
-        self.0.pages.borrow().get(&at).cloned().ok_or_else(|| {
-            SiftError::corrupt_index(format!("block {} does not exist", at.block.as_u32()))
-        })
+        self.0
+            .pages
+            .borrow()
+            .get(&at)
+            .cloned()
+            .ok_or_else(|| SiftError::corrupt_index(format!("block {} does not exist", at.block.as_u32())))
     }
 
     fn touch(&self, frame: &Frame) {
@@ -100,9 +88,7 @@ impl PinnedPage for MemPage {
 
     fn read(&self) -> Result<Self::Bytes<'_>, SiftError> {
         if self.0.editing.get() {
-            return Err(SiftError::invariant(
-                "a page was read while it is being edited",
-            ));
+            return Err(SiftError::invariant("a page was read while it is being edited"));
         }
         Ok(Ref::map(self.0.bytes.borrow(), |page| &**page))
     }
@@ -124,9 +110,7 @@ impl PageSource for MemPages {
     }
 
     fn prefetch(&self, fork: Fork, blocks: &[BlockNo]) -> Result<(), SiftError> {
-        blocks
-            .iter()
-            .try_for_each(|&block| self.pin(PageAt { fork, block }).map(drop))
+        blocks.iter().try_for_each(|&block| self.pin(PageAt { fork, block }).map(drop))
     }
 
     fn misses(&self) -> u64 {
@@ -140,10 +124,7 @@ impl PageSink for MemPages {
     fn reserve(&mut self, want: u32, min: u32) -> Result<Extent, SiftError> {
         let mut free = self.0.free.borrow_mut();
         if let Some(i) = free.iter().position(|e| e.nblocks >= min) {
-            let run = Extent {
-                start: free[i].start,
-                nblocks: free[i].nblocks.min(want),
-            };
+            let run = Extent { start: free[i].start, nblocks: free[i].nblocks.min(want) };
             free[i].start += run.nblocks;
             free[i].nblocks -= run.nblocks;
             free.retain(|e| e.nblocks > 0);
@@ -152,9 +133,7 @@ impl PageSink for MemPages {
         let start = self.0.next.get().max(FIRST_BLOCK);
         let limit = self.0.longest_run.get();
         let nblocks = limit.map_or(want, |longest| want.min(longest));
-        self.0
-            .next
-            .set(start + nblocks + u32::from(limit.is_some()));
+        self.0.next.set(start + nblocks + u32::from(limit.is_some()));
         Ok(Extent { start, nblocks })
     }
 
@@ -168,13 +147,7 @@ impl PageSink for MemPages {
     }
 
     fn write(&mut self, block: BlockNo, page: Self::Page) -> Result<(), SiftError> {
-        self.put(
-            PageAt {
-                fork: Fork::Main,
-                block,
-            },
-            page,
-        );
+        self.put(PageAt { fork: Fork::Main, block }, page);
         Ok(())
     }
 
@@ -187,10 +160,7 @@ impl PageEditor for MemPages {
     type Edit = MemEdit;
 
     fn edit(&self) -> Result<MemEdit, SiftError> {
-        Ok(MemEdit {
-            relation: self.clone(),
-            pages: Vec::new(),
-        })
+        Ok(MemEdit { relation: self.clone(), pages: Vec::new() })
     }
 }
 
@@ -201,22 +171,13 @@ pub struct MemEdit {
 }
 
 impl MemEdit {
-    fn add(
-        &mut self,
-        at: PageAt,
-        start: impl FnOnce(&PageBytes) -> Box<PageBytes>,
-    ) -> Result<EditSlot, SiftError> {
+    fn add(&mut self, at: PageAt, start: impl FnOnce(&PageBytes) -> Box<PageBytes>) -> Result<EditSlot, SiftError> {
         if self.pages.len() == MAX_EDIT_PAGES {
-            return Err(SiftError::invariant(format!(
-                "an edit changes at most {MAX_EDIT_PAGES} pages"
-            )));
+            return Err(SiftError::invariant(format!("an edit changes at most {MAX_EDIT_PAGES} pages")));
         }
         let frame = self.relation.frame(at)?;
         if frame.editing.get() || frame.bytes.try_borrow_mut().is_err() {
-            return Err(SiftError::invariant(format!(
-                "block {} is already locked",
-                at.block.as_u32()
-            )));
+            return Err(SiftError::invariant(format!("block {} is already locked", at.block.as_u32())));
         }
         self.relation.touch(&frame);
         frame.editing.set(true);
@@ -255,8 +216,6 @@ impl PageEdit for MemEdit {
 
 impl Drop for MemEdit {
     fn drop(&mut self) {
-        self.pages
-            .iter()
-            .for_each(|(frame, _)| frame.editing.set(false));
+        self.pages.iter().for_each(|(frame, _)| frame.editing.set(false));
     }
 }

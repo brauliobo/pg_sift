@@ -1,12 +1,12 @@
 use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
 use crate::scope::store::chunk::planes_io::{
-    bytes_read, count_member_cubes_reencoded, count_member_spans_rebuilt,
-    count_member_spans_reused, le_u16, le_u32, le_u64, sift_f2b_hook_cow_has_range,
-    sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_meta,
+    bytes_read, count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused, le_u16, le_u32,
+    le_u64, sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow,
+    sift_f2b_hook_write_meta,
 };
 use crate::scope::store::{
-    CScopeEmSpan, CSiftScopeEntityMonthEntry, CSiftScopeSection, SEC_SCOPE_COW_CHUNK,
-    SEC_SCOPE_COW_EM, SIFT_SCOPE_CHUNK_BYTES,
+    CScopeEmSpan, CSiftScopeEntityMonthEntry, CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_COW_EM,
+    SIFT_SCOPE_CHUNK_BYTES,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -67,12 +67,7 @@ impl<'a> EmPackCtx<'a> {
         unsafe { sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr) };
         hmr
     }
-    fn old_span_at(
-        &self,
-        old_raw_off: u64,
-        raw_len: u32,
-        want_entries: bool,
-    ) -> Option<CScopeEmSpan> {
+    fn old_span_at(&self, old_raw_off: u64, raw_len: u32, want_entries: bool) -> Option<CScopeEmSpan> {
         let idx = self.old_spans.partition_point(|s| s.raw_off < old_raw_off);
         let s = *self.old_spans.get(idx)?;
         if s.raw_off == old_raw_off && s.raw_len == raw_len && (s.entries != 0) == want_entries {
@@ -88,11 +83,7 @@ impl<'a> EmPackCtx<'a> {
         let slice = &self.old_spans[self.old_ent_lo..self.old_ent_hi];
         let idx = slice.partition_point(|s| s.cube_base < old_cube_base);
         let s = *slice.get(idx)?;
-        if s.entries != 0 && s.cube_base == old_cube_base && s.raw_len == raw_len {
-            Some(s)
-        } else {
-            None
-        }
+        if s.entries != 0 && s.cube_base == old_cube_base && s.raw_len == raw_len { Some(s) } else { None }
     }
     fn try_reuse_span(
         &mut self,
@@ -131,23 +122,12 @@ impl<'a> EmPackCtx<'a> {
         cube_base: u64,
     ) -> Result<(), SiftError> {
         let off = self.out_len();
-        let mut enc_sec = CSiftScopeSection {
-            p: ptr::null(),
-            len: 0,
-            off: 0,
-            read: None,
-            arg: ptr::null_mut(),
-        };
+        let mut enc_sec = CSiftScopeSection { p: ptr::null(), len: 0, off: 0, read: None, arg: ptr::null_mut() };
         let (src, src_off, len, is_entries) = match encoded {
             Some(buf) => {
                 enc_sec.p = buf.as_ptr();
                 enc_sec.len = buf.len() as u64;
-                (
-                    &enc_sec as *const CSiftScopeSection,
-                    0u64,
-                    buf.len() as u32,
-                    1u32,
-                )
+                (&enc_sec as *const CSiftScopeSection, 0u64, buf.len() as u32, 1u32)
             }
             None => (self.raw, self.em_start + raw_off, raw_len, 0u32),
         };
@@ -183,9 +163,7 @@ impl<'a> EmPackCtx<'a> {
         if self.old_ctree.is_null() || self.old_spans.is_empty() {
             return None;
         }
-        unsafe {
-            crate::cube::pool::sift_scpool_find_source(self.raw.cast(), off, len, self.old_ctree)
-        }
+        unsafe { crate::cube::pool::sift_scpool_find_source(self.raw.cast(), off, len, self.old_ctree) }
     }
     fn emit_raw(&mut self, start: u64, end: u64, is_cube: bool) -> Result<(), SiftError> {
         let max_step = (16 * SIFT_SCOPE_CHUNK_BYTES) as u64;
@@ -206,17 +184,9 @@ impl<'a> EmPackCtx<'a> {
         }
         Ok(())
     }
-    fn entry_at(
-        &self,
-        entries_off: u64,
-        idx: u32,
-    ) -> Result<CSiftScopeEntityMonthEntry, SiftError> {
+    fn entry_at(&self, entries_off: u64, idx: u32) -> Result<CSiftScopeEntityMonthEntry, SiftError> {
         let mut buf = [0u8; EM_ENTRY_SIZE];
-        bytes_read(
-            self.raw,
-            self.em_start + entries_off + u64::from(idx) * (EM_ENTRY_SIZE as u64),
-            &mut buf,
-        )?;
+        bytes_read(self.raw, self.em_start + entries_off + u64::from(idx) * (EM_ENTRY_SIZE as u64), &mut buf)?;
         Ok(CSiftScopeEntityMonthEntry {
             entity_id: i64::from_le_bytes(buf[0..8].try_into().unwrap_or([0; 8])),
             month_id: i32::from_le_bytes(buf[8..12].try_into().unwrap_or([0; 4])),
@@ -232,22 +202,13 @@ impl<'a> EmPackCtx<'a> {
         let abs_off = self.old_em_off + old_s.blob_off;
         let len = u64::from(old_s.blob_len);
         if mark {
-            return crate::scope::store::scope_write_try_mark_reused(
-                self.out, abs_off, len, self.tag,
-            );
+            return crate::scope::store::scope_write_try_mark_reused(self.out, abs_off, len, self.tag);
         }
         let mut ok = false;
-        unsafe {
-            sift_f2b_hook_cow_has_range(self.old_ctree.cast(), abs_off, len, self.tag, &mut ok)
-        }?;
+        unsafe { sift_f2b_hook_cow_has_range(self.old_ctree.cast(), abs_off, len, self.tag, &mut ok) }?;
         Ok(ok)
     }
-    fn encode_em_entry(
-        encoded: &mut Vec<u8>,
-        e: CSiftScopeEntityMonthEntry,
-        member: &mut u64,
-        month: &mut i64,
-    ) {
+    fn encode_em_entry(encoded: &mut Vec<u8>, e: CSiftScopeEntityMonthEntry, member: &mut u64, month: &mut i64) {
         let cur = e.entity_id as u64;
         let month_base = if cur == *member { *month } else { 0 };
         wire_put_var(encoded, cur.wrapping_sub(*member));
@@ -256,12 +217,7 @@ impl<'a> EmPackCtx<'a> {
         *member = cur;
         *month = i64::from(e.month_id);
     }
-    fn emit_entries(
-        &mut self,
-        cubes_off: u64,
-        entries_off: u64,
-        nentries: u32,
-    ) -> Result<(), SiftError> {
+    fn emit_entries(&mut self, cubes_off: u64, entries_off: u64, nentries: u32) -> Result<(), SiftError> {
         let mut encoded = Vec::with_capacity(4096);
         let mut i = 0u32;
         while i != nentries {
@@ -304,8 +260,7 @@ impl<'a> EmPackCtx<'a> {
                 self.emit_span(raw_off, raw_len, None, 0)?;
             } else {
                 if cubes_len > 0
-                    && let Some(src_off) =
-                        self.find_source(self.em_start + cubes_off + cube_base, cubes_len)
+                    && let Some(src_off) = self.find_source(self.em_start + cubes_off + cube_base, cubes_len)
                     && src_off >= self.old_em_start + self.old_cubes_off
                 {
                     let old_cube_base = src_off - self.old_em_start - self.old_cubes_off;
@@ -321,20 +276,11 @@ impl<'a> EmPackCtx<'a> {
         Ok(())
     }
     fn try_reuse_whole_em(&mut self, section_len: u64) -> Result<bool, SiftError> {
-        if self.old_ctree.is_null()
-            || !self.old_has_cow
-            || self.old_spans.is_empty()
-            || !self.out_has_mark_reused()
-        {
+        if self.old_ctree.is_null() || !self.old_has_cow || self.old_spans.is_empty() || !self.out_has_mark_reused() {
             return Ok(false);
         }
         let same = unsafe {
-            crate::cube::pool::sift_scpool_find_source(
-                self.raw.cast(),
-                self.em_start,
-                section_len,
-                self.old_ctree,
-            )
+            crate::cube::pool::sift_scpool_find_source(self.raw.cast(), self.em_start, section_len, self.old_ctree)
         } == Some(self.old_em_start);
         if !same {
             return Ok(false);
@@ -361,20 +307,12 @@ impl<'a> EmPackCtx<'a> {
                 break;
             }
             if !self.try_reuse_span(Some(old_s), old_s.raw_off, old_s.raw_len, old_s.cube_base)? {
-                return Err(SiftError::corrupt_index(
-                    "entity-month pack: verified cow span missing",
-                ));
+                return Err(SiftError::corrupt_index("entity-month pack: verified cow span missing"));
             }
         }
         Ok(true)
     }
-    fn finish(
-        &mut self,
-        mut entries_end: u64,
-        len: u64,
-        section_len: u64,
-        pair_data: u64,
-    ) -> Result<u64, SiftError> {
+    fn finish(&mut self, mut entries_end: u64, len: u64, section_len: u64, pair_data: u64) -> Result<u64, SiftError> {
         if pair_data != 0 {
             if entries_end < section_len {
                 self.emit_raw(entries_end, section_len, false)?;
@@ -387,17 +325,9 @@ impl<'a> EmPackCtx<'a> {
         let n = self.spans.len() as u32;
         let span_bytes = (self.spans.len() * size_of::<CScopeEmSpan>()) as u64;
         if span_bytes > 0 {
-            unsafe {
-                crate::scope::store::common::write_scope_data(
-                    self.out,
-                    self.spans.as_ptr().cast(),
-                    span_bytes,
-                )
-            }?;
+            unsafe { crate::scope::store::common::write_scope_data(self.out, self.spans.as_ptr().cast(), span_bytes) }?;
         }
-        unsafe {
-            crate::scope::store::common::write_scope_data(self.out, (&raw const n).cast(), 4)
-        }?;
+        unsafe { crate::scope::store::common::write_scope_data(self.out, (&raw const n).cast(), 4) }?;
         Ok(self.out_len() - self.packed_start)
     }
 }
@@ -455,11 +385,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         if !old_spans.is_empty() {
             let lo = old_spans.iter().take_while(|s| s.entries == 0).count();
             ctx.old_ent_lo = lo;
-            ctx.old_ent_hi = lo
-                + old_spans[lo..]
-                    .iter()
-                    .take_while(|s| s.entries != 0)
-                    .count();
+            ctx.old_ent_hi = lo + old_spans[lo..].iter().take_while(|s| s.entries != 0).count();
         }
         let mut hdr = [0u8; 40];
         bytes_read(raw, start + section_len - 40, &mut hdr)?;
@@ -480,12 +406,8 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         ctx.emit_raw(cube_start, cubes_end, true)?;
         ctx.emit_raw(cubes_end.max(cube_start), entries_off, false)?;
         ctx.emit_entries(cubes_off, entries_off, nentries)?;
-        let total = ctx.finish(
-            entries_off + u64::from(nentries) * (EM_ENTRY_SIZE as u64),
-            len,
-            section_len,
-            pair_data,
-        )?;
+        let total =
+            ctx.finish(entries_off + u64::from(nentries) * (EM_ENTRY_SIZE as u64), len, section_len, pair_data)?;
         Ok(total)
     }
 }

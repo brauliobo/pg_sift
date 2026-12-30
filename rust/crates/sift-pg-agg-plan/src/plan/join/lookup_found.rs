@@ -8,8 +8,7 @@ use crate::plan::consts::OID_BOOL;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, list_len,
-    pg_call, pg_call_ret,
+    CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, list_len, pg_call, pg_call_ret,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -18,8 +17,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_col_api::agg_join::host_ops::{
-    accum_lookup_reads, found_collect_probes, found_filter_present, found_pay_cols_match,
-    found_serves,
+    accum_lookup_reads, found_collect_probes, found_filter_present, found_pay_cols_match, found_serves,
 };
 use sift_host::SiftError;
 use sift_maint::explain::{EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT};
@@ -99,12 +97,7 @@ pub unsafe fn sift_agg_lookup_mark(dim: &CSiftStarDim, dim_row: &[u32]) {
         }
     }
 }
-pub unsafe fn sift_agg_lookup_unmatched(
-    d: &CSiftStarDim,
-    next: &mut u32,
-    dim_row: *mut u32,
-    cap: u32,
-) -> u32 {
+pub unsafe fn sift_agg_lookup_unmatched(d: &CSiftStarDim, next: &mut u32, dim_row: *mut u32, cap: u32) -> u32 {
     unsafe {
         let (dim, cur) = (d, &mut *next);
         let rows = opt_slice_mut(dim_row, cap as usize);
@@ -130,16 +123,10 @@ pub unsafe fn sift_agg_found_flat_bytes(f: *const CSiftAggFound) -> u64 {
 pub unsafe fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_char) {
     unsafe {
         let found = &*f;
-        let hdr = CFoundFlat {
-            conn: found.conn,
-            mode: found.mode,
-            nchanged: found.changed.n,
-            npresent: found.present.n,
-        };
+        let hdr =
+            CFoundFlat { conn: found.conn, mode: found.mode, nchanged: found.changed.n, npresent: found.present.n };
         ptr::write_unaligned(dst.cast::<CFoundFlat>(), hdr);
-        let keys = dst
-            .add(maxalign(size_of::<CFoundFlat>() as u64) as usize)
-            .cast::<i64>();
+        let keys = dst.add(maxalign(size_of::<CFoundFlat>() as u64) as usize).cast::<i64>();
         if found.changed.n > 0 {
             sift_pg_base::guard::copy_opt(found.changed.keys, keys, found.changed.n as usize);
         }
@@ -152,16 +139,10 @@ pub unsafe fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_cha
         }
     }
 }
-pub unsafe fn sift_agg_found_flat_map(
-    src: *const c_char,
-    cx: *mut HostMemCtx,
-) -> *mut CSiftAggFound {
+pub unsafe fn sift_agg_found_flat_map(src: *const c_char, cx: *mut HostMemCtx) -> *mut CSiftAggFound {
     unsafe {
         let h = ptr::read_unaligned(src.cast::<CFoundFlat>());
-        let keys = src
-            .add(maxalign(size_of::<CFoundFlat>() as u64) as usize)
-            .cast::<i64>()
-            .cast_mut();
+        let keys = src.add(maxalign(size_of::<CFoundFlat>() as u64) as usize).cast::<i64>().cast_mut();
         let f = host_alloc_in(cx, size_of::<CSiftAggFound>(), true).cast::<CSiftAggFound>();
         let f = &mut *f;
         f.conn = h.conn;
@@ -181,12 +162,7 @@ fn conn_keys_has(k: &CSiftConnKeys, key: i64) -> bool {
     let s = unsafe { crate::guard::opt_slice(k.keys, k.n as usize) };
     s.binary_search(&key).is_ok()
 }
-pub unsafe fn sift_agg_found_apply(
-    f: *const CSiftAggFound,
-    flag: &CSiftVec,
-    key: &CSiftVec,
-    sel: &mut CSiftBatchSel,
-) {
+pub unsafe fn sift_agg_found_apply(f: *const CSiftAggFound, flag: &CSiftVec, key: &CSiftVec, sel: &mut CSiftBatchSel) {
     unsafe {
         let (found, fv, kv) = (&*f, flag, key);
         let anti = found.mode == SAGG_J_ANTI_EQUI;
@@ -265,8 +241,7 @@ pub fn sift_agg_resid_new(cx: *mut sift_abi::PgNode, x: *const CSiftAggExt) -> *
             r.slot = u64_p(join_host::single_slot(desc, 0)?);
             let sl = join_host::complex::tail::slot_values(crate::pg::node_ptr(r.slot), 0)?;
             if r.ncols > 0 && !sl.1.is_null() {
-                sift_pg_base::guard::opt_slice_mut(sl.1.cast::<bool>(), r.ncols.max(0) as usize)
-                    .fill(true);
+                sift_pg_base::guard::opt_slice_mut(sl.1.cast::<bool>(), r.ncols.max(0) as usize).fill(true);
             }
             join_host::set_exprcontext_ecxt_scantuple(r.econtext, crate::pg::node_ptr(r.slot))?;
             Ok(r as *mut CSiftAggResid)
@@ -374,11 +349,9 @@ pub unsafe fn sift_agg_resid_filter_head(
             let qcx = join_host::structs::tail::executor(crate::pg::node_ptr(res.estate), 0)?.0;
             if res.head[idx].is_null() {
                 let len = list_len(crate::pg::u64_ptr::<sift_abi::PgList>(res.quals[idx]))?;
-                res.head[idx] =
-                    join_host::context_zero(qcx, (len * size_of::<ResidQual>()) as u64)?.cast();
+                res.head[idx] = join_host::context_zero(qcx, (len * size_of::<ResidQual>()) as u64)?.cast();
             }
-            let slot_q =
-                &mut crate::guard::opt_slice_mut(res.head[idx], n as usize)[(n - 1) as usize];
+            let slot_q = &mut crate::guard::opt_slice_mut(res.head[idx], n as usize)[(n - 1) as usize];
             if slot_q.qual == 0 {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
                 let head_l = join_host::copy_head(crate::pg::node_ptr(res.quals[idx]), n as i64)?;
@@ -389,10 +362,7 @@ pub unsafe fn sift_agg_resid_filter_head(
         });
     }
 }
-pub fn cb_lookup_reads_walk(
-    ctx: *mut sift_abi::PgNode,
-    ps: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn cb_lookup_reads_walk(ctx: *mut sift_abi::PgNode, ps: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ps0 = join_host::structs::tail::plan_state(ps)?;
     let ps1 = join_host::structs::tail::state_exprs(ps, 0)?;
     if !ps1[3].is_null() {
@@ -416,15 +386,9 @@ pub fn cb_lookup_reads_walk(
     join_host::exec_state_callback(ps, ctx).map(|v| v[0])
 }
 pub extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupReads) -> bool {
-    pg_call_ret(
-        false,
-        || Ok(cb_lookup_reads_walk(r.cast(), ps.cast())? != 0),
-    )
+    pg_call_ret(false, || Ok(cb_lookup_reads_walk(r.cast(), ps.cast())? != 0))
 }
-pub fn explain_lookup_reads(
-    dims: *mut sift_abi::PgNode,
-    es: *mut sift_abi::PgExplainState,
-) -> Result<(), SiftError> {
+pub fn explain_lookup_reads(dims: *mut sift_abi::PgNode, es: *mut sift_abi::PgExplainState) -> Result<(), SiftError> {
     unsafe {
         if join_host::explainstate_analyze(es.cast())? == 0 {
             return Ok(());
@@ -434,36 +398,14 @@ pub fn explain_lookup_reads(
             cb_lookup_reads_walk((&raw mut r).cast(), ps)?;
         }
         let items = [
-            (
-                c"Lookup Rows Read",
-                c"rows read",
-                r.read as i64,
-                EXPLAIN_XI_KEEP,
-            ),
-            (
-                c"Lookup Rows Loaded",
-                c"rows loaded",
-                r.loaded as i64,
-                EXPLAIN_XI_KEEP,
-            ),
-            (
-                c"Lookup Index Scans",
-                c"index scans",
-                r.index_scans as i64,
-                EXPLAIN_XI_OPT,
-            ),
+            (c"Lookup Rows Read", c"rows read", r.read as i64, EXPLAIN_XI_KEEP),
+            (c"Lookup Rows Loaded", c"rows loaded", r.loaded as i64, EXPLAIN_XI_KEEP),
+            (c"Lookup Index Scans", c"index scans", r.index_scans as i64, EXPLAIN_XI_OPT),
         ];
         let mut ln: CExplainLine = FromZeros::new_zeroed();
         sift_explain_begin(&raw mut ln, es, c"Lookup".as_ptr());
         for (prop, short, val, flags) in items {
-            sift_explain_int(
-                &raw mut ln,
-                prop.as_ptr(),
-                ptr::null(),
-                short.as_ptr(),
-                val,
-                flags,
-            );
+            sift_explain_int(&raw mut ln, prop.as_ptr(), ptr::null(), short.as_ptr(), val, flags);
         }
         sift_explain_end(&raw mut ln);
         Ok(())
@@ -484,10 +426,7 @@ fn found_shape(x: &CSiftAggExt, d: usize) -> bool {
         ktype0: xd.ktype[0],
     })
 }
-pub fn sift_agg_found_serves(
-    spec: *const CSiftAggSpec,
-    fact: *const CSiftAggFoundFact,
-) -> Result<bool, SiftError> {
+pub fn sift_agg_found_serves(spec: *const CSiftAggSpec, fact: *const CSiftAggFoundFact) -> Result<bool, SiftError> {
     unsafe {
         let (sp, f) = (&*spec, &*fact);
         let has_conn = if f.ops.is_null() {
@@ -499,13 +438,7 @@ pub fn sift_agg_found_serves(
             let x = &*sp.ext;
             (x.unnest, !x.resid.is_null())
         };
-        Ok(found_serves(
-            !f.index.is_null(),
-            has_conn,
-            sp.rows,
-            unnest,
-            has_resid,
-        ))
+        Ok(found_serves(!f.index.is_null(), has_conn, sp.rows, unnest, has_resid))
     }
 }
 pub fn sift_agg_found_planned(
@@ -521,15 +454,11 @@ pub fn sift_agg_found_planned(
     }
     let ext = unsafe { &*x };
     let di = d as usize;
-    if join_host::complex::tail::storeops_conn(ops as *mut sift_abi::PgNode)? == 0
-        || !found_shape(ext, di)
-    {
+    if join_host::complex::tail::storeops_conn(ops as *mut sift_abi::PgNode)? == 0 || !found_shape(ext, di) {
         return Ok(false);
     }
     let xd = &ext.dim[di];
-    let parent = crate::pg::node_ptr(
-        join_host::complex::tail::path_info(child as *mut sift_abi::PgNode)?[2],
-    );
+    let parent = crate::pg::node_ptr(join_host::complex::tail::path_info(child as *mut sift_abi::PgNode)?[2]);
     let r0 = join_host::structs::relation(parent)?;
     let npay = (xd.npay.max(0) as usize).min(xd.pcol.len());
     if (r0[0] & 0xff) != 0
@@ -572,20 +501,14 @@ pub fn sift_agg_found_open(
             return Ok(ptr::null_mut());
         }
         let xd = &ext.dim[di];
-        let wt = join_host::complex::tail::dimcache_whole_table(
-            ps.cast(),
-            i64::from(xd.kcol[0]) as u64,
-        )?;
+        let wt = join_host::complex::tail::dimcache_whole_table(ps.cast(), i64::from(xd.kcol[0]) as u64)?;
         let parent = crate::pg::node_ptr(wt.0);
         let key = wt.1 as i64 as i16;
         if parent.is_null() {
             return Ok(ptr::null_mut());
         }
         for c in 0..xd.npay.max(0) as usize {
-            let pw = join_host::complex::tail::dimcache_whole_table(
-                ps.cast(),
-                i64::from(xd.pcol[c]) as u64,
-            )?;
+            let pw = join_host::complex::tail::dimcache_whole_table(ps.cast(), i64::from(xd.pcol[c]) as u64)?;
             if pw.0 == 0 || (pw.1 as i64 as i16) != key || xd.ptype[c] != xd.ktype[0] {
                 return Ok(ptr::null_mut());
             }
@@ -654,10 +577,7 @@ pub fn sift_agg_found_open(
         }
         let ch_n = found.changed.n as usize;
         if why.is_null() {
-            let (ks, kps) = (
-                opt_slice(found.changed.keys, ch_n),
-                opt_slice(found.changed.kept, ch_n),
-            );
+            let (ks, kps) = (opt_slice(found.changed.keys, ch_n), opt_slice(found.changed.kept, ch_n));
             if found_collect_probes(ks, kps, &mut []).is_none() {
                 why = c"too many keys deleted or changed".as_ptr();
             }
@@ -674,17 +594,12 @@ pub fn sift_agg_found_open(
         let alloc_n = ch_n.max(1);
         let probe = join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?;
         let one = join_host::context_zero(cx.cast(), (alloc_n * size_of::<bool>()) as u64)?;
-        found.present.keys =
-            join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?.cast();
+        found.present.keys = join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?.cast();
         let np = {
-            let (ks, kps, po) = (
-                opt_slice(found.changed.keys, ch_n),
-                opt_slice(found.changed.kept, ch_n),
-                {
-                    let ptr: *mut i64 = probe.cast();
-                    opt_slice_mut(ptr, alloc_n)
-                },
-            );
+            let (ks, kps, po) = (opt_slice(found.changed.keys, ch_n), opt_slice(found.changed.kept, ch_n), {
+                let ptr: *mut i64 = probe.cast();
+                opt_slice_mut(ptr, alloc_n)
+            });
             found_collect_probes(ks, kps, po).unwrap_or(0)
         };
         if np > 0 {
@@ -715,41 +630,19 @@ pub fn sift_agg_found_open(
 }
 pub extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {
     let conn = unsafe { (*f).conn };
-    CSiftAggCol {
-        attno: -2 - conn,
-        typid: OID_BOOL,
-        src: 0,
-        ..FromZeros::new_zeroed()
-    }
+    CSiftAggCol { attno: -2 - conn, typid: OID_BOOL, src: 0, ..FromZeros::new_zeroed() }
 }
-pub extern "C" fn sift_agg_found_explain(
-    s: *const CSiftAggFoundStats,
-    es: *mut sift_abi::PgExplainState,
-) {
+pub extern "C" fn sift_agg_found_explain(s: *const CSiftAggFoundStats, es: *mut sift_abi::PgExplainState) {
     pg_call(|| {
         let st = unsafe { &*s };
         let e = es.cast::<c_void>();
         if st.proofs > 0 {
-            join_host::explain_count(
-                e.cast(),
-                c"Lookup Existence Proofs",
-                i64::from(st.proofs) as u64,
-            )?;
-            join_host::explain(
-                e.cast(),
-                c"Lookup Keys Requiring Verification".as_ptr().cast(),
-                2,
-                &[0, st.keys],
-            )?[0];
+            join_host::explain_count(e.cast(), c"Lookup Existence Proofs", i64::from(st.proofs) as u64)?;
+            join_host::explain(e.cast(), c"Lookup Keys Requiring Verification".as_ptr().cast(), 2, &[0, st.keys])?[0];
             join_host::explain_count(e.cast(), c"Parent Heap Fetches", st.probes)?;
         }
         if !st.why.is_null() {
-            join_host::explain(
-                e.cast(),
-                c"Lookup Proof Fallback".as_ptr().cast(),
-                0,
-                &[u64_p(st.why)],
-            )?[0];
+            join_host::explain(e.cast(), c"Lookup Proof Fallback".as_ptr().cast(), 0, &[u64_p(st.why)])?[0];
         }
         Ok(())
     });

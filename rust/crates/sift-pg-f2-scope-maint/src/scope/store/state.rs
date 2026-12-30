@@ -6,9 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::lineage_handoff::{HandoffMapPlanOutput, V3GenRunLike};
 use sift_f2_scope_store::list_meas::compute_elem_offsets;
-use sift_f2_scope_store::slot_dims::{
-    compute_exact_mask, gen_map_find, gen_map_put, plan_dict_binary_search,
-};
+use sift_f2_scope_store::slot_dims::{compute_exact_mask, gen_map_find, gen_map_put, plan_dict_binary_search};
 use sift_host::SiftError;
 pub use sift_pg_f2_storage::host::{CSiftScopeListEnum, CSiftScopeListMeasure};
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
@@ -59,9 +57,7 @@ pub(super) struct HandoffMapArrays {
     pub gen_swaps: *mut CSiftScopeGenSwap,
     pub ngen_swaps: u32,
 }
-pub(super) fn alloc_handoff_map_arrays(
-    plan: &HandoffMapPlanOutput,
-) -> Result<HandoffMapArrays, SiftError> {
+pub(super) fn alloc_handoff_map_arrays(plan: &HandoffMapPlanOutput) -> Result<HandoffMapArrays, SiftError> {
     let c_parts: Vec<CSiftScopePartMapEntry> = plan
         .parts
         .iter()
@@ -71,11 +67,8 @@ pub(super) fn alloc_handoff_map_arrays(
             ngranules: p.ngranules,
         })
         .collect();
-    let c_swaps: Vec<CSiftScopeGenSwap> = plan
-        .gen_swaps
-        .iter()
-        .map(|&(old_gen, new_gen)| CSiftScopeGenSwap { old_gen, new_gen })
-        .collect();
+    let c_swaps: Vec<CSiftScopeGenSwap> =
+        plan.gen_swaps.iter().map(|&(old_gen, new_gen)| CSiftScopeGenSwap { old_gen, new_gen }).collect();
     let new_parts = alloc_copy_host(&c_parts)?;
     let owners = match &plan.owners {
         Some(ow) => alloc_copy_host(ow)?,
@@ -116,29 +109,13 @@ pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
     })
 }
 /* ---- 3. slot.c & dims.c FFI ---- */
-pub(crate) unsafe fn sift_rs_f2b_gen_map_put(
-    gens: *mut u64,
-    vals: *mut u32,
-    mask: u32,
-    gen_val: u64,
-    val: u32,
-) -> u32 {
+pub(crate) unsafe fn sift_rs_f2b_gen_map_put(gens: *mut u64, vals: *mut u32, mask: u32, gen_val: u64, val: u32) -> u32 {
     let cap = (mask as usize) + 1;
-    let (gs, vs) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice_mut(gens, cap),
-            sift_pg_base::guard::opt_slice_mut(vals, cap),
-        )
-    };
+    let (gs, vs) =
+        unsafe { (sift_pg_base::guard::opt_slice_mut(gens, cap), sift_pg_base::guard::opt_slice_mut(vals, cap)) };
     gen_map_put(gs, vs, mask, gen_val, val)
 }
-pub(crate) fn sift_rs_f2b_gen_map_find(
-    gens: &[u64],
-    vals: &[u32],
-    mask: u32,
-    gen_val: u64,
-    val_out: &mut u32,
-) -> bool {
+pub(crate) fn sift_rs_f2b_gen_map_find(gens: &[u64], vals: &[u32], mask: u32, gen_val: u64, val_out: &mut u32) -> bool {
     let _cap = (mask as usize) + 1;
     let (gs, vs) = (gens, vals);
     if let Some(v) = gen_map_find(gs, vs, mask, gen_val) {
@@ -167,11 +144,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_dict_find(
         let s_sl = strs;
         let l_sl = lens;
         let tgt = opt_slice(target.cast::<u8>(), tlen as usize);
-        plan_dict_binary_search(
-            n as usize,
-            |i| opt_slice(s_sl[i].cast::<u8>(), l_sl[i] as usize),
-            tgt,
-        )
-        .map_or(-1, |idx| idx as i64)
+        plan_dict_binary_search(n as usize, |i| opt_slice(s_sl[i].cast::<u8>(), l_sl[i] as usize), tgt)
+            .map_or(-1, |idx| idx as i64)
     }
 }

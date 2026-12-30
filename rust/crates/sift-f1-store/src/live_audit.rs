@@ -49,11 +49,7 @@ pub const fn page_bytes_of(nsb: u32, nbits: u64, i: u32) -> u32 {
         0
     } else {
         let rem = total - lo;
-        if rem > (SIFT_PAGE_PAYLOAD as u64) {
-            SIFT_PAGE_PAYLOAD as u32
-        } else {
-            rem as u32
-        }
+        if rem > (SIFT_PAGE_PAYLOAD as u64) { SIFT_PAGE_PAYLOAD as u32 } else { rem as u32 }
     }
 }
 
@@ -134,10 +130,7 @@ impl<'a> LiveWalkState<'a> {
             u_found: false,
             head: vec![0u8; live_start(nsb)],
             live: 0,
-            audit: CSiftLiveAudit {
-                first_damaged: INVALID_BLOCK_NUMBER,
-                ..CSiftLiveAudit::default()
-            },
+            audit: CSiftLiveAudit { first_damaged: INVALID_BLOCK_NUMBER, ..CSiftLiveAudit::default() },
         }
     }
 
@@ -188,12 +181,7 @@ impl<'a> LiveWalkState<'a> {
             if u.rank_base >= b1 * 8 {
                 break;
             }
-            self.u_found |= any_cleared(
-                bits,
-                first,
-                u.rank_base.max(first),
-                ub1.min((b1 * 8).min(self.nbits)),
-            );
+            self.u_found |= any_cleared(bits, first, u.rank_base.max(first), ub1.min((b1 * 8).min(self.nbits)));
             if ub1 > b1 * 8 {
                 break;
             }

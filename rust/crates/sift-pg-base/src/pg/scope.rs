@@ -24,12 +24,7 @@ impl SnapshotApi {
         push: unsafe extern "C" fn(*mut HostSnap),
         pop: unsafe extern "C" fn(),
     ) -> Self {
-        Self {
-            get,
-            register,
-            push,
-            pop,
-        }
+        Self { get, register, push, pop }
     }
 }
 
@@ -56,25 +51,16 @@ impl Backend {
         body(&saved)
     }
 
-    pub fn with_relation<R>(
-        &self,
-        oid: u32,
-        body: impl FnOnce(&PgRel) -> R,
-    ) -> Result<R, SiftError> {
+    pub fn with_relation<R>(&self, oid: u32, body: impl FnOnce(&PgRel) -> R) -> Result<R, SiftError> {
         // SAFETY: the transaction is live and the lock protects the relation until close.
         let relation = unsafe { relation_open_try(oid, LockMode::ACCESS_SHARE) }?;
         Ok(body(&relation))
     }
 
-    pub fn with_snapshot<R>(
-        &self,
-        api: &SnapshotApi,
-        body: impl FnOnce(&Snapshot<'_>) -> R,
-    ) -> Result<R, SiftError> {
+    pub fn with_snapshot<R>(&self, api: &SnapshotApi, body: impl FnOnce(&Snapshot<'_>) -> R) -> Result<R, SiftError> {
         // SAFETY: both calls use the current transaction and only pass a PG pointer.
         let ptr = unsafe { pg_try_call(|| (api.register)((api.get)())) }?;
-        let snapshot =
-            NonNull::new(ptr).ok_or_else(|| SiftError::invariant("null transaction snapshot"))?;
+        let snapshot = NonNull::new(ptr).ok_or_else(|| SiftError::invariant("null transaction snapshot"))?;
         Ok(body(&Snapshot(snapshot, api)))
     }
 }
@@ -134,11 +120,7 @@ impl BufferPin {
         self.0
     }
 
-    pub fn with_lock<R>(
-        &mut self,
-        mode: BufferLock,
-        body: impl FnOnce(&Self) -> R,
-    ) -> Result<R, SiftError> {
+    pub fn with_lock<R>(&mut self, mode: BufferLock, body: impl FnOnce(&Self) -> R) -> Result<R, SiftError> {
         struct Locked<'a>(&'a BufferPin);
         impl Drop for Locked<'_> {
             fn drop(&mut self) {

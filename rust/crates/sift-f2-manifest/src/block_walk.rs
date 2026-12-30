@@ -25,13 +25,7 @@ pub fn mark_pool_seen(pool_lo: u32, pool_span: u32, start: u32, nblocks: u32, po
 }
 
 /// Computes lost metadata pool blocks below `high_water` (`block_walk.c:emit_lost_pool`).
-pub fn lost_pool_blocks(
-    pool_lo: u32,
-    pool_mask: u32,
-    pool_seen: u32,
-    pool_span: u32,
-    high_water: u32,
-) -> Vec<u32> {
+pub fn lost_pool_blocks(pool_lo: u32, pool_mask: u32, pool_seen: u32, pool_span: u32, high_water: u32) -> Vec<u32> {
     let mut out = Vec::new();
     let missing = pool_mask & !pool_seen;
     if missing == 0 {
@@ -105,13 +99,10 @@ pub const fn c_block_kind_extent_name(kind: u32) -> &'static str {
 
 /// Validates a `PartDir` page during `block_walk` (`block_walk.c:walk_dir_page`).
 /// Returns `Ok(())` or the exact C walk-failure diagnostic string.
-pub fn validate_walk_dir_page(
-    page: &[u8; sift_f2_wire::page::BLCKSZ],
-    level: u32,
-) -> Result<usize, &'static str> {
+pub fn validate_walk_dir_page(page: &[u8; sift_f2_wire::page::BLCKSZ], level: u32) -> Result<usize, &'static str> {
     use crate::wire::{
-        SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP, SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_LEAF_CAP,
-        SIFT_PARTENTRY_SIZE, SiftPartDirPageData,
+        SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP, SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_LEAF_CAP, SIFT_PARTENTRY_SIZE,
+        SiftPartDirPageData,
     };
     let Ok(reader) = sift_f2_wire::page::PageReader::open(page) else {
         return Err("a page of the directory of the partitions names more entries than it holds");
@@ -128,9 +119,7 @@ pub fn validate_walk_dir_page(
     } else {
         (SIFT_PARTDIR_INT_CAP, SIFT_PARTDIR_KEY_SIZE)
     };
-    if usize::from(hdr.nentries) > cap
-        || payload.len() < SIFT_PARTDIR_HDR_SIZE + usize::from(hdr.nentries) * esz
-    {
+    if usize::from(hdr.nentries) > cap || payload.len() < SIFT_PARTDIR_HDR_SIZE + usize::from(hdr.nentries) * esz {
         return Err("a page of the directory of the partitions names more entries than it holds");
     }
     Ok(usize::from(hdr.nentries))

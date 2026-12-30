@@ -198,12 +198,7 @@ fn shape_make_dims_lateral_func_fold_and_semi_anti() {
                 lateral_relids: RelSet::default(),
                 joined_to: RelSet::singleton(1),
             },
-            BaseRelDesc {
-                relid: 3,
-                is_func: true,
-                lateral_relids: RelSet::singleton(2),
-                joined_to: RelSet::default(),
-            },
+            BaseRelDesc { relid: 3, is_func: true, lateral_relids: RelSet::singleton(2), joined_to: RelSet::default() },
         ],
     };
     let out = make_dims_plan(&inp).expect("valid folded func shape");
@@ -285,43 +280,13 @@ fn shape_cost_probe_atts_chaining_and_predicates() {
     assert!(lk > 40.0);
 
     // Chaining eligibility & cheaper path picking
-    assert!(chain_pair_eligible_packed(
-        SAGG_J_INNER_EQUI,
-        1,
-        0,
-        SAGG_J_INNER_EQUI,
-        1,
-        0,
-        false,
-        false
-    ));
-    assert!(!chain_pair_eligible_packed(
-        SAGG_J_SEMI_EQUI,
-        1,
-        0,
-        SAGG_J_INNER_EQUI,
-        1,
-        0,
-        true,
-        false
-    ));
+    assert!(chain_pair_eligible_packed(SAGG_J_INNER_EQUI, 1, 0, SAGG_J_INNER_EQUI, 1, 0, false, false));
+    assert!(!chain_pair_eligible_packed(SAGG_J_SEMI_EQUI, 1, 0, SAGG_J_INNER_EQUI, 1, 0, true, false));
     // External NestPath pricier than pg_best is skipped.
-    assert_eq!(
-        pick_cheaper_join_path(&[100.0], &[120.0, 90.0], &[true, false], 150.0, true),
-        1
-    );
-    assert_eq!(
-        pick_cheaper_join_path(&[100.0], &[120.0], &[true], 150.0, false),
-        -1
-    );
-    assert_eq!(
-        elem_keys_late_demote_mask(SAGG_J_INNER_EQUI, false, true, true, 2, 0b10),
-        0b10
-    );
-    assert_eq!(
-        elem_keys_late_demote_mask(SAGG_J_INNER_EQUI, false, true, true, 2, 0b11),
-        0
-    );
+    assert_eq!(pick_cheaper_join_path(&[100.0], &[120.0, 90.0], &[true, false], 150.0, true), 1);
+    assert_eq!(pick_cheaper_join_path(&[100.0], &[120.0], &[true], 150.0, false), -1);
+    assert_eq!(elem_keys_late_demote_mask(SAGG_J_INNER_EQUI, false, true, true, 2, 0b10), 0b10);
+    assert_eq!(elem_keys_late_demote_mask(SAGG_J_INNER_EQUI, false, true, true, 2, 0b11), 0);
     assert!(rows_shape_ok(
         false,
         &[SAGG_J_SEMI_EQUI, SAGG_J_LEFT_EQUI],
@@ -329,13 +294,7 @@ fn shape_cost_probe_atts_chaining_and_predicates() {
         &[false, false],
         &[false, true]
     ));
-    assert!(!rows_shape_ok(
-        true,
-        &[SAGG_J_SEMI_EQUI],
-        &[false],
-        &[false],
-        &[false]
-    ));
+    assert!(!rows_shape_ok(true, &[SAGG_J_SEMI_EQUI], &[false], &[false], &[false]));
     assert!(outer_covered_ok(true, false, false, false));
     assert!(!outer_covered_ok(true, true, false, false));
 }
@@ -348,18 +307,9 @@ fn asof_planner_packing_and_driver_state_machine() {
     assert!(asof_type_ok(TIMESTAMPTZOID));
     assert!(!asof_type_ok(25));
 
-    assert_eq!(
-        asof_classify_strategies(&[BT_EQUAL_STRAT]),
-        (ASOF_QUAL_KEY_EQ, 0)
-    );
-    assert_eq!(
-        asof_classify_strategies(&[BT_LESS_EQUAL_STRAT]),
-        (ASOF_QUAL_TS_CMP, SAC_LE)
-    );
-    assert_eq!(
-        asof_classify_strategies(&[BT_GREATER_STRAT]),
-        (ASOF_QUAL_TS_CMP, SAC_GT)
-    );
+    assert_eq!(asof_classify_strategies(&[BT_EQUAL_STRAT]), (ASOF_QUAL_KEY_EQ, 0));
+    assert_eq!(asof_classify_strategies(&[BT_LESS_EQUAL_STRAT]), (ASOF_QUAL_TS_CMP, SAC_LE));
+    assert_eq!(asof_classify_strategies(&[BT_GREATER_STRAT]), (ASOF_QUAL_TS_CMP, SAC_GT));
     assert_eq!(asof_classify_strategies(&[99]), (ASOF_QUAL_OTHER, 0));
 
     let (st, tot) = asof_plan_costs(100.0, 50.0, 200.0, 100.0, 0.0025, 0.01, 0.005);
@@ -430,69 +380,33 @@ fn asof_planner_packing_and_driver_state_machine() {
         &mut onl,
     );
     assert_eq!(onl, [false, true, true]);
-    assert_eq!(
-        fact_cmp(1, false, 5, false, 1, true, 0, false),
-        Ordering::Less
-    );
-    assert_eq!(
-        fact_cmp(1, false, 0, true, 1, false, 5, false),
-        Ordering::Greater
-    );
+    assert_eq!(fact_cmp(1, false, 5, false, 1, true, 0, false), Ordering::Less);
+    assert_eq!(fact_cmp(1, false, 0, true, 1, false, 5, false), Ordering::Greater);
 
     // Driver with lookahead=true and out-of-order second row -> spills first + pending to sort!
     let mut drv = AsofExecDriver::new(true);
     assert_eq!(drv.next_action(), ASOF_ACT_PULL_FIRST);
-    assert_eq!(
-        drv.on_event(0, false, 5, false, 10, false),
-        ASOF_ACT_PULL_PENDING
-    );
-    assert_eq!(
-        drv.on_event(1, false, 2, false, 10, false),
-        ASOF_ACT_SORT_PUT_FIRST
-    );
+    assert_eq!(drv.on_event(0, false, 5, false, 10, false), ASOF_ACT_PULL_PENDING);
+    assert_eq!(drv.on_event(1, false, 2, false, 10, false), ASOF_ACT_SORT_PUT_FIRST);
     assert_eq!(drv.next_action(), ASOF_ACT_SORT_PUT_CUR);
     assert_eq!(drv.next_action(), ASOF_ACT_PULL_FACT);
-    assert_eq!(
-        drv.on_event(2, true, 0, false, 0, false),
-        ASOF_ACT_SORT_START_MERGE
-    );
+    assert_eq!(drv.on_event(2, true, 0, false, 0, false), ASOF_ACT_SORT_START_MERGE);
     assert_eq!(drv.next_action(), ASOF_ACT_PULL_SORTED);
-    assert_eq!(
-        drv.on_event(3, true, 0, false, 0, false),
-        ASOF_ACT_CLOSE_DONE
-    );
+    assert_eq!(drv.on_event(3, true, 0, false, 0, false), ASOF_ACT_CLOSE_DONE);
     assert_eq!(drv.next_action(), ASOF_ACT_DONE);
 
     // In-order stream without lookahead
     drv = AsofExecDriver::new(false);
     assert_eq!(drv.next_action(), ASOF_ACT_PULL_FIRST);
-    assert_eq!(
-        drv.on_event(0, false, 1, false, 10, false),
-        ASOF_ACT_PROBE_FIRST
-    );
+    assert_eq!(drv.on_event(0, false, 1, false, 10, false), ASOF_ACT_PROBE_FIRST);
     assert_eq!(drv.next_action(), ASOF_ACT_PULL_FACT);
-    assert_eq!(
-        drv.on_event(2, false, 2, false, 20, false),
-        ASOF_ACT_PROBE_CUR
-    );
+    assert_eq!(drv.on_event(2, false, 2, false, 20, false), ASOF_ACT_PROBE_CUR);
     assert_eq!(drv.next_action(), ASOF_ACT_PULL_FACT);
-    assert_eq!(
-        drv.on_event(2, true, 0, false, 0, false),
-        ASOF_ACT_CLOSE_DONE
-    );
+    assert_eq!(drv.on_event(2, true, 0, false, 0, false), ASOF_ACT_CLOSE_DONE);
 
-    drv.add_stats(CSiftAsofStats {
-        fact_rows: 10,
-        dim_rows: 20,
-        dim_null_rows: 1,
-        matched: 8,
-    });
-    let (merged, show) = drv.explain_stats(Some(CSiftAsofStats {
-        fact_rows: 2,
-        dim_rows: 3,
-        dim_null_rows: 0,
-        matched: 1,
-    }));
+    drv.add_stats(CSiftAsofStats { fact_rows: 10, dim_rows: 20, dim_null_rows: 1, matched: 8 });
+    let (merged, show) =
+        drv.explain_stats(Some(CSiftAsofStats { fact_rows: 2, dim_rows: 3, dim_null_rows: 0, matched: 1 }));
     assert!(show && merged.fact_rows == 12 && merged.dim_rows == 23 && merged.matched == 9);
 }
 
@@ -514,39 +428,16 @@ fn batch_agg_classify_compile_and_vector_eval() {
     assert!(!bagg_classify_agg_packed(flags_nat, 0, SAGG_MIN, 1, 25, SAGG_C_TEXT).ok);
     assert!(bagg_classify_agg_packed(flags_nat | (1 << 12), 0, SAGG_MIN, 1, 25, SAGG_C_TEXT).ok);
     assert!(bagg_classify_agg_packed(flags_nat, 0, SAGG_BOOL_OR, 1, OID_BOOL, SAGG_C_BOOL).ok);
-    assert!(
-        bagg_classify_agg_packed(
-            flags_nat | (1 << 9) | (1 << 10),
-            0,
-            SAGG_COUNT_DISTINCT,
-            1,
-            OID_INT4,
-            1
-        )
-        .ok
-    );
+    assert!(bagg_classify_agg_packed(flags_nat | (1 << 9) | (1 << 10), 0, SAGG_COUNT_DISTINCT, 1, OID_INT4, 1).ok);
 
     assert!(bagg_plan_gate_ok(0, 10, 64, 2, 16));
     assert!(!bagg_plan_gate_ok(1, 10, 64, 2, 16));
     let (s, t) = bagg_plan_costs(100.0, 0.0025, 0.01, 2, 3, 5, 1000.0, 800.0, 50.0);
     assert!(s > 100.0 && t > s);
 
-    let col = bagg_compile_col(
-        true, 2, SAGG_COUNT, OID_INT8, true, SVEC_I64, 0, false, true, false,
-    );
+    let col = bagg_compile_col(true, 2, SAGG_COUNT, OID_INT8, true, SVEC_I64, 0, false, true, false);
     assert!(col.is_count_filt && col.need_buf && col.vtype == SVEC_I64 && col.attno == 3);
-    let col_gen = bagg_compile_col(
-        true,
-        0,
-        SAGG_GEN_PG,
-        OID_NUMERIC,
-        false,
-        0,
-        1,
-        true,
-        false,
-        true,
-    );
+    let col_gen = bagg_compile_col(true, 0, SAGG_GEN_PG, OID_NUMERIC, false, 0, 1, true, false, true);
     assert_eq!(col_gen.vtype, SVEC_DATUM);
     assert_eq!(col_gen.scale, SIFT_AGG_SCALE_DATUM);
 
@@ -568,29 +459,15 @@ fn batch_agg_classify_compile_and_vector_eval() {
 
 #[test]
 fn shared_dim_cache_normalize_and_eligibility() {
-    let a =
-        normalize_node_str("({VAR :varno 1 :varattno 2 :varnosyn 3 :varattnosyn 2 :location 42})");
-    let b =
-        normalize_node_str("({VAR :varno 1 :varattno 2 :varnosyn 9 :varattnosyn 8 :location 199})");
+    let a = normalize_node_str("({VAR :varno 1 :varattno 2 :varnosyn 3 :varattnosyn 2 :location 42})");
+    let b = normalize_node_str("({VAR :varno 1 :varattno 2 :varnosyn 9 :varattnosyn 8 :location 199})");
     assert_eq!(a, b);
     // Preserves quoted strings and byte arrays verbatim
-    let c = normalize_node_str(
-        "({CONST :constvalue 4 [ :location 7 ] :str \":location 9\" :location 12})",
-    );
-    assert!(
-        c.contains("[ :location 7 ]")
-            && c.contains("\":location 9\"")
-            && !c.contains(":location 12")
-    );
+    let c = normalize_node_str("({CONST :constvalue 4 [ :location 7 ] :str \":location 9\" :location 12})");
+    assert!(c.contains("[ :location 7 ]") && c.contains("\":location 9\"") && !c.contains(":location 12"));
 
     let mut cache = SharedDimCache::new();
-    let mut sh1 = SharedDimShape {
-        mode: SAGG_J_INNER_EQUI,
-        nkeys: 1,
-        npay: 2,
-        budget: 1024,
-        ..Default::default()
-    };
+    let mut sh1 = SharedDimShape { mode: SAGG_J_INNER_EQUI, nkeys: 1, npay: 2, budget: 1024, ..Default::default() };
     sh1.kcls[0] = 1;
     sh1.pcls[0] = 2;
     sh1.pcls[1] = 3;
@@ -603,10 +480,7 @@ fn shared_dim_cache_normalize_and_eligibility() {
         None,
         "({OPEXPR :location 10})",
         "({VAR :varno 1 :location 11})",
-        &[
-            "({VAR :varattno 2 :location 12})",
-            "({VAR :varattno 3 :location 13})",
-        ],
+        &["({VAR :varattno 2 :location 12})", "({VAR :varattno 3 :location 13})"],
         sh1,
     ) else {
         panic!("expected miss");
@@ -651,28 +525,15 @@ fn shared_dim_cache_normalize_and_eligibility() {
     ));
     let mut sh_r = sh1;
     sh_r.mode = SAGG_J_RIGHT_EQUI;
-    assert_eq!(
-        cache.open(0x1000, 42, None, "", "", &[], sh_r),
-        SharedDimOpenResult::NotShareable
-    );
+    assert_eq!(cache.open(0x1000, 42, None, "", "", &[], sh_r), SharedDimOpenResult::NotShareable);
     assert!(cache.remove(id));
 
     assert!(canon_agg_eligible_packed(0, 0, 0, 0, 0, 2, 2));
     assert!(!canon_agg_eligible_packed(1, 0, 0, 0, 0, 2, 2));
-    assert!(nestloop_header_ok(
-        true, false, false, false, false, true, false, true
-    ));
-    assert!(nestloop_limit_one_ok(
-        true, true, false, true, false, true, 1, false, false, false
-    ));
-    assert_eq!(
-        rewrite_var_rule(0, 5, 5, 0, 1, 65001, 65000, 65002),
-        (1, true)
-    );
-    assert_eq!(
-        rewrite_var_rule(2, 65001, 5, 0, 0, 65001, 65000, 65002),
-        (65001, false)
-    );
+    assert!(nestloop_header_ok(true, false, false, false, false, true, false, true));
+    assert!(nestloop_limit_one_ok(true, true, false, true, false, true, 1, false, false, false));
+    assert_eq!(rewrite_var_rule(0, 5, 5, 0, 1, 65001, 65000, 65002), (1, true));
+    assert_eq!(rewrite_var_rule(2, 65001, 5, 0, 0, 65001, 65000, 65002), (65001, false));
     assert_eq!(rewrite_param_rule(1, false, true, 7, &[3, 7, 9]), Some(1));
     assert_eq!(rewrite_param_rule(2, true, false, 7, &[]), None);
 }

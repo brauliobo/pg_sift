@@ -1,18 +1,14 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::sift_gtopk_row_bytes;
-use crate::hooks::{
-    sift_agg_par_add_rows, sift_agg_par_rows_serial_why, sift_agg_pgexpr_item, sift_agg_topn_desc,
-};
+use crate::hooks::{sift_agg_par_add_rows, sift_agg_par_rows_serial_why, sift_agg_pgexpr_item, sift_agg_topn_desc};
 use crate::ile::host_spec;
 use crate::ile::util::{sift_agg_force_price, sift_agg_rel_sorted_by};
 use crate::plan::abi::rewrite::{
-    CAggPlan, F_EQSEL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_ATTR,
-    SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_OPER_EXPR, agg_kind_reads_column,
-    agg_spec_rows_fetch, zero_col,
+    CAggPlan, F_EQSEL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_ATTR, SIFT_AGG_ROWS_ALL,
+    SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_OPER_EXPR, agg_kind_reads_column, agg_spec_rows_fetch, zero_col,
 };
 use crate::plan::bridge::pg::{
-    lappend, list_copy_head, list_first, list_len, list_make3, list_nth, list_ptrs, make_var,
-    tag_of,
+    lappend, list_copy_head, list_first, list_len, list_make3, list_nth, list_ptrs, make_var, tag_of,
 };
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
@@ -62,15 +58,7 @@ pub fn rows_sorted(
     );
     let width = nodes::path_target(p0[2] as *const _)[1] as u32 as u64;
     let wm = snapshot::planner_settings().work_mem as u64;
-    let fc = catalog::sort_cost(
-        root,
-        first_input.to_bits(),
-        first_rows.to_bits(),
-        width,
-        0.0f64.to_bits(),
-        wm,
-        lim,
-    )?;
+    let fc = catalog::sort_cost(root, first_input.to_bits(), first_rows.to_bits(), width, 0.0f64.to_bits(), wm, lim)?;
     let s1 = nodes::path_cost(sort.cast());
     let ns = f64::from_bits(s1[1]).max(f64::from_bits(fc.0));
     let nt = f64::from_bits(s1[2]).max(f64::from_bits(fc.1) + f64::from_bits(p1[2]) - first_input);
@@ -82,10 +70,7 @@ pub fn heap_fetch_cost(rel: *mut sift_abi::PgNode, rows: f64) -> Result<f64, Sif
     let spc_rnd = f64::from_bits(catalog::page_costs(r2[2] >> 32)?);
     let pages = r2[3] as f64;
     let fc = crate::plan::pb::read::sift_agg_fetch_cost(false);
-    let cold = f64::from_bits(invoke::f64_f64(
-        sift_agg_cold_share as *mut sift_abi::PgNode,
-        pages.to_bits(),
-    )?);
+    let cold = f64::from_bits(invoke::f64_f64(sift_agg_cold_share as *mut sift_abi::PgNode, pages.to_bits())?);
     Ok(rows * fc + cold * rows.min(pages) * spc_rnd)
 }
 fn fetch_cost(p: &CAggPlan, rows: f64) -> Result<f64, SiftError> {
@@ -118,11 +103,7 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     } else {
         0
     };
-    let a1 = if p.spec.ntopk > 0 {
-        unsafe { (*p.spec.key.add(p.spec.topk_item[0].pos as usize)).attno }
-    } else {
-        0
-    };
+    let a1 = if p.spec.ntopk > 0 { unsafe { (*p.spec.key.add(p.spec.topk_item[0].pos as usize)).attno } } else { 0 };
     if lead <= 0 || a1 <= 0 || a1 == lead {
         return Ok(false);
     }
@@ -170,13 +151,7 @@ pub fn offset_rows(q: *mut sift_abi::PgNode) -> f64 {
     }
     0.0
 }
-fn rows_order_cost(
-    p: &CAggPlan,
-    bound: f64,
-    kept: f64,
-    fed: f64,
-    page: f64,
-) -> Result<f64, SiftError> {
+fn rows_order_cost(p: &CAggPlan, bound: f64, kept: f64, fed: f64, page: f64) -> Result<f64, SiftError> {
     let (mut width, mut copied) = (8i32, 0usize);
     for i in 0..p.spec.nkeys as usize {
         let typ = unsafe { (*p.spec.key.add(i)).typid };
@@ -230,11 +205,7 @@ pub fn rows_path(
         let tl = read::query_target_list(parse).cast::<c_void>();
         let spks = read::planner_sort_keys(root).cast::<c_void>();
         let order = if ap.spec.ntopk < list_len(sc.cast()) {
-            catalog::sort_pathkeys(
-                root.cast(),
-                list_copy_head(sc.cast(), ap.spec.ntopk)?,
-                tl.cast(),
-            )?
+            catalog::sort_pathkeys(root.cast(), list_copy_head(sc.cast(), ap.spec.ntopk)?, tl.cast())?
         } else {
             spks.cast()
         };
@@ -251,26 +222,16 @@ pub fn rows_path(
                 )?)
                 .cast();
             }
-            est_groups = f64::from_bits(catalog::estimate_groups(
-                root.cast(),
-                exprs.cast(),
-                offered.to_bits(),
-            )?);
+            est_groups = f64::from_bits(catalog::estimate_groups(root.cast(), exprs.cast(), offered.to_bits())?);
         }
         let off = offset_rows(parse.cast());
         let (sz0, sz1, sz2, sz3) = topn_rows_sizing(k, offered, off, ap.spec.topk_ties, est_groups);
-        ap.spec.topn_desc = (invoke::ptr_ptr_int(
-            sift_agg_topn_desc as *mut sift_abi::PgNode,
-            root.cast(),
-            ap.spec.ntopk as u64,
-        )?)
-        .cast();
+        ap.spec.topn_desc =
+            (invoke::ptr_ptr_int(sift_agg_topn_desc as *mut sift_abi::PgNode, root.cast(), ap.spec.ntopk as u64)?)
+                .cast();
         let has_tests = !ap.tests.is_null() && dims.is_null();
         let ex_c = if has_tests {
-            f64::from_bits(invoke::f64_ptr(
-                sift_agg_unnest_exists_cost as *mut sift_abi::PgNode,
-                p.cast(),
-            )?)
+            f64::from_bits(invoke::f64_ptr(sift_agg_unnest_exists_cost as *mut sift_abi::PgNode, p.cast())?)
         } else {
             0.0
         };
@@ -298,44 +259,32 @@ pub fn rows_path(
             dims_total,
         );
         let gm = snapshot::plan_methods().group;
-        let path = make_path_impl(
-            ap.out.cast(),
-            gm.cast(),
-            pr1,
-            pr2,
-            sz1,
-            order,
-            ptr::null_mut(),
-            dims,
-        )?;
-        let has_morsels = !ap.ops.is_null()
-            && ((nodes::features(ap.ops.cast())[1] as u8) & SIFT_ROWS_MORSELS) != 0;
+        let path = make_path_impl(ap.out.cast(), gm.cast(), pr1, pr2, sz1, order, ptr::null_mut(), dims)?;
+        let has_morsels = !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[1] as u8) & SIFT_ROWS_MORSELS) != 0;
         let not_unnest = ap.spec.ext.is_null() || !((*ap.spec.ext).unnest);
-        ap.spec.serial_because =
-            if k != SIFT_AGG_ROWS_ALL && has_morsels && order == spks.cast() && not_unnest {
-                let bscan =
-                    invoke::ptr_ptr(sift_agg_plan_bound_scan as *mut sift_abi::PgNode, p.cast())?;
-                invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64(
-                    sift_agg_par_add_rows as *mut sift_abi::PgNode,
-                    root.cast(),
-                    ap.rel.cast(),
-                    (&raw const ap.spec) as *mut sift_abi::PgNode,
-                    bscan,
-                    path,
-                    ap.scan_tlist.cast(),
-                    pr0.to_bits(),
-                    dims_startup.to_bits(),
-                )?
-                .cast()
-            } else {
-                invoke::ptr_ptr_ptr_bool(
-                    sift_agg_par_rows_serial_why as *mut sift_abi::PgNode,
-                    root.cast(),
-                    ap.rel.cast(),
-                    u64::from(!dims.is_null()),
-                )?
-                .cast()
-            };
+        ap.spec.serial_because = if k != SIFT_AGG_ROWS_ALL && has_morsels && order == spks.cast() && not_unnest {
+            let bscan = invoke::ptr_ptr(sift_agg_plan_bound_scan as *mut sift_abi::PgNode, p.cast())?;
+            invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64(
+                sift_agg_par_add_rows as *mut sift_abi::PgNode,
+                root.cast(),
+                ap.rel.cast(),
+                (&raw const ap.spec) as *mut sift_abi::PgNode,
+                bscan,
+                path,
+                ap.scan_tlist.cast(),
+                pr0.to_bits(),
+                dims_startup.to_bits(),
+            )?
+            .cast()
+        } else {
+            invoke::ptr_ptr_ptr_bool(
+                sift_agg_par_rows_serial_why as *mut sift_abi::PgNode,
+                root.cast(),
+                ap.rel.cast(),
+                u64::from(!dims.is_null()),
+            )?
+            .cast()
+        };
         let _ = invoke::void_ptr(sift_agg_force_price as *mut sift_abi::PgNode, path)?;
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
         set::custom_private(path, list_make3(pk, ap.scan_tlist.cast(), ptr::null_mut())?);
@@ -362,16 +311,7 @@ pub fn rows_add_impl(
         (&raw mut passes).cast(),
     )?);
     if extra >= 0.0 {
-        let rp = rows_path(
-            p,
-            k,
-            offered,
-            scan,
-            fed,
-            dims,
-            dims_startup + extra,
-            dims_total + extra,
-        )?;
+        let rp = rows_path(p, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?;
         let _ = catalog::add_path(out_rel.cast(), rp)?;
     }
     Ok(())
@@ -406,10 +346,7 @@ fn rows_target_add(
         }
     }
     let relid = (read::relopt_relid(rel) & 0xFFFF) as u32;
-    *target_exprs = lappend(
-        *target_exprs,
-        make_var(relid, heap_att as i16, INT4OID, -1, 0, 0)?,
-    )?;
+    *target_exprs = lappend(*target_exprs, make_var(relid, heap_att as i16, INT4OID, -1, 0, 0)?)?;
     Ok(())
 }
 pub fn rows_scan_target(
@@ -423,22 +360,14 @@ pub fn rows_scan_target(
     }
     let mut exprs = ptr::null_mut::<sift_abi::PgNode>();
     for i in 0..sp.nkeys as usize {
-        rows_target_add(rel, ix.cast(), unsafe { *sp.key.add(i) }, unsafe {
-            &mut *(&raw mut exprs).cast()
-        })?;
+        rows_target_add(rel, ix.cast(), unsafe { *sp.key.add(i) }, unsafe { &mut *(&raw mut exprs).cast() })?;
     }
     for &a in unsafe { guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         if agg_kind_reads_column(a.kind) {
-            rows_target_add(rel, ix.cast(), a.arg, unsafe {
-                &mut *(&raw mut exprs).cast()
-            })?;
-            rows_target_add(rel, ix.cast(), a.arg2, unsafe {
-                &mut *(&raw mut exprs).cast()
-            })?;
+            rows_target_add(rel, ix.cast(), a.arg, unsafe { &mut *(&raw mut exprs).cast() })?;
+            rows_target_add(rel, ix.cast(), a.arg2, unsafe { &mut *(&raw mut exprs).cast() })?;
             for c in 0..a.nxcols as usize {
-                rows_target_add(rel, ix.cast(), a.xcol[c], unsafe {
-                    &mut *(&raw mut exprs).cast()
-                })?;
+                rows_target_add(rel, ix.cast(), a.xcol[c], unsafe { &mut *(&raw mut exprs).cast() })?;
             }
         }
     }
@@ -453,18 +382,12 @@ pub fn rows_scan_target(
                 (&raw mut it).cast(),
             )?;
             for k in 0..it.nin as usize {
-                rows_target_add(rel, ix.cast(), it.col[k], unsafe {
-                    &mut *(&raw mut exprs).cast()
-                })?;
+                rows_target_add(rel, ix.cast(), it.col[k], unsafe { &mut *(&raw mut exprs).cast() })?;
             }
         } else {
-            rows_target_add(rel, ix.cast(), d.src, unsafe {
-                &mut *(&raw mut exprs).cast()
-            })?;
+            rows_target_add(rel, ix.cast(), d.src, unsafe { &mut *(&raw mut exprs).cast() })?;
             for c in 0..d.ncond as usize {
-                rows_target_add(rel, ix.cast(), d.cond[c], unsafe {
-                    &mut *(&raw mut exprs).cast()
-                })?;
+                rows_target_add(rel, ix.cast(), d.cond[c], unsafe { &mut *(&raw mut exprs).cast() })?;
             }
         }
     }
@@ -481,9 +404,7 @@ pub fn rows_scan_target(
             }
         }
         for i in 0..x.nrcol as usize {
-            rows_target_add(rel, ix.cast(), x.rcol[i], unsafe {
-                &mut *(&raw mut exprs).cast()
-            })?;
+            rows_target_add(rel, ix.cast(), x.rcol[i], unsafe { &mut *(&raw mut exprs).cast() })?;
         }
     }
     let pt = crate::plan::host::pg::make_or_copy(31, ptr::null_mut())?;

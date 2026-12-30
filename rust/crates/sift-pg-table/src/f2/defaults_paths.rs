@@ -1,7 +1,7 @@
 use crate::common::SIFT_DEFAULTS_OK;
 use crate::common::{
-    TABLE_ERR_INVALID_PARAM, TABLE_ERR_OBJ_NOT_PREREQ, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-    TABLE_ERR_TOO_MANY_COLUMNS, cstr_bytes, cstr_str, pg_strdup_in, raise_pg_err,
+    TABLE_ERR_INVALID_PARAM, TABLE_ERR_OBJ_NOT_PREREQ, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_TOO_MANY_COLUMNS,
+    cstr_bytes, cstr_str, pg_strdup_in, raise_pg_err,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -10,8 +10,7 @@ use sift_pg_base::c::{sift_host_free, sift_host_hash_bytes, sift_host_limit_get}
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_table_am::dispatch::{
-    PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts,
-    pg_hash_combine,
+    PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts, pg_hash_combine,
 };
 use std::ffi::CString;
 const SIFT_TBL_F2_MAX_COLS_DEFAULT: c_int = 1600;
@@ -27,8 +26,8 @@ pub struct CR3PathDefMeta {
     pub parent: i16,
 }
 use crate::leaf::aux::{
-    def_attach_scan_try, def_natts, pth_add_leaves_try, pth_leaf_count_try, pth_leaf_meta,
-    pth_option_val_try, pth_table_paths_try, pth_validate_spec_try,
+    def_attach_scan_try, def_natts, pth_add_leaves_try, pth_leaf_count_try, pth_leaf_meta, pth_option_val_try,
+    pth_table_paths_try, pth_validate_spec_try,
 };
 pub unsafe fn sift_rs_tbl_f2_defaults_attach(
     rel: *mut HostRel,
@@ -38,14 +37,7 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
         let mut bad_att: c_int = 0;
         let mut bad_st: c_int = SIFT_DEFAULTS_OK;
         let (mut bad_text, mut encode_failed) = (ptr::null(), false);
-        def_attach_scan_try(
-            rel,
-            store,
-            &mut bad_att,
-            &mut bad_st,
-            &mut bad_text,
-            &mut encode_failed,
-        )?;
+        def_attach_scan_try(rel, store, &mut bad_att, &mut bad_st, &mut bad_text, &mut encode_failed)?;
         if bad_st != SIFT_DEFAULTS_OK {
             let (rname, stxt) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad_text));
             return Err(raise_pg_err(
@@ -77,15 +69,8 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
 pub fn compute_path_hash(meta: &CR3PathDefMeta) -> u32 {
     unsafe {
         let (path, name) = (cstr_bytes(meta.path), cstr_bytes(meta.name));
-        let (below, tag) = path_identity_parts(
-            path,
-            name,
-            meta.kind,
-            meta.store,
-            meta.col_type,
-            meta.flags,
-            meta.parent,
-        );
+        let (below, tag) =
+            path_identity_parts(path, name, meta.kind, meta.store, meta.col_type, meta.flags, meta.parent);
         let h = sift_host_hash_bytes(below.as_ptr(), below.len());
         pg_hash_combine(h, tag) & 0x00FF_FFFF
     }
@@ -186,27 +171,15 @@ pub unsafe fn sift_rs_tbl_f2_path_leaf_count(
     unsafe { pth_leaf_count_try(rel, store, paths, out_n) }?;
     Ok(())
 }
-pub unsafe fn sift_rs_tbl_f2_check_ncols(
-    rel: *mut HostRel,
-    ncols: c_int,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_tbl_f2_check_ncols(rel: *mut HostRel, ncols: c_int) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let max_cols = sift_host_limit_get(
-            c"tbl_f2_columns".as_ptr(),
-            i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT),
-        ) as i32;
-        let limit = if max_cols > 0 {
-            max_cols
-        } else {
-            SIFT_TBL_F2_MAX_COLS_DEFAULT
-        };
+        let max_cols = sift_host_limit_get(c"tbl_f2_columns".as_ptr(), i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
+        let limit = if max_cols > 0 { max_cols } else { SIFT_TBL_F2_MAX_COLS_DEFAULT };
         if ncols > limit {
             let rname = cstr_str(sift_r3_host_rel_name(rel));
             return Err(raise_pg_err(
                 TABLE_ERR_TOO_MANY_COLUMNS,
-                &format!(
-                    "table \"{rname}\" has {ncols} columns, the most a sift_table keeps is {limit}"
-                ),
+                &format!("table \"{rname}\" has {ncols} columns, the most a sift_table keeps is {limit}"),
                 None,
                 None,
             ));
@@ -214,24 +187,16 @@ pub unsafe fn sift_rs_tbl_f2_check_ncols(
         Ok(())
     }
 }
-fn validate_paths_spec(
-    rel: *mut HostRel,
-    paths: *const c_char,
-) -> Result<(), sift_host::SiftError> {
+fn validate_paths_spec(rel: *mut HostRel, paths: *const c_char) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut total: c_int = 0;
         (pth_validate_spec_try(rel, paths, &mut total))?;
-        let max_cols = sift_host_limit_get(
-            c"tbl_f2_columns".as_ptr(),
-            i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT),
-        ) as i32;
+        let max_cols = sift_host_limit_get(c"tbl_f2_columns".as_ptr(), i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
         if total > max_cols {
             let rname = cstr_str(sift_r3_host_rel_name(rel));
             return Err(raise_pg_err(
                 TABLE_ERR_TOO_MANY_COLUMNS,
-                &format!(
-                    "table \"{rname}\" has {total} columns, the most a sift_table keeps is {max_cols}"
-                ),
+                &format!("table \"{rname}\" has {total} columns, the most a sift_table keeps is {max_cols}"),
                 None,
                 None,
             ));
@@ -245,8 +210,7 @@ pub fn sift_rs_tbl_f2_paths_check(
     attno: i16,
     spec: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let owned =
-        resolve_table_paths_bytes(rel, relid, attno, spec)?.and_then(|b| CString::new(b).ok());
+    let owned = resolve_table_paths_bytes(rel, relid, attno, spec)?.and_then(|b| CString::new(b).ok());
     let ptr_spec = owned.as_ref().map_or(ptr::null(), |c| c.as_ptr());
     validate_paths_spec(rel, ptr_spec)
 }
@@ -314,12 +278,7 @@ pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
                 pth_leaf_meta(&*store, n + i, &mut is_path, &mut meta);
                 defs.push(meta);
             }
-            sift_rs_tbl_f2_paths_distinct(
-                rel,
-                opt_slice(defs.as_ptr(), k.max(0) as usize),
-                k,
-                attname,
-            )?;
+            sift_rs_tbl_f2_paths_distinct(rel, opt_slice(defs.as_ptr(), k.max(0) as usize), k, attname)?;
         }
         *out_next = n + k;
         Ok(())

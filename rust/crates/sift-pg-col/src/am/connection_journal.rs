@@ -1,9 +1,9 @@
 use crate::am::index_maintenance::{cm_peek_format, sift_r3_lock_rel_name_try};
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_OK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
-    SIFT_META_QUARANTINED, attribute_info, cm_opt_str_raw, cm_pstrdup, cm_rel_info,
-    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree,
-    sift_cpg_rel_kind, sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
+    SIFT_META_QUARANTINED, attribute_info, cm_opt_str_raw, cm_pstrdup, cm_rel_info, sift_cpg_get_attnum,
+    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_kind, sift_cpg_rel_oid,
+    sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::host::table::sift_rs_col_ops_of_major;
 use crate::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnSpec, CSiftConnSpecs};
@@ -23,13 +23,7 @@ pub unsafe fn cm_in_service_major(idx: *mut HostRel) -> Result<u16, SiftError> {
             return Ok(0);
         }
         let (status, major, flags) = cm_peek_format(idx)?;
-        Ok(
-            if status == SIFT_FMT_KNOWN as u64 && (flags & u64::from(SIFT_META_QUARANTINED)) == 0 {
-                major
-            } else {
-                0
-            },
-        )
+        Ok(if status == SIFT_FMT_KNOWN as u64 && (flags & u64::from(SIFT_META_QUARANTINED)) == 0 { major } else { 0 })
     }
 }
 
@@ -57,9 +51,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
         if !(info.ready_and_live && info.valid && info.is_col) {
             return Ok(out);
         }
-        out.is_partial = host_out(false, |o, eb| {
-            access::sift_cm_has_predicate(index.cast(), o, eb)
-        })?;
+        out.is_partial = host_out(false, |o, eb| access::sift_cm_has_predicate(index.cast(), o, eb))?;
         if out.is_partial {
             return Ok(out);
         }
@@ -71,11 +63,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
         let flags = access::sift_cm_format_flags(ops.cast_mut());
         let major = flags.major as u16;
         let (rk_p, _) = cm_opt_str_raw(index, 21);
-        let rk = if rk_p.is_null() {
-            c"auto".as_ptr()
-        } else {
-            rk_p
-        };
+        let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
         let tctid = crate::host::agg::sift_rs_col_track_ctid(flags.tracks_addresses, rk);
         out.format_major = major;
         out.track_ctid = tctid;
@@ -83,12 +71,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
             let key = crate::host::f1::row_key_attno_impl(index, heap)?;
             if key > 0 && attribute_info(cm_rel_info(heap).desc, key).not_null {
                 out.key_not_null_validated = host_out(false, |o, eb| {
-                    access::sift_cm_not_null(
-                        u64::from(sift_cpg_rel_oid(heap)),
-                        i64::from(key),
-                        o,
-                        eb,
-                    )
+                    access::sift_cm_not_null(u64::from(sift_cpg_rel_oid(heap)), i64::from(key), o, eb)
                 })?;
             }
         }
@@ -165,13 +148,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
                 return Ok(false);
             }
             let mut ins = 0u64;
-            crate::host::table::sift_rs_jrnl_inserted_rows(
-                heap,
-                index,
-                stamp.cast(),
-                snap,
-                &mut ins,
-            )?;
+            crate::host::table::sift_rs_jrnl_inserted_rows(heap, index, stamp.cast(), snap, &mut ins)?;
             if ins != 0 {
                 return Ok(false);
             }
@@ -201,19 +178,13 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     unsafe {
         let (oids, n) = crate::common::rel_index_oids(parent)?;
         let run = (|| -> Result<*mut CServingCandInfo, SiftError> {
-            let cands = if n > 0 {
-                crate::common::palloc_array::<CServingCandInfo>(n, true)?
-            } else {
-                ptr::null_mut()
-            };
+            let cands = if n > 0 { crate::common::palloc_array::<CServingCandInfo>(n, true)? } else { ptr::null_mut() };
             let mut deaf_str = ptr::null();
             crate::track::swap::sift_rs_col_track_deaf(parent, &mut deaf_str)?;
             let deaf = !deaf_str.is_null();
             for i in 0..n {
                 let ioid = *oids.add(i);
-                let idx = host_out(ptr::null_mut(), |o, eb| {
-                    sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, o, eb)
-                })?;
+                let idx = host_out(ptr::null_mut(), |o, eb| sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, o, eb))?;
                 let per_idx = (|| -> Result<(), SiftError> {
                     let info = cm_rel_info(idx);
                     let cand = &mut *cands.add(i);
@@ -226,19 +197,13 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                         return Ok(());
                     }
                     let (rk_p, _) = cm_opt_str_raw(idx, 21);
-                    let rk = if rk_p.is_null() {
-                        c"auto".as_ptr()
-                    } else {
-                        rk_p
-                    };
+                    let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
                     let auto_or_off = crate::host::agg::sift_rs_col_conn_rk_auto_or_off(rk);
                     cand.track_changes = cm_pstrdup(rk)?;
                     if !auto_or_off {
                         for k in 0..info.nkeys as usize {
                             let aq = attribute_info(info.desc, (k + 1) as i16);
-                            if sift_pg_base::cstr::cstr_bytes(aq.name)
-                                == sift_pg_base::cstr::cstr_bytes(rk)
-                            {
+                            if sift_pg_base::cstr::cstr_bytes(aq.name) == sift_pg_base::cstr::cstr_bytes(rk) {
                                 cand.tracks_key = *info.keys.add(k) == key;
                                 break;
                             }
@@ -249,9 +214,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                     cand.covers_key_col = ic_res != 0;
                     if auto_or_off && !deaf {
                         cand.f2_jid_uninspected_ok =
-                            crate::host::f2_store::resolve_identity(parent, idx, key, false)?
-                                .status
-                                == 0;
+                            crate::host::f2_store::resolve_identity(parent, idx, key, false)?.status == 0;
                     }
                     if crate::host::agg::sift_rs_col_conn_cand_wants_major(
                         auto_or_off,
@@ -263,17 +226,11 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                         let maj = cm_in_service_major(idx)?;
                         cand.in_service_major = maj;
                         if maj != 0 {
-                            let ops = host_out(ptr::null(), |o, eb| {
-                                sift_rs_col_ops_of_major(maj, o, eb)
-                            })?;
-                            cand.accepts_auto_key =
-                                access::sift_cm_format_flags(ops.cast_mut()).auto_key;
+                            let ops = host_out(ptr::null(), |o, eb| sift_rs_col_ops_of_major(maj, o, eb))?;
+                            cand.accepts_auto_key = access::sift_cm_format_flags(ops.cast_mut()).auto_key;
                             if maj == COL_FORMAT2_MAJOR {
-                                cand.f2_jid_inspected_ok = crate::host::f2_store::resolve_identity(
-                                    parent, idx, key, true,
-                                )?
-                                .status
-                                    == 0;
+                                cand.f2_jid_inspected_ok =
+                                    crate::host::f2_store::resolve_identity(parent, idx, key, true)?.status == 0;
                             }
                         }
                     }
@@ -315,16 +272,11 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
         } else {
             false
         };
-        let fk_int = fk_ok
-            && crate::host::f1::sift_conn_integer_type(
-                attribute_info(cm_rel_info(heap).desc, fk).type_oid,
-            );
-        let mut ek =
-            crate::host::agg::sift_rs_col_conn_parent_err(fk_ok, fk_int, poid == hoid, true, true);
+        let fk_int =
+            fk_ok && crate::host::f1::sift_conn_integer_type(attribute_info(cm_rel_info(heap).desc, fk).type_oid);
+        let mut ek = crate::host::agg::sift_rs_col_conn_parent_err(fk_ok, fk_int, poid == hoid, true, true);
         if ek == 0 {
-            let parent = host_out(ptr::null_mut(), |o, eb| {
-                sift_cpg_table_open(poid, ACCESS_SHARE_LOCK, o, eb)
-            })?;
+            let parent = host_out(ptr::null_mut(), |o, eb| sift_cpg_table_open(poid, ACCESS_SHARE_LOCK, o, eb))?;
             *parent_out = parent;
             let plain = cm_rel_info(parent).plain_heap;
             let key_ok = if plain {
@@ -346,17 +298,11 @@ pub unsafe fn sift_r3_conn_table_close_nolock_try(rel: *mut HostRel) {
 
 pub fn sift_r3_conn_major_of_try(indexoid: u32) -> Result<u16, SiftError> {
     unsafe {
-        let idx = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_index_open(indexoid, ACCESS_SHARE_LOCK, o, eb)
-        })?;
+        let idx = host_out(ptr::null_mut(), |o, eb| sift_cpg_index_open(indexoid, ACCESS_SHARE_LOCK, o, eb))?;
         let res = cm_peek_format(idx);
         sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
         let (status, major, _) = res?;
-        Ok(if status == SIFT_FMT_KNOWN as u64 {
-            major
-        } else {
-            0
-        })
+        Ok(if status == SIFT_FMT_KNOWN as u64 { major } else { 0 })
     }
 }
 
@@ -377,31 +323,19 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (rk_p, _) = cm_opt_str_raw(index, 21);
-        let rk = if rk_p.is_null() {
-            c"auto".as_ptr()
-        } else {
-            rk_p
-        };
+        let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
         let (cn_p, _) = cm_opt_str_raw(index, 8);
         let cn = if cn_p.is_null() { c"".as_ptr() } else { cn_p };
         if crate::host::agg::sift_rs_col_is_scope_journal(rk, cn) {
             return Ok(true);
         }
         let (mut cc_i1, mut cc_p2, mut cc_u0) = (0i64, ptr::null_mut(), 0u64);
-        host_result!(access::sift_cm_children(
-            heap.cast(),
-            index.cast(),
-            &mut cc_p2,
-            &mut cc_i1,
-            &mut cc_u0
-        ))?;
+        host_result!(access::sift_cm_children(heap.cast(), index.cast(), &mut cc_p2, &mut cc_i1, &mut cc_u0))?;
         let (n, arr, origin) = (cc_i1 as usize, cc_p2.cast::<u32>(), cc_u0 as u32);
         let found = (|| -> Result<bool, SiftError> {
             for i in 0..n {
                 let child = *arr.add(i);
-                let rel = host_out(ptr::null_mut(), |o, eb| {
-                    access::sift_cm_get_relation(u64::from(child), o, eb)
-                })?;
+                let rel = host_out(ptr::null_mut(), |o, eb| access::sift_cm_get_relation(u64::from(child), o, eb))?;
                 let mut is_col = false;
                 if !rel.is_null() {
                     let rinfo = cm_rel_info(rel.cast());

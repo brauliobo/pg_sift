@@ -7,18 +7,14 @@ use super::super::named_parts::{CBridgeDeletes, CBridgeRecord, CPlanPartition, C
 use super::super::open::{COpenRequest, COpenResult, sift_rs_f2b_scope_open};
 use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::super::scan_storage::CSiftScopeStorage;
-use super::super::slot_abi::{
-    CPlanSnapshot, CScopeRowSetFull, parts_field, sift_pg_w5a_store_time_cols,
-};
+use super::super::slot_abi::{CPlanSnapshot, CScopeRowSetFull, parts_field, sift_pg_w5a_store_time_cols};
 use super::super::slot_meta_rt::sift_f2s_stored_visibility;
 use super::super::storage_api::{sift_f2s_object_pairs, sift_scope_storage_ref};
 use super::super::structs::{CScopeHandle, CScopeParts};
 use super::super::twohop_rt::{sift_f2s_load_pairs, sift_f2s_probe_pairs};
 use super::*;
 use crate::c::sift_host_free;
-use crate::f2::cube::abi::{
-    SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePartMapEntryC,
-};
+use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePartMapEntryC};
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::f2::cube::object::sift_scope_null_filter_leaf;
 use crate::f2::cube::overlay::sift_scope_edit_free;
@@ -29,8 +25,8 @@ use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::over::rt::sift_f2s_overlay_open;
 use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
 use crate::scope::store::pg::{
-    sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback, sift_pg_w5b_bridge_deletes,
-    sift_pg_w5b_bridge_lookup, sift_pg_w5b_open_stale_err, sift_pg_w5b_xs_add_added,
+    sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback, sift_pg_w5b_bridge_deletes, sift_pg_w5b_bridge_lookup,
+    sift_pg_w5b_open_stale_err, sift_pg_w5b_xs_add_added,
 };
 use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 use crate::shared::SiftPartDesc;
@@ -43,19 +39,13 @@ pub(crate) unsafe fn sift_f2b_open_object_pairs(o_ptr: *mut F2bScopeOpen) {
 }
 pub(crate) unsafe fn sift_f2b_open_probe_pairs(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
-    let mut pm = unsafe {
-        sift_f2s_probe_pairs(o.heap, o.owner.cast(), o.cfg, o.snap, o.km, o.keys, o.nkeys)
-    };
+    let mut pm = unsafe { sift_f2s_probe_pairs(o.heap, o.owner.cast(), o.cfg, o.snap, o.km, o.keys, o.nkeys) };
     if pm.is_null() {
         pm = unsafe { sift_f2s_load_pairs(o.heap, o.owner.cast(), o.cfg, o.snap, o.km, false) };
     }
     unsafe { (*o.p).pm = pm.cast() };
 }
-pub(crate) unsafe fn sift_f2b_open_key_unmoved(
-    o_ptr: &mut F2bScopeOpen,
-    key: u32,
-    unmoved: &mut bool,
-) {
+pub(crate) unsafe fn sift_f2b_open_key_unmoved(o_ptr: &mut F2bScopeOpen, key: u32, unmoved: &mut bool) {
     let o = &mut *o_ptr;
     let e = unsafe { sift_f2s_entity(o.p) };
     let kv = unsafe { *o.keys.add(key as usize) };
@@ -119,9 +109,7 @@ pub(crate) unsafe fn sift_f2b_open_finish(o_ptr: *mut F2bScopeOpen) {
     p.any_dirty = p.need_summary_excl;
     for i in 0..p.n.max(0) as usize {
         let slot = unsafe { &mut *p.s.add(i) };
-        slot.dirty = !slot.pruned
-            && slot.part_gen != 0
-            && (slot.d.dv_blk != INVALID_BLOCK_NUMBER || slot.unseen);
+        slot.dirty = !slot.pruned && slot.part_gen != 0 && (slot.d.dv_blk != INVALID_BLOCK_NUMBER || slot.unseen);
         p.any_dirty |= slot.dirty;
     }
     let (sc, cfg, cols) = unsafe { (&mut *o.sc, &*o.cfg, (*(*o.store).schema).cols) };
@@ -133,16 +121,8 @@ pub(crate) unsafe fn sift_f2b_open_finish(o_ptr: *mut F2bScopeOpen) {
     unsafe {
         let ent = sift_f2s_entity(o.p);
         let src = sift_f2s_source(o.p);
-        sift_pg_base::guard::copy_opt(
-            (&raw const ent).cast::<u8>(),
-            (&raw mut sc.entity).cast::<u8>(),
-            168,
-        );
-        sift_pg_base::guard::copy_opt(
-            (&raw const src).cast::<u8>(),
-            (&raw mut sc.source_arg).cast::<u8>(),
-            64,
-        );
+        sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), (&raw mut sc.entity).cast::<u8>(), 168);
+        sift_pg_base::guard::copy_opt((&raw const src).cast::<u8>(), (&raw mut sc.source_arg).cast::<u8>(), 64);
     }
     sc.heap = o.heap;
     sc.member_leaf = cfg.member_leaf;
@@ -156,10 +136,7 @@ pub(crate) unsafe fn sift_f2b_open_finish(o_ptr: *mut F2bScopeOpen) {
         sc.ring_col[q] = i32::from(unsafe { (*cols.add(cfg.ring_leaf[q - 1] as usize)).attno });
     }
 }
-pub(super) unsafe fn scope_abandon(
-    o: &mut F2bScopeOpen,
-    reason: *const c_char,
-) -> *mut CScopeHandle {
+pub(super) unsafe fn scope_abandon(o: &mut F2bScopeOpen, reason: *const c_char) -> *mut CScopeHandle {
     unsafe {
         sift_pg_w4_xs_fallback(reason);
         sift_f2s_close_reader(&mut *o.sc);
@@ -190,19 +167,9 @@ pub(crate) unsafe fn sift_f2s_scope_open(
     unsafe {
         let storage = &*storage_ptr;
         let mut store_raw = ptr::null_mut();
-        crate::pg_result(storage.base.cast(), || {
-            sift_pg_f2_store_open(storage.base.cast(), &mut store_raw)
-        });
-        let mut req = COpenRequest {
-            measures,
-            dim_mask,
-            nkeys,
-            live,
-            distinct,
-            complete_maps,
-            dim_bins,
-            retried: false,
-        };
+        crate::pg_result(storage.base.cast(), || sift_pg_f2_store_open(storage.base.cast(), &mut store_raw));
+        let mut req =
+            COpenRequest { measures, dim_mask, nkeys, live, distinct, complete_maps, dim_bins, retried: false };
         loop {
             let mut o = F2bScopeOpen {
                 storage: storage_ptr,
@@ -240,14 +207,8 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                 sift_pg_w5b_plan_hydrated_get(o.rel, o.cx, &mut pl)?;
                 o.plan = pl.cast();
                 _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(o.cx));
-                o.sc =
-                    crate::f2::scope::store::common::host_palloc(size_of::<CScopeHandle>(), true)?
-                        .cast();
-                o.cfg = crate::f2::scope::store::common::host_palloc(
-                    size_of::<CScopeCfgFull>(),
-                    false,
-                )?
-                .cast();
+                o.sc = crate::f2::scope::store::common::host_palloc(size_of::<CScopeHandle>(), true)?.cast();
+                o.cfg = crate::f2::scope::store::common::host_palloc(size_of::<CScopeCfgFull>(), false)?.cast();
                 o.sref = sift_scope_storage_ref(o.storage, o.plan.cast(), o.ord);
                 if sift_pg_store_is_table(o.store.cast()) {
                     o.heap = o.rel;
@@ -256,11 +217,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                     sift_pg_w4_table_open_fact(o.rel, &mut o.heap)
                 }
             });
-            let mut res = COpenResult {
-                why: ptr::null(),
-                missing: 0,
-                state: 0,
-            };
+            let mut res = COpenResult { why: ptr::null(), missing: 0, state: 0 };
             crate::pg_result(o.rel, || sift_rs_f2b_scope_open(&mut o, &req, &mut res));
             if res.state == 0 {
                 _mcxt.take();
@@ -272,9 +229,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
             }
             if res.state != 2 {
                 _mcxt.take();
-                crate::pg_result(o.rel, || {
-                    sift_pg_w5b_open_stale_err(o.rel, o.ord, res.state, res.missing)
-                });
+                crate::pg_result(o.rel, || sift_pg_w5b_open_stale_err(o.rel, o.ord, res.state, res.missing));
             }
             _mcxt.take();
             let _ = scope_abandon(&mut o, ptr::null());
@@ -291,9 +246,7 @@ pub(crate) unsafe fn sift_f2b_np_plan_counts(
     nnamed: &mut u32,
 ) {
     let plan = unsafe { &*plan_ptr };
-    let n: u32 = (0..plan.npartitions.max(0) as usize)
-        .map(|k| unsafe { (*plan.partlists.add(k)).nparts as u32 })
-        .sum();
+    let n: u32 = (0..plan.npartitions.max(0) as usize).map(|k| unsafe { (*plan.partlists.add(k)).nparts as u32 }).sum();
     unsafe {
         *npartitions = plan.npartitions as u32;
         *ngens = n;
@@ -326,11 +279,7 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
         let has_cd = !plan.tails.is_null() && unsafe { (*plan.tails.add(k)).has_col_delta };
         if !dirty && has_cd {
             let cd_flags = unsafe { (*plan.tails.add(k)).col_delta.flags };
-            let bit = if time_slot == 0 {
-                SIFT_CDLA_DIRTY_TIME0
-            } else {
-                SIFT_CDLA_DIRTY_TIME1
-            };
+            let bit = if time_slot == 0 { SIFT_CDLA_DIRTY_TIME0 } else { SIFT_CDLA_DIRTY_TIME1 };
             if time_slot < 0 || (cd_flags & bit) != 0 {
                 dirty = true;
             }
@@ -396,12 +345,7 @@ pub(crate) unsafe fn sift_f2b_np_deletes(
     let d = if !retired_desc.is_null() {
         retired_desc
     } else {
-        unsafe {
-            (*(*plan).partlists.add(at as usize))
-                .parts
-                .add(index as usize)
-                .cast()
-        }
+        unsafe { (*(*plan).partlists.add(at as usize)).parts.add(index as usize).cast() }
     };
     unsafe { sift_pg_w5b_bridge_deletes(p.cast(), d, part_id, sig, dead, ok) }
 }
@@ -471,11 +415,7 @@ pub(crate) unsafe fn sift_f2b_np_add(
     let pd = if !rdesc.is_null() {
         rdesc.cast()
     } else {
-        unsafe {
-            (*(*plan_ptr).partlists.add(at as usize))
-                .parts
-                .add(index as usize)
-        }
+        unsafe { (*(*plan_ptr).partlists.add(at as usize)).parts.add(index as usize) }
     };
     unsafe {
         let e = &*e;

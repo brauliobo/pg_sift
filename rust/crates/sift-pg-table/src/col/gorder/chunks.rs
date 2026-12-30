@@ -29,11 +29,7 @@ fn seek_pct() -> i64 {
 
 #[inline]
 fn to_enc(d: &SiftCGOrdDirC) -> GordChunkEncoded {
-    GordChunkEncoded {
-        klen: d.klen,
-        alen: d.alen,
-        pad: d.pad,
-    }
+    GordChunkEncoded { klen: d.klen, alen: d.alen, pad: d.pad }
 }
 
 #[inline]
@@ -72,17 +68,8 @@ pub fn compact_smaller(
     pol: CcPolicy,
 ) -> bool {
     let mut enc = to_enc(d);
-    let smaller = sift_col_am::gorder_chunks::compact_smaller(
-        body,
-        &mut enc,
-        e,
-        kv,
-        av,
-        flags,
-        pol,
-        seek_pct(),
-        &CAbiHost,
-    );
+    let smaller =
+        sift_col_am::gorder_chunks::compact_smaller(body, &mut enc, e, kv, av, flags, pol, seek_pct(), &CAbiHost);
     apply_enc(d, enc);
     smaller
 }

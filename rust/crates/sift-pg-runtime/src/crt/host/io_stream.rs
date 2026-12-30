@@ -4,8 +4,8 @@ use crate::crt::host::leaf::{op, op_io, q};
 use crate::crt::verify::CExtent;
 use crate::crt::worker;
 use crate::crt::writer::{
-    CStreamWriter, CWriteBytesFn, sift_rs_r3_bulk_trim_spare, sift_rs_r3_extents_subtract,
-    sift_rs_r3_sw_finish, sift_rs_r3_sw_write, sift_rs_r3_wt_reserve,
+    CStreamWriter, CWriteBytesFn, sift_rs_r3_bulk_trim_spare, sift_rs_r3_extents_subtract, sift_rs_r3_sw_finish,
+    sift_rs_r3_sw_write, sift_rs_r3_wt_reserve,
 };
 use crate::crt::{INVALID_BLOCK_NUMBER, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
@@ -89,18 +89,12 @@ pub unsafe fn sift_wt_charge(wt: *mut HostWriteTarget, pages: u64) {
     unsafe { q::wt_charge(wt, pages as i64) };
 }
 pub unsafe extern "C" fn sift_wt_publish(wt: *mut HostWriteTarget, chg: *const c_void) {
-    unsafe {
-        pg_result(sift_r3_host_wt_index(wt).cast(), || {
-            pg::sift_crt_pg_publish_dir(wt, crate::ffi_ptr(chg))
-        })
-    };
+    unsafe { pg_result(sift_r3_host_wt_index(wt).cast(), || pg::sift_crt_pg_publish_dir(wt, crate::ffi_ptr(chg))) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_abort(wt: *mut HostWriteTarget) {
     unsafe {
-        pg_result(sift_r3_host_wt_index(wt).cast(), || {
-            op_io::wt_store_update_rel(wt, ptr::null_mut(), 0)
-        });
+        pg_result(sift_r3_host_wt_index(wt).cast(), || op_io::wt_store_update_rel(wt, ptr::null_mut(), 0));
     }
 }
 #[unsafe(no_mangle)]
@@ -112,13 +106,7 @@ pub unsafe extern "C" fn sift_wt_begin(index: *mut HostRel, mode: c_int) -> *mut
         })
     }
 }
-pub unsafe extern "C" fn sift_store_init_meta_ex(
-    wt: *mut HostWriteTarget,
-    k1: f32,
-    b: f32,
-    hash: u32,
-    flags: u32,
-) {
+pub unsafe extern "C" fn sift_store_init_meta_ex(wt: *mut HostWriteTarget, k1: f32, b: f32, hash: u32, flags: u32) {
     unsafe { op_io::wt_init_meta(wt, k1, b, hash, flags, ptr::null()) };
 }
 pub unsafe extern "C" fn sift_store_init_meta(
@@ -143,10 +131,7 @@ pub unsafe extern "C" fn sift_store_init_meta(
             (0.0, 0.0)
         } else {
             let opts = opts.cast::<u8>();
-            (
-                opts.add(16).cast::<f64>().read_unaligned() as f32,
-                opts.add(24).cast::<f64>().read_unaligned() as f32,
-            )
+            (opts.add(16).cast::<f64>().read_unaligned() as f32, opts.add(24).cast::<f64>().read_unaligned() as f32)
         };
         op_io::wt_init_meta(wt, k1, b, hash, flags, cfg);
     }
@@ -154,14 +139,10 @@ pub unsafe extern "C" fn sift_store_init_meta(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_reserve(wt: *mut HostWriteTarget, nblocks: u32) -> u32 {
     unsafe {
-        pg_result_out(
-            sift_r3_host_wt_index(wt).cast(),
-            INVALID_BLOCK_NUMBER,
-            |out| {
-                *out = sift_rs_r3_wt_reserve(wt, nblocks)?;
-                Ok(())
-            },
-        )
+        pg_result_out(sift_r3_host_wt_index(wt).cast(), INVALID_BLOCK_NUMBER, |out| {
+            *out = sift_rs_r3_wt_reserve(wt, nblocks)?;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_wt_reserve_below(
@@ -172,31 +153,21 @@ pub unsafe extern "C" fn sift_wt_reserve_below(
     got: *mut u32,
 ) -> u32 {
     unsafe {
-        pg_result_out(
-            sift_r3_host_wt_index(wt).cast(),
-            INVALID_BLOCK_NUMBER,
-            |out| {
-                let (ret, got_n) =
-                    op_io::wt_reserve_below(wt, u64::from(want), u64::from(min), u64::from(limit))?;
-                *got = got_n as u32;
-                *out = ret as u32;
-                Ok(())
-            },
-        )
+        pg_result_out(sift_r3_host_wt_index(wt).cast(), INVALID_BLOCK_NUMBER, |out| {
+            let (ret, got_n) = op_io::wt_reserve_below(wt, u64::from(want), u64::from(min), u64::from(limit))?;
+            *got = got_n as u32;
+            *out = ret as u32;
+            Ok(())
+        })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_put_page(wt: *mut HostWriteTarget, blkno: u32, page: *mut c_char) {
     unsafe {
-        pg_result(sift_r3_host_wt_index(wt).cast(), || {
-            op_io::wt_put_page(wt, page.cast(), u64::from(blkno))
-        });
+        pg_result(sift_r3_host_wt_index(wt).cast(), || op_io::wt_put_page(wt, page.cast(), u64::from(blkno)));
     }
 }
-pub(crate) unsafe fn wt_write_page_try(
-    wt: *mut HostWriteTarget,
-    page: *mut c_char,
-) -> Result<u32, SiftError> {
+pub(crate) unsafe fn wt_write_page_try(wt: *mut HostWriteTarget, page: *mut c_char) -> Result<u32, SiftError> {
     let blk = sift_rs_r3_wt_reserve(wt, 1)?;
     unsafe { op_io::wt_put_page(wt, page.cast(), u64::from(blk))? };
     Ok(blk)
@@ -250,10 +221,7 @@ unsafe fn sw_alloc_zero() -> Result<*mut CStreamWriter, SiftError> {
     Ok(unsafe { op::palloc0(mem::size_of::<CStreamWriter>() as u64)? }.cast())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_begin(
-    wt: *mut HostWriteTarget,
-    gen_id: u64,
-) -> *mut CStreamWriter {
+pub unsafe extern "C" fn sift_sw_begin(wt: *mut HostWriteTarget, gen_id: u64) -> *mut CStreamWriter {
     unsafe {
         pg_result_out(sift_r3_host_wt_index(wt).cast(), ptr::null_mut(), |out| {
             let sw_ptr = sw_alloc_zero()?;
@@ -299,31 +267,16 @@ pub unsafe extern "C" fn sift_sw_write(sw: *mut CStreamWriter, data: *const u8, 
     let data: *const u8 = data.cast();
     unsafe {
         let wt = (*sw).wt;
-        let idx = if wt.is_null() {
-            ptr::null_mut()
-        } else {
-            sift_r3_host_wt_index(wt.cast())
-        };
-        pg_rs_call(idx.cast(), |eb| {
-            sift_rs_r3_sw_write(sw, data.cast(), len, eb)
-        });
+        let idx = if wt.is_null() { ptr::null_mut() } else { sift_r3_host_wt_index(wt.cast()) };
+        pg_rs_call(idx.cast(), |eb| sift_rs_r3_sw_write(sw, data.cast(), len, eb));
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_finish(
-    sw: *mut CStreamWriter,
-    nextents: *mut c_int,
-) -> *mut CExtent {
+pub unsafe extern "C" fn sift_sw_finish(sw: *mut CStreamWriter, nextents: *mut c_int) -> *mut CExtent {
     unsafe {
         let wt = (*sw).wt;
-        let idx = if wt.is_null() {
-            ptr::null_mut()
-        } else {
-            sift_r3_host_wt_index(wt.cast())
-        };
-        pg_rs_call_out(idx.cast(), ptr::null_mut(), |out, eb| {
-            sift_rs_r3_sw_finish(sw, nextents, out, eb)
-        })
+        let idx = if wt.is_null() { ptr::null_mut() } else { sift_r3_host_wt_index(wt.cast()) };
+        pg_rs_call_out(idx.cast(), ptr::null_mut(), |out, eb| sift_rs_r3_sw_finish(sw, nextents, out, eb))
     }
 }
 pub(crate) use super::io_reader::*;

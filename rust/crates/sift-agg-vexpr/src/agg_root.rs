@@ -263,13 +263,7 @@ const ARG_CHECKED_NAMES: &[&str] = &[
     "timetz_part",
 ];
 
-const VOLATILE_QUIET_NAMES: &[&str] = &[
-    "clock_timestamp",
-    "drandom",
-    "gen_random_uuid",
-    "timeofday",
-    "uuidv7",
-];
+const VOLATILE_QUIET_NAMES: &[&str] = &["clock_timestamp", "drandom", "gen_random_uuid", "timeofday", "uuidv7"];
 
 /// Returns `true` if `name` is in the known builtin raising-function registry.
 pub fn is_raising_builtin_name(name: &str) -> bool {
@@ -290,11 +284,7 @@ pub fn classify_builtin_name(name: &str) -> u8 {
         if name.contains("_opr") {
             return BUILTIN_NEVER_RAISES;
         }
-        return if rest.starts_with("match") {
-            BUILTIN_ALWAYS_RAISES
-        } else {
-            BUILTIN_CHECK_ARGS
-        };
+        return if rest.starts_with("match") { BUILTIN_ALWAYS_RAISES } else { BUILTIN_CHECK_ARGS };
     }
     if name == "numeric_int4" || ARG_CHECKED_NAMES.binary_search(&name).is_ok() {
         return BUILTIN_CHECK_ARGS;
@@ -304,10 +294,7 @@ pub fn classify_builtin_name(name: &str) -> u8 {
             || name.starts_with("date")
             || name.starts_with("time")
             || name.starts_with("interval")
-            || matches!(
-                name,
-                "integer_pl_date" | "overlaps_timestamp" | "mul_d_interval" | "float8_timestamptz"
-            )
+            || matches!(name, "integer_pl_date" | "overlaps_timestamp" | "mul_d_interval" | "float8_timestamptz")
             || name.starts_with("justify_")
         {
             return BUILTIN_CHECK_ARGS;
@@ -315,10 +302,7 @@ pub fn classify_builtin_name(name: &str) -> u8 {
         return BUILTIN_ALWAYS_RAISES;
     }
     if let Some(rest) = name.strip_prefix("int") {
-        let w = rest
-            .bytes()
-            .take_while(|b| matches!(b, b'2' | b'4' | b'8'))
-            .count();
+        let w = rest.bytes().take_while(|b| matches!(b, b'2' | b'4' | b'8')).count();
         if (1..=2).contains(&w) {
             let op = &rest[w..];
             if matches!(op, "pl" | "mi" | "mul" | "um" | "abs") {
@@ -332,11 +316,7 @@ pub fn classify_builtin_name(name: &str) -> u8 {
 /// Combines proname and prosrc classifications (`CHECK_ARGS` > `ALWAYS_RAISES` > `NEVER_RAISES`).
 pub fn classify_builtin_pair(proname: &str, prosrc: &str) -> u8 {
     let c1 = classify_builtin_name(proname);
-    let c2 = if proname == prosrc {
-        c1
-    } else {
-        classify_builtin_name(prosrc)
-    };
+    let c2 = if proname == prosrc { c1 } else { classify_builtin_name(prosrc) };
     if c1 == BUILTIN_CHECK_ARGS || c2 == BUILTIN_CHECK_ARGS {
         BUILTIN_CHECK_ARGS
     } else if c1 == BUILTIN_ALWAYS_RAISES || c2 == BUILTIN_ALWAYS_RAISES {
@@ -376,9 +356,7 @@ impl Default for BuiltinProcCache {
 
 impl BuiltinProcCache {
     pub fn new() -> Self {
-        Self {
-            slots: Box::new([BuiltinProcEntry::default(); BUILTIN_PROC_CACHE_N]),
-        }
+        Self { slots: Box::new([BuiltinProcEntry::default(); BUILTIN_PROC_CACHE_N]) }
     }
 
     #[inline]
@@ -438,10 +416,7 @@ pub fn parse_pg_int_op(fn_name: &str) -> u8 {
     let Some(rest) = fn_name.strip_prefix("int") else {
         return 0;
     };
-    let w = rest
-        .bytes()
-        .take_while(|b| matches!(b, b'2' | b'4' | b'8'))
-        .count();
+    let w = rest.bytes().take_while(|b| matches!(b, b'2' | b'4' | b'8')).count();
     if !(1..=2).contains(&w) {
         return 0;
     }
@@ -468,13 +443,7 @@ pub fn linear_fits_type(mul: i64, add: i64, typid: u32, lo: i64, hi: i64) -> boo
 
 /// Computes `mul * sum + add * n` in 128-bit signed arithmetic; returns `None` on overflow.
 #[inline]
-pub fn linear_transform_sum(
-    mul: i64,
-    add: i64,
-    sum_lo: u64,
-    sum_hi: i64,
-    n: i64,
-) -> Option<(u64, i64)> {
+pub fn linear_transform_sum(mul: i64, add: i64, sum_lo: u64, sum_hi: i64, n: i64) -> Option<(u64, i64)> {
     let s = (((sum_hi as u64 as u128) << 64) | u128::from(sum_lo)) as i128;
     let p = s.checked_mul(i128::from(mul))?;
     let r = p.checked_add(i128::from(add) * i128::from(n))?;
@@ -564,11 +533,7 @@ pub fn genkeys_presize_target(est: u64, budget: u64, ng: i32) -> u32 {
     if ng <= 0 || est < VEC_LEN_4X || budget < 512 * 1024 {
         return 0;
     }
-    let room = if budget == u64::MAX {
-        65_536
-    } else {
-        (budget / 8 / (ng as u64)) / 64
-    };
+    let room = if budget == u64::MAX { 65_536 } else { (budget / 8 / (ng as u64)) / 64 };
     if room <= 64 {
         return 0;
     }
@@ -627,11 +592,7 @@ pub fn agg_vec_type_decode(typid: u32, typmod: i32) -> Option<(u32, i32, i16)> {
 #[inline]
 pub const fn coalesce_fallback_rejects(cmp: i32, d: i64, v: i64) -> bool {
     // Matches SiftCmpOp: 0=EQ, 1=NE, 2=LT, 3=LE, 4=GT, 5=GE.
-    (cmp == 0 && d != v)
-        || (cmp == 4 && d <= v)
-        || (cmp == 5 && d < v)
-        || (cmp == 2 && d >= v)
-        || (cmp == 3 && d > v)
+    (cmp == 0 && d != v) || (cmp == 4 && d <= v) || (cmp == 5 && d < v) || (cmp == 2 && d >= v) || (cmp == 3 && d > v)
 }
 
 /// Bound entry used by `agg_bound_merge` and `agg_range_is_empty`.
@@ -672,14 +633,7 @@ pub fn agg_bound_merge(
         return;
     }
     if cur_n < bounds.len() {
-        bounds[cur_n] = BoundSlot {
-            slot,
-            has_lo,
-            has_hi,
-            lo,
-            hi,
-            isnull,
-        };
+        bounds[cur_n] = BoundSlot { slot, has_lo, has_hi, lo, hi, isnull };
         *n = cur_n + 1;
     }
 }
@@ -701,11 +655,7 @@ pub fn agg_range_is_empty(bounds: &[BoundSlot]) -> bool {
 
 /// Builds a `SiftBatchSel` bitmap from an optional source mask and row count `n_raw`.
 /// Returns `(n_active, all_active)`.
-pub fn build_batch_sel_mask(
-    src_mask: Option<&[u64]>,
-    n_raw: u16,
-    dst_mask: &mut [u64; VEC_WORDS],
-) -> (u16, bool) {
+pub fn build_batch_sel_mask(src_mask: Option<&[u64]>, n_raw: u16, dst_mask: &mut [u64; VEC_WORDS]) -> (u16, bool) {
     let nw = (n_raw as usize).div_ceil(64).min(VEC_WORDS);
     *dst_mask = [0u64; VEC_WORDS];
     let mut n_active = 0u32;
@@ -750,13 +700,7 @@ pub const fn group_pack_oid_width(typid: u32) -> (u8, bool) {
 
 /// Folds `xs` selected by bitmap `mk` into `sum` using exact row-major `sift_f8_add` semantics.
 /// Returns `None` if adding two finite values overflows to infinity.
-pub fn group_sum_f64_exact_batch(
-    mut sum: f64,
-    xs: &[f64],
-    mk: &[u64],
-    n_raw: u16,
-    nan_next_mask: u8,
-) -> Option<f64> {
+pub fn group_sum_f64_exact_batch(mut sum: f64, xs: &[f64], mk: &[u64], n_raw: u16, nan_next_mask: u8) -> Option<f64> {
     let nr = (n_raw as usize).min(xs.len());
     let nw = nr.div_ceil(64).min(mk.len());
     for (w, &mw) in mk.iter().enumerate().take(nw) {
@@ -768,8 +712,7 @@ pub fn group_sum_f64_exact_batch(
                 let next = xs[r];
                 if sum.is_nan() || next.is_nan() {
                     let bit = 2 * u8::from(f8_is_signaling(sum)) + u8::from(f8_is_signaling(next));
-                    let keep_prev =
-                        sum.is_nan() && (!next.is_nan() || ((nan_next_mask >> bit) & 1) == 0);
+                    let keep_prev = sum.is_nan() && (!next.is_nan() || ((nan_next_mask >> bit) & 1) == 0);
                     sum = f8_quiet(if keep_prev { sum } else { next });
                 } else {
                     let res = sum + next;
@@ -812,9 +755,7 @@ pub struct RollupMissTable {
 
 impl RollupMissTable {
     pub fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+        Self { entries: Vec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -829,14 +770,7 @@ impl RollupMissTable {
         self.entries.is_empty()
     }
 
-    pub fn record_rollup_miss(
-        &mut self,
-        rel: u32,
-        slug: &str,
-        fixable: bool,
-        scans: i64,
-        units: i64,
-    ) {
+    pub fn record_rollup_miss(&mut self, rel: u32, slug: &str, fixable: bool, scans: i64, units: i64) {
         if rel == 0 || slug.is_empty() || units <= 0 {
             return;
         }
@@ -862,9 +796,7 @@ impl RollupMissTable {
     }
 
     pub fn needs_rollup_advice(&self, rel: u32, slug: &str) -> bool {
-        self.entries
-            .iter()
-            .any(|e| e.rel == rel && e.fixable && e.advice.is_empty() && e.slug == slug)
+        self.entries.iter().any(|e| e.rel == rel && e.fixable && e.advice.is_empty() && e.slug == slug)
     }
 
     pub fn attach_rollup_advice(&mut self, rel: u32, slug: &str, table: u32, advice: &str) {

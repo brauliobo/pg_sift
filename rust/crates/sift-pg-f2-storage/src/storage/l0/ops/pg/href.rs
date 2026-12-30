@@ -1,12 +1,9 @@
-use crate::f2::storage::abi::consts::{
-    SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED,
-};
+use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED};
 use crate::f2::storage::build::bl::{BuildIndex, BuildRuntime, StageRows};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
 use crate::f2::storage::l0::ops::href_fetch::{
-    CHrefTuple, href_prefilter_direct, href_resolve_direct, sift_href_sort_dedup,
-    sift_href_unique_blocks,
+    CHrefTuple, href_prefilter_direct, href_resolve_direct, sift_href_sort_dedup, sift_href_unique_blocks,
 };
 use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, sift_r3_rowbuf_add};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
@@ -64,8 +61,7 @@ unsafe fn rs_cur_project(
         };
 
         rr.build_result()?;
-        let tid64 =
-            ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
+        let tid64 = ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
 
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*st.rb).cx.cast());
         let ar = sift_r3_rowbuf_add(
@@ -74,11 +70,7 @@ unsafe fn rs_cur_project(
             xmin,
             cmin,
             sub,
-            if staged_key.is_null() {
-                key.as_ptr()
-            } else {
-                staged_key
-            },
+            if staged_key.is_null() { key.as_ptr() } else { staged_key },
             st.cells.as_ptr(),
             st.elem.as_ptr().cast(),
         );
@@ -135,11 +127,7 @@ unsafe fn open_cur_state(
             rows: snap.cast(),
             ..StageRows::new(0, 0, index)
         };
-        or.page = if pruned {
-            want_att.as_mut_ptr().cast()
-        } else {
-            ptr::null_mut()
-        };
+        or.page = if pruned { want_att.as_mut_ptr().cast() } else { ptr::null_mut() };
         or.buffer = blks.cast();
 
         or.flush_result()?;
@@ -170,15 +158,7 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let mut st = open_cur_state(
-                index,
-                ptr::null_mut(),
-                true,
-                rb,
-                ptr::null(),
-                ptr::null_mut(),
-                0,
-            )?;
+            let mut st = open_cur_state(index, ptr::null_mut(), true, rb, ptr::null(), ptr::null_mut(), 0)?;
             let pushed = BuildRuntime::run(2, 5).result_code == 0;
             if pushed {
                 StageRows::op(2, 2).flush_result()?;
@@ -274,8 +254,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                         return Ok(false);
                     }
                     let tid = &r.ctid;
-                    let t64 = ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16
-                        | u64::from(tid.ip_posid);
+                    let t64 = ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
                     Ok(sift_f2d_pdel_idx_has(px.cast(), t64))
                 },
             )?;
@@ -288,8 +267,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 }
                 let mut blks = vec![0u32; n as usize];
                 let nblks = sift_href_unique_blocks(refs, n, blks.as_mut_ptr());
-                let mut st =
-                    open_cur_state(index, snap, false, rb, want_cols, blks.as_mut_ptr(), nblks)?;
+                let mut st = open_cur_state(index, snap, false, rb, want_cols, blks.as_mut_ptr(), nblks)?;
                 let cur = st.cur;
                 let resolved = href_resolve_direct(
                     opt_slice_mut(refs, n as usize),
@@ -299,11 +277,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                         fr.rows = crate::host::input_ptr(&raw const tid);
                         fr.flush_result()?;
                         if fr.count != 0 {
-                            Ok(Some(CHrefTuple {
-                                frozen: fr.detail != 0,
-                                _pad: [0; 3],
-                                cmin: fr.oid,
-                            }))
+                            Ok(Some(CHrefTuple { frozen: fr.detail != 0, _pad: [0; 3], cmin: fr.oid }))
                         } else {
                             Ok(None)
                         }

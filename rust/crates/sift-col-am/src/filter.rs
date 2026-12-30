@@ -23,10 +23,7 @@ pub fn set_tbm_offsets(row: &mut [u64; FILTER_OFFMASK_WORDS], offs: &[u16]) {
 }
 
 /// Copies an exact page `offmask` into `row`, returning total bits set.
-pub fn copy_page_offmask(
-    row: &mut [u64; FILTER_OFFMASK_WORDS],
-    offmask: &[u64; FILTER_OFFMASK_WORDS],
-) -> i64 {
+pub fn copy_page_offmask(row: &mut [u64; FILTER_OFFMASK_WORDS], offmask: &[u64; FILTER_OFFMASK_WORDS]) -> i64 {
     let mut count = 0i64;
     for (dst, &w) in row.iter_mut().zip(offmask.iter()) {
         *dst = w;
@@ -68,8 +65,7 @@ pub fn filter_extract_block(
     let shift = (b % 4) * blk_pages;
     let mut pm = (pages[b / 4] >> shift) & 0xFFFF;
     let lm = (lossy[b / 4] >> shift) & 0xFFFF;
-    let mut idx =
-        (base_row as usize).wrapping_add(exact_before_words(pages, lossy, b * blk_pages) as usize);
+    let mut idx = (base_row as usize).wrapping_add(exact_before_words(pages, lossy, b * blk_pages) as usize);
 
     for slot in out.iter_mut().take(blk_pages) {
         *slot = [0u64; FILTER_OFFMASK_WORDS];

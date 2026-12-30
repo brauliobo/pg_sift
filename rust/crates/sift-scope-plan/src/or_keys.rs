@@ -11,11 +11,7 @@ pub enum Restriction {
     Null,
     NotNull,
     NullComparison,
-    Equal {
-        elemtype: u32,
-        collid: u32,
-        vals: Vec<usize>,
-    },
+    Equal { elemtype: u32, collid: u32, vals: Vec<usize> },
 }
 
 #[derive(Debug)]
@@ -29,13 +25,7 @@ pub struct Arm {
 
 impl Arm {
     pub fn new(columns: usize, limit: usize, terms: usize) -> Self {
-        Self {
-            attrs: (0..columns).map(|_| None).collect(),
-            empty: false,
-            safe: true,
-            exact: terms == 1,
-            limit,
-        }
+        Self { attrs: (0..columns).map(|_| None).collect(), empty: false, safe: true, exact: terms == 1, limit }
     }
 
     pub fn unsupported(&mut self) {
@@ -65,22 +55,11 @@ impl Arm {
                 self.exact = false;
             }
             Restriction::NullComparison => self.empty = true,
-            Restriction::Equal {
-                elemtype,
-                collid,
-                vals,
-            } => {
+            Restriction::Equal { elemtype, collid, vals } => {
                 if vals.is_empty() || attr.as_ref().is_some_and(|key| key.allow_null) {
                     self.empty = true;
-                } else if vals.len() <= self.limit
-                    && attr.as_ref().is_none_or(|key| vals.len() < key.vals.len())
-                {
-                    *attr = Some(Candidate {
-                        elemtype,
-                        collid,
-                        vals,
-                        allow_null: false,
-                    });
+                } else if vals.len() <= self.limit && attr.as_ref().is_none_or(|key| vals.len() < key.vals.len()) {
+                    *attr = Some(Candidate { elemtype, collid, vals, allow_null: false });
                 }
             }
         }
@@ -115,11 +94,7 @@ pub struct Disjunction {
 
 impl Default for Disjunction {
     fn default() -> Self {
-        Self {
-            candidates: None,
-            empty: true,
-            exact: true,
-        }
+        Self { candidates: None, empty: true, exact: true }
     }
 }
 
@@ -137,10 +112,7 @@ impl Disjunction {
             return true;
         };
         for (key, next) in keys.iter_mut().zip(arm.attrs) {
-            *key = key
-                .take()
-                .zip(next)
-                .and_then(|(a, b)| a.union(b, arm.limit));
+            *key = key.take().zip(next).and_then(|(a, b)| a.union(b, arm.limit));
         }
         keys.iter().any(Option::is_some)
     }

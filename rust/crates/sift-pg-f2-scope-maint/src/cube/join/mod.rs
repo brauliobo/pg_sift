@@ -1,52 +1,45 @@
 use crate::f2::cube::abi::{
     SIFT_L1_ALL_PURE, SIFT_L1_CELL_REL, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE,
-    SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS,
-    SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF,
-    SIFT_L2_SINGLE_L1, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_CAP,
-    SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY,
-    SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE, SiftJoinSrcC, SiftKeyExclC, SiftKeyNodeRecC,
-    SiftKeyRecC, SiftMonthMapAccC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranRefC,
-    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeMonthCellC,
-    SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeNewestC, SiftScopeSectionC, SiftScopeShapeC,
-    SiftScopeYearTableC, SiftTopKHeapC, StringInfoDataC, sift_f2a_bytes_read,
-    sift_f2a_join_call_ref_fn, sift_f2a_phase_visit_join, sift_f2a_scope_node_at,
+    SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_NULL_TIME,
+    SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_L2_SINGLE_L1, SIFT_SCOPE_INLINE_SCAN,
+    SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY,
+    SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE, SiftJoinSrcC, SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC,
+    SiftMonthMapAccC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC,
+    SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeNeedMaskC,
+    SiftScopeNewestC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeYearTableC, SiftTopKHeapC, StringInfoDataC,
+    sift_f2a_bytes_read, sift_f2a_join_call_ref_fn, sift_f2a_phase_visit_join, sift_f2a_scope_node_at,
     sift_f2a_spec_join_full_info, sift_f2a_src_map_gidx,
 };
 use crate::f2::cube::cube::{
-    scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge,
-    sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_smonth_free, sift_smonth_init,
+    scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
+    sift_scube_free, sift_smonth_free, sift_smonth_init,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read, sift_rs_f2a_sday_merge,
-    sift_rs_f2a_smonth_from_days, sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init,
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read, sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days,
+    sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init,
 };
 use crate::f2::cube::emit::{
-    shift_u32_checked, sift_block_end, sift_rs_f2a_l2_block_ex, sift_rs_f2a_put_refs,
-    sift_scope_months_cover,
+    shift_u32_checked, sift_block_end, sift_rs_f2a_l2_block_ex, sift_rs_f2a_put_refs, sift_scope_months_cover,
 };
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, key_excl_free, sift_emit_stream_opt, sift_key_rec_free,
-    sift_rs_f2a_emit_stream_key_begin, sift_rs_f2a_emit_stream_key_finish,
-    sift_rs_f2a_emit_stream_l1_node,
+    SiftEmitStreamState, key_excl_free, sift_emit_stream_opt, sift_key_rec_free, sift_rs_f2a_emit_stream_key_begin,
+    sift_rs_f2a_emit_stream_key_finish, sift_rs_f2a_emit_stream_l1_node,
 };
 use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_release};
 use crate::f2::cube::join_coal::{
     sift_join_bloom_pair_candidate, sift_join_coalescible_pair, sift_join_coalescible_state,
-    sift_rs_f2a_join_bloom_nodes_fit, sift_rs_f2a_join_bloom_union_fits,
-    sift_rs_f2a_join_coal_fold_members, sift_rs_f2a_join_merge_l2_sources,
+    sift_rs_f2a_join_bloom_nodes_fit, sift_rs_f2a_join_bloom_union_fits, sift_rs_f2a_join_coal_fold_members,
+    sift_rs_f2a_join_merge_l2_sources,
 };
-use crate::f2::cube::object::{
-    sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_refs, sift_rs_f2a_scope_root_ordinal,
-};
+use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_refs, sift_rs_f2a_scope_root_ordinal};
 use crate::f2::cube::object_excl::sift_rs_f2a_scope_ring_excl_mask_ord;
 use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id;
 use crate::f2::cube::topk::{
-    sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_add, sift_rs_f2a_mmap_write,
-    sift_rs_f2a_rings_write, sift_rs_f2a_scope_monthmap_bucket_granules,
-    sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_ngranules,
-    sift_rs_f2a_scope_monthmap_nmonths, sift_rs_f2a_scope_topk_get_ring, sift_scope_ring_partial,
-    sift_scope_ring_present,
+    sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_add, sift_rs_f2a_mmap_write, sift_rs_f2a_rings_write,
+    sift_rs_f2a_scope_monthmap_bucket_granules, sift_rs_f2a_scope_monthmap_buckets,
+    sift_rs_f2a_scope_monthmap_ngranules, sift_rs_f2a_scope_monthmap_nmonths, sift_rs_f2a_scope_topk_get_ring,
+    sift_scope_ring_partial, sift_scope_ring_present,
 };
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree};
@@ -87,10 +80,7 @@ pub(crate) const fn block_fits(base: u32, blk_len: u32, off: u32, len: u32) -> b
 }
 #[inline]
 fn newest_cmp(a: &SiftScopeNewestC, b: &SiftScopeNewestC) -> core::cmp::Ordering {
-    a.time
-        .cmp(&b.time)
-        .then_with(|| a.gidx.cmp(&b.gidx))
-        .then_with(|| a.row_ord.cmp(&b.row_ord))
+    a.time.cmp(&b.time).then_with(|| a.gidx.cmp(&b.gidx)).then_with(|| a.row_ord.cmp(&b.row_ord))
 }
 #[inline]
 fn src_needs_ref_rewrite(s: &SiftJoinSrcC, nd: &SiftScopeL1NodeC, remap: bool) -> bool {
@@ -113,41 +103,23 @@ unsafe fn finish_node_refs(
 ) -> Result<(), sift_host::SiftError> {
     let copy = blk.data;
     let shift = i64::from(blk.len) - i64::from(nr.block_len);
-    let base = if (nr.node.flags & SIFT_L1_REL_OFF) != 0 {
-        0
-    } else {
-        nr.node.ref_off
-    };
-    let cbase = if (nr.node.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
-        0
-    } else {
-        base
-    };
+    let base = if (nr.node.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nr.node.ref_off };
+    let cbase = if (nr.node.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { 0 } else { base };
     nr.node.ref_len = (blk.len as u32) - (nr.block_len - old_len);
-    let shift_rel =
-        |off: u32, rel_base: u32, what: &str| shift_u32_checked(off - rel_base, shift, what);
+    let shift_rel = |off: u32, rel_base: u32, what: &str| shift_u32_checked(off - rel_base, shift, what);
     if nr.node.bloom_len > 0 {
         nr.node.bloom_off = (shift_rel(nr.node.bloom_off, base, "scope level-1 bloom"))?;
     }
     nr.node.all_cube_off = (shift_rel(nr.node.all_cube_off, base, "scope level-1 cube"))?;
     if nr.node.nmonths > 0 {
-        nr.node.month_dir_off =
-            (shift_rel(nr.node.month_dir_off, base, "scope level-1 month directory"))?;
+        nr.node.month_dir_off = (shift_rel(nr.node.month_dir_off, base, "scope level-1 month directory"))?;
         let csz = size_of::<SiftScopeMonthCellC>();
         for i in 0..usize::from(nr.node.nmonths) {
             let mut c = SiftScopeMonthCellC::default();
             let at = unsafe { copy.add((nr.node.month_dir_off as usize) + i * csz) };
-            unsafe {
-                sift_pg_base::guard::copy_opt(
-                    at.cast::<u8>(),
-                    ptr::from_mut(&mut c).cast::<u8>(),
-                    csz,
-                )
-            };
+            unsafe { sift_pg_base::guard::copy_opt(at.cast::<u8>(), ptr::from_mut(&mut c).cast::<u8>(), csz) };
             c.cube_off = (shift_rel(c.cube_off, cbase, "scope level-1 month cube"))?;
-            unsafe {
-                sift_pg_base::guard::copy_opt(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz)
-            };
+            unsafe { sift_pg_base::guard::copy_opt(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz) };
         }
     }
     if nr.node.day_len > 0 {
@@ -172,10 +144,7 @@ unsafe fn rewrite_node_refs_buf(
         let mut blk = encode_refs_si(refs, u32::from(nr.node.nrefs))?;
         let tail_len = (src_len - old_len) as usize;
         if tail_len > 0 {
-            let tail = sift_pg_base::guard::opt_slice(
-                src_blk.add(old_len as usize).cast::<u8>(),
-                tail_len,
-            );
+            let tail = sift_pg_base::guard::opt_slice(src_blk.add(old_len as usize).cast::<u8>(), tail_len);
             let st = si_append(ptr::from_mut(&mut blk).cast(), tail);
             if !st.is_ok() {
                 pfree(blk.data);
@@ -190,10 +159,7 @@ unsafe fn rewrite_node_refs_buf(
     }
 }
 #[inline]
-unsafe fn encode_refs_si(
-    refs: &[SiftScopeGranRefC],
-    nrefs: u32,
-) -> Result<StringInfoDataC, sift_host::SiftError> {
+unsafe fn encode_refs_si(refs: &[SiftScopeGranRefC], nrefs: u32) -> Result<StringInfoDataC, sift_host::SiftError> {
     unsafe {
         let mut blk = crate::f2::cube::stringinfo_new(1024);
         if let Err(e) = sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs) {
@@ -217,12 +183,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
             decode_refs_buf(nrr.block, old_len, u32::from(nrr.node.nrefs), &mut refs)?;
         } else {
             let mut _got = 0u32;
-            sift_rs_f2a_scope_node_refs(
-                nrr.from.cast::<SiftScopeMetaC>(),
-                &nrr.node,
-                refs.as_mut_ptr(),
-                &mut _got,
-            )?;
+            sift_rs_f2a_scope_node_refs(nrr.from.cast::<SiftScopeMetaC>(), &nrr.node, refs.as_mut_ptr(), &mut _got)?;
         }
         for rf in refs.iter_mut().take(nrefs) {
             let mut out_r = *rf;
@@ -233,10 +194,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
         let tail_len = (nrr.block_len - old_len) as usize;
         if tail_len > 0 {
             let st = if !nrr.block.is_null() {
-                let sl = sift_pg_base::guard::opt_slice(
-                    nrr.block.add(old_len as usize).cast::<u8>(),
-                    tail_len,
-                );
+                let sl = sift_pg_base::guard::opt_slice(nrr.block.add(old_len as usize).cast::<u8>(), tail_len);
                 si_append(ptr::from_mut(&mut blk).cast(), sl)
             } else {
                 let fm = &*nrr.from.cast::<SiftScopeMetaC>();
@@ -247,11 +205,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
                     tail_len as u64,
                     tmp.as_mut_ptr().cast(),
                 );
-                if s1.is_ok() {
-                    si_append(ptr::from_mut(&mut blk).cast(), &tmp)
-                } else {
-                    s1
-                }
+                if s1.is_ok() { si_append(ptr::from_mut(&mut blk).cast(), &tmp) } else { s1 }
             };
             if !st.is_ok() {
                 pfree(blk.data);
@@ -281,39 +235,24 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
                 "scope join: the rings of the summary were not unpacked",
             ));
         }
-        let l2_base = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
-            0
-        } else {
-            rr.all_cube_off
-        };
+        let l2_base = if (rr.flags & SIFT_L2_REL_OFF) != 0 { 0 } else { rr.all_cube_off };
         let l2_end = if rr.nmonths > 0 {
-            u64::from(rr.month_dir_off)
-                + u64::from(rr.nmonths) * (size_of::<SiftScopeMonthCellC>() as u64)
+            u64::from(rr.month_dir_off) + u64::from(rr.nmonths) * (size_of::<SiftScopeMonthCellC>() as u64)
         } else {
             u64::from(l2_base) + u64::from(rr.all_cube_len)
         };
         if l2_end < u64::from(l2_base) || l2_end - u64::from(l2_base) > u64::from(u32::MAX) {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope join: level-2 block length overflows",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-2 block length overflows"));
         }
         sift_rs_f2a_emit_stream_key_begin(&mut *st)?;
         for i in 0..rr.l1_count {
             sift_pg_base::pg::check_interrupts()?;
             let mut nd = SiftScopeL1NodeC::default();
             sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd)?;
-            let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
-                0
-            } else {
-                nd.ref_off
-            };
+            let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
             let bend = sift_block_end(&nd);
             if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope join: level-1 block length overflows",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 block length overflows"));
             }
             let mut blk_off = 0u64;
             sift_rs_f2a_scope_l1_base(m, &nd, &mut blk_off)?;
@@ -380,8 +319,7 @@ impl NodeLoaded {
         }
     }
 }
-type RefMapper<'a> =
-    dyn Fn(SiftScopeGranRefC) -> Result<SiftScopeGranRefC, sift_host::SiftError> + 'a;
+type RefMapper<'a> = dyn Fn(SiftScopeGranRefC) -> Result<SiftScopeGranRefC, sift_host::SiftError> + 'a;
 unsafe fn ensure_refs(
     nl: &mut NodeLoaded,
     ns: &NodeSrc,
@@ -392,22 +330,14 @@ unsafe fn ensure_refs(
         return Ok(());
     }
     if ns.nd.ref_len > nl.blk_len {
-        return Err(crate::err_of(
-            SiftStatus::ErrInvariant,
-            "scope join: level-1 ref range outside block",
-        ));
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 ref range outside block"));
     }
     decode_refs_buf(nl.blk, ns.nd.ref_len, u32::from(ns.nd.nrefs), &mut nl.refs)?;
     nl.nrefs = u32::from(ns.nd.nrefs);
     for q in 0..(nl.nrefs as usize) {
         let mut rf = nl.refs[q];
         rf.global_granule_idx = unsafe {
-            sift_f2a_src_map_gidx(
-                s.part_gidx_map.cast::<u32>(),
-                s.npart_gidx_map,
-                s.gidx_shift,
-                rf.global_granule_idx,
-            )
+            sift_f2a_src_map_gidx(s.part_gidx_map.cast::<u32>(), s.npart_gidx_map, s.gidx_shift, rf.global_granule_idx)
         };
         if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
             rf.slice_id += s.slice_base;
@@ -429,9 +359,7 @@ unsafe fn load_node(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let patched = if !s.patched_nodes.is_null() {
-            let p =
-                &sift_pg_base::guard::opt_slice(s.patched_nodes, ((&*s.root).l1_count) as usize)
-                    [ns.idx as usize];
+            let p = &sift_pg_base::guard::opt_slice(s.patched_nodes, ((&*s.root).l1_count) as usize)[ns.idx as usize];
             if !p.block.is_null() { Some(p) } else { None }
         } else {
             None
@@ -441,28 +369,18 @@ unsafe fn load_node(
             nl.blk_len = p.block_len;
         } else {
             let nd = &ns.nd;
-            let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
-                0
-            } else {
-                nd.ref_off
-            };
+            let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
             let mut blk_off = 0u64;
             sift_rs_f2a_scope_l1_base(ns.meta, nd, &mut blk_off)?;
             let bend = sift_block_end(&*nd);
             if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope join: level-1 block length overflows",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 block length overflows"));
             }
             let blen = (bend - u64::from(old_base)) as u32;
             let l1_sec = &(&*ns.meta).l1;
             if !l1_sec.p.is_null() {
                 if blk_off > l1_sec.len || u64::from(blen) > l1_sec.len - blk_off {
-                    return Err(crate::err_of(
-                        SiftStatus::ErrInvariant,
-                        "scope join: level-1 block outside section",
-                    ));
+                    return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 block outside section"));
                 }
                 nl.blk = l1_sec.p.add(blk_off as usize);
             } else {
@@ -470,12 +388,7 @@ unsafe fn load_node(
                     nl.buf.resize((blen as usize).max(4096), 0);
                 }
                 if blen > 0 {
-                    sift_f2a_bytes_read(
-                        ptr::from_ref(l1_sec),
-                        blk_off,
-                        u64::from(blen),
-                        nl.buf.as_mut_ptr().cast(),
-                    )?;
+                    sift_f2a_bytes_read(ptr::from_ref(l1_sec), blk_off, u64::from(blen), nl.buf.as_mut_ptr().cast())?;
                 }
                 nl.blk = nl.buf.as_ptr().cast::<c_char>();
             }

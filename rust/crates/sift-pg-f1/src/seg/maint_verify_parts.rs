@@ -56,9 +56,7 @@ pub(super) unsafe fn verify_set(
         }
         let mut s = SiftCSetC::default();
         if !sift_cset_open(blob, len, &mut s) {
-            return Err(seg_corrupt(format!(
-                "The small-set summary of leaf {c} in unit {u} is malformed."
-            )));
+            return Err(seg_corrupt(format!("The small-set summary of leaf {c} in unit {u} is malformed.")));
         }
         if !col.ready {
             return Err(seg_corrupt(format!(
@@ -68,9 +66,7 @@ pub(super) unsafe fn verify_set(
         let mut keys = vec![0i64; (col.n as usize).max(1)];
         let nd = sift_cset_keys(col, keys.as_mut_ptr());
         if !sift_cset_matches(&s, keys.as_ptr(), nd) {
-            return Err(seg_corrupt(format!(
-                "The small-set summary of leaf {c} in unit {u} differs from its chunk."
-            )));
+            return Err(seg_corrupt(format!("The small-set summary of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())
     }
@@ -88,9 +84,7 @@ pub(super) unsafe fn verify_run(
             return Ok(());
         }
         if !col.ready {
-            return Err(seg_corrupt(format!(
-                "Leaf {c} has a sorted run in unit {u}, whose chunk has no keys."
-            )));
+            return Err(seg_corrupt(format!("Leaf {c} has a sorted run in unit {u}, whose chunk has no keys.")));
         }
         let total = sift_crun_total(&r);
         let mut blob = vec![0u8; total as usize];
@@ -98,9 +92,7 @@ pub(super) unsafe fn verify_run(
         let sc = &*(&*seg).schema;
         let def = &opt_slice(sc.cols, sc.ncols as usize)[c as usize];
         if !sift_crun_matches(def, col, keys, blob.as_ptr(), total) {
-            return Err(seg_corrupt(format!(
-                "The sorted run of leaf {c} in unit {u} differs from its chunk."
-            )));
+            return Err(seg_corrupt(format!("The sorted run of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())
     }
@@ -113,19 +105,14 @@ pub(super) unsafe fn verify_hll(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut len = 0u32;
-        let blob: *const u8 = sift_pg_base::guard::result_out(ptr::null(), |output| {
-            sift_rs_cseg_hll(seg, c, u, &mut len, output)
-        })?;
+        let blob: *const u8 =
+            sift_pg_base::guard::result_out(ptr::null(), |output| sift_rs_cseg_hll(seg, c, u, &mut len, output))?;
         if blob.is_null() {
             return Ok(());
         }
         let sc = &*(&*seg).schema;
         let def = &opt_slice(sc.cols, sc.ncols as usize)[c as usize];
-        let dict = if def.store == SIFT_COLS_STR {
-            cseg_dict_impl(seg, c)?
-        } else {
-            ptr::null_mut()
-        };
+        let dict = if def.store == SIFT_COLS_STR { cseg_dict_impl(seg, c)? } else { ptr::null_mut() };
         let mut want = vec![0u8; (len as usize).max(2048)];
         let wlen = sift_hll_build_buf(
             def as *const SiftColDef,
@@ -136,9 +123,7 @@ pub(super) unsafe fn verify_hll(
         );
         let have = crate::guard::opt_slice(blob, len as usize);
         if wlen == 0 || wlen != len || &want[..(wlen as usize)] != have {
-            return Err(seg_corrupt(format!(
-                "The sketch of leaf {c} in unit {u} differs from its chunk."
-            )));
+            return Err(seg_corrupt(format!("The sketch of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())
     }
@@ -173,34 +158,20 @@ pub(super) unsafe fn verify_point(
     listed: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pcnt = host_out(0u32, |output, err| {
-            sift_rs_cseg_point_count(seg, c, output, err)
-        })?;
+        let pcnt = host_out(0u32, |output, err| sift_rs_cseg_point_count(seg, c, output, err))?;
         if pcnt == 0 {
             return Ok(());
         }
         if !col.ready {
-            return Err(seg_corrupt(format!(
-                "Leaf {c} has a point directory and no keys in the unit {u}."
-            )));
+            return Err(seg_corrupt(format!("Leaf {c} has a point directory and no keys in the unit {u}.")));
         }
-        if !col.ovf.is_null()
-            && opt_slice(col.ovf, (col.n as usize).div_ceil(64))
-                .iter()
-                .any(|&w| w != 0)
-        {
-            return Err(seg_corrupt(format!(
-                "Leaf {c} has a point directory and an overflow value in the unit {u}."
-            )));
+        if !col.ovf.is_null() && opt_slice(col.ovf, (col.n as usize).div_ceil(64)).iter().any(|&w| w != 0) {
+            return Err(seg_corrupt(format!("Leaf {c} has a point directory and an overflow value in the unit {u}.")));
         }
-        let is_tid = sift_pg_base::guard::result_out(false, |output| {
-            sift_rs_cseg_point_is_tid(seg, c, output)
-        })?;
+        let is_tid = sift_pg_base::guard::result_out(false, |output| sift_rs_cseg_point_is_tid(seg, c, output))?;
         if is_tid {
             let mut ok = false;
-            sift_rs_cseg_point_check_tids(
-                seg, c, col.key, col.nulls, keys, col.n, listed, &mut ok,
-            )?;
+            sift_rs_cseg_point_check_tids(seg, c, col.key, col.nulls, keys, col.n, listed, &mut ok)?;
             if !ok {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {c} does not list the address of a row of unit {u} under its key."
@@ -218,11 +189,7 @@ pub(super) unsafe fn verify_point(
             let mut j = 0u32;
             let mut tmp: Vec<i64> = Vec::new();
             for r in 0..nrows {
-                let gn = if bit_test(g.nulls, r) || g_keys[r as usize] < 0 {
-                    0
-                } else {
-                    g_keys[r as usize] as u32
-                };
+                let gn = if bit_test(g.nulls, r) || g_keys[r as usize] < 0 { 0 } else { g_keys[r as usize] as u32 };
                 if gn > VERIFY_DUP_SCAN {
                     tmp.clear();
                     for i in j..(j + gn) {

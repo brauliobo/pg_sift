@@ -28,13 +28,7 @@ pub(crate) fn ensure_granule_dir_impl(
         let bytes = n * size_of::<u32>();
         let cx = sift_r3_chunk_ctx(pp.read.cast());
         let dir_ptr = pg_alloc_in(cx.cast(), bytes, false)?.cast::<u32>();
-        preagg_read_bytes(
-            rel,
-            pp,
-            u64::from(cd.gran_dir_off),
-            bytes as u64,
-            dir_ptr.cast(),
-        )?;
+        preagg_read_bytes(rel, pp, u64::from(cd.gran_dir_off), bytes as u64, dir_ptr.cast())?;
         let dir_s = sift_pg_base::guard::opt_slice(dir_ptr, n);
         check_granule_dir_impl(cd, pp.wire_layout, dir_s, pp.hdr.ngranules, pp.sec_len)?;
         r.dir = dir_ptr;
@@ -54,11 +48,7 @@ pub(crate) fn empty_preagg_gran(
         rel,
         pp,
         cx,
-        dist: SiftPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        },
+        dist: SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 },
         span: ptr::null_mut(),
         borrowed: false,
         pruned_all: false,

@@ -20,9 +20,7 @@ pub(crate) const SIFT_EL_PAYLOAD_GRANULE_DECODES: c_int = 0;
 pub(crate) const SIFT_EL_PAYLOAD_COL_FILLS: c_int = 1;
 pub(crate) const SIFT_EL_REJECTED_GRANULES_SKIPPED: c_int = 2;
 pub(crate) const SIFT_EL_FILTER_GATED_SKIPS: c_int = 3;
-pub(crate) use crate::consts::{
-    AGG_DCAP_BLOCK, AGG_DCAP_COUNT, AGG_DCAP_DIST, AGG_DCAP_FILTER, AGG_DCAP_GROUP,
-};
+pub(crate) use crate::consts::{AGG_DCAP_BLOCK, AGG_DCAP_COUNT, AGG_DCAP_DIST, AGG_DCAP_FILTER, AGG_DCAP_GROUP};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggMember {
@@ -124,11 +122,9 @@ pub struct F2ScanBatch {
     pub part: *const c_void,
     pub n: c_int,
     pub batch_flags: u32,
-    pub load_leaves:
-        Option<unsafe extern "C" fn(*mut c_void, *const c_int, c_int, *const u64, c_int)>,
+    pub load_leaves: Option<unsafe extern "C" fn(*mut c_void, *const c_int, c_int, *const u64, c_int)>,
     pub load_elems: Option<unsafe extern "C" fn(*mut c_void, c_int, *const u16, c_int)>,
-    pub leaf_zone:
-        Option<unsafe extern "C" fn(*mut c_void, c_int, *mut SiftZone, *mut u32) -> bool>,
+    pub leaf_zone: Option<unsafe extern "C" fn(*mut c_void, c_int, *mut SiftZone, *mut u32) -> bool>,
     pub load_ctx: *mut c_void,
 }
 #[repr(C)]
@@ -161,14 +157,7 @@ pub struct CAggScan {
     pub spec: *const CSiftAggSpec,
     pub group: *mut c_void,
     pub rows: *mut c_void,
-    pub emit: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const CSiftBatchSel,
-            *const *mut c_void,
-            *const *mut c_void,
-        ),
-    >,
+    pub emit: Option<unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void)>,
     pub emit_arg: *mut c_void,
     pub into: *mut c_void,
     pub stats: *mut CSiftAggScanStats,
@@ -314,11 +303,7 @@ pub(crate) const fn col_dict_ok(c: &CAggCol) -> bool {
         && (c.dict_caps & AGG_DCAP_BLOCK) == 0
 }
 #[inline]
-pub(crate) unsafe fn ensure_col_buf(
-    s: *mut CAggScan,
-    c: *mut CAggCol,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
+pub(crate) unsafe fn ensure_col_buf(s: *mut CAggScan, c: *mut CAggCol, err: &mut SiftErrBuf) -> *mut c_void {
     unsafe {
         if (*c).buf.is_null() {
             let elem_sz = if (*c).cls == SAGG_C_TEXT || (*c).cls == SAGG_C_DATUM || (*c).json {
@@ -341,8 +326,7 @@ pub(crate) unsafe fn ensure_col_buf(
 pub(crate) unsafe fn mark_raise_bit(s: *mut CAggScan, raises: &mut *mut u64, i: usize) {
     unsafe {
         if raises.is_null() {
-            *raises =
-                host_alloc_in((*s).batch_cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+            *raises = host_alloc_in((*s).batch_cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
         }
         if !raises.is_null() {
             *(*raises).add(i >> 6) |= 1u64 << (i & 63);

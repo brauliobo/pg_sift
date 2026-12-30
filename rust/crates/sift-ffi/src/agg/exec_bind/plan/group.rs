@@ -3,8 +3,7 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_tiered_add_slow: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_add_slow,
     sift_rs_tiered_bytes: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_bytes,
     sift_rs_tiered_create: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_create,
-    sift_rs_tiered_drain_collect:
-        crate::agg::plan::group::distinct_tiered::sift_rs_tiered_drain_collect,
+    sift_rs_tiered_drain_collect: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_drain_collect,
     sift_rs_tiered_drop: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_drop,
     sift_tiered_finalize: crate::agg::plan::group::distinct_tiered::sift_tiered_finalize,
     sift_du64_dedup_slice: crate::agg::plan::group::distinct_u64::sift_du64_dedup_slice,
@@ -37,19 +36,14 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_du64g_create: crate::agg::plan::group::du64_grouped::sift_rs_du64g_create,
     sift_rs_du64g_drop: crate::agg::plan::group::du64_grouped::sift_rs_du64g_drop,
     sift_rs_du64g_groups_next: crate::agg::plan::group::du64_grouped::sift_rs_du64g_groups_next,
-    sift_rs_du64g_groups_prepare:
-        crate::agg::plan::group::du64_grouped::sift_rs_du64g_groups_prepare,
+    sift_rs_du64g_groups_prepare: crate::agg::plan::group::du64_grouped::sift_rs_du64g_groups_prepare,
     sift_rs_du64g_pairs_next: crate::agg::plan::group::du64_grouped::sift_rs_du64g_pairs_next,
     sift_rs_du64g_pairs_prepare: crate::agg::plan::group::du64_grouped::sift_rs_du64g_pairs_prepare,
     sift_rs_du64g_set_budget: crate::agg::plan::group::du64_grouped::sift_rs_du64g_set_budget,
     #[cfg(feature = "host-pg")]
-    sift_genkey_bytes: |a0| unsafe {
-        crate::agg::plan::group::generic_keys::sift_genkey_bytes(a0.cast())
-    },
+    sift_genkey_bytes: |a0| unsafe { crate::agg::plan::group::generic_keys::sift_genkey_bytes(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_agg_genkeys_bytes: |a0| unsafe {
-        crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(a0.cast())
-    },
+    sift_agg_genkeys_bytes: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_equal: |a0, a1, a2, a3| unsafe {
         crate::agg::plan::group::genkeys::sift_agg_genkeys_equal(a0.cast(), a1, a2, a3)
@@ -71,9 +65,7 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
         crate::agg::plan::group::genkeys::sift_agg_genkeys_put(a0.cast(), a1, a2, a3)
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_genkeys_reset: |a0| unsafe {
-        crate::agg::plan::group::genkeys::sift_agg_genkeys_reset(a0.cast())
-    },
+    sift_agg_genkeys_reset: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_reset(a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_agg_genkeys_resolve: |a0, a1, a2, a3| unsafe {
         crate::agg::plan::group::genkeys::sift_agg_genkeys_resolve(a0.cast(), a1, a2, a3)
@@ -122,29 +114,26 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
                              slug_cap,
                              advice_buf,
                              advice_cap| unsafe {
-        crate::agg::plan::group::root::sift_rs_stats_miss_get(
-            crate::agg::plan::group::root::SiftRsStatsMissGetArgs {
-                idx,
-                rel_out,
-                table_out,
-                fixable_out,
-                index_only_out,
-                scans_out,
-                units_out,
-                slug_buf,
-                slug_cap,
-                advice_buf,
-                advice_cap,
-            },
-        )
+        crate::agg::plan::group::root::sift_rs_stats_miss_get(crate::agg::plan::group::root::SiftRsStatsMissGetArgs {
+            idx,
+            rel_out,
+            table_out,
+            fixable_out,
+            index_only_out,
+            scans_out,
+            units_out,
+            slug_buf,
+            slug_cap,
+            advice_buf,
+            advice_cap,
+        })
     },
     #[cfg(feature = "host-pg")]
     sift_rs_stats_misses_count: crate::agg::plan::group::root::sift_rs_stats_misses_count,
     #[cfg(feature = "host-pg")]
     sift_rs_stats_misses_reset: crate::agg::plan::group::root::sift_rs_stats_misses_reset,
     #[cfg(feature = "host-pg")]
-    sift_rs_stats_misses_sorted_order:
-        crate::agg::plan::group::root::sift_rs_stats_misses_sorted_order,
+    sift_rs_stats_misses_sorted_order: crate::agg::plan::group::root::sift_rs_stats_misses_sorted_order,
     #[cfg(feature = "host-pg")]
     sift_rs_stats_rollup_miss: crate::agg::plan::group::root::sift_rs_stats_rollup_miss,
 };

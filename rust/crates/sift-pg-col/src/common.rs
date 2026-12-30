@@ -18,8 +18,8 @@ use sift_pg_base::host_result;
 use crate::pg_prim::sift_cpg_arg_i32;
 #[cfg(feature = "host-pg")]
 use crate::{
-    pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_isnull, pg_prim::sift_cpg_mcxt_current,
-    pg_prim::sift_cpg_palloc, pg_prim::sift_cpg_strinfo_init,
+    pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_isnull, pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_palloc,
+    pg_prim::sift_cpg_strinfo_init,
 };
 
 #[cfg(feature = "host-pg")]
@@ -46,13 +46,7 @@ pub const WJB_KEY: c_int = 1;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> {
-    let mut s = sift_pg_core::abi::CStringInfoData {
-        data: ptr::null_mut(),
-        len: 0,
-        maxlen: 0,
-        cursor: 0,
-        pad: 0,
-    };
+    let mut s = sift_pg_core::abi::CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     // SAFETY: `s` is valid writable storage for `StringInfoData`.
     unsafe { host_result!(sift_cpg_strinfo_init((&raw mut s).cast()))? };
     Ok(s)
@@ -65,13 +59,11 @@ pub unsafe fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftE
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn palloc_array<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
-    let bytes = count
-        .checked_mul(core::mem::size_of::<T>())
-        .ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
+    let bytes =
+        count.checked_mul(core::mem::size_of::<T>()).ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
     // SAFETY: `sift_cpg_palloc` allocates in the active PostgreSQL memory context.
-    let arr = host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_cpg_palloc(sift_cpg_mcxt_current(), bytes, zero, out, eb)
-    })?;
+    let arr =
+        host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_palloc(sift_cpg_mcxt_current(), bytes, zero, out, eb) })?;
     Ok(arr.cast::<T>())
 }
 
@@ -119,13 +111,7 @@ pub unsafe fn resolve_scope_rel(
 #[inline]
 pub unsafe fn rel_index_oids(rel: *mut sift_abi::HostRel) -> Result<(*mut u32, usize), SiftError> {
     let (mut lc_i1, mut lc_p1) = (0i64, ptr::null_mut());
-    unsafe {
-        host_result!(access::sift_cm_index_oids(
-            rel.cast(),
-            &mut lc_p1,
-            &mut lc_i1
-        ))?
-    };
+    unsafe { host_result!(access::sift_cm_index_oids(rel.cast(), &mut lc_p1, &mut lc_i1))? };
     Ok((lc_p1.cast::<u32>(), lc_i1 as usize))
 }
 
@@ -135,13 +121,9 @@ pub unsafe fn rel_index_oids(rel: *mut sift_abi::HostRel) -> Result<(*mut u32, u
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn col_ops_for_index(index: *mut sift_abi::HostRel) -> Result<*const c_void, SiftError> {
-    let major = host_out(0u64, |out, eb| unsafe {
-        access::sift_cm_major(index.cast(), out, eb)
-    })?;
+    let major = host_out(0u64, |out, eb| unsafe { access::sift_cm_major(index.cast(), out, eb) })?;
     // SAFETY: resolves static ops table for format major.
-    host_out(ptr::null(), |out, eb| unsafe {
-        crate::host::table::sift_rs_col_ops_of_major(major as u16, out, eb)
-    })
+    host_out(ptr::null(), |out, eb| unsafe { crate::host::table::sift_rs_col_ops_of_major(major as u16, out, eb) })
 }
 
 /// Reads an optional C-string PG function argument (`NULL` -> null pointer).
@@ -150,18 +132,13 @@ pub unsafe fn col_ops_for_index(index: *mut sift_abi::HostRel) -> Result<*const 
 /// `fcinfo` must be a valid PostgreSQL call pointer.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn arg_cstr_opt(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    argno: c_int,
-) -> Result<*mut c_char, SiftError> {
+pub unsafe fn arg_cstr_opt(fcinfo: *mut sift_abi::HostCallInfo, argno: c_int) -> Result<*mut c_char, SiftError> {
     // SAFETY: checks nullness of `argno` in `fcinfo`.
     if unsafe { sift_cpg_arg_isnull(fcinfo, argno) } {
         return Ok(ptr::null_mut());
     }
     // SAFETY: extracts non-null text arg as C string.
-    host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_cpg_arg_cstr(fcinfo, argno, out, eb)
-    })
+    host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_arg_cstr(fcinfo, argno, out, eb) })
 }
 
 /// Reads an optional `i32` PG function argument (`NULL` -> `0`).
@@ -198,8 +175,8 @@ pub fn raise_err_with_hint(code: c_int, msg: &str, hint: &str) -> Result<(), Sif
 /// Raises a PostgreSQL error with SQLSTATE `tag` and `msg` via `sift_r3_raise_err_try`.
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 pub fn raise_col_err(tag: c_int, msg: &str) -> Result<(), SiftError> {
-    let c_msg = std::ffi::CString::new(msg)
-        .unwrap_or_else(|_| std::ffi::CString::new("sift error").unwrap_or_default());
+    let c_msg =
+        std::ffi::CString::new(msg).unwrap_or_else(|_| std::ffi::CString::new("sift error").unwrap_or_default());
     // SAFETY: `sift_r3_raise_err_try` runs inside `SIFT_HOST_TRY`.
     unsafe {
         sift_pg_base::host_result!(crate::host::table::sift_r3_raise_err_try(
@@ -218,11 +195,7 @@ pub fn raise_col_err(tag: c_int, msg: &str) -> Result<(), SiftError> {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
-    if p.is_null() {
-        std::borrow::Cow::Borrowed("")
-    } else {
-        unsafe { core::ffi::CStr::from_ptr(p) }.to_string_lossy()
-    }
+    if p.is_null() { std::borrow::Cow::Borrowed("") } else { unsafe { core::ffi::CStr::from_ptr(p) }.to_string_lossy() }
 }
 
 /// Copies a static table of C function pointers into an output slot array.

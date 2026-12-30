@@ -14,28 +14,15 @@ pub struct SiftEstimateC {
 }
 impl From<SiftEstimateC> for EstimateVal {
     fn from(e: SiftEstimateC) -> Self {
-        Self {
-            docs: e.docs,
-            postings: e.postings,
-            terms: e.terms,
-            range_terms: e.range_terms,
-            ndocs: e.ndocs,
-        }
+        Self { docs: e.docs, postings: e.postings, terms: e.terms, range_terms: e.range_terms, ndocs: e.ndocs }
     }
 }
 impl From<EstimateVal> for SiftEstimateC {
     fn from(e: EstimateVal) -> Self {
-        Self {
-            docs: e.docs,
-            postings: e.postings,
-            terms: e.terms,
-            range_terms: e.range_terms,
-            ndocs: e.ndocs,
-        }
+        Self { docs: e.docs, postings: e.postings, terms: e.terms, range_terms: e.range_terms, ndocs: e.ndocs }
     }
 }
-static EST_CACHE: LazyLock<Mutex<EstimateCache>> =
-    LazyLock::new(|| Mutex::new(EstimateCache::new()));
+static EST_CACHE: LazyLock<Mutex<EstimateCache>> = LazyLock::new(|| Mutex::new(EstimateCache::new()));
 fn with_est_cache<R>(f: impl FnOnce(&mut EstimateCache) -> R) -> R {
     let mut g = EST_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut g)

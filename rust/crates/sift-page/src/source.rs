@@ -26,10 +26,7 @@ pub struct PageAt {
 
 impl PageAt {
     pub const fn main(block: u32) -> Self {
-        Self {
-            fork: Fork::Main,
-            block: BlockNo::new(block),
-        }
+        Self { fork: Fork::Main, block: BlockNo::new(block) }
     }
 }
 
@@ -72,12 +69,7 @@ pub trait PageSource {
     }
 
     /// Checks one page, copies its used bytes and returns how many there are.
-    fn copy_page(
-        &self,
-        at: PageAt,
-        id: PageId,
-        dst: &mut [u8; SIFT_PAGE_PAYLOAD],
-    ) -> Result<usize, SiftError> {
+    fn copy_page(&self, at: PageAt, id: PageId, dst: &mut [u8; SIFT_PAGE_PAYLOAD]) -> Result<usize, SiftError> {
         let pinned = self.pin(at)?;
         let copied = {
             let page = pinned.read()?;

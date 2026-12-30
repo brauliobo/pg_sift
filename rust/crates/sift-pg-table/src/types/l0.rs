@@ -116,9 +116,7 @@ impl crate::types::CGbufPtr {
         unsafe { &mut *self.f(288) }
     }
     #[inline]
-    pub unsafe fn col_s_mut<'a>(
-        self,
-    ) -> &'a mut *mut *mut sift_pg_base::abi::sift_types::CSiftStrCell {
+    pub unsafe fn col_s_mut<'a>(self) -> &'a mut *mut *mut sift_pg_base::abi::sift_types::CSiftStrCell {
         unsafe { &mut *self.f(296) }
     }
     #[inline]

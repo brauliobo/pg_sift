@@ -1,8 +1,7 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree,
-    sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_open, sift_r3_proj_quote_ident,
-    sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree, sift_cpg_rel_name,
+    sift_cpg_rel_oid, sift_cpg_table_open, sift_r3_proj_quote_ident, sift_r3_raise_err_try,
 };
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
@@ -30,12 +29,7 @@ unsafe extern "C" {
     pub(super) static sift_scope_max_multiplicity: f64;
 }
 pub(super) use crate::common::cstr_lossy;
-pub(super) fn raise_err(
-    tag: c_int,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> Result<(), SiftError> {
+pub(super) fn raise_err(tag: c_int, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     let m = sift_pg_base::cstr::cstring_lossy(msg);
     let d = detail.map(|s| sift_pg_base::cstr::cstring_lossy(s));
     let h = hint.map(|s| sift_pg_base::cstr::cstring_lossy(s));
@@ -48,11 +42,7 @@ pub(super) fn raise_err(
         ))
     }
 }
-pub(super) fn notice_err(
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> Result<(), SiftError> {
+pub(super) fn notice_err(msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     let m = sift_pg_base::cstr::cstring_lossy(msg);
     let d = detail.map(|s| sift_pg_base::cstr::cstring_lossy(s));
     let h = hint.map(|s| sift_pg_base::cstr::cstring_lossy(s));
@@ -96,48 +86,29 @@ pub(super) unsafe fn relation_column(
     unsafe {
         let rid = sift_cpg_rel_oid(rel);
         let att = sift_cpg_get_attnum(rid, col_name);
-        let (kn, rn, cn) = (
-            cstr_lossy(sv.key_name),
-            cstr_lossy(sv.name),
-            cstr_lossy(col_name),
-        );
+        let (kn, rn, cn) = (cstr_lossy(sv.key_name), cstr_lossy(sv.name), cstr_lossy(col_name));
         if att == 0 {
-            raise_err(
-                5,
-                &format!("scope \"{kn}\": relation \"{rn}\" has no column \"{cn}\""),
-                None,
-                None,
-            )?;
+            raise_err(5, &format!("scope \"{kn}\": relation \"{rn}\" has no column \"{cn}\""), None, None)?;
         }
         let mut rc = ffi::ScopeColumn::default();
         host_result!(ffi::sift_sc_column(rel, att, &mut rc))?;
         if rc.is_virtual {
             raise_err(
                 2,
-                &format!(
-                    "scope \"{kn}\": column \"{cn}\" of \"{rn}\" is a virtual generated column"
-                ),
+                &format!("scope \"{kn}\": column \"{cn}\" of \"{rn}\" is a virtual generated column"),
                 None,
-                Some(
-                    "A virtual column stores nothing for the scope to read: name a stored column.",
-                ),
+                Some("A virtual column stores nothing for the scope to read: name a stored column."),
             )?;
         }
         let typid = rc.typid;
-        let why: *const c_char = if key && sift_scope_word_type(typid) {
-            ptr::null()
-        } else {
-            rc.refusal
-        };
+        let why: *const c_char = if key && sift_scope_word_type(typid) { ptr::null() } else { rc.refusal };
         if !why.is_null() {
             let ws = cstr_lossy(why);
             raise_err(
                 2,
                 &format!("scope \"{kn}\": column \"{cn}\" of \"{rn}\" {ws}"),
                 None,
-                Some(
-                    "The member and scope key columns are int2, int4, int8, text, varchar or uuid columns.",
-                ),
+                Some("The member and scope key columns are int2, int4, int8, text, varchar or uuid columns."),
             )?;
         }
         if via && !sift_conn_integer_type(typid) {
@@ -173,8 +144,7 @@ pub(super) unsafe fn open_table_and_cols(
     unsafe {
         let sv = read_spec(spec, hop);
         let hoid = sift_cpg_rel_oid(heap);
-        let roid =
-            crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
+        let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
         let (kn, rn) = (cstr_lossy(sv.key_name), cstr_lossy(sv.name));
         if roid == hoid {
             raise_err(
@@ -184,9 +154,7 @@ pub(super) unsafe fn open_table_and_cols(
                 Some("Name the table of (member, scope key) pairs."),
             )?;
         }
-        let rel = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb)
-        })?;
+        let rel = host_out(ptr::null_mut(), |o, eb| sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb))?;
         if !cm_rel_info(rel).plain_heap {
             raise_err(
                 2,
@@ -238,18 +206,12 @@ pub(super) unsafe fn check_select(
         let mut uc = ffi::ScopeColumn::default();
         host_result!(ffi::sift_sc_column(rel, 0, &mut uc))?;
         let oid = sift_cpg_rel_oid(rel);
-        let col = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_get_attname(oid, att, o, eb)
-        })?;
+        let col = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(oid, att, o, eb))?;
         let qcol = sift_r3_proj_quote_ident(col)?;
         let qrole = sift_r3_proj_quote_ident(uc.label)?;
         let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(oid)?;
-        let (kn, rname, cs, qcs) = (
-            cstr_lossy(sv.key_name),
-            cstr_lossy(sift_cpg_rel_name(rel)),
-            cstr_lossy(col),
-            cstr_lossy(qcol),
-        );
+        let (kn, rname, cs, qcs) =
+            (cstr_lossy(sv.key_name), cstr_lossy(sift_cpg_rel_name(rel)), cstr_lossy(col), cstr_lossy(qcol));
         let (qts, qrs) = (cstr_lossy(qtbl), cstr_lossy(qrole));
         raise_err(
             17,
@@ -277,23 +239,11 @@ pub(super) unsafe fn check_same_type(
             return Ok(());
         }
         let sv = read_spec(spec, 0);
-        let xan = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_get_attname(sift_cpg_rel_oid(x.cast()), xa, o, eb)
-        })?;
-        let yan = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_get_attname(sift_cpg_rel_oid(y.cast()), ya, o, eb)
-        })?;
-        let (kn, xs, xn, xt) = (
-            cstr_lossy(sv.key_name),
-            cstr_lossy(xan),
-            cstr_lossy(sift_cpg_rel_name(x.cast())),
-            cstr_lossy(xc.label),
-        );
-        let (ys, yn, yt) = (
-            cstr_lossy(yan),
-            cstr_lossy(sift_cpg_rel_name(y.cast())),
-            cstr_lossy(yc.label),
-        );
+        let xan = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(sift_cpg_rel_oid(x.cast()), xa, o, eb))?;
+        let yan = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(sift_cpg_rel_oid(y.cast()), ya, o, eb))?;
+        let (kn, xs, xn, xt) =
+            (cstr_lossy(sv.key_name), cstr_lossy(xan), cstr_lossy(sift_cpg_rel_name(x.cast())), cstr_lossy(xc.label));
+        let (ys, yn, yt) = (cstr_lossy(yan), cstr_lossy(sift_cpg_rel_name(y.cast())), cstr_lossy(yc.label));
         raise_err(
             14,
             &format!(
@@ -347,9 +297,7 @@ pub unsafe fn scope_relation_rs(
             if ic_res != 0 {
                 raise_err(
                     13,
-                    &format!(
-                        "scope \"{kn}\": the name of the derived key is a column of this index"
-                    ),
+                    &format!("scope \"{kn}\": the name of the derived key is a column of this index"),
                     None,
                     Some(
                         "Give the derived key a name that no column of the index has: key_order names a column or a derived key.",
@@ -360,11 +308,7 @@ pub unsafe fn scope_relation_rs(
         let (rel, member, scope_key) = open_table_and_cols(heap, spec, 0)?;
         if sv.has_cols {
             let (mut names, mut count) = (ptr::null_mut(), 0);
-            host_result!(ffi::sift_sc_names(
-                sv.cols_list.cast(),
-                &mut names,
-                &mut count
-            ))?;
+            host_result!(ffi::sift_sc_names(sv.cols_list.cast(), &mut names, &mut count))?;
             let check = (|| -> Result<(), SiftError> {
                 let iinfo = cm_rel_info(index);
                 let natts = iinfo.natts as usize;
@@ -373,9 +317,7 @@ pub unsafe fn scope_relation_rs(
                 for i in 0..count as usize {
                     let nm = *names.add(i);
                     let nms = cstr_lossy(nm);
-                    if sift_pg_base::cstr::cstr_bytes(nm)
-                        == sift_pg_base::cstr::cstr_bytes(sv.key_name)
-                    {
+                    if sift_pg_base::cstr::cstr_bytes(nm) == sift_pg_base::cstr::cstr_bytes(sv.key_name) {
                         if seen_key {
                             raise_err(
                                 13,
@@ -394,9 +336,7 @@ pub unsafe fn scope_relation_rs(
                     let Some(a) = found else {
                         return raise_err(
                             5,
-                            &format!(
-                                "scope \"{kn}\": cols(..) names \"{nms}\", which is not a column of this index"
-                            ),
+                            &format!("scope \"{kn}\": cols(..) names \"{nms}\", which is not a column of this index"),
                             None,
                             Some(
                                 "Name columns of the index: the scope segments keep those, the member key and the column the units are cut by.",
@@ -467,8 +407,7 @@ pub(super) unsafe fn col_is_text(
 ) -> Result<bool, SiftError> {
     let sv = unsafe { read_spec(spec, 0) };
     let hoid = unsafe { cm_rel_info(index) }.heap_oid;
-    let roid =
-        unsafe { crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true) }?;
+    let roid = unsafe { crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true) }?;
     if roid == 0 {
         return Ok(false);
     }
@@ -476,7 +415,5 @@ pub(super) unsafe fn col_is_text(
     if att == 0 {
         return Ok(false);
     }
-    Ok(sift_keymap_type(unsafe {
-        crate::pg_prim::sift_cpg_get_atttype(roid, att)
-    }))
+    Ok(sift_keymap_type(unsafe { crate::pg_prim::sift_cpg_get_atttype(roid, att) }))
 }

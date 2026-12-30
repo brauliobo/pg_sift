@@ -25,14 +25,7 @@ unsafe fn rebuild_affected_em(
             return st;
         }
         let mut acc = ptr::null_mut();
-        let st = sift_rs_f2a_em_begin(
-            em_cx,
-            sinfo.shape,
-            sinfo.bin_cut_ptr,
-            sinfo.em_budget,
-            0,
-            &mut acc,
-        );
+        let st = sift_rs_f2a_em_begin(em_cx, sinfo.shape, sinfo.bin_cut_ptr, sinfo.em_budget, 0, &mut acc);
         if !st.is_ok() {
             sift_f2a_mcxt_delete(em_cx);
             return st;
@@ -50,35 +43,21 @@ unsafe fn rebuild_affected_em(
                 status = sift_pg_base::pg::check_interrupts();
                 if status.is_ok() {
                     if !snap.part_ids.is_null() {
-                        let pid = sift_scope_part_id_in(
-                            snap.parts,
-                            snap.base_order,
-                            snap.part_ids,
-                            snap.nparts,
-                            g,
-                        );
+                        let pid = sift_scope_part_id_in(snap.parts, snap.base_order, snap.part_ids, snap.nparts, g);
                         sift_em_set_part(acc, pid);
                     }
                     let mut h: SiftScopeGranHeadC = FromZeros::new_zeroed();
                     status = sift_f2a_gran_source_head(src, g, &raw mut h);
                     if status.is_ok() {
                         if h.nrows > 0 {
-                            let single_mem = h.member.has_min_max
-                                && h.member.nnull == 0
-                                && h.member.min == h.member.max;
-                            let all_live =
-                                !filt || (h.has_filter_zone && h.filter.nnull == h.nrows);
+                            let single_mem =
+                                h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max;
+                            let all_live = !filt || (h.has_filter_zone && h.filter.nnull == h.nrows);
                             let all_excl = filt && h.has_filter_zone && h.filter.nnull == 0;
                             let mut handled = false;
-                            if single_mem
-                                && affected.is_some_and(|a| a.binary_search(&h.member.min).is_err())
-                            {
+                            if single_mem && affected.is_some_and(|a| a.binary_search(&h.member.min).is_err()) {
                                 handled = true;
-                            } else if single_mem
-                                && !sinfo.row_filter
-                                && has_cube
-                                && (all_live || (dual && all_excl))
-                            {
+                            } else if single_mem && !sinfo.row_filter && has_cube && (all_live || (dual && all_excl)) {
                                 status = em_fold_whole(
                                     acc,
                                     src,
@@ -90,13 +69,7 @@ unsafe fn rebuild_affected_em(
                                     &mut handled,
                                 );
                                 if status.is_ok() && handled {
-                                    sift_f2a_rjob_add_stats(
-                                        &mut *job.cast_mut(),
-                                        0,
-                                        0,
-                                        0,
-                                        u64::from(h.nrows),
-                                    );
+                                    sift_f2a_rjob_add_stats(&mut *job.cast_mut(), 0, 0, 0, u64::from(h.nrows));
                                 }
                             }
                             if status.is_ok() && !handled && (!all_excl || dual) && !has_rows {
@@ -111,50 +84,25 @@ unsafe fn rebuild_affected_em(
                                 status = sift_f2a_gran_source_rows_direct(src, g, rows, &mut map);
                                 if status.is_ok() {
                                     let rb = rows.as_rows();
-                                    sift_f2a_rjob_add_stats(
-                                        &mut *job.cast_mut(),
-                                        0,
-                                        0,
-                                        0,
-                                        u64::from(rb.n),
-                                    );
+                                    sift_f2a_rjob_add_stats(&mut *job.cast_mut(), 0, 0, 0, u64::from(rb.n));
                                     for r in 0..rb.n {
                                         let ri = r as usize;
                                         let excl = !rb.excluded.is_null() && {
-                                            sift_pg_base::guard::opt_slice(
-                                                rb.excluded,
-                                                rb.n as usize,
-                                            )[ri]
-                                                != 0
+                                            sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0
                                         };
                                         if !rb.member_null.is_null()
-                                            && sift_pg_base::guard::opt_slice(
-                                                rb.member_null,
-                                                rb.n as usize,
-                                            )[ri]
-                                                != 0
+                                            && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0
                                         {
                                             continue;
                                         }
                                         if excl && !dual {
                                             continue;
                                         }
-                                        let mem = sift_pg_base::guard::opt_slice(
-                                            rb.member,
-                                            rb.n as usize,
-                                        )[ri];
-                                        if affected.is_some_and(|a| a.binary_search(&mem).is_err())
-                                        {
+                                        let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
+                                        if affected.is_some_and(|a| a.binary_search(&mem).is_err()) {
                                             continue;
                                         }
-                                        status = sift_rs_f2a_em_add_row_map(
-                                            acc,
-                                            mem,
-                                            rb,
-                                            r,
-                                            map,
-                                            u8::from(excl),
-                                        );
+                                        status = sift_rs_f2a_em_add_row_map(acc, mem, rb, r, map, u8::from(excl));
                                         if !status.is_ok() {
                                             break;
                                         }
@@ -207,10 +155,7 @@ unsafe fn finish_em_merge_into_pool(
     rebuilt_pool: &mut SiftScopePoolC,
     have_rebuilt: bool,
     ok_out: &mut bool,
-    merge_fn: impl FnOnce(
-        &[SiftScopeSectionC],
-        *mut SiftScopeWriteC,
-    ) -> Result<(), sift_host::SiftError>,
+    merge_fn: impl FnOnce(&[SiftScopeSectionC], *mut SiftScopeWriteC) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut extras = Vec::with_capacity(2);
@@ -231,11 +176,7 @@ unsafe fn finish_em_merge_into_pool(
             }
             return Err(e);
         }
-        out_pool.borrow_source = if !sinfo.output.is_null() {
-            (&*sinfo.output).borrow_source
-        } else {
-            ptr::null()
-        };
+        out_pool.borrow_source = if !sinfo.output.is_null() { (&*sinfo.output).borrow_source } else { ptr::null() };
         let mut em_wr = crate::f2::cube::pool_writer(out_pool, true);
         let res = merge_fn(&extras, &mut em_wr);
         if have_rebuilt {
@@ -268,10 +209,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
         let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
         let mut scan_bits = vec![0u64; nwords];
         let mut any_live_dirty = false;
-        for (p, pe) in sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize)
-            .iter()
-            .enumerate()
-        {
+        for (p, pe) in sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize).iter().enumerate() {
             if pe.part_gen == 0 || pe.base_granule_idx >= snap.all_lo {
                 continue;
             }
@@ -376,9 +314,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
             return Ok(());
         }
         if affected.len() > EM_AFFECTED_CAP
-            || (live_old_grans > 256
-                && old_entries > 0
-                && (affected.len() as u64) * 4 > u64::from(old_entries))
+            || (live_old_grans > 256 && old_entries > 0 && (affected.len() as u64) * 4 > u64::from(old_entries))
         {
             return Ok(());
         }
@@ -387,8 +323,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         if !affected.is_empty() {
             let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
             let mut scan_bits = vec![0u64; nwords];
-            let mok =
-                em_mark_affected_granules(&snap, src, &affected, live_old_grans, &mut scan_bits)?;
+            let mok = em_mark_affected_granules(&snap, src, &affected, live_old_grans, &mut scan_bits)?;
             if mok {
                 rebuild_affected_em(
                     job,
@@ -421,11 +356,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
             |extras, em_wr| {
                 sift_rs_f2a_em_merge_filtered(
                     &oldr.entity_month,
-                    if affected.is_empty() {
-                        ptr::null()
-                    } else {
-                        affected.as_ptr()
-                    },
+                    if affected.is_empty() { ptr::null() } else { affected.as_ptr() },
                     affected.len() as u32,
                     extras.as_ptr(),
                     extras.len() as u32,

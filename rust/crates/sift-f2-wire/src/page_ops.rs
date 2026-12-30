@@ -1,8 +1,8 @@
 //! Pure-Rust Format 2 page header, CRC32C sealing, and validation helpers (`#![forbid(unsafe_code)]`).
 
 use crate::page::{
-    BLCKSZ, Crc32cHasher, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET,
-    SIFT_PAGE_SPECIAL_OFFSET, SiftPageType,
+    BLCKSZ, Crc32cHasher, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET,
+    SiftPageType,
 };
 use sift_abi::hash::SIFT_FIB64;
 
@@ -27,18 +27,12 @@ pub fn page_set_used(page: &mut [u8; BLCKSZ], n: u32) {
 
 #[inline]
 pub fn page_opaque_type(page: &[u8; BLCKSZ]) -> u16 {
-    u16::from_ne_bytes([
-        page[SIFT_PAGE_SPECIAL_OFFSET],
-        page[SIFT_PAGE_SPECIAL_OFFSET + 1],
-    ])
+    u16::from_ne_bytes([page[SIFT_PAGE_SPECIAL_OFFSET], page[SIFT_PAGE_SPECIAL_OFFSET + 1]])
 }
 
 #[inline]
 pub fn page_opaque_flags(page: &[u8; BLCKSZ]) -> u16 {
-    u16::from_ne_bytes([
-        page[SIFT_PAGE_SPECIAL_OFFSET + 2],
-        page[SIFT_PAGE_SPECIAL_OFFSET + 3],
-    ])
+    u16::from_ne_bytes([page[SIFT_PAGE_SPECIAL_OFFSET + 2], page[SIFT_PAGE_SPECIAL_OFFSET + 3]])
 }
 
 #[inline]
@@ -92,21 +86,14 @@ pub fn page_sum_ok(page: &[u8; BLCKSZ]) -> bool {
 #[inline]
 pub fn page_init_part(page: &mut [u8; BLCKSZ], ptype: u16, pgen: u64, part_id: u32) {
     page.fill(0);
-    let (lower, special) = (
-        SIFT_PAGE_DATA_OFFSET as u16,
-        SIFT_PAGE_SPECIAL_OFFSET as u16,
-    );
+    let (lower, special) = (SIFT_PAGE_DATA_OFFSET as u16, SIFT_PAGE_SPECIAL_OFFSET as u16);
     let pv: u16 = ((BLCKSZ as u16) & 0xFF00) | 4;
     page[12..14].copy_from_slice(&lower.to_ne_bytes());
     page[14..16].copy_from_slice(&special.to_ne_bytes());
     page[16..18].copy_from_slice(&special.to_ne_bytes());
     page[18..20].copy_from_slice(&pv.to_ne_bytes());
-    page[SIFT_PAGE_SPECIAL_OFFSET..SIFT_PAGE_SPECIAL_OFFSET + 2]
-        .copy_from_slice(&ptype.to_ne_bytes());
-    page[SIFT_PAGE_SPECIAL_OFFSET + 2..SIFT_PAGE_SPECIAL_OFFSET + 4]
-        .copy_from_slice(&0u16.to_ne_bytes());
-    page[SIFT_PAGE_SPECIAL_OFFSET + 4..SIFT_PAGE_SPECIAL_OFFSET + 8]
-        .copy_from_slice(&part_id.to_ne_bytes());
-    page[SIFT_PAGE_SPECIAL_OFFSET + 8..SIFT_PAGE_SPECIAL_OFFSET + 16]
-        .copy_from_slice(&pgen.to_ne_bytes());
+    page[SIFT_PAGE_SPECIAL_OFFSET..SIFT_PAGE_SPECIAL_OFFSET + 2].copy_from_slice(&ptype.to_ne_bytes());
+    page[SIFT_PAGE_SPECIAL_OFFSET + 2..SIFT_PAGE_SPECIAL_OFFSET + 4].copy_from_slice(&0u16.to_ne_bytes());
+    page[SIFT_PAGE_SPECIAL_OFFSET + 4..SIFT_PAGE_SPECIAL_OFFSET + 8].copy_from_slice(&part_id.to_ne_bytes());
+    page[SIFT_PAGE_SPECIAL_OFFSET + 8..SIFT_PAGE_SPECIAL_OFFSET + 16].copy_from_slice(&pgen.to_ne_bytes());
 }

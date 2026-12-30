@@ -25,14 +25,7 @@ pub struct DimBound {
 
 impl DimBound {
     pub fn range(lo: i64, hi: i64) -> Self {
-        Self {
-            has_lo: true,
-            has_hi: true,
-            lo,
-            hi,
-            require_nonnull: true,
-            ..Self::default()
-        }
+        Self { has_lo: true, has_hi: true, lo, hi, require_nonnull: true, ..Self::default() }
     }
 }
 
@@ -191,12 +184,7 @@ fn block_matches(
             continue;
         }
         let matcher = &matchers[d];
-        if !matcher.matches_block(
-            bm.min_key[d],
-            bm.max_key[d],
-            d == 0 && bm.has_lead_bloom,
-            bm.lead_bloom,
-        ) {
+        if !matcher.matches_block(bm.min_key[d], bm.max_key[d], d == 0 && bm.has_lead_bloom, bm.lead_bloom) {
             return false;
         }
         if d == 0
@@ -211,10 +199,7 @@ fn block_matches(
     true
 }
 
-fn build_block_matchers(
-    cd: &PreaggCubeDesc,
-    spec: &PreaggReadSpec,
-) -> [SpanMatcher; SIFT_PREAGG_MAX_DIMS] {
+fn build_block_matchers(cd: &PreaggCubeDesc, spec: &PreaggReadSpec) -> [SpanMatcher; SIFT_PREAGG_MAX_DIMS] {
     core::array::from_fn(|d| {
         if d >= usize::from(cd.ndims) || (spec.bound_mask & (1u16 << d)) == 0 {
             return SpanMatcher::All;
@@ -250,11 +235,7 @@ pub(crate) fn filter_blocks(
     let mut mx = [0i64; 64];
     for base in (0..nblocks).step_by(64) {
         let cnt = (nblocks - base).min(64);
-        let mut alive = if cnt == 64 {
-            u64::MAX
-        } else {
-            (1u64 << cnt) - 1
-        };
+        let mut alive = if cnt == 64 { u64::MAX } else { (1u64 << cnt) - 1 };
         if cnt >= 8 {
             for d in 0..usize::from(cd.ndims) {
                 if alive == 0 {
@@ -268,16 +249,8 @@ pub(crate) fn filter_blocks(
                     continue;
                 }
                 let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
-                let lo_ord = if b.has_lo {
-                    ord_key(b.lo, uns)
-                } else {
-                    i64::MIN
-                };
-                let hi_ord = if b.has_hi {
-                    ord_key(b.hi, uns)
-                } else {
-                    i64::MAX
-                };
+                let lo_ord = if b.has_lo { ord_key(b.lo, uns) } else { i64::MIN };
+                let hi_ord = if b.has_hi { ord_key(b.hi, uns) } else { i64::MAX };
                 let mut all_null_bits = 0u64;
                 for i in 0..cnt {
                     let bm = &metas[base + i];
@@ -296,11 +269,7 @@ pub(crate) fn filter_blocks(
                 } else {
                     zone_range(&mn[..cnt], &mx[..cnt], lo_ord, hi_ord, &mut zw);
                 }
-                alive &= if b.require_nonnull {
-                    zw[0] & !all_null_bits
-                } else {
-                    zw[0] | all_null_bits
-                };
+                alive &= if b.require_nonnull { zw[0] & !all_null_bits } else { zw[0] | all_null_bits };
             }
         }
         let mut m = alive;
@@ -328,29 +297,21 @@ pub(crate) fn parse_block_dir(
     let mut metas = Vec::with_capacity(nblocks as usize);
     for _ in 0..nblocks {
         let mut bm = SoaBlockMeta {
-            ncells: sp
-                .read_varint32()
-                .ok_or_else(|| corrupt("soa dir ncells"))?,
+            ncells: sp.read_varint32().ok_or_else(|| corrupt("soa dir ncells"))?,
             block_off: sp.read_varint32().ok_or_else(|| corrupt("soa dir off"))?,
             block_len: sp.read_varint32().ok_or_else(|| corrupt("soa dir len"))?,
             ..SoaBlockMeta::default()
         };
-        if bm.ncells == 0
-            || u64::from(bm.block_off) + u64::from(bm.block_len) > u64::from(payload_len)
-        {
+        if bm.ncells == 0 || u64::from(bm.block_off) + u64::from(bm.block_len) > u64::from(payload_len) {
             return Err(corrupt("invalid soa block bounds"));
         }
         if cd.ndims > 0 {
-            let hn = sp
-                .read_varint()
-                .ok_or_else(|| corrupt("soa dir has_null"))?;
+            let hn = sp.read_varint().ok_or_else(|| corrupt("soa dir has_null"))?;
             if (hn >> cd.ndims) != 0 {
                 return Err(corrupt("soa dir has_null out of range"));
             }
             bm.has_null_mask = hn as u16;
-            let an = sp
-                .read_varint()
-                .ok_or_else(|| corrupt("soa dir all_null"))?;
+            let an = sp.read_varint().ok_or_else(|| corrupt("soa dir all_null"))?;
             if (an >> cd.ndims) != 0 {
                 return Err(corrupt("soa dir all_null out of range"));
             }
@@ -367,9 +328,7 @@ pub(crate) fn parse_block_dir(
             }
             if has_seek && (bm.all_null_mask & 1) == 0 {
                 bm.lead_bloom = sp.read_u64_le().ok_or_else(|| corrupt("soa lead bloom"))?;
-                bm.nlead_keys = sp
-                    .read_varint32()
-                    .ok_or_else(|| corrupt("soa nlead_keys"))?;
+                bm.nlead_keys = sp.read_varint32().ok_or_else(|| corrupt("soa nlead_keys"))?;
                 let has_seek_idx = sp.read_u8().ok_or_else(|| corrupt("soa has_seek_idx"))?;
                 if bm.nlead_keys == 0 || bm.nlead_keys > bm.ncells || has_seek_idx > 1 {
                     return Err(corrupt("invalid soa seek header"));
@@ -394,11 +353,7 @@ pub(crate) fn parse_block_dir(
                             return Err(corrupt("soa seek zero delta/cnt"));
                         }
                         let next = (cur as u64).wrapping_add(delta) as i64;
-                        let mono_ok = if uns {
-                            (next as u64) > (cur as u64)
-                        } else {
-                            next > cur
-                        };
+                        let mono_ok = if uns { (next as u64) > (cur as u64) } else { next > cur };
                         if !mono_ok {
                             return Err(corrupt("soa seek non-monotonic key"));
                         }
@@ -466,9 +421,7 @@ pub fn soa_plan_blocks(
         plan.verdict.need_bytes = dir_off + dir_len;
         return Ok(plan);
     }
-    let dir_buf = sp
-        .take(dir_len as usize)
-        .ok_or_else(|| corrupt("try_skip dir"))?;
+    let dir_buf = sp.take(dir_len as usize).ok_or_else(|| corrupt("try_skip dir"))?;
     let payload_len = (wlen - u64::from(dir_off) - u64::from(dir_len)) as u32;
     let metas = parse_block_dir(cd, dir_buf, slice_kind, nblocks, payload_len)?;
     let keep = filter_blocks(cd, &metas, Some(dir_buf), Some(spec));
@@ -482,11 +435,7 @@ pub fn soa_plan_blocks(
             kept_cells += bm.ncells;
             kept_blocks += 1;
             max_blk_cells = max_blk_cells.max(bm.ncells as usize);
-            kept.push(SoaKeptBlock {
-                ncells: bm.ncells,
-                block_off: bm.block_off,
-                block_len: bm.block_len,
-            });
+            kept.push(SoaKeptBlock { ncells: bm.ncells, block_off: bm.block_off, block_len: bm.block_len });
         }
     }
     plan.verdict.blocks_pruned = nblocks - kept_blocks;
@@ -518,23 +467,13 @@ pub fn soa_try_skip(
     Ok(soa_plan_blocks(cd, hdr_buf, wlen, spec)?.verdict)
 }
 
-pub(crate) fn parse_soa_block_hdr(
-    slice_kind: u8,
-    sp: &mut Span<'_>,
-    ctx: &str,
-) -> Result<(u32, u32, u32), SiftError> {
+pub(crate) fn parse_soa_block_hdr(slice_kind: u8, sp: &mut Span<'_>, ctx: &str) -> Result<(u32, u32, u32), SiftError> {
     if !slice_is_blocks(slice_kind) {
         return Err(corrupt(format!("invalid soa slice kind in {ctx}")));
     }
-    let nblocks = sp
-        .read_varint32()
-        .ok_or_else(|| corrupt(format!("{ctx} nblocks")))?;
-    let total_cells = sp
-        .read_varint32()
-        .ok_or_else(|| corrupt(format!("{ctx} cells")))?;
-    let dir_len = sp
-        .read_varint32()
-        .ok_or_else(|| corrupt(format!("{ctx} dir_len")))?;
+    let nblocks = sp.read_varint32().ok_or_else(|| corrupt(format!("{ctx} nblocks")))?;
+    let total_cells = sp.read_varint32().ok_or_else(|| corrupt(format!("{ctx} cells")))?;
+    let dir_len = sp.read_varint32().ok_or_else(|| corrupt(format!("{ctx} dir_len")))?;
     if nblocks == 0 || total_cells == 0 {
         return Err(corrupt("zero nblocks/total_cells"));
     }
@@ -552,8 +491,6 @@ pub(crate) fn split_soa_block_slice<'a>(
     if (dir_len as usize) > sp.remaining() {
         return Err(corrupt(format!("invalid block header in {ctx}")));
     }
-    let dir_buf = sp
-        .take(dir_len as usize)
-        .ok_or_else(|| corrupt(format!("{ctx} dir")))?;
+    let dir_buf = sp.take(dir_len as usize).ok_or_else(|| corrupt(format!("{ctx} dir")))?;
     Ok((nblocks, total_cells, dir_buf, sp.rest()))
 }

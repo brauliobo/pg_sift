@@ -15,9 +15,7 @@ pub unsafe fn sift_r3_part_in_memory(
         let mut inline_bytes = 0u32;
         for i in 0..nsec {
             if secs[i].fill.is_some() || (i > 0 && secs[i].tag == secs[i - 1].tag) {
-                return Err(invalid_err(
-                    "sift: a part in memory takes its sections as they are, once each",
-                ));
+                return Err(invalid_err("sift: a part in memory takes its sections as they are, once each"));
             }
             secs[i].inline_in_header = true;
             sift_part_secdir_init(&mut dir[i], &secs[i]);
@@ -28,18 +26,7 @@ pub unsafe fn sift_r3_part_in_memory(
         let total = (fixed + inline_bytes) as usize;
         let image = scope_alloc(total.max(1), true)?.cast::<c_char>();
         let h = &mut *image.cast::<CPartHeaderData>();
-        init_part_hdr(
-            h,
-            pin,
-            hdr_ver,
-            nsec as i32,
-            0,
-            0,
-            0,
-            INVALID_BLOCK_NUMBER,
-            inline_bytes,
-            true,
-        );
+        init_part_hdr(h, pin, hdr_ver, nsec as i32, 0, 0, 0, INVALID_BLOCK_NUMBER, inline_bytes, true);
         if inline_bytes == 0 {
             h.inline_meta_off = 0;
         }
@@ -70,15 +57,7 @@ pub unsafe fn sift_r3_part_in_memory(
             0,
             false,
         );
-        *out = parse_part_impl(
-            rel,
-            image,
-            total as u32,
-            INVALID_BLOCK_NUMBER,
-            pin.part_gen,
-            pin.part_id,
-            false,
-        )?;
+        *out = parse_part_impl(rel, image, total as u32, INVALID_BLOCK_NUMBER, pin.part_gen, pin.part_id, false)?;
         Ok(())
     }
 }
@@ -150,16 +129,9 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
     unsafe {
         let n = part_total_extents(part) as i32;
         let nextlist = part_nextlist_pages(part);
-        let ext = scope_alloc(
-            ((2 * n + nto + 1) as usize) * core::mem::size_of::<CExtent>(),
-            false,
-        )?
-        .cast::<CExtent>();
-        let freed = scope_alloc(
-            ((n + nextlist + 2) as usize) * core::mem::size_of::<CExtent>(),
-            false,
-        )?
-        .cast::<CExtent>();
+        let ext = scope_alloc(((2 * n + nto + 1) as usize) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
+        let freed =
+            scope_alloc(((n + nextlist + 2) as usize) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
         let mut nfreed: c_int = 0;
         let mut next: c_int = 0;
         let holdoff = sift_r3_pf_holdoff_count();
@@ -175,20 +147,12 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                 let end = (e.start as u64) + (e.nblocks as u64);
                 let moved_from = e.start.max(cut);
                 if e.start < cut {
-                    add_piece(
-                        ext,
-                        &mut next,
-                        e.start,
-                        (end.min(cut as u64) - e.start as u64) as u32,
-                    );
+                    add_piece(ext, &mut next, e.start, (end.min(cut as u64) - e.start as u64) as u32);
                 }
                 if end <= cut as u64 {
                     continue;
                 }
-                *freed.add(nfreed as usize) = CExtent {
-                    start: moved_from,
-                    nblocks: (end - moved_from as u64) as u32,
-                };
+                *freed.add(nfreed as usize) = CExtent { start: moved_from, nblocks: (end - moved_from as u64) as u32 };
                 nfreed += 1;
                 let mut from = moved_from;
                 while (from as u64) < end {
@@ -201,14 +165,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                     let t = *to.add(at as usize);
                     let take = (end - from as u64).min((t.nblocks - used) as u64) as u32;
                     for b in 0..take {
-                        sift_r3_pf_copy_stream_page_try(
-                            rel,
-                            bw,
-                            pgen,
-                            pid,
-                            from + b,
-                            t.start + used + b,
-                        )?;
+                        sift_r3_pf_copy_stream_page_try(rel, bw, pgen, pid, from + b, t.start + used + b)?;
                     }
                     add_piece(ext, &mut next, t.start + used, take);
                     from += take;
@@ -226,11 +183,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                     part_part_gen(part)
                 )));
             }
-            crate::f2::storage::part::base::format::bulk_finish_with_point(
-                bw,
-                run,
-                c"sift-part-move-buffered",
-            )?;
+            crate::f2::storage::part::base::format::bulk_finish_with_point(bw, run, c"sift-part-move-buffered")?;
             Ok(())
         })();
         drop(_mcxt);
@@ -251,17 +204,9 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         let ninline = (((SIFT_PAGE_PAYLOAD as u32) - fixed - h.inline_meta_len)
             / core::mem::size_of::<CExtent>() as u32)
             .min(next as u32);
-        let meta = if h.inline_meta_len > 0 {
-            fixed + ninline * core::mem::size_of::<CExtent>() as u32
-        } else {
-            0
-        };
+        let meta = if h.inline_meta_len > 0 { fixed + ninline * core::mem::size_of::<CExtent>() as u32 } else { 0 };
         if h.inline_meta_len > 0 {
-            ptr::copy(
-                pdata.add(old_meta as usize),
-                pdata.add(meta as usize),
-                h.inline_meta_len as usize,
-            );
+            ptr::copy(pdata.add(old_meta as usize), pdata.add(meta as usize), h.inline_meta_len as usize);
             for i in 0..h.nsec as usize {
                 let s = &mut *sdir.add(i);
                 if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
@@ -290,32 +235,18 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         h.ninline_extents = ninline;
         h.extlist_blk = extlist;
         h.inline_meta_off = meta;
-        sift_r3_pf_page_set_used(
-            page,
-            fixed + ninline * core::mem::size_of::<CExtent>() as u32 + h.inline_meta_len,
-        );
+        sift_r3_pf_page_set_used(page, fixed + ninline * core::mem::size_of::<CExtent>() as u32 + h.inline_meta_len);
         sift_r3_pf_page_seal(page);
         let hdr_blk = sift_r3_pf_fsm_alloc_meta_try(rel, guard)?;
         sift_r3_pf_write_moved_hdr_page_try(rel, hdr_blk, page)?;
-        *freed.add(nfreed as usize) = CExtent {
-            start: part_header_blk(part),
-            nblocks: 1,
-        };
+        *freed.add(nfreed as usize) = CExtent { start: part_header_blk(part), nblocks: 1 };
         nfreed += 1;
         let ep = part_extlist_pages(part);
         for i in 0..nextlist as usize {
-            *freed.add(nfreed as usize) = CExtent {
-                start: *ep.add(i),
-                nblocks: 1,
-            };
+            *freed.add(nfreed as usize) = CExtent { start: *ep.add(i), nblocks: 1 };
             nfreed += 1;
         }
-        let mut mv = CPartMove {
-            header_blk: hdr_blk,
-            freed,
-            nfreed,
-            ..CPartMove::default()
-        };
+        let mut mv = CPartMove { header_blk: hdr_blk, freed, nfreed, ..CPartMove::default() };
         if guard.is_null() {
             let mut list_pages = ptr::null_mut();
             let mut nlist: c_int = 0;
@@ -333,22 +264,13 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                 )?;
                 scope_free(dummy);
             }
-            let made = scope_alloc(
-                ((1 + nlist + nto) as usize) * core::mem::size_of::<CExtent>(),
-                false,
-            )?
-            .cast::<CExtent>();
+            let made =
+                scope_alloc(((1 + nlist + nto) as usize) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
             let mut nnew: c_int = 0;
-            *made.add(nnew as usize) = CExtent {
-                start: hdr_blk,
-                nblocks: 1,
-            };
+            *made.add(nnew as usize) = CExtent { start: hdr_blk, nblocks: 1 };
             nnew += 1;
             for i in 0..nlist as usize {
-                *made.add(nnew as usize) = CExtent {
-                    start: *list_pages.add(i),
-                    nblocks: 1,
-                };
+                *made.add(nnew as usize) = CExtent { start: *list_pages.add(i), nblocks: 1 };
                 nnew += 1;
             }
             for i in 0..nto as usize {

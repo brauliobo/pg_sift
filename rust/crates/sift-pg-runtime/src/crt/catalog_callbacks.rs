@@ -11,12 +11,11 @@ use crate::crt::entry::sift_proj_test_reloptions;
 use crate::crt::entry::sift_scope_test_reloptions;
 use crate::crt::entry::sysconf;
 use crate::crt::entry::{
-    CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS,
-    DetermineTimeZoneOffset, ERRCODE_INVALID_PARAM_VAL, GetCurrentStatementStartTimestamp,
-    PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgTm, RELOPT_SAID, core_ereport, core_limits,
-    get_rel_name, get_rel_relam, get_rel_relkind, j2date, pg_get_timezone_offset, pg_init_core,
-    pg_next_dst_boundary, relopt_bool, relopt_int, relopt_real, relopt_str, sift_am_oid_is_derived,
-    sift_analyze_validate_stemmer, sift_catalog_write_ok,
+    CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS, DetermineTimeZoneOffset,
+    ERRCODE_INVALID_PARAM_VAL, GetCurrentStatementStartTimestamp, PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgTm,
+    RELOPT_SAID, core_ereport, core_limits, get_rel_name, get_rel_relam, get_rel_relkind, j2date,
+    pg_get_timezone_offset, pg_init_core, pg_next_dst_boundary, relopt_bool, relopt_int, relopt_real, relopt_str,
+    sift_am_oid_is_derived, sift_analyze_validate_stemmer, sift_catalog_write_ok,
 };
 use crate::crt::host::pg_syms::sift_catalog_state;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
@@ -25,10 +24,10 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 #[cfg(feature = "testing")]
 use sift_pg_agg_abi::sys::crt_entry::EntryResultSet;
 use sift_pg_agg_abi::sys::crt_entry::{
-    EntryCatalog, EntryCatalogDelete, EntryCatalogInsert, EntryCatalogUpdate, EntryCreateHeap,
-    EntryCreateTrigger, EntryDefineIndex, EntryDeleteDependency, EntryDeleteObject,
-    EntryExpressionDependency, EntryHash, EntryIndexState, EntryOptionName, EntryOwner, EntryQuote,
-    EntryRecordDependency, EntryReloptions, EntrySnapshot, EntryStats, EntryVacuumError,
+    EntryCatalog, EntryCatalogDelete, EntryCatalogInsert, EntryCatalogUpdate, EntryCreateHeap, EntryCreateTrigger,
+    EntryDefineIndex, EntryDeleteDependency, EntryDeleteObject, EntryExpressionDependency, EntryHash, EntryIndexState,
+    EntryOptionName, EntryOwner, EntryQuote, EntryRecordDependency, EntryReloptions, EntrySnapshot, EntryStats,
+    EntryVacuumError,
 };
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::raw_enum;
@@ -77,11 +76,7 @@ pub unsafe extern "C" fn sift_catalog() -> *const CSiftCatalog {
             c.json_build_object_func = cat_lookup_func(nsp, c"json_build_object", &[2276]);
         }
         CATALOG_CELL.with(|cell| *cell.get() = c);
-        sift_catalog_state = if c.am != 0 || c.col_am != 0 || c.tbl_am != 0 {
-            2
-        } else {
-            1
-        };
+        sift_catalog_state = if c.am != 0 || c.col_am != 0 || c.tbl_am != 0 { 2 } else { 1 };
         CATALOG_CELL.with(|cell| cell.get())
     }
 }
@@ -117,22 +112,17 @@ pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *c
     let os = unsafe { sift_pg_base::cstr::cstr_lossy(old) };
     if relopt_first_mention(&os) {
         let ns = unsafe { sift_pg_base::cstr::cstr_lossy(new_nm) };
-        let msg = CString::new(format!("reloption \"{os}\" is the older name of \"{ns}\""))
-            .unwrap_or_default();
-        let hint = CString::new(format!("Use \"{ns}\"; the older name keeps working."))
-            .unwrap_or_default();
+        let msg = CString::new(format!("reloption \"{os}\" is the older name of \"{ns}\"")).unwrap_or_default();
+        let hint = CString::new(format!("Use \"{ns}\"; the older name keeps working.")).unwrap_or_default();
         unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
     }
 }
 pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
     let ns = unsafe { sift_pg_base::cstr::cstr_lossy(name) };
     if relopt_first_mention(&ns) {
-        let msg = CString::new(format!("reloption \"{ns}\" is deprecated and ignored"))
+        let msg = CString::new(format!("reloption \"{ns}\" is deprecated and ignored")).unwrap_or_default();
+        let hint = CString::new(format!("Drop it with RESET ({ns}) in an ALTER INDEX statement of the index."))
             .unwrap_or_default();
-        let hint = CString::new(format!(
-            "Drop it with RESET ({ns}) in an ALTER INDEX statement of the index."
-        ))
-        .unwrap_or_default();
         unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
     }
 }
@@ -164,10 +154,7 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
             } else if nm == b"mutable_limit" {
                 alias_given = true;
                 if validate {
-                    sift_relopt_alias_notice(
-                        c"mutable_limit".as_ptr(),
-                        c"write_buffer_limit".as_ptr(),
-                    );
+                    sift_relopt_alias_notice(c"mutable_limit".as_ptr(), c"write_buffer_limit".as_ptr());
                 }
             }
         }
@@ -206,34 +193,20 @@ pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSift
 pub unsafe extern "C" fn sift_options_stemmer(opts: *const CSiftOptions) -> *const c_char {
     unsafe {
         let off = (&*opts).stemmer;
-        if off != 0 {
-            opts.cast::<c_char>().offset(off as isize)
-        } else {
-            c"".as_ptr()
-        }
+        if off != 0 { opts.cast::<c_char>().offset(off as isize) } else { c"".as_ptr() }
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_options_fields(opts: *const CSiftOptions) -> *const c_char {
     unsafe {
         let off = (&*opts).fields;
-        if off != 0 {
-            opts.cast::<c_char>().offset(off as isize)
-        } else {
-            c"".as_ptr()
-        }
+        if off != 0 { opts.cast::<c_char>().offset(off as isize) } else { c"".as_ptr() }
     }
 }
 #[cfg(feature = "testing")]
 unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
     unsafe {
-        let ams: [&CStr; 5] = [
-            c"sift",
-            c"sift_col",
-            c"sift_proj",
-            c"sift_preagg",
-            c"sift_scope",
-        ];
+        let ams: [&CStr; 5] = [c"sift", c"sift_col", c"sift_proj", c"sift_preagg", c"sift_scope"];
         let mut r0 = EntryResultSet::default();
         r0.i32s_0 = 0;
         r0.p0 = fcinfo.cast();
@@ -241,13 +214,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
         let mut tr = EntryResultSet::default();
         tr.i32s_0 = 3;
         pg_global::call(|err| tr.call(err));
-        let mut tabs: [*const PgReloptParseElt; 5] = [
-            tr.p1.cast(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-        ];
+        let mut tabs: [*const PgReloptParseElt; 5] = [tr.p1.cast(), ptr::null(), ptr::null(), ptr::null(), ptr::null()];
         let mut ns: [c_int; 5] = [tr.i32s_2, 0, 0, 0, 0];
         let bases: [*const u8; 5] = [
             sift_rs_amoptions(0, false).cast(),
@@ -268,29 +235,21 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
                 let e = *tabs[a].add(i as usize);
                 let p = bases[a].add(e.offset as usize);
                 let (ty, dflt): (&CStr, CString) = match e.opttype {
-                    0 => (
-                        c"bool",
-                        CString::new(if *p != 0 { "true" } else { "false" }).unwrap_or_default(),
-                    ),
-                    1 => (
-                        c"int",
-                        CString::new(format!("{}", ptr::read_unaligned(p.cast::<i32>())))
-                            .unwrap_or_default(),
-                    ),
+                    0 => (c"bool", CString::new(if *p != 0 { "true" } else { "false" }).unwrap_or_default()),
+                    1 => {
+                        (c"int", CString::new(format!("{}", ptr::read_unaligned(p.cast::<i32>()))).unwrap_or_default())
+                    }
                     2 => {
                         let v = ptr::read_unaligned(p.cast::<f64>());
                         (c"real", CString::new(format!("{v}")).unwrap_or_default())
                     }
-                    3 => (
-                        c"enum",
-                        CString::new(format!("{}", ptr::read_unaligned(p.cast::<i32>())))
-                            .unwrap_or_default(),
-                    ),
+                    3 => {
+                        (c"enum", CString::new(format!("{}", ptr::read_unaligned(p.cast::<i32>()))).unwrap_or_default())
+                    }
                     4 => {
                         let off = ptr::read_unaligned(p.cast::<i32>());
                         let s = if off != 0 {
-                            sift_pg_base::cstr::cstr_bytes(bases[a].add(off as usize).cast())
-                                .to_vec()
+                            sift_pg_base::cstr::cstr_bytes(bases[a].add(off as usize).cast()).to_vec()
                         } else {
                             Vec::new()
                         };
@@ -300,11 +259,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
                 };
                 let mut vals = [
                     mk_text(ams[a]),
-                    mk_text(if e.optname.is_null() {
-                        c""
-                    } else {
-                        CStr::from_ptr(e.optname)
-                    }),
+                    mk_text(if e.optname.is_null() { c"" } else { CStr::from_ptr(e.optname) }),
                     mk_text(ty),
                     mk_text(&dflt),
                 ];
@@ -402,11 +357,7 @@ pub unsafe extern "C" fn sift_undepend(
         pg_global::call(|err| r.call(err));
     }
 }
-pub unsafe extern "C" fn sift_create_trigger(
-    stmt: *mut c_void,
-    relid: u32,
-    funcoid: u32,
-) -> CObjectAddress {
+pub unsafe extern "C" fn sift_create_trigger(stmt: *mut c_void, relid: u32, funcoid: u32) -> CObjectAddress {
     let mut out = CObjectAddress::default();
     unsafe {
         sift_catalog_write_guard(c"a trigger".as_ptr());
@@ -488,33 +439,13 @@ pub(crate) fn sysconf_ram_bytes() -> u64 {
     const SC_PHYS_PAGES: c_int = 85;
     let pages = unsafe { sysconf(SC_PHYS_PAGES) };
     let psize = unsafe { sysconf(SC_PAGESIZE) };
-    if pages > 0 && psize > 0 {
-        (pages as u64).saturating_mul(psize as u64)
-    } else {
-        0
-    }
+    if pages > 0 && psize > 0 { (pages as u64).saturating_mul(psize as u64) } else { 0 }
 }
 pub(crate) fn nan_probe_add(op: c_int, prev_sig: bool, next_sig: bool, want_bits: &mut u64) -> u64 {
-    let prev = if prev_sig {
-        0x7ff0_0000_0000_0001u64
-    } else {
-        0x7ff8_0000_0000_0001u64
-    };
-    let next8 = if next_sig {
-        0x7ff0_0000_0000_0002u64
-    } else {
-        0x7ff8_0000_0000_0002u64
-    };
-    let p4 = if prev_sig {
-        0x7f80_0001u32
-    } else {
-        0x7fc0_0001u32
-    };
-    let n4 = if next_sig {
-        0x7f80_0002u32
-    } else {
-        0x7fc0_0002u32
-    };
+    let prev = if prev_sig { 0x7ff0_0000_0000_0001u64 } else { 0x7ff8_0000_0000_0001u64 };
+    let next8 = if next_sig { 0x7ff0_0000_0000_0002u64 } else { 0x7ff8_0000_0000_0002u64 };
+    let p4 = if prev_sig { 0x7f80_0001u32 } else { 0x7fc0_0001u32 };
+    let n4 = if next_sig { 0x7f80_0002u32 } else { 0x7fc0_0002u32 };
     let quiet = |bits: u64| bits | 0x0008_0000_0000_0000u64;
     let want = if op == 1 || op == 3 {
         let f4 = f32::from_bits(n4);
@@ -533,10 +464,7 @@ pub(crate) fn nan_probe_add(op: c_int, prev_sig: bool, next_sig: bool, want_bits
     *want_bits = want;
     r.u64s_2
 }
-pub(crate) unsafe fn pg_snap_read(
-    snap: *const sift_abi::HostSnap,
-    out: &mut crate::root::vis_snapkey::PgSnapFields,
-) {
+pub(crate) unsafe fn pg_snap_read(snap: *const sift_abi::HostSnap, out: &mut crate::root::vis_snapkey::PgSnapFields) {
     let mut r = EntrySnapshot::default();
     r.p0 = crate::ffi_ptr(snap);
     let _ = unsafe { r.try_call() };
@@ -564,15 +492,7 @@ pub(crate) unsafe fn tz_next_dst(
     let (mut before, mut after): (c_long, c_long) = (0, 0);
     let (mut bdst, mut adst): (c_int, c_int) = (0, 0);
     let r = unsafe {
-        pg_next_dst_boundary(
-            &unix_secs,
-            &mut before,
-            &mut bdst,
-            &mut boundary,
-            &mut after,
-            &mut adst,
-            tz.cast(),
-        )
+        pg_next_dst_boundary(&unix_secs, &mut before, &mut bdst, &mut boundary, &mut after, &mut adst, tz.cast())
     };
     *before_secs = before;
     *boundary_secs = boundary;
@@ -599,12 +519,7 @@ pub(crate) unsafe fn tz_local_offset(tz: *const u8, local: i64) -> i64 {
         tm_zone: ptr::null(),
     };
     unsafe {
-        j2date(
-            (days as i32) + PG_EPOCH_JDATE,
-            &mut tm.tm_year,
-            &mut tm.tm_mon,
-            &mut tm.tm_mday,
-        );
+        j2date((days as i32) + PG_EPOCH_JDATE, &mut tm.tm_year, &mut tm.tm_mon, &mut tm.tm_mday);
         -(DetermineTimeZoneOffset(&mut tm, crate::ffi_ptr(tz)) as i64) * USECS_PER_SEC
     }
 }
@@ -634,12 +549,7 @@ pub(crate) unsafe fn hash_create(
     let _ = unsafe { r.try_call() };
     r.p2.cast()
 }
-pub(crate) unsafe fn hash_search(
-    htab: *mut u8,
-    key: *const u8,
-    action: c_int,
-    found: *mut bool,
-) -> *mut u8 {
+pub(crate) unsafe fn hash_search(htab: *mut u8, key: *const u8, action: c_int, found: *mut bool) -> *mut u8 {
     let mut r = EntryHash::default();
     r.i32s_0 = 1;
     r.i32s_1 = action;
@@ -671,36 +581,13 @@ pub unsafe fn mcxt_register_cb(
 const LOCK_SHARE_UPD_EXCL: i32 = 4;
 use crate::abi::consts::LOCK_ACCESS_EXCL;
 static ANALYZER_NAMES: [PgReloptEnumEltDef; 3] = [
-    PgReloptEnumEltDef {
-        string_val: c"text".as_ptr(),
-        symbol_val: 0,
-    },
-    PgReloptEnumEltDef {
-        string_val: c"keyword".as_ptr(),
-        symbol_val: 1,
-    },
-    PgReloptEnumEltDef {
-        string_val: ptr::null(),
-        symbol_val: 0,
-    },
+    PgReloptEnumEltDef { string_val: c"text".as_ptr(), symbol_val: 0 },
+    PgReloptEnumEltDef { string_val: c"keyword".as_ptr(), symbol_val: 1 },
+    PgReloptEnumEltDef { string_val: ptr::null(), symbol_val: 0 },
 ];
 pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
-    relopt_bool(
-        maint_relopt_kind,
-        c"maintenance_enabled",
-        c"Allow background maintenance",
-        true,
-        LOCK_SHARE_UPD_EXCL,
-    );
-    relopt_int(
-        maint_relopt_kind,
-        c"maintenance_cost_delay",
-        c"Pacing delay in ms",
-        -1,
-        -1,
-        100,
-        LOCK_SHARE_UPD_EXCL,
-    );
+    relopt_bool(maint_relopt_kind, c"maintenance_enabled", c"Allow background maintenance", true, LOCK_SHARE_UPD_EXCL);
+    relopt_int(maint_relopt_kind, c"maintenance_cost_delay", c"Pacing delay in ms", -1, -1, 100, LOCK_SHARE_UPD_EXCL);
     relopt_int(
         maint_relopt_kind,
         c"maintenance_wal_rate",
@@ -713,37 +600,13 @@ pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
 }
 pub(super) fn define_reloptions() {
     unsafe {
-        let k = pg_global::call_out(0, |out, err| {
-            crate::crt::entry::sift_register_relopt_kind(out, err)
-        });
+        let k = pg_global::call_out(0, |out, err| crate::crt::entry::sift_register_relopt_kind(out, err));
         sift_maint_register_options(k);
-        relopt_real(
-            k,
-            c"k1",
-            c"BM25 term frequency saturation",
-            1.2,
-            0.0,
-            1000,
-            LOCK_ACCESS_EXCL,
-        );
-        relopt_real(
-            k,
-            c"b",
-            c"BM25 document length normalization",
-            0.75,
-            0.0,
-            1,
-            LOCK_ACCESS_EXCL,
-        );
+        relopt_real(k, c"k1", c"BM25 term frequency saturation", 1.2, 0.0, 1000, LOCK_ACCESS_EXCL);
+        relopt_real(k, c"b", c"BM25 document length normalization", 0.75, 0.0, 1, LOCK_ACCESS_EXCL);
         relopt_str(k, c"stemmer", c"Stemmer: none, en (Snowball English) or the name of a text search configuration (german, simple, ...; psql \\dF lists them)", crate::ffi_ptr(sift_analyze_validate_stemmer as *const ()), LOCK_ACCESS_EXCL);
         relopt_bool(k, c"case_folding", c"Fold case", true, LOCK_ACCESS_EXCL);
-        relopt_bool(
-            k,
-            c"accent_folding",
-            c"Strip accents",
-            true,
-            LOCK_ACCESS_EXCL,
-        );
+        relopt_bool(k, c"accent_folding", c"Strip accents", true, LOCK_ACCESS_EXCL);
         relopt_int(
             k,
             c"write_buffer_limit",
@@ -777,9 +640,25 @@ pub(super) fn define_reloptions() {
         relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", crate::ffi_ptr(crate::bm25::analyze_api::sift_analyze_validate_fields as *const ()), LOCK_ACCESS_EXCL);
         relopt_int(k, c"prefix_index", c"Index the first 1..n characters of every word, so prefix queries of up to n characters need no expansion (0 = off, REINDEX to apply)", 0, 0, 15, LOCK_ACCESS_EXCL);
         pg_global::call(|err| {
-            crate::crt::entry::sift_register_relopt_enum(k, c"analyzer".as_ptr(), c"Analyzer: text, or keyword to index each whole value as one term (facets, REINDEX to apply)".as_ptr(), ANALYZER_NAMES.as_ptr().cast_mut(), c"Valid values are \"text\" and \"keyword\".".as_ptr(), LOCK_ACCESS_EXCL, err)
+            crate::crt::entry::sift_register_relopt_enum(
+                k,
+                c"analyzer".as_ptr(),
+                c"Analyzer: text, or keyword to index each whole value as one term (facets, REINDEX to apply)".as_ptr(),
+                ANALYZER_NAMES.as_ptr().cast_mut(),
+                c"Valid values are \"text\" and \"keyword\".".as_ptr(),
+                LOCK_ACCESS_EXCL,
+                err,
+            )
         });
-        relopt_int(k, c"dead_rewrite_pct", c"Percent of dead documents above which maintenance rewrites a lone segment to drop them (100 never)", 25, 1, 100, LOCK_SHARE_UPD_EXCL);
+        relopt_int(
+            k,
+            c"dead_rewrite_pct",
+            c"Percent of dead documents above which maintenance rewrites a lone segment to drop them (100 never)",
+            25,
+            1,
+            100,
+            LOCK_SHARE_UPD_EXCL,
+        );
         relopt_bool(k, c"vacuum_truncate", c"VACUUM gives the free blocks at the end of the index file back to the operating system (takes a brief exclusive lock when it can)", true, LOCK_SHARE_UPD_EXCL);
     }
 }
@@ -817,9 +696,9 @@ pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut 
                 sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_rows_srf(a.cast());
                 0
             }
-            Some(CoreCallback::MetaQuarantined) => u64::from(
-                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::meta_quarantined_rs(b as u32),
-            ),
+            Some(CoreCallback::MetaQuarantined) => {
+                u64::from(sift_pg_agg_plan_cold::plan::quarantine::pg_entry::meta_quarantined_rs(b as u32))
+            }
             Some(CoreCallback::QuarantineWorker) => {
                 sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_main_rs(b);
                 0
@@ -831,9 +710,7 @@ pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut 
             }
             #[cfg(feature = "testing")]
             Some(CoreCallback::TestQuarantineActive) => {
-                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::test_quarantine_active_rs(
-                    a.cast(),
-                )
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::test_quarantine_active_rs(a.cast())
             }
             _ => 0,
         }

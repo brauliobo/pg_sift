@@ -1,6 +1,4 @@
-use crate::abi::consts::{
-    SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL,
-};
+use crate::abi::consts::{SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
 use crate::hooks::{pg_fields, sift_in_set_build};
 use crate::hooks::{sift_like_needle_borrow, sift_like_parse};
 use crate::plan::consts::{SIFT_LIKE_OTHER, SPO_EQ};
@@ -27,8 +25,8 @@ use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
 const F_TEXTLIKE: u32 = 850;
 use crate::abi::consts::{PARAM_EXEC, PARAM_EXTERN};
 use crate::plan::consts::{
-    BOOL_IS_TRUE_ID as BOOL_IS_TRUE, IS_NULL_TEST_ID as IS_NULL_TEST, OR_EXPR_ID as OR_EXPR,
-    TAG_BOOLEXPR, TAG_BOOLTEST, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
+    BOOL_IS_TRUE_ID as BOOL_IS_TRUE, IS_NULL_TEST_ID as IS_NULL_TEST, OR_EXPR_ID as OR_EXPR, TAG_BOOLEXPR,
+    TAG_BOOLTEST, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
 };
 struct FBuild {
     cx: *mut sift_abi::HostMemCtx,
@@ -47,11 +45,7 @@ struct FBuild {
 impl FBuild {
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
         if !self.canon.is_null() && !bytes.is_empty() {
-            let _ = ast::bytes_put(
-                self.canon,
-                bytes.as_ptr() as *mut sift_abi::PgNode,
-                bytes.len() as u64,
-            )?;
+            let _ = ast::bytes_put(self.canon, bytes.as_ptr() as *mut sift_abi::PgNode, bytes.len() as u64)?;
         }
         Ok(())
     }
@@ -72,10 +66,7 @@ impl FBuild {
             let nf = (*self.nfcols) as usize;
             for i in 0..nf {
                 let existing = self.fcol.add(i);
-                let same = ast::col_same(
-                    existing.cast(),
-                    (&col as *const CSiftAggCol) as *mut sift_abi::PgNode,
-                )?;
+                let same = ast::col_same(existing.cast(), (&col as *const CSiftAggCol) as *mut sift_abi::PgNode)?;
                 if same != 0 {
                     return Ok(i as i32);
                 }
@@ -90,10 +81,7 @@ impl FBuild {
     }
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
         let out = ast::packed_bytes(datum, self.cx.cast())?;
-        Ok(CSiftPredStr {
-            bytes: crate::pg::u64_const::<u8>(out.0),
-            len: out.1 as u32,
-        })
+        Ok(CSiftPredStr { bytes: crate::pg::u64_const::<u8>(out.0), len: out.1 as u32 })
     }
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
         let list = ast::op_strategies(u64::from(opno))?.cast::<PgList>();
@@ -155,11 +143,7 @@ impl FBuild {
                 _ => constvalue as i64,
             };
         } else if k == SPK_F64 {
-            let bits = if consttype == FLOAT4OID {
-                ast::widen(constvalue)?
-            } else {
-                constvalue
-            };
+            let bits = if consttype == FLOAT4OID { ast::widen(constvalue)? } else { constvalue };
             p.f = f64::from_bits(bits);
         } else {
             p.s = self.str_of(constvalue)?;
@@ -209,9 +193,7 @@ impl FBuild {
             let vtype = pg_fields::var_type(arg0.cast_const()) as u32;
             p.op = if use_or { SPO_IN } else { SPO_NOT_IN };
             if self.param_op(arg1)? {
-                let et =
-                    native_ast::element_type((native_ast::expr_type(arg1.cast_const())?) as u32)?
-                        as u32;
+                let et = native_ast::element_type((native_ast::expr_type(arg1.cast_const())?) as u32)? as u32;
                 let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
                     return Ok(false);
                 };
@@ -279,13 +261,10 @@ impl FBuild {
             let n = arr_out.count;
             let elemtype = arr_out.elem_type;
             let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
-            let vals_ptr = crate::plan::host::pg::context_alloc(self.cx.cast(), vals_bytes)?
-                .cast::<CSiftPredValue>();
+            let vals_ptr = crate::plan::host::pg::context_alloc(self.cx.cast(), vals_bytes)?.cast::<CSiftPredValue>();
             p.set.values = vals_ptr;
             p.empty_array = n == 0;
-            let col_scale = sift_pg_base::guard::opt_slice(self.fcol, *self.nfcols as usize)
-                [p.vec as usize]
-                .scale;
+            let col_scale = sift_pg_base::guard::opt_slice(self.fcol, *self.nfcols as usize)[p.vec as usize].scale;
             let mut k = 0usize;
             let free_arr = |df_flag: bool| -> Result<(), SiftError> {
                 if df_flag {
@@ -352,12 +331,7 @@ impl FBuild {
             Ok(true)
         }
     }
-    fn add_pred(
-        &mut self,
-        q: *mut PgNode,
-        mut grp: c_int,
-        out: &mut CSiftClause,
-    ) -> Result<bool, SiftError> {
+    fn add_pred(&mut self, q: *mut PgNode, mut grp: c_int, out: &mut CSiftClause) -> Result<bool, SiftError> {
         unsafe {
             let tag = pg_fields::tag(q.cast_const());
             if tag == TAG_BOOLEXPR {
@@ -392,9 +366,7 @@ impl FBuild {
                     if nargs == 2 {
                         let a0 = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
                         let a1 = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
-                        if pg_fields::tag(a0.cast_const()) == TAG_VAR
-                            && pg_fields::tag(a1.cast_const()) == TAG_CONST
-                        {
+                        if pg_fields::tag(a0.cast_const()) == TAG_VAR && pg_fields::tag(a1.cast_const()) == TAG_CONST {
                             let vtype = pg_fields::var_type(a0.cast_const()) as u32;
                             let ci = pg_fields::const_info(a1.cast_const());
                             let ctype = ci as u32;
@@ -402,13 +374,10 @@ impl FBuild {
                             if vtype == TEXTOID && !cnull && ctype == TEXTOID {
                                 let cval = ast::const_value(a1.cast())?;
                                 let pat = self.str_of(cval)?;
-                                let lit = crate::plan::host::pg::context_alloc(
-                                    self.cx.cast(),
-                                    u64::from(pat.len.max(1)),
-                                )?
-                                .cast::<u8>();
-                                pred.like =
-                                    sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len);
+                                let lit =
+                                    crate::plan::host::pg::context_alloc(self.cx.cast(), u64::from(pat.len.max(1)))?
+                                        .cast::<u8>();
+                                pred.like = sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len);
                                 let lk = pred.like as u32;
                                 if lk == SIFT_LIKE_PREFIX
                                     || lk == SIFT_LIKE_EQUAL
@@ -417,12 +386,7 @@ impl FBuild {
                                     pred.op = SPO_LIKE;
                                     pred.kind = SPK_STR;
                                     pred.s.bytes = lit;
-                                    sift_like_needle_borrow(
-                                        &mut pred.needle,
-                                        lit,
-                                        pred.s.len,
-                                        false,
-                                    );
+                                    sift_like_needle_borrow(&mut pred.needle, lit, pred.s.len, false);
                                     pred.vec = self.fcol_idx(a0)?;
                                     ok = pred.vec >= 0;
                                 }
@@ -457,13 +421,10 @@ impl FBuild {
                                     }
                                 } else {
                                     let cval = ast::const_value(a1.cast())?;
-                                    let sc = sift_pg_base::guard::opt_slice(
-                                        self.fcol,
-                                        *self.nfcols as usize,
-                                    )[pred.vec as usize]
+                                    let sc = sift_pg_base::guard::opt_slice(self.fcol, *self.nfcols as usize)
+                                        [pred.vec as usize]
                                         .scale;
-                                    ok =
-                                        self.set_const(&mut pred, vtype, sc, ctype, false, cval)?;
+                                    ok = self.set_const(&mut pred, vtype, sc, ctype, false, cval)?;
                                 }
                             }
                         }
@@ -479,11 +440,7 @@ impl FBuild {
                 if !isrow && pg_fields::tag(arg.cast_const()) == TAG_VAR {
                     pred.vec = self.fcol_idx(arg)?;
                     if pred.vec >= 0 {
-                        pred.op = if ntt == IS_NULL_TEST {
-                            SPO_IS_NULL
-                        } else {
-                            SPO_NOT_NULL
-                        };
+                        pred.op = if ntt == IS_NULL_TEST { SPO_IS_NULL } else { SPO_NOT_NULL };
                         ok = true;
                     }
                 }
@@ -544,11 +501,7 @@ impl FBuild {
             Ok(true)
         }
     }
-    fn build_clause(
-        &mut self,
-        quals: *mut PgList,
-        out: &mut CSiftClause,
-    ) -> Result<bool, SiftError> {
+    fn build_clause(&mut self, quals: *mut PgList, out: &mut CSiftClause) -> Result<bool, SiftError> {
         *out = FromZeros::new_zeroed();
         for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(quals.cast()) } {
             if !self.add_pred(q.cast(), 0, out)? {
@@ -603,22 +556,10 @@ pub fn bind_clause(
             params: matches!(source, ParamSource::Planner),
             exec_params: matches!(source, ParamSource::Executor),
             allow_unbound: matches!(source, ParamSource::Executor) && allow_unbound,
-            param_list: if matches!(source, ParamSource::Executor) {
-                extra_a
-            } else {
-                ptr::null_mut()
-            },
-            estate: if matches!(source, ParamSource::Executor) {
-                extra_b
-            } else {
-                ptr::null_mut()
-            },
+            param_list: if matches!(source, ParamSource::Executor) { extra_a } else { ptr::null_mut() },
+            estate: if matches!(source, ParamSource::Executor) { extra_b } else { ptr::null_mut() },
             ngroups: 0,
-            canon: if matches!(source, ParamSource::None | ParamSource::Planner) {
-                extra_a
-            } else {
-                ptr::null_mut()
-            },
+            canon: if matches!(source, ParamSource::None | ParamSource::Planner) { extra_a } else { ptr::null_mut() },
         }
     };
     b.build_clause(quals as *mut _, out)

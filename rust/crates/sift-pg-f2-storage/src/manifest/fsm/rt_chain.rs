@@ -1,23 +1,19 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc};
 use crate::f2::manifest::CSiftFsmSlabTableHdr;
-use crate::f2::manifest::fsm::alloc::{
-    sift_rs_fsm_slab_flip_and_update, sift_rs_fsm_spill_root_slab,
-};
+use crate::f2::manifest::fsm::alloc::{sift_rs_fsm_slab_flip_and_update, sift_rs_fsm_spill_root_slab};
 use crate::f2::manifest::fsm::core::sift_fsm_slab_insert;
 use crate::f2::manifest::fsm::ops::{
     sift_rs_fsm_check_chain_page, sift_rs_fsm_dir_choose_take, sift_rs_fsm_slab_first_free,
 };
 use crate::f2::manifest::fsm::page::{
-    sift_fsm_slab_page_seal, sift_rs_fsm_dir_find, sift_rs_fsm_index_slabs,
-    sift_rs_fsm_init_chain_page,
+    sift_fsm_slab_page_seal, sift_rs_fsm_dir_find, sift_rs_fsm_index_slabs, sift_rs_fsm_init_chain_page,
 };
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::manifest::fsm::rt::set_chain_flag_inner;
 use crate::f2::manifest::fsm::rt_slab::sift_fsm_slab_add;
 use crate::f2::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftFsmSlabDir, CSiftXlog,
-    GENERIC_XLOG_FULL_IMAGE, PgBuf, SIFT_FSM_BLKNO, XLOG_PAGE_LIMIT, rel_nblocks,
-    sift_f2_pg_buf_blkno, sift_f2_pg_xlog_register_try,
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftFsmSlabDir, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, PgBuf,
+    SIFT_FSM_BLKNO, XLOG_PAGE_LIMIT, rel_nblocks, sift_f2_pg_buf_blkno, sift_f2_pg_xlog_register_try,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -25,9 +21,8 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::{
-    SIFT_FSM_CHAIN_SLABS, SIFT_FSM_ROOT_SLABS, SIFT_FSM_ROOT_SLABS_V3, SIFT_FSM_SLABS_OFF,
-    SIFT_FSM_STAMP_OFF, SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_VERSION, SiftFsmMetaPageData,
-    SiftFsmSlab,
+    SIFT_FSM_CHAIN_SLABS, SIFT_FSM_ROOT_SLABS, SIFT_FSM_ROOT_SLABS_V3, SIFT_FSM_SLABS_OFF, SIFT_FSM_STAMP_OFF,
+    SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_VERSION, SiftFsmMetaPageData, SiftFsmSlab,
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
@@ -56,11 +51,7 @@ unsafe fn repalloc_cur(ptr_in: *mut u8, bytes: usize) -> Result<*mut u8, SiftErr
 }
 #[inline]
 pub(crate) unsafe fn fsm_meta_mut<'a>(root: *mut u8) -> &'a mut SiftFsmMetaPageData {
-    unsafe {
-        &mut *root
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftFsmMetaPageData>()
-    }
+    unsafe { &mut *root.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftFsmMetaPageData>() }
 }
 #[inline]
 pub(crate) unsafe fn root_slabs_hdr(root: *mut u8) -> *mut CSiftFsmSlabTableHdr {
@@ -74,11 +65,7 @@ pub(crate) unsafe fn chain_slabs_hdr(page: *mut u8) -> *mut CSiftFsmSlabTableHdr
 fn table_of(d: &CSiftFsmSlabDir, p: c_int) -> *mut CSiftFsmSlabTableHdr {
     unsafe {
         let pg = *d.page.add(p as usize);
-        if p == 0 {
-            root_slabs_hdr(pg)
-        } else {
-            chain_slabs_hdr(pg)
-        }
+        if p == 0 { root_slabs_hdr(pg) } else { chain_slabs_hdr(pg) }
     }
 }
 #[inline]
@@ -96,10 +83,7 @@ unsafe fn root_slabs_cap(root: *const u8) -> u32 {
 }
 #[inline]
 unsafe fn root_chain_stamp_ptr(root: *mut u8) -> *mut u64 {
-    unsafe {
-        root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STAMP_OFF)
-            .cast::<u64>()
-    }
+    unsafe { root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STAMP_OFF).cast::<u64>() }
 }
 #[inline]
 pub(crate) unsafe fn root_chain_stamp(root: *mut u8) -> u64 {
@@ -107,11 +91,7 @@ pub(crate) unsafe fn root_chain_stamp(root: *mut u8) -> u64 {
         let ver = fsm_meta_mut(root).version;
         let pd_lower = ptr::read_unaligned(root.add(12).cast::<u16>()) as usize;
         let used = pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET);
-        if ver == SIFT_FSM_VERSION || used == SIFT_PAGE_PAYLOAD {
-            *root_chain_stamp_ptr(root)
-        } else {
-            0
-        }
+        if ver == SIFT_FSM_VERSION || used == SIFT_PAGE_PAYLOAD { *root_chain_stamp_ptr(root) } else { 0 }
     }
 }
 #[inline]
@@ -129,11 +109,7 @@ pub(crate) unsafe fn xlog_registered(x: *const CSiftXlog, blk: u32) -> *mut u8 {
         ptr::null_mut()
     }
 }
-pub(crate) fn chain_read_buf_inner(
-    rel: *mut HostRel,
-    blk: u32,
-    mode: c_int,
-) -> Result<PgBuf, SiftError> {
+pub(crate) fn chain_read_buf_inner(rel: *mut HostRel, blk: u32, mode: c_int) -> Result<PgBuf, SiftError> {
     let buf = PgBuf::read(rel, blk, mode)?;
     unsafe { sift_rs_fsm_check_chain_page(buf.page.cast_const(), blk) }?;
     Ok(buf)
@@ -164,10 +140,8 @@ fn index_slabs_inner(d: &mut CSiftFsmSlabDir) -> Result<(), SiftError> {
         let words = total.div_ceil(64);
         let words_alloc = (words as usize).max(1);
         d.has_free_words = words;
-        d.has_free_bits =
-            repalloc_cur(d.has_free_bits.cast(), words_alloc * size_of::<u64>())?.cast();
-        d.has_partial_bits =
-            repalloc_cur(d.has_partial_bits.cast(), words_alloc * size_of::<u64>())?.cast();
+        d.has_free_bits = repalloc_cur(d.has_free_bits.cast(), words_alloc * size_of::<u64>())?.cast();
+        d.has_partial_bits = repalloc_cur(d.has_partial_bits.cast(), words_alloc * size_of::<u64>())?.cast();
         sift_rs_fsm_index_slabs(
             d.slab,
             d.on,
@@ -182,12 +156,7 @@ fn index_slabs_inner(d: &mut CSiftFsmSlabDir) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn add_page_inner(
-    d: &mut CSiftFsmSlabDir,
-    blk: u32,
-    page: *mut u8,
-    own: bool,
-) -> Result<(), SiftError> {
+unsafe fn add_page_inner(d: &mut CSiftFsmSlabDir, blk: u32, page: *mut u8, own: bool) -> Result<(), SiftError> {
     unsafe {
         if d.npages == d.maxpages {
             d.maxpages *= 2;
@@ -240,9 +209,7 @@ pub(crate) unsafe fn dir_read_inner(
         let nblocks = rel_nblocks(rel)?;
         while blk != 0 {
             if (d.npages as u32) > nblocks {
-                return Err(SiftError::corrupt_index(
-                    "The chain of metadata slabs loops.",
-                ));
+                return Err(SiftError::corrupt_index("The chain of metadata slabs loops."));
             }
             let reg = xlog_registered(x, blk);
             let (page, own) = if !reg.is_null() {
@@ -322,11 +289,7 @@ pub(crate) unsafe fn sift_fsm_dir_find(d: *const CSiftFsmSlabDir, blk: u32) -> c
         let Some(dir) = d.as_ref() else {
             return -1;
         };
-        sift_rs_fsm_dir_find(
-            opt_slice(dir.slab.cast::<*const SiftFsmSlab>(), dir.n as usize),
-            dir.n,
-            blk,
-        )
+        sift_rs_fsm_dir_find(opt_slice(dir.slab.cast::<*const SiftFsmSlab>(), dir.n as usize), dir.n, blk)
     }
 }
 pub(crate) unsafe fn sift_fsm_dir_fits(d: *const CSiftFsmSlabDir, blk: u32) -> bool {
@@ -379,8 +342,7 @@ pub(crate) fn dir_put_inner(dir: &mut CSiftFsmSlabDir, blk: u32) -> Result<(), S
 pub(crate) fn dir_take_inner(dir: &mut CSiftFsmSlabDir) -> Result<u32, SiftError> {
     unsafe {
         let move_active = sift_fsm_meta_move_active(dir.rel);
-        let low =
-            sift_rs_fsm_dir_choose_take(dir.n, dir.lowest_free, dir.lowest_partial, move_active);
+        let low = sift_rs_fsm_dir_choose_take(dir.n, dir.lowest_free, dir.lowest_partial, move_active);
         if low < 0 {
             return Ok(INVALID_BLOCK_NUMBER);
         }
@@ -397,28 +359,18 @@ pub(crate) unsafe fn dir_add_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let root = *dir.page;
-        let root_cap =
-            (sift_host_limit_get(c"fsm_root_slabs".as_ptr(), SIFT_FSM_ROOT_SLABS as i64)) as u32;
+        let root_cap = (sift_host_limit_get(c"fsm_root_slabs".as_ptr(), SIFT_FSM_ROOT_SLABS as i64)) as u32;
         if (*root_slabs_hdr(root)).nslabs < root_cap {
             sift_fsm_slab_add(root, start, nblocks);
         } else {
             *root_chain_stamp_ptr(root) = (*root_chain_stamp_ptr(root)).wrapping_add(1);
-            let chain_cap =
-                (sift_host_limit_get(c"fsm_chain_slabs".as_ptr(), SIFT_FSM_CHAIN_SLABS as i64))
-                    as u32;
-            let p = (1..dir.npages)
-                .find(|&p| (*table_of(dir, p)).nslabs < chain_cap)
-                .unwrap_or(dir.npages);
+            let chain_cap = (sift_host_limit_get(c"fsm_chain_slabs".as_ptr(), SIFT_FSM_CHAIN_SLABS as i64)) as u32;
+            let p = (1..dir.npages).find(|&p| (*table_of(dir, p)).nslabs < chain_cap).unwrap_or(dir.npages);
             if p == dir.npages {
                 let last = dir.npages - 1;
                 let buf = PgBuf::new_blk(dir.rel, start)?;
                 let (mut page, raw_buf) = (ptr::null_mut(), buf.buf);
-                let res = sift_f2_pg_xlog_register_try(
-                    dir.x,
-                    raw_buf,
-                    GENERIC_XLOG_FULL_IMAGE,
-                    &mut page,
-                );
+                let res = sift_f2_pg_xlog_register_try(dir.x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page);
                 if res.is_ok() {
                     let _ = buf.into_raw();
                 }
@@ -466,13 +418,7 @@ pub(crate) unsafe fn spill_root_slab_inner(
             }
         }
         let mut new_img = [0u8; BLCKSZ];
-        let res = sift_rs_fsm_spill_root_slab(
-            root,
-            chain_page,
-            chain_blk,
-            new_img.as_mut_ptr(),
-            capacity,
-        );
+        let res = sift_rs_fsm_spill_root_slab(root, chain_page, chain_blk, new_img.as_mut_ptr(), capacity);
         sift_fsm_dir_free(&mut d);
         let (action, new_blk) = res?;
         if action == 1 {

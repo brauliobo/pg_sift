@@ -3,8 +3,8 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_sketches::kll::{
-    KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol,
-    sec_build, sec_check, sec_find,
+    KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol, sec_build, sec_check,
+    sec_find,
 };
 const KLL_CRC32C_TABLE: [u32; 256] = {
     let mut table = [0u32; 256];
@@ -106,21 +106,12 @@ fn kll_to_rust(s: &SiftKll) -> Option<Kll> {
     }
     Kll::decode(&buf).ok()
 }
-pub unsafe extern "C" fn sift_kll_quantiles(
-    s: *const SiftKll,
-    ps: *const f64,
-    np: u32,
-    out: *mut f64,
-) -> bool {
+pub unsafe extern "C" fn sift_kll_quantiles(s: *const SiftKll, ps: *const f64, np: u32, out: *mut f64) -> bool {
     unsafe {
         if s.is_null() || (np > 0 && (ps.is_null() || out.is_null())) {
             return false;
         }
-        let ps_slice = if np == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(ps, np as usize)
-        };
+        let ps_slice = if np == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(ps, np as usize) };
         let Some(kll) = kll_to_rust(&*s) else {
             return false;
         };
@@ -154,12 +145,7 @@ pub unsafe extern "C" fn sift_kll_check(blob: *const u8, len: u32) -> bool {
     let bytes = unsafe { sift_pg_base::guard::opt_slice(blob, len as usize) };
     Kll::check_blob(bytes).is_ok()
 }
-pub unsafe extern "C" fn sift_kll_decode(
-    s: *mut SiftKll,
-    blob: *const u8,
-    len: u32,
-    cxt: *mut HostMemCtx,
-) -> bool {
+pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: u32, cxt: *mut HostMemCtx) -> bool {
     unsafe {
         if s.is_null() || blob.is_null() {
             return false;
@@ -220,12 +206,7 @@ pub unsafe extern "C" fn sift_kll_decode(
         true
     }
 }
-pub unsafe fn sift_kll_sec_build(
-    input: &[SiftKllSecIn],
-    n: u32,
-    cxt: *mut HostMemCtx,
-    len: &mut u32,
-) -> *mut u8 {
+pub unsafe fn sift_kll_sec_build(input: &[SiftKllSecIn], n: u32, cxt: *mut HostMemCtx, len: &mut u32) -> *mut u8 {
     unsafe {
         if n == 0 || input.is_empty() {
             return ptr::null_mut();
@@ -241,14 +222,8 @@ pub unsafe fn sift_kll_sec_build(
             };
             owned.push((entry.col, entry.granule, kll));
         }
-        let sec_inputs: Vec<KllSecInput<'_>> = owned
-            .iter()
-            .map(|(col, granule, sketch)| KllSecInput {
-                col: *col,
-                granule: *granule,
-                sketch,
-            })
-            .collect();
+        let sec_inputs: Vec<KllSecInput<'_>> =
+            owned.iter().map(|(col, granule, sketch)| KllSecInput { col: *col, granule: *granule, sketch }).collect();
         let Ok(sec) = sec_build(&sec_inputs) else {
             return ptr::null_mut();
         };
@@ -291,10 +266,7 @@ pub unsafe fn sift_kll_sec_find(
         true
     }
 }
-pub unsafe extern "C" fn sift_kll_spec_col_is(
-    c: *const SiftKllSpecCol,
-    name: *const c_char,
-) -> bool {
+pub unsafe extern "C" fn sift_kll_spec_col_is(c: *const SiftKllSpecCol, name: *const c_char) -> bool {
     unsafe {
         if c.is_null() || name.is_null() {
             return false;
@@ -308,16 +280,8 @@ pub unsafe extern "C" fn sift_kll_spec_col_is(
             sift_pg_base::guard::opt_slice(col.name.cast::<u8>(), col.len as usize)
         };
         let target_bytes = sift_pg_base::cstr::cstr_bytes(name);
-        if let (Ok(raw_str), Ok(target_str)) = (
-            core::str::from_utf8(raw_bytes),
-            core::str::from_utf8(target_bytes),
-        ) {
-            let spec = KllSpecCol {
-                raw_name: raw_str,
-                k: col.k,
-                is_kll: col.kll,
-                quoted: col.quoted,
-            };
+        if let (Ok(raw_str), Ok(target_str)) = (core::str::from_utf8(raw_bytes), core::str::from_utf8(target_bytes)) {
+            let spec = KllSpecCol { raw_name: raw_str, k: col.k, is_kll: col.kll, quoted: col.quoted };
             return spec.matches_name(target_str);
         }
         let mut i = 0usize;
@@ -345,20 +309,14 @@ fn kll_spec_err_cstr(msg: &str) -> *const c_char {
         "a sketch kind is followed by its columns in parentheses" => {
             c"a sketch kind is followed by its columns in parentheses".as_ptr()
         }
-        "a quoted column name is not closed or is empty" => {
-            c"a quoted column name is not closed or is empty".as_ptr()
-        }
+        "a quoted column name is not closed or is empty" => c"a quoted column name is not closed or is empty".as_ptr(),
         "expected a column name" => c"expected a column name".as_ptr(),
         "a column is listed once in kll(...)" => c"a column is listed once in kll(...)".as_ptr(),
         "a column is listed once in hll(...)" => c"a column is listed once in hll(...)".as_ptr(),
         "sketches names too many columns" => c"sketches names too many columns".as_ptr(),
         "sketches names too many kll columns" => c"sketches names too many kll columns".as_ptr(),
-        "a column list ends with a closing parenthesis" => {
-            c"a column list ends with a closing parenthesis".as_ptr()
-        }
-        "sketches are separated by a semicolon" => {
-            c"sketches are separated by a semicolon".as_ptr()
-        }
+        "a column list ends with a closing parenthesis" => c"a column list ends with a closing parenthesis".as_ptr(),
+        "sketches are separated by a semicolon" => c"sketches are separated by a semicolon".as_ptr(),
         _ => c"invalid sketches option".as_ptr(),
     }
 }

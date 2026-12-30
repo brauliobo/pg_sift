@@ -12,9 +12,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
     unsafe {
         let gs = sift_r3_del_part_section(part, SEC_GRANULES);
         if col < 0 || (col as u16) >= part_ncols(part) || !sift_part_granule_fits(part, gs, gdesc) {
-            return Err(corrupt_err(format!(
-                "Column {col} of a granule is outside the part."
-            )));
+            return Err(corrupt_err(format!("Column {col} of a granule is outside the part.")));
         }
         let hdrlen = part_granule_hdrlen(part);
         let mut hdr = vec![0u8; hdrlen as usize];
@@ -26,15 +24,9 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             hdr.as_mut_ptr().cast(),
         )?;
         if !sift_part_granule_head_ok(part, hdr.as_ptr().cast(), gdesc) {
-            return Err(corrupt_err(
-                "A granule of the part does not start with its header.".to_string(),
-            ));
+            return Err(corrupt_err("A granule of the part does not start with its header.".to_string()));
         }
-        let r = *hdr
-            .as_ptr()
-            .add(16)
-            .cast::<CChunkRef>()
-            .add(col as usize + 1);
+        let r = *hdr.as_ptr().add(16).cast::<CChunkRef>().add(col as usize + 1);
         let nrows = gd_nrows(gdesc);
         let mut vlen = 0u32;
         sift_r3_chunk_validity_len(&r, i32::from(nrows), &mut vlen)?;
@@ -43,13 +35,9 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             || (r.flags & SIFT_CHUNK_ELEMS) != 0
             || ((r.flags & SIFT_CHUNK_COMPRESSED) == 0 && r.len < vlen)
         {
-            return Err(corrupt_err(format!(
-                "Chunk {} of a granule lies outside it.",
-                col + 1
-            )));
+            return Err(corrupt_err(format!("Chunk {} of a granule lies outside it.", col + 1)));
         }
-        if (r.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) == 0 && r.nnonnull > cap as u32
-        {
+        if (r.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) == 0 && r.nnonnull > cap as u32 {
             *out = cap + 1;
             return Ok(());
         }
@@ -88,15 +76,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             )?;
         }
         let mut cnt = 0u16;
-        sift_r3_chunk_nonnull_rows(
-            &r,
-            bytes.as_ptr().cast(),
-            vlen,
-            i32::from(nrows),
-            out_rows,
-            cap,
-            &mut cnt,
-        )?;
+        sift_r3_chunk_nonnull_rows(&r, bytes.as_ptr().cast(), vlen, i32::from(nrows), out_rows, cap, &mut cnt)?;
         *out = cnt;
         Ok(())
     }
@@ -144,10 +124,7 @@ pub unsafe fn sift_r3_part_read_vers(
         let nr = gd_nrows(dg);
         if (fl & SIFT_GDESC_SINGLE_XACT) != 0 {
             let res = scope_alloc((nr as usize).max(1) * 8, false)?.cast::<CRowVer>();
-            let rv = CRowVer {
-                xmin: (gd_min_xid(dg) & 0xFFFF_FFFF) as u32,
-                cmin: gd_single_cmin(dg),
-            };
+            let rv = CRowVer { xmin: (gd_min_xid(dg) & 0xFFFF_FFFF) as u32, cmin: gd_single_cmin(dg) };
             for r in 0..nr as usize {
                 *res.add(r) = rv;
             }
@@ -156,9 +133,7 @@ pub unsafe fn sift_r3_part_read_vers(
         }
         let vs = sift_r3_del_part_section(part, SEC_VERS);
         if vs.is_null() {
-            return Err(corrupt_err(format!(
-                "Granule {g} is not frozen and the part has no version section."
-            )));
+            return Err(corrupt_err(format!("Granule {g} is not frozen and the part has no version section.")));
         }
         if (nr as u32) > (SIFT_GRANULE_ROWS as u32) {
             return Err(corrupt_err(format!(
@@ -172,9 +147,7 @@ pub unsafe fn sift_r3_part_read_vers(
                 let _ = vers_before(part, dir, 0)?;
                 let total_rows = *a.vers_base.add(part_ngranules(part) as usize);
                 if sec_len(vs) < 16 {
-                    return Err(corrupt_err(
-                        "The compact version section header is truncated.".to_string(),
-                    ));
+                    return Err(corrupt_err("The compact version section header is truncated.".to_string()));
                 }
                 let mut hbuf = [0; 16];
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
@@ -186,8 +159,7 @@ pub unsafe fn sift_r3_part_read_vers(
                     hbuf.as_mut_ptr().cast(),
                 )?;
                 let mut h = CVersV2Hdr::default();
-                let verr =
-                    sift_r3_gp_vers_v2_validate_hdr(hbuf.as_ptr(), sec_len(vs), total_rows, &mut h);
+                let verr = sift_r3_gp_vers_v2_validate_hdr(hbuf.as_ptr(), sec_len(vs), total_rows, &mut h);
                 if !verr.is_null() {
                     let msg = CStr::from_ptr(verr).to_string_lossy();
                     return Err(corrupt_err(format!("{msg}.")));
@@ -232,23 +204,9 @@ pub unsafe fn sift_r3_part_read_vers(
                     packed.as_mut_ptr().cast(),
                 )?;
             }
-            let pp = if packed.is_empty() {
-                ptr::null()
-            } else {
-                packed.as_ptr()
-            };
-            if !sift_r3_gp_vers_v2_decode_slice(
-                a.vers_palette,
-                a.vers_palette_n,
-                bw,
-                pp,
-                bit_off,
-                nr,
-                res,
-            ) {
-                return Err(corrupt_err(format!(
-                    "Granule {g} has a compact version index past the palette."
-                )));
+            let pp = if packed.is_empty() { ptr::null() } else { packed.as_ptr() };
+            if !sift_r3_gp_vers_v2_decode_slice(a.vers_palette, a.vers_palette_n, bw, pp, bit_off, nr, res) {
+                return Err(corrupt_err(format!("Granule {g} has a compact version index past the palette.")));
             }
             *out = res;
             return Ok(());
@@ -306,12 +264,8 @@ pub unsafe fn sift_r3_part_read_tstride(
             )?;
             let off_len = (h.ngranules as usize + 1) * 4;
             let data = maxalign_u64(8 + off_len as u64);
-            if h.ngranules != part_ngranules(part)
-                || sec_len(sec) != data + (h.total_strides as u64) * 16
-            {
-                return Err(corrupt_err(
-                    "The time stride index of the part does not hold its granules.".to_string(),
-                ));
+            if h.ngranules != part_ngranules(part) || sec_len(sec) != data + (h.total_strides as u64) * 16 {
+                return Err(corrupt_err("The time stride index of the part does not hold its granules.".to_string()));
             }
             let mut off = vec![0u32; h.ngranules as usize + 1];
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
@@ -324,9 +278,7 @@ pub unsafe fn sift_r3_part_read_tstride(
             )?;
             for i in 0..h.ngranules as usize {
                 if off[i + 1] < off[i] || off[i + 1] > h.total_strides {
-                    return Err(corrupt_err(format!(
-                        "The time stride index of the part does not hold granule {i}."
-                    )));
+                    return Err(corrupt_err(format!("The time stride index of the part does not hold granule {i}.")));
                 }
             }
             let kept_off = alloc_in(a.cx, off_len, false, false)?.cast::<u32>();
@@ -349,14 +301,9 @@ pub unsafe fn sift_r3_part_read_tstride(
             }
         }
         if g >= a.tstride_ng {
-            return Err(corrupt_err(format!(
-                "The time stride index of the part does not hold granule {g}."
-            )));
+            return Err(corrupt_err(format!("The time stride index of the part does not hold granule {g}.")));
         }
-        let (o0, o1) = (
-            *a.tstride_off.add(g as usize),
-            *a.tstride_off.add(g as usize + 1),
-        );
+        let (o0, o1) = (*a.tstride_off.add(g as usize), *a.tstride_off.add(g as usize + 1));
         let cnt = (o1 - o0) as usize;
         let res = scope_alloc(cnt.max(1) * 16, false)?.cast::<CTimeStride>();
         if !a.tstride_vals.is_null() {

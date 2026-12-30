@@ -55,12 +55,7 @@ pub struct BTreePage {
 
 impl Default for BTreePage {
     fn default() -> Self {
-        Self {
-            n: 0,
-            next: 0,
-            leaf: false,
-            items: [BTreeEntry::default(); FOLD_PAGE_ITEMS],
-        }
+        Self { n: 0, next: 0, leaf: false, items: [BTreeEntry::default(); FOLD_PAGE_ITEMS] }
     }
 }
 
@@ -129,8 +124,7 @@ impl FoldSpillBackend for MemSpillBackend {
     fn write_page(&mut self, spill_idx: u32, raw: &[u8]) -> Result<(), SiftError> {
         let idx = spill_idx as usize;
         if idx >= self.pages.len() {
-            self.pages
-                .resize_with(idx + 1, || vec![0u8; FOLD_PAGE_WIRE_BYTES]);
+            self.pages.resize_with(idx + 1, || vec![0u8; FOLD_PAGE_WIRE_BYTES]);
         }
         self.pages[idx].copy_from_slice(raw);
         Ok(())
@@ -165,10 +159,7 @@ pub struct FoldBTree<B: FoldSpillBackend> {
 
 impl<B: FoldSpillBackend> FoldBTree<B> {
     pub fn new(cap: u32, backend: B) -> Self {
-        let root_page = BTreePage {
-            leaf: true,
-            ..BTreePage::default()
-        };
+        let root_page = BTreePage { leaf: true, ..BTreePage::default() };
         let cap = cap.max(1);
         let mut pages = Vec::with_capacity((cap as usize).min(16));
         pages.push(root_page);
@@ -205,38 +196,25 @@ impl<B: FoldSpillBackend> FoldBTree<B> {
         }
         if self.dirty && self.current >= self.cap && self.current != u32::MAX {
             self.buffer.encode_wire(&mut self.wire_scratch);
-            self.backend
-                .write_page(self.current - self.cap, &self.wire_scratch)?;
+            self.backend.write_page(self.current - self.cap, &self.wire_scratch)?;
         }
         self.current = id;
         self.dirty = write;
         if fresh {
             *self.buffer = BTreePage::default();
         } else {
-            self.backend
-                .read_page(id - self.cap, &mut self.wire_scratch)?;
+            self.backend.read_page(id - self.cap, &mut self.wire_scratch)?;
             *self.buffer = BTreePage::decode_wire(&self.wire_scratch);
         }
         Ok(&mut self.buffer)
     }
 
-    fn split(
-        &mut self,
-        parent: u32,
-        at: usize,
-        left: u32,
-        key: BTreeKey,
-    ) -> Result<u32, SiftError> {
+    fn split(&mut self, parent: u32, at: usize, left: u32, key: BTreeKey) -> Result<u32, SiftError> {
         self.splits += 1;
         let right = self.count;
         let (copy, bound) = {
             let p = self.load_page_mut(left, true)?;
-            let mut copy = BTreePage {
-                leaf: p.leaf,
-                next: p.next,
-                n: p.n / 2,
-                ..BTreePage::default()
-            };
+            let mut copy = BTreePage { leaf: p.leaf, next: p.next, n: p.n / 2, ..BTreePage::default() };
             p.n -= copy.n;
             p.next = right;
             copy.items[..copy.n].copy_from_slice(&p.items[p.n..p.n + copy.n]);
@@ -248,13 +226,7 @@ impl<B: FoldSpillBackend> FoldBTree<B> {
         par.items[at].val.gen_or_child = u64::from(right);
         par.insert_at(
             at,
-            BTreeEntry {
-                key: bound,
-                val: BTreeVal {
-                    gen_or_child: u64::from(left),
-                    ..BTreeVal::default()
-                },
-            },
+            BTreeEntry { key: bound, val: BTreeVal { gen_or_child: u64::from(left), ..BTreeVal::default() } },
         );
         Ok(if bound < key { right } else { left })
     }
@@ -274,14 +246,8 @@ impl<B: FoldSpillBackend> FoldBTree<B> {
                 p.insert_at(
                     0,
                     BTreeEntry {
-                        key: BTreeKey {
-                            gen_id: u64::MAX,
-                            start: u64::MAX,
-                        },
-                        val: BTreeVal {
-                            gen_or_child: u64::from(old_root),
-                            ..BTreeVal::default()
-                        },
+                        key: BTreeKey { gen_id: u64::MAX, start: u64::MAX },
+                        val: BTreeVal { gen_or_child: u64::from(old_root), ..BTreeVal::default() },
                     },
                 );
             }
@@ -313,23 +279,11 @@ impl<B: FoldSpillBackend> FoldBTree<B> {
 
     /// Marks `tid` as wanted (key `(0, tid)` with `placed = true`). Returns `true` if newly added.
     pub fn want_add(&mut self, tid: u64) -> Result<bool, SiftError> {
-        let key = BTreeKey {
-            gen_id: 0,
-            start: tid,
-        };
+        let key = BTreeKey { gen_id: 0, start: tid };
         let (leaf_id, at, found) = self.descend(key, true)?;
         let p = self.load_page_mut(leaf_id, true)?;
         if !found {
-            p.insert_at(
-                at,
-                BTreeEntry {
-                    key,
-                    val: BTreeVal {
-                        placed: true,
-                        ..BTreeVal::default()
-                    },
-                },
-            );
+            p.insert_at(at, BTreeEntry { key, val: BTreeVal { placed: true, ..BTreeVal::default() } });
             return Ok(true);
         }
         if !p.items[at].val.placed {
@@ -341,10 +295,7 @@ impl<B: FoldSpillBackend> FoldBTree<B> {
 
     /// Looks up the placed target for `tid` (`fo_pl_at`).
     pub fn lookup_placed(&mut self, tid: u64) -> Result<Option<(u64, u32, u16)>, SiftError> {
-        let key = BTreeKey {
-            gen_id: 0,
-            start: tid,
-        };
+        let key = BTreeKey { gen_id: 0, start: tid };
         let (leaf_id, at, found) = self.descend(key, false)?;
         if !found {
             return Ok(None);
@@ -366,22 +317,13 @@ impl<B: FoldSpillBackend> FoldBTree<B> {
 
     /// Resolves `placed` against leaf page `leaf_id`, updates each entry's `FoldValue`,
     /// and returns `true` iff a duplicate TID was detected (`twice`).
-    pub fn leaf_apply_placed(
-        &mut self,
-        leaf_id: u32,
-        placed: &mut [PlacedRow],
-    ) -> Result<bool, SiftError> {
+    pub fn leaf_apply_placed(&mut self, leaf_id: u32, placed: &mut [PlacedRow]) -> Result<bool, SiftError> {
         let (keys, _) = self.leaf_keys(leaf_id)?;
         let (twice, matched) = resolve_placed_rows(&keys, placed);
         let p = self.load_page_mut(leaf_id, true)?;
         for (i, m) in matched.into_iter().enumerate() {
             if let Some(r) = m {
-                p.items[i].val = BTreeVal {
-                    gen_or_child: r.part_gen,
-                    granule: r.granule_id,
-                    row: r.row,
-                    placed: true,
-                };
+                p.items[i].val = BTreeVal { gen_or_child: r.part_gen, granule: r.granule_id, row: r.row, placed: true };
             } else {
                 p.items[i].val.placed = false;
             }

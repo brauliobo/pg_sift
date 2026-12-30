@@ -58,11 +58,7 @@ pub fn set_symbol(t: &mut SiftFsst, code: usize, bytes: &[u8]) {
     let l = bytes.len();
     t.sym[code][..l].copy_from_slice(bytes);
     t.len[code] = l as u8;
-    t.mask[code] = if l == 8 {
-        u64::MAX
-    } else {
-        (1u64 << (8 * l)) - 1
-    };
+    t.mask[code] = if l == 8 { u64::MAX } else { (1u64 << (8 * l)) - 1 };
 }
 
 pub fn bucket_idx_of(t: &mut SiftFsst, prefix: u32) -> usize {

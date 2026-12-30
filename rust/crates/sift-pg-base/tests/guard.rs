@@ -34,10 +34,7 @@ fn host_output_is_returned_only_on_success() {
         });
         assert!(matches!(
             nested.as_ref().map_err(SiftError::kind),
-            Err(sift_host::SiftErrorKind::ArenaFull {
-                requested: 12,
-                remaining: 3
-            })
+            Err(sift_host::SiftErrorKind::ArenaFull { requested: 12, remaining: 3 })
         ));
         assert_eq!(eb.arg0, 0);
         SiftStatus::Ok
@@ -49,17 +46,11 @@ fn host_output_is_returned_only_on_success() {
 fn typed_output_preserves_rust_errors() {
     let result = result_out(false, |out| {
         *out = true;
-        Err(SiftError::new(sift_host::SiftErrorKind::ArenaFull {
-            requested: 8,
-            remaining: 2,
-        }))
+        Err(SiftError::new(sift_host::SiftErrorKind::ArenaFull { requested: 8, remaining: 2 }))
     });
     assert!(matches!(
         result.as_ref().map_err(SiftError::kind),
-        Err(sift_host::SiftErrorKind::ArenaFull {
-            requested: 8,
-            remaining: 2
-        })
+        Err(sift_host::SiftErrorKind::ArenaFull { requested: 8, remaining: 2 })
     ));
 }
 
@@ -112,10 +103,7 @@ fn host_call_evaluates_arguments_once_and_preserves_nested_errors() {
         }));
         assert!(matches!(
             result.as_ref().map_err(SiftError::kind),
-            Err(sift_host::SiftErrorKind::ArenaFull {
-                requested: 12,
-                remaining: 3
-            })
+            Err(sift_host::SiftErrorKind::ArenaFull { requested: 12, remaining: 3 })
         ));
         SiftStatus::ErrArenaFull
     }
@@ -125,10 +113,7 @@ fn host_call_evaluates_arguments_once_and_preserves_nested_errors() {
     assert_eq!(calls, 1);
     assert!(matches!(
         result.as_ref().map_err(SiftError::kind),
-        Err(sift_host::SiftErrorKind::ArenaFull {
-            requested: 23,
-            remaining: 7
-        })
+        Err(sift_host::SiftErrorKind::ArenaFull { requested: 23, remaining: 7 })
     ));
 }
 
@@ -171,10 +156,7 @@ fn call_host_panic_releases_pooled_and_overflow_err_bufs() {
         SiftStatus::Ok
     });
     assert!(res.is_ok());
-    assert_eq!(
-        after_addr, base_addr,
-        "pool depth leaked across panics in call_host"
-    );
+    assert_eq!(after_addr, base_addr, "pool depth leaked across panics in call_host");
 
     fn descend_and_panic(depth: usize) {
         let _ = call_host(|_| {
@@ -227,9 +209,7 @@ fn opt_slice_guards_null_zero_misaligned_overflow_and_zst() {
         assert!(sift_pg_base::guard::opt_slice_mut::<u64>(core::ptr::null_mut(), 4).is_empty());
         assert!(sift_pg_base::guard::opt_slice_mut(backing.as_mut_ptr(), 0).is_empty());
         assert!(sift_pg_base::guard::opt_slice_mut(misaligned_mut, 2).is_empty());
-        assert!(
-            sift_pg_base::guard::opt_slice_mut(backing.as_mut_ptr(), usize::MAX / 2).is_empty()
-        );
+        assert!(sift_pg_base::guard::opt_slice_mut(backing.as_mut_ptr(), usize::MAX / 2).is_empty());
         let s = sift_pg_base::guard::opt_slice_mut(backing.as_mut_ptr(), 2);
         s[0] = 11;
         s[1] = 22;
@@ -264,10 +244,7 @@ fn take_raw_box_and_reclaim_vec_guard_edge_cases() {
     let mut slot = Box::into_raw(Box::new(123u64));
     // SAFETY: `slot` came from `Box::into_raw`; second reclaim sees null.
     unsafe {
-        assert_eq!(
-            sift_pg_base::guard::take_raw_box::<u64>(core::ptr::null_mut()),
-            None
-        );
+        assert_eq!(sift_pg_base::guard::take_raw_box::<u64>(core::ptr::null_mut()), None);
         let reclaimed = sift_pg_base::guard::take_raw_box_opt(&mut slot);
         assert_eq!(reclaimed.as_deref(), Some(&123u64));
         assert!(slot.is_null());
@@ -283,9 +260,7 @@ fn take_raw_box_and_reclaim_vec_guard_edge_cases() {
         assert!(sift_pg_base::guard::reclaim_vec(backing.as_mut_ptr(), 0, 0).is_empty());
         assert!(sift_pg_base::guard::reclaim_vec(backing.as_mut_ptr(), 5, 2).is_empty());
         assert!(sift_pg_base::guard::reclaim_vec(mis, 1, 2).is_empty());
-        assert!(
-            sift_pg_base::guard::reclaim_vec(backing.as_mut_ptr(), 1, usize::MAX / 2).is_empty()
-        );
+        assert!(sift_pg_base::guard::reclaim_vec(backing.as_mut_ptr(), 1, usize::MAX / 2).is_empty());
     }
 
     let mut ptr = core::ptr::null_mut();
@@ -293,12 +268,7 @@ fn take_raw_box_and_reclaim_vec_guard_edge_cases() {
     let mut cap = 99usize;
     // SAFETY: null `out_ptr` drops the `Vec` cleanly and zeroes `len`/`cap`.
     unsafe {
-        sift_pg_base::guard::export_vec_parts(
-            vec![1u8, 2, 3],
-            core::ptr::null_mut(),
-            &mut len,
-            &mut cap,
-        );
+        sift_pg_base::guard::export_vec_parts(vec![1u8, 2, 3], core::ptr::null_mut(), &mut len, &mut cap);
         assert_eq!((len, cap), (0, 0));
         sift_pg_base::guard::export_vec_parts(vec![4u8, 5, 6], &mut ptr, &mut len, &mut cap);
         let roundtrip = sift_pg_base::guard::reclaim_vec(ptr, len, cap);
@@ -318,20 +288,11 @@ fn zero_slice_cstring_lossy_and_warn_slots_edge_cases() {
     }
 
     assert_eq!(sift_pg_base::cstr::cstring_lossy("ok").as_bytes(), b"ok");
-    assert_eq!(
-        sift_pg_base::cstr::cstring_lossy(b"a\0b\0c").as_bytes(),
-        b"a b c"
-    );
+    assert_eq!(sift_pg_base::cstr::cstring_lossy(b"a\0b\0c").as_bytes(), b"a b c");
 
     assert!(sift_pg_base::guard::warn_due_in_slots(&mut [], 1, 100, 10));
     let mut slots = [(0u32, 0i64); 2];
-    assert!(sift_pg_base::guard::warn_due_in_slots(
-        &mut slots, 7, 100, 50
-    ));
-    assert!(!sift_pg_base::guard::warn_due_in_slots(
-        &mut slots, 7, 120, 50
-    ));
-    assert!(sift_pg_base::guard::warn_due_in_slots(
-        &mut slots, 7, 160, 50
-    ));
+    assert!(sift_pg_base::guard::warn_due_in_slots(&mut slots, 7, 100, 50));
+    assert!(!sift_pg_base::guard::warn_due_in_slots(&mut slots, 7, 120, 50));
+    assert!(sift_pg_base::guard::warn_due_in_slots(&mut slots, 7, 160, 50));
 }

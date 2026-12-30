@@ -75,16 +75,11 @@ pub unsafe fn sift_rs_f1_check_dir_result(
         || after_fl_head != before_fl_head
         || after_next_gen < before_next_gen
     {
-        return Err(invariant_err(
-            "sift: invalid directory update: allocation state changed",
-        ));
+        return Err(invariant_err("sift: invalid directory update: allocation state changed"));
     }
     if nsegs > limit {
         return Err(limit_err(
-            format!(
-                "sift index \"{}\" cannot hold more than {limit} segments",
-                rel_name(index)
-            ),
+            format!("sift index \"{}\" cannot hold more than {limit} segments", rel_name(index)),
             "",
             "Run sift.merge() on the index.",
         ));
@@ -93,24 +88,16 @@ pub unsafe fn sift_rs_f1_check_dir_result(
     let mut seen = HashSet::with_capacity(slice.len());
     for s in slice {
         if s.kind < SiftSegKind::Immutable as u8 || s.kind > SiftSegKind::ValRun as u8 {
-            return Err(invariant_err(
-                "sift: invalid directory update: invalid segment kind",
-            ));
+            return Err(invariant_err("sift: invalid directory update: invalid segment kind"));
         }
         if s.generation == 0 || s.generation >= after_next_gen {
-            return Err(invariant_err(
-                "sift: invalid directory update: segment generation was not reserved",
-            ));
+            return Err(invariant_err("sift: invalid directory update: segment generation was not reserved"));
         }
         if s.format > max_fmt {
-            return Err(invariant_err(
-                "sift: invalid directory update: unknown segment format",
-            ));
+            return Err(invariant_err("sift: invalid directory update: unknown segment format"));
         }
         if !seen.insert(s.generation) {
-            return Err(invariant_err(
-                "sift: invalid directory update: duplicate segment generation",
-            ));
+            return Err(invariant_err("sift: invalid directory update: duplicate segment generation"));
         }
     }
     Ok(())
@@ -135,11 +122,7 @@ pub fn sift_rs_f1_seg_minor(
     if is_wbuf && format >= col_wbufkey {
         return minor_wbufkey;
     }
-    if (flags & seg_vers_flag) != 0 {
-        minor_vers
-    } else {
-        minor_base
-    }
+    if (flags & seg_vers_flag) != 0 { minor_vers } else { minor_base }
 }
 #[cfg(feature = "testing")]
 fn dir_fault_match(after: bool) -> bool {

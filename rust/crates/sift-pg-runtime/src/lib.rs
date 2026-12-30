@@ -18,8 +18,7 @@ use sift_pg_table as table;
 pub struct RuntimeHost {
     pub register: extern "C" fn(),
     pub abi_version: extern "C" fn() -> u32,
-    pub init:
-        unsafe extern "C" fn(*const SiftRsCpu, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
+    pub init: unsafe extern "C" fn(*const SiftRsCpu, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
     pub install_exec: extern "C" fn(),
 }
 pub use sift_pg_core::sys::common;

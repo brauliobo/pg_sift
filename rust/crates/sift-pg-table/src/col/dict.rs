@@ -55,12 +55,7 @@ fn cdict_hash(s: &[u8]) -> u32 {
     if s.len() < 64 {
         return unsafe { sift_host_hash_bytes(s.as_ptr(), s.len()) };
     }
-    let mut h = [
-        (s.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
-        SIFT_XXP64_2,
-        SIFT_XXP64_3,
-        SIFT_XXP64_5,
-    ];
+    let mut h = [(s.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15), SIFT_XXP64_2, SIFT_XXP64_3, SIFT_XXP64_5];
     let mut p = 0usize;
     while s.len() - p > 32 {
         mix4_block(&mut h, &s[p..p + 32]);
@@ -133,8 +128,7 @@ fn cdict_ready(d: &mut SiftCDictC) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_create(mcxt: *mut HostMemCtx) -> *mut SiftCDictC {
     unsafe {
-        let d_ptr =
-            host_alloc(mcxt, core::mem::size_of::<SiftCDictC>(), 8, true).cast::<SiftCDictC>();
+        let d_ptr = host_alloc(mcxt, core::mem::size_of::<SiftCDictC>(), 8, true).cast::<SiftCDictC>();
         if d_ptr.is_null() {
             return ptr::null_mut();
         }
@@ -229,8 +223,7 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
         let hint = "Leave the column out of the index, or index left(column, N) or a hash of it.";
         if u64::from(len) > max_value {
             let label = String::from_utf8_lossy(cstr_bytes(sift_cleaf_label(dr.leaf)));
-            let msg =
-                format!("a value of {len} bytes does not fit {label} (at most {max_value} bytes)");
+            let msg = format!("a value of {len} bytes does not fit {label} (at most {max_value} bytes)");
             write_err(err, SiftStatus::ErrLimit, &msg, "", hint);
             return u32::MAX;
         }
@@ -285,11 +278,7 @@ pub unsafe extern "C" fn sift_cdict_find(d: *mut SiftCDictC, s: *const c_char, l
             return ((*dr.look).find)(dr.look, s, len);
         }
         let slice = opt_slice(s.cast::<u8>(), len as usize);
-        let threshold = if dr.built.is_some() {
-            DICT_HASH_AFTER_SHARED
-        } else {
-            DICT_HASH_AFTER
-        };
+        let threshold = if dr.built.is_some() { DICT_HASH_AFTER_SHARED } else { DICT_HASH_AFTER };
         if dr.slots.is_null() && dr.finds < threshold {
             dr.finds += 1;
             for c in 0..dr.n {

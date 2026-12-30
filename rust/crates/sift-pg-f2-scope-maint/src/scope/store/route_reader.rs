@@ -2,8 +2,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_scope_store::route_reader::{
-    RouteReaderErr, SafeRouteReader, i64_in_sorted, route_mask_worth, route_time_bounds_safe,
-    sort_route_parts,
+    RouteReaderErr, SafeRouteReader, i64_in_sorted, route_mask_worth, route_time_bounds_safe, sort_route_parts,
 };
 pub use sift_pg_f2_storage::host::CSiftScopeRoutePart;
 use std::cell::RefCell;
@@ -64,15 +63,8 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     match opened {
         Some(inner) => {
             let rawlen = inner.rawlen();
-            let handle = Box::into_raw(Box::new(RouteReaderHandle {
-                rel,
-                part,
-                sec,
-                read_sec,
-                zstd_decomp,
-                crc32c,
-                inner,
-            }));
+            let handle =
+                Box::into_raw(Box::new(RouteReaderHandle { rel, part, sec, read_sec, zstd_decomp, crc32c, inner }));
             ROUTE_READERS.with(|reg| {
                 reg.borrow_mut().0.insert(handle as usize);
             });
@@ -88,19 +80,14 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(
-    handle: *mut RouteReaderHandle,
-    rel: *mut HostRel,
-) {
+pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(handle: *mut RouteReaderHandle, rel: *mut HostRel) {
     if !handle.is_null() {
         unsafe { (*handle.cast::<RouteReaderHandle>()).rel = rel };
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut RouteReaderHandle) {
     if !handle.is_null() {
-        let removed = ROUTE_READERS
-            .try_with(|reg| reg.borrow_mut().0.remove(&(handle as usize)))
-            .unwrap_or(false);
+        let removed = ROUTE_READERS.try_with(|reg| reg.borrow_mut().0.remove(&(handle as usize))).unwrap_or(false);
         if removed {
             unsafe { sift_pg_base::guard::drop_raw_box(handle.cast::<RouteReaderHandle>()) };
         }
@@ -125,25 +112,19 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
             |sec_off, buf| read_sec(rel, part, sec, sec_off, buf.len() as u64, buf.as_mut_ptr()),
             |src, buf| {
                 let mut ok = false;
-                zstd_decomp(
-                    src.as_ptr(),
-                    src.len(),
-                    buf.as_mut_ptr(),
-                    buf.len(),
-                    &mut ok,
-                )?;
+                zstd_decomp(src.as_ptr(), src.len(), buf.as_mut_ptr(), buf.len(), &mut ok)?;
                 Ok(ok)
             },
             |buf| crc32c(buf.as_ptr(), buf.len()),
         ) {
             Ok(()) => Ok(()),
             Err(RouteReaderErr::Host(e)) => Err(e),
-            Err(RouteReaderErr::Corrupt(msg)) => Err(sift_host::SiftError::new(
-                sift_host::SiftErrorKind::CorruptIndex {
+            Err(RouteReaderErr::Corrupt(msg)) => {
+                Err(sift_host::SiftError::new(sift_host::SiftErrorKind::CorruptIndex {
                     msg: msg.to_owned(),
                     detail: String::new(),
-                },
-            )),
+                }))
+            }
         }
     }
 }
@@ -157,13 +138,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_sort_parts(parts: *mut CSiftScopeRoutePar
 pub(crate) fn sift_rs_f2b_route_mask_worth(kept: u64, n: u32) -> bool {
     route_mask_worth(kept, n)
 }
-pub(crate) fn sift_rs_f2b_route_time_safe(
-    unit: i64,
-    has_time: &[bool],
-    mins: &[i64],
-    maxs: &[i64],
-    n: u32,
-) -> bool {
+pub(crate) fn sift_rs_f2b_route_time_safe(unit: i64, has_time: &[bool], mins: &[i64], maxs: &[i64], n: u32) -> bool {
     let _nu = n as usize;
     route_time_bounds_safe(unit, has_time, mins, maxs)
 }

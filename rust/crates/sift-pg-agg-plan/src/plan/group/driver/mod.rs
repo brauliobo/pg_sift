@@ -13,8 +13,8 @@ use core::ptr;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::group::{
-    Acc, FoldErr, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index,
-    classify_acc_op, is_ext_call, is_gen_kind, spec_count_only, wide_slice_cap,
+    Acc, FoldErr, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index, classify_acc_op,
+    is_ext_call, is_gen_kind, spec_count_only, wide_slice_cap,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CAggAcc;
@@ -60,8 +60,8 @@ impl Default for CGrpArgs {
     }
 }
 use crate::plan::group::node::{
-    host_float_overflow, host_gen_combine, host_hbytes_put_str, host_scan_sink,
-    host_update_genkeys_loop, host_wide_overflow,
+    host_float_overflow, host_gen_combine, host_hbytes_put_str, host_scan_sink, host_update_genkeys_loop,
+    host_wide_overflow,
 };
 #[inline]
 pub fn write_acc(dst: &mut CAggAcc, src: Acc) {
@@ -104,12 +104,7 @@ pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) 
         }
     }
 }
-pub unsafe fn group_group_hash(
-    set: *const CAggSet,
-    key: *const sift_abi::PgNode,
-    klen: u32,
-    nulls: u64,
-) -> u64 {
+pub unsafe fn group_group_hash(set: *const CAggSet, key: *const sift_abi::PgNode, klen: u32, nulls: u64) -> u64 {
     unsafe {
         let Some(st) = set.as_ref() else {
             return 0;
@@ -119,33 +114,20 @@ pub unsafe fn group_group_hash(
         }
         if st.packed {
             let bytes = opt_slice(key.cast::<u8>(), 16);
-            let u0 = u64::from_ne_bytes([
-                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-            ]);
+            let u0 =
+                u64::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);
             let u1 = u64::from_ne_bytes([
-                bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
-                bytes[15],
+                bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
             ]);
             return hash1(u0 ^ hash1(u1));
         }
         let bytes = opt_slice(key.cast::<u8>(), 8);
-        let x = i64::from_ne_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        ]);
+        let x = i64::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);
         hash1(x as u64)
     }
 }
-pub unsafe fn group_append_key_str_run(
-    g: *mut CSiftAggGroup,
-    p: *const c_char,
-    len: u32,
-) -> Result<(), SiftError> {
-    let mut ha = CGrpArgs {
-        g,
-        ptr_a: p as *mut _,
-        u32_a: len,
-        ..CGrpArgs::default()
-    };
+pub unsafe fn group_append_key_str_run(g: *mut CSiftAggGroup, p: *const c_char, len: u32) -> Result<(), SiftError> {
+    let mut ha = CGrpArgs { g, ptr_a: p as *mut _, u32_a: len, ..CGrpArgs::default() };
     host_hbytes_put_str(&mut ha)
 }
 pub unsafe fn group_update_set_run(
@@ -198,13 +180,7 @@ pub unsafe fn group_merge_acc_run(
             _ => {}
         }
         if is_gen_kind(call.kind) {
-            let mut ha = CGrpArgs {
-                g,
-                ptr_a: a as *mut _,
-                ptr_b: d.cast(),
-                ptr_c: s as *mut _,
-                ..CGrpArgs::default()
-            };
+            let mut ha = CGrpArgs { g, ptr_a: a as *mut _, ptr_b: d.cast(), ptr_c: s as *mut _, ..CGrpArgs::default() };
             return host_gen_combine(&mut ha);
         }
         if is_ext_call(call.kind, call.arg.typid) {
@@ -234,10 +210,7 @@ pub unsafe fn group_scan_sink_run(
             set.cmp_off = true;
         }
         grp.dist_budget = 0;
-        let mut ha = CGrpArgs {
-            g,
-            ..CGrpArgs::default()
-        };
+        let mut ha = CGrpArgs { g, ..CGrpArgs::default() };
         host_scan_sink(&mut ha)
     }
 }
@@ -292,19 +265,13 @@ pub unsafe fn sift_rs_group_merge_acc(
     }
 }
 pub fn to_acc(a: &CAggAcc) -> Acc {
-    Acc {
-        n: a.n,
-        v0: a.v0,
-        v1: a.v1,
-        aux: a.aux,
-    }
+    Acc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux }
 }
 pub fn exact_float() -> bool {
     sift_pg_agg_abi::core_misc::sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed)
 }
 pub fn nan_mask(op_idx: usize) -> u8 {
-    sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next[op_idx & 3]
-        .load(core::sync::atomic::Ordering::Relaxed)
+    sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next[op_idx & 3].load(core::sync::atomic::Ordering::Relaxed)
 }
 pub unsafe fn group_fold_row_run(
     g: *mut CSiftAggGroup,
@@ -323,13 +290,5 @@ pub unsafe fn group_update_slice_run(
     keyvec: *const *const CSiftVec,
     argvec: *const *const CSiftVec,
 ) -> Result<(), SiftError> {
-    unsafe {
-        update_slice_inner(
-            g,
-            only,
-            bs,
-            keyvec.cast::<*mut CSiftVec>(),
-            argvec.cast::<*mut CSiftVec>(),
-        )
-    }
+    unsafe { update_slice_inner(g, only, bs, keyvec.cast::<*mut CSiftVec>(), argvec.cast::<*mut CSiftVec>()) }
 }

@@ -29,19 +29,11 @@ fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> 
         let members = if nmembers == 0 {
             ptr::null_mut()
         } else {
-            let arr = host_alloc_zero(nmembers * core::mem::size_of::<CSiftShredMember>())?
-                .cast::<CSiftShredMember>();
+            let arr = host_alloc_zero(nmembers * core::mem::size_of::<CSiftShredMember>())?.cast::<CSiftShredMember>();
             for (i, m) in node.members.iter().enumerate() {
                 let key = host_dup_str(&m.key)?;
                 let mnode = materialize_node(&m.node)?;
-                ptr::write(
-                    arr.add(i),
-                    CSiftShredMember {
-                        key,
-                        len: m.key.len() as i32,
-                        node: mnode,
-                    },
-                );
+                ptr::write(arr.add(i), CSiftShredMember { key, len: m.key.len() as i32, node: mnode });
             }
             arr
         };
@@ -67,8 +59,7 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
     unsafe {
         let out = host_alloc_zero(core::mem::size_of::<CSiftShredSpec>())?.cast::<CSiftShredSpec>();
         let (ncols, ngroups) = (spec.cols.len(), spec.groups.len());
-        let cols = host_alloc_zero(ncols.max(1) * core::mem::size_of::<CSiftShredColDef>())?
-            .cast::<CSiftShredColDef>();
+        let cols = host_alloc_zero(ncols.max(1) * core::mem::size_of::<CSiftShredColDef>())?.cast::<CSiftShredColDef>();
         for (i, c) in spec.cols.iter().enumerate() {
             let name = host_dup_str(&c.name)?;
             ptr::write(
@@ -82,18 +73,16 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
                 },
             );
         }
-        let groups = host_alloc_zero(ngroups.max(1) * core::mem::size_of::<CSiftShredGroupDef>())?
-            .cast::<CSiftShredGroupDef>();
+        let groups =
+            host_alloc_zero(ngroups.max(1) * core::mem::size_of::<CSiftShredGroupDef>())?.cast::<CSiftShredGroupDef>();
         for (g, gd) in spec.groups.iter().enumerate() {
             let name = host_dup_str(&gd.name)?;
-            let gcols =
-                host_alloc_zero((ncols + 1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
+            let gcols = host_alloc_zero((ncols + 1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
             let indices = sift_pg_base::guard::opt_slice_mut(gcols, gd.cols.len());
             for (slot, &index) in indices.iter_mut().zip(&gd.cols) {
                 *slot = index as i32;
             }
-            let gch =
-                host_alloc_zero(ngroups.max(1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
+            let gch = host_alloc_zero(ngroups.max(1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
             let indices = sift_pg_base::guard::opt_slice_mut(gch, gd.children.len());
             for (slot, &index) in indices.iter_mut().zip(&gd.children) {
                 *slot = index as i32;
@@ -158,10 +147,7 @@ pub unsafe fn find_member(
             } else {
                 sift_pg_base::guard::opt_slice(m.key.cast::<u8>(), m.len.max(0) as usize)
             };
-            m_bytes
-                .len()
-                .cmp(&key_bytes.len())
-                .then_with(|| m_bytes.cmp(key_bytes))
+            m_bytes.len().cmp(&key_bytes.len()).then_with(|| m_bytes.cmp(key_bytes))
         }) {
             Ok(mid) => {
                 sift_pg_base::guard::write_opt(pos, mid as i32);
@@ -183,35 +169,21 @@ pub unsafe fn sift_rs_shred_spec_parse(
     unsafe {
         crate::guard::run_ffi(err, || {
             if out_spec.is_null() {
-                return Err(SiftError::invalid(
-                    "sift_shred_spec_parse: null output pointer",
-                ));
+                return Err(SiftError::invalid("sift_shred_spec_parse: null output pointer"));
             }
             let s = if text.is_null() {
                 ""
             } else {
-                CStr::from_ptr(text)
-                    .to_str()
-                    .map_err(|_| SiftError::syntax("sift shred paths: invalid UTF-8"))?
+                CStr::from_ptr(text).to_str().map_err(|_| SiftError::syntax("sift shred paths: invalid UTF-8"))?
             };
             let def = SpecLimits::default();
             let limits = SpecLimits {
-                max_spec_bytes: sift_host_limit_get(
-                    c"shred_spec_bytes".as_ptr(),
-                    def.max_spec_bytes as i64,
-                )
-                .max(1) as usize,
-                max_cols: sift_host_limit_get(c"shred_leaves".as_ptr(), def.max_cols as i64).max(1)
+                max_spec_bytes: sift_host_limit_get(c"shred_spec_bytes".as_ptr(), def.max_spec_bytes as i64).max(1)
                     as usize,
-                max_groups: sift_host_limit_get(c"shred_groups".as_ptr(), def.max_groups as i64)
-                    .max(1) as usize,
-                max_steps: sift_host_limit_get(c"shred_steps".as_ptr(), def.max_steps as i64).max(1)
-                    as usize,
-                max_text_len: sift_host_limit_get(
-                    c"shred_text".as_ptr(),
-                    i64::from(def.max_text_len),
-                )
-                .max(1) as u32,
+                max_cols: sift_host_limit_get(c"shred_leaves".as_ptr(), def.max_cols as i64).max(1) as usize,
+                max_groups: sift_host_limit_get(c"shred_groups".as_ptr(), def.max_groups as i64).max(1) as usize,
+                max_steps: sift_host_limit_get(c"shred_steps".as_ptr(), def.max_steps as i64).max(1) as usize,
+                max_text_len: sift_host_limit_get(c"shred_text".as_ptr(), i64::from(def.max_text_len)).max(1) as u32,
             };
             let parsed = match parse_spec_with_limits(s, one_level, limits) {
                 #[cfg(feature = "host-pg")]

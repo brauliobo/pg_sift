@@ -1,21 +1,18 @@
-use crate::analyze::{
-    sift_analyzer_config_agrees, sift_analyzer_config_default, sift_analyzer_reset,
-};
+use crate::analyze::{sift_analyzer_config_agrees, sift_analyzer_config_default, sift_analyzer_reset};
 use crate::eval_abi::{SQ_ALL, SQ_NOTHING};
 use crate::guard::opt_slice;
 use crate::index_access::build::progress::{
-    build_info_srf_rs, keyed_indexes_rs, match_selectivity_rs, outfn_call_rs,
-    support_make_index_cond_rs, support_make_match_idx_rs, type_outfn_setup_rs,
+    build_info_srf_rs, keyed_indexes_rs, match_selectivity_rs, outfn_call_rs, support_make_index_cond_rs,
+    support_make_match_idx_rs, type_outfn_setup_rs,
 };
 use crate::index_access::host::system::{
     Bm25aFuncArgs, Bm25aSupportInfo, bm25a_analyze_tokens_try, bm25a_analyzer_cfg_lookup_try,
-    bm25a_analyzer_create_try, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try,
-    bm25a_fcinfo_inspect, bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_limit,
-    bm25a_matchsel_extract_try, bm25a_mcxt_current, bm25a_mcxt_reset, bm25a_pfree,
-    bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try,
-    bm25a_query_weigh_try, bm25a_rel_oid_name_try, bm25a_release_varstats,
-    bm25a_run_in_subxact_try, bm25a_support_inspect_try, bm25a_support_sel_try,
-    bm25a_support_set_sel, bm25a_text_slice, bm25a_validate_fields_try,
+    bm25a_analyzer_create_try, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
+    bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_limit, bm25a_matchsel_extract_try, bm25a_mcxt_current,
+    bm25a_mcxt_reset, bm25a_pfree, bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try,
+    bm25a_query_weigh_try, bm25a_rel_oid_name_try, bm25a_release_varstats, bm25a_run_in_subxact_try,
+    bm25a_support_inspect_try, bm25a_support_sel_try, bm25a_support_set_sel, bm25a_text_slice,
+    bm25a_validate_fields_try,
 };
 use crate::index_access::index_support::call_quiet_check_rs;
 use crate::index_access::{check_stack_depth, pg_call, pg_ereport, status_from_err, with_mcxt};
@@ -29,8 +26,7 @@ use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
-    ERR_FEATURE_NOT_SUPPORTED, ERR_INVALID_PARAM, SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX,
-    SQ_TERM,
+    ERR_FEATURE_NOT_SUPPORTED, ERR_INVALID_PARAM, SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX, SQ_TERM,
 };
 const ERR_NULL_NOT_ALLOWED: c_int = 4;
 const LIMIT_BOOST: c_int = 3;
@@ -62,11 +58,7 @@ fn bind_analyzer(indexes: &[u32]) -> Result<(u32, bool), SiftError> {
             dflt = true;
         }
     }
-    let analyzer = if !dflt && !indexes.is_empty() {
-        indexes[0]
-    } else {
-        0
-    };
+    let analyzer = if !dflt && !indexes.is_empty() { indexes[0] } else { 0 };
     let mut contested = false;
     for &oid in indexes {
         if !index_serves_impl(oid, analyzer)? {
@@ -145,10 +137,7 @@ fn hl_populate(hl: &mut HighlightSet, node: *const SiftQNode) -> Result<(), Sift
                 }
             }
             SQ_PHRASE => {
-                for (i, &tp) in (opt_slice(n.terms, n.nterms.max(0) as usize))
-                    .iter()
-                    .enumerate()
-                {
+                for (i, &tp) in (opt_slice(n.terms, n.nterms.max(0) as usize)).iter().enumerate() {
                     let tl = (*n.termlens.add(i)).max(0) as usize;
                     hl.add_exact(opt_slice(tp.cast::<u8>(), tl));
                 }
@@ -195,11 +184,7 @@ fn parse_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, S
         if args.isnull[0] {
             return Ok(None);
         }
-        let idx = if args.isnull[1] {
-            0
-        } else {
-            args.vals[1] as u32
-        };
+        let idx = if args.isnull[1] { 0 } else { args.vals[1] as u32 };
         let cfg = analyzer_config(idx)?;
         let cx = bm25a_mcxt_current();
         let an = (bm25a_analyzer_create_try(&cfg, cx))?;
@@ -218,12 +203,7 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, S
             return Ok(None);
         }
         if args.isnull[1] {
-            return Err(pg_ereport(
-                ERR_NULL_NOT_ALLOWED,
-                "the fields to weigh are required",
-                None,
-                None,
-            ));
+            return Err(pg_ereport(ERR_NULL_NOT_ALLOWED, "the fields to weigh are required", None, None));
         }
         let (_ft, fp, flen) = detoast_bytes(args.vals[1])?;
         let spec = core::str::from_utf8(opt_slice(fp, flen)).map_err(|_| {
@@ -243,46 +223,31 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, S
             };
             pg_ereport(ERR_INVALID_PARAM, &e.to_string(), None, Some(&hint))
         })?;
-        let joined_c =
-            std::ffi::CString::new(joined).map_err(|_| SiftError::invalid("invalid field list"))?;
+        let joined_c = std::ffi::CString::new(joined).map_err(|_| SiftError::invalid("invalid field list"))?;
         bm25a_validate_fields_try(joined_c.as_ptr())?;
-        let name_cs: Vec<std::ffi::CString> = names
-            .iter()
-            .map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default())
-            .collect();
+        let name_cs: Vec<std::ffi::CString> =
+            names.iter().map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default()).collect();
         let name_ptrs: Vec<*const c_char> = name_cs.iter().map(|s| s.as_ptr()).collect();
         let (_qt, qp, qlen) = detoast_bytes(args.vals[0])?;
-        let dep = bm25a_query_weigh_try(
-            qp,
-            qlen as c_int,
-            name_ptrs.len() as c_int,
-            name_ptrs.as_ptr(),
-            weights.as_ptr(),
-        )?;
+        let dep =
+            bm25a_query_weigh_try(qp, qlen as c_int, name_ptrs.len() as c_int, name_ptrs.as_ptr(), weights.as_ptr())?;
         let dep_bytes = sift_pg_base::cstr::cstr_bytes(dep);
         if !args.isnull[2] {
             let idx_oid = args.vals[2] as u32;
             let cfg = analyzer_config(idx_oid)?;
             if cfg.nfields == 0 {
                 let rname_p = bm25a_rel_oid_name_try(idx_oid)?;
-                let rname = if rname_p.is_null() {
-                    ""
-                } else {
-                    CStr::from_ptr(rname_p).to_str().unwrap_or("")
-                };
+                let rname = if rname_p.is_null() { "" } else { CStr::from_ptr(rname_p).to_str().unwrap_or("") };
                 return Err(pg_ereport(
                     ERR_INVALID_PARAM,
                     &format!("index \"{rname}\" has no fields"),
                     None,
-                    Some(
-                        "Create it with WITH (fields = 'title,body') on a key made by sift.sections(title, body).",
-                    ),
+                    Some("Create it with WITH (fields = 'title,body') on a key made by sift.sections(title, body)."),
                 ));
             }
             let cx = bm25a_mcxt_current();
             let an = bm25a_analyzer_create_try(&cfg, cx)?;
-            let _q =
-                bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, an)?;
+            let _q = bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, an)?;
         }
         bm25a_cstring_to_text_try(dep_bytes).map(Some)
     }
@@ -314,8 +279,7 @@ fn match_any_impl(fcinfo: *mut HostCallInfo) -> Result<bool, SiftError> {
         let mut doc_cstr = ptr::null_mut();
         (outfn_call_rs(c.outfn.cast(), args.vals[0], &mut doc_cstr))?;
         let dbytes = sift_pg_base::cstr::cstr_bytes(doc_cstr);
-        let res =
-            bm25a_query_match_doc_try(c.query, c.analyzer, dbytes.as_ptr(), dbytes.len() as c_int);
+        let res = bm25a_query_match_doc_try(c.query, c.analyzer, dbytes.as_ptr(), dbytes.len() as c_int);
         sift_analyzer_reset(c.analyzer);
         bm25a_pfree(doc_cstr.cast());
         res
@@ -328,11 +292,7 @@ fn highlight_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, Sif
         if args.isnull[0] || args.isnull[1] {
             return Ok(None);
         }
-        let idx = if args.isnull[4] {
-            0
-        } else {
-            args.vals[4] as u32
-        };
+        let idx = if args.isnull[4] { 0 } else { args.vals[4] as u32 };
         let tag_bytes = |i: usize, def: &[u8]| -> Result<Vec<u8>, SiftError> {
             if args.isnull[i] {
                 Ok(def.to_vec())
@@ -366,11 +326,7 @@ fn highlight_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, Sif
             || dbytes.to_vec(),
             |hl| {
                 hl.render(dbytes, &toks, &start_tag, &stop_tag, |node_id, tb| {
-                    sift_query_leaf_match(
-                        node_id as *const SiftQNode,
-                        tb.as_ptr().cast::<c_char>(),
-                        tb.len() as c_int,
-                    )
+                    sift_query_leaf_match(node_id as *const SiftQNode, tb.as_ptr().cast::<c_char>(), tb.len() as c_int)
                 })
             },
         );
@@ -405,11 +361,7 @@ unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
         }
     }
 }
-fn call_quiet_impl(
-    fid: u32,
-    args: *mut c_void,
-    query: *const sift_abi::handles::Query,
-) -> Result<bool, SiftError> {
+fn call_quiet_impl(fid: u32, args: *mut c_void, query: *const sift_abi::handles::Query) -> Result<bool, SiftError> {
     unsafe {
         let (mut mode, mut q_text, mut idx_oid) = (0, ptr::null_mut(), 0u32);
         (call_quiet_check_rs(fid, args, query, &mut mode, &mut q_text, &mut idx_oid))?;
@@ -417,12 +369,7 @@ fn call_quiet_impl(
             0 => Ok(false),
             1 => Ok(true),
             _ => {
-                let mut ctx = QuietSubxactCtx {
-                    q_text,
-                    idx_oid,
-                    cx: bm25a_mcxt_current(),
-                    quiet: false,
-                };
+                let mut ctx = QuietSubxactCtx { q_text, idx_oid, cx: bm25a_mcxt_current(), quiet: false };
                 let had_err = sift_pg_base::guard::host_out(false, |output, eb| {
                     bm25a_run_in_subxact_try(quiet_subxact_cb, (&raw mut ctx).cast(), output, eb)
                 })?;
@@ -471,11 +418,7 @@ fn match_support_impl(req: *mut c_void) -> Result<*mut c_void, SiftError> {
                 Ok(node)
             }
             3 => {
-                if info.is_join
-                    || !info.is_match_idx_func
-                    || !info.arg1_is_nonnull_const
-                    || !info.arg2_is_const
-                {
+                if info.is_join || !info.is_match_idx_func || !info.arg1_is_nonnull_const || !info.arg2_is_const {
                     return Ok(ptr::null_mut());
                 }
                 let stats = bm25a_support_sel_try(req)?;
@@ -588,13 +531,10 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
                     ERR_FEATURE_NOT_SUPPORTED,
                     "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator",
                     None,
-                    Some(
-                        "Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.",
-                    ),
+                    Some("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index."),
                 ));
             }
-            *eq_out =
-                bm25a_key_equal_try(args.arg0_type, args.collation, args.vals[0], args.vals[1])?;
+            *eq_out = bm25a_key_equal_try(args.arg0_type, args.collation, args.vals[0], args.vals[1])?;
             Ok(())
         })
     }
@@ -636,20 +576,12 @@ pub unsafe extern "C" fn sift_rs_bm25a_score_only(
             Some(
                 "The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.",
             ),
-            Some(
-                "Call it on the ctid of a table in the FROM clause of the query level that scans the table.",
-            ),
+            Some("Call it on the ctid of a table in the FROM clause of the query level that scans the table."),
         ))
     })
 }
-pub unsafe extern "C" fn sift_bm25_call_quiet(
-    fid: u32,
-    args: *mut sift_abi::PgList,
-    query: *const Query,
-) -> bool {
-    pg_call(ptr::null_mut(), || {
-        call_quiet_impl(fid, args.cast(), query.cast())
-    })
+pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {
+    pg_call(ptr::null_mut(), || call_quiet_impl(fid, args.cast(), query.cast()))
 }
 pub fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
     pg_call(ptr::null_mut(), || index_serves_impl(indexoid, analyzer))
@@ -676,10 +608,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_build_info(
-    fcinfo: *mut HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_bm25a_build_info(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     status_from_err(err, || unsafe { build_info_srf_rs(fcinfo) })
 }
 #[unsafe(no_mangle)]

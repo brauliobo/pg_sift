@@ -4,9 +4,7 @@ use crate::bm25::SiftSegEntry;
 use crate::common::invalid_err;
 use crate::core::{SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete, rel_meta_info,
-};
+use crate::root::pg_callbacks::{ACCESS_SHARE_LOCK, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete, rel_meta_info};
 use crate::root::{SiftClusterZoneC, SiftLeafClustC};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
@@ -41,11 +39,7 @@ fn leaf_clustering_impl(
                     nbad += 1;
                 } else if z.nnull < z.nvals {
                     let id = (*sbdir.add(u as usize)).id;
-                    za.push(SiftClusterZoneC {
-                        order: u64::from(id),
-                        lo: z.min as f64,
-                        hi: z.max as f64,
-                    });
+                    za.push(SiftClusterZoneC { order: u64::from(id), lo: z.min as f64, hi: z.max as f64 });
                 }
             }
         }
@@ -108,14 +102,7 @@ pub(crate) unsafe fn sift_rs_col_zone_point(
     point_out: &mut f64,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let ok = unsafe {
-        col_zone_point_impl(
-            opt_slice(segs_ptr, nseg.max(0) as usize),
-            c,
-            units,
-            &mut *(point_out),
-        )?
-    };
+    let ok = unsafe { col_zone_point_impl(opt_slice(segs_ptr, nseg.max(0) as usize), c, units, &mut *(point_out))? };
     *ok_out = ok;
     Ok(())
 }
@@ -131,8 +118,7 @@ unsafe fn col_f1_clustering_impl(
     }
     let r_rel = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()? };
     let sc_ptr: *const SiftColSchema = r_rel.p3.cast();
-    let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
-        unsafe { dir_read_snap(index, 1, false, false)? };
+    let (snap, entries_ptr, nentries, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 1, false, false)? };
     let mut open_segs: Vec<*mut SiftColSegmentC> = Vec::new();
     let res: Result<(), SiftError> = (|| {
         let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize) };
@@ -147,10 +133,7 @@ unsafe fn col_f1_clustering_impl(
         let sc = unsafe { &*sc_ptr };
         let ncols = sc.ncols as usize;
         for (c, def) in unsafe { opt_slice(sc.cols, ncols) }.iter().enumerate() {
-            let scored = def.store == SIFT_COLS_INT
-                && def.kind == SIFT_COLK_SCALAR
-                && def.lane == 0
-                && units > 0;
+            let scored = def.store == SIFT_COLS_INT && def.kind == SIFT_COLK_SCALAR && def.lane == 0 && units > 0;
             let lc = if scored {
                 leaf_clustering_impl(&open_segs, c as c_int, units, width)?
             } else {
@@ -174,8 +157,7 @@ unsafe fn col_f1_clustering_impl(
 pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_global::result(|| {
-            let r_arg =
-                pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b2: true).try_run()?;
+            let r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b2: true).try_run()?;
             let (idxoid, width_pct) = (r_arg.u32s_0, r_arg.f64s_0);
             let index = super::pg_callbacks::col_open_inspect(idxoid)?;
             let res = (|| -> Result<(), SiftError> {
@@ -206,12 +188,10 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
     let mut open_segs: Vec<*mut SiftColSegmentC> = Vec::new();
     let mut key_attno: i16 = 0;
     let body_res: Result<(), SiftError> = (|| {
-        let r_rel =
-            unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: cx, b0: true).try_run()? };
+        let r_rel = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: cx, b0: true).try_run()? };
         let sc_ptr: *const SiftColSchema = r_rel.p3.cast();
         let pagg = unsafe { &*(r_rel.p4.cast::<SiftCPaggSpecC>()) };
-        let (sp, entries_ptr, nentries, _, _, _, _, _, _) =
-            unsafe { dir_read_snap(index, 1, false, false)? };
+        let (sp, entries_ptr, nentries, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 1, false, false)? };
         snap = sp;
         let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize) };
         let mut units: i64 = 0;
@@ -234,11 +214,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
         for c in 0..ncols {
             let is_cand = pagg.point_tid[c] || pagg.pres[c] || pagg.set[c];
             let def = unsafe { &*sc.cols.add(c) };
-            if def.store != SIFT_COLS_INT
-                || def.kind != SIFT_COLK_SCALAR
-                || def.lane != 0
-                || !is_cand
-            {
+            if def.store != SIFT_COLS_INT || def.kind != SIFT_COLK_SCALAR || def.lane != 0 || !is_cand {
                 continue;
             }
             let lc = leaf_clustering_impl(&open_segs, c as c_int, units, 0.01)?;

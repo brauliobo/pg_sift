@@ -28,11 +28,7 @@ impl ScopePlaneSpan {
         if bytes.len() < Self::WIRE_SIZE {
             return Err(corrupt("truncated ScopePlaneSpan"));
         }
-        Ok(Self {
-            off: le::u32_at(bytes, 0),
-            nrec: le::u32_at(bytes, 4),
-            width: le::u32_at(bytes, 8),
-        })
+        Ok(Self { off: le::u32_at(bytes, 0), nrec: le::u32_at(bytes, 4), width: le::u32_at(bytes, 8) })
     }
 }
 
@@ -84,31 +80,16 @@ fn clip_span(s: ScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {
     if end_off <= s_off || off >= s_end || s.width == 0 {
         return None;
     }
-    let first = if off <= s_off {
-        0u32
-    } else {
-        ((off - s_off).div_ceil(s_width)) as u32
-    };
+    let first = if off <= s_off { 0u32 } else { ((off - s_off).div_ceil(s_width)) as u32 };
     let end = u64::from(s.nrec).min((end_off - s_off) / s_width) as u32;
-    if end > first && end - first >= 2 {
-        Some((first, end))
-    } else {
-        None
-    }
+    if end > first && end - first >= 2 { Some((first, end)) } else { None }
 }
 
 /// Applies forward (`put = true`) or inverse (`put = false`) byte-plane
 /// transposition for all spans intersecting `[off, off + len)`.
 /// Returns `true` iff at least one span was transposed (in which case `dst`
 /// holds the complete transformed slice).
-pub fn chunk_planes(
-    dst: &mut [u8],
-    src: &[u8],
-    off: u64,
-    len: u32,
-    spans: &[ScopePlaneSpan],
-    put: bool,
-) -> bool {
+pub fn chunk_planes(dst: &mut [u8], src: &[u8], off: u64, len: u32, spans: &[ScopePlaneSpan], put: bool) -> bool {
     let mut moved = false;
     let len_usize = len as usize;
     for &s in spans {
@@ -123,13 +104,7 @@ pub fn chunk_planes(
         let nrec = (end - first) as usize;
         let width = s.width as usize;
         let bytes = nrec * width;
-        planes_move(
-            &mut dst[at..at + bytes],
-            &src[at..at + bytes],
-            nrec,
-            width,
-            put,
-        );
+        planes_move(&mut dst[at..at + bytes], &src[at..at + bytes], nrec, width, put);
     }
     moved
 }

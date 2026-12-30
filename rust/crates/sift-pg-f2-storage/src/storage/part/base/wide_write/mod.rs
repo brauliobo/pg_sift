@@ -3,21 +3,16 @@ pub(crate) use self::emit::wide_write_impl;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, corrupt_err, limit_err, maxalign_u64, scope_alloc,
-};
-use crate::f2::storage::granule::part::write_abi::{
-    CPartIn, CSecInput, SEC_GRANULE_DIR, SEC_GRANULES,
-};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, limit_err, maxalign_u64, scope_alloc};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_GRANULE_DIR, SEC_GRANULES};
 use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
 use crate::f2::storage::part::base::format::part_admit_impl;
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{
-    CSecDirEntry, CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta,
-    CWideNonGranSeg, CWideStreamHdr, CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_PAGE_PAYLOAD,
-    SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER,
-    SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR, SIFT_WIDE_STREAM_MAGIC,
-    sift_r3_part_crc32c,
+    CSecDirEntry, CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta, CWideNonGranSeg, CWideStreamHdr,
+    CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_PAGE_PAYLOAD, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
+    SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR,
+    SIFT_WIDE_STREAM_MAGIC, sift_r3_part_crc32c,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -37,10 +32,7 @@ impl WideSpool {
                 return self.write_file(src);
             }
             if self.mem.len() + src.len() > self.mem_limit && sift_r3_pf_temp_file_limit() != 0 {
-                sift_pg_base::host_result!(crate::c::sift_host_buffile_create_temp(
-                    false,
-                    (&raw mut self.file)
-                ))?;
+                sift_pg_base::host_result!(crate::c::sift_host_buffile_create_temp(false, (&raw mut self.file)))?;
                 if !self.mem.is_empty() {
                     let _ = self.write_file(&self.mem)?;
                     self.mem = Vec::new();
@@ -61,9 +53,7 @@ impl WideSpool {
     fn read(&self, fileno: c_int, off: i64, dst: &mut [u8]) -> Result<(), SiftError> {
         if !self.file.is_null() {
             return unsafe {
-                sift_pg_base::host_result!(crate::c::sift_host_buffile_seek(
-                    self.file, fileno, off, 0
-                ))?;
+                sift_pg_base::host_result!(crate::c::sift_host_buffile_seek(self.file, fileno, off, 0))?;
                 sift_pg_base::host_result!(crate::c::sift_host_buffile_read_exact(
                     self.file,
                     dst.as_mut_ptr(),
@@ -110,10 +100,7 @@ impl WideStreamWriter {
             let raw_len = self.raw_buf.len() as u32;
             let mut alg = SIFT_CC_ALG_NONE;
             let mut comp_used: Option<usize> = None;
-            if self.compress_block
-                && raw_len >= 128
-                && crate::c::sift_host_colz_available(SIFT_CC_ALG_LZ4)
-            {
+            if self.compress_block && raw_len >= 128 && crate::c::sift_host_colz_available(SIFT_CC_ALG_LZ4) {
                 let clen = crate::f2::storage::abi::granule_gp::host_colz_compress(
                     i32::from(SIFT_CC_ALG_LZ4),
                     1,
@@ -170,11 +157,7 @@ impl WideStreamWriter {
         }
         Ok(())
     }
-    fn finalize(
-        &mut self,
-        tmp: &mut WideSpool,
-        comp_buf: &mut [u8],
-    ) -> Result<(u64, CWideStreamHdr), SiftError> {
+    fn finalize(&mut self, tmp: &mut WideSpool, comp_buf: &mut [u8]) -> Result<(u64, CWideStreamHdr), SiftError> {
         unsafe {
             self.flush_block(tmp, comp_buf)?;
             self.raw_buf = Vec::new();
@@ -199,17 +182,9 @@ impl WideStreamWriter {
                 disk_bytes: self.disk_bytes,
             };
             let mut scrc = sift_r3_pf_crc_init();
-            scrc = sift_r3_pf_crc_comp(
-                scrc,
-                (&raw const hdr).cast(),
-                core::mem::size_of::<CWideStreamHdr>(),
-            );
+            scrc = sift_r3_pf_crc_comp(scrc, (&raw const hdr).cast(), core::mem::size_of::<CWideStreamHdr>());
             for b in &self.blocks {
-                scrc = sift_r3_pf_crc_comp(
-                    scrc,
-                    (&raw const b.bd).cast(),
-                    core::mem::size_of::<CWideBlockDesc>(),
-                );
+                scrc = sift_r3_pf_crc_comp(scrc, (&raw const b.bd).cast(), core::mem::size_of::<CWideBlockDesc>());
             }
             hdr.crc32c = sift_r3_pf_crc_fin(scrc);
             Ok((self.disk_bytes, hdr))
@@ -234,16 +209,12 @@ impl WidePageEmitter {
             if self.used == 0 {
                 return Ok(());
             }
-            while self.ext_i < self.next
-                && self.blk_i >= (*self.ext.add(self.ext_i as usize)).nblocks
-            {
+            while self.ext_i < self.next && self.blk_i >= (*self.ext.add(self.ext_i as usize)).nblocks {
                 self.ext_i += 1;
                 self.blk_i = 0;
             }
             if self.ext_i >= self.next {
-                return Err(corrupt_err(
-                    "sift: wide page emitter ran out of allocated extents",
-                ));
+                return Err(corrupt_err("sift: wide page emitter ran out of allocated extents"));
             }
             let blk = (*self.ext.add(self.ext_i as usize)).start + self.blk_i;
             self.blk_i += 1;
@@ -252,11 +223,8 @@ impl WidePageEmitter {
             let pdata = sift_r3_pf_page_data(pg).cast::<u8>();
             sift_pg_base::guard::copy_opt(self.buf.as_ptr(), pdata, self.used);
             if self.used < SIFT_PAGE_PAYLOAD {
-                sift_pg_base::guard::opt_slice_mut(
-                    pdata.add(self.used),
-                    SIFT_PAGE_PAYLOAD - self.used,
-                )
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                sift_pg_base::guard::opt_slice_mut(pdata.add(self.used), SIFT_PAGE_PAYLOAD - self.used)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
             sift_r3_pf_page_set_used(pg, self.used as u32);
             if fresh {
@@ -310,10 +278,7 @@ impl WidePageEmitter {
     }
 }
 fn find_sec_in(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<(usize, CSecInput)> {
-    for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) }.iter().enumerate() {
         if s.tag == tag {
             return Some((i, s));
         }
@@ -377,11 +342,8 @@ pub unsafe fn sift_wide_should_write(
     if (pin.flags & SIFT_PART_FLAG_SCOPE) != 0 || pin.ngranules == 0 || pin.ncols == 0 {
         return false;
     }
-    let min_cols =
-        unsafe { crate::c::sift_host_limit_get(c"wide_part_min_cols".as_ptr(), 32) } as i32;
-    if (pin.fmt21_flags & SIFT_PART_F21_WIDE) == 0
-        && (pin.level < 1 || (pin.ncols as i32) < min_cols)
-    {
+    let min_cols = unsafe { crate::c::sift_host_limit_get(c"wide_part_min_cols".as_ptr(), 32) } as i32;
+    if (pin.fmt21_flags & SIFT_PART_F21_WIDE) == 0 && (pin.level < 1 || (pin.ncols as i32) < min_cols) {
         return false;
     }
     let Some((_, gdir)) = find_sec_in(secs, nsec, SEC_GRANULE_DIR) else {

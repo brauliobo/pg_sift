@@ -1,6 +1,4 @@
-use sift_abi::handles::{
-    SiftDirSnapshot, SiftIndexState, SiftMatchIter, SiftPar, SiftPlan, SiftQuery, SiftRanker,
-};
+use sift_abi::handles::{SiftDirSnapshot, SiftIndexState, SiftMatchIter, SiftPar, SiftPlan, SiftQuery, SiftRanker};
 pub unsafe extern "C" fn sift_state_close(a0: *mut SiftIndexState) {
     unsafe { sift_pg_bm25::eval::sift_state_close(a0.cast()) }
 }
@@ -29,10 +27,7 @@ pub unsafe extern "C" fn sift_plan_bind_bridge(
     a3: core::ffi::c_int,
     a4: *const core::ffi::c_void,
 ) -> *mut core::ffi::c_void {
-    unsafe {
-        sift_pg_bm25::eval_api::sift_plan_bind_bridge(a0.cast(), a1.cast(), a2, a3, a4.cast())
-            .cast()
-    }
+    unsafe { sift_pg_bm25::eval_api::sift_plan_bind_bridge(a0.cast(), a1.cast(), a2, a3, a4.cast()).cast() }
 }
 pub unsafe extern "C" fn sift_plan_dir_version(a0: *const SiftPlan) -> u32 {
     unsafe { sift_pg_bm25::eval_api::sift_plan_dir_version(a0.cast()) }
@@ -81,21 +76,15 @@ pub unsafe extern "C" fn sift_iter_ranges(
     unsafe { sift_pg_bm25::iter::sift_iter_ranges(a0.cast(), a1, a2) }
 }
 pub use sift_pg_bm25::par_api::sift_par_estimate;
-pub unsafe extern "C" fn sift_par_get_bind(
-    a0: *const SiftPar,
-    a1: *mut usize,
-) -> *const core::ffi::c_void {
+pub unsafe extern "C" fn sift_par_get_bind(a0: *const SiftPar, a1: *mut usize) -> *const core::ffi::c_void {
     unsafe { sift_pg_bm25::par_api::sift_par_get_bind(a0.cast(), a1) }
 }
 pub use sift_pg_bm25::par_api::{sift_par_init, sift_par_reinit, sift_par_set_bind};
 pub use sift_pg_bm25::pg_b::exports_plan::{
-    is_partition, rel_secured, scan_limit, score_exprs, score_outputs, sift_is_score_expr,
-    sift_match_clause, sift_query_estimate, sorted_by_score,
+    is_partition, rel_secured, scan_limit, score_exprs, score_outputs, sift_is_score_expr, sift_match_clause,
+    sift_query_estimate, sorted_by_score,
 };
-pub unsafe extern "C" fn sift_plan_recheck(
-    a0: *mut SiftPlan,
-    a1: *mut sift_abi::handles::Varlena,
-) -> bool {
+pub unsafe extern "C" fn sift_plan_recheck(a0: *mut SiftPlan, a1: *mut sift_abi::handles::Varlena) -> bool {
     unsafe { sift_pg_bm25::phrase_api::sift_plan_recheck(a0.cast(), a1) }
 }
 pub unsafe extern "C" fn sift_rank_begin(

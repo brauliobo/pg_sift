@@ -41,8 +41,7 @@ pub struct CMcSlot {
     pub delta: CManifestEntryDelta,
 }
 sift_pg_base::from_zeros!(CMcSlot);
-pub type CMcPublishFn =
-    unsafe extern "C" fn(*mut c_void, *const *const CManifestEntryDelta, u32) -> u64;
+pub type CMcPublishFn = unsafe extern "C" fn(*mut c_void, *const *const CManifestEntryDelta, u32) -> u64;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CMcAdapter {
@@ -54,21 +53,14 @@ pub const fn mc_queue_index(rel: &CRelFileLocator) -> usize {
     let key = ((rel.db_oid as u64) << 32) | (rel.spc_oid as u64);
     (sift_fmix64(sift_fold64(key, rel.rel_number as u64)) as usize) & (SIFT_MC_QUEUES - 1)
 }
-pub(crate) unsafe fn sift_rs_r3_mc_same_relation(
-    lead: *const CCombHdr,
-    other: *const CCombHdr,
-) -> bool {
+pub(crate) unsafe fn sift_rs_r3_mc_same_relation(lead: *const CCombHdr, other: *const CCombHdr) -> bool {
     unsafe {
         let a = &*lead.cast::<CMcSlotHdr>();
         let b = &*other.cast::<CMcSlotHdr>();
         a.locator == b.locator
     }
 }
-pub(crate) unsafe fn publish_batch(
-    adapter: *const CMcAdapter,
-    batch: *const *mut CCombHdr,
-    n: u32,
-) {
+pub(crate) unsafe fn publish_batch(adapter: *const CMcAdapter, batch: *const *mut CCombHdr, n: u32) {
     unsafe {
         let CMcAdapter { publish, ctx } = *adapter;
         let count = (n as usize).min(SIFT_MC_MAX_BATCH);
@@ -115,19 +107,10 @@ pub(crate) unsafe fn sift_rs_r3_mc_commit(
         let mut local: CMcSlot = FromZeros::new_zeroed();
         local.h.locator = *rel;
         local.delta = *delta;
-        let arena = CCombArena {
-            pool: mc.cast(),
-            slots: mc.add(slots_offset),
-            stride: core::mem::size_of::<CMcSlot>(),
-        };
+        let arena =
+            CCombArena { pool: mc.cast(), slots: mc.add(slots_offset), stride: core::mem::size_of::<CMcSlot>() };
         let queue = mc.byte_add(queues_offset + queue_idx * queue_stride);
-        mc_submit(
-            &arena,
-            queue,
-            &mut adapter,
-            &raw mut local.h.hdr,
-            core::mem::size_of::<CMcSlot>(),
-        );
+        mc_submit(&arena, queue, &mut adapter, &raw mut local.h.hdr, core::mem::size_of::<CMcSlot>());
         local.h.hdr.out
     }
 }

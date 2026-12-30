@@ -23,11 +23,7 @@ pub const fn compute_maint_lru_slots(room: usize, chunk_bytes: usize, max_slots:
     }
     let want = room / chunk_bytes;
     let clamped_lo = if want < 2 { 2 } else { want };
-    if clamped_lo > max_slots as usize {
-        max_slots
-    } else {
-        clamped_lo as u32
-    }
+    if clamped_lo > max_slots as usize { max_slots } else { clamped_lo as u32 }
 }
 
 /// Parses a `SiftScopeTrailer` (16 bytes: `magic: u32, nsec: u32, dir_off: u64`)
@@ -140,14 +136,7 @@ pub const fn refresh_delta_journal_ok(
     excl_len: u64,
     nkeys: u32,
 ) -> bool {
-    has_build
-        && opt_stream_v2
-        && !ranged
-        && !partial
-        && nchanged == 0
-        && nretired == 0
-        && excl_len == 0
-        && nkeys > 0
+    has_build && opt_stream_v2 && !ranged && !partial && nchanged == 0 && nretired == 0 && excl_len == 0 && nkeys > 0
 }
 
 /// Decides whether `refresh_write_budgeted` may defer to a full rebuild.

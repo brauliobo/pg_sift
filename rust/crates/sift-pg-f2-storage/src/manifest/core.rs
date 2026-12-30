@@ -18,21 +18,11 @@ pub unsafe fn sift_manifest_contains(lo: *const u8, hi: *const u8, key: *const u
     if lo.is_null() || hi.is_null() || key.is_null() {
         return false;
     }
-    let (lo_b, hi_b, key_b) = unsafe {
-        (
-            &*lo.cast::<BoundBytes>(),
-            &*hi.cast::<BoundBytes>(),
-            &*key.cast::<BoundBytes>(),
-        )
-    };
+    let (lo_b, hi_b, key_b) =
+        unsafe { (&*lo.cast::<BoundBytes>(), &*hi.cast::<BoundBytes>(), &*key.cast::<BoundBytes>()) };
     bound_contains(lo_b, hi_b, key_b)
 }
-pub unsafe extern "C" fn sift_manifest_overlaps(
-    lo: *const u8,
-    hi: *const u8,
-    qlo: *const u8,
-    qhi: *const u8,
-) -> bool {
+pub unsafe extern "C" fn sift_manifest_overlaps(lo: *const u8, hi: *const u8, qlo: *const u8, qhi: *const u8) -> bool {
     unsafe {
         if lo.is_null() || hi.is_null() {
             return false;
@@ -80,14 +70,7 @@ pub(crate) unsafe fn sift_rs_partlist_format_page(
             sift_pg_base::guard::opt_slice(parts, nparts.max(0) as usize)
         };
         let anc = anchor.as_ref();
-        format_partlist_checkpoint_page(
-            page,
-            part_id,
-            generation,
-            slice,
-            BlockNo::new(next_blk),
-            anc,
-        )
+        format_partlist_checkpoint_page(page, part_id, generation, slice, BlockNo::new(next_blk), anc)
     }
 }
 const _: () = assert!(SIFT_BOUND_BYTES == 40);

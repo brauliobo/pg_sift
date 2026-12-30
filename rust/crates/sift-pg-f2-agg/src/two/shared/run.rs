@@ -1,6 +1,6 @@
 use super::cache::{
-    TwoSharedScanState, two_preagg_has_viable_stored, two_preagg_prune_stored_static,
-    two_preagg_shared_flush_all, two_preagg_shared_reset_cache,
+    TwoSharedScanState, two_preagg_has_viable_stored, two_preagg_prune_stored_static, two_preagg_shared_flush_all,
+    two_preagg_shared_reset_cache,
 };
 use crate::common::{call_eb, finish_out};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggMonthPlan};
@@ -11,13 +11,13 @@ use crate::source::plan_injective::{
 };
 use crate::source::small::sift_r3_rs_preagg_probe_first_granule;
 use crate::two::core::abi::{
-    CSiftTwoCellsPlan, CSiftTwoCoverage, CSiftTwoExtPlan, CSiftTwoSharedArm, CTwoPreaggCtx,
-    CTwoPullProgress, CTwoUnRun, TWO_EXT_MAGIC, TWO_SEC_DERIVED_LIST,
+    CSiftTwoCellsPlan, CSiftTwoCoverage, CSiftTwoExtPlan, CSiftTwoSharedArm, CTwoPreaggCtx, CTwoPullProgress,
+    CTwoUnRun, TWO_EXT_MAGIC, TWO_SEC_DERIVED_LIST,
 };
 use crate::two::core::comp::{two_preagg_gran_set_new, two_preagg_gran_set_skip};
 use crate::two::core::pg::{
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_pfree,
-    sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc, two_preagg_try_granule,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg,
+    sift_f2pg_two_rstat_inc, two_preagg_try_granule,
 };
 use crate::two::fill::derived::two_preagg_bind_granule;
 use crate::two::fold::par::two_preagg_batch_flush_rs;
@@ -28,8 +28,8 @@ use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_PREAGG;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::shared_coord::{
-    SharedStepAction, cov_ht_next_cap, cov_insert_one, cov_rehash, decide_whole_part_step,
-    month_plans_equal, months_to_day_bounds,
+    SharedStepAction, cov_ht_next_cap, cov_insert_one, cov_rehash, decide_whole_part_step, month_plans_equal,
+    months_to_day_bounds,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
@@ -37,14 +37,10 @@ use sift_pg_agg_exec::compat::execution_kernels::c_bridges::CSiftTwoGranCov;
 pub(super) use sift_pg_base::abi::consts::SIFT_BUDGET_HASH_MEM;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_opt};
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_f2_scope::scope::unnest::dict_map::{
-    sift_f2_unnest_dict_close, sift_rs_unnest_dict_open,
-};
+use sift_pg_f2_scope::scope::unnest::dict_map::{sift_f2_unnest_dict_close, sift_rs_unnest_dict_open};
 use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
-use sift_pg_f2_storage::storage::leaf::custom_scan::{
-    agg_star_attach, agg_star_next_raw, agg_star_open_raw,
-};
+use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_star_attach, agg_star_next_raw, agg_star_open_raw};
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 #[inline]
 unsafe fn note_data_bailed(ext: Option<&CSiftTwoExtPlan>) {
@@ -75,8 +71,7 @@ fn can_bail(ctx: &CTwoPreaggCtx, include_pair: bool) -> bool {
         if ctx.gran_data_rejected {
             return false;
         }
-        ((include_pair && !ext.pair_ok_grans.is_null() && ctx.derived_cubes.is_null())
-            || !ctx.stored.is_null())
+        ((include_pair && !ext.pair_ok_grans.is_null() && ctx.derived_cubes.is_null()) || !ctx.stored.is_null())
             && !two_preagg_has_viable_stored(ctx)
     }
 }
@@ -101,10 +96,7 @@ pub(super) unsafe fn shared_can_bail(
         {
             return false;
         }
-        ctx_sl
-            .iter()
-            .zip(active)
-            .all(|(c, &act)| !act || pull_untouched(c))
+        ctx_sl.iter().zip(active).all(|(c, &act)| !act || pull_untouched(c))
     }
 }
 pub(super) unsafe fn probe_one(
@@ -158,20 +150,29 @@ pub(super) unsafe fn two_preagg_pull(
 ) -> Result<bool, SiftError> {
     unsafe {
         let u = ctx.u;
-        let ext = { let p = ctx.ext; p.as_ref() };
+        let ext = {
+            let p = ctx.ext;
+            p.as_ref()
+        };
         let (vet_heap, host, star, pipe, grans0) = {
             let ur = &*u;
             (ur.vet_heap, ur.host, ur.star, ur.pipe, (&*ur.stats).grans_preagg)
         };
-        if let Some(e) = ext && e.bail_no_cube {
+        if let Some(e) = ext
+            && e.bail_no_cube
+        {
             if !two_preagg_prune_stored_static(ctx, host.cast()) {
                 write_opt(e.data_bailed, true);
                 return Ok(false);
             }
             call_eb(|eb| {
                 sift_r3_rs_preagg_probe_first_granule(
-                    vet_heap.cast(), host, snap, sift_rs_two_solo_probe_cb,
-                    core::ptr::from_mut(ctx).cast(), eb,
+                    vet_heap.cast(),
+                    host,
+                    snap,
+                    sift_rs_two_solo_probe_cb,
+                    core::ptr::from_mut(ctx).cast(),
+                    eb,
                 );
             })?;
             if ctx.permanent_no_cube {
@@ -193,19 +194,24 @@ pub(super) unsafe fn two_preagg_pull(
             let mut plan = ptr::null();
             call_eb(|eb| {
                 sift_r3_rs_preagg_cover_parts(
-                    vet_heap.cast(), host, snap, router, ctx.stored, skip_p, nskip_p,
+                    vet_heap.cast(),
+                    host,
+                    snap,
+                    router,
+                    ctx.stored,
+                    skip_p,
+                    nskip_p,
                     (two_preagg_try_granule as *const u8).cast(),
-                    core::ptr::from_mut(ctx).cast(), &mut plan, eb,
+                    core::ptr::from_mut(ctx).cast(),
+                    &mut plan,
+                    eb,
                 );
             })?;
             (&mut *u).ps.plan = plan;
             two_preagg_batch_flush_rs(ctx)?;
         }
-        (&mut *u).ps.gran_bail = if ext.is_some_and(|e| e.bail_no_cube) {
-            &raw mut ctx.progress.gran_bailed
-        } else {
-            ptr::null_mut()
-        };
+        (&mut *u).ps.gran_bail =
+            if ext.is_some_and(|e| e.bail_no_cube) { &raw mut ctx.progress.gran_bailed } else { ptr::null_mut() };
         loop {
             sift_f2pg_two_rstat_inc(15, 1);
             let ps_p = &raw const (&*u).ps;
@@ -330,11 +336,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
             fin_res
         })
     };
-    if st.is_ok() {
-        unsafe { finish_out(out, err, ok) }
-    } else {
-        st
-    }
+    if st.is_ok() { unsafe { finish_out(out, err, ok) } } else { st }
 }
 pub(super) unsafe fn cov_add(
     cov_p: *mut CSiftTwoCoverage,
@@ -355,11 +357,7 @@ pub(super) unsafe fn cov_add(
             let bytes = (ncap as usize) * size_of::<CSiftTwoGranCov>();
             cov.entries = call_eb(|eb| {
                 if !cov.entries.is_null() {
-                    sift_pg_f2_storage::storage::leaf::pg_repalloc(
-                        cov.entries.cast::<c_void>(),
-                        bytes,
-                        eb,
-                    )
+                    sift_pg_f2_storage::storage::leaf::pg_repalloc(cov.entries.cast::<c_void>(), bytes, eb)
                 } else {
                     sift_f2pg_two_mcxt_alloc(ptr::null_mut(), bytes, 0, false, eb)
                 }
@@ -369,15 +367,10 @@ pub(super) unsafe fn cov_add(
         }
         if cov.ht.is_null() || ((cov.nentries + 1) as u32) * 2 > cov.hmask + 1 {
             let hcap = cov_ht_next_cap(cov.nentries.max(0) as usize);
-            let ht = call_eb(|eb| {
-                sift_f2pg_two_mcxt_alloc(ptr::null_mut(), hcap * size_of::<u32>(), 0, true, eb)
-            })?
-            .cast::<u32>();
+            let ht = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), hcap * size_of::<u32>(), 0, true, eb))?
+                .cast::<u32>();
             let ne = cov.nentries.max(0) as usize;
-            let pairs: Vec<_> = opt_slice(cov.entries, ne)
-                .iter()
-                .map(|ent| (ent.part_gen, ent.granule))
-                .collect();
+            let pairs: Vec<_> = opt_slice(cov.entries, ne).iter().map(|ent| (ent.part_gen, ent.granule)).collect();
             cov_rehash(&pairs, opt_slice_mut(ht, hcap));
             if !cov.ht.is_null() {
                 sift_f2pg_two_pfree(cov.ht.cast());
@@ -404,19 +397,11 @@ pub(super) unsafe fn cov_add(
         {
             let nm = mpr.nmonths as usize;
             e.nmonths = nm as u32;
-            e.day_lo = call_eb(|eb| {
-                sift_f2pg_two_mcxt_alloc(ptr::null_mut(), nm * size_of::<i32>(), 0, false, eb)
-            })?
-            .cast::<i32>();
-            e.day_hi = call_eb(|eb| {
-                sift_f2pg_two_mcxt_alloc(ptr::null_mut(), nm * size_of::<i32>(), 0, false, eb)
-            })?
-            .cast::<i32>();
-            months_to_day_bounds(
-                opt_slice(mpr.months, nm),
-                opt_slice_mut(e.day_lo, nm),
-                opt_slice_mut(e.day_hi, nm),
-            );
+            e.day_lo = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), nm * size_of::<i32>(), 0, false, eb))?
+                .cast::<i32>();
+            e.day_hi = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), nm * size_of::<i32>(), 0, false, eb))?
+                .cast::<i32>();
+            months_to_day_bounds(opt_slice(mpr.months, nm), opt_slice_mut(e.day_lo, nm), opt_slice_mut(e.day_hi, nm));
             if cov.date_leaf < 0 {
                 cov.date_leaf = mpr.date_leaf;
             }
@@ -477,12 +462,7 @@ pub(super) fn fill_pair_ptrs(sh: &mut TwoSharedScanState) {
     sh.pok_scratch.resize(sh.narms, 0);
     sh.pchk_scratch.resize(sh.narms, 0);
     unsafe {
-        for ((pok, pchk), c) in sh
-            .pok_scratch
-            .iter_mut()
-            .zip(&mut sh.pchk_scratch)
-            .zip(opt_slice(sh.ctxs, sh.narms))
-        {
+        for ((pok, pchk), c) in sh.pok_scratch.iter_mut().zip(&mut sh.pchk_scratch).zip(opt_slice(sh.ctxs, sh.narms)) {
             if let Some(ext) = c.ext.as_ref() {
                 *pok = ext.pair_ok_grans as usize;
                 *pchk = ext.pair_check_grans as usize;
@@ -505,14 +485,7 @@ pub(super) unsafe fn shared_record_cov(
             return Ok(());
         };
         let whole = !first.gran_partial;
-        cov_add(
-            sh.cov,
-            part_gen,
-            granule,
-            ok_mask,
-            whole,
-            if whole { ptr::null() } else { &first.mplan },
-        )?;
+        cov_add(sh.cov, part_gen, granule, ok_mask, whole, if whole { ptr::null() } else { &first.mplan })?;
         if let Some(cov) = sh.cov.as_mut() {
             cov.any_covered = true;
             if !whole {
@@ -574,15 +547,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                     break;
                 };
                 if ok {
-                    record_ok_ctx(
-                        ctx_sl,
-                        i,
-                        ci,
-                        &mut ok_mask,
-                        &mut first_ok,
-                        &mut same_cov,
-                        &mut any_partial,
-                    );
+                    record_ok_ctx(ctx_sl, i, ci, &mut ok_mask, &mut first_ok, &mut same_cov, &mut any_partial);
                     sh.whole_sets[i].insert(part_gen);
                     sh.whole_done_scratch[i] = true;
                 } else {
@@ -632,9 +597,5 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
             Ok(())
         })
     };
-    if st.is_ok() {
-        unsafe { finish_out(out, err, res) }
-    } else {
-        st
-    }
+    if st.is_ok() { unsafe { finish_out(out, err, res) } } else { st }
 }

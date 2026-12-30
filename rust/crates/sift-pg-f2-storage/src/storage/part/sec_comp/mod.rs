@@ -1,11 +1,10 @@
 use crate::f2::consts::SIFT_PREAGG_MAGIC;
 use crate::f2::storage::abi::base::{
-    CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS,
-    SEC_DERIVED_LIST, SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG,
-    SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_f2d_colz_available,
-    sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress, sift_f2d_format_version,
-    sift_f2d_mcxt_create, sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try,
-    sift_f2d_part_read_bytes_try, sift_f2d_rel_nblocks,
+    CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS, SEC_DERIVED_LIST,
+    SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_PREAGG_CELL_COUNTS,
+    SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_colz_compress,
+    sift_f2d_colz_decompress, sift_f2d_format_version, sift_f2d_mcxt_create, sift_f2d_meta_read_f2,
+    sift_f2d_meta_upgrade_minor_try, sift_f2d_part_read_bytes_try, sift_f2d_rel_nblocks,
 };
 use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
 use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err, unsupported_err};
@@ -14,26 +13,23 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::format::{
-    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1,
-    SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
+    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3,
+    SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
 };
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_part::sec_comp::{SIFT_SEC_BLK_CACHE_SLOTS, SIFT_SEC_DECOMP_MAX, SiftSecCompression};
 use sift_f2_wire::caps::{
-    SIFT_F21_COPART_HYBRID, SIFT_F21_DYN_JSONB, SIFT_F21_GRANULE_SOURCES, SIFT_F21_SEC_COMP,
-    SIFT_F21_WIDE_PARTS, SIFT_F24_BLOCKED_SECTIONS, SIFT_F24_COMPACT_VERS,
-    SIFT_F24_MERGEABLE_STATS, SIFT_F24_PAG2_COMPACT, SIFT_F24_PREAGG_CELL_COUNTS,
-    SIFT_F24_SOA_PAG2, SIFT_F25_PAG2_SEEK,
+    SIFT_F21_COPART_HYBRID, SIFT_F21_DYN_JSONB, SIFT_F21_GRANULE_SOURCES, SIFT_F21_SEC_COMP, SIFT_F21_WIDE_PARTS,
+    SIFT_F24_BLOCKED_SECTIONS, SIFT_F24_COMPACT_VERS, SIFT_F24_MERGEABLE_STATS, SIFT_F24_PAG2_COMPACT,
+    SIFT_F24_PREAGG_CELL_COUNTS, SIFT_F24_SOA_PAG2, SIFT_F25_PAG2_SEEK,
 };
 use sift_f2_wire::page::{Crc32cHasher, crc32c};
 use sift_f2_wire::tags::{
-    SIFT_PART_F21_COPART_HYBRID, SIFT_PART_F21_DYN_JSONB, SIFT_PART_F21_SEC_COMP,
-    SIFT_PART_F21_WIDE, SIFT_PART_F24_BLOCKED_SEC, SIFT_PART_F24_COMPACT_VERS,
-    SIFT_PARTHDR_VERSION_2_1, SIFT_PARTHDR_VERSION_2_3, SIFT_PARTHDR_VERSION_2_4,
-    SIFT_SEC_BLK_MAGIC, SIFT_SEC_BLK_VER, SIFT_SEC_BLOCK_SIZE, SIFT_SEC_FLAG_BLOCKED,
-    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SiftSecBlockDesc,
-    SiftSecBlockHdr, section_allows_blocked, section_allows_compress, section_codec_valid,
-    section_flags_allowed, section_known,
+    SIFT_PART_F21_COPART_HYBRID, SIFT_PART_F21_DYN_JSONB, SIFT_PART_F21_SEC_COMP, SIFT_PART_F21_WIDE,
+    SIFT_PART_F24_BLOCKED_SEC, SIFT_PART_F24_COMPACT_VERS, SIFT_PARTHDR_VERSION_2_1, SIFT_PARTHDR_VERSION_2_3,
+    SIFT_PARTHDR_VERSION_2_4, SIFT_SEC_BLK_MAGIC, SIFT_SEC_BLK_VER, SIFT_SEC_BLOCK_SIZE, SIFT_SEC_FLAG_BLOCKED,
+    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SiftSecBlockDesc, SiftSecBlockHdr,
+    section_allows_blocked, section_allows_compress, section_codec_valid, section_flags_allowed, section_known,
 };
 const SIFT_PREAGG_VERSION: u16 = 5;
 const SIFT_PREAGG_SOA_VERSION: u16 = 8;
@@ -134,21 +130,13 @@ unsafe fn read_sec_raw(
         Ok(())
     }
 }
-fn validate_blocked_hdr(
-    sec: &CSecDirEntry,
-    hdr: &SiftSecBlockHdr,
-) -> Result<(), sift_host::SiftError> {
+fn validate_blocked_hdr(sec: &CSecDirEntry, hdr: &SiftSecBlockHdr) -> Result<(), sift_host::SiftError> {
     if !alloc_size_valid(hdr.raw_len) {
-        return Err(corrupt_err(format!(
-            "Section 0x{:04x} has an invalid blocked header.",
-            sec.tag
-        )));
+        return Err(corrupt_err(format!("Section 0x{:04x} has an invalid blocked header.", sec.tag)));
     }
     sift_f2_part::sec_comp::validate_blocked_hdr_fields(sec.tag, sec.len, hdr)
 }
-pub(crate) unsafe fn create_mcxt(
-    name: &core::ffi::CStr,
-) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+pub(crate) unsafe fn create_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     unsafe { sift_f2d_mcxt_create(ptr::null_mut(), name.as_ptr()) }
 }
 unsafe fn compress_section_blocked(
@@ -173,27 +161,16 @@ unsafe fn compress_section_blocked(
         if out.is_null() {
             return Err(oom_err());
         }
-        let descs = out
-            .add(core::mem::size_of::<SiftSecBlockHdr>())
-            .cast::<SiftSecBlockDesc>();
+        let descs = out.add(core::mem::size_of::<SiftSecBlockHdr>()).cast::<SiftSecBlockDesc>();
         let mut comp_buf = vec![0u8; comp_bound];
-        let mut fill_buf = if sec.fill.is_some() {
-            vec![0u8; blk_sz as usize]
-        } else {
-            Vec::new()
-        };
+        let mut fill_buf = if sec.fill.is_some() { vec![0u8; blk_sz as usize] } else { Vec::new() };
         let mut pos = dir_bytes;
         for b in 0..nblocks {
             let raw_off = u64::from(b) * u64::from(blk_sz);
             let raw_len = u64::from(blk_sz).min(sec.len - raw_off) as u32;
             let src_ptr = if let Some(fill_fn) = sec.fill {
                 check_interrupts()?;
-                fill_fn(
-                    sec.fill_arg,
-                    raw_off,
-                    u64::from(raw_len),
-                    fill_buf.as_mut_ptr().cast(),
-                );
+                fill_fn(sec.fill_arg, raw_off, u64::from(raw_len), fill_buf.as_mut_ptr().cast());
                 fill_buf.as_ptr()
             } else {
                 sec.data.cast::<u8>().add(raw_off as usize)
@@ -213,18 +190,9 @@ unsafe fn compress_section_blocked(
                 sift_pg_base::guard::copy_opt(src_ptr, out.add(pos as usize), raw_len as usize);
                 (raw_len, SIFT_CC_ALG_NONE as u16)
             };
-            let blk_crc = crc32c(sift_pg_base::guard::opt_slice(
-                out.add(pos as usize),
-                store_len as usize,
-            ));
-            let desc = SiftSecBlockDesc {
-                off: pos,
-                comp_len: store_len,
-                raw_len,
-                crc32c: blk_crc,
-                alg: store_alg,
-                flags: 0,
-            };
+            let blk_crc = crc32c(sift_pg_base::guard::opt_slice(out.add(pos as usize), store_len as usize));
+            let desc =
+                SiftSecBlockDesc { off: pos, comp_len: store_len, raw_len, crc32c: blk_crc, alg: store_alg, flags: 0 };
             ptr::write(descs.add(b as usize), desc);
             pos += u64::from(store_len);
         }
@@ -252,8 +220,7 @@ unsafe fn compress_section_blocked(
         sec.len = pos;
         sec.fill = None;
         sec.fill_arg = ptr::null_mut();
-        sec.flags = (sec.flags & !(SIFT_SEC_FLAG_NO_CRC | SIFT_SEC_FLAG_COMPRESSED))
-            | SIFT_SEC_FLAG_BLOCKED;
+        sec.flags = (sec.flags & !(SIFT_SEC_FLAG_NO_CRC | SIFT_SEC_FLAG_COMPRESSED)) | SIFT_SEC_FLAG_BLOCKED;
         Ok(true)
     }
 }
@@ -263,11 +230,8 @@ fn compress_sections_impl(
     allow_f24_comp: bool,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     unsafe {
-        let alg = if sift_f2d_colz_available(c_int::from(SIFT_CC_ALG_ZSTD)) {
-            SIFT_CC_ALG_ZSTD
-        } else {
-            SIFT_CC_ALG_LZ4
-        };
+        let alg =
+            if sift_f2d_colz_available(c_int::from(SIFT_CC_ALG_ZSTD)) { SIFT_CC_ALG_ZSTD } else { SIFT_CC_ALG_LZ4 };
         if !sift_f2d_colz_available(c_int::from(alg)) {
             return Ok(ptr::null_mut());
         }
@@ -317,11 +281,7 @@ fn compress_sections_impl(
                 pg_free(data.cast::<u8>());
                 continue;
             }
-            let hdr = SiftSecCompression {
-                raw_len: sec.len,
-                alg,
-                reserved: [0; 7],
-            };
+            let hdr = SiftSecCompression { raw_len: sec.len, alg, reserved: [0; 7] };
             ptr::write_unaligned(data.cast::<SiftSecCompression>(), hdr);
             sec.data = data.cast();
             sec.len = (clen as u64) + comp_hdr_sz;
@@ -344,10 +304,7 @@ unsafe fn decode_one_block(
             read_sec_raw(rel, part, sec, bd.off, u64::from(bd.comp_len), dst)?;
             let got = crc32c(sift_pg_base::guard::opt_slice(dst, bd.comp_len as usize));
             if got != bd.crc32c {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} block {blk} checksum mismatch.",
-                    sec.tag
-                )));
+                return Err(corrupt_err(format!("Section 0x{:04x} block {blk} checksum mismatch.", sec.tag)));
             }
         } else {
             if !sift_f2d_colz_available(c_int::from(bd.alg)) {
@@ -362,31 +319,12 @@ unsafe fn decode_one_block(
             let comp_len = bd.comp_len as usize;
             let mut scratch = BlockScratchGuard::take(comp_len);
             let comp = scratch.slice_mut(comp_len);
-            read_sec_raw(
-                rel,
-                part,
-                sec,
-                bd.off,
-                u64::from(bd.comp_len),
-                comp.as_mut_ptr(),
-            )?;
+            read_sec_raw(rel, part, sec, bd.off, u64::from(bd.comp_len), comp.as_mut_ptr())?;
             if crc32c(comp) != bd.crc32c {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} block {blk} checksum mismatch.",
-                    sec.tag
-                )));
+                return Err(corrupt_err(format!("Section 0x{:04x} block {blk} checksum mismatch.", sec.tag)));
             }
-            if !sift_f2d_colz_decompress(
-                c_int::from(bd.alg),
-                comp.as_ptr(),
-                comp.len(),
-                dst,
-                bd.raw_len as usize,
-            ) {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} block {blk} could not be decompressed.",
-                    sec.tag
-                )));
+            if !sift_f2d_colz_decompress(c_int::from(bd.alg), comp.as_ptr(), comp.len(), dst, bd.raw_len as usize) {
+                return Err(corrupt_err(format!("Section 0x{:04x} block {blk} could not be decompressed.", sec.tag)));
             }
         }
         STAT_BLOCKS_DECODED.fetch_add(1, Ordering::Relaxed);
@@ -396,8 +334,7 @@ unsafe fn decode_one_block(
     }
 }
 fn cache_find(dir: &CSecBlockDir, blk: u32) -> Option<usize> {
-    (0..SIFT_SEC_BLK_CACHE_SLOTS)
-        .find(|&s| dir.cached_blk[s] == blk && !dir.cached_data[s].is_null())
+    (0..SIFT_SEC_BLK_CACHE_SLOTS).find(|&s| dir.cached_blk[s] == blk && !dir.cached_data[s].is_null())
 }
 unsafe fn cache_get(
     rel: *mut HostRel,
@@ -438,10 +375,7 @@ unsafe fn cache_get(
         Ok(dst.cast_const())
     }
 }
-fn check_comp_hdr(
-    sec: &CSecDirEntry,
-    hdr: &SiftSecCompression,
-) -> Result<(), sift_host::SiftError> {
+fn check_comp_hdr(sec: &CSecDirEntry, hdr: &SiftSecCompression) -> Result<(), sift_host::SiftError> {
     if (sec.flags & SIFT_SEC_FLAG_NO_CRC) != 0
         || sec.len <= (core::mem::size_of::<SiftSecCompression>() as u64)
         || !alloc_size_valid(hdr.raw_len)
@@ -450,17 +384,11 @@ fn check_comp_hdr(
         || !section_codec_valid(sec.tag, hdr.alg)
         || hdr.reserved != [0; 7]
     {
-        return Err(corrupt_err(format!(
-            "Section 0x{:04x} has an invalid compression header.",
-            sec.tag
-        )));
+        return Err(corrupt_err(format!("Section 0x{:04x} has an invalid compression header.", sec.tag)));
     }
     if !sift_f2d_colz_available(c_int::from(hdr.alg)) {
         return Err(unsupported_err(
-            format!(
-                "sift: section 0x{:04x} uses unavailable compression algorithm {}",
-                sec.tag, hdr.alg
-            ),
+            format!("sift: section 0x{:04x} uses unavailable compression algorithm {}", sec.tag, hdr.alg),
             "Build pg_sift with support for the compression library that wrote the section.",
         ));
     }
@@ -489,10 +417,7 @@ fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
             {
                 return 0;
             }
-            (
-                sec.data.cast::<u8>().add(preagg_off as usize),
-                u64::from(preagg_len),
-            )
+            (sec.data.cast::<u8>().add(preagg_off as usize), u64::from(preagg_len))
         } else {
             return 0;
         };
@@ -530,10 +455,7 @@ pub(super) unsafe fn decode_small_compressed_section(
     let comp = scratch.slice_mut(stored_len);
     unsafe { read_sec_raw(rel, part, sr, 0, sr.len, comp.as_mut_ptr())? };
     if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && crc32c(comp) != sr.crc32c {
-        return Err(corrupt_err(format!(
-            "Section 0x{:04x} of the part does not match its checksum.",
-            sr.tag
-        )));
+        return Err(corrupt_err(format!("Section 0x{:04x} of the part does not match its checksum.", sr.tag)));
     }
     let hdr = unsafe { ptr::read_unaligned(comp.as_ptr().cast::<SiftSecCompression>()) };
     check_comp_hdr(sr, &hdr)?;
@@ -551,19 +473,12 @@ pub(super) unsafe fn decode_small_compressed_section(
             raw_len,
         )
     } {
-        return Err(corrupt_err(format!(
-            "Section 0x{:04x} could not be decompressed.",
-            sr.tag
-        )));
+        return Err(corrupt_err(format!("Section 0x{:04x} could not be decompressed.", sr.tag)));
     }
     Ok(true)
 }
 pub unsafe fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
-    if dir.is_null() {
-        0
-    } else {
-        unsafe { &*dir }.hdr.raw_len
-    }
+    if dir.is_null() { 0 } else { unsafe { &*dir }.hdr.raw_len }
 }
 mod blk_cache;
 mod blocked_sections;

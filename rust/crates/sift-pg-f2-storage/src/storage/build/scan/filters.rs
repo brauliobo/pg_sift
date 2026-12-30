@@ -64,14 +64,8 @@ pub(super) fn compile(s: *mut HostF2Scan, schema: *const CSiftColSchema) -> Resu
         let valid = pg_alloc0(scan.cx, count)?.cast::<bool>();
         let mut init = Vec::with_capacity(count.max(1));
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema);
-        for (i, pred) in crate::guard::opt_slice(scan.preds, count)
-            .iter()
-            .enumerate()
-        {
-            let def = &*sv
-                .and_then(|s| s.col_ptr(pred.col as usize))
-                .unwrap_or(core::ptr::null())
-                .cast::<CR3ColDef>();
+        for (i, pred) in crate::guard::opt_slice(scan.preds, count).iter().enumerate() {
+            let def = &*sv.and_then(|s| s.col_ptr(pred.col as usize)).unwrap_or(core::ptr::null()).cast::<CR3ColDef>();
             *valid.add(i) = cfilt_compile_impl(&mut *compiled.add(i), def, pred)?;
             let (shape, pass_prior) = predicate_prior(pred.op);
             let cpu_ns_row = match shape {
@@ -80,13 +74,7 @@ pub(super) fn compile(s: *mut HostF2Scan, schema: *const CSiftColSchema) -> Resu
                 _ if def.store == SIFT_COLS_STR => 1.5,
                 _ => 0.8,
             };
-            init.push(SiftConjunctInit {
-                col: pred.col,
-                pass_prior,
-                cpu_ns_row,
-                barrier_group: 0,
-                io_bytes_row: 0.0,
-            });
+            init.push(SiftConjunctInit { col: pred.col, pass_prior, cpu_ns_row, barrier_group: 0, io_bytes_row: 0.0 });
         }
         call_host(|err| sift_scan_bind_filter(s, compiled, valid, init.as_ptr(), err))
     }
@@ -111,18 +99,7 @@ pub(super) fn load_framed(
     rows: *const u16,
     nrows: i32,
 ) -> Result<(), SiftError> {
-    call_host(|err| unsafe {
-        sift_scan_load(
-            scan,
-            rel,
-            lg,
-            chunks.as_ptr(),
-            chunks.len() as i32,
-            rows,
-            nrows,
-            err,
-        )
-    })
+    call_host(|err| unsafe { sift_scan_load(scan, rel, lg, chunks.as_ptr(), chunks.len() as i32, rows, nrows, err) })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -138,11 +115,7 @@ pub(super) fn take(
     snap: *mut HostSnap,
 ) -> Result<bool, SiftError> {
     let mut taken = false;
-    call_host(|err| unsafe {
-        sift_scan_take(
-            s, rel, schema, pin, pp, g, decided, px, snap, &mut taken, err,
-        )
-    })?;
+    call_host(|err| unsafe { sift_scan_take(s, rel, schema, pin, pp, g, decided, px, snap, &mut taken, err) })?;
     Ok(taken)
 }
 

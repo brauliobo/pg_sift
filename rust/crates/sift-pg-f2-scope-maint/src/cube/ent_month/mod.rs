@@ -1,42 +1,37 @@
 use crate::c::{
-    sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
-    sift_host_buffile_write, sift_host_colz_available, sift_host_colz_bound,
-    sift_host_lz4_compress, sift_host_lz4_decompress, sift_host_zstd_compress,
-    sift_host_zstd_decompress,
+    sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_buffile_write,
+    sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress, sift_host_lz4_decompress,
+    sift_host_zstd_compress, sift_host_zstd_decompress,
 };
 use crate::f2::cube::abi::{
-    EM_HLL_M, EM_MAX_RUNS, EM_PARTS_MAX, EmFrameInC, EmKeyC, EmLeafC, EmOutC, EmSlotHdrC,
-    EmSpillRunC, PG_MAX_ALLOC_SIZE, SIFT_EM_DM_WIDE_LEN, SIFT_MEAS_ASIDE, SIFT_SCOPE_MEAS_CAP,
-    SIFT_SCOPE_NO_MONTH, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP, SiftEmDayMasksC,
-    SiftEntityMonthAccC, SiftScopeCubeAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeGranCubeC,
-    SiftScopeGranHeadC, SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
-    StringInfoDataC, sift_f2a_buffile_close_slot, sift_f2a_buffile_close_unwind_slot,
-    sift_f2a_em_budget_limit, sift_f2a_em_close_parts_mode, sift_f2a_em_gate,
-    sift_f2a_em_spill_debug_log, sift_f2a_em_test_note_slot_cache_hit,
-    sift_f2a_em_test_note_sparse_drop, sift_f2a_gran_source_caps, sift_f2a_gran_source_cube_direct,
-    sift_f2a_gran_source_rows_direct, sift_f2a_phase_visit_em, sift_f2a_temp_file_limit,
+    EM_HLL_M, EM_MAX_RUNS, EM_PARTS_MAX, EmFrameInC, EmKeyC, EmLeafC, EmOutC, EmSlotHdrC, EmSpillRunC,
+    PG_MAX_ALLOC_SIZE, SIFT_EM_DM_WIDE_LEN, SIFT_MEAS_ASIDE, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SLA_BINS,
+    SIFT_SLA_FLOAT, SIFT_SLA_SKIP, SiftEmDayMasksC, SiftEntityMonthAccC, SiftScopeCubeAccC, SiftScopeDictMapC,
+    SiftScopeDimC, SiftScopeGranCubeC, SiftScopeGranHeadC, SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeRowsFullC,
+    SiftScopeShapeC, StringInfoDataC, sift_f2a_buffile_close_slot, sift_f2a_buffile_close_unwind_slot,
+    sift_f2a_em_budget_limit, sift_f2a_em_close_parts_mode, sift_f2a_em_gate, sift_f2a_em_spill_debug_log,
+    sift_f2a_em_test_note_slot_cache_hit, sift_f2a_em_test_note_sparse_drop, sift_f2a_gran_source_caps,
+    sift_f2a_gran_source_cube_direct, sift_f2a_gran_source_rows_direct, sift_f2a_phase_visit_em,
+    sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::cube::{
-    scope_month_of, scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_scube_view,
-    sift_scube_free,
+    scope_month_of, scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_scube_view, sift_scube_free,
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dim::{
-    sift_rs_f2a_scube_dim_add_row, sift_rs_f2a_scube_dim_merge_dims, sift_scube_dim_init_arr,
-    sift_sdim_release, sift_sdim_sort,
+    sift_rs_f2a_scube_dim_add_row, sift_rs_f2a_scube_dim_merge_dims, sift_scube_dim_init_arr, sift_sdim_release,
+    sift_sdim_sort,
 };
 use crate::f2::cube::ent_month_day::{
-    sift_em_dm_add_cube, sift_em_dm_add_row, sift_em_dm_decode, sift_em_dm_from_slot,
-    sift_em_dm_merge, sift_em_dm_merge_slot, sift_rs_f2a_em_dm_encode,
+    sift_em_dm_add_cube, sift_em_dm_add_row, sift_em_dm_decode, sift_em_dm_from_slot, sift_em_dm_merge,
+    sift_em_dm_merge_slot, sift_rs_f2a_em_dm_encode,
 };
 use crate::f2::cube::ent_month_part::{
-    em_hash64, em_key_cmp, sift_em_hll_estimate, sift_em_live, sift_em_part_local_sparse,
-    sift_rs_f2a_em_aborted, sift_rs_f2a_em_add_row_key, sift_rs_f2a_em_collapse_parts,
-    sift_rs_f2a_em_drain_parts, sift_rs_f2a_em_part_open,
+    em_hash64, em_key_cmp, sift_em_hll_estimate, sift_em_live, sift_em_part_local_sparse, sift_rs_f2a_em_aborted,
+    sift_rs_f2a_em_add_row_key, sift_rs_f2a_em_collapse_parts, sift_rs_f2a_em_drain_parts, sift_rs_f2a_em_part_open,
 };
 use crate::f2::cube::ent_month_read::{
-    sift_rs_f2a_em_out_emit_cube, sift_rs_f2a_em_out_finish, sift_rs_f2a_em_out_free,
-    sift_rs_f2a_em_out_init,
+    sift_rs_f2a_em_out_emit_cube, sift_rs_f2a_em_out_finish, sift_rs_f2a_em_out_free, sift_rs_f2a_em_out_init,
 };
 use crate::f2::cube::extrema::{
     ext_add_one2, ext_merge2, f8_add_kept, mm_any, mm_set, mm_test, shape_bin_add, time_merge,
@@ -54,12 +49,10 @@ use sift_pg_base::zero::FromZeros;
 pub(crate) mod finish;
 pub(crate) mod run_writer;
 pub(crate) mod spill;
-pub(crate) use finish::{
-    sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule,
-};
+pub(crate) use finish::{sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule};
 pub(crate) use run_writer::{
-    sift_em_drop, sift_em_set_part, sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin,
-    sift_rs_f2a_em_flush_frame, sift_rs_f2a_em_frame_next, sift_rs_f2a_em_rehash,
+    sift_em_drop, sift_em_set_part, sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin, sift_rs_f2a_em_flush_frame,
+    sift_rs_f2a_em_frame_next, sift_rs_f2a_em_rehash,
 };
 use sift_abi::pg::BLCKSZ;
 pub use spill::sift_rs_f2a_em_spill;
@@ -82,11 +75,7 @@ fn mm_clear(m: &mut crate::f2::cube::abi::SiftMeasMaskC, bit: u32) {
 }
 #[inline]
 fn em_u32_cnt(v: u64) -> u32 {
-    if v <= u64::from(u32::MAX) {
-        v as u32
-    } else {
-        0
-    }
+    if v <= u64::from(u32::MAX) { v as u32 } else { 0 }
 }
 #[inline]
 pub(crate) const fn slot_dim_slot(h: &EmSlotHdrC) -> u32 {
@@ -128,11 +117,7 @@ fn em_hash(k: &EmKeyC) -> u32 {
 fn em_hll_add(hll: &mut [u8; EM_HLL_M], h: u64) {
     let reg = (h >> (64 - EM_HLL_BITS)) as usize;
     let w = h & ((1u64 << (64 - EM_HLL_BITS)) - 1);
-    let rho = if w == 0 {
-        (64 - EM_HLL_BITS + 1) as u8
-    } else {
-        (w.leading_zeros() - EM_HLL_BITS + 1) as u8
-    };
+    let rho = if w == 0 { (64 - EM_HLL_BITS + 1) as u8 } else { (w.leading_zeros() - EM_HLL_BITS + 1) as u8 };
     if rho > hll[reg] {
         hll[reg] = rho;
     }
@@ -145,16 +130,9 @@ fn em_hll_union(a: &mut SiftEntityMonthAccC) {
     // Union only part-agnostic `(entity, month, is_excl)` HLLs across parallel
     // workers so cross-partition entity splitting never pollutes `shared_hll`
     // and falsely drops `entity_month` after a worker collapses `part_id`.
-    let dst = if a.drop_part_id {
-        &mut a.hll
-    } else {
-        &mut a.global_hll
-    };
+    let dst = if a.drop_part_id { &mut a.hll } else { &mut a.global_hll };
     let shared = a.shared_hll.cast::<AtomicU8>();
-    for (i, reg) in unsafe { sift_pg_base::guard::opt_slice(shared, EM_HLL_M) }
-        .iter()
-        .enumerate()
-    {
+    for (i, reg) in unsafe { sift_pg_base::guard::opt_slice(shared, EM_HLL_M) }.iter().enumerate() {
         let v = reg.fetch_max(dst[i], AtomicOrd::Relaxed);
         if v > dst[i] {
             dst[i] = v;
@@ -182,17 +160,12 @@ unsafe fn em_slot_leaves(slot: *mut c_char) -> *mut EmLeafC {
 }
 #[inline]
 unsafe fn em_slot_dmasks(a: &SiftEntityMonthAccC, slot: *mut c_char) -> *mut u32 {
-    unsafe {
-        slot.add(size_of::<EmSlotHdrC>() + usize::from(a.shape.nmeas) * size_of::<EmLeafC>())
-            .cast::<u32>()
-    }
+    unsafe { slot.add(size_of::<EmSlotHdrC>() + usize::from(a.shape.nmeas) * size_of::<EmLeafC>()).cast::<u32>() }
 }
 #[inline]
 unsafe fn em_slot_bins(a: &SiftEntityMonthAccC, slot: *mut c_char, bslot: i8) -> *mut u64 {
     let dm_n = (usize::from(a.shape.nmeas) + 1) & !1usize;
-    let base = size_of::<EmSlotHdrC>()
-        + usize::from(a.shape.nmeas) * size_of::<EmLeafC>()
-        + dm_n * size_of::<u32>();
+    let base = size_of::<EmSlotHdrC>() + usize::from(a.shape.nmeas) * size_of::<EmLeafC>() + dm_n * size_of::<u32>();
     unsafe { slot.add(base).cast::<u64>().add((bslot as usize) * 5) }
 }
 #[inline]
@@ -217,20 +190,7 @@ fn em_time_add(h: &mut EmSlotHdrC, lo: i64, hi: i64, nn: u64, lo_c: u64, hi_c: u
     let mut tnn = u64::from(h.time_nn);
     let mut tlo = u64::from(h.time_min_cnt);
     let mut thi = u64::from(h.time_max_cnt);
-    time_merge(
-        &mut ht,
-        &mut h.time_min,
-        &mut h.time_max,
-        &mut tnn,
-        &mut tlo,
-        &mut thi,
-        true,
-        lo,
-        hi,
-        nn,
-        lo_c,
-        hi_c,
-    );
+    time_merge(&mut ht, &mut h.time_min, &mut h.time_max, &mut tnn, &mut tlo, &mut thi, true, lo, hi, nn, lo_c, hi_c);
     set_slot_has_time(h, ht);
     h.time_nn = em_u32_cnt(tnn);
     h.time_min_cnt = em_u32_cnt(tlo);
@@ -259,11 +219,7 @@ unsafe fn em_slot_to_cube(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_rs_f2a_scube_view(dst, a.shape, leaf)?;
-        let (h, el, dr) = (
-            &*slot.cast::<EmSlotHdrC>(),
-            slot.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>(),
-            &mut *dst,
-        );
+        let (h, el, dr) = (&*slot.cast::<EmSlotHdrC>(), slot.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>(), &mut *dst);
         dr.row_count = h.row_count;
         dr.time_min = h.time_min;
         dr.time_max = h.time_max;
@@ -273,25 +229,12 @@ unsafe fn em_slot_to_cube(
         dr.has_time = slot_has_time(h);
         let el_slice = sift_pg_base::guard::opt_slice(el, usize::from(a.shape.nmeas));
         let mut dr_view = crate::f2::cube::views::CubeAccViewMut::new(dr);
-        for (mi, (l, elm)) in dr_view
-            .measures_mut()
-            .iter_mut()
-            .zip(el_slice.iter())
-            .enumerate()
-        {
+        for (mi, (l, elm)) in dr_view.measures_mut().iter_mut().zip(el_slice.iter()).enumerate() {
             let m = mi as u32;
             let fl = mm_test(a.shape.float_meas, m);
             l.zflags = (if fl { SIFT_SLA_FLOAT } else { 0 })
-                | (if mm_test(h.skip_mask, m) {
-                    SIFT_SLA_SKIP
-                } else {
-                    0
-                })
-                | (if mm_test(h.bin_mask, m) {
-                    SIFT_SLA_BINS
-                } else {
-                    0
-                });
+                | (if mm_test(h.skip_mask, m) { SIFT_SLA_SKIP } else { 0 })
+                | (if mm_test(h.bin_mask, m) { SIFT_SLA_BINS } else { 0 });
             l.nnull = elm.nnull;
             l.min = elm.min;
             l.max = elm.max;
@@ -304,8 +247,7 @@ unsafe fn em_slot_to_cube(
             }
             if mm_test(h.bin_mask, m) {
                 let bn = em_slot_bins(a, slot.cast_mut(), a.bin_slot[mi]);
-                l.bin_n
-                    .copy_from_slice(sift_pg_base::guard::opt_slice(bn, 5));
+                l.bin_n.copy_from_slice(sift_pg_base::guard::opt_slice(bn, 5));
             }
         }
         if !a.slot_dims.is_null() {
@@ -317,9 +259,7 @@ unsafe fn em_slot_to_cube(
             let ndims = usize::from(a.shape.ndims);
             let nrollups = usize::from(a.shape.nrollups);
             dr_view.dims_mut().copy_from_slice(&sd_slice[..ndims]);
-            dr_view
-                .rollups_mut()
-                .copy_from_slice(&sd_slice[ndims..ndims + nrollups]);
+            dr_view.rollups_mut().copy_from_slice(&sd_slice[ndims..ndims + nrollups]);
         }
         Ok(())
     }
@@ -332,12 +272,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
     map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ar, h, el, rr) = (
-            &mut *a,
-            &mut *slot.cast::<EmSlotHdrC>(),
-            em_slot_leaves(slot),
-            &*r,
-        );
+        let (ar, h, el, rr) = (&mut *a, &mut *slot.cast::<EmSlotHdrC>(), em_slot_leaves(slot), &*r);
         let sh = ar.shape;
         let ri = row as usize;
         let mut valid = [false; SIFT_SCOPE_MEAS_CAP as usize];
@@ -405,20 +340,14 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 row,
                 valid.as_ptr(),
                 map,
-                if ar.has_cut {
-                    ar.bin_cut.as_ptr()
-                } else {
-                    ptr::null()
-                },
+                if ar.has_cut { ar.bin_cut.as_ptr() } else { ptr::null() },
                 &mut ar.dim_bytes,
             );
             drop(_mcxt);
             st?;
         }
         let has_t = !rr.time.is_null()
-            && (rr.time_null.is_null() || {
-                sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0
-            });
+            && (rr.time_null.is_null() || { sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0 });
         if has_t {
             let ts = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri];
             em_time_add(h, ts, ts, 1, 1, 1);
@@ -520,14 +449,7 @@ unsafe fn em_slot_add_cube(
             st?;
         }
         if src.has_time {
-            em_time_add(
-                h,
-                src.time_min,
-                src.time_max,
-                src.time_nn,
-                src.time_min_cnt,
-                src.time_max_cnt,
-            );
+            em_time_add(h, src.time_min, src.time_max, src.time_nn, src.time_min_cnt, src.time_max_cnt);
         }
         if track_day {
             sift_em_dm_add_cube(&mut *h, em_slot_dmasks(a, slot), &sh, src);

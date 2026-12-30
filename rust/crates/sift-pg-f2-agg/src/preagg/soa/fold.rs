@@ -1,12 +1,12 @@
 use super::*;
 use crate::preagg::cells::{
-    CCellsAggInfo, CSiftPreaggMeasI, CSiftPreaggMeasure, CSiftPreaggMeasureU,
-    sift_agg_preagg_try_meas_acc, sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_line_acc,
+    CCellsAggInfo, CSiftPreaggMeasI, CSiftPreaggMeasure, CSiftPreaggMeasureU, sift_agg_preagg_try_meas_acc,
+    sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_line_acc,
 };
 use crate::preagg::dist::sift_agg_preagg_month_pred_verdict;
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
-    SIFT_PDIM_MONTH, pag_floor_div,
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
+    pag_floor_div,
 };
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::time::CSiftPreaggQual;
@@ -14,9 +14,7 @@ use crate::source::pred::{CSiftPredSet, sift_f2_in_i64, sift_f2_str_pred_in};
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_abi::agg::{
-    SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-};
+use sift_abi::agg::{SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::NUMERICOID;
 use sift_pg_agg_exec::{CSiftVec, SVEC_DICT32, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -39,10 +37,7 @@ unsafe fn soa_cell_acc_rs(
     out: &mut [MaybeUninit<CAggAcc>],
 ) -> bool {
     unsafe {
-        let nm = opt_slice(soa.dim_null_mask, r + 1)
-            .get(r)
-            .copied()
-            .unwrap_or(0);
+        let nm = opt_slice(soa.dim_null_mask, r + 1).get(r).copied().unwrap_or(0);
         let rc = opt_slice(soa.row_count, r + 1)[r];
         for (j, (info, slot)) in aggs.iter().zip(out).enumerate() {
             let dst = slot.write(CAggAcc::default());
@@ -56,26 +51,16 @@ unsafe fn soa_cell_acc_rs(
                     } else {
                         opt_slice(soa.dim_i64[d], r + 1)[r]
                     };
-                    let nonnull = if dk == SIFT_PDIM_NULLFLAG {
-                        kv != 0
-                    } else {
-                        ((nm >> d) & 1) == 0
-                    };
+                    let nonnull = if dk == SIFT_PDIM_NULLFLAG { kv != 0 } else { ((nm >> d) & 1) == 0 };
                     let ak = info.agg_kind;
                     dst.n = if nonnull { rc as i64 } else { 0 };
                     if ak == SAGG_BOOL_OR || ak == SAGG_BOOL_AND {
                         dst.v0 = u64::from(nonnull && kv != 0);
-                    } else if nonnull
-                        && (ak == SAGG_MIN || ak == SAGG_MAX || ak == SAGG_SUM || ak == SAGG_AVG)
-                    {
+                    } else if nonnull && (ak == SAGG_MIN || ak == SAGG_MAX || ak == SAGG_SUM || ak == SAGG_AVG) {
                         let prod = i128::from(kv).wrapping_mul(i128::from(rc));
                         let pm = CSiftPreaggMeasure {
                             count_nonnull: rc,
-                            flags: if info.arg_typid == NUMERICOID {
-                                SOA_PM_IS_NUM64
-                            } else {
-                                0
-                            },
+                            flags: if info.arg_typid == NUMERICOID { SOA_PM_IS_NUM64 } else { 0 },
                             scale_or_special: info.arg_scale as u32,
                             u: CSiftPreaggMeasureU {
                                 i: CSiftPreaggMeasI {
@@ -102,8 +87,7 @@ unsafe fn soa_cell_acc_rs(
                         let f_lost = (info.agg_kind == SAGG_SUM || info.agg_kind == SAGG_AVG)
                             && info.arg_class == SAGG_C_F64
                             && pm.count_nonnull > 0
-                            && (pm.flags & (SOA_PM_HAS_NAN | SOA_PM_HAS_PINF | SOA_PM_HAS_NINF))
-                                == 0
+                            && (pm.flags & (SOA_PM_HAS_NAN | SOA_PM_HAS_PINF | SOA_PM_HAS_NINF)) == 0
                             && !(pm.u.f.sum_hi.is_finite() && pm.u.f.sum_lo.is_finite());
                         if f_lost || !sift_agg_preagg_try_meas_acc(info.agg_call.cast(), pm, dst) {
                             return false;
@@ -120,11 +104,7 @@ unsafe fn soa_cell_acc_rs(
 #[inline]
 const fn soa_bit_tail(n: usize, w: usize) -> u64 {
     let rem = n - (w << 6);
-    if rem >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << rem) - 1
-    }
+    if rem >= 64 { u64::MAX } else { (1u64 << rem) - 1 }
 }
 unsafe fn soa_eval_int_pred_vec(
     vals: &[i64],
@@ -138,8 +118,8 @@ unsafe fn soa_eval_int_pred_vec(
         out_bits[..nwords].fill(0);
         let pr = &*p;
         match pr.op {
-            SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE
-            | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => {
+            SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT
+            | SIFT_COL_CMP_GE => {
                 let val0 = &*pr.vals;
                 let c = val0.v.i;
                 for (j, &v) in vals.iter().enumerate() {
@@ -233,11 +213,7 @@ unsafe fn soa_eval_dim_pred(
             let keys = crate::guard::opt_slice(soa.dim_i64[d].add(base), chunk);
             for (dst, &key) in days[..chunk].iter_mut().zip(keys.iter()) {
                 *dst = if !ts_finite(key) {
-                    if key < 0 {
-                        i64::from(i32::MIN)
-                    } else {
-                        i64::from(i32::MAX)
-                    }
+                    if key < 0 { i64::from(i32::MIN) } else { i64::from(i32::MAX) }
                 } else {
                     pag_floor_div(key, SIFT_DATEBIN_DAY)
                 };
@@ -261,12 +237,7 @@ unsafe fn soa_eval_dim_pred(
                     let mut lut = [0u8; 256];
                     for (c, slot) in lut.iter_mut().enumerate().take(dict.n as usize) {
                         let (off, end) = (dict_off[c], dict_off[c + 1]);
-                        *slot = u8::from(sift_f2_str_pred_in(
-                            ps,
-                            p,
-                            dict.bytes.add(off as usize),
-                            end - off,
-                        ));
+                        *slot = u8::from(sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off));
                     }
                     for (j, &code) in codes.iter().enumerate() {
                         if code < dict.n && lut[code as usize] != 0 {
@@ -275,9 +246,7 @@ unsafe fn soa_eval_dim_pred(
                     }
                 } else {
                     for (j, &code) in codes.iter().enumerate() {
-                        if !soa.dim_null_mask.is_null()
-                            && ((null_bits[j >> 6] >> (j & 63)) & 1) != 0
-                        {
+                        if !soa.dim_null_mask.is_null() && ((null_bits[j >> 6] >> (j & 63)) & 1) != 0 {
                             continue;
                         }
                         if code >= dict.n {
@@ -321,17 +290,7 @@ fn soa_eval_qual(
         if q.kind == PQ_PRED {
             let lid = q.leaf_id as usize;
             let d = opt_slice(fv.qual_dim, lid + 1)[lid] as usize;
-            soa_eval_dim_pred(
-                cd,
-                fv.dict,
-                soa,
-                base,
-                chunk,
-                d,
-                &q.pred,
-                ptr::null_mut(),
-                out_bits,
-            );
+            soa_eval_dim_pred(cd, fv.dict, soa, base, chunk, d, &q.pred, ptr::null_mut(), out_bits);
             return;
         }
         let kids = opt_slice(q.kids, q.nkids.max(0) as usize);
@@ -396,17 +355,7 @@ fn soa_eval_chunk_mask(
                 continue;
             }
             let psk = crate::preagg::source_preds::offer_pred_set(o, k);
-            soa_eval_dim_pred(
-                cd,
-                fv.dict,
-                soa,
-                base,
-                chunk,
-                d as usize,
-                o.preds.add(k),
-                psk,
-                &mut pred_bits,
-            );
+            soa_eval_dim_pred(cd, fv.dict, soa, base, chunk, d as usize, o.preds.add(k), psk, &mut pred_bits);
             let mut any = 0u64;
             for w in 0..nwords {
                 mask[w] &= pred_bits[w];
@@ -495,8 +444,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             let chunk = (total - base).min(VEC_LEN);
             sift_pg_base::pg::error::pg_try(|eb| sift_host_check_interrupts(eb))?;
             let mut mask = [0u64; VEC_WORDS];
-            let nout_u16 =
-                soa_eval_chunk_mask(&fv, cdr, or, soar, base, chunk, has_preds, &mut mask);
+            let nout_u16 = soa_eval_chunk_mask(&fv, cdr, or, soar, base, chunk, has_preds, &mut mask);
             if nout_u16 == 0 {
                 continue;
             }
@@ -509,14 +457,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     let bit = bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     let r = base + (w << 6) + bit;
-                    if !soa_cell_acc_rs(
-                        pb,
-                        cdr,
-                        soar,
-                        agg_infos,
-                        r,
-                        &mut acc[nout * naggs..][..naggs],
-                    ) {
+                    if !soa_cell_acc_rs(pb, cdr, soar, agg_infos, r, &mut acc[nout * naggs..][..naggs]) {
                         return Ok(false);
                     }
                     sel[nout] = r as u32;
@@ -536,8 +477,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             );
             let vectors = opt_slice_mut(fv.kb_vec.cast::<MaybeUninit<CSiftVec>>(), nkeys);
             let pointers = opt_slice_mut(fv.kb_vp.cast::<MaybeUninit<*mut CSiftVec>>(), nkeys);
-            let validity =
-                opt_slice_mut(fv.kb_valid.cast::<MaybeUninit<[u64; VEC_WORDS]>>(), nkeys);
+            let validity = opt_slice_mut(fv.kb_valid.cast::<MaybeUninit<[u64; VEC_WORDS]>>(), nkeys);
             let null_flags = opt_slice_mut(fv.kb_any_null.cast::<MaybeUninit<bool>>(), nkeys);
             let nulls = opt_slice(soar.dim_null_mask, total);
             let has_bin_sl = opt_slice(fv.has_bin_out, nkeys);
@@ -622,11 +562,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     }
                 }
                 vec_i.all_valid = !*any_null;
-                vec_i.valid = if *any_null {
-                    valid.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                };
+                vec_i.valid = if *any_null { valid.as_mut_ptr() } else { ptr::null_mut() };
             }
             sift_f2e_pg_soa_finish_batch(pa, pb, fv.cd, fv.fold_acc, nout as u16, used_dict32);
         }

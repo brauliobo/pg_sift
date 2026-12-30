@@ -1,4 +1,5 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
+use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
@@ -10,10 +11,9 @@ use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_wire::root_plan_choices_records::{ColTally, ENC_SLOTS, SecRow, TIER_SLOTS, Tally};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
-use sift_f2_wire::root_plan_choices_records::{ColTally, ENC_SLOTS, SecRow, TIER_SLOTS, Tally};
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
 const SIFT_TIER_REMOTE_ONLY: u8 = 1 << 0;
 const SECTIONS: &[SecRow] = &[
     SecRow {
@@ -49,10 +49,7 @@ const SECTIONS: &[SecRow] = &[
     SecRow {
         choice: "runs_and_keys",
         why: "Run-length summaries and key tables of the granules: a grouped scan reads them before the chunks.",
-        tags: &[
-            SiftSectionTag::SecRuns as u16,
-            SiftSectionTag::SecKtab as u16,
-        ],
+        tags: &[SiftSectionTag::SecRuns as u16, SiftSectionTag::SecKtab as u16],
     },
     SecRow {
         choice: "point_directory",
@@ -62,10 +59,7 @@ const SECTIONS: &[SecRow] = &[
     SecRow {
         choice: "address_index",
         why: "The addresses of the rows (a hash directory for key-ordered parts): a row of the heap is found without scanning the part.",
-        tags: &[
-            SiftSectionTag::SecTidIndex as u16,
-            SiftSectionTag::SecTidHash as u16,
-        ],
+        tags: &[SiftSectionTag::SecTidIndex as u16, SiftSectionTag::SecTidHash as u16],
     },
     SecRow {
         choice: "row_pack",
@@ -85,10 +79,7 @@ const SECTIONS: &[SecRow] = &[
     SecRow {
         choice: "column_stats",
         why: "The bytes, the distinct estimate and the dominant encoding of each column: they order the filters of a scan.",
-        tags: &[
-            SiftSectionTag::SecColStats as u16,
-            SiftSectionTag::SecMergeableStats as u16,
-        ],
+        tags: &[SiftSectionTag::SecColStats as u16, SiftSectionTag::SecMergeableStats as u16],
     },
     SecRow {
         choice: "dictionaries",
@@ -97,8 +88,7 @@ const SECTIONS: &[SecRow] = &[
     },
 ];
 use super::prims::{
-    choices_l0_has, choices_read_gran, choices_rel_info, sift_f2s3_choices_col_label_try,
-    sift_f2s3_choices_put_row_try,
+    choices_l0_has, choices_read_gran, choices_rel_info, sift_f2s3_choices_col_label_try, sift_f2s3_choices_put_row_try,
 };
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 fn cstr_bytes(s: &str) -> Vec<u8> {
@@ -121,14 +111,17 @@ unsafe fn emit_choice(
     let c2 = cost.map(cstr_bytes);
     let c3 = cstr_bytes(why);
     let c4 = off.map(cstr_bytes);
-    unsafe { sift_pg_base::host_result!(sift_f2s3_choices_put_row_try(
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_choices_put_row_try(
             rsi,
             qname,
             c0.as_ptr().cast(),
             c1.as_ptr().cast(),
             c2.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()),
             c3.as_ptr().cast(),
-            c4.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()))) }?;
+            c4.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast())
+        ))
+    }?;
     Ok(())
 }
 pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
@@ -140,16 +133,13 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
-                let (ncols, nblocks, state_flags, ntier, remote_only) =
-                    choices_rel_info(rel, is_index)?;
+                let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(rel, is_index)?;
                 let mut t = Tally::default();
                 if is_index {
                     t.cols = vec![ColTally::default(); usize::try_from(ncols).unwrap_or(0)];
                 }
                 let mut gcx = ptr::null_mut();
-                sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
-                    c"sift choices granule".as_ptr(),
-                    &mut gcx))?;
+                sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift choices granule".as_ptr(), &mut gcx))?;
                 let tally_res = (|| -> Result<(), SiftError> {
                     let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
                     let nmr = usize::try_from(mr.n).unwrap_or(0);
@@ -170,8 +160,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                         for p in 0..npu {
                             let d = &*pd_ptr.cast::<CSiftPartDesc>().add(p);
                             t.parts += 1;
-                            let tier = (sift_f2_agg::f2_root::order_choices::tier_of_level(d.level)
-                                as usize)
+                            let tier = (sift_f2_agg::f2_root::order_choices::tier_of_level(d.level) as usize)
                                 .min(TIER_SLOTS - 1);
                             t.tier[tier] += 1;
                             t.rows += d.nrows;
@@ -195,10 +184,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                     if !sec.is_null() {
                                         found = true;
                                         t.sec_bytes[si] +=
-                                            (*sec
-                                                .cast::<crate::f2::storage::abi::base::CSecDirEntry>(
-                                                ))
-                                            .len;
+                                            (*sec.cast::<crate::f2::storage::abi::base::CSecDirEntry>()).len;
                                     }
                                 }
                                 if found {
@@ -208,10 +194,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             if !t.cols.is_empty() {
                                 for g in 0..part.hdr.ngranules {
                                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-                                    let mut gd: CGranuleDesc =
-                                        sift_pg_base::zero::FromZeros::new_zeroed();
-                                    let mut v: CGranuleView =
-                                        sift_pg_base::zero::FromZeros::new_zeroed();
+                                    let mut gd: CGranuleDesc = sift_pg_base::zero::FromZeros::new_zeroed();
+                                    let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
                                     let gr = choices_read_gran(rel, part, g, &mut gd, &mut v);
                                     if gr.is_ok() {
                                         let nch = usize::from((*v.hdr).nchunks).saturating_sub(1);
@@ -239,10 +223,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 })();
                 pg_mcxt_delete(gcx);
                 tally_res?;
-                let layout_val = format!(
-                    "{} parts, {} rows ({} dead), {} granules",
-                    t.parts, t.rows, t.dead, t.granules
-                );
+                let layout_val =
+                    format!("{} parts, {} rows ({} dead), {} granules", t.parts, t.rows, t.dead, t.granules);
                 let rel_bytes = format!("{} bytes", u64::from(nblocks) * 8192);
                 emit_choice(
                     rsi,
@@ -268,10 +250,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                     None,
                 )?;
                 let slab_val = if t.slab_partitions > 0 {
-                    format!(
-                        "{} partitions hold rows in an L0 slab, not yet in a part",
-                        t.slab_partitions
-                    )
+                    format!("{} partitions hold rows in an L0 slab, not yet in a part", t.slab_partitions)
                 } else {
                     "none: every row is in a part".to_owned()
                 };
@@ -332,11 +311,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                         },
                         None,
                         "A key order lets a key range or an ordered scan read only the parts and granules its range covers.",
-                        if keyed {
-                            Some("ALTER INDEX %s SET (key_order = 'off'); REINDEX INDEX %s")
-                        } else {
-                            None
-                        },
+                        if keyed { Some("ALTER INDEX %s SET (key_order = 'off'); REINDEX INDEX %s") } else { None },
                     )?;
                     for (c, ct) in t.cols.iter().enumerate() {
                         if ct.chunks == 0 {
@@ -347,21 +322,18 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             rel,
                             c as c_int,
                             label_buf.as_mut_ptr().cast(),
-                            label_buf.len()))?;
-                        let lbl = CStr::from_ptr(label_buf.as_ptr().cast())
-                            .to_string_lossy()
-                            .into_owned();
+                            label_buf.len()
+                        ))?;
+                        let lbl = CStr::from_ptr(label_buf.as_ptr().cast()).to_string_lossy().into_owned();
                         let mut encs = [0u16; 4];
                         let mut cnts = [0u64; 4];
-                        let shown =
-                            sift_f2rs_top_k_encodings(&ct.enc, &mut encs, &mut cnts) as usize;
+                        let shown = sift_f2rs_top_k_encodings(&ct.enc, &mut encs, &mut cnts) as usize;
                         let mut etext = String::new();
                         for i in 0..shown {
                             if i > 0 {
                                 etext.push_str(", ");
                             }
-                            let en =
-                                sift_pg_base::cstr::cstr_lossy(sift_f2rs_encoding_label(encs[i]));
+                            let en = sift_pg_base::cstr::cstr_lossy(sift_f2rs_encoding_label(encs[i]));
                             etext.push_str(&format!("{en} x{}", cnts[i]));
                         }
                         if etext.is_empty() {

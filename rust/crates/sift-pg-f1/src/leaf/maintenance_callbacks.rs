@@ -9,8 +9,8 @@ use crate::leaf::pg;
 use crate::maint::fold_hooks::fold_dead_cb_rs;
 use crate::maint::inspect_orch::ExtRowC;
 use crate::maint::maintenance_hooks::{
-    DirMutArg, ExtRowsC, NetStepC, SpaceC, col_net_write_rs, maint_adopt_switch_rs,
-    maint_refill_switch_rs, maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
+    DirMutArg, ExtRowsC, NetStepC, SpaceC, col_net_write_rs, maint_adopt_switch_rs, maint_refill_switch_rs,
+    maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
 };
 use crate::maint::merge::hooks::{maint_buffer_request_rs, mrg_mostly_dead_rs};
 use crate::seg::core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
@@ -26,14 +26,7 @@ use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
     crate::store::host::make_sqlstate(*code) as i64
 }
-pub unsafe extern "C" fn sift_rs_b2_cb_void(
-    id: u32,
-    a: *mut c_void,
-    b: *mut c_void,
-    c: *mut c_void,
-    u0: u64,
-    u1: u64,
-) {
+pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_void, c: *mut c_void, u0: u64, u1: u64) {
     unsafe {
         match id {
             0 => {
@@ -91,9 +84,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                 });
             }
             _ => {
-                pg_global::result(|| {
-                    run_worker_body_rs(a.cast(), b.cast(), c, u0 as u32, u1 as c_int)
-                });
+                pg_global::result(|| run_worker_body_rs(a.cast(), b.cast(), c, u0 as u32, u1 as c_int));
             }
         }
     }
@@ -133,14 +124,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_b2_ext_cb(
-    a: *mut c_void,
-    w: *const c_char,
-    g: u64,
-    s: u32,
-    nb: u64,
-    p: bool,
-) {
+pub unsafe extern "C" fn sift_rs_b2_ext_cb(a: *mut c_void, w: *const c_char, g: u64, s: u32, nb: u64, p: bool) {
     unsafe {
         let r = &mut *a.cast::<ExtRowsC>();
         if r.n == r.max {
@@ -153,26 +137,12 @@ pub unsafe extern "C" fn sift_rs_b2_ext_cb(
             }
             r.row = nr.cast();
         }
-        *r.row.add(r.n as usize) = ExtRowC {
-            what: w,
-            seg_gen: g,
-            start: s,
-            _pad0: 0,
-            nblocks: nb,
-            pending: p,
-            _pad1: [0; 7],
-        };
+        *r.row.add(r.n as usize) =
+            ExtRowC { what: w, seg_gen: g, start: s, _pad0: 0, nblocks: nb, pending: p, _pad1: [0; 7] };
         r.n += 1;
     }
 }
-pub unsafe extern "C" fn sift_rs_b2_tally_cb(
-    a: *mut c_void,
-    w: *const c_char,
-    g: u64,
-    s: u32,
-    nb: u64,
-    p: bool,
-) {
+pub unsafe extern "C" fn sift_rs_b2_tally_cb(a: *mut c_void, w: *const c_char, g: u64, s: u32, nb: u64, p: bool) {
     unsafe {
         let t = &mut *a.cast::<SpaceC>();
         let is_free = !w.is_null() && core::ffi::CStr::from_ptr(w).to_bytes() == b"free extent";
@@ -194,10 +164,7 @@ pub unsafe extern "C" fn sift_rs_b2_tally_cb(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(
-    tid: *mut sift_abi::ffi::CItemPointerData,
-    arg: *mut c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(tid: *mut sift_abi::ffi::CItemPointerData, arg: *mut c_void) -> bool {
     unsafe { fold_dead_cb_rs(&*tid, arg) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
@@ -213,15 +180,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
                 return SiftStatus::Ok;
             }
             let mut out = 0i64;
-            crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete(
-                index,
-                e.cast(),
-                cb,
-                st,
-                res.cast(),
-                &mut out,
-                eb,
-            )
+            crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete(index, e.cast(), cb, st, res.cast(), &mut out, eb)
         });
     }
 }
@@ -265,16 +224,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(
-    index: *mut HostRel,
-    _prop: bool,
-    _busy: *mut u64,
-) -> c_int {
-    unsafe {
-        pg_result_out(index, 0, |o| {
-            crate::maint::ops::sift_rs_maint_promote_next(index, o)
-        })
-    }
+pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(index: *mut HostRel, _prop: bool, _busy: *mut u64) -> c_int {
+    unsafe { pg_result_out(index, 0, |o| crate::maint::ops::sift_rs_maint_promote_next(index, o)) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     index: *mut HostRel,
@@ -283,54 +234,31 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     _prop: bool,
     _busy: *mut u64,
 ) -> c_int {
-    unsafe {
-        pg_result_out(index, 0, |o| {
-            crate::maint::merge::step::sift_rs_maint_merge_next(index, force, goal, o)
-        })
-    }
+    unsafe { pg_result_out(index, 0, |o| crate::maint::merge::step::sift_rs_maint_merge_next(index, force, goal, o)) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
     unsafe {
-        pg_result(index, || {
-            crate::maint::ops::sift_rs_maint_net_refresh(index)
-        });
+        pg_result(index, || crate::maint::ops::sift_rs_maint_net_refresh(index));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut HostRel, heap: *mut HostRel) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            crate::maint::sql_worker::roots_verify_impl(index, heap)
-        });
+        sift_pg_base::pg::frame::pg_result(index, || crate::maint::sql_worker::roots_verify_impl(index, heap));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut HostRel, heap: *mut HostRel) {
     unsafe {
-        pg_result(index, || {
-            crate::maint::ops::sift_rs_maint_reap_overflow(index, heap)
-        });
+        pg_result(index, || crate::maint::ops::sift_rs_maint_reap_overflow(index, heap));
     }
 }
-pub unsafe extern "C" fn sift_rs_b2_mops_switching(
-    index: *mut HostRel,
-    old: *const u64,
-    nold: c_int,
-) {
+pub unsafe extern "C" fn sift_rs_b2_mops_switching(index: *mut HostRel, old: *const u64, nold: c_int) {
     unsafe {
-        pg_result(index, || {
-            crate::maint::ops::sift_rs_col_dv_rekey(index, old, nold, ptr::null(), 0)
-        });
+        pg_result(index, || crate::maint::ops::sift_rs_col_dv_rekey(index, old, nold, ptr::null(), 0));
     }
 }
-pub unsafe extern "C" fn sift_rs_b2_mops_relocated(
-    index: *mut HostRel,
-    g1: u64,
-    g2: u64,
-    recut: u64,
-) {
+pub unsafe extern "C" fn sift_rs_b2_mops_relocated(index: *mut HostRel, g1: u64, g2: u64, recut: u64) {
     unsafe {
-        pg_result(index, || {
-            crate::maint::ops::sift_rs_maint_relocated(index, g1, g2, recut)
-        });
+        pg_result(index, || crate::maint::ops::sift_rs_maint_relocated(index, g1, g2, recut));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *const c_char {
@@ -348,11 +276,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_vac_done(index: *mut HostRel) {
 }
 #[inline]
 pub(crate) fn seg_xstamp_get(e: &SiftSegEntry) -> Option<u32> {
-    if (e.flags & SIFT_SEG_XSTAMP) != 0 {
-        Some(e.reserved)
-    } else {
-        None
-    }
+    if (e.flags & SIFT_SEG_XSTAMP) != 0 { Some(e.reserved) } else { None }
 }
 #[inline]
 pub(crate) fn seg_xstamp_of_entry(e: &SiftSegEntry) -> SiftXStampC {
@@ -390,9 +314,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
         return st;
     }
     let index = core::ptr::with_exposed_provenance_mut::<c_void>(oc as usize);
-    let CpgDirRead {
-        snap, segs, nsegs, ..
-    } = match unsafe { cpg_dir_read(index.cast()) } {
+    let CpgDirRead { snap, segs, nsegs, .. } = match unsafe { cpg_dir_read(index.cast()) } {
         Ok(d) => d,
         Err(e) => {
             unsafe { sift_cpg_index_close(index.cast(), 0) };
@@ -405,11 +327,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
             continue;
         }
         let x = seg_xstamp_get(e);
-        let vals: [usize; 3] = [
-            e.seg_gen as usize,
-            e.ndocs as usize,
-            x.unwrap_or(0) as usize,
-        ];
+        let vals: [usize; 3] = [e.seg_gen as usize, e.ndocs as usize, x.unwrap_or(0) as usize];
         let nulls = [false, false, x.is_none()];
         let st = unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), err) };
         if st != SiftStatus::Ok {

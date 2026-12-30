@@ -11,8 +11,10 @@ const SIFT_XFORM_CORR_PREAGG_ADD: u16 = 5;
 const SIFT_XFORM_CORR_F_DV: u16 = 1;
 const SIFT_XFORM_CORR_F_CD: u16 = 2;
 const SIFT_XFORM_F_COMPLETE_CORR: u16 = 64;
-use sift_f2_compact::compact_corr_row_records::{CCorrRowHdr, CCorrVal, SIFT_CORR_ROW_F_HAS_ELEMS, SIFT_CORR_VAL_CHILD, SIFT_CORR_VAL_GROUP, SIFT_CORR_VAL_NULL};
-pub use sift_f2_compact::compact_corr_row_records::{CTransformCorrection};
+pub use sift_f2_compact::compact_corr_row_records::CTransformCorrection;
+use sift_f2_compact::compact_corr_row_records::{
+    CCorrRowHdr, CCorrVal, SIFT_CORR_ROW_F_HAS_ELEMS, SIFT_CORR_VAL_CHILD, SIFT_CORR_VAL_GROUP, SIFT_CORR_VAL_NULL,
+};
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCorrRowBuf {
@@ -71,8 +73,7 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
         if buf.overflow {
             return false;
         }
-        if u64::from(buf.payload_len) + u64::from(extra_payload)
-            > u64::from(SIFT_TRANSFORM_CORR_CAP)
+        if u64::from(buf.payload_len) + u64::from(extra_payload) > u64::from(SIFT_TRANSFORM_CORR_CAP)
             || u64::from(buf.ncorrs + 1) * (core::mem::size_of::<CTransformCorrection>() as u64)
                 > u64::from(SIFT_TRANSFORM_CORR_CAP)
         {
@@ -80,16 +81,11 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
             return false;
         }
         if buf.ncorrs == buf.corr_cap {
-            let ncap = if buf.corr_cap > 0 {
-                buf.corr_cap * 2
-            } else {
-                32
-            };
+            let ncap = if buf.corr_cap > 0 { buf.corr_cap * 2 } else { 32 };
             let bytes = (ncap as usize) * core::mem::size_of::<CTransformCorrection>();
             let mut eb = SiftErrBuf::default();
             let next = if !buf.corrs.is_null() {
-                sift_host_realloc(buf.corrs.cast(), ptr::null_mut(), bytes, &mut eb)
-                    .cast::<CTransformCorrection>()
+                sift_host_realloc(buf.corrs.cast(), ptr::null_mut(), bytes, &mut eb).cast::<CTransformCorrection>()
             } else {
                 pg_alloc(buf.cx, bytes, false).cast::<CTransformCorrection>()
             };
@@ -101,19 +97,11 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
             buf.corr_cap = ncap;
         }
         if buf.payload_len + extra_payload > buf.payload_cap {
-            let ncap = if buf.payload_cap > 0 {
-                buf.payload_cap * 2
-            } else {
-                1024
-            };
-            let ncap = (buf.payload_len + extra_payload)
-                .max(ncap)
-                .next_power_of_two()
-                .min(SIFT_TRANSFORM_CORR_CAP);
+            let ncap = if buf.payload_cap > 0 { buf.payload_cap * 2 } else { 1024 };
+            let ncap = (buf.payload_len + extra_payload).max(ncap).next_power_of_two().min(SIFT_TRANSFORM_CORR_CAP);
             let mut eb = SiftErrBuf::default();
             let next = if !buf.payload.is_null() {
-                sift_host_realloc(buf.payload.cast(), ptr::null_mut(), ncap as usize, &mut eb)
-                    .cast::<u8>()
+                sift_host_realloc(buf.payload.cast(), ptr::null_mut(), ncap as usize, &mut eb).cast::<u8>()
             } else {
                 pg_alloc(buf.cx, ncap as usize, false)
             };
@@ -215,11 +203,7 @@ fn finish_corr_row(
         buf.overflow = true;
         return;
     }
-    let hdr = CCorrRowHdr {
-        nvals: vals.len() as u16,
-        flags: hdr_flags,
-        str_bytes: strs.len() as u32,
-    };
+    let hdr = CCorrRowHdr { nvals: vals.len() as u16, flags: hdr_flags, str_bytes: strs.len() as u32 };
     push_corr_record(buf, hdr, vals, strs, src_gen, granule, kind, flags);
 }
 #[inline]
@@ -245,26 +229,12 @@ unsafe fn emit_row_from_rb(
         if !buf.enabled || buf.overflow {
             return;
         }
-        let RowBufPtrs {
-            ncols,
-            kinds,
-            iv,
-            fv,
-            sv,
-            slv,
-            nl,
-            parent,
-            estart,
-        } = RowBufPtrs::from_raw(rb.cast());
+        let RowBufPtrs { ncols, kinds, iv, fv, sv, slv, nl, parent, estart } = RowBufPtrs::from_raw(rb.cast());
         let mut hdr_flags = 0u16;
         let mut vals: Vec<CCorrVal> = Vec::with_capacity(ncols);
         let mut strs: Vec<u8> = Vec::new();
         for c in 0..ncols {
-            let est_c = if !estart.is_null() {
-                *estart.add(c)
-            } else {
-                ptr::null()
-            };
+            let est_c = if !estart.is_null() { *estart.add(c) } else { ptr::null() };
             if !est_c.is_null() {
                 hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
                 let (cnt, nlc) = (*est_c.add(r + 1) - *est_c.add(r), *nl.add(c));
@@ -282,19 +252,11 @@ unsafe fn emit_row_from_rb(
             if nlc.is_null() || !corr_kind_ok(ck) {
                 continue;
             }
-            let par = if !parent.is_null() {
-                *parent.add(c)
-            } else {
-                -1
-            };
+            let par = if !parent.is_null() { *parent.add(c) } else { -1 };
             let (e0, e1, base_f) = if par >= 0 {
                 hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
                 let ep = *estart.add(par as usize);
-                (
-                    (*ep.add(r)) as usize,
-                    (*ep.add(r + 1)) as usize,
-                    SIFT_CORR_VAL_CHILD,
-                )
+                ((*ep.add(r)) as usize, (*ep.add(r + 1)) as usize, SIFT_CORR_VAL_CHILD)
             } else {
                 (r, r + 1, 0u8)
             };
@@ -310,10 +272,7 @@ unsafe fn emit_row_from_rb(
                         v.val = strs.len() as i64;
                         if len > 0 {
                             let sp = (*(*sv.add(c)).add(idx)).cast::<u8>();
-                            strs.extend_from_slice(sift_pg_base::guard::opt_slice(
-                                sp,
-                                len as usize,
-                            ));
+                            strs.extend_from_slice(sift_pg_base::guard::opt_slice(sp, len as usize));
                         }
                     } else {
                         v.val = *(*iv.add(c)).add(idx);
@@ -400,11 +359,7 @@ pub unsafe fn sift_rs_corr_row_init(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *buf = sift_pg_base::zero::FromZeros::new_zeroed();
-        let use_cx = if !cx.is_null() {
-            cx
-        } else {
-            sift_f2d_current_memctx()
-        };
+        let use_cx = if !cx.is_null() { cx } else { sift_f2d_current_memctx() };
         let enabled = sift_f2d_corr_row_enabled_try(rel)?;
         (*buf).cx = use_cx;
         (*buf).enabled = enabled;
@@ -430,15 +385,7 @@ pub unsafe fn sift_corr_row_capture_dead(
         let n = (*one.cast::<CSiftRowBuf>()).n.max(0) as usize;
         for r in 0..n {
             if bits_dead(dead, granule, (r0 as usize + r) as u16) {
-                emit_row_from_rb(
-                    br,
-                    one.cast(),
-                    r,
-                    src_gen,
-                    granule,
-                    SIFT_XFORM_CORR_PREAGG_SUB,
-                    SIFT_XFORM_CORR_F_DV,
-                );
+                emit_row_from_rb(br, one.cast(), r, src_gen, granule, SIFT_XFORM_CORR_PREAGG_SUB, SIFT_XFORM_CORR_F_DV);
             }
         }
     }
@@ -462,24 +409,11 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
         if !fold.is_null() && !sift_f2d_fold_folds_granule(fold, src_gen, granule) {
             return ptr::null_mut();
         }
-        let RowBufPtrs {
-            ncols,
-            kinds: kinds_p,
-            iv,
-            fv,
-            sv,
-            slv,
-            nl,
-            parent: par_p,
-            estart: est_p,
-        } = RowBufPtrs::from_raw(one);
+        let RowBufPtrs { ncols, kinds: kinds_p, iv, fv, sv, slv, nl, parent: par_p, estart: est_p } =
+            RowBufPtrs::from_raw(one);
         let nel_p = (*one.cast::<CSiftRowBuf>()).nelem.cast_const();
         let kinds = sift_pg_base::guard::opt_slice(kinds_p, ncols).to_vec();
-        let parent = if !par_p.is_null() {
-            Some(sift_pg_base::guard::opt_slice(par_p, ncols).to_vec())
-        } else {
-            None
-        };
+        let parent = if !par_p.is_null() { Some(sift_pg_base::guard::opt_slice(par_p, ncols).to_vec()) } else { None };
         let mut estart = vec![None; ncols];
         if !est_p.is_null() {
             for (c, slot) in estart.iter_mut().enumerate() {
@@ -505,11 +439,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
                 continue;
             }
             let par = parent.as_ref().map_or(-1, |p| p[c]);
-            let cnt = if par >= 0 {
-                (*nel_p.add(par as usize)) as usize
-            } else {
-                n
-            };
+            let cnt = if par >= 0 { (*nel_p.add(par as usize)) as usize } else { n };
             if cnt == 0 {
                 continue;
             }
@@ -519,20 +449,12 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
                 let fslice = sift_pg_base::guard::opt_slice(*fv.add(c), cnt);
                 f_cols[c] = fslice.iter().map(|x| x.to_bits()).collect();
             } else if kinds[c] == (SIFT_CELL_STR as i32) {
-                let (sslice, lslice) = (
-                    sift_pg_base::guard::opt_slice(*sv.add(c), cnt),
-                    sift_pg_base::guard::opt_slice(*slv.add(c), cnt),
-                );
+                let (sslice, lslice) =
+                    (sift_pg_base::guard::opt_slice(*sv.add(c), cnt), sift_pg_base::guard::opt_slice(*slv.add(c), cnt));
                 let mut v = Vec::with_capacity(cnt);
                 for r in 0..cnt {
                     if !nl_vec[r] && lslice[r] > 0 {
-                        v.push(
-                            sift_pg_base::guard::opt_slice(
-                                sslice[r].cast::<u8>(),
-                                lslice[r] as usize,
-                            )
-                            .to_vec(),
-                        );
+                        v.push(sift_pg_base::guard::opt_slice(sslice[r].cast::<u8>(), lslice[r] as usize).to_vec());
                     } else {
                         v.push(Vec::new());
                     }
@@ -543,26 +465,10 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
             }
             isnull[c] = Some(nl_vec);
         }
-        Box::into_raw(Box::new(CorrSnap {
-            n,
-            ncols,
-            kinds,
-            parent,
-            estart,
-            i_cols,
-            f_cols,
-            s_cols,
-            isnull,
-        }))
+        Box::into_raw(Box::new(CorrSnap { n, ncols, kinds, parent, estart, i_cols, f_cols, s_cols, isnull }))
     }
 }
-unsafe fn val_changed(
-    snap: &CorrSnap,
-    after: *const CSiftRowBuf,
-    c: usize,
-    ia: usize,
-    ib: usize,
-) -> bool {
+unsafe fn val_changed(snap: &CorrSnap, after: *const CSiftRowBuf, c: usize, ia: usize, ib: usize) -> bool {
     unsafe {
         let Some(nlc) = snap.isnull[c].as_ref() else {
             return false;
@@ -607,11 +513,7 @@ unsafe fn row_changed(snap: &CorrSnap, after: *const CSiftRowBuf, r: usize) -> b
                 let cn_a = est[r + 1] - est[r];
                 let cn_b = if !aest.is_null() {
                     let ep = *aest.add(c);
-                    if !ep.is_null() {
-                        *ep.add(r + 1) - *ep.add(r)
-                    } else {
-                        0
-                    }
+                    if !ep.is_null() { *ep.add(r + 1) - *ep.add(r) } else { 0 }
                 } else {
                     0
                 };
@@ -719,10 +621,8 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
         if br.ncorrs == 0 {
             return;
         }
-        let (old_nc, old_pb) = (
-            ptr::read_unaligned(d.add(48).cast::<u32>()),
-            ptr::read_unaligned(d.add(136).cast::<u32>()),
-        );
+        let (old_nc, old_pb) =
+            (ptr::read_unaligned(d.add(48).cast::<u32>()), ptr::read_unaligned(d.add(136).cast::<u32>()));
         let new_nc = old_nc + br.ncorrs;
         let new_pb = old_pb + br.payload_len;
         let (old_corrs, old_pay) = (
@@ -732,30 +632,19 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
         let mut eb = SiftErrBuf::default();
         let corrs_bytes = (new_nc as usize) * core::mem::size_of::<CTransformCorrection>();
         let new_corrs = if !old_corrs.is_null() {
-            sift_host_realloc(old_corrs.cast(), ptr::null_mut(), corrs_bytes, &mut eb)
-                .cast::<CTransformCorrection>()
+            sift_host_realloc(old_corrs.cast(), ptr::null_mut(), corrs_bytes, &mut eb).cast::<CTransformCorrection>()
         } else {
             pg_alloc(ptr::null_mut(), corrs_bytes, false).cast::<CTransformCorrection>()
         };
         let new_pay = if !old_pay.is_null() {
-            sift_host_realloc(
-                old_pay.cast(),
-                ptr::null_mut(),
-                new_pb.max(1) as usize,
-                &mut eb,
-            )
-            .cast::<u8>()
+            sift_host_realloc(old_pay.cast(), ptr::null_mut(), new_pb.max(1) as usize, &mut eb).cast::<u8>()
         } else {
             pg_alloc(ptr::null_mut(), new_pb.max(1) as usize, false)
         };
         ptr::write_unaligned(d.add(120).cast::<*mut CTransformCorrection>(), new_corrs);
         ptr::write_unaligned(d.add(128).cast::<*mut u8>(), new_pay);
         if br.payload_len > 0 {
-            sift_pg_base::guard::copy_opt(
-                br.payload,
-                new_pay.add(old_pb as usize),
-                br.payload_len as usize,
-            );
+            sift_pg_base::guard::copy_opt(br.payload, new_pay.add(old_pb as usize), br.payload_len as usize);
         }
         for i in 0..(br.ncorrs as usize) {
             let mut c = *br.corrs.add(i);

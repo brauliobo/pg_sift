@@ -30,11 +30,7 @@ pub fn page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {
         ext.start + (lpage - *sr.pagestart.add(lo as usize))
     }
 }
-pub(crate) unsafe fn sift_rs_r3_sr_page_block(
-    sr: &CStreamReader,
-    lpage: u32,
-    hint: *mut i32,
-) -> u32 {
+pub(crate) unsafe fn sift_rs_r3_sr_page_block(sr: &CStreamReader, lpage: u32, hint: *mut i32) -> u32 {
     unsafe { page_block(sr, lpage, &mut *hint) }
 }
 pub unsafe fn sift_rs_r3_sr_init(
@@ -63,18 +59,12 @@ pub unsafe fn sift_rs_r3_sr_init(
         sr.miss_page = -9;
         sr.pagestart = pagestart;
         let mut total = 0u64;
-        for (i, &e) in sift_pg_base::guard::opt_slice(extents, nextents.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &e) in sift_pg_base::guard::opt_slice(extents, nextents.max(0) as usize).iter().enumerate() {
             if e.nblocks == 0
                 || e.start < FIRST_DATA_BLKNO
                 || u64::from(e.start) + u64::from(e.nblocks) > u64::from(MAX_BLOCK_NUMBER)
             {
-                let msg = format!(
-                    "Segment {gen_id} has an invalid extent {}+{}.",
-                    e.start, e.nblocks
-                );
+                let msg = format!("Segment {gen_id} has an invalid extent {}+{}.", e.start, e.nblocks);
                 return set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None);
             }
             *pagestart.add(i) = total as u32;
@@ -136,9 +126,7 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
         let timed = sr.ahead.is_some() && !sr.cold;
         let reads = pg_syms::pgBufferUsage.shared_blks_read as u64;
         let combine_lim = pg_syms::io_combine_limit.max(1) as u32;
-        let seq = i64::from(lpage) > sr.miss_page
-            && i64::from(lpage) - sr.miss_page <= 2
-            && sr.stream.is_null();
+        let seq = i64::from(lpage) > sr.miss_page && i64::from(lpage) - sr.miss_page <= 2 && sr.stream.is_null();
         let end = if seq {
             let step = (sr.ra * 2).min(combine_lim).max(4);
             lpage.saturating_add(step).min(sr.npages)
@@ -146,21 +134,13 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
             lpage.min(sr.npages)
         };
         if seq {
-            op_io::sr_read_range(
-                core::ptr::from_mut(sr).cast(),
-                u64::from(lpage),
-                u64::from(end),
-            )?;
+            op_io::sr_read_range(core::ptr::from_mut(sr).cast(), u64::from(lpage), u64::from(end))?;
         }
         let (mut buf, mut us) = (0i32, 0u64);
         pg::sift_crt_pg_read_buffer(sr.index, blk, timed, &mut us, &mut buf)?;
         let reads_after = pg_syms::pgBufferUsage.shared_blks_read as u64;
         if reads_after != reads {
-            sr.miss_page = if seq {
-                i64::from(end) - 1
-            } else {
-                i64::from(lpage)
-            };
+            sr.miss_page = if seq { i64::from(end) - 1 } else { i64::from(lpage) };
             sr.ra = if seq { end - lpage } else { 0 };
             if timed && us >= SR_SLOW_US {
                 sr.slow += 1;
@@ -176,9 +156,7 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
     }
 }
 fn sr_pinned(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftError> {
-    let mut i = (0..SIFT_SR_PINS)
-        .find(|&i| sr.pin[i] == 0 || sr.pin_blk[i] == blk)
-        .unwrap_or(SIFT_SR_PINS);
+    let mut i = (0..SIFT_SR_PINS).find(|&i| sr.pin[i] == 0 || sr.pin_blk[i] == blk).unwrap_or(SIFT_SR_PINS);
     let buf = if i < SIFT_SR_PINS && sr.pin[i] != 0 {
         sr.pin[i]
     } else {
@@ -197,12 +175,7 @@ fn sr_pinned(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftEr
     sr.pin_blk[0] = blk;
     Ok(buf)
 }
-fn sr_bytes(
-    sr: &mut CStreamReader,
-    lpage: u32,
-    in_off: usize,
-    len: usize,
-) -> Result<*const u8, SiftError> {
+fn sr_bytes(sr: &mut CStreamReader, lpage: u32, in_off: usize, len: usize) -> Result<*const u8, SiftError> {
     let mut cur = sr.cur;
     let blk = page_block(sr, lpage, &mut cur);
     sr.cur = cur;
@@ -234,10 +207,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         let sr = &mut *sr_ptr;
         let size = u64::from(sr.npages) * (SIFT_PAGE_PAYLOAD as u64);
         if off > size || (len as u64) > size - off {
-            let msg = format!(
-                "Read of {len} bytes at offset {off} is past the end of segment {}.",
-                sr.gen_id
-            );
+            let msg = format!("Read of {len} bytes at offset {off} is past the end of segment {}.", sr.gen_id);
             return set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None);
         }
         let mut lpage = (off / (SIFT_PAGE_PAYLOAD as u64)) as u32;
@@ -294,12 +264,7 @@ pub unsafe fn sift_rs_r3_sr_get(
 unsafe extern "C" fn sr_no_more(_arg: *mut c_void, _off: *mut u64, _len: *mut u64) -> bool {
     false
 }
-pub unsafe extern "C" fn sift_sr_ahead(
-    sr_ptr: *mut CStreamReader,
-    next: CSrAheadFn,
-    arg: *mut c_void,
-    upto: u64,
-) {
+pub unsafe extern "C" fn sift_sr_ahead(sr_ptr: *mut CStreamReader, next: CSrAheadFn, arg: *mut c_void, upto: u64) {
     unsafe {
         let sr = &mut *sr_ptr;
         if q::sr_test_ahead_cold() != 0 {
@@ -313,11 +278,7 @@ pub unsafe extern "C" fn sift_sr_ahead(
             return;
         }
         q::sr_stream_end(sr_ptr.cast());
-        sr.ahead = if pg_syms::effective_io_concurrency > 0 {
-            next
-        } else {
-            None
-        };
+        sr.ahead = if pg_syms::effective_io_concurrency > 0 { next } else { None };
         sr.ahead_arg = arg;
         sr.pf_limit = (((upto / (SIFT_PAGE_PAYLOAD as u64)) as u32) + 1).min(sr.npages);
     }
@@ -343,10 +304,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch(
         }
         sr.ahead = Some(sr_no_more);
         sr.pf_limit = sr.npages;
-        write_res(
-            err,
-            op_io::sr_stream_begin(sr_ptr.cast(), u64::from(p_first), u64::from(p_last + 1), 1),
-        )
+        write_res(err, op_io::sr_stream_begin(sr_ptr.cast(), u64::from(p_first), u64::from(p_last + 1), 1))
     }
 }
 #[unsafe(no_mangle)]
@@ -364,10 +322,7 @@ pub unsafe extern "C" fn sift_sr_release(sr_ptr: *mut CStreamReader) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sr_set_strategy(
-    sr: *mut CStreamReader,
-    bas: *mut BufferAccessStrategyData,
-) {
+pub unsafe extern "C" fn sift_sr_set_strategy(sr: *mut CStreamReader, bas: *mut BufferAccessStrategyData) {
     unsafe { (*sr).bas = bas.cast() };
 }
 pub unsafe fn sift_rs_r3_sr_read_ranges(
@@ -382,11 +337,7 @@ pub unsafe fn sift_rs_r3_sr_read_ranges(
             *out_reads = 0;
             return SiftStatus::Ok;
         }
-        write_out_res(
-            out_reads,
-            err,
-            op_io::sr_read_ranges(crate::ffi_ptr(sr), crate::ffi_ptr(r), i64::from(n)),
-        )
+        write_out_res(out_reads, err, op_io::sr_read_ranges(crate::ffi_ptr(sr), crate::ffi_ptr(r), i64::from(n)))
     }
 }
 pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
@@ -396,15 +347,9 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (reads0, max_blks) = unsafe {
-        let cap = crate::c::sift_host_limit_get(
-            c"prefetch_blocks".as_ptr(),
-            SIFT_PREFETCH_MAX_BLKS as i64,
-        )
-        .clamp(1, SIFT_PREFETCH_MAX_BLKS as i64) as usize;
-        (
-            pg_syms::pgBufferUsage.shared_blks_read as u64,
-            (q::sr_prefetch_lim() as usize).clamp(1, cap),
-        )
+        let cap = crate::c::sift_host_limit_get(c"prefetch_blocks".as_ptr(), SIFT_PREFETCH_MAX_BLKS as i64)
+            .clamp(1, SIFT_PREFETCH_MAX_BLKS as i64) as usize;
+        (pg_syms::pgBufferUsage.shared_blks_read as u64, (q::sr_prefetch_lim() as usize).clamp(1, cap))
     };
     let mut blks: Vec<u32> = Vec::with_capacity(max_blks);
     let count = n.max(0) as usize;
@@ -426,11 +371,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
                 let st = unsafe {
                     write_res(
                         err,
-                        op_io::sr_multi_wave(
-                            crate::ffi_ptr(mr.sr),
-                            crate::ffi_ptr(blks.as_ptr()),
-                            blks.len() as i64,
-                        ),
+                        op_io::sr_multi_wave(crate::ffi_ptr(mr.sr), crate::ffi_ptr(blks.as_ptr()), blks.len() as i64),
                     )
                 };
                 if !st.is_ok() {
@@ -445,14 +386,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
         blks.dedup();
         let sr0 = unsafe { (*ranges).sr };
         let st = unsafe {
-            write_res(
-                err,
-                op_io::sr_multi_wave(
-                    crate::ffi_ptr(sr0),
-                    crate::ffi_ptr(blks.as_ptr()),
-                    blks.len() as i64,
-                ),
-            )
+            write_res(err, op_io::sr_multi_wave(crate::ffi_ptr(sr0), crate::ffi_ptr(blks.as_ptr()), blks.len() as i64))
         };
         if !st.is_ok() {
             return st;

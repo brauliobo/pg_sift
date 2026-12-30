@@ -4,12 +4,11 @@
 use crate::cte::body_driver::{CAL_END_DAY, CAL_MIN_DAY, CAL_USECS_PER_DAY};
 use crate::cte::props_series::{CtePropsSeriesHost, eval_series_fn_driver};
 use crate::pg_ast::{
-    EC_ALLOW_EXPR_EQ, EC_LEVEL0_ONLY, PG_JOIN_ANTI, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT,
-    PG_JOIN_SEMI, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
-    PG_NODE_SUBLINK, PG_NODE_VAR, PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT,
-    PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE,
-    PG_Q_HAS_OFFSET, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SORT,
-    PG_Q_HAS_SRFS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_SEC_QUALS,
+    EC_ALLOW_EXPR_EQ, EC_LEVEL0_ONLY, PG_JOIN_ANTI, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI,
+    PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SUBLINK, PG_NODE_VAR,
+    PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING,
+    PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
+    PG_Q_HAS_SORT, PG_Q_HAS_SRFS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_SEC_QUALS,
     PG_RTE_SUBQUERY, PG_RTE_VALUES, PgAstRead, PgJoinInfo, PgPtr, list_ptrs, rte_at,
 };
 
@@ -146,12 +145,7 @@ pub trait CtePropsHost: CtePropsSeriesHost {
     fn expr_const_free_quiet(&mut self, expr: PgPtr) -> Result<bool, Self::Error>;
     fn tle_expr(&self, te: PgPtr) -> PgPtr;
     fn exists_sublink_query(&self, c: PgPtr) -> PgPtr;
-    fn quals_ec_safe_seen(
-        &mut self,
-        quals: PgPtr,
-        flags: u8,
-        seen: &mut Vec<PgPtr>,
-    ) -> Result<bool, Self::Error>;
+    fn quals_ec_safe_seen(&mut self, quals: PgPtr, flags: u8, seen: &mut Vec<PgPtr>) -> Result<bool, Self::Error>;
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn qual_is_strict_or_nulltest(&mut self, qual: PgPtr) -> Result<bool, Self::Error>;
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
@@ -192,12 +186,8 @@ struct SeriesRelUnpack {
 
 fn series_query_jointree<H: CtePropsHost>(h: &H, q: PgPtr) -> Option<PgJoinInfo> {
     let qi = h.query_info(q);
-    const BAD: u32 = PG_Q_HAS_AGGS
-        | PG_Q_HAS_GROUP_CLAUSE
-        | PG_Q_HAS_GSETS
-        | PG_Q_HAS_HAVING
-        | PG_Q_HAS_WINDOW
-        | PG_Q_HAS_SRFS;
+    const BAD: u32 =
+        PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_GSETS | PG_Q_HAS_HAVING | PG_Q_HAS_WINDOW | PG_Q_HAS_SRFS;
     if (qi.flags & BAD) != 0 || qi.jointree.is_none() {
         return None;
     }
@@ -226,11 +216,7 @@ fn series_rel_unpack<H: CtePropsHost>(
     };
     let j1 = h.join_info(n1);
     let j2 = h.join_info(n2);
-    if j1.kind != PG_NODE_RANGE_TBL_REF
-        || j2.kind != PG_NODE_RANGE_TBL_REF
-        || j1.rti <= 0
-        || j2.rti <= 0
-    {
+    if j1.kind != PG_NODE_RANGE_TBL_REF || j2.kind != PG_NODE_RANGE_TBL_REF || j1.rti <= 0 || j2.rti <= 0 {
         return Ok(None);
     }
     let rq = h.resolve_values_rtes(q, outer_queries)?;
@@ -257,19 +243,10 @@ fn series_rel_unpack<H: CtePropsHost>(
     {
         return Ok(None);
     }
-    Ok(Some(SeriesRelUnpack {
-        rq,
-        r1,
-        r2,
-        values_lists: vl,
-        rtf: h.list_nth(ri2.aux, 0),
-    }))
+    Ok(Some(SeriesRelUnpack { rq, r1, r2, values_lists: vl, rtf: h.list_nth(ri2.aux, 0) }))
 }
 
-fn series_single_fn_unpack<H: CtePropsHost>(
-    h: &mut H,
-    q: PgPtr,
-) -> Result<Option<(u32, PgPtr)>, H::Error> {
+fn series_single_fn_unpack<H: CtePropsHost>(h: &mut H, q: PgPtr) -> Result<Option<(u32, PgPtr)>, H::Error> {
     let Some(fj) = series_query_jointree(h, q) else {
         return Ok(None);
     };
@@ -313,13 +290,7 @@ pub fn run_series_eval_fn<H: CtePropsHost>(
     };
     if want_expr_only {
         return match h.fold_spine_expr(sub)? {
-            Some(folded) => Ok((
-                SeriesEvalResult {
-                    ok: true,
-                    ..SeriesEvalResult::default()
-                },
-                folded,
-            )),
+            Some(folded) => Ok((SeriesEvalResult { ok: true, ..SeriesEvalResult::default() }, folded)),
             None => Ok((SeriesEvalResult::default(), PgPtr::default())),
         };
     }
@@ -373,15 +344,13 @@ pub fn run_series_nonempty_ex<H: CtePropsHost>(
         return Ok(false);
     };
     if proof == SPINE_DISTINCT
-        || (proof == SPINE_NONCONSTANT
-            && !h.series_column_ref(u.rq, u.r1, u.r2, u.values_lists, tracked)?)
+        || (proof == SPINE_NONCONSTANT && !h.series_column_ref(u.rq, u.r1, u.r2, u.values_lists, tracked)?)
     {
         return h.series_multi_ok(u.rq, u.values_lists, u.r1, u.r2, u.rtf, tracked);
     }
     let fexpr = h.rtf_funcexpr(u.rtf);
     for row in list_ptrs(h, u.values_lists) {
-        if let Some(sub) =
-            h.subst_series_expr(fexpr, u.r1, 0, 0, PgPtr::default(), PgPtr::default(), row)?
+        if let Some(sub) = h.subst_series_expr(fexpr, u.r1, 0, 0, PgPtr::default(), PgPtr::default(), row)?
             && eval_series_fn_driver(h, sub, false, false, false)?.ok
         {
             return Ok(true);
@@ -390,13 +359,7 @@ pub fn run_series_nonempty_ex<H: CtePropsHost>(
     Ok(false)
 }
 
-fn series_expr_safe<H: CtePropsHost>(
-    h: &mut H,
-    n: PgPtr,
-    r2: u32,
-    lo_d: i32,
-    hi_d: i32,
-) -> Result<bool, H::Error> {
+fn series_expr_safe<H: CtePropsHost>(h: &mut H, n: PgPtr, r2: u32, lo_d: i32, hi_d: i32) -> Result<bool, H::Error> {
     if n.is_none() {
         return Ok(true);
     }
@@ -427,14 +390,9 @@ fn series_expr_safe<H: CtePropsHost>(
 }
 
 /// Public entry for `sift_cte_series_query_safe`.
-pub fn run_series_query_safe<H: CtePropsHost>(
-    h: &mut H,
-    q: PgPtr,
-    outer_queries: PgPtr,
-) -> Result<bool, H::Error> {
+pub fn run_series_query_safe<H: CtePropsHost>(h: &mut H, q: PgPtr, outer_queries: PgPtr) -> Result<bool, H::Error> {
     let qi = h.query_info(q);
-    const BAD: u32 =
-        PG_Q_HAS_SETOPS | PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET | PG_Q_HAS_SORT | PG_Q_HAS_DISTINCT;
+    const BAD: u32 = PG_Q_HAS_SETOPS | PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET | PG_Q_HAS_SORT | PG_Q_HAS_DISTINCT;
     if (qi.flags & BAD) != 0 {
         return Ok(false);
     }
@@ -449,11 +407,7 @@ pub fn run_series_query_safe<H: CtePropsHost>(
         }
         for te in list_ptrs(h, qi.tlist) {
             let raw = h.tle_expr(te);
-            let folded = if h.contain_var_clause(raw)? {
-                h.fold_spine_expr(raw)?
-            } else {
-                h.fold_values_expr(raw)?
-            };
+            let folded = if h.contain_var_clause(raw)? { h.fold_spine_expr(raw)? } else { h.fold_values_expr(raw)? };
             let Some(e) = folded else {
                 return Ok(false);
             };
@@ -466,9 +420,7 @@ pub fn run_series_query_safe<H: CtePropsHost>(
     let fexpr = h.rtf_funcexpr(u.rtf);
     let tlist = list_ptrs(h, h.query_info(u.rq).tlist);
     for row in list_ptrs(h, u.values_lists) {
-        let Some(sub) =
-            h.subst_series_expr(fexpr, u.r1, 0, 0, PgPtr::default(), PgPtr::default(), row)?
-        else {
+        let Some(sub) = h.subst_series_expr(fexpr, u.r1, 0, 0, PgPtr::default(), PgPtr::default(), row)? else {
             return Ok(false);
         };
         let res = eval_series_fn_driver(h, sub, false, false, false)?;
@@ -476,23 +428,12 @@ pub fn run_series_query_safe<H: CtePropsHost>(
             return Ok(false);
         }
         for &te in &tlist {
-            let Some(se) = h.subst_series_expr(
-                h.tle_expr(te),
-                u.r1,
-                u.r2,
-                0,
-                PgPtr::default(),
-                PgPtr::default(),
-                row,
-            )?
+            let Some(se) =
+                h.subst_series_expr(h.tle_expr(te), u.r1, u.r2, 0, PgPtr::default(), PgPtr::default(), row)?
             else {
                 return Ok(false);
             };
-            let folded = if h.contain_var_clause(se)? {
-                h.fold_spine_expr(se)?
-            } else {
-                h.fold_values_expr(se)?
-            };
+            let folded = if h.contain_var_clause(se)? { h.fold_spine_expr(se)? } else { h.fold_values_expr(se)? };
             let Some(e) = folded else {
                 return Ok(false);
             };
@@ -514,16 +455,11 @@ pub fn run_rel_unnullable_in_from<H: PgAstRead + ?Sized>(h: &H, n: PgPtr, rti: u
         return ji.rti == rti as i32;
     }
     if ji.kind == PG_NODE_FROM_EXPR {
-        return h
-            .list_items(ji.a)
-            .into_iter()
-            .any(|e| run_rel_unnullable_in_from(h, e, rti));
+        return h.list_items(ji.a).into_iter().any(|e| run_rel_unnullable_in_from(h, e, rti));
     }
     if ji.kind == PG_NODE_JOIN_EXPR {
         return match ji.jtype {
-            PG_JOIN_INNER => {
-                run_rel_unnullable_in_from(h, ji.a, rti) || run_rel_unnullable_in_from(h, ji.b, rti)
-            }
+            PG_JOIN_INNER => run_rel_unnullable_in_from(h, ji.a, rti) || run_rel_unnullable_in_from(h, ji.b, rti),
             PG_JOIN_LEFT | PG_JOIN_SEMI | PG_JOIN_ANTI => run_rel_unnullable_in_from(h, ji.a, rti),
             PG_JOIN_RIGHT => run_rel_unnullable_in_from(h, ji.b, rti),
             _ => false,
@@ -628,16 +564,14 @@ pub fn run_exists_same_srf<H: CtePropsHost>(
             er = rte;
             break;
         }
-        if ri.kind != PG_RTE_SUBQUERY || ri.subquery.is_none() || (ri.flags & PG_RTE_SEC_QUALS) != 0
-        {
+        if ri.kind != PG_RTE_SUBQUERY || ri.subquery.is_none() || (ri.flags & PG_RTE_SEC_QUALS) != 0 {
             return Ok(false);
         }
         let sub_tlist = h.query_info(ri.subquery).tlist;
         let mut next_seen = Vec::new();
         let mut other_seen = Vec::new();
         for &prev in &seen_lhs {
-            let Some((folded, is_other)) =
-                h.remap_seen_lhs_step(prev, rti, sub_tlist, (path_rtis.len() + 1) as i32)?
+            let Some((folded, is_other)) = h.remap_seen_lhs_step(prev, rti, sub_tlist, (path_rtis.len() + 1) as i32)?
             else {
                 return Ok(false);
             };
@@ -655,17 +589,7 @@ pub fn run_exists_same_srf<H: CtePropsHost>(
         seen_lhs = next_seen;
         cur = ri.subquery;
     }
-    if er.is_none()
-        || !h.match_srf_rte(
-            body,
-            reader_varno,
-            fn_rte,
-            depth,
-            er,
-            path_rtis.len() as i32,
-            tvars,
-        )?
-    {
+    if er.is_none() || !h.match_srf_rte(body, reader_varno, fn_rte, depth, er, path_rtis.len() as i32, tvars)? {
         return Ok(false);
     }
     h.exists_body_quiet_without_srf(parents_top_first, body, sq, &path_rtis, safe_queries)

@@ -5,8 +5,8 @@ use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_f1_col::maint::DvMove;
 use sift_f1_col::maint_pick::{
-    SettledCut, SettledState, cheapest_window_start, dv_rekey_lookup, relocated_moves_from_recut,
-    share_superblock, span_cover, spans_apart,
+    SettledCut, SettledState, cheapest_window_start, dv_rekey_lookup, relocated_moves_from_recut, share_superblock,
+    span_cover, spans_apart,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -51,11 +51,7 @@ fn current_cut(work_mem_kb: c_int) -> SettledCut {
     let segment_kb = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let segment_kb = 0;
-    SettledCut {
-        part_kb: MAINT_PART_KB.load(Ordering::Relaxed),
-        work_mem_kb,
-        segment_kb,
-    }
+    SettledCut { part_kb: MAINT_PART_KB.load(Ordering::Relaxed), work_mem_kb, segment_kb }
 }
 pub(crate) unsafe fn sift_rs_maint_segs_settle(
     index_oid: u32,
@@ -77,30 +73,19 @@ pub(crate) unsafe fn sift_rs_maint_merge_settled(
     let slice = unsafe { opt_slice(sel, n.max(0) as usize) };
     with_settled_state(|st| st.is_settled(index_oid, cut, slice.iter().map(|e| e.seg_gen)))
 }
-pub(crate) unsafe fn sift_rs_maint_share_superblock(
-    a: *const SbSpansC,
-    b: *const SbSpansC,
-    allowed: c_int,
-) -> bool {
+pub(crate) unsafe fn sift_rs_maint_share_superblock(a: *const SbSpansC, b: *const SbSpansC, allowed: c_int) -> bool {
     unsafe {
         if a.is_null() || b.is_null() {
             return false;
         }
         let (ar, br) = (&*a, &*b);
-        let (sa, sb) = (
-            opt_slice(ar.r, ar.n as usize),
-            opt_slice(br.r, br.n as usize),
-        );
+        let (sa, sb) = (opt_slice(ar.r, ar.n as usize), opt_slice(br.r, br.n as usize));
         let va: Vec<(u32, u32)> = sa.iter().map(|s| (s.lo, s.hi)).collect();
         let vb: Vec<(u32, u32)> = sb.iter().map(|s| (s.lo, s.hi)).collect();
         share_superblock(&va, &vb, allowed.max(0) as u64)
     }
 }
-pub(crate) unsafe fn sift_rs_maint_spans_apart(
-    spans: *const SbSpansC,
-    n: c_int,
-    allowed: c_int,
-) -> bool {
+pub(crate) unsafe fn sift_rs_maint_spans_apart(spans: *const SbSpansC, n: c_int, allowed: c_int) -> bool {
     unsafe {
         let nu = n.max(0) as usize;
         if nu < 2 || spans.is_null() {
@@ -117,11 +102,7 @@ pub(crate) unsafe fn sift_rs_maint_spans_apart(
         spans_apart(iv, allowed.max(0) as u64)
     }
 }
-pub(crate) unsafe fn sift_rs_maint_cheapest_window(
-    sel: *mut SiftSegEntry,
-    n: c_int,
-    fan: c_int,
-) -> c_int {
+pub(crate) unsafe fn sift_rs_maint_cheapest_window(sel: *mut SiftSegEntry, n: c_int, fan: c_int) -> c_int {
     let nu = n.max(0) as usize;
     let fu = fan.max(1) as usize;
     if nu <= fu || sel.is_null() {
@@ -148,13 +129,7 @@ pub(crate) fn sift_rs_maint_span_cover(sp: &mut [KeySpanC], nspan: u64) -> f64 {
 }
 impl From<&SiftDvMoveC> for DvMove {
     fn from(m: &SiftDvMoveC) -> Self {
-        Self {
-            gen_old: m.seg_gen,
-            unit_old: m.unit,
-            nunits: m.nunits,
-            gen_new: m.gen2,
-            unit_new: m.unit2,
-        }
+        Self { gen_old: m.seg_gen, unit_old: m.unit, nunits: m.nunits, gen_new: m.gen2, unit_new: m.unit2 }
     }
 }
 pub(crate) fn sift_rs_dv_rekey_target(

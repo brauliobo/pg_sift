@@ -48,11 +48,7 @@ pub unsafe extern "C" fn sift_tbl_f2_paths_ready(
     store: *mut crate::types::CSiftF2Store,
 ) -> bool {
     // SAFETY: caller passes valid relation and store pointers.
-    unsafe {
-        crate::common::tbl_pg_out(rel, false, |out| {
-            crate::leaf::aux::pth_ready_try(rel, store, out)
-        })
-    }
+    unsafe { crate::common::tbl_pg_out(rel, false, |out| crate::leaf::aux::pth_ready_try(rel, store, out)) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_flush_all_slabs(rel: *mut sift_abi::HostRel) {
     // SAFETY: caller passes valid relation pointer.
@@ -65,11 +61,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_block(
     // SAFETY: caller passes valid scan and sample state pointers.
     unsafe {
         crate::common::tbl_pg_out(sift_pg_tbl_scan_rel(scan).cast(), false, |out| {
-            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(
-                scan,
-                scanstate.cast(),
-                out,
-            )
+            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate.cast(), out)
         })
     }
 }
@@ -81,12 +73,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
     // SAFETY: caller passes valid scan, sample state, and slot pointers.
     unsafe {
         crate::common::tbl_pg_out(sift_pg_tbl_scan_rel(scan).cast(), false, |out| {
-            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(
-                scan,
-                scanstate.cast(),
-                slot,
-                out,
-            )
+            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(scan, scanstate.cast(), slot, out)
         })
     }
 }
@@ -100,14 +87,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
     // SAFETY: caller passes valid scan, slot, and bitmap output pointers.
     unsafe {
         crate::common::tbl_pg_out(sift_pg_tbl_scan_rel(scan).cast(), false, |out| {
-            crate::leaf::page_smp::smp_bitmap_next_try(
-                scan,
-                slot,
-                recheck,
-                lossy_pages,
-                exact_pages,
-                out,
-            )
+            crate::leaf::page_smp::smp_bitmap_next_try(scan, slot, recheck, lossy_pages, exact_pages, out)
         })
     }
 }
@@ -136,9 +116,7 @@ pub unsafe fn sift_tbl_f2_paths_check_opt(rel: *mut sift_abi::HostRel, value: *c
     // SAFETY: caller passes valid relation and C string pointers.
     unsafe {
         let relid = sift_r3_host_rel_oid(rel);
-        crate::common::tbl_pg_void(rel, || {
-            crate::f2::defaults_paths::sift_rs_tbl_f2_paths_check_opt(rel, relid, value)
-        })
+        crate::common::tbl_pg_void(rel, || crate::f2::defaults_paths::sift_rs_tbl_f2_paths_check_opt(rel, relid, value))
     }
 }
 pub unsafe extern "C" fn sift_tbl_blob_read(
@@ -151,9 +129,7 @@ pub unsafe extern "C" fn sift_tbl_blob_read(
 ) -> usize {
     // SAFETY: caller passes valid relation, ref bytes, and memory context.
     unsafe {
-        pg_result_out(rel, 0usize, |out| {
-            crate::f2::blob::sift_rs_tbl_blob_read(rel, ref_bytes, ref_len, dst_cx, out)
-        })
+        pg_result_out(rel, 0usize, |out| crate::f2::blob::sift_rs_tbl_blob_read(rel, ref_bytes, ref_len, dst_cx, out))
     }
 }
 pub unsafe extern "C" fn sift_tbl_blob_release_ref(
@@ -183,8 +159,9 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
 ) -> *mut crate::common::CSiftF2ColMap {
     // SAFETY: caller passes valid store, relation, part, and memory context.
     unsafe {
-        crate::common::tbl_pg_val(rel, || {
-            Ok(crate::f2::ddl::sift_rs_tbl_f2_build_col_map(store, rel, part, cx)?.cast())
-        })
+        crate::common::tbl_pg_val(
+            rel,
+            || Ok(crate::f2::ddl::sift_rs_tbl_f2_build_col_map(store, rel, part, cx)?.cast()),
+        )
     }
 }

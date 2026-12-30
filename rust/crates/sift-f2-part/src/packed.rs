@@ -7,8 +7,8 @@
 
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
 use sift_f2_wire::tags::{
-    SIFT_PACKED_MAGIC, SIFT_PACKED_MAX_SLOTS, SIFT_PACKED_VERSION, SIFT_PART_FLAG_BUILT,
-    SIFT_PART_FLAG_INLINE_STREAM, SiftPackedPageData, SiftPartHeaderData,
+    SIFT_PACKED_MAGIC, SIFT_PACKED_MAX_SLOTS, SIFT_PACKED_VERSION, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_INLINE_STREAM,
+    SiftPackedPageData, SiftPartHeaderData,
 };
 use sift_host::{RelHandle, SiftError};
 
@@ -42,9 +42,7 @@ fn decode_packed_page(raw: &[u8; BLCKSZ], blk: u32) -> Result<SiftPackedPageData
     pr.verify_sum()?;
     let payload = pr.payload();
     if payload.len() < SiftPackedPageData::WIRE_SIZE {
-        return Err(corrupt(format!(
-            "block {blk}: packed page header truncated"
-        )));
+        return Err(corrupt(format!("block {blk}: packed page header truncated")));
     }
     let pp = SiftPackedPageData::decode(payload)?;
     if pp.magic != SIFT_PACKED_MAGIC
@@ -54,9 +52,7 @@ fn decode_packed_page(raw: &[u8; BLCKSZ], blk: u32) -> Result<SiftPackedPageData
         || usize::from(pp.used_end) > payload.len()
         || pp.reserved != 0
     {
-        return Err(corrupt(format!(
-            "block {blk}: packed page has invalid magic, version, nslots, or used_end"
-        )));
+        return Err(corrupt(format!("block {blk}: packed page has invalid magic, version, nslots, or used_end")));
     }
     Ok(pp)
 }
@@ -81,45 +77,27 @@ pub(crate) fn open_packed_slot_from_page<H: PartHost>(
             break;
         }
     }
-    let at = found.ok_or_else(|| {
-        corrupt(format!(
-            "block {blk}: packed page has no slot for part {part_gen}"
-        ))
-    })?;
+    let at = found.ok_or_else(|| corrupt(format!("block {blk}: packed page has no slot for part {part_gen}")))?;
     let slot = pp.slots[at];
     let off = usize::from(slot.off);
     let len = usize::from(slot.len);
-    if off < SiftPackedPageData::WIRE_SIZE || (off % 8) != 0 || off + len > usize::from(pp.used_end)
-    {
-        return Err(corrupt(format!(
-            "block {blk}: slot {at} lies outside packed page payload"
-        )));
+    if off < SiftPackedPageData::WIRE_SIZE || (off % 8) != 0 || off + len > usize::from(pp.used_end) {
+        return Err(corrupt(format!("block {blk}: slot {at} lies outside packed page payload")));
     }
     if part_id != sift_f2_wire::page::SIFT_PART_ID_ANY && slot.part_id != part_id {
         return Err(corrupt(format!("block {blk}: slot {at} part_id mismatch")));
     }
     let slot_bytes = &payload[off..off + len];
-    if len >= SiftPartHeaderData::WIRE_SIZE && crate::le::u32_at(slot_bytes, 0) == PACKED_PGLZ_MAGIC
-    {
+    if len >= SiftPartHeaderData::WIRE_SIZE && crate::le::u32_at(slot_bytes, 0) == PACKED_PGLZ_MAGIC {
         return Err(crate::unsupported(
             format!("block {blk}: packed slot {at} uses PostgreSQL pglz compression"),
             "Decompress pglz slots via C host shim or write uncompressed slots.",
         ));
     }
 
-    let mut part = parse_part_payload(
-        host,
-        rel,
-        slot_bytes.to_vec(),
-        blk,
-        part_gen,
-        slot.part_id,
-        true,
-    )?;
+    let mut part = parse_part_payload(host, rel, slot_bytes.to_vec(), blk, part_gen, slot.part_id, true)?;
     if (part.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) == 0 {
-        return Err(corrupt(format!(
-            "block {blk}: packed slot {at} holds a part without INLINE_STREAM"
-        )));
+        return Err(corrupt(format!("block {blk}: packed slot {at} holds a part without INLINE_STREAM")));
     }
     part.is_packed = true;
     part.pack_slot = at as u8;

@@ -14,9 +14,9 @@ use sift_f2_cube::list_cube_pf::{SIFT_SLC_PF_BINS, SiftScopeListCubePfCell};
 use sift_host::{Host, SiftError};
 
 use super::exec::{
-    LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT,
-    LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC, LcFilterDescC, LcGroupKeyC, SIFT_SLC_MAX_STR,
-    SIFT_SLC_MAX_VAL, lc_bucket_of_ex, lc_eval_filter, lc_kahan_add, lc_passes_where,
+    LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT, LC_ATT_PF_VAL_BASE,
+    LcAggAccC, LcAggDescC, LcFilterDescC, LcGroupKeyC, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL, lc_bucket_of_ex,
+    lc_eval_filter, lc_kahan_add, lc_passes_where,
 };
 
 #[inline]
@@ -49,14 +49,7 @@ fn apply_count(dst: &mut u64, delta: u64, subtract: bool) -> bool {
 }
 
 #[inline]
-fn apply_val_agg(
-    acc: &mut LcAggAccC,
-    cnt: u64,
-    sum: f64,
-    mn: f64,
-    mx: f64,
-    subtract: bool,
-) -> bool {
+fn apply_val_agg(acc: &mut LcAggAccC, cnt: u64, sum: f64, mn: f64, mx: f64, subtract: bool) -> bool {
     if cnt == 0 {
         return true;
     }
@@ -162,18 +155,13 @@ impl OverlayLcTable {
         }
         let gk = LcGroupKeyC {
             scope_key: if params.by_key { scope_key } else { 0 },
-            bucket: if params.by_month {
-                lc_bucket_of_ex(time_b, params.grain, is_day)
-            } else {
-                0
-            },
+            bucket: if params.by_month { lc_bucket_of_ex(time_b, params.grain, is_day) } else { 0 },
             str_id: sids,
         };
         let next_idx = self.keys.len();
         *self.index.entry(gk).or_insert_with(|| {
             self.keys.push(gk);
-            self.aggs
-                .resize(self.aggs.len() + self.naggs, LcAggAccC::default());
+            self.aggs.resize(self.aggs.len() + self.naggs, LcAggAccC::default());
             self.live_rows.push(0);
             next_idx
         })
@@ -222,9 +210,7 @@ impl OverlayLcTable {
         track_live: bool,
     ) -> bool {
         for c in cells {
-            if c.group_idx != lc_group_idx
-                || (params.ranged && (c.month < params.t_lo || c.month > params.t_hi))
-            {
+            if c.group_idx != lc_group_idx || (params.ranged && (c.month < params.t_lo || c.month > params.t_hi)) {
                 continue;
             }
             let live_d = track_live.then_some(c.elem_count);
@@ -256,8 +242,7 @@ impl OverlayLcTable {
                     }
                 }
                 let acc = &mut self.aggs[base + j];
-                if a.attno >= LC_ATT_ELEM_VAL_NN_BASE
-                    && (a.attno - LC_ATT_ELEM_VAL_NN_BASE) < (SIFT_SLC_MAX_VAL as i32)
+                if a.attno >= LC_ATT_ELEM_VAL_NN_BASE && (a.attno - LC_ATT_ELEM_VAL_NN_BASE) < (SIFT_SLC_MAX_VAL as i32)
                 {
                     let vidx = (a.attno - LC_ATT_ELEM_VAL_NN_BASE) as usize;
                     if !apply_count(&mut acc.cnt, c.val_count[vidx], subtract) {
@@ -267,8 +252,7 @@ impl OverlayLcTable {
                     if !apply_count(&mut acc.cnt, c.elem_count, subtract) {
                         return false;
                     }
-                } else if a.kind == 1 && a.attno >= 100 && a.attno < 100 + (SIFT_SLC_MAX_STR as i32)
-                {
+                } else if a.kind == 1 && a.attno >= 100 && a.attno < 100 + (SIFT_SLC_MAX_STR as i32) {
                     let sidx = (a.attno - 100) as usize;
                     if sid[sidx] >= 0 && !apply_count(&mut acc.cnt, c.elem_count, subtract) {
                         return false;
@@ -307,10 +291,7 @@ impl OverlayLcTable {
         need_minmax: bool,
         overlay: &OverlayMemberMask<'_>,
     ) -> bool {
-        let want_dist_mem = params
-            .aggs
-            .iter()
-            .any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
+        let want_dist_mem = params.aggs.iter().any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
         let rem_for_key = overlay.removed_members.get(&sk);
         for c in cells {
             if c.group_idx != lc_group_idx
@@ -337,10 +318,8 @@ impl OverlayLcTable {
             };
             if want_dist_mem && !subtract {
                 if self.confirmed_members.len() <= row_idx {
-                    self.confirmed_members
-                        .resize_with(row_idx + 1, HashSet::new);
-                    self.uncertain_members
-                        .resize_with(row_idx + 1, HashSet::new);
+                    self.confirmed_members.resize_with(row_idx + 1, HashSet::new);
+                    self.uncertain_members.resize_with(row_idx + 1, HashSet::new);
                 }
                 for &ord in &c.member_ords {
                     let Some(&mid) = members.get(ord as usize) else {
@@ -369,9 +348,7 @@ impl OverlayLcTable {
                     if !apply_count(&mut acc.cnt, c.fact_count, subtract) {
                         return false;
                     }
-                } else if a.attno >= LC_ATT_PF_VAL_BASE
-                    && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32)
-                {
+                } else if a.attno >= LC_ATT_PF_VAL_BASE && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32) {
                     let vidx = (a.attno - LC_ATT_PF_VAL_BASE) as usize;
                     if !apply_val_agg(
                         acc,
@@ -422,12 +399,7 @@ impl OverlayLcTable {
                 distinct_members[i] = confirmed.map_or(0, |c| c.len() as u64);
             }
         }
-        Some(OverlayLcResult {
-            keys: self.keys,
-            aggs: self.aggs,
-            live_rows: self.live_rows,
-            distinct_members,
-        })
+        Some(OverlayLcResult { keys: self.keys, aggs: self.aggs, live_rows: self.live_rows, distinct_members })
     }
 }
 
@@ -469,15 +441,8 @@ pub fn fold_list_cube_with_overlay<'a>(
     keys_read: &mut u64,
     mut check_interrupts: impl FnMut() -> Result<(), SiftError>,
 ) -> Result<Option<OverlayLcResult>, SiftError> {
-    let need_minmax = params
-        .aggs
-        .iter()
-        .any(|a| a.kind == SAGG_MIN || a.kind == SAGG_MAX);
-    let want_dist_mem = params.need_pf
-        && params
-            .aggs
-            .iter()
-            .any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
+    let need_minmax = params.aggs.iter().any(|a| a.kind == SAGG_MIN || a.kind == SAGG_MAX);
+    let want_dist_mem = params.need_pf && params.aggs.iter().any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
     let mut tab = OverlayLcTable::new(params.aggs.len());
     let sources: [(Option<&ListCubeReader<'a>>, u8, Option<&[i32]>, bool, bool); 3] = [
         (Some(base_reader), params.lc_group_idx, None, false, true),
@@ -497,16 +462,7 @@ pub fn fold_list_cube_with_overlay<'a>(
                 let Ok(cells) = rdr.read_key(sk, host) else {
                     return Ok(None);
                 };
-                if !tab.fold_elem_cells(
-                    sk,
-                    &cells,
-                    gi,
-                    params,
-                    remap,
-                    subtract,
-                    need_minmax,
-                    !params.need_pf,
-                ) {
+                if !tab.fold_elem_cells(sk, &cells, gi, params, remap, subtract, need_minmax, !params.need_pf) {
                     return Ok(None);
                 }
             }

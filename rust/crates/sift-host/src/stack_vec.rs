@@ -26,19 +26,12 @@ impl<T: Copy + Default, const N: usize> Default for StackVec<T, N> {
 impl<T: Copy + Default, const N: usize> StackVec<T, N> {
     #[inline]
     pub fn new() -> Self {
-        Self(Storage::Inline {
-            buf: [T::default(); N],
-            len: 0,
-        })
+        Self(Storage::Inline { buf: [T::default(); N], len: 0 })
     }
 
     #[inline]
     pub fn with_capacity(cap: usize) -> Self {
-        if cap <= N {
-            Self::new()
-        } else {
-            Self(Storage::Heap(Vec::with_capacity(cap)))
-        }
+        if cap <= N { Self::new() } else { Self(Storage::Heap(Vec::with_capacity(cap))) }
     }
 
     #[inline]
@@ -46,10 +39,7 @@ impl<T: Copy + Default, const N: usize> StackVec<T, N> {
         if src.len() <= N {
             let mut buf = [T::default(); N];
             buf[..src.len()].copy_from_slice(src);
-            Self(Storage::Inline {
-                buf,
-                len: src.len(),
-            })
+            Self(Storage::Inline { buf, len: src.len() })
         } else {
             Self(Storage::Heap(src.to_vec()))
         }
@@ -67,10 +57,7 @@ impl<T: Copy + Default, const N: usize> StackVec<T, N> {
 
     /// Fallibly builds a `StackVec` of `len` elements by invoking `f(i)` for `0..len`.
     #[inline]
-    pub fn try_from_fn<E>(
-        len: usize,
-        mut f: impl FnMut(usize) -> Result<T, E>,
-    ) -> Result<Self, E> {
+    pub fn try_from_fn<E>(len: usize, mut f: impl FnMut(usize) -> Result<T, E>) -> Result<Self, E> {
         let mut out = Self::with_capacity(len);
         for i in 0..len {
             out.push(f(i)?);

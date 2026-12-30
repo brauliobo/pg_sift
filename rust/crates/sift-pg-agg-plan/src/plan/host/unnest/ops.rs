@@ -26,11 +26,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 fd_set(sa, FD_SCALARARRAYOPEXPR_USEOR, 1);
                 fd_set(sa, FD_SCALARARRAYOPEXPR_INPUTCOLLID, u64::from(r.u32s[1]));
                 fd_set_ptr(sa, FD_SCALARARRAYOPEXPR_ARGS, args);
-                fd_set(
-                    sa,
-                    FD_SCALARARRAYOPEXPR_LOCATION,
-                    i64::from(r.i32s[1]) as u64,
-                );
+                fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, i64::from(r.i32s[1]) as u64);
                 r.arg0 = sa;
             }
             2 => {
@@ -47,10 +43,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
             3 => {
                 let w = new_node(
                     12,
-                    [
-                        (FD_CASEWHEN_EXPR, (r.arg0) as usize as u64),
-                        (FD_CASEWHEN_RESULT, (r.arg1) as usize as u64),
-                    ],
+                    [(FD_CASEWHEN_EXPR, (r.arg0) as usize as u64), (FD_CASEWHEN_RESULT, (r.arg1) as usize as u64)],
                 )?;
                 let c = pg::make_or_copy(11, ptr::null_mut())?;
                 let wl = pg::list1(w)?;
@@ -93,18 +86,10 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
             }
             if r.i32s[3] != 0 {
                 let cur = fd_get(r.arg0, FD_VAR_VARLEVELSUP) as u32;
-                fd_set(
-                    r.arg0,
-                    FD_VAR_VARLEVELSUP,
-                    u64::from(cur.wrapping_add(r.i32s[3] as u32)),
-                );
+                fd_set(r.arg0, FD_VAR_VARLEVELSUP, u64::from(cur.wrapping_add(r.i32s[3] as u32)));
             }
             if r.i32s[4] == 1 {
-                fd_set_ptr(
-                    r.arg0,
-                    FD_VAR_VARNULLINGRELS,
-                    ptr::null_mut::<sift_abi::PgNode>(),
-                );
+                fd_set_ptr(r.arg0, FD_VAR_VARNULLINGRELS, ptr::null_mut::<sift_abi::PgNode>());
             } else if r.i32s[4] == 2 {
                 let cur = field_pointer(r.arg0, FD_VAR_VARNULLINGRELS);
                 let nw = pg::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
@@ -167,11 +152,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 fd_set(r.arg0, FD_RANGETBLENTRY_INFROMCL, u64::from(r.i32s[2] != 0));
             }
             if (r.i32s[1] & 2) != 0 {
-                fd_set(
-                    r.arg0,
-                    FD_RANGETBLENTRY_PERMINFOINDEX,
-                    r.i32s[3] as u32 as u64,
-                );
+                fd_set(r.arg0, FD_RANGETBLENTRY_PERMINFOINDEX, r.i32s[3] as u32 as u64);
             }
             if (r.i32s[1] & 4) != 0 {
                 fd_set(r.arg0, FD_RANGETBLENTRY_JOINTYPE, r.i32s[4] as u32 as u64);
@@ -218,21 +199,13 @@ impl requests::EditNode {
 impl requests::CatalogCheck {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = crate::plan::host::operations::ApUnnestPlan {
-            action: 12,
-            ..Default::default()
-        };
+        let mut a = crate::plan::host::operations::ApUnnestPlan { action: 12, ..Default::default() };
         a.expression = match op {
             34 => 58,
             35 => 59,
             _ => 60,
         };
-        host_op!(
-            a,
-            unnest_plan,
-            u[2] = [u64::from(r.u32s[0])],
-            p = [r.arg0, r.arg1]
-        )?;
+        host_op!(a, unnest_plan, u[2] = [u64::from(r.u32s[0])], p = [r.arg0, r.arg1])?;
         r.u64s[0] = a.action;
         Ok(r)
     }

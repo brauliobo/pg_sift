@@ -5,8 +5,7 @@
 //! `sift_mem_used >= 75%` budget in `sift_compact_hybrid_write`.
 
 use sift_f2_compact::hybrid_ops::{
-    HYBRID_BUFFILE_SEG_MASK, HYBRID_BUFFILE_SEG_SHIFT, HybridRemapStore, HybridSpillCursor,
-    hybrid_remap_store_policy,
+    HYBRID_BUFFILE_SEG_MASK, HYBRID_BUFFILE_SEG_SHIFT, HybridRemapStore, HybridSpillCursor, hybrid_remap_store_policy,
 };
 use std::time::Instant;
 
@@ -26,30 +25,12 @@ fn synth_remap_record(granule_idx: usize, payload_len: usize) -> Vec<u8> {
 fn hybrid_remap_store_policy_threshold_and_null_tracker() {
     let budget = 256 * 1024 * 1024;
     let thresh = (budget * 3) / 4;
-    assert_eq!(
-        hybrid_remap_store_policy(true, 0, budget),
-        HybridRemapStore::CacheInMem
-    );
-    assert_eq!(
-        hybrid_remap_store_policy(true, thresh - 1, budget),
-        HybridRemapStore::CacheInMem
-    );
-    assert_eq!(
-        hybrid_remap_store_policy(true, thresh, budget),
-        HybridRemapStore::SpillToFile
-    );
-    assert_eq!(
-        hybrid_remap_store_policy(true, budget, budget),
-        HybridRemapStore::SpillToFile
-    );
-    assert_eq!(
-        hybrid_remap_store_policy(false, 0, budget),
-        HybridRemapStore::SpillToFile
-    );
-    assert_eq!(
-        hybrid_remap_store_policy(true, 0, 0),
-        HybridRemapStore::SpillToFile
-    );
+    assert_eq!(hybrid_remap_store_policy(true, 0, budget), HybridRemapStore::CacheInMem);
+    assert_eq!(hybrid_remap_store_policy(true, thresh - 1, budget), HybridRemapStore::CacheInMem);
+    assert_eq!(hybrid_remap_store_policy(true, thresh, budget), HybridRemapStore::SpillToFile);
+    assert_eq!(hybrid_remap_store_policy(true, budget, budget), HybridRemapStore::SpillToFile);
+    assert_eq!(hybrid_remap_store_policy(false, 0, budget), HybridRemapStore::SpillToFile);
+    assert_eq!(hybrid_remap_store_policy(true, 0, 0), HybridRemapStore::SpillToFile);
 }
 
 #[test]
@@ -67,10 +48,7 @@ fn hybrid_spill_cursor_offsets_and_segment_rollover() {
     assert_eq!(cur.granules_spilled, 2);
 
     // Cross 1 GiB PG BufFile segment boundary.
-    assert_eq!(
-        HybridSpillCursor::seek_pos(seg - 1),
-        (0, HYBRID_BUFFILE_SEG_MASK as i64)
-    );
+    assert_eq!(HybridSpillCursor::seek_pos(seg - 1), (0, HYBRID_BUFFILE_SEG_MASK as i64));
     assert_eq!(HybridSpillCursor::seek_pos(seg), (1, 0));
     assert_eq!(HybridSpillCursor::seek_pos(2 * seg + 12345), (2, 12345));
 }

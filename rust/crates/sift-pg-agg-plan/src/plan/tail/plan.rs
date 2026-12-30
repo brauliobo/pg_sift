@@ -2,13 +2,11 @@ use crate::plan::abi::ir::guard_or;
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 use core::ffi::{c_char, c_int};
 use sift_abi::pg::INT8OID;
-use sift_pg_agg_abi::agg::{
-    CSiftAggSpec, CSiftAggXDim, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS,
-};
+use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_planner::plan_tail::{
-    DimKeyId, plan_date_shift_keys, plan_dim_wide_ref_slot, relkind_notnull_eligible,
-    upsert_bounded_slot, upsert_dim_key_slot, upsert_unbinned_col_key,
+    DimKeyId, plan_date_shift_keys, plan_dim_wide_ref_slot, relkind_notnull_eligible, upsert_bounded_slot,
+    upsert_dim_key_slot, upsert_unbinned_col_key,
 };
 pub unsafe fn sift_rs_pt_date_shift_place_keys(
     spec: *mut CSiftAggSpec,
@@ -77,11 +75,7 @@ pub fn upsert_fcol_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
     (idx + 1) as i32
 }
 #[inline]
-fn commit_spec_key_slot(
-    sp: &mut CSiftAggSpec,
-    c: &CSiftAggCol,
-    plan: Option<(usize, bool)>,
-) -> c_int {
+fn commit_spec_key_slot(sp: &mut CSiftAggSpec, c: &CSiftAggCol, plan: Option<(usize, bool)>) -> c_int {
     let Some((idx, is_new)) = plan else {
         return -1;
     };
@@ -96,12 +90,7 @@ pub fn rows_upsert_dim_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
         return -1;
     }
     let n = sp.nkeys as usize;
-    let mut ids = [DimKeyId {
-        src: 0,
-        dim: 0,
-        slot: 0,
-        attno: 0,
-    }; SIFT_AGG_MAX_KEYS];
+    let mut ids = [DimKeyId { src: 0, dim: 0, slot: 0, attno: 0 }; SIFT_AGG_MAX_KEYS];
     for (i, slot) in ids.iter_mut().enumerate().take(n) {
         *slot = dim_key_id(unsafe { &*sp.key.add(i) });
     }
@@ -127,17 +116,8 @@ pub fn rows_upsert_col_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol, allow_inse
     });
     commit_spec_key_slot(sp, c, plan)
 }
-pub fn rows_dim_wide_ref_slot_rs(
-    d: &mut CSiftAggXDim,
-    varattno: i16,
-    typlen: i16,
-    is_new_out: &mut bool,
-) -> c_int {
-    if d.nkeys < 0
-        || (d.nkeys as usize) > SIFT_STAR_MAX_KEYS
-        || d.npay < 0
-        || (d.npay as usize) > SIFT_STAR_MAX_PAY
-    {
+pub fn rows_dim_wide_ref_slot_rs(d: &mut CSiftAggXDim, varattno: i16, typlen: i16, is_new_out: &mut bool) -> c_int {
+    if d.nkeys < 0 || (d.nkeys as usize) > SIFT_STAR_MAX_KEYS || d.npay < 0 || (d.npay as usize) > SIFT_STAR_MAX_PAY {
         return -1;
     }
     let nk = d.nkeys as usize;
@@ -150,14 +130,9 @@ pub fn rows_dim_wide_ref_slot_rs(
     for (i, dst) in pcols.iter_mut().enumerate().take(np) {
         *dst = (d.pcol[i], d.pvarno[i]);
     }
-    let Some((slot, is_new)) = plan_dim_wide_ref_slot(
-        varattno,
-        typlen,
-        &kcols[..nk],
-        &pcols[..np],
-        d.prow_ref,
-        SIFT_STAR_MAX_PAY,
-    ) else {
+    let Some((slot, is_new)) =
+        plan_dim_wide_ref_slot(varattno, typlen, &kcols[..nk], &pcols[..np], d.prow_ref, SIFT_STAR_MAX_PAY)
+    else {
         return -1;
     };
     if is_new {
@@ -188,10 +163,5 @@ pub fn sift_rs_pt_notnull_relkind_ok(relkind: c_char, catt: i16) -> bool {
     guard_or(false, || relkind_notnull_eligible(relkind as u8, catt))
 }
 fn dim_key_id(c: &CSiftAggCol) -> DimKeyId {
-    DimKeyId {
-        src: c.src,
-        dim: c.dim,
-        slot: c.slot,
-        attno: c.attno,
-    }
+    DimKeyId { src: c.src, dim: c.dim, slot: c.slot, attno: c.attno }
 }

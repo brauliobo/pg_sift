@@ -1,6 +1,4 @@
-pub use sift_pg_col::host::types::{
-    SiftCDictC, SiftCDictLookC, SiftColSchema, SiftColValueC, StringInfoDataC,
-};
+pub use sift_pg_col::host::types::{SiftCDictC, SiftCDictLookC, SiftColSchema, SiftColValueC, StringInfoDataC};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::cd::api_io::CSiftColDeltaDiskReader;
 #[cfg(feature = "host-pg")]

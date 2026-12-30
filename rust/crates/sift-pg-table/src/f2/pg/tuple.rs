@@ -1,19 +1,13 @@
 use super::{SiftErrBuf, SiftError, SiftStatus};
 use core::ffi::c_char;
-use sift_abi::handles::{
-    HeapTupleData, HeapTupleHeaderData, MinimalTupleData, SysScanDescData, Varlena,
-};
+use sift_abi::handles::{HeapTupleData, HeapTupleHeaderData, MinimalTupleData, SysScanDescData, Varlena};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
 
 unsafe extern "C" {
     fn heap_copytuple(tuple: *mut HeapTupleData) -> *mut HeapTupleData;
     fn heap_tuple_from_minimal_tuple(mtup: *mut MinimalTupleData) -> *mut HeapTupleData;
     fn detoast_attr(attr: *mut Varlena) -> *mut Varlena;
-    fn heap_compute_data_size(
-        tuple_desc: *mut sift_abi::PgTupleDesc,
-        values: *mut u64,
-        isnull: *mut bool,
-    ) -> usize;
+    fn heap_compute_data_size(tuple_desc: *mut sift_abi::PgTupleDesc, values: *mut u64, isnull: *mut bool) -> usize;
     fn get_typtype(typid: u32) -> c_char;
 }
 

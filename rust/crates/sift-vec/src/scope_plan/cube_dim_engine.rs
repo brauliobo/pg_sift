@@ -4,14 +4,12 @@
 use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::{
-    AGG_AVG, AGG_COUNT, AGG_COUNT_STAR, AGG_MAX, AGG_MIN, AGG_SUM, LAYOUT_LC_STR_CAP, LC_FLT_EQ,
-    LC_FLT_IS_NOT_NULL, LC_FLT_IS_NULL, LC_FLT_NE, MAX_LC_FILTERS, OID_INT8, OID_TEXT,
-    OID_TEXTARRAY, SE_CHECK_INTERRUPTS, SE_COLL_DET, SE_COLL_IS_DET, SE_CONTAIN_VOLATILE,
-    SE_EXPR_MAY_RAISE, SE_NODE_COLLS_DET, SE_OPCODE, SE_RETURNS_SET, SN_AGGREF, SN_FUNCEXPR,
-    SN_NULLTEST, SN_OPEXPR, SN_PARAM, SN_RESTRICTINFO, SN_TLE, ST_AGGREF, ST_ALT_SUBPLAN,
-    ST_ARRAYEXPR, ST_CONST, ST_CURRENTOF, ST_FUNCEXPR, ST_GROUPINGFUNC, ST_INT_OID_XID_LIST,
-    ST_NEXTVALUE, ST_NULLTEST, ST_OPEXPR, ST_PARAM, ST_PHV, ST_QUERY, ST_SUBLINK, ST_SUBPLAN,
-    ST_SUBSCRIPTING, ST_VAR, ST_WINDOWFUNC, ScopeHostExt,
+    AGG_AVG, AGG_COUNT, AGG_COUNT_STAR, AGG_MAX, AGG_MIN, AGG_SUM, LAYOUT_LC_STR_CAP, LC_FLT_EQ, LC_FLT_IS_NOT_NULL,
+    LC_FLT_IS_NULL, LC_FLT_NE, MAX_LC_FILTERS, OID_INT8, OID_TEXT, OID_TEXTARRAY, SE_CHECK_INTERRUPTS, SE_COLL_DET,
+    SE_COLL_IS_DET, SE_CONTAIN_VOLATILE, SE_EXPR_MAY_RAISE, SE_NODE_COLLS_DET, SE_OPCODE, SE_RETURNS_SET, SN_AGGREF,
+    SN_FUNCEXPR, SN_NULLTEST, SN_OPEXPR, SN_PARAM, SN_RESTRICTINFO, SN_TLE, ST_AGGREF, ST_ALT_SUBPLAN, ST_ARRAYEXPR,
+    ST_CONST, ST_CURRENTOF, ST_FUNCEXPR, ST_GROUPINGFUNC, ST_INT_OID_XID_LIST, ST_NEXTVALUE, ST_NULLTEST, ST_OPEXPR,
+    ST_PARAM, ST_PHV, ST_QUERY, ST_SUBLINK, ST_SUBPLAN, ST_SUBSCRIPTING, ST_VAR, ST_WINDOWFUNC, ScopeHostExt,
 };
 
 const F_TEXTEQ: u32 = 67;
@@ -31,10 +29,7 @@ pub fn map_path_key_ok(ks: &[u8], object_only: bool) -> bool {
     if !object_only {
         return true;
     }
-    let idx = ks
-        .iter()
-        .position(|&b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
-        .unwrap_or(ks.len());
+    let idx = ks.iter().position(|&b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)).unwrap_or(ks.len());
     if idx >= ks.len() {
         return true;
     }
@@ -80,12 +75,7 @@ pub fn lc_find_or_add_out_col(
         }
     }
     for &(f_sidx, f_op, f_where) in filters {
-        if f_where != 0
-            && f_op == LC_FLT_EQ
-            && f_sidx == sidx
-            && n < LAYOUT_LC_STR_CAP
-            && n < group_strs.len()
-        {
+        if f_where != 0 && f_op == LC_FLT_EQ && f_sidx == sidx && n < LAYOUT_LC_STR_CAP && n < group_strs.len() {
             group_strs[n] = sidx;
             *ngroup_strs = (n + 1) as u8;
             return n as i32;
@@ -142,12 +132,7 @@ pub(crate) const LC_PREPARE_CTX: u32 = 104;
 pub(crate) const LC_AGG_KIND: u32 = 105;
 
 /// Matches `sift_agg_scope_try_list_cube` in `src/agg/scope/list_cube.c`.
-pub fn run_try_list_cube<H: ScopeHost>(
-    h: &H,
-    root: u64,
-    rels: u64,
-    folded: u32,
-) -> Result<bool, H::Error> {
+pub fn run_try_list_cube<H: ScopeHost>(h: &H, root: u64, rels: u64, folded: u32) -> Result<bool, H::Error> {
     if h.sbms_count(rels)? != 3 {
         return Ok(false);
     }
@@ -220,20 +205,9 @@ pub(crate) fn run_compile_lc_pred<H: ScopeHost>(
         if sr[0] == 0 {
             return Ok(None);
         }
-        let op = if nt[1] == 0 {
-            LC_FLT_IS_NULL
-        } else {
-            LC_FLT_IS_NOT_NULL
-        };
-        let fidx = h.ext(
-            LC_ADD_FILTER,
-            p,
-            0,
-            i32::from(is_where),
-            &[],
-            &[sr[1] as i32, i32::from(op)],
-            &mut [],
-        )?[0] as i32;
+        let op = if nt[1] == 0 { LC_FLT_IS_NULL } else { LC_FLT_IS_NOT_NULL };
+        let fidx =
+            h.ext(LC_ADD_FILTER, p, 0, i32::from(is_where), &[], &[sr[1] as i32, i32::from(op)], &mut [])?[0] as i32;
         return Ok(Some(fidx));
     }
     if tag == ST_OPEXPR {
@@ -265,20 +239,9 @@ pub(crate) fn run_compile_lc_pred<H: ScopeHost>(
         if ci[0] != 0 || ci[1] as u32 != OID_TEXT {
             return Ok(None);
         }
-        let fop = if opcode == F_TEXTEQ {
-            LC_FLT_EQ
-        } else {
-            LC_FLT_NE
-        };
-        let fidx = h.ext(
-            LC_ADD_FILTER,
-            p,
-            cnode,
-            i32::from(is_where),
-            &[],
-            &[sidx, i32::from(fop)],
-            &mut [],
-        )?[0] as i32;
+        let fop = if opcode == F_TEXTEQ { LC_FLT_EQ } else { LC_FLT_NE };
+        let fidx =
+            h.ext(LC_ADD_FILTER, p, cnode, i32::from(is_where), &[], &[sidx, i32::from(fop)], &mut [])?[0] as i32;
         return Ok(Some(fidx));
     }
     Ok(None)
@@ -335,8 +298,7 @@ pub fn run_lc_agg<H: ScopeHost>(h: &H, p: u64, a: u64) -> Result<Option<LcAggOut
         return Ok(None);
     }
     let kind = ak[1] as i32;
-    if kind != AGG_COUNT && kind != AGG_SUM && kind != AGG_AVG && kind != AGG_MIN && kind != AGG_MAX
-    {
+    if kind != AGG_COUNT && kind != AGG_SUM && kind != AGG_AVG && kind != AGG_MIN && kind != AGG_MAX {
         return Ok(None);
     }
     let arg = h.snode(h.slist_nth(args, 0)?, SN_TLE)?[0];
@@ -400,23 +362,14 @@ impl DerivedDimState {
             self.bad = true;
             return false;
         }
-        self.refs.push(DimRefEntry {
-            dim,
-            typid,
-            typmod,
-            collid,
-        });
+        self.refs.push(DimRefEntry { dim, typid, typmod, collid });
         self.dim_mask |= 1u32 << dim;
         true
     }
 
     /// Returns `(first_dim, dim_mask)` if valid and non-empty.
     pub fn finish(&self) -> Option<(i32, u32)> {
-        if self.bad || self.refs.is_empty() {
-            None
-        } else {
-            Some((self.refs[0].dim, self.dim_mask))
-        }
+        if self.bad || self.refs.is_empty() { None } else { Some((self.refs[0].dim, self.dim_mask)) }
     }
 }
 
@@ -459,8 +412,8 @@ pub fn derived_dim_visit_node<H: ScopeHost>(
         }
     }
     match tag {
-        ST_VAR | ST_AGGREF | ST_WINDOWFUNC | ST_GROUPINGFUNC | ST_PHV | ST_SUBLINK
-        | ST_CURRENTOF | ST_NEXTVALUE | ST_QUERY => {
+        ST_VAR | ST_AGGREF | ST_WINDOWFUNC | ST_GROUPINGFUNC | ST_PHV | ST_SUBLINK | ST_CURRENTOF | ST_NEXTVALUE
+        | ST_QUERY => {
             st.bad = true;
             Ok((0, 0))
         }

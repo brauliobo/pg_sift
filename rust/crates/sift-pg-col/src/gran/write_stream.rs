@@ -18,16 +18,11 @@ pub struct SiftR3GpwMstatsFinishTryArgs<'a0, 'a1, 'a2> {
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_mstats_finish_try(
-    SiftR3GpwMstatsFinishTryArgs {
-        ms,
-        dicts,
-        nc,
-        ng,
-        nrows,
-        len_out,
-        out,
-        err,
-    }: SiftR3GpwMstatsFinishTryArgs<'_, '_, '_>,
+    SiftR3GpwMstatsFinishTryArgs { ms, dicts, nc, ng, nrows, len_out, out, err }: SiftR3GpwMstatsFinishTryArgs<
+        '_,
+        '_,
+        '_,
+    >,
 ) -> SiftStatus {
     unsafe {
         if !dicts.is_null() {
@@ -40,14 +35,7 @@ pub unsafe fn sift_r3_gpw_mstats_finish_try(
             }
         }
         let (mut c_p2, mut c_u2) = (core::ptr::null_mut(), 0u64);
-        let st = granules::sift_cm_gpw_mstats_finish(
-            ms,
-            u64::from(ng),
-            nrows,
-            &mut c_p2,
-            &mut c_u2,
-            err,
-        );
+        let st = granules::sift_cm_gpw_mstats_finish(ms, u64::from(ng), nrows, &mut c_p2, &mut c_u2, err);
         if st == SiftStatus::Ok {
             *len_out = c_u2;
             *out = c_p2;
@@ -68,16 +56,7 @@ pub struct SiftR3GpwPreaggAddTryArgs<'a0, 'a1> {
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_preagg_add_try(
-    SiftR3GpwPreaggAddTryArgs {
-        pa,
-        g,
-        gcols,
-        cnt,
-        dicts,
-        gran_len,
-        ok_out,
-        err,
-    }: SiftR3GpwPreaggAddTryArgs<'_, '_>,
+    SiftR3GpwPreaggAddTryArgs { pa, g, gcols, cnt, dicts, gran_len, ok_out, err }: SiftR3GpwPreaggAddTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut c_res: bool = false;
     let c_i0: i64;
@@ -87,9 +66,7 @@ pub unsafe fn sift_r3_gpw_preagg_add_try(
     let c_p2: *mut c_void;
     (c_p0, c_p1, c_p2) = (pa, gcols as *mut _, dicts as *mut _);
     (c_i0, c_i1) = (i64::from(g), i64::from(cnt));
-    let st = unsafe {
-        granules::sift_cm_gpw_preagg_add(c_p0, c_i0, c_p1, c_i1, c_p2, gran_len, &mut c_res, err)
-    };
+    let st = unsafe { granules::sift_cm_gpw_preagg_add(c_p0, c_i0, c_p1, c_i1, c_p2, gran_len, &mut c_res, err) };
     if st == SiftStatus::Ok {
         *ok_out = c_res;
     }
@@ -106,16 +83,11 @@ pub unsafe fn sift_r3_gpw_daymask_add_sec_try(
     SiftStatus::Ok
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_meta_minor_try(
-    rel: *mut HostRel,
-    out: &mut u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_gpw_meta_minor_try(rel: *mut HostRel, out: &mut u16, err: &mut SiftErrBuf) -> SiftStatus {
     let c_b0: bool = false;
     let mut c_b1: bool = false;
     let mut c_u0 = 0u64;
-    let st =
-        unsafe { granules::sift_cm_gpw_meta_minor(c_b0, rel.cast(), &mut c_b1, &mut c_u0, err) };
+    let st = unsafe { granules::sift_cm_gpw_meta_minor(c_b0, rel.cast(), &mut c_b1, &mut c_u0, err) };
     if st == SiftStatus::Ok {
         *out = c_u0 as u16;
     }
@@ -129,8 +101,7 @@ pub unsafe fn sift_r3_gpw_allow_compact_vers_try(
 ) -> SiftStatus {
     let mut c_b1: bool = false;
     let mut c_u0 = 0u64;
-    let st =
-        unsafe { granules::sift_cm_gpw_meta_minor(true, rel.cast(), &mut c_b1, &mut c_u0, err) };
+    let st = unsafe { granules::sift_cm_gpw_meta_minor(true, rel.cast(), &mut c_b1, &mut c_u0, err) };
     if st == SiftStatus::Ok {
         *out = c_b1;
     }
@@ -163,14 +134,7 @@ pub unsafe fn sift_r3_gpw_point_dir_build_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             let mut s = crate::common::init_strinfo()?;
-            crate::host::f2_part::sift_rs_point_dir_build(
-                rows,
-                gstart,
-                ng,
-                gdata_len,
-                (&raw mut s).cast(),
-                ok,
-            )?;
+            crate::host::f2_part::sift_rs_point_dir_build(rows, gstart, ng, gdata_len, (&raw mut s).cast(), ok)?;
             *data_out = s.data.cast();
             *len_out = s.len as u64;
             Ok(())
@@ -213,43 +177,22 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
         crate::guard::run_ffi(err, || {
             let rh = &*rows.cast::<crate::host::types::SiftRowsHeadC>();
             let mut uf = core::ptr::null_mut();
-            crate::host::f2_store::sift_rs_uniq_filter_begin(
-                rel,
-                rh.nrows as u64,
-                cx.cast(),
-                &mut uf,
-            )?;
+            crate::host::f2_store::sift_rs_uniq_filter_begin(rel, rh.nrows as u64, cx.cast(), &mut uf)?;
             if uf.is_null() {
                 return Ok(());
             }
-            crate::host::f2_store::sift_rs_uniq_filter_add_cols(
-                uf,
-                rh.cols.cast(),
-                rh.ncols,
-                rh.nrows as u32,
-            )?;
+            crate::host::f2_store::sift_rs_uniq_filter_add_cols(uf, rh.cols.cast(), rh.ncols, rh.nrows as u32)?;
             let mut uf_len = 0u64;
             let uf_sec = crate::host::f2_store::sift_uniq_filter_finish(uf, &mut uf_len);
             if !uf_sec.is_null() && uf_len > 0 {
-                crate::host::f2_part::sift_part_add_section(
-                    secs,
-                    nsec,
-                    0x0217,
-                    0,
-                    uf_sec.cast(),
-                    uf_len,
-                    false,
-                );
+                crate::host::f2_part::sift_part_add_section(secs, nsec, 0x0217, 0, uf_sec.cast(), uf_len, false);
             }
             Ok(())
         })
     }
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_encode_schema_init_try(
-    sb: *mut CStringInfoData,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_gpw_encode_schema_init_try(sb: *mut CStringInfoData, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::pg_prim::sift_cpg_strinfo_init(sb.cast(), err) }
 }
 sift_pg_base::pg_status! {

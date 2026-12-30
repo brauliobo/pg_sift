@@ -1,12 +1,10 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    AggVisMap, CardShmKey, ColView, SiftAggGroup, SiftAggSpec, SiftAggVet, SiftCardJoint,
-    SiftCardPartition, SiftCardStatsView, SiftColDeltaGranMap, SiftColDeltaPartMap,
-    SiftColDeltaPatchIter, SiftColMetaPageData, SiftDeltaReader, SiftDerivedLedger,
-    SiftDerivedRecord, SiftDvGran, SiftF2PartPin, SiftF2Store, SiftGranuleView, SiftLazyGranule,
-    SiftParPartRef, SiftPart, SiftPlanSnapshot, SiftPreaggCostSynopsis, SiftPreaggCubeStats,
-    SiftPreaggFamilyMeta, SiftPreaggPart, SiftSampleGranule, SiftVariantExcSummary, SiftVisF2Guard,
-    SiftXidCache,
+    AggVisMap, CardShmKey, ColView, SiftAggGroup, SiftAggSpec, SiftAggVet, SiftCardJoint, SiftCardPartition,
+    SiftCardStatsView, SiftColDeltaGranMap, SiftColDeltaPartMap, SiftColDeltaPatchIter, SiftColMetaPageData,
+    SiftDeltaReader, SiftDerivedLedger, SiftDerivedRecord, SiftDvGran, SiftF2PartPin, SiftF2Store, SiftGranuleView,
+    SiftLazyGranule, SiftParPartRef, SiftPart, SiftPlanSnapshot, SiftPreaggCostSynopsis, SiftPreaggCubeStats,
+    SiftPreaggFamilyMeta, SiftPreaggPart, SiftSampleGranule, SiftVariantExcSummary, SiftVisF2Guard, SiftXidCache,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {

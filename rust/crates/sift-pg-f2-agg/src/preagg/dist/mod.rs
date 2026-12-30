@@ -1,21 +1,17 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bms_is_member, sift_f2e_pg_part_read_zones_cached,
-    sift_f2e_pg_star_push_exact_exceeds_point,
+    sift_f2e_pg_bms_is_member, sift_f2e_pg_part_read_zones_cached, sift_f2e_pg_star_push_exact_exceeds_point,
 };
 pub mod bind;
 pub(crate) mod verify;
 pub use crate::consts::{DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST};
-use crate::consts::{
-    SIFT_PDIM_TS_DAY, SIFT_PDIM_TS_MONTH, SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS,
-};
+use crate::consts::{SIFT_PDIM_TS_DAY, SIFT_PDIM_TS_MONTH, SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS};
 use crate::preagg::elem::{
-    CSiftPreaggGranPrefix, CSiftPreaggPredBind, sift_agg_preagg_dist_cells_ok,
-    sift_agg_preagg_dist_dict, sift_agg_preagg_find_dist,
+    CSiftPreaggGranPrefix, CSiftPreaggPredBind, sift_agg_preagg_dist_cells_ok, sift_agg_preagg_dist_dict,
+    sift_agg_preagg_find_dist,
 };
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY,
-    SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
-    SIFT_PREAGG_MAX_DIMS, pag_floor_div,
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH,
+    SIFT_PDIM_DATE_YEAR, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, pag_floor_div,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::pred::CSiftPredSet;
@@ -23,14 +19,14 @@ pub use bind::*;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
-    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR,
-    SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_DATE,
+    SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_abi::pg::DATEOID;
-use sift_abi::HostMemCtx;
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
@@ -158,11 +154,7 @@ const fn cell_day(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: usiz
         pag_floor_div(key, SIFT_DATEBIN_DAY) as i32
     }
 }
-pub unsafe fn sift_agg_preagg_find_dim_kind(
-    cd: *const CSiftPreaggCubeDesc,
-    leaf: c_int,
-    kind: u32,
-) -> c_int {
+pub unsafe fn sift_agg_preagg_find_dim_kind(cd: *const CSiftPreaggCubeDesc, leaf: c_int, kind: u32) -> c_int {
     if cd.is_null() {
         return -1;
     }
@@ -194,11 +186,7 @@ pub unsafe fn sift_agg_preagg_row_dim_leaf(o: *const CSiftF2GranOffer, part_leaf
         false
     }
 }
-pub unsafe fn sift_agg_preagg_zone_const_col_ok(
-    o: *const CSiftF2GranOffer,
-    raw_leaf: c_int,
-    phys_leaf: c_int,
-) -> bool {
+pub unsafe fn sift_agg_preagg_zone_const_col_ok(o: *const CSiftF2GranOffer, raw_leaf: c_int, phys_leaf: c_int) -> bool {
     unsafe {
         if o.is_null() || raw_leaf < 0 || phys_leaf < 0 {
             return false;
@@ -208,11 +196,7 @@ pub unsafe fn sift_agg_preagg_zone_const_col_ok(
             return false;
         }
         let d = &*(*or.schema).cols.add(raw_leaf as usize);
-        let has_path = if d.path.is_null() {
-            false
-        } else {
-            *d.path != 0
-        };
+        let has_path = if d.path.is_null() { false } else { *d.path != 0 };
         d.parent < 0
             && d.lane == 0
             && d.lanes <= 1
@@ -244,9 +228,7 @@ pub unsafe fn sift_agg_preagg_zone_const_part_ok(
         }
         let check_ng = if ng > 1 { ng - 1 } else { ng };
         for z in opt_slice(zones, check_ng as usize) {
-            if (z.flags & SIFT_ZONE_NONE) != 0
-                || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits)
-            {
+            if (z.flags & SIFT_ZONE_NONE) != 0 || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits) {
                 return true;
             }
         }
@@ -266,11 +248,7 @@ pub unsafe fn sift_agg_preagg_bind_dist_attr(
     idx_out: *mut c_int,
 ) -> bool {
     unsafe {
-        let want_kind = if is_str {
-            SIFT_PDIM_DICT32
-        } else {
-            SIFT_PDIM_INT64
-        };
+        let want_kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
         let dim = sift_agg_preagg_find_dim_kind(cd, phys_leaf, u32::from(want_kind));
         if dim >= 0 {
             *mode_out = DIST_SRC_DIM;
@@ -280,12 +258,7 @@ pub unsafe fn sift_agg_preagg_bind_dist_attr(
         if allow_list {
             let d = sift_agg_preagg_find_dist(cd, phys_leaf);
             if d >= 0 {
-                let dict_ok = sift_agg_preagg_dist_dict(
-                    o,
-                    phys_leaf,
-                    u32::from(want_kind),
-                    ddict.add(d as usize),
-                );
+                let dict_ok = sift_agg_preagg_dist_dict(o, phys_leaf, u32::from(want_kind), ddict.add(d as usize));
                 if dict_ok {
                     *mode_out = DIST_SRC_LIST;
                     *idx_out = d;
@@ -372,9 +345,7 @@ pub unsafe fn sift_agg_preagg_dist3_cells_ok(
                 }
                 let z = &*dz.add(or.g as usize);
                 let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
-                if z.nnull != nrows
-                    && (z.nnull != 0 || !zone_has_int_range(z) || z.min_bits != z.max_bits)
-                {
+                if z.nnull != nrows && (z.nnull != 0 || !zone_has_int_range(z) || z.min_bits != z.max_bits) {
                     return false;
                 }
             } else {
@@ -386,11 +357,7 @@ pub unsafe fn sift_agg_preagg_dist3_cells_ok(
             }
         }
         if !ld.is_empty() {
-            let lb_ptr = if bin_mask.is_null() {
-                ptr::null()
-            } else {
-                lb.as_ptr()
-            };
+            let lb_ptr = if bin_mask.is_null() { ptr::null() } else { lb.as_ptr() };
             return sift_agg_preagg_dist_cells_ok(
                 cd,
                 gran,

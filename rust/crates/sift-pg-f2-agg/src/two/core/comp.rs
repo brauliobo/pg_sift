@@ -1,26 +1,23 @@
 use super::abi::{
-    CMemoryContextCallback, CSiftTwoExtPlan, CTwoPartBind, CTwoPreaggCtx, TWO_COLK_SCALAR,
-    TWO_COLT_DATE, TWO_DICT_KIND_STR, TWO_KEY_ATTR, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY,
-    TWO_PG_DATEOID, TWO_SAGG_C_TEXT, TWO_STAR_MAX_KEYS, TWO_SVEC_STRVIEW, agg_class, offer_leaf,
-    star_pay_bits, star_pay_len, star_pay_null,
+    CMemoryContextCallback, CSiftTwoExtPlan, CTwoPartBind, CTwoPreaggCtx, TWO_COLK_SCALAR, TWO_COLT_DATE,
+    TWO_DICT_KIND_STR, TWO_KEY_ATTR, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_SAGG_C_TEXT,
+    TWO_STAR_MAX_KEYS, TWO_SVEC_STRVIEW, agg_class, offer_leaf, star_pay_bits, star_pay_len, star_pay_null,
 };
 use super::pg::{
-    sift_agg_star_dim_try, sift_f2_def_top_key, sift_f2pg_two_col_def_is_wide,
-    sift_f2pg_two_list_expr_type, sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_part_dict_load,
-    sift_f2pg_two_rel_id,
+    sift_agg_star_dim_try, sift_f2_def_top_key, sift_f2pg_two_col_def_is_wide, sift_f2pg_two_list_expr_type,
+    sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_part_dict_load, sift_f2pg_two_rel_id,
 };
 use crate::common::err_failed;
 use crate::preagg::dist::{
-    sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok,
-    sift_agg_preagg_zone_const_part_ok,
+    sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok, sift_agg_preagg_zone_const_part_ok,
 };
 use crate::preagg::elem::sift_agg_preagg_find_meas;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT,
-    SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
+    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT, SIFT_PDIM_DICT32,
+    SIFT_PDIM_INT64,
 };
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::kmap::enum_hash_collision_free;
@@ -43,11 +40,7 @@ pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_
     let mut out = ptr::null_mut();
     sift_pg_base::ffi_catch_or!((), {
         let mut bx = Box::new(TwoGranSetBox {
-            cb: CMemoryContextCallback {
-                func: Some(gran_set_gone),
-                arg: ptr::null_mut(),
-                next: ptr::null_mut(),
-            },
+            cb: CMemoryContextCallback { func: Some(gran_set_gone), arg: ptr::null_mut(), next: ptr::null_mut() },
             inner: TwoGranSet::new(),
         });
         let raw = (&mut *bx) as *mut TwoGranSetBox;
@@ -59,54 +52,33 @@ pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_
     });
     out
 }
-pub(crate) unsafe fn gran_set_contains(
-    s: *const TwoGranSetBox,
-    o: *const CSiftF2GranOffer,
-) -> bool {
+pub(crate) unsafe fn gran_set_contains(s: *const TwoGranSetBox, o: *const CSiftF2GranOffer) -> bool {
     unsafe {
-        let (Some(gs), Some(offer)) = (
-            s.cast::<TwoGranSetBox>().as_ref(),
-            crate::views::OfferView::from_raw(o),
-        ) else {
+        let (Some(gs), Some(offer)) = (s.cast::<TwoGranSetBox>().as_ref(), crate::views::OfferView::from_raw(o)) else {
             return false;
         };
         let Some(desc) = offer.desc() else {
             return false;
         };
         let relid = sift_f2pg_two_rel_id(offer.rel());
-        gs.inner
-            .contains(relid, desc.part_gen, offer.gd().is_none(), offer.g())
+        gs.inner.contains(relid, desc.part_gen, offer.gd().is_none(), offer.g())
     }
 }
 pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut TwoGranSetBox, o: *const CSiftF2GranOffer) {
     unsafe {
-        let (Some(gs), Some(offer)) = (
-            s.cast::<TwoGranSetBox>().as_mut(),
-            crate::views::OfferView::from_raw(o),
-        ) else {
+        let (Some(gs), Some(offer)) = (s.cast::<TwoGranSetBox>().as_mut(), crate::views::OfferView::from_raw(o)) else {
             return;
         };
         let Some(desc) = offer.desc() else {
             return;
         };
         let relid = sift_f2pg_two_rel_id(offer.rel());
-        let g = if offer.gd().is_none() {
-            u32::MAX
-        } else {
-            offer.g()
-        };
+        let g = if offer.gd().is_none() { u32::MAX } else { offer.g() };
         gs.inner.add(relid, desc.part_gen, g);
     }
 }
-pub(crate) unsafe fn two_preagg_pair_gran_ok(
-    ctx: &CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
-) -> bool {
-    let s = unsafe {
-        ctx.ext
-            .as_ref()
-            .map_or(ptr::null(), |e| e.pair_check_grans as *const u8)
-    };
+pub(crate) unsafe fn two_preagg_pair_gran_ok(ctx: &CTwoPreaggCtx, o: *const CSiftF2GranOffer) -> bool {
+    let s = unsafe { ctx.ext.as_ref().map_or(ptr::null(), |e| e.pair_check_grans as *const u8) };
     s.is_null() || unsafe { gran_set_contains(s.cast(), o) }
 }
 pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: *const CSiftF2GranOffer) {
@@ -117,10 +89,7 @@ pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: *const CS
         }
     }
 }
-pub(crate) unsafe extern "C" fn two_preagg_gran_set_skip(
-    arg: *mut c_void,
-    o: *const CSiftF2GranOffer,
-) -> bool {
+pub(crate) unsafe extern "C" fn two_preagg_gran_set_skip(arg: *mut c_void, o: *const CSiftF2GranOffer) -> bool {
     unsafe { gran_set_contains(arg.cast(), o) }
 }
 pub unsafe extern "C" fn sift_two_payload_equal(
@@ -166,10 +135,7 @@ pub unsafe extern "C" fn sift_two_payload_equal(
 }
 fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
     unsafe {
-        let (h, nx) = (
-            opt_slice(dim.head, dim.ht_cap as usize),
-            opt_slice(dim.next, dim.nrows as usize),
-        );
+        let (h, nx) = (opt_slice(dim.head, dim.ht_cap as usize), opt_slice(dim.next, dim.nrows as usize));
         lookup_common_distinct(dim.unique_keys, group_pay, common_pay, h, nx, |a, b, pm| {
             sift_two_payload_equal(dim, a, b, pm)
         })
@@ -190,11 +156,7 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
                 return false;
             }
             let dr = &*dim;
-            let ok = if dr.shape.nkeys > 0 {
-                sift_agg_ldim_keys_unique(dim)
-            } else {
-                dr.nrows == 1
-            };
+            let ok = if dr.shape.nkeys > 0 { sift_agg_ldim_keys_unique(dim) } else { dr.nrows == 1 };
             if !ok {
                 return false;
             }
@@ -223,9 +185,7 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
 }
 #[inline]
 pub(crate) fn has_nn_enum(pb: &CTwoPartBind, cd: &CSiftPreaggCubeDesc) -> bool {
-    pb.nn_meas >= 0
-        && c_int::from(cd.bin_meas) == pb.nn_meas + 1
-        && (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
+    pb.nn_meas >= 0 && c_int::from(cd.bin_meas) == pb.nn_meas + 1 && (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
 }
 unsafe fn bind_attr_key(
     o: *const CSiftF2GranOffer,
@@ -241,11 +201,7 @@ unsafe fn bind_attr_key(
         let offer = &*o;
         let phys = offer_leaf(offer, raw_leaf);
         let is_str = agg_class(typid) == TWO_SAGG_C_TEXT;
-        let kind = if is_str {
-            SIFT_PDIM_DICT32
-        } else {
-            SIFT_PDIM_INT64
-        };
+        let kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
         let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
         if d < 0 && !is_str && typid == TWO_PG_DATEOID && raw_leaf >= 0 {
             let sc = &*offer.schema.cast::<CSiftColSchema>();
@@ -377,10 +333,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 return false;
             }
         }
-        for (i, k) in opt_slice(outer.key, outer.nkeys.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, k) in opt_slice(outer.key, outer.nkeys.max(0) as usize).iter().enumerate() {
             if ext.keys[i].kind == TWO_KEY_ATTR
                 && !bind_attr_key(
                     o,
@@ -453,11 +406,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let fe = ext.filter_ecol as usize;
             let f_phys = offer_leaf(offer, inner_elem.col_leaf[fe]);
             let is_str = ctx.ev[fe].r#type == TWO_SVEC_STRVIEW;
-            let f_kind = if is_str {
-                SIFT_PDIM_DICT32
-            } else {
-                SIFT_PDIM_INT64
-            };
+            let f_kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
             let has_enum = is_str
                 && (cdr.flags & SIFT_PCUBE_ELEM_ENUM) != 0
                 && (cdr.flags & SIFT_PCUBE_PER_FACT) != 0
@@ -465,8 +414,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let pp = &*pb.pp;
             if !has_enum
                 || (pb.nn_meas >= 0
-                    && (c_int::from(cdr.bin_meas) != pb.nn_meas + 1
-                        || (cdr.flags & SIFT_PCUBE_ELEM_ENUM_NN) == 0))
+                    && (c_int::from(cdr.bin_meas) != pb.nn_meas + 1 || (cdr.flags & SIFT_PCUBE_ELEM_ENUM_NN) == 0))
             {
                 for k in 0..(pp.hdr.ncubes as usize) {
                     let cand = &pp.cube[k] as *const _ as *const CSiftPreaggCubeDesc;
@@ -495,16 +443,10 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                         if !ctx.sp.filter_is_str[j] {
                             return false;
                         }
-                        let val = opt_slice(
-                            ctx.sp.filter_str[j].cast::<u8>(),
-                            ctx.sp.filter_len[j] as usize,
-                        );
+                        let val = opt_slice(ctx.sp.filter_str[j].cast::<u8>(), ctx.sp.filter_len[j] as usize);
                         let Some(th) = enum_hash_collision_free(
                             offs,
-                            sift_pg_base::guard::opt_slice(
-                                bytes.as_ptr().cast::<u8>(),
-                                bytes.len(),
-                            ),
+                            sift_pg_base::guard::opt_slice(bytes.as_ptr().cast::<u8>(), bytes.len()),
                             val,
                         ) else {
                             return false;
@@ -542,16 +484,10 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                         let offs = opt_slice(pdr.off, (pdr.n as usize) + 1);
                         let total = offs.last().copied().unwrap_or(0) as usize;
                         let bytes = opt_slice(pdr.bytes, total);
-                        let needle = opt_slice(
-                            ctx.sp.filter_str[j].cast::<u8>(),
-                            ctx.sp.filter_len[j] as usize,
-                        );
+                        let needle = opt_slice(ctx.sp.filter_str[j].cast::<u8>(), ctx.sp.filter_len[j] as usize);
                         i64::from(find_dict_str_code(
                             offs,
-                            sift_pg_base::guard::opt_slice(
-                                bytes.as_ptr().cast::<u8>(),
-                                bytes.len(),
-                            ),
+                            sift_pg_base::guard::opt_slice(bytes.as_ptr().cast::<u8>(), bytes.len()),
                             needle,
                         ))
                     } else {

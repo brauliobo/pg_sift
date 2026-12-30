@@ -101,13 +101,7 @@ struct Bound {
     inc: bool,
 }
 
-fn period_dim_ok<H: JoinHost>(
-    h: &H,
-    sh: u64,
-    ri: u64,
-    col: u64,
-    dim: i32,
-) -> Result<Option<(usize, u32)>, H::Error> {
+fn period_dim_ok<H: JoinHost>(h: &H, sh: u64, ri: u64, col: u64, dim: i32) -> Result<Option<(usize, u32)>, H::Error> {
     if col == 0 || dim < 0 {
         return Ok(None);
     }
@@ -153,13 +147,7 @@ pub fn place_period<H: JoinHost>(h: &H, sh: u64, ri: u64) -> Result<bool, H::Err
     if range_of(col_ty).0 != rng_ty {
         return Ok(false);
     }
-    let _ = h.ext_u64(
-        PER_EXT_SET_PERIOD,
-        sh,
-        ri,
-        dim as i32,
-        &[pm as u64, col, range, 0],
-    )?;
+    let _ = h.ext_u64(PER_EXT_SET_PERIOD, sh, ri, dim as i32, &[pm as u64, col, range, 0])?;
     Ok(true)
 }
 
@@ -186,11 +174,7 @@ fn bound_dim<H: JoinHost>(h: &H, root: u64, sh: u64, of: u64) -> Result<i32, H::
     let v = h.pg_op(AggJoinOp::PlainVar, of, 0, 0)?[0];
     if v != 0 {
         let lvl = (h.pg_op(AggJoinOp::VarInfo, v, 0, 0)?[1] >> 32) as u32;
-        return Ok(if lvl == 0 {
-            h.pg_op(AggJoinOp::ShapeRole, sh, v, 0)?[0] as i32
-        } else {
-            -1
-        });
+        return Ok(if lvl == 0 { h.pg_op(AggJoinOp::ShapeRole, sh, v, 0)?[0] as i32 } else { -1 });
     }
     if h.contain_volatile(of)? || h.pg_op(AggJoinOp::PgexprPlanOk, 0, of, 0)?[0] == 0 {
         return Ok(-1);
@@ -203,11 +187,7 @@ fn bound_dim<H: JoinHost>(h: &H, root: u64, sh: u64, of: u64) -> Result<i32, H::
     let mut dim: i32 = -1;
     for rv in vars {
         let lvl = (h.pg_op(AggJoinOp::VarInfo, rv, 0, 0)?[1] >> 32) as u32;
-        let r = if lvl == 0 {
-            h.pg_op(AggJoinOp::ShapeRole, sh, rv, 0)?[0] as i32
-        } else {
-            -1
-        };
+        let r = if lvl == 0 { h.pg_op(AggJoinOp::ShapeRole, sh, rv, 0)?[0] as i32 } else { -1 };
         if r < 0 || (dim >= 0 && r != dim) {
             return Ok(-1);
         }
@@ -238,14 +218,13 @@ fn bound_of<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<Option<Bo
     let r = oi[3];
     let lc = h.pg_op(AggJoinOp::PlainVar, l, 0, 0)?[0];
     let rc = h.pg_op(AggJoinOp::PlainVar, r, 0, 0)?[0];
-    let (col, of, commuted) =
-        if rc != 0 && (h.pg_op(AggJoinOp::ShapeRole, sh, rc, 0)?[0] as i32) == ROLE_FACT {
-            (rc, if lc != 0 { lc } else { l }, true)
-        } else if lc != 0 && (h.pg_op(AggJoinOp::ShapeRole, sh, lc, 0)?[0] as i32) == ROLE_FACT {
-            (lc, if rc != 0 { rc } else { r }, false)
-        } else {
-            return Ok(None);
-        };
+    let (col, of, commuted) = if rc != 0 && (h.pg_op(AggJoinOp::ShapeRole, sh, rc, 0)?[0] as i32) == ROLE_FACT {
+        (rc, if lc != 0 { lc } else { l }, true)
+    } else if lc != 0 && (h.pg_op(AggJoinOp::ShapeRole, sh, lc, 0)?[0] as i32) == ROLE_FACT {
+        (lc, if rc != 0 { rc } else { r }, false)
+    } else {
+        return Ok(None);
+    };
     let col_ty = (h.pg_op(AggJoinOp::VarInfo, col, 0, 0)?[1] & 0xffff_ffff) as u32;
     let of_ty = h.expr_type(of)?;
     if col_ty != of_ty || range_of(col_ty).0 == 0 {
@@ -255,25 +234,13 @@ fn bound_of<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<Option<Bo
     if dim < 0 {
         return Ok(None);
     }
-    let strat = h.pg_op(
-        AggJoinOp::BtreeStrategy,
-        opno as u64,
-        col_ty as u64,
-        if commuted { 1 } else { 0 },
-    )?[0] as i32;
+    let strat = h.pg_op(AggJoinOp::BtreeStrategy, opno as u64, col_ty as u64, if commuted { 1 } else { 0 })?[0] as i32;
     let upper = strat == BT_LT || strat == BT_LE;
     let inc = strat == BT_LE || strat == BT_GE;
     if !upper && strat != BT_GT && strat != BT_GE {
         return Ok(None);
     }
-    Ok(Some(Bound {
-        col,
-        col_type: col_ty,
-        of,
-        dim,
-        upper,
-        inc,
-    }))
+    Ok(Some(Bound { col, col_type: col_ty, of, dim, upper, inc }))
 }
 
 pub fn place_bound<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<bool, H::Error> {
@@ -283,31 +250,15 @@ pub fn place_bound<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<bo
     let Some((dim, _)) = period_dim_ok(h, sh, ri, b.col, b.dim)? else {
         return Ok(false);
     };
-    let existing = if b.upper {
-        h.shape_dim_key(sh, dim, 0)?.bound1_ri
-    } else {
-        h.shape_dim(sh, dim)?.bound0_ri
-    };
+    let existing = if b.upper { h.shape_dim_key(sh, dim, 0)?.bound1_ri } else { h.shape_dim(sh, dim)?.bound0_ri };
     if existing != 0 {
         return Ok(false);
     }
-    let _ = h.ext0(
-        PER_EXT_SET_BOUND,
-        sh,
-        ri,
-        (dim as i32) | (if b.upper { 1 << 16 } else { 0 }),
-    )?;
+    let _ = h.ext0(PER_EXT_SET_BOUND, sh, ri, (dim as i32) | (if b.upper { 1 << 16 } else { 0 }))?;
     Ok(true)
 }
 
-fn try_pair_bounds<H: JoinHost>(
-    h: &H,
-    root: u64,
-    sh: u64,
-    dim: usize,
-    b0: u64,
-    b1: u64,
-) -> Result<bool, H::Error> {
+fn try_pair_bounds<H: JoinHost>(h: &H, root: u64, sh: u64, dim: usize, b0: u64, b1: u64) -> Result<bool, H::Error> {
     let d = h.shape_dim(sh, dim)?;
     if d.nkeys != 0 || b0 == 0 || b1 == 0 {
         return Ok(false);
@@ -332,13 +283,7 @@ fn try_pair_bounds<H: JoinHost>(
     }
     let first_rel = h.bms_read(d.rels_bms)?.first_member().unwrap_or(0);
     let pm = period_mode(d.mode);
-    let _ = h.ext_u64(
-        PER_EXT_SET_PERIOD,
-        sh,
-        0,
-        dim as i32,
-        &[pm as u64, lo.col, first_rel as u64, kexpr],
-    )?;
+    let _ = h.ext_u64(PER_EXT_SET_PERIOD, sh, 0, dim as i32, &[pm as u64, lo.col, first_rel as u64, kexpr])?;
     Ok(true)
 }
 
@@ -346,19 +291,11 @@ fn order_by_seen(items: &[u64], seen: &[u64]) -> Vec<u64> {
     if items.len() < 2 {
         return items.to_vec();
     }
-    let out: Vec<_> = (seen)
-        .into_iter()
-        .filter_map(|&ri| (items.contains(&ri)).then(|| ri))
-        .collect();
+    let out: Vec<_> = (seen).into_iter().filter_map(|&ri| (items.contains(&ri)).then(|| ri)).collect();
     out
 }
 
-pub fn make_periods<H: JoinHost>(
-    h: &H,
-    root: u64,
-    sh: u64,
-    seen_list: u64,
-) -> Result<bool, H::Error> {
+pub fn make_periods<H: JoinHost>(h: &H, root: u64, sh: u64, seen_list: u64) -> Result<bool, H::Error> {
     let nd = h.shape_hdr(sh)?.nd;
     let mut reordered = false;
     for i in 0..nd {
@@ -407,15 +344,7 @@ pub fn make_periods<H: JoinHost>(
             let on = h.list_ptrs(h.shape_dim(sh, i)?.on_list)?;
             if on.len() >= 2 {
                 let ord = order_by_seen(&on, &seen);
-                let _ = h.ext(
-                    PER_EXT_SET_REORDERED_LIST,
-                    sh,
-                    0,
-                    i as i32,
-                    &ord,
-                    &[],
-                    &mut [],
-                )?;
+                let _ = h.ext(PER_EXT_SET_REORDERED_LIST, sh, 0, i as i32, &ord, &[], &mut [])?;
             }
         }
     }

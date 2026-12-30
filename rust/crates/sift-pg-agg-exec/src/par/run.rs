@@ -5,8 +5,8 @@ use crate::c::sift_host_limit_get;
 use crate::common::{agg_class_of_oid, opt_slice};
 use crate::consts::SVD_CASE_STR;
 use crate::consts::{
-    FLOAT8OID, INT2OID, INT4OID, INT8OID, SAGG_AVG, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64,
-    SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
+    FLOAT8OID, INT2OID, INT4OID, INT8OID, SAGG_AVG, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
+    SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use crate::group::cmp::CSiftArena;
 use crate::host::{par_arena_full, par_rows_array, par_serial};
@@ -14,9 +14,7 @@ use crate::par::derive::{CColView, CParLoad, CParSrc, SVD_URL_HOST, par_fill_int
 use crate::par::distinct::{CSiftParDistinctSpec, SIFT_PAR_DISTINCT_MM_MAX};
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::CSiftParGroupSpec;
-use crate::par::pin_workers::{
-    SIFT_PIN_ACTIVE_WORDS, SIFT_PIN_POINT_ROWS_MAX, arena_alloc, colview_align,
-};
+use crate::par::pin_workers::{SIFT_PIN_ACTIVE_WORDS, SIFT_PIN_POINT_ROWS_MAX, arena_alloc, colview_align};
 use crate::par::rows::{CSiftParRowsSpec, SIFT_PAR_ROWS_MAX_KEYS};
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::{SAGG_SRC_ATTR, SIFT_PAR_GROUP_MAX_SUM};
@@ -24,9 +22,7 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::agg::{
-    SAGG_AVG_DISTINCT, SAGG_COUNT_DISTINCT, SAGG_STDDEV_POP, SAGG_SUM_DISTINCT, SAGG_VAR_SAMP,
-};
+use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_COUNT_DISTINCT, SAGG_STDDEV_POP, SAGG_SUM_DISTINCT, SAGG_VAR_SAMP};
 use sift_agg_exec::par::exec::extract_active_u16;
 use sift_agg_exec::par::threads_pack::{grp_agg_words, is_par_plain_col, pack_nonnull_flags};
 /// C-ABI mirror of `ParShape` (`src/agg/par/ffi.h`).
@@ -56,18 +52,12 @@ pub struct CParShape {
 }
 sift_pg_base::from_zeros!(CParShape);
 use crate::host::sift_agg_key_generic;
-use crate::host::{
-    sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a,
-};
+use crate::host::{sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a};
 use crate::par::pin::par_quals_apply;
 use crate::par::threads_run::par_add_leaf;
 #[inline]
 unsafe fn par_leaf_of(first: *const c_int, c: &CSiftAggCol) -> c_int {
-    if first.is_null() {
-        0
-    } else {
-        unsafe { *first.add(c.attno as usize) }
-    }
+    if first.is_null() { 0 } else { unsafe { *first.add(c.attno as usize) } }
 }
 #[inline]
 fn agg_folds_overflow(a: &CSiftAggCall) -> bool {
@@ -85,15 +75,7 @@ pub unsafe fn par_plain_col(c: *const CSiftAggCol) -> bool {
         return false;
     }
     let col = unsafe { &*c };
-    is_par_plain_col(
-        col.src,
-        col.derive,
-        col.jleaf,
-        col.scale,
-        col.attno,
-        SIFT_AGG_IXPR_VATT as i32,
-        col.typid,
-    )
+    is_par_plain_col(col.src, col.derive, col.jleaf, col.scale, col.attno, SIFT_AGG_IXPR_VATT as i32, col.typid)
 }
 pub unsafe fn par_src_of(
     sh: *mut CParShape,
@@ -116,24 +98,11 @@ unsafe fn plan_source(
 ) -> (CParSrc, bool) {
     unsafe {
         let text = agg_class_of_oid(col.typid) == SAGG_C_TEXT;
-        let d = if col.derive > 0 {
-            spec.derive.as_ptr().add((col.derive - 1) as usize)
-        } else {
-            ptr::null()
-        };
-        let mut source = CParSrc {
-            d,
-            at: 0,
-            cond: [0; 4],
-            _pad0: 0,
-        };
+        let d = if col.derive > 0 { spec.derive.as_ptr().add((col.derive - 1) as usize) } else { ptr::null() };
+        let mut source = CParSrc { d, at: 0, cond: [0; 4], _pad0: 0 };
         let valid = (|| {
             if d.is_null() {
-                let at = if par_plain_col(col) {
-                    par_add_leaf(sh, par_leaf_of(first, col), text)
-                } else {
-                    -1
-                };
+                let at = if par_plain_col(col) { par_add_leaf(sh, par_leaf_of(first, col), text) } else { -1 };
                 source.at = at;
                 return at >= 0;
             }
@@ -165,16 +134,11 @@ unsafe fn plan_source(
         (source, valid)
     }
 }
-pub unsafe fn par_keys_of(
-    sp: *const CSiftAggSpec,
-    first: *const c_int,
-    sh: *mut CParShape,
-) -> bool {
+pub unsafe fn par_keys_of(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
     unsafe {
         let (spec, sh) = (&*sp, &mut *sh);
         sh.nk = spec.nkeys;
-        let max_keys =
-            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
+        let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         if spec.nkeys > max_keys {
             return false;
         }
@@ -231,14 +195,7 @@ pub unsafe fn par_load(
         if memo.is_null() || l.active.is_null() {
             return par_arena_full(sc, err);
         }
-        if !sift_pin_slot_filter_a(
-            sl.cast(),
-            sc.cast(),
-            err.cast(),
-            memo.cast(),
-            l.active,
-            &mut l.nact,
-        ) {
+        if !sift_pin_slot_filter_a(sl.cast(), sc.cast(), err.cast(), memo.cast(), l.active, &mut l.nact) {
             return false;
         }
         if l.nact == 0 {
@@ -255,12 +212,8 @@ pub unsafe fn par_load(
             let rows_s = crate::guard::opt_slice_mut(rows, l.nact as usize);
             nrows = extract_active_u16(l.n, act_s, rows_s) as i32;
         }
-        l.cv = arena_alloc(
-            sc,
-            (shape.nleaves.max(0) as usize) * size_of::<CColView>(),
-            colview_align(),
-        )
-        .cast::<CColView>();
+        l.cv = arena_alloc(sc, (shape.nleaves.max(0) as usize) * size_of::<CColView>(), colview_align())
+            .cast::<CColView>();
         if l.cv.is_null() {
             return par_arena_full(sc, err);
         }
@@ -314,16 +267,7 @@ pub unsafe fn par_fill_sum_pair(
         if sm.is_null() || ct.is_null() {
             return false;
         }
-        if !par_fill_int_src(
-            src.cast(),
-            ld.cast(),
-            0,
-            sm,
-            ptr::null_mut(),
-            0,
-            ct,
-            ptr::null_mut(),
-        ) {
+        if !par_fill_int_src(src.cast(), ld.cast(), 0, sm, ptr::null_mut(), 0, ct, ptr::null_mut()) {
             return par_serial(err, err_msg);
         }
         *sm_out = sm;
@@ -334,20 +278,10 @@ pub unsafe fn par_fill_sum_pair(
 /* ---- 2. Group shape & fill (`threads_pg.c`) ---- */
 #[inline]
 fn par_spec_base_ok(spec: &CSiftAggSpec) -> bool {
-    !spec.rows
-        && spec.nsets == 0
-        && spec.nbins == 0
-        && spec.nfcols == 0
-        && spec.nfilters == 0
-        && spec.lock_k == 0
+    !spec.rows && spec.nsets == 0 && spec.nbins == 0 && spec.nfcols == 0 && spec.nfilters == 0 && spec.lock_k == 0
 }
 #[inline]
-unsafe fn add_plain_sum_src(
-    sh: &mut CParShape,
-    first: *const c_int,
-    arg: &CSiftAggCol,
-    slot_idx: usize,
-) -> bool {
+unsafe fn add_plain_sum_src(sh: &mut CParShape, first: *const c_int, arg: &CSiftAggCol, slot_idx: usize) -> bool {
     unsafe {
         if !par_plain_col(arg) {
             return false;
@@ -356,12 +290,7 @@ unsafe fn add_plain_sum_src(
         if at < 0 {
             return false;
         }
-        sh.sum_src[slot_idx] = CParSrc {
-            d: ptr::null(),
-            at,
-            cond: [0; 4],
-            _pad0: 0,
-        };
+        sh.sum_src[slot_idx] = CParSrc { d: ptr::null(), at, cond: [0; 4], _pad0: 0 };
         true
     }
 }
@@ -373,11 +302,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
 ) -> bool {
     unsafe {
         let (spec, sh) = (&*sp, &mut *sh);
-        if !par_spec_base_ok(spec)
-            || spec.naggs < 1
-            || spec.nkeys < 1
-            || !par_keys_of(sp, first, sh)
-        {
+        if !par_spec_base_ok(spec) || spec.naggs < 1 || spec.nkeys < 1 || !par_keys_of(sp, first, sh) {
             return false;
         }
         let (mut has_int, mut has_ovf) = (false, false);
@@ -388,19 +313,11 @@ pub unsafe fn sift_rs_par_grp_shape_core(
         sh.gs.has_knulls = has_int;
         sh.gs.nk = (if has_int { sh.nk + 1 } else { sh.nk }) as u8;
         sh.gs.str_nulls_last = true;
-        let max_sums =
-            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
+        let max_sums = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
         let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         for a in aggs {
-            let w = grp_agg_words(
-                a.kind,
-                a.arg.typid,
-                a.fclause != 0,
-                a.nxcols,
-                a.arg.derive != 0,
-                exact_f,
-            );
+            let w = grp_agg_words(a.kind, a.arg.typid, a.fclause != 0, a.nxcols, a.arg.derive != 0, exact_f);
             let m = sh.nsum;
             has_ovf |= agg_folds_overflow(a);
             if w < 0 || m + w > max_sums {
@@ -450,11 +367,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
     }
 }
 /* ---- 3. Distinct shape (`threads_pg_ext.c`) ---- */
-pub unsafe fn sift_rs_par_dist_shape(
-    sp: *const CSiftAggSpec,
-    first: *const c_int,
-    sh: *mut CParShape,
-) -> bool {
+pub unsafe fn sift_rs_par_dist_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
     unsafe {
         let (spec, sh) = (&*sp, &mut *sh);
         if !par_spec_base_ok(spec) || spec.affine || !par_keys_of(sp, first, sh) {
@@ -469,8 +382,7 @@ pub unsafe fn sift_rs_par_dist_shape(
         if sh.nk - (sh.ds.kw as i32) > 1 {
             return false;
         }
-        let max_sums =
-            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
+        let max_sums = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
         let mut nd = 0;
         for a in aggs {
@@ -508,8 +420,7 @@ pub unsafe fn sift_rs_par_dist_shape(
             } else if a.kind == SAGG_COUNT_STAR {
                 continue;
             } else if a.kind == SAGG_COUNT {
-                if sh.nsum + 1 > max_sums || !add_plain_sum_src(sh, first, &a.arg, sh.nsum as usize)
-                {
+                if sh.nsum + 1 > max_sums || !add_plain_sum_src(sh, first, &a.arg, sh.nsum as usize) {
                     return false;
                 }
                 sh.nsum += 1;

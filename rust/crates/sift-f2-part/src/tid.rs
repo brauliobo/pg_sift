@@ -66,11 +66,7 @@ impl TidHashSlotV2 {
     pub const WIRE_SIZE: usize = 8;
 
     pub fn decode(b: &[u8]) -> Self {
-        Self {
-            row_idx: le::u32_at(b, 0),
-            fp16: le::u16_at(b, 4),
-            granule_id: le::u16_at(b, 6),
-        }
+        Self { row_idx: le::u32_at(b, 0), fp16: le::u16_at(b, 4), granule_id: le::u16_at(b, 6) }
     }
 
     pub fn encode(self, dst: &mut [u8]) {
@@ -96,12 +92,7 @@ impl TidHashSlotV3 {
     pub const WIRE_SIZE: usize = 12;
 
     pub fn decode(b: &[u8]) -> Self {
-        Self {
-            row_idx: le::u32_at(b, 0),
-            granule_id: le::u32_at(b, 4),
-            fp16: le::u16_at(b, 8),
-            pad: le::u16_at(b, 10),
-        }
+        Self { row_idx: le::u32_at(b, 0), granule_id: le::u32_at(b, 4), fp16: le::u16_at(b, 8), pad: le::u16_at(b, 10) }
     }
 
     pub fn encode(self, dst: &mut [u8]) {
@@ -115,16 +106,8 @@ impl TidHashSlotV3 {
 /// Exact `ceil(log2(nrows / load))` clamped to `[1, 30]` (`sift_tid_hash_log2`).
 #[inline]
 pub const fn tid_hash_log2(nrows: u64, load: u32) -> u32 {
-    let q = if load == 0 {
-        nrows
-    } else {
-        nrows / (load as u64)
-    };
-    let l = if q <= 1 {
-        1
-    } else {
-        64 - (q - 1).leading_zeros()
-    };
+    let q = if load == 0 { nrows } else { nrows / (load as u64) };
+    let l = if q <= 1 { 1 } else { 64 - (q - 1).leading_zeros() };
     if l > 30 { 30 } else { l }
 }
 

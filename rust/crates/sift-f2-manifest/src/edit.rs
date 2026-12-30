@@ -12,9 +12,9 @@ use crate::manifest::edit::{
 use crate::part_tail::PartTailView;
 use crate::partlist::{delta_fits, fold_add, fold_entry};
 use crate::wire::{
-    SIFT_CDLA_INDEXED_DIR, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_TAIL_VER,
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_MAX_DEPTH,
-    SiftColDeltaAnchor, SiftL0Bounds, SiftPartDesc, SiftPartitionEntry,
+    SIFT_CDLA_INDEXED_DIR, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_TAIL_VER, SIFT_PARTENTRY_HAS_COL_DELTA,
+    SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_MAX_DEPTH, SiftColDeltaAnchor, SiftL0Bounds, SiftPartDesc,
+    SiftPartitionEntry,
 };
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
@@ -66,16 +66,13 @@ pub fn apply_full_partlist_edit(
 ) -> Result<EditedPartsOutcome, SiftError> {
     for p in add_parts {
         if (p.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
-            return Err(SiftError::invariant(
-                "a packed descriptor must replace an existing generation",
-            ));
+            return Err(SiftError::invariant("a packed descriptor must replace an existing generation"));
         }
     }
 
     let drop_res = drop_parts_from_slice(&cur_parts, drop_gens, entry.part_id)?;
     cur_parts = drop_res.kept;
-    let applied_updates =
-        apply_part_updates_in_place(entry, &mut cur_parts, update_parts, expect_parts)?;
+    let applied_updates = apply_part_updates_in_place(entry, &mut cur_parts, update_parts, expect_parts)?;
 
     let mut seen_gens: HashSet<u64> = cur_parts.iter().map(|p| p.part_gen).collect();
     let mut new_min_xid = 0u64;
@@ -109,10 +106,7 @@ pub fn apply_full_partlist_edit(
     let has_anchor = !tail_backed && anchor.has_chain();
     if has_anchor && cur_parts.is_empty() {
         return Err(SiftError::prereq(
-            format!(
-                "partition {} would keep a column delta chain and have no part",
-                entry.part_id
-            ),
+            format!("partition {} would keep a column delta chain and have no part", entry.part_id),
             "The edit that drops the last part of a partition clears its chain.",
         ));
     }
@@ -132,12 +126,7 @@ pub fn apply_full_partlist_edit(
         && cur_parts.len() > SIFT_PARTLIST_CAP
         && entry.manifest_blk != INVALID_BLK
         && usize::from(prev_depth + 1) < SIFT_PARTLIST_DELTA_MAX_DEPTH
-        && delta_fits(
-            drop_gens.len(),
-            add_parts.len(),
-            update_parts.len(),
-            has_anchor,
-        );
+        && delta_fits(drop_gens.len(), add_parts.len(), update_parts.len(), has_anchor);
 
     Ok(EditedPartsOutcome {
         parts: cur_parts,
@@ -154,11 +143,7 @@ pub fn apply_full_partlist_edit(
 }
 
 /// Applies the Format 2.1 O(1) fast-add fold onto `entry` (`write_edited_parts` fast path).
-pub fn apply_fast_add_fold(
-    entry: &mut SiftPartitionEntry,
-    add_parts: &[SiftPartDesc],
-    has_anchor: bool,
-) {
+pub fn apply_fast_add_fold(entry: &mut SiftPartitionEntry, add_parts: &[SiftPartDesc], has_anchor: bool) {
     fold_add(entry, add_parts);
     if !entry.is_tail_backed() {
         if has_anchor {
@@ -207,13 +192,8 @@ pub fn build_in_place_tail_xlog_rec(
     set_l0_bounds: bool,
     l0_bounds: Option<SiftL0Bounds>,
 ) -> Result<CXlPartTailSet, SiftError> {
-    let cur: PartTailView =
-        crate::part_tail::decode_part_tail_page(page, BlockNo::new(blk), part_id)?;
-    let eff_l0 = if set_l0 {
-        l0_head
-    } else {
-        cur.l0_head.as_u32()
-    };
+    let cur: PartTailView = crate::part_tail::decode_part_tail_page(page, BlockNo::new(blk), part_id)?;
+    let eff_l0 = if set_l0 { l0_head } else { cur.l0_head.as_u32() };
     let eff_bounds = if eff_l0 == INVALID_BLK {
         SiftL0Bounds::default()
     } else if set_l0_bounds {
@@ -232,28 +212,17 @@ pub fn build_in_place_tail_xlog_rec(
         l0_head: eff_l0,
         l0_pages: if set_l0 { l0_pages } else { cur.l0_pages },
         l0_rows: if set_l0 { l0_rows } else { cur.l0_rows },
-        pd_head: if set_pd {
-            pd_head
-        } else {
-            cur.pd_head.as_u32()
-        },
+        pd_head: if set_pd { pd_head } else { cur.pd_head.as_u32() },
         pd_pages: if set_pd { pd_pages } else { cur.pd_pages },
         pd_recs: if set_pd { pd_recs } else { cur.pd_recs },
-        col_delta: if set_cd {
-            cd.unwrap_or_else(SiftColDeltaAnchor::none)
-        } else {
-            cur.col_delta
-        },
+        col_delta: if set_cd { cd.unwrap_or_else(SiftColDeltaAnchor::none) } else { cur.col_delta },
         l0_bounds: eff_bounds,
     })
 }
 
 /// Checks whether two partition-directory snapshots have identical partition identity,
 /// manifest generation, and tail pointers (`snapshot_entries_match` in `tail.c`).
-pub fn snapshot_entries_match_slice(
-    plan: &[SiftPartitionEntry],
-    cur: &[SiftPartitionEntry],
-) -> bool {
+pub fn snapshot_entries_match_slice(plan: &[SiftPartitionEntry], cur: &[SiftPartitionEntry]) -> bool {
     if plan.len() != cur.len() {
         return false;
     }
@@ -281,12 +250,7 @@ pub fn eval_tail_chain_move(
     if !moved {
         return 0;
     }
-    if snap_manifest_ver != 0
-        || in_recovery
-        || part_gen == u64::MAX
-        || part_gen == 0
-        || now.part_id != orig.part_id
-    {
+    if snap_manifest_ver != 0 || in_recovery || part_gen == u64::MAX || part_gen == 0 || now.part_id != orig.part_id {
         return 1;
     }
     if now.manifest_gen != orig.manifest_gen {

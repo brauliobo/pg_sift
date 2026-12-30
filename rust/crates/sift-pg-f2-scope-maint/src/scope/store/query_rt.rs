@@ -1,43 +1,32 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::caches::{CSiftScopeSpan, sift_rs_f2b_tid_granules};
-use super::map_cells::{
-    CMapDispatch, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_granule_cells,
-};
+use super::map_cells::{CMapDispatch, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_granule_cells};
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use super::structs::{CScopeDv, CScopeHandle, CScopeParts, CScopeRowSet, CScopeSlot};
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
-use crate::f2::cube::abi::{
-    SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeQueryNeedsC, SiftScopeReadMaskC,
-};
+use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeQueryNeedsC, SiftScopeReadMaskC};
 use crate::f2::cube::cube::{
     sift_rs_f2a_scube_add_row, sift_rs_f2a_scube_merge, sift_scube_dset_append, sift_scube_free,
 };
 use crate::f2::cube::dayblock::sift_scube_flatten_leaves;
 use crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out;
-use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
-};
-pub(crate) use crate::f2::scope::common::{
-    SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP,
-};
+use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
+pub(crate) use crate::f2::scope::common::{SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::delta::rt::{
-    sift_host_pg_mcxt_reset, sift_pg_call_added_cube, sift_pg_mcxt_of, sift_pg_over_pairs_get,
-    sift_pg_over_slot_part,
+    sift_host_pg_mcxt_reset, sift_pg_call_added_cube, sift_pg_mcxt_of, sift_pg_over_pairs_get, sift_pg_over_slot_part,
 };
 use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::store::over::core::{
     CSiftF2ScopeCell, CSiftPendDelIndex, CSiftScopeNewest, CSiftScopeOwners, CSiftScopeShape,
 };
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_leaf_store_kind,
-    sift_pg_over_cx_ensure, sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink,
-    sift_pg_over_dv_meta_excludes, sift_pg_over_gcx_reset, sift_pg_over_granule_gone,
-    sift_pg_over_key_runs, sift_pg_over_owns_any_fkeys, sift_pg_over_pairs_array,
-    sift_pg_over_prime_slots, sift_pg_over_read_mask, sift_pg_over_rowset_append_rows,
-    sift_pg_over_rowset_finish, sift_pg_over_rowset_new_room, sift_pg_over_slot_dv,
-    sift_pg_over_slot_excl, sift_pg_over_slot_gdir, sift_pg_over_slot_of, sift_pg_part_dict_code,
-    sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule, sift_pg_preagg_gran_step,
-    sift_pg_preagg_ngranules, sift_pg_xs_add_gone,
+    sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_leaf_store_kind, sift_pg_over_cx_ensure,
+    sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink, sift_pg_over_dv_meta_excludes, sift_pg_over_gcx_reset,
+    sift_pg_over_granule_gone, sift_pg_over_key_runs, sift_pg_over_owns_any_fkeys, sift_pg_over_pairs_array,
+    sift_pg_over_prime_slots, sift_pg_over_read_mask, sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish,
+    sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl, sift_pg_over_slot_gdir,
+    sift_pg_over_slot_of, sift_pg_part_dict_code, sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule,
+    sift_pg_preagg_gran_step, sift_pg_preagg_ngranules, sift_pg_xs_add_gone,
 };
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -104,10 +93,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_add_row(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_scube_add_row(c.cast(), r.cast(), i, ptr::null(), bin_cut) }
 }
-pub(crate) unsafe fn sift_f2b_hook_sink_day_invariant(
-    at: i64,
-    nd: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2b_hook_sink_day_invariant(at: i64, nd: u32) -> Result<(), sift_host::SiftError> {
     let msg = format!("scope overlay: a row of day {at} of {nd}");
     let cmsg = CString::new(msg).unwrap_or_default();
     unsafe { sift_pg_invariant_fail(cmsg.as_ptr()) }
@@ -139,11 +125,7 @@ pub(crate) unsafe fn sift_f2b_hook_allocset_create(
         unsafe { sift_pg_mcxt_create(c, name, false, cx, err) }
     })
 }
-pub(crate) unsafe fn sift_f2b_hook_spm_owners(
-    pm: *const c_void,
-    m: i64,
-    it: *mut CSiftScopeOwners,
-) {
+pub(crate) unsafe fn sift_f2b_hook_spm_owners(pm: *const c_void, m: i64, it: *mut CSiftScopeOwners) {
     let _ = unsafe { sift_rs_f2a_spm_owners(pm.cast(), m, &mut *it.cast::<SiftScopeOwnersC>()) };
 }
 pub(crate) unsafe fn sift_f2b_hook_spm_next(it: *mut CSiftScopeOwners, ord: &mut u32) -> bool {
@@ -169,25 +151,19 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_set_index(
     a.key_off = ko;
     a.key_run = kr;
 }
-pub(crate) unsafe fn sift_f2b_hook_sc_parts(
-    sc: *const CScopeHandle,
-) -> *mut crate::scope::store::structs::CScopeParts {
+pub(crate) unsafe fn sift_f2b_hook_sc_parts(sc: *const CScopeHandle) -> *mut crate::scope::store::structs::CScopeParts {
     unsafe { (*sc).entity.arg }
 }
 pub(crate) unsafe fn sift_f2b_hook_parts_slot_ptr(p: *mut CScopeParts, idx: i32) -> *mut c_void {
     unsafe { (*p).s.add(idx as usize).cast() }
 }
-pub(crate) unsafe fn sift_f2b_hook_slot_bridge_dead(
-    s: *const CScopeSlot,
-) -> *const CSiftPendDelIndex {
+pub(crate) unsafe fn sift_f2b_hook_slot_bridge_dead(s: *const CScopeSlot) -> *const CSiftPendDelIndex {
     unsafe { (*s).bridge_dead.cast() }
 }
 pub(crate) unsafe fn sift_f2b_hook_string_bucket(key: *const c_char, len: u32) -> u32 {
     unsafe { sift_host_hash_bytes(key.cast(), len as usize) % (2 * (SIFT_SCOPE_MEAS_CAP as u32)) }
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(
-    p_ptr: *const crate::scope::store::structs::CScopeParts,
-) -> bool {
+pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(p_ptr: *const crate::scope::store::structs::CScopeParts) -> bool {
     unsafe {
         let p = &*p_ptr;
         p.pair_gen != 0 && p.nchanged == 0 && sift_pg_over_snap_cacheable(p)
@@ -205,10 +181,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_row_count(c: *const SiftScopeCubeAccC) 
 pub(crate) unsafe fn sift_f2b_hook_scube_flatten_leaves(c: *mut c_void) {
     unsafe { sift_scube_flatten_leaves(c.cast()) };
 }
-pub(crate) unsafe fn sift_f2b_hook_scube_merge(
-    dst: *mut u8,
-    src: *const u8,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2b_hook_scube_merge(dst: *mut u8, src: *const u8) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_scube_merge(dst.cast(), src.cast(), ptr::null()) }
 }
 pub(crate) unsafe fn sift_f2b_hook_scube_time_info(
@@ -234,13 +207,7 @@ pub(crate) fn sift_f2b_hook_gone_set_span(p: &mut CScopeParts, sp: CSiftScopeSpa
     p.gone_span = sp;
 }
 pub(crate) fn sift_f2b_hook_gone_mark_clean(p: &mut CScopeParts) {
-    p.gone_loaded = CSiftScopeSpan {
-        lo: 0,
-        hi: 0,
-        all: true,
-        hi_open: false,
-        pad: [0; 6],
-    };
+    p.gone_loaded = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
     p.gone_read = true;
 }
 pub unsafe fn sift_f2b_hook_delta_mode_dirty(sc_ptr: *const CScopeHandle) -> bool {
@@ -250,20 +217,14 @@ pub unsafe fn sift_f2b_hook_delta_mode_dirty(sc_ptr: *const CScopeHandle) -> boo
         sc.nchanged > 0 || !p.added.is_null() || p.any_dirty
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_shape(
-    sc_ptr: *const CScopeHandle,
-    sh: *mut CSiftScopeShape,
-) {
+pub(crate) unsafe fn sift_f2b_hook_delta_shape(sc_ptr: *const CScopeHandle, sh: *mut CSiftScopeShape) {
     unsafe {
         let sc = &*sc_ptr;
         let p = &*sc.entity.arg;
         ptr::write(sh, (*p.sc).shape);
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_added_rank_info(
-    sc_ptr: *const CScopeHandle,
-    has: &mut bool,
-) {
+pub(crate) unsafe fn sift_f2b_hook_delta_added_rank_info(sc_ptr: *const CScopeHandle, has: &mut bool) {
     unsafe {
         let sc = &*sc_ptr;
         let p = &*sc.entity.arg;
@@ -276,9 +237,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_take_out(
     q: *const CSiftScopeQueryNeeds,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_scope_cube_take_out(d.cast(), s.cast(), q.cast::<SiftScopeQueryNeedsC>(), ok)
-    }
+    unsafe { sift_rs_f2a_scope_cube_take_out(d.cast(), s.cast(), q.cast::<SiftScopeQueryNeedsC>(), ok) }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_added_cube_span(
     sc_ptr: *mut CScopeHandle,
@@ -319,11 +278,7 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_index_prep(
     unsafe { sift_pg_over_pairs_get(p_ptr.cast(), &mut x) }?;
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     unsafe {
-        pm = if !(*x).base.is_null() {
-            p.pm_object
-        } else {
-            x.cast()
-        };
+        pm = if !(*x).base.is_null() { p.pm_object } else { x.cast() };
     }
     Ok(pm)
 }
@@ -377,25 +332,12 @@ pub(crate) unsafe fn sift_f2b_hook_px_build_granules(
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
     let mut ok = false;
     let st = unsafe {
-        (|| {
-            sift_rs_f2b_tid_granules(
-                p_ptr,
-                s_ptr.cast(),
-                tids,
-                n,
-                &mut s.px_gran,
-                &mut s.px_ngran,
-                &mut ok,
-            )
-        })()
+        (|| sift_rs_f2b_tid_granules(p_ptr, s_ptr.cast(), tids, n, &mut s.px_gran, &mut s.px_ngran, &mut ok))()
     };
     drop(_mcxt);
     st
 }
-pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
-    p_ptr: *const CScopeParts,
-    mr_ptr: *const c_void,
-) -> bool {
+pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(p_ptr: *const CScopeParts, mr_ptr: *const c_void) -> bool {
     unsafe {
         let p = &*p_ptr;
         let xmin = sift_pg_vis_snap_xmin(p.snap);
@@ -448,11 +390,7 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
         if !k.mask.want.is_null() {
             sift_host_free(k.mask.want);
         }
-        k.mask = SiftScopeReadMaskC {
-            n: 0,
-            want: ptr::null_mut(),
-            kept: 0,
-        };
+        k.mask = SiftScopeReadMaskC { n: 0, want: ptr::null_mut(), kept: 0 };
         k.span = *sp;
         let pcx = sift_pg_mcxt_of(p_ptr);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
@@ -567,13 +505,7 @@ pub(crate) unsafe fn sift_f2b_hook_copy_cstr_in(
     copy_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        let c = (crate::f2::scope::store::common::host_alloc_in(
-            out_cx,
-            (len as usize) + 1,
-            false,
-            err,
-        ))
-        .cast::<u8>();
+        let c = (crate::f2::scope::store::common::host_alloc_in(out_cx, (len as usize) + 1, false, err)).cast::<u8>();
         if c.is_null() {
             return SiftStatus::ErrOom;
         }
@@ -602,9 +534,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
         sift_pg_over_slot_of(p_ptr, (**ord).gidx, &mut slot, &mut g)?;
         crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(cx, err))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let st = {
-            sift_rs_f2b_granule_cells(p_ptr, slot, g, ord, cnt, rows, leaves, nl, cells, out_cx)
-        };
+        let st = { sift_rs_f2b_granule_cells(p_ptr, slot, g, ord, cnt, rows, leaves, nl, cells, out_cx) };
         drop(_mcxt);
         st
     }
@@ -617,11 +547,7 @@ unsafe fn alloc_map_dispatch(
     sift_pg_base::guard::call_host(|err| unsafe {
         let pcx = sift_pg_mcxt_of(p_ptr);
         md = super::common::host_alloc_in(pcx, size_of::<CMapDispatch>(), true, err);
-        if md.is_null() {
-            SiftStatus::ErrOom
-        } else {
-            SiftStatus::Ok
-        }
+        if md.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
     })?;
     Ok(md.cast())
 }

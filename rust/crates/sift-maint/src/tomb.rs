@@ -34,10 +34,8 @@ pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub(crate) const SIFT_PJDIR_INIT: u32 = 16;
 pub const SIFT_PJDIR_V2_INIT: u32 = 24;
 pub(crate) const SIFT_PJDIR_SUMMARY_BYTES: u32 = 56;
-pub(crate) const SIFT_PJDIR_CAP: u32 =
-    (SIFT_PAGE_PAYLOAD as u32 - SIFT_PJDIR_INIT) / SIFT_PJDIR_SUMMARY_BYTES;
-pub(crate) const SIFT_PJDIR_V2_CAP: u32 =
-    (SIFT_PAGE_PAYLOAD as u32 - SIFT_PJDIR_V2_INIT) / SIFT_PJDIR_SUMMARY_BYTES;
+pub(crate) const SIFT_PJDIR_CAP: u32 = (SIFT_PAGE_PAYLOAD as u32 - SIFT_PJDIR_INIT) / SIFT_PJDIR_SUMMARY_BYTES;
+pub(crate) const SIFT_PJDIR_V2_CAP: u32 = (SIFT_PAGE_PAYLOAD as u32 - SIFT_PJDIR_V2_INIT) / SIFT_PJDIR_SUMMARY_BYTES;
 
 pub const SNAPSHOT_MVCC: i32 = 0;
 pub const SNAPSHOT_SELF: i32 = 1;
@@ -77,35 +75,18 @@ pub const fn compute_sync_budget(
     maint: bool,
     spill: bool,
 ) -> TombSyncBudget {
-    let mem_kb = if maint && spill {
-        maint_kb
-    } else {
-        work_mem_kb
-    };
+    let mem_kb = if maint && spill { maint_kb } else { work_mem_kb };
     let half_mem = mem_kb.saturating_mul(1024) / 2;
-    let batch_budget = if cache_limit_bytes < half_mem {
-        cache_limit_bytes
-    } else {
-        half_mem
-    };
+    let batch_budget = if cache_limit_bytes < half_mem { cache_limit_bytes } else { half_mem };
     let working = batch_budget / SIFT_TOMB_ENTRY_BYTES;
-    let limit = if maint || written > working {
-        working
-    } else {
-        cache_limit_bytes / SIFT_TOMB_ENTRY_BYTES
-    };
+    let limit = if maint || written > working { working } else { cache_limit_bytes / SIFT_TOMB_ENTRY_BYTES };
     let chunk = if spill {
         let q = working / 4;
         if q > 1 { q } else { 1 }
     } else {
         u32::MAX as u64
     };
-    TombSyncBudget {
-        batch_budget,
-        working,
-        limit,
-        chunk,
-    }
+    TombSyncBudget { batch_budget, working, limit, chunk }
 }
 
 /// Decision for merging a sorted tombstone batch into `ents` vs `recent` and spilling.
@@ -117,34 +98,16 @@ pub struct TombMergePlan {
 }
 
 /// Plans whether `batch_len` sorted entries go straight to `ents` or into `recent`.
-pub const fn plan_tomb_merge(
-    nents: u32,
-    nrecent: u32,
-    batch_len: u32,
-    spill: bool,
-    limit: u64,
-) -> TombMergePlan {
+pub const fn plan_tomb_merge(nents: u32, nrecent: u32, batch_len: u32, spill: bool, limit: u64) -> TombMergePlan {
     let into_main = nents == 0 && nrecent == 0 && batch_len > 512;
-    let new_nents = if into_main {
-        nents.saturating_add(batch_len)
-    } else {
-        nents
-    };
-    let new_nrecent = if into_main {
-        nrecent
-    } else {
-        nrecent.saturating_add(batch_len)
-    };
+    let new_nents = if into_main { nents.saturating_add(batch_len) } else { nents };
+    let new_nrecent = if into_main { nrecent } else { nrecent.saturating_add(batch_len) };
     let quarter = new_nents / 4;
     let threshold = if quarter > 512 { quarter } else { 512 };
     let flatten_after = !into_main && new_nrecent > threshold;
     let total = (new_nents as u64) + (new_nrecent as u64);
     let spill_after = spill && total > limit;
-    TombMergePlan {
-        into_main,
-        flatten_after,
-        spill_after,
-    }
+    TombMergePlan { into_main, flatten_after, spill_after }
 }
 
 /// Computes next growth capacity matching `Max(floor, Max(cap * 2, needed))`.
@@ -155,11 +118,7 @@ pub const fn grow_cap(cur_cap: u32, needed: u32, floor: u32) -> u32 {
 }
 
 /// Scans a freshly read tombstone batch for DVEC stats and HOT update links.
-pub fn scan_tomb_batch<T>(
-    batch: &[T],
-    cur_dv_oldest: u32,
-    mut on_hot: impl FnMut(u64, u64),
-) -> (u64, u32)
+pub fn scan_tomb_batch<T>(batch: &[T], cur_dv_oldest: u32, mut on_hot: impl FnMut(u64, u64)) -> (u64, u32)
 where
     T: TombRec + TombExtra,
 {
@@ -206,11 +165,7 @@ pub const fn classify_mvcc_verdict(
     clog_known: bool,
 ) -> i32 {
     if is_current {
-        if cid < curcid {
-            VERDICT_DELETES
-        } else {
-            VERDICT_KEEPS
-        }
+        if cid < curcid { VERDICT_DELETES } else { VERDICT_KEEPS }
     } else if in_mvcc_snap {
         VERDICT_KEEPS
     } else if clog_committed {
@@ -293,10 +248,7 @@ pub fn has_deleted_in<T: TombRec>(
         }
         let b = ((e.tomb_key() >> 16) as u32).wrapping_sub(first) as usize;
         let word = b / 64;
-        if word < pages.len()
-            && ((pages[word] >> (b % 64)) & 1) != 0
-            && verdict_fn(e) != VERDICT_KEEPS
-        {
+        if word < pages.len() && ((pages[word] >> (b % 64)) & 1) != 0 && verdict_fn(e) != VERDICT_KEEPS {
             return true;
         }
     }
@@ -338,17 +290,8 @@ pub struct PairJournalSummary {
 }
 
 /// Computes a `PairJournalSummary` over a page's tombstone entries.
-pub fn build_journal_summary<T: TombRec + TombExtra>(
-    block: u32,
-    next: u32,
-    entries: &[T],
-) -> PairJournalSummary {
-    let mut s = PairJournalSummary {
-        block,
-        next,
-        nent: entries.len() as u16,
-        ..PairJournalSummary::default()
-    };
+pub fn build_journal_summary<T: TombRec + TombExtra>(block: u32, next: u32, entries: &[T]) -> PairJournalSummary {
+    let mut s = PairJournalSummary { block, next, nent: entries.len() as u16, ..PairJournalSummary::default() };
     for entry in entries {
         if !is_journal_kind(entry.tomb_kind()) {
             continue;
@@ -399,10 +342,8 @@ pub fn should_skip_journal_page(
         && (s.flags & SIFT_PJ_SUM_UNTAGGED) == 0
         && let Some(wt) = tag_bits
     {
-        let overlap = (wt[0] & s.tag_bits[0])
-            | (wt[1] & s.tag_bits[1])
-            | (wt[2] & s.tag_bits[2])
-            | (wt[3] & s.tag_bits[3]);
+        let overlap =
+            (wt[0] & s.tag_bits[0]) | (wt[1] & s.tag_bits[1]) | (wt[2] & s.tag_bits[2]) | (wt[3] & s.tag_bits[3]);
         if overlap == 0 {
             return true;
         }
@@ -457,18 +398,9 @@ pub const fn validate_pjdir_header(
     } else {
         return Err(PjdirError::Damaged);
     };
-    let isz = if v2 {
-        SIFT_PJDIR_V2_INIT
-    } else {
-        SIFT_PJDIR_INIT
-    };
-    let cap = if v2 {
-        SIFT_PJDIR_V2_CAP
-    } else {
-        SIFT_PJDIR_CAP
-    };
-    if used < isz || (nrecs as u32) > cap || used < isz + (nrecs as u32) * SIFT_PJDIR_SUMMARY_BYTES
-    {
+    let isz = if v2 { SIFT_PJDIR_V2_INIT } else { SIFT_PJDIR_INIT };
+    let cap = if v2 { SIFT_PJDIR_V2_CAP } else { SIFT_PJDIR_CAP };
+    if used < isz || (nrecs as u32) > cap || used < isz + (nrecs as u32) * SIFT_PJDIR_SUMMARY_BYTES {
         return Err(PjdirError::Damaged);
     }
     if v2 && !v2_crc_ok {
@@ -576,25 +508,11 @@ pub fn seghdr_read_info(page: &[u8; 8192], max_extents: usize) -> (SegHdrInfo, V
     } else {
         Vec::new()
     };
-    (
-        SegHdrInfo {
-            nextents,
-            live_first,
-            live_npages,
-            used,
-            ext_off: SEGHDR_EXTENTS_OFF as u32,
-        },
-        extents,
-    )
+    (SegHdrInfo { nextents, live_first, live_npages, used, ext_off: SEGHDR_EXTENTS_OFF as u32 }, extents)
 }
 
 /// Rewrites `SiftSegHeaderData` extents (preserving optional mirror tail) in an 8 KiB page buffer.
-pub fn seghdr_rewrite_extents(
-    page: &mut [u8; 8192],
-    new_ext: &[(u32, u32)],
-    set_live: bool,
-    new_live_first: u32,
-) {
+pub fn seghdr_rewrite_extents(page: &mut [u8; 8192], new_ext: &[(u32, u32)], set_live: bool, new_live_first: u32) {
     let base = SIFT_PAGE_DATA_OFF;
     let old_nextents = read_u32_ne(page, base + SEGHDR_NEXTENTS_OFF) as usize;
     let pd_lower = read_u16_ne(page, PAGE_PD_LOWER_OFF) as usize;

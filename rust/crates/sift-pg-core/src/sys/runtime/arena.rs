@@ -57,10 +57,7 @@ impl<const N: usize> Default for StackFmt<N> {
 impl<const N: usize> StackFmt<N> {
     #[inline]
     pub const fn new() -> Self {
-        Self {
-            buf: [0u8; N],
-            len: 0,
-        }
+        Self { buf: [0u8; N], len: 0 }
     }
     #[inline]
     pub fn as_str(&self) -> &str {
@@ -120,11 +117,7 @@ pub unsafe fn fill_arena_full(err: *mut CShmErr, arena: &CShmArena, n: usize) {
         e.arg1 = rem.min(u32::MAX as usize) as u32;
         e.hint = ptr::null();
         let mut fmt = StackFmt::<96>::new();
-        let _ = write!(
-            fmt,
-            "sift: the scratch arena of {} bytes is full",
-            arena.cap
-        );
+        let _ = write!(fmt, "sift: the scratch arena of {} bytes is full", arena.cap);
         fmt.copy_into(&mut e.msg);
     }
 }
@@ -132,11 +125,7 @@ pub unsafe fn fill_arena_full(err: *mut CShmErr, arena: &CShmArena, n: usize) {
 unsafe fn scoped_alloc_impl(sc: *mut CSiftScope, n: usize, align: usize, zero: bool) -> *mut u8 {
     unsafe {
         let scope = &*sc;
-        let p = if zero {
-            arena_bump_zero(scope.arena, n, align)
-        } else {
-            arena_bump(scope.arena, n, align)
-        };
+        let p = if zero { arena_bump_zero(scope.arena, n, align) } else { arena_bump(scope.arena, n, align) };
         if p.is_null() {
             fill_arena_full(scope.err, &*scope.arena, n);
             sift_util_scope_longjmp(sc);
@@ -157,10 +146,7 @@ fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut u8 {
         p
     }
 }
-pub unsafe extern "C" fn sift_arena_create(
-    cx: *mut sift_abi::HostMemCtx,
-    cap: usize,
-) -> *mut CShmArena {
+pub unsafe extern "C" fn sift_arena_create(cx: *mut sift_abi::HostMemCtx, cap: usize) -> *mut CShmArena {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let Some(total) = SIFT_ARENA_ALIGN.checked_add(cap) else {
@@ -185,31 +171,19 @@ pub unsafe extern "C" fn sift_arena_create(
 pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
-        if sc.is_null() {
-            host_alloc_or_raise(n, align, false)
-        } else {
-            scoped_alloc_impl(sc, n, align, false)
-        }
+        if sc.is_null() { host_alloc_or_raise(n, align, false) } else { scoped_alloc_impl(sc, n, align, false) }
     }
 }
 pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
-        if sc.is_null() {
-            host_alloc_or_raise(n, 0, false)
-        } else {
-            scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, false)
-        }
+        if sc.is_null() { host_alloc_or_raise(n, 0, false) } else { scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, false) }
     }
 }
 pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut u8 {
     unsafe {
         let sc = sift_util_scope_get();
-        if sc.is_null() {
-            host_alloc_or_raise(n, 0, true)
-        } else {
-            scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, true)
-        }
+        if sc.is_null() { host_alloc_or_raise(n, 0, true) } else { scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, true) }
     }
 }
 pub unsafe extern "C" fn sift_free(p: *mut c_void) {
@@ -264,10 +238,7 @@ pub unsafe extern "C" fn sift_err_rethrow(rel: *mut HostRel, err: *const CShmErr
             }
             other => {
                 let mut fmt = StackFmt::<512>::new();
-                let raw_msg = CStr::from_bytes_until_nul(&e.msg)
-                    .ok()
-                    .and_then(|c| c.to_str().ok())
-                    .unwrap_or("");
+                let raw_msg = CStr::from_bytes_until_nul(&e.msg).ok().and_then(|c| c.to_str().ok()).unwrap_or("");
                 let _ = write!(
                     fmt,
                     "sift: the worker error {} is not an error of the statement: {}",

@@ -1,6 +1,5 @@
 use crate::col::gorder::read::{
-    SIFT_CGORD_GAPS, SiftCGOrdSeekC, SiftCgordSeekOpenArgs, sift_cgord_seek_decode,
-    sift_cgord_seek_open,
+    SIFT_CGORD_GAPS, SiftCGOrdSeekC, SiftCgordSeekOpenArgs, sift_cgord_seek_decode, sift_cgord_seek_open,
 };
 use crate::col::gorder::seek::{SIFT_CGORD_SEEK, SIFT_CGORD_SUB};
 use crate::col::gquant::sift_gq_decode;
@@ -9,14 +8,7 @@ use sift_abi::align::align8_u64;
 use sift_codec::CcChunk;
 use sift_pg_base::c::CAbiHost;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_cgord_decode_keys(
-    _mcxt: *mut HostMemCtx,
-    kb: *const u8,
-    klen: u32,
-    m: u32,
-    w: u32,
-    key: *mut i64,
-) {
+pub unsafe fn sift_cgord_decode_keys(_mcxt: *mut HostMemCtx, kb: *const u8, klen: u32, m: u32, w: u32, key: *mut i64) {
     unsafe {
         if kb.is_null() || key.is_null() || m == 0 {
             return;
@@ -49,17 +41,7 @@ pub struct SiftCgordDecodeAddrsArgs<'a0> {
     pub addr: *mut u64,
 }
 pub unsafe fn sift_cgord_decode_addrs(
-    SiftCgordDecodeAddrsArgs {
-        _mcxt,
-        ab,
-        alen,
-        pad,
-        m,
-        key,
-        a0,
-        a1,
-        addr,
-    }: SiftCgordDecodeAddrsArgs<'_>,
+    SiftCgordDecodeAddrsArgs { _mcxt, ab, alen, pad, m, key, a0, a1, addr }: SiftCgordDecodeAddrsArgs<'_>,
 ) -> bool {
     unsafe {
         let mut s = *a0;
@@ -101,8 +83,7 @@ pub unsafe fn sift_cgord_decode_addrs(
             if before + f > nf || (s - before) + (a1 - s - f) > m - nf {
                 return false;
             }
-            let Ok(fc) = CcChunk::open_rows(&ablob[8..8 + flen as usize], false, nf, &CAbiHost)
-            else {
+            let Ok(fc) = CcChunk::open_rows(&ablob[8..8 + flen as usize], false, nf, &CAbiHost) else {
                 return false;
             };
             let Ok(gc) = CcChunk::open_rows(&ablob[g_off..], false, m - nf, &CAbiHost) else {
@@ -141,8 +122,7 @@ pub unsafe fn sift_cgord_decode_addrs(
         }
         for (idx, &v) in vals.iter().enumerate() {
             let u = v as u64;
-            addr.add(s as usize + idx)
-                .write(((u >> ob) << 16) | (u & mask));
+            addr.add(s as usize + idx).write(((u >> ob) << 16) | (u & mask));
         }
         true
     }
@@ -162,34 +142,13 @@ pub struct SiftCgordDecodeArgs {
     pub addr: *mut u64,
 }
 pub unsafe fn sift_cgord_decode(
-    SiftCgordDecodeArgs {
-        mcxt,
-        kb,
-        klen,
-        ab,
-        alen,
-        pad,
-        m,
-        first,
-        w,
-        key,
-        addr,
-    }: SiftCgordDecodeArgs,
+    SiftCgordDecodeArgs { mcxt, kb, klen, ab, alen, pad, m, first, w, key, addr }: SiftCgordDecodeArgs,
 ) -> bool {
     unsafe {
         let take = w.min(m);
         if (pad & SIFT_CGORD_SEEK) != 0 {
             let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
-            if !sift_cgord_seek_open(SiftCgordSeekOpenArgs {
-                s: &raw mut s,
-                kb,
-                klen,
-                ab,
-                alen,
-                pad,
-                m,
-                first,
-            }) {
+            if !sift_cgord_seek_open(SiftCgordSeekOpenArgs { s: &raw mut s, kb, klen, ab, alen, pad, m, first }) {
                 return false;
             }
             let sr = s;
@@ -309,9 +268,7 @@ pub unsafe fn sift_cgord_group_bounds(
             if next == (n as usize) {
                 break;
             }
-            base = i64::from_le(core::ptr::read_unaligned(
-                anch.add(pk_off + next * 8).cast::<i64>(),
-            ));
+            base = i64::from_le(core::ptr::read_unaligned(anch.add(pk_off + next * 8).cast::<i64>()));
             qa = km[p];
             key.add(p).write(base);
             *exact.add(p / 64) |= 1u64 << (p % 64);

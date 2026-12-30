@@ -78,10 +78,7 @@ pub const fn key_family(t: u32) -> u32 {
 
 #[inline]
 pub const fn is_outer_join(jt: i32) -> bool {
-    matches!(
-        jt,
-        PG_JOIN_LEFT | PG_JOIN_FULL | PG_JOIN_RIGHT | PG_JOIN_ANTI
-    )
+    matches!(jt, PG_JOIN_LEFT | PG_JOIN_FULL | PG_JOIN_RIGHT | PG_JOIN_ANTI)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -114,18 +111,10 @@ pub struct JoinPathCostOut {
 
 pub fn compute_join_path_costs(c: &JoinPathCostIn) -> JoinPathCostOut {
     let half_mem = (c.hash_mem_bytes / 2) as f64;
-    let spilled = if c.build_bytes > half_mem {
-        1.0 - 1.0 / c.nparts
-    } else {
-        0.0
-    };
+    let spilled = if c.build_bytes > half_mem { 1.0 - 1.0 / c.nparts } else { 0.0 };
     let spill_build = c.seq_page_cost * spilled * (c.build_bytes / c.blcksz);
     let spill_probe = c.seq_page_cost * spilled * (c.probe_bytes / c.blcksz);
-    let cpu_f = if c.vec_child || spilled > 0.0 {
-        0.65
-    } else {
-        2.5
-    };
+    let cpu_f = if c.vec_child || spilled > 0.0 { 0.65 } else { 2.5 };
     let dis = if c.dis_hj { c.disable_cost } else { 0.0 };
     let key_cost = c.cpu_tuple_cost * cpu_f + c.cpu_operator_cost * (c.nequi as f64);
     let startup = dis + c.op_startup + c.ip_total + key_cost * c.ip_rows + spill_build;
@@ -152,11 +141,7 @@ fn gathers_sift_groups<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error>
         return Ok(false);
     }
     let tag = h.path_info(p)?.tag;
-    let worker = if tag == PTAG_GATHER || tag == PTAG_GATHER_MERGE {
-        h.path_whole_input(p)?
-    } else {
-        0
-    };
+    let worker = if tag == PTAG_GATHER || tag == PTAG_GATHER_MERGE { h.path_whole_input(p)? } else { 0 };
     if worker == 0 || h.path_info(worker)?.tag != PTAG_CUSTOM {
         return Ok(false);
     }
@@ -258,10 +243,7 @@ fn resolvable<H: JoinHost>(
     let it = h.ext0(JP_EXT_PATH_TARGET_EXPRS, ip, 0, 0)?[0];
     let jt = h.ext0(JP_EXT_PATH_TARGET_EXPRS, joinrel, 1, 0)?[0];
     let jexprs = h.list_ptrs(jt)?;
-    if h.list_len(ot)? > PIPE_MAX_COLS
-        || h.list_len(it)? > PIPE_MAX_COLS
-        || jexprs.len() > PIPE_MAX_COLS
-    {
+    if h.list_len(ot)? > PIPE_MAX_COLS || h.list_len(it)? > PIPE_MAX_COLS || jexprs.len() > PIPE_MAX_COLS {
         return Ok(false);
     }
     for e in jexprs {
@@ -275,9 +257,7 @@ fn resolvable<H: JoinHost>(
         if lvl != 0 {
             return Ok(false);
         }
-        if !target_has(h, ot, varno, varattno)?
-            && (!allow_inner || !target_has(h, it, varno, varattno)?)
-        {
+        if !target_has(h, ot, varno, varattno)? && (!allow_inner || !target_has(h, it, varno, varattno)?) {
             return Ok(false);
         }
     }
@@ -314,13 +294,8 @@ pub fn join_paths<H: JoinHost>(
     extra: u64,
 ) -> Result<(), H::Error> {
     let stype = shape_type(jointype);
-    let gate = h.ext_u64(
-        JP_EXT_JOIN_PATHS_GATE,
-        root,
-        joinrel,
-        jointype,
-        &[outerrel, innerrel, extra, stype as u64],
-    )?;
+    let gate =
+        h.ext_u64(JP_EXT_JOIN_PATHS_GATE, root, joinrel, jointype, &[outerrel, innerrel, extra, stype as u64])?;
     if gate[0] == 0 {
         return Ok(());
     }
@@ -328,10 +303,8 @@ pub fn join_paths<H: JoinHost>(
     let ip = gate[2];
     let restrictlist = gate[3];
 
-    let outer_rels =
-        h.bms_read(h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, outerrel, 0, 0)?[1])?;
-    let inner_rels =
-        h.bms_read(h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, innerrel, 0, 0)?[1])?;
+    let outer_rels = h.bms_read(h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, outerrel, 0, 0)?[1])?;
+    let inner_rels = h.bms_read(h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, innerrel, 0, 0)?[1])?;
 
     let mut okeys = Vec::new();
     let mut ikeys = Vec::new();
@@ -424,18 +397,7 @@ pub fn join_paths<H: JoinHost>(
             root,
             joinrel,
             (jointype & 0xff) | (if vc { 1 << 8 } else { 0 }),
-            &[
-                op,
-                ip,
-                jtype as u64,
-                restrictlist,
-                okeys_l,
-                ikeys_l,
-                resid_l,
-                post_l,
-                build_bytes_bits,
-                nequi as u64,
-            ],
+            &[op, ip, jtype as u64, restrictlist, okeys_l, ikeys_l, resid_l, post_l, build_bytes_bits, nequi as u64],
             &[0],
             &mut [],
         )?;

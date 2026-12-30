@@ -28,16 +28,15 @@ use sift_col_api::agg_join::common::key_type_ok;
 use sift_col_api::agg_join::common::key_types_agree;
 use sift_col_api::agg_join::common::std_ec_ops;
 use sift_col_api::agg_join::host::{
-    CLS_I64, CLS_NONE, FN_DATERANGE_3, FN_INT4RANGE_3, JM_ANTI_EQUI, JM_FULL_EQUI, JM_INNER_EQUI,
-    JM_LEFT_EQUI, JM_RANGE_ANTI, JM_RANGE_LEFT, JM_RANGE_RIGHT, JM_RANGE_SEMI, JM_RANGE_SMALL,
-    JM_RIGHT_EQUI, JM_SEMI_EQUI, JoinHost, NTAG_CONST, NTAG_OPEXPR, NTAG_PARAM, NTAG_RELABEL,
-    OID_DATERANGE, OID_INT4RANGE, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT,
-    PG_JOIN_RIGHT, PG_JOIN_RIGHT_ANTI, RelSet, join_keeps_side, star_chunks, star_emptied_by_dim,
-    star_filters, star_keeps_fact, star_period, star_preserves_dim, star_preserves_only_dim,
+    CLS_I64, CLS_NONE, FN_DATERANGE_3, FN_INT4RANGE_3, JM_ANTI_EQUI, JM_FULL_EQUI, JM_INNER_EQUI, JM_LEFT_EQUI,
+    JM_RANGE_ANTI, JM_RANGE_LEFT, JM_RANGE_RIGHT, JM_RANGE_SEMI, JM_RANGE_SMALL, JM_RIGHT_EQUI, JM_SEMI_EQUI, JoinHost,
+    NTAG_CONST, NTAG_OPEXPR, NTAG_PARAM, NTAG_RELABEL, OID_DATERANGE, OID_INT4RANGE, PG_JOIN_ANTI, PG_JOIN_FULL,
+    PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_RIGHT_ANTI, RelSet, join_keeps_side, star_chunks,
+    star_emptied_by_dim, star_filters, star_keeps_fact, star_period, star_preserves_dim, star_preserves_only_dim,
 };
 use sift_col_api::agg_join::host_ops::{
-    AccumLookupReadsArgs, FOUND_MAX_PROBES, accum_lookup_reads, batch_active_word,
-    found_collect_probes, found_filter_present, found_pay_cols_match, found_serves,
+    AccumLookupReadsArgs, FOUND_MAX_PROBES, accum_lookup_reads, batch_active_word, found_collect_probes,
+    found_filter_present, found_pay_cols_match, found_serves,
 };
 use sift_col_api::agg_join::join_path::JoinPathCostIn;
 use sift_col_api::agg_join::join_path::compute_join_path_costs;
@@ -128,9 +127,7 @@ impl JoinHost for MockHost {
             Some(AggJoinOp::TextBytesEqual) => out[0] = u64::from(self.text_bytes_eq),
             Some(AggJoinOp::ImageKeyType) => out[0] = u64::from(self.image_key),
             Some(AggJoinOp::SiftClass) => out[0] = self.sift_class as u64,
-            Some(AggJoinOp::ParamInfo) => {
-                out[0] = self.param_kind.get(&a).copied().unwrap_or(0) as u64
-            }
+            Some(AggJoinOp::ParamInfo) => out[0] = self.param_kind.get(&a).copied().unwrap_or(0) as u64,
             Some(AggJoinOp::WalkExprChildren) => {
                 out[0] = self.relabel_arg.get(&a).copied().unwrap_or(0);
             }

@@ -1,10 +1,9 @@
 use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int};
 use sift_col_am::am_orch::{
-    bpchar_pad_spaces, bpchar_trimmed_len, classify_parent_resolve_err,
-    conn_cand_wants_service_major, conn_rk_is_auto_or_off, expand_key_order_offsets,
-    is_scope_journal_opts, key_cut_is_auto, key_order_is_auto, key_order_is_auto_pending,
-    paths_is_unresolved, rekey_hash_matches_any, sqlstate_for_tag, track_ctid_for_row_key,
+    bpchar_pad_spaces, bpchar_trimmed_len, classify_parent_resolve_err, conn_cand_wants_service_major,
+    conn_rk_is_auto_or_off, expand_key_order_offsets, is_scope_journal_opts, key_cut_is_auto, key_order_is_auto,
+    key_order_is_auto_pending, paths_is_unresolved, rekey_hash_matches_any, sqlstate_for_tag, track_ctid_for_row_key,
     track_is_xact_end_event,
 };
 #[inline]
@@ -32,16 +31,8 @@ pub unsafe fn sift_rs_col_key_order_auto_pending(opt: *const c_char) -> bool {
 pub unsafe fn sift_rs_col_is_scope_journal(rk: *const c_char, conn: *const c_char) -> bool {
     unsafe { is_scope_journal_opts(cstr_or_empty(rk), cstr_or_empty(conn)) }
 }
-pub unsafe fn sift_rs_col_key_cut_auto(
-    key_cut_off: c_int,
-    ko_key_off: c_int,
-    key_cut_str: *const c_char,
-) -> bool {
-    let s = if key_cut_str.is_null() {
-        None
-    } else {
-        Some(unsafe { cstr_or_empty(key_cut_str) })
-    };
+pub unsafe fn sift_rs_col_key_cut_auto(key_cut_off: c_int, ko_key_off: c_int, key_cut_str: *const c_char) -> bool {
+    let s = if key_cut_str.is_null() { None } else { Some(unsafe { cstr_or_empty(key_cut_str) }) };
     key_cut_is_auto(key_cut_off, ko_key_off, s)
 }
 pub unsafe extern "C" fn sift_rs_col_expand_ko_offsets(
@@ -105,13 +96,7 @@ pub fn sift_rs_col_conn_parent_err(
     parent_is_plain_heap: bool,
     parent_key_found: bool,
 ) -> c_int {
-    classify_parent_resolve_err(
-        fk_found_and_indexed,
-        fk_is_int,
-        is_self_ref,
-        parent_is_plain_heap,
-        parent_key_found,
-    )
+    classify_parent_resolve_err(fk_found_and_indexed, fk_is_int, is_self_ref, parent_is_plain_heap, parent_key_found)
 }
 pub extern "C" fn sift_rs_col_track_is_xact_end(ev: c_int) -> bool {
     track_is_xact_end_event(ev)

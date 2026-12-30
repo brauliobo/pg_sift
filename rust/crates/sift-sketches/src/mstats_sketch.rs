@@ -24,9 +24,7 @@ pub struct SiftMStatsNdv {
 
 impl Default for SiftMStatsNdv {
     fn default() -> Self {
-        Self {
-            reg: [0u8; SIFT_MSTATS_NDV_REGS],
-        }
+        Self { reg: [0u8; SIFT_MSTATS_NDV_REGS] }
     }
 }
 
@@ -152,11 +150,7 @@ pub fn ss_add(a: &mut MColAcc, val: u64, repeat: u64) {
     }
     if a.n_ss < SS_CAP {
         let slot = a.n_ss;
-        a.ss[slot] = SsSlot {
-            val,
-            count: repeat,
-            err: 0,
-        };
+        a.ss[slot] = SsSlot { val, count: repeat, err: 0 };
         a.ss_ht[pos] = (slot + 1) as u8;
         a.n_ss += 1;
         if a.n_ss == SS_CAP {

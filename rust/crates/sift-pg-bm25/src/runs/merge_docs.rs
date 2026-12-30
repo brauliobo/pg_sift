@@ -1,9 +1,7 @@
 use super::io::{attr_cols, io_put_attrs_rs, io_put_rs, io_varint_rs};
 use super::reader::reader_next_doc_rs;
 use super::*;
-use crate::host::{
-    check_interrupts_err, pg_alloc_res, pg_mcxt_current, pg_mem_sample, repalloc_res,
-};
+use crate::host::{check_interrupts_err, pg_alloc_res, pg_mcxt_current, pg_mem_sample, repalloc_res};
 use crate::views::BatchView;
 use core::cmp::Ordering;
 use core::ffi::c_int;
@@ -17,11 +15,7 @@ pub(super) fn batch_flush_rs(bt: &mut CBatch) -> Result<(), SiftError> {
     unsafe {
         let bv = BatchView::from_ref(bt);
         if !bv.keys.is_empty() {
-            let pos = if bt.haspos {
-                bv.pos.as_ptr()
-            } else {
-                ptr::null()
-            };
+            let pos = if bt.haspos { bv.pos.as_ptr() } else { ptr::null() };
             crate::postw_api::postw_add(
                 bt.pw.cast(),
                 bv.keys.as_ptr(),
@@ -220,11 +214,7 @@ pub(super) unsafe fn runs_merge_docs_rs(
             (0, 0)
         };
         let na = attr_cols(layout);
-        let mut attrs_vec: Vec<i64> = if na > 0 {
-            vec![0i64; BATCH * na]
-        } else {
-            Vec::new()
-        };
+        let mut attrs_vec: Vec<i64> = if na > 0 { vec![0i64; BATCH * na] } else { Vec::new() };
         let mut keys = [0u64; BATCH];
         let mut dl = [0u16; BATCH];
         let mut fdl = [0u16; BATCH * SIFT_MAX_FIELDS];
@@ -242,10 +232,7 @@ pub(super) unsafe fn runs_merge_docs_rs(
                 }
                 next += 1;
                 if reader_next_doc_rs(&mut *next_rd)? {
-                    heap.push(DocHeapItem {
-                        key: (*next_rd).dkey,
-                        rd: next_rd,
-                    });
+                    heap.push(DocHeapItem { key: (*next_rd).dkey, rd: next_rd });
                 }
             }
             let Some(item) = heap.pop() else {
@@ -263,23 +250,10 @@ pub(super) unsafe fn runs_merge_docs_rs(
             dl[n] = top.ddl;
             n += 1;
             if reader_next_doc_rs(top)? {
-                heap.push(DocHeapItem {
-                    key: top.dkey,
-                    rd: item.rd,
-                });
+                heap.push(DocHeapItem { key: top.dkey, rd: item.rd });
             }
             if n == BATCH {
-                out_docs_rs(
-                    mo,
-                    &keys,
-                    &dl,
-                    &fdl,
-                    nf,
-                    attrs_vec.as_ptr(),
-                    &nulls,
-                    layout,
-                    n,
-                )?;
+                out_docs_rs(mo, &keys, &dl, &fdl, nf, attrs_vec.as_ptr(), &nulls, layout, n)?;
                 done += n as u64;
                 report_merge_docs_rs(mo, done)?;
                 n = 0;
@@ -287,17 +261,7 @@ pub(super) unsafe fn runs_merge_docs_rs(
             }
         }
         if n > 0 {
-            out_docs_rs(
-                mo,
-                &keys,
-                &dl,
-                &fdl,
-                nf,
-                attrs_vec.as_ptr(),
-                &nulls,
-                layout,
-                n,
-            )?;
+            out_docs_rs(mo, &keys, &dl, &fdl, nf, attrs_vec.as_ptr(), &nulls, layout, n)?;
             report_merge_docs_rs(mo, done + n as u64)?;
         }
     }

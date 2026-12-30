@@ -61,11 +61,7 @@ pub const fn recsize(len: usize) -> usize {
 }
 #[inline]
 pub const fn wbuf_rec_flags(xmin: u32, is_ref: bool) -> u16 {
-    (if xmin != INVALID_XID {
-        SIFT_COLR_XMIN
-    } else {
-        0
-    }) | (if is_ref { SIFT_COLR_REF } else { 0 })
+    (if xmin != INVALID_XID { SIFT_COLR_XMIN } else { 0 }) | (if is_ref { SIFT_COLR_REF } else { 0 })
 }
 #[inline]
 pub const fn key_from_tid(tid: CItemPointerData) -> u64 {
@@ -117,11 +113,7 @@ pub const fn unzigzag(v: u64) -> i64 {
 pub unsafe fn get_varint64_n(p: *const u8, end: *const u8) -> Option<(*const u8, u64)> {
     unsafe {
         let (mut x, mut shift) = (0u64, 0u32);
-        let len = if end > p {
-            end.offset_from(p) as usize
-        } else {
-            0
-        };
+        let len = if end > p { end.offset_from(p) as usize } else { 0 };
         for i in 0..len {
             let b = *p.add(i);
             x |= u64::from(b & 0x7F) << shift;
@@ -232,8 +224,7 @@ pub struct SiftCWbufReaderC {
     pub page_recs: u64,
     pub read_recs: u64,
     pub it: SiftLaneIterC,
-    pub pagefn:
-        Option<unsafe extern "C" fn(arg: *mut c_void, blk: u32, page: *mut u8, used: usize)>,
+    pub pagefn: Option<unsafe extern "C" fn(arg: *mut c_void, blk: u32, page: *mut u8, used: usize)>,
     pub pagearg: *mut c_void,
     pub page: *mut u8,
     pub cur: PageCursorC,
@@ -270,18 +261,11 @@ pub struct WbufLaneC {
 }
 #[inline]
 pub unsafe fn page_get_used(page: *const u8) -> usize {
-    unsafe {
-        usize::from(core::ptr::read_unaligned(page.add(12).cast::<u16>())) - SIFT_PAGE_DATA_OFFSET
-    }
+    unsafe { usize::from(core::ptr::read_unaligned(page.add(12).cast::<u16>())) - SIFT_PAGE_DATA_OFFSET }
 }
 #[inline]
 pub unsafe fn page_set_used(page: *mut u8, used: usize) {
-    unsafe {
-        core::ptr::write_unaligned(
-            page.add(12).cast::<u16>(),
-            (SIFT_PAGE_DATA_OFFSET + used) as u16,
-        )
-    };
+    unsafe { core::ptr::write_unaligned(page.add(12).cast::<u16>(), (SIFT_PAGE_DATA_OFFSET + used) as u16) };
 }
 #[inline]
 pub unsafe fn page_data(page: *const u8) -> *const u8 {
@@ -306,20 +290,16 @@ pub fn wbuf_page_misses(h: &SiftColPageHeadC, k: &SiftCWbufKeysC) -> bool {
     (h.lane.flags & SIFT_WBUFPAGE_KEYS) == 0 || h.kmax < k.lo || h.kmin > k.hi
 }
 pub(crate) use crate::leaf::write_buffer_hooks::{
-    allocset_cache_try, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try,
-    arena_gc_seal_try, arena_get_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap,
-    arena_slot_alive_try, arena_spin_acquire, arena_spin_release, cache_commit_try,
-    cache_create_context_try, cache_register_lookup, cache_register_sets, cbatch_add_try,
-    cbatch_create_try, cbatch_mark_dead_try, cbatch_reset_try, col_tag_valid, db_exists_try,
-    def_has_kinds, flag_overflow_try, flag_ref_try, gen_context_create_try, invalidate_plans_try,
-    lane_bulkdelete_try, lane_extents_try, lane_flag_sealed_try, lane_lock_tail_try,
-    lane_npages_try, lane_refresh_try, lane_rotate_try, lane_seal_try, lane_verify_try,
-    mcxt_mem_allocated, my_database_id, my_proc_number, page_lsn, pend_check_slots_try,
-    pend_page_room, pend_write_batch_try, read_wbuf_page_try, ref_fetch_try, ref_rebuild_gate_try,
-    rel_locator, rel_needs_wal, rel_schema_and_hint, rel_set_hint, rel_tablespace,
-    rel_uses_local_bufs, relid_by_filenumber_try, reloid_exists_try, seal_limit_try,
-    shm_log_grow_refused, ts_diff_exceeds, tuplesort_begin_try, tuplesort_end_try,
-    tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try,
-    wbuf_key_leaf_pg, write_row_try,
+    allocset_cache_try, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try, arena_gc_seal_try, arena_get_try,
+    arena_register_exit, arena_seg_map_try, arena_seg_unmap, arena_slot_alive_try, arena_spin_acquire,
+    arena_spin_release, cache_commit_try, cache_create_context_try, cache_register_lookup, cache_register_sets,
+    cbatch_add_try, cbatch_create_try, cbatch_mark_dead_try, cbatch_reset_try, col_tag_valid, db_exists_try,
+    def_has_kinds, flag_overflow_try, flag_ref_try, gen_context_create_try, invalidate_plans_try, lane_bulkdelete_try,
+    lane_extents_try, lane_flag_sealed_try, lane_lock_tail_try, lane_npages_try, lane_refresh_try, lane_rotate_try,
+    lane_seal_try, lane_verify_try, mcxt_mem_allocated, my_database_id, my_proc_number, page_lsn, pend_check_slots_try,
+    pend_page_room, pend_write_batch_try, read_wbuf_page_try, ref_fetch_try, ref_rebuild_gate_try, rel_locator,
+    rel_needs_wal, rel_schema_and_hint, rel_set_hint, rel_tablespace, rel_uses_local_bufs, relid_by_filenumber_try,
+    reloid_exists_try, seal_limit_try, shm_log_grow_refused, ts_diff_exceeds, tuplesort_begin_try, tuplesort_end_try,
+    tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try, wbuf_key_leaf_pg, write_row_try,
 };
 pub use crate::store::eng_tbl::wbuf_xst_of;

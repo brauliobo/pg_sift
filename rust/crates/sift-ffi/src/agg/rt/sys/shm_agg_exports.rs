@@ -4,18 +4,16 @@ pub const SYS_SHM_AGG_EXPORTS: SysShmAggExportsHooks = SysShmAggExportsHooks {
     child_resno: crate::sys::shm::agg_join::exports::child_resno,
     date_ts_pair: crate::sys::shm::agg_join::exports::date_ts_pair,
     join_add_result: |p, topk, extra, group_exprs, children, startup, total, input_rows| {
-        crate::sys::shm::agg_join::exports::join_add_result(
-            crate::sys::shm::agg_join::exports::JoinAddResultArgs {
-                p,
-                topk,
-                extra,
-                group_exprs,
-                children,
-                startup,
-                total,
-                input_rows,
-            },
-        )
+        crate::sys::shm::agg_join::exports::join_add_result(crate::sys::shm::agg_join::exports::JoinAddResultArgs {
+            p,
+            topk,
+            extra,
+            group_exprs,
+            children,
+            startup,
+            total,
+            input_rows,
+        })
     },
     join_charge_and_lift: crate::sys::shm::agg_join::exports::join_charge_and_lift,
     join_collect_lateral: crate::sys::shm::agg_join::exports::join_collect_lateral,
@@ -42,18 +40,15 @@ pub const SYS_SHM_AGG_EXPORTS: SysShmAggExportsHooks = SysShmAggExportsHooks {
     join_std_ec_ops: crate::sys::shm::agg_join::exports::join_std_ec_ops,
     note_try_fact: crate::sys::shm::agg_join::exports::note_try_fact,
     sift_agg_dim_dense_bytes: crate::sys::shm::agg_join::exports::sift_agg_dim_dense_bytes,
-    sift_agg_dim_rel_readable_lim:
-        crate::sys::shm::agg_join::exports::sift_agg_dim_rel_readable_lim,
+    sift_agg_dim_rel_readable_lim: crate::sys::shm::agg_join::exports::sift_agg_dim_rel_readable_lim,
     sift_agg_ec_equates: crate::sys::shm::agg_join::exports::sift_agg_ec_equates,
     sift_agg_in_target: crate::sys::shm::agg_join::exports::sift_agg_in_target,
     sift_agg_join_add_result: crate::sys::shm::agg_join::exports::sift_agg_join_add_result,
-    sift_agg_join_charge_and_lift:
-        crate::sys::shm::agg_join::exports::sift_agg_join_charge_and_lift,
+    sift_agg_join_charge_and_lift: crate::sys::shm::agg_join::exports::sift_agg_join_charge_and_lift,
     sift_agg_join_cut_rels: crate::sys::shm::agg_join::exports::sift_agg_join_cut_rels,
     sift_agg_join_dim_guards: crate::sys::shm::agg_join::exports::sift_agg_join_dim_guards,
     sift_agg_join_first_quals: crate::sys::shm::agg_join::exports::sift_agg_join_first_quals,
-    sift_agg_join_has_custom_path:
-        crate::sys::shm::agg_join::exports::sift_agg_join_has_custom_path,
+    sift_agg_join_has_custom_path: crate::sys::shm::agg_join::exports::sift_agg_join_has_custom_path,
     sift_agg_join_is_sip_path: crate::sys::shm::agg_join::exports::sift_agg_join_is_sip_path,
     sift_agg_join_key_op: crate::sys::shm::agg_join::exports::sift_agg_join_key_op,
     sift_agg_join_key_prune_one: crate::sys::shm::agg_join::exports::sift_agg_join_key_prune_one,
@@ -61,11 +56,9 @@ pub const SYS_SHM_AGG_EXPORTS: SysShmAggExportsHooks = SysShmAggExportsHooks {
     sift_agg_join_own_paths: crate::sys::shm::agg_join::exports::sift_agg_join_own_paths,
     sift_agg_join_path_raises: crate::sys::shm::agg_join::exports::sift_agg_join_path_raises,
     sift_agg_join_scan_path: crate::sys::shm::agg_join::exports::sift_agg_join_scan_path,
-    sift_agg_join_subquery_blocking:
-        crate::sys::shm::agg_join::exports::sift_agg_join_subquery_blocking,
+    sift_agg_join_subquery_blocking: crate::sys::shm::agg_join::exports::sift_agg_join_subquery_blocking,
     sift_agg_join_whole_input: crate::sys::shm::agg_join::exports::sift_agg_join_whole_input,
-    sift_agg_join_whole_input_block:
-        crate::sys::shm::agg_join::exports::sift_agg_join_whole_input_block,
+    sift_agg_join_whole_input_block: crate::sys::shm::agg_join::exports::sift_agg_join_whole_input_block,
     sift_agg_key_type_ok: crate::sys::shm::agg_join::exports::sift_agg_key_type_ok,
     sift_agg_key_types_agree: crate::sys::shm::agg_join::exports::sift_agg_key_types_agree,
     sift_agg_pair_expr: crate::sys::shm::agg_join::exports::sift_agg_pair_expr,

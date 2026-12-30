@@ -35,11 +35,7 @@ pub fn choice_kind_bit(kind: &str) -> i32 {
 pub fn after_auto(opt: &str) -> Option<&str> {
     let rest = opt.strip_prefix("auto:")?;
     let trimmed = rest.trim_start_matches(' ');
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
-    }
+    if trimmed.is_empty() { None } else { Some(trimmed) }
 }
 
 /// Abbreviates a choice value string to at most 48 characters (`sift_rs_bld_short_value`).
@@ -127,12 +123,7 @@ pub fn filter_point_tid_list(list: &str, row_key: Option<&str>) -> String {
 
 /// Selects the minimum required column format minor for global-order features (`pg_choices.c:order_minor`).
 #[must_use]
-pub const fn select_order_minor(
-    has_seek: bool,
-    has_perm: bool,
-    has_compact: bool,
-    has_ends: bool,
-) -> i32 {
+pub const fn select_order_minor(has_seek: bool, has_perm: bool, has_compact: bool, has_ends: bool) -> i32 {
     let m = if has_seek {
         SIFT_COL_FORMAT_SEEKORD
     } else if has_perm {
@@ -142,11 +133,7 @@ pub const fn select_order_minor(
     } else {
         SIFT_COL_FORMAT_ADDRPACK
     };
-    if has_ends && m < SIFT_COL_FORMAT_ENDORD {
-        SIFT_COL_FORMAT_ENDORD
-    } else {
-        m
-    }
+    if has_ends && m < SIFT_COL_FORMAT_ENDORD { SIFT_COL_FORMAT_ENDORD } else { m }
 }
 
 /// One choice entry to summarize in `sift_r3_ch_choices_say`.
@@ -160,19 +147,13 @@ pub struct ChoiceSummaryItem<'a> {
 /// Formats `(head, detail)` notice text for `sift_r3_ch_choices_say` (returning `None` when
 /// there are no non-action choices).
 #[must_use]
-pub fn format_choices_notice(
-    name: &str,
-    items: &[ChoiceSummaryItem<'_>],
-) -> Option<(String, String)> {
+pub fn format_choices_notice(name: &str, items: &[ChoiceSummaryItem<'_>]) -> Option<(String, String)> {
     const KINDS: [(i32, &str, &str, &str); 3] = [
         (CHOICE_AUTO, "automatic choice", "automatic choices", ""),
         (CHOICE_ADVICE, "advice", "advice", "advice: "),
         (CHOICE_CAP, "limit", "limits", "limit: "),
     ];
-    let total = items
-        .iter()
-        .filter(|it| it.kind_bit != CHOICE_ACTION)
-        .count();
+    let total = items.iter().filter(|it| it.kind_bit != CHOICE_ACTION).count();
     if total == 0 {
         return None;
     }

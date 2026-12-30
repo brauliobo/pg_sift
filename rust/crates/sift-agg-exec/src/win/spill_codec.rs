@@ -5,9 +5,7 @@ use crate::topn_scan::VEC_I32;
 use sift_abi::pg::{BYTEAOID, FLOAT8OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_simd::agg::f8_cmp;
 
-use crate::win::regroup::{
-    CELL_VALUE, VEC_BOOL, VEC_DATUM, VEC_F64, VEC_I64, VEC_NUM64, VEC_NUM128, VEC_STRVIEW,
-};
+use crate::win::regroup::{CELL_VALUE, VEC_BOOL, VEC_DATUM, VEC_F64, VEC_I64, VEC_NUM64, VEC_NUM128, VEC_STRVIEW};
 
 pub const PG_INT8_LT: u32 = 412;
 pub(crate) const PG_INT8_GT: u32 = 413;
@@ -138,12 +136,7 @@ impl WinSpillCodec {
             .map(|((&slot, &desc), &nulls_first)| {
                 let kind = spill_key_kind(types[slot]);
                 raw_keys &= matches!(kind, SpillKeyKind::Int8 | SpillKeyKind::Float8);
-                SpillOrdMeta {
-                    slot,
-                    kind,
-                    desc,
-                    nulls_first,
-                }
+                SpillOrdMeta { slot, kind, desc, nulls_first }
             })
             .collect();
         let ord_is_float = ord.iter().map(|m| m.kind == SpillKeyKind::Float8).collect();
@@ -233,8 +226,7 @@ impl WinSpillCodec {
                 dst_cells[c][..esz].copy_from_slice(&payload[pos..pos + esz]);
                 pos += esz;
                 if self.types[c] == VEC_STRVIEW {
-                    let slen = u32::from_ne_bytes(dst_cells[c][0..4].try_into().unwrap_or([0; 4]))
-                        as usize;
+                    let slen = u32::from_ne_bytes(dst_cells[c][0..4].try_into().unwrap_or([0; 4])) as usize;
                     if slen > INLINE_STR_MAX {
                         let ptr_u64 = alloc_long_str(c, &payload[pos..pos + slen])?;
                         dst_cells[c][8..16].copy_from_slice(&ptr_u64.to_ne_bytes());
@@ -279,9 +271,7 @@ impl WinSpillCodec {
                 } else if !is_null && code == spill_value_code(self.ord[k].desc) {
                     let same = match self.ord[k].kind {
                         SpillKeyKind::Int8 => (val as i64) == (self.prev_val[k] as i64),
-                        SpillKeyKind::Float8 => {
-                            spill_f8_eq(f64::from_bits(val), f64::from_bits(self.prev_val[k]))
-                        }
+                        SpillKeyKind::Float8 => spill_f8_eq(f64::from_bits(val), f64::from_bits(self.prev_val[k])),
                         kind => key_eq_cb(k, kind, val, self.prev_val[k])?,
                     };
                     !same

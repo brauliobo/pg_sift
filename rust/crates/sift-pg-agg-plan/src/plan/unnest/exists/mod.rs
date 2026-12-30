@@ -11,26 +11,20 @@ use crate::hooks::{
 };
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim};
 use crate::plan::abi::unnest::{
-    CSiftAggExistsSplit, EXISTS_SUBLINK, IS_TRUE, NOT_EXPR, OR_EXPR, PARAM_EXEC, RELOPT_BASEREL,
-    vatt_is_json,
+    CSiftAggExistsSplit, EXISTS_SUBLINK, IS_TRUE, NOT_EXPR, OR_EXPR, PARAM_EXEC, RELOPT_BASEREL, vatt_is_json,
 };
 use crate::plan::unnest::elements_quals::{elem_qual_inner, unnest_elem_clause_exec_inner};
-use crate::plan::unnest::exists::inits::{
-    exists_collect_inits_inner, exists_has_subplan_param_inner,
-};
-pub use crate::plan::unnest::exists::plan::{
-    unnest_test_info_inner, unnest_test_ri_inner, unnest_tests_beside_inner,
-};
+use crate::plan::unnest::exists::inits::{exists_collect_inits_inner, exists_has_subplan_param_inner};
+pub use crate::plan::unnest::exists::plan::{unnest_test_info_inner, unnest_test_ri_inner, unnest_tests_beside_inner};
 use crate::plan::unnest::host::{
-    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
-    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    bms_is_empty, cb_finish, get_commutator, get_negator, lappend, list_first, list_len,
-    list_make1, list_make2, list_member_ptr, list_nth, make_ands_explicit, make_ands_implicit,
-    mcxt_alloc, mcxt_current, mutator_recurse, node_children, node_inspect, pg_copy, pg_equal,
+    bms_is_empty, cb_finish, get_commutator, get_negator, lappend, list_first, list_len, list_make1, list_make2,
+    list_member_ptr, list_nth, make_ands_explicit, make_ands_implicit, mcxt_alloc, mcxt_current, mutator_recurse,
+    node_children, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, safety_flag};
 use crate::plan::unnest::jsonb::unnest_exists_rte_inner;
@@ -42,8 +36,7 @@ use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
-    CSiftAggXCmp, CSiftAggXTest, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS,
-    SIFT_AGG_XTESTS,
+    CSiftAggXCmp, CSiftAggXTest, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 pub const EXISTS_ROW_OPERATORS: f64 = 50.0;
@@ -81,16 +74,10 @@ pub struct TestStreams {
 }
 impl TestStreams {
     pub fn new() -> Self {
-        Self {
-            n: 0,
-            nfixed: 0,
-            rte: [CSiftAggElemRte::default(); SIFT_AGG_XSTREAMS],
-        }
+        Self { n: 0, nfixed: 0, rte: [CSiftAggElemRte::default(); SIFT_AGG_XSTREAMS] }
     }
 }
-pub fn sub_rel(
-    sub: *const sift_abi::HostPlannerInfo,
-) -> Result<*mut sift_abi::HostRelOptInfo, SiftError> {
+pub fn sub_rel(sub: *const sift_abi::HostPlannerInfo) -> Result<*mut sift_abi::HostRelOptInfo, SiftError> {
     let sz = crate::plan::unnest::host::planner_info(sub.cast())?.i32s[0];
     let mut one: *mut u8 = core::ptr::null_mut();
     for r in 1..sz {
@@ -147,15 +134,8 @@ fn exists_subplan(
     }
     Ok(n.cast())
 }
-fn phv_unwrap(
-    root: *const HostPlannerInfo,
-    c: *const sift_abi::PgNode,
-) -> Result<*const sift_abi::PgNode, SiftError> {
-    let r = requests::PlanAction {
-        arg0: root as *mut sift_abi::PgNode,
-        arg1: c.cast_mut(),
-        ..Default::default()
-    };
+fn phv_unwrap(root: *const HostPlannerInfo, c: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
+    let r = requests::PlanAction { arg0: root as *mut sift_abi::PgNode, arg1: c.cast_mut(), ..Default::default() };
     Ok(r.execute(36)?.arg0)
 }
 pub fn test_node(
@@ -175,11 +155,7 @@ pub fn test_node(
         c = phv_unwrap(root, list_first(cn.ptrs[0].cast())?)?;
         cn = node_inspect(c)?;
     }
-    if cn.tag == TAG_SUBPLAN || unnest_path_call_inner(c, table)? {
-        Ok(c.cast())
-    } else {
-        Ok(ptr::null())
-    }
+    if cn.tag == TAG_SUBPLAN || unnest_path_call_inner(c, table)? { Ok(c.cast()) } else { Ok(ptr::null()) }
 }
 fn cand_of(
     root: *const HostPlannerInfo,
@@ -215,9 +191,7 @@ fn cand_of(
             let ri = td.ri;
             let bad_ri = if !ri.is_null() {
                 let rin = node_inspect(ri.cast())?;
-                rin.i32s[1] == 0
-                    || rin.i32s[2] != 0
-                    || (c.negated && !bms_is_empty(rin.ptrs[1].cast())?)
+                rin.i32s[1] == 0 || rin.i32s[2] != 0 || (c.negated && !bms_is_empty(rin.ptrs[1].cast())?)
             } else {
                 false
             };
@@ -250,10 +224,7 @@ fn cand_of(
         Ok(c)
     }
 }
-fn case_conds_walk(
-    n: *const sift_abi::PgNode,
-    filters: &mut *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+fn case_conds_walk(n: *const sift_abi::PgNode, filters: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
@@ -270,10 +241,7 @@ fn case_conds_walk(
     }
     Ok(())
 }
-fn collect_filters_walk(
-    n: *const sift_abi::PgNode,
-    filters: &mut *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+fn collect_filters_walk(n: *const sift_abi::PgNode, filters: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
@@ -311,45 +279,21 @@ fn filter_cands(
         let c = if is_or {
             ptr::null_mut()
         } else {
-            cand_of(
-                root,
-                conj.cast(),
-                table,
-                ptr::null(),
-                aggplan_for_pres,
-                test_dims,
-            )?
+            cand_of(root, conj.cast(), table, ptr::null(), aggplan_for_pres, test_dims)?
         };
         if is_or {
             for ai_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(cn.ptrs[0].cast()) } {
-                cands = filter_cands(
-                    root,
-                    ai_item.cast(),
-                    table,
-                    cands,
-                    aggplan_for_pres,
-                    test_dims,
-                )?
-                .cast();
+                cands = filter_cands(root, ai_item.cast(), table, cands, aggplan_for_pres, test_dims)?.cast();
             }
         } else if c.is_null() {
-            cands = member_cands(
-                root,
-                conj.cast(),
-                table,
-                cands.cast(),
-                aggplan_for_pres,
-                test_dims,
-            )?
-            .cast();
+            cands = member_cands(root, conj.cast(), table, cands.cast(), aggplan_for_pres, test_dims)?.cast();
         }
         if !c.is_null() {
             let mut seen = false;
             for oi_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(cands.cast()) } {
                 let o = unsafe { &*oi_item.cast::<TestCand>() };
                 let cnode = unsafe { (*c).node };
-                if o.r#where.is_null() && o.bind.is_null() && pg_equal(o.node.cast(), cnode.cast())?
-                {
+                if o.r#where.is_null() && o.bind.is_null() && pg_equal(o.node.cast(), cnode.cast())? {
                     seen = true;
                 }
             }
@@ -367,14 +311,7 @@ fn where_or_cands(
     mut cands: *mut sift_abi::PgList,
     aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
-    let sub = filter_cands(
-        root,
-        clause,
-        table,
-        ptr::null_mut(),
-        aggplan_for_pres,
-        ptr::null(),
-    )?;
+    let sub = filter_cands(root, clause, table, ptr::null_mut(), aggplan_for_pres, ptr::null())?;
     for item in crate::plan::unnest::host::list_ptrs(sub.cast()) {
         let c_ptr = item.cast::<TestCand>();
         let c = unsafe { &*c_ptr };
@@ -435,14 +372,7 @@ fn split_cands(
         let vals = vr.execute(11)?.arg0;
         for vi_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(vals.cast()) } {
             let value = vi_item;
-            let c = cand_of(
-                root,
-                sx.sp.cast(),
-                table,
-                ptr::null(),
-                aggplan_for_pres,
-                ptr::null(),
-            )?;
+            let c = cand_of(root, sx.sp.cast(), table, ptr::null(), aggplan_for_pres, ptr::null())?;
             if c.is_null() {
                 return Ok(ptr::null_mut());
             }
@@ -468,14 +398,11 @@ fn exists_unnest(
         return Ok(false);
     }
     if node_inspect(n.cast())?.tag == TAG_SUBPLAN {
-        let td = requests::PlanAction {
-            arg0: test_dims as *mut sift_abi::PgNode,
-            arg1: n.cast_mut(),
-            ..Default::default()
-        }
-        .execute(42)?
-        .arg0
-        .cast::<CSiftAggExistsTestDim>();
+        let td =
+            requests::PlanAction { arg0: test_dims as *mut sift_abi::PgNode, arg1: n.cast_mut(), ..Default::default() }
+                .execute(42)?
+                .arg0
+                .cast::<CSiftAggExistsTestDim>();
         if !td.is_null() {
             *one = unsafe { (*td).rte };
             *raises = false;
@@ -512,14 +439,8 @@ fn test_first(
     };
     let mut first = CSiftAggElemRte::default();
     let mut raises = false;
-    let unnest = !args.is_null()
-        && exists_unnest(
-            root,
-            list_first(args.cast())?.cast(),
-            test_dims,
-            &mut first,
-            &mut raises,
-        )?;
+    let unnest =
+        !args.is_null() && exists_unnest(root, list_first(args.cast())?.cast(), test_dims, &mut first, &mut raises)?;
     let mut ok = if args.is_null() {
         let mut neg = false;
         !test_node(root, f.cast(), false, &mut neg)?.is_null()
@@ -547,15 +468,10 @@ fn filter_exists_ordered(
     exprs: *mut sift_abi::PgNode,
     test_dims: *const sift_abi::PgList,
 ) -> Result<bool, SiftError> {
-    let lr = requests::PlanAction {
-        arg0: filters as *mut sift_abi::PgNode,
-        arg1: exprs.cast(),
-        ..Default::default()
-    };
+    let lr = requests::PlanAction { arg0: filters as *mut sift_abi::PgNode, arg1: exprs.cast(), ..Default::default() };
     let mut ordered = lr.execute(43)?.u64s[0] == 0;
     for f in crate::plan::unnest::host::list_ptrs(filters.cast()) {
-        ordered &= !crate::plan::unnest::host::contain_subplans(f.cast())?
-            || test_first(root, f.cast(), test_dims)?;
+        ordered &= !crate::plan::unnest::host::contain_subplans(f.cast())? || test_first(root, f.cast(), test_dims)?;
     }
     Ok(ordered)
 }
@@ -578,54 +494,21 @@ pub fn collect_cands(
         let c = if ri.i32s[0] != 0 {
             ptr::null_mut()
         } else {
-            let gq = requests::PlanAction {
-                arg0: root.cast(),
-                arg1: rel.cast(),
-                arg2: ri_ptr,
-                ..Default::default()
-            }
-            .execute(44)?
-            .arg0;
-            cand_of(
-                root,
-                gq.cast(),
-                table,
-                ri_ptr.cast(),
-                aggplan_for_pres,
-                test_dims.cast(),
-            )?
+            let gq = requests::PlanAction { arg0: root.cast(), arg1: rel.cast(), arg2: ri_ptr, ..Default::default() }
+                .execute(44)?
+                .arg0;
+            cand_of(root, gq.cast(), table, ri_ptr.cast(), aggplan_for_pres, test_dims.cast())?
         };
         if !c.is_null() {
             cands = lappend(cands, c.cast())?;
         } else if or_arms && ri.i32s[0] == 0 {
             let cln = node_inspect(ri.ptrs[0].cast_const().cast())?;
             if cln.tag == TAG_BOOLEXPR && cln.i32s[0] == OR_EXPR {
-                let wo = where_or_cands(
-                    root,
-                    ri.ptrs[0].cast(),
-                    table,
-                    cands.cast(),
-                    aggplan_for_pres,
-                )?;
-                cands = member_cands(
-                    root,
-                    ri.ptrs[0].cast(),
-                    table,
-                    wo,
-                    aggplan_for_pres,
-                    test_dims.cast(),
-                )?
-                .cast();
+                let wo = where_or_cands(root, ri.ptrs[0].cast(), table, cands.cast(), aggplan_for_pres)?;
+                cands = member_cands(root, ri.ptrs[0].cast(), table, wo, aggplan_for_pres, test_dims.cast())?.cast();
             } else {
-                cands = member_cands(
-                    root,
-                    ri.ptrs[0].cast(),
-                    table,
-                    cands.cast(),
-                    aggplan_for_pres,
-                    test_dims.cast(),
-                )?
-                .cast();
+                cands = member_cands(root, ri.ptrs[0].cast(), table, cands.cast(), aggplan_for_pres, test_dims.cast())?
+                    .cast();
             }
         }
     }
@@ -646,14 +529,7 @@ pub fn collect_cands(
                 }
                 .execute(44)?
                 .arg0;
-                let c = cand_of(
-                    root,
-                    gq.cast(),
-                    table,
-                    td.ri.cast(),
-                    aggplan_for_pres,
-                    test_dims.cast(),
-                )?;
+                let c = cand_of(root, gq.cast(), table, td.ri.cast(), aggplan_for_pres, test_dims.cast())?;
                 if !c.is_null() {
                     cands = lappend(cands, c.cast())?;
                 }
@@ -675,23 +551,8 @@ pub fn collect_cands(
         collect_filters_walk(having.cast(), &mut filters)?;
     }
     for f in crate::plan::unnest::host::list_ptrs(filters.cast()) {
-        let fc = filter_cands(
-            root,
-            f.cast(),
-            table,
-            cands.cast(),
-            aggplan_for_pres,
-            test_dims.cast(),
-        )?;
-        cands = member_cands(
-            root,
-            f.cast(),
-            table,
-            fc,
-            aggplan_for_pres,
-            test_dims.cast(),
-        )?
-        .cast();
+        let fc = filter_cands(root, f.cast(), table, cands.cast(), aggplan_for_pres, test_dims.cast())?;
+        cands = member_cands(root, f.cast(), table, fc, aggplan_for_pres, test_dims.cast())?.cast();
     }
     if !splits.is_null() {
         cands = split_cands(root, splits.cast(), table, cands.cast(), aggplan_for_pres)?.cast();
@@ -699,12 +560,8 @@ pub fn collect_cands(
             return Ok(ptr::null_mut());
         }
     }
-    if filter_exists_ordered(
-        root,
-        filters.cast(),
-        list_make2(out_exprs, having)?.cast(),
-        test_dims.cast(),
-    )? && (aggplan_for_pres.is_null() || list_len(cands.cast())? as usize <= SIFT_AGG_XTESTS)
+    if filter_exists_ordered(root, filters.cast(), list_make2(out_exprs, having)?.cast(), test_dims.cast())?
+        && (aggplan_for_pres.is_null() || list_len(cands.cast())? as usize <= SIFT_AGG_XTESTS)
     {
         Ok(cands.cast())
     } else {
@@ -773,9 +630,7 @@ unsafe fn outer_cmp(
     if pr.execute(25)?.u64s[0] == 0 || col.jmember > 0 || vatt_is_json(col.attno) {
         return Ok(false);
     }
-    if !sift_rs_un_exists_outer_cmp_types_ok(ln.u32s[0], col.typid)
-        || !cmp_op_of(opno, &mut out.op)?
-    {
+    if !sift_rs_un_exists_outer_cmp_types_ok(ln.u32s[0], col.typid) || !cmp_op_of(opno, &mut out.op)? {
         return Ok(false);
     }
     out.elem = b.map[(ln.i32s[1] - 1) as usize];
@@ -800,19 +655,10 @@ unsafe fn add_cmp(
     group: c_int,
 ) -> Result<bool, SiftError> {
     let cn = node_inspect(clause.cast())?;
-    if cn.tag != TAG_OPEXPR
-        || list_len(cn.ptrs[0].cast())? != 2
-        || b.test.ncmps as usize == SIFT_AGG_XCMPS
-    {
+    if cn.tag != TAG_OPEXPR || list_len(cn.ptrs[0].cast())? != 2 || b.test.ncmps as usize == SIFT_AGG_XCMPS {
         return Ok(false);
     }
-    let mut cmp = CSiftAggXCmp {
-        op: 0,
-        elem: 0,
-        outer: 0,
-        outer_type: 0,
-        group,
-    };
+    let mut cmp = CSiftAggXCmp { op: 0, elem: 0, outer: 0, outer_type: 0, group };
     if !unsafe { outer_cmp(p, b, &cn, &mut cmp)? } {
         return Ok(false);
     }
@@ -855,10 +701,7 @@ unsafe fn add_or(
         Ok(arms.is_null() || elem_clause_ok(unnest_or_arms_inner(arms.cast())?.cast())?)
     }
 }
-fn bind_case_node(
-    n: *mut sift_abi::PgNode,
-    ctx: *mut TestCand,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn bind_case_node(n: *mut sift_abi::PgNode, ctx: *mut TestCand) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         if n.is_null() {
             return Ok(ptr::null_mut());
@@ -881,10 +724,7 @@ unsafe extern "C" fn bind_case_cb(
         cb_finish((res).map(|p| p.cast()), n, st, err)
     }
 }
-pub unsafe fn exists_quals(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    b: &mut TestBuilt,
-) -> Result<bool, SiftError> {
+pub unsafe fn exists_quals(p: *mut crate::plan::abi::rewrite::CAggPlan, b: &mut TestBuilt) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p);
     unsafe {
         let cand = &*b.cand;

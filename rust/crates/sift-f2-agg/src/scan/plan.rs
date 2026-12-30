@@ -19,9 +19,7 @@ pub const SC_PIN: u32 = 1 << 4;
 pub const SC_DICT: u32 = 1 << 5;
 
 /// `SIFT_COLT_*` and `SIFT_COLTAG_*` from `src/col/api/leaf.h`.
-pub use sift_abi::col::{
-    SIFT_COLT_BOOL, SIFT_COLT_TEXT, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
-};
+pub use sift_abi::col::{SIFT_COLT_BOOL, SIFT_COLT_TEXT, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
 
 /// Returns the JSON tag for a leaf's logical column type (`scan.c:type_of_leaf_value`).
 #[inline]
@@ -134,11 +132,7 @@ pub fn sort_plan_residual_read_rows(
     sel_min: f64,
     max_rows: f64,
 ) -> (f64, bool) {
-    let base = if limit < 0 {
-        rel_rows
-    } else {
-        f64::from(limit)
-    };
+    let base = if limit < 0 { rel_rows } else { f64::from(limit) };
     if !has_residual {
         return (base, true);
     }
@@ -162,18 +156,10 @@ pub fn sort_plan_path_costs(
 ) -> (f64, f64) {
     let startup_cost = 100.0 * cpu_operator_cost + base_rows * cpu_tuple_cost;
     let fetch_cost = if is_table {
-        if is_ios {
-            0.0
-        } else {
-            read_rows * table_fetch_cost_per_row
-        }
+        if is_ios { 0.0 } else { read_rows * table_fetch_cost_per_row }
     } else {
         let frac = if is_ios { 1.0 - allvisfrac } else { 1.0 };
-        if frac <= 0.0 || read_rows <= 0.0 {
-            0.0
-        } else {
-            index_fetched_pages * frac * spc_random
-        }
+        if frac <= 0.0 || read_rows <= 0.0 { 0.0 } else { index_fetched_pages * frac * spc_random }
     };
     let total_cost = startup_cost + read_rows * cpu_tuple_cost + fetch_cost;
     (startup_cost, total_cost)

@@ -17,14 +17,13 @@ pub use crate::f2::storage::abi::consts::{SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILT
 pub use crate::storage::l0::uniq::pg::{
     sift_r3_uniq_build_add_try, sift_r3_uniq_build_begin_try, sift_r3_uniq_build_end_try,
     sift_r3_uniq_check_live_self_try, sift_r3_uniq_find_conflict_try, sift_r3_uniq_fold_tids_try,
-    sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct,
-    sift_r3_uniq_insert_prep_try, sift_r3_uniq_insert_state_try, sift_r3_uniq_key_violation_try,
-    sift_r3_uniq_lookup_try, sift_r3_uniq_lru_enter_try, sift_r3_uniq_lru_find,
-    sift_r3_uniq_lru_forget, sift_r3_uniq_order_matches_try, sift_r3_uniq_order_violation_try,
-    sift_r3_uniq_parts_lru_set_filter, sift_r3_uniq_plan_hydrated_get_try,
-    sift_r3_uniq_read_part_sec_try, sift_r3_uniq_read_part_tags_try,
-    sift_r3_uniq_register_shm_cbs_try, sift_r3_uniq_rel_spec_snap_try, sift_r3_uniq_reset_probe_cx,
-    sift_r3_uniq_stage_row_try, sift_r3_uniq_wait_conflict_try, sift_r3_uniq_warm_probe_try,
+    sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct, sift_r3_uniq_insert_prep_try,
+    sift_r3_uniq_insert_state_try, sift_r3_uniq_key_violation_try, sift_r3_uniq_lookup_try, sift_r3_uniq_lru_enter_try,
+    sift_r3_uniq_lru_find, sift_r3_uniq_lru_forget, sift_r3_uniq_order_matches_try, sift_r3_uniq_order_violation_try,
+    sift_r3_uniq_parts_lru_set_filter, sift_r3_uniq_plan_hydrated_get_try, sift_r3_uniq_read_part_sec_try,
+    sift_r3_uniq_read_part_tags_try, sift_r3_uniq_register_shm_cbs_try, sift_r3_uniq_rel_spec_snap_try,
+    sift_r3_uniq_reset_probe_cx, sift_r3_uniq_stage_row_try, sift_r3_uniq_wait_conflict_try,
+    sift_r3_uniq_warm_probe_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub use persist::*;
@@ -286,11 +285,7 @@ pub unsafe fn sift_r3_uniq_cache_delete_cx(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::host::sift_cache_delete_context(cx) };
 }
 #[inline]
-pub unsafe fn sift_r3_uniq_varlena_inline(
-    datum: usize,
-    out_ptr: &mut *const u8,
-    out_len: &mut c_int,
-) -> bool {
+pub unsafe fn sift_r3_uniq_varlena_inline(datum: usize, out_ptr: &mut *const u8, out_len: &mut c_int) -> bool {
     let p = datum as *const u8;
     unsafe {
         let b0 = *p;
@@ -314,17 +309,9 @@ pub unsafe fn sift_r3_uniq_varlena_inline(
 pub use crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt as sift_r3_uniq_top_xact_cx;
 #[inline]
 pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
-    let mut loc = crate::f2::storage::abi::base::CRelFileLocator {
-        spc_oid: 0,
-        db_oid: 0,
-        rel_number: 0,
-    };
+    let mut loc = crate::f2::storage::abi::base::CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
     unsafe { crate::f2::storage::abi::base::sift_f2d_rel_locator(rel, &mut loc) };
-    CRelFileLocator {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-    }
+    CRelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
 pub use crate::f2::manifest::core::sift_manifest_overlaps as sift_r3_uniq_manifest_overlaps;
 #[inline]
@@ -337,10 +324,7 @@ pub unsafe fn sift_r3_uniq_stage_flush_try(index: *mut HostRel) -> Result<(), si
 }
 pub use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending as sift_r3_uniq_stage_has_pending;
 #[inline]
-pub unsafe fn sift_r3_uniq_first_reaching(
-    plan: *const sift_abi::handles::Plan,
-    lo: *const u8,
-) -> c_int {
+pub unsafe fn sift_r3_uniq_first_reaching(plan: *const sift_abi::handles::Plan, lo: *const u8) -> c_int {
     unsafe { sift_f2_first_reaching(plan.cast(), lo) }
 }
 #[inline]
@@ -358,12 +342,7 @@ pub unsafe fn sift_r3_uniq_walk_init(
     label: *const c_char,
 ) {
     unsafe {
-        *w = crate::f2::storage::root::entry::CWalk {
-            rel,
-            what: label,
-            steps: 0,
-            bound: 1024,
-        };
+        *w = crate::f2::storage::root::entry::CWalk { rel, what: label, steps: 0, bound: 1024 };
     }
 }
 #[inline]
@@ -385,15 +364,7 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_slab_lru_find(loc: &CRelFileLocator, part_id: u64) -> *mut c_void {
-    unsafe {
-        sift_r3_uniq_lru_find(
-            false,
-            loc,
-            part_id,
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-        )
-    }
+    unsafe { sift_r3_uniq_lru_find(false, loc, part_id, core::ptr::null_mut(), core::ptr::null_mut()) }
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_slab_lru_enter_try(
@@ -430,10 +401,7 @@ pub unsafe fn sift_r3_uniq_parts_lru_forget(loc: *const CRelFileLocator) {
     unsafe { sift_r3_uniq_lru_forget(true, loc) };
 }
 #[inline]
-unsafe fn sift_f2_first_reaching(
-    plan: *const sift_abi::handles::SiftPlanSnapshot,
-    lo: *const u8,
-) -> c_int {
+unsafe fn sift_f2_first_reaching(plan: *const sift_abi::handles::SiftPlanSnapshot, lo: *const u8) -> c_int {
     unsafe { crate::f2::storage::build::scan::sift_f2_first_reaching(plan.cast(), lo) }
 }
 #[inline]
@@ -446,12 +414,11 @@ unsafe fn sift_f2_last_overlapping(
 }
 use crate::f2::storage::l0::gbuf::sift_r3_host_cache_create_child;
 pub use crate::f2::storage::root::stor::{
-    sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_cur_xid_try,
-    sift_r3_uniq_dsm_try, sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact,
-    sift_r3_uniq_lock_page_try, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
-    sift_r3_uniq_lwlock_rel, sift_r3_uniq_phase_visit, sift_r3_uniq_step_unlink,
-    sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg,
-    sift_r3_uniq_unlock_page, sift_r3_uniq_xid_is_current, sift_r3_uniq_xid_runs,
+    sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_cur_xid_try, sift_r3_uniq_dsm_try,
+    sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact, sift_r3_uniq_lock_page_try, sift_r3_uniq_lwlock_acq,
+    sift_r3_uniq_lwlock_init, sift_r3_uniq_lwlock_rel, sift_r3_uniq_phase_visit, sift_r3_uniq_step_unlink,
+    sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, sift_r3_uniq_unlock_page,
+    sift_r3_uniq_xid_is_current, sift_r3_uniq_xid_runs,
 };
 sift_pg_base::ptr_field_accessors! {
     pub(crate) fn plan_npartitions_mut(p: *mut c_void) -> *mut c_int = @84;

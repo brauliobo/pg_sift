@@ -79,8 +79,7 @@ pub struct CFastLayoutView {
     pub esc_lock: [*mut c_void; sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES],
     pub esc_coarse_active: [*mut AtomicU32; sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES],
     pub esc_n: [*mut u32; sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES],
-    pub esc_entries:
-        [*mut crate::types::CPartEscEntry; sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES],
+    pub esc_entries: [*mut crate::types::CPartEscEntry; sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES],
 }
 sift_pg_base::from_zeros!(CFastLayoutView);
 #[repr(C, align(128))]

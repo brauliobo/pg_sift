@@ -30,9 +30,8 @@ pub unsafe fn fi_view(s_raw: *mut CSiftRowLockShmLayout, out_p: *mut CFastLayout
         let np = g.u1 as i32;
         let procs = (s_raw.add(1)).cast::<CFastProc>();
         let active = (procs.add(np.max(0) as usize)).cast::<CFastBitmap>();
-        let active_words = (np + 64 * (SIFT_FAST_SHARDS as i32) - 1)
-            / (64 * (SIFT_FAST_SHARDS as i32))
-            * (SIFT_FAST_SHARDS as i32);
+        let active_words =
+            (np + 64 * (SIFT_FAST_SHARDS as i32) - 1) / (64 * (SIFT_FAST_SHARDS as i32)) * (SIFT_FAST_SHARDS as i32);
         let mut fast_active = [ptr::null_mut(); SIFT_FAST_SHARDS];
         for sh in 0..SIFT_FAST_SHARDS {
             fast_active[sh] = s.fast[sh].active.as_mut_ptr();
@@ -92,13 +91,7 @@ pub fn fi_coarse_conflicts(want: CEscModes, held_mode: u32) -> bool {
 }
 /* ---- Lock-row helpers ---- */
 pub unsafe fn lrow_tmfd_zero(tmfd: *mut CTmFailureData) {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(
-            tmfd.cast::<u8>(),
-            core::mem::size_of::<CTmFailureData>(),
-        )
-        .fill(0)
-    };
+    unsafe { sift_pg_base::guard::opt_slice_mut(tmfd.cast::<u8>(), core::mem::size_of::<CTmFailureData>()).fill(0) };
 }
 pub(crate) unsafe fn lrow_tmfd_set_upd_del(tmfd: *mut CTmFailureData, tid: u64, xmax: u32) {
     let t = unsafe { &mut *tmfd };
@@ -160,10 +153,7 @@ pub unsafe fn lrow_state_and_res_try(
         Ok(())
     }
 }
-pub unsafe fn lrow_part_count_try(
-    rel: *mut sift_abi::HostRel,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn lrow_part_count_try(rel: *mut sift_abi::HostRel, out: &mut u32) -> Result<(), sift_host::SiftError> {
     let n = unsafe { row_part_count_inner(rel)? };
     *out = n;
     Ok(())
@@ -178,11 +168,8 @@ pub unsafe fn lrow_2pc_probe_try(
     res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let r = if sift_esc_prepared_locks_possible(rel) {
-            lock_2pc_probe(dbid, relid, tid, mode, tmfd)?
-        } else {
-            TM_OK
-        };
+        let r =
+            if sift_esc_prepared_locks_possible(rel) { lock_2pc_probe(dbid, relid, tid, mode, tmfd)? } else { TM_OK };
         *res = r;
         Ok(())
     }
@@ -204,19 +191,14 @@ pub unsafe fn lrow_drop_overflow_try(
     keep_mode: c_int,
 ) -> Result<(), sift_host::SiftError> {
     let loc = t1_rel_loc(rel);
-    let k = RowLockKey {
-        locator: loc,
-        pad: 0,
-        tid: tid & SIFT_PD_TID_MASK,
-    };
+    let k = RowLockKey { locator: loc, pad: 0, tid: tid & SIFT_PD_TID_MASK };
     let mut si = unsafe { t1_stripe_of(&k) };
     let grow = unsafe { t1_grow_lock(sift_tbl_rowlock_map(), si) };
     let mut members: CSiftMxMembers = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { sift_shm_host_lwlock_acq(grow.cast(), true) };
     let run = (|| -> Result<(), SiftError> {
         let mut mx = 0u32;
-        let e =
-            unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut()) };
+        let e = unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut()) };
         if let Some(entry) = unsafe { sift_pg_base::view::opt_ref(e) } {
             mx = entry.overflow_mxid;
             sift_tbl_rowlock_unlock(si);
@@ -230,9 +212,7 @@ pub unsafe fn lrow_drop_overflow_try(
             sift_mx_lowered_try(&members, cur, keep_mode, out, eb)
         })?;
         if lowered != mx {
-            let e2 = unsafe {
-                sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())
-            };
+            let e2 = unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut()) };
             if let Some(entry2) = unsafe { sift_pg_base::view::opt_mut(e2) } {
                 if entry2.overflow_mxid == mx {
                     entry2.overflow_mxid = lowered;
@@ -265,15 +245,10 @@ pub unsafe fn lrow_fetch_and_ack_try(
     flags: u8,
 ) -> Result<(), sift_host::SiftError> {
     let pk = citem_to_tid(cur);
-    let mut snap_any = CSiftF2PgIo {
-        a: 4,
-        ..Default::default()
-    };
+    let mut snap_any = CSiftF2PgIo { a: 4, ..Default::default() };
     d2_op(7, &mut snap_any)?;
     let mut found = false;
-    unsafe {
-        sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any.p1.cast(), slot, &mut found)
-    }?;
+    unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any.p1.cast(), slot, &mut found) }?;
     if !found {
         return Err(SiftError::invariant("a locked row of table is gone"));
     }
@@ -286,20 +261,9 @@ pub unsafe fn lrow_fetch_and_ack_try(
         let loc = t1_rel_loc(rel);
         unsafe { sift_f2_slot_note_epq_ack(slot.cast(), ptr::from_ref(&loc), pk, cid) };
     }
-    let mut info = CSiftF2PgIo {
-        p1: slot.cast(),
-        ..Default::default()
-    };
+    let mut info = CSiftF2PgIo { p1: slot.cast(), ..Default::default() };
     d2_op(1, &mut info)?;
-    d_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: slot.cast(),
-            u0: pk,
-            a: info.c,
-            ..Default::default()
-        },
-    )
+    d_op(2, &mut CSiftF2PgIo { p1: slot.cast(), u0: pk, a: info.c, ..Default::default() })
 }
 /* ---- Overflow stripe helpers (direct Rust struct/atomic access) ---- */
 pub unsafe fn ovf_area_of(t: *mut CSiftRowLockTable, create: bool) -> *mut sift_abi::PgDsaArea {
@@ -333,10 +297,7 @@ pub unsafe fn ovf_stripe_view(t: *mut CSiftRowLockTable, si: c_int, out: *mut CS
 pub unsafe fn ovf_total_n_add(t: *mut CSiftRowLockTable, si: c_int, d: c_int) {
     let tbl = unsafe { &*t };
     let a = &tbl.hdr[si as usize].total_n;
-    a.store(
-        a.load(Ordering::Relaxed).wrapping_add(d as u32),
-        Ordering::Relaxed,
-    );
+    a.store(a.load(Ordering::Relaxed).wrapping_add(d as u32), Ordering::Relaxed);
 }
 pub unsafe fn ovf_kept_read(t: *mut CSiftRowLockTable, si: c_int) -> u64 {
     let tbl = unsafe { &*t };
@@ -382,8 +343,8 @@ pub fn ovf_point_spare_taken() {
 }
 /* ---- Tier-1 settle helpers ---- */
 pub unsafe fn t1_stripe_of(k: *const RowLockKey) -> c_int {
-    (unsafe { sift_host_hash_bytes(k.cast::<u8>(), size_of::<RowLockKey>()) }
-        % (SIFT_ROWLOCK_PARTITIONS as u32)) as c_int
+    (unsafe { sift_host_hash_bytes(k.cast::<u8>(), size_of::<RowLockKey>()) } % (SIFT_ROWLOCK_PARTITIONS as u32))
+        as c_int
 }
 pub unsafe fn t1_stripe_empty(t: *mut CSiftRowLockTable, si: c_int) -> bool {
     let tbl = unsafe { &*t };
@@ -391,11 +352,7 @@ pub unsafe fn t1_stripe_empty(t: *mut CSiftRowLockTable, si: c_int) -> bool {
     fence(Ordering::Acquire);
     empty
 }
-pub unsafe fn t1_stripe_entries(
-    t: *mut CSiftRowLockTable,
-    si: c_int,
-    n: *mut u16,
-) -> *mut RowLockEntry {
+pub unsafe fn t1_stripe_entries(t: *mut CSiftRowLockTable, si: c_int, n: *mut u16) -> *mut RowLockEntry {
     unsafe {
         let tbl = &mut *t;
         let idx = si as usize;
@@ -419,11 +376,7 @@ pub unsafe fn t1_grow_lock(t: *mut CSiftRowLockTable, si: c_int) -> *mut c_void 
 }
 pub fn t1_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
     let loc = crate::leaf::file_locator(rel);
-    RelFileLocator {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-    }
+    RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
 pub fn t1_cur_fxid() -> u64 {
     crate::leaf::lock_cur_fxid().unwrap_or(0)
@@ -464,15 +417,7 @@ pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut CSiftRow
         let mut eb = SiftErrBuf::default();
         let name = c"sift_rowlock".as_ptr();
         if create {
-            let _ = sift_rs_dsm_try(
-                name,
-                esc_table_bytes(),
-                esc_shm_init_cb,
-                false,
-                0,
-                &mut raw,
-                &mut eb,
-            );
+            let _ = sift_rs_dsm_try(name, esc_table_bytes(), esc_shm_init_cb, false, 0, &mut raw, &mut eb);
         } else {
             let build = sift_dsm_host_code_id();
             let _ = sift_rs_dsm_find_build(name, build, ptr::null_mut(), &mut raw, &mut eb);
@@ -481,10 +426,7 @@ pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut CSiftRow
         if !raw.is_null() {
             let aligned = (((raw as usize) + 127) & !127) as *mut CSiftRowLockShmLayout;
             let sl = &*aligned;
-            let rtr = c_int::from(u16::from_ne_bytes([
-                sl.rows.area_lock[0],
-                sl.rows.area_lock[1],
-            ]));
+            let rtr = c_int::from(u16::from_ne_bytes([sl.rows.area_lock[0], sl.rows.area_lock[1]]));
             let etr = c_int::from(u16::from_ne_bytes([sl.esc[0].lock[0], sl.esc[0].lock[1]]));
             {
                 let _ = sift_f2_pg_tranche(rtr, c"sift_rowlock".as_ptr());
@@ -497,9 +439,9 @@ pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut CSiftRow
                 let why = sift_dsm_why();
                 if sift_shm_first(name, why) {
                     let s = sift_pg_base::guard::cstr_or_empty(why);
-                    if let Ok(msg) = std::ffi::CString::new(format!(
-                        "sift_table row locks use the lock manager of the server: {s}"
-                    )) {
+                    if let Ok(msg) =
+                        std::ffi::CString::new(format!("sift_table row locks use the lock manager of the server: {s}"))
+                    {
                         sift_tbl_f2_pg_log(19, msg.as_ptr());
                     }
                 }
@@ -550,20 +492,11 @@ pub unsafe fn esc_prepared_epoch_inc(s: *mut CSiftRowLockShmLayout) {
     let layout = unsafe { &*s };
     layout.prepared_epoch.fetch_add(1, Ordering::SeqCst);
 }
-pub unsafe fn esc_rel_ids(
-    rel: *mut sift_abi::HostRel,
-    loc: *mut RelFileLocator,
-    db: &mut u32,
-    rid: &mut u32,
-) {
+pub unsafe fn esc_rel_ids(rel: *mut sift_abi::HostRel, loc: *mut RelFileLocator, db: &mut u32, rid: &mut u32) {
     let cloc = crate::leaf::file_locator(rel);
     let lr = unsafe { sift_r3_host_rel_lock_id(rel) };
     unsafe {
-        *loc = RelFileLocator {
-            spc_oid: cloc.spc_oid,
-            db_oid: cloc.db_oid,
-            rel_number: cloc.rel_number,
-        };
+        *loc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
         *db = lr.db_id;
         *rid = lr.rel_id;
     }

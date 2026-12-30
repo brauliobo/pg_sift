@@ -16,29 +16,16 @@ pub(crate) fn build_span_level(total: u64, loads: &[u64], who: usize) -> BuildSp
         return BuildSpan { first: 0, end: 0 };
     }
     let fill = |level: u64| -> u64 { loads.iter().map(|&l| level.saturating_sub(l)).sum() };
-    let lo = sift_host::sort::partition_point_u64(0, loads[0].saturating_add(total), |mid| {
-        fill(mid) < total
-    });
-    let mut extra = if lo == 0 {
-        0
-    } else {
-        total.saturating_sub(fill(lo - 1))
-    };
+    let lo = sift_host::sort::partition_point_u64(0, loads[0].saturating_add(total), |mid| fill(mid) < total);
+    let mut extra = if lo == 0 { 0 } else { total.saturating_sub(fill(lo - 1)) };
     let mut span = BuildSpan { first: 0, end: 0 };
     for &load in loads.iter().take(who + 1) {
-        let mut n = if lo > 0 && lo - 1 > load {
-            (lo - 1) - load
-        } else {
-            0
-        };
+        let mut n = if lo > 0 && lo - 1 > load { (lo - 1) - load } else { 0 };
         if extra > 0 && load < lo {
             n += 1;
             extra -= 1;
         }
-        span = BuildSpan {
-            first: span.end,
-            end: span.end + n,
-        };
+        span = BuildSpan { first: span.end, end: span.end + n };
     }
     span
 }

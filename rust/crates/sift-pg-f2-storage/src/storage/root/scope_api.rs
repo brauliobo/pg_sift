@@ -1,7 +1,5 @@
 use crate::f2::storage::abi::base::{CColPromo, CDictEnc, pg_free};
-use crate::f2::storage::abi::consts::{
-    SIFT_CHINT_AUTO, SIFT_OPT_STREAM_RESTART, SIFT_PROMO_PREFIX_INT,
-};
+use crate::f2::storage::abi::consts::{SIFT_CHINT_AUTO, SIFT_OPT_STREAM_RESTART, SIFT_PROMO_PREFIX_INT};
 use crate::f2::storage::abi::granule::{CChunk, CChunkRef};
 use crate::f2::storage::abi::structs::CSiftColIn;
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
@@ -11,20 +9,20 @@ use crate::f2::storage::codec::granule_promo::{
 use crate::f2::storage::codec::granule_tid::{sift_rs_chunk_put_tids, sift_rs_chunk_tids_head};
 use crate::f2::storage::codec::skip::sift_rs_skip_join;
 use crate::f2::storage::cube::list::{
-    CListCubeCell, CListCubeGroup, CListCubeHdr, sift_rs_slc_merge, sift_rs_slc_read_dict,
-    sift_rs_slc_read_header, sift_rs_slc_read_key,
+    CListCubeCell, CListCubeGroup, CListCubeHdr, sift_rs_slc_merge, sift_rs_slc_read_dict, sift_rs_slc_read_header,
+    sift_rs_slc_read_key,
 };
 use crate::f2::storage::cube::meas::{
-    CBaseBins, CListMeasures, CMapMeasures, sift_rs_scope_base_bins_read,
-    sift_rs_scope_base_bins_write, sift_rs_scope_list_meas_read, sift_rs_scope_list_meas_write,
-    sift_rs_scope_map_meas_read, sift_rs_scope_map_meas_write,
+    CBaseBins, CListMeasures, CMapMeasures, sift_rs_scope_base_bins_read, sift_rs_scope_base_bins_write,
+    sift_rs_scope_list_meas_read, sift_rs_scope_list_meas_write, sift_rs_scope_map_meas_read,
+    sift_rs_scope_map_meas_write,
 };
 use crate::f2::storage::cube::opt_v2::{
     COptDirHdr, COptStreamFooter, sift_rs_opt_dir_read_footer, sift_rs_opt_verify_block,
 };
 use crate::f2::storage::root::api::{
-    AppendFn, CSiftChunkOpts, append_and_free, append_bytes, append_chunk, check_granule_st,
-    check_pg_st, read_scope_sec_bytes,
+    AppendFn, CSiftChunkOpts, append_and_free, append_bytes, append_chunk, check_granule_st, check_pg_st,
+    read_scope_sec_bytes,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -87,17 +85,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
 }
 pub unsafe extern "C" fn sift_chunk_tids_head(c: *const CChunk, n: c_int, w: c_int, out: *mut u64) {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_rs_chunk_tids_head(
-            (*c).enc,
-            (*c).body.cast(),
-            (*c).body_len,
-            n,
-            w,
-            out,
-            &mut eb,
-        )
-    };
+    let st = unsafe { sift_rs_chunk_tids_head((*c).enc, (*c).body.cast(), (*c).body_len, n, w, out, &mut eb) };
     check_granule_st(st, &eb);
 }
 pub unsafe extern "C" fn sift_skip_join(
@@ -115,36 +103,25 @@ pub unsafe extern "C" fn sift_skip_join(
         let mut eb = SiftErrBuf::default();
         let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
         let st = crate::guard::run_ffi(&mut eb, || {
-            let (mut secs, mut lens, mut ngs) = (
-                vec![ptr::null::<u8>(); count],
-                vec![0u64; count],
-                vec![0u32; count],
-            );
+            let (mut secs, mut lens, mut ngs) = (vec![ptr::null::<u8>(); count], vec![0u64; count], vec![0u32; count]);
             let mut ncols = 0u32;
             for i in 0..count {
                 let p = (*src.add(i)).cast::<crate::f2::storage::abi::structs::CSiftPart>();
                 let (mut slen, mut sptr) = (0u64, ptr::null_mut());
-                sift_pg_base::host_result!(
-                    crate::f2::storage::part::base::read::sift_r3_part_read_section(
-                        rel,
-                        p,
-                        sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
-                        &mut slen,
-                        &mut sptr,
-                    )
-                )?;
+                sift_pg_base::host_result!(crate::f2::storage::part::base::read::sift_r3_part_read_section(
+                    rel,
+                    p,
+                    sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
+                    &mut slen,
+                    &mut sptr,
+                ))?;
                 secs[i] = sptr.cast();
                 lens[i] = slen;
                 ngs[i] = (*p).hdr.ngranules;
                 ncols = ncols.max(u32::from((*p).hdr.ncols));
             }
             let (mut auto_cap, mut explicit_cap, mut off_max) = (0, 0, 0);
-            f2e_skip_caps(
-                aux.cast_mut(),
-                &mut auto_cap,
-                &mut explicit_cap,
-                &mut off_max,
-            );
+            f2e_skip_caps(aux.cast_mut(), &mut auto_cap, &mut explicit_cap, &mut off_max);
             sift_pg_base::host_result!(sift_rs_skip_join(
                 secs.as_ptr(),
                 lens.as_ptr(),
@@ -160,24 +137,10 @@ pub unsafe extern "C" fn sift_skip_join(
                 &mut cap,
             ))
         });
-        finish_cc_buf(
-            f2e_append_part,
-            out.cast(),
-            st,
-            ptr,
-            len,
-            cap,
-            wrote,
-            &eb,
-            false,
-        )
+        finish_cc_buf(f2e_append_part, out.cast(), st, ptr, len, cap, wrote, &eb, false)
     }
 }
-pub unsafe extern "C" fn sift_slc_merge(
-    src: *const *const c_void,
-    nsrc: u32,
-    out: *mut c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_slc_merge(src: *const *const c_void, nsrc: u32, out: *mut c_void) -> bool {
     unsafe {
         if nsrc == 0 {
             return false;
@@ -189,12 +152,7 @@ pub unsafe extern "C" fn sift_slc_merge(
             let (mut secs, mut lens) = (vec![ptr::null::<u8>(); count], vec![0u64; count]);
             for i in 0..count {
                 let (mut data_out, mut length_out) = (ptr::null_mut(), 0);
-                let s = f2e_scope_list(
-                    (*src.add(i)).cast_mut(),
-                    &mut data_out,
-                    &mut length_out,
-                    &mut eb,
-                );
+                let s = f2e_scope_list((*src.add(i)).cast_mut(), &mut data_out, &mut length_out, &mut eb);
                 if s != SiftStatus::Ok {
                     for p in &secs {
                         if !p.is_null() {
@@ -233,8 +191,7 @@ pub unsafe extern "C" fn sift_slc_read_header(
 ) -> bool {
     unsafe {
         let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null()
-            && sift_rs_slc_read_header(opt_slice(buf, len as usize), len, hdr, groups);
+        let ok = !buf.is_null() && sift_rs_slc_read_header(opt_slice(buf, len as usize), len, hdr, groups);
         if !buf.is_null() {
             pg_free(buf);
         }
@@ -249,8 +206,7 @@ pub unsafe extern "C" fn sift_slc_read_dict(
 ) -> bool {
     unsafe {
         let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null()
-            && sift_rs_slc_read_dict(opt_slice(buf, len as usize), len, offs_out, data_out);
+        let ok = !buf.is_null() && sift_rs_slc_read_dict(opt_slice(buf, len as usize), len, offs_out, data_out);
         if !buf.is_null() {
             pg_free(buf);
         }
@@ -266,14 +222,8 @@ pub unsafe extern "C" fn sift_slc_read_key(
 ) -> bool {
     unsafe {
         let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null()
-            && sift_rs_slc_read_key(
-                opt_slice(buf, len as usize),
-                len,
-                scope_key,
-                cells_out,
-                ncells_out,
-            );
+        let ok =
+            !buf.is_null() && sift_rs_slc_read_key(opt_slice(buf, len as usize), len, scope_key, cells_out, ncells_out);
         if !buf.is_null() {
             pg_free(buf);
         }
@@ -292,10 +242,7 @@ pub unsafe extern "C" fn sift_scope_map_meas_write(
         append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
     }
 }
-pub unsafe extern "C" fn sift_scope_map_meas_read(
-    maps: *mut CMapMeasures,
-    sec: *const c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_scope_map_meas_read(maps: *mut CMapMeasures, sec: *const c_void) -> bool {
     unsafe {
         let (buf, len) = read_scope_sec_bytes(sec.cast());
         let ok = !buf.is_null() && sift_rs_scope_map_meas_read(maps, buf, len);
@@ -348,19 +295,14 @@ pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *cons
         let (mut lists, mut maps, mut bins) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         f2e_scope_measures(meta.cast(), &mut lists, &mut maps, &mut bins);
         let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null()
-            && sift_rs_scope_list_meas_read(lists.cast(), maps.cast(), bins.cast(), buf, len);
+        let ok = !buf.is_null() && sift_rs_scope_list_meas_read(lists.cast(), maps.cast(), bins.cast(), buf, len);
         if !buf.is_null() {
             pg_free(buf);
         }
         ok
     }
 }
-pub unsafe fn sift_prefix_derive(
-    col: *const CSiftColIn,
-    n: c_int,
-    cx: *mut CSiftPromoPrefix,
-) -> bool {
+pub unsafe fn sift_prefix_derive(col: *const CSiftColIn, n: c_int, cx: *mut CSiftPromoPrefix) -> bool {
     unsafe { sift_rs_prefix_derive((*col).s, (*col).slen, (*col).isnull, (*col).tag, n, cx) }
 }
 pub unsafe extern "C" fn sift_promo_prefix_infer(
@@ -378,47 +320,21 @@ pub unsafe extern "C" fn sift_promo_prefix_infer(
         {
             return false;
         }
-        let (dp, dlen, dn) = if dict.is_null() {
-            (ptr::null(), ptr::null(), 0)
-        } else {
-            ((*dict).p, (*dict).len, (*dict).n)
-        };
-        if !sift_rs_promo_prefix_infer(
-            (*col).s,
-            (*col).slen,
-            (*col).isnull,
-            (*col).tag,
-            n,
-            dp,
-            dlen,
-            dn,
-        ) {
+        let (dp, dlen, dn) =
+            if dict.is_null() { (ptr::null(), ptr::null(), 0) } else { ((*dict).p, (*dict).len, (*dict).n) };
+        if !sift_rs_promo_prefix_infer((*col).s, (*col).slen, (*col).isnull, (*col).tag, n, dp, dlen, dn) {
             return false;
         }
-        *out = CColPromo {
-            col: 0,
-            kind: SIFT_PROMO_PREFIX_INT,
-            _b3: 0,
-            _b4: 0,
-            orig_tag: SIFT_COLTAG_UNKNOWN,
-            _tail: 0,
-        };
+        *out =
+            CColPromo { col: 0, kind: SIFT_PROMO_PREFIX_INT, _b3: 0, _b4: 0, orig_tag: SIFT_COLTAG_UNKNOWN, _tail: 0 };
         true
     }
 }
-pub unsafe extern "C" fn sift_prefix_put_head(
-    s: *mut sift_abi::handles::StringInfoData,
-    cx: *const CSiftPromoPrefix,
-) {
+pub unsafe extern "C" fn sift_prefix_put_head(s: *mut sift_abi::handles::StringInfoData, cx: *const CSiftPromoPrefix) {
     unsafe {
         let h: [u8; 8] = [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0];
         append_bytes(s.cast(), h.as_ptr(), 8, false);
-        append_bytes(
-            s.cast(),
-            (*cx).prefix.as_ptr(),
-            usize::from((*cx).plen),
-            true,
-        );
+        append_bytes(s.cast(), (*cx).prefix.as_ptr(), usize::from((*cx).plen), true);
     }
 }
 pub unsafe extern "C" fn sift_prefix_get_head(
@@ -426,11 +342,7 @@ pub unsafe extern "C" fn sift_prefix_get_head(
     end: *const c_char,
     cx: *mut CSiftPromoPrefix,
 ) -> usize {
-    let avail = if end >= b {
-        (end as usize) - (b as usize)
-    } else {
-        0
-    };
+    let avail = if end >= b { (end as usize) - (b as usize) } else { 0 };
     let mut consumed = 0usize;
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_rs_prefix_get_head(b.cast(), avail, cx, &mut consumed, &mut eb) };
@@ -490,8 +402,7 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
             let st2 = f2e_scope_read(
                 dir_sec.cast_mut(),
                 lens.as_mut_ptr().cast(),
-                ft_ref.lengths_off
-                    + u64::from(b) * (SIFT_OPT_STREAM_RESTART as u64) * size_of::<u32>() as u64,
+                ft_ref.lengths_off + u64::from(b) * (SIFT_OPT_STREAM_RESTART as u64) * size_of::<u32>() as u64,
                 u64::from(cnt) * size_of::<u32>() as u64,
                 &mut lengths_size,
                 &mut lengths_valid,

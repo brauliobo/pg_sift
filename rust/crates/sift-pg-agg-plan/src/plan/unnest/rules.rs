@@ -1,7 +1,5 @@
 use core::ffi::c_int;
-use sift_abi::pg::{
-    DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
+use sift_abi::pg::{DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 pub fn sift_agg_table_elem_type(typid: u32) -> bool {
     matches!(typid, TEXTOID | INT2OID | INT4OID | INT8OID | FLOAT8OID)
 }

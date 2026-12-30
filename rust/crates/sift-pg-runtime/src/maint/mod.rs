@@ -14,12 +14,11 @@ pub mod step_drain;
 pub mod step_drain_ops;
 pub mod vacuum;
 pub(crate) use crate::abi::consts::{
-    ACCESS_SHARE_LOCK, B_BACKEND, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET,
-    SIFT_DSM_CODE_ID_BYTES, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC,
-    SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_REL_HOLDS, SIFT_MEM_MIN_MAINT_BYTES,
-    SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE,
-    SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED,
-    SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM, SIFT_WK_TBL_SETTLE,
+    ACCESS_SHARE_LOCK, B_BACKEND, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES,
+    SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_REL_HOLDS,
+    SIFT_MEM_MIN_MAINT_BYTES, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE,
+    SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG,
+    SIFT_SKIP_STANDBY_STREAM, SIFT_WK_TBL_SETTLE,
 };
 use ::core::ffi::{c_int, c_void};
 use ::core::ptr;
@@ -79,9 +78,7 @@ pub(crate) use crate::crt::host::sql_inspect::sift_may_read_stats;
 pub(crate) use crate::crt::host::worker_par::sift_maint_context;
 pub(crate) use crate::crt::vis_dsm::sift_dsm_code_id;
 pub use sift_pg_agg_plan_cold::plan::quarantine::pg::sift_damage_caught;
-pub(crate) use sift_pg_f2_storage::manifest::core_f2::{
-    sift_vm_rmgr_active, sift_xid_unassignable,
-};
+pub(crate) use sift_pg_f2_storage::manifest::core_f2::{sift_vm_rmgr_active, sift_xid_unassignable};
 #[inline]
 pub(crate) unsafe fn sift_dir_clear_order(snap: *const c_void, order: *mut c_int) -> c_int {
     unsafe { crate::f1::lane::live::sift_dir_clear_order(snap.cast(), order) }
@@ -144,12 +141,7 @@ pub(crate) fn maint_opts(rel: *const c_void) -> *const CMaintOptions {
 pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
     let rn = unsafe { maintenance_reads::relation_get_relation_name(rel) };
     let rns = unsafe { sift_pg_base::cstr::cstr_lossy(rn) };
-    sift_pg_agg_plan::plan::bridge::support::err_sqlstate(
-        b"42809",
-        format!("\"{rns}\" {suffix}"),
-        "",
-        "",
-    )
+    sift_pg_agg_plan::plan::bridge::support::err_sqlstate(b"42809", format!("\"{rns}\" {suffix}"), "", "")
 }
 pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut sift_abi::HostMaintTable {
     pg_call(|| crate::maint::pg::pqsignal(sig_die));

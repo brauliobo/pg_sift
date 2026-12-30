@@ -3,17 +3,14 @@ use crate::col::pg_prim::sift_cpg_mcxt_create;
 use crate::common::host_out;
 use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
 use crate::engine::cube_abi::zero_vec;
-use crate::engine::misc_orch::{
-    sift_rs_eng_hyb_fold_mask, sift_rs_eng_hyb_unpack_vec, sift_rs_eng_isnull_to_valid,
-};
+use crate::engine::misc_orch::{sift_rs_eng_hyb_fold_mask, sift_rs_eng_hyb_unpack_vec, sift_rs_eng_isnull_to_valid};
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_DATUM, SVEC_F64,
-    SVEC_STRVIEW,
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_DATUM, SVEC_F64, SVEC_STRVIEW,
 };
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -57,9 +54,7 @@ impl Default for ColViewC {
     }
 }
 pub use crate::scope::SiftScopePairC;
-pub use sift_pg_agg_exec::abi::spec::{
-    CSiftAggFoldCol as SiftAggFoldColC, CSiftHybridBatch as SiftHybridBatchC,
-};
+pub use sift_pg_agg_exec::abi::spec::{CSiftAggFoldCol as SiftAggFoldColC, CSiftHybridBatch as SiftHybridBatchC};
 /// C-ABI mirror of `SiftScopeMembers` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -95,11 +90,9 @@ pub struct HybFoldSetupC {
     pub pub_cols: [SiftAggFoldColC; SIFT_AGG_MAX_COLS],
 }
 use crate::engine::pg::hyb_scope::{
-    sift_cpg_hyb_bridge_probe, sift_cpg_hyb_call_sink, sift_cpg_hyb_fold_batch,
-    sift_cpg_hyb_fold_setup, sift_cpg_hyb_hot_roots, sift_cpg_hyb_next,
-    sift_cpg_hyb_scaled_numeric, sift_cpg_hyb_setup, sift_cpg_hyb_teardown,
-    sift_cpg_scope_alloc_members, sift_cpg_scope_key_code, sift_cpg_scope_key_datum,
-    sift_cpg_scope_key_pairs,
+    sift_cpg_hyb_bridge_probe, sift_cpg_hyb_call_sink, sift_cpg_hyb_fold_batch, sift_cpg_hyb_fold_setup,
+    sift_cpg_hyb_hot_roots, sift_cpg_hyb_next, sift_cpg_hyb_scaled_numeric, sift_cpg_hyb_setup, sift_cpg_hyb_teardown,
+    sift_cpg_scope_alloc_members, sift_cpg_scope_key_code, sift_cpg_scope_key_datum, sift_cpg_scope_key_pairs,
 };
 use crate::engine::pg::src_jsonb::sift_cpg_src_fill_heap_rows;
 sift_pg_base::pg_status! {
@@ -121,20 +114,9 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
     unsafe {
         let mut batch_cx = ptr::null_mut();
         let cx = host_out(ptr::null_mut(), |cx, heb| {
-            sift_cpg_mcxt_create(
-                ptr::null_mut(),
-                c"sift f1 hybrid scan".as_ptr(),
-                false,
-                cx,
-                heb,
-            )
+            sift_cpg_mcxt_create(ptr::null_mut(), c"sift f1 hybrid scan".as_ptr(), false, cx, heb)
         })?;
-        (host_result!(sift_cpg_mcxt_create(
-            cx,
-            c"sift f1 hybrid batch".as_ptr(),
-            false,
-            &mut batch_cx
-        )))?;
+        (host_result!(sift_cpg_mcxt_create(cx, c"sift f1 hybrid batch".as_ptr(), false, &mut batch_cx)))?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let mut setup = HybScanSetupC {
@@ -158,12 +140,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
             let mut root = [0u64; SIFT_VEC_LEN];
             let mut views = vec![ColViewC::default(); nviews];
             let mut vbufs: Vec<ViewBuf> = (0..ncols)
-                .map(|_| ViewBuf {
-                    isnull: Vec::new(),
-                    s: Vec::new(),
-                    slen: Vec::new(),
-                    tag: Vec::new(),
-                })
+                .map(|_| ViewBuf { isnull: Vec::new(), s: Vec::new(), slen: Vec::new(), tag: Vec::new() })
                 .collect();
             let loop_res = (|| -> Result<(), SiftError> {
                 loop {
@@ -172,9 +149,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                     let mut tag = ptr::null();
                     let mut cols = ptr::null();
                     let has_next = host_out(false, |output, err| {
-                        sift_cpg_hyb_next(
-                            setup.src, &mut n, &mut mask, &mut tag, &mut cols, output, err,
-                        )
+                        sift_cpg_hyb_next(setup.src, &mut n, &mut mask, &mut tag, &mut cols, output, err)
                     })?;
                     if !has_next {
                         break;
@@ -192,13 +167,8 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                         live[words - 1] &= (1u64 << (nu & 63)) - 1;
                     }
                     let mut pass = true;
-                    let mut hb = SiftHybridBatchC {
-                        tid,
-                        live: live.as_ptr(),
-                        n,
-                        exact_vis: true,
-                        ..Default::default()
-                    };
+                    let mut hb =
+                        SiftHybridBatchC { tid, live: live.as_ptr(), n, exact_vis: true, ..Default::default() };
                     if !setup.bridge.is_null() {
                         hb.score = score.as_ptr();
                         let nk = sift_cpg_hyb_bridge_probe(
@@ -218,11 +188,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                             hb.maybe = hb.live;
                         }
                         let max_slot = setup.col_slot[..ncols].iter().copied().max().unwrap_or(-1);
-                        let cols_sl = if max_slot >= 0 {
-                            opt_slice(cols, max_slot as usize + 1)
-                        } else {
-                            &[]
-                        };
+                        let cols_sl = if max_slot >= 0 { opt_slice(cols, max_slot as usize + 1) } else { &[] };
                         for i in 0..ncols {
                             let leaf = setup.col_leaf[i] as usize;
                             let slot = setup.col_slot[i];
@@ -235,8 +201,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                                     vb.isnull.resize(nu, false);
                                     vb.isnull.as_mut_ptr()
                                 };
-                                let (s_ptr, slen_ptr, sv_ptr) = if v.r#type == SVEC_STRVIEW as c_int
-                                {
+                                let (s_ptr, slen_ptr, sv_ptr) = if v.r#type == SVEC_STRVIEW as c_int {
                                     vb.s.resize(nu, ptr::null());
                                     vb.slen.resize(nu, 0);
                                     (
@@ -248,9 +213,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                                     (ptr::null_mut(), ptr::null_mut(), ptr::null())
                                 };
 
-                                sift_rs_eng_hyb_unpack_vec(
-                                    n, v.valid, isnull_ptr, sv_ptr, s_ptr, slen_ptr,
-                                );
+                                sift_rs_eng_hyb_unpack_vec(n, v.valid, isnull_ptr, sv_ptr, s_ptr, slen_ptr);
 
                                 let cv = &mut views[leaf];
                                 cv.isnull = isnull_ptr;
@@ -340,9 +303,8 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
         res?;
         let ncols = setup.ncols.max(0) as usize;
         let npub = setup.npub.max(0) as usize;
-        let mut data_bufs: Vec<Vec<SiftStrViewC>> = (0..ncols)
-            .map(|_| vec![SiftStrViewC::default(); SIFT_VEC_LEN + 5])
-            .collect();
+        let mut data_bufs: Vec<Vec<SiftStrViewC>> =
+            (0..ncols).map(|_| vec![SiftStrViewC::default(); SIFT_VEC_LEN + 5]).collect();
         let mut valid_bufs = vec![[0u64; SIFT_VEC_WORDS]; ncols];
         let mut vecs = Vec::with_capacity(ncols);
         for i in 0..ncols {
@@ -398,11 +360,7 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
         let tot = total.max(0) as usize;
         let score_sl = opt_slice(score, tot);
         let max_leaf = vf.leaf.iter().copied().max().unwrap_or(-1);
-        let views_sl = if max_leaf >= 0 {
-            opt_slice(views, max_leaf as usize + 1)
-        } else {
-            &[]
-        };
+        let views_sl = if max_leaf >= 0 { opt_slice(views, max_leaf as usize + 1) } else { &[] };
         for off in (0..tot).step_by(SIFT_VEC_LEN) {
             let n = SIFT_VEC_LEN.min(tot - off);
             let mut mask = [0u64; SIFT_VEC_WORDS];
@@ -456,11 +414,7 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                         let is_n = !src_null.is_empty() && src_null[off + r];
                         let mut d = 0usize;
                         if !is_n {
-                            host_result!(sift_cpg_hyb_scaled_numeric(
-                                src_i[off + r],
-                                vf.scale[i],
-                                &mut d
-                            ))?;
+                            host_result!(sift_cpg_hyb_scaled_numeric(src_i[off + r], vf.scale[i], &mut d))?;
                         }
                         *d_out = d;
                     }
@@ -469,13 +423,7 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                     opt_slice_mut(dst_ptr, n).copy_from_slice(&opt_slice(cv.i, tot)[off..off + n]);
                 }
                 if !cv.isnull.is_null() {
-                    sift_rs_eng_isnull_to_valid(
-                        off as c_int,
-                        n as c_int,
-                        cv.isnull,
-                        vf.vecs[i].valid,
-                        SIFT_VEC_WORDS,
-                    );
+                    sift_rs_eng_isnull_to_valid(off as c_int, n as c_int, cv.isnull, vf.vecs[i].valid, SIFT_VEC_WORDS);
                     vf.vecs[i].all_valid = false;
                 }
             }
@@ -491,9 +439,7 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_hyb_fold_end(
-    state: *mut sift_abi::handles::SiftAggScan,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_hyb_fold_end(state: *mut sift_abi::handles::SiftAggScan) -> Result<(), SiftError> {
     unsafe {
         let Some(st) = sift_pg_base::guard::take_raw_box(state.cast::<HybFoldState>()) else {
             return Ok(());
@@ -527,11 +473,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
         let router_sl = opt_slice_mut(router, groups);
         for g in 0..groups {
             let (mut pairs, mut n) = (ptr::null(), 0u32);
-            let cptr = if nk > 0 {
-                codes.as_ptr().add(g)
-            } else {
-                ptr::null()
-            };
+            let cptr = if nk > 0 { codes.as_ptr().add(g) } else { ptr::null() };
             let cn = if by_key { 1 } else { nkeys };
             (sift_cpg_scope_key_pairs(heap, rel, ord, snap, cptr, cn, &mut pairs, &mut n))?;
             let (mut mem_ptr, mut nk_ptr) = (ptr::null_mut(), ptr::null_mut());
@@ -558,11 +500,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
 }
 /* ---- SiftF1Src fill_heap, vet, bridge_narrow ---- */
 #[allow(dead_code)]
-pub(crate) unsafe fn sift_rs_f1_src_fill_heap(
-    s: *mut c_void,
-    b: *mut c_void,
-    docs: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_src_fill_heap(s: *mut c_void, b: *mut c_void, docs: bool) -> Result<(), SiftError> {
     unsafe { sift_cpg_src_fill_heap_rows(s.cast(), b.cast(), docs) }
 }
 #[allow(clippy::too_many_arguments)]
@@ -636,14 +574,9 @@ pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
             if (nu & 63) != 0 && words > 0 {
                 live[words - 1] = (1u64 << (nu & 63)) - 1;
             }
-            let kept = host_out(0i32, |output, err| {
-                sift_cpg_src_bridge_probe(s, tag, live.as_ptr(), n, output, err)
-            })?;
+            let kept = host_out(0i32, |output, err| sift_cpg_src_bridge_probe(s, tag, live.as_ptr(), n, output, err))?;
             if kept > 0 && score_col >= 0 {
-                for (d, &src) in opt_slice_mut(score_dst, nu)
-                    .iter_mut()
-                    .zip(opt_slice(score_src, nu))
-                {
+                for (d, &src) in opt_slice_mut(score_dst, nu).iter_mut().zip(opt_slice(score_src, nu)) {
                     *d = f64::from(src);
                 }
                 opt_slice_mut(score_valid, words).copy_from_slice(&live[..words]);

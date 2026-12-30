@@ -1,14 +1,12 @@
 use core::ffi::{CStr, c_char};
 use sift_agg_two::exec_plan::{
-    DisjointCell, build_preagg_arm_order, compute_dim_offsets, find_per_gran_pair, key_in_all_sets,
-    pair_rollup_agg_ok, pair_rollup_meta_ok, select_preagg_arm_mode, solve_disjoint_arms,
-    two_arm_stored_cells,
+    DisjointCell, build_preagg_arm_order, compute_dim_offsets, find_per_gran_pair, key_in_all_sets, pair_rollup_agg_ok,
+    pair_rollup_meta_ok, select_preagg_arm_mode, solve_disjoint_arms, two_arm_stored_cells,
 };
 use sift_agg_two::plan_cost::{
-    TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntry, TwoFoldCostInput,
-    accumulate_two_arm_costs, build_grouping_set_mask, combine_arm_and_dim_costs,
-    compute_fold_cost, finalize_two_path_cost, format_agg_label, is_numeric_gen_agg,
-    join_dims_within_budget, reduce_cell_read, resolve_vars_side, vars_in_step_rels,
+    TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntry, TwoFoldCostInput, accumulate_two_arm_costs,
+    build_grouping_set_mask, combine_arm_and_dim_costs, compute_fold_cost, finalize_two_path_cost, format_agg_label,
+    is_numeric_gen_agg, join_dims_within_budget, reduce_cell_read, resolve_vars_side, vars_in_step_rels,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -54,21 +52,8 @@ pub unsafe fn sift_rs_two_is_numeric_gen_agg(
     arg_is_row: bool,
     has_distinct: bool,
 ) -> bool {
-    let bytes = if name.is_null() {
-        &[][..]
-    } else {
-        unsafe { CStr::from_ptr(name) }.to_bytes()
-    };
-    is_numeric_gen_agg(
-        in_pg_catalog,
-        bytes,
-        has_order,
-        is_normal_kind,
-        is_variadic,
-        nargs,
-        arg_is_row,
-        has_distinct,
-    )
+    let bytes = if name.is_null() { &[][..] } else { unsafe { CStr::from_ptr(name) }.to_bytes() };
+    is_numeric_gen_agg(in_pg_catalog, bytes, has_order, is_normal_kind, is_variadic, nargs, arg_is_row, has_distinct)
 }
 pub fn sift_rs_two_accum_arm_costs(arms: &[TwoArmCostEntry], out: &mut TwoArmCostSummary) {
     let s = accumulate_two_arm_costs(arms);
@@ -176,19 +161,8 @@ pub unsafe fn sift_rs_two_format_agg_label(
         if buf.is_null() || buf_len == 0 {
             return;
         }
-        let name_opt = if fn_name.is_null() {
-            None
-        } else {
-            CStr::from_ptr(fn_name).to_str().ok()
-        };
-        let s = format_agg_label(
-            is_aggref,
-            aggstar,
-            has_distinct,
-            cell_read,
-            is_int8,
-            name_opt,
-        );
+        let name_opt = if fn_name.is_null() { None } else { CStr::from_ptr(fn_name).to_str().ok() };
+        let s = format_agg_label(is_aggref, aggstar, has_distinct, cell_read, is_int8, name_opt);
         let bytes = s.as_bytes();
         let n = bytes.len().min(buf_len - 1);
         let dst = crate::guard::opt_slice_mut(buf.cast::<u8>(), buf_len);
@@ -202,12 +176,7 @@ pub fn sift_rs_two_resolve_vars_side(var_sides: &[i32]) -> i32 {
 pub fn sift_rs_two_vars_in_step_rels(var_sides: &[i32], dim_idx: i32) -> bool {
     vars_in_step_rels(var_sides, dim_idx)
 }
-pub fn sift_rs_two_join_dims_within_budget(
-    rs: &[f64],
-    ws: &[i32],
-    na: &[i32],
-    hash_budget: f64,
-) -> bool {
+pub fn sift_rs_two_join_dims_within_budget(rs: &[f64], ws: &[i32], na: &[i32], hash_budget: f64) -> bool {
     join_dims_within_budget(rs, ws, na, hash_budget)
 }
 pub unsafe fn sift_rs_two_solve_disjoint_arms(
@@ -230,10 +199,7 @@ pub unsafe fn sift_rs_two_solve_disjoint_arms(
         }
         let nk = nkeys as usize;
         let total = na.saturating_mul(nk);
-        let (raw_cells, tbe) = (
-            crate::guard::opt_slice(cells, total),
-            crate::guard::opt_slice(text_bytes_eq, nk),
-        );
+        let (raw_cells, tbe) = (crate::guard::opt_slice(cells, total), crate::guard::opt_slice(text_bytes_eq, nk));
         let mut rs_cells: Vec<DisjointCell<'_>> = Vec::with_capacity(total);
         let mut types: Vec<u32> = Vec::with_capacity(total);
         for c in raw_cells {
@@ -272,17 +238,7 @@ pub fn sift_rs_two_find_per_gran_pair(
     a1_out: &mut i32,
     sub_ecol_out: &mut i32,
 ) -> bool {
-    let res = find_per_gran_pair(
-        x0,
-        x1,
-        common_mask,
-        k0_kinds,
-        k0_idx,
-        k0_null,
-        k1_kinds,
-        k1_idx,
-        k1_null,
-    );
+    let res = find_per_gran_pair(x0, x1, common_mask, k0_kinds, k0_idx, k0_null, k1_kinds, k1_idx, k1_null);
     let Some((a0, a1, ecol)) = res else {
         return false;
     };
@@ -302,11 +258,7 @@ pub unsafe fn sift_rs_two_arm_stored_cells(
     *stored_cells_out = sc;
     unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
 }
-pub unsafe fn sift_rs_two_compute_dim_offsets(
-    ncols: *const i32,
-    ndims: i32,
-    offs_out: *mut i32,
-) -> i32 {
+pub unsafe fn sift_rs_two_compute_dim_offsets(ncols: *const i32, ndims: i32, offs_out: *mut i32) -> i32 {
     unsafe { compute_dim_offsets(opt_slice(ncols, ndims), opt_slice_mut(offs_out, ndims)) }
 }
 pub unsafe fn sift_rs_two_build_arm_order(
@@ -331,23 +283,9 @@ pub fn sift_rs_two_select_arm_mode(
     run_preagg: bool,
     out: &mut CTwoArmRunDecision,
 ) {
-    let d = select_preagg_arm_mode(
-        multi,
-        is_disjoint,
-        has_pair,
-        pair_a0,
-        pair_a1,
-        arm_idx,
-        has_fold,
-        has_hash,
-        run_preagg,
-    );
-    *out = CTwoArmRunDecision {
-        mode: d.mode,
-        defer: d.defer,
-        allow_bail: d.allow_bail,
-        bail_no_cube: d.bail_no_cube,
-    };
+    let d =
+        select_preagg_arm_mode(multi, is_disjoint, has_pair, pair_a0, pair_a1, arm_idx, has_fold, has_hash, run_preagg);
+    *out = CTwoArmRunDecision { mode: d.mode, defer: d.defer, allow_bail: d.allow_bail, bail_no_cube: d.bail_no_cube };
 }
 pub unsafe fn sift_rs_two_key_in_all_sets(k: i32, set_masks: *const u32, nsets: i32) -> bool {
     key_in_all_sets(k, unsafe { opt_slice(set_masks, nsets) })
@@ -415,7 +353,5 @@ pub fn sift_rs_two_pair_rollup_agg_ok(
     bin_eq: bool,
     elem_map: &[i32],
 ) -> bool {
-    pair_rollup_agg_ok(
-        a0_src, a1_src, a0_has_bin, a1_has_bin, a0_ecol, a1_ecol, bin_eq, elem_map,
-    )
+    pair_rollup_agg_ok(a0_src, a1_src, a0_has_bin, a1_has_bin, a0_ecol, a1_ecol, bin_eq, elem_map)
 }

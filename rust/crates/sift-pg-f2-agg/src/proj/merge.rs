@@ -1,7 +1,7 @@
 use crate::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, pg_f8_cmp};
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_topk_mem_alloc, sift_f2e_pg_topk_mem_end, sift_f2e_pg_topk_mem_new,
-    sift_f2e_pg_topk_mem_pressure, sift_f2e_pg_topk_mem_would_exceed,
+    sift_f2e_pg_topk_mem_alloc, sift_f2e_pg_topk_mem_end, sift_f2e_pg_topk_mem_new, sift_f2e_pg_topk_mem_pressure,
+    sift_f2e_pg_topk_mem_would_exceed,
 };
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
@@ -13,8 +13,7 @@ use sift_pg_agg_exec::f2_proj::{
 use sift_pg_base::abi::consts::SIFT_MEM_EXACT_BLOCK;
 use sift_pg_base::abi::consts_shared::SIFT_MEM_HARD;
 /// C-ABI mirror of `SiftProjNextFn`.
-pub type SiftProjNextFn =
-    Option<unsafe extern "C" fn(*mut c_void, *mut u64, *mut *const CSiftCell) -> bool>;
+pub type SiftProjNextFn = Option<unsafe extern "C" fn(*mut c_void, *mut u64, *mut *const CSiftCell) -> bool>;
 /// C-ABI mirror of `SiftProjStream` (`src/col/f2/agg/proj/merge.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -103,12 +102,7 @@ fn value_cmp(kind: u32, a: &CSiftCell, b: &CSiftCell) -> i32 {
         Ordering::Greater => 1,
     }
 }
-unsafe fn proj_order_cmp(
-    sp: &CSiftProjSpec,
-    cl: &CSiftProjColumns,
-    a: *const CSiftCell,
-    b: *const CSiftCell,
-) -> i32 {
+unsafe fn proj_order_cmp(sp: &CSiftProjSpec, cl: &CSiftProjColumns, a: *const CSiftCell, b: *const CSiftCell) -> i32 {
     unsafe {
         let nkeys = sp.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
         for k in 0..nkeys {
@@ -143,29 +137,13 @@ pub(crate) unsafe fn sift_proj_merge_new(
 ) -> *mut SiftProjMerge {
     unsafe {
         proj_phase_visit(22);
-        let m = host_alloc_in(ptr::null_mut(), size_of::<SiftProjMerge>(), 8, true)
-            .cast::<SiftProjMerge>();
+        let m = host_alloc_in(ptr::null_mut(), size_of::<SiftProjMerge>(), 8, true).cast::<SiftProjMerge>();
         if m.is_null() {
             return ptr::null_mut();
         }
         let cap = capacity.max(0);
-        let head = host_alloc_in(
-            ptr::null_mut(),
-            (cap.max(1) as usize) * size_of::<Head>(),
-            8,
-            false,
-        )
-        .cast::<Head>();
-        *m = SiftProjMerge {
-            spec,
-            cols,
-            limit,
-            given: 0,
-            head,
-            n: 0,
-            cap,
-            advance: false,
-        };
+        let head = host_alloc_in(ptr::null_mut(), (cap.max(1) as usize) * size_of::<Head>(), 8, false).cast::<Head>();
+        *m = SiftProjMerge { spec, cols, limit, given: 0, head, n: 0, cap, advance: false };
         m
     }
 }
@@ -199,10 +177,7 @@ pub unsafe extern "C" fn sift_rs_proj_merge_push(
         *mr.head.add(i) = h;
     }
 }
-pub unsafe extern "C" fn sift_rs_proj_merge_step(
-    m: *mut SiftProjMerge,
-    src_out: *mut CSiftProjStream,
-) -> c_int {
+pub unsafe extern "C" fn sift_rs_proj_merge_step(m: *mut SiftProjMerge, src_out: *mut CSiftProjStream) -> c_int {
     unsafe {
         if m.is_null() {
             return 0;
@@ -312,11 +287,7 @@ const fn maxalign(bytes: usize) -> usize {
 #[inline]
 const fn allocation_growth(bytes: usize) -> usize {
     let g = maxalign(bytes).saturating_add(128);
-    if g > SIFT_MEM_EXACT_BLOCK {
-        g
-    } else {
-        SIFT_MEM_EXACT_BLOCK
-    }
+    if g > SIFT_MEM_EXACT_BLOCK { g } else { SIFT_MEM_EXACT_BLOCK }
 }
 #[inline]
 fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
@@ -362,13 +333,7 @@ fn kept_heap_sift_up(heap: &mut [Kept], t: &SiftProjTopK) {
         i = parent;
     }
 }
-unsafe fn kept_copy(
-    t: &SiftProjTopK,
-    tid: u64,
-    row: *const CSiftCell,
-    bytes: usize,
-    stale: bool,
-) -> Option<Kept> {
+unsafe fn kept_copy(t: &SiftProjTopK, tid: u64, row: *const CSiftCell, bytes: usize, stale: bool) -> Option<Kept> {
     unsafe {
         proj_phase_visit(25);
         let cell = sift_f2e_pg_topk_mem_alloc(t.mem_handle.cast(), bytes).cast::<CSiftCell>();
@@ -400,8 +365,7 @@ pub unsafe fn sift_proj_topk_new(
     limit: i64,
 ) -> *mut SiftProjTopK {
     unsafe {
-        let t = host_alloc_in(ptr::null_mut(), size_of::<SiftProjTopK>(), 8, true)
-            .cast::<SiftProjTopK>();
+        let t = host_alloc_in(ptr::null_mut(), size_of::<SiftProjTopK>(), 8, true).cast::<SiftProjTopK>();
         if t.is_null() {
             return ptr::null_mut();
         }
@@ -422,12 +386,7 @@ pub unsafe fn sift_proj_topk_new(
         t
     }
 }
-pub(crate) unsafe fn sift_proj_topk_add(
-    t: *mut SiftProjTopK,
-    tid: u64,
-    row: *const CSiftCell,
-    stale: bool,
-) -> bool {
+pub(crate) unsafe fn sift_proj_topk_add(t: *mut SiftProjTopK, tid: u64, row: *const CSiftCell, stale: bool) -> bool {
     proj_phase_visit(24);
     if t.is_null() || row.is_null() {
         return false;
@@ -437,22 +396,14 @@ pub(crate) unsafe fn sift_proj_topk_add(
         return !tr.over;
     }
     let replace = i64::from(tr.n) == tr.limit;
-    let probe = Kept {
-        tid,
-        cell: row.cast_mut(),
-        stale,
-    };
+    let probe = Kept { tid, cell: row.cast_mut(), stale };
     if replace {
         if unsafe { kept_cmp(tr, &probe, &*tr.kept) } >= 0 {
             return true;
         }
     }
     let grow = !replace && tr.n == tr.cap;
-    let cap = if grow {
-        (tr.cap as usize).saturating_mul(2).max(16)
-    } else {
-        tr.cap as usize
-    };
+    let cap = if grow { (tr.cap as usize).saturating_mul(2).max(16) } else { tr.cap as usize };
     let ncols = tr.ncols.max(0) as usize;
     let mut bytes = ncols * size_of::<CSiftCell>();
     for rc in unsafe { sift_pg_base::guard::opt_slice(row, ncols) } {
@@ -474,10 +425,7 @@ pub(crate) unsafe fn sift_proj_topk_add(
         return false;
     }
     if grow {
-        let next = unsafe {
-            sift_f2e_pg_topk_mem_alloc(tr.mem_handle.cast(), cap * size_of::<Kept>())
-        }
-        .cast::<Kept>();
+        let next = unsafe { sift_f2e_pg_topk_mem_alloc(tr.mem_handle.cast(), cap * size_of::<Kept>()) }.cast::<Kept>();
         if next.is_null() {
             tr.over = true;
             return false;
@@ -505,15 +453,10 @@ pub(crate) unsafe fn sift_proj_topk_add(
     } else {
         kept_heap_sift_up(heap, tr);
     }
-    tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle.cast(), true) }
-        == SIFT_MEM_HARD as u32;
+    tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle.cast(), true) } == SIFT_MEM_HARD as u32;
     !tr.over
 }
-pub unsafe fn sift_proj_topk_accepts(
-    t: *const SiftProjTopK,
-    tid: u64,
-    row: *const CSiftCell,
-) -> bool {
+pub unsafe fn sift_proj_topk_accepts(t: *const SiftProjTopK, tid: u64, row: *const CSiftCell) -> bool {
     if t.is_null() || row.is_null() {
         return false;
     }
@@ -524,11 +467,7 @@ pub unsafe fn sift_proj_topk_accepts(
     if tr.limit < 0 || i64::from(tr.n) < tr.limit {
         return true;
     }
-    let probe = Kept {
-        tid,
-        cell: row.cast_mut(),
-        stale: false,
-    };
+    let probe = Kept { tid, cell: row.cast_mut(), stale: false };
     unsafe { kept_cmp(tr, &probe, &*tr.kept) < 0 }
 }
 pub unsafe fn sift_proj_topk_worst(t: *const SiftProjTopK) -> *const CSiftCell {
@@ -547,17 +486,9 @@ pub unsafe fn sift_proj_topk_stale(t: *const SiftProjTopK) -> bool {
         return false;
     }
     let tr = unsafe { &*t };
-    if tr.next > 0 && !tr.kept.is_null() {
-        unsafe { (*tr.kept.add((tr.next - 1) as usize)).stale }
-    } else {
-        false
-    }
+    if tr.next > 0 && !tr.kept.is_null() { unsafe { (*tr.kept.add((tr.next - 1) as usize)).stale } } else { false }
 }
-unsafe extern "C" fn topk_stream_next(
-    arg: *mut c_void,
-    tid: *mut u64,
-    row: *mut *const CSiftCell,
-) -> bool {
+unsafe extern "C" fn topk_stream_next(arg: *mut c_void, tid: *mut u64, row: *mut *const CSiftCell) -> bool {
     unsafe {
         let t = arg.cast::<SiftProjTopK>();
         if t.is_null() {
@@ -594,10 +525,7 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
                 tr.sorted = true;
             }
         }
-        CSiftProjStream {
-            next: Some(topk_stream_next),
-            arg: t.cast(),
-        }
+        CSiftProjStream { next: Some(topk_stream_next), arg: t.cast() }
     }
 }
 pub unsafe fn sift_proj_topk_free(t: *mut SiftProjTopK) {

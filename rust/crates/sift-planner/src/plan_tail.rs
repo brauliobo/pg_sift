@@ -69,12 +69,7 @@ pub const fn pt_date_op_kind(fnoid: u32) -> u64 {
 
 /// Returns `true` when an `Aggref` is a plain top-level `count(*)` or `count(x)` returning `int8`.
 #[inline]
-pub const fn pt_is_plain_count_agg(
-    agglevelsup: u32,
-    aggkind: u8,
-    aggfnoid: u32,
-    aggtype: u32,
-) -> bool {
+pub const fn pt_is_plain_count_agg(agglevelsup: u32, aggkind: u8, aggfnoid: u32, aggtype: u32) -> bool {
     agglevelsup == 0
         && aggkind == PG_AGGKIND_NORMAL
         && (aggfnoid == PG_F_COUNT_STAR || aggfnoid == PG_F_COUNT_ANY)
@@ -84,11 +79,7 @@ pub const fn pt_is_plain_count_agg(
 /// Returns `true` when a table `relkind` and child attribute number `catt` may establish NOT NULL.
 #[inline]
 pub const fn relkind_notnull_eligible(relkind: u8, catt: i16) -> bool {
-    catt > 0
-        && matches!(
-            relkind,
-            PG_RELKIND_RELATION | PG_RELKIND_PARTITIONED_TABLE | PG_RELKIND_MATVIEW
-        )
+    catt > 0 && matches!(relkind, PG_RELKIND_RELATION | PG_RELKIND_PARTITIONED_TABLE | PG_RELKIND_MATVIEW)
 }
 
 /// Decision for placing an injective date-shift base key and optional dimension shift key.
@@ -123,10 +114,7 @@ pub const fn plan_date_shift_keys(
     if nkeys.saturating_add(need) > max_keys {
         return None;
     }
-    Some(DateShiftKeyPlan {
-        append_base,
-        append_shift,
-    })
+    Some(DateShiftKeyPlan { append_base, append_shift })
 }
 
 /// Decides whether a filter clause may compile as a JSONB key-presence qual and its expected boolean.
@@ -141,11 +129,7 @@ pub const fn plan_presence_qual(
         return None;
     }
     let has = !has_booltest || booltesttype == PG_BOOLTEST_IS_TRUE;
-    if has || booltesttype == PG_BOOLTEST_IS_NOT_TRUE {
-        Some(has)
-    } else {
-        None
-    }
+    if has || booltesttype == PG_BOOLTEST_IS_NOT_TRUE { Some(has) } else { None }
 }
 
 /// Returns `true` when `(is_index_var, attno)` identifies an array-element test flag virtual attribute.
@@ -156,11 +140,7 @@ pub const fn is_xflag_vatt(is_index_var: bool, attno: i32) -> bool {
 
 /// Plans slot upsert into a bounded table given an optional existing match index.
 #[inline]
-pub const fn upsert_bounded_slot(
-    len: usize,
-    cap: usize,
-    existing: Option<usize>,
-) -> Option<(usize, bool)> {
+pub const fn upsert_bounded_slot(len: usize, cap: usize, existing: Option<usize>) -> Option<(usize, bool)> {
     match existing {
         Some(idx) => Some((idx, false)),
         None if len < cap => Some((len, true)),
@@ -171,11 +151,7 @@ pub const fn upsert_bounded_slot(
 /// Evaluates `sift_freg_add` registration outcome `(append_to_spec_filters, one_based_fclause)`.
 #[inline]
 pub const fn freg_commit_slot(id: i32, nfilters: i32) -> Option<(bool, i32)> {
-    if id < 0 {
-        None
-    } else {
-        Some((id == nfilters, id + 1))
-    }
+    if id < 0 { None } else { Some((id == nfilters, id + 1)) }
 }
 
 /// Projection of `SiftAggCol` identity fields used by `rows_out.c:add_dim_key`.
@@ -188,11 +164,7 @@ pub struct DimKeyId {
 }
 
 /// Finds or reserves a key slot in `keys` matching `target` up to `max_keys`.
-pub fn upsert_dim_key_slot(
-    keys: &[DimKeyId],
-    max_keys: usize,
-    target: DimKeyId,
-) -> Option<(usize, bool)> {
+pub fn upsert_dim_key_slot(keys: &[DimKeyId], max_keys: usize, target: DimKeyId) -> Option<(usize, bool)> {
     let existing = keys.iter().position(|k| *k == target);
     upsert_bounded_slot(keys.len(), max_keys, existing)
 }
@@ -228,16 +200,10 @@ pub fn plan_dim_wide_ref_slot(
     if varattno <= 0 || typlen != -1 {
         return None;
     }
-    if kcols
-        .iter()
-        .any(|&(col, varno)| col == varattno && varno == 0)
-    {
+    if kcols.iter().any(|&(col, varno)| col == varattno && varno == 0) {
         return None;
     }
-    if pcols
-        .iter()
-        .any(|&(col, varno)| col == varattno && varno == 0)
-    {
+    if pcols.iter().any(|&(col, varno)| col == varattno && varno == 0) {
         return None;
     }
     let npay = pcols.len();
@@ -285,21 +251,13 @@ pub struct AvgOuterPlan {
 pub const fn plan_avg_outer_coercion(num_aggtype: u32, out_type: u32) -> AvgOuterPlan {
     if out_type == FLOAT8OID {
         AvgOuterPlan {
-            num_cast: if num_aggtype != FLOAT8OID {
-                AvgNumCast::Float4ToFloat8
-            } else {
-                AvgNumCast::None
-            },
+            num_cast: if num_aggtype != FLOAT8OID { AvgNumCast::Float4ToFloat8 } else { AvgNumCast::None },
             den_to_float8: true,
             zero_is_float8: true,
         }
     } else {
         AvgOuterPlan {
-            num_cast: if num_aggtype != NUMERICOID {
-                AvgNumCast::CoerceToNumeric
-            } else {
-                AvgNumCast::None
-            },
+            num_cast: if num_aggtype != NUMERICOID { AvgNumCast::CoerceToNumeric } else { AvgNumCast::None },
             den_to_float8: false,
             zero_is_float8: false,
         }

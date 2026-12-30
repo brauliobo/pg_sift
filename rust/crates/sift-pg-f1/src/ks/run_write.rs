@@ -2,9 +2,8 @@ use crate::common::{host_out, invariant_err, limit_err};
 use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_MAX_EXTENTS};
 use crate::guard::opt_slice;
 use crate::ks::run::{
-    CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run,
-    refresh_view, rel_name, sift_cdict_find_ordered, sift_cdict_str, sift_ks_cdict_info,
-    sift_ks_dir_free, sift_ks_mcxt_delete, sift_ks_visit,
+    CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run, refresh_view, rel_name,
+    sift_cdict_find_ordered, sift_cdict_str, sift_ks_cdict_info, sift_ks_dir_free, sift_ks_mcxt_delete, sift_ks_visit,
 };
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -12,8 +11,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::{
-    SIFT_KEYSTORE_FORMAT_MINOR, SIFT_KEYSTORE_MAX_CODES, SIFT_KEYSTORE_META_FLAG, VRUN_MAX_BYTES,
-    VRUN_MERGE_ABOVE, VRUN_MERGE_WIDTH, VRunHead,
+    SIFT_KEYSTORE_FORMAT_MINOR, SIFT_KEYSTORE_MAX_CODES, SIFT_KEYSTORE_META_FLAG, VRUN_MAX_BYTES, VRUN_MERGE_ABOVE,
+    VRUN_MERGE_WIDTH, VRunHead,
 };
 use sift_pg_base::host_result;
 #[repr(C)]
@@ -24,10 +23,9 @@ struct CDirEditArg {
     nold: i32,
 }
 use crate::col::ks::{
-    SiftKsWriteRunTryArgs, sift_ks_cdict_create_try, sift_ks_cdict_intern_try,
-    sift_ks_finish_layout_try, sift_ks_limit_codes, sift_ks_limit_dict_entry,
-    sift_ks_lock_extend_try, sift_ks_seg_extents_try, sift_ks_test_intern_gate_try,
-    sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock, sift_ks_write_run_try,
+    SiftKsWriteRunTryArgs, sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try,
+    sift_ks_limit_codes, sift_ks_limit_dict_entry, sift_ks_lock_extend_try, sift_ks_seg_extents_try,
+    sift_ks_test_intern_gate_try, sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock, sift_ks_write_run_try,
 };
 use crate::host::sift_extension_unlock;
 #[inline]
@@ -45,9 +43,7 @@ fn write_one_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if n == 0 {
-            return Err(invariant_err(format!(
-                "sift keystore: an empty run at code {lo}"
-            )));
+            return Err(invariant_err(format!("sift keystore: an empty run at code {lo}")));
         }
         let bulk = is_uninitialized(ks)?;
         let mut cx = ptr::null_mut();
@@ -63,9 +59,7 @@ fn write_one_run(
                 } else {
                     get_string(ks, from + c, &mut len)?
                 };
-                host_out(0u32, |output, err| {
-                    sift_ks_cdict_intern_try(t.cast(), s, len, output, err)
-                })?;
+                host_out(0u32, |output, err| sift_ks_cdict_intern_try(t.cast(), s, len, output, err))?;
             }
             let head = VRunHead::new(0, u64::from(lo), n);
             let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
@@ -79,11 +73,7 @@ fn write_one_run(
                     bulk,
                     lo,
                     n,
-                    old: if old.is_empty() {
-                        ptr::null()
-                    } else {
-                        old.as_ptr()
-                    },
+                    old: if old.is_empty() { ptr::null() } else { old.as_ptr() },
                     nold: old.len() as i32,
                     format_minor: SIFT_KEYSTORE_FORMAT_MINOR,
                     meta_flag: SIFT_KEYSTORE_META_FLAG,
@@ -120,9 +110,7 @@ fn write_run(
             } else {
                 let _ = get_string(ks, from + k, &mut len)?;
             }
-            if cnt > 0
-                && vrun_est_bytes(u64::from(cnt) + 1, str_bytes + u64::from(len)) > VRUN_MAX_BYTES
-            {
+            if cnt > 0 && vrun_est_bytes(u64::from(cnt) + 1, str_bytes + u64::from(len)) > VRUN_MAX_BYTES {
                 break;
             }
             str_bytes += u64::from(len);
@@ -133,11 +121,7 @@ fn write_run(
     }
     Ok(())
 }
-fn merge_runs(
-    ks: &mut RsKeyStore,
-    pol: *const c_void,
-    snap: &CDirSnapView,
-) -> Result<bool, sift_host::SiftError> {
+fn merge_runs(ks: &mut RsKeyStore, pol: *const c_void, snap: &CDirSnapView) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
         let runs = dir_runs(ks.rel, segs, ks.epoch)?;
@@ -161,12 +145,7 @@ fn merge_runs(
                 let mut raw = 0u64;
                 for r in &runs[i..i + width] {
                     let d = load_run(ks, r)?;
-                    let mut info = CDictInfo {
-                        mcxt: ptr::null_mut(),
-                        n: 0,
-                        stored_order: false,
-                        nbytes: 0,
-                    };
+                    let mut info = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
                     sift_ks_cdict_info(d.cast(), &mut info);
                     raw += info.nbytes as u64;
                 }
@@ -177,15 +156,7 @@ fn merge_runs(
             }
             if let Some((best_i, _, best_n)) = best {
                 let lo = runs[best_i].sum_dl as u32;
-                write_run(
-                    ks,
-                    ptr::null(),
-                    lo,
-                    lo,
-                    best_n,
-                    pol,
-                    &runs[best_i..best_i + width],
-                )?;
+                write_run(ks, ptr::null(), lo, lo, best_n, pol, &runs[best_i..best_i + width])?;
                 return Ok(true);
             }
         }
@@ -194,9 +165,7 @@ fn merge_runs(
 }
 fn merge_when_idle(ks: &mut RsKeyStore, pol: *const c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let got = host_out(false, |output, err| {
-            sift_ks_try_merge_lock_try(ks.rel, output, err)
-        })?;
+        let got = host_out(false, |output, err| sift_ks_try_merge_lock_try(ks.rel, output, err))?;
         if !got {
             let snap = refresh_view(ks)?;
             sift_ks_dir_free(snap.snap);
@@ -258,12 +227,7 @@ fn append_missing(
     unsafe {
         let mut batch_cx = ptr::null_mut();
         let fresh: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-            sift_ks_cdict_create_try(
-                c"sift cache scope key batch".as_ptr(),
-                &mut batch_cx,
-                output,
-                err,
-            )
+            sift_ks_cdict_create_try(c"sift cache scope key batch".as_ptr(), &mut batch_cx, output, err)
         })?
         .cast();
         let lo = ks.total as u32;
@@ -285,25 +249,15 @@ fn append_missing(
                         "Use a shorter key, or a key column of an integer type.",
                     ));
                 }
-                let code = host_out(0u32, |output, err| {
-                    sift_ks_cdict_intern_try(fresh.cast(), s, len, output, err)
-                })?;
+                let code = host_out(0u32, |output, err| sift_ks_cdict_intern_try(fresh.cast(), s, len, output, err))?;
                 *slot = lo + code;
             }
-            let mut finfo = CDictInfo {
-                mcxt: ptr::null_mut(),
-                n: 0,
-                stored_order: false,
-                nbytes: 0,
-            };
+            let mut finfo = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
             sift_ks_cdict_info(fresh.cast(), &mut finfo);
             let max_codes = sift_ks_limit_codes(SIFT_KEYSTORE_MAX_CODES as i64) as u64;
             if u64::from(lo) + u64::from(finfo.n) > max_codes {
                 return Err(sift_host::SiftError::limit_with_detail(
-                    format!(
-                        "scope key store \"{}\" cannot hold more than {max_codes} keys",
-                        rel_name(ks.rel)
-                    ),
+                    format!("scope key store \"{}\" cannot hold more than {max_codes} keys", rel_name(ks.rel)),
                     format!("It has {lo} and the batch needs {} more.", finfo.n),
                 ));
             }
@@ -358,10 +312,8 @@ pub unsafe fn sift_rs_ks_merge_current_check(
         if segs.is_null() || nsegs <= 0 || old.is_null() {
             return false;
         }
-        let (seg_slice, old_slice) = (
-            crate::guard::opt_slice(segs, nsegs.max(0) as usize),
-            crate::guard::opt_slice(old, nold.max(0) as usize),
-        );
+        let (seg_slice, old_slice) =
+            (crate::guard::opt_slice(segs, nsegs.max(0) as usize), crate::guard::opt_slice(old, nold.max(0) as usize));
         let mut found = 0usize;
         for s in seg_slice {
             for &g in old_slice {
@@ -382,12 +334,7 @@ pub unsafe fn sift_rs_ks_intern(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ks = &mut *ks_ptr.cast::<RsKeyStore>();
-        let mut binfo = CDictInfo {
-            mcxt: ptr::null_mut(),
-            n: 0,
-            stored_order: false,
-            nbytes: 0,
-        };
+        let mut binfo = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
         sift_ks_cdict_info(batch.cast(), &mut binfo);
         if binfo.n == 0 {
             if is_uninitialized(ks)? {
@@ -413,11 +360,7 @@ pub unsafe fn sift_rs_ks_intern(
             if ks.total != total {
                 missing = map_codes(ks, batch, binfo.n, map)?;
             }
-            if missing > 0 {
-                append_missing(ks, batch, binfo.n, pol, map)
-            } else {
-                Ok(0)
-            }
+            if missing > 0 { append_missing(ks, batch, binfo.n, pol, map) } else { Ok(0) }
         })();
         sift_extension_unlock(ks.rel);
         let appended = appended_res?;
@@ -458,10 +401,7 @@ pub unsafe fn sift_rs_ks_collect_old_extents(
                             continue;
                         }
                     }
-                    *ext_out.add(nrel as usize) = CSiftExtent {
-                        start: hdr,
-                        nblocks: 1,
-                    };
+                    *ext_out.add(nrel as usize) = CSiftExtent { start: hdr, nblocks: 1 };
                     nrel += 1;
                 }
             }

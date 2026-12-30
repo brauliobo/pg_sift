@@ -1,6 +1,6 @@
 use sift_f1_col::engine_rules::{
-    SF1O_EQ, SF1O_LT, sift_agg_vatt_is_json, sift_agg_vatt_leaf, sift_rs_eng_cmp_holds,
-    sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range,
+    SF1O_EQ, SF1O_LT, sift_agg_vatt_is_json, sift_agg_vatt_leaf, sift_rs_eng_cmp_holds, sift_rs_eng_int_bound_narrow,
+    sift_rs_eng_strat_range,
 };
 use sift_host::pg_consts_shared::SIFT_AGG_JVIRT_VATT;
 

@@ -1,6 +1,5 @@
 use crate::f2::manifest::col_delta_diff::{
-    CSiftF2AttDesc, CSiftF2DiffResult, sift_f2_att_diff, sift_f2_pred_move,
-    sift_rs_diff_finish_shred,
+    CSiftF2AttDesc, CSiftF2DiffResult, sift_f2_att_diff, sift_f2_pred_move, sift_rs_diff_finish_shred,
 };
 use crate::f2::manifest::fsm::rt_release::release_inner;
 use crate::f2::manifest::mf::rt_read::StructReadGuard;
@@ -11,8 +10,8 @@ use crate::f2::storage::build::du::{buf_page_and_blk, reset_mcxt};
 use crate::f2::storage::meta::plan::sift_col_meta_plan_put_page;
 use crate::f2::storage::root::rel::rel::sift_f2_row;
 use crate::f2::storage::root::stor::{
-    PartitionTier, StorageAccess, StorageMetadata, StoreLayout, stor_globals, stor_mcxt_alloc_zero,
-    stor_rel_att, stor_rel_info,
+    PartitionTier, StorageAccess, StorageMetadata, StoreLayout, stor_globals, stor_mcxt_alloc_zero, stor_rel_att,
+    stor_rel_info,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -23,66 +22,35 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const SIFT_CACHE_CLS_ZONE: c_int = 2;
 /* ---- Core f2d hooks (f2_storage_pg_hooks.c) ---- */
-pub unsafe fn sift_f2d_alloc_huge(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut c_void, SiftError> {
-    let mut r = StorageAccess {
-        value: bytes as u64,
-        ..StorageAccess::new(0, i32::from(zero), cx)
-    };
+pub unsafe fn sift_f2d_alloc_huge(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+    let mut r = StorageAccess { value: bytes as u64, ..StorageAccess::new(0, i32::from(zero), cx) };
     unsafe { r.access_ctx_ptr() }
 }
 pub unsafe fn sift_f2d_repalloc_huge(p: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut r = StorageAccess {
-        value: bytes as u64,
-        ..StorageAccess::new(1, 0, p)
-    };
+    let mut r = StorageAccess { value: bytes as u64, ..StorageAccess::new(1, 0, p) };
     unsafe { r.access_ctx_ptr() }
 }
 pub fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
     stor_globals().relation.cast()
 }
-pub unsafe fn sift_f2d_mcxt_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-) -> Result<*mut HostMemCtx, SiftError> {
-    let mut r = StorageAccess {
-        context: crate::host::input_ptr(name),
-        ..StorageAccess::new(2, 0, parent)
-    };
+pub unsafe fn sift_f2d_mcxt_create(parent: *mut HostMemCtx, name: *const c_char) -> Result<*mut HostMemCtx, SiftError> {
+    let mut r = StorageAccess { context: crate::host::input_ptr(name), ..StorageAccess::new(2, 0, parent) };
     unsafe { r.access_ptr() }
 }
 pub unsafe fn sift_f2d_mcxt_create_exact(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let mut r = StorageAccess {
-        context: crate::host::input_ptr(name),
-        ..StorageAccess::new(2, 1, parent)
-    };
+    let mut r = StorageAccess { context: crate::host::input_ptr(name), ..StorageAccess::new(2, 1, parent) };
     unsafe { r.access_ptr() }
 }
 pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_char) -> i32 {
-    let mut r = StorageMetadata {
-        name: dst.cast(),
-        ..StorageMetadata::new(1, slen, src)
-    };
+    let mut r = StorageMetadata { name: dst.cast(), ..StorageMetadata::new(1, slen, src) };
     unsafe { r.inspect() };
     r.mode
 }
-pub unsafe fn sift_f2d_pglz_decompress(
-    src: *const c_char,
-    slen: i32,
-    dst: *mut c_char,
-    rawsize: i32,
-) -> i32 {
-    let mut r = StorageMetadata {
-        result_code: rawsize,
-        name: dst.cast(),
-        ..StorageMetadata::new(2, slen, src)
-    };
+pub unsafe fn sift_f2d_pglz_decompress(src: *const c_char, slen: i32, dst: *mut c_char, rawsize: i32) -> i32 {
+    let mut r = StorageMetadata { result_code: rawsize, name: dst.cast(), ..StorageMetadata::new(2, slen, src) };
     unsafe { r.inspect() };
     r.mode
 }
@@ -92,11 +60,7 @@ pub unsafe fn sift_f2d_rel_locator(rel: *mut HostRel, out: *mut CRelFileLocator)
 pub unsafe fn sift_f2d_rel_nblocks(rel: *mut HostRel) -> u32 {
     unsafe { stor_rel_info(rel, ptr::null_mut()).oid }
 }
-pub unsafe fn sift_f2d_snap_info(
-    snap: *const sift_abi::HostSnap,
-    snap_type: &mut c_int,
-    xmin: &mut u32,
-) {
+pub unsafe fn sift_f2d_snap_info(snap: *const sift_abi::HostSnap, snap_type: &mut c_int, xmin: &mut u32) {
     let mut r = StorageMetadata::new(4, 0, snap);
     unsafe { r.inspect() };
     *snap_type = r.mode;
@@ -117,29 +81,18 @@ pub unsafe fn sift_f2d_xlog_write_packed_try(
     page_img: *const u8,
     blk_out: &mut u32,
 ) -> Result<(), SiftError> {
-    let mut r = StorageAccess {
-        context: crate::host::input_ptr(page_img),
-        ..StorageAccess::new(6, 0, rel)
-    };
+    let mut r = StorageAccess { context: crate::host::input_ptr(page_img), ..StorageAccess::new(6, 0, rel) };
     unsafe { r.access_result() }?;
     *blk_out = r.oid;
     Ok(())
 }
-pub unsafe fn sift_f2d_fsm_release_try(
-    rel: *mut HostRel,
-    exts: &[CExtent],
-    n: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_f2d_fsm_release_try(rel: *mut HostRel, exts: &[CExtent], n: c_int) -> Result<(), SiftError> {
     if n <= 0 || exts.is_empty() {
         return Ok(());
     }
     release_inner(rel, exts, 0)
 }
-pub unsafe fn sift_f2d_meta_upgrade_minor_try(
-    rel: *mut HostRel,
-    minor: u16,
-    bits: u64,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_f2d_meta_upgrade_minor_try(rel: *mut HostRel, minor: u16, bits: u64) -> Result<(), SiftError> {
     crate::f2::storage::root::rel::meta::upgrade_minor_inner(rel, minor, bits)
 }
 pub fn sift_f2d_format_version() -> c_int {
@@ -153,10 +106,7 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
 ) -> Result<(), SiftError> {
     *out_ptr = ptr::null();
     *out_n = 0;
-    let mut r = StorageAccess {
-        context: crate::host::input_ptr(pred),
-        ..StorageAccess::new(6, 0, ps)
-    };
+    let mut r = StorageAccess { context: crate::host::input_ptr(pred), ..StorageAccess::new(6, 0, ps) };
     unsafe { r.open_result() }?;
     *out_ptr = r.result.cast();
     *out_n = r.oid;
@@ -180,10 +130,7 @@ pub unsafe fn sift_f2d_range_zone_read_try(
 ) -> Result<(), SiftError> {
     *n_out = 0;
     *out_ptr = ptr::null_mut();
-    let mut r = StorageAccess {
-        context: crate::host::input_ptr(part),
-        ..StorageAccess::new(7, 0, rel)
-    };
+    let mut r = StorageAccess { context: crate::host::input_ptr(part), ..StorageAccess::new(7, 0, rel) };
     unsafe { r.open_result() }?;
     *n_out = r.mode;
     *out_ptr = r.result;
@@ -207,33 +154,15 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
         Ok(())
     }
 }
-pub unsafe fn sift_f2d_xid_snapshot_sees(
-    snap: *const sift_abi::HostSnap,
-    xid: u32,
-    cid: u32,
-    is_ins: bool,
-) -> bool {
-    let mut r = StorageMetadata {
-        result_code: i32::from(is_ins),
-        oid: xid,
-        block: cid,
-        ..StorageMetadata::new(5, 2, snap)
-    };
+pub unsafe fn sift_f2d_xid_snapshot_sees(snap: *const sift_abi::HostSnap, xid: u32, cid: u32, is_ins: bool) -> bool {
+    let mut r =
+        StorageMetadata { result_code: i32::from(is_ins), oid: xid, block: cid, ..StorageMetadata::new(5, 2, snap) };
     unsafe { r.inspect() };
     r.mode != 0
 }
-pub unsafe fn sift_f2d_xid_visible_cached(
-    cache: *mut c_void,
-    xid: u32,
-    cid: u32,
-    is_ins: bool,
-) -> bool {
-    let mut r = StorageMetadata {
-        result_code: i32::from(is_ins),
-        oid: xid,
-        block: cid,
-        ..StorageMetadata::new(5, 3, cache)
-    };
+pub unsafe fn sift_f2d_xid_visible_cached(cache: *mut c_void, xid: u32, cid: u32, is_ins: bool) -> bool {
+    let mut r =
+        StorageMetadata { result_code: i32::from(is_ins), oid: xid, block: cid, ..StorageMetadata::new(5, 3, cache) };
     unsafe { r.inspect() };
     r.mode != 0
 }
@@ -243,23 +172,11 @@ pub unsafe fn sift_f2d_prefetch_blocks_try(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = StorageAccess {
-        context: crate::host::input_ptr(blks),
-        oid: n,
-        ..StorageAccess::new(8, 0, rel)
-    };
+    let mut r = StorageAccess { context: crate::host::input_ptr(blks), oid: n, ..StorageAccess::new(8, 0, rel) };
     unsafe { r.access(err) }
 }
-pub unsafe fn sift_f2d_mf_write_image_try(
-    rel: *mut HostRel,
-    blk: u32,
-    image: *const c_char,
-) -> Result<(), SiftError> {
-    let mut r = StorageAccess {
-        context: crate::host::input_ptr(image),
-        oid: blk,
-        ..StorageAccess::new(7, 0, rel)
-    };
+pub unsafe fn sift_f2d_mf_write_image_try(rel: *mut HostRel, blk: u32, image: *const c_char) -> Result<(), SiftError> {
+    let mut r = StorageAccess { context: crate::host::input_ptr(image), oid: blk, ..StorageAccess::new(7, 0, rel) };
     unsafe { r.access_result() }
 }
 pub fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
@@ -286,19 +203,12 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
         let meta_ptr = unsafe { pg.add(24) };
         let m = unsafe { &*meta_ptr.cast::<sift_f2_manifest::wire::SiftColMetaPageData>() };
         let base_end = size_of::<sift_f2_manifest::wire::SiftColMetaPageData>()
-            + if (m.common.compat_flags & sift_f2_wire::caps::SIFT_COMPAT_PACK_OWNERS) != 0 {
-                16
-            } else {
-                0
-            }
+            + if (m.common.compat_flags & sift_f2_wire::caps::SIFT_COMPAT_PACK_OWNERS) != 0 { 16 } else { 0 }
             + (m.inline_len as usize);
         let struct_size = usize::from(m.common.struct_size);
         if !inline_entries.is_null() && !n.is_null() {
-            let mut cr = StorageAccess {
-                context: inline_entries.cast(),
-                result: n.cast(),
-                ..StorageAccess::new(9, 0, pg)
-            };
+            let mut cr =
+                StorageAccess { context: inline_entries.cast(), result: n.cast(), ..StorageAccess::new(9, 0, pg) };
             unsafe { cr.access_result()? };
         }
         let mut tlen: usize = 0;
@@ -309,11 +219,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
                 tlen = avail;
             }
         }
-        let mut loc = CRelFileLocator {
-            spc_oid: 0,
-            db_oid: 0,
-            rel_number: 0,
-        };
+        let mut loc = CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
         unsafe {
             sift_f2d_rel_locator(rel, &mut loc);
             sift_col_meta_plan_put_page((&raw const loc), pg)
@@ -322,11 +228,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             unsafe { *tail_len_out = tlen };
         }
         unsafe {
-            sift_pg_base::guard::copy_opt(
-                meta_ptr,
-                meta_out,
-                size_of::<sift_f2_manifest::wire::SiftColMetaPageData>(),
-            )
+            sift_pg_base::guard::copy_opt(meta_ptr, meta_out, size_of::<sift_f2_manifest::wire::SiftColMetaPageData>())
         };
         Ok(())
     })()
@@ -339,34 +241,18 @@ pub unsafe fn sift_r3_vac_scan_block_cb_try(
     out_tids: *mut u64,
     max_out: c_int,
 ) -> Result<c_int, SiftError> {
-    let mut r = StorageAccess {
-        context: callback_state.cast(),
-        ..StorageAccess::new(0, max_out, callback)
-    };
+    let mut r = StorageAccess { context: callback_state.cast(), ..StorageAccess::new(0, max_out, callback) };
     r.oid = blk;
     r.result = out_tids.cast();
     unsafe { r.open_result()? };
     Ok(r.result_code)
 }
-pub unsafe fn sift_r3_vac_record_tid_try(
-    record: *const c_void,
-    arg: *mut c_void,
-    tid: u64,
-) -> Result<(), SiftError> {
-    let mut r = StorageAccess {
-        context: arg.cast(),
-        value: tid,
-        ..StorageAccess::new(1, 0, record)
-    };
+pub unsafe fn sift_r3_vac_record_tid_try(record: *const c_void, arg: *mut c_void, tid: u64) -> Result<(), SiftError> {
+    let mut r = StorageAccess { context: arg.cast(), value: tid, ..StorageAccess::new(1, 0, record) };
     unsafe { r.open_result() }
 }
 pub unsafe fn sift_r3_diff_varlena_fast_equal(a: usize, b: usize) -> bool {
-    let mut r = StorageMetadata {
-        kind: 6,
-        value: a as u64,
-        size: b as u64,
-        ..Default::default()
-    };
+    let mut r = StorageMetadata { kind: 6, value: a as u64, size: b as u64, ..Default::default() };
     unsafe { r.inspect() };
     r.mode != 0
 }
@@ -426,20 +312,12 @@ unsafe fn diff_shred(
                 continue;
             }
             let g = *f.parent.add(c);
-            let n = if g < 0 || { (*cells.add(g as usize)).isnull } {
-                0i64
-            } else {
-                (*cells.add(g as usize)).i
-            };
+            let n = if g < 0 || { (*cells.add(g as usize)).isnull } { 0i64 } else { (*cells.add(g as usize)).i };
             if g < 0 {
                 let cell = &mut *cells.add(c);
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
                     let copy = stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))?;
-                    sift_pg_base::guard::copy_opt(
-                        cell.s.cast::<u8>(),
-                        copy.cast::<u8>(),
-                        cell.slen as usize,
-                    );
+                    sift_pg_base::guard::copy_opt(cell.s.cast::<u8>(), copy.cast::<u8>(), cell.slen as usize);
                     cell.s = copy.cast();
                 }
             }
@@ -447,11 +325,7 @@ unsafe fn diff_shred(
                 let cell = &mut *(*elem.add(c)).add(j);
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
                     let copy = stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))?;
-                    sift_pg_base::guard::copy_opt(
-                        cell.s.cast::<u8>(),
-                        copy.cast::<u8>(),
-                        cell.slen as usize,
-                    );
+                    sift_pg_base::guard::copy_opt(cell.s.cast::<u8>(), copy.cast::<u8>(), cell.slen as usize);
                     cell.s = copy.cast();
                 }
             }
@@ -472,35 +346,28 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
         let mut nv = [0usize; INDEX_MAX_KEYS];
         let mut on = [false; INDEX_MAX_KEYS];
         let mut nn = [false; INDEX_MAX_KEYS];
-        let extract = |tuple: *const c_void,
-                       values: &mut [usize; INDEX_MAX_KEYS],
-                       nulls: &mut [bool; INDEX_MAX_KEYS]| {
-            let mut req = StorageAccess {
-                context: crate::host::input_ptr(tuple),
-                result: (values.as_mut_ptr()).cast(),
-                source: (nulls.as_mut_ptr()).cast(),
-                ..StorageAccess::new(2, 0, env_ptr)
+        let extract =
+            |tuple: *const c_void, values: &mut [usize; INDEX_MAX_KEYS], nulls: &mut [bool; INDEX_MAX_KEYS]| {
+                let mut req = StorageAccess {
+                    context: crate::host::input_ptr(tuple),
+                    result: (values.as_mut_ptr()).cast(),
+                    source: (nulls.as_mut_ptr()).cast(),
+                    ..StorageAccess::new(2, 0, env_ptr)
+                };
+                { req.open_result() }?;
+                Ok::<_, SiftError>(req.mode != 0)
             };
-            { req.open_result() }?;
-            Ok::<_, SiftError>(req.mode != 0)
-        };
         let old_in = extract(oldt, &mut ov, &mut on)?;
         let new_in = extract(newt, &mut nv, &mut nn)?;
         let pred = sift_f2_pred_move(old_in, new_in);
         (*res).pred = pred;
         if pred == SIFT_PRED_BOTH {
             let natts = stor_rel_info(env.index, ptr::null_mut()).count;
-            let mut atts = [CSiftF2AttDesc {
-                attlen: 0,
-                attbyval: false,
-            }; INDEX_MAX_KEYS];
+            let mut atts = [CSiftF2AttDesc { attlen: 0, attbyval: false }; INDEX_MAX_KEYS];
             let mut att_is_jsonb = [false; INDEX_MAX_KEYS];
             for a in 0..natts as usize {
                 let ai = stor_rel_att(env.index, a as i32);
-                atts[a] = CSiftF2AttDesc {
-                    attlen: ai.result_code as i16,
-                    attbyval: ai.count != 0,
-                };
+                atts[a] = CSiftF2AttDesc { attlen: ai.result_code as i16, attbyval: ai.count != 0 };
                 att_is_jsonb[a] = ai.oid == JSONBOID;
             }
             let changed = sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn);
@@ -517,40 +384,14 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                 let oe = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<usize>())? }.cast();
                 let ne = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<usize>())? }.cast();
                 let want = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n)? }.cast::<bool>();
-                let schema = {
-                    crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(
-                        env.index,
-                    )
-                };
+                let schema = { crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(env.index) };
                 {
-                    diff_shred(
-                        env,
-                        rowcxt.cast(),
-                        oldt,
-                        ov.as_ptr(),
-                        on.as_ptr(),
-                        changed,
-                        oc,
-                        oe,
-                    )?;
-                    diff_shred(
-                        env,
-                        rowcxt.cast(),
-                        newt,
-                        nv.as_ptr(),
-                        nn.as_ptr(),
-                        changed,
-                        nc,
-                        ne,
-                    )?;
+                    diff_shred(env, rowcxt.cast(), oldt, ov.as_ptr(), on.as_ptr(), changed, oc, oe)?;
+                    diff_shred(env, rowcxt.cast(), newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
                 }
                 let sc = &*schema;
-                let (cols, want) = {
-                    (
-                        sift_pg_base::guard::opt_slice(sc.cols, nc_n),
-                        sift_pg_base::guard::opt_slice_mut(want, nc_n),
-                    )
-                };
+                let (cols, want) =
+                    { (sift_pg_base::guard::opt_slice(sc.cols, nc_n), sift_pg_base::guard::opt_slice_mut(want, nc_n)) };
                 for (slot, col) in want.iter_mut().zip(cols) {
                     *slot = ((changed >> (col.attno - 1)) & 1) != 0;
                 }

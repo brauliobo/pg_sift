@@ -43,9 +43,7 @@ const fn verify_budget(scanned: usize) -> usize {
 pub fn has_high_byte(p: &[u8]) -> bool {
     let mut chunks = p.chunks_exact(8);
     for chunk in &mut chunks {
-        let w = u64::from_ne_bytes([
-            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-        ]);
+        let w = u64::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]);
         if (w & 0x8080_8080_8080_8080) != 0 {
             return true;
         }
@@ -66,11 +64,7 @@ pub fn fold_ascii(src: &[u8], dst: &mut [u8]) -> bool {
             dc[i] = ascii_lower(b);
         }
     }
-    for (&b, d) in src_chunks
-        .remainder()
-        .iter()
-        .zip(dst_chunks.into_remainder().iter_mut())
-    {
+    for (&b, d) in src_chunks.remainder().iter().zip(dst_chunks.into_remainder().iter_mut()) {
         any_hi |= b;
         *d = ascii_lower(b);
     }
@@ -127,8 +121,7 @@ impl LikeNeedle {
         let (i2, p2) = max_suffix(&folded, true);
         let (ell, per) = if i1 > i2 { (i1, p1) } else { (i2, p2) };
         let prefix_len = (ell + 1) as usize;
-        let tw_periodic = per + prefix_len <= folded.len()
-            && folded[..prefix_len] == folded[per..per + prefix_len];
+        let tw_periodic = per + prefix_len <= folded.len() && folded[..prefix_len] == folded[per..per + prefix_len];
         let tw_per = if tw_periodic {
             per
         } else {
@@ -176,10 +169,7 @@ impl LikeNeedle {
         if !self.fold {
             return at[1..m - 1] == self.bytes[1..m - 1];
         }
-        at[1..m - 1]
-            .iter()
-            .zip(&self.bytes[1..m - 1])
-            .all(|(&a, &b)| ascii_lower(a) == b)
+        at[1..m - 1].iter().zip(&self.bytes[1..m - 1]).all(|(&a, &b)| ascii_lower(a) == b)
     }
 
     /// Finds the first occurrence of this needle in `hay` (`sift_like_find`),
@@ -300,11 +290,7 @@ impl LikeNeedle {
         if self.find(s).is_some() {
             return LikeVerdict::Yes;
         }
-        if self.has_ik && has_high_byte(s) {
-            LikeVerdict::Maybe
-        } else {
-            LikeVerdict::No
-        }
+        if self.has_ik && has_high_byte(s) { LikeVerdict::Maybe } else { LikeVerdict::No }
     }
 }
 
@@ -352,18 +338,10 @@ fn twoway_mismatch(fold: bool, x: &[u8], h: &[u8], mut i: usize) -> usize {
             }
             i += 8;
         }
-        i += x[i..m]
-            .iter()
-            .zip(&h[i..m])
-            .take_while(|(x, y)| x == y)
-            .count();
+        i += x[i..m].iter().zip(&h[i..m]).take_while(|(x, y)| x == y).count();
         return i;
     }
-    i + x[i..m]
-        .iter()
-        .zip(&h[i..m])
-        .take_while(|&(&xb, &hb)| xb == ascii_lower(hb))
-        .count()
+    i + x[i..m].iter().zip(&h[i..m]).take_while(|&(&xb, &hb)| xb == ascii_lower(hb)).count()
 }
 
 #[inline]
@@ -444,23 +422,11 @@ pub fn parse_like_shape(pat: &[u8], escape: Option<u8>) -> (LikeShape, Vec<u8>) 
     let shape = if other {
         LikeShape::Other
     } else if lead && trail {
-        if !cur.is_empty() {
-            LikeShape::Contains
-        } else {
-            LikeShape::Other
-        }
+        if !cur.is_empty() { LikeShape::Contains } else { LikeShape::Other }
     } else if lead {
-        if !cur.is_empty() {
-            LikeShape::Suffix
-        } else {
-            LikeShape::Other
-        }
+        if !cur.is_empty() { LikeShape::Suffix } else { LikeShape::Other }
     } else if trail {
-        if !cur.is_empty() {
-            LikeShape::Prefix
-        } else {
-            LikeShape::Other
-        }
+        if !cur.is_empty() { LikeShape::Prefix } else { LikeShape::Other }
     } else {
         LikeShape::Equal
     };

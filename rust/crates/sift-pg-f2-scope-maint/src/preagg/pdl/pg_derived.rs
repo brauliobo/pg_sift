@@ -22,15 +22,7 @@ leaf!(
     ) -> ()
 );
 leaf!(sift_pdl_pg_agg_arms_noted(p0: *mut HostRel, p1: *const c_void, u0: u64) -> ());
-leaf!(
-    sift_pdl_pg_status_row(
-        p0: *mut c_void,
-        p1: *const c_void,
-        p2: *const c_void,
-        p3: *const c_void,
-        u0: u64,
-    ) -> ()
-);
+leaf!(sift_pdl_pg_status_row(p0: *mut c_void, p1: *const c_void, p2: *const c_void, p3: *const c_void, u0: u64) -> ());
 leaf!(sift_pdl_pg_tail_move_crash(u0: u64) -> ());
 leaf!(sift_pdl_pg_crash_point() -> ());
 leaf!(sift_pdl_pg_ledger_crash(u0: u64) -> ());
@@ -103,19 +95,10 @@ pub(crate) fn sift_pdl_pg_repalloc(p0: *mut c_void, u0: u64) -> Result<*mut c_vo
         return sift_pg_base::pg::mcxt::pg_alloc_cur(u0 as usize, false).map(|p| p.cast());
     }
     let mut eb = sift_abi::SiftErrBuf::default();
-    let ptr = unsafe {
-        sift_pg_base::c::sift_host_realloc(
-            p0.cast(),
-            core::ptr::null_mut(),
-            (u0 as usize).max(1),
-            &mut eb,
-        )
-    };
+    let ptr =
+        unsafe { sift_pg_base::c::sift_host_realloc(p0.cast(), core::ptr::null_mut(), (u0 as usize).max(1), &mut eb) };
     if ptr.is_null() {
-        return Err(sift_pg_base::pg::err_from_buf(
-            sift_abi::SiftStatus::ErrOom,
-            &eb,
-        ));
+        return Err(sift_pg_base::pg::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
     }
     Ok(ptr.cast())
 }
@@ -156,13 +139,7 @@ leaf!(sift_pdl_pg_f2t_spec(p0: *mut HostRel, p1: *mut c_void, u0: u64, u1: u64) 
 leaf!(sift_pdl_pg_f2t_arg_bound(i1: i64, p0: *mut sift_abi::HostCallInfo, p1: *mut u8) -> (out_u0: u64));
 pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_f2t_check_compact_locks(p0: *mut HostRel, u0: u64) -> () => sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_check_compact_locks(p0, u0));
 #[cfg(feature = "testing")]
-leaf!(
-    sift_pdl_pg_f2t_require_nonnull(
-        i1: i64,
-        p0: *mut sift_abi::HostCallInfo,
-        p1: *const c_char,
-    ) -> ()
-);
+leaf!(sift_pdl_pg_f2t_require_nonnull(i1: i64, p0: *mut sift_abi::HostCallInfo, p1: *const c_char) -> ());
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_test_for_each_part(p0: *mut HostRel, p1: *mut c_void, p2: *mut c_void) -> ());
 #[cfg(feature = "testing")]
@@ -178,15 +155,7 @@ leaf!(sift_pdl_pg_compact_candidates(i1: i64, p0: *mut c_void) -> (out_i2: i64, 
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_compact_hot_cut(i1: i64, p0: *mut HostRel, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, p4: *mut c_void, u1: u64, u2: u64, u3: u64) -> (out_u0: u64));
 #[cfg(feature = "testing")]
-leaf!(
-    sift_pdl_pg_compact_test_delete_aborted(
-        i1: i64,
-        p0: *mut HostRel,
-        p1: *mut c_void,
-        u0: u64,
-        u1: u64,
-    ) -> ()
-);
+leaf!(sift_pdl_pg_compact_test_delete_aborted(i1: i64, p0: *mut HostRel, p1: *mut c_void, u0: u64, u1: u64) -> ());
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_test_index(i1: i64, p0: *mut HostRel, p1: *mut c_void) -> (out_i2: i64, out_p2: *mut c_void));
 #[cfg(feature = "testing")]

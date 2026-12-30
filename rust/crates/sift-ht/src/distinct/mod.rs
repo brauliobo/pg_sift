@@ -115,10 +115,7 @@ impl<F: SpillFile> DistinctCore<F> {
             spill_nparts: 0,
             resident_part: DIST_NO_PART,
             finished: false,
-            stats: DistinctStats {
-                max_level: level,
-                ..DistinctStats::default()
-            },
+            stats: DistinctStats { max_level: level, ..DistinctStats::default() },
         }
     }
 
@@ -128,18 +125,12 @@ impl<F: SpillFile> DistinctCore<F> {
         let arena_bytes = self.arena.len();
         let count_bytes = self.counts.len().saturating_mul(size_of::<u64>());
         let spill_bytes = self.spill_nparts.saturating_mul(256);
-        tab_bytes
-            .saturating_add(arena_bytes)
-            .saturating_add(count_bytes)
-            .saturating_add(spill_bytes)
+        tab_bytes.saturating_add(arena_bytes).saturating_add(count_bytes).saturating_add(spill_bytes)
     }
 
     #[inline]
     fn hash_key(&self, slot: u32, key: &[u8]) -> u64 {
-        let h = hash_bytes(key)
-            ^ (u64::from(slot)
-                .wrapping_add(1)
-                .wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let h = hash_bytes(key) ^ (u64::from(slot).wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         if self.level == 0 {
             let mixed = h.wrapping_mul(0xD6E8_FEB8_6659_FD93);
             mixed ^ (mixed >> 32)
@@ -196,9 +187,8 @@ impl<F: SpillFile> DistinctCore<F> {
         if self.spill_files[part].is_none() {
             self.spill_files[part] = Some(store.create_temp()?);
         }
-        let len_u32 = u32::try_from(key.len()).map_err(|_| {
-            SiftError::limit("distinct key exceeds u32 length", "Reduce key width.")
-        })?;
+        let len_u32 = u32::try_from(key.len())
+            .map_err(|_| SiftError::limit("distinct key exceeds u32 length", "Reduce key width."))?;
         let mut hdr = [0u8; DIST_REC_HDR];
         hdr[..4].copy_from_slice(&slot.to_le_bytes());
         hdr[4..8].copy_from_slice(&len_u32.to_le_bytes());
@@ -207,10 +197,7 @@ impl<F: SpillFile> DistinctCore<F> {
             f.write_all(key)?;
         }
         self.stats.spilled_records = self.stats.spilled_records.saturating_add(1);
-        self.stats.spilled_bytes = self
-            .stats
-            .spilled_bytes
-            .saturating_add((DIST_REC_HDR + key.len()) as u64);
+        self.stats.spilled_bytes = self.stats.spilled_bytes.saturating_add((DIST_REC_HDR + key.len()) as u64);
         Ok(())
     }
 
@@ -242,9 +229,7 @@ impl<F: SpillFile> DistinctCore<F> {
             }
         }
         if !kept.is_empty() {
-            let cap = (kept.len().saturating_mul(2))
-                .next_power_of_two()
-                .max(DIST_MIN_CAP);
+            let cap = (kept.len().saturating_mul(2)).next_power_of_two().max(DIST_MIN_CAP);
             self.tab = vec![DistEntry::default(); cap];
             for (h, slot, start, end) in kept {
                 let key = &old_arena[start..end];
@@ -255,10 +240,7 @@ impl<F: SpillFile> DistinctCore<F> {
         Ok(())
     }
 
-    fn evict_resident_partition<S: SpillStore<File = F>>(
-        &mut self,
-        store: &mut S,
-    ) -> Result<(), SiftError> {
+    fn evict_resident_partition<S: SpillStore<File = F>>(&mut self, store: &mut S) -> Result<(), SiftError> {
         let part = self.resident_part;
         if part == DIST_NO_PART {
             return Ok(());
@@ -280,12 +262,7 @@ impl<F: SpillFile> DistinctCore<F> {
         Ok(())
     }
 
-    fn insert_resident_unchecked(
-        &mut self,
-        hash: u64,
-        slot: u32,
-        key: &[u8],
-    ) -> Result<bool, SiftError> {
+    fn insert_resident_unchecked(&mut self, hash: u64, slot: u32, key: &[u8]) -> Result<bool, SiftError> {
         if self.tab.is_empty() {
             self.tab = vec![DistEntry::default(); DIST_MIN_CAP];
         } else if (self.nent + 1) * 10 > self.tab.len() * 7 {
@@ -304,20 +281,12 @@ impl<F: SpillFile> DistinctCore<F> {
             }
             pos = (pos + 1) & mask;
         }
-        let off = u32::try_from(self.arena.len()).map_err(|_| {
-            SiftError::limit("distinct arena exceeds 4 GiB", "Reduce budget or spill.")
-        })?;
-        let len = u32::try_from(key.len()).map_err(|_| {
-            SiftError::limit("distinct key exceeds u32 length", "Reduce key length.")
-        })?;
+        let off = u32::try_from(self.arena.len())
+            .map_err(|_| SiftError::limit("distinct arena exceeds 4 GiB", "Reduce budget or spill."))?;
+        let len = u32::try_from(key.len())
+            .map_err(|_| SiftError::limit("distinct key exceeds u32 length", "Reduce key length."))?;
         self.arena.extend_from_slice(key);
-        self.tab[pos] = DistEntry {
-            hash,
-            off,
-            len,
-            slot,
-            occupied: true,
-        };
+        self.tab[pos] = DistEntry { hash, off, len, slot, occupied: true };
         self.nent += 1;
         self.ensure_slot_count(slot);
         self.counts[slot as usize] = self.counts[slot as usize].saturating_add(1);
@@ -361,21 +330,12 @@ impl<F: SpillFile> DistinctCore<F> {
 
         let need_grow = self.tab.is_empty() || (self.nent + 1) * 10 > self.tab.len() * 7;
         let extra_tab = if need_grow {
-            let next_cap = if self.tab.is_empty() {
-                DIST_MIN_CAP
-            } else {
-                self.tab.len().saturating_mul(2)
-            };
-            next_cap
-                .saturating_sub(self.tab.len())
-                .saturating_mul(size_of::<DistEntry>())
+            let next_cap = if self.tab.is_empty() { DIST_MIN_CAP } else { self.tab.len().saturating_mul(2) };
+            next_cap.saturating_sub(self.tab.len()).saturating_mul(size_of::<DistEntry>())
         } else {
             0
         };
-        let projected = self
-            .memory_bytes()
-            .saturating_add(extra_tab)
-            .saturating_add(key.len());
+        let projected = self.memory_bytes().saturating_add(extra_tab).saturating_add(key.len());
 
         if projected > self.budget && self.level < DISTINCT_MAX_LEVEL {
             if self.spill_nparts == 0 {
@@ -456,14 +416,8 @@ impl<F: SpillFile> DistinctCore<F> {
                     self.counts[slot_idx] = self.counts[slot_idx].saturating_add(cnt);
                 }
             }
-            self.stats.spilled_records = self
-                .stats
-                .spilled_records
-                .saturating_add(child.stats.spilled_records);
-            self.stats.spilled_bytes = self
-                .stats
-                .spilled_bytes
-                .saturating_add(child.stats.spilled_bytes);
+            self.stats.spilled_records = self.stats.spilled_records.saturating_add(child.stats.spilled_records);
+            self.stats.spilled_bytes = self.stats.spilled_bytes.saturating_add(child.stats.spilled_bytes);
             self.stats.passes = self.stats.passes.saturating_add(child.stats.passes);
             self.stats.max_level = self.stats.max_level.max(child.stats.max_level);
             self.stats.peak_bytes = self.stats.peak_bytes.max(child.stats.peak_bytes);
@@ -482,10 +436,7 @@ impl<F: SpillFile> DistinctCore<F> {
         self.spill_nparts = 0;
         self.resident_part = DIST_NO_PART;
         self.finished = false;
-        self.stats = DistinctStats {
-            max_level: self.level,
-            ..DistinctStats::default()
-        };
+        self.stats = DistinctStats { max_level: self.level, ..DistinctStats::default() };
     }
 }
 
@@ -506,10 +457,7 @@ impl DistinctSet<MemSpillStore> {
 impl<S: SpillStore> DistinctSet<S> {
     /// Creates an exact `DistinctSet` backed by `store` with memory cap `budget_bytes`.
     pub(crate) fn with_store(store: S, budget_bytes: usize) -> Self {
-        Self {
-            store,
-            core: DistinctCore::new(0, budget_bytes),
-        }
+        Self { store, core: DistinctCore::new(0, budget_bytes) }
     }
 
     #[inline]
@@ -551,12 +499,7 @@ impl<S: SpillStore> DistinctSet<S> {
 
     /// Convenience helper offering a `DistinctKey`.
     #[inline]
-    pub fn add_key<H: Host>(
-        &mut self,
-        host: &H,
-        slot: u32,
-        key: &DistinctKey,
-    ) -> Result<(), SiftError> {
+    pub fn add_key<H: Host>(&mut self, host: &H, slot: u32, key: &DistinctKey) -> Result<(), SiftError> {
         self.add(host, slot, key.as_bytes())
     }
 

@@ -5,14 +5,12 @@
 
 pub use crate::freshness::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_SRC_PATCHED};
 pub use crate::merge_plan::{
-    SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT,
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV,
+    SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT, SIFT_DERIVED_BASE_DICT_REF,
+    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV,
 };
 use sift_host::SiftError;
 
-use crate::merge_plan::{
-    eval_merge_run_rewrite, is_gran_dv_clean, validate_relink_runs_contiguous,
-};
+use crate::merge_plan::{eval_merge_run_rewrite, is_gran_dv_clean, validate_relink_runs_contiguous};
 
 pub(crate) const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
 
@@ -85,11 +83,7 @@ pub struct PlannedGranRun {
 
 /// Host probe callbacks for `build_gran_runs`.
 pub trait MergeRunHost {
-    fn find_record(
-        &mut self,
-        src_gen: u64,
-        sg: u32,
-    ) -> Result<Option<(usize, DerivedRecMeta)>, SiftError>;
+    fn find_record(&mut self, src_gen: u64, sg: u32) -> Result<Option<(usize, DerivedRecMeta)>, SiftError>;
     fn check_dv_aligned(&mut self, si: u32) -> Result<bool, SiftError>;
     fn check_lookup_slot(&mut self, rec_slot: usize, phys_off: u32) -> Result<i32, SiftError>;
     fn check_cd_folded(
@@ -128,12 +122,7 @@ fn gran_clean<H: MergeRunHost>(
 ) -> Result<bool, SiftError> {
     if dv_miss {
         let f = folded_flags.and_then(|s| s.get((src_base + sg) as usize).copied());
-        if !is_gran_dv_clean(
-            rec.src_dv_gen,
-            rec.src_ndead,
-            gmap[out_gran as usize].flags,
-            f,
-        ) {
+        if !is_gran_dv_clean(rec.src_dv_gen, rec.src_ndead, gmap[out_gran as usize].flags, f) {
             return Ok(false);
         }
     }
@@ -206,12 +195,7 @@ pub fn build_gran_runs<H: MergeRunHost>(
             while g + span < ng && (gmap[(g + span) as usize].flags & SIFT_CLNG_GRAN_EXACT) == 0 {
                 span += 1;
             }
-            runs.push(PlannedGranRun {
-                out_gran: g,
-                span,
-                dirty: true,
-                ..PlannedGranRun::default()
-            });
+            runs.push(PlannedGranRun { out_gran: g, span, dirty: true, ..PlannedGranRun::default() });
             g += span;
             continue;
         }
@@ -228,12 +212,7 @@ pub fn build_gran_runs<H: MergeRunHost>(
             {
                 last.span += dspan;
             } else {
-                runs.push(PlannedGranRun {
-                    out_gran: g,
-                    span: dspan,
-                    dirty: true,
-                    ..PlannedGranRun::default()
-                });
+                runs.push(PlannedGranRun { out_gran: g, span: dspan, dirty: true, ..PlannedGranRun::default() });
             }
             g += dspan;
             continue;
@@ -259,22 +238,14 @@ pub fn build_gran_runs<H: MergeRunHost>(
                 let Some(dspan) = merge_dirty_span(host, sources, gmap, g, ng, true)? else {
                     return Ok(None);
                 };
-                runs.push(PlannedGranRun {
-                    out_gran: g,
-                    span: dspan,
-                    dirty: true,
-                    ..PlannedGranRun::default()
-                });
+                runs.push(PlannedGranRun { out_gran: g, span: dspan, dirty: true, ..PlannedGranRun::default() });
                 g += dspan;
                 continue;
             }
             route_changed = st == SIFT_MLU_ROUTE_ONLY;
             for s in 1..max_sub {
                 let nxt = gmap[(g + s) as usize];
-                if (nxt.flags & SIFT_CLNG_GRAN_EXACT) == 0
-                    || nxt.src_idx != si
-                    || nxt.src_granule != sg + s
-                {
+                if (nxt.flags & SIFT_CLNG_GRAN_EXACT) == 0 || nxt.src_idx != si || nxt.src_granule != sg + s {
                     break;
                 }
                 let nst = host.check_lookup_slot(rec_slot, phys_off + s)?;
@@ -290,10 +261,7 @@ pub fn build_gran_runs<H: MergeRunHost>(
         } else {
             for s in 1..max_sub {
                 let nxt = gmap[(g + s) as usize];
-                if (nxt.flags & SIFT_CLNG_GRAN_EXACT) == 0
-                    || nxt.src_idx != si
-                    || nxt.src_granule != sg + s
-                {
+                if (nxt.flags & SIFT_CLNG_GRAN_EXACT) == 0 || nxt.src_idx != si || nxt.src_granule != sg + s {
                     break;
                 }
                 span = s + 1;
@@ -308,60 +276,25 @@ pub fn build_gran_runs<H: MergeRunHost>(
             && gran_att_bloom.is_some_and(|b| (b[g as usize] & opts.spec_att_bloom) == 0)
             && r.src_dv_gen == 0
             && r.src_ndead == 0
-            && (r.flags
-                & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_BATCH_CD))
-                == 0
+            && (r.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_BATCH_CD)) == 0
         {
             span = 1;
         } else if (gm.flags & SIFT_CLNG_GRAN_COL_LINEAGE) != 0
             && (gm.flags & (SIFT_CLNG_GRAN_DV_EXCISED | SIFT_CLNG_GRAN_FOLDED)) == 0
         {
-            runs.push(PlannedGranRun {
-                out_gran: g,
-                span: 1,
-                dirty: true,
-                ..PlannedGranRun::default()
-            });
+            runs.push(PlannedGranRun { out_gran: g, span: 1, dirty: true, ..PlannedGranRun::default() });
             g += 1;
             continue;
-        } else if !host.check_cd_folded(
-            rec_slot,
-            si,
-            src_gran_base[si as usize],
-            sg,
-            span,
-            dv_ok[si as usize] > 0,
-        )? {
-            let dv_miss =
-                (r.src_dv_gen != src.dv_gen || r.src_ndead != src.ndead) && dv_ok[si as usize] <= 0;
+        } else if !host.check_cd_folded(rec_slot, si, src_gran_base[si as usize], sg, span, dv_ok[si as usize] > 0)? {
+            let dv_miss = (r.src_dv_gen != src.dv_gen || r.src_ndead != src.ndead) && dv_ok[si as usize] <= 0;
             let cd_miss = opts.relevant_fold
-                && !host.check_cd_folded(
-                    rec_slot,
-                    si,
-                    src_gran_base[si as usize],
-                    sg,
-                    span,
-                    true,
-                )?;
+                && !host.check_cd_folded(rec_slot, si, src_gran_base[si as usize], sg, span, true)?;
             if (cd_miss || dv_miss)
-                && (r.flags
-                    & (SIFT_DERIVED_GRANULE_PAYLOAD
-                        | SIFT_DERIVED_SRC_PATCHED
-                        | SIFT_DERIVED_UNSETTLED_DV))
+                && (r.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV))
                     == 0
             {
-                let first_ok = gran_clean(
-                    host,
-                    rec_slot,
-                    &r,
-                    si,
-                    gmap,
-                    g,
-                    src_gran_base[si as usize],
-                    sg,
-                    folded_flags,
-                    dv_miss,
-                )?;
+                let first_ok =
+                    gran_clean(host, rec_slot, &r, si, gmap, g, src_gran_base[si as usize], sg, folded_flags, dv_miss)?;
                 let mut sub = 1u32;
                 for s in 1..span {
                     if gran_clean(
@@ -391,12 +324,7 @@ pub fn build_gran_runs<H: MergeRunHost>(
                         apply_dv = dv_miss;
                         apply_cd = cd_miss;
                     } else {
-                        runs.push(PlannedGranRun {
-                            out_gran: g,
-                            span: sub,
-                            dirty: true,
-                            ..PlannedGranRun::default()
-                        });
+                        runs.push(PlannedGranRun { out_gran: g, span: sub, dirty: true, ..PlannedGranRun::default() });
                         g += sub;
                         continue;
                     }

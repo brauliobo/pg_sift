@@ -3,23 +3,21 @@ use super::{map_add_req_leaf_rs, map_select_in_pred_rs};
 use crate::common::{err_failed, host_alloc_in};
 use crate::consts::{SAGG_J_SEMI_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 pub(crate) use crate::leaf::ops::{
-    sift_pg_map_base_type, sift_pg_map_close_owned_pgexpr, sift_pg_map_host_schema,
-    sift_pg_map_list_nth, sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
-    sift_pg_map_month_invariant_derive, sift_pg_map_notnull_elem_var, sift_pg_map_on_const_true,
-    sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
+    sift_pg_map_base_type, sift_pg_map_close_owned_pgexpr, sift_pg_map_host_schema, sift_pg_map_list_nth,
+    sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr, sift_pg_map_month_invariant_derive,
+    sift_pg_map_notnull_elem_var, sift_pg_map_on_const_true, sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars,
+    sift_pg_map_var_attno,
 };
 use crate::map::abi::{CMapDimCtx, CMapPreagg, CMapUnRun, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_PAY};
 use crate::map::kmap::{
-    kdim_attr_type_ok_rs, sift_agg_kmap_dim_keys_unique, sift_agg_map_dim_kmap_keys_ok,
-    sift_agg_map_ldim_distinct_ok,
+    kdim_attr_type_ok_rs, sift_agg_kmap_dim_keys_unique, sift_agg_map_dim_kmap_keys_ok, sift_agg_map_ldim_distinct_ok,
 };
 use crate::map_helpers::map_key_bin;
 use crate::preagg::dist::verify::sift_agg_preagg_dim_filter_ok;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SVEC_DATUM,
-    SVEC_I64,
+    SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SVEC_DATUM, SVEC_I64,
 };
 use sift_abi::pg::{DATEOID, TEXTOID, VARCHAROID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -67,10 +65,7 @@ pub(crate) unsafe fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
             if a.arg.src == SAGG_SRC_ELEM
                 && a.arg.derive == 0
                 && a.arg.slot == col
-                && matches!(
-                    a.kind,
-                    SAGG_COUNT | SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX
-                )
+                && matches!(a.kind, SAGG_COUNT | SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX)
             {
                 continue;
             }
@@ -163,18 +158,11 @@ unsafe fn dim_ok(
         let dim_p = p.dim[d];
         let xd = &ux.dim[d];
         let slot = p.fslot[d][0];
-        if dim_p.is_null()
-            || !p.found[d].is_null()
-            || p.nparts[d] > 1
-            || !sift_pg_map_on_const_true(ux.on[d].cast())
-        {
+        if dim_p.is_null() || !p.found[d].is_null() || p.nparts[d] > 1 || !sift_pg_map_on_const_true(ux.on[d].cast()) {
             return false;
         }
         let dim = &*dim_p.cast::<CSiftStarDim>();
-        if dim.shape.null_safe != 0
-            || dim.shape.date_to_ts_mask != 0
-            || dim.shape.dim_date_to_ts_mask != 0
-        {
+        if dim.shape.null_safe != 0 || dim.shape.date_to_ts_mask != 0 || dim.shape.dim_date_to_ts_mask != 0 {
             return false;
         }
         if !mr.list_ext.is_null()
@@ -193,13 +181,7 @@ unsafe fn dim_ok(
         }
         let uc = &*u.cols.add(slot as usize);
         let special = uc.mask > 0 || uc.member || uc.json || uc.month;
-        if !crate::map_helpers::dim_keys_plain_slot_ok(
-            dim_p,
-            p.fslot[d].as_ptr(),
-            slot,
-            u.ncols,
-            special,
-        ) {
+        if !crate::map_helpers::dim_keys_plain_slot_ok(dim_p, p.fslot[d].as_ptr(), slot, u.ncols, special) {
             return false;
         }
         if dim.shape.mode == SAGG_J_RANGE_SMALL {
@@ -259,37 +241,20 @@ unsafe fn init_dim_vecs(
     unsafe {
         let x = &*u.x;
         let pipe = &*u.pipe;
-        let npay = x.dim[dim_idx as usize]
-            .npay
-            .clamp(0, SIFT_STAR_MAX_PAY as i32) as usize;
+        let npay = x.dim[dim_idx as usize].npay.clamp(0, SIFT_STAR_MAX_PAY as i32) as usize;
         for p in 0..npay {
             if ((pay_used >> p) & 1) == 0 {
                 continue;
             }
-            let ps = sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_pipe_dim_slot(
-                u.pipe.cast(),
-                dim_idx,
-                p as i32,
-            ) as usize;
+            let ps =
+                sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_pipe_dim_slot(u.pipe.cast(), dim_idx, p as i32)
+                    as usize;
             let vt = *pipe.r#type.add(ps);
             let width = sift_pg_agg_exec::gather::sift_gather_width(vt);
-            valids[p] =
-                host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true).cast::<u64>();
-            let data = host_alloc_in(
-                ptr::null_mut::<HostMemCtx>(),
-                VEC_LEN * width + SIFT_VEC_PAD,
-                SIFT_VEC_ALIGN,
-                false,
-            );
-            let mut v = crate::common::make_sift_vec(
-                data.cast(),
-                valids[p],
-                0,
-                false,
-                true,
-                vt,
-                ptr::null(),
-            );
+            valids[p] = host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true).cast::<u64>();
+            let data =
+                host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_LEN * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false);
+            let mut v = crate::common::make_sift_vec(data.cast(), valids[p], 0, false, true, vt, ptr::null());
             if vt == SVEC_DATUM {
                 v.typid = x.dim[dim_idx as usize].ptype[p];
                 v.typlen = *pipe.typlen.add(ps);
@@ -299,13 +264,7 @@ unsafe fn init_dim_vecs(
         }
     }
 }
-fn set_map_shifted_month(
-    mr: &mut CMapPreagg,
-    key_idx: c_int,
-    leaf: c_int,
-    iv_pay: c_int,
-    const_iv: [u8; 16],
-) {
+fn set_map_shifted_month(mr: &mut CMapPreagg, key_idx: c_int, leaf: c_int, iv_pay: c_int, const_iv: [u8; 16]) {
     mr.month_key_idx = key_idx;
     mr.month_leaf = leaf;
     mr.cal_stride = sift_agg_month_unit_stride(mr.dim_ctx.month_unit);
@@ -467,13 +426,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                     if dslot < 0 || dslot >= u.ncols {
                         return false;
                     }
-                    set_map_shifted_month(
-                        mr,
-                        i as i32,
-                        ucols[dslot as usize].leaf,
-                        iv_pay,
-                        const_iv,
-                    );
+                    set_map_shifted_month(mr, i as i32, ucols[dslot as usize].leaf, iv_pay, const_iv);
                     mr.dim_ctx.month_in_jexpr = true;
                     mr.dim_ctx.month_jexpr_idx = k.slot;
                     break;
@@ -491,15 +444,10 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             return false;
         }
         if mr.dim_ctx.month_shifted && mr.dim_ctx.month_in_jexpr {
-            mr.dim_ctx.shift_data = host_alloc_in(
-                ptr::null_mut::<HostMemCtx>(),
-                VEC_LEN * 8 + SIFT_VEC_PAD,
-                SIFT_VEC_ALIGN,
-                false,
-            )
-            .cast::<i64>();
-            mr.dim_ctx.shift_valid =
-                host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true).cast::<u64>();
+            mr.dim_ctx.shift_data =
+                host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)
+                    .cast::<i64>();
+            mr.dim_ctx.shift_valid = host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true).cast::<u64>();
             mr.dim_ctx.shift_vec = crate::common::make_sift_vec(
                 mr.dim_ctx.shift_data.cast(),
                 mr.dim_ctx.shift_valid,
@@ -557,13 +505,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             if !sift_agg_map_ldim_distinct_ok(m) {
                 return false;
             }
-            init_dim_vecs(
-                u,
-                mr.dim_ctx.ldim,
-                mr.dim_ctx.ldim_pay_used,
-                &mut mr.dim_ctx.lvec,
-                &mut mr.dim_ctx.lvalid,
-            );
+            init_dim_vecs(u, mr.dim_ctx.ldim, mr.dim_ctx.ldim_pay_used, &mut mr.dim_ctx.lvec, &mut mr.dim_ctx.lvalid);
             mr.dim_ctx.has_mem_filter = true;
             mr.dim_ctx.mem_leaf = mr.dim_ctx.req[lreq as usize].raw_leaf;
             mr.dim_ctx.mem_has_bounds = mr.dim_ctx.ldim_has_bounds;
@@ -609,13 +551,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             if mr.has_count_rows && !sift_agg_map_dim_kmap_keys_ok(m) {
                 return false;
             }
-            init_dim_vecs(
-                u,
-                mr.dim_ctx.kdim,
-                mr.dim_ctx.kdim_pay_used,
-                &mut mr.dim_ctx.kvec,
-                &mut mr.dim_ctx.kvalid,
-            );
+            init_dim_vecs(u, mr.dim_ctx.kdim, mr.dim_ctx.kdim_pay_used, &mut mr.dim_ctx.kvec, &mut mr.dim_ctx.kvalid);
         }
         true
     }

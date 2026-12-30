@@ -88,27 +88,14 @@ pub unsafe fn sift_rs_fold_idx_add(
     ncols: u8,
 ) {
     if let Some(idx) = unsafe { x.as_mut() } {
-        idx.inner.add(
-            gen_idx as usize,
-            page as usize,
-            seq,
-            part_gen,
-            granule_id,
-            ncols,
-        );
+        idx.inner.add(gen_idx as usize, page as usize, seq, part_gen, granule_id, ncols);
     }
 }
 pub unsafe fn sift_col_delta_fold_idx_has_part(x: *const SiftRsFoldIdx, gen_idx: c_int) -> bool {
     unsafe { x.as_ref() }.is_some_and(|idx| idx.inner.has_part(gen_idx as usize))
 }
-pub unsafe fn sift_rs_fold_idx_gran_patches(
-    x: *const SiftRsFoldIdx,
-    gen_idx: c_int,
-    granule_id: u32,
-) -> u32 {
-    unsafe { x.as_ref() }.map_or(0, |idx| {
-        idx.inner.granule_patches(gen_idx as usize, granule_id)
-    })
+pub unsafe fn sift_rs_fold_idx_gran_patches(x: *const SiftRsFoldIdx, gen_idx: c_int, granule_id: u32) -> u32 {
+    unsafe { x.as_ref() }.map_or(0, |idx| idx.inner.granule_patches(gen_idx as usize, granule_id))
 }
 pub unsafe fn sift_rs_fold_idx_info(
     x: *const SiftRsFoldIdx,
@@ -149,10 +136,7 @@ pub unsafe fn sift_rs_fold_idx_win_probe(
         let Some(idx) = x.as_mut() else {
             return 2;
         };
-        match idx
-            .inner
-            .win_probe(gen_idx, granule_id, tid_remap_only, idx.win_map.is_null())
-        {
+        match idx.inner.win_probe(gen_idx, granule_id, tid_remap_only, idx.win_map.is_null()) {
             FoldWinProbe::Empty => {
                 if !idx.win_map.is_null()
                     && idx.inner.has_win
@@ -316,29 +300,17 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_fold_idx_gran_digest(
-    granule_id: u32,
-    gm: *const CSiftColDeltaGranMap,
-) -> u64 {
+pub unsafe fn sift_rs_fold_idx_gran_digest(granule_id: u32, gm: *const CSiftColDeltaGranMap) -> u64 {
     if gm.is_null() {
         return 0;
     }
-    let mut it = CSiftColDeltaPatchIter {
-        n: 0,
-        at: [ptr::null(); 4],
-        end: [ptr::null(); 4],
-    };
+    let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
     unsafe { sift_col_delta_patches_all(&mut it, gm) };
     let mut digest = 0u64;
     while let Some(p) = next_patch_from_iter(&mut it) {
         if p.attnum != SIFT_CD_ATT_TID_REMAP {
-            digest = digest.wrapping_add(cd_cell_digest(
-                granule_id,
-                p.row_ordinal,
-                p.attnum,
-                p.flags,
-                fm_patch_bits(p),
-            ));
+            digest =
+                digest.wrapping_add(cd_cell_digest(granule_id, p.row_ordinal, p.attnum, p.flags, fm_patch_bits(p)));
         }
     }
     digest
@@ -360,11 +332,7 @@ pub unsafe fn sift_rs_fold_idx_gran_state_from_gm(
         let Some(gm_ref) = gm.as_ref() else {
             return false;
         };
-        let mut it = CSiftColDeltaPatchIter {
-            n: 0,
-            at: [ptr::null(); 4],
-            end: [ptr::null(); 4],
-        };
+        let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
         sift_col_delta_patches_all(&mut it, gm);
         let (mut cols, mut ncols, mut cap, mut any) = (ptr::null_mut(), 0u32, 0u32, false);
         while let Some(p) = next_patch_from_iter(&mut it) {
@@ -372,12 +340,7 @@ pub unsafe fn sift_rs_fold_idx_gran_state_from_gm(
                 continue;
             }
             any = true;
-            sift_granule_state_digest_col_patch(
-                &mut cols,
-                &mut ncols,
-                &mut cap,
-                p as *const FmPatch,
-            );
+            sift_granule_state_digest_col_patch(&mut cols, &mut ncols, &mut cap, p as *const FmPatch);
         }
         if !any {
             if !cols.is_null() {
@@ -410,11 +373,7 @@ pub unsafe fn sift_rs_fold_apply_row_tids(gm: *const CSiftColDeltaGranMap, tids:
     if gm.is_null() || tids.is_null() || n == 0 {
         return;
     }
-    let mut it = CSiftColDeltaPatchIter {
-        n: 0,
-        at: [ptr::null(); 4],
-        end: [ptr::null(); 4],
-    };
+    let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
     unsafe {
         sift_col_delta_patches_all(&mut it, gm);
         let dst = opt_slice_mut(tids, n as usize);
@@ -492,14 +451,9 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
         sift_col_delta_collector_free(c);
         take_res?;
         if cache_win {
-            idx.inner
-                .win_set(true, gen_idx, granule_id, win_hi, tid_remap_only);
+            idx.inner.win_set(true, gen_idx, granule_id, win_hi, tid_remap_only);
             idx.win_map = win_map.cast();
         }
-        Ok(if !win_map.is_null() {
-            sift_col_delta_gran_map(win_map, granule_id)
-        } else {
-            ptr::null()
-        })
+        Ok(if !win_map.is_null() { sift_col_delta_gran_map(win_map, granule_id) } else { ptr::null() })
     }
 }

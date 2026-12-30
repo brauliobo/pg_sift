@@ -1,9 +1,8 @@
 use super::{
-    SIFT_L2_REL_OFF, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SMETA_DICT64,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NATIVE_V3, SIFT_SMETA_PART_ALIGNED, ScopeRootV3C,
-    SiftOptStreamCacheC, SiftPairIterC, SiftPairRunC, SiftScopeGranRefC, SiftScopeL2RootC,
-    SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeRollupDefC, SiftScopeSectionC,
-    SiftScopeSortC, SiftScopeWriteC,
+    SIFT_L2_REL_OFF, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_DUAL_EXCL,
+    SIFT_SMETA_NATIVE_V3, SIFT_SMETA_PART_ALIGNED, ScopeRootV3C, SiftOptStreamCacheC, SiftPairIterC, SiftPairRunC,
+    SiftScopeGranRefC, SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeRollupDefC,
+    SiftScopeSectionC, SiftScopeSortC, SiftScopeWriteC,
 };
 use crate::f2::cube::route_api::rs_void;
 use core::ffi::{c_char, c_void};
@@ -41,9 +40,7 @@ pub(crate) unsafe fn sift_f2a_scsort_cap(s: *const SiftScopeSortC) -> u64 {
     unsafe { (&*s).cap as u64 }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_meta_em_sec(
-    meta: *const SiftScopeMetaC,
-) -> *const crate::cube::abi::SiftScopeSectionC {
+pub(crate) unsafe fn sift_f2a_meta_em_sec(meta: *const SiftScopeMetaC) -> *const crate::cube::abi::SiftScopeSectionC {
     let m = meta;
     unsafe { ptr::addr_of!((&*m).entity_month) }
 }
@@ -109,9 +106,7 @@ pub(crate) fn sift_f2a_meta_v3_set_root(meta: &mut SiftScopeMetaC, root_v3: &Sco
 }
 unsafe extern "C" fn merge_entries_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_entries_read(arg.cast(), off, len, dst.cast())
-        });
+        rs_void(|| crate::f2::cube::merge::sift_rs_f2a_merge_entries_read(arg.cast(), off, len, dst.cast()));
     }
 }
 unsafe extern "C" fn merge_sliced_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
@@ -119,28 +114,17 @@ unsafe extern "C" fn merge_sliced_tr(arg: *mut c_void, rf: SiftScopeGranRefC) ->
 }
 unsafe extern "C" fn merge_sec_win_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(arg.cast(), off, len, dst.cast())
-        });
+        rs_void(|| crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(arg.cast(), off, len, dst.cast()));
     }
 }
 unsafe extern "C" fn merge_win_l1_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(arg.cast(), off, len, dst.cast())
-        });
+        rs_void(|| crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(arg.cast(), off, len, dst.cast()));
     }
 }
 unsafe extern "C" fn merge_win_excl_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(
-                arg.cast(),
-                off,
-                len,
-                dst.cast(),
-            )
-        });
+        rs_void(|| crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(arg.cast(), off, len, dst.cast()));
     }
 }
 unsafe extern "C" fn par_stitch_shards_tr(
@@ -153,29 +137,18 @@ unsafe extern "C" fn par_stitch_shards_tr(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_shards(
-                job,
-                sb,
-                wide,
-                st.cast(),
-                rcx,
-                arg.cast(),
-            )
+            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_shards(job, sb, wide, st.cast(), rcx, arg.cast())
         });
     }
 }
 unsafe extern "C" fn par_stitch_members_tr(out: *mut SiftScopeWriteC, arg: *mut c_void) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_members(out, arg.cast())
-        });
+        rs_void(|| crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_members(out, arg.cast()));
     }
 }
 unsafe extern "C" fn sec_cursor_read_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(arg.cast(), off, len, dst.cast())
-        });
+        rs_void(|| crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(arg.cast(), off, len, dst.cast()));
     }
 }
 unsafe extern "C" fn ranked_ref_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
@@ -184,12 +157,7 @@ unsafe extern "C" fn ranked_ref_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> S
 unsafe extern "C" fn topk_read_blocks_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::ring_io::blocks::sift_rs_f2a_scope_topk_read_blocks(
-                arg.cast(),
-                off,
-                len,
-                dst.cast(),
-            )
+            crate::f2::cube::ring_io::blocks::sift_rs_f2a_scope_topk_read_blocks(arg.cast(), off, len, dst.cast())
         });
     }
 }
@@ -411,12 +379,7 @@ struct F2aIterBox {
 #[inline]
 unsafe fn iter_box_next(
     arg: *mut F2aIterBox,
-    f: unsafe extern "C" fn(
-        *mut c_void,
-        *mut SiftPairRunC,
-        *mut bool,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    f: unsafe extern "C" fn(*mut c_void, *mut SiftPairRunC, *mut bool, *mut SiftErrBuf) -> SiftStatus,
 ) -> Option<SiftPairRunC> {
     let state = unsafe { (&*arg).rs_state };
     let mut run = SiftPairRunC::default();
@@ -441,10 +404,7 @@ unsafe fn iter_box_close(arg: *mut F2aIterBox, phase: u32) {
 }
 unsafe extern "C" fn pck2_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bool {
     unsafe {
-        if let Some(run) = iter_box_next(
-            arg.cast(),
-            crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_next,
-        ) {
+        if let Some(run) = iter_box_next(arg.cast(), crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_next) {
             *out = run;
             true
         } else {
@@ -457,10 +417,7 @@ unsafe extern "C" fn pck2_it_close(arg: *mut c_void) {
 }
 unsafe extern "C" fn spm_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bool {
     unsafe {
-        if let Some(run) = iter_box_next(
-            arg.cast(),
-            crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_spm_iter_next,
-        ) {
+        if let Some(run) = iter_box_next(arg.cast(), crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_spm_iter_next) {
             *out = run;
             true
         } else {
@@ -473,10 +430,7 @@ unsafe extern "C" fn spm_it_close(arg: *mut c_void) {
 }
 unsafe extern "C" fn route_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bool {
     unsafe {
-        if let Some(run) = iter_box_next(
-            arg.cast(),
-            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_route_iter_next,
-        ) {
+        if let Some(run) = iter_box_next(arg.cast(), crate::f2::cube::pair_ckpt::view::sift_rs_f2a_route_iter_next) {
             *out = run;
             true
         } else {

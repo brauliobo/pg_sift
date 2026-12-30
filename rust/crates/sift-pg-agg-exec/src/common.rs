@@ -13,8 +13,7 @@ use crate::shared::plan::bridge_ast::{AstBridgeOp, PgAstBridge};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_BOOL_AND, SAGG_C_DATUM, SAGG_C_NONE, SAGG_COUNT_ROWS, SAGG_GEN_PG, SAGG_OSA,
-    SAGG_STDDEV_POP, SAGG_STRING_AGG,
+    SAGG_BOOL_AND, SAGG_C_DATUM, SAGG_C_NONE, SAGG_COUNT_ROWS, SAGG_GEN_PG, SAGG_OSA, SAGG_STDDEV_POP, SAGG_STRING_AGG,
 };
 use sift_abi::pg::{JSONBOID, NUMERICOID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -86,12 +85,10 @@ pub unsafe fn alloc_owned_wrapper<W, T>(
             rs: *mut c_void,
         }
         let res = (|| -> Result<*mut W, SiftError> {
-            let w = crate::abi::pg_leaves::mcxt_alloc0(cx.cast(), core::mem::size_of::<W>())?
-                .cast::<OwnedHead>();
+            let w = crate::abi::pg_leaves::mcxt_alloc0(cx.cast(), core::mem::size_of::<W>())?.cast::<OwnedHead>();
             (*w).rs = rs.cast();
-            (*w).own = crate::abi::pg_leaves::c_try(|| {
-                crate::abi::externs::sift_rs_own(cx.cast(), rs.cast(), drop_fn)
-            })?;
+            (*w).own =
+                crate::abi::pg_leaves::c_try(|| crate::abi::externs::sift_rs_own(cx.cast(), rs.cast(), drop_fn))?;
             Ok(w.cast::<W>())
         })();
         if res.is_err() {
@@ -130,9 +127,7 @@ pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
 }
 #[inline]
 pub fn pg_list_nth(list: *const sift_abi::PgList, idx: usize) -> Result<*mut c_void, SiftError> {
-    Ok(crate::abi::pg_leaves::u64_p(
-        PgAstBridge.list_nth(list as usize as u64, idx)?,
-    ))
+    Ok(crate::abi::pg_leaves::u64_p(PgAstBridge.list_nth(list as usize as u64, idx)?))
 }
 #[inline]
 pub fn pg_list_free(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
@@ -150,13 +145,8 @@ pub fn pg_coll_det(collid: u32) -> Result<bool, SiftError> {
     PgAstBridge.coll_det(collid)
 }
 #[inline]
-pub fn pg_bms_add(
-    bms: *mut sift_abi::PgBitmapset,
-    member: c_int,
-) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    Ok(crate::abi::pg_leaves::u64_p(
-        PgAstBridge.bms_add_member(bms as usize as u64, member as u32)?,
-    ))
+pub fn pg_bms_add(bms: *mut sift_abi::PgBitmapset, member: c_int) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
+    Ok(crate::abi::pg_leaves::u64_p(PgAstBridge.bms_add_member(bms as usize as u64, member as u32)?))
 }
 #[inline]
 pub fn pg_bms_count(bms: *const sift_abi::PgBitmapset) -> Result<c_int, SiftError> {
@@ -170,12 +160,7 @@ pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: c_int) -> Result<c_i
     if bms.is_null() {
         return Ok(-1);
     }
-    Ok(PgAstBridge.call1(
-        AstBridgeOp::BmsNext as u32,
-        bms as usize as u64,
-        prev as i64 as u64,
-        0,
-    )? as i64 as i32)
+    Ok(PgAstBridge.call1(AstBridgeOp::BmsNext as u32, bms as usize as u64, prev as i64 as u64, 0)? as i64 as i32)
 }
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
@@ -204,11 +189,7 @@ pub const fn agg_class_of_oid(typid: u32) -> u32 {
 }
 #[inline]
 pub const fn agg_col_class(typid: u32, scale: i32) -> u32 {
-    if scale == SIFT_AGG_SCALE_DATUM || typid == JSONBOID {
-        SAGG_C_DATUM
-    } else {
-        agg_class_of_oid(typid)
-    }
+    if scale == SIFT_AGG_SCALE_DATUM || typid == JSONBOID { SAGG_C_DATUM } else { agg_class_of_oid(typid) }
 }
 #[inline]
 pub const fn agg_kind_distinct(kind: u32) -> bool {
@@ -231,11 +212,7 @@ pub const fn agg_is_ext(kind: u32, typid: u32) -> bool {
 }
 #[inline]
 pub(crate) const fn acc_count(a: &CSiftAggCall, acc: &CAggAcc) -> i64 {
-    if a.kind == SAGG_COUNT_DISTINCT {
-        acc.v0 as i64 + (acc.aux != 0) as i64
-    } else {
-        acc.n + acc.aux
-    }
+    if a.kind == SAGG_COUNT_DISTINCT { acc.v0 as i64 + (acc.aux != 0) as i64 } else { acc.n + acc.aux }
 }
 #[inline]
 pub const fn int_width_of_oid(typid: u32) -> u8 {
@@ -251,11 +228,7 @@ pub const fn int_width_of_oid(typid: u32) -> u8 {
 pub fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
     let an = x.is_nan();
     let bn = cur.is_nan();
-    let c = if an || bn {
-        i32::from(an) - i32::from(bn)
-    } else {
-        i32::from(x > cur) - i32::from(x < cur)
-    };
+    let c = if an || bn { i32::from(an) - i32::from(bn) } else { i32::from(x > cur) - i32::from(x < cur) };
     if is_min { c <= 0 } else { c >= 0 }
 }
 #[inline]
@@ -331,12 +304,7 @@ impl<'a> ByteCursor<'a> {
     }
     #[inline]
     pub unsafe fn put_pod<T: Copy>(&mut self, v: &T) {
-        let bytes = unsafe {
-            opt_slice(
-                core::ptr::from_ref(v).cast::<u8>(),
-                core::mem::size_of::<T>(),
-            )
-        };
+        let bytes = unsafe { opt_slice(core::ptr::from_ref(v).cast::<u8>(), core::mem::size_of::<T>()) };
         self.put_bytes(bytes);
     }
     #[inline]
@@ -350,9 +318,7 @@ pub unsafe fn spec_calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
 }
 #[inline]
 pub unsafe fn spec_fvec(spec: &CSiftAggSpec) -> i32 {
-    unsafe { spec_calls(spec) }
-        .iter()
-        .fold(2 * spec.naggs, |at, call| at + call.nxcols)
+    unsafe { spec_calls(spec) }.iter().fold(2 * spec.naggs, |at, call| at + call.nxcols)
 }
 #[inline]
 pub unsafe fn spec_nvec(spec: &CSiftAggSpec) -> i32 {
@@ -431,10 +397,7 @@ pub fn set_err(err: *mut SiftErrBuf, status: sift_abi::SiftStatus, msg: &str) {
     crate::abi::vec::write_err_buf(err, status, msg, None, None);
 }
 pub(crate) unsafe fn status(result: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
-    result.map_or_else(
-        |e| unsafe { crate::guard::write_error(err, &e) },
-        |()| SiftStatus::Ok,
-    )
+    result.map_or_else(|e| unsafe { crate::guard::write_error(err, &e) }, |()| SiftStatus::Ok)
 }
 #[inline]
 pub(crate) fn ht_next_occupied(ht: &crate::abi::vec::CSiftSaltedHT, pos: u32) -> u32 {
@@ -448,11 +411,7 @@ pub(crate) fn ht_next_occupied(ht: &crate::abi::vec::CSiftSaltedHT, pos: u32) ->
     ht.capacity
 }
 #[inline]
-pub(crate) fn ht_occupied_iter(
-    ht: &crate::abi::vec::CSiftSaltedHT,
-) -> impl Iterator<Item = u32> + '_ {
-    core::iter::successors(Some(ht_next_occupied(ht, 0)), move |&idx| {
-        Some(ht_next_occupied(ht, idx + 1))
-    })
-    .take_while(move |&idx| idx < ht.capacity)
+pub(crate) fn ht_occupied_iter(ht: &crate::abi::vec::CSiftSaltedHT) -> impl Iterator<Item = u32> + '_ {
+    core::iter::successors(Some(ht_next_occupied(ht, 0)), move |&idx| Some(ht_next_occupied(ht, idx + 1)))
+        .take_while(move |&idx| idx < ht.capacity)
 }

@@ -4,15 +4,12 @@ pub use crate::abi::consts::DT_NOBEGIN;
 pub use crate::abi::consts::F_DATE_TIMESTAMP;
 pub use crate::abi::consts::TIDOID;
 pub use crate::abi::consts::{
-    AGG_REFUSE_NONE, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM,
-    SAGG_SRC_ELEM, SVD_PG_EXPR,
+    AGG_REFUSE_NONE, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR,
 };
+pub use crate::abi::consts::{PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS};
 pub use crate::abi::consts::{
-    PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS,
-};
-pub use crate::abi::consts::{
-    SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT,
-    SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
+    SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN,
+    SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
 };
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 pub use crate::plan::consts::F_COUNT_ANY;
@@ -20,8 +17,8 @@ pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
 pub use crate::plan::consts::SIFT_AGG_ARM_SINGLE;
 pub use crate::plan::consts::SIFT_OPEN_OPS;
 pub use crate::plan::consts::{
-    AGG_CMP_NE, AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE,
-    SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_J_FULL_EQUI, SAGG_J_RIGHT_EQUI, SAGG_OUT_KEY, SVD_NUM_EXPR,
+    AGG_CMP_NE, AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE, SAGG_E_EACH,
+    SAGG_E_EACH_TEXT, SAGG_J_FULL_EQUI, SAGG_J_RIGHT_EQUI, SAGG_OUT_KEY, SVD_NUM_EXPR,
 };
 pub use crate::plan::consts::{
     DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN, F_INT8_NUMERIC, F_NUMERIC_INT4_OID as F_NUMERIC_INT4,
@@ -31,33 +28,29 @@ pub use crate::plan::consts::{F_EQSEL_OID as F_EQSEL, F_FLOAT8_FLOAT4_OID as F_F
 pub use crate::plan::consts::{F_UNNEST_ANYARRAY, INDEX_VAR, SELF_ITEM_PTR_ATTNO};
 pub use crate::plan::consts::{
     QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES,
-    QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE,
+    QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE,
     QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES,
 };
 pub use crate::plan::consts::{
-    RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE,
-    RELKIND_RELATION_BYTE as RELKIND_RELATION, RELOPT_BASEREL_ID as RELOPT_BASEREL,
-    RELOPT_JOINREL_ID as RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL,
+    RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE, RELKIND_RELATION_BYTE as RELKIND_RELATION,
+    RELOPT_BASEREL_ID as RELOPT_BASEREL, RELOPT_JOINREL_ID as RELOPT_JOINREL,
+    RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL,
 };
 pub use crate::plan::consts::{
-    SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT,
-    SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
+    SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT, SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::agg::{
-    SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE,
-    SAGG_C_TEXT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING,
-    SAGG_SUM_DISTINCT,
+    SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
+    SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT,
 };
 use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
-    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID, TIMESTAMPOID,
+    TIMESTAMPTZOID, VARCHAROID,
 };
 pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 use sift_pg_agg_abi::agg::{
-    CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_RESID_COLS, SIFT_AGG_XSTREAMS,
-    SIFT_STAR_MAX_DIMS,
+    CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_RESID_COLS, SIFT_AGG_XSTREAMS, SIFT_STAR_MAX_DIMS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 pub use sift_pg_agg_exec::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL};
@@ -235,11 +228,7 @@ pub fn agg_class(typid: u32) -> u32 {
 }
 #[inline]
 pub fn agg_col_class(c: &CSiftAggCol) -> u32 {
-    if c.scale == SIFT_AGG_SCALE_DATUM || c.typid == JSONBOID {
-        SAGG_C_DATUM
-    } else {
-        agg_class(c.typid)
-    }
+    if c.scale == SIFT_AGG_SCALE_DATUM || c.typid == JSONBOID { SAGG_C_DATUM } else { agg_class(c.typid) }
 }
 #[inline]
 pub fn agg_vatt_raises(att: i32) -> bool {
@@ -276,13 +265,7 @@ pub fn agg_ext_piped(ext: *const CSiftAggExt) -> bool {
 }
 #[inline]
 pub fn agg_ext_stream(ext: *const CSiftAggExt, stream: i32) -> *const CSiftAggXElem {
-    unsafe {
-        if stream <= 0 {
-            &raw const (*ext).elem
-        } else {
-            &raw const (*ext).streams[(stream - 1) as usize]
-        }
-    }
+    unsafe { if stream <= 0 { &raw const (*ext).elem } else { &raw const (*ext).streams[(stream - 1) as usize] } }
 }
 #[inline]
 pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut sift_abi::PgNode) -> bool {
@@ -293,10 +276,7 @@ pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut sift_abi::PgNode) -> 
     false
 }
 pub fn agg_kind_distinct(k: u32) -> bool {
-    matches!(
-        k,
-        SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-    )
+    matches!(k, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT)
 }
 pub fn agg_kind_reads_column(k: u32) -> bool {
     !matches!(k, SAGG_COUNT_STAR | SAGG_GROUPING | SAGG_COUNT_ROWS)

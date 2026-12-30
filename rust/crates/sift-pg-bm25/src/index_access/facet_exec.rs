@@ -6,12 +6,10 @@ use crate::dispatch::seg::{seg_read_header, seg_sr_release};
 use crate::eval::sift_state_close;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftWbufDoc};
 use crate::eval_api::{
-    sift_eval_pages_ranges, sift_plan_bind, sift_plan_dir_version, sift_state_open,
-    sift_state_query,
+    sift_eval_pages_ranges, sift_plan_bind, sift_plan_dir_version, sift_state_open, sift_state_query,
 };
 use crate::host::{
-    alloc_typed, check_interrupts_err, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_close,
-    unwrap_or_raise,
+    alloc_typed, check_interrupts_err, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_close, unwrap_or_raise,
 };
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aHybridBatch;
@@ -20,9 +18,7 @@ use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
 use crate::posting_api::{sift_post_cursor, sift_post_open};
-use crate::seg_abi::{
-    CItemPointerData, CSiftDocChunk, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_INLINE,
-};
+use crate::seg_abi::{CItemPointerData, CSiftDocChunk, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_INLINE};
 use crate::seg_api::{sift_seg_docs, sift_seg_open};
 use crate::seg_live_api::sift_seg_page_live;
 use crate::segment::sift_seg_close;
@@ -34,9 +30,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{SIFT_TBR_COMPACT, SiftTidBridge};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_core::sys::root::tidbridge::{
-    sift_tidbridge_add_page_mask, sift_tidbridge_bytes, sift_tidbridge_create,
-};
+use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_page_mask, sift_tidbridge_bytes, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_vec};
 #[repr(C)]
 pub(crate) struct FctSeg {
@@ -138,13 +132,7 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
                     if doc.deleted || doc.nterms == 0 {
                         continue;
                     }
-                    let rc = cb(
-                        ctx,
-                        doc.tid.block(),
-                        doc.tid.ip_posid,
-                        doc.terms,
-                        c_int::from(*doc.len),
-                    );
+                    let rc = cb(ctx, doc.tid.block(), doc.tid.ip_posid, doc.terms, c_int::from(*doc.len));
                     if rc != SiftStatus::Ok {
                         break;
                     }
@@ -399,12 +387,7 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
         guarded_call(|| {
             let idx = seg_idx as usize;
             let fs = &mut opt_slice_mut(fsegs, idx + 1)[idx];
-            let ok = sift_dict_iter_next(
-                fs.iter.cast(),
-                &raw mut fs.term,
-                &raw mut fs.len,
-                &raw mut fs.info,
-            );
+            let ok = sift_dict_iter_next(fs.iter.cast(), &raw mut fs.term, &raw mut fs.len, &raw mut fs.info);
             seg_sr_release(&raw mut (&mut *fs.seg).sr);
             *term_out = fs.term;
             *len_out = fs.len;
@@ -442,11 +425,7 @@ pub(crate) unsafe fn facet_fseg_post_open_rs(
         })
     }
 }
-pub(crate) unsafe fn facet_fseg_post_close_rs(
-    fsegs: *mut FctSeg,
-    seg_idx: c_int,
-    tmpcx: *mut sift_abi::HostMemCtx,
-) {
+pub(crate) unsafe fn facet_fseg_post_close_rs(fsegs: *mut FctSeg, seg_idx: c_int, tmpcx: *mut sift_abi::HostMemCtx) {
     unsafe {
         let idx = seg_idx as usize;
         let fs = &opt_slice(fsegs, idx + 1)[idx];
@@ -473,37 +452,20 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
                 match op {
                     6 => *state_slot = crate::host::spool_budget(kb as usize)?,
                     7 => {
-                        crate::host::spool_write(
-                            *state_slot,
-                            (&raw const count).cast(),
-                            size_of::<i64>(),
-                        )?;
-                        crate::host::spool_write(
-                            *state_slot,
-                            (&raw const term_len).cast(),
-                            size_of::<c_int>(),
-                        )?;
+                        crate::host::spool_write(*state_slot, (&raw const count).cast(), size_of::<i64>())?;
+                        crate::host::spool_write(*state_slot, (&raw const term_len).cast(), size_of::<c_int>())?;
                         crate::host::spool_write(*state_slot, term.cast(), term_len as usize)?;
                     }
                     8 => {
-                        let len =
-                            sift_pg_core::sys::runtime::spool::sift_spool_len((*state_slot).cast());
+                        let len = sift_pg_core::sys::runtime::spool::sift_spool_len((*state_slot).cast());
                         *out_count = len as i64;
                         bm25a_facet_stat_inc(20, len);
                         crate::host::spool_rewind(*state_slot)?;
                     }
                     9 => {
                         let (mut cnt, mut ln) = (0i64, 0 as c_int);
-                        crate::host::spool_read(
-                            *state_slot,
-                            (&raw mut cnt).cast(),
-                            size_of::<i64>(),
-                        )?;
-                        crate::host::spool_read(
-                            *state_slot,
-                            (&raw mut ln).cast(),
-                            size_of::<c_int>(),
-                        )?;
+                        crate::host::spool_read(*state_slot, (&raw mut cnt).cast(), size_of::<i64>())?;
+                        crate::host::spool_read(*state_slot, (&raw mut ln).cast(), size_of::<c_int>())?;
                         crate::host::spool_read(*state_slot, out_buf.cast(), ln as usize)?;
                         *out_count = cnt;
                         *out_len = ln;
@@ -543,14 +505,5 @@ pub(crate) unsafe fn facet_f2_tidbridge_probe_rs(
     n: c_int,
     probed_out: *mut u64,
 ) -> c_int {
-    unsafe {
-        sift_tidbridge_probe_vec(
-            br.cast::<SiftTidBridge>(),
-            tid,
-            live,
-            n,
-            probed_out,
-            ptr::null_mut(),
-        )
-    }
+    unsafe { sift_tidbridge_probe_vec(br.cast::<SiftTidBridge>(), tid, live, n, probed_out, ptr::null_mut()) }
 }

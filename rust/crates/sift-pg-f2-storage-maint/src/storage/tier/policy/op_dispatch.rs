@@ -2,24 +2,19 @@ use super::{CTierPgOp, tier_op_c};
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::storage::abi::consts::SIFT_COMPACT_TRY_JOIN;
 use crate::f2::storage::abi::structs::CSiftCompactCut;
-use crate::f2::storage::abi::{
-    SIFT_PARTENTRY_HAS_COL_DELTA, sift_f2_pg_next_full_xid, sift_f2st_phase_visit,
-};
+use crate::f2::storage::abi::{SIFT_PARTENTRY_HAS_COL_DELTA, sift_f2_pg_next_full_xid, sift_f2st_phase_visit};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::tier::cache::CSiftTierCache;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::{
-    CTierBackend, CTierBackendOps, CTierListing, CTierObjInfo, CTierRangeGet, sift_r3_file_close,
-    sift_r3_file_del, sift_r3_file_get, sift_r3_file_get_batch, sift_r3_file_head,
-    sift_rs_tier_file_list, sift_rs_tier_file_put,
+    CTierBackend, CTierBackendOps, CTierListing, CTierObjInfo, CTierRangeGet, sift_r3_file_close, sift_r3_file_del,
+    sift_r3_file_get, sift_r3_file_get_batch, sift_r3_file_head, sift_rs_tier_file_list, sift_rs_tier_file_put,
 };
 use crate::f2::storage::tier::obj::{SiftTierObjC, SiftTierPartRefC};
 use crate::f2::storage::tier::upload::{CTierObj, CTierReadReq, CTierReadStage};
-use crate::host::{
-    sift_cache_create_context_in, sift_derived_request_for_base, sift_wal_snapshot_conflict,
-};
+use crate::host::{sift_cache_create_context_in, sift_derived_request_for_base, sift_wal_snapshot_conflict};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -55,11 +50,7 @@ unsafe extern "C" fn file_list_tramp(
     page: *mut CTierListing,
     tier_err: *mut SiftTierErrC,
 ) -> c_int {
-    unsafe {
-        pg_global::result_out(SIFT_TIER_OK, |rc| {
-            sift_rs_tier_file_list(be, prefix, page, tier_err, rc)
-        })
-    }
+    unsafe { pg_global::result_out(SIFT_TIER_OK, |rc| sift_rs_tier_file_list(be, prefix, page, tier_err, rc)) }
 }
 static FILE_OPS: CTierBackendOps = CTierBackendOps {
     put: Some(file_put_tramp),
@@ -116,24 +107,14 @@ pub(crate) unsafe fn sift_r3_tier_pf_register_cb(
     pf_slot: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
-            owner_cx,
-            pf_slot_cb_cleanup,
-            pf_slot.cast(),
-            err,
-        )
+        crate::f2::storage::col_delta::sift_host_mcxt_register_cb(owner_cx, pf_slot_cb_cleanup, pf_slot.cast(), err)
     })
 }
 pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
     rel: *mut HostRel,
     remote: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(rel, remote.cast())
-                .cast()
-        })
-    }
+    unsafe { pg_try(move || crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(rel, remote.cast()).cast()) }
 }
 pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
     obj: *mut CTierObj,
@@ -142,11 +123,7 @@ pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::tier::obj::sift_tier_obj_digest(
-                obj.cast::<SiftTierObjC>(),
-                crc,
-                sha,
-            );
+            crate::f2::storage::tier::obj::sift_tier_obj_digest(obj.cast::<SiftTierObjC>(), crc, sha);
         })
     }
 }
@@ -238,14 +215,7 @@ pub(crate) unsafe fn sift_r3_be_put_empty_try(
         pg_try(move || {
             let empty: CTierSrc = sift_pg_base::zero::FromZeros::new_zeroed();
             match be_ops(be).put {
-                Some(f) => f(
-                    be,
-                    key,
-                    (&raw const empty).cast(),
-                    sha256_hex,
-                    info,
-                    tier_err,
-                ),
+                Some(f) => f(be, key, (&raw const empty).cast(), sha256_hex, info, tier_err),
                 None => SIFT_TIER_OK,
             }
         })
@@ -268,13 +238,9 @@ pub(crate) unsafe fn sift_r3_be_upload_try(
             let src_p = (&raw const obj_ref.src).cast::<CTierSrc>();
             let ops = be_ops(be);
             if use_multipart {
-                ops.multipart.map_or(SIFT_TIER_OK, |f| {
-                    f(be, key, src_p.cast(), crc, sha, info, tier_err)
-                })
+                ops.multipart.map_or(SIFT_TIER_OK, |f| f(be, key, src_p.cast(), crc, sha, info, tier_err))
             } else {
-                ops.put.map_or(SIFT_TIER_OK, |f| {
-                    f(be, key, src_p.cast(), sha_hex, info, tier_err)
-                })
+                ops.put.map_or(SIFT_TIER_OK, |f| f(be, key, src_p.cast(), sha_hex, info, tier_err))
             }
         })
     }
@@ -336,14 +302,7 @@ pub(crate) unsafe fn sift_r3_pf_read_try(
     unsafe {
         *handled = false;
         pg_try(move || {
-            crate::f2::storage::tier::remote_api::sift_tier_pf_read(
-                pf.cast(),
-                off,
-                len,
-                dst,
-                handled,
-                tier_err,
-            )
+            crate::f2::storage::tier::remote_api::sift_tier_pf_read(pf.cast(), off, len, dst, handled, tier_err)
         })
     }
 }
@@ -354,10 +313,8 @@ pub(crate) fn dispatch_tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftE
             11 if a.n0 != 0 && a.n0 != 1 => tier_op_c(op, a),
             6 => {
                 let parent = a.p1;
-                a.p0 = pg_try(move || {
-                    sift_cache_create_context_in(parent.cast(), c"sift cache tier policy".as_ptr())
-                })?
-                .cast();
+                a.p0 = pg_try(move || sift_cache_create_context_in(parent.cast(), c"sift cache tier policy".as_ptr()))?
+                    .cast();
                 Ok(())
             }
             26 => {
@@ -387,53 +344,43 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     if a.n0 == 0 {
                         crate::f2::storage::tier::build_anchor::sift_tier_lock_part(a.rel, a.u0);
                     } else {
-                        a.b0 = crate::f2::storage::tier::build_anchor::sift_tier_lock_compaction(
-                            a.rel, a.u0,
-                        );
+                        a.b0 = crate::f2::storage::tier::build_anchor::sift_tier_lock_compaction(a.rel, a.u0);
                     }
                 }
                 12 => {
                     let e_ref = &*a.e;
                     let anc = if (e_ref.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                        crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(
-                            a.rel,
-                            a.e.cast(),
-                        )
+                        crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(a.rel, a.e.cast())
                     } else {
                         sift_pg_base::zero::FromZeros::new_zeroed()
                     };
-                    a.b0 = crate::f2::storage::compact::core::sift_drop_time_dirty(
-                        (&raw const anc).cast(),
-                        a.n0,
-                    );
+                    a.b0 = crate::f2::storage::compact::core::sift_drop_time_dirty((&raw const anc).cast(), a.n0);
                 }
                 13 => {
                     let part_id = (&*a.e).part_id;
                     let mut rel_ext = ptr::null_mut();
-                    let mut nrel =
-                        crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
+                    let mut nrel = crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
+                        a.rel,
+                        part_id,
+                        a.p0,
+                        a.n0,
+                        a.p1.cast(),
+                        a.n1,
+                        a.b0,
+                        &mut rel_ext,
+                    );
+                    if a.b0 && a.n1 > 0 {
+                        nrel = crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(
                             a.rel,
-                            part_id,
-                            a.p0,
+                            a.store,
+                            part_id as u32,
+                            a.p0.cast(),
                             a.n0,
                             a.p1.cast(),
                             a.n1,
-                            a.b0,
                             &mut rel_ext,
+                            nrel,
                         );
-                    if a.b0 && a.n1 > 0 {
-                        nrel =
-                            crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(
-                                a.rel,
-                                a.store,
-                                part_id as u32,
-                                a.p0.cast(),
-                                a.n0,
-                                a.p1.cast(),
-                                a.n1,
-                                &mut rel_ext,
-                                nrel,
-                            );
                     }
                     a.p2 = rel_ext.cast();
                     a.n2 = nrel;
@@ -446,11 +393,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                         a.p1.cast(),
                         a.n1,
                     );
-                    let _ = sift_wal_snapshot_conflict(
-                        a.rel,
-                        INVALID_BLOCK_NUMBER,
-                        sift_f2_pg_next_full_xid(),
-                    );
+                    let _ = sift_wal_snapshot_conflict(a.rel, INVALID_BLOCK_NUMBER, sift_f2_pg_next_full_xid());
                 }
                 15 => {
                     let ed = CSiftManifestEdit {
@@ -477,11 +420,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     let e_ref = &*a.e;
                     let store_ref = &*a.store;
                     let mut res: CSiftCompactResult = sift_pg_base::zero::FromZeros::new_zeroed();
-                    let cut = CSiftCompactCut {
-                        slot: a.n1,
-                        at: a.i0,
-                        ..sift_pg_base::zero::FromZeros::new_zeroed()
-                    };
+                    let cut = CSiftCompactCut { slot: a.n1, at: a.i0, ..sift_pg_base::zero::FromZeros::new_zeroed() };
                     let _ = crate::f2::storage::compact::runner::compact_api::sift_partition_compact_opts(
                         a.rel,
                         e_ref.part_id,
@@ -500,17 +439,10 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                 }
                 17 => {
                     let part_id = (&*a.e).part_id as u32;
-                    a.p0 = crate::f2::storage::part::base::api::sift_part_open_desc(
-                        a.rel,
-                        a.d.cast(),
-                        part_id,
-                    )
-                    .cast();
+                    a.p0 = crate::f2::storage::part::base::api::sift_part_open_desc(a.rel, a.d.cast(), part_id).cast();
                 }
                 18 => {
-                    a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(
-                        a.rel, a.part,
-                    );
+                    a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(a.rel, a.part);
                 }
                 19 => {
                     a.b0 = part_has_col_delta(a.rel, a.e);

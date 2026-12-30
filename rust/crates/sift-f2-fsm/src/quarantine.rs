@@ -7,9 +7,8 @@ use sift_host::{BlockNo, SiftError};
 use crate::pages::{FsmListPage, FsmRootPage};
 use crate::wire::{
     INVALID_FULL_XID, SIFT_FSM_LAG_MIN_BLOCKS, SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_PAGE_DIRECTORY,
-    SIFT_FSM_PIN_BACKPRESSURE_PCT, SIFT_FSM_PIN_MIN_BLOCKS, SIFT_FSM_QUEUE_CAP,
-    SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmRootV2, SiftQueueDirectory,
-    SiftShrinkBlock,
+    SIFT_FSM_PIN_BACKPRESSURE_PCT, SIFT_FSM_PIN_MIN_BLOCKS, SIFT_FSM_QUEUE_CAP, SIFT_TAIL_SHRINK_FREE_PCT,
+    SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmRootV2, SiftQueueDirectory, SiftShrinkBlock,
 };
 
 #[inline]
@@ -137,11 +136,7 @@ pub(crate) fn xid_matured(
 /// Preview horizon used before taking `AccessExclusiveLock` (`preview_horizon` in `shrink.c`).
 #[inline]
 pub const fn preview_horizon(standby_conflicts: bool, standby: u64, next_xid: u64) -> u64 {
-    if !standby_conflicts && standby == next_xid {
-        INVALID_FULL_XID
-    } else {
-        standby
-    }
+    if !standby_conflicts && standby == next_xid { INVALID_FULL_XID } else { standby }
 }
 
 /// Clamps `standby` with `feedback_horizon` when standby conflicts are active and a standby
@@ -220,8 +215,7 @@ pub const fn tail_enough(blocks: u64, total: u32, relocated: bool) -> bool {
     if relocated {
         blocks > 0
     } else {
-        blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS
-            && blocks * 100 >= (total as u64) * SIFT_TAIL_SHRINK_FREE_PCT
+        blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS && blocks * 100 >= (total as u64) * SIFT_TAIL_SHRINK_FREE_PCT
     }
 }
 
@@ -240,8 +234,7 @@ impl TailCoarse {
     pub fn from_root(root: &FsmRootPage, hw: u32, nblocks: u32) -> Self {
         let reusable = root.meta.reusable_blocks();
         let quarantine = root.meta.quarantine_blocks;
-        let meta_free =
-            u64::from(root.meta.meta_free_count) + u64::from(root.meta.pool_mask.count_ones());
+        let meta_free = u64::from(root.meta.meta_free_count) + u64::from(root.meta.pool_mask.count_ones());
         let struct_pending = root.struct_queue.blocks;
         let beyond_hw = u64::from(nblocks.saturating_sub(hw));
         Self {
@@ -270,27 +263,17 @@ pub fn quarantine_backpressure_eval(
     extra_blocks: u64,
     horizons: &FsmHorizons,
 ) -> bool {
-    let min_req = if min_blocks == 0 {
-        SIFT_FSM_PIN_MIN_BLOCKS
-    } else {
-        min_blocks
-    };
+    let min_req = if min_blocks == 0 { SIFT_FSM_PIN_MIN_BLOCKS } else { min_blocks };
     if mvcc_blocks < min_req {
         return false;
     }
     let total_mvcc = mvcc_blocks.saturating_add(extra_blocks);
     let eff_hw = u64::from(hw.min(nblocks));
-    let live = if eff_hw > not_live {
-        eff_hw - not_live
-    } else {
-        1
-    };
+    let live = if eff_hw > not_live { eff_hw - not_live } else { 1 };
     if total_mvcc * 100 < live * SIFT_FSM_PIN_BACKPRESSURE_PCT {
         return false;
     }
-    xid_precedes(horizons.horizon_xid, horizons.next_xid)
-        || horizons.vacuum_reading
-        || horizons.standby_streams
+    xid_precedes(horizons.horizon_xid, horizons.next_xid) || horizons.vacuum_reading || horizons.standby_streams
 }
 
 /// Evaluates `SiftShrinkBlock` from peek + tail blocker (`sift_fsm_shrink_block`).
@@ -305,10 +288,7 @@ pub fn eval_shrink_block(
     if (peek.blocks > 0 && peek.vacuum_reading) || blocker == "structural_reader" {
         return SiftShrinkBlock::Lock;
     }
-    let tail_pinned = matches!(
-        tail_blocker,
-        SiftShrinkBlock::TailPinned | SiftShrinkBlock::MetaSlabPinned
-    );
+    let tail_pinned = matches!(tail_blocker, SiftShrinkBlock::TailPinned | SiftShrinkBlock::MetaSlabPinned);
     if blocker == "replay_floor"
         || (matches!(blocker, "feedback_xmin" | "safety_window")
             && (!tail_pinned || tail_enough(peek.blocks, nblocks, false)))
@@ -344,44 +324,21 @@ pub(crate) struct QueueTree {
 impl QueueTree {
     pub(crate) fn from_page(blk: BlockNo, page: &FsmListPage) -> Self {
         let Some(dir) = page.directory else {
-            let dir = SiftQueueDirectory {
-                rank: u32::MAX,
-                ..SiftQueueDirectory::default()
-            };
-            return Self {
-                blk,
-                dir,
-                summary: SiftFsmRootV2::default(),
-                next: page.next_blk,
-                local_count: 0,
-            };
+            let dir = SiftQueueDirectory { rank: u32::MAX, ..SiftQueueDirectory::default() };
+            return Self { blk, dir, summary: SiftFsmRootV2::default(), next: page.next_blk, local_count: 0 };
         };
         let local_count = page.raw_pad >> 16;
         let mut summary = SiftFsmRootV2::default();
         quarantine_note_count(&mut summary, dir.min_safexid, local_count);
         quarantine_note_count(&mut summary, dir.children_min, dir.children_count);
-        Self {
-            blk,
-            dir,
-            summary,
-            next: page.next_blk,
-            local_count,
-        }
+        Self { blk, dir, summary, next: page.next_blk, local_count }
     }
 }
 
 fn join_children(dir: &mut SiftQueueDirectory, left: &QueueTree, right: &QueueTree) {
     let mut summary = SiftFsmRootV2::default();
-    quarantine_note_count(
-        &mut summary,
-        left.summary.quarantine_min_safexid,
-        left.summary.quarantine_min_count,
-    );
-    quarantine_note_count(
-        &mut summary,
-        right.summary.quarantine_min_safexid,
-        right.summary.quarantine_min_count,
-    );
+    quarantine_note_count(&mut summary, left.summary.quarantine_min_safexid, left.summary.quarantine_min_count);
+    quarantine_note_count(&mut summary, right.summary.quarantine_min_safexid, right.summary.quarantine_min_count);
     dir.children_min = summary.quarantine_min_safexid;
     dir.children_count = summary.quarantine_min_count;
     dir.rank = left.dir.rank + 1;
@@ -417,9 +374,7 @@ impl QueueForest {
             self.trees.truncate(n - 2);
         }
         if self.trees.len() >= 32 {
-            return Err(SiftError::corrupt_index(
-                "skew binary quarantine forest exceeded 32 roots",
-            ));
+            return Err(SiftError::corrupt_index("skew binary quarantine forest exceeded 32 roots"));
         }
         page.flags |= SIFT_FSM_PAGE_DIRECTORY;
         page.directory = Some(dir);
@@ -464,13 +419,7 @@ pub const fn eval_struct_head_block(
 
 /// Classifies the tail shrink blocker given reusable/tail block counts and end-slab state
 /// (`fsm_quarantine/ops.rs:tail_blocker_inner`).
-pub fn eval_tail_blocker(
-    nblocks: u32,
-    eff_hw: u32,
-    reusable: u64,
-    tail: u64,
-    end_slab: bool,
-) -> SiftShrinkBlock {
+pub fn eval_tail_blocker(nblocks: u32, eff_hw: u32, reusable: u64, tail: u64, end_slab: bool) -> SiftShrinkBlock {
     if nblocks <= 2 || reusable == 0 || !tail_enough(reusable, eff_hw, false) {
         return SiftShrinkBlock::Open;
     }
@@ -501,10 +450,6 @@ pub fn summarize_queue_extents(exts: &[crate::wire::SiftFsmExtent]) -> (u32, u64
         }
     }
     let pad = (count << 16) | (slot as u32);
-    let min_xid = if count != 0 {
-        exts[slot].fence
-    } else {
-        INVALID_FULL_XID
-    };
+    let min_xid = if count != 0 { exts[slot].fence } else { INVALID_FULL_XID };
     (pad, min_xid)
 }

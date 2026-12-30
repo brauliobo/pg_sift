@@ -1,9 +1,8 @@
 use crate::plan::consts::{TAG_VAR, TAG_WINDOWFUNC};
 use crate::plan::cost::model::{
     SiftCardEst, SiftCardQuery, SiftCardStatsView, SiftCostInputs, SiftRsAggChooseWorkersArgs,
-    SiftRsAggEstimateCostArgs, SiftRsPbCostParams, sift_rs_agg_choose_workers,
-    sift_rs_agg_cold_share, sift_rs_agg_estimate_cost, sift_rs_card_estimate,
-    sift_rs_card_sample_kept,
+    SiftRsAggEstimateCostArgs, SiftRsPbCostParams, sift_rs_agg_choose_workers, sift_rs_agg_cold_share,
+    sift_rs_agg_estimate_cost, sift_rs_card_estimate, sift_rs_card_sample_kept,
 };
 use crate::plan::host::pg;
 use crate::plan::ir::shape_refuse::{
@@ -13,8 +12,8 @@ use crate::plan::ir::shape_refuse::{
 use crate::plan::pb::backend;
 use crate::plan::pb::backend::query;
 use crate::plan::pb::{
-    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, node_tag,
-    pg_lappend, pg_list_make3, pg_pstrdup, pg_pstrdup_c,
+    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, node_tag, pg_lappend,
+    pg_list_make3, pg_pstrdup, pg_pstrdup_c,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -23,8 +22,8 @@ use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_col::scope_options::{
-    SiftRsScopeParsed, SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col,
-    sift_rs_scope_parsed_drop, sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
+    SiftRsScopeParsed, SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
+    sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
 };
 const SCP_SCOPE_IN: c_int = 8;
 use crate::abi::consts::SIFT_SCOPE_MAX;
@@ -109,10 +108,7 @@ pub unsafe extern "C" fn sift_agg_choose_workers(
         })
     }
 }
-fn card_ensure_query_cols(
-    s: *const SiftCardStatsView,
-    q: *const SiftCardQuery,
-) -> Result<(), SiftError> {
+fn card_ensure_query_cols(s: *const SiftCardStatsView, q: *const SiftCardQuery) -> Result<(), SiftError> {
     unsafe {
         let (Some(sv), Some(qv)) = (s.as_ref(), q.as_ref()) else {
             return Ok(());
@@ -156,18 +152,12 @@ pub fn card_estimate_rs(
     unsafe { sift_rs_card_estimate(s, q, out) };
     Ok(())
 }
-pub fn card_sample_kept_rs(
-    s: *const SiftCardStatsView,
-    q: &SiftCardQuery,
-    kept: *mut bool,
-) -> Result<(), SiftError> {
+pub fn card_sample_kept_rs(s: *const SiftCardStatsView, q: &SiftCardQuery, kept: *mut bool) -> Result<(), SiftError> {
     card_ensure_query_cols(s, q)?;
     unsafe { sift_rs_card_sample_kept(s, q, kept) };
     Ok(())
 }
-pub(super) fn freg_create_rs(
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(super) fn freg_create_rs(cx: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
     let lim = query::pivot_filters() as u32;
     let rs = sift_rs_freg_create(lim);
     backend::run::path_properties::freg_own(
@@ -177,11 +167,7 @@ pub(super) fn freg_create_rs(
     )
     .inspect_err(|_| unsafe { sift_rs_freg_drop(rs.cast()) })
 }
-pub unsafe extern "C" fn sift_freg_add(
-    r: *mut CSiftFilterReg,
-    canon: *const c_void,
-    len: u32,
-) -> c_int {
+pub unsafe extern "C" fn sift_freg_add(r: *mut CSiftFilterReg, canon: *const c_void, len: u32) -> c_int {
     unsafe {
         let Some(reg) = r.as_ref() else {
             return -1;
@@ -326,22 +312,14 @@ pub fn plan_shape_rs(
     if !sec_ok {
         return Ok(false);
     }
-    Ok((rte_stored && !inh)
-        || (relkind == RELKIND_PARTITIONED_TABLE && inh && !part_scheme.is_null()))
+    Ok((rte_stored && !inh) || (relkind == RELKIND_PARTITIONED_TABLE && inh && !part_scheme.is_null()))
 }
 #[inline]
-fn list_has_member(
-    list: *mut sift_abi::PgList,
-    node: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+fn list_has_member(list: *mut sift_abi::PgList, node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if list.is_null() {
         return Ok(false);
     }
-    let target_tag = if !node.is_null() {
-        node_tag(node.cast())
-    } else {
-        0
-    };
+    let target_tag = if !node.is_null() { node_tag(node.cast()) } else { 0 };
     let mut need_equal = false;
     for &elem in crate::plan::host::client::ptr_list_ptrs(list.cast()) {
         if elem == node.cast() {
@@ -380,11 +358,7 @@ fn dependent_cols_walk(
             false
         };
         let is_grouped_var = if !is_top_var {
-            if list_has_member(grouped.cast(), p)? {
-                pg::ast_has_vars(p.cast())? != 0
-            } else {
-                false
-            }
+            if list_has_member(grouped.cast(), p)? { pg::ast_has_vars(p.cast())? != 0 } else { false }
         } else {
             false
         };
@@ -395,9 +369,7 @@ fn dependent_cols_walk(
         Ok(crate::plan::cte::tree::WalkCtrl::Recurse)
     })
 }
-pub fn group_exprs_of_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pi = query::planner_info(root);
     let parse = pi.parse;
     let proc_gc = pi.group_clause;
@@ -419,10 +391,7 @@ pub fn group_exprs_of_rs(
     }
     Ok(keys.cast())
 }
-pub fn scope_parse_rs(
-    text: *const c_char,
-    err_out: *mut *const c_char,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn scope_parse_rs(text: *const c_char, err_out: *mut *const c_char) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let mut eb = sift_abi::SiftErrBuf::default();
         let mut parsed = ptr::null_mut();
@@ -446,9 +415,7 @@ pub fn scope_parse_rs(
         res
     }
 }
-fn materialize_scope_parsed(
-    parsed: *mut SiftRsScopeParsed,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn materialize_scope_parsed(parsed: *mut SiftRsScopeParsed) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let all = backend::run::path_properties::new_specs()?;
         let n = (sift_rs_scope_parsed_len(parsed) as usize).min(SIFT_SCOPE_MAX);
@@ -511,8 +478,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
         if pairs.is_null() || member_att <= 0 {
             return Ok(ptr::null_mut());
         }
-        let attname =
-            pg::attribute_name(indrelid as u64, member_att as i64, 1)?.cast::<core::ffi::c_char>();
+        let attname = pg::attribute_name(indrelid as u64, member_att as i64, 1)?.cast::<core::ffi::c_char>();
         let qid = pg::quote_name(attname.cast())?.cast::<core::ffi::c_char>();
         let message = backend::run::path_properties::scope_message(qid.cast(), pairs.cast())?;
         message.cast()
@@ -532,8 +498,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     if text_str.is_empty() || text_str == "off" {
         return Ok(ptr::null_mut());
     }
-    let cached =
-        backend::run::path_properties::cached_specs(relid, text_ptr as *mut sift_abi::PgNode)?;
+    let cached = backend::run::path_properties::cached_specs(relid, text_ptr as *mut sift_abi::PgNode)?;
     if !cached.is_null() {
         return Ok(cached);
     }
@@ -543,10 +508,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     let specs = scope_parse_rs(text_ptr, &raw mut parse_err)?;
     if specs.is_null() {
         drop(_mcxt);
-        backend::run::scope_error(
-            text_ptr as *mut sift_abi::PgNode,
-            parse_err as *mut sift_abi::PgNode,
-        )?;
+        backend::run::scope_error(text_ptr as *mut sift_abi::PgNode, parse_err as *mut sift_abi::PgNode)?;
         return Ok(ptr::null_mut());
     }
     let kept_text = pg_pstrdup(text_str)?;

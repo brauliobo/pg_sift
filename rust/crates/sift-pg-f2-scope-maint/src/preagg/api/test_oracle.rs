@@ -2,12 +2,7 @@ use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::sift_dv_read;
 use crate::f2::preagg::pdl::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
 #[inline]
-unsafe fn sift_part_open(
-    rel: *mut sift_abi::HostRel,
-    blk: u32,
-    gen_val: u64,
-    pid: u32,
-) -> *mut CPart {
+unsafe fn sift_part_open(rel: *mut sift_abi::HostRel, blk: u32, gen_val: u64, pid: u32) -> *mut CPart {
     unsafe { (crate::host::sift_part_open(rel, blk, gen_val, pid)).cast() }
 }
 #[inline]
@@ -20,28 +15,27 @@ use super::abi::{CDv, CGranuleView, CPart, CStrCell};
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_dist_read, sift_preagg_gran_read, sift_preagg_part_open};
 use crate::f2::consts::{
-    SIFT_GDESC_PREAGG_SKIP, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
-    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF,
+    SIFT_GDESC_PREAGG_SKIP, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PM_HAS_NAN,
+    SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF,
 };
 use crate::f2::consts::{SIFT_PAG_DIST_LIST_MAX, SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
 use crate::f2::preagg::common::{
-    SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
+    SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
+    SIFT_PREAGG_MAX_MEAS,
 };
 use crate::f2::preagg::part::excl_union_u16 as sift_excl_union_u16;
 use crate::host::{host_alloc_bytes, sift_dv_granule, sift_granule_part_dict};
 use crate::preagg::api::am::sift_preagg_dist_values;
 use crate::shared::{
-    CPreaggGran, CPreaggPart, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc, SiftPreaggDistRef,
-    SiftPreaggGroupHdr, SiftPreaggMeasure,
+    CPreaggGran, CPreaggPart, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
+    SiftPreaggMeasure,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{
-    SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32,
-    SIFT_PDIM_NULLFLAG,
+    SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32, SIFT_PDIM_NULLFLAG,
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 const SIFT_PREAGG_SPARSE_PRED_MAX: u16 = 128;
@@ -60,7 +54,9 @@ const fn sift_preagg_excl_ok(nrows: u32, nexcl: u32, ndead: u32, n_is_null_preds
 const fn sift_preagg_delta_ok(nrows: u32, ndead: u32) -> bool {
     sift_preagg_excl_ok(nrows, ndead, ndead, 0)
 }
-pub use sift_f2_preagg::api_test_oracle_abi_types::{CCheckTally, CExclTally, CPreaggExclArg, CPreaggIndexArg, CPreaggTally};
+pub use sift_f2_preagg::api_test_oracle_abi_types::{
+    CCheckTally, CExclTally, CPreaggExclArg, CPreaggIndexArg, CPreaggTally,
+};
 #[derive(Copy, Clone, Default)]
 struct OMeas {
     cnt: u64,
@@ -97,12 +93,7 @@ struct OracleCols {
 }
 use super::exec_read::sift_granule_open_part;
 #[inline]
-unsafe fn sift_granule_nonnull_rows(
-    v: *const CGranuleView,
-    col: c_int,
-    out: *mut u16,
-    cap: u16,
-) -> u16 {
+unsafe fn sift_granule_nonnull_rows(v: *const CGranuleView, col: c_int, out: *mut u16, cap: u16) -> u16 {
     unsafe { crate::host::sift_granule_nonnull_rows(v.cast(), col, out, cap) }
 }
 #[inline]
@@ -114,9 +105,7 @@ unsafe fn sift_part_read_nonnull_rows(
     out: *mut u16,
     cap: u16,
 ) -> u16 {
-    unsafe {
-        crate::host::sift_part_read_nonnull_rows(rel.cast(), p.cast(), gd.cast(), col, out, cap)
-    }
+    unsafe { crate::host::sift_part_read_nonnull_rows(rel.cast(), p.cast(), gd.cast(), col, out, cap) }
 }
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 #[inline]
@@ -126,9 +115,7 @@ unsafe fn sift_part_read_granule(
     g: u32,
     gd: *mut CSiftGranuleDesc,
 ) -> *mut c_char {
-    unsafe {
-        crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd.cast())
-    }
+    unsafe { crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd.cast()) }
 }
 use crate::f2::preagg::common::{sift_granule_chunk_len, sift_granule_f8, sift_granule_ints};
 #[inline]
@@ -151,11 +138,7 @@ pub(super) fn all_reads() -> SiftPreaggReadsC {
     }
 }
 #[inline]
-unsafe fn pag_group(
-    cd: &SiftPreaggCubeDesc,
-    cells: *const c_void,
-    c: u32,
-) -> *const SiftPreaggGroupHdr {
+unsafe fn pag_group(cd: &SiftPreaggCubeDesc, cells: *const c_void, c: u32) -> *const SiftPreaggGroupHdr {
     unsafe { cells.byte_add((c as usize) * cd.cell_size()).cast() }
 }
 #[inline]
@@ -169,17 +152,8 @@ unsafe fn pag_dist_ref(
     d: usize,
     b: usize,
 ) -> *const SiftPreaggDistRef {
-    let nb = if cd.bin_meas != 0 {
-        SIFT_PAG_NBINS + 1
-    } else {
-        1
-    };
-    unsafe {
-        gh.cast::<u8>()
-            .add(cd.refs_offset())
-            .cast::<SiftPreaggDistRef>()
-            .add(d * nb + b)
-    }
+    let nb = if cd.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
+    unsafe { gh.cast::<u8>().add(cd.refs_offset()).cast::<SiftPreaggDistRef>().add(d * nb + b) }
 }
 #[inline]
 fn sum_add_i128(lo: &mut u64, hi: &mut i64, x: i64) {
@@ -193,10 +167,7 @@ unsafe fn dict_code(pd: &SiftPartDictC, p: *const c_char, len: u32) -> i64 {
             let o0 = *pd.off.add(c);
             let o1 = *pd.off.add(c + 1);
             if o1 - o0 == len {
-                let s = sift_pg_base::guard::opt_slice(
-                    pd.bytes.cast::<u8>().add(o0 as usize),
-                    len as usize,
-                );
+                let s = sift_pg_base::guard::opt_slice(pd.bytes.cast::<u8>().add(o0 as usize), len as usize);
                 let q = sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize);
                 if s == q {
                     return c as i64;
@@ -223,19 +194,11 @@ unsafe fn oracle_ints(
             sift_granule_ints(v, leaf, *out, *isnull);
         } else {
             let sc = host_alloc_array::<CStrCell>(cn, true);
-            let pd =
-                sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast::<SiftPartDictC>();
+            let pd = sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast::<SiftPartDictC>();
             sift_granule_strs(v, leaf, sc);
-            for (r, cell) in sift_pg_base::guard::opt_slice(sc, n.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (r, cell) in sift_pg_base::guard::opt_slice(sc, n.max(0) as usize).iter().enumerate() {
                 *(*isnull).add(r) = cell.isnull;
-                *(*out).add(r) = if cell.isnull {
-                    0
-                } else {
-                    dict_code(&*(pd), cell.p, cell.len)
-                };
+                *(*out).add(r) = if cell.isnull { 0 } else { dict_code(&*(pd), cell.p, cell.len) };
             }
         }
     }
@@ -245,14 +208,7 @@ unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: *const CGranuleView, oc: &mut 
         let nr = oc.nr;
         for d in 0..usize::from(cd.ndims) {
             let dk = cd.dim_kind[d];
-            oracle_ints(
-                v,
-                c_int::from(cd.dim_leaf[d]),
-                dk == SIFT_PDIM_DICT32,
-                nr,
-                &mut oc.dim[d],
-                &mut oc.dnull[d],
-            );
+            oracle_ints(v, c_int::from(cd.dim_leaf[d]), dk == SIFT_PDIM_DICT32, nr, &mut oc.dim[d], &mut oc.dnull[d]);
             if dk == SIFT_PDIM_NULLFLAG {
                 for r in 0..(nr as usize) {
                     *oc.dim[d].add(r) = i64::from(!*oc.dnull[d].add(r));
@@ -313,11 +269,7 @@ fn omeas_add(a: &mut OMeas, cd: &SiftPreaggCubeDesc, m: usize, oc: &OracleCols, 
             a.nanv = if a.cnt == 1 {
                 x
             } else {
-                sift_host_test_nan_add(
-                    cd.meas_kind[m] == SIFT_PMEAS_F4,
-                    if a.nanv.is_nan() { a.nanv } else { 0.0 },
-                    x,
-                )
+                sift_host_test_nan_add(cd.meas_kind[m] == SIFT_PMEAS_F4, if a.nanv.is_nan() { a.nanv } else { 0.0 }, x)
             };
         }
         if x.is_nan() {
@@ -352,12 +304,7 @@ fn odist_add(g: &mut OGrp, d: usize, x: i64) {
         g.nd[d] += 1;
     }
 }
-unsafe fn oracle_groups(
-    cd: &SiftPreaggCubeDesc,
-    oc: &OracleCols,
-    excluded: *const bool,
-    ng: &mut usize,
-) -> *mut OGrp {
+unsafe fn oracle_groups(cd: &SiftPreaggCubeDesc, oc: &OracleCols, excluded: *const bool, ng: &mut usize) -> *mut OGrp {
     unsafe {
         let grp = host_alloc_array::<OGrp>(ORACLE_MAX_GROUPS, true);
         let mut n = 0usize;
@@ -409,11 +356,7 @@ unsafe fn oracle_groups(
 }
 #[inline]
 fn sift_f8_quiet(x: f64) -> f64 {
-    if x.is_nan() {
-        f64::from_bits(x.to_bits() | (1u64 << 51))
-    } else {
-        x
-    }
+    if x.is_nan() { f64::from_bits(x.to_bits() | (1u64 << 51)) } else { x }
 }
 fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
     if pm.count_nonnull != o.cnt {
@@ -424,9 +367,7 @@ fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
         let sum_hi = pm.words[1] as i64;
         let min_i = pm.words[2] as i64;
         let max_i = pm.words[3] as i64;
-        return sum_hi == o.sum_hi
-            && sum_lo == o.sum_lo
-            && (o.cnt == 0 || (min_i == o.mn && max_i == o.mx));
+        return sum_hi == o.sum_hi && sum_lo == o.sum_lo && (o.cnt == 0 || (min_i == o.mn && max_i == o.mx));
     }
     let sum_hi = f64::from_bits(pm.words[0]);
     let sum_lo = f64::from_bits(pm.words[1]);
@@ -437,18 +378,13 @@ fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
     let has_nan = (pm.flags & SIFT_PM_HAS_NAN) != 0;
     let has_pinf = (pm.flags & SIFT_PM_HAS_PINF) != 0;
     let has_ninf = (pm.flags & SIFT_PM_HAS_NINF) != 0;
-    if has_nan != o.nanv.is_nan() || has_pinf != o.pinf || has_ninf != o.ninf || nonnan != o.nonnan
-    {
+    if has_nan != o.nanv.is_nan() || has_pinf != o.pinf || has_ninf != o.ninf || nonnan != o.nonnan {
         return false;
     }
     let val_ok = if o.nanv.is_nan() {
         let pm_nan = if sum_hi.is_nan() { sum_hi } else { f64::NAN };
         let nan = if sum_lo.is_nan() { sum_lo } else { pm_nan };
-        let nan_sum = if pm.count_nonnull == 1 {
-            nan
-        } else {
-            sift_f8_quiet(nan)
-        };
+        let nan_sum = if pm.count_nonnull == 1 { nan } else { sift_f8_quiet(nan) };
         nan_sum.to_bits() == o.nanv.to_bits()
     } else {
         (sum - o.fsum).abs() <= 1e-12 * (o.fsum.abs() + 1.0) && (!nonnan || max_f == o.fmax)
@@ -466,11 +402,7 @@ unsafe fn dist_matches(
     unsafe {
         let mut vals = [0i64; SIFT_GRANULE_ROWS];
         let mut n = 0usize;
-        let nb = if cd.bin_meas != 0 {
-            SIFT_PAG_NBINS + 1
-        } else {
-            1
-        };
+        let nb = if cd.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
         for b in 0..nb {
             let r = pag_dist_ref(cd, gh, d, b);
             let mode = (*r).mode & SIFT_PDIST_MODE_MASK;
@@ -554,11 +486,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
                 continue;
             }
             for m in 0..usize::from(cd.nmeasures) {
-                if !meas_matches(
-                    &*pag_measure(gh, m),
-                    &(*found).m[m],
-                    cd.meas_kind[m] >= SIFT_PMEAS_F4,
-                ) {
+                if !meas_matches(&*pag_measure(gh, m), &(*found).m[m], cd.meas_kind[m] >= SIFT_PMEAS_F4) {
                     bad += 1;
                 }
             }
@@ -693,10 +621,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
                 }
                 t.corrected += 1;
                 let dead = host_alloc_bytes(usize::from(gd.nrows).max(1), true).cast::<bool>();
-                mark_dead(
-                    sift_pg_base::guard::opt_slice_mut(dead, usize::from(gd.nrows)),
-                    rows,
-                );
+                mark_dead(sift_pg_base::guard::opt_slice_mut(dead, usize::from(gd.nrows)), rows);
                 if sift_rs_test_preagg_cube_diff(rel, pp, k, &gran, &v, dead) > 0 {
                     t.mismatched += 1;
                 }
@@ -735,8 +660,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let k = dim_cube(pp, a.dim);
             let nr = c_int::from(gd.nrows);
             let nd = rows.len() as i32;
-            let all =
-                host_alloc_bytes((nr.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
+            let all = host_alloc_bytes((nr.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
             let un = host_alloc_bytes(((nr + 1) as usize) * size_of::<u16>(), false).cast::<u16>();
             let nall = sift_granule_nonnull_rows(&v, a.nullcol, all, nr as u16);
             let nlim = sift_part_read_nonnull_rows(rel, p, dir.add(g as usize), a.nullcol, un, cap);
@@ -764,29 +688,14 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let csz = (*pp).cube[k as usize].cell_size();
             let cells_copy = host_alloc_bytes((gran.ncells.max(1) as usize) * csz, false);
             if gran.ncells > 0 {
-                sift_pg_base::guard::copy_opt(
-                    gran.cells.cast::<u8>(),
-                    cells_copy,
-                    (gran.ncells as usize) * csz,
-                );
+                sift_pg_base::guard::copy_opt(gran.cells.cast::<u8>(), cells_copy, (gran.ncells as usize) * csz);
             }
             let mut gran2 = gran;
             gran2.cells = cells_copy.cast();
-            gran2.dist = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
+            gran2.dist = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             let cd = &(*pp).cube[k as usize];
             let naive_ok = (nd == 0
-                || sift_preagg_v2_subtract(
-                    cd,
-                    &mut gran2,
-                    (&raw const v),
-                    rows.as_ptr(),
-                    nd as u16,
-                    &reads,
-                ))
+                || sift_preagg_v2_subtract(cd, &mut gran2, (&raw const v), rows.as_ptr(), nd as u16, &reads))
                 && sift_preagg_v2_subtract(cd, &mut gran2, (&raw const v), all, nall, &reads)
                 && sift_rs_test_preagg_cube_diff(rel, pp, k, &gran2, &v, excluded) == 0;
             if !naive_ok {

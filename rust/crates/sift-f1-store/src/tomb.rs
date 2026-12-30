@@ -94,9 +94,7 @@ impl SiftTomb {
     pub(crate) fn set_body_payload(&mut self, data: &[u8; SIFT_DV_SLOT_BYTES]) {
         self.xid = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
         self.cid = u32::from_le_bytes([data[4], data[5], data[6], data[7]]);
-        self.succ = u64::from_le_bytes([
-            data[8], data[9], data[10], data[11], data[12], data[13], data[14], data[15],
-        ]);
+        self.succ = u64::from_le_bytes([data[8], data[9], data[10], data[11], data[12], data[13], data[14], data[15]]);
     }
 
     pub fn encode(&self, out: &mut Vec<u8>) {

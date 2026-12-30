@@ -7,15 +7,13 @@ use crate::guard::opt_slice;
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{SiftDerivedListPart, sift_lookup_rdep_dirty_granules};
 use crate::host::{SiftPlanBudget, sift_plan_budget_charge};
-use crate::host::{
-    sift_derived_list_granule_dependent, sift_derived_list_load_deps, sift_derived_list_refs_match,
-};
+use crate::host::{sift_derived_list_granule_dependent, sift_derived_list_load_deps, sift_derived_list_refs_match};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_derived::lookup::{
-    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LOOKUP_IMPACT_ENTITY, SIFT_LOOKUP_IMPACT_FULL,
-    SIFT_LOOKUP_IMPACT_MAPPING, SIFT_LOOKUP_IMPACT_ROUTE_ONLY,
+    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LOOKUP_IMPACT_ENTITY, SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_MAPPING,
+    SIFT_LOOKUP_IMPACT_ROUTE_ONLY,
 };
 use sift_f2_part::lookup::cache::{PlanPayloadCache, rdep_range_has_hit};
 fn check_rdep_state(
@@ -31,16 +29,11 @@ fn check_rdep_state(
             if e.bypass_only {
                 (1, true, ptr::null())
             } else if e.rdep_ok
-                && (e.rdep_nchanged == 0
-                    || !rdep_range_has_hit(&e.rdep_dirty_bm, phys_start, check_len))
+                && (e.rdep_nchanged == 0 || !rdep_range_has_hit(&e.rdep_dirty_bm, phys_start, check_len))
             {
                 (1, true, ptr::null())
             } else {
-                let bm = if e.rdep_dirty_bm.is_empty() {
-                    ptr::null()
-                } else {
-                    e.rdep_dirty_bm.as_ptr()
-                };
+                let bm = if e.rdep_dirty_bm.is_empty() { ptr::null() } else { e.rdep_dirty_bm.as_ptr() };
                 (2, e.rdep_ok, bm)
             }
         }
@@ -74,25 +67,13 @@ pub(super) unsafe fn plan_payload_range(
             let dh = &*hdr_of_part(dlp);
             let (es, ls) = hdr_stamp_bytes(dh);
             let dirty = sift_derived_list_dirty_view(cache, dh);
-            let (mut rstate, mut rdep_ok, mut rdep_bm) = check_rdep_state(
-                &*pcache,
-                payload_id,
-                &es,
-                &ls,
-                range.physical_start,
-                check_len,
-            );
+            let (mut rstate, mut rdep_ok, mut rdep_bm) =
+                check_rdep_state(&*pcache, payload_id, &es, &ls, range.physical_start, check_len);
             if rstate == 0 {
                 sift_derived_list_load_deps(dlp);
-                let charge = if (*dlp).deps_v2_len > 0 {
-                    (*dlp).deps_v2_len
-                } else {
-                    BLCKSZ as u64
-                };
+                let charge = if (*dlp).deps_v2_len > 0 { (*dlp).deps_v2_len } else { BLCKSZ as u64 };
                 let _ = sift_plan_budget_charge(budget, charge);
-                if !(*dlp).deps_v2_hdr.is_null()
-                    && ((*(*dlp).deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0
-                {
+                if !(*dlp).deps_v2_hdr.is_null() && ((*(*dlp).deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
                     let (e, _) = (*pcache).get_or_insert(payload_id);
                     e.bypass_only = true;
                     e.rdep_ready = true;
@@ -109,18 +90,8 @@ pub(super) unsafe fn plan_payload_range(
                     return false;
                 }
                 let (mut tmp_bm, mut nchanged) = (ptr::null_mut(), 0u32);
-                let ok = sift_lookup_rdep_dirty_granules(
-                    dlp,
-                    phys_ng,
-                    dirty,
-                    &mut tmp_bm,
-                    &mut nchanged,
-                );
-                let bm_slice = if !tmp_bm.is_null() {
-                    opt_slice(tmp_bm, (phys_ng as usize) / 8 + 1)
-                } else {
-                    &[]
-                };
+                let ok = sift_lookup_rdep_dirty_granules(dlp, phys_ng, dirty, &mut tmp_bm, &mut nchanged);
+                let bm_slice = if !tmp_bm.is_null() { opt_slice(tmp_bm, (phys_ng as usize) / 8 + 1) } else { &[] };
                 let (e, _) = (*pcache).get_or_insert(payload_id);
                 e.bypass_only = false;
                 e.rdep_ready = true;
@@ -132,18 +103,12 @@ pub(super) unsafe fn plan_payload_range(
                 e.rdep_lookup_stamp = ls;
                 sift_pg_base::guard::free_opt(tmp_bm);
                 if !dirty.is_null() {
-                    let b_cost = u64::from((*dirty).entity_ids.n + (*dirty).map_hashes.n) * 64
-                        + u64::from(nchanged) * 4;
+                    let b_cost =
+                        u64::from((*dirty).entity_ids.n + (*dirty).map_hashes.n) * 64 + u64::from(nchanged) * 4;
                     let _ = sift_plan_budget_charge(budget, b_cost);
                 }
-                (rstate, rdep_ok, rdep_bm) = check_rdep_state(
-                    &*pcache,
-                    payload_id,
-                    &es,
-                    &ls,
-                    range.physical_start,
-                    check_len,
-                );
+                (rstate, rdep_ok, rdep_bm) =
+                    check_rdep_state(&*pcache, payload_id, &es, &ls, range.physical_start, check_len);
             }
             if rstate == 1 {
                 #[cfg(feature = "testing")]
@@ -154,19 +119,12 @@ pub(super) unsafe fn plan_payload_range(
             }
             if !(*dlp).deps_loaded {
                 sift_derived_list_load_deps(dlp);
-                let charge = if (*dlp).deps_v2_len > 0 {
-                    (*dlp).deps_v2_len
-                } else {
-                    BLCKSZ as u64
-                };
+                let charge = if (*dlp).deps_v2_len > 0 { (*dlp).deps_v2_len } else { BLCKSZ as u64 };
                 let _ = sift_plan_budget_charge(budget, charge);
             }
             for k in 0..check_len {
                 let (pslot, lgran) = (range.physical_start + k, range.logical_start + k);
-                if rdep_ok
-                    && !rdep_bm.is_null()
-                    && (*rdep_bm.add((pslot >> 3) as usize) & (1u8 << (pslot & 7))) == 0
-                {
+                if rdep_ok && !rdep_bm.is_null() && (*rdep_bm.add((pslot >> 3) as usize) & (1u8 << (pslot & 7))) == 0 {
                     #[cfg(feature = "testing")]
                     if note_stats {
                         sift_preagg_refresh_stats.lookup_exact_matches += 1;
@@ -175,8 +133,7 @@ pub(super) unsafe fn plan_payload_range(
                 }
                 let mut route_changed = false;
                 let dep = sift_derived_list_granule_dependent(dlp, pslot);
-                let unchanged =
-                    !dep || sift_derived_list_refs_match(dlp, pslot, cache, &mut route_changed);
+                let unchanged = !dep || sift_derived_list_refs_match(dlp, pslot, cache, &mut route_changed);
                 if !(*dlp).deps_v2_slots.is_null() {
                     let rlen = (*(*dlp).deps_v2_slots.add(pslot as usize)).refs_len;
                     let _ = sift_plan_budget_charge(budget, u64::from(rlen) + 64);

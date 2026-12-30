@@ -1,10 +1,9 @@
 use crate::c::sift_host_stringinfo_append;
 use crate::wbuf::{
-    ARENA_FULL, ARENA_GONE, ARENA_NOT_STORED, ARENA_REBUILD_NO_SLOT, ARENA_REBUILD_OWN,
-    ARENA_REBUILD_WAITED, ARENA_STORED, RefRowC, StringInfoDataC, arena_cv_broadcast,
-    arena_cv_prepare, arena_cv_sleep_try, arena_gc_seal_try, arena_get_try, arena_register_exit,
-    arena_seg_map_try, arena_seg_unmap, arena_slot_alive_try, arena_spin_acquire,
-    arena_spin_release, db_exists_try, my_database_id, my_proc_number, rel_locator,
+    ARENA_FULL, ARENA_GONE, ARENA_NOT_STORED, ARENA_REBUILD_NO_SLOT, ARENA_REBUILD_OWN, ARENA_REBUILD_WAITED,
+    ARENA_STORED, RefRowC, StringInfoDataC, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try,
+    arena_gc_seal_try, arena_get_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap, arena_slot_alive_try,
+    arena_spin_acquire, arena_spin_release, db_exists_try, my_database_id, my_proc_number, rel_locator,
     rel_uses_local_bufs, shm_log_grow_refused, ts_diff_exceeds,
 };
 use core::cell::RefCell;
@@ -103,10 +102,7 @@ sift_pg_base::pg_backend_local! {
 }
 #[inline]
 fn limit_err(msg: impl Into<String>) -> SiftError {
-    SiftError::limit(
-        msg,
-        "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).",
-    )
+    SiftError::limit(msg, "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).")
 }
 fn arena_get() -> Result<*mut ArenaC, SiftError> {
     let cached = ALOCAL.with(|c| c.borrow().arena);
@@ -278,10 +274,7 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
 }
 #[inline]
 fn page_ptr(id: u32) -> *mut u8 {
-    let (seg, pg) = (
-        (id as usize) / ARENA_SEG_PAGES,
-        (id as usize) % ARENA_SEG_PAGES,
-    );
+    let (seg, pg) = ((id as usize) / ARENA_SEG_PAGES, (id as usize) % ARENA_SEG_PAGES);
     let base = ALOCAL.with(|c| c.borrow().segmem[seg]);
     unsafe { base.add(pg * ARENA_PAGE) }
 }
@@ -354,13 +347,7 @@ fn slot_full(s: &ArenaSlotC, limit: usize) -> bool {
 fn slot_is(s: &ArenaSlotC, loc: CRelFileLocator, seg_gen: u64) -> bool {
     s.used && s.seg_gen == seg_gen && s.rel == loc.rel_number && s.db == loc.db_oid
 }
-fn slot_find(
-    a: &mut ArenaC,
-    indexoid: u32,
-    loc: CRelFileLocator,
-    seg_gen: u64,
-    create: bool,
-) -> Option<usize> {
+fn slot_find(a: &mut ArenaC, indexoid: u32, loc: CRelFileLocator, seg_gen: u64, create: bool) -> Option<usize> {
     let hint = ALOCAL.with(|c| c.borrow().slot_hint);
     if slot_is(&a.slot[hint], loc, seg_gen) {
         return Some(hint);
@@ -443,12 +430,7 @@ unsafe fn slot_enter(
         }
     }
 }
-fn slot_probe(
-    a: &ArenaC,
-    si: usize,
-    tid: CItemPointerData,
-    xmin: u32,
-) -> (*mut u32, Option<*const ArenaRowC>) {
+fn slot_probe(a: &ArenaC, si: usize, tid: CItemPointerData, xmin: u32) -> (*mut u32, Option<*const ArenaRowC>) {
     unsafe {
         let mask = a.slot[si].ndir * (ARENA_DIR_PER_PAGE as u32) - 1;
         let mut h = row_hash(tid, xmin) & mask;
@@ -500,11 +482,8 @@ fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
         }
         let mask = (next_ndir * ARENA_DIR_PER_PAGE - 1) as u32;
         for h in 0..(ndir * ARENA_DIR_PER_PAGE) {
-            let e = ptr::read_unaligned(
-                page_ptr(old[h / ARENA_DIR_PER_PAGE])
-                    .cast::<u32>()
-                    .add(h % ARENA_DIR_PER_PAGE),
-            );
+            let e =
+                ptr::read_unaligned(page_ptr(old[h / ARENA_DIR_PER_PAGE]).cast::<u32>().add(h % ARENA_DIR_PER_PAGE));
             if e != 0 {
                 let r = &*row_at(a, si, (e - 1) as usize);
                 let mut g = row_hash(r.tid, r.xmin) & mask;

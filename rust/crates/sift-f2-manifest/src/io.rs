@@ -69,11 +69,8 @@ pub(crate) fn write_sealed_page<F>(
 where
     F: FnOnce(&mut [u8]) -> Result<(), SiftError>,
 {
-    let mut pw = if full_init {
-        PageWriter::init(img, page_type, generation, part_id)
-    } else {
-        PageWriter::from_existing(img)?
-    };
+    let mut pw =
+        if full_init { PageWriter::init(img, page_type, generation, part_id) } else { PageWriter::from_existing(img)? };
     let prev_used = usize::from(pw.header().pd_lower) - SIFT_PAGE_DATA_OFFSET;
     pw.set_used(used)?;
     if !full_init && prev_used > used {
@@ -102,22 +99,14 @@ where
     FE: FnMut(&T, &mut [u8]) -> Result<(), SiftError>,
 {
     let used = hdr_size + items.len() * item_size;
-    write_sealed_page(
-        img,
-        page_type,
-        generation,
-        part_id,
-        used,
-        full_init,
-        |area| {
-            encode_hdr(&mut area[..hdr_size])?;
-            for (i, item) in items.iter().enumerate() {
-                let off = hdr_size + i * item_size;
-                encode_item(item, &mut area[off..off + item_size])?;
-            }
-            Ok(())
-        },
-    )
+    write_sealed_page(img, page_type, generation, part_id, used, full_init, |area| {
+        encode_hdr(&mut area[..hdr_size])?;
+        for (i, item) in items.iter().enumerate() {
+            let off = hdr_size + i * item_size;
+            encode_item(item, &mut area[off..off + item_size])?;
+        }
+        Ok(())
+    })
 }
 
 /// Decodes `count` fixed-size entries starting at `hdr_size` inside `payload`.
@@ -157,9 +146,7 @@ pub(crate) fn validate_dir_root_count(
         return Ok(false);
     }
     if count == 0 || count > max_count {
-        return Err(SiftError::corrupt_index(format!(
-            "The metapage counts {count} {items_what}."
-        )));
+        return Err(SiftError::corrupt_index(format!("The metapage counts {count} {items_what}.")));
     }
     Ok(true)
 }
@@ -178,12 +165,7 @@ impl<'a, H: Host> ChainReader<'a, H> {
 
     /// Walks a page chain starting at `head`, checking cycles, page opaque headers,
     /// CRC32C, and optional magic. `on_page` returns the next `BlockNo` (or `BlockNo::INVALID`).
-    pub fn walk<F>(
-        &self,
-        head: BlockNo,
-        spec: &ChainReadSpec<'_>,
-        mut on_page: F,
-    ) -> Result<usize, SiftError>
+    pub fn walk<F>(&self, head: BlockNo, spec: &ChainReadSpec<'_>, mut on_page: F) -> Result<usize, SiftError>
     where
         F: FnMut(BlockNo, &[u8; BLCKSZ]) -> Result<BlockNo, SiftError>,
     {
@@ -278,26 +260,19 @@ pub fn extent_stream_next_range(
         return None;
     }
     let req_idx = *cur_lpage as u32;
-    let blkno =
-        BlockNo::new(extents_start[*ext_cursor] + (*cur_lpage - pagestart[*ext_cursor]) as u32);
+    let blkno = BlockNo::new(extents_start[*ext_cursor] + (*cur_lpage - pagestart[*ext_cursor]) as u32);
     *cur_lpage += 1;
     Some(SiftIoBufMeta { req_idx, blkno })
 }
 
 /// Advances a request-list read-stream cursor by one request (`io_stream.c:next_block`).
-pub fn extent_stream_next_req(
-    reqs: &[SiftBlockReq],
-    req_cursor: &mut usize,
-) -> Option<SiftIoBufMeta> {
+pub fn extent_stream_next_req(reqs: &[SiftBlockReq], req_cursor: &mut usize) -> Option<SiftIoBufMeta> {
     if *req_cursor >= reqs.len() {
         return None;
     }
     let idx = *req_cursor;
     *req_cursor += 1;
-    Some(SiftIoBufMeta {
-        req_idx: idx as u32,
-        blkno: BlockNo::new(reqs[idx].blkno),
-    })
+    Some(SiftIoBufMeta { req_idx: idx as u32, blkno: BlockNo::new(reqs[idx].blkno) })
 }
 
 /// Maximum block number in `blks`, or `0` when empty (`meta.c:blk_last`).
@@ -310,8 +285,7 @@ pub(crate) const SIFT_EXTLIST_MAGIC: u32 = 0x4558_5432;
 /// Header size of `SiftExtentListPageData` (24 bytes).
 pub(crate) const SIFT_EXTLIST_HDR_SIZE: usize = 24;
 /// Maximum `(start, nblocks)` extents per 8 KiB `SIFT_PT_EXTLIST` page.
-pub const SIFT_EXTLIST_CAP: usize =
-    (sift_f2_wire::page::SIFT_PAGE_PAYLOAD - SIFT_EXTLIST_HDR_SIZE) / 8;
+pub const SIFT_EXTLIST_CAP: usize = (sift_f2_wire::page::SIFT_PAGE_PAYLOAD - SIFT_EXTLIST_HDR_SIZE) / 8;
 
 /// Formats and seals one `SIFT_PT_EXTLIST` page (`core_ext_vis.rs:sift_rs_extlist_fill_page`).
 pub fn format_extlist_page(
@@ -322,34 +296,23 @@ pub fn format_extlist_page(
     next_blk: u32,
 ) -> Result<(), SiftError> {
     if extents.len() > SIFT_EXTLIST_CAP {
-        return Err(SiftError::invalid(format!(
-            "extlist page overflow: {} > {SIFT_EXTLIST_CAP}",
-            extents.len()
-        )));
+        return Err(SiftError::invalid(format!("extlist page overflow: {} > {SIFT_EXTLIST_CAP}", extents.len())));
     }
     let used = SIFT_EXTLIST_HDR_SIZE + extents.len() * 8;
-    write_sealed_page(
-        img,
-        SiftPageType::ExtList,
-        part_gen,
-        part_id,
-        used,
-        true,
-        |area| {
-            le::put_u32_at(area, 0, SIFT_EXTLIST_MAGIC);
-            le::put_u16_at(area, 4, extents.len() as u16);
-            le::put_u16_at(area, 6, 0);
-            le::put_u32_at(area, 8, 0);
-            le::put_u32_at(area, 12, next_blk);
-            le::put_u64_at(area, 16, part_gen);
-            for (i, &(start, nblocks)) in extents.iter().enumerate() {
-                let off = SIFT_EXTLIST_HDR_SIZE + i * 8;
-                le::put_u32_at(area, off, start);
-                le::put_u32_at(area, off + 4, nblocks);
-            }
-            Ok(())
-        },
-    )
+    write_sealed_page(img, SiftPageType::ExtList, part_gen, part_id, used, true, |area| {
+        le::put_u32_at(area, 0, SIFT_EXTLIST_MAGIC);
+        le::put_u16_at(area, 4, extents.len() as u16);
+        le::put_u16_at(area, 6, 0);
+        le::put_u32_at(area, 8, 0);
+        le::put_u32_at(area, 12, next_blk);
+        le::put_u64_at(area, 16, part_gen);
+        for (i, &(start, nblocks)) in extents.iter().enumerate() {
+            let off = SIFT_EXTLIST_HDR_SIZE + i * 8;
+            le::put_u32_at(area, off, start);
+            le::put_u32_at(area, off + 4, nblocks);
+        }
+        Ok(())
+    })
 }
 
 /// Validates and decodes one `SIFT_PT_EXTLIST` page, returning `(next_blk, extents)`
@@ -365,9 +328,7 @@ pub fn decode_extlist_page(
     let cnt = usize::from(le::u16_at(payload, 4));
     let next_blk = le::u32_at(payload, 12);
     if hdr_gen != part_gen || cnt == 0 || cnt > SIFT_EXTLIST_CAP || cnt > remaining_cap {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {blk}: the extent list of part {part_gen} is damaged."
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {blk}: the extent list of part {part_gen} is damaged.")));
     }
     let out: Vec<_> = (0..cnt)
         .map(|i| {

@@ -1,6 +1,4 @@
-use crate::plan::abi::star::{
-    SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR, star_period,
-};
+use crate::plan::abi::star::{SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR, star_period};
 use crate::plan::consts::SSC_INT;
 use core::ffi::c_int;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, TIMESTAMPOID};

@@ -1,13 +1,10 @@
 use super::maint::{
-    SIFT_GOAL_ANY, SIFT_GOAL_VACUUM, SIFT_STEP_DONE, SIFT_STEP_IDLE, merge_admission, merge_ranges,
-    run_step,
+    SIFT_GOAL_ANY, SIFT_GOAL_VACUUM, SIFT_STEP_DONE, SIFT_STEP_IDLE, merge_admission, merge_ranges, run_step,
 };
 use super::wread::{wbuf_close, wbuf_next, wbuf_open};
 use super::{hook_dispatch, host, sql_workers};
 use crate::SiftSegEntry;
-use crate::consts::{
-    MAX_MERGE_FANIN, SIFT_SEG_POSITIONS, SIFT_SEG_WBUF_SEALED, SIFT_WBUF_FORMAT_POS,
-};
+use crate::consts::{MAX_MERGE_FANIN, SIFT_SEG_POSITIONS, SIFT_SEG_WBUF_SEALED, SIFT_WBUF_FORMAT_POS};
 use crate::dispatch::io::{pg_blob_max, pg_dict_max, pg_dir_segs};
 use crate::dispatch::{pg_check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
 use crate::eval_abi::CSiftWbufDoc;
@@ -20,8 +17,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::wbuf_pack::{
-    SmallestSeg, merge_hard_cap, pack_sorted_doc_payload, pick_merge_byte_cap,
-    pick_smallest_tier_segs, vacuum_round,
+    SmallestSeg, merge_hard_cap, pack_sorted_doc_payload, pick_merge_byte_cap, pick_smallest_tier_segs, vacuum_round,
 };
 use sift_host::SiftError;
 pub(super) const MERGE_MAX_BYTES: u64 = 16u64 << 30;
@@ -49,22 +45,14 @@ thread_local! {
         wal_bytes: 0,
     }) };
 }
-pub(crate) fn claim(
-    index: *mut sift_abi::HostRel,
-    seg_gen: u64,
-    wait: bool,
-) -> Result<bool, SiftError> {
+pub(crate) fn claim(index: *mut sift_abi::HostRel, seg_gen: u64, wait: bool) -> Result<bool, SiftError> {
     Ok(host::claim_segment(index, seg_gen, wait)?)
 }
 pub(crate) fn unclaim(index: *mut sift_abi::HostRel, seg_gen: u64) -> Result<(), SiftError> {
     host::release_segment(index, seg_gen)?;
     Ok(())
 }
-fn has_segment(
-    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
-    seg_gen: u64,
-    kind: u8,
-) -> bool {
+fn has_segment(snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot, seg_gen: u64, kind: u8) -> bool {
     unsafe {
         let mut n: c_int = 0;
         let ptr = pg_dir_segs(snap, &mut n);
@@ -85,16 +73,10 @@ fn pack_doc_into(d: &CSiftWbufDoc, seq: u32, with_terms: bool, out: &mut Vec<u8>
         let with_pos = with_terms && d.has_pos;
         let blk = (u32::from(d.tid.bi_hi) << 16) | u32::from(d.tid.bi_lo);
         let key = (u64::from(blk) << 16) | u64::from(d.tid.ip_posid);
-        let (hs, ts, ls) = (
-            opt_slice(d.hash, nterms),
-            opt_slice(d.tf, nterms),
-            opt_slice(d.len, nterms),
-        );
+        let (hs, ts, ls) = (opt_slice(d.hash, nterms), opt_slice(d.tf, nterms), opt_slice(d.len, nterms));
         let tbytes: usize = ls.iter().map(|&l| usize::from(l)).sum();
         let pl_opt = with_pos.then(|| opt_slice(d.poslen, nterms));
-        let pbytes: usize = pl_opt
-            .map(|pl| pl.iter().map(|&p| usize::from(p)).sum())
-            .unwrap_or(0);
+        let pbytes: usize = pl_opt.map(|pl| pl.iter().map(|&p| usize::from(p)).sum()).unwrap_or(0);
         let (tb, pb) = (opt_slice(d.terms, tbytes), opt_slice(d.pos, pbytes));
         pack_sorted_doc_payload(key, seq, d.dl, hs, ts, ls, tb, pl_opt, pb, out);
     }
@@ -174,11 +156,7 @@ pub(crate) fn promote_one_cb(
     }
     inner
 }
-pub(crate) fn promote_next(
-    index: *mut sift_abi::HostRel,
-    propagate: bool,
-    busy: &mut u64,
-) -> Result<i32, SiftError> {
+pub(crate) fn promote_next(index: *mut sift_abi::HostRel, propagate: bool, busy: &mut u64) -> Result<i32, SiftError> {
     if maintenance::writers_busy(index)? {
         return Ok(SIFT_STEP_IDLE);
     }
@@ -202,13 +180,8 @@ pub(crate) fn promote_next(
                     if still_there(index, s.seg_gen, SIFT_SEG_WBUF_SEALED)? {
                         let cb = super::exports::bm25_promote_one_cb as *mut u8;
                         let mut rethrow = ptr::null_mut();
-                        let sr = run_step(
-                            index,
-                            propagate,
-                            cb.cast(),
-                            crate::host::ffi_input(&raw const s),
-                            &mut rethrow,
-                        )?;
+                        let sr =
+                            run_step(index, propagate, cb.cast(), crate::host::ffi_input(&raw const s), &mut rethrow)?;
                         if !rethrow.is_null() {
                             maintenance::rethrow(rethrow)?;
                         }
@@ -255,15 +228,7 @@ fn calc_merge_hard_cap(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> 
     let f21 = r.wide;
     let bmax = pg_blob_max(f21);
     let dmax = pg_dict_max(f21);
-    Ok(merge_hard_cap(
-        f21,
-        r.max_bytes,
-        MERGE_MAX_BYTES,
-        MERGE_MAX_BYTES_F21,
-        bmax,
-        dmax,
-        r.temp_limit,
-    ))
+    Ok(merge_hard_cap(f21, r.max_bytes, MERGE_MAX_BYTES, MERGE_MAX_BYTES_F21, bmax, dmax, r.temp_limit))
 }
 pub(crate) fn report_exhaustion(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let dr = maintenance::read_dir(index)?;
@@ -297,10 +262,7 @@ fn pick_merge(
     let vacuum = counted && goal == SIFT_GOAL_VACUUM;
     let mut nsegs: c_int = 0;
     let segs_slice = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) };
-    let nimm = segs_slice
-        .iter()
-        .filter(|s| s.kind == SIFT_SEG_IMMUTABLE)
-        .count() as i32;
+    let nimm = segs_slice.iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE).count() as i32;
     let mut excess = nimm - vac_segs;
     if counted {
         excess -= unsafe { crate::caches_api::sift_merge_irreducible(snap, hard) };
@@ -312,28 +274,17 @@ fn pick_merge(
             .iter()
             .enumerate()
             .filter(|(_, s)| s.kind == SIFT_SEG_IMMUTABLE)
-            .map(|(i, s)| SmallestSeg {
-                orig_idx: i,
-                bytes: s.bytes,
-                ndocs: s.ndocs,
-                dirty: (s.flags & 0x0001) != 0,
-            })
+            .map(|(i, s)| SmallestSeg { orig_idx: i, bytes: s.bytes, ndocs: s.ndocs, dirty: (s.flags & 0x0001) != 0 })
             .collect();
-        let chosen = pick_smallest_tier_segs(
-            items,
-            (fanin.max(0) as usize).min(MAX_MERGE_FANIN),
-            fanin,
-            vac_segs.max(0),
-            hard,
-        );
+        let chosen =
+            pick_smallest_tier_segs(items, (fanin.max(0) as usize).min(MAX_MERGE_FANIN), fanin, vac_segs.max(0), hard);
         for idx in chosen {
             sel.seg.push(segs_slice[idx]);
         }
         n = sel.seg.len();
     }
     if n == 0 {
-        sel.seg
-            .resize(segs_slice.len().max(1), SiftSegEntry::default());
+        sel.seg.resize(segs_slice.len().max(1), SiftSegEntry::default());
         let dead_only = counted && (vacuum || excess <= 0);
         let picked = maintenance::pick_merge(
             index,
@@ -353,11 +304,7 @@ fn pick_merge(
     }
     let sizes: Vec<u64> = sel.seg.iter().map(|s| s.bytes).collect();
     let m = pick_merge_byte_cap(&sizes, MAX_MERGE_FANIN, hard, soft);
-    let mut k = if m == 0 {
-        0
-    } else {
-        merge_admission(&sel.seg[..m])?.0
-    };
+    let mut k = if m == 0 { 0 } else { merge_admission(&sel.seg[..m])?.0 };
     if !force && !vacuum && n > 1 {
         k = host::merge_bound(i64::from(fanin), i64::from(k)) as i32;
     } else {
@@ -381,25 +328,15 @@ pub(crate) fn merge_segments_cb(
     let sel = unsafe { &mut *sel_ptr };
     let ins = &sel.seg[..sel.n];
     let has_unpositioned = ins.iter().any(|s| (s.flags & SIFT_SEG_POSITIONS) == 0);
-    let beg = sql_workers::begin_merge(
-        index,
-        wt,
-        crate::host::ffi_input(ins.as_ptr()),
-        ins.len() as i64,
-        has_unpositioned,
-    )?;
+    let beg =
+        sql_workers::begin_merge(index, wt, crate::host::ffi_input(ins.as_ptr()), ins.len() as i64, has_unpositioned)?;
     let cx = beg.context;
     let guard = beg.guard;
     let mt = beg.tracker;
     let mi = beg.inputs;
     let dt = beg.docs;
     let start = beg.start;
-    let rf = CSiftScoreRef {
-        k1: beg.k1 as f32,
-        b: beg.b as f32,
-        avgdl: 0.0,
-        avgdl_ref: [0.0; 14],
-    };
+    let rf = CSiftScoreRef { k1: beg.k1 as f32, b: beg.b as f32, avgdl: 0.0, avgdl_ref: [0.0; 14] };
     let mut neu = SiftSegEntry::default();
     let inner = (|| -> Result<(), SiftError> {
         let written = if dt.is_null() {
@@ -421,11 +358,7 @@ pub(crate) fn merge_segments_cb(
             wt,
             mt,
             mi.cast(),
-            if written {
-                crate::host::ffi_input(&raw const neu)
-            } else {
-                ptr::null_mut()
-            },
+            if written { crate::host::ffi_input(&raw const neu) } else { ptr::null_mut() },
             if written { neu.ndocs } else { 0 },
             ins.len() as i64,
             start,
@@ -476,8 +409,7 @@ fn all_there(index: *mut sift_abi::HostRel, sel: &MergeSel) -> Result<bool, Sift
     let snap = r.snap;
     let mut all = sel.selection.is_null()
         || unsafe {
-            crate::dispatch::io::pg_dir_version(snap.cast())
-                == crate::dispatch::io::pg_dir_version(sel.snap.cast())
+            crate::dispatch::io::pg_dir_version(snap.cast()) == crate::dispatch::io::pg_dir_version(sel.snap.cast())
         };
     for i in 0..sel.n {
         all &= has_segment(snap, sel.seg[i].seg_gen, SIFT_SEG_IMMUTABLE);
@@ -496,8 +428,8 @@ fn merge_once(
         #[cfg(feature = "testing")]
         let io_before = host::io_usage(core::ptr::null_mut());
         unsafe { host_status!(pg_check_interrupts) }?;
-        let _sel_mcxt = (!sel.selection.is_null())
-            .then(|| unsafe { crate::dispatch::PgMcxtGuard::switch(sel.selection) });
+        let _sel_mcxt =
+            (!sel.selection.is_null()).then(|| unsafe { crate::dispatch::PgMcxtGuard::switch(sel.selection) });
         if !sel.snap.is_null() {
             let cur_ver = maintenance::version(index)? as u32;
             let snap_ver = unsafe { crate::dispatch::io::pg_dir_version(sel.snap.cast()) };
@@ -546,13 +478,7 @@ fn merge_once(
             if all_there(index, sel)? {
                 let cb = super::exports::bm25_merge_segments_cb as *mut u8;
                 let mut rethrow = ptr::null_mut();
-                let sr = run_step(
-                    index,
-                    propagate,
-                    cb.cast(),
-                    core::ptr::from_mut(sel).cast(),
-                    &mut rethrow,
-                )?;
+                let sr = run_step(index, propagate, cb.cast(), core::ptr::from_mut(sel).cast(), &mut rethrow)?;
                 if !rethrow.is_null() {
                     maintenance::rethrow(rethrow)?;
                 }
@@ -575,23 +501,12 @@ fn merge_once(
         forget_selection(sel)?;
     }
 }
-pub(crate) fn merge_locked(
-    index: *mut sift_abi::HostRel,
-    mut force: bool,
-) -> Result<i32, SiftError> {
+pub(crate) fn merge_locked(index: *mut sift_abi::HostRel, mut force: bool) -> Result<i32, SiftError> {
     host::visit_merge_phase(false);
     let init = maintenance::selection(true)?;
     let cx = init.context;
     let queue = init.queue;
-    let mut sel = MergeSel {
-        selection: cx,
-        n: 0,
-        cut: false,
-        seg: Vec::new(),
-        snap: ptr::null_mut(),
-        queue,
-        busy: 0,
-    };
+    let mut sel = MergeSel { selection: cx, n: 0, cut: false, seg: Vec::new(), snap: ptr::null_mut(), queue, busy: 0 };
     let mut n = 0i32;
     let res = (|| -> Result<i32, SiftError> {
         while merge_once(index, force, SIFT_GOAL_ANY, true, &mut sel)? == SIFT_STEP_DONE {
@@ -620,11 +535,7 @@ pub(crate) fn merge_next(
 ) -> Result<i32, SiftError> {
     let init = maintenance::selection(false)?;
     let cx = init.context;
-    let queue = if goal == SIFT_GOAL_VACUUM {
-        ptr::null_mut()
-    } else {
-        init.queue
-    };
+    let queue = if goal == SIFT_GOAL_VACUUM { ptr::null_mut() } else { init.queue };
     let _mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
     let mut sel = MergeSel {
         selection: ptr::null_mut(),
@@ -660,10 +571,7 @@ pub(crate) fn merge_next(
     }
     res
 }
-pub(crate) fn sql_test_merge_work(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sql_test_merge_work(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
     {
         let arg = host::bool_arg(fcinfo);
@@ -709,10 +617,7 @@ pub(crate) fn sql_test_merge_work(
         Ok(())
     }
 }
-pub(crate) fn sql_test_merge_claim(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sql_test_merge_claim(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
     let r = host::open_claim(fcinfo)?;
     let claimed = claim(r.index, r.generation, false)?;
     write_buffer::close_index(r.index, true)?;

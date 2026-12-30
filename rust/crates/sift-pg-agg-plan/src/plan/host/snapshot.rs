@@ -1,7 +1,9 @@
 use core::cell::Cell;
 use core::ffi::c_void;
+pub(crate) use sift_plan_ir::host_snapshot_records::{
+    ApExpressionLimits, ApImmutableTags, ApPlanLimits, ApPlannerConstants,
+};
 use std::sync::OnceLock;
-pub(crate) use sift_plan_ir::host_snapshot_records::{ApExpressionLimits, ApImmutableTags, ApPlanLimits, ApPlannerConstants};
 #[inline]
 pub(crate) fn immutable_tags() -> &'static ApImmutableTags {
     static TAGS: OnceLock<ApImmutableTags> = OnceLock::new();
@@ -152,13 +154,7 @@ pub(crate) fn plan_methods() -> ApPlanMethods {
     PLAN_METHODS_CACHE.with(|c| c.set(Some(m)));
     m
 }
-sift_pg_base::from_zeros!(
-    ApPlannerSettings,
-    ApPlanMethods,
-    ApPathSettings,
-    ApStoreSettings,
-    ApScanSettings
-);
+sift_pg_base::from_zeros!(ApPlannerSettings, ApPlanMethods, ApPathSettings, ApStoreSettings, ApScanSettings);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ApPathSettings {

@@ -1,7 +1,7 @@
 use crate::gpu::vk::abi::{
     VK_MAX_MEMORY_HEAPS, VK_MAX_MEMORY_TYPES, VK_STYPE_PHYSICAL_DEVICE_FEATURES_2,
-    VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-    VK_TRUE, VkHandle, VkResult,
+    VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, VK_TRUE, VkHandle,
+    VkResult,
 };
 use core::ffi::{c_char, c_void};
 #[repr(C)]
@@ -38,7 +38,10 @@ pub struct VkCommandBufferBeginInfo {
     pub flags: u32,
     pub p_inheritance_info: *const c_void,
 }
-pub use sift_gpu::gpu_vk_raw_abi_types::{VkBufferCopy, VkDescriptorPoolSize, VkExtensionProperties, VkExtent3D, VkMemoryHeap, VkMemoryRequirements, VkMemoryType, VkPushConstantRange, VkQueueFamilyProperties, VkSpecializationMapEntry};
+pub use sift_gpu::gpu_vk_raw_abi_types::{
+    VkBufferCopy, VkDescriptorPoolSize, VkExtensionProperties, VkExtent3D, VkMemoryHeap, VkMemoryRequirements,
+    VkMemoryType, VkPushConstantRange, VkQueueFamilyProperties, VkSpecializationMapEntry,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct VkMemoryBarrier {
@@ -314,21 +317,11 @@ impl VkPhysicalDevicePropertiesRaw {
     }
     #[inline]
     fn u32_at(&self, off: usize) -> u32 {
-        u32::from_ne_bytes([
-            self.bytes[off],
-            self.bytes[off + 1],
-            self.bytes[off + 2],
-            self.bytes[off + 3],
-        ])
+        u32::from_ne_bytes([self.bytes[off], self.bytes[off + 1], self.bytes[off + 2], self.bytes[off + 3]])
     }
     #[inline]
     fn f32_at(&self, off: usize) -> f32 {
-        f32::from_ne_bytes([
-            self.bytes[off],
-            self.bytes[off + 1],
-            self.bytes[off + 2],
-            self.bytes[off + 3],
-        ])
+        f32::from_ne_bytes([self.bytes[off], self.bytes[off + 1], self.bytes[off + 2], self.bytes[off + 3]])
     }
     pub fn api_version(&self) -> u32 {
         self.u32_at(0)
@@ -383,11 +376,7 @@ pub struct VkPhysicalDeviceFeatures2Raw {
 }
 impl VkPhysicalDeviceFeatures2Raw {
     pub const fn zero(p_next: *mut c_void) -> Self {
-        Self {
-            s_type: VK_STYPE_PHYSICAL_DEVICE_FEATURES_2,
-            p_next,
-            features: [0u32; 55],
-        }
+        Self { s_type: VK_STYPE_PHYSICAL_DEVICE_FEATURES_2, p_next, features: [0u32; 55] }
     }
     pub fn shader_float64(&self) -> bool {
         self.features[156 / 4] != 0
@@ -413,11 +402,7 @@ pub struct VkPhysicalDeviceVulkan11FeaturesRaw {
 }
 impl VkPhysicalDeviceVulkan11FeaturesRaw {
     pub const fn zero(p_next: *mut c_void) -> Self {
-        Self {
-            s_type: VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
-            p_next,
-            fields: [0u32; 12],
-        }
+        Self { s_type: VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, p_next, fields: [0u32; 12] }
     }
     pub fn storage_buffer_16bit(&self) -> bool {
         self.fields[0] != 0
@@ -435,11 +420,7 @@ pub struct VkPhysicalDeviceVulkan12FeaturesRaw {
 }
 impl VkPhysicalDeviceVulkan12FeaturesRaw {
     pub const fn zero(p_next: *mut c_void) -> Self {
-        Self {
-            s_type: VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-            p_next,
-            fields: [0u32; 47],
-        }
+        Self { s_type: VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, p_next, fields: [0u32; 47] }
     }
     pub fn storage_buffer_8bit(&self) -> bool {
         self.fields[(24 - 16) / 4] != 0
@@ -488,8 +469,7 @@ pub unsafe fn cast_vk_fn<F: Copy>(p: PfnVkVoid) -> F {
     }
     unsafe { VkFnCast { void_fn: p }.typed }
 }
-pub type PfnGetInstanceProcAddr =
-    unsafe extern "C" fn(VkHandle, *const c_char) -> Option<PfnVkVoid>;
+pub type PfnGetInstanceProcAddr = unsafe extern "C" fn(VkHandle, *const c_char) -> Option<PfnVkVoid>;
 pub type PfnCreateInstance =
     unsafe extern "C" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyInstance = unsafe extern "C" fn(VkHandle, *const c_void);
@@ -497,66 +477,36 @@ pub type PfnEnumPhysDevs = unsafe extern "C" fn(VkHandle, *mut u32, *mut VkHandl
 pub type PfnGetPhysProps = unsafe extern "C" fn(VkHandle, *mut VkPhysicalDevicePropertiesRaw);
 pub type PfnGetPhysProps2 = unsafe extern "C" fn(VkHandle, *mut VkPhysicalDeviceProperties2Raw);
 pub type PfnGetPhysFeats2 = unsafe extern "C" fn(VkHandle, *mut VkPhysicalDeviceFeatures2Raw);
-pub type PfnGetPhysMemProps2 =
-    unsafe extern "C" fn(VkHandle, *mut VkPhysicalDeviceMemoryProperties2);
+pub type PfnGetPhysMemProps2 = unsafe extern "C" fn(VkHandle, *mut VkPhysicalDeviceMemoryProperties2);
 pub type PfnGetPhysQfp = unsafe extern "C" fn(VkHandle, *mut u32, *mut VkQueueFamilyProperties);
 pub type PfnEnumDevExts =
     unsafe extern "C" fn(VkHandle, *const c_char, *mut u32, *mut VkExtensionProperties) -> VkResult;
-pub type PfnCreateDevice = unsafe extern "C" fn(
-    VkHandle,
-    *const VkDeviceCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreateDevice =
+    unsafe extern "C" fn(VkHandle, *const VkDeviceCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnGetDevProcAddr = unsafe extern "C" fn(VkHandle, *const c_char) -> Option<PfnVkVoid>;
 pub type PfnDestroyDevice = unsafe extern "C" fn(VkHandle, *const c_void);
 pub type PfnGetDevQueue = unsafe extern "C" fn(VkHandle, u32, u32, *mut VkHandle);
-pub type PfnCreateBuffer = unsafe extern "C" fn(
-    VkHandle,
-    *const VkBufferCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreateBuffer =
+    unsafe extern "C" fn(VkHandle, *const VkBufferCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyBuffer = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
 pub type PfnGetBufMemReq = unsafe extern "C" fn(VkHandle, VkHandle, *mut VkMemoryRequirements);
-pub type PfnAllocMem = unsafe extern "C" fn(
-    VkHandle,
-    *const VkMemoryAllocateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnAllocMem =
+    unsafe extern "C" fn(VkHandle, *const VkMemoryAllocateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnFreeMem = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
 pub type PfnBindBufMem = unsafe extern "C" fn(VkHandle, VkHandle, VkHandle, u64) -> VkResult;
-pub type PfnMapMem =
-    unsafe extern "C" fn(VkHandle, VkHandle, u64, u64, u32, *mut *mut c_void) -> VkResult;
+pub type PfnMapMem = unsafe extern "C" fn(VkHandle, VkHandle, u64, u64, u32, *mut *mut c_void) -> VkResult;
 pub type PfnUnmapMem = unsafe extern "C" fn(VkHandle, VkHandle);
-pub type PfnCreateShaderMod = unsafe extern "C" fn(
-    VkHandle,
-    *const VkShaderModuleCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreateShaderMod =
+    unsafe extern "C" fn(VkHandle, *const VkShaderModuleCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyShaderMod = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
-pub type PfnCreateDsl = unsafe extern "C" fn(
-    VkHandle,
-    *const VkDescriptorSetLayoutCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreateDsl =
+    unsafe extern "C" fn(VkHandle, *const VkDescriptorSetLayoutCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyDsl = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
-pub type PfnCreatePl = unsafe extern "C" fn(
-    VkHandle,
-    *const VkPipelineLayoutCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreatePl =
+    unsafe extern "C" fn(VkHandle, *const VkPipelineLayoutCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyPl = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
-pub type PfnCreatePipeCache = unsafe extern "C" fn(
-    VkHandle,
-    *const VkPipelineCacheCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreatePipeCache =
+    unsafe extern "C" fn(VkHandle, *const VkPipelineCacheCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyPipeCache = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
 pub type PfnCreateComputePipes = unsafe extern "C" fn(
     VkHandle,
@@ -567,76 +517,39 @@ pub type PfnCreateComputePipes = unsafe extern "C" fn(
     *mut VkHandle,
 ) -> VkResult;
 pub type PfnDestroyPipe = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
-pub type PfnCreateDpool = unsafe extern "C" fn(
-    VkHandle,
-    *const VkDescriptorPoolCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreateDpool =
+    unsafe extern "C" fn(VkHandle, *const VkDescriptorPoolCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyDpool = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
-pub type PfnAllocDs =
-    unsafe extern "C" fn(VkHandle, *const VkDescriptorSetAllocateInfo, *mut VkHandle) -> VkResult;
-pub type PfnUpdateDs =
-    unsafe extern "C" fn(VkHandle, u32, *const VkWriteDescriptorSet, u32, *const c_void);
-pub type PfnCreateCpool = unsafe extern "C" fn(
-    VkHandle,
-    *const VkCommandPoolCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnAllocDs = unsafe extern "C" fn(VkHandle, *const VkDescriptorSetAllocateInfo, *mut VkHandle) -> VkResult;
+pub type PfnUpdateDs = unsafe extern "C" fn(VkHandle, u32, *const VkWriteDescriptorSet, u32, *const c_void);
+pub type PfnCreateCpool =
+    unsafe extern "C" fn(VkHandle, *const VkCommandPoolCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyCpool = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
-pub type PfnAllocCbs =
-    unsafe extern "C" fn(VkHandle, *const VkCommandBufferAllocateInfo, *mut VkHandle) -> VkResult;
+pub type PfnAllocCbs = unsafe extern "C" fn(VkHandle, *const VkCommandBufferAllocateInfo, *mut VkHandle) -> VkResult;
 pub type PfnBeginCb = unsafe extern "C" fn(VkHandle, *const VkCommandBufferBeginInfo) -> VkResult;
 pub type PfnEndCb = unsafe extern "C" fn(VkHandle) -> VkResult;
 pub type PfnResetCb = unsafe extern "C" fn(VkHandle, u32) -> VkResult;
 pub type PfnCmdBindPipe = unsafe extern "C" fn(VkHandle, u32, VkHandle);
-pub type PfnCmdBindDs =
-    unsafe extern "C" fn(VkHandle, u32, VkHandle, u32, u32, *const VkHandle, u32, *const u32);
+pub type PfnCmdBindDs = unsafe extern "C" fn(VkHandle, u32, VkHandle, u32, u32, *const VkHandle, u32, *const u32);
 pub type PfnCmdPushConst = unsafe extern "C" fn(VkHandle, VkHandle, u32, u32, u32, *const c_void);
 pub type PfnCmdDispatch = unsafe extern "C" fn(VkHandle, u32, u32, u32);
-pub type PfnCmdCopyBuf =
-    unsafe extern "C" fn(VkHandle, VkHandle, VkHandle, u32, *const VkBufferCopy);
+pub type PfnCmdCopyBuf = unsafe extern "C" fn(VkHandle, VkHandle, VkHandle, u32, *const VkBufferCopy);
 pub type PfnCmdFillBuf = unsafe extern "C" fn(VkHandle, VkHandle, u64, u64, u32);
-pub type PfnCmdBarrier = unsafe extern "C" fn(
-    VkHandle,
-    u32,
-    u32,
-    u32,
-    u32,
-    *const VkMemoryBarrier,
-    u32,
-    *const c_void,
-    u32,
-    *const c_void,
-);
-pub type PfnQueueSubmit =
-    unsafe extern "C" fn(VkHandle, u32, *const VkSubmitInfo, VkHandle) -> VkResult;
-pub type PfnCreateFence = unsafe extern "C" fn(
-    VkHandle,
-    *const VkFenceCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCmdBarrier =
+    unsafe extern "C" fn(VkHandle, u32, u32, u32, u32, *const VkMemoryBarrier, u32, *const c_void, u32, *const c_void);
+pub type PfnQueueSubmit = unsafe extern "C" fn(VkHandle, u32, *const VkSubmitInfo, VkHandle) -> VkResult;
+pub type PfnCreateFence =
+    unsafe extern "C" fn(VkHandle, *const VkFenceCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyFence = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
 pub type PfnWaitFences = unsafe extern "C" fn(VkHandle, u32, *const VkHandle, u32, u64) -> VkResult;
 pub type PfnResetFences = unsafe extern "C" fn(VkHandle, u32, *const VkHandle) -> VkResult;
-pub type PfnCreateSem = unsafe extern "C" fn(
-    VkHandle,
-    *const VkSemaphoreCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreateSem =
+    unsafe extern "C" fn(VkHandle, *const VkSemaphoreCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroySem = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
-pub type PfnCreateQp = unsafe extern "C" fn(
-    VkHandle,
-    *const VkQueryPoolCreateInfo,
-    *const c_void,
-    *mut VkHandle,
-) -> VkResult;
+pub type PfnCreateQp =
+    unsafe extern "C" fn(VkHandle, *const VkQueryPoolCreateInfo, *const c_void, *mut VkHandle) -> VkResult;
 pub type PfnDestroyQp = unsafe extern "C" fn(VkHandle, VkHandle, *const c_void);
 pub type PfnCmdResetQp = unsafe extern "C" fn(VkHandle, VkHandle, u32, u32);
 pub type PfnCmdWriteTs = unsafe extern "C" fn(VkHandle, u32, VkHandle, u32);
-pub type PfnGetQpRes =
-    unsafe extern "C" fn(VkHandle, VkHandle, u32, u32, usize, *mut c_void, u64, u32) -> VkResult;
+pub type PfnGetQpRes = unsafe extern "C" fn(VkHandle, VkHandle, u32, u32, usize, *mut c_void, u64, u32) -> VkResult;
 pub type PfnDevWaitIdle = unsafe extern "C" fn(VkHandle) -> VkResult;

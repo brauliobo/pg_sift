@@ -6,48 +6,43 @@ use core::cmp::Ordering;
 use sift_f2_l0::delvec::{SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32};
 use sift_f2_l0::delvec_algo::{
     DV_KIND_ALL_DEAD, DV_KIND_ARRAY16, DV_KIND_BITMAP, DvDecodeErr, dv_decode_delta_chunk_hdr,
-    dv_decode_delta_chunk_rows, dv_decode_granule_rows, dv_decode_granule_xmax,
-    dv_gran_merge_union,
+    dv_decode_delta_chunk_rows, dv_decode_granule_rows, dv_decode_granule_xmax, dv_gran_merge_union,
 };
 use sift_f2_l0::gbuf_algo::{
-    DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta,
-    tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted,
+    DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta, tid_ht_build, tid_ht_cap,
+    tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted,
 };
 use sift_f2_l0::l0_stage_algo::{
-    STAGE_TID_EMPTY, STAGE_TID_TOMB, del_htab_cap, del_htab_find, del_htab_rebuild,
-    del_htab_remove, stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find,
-    stage_tid_htab_find_exact, stage_tid_htab_find_insert, stage_tid_htab_has,
-    stage_tid_htab_last_row,
+    STAGE_TID_EMPTY, STAGE_TID_TOMB, del_htab_cap, del_htab_find, del_htab_rebuild, del_htab_remove,
+    stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find, stage_tid_htab_find_exact,
+    stage_tid_htab_find_insert, stage_tid_htab_has, stage_tid_htab_last_row,
 };
 use sift_f2_l0::p1_observe::{
-    dict_hash_lookup, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col,
-    scan_key_presence, tags_have_exc, xorshift64,
+    dict_hash_lookup, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col, scan_key_presence,
+    tags_have_exc, xorshift64,
 };
 use sift_f2_l0::proj_algo::{
-    next_window_bounds, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode,
-    proj_heap_build, proj_heap_sift_down, proj_leaves_unique, proj_mark_read_columns,
-    proj_oid_fixed_orderable, win_width, window_rows, window_use_point_decode,
+    next_window_bounds, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode, proj_heap_build,
+    proj_heap_sift_down, proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable, win_width, window_rows,
+    window_use_point_decode,
 };
 use sift_f2_l0::rowbuf_algo::{
-    apply_perm_copy, build_generic_perm, build_int_keyed_perm, cmp_nulls, first_key_image_int,
-    gather_elem_spans, is_already_ordered, plan_and_rewrite_estart, trailing_sub_run_start,
+    apply_perm_copy, build_generic_perm, build_int_keyed_perm, cmp_nulls, first_key_image_int, gather_elem_spans,
+    is_already_ordered, plan_and_rewrite_estart, trailing_sub_run_start,
 };
 use sift_f2_l0::scan_algo::{
-    TopNBound, ZONE_FLAG_FLOAT, ZONE_FLAG_HAS_NAN, ZONE_FLAG_NONE, active_bitmap_init,
-    active_rows_sparse, bound_excludes, coalesce_prefetch_pages, eq_pass_selectivity,
-    f64_order_i64, first_reaching_partition, last_overlapping_partition, part_skipped_bsearch,
-    scan_bitmap_answers, subtract_dead_mask, time_stride_prune, zone_ordered_range,
+    TopNBound, ZONE_FLAG_FLOAT, ZONE_FLAG_HAS_NAN, ZONE_FLAG_NONE, active_bitmap_init, active_rows_sparse,
+    bound_excludes, coalesce_prefetch_pages, eq_pass_selectivity, f64_order_i64, first_reaching_partition,
+    last_overlapping_partition, part_skipped_bsearch, scan_bitmap_answers, subtract_dead_mask, time_stride_prune,
+    zone_ordered_range,
 };
 use sift_f2_l0::stage_slice::{
-    STAGE_ENC_CONST, STAGE_ENC_U8, STAGE_ENC_U16, all_rows_frozen, is_group_empty,
-    scan_child_col_stats, scan_top_col_flags, stage_del_hash_fill, stage_del_hash_probe,
-    stage_del_hash_size, stage_find_split_perm, write_child_ints, write_child_str_lens,
-    write_compact_ints, write_compact_u32s, write_group_counts, write_stage_dels,
-    write_top_col_meta, write_xmin_cmin,
+    STAGE_ENC_CONST, STAGE_ENC_U8, STAGE_ENC_U16, all_rows_frozen, is_group_empty, scan_child_col_stats,
+    scan_top_col_flags, stage_del_hash_fill, stage_del_hash_probe, stage_del_hash_size, stage_find_split_perm,
+    write_child_ints, write_child_str_lens, write_compact_ints, write_compact_u32s, write_group_counts,
+    write_stage_dels, write_top_col_meta, write_xmin_cmin,
 };
-use sift_f2_l0::wire::{
-    INVALID_BLOCK_NO, SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, fmix64,
-};
+use sift_f2_l0::wire::{INVALID_BLOCK_NO, SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, fmix64};
 
 #[test]
 fn proj_algo_window_heap_and_validation() {
@@ -104,23 +99,12 @@ fn scan_algo_bounds_bitmaps_strides_and_partitions() {
     assert_eq!(f64_order_i64(-0.0), f64_order_i64(0.0));
     assert!(f64_order_i64(f64::INFINITY) < f64_order_i64(f64::NAN));
     assert_eq!(zone_ordered_range(0, 10, ZONE_FLAG_NONE), None);
-    let (flo, fhi) = zone_ordered_range(
-        (-2.5f64).to_bits(),
-        3.5f64.to_bits(),
-        ZONE_FLAG_FLOAT | ZONE_FLAG_HAS_NAN,
-    )
-    .expect("float zone");
+    let (flo, fhi) = zone_ordered_range((-2.5f64).to_bits(), 3.5f64.to_bits(), ZONE_FLAG_FLOAT | ZONE_FLAG_HAS_NAN)
+        .expect("float zone");
     assert_eq!(flo, f64_order_i64(-2.5));
     assert_eq!(fhi, i64::MAX);
 
-    let b = TopNBound {
-        active: true,
-        desc: false,
-        nulls_first: false,
-        ties: false,
-        worst_null: false,
-        value: 50,
-    };
+    let b = TopNBound { active: true, desc: false, nulls_first: false, ties: false, worst_null: false, value: 50 };
     assert!(bound_excludes(&b, 50, 100, 0, 0, false));
     assert!(!bound_excludes(&b, 50, 100, 0, 0, true));
     assert!(!bound_excludes(&b, 49, 100, 0, 0, false));
@@ -160,32 +144,10 @@ fn scan_algo_bounds_bitmaps_strides_and_partitions() {
     let bounds = [(p0_lo, p0_hi), (p0_hi, p1_hi)];
     let mut q = [0u8; SIFT_BOUND_BYTES];
     q[0] = 10;
-    assert_eq!(
-        first_reaching_partition(2, Some(&q), |i| (&bounds[i].0, &bounds[i].1)),
-        1
-    );
-    assert_eq!(
-        last_overlapping_partition(2, 0, Some(&q), |i| (&bounds[i].0, &bounds[i].1)),
-        0
-    );
-    assert!(scan_bitmap_answers(
-        true,
-        0,
-        false,
-        true,
-        false,
-        false,
-        &[true, true]
-    ));
-    assert!(!scan_bitmap_answers(
-        true,
-        0,
-        false,
-        true,
-        false,
-        false,
-        &[true, false]
-    ));
+    assert_eq!(first_reaching_partition(2, Some(&q), |i| (&bounds[i].0, &bounds[i].1)), 1);
+    assert_eq!(last_overlapping_partition(2, 0, Some(&q), |i| (&bounds[i].0, &bounds[i].1)), 0);
+    assert!(scan_bitmap_answers(true, 0, false, true, false, false, &[true, true]));
+    assert!(!scan_bitmap_answers(true, 0, false, true, false, false, &[true, false]));
 }
 
 #[test]
@@ -200,8 +162,7 @@ fn stage_slice_and_gbuf_algo_roundtrip() {
     write_compact_u32s(&[10, 300], None, None, 0, 2, &mut out);
     assert_eq!(out[0], STAGE_ENC_U16);
 
-    let (fl, an, av, ht, hx) =
-        scan_top_col_flags(&[false, true], &[0, 2], Some(&[0, 4]), None, 0, 2, false);
+    let (fl, an, av, ht, hx) = scan_top_col_flags(&[false, true], &[0, 2], Some(&[0, 4]), None, 0, 2, false);
     assert!(!an && !av && ht && hx && fl != 0);
     out.clear();
     write_top_col_meta(&[false, true], &[0, 2], None, 0, 2, an, av, ht, &mut out);
@@ -209,54 +170,16 @@ fn stage_slice_and_gbuf_algo_roundtrip() {
 
     let estart = [0u32, 2, 2, 4];
     let perm = [2i32, 0, 1];
-    let st = scan_child_col_stats(
-        &estart,
-        &perm,
-        0,
-        3,
-        &[false; 4],
-        &[0; 4],
-        None,
-        Some(&[10, 20, 30, 40]),
-        None,
-    );
+    let st = scan_child_col_stats(&estart, &perm, 0, 3, &[false; 4], &[0; 4], None, Some(&[10, 20, 30, 40]), None);
     assert_eq!(st.nvals, 4);
     assert_eq!((st.min_i, st.max_i), (10, 40));
     out.clear();
-    write_child_ints(
-        &estart,
-        &perm,
-        0,
-        3,
-        &[false; 4],
-        &[10, 20, 30, 40],
-        &st,
-        &mut out,
-    );
+    write_child_ints(&estart, &perm, 0, 3, &[false; 4], &[10, 20, 30, 40], &st, &mut out);
     assert!(!out.is_empty());
 
-    let st_l = scan_child_col_stats(
-        &estart,
-        &perm,
-        0,
-        3,
-        &[false; 4],
-        &[0; 4],
-        None,
-        None,
-        Some(&[3, 5, 3, 9]),
-    );
+    let st_l = scan_child_col_stats(&estart, &perm, 0, 3, &[false; 4], &[0; 4], None, None, Some(&[3, 5, 3, 9]));
     out.clear();
-    write_child_str_lens(
-        &estart,
-        &perm,
-        0,
-        3,
-        &[false; 4],
-        &[3, 5, 3, 9],
-        &st_l,
-        &mut out,
-    );
+    write_child_str_lens(&estart, &perm, 0, 3, &[false; 4], &[3, 5, 3, 9], &st_l, &mut out);
     assert!(!out.is_empty());
 
     assert!(all_rows_frozen(&[2, 2], &[0, 0], None, 0, 2, 2));
@@ -276,10 +199,7 @@ fn stage_slice_and_gbuf_algo_roundtrip() {
     let sz = stage_del_hash_size(tids.len());
     let mut slots = vec![0u32; sz];
     stage_del_hash_fill(&mut slots, tids.len(), |i| tids[i]);
-    assert_eq!(
-        stage_del_hash_probe(&slots, sz - 1, 99, |i| tids[i]),
-        Some(2)
-    );
+    assert_eq!(stage_del_hash_probe(&slots, sz - 1, 99, |i| tids[i]), Some(2));
     assert_eq!(stage_del_hash_probe(&slots, sz - 1, 123, |i| tids[i]), None);
 
     let mut ks = [[0u8; SIFT_BOUND_BYTES]; 3];
@@ -303,31 +223,13 @@ fn stage_slice_and_gbuf_algo_roundtrip() {
     assert_eq!(tid_row_next_hashed(&tids, &ht, (cap - 1) as u32, 42, -1), 1);
     assert_eq!(tid_row_next_hashed(&tids, &ht, (cap - 1) as u32, 42, 1), -1);
 
-    let d1 = DvDescSnap {
-        dv_gen: 1,
-        dv_blk: 5,
-        dv_nblocks: 2,
-        ndead: 10,
-        flags: 0,
-    };
-    let d2 = DvDescSnap {
-        dv_gen: 2,
-        dv_blk: 6,
-        dv_nblocks: 2,
-        ndead: 10,
-        flags: 1,
-    };
+    let d1 = DvDescSnap { dv_gen: 1, dv_blk: 5, dv_nblocks: 2, ndead: 10, flags: 0 };
+    let d2 = DvDescSnap { dv_gen: 2, dv_blk: 6, dv_nblocks: 2, ndead: 10, flags: 1 };
     assert!(dv_part_takes_delta(&d1, 1));
     assert!(!dv_part_takes_delta(&d2, 1));
     assert!(dv_desc_is_older(&d1, &d2));
     assert!(!dv_desc_is_older(&d2, &d1));
-    let no_dv = DvDescSnap {
-        dv_gen: 2,
-        dv_blk: INVALID_BLOCK_NO,
-        dv_nblocks: 0,
-        ndead: 0,
-        flags: 0,
-    };
+    let no_dv = DvDescSnap { dv_gen: 2, dv_blk: INVALID_BLOCK_NO, dv_nblocks: 0, ndead: 0, flags: 0 };
     assert!(dv_desc_is_older(&no_dv, &d2));
     assert!(dv_cov_granule_clean(&[0b1010u64], 0));
     assert!(!dv_cov_granule_clean(&[0b1010u64], 1));
@@ -363,14 +265,8 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
     let (h3, _) = stage_tid_htab_find_insert(64, 500, |i| tslots[i].1);
     tslots[h3] = (500, STAGE_TID_TOMB, 0);
     assert!(stage_tid_htab_has(64, 500, |i| (tslots[i].0, tslots[i].1)));
-    assert_eq!(
-        stage_tid_htab_find_exact(64, 500, 1, 9, |i| tslots[i]),
-        Some(h2)
-    );
-    assert_eq!(
-        stage_tid_htab_last_row(64, 500, |i| tslots[i]),
-        Some((1, 9))
-    );
+    assert_eq!(stage_tid_htab_find_exact(64, 500, 1, 9, |i| tslots[i]), Some(h2));
+    assert_eq!(stage_tid_htab_last_row(64, 500, |i| tslots[i]), Some((1, 9)));
 
     let pcap = stage_part_htab_cap(2) as usize;
     let mut pht = vec![0u32; pcap];
@@ -378,14 +274,7 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
     let hi0 = [2u8; SIFT_BOUND_BYTES];
     let parts = [(10u64, lo0, hi0), (20u64, hi0, [0u8; SIFT_BOUND_BYTES])];
     stage_part_htab_fill(&mut pht, parts.len(), |i| parts[i].0);
-    assert_eq!(
-        stage_part_htab_find(&pht, 10, &lo0, &hi0, |i| (
-            parts[i].0,
-            &parts[i].1,
-            &parts[i].2
-        )),
-        Some(0)
-    );
+    assert_eq!(stage_part_htab_find(&pht, 10, &lo0, &hi0, |i| (parts[i].0, &parts[i].1, &parts[i].2)), Some(0));
 
     // Delvec merge-union, granule row/xmax decode, delta chunk header
     let mut out_r = [0u16; 8];
@@ -429,10 +318,7 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
     let mut xout = [(0u32, 0u32); 3];
     dv_decode_granule_xmax(&pal, 4, false, true, 3, &mut xout).expect("rle xmax");
     assert_eq!(xout, [(200, 2), (100, 1), (200, 2)]);
-    assert_eq!(
-        dv_decode_granule_xmax(&[0u8; 6], 4, false, true, 1, &mut xout[..1]),
-        Err(DvDecodeErr::PalOob)
-    );
+    assert_eq!(dv_decode_granule_xmax(&[0u8; 6], 4, false, true, 1, &mut xout[..1]), Err(DvDecodeErr::PalOob));
 
     // Delta chunk headers (16-bit: magic, granule_id, nmarks; 32-bit: magic, nmarks, granule_id)
     let mut hdr16 = Vec::new();
@@ -443,10 +329,7 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
     hdr16.extend_from_slice(&77u32.to_ne_bytes());
     hdr16.extend_from_slice(&3u32.to_ne_bytes());
     let p16 = dv_decode_delta_chunk_hdr(&hdr16).expect("hdr16");
-    assert_eq!(
-        (p16.granule_id, p16.nmarks, p16.hdr_bytes, p16.total_bytes),
-        (5, 2, 16, 20)
-    );
+    assert_eq!((p16.granule_id, p16.nmarks, p16.hdr_bytes, p16.total_bytes), (5, 2, 16, 20));
     let mut hdr32 = Vec::new();
     hdr32.extend_from_slice(&SIFT_DV_DELTA_MAGIC32.to_ne_bytes());
     hdr32.extend_from_slice(&1u16.to_ne_bytes());
@@ -456,14 +339,8 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
     hdr32.extend_from_slice(&88u32.to_ne_bytes());
     hdr32.extend_from_slice(&4u32.to_ne_bytes());
     let p32 = dv_decode_delta_chunk_hdr(&hdr32).expect("hdr32");
-    assert_eq!(
-        (p32.granule_id, p32.hdr_bytes, p32.total_bytes),
-        (70_000, 20, 24)
-    );
-    assert_eq!(
-        dv_decode_delta_chunk_rows(&a16, 2, 10).expect("chunk rows"),
-        vec![2, 7]
-    );
+    assert_eq!((p32.granule_id, p32.hdr_bytes, p32.total_bytes), (70_000, 20, 24));
+    assert_eq!(dv_decode_delta_chunk_rows(&a16, 2, 10).expect("chunk rows"), vec![2, 7]);
 
     // P1 observation & HLL
     let mut hll = [0u64; 64];
@@ -495,53 +372,25 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
         &mut [0u64; 64],
         |v| seen_ints.push(v),
     );
-    assert_eq!(
-        (nn, has_r, mn, mx, seen_ints),
-        (2, true, -3, 5, vec![5, -3])
-    );
+    assert_eq!((nn, has_r, mn, mx, seen_ints), (2, true, -3, 5, vec![5, -3]));
     let mut samp = [0.0f64; 2];
     let mut ns = 0;
     let mut seen_f = 0;
     let mut nn_f = 0;
     let mut prng = 0u64;
     let _ = xorshift64(&mut prng);
-    observe_f8_reservoir(
-        &[1.0, 2.0, 3.0, 4.0],
-        None,
-        4,
-        &mut samp,
-        &mut ns,
-        2,
-        &mut seen_f,
-        &mut nn_f,
-        &mut prng,
-    );
+    observe_f8_reservoir(&[1.0, 2.0, 3.0, 4.0], None, 4, &mut samp, &mut ns, 2, &mut seen_f, &mut nn_f, &mut prng);
     assert_eq!((ns, seen_f, nn_f), (2, 4, 4));
-    assert_eq!(
-        dict_hash_lookup(&[-1, 2, 0, -1], 3, 1, |id| id == 0),
-        Some(0)
-    );
+    assert_eq!(dict_hash_lookup(&[-1, 2, 0, -1], 3, 1, |id| id == 0), Some(0));
 
     // Rowbuf sort/reorder helpers
-    assert_eq!(
-        cmp_nulls(true, false, SIFT_KEY_NULLS_FIRST as u8),
-        Ordering::Less
-    );
+    assert_eq!(cmp_nulls(true, false, SIFT_KEY_NULLS_FIRST as u8), Ordering::Less);
     assert_eq!(cmp_nulls(true, false, 0), Ordering::Greater);
-    assert_eq!(
-        first_key_image_int(true, 0, SIFT_KEY_NULLS_FIRST as u8),
-        i64::MIN
-    );
+    assert_eq!(first_key_image_int(true, 0, SIFT_KEY_NULLS_FIRST as u8), i64::MIN);
     assert_eq!(first_key_image_int(false, 10, SIFT_KEY_DESC as u8), !10);
     let mut perm = [0i32; 3];
     let vals = [30i64, 10, 20];
-    build_int_keyed_perm(
-        &[false; 3],
-        &vals,
-        0,
-        |a, b| vals[a].cmp(&vals[b]),
-        &mut perm,
-    );
+    build_int_keyed_perm(&[false; 3], &vals, 0, |a, b| vals[a].cmp(&vals[b]), &mut perm);
     assert_eq!(perm, [1, 2, 0]);
     let mut gperm = [0i32; 3];
     build_generic_perm(|a, b| vals[a].cmp(&vals[b]), &mut gperm);

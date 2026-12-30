@@ -4,9 +4,9 @@
 use sift_host::SiftError;
 
 use crate::jsonb::{
-    JB_CMASK, JB_FARRAY, JB_FOBJECT, JB_FSCALAR, JB_OFFSET_STRIDE, JENTRY_HAS_OFF,
-    JENTRY_ISBOOL_FALSE, JENTRY_ISBOOL_TRUE, JENTRY_ISCONTAINER, JENTRY_ISNULL, JENTRY_ISNUMERIC,
-    JENTRY_ISSTRING, JENTRY_OFFLENMASK, cmp_jsonb_key, intalign,
+    JB_CMASK, JB_FARRAY, JB_FOBJECT, JB_FSCALAR, JB_OFFSET_STRIDE, JENTRY_HAS_OFF, JENTRY_ISBOOL_FALSE,
+    JENTRY_ISBOOL_TRUE, JENTRY_ISCONTAINER, JENTRY_ISNULL, JENTRY_ISNUMERIC, JENTRY_ISSTRING, JENTRY_OFFLENMASK,
+    cmp_jsonb_key, intalign,
 };
 use crate::numeric::{encode_pg_numeric_i64, encode_pg_numeric_str};
 
@@ -37,11 +37,7 @@ impl JsonbOwned {
     }
 }
 
-fn push_jentry_value(
-    val: &JsonbOwned,
-    jentries: &mut Vec<u32>,
-    data: &mut Vec<u8>,
-) -> Result<(), SiftError> {
+fn push_jentry_value(val: &JsonbOwned, jentries: &mut Vec<u32>, data: &mut Vec<u8>) -> Result<(), SiftError> {
     let start = data.len();
     let tag = match val {
         JsonbOwned::Null => JENTRY_ISNULL,
@@ -126,21 +122,13 @@ fn encode_scalar_container(val: &JsonbOwned) -> Result<Vec<u8>, SiftError> {
     if let Some(first) = jentries.first_mut() {
         *first &= !JENTRY_HAS_OFF;
     }
-    Ok(finish_container(
-        JB_FARRAY | JB_FSCALAR | 1,
-        &jentries,
-        &data,
-    ))
+    Ok(finish_container(JB_FARRAY | JB_FSCALAR | 1, &jentries, &data))
 }
 
 fn encode_object_container(pairs: &[(String, JsonbOwned)]) -> Result<Vec<u8>, SiftError> {
-    let mut indexed: Vec<(usize, &str, &JsonbOwned)> = pairs
-        .iter()
-        .enumerate()
-        .map(|(i, (k, v))| (i, k.as_str(), v))
-        .collect();
-    indexed
-        .sort_by(|a, b| cmp_jsonb_key(a.1.as_bytes(), b.1.as_bytes()).then_with(|| a.0.cmp(&b.0)));
+    let mut indexed: Vec<(usize, &str, &JsonbOwned)> =
+        pairs.iter().enumerate().map(|(i, (k, v))| (i, k.as_str(), v)).collect();
+    indexed.sort_by(|a, b| cmp_jsonb_key(a.1.as_bytes(), b.1.as_bytes()).then_with(|| a.0.cmp(&b.0)));
 
     let mut deduped: Vec<(&str, &JsonbOwned)> = Vec::with_capacity(indexed.len());
     for (_, k, v) in indexed {
@@ -154,10 +142,7 @@ fn encode_object_container(pairs: &[(String, JsonbOwned)]) -> Result<Vec<u8>, Si
     }
 
     if deduped.len() > JB_CMASK as usize {
-        return Err(SiftError::limit(
-            "jsonb object key count exceeds 28-bit limit",
-            "Use objects with fewer keys.",
-        ));
+        return Err(SiftError::limit("jsonb object key count exceeds 28-bit limit", "Use objects with fewer keys."));
     }
 
     let mut jentries = Vec::with_capacity(deduped.len() * 2);
@@ -178,9 +163,5 @@ fn encode_object_container(pairs: &[(String, JsonbOwned)]) -> Result<Vec<u8>, Si
         push_jentry_value(v, &mut jentries, &mut data)?;
     }
 
-    Ok(finish_container(
-        JB_FOBJECT | (deduped.len() as u32),
-        &jentries,
-        &data,
-    ))
+    Ok(finish_container(JB_FOBJECT | (deduped.len() as u32), &jentries, &data))
 }

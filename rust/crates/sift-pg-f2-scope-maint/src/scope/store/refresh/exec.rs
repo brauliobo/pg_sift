@@ -1,9 +1,5 @@
 use sift_f2_scope_store::refresh_exec::{find_restamp_hdr_offset, parse_restamp_trailer};
-pub(crate) fn sift_rs_f2b_restamp_parse_trailer(
-    trailer: &[u8],
-    nsec_out: &mut u32,
-    dir_off_out: &mut u64,
-) -> bool {
+pub(crate) fn sift_rs_f2b_restamp_parse_trailer(trailer: &[u8], nsec_out: &mut u32, dir_off_out: &mut u64) -> bool {
     let raw = trailer;
     let Some((nsec, dir_off)) = parse_restamp_trailer(raw) else {
         return false;

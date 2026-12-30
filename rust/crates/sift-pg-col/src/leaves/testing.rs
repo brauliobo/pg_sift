@@ -2,22 +2,12 @@ use super::{ErrorBuf, Handle, Status};
 use core::ffi::{c_char, c_int};
 unsafe extern "C" {
     pub fn float8out_internal(num: f64) -> *mut c_char;
-    pub fn visibilitymap_get_status(
-        rel: *mut sift_abi::HostRel,
-        heap_blk: u32,
-        vmbuf: *mut c_int,
-    ) -> u8;
+    pub fn visibilitymap_get_status(rel: *mut sift_abi::HostRel, heap_blk: u32, vmbuf: *mut c_int) -> u8;
     pub fn sift_cm_test_wait(i1: i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_clear_floor(idx: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_connect(ch: Handle, heap: Handle, pa: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_corrupt(p0: Handle, cmsg: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_damage_switch(
-        u0: u64,
-        raw: Handle,
-        p3: Handle,
-        idx: Handle,
-        eb: ErrorBuf,
-    ) -> Status;
+    pub fn sift_cm_test_damage_switch(u0: u64, raw: Handle, p3: Handle, idx: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_dir_parts(
         p0: Handle,
         p1: Handle,
@@ -61,13 +51,7 @@ unsafe extern "C" {
         out_b1: *mut bool,
         eb: ErrorBuf,
     ) -> Status;
-    pub fn sift_cm_test_has_dict(
-        u0: u64,
-        b0: bool,
-        i1: i64,
-        out: *mut bool,
-        eb: ErrorBuf,
-    ) -> Status;
+    pub fn sift_cm_test_has_dict(u0: u64, b0: bool, i1: i64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_json_arg(p0: Handle, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_json_array(
         p0: Handle,
@@ -90,13 +74,7 @@ unsafe extern "C" {
     pub fn sift_cm_test_keyed_load(uv: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_memory_used(cx: Handle, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_numeric_input(p0: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_index_open(
-        oid: u32,
-        lock: i32,
-        am_only: bool,
-        out: *mut Handle,
-        eb: ErrorBuf,
-    ) -> Status;
+    pub fn sift_cm_test_index_open(oid: u32, lock: i32, am_only: bool, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_parallel_run(
         u0: u64,
         i0: i64,
@@ -142,12 +120,7 @@ unsafe extern "C" {
         eb: ErrorBuf,
     ) -> Status;
     pub fn sift_cm_test_wait_scan(eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_scope_check(
-        p0: Handle,
-        idx: Handle,
-        out: *mut bool,
-        eb: ErrorBuf,
-    ) -> Status;
+    pub fn sift_cm_test_scope_check(p0: Handle, idx: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_scope_floor(meta: Handle, i1: i64, floors: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_scope_members(
         heap: Handle,
@@ -168,22 +141,11 @@ unsafe extern "C" {
         out_i3: *mut i64,
         eb: ErrorBuf,
     ) -> Status;
-    pub fn sift_cm_test_segment_bound(
-        p1: Handle,
-        lo: Handle,
-        out: *mut bool,
-        eb: ErrorBuf,
-    ) -> Status;
+    pub fn sift_cm_test_segment_bound(p1: Handle, lo: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_set_hash(u0: u64, idx: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_settle_begin(idx: Handle, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_settle_end(st: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_shift_partition(
-        pk: u64,
-        u1: u64,
-        pn: Handle,
-        idx: Handle,
-        eb: ErrorBuf,
-    ) -> Status;
+    pub fn sift_cm_test_shift_partition(pk: u64, u1: u64, pn: Handle, idx: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_snapshot_key(
         p0: Handle,
         out_u0: *mut u64,
@@ -225,14 +187,7 @@ unsafe extern "C" {
         out_i1: *mut i64,
         eb: ErrorBuf,
     ) -> Status;
-    pub fn sift_cm_test_unit_page(
-        uv: Handle,
-        uref: u64,
-        i2: i64,
-        p2: Handle,
-        out: *mut u64,
-        eb: ErrorBuf,
-    ) -> Status;
+    pub fn sift_cm_test_unit_page(uv: Handle, uref: u64, i2: i64, p2: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_unit_room(out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_update_dir(p1: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_value_output(

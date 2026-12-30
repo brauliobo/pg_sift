@@ -1,10 +1,9 @@
 use crate::f2::storage::l0::ops::{
-    CXlL0Append, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB,
-    SIZEOF_L0_SLAB_HDR,
+    CXlL0Append, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR,
 };
 use crate::f2::storage::part::base::format_abi::{
-    sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_init_part,
-    sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
+    sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_init_part, sift_r3_pf_page_seal,
+    sift_r3_pf_page_set_used,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -36,29 +35,15 @@ pub struct BuildMetadata {
 const _: () = assert!(size_of::<BuildMetadata>() == 224);
 impl BuildMetadata {
     pub(crate) fn new<T>(kind: i32, mode: i32, index: *const T) -> Self {
-        Self {
-            kind,
-            mode,
-            index: crate::host::input_ptr(index),
-            ..Default::default()
-        }
+        Self { kind, mode, index: crate::host::input_ptr(index), ..Default::default() }
     }
     pub(crate) unsafe fn run(kind: i32, mode: i32) -> Self {
-        let mut r = Self {
-            kind,
-            mode,
-            ..Default::default()
-        };
+        let mut r = Self { kind, mode, ..Default::default() };
         unsafe { r.inspect() };
         r
     }
     pub(crate) unsafe fn run_code(kind: i32, mode: i32, result_code: i32) -> Self {
-        let mut r = Self {
-            kind,
-            mode,
-            result_code,
-            ..Default::default()
-        };
+        let mut r = Self { kind, mode, result_code, ..Default::default() };
         unsafe { r.inspect() };
         r
     }
@@ -90,21 +75,12 @@ pub struct BuildRuntime {
 const _: () = assert!(size_of::<BuildRuntime>() == 224);
 impl BuildRuntime {
     pub(crate) unsafe fn run(kind: i32, mode: i32) -> Self {
-        let mut r = Self {
-            kind,
-            mode,
-            ..Default::default()
-        };
+        let mut r = Self { kind, mode, ..Default::default() };
         unsafe { r.inspect() };
         r
     }
     pub(crate) unsafe fn run_state<T>(kind: i32, mode: i32, state: *const T) -> Self {
-        let mut r = Self {
-            kind,
-            mode,
-            state: crate::host::input_ptr(state),
-            ..Default::default()
-        };
+        let mut r = Self { kind, mode, state: crate::host::input_ptr(state), ..Default::default() };
         unsafe { r.inspect() };
         r
     }
@@ -147,19 +123,10 @@ pub struct BuildIndex {
 const _: () = assert!(size_of::<BuildIndex>() == 224);
 impl BuildIndex {
     pub(crate) fn op(kind: i32, mode: i32) -> Self {
-        Self {
-            kind,
-            mode,
-            ..Default::default()
-        }
+        Self { kind, mode, ..Default::default() }
     }
     pub(crate) fn new<T>(kind: i32, mode: i32, heap: *const T) -> Self {
-        Self {
-            kind,
-            mode,
-            heap: crate::host::input_ptr(heap),
-            ..Default::default()
-        }
+        Self { kind, mode, heap: crate::host::input_ptr(heap), ..Default::default() }
     }
     pub unsafe fn validate(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_bl_op3(self, err) }
@@ -211,27 +178,13 @@ pub struct StageRows {
 const _: () = assert!(size_of::<StageRows>() == 224);
 impl StageRows {
     pub(crate) fn op(kind: i32, mode: i32) -> Self {
-        Self {
-            kind,
-            mode,
-            ..Default::default()
-        }
+        Self { kind, mode, ..Default::default() }
     }
     pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
-        Self {
-            kind,
-            mode,
-            relation: crate::host::input_ptr(relation),
-            ..Default::default()
-        }
+        Self { kind, mode, relation: crate::host::input_ptr(relation), ..Default::default() }
     }
     pub(crate) fn by_oid(kind: i32, mode: i32, oid: u32) -> Self {
-        Self {
-            kind,
-            mode,
-            oid,
-            ..Default::default()
-        }
+        Self { kind, mode, oid, ..Default::default() }
     }
     pub unsafe fn flush_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { self.flush(err) })
@@ -286,10 +239,7 @@ pub unsafe fn bl_xlog_cmd(
     buf: c_int,
     full: bool,
 ) -> Result<*mut c_char, SiftError> {
-    let mut r = StageRows {
-        rows: x.cast(),
-        ..StageRows::new(1, 3, rel)
-    };
+    let mut r = StageRows { rows: x.cast(), ..StageRows::new(1, 3, rel) };
     r.result_code = sub;
     r.count = buf;
     r.detail = i32::from(full);
@@ -334,11 +284,7 @@ pub unsafe fn l0_write_batch_to_page(
         );
         {
             let data = sift_r3_pf_page_data(page).cast::<u8>();
-            sift_pg_base::guard::copy_opt(
-                batch.cast::<u8>(),
-                data.add(used as usize),
-                batch_bytes as usize,
-            );
+            sift_pg_base::guard::copy_opt(batch.cast::<u8>(), data.add(used as usize), batch_bytes as usize);
             let nb = data.add(6).cast::<u16>();
             *nb = (*nb).wrapping_add(1);
             let pr = data.add(16).cast::<u16>();
@@ -363,11 +309,7 @@ pub unsafe fn l0_write_batch_to_page(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_l0_apply_page(
-    page: *mut c_char,
-    rec_raw: *const c_void,
-    batch: *const c_char,
-) {
+pub unsafe extern "C" fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, batch: *const c_char) {
     unsafe {
         let rec = &*rec_raw.cast::<CXlL0Append>();
         if rec.is_new != 0 {
@@ -381,13 +323,6 @@ pub unsafe extern "C" fn sift_rs_l0_apply_page(
             (*sl).max_xid = 0;
             sift_r3_pf_page_set_used(page, SIZEOF_L0_SLAB_HDR);
         }
-        l0_write_batch_to_page(
-            page,
-            batch,
-            u32::from(rec.batch_bytes),
-            rec.fxid,
-            rec.chain_rows,
-            rec.seal != 0,
-        );
+        l0_write_batch_to_page(page, batch, u32::from(rec.batch_bytes), rec.fxid, rec.chain_rows, rec.seal != 0);
     }
 }

@@ -88,13 +88,7 @@ unsafe fn units_allvisible_impl(
             let cov = if keyed {
                 col_range_allvisible_impl(src, seg, (*m) as u32, ((*m) >> 32) as u32)?
             } else {
-                col_sb_covers_impl(
-                    src,
-                    seg,
-                    cseg_unit_sb(seg, first + i as u32),
-                    ptr::null(),
-                    m,
-                )?
+                col_sb_covers_impl(src, seg, cseg_unit_sb(seg, first + i as u32), ptr::null(), m)?
             };
             if !cov {
                 return Ok(false);
@@ -263,9 +257,7 @@ pub unsafe fn sift_rs_col_unit_allvisible(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         status_out(
-            (|| -> Result<bool, SiftError> {
-                Ok(unit_clean_impl(cu)? && unit_pages_allvisible_impl(cu)?)
-            })(),
+            (|| -> Result<bool, SiftError> { Ok(unit_clean_impl(cu)? && unit_pages_allvisible_impl(cu)?) })(),
             out,
             err,
         )
@@ -393,9 +385,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                 let mut hi = (*r).hi;
                 if (*r).is_str {
                     let mut ok = false;
-                    host_result!(cseg_gorder_strkeys_try(
-                        seg, col, r, &mut lo, &mut hi, &mut ok
-                    ))?;
+                    host_result!(cseg_gorder_strkeys_try(seg, col, r, &mut lo, &mut hi, &mut ok))?;
                     if !ok {
                         return Ok(false);
                     }
@@ -410,20 +400,9 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                         cseg_unit_pagemask_try(seg, u, pm.as_mut_ptr(), &mut ok_pm)?;
                         let cov = if ok_pm {
                             if keyed {
-                                col_range_allvisible_impl(
-                                    (*cu).src,
-                                    seg,
-                                    pm[0] as u32,
-                                    (pm[0] >> 32) as u32,
-                                )?
+                                col_range_allvisible_impl((*cu).src, seg, pm[0] as u32, (pm[0] >> 32) as u32)?
                             } else {
-                                col_sb_covers_impl(
-                                    (*cu).src,
-                                    seg,
-                                    cseg_unit_sb(seg, u),
-                                    ptr::null(),
-                                    pm.as_ptr(),
-                                )?
+                                col_sb_covers_impl((*cu).src, seg, cseg_unit_sb(seg, u), ptr::null(), pm.as_ptr())?
                             }
                         } else {
                             false
@@ -471,11 +450,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                     }
                     for u in 0..nsb {
                         if !*exact.add(u as usize) {
-                            host_result!(bms_add_member_try(
-                                cx,
-                                read_bms.cast(),
-                                cseg_unit_sb(seg, u) as i32
-                            ))?;
+                            host_result!(bms_add_member_try(cx, read_bms.cast(), cseg_unit_sb(seg, u) as i32))?;
                         }
                     }
                     *rows = cnt;

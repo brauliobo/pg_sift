@@ -5,8 +5,8 @@ use crate::common::{spec_fvec, spec_nvec};
 use crate::consts::SIFT_AGG_MAX_DERIVE;
 use crate::filter::eval::{CSiftClause, sift_clause_eval};
 use crate::filter::pivot::{
-    sift_batch_mask_copy, sift_fmasks_bits, sift_fmasks_eval_begin, sift_fmasks_eval_end,
-    sift_fmasks_free, sift_fmasks_slice,
+    sift_batch_mask_copy, sift_fmasks_bits, sift_fmasks_eval_begin, sift_fmasks_eval_end, sift_fmasks_free,
+    sift_fmasks_slice,
 };
 pub use crate::host::sift_agg_vec_col;
 use crate::host::{sift_agg_vec_fclause, sift_vn_prefix_of};
@@ -36,10 +36,7 @@ pub unsafe fn group_derive_init(g_raw: *mut CSiftAggGroup) {
         }
         for k in 0..nderive {
             for (j, open_j) in open.iter_mut().enumerate().take(k) {
-                let is_pfx = sift_vn_prefix_of(
-                    ptr::from_ref(&spec.derive[j]),
-                    ptr::from_ref(&spec.derive[k]),
-                );
+                let is_pfx = sift_vn_prefix_of(ptr::from_ref(&spec.derive[j]), ptr::from_ref(&spec.derive[k]));
                 *open_j |= is_pfx;
             }
         }
@@ -72,11 +69,7 @@ pub unsafe fn sift_agg_group_set_filter_all_true(g_raw: *mut CSiftAggGroup, mask
         unsafe { (*g_raw.cast::<CSiftAggGroup>()).filter_all_true = mask };
     }
 }
-pub unsafe fn sift_agg_group_set_row_prepare(
-    g_raw: *mut CSiftAggGroup,
-    fn_ptr: *const c_void,
-    arg: *mut c_void,
-) {
+pub unsafe fn sift_agg_group_set_row_prepare(g_raw: *mut CSiftAggGroup, fn_ptr: *const c_void, arg: *mut c_void) {
     if g_raw.is_null() {
         return;
     }
@@ -117,11 +110,7 @@ unsafe fn eval_filters_inner(
         sift_fmasks_eval_end(fmasks);
     }
 }
-pub unsafe fn group_filter_eval(
-    g_raw: *mut CSiftAggGroup,
-    bs: *const CSiftBatchSel,
-    argvec: *const *mut CSiftVec,
-) {
+pub unsafe fn group_filter_eval(g_raw: *mut CSiftAggGroup, bs: *const CSiftBatchSel, argvec: *const *mut CSiftVec) {
     let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
     let all_true = g.filter_all_true;
     unsafe { eval_filters_inner(g, bs, argvec, u64::MAX, all_true) };
@@ -240,20 +229,11 @@ pub(crate) unsafe fn bind_filters(
     use crate::abi::pg_leaves::{c_try, invariant_check, mcxt_alloc};
     unsafe {
         let n = (*spec).nfilters;
-        let clauses =
-            mcxt_alloc(cx, n as usize * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
-        for (f, q) in crate::abi::pg_leaves::list_iter_ptr::<u8>((*spec).filter.cast())
-            .take(n as usize)
-            .enumerate()
-        {
+        let clauses = mcxt_alloc(cx, n as usize * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
+        for (f, q) in crate::abi::pg_leaves::list_iter_ptr::<u8>((*spec).filter.cast()).take(n as usize).enumerate() {
             let f = f as i32;
             let ok = c_try(|| {
-                crate::host::sift_agg_clause_bind(
-                    cx.cast(),
-                    q.cast(),
-                    spec.cast(),
-                    clauses.add(f as usize).cast(),
-                )
+                crate::host::sift_agg_clause_bind(cx.cast(), q.cast(), spec.cast(), clauses.add(f as usize).cast())
             })?;
             invariant_check(ok, message)?;
         }
@@ -273,12 +253,7 @@ pub unsafe fn group_filter_init(g_raw: *mut CSiftAggGroup) {
                 return Ok(());
             }
             g.fmasks = c_try(|| sift_fmasks_create(g.cx, g.nfilters))?;
-            g.clause = bind_filters(
-                g.cx,
-                g.spec,
-                "the FILTER clause of the aggregate scan is not compiled",
-            )?
-            .cast();
+            g.clause = bind_filters(g.cx, g.spec, "the FILTER clause of the aggregate scan is not compiled")?.cast();
             group_derive_init(g_raw);
             Ok(())
         });
@@ -302,10 +277,7 @@ pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *co
             let (pv, pn) = if dv.prefix.is_null() {
                 (ptr::null(), 0)
             } else {
-                (
-                    (&raw const (*dv.prefix).out.vec).cast(),
-                    (*(*dv.prefix).d).ncond,
-                )
+                ((&raw const (*dv.prefix).out.vec).cast(), (*(*dv.prefix).d).ncond)
             };
             crate::host::sift_vn_derive(
                 dv.d.cast(),
@@ -316,13 +288,7 @@ pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *co
                 (&raw mut dv.out).cast(),
             );
         } else {
-            crate::vexpr::expr_str::sift_vx_derive(
-                dv.d,
-                dv.src,
-                dv.cond.as_ptr(),
-                bs,
-                &raw mut dv.out,
-            );
+            crate::vexpr::expr_str::sift_vx_derive(dv.d, dv.src, dv.cond.as_ptr(), bs, &raw mut dv.out);
         }
     }
 }
@@ -337,11 +303,7 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
     use crate::filter::pivot::sift_fmasks_union_rows;
     unsafe {
         group_filter_invalidate(g_raw.cast());
-        let g = if g_raw.is_null() {
-            None
-        } else {
-            Some(&*g_raw.cast::<CSiftAggGroup>())
-        };
+        let g = if g_raw.is_null() { None } else { Some(&*g_raw.cast::<CSiftAggGroup>()) };
         let mut later = false;
         for k in 0..(nd.max(0) as usize) {
             if let Some(gr) = g

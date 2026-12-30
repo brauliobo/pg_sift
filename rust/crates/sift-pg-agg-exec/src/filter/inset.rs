@@ -4,8 +4,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_exec::inset::{
-    INSET_PLAIN_LIMIT, inset_filter_bitmap, inset_populate, inset_sort_dedup, inset_table_dims,
-    inset_types_ok,
+    INSET_PLAIN_LIMIT, inset_filter_bitmap, inset_populate, inset_sort_dedup, inset_table_dims, inset_types_ok,
 };
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 /// C-ABI mirror of `SiftAggInSet` in `src/agg/planning.h`.
@@ -71,10 +70,8 @@ pub unsafe fn sift_rs_agg_inset_index(
         set.bloom_mask = words - 1;
         set.table = table;
         set.table_mask = cap - 1;
-        let (bloom_s, table_s) = (
-            crate::guard::opt_slice_mut(bloom, words as usize),
-            crate::guard::opt_slice_mut(table, cap as usize),
-        );
+        let (bloom_s, table_s) =
+            (crate::guard::opt_slice_mut(bloom, words as usize), crate::guard::opt_slice_mut(table, cap as usize));
         set.has_empty = inset_populate(vals, bloom_s, table_s);
         SiftStatus::Ok
     }
@@ -100,14 +97,8 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
         };
         let (bloom, table) = if !set.bloom.is_null() && !set.table.is_null() {
             (
-                Some(crate::guard::opt_slice(
-                    set.bloom,
-                    (set.bloom_mask as usize) + 1,
-                )),
-                Some(crate::guard::opt_slice(
-                    set.table,
-                    (set.table_mask as usize) + 1,
-                )),
+                Some(crate::guard::opt_slice(set.bloom, (set.bloom_mask as usize) + 1)),
+                Some(crate::guard::opt_slice(set.table, (set.table_mask as usize) + 1)),
             )
         } else {
             (None, None)
@@ -133,19 +124,7 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
         let out_s = crate::guard::opt_slice_mut(out, words);
         (set, vals, bloom, table, valid, d32, d64, out_s)
     };
-    inset_filter_bitmap(
-        set.vmin,
-        set.vmax,
-        set.has_empty,
-        vals,
-        bloom,
-        table,
-        valid,
-        d32,
-        d64,
-        out_s,
-        left,
-    )
+    inset_filter_bitmap(set.vmin, set.vmax, set.has_empty, vals, bloom, table, valid, d32, d64, out_s, left)
 }
 pub unsafe fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) -> i32 {
     if len <= 1 || vals.is_null() {

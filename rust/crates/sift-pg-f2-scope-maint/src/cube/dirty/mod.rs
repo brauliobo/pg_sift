@@ -1,26 +1,22 @@
 use crate::f2::cube::abi::{
-    PG_MAX_ALLOC_SIZE, SIFT_L1_CELL_REL, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF,
-    SIFT_L2_CELL_REL, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC,
-    SiftKeyExclC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
-    SiftScopeDayTableC, SiftScopeDimC, SiftScopeDirtyC, SiftScopeGroupExtC, SiftScopeGroupMC,
-    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC, SiftScopeMetaC,
-    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowHitC,
-    SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeSubLossC, sift_f2a_bytes_read,
-    sift_f2a_dayblocks_unpack_key, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_dirty,
-    sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_at,
-    sift_f2a_scope_node_part_id, sift_f2a_scope_root_at,
+    PG_MAX_ALLOC_SIZE, SIFT_L1_CELL_REL, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL,
+    SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET,
+    SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftKeyExclC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC,
+    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDimC, SiftScopeDirtyC, SiftScopeGroupExtC, SiftScopeGroupMC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeMonthCellC,
+    SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowHitC, SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeSubLossC,
+    sift_f2a_bytes_read, sift_f2a_dayblocks_unpack_key, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_dirty,
+    sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_at, sift_f2a_scope_node_part_id,
+    sift_f2a_scope_root_at,
 };
 use crate::f2::cube::cube::{
-    scube_init_inner, scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge,
-    sift_rs_f2a_smonth_merge_cube, sift_scube_dset_append, sift_scube_dset_ids, sift_scube_free,
-    sift_smonth_find, sift_smonth_free, sift_smonth_init,
+    scube_init_inner, scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
+    sift_scube_dset_append, sift_scube_dset_ids, sift_scube_free, sift_smonth_find, sift_smonth_free, sift_smonth_init,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read, sift_rs_f2a_scube_merge_leaves,
-    sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days, sift_sday_free, sift_sday_init,
-    sift_syear_free,
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read, sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_merge,
+    sift_rs_f2a_smonth_from_days, sift_sday_free, sift_sday_init, sift_syear_free,
 };
 use crate::f2::cube::delta::need_all_mask;
 use crate::f2::cube::dim::{sift_sdim_group_for, sift_sdim_search, sift_sdim_sort};
@@ -40,11 +36,7 @@ pub(crate) const fn mm_zero() -> SiftMeasMaskC {
 #[inline]
 pub(crate) const fn mm_test(m: SiftMeasMaskC, i: u32) -> bool {
     let idx = (i >> 6) as usize;
-    if idx < 2 {
-        ((m.w[idx] >> (i & 63)) & 1) != 0
-    } else {
-        false
-    }
+    if idx < 2 { ((m.w[idx] >> (i & 63)) & 1) != 0 } else { false }
 }
 #[inline]
 pub(crate) fn mm_set(m: &mut SiftMeasMaskC, i: u32) {
@@ -116,8 +108,7 @@ pub(crate) fn scube_leaf_add_f(l: &mut SiftScopeLeafAggC, x: f64) {
 }
 #[inline]
 fn shape_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
-    let mut sz =
-        ((nk as usize) + 1) * size_of::<i64>() + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>();
+    let mut sz = ((nk as usize) + 1) * size_of::<i64>() + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>();
     if s.minmax {
         sz += (s.nmeas as usize) * size_of::<SiftScopeGroupExtC>();
     }
@@ -129,10 +120,7 @@ fn shape_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
 }
 #[inline]
 unsafe fn dim_rec(s: &SiftScopeShapeC, d: &SiftScopeDimC, i: u32) -> *mut c_char {
-    unsafe {
-        d.groups
-            .add((i as usize) * shape_rec_size(s, u32::from(d.nk)))
-    }
+    unsafe { d.groups.add((i as usize) * shape_rec_size(s, u32::from(d.nk))) }
 }
 #[inline]
 unsafe fn rec_m(rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupMC {
@@ -140,13 +128,8 @@ unsafe fn rec_m(rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupMC {
 }
 #[inline]
 unsafe fn rec_ext(s: &SiftScopeShapeC, rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupExtC {
-    unsafe {
-        rec.add(
-            ((nk as usize) + 1) * size_of::<i64>()
-                + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>(),
-        )
-    }
-    .cast::<SiftScopeGroupExtC>()
+    unsafe { rec.add(((nk as usize) + 1) * size_of::<i64>() + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>()) }
+        .cast::<SiftScopeGroupExtC>()
 }
 #[inline]
 fn repair_dim(cube: &mut SiftScopeCubeAccC, d: u32) -> *mut SiftScopeDimC {
@@ -156,11 +139,7 @@ fn repair_dim(cube: &mut SiftScopeCubeAccC, d: u32) -> *mut SiftScopeDimC {
         &mut cube.rollup[(d - u32::from(cube.shape.ndims)) as usize]
     }
 }
-fn note_push(
-    v: &mut Vec<SiftScopeMemberKeyC>,
-    key: i64,
-    member: i64,
-) -> Result<(), sift_host::SiftError> {
+fn note_push(v: &mut Vec<SiftScopeMemberKeyC>, key: i64, member: i64) -> Result<(), sift_host::SiftError> {
     let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();
     if v.len() >= max_entries {
         return Err(crate::err_of_hint(
@@ -230,11 +209,7 @@ pub(crate) unsafe fn view_l1_node_span(
     unsafe {
         let mut l1b = 0u64;
         sift_rs_f2a_scope_l1_base(old, nd, &mut l1b)?;
-        crate::f2::cube::bytes_view(
-            ptr::from_ref(&(&*old).l1),
-            l1b + u64::from(rel_off),
-            u64::from(len),
-        )
+        crate::f2::cube::bytes_view(ptr::from_ref(&(&*old).l1), l1b + u64::from(rel_off), u64::from(len))
     }
 }
 pub(crate) unsafe fn load_member_keys_vec(
@@ -287,8 +262,7 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         for k in 0..n {
             let dk = &dirty_s[k as usize];
             for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {
-                let start =
-                    sift_scope_member_lower(hr.v.cast(), size_of::<SiftScopeRowHitC>(), hr.n, hm);
+                let start = sift_scope_member_lower(hr.v.cast(), size_of::<SiftScopeRowHitC>(), hr.n, hm);
                 for hit in sift_pg_base::guard::opt_slice(hr.v, hr.n as usize)[start as usize..]
                     .iter()
                     .take_while(|hit| hit.member == hm)
@@ -314,12 +288,7 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         Ok(())
     }
 }
-fn take_key(
-    v: &[SiftScopeMemberKeyC],
-    i: &mut usize,
-    key: i64,
-    out: &mut [core::mem::MaybeUninit<i64>],
-) -> u32 {
+fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: &mut [core::mem::MaybeUninit<i64>]) -> u32 {
     {
         sift_f2a_phase_visit_dirty(4);
         let mut n = 0u32;
@@ -388,9 +357,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         let nedited = c.len();
         for i in 0..(nh as usize) {
             let cur_m = sift_pg_base::guard::opt_slice(held, nh as usize)[i].member;
-            let dup = i > 0 && {
-                sift_pg_base::guard::opt_slice(held, nh as usize)[i - 1].member == cur_m
-            };
+            let dup = i > 0 && { sift_pg_base::guard::opt_slice(held, nh as usize)[i - 1].member == cur_m };
             if !dup {
                 note_owners(pm, cur_m, &mut h)?;
             }
@@ -419,11 +386,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             if i >= c.len() && j >= h.len() {
                 break;
             }
-            let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) {
-                c[i].key
-            } else {
-                h[j].key
-            };
+            let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) { c[i].key } else { h[j].key };
             let at = edited.partition_point(|&x| x < key);
             let nm_k = take_key(&c, &mut i, key, &mut slots[u..]);
             let m_ptr = mem.add(u);

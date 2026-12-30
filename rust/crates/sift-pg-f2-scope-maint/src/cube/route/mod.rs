@@ -1,11 +1,10 @@
 use crate::f2::cube::abi::{
-    SIFT_ENT_ROUTE_EXACT, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_HAS_PARTS, SIFT_ENT_ROUTE_MAGIC,
-    SIFT_ENT_ROUTE_MULT, SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER,
-    SIFT_GRANULE_ROW_BITS, SIFT_HOMES_LACK, SIFT_HOMES_OTHER, SIFT_SMETA_MULTISET, SiftEntHomeC,
-    SiftEntRouteHeaderC, SiftEntRoutePartRecC, SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC,
-    SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC, SiftScopeMemberSpanC, SiftScopePairMapC,
-    SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_gran_source_runs, sift_f2a_meta_route_info,
-    sift_f2a_route_init_probe, sift_f2a_scsort_init_route, sift_f2a_scsort_put,
+    SIFT_ENT_ROUTE_EXACT, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_HAS_PARTS, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_MULT,
+    SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_GRANULE_ROW_BITS, SIFT_HOMES_LACK,
+    SIFT_HOMES_OTHER, SIFT_SMETA_MULTISET, SiftEntHomeC, SiftEntRouteHeaderC, SiftEntRoutePartRecC,
+    SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC, SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC,
+    SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_gran_source_runs,
+    sift_f2a_meta_route_info, sift_f2a_route_init_probe, sift_f2a_scsort_init_route, sift_f2a_scsort_put,
     sift_f2a_section_len,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
@@ -17,17 +16,9 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub mod ops;
 pub(crate) use ops::*;
 pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    let (x, y) = unsafe {
-        (
-            &*(a.cast::<SiftEntRoutePartRecC>()),
-            &*(b.cast::<SiftEntRoutePartRecC>()),
-        )
-    };
+    let (x, y) = unsafe { (&*(a.cast::<SiftEntRoutePartRecC>()), &*(b.cast::<SiftEntRoutePartRecC>())) };
     crate::f2::cube::ord_i32(
-        x.entity_id
-            .cmp(&y.entity_id)
-            .then_with(|| x.home.cmp(&y.home))
-            .then_with(|| x.part_gen.cmp(&y.part_gen)),
+        x.entity_id.cmp(&y.entity_id).then_with(|| x.home.cmp(&y.home)).then_with(|| x.part_gen.cmp(&y.part_gen)),
     )
 }
 pub unsafe fn sift_rs_f2a_homes_init(
@@ -36,12 +27,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
     budget: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let runs = palloc_in(
-            mcxt,
-            size_of::<SiftEntHomeC>() << SIFT_GRANULE_ROW_BITS,
-            false,
-        )
-        .cast::<SiftEntHomeC>();
+        let runs = palloc_in(mcxt, size_of::<SiftEntHomeC>() << SIFT_GRANULE_ROW_BITS, false).cast::<SiftEntHomeC>();
         let sr = &mut *s;
         sr.runs = runs;
         sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast(), mcxt, budget)
@@ -63,10 +49,7 @@ pub unsafe fn sift_rs_f2a_homes_runs(
             && hr.key.nnull == 0
             && hr.key.min == hr.key.max
         {
-            *sr.runs = SiftEntHomeC {
-                entity_id: hr.member.min,
-                home: hr.key.min,
-            };
+            *sr.runs = SiftEntHomeC { entity_id: hr.member.min, home: hr.key.min };
             sr.nruns = 1;
             return Ok(());
         }
@@ -74,29 +57,19 @@ pub unsafe fn sift_rs_f2a_homes_runs(
         sift_f2a_gran_source_runs(src, gidx, sr.runs, caller, &mut nruns)?;
         sr.nruns = nruns;
         if sr.nruns > hr.nrows {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope build: entity runs exceed granule row count",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: entity runs exceed granule row count"));
         }
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_homes_keep_part(
-    s: &mut SiftHomeSetC,
-    part_gen: u64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_homes_keep_part(s: &mut SiftHomeSetC, part_gen: u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sr = {
             crate::f2::cube::abi::sift_f2a_bld_phase_visit(8);
             &mut *s
         };
         for &r in sift_pg_base::guard::opt_slice(sr.runs, sr.nruns.max(0) as usize) {
-            let rec = SiftEntRoutePartRecC {
-                entity_id: r.entity_id,
-                home: r.home,
-                part_gen,
-            };
+            let rec = SiftEntRoutePartRecC { entity_id: r.entity_id, home: r.home, part_gen };
             sift_f2a_scsort_put(sr.parts.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())?;
         }
         Ok(())
@@ -171,9 +144,8 @@ pub(crate) unsafe fn ent_route_view_open_inner(
             return Ok(false);
         }
         let ph: SiftEntRoutePartsHdrC = unsafe { crate::f2::cube::read_pod(s, len)? };
-        let tail = ph_sz
-            + u64::from(ph.nparts) * 8
-            + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
+        let tail =
+            ph_sz + u64::from(ph.nparts) * 8 + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
         if ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + align8_u64(tail) != slen {
             return Ok(false);
         }
@@ -202,19 +174,11 @@ pub unsafe extern "C" fn sift_rs_f2a_ent_route_check(
     })
 }
 #[inline]
-unsafe fn get_i64(
-    s: *const SiftScopeSectionC,
-    base: u64,
-    i: u32,
-) -> Result<i64, sift_host::SiftError> {
+unsafe fn get_i64(s: *const SiftScopeSectionC, base: u64, i: u32) -> Result<i64, sift_host::SiftError> {
     unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 8) }
 }
 #[inline]
-unsafe fn get_u32(
-    s: *const SiftScopeSectionC,
-    base: u64,
-    i: u32,
-) -> Result<u32, sift_host::SiftError> {
+unsafe fn get_u32(s: *const SiftScopeSectionC, base: u64, i: u32) -> Result<u32, sift_host::SiftError> {
     unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 4) }
 }
 pub(crate) unsafe fn route_member_inner(
@@ -244,11 +208,7 @@ pub(crate) unsafe fn route_member_inner(
             first = v.over / 4 + u64::from(off);
         }
         let id = get_i64(v.s, v.ids, at)?;
-        *out = SiftScopeMemberSpanC {
-            id,
-            first,
-            end: first + u64::from(count),
-        };
+        *out = SiftScopeMemberSpanC { id, first, end: first + u64::from(count) };
         Ok(())
     }
 }

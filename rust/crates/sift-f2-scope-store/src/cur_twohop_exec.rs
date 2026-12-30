@@ -37,13 +37,7 @@ impl WatermarkState {
         gen_id != 0 && self.gen_id == gen_id && self.locator == loc
     }
 
-    pub fn ahead_of_meta(
-        &self,
-        loc: LocatorKey,
-        gen_id: u64,
-        meta_stamps: &JournalStamps,
-        nj: usize,
-    ) -> bool {
+    pub fn ahead_of_meta(&self, loc: LocatorKey, gen_id: u64, meta_stamps: &JournalStamps, nj: usize) -> bool {
         if !self.matches(loc, gen_id) {
             return false;
         }
@@ -85,14 +79,7 @@ pub struct RangeResumeState {
 }
 
 impl RangeResumeState {
-    pub fn record(
-        &mut self,
-        loc: LocatorKey,
-        ord: i32,
-        gen_id: u64,
-        after_member: i64,
-        stamps: Option<JournalStamps>,
-    ) {
+    pub fn record(&mut self, loc: LocatorKey, ord: i32, gen_id: u64, after_member: i64, stamps: Option<JournalStamps>) {
         if gen_id != 0
             && after_member < i64::MAX
             && let Some(st) = stamps
@@ -113,12 +100,7 @@ impl RangeResumeState {
         }
     }
 
-    pub fn match_start(
-        &self,
-        loc: LocatorKey,
-        ord: i32,
-        meta_gen: u64,
-    ) -> Option<(i64, JournalStamps)> {
+    pub fn match_start(&self, loc: LocatorKey, ord: i32, meta_gen: u64) -> Option<(i64, JournalStamps)> {
         if self.gen_id == 0
             || self.ord != ord
             || self.gen_id != meta_gen
@@ -153,29 +135,15 @@ pub struct ScopeRootRingCache<H, R> {
 
 impl<H, R> Default for ScopeRootRingCache<H, R> {
     fn default() -> Self {
-        Self {
-            slots: Vec::with_capacity(SCOPE_ROOT_CACHE_SIZE),
-            next_slot: 0,
-        }
+        Self { slots: Vec::with_capacity(SCOPE_ROOT_CACHE_SIZE), next_slot: 0 }
     }
 }
 
 impl<H: Copy, R: Copy> ScopeRootRingCache<H, R> {
-    pub fn lookup(
-        &self,
-        loc: LocatorKey,
-        link_blk: u32,
-        nlinks: u32,
-        link_gen: u64,
-    ) -> Option<(H, Option<R>)> {
+    pub fn lookup(&self, loc: LocatorKey, link_blk: u32, nlinks: u32, link_gen: u64) -> Option<(H, Option<R>)> {
         self.slots
             .iter()
-            .find(|s| {
-                s.locator == loc
-                    && s.link_blk == link_blk
-                    && s.nlinks == nlinks
-                    && s.link_gen == link_gen
-            })
+            .find(|s| s.locator == loc && s.link_blk == link_blk && s.nlinks == nlinks && s.link_gen == link_gen)
             .map(|s| (s.header, s.root))
     }
 
@@ -188,14 +156,7 @@ impl<H: Copy, R: Copy> ScopeRootRingCache<H, R> {
         header: H,
         root: Option<R>,
     ) {
-        let slot = ScopeRootSlot {
-            locator,
-            link_blk,
-            nlinks,
-            link_gen,
-            header,
-            root,
-        };
+        let slot = ScopeRootSlot { locator, link_blk, nlinks, link_gen, header, root };
         if let Some(existing) = self.slots.iter_mut().find(|s| s.locator == locator) {
             *existing = slot;
         } else if self.slots.len() < SCOPE_ROOT_CACHE_SIZE {
@@ -278,19 +239,7 @@ pub fn walk_bridge_coverage<E>(
         }
         for &ng in &rec.new_gens {
             replacements.insert(ng);
-            if !visit(
-                ng,
-                hop + 1,
-                max_hops,
-                live,
-                named,
-                covered,
-                walked,
-                replacements,
-                seen_inputs,
-                inputs,
-                lookup,
-            )? {
+            if !visit(ng, hop + 1, max_hops, live, named, covered, walked, replacements, seen_inputs, inputs, lookup)? {
                 return Ok(false);
             }
         }
@@ -319,11 +268,7 @@ pub fn walk_bridge_coverage<E>(
             return Ok(None);
         }
     }
-    let unnamed_rows: u64 = inputs
-        .iter()
-        .filter(|(g, _)| !replacements.contains(g))
-        .map(|(_, rows)| *rows)
-        .sum();
+    let unnamed_rows: u64 = inputs.iter().filter(|(g, _)| !replacements.contains(g)).map(|(_, rows)| *rows).sum();
     Ok(Some((covered, unnamed_rows)))
 }
 

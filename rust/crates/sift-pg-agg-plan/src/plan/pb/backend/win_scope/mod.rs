@@ -7,9 +7,7 @@ use super::{bridge, u2p};
 use crate::guard;
 use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
-use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, node_tags, read,
-};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, node_tags, read};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, pg};
@@ -59,11 +57,7 @@ pub unsafe extern "C" fn holds_marker_walk(
                 hit = true;
                 return Ok(());
             }
-            hit = pg::walk_expr(
-                n.cast(),
-                holds_marker_walk as *mut sift_abi::PgNode,
-                ptr::null_mut(),
-            )? != 0;
+            hit = pg::walk_expr(n.cast(), holds_marker_walk as *mut sift_abi::PgNode, ptr::null_mut())? != 0;
             Ok(())
         });
         if rc != SiftStatus::Ok {
@@ -81,11 +75,7 @@ pub fn scope_tbl_oid(sp: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ra = pg::planner_rte(rt.cast(), relid)?;
     Ok(fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID))
 }
-pub fn collect_legs_buf(
-    ix: *mut sift_abi::PgNode,
-    out: *mut u64,
-    cnt: &mut i64,
-) -> Result<bool, SiftError> {
+pub fn collect_legs_buf(ix: *mut sift_abi::PgNode, out: *mut u64, cnt: &mut i64) -> Result<bool, SiftError> {
     let ss = unsafe { pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<sift_abi::PgNode>()) }?;
     if ss.is_null() {
         return Ok(false);
@@ -93,15 +83,12 @@ pub fn collect_legs_buf(
     let nsp = fd_get(ss, FD_SIFTSCOPESPECS_N) as i64;
     let mut leg_buf = [0u64; 32]; // 2 * SiftScopeLeg (each <= 128 bytes)
     for o in 0..nsp {
-        let n = unsafe {
-            pg_try_call(|| sift_scope_legs(ix.cast(), o as i32, leg_buf.as_mut_ptr().cast()) as i64)
-        }?;
+        let n = unsafe { pg_try_call(|| sift_scope_legs(ix.cast(), o as i32, leg_buf.as_mut_ptr().cast()) as i64) }?;
         for l in 0..n {
             if *cnt >= 64 {
                 break;
             }
-            let lg = unsafe { leg_buf.as_mut_ptr().cast::<u8>().add((l as usize) * 48) }
-                .cast::<sift_abi::PgNode>();
+            let lg = unsafe { leg_buf.as_mut_ptr().cast::<u8>().add((l as usize) * 48) }.cast::<sift_abi::PgNode>();
             let rel = fd_get(lg, FD_SIFTSCOPELEG_REL);
             let vrel = fd_get(lg, FD_SIFTSCOPELEG_VIA_REL);
             let key = fd_get(lg, FD_SIFTSCOPELEG_KEY);
@@ -137,11 +124,7 @@ pub(crate) fn scope_clause(
         return Ok(false);
     }
     fd_set(sp, FD_SCOPEPLAN_BIN_QUAL_MEAS, i64::from(m) as u64);
-    fd_set(
-        sp,
-        FD_SCOPEPLAN_BIN_QUAL_MASK,
-        (mask as i64 & i64::from(bm)) as u64,
-    );
+    fd_set(sp, FD_SCOPEPLAN_BIN_QUAL_MASK, (mask as i64 & i64::from(bm)) as u64);
     Ok(true)
 }
 pub(crate) struct BandExprInfo {
@@ -151,10 +134,7 @@ pub(crate) struct BandExprInfo {
     pub(crate) casetype: u32,
     pub(crate) casecollid: u32,
 }
-pub(crate) fn band_expr(
-    sp: *mut sift_abi::PgNode,
-    group: *mut sift_abi::PgNode,
-) -> Option<BandExprInfo> {
+pub(crate) fn band_expr(sp: *mut sift_abi::PgNode, group: *mut sift_abi::PgNode) -> Option<BandExprInfo> {
     let br = pg::ast_strip_relabel(group);
     let nbb = fd_get(sp, FD_SCOPEPLAN_SPEC_NBIN_BANDS);
     let me = fd_get(sp, FD_SCOPEPLAN_SPEC_MAP_EACH);
@@ -178,9 +158,7 @@ pub(crate) fn band_equal(
     right: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
     let l1 = pg::list1(left)?;
-    Ok(unsafe {
-        pg_try_call(|| u64::from(sift_agg_scope_const_lists_equal(l1.cast(), right.cast())))
-    }? != 0)
+    Ok(unsafe { pg_try_call(|| u64::from(sift_agg_scope_const_lists_equal(l1.cast(), right.cast()))) }? != 0)
 }
 pub(crate) fn band_filter(
     sp: *mut sift_abi::PgNode,
@@ -238,9 +216,7 @@ pub(crate) struct BandDetailsInfo {
     pub(crate) bin_band_meas: i32,
     pub(crate) nlookups: i32,
 }
-pub(crate) fn band_details(
-    sp: *mut sift_abi::PgNode,
-) -> Result<BandDetailsInfo, sift_host::SiftError> {
+pub(crate) fn band_details(sp: *mut sift_abi::PgNode) -> Result<BandDetailsInfo, sift_host::SiftError> {
     let na = fd_get(sp, FD_SCOPEPLAN_SPEC_NAGGS) as usize;
     let nc = fd_get(sp, FD_SCOPEPLAN_SPEC_NCOLS) as usize;
     let cols = fd_ptr(sp, FD_SCOPEPLAN_SPEC_COL);
@@ -283,40 +259,24 @@ pub(crate) fn simple_scope(sp: *mut sift_abi::PgNode) -> Option<(*mut sift_abi::
         && fd_get(sp, FD_SCOPEPLAN_SPEC_NLOOKUPS) == 0
         && fd_get(sp, FD_SCOPEPLAN_SPEC_GROUPED_CONST) == 0
         && fd_ptr(sp, FD_SCOPEPLAN_LEAF).is_null();
-    ok.then(|| {
-        (
-            fd_ptr(sp, FD_SCOPEPLAN_ROOT),
-            fd_get(sp, FD_SCOPEPLAN_LAYOUT_MEMBER_COL) as i32,
-        )
-    })
+    ok.then(|| (fd_ptr(sp, FD_SCOPEPLAN_ROOT), fd_get(sp, FD_SCOPEPLAN_LAYOUT_MEMBER_COL) as i32))
 }
 pub(crate) fn scope_relation(sp: *mut sift_abi::PgNode) -> Result<(), sift_host::SiftError> {
     let ix = fd_ptr(sp, FD_SCOPEPLAN_INDEX);
     let to = fd_ptr(sp, FD_SCOPEPLAN_TABLE_OPFAMILY);
     let six = fd_ptr(sp, FD_SCOPEPLAN_SUMMARY_INDEX);
     let ops = fd_ptr(sp, FD_SCOPEPLAN_OPS);
-    let rid = if !ix.is_null() {
-        fd_get(ix, FD_INDEXOPTINFO_INDEXOID)
-    } else {
-        scope_tbl_oid(sp)?
-    };
+    let rid = if !ix.is_null() { fd_get(ix, FD_INDEXOPTINFO_INDEXOID) } else { scope_tbl_oid(sp)? };
     if ix.is_null() && to.is_null() && !ops.is_null() {
         let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
         let mut sch = [0u64; 32];
         if !sfn.is_null() && invoke::bool_u32_bool_ptr(sfn, rid, 1, sch.as_mut_ptr().cast())? != 0 {
-            fd_set_ptr(
-                sp,
-                FD_SCOPEPLAN_TABLE_OPFAMILY,
-                fd_ptr(sch.as_ptr().cast(), FD_SIFTSTORESCHEMA_ATT_OPFAMILY),
-            );
+            fd_set_ptr(sp, FD_SCOPEPLAN_TABLE_OPFAMILY, fd_ptr(sch.as_ptr().cast(), FD_SIFTSTORESCHEMA_ATT_OPFAMILY));
         }
     }
     let ro = pg::relation_open(rid, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)?;
     let sum = if !six.is_null() {
-        pg::index_open(
-            fd_get(six, FD_INDEXOPTINFO_INDEXOID),
-            sift_pg_base::pg::LockMode::ACCESS_SHARE,
-        )?
+        pg::index_open(fd_get(six, FD_INDEXOPTINFO_INDEXOID), sift_pg_base::pg::LockMode::ACCESS_SHARE)?
     } else {
         ptr::null_mut()
     };
@@ -334,10 +294,7 @@ pub(crate) fn table_ops(sp: *mut sift_abi::PgNode) -> Result<bool, sift_host::Si
     pg::table_close(to, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(bound)
 }
-pub(crate) fn scope_index(
-    sp: *mut sift_abi::PgNode,
-    ix: *mut HostIndexOptInfo,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn scope_index(sp: *mut sift_abi::PgNode, ix: *mut HostIndexOptInfo) -> Result<bool, sift_host::SiftError> {
     let pred = fd_ptr(ix.cast(), FD_INDEXOPTINFO_INDPRED);
     let pok = fd_get(ix.cast(), FD_INDEXOPTINFO_PREDOK);
     let hyp = fd_get(ix.cast(), FD_INDEXOPTINFO_HYPOTHETICAL);
@@ -367,10 +324,7 @@ pub(crate) enum BindIndexResult {
     Skip,
     PredicateRefused,
     DetachedRefused,
-    Ready {
-        base: *mut sift_abi::PgNode,
-        readiness: u8,
-    },
+    Ready { base: *mut sift_abi::PgNode, readiness: u8 },
 }
 pub(crate) fn bind_index(
     sp: *mut sift_abi::PgNode,
@@ -379,11 +333,7 @@ pub(crate) fn bind_index(
 ) -> Result<BindIndexResult, sift_host::SiftError> {
     let ix = ix.cast::<sift_abi::PgNode>();
     let to = scope_tbl_oid(sp)?;
-    fd_set_ptr(
-        sp,
-        FD_SCOPEPLAN_SUMMARY_INDEX,
-        ptr::null_mut::<sift_abi::PgNode>(),
-    );
+    fd_set_ptr(sp, FD_SCOPEPLAN_SUMMARY_INDEX, ptr::null_mut::<sift_abi::PgNode>());
     let sc_fl = bridge::tail::scope_flags(sp)?;
     let pred = fd_get(ix, FD_INDEXOPTINFO_INDPRED);
     let pok = fd_get(ix, FD_INDEXOPTINFO_PREDOK);
@@ -396,8 +346,7 @@ pub(crate) fn bind_index(
         return Ok(BindIndexResult::PredicateRefused);
     }
     let ho = pg::table_open(to, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let oid =
-        unsafe { pg_try_call(|| u64::from(sift_derived_plan_base_oid(ho.cast(), ioid as u32))) }?;
+    let oid = unsafe { pg_try_call(|| u64::from(sift_derived_plan_base_oid(ho.cast(), ioid as u32))) }?;
     pg::table_close(ho, sift_pg_base::pg::LockMode::NO_LOCK)?;
     if oid == 0 {
         return Ok(BindIndexResult::DetachedRefused);
@@ -432,10 +381,7 @@ pub(crate) fn bind_index(
         pg::index_close(sr, sift_pg_base::pg::LockMode::NO_LOCK)?;
     }
     pg::relation_close(bo, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    Ok(BindIndexResult::Ready {
-        base: bs,
-        readiness: st as u8,
-    })
+    Ok(BindIndexResult::Ready { base: bs, readiness: st as u8 })
 }
 pub(crate) fn finish_scope(
     sp: *mut sift_abi::PgNode,
@@ -483,14 +429,8 @@ pub(crate) fn finish_scope(
 pub(crate) fn union_column(query: *mut sift_abi::PgNode, group: *mut sift_abi::PgNode) -> i64 {
     let so = fd_ptr(query, FD_QUERY_SETOPERATIONS);
     let rtb = fd_ptr(query, FD_QUERY_RTABLE);
-    let rti = fd_get(
-        field_pointer(so, FD_SETOPERATIONSTMT_LARG),
-        FD_RANGETBLREF_RTINDEX,
-    );
-    let aq = field_pointer(
-        list_node(rtb.cast(), rti as i64 - 1).cast(),
-        FD_RANGETBLENTRY_SUBQUERY,
-    );
+    let rti = fd_get(field_pointer(so, FD_SETOPERATIONSTMT_LARG), FD_RANGETBLREF_RTINDEX);
+    let aq = field_pointer(list_node(rtb.cast(), rti as i64 - 1).cast(), FD_RANGETBLENTRY_SUBQUERY);
     let tl = fd_ptr(aq, FD_QUERY_TARGETLIST);
     let art = fd_ptr(aq, FD_QUERY_RTABLE);
     let lrel = fd_get(group, FD_SIFTSCOPELEG_REL);
@@ -507,11 +447,7 @@ pub(crate) fn union_column(query: *mut sift_abi::PgNode, group: *mut sift_abi::P
     0
 }
 fn bind_ops(sp: *mut sift_abi::PgNode, oid: u64, table: u64) -> Result<bool, SiftError> {
-    let ops = unsafe {
-        pg_try_call(|| {
-            (sift_store_ops_for_oid((oid) as u32, (table) != 0)) as *mut sift_abi::PgNode
-        })
-    }?;
+    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((oid) as u32, (table) != 0)) as *mut sift_abi::PgNode) }?;
     fd_set_ptr(sp, FD_SCOPEPLAN_OPS, ops);
     Ok(!ops.is_null() && fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE) == fd_ptr(sp, FD_SCOPEPLAN_SCOPE))
 }

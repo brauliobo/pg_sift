@@ -1,8 +1,7 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{
-    CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
-    SVEC_STRVIEW,
+    CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
 use crate::c::sift_host_free;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -80,9 +79,7 @@ impl BatchAbi for CSiftAggBatch {
 pub struct CSiftAggSource<B: BatchAbi = CSiftAggBatch> {
     pub next: B::Callback<unsafe extern "C" fn(*mut Self, *mut B) -> bool>,
     pub skip: Option<unsafe extern "C" fn(*mut Self, *const i64, *const bool)>,
-    pub fetch: B::Callback<
-        unsafe extern "C" fn(*mut Self, u64, *const i16, i32, *mut B::Datum, *mut bool) -> bool,
-    >,
+    pub fetch: B::Callback<unsafe extern "C" fn(*mut Self, u64, *const i16, i32, *mut B::Datum, *mut bool) -> bool>,
     pub close: B::Callback<unsafe extern "C" fn(*mut Self)>,
     pub _pad: [u64; 2],
 }
@@ -142,10 +139,9 @@ pub struct CPartSort {
 }
 pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::{
-    sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_ps_collate_is_c, sift_r3_ps_datum_cmp,
-    sift_r3_ps_spill_begin, sift_r3_ps_spill_end, sift_r3_ps_spill_put, sift_r3_ps_spill_read,
-    sift_r3_ps_spill_sort, sift_r3_ps_src_close, sift_r3_ps_src_next, sift_r3_ps_varstr_cmp,
-    sift_r3_ps_vtable,
+    sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_ps_collate_is_c, sift_r3_ps_datum_cmp, sift_r3_ps_spill_begin,
+    sift_r3_ps_spill_end, sift_r3_ps_spill_put, sift_r3_ps_spill_read, sift_r3_ps_spill_sort, sift_r3_ps_src_close,
+    sift_r3_ps_src_next, sift_r3_ps_varstr_cmp, sift_r3_ps_vtable,
 };
 pub fn sift_win_ps_elem_size(t: u32) -> usize {
     match t {
@@ -157,38 +153,18 @@ pub fn sift_win_ps_elem_size(t: u32) -> usize {
     }
 }
 pub fn sift_win_ps_type_ok(t: u32) -> bool {
-    matches!(
-        t,
-        SVEC_I32
-            | SVEC_I64
-            | SVEC_F64
-            | SVEC_NUM64
-            | SVEC_NUM128
-            | SVEC_STRVIEW
-            | SVEC_BOOL
-            | SVEC_DATUM
-    )
+    matches!(t, SVEC_I32 | SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_NUM128 | SVEC_STRVIEW | SVEC_BOOL | SVEC_DATUM)
 }
-pub unsafe fn sv_cmp(
-    a: &CSiftStrView,
-    b: &CSiftStrView,
-    collid: u32,
-) -> Result<i32, sift_host::SiftError> {
+pub unsafe fn sv_cmp(a: &CSiftStrView, b: &CSiftStrView, collid: u32) -> Result<i32, sift_host::SiftError> {
     unsafe {
         if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
-            let c =
-                sift_r3_ps_varstr_cmp(a.as_ptr(), a.len as i32, b.as_ptr(), b.len as i32, collid)?;
+            let c = sift_r3_ps_varstr_cmp(a.as_ptr(), a.len as i32, b.as_ptr(), b.len as i32, collid)?;
             return Ok(i32::from(c > 0) - i32::from(c < 0));
         }
         Ok(a.as_bytes().cmp(b.as_bytes()) as i32)
     }
 }
-pub unsafe fn cell_cmp(
-    c: &PsCol,
-    i: usize,
-    j: usize,
-    collid: u32,
-) -> Result<i32, sift_host::SiftError> {
+pub unsafe fn cell_cmp(c: &PsCol, i: usize, j: usize, collid: u32) -> Result<i32, sift_host::SiftError> {
     unsafe {
         match c.r#type {
             SVEC_BOOL => {
@@ -230,12 +206,7 @@ pub unsafe fn cell_cmp(
         }
     }
 }
-pub unsafe fn key_cmp(
-    ps: &CPartSort,
-    k: &CSiftWinPsKey,
-    i: usize,
-    j: usize,
-) -> Result<i32, sift_host::SiftError> {
+pub unsafe fn key_cmp(ps: &CPartSort, k: &CSiftWinPsKey, i: usize, j: usize) -> Result<i32, sift_host::SiftError> {
     unsafe {
         let c = &ps.col[k.slot as usize];
         let (si, sj) = (*c.valid.add(i), *c.valid.add(j));
@@ -262,14 +233,13 @@ pub unsafe fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::Sift
     unsafe {
         let cap_u = cap as usize;
         let fresh = ps.cap == 0;
-        let grow =
-            |old: *mut u8, bytes: usize, align: usize| -> Result<*mut u8, sift_host::SiftError> {
-                if fresh {
-                    crate::common::pg_alloc_bytes(ps.cx, bytes, align, false)
-                } else {
-                    crate::common::pg_realloc_bytes(old, bytes)
-                }
-            };
+        let grow = |old: *mut u8, bytes: usize, align: usize| -> Result<*mut u8, sift_host::SiftError> {
+            if fresh {
+                crate::common::pg_alloc_bytes(ps.cx, bytes, align, false)
+            } else {
+                crate::common::pg_realloc_bytes(old, bytes)
+            }
+        };
 
         for c in 0..(ps.spec.ncols as usize) {
             let pc = &mut ps.col[c];
@@ -287,11 +257,7 @@ pub unsafe fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::Sift
         Ok(())
     }
 }
-pub unsafe fn arena_copy(
-    ps: &mut CPartSort,
-    p: *const u8,
-    len: u32,
-) -> Result<*const u8, sift_host::SiftError> {
+pub unsafe fn arena_copy(ps: &mut CPartSort, p: *const u8, len: u32) -> Result<*const u8, sift_host::SiftError> {
     let len_u = len as usize;
     unsafe {
         let mut ch = ps.chunks;
@@ -299,10 +265,7 @@ pub unsafe fn arena_copy(
             let hdr = size_of::<PsChunk>();
             let need = (hdr + PS_CHUNK).max(hdr + len_u);
             if need > PG_MAX_ALLOC_SIZE {
-                return Err(sift_host::SiftError::limit(
-                    "a value of a row of a window exceeds 1 GB",
-                    "",
-                ));
+                return Err(sift_host::SiftError::limit("a value of a row of a window exceeds 1 GB", ""));
             }
             ch = crate::common::pg_alloc_bytes(ps.cx, need, 8, false)?.cast::<PsChunk>();
             (*ch).next = ps.chunks;

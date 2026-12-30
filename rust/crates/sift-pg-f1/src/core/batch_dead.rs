@@ -62,10 +62,7 @@ pub struct SiftColFoundViewC {
     pub vcol: *mut SiftCValsC,
     pub vdict: *mut *mut SiftCDictC,
 }
-pub unsafe fn sift_cfound_create(
-    mcxt: *mut HostMemCtx,
-    schema: *const SiftColSchema,
-) -> *mut SiftColFoundViewC {
+pub unsafe fn sift_cfound_create(mcxt: *mut HostMemCtx, schema: *const SiftColSchema) -> *mut SiftColFoundViewC {
     unsafe {
         if schema.is_null() {
             return ptr::null_mut();
@@ -84,8 +81,7 @@ pub unsafe fn sift_cfound_create(
         if end == 0 {
             return ptr::null_mut();
         }
-        let c =
-            host_alloc(mcxt, size_of::<SiftColFoundViewC>(), 8, true).cast::<SiftColFoundViewC>();
+        let c = host_alloc(mcxt, size_of::<SiftColFoundViewC>(), 8, true).cast::<SiftColFoundViewC>();
         if c.is_null() {
             return ptr::null_mut();
         }
@@ -94,15 +90,11 @@ pub unsafe fn sift_cfound_create(
         cr.end = end;
         cr.own = sift_cbatch_create(mcxt, schema);
         cr.vcol = host_alloc(mcxt, ncols * size_of::<SiftCValsC>(), 8, false).cast::<SiftCValsC>();
-        cr.vdict = host_alloc(mcxt, ncols * size_of::<*mut SiftCDictC>(), 8, false)
-            .cast::<*mut SiftCDictC>();
+        cr.vdict = host_alloc(mcxt, ncols * size_of::<*mut SiftCDictC>(), 8, false).cast::<*mut SiftCDictC>();
         c
     }
 }
-pub unsafe fn sift_cfound_view(
-    c: *mut SiftColFoundViewC,
-    src: *const SiftColBatchC,
-) -> *mut SiftColBatchC {
+pub unsafe fn sift_cfound_view(c: *mut SiftColFoundViewC, src: *const SiftColBatchC) -> *mut SiftColBatchC {
     unsafe {
         if c.is_null() || src.is_null() {
             return ptr::null_mut();

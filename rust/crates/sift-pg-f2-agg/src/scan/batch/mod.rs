@@ -14,17 +14,15 @@ use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_f2_agg::scan::map_match::{MapRows, MapSlice, NO_ELEM, dict_code};
 use sift_f2_agg::scan::source_batch::{
-    BoundTest, IntZone, SortCell, bound_tests, cmp_sort_cells, cover_valid, fill_valid,
-    mark_numeric_nans, set_bit, zone_excludes,
+    BoundTest, IntZone, SortCell, bound_tests, cmp_sort_cells, cover_valid, fill_valid, mark_numeric_nans, set_bit,
+    zone_excludes,
 };
 use sift_f2_agg::scan::{SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE};
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_agg_plan::plan::group::root::CSiftAggBound;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
-};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
 pub use source::*;
 pub use topn::*;
 const _: () = {
@@ -36,18 +34,10 @@ const _: () = {
     assert!(size_of::<CSiftGranuleDict>() == 40);
 };
 unsafe fn view<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if n == 0 {
-        &[]
-    } else {
-        unsafe { sift_pg_base::guard::opt_slice(p, n) }
-    }
+    if n == 0 { &[] } else { unsafe { sift_pg_base::guard::opt_slice(p, n) } }
 }
 unsafe fn view_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
-    if n == 0 {
-        &mut []
-    } else {
-        unsafe { sift_pg_base::guard::opt_slice_mut(p, n) }
-    }
+    if n == 0 { &mut [] } else { unsafe { sift_pg_base::guard::opt_slice_mut(p, n) } }
 }
 pub(crate) unsafe fn source_fill_col_rust(
     v: *const CColView,
@@ -70,14 +60,7 @@ pub(crate) unsafe fn source_fill_col_rust(
         if numeric && !v.tag.is_null() {
             let tags = view(v.tag.add(r0), n);
             let nan = view_mut(nan, words);
-            match mark_numeric_nans(
-                nan,
-                k0,
-                isnull,
-                tags,
-                SIFT_COLTAG_NUMBER,
-                SIFT_COLTAG_UNSURE,
-            ) {
+            match mark_numeric_nans(nan, k0, isnull, tags, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE) {
                 Ok(any) => *has_nan |= any,
                 Err(_) => return Ok(false),
             }
@@ -123,11 +106,7 @@ pub(crate) unsafe fn source_fill_mask_rust(
         let valid = view_mut(valid, words);
         for j in 0..n {
             set_bit(valid, k0 + j, key || !*v.isnull.add(r0 + j));
-            let bit = if key {
-                *v.keyp.add(r0 + j)
-            } else {
-                *v.i.add(r0 + j) != 0
-            };
+            let bit = if key { *v.keyp.add(r0 + j) } else { *v.i.add(r0 + j) != 0 };
             set_bit(bits, k0 + j, bit);
         }
     }
@@ -152,22 +131,11 @@ pub(crate) unsafe fn source_ruled_out_rust(
                 nnull: z.nnull,
                 unbounded: z.flags & SIFT_ZONE_NONE != 0,
             };
-            zone_excludes(
-                zone,
-                b.has_lo.then_some(b.lo),
-                b.has_hi.then_some(b.hi),
-                nrows,
-            )
+            zone_excludes(zone, b.has_lo.then_some(b.lo), b.has_hi.then_some(b.hi), nrows)
         })
     }
 }
-pub(crate) unsafe fn source_cover_rust(
-    data: *const i64,
-    valid: *const u64,
-    n: c_int,
-    lo: &mut i64,
-    hi: &mut i64,
-) {
+pub(crate) unsafe fn source_cover_rust(data: *const i64, valid: *const u64, n: c_int, lo: &mut i64, hi: &mut i64) {
     let n = n as usize;
     unsafe {
         let mut range = (*lo <= *hi).then_some((*lo, *hi));
@@ -201,10 +169,7 @@ pub(crate) unsafe fn source_cmp_rows_rust(
         view(key_cols, nkey as usize)
             .iter()
             .map(|&k| {
-                cmp_sort_cells(
-                    sort_cell(&*a.add(k as usize), ra as usize),
-                    sort_cell(&*b.add(k as usize), rb as usize),
-                )
+                cmp_sort_cells(sort_cell(&*a.add(k as usize), ra as usize), sort_cell(&*b.add(k as usize), rb as usize))
             })
             .find(|o| o.is_ne())
             .map_or(0, |o| o as c_int)
@@ -281,26 +246,16 @@ pub(crate) unsafe fn member_match_rust(
             offsets: view(offsets, nparents + 1),
             key_null: view(keys.isnull, nelems as usize),
         };
-        let mut out = MapSlice {
-            elem: view_mut(elem, n),
-            lost: view_mut(lost, n),
-            elems: view_mut(elems, n),
-        };
+        let mut out = MapSlice { elem: view_mut(elem, n), lost: view_mut(lost, n), elems: view_mut(elems, n) };
         let name = view(name, len as usize);
         let by_code = !keys.dcode.is_null() && !keys.dict.is_null();
-        let found = rows.match_keys(
-            off as usize,
-            view(mask, n.div_ceil(64)),
-            collect,
-            &mut out,
-            |e| {
-                if by_code {
-                    *keys.dcode.add(e) == code
-                } else {
-                    view((*keys.s.add(e)).cast::<u8>(), *keys.slen.add(e) as usize) == name
-                }
-            },
-        );
+        let found = rows.match_keys(off as usize, view(mask, n.div_ceil(64)), collect, &mut out, |e| {
+            if by_code {
+                *keys.dcode.add(e) == code
+            } else {
+                view((*keys.s.add(e)).cast::<u8>(), *keys.slen.add(e) as usize) == name
+            }
+        });
         *any = found.any;
         found.n_elems as c_int
     }

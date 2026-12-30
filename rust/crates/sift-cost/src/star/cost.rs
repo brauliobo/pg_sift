@@ -4,9 +4,7 @@
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_plan_ir::PgCostParams;
 
-use crate::model::{
-    SIFT_STAR_DENSE_LOAD_OPS, SIFT_STAR_DENSE_PROBE_OPS, SIFT_STAR_LOAD_OPS, SIFT_STAR_PROBE_OPS,
-};
+use crate::model::{SIFT_STAR_DENSE_LOAD_OPS, SIFT_STAR_DENSE_PROBE_OPS, SIFT_STAR_LOAD_OPS, SIFT_STAR_PROBE_OPS};
 
 pub const STAR_MAX_DIMS: usize = 16;
 pub(crate) const STAR_MAX_PARTS: u32 = 1 << 16;
@@ -42,17 +40,8 @@ pub struct StarShape {
 
 impl StarShape {
     pub fn str_bytes_per_row(&self, row_width: f64) -> f64 {
-        let nstr = self
-            .key_classes
-            .iter()
-            .chain(self.pay_classes.iter())
-            .filter(|&&c| c == StarColClass::Str)
-            .count();
-        if nstr > 0 {
-            row_width + 8.0 * (nstr as f64)
-        } else {
-            0.0
-        }
+        let nstr = self.key_classes.iter().chain(self.pay_classes.iter()).filter(|&&c| c == StarColClass::Str).count();
+        if nstr > 0 { row_width + 8.0 * (nstr as f64) } else { 0.0 }
     }
 
     pub(crate) fn supports_parts_split(&self) -> bool {
@@ -86,12 +75,7 @@ pub fn star_table_est(shape: &StarShape, rows: f64, str_bytes_per_row: f64) -> f
 
 /// Estimated dense direct-mapped table bytes, or `None` if dense does not apply
 /// (`sift_star_dense_est`).
-pub fn star_dense_est(
-    shape: &StarShape,
-    rows: f64,
-    span: f64,
-    str_bytes_per_row: f64,
-) -> Option<f64> {
+pub fn star_dense_est(shape: &StarShape, rows: f64, span: f64, str_bytes_per_row: f64) -> Option<f64> {
     if !shape.can_use_dense(rows, span) {
         return None;
     }
@@ -100,32 +84,18 @@ pub fn star_dense_est(
     let payload_table = span * pay_bytes;
     let arena = rows * str_bytes_per_row;
     let total = presence_bytes + payload_table + arena;
-    if total <= (shape.budget_bytes as f64) {
-        Some(total)
-    } else {
-        None
-    }
+    if total <= (shape.budget_bytes as f64) { Some(total) } else { None }
 }
 
 /// Spill partitioning estimate for a star dimension exceeding `budget_bytes`
 /// (`sift_agg_star_spill_reads`).
-pub(crate) fn star_spill_passes(
-    shape: &StarShape,
-    rows: f64,
-    str_bytes: f64,
-    bytes: f64,
-    max_parts: u32,
-) -> u32 {
+pub(crate) fn star_spill_passes(shape: &StarShape, rows: f64, str_bytes: f64, bytes: f64, max_parts: u32) -> u32 {
     let budget = (shape.budget_bytes.max(1)) as f64;
     if bytes <= budget {
         return 1;
     }
     if !shape.supports_parts_split() {
-        return if shape.supports_chunks() {
-            (bytes / budget).ceil().max(1.0) as u32
-        } else {
-            1
-        };
+        return if shape.supports_chunks() { (bytes / budget).ceil().max(1.0) as u32 } else { 1 };
     }
     let mut parts = 2u32;
     let cap = max_parts.clamp(2, STAR_MAX_PARTS);
@@ -172,9 +142,7 @@ pub fn star_pass_cost(
 
     for d in dims.iter().rev() {
         let strs = d.shape.str_bytes_per_row(d.width);
-        let dense_bytes = d
-            .span
-            .and_then(|sp| star_dense_est(&d.shape, d.rows, sp, strs));
+        let dense_bytes = d.span.and_then(|sp| star_dense_est(&d.shape, d.rows, sp, strs));
         let use_dense = dense_bytes.is_some();
         let bytes = dense_bytes.unwrap_or_else(|| star_table_est(&d.shape, d.rows, strs));
         let parts = star_spill_passes(&d.shape, d.rows, strs, bytes, STAR_MAX_PARTS);
@@ -189,27 +157,14 @@ pub fn star_pass_cost(
         }
         passes = passes.saturating_mul(parts);
 
-        let load_ops = if use_dense {
-            SIFT_STAR_DENSE_LOAD_OPS
-        } else {
-            SIFT_STAR_LOAD_OPS
-        };
-        let probe_ops = if use_dense {
-            SIFT_STAR_DENSE_PROBE_OPS
-        } else {
-            SIFT_STAR_PROBE_OPS
-        };
+        let load_ops = if use_dense { SIFT_STAR_DENSE_LOAD_OPS } else { SIFT_STAR_LOAD_OPS };
+        let probe_ops = if use_dense { SIFT_STAR_DENSE_PROBE_OPS } else { SIFT_STAR_PROBE_OPS };
         load_cost += d.rows.max(0.0) * load_ops * params.cpu_operator_cost;
         probe_cost += fact_rows.max(0.0) * probe_ops * params.cpu_operator_cost;
     }
 
     extra_cost += ((passes - 1) as f64) * fact_scan_cost;
-    Some(StarPassResult {
-        extra_cost,
-        total_passes: passes,
-        probe_cost,
-        load_cost,
-    })
+    Some(StarPassResult { extra_cost, total_passes: passes, probe_cost, load_cost })
 }
 
 trait NextPow2F64 {
@@ -218,10 +173,6 @@ trait NextPow2F64 {
 
 impl NextPow2F64 for f64 {
     fn next_power_of_two_f64(self) -> f64 {
-        if self <= 1.0 {
-            1.0
-        } else {
-            2.0_f64.powf(self.log2().ceil())
-        }
+        if self <= 1.0 { 1.0 } else { 2.0_f64.powf(self.log2().ceil()) }
     }
 }

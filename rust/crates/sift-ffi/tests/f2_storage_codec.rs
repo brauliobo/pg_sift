@@ -12,59 +12,51 @@ use sift_pg_f2_storage::storage::cube::core::{
 };
 use sift_pg_f2_storage::storage::cube::fit::{SiftTimeStrideC, sift_tstride_build};
 use sift_pg_f2_storage::storage::meta::aux_budget::{
-    SiftAuxBudget, sift_aux_begin, sift_aux_bloom_ok, sift_aux_charge, sift_aux_col_stats,
-    sift_aux_kll_k, sift_aux_marks, sift_aux_skip_budget, sift_aux_trigram_ok,
+    SiftAuxBudget, sift_aux_begin, sift_aux_bloom_ok, sift_aux_charge, sift_aux_col_stats, sift_aux_kll_k,
+    sift_aux_marks, sift_aux_skip_budget, sift_aux_trigram_ok,
 };
 use sift_pg_f2_storage::storage::meta::daymask::{
-    SiftDayColIn, SiftDaymaskC, sift_daymask_add_granule, sift_daymask_begin, sift_daymask_concat,
-    sift_daymask_finish, sift_daymask_open, sift_daymask_overlaps, sift_daymask_verify,
+    SiftDayColIn, SiftDaymaskC, sift_daymask_add_granule, sift_daymask_begin, sift_daymask_concat, sift_daymask_finish,
+    sift_daymask_open, sift_daymask_overlaps, sift_daymask_verify,
 };
 use sift_pg_f2_storage::storage::meta::key_enc::{
-    SiftKeyValC, sift_key_enc_tuple, sift_key_enc_val, sift_key_spec_valid, sift_key_tuple_cmp,
-    sift_key_val_cmp, sift_key_val_encodable,
+    SiftKeyValC, sift_key_enc_tuple, sift_key_enc_val, sift_key_spec_valid, sift_key_tuple_cmp, sift_key_val_cmp,
+    sift_key_val_encodable,
 };
 use sift_pg_f2_storage::storage::meta::key_marks::{
-    SiftKeyMarksC, sift_key_marks_add, sift_key_marks_add_sub, sift_key_marks_aux_bytes,
-    sift_key_marks_begin, sift_key_marks_enable_subgran, sift_key_marks_finish,
-    sift_key_marks_open, sift_key_marks_verify,
+    SiftKeyMarksC, sift_key_marks_add, sift_key_marks_add_sub, sift_key_marks_aux_bytes, sift_key_marks_begin,
+    sift_key_marks_enable_subgran, sift_key_marks_finish, sift_key_marks_open, sift_key_marks_verify,
 };
-use sift_pg_f2_storage::storage::meta::key_plan::{
-    SiftKeyPlanC, SiftKeyPredC, sift_key_plan_build,
-};
-use sift_pg_f2_storage::storage::meta::key_plan_probe::{
-    sift_key_marks_spans, sift_key_plan_overlaps,
-};
+use sift_pg_f2_storage::storage::meta::key_plan::{SiftKeyPlanC, SiftKeyPredC, sift_key_plan_build};
+use sift_pg_f2_storage::storage::meta::key_plan_probe::{sift_key_marks_spans, sift_key_plan_overlaps};
 use sift_pg_f2_storage::storage::meta::lazy::sift_lf_count;
 use sift_pg_f2_storage::storage::meta::mstats::{
-    SiftMStatsC, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get, sift_mstats_col_hist,
-    sift_mstats_col_mcvs, sift_mstats_col_ndv, sift_mstats_hash_i64, sift_mstats_ndv_estimate,
-    sift_mstats_open,
+    SiftMStatsC, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get, sift_mstats_col_hist, sift_mstats_col_mcvs,
+    sift_mstats_col_ndv, sift_mstats_hash_i64, sift_mstats_ndv_estimate, sift_mstats_open,
 };
 use sift_pg_f2_storage::storage::meta::mstats_build::{
-    sift_mstats_add_int, sift_mstats_add_joint_hashes, sift_mstats_add_str, sift_mstats_begin,
-    sift_mstats_finish, sift_mstats_merge,
+    sift_mstats_add_int, sift_mstats_add_joint_hashes, sift_mstats_add_str, sift_mstats_begin, sift_mstats_finish,
+    sift_mstats_merge,
 };
 use sift_pg_f2_storage::storage::meta::stats::{
-    PredicateShape, SiftColStatsC, predicate_prior, sift_col_stats_begin,
-    sift_col_stats_bytes_per_row, sift_col_stats_finish, sift_col_stats_get,
-    sift_col_stats_granule, sift_col_stats_ndv, sift_col_stats_nulls, sift_col_stats_open,
-    sift_col_stats_pass_prior, sift_ndv_add_i64,
+    PredicateShape, SiftColStatsC, predicate_prior, sift_col_stats_begin, sift_col_stats_bytes_per_row,
+    sift_col_stats_finish, sift_col_stats_get, sift_col_stats_granule, sift_col_stats_ndv, sift_col_stats_nulls,
+    sift_col_stats_open, sift_col_stats_pass_prior, sift_ndv_add_i64,
 };
 use sift_pg_f2_storage::storage::meta::ttl::{
-    SIFT_TTL_EXPIRED, SIFT_TTL_KEEP, SIFT_TTL_PARTIAL, SiftPartDescC, sift_ttl_classify,
-    sift_ttl_plan, sift_ttl_plan_free,
+    SIFT_TTL_EXPIRED, SIFT_TTL_KEEP, SIFT_TTL_PARTIAL, SiftPartDescC, sift_ttl_classify, sift_ttl_plan,
+    sift_ttl_plan_free,
 };
 use sift_pg_f2_storage::storage::meta::ux::{
-    SiftF2Census, SiftF2Choices, SiftF2Codecs, SiftF2TableFacts, sift_f2_ux_build_extra,
-    sift_f2_ux_choices, sift_f2_ux_chose, sift_f2_ux_log_due, sift_f2_ux_table_vacuum_line,
+    SiftF2Census, SiftF2Choices, SiftF2Codecs, SiftF2TableFacts, sift_f2_ux_build_extra, sift_f2_ux_choices,
+    sift_f2_ux_chose, sift_f2_ux_log_due, sift_f2_ux_table_vacuum_line,
 };
 use sift_pg_f2_storage::storage::tier::core::{
-    SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_crc32c_extend,
-    sift_tier_plan_ranges,
+    SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_crc32c_extend, sift_tier_plan_ranges,
 };
 use sift_pg_f2_storage::storage::tier::obj::{
-    SiftRemotePartHeaderC, SiftRemoteRangeC, SiftTierObjC, SiftTierPartSrcC, sift_tier_obj_build,
-    sift_tier_obj_digest, sift_tier_obj_free, sift_tier_object_key_ver,
+    SiftRemotePartHeaderC, SiftRemoteRangeC, SiftTierObjC, SiftTierPartSrcC, sift_tier_obj_build, sift_tier_obj_digest,
+    sift_tier_obj_free, sift_tier_object_key_ver,
 };
 use sift_pg_f2_storage::storage::tier::obj_parse::{
     sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_ranges_cover,
@@ -98,13 +90,7 @@ pub unsafe extern "C" fn sift_host_alloc(
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
     // SAFETY: `total >= a >= 16`.
-    let raw = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let raw = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     if raw.is_null() {
         return ptr::null_mut();
     }
@@ -128,16 +114,7 @@ pub unsafe extern "C" fn sift_host_realloc(
 ) -> *mut c_void {
     if ptr_arg.is_null() {
         // SAFETY: delegates to `sift_host_alloc`.
-        return unsafe {
-            sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                new_bytes,
-                16,
-                false,
-                ptr::null_mut(),
-            )
-        };
+        return unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), new_bytes, 16, false, ptr::null_mut()) };
     }
     // SAFETY: `ptr_arg` was returned by `sift_host_alloc`.
     unsafe {
@@ -215,36 +192,14 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
     }
 
     // Key encoding + marks v2 + key plan spans
-    let mut spec = SiftKeySpec {
-        ncols: 1,
-        key_bytes: 16,
-        cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX],
-    };
+    let mut spec = SiftKeySpec { ncols: 1, key_bytes: 16, cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX] };
     spec.cols[0] = SiftKeyCol::new(SiftKeyKind::Int8, false, false);
     // SAFETY: valid spec and values.
     unsafe {
         assert!(sift_key_spec_valid(&spec));
-        let v10 = SiftKeyValC {
-            isnull: false,
-            i: 10,
-            f: 0.0,
-            p: ptr::null(),
-            len: 0,
-        };
-        let v20 = SiftKeyValC {
-            isnull: false,
-            i: 20,
-            f: 0.0,
-            p: ptr::null(),
-            len: 0,
-        };
-        let v30 = SiftKeyValC {
-            isnull: false,
-            i: 30,
-            f: 0.0,
-            p: ptr::null(),
-            len: 0,
-        };
+        let v10 = SiftKeyValC { isnull: false, i: 10, f: 0.0, p: ptr::null(), len: 0 };
+        let v20 = SiftKeyValC { isnull: false, i: 20, f: 0.0, p: ptr::null(), len: 0 };
+        let v30 = SiftKeyValC { isnull: false, i: 30, f: 0.0, p: ptr::null(), len: 0 };
         assert!(sift_key_val_encodable(&spec.cols[0], &v10));
         assert_eq!(sift_key_val_cmp(&spec.cols[0], &v10, &v20), -1);
         assert_eq!(sift_key_tuple_cmp(&spec, &v20, &v10), 1);
@@ -286,12 +241,7 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         let nspans = sift_key_marks_spans(&km, &plan, spans.as_mut_ptr());
         assert_eq!(nspans, 1);
         assert_eq!(spans[0], [1, 2]);
-        assert!(!sift_key_plan_overlaps(
-            &plan,
-            km.base,
-            km.base.add(16),
-            km.key_bytes
-        ));
+        assert!(!sift_key_plan_overlaps(&plan, km.base, km.base.add(16), km.key_bytes));
         sift_host_free(mblob);
     }
 }
@@ -368,31 +318,14 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
         let census = SiftF2Census {
             parts: 4,
             granules: 120,
-            codecs: SiftF2Codecs {
-                constant: 2,
-                delta: 5,
-                packed: 0,
-                inlined: 0,
-                coded: 1,
-            },
+            codecs: SiftF2Codecs { constant: 2, delta: 5, packed: 0, inlined: 0, coded: 1 },
         };
-        let extra = CStr::from_ptr(sift_f2_ux_build_extra(buf.as_mut_ptr(), buf.len(), &census))
-            .to_str()
-            .unwrap();
-        assert_eq!(
-            extra,
-            "4 parts, 120 granules, codecs: 2 const, 5 delta, 1 coded"
-        );
-        let ch = SiftF2Choices {
-            key_order: true,
-            paths: false,
-            scope: true,
-        };
+        let extra = CStr::from_ptr(sift_f2_ux_build_extra(buf.as_mut_ptr(), buf.len(), &census)).to_str().unwrap();
+        assert_eq!(extra, "4 parts, 120 granules, codecs: 2 const, 5 delta, 1 coded");
+        let ch = SiftF2Choices { key_order: true, paths: false, scope: true };
         assert!(sift_f2_ux_chose(&ch));
         assert_eq!(
-            CStr::from_ptr(sift_f2_ux_choices(buf.as_mut_ptr(), buf.len(), &ch))
-                .to_str()
-                .unwrap(),
+            CStr::from_ptr(sift_f2_ux_choices(buf.as_mut_ptr(), buf.len(), &ch)).to_str().unwrap(),
             "key_order, scope"
         );
         assert!(sift_f2_ux_log_due(5_000, 5));
@@ -408,13 +341,7 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
             bytes_before: 4096,
             bytes_after: 2048,
         };
-        let line = CStr::from_ptr(sift_f2_ux_table_vacuum_line(
-            buf.as_mut_ptr(),
-            buf.len(),
-            &tf,
-        ))
-        .to_str()
-        .unwrap();
+        let line = CStr::from_ptr(sift_f2_ux_table_vacuum_line(buf.as_mut_ptr(), buf.len(), &tf)).to_str().unwrap();
         assert!(line.contains("sift_table \"t\": removed 1,000 rows (1 batch)"));
 
         let bits = [0b1011u64, 0b1100u64];
@@ -439,16 +366,7 @@ fn tier_obj_ttl_and_cube_helpers() {
         assert_eq!(crc_whole, 0xE306_9283);
 
         let mut err = SiftTierErrC::default();
-        let raw_ranges = [
-            SiftTierRawRangeC {
-                off: 1000,
-                len: 500,
-            },
-            SiftTierRawRangeC {
-                off: 1600,
-                len: 500,
-            },
-        ];
+        let raw_ranges = [SiftTierRawRangeC { off: 1000, len: 500 }, SiftTierRawRangeC { off: 1600, len: 500 }];
         let mut planned: *mut SiftTierPlanRangeC = ptr::null_mut();
         let nplan = sift_tier_plan_ranges(opt_slice(raw_ranges.as_ptr(), 2), 2, &mut planned);
         assert_eq!(nplan, 1);
@@ -458,28 +376,13 @@ fn tier_obj_ttl_and_cube_helpers() {
 
         let mut key_buf: [c_char; 128] = [0; 128];
         assert!(sift_tier_object_key_ver(key_buf.as_mut_ptr(), 128, 1, 2, 3, 4, true) > 0);
-        assert_eq!(
-            CStr::from_ptr(key_buf.as_ptr()).to_str().unwrap(),
-            "r0000000000000001/n2-p3-g4-v2.siftpart"
-        );
+        assert_eq!(CStr::from_ptr(key_buf.as_ptr()).to_str().unwrap(), "r0000000000000001/n2-p3-g4-v2.siftpart");
 
         let image = [0xAAu8; 128];
         let stream: &[u8] = &[0x55u8; 256];
         let ranges = [
-            SiftRemoteRangeC {
-                col: 0,
-                granule: 0,
-                off: 0,
-                len: 128,
-                crc32c: 0,
-            },
-            SiftRemoteRangeC {
-                col: 1,
-                granule: 0,
-                off: 128,
-                len: 128,
-                crc32c: 0,
-            },
+            SiftRemoteRangeC { col: 0, granule: 0, off: 0, len: 128, crc32c: 0 },
+            SiftRemoteRangeC { col: 1, granule: 0, off: 128, len: 128, crc32c: 0 },
         ];
         let part_src = SiftTierPartSrcC {
             part_gen: 7,
@@ -493,36 +396,23 @@ fn tier_obj_ttl_and_cube_helpers() {
             nranges: 2,
         };
         let mut obj = MaybeUninit::<SiftTierObjC>::uninit();
-        assert_eq!(
-            sift_tier_obj_build(obj.as_mut_ptr(), &part_src, &mut err),
-            0
-        );
+        assert_eq!(sift_tier_obj_build(obj.as_mut_ptr(), &part_src, &mut err), 0);
         let mut ocrc = 0u32;
         let mut osha = [0u8; 32];
         sift_tier_obj_digest(&mut obj, &mut ocrc, osha.as_mut_ptr());
         let mut parsed_hdr = SiftRemotePartHeaderC::default();
         let mut hdr_bytes = [0u8; 64];
         obj.src.read.unwrap()(obj.src.arg, 0, 64, hdr_bytes.as_mut_ptr().cast());
-        assert_eq!(
-            sift_tier_obj_parse_header(hdr_bytes.as_ptr().cast(), &mut parsed_hdr, &mut err),
-            0
-        );
+        assert_eq!(sift_tier_obj_parse_header(hdr_bytes.as_ptr().cast(), &mut parsed_hdr, &mut err), 0);
         let mut parsed_ranges: *mut SiftRemoteRangeC = ptr::null_mut();
-        assert_eq!(
-            sift_tier_obj_parse_tail(&parsed_hdr, obj.tail.cast(), &mut parsed_ranges, &mut err),
-            0
-        );
+        assert_eq!(sift_tier_obj_parse_tail(&parsed_hdr, obj.tail.cast(), &mut parsed_ranges, &mut err), 0);
         let mut first_r = 0u32;
-        assert_eq!(
-            sift_tier_ranges_cover(opt_slice(parsed_ranges, 2), 2, 100, 40, &mut first_r),
-            2
-        );
+        assert_eq!(sift_tier_ranges_cover(opt_slice(parsed_ranges, 2), 2, 100, 40, &mut first_r), 2);
         assert_eq!(first_r, 0);
         sift_host_free(parsed_ranges.cast());
         sift_tier_obj_free(&mut obj);
 
-        let mut d_exp =
-            core::mem::MaybeUninit::new(<SiftPartDescC as FromZeros>::new_zeroed()).assume_init();
+        let mut d_exp = core::mem::MaybeUninit::new(<SiftPartDescC as FromZeros>::new_zeroed()).assume_init();
         d_exp.part_gen = 1;
         d_exp.flags = (1 << 9) | (1 << 7); // ALL_VISIBLE | HAS_TIME0
         d_exp.time_min[0] = 10;
@@ -544,9 +434,7 @@ fn tier_obj_ttl_and_cube_helpers() {
         assert_eq!((*plan).nkeep, 1);
         sift_ttl_plan_free(plan);
 
-        let mut maps =
-            core::mem::MaybeUninit::new(<SiftScopeMapMeasuresC as FromZeros>::new_zeroed())
-                .assume_init();
+        let mut maps = core::mem::MaybeUninit::new(<SiftScopeMapMeasuresC as FromZeros>::new_zeroed()).assume_init();
         maps.n = 1;
         maps.entry[0] = SiftScopeMapMeasureC {
             slot: 7,
@@ -557,22 +445,11 @@ fn tier_obj_ttl_and_cube_helpers() {
             complete: 1,
             bin_cut: [1.0, 2.0],
         };
-        assert_eq!(
-            sift_dset_filter_pick(&maps, ptr::null::<SiftScopeListMeasuresC>()),
-            7
-        );
+        assert_eq!(sift_dset_filter_pick(&maps, ptr::null::<SiftScopeListMeasuresC>()), 7);
 
         let times = [10i64, 5, 20];
         let mut st = [SiftTimeStrideC::default(); 2];
-        assert_eq!(
-            sift_tstride_build(
-                opt_slice(times.as_ptr(), 3),
-                ptr::null(),
-                3,
-                st.as_mut_ptr()
-            ),
-            1
-        );
+        assert_eq!(sift_tstride_build(opt_slice(times.as_ptr(), 3), ptr::null(), 3, st.as_mut_ptr()), 1);
         assert_eq!((st[0].time_min, st[0].time_max), (5, 20));
     }
 }

@@ -5,12 +5,7 @@ use sift_f2_wire::size_census::{Category, chunk_category, page_category, section
 use sift_f2_wire::tail_plan::{Extent, Part, Span, pick, pick_cut, worth_shrinking};
 
 fn span(lo: u32, hi: u32, blocks: u64) -> Span {
-    Span {
-        kind: 0,
-        lo,
-        hi,
-        blocks,
-    }
+    Span { kind: 0, lo, hi, blocks }
 }
 
 #[test]
@@ -27,43 +22,20 @@ fn a_run_of_holders_is_picked_when_the_gap_pays_and_the_free_extents_hold_it() {
 
 #[test]
 fn the_cut_copies_only_what_the_free_space_takes() {
-    let low = [Extent {
-        start: 0,
-        nblocks: 100,
-    }];
-    let high = [Extent {
-        start: 900,
-        nblocks: 100,
-    }];
-    let part = |stream| Part {
-        stream,
-        meta_hi: 0,
-        dv_hi: 0,
-        dv_blocks: 0,
-    };
+    let low = [Extent { start: 0, nblocks: 100 }];
+    let high = [Extent { start: 900, nblocks: 100 }];
+    let part = |stream| Part { stream, meta_hi: 0, dv_hi: 0, dv_blocks: 0 };
     let spans = [span(0, 100, 100), span(900, 1000, 100)];
     let parts = [part(&low[..]), part(&high[..])];
-    assert_eq!(
-        pick_cut(&spans, &parts, 1000, true, 50, 16, 0),
-        Some((950, true))
-    );
-    assert_eq!(
-        pick_cut(&spans[..1], &parts[..1], 1000, true, 50, 16, 0),
-        None
-    );
+    assert_eq!(pick_cut(&spans, &parts, 1000, true, 50, 16, 0), Some((950, true)));
+    assert_eq!(pick_cut(&spans[..1], &parts[..1], 1000, true, 50, 16, 0), None);
     let pinned = [part(&low[..]), part(&[])];
-    assert_eq!(
-        pick_cut(&spans, &pinned, 1000, false, 50, 16, 0),
-        Some((1000, false))
-    );
+    assert_eq!(pick_cut(&spans, &pinned, 1000, false, 50, 16, 0), Some((1000, false)));
 
     // On a 3.3M-block file, a 64 MiB (8,192-block) per-window move budget must
     // still produce an incremental cut (>= min_gap) even though 8,192 << 5% of hw.
     let big_hw = 3_323_030u32;
-    let tail_ext = [Extent {
-        start: big_hw - 100_000,
-        nblocks: 100_000,
-    }];
+    let tail_ext = [Extent { start: big_hw - 100_000, nblocks: 100_000 }];
     let big_spans = [span(big_hw - 100_000, big_hw, 100_000)];
     let big_parts = [part(&tail_ext[..])];
     assert!(worth_shrinking(big_hw, 1_455_844));
@@ -99,10 +71,7 @@ fn random_pages_are_charged_only_past_the_buffer_pool() {
         ..ScanCostIn::default()
     };
     assert_eq!(scan_cost(&base).total, 10.0 + 90.0 * 4.0);
-    let fits = ScanCostIn {
-        shared_buffers: 1000.0,
-        ..base
-    };
+    let fits = ScanCostIn { shared_buffers: 1000.0, ..base };
     assert_eq!(scan_cost(&fits).total, 100.0);
 }
 

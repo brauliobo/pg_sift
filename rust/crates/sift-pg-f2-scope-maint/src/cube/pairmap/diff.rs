@@ -1,7 +1,5 @@
 use super::*;
-use sift_f2_cube::pairmap::{
-    MemberSpan, PairMapSource, cluster_auto_flags, diff_pair_maps, group_pairs_by_key,
-};
+use sift_f2_cube::pairmap::{MemberSpan, PairMapSource, cluster_auto_flags, diff_pair_maps, group_pairs_by_key};
 struct FfiPairMapSrc<'a> {
     pm: &'a SiftScopePairMapC,
 }
@@ -14,11 +12,7 @@ impl PairMapSource for FfiPairMapSrc<'_> {
     fn member_at(&self, pos: u32) -> Result<MemberSpan, sift_host::SiftError> {
         let mut sp = SiftScopeMemberSpanC::default();
         unsafe { spm_member_at_res(self.pm, pos, &mut sp) }?;
-        Ok(MemberSpan {
-            id: sp.id,
-            first: sp.first,
-            end: sp.end,
-        })
+        Ok(MemberSpan { id: sp.id, first: sp.first, end: sp.end })
     }
     fn raw_key_at(&self, pos: u64) -> Result<i64, sift_host::SiftError> {
         let mut ord = 0u32;
@@ -206,11 +200,7 @@ pub(crate) unsafe fn sift_spm_single_pct(pmr: &SiftScopePairMapC) -> u32 {
     unsafe {
         if !pmr.probe.is_null() {
             let single = u64::from(probe_meta(pmr.probe).nsingle);
-            return if pmr.nmembers == 0 {
-                100
-            } else {
-                (single * 100 / u64::from(pmr.nmembers)) as u32
-            };
+            return if pmr.nmembers == 0 { 100 } else { (single * 100 / u64::from(pmr.nmembers)) as u32 };
         }
         csr_view(pmr).single_pct()
     }
@@ -252,8 +242,7 @@ pub unsafe fn sift_rs_f2a_spm_diff(
         let groups = group_pairs_by_key(&pairs);
         {
             let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();
-            let dirty = palloc(groups.len().max(1) * size_of::<SiftScopeDirtyC>(), false)
-                .cast::<SiftScopeDirtyC>();
+            let dirty = palloc(groups.len().max(1) * size_of::<SiftScopeDirtyC>(), false).cast::<SiftScopeDirtyC>();
             let mem_sl = sift_pg_base::guard::opt_slice_mut(members, pairs.len());
             for (dst, p) in mem_sl.iter_mut().zip(pairs.iter()) {
                 *dst = p.member;

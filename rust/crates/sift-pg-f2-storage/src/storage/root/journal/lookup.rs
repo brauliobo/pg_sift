@@ -1,14 +1,12 @@
 use super::identity::resolve_identity;
 use super::prims::{
-    CConnKeys, CConnStamp, CJournalDirty, CJrnlRelMeta, SIFT_CONN_OK, SIFT_JID_OK,
-    SIFT_KJ_ACT_DELETE, SIFT_KJ_ACT_INSERT, SIFT_KJ_ACT_UPDATE, SIFT_KJ_ADD, SIFT_KJ_CHG,
-    SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER,
-    SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV,
-    SIFT_KJ_MULTI_SPEC, journal_attr_bit, sift_f2s3_jrnl_added_extract,
-    sift_f2s3_jrnl_changed_attrs_try, sift_f2s3_jrnl_discover_specs_try,
-    sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_rel_meta_try,
-    sift_f2s3_jrnl_tuple_map_hash_try, sift_f2s3_jrnl_visit, sift_jrnl_memo_begin,
-    sift_jrnl_memo_valid,
+    CConnKeys, CConnStamp, CJournalDirty, CJrnlRelMeta, SIFT_CONN_OK, SIFT_JID_OK, SIFT_KJ_ACT_DELETE,
+    SIFT_KJ_ACT_INSERT, SIFT_KJ_ACT_UPDATE, SIFT_KJ_ADD, SIFT_KJ_CHG, SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING,
+    SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER, SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_INS, SIFT_KJ_MAP,
+    SIFT_KJ_MAP_COV, SIFT_KJ_MULTI_SPEC, journal_attr_bit, sift_f2s3_jrnl_added_extract,
+    sift_f2s3_jrnl_changed_attrs_try, sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try,
+    sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_tuple_map_hash_try,
+    sift_f2s3_jrnl_visit, sift_jrnl_memo_begin, sift_jrnl_memo_valid,
 };
 use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
 use crate::f2::storage::common::{copy_slice_to_pg, pg_rs_call, pg_rs_call_out};
@@ -18,8 +16,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_wire::key_journal::dirty::{
-    DirtyCollector, JournalMapSpec, MAP_SPECS_MAX, MapSpecMemo, MapSpecSet, capture_map_mode,
-    classify_map_edit, make_kind, spec_key_mask,
+    DirtyCollector, JournalMapSpec, MAP_SPECS_MAX, MapSpecMemo, MapSpecSet, capture_map_mode, classify_map_edit,
+    make_kind, spec_key_mask,
 };
 use sift_host::SiftError;
 sift_pg_base::pg_backend_local! {
@@ -32,15 +30,7 @@ unsafe fn tuple_map_hash(
 ) -> Result<(i64, bool), SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(18, 1);
-        sift_f2s3_jrnl_tuple_map_hash_try(
-            heap,
-            ptr::null_mut(),
-            tup,
-            ptr::null(),
-            ptr::null(),
-            spec,
-            ptr::null_mut(),
-        )
+        sift_f2s3_jrnl_tuple_map_hash_try(heap, ptr::null_mut(), tup, ptr::null(), ptr::null(), spec, ptr::null_mut())
     }
 }
 unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
@@ -68,11 +58,7 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
             sig.as_mut_ptr(),
             64,
         )?;
-        let mut set = MapSpecSet {
-            specs: [JournalMapSpec::default(); MAP_SPECS_MAX],
-            n: 0,
-            overflow: ovf_raw,
-        };
+        let mut set = MapSpecSet { specs: [JournalMapSpec::default(); MAP_SPECS_MAX], n: 0, overflow: ovf_raw };
         let nr = usize::try_from(n_raw).unwrap_or(0).min(64);
         for i in 0..nr {
             sift_f2s3_jrnl_visit(15, 1);
@@ -95,11 +81,7 @@ unsafe fn capture_maps(
     unsafe {
         sift_f2s3_jrnl_visit(19, 1);
         let set = map_specs(heap, index_oid)?;
-        let op = if !repl.is_null() {
-            SIFT_KJ_ACT_UPDATE
-        } else {
-            SIFT_KJ_ACT_DELETE
-        };
+        let op = if !repl.is_null() { SIFT_KJ_ACT_UPDATE } else { SIFT_KJ_ACT_DELETE };
         if set.overflow {
             hold_edit_impl(index_oid, 0, op, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, attrs)?;
             return Ok((0, 0, false));
@@ -126,8 +108,7 @@ unsafe fn capture_maps(
                     (h_new, has_new) = tuple_map_hash(heap, repl, &*spec)?;
                 }
             }
-            let (kind, eflags) =
-                classify_map_edit(has_old, has_new, !repl.is_null(), attrs, km, spec.sig);
+            let (kind, eflags) = classify_map_edit(has_old, has_new, !repl.is_null(), attrs, km, spec.sig);
             hold_edit_impl(
                 index_oid,
                 kind,
@@ -141,11 +122,7 @@ unsafe fn capture_maps(
                 attrs,
             )?;
         }
-        let tag = if set.n == 1 {
-            set.specs[0].sig
-        } else {
-            SIFT_KJ_MULTI_SPEC
-        };
+        let tag = if set.n == 1 { set.specs[0].sig } else { SIFT_KJ_MULTI_SPEC };
         let spec64 = if set.n == 1 { set.specs[0].spec64 } else { 0 };
         Ok((tag, spec64, true))
     }
@@ -165,7 +142,8 @@ pub(crate) unsafe fn journal_ended_inner(
                 heap,
                 old.cast(),
                 replacement.cast(),
-                &mut attrs))?;
+                &mut attrs
+            ))?;
         }
         let mut old_null = false;
         let mut old_ok = false;
@@ -186,27 +164,13 @@ pub(crate) unsafe fn journal_ended_inner(
             &mut new_null,
             &mut new_ok,
             &mut new_k,
-            &mut tid))?;
+            &mut tid
+        ))?;
         let (tag, spec64, map_complete) = capture_maps(heap, index_oid, old, replacement, attrs)?;
-        let op = if !replacement.is_null() {
-            SIFT_KJ_ACT_UPDATE
-        } else {
-            SIFT_KJ_ACT_DELETE
-        };
+        let op = if !replacement.is_null() { SIFT_KJ_ACT_UPDATE } else { SIFT_KJ_ACT_DELETE };
         let complete_fl = if map_complete { SIFT_KJ_FL_COMPLETE } else { 0 };
         if old_null {
-            hold_edit_impl(
-                index_oid,
-                SIFT_KJ_ADD,
-                op,
-                SIFT_KJ_DOM_UNKEYED,
-                SIFT_KJ_FL_BEFORE,
-                0,
-                1,
-                0,
-                tid,
-                attrs,
-            )?;
+            hold_edit_impl(index_oid, SIFT_KJ_ADD, op, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_BEFORE, 0, 1, 0, tid, attrs)?;
         } else if old_ok {
             let mut after = old_k;
             let mut eflags = SIFT_KJ_FL_BEFORE | complete_fl;
@@ -241,11 +205,7 @@ pub(crate) unsafe fn journal_ended_inner(
                 eflags,
                 spec64,
                 old_k,
-                if (eflags & SIFT_KJ_FL_AFTER) != 0 {
-                    after
-                } else {
-                    0
-                },
+                if (eflags & SIFT_KJ_FL_AFTER) != 0 { after } else { 0 },
                 tid,
                 attrs,
             )?;
@@ -271,11 +231,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut meta))?;
                 let index_oid = meta.relid;
                 let id = resolve_identity(heap, index, 0, true)?;
-                let key_att = if id.status == SIFT_JID_OK {
-                    id.attnum
-                } else {
-                    0
-                };
+                let key_att = if id.status == SIFT_JID_OK { id.attnum } else { 0 };
                 let mut has_key = false;
                 let mut k = 0i64;
                 let mut tid = 0u64;
@@ -295,18 +251,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 let mut spec64 = 0u64;
                 let mut map_complete = false;
                 if set.overflow {
-                    hold_edit_impl(
-                        index_oid,
-                        0,
-                        SIFT_KJ_ACT_INSERT,
-                        SIFT_KJ_DOM_MAPPING,
-                        0,
-                        0,
-                        0,
-                        0,
-                        tid,
-                        u64::MAX,
-                    )?;
+                    hold_edit_impl(index_oid, 0, SIFT_KJ_ACT_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, tid, u64::MAX)?;
                 } else if set.n > 0 {
                     let mut fetched = false;
                     let mut fetch_ok = false;
@@ -359,16 +304,8 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                             has_map = fetched_has[i];
                             h = fetched_h[i];
                         }
-                        let eflags =
-                            SIFT_KJ_FL_COMPLETE | if has_map { SIFT_KJ_FL_AFTER } else { 0 };
-                        let kind = make_kind(
-                            if has_map {
-                                SIFT_KJ_MAP
-                            } else {
-                                SIFT_KJ_MAP_COV
-                            },
-                            spec.sig,
-                        );
+                        let eflags = SIFT_KJ_FL_COMPLETE | if has_map { SIFT_KJ_FL_AFTER } else { 0 };
+                        let kind = make_kind(if has_map { SIFT_KJ_MAP } else { SIFT_KJ_MAP_COV }, spec.sig);
                         hold_edit_impl(
                             index_oid,
                             kind,
@@ -383,11 +320,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                         )?;
                     }
                     if all_ok {
-                        tag = if set.n == 1 {
-                            set.specs[0].sig
-                        } else {
-                            SIFT_KJ_MULTI_SPEC
-                        };
+                        tag = if set.n == 1 { set.specs[0].sig } else { SIFT_KJ_MULTI_SPEC };
                         spec64 = if set.n == 1 { set.specs[0].spec64 } else { 0 };
                         map_complete = true;
                     }

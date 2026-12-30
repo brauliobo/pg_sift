@@ -3,39 +3,35 @@ pub(crate) mod prelude {
     pub(crate) use crate::consts::SIFT_PAGE_DATA_OFFSET;
     pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
     pub(crate) use crate::host::{
-        sift_rs_r3_srun_add, sift_rs_r3_srun_cur_chunk, sift_rs_r3_srun_cur_init,
-        sift_rs_r3_srun_cur_peek, sift_rs_r3_srun_range, sift_srun_cur_seek, sift_srun_init,
+        sift_rs_r3_srun_add, sift_rs_r3_srun_cur_chunk, sift_rs_r3_srun_cur_init, sift_rs_r3_srun_cur_peek,
+        sift_rs_r3_srun_range, sift_srun_cur_seek, sift_srun_init,
     };
     pub(crate) use crate::lane::lane::{CSiftLaneData, sift_lane_init_header, sift_lane_init_page};
     pub(crate) use crate::lane::ops::{
-        CSiftLanePageHead, lane_grow_rs, lane_hdr_ptr, lane_head_ptr, lane_lock_tail_rs,
-        lane_read_header_rs, try_lane_read_locked,
+        CSiftLanePageHead, lane_grow_rs, lane_hdr_ptr, lane_head_ptr, lane_lock_tail_rs, lane_read_header_rs,
+        try_lane_read_locked,
     };
     pub(crate) use crate::store::freelist_ops::try_alloc_page;
     pub(crate) use crate::store::host::{
-        PG_BUF_EXCL, PG_BUF_SHARE, SIFT_METAPAGE_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER,
-        SIFT_TOMB_LOCK_BLKNO, SIFT_WBUFPAGE_PJDIR, UnlockReleaseBuffer, buf_page_info,
-        page_set_used, read_next_xid, rel_name_string, try_check_page, try_check_page_loop_bound,
-        try_edit_page_bytes, try_lock_page, try_raise_damage_data, try_read_buf,
-        try_read_checked_buf, try_rel_nblocks, try_xlog_edit_one, try_xlog_edit_two,
-        try_xlog_finish, try_xlog_register, try_xlog_start, unlock_page, visit_phase,
+        PG_BUF_EXCL, PG_BUF_SHARE, SIFT_METAPAGE_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_TOMB_LOCK_BLKNO,
+        SIFT_WBUFPAGE_PJDIR, UnlockReleaseBuffer, buf_page_info, page_set_used, read_next_xid, rel_name_string,
+        try_check_page, try_check_page_loop_bound, try_edit_page_bytes, try_lock_page, try_raise_damage_data,
+        try_read_buf, try_read_checked_buf, try_rel_nblocks, try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish,
+        try_xlog_register, try_xlog_start, unlock_page, visit_phase,
     };
-    pub(crate) use crate::store::ops::{
-        CSiftDirChange, CSiftDirSnapshot, try_dir_reload, try_meta_update,
-    };
+    pub(crate) use crate::store::ops::{CSiftDirChange, CSiftDirSnapshot, try_dir_reload, try_meta_update};
     pub(crate) use crate::store::store::try_store_new_gen;
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::store::upd_run::try_dir_update;
     pub(crate) use crate::tomb::abi::{
-        CHotLink, CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo, CTombSortRunCur,
-        CTombSortRunSet,
+        CHotLink, CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo, CTombSortRunCur, CTombSortRunSet,
     };
     pub(crate) use crate::tomb::journal::{CPjdirPageSnapshot, sift_rs_f1_jdir_validate};
     pub(crate) use crate::tomb::runtime::sift_tomb_find_seg;
     pub(crate) use crate::tomb::tomb::{CSiftTomb, sift_rs_f1_tomb_fit_whole};
     pub(crate) use crate::tomb::write::{
-        CPairJournalPageSummaryV1, CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn,
-        sift_rs_f1_tomb_chan_same, tomb_journal_make_summary,
+        CPairJournalPageSummaryV1, CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same,
+        tomb_journal_make_summary,
     };
     pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
     pub(crate) use core::mem::size_of;
@@ -51,17 +47,20 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 }
 use self::prelude::*;
+pub(crate) use crate::consts::SIFT_TBL_SEG_TOMB;
 use crate::store::host::{InspectRuntime, StoreTomb};
 pub(crate) use crate::tomb::page_access::sift_tomb_entries;
 pub(crate) use crate::tomb::rewrite::{
-    f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs,
-    f1tw_rewrite_finish_hdr_rs, f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
+    f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs, f1tw_rewrite_finish_hdr_rs,
+    f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
 };
 pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
+pub use sift_f1_store::tomb_ops_records::CSiftTombAppend;
+pub(crate) use sift_f1_store::tomb_ops_records::{
+    CSiftTombPage, MinorArg, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_HDR_NOKEYS, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE,
+    SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT,
+};
 use sift_pg_base::pg_leaf;
-pub use sift_f1_store::tomb_ops_records::{CSiftTombAppend};
-pub(crate) use sift_f1_store::tomb_ops_records::{CSiftTombPage, MinorArg, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_HDR_NOKEYS, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT};
-pub(crate) use crate::consts::SIFT_TBL_SEG_TOMB;
 pub(crate) const SIFT_PJDIR_MAGIC: u32 = 0x504A_4431;
 pub(crate) const SIFT_PJDIR_V2_MAGIC: u32 = 0x504A_4432;
 pub(crate) const SIFT_PJDIR_VERSION: u16 = 1;
@@ -165,15 +164,8 @@ pub(crate) fn tomb_corrupt_rs(rel: *mut sift_abi::HostRel, detail: &str) -> Resu
     let msg = format!("relation \"{rname}\" has a corrupted tombstone log");
     try_raise_damage_data(rel, &msg, Some(detail))
 }
-pub(crate) fn f1lt_tomb_corrupt_cstr(
-    rel: *mut sift_abi::HostRel,
-    detail: *const c_char,
-) -> Result<(), SiftError> {
-    let d = if detail.is_null() {
-        ""
-    } else {
-        unsafe { CStr::from_ptr(detail) }.to_str().unwrap_or("")
-    };
+pub(crate) fn f1lt_tomb_corrupt_cstr(rel: *mut sift_abi::HostRel, detail: *const c_char) -> Result<(), SiftError> {
+    let d = if detail.is_null() { "" } else { unsafe { CStr::from_ptr(detail) }.to_str().unwrap_or("") };
     tomb_corrupt_rs(rel, d)
 }
 pub(crate) fn store_meta_minor_rs(idx: *mut sift_abi::HostRel) -> Result<u16, SiftError> {
@@ -187,11 +179,7 @@ pub(crate) fn store_meta_minor_rs(idx: *mut sift_abi::HostRel) -> Result<u16, Si
         let magic = ptr::read_unaligned(d.cast::<u32>());
         let major = ptr::read_unaligned(d.add(4).cast::<u16>());
         let minor = ptr::read_unaligned(d.add(6).cast::<u16>());
-        Ok(if magic == SIFT_MAGIC && major == SIFT_FORMAT_MAJOR {
-            minor
-        } else {
-            0
-        })
+        Ok(if magic == SIFT_MAGIC && major == SIFT_FORMAT_MAJOR { minor } else { 0 })
     }
 }
 pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -> bool {
@@ -207,17 +195,11 @@ pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -
         true
     }
 }
-pub(crate) fn store_meta_upgrade_minor_rs(
-    idx: *mut sift_abi::HostRel,
-    target: u16,
-) -> Result<(), SiftError> {
+pub(crate) fn store_meta_upgrade_minor_rs(idx: *mut sift_abi::HostRel, target: u16) -> Result<(), SiftError> {
     if try_rel_nblocks(idx)? == 0 {
         return Ok(());
     }
-    let mut a = MinorArg {
-        target,
-        changed: false,
-    };
+    let mut a = MinorArg { target, changed: false };
     try_meta_update(idx, stamp_minor_cb, ptr::from_mut(&mut a).cast())
 }
 /* ---- SortRun, HTAB, SyncBatch, CLOG/Vis compatibility helpers ---- */
@@ -249,16 +231,8 @@ pub(crate) unsafe fn f1lt_srun_cur_init_rs(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let run_ptr = if run_idx >= 0 {
-            (*s).runs.byte_add(run_idx as usize * 32).cast()
-        } else {
-            ptr::null()
-        };
-        let cx = if cxt.is_null() {
-            crate::store::host::current_mcxt()
-        } else {
-            cxt
-        };
+        let run_ptr = if run_idx >= 0 { (*s).runs.byte_add(run_idx as usize * 32).cast() } else { ptr::null() };
+        let cx = if cxt.is_null() { crate::store::host::current_mcxt() } else { cxt };
         sift_rs_r3_srun_cur_init(c.cast(), run_ptr, recsz, cx.cast(), err)
     }
 }
@@ -282,10 +256,7 @@ pub(crate) unsafe fn f1lt_srun_cur_peek_rs(
 ) -> SiftStatus {
     unsafe { sift_rs_r3_srun_cur_peek(c.cast(), out, err) }
 }
-pub(crate) unsafe fn f1lt_srun_cur_next_rs(
-    c: *mut CTombSortRunCur,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn f1lt_srun_cur_next_rs(c: *mut CTombSortRunCur, _err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { (*c).pos += 1 };
     SiftStatus::Ok
 }
@@ -318,9 +289,7 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
         if !sl.is_empty() {
             sift_host::sort::sort_unstable_by_key(sl, |x| x.succ);
         }
-        let res = crate::guard::call_host(|err| {
-            f1lt_srun_add_rs(hotspilled, links.cast(), n as u64, err)
-        });
+        let res = crate::guard::call_host(|err| f1lt_srun_add_rs(hotspilled, links.cast(), n as u64, err));
         sift_pg_base::guard::free_opt(links);
         res
     }
@@ -382,17 +351,9 @@ pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
             dir_head: lh.lanes[SIFT_TOMB_DIR_LANE].head,
             dir_tail: lh.lanes[SIFT_TOMB_DIR_LANE].tail,
             has_chan,
-            chan: if has_chan {
-                th.chan
-            } else {
-                CSiftTombChan::default()
-            },
+            chan: if has_chan { th.chan } else { CSiftTombChan::default() },
             keys_cover,
-            keys: if keys_cover {
-                th.keys
-            } else {
-                CSiftTombKeys::default()
-            },
+            keys: if keys_cover { th.keys } else { CSiftTombKeys::default() },
             ..CTombHdrInfo::default()
         })
     }
@@ -432,10 +393,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
             let nx = (*tp).next;
             if published && nx == INVALID_BLOCK_NUMBER {
                 release(buf);
-                return tomb_corrupt_rs(
-                    rel,
-                    "Tombstone log ends before its published entry count.",
-                );
+                return tomb_corrupt_rs(rel, "Tombstone log ends before its published entry count.");
             }
             (nent, nx)
         };
@@ -444,11 +402,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
         r.next = next;
         let cnt = (final_nent - from) as usize;
         if cnt > 0 {
-            sift_pg_base::guard::copy_opt(
-                tomb_ents_ptr(p).add(from as usize),
-                r.entries.as_mut_ptr(),
-                cnt,
-            );
+            sift_pg_base::guard::copy_opt(tomb_ents_ptr(p).add(from as usize), r.entries.as_mut_ptr(), cnt);
         }
         release(buf);
         Ok(())
@@ -464,16 +418,7 @@ pub(crate) fn jdir_validate_buf_rs(
     let info = buf_page_info(buf);
     let (_v2, crc_ok, _) = pjdir_query(info.page);
     let dp = unsafe { *pjdir_page_ptr(info.page) };
-    sift_rs_f1_jdir_validate(
-        rel,
-        blk,
-        info.used,
-        dp.head.flags,
-        dp.magic,
-        dp.version,
-        dp.head.nrecs,
-        crc_ok,
-    )
+    sift_rs_f1_jdir_validate(rel, blk, info.used, dp.head.flags, dp.magic, dp.version, dp.head.nrecs, crc_ok)
 }
 pub(crate) unsafe fn f1lt_jdir_read_page_rs(
     rel: *mut sift_abi::HostRel,
@@ -490,23 +435,11 @@ pub(crate) unsafe fn f1lt_jdir_read_page_rs(
         let (v2, _, _) = pjdir_query(p);
         let dp = *pjdir_page_ptr(p);
         let nr = dp.head.nrecs;
-        let ncopy = if from_pos < nr {
-            (nr - from_pos).min(cap_out)
-        } else {
-            0
-        };
+        let ncopy = if from_pos < nr { (nr - from_pos).min(cap_out) } else { 0 };
         if ncopy > 0 {
-            sift_pg_base::guard::copy_opt(
-                pjdir_ents_ptr(p, v2).add(from_pos as usize),
-                ents_out,
-                ncopy as usize,
-            );
+            sift_pg_base::guard::copy_opt(pjdir_ents_ptr(p, v2).add(from_pos as usize), ents_out, ncopy as usize);
         }
-        Ok(CPjdirPageSnapshot {
-            nrecs: nr,
-            next: dp.head.next,
-            ..CPjdirPageSnapshot::default()
-        })
+        Ok(CPjdirPageSnapshot { nrecs: nr, next: dp.head.next, ..CPjdirPageSnapshot::default() })
     }
 }
 pub(crate) fn jpages_store_rs(
@@ -538,36 +471,20 @@ pub(crate) fn tomb_jdir_init_page_rs(p: *mut u8, v2: bool) {
         sift_lane_init_page(p, init_b);
         let dp = &mut *pjdir_page_ptr(p);
         dp.head.flags = SIFT_WBUFPAGE_PJDIR;
-        dp.magic = if v2 {
-            SIFT_PJDIR_V2_MAGIC
-        } else {
-            SIFT_PJDIR_MAGIC
-        };
-        dp.version = if v2 {
-            SIFT_PJDIR_V2_VERSION
-        } else {
-            SIFT_PJDIR_VERSION
-        };
+        dp.magic = if v2 { SIFT_PJDIR_V2_MAGIC } else { SIFT_PJDIR_MAGIC };
+        dp.version = if v2 { SIFT_PJDIR_V2_VERSION } else { SIFT_PJDIR_VERSION };
         dp.reserved = 0;
     }
     if v2 {
         pjdir_seal(p);
     }
 }
-pub(crate) fn jdir_put_summary_rs(
-    dp: *mut u8,
-    v2: bool,
-    idx: u16,
-    sum: &CPairJournalPageSummaryV1,
-) {
+pub(crate) fn jdir_put_summary_rs(dp: *mut u8, v2: bool, idx: u16, sum: &CPairJournalPageSummaryV1) {
     let (init_b, _) = pjdir_geom(v2);
     unsafe {
         *pjdir_ents_ptr(dp, v2).add(idx as usize) = *sum;
         (*lane_head_ptr(dp)).nrecs = idx + 1;
     }
-    page_set_used(
-        dp,
-        (init_b + (idx as usize + 1) * size_of::<CPairJournalPageSummaryV1>()) as u32,
-    );
+    page_set_used(dp, (init_b + (idx as usize + 1) * size_of::<CPairJournalPageSummaryV1>()) as u32);
     pjdir_seal(dp);
 }

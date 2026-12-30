@@ -1,8 +1,7 @@
 use super::{copy_cstr, cstr_or_empty, sift_r3_host_now_us};
 pub use crate::abi::pg_types::CCtxSum;
 pub(crate) use crate::crt::host::misc::{
-    sift_r3_host_census_collect_sift_ctxs, sift_r3_host_census_kb, sift_r3_host_census_log,
-    sift_r3_host_census_sample,
+    sift_r3_host_census_collect_sift_ctxs, sift_r3_host_census_kb, sift_r3_host_census_log, sift_r3_host_census_sample,
 };
 use core::cell::RefCell;
 use core::ffi::c_char;
@@ -72,10 +71,7 @@ pub(crate) unsafe fn sift_rs_r3_limits_parse(
         ov.fill(-1);
         let set_fail = |msg: &str, hint: Option<&str>| {
             if !err_msg.is_null() && err_msg_cap > 0 {
-                copy_cstr(
-                    sift_pg_base::guard::opt_slice_mut(err_msg, err_msg_cap),
-                    msg,
-                );
+                copy_cstr(sift_pg_base::guard::opt_slice_mut(err_msg, err_msg_cap), msg);
             }
             if !err_hint.is_null() && err_hint_cap > 0 {
                 let sl = sift_pg_base::guard::opt_slice_mut(err_hint, err_hint_cap);
@@ -129,17 +125,13 @@ pub(crate) unsafe fn sift_rs_r3_limits_parse(
             let Ok(v) = v_trimmed.parse::<i64>() else {
                 return set_fail(
                     &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
-                    Some(&format!(
-                        "A value is a number from 0 to the default, {def}."
-                    )),
+                    Some(&format!("A value is a number from 0 to the default, {def}.")),
                 );
             };
             if v < 0 || v > def {
                 return set_fail(
                     &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
-                    Some(&format!(
-                        "A value is a number from 0 to the default, {def}."
-                    )),
+                    Some(&format!("A value is a number from 0 to the default, {def}.")),
                 );
             }
             if v == 0 && MUST_BE_POSITIVE.contains(&key) {
@@ -150,12 +142,7 @@ pub(crate) unsafe fn sift_rs_r3_limits_parse(
         true
     }
 }
-pub(crate) unsafe fn sift_rs_r3_limits_assign(
-    ov: *const i64,
-    defaults: *const i64,
-    eff: *mut i64,
-    count: usize,
-) {
+pub(crate) unsafe fn sift_rs_r3_limits_assign(ov: *const i64, defaults: *const i64, eff: *mut i64, count: usize) {
     unsafe {
         let overrides = sift_pg_base::guard::opt_slice(ov, count);
         let defaults = sift_pg_base::guard::opt_slice(defaults, count);
@@ -191,22 +178,8 @@ impl CensusState {
     const fn new() -> Self {
         Self {
             depth: 0,
-            start: CensusMark {
-                anon_kb: 0,
-                hwm_kb: 0,
-                top: 0,
-                kept: 0,
-                cache: 0,
-                at: 0,
-            },
-            last: CensusMark {
-                anon_kb: 0,
-                hwm_kb: 0,
-                top: 0,
-                kept: 0,
-                cache: 0,
-                at: 0,
-            },
+            start: CensusMark { anon_kb: 0, hwm_kb: 0, top: 0, kept: 0, cache: 0, at: 0 },
+            last: CensusMark { anon_kb: 0, hwm_kb: 0, top: 0, kept: 0, cache: 0, at: 0 },
             have_last: false,
             max_anon_kb: 0,
             max_hwm_kb: 0,
@@ -245,49 +218,18 @@ fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
             &mut kept,
             &mut cache,
             &mut pid,
-            if fill_db {
-                &mut db_ptr
-            } else {
-                core::ptr::null_mut()
-            },
+            if fill_db { &mut db_ptr } else { core::ptr::null_mut() },
         );
-        let db = if !db_ptr.is_null() {
-            Some(cstr_or_empty(db_ptr).to_owned())
-        } else {
-            None
-        };
-        let mark = CensusMark {
-            anon_kb: read_anon_kb(),
-            hwm_kb: hwm,
-            top,
-            kept,
-            cache,
-            at: sift_r3_host_now_us(),
-        };
+        let db = if !db_ptr.is_null() { Some(cstr_or_empty(db_ptr).to_owned()) } else { None };
+        let mark = CensusMark { anon_kb: read_anon_kb(), hwm_kb: hwm, top, kept, cache, at: sift_r3_host_now_us() };
         (mark, pid, db)
     }
 }
-fn emit_census_line(
-    kind: &str,
-    pid: i32,
-    dbname: &str,
-    from: CensusMark,
-    now: CensusMark,
-    query: Option<&str>,
-) {
+fn emit_census_line(kind: &str, pid: i32, dbname: &str, from: CensusMark, now: CensusMark, query: Option<&str>) {
     unsafe {
-        let mut sums = [CCtxSum {
-            name: core::ptr::null(),
-            n: 0,
-            bytes: 0,
-        }; CENSUS_CTX * 8];
+        let mut sums = [CCtxSum { name: core::ptr::null(), n: 0, bytes: 0 }; CENSUS_CTX * 8];
         let (mut nsums, mut sift_bytes) = (0i32, 0usize);
-        sift_r3_host_census_collect_sift_ctxs(
-            sums.as_mut_ptr(),
-            (CENSUS_CTX * 8) as i32,
-            &mut nsums,
-            &mut sift_bytes,
-        );
+        sift_r3_host_census_collect_sift_ctxs(sums.as_mut_ptr(), (CENSUS_CTX * 8) as i32, &mut nsums, &mut sift_bytes);
         let count = (nsums.max(0) as usize).min(sums.len());
         sift_host::sort::sort_by_key(&mut sums[..count], |a| core::cmp::Reverse(a.bytes));
         let d_top = (now.top as isize - from.top as isize) / 1024;
@@ -332,11 +274,7 @@ fn emit_census_line(
                 }
             }
             for ch in q.chars().take(CENSUS_QUERY) {
-                line.push(if ch.is_whitespace() || ch == '"' {
-                    ' '
-                } else {
-                    ch
-                });
+                line.push(if ch.is_whitespace() || ch == '"' { ' ' } else { ch });
             }
             line.push('"');
         }
@@ -351,11 +289,7 @@ pub(crate) fn sift_rs_r3_census_stmt_begin() {
         let mut s = c.borrow_mut();
         let d = s.depth;
         s.depth += 1;
-        if d == 0 && threshold >= 0 {
-            Some((s.dbname.is_empty(), !s.have_last))
-        } else {
-            None
-        }
+        if d == 0 && threshold >= 0 { Some((s.dbname.is_empty(), !s.have_last)) } else { None }
     });
     let Some((need_db, need_last)) = need_start else {
         return;
@@ -397,20 +331,11 @@ pub(crate) unsafe fn sift_rs_r3_census_stmt_end(query: *const c_char) {
         s.statements += 1;
         s.max_anon_kb = s.max_anon_kb.max(now.anon_kb);
         s.max_hwm_kb = s.max_hwm_kb.max(now.hwm_kb);
-        let growth = (now.anon_kb - start.anon_kb)
-            .max(((now.kept as isize - start.kept as isize) / 1024) as i64);
-        if growth >= i64::from(threshold) {
-            Some((start, s.dbname.clone()))
-        } else {
-            None
-        }
+        let growth = (now.anon_kb - start.anon_kb).max(((now.kept as isize - start.kept as isize) / 1024) as i64);
+        if growth >= i64::from(threshold) { Some((start, s.dbname.clone())) } else { None }
     });
     if let Some((start, dbname)) = log_info {
-        let q = if query.is_null() {
-            None
-        } else {
-            Some(unsafe { cstr_or_empty(query) })
-        };
+        let q = if query.is_null() { None } else { Some(unsafe { cstr_or_empty(query) }) };
         emit_census_line("stmt", pid, &dbname, start, now, q);
     }
 }

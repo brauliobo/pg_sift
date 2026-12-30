@@ -1,23 +1,22 @@
 //! Unit tests for `num_affine`, `ext_ops`, `datebin`, and `agg_root` in `sift-agg-vexpr`.
 
 use sift_agg_vexpr::agg_root::{
-    BUILTIN_ALWAYS_RAISES, BUILTIN_CHECK_ARGS, BUILTIN_NEVER_RAISES, BoundSlot, BuiltinProcCache,
-    BuiltinProcEntry, RollupMissTable, agg_bound_merge, agg_json_value_type_safe,
-    agg_range_is_empty, agg_vec_type_decode, build_batch_sel_mask, classify_builtin_name,
-    classify_builtin_pair, coalesce_fallback_rejects, genkeys_presize_target,
-    genkeys_raw_probe_step, group_pack_oid_width, group_sum_f64_exact_batch,
-    is_raising_builtin_name, is_volatile_quiet_name, linear_fits_type, linear_transform_sum,
-    mask_has_nan_overlap, numeric_words_to_pg_digits, order_row_bound, parse_pg_int_op,
+    BUILTIN_ALWAYS_RAISES, BUILTIN_CHECK_ARGS, BUILTIN_NEVER_RAISES, BoundSlot, BuiltinProcCache, BuiltinProcEntry,
+    RollupMissTable, agg_bound_merge, agg_json_value_type_safe, agg_range_is_empty, agg_vec_type_decode,
+    build_batch_sel_mask, classify_builtin_name, classify_builtin_pair, coalesce_fallback_rejects,
+    genkeys_presize_target, genkeys_raw_probe_step, group_pack_oid_width, group_sum_f64_exact_batch,
+    is_raising_builtin_name, is_volatile_quiet_name, linear_fits_type, linear_transform_sum, mask_has_nan_overlap,
+    numeric_words_to_pg_digits, order_row_bound, parse_pg_int_op,
 };
 use sift_agg_vexpr::cal::{TS_NEG_INF, TS_POS_INF, USECS_PER_DAY};
 use sift_agg_vexpr::datebin::{
-    DATEBIN_INTERVAL_RANGE, DATEBIN_MONTH, DATEBIN_TS_RANGE, datebin_batch_calendar,
-    datebin_batch_fixed, datebin_fixed_row, fast_mod64, recip_of,
+    DATEBIN_INTERVAL_RANGE, DATEBIN_MONTH, DATEBIN_TS_RANGE, datebin_batch_calendar, datebin_batch_fixed,
+    datebin_fixed_row, fast_mod64, recip_of,
 };
 use sift_agg_vexpr::num_affine::{
-    AffineCol, AffineIsProperPrefixArgs, DeriveVecBits, affine_is_proper_prefix,
-    combine_derive_validity, decode_i256_mag, encode_i256, eval_affine_64, eval_affine_128,
-    eval_affine_256, i128_to_mag, limbs_to_i128, parse_scaled_numeric, pow10_i64_exact,
+    AffineCol, AffineIsProperPrefixArgs, DeriveVecBits, affine_is_proper_prefix, combine_derive_validity,
+    decode_i256_mag, encode_i256, eval_affine_64, eval_affine_128, eval_affine_256, i128_to_mag, limbs_to_i128,
+    parse_scaled_numeric, pow10_i64_exact,
 };
 use sift_vec::VEC_WORDS;
 
@@ -33,88 +32,31 @@ fn num_affine_parse_and_eval_widths() {
 
     let x0 = [10i64, -20, 30];
     let x1 = [5i64, 4, -3];
-    let facs = [
-        AffineCol { x: &x0, k: 1, m: 2 },
-        AffineCol {
-            x: &x1,
-            k: -1,
-            m: 1,
-        },
-    ];
+    let facs = [AffineCol { x: &x0, k: 1, m: 2 }, AffineCol { x: &x1, k: -1, m: 1 }];
     let mut out64 = [0i64; 3];
     assert!(eval_affine_64(&facs, None, 3, &mut out64));
     assert_eq!(out64, [21 * 4, -39 * 3, 61 * (-4)]);
 
     // Trigger i64 overflow -> succeeds in i128.
     let big = [1_000_000_000_000i64, -2_000_000_000_000];
-    let big_facs = [
-        AffineCol {
-            x: &big,
-            k: 0,
-            m: 100,
-        },
-        AffineCol {
-            x: &big,
-            k: 0,
-            m: 100,
-        },
-    ];
+    let big_facs = [AffineCol { x: &big, k: 0, m: 100 }, AffineCol { x: &big, k: 0, m: 100 }];
     let mut o64 = [0i64; 2];
     assert!(!eval_affine_64(&big_facs, None, 2, &mut o64));
 
     let mut todo = [0u64; VEC_WORDS];
     todo[0] = 0b11;
     let mut out128 = [(0u64, 0i64); 2];
-    assert!(eval_affine_128(
-        &big_facs,
-        false,
-        |_| 0,
-        2,
-        &todo,
-        |r, lo, hi| out128[r] = (lo, hi),
-    ));
-    assert_eq!(
-        limbs_to_i128(out128[0].0, out128[0].1),
-        100_000_000_000_000i128 * 100_000_000_000_000i128
-    );
+    assert!(eval_affine_128(&big_facs, false, |_| 0, 2, &todo, |r, lo, hi| out128[r] = (lo, hi),));
+    assert_eq!(limbs_to_i128(out128[0].0, out128[0].1), 100_000_000_000_000i128 * 100_000_000_000_000i128);
 
     // Three factors overflowing i128 -> succeeds in 192-bit container (i256).
     let huge = [1_000_000_000_000_000i64];
-    let facs3 = [
-        AffineCol {
-            x: &huge,
-            k: 0,
-            m: 1,
-        },
-        AffineCol {
-            x: &huge,
-            k: 0,
-            m: 1,
-        },
-        AffineCol {
-            x: &huge,
-            k: 0,
-            m: -1,
-        },
-    ];
+    let facs3 =
+        [AffineCol { x: &huge, k: 0, m: 1 }, AffineCol { x: &huge, k: 0, m: 1 }, AffineCol { x: &huge, k: 0, m: -1 }];
     let mut o128 = [(0u64, 0i64); 1];
-    assert!(!eval_affine_128(
-        &facs3,
-        false,
-        |_| 0,
-        1,
-        &todo,
-        |r, lo, hi| o128[r] = (lo, hi)
-    ));
+    assert!(!eval_affine_128(&facs3, false, |_| 0, 1, &todo, |r, lo, hi| o128[r] = (lo, hi)));
     let mut o256 = [[0u64; 4]; 1];
-    assert!(eval_affine_256(
-        &facs3,
-        false,
-        |_| i128_to_mag(0),
-        1,
-        &todo,
-        |r, l| o256[r] = l,
-    ));
+    assert!(eval_affine_256(&facs3, false, |_| i128_to_mag(0), 1, &todo, |r, l| o256[r] = l,));
     let (neg, mag) = decode_i256_mag(o256[0]);
     assert!(neg);
     assert_eq!(encode_i256(neg, mag), o256[0]);
@@ -122,16 +64,7 @@ fn num_affine_parse_and_eval_widths() {
     let v0 = [0b1011u64];
     let n0 = [0b0100u64];
     let v1 = [0b1110u64];
-    let used = [
-        DeriveVecBits {
-            valid: Some(&v0),
-            nan: Some(&n0),
-        },
-        DeriveVecBits {
-            valid: Some(&v1),
-            nan: None,
-        },
-    ];
+    let used = [DeriveVecBits { valid: Some(&v0), nan: Some(&n0) }, DeriveVecBits { valid: Some(&v1), nan: None }];
     let (ov, on, all_v, has_nan) = combine_derive_validity(&used, 4);
     assert!(!all_v);
     assert!(has_nan);
@@ -155,71 +88,32 @@ fn datebin_fast_mod_and_batches() {
     let stride = 3_600_000_000i64;
     let r = recip_of(stride as u64);
     assert_eq!(fast_mod64(7_200_000_123, r, stride as u64), 123);
-    assert_eq!(
-        datebin_fixed_row(7_200_000_123, 0, stride, r),
-        Ok(7_200_000_000)
-    );
+    assert_eq!(datebin_fixed_row(7_200_000_123, 0, stride, r), Ok(7_200_000_000));
     assert_eq!(datebin_fixed_row(-1, 0, stride, r), Ok(-stride));
     assert_eq!(datebin_fixed_row(TS_POS_INF, 0, stride, r), Ok(TS_POS_INF));
     assert_eq!(datebin_fixed_row(TS_NEG_INF, 0, stride, r), Ok(TS_NEG_INF));
-    assert_eq!(
-        datebin_fixed_row(i64::MAX - 1, -100, stride, r),
-        Err(DATEBIN_INTERVAL_RANGE)
-    );
+    assert_eq!(datebin_fixed_row(i64::MAX - 1, -100, stride, r), Err(DATEBIN_INTERVAL_RANGE));
 
     let xs = [100i64, 500, 3_600_000_200, TS_POS_INF];
     let mut dst = [0i64; 4];
     let mask = [0u64; VEC_WORDS];
-    assert_eq!(
-        datebin_batch_fixed(
-            stride,
-            0,
-            4,
-            4,
-            false,
-            true,
-            &[],
-            &mask,
-            &xs,
-            None,
-            &mut dst
-        ),
-        Ok(())
-    );
+    assert_eq!(datebin_batch_fixed(stride, 0, 4, 4, false, true, &[], &mask, &xs, None, &mut dst), Ok(()));
     assert_eq!(dst, [0, 0, stride, TS_POS_INF]);
 
     let cal_xs = [0i64, USECS_PER_DAY * 5, USECS_PER_DAY * 40];
     let mut cal_dst = [0i64; 3];
-    let res = datebin_batch_calendar(
-        DATEBIN_MONTH,
-        3,
-        3,
-        false,
-        true,
-        &[],
-        &mask,
-        &cal_xs,
-        None,
-        &mut cal_dst,
-        |ts, _| Some((ts / (30 * USECS_PER_DAY)) * (30 * USECS_PER_DAY)),
-    );
+    let res =
+        datebin_batch_calendar(DATEBIN_MONTH, 3, 3, false, true, &[], &mask, &cal_xs, None, &mut cal_dst, |ts, _| {
+            Some((ts / (30 * USECS_PER_DAY)) * (30 * USECS_PER_DAY))
+        });
     assert_eq!(res, Ok(()));
     assert_eq!(cal_dst[0], 0);
     assert_eq!(cal_dst[1], 0);
 
-    let err_res = datebin_batch_calendar(
-        DATEBIN_MONTH,
-        1,
-        1,
-        false,
-        true,
-        &[],
-        &mask,
-        &[10],
-        None,
-        &mut cal_dst[..1],
-        |_, _| None,
-    );
+    let err_res =
+        datebin_batch_calendar(DATEBIN_MONTH, 1, 1, false, true, &[], &mask, &[10], None, &mut cal_dst[..1], |_, _| {
+            None
+        });
     assert_eq!(err_res, Err((DATEBIN_TS_RANGE, 0)));
 }
 
@@ -230,22 +124,10 @@ fn agg_root_classifiers_caches_and_tables() {
     assert!(is_volatile_quiet_name("gen_random_uuid"));
     assert!(!is_volatile_quiet_name("setval"));
 
-    assert_eq!(
-        classify_builtin_name("pg_advisory_lock"),
-        BUILTIN_ALWAYS_RAISES
-    );
-    assert_eq!(
-        classify_builtin_name("jsonb_path_exists_opr"),
-        BUILTIN_NEVER_RAISES
-    );
-    assert_eq!(
-        classify_builtin_name("jsonb_path_match"),
-        BUILTIN_ALWAYS_RAISES
-    );
-    assert_eq!(
-        classify_builtin_name("jsonb_path_exists"),
-        BUILTIN_CHECK_ARGS
-    );
+    assert_eq!(classify_builtin_name("pg_advisory_lock"), BUILTIN_ALWAYS_RAISES);
+    assert_eq!(classify_builtin_name("jsonb_path_exists_opr"), BUILTIN_NEVER_RAISES);
+    assert_eq!(classify_builtin_name("jsonb_path_match"), BUILTIN_ALWAYS_RAISES);
+    assert_eq!(classify_builtin_name("jsonb_path_exists"), BUILTIN_CHECK_ARGS);
     assert_eq!(classify_builtin_name("int4pl"), BUILTIN_CHECK_ARGS);
     assert_eq!(classify_builtin_name("int4div"), BUILTIN_CHECK_ARGS);
     assert_eq!(classify_builtin_name("dsqrt"), BUILTIN_ALWAYS_RAISES);
@@ -301,10 +183,7 @@ fn agg_root_classifiers_caches_and_tables() {
     assert!(bypassed);
 
     assert_eq!(agg_vec_type_decode(23, -1), Some((1, 0, 0)));
-    assert_eq!(
-        agg_vec_type_decode(1700, ((10 << 16) | 2) + 4),
-        Some((4, 10, 2))
-    );
+    assert_eq!(agg_vec_type_decode(1700, ((10 << 16) | 2) + 4), Some((4, 10, 2)));
     assert_eq!(agg_vec_type_decode(1700, -1), None);
 
     assert!(coalesce_fallback_rejects(0, 5, 10));
@@ -330,14 +209,8 @@ fn agg_root_classifiers_caches_and_tables() {
     assert_eq!(group_pack_oid_width(16), (1, false));
     assert_eq!(group_pack_oid_width(23), (4, true));
     assert_eq!(group_pack_oid_width(20), (8, true));
-    assert_eq!(
-        group_sum_f64_exact_batch(1.5, &[10.0, 2.5, 3.0], &[0b101], 3, 0),
-        Some(14.5)
-    );
-    assert_eq!(
-        group_sum_f64_exact_batch(f64::MAX, &[f64::MAX], &[0b1], 1, 0),
-        None
-    );
+    assert_eq!(group_sum_f64_exact_batch(1.5, &[10.0, 2.5, 3.0], &[0b101], 3, 0), Some(14.5));
+    assert_eq!(group_sum_f64_exact_batch(f64::MAX, &[f64::MAX], &[0b1], 1, 0), None);
 
     let mut tbl = RollupMissTable::new();
     tbl.record_rollup_miss(100, "missing_dim", false, 2, 50);

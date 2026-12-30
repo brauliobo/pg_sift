@@ -25,13 +25,8 @@ fn for_i64_and_sel_parity() {
         let u16s: Vec<u16> = (0..n).map(|_| rng_u64(&mut s) as u16).collect();
         let u32s: Vec<u32> = (0..n).map(|_| rng_u64(&mut s) as u32).collect();
         let u64s: Vec<u64> = (0..n).map(|_| rng_u64(&mut s)).collect();
-        let idx: Vec<u32> = if n == 0 {
-            Vec::new()
-        } else {
-            (0..n)
-                .map(|_| (rng_u64(&mut s) as usize % n) as u32)
-                .collect()
-        };
+        let idx: Vec<u32> =
+            if n == 0 { Vec::new() } else { (0..n).map(|_| (rng_u64(&mut s) as usize % n) as u32).collect() };
         let base = -1_000_000_000_000i64;
 
         let mut d8_sc = vec![0i64; n];
@@ -102,9 +97,7 @@ fn pack32_unpack32_roundtrip_and_parity() {
         };
         for &rows in &[0u32, 1, 2, 7, 15, 16, 31, 32, 33, 65] {
             let mut s = 0xB000 + u64::from(width) * 1000 + u64::from(rows);
-            let vals: Vec<u32> = (0..(rows as usize * 32))
-                .map(|_| (rng_u64(&mut s) as u32) & mask)
-                .collect();
+            let vals: Vec<u32> = (0..(rows as usize * 32)).map(|_| (rng_u64(&mut s) as u32) & mask).collect();
             let base = 42_000u32;
             let plen = codec::packed_u32_len(rows, width);
 
@@ -127,10 +120,7 @@ fn pack32_unpack32_roundtrip_and_parity() {
                         codec::unpack32_avx2(&packed_v, width, rows, base, &mut unpacked_v);
                     }
                     assert_eq!(packed_v, packed_sc, "pack32 avx2 w={width} rows={rows}");
-                    assert_eq!(
-                        unpacked_v, unpacked_sc,
-                        "unpack32 avx2 w={width} rows={rows}"
-                    );
+                    assert_eq!(unpacked_v, unpacked_sc, "unpack32 avx2 w={width} rows={rows}");
                 }
                 if det.detected >= SIFT_SIMD_AVX512 {
                     let mut packed_v = vec![0xDEAD_BEEFu32; plen];
@@ -227,15 +217,8 @@ fn bss_alprd_and_alp_keys_parity() {
 
     for &n in EDGE_LENS {
         let mut s = 0xD000 + n as u64;
-        let vals: Vec<f64> = (0..n)
-            .map(|i| {
-                if i < specials.len() {
-                    specials[i]
-                } else {
-                    f64::from_bits(rng_u64(&mut s))
-                }
-            })
-            .collect();
+        let vals: Vec<f64> =
+            (0..n).map(|i| if i < specials.len() { specials[i] } else { f64::from_bits(rng_u64(&mut s)) }).collect();
 
         // BSS encode / decode roundtrip and parity
         let mut planes_sc = vec![0u8; n * 8];
@@ -280,9 +263,7 @@ fn bss_alprd_and_alp_keys_parity() {
             rights[rbyte..rbyte + 8].copy_from_slice(&merged.to_le_bytes());
         }
         let mut rd_sc = vec![0.0f64; n];
-        assert!(codec::alprd_decode_f8_scalar(
-            &codes, &rights, &dict, nd, rb, tz, 0, &mut rd_sc
-        ));
+        assert!(codec::alprd_decode_f8_scalar(&codes, &rights, &dict, nd, rb, tz, 0, &mut rd_sc));
 
         #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
         {
@@ -323,15 +304,11 @@ fn bss_alprd_and_alp_keys_parity() {
     let bad_codes = [0xFFu8; 16];
     let rights = [0u8; 64];
     let mut out = [0.0f64; 16];
-    assert!(!codec::alprd_decode_f8_scalar(
-        &bad_codes, &rights, &dict, 3, 16, 0, 0, &mut out
-    ));
+    assert!(!codec::alprd_decode_f8_scalar(&bad_codes, &rights, &dict, 3, 16, 0, 0, &mut out));
     #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
     if det.detected >= SIFT_SIMD_AVX2 {
         // SAFETY: `det.detected >= SIFT_SIMD_AVX2`.
-        assert!(!unsafe {
-            codec::alprd_decode_f8_avx2(&bad_codes, &rights, &dict, 3, 16, 0, 0, &mut out)
-        });
+        assert!(!unsafe { codec::alprd_decode_f8_avx2(&bad_codes, &rights, &dict, 3, 16, 0, 0, &mut out) });
     }
 }
 
@@ -353,16 +330,10 @@ fn range_lut_and_zone_parity() {
         let lut_idx: Vec<u32> = (0..n).map(|_| (rng_u64(&mut s) % 512) as u32).collect();
         let lutbits: Vec<u64> = (0..8).map(|_| rng_u64(&mut s)).collect();
         let mn: Vec<i64> = (0..n).map(|_| (rng_u64(&mut s) as i64) >> 48).collect();
-        let mx: Vec<i64> = mn
-            .iter()
-            .map(|&v| v + ((rng_u64(&mut s) & 63) as i64))
-            .collect();
+        let mx: Vec<i64> = mn.iter().map(|&v| v + ((rng_u64(&mut s) & 63) as i64)).collect();
         let nvals: Vec<u32> = (0..n).map(|_| (rng_u64(&mut s) & 7) as u32).collect();
-        let nnull: Vec<u32> = nvals
-            .iter()
-            .enumerate()
-            .map(|(i, &v)| if i % 3 == 0 { v } else { v.saturating_sub(1) })
-            .collect();
+        let nnull: Vec<u32> =
+            nvals.iter().enumerate().map(|(i, &v)| if i % 3 == 0 { v } else { v.saturating_sub(1) }).collect();
 
         let mut b8_sc = vec![0u64; nw];
         let mut b16_sc = vec![0u64; nw];

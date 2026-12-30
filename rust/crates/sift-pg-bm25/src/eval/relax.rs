@@ -1,17 +1,12 @@
 use crate::SiftTermInfo;
 use crate::eval_abi::{
-    CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftIndexState, CSiftPlan, CSiftQNode, EN_ALL,
-    EN_AND, EN_LEAF, EN_NOT, EN_NOTHING, EN_OR, SIFT_PREFIX_SEP, SQ_ALL, SQ_AND, SQ_NOT,
-    SQ_NOTHING, SQ_OR, SQ_PHRASE, SQ_PREFIX, SQ_TERM, eval_dict_scan_matcher, eval_dir_seg,
-    eval_matcher_match, eval_term_encode_field,
+    CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftIndexState, CSiftPlan, CSiftQNode, EN_ALL, EN_AND, EN_LEAF,
+    EN_NOT, EN_NOTHING, EN_OR, SIFT_PREFIX_SEP, SQ_ALL, SQ_AND, SQ_NOT, SQ_NOTHING, SQ_OR, SQ_PHRASE, SQ_PREFIX,
+    SQ_TERM, eval_dict_scan_matcher, eval_dir_seg, eval_matcher_match, eval_term_encode_field,
 };
-use crate::host::{
-    alloc_typed, check_interrupts_err, check_stack_err, host_grow_typed, pg_alloc_res, repalloc_res,
-};
+use crate::host::{alloc_typed, check_interrupts_err, check_stack_err, host_grow_typed, pg_alloc_res, repalloc_res};
 use crate::liveness::{seg_lookup_rs, seg_term_live_rs, seg_term_stats_rs};
-use crate::seg_abi::{
-    CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, seg_sr_release,
-};
+use crate::seg_abi::{CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, seg_sr_release};
 use crate::segment::sift_rs_r3_seg_open;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -23,41 +18,22 @@ use sift_pg_base::zero::FromZeros;
 #[repr(transparent)]
 struct SyncEvalNode(CEvalNode);
 unsafe impl Sync for SyncEvalNode {}
-static NOTHING_NODE: SyncEvalNode = SyncEvalNode(CEvalNode {
-    kind: EN_NOTHING,
-    leaf: 0,
-    nchild: 0,
-    child: ptr::null_mut(),
-    phrase: -1,
-});
-static ALL_NODE: SyncEvalNode = SyncEvalNode(CEvalNode {
-    kind: EN_ALL,
-    leaf: 0,
-    nchild: 0,
-    child: ptr::null_mut(),
-    phrase: -1,
-});
+static NOTHING_NODE: SyncEvalNode =
+    SyncEvalNode(CEvalNode { kind: EN_NOTHING, leaf: 0, nchild: 0, child: ptr::null_mut(), phrase: -1 });
+static ALL_NODE: SyncEvalNode =
+    SyncEvalNode(CEvalNode { kind: EN_ALL, leaf: 0, nchild: 0, child: ptr::null_mut(), phrase: -1 });
 #[derive(Copy, Clone)]
 pub(super) struct Place {
     pub(super) positive: bool,
     pub(super) required: bool,
 }
-pub(super) fn state_segment(
-    st: &mut CSiftIndexState,
-    i: usize,
-) -> Result<*mut CSiftSegment, SiftError> {
+pub(super) fn state_segment(st: &mut CSiftIndexState, i: usize) -> Result<*mut CSiftSegment, SiftError> {
     unsafe {
         let slot = &mut opt_slice_mut(st.priv_segs, i + 1)[i];
         if slot.is_null() {
             let entry = eval_dir_seg(st.dir, i as i32);
             let mut seg = ptr::null_mut();
-            host_result!(sift_rs_r3_seg_open(
-                st.index,
-                entry,
-                st.mcxt,
-                false,
-                &raw mut seg
-            ))?;
+            host_result!(sift_rs_r3_seg_open(st.index, entry, st.mcxt, false, &raw mut seg))?;
             seg_sr_release(&raw mut (&mut *seg).sr);
             *slot = seg;
         }
@@ -75,13 +51,7 @@ pub(super) unsafe fn en_make(
             return Ok(*child);
         }
         let raw = alloc_typed::<CEvalNode>(p.mcxt, 1, false, false)?;
-        *raw = CEvalNode {
-            kind,
-            leaf: -1,
-            nchild,
-            child,
-            phrase: -1,
-        };
+        *raw = CEvalNode { kind, leaf: -1, nchild, child, phrase: -1 };
         Ok(raw)
     }
 }
@@ -147,11 +117,7 @@ fn indexed_leaf(p: &mut CSiftPlan, n: &CSiftQNode, at: Place) -> Result<*mut CEv
         }
         term_sl[len] = SIFT_PREFIX_SEP;
         len += 1;
-        sift_pg_base::guard::copy_opt(
-            n.text.cast::<u8>(),
-            term_sl[len..].as_mut_ptr(),
-            n.textlen.max(0) as usize,
-        );
+        sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), term_sl[len..].as_mut_ptr(), n.textlen.max(0) as usize);
         let e = term_leaf(p, n, term.cast(), (len as i32) + n.textlen, at, ptr::null())?;
         let leaf_idx = (&*e).leaf as usize;
         opt_slice_mut(p.leaves, p.nleaves as usize)[leaf_idx].gram = true;
@@ -172,8 +138,7 @@ fn relax_phrase(
         let kids_sl = opt_slice_mut(kids, nt.max(1));
         let leaf_sl = opt_slice_mut(leaf, nt.max(1));
         let termlens = opt_slice(n.termlens, nt);
-        let mut seen: std::collections::HashMap<&[u8], usize> =
-            std::collections::HashMap::with_capacity(nt);
+        let mut seen: std::collections::HashMap<&[u8], usize> = std::collections::HashMap::with_capacity(nt);
         let mut nk = 0usize;
         for (i, &tptr) in opt_slice(n.terms, nt).iter().enumerate() {
             let tlen = termlens[i];
@@ -238,16 +203,7 @@ pub(super) unsafe fn relax(
             SQ_NOTHING => Ok((&raw const NOTHING_NODE.0).cast_mut()),
             SQ_ALL => Ok((&raw const ALL_NODE.0).cast_mut()),
             SQ_NOT => {
-                let e = relax(
-                    p,
-                    *n.child,
-                    !over,
-                    Place {
-                        positive: false,
-                        required: false,
-                    },
-                    sure,
-                )?;
+                let e = relax(p, *n.child, !over, Place { positive: false, required: false }, sure)?;
                 let e_kind = (&*e).kind;
                 if e_kind == EN_NOTHING {
                     Ok((&raw const ALL_NODE.0).cast_mut())
@@ -261,11 +217,7 @@ pub(super) unsafe fn relax(
             }
             SQ_PHRASE => {
                 if sure {
-                    if over {
-                        relax_phrase(p, n, at, over, false)
-                    } else {
-                        Ok((&raw const NOTHING_NODE.0).cast_mut())
-                    }
+                    if over { relax_phrase(p, n, at, over, false) } else { Ok((&raw const NOTHING_NODE.0).cast_mut()) }
                 } else {
                     p.recheck |= !(at.required && at.positive);
                     relax_phrase(p, n, at, over, true)
@@ -278,16 +230,7 @@ pub(super) unsafe fn relax(
                 let kids_sl = opt_slice_mut(kids, nch.max(1));
                 let (mut nk, mut any_all) = (0usize, false);
                 for &ch in opt_slice(n.child, nch) {
-                    let e = relax(
-                        p,
-                        ch,
-                        over,
-                        Place {
-                            positive: at.positive,
-                            required: at.required && is_and,
-                        },
-                        sure,
-                    )?;
+                    let e = relax(p, ch, over, Place { positive: at.positive, required: at.required && is_and }, sure)?;
                     let e_kind = (&*e).kind;
                     if e_kind == EN_NOTHING && is_and {
                         return Ok((&raw const NOTHING_NODE.0).cast_mut());
@@ -308,16 +251,8 @@ pub(super) unsafe fn relax(
                 en_make(p, if is_and { EN_AND } else { EN_OR }, nk as i32, kids)
             }
             SQ_TERM | SQ_PREFIX => {
-                let is_idx = if n.kind == SQ_TERM as i32 {
-                    n.field != 0
-                } else {
-                    n.gram
-                };
-                if is_idx {
-                    indexed_leaf(p, n, at)
-                } else {
-                    en_leaf(p, n, at, ptr::null(), n.field)
-                }
+                let is_idx = if n.kind == SQ_TERM as i32 { n.field != 0 } else { n.gram };
+                if is_idx { indexed_leaf(p, n, at) } else { en_leaf(p, n, at, ptr::null(), n.field) }
             }
             _ => en_leaf(p, n, at, ptr::null(), n.field),
         }
@@ -361,12 +296,7 @@ struct ExpandCtx {
     tail_terms: f64,
     err: Option<SiftError>,
 }
-unsafe fn expand_add(
-    e: &mut ExpandCtx,
-    term: *const u8,
-    len: c_int,
-    info: &SiftTermInfo,
-) -> Result<(), SiftError> {
+unsafe fn expand_add(e: &mut ExpandCtx, term: *const u8, len: c_int, info: &SiftTermInfo) -> Result<(), SiftError> {
     unsafe {
         let mcxt = (*e.plan).mcxt;
         if e.n == e.cap {
@@ -398,12 +328,7 @@ unsafe fn expand_add(
     }
     Ok(())
 }
-unsafe extern "C" fn expand_visit_cb(
-    arg: *mut c_void,
-    term: *const u8,
-    len: c_int,
-    info: *const SiftTermInfo,
-) -> bool {
+unsafe extern "C" fn expand_visit_cb(arg: *mut c_void, term: *const u8, len: c_int, info: *const SiftTermInfo) -> bool {
     unsafe {
         let e = &mut *arg.cast::<ExpandCtx>();
         if e.err.is_some() {
@@ -490,12 +415,7 @@ pub(crate) unsafe fn expand_bounded_rs(
         };
         if l.m.is_null() {
             let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
-            if seg_lookup_rs(
-                &mut *seg,
-                (*l.node).text.cast(),
-                (*l.node).textlen,
-                &raw mut info,
-            )? {
+            if seg_lookup_rs(&mut *seg, (*l.node).text.cast(), (*l.node).textlen, &raw mut info)? {
                 expand_add(&mut e, (*l.node).text.cast(), (*l.node).textlen, &info)?;
             }
         } else {

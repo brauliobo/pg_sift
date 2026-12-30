@@ -29,12 +29,7 @@ pub unsafe fn sift_alp_npatch(vals: *const f64, keys: *const i64, nn: c_int) -> 
         return 0;
     }
     let n = nn as usize;
-    let (vs, ks) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice(vals, n),
-            sift_pg_base::guard::opt_slice(keys, n),
-        )
-    };
+    let (vs, ks) = unsafe { (sift_pg_base::guard::opt_slice(vals, n), sift_pg_base::guard::opt_slice(keys, n)) };
     let mut count = 0u32;
     for (&v, &k) in vs.iter().zip(ks.iter()) {
         if alp_patched(v, k) {
@@ -67,10 +62,7 @@ pub(crate) unsafe fn sift_rs_alp_put_bytes(
         }
         if npatch > 0 && nn > 0 && !vals.is_null() && !keys.is_null() {
             let n = nn as usize;
-            let (vs, ks) = (
-                sift_pg_base::guard::opt_slice(vals, n),
-                sift_pg_base::guard::opt_slice(keys, n),
-            );
+            let (vs, ks) = (sift_pg_base::guard::opt_slice(vals, n), sift_pg_base::guard::opt_slice(keys, n));
             for i in 0..n {
                 if alp_patched(vs[i], ks[i]) {
                     out.extend_from_slice(&(i as u32).to_le_bytes());
@@ -97,19 +89,9 @@ pub(crate) unsafe fn sift_rs_alp_f8(
     out: *mut f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        with_alp_decode(
-            body,
-            body_len,
-            nnonnull,
-            sift_pg_base::guard::opt_slice_mut(out, n as usize),
-            |alp, dst| {
-                if n == nnonnull && k0 == 0 {
-                    alp.decode_all(dst)
-                } else {
-                    alp.decode_range(k0, dst)
-                }
-            },
-        )
+        with_alp_decode(body, body_len, nnonnull, sift_pg_base::guard::opt_slice_mut(out, n as usize), |alp, dst| {
+            if n == nnonnull && k0 == 0 { alp.decode_all(dst) } else { alp.decode_range(k0, dst) }
+        })
     }
 }
 unsafe fn with_alp_decode(
@@ -140,16 +122,10 @@ pub(crate) unsafe fn sift_rs_alp_f8_sel(
     out: *mut f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        with_alp_decode(
-            body,
-            body_len,
-            nnonnull,
-            sift_pg_base::guard::opt_slice_mut(out, m as usize),
-            |alp, dst| {
-                let idxs = sift_pg_base::guard::opt_slice(idx, m as usize);
-                alp.decode_sel(idxs, dst)
-            },
-        )
+        with_alp_decode(body, body_len, nnonnull, sift_pg_base::guard::opt_slice_mut(out, m as usize), |alp, dst| {
+            let idxs = sift_pg_base::guard::opt_slice(idx, m as usize);
+            alp.decode_sel(idxs, dst)
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_alp_rd_open(

@@ -25,13 +25,8 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
             };
             if eoff <= mr.l1.len && u64::from(nr.excl_len) <= mr.l1.len - eoff {
                 let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-                let st = sift_f2a_bytes_view(
-                    ptr::from_ref(&mr.l1),
-                    eoff,
-                    u64::from(nr.excl_len),
-                    &mut owned,
-                    &mut bytes,
-                );
+                let st =
+                    sift_f2a_bytes_view(ptr::from_ref(&mr.l1), eoff, u64::from(nr.excl_len), &mut owned, &mut bytes);
                 if !st.is_ok() {
                     if have {
                         sift_scube_free(out);
@@ -42,14 +37,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                 let mut em = SiftScopeMonthTableC::default();
                 let mut ed = SiftScopeDayTableC::default();
                 let mut ok = false;
-                let st = sift_rs_f2a_l1_excl_read(
-                    bytes,
-                    nr.excl_len,
-                    &raw mut ea,
-                    &raw mut em,
-                    &raw mut ed,
-                    &mut ok,
-                );
+                let st = sift_rs_f2a_l1_excl_read(bytes, nr.excl_len, &raw mut ea, &raw mut em, &raw mut ed, &mut ok);
                 pfree(owned);
                 if !st.is_ok() {
                     if have {
@@ -113,8 +101,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
             if ord != u32::MAX {
                 let mut ex = SiftScopeCubeAccC::default();
                 let mut ex_ok = false;
-                let st =
-                    sift_f2a_scope_excl_cube_mask(m, ord, qr.month, need, &raw mut ex, &mut ex_ok);
+                let st = sift_f2a_scope_excl_cube_mask(m, ord, qr.month, need, &raw mut ex, &mut ex_ok);
                 if !st.is_ok() {
                     if have {
                         sift_scube_free(out);
@@ -178,17 +165,7 @@ unsafe fn node_live(
             }
             for i in 0..nrefs {
                 if want.is_none_or(|w| w[i] != 0) {
-                    if let Err(e) = granule_contribution(
-                        m,
-                        r,
-                        &refs[i],
-                        dc[i],
-                        q,
-                        e,
-                        shape,
-                        &raw mut rebuilt,
-                        st_out,
-                    ) {
+                    if let Err(e) = granule_contribution(m, r, &refs[i], dc[i], q, e, shape, &raw mut rebuilt, st_out) {
                         sift_scube_free(&raw mut rebuilt);
                         sift_scube_free(out);
                         return Err(e);
@@ -229,17 +206,7 @@ unsafe fn sum_nodes(
                 let shape = (&*sum).shape;
                 for i in 0..nrefs {
                     if want.is_none_or(|w| w[at + i] != 0) {
-                        granule_contribution(
-                            m,
-                            r,
-                            &refs[at + i],
-                            dc[at + i],
-                            q,
-                            e,
-                            shape,
-                            sum,
-                            st_out,
-                        )?;
+                        granule_contribution(m, r, &refs[at + i], dc[at + i], q, e, shape, sum, st_out)?;
                     }
                 }
                 st_out.node_descents += 1;
@@ -394,14 +361,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             if nm > 0 {
                 let mut ovec = vec![0u32; nr_usize];
                 let mut nw = 0u32;
-                if let Err(e) = sift_rs_f2a_scope_monthmap_granules(
-                    m,
-                    &*r,
-                    qr.month,
-                    ovec.as_mut_ptr(),
-                    nrefs,
-                    &mut nw,
-                ) {
+                if let Err(e) = sift_rs_f2a_scope_monthmap_granules(m, &*r, qr.month, ovec.as_mut_ptr(), nrefs, &mut nw)
+                {
                     sift_scube_free(out);
                     return Err(e);
                 }
@@ -422,13 +383,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
                 None => w,
             };
             let (mut gen_val, mut id, mut found) = (0u64, 0u32, false);
-            if let Err(e) = sift_rs_f2a_scope_gidx_part(
-                m,
-                refs[i].global_granule_idx,
-                &mut gen_val,
-                &mut id,
-                &mut found,
-            ) {
+            if let Err(e) =
+                sift_rs_f2a_scope_gidx_part(m, refs[i].global_granule_idx, &mut gen_val, &mut id, &mut found)
+            {
                 sift_scube_free(out);
                 return Err(e);
             }
@@ -445,9 +402,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             }
             if dirty {
                 let mut dcnt = 0u32;
-                if let Err(e) =
-                    sift_f2a_ent_dead_count(e, refs[i].global_granule_idx, &mut nr[i], &mut dcnt)
-                {
+                if let Err(e) = sift_f2a_ent_dead_count(e, refs[i].global_granule_idx, &mut nr[i], &mut dcnt) {
                     sift_scube_free(out);
                     return Err(e);
                 }
@@ -485,22 +440,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
                 return Err(e);
             }
             sift_scube_free(out);
-            *str_mut = SiftScopeDeltaStatsC {
-                dead_total: total,
-                ..Default::default()
-            };
-            if let Err(e) = sum_nodes(
-                m,
-                rr,
-                &refs,
-                want.as_deref(),
-                &dc,
-                &nr,
-                qr,
-                e,
-                &raw mut sum,
-                str_mut,
-            ) {
+            *str_mut = SiftScopeDeltaStatsC { dead_total: total, ..Default::default() };
+            if let Err(e) = sum_nodes(m, rr, &refs, want.as_deref(), &dc, &nr, qr, e, &raw mut sum, str_mut) {
                 sift_scube_free(&raw mut sum);
                 return Err(e);
             }

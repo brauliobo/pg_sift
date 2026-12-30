@@ -1,6 +1,4 @@
-use crate::f2::storage::abi::base::{
-    CExtent, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
-};
+use crate::f2::storage::abi::base::{CExtent, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::compact::epoch::sift_epoch_bounds_hold;
 use crate::f2::storage::compact::exec::CSiftCompactDeletes;
@@ -8,13 +6,10 @@ use crate::f2::storage::compact::runner::adopt_api::{
     sift_compact_adopt_deletes, sift_compact_collect_meanwhile, sift_compact_collect_settled_dead,
     sift_compact_collect_unsettled_dead,
 };
-use crate::f2::storage::compact::runner::part_io::{
-    sift_compact_preagg_slack, sift_compact_release_outputs,
-};
+use crate::f2::storage::compact::runner::part_io::{sift_compact_preagg_slack, sift_compact_release_outputs};
 use crate::f2::storage::compact::runner::pg_try::{
-    CSiftCompactIn, PG_EXCLUSIVE_LOCK, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO,
-    SIFT_PART_CHANGE, pg_try, pg_try_void, sift_f2c_compact_visit, sift_f2c_holdoff_count,
-    sift_f2c_page_lock, sift_maint_par_commit_lock,
+    CSiftCompactIn, PG_EXCLUSIVE_LOCK, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, pg_try,
+    pg_try_void, sift_f2c_compact_visit, sift_f2c_holdoff_count, sift_f2c_page_lock, sift_maint_par_commit_lock,
 };
 use crate::f2::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
 use crate::f2::storage::compact::runner::xform_log_api::{
@@ -35,26 +30,15 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::common::CFullTransactionId;
 impl PgCompact<'_> {
-    fn collect_dead_rows(
-        &mut self,
-        input: usize,
-        settled: &SettledRows,
-        unsettled: bool,
-    ) -> Result<(), SiftError> {
+    fn collect_dead_rows(&mut self, input: usize, settled: &SettledRows, unsettled: bool) -> Result<(), SiftError> {
         let table = self.settled_table(input, settled);
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         let t_ptr = table.as_ptr();
         unsafe {
             pg_try_void(move || {
                 let run = &mut *run_ptr;
                 let ins = &*run.job.ins.add(input);
-                let rt = if !run.job.fold.is_null() {
-                    sift_f2c_fold_row_tids_fn()
-                } else {
-                    None
-                };
+                let rt = if !run.job.fold.is_null() { sift_f2c_fold_row_tids_fn() } else { None };
                 if unsettled {
                     sift_compact_collect_unsettled_dead(
                         run.job.rel,
@@ -88,9 +72,7 @@ impl PgCompact<'_> {
 }
 impl OnlineHost for PgCompact<'_> {
     fn prepare_online(&mut self) -> Result<OnlinePlan, SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             sift_f2c_compact_visit(37);
             let packed = pg_try(move || {
@@ -116,10 +98,7 @@ impl OnlineHost for PgCompact<'_> {
                     return 2u8;
                 }
                 s.bounds_hold = (run.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0
-                    || sift_epoch_bounds_hold(
-                        s.cut.cast(),
-                        sift_f2c_col_delta_anchor_flags(rel, &run.entry),
-                    );
+                    || sift_epoch_bounds_hold(s.cut.cast(), sift_f2c_col_delta_anchor_flags(rel, &run.entry));
                 let mut nparts: c_int = 0;
                 let parts = sift_manifest_read_parts(rel, &run.entry, &mut nparts);
                 s.ins = sift_compact_read_inputs(
@@ -150,15 +129,7 @@ impl OnlineHost for PgCompact<'_> {
                 if packed {
                     sift_manifest_require_owners(rel);
                 }
-                s.fold = sift_f2c_fold_open(
-                    rel,
-                    &run.entry,
-                    parts,
-                    nparts,
-                    run.gens,
-                    s.ngens,
-                    run.horizon,
-                );
+                s.fold = sift_f2c_fold_open(rel, &run.entry, parts, nparts, run.gens, s.ngens, run.horizon);
                 s.slack = sift_compact_preagg_slack(
                     parts.cast(),
                     nparts,
@@ -167,61 +138,32 @@ impl OnlineHost for PgCompact<'_> {
                 );
                 pg_free(parts);
                 let dv = sift_derived_list_prepare(rel);
-                sift_pg_base::guard::copy_opt(
-                    (&raw const dv).cast::<u8>(),
-                    run.derived.as_mut_ptr(),
-                    280,
-                );
+                sift_pg_base::guard::copy_opt((&raw const dv).cast::<u8>(), run.derived.as_mut_ptr(), 280);
                 run.fold_buf.cx = sift_f2d_current_mcxt();
                 s.hc = (&raw mut run.hc).cast();
                 s.derived = run.derived.as_mut_ptr().cast();
-                s.fold_buf = if run.need_bridge {
-                    &raw mut run.fold_buf
-                } else {
-                    ptr::null_mut()
-                };
-                s.draft = if run.need_lineage {
-                    &raw mut run.draft
-                } else {
-                    ptr::null_mut()
-                };
+                s.fold_buf = if run.need_bridge { &raw mut run.fold_buf } else { ptr::null_mut() };
+                s.draft = if run.need_lineage { &raw mut run.draft } else { ptr::null_mut() };
                 u8::from(packed)
             })?;
             if packed == 2 {
-                return Err(SiftError::invalid(format!(
-                    "sift: partition {} is not in the manifest",
-                    self.job.part_id
-                )));
+                return Err(SiftError::invalid(format!("sift: partition {} is not in the manifest", self.job.part_id)));
             }
-            let unsettled: Vec<bool> = (0..self.ninputs)
-                .map(|i| (*self.job.ins.add(i)).dead.unsettled)
-                .collect();
-            Ok(OnlinePlan {
-                unsettled,
-                packed: packed != 0,
-                ..self.asked.clone()
-            })
+            let unsettled: Vec<bool> = (0..self.ninputs).map(|i| (*self.job.ins.add(i)).dead.unsettled).collect();
+            Ok(OnlinePlan { unsettled, packed: packed != 0, ..self.asked.clone() })
         }
     }
     fn outputs(&self) -> usize {
         unsafe { (*self.job.nout).max(0) as usize }
     }
     fn prepare_fold(&mut self) -> Result<(), SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try_void(move || {
                 let run = &mut *run_ptr;
                 sift_derived_list_view_end(run.derived.as_mut_ptr().cast());
                 if !run.job.fold.is_null() {
-                    sift_f2c_fold_prepare(
-                        run.job.fold,
-                        run.job.part_id,
-                        run.key_lo,
-                        run.out,
-                        run.nout,
-                    );
+                    sift_f2c_fold_prepare(run.job.fold, run.job.part_id, run.key_lo, run.out, run.nout);
                 }
             })
         }
@@ -233,26 +175,15 @@ impl OnlineHost for PgCompact<'_> {
         self.collect_dead_rows(input, settled, false)
     }
     fn adopt(&mut self, deletes: Deletes) -> Result<bool, SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         let is_unsettled = deletes == Deletes::Unsettled;
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
-                let del: *mut CSiftCompactDeletes = if is_unsettled {
-                    &raw mut run.unsettled
-                } else {
-                    &raw mut run.delta
-                };
-                let ok = (*del).n == 0
-                    || sift_compact_adopt_deletes(
-                        run.job.rel,
-                        run.job.part_id,
-                        del,
-                        run.out,
-                        run.nout,
-                    );
+                let del: *mut CSiftCompactDeletes =
+                    if is_unsettled { &raw mut run.unsettled } else { &raw mut run.delta };
+                let ok =
+                    (*del).n == 0 || sift_compact_adopt_deletes(run.job.rel, run.job.part_id, del, run.out, run.nout);
                 if is_unsettled && !(*del).recs.is_null() {
                     pg_free((*del).recs);
                 }
@@ -262,9 +193,7 @@ impl OnlineHost for PgCompact<'_> {
     }
     fn test_gates(&mut self) -> Result<(), SiftError> {
         #[cfg(feature = "testing")]
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try_void(move || {
                 crate::storage::compact::runner::f2cv_op::sift_f2c_gate_compact();
@@ -284,19 +213,13 @@ impl OnlineHost for PgCompact<'_> {
         }
     }
     fn wants_lineage(&mut self, did_join: bool, any_unsettled: bool) -> Result<bool, SiftError> {
-        let run = unsafe {
-            &*self
-                .online
-                .ok_or_else(|| SiftError::invariant("online state required"))?
-        };
+        let run = unsafe { &*self.online.ok_or_else(|| SiftError::invariant("online state required"))? };
         Ok(run.need_lineage
             && !run.draft.embedded
             && (run.need_bridge || run.draft.populated || did_join || any_unsettled))
     }
     fn lock_split(&mut self) -> Result<bool, SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
@@ -306,23 +229,18 @@ impl OnlineHost for PgCompact<'_> {
         }
     }
     fn lock_lineage(&mut self) -> Result<bool, SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
                 let bg = sift_maint_step_active();
-                run.lineage_locked =
-                    sift_f2c_page_lock(run.job.rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg);
+                run.lineage_locked = sift_f2c_page_lock(run.job.rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg);
                 run.lineage_locked
             })
         }
     }
     fn lock_partition(&mut self) -> Result<bool, SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
@@ -339,9 +257,7 @@ impl OnlineHost for PgCompact<'_> {
         }
     }
     fn begin_commit(&mut self) -> Result<(), SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try_void(move || {
                 let run = &mut *run_ptr;
@@ -357,18 +273,11 @@ impl OnlineHost for PgCompact<'_> {
         }
     }
     fn reread_parts(&mut self) -> Result<bool, SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
-                run.parts = if sift_manifest_find_entry(
-                    run.job.rel,
-                    run.job.part_id,
-                    run.key_lo,
-                    &mut run.entry,
-                ) {
+                run.parts = if sift_manifest_find_entry(run.job.rel, run.job.part_id, run.key_lo, &mut run.entry) {
                     sift_manifest_read_parts(run.job.rel, &run.entry, &mut run.nparts)
                 } else {
                     ptr::null_mut()
@@ -378,9 +287,7 @@ impl OnlineHost for PgCompact<'_> {
         }
     }
     fn recheck_input(&mut self, input: usize) -> Result<bool, SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
@@ -425,30 +332,20 @@ impl OnlineHost for PgCompact<'_> {
         }
     }
     fn promote_and_release(&mut self) -> Result<(), SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try_void(move || {
                 let run = &mut *run_ptr;
                 (*run.job.res).promoted = run.nout > 0;
                 for ins in opt_slice(run.job.ins, run.job.ngens.max(0) as usize) {
-                    (*run.job.res).promoted =
-                        (*run.job.res).promoted && (*run.out).level > ins.d.level;
-                    sift_dv_extents_push(
-                        run.job.rel,
-                        (&raw const ins.d).cast(),
-                        &mut run.rel_ext,
-                        &mut run.nrel,
-                    );
+                    (*run.job.res).promoted = (*run.job.res).promoted && (*run.out).level > ins.d.level;
+                    sift_dv_extents_push(run.job.rel, (&raw const ins.d).cast(), &mut run.rel_ext, &mut run.nrel);
                 }
             })
         }
     }
     fn commit_fold(&mut self) -> Result<bool, SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
@@ -469,9 +366,7 @@ impl OnlineHost for PgCompact<'_> {
         }
     }
     fn publish(&mut self, lineage: bool, granules_preserved: bool) -> Result<(), SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try_void(move || {
                 let run = &mut *run_ptr;
@@ -500,11 +395,7 @@ impl OnlineHost for PgCompact<'_> {
                         (*s.res).dead_dropped,
                         (*s.res).aborted_dropped,
                         s.did_fold,
-                        if run.need_bridge {
-                            &run.fold_buf
-                        } else {
-                            ptr::null()
-                        },
+                        if run.need_bridge { &run.fold_buf } else { ptr::null() },
                         run.lineage.as_mut_ptr().cast(),
                         run.edit.as_mut_ptr().cast(),
                         &mut run.rel_ext,
@@ -530,9 +421,7 @@ impl OnlineHost for PgCompact<'_> {
         }
     }
     fn abandon(&mut self) -> Result<(), SiftError> {
-        let run_ptr = self
-            .online
-            .ok_or_else(|| SiftError::invariant("online state required"))?;
+        let run_ptr = self.online.ok_or_else(|| SiftError::invariant("online state required"))?;
         unsafe {
             pg_try_void(move || {
                 let run = &mut *run_ptr;

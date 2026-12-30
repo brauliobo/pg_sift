@@ -15,12 +15,7 @@ pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 pub use sift_pg_base::abi::engine::{BLOCK_PAGES as SIFT_BLK_PAGES, SIFT_BLK_SHIFT};
 #[inline]
-pub unsafe fn host_alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> *mut u8 {
+pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }

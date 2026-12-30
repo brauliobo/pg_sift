@@ -9,10 +9,10 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_bm25::index_access_keyed_scan_records::KeyedScanOp;
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_bm25::index_access_keyed_scan_records::{KeyedScanOp};
 pub(crate) type KeyedState = sift_bm25::index_access_keyed_scan_records::KeyedState<KeyedEntry>;
 #[derive(Copy, Clone)]
 pub(crate) struct KeyedEntry {
@@ -28,39 +28,17 @@ fn keyed_op(
     tid: &mut u64,
     score: &mut f32,
 ) -> Result<(c_int, bool), SiftError> {
-    let (_op_ptr, oi, ob) = sift_pg_base::guard::host_out(
-        (ptr::null_mut(), 0, false),
-        |(op_ptr, oi, ob), eb| unsafe {
-            cscan_keyed_op_rs(
-                op,
-                pg_handles,
-                ptr::null_mut(),
-                pa,
-                pb,
-                tid,
-                score,
-                ptr::null(),
-                0,
-                op_ptr,
-                oi,
-                ob,
-                eb,
-            )
-        },
-    )?;
+    let (_op_ptr, oi, ob) =
+        sift_pg_base::guard::host_out((ptr::null_mut(), 0, false), |(op_ptr, oi, ob), eb| unsafe {
+            cscan_keyed_op_rs(op, pg_handles, ptr::null_mut(), pa, pb, tid, score, ptr::null(), 0, op_ptr, oi, ob, eb)
+        })?;
     Ok((oi, ob))
 }
 pub(crate) fn keyed_close(ss: &mut CScanState) -> Result<(), SiftError> {
     if ss.keyed.has_kties {
         let (mut tid, mut sc) = (0u64, 0.0f32);
-        let _ = keyed_op(
-            KeyedScanOp::KtieEnd as i32,
-            ss.pg_handles,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut tid,
-            &mut sc,
-        )?;
+        let _ =
+            keyed_op(KeyedScanOp::KtieEnd as i32, ss.pg_handles, ptr::null_mut(), ptr::null_mut(), &mut tid, &mut sc)?;
     }
     ss.keyed.krows.clear();
     ss.keyed.kpos = 0;
@@ -85,9 +63,8 @@ impl PgKeyedHost<'_> {
         mask: *const u64,
         held: usize,
     ) -> Result<(*mut c_void, c_int, bool), SiftError> {
-        let (out_ptr, out_int, out_bool) = sift_pg_base::guard::host_out(
-            (ptr::null_mut(), 0, false),
-            |(out_ptr, out_int, out_bool), eb| unsafe {
+        let (out_ptr, out_int, out_bool) =
+            sift_pg_base::guard::host_out((ptr::null_mut(), 0, false), |(out_ptr, out_int, out_bool), eb| unsafe {
                 cscan_keyed_op_rs(
                     op,
                     self.ss.pg_handles,
@@ -103,49 +80,24 @@ impl PgKeyedHost<'_> {
                     out_bool,
                     eb,
                 )
-            },
-        )?;
+            })?;
         Ok((out_ptr, out_int, out_bool))
     }
     fn op_put_tid(&mut self, op: KeyedScanOp, tid: u64, score: f32) -> Result<(), SiftError> {
         let mut t = tid;
         let mut sc = score;
-        self.op(
-            op as i32,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut t,
-            &mut sc,
-            ptr::null(),
-            0,
-        )?;
+        self.op(op as i32, ptr::null_mut(), ptr::null_mut(), &mut t, &mut sc, ptr::null(), 0)?;
         Ok(())
     }
     fn op_next(&mut self, op: KeyedScanOp) -> Result<Option<(u64, f32)>, SiftError> {
         check_interrupts()?;
         let (mut t, mut sc) = (0u64, 0.0f32);
-        let (_, _, has) = self.op(
-            op as i32,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut t,
-            &mut sc,
-            ptr::null(),
-            0,
-        )?;
+        let (_, _, has) = self.op(op as i32, ptr::null_mut(), ptr::null_mut(), &mut t, &mut sc, ptr::null(), 0)?;
         Ok(has.then_some((t, sc)))
     }
     fn op_void(&mut self, op: c_int) -> Result<(), SiftError> {
         let (mut t, mut sc) = (0u64, 0.0f32);
-        self.op(
-            op,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut t,
-            &mut sc,
-            ptr::null(),
-            0,
-        )?;
+        self.op(op, ptr::null_mut(), ptr::null_mut(), &mut t, &mut sc, ptr::null(), 0)?;
         Ok(())
     }
 }
@@ -162,55 +114,24 @@ impl KeyedHost for PgKeyedHost<'_> {
     fn compare_candidate(&mut self, row: Self::Row) -> Result<Ordering, SiftError> {
         check_interrupts()?;
         let (mut t, mut sc) = (0u64, 0.0f32);
-        let (_, c, _) = self.op(
-            KeyedScanOp::Compare as i32,
-            ptr::null_mut(),
-            row,
-            &mut t,
-            &mut sc,
-            ptr::null(),
-            0,
-        )?;
+        let (_, c, _) = self.op(KeyedScanOp::Compare as i32, ptr::null_mut(), row, &mut t, &mut sc, ptr::null(), 0)?;
         Ok(c.cmp(&0))
     }
     fn compare(&mut self, a: Self::Row, b: Self::Row) -> Result<Ordering, SiftError> {
         check_interrupts()?;
         let (mut t, mut sc) = (0u64, 0.0f32);
-        let (_, c, _) = self.op(
-            KeyedScanOp::Compare as i32,
-            a,
-            b,
-            &mut t,
-            &mut sc,
-            ptr::null(),
-            0,
-        )?;
+        let (_, c, _) = self.op(KeyedScanOp::Compare as i32, a, b, &mut t, &mut sc, ptr::null(), 0)?;
         Ok(c.cmp(&0))
     }
     fn keep_candidate(&mut self, held: usize) -> Result<Self::Row, SiftError> {
         let (mut t, mut sc) = (0u64, 0.0f32);
-        let (p, _, _) = self.op(
-            KeyedScanOp::Keep as i32,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut t,
-            &mut sc,
-            ptr::null(),
-            held,
-        )?;
+        let (p, _, _) =
+            self.op(KeyedScanOp::Keep as i32, ptr::null_mut(), ptr::null_mut(), &mut t, &mut sc, ptr::null(), held)?;
         Ok(p)
     }
     fn release(&mut self, row: Self::Row) -> Result<(), SiftError> {
         let (mut t, mut sc) = (0u64, 0.0f32);
-        self.op(
-            KeyedScanOp::Release as i32,
-            row,
-            ptr::null_mut(),
-            &mut t,
-            &mut sc,
-            ptr::null(),
-            0,
-        )?;
+        self.op(KeyedScanOp::Release as i32, row, ptr::null_mut(), &mut t, &mut sc, ptr::null(), 0)?;
         Ok(())
     }
     fn add_tie(&mut self, tid: u64) -> Result<(), SiftError> {
@@ -235,15 +156,7 @@ impl KeyedHost for PgKeyedHost<'_> {
         check_interrupts()?;
         let mut t = u64::from(blk);
         let mut sc = 0.0f32;
-        self.op(
-            KeyedScanOp::FilterPage as i32,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut t,
-            &mut sc,
-            mask.as_ptr(),
-            0,
-        )?;
+        self.op(KeyedScanOp::FilterPage as i32, ptr::null_mut(), ptr::null_mut(), &mut t, &mut sc, mask.as_ptr(), 0)?;
         Ok(())
     }
     fn rank_begin(&mut self) -> Result<(), SiftError> {
@@ -255,15 +168,7 @@ impl KeyedHost for PgKeyedHost<'_> {
     fn keep_scored_tie(&mut self, tid: u64, score: f32) -> Result<(), SiftError> {
         let mut t = tid;
         let mut sc = score;
-        self.op(
-            KeyedScanOp::ScoredTiePut as i32,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut t,
-            &mut sc,
-            ptr::null(),
-            0,
-        )?;
+        self.op(KeyedScanOp::ScoredTiePut as i32, ptr::null_mut(), ptr::null_mut(), &mut t, &mut sc, ptr::null(), 0)?;
         Ok(())
     }
     fn rank_end(&mut self) -> Result<(), SiftError> {
@@ -306,23 +211,12 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     )?;
     let kheld = ss.keyed.kheld.max(0) as usize;
     let (res, had_ties) = {
-        let mut host = PgKeyedHost {
-            ss,
-            round_cx: round_cx.cast(),
-            had_ties: false,
-        };
+        let mut host = PgKeyedHost { ss, round_cx: round_cx.cast(), had_ties: false };
         let r = keyed_round(&mut host, kheld)?;
         (r, host.had_ties)
     };
-    ss.keyed.krows = res
-        .rows
-        .into_iter()
-        .map(|kr| KeyedEntry {
-            row_ptr: kr.row,
-            tid: kr.tid,
-            score: kr.score,
-        })
-        .collect();
+    ss.keyed.krows =
+        res.rows.into_iter().map(|kr| KeyedEntry { row_ptr: kr.row, tid: kr.tid, score: kr.score }).collect();
     ss.keyed.knties = res.ties;
     ss.keyed.kcomplete = res.complete;
     ss.keyed.has_kties = had_ties;
@@ -332,14 +226,8 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
 fn keyed_hit(ss: &mut CScanState) -> Result<Option<(u64, f32)>, SiftError> {
     if ss.keyed.has_kties && !ss.keyed.ktie_ready {
         let (mut t, mut sc) = (0u64, 0.0f32);
-        let (_, ok) = keyed_op(
-            KeyedScanOp::KtieNext as i32,
-            ss.pg_handles,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut t,
-            &mut sc,
-        )?;
+        let (_, ok) =
+            keyed_op(KeyedScanOp::KtieNext as i32, ss.pg_handles, ptr::null_mut(), ptr::null_mut(), &mut t, &mut sc)?;
         if ok {
             ss.keyed.ktie_ready = true;
             ss.keyed.ktie_key = t;
@@ -355,21 +243,9 @@ fn keyed_hit(ss: &mut CScanState) -> Result<Option<(u64, f32)>, SiftError> {
             Some(r) => {
                 let last = ss.keyed.krows[ss.keyed.krows.len() - 1];
                 let (mut t, mut sc) = (0u64, 0.0f32);
-                let (cmp, _) = keyed_op(
-                    KeyedScanOp::Compare as i32,
-                    ss.pg_handles,
-                    last.row_ptr,
-                    r.row_ptr,
-                    &mut t,
-                    &mut sc,
-                )?;
-                precedes(
-                    cmp.cmp(&0),
-                    ss.keyed.ktie_score,
-                    ss.keyed.ktie_key,
-                    r.score,
-                    r.tid,
-                )
+                let (cmp, _) =
+                    keyed_op(KeyedScanOp::Compare as i32, ss.pg_handles, last.row_ptr, r.row_ptr, &mut t, &mut sc)?;
+                precedes(cmp.cmp(&0), ss.keyed.ktie_score, ss.keyed.ktie_key, r.score, r.tid)
             }
         };
         if take_tie {
@@ -396,8 +272,7 @@ pub(crate) fn keyed_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> 
                 &mut sc,
             )?;
             if vis {
-                let slot =
-                    unsafe { bm25a_cscan_fill_slot_try(ss.pg_handles, score, ss.max_score) }?;
+                let slot = unsafe { bm25a_cscan_fill_slot_try(ss.pg_handles, score, ss.max_score) }?;
                 return Ok(slot);
             }
         }

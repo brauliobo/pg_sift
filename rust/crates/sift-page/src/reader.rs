@@ -34,14 +34,9 @@ impl ByteSource for &[u8] {
     }
 
     fn read(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        let bytes = usize::try_from(off)
-            .ok()
-            .and_then(|off| self.get(off..)?.get(..dst.len()));
+        let bytes = usize::try_from(off).ok().and_then(|off| self.get(off..)?.get(..dst.len()));
         let bytes = bytes.ok_or_else(|| {
-            SiftError::corrupt_index(format!(
-                "Read of {} bytes at offset {off} is past the end.",
-                dst.len()
-            ))
+            SiftError::corrupt_index(format!("Read of {} bytes at offset {off} is past the end.", dst.len()))
         })?;
         dst.copy_from_slice(bytes);
         Ok(())
@@ -75,13 +70,7 @@ pub enum Lent<'a, P: PinnedPage + 'a> {
 
 impl<P: PinnedPage> fmt::Debug for Lent<'_, P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple(if matches!(self, Self::Page(..)) {
-            "Page"
-        } else {
-            "Copied"
-        })
-        .field(&self.len())
-        .finish()
+        f.debug_tuple(if matches!(self, Self::Page(..)) { "Page" } else { "Copied" }).field(&self.len()).finish()
     }
 }
 
@@ -99,13 +88,7 @@ impl<P: PinnedPage> Deref for Lent<'_, P> {
 impl<S: PageSource> StreamReader<S> {
     pub fn open(source: S, extents: Vec<Extent>, id: PageId) -> Result<Self, SiftError> {
         let map = ExtentMap::new(extents, id.generation)?;
-        Ok(Self {
-            source,
-            id,
-            map,
-            pins: Vec::with_capacity(MAX_PINS),
-            ahead: ReadAhead::default(),
-        })
+        Ok(Self { source, id, map, pins: Vec::with_capacity(MAX_PINS), ahead: ReadAhead::default() })
     }
 
     pub const fn extents(&self) -> &ExtentMap {
@@ -150,11 +133,7 @@ impl<S: PageSource> StreamReader<S> {
 
     fn blocks(&self, range: &Range<u64>) -> impl Iterator<Item = BlockNo> + '_ {
         let end = range.end.min(self.len());
-        let pages = if range.start < end {
-            locate(range.start).0..locate(end - 1).0 + 1
-        } else {
-            0..0
-        };
+        let pages = if range.start < end { locate(range.start).0..locate(end - 1).0 + 1 } else { 0..0 };
         pages.map(|page| self.map.block(page))
     }
 
@@ -168,12 +147,7 @@ impl<S: PageSource> StreamReader<S> {
         )))
     }
 
-    fn used<'p>(
-        &self,
-        block: BlockNo,
-        page: &'p crate::PageBytes,
-        end: usize,
-    ) -> Result<&'p [u8], SiftError> {
+    fn used<'p>(&self, block: BlockNo, page: &'p crate::PageBytes, end: usize) -> Result<&'p [u8], SiftError> {
         let used = payload(block, page, self.id)?;
         used.get(..end).ok_or_else(|| {
             SiftError::corrupt_index(format!(
@@ -186,14 +160,7 @@ impl<S: PageSource> StreamReader<S> {
     }
 
     fn refuse(&self, block: BlockNo, found: SiftError) -> SiftError {
-        self.source.refuse(
-            PageAt {
-                fork: Fork::Main,
-                block,
-            },
-            self.id,
-            found,
-        )
+        self.source.refuse(PageAt { fork: Fork::Main, block }, self.id, found)
     }
 
     /// Moves the pin of `page` to the front.
@@ -211,17 +178,12 @@ impl<S: PageSource> StreamReader<S> {
 
     fn fetch(&mut self, page: u32, block: BlockNo) -> Result<S::Page, SiftError> {
         let before = self.source.misses();
-        let window = self
-            .ahead
-            .window(page, self.map.pages(), self.source.read_ahead_limit());
+        let window = self.ahead.window(page, self.map.pages(), self.source.read_ahead_limit());
         if let Some(pages) = &window {
             let blocks: Vec<BlockNo> = pages.clone().map(|page| self.map.block(page)).collect();
             self.source.prefetch(Fork::Main, &blocks)?;
         }
-        let pinned = self.source.pin(PageAt {
-            fork: Fork::Main,
-            block,
-        })?;
+        let pinned = self.source.pin(PageAt { fork: Fork::Main, block })?;
         if self.source.misses() != before {
             self.ahead.missed(page, window);
         }
@@ -233,8 +195,7 @@ impl<S: PageSource> StreamReader<S> {
         let (block, pinned) = &self.pins[0];
         let copied = {
             let bytes = pinned.read()?;
-            self.used(*block, &bytes, at + dst.len())
-                .map(|used| dst.copy_from_slice(&used[at..]))
+            self.used(*block, &bytes, at + dst.len()).map(|used| dst.copy_from_slice(&used[at..]))
         };
         copied.map_err(|found| self.refuse(*block, found))
     }
@@ -243,16 +204,12 @@ impl<S: PageSource> StreamReader<S> {
         let mut rest = dst.chunks_mut(SIFT_PAGE_PAYLOAD);
         let mut refused = None;
         let mut blocks = pages.clone().map(|page| self.map.block(page));
-        let copied = self
-            .source
-            .visit(Fork::Main, &mut blocks, &mut |block, page| {
-                let out = rest.next().unwrap_or_default();
-                self.used(block, page, out.len())
-                    .map(|used| out.copy_from_slice(used))
-                    .inspect_err(|_| {
-                        refused = Some(block);
-                    })
-            });
+        let copied = self.source.visit(Fork::Main, &mut blocks, &mut |block, page| {
+            let out = rest.next().unwrap_or_default();
+            self.used(block, page, out.len()).map(|used| out.copy_from_slice(used)).inspect_err(|_| {
+                refused = Some(block);
+            })
+        });
         copied.map_err(|found| match refused {
             Some(block) => self.refuse(block, found),
             None => found,
@@ -277,13 +234,10 @@ impl<S: PageSource> ByteSource for StreamReader<S> {
         let before = self.source.misses();
         self.copy_from_page(page, at, first)?;
         let pages = page + 1..page + 1 + rest.len().div_ceil(SIFT_PAGE_PAYLOAD) as u32;
-        if pages.len() > RUN_PAGES as usize || (!pages.is_empty() && self.source.misses() != before)
-        {
+        if pages.len() > RUN_PAGES as usize || (!pages.is_empty() && self.source.misses() != before) {
             return self.copy_run(pages, rest);
         }
-        pages
-            .zip(rest.chunks_mut(SIFT_PAGE_PAYLOAD))
-            .try_for_each(|(page, out)| self.copy_from_page(page, 0, out))
+        pages.zip(rest.chunks_mut(SIFT_PAGE_PAYLOAD)).try_for_each(|(page, out)| self.copy_from_page(page, 0, out))
     }
 
     fn release(&mut self) {
@@ -299,15 +253,9 @@ fn locate(off: u64) -> (u32, usize) {
 
 /// Brings byte ranges of several streams of one relation into the cache, in block order.
 /// Returns how many pages came from disk.
-pub fn prefetch_ranges<S: PageSource>(
-    source: &S,
-    ranges: &[(&StreamReader<S>, Range<u64>)],
-) -> Result<u64, SiftError> {
+pub fn prefetch_ranges<S: PageSource>(source: &S, ranges: &[(&StreamReader<S>, Range<u64>)]) -> Result<u64, SiftError> {
     let before = source.misses();
-    let mut wanted = ranges
-        .iter()
-        .flat_map(|(reader, range)| reader.blocks(range))
-        .peekable();
+    let mut wanted = ranges.iter().flat_map(|(reader, range)| reader.blocks(range)).peekable();
     while wanted.peek().is_some() {
         let mut blocks: Vec<BlockNo> = wanted.by_ref().take(PREFETCH_BLOCKS).collect();
         blocks.sort_unstable();

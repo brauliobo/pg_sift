@@ -1,16 +1,12 @@
 use crate::cd::bridge::{
-    sift_rs_mc_gens_find, sift_rs_mc_gens_free, sift_rs_mc_gens_insert, sift_rs_mc_gens_len,
-    sift_rs_mc_gens_new, sift_rs_mc_gens_snapshot,
+    sift_rs_mc_gens_find, sift_rs_mc_gens_free, sift_rs_mc_gens_insert, sift_rs_mc_gens_len, sift_rs_mc_gens_new,
+    sift_rs_mc_gens_snapshot,
 };
 use crate::cd::delta_events::{sift_col_delta_watch_read, sift_col_delta_watch_set};
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::maint::{McCollectPageCtx, sift_rs_mc_collect_page};
-use crate::cd::mapcache::{
-    CMapGenResult, CSiftColDeltaWatch, sift_col_delta_part_map_unref, sift_r3_mc_map_ref,
-};
-use crate::cd::watch::{
-    CSiftColDeltaWatchRead, sift_col_delta_watch_cover, sift_col_delta_watch_release,
-};
+use crate::cd::mapcache::{CMapGenResult, CSiftColDeltaWatch, sift_col_delta_part_map_unref, sift_r3_mc_map_ref};
+use crate::cd::watch::{CSiftColDeltaWatchRead, sift_col_delta_watch_cover, sift_col_delta_watch_release};
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::SIFT_CD_ATT_TID_REMAP;
 use crate::guard::opt_slice;
@@ -44,8 +40,8 @@ struct McNews {
     cut_used: u32,
 }
 use crate::leaf::cd_maint::{
-    CdMcWatchReadReq, cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try,
-    cd_mem_trim, cd_page_chain_pages, cd_pm_info, cd_vt_entries,
+    CdMcWatchReadReq, cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try, cd_mem_trim,
+    cd_page_chain_pages, cd_pm_info, cd_vt_entries,
 };
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
     unsafe {
@@ -58,12 +54,7 @@ unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut 
         col
     }
 }
-unsafe extern "C" fn mc_collect_cb(
-    arg: *mut c_void,
-    blk: u32,
-    pg: *const c_char,
-    from: u32,
-) -> bool {
+unsafe extern "C" fn mc_collect_cb(arg: *mut c_void, blk: u32, pg: *const c_char, from: u32) -> bool {
     unsafe {
         let n = &mut *arg.cast::<McNews>();
         let mut ok = false;
@@ -180,11 +171,7 @@ pub unsafe fn mc_build_slot_rs(
         {
             let _f = || {
                 cd_mem_trim(256 * 1024);
-                let mc_gens = if spg == 0 {
-                    sift_rs_mc_gens_new()
-                } else {
-                    ptr::null_mut()
-                };
+                let mc_gens = if spg == 0 { sift_rs_mc_gens_new() } else { ptr::null_mut() };
                 struct GensGuard(*mut c_void);
                 impl Drop for GensGuard {
                     fn drop(&mut self) {
@@ -194,14 +181,8 @@ pub unsafe fn mc_build_slot_rs(
                     }
                 }
                 let _gg = GensGuard(mc_gens);
-                let (c_col, tail_col) = (
-                    if spg != 0 {
-                        cd_collector_new()
-                    } else {
-                        ptr::null_mut()
-                    },
-                    cd_collector_new(),
-                );
+                let (c_col, tail_col) =
+                    (if spg != 0 { cd_collector_new() } else { ptr::null_mut() }, cd_collector_new());
                 let mut n = McNews {
                     vis,
                     sk_ctx,
@@ -222,20 +203,11 @@ pub unsafe fn mc_build_slot_rs(
                     cut_blk: 0,
                     cut_used: 0,
                 };
-                cd_mc_vis_init(
-                    n.ops.as_mut_ptr().cast(),
-                    n.tail_ops.as_mut_ptr().cast(),
-                    (&raw mut n).cast(),
-                    vis,
-                );
+                cd_mc_vis_init(n.ops.as_mut_ptr().cast(), n.tail_ops.as_mut_ptr().cast(), (&raw mut n).cast(), vis);
                 let tid_bit = 1u64 << ((SIFT_CD_ATT_TID_REMAP as i32) & 63);
                 let pr = CSiftColDeltaPrune {
                     part_gen: spg,
-                    attnum_bloom: if bbloom == u64::MAX {
-                        0
-                    } else {
-                        bbloom | tid_bit
-                    },
+                    attnum_bloom: if bbloom == u64::MAX { 0 } else { bbloom | tid_bit },
                     by_granule: sg != u32::MAX,
                     granule_lo: sg,
                     granule_hi: sg,
@@ -295,8 +267,7 @@ pub unsafe fn mc_build_slot_rs(
                     sift_col_delta_watch_release(&mut r);
                     if spg != 0 {
                         let mut m = ptr::null_mut();
-                        let st =
-                            cd_mc_map_with_try(bmap.cast(), !bmap.is_null(), n.c, spg, ng, &mut m);
+                        let st = cd_mc_map_with_try(bmap.cast(), !bmap.is_null(), n.c, spg, ng, &mut m);
                         match st {
                             Ok(()) => {
                                 collector_free_release(n.c.cast());
@@ -316,11 +287,7 @@ pub unsafe fn mc_build_slot_rs(
                                 if !m.is_null() {
                                     cd_pm_info(m, &mut m_ng, &mut m_bytes);
                                 }
-                                *arr = CMapGenResult {
-                                    part_gen: spg,
-                                    map: m,
-                                    map_bytes: m_bytes,
-                                };
+                                *arr = CMapGenResult { part_gen: spg, map: m, map_bytes: m_bytes };
                                 *og = arr;
                                 *ong = 1;
                                 req_base = m;
@@ -358,14 +325,7 @@ pub unsafe fn mc_build_slot_rs(
                             }
                             let gng = ob_ng.max(g_mgs[i] + 1);
                             let mut m = ptr::null_mut();
-                            let st = cd_mc_map_with_try(
-                                ob.cast(),
-                                !ob.is_null(),
-                                g_cols[i],
-                                pg_i,
-                                gng,
-                                &mut m,
-                            );
+                            let st = cd_mc_map_with_try(ob.cast(), !ob.is_null(), g_cols[i], pg_i, gng, &mut m);
                             if let Err(err_v) = st {
                                 res = Err(err_v);
                                 break;
@@ -378,11 +338,7 @@ pub unsafe fn mc_build_slot_rs(
                                 if !m.is_null() {
                                     cd_pm_info(m, &mut m_ng, &mut m_bytes);
                                 }
-                                arr.add(i).write(CMapGenResult {
-                                    part_gen: pg_i,
-                                    map: m,
-                                    map_bytes: m_bytes,
-                                });
+                                arr.add(i).write(CMapGenResult { part_gen: pg_i, map: m, map_bytes: m_bytes });
                                 if pg_i == rpg {
                                     req_base = m;
                                 }
@@ -409,21 +365,12 @@ pub unsafe fn mc_build_slot_rs(
                         } else {
                             let mut sm = ptr::null_mut();
                             let st = call_host(|eb| {
-                                if sift_col_delta_collected(n.tail.cast::<CSiftColDeltaCollector>())
-                                    == 0
-                                {
+                                if sift_col_delta_collected(n.tail.cast::<CSiftColDeltaCollector>()) == 0 {
                                     sm = sift_r3_mc_map_ref(req_base.cast());
                                     SiftStatus::Ok
                                 } else {
                                     crate::guard::run_ffi(eb, || {
-                                        cd_mc_map_with_try(
-                                            req_base.cast(),
-                                            false,
-                                            n.tail,
-                                            rpg,
-                                            ng,
-                                            &mut sm,
-                                        )
+                                        cd_mc_map_with_try(req_base.cast(), false, n.tail, rpg, ng, &mut sm)
                                     })
                                 }
                             });

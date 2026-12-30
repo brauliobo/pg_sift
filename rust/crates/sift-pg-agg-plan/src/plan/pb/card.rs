@@ -4,8 +4,8 @@ use super::{PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{list_first, list_len, list_nth, node_tag, pg_lappend};
 use crate::plan::consts::{IS_NULL, PARAM_EXTERN_WORD as PARAM_EXTERN};
 use crate::plan::consts::{
-    PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST,
-    TAG_OPEXPR, TAG_PARAM, TAG_VAR,
+    PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM,
+    TAG_VAR,
 };
 use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
 use crate::plan::host::pg;
@@ -13,9 +13,7 @@ use crate::plan::pb::leaf::is_widening_int_cast;
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
-use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
-};
+use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID};
 use sift_cost::card_real_pred_bound;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
@@ -162,11 +160,7 @@ pub fn leaf_of(
     }
     let ca = backend::sift_range::index_column(ix.cast_mut(), varattno as i64, vartype as u64)?;
     let (cls, icol) = (ca.class as u32, ca.column as i32);
-    if (cls == SAGG_C_I32 || cls == SAGG_C_I64) && icol >= 0 {
-        card_leaf_rs(ix, icol)
-    } else {
-        Ok(-1)
-    }
+    if (cls == SAGG_C_I32 || cls == SAGG_C_I64) && icol >= 0 { card_leaf_rs(ix, icol) } else { Ok(-1) }
 }
 fn op_name_to_code(name: &str) -> u8 {
     match name {
@@ -214,9 +208,7 @@ fn op_pred(
     if ns != PG_CATALOG_NAMESPACE {
         return Ok(false);
     }
-    let name_p = pg::operator_info(oi.op_or_result_type)?
-        .name
-        .cast::<core::ffi::c_char>(); // get_opname
+    let name_p = pg::operator_info(oi.op_or_result_type)?.name.cast::<core::ffi::c_char>(); // get_opname
     if name_p.is_null() {
         return Ok(false);
     }
@@ -243,18 +235,16 @@ fn op_pred(
     if leaf >= 0 {
         let lvi = query::var_info(l.cast());
         if let Some(c) = card_leaf_value_rs(rtype, rci.integer) {
-            return Ok(leaf_units(rtype) == leaf_units(lvi.typid as u32)
-                && o.compare_pred_code(op_code, leaf, c, swapped));
+            return Ok(
+                leaf_units(rtype) == leaf_units(lvi.typid as u32) && o.compare_pred_code(op_code, leaf, c, swapped)
+            );
         }
         return real_pred(o, op_code, leaf, r.cast(), swapped);
     }
     if op_code == 0 && node_tag(l.cast()) == TAG_VAR && (rtype == TEXTOID || rtype == VARCHAROID) {
         let lvi = query::var_info(l.cast());
         let ltype = lvi.typid as u32;
-        if lvi.varno as u32 == relid
-            && lvi.levelsup == 0
-            && (ltype == TEXTOID || ltype == VARCHAROID)
-        {
+        if lvi.varno as u32 == relid && lvi.levelsup == 0 && (ltype == TEXTOID || ltype == VARCHAROID) {
             let ca = backend::sift_range::hashed_column(ix.cast_mut(), r.cast_mut(), lvi.attno)?;
             if ca.matched != 0 {
                 let tleaf = ca.leaf as i32;
@@ -296,9 +286,7 @@ fn in_pred(
     if leaf < 0 {
         return Ok(false);
     }
-    let name_p = pg::operator_info(oi.op_or_result_type)?
-        .name
-        .cast::<core::ffi::c_char>();
+    let name_p = pg::operator_info(oi.op_or_result_type)?.name.cast::<core::ffi::c_char>();
     if name_p.is_null() {
         return Ok(false);
     }
@@ -344,11 +332,7 @@ fn null_pred(
     if leaf < 0 {
         return Ok(false);
     }
-    let kind = if mi.kind == IS_NULL {
-        SCP_IS_NULL
-    } else {
-        SCP_IS_NOT_NULL
-    };
+    let kind = if mi.kind == IS_NULL { SCP_IS_NULL } else { SCP_IS_NOT_NULL };
     Ok(o.add_pred(kind, leaf).is_some())
 }
 fn key_pred(
@@ -363,16 +347,7 @@ fn key_pred(
     }
     let absent = ka.absent != 0;
     let leaf = ka.leaf as i32;
-    Ok(leaf >= 0
-        && o.add_pred(
-            if absent {
-                SCP_KEY_ABSENT
-            } else {
-                SCP_KEY_EXISTS
-            },
-            leaf,
-        )
-        .is_some())
+    Ok(leaf >= 0 && o.add_pred(if absent { SCP_KEY_ABSENT } else { SCP_KEY_EXISTS }, leaf).is_some())
 }
 pub fn const_array_len_rs(e: *const sift_abi::PgNode) -> Result<u32, SiftError> {
     if e.is_null() || node_tag(e.cast()) != TAG_CONST {
@@ -424,10 +399,7 @@ pub fn build_card_query(
     }
     Ok(out)
 }
-pub fn may_leak(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
+pub fn may_leak(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse.cast());
     if (qi.flags & (1 << 5)) != 0 {
@@ -456,10 +428,7 @@ fn zero_pred() -> SiftCardPred {
         dict_n: 0,
     }
 }
-pub fn fill_c_card_query(
-    buf: &CardQueryBuf,
-    out_c: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn fill_c_card_query(buf: &CardQueryBuf, out_c: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     backend::sift_range::write_card_query(
         out_c,
         buf.preds.as_ptr() as *mut sift_abi::PgNode,

@@ -17,7 +17,9 @@ use sift_pg_base::zero::FromZeros;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 pub(crate) const STREAM_PAR_OVERFLOW: u32 = u32::MAX;
-pub(crate) use sift_f2_scope_store::unnest_two_par_fold_records::{ContKind, STREAM_PAR_FLUSH_MIN_ROWS, STREAM_PAR_MAX_SLOTS, STREAM_PAR_TARGET_ROWS};
+pub(crate) use sift_f2_scope_store::unnest_two_par_fold_records::{
+    ContKind, STREAM_PAR_FLUSH_MIN_ROWS, STREAM_PAR_MAX_SLOTS, STREAM_PAR_TARGET_ROWS,
+};
 pub(crate) type ParWorker = sift_f2_scope_store::unnest_two_par_fold_records::ParWorker<ParArmCells>;
 pub(crate) type ContInner = sift_f2_scope_store::unnest_two_par_fold_records::ContInner<ParContArm>;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -65,12 +67,7 @@ pub(crate) struct ParArmCells {
 }
 impl ParArmCells {
     pub(crate) fn new(cap: usize) -> Self {
-        Self {
-            cells: Vec::with_capacity(cap),
-            cap,
-            ht: vec![0u32; cap * 2],
-            ht_dirty: false,
-        }
+        Self { cells: Vec::with_capacity(cap), cap, ht: vec![0u32; cap * 2], ht_dirty: false }
     }
     fn reset(&mut self) {
         self.cells.clear();
@@ -95,12 +92,7 @@ pub(crate) struct ParContArm {
 }
 impl ParContArm {
     pub(crate) fn new(cap: usize) -> Self {
-        Self {
-            cells: Vec::with_capacity(cap),
-            cap,
-            ht: vec![0u32; cap * 2],
-            ht_dirty: false,
-        }
+        Self { cells: Vec::with_capacity(cap), cap, ht: vec![0u32; cap * 2], ht_dirty: false }
     }
     fn reset(&mut self) {
         self.cells.clear();
@@ -217,19 +209,11 @@ impl ParBatch {
             v
         };
         for k in 0..nkeys {
-            self.keyvec[k] = make_vec(
-                self.key_data[k].as_mut_ptr().cast(),
-                self.key_valid[k].as_mut_ptr(),
-                SVEC_I64,
-            );
+            self.keyvec[k] = make_vec(self.key_data[k].as_mut_ptr().cast(), self.key_valid[k].as_mut_ptr(), SVEC_I64);
             self.keys[k] = ptr::addr_of_mut!(self.keyvec[k]);
         }
         for j in 0..naggs {
-            let data = if ((averages >> j) & 1) != 0 {
-                self.arg_data[j].as_mut_ptr().cast()
-            } else {
-                ptr::null_mut()
-            };
+            let data = if ((averages >> j) & 1) != 0 { self.arg_data[j].as_mut_ptr().cast() } else { ptr::null_mut() };
             self.argvec[j] = make_vec(data, self.arg_valid[j].as_mut_ptr(), SVEC_F64);
             self.args[j] = ptr::null_mut();
         }
@@ -283,20 +267,13 @@ pub(crate) struct StreamParState {
     pub(crate) workers: Vec<Mutex<ParWorker>>,
     pub(crate) pool: Vec<Box<ParBatch>>,
     pub(crate) stage_idx: usize,
-    pub(crate) outer_scratch:
-        Option<Box<crate::scope::unnest::two_plan::helpers::OuterKvecScratch>>,
+    pub(crate) outer_scratch: Option<Box<crate::scope::unnest::two_plan::helpers::OuterKvecScratch>>,
     pub(crate) fold: *mut c_void,
     pub(crate) outer_plan_box: *mut c_void,
-    pub(crate) serial_cb: unsafe fn(
-        *mut c_void,
-        *const c_void,
-        *const *mut CSiftVec,
-        *const *mut CSiftVec,
-        *const [u64; SIFT_VEC_WORDS],
-    ),
+    pub(crate) serial_cb:
+        unsafe fn(*mut c_void, *const c_void, *const *mut CSiftVec, *const *mut CSiftVec, *const [u64; SIFT_VEC_WORDS]),
     pub(crate) finish_fact_cb: unsafe fn(*mut c_void),
-    pub(crate) emit_cb:
-        unsafe fn(*mut c_void, i32, u16, *const *mut CSiftVec, u32, *const usize, u32),
+    pub(crate) emit_cb: unsafe fn(*mut c_void, i32, u16, *const *mut CSiftVec, u32, *const usize, u32),
     pub(crate) emit_words_cb: unsafe fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
     pub(crate) arg: *mut c_void,
     pub(crate) rejected_ptr: *mut bool,
@@ -304,9 +281,8 @@ pub(crate) struct StreamParState {
 unsafe impl Sync for StreamParState {}
 unsafe impl Send for StreamParState {}
 pub(crate) use crate::f2::scope::unnest::two_plan::helpers::{
-    pg_two_par_call_serial, pg_two_par_clone_outer_plan, pg_two_par_emit_result,
-    pg_two_par_eval_filters, pg_two_par_finalize, pg_two_par_fold_partials, pg_two_par_pool_start,
-    two_par_plan_info,
+    pg_two_par_call_serial, pg_two_par_clone_outer_plan, pg_two_par_emit_result, pg_two_par_eval_filters,
+    pg_two_par_finalize, pg_two_par_fold_partials, pg_two_par_pool_start, two_par_plan_info,
 };
 #[inline]
 pub(crate) fn word_type(t: u32) -> bool {
@@ -329,34 +305,18 @@ fn batch_key_word(info: &CStreamParPlanInfo, coded: u32, b: &ParBatch, k: usize,
     };
     crate::scope::unnest::two_plan::spine::two_stream_word(&b.keyvec[k], typid, row)
 }
-fn hash_row_key(
-    info: &CStreamParPlanInfo,
-    coded: u32,
-    b: &ParBatch,
-    valid: u32,
-    compare: u32,
-    row: u16,
-) -> u64 {
+fn hash_row_key(info: &CStreamParPlanInfo, coded: u32, b: &ParBatch, valid: u32, compare: u32, row: u16) -> u64 {
     let mut h = two_stream_mix64(u64::from(valid));
     let mut m = compare;
     while m != 0 {
         let k = m.trailing_zeros() as usize;
         let kw = batch_key_word(info, coded, b, k, row);
-        h ^= two_stream_mix64(
-            (kw as u64).wrapping_add((k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)),
-        );
+        h ^= two_stream_mix64((kw as u64).wrapping_add((k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)));
         m &= m - 1;
     }
     h
 }
-fn row_keys_eq(
-    info: &CStreamParPlanInfo,
-    coded: u32,
-    b: &ParBatch,
-    compare: u32,
-    left: u16,
-    right: u16,
-) -> bool {
+fn row_keys_eq(info: &CStreamParPlanInfo, coded: u32, b: &ParBatch, compare: u32, left: u16, right: u16) -> bool {
     let mut m = compare;
     while m != 0 {
         let k = m.trailing_zeros() as usize;
@@ -367,12 +327,7 @@ fn row_keys_eq(
     }
     true
 }
-fn extract_row_take(
-    info: &CStreamParPlanInfo,
-    b: &ParBatch,
-    row: u16,
-    score: &mut [f64; STREAM_MAX_AGGS],
-) -> u32 {
+fn extract_row_take(info: &CStreamParPlanInfo, b: &ParBatch, row: u16, score: &mut [f64; STREAM_MAX_AGGS]) -> u32 {
     let (mut take, r) = (0u32, usize::from(row));
     for (j, sc) in score.iter_mut().enumerate().take(info.naggs as usize) {
         let keep_bit = (b.keep[j][r >> 6] >> (r & 63)) & 1 != 0;
@@ -428,11 +383,7 @@ fn find_worker_cell<'a>(
         return None;
     }
     let idx = ac.cells.len();
-    ac.cells.push(ParCell {
-        acc: [CAggAcc::default(); STREAM_MAX_AGGS],
-        valid,
-        row,
-    });
+    ac.cells.push(ParCell { acc: [CAggAcc::default(); STREAM_MAX_AGGS], valid, row });
     if ac.ht_dirty {
         ac.ht[slot] = (idx + 1) as u32;
     }
@@ -488,11 +439,7 @@ fn find_cont_cell<'a>(
         kcopy[k] = key[k];
         m &= m - 1;
     }
-    ac.cells.push(ParContCell {
-        key: kcopy,
-        acc: [CAggAcc::default(); STREAM_MAX_AGGS],
-        valid,
-    });
+    ac.cells.push(ParContCell { key: kcopy, acc: [CAggAcc::default(); STREAM_MAX_AGGS], valid });
     if ac.ht_dirty {
         ac.ht[slot] = (idx + 1) as u32;
     }
@@ -527,12 +474,7 @@ fn combine_all(
 ) -> bool {
     for j in 0..(info.naggs as usize) {
         let avg = ((info.averages >> j) & 1) != 0;
-        if !crate::scope::unnest::two_plan::spine::two_stream_combine_acc(
-            &mut dst[j],
-            &src[j],
-            avg,
-            info.max_rows,
-        ) {
+        if !crate::scope::unnest::two_plan::spine::two_stream_combine_acc(&mut dst[j], &src[j], avg, info.max_rows) {
             return false;
         }
     }
@@ -574,14 +516,8 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
                 if (valid & info.arm_notnull[a]) != info.arm_notnull[a] {
                     continue;
                 }
-                let Some(acc) = find_worker_cell(
-                    info,
-                    p.coded,
-                    b,
-                    &mut w.arms[a],
-                    row,
-                    valid & info.arm_key_mask[a],
-                ) else {
+                let Some(acc) = find_worker_cell(info, p.coded, b, &mut w.arms[a], row, valid & info.arm_key_mask[a])
+                else {
                     rc = 0;
                     break 'outer;
                 };
@@ -634,12 +570,7 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
                     out.key_valid = cell.valid;
                     finalize_cell_acc(info, &cell.acc, &mut out.agg, &mut out.agg_valid);
                     if !b.outer.is_null() {
-                        sift_two_stream_outer_add(
-                            b.outer.cast(),
-                            b.keys.as_ptr(),
-                            out,
-                            (f + 1) as u16,
-                        );
+                        sift_two_stream_outer_add(b.outer.cast(), b.keys.as_ptr(), out, (f + 1) as u16);
                     }
                 }
             }
@@ -690,9 +621,7 @@ fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
                     if (valid & info.arm_notnull[a]) != info.arm_notnull[a] {
                         continue;
                     }
-                    let Some(acc) =
-                        find_cont_cell(info, &mut cont.arms[a], &key, valid & info.arm_key_mask[a])
-                    else {
+                    let Some(acc) = find_cont_cell(info, &mut cont.arms[a], &key, valid & info.arm_key_mask[a]) else {
                         cont.failed = true;
                         break 'rows;
                     };
@@ -715,12 +644,9 @@ fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
                         if (sc.valid & info.arm_notnull[a]) != info.arm_notnull[a] {
                             continue;
                         }
-                        let Some(dst) = find_cont_cell(
-                            info,
-                            &mut cont.arms[a],
-                            &sc.key,
-                            sc.valid & info.arm_key_mask[a],
-                        ) else {
+                        let Some(dst) =
+                            find_cont_cell(info, &mut cont.arms[a], &sc.key, sc.valid & info.arm_key_mask[a])
+                        else {
                             cont.failed = true;
                             break 'cchild;
                         };

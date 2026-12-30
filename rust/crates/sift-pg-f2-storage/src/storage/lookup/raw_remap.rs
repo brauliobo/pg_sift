@@ -70,14 +70,8 @@ impl CDerivedLookupKey {
     }
 }
 const _: () = assert!(size_of::<CDerivedLookupKey>() == 40);
-pub type RawInternFn = unsafe fn(
-    arg: *mut c_void,
-    out_idx: c_int,
-    p: *const c_char,
-    len: u32,
-    hash: u32,
-    code_out: *mut u32,
-) -> bool;
+pub type RawInternFn =
+    unsafe fn(arg: *mut c_void, out_idx: c_int, p: *const c_char, len: u32, hash: u32, code_out: *mut u32) -> bool;
 pub type RawNoteRefFn = unsafe fn(
     arg: *mut c_void,
     slot: u32,
@@ -200,9 +194,7 @@ unsafe fn sift_r3_raw_note_ref_try(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
-            cb(
-                arg, slot, fk, attr, attr_len, k0, k0_len, k1, k1_len, o0, o0_len, o1, o1_len,
-            );
+            cb(arg, slot, fk, attr, attr_len, k0, k0_len, k1, k1_len, o0, o0_len, o1, o1_len);
         })
     })
 }
@@ -236,10 +228,7 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
             return false;
         }
         let rp = rcp.cast::<u8>();
-        let rpa_ptr = rp
-            .add(OFF_RAWPART_PREAGG)
-            .cast::<*const CPreaggPart>()
-            .read();
+        let rpa_ptr = rp.add(OFF_RAWPART_PREAGG).cast::<*const CPreaggPart>().read();
         let Some(rpa) = rpa_ptr.as_ref() else {
             return false;
         };
@@ -299,16 +288,10 @@ unsafe fn lookup_raw_remap_inner(
         let (rpa_ptr, pa_sec, n_raw, pa_len) = {
             let rp = rcp;
             (
-                rp.add(OFF_RAWPART_PREAGG)
-                    .cast::<*const CPreaggPart>()
-                    .read(),
+                rp.add(OFF_RAWPART_PREAGG).cast::<*const CPreaggPart>().read(),
                 rp.add(OFF_RAWPART_PA_SEC).cast::<*const u8>().read(),
-                rp.add(OFF_RAWPART_HDR + OFF_RAWHDR_N_RAW)
-                    .cast::<u16>()
-                    .read(),
-                rp.add(OFF_RAWPART_HDR + OFF_RAWHDR_PREAGG_LEN)
-                    .cast::<u32>()
-                    .read(),
+                rp.add(OFF_RAWPART_HDR + OFF_RAWHDR_N_RAW).cast::<u16>().read(),
+                rp.add(OFF_RAWPART_HDR + OFF_RAWHDR_PREAGG_LEN).cast::<u32>().read(),
             )
         };
         let (rpa, opa) = (&*rpa_ptr, &mut *out_pa);
@@ -320,13 +303,9 @@ unsafe fn lookup_raw_remap_inner(
             (
                 hp.cast::<u8>(),
                 hp.add(OFF_DLHDR_N_OUT).cast::<u16>().read_unaligned(),
-                hp.add(OFF_DLHDR_LK_KEY_ATTNUM + 2)
-                    .cast::<i16>()
-                    .read_unaligned(),
+                hp.add(OFF_DLHDR_LK_KEY_ATTNUM + 2).cast::<i16>().read_unaligned(),
                 sp.add(OFF_DLPART_SOURCE).cast::<*mut c_void>().read(),
-                sp.add(OFF_DLPART_PREAGG)
-                    .cast::<*const CPreaggPart>()
-                    .read(),
+                sp.add(OFF_DLPART_PREAGG).cast::<*const CPreaggPart>().read(),
             )
         };
         let base_ncols = opa.plan.ncols - c_int::from(n_out);
@@ -351,10 +330,7 @@ unsafe fn lookup_raw_remap_inner(
                     ok = false;
                     break;
                 };
-                if src_source.is_null()
-                    || k >= usize::from(spa.hdr.ncubes)
-                    || g >= spa.hdr.ngranules
-                {
+                if src_source.is_null() || k >= usize::from(spa.hdr.ncubes) || g >= spa.hdr.ngranules {
                     ok = false;
                     break;
                 }
@@ -367,9 +343,7 @@ unsafe fn lookup_raw_remap_inner(
                     break;
                 }
                 for d in 0..usize::from(out_cd.ndims) {
-                    if scd.dim_kind[d] != out_cd.dim_kind[d]
-                        || scd.dim_leaf[d] != out_cd.dim_leaf[d]
-                    {
+                    if scd.dim_kind[d] != out_cd.dim_kind[d] || scd.dim_leaf[d] != out_cd.dim_leaf[d] {
                         ok = false;
                         break;
                     }
@@ -398,25 +372,16 @@ unsafe fn lookup_raw_remap_inner(
                 out_flags[k] = scd.flags & SIFT_PCUBE_NULL_GROUPS;
                 continue;
             }
-            let mut m = CRawCubeMap {
-                fk_dim: -1,
-                raw_dim: [-1, -1],
-                bypass_dim: -1,
-                out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
-            };
-            let Some(rk) = match_raw_cube(&out_cd, src_hdr_ptr.cast(), base_ncols, rpa, &mut m)
-            else {
+            let mut m =
+                CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
+            let Some(rk) = match_raw_cube(&out_cd, src_hdr_ptr.cast(), base_ncols, rpa, &mut m) else {
                 ok = false;
                 break;
             };
             let raw_cd = &rpa.cube[rk];
             let rsize = raw_cd.cell_size();
             if cached_cells[rk].is_none() {
-                let mut rbuf = SiftPartBuf {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    cap: 0,
-                };
+                let mut rbuf = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
                 let mut rnc = 0u32;
                 let ok_sec = {
                     sift_preagg_sec_gran_cells(SiftPreaggSecGranCellsArgs {
@@ -454,21 +419,11 @@ unsafe fn lookup_raw_remap_inner(
             if raw_ncells == 0 {
                 continue;
             }
-            let has_eidx = !{
-                cache
-                    .byte_add(OFF_CACHE_ENTITY_IDX)
-                    .cast::<*const c_void>()
-                    .read()
-            }
-            .is_null();
+            let has_eidx = !{ cache.byte_add(OFF_CACHE_ENTITY_IDX).cast::<*const c_void>().read() }.is_null();
             if has_eidx {
                 let mut fks = Vec::with_capacity(raw_ncells as usize);
                 for ci in 0..(raw_ncells as usize) {
-                    let in_cell = raw_bytes
-                        .as_ptr()
-                        .add(ci * rsize)
-                        .cast::<SiftPreaggGroupHdr>()
-                        .read_unaligned();
+                    let in_cell = raw_bytes.as_ptr().add(ci * rsize).cast::<SiftPreaggGroupHdr>().read_unaligned();
                     let fk_null = (in_cell.dim_null_mask & (1u16 << m.fk_dim)) != 0;
                     let bypass = m.bypass_dim >= 0
                         && (in_cell.dim_null_mask & (1u16 << m.bypass_dim)) == 0
@@ -484,10 +439,7 @@ unsafe fn lookup_raw_remap_inner(
             let mut nc = 0u32;
             for ci in 0..(raw_ncells as usize) {
                 let in_slice = &raw_bytes[ci * rsize..(ci + 1) * rsize];
-                let in_cell = in_slice
-                    .as_ptr()
-                    .cast::<SiftPreaggGroupHdr>()
-                    .read_unaligned();
+                let in_cell = in_slice.as_ptr().cast::<SiftPreaggGroupHdr>().read_unaligned();
                 let fk = in_cell.keys[m.fk_dim as usize];
                 let fk_null = (in_cell.dim_null_mask & (1u16 << m.fk_dim)) != 0;
                 let bypass = m.bypass_dim >= 0
@@ -555,21 +507,14 @@ unsafe fn lookup_raw_remap_inner(
                     if !attr_ptr.is_null() {
                         {
                             let ap = attr_ptr.cast::<u8>();
-                            lkey.attribute_len =
-                                ap.add(OFF_DSTR_LEN).cast::<u32>().read_unaligned();
+                            lkey.attribute_len = ap.add(OFF_DSTR_LEN).cast::<u32>().read_unaligned();
                             lkey.attribute = ap.add(OFF_DSTR_DATA).cast::<c_char>();
                         }
                     }
                     let mut invalid = false;
                     let mut entry_out = [ptr::null(); 2];
                     if !lkey.attribute.is_null() && lkey.has_keys(lk_key1 != 0) {
-                        sift_r3_raw_cache_probe_try(
-                            cache,
-                            &lkey,
-                            &mut invalid,
-                            &mut entry_out[0],
-                            &mut entry_out[1],
-                        )?;
+                        sift_r3_raw_cache_probe_try(cache, &lkey, &mut invalid, &mut entry_out[0], &mut entry_out[1])?;
                     }
                     if invalid {
                         ok = false;
@@ -607,10 +552,7 @@ unsafe fn lookup_raw_remap_inner(
                         )?;
                     }
                 }
-                let mut gkey = RemapGroupKey {
-                    null_mask: 0,
-                    keys: [0; SIFT_PREAGG_MAX_DIMS],
-                };
+                let mut gkey = RemapGroupKey { null_mask: 0, keys: [0; SIFT_PREAGG_MAX_DIMS] };
                 for d in 0..usize::from(out_cd.ndims) {
                     let src_d = m.out_to_raw[d];
                     if src_d >= 0 {
@@ -655,16 +597,9 @@ unsafe fn lookup_raw_remap_inner(
                     out_flags[k] |= SIFT_PCUBE_NULL_GROUPS;
                 }
                 if let Some(&existing_idx) = ht.get(&gkey) {
-                    let dst = {
-                        cells
-                            .as_mut_ptr()
-                            .add((existing_idx as usize) * csize)
-                            .cast::<SiftPreaggGroupHdr>()
-                    };
+                    let dst = { cells.as_mut_ptr().add((existing_idx as usize) * csize).cast::<SiftPreaggGroupHdr>() };
                     if (out_cd.flags & SIFT_PCUBE_PER_FACT) != 0
-                        || !{
-                            sift_preagg_cell_merge(&out_cd, dst.cast(), in_slice.as_ptr().cast())
-                        }
+                        || !{ sift_preagg_cell_merge(&out_cd, dst.cast(), in_slice.as_ptr().cast()) }
                     {
                         ok = false;
                         break;

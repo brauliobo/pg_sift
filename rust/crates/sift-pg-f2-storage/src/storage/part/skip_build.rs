@@ -1,30 +1,26 @@
 use crate::f2::storage::abi::base::{
-    CColIn, CColPromo, CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
-    SIFT_CHINT_BOOL, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_skip_budget,
-    sift_f2d_aux_skip_caps, sift_f2d_dict_code, sift_f2d_limit_skip_off_max,
-    sift_f2d_part_buf_append_try,
+    CColIn, CColPromo, CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL,
+    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps,
+    sift_f2d_dict_code, sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
 };
 use crate::f2::storage::abi::granule::maxalign64;
 use crate::f2::storage::abi::structs::CSiftRows;
 use core::ffi::{c_char, c_int, c_void};
 use sift_f2_part::skip_streams::{
-    IntGranuleSkip, SKIP_HASH_TAB_N as TAB_N, SKIP_TRI_CANCEL_BYTES as TRI_CANCEL_BYTES,
-    SKIP_TRI_TAB_N as TRI_TAB_N, SkipBuilderCore as Builder, SkipCandidate as Candidate,
-    SkipStream as Stream, build_int_granule_skip, encode_dict_bitset_payload,
-    encode_exact_hash_payload,
+    IntGranuleSkip, SKIP_HASH_TAB_N as TAB_N, SKIP_TRI_CANCEL_BYTES as TRI_CANCEL_BYTES, SKIP_TRI_TAB_N as TRI_TAB_N,
+    SkipBuilderCore as Builder, SkipCandidate as Candidate, SkipStream as Stream, build_int_granule_skip,
+    encode_dict_bitset_payload, encode_exact_hash_payload,
 };
 use sift_granule::skip::{
-    SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_HASHES,
-    SKIP_EXACT_MAX, SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_PRESENT, SKIP_MAGIC,
-    SKIP_NKINDS, SKIP_TRIGRAM_MAX_BLOCKS, SKIP_TRIGRAM_SATURATE, SKIP_VERSION, SkipColDesc,
-    SkipIndexHeader, SkipKind, skip_hash_bytes, skip_hash_i64, skip_hash_trigram, skip_trigram,
+    SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_HASHES, SKIP_EXACT_MAX,
+    SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_PRESENT, SKIP_MAGIC, SKIP_NKINDS, SKIP_TRIGRAM_MAX_BLOCKS,
+    SKIP_TRIGRAM_SATURATE, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipKind, skip_hash_bytes, skip_hash_i64,
+    skip_hash_trigram, skip_trigram,
 };
 use sift_sketches::sbbf::nblocks as sbbf_nblocks;
 use sift_sketches::{SBBF_BPK, SBBF_BPK_LEAN, Sbbf};
 pub(crate) unsafe fn needs_dict_bitset(decl: *const u8, col: usize, nd: u32) -> bool {
-    nd as usize <= SKIP_DICT_MAX
-        && !decl.is_null()
-        && unsafe { *decl.add(col) & SKIP_DECL_BLOOM != 0 }
+    nd as usize <= SKIP_DICT_MAX && !decl.is_null() && unsafe { *decl.add(col) & SKIP_DECL_BLOOM != 0 }
 }
 #[inline]
 fn col_eligible(c: &CColIn) -> bool {
@@ -34,8 +30,7 @@ fn col_eligible(c: &CColIn) -> bool {
     if c.kind == (SIFT_CELL_INT as i32) {
         matches!(c.hint, SIFT_CHINT_AUTO | SIFT_CHINT_NUM64 | SIFT_CHINT_BOOL)
     } else {
-        c.kind == (SIFT_CELL_STR as i32)
-            && matches!(c.hint, SIFT_CHINT_AUTO | SIFT_CHINT_VIEW | SIFT_CHINT_UUID)
+        c.kind == (SIFT_CELL_STR as i32) && matches!(c.hint, SIFT_CHINT_AUTO | SIFT_CHINT_VIEW | SIFT_CHINT_UUID)
     }
 }
 #[inline]
@@ -48,31 +43,19 @@ fn str_at(c: &CColIn, r: usize) -> &[u8] {
         if !c.s.is_null() {
             let p = *c.s.add(r);
             let len = (*c.slen.add(r)) as usize;
-            if len == 0 || p.is_null() {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice(p.cast::<u8>(), len)
-            }
+            if len == 0 || p.is_null() { &[] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len) }
         } else {
             let code = (*c.dcode.add(r)) as usize;
             let pd = &*c.pdict;
             let p = *pd.p.add(code);
             let len = (*pd.len.add(code)) as usize;
-            if len == 0 || p.is_null() {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice(p.cast::<u8>(), len)
-            }
+            if len == 0 || p.is_null() { &[] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len) }
         }
     }
 }
 #[inline]
 unsafe fn row_hash(c: &CColIn, r: usize) -> u64 {
-    if c.kind == (SIFT_CELL_INT as i32) {
-        skip_hash_i64(unsafe { *c.i.add(r) })
-    } else {
-        skip_hash_bytes(str_at(c, r))
-    }
+    if c.kind == (SIFT_CELL_INT as i32) { skip_hash_i64(unsafe { *c.i.add(r) }) } else { skip_hash_bytes(str_at(c, r)) }
 }
 #[inline]
 unsafe fn opt_add<T>(p: *const T, n: usize) -> *const T {
@@ -93,25 +76,13 @@ fn colin_slice(c: &CColIn, from: usize) -> CColIn {
     }
 }
 fn distinct_hashes(b: &mut Builder, c: &CColIn, n: usize, cap: usize) -> usize {
-    b.distinct_hashes_with(n, cap, |r| {
-        if is_null(c, r) {
-            None
-        } else {
-            Some(unsafe { row_hash(c, r) })
-        }
-    })
+    b.distinct_hashes_with(n, cap, |r| if is_null(c, r) { None } else { Some(unsafe { row_hash(c, r) }) })
 }
 fn table_sorted(b: &Builder, out: &mut [u64]) -> usize {
     b.table_sorted(out)
 }
 fn int_granule(b: &mut Builder, col: usize, g: usize, c: &CColIn, n: usize) -> (bool, bool) {
-    match build_int_granule_skip(n, |r| {
-        if is_null(c, r) {
-            None
-        } else {
-            Some(unsafe { *c.i.add(r) })
-        }
-    }) {
+    match build_int_granule_skip(n, |r| if is_null(c, r) { None } else { Some(unsafe { *c.i.add(r) }) }) {
         IntGranuleSkip::AllNull => (false, true),
         IntGranuleSkip::Bitset64(pay) => {
             let si = b.stream_of(col, SkipKind::IntBitset64, 0);
@@ -155,8 +126,7 @@ unsafe fn str_granule(
                         *c.dcode.add(r) as usize
                     } else {
                         let s = str_at(c, r);
-                        sift_f2d_dict_code(dict, s.as_ptr().cast::<c_char>(), s.len() as u32)
-                            as usize
+                        sift_f2d_dict_code(dict, s.as_ptr().cast::<c_char>(), s.len() as u32) as usize
                     })
                 });
                 let si = b.stream_of(col, SkipKind::DictBitset, nwords);
@@ -179,15 +149,7 @@ unsafe fn str_granule(
 fn put_unsaturated(s: &mut Stream, g: usize, blocks: &[u8]) {
     s.put_unsaturated(g, blocks);
 }
-fn bloom_granule(
-    b: &mut Builder,
-    s: &mut Stream,
-    g: usize,
-    c: &CColIn,
-    n: usize,
-    bpk: u32,
-    is_explicit: bool,
-) {
+fn bloom_granule(b: &mut Builder, s: &mut Stream, g: usize, c: &CColIn, n: usize, bpk: u32, is_explicit: bool) {
     if !is_explicit && n < SKIP_FILTER_MIN_ROWS {
         return;
     }
@@ -205,11 +167,7 @@ fn bloom_granule(
         put_unsaturated(s, g, &sbbf.encode());
     }
 }
-fn distinct_trigrams(
-    b: &mut Builder,
-    c: &CColIn,
-    n: usize,
-) -> Result<Option<usize>, sift_host::SiftError> {
+fn distinct_trigrams(b: &mut Builder, c: &CColIn, n: usize) -> Result<Option<usize>, sift_host::SiftError> {
     unsafe {
         b.tri_tab.fill(0);
         let (mut nt, mut bytes_since_check) = (0usize, 0usize);
@@ -320,8 +278,7 @@ fn filter_stream(
     cd: &Candidate,
     budget: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let overhead = (core::mem::size_of::<SkipColDesc>() as u64)
-        + maxalign64(((b.ng as u64) + 1) * 4 + (b.ng as u64));
+    let overhead = (core::mem::size_of::<SkipColDesc>() as u64) + maxalign64(((b.ng as u64) + 1) * 4 + (b.ng as u64));
     let payload_budget = budget.saturating_sub(overhead);
     if payload_budget == 0 {
         return Ok(());
@@ -443,17 +400,9 @@ pub unsafe fn sift_rs_skip_build(
         if budget == 0 && !has_explicit {
             return Ok(());
         }
-        let cols = if ncols == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(cols_ptr, ncols)
-        };
+        let cols = if ncols == 0 { &[] } else { sift_pg_base::guard::opt_slice(cols_ptr, ncols) };
         let gs = sift_pg_base::guard::opt_slice(gstart, ng + 1);
-        let lead = if nsort > 0 && !sort_cols.is_null() {
-            usize::from(*sort_cols)
-        } else {
-            usize::MAX
-        };
+        let lead = if nsort > 0 && !sort_cols.is_null() { usize::from(*sort_cols) } else { usize::MAX };
         let meta = maxalign64(((ng as u64) + 1) * 4 + (ng as u64));
         let mut exact_used = core::mem::size_of::<SkipIndexHeader>() as u64;
         let mut b = Builder {
@@ -470,21 +419,13 @@ pub unsafe fn sift_rs_skip_build(
         let mut cands: Vec<Candidate> = Vec::new();
         for c in 0..ncols {
             let col = &cols[c];
-            let decl = if skip_decl.is_null() {
-                0
-            } else {
-                *skip_decl.add(c)
-            };
+            let decl = if skip_decl.is_null() { 0 } else { *skip_decl.add(c) };
             let exp_bloom = (decl & SKIP_DECL_BLOOM) != 0;
             let exp_trigram = (decl & SKIP_DECL_TRIGRAM) != 0;
             if !col_eligible(col) || (budget == 0 && !exp_bloom && !exp_trigram) {
                 continue;
             }
-            let dict = if dicts.is_null() {
-                core::ptr::null()
-            } else {
-                *dicts.add(c)
-            };
+            let dict = if dicts.is_null() { core::ptr::null() } else { *dicts.add(c) };
             let dictionary = dict.as_ref();
             let small_dict = dictionary.is_some_and(|d| d.n as usize <= SKIP_DICT_MAX);
             let mut coded = *col;
@@ -514,45 +455,24 @@ pub unsafe fn sift_rs_skip_build(
                     col_empty[g] = is_emp;
                     wide[g] = !is_emp;
                 }
-                text[g] = col.kind == (SIFT_CELL_STR as i32)
-                    && !col_empty[g]
-                    && (exp_trigram || !small_dict);
+                text[g] = col.kind == (SIFT_CELL_STR as i32) && !col_empty[g] && (exp_trigram || !small_dict);
             }
             empty[c] = Some(col_empty);
             for s in &b.streams[prev_ns..] {
-                exact_used +=
-                    (core::mem::size_of::<SkipColDesc>() as u64) + meta + (s.data.len() as u64);
+                exact_used += (core::mem::size_of::<SkipColDesc>() as u64) + meta + (s.data.len() as u64);
             }
             let ndict = dictionary.map_or(u64::MAX, |d| u64::from(d.n));
             if exp_bloom {
-                cands.push(Candidate {
-                    col: c,
-                    kind: SkipKind::BloomSb,
-                    want: wide,
-                    weight: 0,
-                    is_explicit: true,
-                });
+                cands.push(Candidate { col: c, kind: SkipKind::BloomSb, want: wide, weight: 0, is_explicit: true });
             } else if budget > 0
                 && (c != lead || col.kind == (SIFT_CELL_STR as i32))
                 && crate::f2::storage::meta::aux_budget::sift_aux_bloom_ok(aux.cast(), ndict)
             {
-                cands.push(Candidate {
-                    col: c,
-                    kind: SkipKind::BloomSb,
-                    want: wide,
-                    weight: 0,
-                    is_explicit: false,
-                });
+                cands.push(Candidate { col: c, kind: SkipKind::BloomSb, want: wide, weight: 0, is_explicit: false });
             }
             let promoted = !promos.is_null() && (*promos.add(c)).kind != 0;
             if exp_trigram && col.kind == (SIFT_CELL_STR as i32) {
-                cands.push(Candidate {
-                    col: c,
-                    kind: SkipKind::TrigramSb,
-                    want: text,
-                    weight: 0,
-                    is_explicit: true,
-                });
+                cands.push(Candidate { col: c, kind: SkipKind::TrigramSb, want: text, weight: 0, is_explicit: true });
             } else if budget > 0
                 && col.kind == (SIFT_CELL_STR as i32)
                 && !small_dict
@@ -563,13 +483,7 @@ pub unsafe fn sift_rs_skip_build(
                     promoted,
                 )
             {
-                cands.push(Candidate {
-                    col: c,
-                    kind: SkipKind::TrigramSb,
-                    want: text,
-                    weight: 0,
-                    is_explicit: false,
-                });
+                cands.push(Candidate { col: c, kind: SkipKind::TrigramSb, want: text, weight: 0, is_explicit: false });
             }
         }
         let mut total_weight = 0u64;

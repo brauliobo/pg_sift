@@ -1,6 +1,6 @@
 use sift_col_api::{
-    ColFormatKind, ColumnFormat, ColumnSource, F1_CAPABILITIES, F2_CAPABILITIES,
-    FormatCapabilities, SIFT_COLO_NOWBUF, SIFT_COLO_POINTS, ScanOpenFlags,
+    ColFormatKind, ColumnFormat, ColumnSource, F1_CAPABILITIES, F2_CAPABILITIES, FormatCapabilities, SIFT_COLO_NOWBUF,
+    SIFT_COLO_POINTS, ScanOpenFlags,
 };
 
 struct DummyF3;
@@ -53,17 +53,12 @@ fn format_kind_and_capabilities_support_f1_f2_and_future() {
 
 #[test]
 fn scan_flags_and_column_source_round_trip() {
-    let flags = ScanOpenFlags::EMPTY
-        .with(SIFT_COLO_NOWBUF)
-        .with(SIFT_COLO_POINTS);
+    let flags = ScanOpenFlags::EMPTY.with(SIFT_COLO_NOWBUF).with(SIFT_COLO_POINTS);
     assert!(flags.contains(SIFT_COLO_NOWBUF));
     assert!(flags.contains(SIFT_COLO_POINTS));
     assert_eq!(flags.bits(), SIFT_COLO_NOWBUF | SIFT_COLO_POINTS);
 
-    let mut src = VecSource {
-        items: vec![10, 20],
-        pos: 0,
-    };
+    let mut src = VecSource { items: vec![10, 20], pos: 0 };
     assert_eq!(src.format_kind(), ColFormatKind::F2);
     assert_eq!(src.next_batch().unwrap(), Some(10));
     assert_eq!(src.next_batch().unwrap(), Some(20));

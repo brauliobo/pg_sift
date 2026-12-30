@@ -2,8 +2,7 @@
 
 use sift_f2_preagg::delta_exec::{DeltaRowVals, SubtractReads, subtract_granule_cells};
 use sift_f2_preagg::wire::{
-    DimKind, MeasKind, PreaggCell, PreaggCubeDesc, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST,
-    SIFT_PCUBE_PER_FACT,
+    DimKind, MeasKind, PreaggCell, PreaggCubeDesc, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT,
 };
 
 #[test]
@@ -55,11 +54,7 @@ fn subtract_per_fact_overflowing_float_mean() {
     edim[0] = true;
     let mut emeas = [false; 16];
     emeas[0] = true;
-    let reads = SubtractReads {
-        meas: 1,
-        per_fact: true,
-        ..SubtractReads::default()
-    };
+    let reads = SubtractReads { meas: 1, per_fact: true, ..SubtractReads::default() };
 
     let res = subtract_granule_cells(
         &cd,

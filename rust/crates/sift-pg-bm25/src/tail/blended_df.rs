@@ -1,14 +1,12 @@
 use crate::SiftTermInfo;
 use crate::eval_abi::{
-    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_MAX_MAX,
-    eval_dict_iter_next_skipping, eval_matcher_match, eval_max_expansions, eval_mtab_count,
-    eval_mtab_dump,
+    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_MAX_MAX, eval_dict_iter_next_skipping,
+    eval_matcher_match, eval_max_expansions, eval_mtab_count, eval_mtab_dump,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::liveness::{seg_term_live_rs, seg_term_stats_rs};
 use crate::seg_abi::{
-    CSiftSegment, SIFT_MAX_TERM_BYTES, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_dict_iter_new,
-    seg_sr_release,
+    CSiftSegment, SIFT_MAX_TERM_BYTES, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_dict_iter_new, seg_sr_release,
 };
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
@@ -17,10 +15,7 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 /* ---- Wide blended DF & top-term selection ---- */
-pub(crate) unsafe fn tail_wbuf_terms_rs(
-    l: &CEvalLeaf,
-    out: *mut *mut CLeafTerm,
-) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn tail_wbuf_terms_rs(l: &CEvalLeaf, out: *mut *mut CLeafTerm) -> Result<c_int, SiftError> {
     if l.mtab.is_null() {
         return Ok(0);
     }
@@ -33,11 +28,7 @@ pub(crate) unsafe fn tail_wbuf_terms_rs(
         let got = eval_mtab_dump(l.mtab, ents.as_mut_ptr(), count as i32) as usize;
         for (idx, e) in ents.iter().take(got).enumerate() {
             let raw_t = alloc_typed::<CLeafTerm>(ptr::null_mut(), 1, true, false)?;
-            let tlen = e
-                .term
-                .iter()
-                .position(|&b| b == 0)
-                .unwrap_or(SIFT_MAX_TERM_BYTES);
+            let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
             let raw_s = pg_alloc_res::<u8>(ptr::null_mut(), tlen + 1, false, false)?;
             sift_pg_base::guard::copy_opt(e.term.as_ptr(), raw_s, tlen);
             *raw_s.add(tlen) = 0;
@@ -122,9 +113,7 @@ impl WideAcc {
         if self.saturated {
             return self.ndocs;
         }
-        (self.ndocs * (1.0 - self.none.exp()))
-            .max(self.max_df)
-            .min(self.ndocs)
+        (self.ndocs * (1.0 - self.none.exp())).max(self.max_df).min(self.ndocs)
     }
 }
 struct TermStream {
@@ -137,12 +126,7 @@ struct TermStream {
     ldf: f64,
     info: SiftTermInfo,
 }
-unsafe fn stream_next(
-    ts: &mut TermStream,
-    l: &CEvalLeaf,
-    hi: *const u8,
-    hilen: c_int,
-) -> Result<(), SiftError> {
+unsafe fn stream_next(ts: &mut TermStream, l: &CEvalLeaf, hi: *const u8, hilen: c_int) -> Result<(), SiftError> {
     ts.more = false;
     if ts.seg.is_null() {
         if ts.iwb < ts.wb.len() {
@@ -155,24 +139,13 @@ unsafe fn stream_next(
         return Ok(());
     }
     unsafe {
-        let skipper = if crate::dict_read_api::sift_matcher_skips(l.m.cast()) {
-            l.m
-        } else {
-            ptr::null_mut()
-        };
+        let skipper = if crate::dict_read_api::sift_matcher_skips(l.m.cast()) { l.m } else { ptr::null_mut() };
         let dirty = ((*ts.seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         loop {
             let (mut tptr, mut tlen) = (ptr::null(), 0);
             let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
-            let ok = eval_dict_iter_next_skipping(
-                ts.it,
-                hi,
-                hilen,
-                skipper,
-                &raw mut tptr,
-                &raw mut tlen,
-                &raw mut info,
-            )?;
+            let ok =
+                eval_dict_iter_next_skipping(ts.it, hi, hilen, skipper, &raw mut tptr, &raw mut tlen, &raw mut info)?;
             if !ok {
                 return Ok(());
             }
@@ -184,8 +157,7 @@ unsafe fn stream_next(
             }
             seg_term_stats_rs(&mut *ts.seg, &mut info)?;
             ts.term.clear();
-            ts.term
-                .extend_from_slice(sift_pg_base::guard::opt_slice(tptr, tlen.max(0) as usize));
+            ts.term.extend_from_slice(sift_pg_base::guard::opt_slice(tptr, tlen.max(0) as usize));
             ts.info = info;
             ts.ldf = f64::from(info.ldf);
             ts.more = true;
@@ -200,14 +172,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
     nterms_out: Option<&mut u64>,
 ) -> Result<f64, SiftError> {
     let ns = p.nsegs as usize;
-    let mut acc = WideAcc {
-        ndocs: p.stats.ndocs,
-        max_df: 0.0,
-        none: 0.0,
-        first: 0.0,
-        n: 0,
-        saturated: false,
-    };
+    let mut acc = WideAcc { ndocs: p.stats.ndocs, max_df: 0.0, none: 0.0, first: 0.0, n: 0, saturated: false };
     let mut heap_top: BinaryHeap<TopItem> = BinaryHeap::new();
     let top_cap = tt_opt.as_ref().map_or(0, |t| t.e.max(0) as usize);
     unsafe {
@@ -223,8 +188,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
         );
         let mut streams: Vec<TermStream> = Vec::with_capacity(ns + 1);
         for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
-            let it = match seg_dict_iter_new((*seg).dict, lo, lolen, crate::host::pg_mcxt_current())
-            {
+            let it = match seg_dict_iter_new((*seg).dict, lo, lolen, crate::host::pg_mcxt_current()) {
                 Ok(it) => it,
                 Err(e) => {
                     for prev in &streams {
@@ -253,11 +217,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                 let mut ents = vec![<CWbufTermEnt as FromZeros>::new_zeroed(); cnt];
                 let got = eval_mtab_dump(l.mtab, ents.as_mut_ptr(), cnt as i32) as usize;
                 for e in &ents[..got] {
-                    let tlen = e
-                        .term
-                        .iter()
-                        .position(|&b| b == 0)
-                        .unwrap_or(SIFT_MAX_TERM_BYTES);
+                    let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
                     wb_terms.push((e.term[..tlen].to_vec(), f64::from(e.df)));
                 }
                 sift_host::sort::sort_by(&mut wb_terms[..], &mut |a, b| a.0.cmp(&b.0));
@@ -275,11 +235,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
         });
         let res = (|| -> Result<(), SiftError> {
             for (idx, ts) in streams.iter_mut().enumerate() {
-                let (h, hl) = if idx < ns {
-                    (hi, hilen)
-                } else {
-                    (ptr::null(), 0)
-                };
+                let (h, hl) = if idx < ns { (hi, hilen) } else { (ptr::null(), 0) };
                 stream_next(ts, l, h, hl)?;
             }
             let mut steps = 0u32;
@@ -308,15 +264,8 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                         if i < ns && ts.ldf > 0.0 {
                             present.push(i);
                             cur_info[i] = ts.info;
-                            if (cur_info[i].flags & SIFT_TERM_INLINE) != 0
-                                && cur_info[i].pos_len > 0
-                            {
-                                let pbuf = pg_alloc_res::<u8>(
-                                    p.mcxt,
-                                    cur_info[i].pos_len as usize,
-                                    false,
-                                    false,
-                                )?;
+                            if (cur_info[i].flags & SIFT_TERM_INLINE) != 0 && cur_info[i].pos_len > 0 {
+                                let pbuf = pg_alloc_res::<u8>(p.mcxt, cur_info[i].pos_len as usize, false, false)?;
                                 sift_pg_base::guard::copy_opt(
                                     cur_info[i].inline_pos,
                                     pbuf,
@@ -325,11 +274,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                                 cur_info[i].inline_pos = pbuf;
                             }
                         }
-                        let (h, hl) = if i < ns {
-                            (hi, hilen)
-                        } else {
-                            (ptr::null(), 0)
-                        };
+                        let (h, hl) = if i < ns { (hi, hilen) } else { (ptr::null(), 0) };
                         stream_next(ts, l, h, hl)?;
                     }
                 }
@@ -342,12 +287,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                             *slot = (*slot).max(cur_info[s].max_bound);
                         }
                         if heap_top.len() < top_cap {
-                            heap_top.push(TopItem {
-                                term: cur_term,
-                                mb,
-                                ldf: df,
-                                info: cur_info,
-                            });
+                            heap_top.push(TopItem { term: cur_term, mb, ldf: df, info: cur_info });
                         } else if let Some(worst) = heap_top.peek()
                             && top_beats(mb, df, &cur_term, worst)
                         {
@@ -359,12 +299,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                                     }
                                 }
                             }
-                            heap_top.push(TopItem {
-                                term: cur_term,
-                                mb,
-                                ldf: df,
-                                info: cur_info,
-                            });
+                            heap_top.push(TopItem { term: cur_term, mb, ldf: df, info: cur_info });
                         } else {
                             for &s in &present {
                                 let slot = l.tail_mb.add(s);

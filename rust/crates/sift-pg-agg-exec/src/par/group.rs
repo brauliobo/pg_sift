@@ -1,13 +1,11 @@
 use crate::abi::agg::CSiftParArenas;
 use crate::consts::SIFT_RADIX_BITS;
-use crate::group::cmp::{
-    CSiftArena, CSiftCompact, cmp_init, cmp_intern_reserve, cmp_reserve, sstr_put,
-};
+use crate::group::cmp::{CSiftArena, CSiftCompact, cmp_init, cmp_intern_reserve, cmp_reserve, sstr_put};
 use crate::par::distinct::{SIFT_ERR_WORK_MEM, SIFT_PAR_GROUP_KEY_WORDS};
 use crate::par::group_dict::{DictWorker, fold_dict_batch, seal_dict_fast, take_dict_batch_hint};
 use crate::par::group_key::{
-    CSiftParGroupKey, CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_add, pgk_batch_bytes,
-    pgk_cmp, pgk_put, pgk_slot_row, pgk_word_rec_size,
+    CSiftParGroupKey, CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_add, pgk_batch_bytes, pgk_cmp, pgk_put,
+    pgk_slot_row, pgk_word_rec_size,
 };
 use crate::par::rows::CSiftParTopK;
 use crate::par::tseries::CSiftErr;
@@ -18,8 +16,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_ht::hash::hash1;
 use sift_pg_core::sys::runtime::shm_par::{
-    sift_err_fill, sift_par_topk_offer, sift_radix_mark, sift_radix_publish,
-    sift_radix_reserve_flush, sift_radix_rewind,
+    sift_err_fill, sift_par_topk_offer, sift_radix_mark, sift_radix_publish, sift_radix_reserve_flush,
+    sift_radix_rewind,
 };
 pub const SIFT_RADIX_PARTS: usize = 1 << SIFT_RADIX_BITS;
 use crate::consts::SIFT_RADIX_LINE;
@@ -58,15 +56,8 @@ pub struct CSiftRadixOut {
 pub struct CSiftRadixMark {
     pub raw: [u8; 5448],
 }
-type GroupFillFn = unsafe extern "C" fn(
-    *mut c_void,
-    c_int,
-    u32,
-    u32,
-    *mut CSiftArena,
-    *mut CSiftParGroupBatch,
-    *mut CSiftErr,
-) -> bool;
+type GroupFillFn =
+    unsafe extern "C" fn(*mut c_void, c_int, u32, u32, *mut CSiftArena, *mut CSiftParGroupBatch, *mut CSiftErr) -> bool;
 type GroupEmitFn = unsafe extern "C" fn(*mut c_void, c_int, *const CSiftParGroupRow);
 type GroupOverflowFn = unsafe extern "C" fn(*mut c_void, *const c_void, u32);
 /// C-ABI mirror of `SiftParGroupBatch` (`src/agg/par/ffi.h`, size 1040).
@@ -139,9 +130,7 @@ pub unsafe fn radix_fits(o: &CSiftRadixOut, bytes: u64) -> bool {
         return false;
     }
     let blocks = 2 * bytes / SIFT_RADIX_BLOCK_FIRST + (SIFT_RADIX_PARTS as u64);
-    free >= 2 * bytes
-        + blocks * (16 + SIFT_ARENA_ALIGN as u64)
-        + (SIFT_RADIX_PARTS as u64) * u64::from(o.block_max)
+    free >= 2 * bytes + blocks * (16 + SIFT_ARENA_ALIGN as u64) + (SIFT_RADIX_PARTS as u64) * u64::from(o.block_max)
 }
 #[inline]
 pub unsafe fn radix_reserve(o: &mut CSiftRadixOut, p: u32, len: u32) -> *mut c_void {
@@ -195,10 +184,7 @@ pub struct GroupWalk {
     pub from: *mut CSiftCompact,
     pub to: *mut CSiftCompact,
 }
-pub unsafe fn table_each(
-    wk: &GroupWalk,
-    mut f: impl FnMut(&GroupWalk, &CSiftParGroupRow) -> bool,
-) -> bool {
+pub unsafe fn table_each(wk: &GroupWalk, mut f: impl FnMut(&GroupWalk, &CSiftParGroupRow) -> bool) -> bool {
     unsafe {
         let c = &*wk.from;
         let sp = &(*wk.g).sp;
@@ -240,36 +226,19 @@ unsafe fn radix_whole(
 unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bool {
     unsafe {
         let w = &mut *g.w.add(t);
-        let wk = GroupWalk {
-            g: ptr::from_mut(g),
-            t,
-            from: &mut w.local,
-            to: ptr::null_mut(),
-        };
+        let wk = GroupWalk { g: ptr::from_mut(g), t, from: &mut w.local, to: ptr::null_mut() };
         let pa_ptr = ptr::from_mut(&mut w.pa);
         let ok = radix_whole(pa_ptr, &wk, |wk_i, r| {
             let gi = &mut *wk_i.g;
             let wi = &mut *gi.w.add(wk_i.t);
-            pgk_put(
-                &*wk_i.from,
-                &gi.sp,
-                ptr::from_mut(&mut wi.pa).cast(),
-                true,
-                r,
-            )
+            pgk_put(&*wk_i.from, &gi.sp, ptr::from_mut(&mut wi.pa).cast(), true, r)
         });
         if !ok {
-            return fail_mem(
-                err,
-                c"parallel aggregation: the arena of a thread has no room for a batch",
-            );
+            return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
         {
-            sift_pg_base::guard::opt_slice_mut(
-                w.local.tab,
-                (w.local.cap as usize) * (w.local.sw.max(0) as usize),
-            )
-            .fill(0);
+            sift_pg_base::guard::opt_slice_mut(w.local.tab, (w.local.cap as usize) * (w.local.sw.max(0) as usize))
+                .fill(0);
         }
         w.local.null_group.fill(0);
         w.local.count = 0;
@@ -278,12 +247,7 @@ unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bo
         true
     }
 }
-unsafe fn batch_room(
-    g: &mut CSiftParGroup,
-    t: usize,
-    b: &CSiftParGroupBatch,
-    err: *mut CSiftErr,
-) -> bool {
+unsafe fn batch_room(g: &mut CSiftParGroup, t: usize, b: &CSiftParGroupBatch, err: *mut CSiftErr) -> bool {
     unsafe {
         let mut strbytes = 0usize;
         let bytes = pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes);
@@ -296,32 +260,20 @@ unsafe fn batch_room(
         let w = &mut *g.w.add(t);
         if w.radix {
             return radix_fits(&w.raw, bytes)
-                || fail_mem(
-                    err,
-                    c"parallel aggregation: the arena of a thread has no room for a batch",
-                );
+                || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
         if !{ cmp_reserve(&mut w.local, u64::from(b.n), u64::MAX) } {
-            return fail_mem(
-                err,
-                c"parallel aggregation: the arena of a thread has no room for a batch",
-            );
+            return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
         if w.local.strm {
             return sstr_put(&mut w.local, ptr::null(), strbytes as u32)
-                || fail_mem(
-                    err,
-                    c"parallel aggregation: the arena of a thread has no room for a batch",
-                );
+                || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
         if g.sp.strs == 0 {
             return true;
         }
         (cmp_intern_reserve(&mut w.local, b.n * g.sp.strs.count_ones(), strbytes))
-            || fail_mem(
-                err,
-                c"parallel aggregation: the arena of a thread has no room for a batch",
-            )
+            || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch")
     }
 }
 fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch) -> bool {
@@ -342,8 +294,7 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch)
                 *hi = words_hash(&k, nk, cnt_hi);
             }
             for (i, &hi) in h.iter().enumerate().take(m) {
-                let rec =
-                    radix_reserve(&mut w.raw, radix_part(hi), (8 * words) as u32).cast::<u64>();
+                let rec = radix_reserve(&mut w.raw, radix_part(hi), (8 * words) as u32).cast::<u64>();
                 if rec.is_null() {
                     return false;
                 }
@@ -448,19 +399,11 @@ pub unsafe fn top_ent_key(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> CSiftParGro
     unsafe {
         if !e.candidate.is_null() {
             let r = &*e.candidate;
-            CSiftParGroupKey {
-                word: r.key.as_ptr(),
-                str_vals: r.str_vals.as_ptr(),
-            }
+            CSiftParGroupKey { word: r.key.as_ptr(), str_vals: r.str_vals.as_ptr() }
         } else {
             let w_ptr = e.words.as_ptr();
-            let s_ptr = w_ptr
-                .add(usize::from(sp.nk) + usize::from(sp.nsum))
-                .cast::<CSiftStrRef>();
-            CSiftParGroupKey {
-                word: w_ptr,
-                str_vals: s_ptr,
-            }
+            let s_ptr = w_ptr.add(usize::from(sp.nk) + usize::from(sp.nsum)).cast::<CSiftStrRef>();
+            CSiftParGroupKey { word: w_ptr, str_vals: s_ptr }
         }
     }
 }
@@ -473,25 +416,14 @@ fn metric_of(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> i64 {
         if sp.order == 0 {
             return e.count as i64;
         }
-        let sum = if !e.candidate.is_null() {
-            (*e.candidate).sum.as_ptr()
-        } else {
-            e.words.as_ptr().add(sp.nk as usize)
-        };
+        let sum =
+            if !e.candidate.is_null() { (*e.candidate).sum.as_ptr() } else { e.words.as_ptr().add(sp.nk as usize) };
         *sum.add(usize::from(sp.order - 1)) as i64
     }
 }
-pub unsafe extern "C" fn ent_better(
-    a: *const c_void,
-    b: *const c_void,
-    ctx: *const c_void,
-) -> bool {
+pub unsafe extern "C" fn ent_better(a: *const c_void, b: *const c_void, ctx: *const c_void) -> bool {
     unsafe {
-        let (sp, x, y) = (
-            &*ctx.cast::<CSiftParGroupSpec>(),
-            &*a.cast::<SiftTopEnt>(),
-            &*b.cast::<SiftTopEnt>(),
-        );
+        let (sp, x, y) = (&*ctx.cast::<CSiftParGroupSpec>(), &*a.cast::<SiftTopEnt>(), &*b.cast::<SiftTopEnt>());
         let mx = metric_of(sp, x);
         let my = metric_of(sp, y);
         if mx != my {
@@ -553,11 +485,7 @@ pub unsafe extern "C" fn ent_store(
                         *cj = bytes as u32;
                     }
                     if sj.len > 0 {
-                        sift_pg_base::guard::copy_opt(
-                            r.str_vals[j].p,
-                            sj.p.cast_mut(),
-                            sj.len as usize,
-                        );
+                        sift_pg_base::guard::copy_opt(r.str_vals[j].p, sj.p.cast_mut(), sj.len as usize);
                     }
                 }
             }
@@ -578,11 +506,7 @@ pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
             return table_each(wk, |wki, r| {
                 let gi = &mut *wki.g;
                 let wi = &mut *gi.w.add(wki.t);
-                let cand = SiftTopEnt {
-                    candidate: r,
-                    count: r.count,
-                    words: [],
-                };
+                let cand = SiftTopEnt { candidate: r, count: r.count, words: [] };
                 sift_par_topk_offer((&raw mut wi.tk).cast(), ptr::from_ref(&cand).cast())
             });
         }
@@ -590,27 +514,14 @@ pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
         radix_whole(fin_ptr, wk, |wki, r| {
             let gi = &mut *wki.g;
             let wi = &mut *gi.w.add(wki.t);
-            pgk_put(
-                &*wki.from,
-                &gi.sp,
-                ptr::from_mut(&mut wi.fin).cast(),
-                true,
-                r,
-            )
+            pgk_put(&*wki.from, &gi.sp, ptr::from_mut(&mut wi.fin).cast(), true, r)
         })
     }
 }
-pub unsafe fn tab_open(
-    g: &CSiftParGroup,
-    tab: &mut CSiftCompact,
-    work: *mut CSiftArena,
-    groups: u64,
-) -> bool {
+pub unsafe fn tab_open(g: &CSiftParGroup, tab: &mut CSiftCompact, work: *mut CSiftArena, groups: u64) -> bool {
     *tab = g.proto;
     tab.arena = work;
-    let cap = (groups.min(TAB_PART_MAX) * 2)
-        .max(TAB_FIRST)
-        .next_power_of_two();
+    let cap = (groups.min(TAB_PART_MAX) * 2).max(TAB_FIRST).next_power_of_two();
     unsafe { cmp_init(tab, cap) }
 }
 pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSiftErr) -> bool {
@@ -618,11 +529,7 @@ pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSif
         let g = &mut *vg.cast::<CSiftParGroup>();
         let tu = t as usize;
         let already_radix = (*g.w.add(tu)).radix;
-        let ok = if !g.radix.load(Ordering::Relaxed) || already_radix {
-            true
-        } else {
-            spill_local(g, tu, err)
-        };
+        let ok = if !g.radix.load(Ordering::Relaxed) || already_radix { true } else { spill_local(g, tu, err) };
         sift_radix_publish();
         ok
     }
@@ -657,23 +564,11 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
                 if !ok {
                     break;
                 }
-                let wk = GroupWalk {
-                    g: ptr::from_mut(g),
-                    t: 0,
-                    from: &mut (*g.w.add(t)).local,
-                    to: &mut m,
-                };
-                ok = table_each(&wk, |wki, r| {
-                    pgk_add(wki.to, &(*wki.g).sp, &*r, ptr::null())
-                });
+                let wk = GroupWalk { g: ptr::from_mut(g), t: 0, from: &mut (*g.w.add(t)).local, to: &mut m };
+                ok = table_each(&wk, |wki, r| pgk_add(wki.to, &(*wki.g).sp, &*r, ptr::null()));
             }
             if ok {
-                let wk = GroupWalk {
-                    g: ptr::from_mut(g),
-                    t: 0,
-                    from: &mut m,
-                    to: ptr::null_mut(),
-                };
+                let wk = GroupWalk { g: ptr::from_mut(g), t: 0, from: &mut m, to: ptr::null_mut() };
                 ok = deliver_table(&wk);
             }
 

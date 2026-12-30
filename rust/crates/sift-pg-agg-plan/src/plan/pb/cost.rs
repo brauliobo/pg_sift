@@ -3,8 +3,8 @@ use super::backend::query;
 use super::card_groups::card_groups_rs;
 use super::cost_scan::key_pg_ndv_rs;
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_first, list_len, list_nth, node_tag,
-    pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
+    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_first, list_len, list_nth, node_tag, pg_expr_mut,
+    pg_lappend, pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{
     RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION_WORD as RTE_RELATION,
@@ -32,10 +32,7 @@ pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
         _ => None,
     }
 }
-pub(super) fn leaf_stats(
-    view: &SiftCardStatsView,
-    leaf: i32,
-) -> Result<Option<&SiftColCardStats>, SiftError> {
+pub(super) fn leaf_stats(view: &SiftCardStatsView, leaf: i32) -> Result<Option<&SiftColCardStats>, SiftError> {
     let col = crate::plan::host::inlines::sift_card_col(ptr::from_ref(view).cast(), leaf as u64)?;
     Ok(unsafe { col.cast::<SiftColCardStats>().as_ref() })
 }
@@ -60,10 +57,7 @@ pub fn card_mixed_groups_rs(
     d: &mut [f64],
     rows: f64,
 ) -> Result<f64, SiftError> {
-    for (slot, expr) in d
-        .iter_mut()
-        .zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) })
-    {
+    for (slot, expr) in d.iter_mut().zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }) {
         if *slot < 0.0 {
             let one = pg_list_make1(expr)?;
             let res = pg::estimate_groups(root.cast(), one, rows);
@@ -116,11 +110,7 @@ pub fn group_spill_cost_rs(
         if nkeys > 1 && relid != 0 {
             let va = backend::sift_range::relation_cardinality(relid as u64, u64::from(is_table))?;
             let view = va.cast::<SiftCardStatsView>();
-            let total = if let Some(sv) = view.as_ref() {
-                (sv.total_live_rows as f64).max(1.0)
-            } else {
-                rows.max(1.0)
-            };
+            let total = if let Some(sv) = view.as_ref() { (sv.total_live_rows as f64).max(1.0) } else { rows.max(1.0) };
             let mut ndvs = Vec::with_capacity(nkeys as usize);
             let mut all_ok = true;
             let sp_ref = &*spec.cast::<CSiftAggSpec>();
@@ -139,10 +129,7 @@ pub fn group_spill_cost_rs(
                     if is_table {
                         attno - 1
                     } else {
-                        let cl = backend::sift_range::index_paths::cardinality_leaf(
-                            (attno - 1) as i64,
-                            relid as u64,
-                        )?;
+                        let cl = backend::sift_range::index_paths::cardinality_leaf((attno - 1) as i64, relid as u64)?;
                         cl as i32
                     }
                 } else {
@@ -170,16 +157,12 @@ pub fn group_spill_cost_rs(
                 eff = eff.min(card_ndv_multi(&ndvs, rows.max(1.0), 0.0));
             }
         }
-        let (cost, need) =
-            group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff, rows, budget, &p);
+        let (cost, need) = group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff, rows, budget, &p);
         sift_pg_base::guard::write_opt(need_bytes_out, need);
         Ok(cost)
     }
 }
-fn probe_qual_mut(
-    node: *mut sift_abi::PgNode,
-    relid: u32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn probe_qual_mut(node: *mut sift_abi::PgNode, relid: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -195,9 +178,7 @@ fn probe_qual_mut(
         let b = backend::run::parameter_value(node.cast())?;
         return Ok(b);
     }
-    pg_expr_mut(node.cast(), &mut |child| {
-        probe_qual_mut(child.cast(), relid)
-    })
+    pg_expr_mut(node.cast(), &mut |child| probe_qual_mut(child.cast(), relid))
 }
 pub fn preagg_answered_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -229,10 +210,7 @@ pub fn preagg_answered_rs(
     )?;
     Ok(ans)
 }
-pub fn cte_root_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rte: *mut sift_abi::PgNode,
-) -> *mut sift_abi::HostPlannerInfo {
+pub fn cte_root_rs(root: *mut sift_abi::HostPlannerInfo, rte: *mut sift_abi::PgNode) -> *mut sift_abi::HostPlannerInfo {
     unsafe {
         let rti = query::rte_info(rte.cast());
         let levelsup = rti.levelsup;
@@ -265,10 +243,7 @@ pub fn cte_root_rs(
         ptr::null_mut()
     }
 }
-fn filter_counted(
-    root: *mut sift_abi::HostPlannerInfo,
-    ri: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+fn filter_counted(root: *mut sift_abi::HostPlannerInfo, ri: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
     let tag = node_tag(cl);
@@ -282,8 +257,7 @@ fn filter_counted(
     }
     let sa = pg::restriction_stats(root.cast(), args.cast(), 0)?;
     if sa.found == 0 {
-        return Ok((pg::ast_has_vars(list_first(args))? != 0)
-            && (pg::ast_has_vars(list_nth(args, 1))? != 0));
+        return Ok((pg::ast_has_vars(list_first(args))? != 0) && (pg::ast_has_vars(list_nth(args, 1))? != 0));
     }
     Ok(sa.has_stats != 0)
 }
@@ -330,10 +304,7 @@ fn lookup_counted(
     }
     Ok(true)
 }
-fn scan_filtered_bases(
-    p: *const sift_abi::PgNode,
-    relids: *const sift_abi::PgBitmapset,
-) -> (bool, f64) {
+fn scan_filtered_bases(p: *const sift_abi::PgNode, relids: *const sift_abi::PgBitmapset) -> (bool, f64) {
     let pi = query::planner_info(p as *mut _);
     let size = pi.array_size as i32;
     let (mut nrel, mut nfilt) = (0, 0);
@@ -373,10 +344,7 @@ pub(super) fn relation_subroot(
         _ => ptr::null_mut(),
     }
 }
-fn correlated_join_cap(
-    root: *mut sift_abi::HostPlannerInfo,
-    lookup: *const sift_abi::HostRelOptInfo,
-) -> (bool, f64) {
+fn correlated_join_cap(root: *mut sift_abi::HostPlannerInfo, lookup: *const sift_abi::HostRelOptInfo) -> (bool, f64) {
     let ri = query::rel_info(lookup.cast());
     if ri.kind == RELOPT_JOINREL {
         return scan_filtered_bases(root.cast(), ri.relids);
@@ -413,9 +381,7 @@ pub fn lookup_keys_guess_rs(
         isdefault = stats.default_estimate != 0;
         has_stat = true;
     }
-    Ok(sift_rs_f6_lookup_keys_guess(
-        has_stat, isdefault, nd, lrows, counted, is_corr, corr_cap,
-    ))
+    Ok(sift_rs_f6_lookup_keys_guess(has_stat, isdefault, nd, lrows, counted, is_corr, corr_cap))
 }
 pub fn lookups_guess_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -426,19 +392,11 @@ pub fn lookups_guess_rs(
     input_rows: f64,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let att_s = if n > 0 {
-            crate::guard::opt_slice(atts, n)
-        } else {
-            &[]
-        };
+        let att_s = if n > 0 { crate::guard::opt_slice(atts, n) } else { &[] };
         let mut g = Vec::with_capacity(n);
         for (d, &att) in att_s.iter().enumerate() {
             let lk = *lookups.add(d);
-            g.push(if att > 0 {
-                lookup_keys_guess_rs(root, rel, att, lk)?
-            } else {
-                1.0
-            });
+            g.push(if att > 0 { lookup_keys_guess_rs(root, rel, att, lk)? } else { 1.0 });
         }
         let ri = query::rel_info(rel.cast());
         Ok(sift_rs_f6_lookups_guess(

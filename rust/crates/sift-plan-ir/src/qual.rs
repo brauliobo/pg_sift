@@ -10,35 +10,12 @@ use crate::types::{BoolOpKind, CmpOp, ExprId, QualId};
 /// Normalized single-column predicate term.
 #[derive(Clone, PartialEq, Debug)]
 pub enum PredTerm {
-    CmpConst {
-        rti: u32,
-        attno: i16,
-        cmp: CmpOp,
-        val: ConstVal,
-    },
-    InList {
-        rti: u32,
-        attno: i16,
-        negated: bool,
-        vals: Vec<ConstVal>,
-        unknown_param: bool,
-    },
-    NullTest {
-        rti: u32,
-        attno: i16,
-        is_null: bool,
-    },
+    CmpConst { rti: u32, attno: i16, cmp: CmpOp, val: ConstVal },
+    InList { rti: u32, attno: i16, negated: bool, vals: Vec<ConstVal>, unknown_param: bool },
+    NullTest { rti: u32, attno: i16, is_null: bool },
     Jsonb(JsonbQual),
-    OptionalParam {
-        rti: u32,
-        attno: i16,
-        param_id: i32,
-        cmp: CmpOp,
-    },
-    Opaque {
-        qual_id: QualId,
-        expr_id: ExprId,
-    },
+    OptionalParam { rti: u32, attno: i16, param_id: i32, cmp: CmpOp },
+    Opaque { qual_id: QualId, expr_id: ExprId },
 }
 
 /// Normalized qual list produced by [`normalize_quals`].
@@ -115,25 +92,11 @@ pub struct TimeWindow {
 
 impl TimeWindow {
     pub(crate) const fn unbounded(rti: u32, attno: i16) -> Self {
-        Self {
-            rti,
-            attno,
-            has_lo: false,
-            has_hi: false,
-            lo: i64::MIN,
-            hi: i64::MAX,
-        }
+        Self { rti, attno, has_lo: false, has_hi: false, lo: i64::MIN, hi: i64::MAX }
     }
 
     pub const fn closed(rti: u32, attno: i16, lo: i64, hi: i64) -> Self {
-        Self {
-            rti,
-            attno,
-            has_lo: true,
-            has_hi: true,
-            lo,
-            hi,
-        }
+        Self { rti, attno, has_lo: true, has_hi: true, lo, hi }
     }
 
     pub const fn is_empty(&self) -> bool {
@@ -201,12 +164,7 @@ impl TimeWindow {
 fn as_var(exprs: &[ExprIr], id: ExprId) -> Option<(u32, i16)> {
     let inner = strip_relabel(exprs, id);
     match exprs.get(inner.0 as usize)?.kind {
-        ExprKind::Var {
-            rti,
-            attno,
-            levelsup: 0,
-            ..
-        } if attno > 0 => Some((rti, attno)),
+        ExprKind::Var { rti, attno, levelsup: 0, .. } if attno > 0 => Some((rti, attno)),
         _ => None,
     }
 }
@@ -226,58 +184,32 @@ pub fn match_jsonb_extract(exprs: &[ExprIr], id: ExprId) -> Option<(u32, i16, Ar
     let e = exprs.get(inner.0 as usize)?;
     match &e.kind {
         ExprKind::Func { builtin, args, .. }
-            if matches!(
-                builtin,
-                BuiltinFunc::JsonbExtract | BuiltinFunc::JsonbExtractText
-            ) && args.len() == 2 =>
+            if matches!(builtin, BuiltinFunc::JsonbExtract | BuiltinFunc::JsonbExtractText) && args.len() == 2 =>
         {
             let (rti, attno) = as_var(exprs, args[0])?;
             let key = match as_const(exprs, args[1])? {
                 ConstVal::Text(s) => Arc::clone(s),
                 _ => return None,
             };
-            Some((
-                rti,
-                attno,
-                key,
-                matches!(builtin, BuiltinFunc::JsonbExtractText),
-            ))
+            Some((rti, attno, key, matches!(builtin, BuiltinFunc::JsonbExtractText)))
         }
         _ => None,
     }
 }
 
 /// Attempts to recognize a JSONB predicate from `expr_id`.
-pub(crate) fn match_jsonb_qual(
-    exprs: &[ExprIr],
-    qual_id: QualId,
-    expr_id: ExprId,
-) -> Option<JsonbQual> {
+pub(crate) fn match_jsonb_qual(exprs: &[ExprIr], qual_id: QualId, expr_id: ExprId) -> Option<JsonbQual> {
     let inner = strip_relabel(exprs, expr_id);
     let e = exprs.get(inner.0 as usize)?;
     match &e.kind {
-        ExprKind::Func {
-            builtin: BuiltinFunc::JsonbExists,
-            args,
-            ..
-        } if args.len() == 2 => {
+        ExprKind::Func { builtin: BuiltinFunc::JsonbExists, args, .. } if args.len() == 2 => {
             let (rti, attno) = as_var(exprs, args[0])?;
             let ConstVal::Text(key) = as_const(exprs, args[1])? else {
                 return None;
             };
-            Some(JsonbQual {
-                rti,
-                attno,
-                key: Arc::clone(key),
-                kind: JsonbQualKind::KeyExists,
-                rhs: None,
-                qual_id,
-            })
+            Some(JsonbQual { rti, attno, key: Arc::clone(key), kind: JsonbQualKind::KeyExists, rhs: None, qual_id })
         }
-        ExprKind::BoolOp {
-            op: BoolOpKind::Not,
-            args,
-        } if args.len() == 1 => {
+        ExprKind::BoolOp { op: BoolOpKind::Not, args } if args.len() == 1 => {
             let mut inner_q = match_jsonb_qual(exprs, qual_id, args[0])?;
             if inner_q.kind == JsonbQualKind::KeyExists {
                 inner_q.kind = JsonbQualKind::KeyAbsent;
@@ -285,22 +217,14 @@ pub(crate) fn match_jsonb_qual(
             }
             None
         }
-        ExprKind::Op {
-            cmp: Some(cmp),
-            args,
-            ..
-        } if args.len() == 2 => match_jsonb_cmp(exprs, qual_id, *cmp, args[0], args[1]),
+        ExprKind::Op { cmp: Some(cmp), args, .. } if args.len() == 2 => {
+            match_jsonb_cmp(exprs, qual_id, *cmp, args[0], args[1])
+        }
         _ => None,
     }
 }
 
-fn match_jsonb_cmp(
-    exprs: &[ExprIr],
-    qual_id: QualId,
-    cmp: CmpOp,
-    lhs: ExprId,
-    rhs: ExprId,
-) -> Option<JsonbQual> {
+fn match_jsonb_cmp(exprs: &[ExprIr], qual_id: QualId, cmp: CmpOp, lhs: ExprId, rhs: ExprId) -> Option<JsonbQual> {
     let (expr_side, val, eff_cmp) = if let Some(c) = as_const(exprs, rhs) {
         (lhs, c.clone(), cmp)
     } else {
@@ -309,65 +233,27 @@ fn match_jsonb_cmp(
     };
     let e = exprs.get(strip_relabel(exprs, expr_side).0 as usize)?;
     match &e.kind {
-        ExprKind::Func {
-            builtin: BuiltinFunc::JsonbTypeof,
-            args,
-            ..
-        } if args.len() == 1 && eff_cmp == CmpOp::Eq => {
+        ExprKind::Func { builtin: BuiltinFunc::JsonbTypeof, args, .. } if args.len() == 1 && eff_cmp == CmpOp::Eq => {
             let (rti, attno, key, _) = match_jsonb_extract(exprs, args[0])?;
-            Some(JsonbQual {
-                rti,
-                attno,
-                key,
-                kind: JsonbQualKind::TypeEq,
-                rhs: Some(val),
-                qual_id,
-            })
+            Some(JsonbQual { rti, attno, key, kind: JsonbQualKind::TypeEq, rhs: Some(val), qual_id })
         }
-        ExprKind::Func {
-            builtin: BuiltinFunc::JsonbArrayLength,
-            args,
-            ..
-        } if args.len() == 1 => {
+        ExprKind::Func { builtin: BuiltinFunc::JsonbArrayLength, args, .. } if args.len() == 1 => {
             let (rti, attno, key, _) = match_jsonb_extract(exprs, args[0])?;
-            Some(JsonbQual {
-                rti,
-                attno,
-                key,
-                kind: JsonbQualKind::ArrayLengthCmp(eff_cmp),
-                rhs: Some(val),
-                qual_id,
-            })
+            Some(JsonbQual { rti, attno, key, kind: JsonbQualKind::ArrayLengthCmp(eff_cmp), rhs: Some(val), qual_id })
         }
-        ExprKind::Cast {
-            arg, target_typid, ..
-        } => {
+        ExprKind::Cast { arg, target_typid, .. } => {
             let (rti, attno, key, _) = match_jsonb_extract(exprs, *arg)?;
             let kind = if *target_typid == crate::types::pg_oid::BOOL {
                 JsonbQualKind::BoolCastCmp(eff_cmp)
             } else {
                 JsonbQualKind::NumCastCmp(eff_cmp)
             };
-            Some(JsonbQual {
-                rti,
-                attno,
-                key,
-                kind,
-                rhs: Some(val),
-                qual_id,
-            })
+            Some(JsonbQual { rti, attno, key, kind, rhs: Some(val), qual_id })
         }
         _ => {
             let (rti, attno, key, is_text) = match_jsonb_extract(exprs, expr_side)?;
             if is_text {
-                Some(JsonbQual {
-                    rti,
-                    attno,
-                    key,
-                    kind: JsonbQualKind::TextCmp(eff_cmp),
-                    rhs: Some(val),
-                    qual_id,
-                })
+                Some(JsonbQual { rti, attno, key, kind: JsonbQualKind::TextCmp(eff_cmp), rhs: Some(val), qual_id })
             } else {
                 None
             }
@@ -378,11 +264,7 @@ fn match_jsonb_cmp(
 /// Recognizes the optional-parameter pattern `($p IS NULL OR col <cmp> $p)`.
 fn match_optional_param_or(exprs: &[ExprIr], expr_id: ExprId) -> Option<PredTerm> {
     let e = exprs.get(strip_relabel(exprs, expr_id).0 as usize)?;
-    let ExprKind::BoolOp {
-        op: BoolOpKind::Or,
-        args,
-    } = &e.kind
-    else {
+    let ExprKind::BoolOp { op: BoolOpKind::Or, args } = &e.kind else {
         return None;
     };
     if args.len() != 2 {
@@ -390,23 +272,14 @@ fn match_optional_param_or(exprs: &[ExprIr], expr_id: ExprId) -> Option<PredTerm
     }
     let try_pair = |null_arm: ExprId, cmp_arm: ExprId| -> Option<PredTerm> {
         let ne = exprs.get(strip_relabel(exprs, null_arm).0 as usize)?;
-        let ExprKind::NullTest {
-            is_null: true, arg, ..
-        } = ne.kind
-        else {
+        let ExprKind::NullTest { is_null: true, arg, .. } = ne.kind else {
             return None;
         };
-        let ExprKind::Param { id: pid, .. } = exprs.get(strip_relabel(exprs, arg).0 as usize)?.kind
-        else {
+        let ExprKind::Param { id: pid, .. } = exprs.get(strip_relabel(exprs, arg).0 as usize)?.kind else {
             return None;
         };
         let ce = exprs.get(strip_relabel(exprs, cmp_arm).0 as usize)?;
-        let ExprKind::Op {
-            cmp: Some(cmp),
-            args: cargs,
-            ..
-        } = &ce.kind
-        else {
+        let ExprKind::Op { cmp: Some(cmp), args: cargs, .. } = &ce.kind else {
             return None;
         };
         if cargs.len() != 2 {
@@ -418,12 +291,7 @@ fn match_optional_param_or(exprs: &[ExprIr], expr_id: ExprId) -> Option<PredTerm
                 Some(ExprKind::Param { id, .. }) if *id == pid
             )
         {
-            return Some(PredTerm::OptionalParam {
-                rti,
-                attno,
-                param_id: pid,
-                cmp: *cmp,
-            });
+            return Some(PredTerm::OptionalParam { rti, attno, param_id: pid, cmp: *cmp });
         }
         if let Some((rti, attno)) = as_var(exprs, cargs[1])
             && matches!(
@@ -431,12 +299,7 @@ fn match_optional_param_or(exprs: &[ExprIr], expr_id: ExprId) -> Option<PredTerm
                 Some(ExprKind::Param { id, .. }) if *id == pid
             )
         {
-            return Some(PredTerm::OptionalParam {
-                rti,
-                attno,
-                param_id: pid,
-                cmp: cmp.commute()?,
-            });
+            return Some(PredTerm::OptionalParam { rti, attno, param_id: pid, cmp: cmp.commute()? });
         }
         None
     };
@@ -463,13 +326,10 @@ pub fn normalize_quals(ir: &QueryIr) -> NormalizedPreds {
 }
 
 fn update_window(windows: &mut Vec<TimeWindow>, rti: u32, attno: i16, cmp: CmpOp, v: i64) {
-    let pos = windows
-        .iter()
-        .position(|w| w.rti == rti && w.attno == attno)
-        .unwrap_or_else(|| {
-            windows.push(TimeWindow::unbounded(rti, attno));
-            windows.len() - 1
-        });
+    let pos = windows.iter().position(|w| w.rti == rti && w.attno == attno).unwrap_or_else(|| {
+        windows.push(TimeWindow::unbounded(rti, attno));
+        windows.len() - 1
+    });
     let w = &mut windows[pos];
     match cmp {
         CmpOp::Eq => {
@@ -498,11 +358,7 @@ fn normalize_one(
         return;
     };
 
-    if let ExprKind::BoolOp {
-        op: BoolOpKind::And,
-        args,
-    } = &e.kind
-    {
+    if let ExprKind::BoolOp { op: BoolOpKind::And, args } = &e.kind {
         for &a in args {
             normalize_one(ir, _qual, qid, a, out, windows);
         }
@@ -515,10 +371,7 @@ fn normalize_one(
     }
 
     // OR of equalities on the same (rti, attno) -> InList (prednorm.c)
-    if let ExprKind::BoolOp {
-        op: BoolOpKind::Or,
-        args,
-    } = &e.kind
+    if let ExprKind::BoolOp { op: BoolOpKind::Or, args } = &e.kind
         && let Some(in_term) = fold_or_eq_to_in(exprs, args)
     {
         out.terms.push(in_term);
@@ -534,19 +387,11 @@ fn normalize_one(
     match &e.kind {
         ExprKind::NullTest { is_null, arg, .. } => {
             if let Some((rti, attno)) = as_var(exprs, *arg) {
-                out.terms.push(PredTerm::NullTest {
-                    rti,
-                    attno,
-                    is_null: *is_null,
-                });
+                out.terms.push(PredTerm::NullTest { rti, attno, is_null: *is_null });
                 return;
             }
         }
-        ExprKind::Op {
-            cmp: Some(cmp),
-            args,
-            ..
-        } if args.len() == 2 => {
+        ExprKind::Op { cmp: Some(cmp), args, .. } if args.len() == 2 => {
             if let Some((rti, attno)) = as_var(exprs, args[0])
                 && let Some(c) = as_const(exprs, args[1])
             {
@@ -555,12 +400,7 @@ fn normalize_one(
                 {
                     update_window(windows, rti, attno, *cmp, v);
                 }
-                out.terms.push(PredTerm::CmpConst {
-                    rti,
-                    attno,
-                    cmp: *cmp,
-                    val: c.clone(),
-                });
+                out.terms.push(PredTerm::CmpConst { rti, attno, cmp: *cmp, val: c.clone() });
                 return;
             }
             if let Some((rti, attno)) = as_var(exprs, args[1])
@@ -572,55 +412,26 @@ fn normalize_one(
                 {
                     update_window(windows, rti, attno, comm, v);
                 }
-                out.terms.push(PredTerm::CmpConst {
-                    rti,
-                    attno,
-                    cmp: comm,
-                    val: c.clone(),
-                });
+                out.terms.push(PredTerm::CmpConst { rti, attno, cmp: comm, val: c.clone() });
                 return;
             }
         }
-        ExprKind::ScalarArrayOp {
-            cmp: Some(cmp),
-            use_or,
-            lhs,
-            rhs,
-            ..
-        } if matches!(*cmp, CmpOp::Eq | CmpOp::Ne) => {
+        ExprKind::ScalarArrayOp { cmp: Some(cmp), use_or, lhs, rhs, .. } if matches!(*cmp, CmpOp::Eq | CmpOp::Ne) => {
             if let Some((rti, attno)) = as_var(exprs, *lhs) {
                 let negated = !*use_or && *cmp == CmpOp::Ne;
                 match as_const(exprs, *rhs) {
                     Some(ConstVal::IntArray(vs)) => {
                         let vals = vs.iter().copied().map(ConstVal::Int64).collect();
-                        out.terms.push(PredTerm::InList {
-                            rti,
-                            attno,
-                            negated,
-                            vals,
-                            unknown_param: false,
-                        });
+                        out.terms.push(PredTerm::InList { rti, attno, negated, vals, unknown_param: false });
                         return;
                     }
                     Some(ConstVal::TextArray(vs)) => {
                         let vals = vs.iter().cloned().map(ConstVal::Text).collect();
-                        out.terms.push(PredTerm::InList {
-                            rti,
-                            attno,
-                            negated,
-                            vals,
-                            unknown_param: false,
-                        });
+                        out.terms.push(PredTerm::InList { rti, attno, negated, vals, unknown_param: false });
                         return;
                     }
                     None => {
-                        out.terms.push(PredTerm::InList {
-                            rti,
-                            attno,
-                            negated,
-                            vals: Vec::new(),
-                            unknown_param: true,
-                        });
+                        out.terms.push(PredTerm::InList { rti, attno, negated, vals: Vec::new(), unknown_param: true });
                         return;
                     }
                     _ => {}
@@ -630,10 +441,7 @@ fn normalize_one(
         _ => {}
     }
 
-    out.terms.push(PredTerm::Opaque {
-        qual_id: qid,
-        expr_id: inner,
-    });
+    out.terms.push(PredTerm::Opaque { qual_id: qid, expr_id: inner });
 }
 
 fn fold_or_eq_to_in(exprs: &[ExprIr], args: &[ExprId]) -> Option<PredTerm> {
@@ -644,12 +452,7 @@ fn fold_or_eq_to_in(exprs: &[ExprIr], args: &[ExprId]) -> Option<PredTerm> {
     let mut vals = Vec::with_capacity(args.len());
     for &arm in args {
         let e = exprs.get(strip_relabel(exprs, arm).0 as usize)?;
-        let ExprKind::Op {
-            cmp: Some(CmpOp::Eq),
-            args: cargs,
-            ..
-        } = &e.kind
-        else {
+        let ExprKind::Op { cmp: Some(CmpOp::Eq), args: cargs, .. } = &e.kind else {
             return None;
         };
         if cargs.len() != 2 {
@@ -678,19 +481,11 @@ fn fold_or_eq_to_in(exprs: &[ExprIr], args: &[ExprId]) -> Option<PredTerm> {
         }
     }
     let (rti, attno) = target?;
-    Some(PredTerm::InList {
-        rti,
-        attno,
-        negated: false,
-        vals,
-        unknown_param: false,
-    })
+    Some(PredTerm::InList { rti, attno, negated: false, vals, unknown_param: false })
 }
 
 /// Extracts all time windows for a specific `(rti, attno)` from normalized preds.
 pub fn extract_time_bounds(ir: &QueryIr, rti: u32, attno: i16) -> Option<TimeWindow> {
     let norm = normalize_quals(ir);
-    norm.time_windows
-        .into_iter()
-        .find(|w| w.rti == rti && w.attno == attno)
+    norm.time_windows.into_iter().find(|w| w.rti == rti && w.attno == attno)
 }

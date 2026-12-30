@@ -1,17 +1,12 @@
 use sift_agg_exec::distinct_pack::{
-    DIST_PACK_MAX, dist_group_bytes, dist_pack, dist_unpack, plan_distinct_nparts,
-    slot_is_valued_bits, spill_part_of,
+    DIST_PACK_MAX, dist_group_bytes, dist_pack, dist_unpack, plan_distinct_nparts, slot_is_valued_bits, spill_part_of,
 };
 use sift_agg_exec::sweep_plan::{SweepPlan, SweepUnit, places_of, sweep_pays};
 
 #[test]
 fn distinct_pack_roundtrip_and_helpers() {
-    let inputs: &[&[u8]] = &[
-        b"",
-        &[0, 0, 0, 0],
-        &[0, 42, 0, 0, 7, 0, 255, 1, 0, 99],
-        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-    ];
+    let inputs: &[&[u8]] =
+        &[b"", &[0, 0, 0, 0], &[0, 42, 0, 0, 7, 0, 255, 1, 0, 99], &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]];
     let mut packed = Vec::new();
     let mut scratch = [0u8; DIST_PACK_MAX];
     for &inp in inputs {

@@ -19,8 +19,7 @@ pub mod shared_coord;
 pub mod worker_pool;
 
 pub use mvcc_slab::{
-    FIRST_NORMAL_XID, InjKeyCell, InjKeySet, MvccEntryVerdict, SlabPullColKey,
-    common_grouping_key_mask, eval_mvcc_cache_entry, find_slab_pull_col, find_slab_pull_mask,
-    fmix64, mvcc_from_xid, xid_precedes,
+    FIRST_NORMAL_XID, InjKeyCell, InjKeySet, MvccEntryVerdict, SlabPullColKey, common_grouping_key_mask,
+    eval_mvcc_cache_entry, find_slab_pull_col, find_slab_pull_mask, fmix64, mvcc_from_xid, xid_precedes,
 };
 pub use shared::SharedDimKey;

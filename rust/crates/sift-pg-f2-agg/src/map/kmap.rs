@@ -1,7 +1,6 @@
 use crate::common::finish_out;
 use crate::consts::{
-    MJ_SRC_ELEM0, MJ_SRC_KDIM, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_COLS,
-    SVD_PG_EXPR,
+    MJ_SRC_ELEM0, MJ_SRC_KDIM, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_COLS, SVD_PG_EXPR,
 };
 use crate::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS};
 use crate::map::dim::sift_agg_map_dim_ldim_first;
@@ -14,25 +13,18 @@ use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::key_buf::KeyPart;
 use sift_f2_agg::map_preagg::kmap::{
-    KmapInjectiveSet, StarChainDistinct, canonical_f64_distinct_bits, kdim_attr_type_ok,
-    star_hash_bytes64, star_mix64,
+    KmapInjectiveSet, StarChainDistinct, canonical_f64_distinct_bits, kdim_attr_type_ok, star_hash_bytes64, star_mix64,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, CSiftAggDerive};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView, CSiftVec};
-use sift_pg_agg_plan::plan::abi::star::{
-    CSiftStarDim, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR,
-};
+use sift_pg_agg_plan::plan::abi::star::{CSiftStarDim, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_LEN;
 #[inline]
-pub unsafe fn sift_agg_pgexpr_item(
-    s: *const CSiftAggSpec,
-    d: *const CSiftAggDerive,
-    out: *mut CSiftAggPgItem,
-) {
+pub unsafe fn sift_agg_pgexpr_item(s: *const CSiftAggSpec, d: *const CSiftAggDerive, out: *mut CSiftAggPgItem) {
     unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_item(s.cast(), d, out.cast()) };
 }
 use sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic;
@@ -56,11 +48,7 @@ fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
 }
 #[inline]
 fn star_pay_len(d: &CSiftStarDim, pay: usize, i: usize) -> u32 {
-    let p = if d.dense {
-        d.dlen[pay]
-    } else {
-        d.len[d.shape.nkeys as usize + pay]
-    };
+    let p = if d.dense { d.dlen[pay] } else { d.len[d.shape.nkeys as usize + pay] };
     unsafe { opt_slice(p, i + 1)[i] }
 }
 #[inline]
@@ -126,11 +114,7 @@ fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bo
                 } else if d.shape.pcls[p] == SSC_STR {
                     let off = star_pay_bits(d, p, ri) as usize;
                     let slen = star_pay_len(d, p, ri) as usize;
-                    let bytes = if slen == 0 {
-                        &[]
-                    } else {
-                        opt_slice(d.arena.cast::<u8>().add(off), slen)
-                    };
+                    let bytes = if slen == 0 { &[] } else { opt_slice(d.arena.cast::<u8>().add(off), slen) };
                     KeyPart::Bytes(bytes)
                 } else if d.shape.pcls[p] == SSC_F64 {
                     KeyPart::Word(canonical_f64_distinct_bits(star_pay_bits(d, p, ri)))
@@ -251,18 +235,10 @@ fn star_dim_str_eq(dim: &CSiftStarDim, c: usize, r0: usize, want: &[u8]) -> bool
         let dl = opt_slice(dim.len[c], r0 + 1)[r0] as usize;
         dl == want.len()
             && (dl == 0
-                || opt_slice(
-                    dim.arena
-                        .cast::<u8>()
-                        .add(opt_slice(dim.col[c], r0 + 1)[r0] as usize),
-                    dl,
-                ) == want)
+                || opt_slice(dim.arena.cast::<u8>().add(opt_slice(dim.col[c], r0 + 1)[r0] as usize), dl) == want)
     }
 }
-pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
-    m: *const CMapPreagg,
-    grp: *const CSiftPreaggGroupHdr,
-) -> u32 {
+pub(crate) unsafe fn sift_agg_map_dim_kdim_first(m: *const CMapPreagg, grp: *const CSiftPreaggGroupHdr) -> u32 {
     if m.is_null() || grp.is_null() {
         return 0;
     }
@@ -279,11 +255,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
         let doffs = opt_slice(dict.off, code + 2);
         let (eoff0, eoff1) = (doffs[code] as usize, doffs[code + 1] as usize);
         let elen = eoff1 - eoff0;
-        let ep = if elen == 0 {
-            &[]
-        } else {
-            opt_slice(dict.bytes.cast::<u8>().add(eoff0), elen)
-        };
+        let ep = if elen == 0 { &[] } else { opt_slice(dict.bytes.cast::<u8>().add(eoff0), elen) };
         let (mut attr_str, mut attr_i) = (false, 0i64);
         let mut ap: &[u8] = &[];
         if dc.kdim_attr_key >= 0 {
@@ -306,11 +278,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
                     let aoffs = opt_slice(adict.off, acode + 2);
                     let (aoff0, aoff1) = (aoffs[acode] as usize, aoffs[acode + 1] as usize);
                     let alen = aoff1 - aoff0;
-                    ap = if alen == 0 {
-                        &[]
-                    } else {
-                        opt_slice(adict.bytes.cast::<u8>().add(aoff0), alen)
-                    };
+                    ap = if alen == 0 { &[] } else { opt_slice(adict.bytes.cast::<u8>().add(aoff0), alen) };
                 } else {
                     attr_i = grp.keys[rd];
                 }
@@ -470,9 +438,7 @@ fn inj_check_cell(
                 let svp: *const CSiftStrView = v.data.cast();
                 KeyPart::Bytes(opt_slice(svp, r + 1)[r].as_bytes())
             } else if v.r#type == SVEC_I32 {
-                KeyPart::Word(
-                    i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r))) as u64,
-                )
+                KeyPart::Word(i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r))) as u64)
             } else if v.r#type == SVEC_BOOL {
                 KeyPart::Word(u64::from(opt_slice(v.data.cast::<u8>(), r + 1)[r] != 0))
             } else {
@@ -526,10 +492,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                     break;
                 }
                 if c < gr.ncells {
-                    let grp = gr
-                        .cells
-                        .add((c as usize) * stride)
-                        .cast::<CSiftPreaggGroupHdr>();
+                    let grp = gr.cells.add((c as usize) * stride).cast::<CSiftPreaggGroupHdr>();
                     let (grpr, mut cmatch) = (&*grp, 1u32);
                     if grpr.row_count == 0 {
                         continue;
@@ -598,15 +561,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                             bits &= bits - 1;
                             let ci = cell_idx[r] as usize;
                             let grp = &*gr.cells.add(ci * stride).cast::<CSiftPreaggGroupHdr>();
-                            if !inj_check_cell(
-                                &mut inj,
-                                mr,
-                                cdr,
-                                grp,
-                                key_dim as usize,
-                                &kidx[..nk],
-                                r,
-                            ) {
+                            if !inj_check_cell(&mut inj, mr, cdr, grp, key_dim as usize, &kidx[..nk], r) {
                                 ok = false;
                             }
                         }

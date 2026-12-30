@@ -16,21 +16,17 @@ use sift_pg_base::pg::ast::{list_iter_int, list_iter_ptr};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
-use sift_abi::pg::{
-    BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-    VARCHAROID,
-};
+use sift_abi::pg::{BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID};
 use sift_agg_vexpr::VAL_CACHE_INIT_CAP;
 use sift_host::SiftError;
 
 use crate::hooks::pg_node_list;
 use crate::hooks::{
-    expr_bind_aggregate, expr_case_aggregate, expr_filter_to_case, expr_null_aggregate,
-    expr_num_derive,
+    expr_bind_aggregate, expr_case_aggregate, expr_filter_to_case, expr_null_aggregate, expr_num_derive,
 };
 use crate::hooks::{
-    expr_cache_ok, expr_case_count_pred, expr_collect_vars, expr_executable, expr_leader_only,
-    expr_plan_coalesce, expr_plan_ok, expr_strip_zero_interval,
+    expr_cache_ok, expr_case_count_pred, expr_collect_vars, expr_executable, expr_leader_only, expr_plan_coalesce,
+    expr_plan_ok, expr_strip_zero_interval,
 };
 use crate::hooks::{expr_derive, expr_derive_row, expr_evaluate};
 use sift_abi::agg::{SVEC_DATUM, SVEC_I64, SVEC_STRVIEW};
@@ -57,9 +53,9 @@ use crate::plan::consts::{
     F_AVG_FLOAT4, F_AVG_FLOAT8, F_SUM_FLOAT4_OID as F_SUM_FLOAT4, F_SUM_FLOAT8_OID as F_SUM_FLOAT8,
 };
 
-const WHY_CONST_GROUP: &CStr =
-    c"its group keys read no column: the one group is a row of the process that read some";
-const WHY_GENERIC_DIST: &CStr = c"a group key of a type the scan does not group by its bytes is held by codes of the process that read it";
+const WHY_CONST_GROUP: &CStr = c"its group keys read no column: the one group is a row of the process that read some";
+const WHY_GENERIC_DIST: &CStr =
+    c"a group key of a type the scan does not group by its bytes is held by codes of the process that read it";
 const WHY_EXPR_UNSAFE: &CStr =
     c"an expression it computes reads a value the leader sets or runs a function that is not parallel safe";
 const WHY_COND_UNSAFE: &CStr =
@@ -89,11 +85,7 @@ pub fn pgexpr_resolve(x: &mut CSiftAggPgExpr) -> Result<u32, SiftError> {
             x.res_typbyval = ((tb >> 16) & 1) != 0;
         }
     }
-    Ok(if x.res_native {
-        info.1 as u32
-    } else {
-        SVEC_DATUM
-    })
+    Ok(if x.res_native { info.1 as u32 } else { SVEC_DATUM })
 }
 
 fn pgexpr_item_at(s: &CSiftAggSpec, at: c_int, out: &mut CSiftAggPgItem) -> Result<(), SiftError> {
@@ -121,11 +113,7 @@ fn pgexpr_vec_type(s: &CSiftAggSpec, d: &CSiftAggDerive) -> Result<u32, SiftErro
     let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
     pgexpr_item_at(s, d.aux as c_int, &mut it)?;
     let info = ast::type_native(u64::from(it.restype))?;
-    Ok(if info.0 != 0 {
-        info.1 as u32
-    } else {
-        SVEC_DATUM
-    })
+    Ok(if info.0 != 0 { info.1 as u32 } else { SVEC_DATUM })
 }
 
 fn pgexpr_sourceless(s: &CSiftAggSpec, d: &CSiftAggDerive) -> Result<bool, SiftError> {
@@ -150,8 +138,7 @@ pub fn pgexpr_reset_cache(x: *mut CSiftAggPgExpr) -> Result<(), SiftError> {
         let (ccx, is_text) = (((*vc).cache_cx).cast::<c_void>(), (*vc).is_text);
         let _ = crate::plan::host::pg::reset_context(ccx.cast())?;
         let slots_bytes = (VAL_CACHE_INIT_CAP * size_of::<CSiftValSlot>()) as u64;
-        let slots =
-            crate::plan::host::pg::context_zero(ccx.cast(), slots_bytes)?.cast::<CSiftValSlot>();
+        let slots = crate::plan::host::pg::context_zero(ccx.cast(), slots_bytes)?.cast::<CSiftValSlot>();
         sift_rs_val_cache_init_fields(&mut *vc, slots, is_text);
         Ok(())
     }
@@ -170,13 +157,7 @@ fn pgexpr_open_pg(
         let _ = executor::init_attribute(desc, 1, ptr::null_mut(), u64::from(INT4OID), -1)?;
     } else {
         for i in 0..(xr.nin as usize) {
-            let _ = executor::init_attribute(
-                desc,
-                (i + 1) as u64,
-                ptr::null_mut(),
-                u64::from(xr.inputs[i].typid),
-                -1,
-            )?;
+            let _ = executor::init_attribute(desc, (i + 1) as u64, ptr::null_mut(), u64::from(xr.inputs[i].typid), -1)?;
         }
     }
     let _ = executor::finish_tuple_desc(desc)?;
@@ -192,9 +173,8 @@ fn pgexpr_open_pg(
     xr.eval_typlen = (tb & 0xffff) as u16 as i16;
     xr.eval_byval = ((tb >> 16) & 1) != 0;
     if !xr.eval_byval {
-        let rcx =
-            crate::plan::host::pg::create_context(cx, c"sift expression results".as_ptr().cast())?
-                .cast::<sift_abi::HostMemCtx>();
+        let rcx = crate::plan::host::pg::create_context(cx, c"sift expression results".as_ptr().cast())?
+            .cast::<sift_abi::HostMemCtx>();
         xr.result_cx = rcx;
     }
     Ok(())
@@ -227,21 +207,15 @@ pub fn pgexpr_open(
         } else if nin == 1
             && !xr.coal.active
             && !(native_ast::volatile(e.cast_const())? != 0)
-            && matches!(
-                xr.inputs[0].typid,
-                DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID
-            )
+            && matches!(xr.inputs[0].typid, DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID)
             && expr_cache_ok(u64_pm(ps), e.expose_provenance() as u64)?
         {
             let vc_ptr =
-                crate::plan::host::pg::context_zero(cx, size_of::<CSiftValCache>() as u64)?
-                    .cast::<CSiftValCache>();
-            let ccx =
-                crate::plan::host::pg::create_context(cx, c"sift expr cache".as_ptr().cast())?
-                    .cast::<sift_abi::HostMemCtx>();
+                crate::plan::host::pg::context_zero(cx, size_of::<CSiftValCache>() as u64)?.cast::<CSiftValCache>();
+            let ccx = crate::plan::host::pg::create_context(cx, c"sift expr cache".as_ptr().cast())?
+                .cast::<sift_abi::HostMemCtx>();
             let slots_bytes = (VAL_CACHE_INIT_CAP * size_of::<CSiftValSlot>()) as u64;
-            let slots = crate::plan::host::pg::context_zero(ccx.cast(), slots_bytes)?
-                .cast::<CSiftValSlot>();
+            let slots = crate::plan::host::pg::context_zero(ccx.cast(), slots_bytes)?.cast::<CSiftValSlot>();
             let is_text = matches!(xr.inputs[0].typid, TEXTOID | VARCHAROID | BPCHAROID);
 
             (*vc_ptr).cache_cx = ccx;
@@ -291,11 +265,7 @@ fn ext_exprs(x: &CSiftAggExt) -> Result<u64, SiftError> {
     }
     let ew = (x.elem_where).cast::<PgList>();
     for step in unsafe { list_iter_ptr::<PgNode>(ew.cast()) } {
-        let item = if pg_fields::tag(step.cast()) == TAG_LIST {
-            pg_fields::nth(step.cast(), 0)
-        } else {
-            step
-        };
+        let item = if pg_fields::tag(step.cast()) == TAG_LIST { pg_fields::nth(step.cast(), 0) } else { step };
         nodes.push((item) as usize as u64);
     }
     for d in 0..(x.ndims.max(0) as usize).min(x.on.len()) {
@@ -304,10 +274,7 @@ fn ext_exprs(x: &CSiftAggExt) -> Result<u64, SiftError> {
     pg_node_list(&nodes, false)
 }
 
-pub fn spec_expr_serial_why(
-    root: *mut sift_abi::PgNode,
-    s: &CSiftAggSpec,
-) -> Result<*const c_char, SiftError> {
+pub fn spec_expr_serial_why(root: *mut sift_abi::PgNode, s: &CSiftAggSpec) -> Result<*const c_char, SiftError> {
     let root_u = u64_pm(root);
     let pgl = (s.pgexpr).cast::<PgList>();
     for item in unsafe { list_iter_ptr::<PgList>(pgl.cast()) } {
@@ -380,11 +347,7 @@ pub fn pgexpr_renumber(
     if e.is_null() {
         return Ok(0);
     }
-    let ctx = RenumCtx {
-        relid: relid as u32,
-        elem_relid: elem_relid as u32,
-        vars: vars.cast(),
-    };
+    let ctx = RenumCtx { relid: relid as u32, elem_relid: elem_relid as u32, vars: vars.cast() };
     renum_step(e, &ctx)
 }
 
@@ -411,10 +374,7 @@ fn renum_step(n: *mut sift_abi::PgNode, ctx: &RenumCtx) -> Result<u64, SiftError
     .map(|p| crate::plan::join::pg::u64_p(p))
 }
 
-fn num_mut_step(
-    n: *mut sift_abi::PgNode,
-    rewrite: fn(u64) -> Result<u64, SiftError>,
-) -> Result<u64, SiftError> {
+fn num_mut_step(n: *mut sift_abi::PgNode, rewrite: fn(u64) -> Result<u64, SiftError>) -> Result<u64, SiftError> {
     tree::mutate_expr(n, &mut |x| {
         if pg_fields::tag(x.cast_const()) == TAG_AGGREF {
             let r = if aggref_is_plain_var_or_star(x)? {
@@ -436,10 +396,7 @@ fn vn_rewrite_aggs(expr: *mut PgNode, rewrite: bool) -> Result<*mut sift_abi::Pg
         return Ok(expr.cast());
     }
     let tag = pg_fields::tag(expr.cast_const());
-    if tag == TAG_VAR
-        || tag == TAG_CONST
-        || (tag == TAG_AGGREF && aggref_is_plain_var_or_star(expr)?)
-    {
+    if tag == TAG_VAR || tag == TAG_CONST || (tag == TAG_AGGREF && aggref_is_plain_var_or_star(expr)?) {
         return Ok(expr.cast());
     }
     let m3 = crate::pg::node_ptr(num_mut_step(expr.cast(), expr_case_aggregate)?);
@@ -447,23 +404,13 @@ fn vn_rewrite_aggs(expr: *mut PgNode, rewrite: bool) -> Result<*mut sift_abi::Pg
     Ok(ast::collapse_offset_sums(m4)?)
 }
 
-pub fn pgexpr_item_at_pub(
-    s: *const CSiftAggSpec,
-    at: c_int,
-    out: *mut CSiftAggPgItem,
-) -> Result<(), SiftError> {
+pub fn pgexpr_item_at_pub(s: *const CSiftAggSpec, at: c_int, out: *mut CSiftAggPgItem) -> Result<(), SiftError> {
     unsafe { pgexpr_item_at(&*s, at, &mut *out) }
 }
-pub fn pgexpr_vec_type_pub(
-    s: *const CSiftAggSpec,
-    d: *const CSiftAggDerive,
-) -> Result<u32, SiftError> {
+pub fn pgexpr_vec_type_pub(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> Result<u32, SiftError> {
     unsafe { pgexpr_vec_type(&*s, &*d) }
 }
-pub fn pgexpr_sourceless_pub(
-    s: *const CSiftAggSpec,
-    d: *const CSiftAggDerive,
-) -> Result<bool, SiftError> {
+pub fn pgexpr_sourceless_pub(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> Result<bool, SiftError> {
     unsafe { pgexpr_sourceless(&*s, &*d) }
 }
 pub fn derive_vec_type(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> Result<u32, SiftError> {
@@ -474,21 +421,11 @@ pub fn derive_vec_type(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> Resu
         _ => SVEC_I64,
     })
 }
-pub fn case_count_pred(
-    e: *const PgNode,
-    sum: bool,
-) -> Result<(*const PgNode, *const PgNode), SiftError> {
+pub fn case_count_pred(e: *const PgNode, sum: bool) -> Result<(*const PgNode, *const PgNode), SiftError> {
     let (pred, res) = expr_case_count_pred(u64_p(e), sum)?.unwrap_or_default();
-    Ok((
-        crate::pg::u64_const::<PgNode>(pred),
-        crate::pg::u64_const::<PgNode>(res),
-    ))
+    Ok((crate::pg::u64_const::<PgNode>(pred), crate::pg::u64_const::<PgNode>(res)))
 }
-pub fn pgexpr_vars(
-    e: *const PgNode,
-    relid: u32,
-    elem_relid: u32,
-) -> Result<(bool, *mut PgList), SiftError> {
+pub fn pgexpr_vars(e: *const PgNode, relid: u32, elem_relid: u32) -> Result<(bool, *mut PgList), SiftError> {
     let (vars, ok) = expr_collect_vars(u64_p(e), relid, elem_relid)?;
     Ok((ok, crate::pg::u64_ptr::<PgList>(vars)))
 }
@@ -510,8 +447,7 @@ pub fn pgexpr_derive_of(
         {
             return Ok(false);
         }
-        let (vars, vok) =
-            expr_collect_vars(e.expose_provenance() as u64, relid, elem_relid as u32)?;
+        let (vars, vok) = expr_collect_vars(e.expose_provenance() as u64, relid, elem_relid as u32)?;
         if !vok || (vars == 0 && needs_col) {
             return Ok(false);
         }
@@ -601,20 +537,10 @@ pub fn spec_serial_why(
         spec_expr_serial_why(root.cast(), s)
     }
 }
-pub fn pgexpr_eval_one(
-    x: *mut CSiftAggPgExpr,
-    inp: *const *const CSiftVec,
-    row: u16,
-) -> Result<(), SiftError> {
+pub fn pgexpr_eval_one(x: *mut CSiftAggPgExpr, inp: *const *const CSiftVec, row: u16) -> Result<(), SiftError> {
     unsafe {
         let result_cx = ((*x).result_cx) as usize as u64;
-        let (res, isnull) = crate::hooks::eval_one_row_pub(
-            &mut *x,
-            inp,
-            row,
-            result_cx,
-            false,
-        )?;
+        let (res, isnull) = crate::hooks::eval_one_row_pub(&mut *x, inp, row, result_cx, false)?;
         (*x).vals[usize::from(row)] = res as usize;
         (*x).isnull[usize::from(row)] = isnull;
     }
@@ -622,11 +548,7 @@ pub fn pgexpr_eval_one(
 }
 unsafe fn derived_vector_type(x: *const CSiftAggPgExpr) -> Result<u32, SiftError> {
     let (native, restype) = unsafe { ((*x).res_native, (*x).restype) };
-    Ok(if native {
-        ast::type_native(u64::from(restype))?.1 as u32
-    } else {
-        SVEC_DATUM
-    })
+    Ok(if native { ast::type_native(u64::from(restype))?.1 as u32 } else { SVEC_DATUM })
 }
 pub fn pgexpr_evaluate(
     x: *mut CSiftAggPgExpr,
@@ -709,10 +631,7 @@ pub fn pgexpr_bind(
                 i64::from(c.scale),
             )?;
             *in_out.add(i) = vec_ptr.cast();
-            pin[i] = CSiftAggPgIn {
-                typid: c.typid,
-                scale: c.scale,
-            };
+            pin[i] = CSiftAggPgIn { typid: c.typid, scale: c.scale };
         }
         pgexpr_of(cx, s, d, &it, pin.as_ptr())
     }
@@ -723,28 +642,18 @@ pub fn has_float_sum_avg(s_ptr: *const CSiftAggSpec) -> Result<bool, SiftError> 
             return Ok(true);
         }
         let s = &*s_ptr;
-        let list = if !s.gen_written.is_null() {
-            (s.gen_written).cast::<PgList>()
-        } else {
-            (s.genref).cast::<PgList>()
-        };
+        let list =
+            if !s.gen_written.is_null() { (s.gen_written).cast::<PgList>() } else { (s.genref).cast::<PgList>() };
         for a in list_iter_ptr::<PgNode>(list.cast()) {
             let fnoid = pg_fields::agg_info(a.cast_const()) as u32;
-            if matches!(
-                fnoid,
-                F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8
-            ) {
+            if matches!(fnoid, F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8) {
                 return Ok(true);
             }
         }
         Ok(false)
     }
 }
-pub fn sift_vn_derive_of_rs(
-    rs: *const PgNode,
-    e: *const PgNode,
-    d: *mut CSiftAggDerive,
-) -> Result<bool, SiftError> {
+pub fn sift_vn_derive_of_rs(rs: *const PgNode, e: *const PgNode, d: *mut CSiftAggDerive) -> Result<bool, SiftError> {
     unsafe {
         let max_fac = ast::store_settings()? as usize;
         let Some((facs, cols, scale)) = expr_num_derive(u64_p(rs), u64_p(e), max_fac)? else {
@@ -785,17 +694,11 @@ pub fn sift_vn_filter_to_case_rs(a: *const PgNode) -> Result<*mut PgNode, SiftEr
         Ok(crate::pg::node_ptr(expr_filter_to_case(u64_p(a))?))
     }
 }
-pub fn sift_vn_bind_agg_rs(
-    a: *const PgNode,
-    nonempty_groups: bool,
-) -> Result<*mut PgNode, SiftError> {
+pub fn sift_vn_bind_agg_rs(a: *const PgNode, nonempty_groups: bool) -> Result<*mut PgNode, SiftError> {
     if aggref_is_plain_var_or_star(a.cast_mut())? {
         Ok(ptr::null_mut())
     } else {
-        Ok(crate::pg::node_ptr(expr_bind_aggregate(
-            u64_p(a),
-            nonempty_groups,
-        )?))
+        Ok(crate::pg::node_ptr(expr_bind_aggregate(u64_p(a), nonempty_groups)?))
     }
 }
 fn pg_list_from_ptrs(nodes: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
@@ -809,27 +712,17 @@ fn pg_list_from_ptrs(nodes: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
         })
     }
 }
-pub(crate) fn vn_rewrite_aggs_opts_impl(
-    expr: *mut PgNode,
-    rewrite: bool,
-) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn vn_rewrite_aggs_opts_impl(expr: *mut PgNode, rewrite: bool) -> Result<*mut PgNode, SiftError> {
     vn_rewrite_aggs(expr, rewrite)
 }
-pub(crate) fn vn_rewrite_tlist_opts_impl(
-    tlist: *mut PgList,
-    rewrite: bool,
-) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn vn_rewrite_tlist_opts_impl(tlist: *mut PgList, rewrite: bool) -> Result<*mut PgNode, SiftError> {
     let iter = unsafe { list_iter_ptr::<PgNode>(tlist.cast()) };
     let mut out_nodes = Vec::with_capacity(iter.len());
     for te in iter {
         let flags = pg_fields::target_info(te.cast_const());
         let sgref = ((flags >> 1) & 0xffff_ffff) as u32;
         let expr = pg_fields::target_expr(te.cast_const()).cast::<c_void>();
-        let new_expr = if sgref != 0 {
-            expr
-        } else {
-            vn_rewrite_aggs(expr.cast(), rewrite)?.cast()
-        };
+        let new_expr = if sgref != 0 { expr } else { vn_rewrite_aggs(expr.cast(), rewrite)?.cast() };
         out_nodes.push(ast::copy_entry(te.cast(), new_expr.cast())?);
     }
     pg_list_from_ptrs(&out_nodes)
@@ -843,11 +736,7 @@ pub(crate) fn vn_rewrite_target_opts_impl(
     let mut out_nodes = Vec::with_capacity(iter.len());
     for (i, e) in iter.enumerate() {
         let sgref = ast::pathtarget_exprs_fields(target, i as i64)?;
-        out_nodes.push(if sgref != 0 {
-            e
-        } else {
-            vn_rewrite_aggs(e.cast(), rewrite)?
-        });
+        out_nodes.push(if sgref != 0 { e } else { vn_rewrite_aggs(e.cast(), rewrite)? });
     }
     pg_list_from_ptrs(&out_nodes)
 }
@@ -858,13 +747,8 @@ pub fn pgexpr_exec_ptr(e: *const PgNode) -> Result<bool, SiftError> {
     expr_executable(u64_p(e))
 }
 pub fn strip_zero_interval(e: *const PgNode) -> Result<*const PgNode, SiftError> {
-    Ok(crate::pg::u64_const::<PgNode>(expr_strip_zero_interval(
-        u64_p(e),
-    )?))
+    Ok(crate::pg::u64_const::<PgNode>(expr_strip_zero_interval(u64_p(e))?))
 }
-pub fn pgexpr_plan_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    e: *const PgNode,
-) -> Result<bool, SiftError> {
+pub fn pgexpr_plan_ok(root: *mut sift_abi::HostPlannerInfo, e: *const PgNode) -> Result<bool, SiftError> {
     expr_plan_ok(u64_pm(root), u64_p(e), false)
 }

@@ -12,14 +12,7 @@ fn legacy_stamp_count_matches_exact_payload() {
     for end in 0..bytes.len() {
         assert_eq!(decode_legacy_cd_sec(&bytes[..end]), None);
     }
-    assert_eq!(
-        decode_legacy_cd_sec(&bytes),
-        Some(vec![LegacyCdEntry {
-            slot: 7,
-            h0: u64::MAX,
-            h1: 1
-        }])
-    );
+    assert_eq!(decode_legacy_cd_sec(&bytes), Some(vec![LegacyCdEntry { slot: 7, h0: u64::MAX, h1: 1 }]));
     for count in [0u32, 2, u32::MAX] {
         bytes[4..8].copy_from_slice(&count.to_le_bytes());
         assert_eq!(decode_legacy_cd_sec(&bytes), None);

@@ -1,10 +1,9 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_void};
 use sift_f1_col::engine::preagg_eval::{
-    CubeAggMeta, IntRangeBound, LeafPred, ZoneStats, cube_bind_hist_slots, cube_seg_leaf_select,
-    dict_count_implies, eval_cube_unit_verdict, eval_zone_tests_net, expand_presence_chunks,
-    leaf_pred_passes_int, leaf_pred_passes_str_eq, leaf_pred_verdict, rollup_collect_dims,
-    rollup_map_dims,
+    CubeAggMeta, IntRangeBound, LeafPred, ZoneStats, cube_bind_hist_slots, cube_seg_leaf_select, dict_count_implies,
+    eval_cube_unit_verdict, eval_zone_tests_net, expand_presence_chunks, leaf_pred_passes_int, leaf_pred_passes_str_eq,
+    leaf_pred_verdict, rollup_collect_dims, rollup_map_dims,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -31,21 +30,8 @@ pub(crate) fn sift_rs_eng_leaf_verdict(
 ) -> c_int {
     let s = set;
     leaf_pred_verdict(
-        &LeafPred {
-            kind,
-            op,
-            val,
-            set: s,
-            has_str,
-        },
-        &ZoneStats {
-            nvals,
-            nnull,
-            has_minmax,
-            zmin,
-            zmax,
-            overflow,
-        },
+        &LeafPred { kind, op, val, set: s, has_str },
+        &ZoneStats { nvals, nnull, has_minmax, zmin, zmax, overflow },
     )
 }
 pub(crate) fn sift_rs_eng_leaf_passes_int(
@@ -125,13 +111,7 @@ pub(crate) unsafe fn sift_rs_eng_cube_unit_verdict(
 }
 impl From<&SiftCubeAggMetaC> for CubeAggMeta {
     fn from(a: &SiftCubeAggMetaC) -> Self {
-        Self {
-            kind: a.kind,
-            leaf: a.leaf,
-            is_float: a.is_float,
-            linear: a.linear,
-            sketch: a.sketch,
-        }
+        Self { kind: a.kind, leaf: a.leaf, is_float: a.is_float, linear: a.linear, sketch: a.sketch }
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -152,9 +132,7 @@ pub(crate) unsafe fn sift_rs_eng_cube_bind_hist(
         let _nm = nmeas.max(0) as usize;
         let aslice = aggs;
         let metas: Vec<CubeAggMeta> = aslice.iter().map(CubeAggMeta::from).collect();
-        let slots_opt = cube_bind_hist_slots(
-            &metas, key_leaf0, hist_leaf, hist_meas, has_sum, has_sumf, has_minmax,
-        );
+        let slots_opt = cube_bind_hist_slots(&metas, key_leaf0, hist_leaf, hist_meas, has_sum, has_sumf, has_minmax);
         let Some(slots) = slots_opt else {
             return false;
         };
@@ -170,14 +148,7 @@ pub(crate) fn sift_rs_eng_cube_seg_leaf(
     dist_leaf: c_int,
     pred_leaves: &[c_int],
 ) -> c_int {
-    cube_seg_leaf_select(
-        hist_leaf,
-        hist_text,
-        nkeys,
-        has_cal_key,
-        dist_leaf,
-        pred_leaves,
-    )
+    cube_seg_leaf_select(hist_leaf, hist_text, nkeys, has_cal_key, dist_leaf, pred_leaves)
 }
 pub(crate) fn sift_rs_eng_rollup_collect_dims(
     key_leaves: &[c_int],
@@ -209,11 +180,7 @@ pub(crate) unsafe fn sift_rs_eng_rollup_map_dims(
     pdim_out: *mut c_int,
 ) -> bool {
     unsafe {
-        let (nr, nk, np) = (
-            nrdims.max(0) as usize,
-            nkeys.max(0) as usize,
-            npred.max(0) as usize,
-        );
+        let (nr, nk, np) = (nrdims.max(0) as usize, nkeys.max(0) as usize, npred.max(0) as usize);
         let mapped = rollup_map_dims(
             opt_slice(rdims, nr),
             opt_slice(rhas_dict, nr),
@@ -249,10 +216,7 @@ pub(crate) unsafe fn sift_rs_eng_presence_chunks(
     }
 }
 pub(crate) fn sift_rs_eng_range_narrow_int(strat: c_int, x: i64, lo_io: &mut i64, hi_io: &mut i64) {
-    let mut b = IntRangeBound {
-        lo: *lo_io,
-        hi: *hi_io,
-    };
+    let mut b = IntRangeBound { lo: *lo_io, hi: *hi_io };
     b.apply(strat, x);
     *lo_io = b.lo;
     *hi_io = b.hi;

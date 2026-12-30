@@ -32,10 +32,8 @@ pub unsafe fn sift_rs_build_batch_sel_mask(
 ) -> u16 {
     unsafe {
         let nw = (n_raw as usize).div_ceil(64).min(VEC_WORDS);
-        let (src_opt, dst_s) = (
-            (!src_mask.is_null()).then(|| opt_slice(src_mask, nw)),
-            opt_slice_mut(dst_mask, VEC_WORDS),
-        );
+        let (src_opt, dst_s) =
+            ((!src_mask.is_null()).then(|| opt_slice(src_mask, nw)), opt_slice_mut(dst_mask, VEC_WORDS));
         let mut buf = [0u64; VEC_WORDS];
         let (na, all_active) = build_batch_sel_mask(src_opt, n_raw, &mut buf);
         if dst_s.len() == VEC_WORDS {
@@ -47,19 +45,12 @@ pub unsafe fn sift_rs_build_batch_sel_mask(
         na
     }
 }
-pub unsafe fn sift_rs_stats_rollup_miss(
-    rel: u32,
-    slug: *const c_char,
-    fixable: bool,
-    scans: i64,
-    units: i64,
-) {
+pub unsafe fn sift_rs_stats_rollup_miss(rel: u32, slug: *const c_char, fixable: bool, scans: i64, units: i64) {
     let Some(s) = (unsafe { cstr_opt(slug) }) else {
         return;
     };
     ROLLUP_MISS_TABLE.with(|cell| {
-        cell.borrow_mut()
-            .record_rollup_miss(rel, s, fixable, scans, units);
+        cell.borrow_mut().record_rollup_miss(rel, s, fixable, scans, units);
     });
 }
 pub unsafe fn sift_rs_stats_rollup_needs_advice(rel: u32, slug: *const c_char) -> bool {
@@ -68,12 +59,7 @@ pub unsafe fn sift_rs_stats_rollup_needs_advice(rel: u32, slug: *const c_char) -
     };
     ROLLUP_MISS_TABLE.with(|cell| cell.borrow().needs_rollup_advice(rel, s))
 }
-pub unsafe fn sift_rs_stats_rollup_advice(
-    rel: u32,
-    slug: *const c_char,
-    table: u32,
-    advice: *const c_char,
-) {
+pub unsafe fn sift_rs_stats_rollup_advice(rel: u32, slug: *const c_char, table: u32, advice: *const c_char) {
     unsafe {
         let (Some(s), Some(a)) = (cstr_opt(slug), cstr_opt(advice)) else {
             return;
@@ -83,12 +69,7 @@ pub unsafe fn sift_rs_stats_rollup_advice(
         });
     }
 }
-pub unsafe fn sift_rs_stats_index_advice(
-    rel: u32,
-    slug: *const c_char,
-    units: i64,
-    ddl: *const c_char,
-) {
+pub unsafe fn sift_rs_stats_index_advice(rel: u32, slug: *const c_char, units: i64, ddl: *const c_char) {
     unsafe {
         let (Some(s), Some(d)) = (cstr_opt(slug), cstr_opt(ddl)) else {
             return;
@@ -166,10 +147,7 @@ pub unsafe fn sift_rs_stats_miss_get(
             sift_pg_base::guard::write_opt(scans_out, e.scans);
             sift_pg_base::guard::write_opt(units_out, e.units);
             copy_c_string(&e.slug, opt_slice_mut(slug_buf.cast::<u8>(), slug_cap));
-            copy_c_string(
-                &e.advice,
-                opt_slice_mut(advice_buf.cast::<u8>(), advice_cap),
-            );
+            copy_c_string(&e.advice, opt_slice_mut(advice_buf.cast::<u8>(), advice_cap));
         }
         true
     })

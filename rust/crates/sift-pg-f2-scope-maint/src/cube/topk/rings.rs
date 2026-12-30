@@ -1,6 +1,6 @@
 use super::monthmap::{
-    monthmap_bucket_granules_inner, monthmap_buckets_inner, monthmap_granules_inner,
-    monthmap_ngranules_inner, monthmap_nmonths_inner,
+    monthmap_bucket_granules_inner, monthmap_buckets_inner, monthmap_granules_inner, monthmap_ngranules_inner,
+    monthmap_nmonths_inner,
 };
 use super::*;
 pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
@@ -79,12 +79,7 @@ impl<'a> NewestSet<'a> {
 #[inline]
 fn span_month_local(month_id: i32) -> SiftScopeSpanC {
     let end = sift_scope_month_end(month_id);
-    SiftScopeSpanC {
-        all: false,
-        hi_open: end == i64::MAX,
-        lo: sift_scope_month_start(month_id),
-        hi: end,
-    }
+    SiftScopeSpanC { all: false, hi_open: end == i64::MAX, lo: sift_scope_month_start(month_id), hi: end }
 }
 use crate::f2::cube::overlay::span_meets as span_meets_local;
 unsafe fn scan_months(
@@ -116,8 +111,7 @@ unsafe fn scan_months(
             if set.n == set.e.len() && !ms.hi_open && ms.hi <= set.e[0].time {
                 break;
             }
-            let ng =
-                monthmap_bucket_granules_inner(m, r, bucket, ords.as_mut_ptr(), ng_cap)? as usize;
+            let ng = monthmap_bucket_granules_inner(m, r, bucket, ords.as_mut_ptr(), ng_cap)? as usize;
             for &ord in &ords[..ng] {
                 let gr = refs[ord as usize];
                 scan_granule_strides(
@@ -175,11 +169,7 @@ unsafe fn scan_granule_strides<C>(
     unsafe {
         let (mut st_ptr, mut nst) = (ptr::null(), 0u32);
         sift_f2a_ent_strides(e, gr.global_granule_idx, &mut st_ptr, &mut nst)?;
-        let strides = if nst == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(st_ptr, nst as usize)
-        };
+        let strides = if nst == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(st_ptr, nst as usize) };
         let n = strides.len();
         for step in 0..n {
             let s = if reverse { n - 1 - step } else { step };
@@ -227,9 +217,7 @@ unsafe fn ring_granules(
             g.push(RingGran { zmax, gr });
         }
         sift_host::sort::sort_unstable_by(&mut g[..], &mut |a, b| {
-            b.zmax
-                .cmp(&a.zmax)
-                .then_with(|| a.gr.global_granule_idx.cmp(&b.gr.global_granule_idx))
+            b.zmax.cmp(&a.zmax).then_with(|| a.gr.global_granule_idx.cmp(&b.gr.global_granule_idx))
         });
         Ok(g)
     }
@@ -284,11 +272,7 @@ unsafe fn latest_ring_raw(
         if n == 0 {
             return Ok(0);
         }
-        let present = if ring == 0 {
-            (r.flags & SIFT_L2_HAS_TOPK) != 0
-        } else {
-            sift_scope_ring_present(m, r, ring)
-        };
+        let present = if ring == 0 { (r.flags & SIFT_L2_HAS_TOPK) != 0 } else { sift_scope_ring_present(m, r, ring) };
         let (mut set_n, mut last) = (0usize, SiftScopeNewestC::default());
         let (mut bounded, mut spill) = (false, true);
         if !filtered && present {
@@ -379,10 +363,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ring >= meta_topk_info(m).ntopk_rings {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope ring: ring index out of bounds",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope ring: ring index out of bounds"));
         }
         sift_pg_base::guard::write_opt(tie_at_cut, false);
         *from_ring = 0;
@@ -417,10 +398,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ring >= meta_topk_info(m).ntopk_rings {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope ring: ties of ring out of bounds",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope ring: ties of ring out of bounds"));
         }
         let rr = &*r;
         let mut ties: Vec<SiftScopeNewestC> = Vec::with_capacity(64);
@@ -430,13 +408,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
                 let refs = read_key_refs(m, rr)?;
                 let mut ords = vec![0u32; ngranules as usize];
                 let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS as usize];
-                let ng = monthmap_granules_inner(
-                    m,
-                    rr,
-                    scope_month_of(value),
-                    ords.as_mut_ptr(),
-                    ngranules,
-                )? as usize;
+                let ng = monthmap_granules_inner(m, rr, scope_month_of(value), ords.as_mut_ptr(), ngranules)? as usize;
                 for &ord in &ords[..ng] {
                     scan_granule_strides(
                         e,
@@ -502,10 +474,7 @@ pub unsafe fn sift_scope_rings_pick(
         sift_host::sort::sort_unstable_by(&mut ok[..], &mut |x, y| {
             let xs = u128::from(x.nrows - x.nnull) * u128::from(y.nrows);
             let ys = u128::from(y.nrows - y.nnull) * u128::from(x.nrows);
-            x.kind
-                .cmp(&y.kind)
-                .then_with(|| ys.cmp(&xs))
-                .then_with(|| x.leaf.cmp(&y.leaf))
+            x.kind.cmp(&y.kind).then_with(|| ys.cmp(&xs)).then_with(|| x.leaf.cmp(&y.leaf))
         });
         let mut extra = [-1i16; 3];
         let mut rings = 1u32;

@@ -163,10 +163,7 @@ pub fn validate_summary_target(
         return None;
     }
     let mut dim_mask = dim_mask_in;
-    let naggs = agg_kinds
-        .len()
-        .min(agg_fclauses.len())
-        .min(agg_attnos.len());
+    let naggs = agg_kinds.len().min(agg_fclauses.len()).min(agg_attnos.len());
     for j in 0..naggs {
         if agg_kinds[j] != SAGG_COUNT_DISTINCT {
             continue;
@@ -232,12 +229,9 @@ pub const fn topk_shape_ok(
     off_val: i64,
 ) -> Option<(i32, i32)> {
     let lim_c = lim_is_const && lim_val >= 1 && lim_val <= SCOPE_TOPK_MAX;
-    let off_c = off_is_null_node
-        || (off_is_const && (off_is_const_null || (off_val >= 0 && off_val <= SCOPE_TOPK_MAX)));
-    let limited = ((lim_c
-        && off_c
-        && limit_tuples >= 1.0
-        && limit_tuples <= SCOPE_TOPK_MAX as f64)
+    let off_c =
+        off_is_null_node || (off_is_const && (off_is_const_null || (off_val >= 0 && off_val <= SCOPE_TOPK_MAX)));
+    let limited = ((lim_c && off_c && limit_tuples >= 1.0 && limit_tuples <= SCOPE_TOPK_MAX as f64)
         || ((lim_is_param || off_is_param) && (lim_c || lim_is_param) && (off_c || off_is_param)))
         && is_limit_count_opt
         && (nsort == 1 || nsort == 2);
@@ -275,11 +269,7 @@ pub const fn validate_topk_tie(col: i32, not_null: bool, strat: i32, vartype: u3
     if col < 1 || !not_null || (strat != BT_LESS && strat != BT_GREATER) {
         return None;
     }
-    if !is_int_oid(vartype)
-        && vartype != OID_DATE
-        && vartype != OID_TIMESTAMP
-        && vartype != OID_TIMESTAMPTZ
-    {
+    if !is_int_oid(vartype) && vartype != OID_DATE && vartype != OID_TIMESTAMP && vartype != OID_TIMESTAMPTZ {
         return None;
     }
     Some(strat == BT_GREATER)
@@ -289,12 +279,8 @@ pub const fn validate_topk_tie(col: i32, not_null: bool, strat: i32, vartype: u3
 #[inline]
 pub const fn topk_refusal_why(code: u8) -> &'static str {
     match code {
-        0 => {
-            "the newest rows are read from the ring of one scope key: a list of keys runs the join"
-        }
-        1 => {
-            "the newest rows of a key are read from its ring alone: a condition on the facts runs the join"
-        }
+        0 => "the newest rows are read from the ring of one scope key: a list of keys runs the join",
+        1 => "the newest rows of a key are read from its ring alone: a condition on the facts runs the join",
         2 => "the ORDER BY is not a leaf the scope keeps a ring of, newest first",
         3 => "a window of the facts is read from the ring of their time leaf alone",
         4 => "the second ORDER BY column is not an integer or a time that is never NULL",
@@ -307,11 +293,7 @@ pub const fn topk_refusal_why(code: u8) -> &'static str {
 /// For `CoerceViaIO`, maps `NUMERIC -> FLOAT8`, `FLOAT8 -> INT8`.
 /// For `FuncExpr`, maps `F_NUMERIC_JSONB -> (FLOAT8, F_FLOAT8_JSONB)`, `F_FLOAT8_JSONB -> (INT8, F_INT8_JSONB)`.
 #[inline]
-pub const fn measure_json_retry_cast(
-    is_coerce_io: bool,
-    res_typid: u32,
-    funcid: u32,
-) -> Option<(u32, u32)> {
+pub const fn measure_json_retry_cast(is_coerce_io: bool, res_typid: u32, funcid: u32) -> Option<(u32, u32)> {
     if is_coerce_io {
         match res_typid {
             OID_NUMERIC => Some((OID_FLOAT8, 0)),
@@ -339,38 +321,20 @@ pub const fn measure_json_store_ok(typid: u32, store: u32) -> Option<bool> {
     } else {
         store == COLS_INT
     };
-    if ok {
-        Some(store == COLS_F8 || store == COLS_F4)
-    } else {
-        None
-    }
+    if ok { Some(store == COLS_F8 || store == COLS_F4) } else { None }
 }
 
 /// Finds or allocates a `(k, slot)` entry in `join_filter_refs` and encodes `SCOPE_FCLAUSE_DIM_JOIN_FLT`
 /// (`plan_ext.c::sift_agg_scope_compile_dim_join_filter`).
 ///
 /// Returns `(ref_idx, is_new, fclause)`.
-pub fn encode_dim_join_filter(
-    refs_k: &[i32],
-    refs_slot: &[i32],
-    k: i32,
-    slot: i32,
-    dim: i32,
-) -> (i32, bool, i32) {
+pub fn encode_dim_join_filter(refs_k: &[i32], refs_slot: &[i32], k: i32, slot: i32, dim: i32) -> (i32, bool, i32) {
     let n = refs_k.len().min(refs_slot.len());
     for i in 0..n {
         if refs_k[i] == k && refs_slot[i] == slot {
-            return (
-                i as i32,
-                false,
-                make_dim_fclause(FCLAUSE_DIM_JOIN_FLT, dim, 0, i as i32),
-            );
+            return (i as i32, false, make_dim_fclause(FCLAUSE_DIM_JOIN_FLT, dim, 0, i as i32));
         }
     }
     let idx = n as i32;
-    (
-        idx,
-        true,
-        make_dim_fclause(FCLAUSE_DIM_JOIN_FLT, dim, 0, idx),
-    )
+    (idx, true, make_dim_fclause(FCLAUSE_DIM_JOIN_FLT, dim, 0, idx))
 }

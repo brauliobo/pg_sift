@@ -1,11 +1,10 @@
 use super::exec_collect::{
-    AggSlotPlan, CSiftTwoKeyPlan, DATEVAL_NOBEGIN, DATEVAL_NOEND, DimFilter, KeySlotBind,
-    SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SIFT_DATEBIN_MONTH,
-    SIFT_MUNIT_MONTH, SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_SDIM_DICT, SIFT_SDIM_INT,
-    STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_AVG,
-    STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, STWO_AGG_GROUPING, STWO_KEY_ATTR, STWO_KEY_CONST,
-    STWO_KEY_MONTH, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE, TWO_SCOPE_MAX_DIM_FILTERS, TwoScopePlan,
-    find_scope_dim, mm_set,
+    AggSlotPlan, CSiftTwoKeyPlan, DATEVAL_NOBEGIN, DATEVAL_NOEND, DimFilter, KeySlotBind, SAGG_J_INNER_EQUI,
+    SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SIFT_DATEBIN_MONTH, SIFT_MUNIT_MONTH,
+    SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_SDIM_DICT, SIFT_SDIM_INT, STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR,
+    STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, STWO_AGG_GROUPING,
+    STWO_KEY_ATTR, STWO_KEY_CONST, STWO_KEY_MONTH, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE, TWO_SCOPE_MAX_DIM_FILTERS,
+    TwoScopePlan, find_scope_dim, mm_set,
 };
 use crate::f2::scope::common::{Datum, Oid};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
@@ -13,18 +12,15 @@ use crate::f2::scope::exec::run::abi::{CScopeMemberArrays, CSiftF2ScopeCfg};
 use crate::f2::scope::exec::run::core::int_key_of;
 use crate::f2::scope::exec::run::pg::{
     bind_index_quals, clause_text_equality, deconstruct_array_raw, dimension_predicates_match,
-    excluded_column_supported, list_len, list_nth, scope_member_set,
-    sift_f2e_pg_collation_deterministic, two_star_dim, tz_is_utc,
+    excluded_column_supported, list_len, list_nth, scope_member_set, sift_f2e_pg_collation_deterministic, two_star_dim,
+    tz_is_utc,
 };
 use crate::host::agg_class_of_oid;
-use crate::shared::{
-    CSiftAggScopeRoute, CSiftAggSpec, CSiftF2Store, CSiftPreaggVqual, CSiftStarDim, SSC_INT,
-};
+use crate::shared::{CSiftAggScopeRoute, CSiftAggSpec, CSiftF2Store, CSiftPreaggVqual, CSiftStarDim, SSC_INT};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX,
-    SAGG_MIN, SAGG_SUM,
+    SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::pg::DATEOID;
@@ -84,11 +80,7 @@ pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
 }
 
 #[inline]
-pub(super) unsafe fn count_single_int_array(
-    arr: Datum,
-    elem: Oid,
-    key_out: &mut i64,
-) -> Result<i32, SiftError> {
+pub(super) unsafe fn count_single_int_array(arr: Datum, elem: Oid, key_out: &mut i64) -> Result<i32, SiftError> {
     unsafe {
         let (_, elems, nulls, n_d) = deconstruct_array_raw(arr)?;
         let elems_s = opt_slice(elems, n_d);
@@ -130,11 +122,7 @@ pub(super) unsafe fn check_inner_joins_common(
             let xd = &x.dim[d];
             let routed = (d as i32) == route.dim;
             let att0 = xd.fatt[0];
-            let leaf = if att0 >= 1 && att0 <= store.natts {
-                att_first[att0 as usize]
-            } else {
-                -1
-            };
+            let leaf = if att0 >= 1 && att0 <= store.natts { att_first[att0 as usize] } else { -1 };
             if xd.first_row
                 || xd.probed
                 || !crate::host::sift_agg_two_fact_probe(
@@ -212,17 +200,10 @@ pub(super) unsafe fn check_inner_joins_common(
                     }
                     for b in (a + 1)..dim.nrng {
                         let (mut lb, mut hb) = (0i64, 0i64);
-                        if crate::host::sift_star_dim_range(t.rdim, b, &mut lb, &mut hb)
-                            && la.max(lb) <= ha.min(hb)
-                        {
+                        if crate::host::sift_star_dim_range(t.rdim, b, &mut lb, &mut hb) && la.max(lb) <= ha.min(hb) {
                             let oa = rng_ord[a as usize] as i32;
                             let ob = rng_ord[b as usize] as i32;
-                            if dimension_predicates_match(
-                                t.rdim as *mut _,
-                                oa,
-                                ob,
-                                i64::from(mask),
-                            )? {
+                            if dimension_predicates_match(t.rdim as *mut _, oa, ob, i64::from(mask))? {
                                 return Ok(false);
                             }
                         }
@@ -241,10 +222,7 @@ pub(super) fn check_key_plan(
     allow_spine: bool,
 ) -> Option<KeySlotBind> {
     unsafe {
-        let mut kb = KeySlotBind {
-            dim: -1,
-            is_str: false,
-        };
+        let mut kb = KeySlotBind { dim: -1, is_str: false };
         if kp.kind == STWO_KEY_SPINE {
             return allow_spine.then_some(kb);
         }
@@ -253,8 +231,7 @@ pub(super) fn check_key_plan(
         }
         if kp.kind == STWO_KEY_RDIM_PAY {
             let ok = !tp.rdim.is_null()
-                && crate::host::sift_agg_preagg_star_vec_type(tp.rdim, kp.idx)
-                    != sift_abi::agg::SVEC_DATUM;
+                && crate::host::sift_agg_preagg_star_vec_type(tp.rdim, kp.idx) != sift_abi::agg::SVEC_DATUM;
             return ok.then_some(kb);
         }
         let (inner, ext, store) = (&*tp.inner_spec, &*tp.ext, &*tp.store);
@@ -310,9 +287,7 @@ pub(super) fn check_key_plan(
             }
             let dk = tp.cfg.dim_desc[d as usize].kind;
             if dk == SIFT_SDIM_DICT {
-                if agg_class_of_oid(ik.typid) != SAGG_C_TEXT
-                    || agg_class_of_oid(typid) != SAGG_C_TEXT
-                {
+                if agg_class_of_oid(ik.typid) != SAGG_C_TEXT || agg_class_of_oid(typid) != SAGG_C_TEXT {
                     return None;
                 }
                 kb.is_str = true;
@@ -350,10 +325,8 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
         }
         let val_ecol = ext.elem_notnull_cols.trailing_zeros() as i32;
         let w0 = list_nth(inner_ext.elem_where.cast(), 0);
-        if !crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(
-            w0.cast_const().cast(),
-            val_ecol,
-        ) || val_ecol >= el.ncols
+        if !crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0.cast_const().cast(), val_ecol)
+            || val_ecol >= el.ncols
         {
             return Ok(false);
         }
@@ -379,16 +352,12 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
         let att_first = opt_slice(store.att_first, store.natts.max(0) as usize + 1);
         for (j, oa) in outer_aggs.iter().enumerate() {
             let am = &ext.base.agg[j];
-            tp.aplan[j] = AggSlotPlan {
-                enum_idx: -1,
-                ..AggSlotPlan::default()
-            };
+            tp.aplan[j] = AggSlotPlan { enum_idx: -1, ..AggSlotPlan::default() };
             if am.src == STWO_AGG_GROUPING || am.src == STWO_AGG_FACT_COUNT {
                 continue;
             }
             if am.src == STWO_AGG_FACT_NONNULL || am.src == STWO_AGG_FACT_AVG {
-                if am.ecol != tp.val_ecol || el.col_leaf[am.ecol as usize] != i32::from(lm.val_leaf)
-                {
+                if am.ecol != tp.val_ecol || el.col_leaf[am.ecol as usize] != i32::from(lm.val_leaf) {
                     return Ok(false);
                 }
                 if oa.kind == SAGG_MIN || oa.kind == SAGG_MAX {
@@ -403,8 +372,7 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
                     if eleaf < 0 {
                         return Ok(false);
                     }
-                    let Some((sp_bytes, sp_len)) =
-                        clause_text_equality(tp.inner_spec as *mut _, ext.agg_fclause[j])?
+                    let Some((sp_bytes, sp_len)) = clause_text_equality(tp.inner_spec as *mut _, ext.agg_fclause[j])?
                     else {
                         return Ok(false);
                     };
@@ -466,11 +434,7 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
                 {
                     return Ok(false);
                 }
-                let leaf = if ik.attno >= 1 && ik.attno <= store.natts {
-                    att_first[ik.attno as usize]
-                } else {
-                    -1
-                };
+                let leaf = if ik.attno >= 1 && ik.attno <= store.natts { att_first[ik.attno as usize] } else { -1 };
                 if leaf < 0 || leaf != tp.cfg.member_leaf {
                     return Ok(false);
                 }
@@ -492,23 +456,10 @@ pub(super) unsafe fn bind_quals_and_dims(
 ) -> Result<bool, SiftError> {
     unsafe {
         tp.base_spans.clear();
-        tp.base_spans.push(DaySpan {
-            lo: i64::MIN,
-            hi: i64::MAX,
-        });
-        let mut p_arr = [
-            ptr::null_mut(),
-            ptr::null_mut(),
-            tp.cfg.predicate,
-            keys.cast(),
-        ];
-        let (npred_i, ok_q) = bind_index_quals(
-            tp.index.cast(),
-            heap.cast(),
-            tp.inner_spec as *mut _,
-            nkeys,
-            p_arr.as_mut_ptr().cast(),
-        )?;
+        tp.base_spans.push(DaySpan { lo: i64::MIN, hi: i64::MAX });
+        let mut p_arr = [ptr::null_mut(), ptr::null_mut(), tp.cfg.predicate, keys.cast()];
+        let (npred_i, ok_q) =
+            bind_index_quals(tp.index.cast(), heap.cast(), tp.inner_spec as *mut _, nkeys, p_arr.as_mut_ptr().cast())?;
         if !ok_q {
             return Ok(false);
         }
@@ -539,10 +490,7 @@ pub(super) unsafe fn bind_quals_and_dims(
                 if pr.nvals <= 0 || (pr.nvals as usize) > SIFT_PREAGG_VQUAL_MAX_SPANS {
                     return Ok(false);
                 }
-                let vbuf: Vec<i64> = opt_slice(pr.vals, pr.nvals as usize)
-                    .iter()
-                    .map(|v| v.v.i)
-                    .collect();
+                let vbuf: Vec<i64> = opt_slice(pr.vals, pr.nvals as usize).iter().map(|v| v.v.i).collect();
                 let Some(ps) = parse_date_pred_spans(
                     pr.op,
                     &vbuf,
@@ -552,9 +500,7 @@ pub(super) unsafe fn bind_quals_and_dims(
                 ) else {
                     return Ok(false);
                 };
-                let Some(isect) =
-                    intersect_day_spans(&tp.base_spans, &ps, SIFT_PREAGG_VQUAL_MAX_SPANS)
-                else {
+                let Some(isect) = intersect_day_spans(&tp.base_spans, &ps, SIFT_PREAGG_VQUAL_MAX_SPANS) else {
                     return Ok(false);
                 };
                 tp.base_spans = isect;
@@ -581,13 +527,7 @@ pub(super) unsafe fn bind_quals_and_dims(
                 is_str: is_dict,
                 str_code: -1,
                 str_missing: false,
-                set: SiftScopeDimSetC {
-                    vals: ptr::null_mut(),
-                    n: 0,
-                    has_null: false,
-                    missing: false,
-                    empty: false,
-                },
+                set: SiftScopeDimSetC { vals: ptr::null_mut(), n: 0, has_null: false, missing: false, empty: false },
             });
             tp.dim_mask |= 1u32 << (d as u32);
         }
@@ -602,15 +542,8 @@ pub(super) unsafe fn bind_quals_and_dims(
                     return Ok(false);
                 }
                 let nsp = vq.nspans.max(0) as usize;
-                let vs: Vec<DaySpan> = (0..nsp)
-                    .map(|i| DaySpan {
-                        lo: vq.lo[i],
-                        hi: vq.hi[i],
-                    })
-                    .collect();
-                let Some(isect) =
-                    intersect_day_spans(&tp.base_spans, &vs, SIFT_PREAGG_VQUAL_MAX_SPANS)
-                else {
+                let vs: Vec<DaySpan> = (0..nsp).map(|i| DaySpan { lo: vq.lo[i], hi: vq.hi[i] }).collect();
+                let Some(isect) = intersect_day_spans(&tp.base_spans, &vs, SIFT_PREAGG_VQUAL_MAX_SPANS) else {
                     return Ok(false);
                 };
                 tp.base_spans = isect;
@@ -620,16 +553,9 @@ pub(super) unsafe fn bind_quals_and_dims(
     }
 }
 
-pub(super) unsafe fn scope_members_match(
-    dim: &CSiftStarDim,
-    sc: *const u8,
-    key: i64,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn scope_members_match(dim: &CSiftStarDim, sc: *const u8, key: i64) -> Result<bool, SiftError> {
     unsafe {
-        if dim.shape.null_safe != 0
-            || dim.shape.date_to_ts_mask != 0
-            || dim.shape.dim_date_to_ts_mask != 0
-        {
+        if dim.shape.null_safe != 0 || dim.shape.date_to_ts_mask != 0 || dim.shape.dim_date_to_ts_mask != 0 {
             return Ok(false);
         }
         for k in 0..(dim.shape.nkeys.max(0) as usize) {
@@ -654,11 +580,7 @@ pub(super) unsafe fn scope_members_match(
                 }
             }
         }
-        let mut members = CScopeMemberArrays {
-            n: 0,
-            member: ptr::null_mut(),
-            nkeys: ptr::null_mut(),
-        };
+        let mut members = CScopeMemberArrays { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
         scope_member_set(sc.cast_mut(), (&raw mut members).cast(), key)?;
         if members.member.is_null() || members.n != dim.nexact {
             return Ok(false);

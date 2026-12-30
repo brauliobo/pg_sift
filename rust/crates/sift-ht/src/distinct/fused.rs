@@ -133,12 +133,7 @@ pub fn fused_flat_insert_fresh(slots: &mut [FusedSlot], gid: u32, val: u64, mask
     while slots[pos].gid1 != 0 {
         pos = (pos + 1) & mask_cap;
     }
-    slots[pos] = FusedSlot {
-        val,
-        mask,
-        gid1: gid.wrapping_add(1),
-        h32: du_pack_h32(h),
-    };
+    slots[pos] = FusedSlot { val, mask, gid1: gid.wrapping_add(1), h32: du_pack_h32(h) };
 }
 
 /// Computes per-bucket capacities and total bucket byte cost when converting a flat table.

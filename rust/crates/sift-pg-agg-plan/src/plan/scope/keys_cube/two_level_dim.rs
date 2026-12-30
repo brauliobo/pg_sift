@@ -25,9 +25,7 @@ pub(super) struct FactDimMatch {
 
 fn layout_dim_supported(cand: &CScopePlan, dim_idx: i32) -> bool {
     let gi = usize::from(cand.spec.lc_group_idx);
-    if gi >= usize::from(cand.layout.nlist_cubes)
-        || (cand.layout.list_cubes[gi].complete & SLC_GRP_HAS_DIM) == 0
-    {
+    if gi >= usize::from(cand.layout.nlist_cubes) || (cand.layout.list_cubes[gi].complete & SLC_GRP_HAS_DIM) == 0 {
         return false;
     }
     let Ok(di) = usize::try_from(dim_idx) else {
@@ -39,17 +37,12 @@ fn layout_dim_supported(cand: &CScopePlan, dim_idx: i32) -> bool {
     matches!(cand.layout.dims[di].kind, SIFT_SDIM_INT | SIFT_SDIM_DICT)
 }
 
-pub(super) fn match_fact_dim_expr(
-    cand: &CScopePlan,
-    expr: u64,
-) -> Result<Option<FactDimMatch>, SiftError> {
+pub(super) fn match_fact_dim_expr(cand: &CScopePlan, expr: u64) -> Result<Option<FactDimMatch>, SiftError> {
     if expr == 0 || cand.layout.ndims <= 0 {
         return Ok(None);
     }
     let gi = usize::from(cand.spec.lc_group_idx);
-    if gi >= usize::from(cand.layout.nlist_cubes)
-        || (cand.layout.list_cubes[gi].complete & SLC_GRP_HAS_DIM) == 0
-    {
+    if gi >= usize::from(cand.layout.nlist_cubes) || (cand.layout.list_cubes[gi].complete & SLC_GRP_HAS_DIM) == 0 {
         return Ok(None);
     }
     let mut kind = 0u8;
@@ -64,13 +57,7 @@ pub(super) fn match_fact_dim_expr(
         if nodes::collation_deterministic(u64::from(coll))? == 0 {
             return Ok(None);
         }
-        return Ok(Some(FactDimMatch {
-            dim_idx: d,
-            is_derived: false,
-            expr,
-            out_type: ty,
-            coll,
-        }));
+        return Ok(Some(FactDimMatch { dim_idx: d, is_derived: false, expr, out_type: ty, coll }));
     }
     let mut dd = -1i32;
     let mut dmask = 0u32;
@@ -83,29 +70,16 @@ pub(super) fn match_fact_dim_expr(
         if nodes::collation_deterministic(u64::from(coll))? == 0 {
             return Ok(None);
         }
-        return Ok(Some(FactDimMatch {
-            dim_idx: dd,
-            is_derived: true,
-            expr,
-            out_type: ty,
-            coll,
-        }));
+        return Ok(Some(FactDimMatch { dim_idx: dd, is_derived: true, expr, out_type: ty, coll }));
     }
     Ok(None)
 }
 
-pub(super) fn fact_dim_compatible(
-    a: Option<&FactDimMatch>,
-    b: Option<&FactDimMatch>,
-) -> Result<bool, SiftError> {
+pub(super) fn fact_dim_compatible(a: Option<&FactDimMatch>, b: Option<&FactDimMatch>) -> Result<bool, SiftError> {
     match (a, b) {
         (None, None) => Ok(true),
         (Some(x), Some(y)) => {
-            if x.dim_idx != y.dim_idx
-                || x.is_derived != y.is_derived
-                || x.out_type != y.out_type
-                || x.coll != y.coll
-            {
+            if x.dim_idx != y.dim_idx || x.is_derived != y.is_derived || x.out_type != y.out_type || x.coll != y.coll {
                 return Ok(false);
             }
             if !x.is_derived || expr_eq(addr_ptr(x.expr), addr_ptr(y.expr))? {
@@ -154,14 +128,7 @@ pub(super) fn register_outer_fact_dim(
     };
     add_dim_group_entry(
         cand,
-        CScopeDimGroup {
-            dim: fd.dim_idx,
-            r#type: fd.out_type,
-            coll: fd.coll,
-            join,
-            attr: -1,
-            expr: ptr::null_mut(),
-        },
+        CScopeDimGroup { dim: fd.dim_idx, r#type: fd.out_type, coll: fd.coll, join, attr: -1, expr: ptr::null_mut() },
         derived_node,
         gexpr,
         KIND_DIM,

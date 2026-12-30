@@ -6,9 +6,7 @@ use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::ws::{SiftF1ScanC, SiftSrcUnitC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::engine::cube_abi::{CubeBindInC, DcBindInC, SiftF1UnitSinkC, with_f1_rel};
-use crate::engine::cube_orch::{
-    sift_rs_f1_cube_begin, sift_rs_f1_cube_offer, sift_rs_f1_cube_set_group,
-};
+use crate::engine::cube_orch::{sift_rs_f1_cube_begin, sift_rs_f1_cube_offer, sift_rs_f1_cube_set_group};
 use crate::engine::cube_sinks::{
     sift_rs_f1_dc_offer, sift_rs_f1_dict_count_begin, sift_rs_f1_ktab_begin, sift_rs_f1_ktab_offer,
     sift_rs_f1_rollup_coverage,
@@ -18,10 +16,9 @@ use crate::engine::pg::preagg_pred::{count_only_reader_impl, heap_att_leaf_impl,
 use crate::engine::preagg_eval::sift_rs_eng_dc_implies;
 use crate::engine::preagg_orch::{CubeAggFlatC, SiftF1PredC};
 use crate::engine::{
-    F1_LIKE_PREFIX, F1P_NOTNULL, F1P_NULL, SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_TEXT,
-    SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-    SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ,
-    SIFT_COL_CMP_PREFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL,
+    F1_LIKE_PREFIX, F1P_NOTNULL, F1P_NULL, SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT,
+    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_SUM, SCV_CODE, SCV_F64, SCV_I32,
+    SCV_I64, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_PREFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL,
 };
 use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
 use crate::host::sift_agg_class;
@@ -46,13 +43,11 @@ use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 const F1_TEXTLIKE_OID: u32 = 850;
 pub(crate) use crate::engine::pg::cube_rd::{
-    sift_cpg_f1_agg_merge_cells, sift_cpg_f1_agg_merge_dist, sift_cpg_f1_agg_sketch_acc,
-    sift_cpg_f1_agg_takes_cells, sift_cpg_f1_leaf_typid_text, sift_cpg_f1_pre_stats_ratio,
-    sift_cpg_f1_preagg_rollups, sift_cpg_f1_sink_offer, sift_cpg_f1_stats_add,
-    sift_cpg_f1rd_seg_count, sift_cpg_f1rd_seg_hist, sift_cpg_f1rd_unit_agg,
-    sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_hist, sift_cpg_f1rd_unit_hll,
-    sift_cpg_f1rd_unit_keeps_except, sift_cpg_f1rd_unit_presence, sift_cpg_f1rd_unit_rollup,
-    sift_cpg_f1rd_unit_rows, sift_cpg_f1rd_unit_seg,
+    sift_cpg_f1_agg_merge_cells, sift_cpg_f1_agg_merge_dist, sift_cpg_f1_agg_sketch_acc, sift_cpg_f1_agg_takes_cells,
+    sift_cpg_f1_leaf_typid_text, sift_cpg_f1_pre_stats_ratio, sift_cpg_f1_preagg_rollups, sift_cpg_f1_sink_offer,
+    sift_cpg_f1_stats_add, sift_cpg_f1rd_seg_count, sift_cpg_f1rd_seg_hist, sift_cpg_f1rd_unit_agg,
+    sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_hist, sift_cpg_f1rd_unit_hll, sift_cpg_f1rd_unit_keeps_except,
+    sift_cpg_f1rd_unit_presence, sift_cpg_f1rd_unit_rollup, sift_cpg_f1rd_unit_rows, sift_cpg_f1rd_unit_seg,
 };
 unsafe extern "C" fn cube_offer_tramp(
     arg: *mut c_void,
@@ -60,11 +55,7 @@ unsafe extern "C" fn cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_cube_offer(arg.cast(), rd, src.cast(), &*u, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_cube_offer(arg.cast(), rd, src.cast(), &*u, out)) }
 }
 unsafe extern "C" fn ktab_offer_tramp(
     arg: *mut c_void,
@@ -89,8 +80,7 @@ fn cube_leaf_measure(l: *const SiftSrcLeafC, a: &CSiftAggCall) -> bool {
     let lr = unsafe { &*l };
     !lr.wide
         && !lr.lossy
-        && (lr.typid != NUMERICOID
-            || (a.kind != SAGG_COUNT_DISTINCT && lr.vtype == SCV_I64 && lr.scale == a.arg.scale))
+        && (lr.typid != NUMERICOID || (a.kind != SAGG_COUNT_DISTINCT && lr.vtype == SCV_I64 && lr.scale == a.arg.scale))
 }
 unsafe fn cube_extract_body(
     a: &SiftSrcFoldArgsC,
@@ -116,9 +106,7 @@ unsafe fn cube_extract_body(
     }
     unsafe {
         let rd = sift_f1_reader_of(a.is_table);
-        let rlay =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table)
-                .try_run()?;
+        let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table).try_run()?;
         let lay = rlay.p3.cast::<SiftSrcLayoutC>();
         let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();
         let rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
@@ -139,23 +127,15 @@ unsafe fn cube_extract_body(
                 return Ok(false);
             }
         } else {
-            for (i, k) in (opt_slice(spec.key, spec.nkeys.max(0) as usize))
-                .iter()
-                .enumerate()
-            {
+            for (i, k) in (opt_slice(spec.key, spec.nkeys.max(0) as usize)).iter().enumerate() {
                 let l = sift_f1_att_leaf(lay, k.attno);
                 let cls = sift_agg_class(k.typid) as u32;
                 out.key_text[i] = cls == SAGG_C_TEXT;
-                if !(sift_agg_key_cubeable(a.spec.cast(), i as i32))
-                    || !leaf_plain(l)
-                    || cls == SAGG_C_BOOL
-                {
+                if !(sift_agg_key_cubeable(a.spec.cast(), i as i32)) || !leaf_plain(l) || cls == SAGG_C_BOOL {
                     return Ok(false);
                 }
                 let vt = (*l).vtype;
-                if (out.key_text[i] && vt != SCV_CODE)
-                    || (!out.key_text[i] && vt != SCV_I32 && vt != SCV_I64)
-                {
+                if (out.key_text[i] && vt != SCV_CODE) || (!out.key_text[i] && vt != SCV_I32 && vt != SCV_I64) {
                     return Ok(false);
                 }
                 out.key_leaf[i] = (*l).id;
@@ -167,15 +147,8 @@ unsafe fn cube_extract_body(
             let aggs = (palloc_cur(na * size_of::<CubeAggFlatC>(), true)?).cast::<CubeAggFlatC>();
             let agg_text = (palloc_cur(na * size_of::<bool>(), true)?).cast::<bool>();
             let lins = palloc_cur(na * 64, true)?;
-            for (j, ac) in (opt_slice(spec.agg, spec.naggs.max(0) as usize))
-                .iter()
-                .enumerate()
-            {
-                let l = if ac.kind == SAGG_COUNT_STAR {
-                    ptr::null()
-                } else {
-                    sift_f1_att_leaf(lay, ac.arg.attno)
-                };
+            for (j, ac) in (opt_slice(spec.agg, spec.naggs.max(0) as usize)).iter().enumerate() {
+                let l = if ac.kind == SAGG_COUNT_STAR { ptr::null() } else { sift_f1_att_leaf(lay, ac.arg.attno) };
                 let cls = sift_agg_class(ac.arg.typid) as u32;
                 let (lin_p, dst) = (lins.add(j * 64).cast::<c_void>(), &mut *aggs.add(j));
                 *dst = CubeAggFlatC {
@@ -200,21 +173,16 @@ unsafe fn cube_extract_body(
                 if ac.fclause > 0 {
                     let clause = list_at(spec.filter.cast(), ac.fclause - 1);
                     let rce =
-                    pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 2, p0: clause, p1: a.host).try_run()?
-                ;
+                        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 2, p0: clause, p1: a.host).try_run()?;
                     if ac.kind == SAGG_COUNT_DISTINCT || rce.b0 {
                         return Ok(false);
                     }
-                    let rhq =
-                    pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: a.host, p1: clause, b1: true).try_run()?
-                ;
+                    let rhq = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: a.host, p1: clause, b1: true)
+                        .try_run()?;
                     let quals = rhq.p2;
                     let nq = list_len(quals.cast()) as usize;
-                    let fp = (palloc_cur(nq.max(1) * size_of::<SiftF1PredC>(), true)?)
-                        .cast::<SiftF1PredC>();
-                    for (qi, q) in
-                        sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()).enumerate()
-                    {
+                    let fp = (palloc_cur(nq.max(1) * size_of::<SiftF1PredC>(), true)?).cast::<SiftF1PredC>();
+                    for (qi, q) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()).enumerate() {
                         if !(pred_of_impl(a.host.cast(), &*lay, q.cast(), &mut *fp.add(qi))?) {
                             return Ok(false);
                         }
@@ -251,32 +219,23 @@ unsafe fn cube_extract_body(
                     }
                     continue;
                 }
-                if (dst.linear && !leaf_int(l))
-                    || ((ac.kind == SAGG_SUM || ac.kind == SAGG_AVG) && cls == SAGG_C_F64)
-                {
+                if (dst.linear && !leaf_int(l)) || ((ac.kind == SAGG_SUM || ac.kind == SAGG_AVG) && cls == SAGG_C_F64) {
                     return Ok(false);
                 }
-                if spec.nkeys > 0
-                    && !l.is_null()
-                    && (*l).id == out.key_leaf[0]
-                    && ac.kind != SAGG_COUNT
-                {
+                if spec.nkeys > 0 && !l.is_null() && (*l).id == out.key_leaf[0] && ac.kind != SAGG_COUNT {
                     return Ok(false);
                 }
-                if matches!(ac.kind, SAGG_MIN | SAGG_MAX | SAGG_SUM | SAGG_AVG)
-                    && cls == SAGG_C_TEXT
-                {
+                if matches!(ac.kind, SAGG_MIN | SAGG_MAX | SAGG_SUM | SAGG_AVG) && cls == SAGG_C_TEXT {
                     return Ok(false);
                 }
             }
             let n1 = list_len(a.quals) as usize;
             let n2 = list_len(spec.vqual.cast()) as usize;
-            let preds = (palloc_cur((n1 + n2).max(1) * size_of::<SiftF1PredC>(), true)?)
-                .cast::<SiftF1PredC>();
+            let preds = (palloc_cur((n1 + n2).max(1) * size_of::<SiftF1PredC>(), true)?).cast::<SiftF1PredC>();
             out.nprune = n1 as i32 + spec.vqual_prune_n;
-            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(a.quals.cast()).chain(
-                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spec.vqual.cast()),
-            ) {
+            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(a.quals.cast())
+                .chain(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spec.vqual.cast()))
+            {
                 let p = &mut *preds.add(out.npred as usize);
                 out.npred += 1;
                 if !pred_of_impl(a.host.cast(), &*lay, q.cast(), p)?
@@ -302,8 +261,7 @@ pub(crate) unsafe fn sift_cpg_f1_cube_extract(
     out: &mut CubeBindInC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let ok =
-        unsafe { cube_extract_body(&*va.cast::<SiftSrcFoldArgsC>(), vscan.cast(), cx, &mut *out)? };
+    let ok = unsafe { cube_extract_body(&*va.cast::<SiftSrcFoldArgsC>(), vscan.cast(), cx, &mut *out)? };
     *ok_out = ok;
     Ok(())
 }
@@ -351,8 +309,7 @@ unsafe fn dc_bind_one(
     let rt = unsafe { pg::scan_datum_get_text_pp(ki.6) }?;
     let mut len = rt.1;
     let ropc = unsafe { pg::operator_name(ni.1) }?;
-    let is_like =
-        !ropc.is_null() && unsafe { core::ffi::CStr::from_ptr(ropc.cast()).to_bytes() } == b"~~";
+    let is_like = !ropc.is_null() && unsafe { core::ffi::CStr::from_ptr(ropc.cast()).to_bytes() } == b"~~";
     let _ = F1_TEXTLIKE_OID;
     if !is_like {
         *vp = rt.0.cast();
@@ -391,8 +348,7 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
             *ok_out = false;
             return Ok(());
         }
-        let mut rcaps =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
+        let mut rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
         rcaps.try_call()?;
         if !rcaps.b2 {
             *ok_out = false;
@@ -407,13 +363,12 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<bool, SiftError> {
-            let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table).try_run()?;
+            let rlay =
+                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table).try_run()?;
             let lay = rlay.p3.cast::<SiftSrcLayoutC>();
             let mut bound = true;
             for (idx, t) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spec.vqual.cast())
-                .chain(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
-                    a.quals.cast(),
-                ))
+                .chain(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(a.quals.cast()))
                 .enumerate()
             {
                 if !bound {
@@ -431,16 +386,15 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
                     )?;
                 } else {
                     let (mut ol, mut oop, mut ovp, mut ovl) = (0, 0, ptr::null(), 0);
-                    bound =
-                        dc_bind_one(a.host, lay, t.cast(), &mut ol, &mut oop, &mut ovp, &mut ovl)?
-                            && sift_rs_eng_dc_implies(
-                                out.leaf,
-                                out.op,
-                                opt_slice(out.val_ptr, out.val_len as usize),
-                                ol,
-                                oop,
-                                opt_slice(ovp, ovl as usize),
-                            );
+                    bound = dc_bind_one(a.host, lay, t.cast(), &mut ol, &mut oop, &mut ovp, &mut ovl)?
+                        && sift_rs_eng_dc_implies(
+                            out.leaf,
+                            out.op,
+                            opt_slice(out.val_ptr, out.val_len as usize),
+                            ol,
+                            oop,
+                            opt_slice(ovp, ovl as usize),
+                        );
                 }
             }
             Ok(bound)
@@ -468,10 +422,7 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
     }
     out.cast()
 }
-pub unsafe extern "C" fn sift_f1_cube_set_group(
-    sink: *mut SiftF1UnitSinkC,
-    g: *mut sift_abi::handles::SiftAggGroup,
-) {
+pub unsafe extern "C" fn sift_f1_cube_set_group(sink: *mut SiftF1UnitSinkC, g: *mut sift_abi::handles::SiftAggGroup) {
     unsafe { sift_rs_f1_cube_set_group(sink.cast(), g.cast()) };
 }
 pub unsafe extern "C" fn sift_f1_ktab_begin(
@@ -488,14 +439,7 @@ pub unsafe extern "C" fn sift_f1_ktab_begin(
                 pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut());
             let _ = rcaps.try_call();
             crate::guard::run_ffi(eb, || {
-                sift_rs_f1_ktab_begin(
-                    ar.stats.cast(),
-                    cx,
-                    cube.cast(),
-                    rcaps.b1,
-                    ktab_offer_tramp,
-                    &mut out,
-                )
+                sift_rs_f1_ktab_begin(ar.stats.cast(), cx, cube.cast(), rcaps.b1, ktab_offer_tramp, &mut out)
             })
         });
     }
@@ -509,9 +453,7 @@ pub unsafe extern "C" fn sift_f1_dict_count_begin(
 ) -> *mut SiftF1UnitSinkC {
     let mut out = next.cast();
     unsafe {
-        pg_global::result(|| {
-            sift_rs_f1_dict_count_begin(a.cast(), scan.cast(), cx, next.cast(), &mut out)
-        });
+        pg_global::result(|| sift_rs_f1_dict_count_begin(a.cast(), scan.cast(), cx, next.cast(), &mut out));
     }
     out.cast()
 }
@@ -575,21 +517,11 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     estate: ptr::null_mut(),
                 };
                 let mut sink = ptr::null_mut();
-                sift_rs_f1_cube_begin(
-                    ptr::from_ref(&a).cast(),
-                    ptr::null(),
-                    cur_mcxt(),
-                    &mut sink,
-                )?;
+                sift_rs_f1_cube_begin(ptr::from_ref(&a).cast(), ptr::null(), cur_mcxt(), &mut sink)?;
                 let mut cov = 0.0f64;
                 if !sink.is_null() {
                     let pa = preagg_info(rel.rel, is_table)?;
-                    sift_rs_f1_rollup_coverage(
-                        sink.cast(),
-                        ptr::from_ref(&pa).cast(),
-                        rel.rel,
-                        &mut cov,
-                    )?;
+                    sift_rs_f1_rollup_coverage(sink.cast(), ptr::from_ref(&pa).cast(), rel.rel, &mut cov)?;
                 }
                 let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
                 if cov > 0.0 {
@@ -603,21 +535,17 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     }
     out
 }
-pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> f64 {
+pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(spec: *const sift_abi::handles::SiftAggSpec) -> f64 {
     unsafe {
         let s = &*spec.cast::<CSiftAggSpec>();
         sift_rs_f1_pa_answered(s.relid, s.is_table, spec, ptr::null_mut())
     }
 }
-pub(crate) unsafe fn preagg_info(
-    rel: *mut sift_abi::HostRel,
-    is_table: bool,
-) -> Result<SiftSrcPreaggC, SiftError> {
+pub(crate) unsafe fn preagg_info(rel: *mut sift_abi::HostRel, is_table: bool) -> Result<SiftSrcPreaggC, SiftError> {
     let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();
     let _rpa = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel, p3: ptr::from_mut(&mut pa), b0: is_table).try_run()?
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel, p3: ptr::from_mut(&mut pa), b0: is_table)
+            .try_run()?
     };
     Ok(pa)
 }

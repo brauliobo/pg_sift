@@ -136,11 +136,7 @@ pub fn unpack_packed_fks(fk_src: &[u8], fk_min: i64, nfks: u32) -> Vec<i64> {
     let bits = &fk_src[1..];
     let mut out = Vec::with_capacity(nfks as usize);
     for i in 0..nfks {
-        let off = if bw == 0 {
-            0
-        } else {
-            unpack_bits(bits, u64::from(i) * u64::from(bw), bw)
-        };
+        let off = if bw == 0 { 0 } else { unpack_bits(bits, u64::from(i) * u64::from(bw), bw) };
         out.push((fk_min as u64).wrapping_add(off) as i64);
     }
     out
@@ -237,20 +233,14 @@ impl DepsWriterEngine {
             return;
         }
         self.any_dep = true;
-        self.slots[g as usize] = DepsSlot {
-            flags: SIFT_LDEP_SLOT_CANDIDATE_ONLY,
-            ..DepsSlot::default()
-        };
+        self.slots[g as usize] = DepsSlot { flags: SIFT_LDEP_SLOT_CANDIDATE_ONLY, ..DepsSlot::default() };
     }
 
     pub fn mark_bypass(&mut self, g: u32) {
         if g >= self.ngranules {
             return;
         }
-        self.slots[g as usize] = DepsSlot {
-            flags: SIFT_LDEP_SLOT_BYPASS,
-            ..DepsSlot::default()
-        };
+        self.slots[g as usize] = DepsSlot { flags: SIFT_LDEP_SLOT_BYPASS, ..DepsSlot::default() };
     }
 
     fn intern_str(&mut self, s: Option<&[u8]>) -> Option<u32> {
@@ -299,13 +289,7 @@ impl DepsWriterEngine {
                 let c1 = u32::try_from(varint_get(refs_data, &mut pos)?).ok()?;
                 let c2 = u32::try_from(varint_get(refs_data, &mut pos)?).ok()?;
                 let c3 = u32::try_from(varint_get(refs_data, &mut pos)?).ok()?;
-                (
-                    fk,
-                    src_pool.get(c0)?,
-                    src_pool.get(c1)?,
-                    src_pool.get(c2)?,
-                    src_pool.get(c3)?,
-                )
+                (fk, src_pool.get(c0)?, src_pool.get(c1)?, src_pool.get(c2)?, src_pool.get(c3)?)
             } else {
                 if pos + 24 > refs_data.len() {
                     return None;
@@ -339,12 +323,8 @@ impl DepsWriterEngine {
             let o1_use = if self.n_out >= 2 { o1 } else { None };
 
             if self.pooled {
-                let codes = [
-                    self.intern_str(k0)?,
-                    self.intern_str(k1)?,
-                    self.intern_str(o0_use)?,
-                    self.intern_str(o1_use)?,
-                ];
+                let codes =
+                    [self.intern_str(k0)?, self.intern_str(k1)?, self.intern_str(o0_use)?, self.intern_str(o1_use)?];
                 let fk_delta = (fk as u64).wrapping_sub(prev_fk_out as u64) as i64;
                 prev_fk_out = fk;
                 encode_pooled_deps_ref(&mut out, fk_delta, codes);
@@ -414,14 +394,9 @@ impl DepsWriterEngine {
         self.any_dep = true;
         let fks_sz = u64::from(gd.n_fks) * 8;
         let maps_sz = u64::from(gd.n_maps) * 8;
-        let Some(enc_refs) = self.prepare_refs_bytes(
-            fks_sz + maps_sz,
-            spool_len,
-            refs_data,
-            src_pooled,
-            src_n_out,
-            src_pool,
-        ) else {
+        let Some(enc_refs) =
+            self.prepare_refs_bytes(fks_sz + maps_sz, spool_len, refs_data, src_pooled, src_n_out, src_pool)
+        else {
             self.mark_candidate(g);
             return Vec::new();
         };
@@ -435,23 +410,11 @@ impl DepsWriterEngine {
             map_bloom: gd.map_bloom,
             nfks: gd.n_fks,
             nmaps: gd.n_maps,
-            fk_codec: if gd.n_fks > 0 {
-                SIFT_LDEP_CODEC_FIXED64
-            } else {
-                SIFT_LDEP_CODEC_NONE
-            },
-            map_codec: if gd.n_maps > 0 {
-                SIFT_LDEP_CODEC_FIXED64
-            } else {
-                SIFT_LDEP_CODEC_NONE
-            },
+            fk_codec: if gd.n_fks > 0 { SIFT_LDEP_CODEC_FIXED64 } else { SIFT_LDEP_CODEC_NONE },
+            map_codec: if gd.n_maps > 0 { SIFT_LDEP_CODEC_FIXED64 } else { SIFT_LDEP_CODEC_NONE },
             flags: SIFT_LDEP_SLOT_FK_COMPLETE
                 | SIFT_LDEP_SLOT_MAP_COMPLETE
-                | if !enc_refs.is_empty() {
-                    SIFT_LDEP_SLOT_HAS_REFS
-                } else {
-                    0
-                },
+                | if !enc_refs.is_empty() { SIFT_LDEP_SLOT_HAS_REFS } else { 0 },
             ..DepsSlot::default()
         };
         if fks_sz > 0 {
@@ -499,11 +462,7 @@ impl DepsWriterEngine {
             return SlotAppendData::default();
         }
         let fks_sz = u64::from(src_slot.nfks) * 8;
-        let maps_sz = if src_slot.map_codec == SIFT_LDEP_CODEC_FIXED64 {
-            u64::from(src_slot.nmaps) * 8
-        } else {
-            0
-        };
+        let maps_sz = if src_slot.map_codec == SIFT_LDEP_CODEC_FIXED64 { u64::from(src_slot.nmaps) * 8 } else { 0 };
         let src_refs = if src_slot.refs_len > 0 {
             let a = src_slot.refs_off as usize;
             let b = a.saturating_add(src_slot.refs_len as usize);
@@ -516,14 +475,9 @@ impl DepsWriterEngine {
         } else {
             &[]
         };
-        let Some(enc_refs) = self.prepare_refs_bytes(
-            fks_sz + maps_sz,
-            spool_len,
-            src_refs,
-            src_pooled,
-            src_n_out,
-            src_pool,
-        ) else {
+        let Some(enc_refs) =
+            self.prepare_refs_bytes(fks_sz + maps_sz, spool_len, src_refs, src_pooled, src_n_out, src_pool)
+        else {
             self.mark_candidate(dst_g);
             return SlotAppendData::default();
         };
@@ -626,50 +580,26 @@ impl DepsWriterEngine {
         };
         let fks_sz = (gd.n_fks as usize).saturating_mul(8);
         let maps_sz = (gd.n_maps as usize).saturating_mul(8);
-        let prefix = GRAN_DEPS_BYTES
-            .saturating_add(fks_sz)
-            .saturating_add(maps_sz);
+        let prefix = GRAN_DEPS_BYTES.saturating_add(fks_sz).saturating_add(maps_sz);
         if prefix >= span.len() {
             self.mark_candidate(dst_g);
             return SlotAppendData::default();
         }
-        let fks: Vec<_> = (0..(gd.n_fks as usize))
-            .map(|i| le::i64_at(span, GRAN_DEPS_BYTES + i * 8))
-            .collect();
-        let maps: Vec<_> = (0..(gd.n_maps as usize))
-            .map(|i| le::i64_at(span, GRAN_DEPS_BYTES + fks_sz + i * 8))
-            .collect();
+        let fks: Vec<_> = (0..(gd.n_fks as usize)).map(|i| le::i64_at(span, GRAN_DEPS_BYTES + i * 8)).collect();
+        let maps: Vec<_> =
+            (0..(gd.n_maps as usize)).map(|i| le::i64_at(span, GRAN_DEPS_BYTES + fks_sz + i * 8)).collect();
         let refs_slice = &span[prefix..];
-        let spool_bytes = self.add_granule(
-            dst_g,
-            spool_len,
-            gd,
-            &fks,
-            &maps,
-            refs_slice,
-            false,
-            src_n_out,
-            SrcStringPool::default(),
-        );
+        let spool_bytes =
+            self.add_granule(dst_g, spool_len, gd, &fks, &maps, refs_slice, false, src_n_out, SrcStringPool::default());
         let rdep_fks = if want_rdep { fks } else { Vec::new() };
-        let rdep_maps = if want_rdep {
-            maps.into_iter().map(|m| m as u64).collect()
-        } else {
-            Vec::new()
-        };
-        SlotAppendData {
-            spool_bytes,
-            rdep_fks,
-            rdep_maps,
-        }
+        let rdep_maps = if want_rdep { maps.into_iter().map(|m| m as u64).collect() } else { Vec::new() };
+        SlotAppendData { spool_bytes, rdep_fks, rdep_maps }
     }
 
     /// Returns candidate-only granule indices in `0..ng` (to record in `RdepBuilder`).
     pub fn candidate_granules(&self, ng: u32) -> Vec<u32> {
         let out: Vec<_> = (0..ng.min(self.slots.len() as u32))
-            .filter_map(|g| {
-                ((self.slots[g as usize].flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0).then(|| g)
-            })
+            .filter_map(|g| ((self.slots[g as usize].flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0).then(|| g))
             .collect();
         out
     }
@@ -696,28 +626,11 @@ impl DepsWriterEngine {
         self.dir_end = dir_end;
         self.has_rdep = rdep_len > 0;
 
-        let version = if self.pooled {
-            SIFT_LOOKUP_DEPS_VERSION_V2
-        } else {
-            SIFT_LOOKUP_DEPS_VERSION
-        };
-        let flags = (if !self.any_dep {
-            SIFT_LDEP_HDR_BYPASS_ONLY
-        } else {
-            0
-        }) | (if self.any_refs {
-            SIFT_LDEP_HDR_HAS_REFS
-        } else {
-            0
-        }) | (if self.pooled && self.any_refs {
-            SIFT_LDEP_HDR_REFS_POOLED
-        } else {
-            0
-        }) | (if rdep_len > 0 {
-            SIFT_LDEP_HDR_HAS_RDEP
-        } else {
-            0
-        });
+        let version = if self.pooled { SIFT_LOOKUP_DEPS_VERSION_V2 } else { SIFT_LOOKUP_DEPS_VERSION };
+        let flags = (if !self.any_dep { SIFT_LDEP_HDR_BYPASS_ONLY } else { 0 })
+            | (if self.any_refs { SIFT_LDEP_HDR_HAS_REFS } else { 0 })
+            | (if self.pooled && self.any_refs { SIFT_LDEP_HDR_REFS_POOLED } else { 0 })
+            | (if rdep_len > 0 { SIFT_LDEP_HDR_HAS_RDEP } else { 0 });
 
         le::put_u32_at(&mut self.hdr_bytes, 0, SIFT_LOOKUP_DEPS_MAGIC);
         le::put_u16_at(&mut self.hdr_bytes, 4, version);
@@ -749,21 +662,12 @@ impl DepsWriterEngine {
 
         let (rdep_pad, total_len) = if rdep_len > 0 {
             let aligned = rup8_u64(dir_end + data_bytes);
-            (
-                (aligned - (dir_end + data_bytes)) as usize,
-                aligned + rdep_len,
-            )
+            ((aligned - (dir_end + data_bytes)) as usize, aligned + rdep_len)
         } else {
             (0, dir_end + data_bytes)
         };
 
-        DepsFinishPlan {
-            pool_wire: Vec::new(),
-            rdep_pad,
-            total_len,
-            any_refs: self.any_refs,
-            has_rdep: self.has_rdep,
-        }
+        DepsFinishPlan { pool_wire: Vec::new(), rdep_pad, total_len, any_refs: self.any_refs, has_rdep: self.has_rdep }
     }
 
     /// Reads header and/or slot directory bytes into `dst` starting at section offset `off`,
@@ -774,8 +678,7 @@ impl DepsWriterEngine {
         let total = dst.len();
         if written < total && pos < DEPS_HDR_BYTES as u64 {
             let take = (total - written).min(DEPS_HDR_BYTES - pos as usize);
-            dst[written..written + take]
-                .copy_from_slice(&self.hdr_bytes[pos as usize..pos as usize + take]);
+            dst[written..written + take].copy_from_slice(&self.hdr_bytes[pos as usize..pos as usize + take]);
             written += take;
             pos += take as u64;
         }

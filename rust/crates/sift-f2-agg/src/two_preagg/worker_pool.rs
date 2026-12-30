@@ -20,9 +20,7 @@ fn hash_key_bytes64(bytes: &[u8]) -> u64 {
     let chunks = bytes.chunks_exact(8);
     let rem = chunks.remainder();
     for chunk in chunks {
-        let w = u64::from_le_bytes([
-            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-        ]);
+        let w = u64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]);
         h = (h.rotate_left(5) ^ w).wrapping_mul(K);
     }
     if !rem.is_empty() {
@@ -192,11 +190,8 @@ pub fn compute_native_keys_mask(
             kind == K_ELEM
                 || kind == K_ATTR
                 || kind == K_CONST
-                || ((kind == K_MONTH || kind == K_SHIFTED_MONTH)
-                    && (!month_shifted || month_iv_pay < 0))
-                || (kind == K_DIM
-                    && (0..32).contains(&dim)
-                    && ((lookup_expand >> (dim as u32)) & 1) == 0)
+                || ((kind == K_MONTH || kind == K_SHIFTED_MONTH) && (!month_shifted || month_iv_pay < 0))
+                || (kind == K_DIM && (0..32).contains(&dim) && ((lookup_expand >> (dim as u32)) & 1) == 0)
         };
         if native {
             mask |= 1u32 << (i as u32);

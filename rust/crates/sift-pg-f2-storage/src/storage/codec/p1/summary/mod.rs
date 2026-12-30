@@ -1,7 +1,7 @@
 mod observe;
 pub(crate) use self::observe::{
-    rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_begin,
-    sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
+    rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_begin, sift_r3_p1_summary_observe_rowbuf,
+    sift_r3_p1_summary_serialize,
 };
 use crate::c::sift_host_hash_bytes;
 use crate::f2::storage::abi::granule::CStringInfoData;
@@ -10,21 +10,21 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::codec::p1::{
     CF2Rel, CP1ColSummary, CP1WorkerSummary, P1_DICT_ENTRY_MAX, P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES,
-    SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP,
-    SIFT_P1_PREAGG_SAMPLES, SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, fmix64, rowbuf_values,
-    sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
+    SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP, SIFT_P1_PREAGG_SAMPLES,
+    SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, fmix64, rowbuf_values, sift_r3_p1_ctx_mem_allocated,
+    sift_r3_p1_mem_release_os,
 };
 use crate::f2::storage::common::{invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_init};
 use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete,
-    sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_free,
+    CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete, sift_r3_rowbuf_copy_row,
+    sift_r3_rowbuf_new_named, sift_rowbuf_free,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_f2_l0::p1_observe::{
-    P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col,
-    scan_key_presence, tags_have_exc, xorshift64,
+    P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col, scan_key_presence,
+    tags_have_exc, xorshift64,
 };
 use sift_host::SiftError;
 pub(crate) fn p1_hll_estimate_impl(hll: *const u64) -> u64 {
@@ -58,8 +58,7 @@ pub(crate) fn p1_dict_set_free_impl(cs: &mut CP1ColSummary) {
 fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), SiftError> {
     unsafe {
         let slots = scope_alloc((new_slot_cap as usize) * 4, false)?.cast::<i32>();
-        sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (new_slot_cap as usize) * 4)
-            .fill(0xFF);
+        sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (new_slot_cap as usize) * 4).fill(0xFF);
         let table = sift_pg_base::guard::opt_slice_mut(slots, new_slot_cap as usize);
         let offsets = sift_pg_base::guard::opt_slice(cs.dict_off, cs.dict_n as usize);
         let lengths = sift_pg_base::guard::opt_slice(cs.dict_len, cs.dict_n as usize);
@@ -98,9 +97,7 @@ pub(crate) fn dict_set_insert_id(
         if cs.dict_overflow {
             return Ok(-1);
         }
-        if len > P1_DICT_ENTRY_MAX
-            || (cs.dict_bytes.len as u64) + (len as u64) > cs.dict_bytes_max as u64
-        {
+        if len > P1_DICT_ENTRY_MAX || (cs.dict_bytes.len as u64) + (len as u64) > cs.dict_bytes_max as u64 {
             cs.dict_overflow = true;
             p1_dict_set_free_impl(cs);
             return Ok(-1);
@@ -118,11 +115,7 @@ pub(crate) fn dict_set_insert_id(
         }
         let mask = cs.dict_slot_cap - 1;
         let mut at = hash & mask;
-        let target = if len == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize)
-        };
+        let target = if len == 0 { &[] } else { sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize) };
         let slots = sift_pg_base::guard::opt_slice(cs.dict_slots, cs.dict_slot_cap as usize);
         let offsets = sift_pg_base::guard::opt_slice(cs.dict_off, cs.dict_n as usize);
         let lengths = sift_pg_base::guard::opt_slice(cs.dict_len, cs.dict_n as usize);
@@ -137,8 +130,7 @@ pub(crate) fn dict_set_insert_id(
                     cand == target
                 };
                 if eq {
-                    sift_pg_base::guard::opt_slice_mut(cs.dict_freq, cs.dict_n as usize)[id] +=
-                        freq;
+                    sift_pg_base::guard::opt_slice_mut(cs.dict_freq, cs.dict_n as usize)[id] += freq;
                     return Ok(id as i32);
                 }
             }
@@ -153,11 +145,7 @@ pub(crate) fn dict_set_insert_id(
             let ncap = cs.dict_max.min(cs.dict_cap * 2);
             unsafe fn repalloc_t<T>(slot: &mut *mut T, n: usize) -> Result<(), SiftError> {
                 *slot = unsafe {
-                    crate::f2::storage::common::host_realloc(
-                        (*slot).cast(),
-                        n * core::mem::size_of::<T>(),
-                    )?
-                    .cast()
+                    crate::f2::storage::common::host_realloc((*slot).cast(), n * core::mem::size_of::<T>())?.cast()
                 };
                 Ok(())
             }
@@ -173,8 +161,7 @@ pub(crate) fn dict_set_insert_id(
         if len > 0 {
             sb_append_raw(&mut cs.dict_bytes, s.cast::<u8>(), len as usize)?;
         }
-        sift_pg_base::guard::opt_slice_mut(cs.dict_slots, cs.dict_slot_cap as usize)[at as usize] =
-            idx as i32;
+        sift_pg_base::guard::opt_slice_mut(cs.dict_slots, cs.dict_slot_cap as usize)[at as usize] = idx as i32;
         if let Some(fl) = is_new {
             *fl = true;
         }
@@ -182,23 +169,17 @@ pub(crate) fn dict_set_insert_id(
         Ok(idx as i32)
     }
 }
-fn p1_summary_begin_impl(
-    f: &CF2Rel,
-    budget: usize,
-    seed: u64,
-) -> Result<*mut CP1WorkerSummary, SiftError> {
+fn p1_summary_begin_impl(f: &CF2Rel, budget: usize, seed: u64) -> Result<*mut CP1WorkerSummary, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = super::wire::rb_ctx_create_named(old, c"sift f2 p1 summary")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res: Result<*mut CP1WorkerSummary, SiftError> = (|| {
-            let sum_ptr = scope_alloc(core::mem::size_of::<CP1WorkerSummary>(), true)?
-                .cast::<CP1WorkerSummary>();
+            let sum_ptr = scope_alloc(core::mem::size_of::<CP1WorkerSummary>(), true)?.cast::<CP1WorkerSummary>();
             let sum = &mut *sum_ptr;
             let nc = (f.ncols as usize).max(1);
             let dict_max = SIFT_P1_GLOBAL_DICT_CAP.min(128usize.max(budget / (128 * nc))) as u32;
-            let dict_bytes_max =
-                SIFT_P1_GLOBAL_BYTES_CAP.min(8192usize.max(budget / (4 * nc))) as u32;
+            let dict_bytes_max = SIFT_P1_GLOBAL_BYTES_CAP.min(8192usize.max(budget / (4 * nc))) as u32;
             let str_cap = SIFT_P1_STR_SAMPLES.min(64usize.max(budget / (256 * nc))) as u32;
             let f8_cap = SIFT_P1_F8_SAMPLES.min(64usize.max(budget / (128 * nc))) as u32;
             sum.cx = cx;
@@ -209,19 +190,12 @@ fn p1_summary_begin_impl(
             sum.prng_state = seed ^ 0x517C_C1B7_2722_0A95u64;
             for c in 0..f.ncols as usize {
                 let cs = &mut *sum.cols.add(c);
-                let h = if !f.spec.hints.is_null() {
-                    *f.spec.hints.add(c)
-                } else {
-                    SIFT_CHINT_AUTO
-                };
+                let h = if !f.spec.hints.is_null() { *f.spec.hints.add(c) } else { SIFT_CHINT_AUTO };
                 cs.kind = (*f.kinds.add(c)) as u8;
                 cs.hint = h & !SIFT_CHINT_ASTEXT;
                 cs.astext = (h & SIFT_CHINT_ASTEXT) != 0;
-                cs.group1 = if !f.parent.is_null() && *f.parent.add(c) >= 0 {
-                    ((*f.parent.add(c)) + 1) as u8
-                } else {
-                    0
-                };
+                cs.group1 =
+                    if !f.parent.is_null() && *f.parent.add(c) >= 0 { ((*f.parent.add(c)) + 1) as u8 } else { 0 };
                 cs.dict_max = dict_max;
                 cs.dict_bytes_max = dict_bytes_max;
                 if cs.kind == (SIFT_CELL_STR as u8) && cs.hint != SIFT_CHINT_AUTO {
@@ -229,11 +203,7 @@ fn p1_summary_begin_impl(
                 }
                 if cs.kind == (SIFT_CELL_STR as u8) && (cs.hint == SIFT_CHINT_AUTO || cs.astext) {
                     cs.sample_cap = str_cap;
-                    cs.str_samp = scope_alloc(
-                        (str_cap as usize) * core::mem::size_of::<*mut c_char>(),
-                        true,
-                    )?
-                    .cast();
+                    cs.str_samp = scope_alloc((str_cap as usize) * core::mem::size_of::<*mut c_char>(), true)?.cast();
                     cs.str_samp_len = scope_alloc((str_cap as usize) * 4, true)?.cast();
                     cs.str_samp_tag = scope_alloc(str_cap as usize, true)?.cast();
                 } else if cs.kind == (SIFT_CELL_F8 as u8) {
@@ -271,9 +241,7 @@ fn observe_str_sample(
             return Ok(());
         }
         cs.seen += 1;
-        if cs.nsamples < cs.sample_cap
-            && cs.str_samp_bytes + (clen as u64) <= SIFT_P1_STR_SAMPLE_BYTES as u64
-        {
+        if cs.nsamples < cs.sample_cap && cs.str_samp_bytes + (clen as u64) <= SIFT_P1_STR_SAMPLE_BYTES as u64 {
             let pos = cs.nsamples as usize;
             cs.nsamples += 1;
             let copy = if clen > 0 {

@@ -1,13 +1,11 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_soa_build_read_spec_masks, sift_f2e_pg_soa_finish_batch,
-    sift_f2e_pg_soa_fold_prepare,
+    sift_f2e_pg_soa_build_read_spec_masks, sift_f2e_pg_soa_finish_batch, sift_f2e_pg_soa_fold_prepare,
 };
 pub(crate) mod fold;
 use crate::consts::{PQ_AND, PQ_OR, PQ_PRED};
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
-    SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
-    pag_date_month,
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DICT32,
+    SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, pag_date_month,
 };
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::time::CSiftPreaggQual;
@@ -17,8 +15,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use fold::*;
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
-    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
 };
 use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
@@ -69,33 +67,12 @@ use crate::preagg::dist::{trunc_is_date, trunc_stride};
 use crate::preagg::elem::ts_finite;
 use crate::preagg::elem_month::calendar_date_timestamp as calendar_date_ts;
 #[inline]
-fn tighten_bound(
-    b: &mut CSiftPreaggDimBound,
-    uns: bool,
-    set_lo: bool,
-    lo: i64,
-    set_hi: bool,
-    hi: i64,
-) {
-    if set_lo
-        && (!b.has_lo
-            || if uns {
-                (lo as u64) > (b.lo as u64)
-            } else {
-                lo > b.lo
-            })
-    {
+fn tighten_bound(b: &mut CSiftPreaggDimBound, uns: bool, set_lo: bool, lo: i64, set_hi: bool, hi: i64) {
+    if set_lo && (!b.has_lo || if uns { (lo as u64) > (b.lo as u64) } else { lo > b.lo }) {
         b.lo = lo;
         b.has_lo = true;
     }
-    if set_hi
-        && (!b.has_hi
-            || if uns {
-                (hi as u64) < (b.hi as u64)
-            } else {
-                hi < b.hi
-            })
-    {
+    if set_hi && (!b.has_hi || if uns { (hi as u64) < (b.hi as u64) } else { hi < b.hi }) {
         b.hi = hi;
         b.has_hi = true;
     }
@@ -126,11 +103,7 @@ unsafe fn dict_lookup_code(d: &CSiftGranuleDict, s: *const c_char, slen: u32) ->
         if d.n == 0 || d.off.is_null() || d.bytes.is_null() {
             return None;
         }
-        let needle = if slen == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(s.cast::<u8>(), slen as usize)
-        };
+        let needle = if slen == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(s.cast::<u8>(), slen as usize) };
         for i in 0..d.n as usize {
             let off = *d.off.add(i);
             let end = *d.off.add(i + 1);
@@ -139,10 +112,7 @@ unsafe fn dict_lookup_code(d: &CSiftGranuleDict, s: *const c_char, slen: u32) ->
                 if slen == 0 {
                     return Some(i as u32);
                 }
-                let cand = sift_pg_base::guard::opt_slice(
-                    d.bytes.add(off as usize).cast::<u8>(),
-                    slen as usize,
-                );
+                let cand = sift_pg_base::guard::opt_slice(d.bytes.add(off as usize).cast::<u8>(), slen as usize);
                 if cand == needle {
                     return Some(i as u32);
                 }
@@ -158,12 +128,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
     p: *const SiftColPred,
     spec: *mut CSiftPreaggReadSpec,
 ) {
-    if cd.is_null()
-        || p.is_null()
-        || spec.is_null()
-        || d < 0
-        || (d as usize) >= SIFT_PREAGG_MAX_DIMS
-    {
+    if cd.is_null() || p.is_null() || spec.is_null() || d < 0 || (d as usize) >= SIFT_PREAGG_MAX_DIMS {
         return;
     }
     let du = d as usize;
@@ -235,8 +200,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 if pr.nvals <= 0 || pr.vals.is_null() {
                     tighten_bound(b, false, true, 1, true, 0);
                 } else {
-                    let vals =
-                        unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
+                    let vals = unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
                     let mut lo = unsafe { vals[0].v.i };
                     let mut hi = lo;
                     for v in &vals[1..] {
@@ -304,14 +268,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
     }
     if kind == SIFT_PDIM_MONTH {
         if pr.nvals >= 1
-            && matches!(
-                pr.op,
-                SIFT_COL_CMP_EQ
-                    | SIFT_COL_CMP_GE
-                    | SIFT_COL_CMP_GT
-                    | SIFT_COL_CMP_LE
-                    | SIFT_COL_CMP_LT
-            )
+            && matches!(pr.op, SIFT_COL_CMP_EQ | SIFT_COL_CMP_GE | SIFT_COL_CMP_GT | SIFT_COL_CMP_LE | SIFT_COL_CMP_LT)
         {
             let vi = unsafe { (*pr.vals).v.i };
             if (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi) {
@@ -348,8 +305,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 let mut hi = 0u32;
                 let mut any = false;
                 if pr.nvals > 0 && !pr.vals.is_null() {
-                    let vals =
-                        unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
+                    let vals = unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
                     for vj in vals {
                         if let Some(code) = unsafe { dict_lookup_code(dict, vj.v.s, vj.len) } {
                             if !any || code < lo {
@@ -389,17 +345,10 @@ fn coalesce_spans(spans: &mut Vec<(i64, i64)>, uns: bool) {
     for i in 1..spans.len() {
         let (lo, hi) = spans[i];
         let (_, prev_hi) = spans[w];
-        let overlaps = if uns {
-            (lo as u64) <= (prev_hi as u64).saturating_add(1)
-        } else {
-            lo <= prev_hi.saturating_add(1)
-        };
+        let overlaps =
+            if uns { (lo as u64) <= (prev_hi as u64).saturating_add(1) } else { lo <= prev_hi.saturating_add(1) };
         if overlaps {
-            let new_hi = if uns {
-                (prev_hi as u64).max(hi as u64) as i64
-            } else {
-                prev_hi.max(hi)
-            };
+            let new_hi = if uns { (prev_hi as u64).max(hi as u64) as i64 } else { prev_hi.max(hi) };
             spans[w].1 = new_hi;
         } else {
             w += 1;
@@ -462,11 +411,7 @@ unsafe fn apply_qual_bounds(
                         break;
                     }
                     all_nonnull &= kb.require_nonnull;
-                    let empty = if uns {
-                        (kb.lo as u64) > (kb.hi as u64)
-                    } else {
-                        kb.lo > kb.hi
-                    };
+                    let empty = if uns { (kb.lo as u64) > (kb.hi as u64) } else { kb.lo > kb.hi };
                     if !empty {
                         spans.push((kb.lo, kb.hi));
                     }
@@ -511,8 +456,7 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
         if pa.is_null() || pb.is_null() || o.is_null() || spec.is_null() {
             return;
         }
-        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<CSiftPreaggReadSpec>())
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<CSiftPreaggReadSpec>()).fill(0);
         let mut cd = ptr::null();
         let mut dict = ptr::null();
         let mut pred_dim = ptr::null();
@@ -533,15 +477,8 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
             &mut qual_dim,
         );
         let or = &*o;
-        for (k, &d) in sift_pg_base::guard::opt_slice(pred_dim, or.npreds.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            let dec = if or.decided.is_null() {
-                false
-            } else {
-                *or.decided.add(k)
-            };
+        for (k, &d) in sift_pg_base::guard::opt_slice(pred_dim, or.npreds.max(0) as usize).iter().enumerate() {
+            let dec = if or.decided.is_null() { false } else { *or.decided.add(k) };
             if d >= 0 && !dec {
                 (*spec).dim_mask |= 1u16 << (d as u32);
                 sift_agg_preagg_apply_pred_bound(cd, dict, d, or.preds.add(k), spec);

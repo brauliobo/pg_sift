@@ -6,12 +6,11 @@ pub mod refresh;
 pub mod step;
 pub mod tail;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_preagg_derived_maint_api: sift_pg_base::FnTable<6> =
-    sift_pg_base::FnTable([
-        inspect::sift_derived_inspect_parts as *const (),
-        inspect::sift_derived_note_unusable as *const (),
-        inspect::sift_derived_status as *const (),
-        maint_step::sift_derived_maintain as *const (),
-        maint_step::sift_derived_step as *const (),
-        maint_step::sift_derived_wants_restart as *const (),
-    ]);
+pub static sift_vtbl_f2_scope_preagg_derived_maint_api: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
+    inspect::sift_derived_inspect_parts as *const (),
+    inspect::sift_derived_note_unusable as *const (),
+    inspect::sift_derived_status as *const (),
+    maint_step::sift_derived_maintain as *const (),
+    maint_step::sift_derived_step as *const (),
+    maint_step::sift_derived_wants_restart as *const (),
+]);

@@ -5,12 +5,10 @@ use crate::distinct::exact::{SIFT_DIST_CACHE_BYTES, SIFT_DIST_CACHE_SLOTS};
 use crate::group::cmp::CSiftArena;
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct_p2::{CSiftDuPair, sift_dist_phase2};
-use crate::par::group::{
-    CSiftRadixOut, SIFT_ARENA_ALIGN, SIFT_RADIX_PARTS, radix_fits, radix_part, radix_reserve,
-};
+use crate::par::group::{CSiftRadixOut, SIFT_ARENA_ALIGN, SIFT_RADIX_PARTS, radix_fits, radix_part, radix_reserve};
 use crate::par::keytab::{
-    CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init,
-    sift_keytab_init_direct, sift_keytab_intern_hashed,
+    CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init, sift_keytab_init_direct,
+    sift_keytab_intern_hashed,
 };
 use crate::par::rows::CSiftParOps;
 use crate::par::tseries::CSiftErr;
@@ -24,15 +22,8 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::{sift_err_fill, sift_radix_init, sift_radix_publish};
 pub const SIFT_PAR_DISTINCT_MM_MAX: usize = 4;
 pub use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
-type DistFillFn = unsafe fn(
-    *mut c_void,
-    c_int,
-    u32,
-    u32,
-    *mut CSiftArena,
-    *mut CSiftParDistinctBatch,
-    *mut CSiftErr,
-) -> bool;
+type DistFillFn =
+    unsafe fn(*mut c_void, c_int, u32, u32, *mut CSiftArena, *mut CSiftParDistinctBatch, *mut CSiftErr) -> bool;
 type DistOverflowFn = unsafe extern "C" fn(*mut c_void, *const c_void, u32);
 pub type EachRowFn = unsafe extern "C" fn(*mut c_void, *const CSiftParDistinctRow);
 pub type EachValueFn = unsafe fn(*mut c_void, *const u64, CSiftStrRef, u64, CSiftStrRef);
@@ -144,11 +135,7 @@ pub const fn dist_pay_last(d: &CSiftParDistinct) -> usize {
 }
 #[inline]
 pub const fn rec_bytes(d: &CSiftParDistinct) -> usize {
-    if d.grouped {
-        size_of::<CSiftDuPair>()
-    } else {
-        size_of::<u64>()
-    }
+    if d.grouped { size_of::<CSiftDuPair>() } else { size_of::<u64>() }
 }
 #[inline]
 fn fail_mem(err: *mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
@@ -176,13 +163,7 @@ pub unsafe fn keytab_key(e: *const u64) -> CSiftTabKey {
     }
 }
 #[inline]
-unsafe fn dist_cache_seen(
-    cache: *mut CSiftDistCache,
-    hash: u64,
-    tag: u32,
-    bytes: *const u8,
-    len: usize,
-) -> bool {
+unsafe fn dist_cache_seen(cache: *mut CSiftDistCache, hash: u64, tag: u32, bytes: *const u8, len: usize) -> bool {
     unsafe {
         if len > SIFT_DIST_CACHE_BYTES {
             return false;
@@ -207,28 +188,16 @@ unsafe fn dist_cache_seen(
         false
     }
 }
-pub unsafe fn dist_mm_offer(
-    s: *mut u64,
-    is_max: bool,
-    p: *const u8,
-    len: u32,
-    own: *mut CSiftArena,
-) -> bool {
+pub unsafe fn dist_mm_offer(s: *mut u64, is_max: bool, p: *const u8, len: u32, own: *mut CSiftArena) -> bool {
     unsafe {
         let s = &mut *s.cast::<[u64; 3]>();
         let s1 = s[1];
         if s1 != 0 {
             let current = crate::abi::pg_leaves::u64_p::<u8>(s[0]);
-            let (cur, cand) = (
-                crate::guard::opt_slice(current, (s1 - 1) as usize),
-                crate::guard::opt_slice(p, len as usize),
-            );
+            let (cur, cand) =
+                (crate::guard::opt_slice(current, (s1 - 1) as usize), crate::guard::opt_slice(p, len as usize));
             let c = cand.cmp(cur);
-            let better = if is_max {
-                c == core::cmp::Ordering::Greater
-            } else {
-                c == core::cmp::Ordering::Less
-            };
+            let better = if is_max { c == core::cmp::Ordering::Greater } else { c == core::cmp::Ordering::Less };
             if !better {
                 return true;
             }
@@ -245,11 +214,7 @@ pub unsafe fn dist_mm_offer(
                 s[2] = cap;
             }
             if len > 0 {
-                sift_pg_base::guard::copy_opt(
-                    p,
-                    crate::abi::pg_leaves::u64_p::<u8>(s[0]),
-                    len as usize,
-                );
+                sift_pg_base::guard::copy_opt(p, crate::abi::pg_leaves::u64_p::<u8>(s[0]), len as usize);
             }
         } else {
             s[0] = p as usize as u64;
@@ -267,14 +232,12 @@ pub unsafe extern "C" fn sift_par_distinct_create(
 ) -> *mut SiftParDistinct {
     unsafe {
         let ar = ar_raw.cast::<CSiftParArenas>();
-        let Some((d_ptr, w_ptr, nw, _)) =
-            crate::par::group_p2::alloc_boot_state::<CSiftParDistinct, DistWorker>(
-                ar,
-                SIFT_ARENA_ALIGN,
-                err,
-                c"parallel distinct: no room for the state",
-            )
-        else {
+        let Some((d_ptr, w_ptr, nw, _)) = crate::par::group_p2::alloc_boot_state::<CSiftParDistinct, DistWorker>(
+            ar,
+            SIFT_ARENA_ALIGN,
+            err,
+            c"parallel distinct: no room for the state",
+        ) else {
             return ptr::null_mut();
         };
         let d = &mut *d_ptr;
@@ -284,32 +247,15 @@ pub unsafe extern "C" fn sift_par_distinct_create(
         d.nw = nw as i32;
         d.grouped = d.sp.kw > 0 || d.sp.kstr;
         d.direct = d.sp.direct_n > 0;
-        d.ks = CSiftKeyShape {
-            kw: d.sp.kw,
-            str_col: d.sp.kstr,
-            npay: (dist_pay_last(d) + 1) as u8,
-        };
-        d.vs = CSiftKeyShape {
-            kw: 0,
-            str_col: true,
-            npay: 0,
-        };
+        d.ks = CSiftKeyShape { kw: d.sp.kw, str_col: d.sp.kstr, npay: (dist_pay_last(d) + 1) as u8 };
+        d.vs = CSiftKeyShape { kw: 0, str_col: true, npay: 0 };
         d.w = w_ptr;
         for t in 0..nw {
             let state = &mut (*ar).w[t].state;
             let wt = &mut *d.w.add(t);
-            wt.cache = state
-                .alloc(
-                    SIFT_DIST_CACHE_SLOTS * size_of::<CSiftDistCache>(),
-                    SIFT_ARENA_ALIGN,
-                    true,
-                )
-                .cast();
+            wt.cache = state.alloc(SIFT_DIST_CACHE_SLOTS * size_of::<CSiftDistCache>(), SIFT_ARENA_ALIGN, true).cast();
             if wt.cache.is_null() {
-                fail_mem(
-                    err,
-                    c"parallel distinct: an arena is too small for the tables",
-                );
+                fail_mem(err, c"parallel distinct: an arena is too small for the tables");
                 return ptr::null_mut();
             }
             sift_radix_init((&raw mut wt.raw).cast(), (state as *mut CSiftArena).cast());
@@ -320,32 +266,18 @@ pub unsafe extern "C" fn sift_par_distinct_create(
                 sift_keytab_init(&mut wt.keys, state, d.ks, false)
             };
             if !ok_k {
-                fail_mem(
-                    err,
-                    c"parallel distinct: an arena is too small for the tables",
-                );
+                fail_mem(err, c"parallel distinct: an arena is too small for the tables");
                 return ptr::null_mut();
             }
             if d.sp.vstr && !sift_keytab_init(&mut wt.vals, state, d.vs, false) {
-                fail_mem(
-                    err,
-                    c"parallel distinct: an arena is too small for the tables",
-                );
+                fail_mem(err, c"parallel distinct: an arena is too small for the tables");
                 return ptr::null_mut();
             }
             if !d.grouped {
                 let h = sift_key_hash(&d.ks, ptr::null(), ptr::null(), 0);
-                let nokey = CSiftTabKey {
-                    h,
-                    w: ptr::null(),
-                    p: ptr::null(),
-                    len: 0,
-                };
+                let nokey = CSiftTabKey { h, w: ptr::null(), p: ptr::null(), len: 0 };
                 if sift_keytab_intern_hashed(&mut wt.keys, &nokey) != 0 {
-                    fail_mem(
-                        err,
-                        c"parallel distinct: an arena is too small for the tables",
-                    );
+                    fail_mem(err, c"parallel distinct: an arena is too small for the tables");
                     return ptr::null_mut();
                 }
             }
@@ -370,12 +302,7 @@ fn row_key(
         } else {
             (ptr::null(), 0)
         };
-        CSiftTabKey {
-            h: 0,
-            w: words.as_ptr(),
-            p,
-            len,
-        }
+        CSiftTabKey { h: 0, w: words.as_ptr(), p, len }
     }
 }
 #[inline]
@@ -472,12 +399,7 @@ unsafe fn rows_in(
                     continue;
                 }
                 let kh = sift_key_hash(&d.vs, ptr::null(), sr.p, sr.len);
-                let k = CSiftTabKey {
-                    h: kh,
-                    w: ptr::null(),
-                    p: sr.p,
-                    len: sr.len,
-                };
+                let k = CSiftTabKey { h: kh, w: ptr::null(), p: sr.p, len: sr.len };
                 let vid = sift_keytab_intern_hashed(&mut w.vals, &k);
                 if vid == SIFT_KEYTAB_NONE {
                     return false;
@@ -526,19 +448,9 @@ unsafe fn put_du_pair(
     store_h32: bool,
 ) -> bool {
     unsafe {
-        let rec = CSiftDuPair {
-            val,
-            gid1: kid + 1,
-            h32: if store_h32 { ph as u32 } else { 0 },
-        };
+        let rec = CSiftDuPair { val, gid1: kid + 1, h32: if store_h32 { ph as u32 } else { 0 } };
         let route = if d.direct { ph } else { hs[i] };
-        put_value(
-            w,
-            route,
-            ph,
-            ptr::from_ref(&rec).cast(),
-            size_of::<CSiftDuPair>(),
-        )
+        put_value(w, route, ph, ptr::from_ref(&rec).cast(), size_of::<CSiftDuPair>())
     }
 }
 unsafe extern "C" fn distinct_phase1(
@@ -562,27 +474,19 @@ unsafe extern "C" fn distinct_phase1(
         }
         let scr = &mut *scratch;
         let kids = if d.grouped {
-            scr.alloc((b.n as usize) * size_of::<u32>(), 8, false)
-                .cast::<u32>()
+            scr.alloc((b.n as usize) * size_of::<u32>(), 8, false).cast::<u32>()
         } else {
             ptr::null_mut()
         };
         let hs = if d.grouped && !d.direct {
-            scr.alloc((b.n as usize) * size_of::<u64>(), 8, false)
-                .cast::<u64>()
+            scr.alloc((b.n as usize) * size_of::<u64>(), 8, false).cast::<u64>()
         } else {
             ptr::null_mut()
         };
         let wt = &mut *d.w.add(t as usize);
         let need_raw = u64::from(b.n) * (rec_bytes(d) as u64);
-        if !radix_fits(&wt.raw, need_raw)
-            || (d.grouped && kids.is_null())
-            || (d.grouped && !d.direct && hs.is_null())
-        {
-            return fail_mem(
-                err,
-                c"parallel distinct: the arena of a thread has no room for a batch",
-            );
+        if !radix_fits(&wt.raw, need_raw) || (d.grouped && kids.is_null()) || (d.grouped && !d.direct && hs.is_null()) {
+            return fail_mem(err, c"parallel distinct: the arena of a thread has no room for a batch");
         }
         if !hs.is_null() {
             let mut words = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
@@ -594,10 +498,7 @@ unsafe extern "C" fn distinct_phase1(
         let hashes = crate::guard::opt_slice(hs, b.n as usize);
         let ok = rows_in(d, wt, &b, hashes, kids);
         sift_radix_publish();
-        ok || fail_mem(
-            err,
-            c"parallel distinct: the arena of a thread has no room for the keys",
-        )
+        ok || fail_mem(err, c"parallel distinct: the arena of a thread has no room for the keys")
     }
 }
 unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSiftErr) -> bool {
@@ -615,8 +516,7 @@ unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSift
                 let mut all_ok = true;
                 for id in 0..w.keys.count {
                     let e = keytab_at(&w.keys, id);
-                    let rec =
-                        radix_reserve(&mut w.agg, radix_part(*e), (words * 8) as u32).cast::<u64>();
+                    let rec = radix_reserve(&mut w.agg, radix_part(*e), (words * 8) as u32).cast::<u64>();
                     if rec.is_null() {
                         all_ok = false;
                         break;
@@ -628,17 +528,10 @@ unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSift
             }
         };
         sift_radix_publish();
-        ok || fail_mem(
-            err,
-            c"parallel distinct: the arena of a thread has no room for its keys",
-        )
+        ok || fail_mem(err, c"parallel distinct: the arena of a thread has no room for its keys")
     }
 }
-unsafe extern "C" fn distinct_seal(
-    _vd: *mut c_void,
-    nparts: *mut u32,
-    _err: *mut CSiftErr,
-) -> bool {
+unsafe extern "C" fn distinct_seal(_vd: *mut c_void, nparts: *mut u32, _err: *mut CSiftErr) -> bool {
     unsafe { *nparts = SIFT_RADIX_PARTS as u32 };
     true
 }

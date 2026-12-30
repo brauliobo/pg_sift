@@ -1,14 +1,12 @@
 use super::cond::{SiftPreaggCondPred, sift_preagg_cond_eval_batch, sift_preagg_cond_pred_equal};
 use super::distinct::SiftDictEnc;
 use super::plan::{
-    SIFT_CELL_STR, SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PMEAS_F8,
-    SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SiftColIn, SiftPreaggPlan, fmix64,
+    SIFT_CELL_STR, SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64,
+    SIFT_PMEAS_NUM64, SiftColIn, SiftPreaggPlan, fmix64,
 };
 use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::c::sift_host_alloc;
-use crate::f2::consts::{
-    SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PREAGG_COND_MAX_STREAMS,
-};
+use crate::f2::consts::{SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PREAGG_COND_MAX_STREAMS};
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
 use crate::f2::preagg::common::host_alloc_array;
@@ -93,12 +91,7 @@ fn cell_key_hash(nullmask: u16, keys: &[i64], ndims: usize) -> u64 {
 }
 #[inline]
 fn cmp_cond_entry(a: &SiftPreaggCondEntry, b: &SiftPreaggCondEntry) -> Ordering {
-    (a.cube_idx, a.granule, a.cell_idx, a.stream_idx).cmp(&(
-        b.cube_idx,
-        b.granule,
-        b.cell_idx,
-        b.stream_idx,
-    ))
+    (a.cube_idx, a.granule, a.cell_idx, a.stream_idx).cmp(&(b.cube_idx, b.granule, b.cell_idx, b.stream_idx))
 }
 fn row_dim_key(c: &SiftColIn, kind: u8, r: usize) -> Option<i64> {
     unsafe {
@@ -113,11 +106,7 @@ fn row_dim_key(c: &SiftColIn, kind: u8, r: usize) -> Option<i64> {
             let day = (*c.i.add(r)) as i32;
             return Some(i64::from(date_month(day)));
         }
-        let raw = if c.kind == SIFT_CELL_STR {
-            i64::from(*c.dcode.add(r))
-        } else {
-            *c.i.add(r)
-        };
+        let raw = if c.kind == SIFT_CELL_STR { i64::from(*c.dcode.add(r)) } else { *c.i.add(r) };
         if let Some(dk) = DimKind::from_u8(kind)
             && trunc_stride(dk) != 0
         {
@@ -156,11 +145,7 @@ unsafe fn cond_entry_add_row(
         e.meas = SiftPreaggMeasure::from(pm);
     }
 }
-fn cond_entry_merge(
-    dst: &mut SiftPreaggCondEntry,
-    src: &SiftPreaggCondEntry,
-    sd: &SiftPreaggCondStreamDesc,
-) {
+fn cond_entry_merge(dst: &mut SiftPreaggCondEntry, src: &SiftPreaggCondEntry, sd: &SiftPreaggCondStreamDesc) {
     dst.row_count += src.row_count;
     if sd.meas_leaf == SIFT_PREAGG_COND_COUNT_STAR || src.meas.count_nonnull == 0 {
         return;
@@ -178,15 +163,10 @@ fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) {
     unsafe {
         if cb.nentries == cb.cap {
             let max_cap = (MAX_ALLOC_SIZE / size_of::<SiftPreaggCondEntry>()) as u32;
-            let next_cap = if cb.cap == 0 {
-                64
-            } else {
-                cb.cap.saturating_mul(2).min(max_cap)
-            };
+            let next_cap = if cb.cap == 0 { 64 } else { cb.cap.saturating_mul(2).min(max_cap) };
             let bytes = (next_cap as usize) * size_of::<SiftPreaggCondEntry>();
             let mut eb = SiftErrBuf::default();
-            let dst = sift_host_alloc(cb.cx, ptr::null_mut(), bytes, 0, false, &mut eb)
-                .cast::<SiftPreaggCondEntry>();
+            let dst = sift_host_alloc(cb.cx, ptr::null_mut(), bytes, 0, false, &mut eb).cast::<SiftPreaggCondEntry>();
             if dst.is_null() {
                 return;
             }
@@ -252,14 +232,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
         let mut any_bits = vec![0u64; nwords];
         for s in 0..ns {
             let sb = &mut stream_bits[s * nwords..(s + 1) * nwords];
-            sift_preagg_cond_eval_batch(
-                &b.streams[s].pred,
-                cols,
-                dicts,
-                nrows,
-                selected,
-                sb.as_mut_ptr(),
-            );
+            sift_preagg_cond_eval_batch(&b.streams[s].pred, cols, dicts, nrows, selected, sb.as_mut_ptr());
             for (a, &v) in any_bits.iter_mut().zip(sb.iter()) {
                 *a |= v;
             }
@@ -280,10 +253,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
             return;
         }
         let nc_total = ncubes.max(0) as usize;
-        for (k, cd) in sift_pg_base::guard::opt_slice(cubes, nc_total)
-            .iter()
-            .enumerate()
-        {
+        for (k, cd) in sift_pg_base::guard::opt_slice(cubes, nc_total).iter().enumerate() {
             let nc = (*gran_ncells.add(k)) as usize;
             let gcells = *gran_cells.add(k);
             if nc == 0 || gcells.is_null() {
@@ -296,8 +266,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
             let mut ht = vec![u32::MAX; ht_cap];
             for c in 0..nc {
                 let grp = &*gcells.byte_add(c * csize).cast::<SiftPreaggGroupHdr>();
-                let mut slot =
-                    (cell_key_hash(grp.dim_null_mask, &grp.keys, ndims) as usize) & ht_mask;
+                let mut slot = (cell_key_hash(grp.dim_null_mask, &grp.keys, ndims) as usize) & ht_mask;
                 while ht[slot] != u32::MAX {
                     slot = (slot + 1) & ht_mask;
                 }
@@ -352,10 +321,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
         }
     }
 }
-pub(crate) unsafe fn sift_preagg_cond_build_finish(
-    cb: *mut SiftPreaggCondBuild,
-    len_out: &mut u64,
-) -> *mut c_void {
+pub(crate) unsafe fn sift_preagg_cond_build_finish(cb: *mut SiftPreaggCondBuild, len_out: &mut u64) -> *mut c_void {
     unsafe {
         *len_out = 0;
         if cb.is_null() {
@@ -398,11 +364,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
         if buf.is_null() {
             return ptr::null_mut();
         }
-        sift_pg_base::guard::copy_opt(
-            (&raw const hdr).cast::<u8>(),
-            buf,
-            size_of::<SiftPreaggCondSecHdr>(),
-        );
+        sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), buf, size_of::<SiftPreaggCondSecHdr>());
         let mut off = size_of::<SiftPreaggCondSecHdr>();
         sift_pg_base::guard::copy_opt(b.streams.as_ptr().cast::<u8>(), buf.add(off), sbytes);
         off += sbytes;
@@ -421,11 +383,7 @@ pub unsafe extern "C" fn sift_preagg_cond_find_stream(
     is_count_star: bool,
 ) -> c_int {
     unsafe {
-        let want_leaf = if is_count_star {
-            SIFT_PREAGG_COND_COUNT_STAR
-        } else {
-            meas_leaf as u16
-        };
+        let want_leaf = if is_count_star { SIFT_PREAGG_COND_COUNT_STAR } else { meas_leaf as u16 };
         let ns = nstreams.max(0) as usize;
         if ns == 0 || streams.is_null() || pred.is_null() {
             return -1;
@@ -453,13 +411,7 @@ pub unsafe extern "C" fn sift_preagg_cond_lookup(
         if part.hdr.nentries == 0 || part.entries.is_null() {
             return ptr::null();
         }
-        let key = SiftPreaggCondEntry {
-            cube_idx,
-            stream_idx,
-            granule,
-            cell_idx,
-            ..SiftPreaggCondEntry::default()
-        };
+        let key = SiftPreaggCondEntry { cube_idx, stream_idx, granule, cell_idx, ..SiftPreaggCondEntry::default() };
         let entries = sift_pg_base::guard::opt_slice(part.entries, part.hdr.nentries as usize);
         match entries.binary_search_by(|e| cmp_cond_entry(e, &key)) {
             Ok(idx) => part.entries.add(idx),

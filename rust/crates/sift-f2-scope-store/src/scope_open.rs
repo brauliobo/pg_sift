@@ -142,11 +142,7 @@ fn refuse<T, E>(why: &'static CStr) -> Step<T, E> {
 
 /// A summary read for a snapshot is refused; any other read of it is an error.
 fn unusable<T, E>(live: bool, why: &'static CStr, stale: Stale) -> Step<T, E> {
-    Err(Halt::Stop(if live {
-        Opened::Refused(why)
-    } else {
-        Opened::Stale(stale)
-    }))
+    Err(Halt::Stop(if live { Opened::Refused(why) } else { Opened::Stale(stale) }))
 }
 
 pub fn open_scope<H: ScopeOpenHost>(host: &mut H, req: &OpenRequest) -> Result<Opened, H::Error> {
@@ -245,10 +241,7 @@ fn require_dim_bins<H: ScopeOpenHost>(host: &mut H) -> Step<(), H::Error> {
     Ok(())
 }
 
-fn require_complete_maps<H: ScopeOpenHost>(
-    host: &mut H,
-    requested: MeasMask,
-) -> Step<(), H::Error> {
+fn require_complete_maps<H: ScopeOpenHost>(host: &mut H, requested: MeasMask) -> Step<(), H::Error> {
     match host.incomplete_maps().filter(|_| requested.any()) {
         None => refuse(c"requested map measures are missing"),
         Some(bad) if requested.and(bad).any() => refuse(c"summary map is incomplete"),
@@ -295,11 +288,7 @@ fn find_parts<H: ScopeOpenHost>(
 }
 
 /// The members of the queried keys that changed since the summary was built.
-fn apply_edits<H: ScopeOpenHost>(
-    host: &mut H,
-    req: &OpenRequest,
-    named: NamedParts,
-) -> Step<(), H::Error> {
+fn apply_edits<H: ScopeOpenHost>(host: &mut H, req: &OpenRequest, named: NamedParts) -> Step<(), H::Error> {
     let mut edits = 0;
     if req.live {
         let Some(n) = host.pair_edits()? else {

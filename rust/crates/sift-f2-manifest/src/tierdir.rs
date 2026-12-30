@@ -9,30 +9,21 @@ use sift_f2_fsm::{xid_is_valid, xid_precedes};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
 use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
-use crate::io::{
-    decode_fixed_entries, read_checked_page, seal_entry_page, validate_dir_root_count,
-};
+use crate::io::{decode_fixed_entries, read_checked_page, seal_entry_page, validate_dir_root_count};
 use crate::le;
 use crate::wire::{
-    SIFT_PART_EXT_EXPIRED, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_TIER_DELETE_PENDING,
-    SIFT_TIER_FLAGS_KNOWN, SIFT_TIER_MAX_REFS, SIFT_TIERDIR_CAP, SIFT_TIERDIR_HDR_SIZE,
-    SIFT_TIERDIR_INT_CAP, SIFT_TIERDIR_INT_MAGIC, SIFT_TIERDIR_KEY_SIZE, SIFT_TIERDIR_MAGIC,
-    SIFT_TIERDIR_TREE_HEIGHT, SIFT_TIERDIR_VERSION, SIFT_TIERREF_SIZE, SiftColMetaPageData,
-    SiftPartDesc, SiftTierDirIntPageData, SiftTierDirKey, SiftTierDirPageData, SiftTierPartRef,
+    SIFT_PART_EXT_EXPIRED, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_TIER_DELETE_PENDING, SIFT_TIER_FLAGS_KNOWN,
+    SIFT_TIER_MAX_REFS, SIFT_TIERDIR_CAP, SIFT_TIERDIR_HDR_SIZE, SIFT_TIERDIR_INT_CAP, SIFT_TIERDIR_INT_MAGIC,
+    SIFT_TIERDIR_KEY_SIZE, SIFT_TIERDIR_MAGIC, SIFT_TIERDIR_TREE_HEIGHT, SIFT_TIERDIR_VERSION, SIFT_TIERREF_SIZE,
+    SiftColMetaPageData, SiftPartDesc, SiftTierDirIntPageData, SiftTierDirKey, SiftTierDirPageData, SiftTierPartRef,
     part_has_time,
 };
 
 /// Decoded `SIFT_PT_TIERDIR` page (leaf `TRDR` or interior `TRDI`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TierDirPage {
-    Leaf {
-        hdr: SiftTierDirPageData,
-        refs: Vec<SiftTierPartRef>,
-    },
-    Interior {
-        hdr: SiftTierDirIntPageData,
-        keys: Vec<SiftTierDirKey>,
-    },
+    Leaf { hdr: SiftTierDirPageData, refs: Vec<SiftTierPartRef> },
+    Interior { hdr: SiftTierDirIntPageData, keys: Vec<SiftTierDirKey> },
 }
 
 /// Mutation operation applied to the CoW `TierDir` B+tree.
@@ -40,11 +31,7 @@ pub enum TierDirPage {
 pub enum TierOp {
     Set(SiftTierPartRef),
     Drop(u64),
-    Expire {
-        part_gen: u64,
-        now_us: i64,
-        grace_us: i64,
-    },
+    Expire { part_gen: u64, now_us: i64, grace_us: i64 },
 }
 
 /// Result of reading the full `TierDir` B+tree.
@@ -91,10 +78,7 @@ pub fn format_tier_leaf(
     refs: &[SiftTierPartRef],
 ) -> Result<(), SiftError> {
     if refs.is_empty() || refs.len() > SIFT_TIERDIR_CAP {
-        return Err(SiftError::invalid(format!(
-            "TierDir leaf count {} out of bounds",
-            refs.len()
-        )));
+        return Err(SiftError::invalid(format!("TierDir leaf count {} out of bounds", refs.len())));
     }
     check_tier_refs(refs)?;
     let hdr = SiftTierDirPageData {
@@ -128,19 +112,11 @@ pub fn format_tier_interior(
     level: u16,
     keys: &[SiftTierDirKey],
 ) -> Result<(), SiftError> {
-    if level == 0
-        || level > SIFT_TIERDIR_TREE_HEIGHT
-        || keys.is_empty()
-        || keys.len() > SIFT_TIERDIR_INT_CAP
-    {
-        return Err(SiftError::invalid(format!(
-            "TierDir interior level={level} nentries={} invalid",
-            keys.len()
-        )));
+    if level == 0 || level > SIFT_TIERDIR_TREE_HEIGHT || keys.is_empty() || keys.len() > SIFT_TIERDIR_INT_CAP {
+        return Err(SiftError::invalid(format!("TierDir interior level={level} nentries={} invalid", keys.len())));
     }
     let total: u32 = keys.iter().try_fold(0u32, |acc, k| {
-        acc.checked_add(k.nrefs)
-            .ok_or_else(|| SiftError::invalid("TierDir nrefs overflow"))
+        acc.checked_add(k.nrefs).ok_or_else(|| SiftError::invalid("TierDir nrefs overflow"))
     })?;
     let hdr = SiftTierDirIntPageData {
         magic: SIFT_TIERDIR_INT_MAGIC,
@@ -175,22 +151,11 @@ pub fn read_tier_page<H: Host>(
     is_root: bool,
     parent: Option<&SiftTierDirKey>,
 ) -> Result<TierDirPage, SiftError> {
-    let page = read_checked_page(
-        host,
-        rel,
-        blk,
-        SiftPageType::TierDir,
-        0,
-        if is_root { max_gen } else { 0 },
-        0,
-    )?;
+    let page = read_checked_page(host, rel, blk, SiftPageType::TierDir, 0, if is_root { max_gen } else { 0 }, 0)?;
     let reader = PageReader::open(&page)?;
     let payload = reader.payload();
     if payload.len() < SIFT_TIERDIR_HDR_SIZE {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: tier directory page truncated.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {}: tier directory page truncated.", blk.as_u32())));
     }
     let opaque_gen = reader.opaque().generation;
     let magic = le::u32_at(payload, 0);
@@ -207,10 +172,7 @@ pub fn read_tier_page<H: Host>(
         }
         let n = usize::from(hdr.nentries);
         if hdr.version != SIFT_TIERDIR_VERSION || hdr.next_blk != BlockNo::INVALID.as_u32() {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {}: invalid tier directory leaf page.",
-                blk.as_u32()
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {}: invalid tier directory leaf page.", blk.as_u32())));
         }
         let refs = decode_tierdir_entries(
             blk,
@@ -226,21 +188,11 @@ pub fn read_tier_page<H: Host>(
             SiftTierPartRef::decode,
         )?;
         check_tier_refs(&refs)?;
-        check_tier_parent_bounds(
-            blk,
-            "leaf",
-            parent,
-            n as u32,
-            refs[0].part_gen,
-            refs[n - 1].part_gen,
-        )?;
+        check_tier_parent_bounds(blk, "leaf", parent, n as u32, refs[0].part_gen, refs[n - 1].part_gen)?;
         Ok(TierDirPage::Leaf { hdr, refs })
     } else if magic == SIFT_TIERDIR_INT_MAGIC {
         let hdr = SiftTierDirIntPageData::decode(payload)?;
-        if hdr.level == 0
-            || hdr.level > SIFT_TIERDIR_TREE_HEIGHT
-            || expected_level.is_some_and(|el| el != hdr.level)
-        {
+        if hdr.level == 0 || hdr.level > SIFT_TIERDIR_TREE_HEIGHT || expected_level.is_some_and(|el| el != hdr.level) {
             return Err(SiftError::corrupt_index(format!(
                 "Block {}: tier directory interior level {} is invalid.",
                 blk.as_u32(),
@@ -263,18 +215,14 @@ pub fn read_tier_page<H: Host>(
         )?;
         let mut sum = 0u32;
         for (i, k) in keys.iter().enumerate() {
-            if k.nrefs == 0 || k.min_gen > k.max_gen || (i > 0 && keys[i - 1].max_gen >= k.min_gen)
-            {
+            if k.nrefs == 0 || k.min_gen > k.max_gen || (i > 0 && keys[i - 1].max_gen >= k.min_gen) {
                 return Err(SiftError::corrupt_index(format!(
                     "Block {}: tier directory interior keys are out of order.",
                     blk.as_u32()
                 )));
             }
             sum = sum.checked_add(k.nrefs).ok_or_else(|| {
-                SiftError::corrupt_index(format!(
-                    "Block {}: tier directory nrefs overflow.",
-                    blk.as_u32()
-                ))
+                SiftError::corrupt_index(format!("Block {}: tier directory nrefs overflow.", blk.as_u32()))
             })?;
         }
         if sum != hdr.nrefs {
@@ -284,14 +232,7 @@ pub fn read_tier_page<H: Host>(
                 hdr.nrefs
             )));
         }
-        check_tier_parent_bounds(
-            blk,
-            "interior",
-            parent,
-            hdr.nrefs,
-            keys[0].min_gen,
-            keys[n - 1].max_gen,
-        )?;
+        check_tier_parent_bounds(blk, "interior", parent, hdr.nrefs, keys[0].min_gen, keys[n - 1].max_gen)?;
         Ok(TierDirPage::Interior { hdr, keys })
     } else {
         Err(SiftError::corrupt_index(format!(
@@ -302,13 +243,7 @@ pub fn read_tier_page<H: Host>(
 }
 
 fn tier_gen_valid(opaque_gen: u64, hdr_gen: u64, max_gen: u64, is_root: bool) -> bool {
-    hdr_gen != 0
-        && opaque_gen == hdr_gen
-        && if is_root {
-            hdr_gen == max_gen
-        } else {
-            hdr_gen <= max_gen
-        }
+    hdr_gen != 0 && opaque_gen == hdr_gen && if is_root { hdr_gen == max_gen } else { hdr_gen <= max_gen }
 }
 
 fn check_tier_parent_bounds(
@@ -331,11 +266,7 @@ fn check_tier_parent_bounds(
 }
 
 /// Reads the entire `TierDir` B+tree in ascending `part_gen` order (`read_tier_tree`).
-pub fn read_tier_dir<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    meta: &SiftColMetaPageData,
-) -> Result<TierDirRead, SiftError> {
+pub fn read_tier_dir<H: Host>(host: &H, rel: RelHandle, meta: &SiftColMetaPageData) -> Result<TierDirRead, SiftError> {
     let root = BlockNo::new(meta.tier_dir_blk);
     if !validate_dir_root_count(
         root,
@@ -347,24 +278,10 @@ pub fn read_tier_dir<H: Host>(
         return Ok(TierDirRead::default());
     }
 
-    let mut out = TierDirRead {
-        refs: Vec::with_capacity(meta.ntier_parts as usize),
-        blocks: Vec::new(),
-        pages_read: 0,
-    };
+    let mut out =
+        TierDirRead { refs: Vec::with_capacity(meta.ntier_parts as usize), blocks: Vec::new(), pages_read: 0 };
     let mut visited = HashSet::new();
-    walk_tier_rec(
-        host,
-        rel,
-        root,
-        None,
-        meta.tier_dir_gen,
-        true,
-        None,
-        meta.ntier_parts,
-        &mut visited,
-        &mut out,
-    )?;
+    walk_tier_rec(host, rel, root, None, meta.tier_dir_gen, true, None, meta.ntier_parts, &mut visited, &mut out)?;
     if out.refs.len() != meta.ntier_parts as usize {
         return Err(SiftError::corrupt_index(format!(
             "The tier directory holds {} refs, the metapage says {}.",
@@ -390,10 +307,7 @@ fn walk_tier_rec<H: Host>(
 ) -> Result<(), SiftError> {
     check_interrupts(host)?;
     if !visited.insert(blk) {
-        return Err(SiftError::corrupt_index(format!(
-            "Cycle detected in TierDir at block {}.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Cycle detected in TierDir at block {}.", blk.as_u32())));
     }
     let page = read_tier_page(host, rel, blk, expected_level, max_gen, is_root, parent)?;
     out.pages_read += 1;
@@ -449,22 +363,11 @@ pub fn find_tier<H: Host>(
 
     loop {
         check_interrupts(host)?;
-        let page = read_tier_page(
-            host,
-            rel,
-            blk,
-            expected_level,
-            max_gen,
-            is_root,
-            parent.as_ref(),
-        )?;
+        let page = read_tier_page(host, rel, blk, expected_level, max_gen, is_root, parent.as_ref())?;
         pages_read += 1;
         match page {
             TierDirPage::Leaf { refs, .. } => {
-                let found = refs
-                    .binary_search_by_key(&part_gen, |r| r.part_gen)
-                    .ok()
-                    .map(|idx| refs[idx]);
+                let found = refs.binary_search_by_key(&part_gen, |r| r.part_gen).ok().map(|idx| refs[idx]);
                 return Ok((found, pages_read));
             }
             TierDirPage::Interior { hdr, keys } => {
@@ -519,11 +422,7 @@ pub use sift_f2_wire::common::TtlPlan;
 
 /// Marks a tiered ref as delete-pending with grace deadline (`sift_tier_ref_expire`).
 #[inline]
-pub const fn expire_tier_ref(
-    ref_: &SiftTierPartRef,
-    now_us: i64,
-    grace_us: i64,
-) -> SiftTierPartRef {
+pub const fn expire_tier_ref(ref_: &SiftTierPartRef, now_us: i64, grace_us: i64) -> SiftTierPartRef {
     let mut out = *ref_;
     out.flags |= SIFT_TIER_DELETE_PENDING;
     out.expires_at = now_us.saturating_add(grace_us);
@@ -595,8 +494,7 @@ pub const fn tier_grace_us(max_standby_streaming_delay_ms: i32) -> i64 {
 
 /// Binary searches interior `TierDir` keys for the last key with `min_gen <= pgen`.
 pub fn tier_int_route(keys: &[SiftTierDirKey], pgen: u64) -> usize {
-    keys.partition_point(|k| k.min_gen <= pgen)
-        .saturating_sub(1)
+    keys.partition_point(|k| k.min_gen <= pgen).saturating_sub(1)
 }
 
 /// Merges sorted `(part_gen, is_drop, tref)` operations into a leaf's sorted refs,
@@ -634,15 +532,8 @@ pub fn merge_tier_leaf_ops(
 
 /// Updates Block 0 `compat_flags` and `format_minor` for tiered part presence (`sift_mf_apply_tier`).
 #[inline]
-pub fn apply_tier_compat_flags(
-    compat_flags: &mut u64,
-    format_minor: &mut u16,
-    ntier: u32,
-    has_v2: bool,
-) {
-    use sift_f2_wire::caps::{
-        SIFT_COMPAT_REMOTE_PARTS, SIFT_F2_FMT_2_4, SIFT_F24_REMOTE_OBJECT_V2,
-    };
+pub fn apply_tier_compat_flags(compat_flags: &mut u64, format_minor: &mut u16, ntier: u32, has_v2: bool) {
+    use sift_f2_wire::caps::{SIFT_COMPAT_REMOTE_PARTS, SIFT_F2_FMT_2_4, SIFT_F24_REMOTE_OBJECT_V2};
     if ntier > 0 {
         *compat_flags |= SIFT_COMPAT_REMOTE_PARTS;
         if has_v2 {
@@ -674,10 +565,7 @@ fn decode_tierdir_entries<T>(
         || n > cap
         || payload.len() != SIFT_TIERDIR_HDR_SIZE + n * stride
     {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: invalid tier directory {kind} page.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {}: invalid tier directory {kind} page.", blk.as_u32())));
     }
     decode_fixed_entries(payload, SIFT_TIERDIR_HDR_SIZE, stride, n, decode)
 }

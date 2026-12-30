@@ -15,11 +15,7 @@ impl IleLatHost {
         let mut probe: *mut sift_abi::PgNode = ptr::null_mut();
         let (kno, katt, kty) = if !key.is_null() {
             let vv = pg_fields::var_info(key.cast());
-            (
-                (vv & 0xffff) as u32,
-                ((vv >> 16) & 0xffff) as i16,
-                pg_fields::var_type(key.cast()) as u32,
-            )
+            ((vv & 0xffff) as u32, ((vv >> 16) & 0xffff) as i16, pg_fields::var_type(key.cast()) as u32)
         } else {
             (0, 0, 0)
         };
@@ -37,16 +33,7 @@ impl IleLatHost {
             probe = if !pv.is_null() { pv } else { p };
             lok = ok;
             agr = ok
-                && native::upper_bool(
-                    19,
-                    u64::from(expr_type(probe)?),
-                    u64::from(kty),
-                    u64::from(icoll),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?;
+                && native::upper_bool(19, u64::from(expr_type(probe)?), u64::from(kty), u64::from(icoll), 0, 0, 0, 0)?;
         }
         Ok((
             LatSideIr {

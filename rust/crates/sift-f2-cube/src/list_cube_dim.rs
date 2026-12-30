@@ -10,15 +10,13 @@ use sift_host::{Host, SiftError};
 use crate::le;
 use crate::list_cube::{
     ListCubeReader, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_STRINGS, SIFT_SLC_MAX_VAL, SLC_KEY_ENTRY_SIZE,
-    SiftScopeListCubeCell, SiftScopeListCubeGroup, SiftScopeListCubeKeyEntry, SlcCellAcc, SlcDict,
-    append_key_payload, bsearch_key_dir, decompress_key_slice, fold_slc_cell, fold_val_sample,
-    remap_str_ids,
+    SiftScopeListCubeCell, SiftScopeListCubeGroup, SiftScopeListCubeKeyEntry, SlcCellAcc, SlcDict, append_key_payload,
+    bsearch_key_dir, decompress_key_slice, fold_slc_cell, fold_val_sample, remap_str_ids,
 };
 use crate::list_cube_merge::remap_lazy;
 use crate::list_cube_pf::{
     PfLocalGroup, SIFT_SLC_VER_V2, SiftScopeListCubePfCell, SiftScopeListCubePfGroup, SlcPfCellAcc,
-    build_pf_cell_fields, encode_pf_members, fold_pf_cell, pf_fold_fact_acc, pf_group_fact_elems,
-    pf_masks_for_nstr,
+    build_pf_cell_fields, encode_pf_members, fold_pf_cell, pf_fold_fact_acc, pf_group_fact_elems, pf_masks_for_nstr,
 };
 use crate::list_cube_spill::{SlcSpillState, kway_merge_runs};
 
@@ -46,7 +44,9 @@ pub struct SiftScopeListCubeDimDesc {
 
 impl SiftScopeListCubeDimDesc {
     #[inline]
-    pub const fn is_complete(self) -> bool { self.complete != 0 }
+    pub const fn is_complete(self) -> bool {
+        self.complete != 0
+    }
 
     fn encode(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&[self.dim_idx, self.dim_kind, self.complete, self.pad]);
@@ -83,7 +83,11 @@ impl SiftScopeListCubeDimElemCell {
 
     fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         let b = le::check_len(bytes, SLCD_ELEM_CELL_SIZE, "SiftScopeListCubeDimElemCell")?;
-        Ok(Self { dim_idx: b[0], dim_val: le::i64_at(b, 8), cell: SiftScopeListCubeCell::decode(&b[16..SLCD_ELEM_CELL_SIZE])? })
+        Ok(Self {
+            dim_idx: b[0],
+            dim_val: le::i64_at(b, 8),
+            cell: SiftScopeListCubeCell::decode(&b[16..SLCD_ELEM_CELL_SIZE])?,
+        })
     }
 }
 
@@ -301,8 +305,7 @@ fn flush_dim_run<K: Copy + Eq + Hash + Ord, V>(
     let mut kept: Vec<(K, V)> = cells
         .drain()
         .filter(|(k, _)| {
-            groups.get(usize::from(group_of(k))).is_some_and(|g| g.is_complete())
-                && dim_is_complete(dims, dim_of(k))
+            groups.get(usize::from(group_of(k))).is_some_and(|g| g.is_complete()) && dim_is_complete(dims, dim_of(k))
         })
         .collect();
     cells.shrink_to_fit();
@@ -408,9 +411,17 @@ impl ListDimCubeBuilder {
         let ok = self.ensure_spill()
             && self.spill.as_mut().is_some_and(|sp| {
                 flush_dim_run(
-                    &mut self.elem_cells, groups, &self.dims, sp, false,
-                    |k| k.group_idx, |k| k.dim_idx, |k| k.scope_key, encode_dim_elem_key_cells,
-                ).is_ok()
+                    &mut self.elem_cells,
+                    groups,
+                    &self.dims,
+                    sp,
+                    false,
+                    |k| k.group_idx,
+                    |k| k.dim_idx,
+                    |k| k.scope_key,
+                    encode_dim_elem_key_cells,
+                )
+                .is_ok()
             });
         if !ok {
             self.invalidate_all_dims();
@@ -425,9 +436,17 @@ impl ListDimCubeBuilder {
         let ok = self.ensure_spill()
             && self.spill.as_mut().is_some_and(|sp| {
                 flush_dim_run(
-                    &mut self.pf_cells, groups, &self.dims, sp, true,
-                    |k| k.group_idx, |k| k.dim_idx, |k| k.scope_key, encode_dim_pf_key_cells,
-                ).is_ok()
+                    &mut self.pf_cells,
+                    groups,
+                    &self.dims,
+                    sp,
+                    true,
+                    |k| k.group_idx,
+                    |k| k.dim_idx,
+                    |k| k.scope_key,
+                    encode_dim_pf_key_cells,
+                )
+                .is_ok()
             });
         if !ok {
             self.invalidate_all_dims();
@@ -475,14 +494,7 @@ impl ListDimCubeBuilder {
 
         for &(dim_idx, dim_val) in &resolved {
             for (sids, vals) in elem_str_ids.iter().zip(elem_vals.iter()) {
-                let key = DimElemKey {
-                    scope_key,
-                    dim_idx,
-                    dim_val,
-                    group_idx,
-                    day,
-                    str_id: *sids,
-                };
+                let key = DimElemKey { scope_key, dim_idx, dim_val, group_idx, day, str_id: *sids };
                 let entry = self.elem_cells.entry(key).or_default();
                 entry.elem_count += 1;
                 for (v, val_opt) in vals.iter().copied().enumerate().take(nval) {
@@ -516,9 +528,7 @@ impl ListDimCubeBuilder {
             pf_group_fact_elems(mask, nval, elem_str_ids, elem_vals, &mut local);
             for &(dim_idx, dim_val) in &resolved {
                 for &(msid, vcnt, vsum) in &local {
-                    let key = DimPfKey {
-                        scope_key, dim_idx, dim_val, group_idx, str_mask: mask, day, str_id: msid,
-                    };
+                    let key = DimPfKey { scope_key, dim_idx, dim_val, group_idx, str_mask: mask, day, str_id: msid };
                     let acc = self.pf_cells.entry(key).or_default();
                     if !pf_fold_fact_acc(acc, member_id, nval, pf_grp, &vcnt, &vsum) {
                         self.invalidate_dim(dim_idx);
@@ -540,28 +550,48 @@ impl ListDimCubeBuilder {
         if !self.active || !self.dims.iter().any(|d| d.is_complete()) {
             return Ok(());
         }
-        let (elem_kdir, elem_payload, pf_kdir, pf_payload) = if let Some(mut sp) = self.spill.take()
-        {
+        let (elem_kdir, elem_payload, pf_kdir, pf_payload) = if let Some(mut sp) = self.spill.take() {
             flush_dim_run(
-                &mut self.elem_cells, groups, &self.dims, &mut sp, false,
-                |k| k.group_idx, |k| k.dim_idx, |k| k.scope_key, encode_dim_elem_key_cells,
+                &mut self.elem_cells,
+                groups,
+                &self.dims,
+                &mut sp,
+                false,
+                |k| k.group_idx,
+                |k| k.dim_idx,
+                |k| k.scope_key,
+                encode_dim_elem_key_cells,
             )?;
             flush_dim_run(
-                &mut self.pf_cells, groups, &self.dims, &mut sp, true,
-                |k| k.group_idx, |k| k.dim_idx, |k| k.scope_key, encode_dim_pf_key_cells,
+                &mut self.pf_cells,
+                groups,
+                &self.dims,
+                &mut sp,
+                true,
+                |k| k.group_idx,
+                |k| k.dim_idx,
+                |k| k.scope_key,
+                encode_dim_pf_key_cells,
             )?;
             let dims = &self.dims;
             let mut cbuf = [0u8; SLCD_ELEM_CELL_SIZE];
             let (ek, ep) = kway_merge_runs(
-                &sp.file, &sp.slc_runs, host,
+                &sp.file,
+                &sp.slc_runs,
+                host,
                 |cur, min_sk, key_cells| {
                     for _ in 0..cur.read_u32()? {
                         cur.read_exact(&mut cbuf)?;
                         let mut dc = SiftScopeListCubeDimElemCell::decode(&cbuf)?;
-                        if check_and_remap(dc.cell.group_idx, dc.dim_idx, &mut dc.cell.str_id, groups, dims, group_smap) {
+                        if check_and_remap(dc.cell.group_idx, dc.dim_idx, &mut dc.cell.str_id, groups, dims, group_smap)
+                        {
                             let k = DimElemKey {
-                                scope_key: min_sk, dim_idx: dc.dim_idx, dim_val: dc.dim_val,
-                                group_idx: dc.cell.group_idx, day: dc.cell.month, str_id: dc.cell.str_id,
+                                scope_key: min_sk,
+                                dim_idx: dc.dim_idx,
+                                dim_val: dc.dim_val,
+                                group_idx: dc.cell.group_idx,
+                                day: dc.cell.month,
+                                str_id: dc.cell.str_id,
                             };
                             let nv = usize::from(groups[usize::from(dc.cell.group_idx)].nval).min(SIFT_SLC_MAX_VAL);
                             fold_slc_cell(key_cells.entry(k).or_default(), nv, &dc.cell);
@@ -573,7 +603,9 @@ impl ListDimCubeBuilder {
             )?;
             let mut blob = Vec::new();
             let (pk, pp) = kway_merge_runs(
-                &sp.file, &sp.pf_runs, host,
+                &sp.file,
+                &sp.pf_runs,
+                host,
                 |cur, min_sk, key_cells| {
                     let nc = cur.read_u32()?;
                     blob.resize(cur.read_u32()? as usize, 0);
@@ -581,10 +613,16 @@ impl ListDimCubeBuilder {
                     let (members, mut off) = decode_pf_blob_members(&blob)?;
                     for _ in 0..nc {
                         let mut dc = SiftScopeListCubeDimPfCell::decode(&blob, &mut off)?;
-                        if check_and_remap(dc.cell.group_idx, dc.dim_idx, &mut dc.cell.str_id, groups, dims, group_smap) {
+                        if check_and_remap(dc.cell.group_idx, dc.dim_idx, &mut dc.cell.str_id, groups, dims, group_smap)
+                        {
                             let k = DimPfKey {
-                                scope_key: min_sk, dim_idx: dc.dim_idx, dim_val: dc.dim_val,
-                                group_idx: dc.cell.group_idx, str_mask: dc.cell.str_mask, day: dc.cell.day, str_id: dc.cell.str_id,
+                                scope_key: min_sk,
+                                dim_idx: dc.dim_idx,
+                                dim_val: dc.dim_val,
+                                group_idx: dc.cell.group_idx,
+                                str_mask: dc.cell.str_mask,
+                                day: dc.cell.day,
+                                str_id: dc.cell.str_id,
                             };
                             let nv = usize::from(groups[usize::from(dc.cell.group_idx)].nval).min(SIFT_SLC_MAX_VAL);
                             fold_pf_cell(key_cells.entry(k).or_default(), nv, &members, &dc.cell);
@@ -597,26 +635,28 @@ impl ListDimCubeBuilder {
             (ek, ep, pk, pp)
         } else {
             let (ek, ep) = filter_and_pack(
-                self.elem_cells, groups, &self.dims, group_smap, host,
+                self.elem_cells,
+                groups,
+                &self.dims,
+                group_smap,
+                host,
                 |k, g, d, sm| check_and_remap(k.group_idx, k.dim_idx, &mut k.str_id, g, d, sm),
-                |k| k.scope_key, encode_dim_elem_key_cells,
+                |k| k.scope_key,
+                encode_dim_elem_key_cells,
             );
             let (pk, pp) = filter_and_pack(
-                self.pf_cells, groups, &self.dims, group_smap, host,
+                self.pf_cells,
+                groups,
+                &self.dims,
+                group_smap,
+                host,
                 |k, g, d, sm| check_and_remap(k.group_idx, k.dim_idx, &mut k.str_id, g, d, sm),
-                |k| k.scope_key, encode_dim_pf_key_cells,
+                |k| k.scope_key,
+                encode_dim_pf_key_cells,
             );
             (ek, ep, pk, pp)
         };
-        append_dim_trailer(
-            &self.dims,
-            &self.dim_dict.strings,
-            &elem_kdir,
-            &elem_payload,
-            &pf_kdir,
-            &pf_payload,
-            out,
-        );
+        append_dim_trailer(&self.dims, &self.dim_dict.strings, &elem_kdir, &elem_payload, &pf_kdir, &pf_payload, out);
         Ok(())
     }
 }
@@ -653,14 +693,9 @@ impl<'a> DimReader<'a> {
         }
         let h = &bytes[slcd_off as usize..];
         let (magic, ver, ndims) = (le::u32_at(h, 0), le::u16_at(h, 4), le::u16_at(h, 6));
-        let (nstrings, n_elem_keys, n_pf_keys) =
-            (le::u32_at(h, 8), le::u32_at(h, 12), le::u32_at(h, 16));
+        let (nstrings, n_elem_keys, n_pf_keys) = (le::u32_at(h, 8), le::u32_at(h, 12), le::u32_at(h, 16));
         let (dict_bytes, elem_payload_len) = (le::u64_at(h, 20), le::u64_at(h, 28));
-        if magic != SIFT_SLCD_MAGIC
-            || ver != SIFT_SLCD_VER
-            || ndims == 0
-            || usize::from(ndims) > SLCD_MAX_DIMS
-        {
+        if magic != SIFT_SLCD_MAGIC || ver != SIFT_SLCD_VER || ndims == 0 || usize::from(ndims) > SLCD_MAX_DIMS {
             return Err(SiftError::corrupt_data("invalid SLCD header"));
         }
         let dims_off = slcd_off as usize + SLCD_HDR_SIZE;
@@ -717,12 +752,7 @@ impl<'a> DimReader<'a> {
         Ok(out)
     }
 
-    fn key_entry_in(
-        &self,
-        kdir_off: usize,
-        nkeys: u32,
-        idx: u32,
-    ) -> Result<SiftScopeListCubeKeyEntry, SiftError> {
+    fn key_entry_in(&self, kdir_off: usize, nkeys: u32, idx: u32) -> Result<SiftScopeListCubeKeyEntry, SiftError> {
         if idx >= nkeys {
             return Err(SiftError::corrupt_data("SLCD key index out of range"));
         }
@@ -750,8 +780,15 @@ impl<'a> DimReader<'a> {
         decompress_key_slice(self.bytes, start, end, ke, host, scratch)
     }
 
-    pub(crate) fn read_elem_key(&self, scope_key: i64, host: Option<&dyn Host>) -> Result<Vec<SiftScopeListCubeDimElemCell>, SiftError> {
-        let Some(ke) = bsearch_key_dir(self.n_elem_keys, scope_key, |idx| self.key_entry_in(self.elem_kdir_off, self.n_elem_keys, idx))? else {
+    pub(crate) fn read_elem_key(
+        &self,
+        scope_key: i64,
+        host: Option<&dyn Host>,
+    ) -> Result<Vec<SiftScopeListCubeDimElemCell>, SiftError> {
+        let Some(ke) = bsearch_key_dir(self.n_elem_keys, scope_key, |idx| {
+            self.key_entry_in(self.elem_kdir_off, self.n_elem_keys, idx)
+        })?
+        else {
             return Ok(Vec::new());
         };
         if ke.ncells == 0 {
@@ -767,8 +804,14 @@ impl<'a> DimReader<'a> {
             .collect()
     }
 
-    pub(crate) fn read_pf_key(&self, scope_key: i64, host: Option<&dyn Host>) -> Result<Option<SiftScopeListCubeDimPfKey>, SiftError> {
-        let Some(ke) = bsearch_key_dir(self.n_pf_keys, scope_key, |idx| self.key_entry_in(self.pf_kdir_off, self.n_pf_keys, idx))? else {
+    pub(crate) fn read_pf_key(
+        &self,
+        scope_key: i64,
+        host: Option<&dyn Host>,
+    ) -> Result<Option<SiftScopeListCubeDimPfKey>, SiftError> {
+        let Some(ke) =
+            bsearch_key_dir(self.n_pf_keys, scope_key, |idx| self.key_entry_in(self.pf_kdir_off, self.n_pf_keys, idx))?
+        else {
             return Ok(None);
         };
         let mut scratch = Vec::new();
@@ -825,10 +868,8 @@ impl<'a> DimMergeCtx<'a> {
                 return None;
             }
             if self.dim_smaps[ri][idx] == -1 {
-                self.dim_smaps[ri][idx] = self
-                    .dim_uni
-                    .intern(self.dim_dicts[ri][idx], SIFT_SLC_MAX_STRINGS)
-                    .unwrap_or(-2);
+                self.dim_smaps[ri][idx] =
+                    self.dim_uni.intern(self.dim_dicts[ri][idx], SIFT_SLC_MAX_STRINGS).unwrap_or(-2);
             }
             if self.dim_smaps[ri][idx] < 0 {
                 self.out_dims[pos].complete = 0;
@@ -836,13 +877,7 @@ impl<'a> DimMergeCtx<'a> {
             }
             i64::from(self.dim_smaps[ri][idx])
         };
-        let mapped = remap_lazy(
-            src_str_id,
-            &reader_dicts[ri],
-            &mut reader_smaps[ri],
-            unified,
-            dict_limit,
-        )?;
+        let mapped = remap_lazy(src_str_id, &reader_dicts[ri], &mut reader_smaps[ri], unified, dict_limit)?;
         let nval = usize::from(out_groups[gi].nval).min(SIFT_SLC_MAX_VAL);
         Some((out_gi, nval, dv, mapped))
     }
@@ -854,7 +889,13 @@ fn stream_merge_dim_table<K: Copy + Eq + Hash + Ord, V>(
     nkeys_of: impl Fn(&DimReader<'_>) -> u32,
     key_at: impl Fn(&DimReader<'_>, u32) -> Result<i64, SiftError>,
     host: Option<&dyn Host>,
-    mut fold_reader: impl FnMut(&mut DimMergeCtx<'_>, usize, &DimReader<'_>, i64, &mut HashMap<K, V>) -> Result<(), SiftError>,
+    mut fold_reader: impl FnMut(
+        &mut DimMergeCtx<'_>,
+        usize,
+        &DimReader<'_>,
+        i64,
+        &mut HashMap<K, V>,
+    ) -> Result<(), SiftError>,
     mut keep_key: impl FnMut(&DimMergeCtx<'_>, &K) -> bool,
     mut encode: impl FnMut(&[(K, V)], &mut Vec<u8>),
 ) -> Result<(Vec<SiftScopeListCubeKeyEntry>, Vec<u8>), SiftError> {
@@ -898,9 +939,7 @@ pub(crate) fn merge_dim_trailers(
     host: Option<&dyn Host>,
     out: &mut Vec<u8>,
 ) -> Result<(), SiftError> {
-    let Some(dim_readers): Option<Vec<&DimReader<'_>>> =
-        readers.iter().map(|r| r.dim.as_ref()).collect()
-    else {
+    let Some(dim_readers): Option<Vec<&DimReader<'_>>> = readers.iter().map(|r| r.dim.as_ref()).collect() else {
         return Ok(());
     };
     if dim_readers.is_empty() {
@@ -938,19 +977,35 @@ pub(crate) fn merge_dim_trailers(
     let mut ctx = DimMergeCtx { out_dims, dim_uni: SlcDict::default(), dim_dicts, dim_smaps };
 
     let (elem_kdir, elem_payload) = stream_merge_dim_table(
-        &dim_readers, &mut ctx,
+        &dim_readers,
+        &mut ctx,
         |r| r.n_elem_keys,
         |r, i| r.key_entry_in(r.elem_kdir_off, r.n_elem_keys, i).map(|ke| ke.scope_key),
         host,
         |ctx, ri, dr, min_sk, cells| {
             for dc in dr.read_elem_key(min_sk, host)? {
                 let Some((out_gi, nval, dv, mapped)) = ctx.remap_cell(
-                    ri, dc.cell.group_idx, dc.dim_idx, dc.dim_val, &dc.cell.str_id,
-                    out_groups, src_to_out, reader_dicts, reader_smaps, unified, dict_limit,
-                ) else { continue; };
+                    ri,
+                    dc.cell.group_idx,
+                    dc.dim_idx,
+                    dc.dim_val,
+                    &dc.cell.str_id,
+                    out_groups,
+                    src_to_out,
+                    reader_dicts,
+                    reader_smaps,
+                    unified,
+                    dict_limit,
+                ) else {
+                    continue;
+                };
                 let key = DimElemKey {
-                    scope_key: min_sk, dim_idx: dc.dim_idx, dim_val: dv,
-                    group_idx: out_gi, day: dc.cell.month, str_id: mapped,
+                    scope_key: min_sk,
+                    dim_idx: dc.dim_idx,
+                    dim_val: dv,
+                    group_idx: out_gi,
+                    day: dc.cell.month,
+                    str_id: mapped,
                 };
                 fold_slc_cell(cells.entry(key).or_default(), nval, &dc.cell);
             }
@@ -961,7 +1016,8 @@ pub(crate) fn merge_dim_trailers(
     )?;
 
     let (pf_kdir, pf_payload) = stream_merge_dim_table(
-        &dim_readers, &mut ctx,
+        &dim_readers,
+        &mut ctx,
         |r| r.n_pf_keys,
         |r, i| r.key_entry_in(r.pf_kdir_off, r.n_pf_keys, i).map(|ke| ke.scope_key),
         host,
@@ -969,12 +1025,28 @@ pub(crate) fn merge_dim_trailers(
             if let Some(pk) = dr.read_pf_key(min_sk, host)? {
                 for dc in &pk.cells {
                     let Some((out_gi, nval, dv, mapped)) = ctx.remap_cell(
-                        ri, dc.cell.group_idx, dc.dim_idx, dc.dim_val, &dc.cell.str_id,
-                        out_groups, src_to_out, reader_dicts, reader_smaps, unified, dict_limit,
-                    ) else { continue; };
+                        ri,
+                        dc.cell.group_idx,
+                        dc.dim_idx,
+                        dc.dim_val,
+                        &dc.cell.str_id,
+                        out_groups,
+                        src_to_out,
+                        reader_dicts,
+                        reader_smaps,
+                        unified,
+                        dict_limit,
+                    ) else {
+                        continue;
+                    };
                     let key = DimPfKey {
-                        scope_key: min_sk, dim_idx: dc.dim_idx, dim_val: dv,
-                        group_idx: out_gi, str_mask: dc.cell.str_mask, day: dc.cell.day, str_id: mapped,
+                        scope_key: min_sk,
+                        dim_idx: dc.dim_idx,
+                        dim_val: dv,
+                        group_idx: out_gi,
+                        str_mask: dc.cell.str_mask,
+                        day: dc.cell.day,
+                        str_id: mapped,
                     };
                     fold_pf_cell(cells.entry(key).or_default(), nval, &pk.members, &dc.cell);
                 }

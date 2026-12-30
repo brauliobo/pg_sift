@@ -56,10 +56,7 @@ fn cstr_slice(buf: &[u8; SIFT_SCOPE_MAP_KEY_BYTES]) -> &[u8] {
 
 /// Validates and packs a single map key string (`f2b_put_key`).
 pub fn validate_map_key(bytes: &[u8]) -> Option<[u8; SIFT_SCOPE_MAP_KEY_BYTES]> {
-    if bytes.is_empty()
-        || bytes.len() >= SIFT_SCOPE_MAP_KEY_BYTES
-        || core::str::from_utf8(bytes).is_err()
-    {
+    if bytes.is_empty() || bytes.len() >= SIFT_SCOPE_MAP_KEY_BYTES || core::str::from_utf8(bytes).is_err() {
         return None;
     }
     let mut key = [0u8; SIFT_SCOPE_MAP_KEY_BYTES];
@@ -86,11 +83,7 @@ where
     let mut leaf_inex: Vec<(u16, u32, bool)> = Vec::new();
     let mut leaf_overflow = false;
 
-    fn get_leaf(
-        leaf_inex: &mut Vec<(u16, u32, bool)>,
-        leaf_overflow: &mut bool,
-        vl: u16,
-    ) -> Option<usize> {
+    fn get_leaf(leaf_inex: &mut Vec<(u16, u32, bool)>, leaf_overflow: &mut bool, vl: u16) -> Option<usize> {
         if let Some(i) = leaf_inex.iter().position(|e| e.0 == vl) {
             return Some(i);
         }
@@ -115,15 +108,12 @@ where
             }
             continue;
         }
-        let ent = grouped
-            .entry((it.val_leaf, it.key))
-            .or_insert((it.key_leaf, 0));
+        let ent = grouped.entry((it.val_leaf, it.key)).or_insert((it.key_leaf, 0));
         ent.0 = it.key_leaf;
         ent.1 = ent.1.wrapping_add(it.count);
     }
 
-    let mut cands: Vec<(u64, u16, u16, [u8; SIFT_SCOPE_MAP_KEY_BYTES])> =
-        Vec::with_capacity(grouped.len());
+    let mut cands: Vec<(u64, u16, u16, [u8; SIFT_SCOPE_MAP_KEY_BYTES])> = Vec::with_capacity(grouped.len());
     for ((vl, key), (kl, cnt)) in grouped {
         if let Some(idx) = get_leaf(&mut leaf_inex, &mut leaf_overflow, vl) {
             leaf_inex[idx].1 += 1;
@@ -133,9 +123,7 @@ where
 
     // Order matches `f2b_radd`: count DESC, val_leaf ASC, strcmp(key) ASC.
     sift_host::sort::sort_by(&mut cands[..], &mut |a, b| {
-        b.0.cmp(&a.0)
-            .then_with(|| a.1.cmp(&b.1))
-            .then_with(|| cstr_slice(&a.3).cmp(cstr_slice(&b.3)))
+        b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| cstr_slice(&a.3).cmp(cstr_slice(&b.3)))
     });
     if cands.len() > cap {
         cands.truncate(cap);
@@ -187,10 +175,7 @@ pub fn map_key_try_append(
     key_bytes: &[u8],
     allow_append: bool,
 ) -> bool {
-    if entries
-        .iter()
-        .any(|e| e.val_leaf == rep.val_leaf && e.key[0] != 0 && cstr_slice(&e.key) == key_bytes)
-    {
+    if entries.iter().any(|e| e.val_leaf == rep.val_leaf && e.key[0] != 0 && cstr_slice(&e.key) == key_bytes) {
         return true;
     }
     if !allow_append {
@@ -199,10 +184,7 @@ pub fn map_key_try_append(
     let Some(packed) = validate_map_key(key_bytes) else {
         return false;
     };
-    if let Some(spare) = entries
-        .iter_mut()
-        .find(|e| e.val_leaf == rep.val_leaf && e.key[0] == 0)
-    {
+    if let Some(spare) = entries.iter_mut().find(|e| e.val_leaf == rep.val_leaf && e.key[0] == 0) {
         spare.key = packed;
         return true;
     }
@@ -261,16 +243,8 @@ pub fn handoff_patch_l1_node(
     orig_ref_len: u32,
     at: u64,
 ) -> Result<(u32, bool), &'static str> {
-    let ob = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
-        0
-    } else {
-        nd.ref_off
-    };
-    let cb = if (nd.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
-        0
-    } else {
-        ob
-    };
+    let ob = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
+    let cb = if (nd.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { 0 } else { ob };
     let tail_len = orig_slen.saturating_sub(orig_ref_len);
     let blk_len = blk.len() as u64;
     let sh = blk_len as i64 - i64::from(orig_slen);
@@ -287,8 +261,7 @@ pub fn handoff_patch_l1_node(
             if off + 12 > blk.len() {
                 return Err("scope level-1 month cube");
             }
-            let cur_off =
-                u32::from_le_bytes([blk[off + 4], blk[off + 5], blk[off + 6], blk[off + 7]]);
+            let cur_off = u32::from_le_bytes([blk[off + 4], blk[off + 5], blk[off + 6], blk[off + 7]]);
             let new_off = shift_u32(cur_off - cb, sh, "scope level-1 month cube")?;
             blk[off + 4..off + 8].copy_from_slice(&new_off.to_le_bytes());
         }
@@ -424,11 +397,7 @@ pub fn lineage_eval_retired_lossless(
 }
 
 /// Computes reachability keep-mask for legacy lineage pruning (`sift_f2b_hook_lineage_prune_run`).
-pub fn lineage_prune_keep_mask(
-    named_init: &[u64],
-    ev_olds: &[&[u64]],
-    ev_news: &[&[u64]],
-) -> (Vec<bool>, usize) {
+pub fn lineage_prune_keep_mask(named_init: &[u64], ev_olds: &[&[u64]], ev_news: &[&[u64]]) -> (Vec<bool>, usize) {
     let mut named: HashSet<u64> = named_init.iter().copied().collect();
     let mut keep = vec![false; ev_olds.len()];
     let mut kept = 0usize;
@@ -493,23 +462,13 @@ pub fn fast_flip_plan_fill(
         let (s_dst, s_src, s_len) = spans[*cur];
         if off < s_dst {
             let pad = len.min(s_dst - off);
-            ops.push(FlipFillOp {
-                kind: 2,
-                src_off: 0,
-                dst_off,
-                len: pad,
-            });
+            ops.push(FlipFillOp { kind: 2, src_off: 0, dst_off, len: pad });
             off += pad;
             dst_off += pad;
             len -= pad;
         } else {
             let tk = len.min(s_dst + s_len - off);
-            ops.push(FlipFillOp {
-                kind: 3,
-                src_off: s_src + (off - s_dst),
-                dst_off,
-                len: tk,
-            });
+            ops.push(FlipFillOp { kind: 3, src_off: s_src + (off - s_dst), dst_off, len: tk });
             off += tk;
             dst_off += tk;
             len -= tk;
@@ -545,11 +504,7 @@ pub struct BaseImpactOut {
 }
 
 fn derived_dirty_rows(prior: u64, affected: u64, unknown_dead: bool) -> u64 {
-    if unknown_dead {
-        prior.max(affected)
-    } else {
-        prior.min(affected)
-    }
+    if unknown_dead { prior.max(affected) } else { prior.min(affected) }
 }
 
 /// Pure safe Rust replacement for `f2b_plan_base_impact` set accounting and fallback rules.
@@ -581,19 +536,14 @@ pub fn compute_base_impact(
             let affected = (p.nrows * dg).div_ceil(ng64);
             out.dirty_parts += 1;
             out.dirty_granules += dg;
-            out.dirty_rows +=
-                derived_dirty_rows(p.ndead, affected, p.ndead == 0 && p.has_col_delta);
+            out.dirty_rows += derived_dirty_rows(p.ndead, affected, p.ndead == 0 && p.has_col_delta);
             out.est_rewrite_bytes += (p.nbytes * dg).div_ceil(ng64);
         }
     }
 
     if have_handoff && out.dirty_parts == 0 {
         out.metadata_only_handoff = true;
-        out.est_rewrite_bytes += if meta_part_dir_len > 0 {
-            meta_part_dir_len
-        } else {
-            meta_hdr_bytes
-        };
+        out.est_rewrite_bytes += if meta_part_dir_len > 0 { meta_part_dir_len } else { meta_hdr_bytes };
     } else if !have_handoff && out.dirty_parts == 0 {
         if nretired > 0 {
             out.dirty_parts = nretired;
@@ -635,11 +585,7 @@ pub fn apply_pair_impact(
         }
         1 => {
             let dc = marked_dirty_chunks;
-            let denom = if ocr_nchunks > 0 {
-                u64::from(ocr_nchunks)
-            } else {
-                mk
-            };
+            let denom = if ocr_nchunks > 0 { u64::from(ocr_nchunks) } else { mk };
             let dg = cur_dirty_granules + u64::from(dc.max(1));
             let est_rows = (total_linked_rows * u64::from(dc.max(1))).div_ceil(denom);
             let dr = cur_dirty_rows.max(est_rows);
@@ -705,11 +651,7 @@ pub fn input_slice_accum_part(
 ) -> u32 {
     let base = acc.granules;
     acc.rows += nrows;
-    acc.pages += if nbytes == 0 {
-        0
-    } else {
-        nbytes.div_ceil(page_payload)
-    };
+    acc.pages += if nbytes == 0 { 0 } else { nbytes.div_ceil(page_payload) };
     if part_gen > acc.max_gen {
         acc.max_gen = part_gen;
     }

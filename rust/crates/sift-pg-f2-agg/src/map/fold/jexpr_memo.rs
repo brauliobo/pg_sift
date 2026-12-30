@@ -4,10 +4,10 @@ use crate::leaf::ops::sift_pg_map_eval_jexpr;
 use crate::map::abi::CMapPreagg;
 use core::ptr;
 use sift_abi::SiftErrBuf;
-use sift_host::SiftError;
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
-use sift_pg_agg_exec::abi::vec::SVEC_DICT32;
+use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::{SvecMut, SvecSlice, VecView};
+use sift_pg_agg_exec::abi::vec::SVEC_DICT32;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_vec::VEC_LEN;
 
@@ -16,10 +16,7 @@ const JEXPR_MEMO_EMPTY: u16 = u16::MAX;
 
 #[inline]
 fn type_hashable(t: u32) -> bool {
-    matches!(
-        t,
-        SVEC_BOOL | SVEC_I32 | SVEC_DICT32 | SVEC_I64 | SVEC_F64 | SVEC_STRVIEW
-    )
+    matches!(t, SVEC_BOOL | SVEC_I32 | SVEC_DICT32 | SVEC_I64 | SVEC_F64 | SVEC_STRVIEW)
 }
 
 #[inline]
@@ -150,11 +147,7 @@ unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16
     Ok(())
 }
 
-pub(super) unsafe fn eval_jexpr_memo_rs(
-    m: *mut CMapPreagg,
-    bs: *const CSiftBatchSel,
-    err: *mut SiftErrBuf,
-) {
+pub(super) unsafe fn eval_jexpr_memo_rs(m: *mut CMapPreagg, bs: *const CSiftBatchSel, err: *mut SiftErrBuf) {
     if m.is_null() || bs.is_null() {
         return;
     }
@@ -188,18 +181,11 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
             let can_memo = n_active >= 4
                 && nin > 0
                 && nin <= MAX_MEMO_INS
-                && ins[..nin]
-                    .iter()
-                    .all(|&vp| !vp.is_null() && (*vp).nan.is_null() && type_hashable((*vp).r#type));
+                && ins[..nin].iter().all(|&vp| !vp.is_null() && (*vp).nan.is_null() && type_hashable((*vp).r#type));
             if !can_memo {
                 crate::common::or_err(
                     err,
-                    sift_pg_map_eval_jexpr(
-                        mj.pg,
-                        ins.as_ptr(),
-                        bs,
-                        ptr::addr_of_mut!(mj.out_vec).cast::<u8>(),
-                    ),
+                    sift_pg_map_eval_jexpr(mj.pg, ins.as_ptr(), bs, ptr::addr_of_mut!(mj.out_vec).cast::<u8>()),
                     (),
                 );
             } else {

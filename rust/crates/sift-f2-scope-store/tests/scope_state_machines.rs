@@ -4,17 +4,15 @@
 
 use sift_f2_cube::shape::{scope_day_start, scope_year_end, scope_year_start};
 use sift_f2_scope_store::delta_plan::{
-    RangeDayBounds, RangePeriodStep, SpanBounds, build_key_run_index, collect_htab_tids,
-    decompose_range_periods, distinct_candidate_months, dv_match_prefix_granule,
-    sorted_granules_hit,
+    RangeDayBounds, RangePeriodStep, SpanBounds, build_key_run_index, collect_htab_tids, decompose_range_periods,
+    distinct_candidate_months, dv_match_prefix_granule, sorted_granules_hit,
 };
 use sift_f2_scope_store::lineage::{
-    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_GRANULE_MAP,
-    SIFT_LINEAGE_F_PURE,
+    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE,
 };
 use sift_f2_scope_store::lineage_handoff::{
-    GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot, V3GenRun,
-    adjust_v3_pdir_offsets, coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core,
+    GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot, V3GenRun, adjust_v3_pdir_offsets,
+    coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core,
 };
 
 #[test]
@@ -38,10 +36,7 @@ fn delta_plan_calendar_key_runs_and_dv_prefix() {
     let cross_hi = bounds.w_dlo + 45;
     assert_eq!(
         decompose_range_periods(cross_lo, cross_hi, true),
-        vec![RangePeriodStep::DayBlock {
-            lo_day: cross_lo,
-            hi_day: cross_hi,
-        }]
+        vec![RangePeriodStep::DayBlock { lo_day: cross_lo, hi_day: cross_hi }]
     );
     // Partial + full month + partial keeps the full month read between two DayBlocks.
     let mid_hi = bounds.w_dlo + 75;
@@ -53,24 +48,10 @@ fn delta_plan_calendar_key_runs_and_dv_prefix() {
 
     let partial = RangeDayBounds::from_timestamps(y0 + 123, y0 + 86_400_000_000 * 3 + 456);
     assert!(!partial.is_whole_days());
-    assert!(
-        partial
-            .leading_edge_slice(y0 + 123, y0 + 86_400_000_000 * 3 + 456)
-            .is_some()
-    );
-    assert!(
-        partial
-            .trailing_edge_slice(y0 + 123, y0 + 86_400_000_000 * 3 + 456)
-            .is_some()
-    );
-    assert_eq!(
-        distinct_candidate_months(bounds.w_dlo, bounds.w_dhi).len(),
-        12
-    );
-    assert_eq!(
-        distinct_candidate_months(bounds.w_dlo, bounds.w_dhi + 100),
-        vec![i32::MIN]
-    );
+    assert!(partial.leading_edge_slice(y0 + 123, y0 + 86_400_000_000 * 3 + 456).is_some());
+    assert!(partial.trailing_edge_slice(y0 + 123, y0 + 86_400_000_000 * 3 + 456).is_some());
+    assert_eq!(distinct_candidate_months(bounds.w_dlo, bounds.w_dhi).len(), 12);
+    assert_eq!(distinct_candidate_months(bounds.w_dlo, bounds.w_dhi + 100), vec![i32::MIN]);
 
     let s1 = SpanBounds::from_month(0);
     let s2 = SpanBounds::from_month(1);
@@ -88,15 +69,7 @@ fn delta_plan_calendar_key_runs_and_dv_prefix() {
     let prefix_sel = [key(5, 1, 1), key(5, 3, 0), key(5, 7, 1)];
     let (mut psel, mut pdec) = (0usize, 0u32);
     let (mut matches, mut missing) = (Vec::new(), Vec::new());
-    dv_match_prefix_granule(
-        5,
-        &[1, 2, 3, 7],
-        &prefix_sel,
-        &mut psel,
-        &mut pdec,
-        &mut matches,
-        &mut missing,
-    );
+    dv_match_prefix_granule(5, &[1, 2, 3, 7], &prefix_sel, &mut psel, &mut pdec, &mut matches, &mut missing);
     assert_eq!(matches, vec![0, -1, -2, 1]);
     assert_eq!(missing, vec![2]);
 
@@ -114,18 +87,8 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
     tracker.apply(11, 2, 20);
     assert_eq!(tracker.into_remap(), Some(vec![0, 1, 10, 20, 21, 5]));
 
-    assert!(event_pure_for_scope(
-        SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP,
-        false,
-        0,
-        0
-    ));
-    assert!(event_pure_for_scope(
-        SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_GRANULE_MAP,
-        true,
-        0b100,
-        0b011
-    ));
+    assert!(event_pure_for_scope(SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP, false, 0, 0));
+    assert!(event_pure_for_scope(SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_GRANULE_MAP, true, 0b100, 0b011));
     assert!(!event_pure_for_scope(
         SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_GRANULE_MAP,
         true,
@@ -135,21 +98,9 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
 
     // Non-contiguous relocation + allow_extra
     let old_parts = [
-        HandoffPartSlot {
-            part_gen: 1,
-            base_granule_idx: 0,
-            ngranules: 2,
-        },
-        HandoffPartSlot {
-            part_gen: 2,
-            base_granule_idx: 2,
-            ngranules: 2,
-        },
-        HandoffPartSlot {
-            part_gen: 3,
-            base_granule_idx: 4,
-            ngranules: 2,
-        },
+        HandoffPartSlot { part_gen: 1, base_granule_idx: 0, ngranules: 2 },
+        HandoffPartSlot { part_gen: 2, base_granule_idx: 2, ngranules: 2 },
+        HandoffPartSlot { part_gen: 3, base_granule_idx: 4, ngranules: 2 },
     ];
     let ev = HandoffEventInput {
         part_id: 7,
@@ -161,33 +112,13 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
         new_ngranules: 4,
         old_gens: vec![1, 3],
         gran_maps: vec![
-            HandoffGranMap {
-                old_gen: 1,
-                old_granule: 0,
-                ngranules: 2,
-                new_granule: 0,
-            },
-            HandoffGranMap {
-                old_gen: 3,
-                old_granule: 0,
-                ngranules: 2,
-                new_granule: 2,
-            },
+            HandoffGranMap { old_gen: 1, old_granule: 0, ngranules: 2, new_granule: 0 },
+            HandoffGranMap { old_gen: 3, old_granule: 0, ngranules: 2, new_granule: 2 },
         ],
         maps_hold: true,
     };
-    let plan = plan_handoff_map_core(
-        &old_parts,
-        Some(&[7, 7, 7]),
-        6,
-        3,
-        &[1, 3],
-        &[10, 99],
-        &[ev],
-        0,
-        true,
-    )
-    .expect("relocated handoff succeeds with allow_extra");
+    let plan = plan_handoff_map_core(&old_parts, Some(&[7, 7, 7]), 6, 3, &[1, 3], &[10, 99], &[ev], 0, true)
+        .expect("relocated handoff succeeds with allow_extra");
     assert!(plan.any_remapped);
     assert_eq!(plan.new_total_g, 10);
     assert_eq!(plan.new_max_gen, 10);
@@ -197,24 +128,9 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
     assert_eq!(plan.gen_swaps, vec![(1, 10), (3, 10)]);
 
     let mut runs = [
-        V3GenRun {
-            local_base: 0,
-            part_gen: 10,
-            physical_first: 0,
-            granule_count: 2,
-        },
-        V3GenRun {
-            local_base: 2,
-            part_gen: 10,
-            physical_first: 2,
-            granule_count: 3,
-        },
-        V3GenRun {
-            local_base: 5,
-            part_gen: 0,
-            physical_first: 0,
-            granule_count: 1,
-        },
+        V3GenRun { local_base: 0, part_gen: 10, physical_first: 0, granule_count: 2 },
+        V3GenRun { local_base: 2, part_gen: 10, physical_first: 2, granule_count: 3 },
+        V3GenRun { local_base: 5, part_gen: 0, physical_first: 0, granule_count: 1 },
     ];
     let (out_r, live_g) = coalesce_v3_part_runs(&mut runs, 0, 3, 0);
     assert_eq!(out_r, 2);

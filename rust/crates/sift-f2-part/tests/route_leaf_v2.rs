@@ -5,12 +5,10 @@ use std::time::Instant;
 use sift_f2_part::lookup::route_engine::{
     RouteHdrIdentity, RouteLeafData, RouteViewEngine, SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD,
     SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS, SIFT_LOOKUP_ROUTE_VERSION, SIFT_LOOKUP_ROUTE_VERSION_V2,
-    build_route_leaf_section, build_route_leaf_section_with_version, collect_unique_live_payloads,
-    encode_v2_leaf, plan_route_finish, validate_route_leaf_header,
+    build_route_leaf_section, build_route_leaf_section_with_version, collect_unique_live_payloads, encode_v2_leaf,
+    plan_route_finish, validate_route_leaf_header,
 };
-use sift_f2_part::rdep::{
-    RdepBuilder, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-};
+use sift_f2_part::rdep::{RdepBuilder, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
 
 fn test_id() -> RouteHdrIdentity {
     RouteHdrIdentity {
@@ -45,38 +43,22 @@ fn build_synthetic_rdeps(npayloads: usize, spec64: u64) -> Vec<Vec<u8>> {
 }
 
 fn affected_set(engine: &RouteViewEngine, bm: &[u8], gens: &[u64]) -> Vec<u64> {
-    gens.iter()
-        .copied()
-        .filter(|&g| !engine.payload_clean(bm, g))
-        .collect()
+    gens.iter().copied().filter(|&g| !engine.payload_clean(bm, g)).collect()
 }
 
 #[test]
 fn v2_20k_payload_parity_selective_shards_and_speedup() {
     let npayloads: usize = 20_000;
     let id = test_id();
-    let pairs: Vec<(u64, u32)> = (0..npayloads)
-        .map(|i| ((i as u64) + 100, i as u32))
-        .collect();
+    let pairs: Vec<(u64, u32)> = (0..npayloads).map(|i| ((i as u64) + 100, i as u32)).collect();
     let live = collect_unique_live_payloads(&pairs);
     let plan = plan_route_finish(&live, &[], 8);
     let blobs = build_synthetic_rdeps(npayloads, id.spec64);
-    let fresh_rdeps: Vec<(u32, Option<Option<&[u8]>>)> = blobs
-        .iter()
-        .enumerate()
-        .map(|(i, b)| (i as u32, Some(Some(b.as_slice()))))
-        .collect();
+    let fresh_rdeps: Vec<(u32, Option<Option<&[u8]>>)> =
+        blobs.iter().enumerate().map(|(i, b)| (i as u32, Some(Some(b.as_slice())))).collect();
 
-    let sec_flat = build_route_leaf_section_with_version(
-        id,
-        &plan,
-        &[],
-        &fresh_rdeps,
-        0,
-        SIFT_LOOKUP_ROUTE_VERSION,
-        1,
-    )
-    .expect("v1 section");
+    let sec_flat = build_route_leaf_section_with_version(id, &plan, &[], &fresh_rdeps, 0, SIFT_LOOKUP_ROUTE_VERSION, 1)
+        .expect("v1 section");
     let sec_v2 = build_route_leaf_section_with_version(
         id,
         &plan,
@@ -87,8 +69,7 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
         SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS,
     )
     .expect("v2 section");
-    let sec_auto =
-        build_route_leaf_section(id, &plan, &[], &fresh_rdeps, 0).expect("auto section");
+    let sec_auto = build_route_leaf_section(id, &plan, &[], &fresh_rdeps, 0).expect("auto section");
 
     let hdr_flat = validate_route_leaf_header(&sec_flat).expect("valid v1 hdr");
     let hdr_v2 = validate_route_leaf_header(&sec_v2).expect("valid v2 hdr");
@@ -114,26 +95,8 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
     let mut eng_v2 = RouteViewEngine::default();
     eng_v2.push_leaf(leaf_v2.clone());
 
-    let (ex1, bm1) = eng_flat.affected_bitmap(
-        b"k1",
-        false,
-        true,
-        false,
-        false,
-        true,
-        &dirty_eids,
-        &dirty_mhs,
-    );
-    let (ex2, bm2) = eng_v2.affected_bitmap(
-        b"k1",
-        false,
-        true,
-        false,
-        false,
-        true,
-        &dirty_eids,
-        &dirty_mhs,
-    );
+    let (ex1, bm1) = eng_flat.affected_bitmap(b"k1", false, true, false, false, true, &dirty_eids, &dirty_mhs);
+    let (ex2, bm2) = eng_v2.affected_bitmap(b"k1", false, true, false, false, true, &dirty_eids, &dirty_mhs);
     assert!(ex1 && ex2);
     let bm1 = bm1.expect("bm1").to_vec();
     let bm2 = bm2.expect("bm2").to_vec();
@@ -147,13 +110,7 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
 
     // Verify selective shard decode touches <= 5 out of 16 shards.
     let mut probe_bm = vec![0u8; (npayloads + 7) / 8 + 1];
-    let stats = leaf_v2.affected_payloads_v2_selective(
-        &mut probe_bm,
-        false,
-        false,
-        &dirty_eids,
-        &dirty_mhs,
-    );
+    let stats = leaf_v2.affected_payloads_v2_selective(&mut probe_bm, false, false, &dirty_eids, &dirty_mhs);
     assert_eq!(stats.shards_total, 16);
     assert!(
         stats.shards_decoded <= 5,
@@ -168,32 +125,14 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
     let t1 = Instant::now();
     for i in 0..iters {
         let key = i.to_le_bytes();
-        let _ = eng_flat.affected_bitmap(
-            &key,
-            false,
-            true,
-            false,
-            false,
-            true,
-            &dirty_eids,
-            &dirty_mhs,
-        );
+        let _ = eng_flat.affected_bitmap(&key, false, true, false, false, true, &dirty_eids, &dirty_mhs);
     }
     let dt_flat = t1.elapsed();
 
     let t2 = Instant::now();
     for i in 0..iters {
         let key = i.to_le_bytes();
-        let _ = eng_v2.affected_bitmap(
-            &key,
-            false,
-            true,
-            false,
-            false,
-            true,
-            &dirty_eids,
-            &dirty_mhs,
-        );
+        let _ = eng_v2.affected_bitmap(&key, false, true, false, false, true, &dirty_eids, &dirty_mhs);
     }
     let dt_v2 = t2.elapsed();
 
@@ -217,32 +156,22 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
     let small_live = collect_unique_live_payloads(&small_pairs);
     let small_plan = plan_route_finish(&small_live, &[], 8);
     let small_blobs = build_synthetic_rdeps(64, id.spec64);
-    let small_fresh: Vec<(u32, Option<Option<&[u8]>>)> = small_blobs
-        .iter()
-        .enumerate()
-        .map(|(i, b)| (i as u32, Some(Some(b.as_slice()))))
-        .collect();
-    let sec_small =
-        build_route_leaf_section(id, &small_plan, &[], &small_fresh, 0).expect("small v1");
+    let small_fresh: Vec<(u32, Option<Option<&[u8]>>)> =
+        small_blobs.iter().enumerate().map(|(i, b)| (i as u32, Some(Some(b.as_slice())))).collect();
+    let sec_small = build_route_leaf_section(id, &small_plan, &[], &small_fresh, 0).expect("small v1");
     let leaf_flat = RouteLeafData::from_section(&sec_small, &id).expect("decode small v1");
     assert_eq!(leaf_flat.hdr.version, SIFT_LOOKUP_ROUTE_VERSION);
 
     // Large leaf (4100 payloads > 4096) auto-upgrades to v2; include 1 candidate-only payload.
     let large_n = SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD + 4;
-    let large_pairs: Vec<(u64, u32)> = (0..large_n)
-        .map(|i| (10_000 + i as u64, i as u32))
-        .collect();
+    let large_pairs: Vec<(u64, u32)> = (0..large_n).map(|i| (10_000 + i as u64, i as u32)).collect();
     let large_live = collect_unique_live_payloads(&large_pairs);
     let large_plan = plan_route_finish(&large_live, &[], 8);
     let large_blobs = build_synthetic_rdeps(large_n, id.spec64);
-    let mut large_fresh: Vec<(u32, Option<Option<&[u8]>>)> = large_blobs
-        .iter()
-        .enumerate()
-        .map(|(i, b)| (i as u32, Some(Some(b.as_slice()))))
-        .collect();
+    let mut large_fresh: Vec<(u32, Option<Option<&[u8]>>)> =
+        large_blobs.iter().enumerate().map(|(i, b)| (i as u32, Some(Some(b.as_slice())))).collect();
     large_fresh[0] = (0, None); // candidate-only fallback payload
-    let sec_large =
-        build_route_leaf_section(id, &large_plan, &[], &large_fresh, 0).expect("large v2");
+    let sec_large = build_route_leaf_section(id, &large_plan, &[], &large_fresh, 0).expect("large v2");
     let leaf_v2 = RouteLeafData::from_section(&sec_large, &id).expect("decode large v2");
     assert_eq!(leaf_v2.hdr.version, SIFT_LOOKUP_ROUTE_VERSION_V2);
     assert!(leaf_v2.hdr.has_candidate_only());
@@ -253,16 +182,7 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
     engine.push_leaf(leaf_v2.clone());
 
     let dirty_eid_small = 5 * 7 + 11; // hits payload 5 in small v1 leaf AND payload 5 in large v2 leaf
-    let (exact, bm) = engine.affected_bitmap(
-        b"mix",
-        false,
-        true,
-        false,
-        true,
-        true,
-        &[dirty_eid_small],
-        &[],
-    );
+    let (exact, bm) = engine.affected_bitmap(b"mix", false, true, false, true, true, &[dirty_eid_small], &[]);
     assert!(exact);
     let bm = bm.expect("mixed bm").to_vec();
     assert!(!engine.payload_clean(&bm, 1005));
@@ -278,10 +198,13 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
     combined_pairs.extend_from_slice(&large_pairs);
     let combined_live = collect_unique_live_payloads(&combined_pairs);
     let fold_plan = plan_route_finish(&combined_live, &[leaf_flat, leaf_v2], 1);
-    let folded_sec = build_route_leaf_section(id, &fold_plan, &[
-        RouteLeafData::from_section(&sec_small, &id).unwrap(),
-        RouteLeafData::from_section(&sec_large, &id).unwrap(),
-    ], &[], 0)
+    let folded_sec = build_route_leaf_section(
+        id,
+        &fold_plan,
+        &[RouteLeafData::from_section(&sec_small, &id).unwrap(), RouteLeafData::from_section(&sec_large, &id).unwrap()],
+        &[],
+        0,
+    )
     .expect("folded v2");
     let folded_leaf = RouteLeafData::from_section(&folded_sec, &id).expect("decode folded");
     assert_eq!(folded_leaf.hdr.version, SIFT_LOOKUP_ROUTE_VERSION_V2);
@@ -289,16 +212,7 @@ fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
 
     let mut folded_eng = RouteViewEngine::default();
     folded_eng.push_leaf(folded_leaf);
-    let (ex_f, bm_f) = folded_eng.affected_bitmap(
-        b"mix",
-        false,
-        true,
-        false,
-        true,
-        true,
-        &[dirty_eid_small],
-        &[],
-    );
+    let (ex_f, bm_f) = folded_eng.affected_bitmap(b"mix", false, true, false, true, true, &[dirty_eid_small], &[]);
     assert!(ex_f);
     let bm_f = bm_f.expect("folded bm").to_vec();
     assert!(!folded_eng.payload_clean(&bm_f, 1005));

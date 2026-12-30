@@ -11,11 +11,7 @@ pub(crate) fn day_entry_as_cube_direct(
         let mut acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let p = &mut acc;
         p.shape = cshape;
-        p.leaf = if nm > 0 {
-            days.meas.add((de.slot as usize) * nm)
-        } else {
-            ptr::null_mut()
-        };
+        p.leaf = if nm > 0 { days.meas.add((de.slot as usize) * nm) } else { ptr::null_mut() };
         p.row_count = de.row_count;
         p.has_time = de.has_time;
         p.time_min = de.time_min;
@@ -68,9 +64,7 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
         for me in sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) {
             let yr = sift_scope_year_of(me.month_id);
             let need_new = yr_tbl.n == 0 || {
-                sift_pg_base::guard::opt_slice(yr_tbl.e, yr_tbl.n as usize)[yr_tbl.n as usize - 1]
-                    .year
-                    != yr
+                sift_pg_base::guard::opt_slice(yr_tbl.e, yr_tbl.n as usize)[yr_tbl.n as usize - 1].year != yr
             };
             if need_new {
                 if yr_tbl.n == yr_tbl.cap {
@@ -83,15 +77,11 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
                 }
                 let mut cube = SiftScopeCubeAccC::default();
                 scube_init_inner(&mut cube, shape)?;
-                yr_tbl
-                    .e
-                    .add(yr_tbl.n as usize)
-                    .write(SiftScopeYearEntryC { year: yr, cube });
+                yr_tbl.e.add(yr_tbl.n as usize).write(SiftScopeYearEntryC { year: yr, cube });
                 yr_tbl.n += 1;
             }
-            let dst_cube = &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)
-                [yr_tbl.n as usize - 1]
-                .cube;
+            let dst_cube =
+                &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)[yr_tbl.n as usize - 1].cube;
             scube_merge_inner(dst_cube, &me.cube, ptr::null())?;
         }
         Ok(())
@@ -149,8 +139,7 @@ pub(super) fn day_pack_mode_for_range(
     }
     let cand_singletons = (0..nentries)
         .filter(|&i| unsafe {
-            sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(start + i) as usize].row_count
-                == 1
+            sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(start + i) as usize].row_count == 1
         })
         .count() as u32;
     if cand_singletons == 0 {
@@ -178,14 +167,10 @@ pub(crate) fn dayblock_pack_month_vec(
     let mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
     let mut mask = 0u32;
     for i in 0..nentries {
-        let de =
-            unsafe { &sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(start + i) as usize] };
+        let de = unsafe { &sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(start + i) as usize] };
         let d = de.day_id - mstart_day;
         if !(0..31).contains(&d) {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "dayblock: day outside month",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "dayblock: day outside month"));
         }
         mask |= 1u32 << (d as u32);
     }
@@ -201,11 +186,7 @@ pub(crate) fn dayblock_pack_month_vec(
             put_var(&mut dense_raw, cb.len() as u64);
             dense_raw.extend_from_slice(&cb);
         }
-        dense_packed = if dense_raw.len() >= 128 && scope_inner_lz4() {
-            lz4_try_compress(&dense_raw)
-        } else {
-            None
-        };
+        dense_packed = if dense_raw.len() >= 128 && scope_inner_lz4() { lz4_try_compress(&dense_raw) } else { None };
         dense_stored = dense_packed.as_ref().map_or(dense_raw.len(), Vec::len);
     }
     let (mut sp_raw, mut sp_packed) = (Vec::new(), None);
@@ -215,11 +196,7 @@ pub(crate) fn dayblock_pack_month_vec(
         for i in 0..nentries {
             sparse_write_day_vec(&mut sp_raw, dtr, start + i, vf)?;
         }
-        sp_packed = if sp_raw.len() >= 128 && scope_inner_lz4() {
-            lz4_try_compress(&sp_raw)
-        } else {
-            None
-        };
+        sp_packed = if sp_raw.len() >= 128 && scope_inner_lz4() { lz4_try_compress(&sp_raw) } else { None };
         sp_stored = sp_packed.as_ref().map_or(sp_raw.len(), Vec::len);
     }
     let use_sparse = match mode {
@@ -229,27 +206,10 @@ pub(crate) fn dayblock_pack_month_vec(
     };
     let (raw_len, flags, stored_bytes) = if use_sparse {
         let bytes = sp_packed.as_deref().unwrap_or(&sp_raw);
-        (
-            sp_raw.len() as u32,
-            SIFT_DAYBLOCK_SPARSE
-                | if sp_packed.is_some() {
-                    SIFT_DAYBLOCK_LZ4
-                } else {
-                    0
-                },
-            bytes,
-        )
+        (sp_raw.len() as u32, SIFT_DAYBLOCK_SPARSE | if sp_packed.is_some() { SIFT_DAYBLOCK_LZ4 } else { 0 }, bytes)
     } else {
         let bytes = dense_packed.as_deref().unwrap_or(&dense_raw);
-        (
-            dense_raw.len() as u32,
-            if dense_packed.is_some() {
-                SIFT_DAYBLOCK_LZ4
-            } else {
-                0
-            },
-            bytes,
-        )
+        (dense_raw.len() as u32, if dense_packed.is_some() { SIFT_DAYBLOCK_LZ4 } else { 0 }, bytes)
     };
     *entry = SiftScopeDayBlockEntryC {
         key_ord,
@@ -278,16 +238,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     unsafe {
         let cur_len = sift_f2a_write_len(out);
         let mut buf = Vec::new();
-        dayblock_pack_month_vec(
-            key_ord,
-            month_id,
-            &*dt,
-            start,
-            nentries,
-            cur_len - base,
-            &mut buf,
-            &mut *entry,
-        )?;
+        dayblock_pack_month_vec(key_ord, month_id, &*dt, start, nentries, cur_len - base, &mut buf, &mut *entry)?;
         crate::f2::cube::write_bytes_st(out, &buf)
     }
 }
@@ -301,10 +252,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
             if entry.raw_len != entry.len {
                 return Ok(None);
             }
-            return Ok(Some(sift_pg_base::guard::opt_slice(
-                bytes.cast::<u8>(),
-                entry.len as usize,
-            )));
+            return Ok(Some(sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), entry.len as usize)));
         }
         if entry.raw_len == 0
             || u64::from(entry.raw_len) > u64::from(entry.len) * DAYBLOCK_LZ4_MAX_RATIO
@@ -315,11 +263,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
         require_lz4()?;
         raw_vec.resize(entry.raw_len as usize, 0);
         let src = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), entry.len as usize);
-        if lz4_decompress_exact(src, raw_vec.as_mut_slice()) {
-            Ok(Some(raw_vec.as_slice()))
-        } else {
-            Ok(None)
-        }
+        if lz4_decompress_exact(src, raw_vec.as_mut_slice()) { Ok(Some(raw_vec.as_slice())) } else { Ok(None) }
     }
 }
 pub(crate) unsafe fn dayblock_put_inner(

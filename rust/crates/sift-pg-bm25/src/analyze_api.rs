@@ -1,10 +1,9 @@
 use crate::analyze::{
     RsAnalyzer, sift_analyze_begin, sift_analyzer_config_set, sift_analyzer_config_set_accent_fold,
-    sift_analyzer_config_set_keyword, sift_analyzer_config_set_stemmer, sift_analyzer_nfields,
-    sift_rs_analyze_fold, sift_rs_analyze_next, sift_rs_analyze_tokens,
-    sift_rs_analyze_validate_fields, sift_rs_analyzer_config_set_synthetic,
-    sift_rs_analyzer_create, sift_rs_analyzer_drop, sift_rs_analyzer_ts, sift_rs_field_dl,
-    sift_rs_term_encode_field,
+    sift_analyzer_config_set_keyword, sift_analyzer_config_set_stemmer, sift_analyzer_nfields, sift_rs_analyze_fold,
+    sift_rs_analyze_next, sift_rs_analyze_tokens, sift_rs_analyze_validate_fields,
+    sift_rs_analyzer_config_set_synthetic, sift_rs_analyzer_create, sift_rs_analyzer_drop, sift_rs_analyzer_ts,
+    sift_rs_field_dl, sift_rs_term_encode_field,
 };
 use crate::analyze_doc::{
     SiftRsAnalyzeDocArgs, SiftSourceTerm, sift_rs_analyze_doc, sift_rs_analyze_emit_word,
@@ -12,12 +11,9 @@ use crate::analyze_doc::{
 };
 use crate::c::sift_host_limit_get;
 use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_FIELD_SEP, SIFT_STEM_NONE, SIFT_STEM_TS};
-use crate::host::{
-    check_interrupts_err, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, rs_register_drop,
-};
+use crate::host::{check_interrupts_err, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, rs_register_drop};
 use crate::query_api::{
-    check_bm25, check_r3, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits,
-    read_doc_analyze_limits,
+    check_bm25, check_r3, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits, read_doc_analyze_limits,
 };
 use crate::{SiftAnalyzerConfig, SiftTermFreq, SiftToken, SiftTokenStream};
 use core::ffi::{c_char, c_int, c_void};
@@ -29,8 +25,7 @@ use sift_pg_base::zero::FromZeros;
 const SIFT_FIELD_GAP: u32 = 65536;
 const SIFT_MAX_PREFIX_INDEX: usize = 15;
 pub type SiftTextReadFn = Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int)>;
-pub type SiftTermEmitFn =
-    Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>;
+pub type SiftTermEmitFn = Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>;
 use crate::dispatch::{
     sift_bm25_host_check_encoding, sift_bm25_host_options_read, sift_bm25_host_term_emit_try,
     sift_bm25_host_text_read_try, sift_bm25_host_ts_begin, sift_bm25_host_ts_open,
@@ -51,19 +46,10 @@ fn max_fields_limit() -> c_int {
 pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_analyze_validate_fields(names, max_fields_limit())
-        });
+        let st = crate::guard::run_ffi(&mut eb, || sift_rs_analyze_validate_fields(names, max_fields_limit()));
         if st != SiftStatus::Ok {
-            if st == SiftStatus::ErrInvalidParam
-                && eb.msg.len() >= 24
-                && &eb.msg[..24] == b"invalid sift field names"
-            {
-                copy_c_field(
-                    &mut eb.hint,
-                    &mut eb.hint_len,
-                    "Use lowercase identifiers separated by commas.",
-                );
+            if st == SiftStatus::ErrInvalidParam && eb.msg.len() >= 24 && &eb.msg[..24] == b"invalid sift field names" {
+                copy_c_field(&mut eb.hint, &mut eb.hint_len, "Use lowercase identifiers separated by commas.");
             }
             check_bm25(st, &eb);
         }
@@ -168,22 +154,9 @@ pub unsafe extern "C" fn sift_analyzer_create(
         a
     }
 }
-pub unsafe extern "C" fn sift_field_dl(
-    terms: *const SiftTermFreq,
-    nterms: c_int,
-    nfields: c_int,
-    dl: *mut u16,
-) {
+pub unsafe extern "C" fn sift_field_dl(terms: *const SiftTermFreq, nterms: c_int, nfields: c_int, dl: *mut u16) {
     let lim = read_bm25_limits();
-    unsafe {
-        sift_rs_field_dl(
-            opt_slice(terms, nterms.max(0) as usize),
-            nterms,
-            nfields,
-            dl,
-            lim.doc_length,
-        )
-    };
+    unsafe { sift_rs_field_dl(opt_slice(terms, nterms.max(0) as usize), nterms, nfields, dl, lim.doc_length) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_term_encode_field(
@@ -206,18 +179,12 @@ pub unsafe extern "C" fn sift_analyze_tokens(
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
         analyzer_ts_begin_local(a);
-        crate::guard::run_ffi(&mut eb, || {
-            sift_rs_analyze_tokens(a, text, len, &lim, out, &mut ntok)
-        })
+        crate::guard::run_ffi(&mut eb, || sift_rs_analyze_tokens(a, text, len, &lim, out, &mut ntok))
     };
     check_bm25(st, &eb);
     ntok
 }
-pub unsafe extern "C" fn sift_analyze_next(
-    a: *mut RsAnalyzer,
-    ts: *mut SiftTokenStream,
-    tok: *mut SiftToken,
-) -> bool {
+pub unsafe extern "C" fn sift_analyze_next(a: *mut RsAnalyzer, ts: *mut SiftTokenStream, tok: *mut SiftToken) -> bool {
     let lim = read_bm25_limits();
     let mut has_next = false;
     let mut eb = SiftErrBuf::default();
@@ -266,8 +233,7 @@ pub unsafe fn sift_analyzer_expand_prefixes(
         let lim = read_bm25_limits();
         let mut nout: c_int = 0;
         let mut eb = SiftErrBuf::default();
-        let st =
-            sift_rs_analyzer_expand_prefixes(a, in_terms, nterms, &lim, out, &mut nout, &mut eb);
+        let st = sift_rs_analyzer_expand_prefixes(a, in_terms, nterms, &lim, out, &mut nout, &mut eb);
         check_bm25(st, &eb);
         nout
     }
@@ -283,9 +249,7 @@ pub unsafe extern "C" fn sift_analyze_fold(
         let lim = read_bm25_limits();
         let mut flen: c_int = 0;
         let mut eb = SiftErrBuf::default();
-        let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_analyze_fold(a, s, len, &lim, out, &mut flen)
-        });
+        let st = crate::guard::run_ffi(&mut eb, || sift_rs_analyze_fold(a, s, len, &lim, out, &mut flen));
         check_bm25(st, &eb);
         flen
     }
@@ -378,13 +342,9 @@ unsafe fn analyze_source_inner(
                             dyn_buf = nb.cast::<u8>();
                             dyncap = ncap;
                         }
-                        if let Err(e) = sift_bm25_host_text_read_try(
-                            read,
-                            arg,
-                            base + need,
-                            dyn_buf.add(need as usize),
-                            step,
-                        ) {
+                        if let Err(e) =
+                            sift_bm25_host_text_read_try(read, arg, base + need, dyn_buf.add(need as usize), step)
+                        {
                             pg_pfree(dyn_buf);
                             return sift_pg_base::guard::write_error(eb, &e);
                         }
@@ -406,19 +366,8 @@ unsafe fn analyze_source_inner(
                     cut = need;
                 }
             }
-            let mut ts = SiftTokenStream {
-                text: ptr::null(),
-                len: 0,
-                off: 0,
-                pos: 0,
-            };
-            let mut tok = SiftToken {
-                str: ptr::null(),
-                len: 0,
-                pos: 0,
-                start: 0,
-                end: 0,
-            };
+            let mut ts = SiftTokenStream { text: ptr::null(), len: 0, off: 0, pos: 0 };
+            let mut tok = SiftToken { str: ptr::null(), len: 0, pos: 0, start: 0, end: 0 };
             sift_analyze_begin(&mut ts, chunk.cast::<c_char>(), cut);
             ts.pos = pos;
             let mut prev: c_int = 0;
@@ -456,12 +405,8 @@ unsafe fn analyze_source_inner(
                     pending_gap = false;
                 }
                 pos = tok.pos;
-                let mut batch = [SiftSourceTerm {
-                    term: ptr::null(),
-                    len: 0,
-                    pos: 0,
-                    positioned: false,
-                }; 2 * (SIFT_MAX_PREFIX_INDEX + 1)];
+                let mut batch = [SiftSourceTerm { term: ptr::null(), len: 0, pos: 0, positioned: false };
+                    2 * (SIFT_MAX_PREFIX_INDEX + 1)];
                 let mut nbatch: c_int = 0;
                 sift_rs_analyze_emit_word(
                     a,
@@ -475,14 +420,9 @@ unsafe fn analyze_source_inner(
                     &mut nbatch,
                 );
                 for item in batch.iter().take(nbatch.max(0) as usize) {
-                    if let Err(e) = sift_bm25_host_term_emit_try(
-                        emit,
-                        out,
-                        item.term,
-                        item.len,
-                        item.pos,
-                        item.positioned,
-                    ) {
+                    if let Err(e) =
+                        sift_bm25_host_term_emit_try(emit, out, item.term, item.len, item.pos, item.positioned)
+                    {
                         pg_pfree(dyn_buf);
                         return sift_pg_base::guard::write_error(eb, &e);
                     }

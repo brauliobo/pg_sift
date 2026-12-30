@@ -23,20 +23,12 @@ use super::gateway::{palloc_aligned_in_checked, repalloc_checked};
 #[inline]
 pub fn checked_array_bytes<T>(count: usize) -> Result<usize, SiftError> {
     if count > isize::MAX as usize {
-        return Err(SiftError::oom(
-            "allocation element count exceeds isize::MAX",
-            "Reduce requested element count.",
-        ));
+        return Err(SiftError::oom("allocation element count exceeds isize::MAX", "Reduce requested element count."));
     }
     count
         .checked_mul(size_of::<T>())
         .filter(|&b| b <= isize::MAX as usize)
-        .ok_or_else(|| {
-            SiftError::oom(
-                "allocation byte size overflow",
-                "Reduce requested element count.",
-            )
-        })
+        .ok_or_else(|| SiftError::oom("allocation byte size overflow", "Reduce requested element count."))
 }
 
 /// Computes a safe grown element capacity at least `min_cap` (doubling `cur_cap`
@@ -45,10 +37,7 @@ pub fn checked_array_bytes<T>(count: usize) -> Result<usize, SiftError> {
 pub fn checked_grow_cap(cur_cap: usize, min_cap: usize, max_cap: usize) -> Result<usize, SiftError> {
     let limit = max_cap.min(isize::MAX as usize);
     if min_cap > limit {
-        return Err(SiftError::oom(
-            "requested capacity exceeds maximum limit",
-            "Reduce requested capacity.",
-        ));
+        return Err(SiftError::oom("requested capacity exceeds maximum limit", "Reduce requested capacity."));
     }
     let doubled = cur_cap.saturating_mul(2);
     Ok(doubled.max(min_cap).max(1).min(limit))
@@ -78,14 +67,8 @@ pub fn alloc_typed_with<T>(
 /// when null) with `align_of::<T>()` alignment and overflow protection.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub fn alloc_typed_in<T>(
-    cx: *mut HostMemCtx,
-    count: usize,
-    zero: bool,
-) -> Result<*mut T, SiftError> {
-    alloc_typed_with::<T>(count, |bytes, align| {
-        palloc_aligned_in_checked(cx, bytes, align, zero)
-    })
+pub fn alloc_typed_in<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
+    alloc_typed_with::<T>(count, |bytes, align| palloc_aligned_in_checked(cx, bytes, align, zero))
 }
 
 /// Allocates space for `count` elements of `T` in `CurrentMemoryContext` with

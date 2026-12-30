@@ -1,9 +1,7 @@
 //! Pure-Rust shared-dimension lookup cache, canonical PG `nodeToString` normalizer,
 //! and plan-canonicalization eligibility rules (`src/agg/join/shared_dim.c`).
 
-use crate::join::shape_plan::{
-    SAGG_J_ANTI_EQUI, SAGG_J_RANGE_ANTI, SAGG_J_RANGE_SEMI, SAGG_J_SEMI_EQUI,
-};
+use crate::join::shape_plan::{SAGG_J_ANTI_EQUI, SAGG_J_RANGE_ANTI, SAGG_J_RANGE_SEMI, SAGG_J_SEMI_EQUI};
 use crate::star_run_plan::{star_is_period, star_preserves_dim};
 
 pub const SHARED_DIM_MAX_KEYS: usize = 8;
@@ -27,10 +25,7 @@ pub struct SharedDimShape {
 
 #[inline]
 const fn star_filters(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI
-    )
+    matches!(mode, SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI)
 }
 
 #[inline]
@@ -94,10 +89,7 @@ pub fn normalize_node_str(raw: &str) -> String {
                 if j < n && bytes[j] == b'-' {
                     j += 1;
                 }
-                j += bytes[j..n]
-                    .iter()
-                    .take_while(|b| b.is_ascii_digit())
-                    .count();
+                j += bytes[j..n].iter().take_while(|b| b.is_ascii_digit()).count();
                 if out.ends_with(' ') && j < n && bytes[j] == b' ' {
                     j += 1;
                 }
@@ -180,21 +172,13 @@ pub struct SharedDimCache {
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum SharedDimOpenResult {
     NotShareable,
-    Hit {
-        id: u64,
-        pay_of: [i32; SHARED_DIM_MAX_PAY],
-    },
-    Miss {
-        id: u64,
-    },
+    Hit { id: u64, pay_of: [i32; SHARED_DIM_MAX_PAY] },
+    Miss { id: u64 },
 }
 
 impl SharedDimCache {
     pub const fn new() -> Self {
-        Self {
-            next_id: 1,
-            entries: Vec::new(),
-        }
+        Self { next_id: 1, entries: Vec::new() }
     }
 
     pub fn len(&self) -> usize {
@@ -305,13 +289,7 @@ pub const fn rewrite_var_rule(
 
 /// Rewrites a `Param` for `mode` (`0` renumber, `1` canon, `2` canon_keyed):
 /// returns `Some(new_paramid)` if allowed, `None` if rejected.
-pub fn rewrite_param_rule(
-    mode: u8,
-    is_extern: bool,
-    is_exec: bool,
-    paramid: i32,
-    nlp_paramnos: &[i32],
-) -> Option<i32> {
+pub fn rewrite_param_rule(mode: u8, is_extern: bool, is_exec: bool, paramid: i32, nlp_paramnos: &[i32]) -> Option<i32> {
     if mode == 0 {
         return None;
     }
@@ -339,12 +317,7 @@ pub const fn canon_agg_eligible_packed(
     ext_ndims: i32,
     custom_ps_len: i32,
 ) -> bool {
-    flags == 0
-        && topk == 0
-        && lock_k == 0
-        && par_strategy == 0
-        && nparts <= 0
-        && ext_ndims == custom_ps_len
+    flags == 0 && topk == 0 && lock_k == 0 && par_strategy == 0 && nparts <= 0 && ext_ndims == custom_ps_len
 }
 
 /// Checks `nestloop_open` top-level join eligibility flags (`shared_dim.c`).

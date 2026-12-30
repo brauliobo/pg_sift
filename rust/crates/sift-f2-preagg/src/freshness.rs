@@ -13,8 +13,7 @@ const DV_ALL_SETTLED: u16 = 1 << 1;
 const DV_SINGLE_XMAX: u16 = 1 << 2;
 const DV_RLE_XMAX: u16 = 1 << 4;
 const DV_HAS_COV: u16 = 1 << 5;
-const DV_PACKED_FLAGS: u16 =
-    DV_ALL_SETTLED | DV_HAS_XMAX | DV_SINGLE_XMAX | DV_RLE_XMAX | DV_HAS_COV;
+const DV_PACKED_FLAGS: u16 = DV_ALL_SETTLED | DV_HAS_XMAX | DV_SINGLE_XMAX | DV_RLE_XMAX | DV_HAS_COV;
 const DV_HEADER_LEN: usize = 72;
 
 /// The source state a derived record was built from.
@@ -52,11 +51,7 @@ pub const fn record_reusable(rec: RecordSource, part: PartState, global: bool) -
         return same_dv;
     }
     // ndead stays 0 until the vector settles, so an open snapshot does not rebuild the part.
-    let ndead = if part.has_dv && !unsettled {
-        part.ndead
-    } else {
-        0
-    };
+    let ndead = if part.has_dv && !unsettled { part.ndead } else { 0 };
     same_dv && rec.src_ndead == ndead
 }
 
@@ -71,21 +66,11 @@ pub enum PackedDv {
 
 /// Validates the packed vector header in `sec` against the record and part shape.
 #[must_use]
-pub fn check_packed_dv(
-    rec: RecordSource,
-    is_slice: bool,
-    sec: Option<&[u8]>,
-    ngranules: u32,
-    rows: u64,
-) -> PackedDv {
+pub fn check_packed_dv(rec: RecordSource, is_slice: bool, sec: Option<&[u8]>, ngranules: u32, rows: u64) -> PackedDv {
     let batch = (rec.flags & SIFT_DERIVED_BATCH_DV) != 0;
     let clean = rec.src_dv_gen == 0 && rec.src_ndead == 0;
     if (rec.flags & SIFT_DERIVED_UNSETTLED_DV) != 0 {
-        return if sec.is_some() {
-            PackedDv::UnsettledStored
-        } else {
-            PackedDv::Absent
-        };
+        return if sec.is_some() { PackedDv::UnsettledStored } else { PackedDv::Absent };
     }
     if (is_slice && !batch && clean) || (sec.is_none() && (batch || clean)) {
         return PackedDv::Absent;
@@ -104,16 +89,9 @@ fn packed_header_valid(rec: RecordSource, batch: bool, sec: &[u8], ng: u32, rows
     let u64_at = |at: usize| u64::from(u32_at(at)) | (u64::from(u32_at(at + 4)) << 32);
     let flags = u16::from_ne_bytes([sec[6], sec[7]]);
     let (part_gen, dv_gen, ndead, ndirty) = (u64_at(16), u64_at(24), u64_at(48), u32_at(56));
-    let gen_ok = if batch {
-        dv_gen <= rec.src_dv_gen
-    } else {
-        dv_gen == rec.src_dv_gen
-    };
-    let dead_ok = if batch {
-        ndead != 0 && ndead <= u64::from(rec.src_ndead)
-    } else {
-        ndead == u64::from(rec.src_ndead)
-    };
+    let gen_ok = if batch { dv_gen <= rec.src_dv_gen } else { dv_gen == rec.src_dv_gen };
+    let dead_ok =
+        if batch { ndead != 0 && ndead <= u64::from(rec.src_ndead) } else { ndead == u64::from(rec.src_ndead) };
     part_gen == rec.src_gen
         && dv_gen != 0
         && gen_ok

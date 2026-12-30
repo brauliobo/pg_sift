@@ -1,29 +1,25 @@
 use crate::f2::storage::abi::granule::{
-    CChunk, CFsstChunk, CGranuleView, CStrCell, GRANULE_FRAME_ROWS, SIFT_FSST_SLACK,
-    sift_fsst_decode_strs,
+    CChunk, CFsstChunk, CGranuleView, CStrCell, GRANULE_FRAME_ROWS, SIFT_FSST_SLACK, sift_fsst_decode_strs,
 };
 use crate::f2::storage::abi::granule_gp::{
-    CCfiltPred, CStrMemo, CStrMemoEnt, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
-    SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS,
-    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed,
-    fsst_chunk_zeroed, like_needle_zeroed, sift_cfstr_memo_active, sift_r3_arena_scoped,
-    sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
+    CCfiltPred, CStrMemo, CStrMemoEnt, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE,
+    SIFT_CENC_STR_VIEW, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
+    SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed, fsst_chunk_zeroed, like_needle_zeroed, sift_cfstr_memo_active,
+    sift_r3_arena_scoped, sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
 };
 use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, corrupt_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_t, scope_free,
 };
 use crate::f2::storage::granule::dec::{
-    chunk_block_strs_own_impl, chunk_close_impl, chunk_framed, chunk_open_impl,
-    chunk_open_str_inline_impl, chunk_open_str_view_impl, chunk_rank_advance_impl, chunk_row_valid,
+    chunk_block_strs_own_impl, chunk_close_impl, chunk_framed, chunk_open_impl, chunk_open_str_inline_impl,
+    chunk_open_str_view_impl, chunk_rank_advance_impl, chunk_row_valid,
 };
 use crate::f2::storage::granule::frame::sift_rs_frame_strs;
 use crate::f2::storage::granule::fsst::{
-    sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets, sift_rs_fsst_chunk_offsets_for,
-    sift_rs_fsst_chunk_open,
+    sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets, sift_rs_fsst_chunk_offsets_for, sift_rs_fsst_chunk_open,
 };
 use crate::shred::{
-    SiftLikeNeedle, SiftLikeVerdict, sift_like_dict, sift_like_find, sift_like_needle_borrow,
-    sift_like_test,
+    SiftLikeNeedle, SiftLikeVerdict, sift_like_dict, sift_like_find, sift_like_needle_borrow, sift_like_test,
 };
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
@@ -39,18 +35,9 @@ pub(crate) fn cfs_invert_impl(bits: *mut u64, n: u32) {
 }
 #[inline]
 fn chunk_is_slab(enc: u16) -> bool {
-    matches!(
-        enc,
-        SIFT_CENC_STR_FSST | SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_INLINE | SIFT_CENC_STR_VIEW
-    )
+    matches!(enc, SIFT_CENC_STR_FSST | SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_INLINE | SIFT_CENC_STR_VIEW)
 }
-unsafe fn memo_keep(
-    m: *mut CStrMemo,
-    c: &CChunk,
-    offs: *mut u32,
-    bytes: *mut c_char,
-    live: *const u64,
-) {
+unsafe fn memo_keep(m: *mut CStrMemo, c: &CChunk, offs: *mut u32, bytes: *mut c_char, live: *const u64) {
     unsafe {
         if !m.is_null() {
             let mr = &mut *m;
@@ -97,11 +84,7 @@ fn memo_fill(e: &CStrMemoEnt, c: &CChunk, rows: Option<&[u16]>, out: &mut [CStrC
                 None => j as i32,
             };
             if !chunk_row_valid(c, row as usize) {
-                *dst = CStrCell {
-                    p: ptr::null(),
-                    len: 0,
-                    isnull: true,
-                };
+                *dst = CStrCell { p: ptr::null(), len: 0, isnull: true };
             } else {
                 let k = chunk_rank_advance_impl(c, &mut word, &mut rank, row);
                 if !memo_has(e, k, nn) {
@@ -110,11 +93,7 @@ fn memo_fill(e: &CStrMemoEnt, c: &CChunk, rows: Option<&[u16]>, out: &mut [CStrC
                 let ku = k as usize;
                 let o0 = offs_s[ku];
                 let o1 = offs_s[ku + 1];
-                *dst = CStrCell {
-                    p: e.bytes.add(o0 as usize),
-                    len: o1 - o0,
-                    isnull: false,
-                };
+                *dst = CStrCell { p: e.bytes.add(o0 as usize), len: o1 - o0, isnull: false };
             }
         }
         true
@@ -188,9 +167,7 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
                 return Ok(false);
             }
             let mut hit = false;
-            sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(
-                o.collid, &o.nd, s, len, &mut hit
-            ))?;
+            sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, len, &mut hit))?;
             return Ok(hit);
         }
         let found = sift_like_find(&o.nd, s.cast::<u8>(), len as usize) >= 0;
@@ -204,30 +181,16 @@ fn src_hit(o: &mut StrOp, src: &StrSrc, k: u32) -> Result<bool, SiftError> {
             let p = src.bytes.add(o0 as usize).cast::<c_char>();
             return row_hit(o, p, o1 - o0);
         }
-        let at = src
-            .views
-            .add((k as usize) * core::mem::size_of::<SiftStrView>());
+        let at = src.views.add((k as usize) * core::mem::size_of::<SiftStrView>());
         let mut raw = [0u8; 16];
         sift_pg_base::guard::copy_opt(at.cast::<u8>(), raw.as_mut_ptr(), 16);
         let vlen = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
-        let voff = u64::from_ne_bytes([
-            raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
-        ]);
-        let p = if vlen <= 12 {
-            at.add(4)
-        } else {
-            src.heap.add(voff as usize)
-        };
+        let voff = u64::from_ne_bytes([raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15]]);
+        let p = if vlen <= 12 { at.add(4) } else { src.heap.add(voff as usize) };
         row_hit(o, p, vlen)
     }
 }
-fn src_bits(
-    o: &mut StrOp,
-    src: &StrSrc,
-    nn: u32,
-    dense_live: *const u64,
-    dense: *mut u64,
-) -> Result<(), SiftError> {
+fn src_bits(o: &mut StrOp, src: &StrSrc, nn: u32, dense_live: *const u64, dense: *mut u64) -> Result<(), SiftError> {
     unsafe {
         let nw = (nn as usize).div_ceil(64);
         let slots = raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), nw);
@@ -248,11 +211,7 @@ fn src_bits(
             }
         } else if !src.offs.is_null() && o.op != (SIFT_COL_CMP_NE as i32) {
             let mut maybe = [0u64; SIFT_GRANULE_ROWS.div_ceil(64) + 8];
-            let mb = if o.utf8_ic {
-                maybe.as_mut_ptr()
-            } else {
-                ptr::null_mut()
-            };
+            let mb = if o.utf8_ic { maybe.as_mut_ptr() } else { ptr::null_mut() };
             sift_like_dict(&o.nd, nn, src.offs, src.bytes, dense.as_mut_ptr(), mb);
             if !mb.is_null() {
                 for (w, (dst, &mw)) in dense.iter_mut().zip(&maybe).enumerate() {
@@ -322,9 +281,7 @@ fn fsst_live(
         if cap > MAX_ALLOC_SIZE as u64 {
             scope_free(outoff);
             scope_free(kept);
-            return Err(corrupt_err(format!(
-                "sift: the live strings of a chunk decode past {MAX_ALLOC_SIZE} bytes"
-            )));
+            return Err(corrupt_err(format!("sift: the live strings of a chunk decode past {MAX_ALLOC_SIZE} bytes")));
         }
         let out = match scope_alloc(cap as usize, false) {
             Ok(p) => p.cast::<u8>(),
@@ -390,9 +347,7 @@ fn fsst_bits(
         let mut ok = false;
         sift_pg_base::host_result!(sift_rs_fsst_chunk_open(c, &mut f, &mut ok))?;
         if !ok {
-            return Err(corrupt_err(
-                "sift: the symbol table of a string chunk is damaged",
-            ));
+            return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
         }
         let res: Result<(), SiftError> = (|| {
             if !dense_live.is_null() {
@@ -414,8 +369,7 @@ fn fsst_bits(
                         return Err(e);
                     }
                 };
-                let dec_ok =
-                    sift_fsst_decode_strs(f.t.cast(), f.coded, f.off, nn, out, cap, outoff);
+                let dec_ok = sift_fsst_decode_strs(f.t.cast(), f.coded, f.off, nn, out, cap, outoff);
                 if !dec_ok {
                     scope_free(outoff);
                     scope_free(out);
@@ -441,26 +395,14 @@ fn fsst_bits(
         res
     }
 }
-fn framed_live(
-    o: &mut StrOp,
-    c: &CChunk,
-    live: *const u64,
-    dense: *mut u64,
-) -> Result<(), SiftError> {
+fn framed_live(o: &mut StrOp, c: &CChunk, live: *const u64, dense: *mut u64) -> Result<(), SiftError> {
     unsafe {
         let nn = c.nnonnull as u32;
         let words = (nn as usize).div_ceil(64);
         const FRAME_WORDS: usize = GRANULE_FRAME_ROWS as usize / 64;
         const { assert!(GRANULE_FRAME_ROWS % 64 == 0) };
-        let (live, dense) = (
-            raw_slice(live, words),
-            raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words),
-        );
-        for (frame, (input, output)) in live
-            .chunks(FRAME_WORDS)
-            .zip(dense.chunks_mut(FRAME_WORDS))
-            .enumerate()
-        {
+        let (live, dense) = (raw_slice(live, words), raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words));
+        for (frame, (input, output)) in live.chunks(FRAME_WORDS).zip(dense.chunks_mut(FRAME_WORDS)).enumerate() {
             output.fill(MaybeUninit::new(0));
             if input.iter().any(|&word| word != 0) {
                 let (mut offs, mut bytes) = (ptr::null_mut(), ptr::null_mut());
@@ -472,13 +414,7 @@ fn framed_live(
                     views: ptr::null(),
                     heap: ptr::null(),
                 };
-                let r = src_bits(
-                    o,
-                    &src,
-                    cnt as u32,
-                    input.as_ptr(),
-                    output.as_mut_ptr().cast(),
-                );
+                let r = src_bits(o, &src, cnt as u32, input.as_ptr(), output.as_mut_ptr().cast());
                 scope_free(offs);
                 scope_free(bytes);
                 r?;
@@ -504,10 +440,7 @@ pub(crate) fn cfstr_bits_live_in_impl(
         }
         if !matches!(
             pr.op as u32,
-            SIFT_COL_CMP_NE
-                | SIFT_COL_CMP_CONTAINS
-                | SIFT_COL_CMP_NOTCONTAINS
-                | SIFT_COL_CMP_ICONTAINS
+            SIFT_COL_CMP_NE | SIFT_COL_CMP_CONTAINS | SIFT_COL_CMP_NOTCONTAINS | SIFT_COL_CMP_ICONTAINS
         ) {
             return Ok(false);
         }
@@ -524,37 +457,18 @@ pub(crate) fn cfstr_bits_live_in_impl(
             nd: like_needle_zeroed(),
         };
         if pr.op != (SIFT_COL_CMP_NE as i32) {
-            sift_like_needle_borrow(
-                &mut o.nd,
-                lit.cast::<u8>(),
-                litlen,
-                pr.op == (SIFT_COL_CMP_ICONTAINS as i32),
-            );
+            sift_like_needle_borrow(&mut o.nd, lit.cast::<u8>(), litlen, pr.op == (SIFT_COL_CMP_ICONTAINS as i32));
         }
-        let live = if !dense_live.is_null() && (live_nn as u64) * 8 < nn as u64 {
-            dense_live
-        } else {
-            ptr::null()
-        };
+        let live = if !dense_live.is_null() && (live_nn as u64) * 8 < nn as u64 { dense_live } else { ptr::null() };
         match c.enc {
             SIFT_CENC_STR_INLINE => {
                 let (offs, bytes) = chunk_open_str_inline_impl(c)?;
-                let src = StrSrc {
-                    offs,
-                    bytes: bytes.cast::<u8>(),
-                    views: ptr::null(),
-                    heap: ptr::null(),
-                };
+                let src = StrSrc { offs, bytes: bytes.cast::<u8>(), views: ptr::null(), heap: ptr::null() };
                 src_bits(&mut o, &src, nn, live, dense)?;
             }
             SIFT_CENC_STR_VIEW => {
                 let (views, heap) = chunk_open_str_view_impl(c)?;
-                let src = StrSrc {
-                    offs: ptr::null(),
-                    bytes: ptr::null(),
-                    views,
-                    heap,
-                };
+                let src = StrSrc { offs: ptr::null(), bytes: ptr::null(), views, heap };
                 src_bits(&mut o, &src, nn, live, dense)?;
             }
             SIFT_CENC_STR_BLOCK => {
@@ -598,16 +512,7 @@ pub struct SiftR3CfstrMemoStrsInArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_cfstr_memo_strs_in(
-    SiftR3CfstrMemoStrsInArgs {
-        m,
-        v,
-        col,
-        rows,
-        nrows,
-        out,
-        found_out,
-        err,
-    }: SiftR3CfstrMemoStrsInArgs,
+    SiftR3CfstrMemoStrsInArgs { m, v, col, rows, nrows, out, found_out, err }: SiftR3CfstrMemoStrsInArgs,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -631,16 +536,7 @@ pub struct SiftR3CfstrBitsLiveInArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_cfstr_bits_live_in(
-    SiftR3CfstrBitsLiveInArgs {
-        m,
-        cp,
-        c,
-        dense_live,
-        live_nn,
-        dense,
-        handled_out,
-        err,
-    }: SiftR3CfstrBitsLiveInArgs,
+    SiftR3CfstrBitsLiveInArgs { m, cp, c, dense_live, live_nn, dense, handled_out, err }: SiftR3CfstrBitsLiveInArgs,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -661,15 +557,6 @@ pub unsafe fn sift_r3_cfstr_bits_live(
 ) -> SiftStatus {
     unsafe {
         let m = sift_cfstr_memo_active();
-        sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs {
-            m,
-            cp,
-            c,
-            dense_live,
-            live_nn,
-            dense,
-            handled_out,
-            err,
-        })
+        sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs { m, cp, c, dense_live, live_nn, dense, handled_out, err })
     }
 }

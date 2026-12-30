@@ -23,12 +23,7 @@ pub struct PgVec<'a, T> {
 impl<'a, T> PgVec<'a, T> {
     #[inline]
     pub const fn new_in(context: McxtRef<'a>) -> Self {
-        Self {
-            ptr: NonNull::dangling(),
-            len: 0,
-            cap: 0,
-            context,
-        }
+        Self { ptr: NonNull::dangling(), len: 0, cap: 0, context }
     }
 
     pub fn with_capacity_in(context: McxtRef<'a>, cap: usize) -> Result<Self, SiftError> {
@@ -69,10 +64,7 @@ impl<'a, T> PgVec<'a, T> {
         self.reserve(values.len())?;
         // SAFETY: the reserved tail is exclusively owned and cannot overlap a borrowed source.
         unsafe {
-            self.ptr
-                .add(self.len)
-                .as_ptr()
-                .copy_from_nonoverlapping(values.as_ptr(), values.len());
+            self.ptr.add(self.len).as_ptr().copy_from_nonoverlapping(values.as_ptr(), values.len());
         }
         self.len += values.len();
         Ok(())
@@ -88,24 +80,20 @@ impl<'a, T> PgVec<'a, T> {
 
     /// Turns the vector into a slice that owns the same chunk.
     pub fn into_slice(self) -> Result<PgSlice<'a, T>, SiftError> {
-        let ptr = if self.cap == 0 {
-            self.context.allocate(0, false)?
-        } else {
-            self.ptr
-        };
+        let ptr = if self.cap == 0 { self.context.allocate(0, false)? } else { self.ptr };
         let vec = ManuallyDrop::new(self);
         let values = NonNull::slice_from_raw_parts(ptr, vec.len);
         // SAFETY: the vector gives up its only claim on the chunk and its `len` initialized values.
-        unsafe { PgBox::from_raw(values.as_ptr()) }
-            .ok_or_else(|| SiftError::invariant("null host allocation"))
+        unsafe { PgBox::from_raw(values.as_ptr()) }.ok_or_else(|| SiftError::invariant("null host allocation"))
     }
 
     #[cold]
     #[inline(never)]
     fn grow(&mut self, extra: usize) -> Result<(), SiftError> {
-        let needed = self.len.checked_add(extra).ok_or_else(|| {
-            SiftError::oom("vector length overflow", "Reduce requested element count.")
-        })?;
+        let needed = self
+            .len
+            .checked_add(extra)
+            .ok_or_else(|| SiftError::oom("vector length overflow", "Reduce requested element count."))?;
         self.set_capacity(checked_grow_cap(self.cap, needed, usize::MAX)?)
     }
 
@@ -116,8 +104,7 @@ impl<'a, T> PgVec<'a, T> {
             let bytes = checked_array_bytes::<T>(cap)?;
             // SAFETY: a non-zero capacity owns a live chunk, which stays valid when growth fails.
             let raw = unsafe { repalloc_checked(self.ptr.as_ptr().cast(), bytes) }?;
-            NonNull::new(raw.cast())
-                .ok_or_else(|| SiftError::invariant("null host reallocation"))?
+            NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host reallocation"))?
         };
         self.cap = cap;
         Ok(())

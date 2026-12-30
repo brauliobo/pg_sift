@@ -1,7 +1,7 @@
 use core::ffi::c_char;
 use sift_scope_plan::match_core::{
-    WHY_ARM_KEY_TWICE, WHY_COLUMNS, WHY_JOIN, WHY_NOT_INNER_OR_SEMI, WHY_NOT_PLAIN_ARM,
-    WHY_ONE_OF_TWO, WHY_VIEW_CHILD_SAMPLE,
+    WHY_ARM_KEY_TWICE, WHY_COLUMNS, WHY_JOIN, WHY_NOT_INNER_OR_SEMI, WHY_NOT_PLAIN_ARM, WHY_ONE_OF_TWO,
+    WHY_VIEW_CHILD_SAMPLE,
 };
 use sift_scope_plan::plan_core::topk_refusal_why;
 pub fn static_cstr(s: &'static str) -> *const c_char {

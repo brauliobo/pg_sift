@@ -22,9 +22,7 @@ impl Default for LateStatsBank {
 
 impl LateStatsBank {
     pub const fn new() -> Self {
-        Self {
-            vals: [const { AtomicU64::new(0) }; SIFT_EL_COUNT],
-        }
+        Self { vals: [const { AtomicU64::new(0) }; SIFT_EL_COUNT] }
     }
 
     #[inline]
@@ -38,11 +36,8 @@ impl LateStatsBank {
     pub fn snapshot(&self, reset: bool) -> [u64; SIFT_EL_COUNT] {
         let mut out = [0u64; SIFT_EL_COUNT];
         for (i, slot) in out.iter_mut().enumerate() {
-            *slot = if reset {
-                self.vals[i].swap(0, AtomicOrd::Relaxed)
-            } else {
-                self.vals[i].load(AtomicOrd::Relaxed)
-            };
+            *slot =
+                if reset { self.vals[i].swap(0, AtomicOrd::Relaxed) } else { self.vals[i].load(AtomicOrd::Relaxed) };
         }
         out
     }
@@ -122,12 +117,8 @@ pub fn cube_has_cal_leaf(
         }
         let stride = preagg_trunc_stride(kind);
         if kind == SIFT_PDIM_INT64
-            || (kind == SIFT_PDIM_MONTH
-                && date_source
-                && preagg_trunc_refines(SIFT_DATEBIN_MONTH, target_stride))
-            || (stride != 0
-                && preagg_trunc_is_date(kind) == date_source
-                && preagg_trunc_refines(stride, target_stride))
+            || (kind == SIFT_PDIM_MONTH && date_source && preagg_trunc_refines(SIFT_DATEBIN_MONTH, target_stride))
+            || (stride != 0 && preagg_trunc_is_date(kind) == date_source && preagg_trunc_refines(stride, target_stride))
         {
             return true;
         }
@@ -215,16 +206,8 @@ pub struct StoredRankKey {
 /// Sorts `entries` in leanest-first stored preagg order (`sift_preagg_stored_sort`).
 pub fn rank_stored_preaggs(entries: &mut [StoredRankKey], preferred: u32, blcksz: u64) {
     sift_host::sort::sort_by(&mut entries[..], &mut |x, y| {
-        let xb = if x.derived_bytes > 0 {
-            x.derived_bytes
-        } else {
-            u64::from(x.nblocks) * blcksz
-        };
-        let yb = if y.derived_bytes > 0 {
-            y.derived_bytes
-        } else {
-            u64::from(y.nblocks) * blcksz
-        };
+        let xb = if x.derived_bytes > 0 { x.derived_bytes } else { u64::from(x.nblocks) * blcksz };
+        let yb = if y.derived_bytes > 0 { y.derived_bytes } else { u64::from(y.nblocks) * blcksz };
         let xp = preferred != 0 && x.oid == preferred;
         let yp = preferred != 0 && y.oid == preferred;
         x.cov_miss
@@ -270,9 +253,7 @@ pub fn select_and_sort_visible_parts(
             kept += 1;
         }
     }
-    sift_host::sort::sort_by_key(&mut dst_indices[..kept], |&idx| {
-        cands[idx as usize].part_gen
-    });
+    sift_host::sort::sort_by_key(&mut dst_indices[..kept], |&idx| cands[idx as usize].part_gen);
     kept
 }
 
@@ -291,15 +272,10 @@ pub const fn live_part_eligible(
     meets_pend: bool,
     has_pdel_and_cd: bool,
 ) -> bool {
-    if level == 0
-        && !(stored_live && nrows >= granule_rows && (part_flags & SIFT_PART_FLAG_UNFROZEN) == 0)
-    {
+    if level == 0 && !(stored_live && nrows >= granule_rows && (part_flags & SIFT_PART_FLAG_UNFROZEN) == 0) {
         return false;
     }
-    if vis != SPV_CLEAN
-        && vis != SPV_SETTLED_DV
-        && !(stored_live && vis == SPV_LIVE_DV && deletes_heard)
-    {
+    if vis != SPV_CLEAN && vis != SPV_SETTLED_DV && !(stored_live && vis == SPV_LIVE_DV && deletes_heard) {
         return false;
     }
     !(!stored_live && ((cd_bloom & att_bloom) != 0 || meets_pend || has_pdel_and_cd))
@@ -408,11 +384,7 @@ pub fn live_parts_need_overlay(parts: &[LivePartCheck], is_global_record: bool) 
         if is_global_record && (p.rec_flags & SIFT_DERIVED_GLOBAL_MEMBER) == 0 {
             return false;
         }
-        p.has_tail
-            && ((p.rec_flags & SIFT_DERIVED_BATCH_CD) != 0
-                || p.has_col_delta
-                || p.has_pending
-                || !p.dv_current)
+        p.has_tail && ((p.rec_flags & SIFT_DERIVED_BATCH_CD) != 0 || p.has_col_delta || p.has_pending || !p.dv_current)
     })
 }
 
@@ -523,11 +495,7 @@ pub fn classify_single_key_map_query<'a>(
     use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 
     let first = *refs.first()?;
-    if aggs.is_empty()
-        || first.parent_group_leaf < 0
-        || first.value_leaf < 0
-        || first.member_key.is_empty()
-    {
+    if aggs.is_empty() || first.parent_group_leaf < 0 || first.value_leaf < 0 || first.member_key.is_empty() {
         return None;
     }
     for r in &refs[1..] {
@@ -543,11 +511,8 @@ pub fn classify_single_key_map_query<'a>(
             if a.kind == SAGG_GROUPING || a.filter_implies_val_notnull {
                 continue;
             }
-            let null_ignoring_val_agg = a.uses_extracted_val
-                && matches!(
-                    a.kind,
-                    SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX | SAGG_COUNT
-                );
+            let null_ignoring_val_agg =
+                a.uses_extracted_val && matches!(a.kind, SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX | SAGG_COUNT);
             if !null_ignoring_val_agg {
                 return None;
             }

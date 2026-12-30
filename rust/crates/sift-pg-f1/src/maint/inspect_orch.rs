@@ -81,11 +81,7 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     unsafe {
         let ord_sl = opt_slice(ord, n.max(0) as usize);
         let max_idx = ord_sl.iter().copied().max().unwrap_or(-1);
-        let segs_sl = if max_idx >= 0 {
-            opt_slice(segs, max_idx as usize + 1)
-        } else {
-            &[]
-        };
+        let segs_sl = if max_idx >= 0 { opt_slice(segs, max_idx as usize + 1) } else { &[] };
         for &idx in ord_sl {
             let e = &segs_sl[idx as usize];
             if e.kind != SIFT_SEG_IMMUTABLE {
@@ -119,11 +115,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
             gate_cb(15);
             let seg = cseg_open_impl(index, e, mcxt)?;
             let mut a = SiftLiveAuditC::default();
-            let r = if dry {
-                sift_rs_cseg_live_audit(seg, &mut a)
-            } else {
-                sift_rs_cseg_live_repair(seg, &mut a)
-            };
+            let r = if dry { sift_rs_cseg_live_audit(seg, &mut a) } else { sift_rs_cseg_live_repair(seg, &mut a) };
             let cl = cseg_close_impl(seg);
             r?;
             cl?;
@@ -246,9 +238,8 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
                     }
                 }
                 for c in 0..ncols {
-                    let d: *mut SiftCDictC = host_out(ptr::null_mut(), |output, err| {
-                        sift_rs_cseg_dict(seg, c as i32, output, err)
-                    })?;
+                    let d: *mut SiftCDictC =
+                        host_out(ptr::null_mut(), |output, err| sift_rs_cseg_dict(seg, c as i32, output, err))?;
                     if let Some(dr) = d.as_ref() {
                         dn_sl[c] += i64::from(dr.n);
                         db_sl[c] += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;
@@ -366,11 +357,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_emit(
             let mut v = [0usize; 11];
             v[0] = c;
             v[1] = cstr_ptr_datum(paths_sl[c])?;
-            v[2] = cstr_datum(if def.kind == SIFT_COLK_GROUP {
-                "group"
-            } else {
-                "scalar"
-            })?;
+            v[2] = cstr_datum(if def.kind == SIFT_COLK_GROUP { "group" } else { "scalar" })?;
             v[3] = cstr_ptr_datum(types_sl[c])?;
             for e in 0..5 {
                 v[4 + e] = ch_sl[c * 5 + e] as usize;
@@ -409,13 +396,7 @@ pub(crate) unsafe fn sift_rs_maint_extents_emit(
                 let wd = cstr_ptr_datum(r.what)?;
                 put_row(
                     rsi.cast(),
-                    [
-                        wd,
-                        r.seg_gen as usize,
-                        r.start as usize,
-                        r.nblocks as usize,
-                        usize::from(r.pending),
-                    ],
+                    [wd, r.seg_gen as usize, r.start as usize, r.nblocks as usize, usize::from(r.pending)],
                     [false, r.seg_gen == 0, false, false, !is_free],
                 )?;
             }

@@ -1,10 +1,7 @@
 pub(crate) use crate::consts::{
-    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
-    COL_TEST_RANGE,
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE, COL_TEST_RANGE,
 };
-use crate::core::{
-    SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC, bit_test, str_prefix, swar_popcount64,
-};
+use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC, bit_test, str_prefix, swar_popcount64};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_find};
 use crate::table::col::dict_order::sift_cdict_match;
@@ -13,10 +10,9 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 pub(crate) use sift_abi::col::{
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
-    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
-    SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN,
+    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
+    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_codec::f8_key;
@@ -38,11 +34,7 @@ fn set_has(t: &SiftCTestC, k: i64) -> bool {
     s.binary_search(&k).is_ok()
 }
 fn ctest_range(t: &mut SiftCTestC, lo: i64, hi: i64) {
-    t.kind = if lo > hi {
-        COL_TEST_NONE
-    } else {
-        COL_TEST_RANGE
-    };
+    t.kind = if lo > hi { COL_TEST_NONE } else { COL_TEST_RANGE };
     t.lo = lo;
     t.hi = hi;
 }
@@ -110,26 +102,14 @@ fn ctest_keys(t: &mut SiftCTestC, keys_ptr: *mut i64, n: usize, negate: bool) {
             }
         };
         if m == 0 {
-            t.kind = if negate {
-                COL_TEST_NON_NULL
-            } else {
-                COL_TEST_NONE
-            };
+            t.kind = if negate { COL_TEST_NON_NULL } else { COL_TEST_NONE };
         } else if m == 1 {
             let k0 = *keys_ptr;
             ctest_range(t, k0, k0);
-            t.kind = if negate {
-                COL_TEST_NOT_RANGE
-            } else {
-                COL_TEST_RANGE
-            };
+            t.kind = if negate { COL_TEST_NOT_RANGE } else { COL_TEST_RANGE };
         } else {
             let ks = crate::guard::opt_slice(keys_ptr, m);
-            t.kind = if negate {
-                COL_TEST_NOT_SET
-            } else {
-                COL_TEST_SET
-            };
+            t.kind = if negate { COL_TEST_NOT_SET } else { COL_TEST_SET };
             t.set = keys_ptr;
             t.nset = m as u32;
             t.lo = ks[0];
@@ -193,18 +173,12 @@ fn ctest_lut_finish(t: &mut SiftCTestC, lut: *mut u64, ncodes: u32) {
 fn cstrset_make(vals: *const SiftColValueC, n: c_int) -> *mut SiftCStrSetC {
     unsafe {
         let n_u = n.max(0) as usize;
-        let s =
-            host_alloc(ptr::null_mut(), size_of::<SiftCStrSetC>(), 8, false).cast::<SiftCStrSetC>();
+        let s = host_alloc(ptr::null_mut(), size_of::<SiftCStrSetC>(), 8, false).cast::<SiftCStrSetC>();
         if s.is_null() {
             return ptr::null_mut();
         }
-        let v = host_alloc(
-            ptr::null_mut(),
-            n_u.max(1) * size_of::<*const SiftColValueC>(),
-            8,
-            false,
-        )
-        .cast::<*const SiftColValueC>();
+        let v = host_alloc(ptr::null_mut(), n_u.max(1) * size_of::<*const SiftColValueC>(), 8, false)
+            .cast::<*const SiftColValueC>();
         if v.is_null() {
             return ptr::null_mut();
         }
@@ -262,24 +236,14 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
         sift_pg_base::zero::zero_slice(t, 1);
         let (pr, tr) = (&*p, &mut *t);
         if (pr.op as u32) == SIFT_COL_CMP_ISNULL || (pr.op as u32) == SIFT_COL_CMP_NOTNULL {
-            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL {
-                COL_TEST_IS_NULL
-            } else {
-                COL_TEST_NOT_NULL
-            };
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL { COL_TEST_IS_NULL } else { COL_TEST_NOT_NULL };
         } else if pr.nvals < 1 {
-            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_IN {
-                COL_TEST_NONE
-            } else {
-                COL_TEST_NON_NULL
-            };
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_IN { COL_TEST_NONE } else { COL_TEST_NON_NULL };
         } else {
             tr.kind = COL_TEST_STRS;
         }
         tr.pred = p;
-        if tr.kind == COL_TEST_STRS
-            && ((pr.op as u32) == SIFT_COL_CMP_IN || (pr.op as u32) == SIFT_COL_CMP_NOTIN)
-        {
+        if tr.kind == COL_TEST_STRS && ((pr.op as u32) == SIFT_COL_CMP_IN || (pr.op as u32) == SIFT_COL_CMP_NOTIN) {
             tr.strset = cstrset_make(pr.vals, pr.nvals);
         }
     }
@@ -297,11 +261,7 @@ pub unsafe extern "C" fn sift_ctest_make(
         sift_pg_base::zero::zero_slice(t, 1);
         let (dr, pr, tr) = (&*def, &*p, &mut *t);
         if (pr.op as u32) == SIFT_COL_CMP_ISNULL || (pr.op as u32) == SIFT_COL_CMP_NOTNULL {
-            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL {
-                COL_TEST_IS_NULL
-            } else {
-                COL_TEST_NOT_NULL
-            };
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL { COL_TEST_IS_NULL } else { COL_TEST_NOT_NULL };
             return;
         }
         if dr.store == SIFT_COLS_VAR {
@@ -315,23 +275,18 @@ pub unsafe extern "C" fn sift_ctest_make(
             tr.pred = p;
             let dn = (*dict).n;
             let lut = if (pr.op as u32) != SIFT_COL_CMP_EQ && (pr.op as u32) != SIFT_COL_CMP_NE {
-                host_alloc(ptr::null_mut(), col_nwords(dn) * size_of::<u64>(), 8, true)
-                    .cast::<u64>()
+                host_alloc(ptr::null_mut(), col_nwords(dn) * size_of::<u64>(), 8, true).cast::<u64>()
             } else {
                 ptr::null_mut()
             };
-            if matches!(
-                pr.op as u32,
-                SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN
-            ) {
+            if matches!(pr.op as u32, SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN) {
                 let cap = (pr.nvals.max(1) as usize) * size_of::<i64>();
                 let codes = host_alloc(ptr::null_mut(), cap, 8, false).cast::<i64>();
-                let count =
-                    if (pr.op as u32) == SIFT_COL_CMP_EQ || (pr.op as u32) == SIFT_COL_CMP_NE {
-                        1
-                    } else {
-                        pr.nvals.max(0) as usize
-                    };
+                let count = if (pr.op as u32) == SIFT_COL_CMP_EQ || (pr.op as u32) == SIFT_COL_CMP_NE {
+                    1
+                } else {
+                    pr.nvals.max(0) as usize
+                };
                 let mut nfound = 0usize;
                 for v in sift_pg_base::guard::opt_slice(pr.vals, count) {
                     let code = sift_cdict_find(dict, v.as_str_ptr().cast::<c_char>(), v.len);
@@ -377,19 +332,11 @@ pub unsafe extern "C" fn sift_ctest_make(
             }
             return;
         }
-        let (lo, hi) = if pr.nvals > 0 && !pr.vals.is_null() {
-            const_span(dr, &*pr.vals)
-        } else {
-            (0, 0)
-        };
+        let (lo, hi) = if pr.nvals > 0 && !pr.vals.is_null() { const_span(dr, &*pr.vals) } else { (0, 0) };
         match pr.op as u32 {
             SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE => {
                 ctest_range(tr, lo, hi);
-                tr.kind = if (pr.op as u32) == SIFT_COL_CMP_EQ {
-                    COL_TEST_RANGE
-                } else {
-                    COL_TEST_NOT_RANGE
-                };
+                tr.kind = if (pr.op as u32) == SIFT_COL_CMP_EQ { COL_TEST_RANGE } else { COL_TEST_NOT_RANGE };
             }
             SIFT_COL_CMP_LT => {
                 if lo == i64::MIN {

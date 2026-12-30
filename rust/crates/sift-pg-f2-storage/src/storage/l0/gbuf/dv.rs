@@ -1,28 +1,23 @@
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::{
-    err_from_buf, raw_slice, scope_alloc, scope_free, status_from_eb,
-};
+use crate::f2::storage::common::{err_from_buf, raw_slice, scope_alloc, scope_free, status_from_eb};
 use crate::f2::storage::l0::delvec::dv::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::dv_delta::dv_stamp_impl;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::l0::delvec::{
-    CDv, CDvGran, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF, DESC_FLAGS_OFF,
-    DESC_NDEAD_OFF, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, desc_u16_mut, desc_u32_mut,
-    desc_u64_mut, sift_r3_dv_read_coverage,
+    CDv, CDvGran, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF, DESC_FLAGS_OFF, DESC_NDEAD_OFF,
+    INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, desc_u16_mut, desc_u32_mut, desc_u64_mut,
+    sift_r3_dv_read_coverage,
 };
 use crate::f2::storage::l0::gbuf::{
-    CPinPtr, sift_cache_adopt_in_raw, sift_cache_commit, sift_cache_delete_cx_raw,
-    sift_cache_resync_context, sift_f2_pin_uncache, sift_r3_gb_cache_create_cx_in,
-    sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit,
+    CPinPtr, sift_cache_adopt_in_raw, sift_cache_commit, sift_cache_delete_cx_raw, sift_cache_resync_context,
+    sift_f2_pin_uncache, sift_r3_gb_cache_create_cx_in, sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit,
 };
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::SiftF2PartPin;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::gbuf_algo::{
-    DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta,
-};
+use sift_f2_l0::gbuf_algo::{DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
 #[inline]
@@ -71,22 +66,14 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
             let mut eb = SiftErrBuf::default();
             cx = {
                 let cur_cx = sift_r3_mcxt_current();
-                sift_r3_gb_cache_create_cx_in(
-                    cur_cx,
-                    c"sift cache f2 part pin dv".as_ptr(),
-                    &mut eb,
-                )
+                sift_r3_gb_cache_create_cx_in(cur_cx, c"sift cache f2 part pin dv".as_ptr(), &mut eb)
             };
             if cx.is_null() {
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let (ng, gdir) = (
-                (*pin.part().cast::<sift_pg_col::host::types::CSiftPart>())
-                    .hdr
-                    .ngranules as usize,
-                pin.gdir(),
-            );
+            let (ng, gdir) =
+                ((*pin.part().cast::<sift_pg_col::host::types::CSiftPart>()).hdr.ngranules as usize, pin.gdir());
             let res = (|| -> Result<*mut CDv, SiftError> {
                 let rows = scope_alloc(ng.max(1) * 2, false)?.cast::<u16>();
                 let gd_bytes = raw_slice(gdir.cast::<u8>(), ng * 64);
@@ -138,32 +125,16 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
         Ok(())
     }
 }
-fn pin_dv_ensure(
-    rel: *mut HostRel,
-    pin: CPinPtr,
-    have_slen: bool,
-    cur_slen: u32,
-) -> Result<*const CDv, SiftError> {
+fn pin_dv_ensure(rel: *mut HostRel, pin: CPinPtr, have_slen: bool, cur_slen: u32) -> Result<*const CDv, SiftError> {
     unsafe {
         let (d, is_cur, p_gen, p_blk, p_len, d_snap) = {
             let d = pin.desc();
-            (
-                d,
-                *pin.dv_current(),
-                *pin.dv_gen(),
-                *pin.dv_blk(),
-                *pin.dv_len(),
-                read_desc_snap(d),
-            )
+            (d, *pin.dv_current(), *pin.dv_gen(), *pin.dv_blk(), *pin.dv_len(), read_desc_snap(d))
         };
         if !is_cur {
             let mut need = d_snap.dv_gen != p_gen || d_snap.dv_blk != p_blk;
             if !need && dv_part_takes_delta(&d_snap, SIFT_PART_FLAG_DV_SETTLED as u16) {
-                let slen = if have_slen {
-                    cur_slen
-                } else {
-                    dv_stamp_impl(rel, d_snap.dv_blk)?.pages
-                };
+                let slen = if have_slen { cur_slen } else { dv_stamp_impl(rel, d_snap.dv_blk)?.pages };
                 need = slen != p_len;
             }
             if need {
@@ -240,16 +211,8 @@ fn pin_dv_cov_clean(
                 return Ok(false);
             }
         }
-        let mut need_cov = !dv_cov_matches(
-            cov_valid,
-            cov_gen,
-            cov_blk,
-            cov_len,
-            d_snap.dv_gen,
-            d_snap.dv_blk,
-            0,
-            false,
-        );
+        let mut need_cov =
+            !dv_cov_matches(cov_valid, cov_gen, cov_blk, cov_len, d_snap.dv_gen, d_snap.dv_blk, 0, false);
         if !need_cov && takes {
             let sl = if *have_slen {
                 *slen_out
@@ -266,15 +229,7 @@ fn pin_dv_cov_clean(
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pin.cx().cast());
                 let (mut bits, mut nwords, mut slen, mut ok) = (ptr::null_mut(), 0u32, 0u32, false);
                 let mut eb = SiftErrBuf::default();
-                let st = sift_r3_dv_read_coverage(
-                    rel,
-                    d,
-                    &mut bits,
-                    &mut nwords,
-                    &mut slen,
-                    &mut ok,
-                    &mut eb,
-                );
+                let st = sift_r3_dv_read_coverage(rel, d, &mut bits, &mut nwords, &mut slen, &mut ok, &mut eb);
                 drop(_mcxt);
                 if st == SiftStatus::Ok {
                     if !(*pin.dv_cov_bits()).is_null() {
@@ -310,17 +265,9 @@ fn pin_dv_cov_clean(
     }
 }
 pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut HostRel, p_1: *mut SiftF2PartPin) -> *const CDv {
-    unsafe {
-        pg_result_out(p_0, core::ptr::null(), |out| {
-            sift_r3_pin_dv(p_0, p_1.cast(), out)
-        })
-    }
+    unsafe { pg_result_out(p_0, core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1.cast(), out)) }
 }
-pub unsafe fn sift_r3_pin_dv(
-    rel: *mut HostRel,
-    pin_p: *mut c_void,
-    out: *mut *const CDv,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_pin_dv(rel: *mut HostRel, pin_p: *mut c_void, out: *mut *const CDv) -> Result<(), SiftError> {
     let dv = pin_dv_ensure(rel, CPinPtr(pin_p.cast()), false, 0)?;
     unsafe { *out = dv };
     Ok(())
@@ -351,10 +298,7 @@ pub unsafe fn sift_r3_pin_dv_granule(
             let clean = cur
                 && !nul
                 && *pin.dv_cov_valid()
-                && dv_cov_granule_clean(
-                    raw_slice(*pin.dv_cov_bits(), *pin.dv_cov_nwords() as usize),
-                    g,
-                );
+                && dv_cov_granule_clean(raw_slice(*pin.dv_cov_bits(), *pin.dv_cov_nwords() as usize), g);
             (cur, nul, clean)
         };
         if !is_cur {
@@ -371,11 +315,7 @@ pub unsafe fn sift_r3_pin_dv_granule(
             return Ok(());
         }
         let dv = pin_dv_ensure(rel, pin, have_slen, cur_slen)?;
-        *out = if dv.is_null() {
-            ptr::null()
-        } else {
-            sift_dv_granule(dv, g)
-        };
+        *out = if dv.is_null() { ptr::null() } else { sift_dv_granule(dv, g) };
         Ok(())
     }
 }

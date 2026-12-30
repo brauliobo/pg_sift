@@ -54,10 +54,7 @@ pub unsafe fn mcxt_alloc_extended_checked(
     // SAFETY: `mcx` is non-null, `MCXT_ALLOC_NO_OOM` is set, and non-huge `sz <= PG_MAX_ALLOC_SIZE`.
     let ptr = unsafe { externs::MemoryContextAllocExtended(mcx, sz, flags | PG_ALLOC_NO_OOM) };
     if ptr.is_null() {
-        return Err(SiftError::oom(
-            "out of memory",
-            "Raise work_mem or reduce concurrent query memory.",
-        ));
+        return Err(SiftError::oom("out of memory", "Raise work_mem or reduce concurrent query memory."));
     }
     Ok(ptr)
 }
@@ -102,15 +99,12 @@ pub fn palloc_aligned_in_checked(
     zero: bool,
 ) -> Result<*mut u8, SiftError> {
     if align != 0 && !align.is_power_of_two() {
-        return Err(SiftError::invalid(
-            "palloc_aligned_checked: alignment must be a power of two",
-        ));
+        return Err(SiftError::invalid("palloc_aligned_checked: alignment must be a power of two"));
     }
     let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
     // SAFETY: `sift_host_alloc` uses `MCXT_ALLOC_NO_OOM` and populates `eb` on null return.
-    let ptr =
-        unsafe { crate::c::sift_host_alloc(cx, core::ptr::null_mut(), sz, align, zero, &mut eb) };
+    let ptr = unsafe { crate::c::sift_host_alloc(cx, core::ptr::null_mut(), sz, align, zero, &mut eb) };
     if ptr.is_null() {
         return Err(err_from_buf(SiftStatus::ErrOom, &eb));
     }
@@ -120,11 +114,7 @@ pub fn palloc_aligned_in_checked(
 /// Allocates `bytes` (at least 1) bytes aligned to `align` in `CurrentMemoryContext`
 /// without `ereport(ERROR)`.
 #[inline]
-pub fn palloc_aligned_checked(
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> Result<*mut u8, SiftError> {
+pub fn palloc_aligned_checked(bytes: usize, align: usize, zero: bool) -> Result<*mut u8, SiftError> {
     palloc_aligned_in_checked(core::ptr::null_mut(), bytes, align, zero)
 }
 
@@ -153,14 +143,9 @@ pub unsafe fn repalloc_checked(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8
 /// Duplicates `bytes` with a trailing NUL byte into `cx` (or `CurrentMemoryContext`
 /// when null) using `pg_alloc_in` — never triggers `ereport(ERROR)`.
 #[inline]
-pub fn pstrdup_bytes_in_checked(
-    cx: *mut HostMemCtx,
-    bytes: &[u8],
-) -> Result<*mut c_char, SiftError> {
-    let total = bytes
-        .len()
-        .checked_add(1)
-        .ok_or_else(|| SiftError::oom("pstrdup length overflow", "Reduce string length."))?;
+pub fn pstrdup_bytes_in_checked(cx: *mut HostMemCtx, bytes: &[u8]) -> Result<*mut c_char, SiftError> {
+    let total =
+        bytes.len().checked_add(1).ok_or_else(|| SiftError::oom("pstrdup length overflow", "Reduce string length."))?;
     let ptr = pg_alloc_in(cx, total, false)?;
     // SAFETY: `pg_alloc_in` returned a writable allocation of `bytes.len() + 1` bytes.
     unsafe { crate::guard::write_cstr(ptr, bytes) };
@@ -190,8 +175,7 @@ pub unsafe fn table_open_try(relid: u32, lockmode: LockMode) -> Result<PgRel, Si
     // SAFETY: `table_open` is executed inside `pg_try_call` with no Rust `Drop` locals.
     let raw = unsafe { pg_try_call(|| server::table_open(relid, lockmode.as_raw())) }?;
     // SAFETY: `raw` was opened with `table_open(..., lockmode)`.
-    unsafe { PgRel::from_table(raw, lockmode.as_raw()) }
-        .ok_or_else(|| SiftError::invariant("table_open returned null"))
+    unsafe { PgRel::from_table(raw, lockmode.as_raw()) }.ok_or_else(|| SiftError::invariant("table_open returned null"))
 }
 
 /// Opens index `relid` with `lockmode` inside `PG_TRY`, returning an RAII [`PgRel`].
@@ -203,8 +187,7 @@ pub unsafe fn index_open_try(relid: u32, lockmode: LockMode) -> Result<PgRel, Si
     // SAFETY: `index_open` is executed inside `pg_try_call` with no Rust `Drop` locals.
     let raw = unsafe { pg_try_call(|| server::index_open(relid, lockmode.as_raw())) }?;
     // SAFETY: `raw` was opened with `index_open(..., lockmode)`.
-    unsafe { PgRel::from_index(raw, lockmode.as_raw()) }
-        .ok_or_else(|| SiftError::invariant("index_open returned null"))
+    unsafe { PgRel::from_index(raw, lockmode.as_raw()) }.ok_or_else(|| SiftError::invariant("index_open returned null"))
 }
 
 /// Opens relation `relid` with `lockmode` inside `PG_TRY`, returning an RAII [`PgRel`].
@@ -235,9 +218,7 @@ pub unsafe fn construct_array_try(
     elmalign: c_char,
 ) -> Result<*mut ArrayType, SiftError> {
     // SAFETY: `construct_array` is executed inside `pg_try_call` with no Rust `Drop` locals.
-    unsafe {
-        pg_try_call(|| externs::construct_array(elems, nelems, elmtype, elmlen, elmbyval, elmalign))
-    }
+    unsafe { pg_try_call(|| externs::construct_array(elems, nelems, elmtype, elmlen, elmbyval, elmalign)) }
 }
 
 /// Calls PostgreSQL `construct_array_builtin` inside `PG_TRY`.

@@ -96,12 +96,7 @@ pub struct HeapFrontierCore<'a> {
 
 impl<'a> HeapFrontierCore<'a> {
     pub fn new(h: &'a [u16]) -> Self {
-        let mut f = Self {
-            h,
-            len: 0,
-            overflowed: false,
-            pos: [0; PICK_FRONTIER_CAP],
-        };
+        let mut f = Self { h, len: 0, overflowed: false, pos: [0; PICK_FRONTIER_CAP] };
         if !h.is_empty() {
             f.pos[0] = 0;
             f.len = 1;

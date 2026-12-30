@@ -85,13 +85,7 @@ fn page_opaque_type(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
 }
 
 /// Initializes a fresh Sift 8 KiB page header and `SiftPageOpaqueData` special space.
-pub fn init_sift_page(
-    page: &mut [u8; SIFT_RS_BLCKSZ],
-    page_type: u16,
-    flags: u16,
-    part_id: u32,
-    generation: u64,
-) {
+pub fn init_sift_page(page: &mut [u8; SIFT_RS_BLCKSZ], page_type: u16, flags: u16, part_id: u32, generation: u64) {
     page.fill(0);
     write_u16_le(page, 12, SIFT_PAGE_DATA_OFFSET);
     write_u16_le(page, 14, SIFT_PAGE_SPECIAL_OFFSET);
@@ -110,19 +104,14 @@ pub fn set_page_used(page: &mut [u8; SIFT_RS_BLCKSZ], used: u16) -> Result<(), S
         .checked_add(used)
         .ok_or_else(|| SiftError::range(format!("page used length {used} overflows u16")))?;
     if lower > upper {
-        return Err(SiftError::invariant(format!(
-            "pd_lower ({lower}) exceeds pd_upper ({upper})"
-        )));
+        return Err(SiftError::invariant(format!("pd_lower ({lower}) exceeds pd_upper ({upper})")));
     }
     write_u16_le(page, 12, lower);
     Ok(())
 }
 
 /// Verifies `sift_page_layout_ok` (`core/page.h`) on a full page image.
-pub(crate) fn check_sift_page_layout(
-    blkno: BlockNo,
-    page: &[u8; SIFT_RS_BLCKSZ],
-) -> Result<(), SiftError> {
+pub(crate) fn check_sift_page_layout(blkno: BlockNo, page: &[u8; SIFT_RS_BLCKSZ]) -> Result<(), SiftError> {
     let lower = page_pd_lower(page);
     let upper = page_pd_upper(page);
     let special = page_pd_special(page);
@@ -173,10 +162,7 @@ pub(crate) fn check_sift_page_write(
     }
     let sp = a_special as usize;
     if before[sp..] != after[sp..] {
-        return Err(SiftError::invariant(format!(
-            "block {}: a byte of the special space changed",
-            blkno.as_u32()
-        )));
+        return Err(SiftError::invariant(format!("block {}: a byte of the special space changed", blkno.as_u32())));
     }
     let lo = a_lower as usize;
     let hi = a_upper as usize;

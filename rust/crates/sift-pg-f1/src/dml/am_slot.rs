@@ -1,20 +1,12 @@
 use crate::abi::consts::TABLE_INSERT_FROZEN;
-use crate::dml::c_prims::{
-    ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, sift_key_to_tid, wr_at,
-};
+use crate::dml::c_prims::{ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, sift_key_to_tid, wr_at};
 use crate::dml::core::append_rs;
 #[cfg(feature = "testing")]
 use crate::dml::core::close_wbuf_rs;
 use crate::dml::core::{ensure_init_rs, fetch_lazy_rs, free_row_rs, refresh_rs};
-use crate::dml::core_orch::{
-    SIFT_TBL_ACT_INSERT, sift_tbl_rel_invalidate, tbl_rel_impl, zero_row_ver,
-};
-use crate::dml::gscan_exec::{
-    GscanState, group_locate_rs, gscan_fill_rs, gscan_ref_rs, gscan_unref_rs,
-};
-use crate::dml::leaf::{
-    BLCKSZ, Q_F1_GUC_VAL, Q_F1_XID_OP, SIFT_TBL_OPT_BULK_GROUPS, key_tid, tid_key,
-};
+use crate::dml::core_orch::{SIFT_TBL_ACT_INSERT, sift_tbl_rel_invalidate, tbl_rel_impl, zero_row_ver};
+use crate::dml::gscan_exec::{GscanState, group_locate_rs, gscan_fill_rs, gscan_ref_rs, gscan_unref_rs};
+use crate::dml::leaf::{BLCKSZ, Q_F1_GUC_VAL, Q_F1_XID_OP, SIFT_TBL_OPT_BULK_GROUPS, key_tid, tid_key};
 use crate::dml::load_exec::{load_finish_rs, load_row_rs, load_wanted_rs};
 #[cfg(feature = "testing")]
 use crate::dml::seg_layout::bulk_refusal_rs;
@@ -24,8 +16,8 @@ use crate::table::am::leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot_va
 use crate::table::am::opts::f1_opt_bool_rs;
 use crate::table::am::wal::{sift_tbl_check_publication, sift_tbl_log_change};
 use crate::table::common::{
-    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in,
-    raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr,
+    tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, pfree, tbl_q, tbl_q_cstr};
 use crate::tomb::entry::{sift_tomb_find, sift_tomb_sync};
@@ -74,8 +66,8 @@ fn slot_own_rs(sl: *mut sift_abi::HostSlot, p: *mut c_void) -> Result<(), SiftEr
         if ss.nowned == ss.capowned {
             let new_cap = (ss.capowned * 2).max(8);
             let mcxt: *mut sift_abi::HostMemCtx = rd_at(sl, scan_off::slot_mcxt());
-            let new_arr = pg_alloc_in(mcxt, (new_cap as usize) * size_of::<*mut c_void>(), false)?
-                .cast::<*mut c_void>();
+            let new_arr =
+                pg_alloc_in(mcxt, (new_cap as usize) * size_of::<*mut c_void>(), false)?.cast::<*mut c_void>();
             if !ss.owned.is_null() && ss.nowned > 0 {
                 sift_pg_base::guard::copy_opt(ss.owned, new_arr, ss.nowned.max(0) as usize);
             }
@@ -117,9 +109,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: *mut sift_abi::HostSlot) {
             ss.nowned -= 1;
             pfree((*ss.owned.add(ss.nowned as usize)).cast());
         }
-        tbl_pg_void(ptr::null_mut(), || {
-            crate::table::f2::pg::virtual_clear(sl.cast()).map(|_| ())
-        });
+        tbl_pg_void(ptr::null_mut(), || crate::table::f2::pg::virtual_clear(sl.cast()).map(|_| ()));
     }
 }
 fn slot_getsomeattrs_impl(sl: *mut sift_abi::HostSlot, natts_req: c_int) -> Result<(), SiftError> {
@@ -142,15 +132,9 @@ fn slot_getsomeattrs_impl(sl: *mut sift_abi::HostSlot, natts_req: c_int) -> Resu
                     let rname = cstr_str(tbl_q_cstr(Q_REL_NAME, ss.rel.cast(), ptr::null(), 0));
                     return Err(raise_pg_err(
                         TABLE_ERR_SERIALIZATION_FAILURE,
-                        &format!(
-                            "sift_table: the row ({},{}) of \"{rname}\" is gone",
-                            tid.block(),
-                            tid.ip_posid
-                        ),
+                        &format!("sift_table: the row ({},{}) of \"{rname}\" is gone", tid.block(), tid.ip_posid),
                         None,
-                        Some(
-                            "A concurrent merge or defrag replaced the rows it reads: retry the statement.",
-                        ),
+                        Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
                     ));
                 };
                 gscan_ref_rs(&mut *ng);
@@ -167,23 +151,15 @@ fn slot_getsomeattrs_impl(sl: *mut sift_abi::HostSlot, natts_req: c_int) -> Resu
                             tid.ip_posid
                         ),
                         None,
-                        Some(
-                            "A concurrent merge or defrag replaced the rows it reads: retry the statement.",
-                        ),
+                        Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
                     ));
                 }
             }
             for k in nvalid..natts {
                 if !(*isn.add(k as usize)) {
-                    let byval =
-                        crate::table::f2::leaf_fast::tuple_attr(i64::from(k + 1), desc.cast())?
-                            .byval
-                            != 0;
+                    let byval = crate::table::f2::leaf_fast::tuple_attr(i64::from(k + 1), desc.cast())?.byval != 0;
                     if !byval {
-                        slot_own_rs(
-                            sl,
-                            core::ptr::with_exposed_provenance_mut(*vals.add(k as usize)),
-                        )?;
+                        slot_own_rs(sl, core::ptr::with_exposed_provenance_mut(*vals.add(k as usize)))?;
                     }
                 }
             }
@@ -197,17 +173,9 @@ fn slot_getsomeattrs_impl(sl: *mut sift_abi::HostSlot, natts_req: c_int) -> Resu
 pub unsafe extern "C" fn sift_rs_f1_slot_getsomeattrs(sl: *mut sift_abi::HostSlot, natts: c_int) {
     unsafe { tbl_pg_void(ptr::null_mut(), || slot_getsomeattrs_impl(sl, natts)) };
 }
-fn slot_getsysattr_impl(
-    sl: *mut sift_abi::HostSlot,
-    attnum: c_int,
-    isnull: *mut bool,
-) -> Result<usize, SiftError> {
+fn slot_getsysattr_impl(sl: *mut sift_abi::HostSlot, attnum: c_int, isnull: *mut bool) -> Result<usize, SiftError> {
     if attnum > MIN_XID_ATTNUM || attnum < MAX_CID_ATTNUM {
-        return Ok(crate::table::f2::pg::virtual_sysattr(
-            sl.cast(),
-            isnull.cast(),
-            attnum,
-        )?);
+        return Ok(crate::table::f2::pg::virtual_sysattr(sl.cast(), isnull.cast(), attnum)?);
     }
     unsafe { *isnull = false };
     let tid_p = unsafe { ptr_at(sl.cast(), scan_off::slot_tid()).cast::<CItemPointerData>() };
@@ -225,15 +193,9 @@ fn slot_getsysattr_impl(
             let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
             return Err(raise_pg_err(
                 TABLE_ERR_SERIALIZATION_FAILURE,
-                &format!(
-                    "sift_table: the row ({},{}) of \"{rname}\" is gone",
-                    ip.block(),
-                    ip.ip_posid
-                ),
+                &format!("sift_table: the row ({},{}) of \"{rname}\" is gone", ip.block(), ip.ip_posid),
                 None,
-                Some(
-                    "A concurrent merge or defrag replaced the rows it reads: retry the statement.",
-                ),
+                Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
             ));
         }
         free_row_rs(&mut rv);
@@ -274,12 +236,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
 pub unsafe extern "C" fn sift_rs_f1_slot_is_curr(sl: *mut sift_abi::HostSlot) -> bool {
     let mut isnull = false;
     let xmin = unsafe { sift_rs_f1_slot_getsysattr(sl, MIN_XID_ATTNUM, &mut isnull) } as u32;
-    tbl_q(
-        Q_F1_XID_OP,
-        ptr::null(),
-        ptr::null(),
-        (i64::from(xmin) << 4) | 6,
-    ) != 0
+    tbl_q(Q_F1_XID_OP, ptr::null(), ptr::null(), (i64::from(xmin) << 4) | 6) != 0
 }
 fn slot_realize_impl(sl: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
@@ -303,10 +260,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_mat(sl: *mut sift_abi::HostSlot) {
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_slot_cpy(
-    dst: *mut sift_abi::HostSlot,
-    src: *mut sift_abi::HostSlot,
-) {
+pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: *mut sift_abi::HostSlot, src: *mut sift_abi::HostSlot) {
     unsafe {
         sift_rs_f1_slot_clear(dst.cast());
         tbl_pg_void(ptr::null_mut(), || {
@@ -319,9 +273,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_cpy(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_slot_htup(
-    sl: *mut sift_abi::HostSlot,
-) -> *mut sift_abi::handles::HeapTupleData {
+pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: *mut sift_abi::HostSlot) -> *mut sift_abi::handles::HeapTupleData {
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             slot_realize_impl(sl)?;
@@ -376,10 +328,7 @@ pub(crate) fn slot_store_group_rs(
         Ok(())
     }
 }
-pub(crate) fn slot_store_tuple_rs(
-    sl: *mut sift_abi::HostSlot,
-    tup: *mut c_void,
-) -> Result<(), SiftError> {
+pub(crate) fn slot_store_tuple_rs(sl: *mut sift_abi::HostSlot, tup: *mut c_void) -> Result<(), SiftError> {
     crate::table::f2::pg::clear_slot(sl.cast())?;
     let mcxt: *mut sift_abi::HostMemCtx = unsafe { rd_at(sl, scan_off::slot_mcxt()) };
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt) };
@@ -414,22 +363,9 @@ fn insert_one_rs(
     let logical = unsafe { sift_tbl_check_publication(rel) };
     crate::table::f2::pg::check_conflict(rel, ptr::null_mut(), u32::MAX)?;
     let (mt, free_mt) = detoast_slot_tuple_rs(rel, sl.cast())?;
-    let xmin = if (opt & TABLE_INSERT_FROZEN) != 0 {
-        FROZEN_XID
-    } else {
-        crate::table::f2::pg::current_xid()?
-    };
+    let xmin = if (opt & TABLE_INSERT_FROZEN) != 0 { FROZEN_XID } else { crate::table::f2::pg::current_xid()? };
     let mut tid = CItemPointerData::default();
-    let app_res = append_rs(
-        rel,
-        st.cast(),
-        mt,
-        xmin,
-        cid,
-        tok,
-        &mut tid,
-        ptr::null_mut(),
-    );
+    let app_res = append_rs(rel, st.cast(), mt, xmin, cid, tok, &mut tid, ptr::null_mut());
     if app_res.is_err() {
         if free_mt {
             unsafe { heap_free_minimal_tuple(mt.cast()) };
@@ -584,11 +520,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_trunc(rel: *mut sift_abi::HostRel) {
 pub unsafe extern "C" fn sift_rs_f1_tbl_copy_data(rel: *mut sift_abi::HostRel, nl: *const c_void) {
     unsafe {
         tbl_pg_void(rel, || {
-            crate::table::f2::pg::copy_storage(
-                rel,
-                nl.cast::<sift_abi::ffi::CRelFileLocator>().cast_mut(),
-            )
-            .map(|_| ())
+            crate::table::f2::pg::copy_storage(rel, nl.cast::<sift_abi::ffi::CRelFileLocator>().cast_mut()).map(|_| ())
         })
     };
 }
@@ -602,8 +534,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_est_size(
 ) {
     unsafe {
         tbl_pg_void(rel, || {
-            let _ =
-                crate::table::f2::pg::estimate_size(rel, aw.cast(), p.cast(), t.cast(), av.cast())?;
+            let _ = crate::table::f2::pg::estimate_size(rel, aw.cast(), p.cast(), t.cast(), av.cast())?;
             *av = 0.0;
             Ok(())
         });
@@ -682,9 +613,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             mut f: F,
                         ) -> Result<(), SiftError>
                         where
-                            F: FnMut(
-                                *mut sift_pg_col::host::types::SiftColSegmentC,
-                            ) -> Result<(), SiftError>,
+                            F: FnMut(*mut sift_pg_col::host::types::SiftColSegmentC) -> Result<(), SiftError>,
                         {
                             for e in segs {
                                 if e.kind != SIFT_SEG_IMMUTABLE {
@@ -803,16 +732,9 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                 }
                 7 => {
                     let mut page = vec![0u8; BLCKSZ];
-                    crate::table::f2::pg::sift_table_pg_page_init(
-                        page.as_mut_ptr().cast(),
-                        SIFT_PT_WBUFDATA,
-                        7,
-                    );
+                    crate::table::f2::pg::sift_table_pg_page_init(page.as_mut_ptr().cast(), SIFT_PT_WBUFDATA, 7);
                     wr_at::<u16>(page.as_mut_ptr(), 24 + 6, iarg1 as u16);
-                    crate::table::f2::leaf_fast::set_page_used(
-                        page.as_mut_ptr().cast(),
-                        (600 + iarg0) as u64,
-                    )?;
+                    crate::table::f2::leaf_fast::set_page_used(page.as_mut_ptr().cast(), (600 + iarg0) as u64)?;
                     let (piece, _) = overflow_piece(&page, 7)?;
                     if !out_i64.is_null() {
                         *out_i64 = piece.len() as i64;

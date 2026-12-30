@@ -110,15 +110,7 @@ impl<'a> F1BatchView<'a> {
         let xmin = unsafe { opt_slice(raw.xmin, nrows) };
         // SAFETY: Caller guarantees `raw.cmin` has `nrows` elements if non-null.
         let cmin = unsafe { opt_slice(raw.cmin, nrows) };
-        Self {
-            raw,
-            schema,
-            tids,
-            cols,
-            dicts,
-            xmin,
-            cmin,
-        }
+        Self { raw, schema, tids, cols, dicts, xmin, cmin }
     }
 
     /// Constructs a borrowed view from a nullable `SiftColBatchC` pointer.
@@ -225,17 +217,7 @@ impl<'a> F1SourceView<'a> {
         let order = unsafe { opt_slice(raw.order, raw.norder.max(0) as usize) };
         let sigs = unsafe { opt_slice(raw.sig, raw.nsig.max(0) as usize) };
         let chead = unsafe { opt_slice(raw.chead, raw.nchead.max(0) as usize) };
-        Self {
-            raw,
-            schema,
-            segs,
-            mems,
-            gb,
-            wtok,
-            order,
-            sigs,
-            chead,
-        }
+        Self { raw, schema, segs, mems, gb, wtok, order, sigs, chead }
     }
 
     /// Constructs a borrowed view from a nullable `SiftColSourceC` pointer.

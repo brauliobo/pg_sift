@@ -191,9 +191,7 @@ const _: () = assert!(core::mem::size_of::<CDictLookup>() == 16);
 const _: () = assert!(core::mem::size_of::<CP1ScopeCol>() == 312);
 const _: () = assert!(core::mem::size_of::<CBuildSharedCodecs>() == 13616);
 const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
-pub use crate::f2::storage::build::core::pg::build::{
-    sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in,
-};
+pub use crate::f2::storage::build::core::pg::build::{sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in};
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
 #[inline]
 pub unsafe fn sift_r3_p1_zstd_train_dict(
@@ -213,15 +211,7 @@ pub unsafe fn sift_r3_p1_zstd_compress_zdict(
     dst: *mut u8,
     dst_cap: usize,
 ) -> usize {
-    unsafe {
-        crate::host::sift_colz_compress_zdict(
-            cdict.cast_mut(),
-            src.cast(),
-            src_len,
-            dst.cast(),
-            dst_cap,
-        )
-    }
+    unsafe { crate::host::sift_colz_compress_zdict(cdict.cast_mut(), src.cast(), src_len, dst.cast(), dst_cap) }
 }
 #[inline]
 pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut HostMemCtx) -> usize {
@@ -241,12 +231,7 @@ pub unsafe fn sift_r3_p1_promo_infer_try(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *ok_out = crate::f2::storage::granule::promo::sift_promo_infer(
-            col,
-            n,
-            core::ptr::null(),
-            out.cast(),
-        );
+        *ok_out = crate::f2::storage::granule::promo::sift_promo_infer(col, n, core::ptr::null(), out.cast());
     }
     Ok(())
 }
@@ -261,13 +246,7 @@ pub unsafe fn sift_r3_p1_preagg_v2_plan_try(
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *ok_out = crate::host::sift_preagg_v2_plan(
-            rows.cast(),
-            dicts.cast(),
-            gstart,
-            ng,
-            plan_out.cast(),
-        );
+        *ok_out = crate::host::sift_preagg_v2_plan(rows.cast(), dicts.cast(), gstart, ng, plan_out.cast());
     }
     SiftStatus::Ok
 }

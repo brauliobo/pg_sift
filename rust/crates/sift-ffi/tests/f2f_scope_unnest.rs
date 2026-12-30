@@ -2,24 +2,20 @@ use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 
-use sift_f2_agg::scope::exec::{
-    GRAIN_QUARTER, LcAggDescC, LcCellC, LcFilterDescC, SLC_FLT_EQ, TopRowC,
-};
+use sift_f2_agg::scope::exec::{GRAIN_QUARTER, LcAggDescC, LcCellC, LcFilterDescC, SLC_FLT_EQ, TopRowC};
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
 use sift_f2_agg::two_scope::{
-    AggAccC, DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC,
-    TwoScopeAccPlanC, USECS_PER_DAY,
+    AggAccC, DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC, TwoScopeAccPlanC,
+    USECS_PER_DAY,
 };
 use sift_f2_agg::unnest::two_stream_exec::{
     build_rollup_dag, is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
 };
 use sift_pg_f2_scope::scope::exec::core::{
-    SiftRsScopeLcTableFoldArgs, SiftScopeDimSetC, sift_f2_scope_dim_set_match,
-    sift_rs_scope_bin_band_rows, sift_rs_scope_intersect_keys, sift_rs_scope_lc_dict_find,
-    sift_rs_scope_lc_table_drop, sift_rs_scope_lc_table_fold, sift_rs_scope_lc_table_new,
-    sift_rs_scope_lc_table_view, sift_rs_scope_sort_dedup_i64, sift_rs_scope_subset_sorted,
-    sift_rs_scope_topn_merge, sift_rs_scope_topn_sort, sift_scope_quarter_end,
-    sift_scope_quarter_of,
+    SiftRsScopeLcTableFoldArgs, SiftScopeDimSetC, sift_f2_scope_dim_set_match, sift_rs_scope_bin_band_rows,
+    sift_rs_scope_intersect_keys, sift_rs_scope_lc_dict_find, sift_rs_scope_lc_table_drop, sift_rs_scope_lc_table_fold,
+    sift_rs_scope_lc_table_new, sift_rs_scope_lc_table_view, sift_rs_scope_sort_dedup_i64, sift_rs_scope_subset_sorted,
+    sift_rs_scope_topn_merge, sift_rs_scope_topn_sort, sift_scope_quarter_end, sift_scope_quarter_of,
 };
 use sift_pg_f2_scope::scope::exec::dimensions::{
     sift_f2_scope_window_span, sift_rs_scope_check_int_fk_range, sift_rs_scope_dist_window_split,
@@ -29,16 +25,13 @@ use sift_pg_f2_scope::scope::exec::two_scope::{
     sift_rs_two_scope_merge_day_spans, sift_rs_two_scope_window_from_days,
 };
 use sift_pg_f2_scope::scope::unnest::core::{
-    SiftRsXtestAddConjArgs, SiftTwoBinPredC, sift_f2_unnest_bin_mask,
-    sift_rs_two_stream_trunc_unit_ok, sift_rs_unnest_active_elem_range,
-    sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
+    SiftRsXtestAddConjArgs, SiftTwoBinPredC, sift_f2_unnest_bin_mask, sift_rs_two_stream_trunc_unit_ok,
+    sift_rs_unnest_active_elem_range, sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
     sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
 };
 use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap;
 use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_unnest_dict_scatter_keep;
-use sift_pg_f2_storage::storage::cube::core::{
-    SiftCI128A8, SiftScopeGroupBinsC, SiftScopeLeafAggC,
-};
+use sift_pg_f2_storage::storage::cube::core::{SiftCI128A8, SiftScopeGroupBinsC, SiftScopeLeafAggC};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -80,14 +73,8 @@ fn ffi_two_scope_and_scope_core() {
         month_bucket: 0,
         dim_keys: [0; 8],
         cnt: 4,
-        avg_leaf: SiftScopeLeafAggC {
-            sum_f: 12.0,
-            ..SiftScopeLeafAggC::default()
-        },
-        cnt_leaf: SiftScopeLeafAggC {
-            sum: SiftCI128A8::default(),
-            ..SiftScopeLeafAggC::default()
-        },
+        avg_leaf: SiftScopeLeafAggC { sum_f: 12.0, ..SiftScopeLeafAggC::default() },
+        cnt_leaf: SiftScopeLeafAggC { sum: SiftCI128A8::default(), ..SiftScopeLeafAggC::default() },
         enum_leaf: [SiftScopeLeafAggC::default(); 12],
         has_bins: false,
         avg_bins: SiftScopeGroupBinsC::default(),
@@ -95,12 +82,7 @@ fn ffi_two_scope_and_scope_core() {
         min_bits: 0,
         max_bits: 0,
     };
-    let plan = TwoScopeAccPlanC {
-        agg_src: STWO_AGG_FACT_AVG,
-        agg_kind: SAGG_AVG,
-        bin_mask: 0,
-        enum_idx: -1,
-    };
+    let plan = TwoScopeAccPlanC { agg_src: STWO_AGG_FACT_AVG, agg_kind: SAGG_AVG, bin_mask: 0, enum_idx: -1 };
     let mut acc = AggAccC::default();
     // SAFETY: valid stack pointers.
     unsafe {
@@ -114,13 +96,7 @@ fn ffi_two_scope_and_scope_core() {
     // SAFETY: valid stack array.
     let nu = unsafe { sift_rs_scope_sort_dedup_i64(opt_slice_mut(vals.as_mut_ptr(), 4), 4) };
     assert_eq!(nu, 3);
-    let set = SiftScopeDimSetC {
-        vals: vals.as_mut_ptr(),
-        n: nu,
-        has_null: false,
-        missing: false,
-        empty: false,
-    };
+    let set = SiftScopeDimSetC { vals: vals.as_mut_ptr(), n: nu, has_null: false, missing: false, empty: false };
     let mut inexact = false;
     // SAFETY: valid `SiftScopeDimSetC` and `inexact`.
     assert!(unsafe { sift_f2_scope_dim_set_match(&set, false, 0, 5, &mut inexact) });
@@ -130,10 +106,7 @@ fn ffi_two_scope_and_scope_core() {
     assert_eq!(bb, 8);
     // SAFETY: valid sorted slices.
     assert!(unsafe {
-        sift_rs_scope_subset_sorted(
-            opt_slice([2, 10].as_ptr(), 2),
-            opt_slice(vals.as_ptr(), nu as usize),
-        )
+        sift_rs_scope_subset_sorted(opt_slice([2, 10].as_ptr(), 2), opt_slice(vals.as_ptr(), nu as usize))
     });
     let mut out_k = [0i64; 3];
     // SAFETY: valid slices.
@@ -154,12 +127,7 @@ fn ffi_two_scope_and_scope_core() {
     let data = b"abxyz";
     // SAFETY: valid slices.
     let found = unsafe {
-        sift_rs_scope_lc_dict_find(
-            2,
-            opt_slice(offs.as_ptr(), 2 + 1),
-            data.as_ptr(),
-            opt_slice(b"xyz".as_ptr(), 3),
-        )
+        sift_rs_scope_lc_dict_find(2, opt_slice(offs.as_ptr(), 2 + 1), data.as_ptr(), opt_slice(b"xyz".as_ptr(), 3))
     };
     assert_eq!(found, 1);
     let tab = sift_rs_scope_lc_table_new(1);
@@ -174,17 +142,8 @@ fn ffi_two_scope_and_scope_core() {
         val_min: [0.0, 0.0],
         val_max: [0.0, 0.0],
     };
-    let flt = LcFilterDescC {
-        str_idx: 0,
-        op: SLC_FLT_EQ,
-        is_where: true,
-        target_id: 1,
-    };
-    let agg = LcAggDescC {
-        kind: 0,
-        attno: 0,
-        fclause: 0,
-    };
+    let flt = LcFilterDescC { str_idx: 0, op: SLC_FLT_EQ, is_where: true, target_id: 1 };
+    let agg = LcAggDescC { kind: 0, attno: 0, fclause: 0 };
     let gs = [0u8];
     // SAFETY: valid handle and slices.
     unsafe {
@@ -216,20 +175,8 @@ fn ffi_two_scope_and_scope_core() {
 
     // Top-N FFI
     let mut rows = [
-        TopRowC {
-            time: 5,
-            tie: 0,
-            key: 1,
-            seq: 0,
-            ..TopRowC::default()
-        },
-        TopRowC {
-            time: 20,
-            tie: 0,
-            key: 1,
-            seq: 1,
-            ..TopRowC::default()
-        },
+        TopRowC { time: 5, tie: 0, key: 1, seq: 0, ..TopRowC::default() },
+        TopRowC { time: 20, tie: 0, key: 1, seq: 1, ..TopRowC::default() },
     ];
     let mut merged = [TopRowC::default(); 2];
     // SAFETY: valid stack slices.
@@ -255,9 +202,7 @@ fn ffi_two_scope_and_scope_core() {
     assert_eq!(sp_all, ScopeSpanC::ALL);
     let mut dp = DistWindowPartsC::default();
     // SAFETY: valid pointers.
-    assert!(unsafe {
-        sift_rs_scope_dist_window_split(true, ptr::null(), GRAIN_QUARTER, 0, &mut dp)
-    });
+    assert!(unsafe { sift_rs_scope_dist_window_split(true, ptr::null(), GRAIN_QUARTER, 0, &mut dp) });
     assert!(dp.has_whole && dp.whole_lo == 0 && dp.whole_hi == 2);
     assert!(sift_rs_scope_check_int_fk_range(100, 2));
 }
@@ -282,30 +227,19 @@ fn ffi_unnest_core_and_two_stream() {
     let raised = [0u64];
     let mut bs = [0b11u64];
     let mut heap = [0u64];
-    let act = sift_f2_agg::unnest::exec::drop_failed_mask(
-        &mut held, &failed, &raised, &mut bs, &mut heap, 2,
-    );
+    let act = sift_f2_agg::unnest::exec::drop_failed_mask(&mut held, &failed, &raised, &mut bs, &mut heap, 2);
     assert_eq!((act, bs[0]), (1, 0b01));
     // SAFETY: valid string pointer.
     assert!(unsafe { sift_rs_two_stream_trunc_unit_ok(opt_slice(b"week".as_ptr(), 4), 4) });
     let mut at = 0u32;
     // SAFETY: valid slices.
-    assert!(unsafe {
-        sift_rs_unnest_find_map_dict([3, 7].as_ptr(), [0b11u64].as_ptr(), 0, 2, 7, &mut at)
-    });
+    assert!(unsafe { sift_rs_unnest_find_map_dict([3, 7].as_ptr(), [0b11u64].as_ptr(), 0, 2, 7, &mut at) });
     assert_eq!(at, 1);
     let mut lo = 0u32;
     let mut hi = 0u32;
     // SAFETY: valid slices.
     assert!(unsafe {
-        sift_rs_unnest_active_elem_range(
-            [0b1u64].as_ptr(),
-            ptr::null(),
-            [0, 4].as_ptr(),
-            1,
-            &mut lo,
-            &mut hi,
-        )
+        sift_rs_unnest_active_elem_range([0b1u64].as_ptr(), ptr::null(), [0, 4].as_ptr(), 1, &mut lo, &mut hi)
     });
     assert_eq!((lo, hi), (0, 4));
 
@@ -339,22 +273,11 @@ fn ffi_unnest_core_and_two_stream() {
     spine_ht_insert(&mut ht, 7, &jk, 1, 0);
     assert_eq!(spine_ht_probe(&ht, 7, &jk, &jv, 1, &jk, 1), 0);
     let dag = build_rollup_dag(&[0b11, 0b01], &[0, 0]);
-    assert_eq!(
-        (dag.nroots, dag.nchildren, &dag.rollup_parent[..2]),
-        (1, 1, &[-1, 0][..])
-    );
+    assert_eq!((dag.nroots, dag.nchildren, &dag.rollup_parent[..2]), (1, 1, &[-1, 0][..]));
     let mut bk = [0u64; 1];
     // SAFETY: valid slices.
     unsafe {
-        sift_rs_unnest_dict_scatter_keep(
-            [0, 1].as_ptr(),
-            ptr::null(),
-            2,
-            [0b10u64].as_ptr(),
-            0,
-            2,
-            bk.as_mut_ptr(),
-        );
+        sift_rs_unnest_dict_scatter_keep([0, 1].as_ptr(), ptr::null(), 2, [0b10u64].as_ptr(), 0, 2, bk.as_mut_ptr());
     }
     assert_eq!(bk[0], 0b10);
 }

@@ -2,8 +2,8 @@
 //! (`src/agg/order/latest.c`).
 
 use crate::pg::{
-    BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-    VARCHAROID, VARHDRSZ,
+    BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+    VARHDRSZ,
 };
 pub use crate::pg::{SIFT_CUT_DENSE, SIFT_CUT_NONE, SIFT_CUT_RANK, SIFT_CUT_ROWS};
 use sift_host::SiftError;
@@ -21,8 +21,7 @@ pub(crate) const fn topk_tie_safe(typid: u32, typmod: i32, text_bytes_eq: bool) 
     match typid {
         TEXTOID | VARCHAROID => text_bytes_eq,
         NUMERICOID => typmod >= VARHDRSZ,
-        BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-        | UUIDOID => true,
+        BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | UUIDOID => true,
         _ => false,
     }
 }
@@ -56,11 +55,7 @@ pub trait LatestHost {
     }
     fn node_is_rtr(&mut self, node: u64) -> Result<Option<u32>, SiftError>;
     fn node_is_inner_join(&mut self, node: u64) -> Result<Option<(u64, u64)>, SiftError>;
-    fn rte_subquery_non_lateral(
-        &mut self,
-        q: u64,
-        rti: u32,
-    ) -> Result<Option<(u64, u64)>, SiftError>;
+    fn rte_subquery_non_lateral(&mut self, q: u64, rti: u32) -> Result<Option<(u64, u64)>, SiftError>;
     fn sub_has_window_funcs(&mut self, sub: u64) -> Result<bool, SiftError>;
     fn row_bound(&mut self, qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError>;
     fn sub_tlist(&mut self, sub: u64) -> Result<u64, SiftError>;
@@ -105,12 +100,7 @@ pub trait LatestHost {
     /// Evaluates top-K limit prechecks. Returns `Some((k, tlist, sort_clause))` if eligible.
     fn topk_precheck(&mut self, q: u64) -> Result<Option<(i32, u64, u64)>, SiftError>;
     fn expr_is_plain_var(&mut self, expr: u64) -> Result<bool, SiftError>;
-    fn topk_unique_check(
-        &mut self,
-        q: u64,
-        sort_clause: u64,
-        tlist: u64,
-    ) -> Result<Option<bool>, SiftError>;
+    fn topk_unique_check(&mut self, q: u64, sort_clause: u64, tlist: u64) -> Result<Option<bool>, SiftError>;
     fn grouped_topk_prepare(&mut self, sub: u64, unique: bool) -> Result<u64, SiftError>;
 }
 
@@ -122,19 +112,10 @@ struct CutPlan {
 
 impl CutPlan {
     fn new() -> Self {
-        Self {
-            keys: Vec::new(),
-            cols: Vec::new(),
-            nfields: 0,
-        }
+        Self { keys: Vec::new(), cols: Vec::new(), nfields: 0 }
     }
 
-    fn contains(
-        &self,
-        host: &mut impl LatestHost,
-        list: &[u64],
-        expr: u64,
-    ) -> Result<bool, SiftError> {
+    fn contains(&self, host: &mut impl LatestHost, list: &[u64], expr: u64) -> Result<bool, SiftError> {
         for &x in list {
             if host.expr_equal(x, expr)? {
                 return Ok(true);
@@ -220,10 +201,7 @@ fn dense_text_cut(
     let mut payload = 0i32;
     for te in host.list_items(tlist)? {
         let (_, _, sgref) = host.te_info(te)?;
-        if te != rn
-            && !host.has_sgref(sgref, part_clause)?
-            && !host.has_sgref(sgref, order_clause)?
-        {
+        if te != rn && !host.has_sgref(sgref, part_clause)? && !host.has_sgref(sgref, order_clause)? {
             payload += 1;
         }
     }
@@ -278,8 +256,7 @@ fn cut_of(host: &mut impl LatestHost, q: u64, rti: u32) -> Result<bool, SiftErro
         return Ok(false);
     }
     let want_cut = host.beyond_window_node(sub, wc)?
-        || (cut_kind == SIFT_CUT_DENSE
-            && dense_text_cut(host, part_clause, order_clause, tlist, rn)?);
+        || (cut_kind == SIFT_CUT_DENSE && dense_text_cut(host, part_clause, order_clause, tlist, rn)?);
     if !want_cut || !host.sub_cut_eligible(sub)? {
         return Ok(false);
     }
@@ -287,16 +264,7 @@ fn cut_of(host: &mut impl LatestHost, q: u64, rti: u32) -> Result<bool, SiftErro
     if !plan.collect_columns(host, part_clause, tlist, rn, cut_kind)? || plan.cols.is_empty() {
         return Ok(false);
     }
-    let new_sub = host.build_cut_query(
-        sub,
-        wc,
-        rn,
-        cut_kind,
-        n as i32,
-        &plan.keys,
-        &plan.cols,
-        plan.nfields,
-    )?;
+    let new_sub = host.build_cut_query(sub, wc, rn, cut_kind, n as i32, &plan.keys, &plan.cols, plan.nfields)?;
     let mut keep_quals = Vec::new();
     if cut_kind == SIFT_CUT_ROWS {
         for (&qual, &b) in qual_items.iter().zip(&is_bound) {
@@ -336,9 +304,7 @@ pub fn run_window_cut(host: &mut impl LatestHost, q: u64) -> Result<bool, SiftEr
 
 /// Entrypoint for `sift_agg_first_value_distinct`.
 pub fn run_first_value_distinct(host: &mut impl LatestHost, q: u64) -> Result<bool, SiftError> {
-    let Some((wc, part_clause, distinct_clause, sort_clause, tlist, winref)) =
-        host.fvd_precheck(q)?
-    else {
+    let Some((wc, part_clause, distinct_clause, sort_clause, tlist, winref)) = host.fvd_precheck(q)? else {
         return Ok(false);
     };
     let mut outputs = Vec::new();
@@ -372,10 +338,7 @@ pub fn run_first_value_distinct(host: &mut impl LatestHost, q: u64) -> Result<bo
 }
 
 /// Entrypoint for `sift_agg_topk_limit`. Returns `(limit_k, ordered_unique)`.
-pub fn run_topk_limit(
-    host: &mut impl LatestHost,
-    q: u64,
-) -> Result<(i32, Option<bool>), SiftError> {
+pub fn run_topk_limit(host: &mut impl LatestHost, q: u64) -> Result<(i32, Option<bool>), SiftError> {
     let Some((k, tlist, sort_clause)) = host.topk_precheck(q)? else {
         return Ok((0, None));
     };
@@ -404,12 +367,7 @@ pub fn run_topk_limit(
 }
 
 /// Entrypoint for `sift_agg_grouped_topk`. Returns rewritten `Query` handle (`0` if unsupported).
-pub fn run_grouped_topk(
-    host: &mut impl LatestHost,
-    sub: u64,
-    k: i32,
-    unique: bool,
-) -> Result<u64, SiftError> {
+pub fn run_grouped_topk(host: &mut impl LatestHost, sub: u64, k: i32, unique: bool) -> Result<u64, SiftError> {
     let wc = host.grouped_topk_prepare(sub, unique)?;
     let Some((_, part_clause, _)) = host.sub_single_window_clause(wc)? else {
         return Ok(0);
@@ -423,14 +381,5 @@ pub fn run_grouped_topk(
         let zero = host.int4_const_zero()?;
         let _ = plan.add_column(host, zero)?;
     }
-    host.build_cut_query(
-        sub,
-        wc,
-        0,
-        SIFT_CUT_ROWS,
-        k,
-        &plan.keys,
-        &plan.cols,
-        plan.nfields,
-    )
+    host.build_cut_query(sub, wc, 0, SIFT_CUT_ROWS, k, &plan.keys, &plan.cols, plan.nfields)
 }

@@ -3,8 +3,8 @@ use crate::f2::storage::common::{read_u32_le, read_u64_le};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_f2_derived::proj::{
-    ProjColumn, ProjHostVis, ProjKey, ProjLink, ProjOverlay, ProjServe, ProjServeIn, ProjSpec,
-    ProjVisIn, ProjWhy, SIFT_PROJ_MAX_COLS, proj_link_of, proj_spec_uses, proj_vis_class,
+    ProjColumn, ProjHostVis, ProjKey, ProjLink, ProjOverlay, ProjServe, ProjServeIn, ProjSpec, ProjVisIn, ProjWhy,
+    SIFT_PROJ_MAX_COLS, proj_link_of, proj_spec_uses, proj_vis_class,
 };
 use sift_f2_derived::rdep::{svarint_get, varint_get};
 use sift_f2_derived::record::PartDesc;
@@ -147,13 +147,8 @@ pub unsafe fn sift_proj_dv_unchanged(base: *const SiftPartDesc, link: *const Pro
         let (Some(b), Some(l)) = (base.as_ref(), link.as_ref()) else {
             return false;
         };
-        let dv_gen = if b.dv_blk == INVALID_BLOCK_NUMBER {
-            0
-        } else {
-            b.dv_gen
-        };
-        let open_to_tail = b.dv_blk != INVALID_BLOCK_NUMBER
-            && (u32::from(b.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0;
+        let dv_gen = if b.dv_blk == INVALID_BLOCK_NUMBER { 0 } else { b.dv_gen };
+        let open_to_tail = b.dv_blk != INVALID_BLOCK_NUMBER && (u32::from(b.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0;
         l.src_dv_gen == dv_gen && u64::from(l.src_ndead) == b.ndead && !open_to_tail
     }
 }
@@ -174,18 +169,10 @@ pub unsafe extern "C" fn sift_proj_vis_class(in_ptr: *const SiftProjVisIn) -> u3
 pub unsafe extern "C" fn sift_proj_serve_part(in_ptr: *const SiftProjServeIn) -> SiftProjPartServe {
     unsafe {
         let Some(i) = in_ptr.as_ref() else {
-            return SiftProjPartServe {
-                serve: 0,
-                why: 1,
-                proj_gen: 0,
-            };
+            return SiftProjPartServe { serve: 0, why: 1, proj_gen: 0 };
         };
         let Some(base_ref) = i.base.as_ref() else {
-            return SiftProjPartServe {
-                serve: 0,
-                why: 1,
-                proj_gen: 0,
-            };
+            return SiftProjPartServe { serve: 0, why: 1, proj_gen: 0 };
         };
         let base_r = c_part_to_derived(base_ref);
         let link_opt = i.link.as_ref();
@@ -199,18 +186,10 @@ pub unsafe extern "C" fn sift_proj_serve_part(in_ptr: *const SiftProjServeIn) ->
             proj_att_bloom: i.proj_att_bloom,
             proj_key_bloom: i.proj_key_bloom,
         });
-        SiftProjPartServe {
-            serve: serve_to_u8(res.serve),
-            why: why_to_u8(res.why),
-            proj_gen: res.proj_gen,
-        }
+        SiftProjPartServe { serve: serve_to_u8(res.serve), why: why_to_u8(res.why), proj_gen: res.proj_gen }
     }
 }
-pub unsafe fn sift_proj_spec_uses(
-    s: *const SiftProjSpec,
-    cols: *const SiftProjColumns,
-    used: *mut bool,
-) {
+pub unsafe fn sift_proj_spec_uses(s: *const SiftProjSpec, cols: *const SiftProjColumns, used: *mut bool) {
     unsafe {
         let (Some(sr), Some(cr)) = (s.as_ref(), cols.as_ref()) else {
             return;
@@ -239,12 +218,7 @@ pub unsafe fn sift_proj_spec_uses(
         let r_spec = ProjSpec {
             keys: sr.key[..nkeys]
                 .iter()
-                .map(|k| ProjKey {
-                    leaf: k.leaf,
-                    desc: k.desc,
-                    nulls_first: k.nulls_first,
-                    notnull: k.notnull,
-                })
+                .map(|k| ProjKey { leaf: k.leaf, desc: k.desc, nulls_first: k.nulls_first, notnull: k.notnull })
                 .collect(),
             all_columns: sr.all_columns,
             include: sr.include[..ninc].to_vec(),
@@ -254,10 +228,7 @@ pub unsafe fn sift_proj_spec_uses(
         dst.copy_from_slice(&bits);
     }
 }
-pub unsafe fn sift_proj_part_meets_pend(
-    base: *const SiftPartDesc,
-    px: *const SiftPendDelHead,
-) -> bool {
+pub unsafe fn sift_proj_part_meets_pend(base: *const SiftPartDesc, px: *const SiftPendDelHead) -> bool {
     unsafe {
         let (Some(b), Some(p)) = (base.as_ref(), px.as_ref()) else {
             return false;
@@ -340,8 +311,7 @@ pub unsafe extern "C" fn sift_deps_pool_parse(
             for i in 0..nstrings {
                 let next = read_off(i + 1);
                 if prev > next {
-                    return c"the lookup dependencies string pool offsets are not monotonic"
-                        .as_ptr();
+                    return c"the lookup dependencies string pool offsets are not monotonic".as_ptr();
                 }
                 prev = next;
             }
@@ -372,21 +342,8 @@ pub unsafe extern "C" fn sift_deps_ref_iter_init(
             return;
         }
         let start = refs_ptr.cast::<u8>();
-        let end = if start.is_null() || refs_len == 0 {
-            start
-        } else {
-            start.add(refs_len as usize)
-        };
-        *it = SiftDepsRefIter {
-            ptr: start,
-            end,
-            pooled,
-            n_out,
-            prev_fk: 0,
-            pool_nstrings,
-            pool_offs,
-            pool_bytes,
-        };
+        let end = if start.is_null() || refs_len == 0 { start } else { start.add(refs_len as usize) };
+        *it = SiftDepsRefIter { ptr: start, end, pooled, n_out, prev_fk: 0, pool_nstrings, pool_offs, pool_bytes };
     }
 }
 unsafe fn deps_pool_lookup(
@@ -407,10 +364,7 @@ unsafe fn deps_pool_lookup(
             return false;
         }
         let id = (code - 1) as usize;
-        let (start, end) = (
-            ptr::read_unaligned(offs.add(id)),
-            ptr::read_unaligned(offs.add(id + 1)),
-        );
+        let (start, end) = (ptr::read_unaligned(offs.add(id)), ptr::read_unaligned(offs.add(id + 1)));
         if end < start {
             return false;
         }
@@ -494,9 +448,7 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
             *cor_r = true;
             return false;
         }
-        rec_r.fk = i64::from_le_bytes([
-            rem[0], rem[1], rem[2], rem[3], rem[4], rem[5], rem[6], rem[7],
-        ]);
+        rec_r.fk = i64::from_le_bytes([rem[0], rem[1], rem[2], rem[3], rem[4], rem[5], rem[6], rem[7]]);
         let klen = [
             u32::from_le_bytes([rem[8], rem[9], rem[10], rem[11]]),
             u32::from_le_bytes([rem[12], rem[13], rem[14], rem[15]]),

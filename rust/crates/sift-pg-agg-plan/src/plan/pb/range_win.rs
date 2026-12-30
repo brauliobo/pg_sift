@@ -1,22 +1,18 @@
 use super::backend;
 use super::backend::query;
-use super::range::{
-    range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var,
-};
+use super::range::{range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var};
 use super::{
-    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_first, list_len, list_nth,
-    node_tag, pg_equal, walk_query_tree,
+    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_first, list_len, list_nth, node_tag, pg_equal,
+    walk_query_tree,
 };
 use crate::hooks::sift_rs_win_validate_rolling_frame;
 use crate::hooks::{SiftRsWinParseFrameArgs, sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
 use crate::hooks::{
-    sift_rs_scope_spec_pack_extra, sift_rs_scope_spec_pack_prim,
-    sift_rs_scope_spec_unpack_extra_body, sift_rs_scope_spec_unpack_extra_counts,
-    sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
+    sift_rs_scope_spec_pack_extra, sift_rs_scope_spec_pack_prim, sift_rs_scope_spec_unpack_extra_body,
+    sift_rs_scope_spec_unpack_extra_counts, sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
 };
 use crate::plan::consts::{
-    PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE,
-    RTE_RELATION_WORD as RTE_RELATION,
+    PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
 use crate::plan::host::exec::bridge;
@@ -26,9 +22,7 @@ use crate::plan::scope::pg_leaf::PgOnlyHost;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
-use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
+use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -129,8 +123,7 @@ pub(super) fn range_join_periods_rs(
                 if cvi.varno as u32 != relid || ovi.varno as u32 == relid || ovi.attno <= 0 {
                     continue;
                 }
-                let strategy =
-                    backend::win_scope::range_win::compare_type(oi.op_or_result_type, cvi.typid)?;
+                let strategy = backend::win_scope::range_win::compare_type(oi.op_or_result_type, cvi.typid)?;
                 match strategy {
                     4 | 5 => {
                         lo_var = other;
@@ -157,11 +150,11 @@ pub(super) fn range_join_periods_rs(
                     ) {
                         let nl = list_len(los);
                         if nl > 0 && nl == list_len(his) {
-                            for (lo_n, hi_n) in list_iter_ptr::<sift_abi::PgNode>(los.cast())
-                                .zip(list_iter_ptr::<sift_abi::PgNode>(his.cast()))
+                            for (lo_n, hi_n) in
+                                list_iter_ptr::<sift_abi::PgNode>(los.cast())
+                                    .zip(list_iter_ptr::<sift_abi::PgNode>(his.cast()))
                             {
-                                let (Some(mut lo), Some(mut hi)) =
-                                    (period_const_day(lo_n), period_const_day(hi_n))
+                                let (Some(mut lo), Some(mut hi)) = (period_const_day(lo_n), period_const_day(hi_n))
                                 else {
                                     continue;
                                 };
@@ -202,11 +195,7 @@ fn win_frame_off_const(n: *const sift_abi::PgNode) -> Option<i64> {
         return None;
     }
     let ci = query::const_info(n);
-    if ci.is_null != 0 || (ci.typid as u32 != INT8OID && ci.typid as u32 != INT4OID) {
-        None
-    } else {
-        Some(ci.integer)
-    }
+    if ci.is_null != 0 || (ci.typid as u32 != INT8OID && ci.typid as u32 != INT4OID) { None } else { Some(ci.integer) }
 }
 pub(super) fn win_frame_rs(
     wc: *const sift_abi::PgNode,
@@ -233,10 +222,7 @@ pub(super) fn win_frame_rs(
         })
     }
 }
-pub(super) fn win_rolling_frame_rs(
-    wc: *const sift_abi::PgNode,
-    out: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub(super) fn win_rolling_frame_rs(wc: *const sift_abi::PgNode, out: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let limit = query::window_offset() as i32;
     let mut range: c_int = 0;
     let mut custom = false;
@@ -246,14 +232,7 @@ pub(super) fn win_rolling_frame_rs(
     }
     let (mut fstart, mut fend) = (0i32, 0i32);
     if custom {
-        if !unsafe {
-            sift_rs_win_validate_rolling_frame(
-                fr.as_ptr().cast(),
-                limit,
-                &raw mut fstart,
-                &raw mut fend,
-            )
-        } {
+        if !unsafe { sift_rs_win_validate_rolling_frame(fr.as_ptr().cast(), limit, &raw mut fstart, &raw mut fend) } {
             return Ok(false);
         }
     }
@@ -266,17 +245,13 @@ pub(super) fn win_rolling_frame_rs(
     )?;
     Ok(true)
 }
-fn win_clause_prefix_of(
-    pref: *const sift_abi::PgNode,
-    full: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+fn win_clause_prefix_of(pref: *const sift_abi::PgNode, full: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if list_len(pref) > list_len(full) {
         return Ok(false);
     }
-    for (p, f) in unsafe {
-        list_iter_ptr::<sift_abi::PgNode>(pref.cast())
-            .zip(list_iter_ptr::<sift_abi::PgNode>(full.cast()))
-    } {
+    for (p, f) in
+        unsafe { list_iter_ptr::<sift_abi::PgNode>(pref.cast()).zip(list_iter_ptr::<sift_abi::PgNode>(full.cast())) }
+    {
         if !pg_equal(p, f)? {
             return Ok(false);
         }
@@ -291,12 +266,7 @@ pub(super) fn win_compat_order_rs(
     let mut best = list_first(wcs.cast());
     let get_wc = |w: *mut sift_abi::PgNode| {
         let wi = query::node_fields::window(w);
-        (
-            wi.options as i32,
-            wi.order,
-            wi.partition,
-            wi.reference as u32,
-        ) // (frameOptions, orderClause, partitionClause, winref)
+        (wi.options as i32, wi.order, wi.partition, wi.reference as u32) // (frameOptions, orderClause, partitionClause, winref)
     };
     let mut best_ord_len = list_len(get_wc(best).1);
     for wc in unsafe { list_iter_ptr::<sift_abi::PgNode>(wcs.cast()) }.skip(1) {
@@ -329,9 +299,7 @@ pub(super) fn win_compat_order_rs(
                 }
                 let ns = pg::function_info(wfi.function)?.namespace as u32;
                 let name = if ns == PG_CATALOG_NAMESPACE {
-                    pg::function_info(wfi.function)?
-                        .name
-                        .cast::<core::ffi::c_char>()
+                    pg::function_info(wfi.function)?.name.cast::<core::ffi::c_char>()
                 } else {
                     ptr::null_mut()
                 };
@@ -354,9 +322,7 @@ fn scope_i32_to_list(v: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
 fn scope_list_to_i32(il: *const sift_abi::PgNode) -> Vec<i32> {
     unsafe { list_iter_int(il.cast()).collect() }
 }
-pub(super) fn scope_spec_pack_rs(
-    s: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(super) fn scope_spec_pack_rs(s: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let np = sift_rs_scope_spec_pack_prim(s.cast(), ptr::null_mut(), 0) as usize;
         let mut pv = vec![0i32; np];
@@ -375,25 +341,14 @@ pub(super) fn scope_spec_pack_rs(
         backend::win_scope::range_win::periods(s.cast_mut(), ints, eints)
     }
 }
-pub fn scope_spec_unpack_rs(
-    packed: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn scope_spec_unpack_rs(packed: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let v = scope_list_to_i32(list_first(packed));
         let mut counts: [c_int; 3] = [0; 3];
         let s = backend::win_scope::range_win::new_spec(packed as *mut _)?;
-        let err = sift_rs_scope_spec_unpack_prim_hdr(
-            v.as_ptr(),
-            v.len() as i32,
-            s.cast(),
-            counts.as_mut_ptr(),
-        );
+        let err = sift_rs_scope_spec_unpack_prim_hdr(v.as_ptr(), v.len() as i32, s.cast(), counts.as_mut_ptr());
         if !err.is_null() {
-            return Err(SiftError::invalid(
-                super::cstr_opt(err)
-                    .unwrap_or("scope spec unpack error")
-                    .to_string(),
-            ));
+            return Err(SiftError::invalid(super::cstr_opt(err).unwrap_or("scope spec unpack error").to_string()));
         }
         if list_len(packed) >= 5 && !list_nth(packed, 4).is_null() {
             let extra = list_nth(packed, 4);
@@ -411,9 +366,7 @@ pub fn scope_spec_unpack_rs(
             );
             if !eerr.is_null() {
                 return Err(SiftError::invalid(
-                    super::cstr_opt(eerr)
-                        .unwrap_or("scope spec extra unpack error")
-                        .to_string(),
+                    super::cstr_opt(eerr).unwrap_or("scope spec extra unpack error").to_string(),
                 ));
             }
             let [keys, dimensions, intervals, joins, groups] =
@@ -430,11 +383,7 @@ pub fn scope_spec_unpack_rs(
                 groups.cast(),
             );
             if ec[1] > 0 {
-                backend::win_scope::range_win::window_dimension_quals(
-                    s.cast(),
-                    quals,
-                    ec[1] as i64,
-                );
+                backend::win_scope::range_win::window_dimension_quals(s.cast(), quals, ec[1] as i64);
             }
         }
         let [columns, strategies, calls] =
@@ -449,33 +398,21 @@ pub fn scope_spec_unpack_rs(
         Ok(s.cast())
     }
 }
-pub fn scope_read_indexes_rs(
-    heap: *mut sift_abi::HostRel,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cat = query::catalog_oids();
     if cat.col_am == 0 && cat.scope_am == 0 {
         return Ok(ptr::null_mut());
     }
     backend::win_scope::range_win::find_indexes(heap.cast(), cat.col_am, cat.scope_am)
 }
-fn scope_rw_see_table(
-    relid: u32,
-    seen: &mut HashSet<u32>,
-    keys: &mut ScopeKeys,
-) -> Result<(), SiftError> {
+fn scope_rw_see_table(relid: u32, seen: &mut HashSet<u32>, keys: &mut ScopeKeys) -> Result<(), SiftError> {
     if !seen.insert(relid) {
         return Ok(());
     }
     let (buf_p, n) = backend::win_scope::range_win::range_relation(relid as u64)?;
     let buf = buf_p.cast::<u64>();
     for i in 0..n {
-        let (lr, vr, lk) = unsafe {
-            (
-                *buf.add(i * 3) as u32,
-                *buf.add(i * 3 + 1) as u32,
-                *buf.add(i * 3 + 2) as i32,
-            )
-        };
+        let (lr, vr, lk) = unsafe { (*buf.add(i * 3) as u32, *buf.add(i * 3 + 1) as u32, *buf.add(i * 3 + 2) as i32) };
         keys.columns.push((lr, lk));
         keys.relations.insert(lr);
         if vr != 0 {
@@ -492,18 +429,10 @@ fn scope_rw_tables(
         if tag != TAG_RTE {
             return Ok(WalkCtrl::Recurse);
         }
-        Ok(if visit(node)? {
-            WalkCtrl::Stop
-        } else {
-            WalkCtrl::Skip
-        })
+        Ok(if visit(node)? { WalkCtrl::Stop } else { WalkCtrl::Skip })
     })
 }
-fn scope_rw_table(
-    n: *mut sift_abi::PgNode,
-    seen: &mut HashSet<u32>,
-    keys: &mut ScopeKeys,
-) -> Result<bool, SiftError> {
+fn scope_rw_table(n: *mut sift_abi::PgNode, seen: &mut HashSet<u32>, keys: &mut ScopeKeys) -> Result<bool, SiftError> {
     let rti = query::rte_info(n);
     if rti.kind == RTE_RELATION && rti.relkind == RELKIND_RELATION {
         scope_rw_see_table(rti.relid as u32, seen, keys)?;
@@ -521,9 +450,7 @@ impl ScopeRewrite for PgOnlyHost {
     fn collect_scopes(&self, root: *mut PgNode) -> Result<ScopeKeys, SiftError> {
         let mut seen = HashSet::new();
         let mut keys = ScopeKeys::default();
-        scope_rw_tables(root.cast(), &mut |n| {
-            scope_rw_table(n, &mut seen, &mut keys)
-        })?;
+        scope_rw_tables(root.cast(), &mut |n| scope_rw_table(n, &mut seen, &mut keys))?;
         Ok(keys)
     }
     fn queries(&self, root: *mut PgNode) -> Result<Vec<*mut PgNode>, SiftError> {
@@ -543,16 +470,10 @@ impl ScopeRewrite for PgOnlyHost {
         })
     }
     fn make_in(&self, clause: u64, target: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(backend::win_scope::range_win::window_target(
-            clause as *mut _,
-            target as *mut _,
-        )?))
+        Ok(u64_p(backend::win_scope::range_win::window_target(clause as *mut _, target as *mut _)?))
     }
     fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(backend::win_scope::range_win::window_expr(
-            clause as *mut _,
-            var as *mut _,
-        )?))
+        Ok(u64_p(backend::win_scope::range_win::window_expr(clause as *mut _, var as *mut _)?))
     }
     fn set_quals(&self, jointree: u64, quals: u64) {
         query::node_fields::set_quals(jointree as *mut _, quals as *mut _);
@@ -567,12 +488,8 @@ pub(super) fn win_datum_rs(
         let s = &*s_p.cast::<CSiftAggWindowSpec>();
         let fu = f as usize;
         let (fs, v) = (&*s.win.funcs.add(fu), *v_p.cast::<CSiftWinVal>());
-        use sift_pg_agg_exec::consts::{
-            SWIN_AVG, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_SUM,
-        };
-        use stream_abi::{
-            SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK,
-        };
+        use sift_pg_agg_exec::consts::{SWIN_AVG, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_SUM};
+        use stream_abi::{SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK};
         match fs.kind {
             SWIN_NTILE => Ok((v.as_i64() as i32) as u32 as u64),
             SWIN_PERCENT_RANK | SWIN_CUME_DIST => Ok(v.raw[0]),
@@ -602,16 +519,11 @@ pub(super) fn win_datum_rs(
                 let scale = ((hi_w >> 32) as u32 as i32) as i64;
                 crate::plan::host::exec::bridge::scaled_numeric(lo, coef_hi, scale)
             }
-            SWIN_MIN | SWIN_MAX | SWIN_LAG | SWIN_LEAD | SWIN_FIRST_VALUE | SWIN_LAST_VALUE
-            | SWIN_NTH_VALUE => {
+            SWIN_MIN | SWIN_MAX | SWIN_LAG | SWIN_LEAD | SWIN_FIRST_VALUE | SWIN_LAST_VALUE | SWIN_NTH_VALUE => {
                 let arg_ty = *s.arg_typid.add(fu);
                 let arg_sc = (*s.arg_scale.add(fu)) as i64;
                 if fs.arg_type == SVEC_STRVIEW || fs.arg_type == SVEC_DATUM {
-                    let ty = if fs.arg_type == SVEC_STRVIEW {
-                        0
-                    } else {
-                        arg_ty as u64
-                    };
+                    let ty = if fs.arg_type == SVEC_STRVIEW { 0 } else { arg_ty as u64 };
                     return backend::win_scope::range_win::datum_layout(v.raw[0], ty);
                 }
                 if fs.arg_type == SVEC_NUM64 || fs.arg_type == SVEC_NUM128 {
@@ -642,12 +554,7 @@ pub(super) fn win_datum_rs(
         }
     }
 }
-fn invoke_period_cb(
-    cb: *mut sift_abi::PgNode,
-    ctx: *mut sift_abi::PgNode,
-    lo: f64,
-    hi: f64,
-) -> Result<f64, SiftError> {
+fn invoke_period_cb(cb: *mut sift_abi::PgNode, ctx: *mut sift_abi::PgNode, lo: f64, hi: f64) -> Result<f64, SiftError> {
     crate::plan::host::exec::bridge::combine_values(cb, ctx, lo, hi)
 }
 pub fn scope_rewrite_rs(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {

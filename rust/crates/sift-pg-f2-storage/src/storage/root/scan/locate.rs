@@ -43,11 +43,7 @@ struct TidCache {
 }
 impl TidCache {
     fn new() -> Self {
-        Self {
-            registered: false,
-            by_loc: HashMap::new(),
-            lru: Vec::new(),
-        }
+        Self { registered: false, by_loc: HashMap::new(), lru: Vec::new() }
     }
     fn touch(&mut self, p: *mut TidIndex) {
         if self.lru.last() == Some(&p) {
@@ -84,13 +80,11 @@ pub(super) struct CGranIntervalIdx {
 }
 pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_gbuf_load_fn, sift_f2s3_loc_gcache_has_try,
-    sift_f2s3_loc_hash_find_try, sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try,
-    sift_f2s3_loc_pin_gidx, sift_f2s3_loc_pin_meta, sift_f2s3_loc_pin_open_try,
-    sift_f2s3_loc_pin_release, sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try,
-    sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try,
-    sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at,
-    sift_f2s3_loc_tid_dir_grans_try, sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try,
-    sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,
+    sift_f2s3_loc_hash_find_try, sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try, sift_f2s3_loc_pin_gidx,
+    sift_f2s3_loc_pin_meta, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_release, sift_f2s3_loc_pin_uncache_if_over,
+    sift_f2s3_loc_point_try, sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try,
+    sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at, sift_f2s3_loc_tid_dir_grans_try,
+    sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try, sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,
 };
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {
     TIDS.with(|c| c.borrow().by_loc.len() as i32)
@@ -121,11 +115,7 @@ fn tid_victim(force: bool) -> *mut TidIndex {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_loc_oldest_rs(_ctx: *mut c_void) -> u64 {
     let v = tid_victim(false);
-    if v.is_null() {
-        u64::MAX
-    } else {
-        unsafe { (*v).tick }
-    }
+    if v.is_null() { u64::MAX } else { unsafe { (*v).tick } }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: *mut c_void) -> bool {
@@ -156,12 +146,7 @@ pub unsafe fn f2_locate_invalidate(relid: u32) {
             st.lru = keep;
             return;
         }
-        let matches: Vec<*mut TidIndex> = st
-            .lru
-            .iter()
-            .copied()
-            .filter(|&p| unsafe { (*p).relid == relid })
-            .collect();
+        let matches: Vec<*mut TidIndex> = st.lru.iter().copied().filter(|&p| unsafe { (*p).relid == relid }).collect();
         for p in matches {
             let ix = unsafe { &mut *p };
             if ix.visits == 0 {
@@ -203,10 +188,7 @@ pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
         unsafe { f2_locate_invalidate(rid) };
     }
 }
-unsafe fn build_tid_index(
-    rel: *mut HostRel,
-    v: &CSiftPlanSnapshot,
-) -> Result<Box<TidIndex>, SiftError> {
+unsafe fn build_tid_index(rel: *mut HostRel, v: &CSiftPlanSnapshot) -> Result<Box<TidIndex>, SiftError> {
     unsafe {
         sift_f2s3_loc_visit_build();
         let np = usize::try_from(v.npartitions).unwrap_or(0);
@@ -219,27 +201,11 @@ unsafe fn build_tid_index(
             let pl = &*v.partlists.add(i);
             let nparts = usize::try_from(pl.nparts).unwrap_or(0);
             // SAFETY: `pl.parts` covers the input range.
-            for (j, d) in { sift_pg_base::guard::opt_slice(pl.parts, nparts) }
-                .iter()
-                .enumerate()
-            {
-                raw.push(TidSlotC {
-                    tid_min: d.tid_min,
-                    tid_max: d.tid_max,
-                    partition: i as i32,
-                    part: j as i32,
-                });
+            for (j, d) in { sift_pg_base::guard::opt_slice(pl.parts, nparts) }.iter().enumerate() {
+                raw.push(TidSlotC { tid_min: d.tid_min, tid_max: d.tid_max, partition: i as i32, part: j as i32 });
             }
         }
-        let mut slots = vec![
-            TidSlotC {
-                tid_min: 0,
-                tid_max: 0,
-                partition: 0,
-                part: 0,
-            };
-            raw.len()
-        ];
+        let mut slots = vec![TidSlotC { tid_min: 0, tid_max: 0, partition: 0, part: 0 }; raw.len()];
         let mut loose = slots.clone();
         let (ns, nl) = build_tid_index_slots(&raw, &mut slots, &mut loose);
         slots.truncate(ns);
@@ -373,16 +339,7 @@ pub struct LocateCheckedPackedResArgs {
     pub version: *mut u64,
 }
 pub unsafe fn locate_checked_packed_res(
-    LocateCheckedPackedResArgs {
-        rel,
-        store,
-        tid,
-        check,
-        arg,
-        packed,
-        loc,
-        version,
-    }: LocateCheckedPackedResArgs,
+    LocateCheckedPackedResArgs { rel, store, tid, check, arg, packed, loc, version }: LocateCheckedPackedResArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut pins = ptr::null_mut();
@@ -453,9 +410,7 @@ pub unsafe fn sift_f2_locate_checked(
     loc: *mut CSiftF2Loc,
     version: *mut u64,
 ) -> bool {
-    unsafe {
-        sift_f2_locate_checked_packed(rel, store, tid, check, arg, ptr::null_mut(), loc, version)
-    }
+    unsafe { sift_f2_locate_checked_packed(rel, store, tid, check, arg, ptr::null_mut(), loc, version) }
 }
 /// A `TidIndex` over the intervals `[i, ends[i]]`, for the lookups of the scaling gate.
 ///
@@ -468,12 +423,7 @@ pub unsafe extern "C" fn sift_test_tid_index_new(ends: *const u64, n: u32) -> *m
     let slots: Vec<TidSlotC> = ends
         .iter()
         .enumerate()
-        .map(|(i, &tid_max)| TidSlotC {
-            tid_min: i as u64,
-            tid_max,
-            partition: 0,
-            part: i as i32,
-        })
+        .map(|(i, &tid_max)| TidSlotC { tid_min: i as u64, tid_max, partition: 0, part: i as i32 })
         .collect();
     let tree_leaves = n.max(1).next_power_of_two();
     let mut tree_max = vec![0u64; tree_leaves as usize * 2];

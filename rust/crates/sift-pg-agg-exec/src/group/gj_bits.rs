@@ -1,6 +1,6 @@
 use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write,
+    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
+    sift_host_buffile_write,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -26,9 +26,7 @@ impl RsGjBits {
             return Ok(());
         }
         let off = (self.cur * GB_WINDOW_BYTES as u64) as i64;
-        crate::guard::call_host(|eb| unsafe {
-            sift_host_buffile_seek(self.file, 0, off, SEEK_SET, eb)
-        })?;
+        crate::guard::call_host(|eb| unsafe { sift_host_buffile_seek(self.file, 0, off, SEEK_SET, eb) })?;
         crate::guard::call_host(|eb| unsafe {
             sift_host_buffile_write(self.file, self.window.as_ptr(), GB_WINDOW_BYTES, eb)
         })?;
@@ -46,16 +44,9 @@ impl RsGjBits {
         self.cur = w;
         if w < self.nflushed {
             let off = (w * GB_WINDOW_BYTES as u64) as i64;
+            crate::guard::call_host(|eb| unsafe { sift_host_buffile_seek(self.file, 0, off, SEEK_SET, eb) })?;
             crate::guard::call_host(|eb| unsafe {
-                sift_host_buffile_seek(self.file, 0, off, SEEK_SET, eb)
-            })?;
-            crate::guard::call_host(|eb| unsafe {
-                sift_host_buffile_read_exact(
-                    self.file,
-                    self.window.as_mut_ptr(),
-                    GB_WINDOW_BYTES,
-                    eb,
-                )
+                sift_host_buffile_read_exact(self.file, self.window.as_mut_ptr(), GB_WINDOW_BYTES, eb)
             })?;
         } else {
             self.window.fill(0);
@@ -71,24 +62,13 @@ pub unsafe fn sift_rs_gj_bits_open(out: &mut *mut c_void, err: &mut SiftErrBuf) 
         if !st.is_ok() {
             return st;
         }
-        let b = Box::new(RsGjBits {
-            file,
-            window: vec![0u8; GB_WINDOW_BYTES],
-            cur: 0,
-            nflushed: 0,
-            dirty: false,
-        });
+        let b = Box::new(RsGjBits { file, window: vec![0u8; GB_WINDOW_BYTES], cur: 0, nflushed: 0, dirty: false });
         *out = Box::into_raw(b).cast();
         SiftStatus::Ok
     }
 }
 
-pub unsafe fn sift_rs_gj_bits_get(
-    b: *mut RsGjBits,
-    ord: u64,
-    val_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_gj_bits_get(b: *mut RsGjBits, ord: u64, val_out: *mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let gb = &mut *b;
         crate::common::status(

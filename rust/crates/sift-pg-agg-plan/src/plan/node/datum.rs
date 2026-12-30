@@ -6,17 +6,14 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_agg_vexpr::agg_root::{mask_has_nan_overlap, numeric_words_to_pg_digits};
-use sift_agg_vexpr::datum::{
-    agg_result_vec_type, agg_type_is_generic, agg_type_is_native, agg_vec_type_of,
-};
+use sift_agg_vexpr::datum::{agg_result_vec_type, agg_type_is_generic, agg_type_is_native, agg_vec_type_of};
 use sift_host::SiftError;
 
 use super::{
-    BOOLOID, BYTEAOID, CSiftInterval16, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
-    NUMERICOID, SAGG_C_TEXT, SVD_EXTRACT, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32,
-    SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
-    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, agg_class, base_type, pg_alloc_cx, rs_out, rs_void,
-    text_bytes_equal,
+    BOOLOID, BYTEAOID, CSiftInterval16, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID,
+    SAGG_C_TEXT, SVD_EXTRACT, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL,
+    SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, agg_class,
+    base_type, pg_alloc_cx, rs_out, rs_void, text_bytes_equal,
 };
 use crate::hooks::sift_vx_strview;
 use sift_abi::ffi::CSiftI128;
@@ -121,11 +118,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             }
             SVEC_F64 => {
                 let x = ptr::read_unaligned(v.data.cast::<f64>().add(idx));
-                if typid == FLOAT4OID {
-                    Ok(f4_datum(x))
-                } else {
-                    Ok(x.to_bits() as usize)
-                }
+                if typid == FLOAT4OID { Ok(f4_datum(x)) } else { Ok(x.to_bits() as usize) }
             }
             SVEC_NUM64 => {
                 let x = ptr::read_unaligned(v.data.cast::<i64>().add(idx));
@@ -175,9 +168,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 let bytes = DictView::new(d).entry(code);
                 cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
             }
-            _ => Err(SiftError::invariant(
-                "a vector of a numeric product past 128 bits is not turned into datums",
-            )),
+            _ => Err(SiftError::invariant("a vector of a numeric product past 128 bits is not turned into datums")),
         }
     }
 }
@@ -235,20 +226,14 @@ pub(crate) fn type_generic(typid: u32) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// `s` and `c` must be valid pointers.
-pub unsafe extern "C" fn sift_agg_key_generic(
-    s: *const CSiftAggSpec,
-    c: *const CSiftAggCol,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_key_generic(s: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
     rs_out(|| {
         // SAFETY: caller guarantees valid `s` and `c`.
         let (spec, col) = unsafe { (&*s, &*c) };
         let b = base_type(col.typid)?;
-        let text_by_coll = agg_class(b) == (SAGG_C_TEXT as i32)
-            && col.collid != 0
-            && !text_bytes_equal(col.collid)?;
+        let text_by_coll = agg_class(b) == (SAGG_C_TEXT as i32) && col.collid != 0 && !text_bytes_equal(col.collid)?;
         let is_gen = agg_type_is_generic(b, agg_class(b)) || text_by_coll;
-        let is_extract =
-            col.derive > 0 && spec.derive[(col.derive - 1) as usize].kind == SVD_EXTRACT;
+        let is_extract = col.derive > 0 && spec.derive[(col.derive - 1) as usize].kind == SVD_EXTRACT;
         Ok(is_gen && !is_extract)
     })
 }
@@ -275,12 +260,7 @@ pub unsafe extern "C" fn sift_agg_dict_text(v: *const CSiftVec, r: u16) -> usize
 /// # Safety
 /// `v` must be a valid vector covering row `r`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_native_datum(
-    v: *const CSiftVec,
-    r: u16,
-    typid: u32,
-    scale: c_int,
-) -> usize {
+pub unsafe extern "C" fn sift_agg_native_datum(v: *const CSiftVec, r: u16, typid: u32, scale: c_int) -> usize {
     rs_out(|| {
         // SAFETY: caller guarantees `v` is valid.
         native_datum_res(unsafe { &*v }, r, typid, scale)
@@ -299,15 +279,9 @@ pub unsafe extern "C" fn sift_agg_numeric_from_words(
 ) -> usize {
     rs_out(|| {
         // SAFETY: caller guarantees `words` covers `nwords` elements.
-        let slice =
-            unsafe { sift_pg_base::guard::opt_slice(words, nwords.clamp(0, 4).max(0) as usize) };
+        let slice = unsafe { sift_pg_base::guard::opt_slice(words, nwords.clamp(0, 4).max(0) as usize) };
         let (digits, n, weight) = numeric_words_to_pg_digits(slice, scale);
-        numeric_wire(
-            &digits[..n],
-            weight,
-            if negative { 0x4000 } else { 0 },
-            scale,
-        )
+        numeric_wire(&digits[..n], weight, if negative { 0x4000 } else { 0 }, scale)
     })
 }
 
@@ -364,12 +338,7 @@ pub unsafe extern "C" fn sift_agg_vec_datum(
 }
 
 #[inline]
-pub fn vec_datum_res(
-    vec: &CSiftVec,
-    r: u16,
-    typid: u32,
-    scale: i32,
-) -> Result<(u64, bool), SiftError> {
+pub fn vec_datum_res(vec: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<(u64, bool), SiftError> {
     let idx = usize::from(r);
     let value = if unsafe { vec_nan_at(vec, idx) } {
         datum_numeric_nan_res()?
@@ -398,24 +367,15 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
                     result_put_res(TEXTOID, vec.data.cast(), n as u16, cp)?;
                 }
                 SVEC_I32 => {
-                    let val = if bt == INT2OID {
-                        i32::from(d as i16)
-                    } else {
-                        d as i32
-                    };
+                    let val = if bt == INT2OID { i32::from(d as i16) } else { d as i32 };
                     ptr::write_unaligned(vec.data.cast::<i32>().add(idx), val);
                 }
                 SVEC_F64 => {
-                    let val = if bt == FLOAT4OID {
-                        f4_datum_wide(d)
-                    } else {
-                        f64::from_bits(d as u64)
-                    };
+                    let val = if bt == FLOAT4OID { f4_datum_wide(d) } else { f64::from_bits(d as u64) };
                     ptr::write_unaligned(vec.data.cast::<f64>().add(idx), val);
                 }
                 SVEC_BOOL => {
-                    output_slots(vec.data.cast::<u8>(), idx + 1)[idx]
-                        .write(u8::from((d & 0xff) != 0));
+                    output_slots(vec.data.cast::<u8>(), idx + 1)[idx].write(u8::from((d & 0xff) != 0));
                 }
                 SVEC_DATUM => {
                     let cp = datum_copy_cur(d, vec.typbyval, vec.typlen)?;

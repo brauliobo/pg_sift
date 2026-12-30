@@ -76,10 +76,7 @@ impl ShmVblkRelPool {
             }
         }
         let mcount = (mhi - mlo).min(u64::from(u32::MAX)) as u32;
-        let run = ShmVblkRun {
-            lo: mlo as u32,
-            count: mcount,
-        };
+        let run = ShmVblkRun { lo: mlo as u32, count: mcount };
         if usize::from(self.nruns) < SIFT_VBLK_RUNS_PER_REL {
             let idx = usize::from(self.nruns);
             self.runs[idx] = run;
@@ -125,9 +122,7 @@ impl ShmVblkRelPool {
         }
         let mut best: Option<usize> = None;
         for i in 0..usize::from(self.nruns) {
-            if u64::from(self.runs[i].count) >= min_want
-                && best.is_none_or(|b| self.runs[i].lo < self.runs[b].lo)
-            {
+            if u64::from(self.runs[i].count) >= min_want && best.is_none_or(|b| self.runs[i].lo < self.runs[b].lo) {
                 best = Some(i);
             }
         }
@@ -151,11 +146,7 @@ impl ShmVblkRelPool {
         let tok = self.next_token;
         let ridx = usize::from(self.nresv);
         if ridx < SIFT_VBLK_MAX_RESV {
-            self.resv[ridx] = ShmVblkResv {
-                lo: out,
-                count: take,
-                token: tok,
-            };
+            self.resv[ridx] = ShmVblkResv { lo: out, count: take, token: tok };
             self.nresv += 1;
         }
         (out, take, tok)
@@ -206,10 +197,7 @@ pub fn vm_recycle_compute_gaps(
         for i in 0..usize::from(pool.nresv) {
             let r = pool.resv[i];
             if r.count > 0 {
-                merged.push(VmClearRange {
-                    lo: r.lo,
-                    hi: r.lo.saturating_add(r.count - 1),
-                });
+                merged.push(VmClearRange { lo: r.lo, hi: r.lo.saturating_add(r.count - 1) });
             }
         }
     }
@@ -226,10 +214,7 @@ pub fn vm_recycle_compute_gaps(
         if u64::from(r.lo) > cur {
             let gap_hi = u64::from(r.lo).min(limit) - 1;
             let cnt = (gap_hi - cur + 1).min(u64::from(u32::MAX)) as u32;
-            gaps[ngaps] = VmClearRange {
-                lo: cur as u32,
-                hi: (cur + u64::from(cnt) - 1) as u32,
-            };
+            gaps[ngaps] = VmClearRange { lo: cur as u32, hi: (cur + u64::from(cnt) - 1) as u32 };
             ngaps += 1;
             if ngaps == SIFT_VBLK_RUNS_PER_REL {
                 flush(&mut gaps[..ngaps]);
@@ -243,10 +228,7 @@ pub fn vm_recycle_compute_gaps(
     }
     if cur < limit {
         let cnt = (limit - cur).min(u64::from(u32::MAX)) as u32;
-        gaps[ngaps] = VmClearRange {
-            lo: cur as u32,
-            hi: (cur + u64::from(cnt) - 1) as u32,
-        };
+        gaps[ngaps] = VmClearRange { lo: cur as u32, hi: (cur + u64::from(cnt) - 1) as u32 };
         ngaps += 1;
     }
     if ngaps > 0 {

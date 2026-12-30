@@ -6,12 +6,11 @@ use core::cmp::Ordering;
 use sift_host::SiftError;
 
 use crate::wire::{
-    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggGroupHdr,
-    PreaggMeasure, PreaggSketchRef, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT, SIFT_PDIST_EMPTY,
-    SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64,
-    SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW,
-    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, SIFT_PM_IS_FLOAT,
+    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggGroupHdr, PreaggMeasure,
+    PreaggSketchRef, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
+    SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA_C,
+    SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
+    SIFT_PGRP_DIST_OVERFLOW, SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, SIFT_PM_IS_FLOAT,
     SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS, Span, corrupt, key_cmp, put_varint, unzigzag, zigzag,
 };
 
@@ -28,8 +27,7 @@ pub(crate) const SIFT_WFACT_HAS_MEAS: u8 = 1 << 0;
 pub(crate) const SIFT_WFACT_HAS_BINS: u8 = 1 << 1;
 pub(crate) const SIFT_WFACT_HAS_ENUM: u8 = 1 << 2;
 
-const ROLLUP_SAME_CELLS: u8 =
-    SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN;
+const ROLLUP_SAME_CELLS: u8 = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN;
 
 pub(crate) fn pack_bins(b: &PreaggBins, out: &mut Vec<u8>) {
     let mut mask = 0u8;
@@ -66,9 +64,7 @@ pub(crate) fn pack_measure(pm: &PreaggMeasure, is_float: bool, out: &mut Vec<u8>
     if is_float || (pm.flags & SIFT_PM_IS_FLOAT) != 0 {
         put_varint(out, u64::from(pm.scale_or_special));
         let has_float_data = pm.count_nonnull > 0
-            || (pm.flags
-                & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_HAS_NONNAN))
-                != 0;
+            || (pm.flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_HAS_NONNAN)) != 0;
         if has_float_data {
             for &w in &pm.words {
                 out.extend_from_slice(&w.to_le_bytes());
@@ -105,9 +101,7 @@ pub(crate) fn unpack_measure(sp: &mut Span<'_>, is_float: bool) -> Option<Preagg
     if is_float || (pm.flags & SIFT_PM_IS_FLOAT) != 0 {
         pm.scale_or_special = sp.read_varint32()?;
         let has_float_data = pm.count_nonnull > 0
-            || (pm.flags
-                & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_HAS_NONNAN))
-                != 0;
+            || (pm.flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_HAS_NONNAN)) != 0;
         if has_float_data {
             for slot in &mut pm.words {
                 *slot = sp.read_u64_le()?;
@@ -158,11 +152,7 @@ fn fact_flags(cd: &PreaggCubeDesc, cell: &PreaggCell) -> (u8, u32, u8) {
     }
     if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
         let ee = cell.fact_enum.unwrap_or_default();
-        let nn = if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-            cell.fact_enum_nn
-        } else {
-            None
-        };
+        let nn = if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 { cell.fact_enum_nn } else { None };
         for s in 0..SIFT_PAG_ENUM_SLOTS {
             if ee.hash[s] != 0 || ee.cnt[s] != 0 || nn.is_some_and(|a| a[s] != 0) {
                 emask |= 1u8 << s;
@@ -216,11 +206,7 @@ pub(crate) fn pack_fact_body(
     }
 }
 
-pub(crate) fn unpack_fact_body(
-    sp: &mut Span<'_>,
-    cd: &PreaggCubeDesc,
-    cell: &mut PreaggCell,
-) -> Option<()> {
+pub(crate) fn unpack_fact_body(sp: &mut Span<'_>, cd: &PreaggCubeDesc, cell: &mut PreaggCell) -> Option<()> {
     cell.fact_count = sp.read_varint()?;
     let fflags = sp.read_u8()?;
     if (fflags & !7u8) != 0 {
@@ -263,21 +249,14 @@ pub(crate) fn unpack_fact_body(
     Some(())
 }
 
-pub(crate) fn unpack_sketch_body(
-    sp: &mut Span<'_>,
-    cd: &PreaggCubeDesc,
-    cell: &mut PreaggCell,
-) -> Option<()> {
+pub(crate) fn unpack_sketch_body(sp: &mut Span<'_>, cd: &PreaggCubeDesc, cell: &mut PreaggCell) -> Option<()> {
     let smask = sp.read_varint32()?;
     if (smask >> cd.nsketches) != 0 {
         return None;
     }
     for s in 0..usize::from(cd.nsketches) {
         if (smask & (1u32 << s)) != 0 {
-            cell.sketches[s] = PreaggSketchRef {
-                off: sp.read_varint32()?,
-                len: sp.read_varint32()?,
-            };
+            cell.sketches[s] = PreaggSketchRef { off: sp.read_varint32()?, len: sp.read_varint32()? };
         }
     }
     Some(())
@@ -412,10 +391,7 @@ pub(crate) fn pack_cell(cd: &PreaggCubeDesc, cell: &PreaggCell, out: &mut Vec<u8
                 out.push(mode);
                 put_varint(out, u64::from(dr.off));
                 put_varint(out, u64::from(dr.len));
-                if matches!(
-                    mode,
-                    SIFT_PDIST_I64_LIST | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED
-                ) {
+                if matches!(mode, SIFT_PDIST_I64_LIST | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED) {
                     out.push(dr.count);
                 }
             }
@@ -507,10 +483,7 @@ pub fn unpack_cell(cd: &PreaggCubeDesc, sp: &mut Span<'_>) -> Option<PreaggCell>
                 dr.off = sp.read_varint32()?;
                 let len32 = sp.read_varint32()?;
                 dr.len = u16::try_from(len32).ok()?;
-                if matches!(
-                    mode,
-                    SIFT_PDIST_I64_LIST | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED
-                ) {
+                if matches!(mode, SIFT_PDIST_I64_LIST | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED) {
                     dr.count = sp.read_u8()?;
                 }
             }
@@ -536,9 +509,7 @@ pub fn unpack_granule(cd: &PreaggCubeDesc, wire: &[u8]) -> Result<Vec<PreaggCell
         return Ok(Vec::new());
     }
     let mut sp = Span::new(wire);
-    let ncells = sp
-        .read_varint32()
-        .ok_or_else(|| corrupt("truncated compact granule count"))?;
+    let ncells = sp.read_varint32().ok_or_else(|| corrupt("truncated compact granule count"))?;
     if ncells == 0 || (ncells as usize) > wire.len() {
         return Err(corrupt("invalid compact granule cell count"));
     }
@@ -565,11 +536,7 @@ fn unpack_measures_and_bins_compact(
         if (mmask >> cd.nmeasures) != 0 {
             return None;
         }
-        for (m, slot) in measures
-            .iter_mut()
-            .enumerate()
-            .take(usize::from(cd.nmeasures))
-        {
+        for (m, slot) in measures.iter_mut().enumerate().take(usize::from(cd.nmeasures)) {
             if (mmask & (1u32 << m)) != 0 {
                 let is_float = force_float || cd.meas_kind_at(m).is_some_and(MeasKind::is_float);
                 *slot = unpack_measure(sp, is_float)?;
@@ -587,11 +554,7 @@ fn unpack_measures_and_bins_compact(
 
 #[inline]
 fn projected_mask(hdr: &PreaggGroupHdr, ndims: usize) -> u16 {
-    let mask = if ndims >= 16 {
-        u16::MAX
-    } else {
-        (1u16 << ndims) - 1
-    };
+    let mask = if ndims >= 16 { u16::MAX } else { (1u16 << ndims) - 1 };
     hdr.dim_null_mask & mask
 }
 
@@ -648,13 +611,8 @@ fn group_end(full: &[PreaggCell], ndims: usize, idx: &[usize], at: usize) -> usi
         + idx[at + 1..]
             .iter()
             .take_while(|&&i| {
-                key_cmp(
-                    projected_mask(&full[i].hdr, ndims),
-                    &full[i].hdr.keys,
-                    fmask,
-                    &first.keys,
-                    ndims,
-                ) == Ordering::Equal
+                key_cmp(projected_mask(&full[i].hdr, ndims), &full[i].hdr.keys, fmask, &first.keys, ndims)
+                    == Ordering::Equal
             })
             .count()
 }
@@ -795,11 +753,7 @@ pub fn rollup_fill(
     let mut at = 0usize;
     let mut j = 0usize;
     while at != full.len() || j != stored.len() {
-        let end = if at < full.len() {
-            group_end(full, nd, &idx, at)
-        } else {
-            at
-        };
+        let end = if at < full.len() { group_end(full, nd, &idx, at) } else { at };
         let cmp = if at >= full.len() {
             Ordering::Greater
         } else if j >= stored.len() {

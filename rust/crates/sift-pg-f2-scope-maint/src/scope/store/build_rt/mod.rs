@@ -6,20 +6,17 @@ pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_par_rt::{
     CF2ScopePar, sift_f2s_par_begin, sift_f2s_par_build, sift_f2s_par_end, sift_f2s_par_maps,
 };
-pub(super) use super::cur_rt::{
-    sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_table_deltas_clear,
-};
+pub(super) use super::cur_rt::{sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_table_deltas_clear};
 pub(super) use super::ent_cb_rt::{sift_f2s_source, src_runs};
 pub(super) use super::ent_rt::sift_f2s_parts_exact;
 pub(super) use super::io_api::sift_f2s_unnamed_written;
 pub(super) use super::ops_api::{
-    sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape,
-    sift_f2s_refresh_budget_attach,
+    sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape, sift_f2s_refresh_budget_attach,
 };
 pub(super) use super::pack_open::CSiftManifestScopeRef;
 pub(super) use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_col_meta_read_tail,
-    sift_pg_mcxt_create, sift_pg_part_read_sec_bytes,
+    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_col_meta_read_tail, sift_pg_mcxt_create,
+    sift_pg_part_read_sec_bytes,
 };
 pub(super) use super::scan_storage::{sift_f2s_cursor_source, sift_f2s_release_made_quiet};
 pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
@@ -27,17 +24,16 @@ pub(super) use super::slot_abi::{CScopeSlotFull, sift_pg_w5a_corrupt, sift_pg_w5
 pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
 pub(super) use super::storage_api::{
     sift_f2s_build_pairs, sift_f2s_capture, sift_f2s_commit_scopes, sift_f2s_commit_scopes_cas,
-    sift_f2s_cursor_begin_pass, sift_f2s_cursor_close, sift_f2s_cursor_find, sift_f2s_cursor_part,
-    sift_f2s_key_map, sift_f2s_obj_append, sift_f2s_obj_close, sift_f2s_reserve_publication,
-    sift_f2s_scan, sift_f2s_write_object, sift_f2s_write_summary,
+    sift_f2s_cursor_begin_pass, sift_f2s_cursor_close, sift_f2s_cursor_find, sift_f2s_cursor_part, sift_f2s_key_map,
+    sift_f2s_obj_append, sift_f2s_obj_close, sift_f2s_reserve_publication, sift_f2s_scan, sift_f2s_write_object,
+    sift_f2s_write_summary,
 };
 pub(super) use super::structs::CScopeParts;
 pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 pub(super) use crate::c::{sift_host_alloc, sift_host_free};
 pub(super) use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SEC_FLAG_NO_CRC};
 pub(super) use crate::f2::cube::abi::{
-    SiftScopePairMapC, SiftScopeRingCandC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeWriteC,
-    StringInfoDataC,
+    SiftScopePairMapC, SiftScopeRingCandC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC,
 };
 pub(super) use crate::f2::cube::build_time::sift_scope_build_abort;
 pub(super) use crate::f2::cube::pairmap::sift_spm_cluster_auto;
@@ -51,8 +47,8 @@ pub(super) use crate::scope::store::build_cur::{
 };
 pub(super) use crate::scope::store::cfg::api::{sift_f2s_cfg, sift_f2s_maps_infer};
 pub(super) use crate::scope::store::cfg::maps::{
-    sift_f2s_kept, sift_f2s_maps_possible, sift_f2s_nscopes, sift_f2s_plain_leaf,
-    sift_f2s_ring_kind, sift_f2s_supported,
+    sift_f2s_kept, sift_f2s_maps_possible, sift_f2s_nscopes, sift_f2s_plain_leaf, sift_f2s_ring_kind,
+    sift_f2s_supported,
 };
 pub(super) use crate::scope::store::cfg::structs::{
     CF2Store, CScopeCfgFull, CScopeMapMeasures, sift_pg_store_is_table,
@@ -78,9 +74,7 @@ pub(super) use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
 pub(super) use sift_abi::ffi::CSiftSecDirEntry;
-pub(super) use sift_abi::format::{
-    SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_GRANULE_ROWS,
-};
+pub(super) use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_GRANULE_ROWS};
 pub(super) use sift_abi::pg::USECS_PER_DAY;
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
@@ -118,28 +112,20 @@ pub struct CEntHome {
     pub home: i64,
 }
 #[inline]
-pub(crate) unsafe fn use_l1_meas_only(
-    rel: *mut sift_abi::HostRel,
-    shape: &SiftScopeShapeC,
-) -> bool {
+pub(crate) unsafe fn use_l1_meas_only(rel: *mut sift_abi::HostRel, shape: &SiftScopeShapeC) -> bool {
     (unsafe { sift_pg_w6b_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1 as i32 })
         && (shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0)
 }
 #[inline]
 pub(crate) fn spec_copy_shape(spec: &mut CScopeBuildSpec, cfg: &CScopeCfgFull) {
     spec.shape = cfg.shape;
-    spec.shape.dim_bins =
-        cfg.shape.bin_meas.to_wire().any() && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
+    spec.shape.dim_bins = cfg.shape.bin_meas.to_wire().any() && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
     spec.bin_cut = cfg.bin_cut;
 }
 pub(crate) unsafe fn sift_f2s_build_mem(cfg_ptr: *const CScopeCfgFull) -> u64 {
     unsafe {
         let cfg = &*cfg_ptr;
-        let shift = if !cfg.run.is_null() && (*cfg.run.cast::<CF2ScopeRun>()).sort_resident {
-            1
-        } else {
-            0
-        };
+        let shift = if !cfg.run.is_null() && (*cfg.run.cast::<CF2ScopeRun>()).sort_resident { 1 } else { 0 };
         sift_pg_w6b_budget_maint_mem() >> shift
     }
 }
@@ -182,9 +168,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
             let mut stamp = [[0u8; 16]; 3];
             let mut why = 0i32;
             let nj = sift_pg_scope_njournals(sc.spec.cast()).clamp(0, 3) as usize;
-            crate::pg_result(rel, || {
-                sift_pg_w6a_scope_take(rel, sc.ord, snap, stamp.as_mut_ptr().cast(), &mut why)
-            });
+            crate::pg_result(rel, || sift_pg_w6a_scope_take(rel, sc.ord, snap, stamp.as_mut_ptr().cast(), &mut why));
             if why != SIFT_CONN_OK {
                 let xmin = crate::host::sift_vis_snap_xmin(snap.cast()) as u32;
                 for s in &mut stamp[..nj] {
@@ -218,27 +202,17 @@ pub(super) fn is_key_order_leaf(store: &CF2Store, leaf: i32) -> bool {
     }
     false
 }
-pub(super) fn detect_dual_excl_leaf(
-    shapes: &CF2sShapes,
-    store: &CF2Store,
-    cfg: &CScopeCfgFull,
-) -> i16 {
+pub(super) fn detect_dual_excl_leaf(shapes: &CF2sShapes, store: &CF2Store, cfg: &CScopeCfgFull) -> i16 {
     unsafe {
         let mut cands = Vec::<CDualExclCand>::with_capacity(store.ncols.max(1) as usize);
         let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
         let (Some(direct_fn), Some(shape_fn)) = (shapes.direct, shapes.shape) else {
             return -1;
         };
-        for (idx, d) in schema
-            .cols()
-            .iter()
-            .take(store.ncols.max(0) as usize)
-            .enumerate()
-        {
+        for (idx, d) in schema.cols().iter().take(store.ncols.max(0) as usize).enumerate() {
             let i = idx as i32;
-            let is_ts = d.r#type == SIFT_COLT_TIMESTAMPTZ
-                || d.r#type == SIFT_COLT_TIMESTAMP
-                || d.r#type == SIFT_COLT_DATE;
+            let is_ts =
+                d.r#type == SIFT_COLT_TIMESTAMPTZ || d.r#type == SIFT_COLT_TIMESTAMP || d.r#type == SIFT_COLT_DATE;
             if i == cfg.member_leaf
                 || i == cfg.time_leaf
                 || is_key_order_leaf(store, i)
@@ -252,23 +226,12 @@ pub(super) fn detect_dual_excl_leaf(
             }
             let mut sh = CScopeLeafShape::default();
             shape_fn(shapes.arg, i, &mut sh);
-            cands.push(CDualExclCand {
-                leaf: i as i16,
-                is_ts,
-                pad: [0; 5],
-                nrows: sh.nrows,
-                nnull: sh.nnull,
-            });
+            cands.push(CDualExclCand { leaf: i as i16, is_ts, pad: [0; 5], nrows: sh.nrows, nnull: sh.nnull });
         }
         sift_rs_f2b_select_dual_excl(&cands)
     }
 }
-pub(super) fn pick_rings(
-    shapes: &CF2sShapes,
-    cfg: &mut CScopeCfgFull,
-    store: &CF2Store,
-    spec: &mut CScopeBuildSpec,
-) {
+pub(super) fn pick_rings(shapes: &CF2sShapes, cfg: &mut CScopeCfgFull, store: &CF2Store, spec: &mut CScopeBuildSpec) {
     unsafe {
         if cfg.time_leaf < 0 || cfg.explicit_rings {
             return;
@@ -292,9 +255,7 @@ pub(super) fn pick_rings(
             }
             let mut sh = CScopeLeafShape::default();
             shape_fn(shapes.arg, i, &mut sh);
-            if kind == SIFT_RING_KIND_ORDINAL as i32
-                && sh.nrise * 100 < sh.nzones * SIFT_SCOPE_RING_RISING_PCT
-            {
+            if kind == SIFT_RING_KIND_ORDINAL as i32 && sh.nrise * 100 < sh.nzones * SIFT_SCOPE_RING_RISING_PCT {
                 continue;
             }
             let c = SiftScopeRingCandC {
@@ -306,19 +267,11 @@ pub(super) fn pick_rings(
             };
             cand.push(c);
         }
-        cfg.nrings = (sift_scope_rings_pick(
-            core::ptr::from_mut(spec).cast(),
-            cand.as_ptr(),
-            cand.len() as u32,
-        )) as i32;
+        cfg.nrings = (sift_scope_rings_pick(core::ptr::from_mut(spec).cast(), cand.as_ptr(), cand.len() as u32)) as i32;
         for q in 1..cfg.nrings.clamp(0, 4) as usize {
             cfg.ring_leaf[q - 1] = i32::from(spec.extra_leaf[q - 1]);
             let col = &cols[cfg.ring_leaf[q - 1] as usize];
-            cfg.ring_unit[q - 1] = if col.r#type == SIFT_COLT_DATE {
-                USECS_PER_DAY
-            } else {
-                1
-            };
+            cfg.ring_unit[q - 1] = if col.r#type == SIFT_COLT_DATE { USECS_PER_DAY } else { 1 };
         }
     }
 }
@@ -331,11 +284,7 @@ pub(crate) fn sift_f2s_decide(
 ) -> i16 {
     pick_rings(shapes, cfg, store, spec);
     spec.flags |= cluster;
-    let excl_leaf = if spec.store_l0 || spec.row_filter {
-        -1
-    } else {
-        detect_dual_excl_leaf(shapes, store, cfg)
-    };
+    let excl_leaf = if spec.store_l0 || spec.row_filter { -1 } else { detect_dual_excl_leaf(shapes, store, cfg) };
     if excl_leaf >= 0 {
         spec.flags |= SIFT_SMETA_DUAL_EXCL;
         spec.null_filter_leaf = excl_leaf;
@@ -382,9 +331,8 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
         let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
         for (idx, (d, st)) in schema.cols().iter().zip(stats.iter_mut()).enumerate() {
             let l = idx as i32;
-            let ring = cfg.time_leaf >= 0
-                && !cfg.explicit_rings
-                && sift_f2s_ring_kind(core::ptr::from_ref(d).cast()) != 0;
+            let ring =
+                cfg.time_leaf >= 0 && !cfg.explicit_rings && sift_f2s_ring_kind(core::ptr::from_ref(d).cast()) != 0;
             let excl = !spec.store_l0
                 && !spec.row_filter
                 && (d.r#type == SIFT_COLT_TIMESTAMPTZ
@@ -428,20 +376,9 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
                         absent: st.absent,
                         pad: 0,
                     };
-                    (sift_rs_f2b_leaf_shape_step(
-                        &mut acc,
-                        rows,
-                        z.nnull,
-                        z.flags,
-                        z.lo_bits as i64,
-                        z.hi_bits as i64,
-                    ));
-                    st.shape = CScopeLeafShape {
-                        nrows: acc.nrows,
-                        nnull: acc.nnull,
-                        nzones: acc.nzones,
-                        nrise: acc.nrise,
-                    };
+                    (sift_rs_f2b_leaf_shape_step(&mut acc, rows, z.nnull, z.flags, z.lo_bits as i64, z.hi_bits as i64));
+                    st.shape =
+                        CScopeLeafShape { nrows: acc.nrows, nnull: acc.nnull, nzones: acc.nzones, nrise: acc.nrise };
                     st.min = acc.min;
                     st.max = acc.max;
                     st.prev = acc.prev;
@@ -470,13 +407,7 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
         let step = (total / CLUSTER_SAMPLE_GRANULES).max(1);
         let nsample = (total + step - 1) / step;
         let limit = u64::from(nsample) * u64::from(((*pm).nkeys / 8).max(2));
-        let mut runs = vec![
-            CEntHome {
-                entity_id: 0,
-                home: 0
-            };
-            SIFT_GRANULE_ROWS
-        ];
+        let mut runs = vec![CEntHome { entity_id: 0, home: 0 }; SIFT_GRANULE_ROWS];
         let mut homes = 0u64;
         for g in (0..total).step_by(step as usize) {
             let idx = sift_f2s_cursor_find(core::ptr::from_mut(scan).cast(), g);
@@ -492,10 +423,7 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
         if homes <= limit { want } else { 0 }
     }
 }
-pub(crate) unsafe fn sift_f2s_prepare_table_build(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-) {
+pub(crate) unsafe fn sift_f2s_prepare_table_build(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) {
     unsafe {
         let mut store = ptr::null_mut();
         let storage = CScopeStorageFull {
@@ -534,9 +462,7 @@ pub(crate) unsafe fn sift_f2s_input_buildable(
                 return false;
             }
             for i in 0..mr.n.max(0) as usize {
-                if sift_pg_w5b_part_l0_head(rel, mr.entries.byte_add(i * 192).cast())
-                    != INVALID_BLOCK_NUMBER
-                {
+                if sift_pg_w5b_part_l0_head(rel, mr.entries.byte_add(i * 192).cast()) != INVALID_BLOCK_NUMBER {
                     return false;
                 }
             }
@@ -550,15 +476,7 @@ pub(crate) unsafe fn sift_f2s_input_buildable(
         scan.input = input.cast();
         {
             let cur = sift_host_current_mcxt();
-            pg_rs_call(rel, |eb| {
-                sift_pg_mcxt_create(
-                    cur,
-                    c"sift scope build check".as_ptr(),
-                    false,
-                    &mut scan.cx,
-                    eb,
-                )
-            });
+            pg_rs_call(rel, |eb| sift_pg_mcxt_create(cur, c"sift scope build check".as_ptr(), false, &mut scan.cx, eb));
             if input.is_null() {
                 sift_f2s_capture((&raw mut scan).cast(), mr_ptr.cast(), 0);
             }
@@ -613,13 +531,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
                 let slot = &opt_slice(raw, n)[idx as usize];
                 Phase::PartRunsRows.visit();
                 let (mut count, mut rows) = (0, 0);
-                sift_f2s_part_shape(
-                    rel,
-                    (&raw const slot.d).cast(),
-                    slot.part_id as u32,
-                    &mut count,
-                    &mut rows,
-                );
+                sift_f2s_part_shape(rel, (&raw const slot.d).cast(), slot.part_id as u32, &mut count, &mut rows);
                 (count, rows)
             },
             |idx, g| {
@@ -631,11 +543,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
         extra + rows
     }
 }
-pub(crate) unsafe fn sift_f2s_granule_done(
-    p_ptr: *mut CScopeParts,
-    slot_ptr: *mut CScopeSlotFull,
-    g: u32,
-) {
+pub(crate) unsafe fn sift_f2s_granule_done(p_ptr: *mut CScopeParts, slot_ptr: *mut CScopeSlotFull, g: u32) {
     unsafe {
         let (p, slot) = (&*p_ptr, &*slot_ptr);
         let rows = u32::from((*sift_f2s_slot_gdesc(p_ptr, slot_ptr.cast(), g)).nrows);
@@ -649,21 +557,11 @@ pub(crate) unsafe fn sift_f2s_granule_done(
         sift_pg_w6b_granule_progress(rows, blocks, report);
     }
 }
-pub(super) fn build_serial(
-    scan: &mut CScopeCursor,
-    excl_leaf: i32,
-    spec: &CScopeBuildSpec,
-    dim_plan: &CScopeDimPlan,
-) {
+pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScopeBuildSpec, dim_plan: &CScopeDimPlan) {
     unsafe {
         let mut mem = CMemTracker::default();
         Phase::BuildSerial.visit();
-        sift_pg_w6b_mem_init_sub(
-            &mut mem,
-            c"scope_serial_scan".as_ptr(),
-            scan.cx,
-            spec.mem_budget,
-        );
+        sift_pg_w6b_mem_init_sub(&mut mem, c"scope_serial_scan".as_ptr(), scan.cx, spec.mem_budget);
         let b = sift_scope_build_begin(spec, scan.pm.cast());
         let granules = (*scan.input).granules;
         sift_f2s_dims_seed(b, core::ptr::from_ref(dim_plan).cast());
@@ -704,22 +602,14 @@ pub(super) fn build_serial(
         sift_pg_w6b_mem_end(&mut mem);
     }
 }
-unsafe extern "C" fn copy_handoff(
-    arg: *mut c_void,
-    sec_ptr: *const SiftScopeSectionC,
-    off: u64,
-    len: u64,
-) -> bool {
+unsafe extern "C" fn copy_handoff(arg: *mut c_void, sec_ptr: *const SiftScopeSectionC, off: u64, len: u64) -> bool {
     unsafe {
         let sec = &*sec_ptr;
         if sec.read as *const () as usize != sift_handoff_read as *const () as usize {
             return false;
         }
-        let lz4 = (&raw mut (*sec
-            .arg
-            .cast::<crate::scope::store::spill_handoff::CSiftHandoffReader>())
-        .lz4)
-            .cast::<c_void>();
+        let lz4 =
+            (&raw mut (*sec.arg.cast::<crate::scope::store::spill_handoff::CSiftHandoffReader>()).lz4).cast::<c_void>();
         sift_scpool_copy_blocks(arg, lz4, sec.off + off, len)
     }
 }

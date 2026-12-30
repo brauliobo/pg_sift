@@ -2,8 +2,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 const TOAST_PGLZ_COMPRESSION_ID: c_int = 0;
-pub type PlainToastReadFn =
-    unsafe extern "C" fn(arg: *mut c_void, dst: *mut u8, len: c_int) -> bool;
+pub type PlainToastReadFn = unsafe extern "C" fn(arg: *mut c_void, dst: *mut u8, len: c_int) -> bool;
 pub type PlainToastWriteFn = unsafe extern "C" fn(arg: *mut c_void, src: *const u8, len: c_int);
 struct ToastDecoder<R, W> {
     read: R,
@@ -51,8 +50,7 @@ where
         Ok(true)
     }
     unsafe fn matches(&mut self, distance: i32, mut count: i32) -> Result<bool, SiftError> {
-        if distance <= 0 || distance > self.off.min(self.mask as i32) || count > self.len - self.off
-        {
+        if distance <= 0 || distance > self.off.min(self.mask as i32) || count > self.len - self.off {
             return Ok(false);
         }
         let dist = distance as usize;
@@ -162,11 +160,7 @@ pub(crate) fn decode_toast_stream(
     mut write_fn: impl FnMut(&[u8]) -> Result<(), SiftError>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let win = if codec == TOAST_PGLZ_COMPRESSION_ID {
-            4096usize
-        } else {
-            65536usize
-        };
+        let win = if codec == TOAST_PGLZ_COMPRESSION_ID { 4096usize } else { 65536usize };
         let mut history = vec![0u8; win];
         let mut chunk = vec![0u8; BLCKSZ];
         let mut dec = ToastDecoder {
@@ -182,11 +176,7 @@ pub(crate) fn decode_toast_stream(
             off: 0,
             len,
         };
-        let ok = if codec == TOAST_PGLZ_COMPRESSION_ID {
-            dec.decode_pglz()?
-        } else {
-            dec.decode_lz4()?
-        };
+        let ok = if codec == TOAST_PGLZ_COMPRESSION_ID { dec.decode_pglz()? } else { dec.decode_lz4()? };
         if !ok {
             return Ok(false);
         }
@@ -213,11 +203,7 @@ pub unsafe extern "C" fn sift_toast_decode(
             },
             history,
             chunk,
-            mask: if codec == TOAST_PGLZ_COMPRESSION_ID {
-                4095
-            } else {
-                65535
-            },
+            mask: if codec == TOAST_PGLZ_COMPRESSION_ID { 4095 } else { 65535 },
             off: 0,
             len,
         };

@@ -1,13 +1,11 @@
 use crate::f2::cube::abi::{
-    KeyAccC, KeyExclAccC, NodeRecC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_L1_ROWBUF_FOLD_SMALL,
-    SIFT_L1_ROWBUF_KEEP, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_L1_MIN,
-    SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS, SIFT_SMETA_L1_MEAS_ONLY,
-    SiftBuildSpecSnapC, SiftBuildViewC, SiftMeasMaskC, SiftMemberFoldC, SiftMemberRunC,
-    SiftMonthMapEntryC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDictMapC,
-    SiftScopeGranCubeC, SiftScopeMonthTableC, SiftScopeNewestC, SiftScopeRowsC, SiftScopeSectionC,
-    SiftScopeShapeC, SiftTopKHeapC, StringInfoDataC, sift_f2a_allocset_create,
-    sift_f2a_bld_colz_available, sift_f2a_bld_env_info, sift_f2a_bld_mem_pressure_ok,
-    sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_spec_snap,
+    KeyAccC, KeyExclAccC, NodeRecC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_L1_ROWBUF_FOLD_SMALL, SIFT_L1_ROWBUF_KEEP,
+    SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_L1_MIN, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_SPILL_BLK,
+    SIFT_SCOPE_SPILL_SLOTS, SIFT_SMETA_L1_MEAS_ONLY, SiftBuildSpecSnapC, SiftBuildViewC, SiftMeasMaskC,
+    SiftMemberFoldC, SiftMemberRunC, SiftMonthMapEntryC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDictMapC,
+    SiftScopeGranCubeC, SiftScopeMonthTableC, SiftScopeNewestC, SiftScopeRowsC, SiftScopeSectionC, SiftScopeShapeC,
+    SiftTopKHeapC, StringInfoDataC, sift_f2a_allocset_create, sift_f2a_bld_colz_available, sift_f2a_bld_env_info,
+    sift_f2a_bld_mem_pressure_ok, sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_spec_snap,
     sift_f2a_bld_testing_before_evict, sift_f2a_bld_testing_fanout_folds, sift_f2a_bytes_read,
     sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
 };
@@ -16,23 +14,21 @@ use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::build_run::{sift_rs_f2a_sbld_cut_if_full, sift_rs_f2a_sbld_runs_allowed};
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::cube::{
-    scube_add_row_inner, scube_init_group_inner, scube_init_inner, sift_rs_f2a_scube_add_rows,
-    sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_get,
-    sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube, sift_scope_month_of, sift_scube_bytes,
-    sift_scube_free, sift_smonth_bytes, sift_smonth_free, sift_smonth_init, sift_smonth_sort,
+    scube_add_row_inner, scube_init_group_inner, scube_init_inner, sift_rs_f2a_scube_add_rows, sift_rs_f2a_scube_merge,
+    sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_get, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
+    sift_scope_month_of, sift_scube_bytes, sift_scube_free, sift_smonth_bytes, sift_smonth_free, sift_smonth_init,
+    sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dayblock::{
-    sift_day_time_ok, sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold,
-    sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge,
-    sift_scope_day_start, sift_scope_month_start, sift_sday_bytes, sift_sday_free, sift_sday_init,
+    sift_day_time_ok, sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_scube_merge_leaves,
+    sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge, sift_scope_day_start, sift_scope_month_start, sift_sday_bytes,
+    sift_sday_free, sift_sday_init,
 };
 use crate::f2::cube::extrema::mm_test;
 use crate::f2::cube::heap::{sift_mheap_remove, sift_mheap_set, sift_mheap_top};
 use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_pcontrib_flush_key;
-use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_read,
-};
+use crate::f2::cube::pool::{sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_read};
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc};
 use crate::host::sift_host_current_mcxt;
@@ -48,20 +44,15 @@ pub use fold::{
 };
 pub use unspill::{
     sift_rs_f2a_sbld_drop_l2_run, sift_rs_f2a_sbld_enforce_budget, sift_rs_f2a_sbld_ensure_excl,
-    sift_rs_f2a_sbld_evict_if_over, sift_rs_f2a_sbld_measure, sift_rs_f2a_sbld_over_budget,
-    sift_rs_f2a_sbld_room, sift_rs_f2a_sbld_unspill,
+    sift_rs_f2a_sbld_evict_if_over, sift_rs_f2a_sbld_measure, sift_rs_f2a_sbld_over_budget, sift_rs_f2a_sbld_room,
+    sift_rs_f2a_sbld_unspill,
 };
 #[inline]
 pub(crate) fn strinfo_init(s: &mut StringInfoDataC) {
     unsafe {
         let d = palloc(1024, false).cast::<c_char>();
         *d = 0;
-        *s = StringInfoDataC {
-            data: d,
-            len: 0,
-            maxlen: 1024,
-            cursor: 0,
-        };
+        *s = StringInfoDataC { data: d, len: 0, maxlen: 1024, cursor: 0 };
     }
 }
 #[inline]
@@ -73,10 +64,7 @@ pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const u8, len
         let sr = &mut *s;
         let cur_len = sr.len.max(0) as usize;
         let cur_max = sr.maxlen.max(0) as usize;
-        let Some(need) = cur_len
-            .checked_add(len)
-            .and_then(|n| n.checked_add(1))
-            .filter(|&n| n <= i32::MAX as usize)
+        let Some(need) = cur_len.checked_add(len).and_then(|n| n.checked_add(1)).filter(|&n| n <= i32::MAX as usize)
         else {
             sift_pg_base::guard::diverge_abort("StringInfo length overflow");
         };
@@ -135,11 +123,7 @@ pub(crate) fn sbld_meas_only_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
 }
 #[inline]
 pub(crate) fn sbld_l1_shape(sp: &SiftBuildSpecSnapC) -> SiftScopeShapeC {
-    if sbld_l1_meas_only(sp) {
-        sbld_meas_only_shape(sp.shape)
-    } else {
-        sp.shape
-    }
+    if sbld_l1_meas_only(sp) { sbld_meas_only_shape(sp.shape) } else { sp.shape }
 }
 #[inline]
 pub(crate) fn sbld_track_pcontrib(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> bool {
@@ -171,13 +155,7 @@ pub(crate) unsafe fn sbld_excl_free(e: &mut *mut KeyExclAccC) {
     if !p.is_null() {
         unsafe {
             let excl = &mut *p;
-            crate::f2::cube::free_excl_tables(
-                &mut excl.all,
-                None,
-                &mut excl.months,
-                &mut excl.days,
-                p.cast(),
-            );
+            crate::f2::cube::free_excl_tables(&mut excl.all, None, &mut excl.months, &mut excl.days, p.cast());
             *e = ptr::null_mut();
         }
     }
@@ -209,11 +187,7 @@ pub(crate) struct WireSlice<'a> {
 impl<'a> WireSlice<'a> {
     #[inline]
     pub fn new(data: &'a [u8]) -> Self {
-        Self {
-            data,
-            pos: 0,
-            bad: false,
-        }
+        Self { data, pos: 0, bad: false }
     }
     #[inline]
     pub fn get_var(&mut self) -> u64 {
@@ -259,8 +233,7 @@ fn ring_bytes(v: &SiftBuildViewC, k: &KeyAccC) -> usize {
             let cap = ring_s[q].cap as usize;
             n += cap * size_of::<SiftScopeNewestC>();
         }
-        n += (k.mmap.cap as usize) * size_of::<SiftMonthMapEntryC>()
-            + (k.mmap.ht_cap as usize) * size_of::<u32>();
+        n += (k.mmap.cap as usize) * size_of::<SiftMonthMapEntryC>() + (k.mmap.ht_cap as usize) * size_of::<u32>();
         for i in 0..(k.mmap.n as usize) {
             let cap = sift_pg_base::guard::opt_slice(k.mmap.e, k.mmap.n as usize)[i].cap as usize;
             n += cap * size_of::<u32>();
@@ -272,8 +245,7 @@ unsafe fn excl_base_bytes(e: *const KeyExclAccC) -> usize {
     if e.is_null() {
         return 0;
     }
-    size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>()
-        + unsafe { sift_scube_bytes(&(&*e).all) }
+    size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>() + unsafe { sift_scube_bytes(&(&*e).all) }
 }
 unsafe fn excl_l2m_bytes(e: *const KeyExclAccC) -> usize {
     if e.is_null() {
@@ -303,15 +275,11 @@ pub unsafe fn sift_rs_f2a_sbld_account(
                 + (kr.l1_rows.maxlen as usize)
                 + (kr.capmembers as usize) * size_of::<i64>()
                 + excl_acc_bytes(kr.l1_excl);
-            let l2m = sift_smonth_bytes(&kr.l2_months)
-                + sift_sday_bytes(&kr.l2_days)
-                + excl_l2m_bytes(kr.excl);
+            let l2m = sift_smonth_bytes(&kr.l2_months) + sift_sday_bytes(&kr.l2_days) + excl_l2m_bytes(kr.excl);
             (base, open, l2m)
         };
-        *v.live = (*v.live + base + open + l2m)
-            .wrapping_sub(kr.est_base)
-            .wrapping_sub(kr.est_open)
-            .wrapping_sub(kr.est_l2m);
+        *v.live =
+            (*v.live + base + open + l2m).wrapping_sub(kr.est_base).wrapping_sub(kr.est_open).wrapping_sub(kr.est_l2m);
         *v.open_live = (*v.open_live + open).wrapping_sub(kr.est_open);
         *v.l2m_live = (*v.l2m_live + l2m).wrapping_sub(kr.est_l2m);
         kr.est_base = base;
@@ -364,11 +332,7 @@ unsafe fn spill_head_write(
 ) -> Result<(), sift_host::SiftError> {
     let mut buf = [0u8; 1 + SPILL_HEAD_BYTES];
     let mut pos = 1usize;
-    put_varint(
-        &mut buf,
-        &mut pos,
-        u64::from(h.prev_file.wrapping_add(1) as u32),
-    );
+    put_varint(&mut buf, &mut pos, u64::from(h.prev_file.wrapping_add(1) as u32));
     put_varint(&mut buf, &mut pos, h.prev_off as u64);
     put_varint(&mut buf, &mut pos, u64::from(h.nmonths));
     put_varint(&mut buf, &mut pos, u64::from(h.nexcl_months));
@@ -387,10 +351,7 @@ unsafe fn spill_head_read(
     let mut len = 0u8;
     unsafe { sift_rs_f2a_scpool_read(pool, pos, 1, ptr::from_mut(&mut len).cast()) }?;
     if usize::from(len) > SPILL_HEAD_BYTES {
-        return Err(crate::err_of(
-            SiftStatus::ErrInvariant,
-            "scope summary: invalid spill header length",
-        ));
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: invalid spill header length"));
     }
     let mut buf = [0u8; SPILL_HEAD_BYTES];
     unsafe { sift_rs_f2a_scpool_read(pool, pos + 1, u64::from(len), buf.as_mut_ptr().cast()) }?;
@@ -402,10 +363,7 @@ unsafe fn spill_head_read(
     h.raw_bytes = c.get_var() as u32;
     h.comp_bytes = c.get_var() as u32;
     if c.bad || c.pos != c.data.len() {
-        return Err(crate::err_of(
-            SiftStatus::ErrInvariant,
-            "scope summary: damaged spill header",
-        ));
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: damaged spill header"));
     }
     *next_pos = pos + 1 + u64::from(len);
     Ok(())
@@ -418,10 +376,7 @@ unsafe fn unspill_months(
     unsafe {
         let (spills_open, kr) = (*v.spills_open, &mut *k);
         if !spills_open || kr.spill_file < 0 {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope summary: could not seek the spill pool",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: could not seek the spill pool"));
         }
         let mut h = SpillHead::default();
         let mut pos = 0u64;
@@ -452,10 +407,7 @@ unsafe fn unspill_months(
                 cubes.len(),
             );
             if !ok {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope summary: damaged spill frame",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: damaged spill frame"));
             }
         } else if h.raw_bytes > 0 {
             read_spill(&mut cubes[..h.raw_bytes as usize])?;
@@ -480,31 +432,17 @@ unsafe fn unspill_months(
                 if !ok {
                     return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
                 }
-                let res = sift_rs_f2a_smonth_merge_cube(
-                    dst,
-                    sp.shape,
-                    dir[2 * i] as i32,
-                    &raw const cube,
-                    ptr::null(),
-                );
+                let res = sift_rs_f2a_smonth_merge_cube(dst, sp.shape, dir[2 * i] as i32, &raw const cube, ptr::null());
                 sift_scube_free(&raw mut cube);
                 res?;
                 off += clen as usize;
             }
             Ok(())
         };
-        merge_range(
-            0..(h.nmonths as usize),
-            &mut kr.l2_months,
-            "scope summary: a damaged spilled month cube",
-        )?;
+        merge_range(0..(h.nmonths as usize), &mut kr.l2_months, "scope summary: a damaged spilled month cube")?;
         if (h.nmonths as usize) < ntotal {
             let excl_months = &mut (&mut *kr.excl).months;
-            merge_range(
-                (h.nmonths as usize)..ntotal,
-                excl_months,
-                "scope summary: a damaged spilled excl month cube",
-            )?;
+            merge_range((h.nmonths as usize)..ntotal, excl_months, "scope summary: a damaged spilled excl month cube")?;
         }
         kr.spill_file = h.prev_file;
         kr.spill_off = h.prev_off;
@@ -553,16 +491,7 @@ unsafe fn read_spill_node_days(
             nd.block_off + u64::from(d.excl_off),
             d.excl_len,
             "scope build: damaged spilled L1 excl block",
-            |bytes, ok| {
-                sift_rs_f2a_l1_excl_fold(
-                    bytes,
-                    d.excl_len,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    excl_days,
-                    ok,
-                )
-            },
+            |bytes, ok| sift_rs_f2a_l1_excl_fold(bytes, d.excl_len, ptr::null_mut(), ptr::null_mut(), excl_days, ok),
         )
     }
 }

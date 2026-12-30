@@ -1,11 +1,10 @@
 use crate::abi::consts::BT_EQUAL_STRATEGY;
 use crate::abi::consts::{BT_GREATER_STRATEGY, BT_LESS_STRATEGY};
 pub(crate) use crate::crt::host::store::{
-    sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info,
-    sift_qual_host_commute_opexpr, sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip,
-    sift_qual_host_copy_opexpr, sift_qual_host_copy_saop_strip_lhs,
-    sift_qual_host_deconstruct_datum_array, sift_qual_host_elem_type, sift_qual_host_f4_is_nan,
-    sift_qual_host_f8_is_nan, sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
+    sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info, sift_qual_host_commute_opexpr,
+    sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip, sift_qual_host_copy_opexpr,
+    sift_qual_host_copy_saop_strip_lhs, sift_qual_host_deconstruct_datum_array, sift_qual_host_elem_type,
+    sift_qual_host_f4_is_nan, sift_qual_host_f8_is_nan, sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
     sift_qual_host_numeric_exact, sift_qual_host_op_strategy, sift_qual_host_opexpr_opno,
     sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var,
 };
@@ -13,8 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_STR};
 use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
-    TIMESTAMPTZOID,
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
 const QUAL_KIND_VAR_OR_BOOL: u32 = 1;
@@ -35,10 +33,7 @@ pub struct CTableColInfo {
 }
 #[inline]
 const fn table_const_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-    )
+    matches!(typid, BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 #[inline]
 const fn table_key_type(typid: u32) -> bool {
@@ -60,13 +55,7 @@ pub unsafe extern "C" fn sift_store_table_col_exact(schema: *const c_void, attno
         && info.store != SIFT_COLS_STR
         && !info.is_varlena_timetz_other
 }
-fn table_value_exact(
-    coltype: u32,
-    scale: c_int,
-    typid: u32,
-    datum: usize,
-    eq: bool,
-) -> Result<bool, SiftError> {
+fn table_value_exact(coltype: u32, scale: c_int, typid: u32, datum: usize, eq: bool) -> Result<bool, SiftError> {
     match typid {
         FLOAT4OID => Ok(!sift_qual_host_f4_is_nan(datum)),
         FLOAT8OID => Ok(!sift_qual_host_f8_is_nan(datum)),
@@ -98,10 +87,7 @@ pub(crate) unsafe fn sift_rs_store_table_operand_exact(
         })
     }
 }
-fn table_column(
-    schema: *const sift_abi::handles::SiftColSchema,
-    node: *mut sift_abi::PgNode,
-) -> i16 {
+fn table_column(schema: *const sift_abi::handles::SiftColSchema, node: *mut sift_abi::PgNode) -> i16 {
     unsafe {
         let (mut is_var, mut levelsup, mut attno) = (false, 0u32, 0i16);
         sift_qual_host_strip_var(node, &mut is_var, &mut levelsup, &mut attno);
@@ -140,12 +126,7 @@ fn table_compare(
         if !(BT_LESS_STRATEGY..=BT_GREATER_STRATEGY).contains(&strat) {
             return Ok(ptr::null_mut());
         }
-        if !sift_rs_store_table_operand_exact(
-            ltype,
-            info.scale,
-            r,
-            strat == BT_EQUAL_STRATEGY as i32,
-        )? {
+        if !sift_rs_store_table_operand_exact(ltype, info.scale, r, strat == BT_EQUAL_STRATEGY as i32)? {
             return Ok(ptr::null_mut());
         }
         sift_qual_host_opexpr_strip_lhs(q, l);
@@ -178,10 +159,7 @@ fn table_in_list(
             return Ok(ptr::null_mut());
         }
         let (el, nl, n) = sift_qual_host_deconstruct_datum_array(rdatum, ltype)?;
-        for (i, &is_elem_null) in sift_pg_base::guard::opt_slice(nl, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &is_elem_null) in sift_pg_base::guard::opt_slice(nl, n.max(0) as usize).iter().enumerate() {
             if !is_elem_null {
                 let elem_datum = *el.add(i);
                 if !table_value_exact(ltype, info.scale, ltype, elem_datum, true)? {

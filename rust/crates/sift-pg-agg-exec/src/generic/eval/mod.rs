@@ -30,8 +30,7 @@ pub use sift_pg_base::abi::consts::INTERNALOID;
 use sift_pg_base::abi::consts::RECORDOID;
 const WHY_DISTINCT: &CStr = c"DISTINCT keeps the values of a group in one sort or set";
 const WHY_ORDER: &CStr = c"the ORDER BY of its inputs keeps the values of a group in one sort";
-const WHY_UNBOUNDED: &CStr =
-    c"its state grows with the rows of a group, and a record of the workers carries one state";
+const WHY_UNBOUNDED: &CStr = c"its state grows with the rows of a group, and a record of the workers carries one state";
 const WHY_NO_COMBINE: &CStr = c"its partial states cannot be carried and combined";
 const WHY_UNSAFE: &CStr = c"a function of it is not parallel safe";
 /// C-ABI mirror of `AggAcc` (`src/agg/accumulator.h`).
@@ -137,10 +136,7 @@ fn stable_arg(e: u64) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    Ok(!tree_has_any_tag(
-        e,
-        &[TAG_PARAM, TAG_AGGREF, TAG_WINDOWFUNC],
-    )?)
+    Ok(!tree_has_any_tag(e, &[TAG_PARAM, TAG_AGGREF, TAG_WINDOWFUNC])?)
 }
 fn sort_kb_of(spec: &CSiftAggSpec) -> Result<c_int, SiftError> {
     let genref = (spec.genref).cast::<sift_abi::PgList>();
@@ -186,11 +182,7 @@ fn end_inputs(ga: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 fn begin_inputs(ga: *mut c_void, cx: *mut c_void, kb: c_int) -> Result<(), SiftError> {
-    let sort = crate::abi::pg_leaves::u64_p::<c_void>(gensort_begin(
-        ga as usize as u64,
-        cx as usize as u64,
-        kb,
-    )?);
+    let sort = crate::abi::pg_leaves::u64_p::<c_void>(gensort_begin(ga as usize as u64, cx as usize as u64, kb)?);
     let _ = crate::host::s1_open_mode_table(ga, sort, cx as usize as u64, kb as u32 as u64)?;
     Ok(())
 }
@@ -226,24 +218,13 @@ pub fn gen_advance(
         }
         for k in 0..ntrans {
             let (av, an) = (*args.add(k), *nulls.add(k));
-            let _ =
-                crate::host::s1_set_transition_argument(ag, ga, (k + 1) as u64, av, u64::from(an))?;
+            let _ = crate::host::s1_set_transition_argument(ag, ga, (k + 1) as u64, av, u64::from(an))?;
         }
-        let _ = crate::host::s1_call_transition(
-            ag,
-            ga,
-            (acc.cast::<c_void>()) as usize as u64,
-            f as u64,
-        )?;
+        let _ = crate::host::s1_call_transition(ag, ga, (acc.cast::<c_void>()) as usize as u64, f as u64)?;
         Ok(())
     }
 }
-pub fn gen_combine(
-    ag: *mut c_void,
-    j: c_int,
-    d: *mut CAggAcc,
-    s: *const CAggAcc,
-) -> Result<(), SiftError> {
+pub fn gen_combine(ag: *mut c_void, j: c_int, d: *mut CAggAcc, s: *const CAggAcc) -> Result<(), SiftError> {
     let (da, sa, ga) = unsafe {
         let ag = &*ag.cast::<CAggGen>();
         (&mut *d, &*s, (*ag.agg.add(j as usize)).cast::<c_void>())
@@ -274,12 +255,7 @@ pub fn gen_combine(
     )?;
     Ok(())
 }
-fn eval_final(
-    ag: *mut c_void,
-    ga: *mut c_void,
-    acc: *mut CAggAcc,
-    switch_tmp: bool,
-) -> Result<(u64, bool), SiftError> {
+fn eval_final(ag: *mut c_void, ga: *mut c_void, acc: *mut CAggAcc, switch_tmp: bool) -> Result<(u64, bool), SiftError> {
     if (unsafe { (*acc).n } & AGGGEN_INIT) == 0 {
         init_acc(ag, ga, acc)?;
     }
@@ -298,12 +274,7 @@ fn eval_final(
     if fstrict && anynull {
         return Ok((0, true));
     }
-    let out = crate::host::s1_call_final(
-        ag,
-        ga,
-        (acc.cast::<c_void>()) as usize as u64,
-        u64::from(switch_tmp),
-    )?;
+    let out = crate::host::s1_call_final(ag, ga, (acc.cast::<c_void>()) as usize as u64, u64::from(switch_tmp))?;
     Ok((out.0, out.1 != 0))
 }
 pub fn gen_keep_result(
@@ -324,22 +295,16 @@ pub fn gen_keep_result(
             let sz = crate::host::s1_datum_size(value, 0, i64::from(rlen as u16 as u64 as i16))?;
             let used = crate::host::s1_allocated(res_cx, 1)?;
             to_file = limit != u64::MAX && (used >= limit || sz > limit - used);
-            let dst_cx = if to_file {
-                crate::host::s1_tuple_memory(tmp)
-            } else {
-                res_cx
-            };
+            let dst_cx = if to_file { crate::host::s1_tuple_memory(tmp) } else { res_cx };
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dst_cx.cast());
             if to_file {
-                let exp = rlen == -1
-                    && crate::host::s1_expanded(crate::abi::pg_leaves::u64_p(value))? != 0;
+                let exp = rlen == -1 && crate::host::s1_expanded(crate::abi::pg_leaves::u64_p(value))? != 0;
                 let flat = if exp {
                     crate::host::s1_copy_datum(value, 0, i64::from(rlen as u16 as u64 as i16))?
                 } else {
                     value
                 };
-                let n = crate::host::s1_datum_size(flat, 0, i64::from(rlen as u16 as u64 as i16))?
-                    as usize;
+                let n = crate::host::s1_datum_size(flat, 0, i64::from(rlen as u16 as u64 as i16))? as usize;
                 let mut rf = ag.results;
                 if rf.is_null() {
                     {
@@ -349,13 +314,8 @@ pub fn gen_keep_result(
                     ag.results = rf;
                 }
                 let pos = crate::host::s1_spill_tell(rf)?;
-                let _ = crate::host::s1_spill_write(
-                    rf,
-                    void_ptr(&raw const n),
-                    size_of::<usize>() as u64,
-                )?;
-                let _ =
-                    crate::host::s1_spill_write(rf, crate::abi::pg_leaves::u64_p(flat), n as u64)?;
+                let _ = crate::host::s1_spill_write(rf, void_ptr(&raw const n), size_of::<usize>() as u64)?;
+                let _ = crate::host::s1_spill_write(rf, crate::abi::pg_leaves::u64_p(flat), n as u64)?;
                 if exp {
                     let _ = crate::host::s1_free(crate::abi::pg_leaves::u64_p(flat))?;
                 }
@@ -370,9 +330,7 @@ pub fn gen_keep_result(
         }
         let a = &mut *acc;
         a.v0 = value;
-        a.n = AGGGEN_DONE
-            | if isnull { AGGGEN_RNULL } else { 0 }
-            | if to_file { AGGGEN_FILE } else { 0 };
+        a.n = AGGGEN_DONE | if isnull { AGGGEN_RNULL } else { 0 } | if to_file { AGGGEN_FILE } else { 0 };
         Ok(())
     }
 }
@@ -386,12 +344,7 @@ pub fn gen_final(ag: *mut c_void, ga: *mut c_void, acc: *mut CAggAcc) -> Result<
     }
     Ok(())
 }
-fn gen_state_put(
-    ag: *mut c_void,
-    j: c_int,
-    acc: *const CAggAcc,
-    buf: u64,
-) -> Result<(), SiftError> {
+fn gen_state_put(ag: *mut c_void, j: c_int, acc: *const CAggAcc, buf: u64) -> Result<(), SiftError> {
     let (a, ga) = unsafe {
         let ag = &*ag.cast::<CAggGen>();
         (&*acc, (*ag.agg.add(j as usize)).cast::<c_void>())
@@ -417,12 +370,7 @@ fn gen_state_take(
         let ga_u64 = ga.cast::<c_void>();
         if (*ga).sorted {
             return Ok(if s.v1 != 0 {
-                crate::host::s1_take_ordered_state(
-                    ag_u64,
-                    ga_u64,
-                    (dst.cast::<c_void>()) as usize as u64,
-                    tail,
-                )?
+                crate::host::s1_take_ordered_state(ag_u64, ga_u64, (dst.cast::<c_void>()) as usize as u64, tail)?
             } else {
                 tail
             });

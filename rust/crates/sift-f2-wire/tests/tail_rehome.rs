@@ -22,11 +22,7 @@ struct Fake {
 
 impl Fake {
     fn file() -> Self {
-        Self {
-            used: 3,
-            version: 1,
-            ..Self::default()
-        }
+        Self { used: 3, version: 1, ..Self::default() }
     }
 }
 
@@ -91,12 +87,7 @@ impl Host for Fake {
         Ok(500)
     }
     fn space(&mut self) -> Result<Space, ()> {
-        Ok(Space {
-            nblocks: 1000,
-            reusable: 500,
-            meta_free: 16,
-            ..Space::default()
-        })
+        Ok(Space { nblocks: 1000, reusable: 500, meta_free: 16, ..Space::default() })
     }
     fn suffix_matured(&mut self, _: u32) -> Result<u64, ()> {
         Ok(0)
@@ -127,11 +118,7 @@ impl Host for Fake {
         let has_scope = self.pinned_events > 0 || self.collect_lineage_on_resume;
         let scope_done = !self.collect_lineage_on_resume || self.pinned_events <= 1;
         Ok(Collected {
-            holders: if self.pinned_events > 0 && self.collect_lineage_on_resume {
-                1
-            } else {
-                2
-            },
+            holders: if self.pinned_events > 0 && self.collect_lineage_on_resume { 1 } else { 2 },
             lists: 1,
             scope: i32::from(has_scope && scope_done),
             checkpoint,
@@ -155,10 +142,7 @@ impl Host for Fake {
     }
     fn open_window(&mut self) -> Result<Lock, ()> {
         self.open += i32::from(!self.busy);
-        Ok(Lock {
-            lock_skipped: self.busy,
-            standby_skipped: false,
-        })
+        Ok(Lock { lock_skipped: self.busy, standby_skipped: false })
     }
     fn note_lock_yield(&mut self, _: bool) -> Result<(), ()> {
         Ok(())
@@ -197,36 +181,22 @@ fn run(mut host: Fake) -> Outcome {
     let (mut stats, mut skipped) = (Stats::default(), false);
     let done = rehome::run(&mut host, &mut stats, &mut skipped).expect("the fake never fails");
     assert_eq!(host.open, 0, "every locked window is closed");
-    Outcome {
-        done,
-        skipped,
-        stats,
-        host,
-    }
+    Outcome { done, skipped, stats, host }
 }
 
 #[test]
 fn a_run_moves_the_holders_then_the_owners_and_cuts_the_file() {
     let out = run(Fake::file());
     assert!(out.done && !out.skipped);
-    assert_eq!(
-        out.host.log,
-        ["collect", "owners", "shrink", "shrink", "io"]
-    );
-    assert_eq!(
-        (out.stats.windows, out.stats.holders, out.stats.moved),
-        (2, 2, 3)
-    );
+    assert_eq!(out.host.log, ["collect", "owners", "shrink", "shrink", "io"]);
+    assert_eq!((out.stats.windows, out.stats.holders, out.stats.moved), (2, 2, 3));
     assert_eq!(out.stats.before, 1000);
     assert_eq!(out.stats.reason, rehome::COMPLETE.as_ptr());
 }
 
 #[test]
 fn a_split_list_is_relisted_between_two_windows() {
-    let out = run(Fake {
-        split_list: true,
-        ..Fake::file()
-    });
+    let out = run(Fake { split_list: true, ..Fake::file() });
     assert!(out.done);
     assert_eq!(out.host.log[..3], ["collect", "relist", "collect"]);
     assert_eq!(out.stats.checkpoints, 1);
@@ -234,25 +204,16 @@ fn a_split_list_is_relisted_between_two_windows() {
 
 #[test]
 fn a_reader_a_busy_lock_and_a_changed_directory_defer_the_run() {
-    let reader = run(Fake {
-        reader: true,
-        ..Fake::file()
-    });
+    let reader = run(Fake { reader: true, ..Fake::file() });
     assert!(reader.done && reader.host.log.is_empty());
     assert_eq!(reader.stats.reason, rehome::READER.as_ptr());
 
-    let busy = run(Fake {
-        busy: true,
-        ..Fake::file()
-    });
+    let busy = run(Fake { busy: true, ..Fake::file() });
     assert!(!busy.done && busy.skipped);
     assert_eq!(busy.stats.requests, 1);
     assert_eq!(busy.stats.reason, rehome::BUSY.as_ptr());
 
-    let changed = run(Fake {
-        moves_under_window: true,
-        ..Fake::file()
-    });
+    let changed = run(Fake { moves_under_window: true, ..Fake::file() });
     assert!(!changed.done);
     assert_eq!(changed.stats.changes, 1);
     assert_eq!(changed.stats.reason, rehome::CHANGED.as_ptr());
@@ -262,24 +223,14 @@ fn a_reader_a_busy_lock_and_a_changed_directory_defer_the_run() {
 fn resumed_lineage_events_unpin_trailing_slab_across_windows() {
     // When lineage events are skipped during resuming collection, the trailing
     // slab remains permanently pinned (`reason = PINNED`).
-    let pinned = run(Fake {
-        used: 2,
-        pinned_events: 2,
-        collect_lineage_on_resume: false,
-        ..Fake::file()
-    });
+    let pinned = run(Fake { used: 2, pinned_events: 2, collect_lineage_on_resume: false, ..Fake::file() });
     assert!(pinned.done);
     assert_eq!(pinned.stats.reason, rehome::PINNED.as_ptr());
     assert_eq!(pinned.host.used, 2);
 
     // When lineage events are collected across resumed windows, every pinning
     // event header is rehomed and the run completes (`reason = COMPLETE`).
-    let unpinned = run(Fake {
-        used: 2,
-        pinned_events: 2,
-        collect_lineage_on_resume: true,
-        ..Fake::file()
-    });
+    let unpinned = run(Fake { used: 2, pinned_events: 2, collect_lineage_on_resume: true, ..Fake::file() });
     assert!(unpinned.done && !unpinned.skipped);
     assert_eq!(unpinned.stats.reason, rehome::COMPLETE.as_ptr());
     assert_eq!(unpinned.host.used, 0);

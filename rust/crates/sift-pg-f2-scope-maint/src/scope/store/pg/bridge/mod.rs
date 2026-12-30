@@ -56,15 +56,7 @@ pub(crate) unsafe fn sift_pg_over_decode_rows<R>(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::ent_rt::sift_f2s_decode_rows(
-                p,
-                s.cast(),
-                g,
-                rows,
-                n,
-                false,
-                r.cast(),
-            );
+            crate::scope::store::ent_rt::sift_f2s_decode_rows(p, s.cast(), g, rows, n, false, r.cast());
         })
     }
 }
@@ -80,15 +72,7 @@ pub(crate) unsafe fn sift_pg_decode_cols(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::ent_rt::sift_f2s_decode_cols(
-                p.cast(),
-                s.cast(),
-                g,
-                at,
-                n,
-                need,
-                r.cast(),
-            );
+            crate::scope::store::ent_rt::sift_f2s_decode_cols(p.cast(), s.cast(), g, at, n, need, r.cast());
         })
     }
 }
@@ -101,12 +85,7 @@ pub(crate) unsafe fn sift_pg_storage_cfg_build(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::scope_open_rt::sift_f2s_storage_cfg(
-                st,
-                store.cast(),
-                ord,
-                cfg.cast(),
-            );
+            crate::scope::store::scope_open_rt::sift_f2s_storage_cfg(st, store.cast(), ord, cfg.cast());
         })
     }
 }
@@ -150,11 +129,7 @@ pub(crate) unsafe fn sift_pg_slot_phys_direct(
                     ptr::null_mut(),
                 );
             }
-            *phys_out = if !direct_only || map.is_null() || mode == 0 {
-                phys
-            } else {
-                -1
-            };
+            *phys_out = if !direct_only || map.is_null() || mode == 0 { phys } else { -1 };
         }
         st
     })
@@ -184,17 +159,7 @@ pub(crate) unsafe fn sift_pg_view_open_project(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::slot_rt::sift_f2s_view_open(
-                gv.cast(),
-                p,
-                s.cast(),
-                gi,
-                want,
-                false,
-                false,
-                mp,
-                ep,
-            );
+            crate::scope::store::slot_rt::sift_f2s_view_open(gv.cast(), p, s.cast(), gi, want, false, false, mp, ep);
             crate::scope::store::slot_rt::sift_f2s_view_project_all(gv.cast());
         })
     }
@@ -223,9 +188,7 @@ pub(crate) unsafe fn sift_pg_dims_finalize(
     unsafe {
         *ok_out = false;
         crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::scope::store::lineage::api::sift_f2s_dims_finalize(
-                raw, nraw, cfg, spec, plan,
-            )
+            *ok_out = crate::scope::store::lineage::api::sift_f2s_dims_finalize(raw, nraw, cfg, spec, plan)
         })
     }
 }
@@ -262,16 +225,7 @@ pub(crate) unsafe fn sift_pg_over_read_mask(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pp = &*p;
-        sift_pg_w5a_read_mask(
-            p,
-            pp.meta,
-            pp.fkeys,
-            pp.nfkeys,
-            pp.changed,
-            pp.nchanged,
-            sp,
-            mask_out,
-        )
+        sift_pg_w5a_read_mask(p, pp.meta, pp.fkeys, pp.nfkeys, pp.changed, pp.nchanged, sp, mask_out)
     }
 }
 #[inline]
@@ -287,9 +241,7 @@ pub(crate) unsafe fn sift_pg_w5a_read_mask(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::route_rt::sift_f2s_read_mask(
-                p, m, keys, nkeys, changed, nchanged, span, mask,
-            );
+            crate::scope::store::route_rt::sift_f2s_read_mask(p, m, keys, nkeys, changed, nchanged, span, mask);
         })
     }
 }
@@ -303,12 +255,7 @@ pub(crate) unsafe fn sift_pg_over_slot_part(
         if sl.part.is_null() {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p));
             let mut pt = ptr::null_mut();
-            let st = sift_pg_part_open_desc(
-                (*p).rel,
-                (&raw const sl.d).cast(),
-                sl.part_id as u32,
-                &mut pt,
-            );
+            let st = sift_pg_part_open_desc((*p).rel, (&raw const sl.d).cast(), sl.part_id as u32, &mut pt);
             drop(_mcxt);
             st?;
             sl.part = pt;
@@ -351,8 +298,7 @@ pub(crate) unsafe fn sift_pg_over_dv_meta_excludes(
         let sc = &*pp.sc;
         let (mut tc0, mut tc1, mut tcol) = (0i32, 0i32, 0i32);
         sift_pg_w5a_store_time_cols(pp.store.cast(), &mut tc0, &mut tc1, &mut tcol);
-        if sl.d.col_delta_blk != INVALID_BLOCK_NUMBER || sc.time_leaf < 0 || tc0 - 1 != sc.time_leaf
-        {
+        if sl.d.col_delta_blk != INVALID_BLOCK_NUMBER || sc.time_leaf < 0 || tc0 - 1 != sc.time_leaf {
             *out = false;
             return Ok(());
         }
@@ -422,14 +368,7 @@ pub(crate) unsafe fn sift_pg_over_live_cube_store(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::over::delta_rt::sift_f2s_live_cube_store(
-                p,
-                key,
-                month,
-                ue,
-                dist,
-                cube.cast(),
-            );
+            crate::scope::store::over::delta_rt::sift_f2s_live_cube_store(p, key, month, ue, dist, cube.cast());
         })
     }
 }

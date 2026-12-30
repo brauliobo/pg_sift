@@ -16,9 +16,7 @@ fn ref_canonical(ndims: usize, nm: u16, keys: &[i64]) -> (u16, [i64; 16]) {
 }
 
 fn next_rng(state: &mut u64) -> u64 {
-    *state = state
-        .wrapping_mul(6_364_136_223_846_793_005)
-        .wrapping_add(1_442_695_040_888_963_407);
+    *state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
     *state ^ (*state >> 31)
 }
 
@@ -32,11 +30,7 @@ fn rollup_cell_index_parity_across_1_to_16_dims() {
         let mut exp_fcnt = vec![0u64; nrcells];
         let mut stored: Vec<(u16, [i64; 16])> = Vec::with_capacity(nrcells);
 
-        let nm_mask = if ndims == 16 {
-            u16::MAX
-        } else {
-            (1u16 << ndims) - 1
-        };
+        let nm_mask = if ndims == 16 { u16::MAX } else { (1u16 << ndims) - 1 };
 
         for rc in 0..nrcells as u32 {
             let mut keys = [0i64; 16];
@@ -49,11 +43,7 @@ fn rollup_cell_index_parity_across_1_to_16_dims() {
                     _ => (next_rng(&mut rng) as i64) % 97,
                 };
             }
-            let nm = if rc % 5 == 0 {
-                (next_rng(&mut rng) as u16) & nm_mask
-            } else {
-                0
-            };
+            let nm = if rc % 5 == 0 { (next_rng(&mut rng) as u16) & nm_mask } else { 0 };
             // Put garbage in null slots to confirm canonical masking ignores them.
             let mut dirty_keys = keys;
             for (d, slot) in dirty_keys.iter_mut().enumerate().take(ndims) {
@@ -134,20 +124,13 @@ fn rollup_cell_index_parity_across_1_to_16_dims() {
         }
 
         for (rc, &want_sum) in exp_fcnt.iter().enumerate() {
-            assert_eq!(
-                idx.sum_fcnt_of(rc as u32),
-                want_sum,
-                "ndims={ndims} rc={rc}"
-            );
+            assert_eq!(idx.sum_fcnt_of(rc as u32), want_sum, "ndims={ndims} rc={rc}");
         }
 
         // Absent key probe must return None.
         let miss_keys = [0x7FFF_1234_5678_9ABCi64; 16];
         let id_map: [i32; 16] = core::array::from_fn(|d| d as i32);
-        assert_eq!(
-            idx.project_and_lookup(ndims, 0, &miss_keys[..ndims], 99, &id_map[..ndims]),
-            None
-        );
+        assert_eq!(idx.project_and_lookup(ndims, 0, &miss_keys[..ndims], 99, &id_map[..ndims]), None);
     }
 }
 
@@ -169,10 +152,7 @@ fn rollup_cell_index_dynamic_resizes_and_zero_dims() {
         let k = [i64::from(i), i64::from(i) * 7 - 500, i64::from(i % 13)];
         assert_eq!(idx.project_and_lookup(3, 0, &k, 99, &id_map), Some(i));
     }
-    assert_eq!(
-        idx.project_and_lookup(3, 0, &[9999, 0, 0], 99, &id_map),
-        None
-    );
+    assert_eq!(idx.project_and_lookup(3, 0, &[9999, 0, 0], 99, &id_map), None);
 
     // Default / 0-dim edge case.
     let mut z = RollupCellIndex::default();

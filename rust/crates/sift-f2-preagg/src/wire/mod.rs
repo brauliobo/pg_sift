@@ -37,8 +37,8 @@ pub const SIFT_PAG_HAS_DIM_NULLS_ANY: u32 = 1 << 6;
 pub const SIFT_PAG_NULLS_HAS_ZERO: u16 = 0x8000;
 
 pub use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND,
-    SIFT_PCUBE_LIST, SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED,
+    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PCUBE_LIST,
+    SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED,
 };
 
 pub const SIFT_PM_HAS_NAN: u32 = 1 << 0;
@@ -228,8 +228,7 @@ impl<'a> Span<'a> {
             return Some(u64::from(b & 0x7f) | (u64::from(second) << 7));
         }
         let third = *self.data.get(self.pos + 2)?;
-        let low =
-            u64::from(b & 0x7f) | (u64::from(second & 0x7f) << 7) | (u64::from(third & 0x7f) << 14);
+        let low = u64::from(b & 0x7f) | (u64::from(second & 0x7f) << 7) | (u64::from(third & 0x7f) << 14);
         if third < 0x80 {
             self.pos += 3;
             return Some(low);
@@ -262,10 +261,7 @@ impl<'a> Span<'a> {
 
 #[inline]
 pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
-    SiftError::corrupt_index(format!(
-        "The pre-aggregate section of a part is damaged: {}",
-        msg.into()
-    ))
+    SiftError::corrupt_index(format!("The pre-aggregate section of a part is damaged: {}", msg.into()))
 }
 
 /// Dimension kinds (`SiftPreaggDimKind`).
@@ -467,15 +463,7 @@ impl PreaggSecHdr {
         let flags = sp.read_u32_le().ok_or_else(|| corrupt("header"))?;
         let cubes_off = sp.read_u64_le().ok_or_else(|| corrupt("header"))?;
         let dist_off = sp.read_u64_le().ok_or_else(|| corrupt("header"))?;
-        Ok(Self {
-            magic,
-            version,
-            ncubes,
-            ngranules,
-            flags,
-            cubes_off,
-            dist_off,
-        })
+        Ok(Self { magic, version, ncubes, ngranules, flags, cubes_off, dist_off })
     }
 
     pub fn encode_into(&self, out: &mut Vec<u8>) {

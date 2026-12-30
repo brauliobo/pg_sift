@@ -47,22 +47,16 @@ pub extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
 pub unsafe extern "C" fn sift_host_free(_ptr: *mut c_void) {}
 
 use sift_pg_agg_exec::distinct::dict_seen::{
-    CSiftDictSrc, sift_dictseen_fits, sift_rs_dictseen_batch, sift_rs_dictseen_count,
-    sift_rs_dictseen_create, sift_rs_dictseen_drain, sift_rs_dictseen_drop, sift_rs_dictseen_exact,
-    sift_rs_dictseen_next_emit,
+    CSiftDictSrc, sift_dictseen_fits, sift_rs_dictseen_batch, sift_rs_dictseen_count, sift_rs_dictseen_create,
+    sift_rs_dictseen_drain, sift_rs_dictseen_drop, sift_rs_dictseen_exact, sift_rs_dictseen_next_emit,
 };
-use sift_pg_agg_exec::distinct::key::{
-    sift_distinct_f64_bits, sift_distinct_type_ok, sift_dkey_datum_type,
-};
+use sift_pg_agg_exec::distinct::key::{sift_distinct_f64_bits, sift_distinct_type_ok, sift_dkey_datum_type};
 use sift_pg_agg_exec::f2::bridge_stream::sift_f2_tid_range_excludes;
 use sift_pg_agg_exec::f2::prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
-use sift_pg_agg_exec::group::cmp::{
-    CSiftArena, CSiftCompact, cmp_bytes, cmp_init, cmp_intern_h, cmp_layout,
-};
+use sift_pg_agg_exec::group::cmp::{CSiftArena, CSiftCompact, cmp_bytes, cmp_init, cmp_intern_h, cmp_layout};
 use sift_pg_agg_exec::hash::table::{sift_hash_bytes, sift_ht_match16, sift_ht_match16_scalar};
 use sift_pg_agg_exec::par::keytab::{
-    CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init,
-    sift_keytab_intern_hashed,
+    CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init, sift_keytab_intern_hashed,
 };
 use sift_pg_agg_exec::par::plan::{CSiftAggParInput, sift_agg_par_choose_strategy};
 use sift_pg_agg_exec::scan::gather::{sift_gather_width, sift_vec_gather};
@@ -99,14 +93,7 @@ fn gather_width_and_rows() {
     let mut out = src;
     // SAFETY: all buffers are stack-allocated and valid for 4 elements.
     unsafe {
-        sift_vec_gather(
-            &mut out,
-            out_valid.as_mut_ptr(),
-            out_vals.as_mut_ptr().cast(),
-            &src,
-            idx.as_ptr(),
-            4,
-        );
+        sift_vec_gather(&mut out, out_valid.as_mut_ptr(), out_vals.as_mut_ptr().cast(), &src, idx.as_ptr(), 4);
     }
     assert_eq!(out_vals, [40, 0, 20, 10]);
     assert_eq!(out_valid[0], 0b1101);
@@ -117,12 +104,7 @@ fn gather_width_and_rows() {
 fn dictseen_pull_emit_cycle() {
     let off = [0u32, 3, 6, 9];
     let bytes = b"fooBarBaz";
-    let src = CSiftDictSrc {
-        gen_id: 7,
-        n: 3,
-        off: off.as_ptr(),
-        bytes: bytes.as_ptr().cast::<c_char>(),
-    };
+    let src = CSiftDictSrc { gen_id: 7, n: 3, off: off.as_ptr(), bytes: bytes.as_ptr().cast::<c_char>() };
     // SAFETY: `src` points to valid static dictionary slices.
     assert!(unsafe { sift_dictseen_fits(&src) });
 
@@ -130,9 +112,7 @@ fn dictseen_pull_emit_cycle() {
     let codes = [0u32, 2, 0, 1];
     let take = [0b1011u64]; // rows 0, 1, 3 -> codes 0, 2, 1
     // SAFETY: `d` is live and all slices match `n_raw = 4`.
-    assert!(unsafe {
-        sift_rs_dictseen_batch(d, &src, codes.as_ptr(), take.as_ptr(), ptr::null(), 4)
-    });
+    assert!(unsafe { sift_rs_dictseen_batch(d, &src, codes.as_ptr(), take.as_ptr(), ptr::null(), 4) });
 
     let mut cnt = 0u64;
     // SAFETY: `d` and `cnt` are valid.
@@ -153,19 +133,14 @@ fn dictseen_pull_emit_cycle() {
         drained.push(s.to_vec());
     }
     drained.sort();
-    assert_eq!(
-        drained,
-        vec![b"Bar".to_vec(), b"Baz".to_vec(), b"foo".to_vec()]
-    );
+    assert_eq!(drained, vec![b"Bar".to_vec(), b"Baz".to_vec(), b"foo".to_vec()]);
     // SAFETY: drops `d` once.
     unsafe { sift_rs_dictseen_drop(d.cast()) };
 }
 
 #[test]
 fn ht_match16_and_distinct_helpers() {
-    let ctrl = [
-        0u8, 0x85, 0x80, 0x85, 0, 0, 0, 0, 0x85, 0, 0, 0, 0, 0, 0, 0xFF,
-    ];
+    let ctrl = [0u8, 0x85, 0x80, 0x85, 0, 0, 0, 0, 0x85, 0, 0, 0, 0, 0, 0, 0xFF];
     // SAFETY: `ctrl` has 16 readable bytes.
     let s = unsafe { sift_ht_match16_scalar(ctrl.as_ptr(), 0x85) };
     // SAFETY: `ctrl` has 16 readable bytes.
@@ -219,11 +194,7 @@ fn arena_compact_and_keytab() {
     assert_eq!(id0_dup, 0);
 
     // Test `SiftKeyTab` in arena mode.
-    let sh = CSiftKeyShape {
-        kw: 1,
-        str_col: true,
-        npay: 2,
-    };
+    let sh = CSiftKeyShape { kw: 1, str_col: true, npay: 2 };
     // SAFETY: zeroed `CSiftKeyTab`.
     let mut kt: CSiftKeyTab = FromZeros::new_zeroed();
     // SAFETY: initializes `kt` in `arena`.
@@ -231,12 +202,7 @@ fn arena_compact_and_keytab() {
     let w = [42u64];
     // SAFETY: hashes `(42, "abc")`.
     let h = unsafe { sift_key_hash(&sh, w.as_ptr(), b"abc".as_ptr(), 3) };
-    let k = CSiftTabKey {
-        h,
-        w: w.as_ptr(),
-        p: b"abc".as_ptr(),
-        len: 3,
-    };
+    let k = CSiftTabKey { h, w: w.as_ptr(), p: b"abc".as_ptr(), len: 3 };
     // SAFETY: interns key twice and checks same ID.
     let a = unsafe { sift_keytab_intern_hashed(&mut kt, &k) };
     // SAFETY: second intern returns existing ID.
@@ -278,9 +244,7 @@ fn par_plan_prefetch_and_bridge() {
     let skipped = [false, false, true, false, false, false];
     let mut spans = [[0u32; 2]; 4];
     // SAFETY: `skipped` and `spans` are valid stack arrays.
-    let ns = unsafe {
-        sift_pf_survivor_spans(opt_slice(skipped.as_ptr(), 6), 10, 6, spans.as_mut_ptr())
-    };
+    let ns = unsafe { sift_pf_survivor_spans(opt_slice(skipped.as_ptr(), 6), 10, 6, spans.as_mut_ptr()) };
     assert_eq!(ns, 2);
     assert_eq!(spans[0], [10, 12]);
     assert_eq!(spans[1], [13, 16]);
@@ -288,36 +252,17 @@ fn par_plan_prefetch_and_bridge() {
     assert!(!sift_pf_window_wanted(1, false));
     assert!(sift_pf_window_wanted(1, true));
 
-    assert!(sift_f2_tid_range_excludes(
-        10 << 16,
-        20 << 16,
-        false,
-        1 << 16,
-        5 << 16
-    ));
-    assert!(!sift_f2_tid_range_excludes(
-        10 << 16,
-        20 << 16,
-        false,
-        12 << 16,
-        15 << 16
-    ));
+    assert!(sift_f2_tid_range_excludes(10 << 16, 20 << 16, false, 1 << 16, 5 << 16));
+    assert!(!sift_f2_tid_range_excludes(10 << 16, 20 << 16, false, 12 << 16, 15 << 16));
 }
 
 #[test]
 fn pgk_put_to_writes_all_64_radix_partitions_without_corrupting_fill() {
-    use sift_pg_agg_exec::par::group_key::{
-        CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_put_to,
-    };
+    use sift_pg_agg_exec::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_put_to};
     use sift_pg_runtime::runtime::shm_par::{CRadixOut, CShmArena, sift_radix_init};
 
     let mut slab = vec![0u8; 512 * 1024];
-    let mut arena = CShmArena {
-        base: slab.as_mut_ptr(),
-        cap: slab.len(),
-        used: 0,
-        high_water: 0,
-    };
+    let mut arena = CShmArena { base: slab.as_mut_ptr(), cap: slab.len(), used: 0, high_water: 0 };
     let mut rout: CRadixOut = FromZeros::new_zeroed();
     let spec = CSiftParGroupSpec {
         nk: 1,
@@ -344,10 +289,7 @@ fn pgk_put_to_writes_all_64_radix_partitions_without_corrupting_fill() {
         for p in 0..64u32 {
             let mut row = CSiftParGroupRow {
                 key: [0; 33],
-                str_vals: [CSiftStrRef {
-                    p: ptr::null(),
-                    len: u32::MAX,
-                }; 32],
+                str_vals: [CSiftStrRef { p: ptr::null(), len: u32::MAX }; 32],
                 count: 1,
                 sum: [0; 64],
             };

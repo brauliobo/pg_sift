@@ -6,11 +6,8 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_close_parts_mode(a: *mut SiftEntityMonthAccC, unwind: bool) {
-    let close_fn: unsafe extern "C" fn(*mut *mut sift_abi::HostBufFile) = if unwind {
-        sift_f2a_buffile_close_unwind_slot
-    } else {
-        sift_f2a_buffile_close_slot
-    };
+    let close_fn: unsafe extern "C" fn(*mut *mut sift_abi::HostBufFile) =
+        if unwind { sift_f2a_buffile_close_unwind_slot } else { sift_f2a_buffile_close_slot };
     unsafe { super::direct_orch::sift_f2a_em_close_parts(a, close_fn) }
 }
 pub(crate) use crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity as sift_f2a_em_find_entity;
@@ -60,23 +57,13 @@ pub(crate) unsafe fn sift_f2a_emit_begin_section(
     tag: u16,
     off_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
-            out,
-            dir.cast(),
-            nsec,
-            tag,
-            off_out,
-        )
-    }
+    unsafe { crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(out, dir.cast(), nsec, tag, off_out) }
 }
 pub(crate) use crate::f2::cube::build_run::codec::{
-    sift_rs_f2a_key_tables_fold as sift_f2a_key_tables_fold,
-    sift_rs_f2a_key_tables_put as sift_f2a_key_tables_put,
+    sift_rs_f2a_key_tables_fold as sift_f2a_key_tables_fold, sift_rs_f2a_key_tables_put as sift_f2a_key_tables_put,
 };
 pub(crate) use crate::f2::cube::join_coal::{
-    sift_rs_f2a_l1_encode_full as sift_f2a_l1_encode_full,
-    sift_rs_f2a_l1_encode_full_ex as sift_f2a_l1_encode_full_ex,
+    sift_rs_f2a_l1_encode_full as sift_f2a_l1_encode_full, sift_rs_f2a_l1_encode_full_ex as sift_f2a_l1_encode_full_ex,
 };
 pub(crate) use crate::f2::cube::topk::monthmap::{
     sift_rs_f2a_scope_monthmap_bucket_granules as sift_f2a_monthmap_bucket_granules,
@@ -90,9 +77,7 @@ pub(crate) unsafe extern "C" fn sift_f2a_mpost_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe { crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(sec, ok_out) }
-    })
+    sift_pg_base::ffi_guard!(err, { unsafe { crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(sec, ok_out) } })
 }
 #[inline]
 pub(crate) unsafe extern "C" fn sift_f2a_pck2_check(
@@ -100,9 +85,7 @@ pub(crate) unsafe extern "C" fn sift_f2a_pck2_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe { crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_check(sec, ok_out) }
-    })
+    sift_pg_base::ffi_guard!(err, { unsafe { crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_check(sec, ok_out) } })
 }
 pub(crate) use crate::f2::cube::emit::sift_rs_f2a_put_refs as sift_f2a_put_refs;
 pub(crate) use crate::f2::cube::evict::fold::sift_rs_f2a_sbld_l1_materialize as sift_f2a_sbld_l1_materialize;

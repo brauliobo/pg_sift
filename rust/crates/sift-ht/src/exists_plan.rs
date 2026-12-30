@@ -108,18 +108,12 @@ pub struct ExMainDimIr {
 
 #[inline]
 pub(crate) const fn ex_star_filters(mode: i32) -> bool {
-    matches!(
-        mode,
-        EX_J_SEMI_EQUI | EX_J_ANTI_EQUI | EX_J_RANGE_SEMI | EX_J_RANGE_ANTI
-    )
+    matches!(mode, EX_J_SEMI_EQUI | EX_J_ANTI_EQUI | EX_J_RANGE_SEMI | EX_J_RANGE_ANTI)
 }
 
 #[inline]
 pub const fn ex_star_preserves_dim(mode: i32) -> bool {
-    matches!(
-        mode,
-        EX_J_RIGHT_EQUI | EX_J_FULL_EQUI | EX_J_RANGE_RIGHT | EX_J_RIGHT_ANTI
-    )
+    matches!(mode, EX_J_RIGHT_EQUI | EX_J_FULL_EQUI | EX_J_RANGE_RIGHT | EX_J_RIGHT_ANTI)
 }
 
 /// Validates `sift_agg_exists_join_clause`.
@@ -152,11 +146,7 @@ pub fn ex_plain_sub_ok(query_ok: bool, volatile: bool, ecs: &[ExEcIr]) -> bool {
 
 /// Classifies sub-select relations and validates left-join descriptors (`sub_rels` + `left_joins`).
 /// Returns `Some((elem_relid, lateral_relids, left_flags))` on success.
-pub fn ex_classify_sub_rels(
-    rels: &[ExRelIr],
-    sjs: &[ExSjIr],
-    max_relid: usize,
-) -> Option<(u32, Vec<u32>, Vec<bool>)> {
+pub fn ex_classify_sub_rels(rels: &[ExRelIr], sjs: &[ExSjIr], max_relid: usize) -> Option<(u32, Vec<u32>, Vec<bool>)> {
     let mut elem: Option<u32> = None;
     let mut lateral = Vec::new();
     for r in rels {
@@ -256,17 +246,9 @@ pub const fn ex_sub_counts_check(is_test_dim: bool, sh_nd: i32, nlat: usize) -> 
 
 /// Decides routing for a joininfo clause in `quals_of`.
 #[inline]
-pub const fn ex_route_join_qual(
-    pushed_down: bool,
-    overlaps_plain: bool,
-    any_inner_plain: bool,
-) -> u8 {
+pub const fn ex_route_join_qual(pushed_down: bool, overlaps_plain: bool, any_inner_plain: bool) -> u8 {
     if !pushed_down {
-        return if overlaps_plain {
-            EX_JQ_SKIP
-        } else {
-            EX_JQ_REJECT
-        };
+        return if overlaps_plain { EX_JQ_SKIP } else { EX_JQ_REJECT };
     }
     if overlaps_plain && any_inner_plain {
         return EX_JQ_SKIP;
@@ -320,11 +302,8 @@ pub fn ex_validate_test_dims(
                 return false;
             };
             for v in vslice {
-                let role_ok =
-                    (v.role >= 0 && v.role < nmain) || (v.role >= td_dim && v.role < d.dim_idx);
-                if v.varlevelsup != 0
-                    || v.varattno <= 0
-                    || (v.varno != fact_relid && v.varno != elem_relid && !role_ok)
+                let role_ok = (v.role >= 0 && v.role < nmain) || (v.role >= td_dim && v.role < d.dim_idx);
+                if v.varlevelsup != 0 || v.varattno <= 0 || (v.varno != fact_relid && v.varno != elem_relid && !role_ok)
                 {
                     return false;
                 }

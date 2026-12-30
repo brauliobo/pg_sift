@@ -1,8 +1,7 @@
 use super::types::{CPlanSnapshot, SIFT_DV_MASK_WORDS};
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
-    CColView, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc,
-    CSiftPartitionEntry,
+    CColView, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::types::{CSiftCfiltPred, CSiftF2Spans, CSiftPointCands};
 use crate::f2::storage::meta::lazy::SiftLazyFilter;

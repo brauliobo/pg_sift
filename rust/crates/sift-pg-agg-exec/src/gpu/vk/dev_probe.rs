@@ -63,10 +63,7 @@ fn link_gbps(gts: f64, width: u32) -> f64 {
     gts * coding * f64::from(width) / 8.0 * 0.78
 }
 fn probe_link(d: &mut SiftVkDevInfo) {
-    let dir = format!(
-        "/sys/bus/pci/devices/{:04x}:{:02x}:{:02x}.{:x}",
-        d.pci_domain, d.pci_bus, d.pci_dev, d.pci_fn
-    );
+    let dir = format!("/sys/bus/pci/devices/{:04x}:{:02x}:{:02x}.{:x}", d.pci_domain, d.pci_bus, d.pci_dev, d.pci_fn);
     let Ok(real) = fs::canonicalize(dir) else {
         return;
     };
@@ -137,11 +134,7 @@ macro_rules! load_inst_fn {
 }
 pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
     unsafe {
-        const LOADERS: [&CStr; 3] = [
-            c"libvulkan.so.1",
-            c"libvulkan.1.dylib",
-            c"libMoltenVK.dylib",
-        ];
+        const LOADERS: [&CStr; 3] = [c"libvulkan.so.1", c"libvulkan.1.dylib", c"libMoltenVK.dylib"];
         for l in LOADERS {
             if vk.lib.is_null() {
                 vk.lib = dlopen(l.as_ptr(), RTLD_NOW | RTLD_LOCAL);
@@ -150,11 +143,7 @@ pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
         if vk.lib.is_null() {
             let dl_msg = {
                 let p = dlerror();
-                if p.is_null() {
-                    "unknown"
-                } else {
-                    CStr::from_ptr(p).to_str().unwrap_or("unknown")
-                }
+                if p.is_null() { "unknown" } else { CStr::from_ptr(p).to_str().unwrap_or("unknown") }
             };
             write_cstr_ptr(
                 opt_slice_mut(err, errlen),
@@ -163,17 +152,12 @@ pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
             );
             return false;
         }
-        let gipa: Option<PfnGetInstanceProcAddr> =
-            dlsym_gipa(vk.lib, c"vkGetInstanceProcAddr".as_ptr());
+        let gipa: Option<PfnGetInstanceProcAddr> = dlsym_gipa(vk.lib, c"vkGetInstanceProcAddr".as_ptr());
         vk.fns.gipa = gipa;
         let create: Option<PfnCreateInstance> =
             gipa.and_then(|g| load_inst_fn!(g, VK_NULL, b"vkCreateInstance\0", PfnCreateInstance));
         let Some(create_fn) = create else {
-            write_cstr_ptr(
-                opt_slice_mut(err, errlen),
-                errlen,
-                "the Vulkan loader has no vkCreateInstance",
-            );
+            write_cstr_ptr(opt_slice_mut(err, errlen), errlen, "the Vulkan loader has no vkCreateInstance");
             close_loader(vk);
             return false;
         };
@@ -207,54 +191,19 @@ pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
             write_cstr_ptr(opt_slice_mut(err, errlen), errlen, &msg);
         } else if let Some(g) = gipa {
             let inst = vk.inst;
-            vk.fns.destroy_instance =
-                load_inst_fn!(g, inst, b"vkDestroyInstance\0", abi::PfnDestroyInstance);
-            vk.fns.enum_phys_devs = load_inst_fn!(
-                g,
-                inst,
-                b"vkEnumeratePhysicalDevices\0",
-                abi::PfnEnumPhysDevs
-            );
-            vk.fns.get_phys_props = load_inst_fn!(
-                g,
-                inst,
-                b"vkGetPhysicalDeviceProperties\0",
-                abi::PfnGetPhysProps
-            );
-            vk.fns.get_phys_props2 = load_inst_fn!(
-                g,
-                inst,
-                b"vkGetPhysicalDeviceProperties2\0",
-                abi::PfnGetPhysProps2
-            );
-            vk.fns.get_phys_feats2 = load_inst_fn!(
-                g,
-                inst,
-                b"vkGetPhysicalDeviceFeatures2\0",
-                abi::PfnGetPhysFeats2
-            );
-            vk.fns.get_phys_mem_props2 = load_inst_fn!(
-                g,
-                inst,
-                b"vkGetPhysicalDeviceMemoryProperties2\0",
-                abi::PfnGetPhysMemProps2
-            );
-            vk.fns.get_phys_qfp = load_inst_fn!(
-                g,
-                inst,
-                b"vkGetPhysicalDeviceQueueFamilyProperties\0",
-                abi::PfnGetPhysQfp
-            );
-            vk.fns.enum_dev_exts = load_inst_fn!(
-                g,
-                inst,
-                b"vkEnumerateDeviceExtensionProperties\0",
-                abi::PfnEnumDevExts
-            );
-            vk.fns.create_device =
-                load_inst_fn!(g, inst, b"vkCreateDevice\0", abi::PfnCreateDevice);
-            vk.fns.get_dev_proc_addr =
-                load_inst_fn!(g, inst, b"vkGetDeviceProcAddr\0", abi::PfnGetDevProcAddr);
+            vk.fns.destroy_instance = load_inst_fn!(g, inst, b"vkDestroyInstance\0", abi::PfnDestroyInstance);
+            vk.fns.enum_phys_devs = load_inst_fn!(g, inst, b"vkEnumeratePhysicalDevices\0", abi::PfnEnumPhysDevs);
+            vk.fns.get_phys_props = load_inst_fn!(g, inst, b"vkGetPhysicalDeviceProperties\0", abi::PfnGetPhysProps);
+            vk.fns.get_phys_props2 = load_inst_fn!(g, inst, b"vkGetPhysicalDeviceProperties2\0", abi::PfnGetPhysProps2);
+            vk.fns.get_phys_feats2 = load_inst_fn!(g, inst, b"vkGetPhysicalDeviceFeatures2\0", abi::PfnGetPhysFeats2);
+            vk.fns.get_phys_mem_props2 =
+                load_inst_fn!(g, inst, b"vkGetPhysicalDeviceMemoryProperties2\0", abi::PfnGetPhysMemProps2);
+            vk.fns.get_phys_qfp =
+                load_inst_fn!(g, inst, b"vkGetPhysicalDeviceQueueFamilyProperties\0", abi::PfnGetPhysQfp);
+            vk.fns.enum_dev_exts =
+                load_inst_fn!(g, inst, b"vkEnumerateDeviceExtensionProperties\0", abi::PfnEnumDevExts);
+            vk.fns.create_device = load_inst_fn!(g, inst, b"vkCreateDevice\0", abi::PfnCreateDevice);
+            vk.fns.get_dev_proc_addr = load_inst_fn!(g, inst, b"vkGetDeviceProcAddr\0", abi::PfnGetDevProcAddr);
         }
         sigs_restore(&old);
         if r != VK_SUCCESS {
@@ -270,17 +219,9 @@ fn has_ext(vk: &SiftVk, pd: VkHandle, name: &str) -> bool {
         };
         let mut n = 0u32;
         enum_ext(pd, ptr::null(), &mut n, ptr::null_mut());
-        let mut ep = vec![
-            VkExtensionProperties {
-                extension_name: [0; 256],
-                spec_version: 0,
-            };
-            n.max(1) as usize
-        ];
+        let mut ep = vec![VkExtensionProperties { extension_name: [0; 256], spec_version: 0 }; n.max(1) as usize];
         enum_ext(pd, ptr::null(), &mut n, ep.as_mut_ptr());
-        ep[..n as usize]
-            .iter()
-            .any(|e| cstr_to_str(&e.extension_name) == name)
+        ep[..n as usize].iter().any(|e| cstr_to_str(&e.extension_name) == name)
     }
 }
 fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
@@ -299,11 +240,7 @@ fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
         };
         let mut sg = VkPhysicalDeviceSubgroupProperties {
             s_type: VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES,
-            p_next: if p.pcibus {
-                (&raw mut pci).cast::<c_void>()
-            } else {
-                ptr::null_mut()
-            },
+            p_next: if p.pcibus { (&raw mut pci).cast::<c_void>() } else { ptr::null_mut() },
             subgroup_size: 0,
             supported_stages: 0,
             supported_operations: 0,
@@ -325,10 +262,7 @@ fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
         }
         let d = &mut p.info;
         let raw_name = p2.properties.device_name();
-        let nul = raw_name
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(raw_name.len());
+        let nul = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
         let name_str = core::str::from_utf8(&raw_name[..nul]).unwrap_or("");
         write_cstr(&mut d.name, name_str);
         d.vendor = p2.properties.vendor_id();
@@ -393,18 +327,12 @@ fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
             || (sg.supported_operations & VK_SUBGROUP_FEATURE_BALLOT_BIT) == 0
             || (sg.supported_stages & VK_SHADER_STAGE_COMPUTE_BIT) == 0
         {
-            write_cstr(
-                &mut d.why,
-                "no subgroup arithmetic and ballot in compute shaders",
-            );
+            write_cstr(&mut d.why, "no subgroup arithmetic and ballot in compute shaders");
             d.usable = false;
         } else if sg.subgroup_size < 16 {
             write_cstr(
                 &mut d.why,
-                &format!(
-                    "subgroups of {} invocations, below the 16 of the kernels",
-                    sg.subgroup_size
-                ),
+                &format!("subgroups of {} invocations, below the 16 of the kernels", sg.subgroup_size),
             );
             d.usable = false;
         } else if p2.properties.max_compute_work_group_size_x() < 256
@@ -432,10 +360,7 @@ pub fn choose(pr: &[Probe], sel: &str, allow_software: bool) -> i32 {
                 return i as i32;
             }
         } else if !sel.is_empty() {
-            if cstr_to_str(&item.info.name)
-                .to_ascii_lowercase()
-                .contains(&sel_lower)
-            {
+            if cstr_to_str(&item.info.name).to_ascii_lowercase().contains(&sel_lower) {
                 return i as i32;
             }
         } else if (item.info.r#type != 4 || allow_software)
@@ -445,11 +370,7 @@ pub fn choose(pr: &[Probe], sel: &str, allow_software: bool) -> i32 {
             best = Some(i);
         }
     }
-    if !sel.is_empty() {
-        -1
-    } else {
-        best.map_or(-1, |i| i as i32)
-    }
+    if !sel.is_empty() { -1 } else { best.map_or(-1, |i| i as i32) }
 }
 pub fn probe_all(vk: &SiftVk, pr: &mut Vec<Probe>, err: *mut c_char, errlen: usize) -> i32 {
     unsafe {
@@ -467,11 +388,7 @@ pub fn probe_all(vk: &SiftVk, pr: &mut Vec<Probe>, err: *mut c_char, errlen: usi
         let mut pd = [VK_NULL; MAXDEV];
         let mut cnt = n;
         if enum_pd(vk.inst, &mut cnt, pd.as_mut_ptr()) < 0 {
-            write_cstr_ptr(
-                opt_slice_mut(err, errlen),
-                errlen,
-                "vkEnumeratePhysicalDevices failed",
-            );
+            write_cstr_ptr(opt_slice_mut(err, errlen), errlen, "vkEnumeratePhysicalDevices failed");
             return -1;
         }
         pr.clear();
@@ -520,11 +437,7 @@ pub unsafe extern "C" fn sift_vk_list_devices(
                 *out.add(i) = item.info;
             }
             if !chosen.is_null() {
-                let sel = if device.is_null() {
-                    ""
-                } else {
-                    CStr::from_ptr(device).to_str().unwrap_or("")
-                };
+                let sel = if device.is_null() { "" } else { CStr::from_ptr(device).to_str().unwrap_or("") };
                 *chosen = choose(&pr, sel, allow_software);
             }
         }

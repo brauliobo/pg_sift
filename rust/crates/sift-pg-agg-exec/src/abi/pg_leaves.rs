@@ -74,11 +74,7 @@ pub fn fast_tag(p0: *mut u8) -> u64 {
 }
 pub fn fast_window_tag(a0: u64) -> u64 {
     let l = pg::pg_layout();
-    if a0 != 0 {
-        l.t_windowfunc as u64
-    } else {
-        l.t_invalid as u64
-    }
+    if a0 != 0 { l.t_windowfunc as u64 } else { l.t_invalid as u64 }
 }
 pub fn fast_mvcc(p0: *mut u8) -> u64 {
     unsafe { sift_fast_mvcc(p0.cast()) }
@@ -255,12 +251,7 @@ pub fn mcxt_alloc0(cx: *mut HostMemCtx, sz: usize) -> Result<*mut u8, SiftError>
     unsafe { c_try(|| MemoryContextAllocZero(cx, sz)) }
 }
 #[inline]
-pub fn mcxt_alloc_aligned(
-    cx: *mut HostMemCtx,
-    sz: usize,
-    al: usize,
-    zero: bool,
-) -> Result<*mut u8, SiftError> {
+pub fn mcxt_alloc_aligned(cx: *mut HostMemCtx, sz: usize, al: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let fl = if zero { 4 } else { 0 };
     unsafe { c_try(|| MemoryContextAllocAligned(cx, sz, al, fl)) }
 }
@@ -270,10 +261,7 @@ pub fn mcxt_alloc_huge(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mu
     unsafe { c_try(|| MemoryContextAllocExtended(cx, sz, fl)) }
 }
 #[inline]
-pub fn mcxt_create_small(
-    parent: *mut HostMemCtx,
-    name: &CStr,
-) -> Result<*mut HostMemCtx, SiftError> {
+pub fn mcxt_create_small(parent: *mut HostMemCtx, name: &CStr) -> Result<*mut HostMemCtx, SiftError> {
     unsafe { c_try(|| AllocSetContextCreateInternal(parent, name.as_ptr(), 0, 1024, 8192)) }
 }
 #[inline]
@@ -283,10 +271,7 @@ pub fn pwt_slot_getattr(sl: *mut sift_abi::HostSlot, att: c_int) -> Result<(u64,
             let s = sl.cast();
             sift_pg_base::pg::exec::slot_getsomeattrs(s, att);
             let idx = (att - 1) as usize;
-            (
-                *sift_pg_base::pg::exec::slot_values(s).add(idx) as u64,
-                *sift_pg_base::pg::exec::slot_isnull(s).add(idx),
-            )
+            (*sift_pg_base::pg::exec::slot_values(s).add(idx) as u64, *sift_pg_base::pg::exec::slot_isnull(s).add(idx))
         })
     }
 }
@@ -295,10 +280,7 @@ pub fn pwt_slot_getallattrs(sl: *mut sift_abi::HostSlot) -> Result<(), SiftError
     unsafe {
         c_try(|| {
             let s = sl.cast();
-            sift_pg_base::pg::exec::slot_getsomeattrs(
-                s,
-                sift_pg_base::pg::exec::slot_natts(s) as c_int,
-            );
+            sift_pg_base::pg::exec::slot_getsomeattrs(s, sift_pg_base::pg::exec::slot_natts(s) as c_int);
         })
     }
 }
@@ -339,19 +321,13 @@ pub fn pwt_statistic(relid: u32, att: c_int) -> Result<[u64; 8], SiftError> {
     Ok(r)
 }
 #[inline]
-pub fn pwt_key_read(
-    keys: *mut sift_abi::handles::IndexRuntimeKeyInfo,
-    idx: c_int,
-) -> Result<[u64; 8], SiftError> {
+pub fn pwt_key_read(keys: *mut sift_abi::handles::IndexRuntimeKeyInfo, idx: c_int) -> Result<[u64; 8], SiftError> {
     let mut r = [0u64; 8];
     unsafe { c_try(|| sift_pwt_key_read(keys, idx, r.as_mut_ptr()))? };
     Ok(r)
 }
 #[inline]
-pub fn plan_param(
-    params: *mut sift_abi::handles::ParamListInfoData,
-    id: c_int,
-) -> Result<[u64; 8], SiftError> {
+pub fn plan_param(params: *mut sift_abi::handles::ParamListInfoData, id: c_int) -> Result<[u64; 8], SiftError> {
     let mut r = [0u64; 8];
     unsafe { c_try(|| sift_plan_param(params, id, r.as_mut_ptr()))? };
     Ok(r)
@@ -368,10 +344,7 @@ pub fn plan_rte(
     Ok(r)
 }
 #[inline]
-pub fn plan_distinct(
-    root: *mut sift_abi::HostPlannerInfo,
-    expr: *mut sift_abi::PgNode,
-) -> Result<[u64; 8], SiftError> {
+pub fn plan_distinct(root: *mut sift_abi::HostPlannerInfo, expr: *mut sift_abi::PgNode) -> Result<[u64; 8], SiftError> {
     let mut r = [0u64; 8];
     unsafe { c_try(|| sift_plan_distinct(root, expr, r.as_mut_ptr()))? };
     Ok(r)
@@ -406,9 +379,7 @@ pub fn plan_sort_cost(
     limit: f64,
 ) -> Result<[u64; 8], SiftError> {
     let mut r = [0u64; 8];
-    unsafe {
-        c_try(|| sift_plan_sort_cost(root, cost, rows, width, memory, limit, r.as_mut_ptr()))?
-    };
+    unsafe { c_try(|| sift_plan_sort_cost(root, cost, rows, width, memory, limit, r.as_mut_ptr()))? };
     Ok(r)
 }
 #[inline]
@@ -504,11 +475,7 @@ pub fn node_fields(kind: u32, p: *const u8) -> Result<[u64; 8], SiftError> {
 }
 #[inline]
 pub fn cstr_from_ptr<'a>(p: *const c_char) -> &'a str {
-    if p.is_null() {
-        ""
-    } else {
-        unsafe { CStr::from_ptr(p).to_str().unwrap_or("") }
-    }
+    if p.is_null() { "" } else { unsafe { CStr::from_ptr(p).to_str().unwrap_or("") } }
 }
 #[inline]
 pub fn test_phase_gate() -> i32 {
@@ -523,13 +490,7 @@ pub fn test_phase_gate() -> i32 {
 }
 #[inline]
 pub fn mcxt_alloc_zeroed<T>(cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
-    Ok(mcxt_alloc_aligned(
-        cx,
-        core::mem::size_of::<T>(),
-        core::mem::align_of::<T>(),
-        true,
-    )?
-    .cast::<T>())
+    Ok(mcxt_alloc_aligned(cx, core::mem::size_of::<T>(), core::mem::align_of::<T>(), true)?.cast::<T>())
 }
 #[inline]
 pub fn window_path_methods() -> *const u8 {
@@ -558,10 +519,7 @@ pub unsafe fn pg_realloc(p: *mut u8, sz: usize) -> Result<*mut u8, SiftError> {
     let mut eb = sift_abi::SiftErrBuf::default();
     let out = unsafe { sift_pg_base::c::sift_host_realloc(p, ptr::null_mut(), sz.max(1), &mut eb) };
     if out.is_null() {
-        return Err(sift_pg_base::pg::err_from_buf(
-            sift_abi::SiftStatus::ErrOom,
-            &eb,
-        ));
+        return Err(sift_pg_base::pg::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
     }
     Ok(out)
 }

@@ -26,9 +26,7 @@ pub trait ByteSink {
     /// Appends zeros until the next byte is aligned on its page.
     fn align(&mut self, align: usize) -> Result<(), SiftError> {
         if !align.is_power_of_two() || align > MAX_ALIGN {
-            return Err(SiftError::invariant(format!(
-                "sift: invalid stream alignment {align}"
-            )));
+            return Err(SiftError::invariant(format!("sift: invalid stream alignment {align}")));
         }
         loop {
             let used = (self.tell() % SIFT_PAGE_PAYLOAD as u64) as usize;
@@ -90,17 +88,7 @@ impl<K: PageSink> fmt::Debug for StreamWriter<K> {
 
 impl<K: PageSink> StreamWriter<K> {
     pub const fn new(sink: K, id: PageId) -> Self {
-        Self {
-            sink,
-            id,
-            page: None,
-            used: 0,
-            written: 0,
-            free: 0..0,
-            grow: RUN_MIN,
-            reserved: 0,
-            extents: Vec::new(),
-        }
+        Self { sink, id, page: None, used: 0, written: 0, free: 0..0, grow: RUN_MIN, reserved: 0, extents: Vec::new() }
     }
 
     /// Writes the last page and returns the blocks that were reserved but not used.
@@ -108,10 +96,7 @@ impl<K: PageSink> StreamWriter<K> {
         self.end_page()?;
         self.sink.flush()?;
         if !self.free.is_empty() {
-            self.sink.give_back(Extent {
-                start: self.free.start,
-                nblocks: self.free.len() as u32,
-            })?;
+            self.sink.give_back(Extent { start: self.free.start, nblocks: self.free.len() as u32 })?;
         }
         Ok(self.extents)
     }
@@ -134,10 +119,7 @@ impl<K: PageSink> StreamWriter<K> {
         self.free.start += 1;
         match self.extents.last_mut() {
             Some(last) if last.start + last.nblocks == block => last.nblocks += 1,
-            _ => self.extents.push(Extent {
-                start: block,
-                nblocks: 1,
-            }),
+            _ => self.extents.push(Extent { start: block, nblocks: 1 }),
         }
         self.page = Some((BlockNo::new(block), page));
         self.used = 0;
@@ -159,9 +141,7 @@ impl<K: PageSink> StreamWriter<K> {
     fn run_min(&self) -> u32 {
         match self.sink.expected_blocks() {
             None => RUN_MIN.max(self.grow / 4),
-            Some(expect) if expect < u64::from(RUN_MIN) => {
-                expect.saturating_sub(self.reserved).max(1) as u32
-            }
+            Some(expect) if expect < u64::from(RUN_MIN) => expect.saturating_sub(self.reserved).max(1) as u32,
             Some(expect) => RUN_MIN.max(self.grow.min((expect / EXTENT_TARGET) as u32)),
         }
     }

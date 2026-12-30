@@ -1,36 +1,25 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::codec_kern::{
-    SiftCcKernels, call_for_i64_u, call_pack32, call_range_u, call_unpack32, cc_alp_f4_sc,
-    cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc, cc_for_sel_u8_sc, cc_for_sel_u16_sc,
-    cc_for_sel_u32_sc, cc_scale32_sc, cc_scale64_sc, unpack_range32_rows,
+    SiftCcKernels, call_for_i64_u, call_pack32, call_range_u, call_unpack32, cc_alp_f4_sc, cc_alp_f8_sc,
+    cc_alp_keys_f4_sc, cc_alp_keys_f8_sc, cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_scale32_sc,
+    cc_scale64_sc, unpack_range32_rows,
 };
 use super::codec_kern_avx2::{
-    cc_alprd_decode_f8_avx2, cc_bss_decode_f8_avx2, cc_bss_encode_f8_avx2, cc_delta_u32_avx2,
-    cc_for_sel_u64_avx2, cc_i64_stats_delta_avx2, cc_prefix32_avx2, cc_prefix64_avx2,
-    cc_sub_base_u32_avx2,
+    cc_alprd_decode_f8_avx2, cc_bss_decode_f8_avx2, cc_bss_encode_f8_avx2, cc_delta_u32_avx2, cc_for_sel_u64_avx2,
+    cc_i64_stats_delta_avx2, cc_prefix32_avx2, cc_prefix64_avx2, cc_sub_base_u32_avx2,
 };
 use core::arch::x86_64::*;
 use core::ffi::c_void;
 use sift_simd::bits::{bytes_to_bits_avx512, count_nonzero_u8_avx512};
 use sift_simd::codec::{
-    alp_f8_from_keys_avx512, for_i64_u8_avx512, for_i64_u16_avx512, for_i64_u32_avx512,
-    for_i64_u64_avx512, max32_avx512, pack32_avx512, range_u8_avx512, range_u16_avx512,
-    range_u32_avx512, range_u64_avx512, unpack32_avx512,
+    alp_f8_from_keys_avx512, for_i64_u8_avx512, for_i64_u16_avx512, for_i64_u32_avx512, for_i64_u64_avx512,
+    max32_avx512, pack32_avx512, range_u8_avx512, range_u16_avx512, range_u32_avx512, range_u64_avx512,
+    unpack32_avx512,
 };
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn cc_unpack32_avx512(
-    src: *const u32,
-    w: u32,
-    rows: u32,
-    base: u32,
-    dst: *mut u32,
-) {
-    unsafe {
-        call_unpack32(src, w, rows, base, dst, |s, w, r, b, d| {
-            unpack32_avx512(s, w, r, b, d)
-        })
-    };
+unsafe extern "C" fn cc_unpack32_avx512(src: *const u32, w: u32, rows: u32, base: u32, dst: *mut u32) {
+    unsafe { call_unpack32(src, w, rows, base, dst, |s, w, r, b, d| unpack32_avx512(s, w, r, b, d)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
@@ -39,14 +28,7 @@ unsafe extern "C" fn cc_pack32_avx512(src: *const u32, w: u32, rows: u32, dst: *
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn cc_unpack_range32_avx512(
-    src: *const u32,
-    w: u32,
-    rows: u32,
-    lo: u32,
-    span: u32,
-    bits: *mut u64,
-) {
+unsafe extern "C" fn cc_unpack_range32_avx512(src: *const u32, w: u32, rows: u32, lo: u32, span: u32, bits: *mut u64) {
     unsafe {
         let mask_v = _mm512_set1_epi32((if w >= 32 { u32::MAX } else { (1u32 << w) - 1 }) as i32);
         let add_v = _mm512_set1_epi32(0u32.wrapping_sub(lo) as i32);
@@ -57,19 +39,12 @@ unsafe extern "C" fn cc_unpack_range32_avx512(
             let mut x0 = _mm512_srl_epi32(_mm512_loadu_si512(a.cast()), sh_r);
             let mut x1 = _mm512_srl_epi32(_mm512_loadu_si512(a.add(16).cast()), sh_r);
             if cross {
-                x0 = _mm512_or_si512(
-                    x0,
-                    _mm512_sll_epi32(_mm512_loadu_si512(a.add(32).cast()), sh_l),
-                );
-                x1 = _mm512_or_si512(
-                    x1,
-                    _mm512_sll_epi32(_mm512_loadu_si512(a.add(48).cast()), sh_l),
-                );
+                x0 = _mm512_or_si512(x0, _mm512_sll_epi32(_mm512_loadu_si512(a.add(32).cast()), sh_l));
+                x1 = _mm512_or_si512(x1, _mm512_sll_epi32(_mm512_loadu_si512(a.add(48).cast()), sh_l));
             }
             let v0 = _mm512_add_epi32(_mm512_and_si512(x0, mask_v), add_v);
             let v1 = _mm512_add_epi32(_mm512_and_si512(x1, mask_v), add_v);
-            u32::from(_mm512_cmple_epu32_mask(v0, span_v))
-                | (u32::from(_mm512_cmple_epu32_mask(v1, span_v)) << 16)
+            u32::from(_mm512_cmple_epu32_mask(v0, span_v)) | (u32::from(_mm512_cmple_epu32_mask(v1, span_v)) << 16)
         });
     }
 }
@@ -92,14 +67,7 @@ unsafe fn alp_put_avx512(dst: *mut i64, d: __m512d, keys: bool) {
     }
 }
 #[inline(always)]
-unsafe fn alp_run_f8_avx512(
-    dst: *mut i64,
-    u: *const u32,
-    n: u32,
-    dbase: i64,
-    div: f64,
-    keys: bool,
-) -> u32 {
+unsafe fn alp_run_f8_avx512(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f64, keys: bool) -> u32 {
     let mut i = 0u32;
     unsafe {
         let sign = _mm256_set1_epi32(i32::MIN);
@@ -115,14 +83,7 @@ unsafe fn alp_run_f8_avx512(
     i
 }
 #[inline(always)]
-unsafe fn alp_run_f4_avx512(
-    dst: *mut i64,
-    u: *const u32,
-    n: u32,
-    dbase: i64,
-    div: f32,
-    keys: bool,
-) -> u32 {
+unsafe fn alp_run_f4_avx512(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f32, keys: bool) -> u32 {
     let mut i = 0u32;
     unsafe {
         let vb = _mm512_set1_epi32(dbase as u32 as i32);
@@ -130,16 +91,8 @@ unsafe fn alp_run_f4_avx512(
         while i + 16 <= n {
             let x = _mm512_add_epi32(_mm512_loadu_si512(u.add(i as usize).cast()), vb);
             let q = _mm512_div_ps(_mm512_cvtepi32_ps(x), vdiv);
-            alp_put_avx512(
-                dst.add(i as usize),
-                _mm512_cvtps_pd(_mm512_castps512_ps256(q)),
-                keys,
-            );
-            alp_put_avx512(
-                dst.add(i as usize + 8),
-                _mm512_cvtps_pd(_mm512_extractf32x8_ps::<1>(q)),
-                keys,
-            );
+            alp_put_avx512(dst.add(i as usize), _mm512_cvtps_pd(_mm512_castps512_ps256(q)), keys);
+            alp_put_avx512(dst.add(i as usize + 8), _mm512_cvtps_pd(_mm512_extractf32x8_ps::<1>(q)), keys);
             i += 16;
         }
     }
@@ -147,13 +100,7 @@ unsafe fn alp_run_f4_avx512(
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn cc_alp_keys_f8_avx512(
-    dst: *mut i64,
-    u: *const u32,
-    n: u32,
-    dbase: i64,
-    div: f64,
-) {
+unsafe extern "C" fn cc_alp_keys_f8_avx512(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f64) {
     unsafe {
         let i = alp_run_f8_avx512(dst, u, n, dbase, div, true);
         cc_alp_keys_f8_sc(dst.add(i as usize), u.add(i as usize), n - i, dbase, div);
@@ -161,13 +108,7 @@ unsafe extern "C" fn cc_alp_keys_f8_avx512(
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn cc_alp_keys_f4_avx512(
-    dst: *mut i64,
-    u: *const u32,
-    n: u32,
-    dbase: i64,
-    div: f32,
-) {
+unsafe extern "C" fn cc_alp_keys_f4_avx512(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f32) {
     unsafe {
         let i = alp_run_f4_avx512(dst, u, n, dbase, div, true);
         cc_alp_keys_f4_sc(dst.add(i as usize), u.add(i as usize), n - i, dbase, div);
@@ -191,12 +132,7 @@ unsafe extern "C" fn cc_alp_f4_avx512(dst: *mut f64, u: *const u32, n: u32, dbas
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn cc_rle_expand32_avx512(
-    vals: *const u32,
-    lens: *const u32,
-    nruns: u32,
-    mut dst: *mut u32,
-) {
+unsafe extern "C" fn cc_rle_expand32_avx512(vals: *const u32, lens: *const u32, nruns: u32, mut dst: *mut u32) {
     unsafe {
         for r in 0..(nruns as usize) {
             let v = _mm512_set1_epi32(*vals.add(r) as i32);
@@ -240,108 +176,47 @@ unsafe extern "C" fn cc_scale64_avx512(a: *mut i64, n: u32, base: i64, mul: i64)
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_range_u8_avx512(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
-    unsafe {
-        call_range_u::<u8>(a, n, bits, |s, b| {
-            range_u8_avx512(s, lo as u8, span as u8, b)
-        })
-    };
+pub(crate) unsafe extern "C" fn cc_range_u8_avx512(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
+    unsafe { call_range_u::<u8>(a, n, bits, |s, b| range_u8_avx512(s, lo as u8, span as u8, b)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_range_u16_avx512(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
-    unsafe {
-        call_range_u::<u16>(a, n, bits, |s, b| {
-            range_u16_avx512(s, lo as u16, span as u16, b)
-        })
-    };
+pub(crate) unsafe extern "C" fn cc_range_u16_avx512(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
+    unsafe { call_range_u::<u16>(a, n, bits, |s, b| range_u16_avx512(s, lo as u16, span as u16, b)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_range_u32_avx512(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
-    unsafe {
-        call_range_u::<u32>(a, n, bits, |s, b| {
-            range_u32_avx512(s, lo as u32, span as u32, b)
-        })
-    };
+pub(crate) unsafe extern "C" fn cc_range_u32_avx512(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
+    unsafe { call_range_u::<u32>(a, n, bits, |s, b| range_u32_avx512(s, lo as u32, span as u32, b)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_range_u64_avx512(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
+pub(crate) unsafe extern "C" fn cc_range_u64_avx512(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
     unsafe { call_range_u::<u64>(a, n, bits, |s, b| range_u64_avx512(s, lo, span, b)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_for_i64_u8_avx512(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+pub(crate) unsafe extern "C" fn cc_for_i64_u8_avx512(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
     unsafe { call_for_i64_u::<u8>(a, n, base, dst, |s, b, d| for_i64_u8_avx512(s, b, d)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_for_i64_u16_avx512(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+pub(crate) unsafe extern "C" fn cc_for_i64_u16_avx512(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
     unsafe { call_for_i64_u::<u16>(a, n, base, dst, |s, b, d| for_i64_u16_avx512(s, b, d)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_for_i64_u32_avx512(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+pub(crate) unsafe extern "C" fn cc_for_i64_u32_avx512(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
     unsafe { call_for_i64_u::<u32>(a, n, base, dst, |s, b, d| for_i64_u32_avx512(s, b, d)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_for_i64_u64_avx512(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+pub(crate) unsafe extern "C" fn cc_for_i64_u64_avx512(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
     unsafe { call_for_i64_u::<u64>(a, n, base, dst, |s, b, d| for_i64_u64_avx512(s, b, d)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn cc_gather_u32_avx512(
-    a: *const u32,
-    idx: *const u32,
-    n: u32,
-    dst: *mut u32,
-) {
+pub(crate) unsafe extern "C" fn cc_gather_u32_avx512(a: *const u32, idx: *const u32, n: u32, dst: *mut u32) {
     unsafe {
         let mut i = 0u32;
         while i + 16 <= n {
@@ -405,24 +280,9 @@ pub(crate) const CODEC_TABLE_AVX512: SiftCcKernels = SiftCcKernels {
     scale64: cc_scale64_avx512,
     alp_f8: cc_alp_f8_avx512,
     alp_f4: cc_alp_f4_avx512,
-    range: [
-        cc_range_u8_avx512,
-        cc_range_u16_avx512,
-        cc_range_u32_avx512,
-        cc_range_u64_avx512,
-    ],
-    for_i64: [
-        cc_for_i64_u8_avx512,
-        cc_for_i64_u16_avx512,
-        cc_for_i64_u32_avx512,
-        cc_for_i64_u64_avx512,
-    ],
-    for_i64_sel: [
-        cc_for_sel_u8_sc,
-        cc_for_sel_u16_sc,
-        cc_for_sel_u32_sc,
-        cc_for_sel_u64_avx2,
-    ],
+    range: [cc_range_u8_avx512, cc_range_u16_avx512, cc_range_u32_avx512, cc_range_u64_avx512],
+    for_i64: [cc_for_i64_u8_avx512, cc_for_i64_u16_avx512, cc_for_i64_u32_avx512, cc_for_i64_u64_avx512],
+    for_i64_sel: [cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_avx2],
     gather_u32: cc_gather_u32_avx512,
     f8_from_keys: cc_f8_from_keys_avx512,
     bss_decode_f8: cc_bss_decode_f8_avx2,

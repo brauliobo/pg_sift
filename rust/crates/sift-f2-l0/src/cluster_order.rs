@@ -56,15 +56,11 @@ impl ClusterOrderPlan<'_> {
     }
 
     fn hilbert_cmp<R: ClusterRows>(&self, rows: &R, r1: c_int, r2: c_int) -> Ordering {
-        self.hilbert[r1 as usize]
-            .cmp(&self.hilbert[r2 as usize])
-            .then_with(|| rows.tid_cmp(r1, r2))
+        self.hilbert[r1 as usize].cmp(&self.hilbert[r2 as usize]).then_with(|| rows.tid_cmp(r1, r2))
     }
 
     fn morton_cmp<R: ClusterRows>(&self, rows: &R, r1: c_int, r2: c_int) -> Ordering {
-        self.morton[r1 as usize]
-            .cmp(&self.morton[r2 as usize])
-            .then_with(|| rows.tid_cmp(r1, r2))
+        self.morton[r1 as usize].cmp(&self.morton[r2 as usize]).then_with(|| rows.tid_cmp(r1, r2))
     }
 
     fn reverse_runs<R: ClusterRows>(&self, rows: &R, perm: &mut [c_int], c: usize) {
@@ -81,23 +77,13 @@ impl ClusterOrderPlan<'_> {
         if level + 1 >= self.ncols {
             return;
         }
-        for (j, run) in perm
-            .chunk_by_mut(|&x, &y| rows.same_cell(self.cols[level], x, y))
-            .enumerate()
-        {
+        for (j, run) in perm.chunk_by_mut(|&x, &y| rows.same_cell(self.cols[level], x, y)).enumerate() {
             self.snake(rows, run, level + 1, (j & 1) != 0);
         }
     }
 
-    fn morton_axis_cmp<R: ClusterRows>(
-        &self,
-        rows: &R,
-        axis: usize,
-        r1: c_int,
-        r2: c_int,
-    ) -> Ordering {
-        rows.cell_cmp(self.cols[axis], r1, r2)
-            .then_with(|| self.morton_cmp(rows, r1, r2))
+    fn morton_axis_cmp<R: ClusterRows>(&self, rows: &R, axis: usize, r1: c_int, r2: c_int) -> Ordering {
+        rows.cell_cmp(self.cols[axis], r1, r2).then_with(|| self.morton_cmp(rows, r1, r2))
     }
 
     fn morton_nth<R: ClusterRows>(
@@ -150,21 +136,12 @@ impl ClusterOrderPlan<'_> {
         }
     }
 
-    fn morton_order_run<R: ClusterRows>(
-        &self,
-        rows: &R,
-        perm: &mut [c_int],
-        lo: usize,
-        hi: usize,
-        depth: usize,
-    ) {
+    fn morton_order_run<R: ClusterRows>(&self, rows: &R, perm: &mut [c_int], lo: usize, hi: usize, depth: usize) {
         let g_lo = (lo / self.g0) + 1;
         let g_hi = (hi - 1) / self.g0;
         if g_lo > g_hi {
             if hi - lo >= 2 {
-                sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| {
-                    self.morton_cmp(rows, a, b)
-                });
+                sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| self.morton_cmp(rows, a, b));
             }
             return;
         }
@@ -177,20 +154,14 @@ impl ClusterOrderPlan<'_> {
     pub fn order_rows<R: ClusterRows>(&self, rows: &R, perm: &mut [c_int], limit: usize) {
         let (mut lo, mut g) = (0usize, 0usize);
         while lo != limit {
-            let hi = (lo + 1..limit)
-                .find(|&h| !rows.same_group(lo as i32, h as i32))
-                .unwrap_or(limit);
+            let hi = (lo + 1..limit).find(|&h| !rows.same_group(lo as i32, h as i32)).unwrap_or(limit);
             if hi - lo >= 2 {
                 if self.kind == ClusterKind::Morton && self.g0 > 0 {
                     self.morton_order_run(rows, perm, lo, hi, 0);
                 } else if self.kind == ClusterKind::Hilbert {
-                    sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| {
-                        self.hilbert_cmp(rows, a, b)
-                    });
+                    sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| self.hilbert_cmp(rows, a, b));
                 } else {
-                    sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| {
-                        self.snake_cmp(rows, a, b)
-                    });
+                    sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| self.snake_cmp(rows, a, b));
                     self.snake(rows, &mut perm[lo..hi], 0, (g & 1) != 0);
                 }
             }
@@ -275,18 +246,14 @@ pub fn encode_morton_positions(ranks: &[u32], n: usize, ncols: usize) -> Vec<u64
         }
     } else {
         for r in 0..n {
-            pos[r] = (morton_split3(ranks[r]) << 2)
-                | (morton_split3(ranks[n + r]) << 1)
-                | morton_split3(ranks[2 * n + r]);
+            pos[r] =
+                (morton_split3(ranks[r]) << 2) | (morton_split3(ranks[n + r]) << 1) | morton_split3(ranks[2 * n + r]);
         }
     }
     pos
 }
 
-pub fn compute_group_stats(
-    n: usize,
-    same_group: impl Fn(c_int, c_int) -> bool,
-) -> (usize, usize, usize, usize) {
+pub fn compute_group_stats(n: usize, same_group: impl Fn(c_int, c_int) -> bool) -> (usize, usize, usize, usize) {
     let (mut groups, mut run_lo, mut best_lo, mut best_hi) = (1usize, 0usize, 0usize, 1usize);
     for r in 1..n {
         if !same_group((r - 1) as i32, r as i32) {

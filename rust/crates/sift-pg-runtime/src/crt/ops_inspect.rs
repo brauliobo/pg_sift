@@ -5,8 +5,8 @@ use super::{
 use crate::abi::consts::USECS_PER_MINUTE;
 pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
 pub(crate) use crate::crt::host::worker_par::{
-    sift_r3_host_ops_can_track_file, sift_r3_host_ops_emit_log,
-    sift_r3_host_ops_file_in_pending_deletes, sift_r3_host_ops_log_min_duration,
+    sift_r3_host_ops_can_track_file, sift_r3_host_ops_emit_log, sift_r3_host_ops_file_in_pending_deletes,
+    sift_r3_host_ops_log_min_duration,
 };
 use crate::root::format_ux::{sift_fmt_bytes, sift_fmt_count, sift_fmt_duration};
 use crate::shm::manifest_epoch::sift_shm_manifest_invalidate;
@@ -70,23 +70,14 @@ pub unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool {
         due
     })
 }
-pub unsafe extern "C" fn sift_log_maint(
-    index: *mut HostRel,
-    what: *const c_char,
-    start: i64,
-    docs: i64,
-    bytes: i64,
-) {
+pub unsafe extern "C" fn sift_log_maint(index: *mut HostRel, what: *const c_char, start: i64, docs: i64, bytes: i64) {
     unsafe {
         let (min_ms, now) = (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us());
         let us = now - start;
         if min_ms < 0 || us / 1000 < i64::from(min_ms) {
             return;
         }
-        let (rname, what_s) = (
-            cstr_or_empty(sift_r3_host_rel_name(index)),
-            cstr_or_empty(what),
-        );
+        let (rname, what_s) = (cstr_or_empty(sift_r3_host_rel_name(index)), cstr_or_empty(what));
         let mut extra = String::new();
         if docs >= 0 {
             extra.push_str(", ");
@@ -123,9 +114,7 @@ pub unsafe extern "C" fn sift_log_stall(index: *mut HostRel, start: i64) {
             return;
         }
         let rname = cstr_or_empty(sift_r3_host_rel_name(index));
-        let msg = format!(
-            "sift: an insert waited {ms} ms for room in the directory of index \"{rname}\""
-        );
+        let msg = format!("sift: an insert waited {ms} ms for room in the directory of index \"{rname}\"");
         let mut cbuf: [c_char; 512] = [0; 512];
         copy_cstr(&mut cbuf, &msg);
         let hint = b"The maintenance worker is behind: it promotes and merges the segments, and a seal waits for it when the directory is nearly full.\0";
@@ -203,21 +192,9 @@ pub(crate) unsafe fn sift_rs_r3_inspect_expect_check(
     unsafe {
         let (name_s, am_opt, want_opt, use_opt) = (
             cstr_or_empty(name),
-            if am.is_null() {
-                None
-            } else {
-                Some(cstr_or_empty(am))
-            },
-            if want.is_null() {
-                None
-            } else {
-                Some(cstr_or_empty(want))
-            },
-            if use_fn.is_null() {
-                None
-            } else {
-                Some(cstr_or_empty(use_fn))
-            },
+            if am.is_null() { None } else { Some(cstr_or_empty(am)) },
+            if want.is_null() { None } else { Some(cstr_or_empty(want)) },
+            if use_fn.is_null() { None } else { Some(cstr_or_empty(use_fn)) },
         );
         let is_sift = am_opt.is_some_and(|a| a.starts_with("sift"));
         if is_sift && (want_opt.is_none() || am_opt == want_opt) {
@@ -242,12 +219,6 @@ pub(crate) unsafe fn sift_rs_r3_inspect_expect_check(
         let kind_w = if is_index { "index" } else { "table" };
         let msg = format!("\"{name_s}\" is a {am_s} {kind_w}");
         let hint = use_opt.map(|u| format!("Use sift.{u}."));
-        set_err(
-            err,
-            SiftStatus::ErrInvalidParam,
-            &msg,
-            None,
-            hint.as_deref(),
-        )
+        set_err(err, SiftStatus::ErrInvalidParam, &msg, None, hint.as_deref())
     }
 }

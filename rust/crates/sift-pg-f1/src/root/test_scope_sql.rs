@@ -1,8 +1,8 @@
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    sift_cpg_arg_bool, sift_cpg_arg_f64, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_f8_datum,
-    sift_cpg_get_attname, sift_cpg_tid_datum, sift_cpg_tuple_form_datum,
+    sift_cpg_arg_bool, sift_cpg_arg_f64, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_f8_datum, sift_cpg_get_attname,
+    sift_cpg_tid_datum, sift_cpg_tuple_form_datum,
 };
 pub use crate::col::scope::decl::SiftScopeLegC;
 pub use crate::col::scope::journal::SiftConnStampC;
@@ -31,10 +31,7 @@ pub unsafe fn sift_rs_test_scope_expand_emit(
     entries: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        for (i, &r) in (sift_pg_base::guard::opt_slice(rows, entries as usize))
-            .iter()
-            .enumerate()
-        {
+        for (i, &r) in (sift_pg_base::guard::opt_slice(rows, entries as usize)).iter().enumerate() {
             let k = *keys.add(i);
             put_row(rsi, [r as usize, k as usize], [false, false])?;
         }
@@ -71,19 +68,9 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                     let sg = &*seg;
                     let sc = &*sg.schema;
                     for u in 0..sg.nsb {
-                        sift_rs_cseg_decode_unit(
-                            seg,
-                            u,
-                            batch,
-                            ptr::null(),
-                            ptr::null(),
-                            ptr::null_mut(),
-                        )?;
+                        sift_rs_cseg_decode_unit(seg, u, batch, ptr::null(), ptr::null(), ptr::null_mut())?;
                         let b = &*batch;
-                        for (r, &k) in sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize)
-                            .iter()
-                            .enumerate()
-                        {
+                        for (r, &k) in sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize).iter().enumerate() {
                             let mut tid = CItemPointerData {
                                 bi_hi: ((k >> 32) & 0xFFFF) as u16,
                                 bi_lo: ((k >> 16) & 0xFFFF) as u16,
@@ -106,8 +93,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                                     continue;
                                 }
                                 let col = &*b.col.add(c);
-                                let is_null = !col.nulls.is_null()
-                                    && (((*col.nulls.add(r >> 6)) >> (r & 63)) & 1) != 0;
+                                let is_null = !col.nulls.is_null() && (((*col.nulls.add(r >> 6)) >> (r & 63)) & 1) != 0;
                                 if !is_null {
                                     let td = host_out(0usize, |output, err| {
                                         sift_cpg_tid_datum(blk, tid.ip_posid, output, err)
@@ -115,13 +101,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                                     let kv = *col.key.add(r);
                                     put_row(
                                         rsi,
-                                        [
-                                            e.seg_gen as usize,
-                                            u as usize,
-                                            td,
-                                            ord as u32 as usize,
-                                            kv as usize,
-                                        ],
+                                        [e.seg_gen as usize, u as usize, td, ord as u32 as usize, kv as usize],
                                         [false; 5],
                                     )?;
                                 }
@@ -152,11 +132,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
                 let nj = (*njournals.add(s)).max(0) as usize;
                 for j in 0..nj {
                     let st = &*floors.add(s * 3 + j);
-                    put_row(
-                        rsi,
-                        [s, j, st.lineage as usize, st.xmin as usize],
-                        [false; 4],
-                    )?;
+                    put_row(rsi, [s, j, st.lineage as usize, st.xmin as usize], [false; 4])?;
                 }
             }
             Ok(())
@@ -172,18 +148,10 @@ pub unsafe fn sift_rs_test_scope_stamps_emit(
 ) -> Result<(), SiftError> {
     unsafe {
         let why_d = cstr_ptr_datum(sift_conn_why_name(why))?;
-        let count = if why == SIFT_CONN_OK {
-            nj.max(0) as usize
-        } else {
-            1
-        };
+        let count = if why == SIFT_CONN_OK { nj.max(0) as usize } else { 1 };
         let bad = why != SIFT_CONN_OK;
         for (j, s) in sift_pg_base::guard::opt_slice(st, count).iter().enumerate() {
-            put_row(
-                rsi,
-                [j, s.lineage as usize, s.xmin as usize, why_d],
-                [bad, bad, bad, false],
-            )?;
+            put_row(rsi, [j, s.lineage as usize, s.xmin as usize, why_d], [bad, bad, bad, false])?;
         }
         Ok(())
     }
@@ -238,17 +206,9 @@ pub unsafe fn sift_rs_test_scope_price_sql(
                     group_units: sift_cpg_arg_f64(fcinfo, 19),
                     skip: sift_cpg_arg_f64(fcinfo, 20),
                 };
-                let vals = [
-                    sift_cpg_f8_datum(scope_units_price(&c)),
-                    sift_cpg_f8_datum(scope_entity_price(&c)),
-                ];
+                let vals = [sift_cpg_f8_datum(scope_units_price(&c)), sift_cpg_f8_datum(scope_entity_price(&c))];
                 let nulls = [false, false];
-                sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
-                    fcinfo,
-                    vals.as_ptr(),
-                    nulls.as_ptr(),
-                    out
-                ))?;
+                sift_pg_base::host_result!(sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out))?;
             } else {
                 let c = ScopeCounts {
                     changed: sift_cpg_arg_i64(fcinfo, 3) as u64,
@@ -260,22 +220,12 @@ pub unsafe fn sift_rs_test_scope_price_sql(
                 let rows = sift_cpg_arg_i64(fcinfo, 0) as u64;
                 let entries = sift_cpg_arg_i64(fcinfo, 1) as u64;
                 let cols = sift_cpg_arg_i32(fcinfo, 2);
-                let refresh =
-                    scope_refresh_price(rows, entries, (entries as f64) * f64::from(cols));
+                let refresh = scope_refresh_price(rows, entries, (entries as f64) * f64::from(cols));
                 let read = scope_changed_price(&c);
                 let reads = (MAINT_HALF * refresh / read.max(1.0)).ceil() as i64;
-                let vals = [
-                    sift_cpg_f8_datum(refresh),
-                    sift_cpg_f8_datum(read),
-                    reads as usize,
-                ];
+                let vals = [sift_cpg_f8_datum(refresh), sift_cpg_f8_datum(read), reads as usize];
                 let nulls = [false, false, read == 0.0];
-                sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
-                    fcinfo,
-                    vals.as_ptr(),
-                    nulls.as_ptr(),
-                    out
-                ))?;
+                sift_pg_base::host_result!(sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out))?;
             }
             Ok(())
         };
@@ -298,15 +248,11 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
     unsafe {
         let _f = || {
             let att_datum = |rel: u32, att: i16| -> Result<usize, SiftError> {
-                let s: *mut c_char = host_out(ptr::null_mut(), |output, err| {
-                    sift_cpg_get_attname(rel, att, output, err)
-                })?;
+                let s: *mut c_char =
+                    host_out(ptr::null_mut(), |output, err| sift_cpg_get_attname(rel, att, output, err))?;
                 cstr_ptr_datum(s)
             };
-            for (i, l) in sift_pg_base::guard::opt_slice(legs, n.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, l) in sift_pg_base::guard::opt_slice(legs, n.max(0) as usize).iter().enumerate() {
                 let joined = l.via_rel != 0;
                 let mut vals = [0usize; 11];
                 let mut nulls = [false; 11];
@@ -315,12 +261,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
                 vals[2] = att_datum(l.rel, l.member)?;
                 vals[3] = att_datum(l.rel, l.key)?;
                 vals[4] = l.btree as usize;
-                (host_result!(pred_text_cb(
-                    l.rel,
-                    l.pred.cast(),
-                    &mut nulls[5],
-                    &mut vals[5]
-                )))?;
+                (host_result!(pred_text_cb(l.rel, l.pred.cast(), &mut nulls[5], &mut vals[5])))?;
                 if joined {
                     vals[6] = l.via_rel as usize;
                     vals[7] = att_datum(l.via_rel, l.via_join)?;
@@ -399,11 +340,6 @@ pub unsafe fn sift_rs_test_take_or_gen_tuple(
             }
             _ => {}
         }
-        sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
-            fcinfo,
-            vals.as_ptr(),
-            nulls.as_ptr(),
-            out
-        ))
+        sift_pg_base::host_result!(sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out))
     }
 }

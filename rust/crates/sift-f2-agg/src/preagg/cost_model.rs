@@ -46,21 +46,13 @@ pub fn scale_preagg_cube_stats(
     for k in 0..ncubes {
         let cell = cell_sizes[k];
         let (bytes, cells) = if have_stats && k < cube_bytes.len() && k < cube_cells.len() {
-            (
-                (cube_bytes[k] as f64) * part_scale * sel,
-                cube_cells[k] * part_scale * sel,
-            )
+            ((cube_bytes[k] as f64) * part_scale * sel, cube_cells[k] * part_scale * sel)
         } else {
             let b = ((total_bytes as f64) / (ncubes as f64)) * sel;
             let c = b / f64::from(cell).max(1.0);
             (b, c)
         };
-        out[k] = ScaledCubeStats {
-            bytes: bytes.max(0.0) as u64,
-            est_cells: cells,
-            cell_size: cell,
-            ndims: ndims[k],
-        };
+        out[k] = ScaledCubeStats { bytes: bytes.max(0.0) as u64, est_cells: cells, cell_size: cell, ndims: ndims[k] };
     }
 }
 
@@ -113,29 +105,15 @@ pub struct PriceCubeBaseOut {
 /// (`preagg_cost.c:price_matched_cube`).
 pub fn price_matched_cube_base(i: PriceCubeBaseIn) -> PriceCubeBaseOut {
     let covered = i.rows.min(i.linked_rows as f64);
-    let base_uncovered = if i.base_rows > i.linked_rows {
-        ((i.base_rows - i.linked_rows) as f64) * i.selectivity
-    } else {
-        0.0
-    };
-    let residual_rows = if i.residual_frac > 0.0 {
-        covered * i.residual_frac
-    } else {
-        0.0
-    };
+    let base_uncovered =
+        if i.base_rows > i.linked_rows { ((i.base_rows - i.linked_rows) as f64) * i.selectivity } else { 0.0 };
+    let residual_rows = if i.residual_frac > 0.0 { covered * i.residual_frac } else { 0.0 };
     let stored_scale = (1.0 - i.residual_frac).max(0.0);
     let uncovered = (i.rows - covered).max(0.0).max(base_uncovered) + residual_rows;
     let g_rows = i.granule_rows as f64;
-    let stale_boundary = if i.manifest_lag > 0 {
-        (covered * 0.25).min(g_rows * (i.manifest_lag.min(64) as f64))
-    } else {
-        0.0
-    };
-    let hybrid_boundary = if i.hybrid_used {
-        (covered * 0.25).min(g_rows)
-    } else {
-        0.0
-    };
+    let stale_boundary =
+        if i.manifest_lag > 0 { (covered * 0.25).min(g_rows * (i.manifest_lag.min(64) as f64)) } else { 0.0 };
+    let hybrid_boundary = if i.hybrid_used { (covered * 0.25).min(g_rows) } else { 0.0 };
     let boundary = hybrid_boundary + stale_boundary;
     let est_bytes = (i.st_bytes as f64) * stored_scale;
     let est_cells = i.st_est_cells * stored_scale;
@@ -192,37 +170,17 @@ pub struct MapCostShareOut {
 /// Computes `prune_share`, `eff_cell_share`, `summary_pages`, `raw_scan_pages`, and `matched_rows`
 /// (`preagg_cost.c:sift_agg_derived_map_preagg_cost`).
 pub fn compute_map_cost_shares(i: MapCostShareIn) -> MapCostShareOut {
-    let scan_share = if i.base_rows > 0 {
-        (i.rows / (i.base_rows as f64)).min(1.0)
-    } else {
-        i.selectivity
-    };
-    let eff_share = if i.key_share > 0.0 && i.key_share < 1.0 {
-        scan_share.min(i.key_share)
-    } else {
-        scan_share
-    };
-    let prune_share = if i.can_prune && eff_share > 0.0 && eff_share < 1.0 {
-        eff_share
-    } else {
-        1.0
-    };
+    let scan_share = if i.base_rows > 0 { (i.rows / (i.base_rows as f64)).min(1.0) } else { i.selectivity };
+    let eff_share = if i.key_share > 0.0 && i.key_share < 1.0 { scan_share.min(i.key_share) } else { scan_share };
+    let prune_share = if i.can_prune && eff_share > 0.0 && eff_share < 1.0 { eff_share } else { 1.0 };
     let cell_prune_share = if i.can_prune_key2 {
-        if prune_share < scan_share {
-            prune_share * i.selectivity
-        } else {
-            prune_share.min(i.selectivity)
-        }
+        if prune_share < scan_share { prune_share * i.selectivity } else { prune_share.min(i.selectivity) }
     } else if i.can_prune && !i.has_lookup && i.selectivity > 0.0 && i.selectivity < 1.0 {
         prune_share.min(i.selectivity)
     } else {
         prune_share
     };
-    let linked_ratio = if i.rows > 0.0 {
-        i.rows.min(i.linked_rows as f64) / i.rows
-    } else {
-        0.0
-    };
+    let linked_ratio = if i.rows > 0.0 { i.rows.min(i.linked_rows as f64) / i.rows } else { 0.0 };
     let est_grans = if i.has_cm && i.is_granule_grain && i.base_granules > 0 {
         (f64::from(i.base_granules) * prune_share).max(1.0)
     } else {
@@ -237,15 +195,9 @@ pub fn compute_map_cost_shares(i: MapCostShareIn) -> MapCostShareOut {
     } else {
         0.0
     };
-    let min_blk_cells = if est_grans > 0.0 {
-        est_grans * gran_cells.min(f64::from(i.soa_blk_min))
-    } else {
-        0.0
-    };
+    let min_blk_cells = if est_grans > 0.0 { est_grans * gran_cells.min(f64::from(i.soa_blk_min)) } else { 0.0 };
     let eff_cell_share = if i.has_cm && i.cm_cell_count > 0 && min_blk_cells > 0.0 {
-        cell_prune_share
-            .max(min_blk_cells / (i.cm_cell_count as f64))
-            .min(1.0)
+        cell_prune_share.max(min_blk_cells / (i.cm_cell_count as f64)).min(1.0)
     } else {
         cell_prune_share
     };
@@ -264,37 +216,17 @@ pub fn compute_map_cost_shares(i: MapCostShareIn) -> MapCostShareOut {
     } else {
         0.0
     };
-    let summary_bytes = if i.has_cm {
-        (cube_bytes * prune_share).max(one_gran_bytes)
-    } else {
-        0.0
-    };
-    let summary_pages = if summary_bytes > 0.0 {
-        (summary_bytes / blcksz).ceil().max(1.0)
-    } else {
-        0.0
-    };
+    let summary_bytes = if i.has_cm { (cube_bytes * prune_share).max(one_gran_bytes) } else { 0.0 };
+    let summary_pages = if summary_bytes > 0.0 { (summary_bytes / blcksz).ceil().max(1.0) } else { 0.0 };
     let base_bytes = i.base_bytes as f64;
     let raw_scan_bytes = if base_bytes > 0.0 {
-        let floor = if i.base_granules > 0 {
-            base_bytes / f64::from(i.base_granules)
-        } else {
-            0.0
-        };
+        let floor = if i.base_granules > 0 { base_bytes / f64::from(i.base_granules) } else { 0.0 };
         (base_bytes * prune_share).max(floor)
     } else {
         0.0
     };
-    let raw_scan_pages = if raw_scan_bytes > 0.0 {
-        (raw_scan_bytes / blcksz).ceil().max(1.0)
-    } else {
-        0.0
-    };
-    let est_rows = if i.base_rows > 0 {
-        i.base_rows as f64
-    } else {
-        i.rows.max(1.0)
-    };
+    let raw_scan_pages = if raw_scan_bytes > 0.0 { (raw_scan_bytes / blcksz).ceil().max(1.0) } else { 0.0 };
+    let est_rows = if i.base_rows > 0 { i.base_rows as f64 } else { i.rows.max(1.0) };
     let match_frac = if i.base_rows > 0 { i.selectivity } else { 1.0 };
     let matched_rows = (est_rows * prune_share).max(1.0);
 

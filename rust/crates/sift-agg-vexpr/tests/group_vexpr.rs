@@ -2,11 +2,10 @@
 //! `explain`, `dim_cache_keyed`, `group_ops`, `vexpr_plan`, and `exec_ops`.
 
 use sift_agg_vexpr::dim_cache_keyed::{
-    ApplyScopeInstallArgs, BuildScopeKeyArgs, CanPublishShmArgs, ConnStamp, KEYED_INLINE_CAP,
-    KEYED_SCOPE_SETS, KEYED_SCOPE_WAYS, KeyedLocalCache, RelLoc, ScopeAttrDesc, ScopeSlot,
-    ScopeUpsertPlan, apply_scope_install, build_scope_key, can_publish_shm, find_scope,
-    is_custom_type_oid, pack_shm_probe_val, plan_scope_upsert, probe_key_hash,
-    unpack_shm_probe_val,
+    ApplyScopeInstallArgs, BuildScopeKeyArgs, CanPublishShmArgs, ConnStamp, KEYED_INLINE_CAP, KEYED_SCOPE_SETS,
+    KEYED_SCOPE_WAYS, KeyedLocalCache, RelLoc, ScopeAttrDesc, ScopeSlot, ScopeUpsertPlan, apply_scope_install,
+    build_scope_key, can_publish_shm, find_scope, is_custom_type_oid, pack_shm_probe_val, plan_scope_upsert,
+    probe_key_hash, unpack_shm_probe_val,
 };
 use sift_agg_vexpr::exec::FoldStatsInput;
 use sift_agg_vexpr::exec::MIN_ARM_BUDGET;
@@ -20,9 +19,8 @@ use sift_agg_vexpr::exec::rank_star_arms;
 use sift_agg_vexpr::exec::rows_skip_for_spec;
 use sift_agg_vexpr::exec::{AggFusableOkArgs, agg_fusable_ok};
 use sift_agg_vexpr::explain::{
-    ExplainFlags, ExplainOp, ExplainStats, build_explain_ops, build_heap_checks_ops,
-    explain_join_tag, explain_parallel_strategy, format_grouping_sets_text, format_size_text,
-    format_topn_key_label, pct_of,
+    ExplainFlags, ExplainOp, ExplainStats, build_explain_ops, build_heap_checks_ops, explain_join_tag,
+    explain_parallel_strategy, format_grouping_sets_text, format_size_text, format_topn_key_label, pct_of,
 };
 use sift_agg_vexpr::group::AGGW_NAN;
 use sift_agg_vexpr::group::Acc;
@@ -61,11 +59,10 @@ use sift_agg_vexpr::group::row_is_valid;
 use sift_agg_vexpr::group::spec_count_only;
 use sift_agg_vexpr::group::wide_slice_cap;
 use sift_agg_vexpr::vexpr_plan::{
-    BinaryPlan, FuncPlan, SPK_F64, SPK_INT, SPK_NUM, SPK_WIDE, SVEC_DATUM, SVEC_F64, SVEC_I32,
-    SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVX_ADD, SVX_DATE_TRUNC, SVX_EXTRACT, SVX_MOD,
-    VEXPR_FLAG_FLOAT4, VEXPR_FLAG_INT2, VexprDomain, cmp_op_of, decode_const_datum, domain_of,
-    f4_bits_to_f64, input_attno, input_col, plan_any_set, plan_binary, plan_calendar, plan_func,
-    plan_unary_neg, plan_value_vec, pow10_for_scale, prep_filter_mask,
+    BinaryPlan, FuncPlan, SPK_F64, SPK_INT, SPK_NUM, SPK_WIDE, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64,
+    SVEC_NUM128, SVX_ADD, SVX_DATE_TRUNC, SVX_EXTRACT, SVX_MOD, VEXPR_FLAG_FLOAT4, VEXPR_FLAG_INT2, VexprDomain,
+    cmp_op_of, decode_const_datum, domain_of, f4_bits_to_f64, input_attno, input_col, plan_any_set, plan_binary,
+    plan_calendar, plan_func, plan_unary_neg, plan_value_vec, pow10_for_scale, prep_filter_mask,
 };
 use sift_vec::VEC_WORDS;
 
@@ -81,10 +78,7 @@ fn explain_helpers_and_full_render() {
     assert_eq!(explain_join_tag(1), "");
 
     assert_eq!(explain_parallel_strategy(0), Some("Serial execution"));
-    assert_eq!(
-        explain_parallel_strategy(1),
-        Some("Partial aggregation and merge")
-    );
+    assert_eq!(explain_parallel_strategy(1), Some("Partial aggregation and merge"));
     assert_eq!(explain_parallel_strategy(4), Some("Local Top-N and merge"));
     assert_eq!(explain_parallel_strategy(99), None);
 
@@ -94,14 +88,8 @@ fn explain_helpers_and_full_render() {
     assert_eq!(pct_of(1, 4), 25.0);
     assert_eq!(pct_of(1, 0), 0.0);
 
-    assert_eq!(
-        format_grouping_sets_text(&["a", "b"], &[0b11, 0b01, 0]),
-        "(a, b), (a), ()"
-    );
-    assert_eq!(
-        format_topn_key_label("col", Some("\"C\""), true, false),
-        "col COLLATE \"C\" DESC NULLS LAST"
-    );
+    assert_eq!(format_grouping_sets_text(&["a", "b"], &[0b11, 0b01, 0]), "(a, b), (a), ()");
+    assert_eq!(format_topn_key_label("col", Some("\"C\""), true, false), "col COLLATE \"C\" DESC NULLS LAST");
     assert_eq!(format_topn_key_label("col", None, false, false), "col");
 
     let why = [0, 2, 0, 5, 0, 1];
@@ -110,8 +98,7 @@ fn explain_helpers_and_full_render() {
         hc_text,
         vec![ExplainOp::PropText {
             prop: "Heap Checks".to_owned(),
-            val: "10 heap blocks, 3 dead; not_all_visible_vm=2, vm_fence_failed=5, col_delta=1"
-                .to_owned()
+            val: "10 heap blocks, 3 dead; not_all_visible_vm=2, vm_fence_failed=5, col_delta=1".to_owned()
         }]
     );
     let hc_json = build_heap_checks_ops(false, 10, 3, &why);
@@ -166,56 +153,25 @@ fn explain_helpers_and_full_render() {
         dim_probes: 12,
         ..ExplainStats::default()
     };
-    let text_ops = build_explain_ops(
-        ExplainFlags {
-            is_text: true,
-            verbose: true,
-            sift_wanted: true,
-        },
-        &st,
-        "avx2",
-        2,
-        2,
-    );
-    assert!(
-        matches!(text_ops.first(), Some(ExplainOp::OpenGroup { label, .. }) if label == "Sift")
-    );
-    assert!(
-        matches!(text_ops.last(), Some(ExplainOp::CloseGroup { label, .. }) if label == "Sift")
-    );
+    let text_ops =
+        build_explain_ops(ExplainFlags { is_text: true, verbose: true, sift_wanted: true }, &st, "avx2", 2, 2);
+    assert!(matches!(text_ops.first(), Some(ExplainOp::OpenGroup { label, .. }) if label == "Sift"));
+    assert!(matches!(text_ops.last(), Some(ExplainOp::CloseGroup { label, .. }) if label == "Sift"));
     assert!(text_ops.iter().any(|op| matches!(
         op,
         ExplainOp::PropText { prop, val } if prop == "Scope Work" && val.contains("4 rows checked against heap (2 heap blocks, 1 dead;")
     )));
 
-    let json_ops = build_explain_ops(
-        ExplainFlags {
-            is_text: false,
-            verbose: true,
-            sift_wanted: true,
-        },
-        &st,
-        "avx2",
-        2,
-        2,
-    );
+    let json_ops =
+        build_explain_ops(ExplainFlags { is_text: false, verbose: true, sift_wanted: true }, &st, "avx2", 2, 2);
     assert!(json_ops.len() > text_ops.len());
 }
 
 #[test]
 fn dim_cache_keyed_scope_lru_and_local_cache() {
-    let attrs = [ScopeAttrDesc {
-        atttypid: 23,
-        atttypmod: -1,
-        attcollation: 0,
-        attnotnull: true,
-        ..ScopeAttrDesc::default()
-    }];
-    let loc = RelLoc {
-        spc_oid: 1663,
-        db_oid: 5,
-        rel_number: 42,
-    };
+    let attrs =
+        [ScopeAttrDesc { atttypid: 23, atttypmod: -1, attcollation: 0, attnotnull: true, ..ScopeAttrDesc::default() }];
+    let loc = RelLoc { spc_oid: 1663, db_oid: 5, rel_number: 42 };
     let (skey, set_idx) = build_scope_key(BuildScopeKeyArgs {
         h1: 11,
         h2: 22,
@@ -234,11 +190,7 @@ fn dim_cache_keyed_scope_lru_and_local_cache() {
     let mut ways = [ScopeSlot::default(); KEYED_SCOPE_WAYS];
     assert!(find_scope(&ways, &skey, 1, 1, true).is_none());
 
-    let stamp = ConnStamp {
-        lineage: 7,
-        xmin: 100,
-        reserved: 2,
-    };
+    let stamp = ConnStamp { lineage: 7, xmin: 100, reserved: 2 };
     match plan_scope_upsert(&ways, &skey, 1, 1, true, 0) {
         ScopeUpsertPlan::Install { way, replace_key } => {
             assert!(replace_key);
@@ -262,18 +214,12 @@ fn dim_cache_keyed_scope_lru_and_local_cache() {
     // Concurrent race detection when stale_gen != current gen
     assert_eq!(
         plan_scope_upsert(&ways, &skey, 1, 1, true, 9),
-        ScopeUpsertPlan::CheckRaced {
-            raced_gen: 10,
-            raced_stamp: stamp
-        }
+        ScopeUpsertPlan::CheckRaced { raced_gen: 10, raced_stamp: stamp }
     );
     // When stale_gen matches, overwrite in-place
     assert!(matches!(
         plan_scope_upsert(&ways, &skey, 1, 1, true, 10),
-        ScopeUpsertPlan::Install {
-            replace_key: false,
-            ..
-        }
+        ScopeUpsertPlan::Install { replace_key: false, .. }
     ));
 
     assert!(!is_custom_type_oid(23));
@@ -284,17 +230,11 @@ fn dim_cache_keyed_scope_lru_and_local_cache() {
     let mut buf = [0u8; KEYED_INLINE_CAP];
     let (kl, rl, hr) = pack_shm_probe_val(b"key1", Some(b"rowdata"), &mut buf).unwrap();
     assert_eq!((kl, rl, hr), (4, 7, 1));
-    assert_eq!(
-        unpack_shm_probe_val(b"key1", kl, rl, hr, &buf),
-        Some(Some(&b"rowdata"[..]))
-    );
+    assert_eq!(unpack_shm_probe_val(b"key1", kl, rl, hr, &buf), Some(Some(&b"rowdata"[..])));
     assert_eq!(unpack_shm_probe_val(b"key2", kl, rl, hr, &buf), None);
 
     let (kl2, rl2, hr2) = pack_shm_probe_val(b"miss", None, &mut buf).unwrap();
-    assert_eq!(
-        unpack_shm_probe_val(b"miss", kl2, rl2, hr2, &buf),
-        Some(None)
-    );
+    assert_eq!(unpack_shm_probe_val(b"miss", kl2, rl2, hr2, &buf), Some(None));
 
     assert!(can_publish_shm(CanPublishShmArgs {
         has_new: true,
@@ -377,25 +317,14 @@ fn group_ops_wide_fsum_argext_and_planning() {
     acc_wide_combine(&mut w, &w_nan).unwrap();
     assert_eq!(w.aux, AGGW_NAN);
 
-    let mut w_ovf = Acc {
-        n: 0,
-        v0: 0,
-        v1: 0,
-        aux: i64::MAX,
-    };
-    assert_eq!(
-        acc_wide_add_i256(&mut w_ovf, &[0, 0, 1, 0]),
-        Err(FoldErr::WideOverflow)
-    );
+    let mut w_ovf = Acc { n: 0, v0: 0, v1: 0, aux: i64::MAX };
+    assert_eq!(acc_wide_add_i256(&mut w_ovf, &[0, 0, 1, 0]), Err(FoldErr::WideOverflow));
 
     assert_eq!(f8_cmp(f64::NAN, f64::INFINITY), 1);
     assert_eq!(f8_cmp(-0.0, 0.0), 0);
     assert!(f8_takes(f64::NAN, f64::INFINITY, false));
     assert!(!f8_takes(f64::NAN, f64::INFINITY, true));
-    assert_eq!(
-        f8_add_checked(0, f64::MAX, f64::MAX),
-        Err(FoldErr::FloatOverflow)
-    );
+    assert_eq!(f8_add_checked(0, f64::MAX, f64::MAX), Err(FoldErr::FloatOverflow));
 
     // Order-independent binned float sum
     let mut f1 = Acc::default();
@@ -488,99 +417,39 @@ fn vexpr_plan_lowering_and_filter_prep() {
 
     assert_eq!(
         plan_binary("+", 21, 21, 21, 0, false),
-        BinaryPlan::Arith {
-            kind: SVX_ADD,
-            flags: VEXPR_FLAG_INT2,
-            is_num: false
-        }
+        BinaryPlan::Arith { kind: SVX_ADD, flags: VEXPR_FLAG_INT2, is_num: false }
     );
     assert_eq!(
         plan_binary("+", 700, 700, 700, 0, false),
-        BinaryPlan::Arith {
-            kind: SVX_ADD,
-            flags: VEXPR_FLAG_FLOAT4,
-            is_num: false
-        }
+        BinaryPlan::Arith { kind: SVX_ADD, flags: VEXPR_FLAG_FLOAT4, is_num: false }
     );
-    assert_eq!(
-        plan_binary("%", 23, 23, 23, 0, false),
-        BinaryPlan::Arith {
-            kind: SVX_MOD,
-            flags: 0,
-            is_num: false
-        }
-    );
-    assert_eq!(
-        plan_binary("%", 701, 701, 701, 0, false),
-        BinaryPlan::Reject
-    );
+    assert_eq!(plan_binary("%", 23, 23, 23, 0, false), BinaryPlan::Arith { kind: SVX_MOD, flags: 0, is_num: false });
+    assert_eq!(plan_binary("%", 701, 701, 701, 0, false), BinaryPlan::Reject);
     assert_eq!(plan_binary("<", 16, 16, 16, 0, false), BinaryPlan::Reject);
     assert_eq!(
         plan_binary("=", 25, 25, 16, 100, true),
-        BinaryPlan::Cmp {
-            cmp: 0,
-            collid: 100,
-            distinct: true,
-            is_num: false
-        }
+        BinaryPlan::Cmp { cmp: 0, collid: 100, distinct: true, is_num: false }
     );
     assert_eq!(plan_unary_neg("-", 21, 21), Some(VEXPR_FLAG_INT2));
     assert_eq!(plan_unary_neg("+", 23, 23), None);
 
-    assert_eq!(
-        plan_func("abs", 21, 21, 21, SVEC_I32),
-        FuncPlan::Abs {
-            flags: VEXPR_FLAG_INT2
-        }
-    );
+    assert_eq!(plan_func("abs", 21, 21, 21, SVEC_I32), FuncPlan::Abs { flags: VEXPR_FLAG_INT2 });
     assert_eq!(plan_func("int4", 23, 23, 23, SVEC_I32), FuncPlan::Identity);
-    assert_eq!(
-        plan_func("int8", 23, 23, 20, SVEC_I32),
-        FuncPlan::Cast { to_vtype: SVEC_I64 }
-    );
-    assert_eq!(
-        plan_func("float8", 1700, 1700, 701, SVEC_NUM64),
-        FuncPlan::Cast { to_vtype: SVEC_F64 }
-    );
-    assert_eq!(
-        plan_func("numeric", 21, 21, 1700, SVEC_I32),
-        FuncPlan::Reject
-    );
-    assert_eq!(
-        plan_func("numeric", 23, 23, 1700, SVEC_I32),
-        FuncPlan::Cast {
-            to_vtype: SVEC_NUM64
-        }
-    );
+    assert_eq!(plan_func("int8", 23, 23, 20, SVEC_I32), FuncPlan::Cast { to_vtype: SVEC_I64 });
+    assert_eq!(plan_func("float8", 1700, 1700, 701, SVEC_NUM64), FuncPlan::Cast { to_vtype: SVEC_F64 });
+    assert_eq!(plan_func("numeric", 21, 21, 1700, SVEC_I32), FuncPlan::Reject);
+    assert_eq!(plan_func("numeric", 23, 23, 1700, SVEC_I32), FuncPlan::Cast { to_vtype: SVEC_NUM64 });
 
     let c1 = plan_calendar("day", true, 1184, false, false).unwrap();
-    assert_eq!(
-        (c1.kind, c1.out_vtype, c1.use_session_zone),
-        (SVX_DATE_TRUNC, SVEC_I64, true)
-    );
+    assert_eq!((c1.kind, c1.out_vtype, c1.use_session_zone), (SVX_DATE_TRUNC, SVEC_I64, true));
     let c2 = plan_calendar("year", false, 1082, false, false).unwrap();
-    assert_eq!(
-        (c2.kind, c2.out_vtype, c2.use_session_zone),
-        (SVX_EXTRACT, SVEC_NUM64, false)
-    );
+    assert_eq!((c2.kind, c2.out_vtype, c2.use_session_zone), (SVX_EXTRACT, SVEC_NUM64, false));
     assert!(plan_calendar("day", true, 1082, false, false).is_none());
 
-    assert_eq!(
-        plan_any_set("=", 23, 23, SVEC_I32).unwrap().set_kind,
-        SPK_INT
-    );
-    assert_eq!(
-        plan_any_set("=", 701, 701, SVEC_F64).unwrap().set_kind,
-        SPK_F64
-    );
-    assert_eq!(
-        plan_any_set("=", 1700, 1700, SVEC_NUM128).unwrap().set_kind,
-        SPK_WIDE
-    );
-    assert_eq!(
-        plan_any_set("=", 1700, 1700, SVEC_DATUM).unwrap().set_kind,
-        SPK_NUM
-    );
+    assert_eq!(plan_any_set("=", 23, 23, SVEC_I32).unwrap().set_kind, SPK_INT);
+    assert_eq!(plan_any_set("=", 701, 701, SVEC_F64).unwrap().set_kind, SPK_F64);
+    assert_eq!(plan_any_set("=", 1700, 1700, SVEC_NUM128).unwrap().set_kind, SPK_WIDE);
+    assert_eq!(plan_any_set("=", 1700, 1700, SVEC_DATUM).unwrap().set_kind, SPK_NUM);
     assert!(plan_any_set("=", 25, 25, SVEC_I32).is_none());
 
     let mut out = [0u64; VEC_WORDS];
@@ -633,8 +502,7 @@ fn exec_ops_fusion_ranking_and_stats() {
     assert_eq!(al1, vec![0, 2]);
 
     // >= 2 kept arms -> kept stay in cohort, rest non-detached run alone
-    let (fk2, al2, m2) =
-        partition_fused_arms(&[true, false, true, false], &[false, false, false, true]);
+    let (fk2, al2, m2) = partition_fused_arms(&[true, false, true, false], &[false, false, false, true]);
     assert!(m2);
     assert_eq!(fk2, vec![true, false, true, false]);
     assert_eq!(al2, vec![1]);

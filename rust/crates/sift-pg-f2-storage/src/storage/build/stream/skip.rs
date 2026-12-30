@@ -1,8 +1,6 @@
 use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 use crate::storage::build::stream::*;
-use sift_granule::granule_algo::{
-    SkipIntCompact, analyze_skip_int_col, collect_str_trigrams, skip_gen_tab_insert,
-};
+use sift_granule::granule_algo::{SkipIntCompact, analyze_skip_int_col, collect_str_trigrams, skip_gen_tab_insert};
 use sift_pg_base::zero::FromZeros;
 pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Result<(), SiftError> {
     unsafe {
@@ -33,8 +31,7 @@ pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Resu
             sift_pg_base::guard::opt_slice_mut(s.plen.add(old_c), new_c - old_c)
                 .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         }
-        sift_pg_base::guard::opt_slice_mut(s.flags.add(old_c), new_c - old_c)
-            .fill(SIFT_SKIP_GRAN_NONE);
+        sift_pg_base::guard::opt_slice_mut(s.flags.add(old_c), new_c - old_c).fill(SIFT_SKIP_GRAN_NONE);
         s.gcap = need;
         Ok(())
     }
@@ -59,9 +56,7 @@ pub(super) fn skip_stream_of(
         let bytes = (ncap as usize) * core::mem::size_of::<CSkipStreamCol>();
         let mut eb = SiftErrBuf::default();
         let arr = if !unsafe { (*w.skip_streams()).is_null() } {
-            let p = unsafe {
-                sift_host_realloc((*w.skip_streams()).cast(), ptr::null_mut(), bytes, &mut eb)
-            };
+            let p = unsafe { sift_host_realloc((*w.skip_streams()).cast(), ptr::null_mut(), bytes, &mut eb) };
             if p.is_null() {
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
@@ -113,11 +108,7 @@ pub(super) fn skip_put(
         };
         *s.flags.add(g as usize) = SIFT_SKIP_GRAN_PRESENT;
         *s.plen.add(g as usize) = len;
-        sift_pg_base::host_result!(sift_r3_part_buf_append(
-            &mut s.data,
-            payload.cast(),
-            len as u64
-        ))?;
+        sift_pg_base::host_result!(sift_r3_part_buf_append(&mut s.data, payload.cast(), len as u64))?;
         if charge_auto {
             *w.skip_filter_bytes() += (len as u64) + meta;
         }
@@ -149,11 +140,7 @@ pub(super) fn skip_distinct_hashes(
                 g,
                 raw_slice_mut(w.skip_tab(), SKIP_TAB_N),
                 raw_slice_mut(w.skip_tab_gen(), SKIP_TAB_N),
-                if c.isnull.is_null() {
-                    None
-                } else {
-                    Some(raw_slice(c.isnull, n))
-                },
+                if c.isnull.is_null() { None } else { Some(raw_slice(c.isnull, n)) },
             )
         };
         while *r_cur < n && *nd <= cap {
@@ -209,9 +196,8 @@ pub(super) fn skip_put_unsaturated(
         };
         let mut set = 0u64;
         for chunk in blocks.chunks_exact(8) {
-            let word = u64::from_ne_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]);
+            let word =
+                u64::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]);
             set += word.count_ones() as u64;
         }
         if set * 100 < len * 8 * SIFT_SKIP_SATURATED_PCT {
@@ -241,11 +227,7 @@ pub(super) fn skip_add_trigram(
             (
                 raw_slice_mut(tt, tab_n),
                 raw_slice_mut(w.skip_tris(), SIFT_TRIGRAM_SATURATE),
-                if col.isnull.is_null() {
-                    None
-                } else {
-                    Some(raw_slice(col.isnull, cnt))
-                },
+                if col.isnull.is_null() { None } else { Some(raw_slice(col.isnull, cnt)) },
             )
         };
         tri_tab.fill(0);
@@ -290,41 +272,19 @@ pub(super) fn stream_skip_add_impl(
         }
         let f = w.f();
         let shared = w.shared();
-        let lead = if f.spec.nsort > 0 {
-            i32::from(*f.spec.sort_cols)
-        } else {
-            -1
-        };
-        let stream_cap =
-            65536u64.max((w.gdata_bytes() + (1u64 << 20)) * SIFT_AUX_SKIP_COMP_PERMILLE / 1000);
-        for (c, col) in (sift_pg_base::guard::opt_slice(gcols, f.ncols.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
-            let dict = if !shared.is_null() {
-                *(*shared).dicts.add(c)
-            } else {
-                ptr::null_mut()
-            };
-            let decl = if !f.spec.skip_decl.is_null() {
-                *f.spec.skip_decl.add(c)
-            } else {
-                0
-            };
+        let lead = if f.spec.nsort > 0 { i32::from(*f.spec.sort_cols) } else { -1 };
+        let stream_cap = 65536u64.max((w.gdata_bytes() + (1u64 << 20)) * SIFT_AUX_SKIP_COMP_PERMILLE / 1000);
+        for (c, col) in (sift_pg_base::guard::opt_slice(gcols, f.ncols.max(0) as usize)).iter().enumerate() {
+            let dict = if !shared.is_null() { *(*shared).dicts.add(c) } else { ptr::null_mut() };
+            let decl = if !f.spec.skip_decl.is_null() { *f.spec.skip_decl.add(c) } else { 0 };
             let exp_bloom = (decl & SIFT_SKIP_DECL_BLOOM) != 0;
             let exp_trigram = (decl & SIFT_SKIP_DECL_TRIGRAM) != 0;
             let eligible = col.group1 == 0
                 && col.eoff.is_null()
                 && ((col.kind == SIFT_CELL_INT as i32
-                    && matches!(
-                        col.hint,
-                        SIFT_CHINT_AUTO | SIFT_CHINT_NUM64 | SIFT_CHINT_BOOL
-                    ))
+                    && matches!(col.hint, SIFT_CHINT_AUTO | SIFT_CHINT_NUM64 | SIFT_CHINT_BOOL))
                     || (col.kind == SIFT_CELL_STR as i32
-                        && matches!(
-                            col.hint,
-                            SIFT_CHINT_AUTO | SIFT_CHINT_VIEW | SIFT_CHINT_UUID
-                        )));
+                        && matches!(col.hint, SIFT_CHINT_AUTO | SIFT_CHINT_VIEW | SIFT_CHINT_UUID)));
             if !eligible {
                 continue;
             }
@@ -341,11 +301,7 @@ pub(super) fn stream_skip_add_impl(
             if col.kind == SIFT_CELL_INT as i32 {
                 let (ivals, nu_opt) = (
                     raw_slice(col.i, cnt as usize),
-                    if col.isnull.is_null() {
-                        None
-                    } else {
-                        Some(raw_slice(col.isnull, cnt as usize))
-                    },
+                    if col.isnull.is_null() { None } else { Some(raw_slice(col.isnull, cnt as usize)) },
                 );
                 match analyze_skip_int_col(ivals, nu_opt, SIFT_SKIP_SPAN, SIFT_SKIP_EXACT_MAX) {
                     SkipIntCompact::Bitset64 { base, bits } => {
@@ -380,32 +336,16 @@ pub(super) fn stream_skip_add_impl(
                             shared_dict_code_impl(&*shared, c, *col.s.add(r), *col.slen.add(r))?
                         };
                         if code >= dn {
-                            return Err(invalid_err(
-                                "sift: dictionary code out of range in stream skip",
-                            ));
+                            return Err(invalid_err("sift: dictionary code out of range in stream skip"));
                         }
                         bits[(code >> 6) as usize] |= 1u64 << (code & 63);
                     }
                     let s = skip_stream_of(w, c, SIFT_SKIP_DICT_BITSET, nwords as u16)?;
-                    skip_put(
-                        w,
-                        &mut *s,
-                        g,
-                        bits.as_ptr().cast::<u8>(),
-                        (nwords * 8) as u32,
-                        true,
-                    )?;
+                    skip_put(w, &mut *s, g, bits.as_ptr().cast::<u8>(), (nwords * 8) as u32, true)?;
                 }
                 exact_done = true;
             } else {
-                let nd = skip_distinct_hashes(
-                    w,
-                    col,
-                    cnt as usize,
-                    SIFT_SKIP_EXACT_MAX,
-                    &mut r_cur,
-                    &mut nd_cur,
-                );
+                let nd = skip_distinct_hashes(w, col, cnt as usize, SIFT_SKIP_EXACT_MAX, &mut r_cur, &mut nd_cur);
                 if nd <= SIFT_SKIP_EXACT_MAX {
                     if skip_auto_room(*w, SIFT_AUX_SKIP_AGG_CAP) {
                         let mut h = Vec::with_capacity(nd);
@@ -433,8 +373,7 @@ pub(super) fn stream_skip_add_impl(
             if exact_done && !exp_bloom {
                 continue;
             }
-            let shared_ok =
-                c >= 64 || shared.is_null() || ((*shared).skip_colmask & (1u64 << c)) != 0;
+            let shared_ok = c >= 64 || shared.is_null() || ((*shared).skip_colmask & (1u64 << c)) != 0;
             let auto_bloom = !exact_done
                 && cnt >= SIFT_SKIP_FILTER_MIN_ROWS
                 && ((c as i32) != lead || col.kind == SIFT_CELL_STR as i32)
@@ -444,14 +383,8 @@ pub(super) fn stream_skip_add_impl(
                 && *w.skip_explicit_bytes() < SIFT_AUX_EXPLICIT_SKIP_CAP
                 && *w.skip_filter_bytes() + *w.skip_explicit_bytes() < SIFT_AUX_SKIP_AGG_CAP;
             if do_exp || auto_bloom {
-                let bpk = if exp_bloom {
-                    SIFT_SBBF_BPK
-                } else {
-                    SIFT_SBBF_BPK_LEAN
-                };
-                let nd =
-                    skip_distinct_hashes(w, col, cnt as usize, SKIP_TAB_N, &mut r_cur, &mut nd_cur)
-                        as u32;
+                let bpk = if exp_bloom { SIFT_SBBF_BPK } else { SIFT_SBBF_BPK_LEAN };
+                let nd = skip_distinct_hashes(w, col, cnt as usize, SKIP_TAB_N, &mut r_cur, &mut nd_cur) as u32;
                 let nb = sbbf_nblocks(nd, bpk);
                 let mut blocks = vec![0u8; (nb as usize) * SIFT_SBBF_BLOCK_BYTES];
                 let cur_gen = *w.skip_gen();

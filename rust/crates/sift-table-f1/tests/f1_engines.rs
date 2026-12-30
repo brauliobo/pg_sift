@@ -4,31 +4,14 @@
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_table_f1::promote_gscan_engine::{
-    F1DirSegMeta, F1GScanNav, F1GScanNavHost, SIFT_TBL_SEG_WBUF, plan_bulk_copy_segments,
-    plan_verify_segments,
+    F1DirSegMeta, F1GScanNav, F1GScanNavHost, SIFT_TBL_SEG_WBUF, plan_bulk_copy_segments, plan_verify_segments,
 };
 
 #[test]
 fn f1_promote_gscan_nav_and_plans() {
     let segs = vec![
-        F1DirSegMeta {
-            index: 0,
-            gen_id: 1,
-            kind: SIFT_SEG_IMMUTABLE,
-            flags: 0,
-            sb_lo: 0,
-            sb_hi: 0,
-            format: 6,
-        },
-        F1DirSegMeta {
-            index: 1,
-            gen_id: 2,
-            kind: 2,
-            flags: SIFT_TBL_SEG_WBUF,
-            sb_lo: 1,
-            sb_hi: 1,
-            format: 6,
-        },
+        F1DirSegMeta { index: 0, gen_id: 1, kind: SIFT_SEG_IMMUTABLE, flags: 0, sb_lo: 0, sb_hi: 0, format: 6 },
+        F1DirSegMeta { index: 1, gen_id: 2, kind: 2, flags: SIFT_TBL_SEG_WBUF, sb_lo: 1, sb_hi: 1, format: 6 },
     ];
     assert_eq!(plan_bulk_copy_segments(&segs), vec![0]);
     assert_eq!(plan_verify_segments(&segs), vec![(0, 1)]);
@@ -63,11 +46,7 @@ fn f1_promote_gscan_nav_and_plans() {
     }
     let mut nav = F1GScanNav::new(1);
     nav.set_range(0, 10);
-    let mut host = MockNav {
-        sbs: vec![0],
-        idx: 0,
-        read_idx: Vec::new(),
-    };
+    let mut host = MockNav { sbs: vec![0], idx: 0, read_idx: Vec::new() };
     assert!(nav.step_next(&mut host).unwrap());
     assert_eq!(nav.last_row_idx(), 0);
     assert!(nav.step_next(&mut host).unwrap());

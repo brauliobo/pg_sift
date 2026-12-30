@@ -2,8 +2,8 @@ use super::{page_mut, require_rel};
 use crate::c::CAbiHost;
 use sift_abi::HostRel;
 use sift_f2_manifest::journal::{
-    SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS, SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2,
-    SiftKeyJrnlHeader, SiftKeyJrnlPageHdr,
+    SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS, SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2, SiftKeyJrnlHeader,
+    SiftKeyJrnlPageHdr,
 };
 use sift_f2_manifest::meta::MetaPage;
 use sift_f2_wire::page::{PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
@@ -61,18 +61,12 @@ pub(crate) fn sift_rs_journal_read_header(
     pr.check_header(SiftPageType::KeyJrnl, KJ_GEN, 0)?;
     pr.verify_sum()?;
     if pr.payload().len() != SIFT_KJ_HEADER_SIZE {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: invalid key journal slot length.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {}: invalid key journal slot length.", blk.as_u32())));
     }
     let hdr = SiftKeyJrnlHeader::decode(pr.payload())?;
     let ver = hdr.version & SIFT_KJ_VER_MASK;
     if hdr.magic != SIFT_KJ_MAGIC || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2) {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: the key journal page is damaged.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {}: the key journal page is damaged.", blk.as_u32())));
     }
     if usize::from(hdr.nslots) != SIFT_KJ_SLOTS || hdr.lineage == 0 {
         return Err(SiftError::corrupt_index(format!(
@@ -86,21 +80,13 @@ pub(crate) fn sift_rs_journal_read_header(
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pack_assign_bins(
-    lens: *const u16,
-    n: i32,
-    out_bins: *mut i32,
-) -> i32 {
+pub unsafe extern "C" fn sift_rs_pack_assign_bins(lens: *const u16, n: i32, out_bins: *mut i32) -> i32 {
     if n <= 0 || lens.is_null() || out_bins.is_null() {
         return 0;
     }
     let count = n as usize;
-    let (len_slice, bin_slice) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice(lens, count),
-            sift_pg_base::guard::opt_slice_mut(out_bins, count),
-        )
-    };
+    let (len_slice, bin_slice) =
+        unsafe { (sift_pg_base::guard::opt_slice(lens, count), sift_pg_base::guard::opt_slice_mut(out_bins, count)) };
     let leaves = count.next_power_of_two();
     let mut room = vec![0u32; 2 * leaves];
     let mut used = vec![0u32; count];
@@ -122,11 +108,7 @@ pub unsafe extern "C" fn sift_rs_pack_assign_bins(
         } else {
             let mut v = 1usize;
             for _ in 0..leaves.trailing_zeros() {
-                v = if room.get(v << 1).copied().unwrap_or(0) >= len {
-                    v << 1
-                } else {
-                    (v << 1) | 1
-                };
+                v = if room.get(v << 1).copied().unwrap_or(0) >= len { v << 1 } else { (v << 1) | 1 };
             }
             v - leaves
         };
@@ -143,11 +125,7 @@ pub unsafe extern "C" fn sift_rs_pack_assign_bins(
             SIFT_PACKED_MAX_SLOTS
         };
         *bin_slot = b as i32;
-        let rem = if cur_slots < SIFT_PACKED_MAX_SLOTS && aligned < payload_cap {
-            payload_cap - aligned
-        } else {
-            0
-        };
+        let rem = if cur_slots < SIFT_PACKED_MAX_SLOTS && aligned < payload_cap { payload_cap - aligned } else { 0 };
         let mut v = leaves + b;
         if let Some(rv) = room.get_mut(v) {
             *rv = rem;

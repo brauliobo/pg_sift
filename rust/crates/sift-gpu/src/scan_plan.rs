@@ -6,8 +6,7 @@
 use core::cmp::Ordering;
 
 use crate::vk_types::{
-    SIFT_VK_CACHE_MIN, SIFT_VK_COUNT_BITS, SIFT_VK_HOST_MAX_BYTES, SIFT_VK_HOST_MIN_BYTES,
-    SIFT_VK_SLAB_BYTES,
+    SIFT_VK_CACHE_MIN, SIFT_VK_COUNT_BITS, SIFT_VK_HOST_MAX_BYTES, SIFT_VK_HOST_MIN_BYTES, SIFT_VK_SLAB_BYTES,
 };
 
 /// Default assumed group count when the planner provides no estimate.
@@ -31,11 +30,7 @@ pub const VK_MODE_HASH: u32 = 2;
 #[inline]
 #[must_use]
 pub const fn gpu_host_budget(work_mem_kb: i32) -> u64 {
-    let kb = if work_mem_kb < 1 {
-        1u64
-    } else {
-        work_mem_kb as u64
-    };
+    let kb = if work_mem_kb < 1 { 1u64 } else { work_mem_kb as u64 };
     let bytes = kb.saturating_mul(1024);
     if bytes < SIFT_VK_HOST_MIN_BYTES {
         SIFT_VK_HOST_MIN_BYTES
@@ -49,16 +44,8 @@ pub const fn gpu_host_budget(work_mem_kb: i32) -> u64 {
 /// Finds the end granule index `g1` in `[g0, ghi]` whose decoded chunks fit within
 /// `cache_limit` and `granules_per_job`.
 #[must_use]
-pub fn job_end(
-    est_chunk: &[u32],
-    g0: u32,
-    ghi: u32,
-    granules_per_job: u32,
-    cache_limit: u64,
-) -> u32 {
-    let end = ghi
-        .min(est_chunk.len() as u32)
-        .min(g0.saturating_add(granules_per_job));
+pub fn job_end(est_chunk: &[u32], g0: u32, ghi: u32, granules_per_job: u32, cache_limit: u64) -> u32 {
+    let end = ghi.min(est_chunk.len() as u32).min(g0.saturating_add(granules_per_job));
     let mut bytes = 0u64;
     let mut g = g0;
     for cur in g0..end {
@@ -129,27 +116,17 @@ pub const fn hash_table_bytes(est_groups: u64, nkeys: u32, naggs: u32) -> u64 {
     } else {
         return u64::MAX;
     };
-    slots
-        .saturating_mul((nkeys as u64) + 3 + 3 * (naggs as u64))
-        .saturating_mul(8)
+    slots.saturating_mul((nkeys as u64) + 3 + 3 * (naggs as u64)).saturating_mul(8)
 }
 
 /// Computes the slab-aligned cache budget available to a GPU job alongside its largest table.
 #[inline]
 #[must_use]
 pub const fn job_cache_bytes(cache_bytes: u64, tables: u64, table_room: u64) -> u64 {
-    let used = if tables < table_room {
-        tables
-    } else {
-        table_room
-    };
+    let used = if tables < table_room { tables } else { table_room };
     let room = SIFT_VK_CACHE_MIN.saturating_add(table_room - used);
     let aligned = (room / SIFT_VK_SLAB_BYTES) * SIFT_VK_SLAB_BYTES;
-    if cache_bytes < aligned {
-        cache_bytes
-    } else {
-        aligned
-    }
+    if cache_bytes < aligned { cache_bytes } else { aligned }
 }
 
 /// Computes the fraction of chunks already resident on the device.
@@ -164,13 +141,7 @@ pub fn resident_share(resident: &[u8]) -> f64 {
 
 /// Computes `COUNT(DISTINCT)` pair estimate bounded by the distinct column's zone width.
 #[must_use]
-pub fn estimate_distinct_pairs(
-    plan_rows: u64,
-    dgroups: u32,
-    has_zrange: bool,
-    zmin: i64,
-    zmax: i64,
-) -> (u64, u64) {
+pub fn estimate_distinct_pairs(plan_rows: u64, dgroups: u32, has_zrange: bool, zmin: i64, zmax: i64) -> (u64, u64) {
     let mut pairs = plan_rows;
     let dg = u64::from(dgroups);
     if has_zrange && dg > 0 && pairs / dg >= 2 {
@@ -179,10 +150,7 @@ pub fn estimate_distinct_pairs(
             pairs = (width + 2).saturating_mul(dg);
         }
     }
-    let est_groups = (pairs / 3)
-        .saturating_mul(2)
-        .saturating_add((pairs % 3) * 2 / 3)
-        .saturating_add(1024);
+    let est_groups = (pairs / 3).saturating_mul(2).saturating_add((pairs % 3) * 2 / 3).saturating_add(1024);
     (pairs, est_groups)
 }
 
@@ -199,20 +167,12 @@ pub struct DecodedGpuAcc {
 #[must_use]
 pub const fn decode_gpu_acc(kind: u32, w: [i64; 3]) -> DecodedGpuAcc {
     if kind == VK_AK_COUNT_STAR || kind == VK_AK_COUNT {
-        return DecodedGpuAcc {
-            n: w[0],
-            v0: 0,
-            v1: 0,
-        };
+        return DecodedGpuAcc { n: w[0], v0: 0, v1: 0 };
     }
     let n = w[2];
     if kind == VK_AK_SUM_I {
         let sum = (w[1] as i128) * 4_294_967_296i128 + ((w[0] as u64) as i128);
-        return DecodedGpuAcc {
-            n,
-            v0: sum as u64,
-            v1: (sum >> 64) as i64,
-        };
+        return DecodedGpuAcc { n, v0: sum as u64, v1: (sum >> 64) as i64 };
     }
     if n > 0 {
         let v0 = if kind == VK_AK_MIN_F || kind == VK_AK_MAX_F {
@@ -248,27 +208,14 @@ pub struct GpuTopnCand {
 /// Orders two Top-N candidates according to `(desc, nulls_first)`.
 #[inline]
 #[must_use]
-pub(crate) fn cmp_topn_cand(
-    a: &GpuTopnCand,
-    b: &GpuTopnCand,
-    desc: bool,
-    nulls_first: bool,
-) -> Ordering {
+pub(crate) fn cmp_topn_cand(a: &GpuTopnCand, b: &GpuTopnCand, desc: bool, nulls_first: bool) -> Ordering {
     if a.isnull != b.isnull {
-        return if a.isnull == nulls_first {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if a.isnull == nulls_first { Ordering::Less } else { Ordering::Greater };
     }
     if a.key == b.key {
         return Ordering::Equal;
     }
-    if (a.key < b.key) == !desc {
-        Ordering::Less
-    } else {
-        Ordering::Greater
-    }
+    if (a.key < b.key) == !desc { Ordering::Less } else { Ordering::Greater }
 }
 
 /// Partitions `cands` in place so the best `k` candidates occupy `cands[..k]`.
@@ -281,9 +228,7 @@ pub fn select_top_k_cands(cands: &mut [GpuTopnCand], k: usize, desc: bool, nulls
 
 /// Sorts `cands` in place according to `(desc, nulls_first)`.
 pub fn sort_topn_cands(cands: &mut [GpuTopnCand], desc: bool, nulls_first: bool) {
-    sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| {
-        cmp_topn_cand(a, b, desc, nulls_first)
-    });
+    sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| cmp_topn_cand(a, b, desc, nulls_first));
 }
 
 /// Returns the human-readable kernel label for `EXPLAIN`.
@@ -363,16 +308,8 @@ pub fn choose_agg_kernel(
             dense_span: [0; 2],
         };
     }
-    let groups = if q_est_groups > 0.0 {
-        q_est_groups
-    } else {
-        ROUTER_UNKNOWN_GROUPS
-    };
-    let est_raw = if q_est_groups > 0.0 {
-        (q_est_groups * HASH_EST_FACTOR) as u64
-    } else {
-        1u64 << 20
-    };
+    let groups = if q_est_groups > 0.0 { q_est_groups } else { ROUTER_UNKNOWN_GROUPS };
+    let est_raw = if q_est_groups > 0.0 { (q_est_groups * HASH_EST_FACTOR) as u64 } else { 1u64 << 20 };
     KernelChoice {
         mode: VK_MODE_HASH,
         groups,
@@ -400,8 +337,7 @@ pub(crate) fn check_keys_out_of_range(
             return Some("a binned timestamp may be infinite");
         }
         let cu = c as usize;
-        if !zrange.get(cu).copied().unwrap_or(false) || zmin[cu] == i64::MIN || zmax[cu] == i64::MAX
-        {
+        if !zrange.get(cu).copied().unwrap_or(false) || zmin[cu] == i64::MIN || zmax[cu] == i64::MAX {
             return Some("a binned timestamp may be infinite");
         }
     }
@@ -468,11 +404,7 @@ where
         } else {
             0
         },
-        if nkeys == 2 && dense_span[1] > 0 {
-            gid0 % dense_span[1]
-        } else {
-            0
-        },
+        if nkeys == 2 && dense_span[1] > 0 { gid0 % dense_span[1] } else { 0 },
     ];
     for k in 0..ngid {
         let gid = gid0 + k;
@@ -487,11 +419,7 @@ where
             let mut nulls = 0u64;
             for i in 0..(nkeys as usize) {
                 let null_slot = digit[i] == dense_span[i] - 1;
-                key[i] = if null_slot {
-                    0
-                } else {
-                    dense_kmin[i].wrapping_add(i64::from(digit[i]))
-                };
+                key[i] = if null_slot { 0 } else { dense_kmin[i].wrapping_add(i64::from(digit[i])) };
                 nulls |= u64::from(null_slot) << i;
             }
             let distinct = match dcount {
@@ -528,12 +456,7 @@ impl GpuCandBuffer {
     /// Creates a new Top-N candidate accumulator for `LIMIT k`.
     #[must_use]
     pub fn new(k: u32, desc: bool, nulls_first: bool) -> Self {
-        Self {
-            cands: Vec::with_capacity(1024),
-            k: k as usize,
-            desc,
-            nulls_first,
-        }
+        Self { cands: Vec::with_capacity(1024), k: k as usize, desc, nulls_first }
     }
 
     /// Appends one candidate and compacts to `k` whenever length reaches `max(2*k, 1024)`.

@@ -1,7 +1,6 @@
 use crate::abi::src::{SiftColSourceC, SiftDirSnapshotC};
 use crate::abi::ws::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
-    SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
 use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -13,15 +12,13 @@ use crate::guard::call_host;
 use crate::scan::source::scan_add_mem_impl;
 use crate::scan::unit::col_hf_deleted_impl;
 use crate::scan::{
-    COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dir_copy_try, dir_read_try, dvec_open_try,
-    sift_cpg_rel_nblocks, tomb_deleted_offsets_try,
+    COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dir_copy_try, dir_read_try, dvec_open_try, sift_cpg_rel_nblocks,
+    tomb_deleted_offsets_try,
 };
 use crate::wbuf::batches::sift_rs_cwbuf_batches_keys;
 use crate::wbuf::core_wbuf::sift_cwbuf_key_leaf;
 use crate::wbuf::pending::cwbuf_flush_impl;
-use crate::wbuf::{
-    SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SiftCWbufKeysC, SiftCWbufTokenC, block_sb,
-};
+use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SiftCWbufKeysC, SiftCWbufTokenC, block_sb};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -89,15 +86,9 @@ pub(crate) unsafe fn scan_view_load_impl(
         let _ = cwbuf_flush_impl(index)?;
         let nblocks: u32 = host_out(0, |output, err| sift_cpg_rel_nblocks(heap, output, err))?;
         let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
-        let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-            dir_read_try(index, scope, keys, output, err)
-        })?;
+        let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| dir_read_try(index, scope, keys, output, err))?;
         sp.dir = dir.cast::<SiftDirSnapshotC>();
-        sp.heap_sbs = if nblocks == 0 {
-            0
-        } else {
-            block_sb(nblocks - 1) + 1
-        };
+        sp.heap_sbs = if nblocks == 0 { 0 } else { block_sb(nblocks - 1) + 1 };
         if !keys.is_null() {
             sp.keys = *keys;
         }
@@ -122,19 +113,13 @@ pub unsafe fn sift_col_view_size(src: *const crate::abi::src::SiftColSourceC) ->
         COLVIEW_DIR_OFF + dir_bytes(dir.cast())
     }
 }
-pub(crate) unsafe fn sift_col_view_export(
-    src: *const crate::abi::src::SiftColSourceC,
-    buf: *mut ColViewHdrC,
-) {
+pub(crate) unsafe fn sift_col_view_export(src: *const crate::abi::src::SiftColSourceC, buf: *mut ColViewHdrC) {
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
         let dir = sp.dir.cast::<u8>();
         let bytes = dir_bytes(dir.cast());
         let hdr = buf as *mut ColViewHdrC;
-        *hdr = ColViewHdrC {
-            heap_sbs: sp.heap_sbs,
-            ends: true,
-        };
+        *hdr = ColViewHdrC { heap_sbs: sp.heap_sbs, ends: true };
         sift_pg_base::guard::copy_opt(dir.cast::<u8>(), hdr.add(1).cast::<u8>(), bytes);
     }
 }
@@ -154,8 +139,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
         let mut wtok: *mut SiftCWbufTokenC = ptr::null_mut();
         let mut nwtok: c_int = 0;
         if own {
-            wtok = pg_alloc(mcxt, nsegs.max(1) * size_of::<SiftCWbufTokenC>(), 8, true)?
-                as *mut SiftCWbufTokenC;
+            wtok = pg_alloc(mcxt, nsegs.max(1) * size_of::<SiftCWbufTokenC>(), 8, true)? as *mut SiftCWbufTokenC;
             let sp = &mut *src;
             sp.wtok = wtok;
             sp.nwtok = 0;
@@ -206,9 +190,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scan_load_wbuf(
-    src: *mut crate::abi::src::SiftColSourceC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_scan_load_wbuf(src: *mut crate::abi::src::SiftColSourceC) -> Result<(), sift_host::SiftError> {
     unsafe { scan_load_wbuf_keys_impl(src, ptr::null()) }
 }
 pub unsafe fn scan_load_mem_impl(
@@ -224,11 +206,7 @@ pub unsafe fn scan_load_mem_impl(
         if (flags & SIFT_COLO_NOWBUF) != 0 {
             return Ok(());
         }
-        let mut keys = SiftCWbufKeysC {
-            leaf: -1,
-            lo: i64::MIN,
-            hi: i64::MAX,
-        };
+        let mut keys = SiftCWbufKeysC { leaf: -1, lo: i64::MIN, hi: i64::MAX };
         let mut has_keys = false;
         if (flags & COLO_TABLE) == 0 {
             let leaf = sift_cwbuf_key_leaf(index);
@@ -275,17 +253,9 @@ pub unsafe fn scan_load_mem_impl(
                 }
             }
         }
-        let mut keys_ptr = if has_keys {
-            ptr::from_ref(&keys)
-        } else {
-            ptr::null()
-        };
+        let mut keys_ptr = if has_keys { ptr::from_ref(&keys) } else { ptr::null() };
         let mut loaded = mem_loaded;
-        if mem_partial
-            && !(has_keys
-                && keys.leaf == mem_keys.leaf
-                && keys.lo >= mem_keys.lo
-                && keys.hi <= mem_keys.hi)
+        if mem_partial && !(has_keys && keys.leaf == mem_keys.leaf && keys.lo >= mem_keys.lo && keys.hi <= mem_keys.hi)
         {
             let sp = &mut *src;
             sp.nmem = 0;
@@ -306,8 +276,7 @@ fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
     unsafe {
         let (mcxt, hfgen, old_ptr) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);
         let c_ptr = pg_alloc(mcxt, size_of::<ColHfBlocksC>(), 8, true)? as *mut ColHfBlocksC;
-        let e_ptr =
-            pg_alloc(mcxt, (cap as usize) * size_of::<ColHfBlockC>(), 8, true)? as *mut ColHfBlockC;
+        let e_ptr = pg_alloc(mcxt, (cap as usize) * size_of::<ColHfBlockC>(), 8, true)? as *mut ColHfBlockC;
         let c = &mut *c_ptr;
         c.hf_gen = hfgen;
         c.cap = cap;
@@ -441,12 +410,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
                 return Ok(br.ok);
             }
         }
-        let (index, hflog, snap, memo) = (
-            sp.index,
-            sp.hflog,
-            sp.snap,
-            ptr::addr_of_mut!(sp.hfmemo).cast(),
-        );
+        let (index, hflog, snap, memo) = (sp.index, sp.hflog, sp.snap, ptr::addr_of_mut!(sp.hfmemo).cast());
         let ok = sift_pg_base::guard::result_out(false, |output| {
             tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output)
         })?;

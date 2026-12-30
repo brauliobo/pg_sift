@@ -22,8 +22,8 @@ pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 pub use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ,
-    SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IPREFIX,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
 
 pub(crate) const SIFT_LIKE_CONTAINS: u32 = 1;
@@ -83,10 +83,7 @@ pub const fn hybrid_point_type(typid: u32) -> bool {
 /// Returns true if `typid` is directly returned from a `sift_table` store column without heap fetch.
 #[inline]
 pub const fn hybrid_table_output_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        OID_BOOL | INT2OID | OID_INT4 | OID_INT8 | OID_DATE | OID_TIMESTAMP | TIMESTAMPTZOID
-    )
+    matches!(typid, OID_BOOL | INT2OID | OID_INT4 | OID_INT8 | OID_DATE | OID_TIMESTAMP | TIMESTAMPTZOID)
 }
 
 /// Returns true if `typid` is a supported array image type in hybrid output.
@@ -137,17 +134,8 @@ pub enum HybridStringVerdict {
 }
 
 /// Classifies a parsed LIKE/IEQ literal for `eval_string`.
-pub fn hybrid_classify_string_lit(
-    is_ieq: bool,
-    fold: bool,
-    shape: u32,
-    lit: &[u8],
-) -> HybridStringVerdict {
-    if !is_ieq
-        && shape != SIFT_LIKE_PREFIX
-        && shape != SIFT_LIKE_EQUAL
-        && !(fold && shape == SIFT_LIKE_CONTAINS)
-    {
+pub fn hybrid_classify_string_lit(is_ieq: bool, fold: bool, shape: u32, lit: &[u8]) -> HybridStringVerdict {
+    if !is_ieq && shape != SIFT_LIKE_PREFIX && shape != SIFT_LIKE_EQUAL && !(fold && shape == SIFT_LIKE_CONTAINS) {
         return HybridStringVerdict::ToHeap;
     }
     if hybrid_has_non_ascii(lit) {
@@ -163,11 +151,7 @@ pub fn hybrid_classify_string_lit(
     } else {
         SIFT_COL_CMP_ICONTAINS
     };
-    let nvals = if col_op == SIFT_COL_CMP_ICONTAINS {
-        1
-    } else {
-        2
-    };
+    let nvals = if col_op == SIFT_COL_CMP_ICONTAINS { 1 } else { 2 };
     HybridStringVerdict::Pred { col_op, nvals }
 }
 
@@ -211,12 +195,10 @@ pub fn hybrid_vals_proj_bytes(
     let nc = ncols.max(0) as usize;
     let cap = (next_cap.max(0) as usize).saturating_mul(nc);
     let need = cap.saturating_mul(datum_sz + 1);
-    let old_vals = (old_vals_cap.max(0) as usize)
-        .saturating_mul(nc)
-        .saturating_mul(datum_sz);
+    let old_vals = (old_vals_cap.max(0) as usize).saturating_mul(nc).saturating_mul(datum_sz);
     let old_nulls = (old_vals_cap.max(0) as usize).saturating_mul(nc);
-    let reclaim = (if old_vals > init_block { old_vals } else { 0 })
-        + (if old_nulls > init_block { old_nulls } else { 0 });
+    let reclaim =
+        (if old_vals > init_block { old_vals } else { 0 }) + (if old_nulls > init_block { old_nulls } else { 0 });
     used.saturating_sub(reclaim).saturating_add(need)
 }
 
@@ -235,11 +217,7 @@ pub fn hybrid_row_cmp(a_score: f32, a_key: u64, b_score: f32, b_key: u64) -> Ord
 /// Pops the next set offset bit from a page match `offmask` starting at `*word`.
 /// Packs `(blk, off)` as `((blk as u64) << 16) | (off as u64)`.
 #[inline]
-pub fn hybrid_match_page_next(
-    offmask: &mut [u64; SIFT_OFFMASK_WORDS],
-    blk: u32,
-    word: &mut i32,
-) -> Option<u64> {
+pub fn hybrid_match_page_next(offmask: &mut [u64; SIFT_OFFMASK_WORDS], blk: u32, word: &mut i32) -> Option<u64> {
     while (*word as usize) < SIFT_OFFMASK_WORDS {
         let w = *word as usize;
         let m = offmask[w];
@@ -337,27 +315,16 @@ pub fn hybrid_par_chunk_budget(
 ) -> f64 {
     let groups = groups_est.max(1.0);
     let rec_size = (rec_hdr_sz + (naggs.max(1) as usize) * acc_sz + 32) as f64;
-    let bytes = (nparticipants as f64) * groups * rec_size * 1.25
-        + (radix_nparts as f64) * (radix_chunk_sz as f64);
+    let bytes = (nparticipants as f64) * groups * rec_size * 1.25 + (radix_nparts as f64) * (radix_chunk_sz as f64);
     let cap = (hash_limit as f64).min(pool_max as f64);
     cap.min(bytes)
 }
 
 /// Chooses parallel aggregation strategy (`two_stage` vs `radix`).
 #[inline]
-pub fn hybrid_par_choose_strategy(
-    count_distinct: i32,
-    nkeys: i32,
-    nsets: i32,
-    groups: f64,
-    two_stage_cap: u64,
-) -> u32 {
+pub fn hybrid_par_choose_strategy(count_distinct: i32, nkeys: i32, nsets: i32, groups: f64, two_stage_cap: u64) -> u32 {
     if count_distinct > 0 {
-        if nkeys == 0 && nsets == 0 {
-            SAGG_P_RADIX_UNGROUPED_DIST
-        } else {
-            SAGG_P_RADIX_GROUPED
-        }
+        if nkeys == 0 && nsets == 0 { SAGG_P_RADIX_UNGROUPED_DIST } else { SAGG_P_RADIX_GROUPED }
     } else if groups <= (two_stage_cap as f64) {
         SAGG_P_TWO_STAGE
     } else {
@@ -433,11 +400,7 @@ pub fn hybrid_runtime_route_decide(
         return HybridRouteOutcome {
             proceed: false,
             empty: true,
-            new_dir: if adaptive {
-                SIFT_HYB_BM25_TO_COL
-            } else {
-                cur_dir
-            },
+            new_dir: if adaptive { SIFT_HYB_BM25_TO_COL } else { cur_dir },
             resolved: adaptive,
         };
     }
@@ -445,35 +408,16 @@ pub fn hybrid_runtime_route_decide(
         return HybridRouteOutcome {
             proceed: false,
             empty: true,
-            new_dir: if adaptive {
-                SIFT_HYB_COL_TO_BM25
-            } else {
-                cur_dir
-            },
+            new_dir: if adaptive { SIFT_HYB_COL_TO_BM25 } else { cur_dir },
             resolved: adaptive,
         };
     }
     if adaptive {
-        HybridRouteOutcome {
-            proceed: true,
-            empty: false,
-            new_dir: picked_dir,
-            resolved: true,
-        }
+        HybridRouteOutcome { proceed: true, empty: false, new_dir: picked_dir, resolved: true }
     } else if cur_dir == SIFT_HYB_COL_TO_BM25 && !has_store_quals {
-        HybridRouteOutcome {
-            proceed: true,
-            empty: false,
-            new_dir: SIFT_HYB_BM25_TO_COL,
-            resolved: false,
-        }
+        HybridRouteOutcome { proceed: true, empty: false, new_dir: SIFT_HYB_BM25_TO_COL, resolved: false }
     } else {
-        HybridRouteOutcome {
-            proceed: true,
-            empty: false,
-            new_dir: cur_dir,
-            resolved: false,
-        }
+        HybridRouteOutcome { proceed: true, empty: false, new_dir: cur_dir, resolved: false }
     }
 }
 
@@ -523,9 +467,5 @@ pub const fn hybrid_better_col_index(
     if held != best_held {
         return held > best_held;
     }
-    if lead != best_lead {
-        lead
-    } else {
-        ncols < best_cols
-    }
+    if lead != best_lead { lead } else { ncols < best_cols }
 }

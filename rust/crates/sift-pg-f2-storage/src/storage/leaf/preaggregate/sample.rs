@@ -1,15 +1,13 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    AggBind, AggVisMap, Expr, Interval, PartBind, SiftAggCall, SiftAggDerive, SiftAggElemEval,
-    SiftAggGroup, SiftAggPgExpr, SiftAggPgIn, SiftAggPgItem, SiftAggPipe, SiftAggPreagg,
-    SiftAggScanStats, SiftAggSpec, SiftAggStarRun, SiftAggVet, SiftBatchSel, SiftClause,
-    SiftColPred, SiftColSchema, SiftDerivedListBindCtx, SiftDerivedListPart, SiftDerivedRecord,
-    SiftF2GranOffer, SiftF2Store, SiftPart, SiftPreaggCellCounts, SiftPreaggCondEntry,
-    SiftPreaggCovReq, SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggElemBind,
-    SiftPreaggFamilyMeta, SiftPreaggGran, SiftPreaggGranCount, SiftPreaggIndexSpec,
-    SiftPreaggMeasure, SiftPreaggPart, SiftPreaggPredBind, SiftPreaggReadSpec, SiftPreaggSketchRef,
-    SiftPreaggSpan, SiftPreaggStored, SiftPreaggVqual, SiftScopeRouter, SiftStarDim, SiftUnEmit,
-    SiftVec, SiftVxOut,
+    AggBind, AggVisMap, Expr, Interval, PartBind, SiftAggCall, SiftAggDerive, SiftAggElemEval, SiftAggGroup,
+    SiftAggPgExpr, SiftAggPgIn, SiftAggPgItem, SiftAggPipe, SiftAggPreagg, SiftAggScanStats, SiftAggSpec,
+    SiftAggStarRun, SiftAggVet, SiftBatchSel, SiftClause, SiftColPred, SiftColSchema, SiftDerivedListBindCtx,
+    SiftDerivedListPart, SiftDerivedRecord, SiftF2GranOffer, SiftF2Store, SiftPart, SiftPreaggCellCounts,
+    SiftPreaggCondEntry, SiftPreaggCovReq, SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggElemBind,
+    SiftPreaggFamilyMeta, SiftPreaggGran, SiftPreaggGranCount, SiftPreaggIndexSpec, SiftPreaggMeasure, SiftPreaggPart,
+    SiftPreaggPredBind, SiftPreaggReadSpec, SiftPreaggSketchRef, SiftPreaggSpan, SiftPreaggStored, SiftPreaggVqual,
+    SiftScopeRouter, SiftStarDim, SiftUnEmit, SiftVec, SiftVxOut,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {

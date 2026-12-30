@@ -117,10 +117,8 @@ pub(crate) const fn jq_oid_is_int(typid: u32) -> bool {
 
 #[inline]
 pub(crate) const fn jq_coerce_typid_ok(typid: u32, allow_bool: bool) -> bool {
-    matches!(
-        typid,
-        JQ_OID_FLOAT4 | JQ_OID_FLOAT8 | JQ_OID_NUMERIC | JQ_OID_INT2 | JQ_OID_INT4 | JQ_OID_INT8
-    ) || (allow_bool && typid == JQ_OID_BOOL)
+    matches!(typid, JQ_OID_FLOAT4 | JQ_OID_FLOAT8 | JQ_OID_NUMERIC | JQ_OID_INT2 | JQ_OID_INT4 | JQ_OID_INT8)
+        || (allow_bool && typid == JQ_OID_BOOL)
 }
 
 /// Resolves the 1-based shredded JSONB document attribute number (0 if not shredded).
@@ -162,10 +160,7 @@ pub fn jsonb_doc_att(
 
 /// Returns true if `key` is strictly an object key (cannot be parsed as a JSON array index).
 pub fn jsonb_object_key(key: &[u8]) -> bool {
-    let first = key
-        .iter()
-        .copied()
-        .find(|&b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c));
+    let first = key.iter().copied().find(|&b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c));
     match first {
         None => false,
         Some(b) => !matches!(b, b' ' | b'+' | b'-' | b'0'..=b'9'),
@@ -225,26 +220,14 @@ pub const fn jsonb_leaf_reads(
         JQ_OID_FLOAT8 => store == JQ_COLS_F8,
         JQ_OID_BOOL => bool_leaf,
         JQ_OID_NUMERIC => numeric_paths && int_casts && int_leaf_fits(store, col_type, JQ_OID_INT8),
-        JQ_OID_INT2 | JQ_OID_INT4 | JQ_OID_INT8 => {
-            int_casts && int_leaf_fits(store, col_type, typid)
-        }
+        JQ_OID_INT2 | JQ_OID_INT4 | JQ_OID_INT8 => int_casts && int_leaf_fits(store, col_type, typid),
         _ => store == JQ_COLS_STR || bool_leaf,
     }
 }
 
 #[inline]
-pub const fn jsonb_group_ok(
-    kind: u8,
-    store: u8,
-    flags: u16,
-    exact_values: bool,
-    has_kinds: bool,
-) -> bool {
-    kind == JQ_COLK_SCALAR
-        && exact_values
-        && store == JQ_COLS_STR
-        && has_kinds
-        && (flags & JQ_COLD_ASTEXT) == 0
+pub const fn jsonb_group_ok(kind: u8, store: u8, flags: u16, exact_values: bool, has_kinds: bool) -> bool {
+    kind == JQ_COLK_SCALAR && exact_values && store == JQ_COLS_STR && has_kinds && (flags & JQ_COLD_ASTEXT) == 0
 }
 
 #[derive(Debug)]
@@ -279,12 +262,7 @@ pub const fn jsonb_member_leaf_check(
     let f8 = typid == JQ_OID_FLOAT8 || (jq_oid_is_int(typid) && store == JQ_COLS_F8);
     let cast = !jsonb_cast
         || exact_values
-        || (path_casts
-            && if parent < 0 {
-                f8 == (store == JQ_COLS_F8)
-            } else {
-                f8 && store == JQ_COLS_F8
-            });
+        || (path_casts && if parent < 0 { f8 == (store == JQ_COLS_F8) } else { f8 && store == JQ_COLS_F8 });
     let reads = if typid == JQ_OID_JSONB || (typid == JQ_OID_BOOL && !jsonb_cast) {
         parent >= 0 && exact_values
     } else if typid == JQ_OID_TEXT && parent >= 0 && store != JQ_COLS_INT && exact_values {
@@ -296,17 +274,9 @@ pub const fn jsonb_member_leaf_check(
             store == JQ_COLS_STR
         }
     } else if typid == JQ_OID_FLOAT4 || typid == JQ_OID_NUMERIC {
-        cast && jsonb_leaf_reads(
-            store,
-            col_type,
-            exact_values,
-            numeric_paths,
-            int_casts,
-            typid,
-        )
+        cast && jsonb_leaf_reads(store, col_type, exact_values, numeric_paths, int_casts, typid)
     } else {
-        cast && (store == JQ_COLS_F8
-            || (jq_oid_is_int(typid) && int_leaf_fits(store, col_type, typid)))
+        cast && (store == JQ_COLS_F8 || (jq_oid_is_int(typid) && int_leaf_fits(store, col_type, typid)))
     };
     let text_int = jq_oid_is_int(typid) && !jsonb_cast;
     let map_int = !is_table && exact_values && parent >= 0 && store == JQ_COLS_INT;
@@ -319,17 +289,9 @@ pub const fn jsonb_member_leaf_check(
                         || store != JQ_COLS_F8
                         || parent >= 0))))
     {
-        return JsonbLeafCheckOut {
-            ok: false,
-            clear_path: false,
-            jint: false,
-        };
+        return JsonbLeafCheckOut { ok: false, clear_path: false, jint: false };
     }
-    JsonbLeafCheckOut {
-        ok: true,
-        clear_path: parent < 0 && !jsonb_cast && !text_int,
-        jint: typid == JQ_OID_NUMERIC,
-    }
+    JsonbLeafCheckOut { ok: true, clear_path: parent < 0 && !jsonb_cast && !text_int, jint: typid == JQ_OID_NUMERIC }
 }
 
 pub const fn jsonb_presence_action(
@@ -354,27 +316,14 @@ pub const fn jsonb_presence_action(
             !const_val
         };
         if !nullable || want == keep_null {
-            return if want {
-                JQ_PRES_ACT_CONST_TRUE
-            } else {
-                JQ_PRES_ACT_CONST_FALSE
-            };
+            return if want { JQ_PRES_ACT_CONST_TRUE } else { JQ_PRES_ACT_CONST_FALSE };
         }
-        return if keep_null {
-            JQ_PRES_ACT_DOC_IS_NULL
-        } else {
-            JQ_PRES_ACT_DOC_IS_NOT_NULL
-        };
+        return if keep_null { JQ_PRES_ACT_DOC_IS_NULL } else { JQ_PRES_ACT_DOC_IS_NOT_NULL };
     }
     if !has_bt && !negated {
-        return if !nullable || truth {
-            JQ_PRES_ACT_RETURN_PRES
-        } else {
-            JQ_PRES_ACT_NONE
-        };
+        return if !nullable || truth { JQ_PRES_ACT_RETURN_PRES } else { JQ_PRES_ACT_NONE };
     }
-    if !nullable || !truth || (has_bt && bt_type != JQ_BT_IS_FALSE && bt_type != JQ_BT_IS_NOT_FALSE)
-    {
+    if !nullable || !truth || (has_bt && bt_type != JQ_BT_IS_FALSE && bt_type != JQ_BT_IS_NOT_FALSE) {
         return JQ_PRES_ACT_NONE;
     }
     if has_bt && bt_type == JQ_BT_IS_NOT_FALSE {
@@ -408,11 +357,7 @@ pub const fn jsonb_vars_vatt_ok(
     already_unguarded: bool,
 ) -> bool {
     if is_member {
-        !guarded
-            || vatt < JQ_JMEMBER_VATT
-            || typid == JQ_OID_TEXT
-            || typid == JQ_OID_JSONB
-            || already_unguarded
+        !guarded || vatt < JQ_JMEMBER_VATT || typid == JQ_OID_TEXT || typid == JQ_OID_JSONB || already_unguarded
     } else {
         !guarded || !vatt_raises(vatt) || typid != JQ_OID_BOOL
     }
@@ -427,10 +372,7 @@ pub fn jsonb_type_clash(cols: &[JsonbColIr], vatts: &[i32]) -> bool {
             if c.jtype && c.typid != JQ_OID_BOOL {
                 typ_leaves.insert(leaf);
             } else if !c.jtype
-                && (c.typid == JQ_OID_FLOAT8
-                    || c.typid == JQ_OID_FLOAT4
-                    || c.typid == JQ_OID_BOOL
-                    || c.jint)
+                && (c.typid == JQ_OID_FLOAT8 || c.typid == JQ_OID_FLOAT4 || c.typid == JQ_OID_BOOL || c.jint)
             {
                 val_leaves.insert(leaf);
             }

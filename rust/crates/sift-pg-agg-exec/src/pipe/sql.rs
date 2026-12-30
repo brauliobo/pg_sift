@@ -23,61 +23,41 @@ fn read_local(cell: &RefCell<Vec<i64>>, idx: usize) -> i64 {
 use crate::abi::agg::CAggAcc;
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::common::{
-    ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INSUFFICIENT_RES, ERRCODE_UNDEFINED_FUNC, pg_run,
-    pg_run_void,
-};
+use crate::common::{ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INSUFFICIENT_RES, ERRCODE_UNDEFINED_FUNC, pg_run, pg_run_void};
 use crate::host::{
-    sift_agg_refusal_row, sift_rs_stats_miss_get, sift_rs_stats_misses_count,
-    sift_rs_stats_misses_reset, sift_rs_stats_misses_sorted_order, sift_rs_stats_rollup_miss,
+    sift_agg_refusal_row, sift_rs_stats_miss_get, sift_rs_stats_misses_count, sift_rs_stats_misses_reset,
+    sift_rs_stats_misses_sorted_order, sift_rs_stats_rollup_miss,
 };
 use crate::pipe::sql_host::{
     approx_context, approx_deserialize, approx_hash_extended, approx_serialize, approx_text_bytes,
-    approx_transition_info, approx_transition_init, approx_uuid_bytes, approx_vector_info,
-    call_argument, materialize_rows, put_index_suggestion, put_miss_row, sketch_reference,
-    stats_prepare, stats_put_row, stats_read_counter, stats_read_limit, stats_read_refused,
-    stats_refusal, stats_reset, stats_share,
+    approx_transition_info, approx_transition_init, approx_uuid_bytes, approx_vector_info, call_argument,
+    materialize_rows, put_index_suggestion, put_miss_row, sketch_reference, stats_prepare, stats_put_row,
+    stats_read_counter, stats_read_limit, stats_read_refused, stats_refusal, stats_reset, stats_share,
 };
 use sift_abi::agg::{SAGG_GEN_PG, SAGG_OSA};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::approx::{
-    approx_sketch_eligible, approx_vec_eligible, classify_approx_hash_kind,
-};
+use sift_agg_vexpr::approx::{approx_sketch_eligible, approx_vec_eligible, classify_approx_hash_kind};
 use sift_host::SiftError;
 use sift_pg_core::sys::hll::{
-    SiftHll, sift_hll_add, sift_hll_check, sift_hll_estimate, sift_hll_hash_bytes,
-    sift_hll_hash_i32, sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob,
+    SiftHll, sift_hll_add, sift_hll_check, sift_hll_estimate, sift_hll_hash_bytes, sift_hll_hash_i32,
+    sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob,
 };
 const STATS_MISSES: usize = 256;
 use sift_pg_base::abi::consts::AGGGEN_INIT;
-pub unsafe fn sift_stats_rollup_miss(
-    rel: u32,
-    slug: *const c_char,
-    fixable: bool,
-    scans: i64,
-    units: i64,
-) {
+pub unsafe fn sift_stats_rollup_miss(rel: u32, slug: *const c_char, fixable: bool, scans: i64, units: i64) {
     unsafe { sift_rs_stats_rollup_miss(rel, slug, fixable, scans, units) };
 }
 pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
     if n == 0 {
         return;
     }
-    let mut a = SiftCoreBArgs {
-        i0: i64::from(s),
-        i1: n,
-        ..SiftCoreBArgs::default()
-    };
+    let mut a = SiftCoreBArgs { i0: i64::from(s), i1: n, ..SiftCoreBArgs::default() };
     let _ = stats_share(&mut a);
 }
 pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
     LOCAL_REFUSED.with(|c| bump_local(c, why));
     LOCAL_LIMIT.with(|c| bump_local(c, lim));
-    let mut a = SiftCoreBArgs {
-        i0: i64::from(why),
-        i1: i64::from(lim),
-        ..SiftCoreBArgs::default()
-    };
+    let mut a = SiftCoreBArgs { i0: i64::from(why), i1: i64::from(lim), ..SiftCoreBArgs::default() };
     let _ = stats_refusal(&mut a);
 }
 pub unsafe extern "C" fn sift_rs_sql_stats_rows(
@@ -88,11 +68,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
     unsafe {
         {
             let _f = || {
-                let mut prep = SiftCoreBArgs {
-                    p0: fcinfo.cast(),
-                    b0: local,
-                    ..SiftCoreBArgs::default()
-                };
+                let mut prep = SiftCoreBArgs { p0: fcinfo.cast(), b0: local, ..SiftCoreBArgs::default() };
                 stats_prepare(&mut prep)?;
                 if !local && !prep.b0 {
                     return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
@@ -108,8 +84,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                         sqlstate: ERRCODE_INSUFFICIENT_RES,
                         msg: "sift.stats: the counters of the server need shared memory".into(),
                         detail: why.to_owned(),
-                        hint: "sift.stats(local => true) returns the counters of this session."
-                            .into(),
+                        hint: "sift.stats(local => true) returns the counters of this session.".into(),
                     }));
                 }
                 let tbl = prep.p0;
@@ -117,30 +92,16 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                 let n_refuse = prep.i1.max(0) as usize;
                 let n_lim = prep.u0 as usize;
                 for i in 0..n_stats {
-                    let mut r = SiftCoreBArgs {
-                        p0: tbl,
-                        i0: i as i64,
-                        b0: local,
-                        ..SiftCoreBArgs::default()
-                    };
+                    let mut r = SiftCoreBArgs { p0: tbl, i0: i as i64, b0: local, ..SiftCoreBArgs::default() };
                     stats_read_counter(&mut r)?;
-                    let mut put = SiftCoreBArgs {
-                        p0: fcinfo.cast(),
-                        p1: r.p1,
-                        i0: r.i1,
-                        ..SiftCoreBArgs::default()
-                    };
+                    let mut put = SiftCoreBArgs { p0: fcinfo.cast(), p1: r.p1, i0: r.i1, ..SiftCoreBArgs::default() };
                     stats_put_row(&mut put)?;
                 }
                 for i in 1..n_refuse {
                     let val = if local {
                         LOCAL_REFUSED.with(|c| read_local(c, i))
                     } else {
-                        let mut r = SiftCoreBArgs {
-                            p0: tbl,
-                            i0: i as i64,
-                            ..SiftCoreBArgs::default()
-                        };
+                        let mut r = SiftCoreBArgs { p0: tbl, i0: i as i64, ..SiftCoreBArgs::default() };
                         stats_read_refused(&mut r)?;
                         r.i1
                     };
@@ -149,29 +110,14 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                         let mut text = ptr::null();
                         let mut action = ptr::null();
                         let mut limit = false;
-                        let ok = sift_agg_refusal_row(
-                            i as i32,
-                            &mut slug,
-                            &mut text,
-                            &mut action,
-                            &mut limit,
-                        );
-                        let slug_s = if ok {
-                            sift_pg_base::guard::cstr_or_empty(slug)
-                        } else {
-                            ""
-                        };
+                        let ok = sift_agg_refusal_row(i as i32, &mut slug, &mut text, &mut action, &mut limit);
+                        let slug_s = if ok { sift_pg_base::guard::cstr_or_empty(slug) } else { "" };
                         let label = format!("refused.{slug_s}");
                         put_stat_row(fcinfo.cast(), &label, val)?;
                     }
                 }
                 for i in 0..n_lim {
-                    let mut r = SiftCoreBArgs {
-                        p0: tbl,
-                        i0: i as i64,
-                        b0: local,
-                        ..SiftCoreBArgs::default()
-                    };
+                    let mut r = SiftCoreBArgs { p0: tbl, i0: i as i64, b0: local, ..SiftCoreBArgs::default() };
                     let val = if local {
                         LOCAL_LIMIT.with(|c| read_local(c, i))
                     } else {
@@ -193,18 +139,10 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
         }
     }
 }
-fn put_stat_row(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    label: &str,
-    val: i64,
-) -> Result<(), SiftError> {
+fn put_stat_row(fcinfo: *mut sift_abi::HostCallInfo, label: &str, val: i64) -> Result<(), SiftError> {
     let c_label = std::ffi::CString::new(label).unwrap_or_default();
-    let mut put = SiftCoreBArgs {
-        p0: fcinfo.cast(),
-        p1: void_ptr(c_label.as_ptr()),
-        i0: val,
-        ..SiftCoreBArgs::default()
-    };
+    let mut put =
+        SiftCoreBArgs { p0: fcinfo.cast(), p1: void_ptr(c_label.as_ptr()), i0: val, ..SiftCoreBArgs::default() };
     stats_put_row(&mut put)
 }
 pub unsafe extern "C" fn sift_rs_sql_stats_reset(err: *mut SiftErrBuf) -> SiftStatus {
@@ -228,19 +166,8 @@ struct MissRow {
     scans: i64,
     units: i64,
 }
-fn fetch_miss_row(
-    idx: c_int,
-    slug: &mut [c_char],
-    advice: Option<&mut [c_char]>,
-) -> Option<MissRow> {
-    let mut r = MissRow {
-        rel: 0,
-        tbl: 0,
-        fixable: false,
-        index_only: false,
-        scans: 0,
-        units: 0,
-    };
+fn fetch_miss_row(idx: c_int, slug: &mut [c_char], advice: Option<&mut [c_char]>) -> Option<MissRow> {
+    let mut r = MissRow { rel: 0, tbl: 0, fixable: false, index_only: false, scans: 0, units: 0 };
     let (ap, al) = match advice {
         Some(buf) => (buf.as_mut_ptr(), buf.len()),
         None => (ptr::null_mut(), 0),
@@ -268,10 +195,7 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
 ) -> SiftStatus {
     {
         let _f = || {
-            let mut init = SiftCoreBArgs {
-                p0: fcinfo.cast(),
-                ..SiftCoreBArgs::default()
-            };
+            let mut init = SiftCoreBArgs { p0: fcinfo.cast(), ..SiftCoreBArgs::default() };
             materialize_rows(&mut init)?;
             let n = sift_rs_stats_misses_count().max(0);
             let mut slug: [c_char; 256] = [0; 256];
@@ -307,14 +231,10 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
     unsafe {
         {
             let _f = || {
-                let mut init = SiftCoreBArgs {
-                    p0: fcinfo.cast(),
-                    ..SiftCoreBArgs::default()
-                };
+                let mut init = SiftCoreBArgs { p0: fcinfo.cast(), ..SiftCoreBArgs::default() };
                 materialize_rows(&mut init)?;
                 let mut order = [0i32; STATS_MISSES];
-                let n = sift_rs_stats_misses_sorted_order(order.as_mut_ptr(), STATS_MISSES as i32)
-                    .max(0) as usize;
+                let n = sift_rs_stats_misses_sorted_order(order.as_mut_ptr(), STATS_MISSES as i32).max(0) as usize;
                 let mut slug: [c_char; 256] = [0; 256];
                 for &idx in order.iter().take(n) {
                     let Some(m) = fetch_miss_row(idx, &mut slug, None) else {
@@ -353,27 +273,17 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u
         2 => Ok(sift_hll_hash_i32(d as i32)),
         3 => Ok(sift_hll_hash_i64(d as i64)),
         4 => {
-            let mut a = SiftCoreBArgs {
-                u0: d,
-                ..SiftCoreBArgs::default()
-            };
+            let mut a = SiftCoreBArgs { u0: d, ..SiftCoreBArgs::default() };
             approx_text_bytes(&mut a)?;
             Ok(unsafe { sift_hll_hash_bytes(a.p0, a.u0 as i32) })
         }
         5 => {
-            let mut a = SiftCoreBArgs {
-                u0: d,
-                ..SiftCoreBArgs::default()
-            };
+            let mut a = SiftCoreBArgs { u0: d, ..SiftCoreBArgs::default() };
             approx_uuid_bytes(&mut a)?;
             Ok(unsafe { sift_hll_hash_bytes(a.p0, 16) })
         }
         _ => {
-            let mut a = SiftCoreBArgs {
-                p0: ah,
-                u0: d,
-                ..SiftCoreBArgs::default()
-            };
+            let mut a = SiftCoreBArgs { p0: ah, u0: d, ..SiftCoreBArgs::default() };
             approx_hash_extended(&mut a)?;
             Ok(a.u0)
         }
@@ -381,15 +291,10 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u
 }
 pub fn approx_hash_simple_datum(typid: u32, d: u64) -> u64 {
     let kind = classify_approx_hash_kind(typid, true);
-    pg_run(0, || unsafe {
-        approx_hash_datum_rs(kind, ptr::null_mut(), d)
-    })
+    pg_run(0, || unsafe { approx_hash_datum_rs(kind, ptr::null_mut(), d) })
 }
 fn approx_cxt_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, SiftError> {
-    let mut cxt = SiftCoreBArgs {
-        p0: fcinfo.cast(),
-        ..SiftCoreBArgs::default()
-    };
+    let mut cxt = SiftCoreBArgs { p0: fcinfo.cast(), ..SiftCoreBArgs::default() };
     approx_context(&mut cxt)?;
     if !cxt.b0 {
         return Err(SiftError::unsupported(
@@ -400,11 +305,7 @@ fn approx_cxt_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, Sif
     Ok(cxt.p1)
 }
 fn fcinfo_arg_rs(fcinfo: *mut sift_abi::HostCallInfo, idx: i64) -> Result<(bool, u64), SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: fcinfo.cast(),
-        i0: idx,
-        ..SiftCoreBArgs::default()
-    };
+    let mut a = SiftCoreBArgs { p0: fcinfo.cast(), i0: idx, ..SiftCoreBArgs::default() };
     call_argument(&mut a)?;
     Ok((a.b0, a.u0))
 }
@@ -418,17 +319,10 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
             let _f = || {
                 let aggcxt = approx_cxt_rs(fcinfo)?;
                 let (n0, v0) = fcinfo_arg_rs(fcinfo, 0)?;
-                let h = if !n0 {
-                    crate::abi::pg_leaves::u64_p::<SiftHll>(v0)
-                } else {
-                    approx_new_hll(aggcxt.cast())?
-                };
+                let h = if !n0 { crate::abi::pg_leaves::u64_p::<SiftHll>(v0) } else { approx_new_hll(aggcxt.cast())? };
                 let (n1, v1) = fcinfo_arg_rs(fcinfo, 1)?;
                 if !n1 {
-                    let mut setup = SiftCoreBArgs {
-                        p0: fcinfo.cast(),
-                        ..SiftCoreBArgs::default()
-                    };
+                    let mut setup = SiftCoreBArgs { p0: fcinfo.cast(), ..SiftCoreBArgs::default() };
                     approx_transition_info(&mut setup)?;
                     let (kind, ah) = if setup.b0 {
                         let k = classify_approx_hash_kind(setup.u0 as u32, setup.b1);
@@ -444,12 +338,11 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
                         if !finish.b0 {
                             let ty = sift_pg_base::guard::cstr_or_empty(finish.p2.cast::<c_char>());
                             return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                        sqlstate: ERRCODE_UNDEFINED_FUNC,
-                        msg: format!("could not identify an extended hash function for type {ty}"),
-                        detail: String::new(),
-                        hint: "sift.approx_count_distinct needs a type with a hash operator class."
-                            .into(),
-                    }));
+                                sqlstate: ERRCODE_UNDEFINED_FUNC,
+                                msg: format!("could not identify an extended hash function for type {ty}"),
+                                detail: String::new(),
+                                hint: "sift.approx_count_distinct needs a type with a hash operator class.".into(),
+                            }));
                         }
                         (k, finish.p1)
                     } else {
@@ -508,10 +401,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_serial(
 ) -> SiftStatus {
     {
         let _f = || {
-            let mut a = SiftCoreBArgs {
-                p0: fcinfo.cast(),
-                ..SiftCoreBArgs::default()
-            };
+            let mut a = SiftCoreBArgs { p0: fcinfo.cast(), ..SiftCoreBArgs::default() };
             approx_serialize(&mut a)?;
             unsafe { *out = a.u0 };
             Ok(())
@@ -529,18 +419,13 @@ pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
             let _f = || {
                 let aggcxt = approx_cxt_rs(fcinfo)?;
                 let h = approx_new_hll(aggcxt.cast())?;
-                let mut ba = SiftCoreBArgs {
-                    p0: fcinfo.cast(),
-                    ..SiftCoreBArgs::default()
-                };
+                let mut ba = SiftCoreBArgs { p0: fcinfo.cast(), ..SiftCoreBArgs::default() };
                 approx_deserialize(&mut ba)?;
                 let len = ba.u0 as u32;
                 if len > 0 {
                     let ptr = ba.p1.cast::<u8>();
                     if !sift_hll_check(ptr, len) {
-                        return Err(SiftError::corrupt_other_data(
-                            "malformed sift.approx_count_distinct state",
-                        ));
+                        return Err(SiftError::corrupt_other_data("malformed sift.approx_count_distinct state"));
                     }
                     sift_hll_merge_blob(h, ptr);
                 }
@@ -560,11 +445,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_final(
         {
             let _f = || {
                 let (n0, v0) = fcinfo_arg_rs(fcinfo, 0)?;
-                let est = if n0 {
-                    0
-                } else {
-                    sift_hll_estimate(crate::abi::pg_leaves::u64_p::<SiftHll>(v0))
-                };
+                let est = if n0 { 0 } else { sift_hll_estimate(crate::abi::pg_leaves::u64_p::<SiftHll>(v0)) };
                 *out = est;
                 Ok(())
             };
@@ -590,11 +471,7 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
         }
         let mut ok = false;
         pg_run_void(|| {
-            let mut ra = SiftCoreBArgs {
-                p0: sp.genref,
-                i0: at as i64,
-                ..SiftCoreBArgs::default()
-            };
+            let mut ra = SiftCoreBArgs { p0: sp.genref, i0: at as i64, ..SiftCoreBArgs::default() };
             sketch_reference(&mut ra)?;
             let f = ra.u0;
             ok = approx_sketch_eligible(
@@ -616,30 +493,18 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
         ok
     }
 }
-pub unsafe extern "C" fn sift_agg_sketch_acc(
-    blob: *const u8,
-    cx: *mut sift_abi::HostMemCtx,
-    out: *mut CAggAcc,
-) {
+pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut sift_abi::HostMemCtx, out: *mut CAggAcc) {
     pg_run_void(|| unsafe {
         let h = approx_new_hll(cx)?;
         sift_hll_merge_blob(h, blob);
-        *out = CAggAcc {
-            n: AGGGEN_INIT,
-            v0: h as usize as u64,
-            v1: 0,
-            aux: 0,
-        };
+        *out = CAggAcc { n: AGGGEN_INIT, v0: h as usize as u64, v1: 0, aux: 0 };
         Ok(())
     });
 }
 pub unsafe extern "C" fn sift_approx_vec_ok(ga: *const c_void) -> bool {
     let mut ok = false;
     pg_run_void(|| {
-        let mut info = SiftCoreBArgs {
-            p0: ga.cast_mut(),
-            ..SiftCoreBArgs::default()
-        };
+        let mut info = SiftCoreBArgs { p0: ga.cast_mut(), ..SiftCoreBArgs::default() };
         approx_vector_info(&mut info)?;
         let f = info.u1;
         ok = approx_vec_eligible(

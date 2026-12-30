@@ -2,26 +2,23 @@ use super::*;
 use crate::preagg::core::host::run_pg_res;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_MONTH, pag_month_first_day};
 use crate::preagg::filter::{
-    sift_agg_preagg_cells_to, sift_agg_preagg_dist_to, sift_agg_preagg_fcols_put,
-    sift_agg_preagg_fcols_reset,
+    sift_agg_preagg_cells_to, sift_agg_preagg_dist_to, sift_agg_preagg_fcols_put, sift_agg_preagg_fcols_reset,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
 use sift_abi::HostPreaggBlock;
-use sift_host::SiftError;
+use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
 use sift_f2_agg::preagg::{
-    FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed,
-    try_float_meas_acc, try_int_meas_acc, uuid_be_words,
+    FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed, try_float_meas_acc,
+    try_int_meas_acc, uuid_be_words,
 };
+use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::abi::vec::make_strview;
-use sift_pg_agg_exec::{
-    CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
-};
+use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
 #[inline]
@@ -62,12 +59,7 @@ unsafe fn write_meas_result(res: MeasAccResult, out: *mut CAggAcc) -> bool {
         }
     }
 }
-unsafe fn try_meas_acc_inner(
-    kind: u32,
-    is_float: bool,
-    pm: &CSiftPreaggMeasure,
-    out: *mut CAggAcc,
-) -> bool {
+unsafe fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure, out: *mut CAggAcc) -> bool {
     unsafe {
         let res = if !is_float {
             let im = pm.u.i;
@@ -146,8 +138,7 @@ pub(super) unsafe fn cell_acc(
                     let ok = if ai.linear {
                         sift_f2e_pg_cells_line_acc(pb, j, pm, dst)
                     } else {
-                        !float_sum_lost(ai.agg_kind, is_float, pm)
-                            && try_meas_acc_inner(ai.agg_kind, is_float, pm, dst)
+                        !float_sum_lost(ai.agg_kind, is_float, pm) && try_meas_acc_inner(ai.agg_kind, is_float, pm, dst)
                     };
                     if !ok {
                         return false;
@@ -165,12 +156,12 @@ pub(super) unsafe fn cell_acc(
                 ASRC_COND_STREAM => {
                     let mut rc = 0u64;
                     let mut meas = CSiftPreaggMeasure {
-                        count_nonnull: 0, flags: 0, scale_or_special: 0,
+                        count_nonnull: 0,
+                        flags: 0,
+                        scale_or_special: 0,
                         u: CSiftPreaggMeasureU { i: CSiftPreaggMeasI::default() },
                     };
-                    if sift_f2e_pg_cells_cond_lookup(
-                        pb, granule, cell_idx, ai.idx as u16, &mut rc, &mut meas,
-                    ) {
+                    if sift_f2e_pg_cells_cond_lookup(pb, granule, cell_idx, ai.idx as u16, &mut rc, &mut meas) {
                         if ai.agg_kind == SAGG_COUNT_STAR {
                             dst.n = rc as i64;
                         } else if float_sum_lost(ai.agg_kind, is_float, &meas)
@@ -194,19 +185,14 @@ pub(crate) unsafe fn put_image(
     row: usize,
 ) -> Result<(), SiftError> {
     if code >= dict.n || dict.off.is_null() || dict.bytes.is_null() {
-        return Err(SiftError::invariant(
-            "invalid preaggregate dictionary entry",
-        ));
+        return Err(SiftError::invariant("invalid preaggregate dictionary entry"));
     }
     unsafe {
         let mut dst = SvecMut::from_raw(v.r#type, v.data, row + 1)?;
         let i = code as usize;
         let offsets = opt_slice(dict.off, i + 2);
         let (start, end) = (offsets[i], offsets[i + 1]);
-        let bytes = opt_slice(
-            dict.bytes.add(start as usize).cast::<u8>(),
-            (end - start) as usize,
-        );
+        let bytes = opt_slice(dict.bytes.add(start as usize).cast::<u8>(), (end - start) as usize);
         match dst {
             SvecMut::Uuid(_) => {
                 dst.write_key(row, uuid_be_words(bytes))?;
@@ -228,11 +214,8 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) 
         let nkeys = v.nkeys.max(0) as usize;
         opt_slice_mut(v.kb_valid, nkeys).fill([0; VEC_WORDS]);
         opt_slice_mut(v.kb_any_null, nkeys).fill(false);
-        let (key_types, key_scales, kb_datas) = (
-            opt_slice(v.key_type, nkeys),
-            opt_slice(v.key_scale, nkeys),
-            opt_slice(v.kb_data, nkeys),
-        );
+        let (key_types, key_scales, kb_datas) =
+            (opt_slice(v.key_type, nkeys), opt_slice(v.key_scale, nkeys), opt_slice(v.kb_data, nkeys));
         let kb_vec_mu: *mut MaybeUninit<CSiftVec> = v.kb_vec.cast();
         let kb_vp_mu: *mut MaybeUninit<*mut CSiftVec> = v.kb_vp.cast();
         let (kb_vecs, kb_vps) = (opt_slice_mut(kb_vec_mu, nkeys), opt_slice_mut(kb_vp_mu, nkeys));
@@ -244,9 +227,19 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) 
                 ptr::null()
             };
             let vp = kb_vecs[i].write(CSiftVec {
-                data: kb_datas[i].cast(), valid: ptr::null_mut(), sel: ptr::null_mut(), len: 0,
-                all_valid: false, dense: true, r#type: kt, scale: key_scales[i] as i16,
-                nan: ptr::null(), dict, typid: 0, typlen: 0, typbyval: false,
+                data: kb_datas[i].cast(),
+                valid: ptr::null_mut(),
+                sel: ptr::null_mut(),
+                len: 0,
+                all_valid: false,
+                dense: true,
+                r#type: kt,
+                scale: key_scales[i] as i16,
+                nan: ptr::null(),
+                dict,
+                typid: 0,
+                typlen: 0,
+                typbyval: false,
             });
             kb_vps[i].write(vp);
         }
@@ -265,11 +258,8 @@ pub(super) unsafe fn kb_put(
         let gr = &*grp;
         let nkeys = v.nkeys.max(0) as usize;
         let (key_types, kb_datas) = (opt_slice(v.key_type, nkeys), opt_slice(v.kb_data, nkeys));
-        let (kb_valids, kb_any_nulls, kb_vecs) = (
-            opt_slice_mut(v.kb_valid, nkeys),
-            opt_slice_mut(v.kb_any_null, nkeys),
-            opt_slice_mut(v.kb_vec, nkeys),
-        );
+        let (kb_valids, kb_any_nulls, kb_vecs) =
+            (opt_slice_mut(v.kb_valid, nkeys), opt_slice_mut(v.kb_any_null, nkeys), opt_slice_mut(v.kb_vec, nkeys));
         for (i, &d) in opt_slice(v.key_dim, nkeys).iter().enumerate() {
             if d < 0 {
                 continue;
@@ -280,19 +270,17 @@ pub(super) unsafe fn kb_put(
             if !is_null {
                 if kt == SVEC_DICT32 {
                     let dp: *mut MaybeUninit<u32> = kb_datas[i].cast();
-                    opt_slice_mut(dp, r + 1)[r]
-                        .write(dict_code(gr.keys[du], &opt_slice(v.dict, du + 1)[du].d));
+                    opt_slice_mut(dp, r + 1)[r].write(dict_code(gr.keys[du], &opt_slice(v.dict, du + 1)[du].d));
                 } else if kt == SVEC_UUID || kt == SVEC_STRVIEW {
                     let dict = &opt_slice(v.dict, du + 1)[du].d;
                     put_image(&mut kb_vecs[i], dict, dict_code(gr.keys[du], dict), r)?;
                 } else {
-                    let val = if sift_f2e_pg_cells_has_bin_out(pa.cast(), i as i32)
-                        && cd.dim_kind[du] == SIFT_PDIM_MONTH
-                    {
-                        i64::from(pag_month_first_day(gr.keys[du] as i32))
-                    } else {
-                        gr.keys[du]
-                    };
+                    let val =
+                        if sift_f2e_pg_cells_has_bin_out(pa.cast(), i as i32) && cd.dim_kind[du] == SIFT_PDIM_MONTH {
+                            i64::from(pag_month_first_day(gr.keys[du] as i32))
+                        } else {
+                            gr.keys[du]
+                        };
                     let dp: *mut MaybeUninit<i64> = kb_datas[i].cast();
                     opt_slice_mut(dp, r + 1)[r].write(val);
                 }
@@ -309,19 +297,12 @@ pub(super) unsafe fn kb_put(
         Ok(())
     }
 }
-unsafe fn kb_finish(
-    pa: *mut SiftAggPreagg,
-    pb: *const HostPreaggBlock,
-    v: &CPreaggCellsView,
-) -> *const *mut CSiftVec {
+unsafe fn kb_finish(pa: *mut SiftAggPreagg, pb: *const HostPreaggBlock, v: &CPreaggCellsView) -> *const *mut CSiftVec {
     unsafe {
         let n = *v.kb_n as u16;
         let nkeys = v.nkeys.max(0) as usize;
-        let (any_nulls, kb_valids, kb_vecs) = (
-            opt_slice(v.kb_any_null, nkeys),
-            opt_slice_mut(v.kb_valid, nkeys),
-            opt_slice_mut(v.kb_vec, nkeys),
-        );
+        let (any_nulls, kb_valids, kb_vecs) =
+            (opt_slice(v.kb_any_null, nkeys), opt_slice_mut(v.kb_valid, nkeys), opt_slice_mut(v.kb_vec, nkeys));
         for i in 0..nkeys {
             let vp = &mut kb_vecs[i];
             let any_null = any_nulls[i];
@@ -429,24 +410,17 @@ pub(super) unsafe fn read_dist(
             let r_ref = &*r;
             let mode = r_ref.mode & SIFT_PDIST_MODE_MASK;
             if mode == SIFT_PDIST_OVERFLOW
-                || (mode != SIFT_PDIST_EMPTY
-                    && sift_f2_preagg::merge_exec::is_int_dist_mode(mode) == by_dict)
+                || (mode != SIFT_PDIST_EMPTY && sift_f2_preagg::merge_exec::is_int_dist_mode(mode) == by_dict)
             {
                 return None;
             }
             refs.push(r);
         }
-        if nc > 0
-            && !sift_f2e_pg_cells_dist_batch_read(
-                gran.cast(), refs.as_ptr(), ncells, payloads.as_mut_ptr(),
-            )
-        {
+        if nc > 0 && !sift_f2e_pg_cells_dist_batch_read(gran.cast(), refs.as_ptr(), ncells, payloads.as_mut_ptr()) {
             return None;
         }
         for i in 0..nc {
-            let n = sift_preagg_dist_values(
-                refs[i].cast(), payloads[i], v.scratch, SIFT_PAG_DIST_BM_BITS as u32,
-            );
+            let n = sift_preagg_dist_values(refs[i].cast(), payloads[i], v.scratch, SIFT_PAG_DIST_BM_BITS as u32);
             if n > SIFT_PAG_DIST_BM_BITS as u32 {
                 return None;
             }
@@ -456,12 +430,7 @@ pub(super) unsafe fn read_dist(
     }
 }
 #[inline]
-pub(super) unsafe fn dist_flush(
-    pa: *mut SiftAggPreagg,
-    pb: *const HostPreaggBlock,
-    v: &CPreaggCellsView,
-    j: c_int,
-) {
+pub(super) unsafe fn dist_flush(pa: *mut SiftAggPreagg, pb: *const HostPreaggBlock, v: &CPreaggCellsView, j: c_int) {
     unsafe {
         let keys = kb_finish(pa, pb, v);
         let n = *v.kb_n as u16;
@@ -507,11 +476,7 @@ pub(super) unsafe fn merge_dist(
     unsafe {
         let mut ai = CCellsAggInfo::default();
         sift_f2e_pg_cells_agg_info(pa.cast(), pb, j, &mut ai);
-        let kd = if ai.src == ASRC_DIM_DIST {
-            v.dict.add(ai.idx as usize)
-        } else {
-            v.dist_dict.add(j as usize)
-        };
+        let kd = if ai.src == ASRC_DIM_DIST { v.dict.add(ai.idx as usize) } else { v.dist_dict.add(j as usize) };
         let dtype = if ai.arg_typid == UUIDOID {
             SVEC_UUID
         } else if preagg_dict_dim(ai.dist_kind) {
@@ -519,9 +484,7 @@ pub(super) unsafe fn merge_dist(
         } else {
             SVEC_I64
         };
-        *v.dvec = crate::common::make_sift_vec(
-            v.ddata.cast(), ptr::null_mut(), 0, false, true, dtype, ptr::null(),
-        );
+        *v.dvec = crate::common::make_sift_vec(v.ddata.cast(), ptr::null_mut(), 0, false, true, dtype, ptr::null());
         kb_reset(v, pb);
         for (i, &cell) in opt_slice(cells, ncells.max(0) as usize).iter().enumerate() {
             sift_pg_base::pg::error::check_interrupts()?;
@@ -540,7 +503,5 @@ pub(super) unsafe fn merge_dist(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_preagg_cells_acc: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    sift_agg_preagg_merge_cells as *const (),
-    sift_agg_preagg_try_meas_acc as *const (),
-]);
+pub static sift_vtbl_f2_agg_preagg_cells_acc: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([sift_agg_preagg_merge_cells as *const (), sift_agg_preagg_try_meas_acc as *const ()]);

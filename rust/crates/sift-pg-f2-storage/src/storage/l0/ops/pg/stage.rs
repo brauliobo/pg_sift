@@ -14,8 +14,7 @@ use crate::f2::storage::l0::ops::stage_exports::{sift_stage_bulk_budget, sift_st
 use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf};
 use crate::f2::storage::root::entry::sift_batch_flush_rows;
 use crate::f2::storage::root::stor::{
-    PartitionTier, stor_globals, stor_mcxt_alloc_zero, stor_mcxt_create, stor_rel_info,
-    stor_store_info,
+    PartitionTier, stor_globals, stor_mcxt_alloc_zero, stor_mcxt_create, stor_rel_info, stor_store_info,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -40,16 +39,10 @@ pub unsafe fn sift_r3_stg_work_mem_bytes() -> u64 {
     unsafe { BuildRuntime::run(1, 9).value }
 }
 pub unsafe fn sift_r3_stg_check_ser_conflict_try(rel: *mut HostRel) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        oid: INVALID_BLOCK_NUMBER,
-        ..StageRows::new(2, 0, rel)
-    };
+    let mut r = StageRows { oid: INVALID_BLOCK_NUMBER, ..StageRows::new(2, 0, rel) };
     unsafe { r.flush_result() }
 }
-pub unsafe fn sift_r3_stg_open_rel_for_del_try(
-    relid: u32,
-    out: &mut *mut c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stg_open_rel_for_del_try(relid: u32, out: &mut *mut c_void) -> Result<(), SiftError> {
     let mut r = StageRows::by_oid(2, 1, relid);
     unsafe { r.flush_result()? };
     *out = r.rows;
@@ -82,11 +75,7 @@ pub unsafe fn sift_r3_stg_stage_rel_open_try(
         };
         let mut rel = try_open(*relid_p)?;
         if rel.is_null() {
-            let mut fr = StageRows {
-                block: loc.spc_oid,
-                part_id: loc.rel_number,
-                ..StageRows::op(2, 6)
-            };
+            let mut fr = StageRows { block: loc.spc_oid, part_id: loc.rel_number, ..StageRows::op(2, 6) };
             fr.flush_result()?;
             *relid_p = fr.oid;
             rel = try_open(fr.oid)?;
@@ -104,20 +93,10 @@ pub unsafe fn sift_r3_stg_host_event_try(
     a: u32,
     b: u32,
 ) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        result_code: ev,
-        rows: st.cast(),
-        oid: a,
-        block: b,
-        ..StageRows::new(4, 20, rel)
-    };
+    let mut r = StageRows { result_code: ev, rows: st.cast(), oid: a, block: b, ..StageRows::new(4, 20, rel) };
     unsafe { r.append_result() }
 }
-pub unsafe fn sift_r3_stg_host_holds_in(
-    st: *const sift_abi::HostTransactionStage,
-    lo: u64,
-    hi: u64,
-) -> bool {
+pub unsafe fn sift_r3_stg_host_holds_in(st: *const sift_abi::HostTransactionStage, lo: u64, hi: u64) -> bool {
     let mut r = BuildRuntime {
         kind: 1,
         mode: 12,
@@ -208,12 +187,7 @@ pub unsafe fn sift_r3_stg_update_pool_reset() {
     unsafe { BuildRuntime::run(2, 1) };
 }
 pub unsafe fn sift_r3_stg_update_pool_set_budget(b: usize) {
-    let mut r = BuildRuntime {
-        kind: 2,
-        mode: 2,
-        value: b as u64,
-        ..Default::default()
-    };
+    let mut r = BuildRuntime { kind: 2, mode: 2, value: b as u64, ..Default::default() };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_stg_bulk_when_loading_try(
@@ -258,14 +232,8 @@ pub unsafe fn sift_r3_sf_register_layout_cbs_try() -> Result<(), SiftError> {
 pub unsafe fn sift_r3_sf_is_serializable() -> bool {
     stor_globals().count != 0
 }
-pub unsafe fn sift_r3_sf_conflict_in_page_try(
-    rel: *mut HostRel,
-    blk: u32,
-) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        oid: blk,
-        ..StageRows::new(2, 0, rel)
-    };
+pub unsafe fn sift_r3_sf_conflict_in_page_try(rel: *mut HostRel, blk: u32) -> Result<(), SiftError> {
+    let mut r = StageRows { oid: blk, ..StageRows::new(2, 0, rel) };
     unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_sf_del_flush_aux(
@@ -286,10 +254,7 @@ pub unsafe fn sift_r3_sf_del_flush_aux(
             let mut r = StageRows::new(3, 0, st);
             r.flush_result()?;
         } else if op == 3 {
-            let mut r = StageRows {
-                value: delta,
-                ..StageRows::op(3, 6)
-            };
+            let mut r = StageRows { value: delta, ..StageRows::op(3, 6) };
             r.flush_result()?;
         }
         Ok(())
@@ -322,11 +287,7 @@ pub unsafe fn sift_r3_sf_release_rb_wide(
         let Ok(store) = crate::f2::storage::store::store_open_impl(rel) else {
             return;
         };
-        let mut ev = ExtVec {
-            ext: ptr::null_mut(),
-            n: 0,
-            cap: 0,
-        };
+        let mut ev = ExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
         let mut ok = true;
         for row in 0..rb.n {
             let mut r = PartitionTier {
@@ -355,23 +316,12 @@ pub unsafe fn sift_r3_sf_release_rb_wide(
         if !ev.ext.is_null() {
             sift_host_free(ev.ext);
         }
-        for (col, &tags) in { sift_pg_base::guard::opt_slice(rb.tag, rb.ncols.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
+        for (col, &tags) in { sift_pg_base::guard::opt_slice(rb.tag, rb.ncols.max(0) as usize) }.iter().enumerate() {
             if tags.is_null() {
                 continue;
             }
-            let xpay_col = if rb.xpay.is_null() {
-                ptr::null_mut()
-            } else {
-                *rb.xpay.add(col)
-            };
-            let xplen_col = if rb.xplen.is_null() {
-                ptr::null_mut()
-            } else {
-                *rb.xplen.add(col)
-            };
+            let xpay_col = if rb.xpay.is_null() { ptr::null_mut() } else { *rb.xpay.add(col) };
+            let xplen_col = if rb.xplen.is_null() { ptr::null_mut() } else { *rb.xplen.add(col) };
             for row in 0..rb.n.max(0) as usize {
                 if { *tags.add(row) } == 3 {
                     *tags.add(row) = 0;
@@ -391,10 +341,7 @@ pub unsafe fn sift_r3_sf_spill_wide_try(
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
 ) -> Result<(), SiftError> {
     let store = crate::f2::storage::store::store_open_impl(rel)?;
-    let mut r = StageRows {
-        rows: rb.cast(),
-        ..StageRows::new(3, 1, rel)
-    };
+    let mut r = StageRows { rows: rb.cast(), ..StageRows::new(3, 1, rel) };
     r.page = store.cast();
     unsafe { r.flush_result() }
 }
@@ -439,10 +386,7 @@ pub unsafe fn sift_r3_sf_post_part_flushed_try(
         r1.result_code = 1;
         r1.page = store.cast();
         r1.flush_result()?;
-        let mut r2 = StageRows {
-            rows: crate::host::input_ptr(subs),
-            ..StageRows::new(3, 2, rel)
-        };
+        let mut r2 = StageRows { rows: crate::host::input_ptr(subs), ..StageRows::new(3, 2, rel) };
         r2.result_code = i32::from(comp);
         r2.count = nruns;
         r2.page = crate::host::input_ptr(cnts);
@@ -457,10 +401,7 @@ pub unsafe fn sift_r3_sf_on_stage_written_try(rel: *mut HostRel) -> Result<(), S
     unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_sf_split_lock_try(rel: *mut HostRel, lock: bool) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        result_code: i32::from(lock),
-        ..StageRows::new(3, 5, rel)
-    };
+    let mut r = StageRows { result_code: i32::from(lock), ..StageRows::new(3, 5, rel) };
     unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_sf_note_flushes_try(
@@ -468,11 +409,7 @@ pub unsafe fn sift_r3_sf_note_flushes_try(
     entries: *const CSiftPartitionEntry,
     n: c_int,
 ) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        result_code: n,
-        rows: crate::host::input_ptr(entries),
-        ..StageRows::new(3, 3, rel)
-    };
+    let mut r = StageRows { result_code: n, rows: crate::host::input_ptr(entries), ..StageRows::new(3, 3, rel) };
     unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_sf_maint_here_available() -> bool {
@@ -482,11 +419,6 @@ pub unsafe fn sift_r3_sf_phase_visit(which: c_int) {
     unsafe { bl_phase_visit(2, which) };
 }
 pub unsafe fn sift_r3_sf_note_stage_flush(any: bool) {
-    let mut r = BuildRuntime {
-        kind: 1,
-        mode: 7,
-        result_code: i32::from(any),
-        ..Default::default()
-    };
+    let mut r = BuildRuntime { kind: 1, mode: 7, result_code: i32::from(any), ..Default::default() };
     unsafe { r.inspect() };
 }

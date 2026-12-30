@@ -1,25 +1,20 @@
 use super::cachebudget::{
-    CACHE, CACHE_IDLE_TRIM_FREE_BYTES, CACHE_TRIM_BYTES, CACHE_UNSEEN_SYNC_COMMITS, CCacheKind,
-    SIFT_CACHE_MAX_KINDS, cache_reconcile, cache_sync_fast,
+    CACHE, CACHE_IDLE_TRIM_FREE_BYTES, CACHE_TRIM_BYTES, CACHE_UNSEEN_SYNC_COMMITS, CCacheKind, SIFT_CACHE_MAX_KINDS,
+    cache_reconcile, cache_sync_fast,
 };
 use super::cachebudget_ops::compact_tracking;
 use super::memtrack::{
-    sift_mem_budget_bytes, sift_mem_idle_trim_due, sift_mem_note_freed, sift_mem_release_os,
-    sift_mem_trim_if_free, sift_mem_trim_os,
+    sift_mem_budget_bytes, sift_mem_idle_trim_due, sift_mem_note_freed, sift_mem_release_os, sift_mem_trim_if_free,
+    sift_mem_trim_os,
 };
 use super::sift_r3_host_xact_touch;
-use crate::abi::consts::{
-    SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_WORK_MEM, SIFT_MEM_MIN_QUERY_BYTES,
-};
+use crate::abi::consts::{SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_WORK_MEM, SIFT_MEM_MIN_QUERY_BYTES};
 use crate::col::compress::{sift_colz_cctx_release, sift_colz_thread_fini};
 pub(crate) use crate::crt::host::cache_prog::{
-    sift_r3_host_cache_call_evict_all, sift_r3_host_cache_call_evict_one,
-    sift_r3_host_cache_call_oldest, sift_r3_host_cache_guc_kb, sift_r3_host_cache_max_conns,
-    sift_r3_host_cache_stress,
+    sift_r3_host_cache_call_evict_all, sift_r3_host_cache_call_evict_one, sift_r3_host_cache_call_oldest,
+    sift_r3_host_cache_guc_kb, sift_r3_host_cache_max_conns, sift_r3_host_cache_stress,
 };
-pub(crate) use crate::crt::host::shm_budget::{
-    sift_shm_backend_cache_reserve, sift_shm_mem_pressure,
-};
+pub(crate) use crate::crt::host::shm_budget::{sift_shm_backend_cache_reserve, sift_shm_mem_pressure};
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
 use crate::root::cache::limit::{sift_cache_auto_cap_kb, sift_cache_host_ram_bytes};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -28,11 +23,7 @@ use sift_pg_base::guard::write_error;
 fn effective_limit_bytes(configured_kb: i32) -> usize {
     let explicit = CACHE.with(|c| c.borrow().backend_cache_explicit);
     let kb = if !explicit && configured_kb > 0 {
-        sift_cache_auto_cap_kb(
-            configured_kb,
-            sift_cache_host_ram_bytes(),
-            sift_r3_host_cache_max_conns(),
-        )
+        sift_cache_auto_cap_kb(configured_kb, sift_cache_host_ram_bytes(), sift_r3_host_cache_max_conns())
     } else {
         configured_kb
     };
@@ -45,10 +36,7 @@ pub extern "C" fn sift_cache_limit_bytes() -> usize {
 pub fn sift_cache_budget_explicit() -> bool {
     CACHE.with(|c| c.borrow().backend_cache_explicit)
 }
-pub unsafe extern "C" fn sift_rs_r3_cache_total_bytes(
-    out_bytes: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_r3_cache_total_bytes(out_bytes: *mut usize, err: *mut SiftErrBuf) -> SiftStatus {
     if let Err(e) = cache_sync_fast() {
         return unsafe { write_error(err, &e) };
     }
@@ -60,13 +48,7 @@ pub unsafe extern "C" fn sift_rs_r3_cache_total_bytes(
 pub extern "C" fn sift_cache_scan_bytes() -> usize {
     let cap = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1).min(sift_cache_limit_bytes());
     let p = sift_shm_mem_pressure(0);
-    sift_maint::progress_fmt::clamp_scan_budget(
-        cap,
-        SIFT_MEM_MIN_QUERY_BYTES,
-        p,
-        SIFT_ADMIT_DENY,
-        SIFT_ADMIT_SPILL,
-    )
+    sift_maint::progress_fmt::clamp_scan_budget(cap, SIFT_MEM_MIN_QUERY_BYTES, p, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_tick() -> u64 {
@@ -103,11 +85,7 @@ pub unsafe fn sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const CCacheKind
     })
 }
 pub unsafe fn sift_cache_cx_bytes(cx: *mut sift_abi::HostMemCtx) -> usize {
-    if cx.is_null() {
-        0
-    } else {
-        unsafe { sift_r3_host_mcxt_allocated(cx, true) }
-    }
+    if cx.is_null() { 0 } else { unsafe { sift_r3_host_mcxt_allocated(cx, true) } }
 }
 fn note_reclaimed(before: usize, after: usize) {
     let f = before.saturating_sub(after);
@@ -129,14 +107,9 @@ fn trim_reclaimed() {
         sift_mem_release_os(rec);
     }
 }
-fn evict_oldest(
-    oldest: &mut [u64; SIFT_CACHE_MAX_KINDS],
-    nkinds: usize,
-    keep_from: u64,
-) -> Result<bool, SiftError> {
+fn evict_oldest(oldest: &mut [u64; SIFT_CACHE_MAX_KINDS], nkinds: usize, keep_from: u64) -> Result<bool, SiftError> {
     unsafe {
-        let Some(v) = sift_maint::progress_fmt::pick_oldest_victim(&oldest[..nkinds], keep_from)
-        else {
+        let Some(v) = sift_maint::progress_fmt::pick_oldest_victim(&oldest[..nkinds], keep_from) else {
             return Ok(false);
         };
         let (before, kind) = CACHE.with(|c| {
@@ -226,11 +199,7 @@ fn make_room(need: usize, keep_from: u64) -> Result<bool, SiftError> {
         Ok(fits)
     }
 }
-pub unsafe fn sift_rs_r3_cache_room(
-    need: usize,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_cache_room(need: usize, out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     match make_room(need, u64::MAX) {
         Ok(ok) => {
             unsafe { *out_ok = ok };
@@ -359,11 +328,7 @@ pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-pub(crate) fn sift_rs_r3_cache_assign(
-    newval: i32,
-    is_explicit: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn sift_rs_r3_cache_assign(newval: i32, is_explicit: bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         CACHE.with(|c| c.borrow_mut().backend_cache_explicit = is_explicit);
         if CACHE.with(|c| c.borrow().cache_root.is_null()) {

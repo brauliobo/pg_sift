@@ -3,37 +3,24 @@
 
 use crate::join::empty_reads::{SAGG_EMPTY_ALL, SAGG_EMPTY_NONE, SAGG_EMPTY_NULLS};
 use crate::join::shape_plan::{
-    SAGG_J_ANTI_EQUI, SAGG_J_FULL_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_ANTI, SAGG_J_RANGE_RIGHT,
-    SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI, SAGG_J_SEMI_EQUI,
+    SAGG_J_ANTI_EQUI, SAGG_J_FULL_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_ANTI, SAGG_J_RANGE_RIGHT, SAGG_J_RANGE_SEMI,
+    SAGG_J_RANGE_SMALL, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI, SAGG_J_SEMI_EQUI,
 };
 const SAGG_J_RANGE_LEFT: u32 = 12;
 
 #[inline]
 pub(crate) const fn star_preserves_dim(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
+    matches!(mode, SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI)
 }
 
 #[inline]
 pub(crate) const fn star_emptied_by_dim(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI
-    )
+    matches!(mode, SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI)
 }
 
 #[inline]
 pub(crate) const fn star_is_period(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_RANGE_SMALL
-            | SAGG_J_RANGE_SEMI
-            | SAGG_J_RANGE_ANTI
-            | SAGG_J_RANGE_RIGHT
-            | SAGG_J_RANGE_LEFT
-    )
+    matches!(mode, SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI | SAGG_J_RANGE_RIGHT | SAGG_J_RANGE_LEFT)
 }
 
 /// Per-dimension baseline budget (`sift_agg_star_budget`).
@@ -71,17 +58,9 @@ pub fn star_dim_budget(
         }
     }
     used = used.saturating_add(resident);
-    let mut avail = if lim > used {
-        (lim - used).max(4096)
-    } else {
-        4096
-    };
+    let mut avail = if lim > used { (lim - used).max(4096) } else { 4096 };
     if unbuilt > 1 && target_is_dense {
-        let share = if lim > resident {
-            ((lim - resident) / unbuilt).max(4096)
-        } else {
-            4096
-        };
+        let share = if lim > resident { ((lim - resident) / unbuilt).max(4096) } else { 4096 };
         avail = avail.min(share);
     }
     avail.min(max_alloc_size)
@@ -102,11 +81,7 @@ pub fn star_in_keys_budget(
             resident = resident.saturating_add(dim_bytes[e]);
         }
     }
-    let avail = if work_mem_bytes > resident {
-        (work_mem_bytes - resident).max(4096)
-    } else {
-        4096
-    };
+    let avail = if work_mem_bytes > resident { (work_mem_bytes - resident).max(4096) } else { 4096 };
     avail.min(max_alloc_size)
 }
 
@@ -117,27 +92,13 @@ pub const fn star_pass_mode(mode: u32, keyed: bool, in_keys: bool) -> u32 {
         return mode;
     }
     if in_keys {
-        return if mode == SAGG_J_SEMI_EQUI {
-            SAGG_J_SEMI_EQUI
-        } else {
-            SAGG_J_ANTI_EQUI
-        };
+        return if mode == SAGG_J_SEMI_EQUI { SAGG_J_SEMI_EQUI } else { SAGG_J_ANTI_EQUI };
     }
-    if star_preserves_dim(mode) {
-        SAGG_J_RIGHT_EQUI
-    } else {
-        SAGG_J_INNER_EQUI
-    }
+    if star_preserves_dim(mode) { SAGG_J_RIGHT_EQUI } else { SAGG_J_INNER_EQUI }
 }
 
 /// Evaluates whether all guard dimensions of dimension `d` are satisfied (`guards_ok`).
-pub fn star_guards_ok(
-    ndims: usize,
-    guard_dims: u32,
-    guard_any_row: u32,
-    nrows: &[u32],
-    any_row: &[bool],
-) -> bool {
+pub fn star_guards_ok(ndims: usize, guard_dims: u32, guard_any_row: u32, nrows: &[u32], any_row: &[bool]) -> bool {
     for g in 0..ndims {
         if (guard_dims & (1u32 << g)) == 0 {
             continue;
@@ -292,12 +253,7 @@ fn probe_reads_empty(probe_empty: u32, nnull: u32) -> bool {
 }
 
 /// Evaluates whether a dimension's empty result allows skipping the fact scan (`dim_none_empty`).
-pub fn star_dim_none_empty(
-    dims: &[StarDimRunInfo],
-    nmain: usize,
-    probe_empty: u32,
-    dim_empty_none: u32,
-) -> bool {
+pub fn star_dim_none_empty(dims: &[StarDimRunInfo], nmain: usize, probe_empty: u32, dim_empty_none: u32) -> bool {
     if dims.iter().any(|d| star_preserves_dim(d.mode)) {
         return false;
     }
@@ -340,12 +296,7 @@ pub fn star_joins_none(
     if empty_reads == SAGG_EMPTY_ALL || probe_empty == SAGG_EMPTY_ALL {
         return false;
     }
-    if pair_empty
-        && !quals_first
-        && !key_raises
-        && empty_reads == SAGG_EMPTY_NONE
-        && probe_empty == SAGG_EMPTY_NONE
-    {
+    if pair_empty && !quals_first && !key_raises && empty_reads == SAGG_EMPTY_NONE && probe_empty == SAGG_EMPTY_NONE {
         return true;
     }
     for (idx, d) in dims.iter().enumerate().take(n) {
@@ -364,16 +315,10 @@ pub fn star_joins_none(
             break;
         }
         let bit = 1u32 << idx;
-        let any_row = if idx < n {
-            dim_empty_none
-        } else {
-            td_empty_any_row
-        };
+        let any_row = if idx < n { dim_empty_none } else { td_empty_any_row };
         if (idx < n || (td_empty_none & bit) != 0)
             && !d.has_found
-            && ((d.nrows == 0
-                && ((any_row & bit) == 0 || d.nnull == 0)
-                && star_emptied_by_dim(d.mode))
+            && ((d.nrows == 0 && ((any_row & bit) == 0 || d.nnull == 0) && star_emptied_by_dim(d.mode))
                 || (d.mode == SAGG_J_ANTI_EQUI && d.nkeys == 0 && !d.has_on && d.nrows > 0))
         {
             return true;
@@ -404,10 +349,7 @@ pub fn star_filters_fact(
         return false;
     }
     if star_preserves_dim(mode)
-        && !(mode == SAGG_J_RIGHT_EQUI
-            && !unnest
-            && empty_reads != SAGG_EMPTY_ALL
-            && !dims[d].has_on)
+        && !(mode == SAGG_J_RIGHT_EQUI && !unnest && empty_reads != SAGG_EMPTY_ALL && !dims[d].has_on)
     {
         return false;
     }

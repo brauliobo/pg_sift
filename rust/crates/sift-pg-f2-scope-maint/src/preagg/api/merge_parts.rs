@@ -9,14 +9,12 @@ use super::super::ops::{SiftPartDictC, sift_rs_preagg_merge_dictionary};
 use super::super::soa_pack::{SiftPreaggSketchSpec, sift_preagg_v2_assemble};
 use super::super::v2_join::{sift_preagg_same_cube, sift_preagg_v2_cells_fit};
 use super::delta_merge::{
-    MemoryContextDelete, MemoryContextReset, MergeGuard, MergeIoCtx, PgMcxtCallback,
-    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_DICT_KIND_STR, SIFT_DICT_PART_MAX,
-    SIFT_PAG_AGG_CAP, SIFT_PAG_HAS_PACKED_DIST, SIFT_PREAGG_GRANULE,
-    SIFT_STAT_PREAGG_DICT_MERGE_VALUES, register_reset_callback, sift_f2c_current_mem_ctx,
+    MemoryContextDelete, MemoryContextReset, MergeGuard, MergeIoCtx, PgMcxtCallback, SIFT_DERIVED_GLOBAL_MEMBER,
+    SIFT_DERIVED_PART_ID, SIFT_DICT_KIND_STR, SIFT_DICT_PART_MAX, SIFT_PAG_AGG_CAP, SIFT_PAG_HAS_PACKED_DIST,
+    SIFT_PREAGG_GRANULE, SIFT_STAT_PREAGG_DICT_MERGE_VALUES, register_reset_callback, sift_f2c_current_mem_ctx,
     sift_host_preagg_check_interrupts, sift_host_preagg_sketch_read_try, sift_manifest_new_gen,
-    sift_mem_allocset_create, sift_part_dict_load, sift_part_in_memory, sift_part_open_desc,
-    sift_part_read_section, sift_part_write, sift_preagg_contrib_patch_parts,
-    sift_preagg_dist_read_try, sift_preagg_pfree_cb, sift_stat_add,
+    sift_mem_allocset_create, sift_part_dict_load, sift_part_in_memory, sift_part_open_desc, sift_part_read_section,
+    sift_part_write, sift_preagg_contrib_patch_parts, sift_preagg_dist_read_try, sift_preagg_pfree_cb, sift_stat_add,
 };
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CPreaggMergePart, CPreaggMergeRead, CPreaggSectionOpener};
@@ -24,9 +22,7 @@ use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::host::{host_alloc_bytes, sift_part_section};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::shared::{
-    CPartIn, CPreaggGran, CPreaggPart, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc,
-};
+use crate::shared::{CPartIn, CPreaggGran, CPreaggPart, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -59,12 +55,7 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
         }
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_merge_dictionary(
-                opt_slice(source, n.max(0) as usize),
-                SIFT_DICT_PART_MAX,
-                out,
-                &mut ok,
-            )
+            sift_rs_preagg_merge_dictionary(opt_slice(source, n.max(0) as usize), SIFT_DICT_PART_MAX, out, &mut ok)
         });
         ok
     }
@@ -111,16 +102,10 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
         true
     }
 }
-pub unsafe fn sift_preagg_cell_merge(
-    cd: *const SiftPreaggCubeDesc,
-    out: *mut c_void,
-    inp: *const c_void,
-) -> bool {
+pub unsafe fn sift_preagg_cell_merge(cd: *const SiftPreaggCubeDesc, out: *mut c_void, inp: *const c_void) -> bool {
     let mut ok = false;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_preagg_combine_cell(&*cd, out.cast(), inp.cast(), false, &mut ok)
-        });
+        pg_global::result(|| sift_rs_preagg_combine_cell(&*cd, out.cast(), inp.cast(), false, &mut ok));
     }
     ok
 }
@@ -184,20 +169,12 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         let input_cx = sift_mem_allocset_create(cx.cast(), c"sift merge preagg input".as_ptr());
         let mut cx_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
         let mg = host_alloc_array::<MergeGuard>(1, true);
-        (*mg).cb = PgMcxtCallback {
-            func: Some(merge_guard_cb),
-            arg: mg.cast(),
-            next: ptr::null_mut(),
-        };
+        (*mg).cb = PgMcxtCallback { func: Some(merge_guard_cb), arg: mg.cast(), next: ptr::null_mut() };
         register_reset_callback(cx.cast(), &raw mut (*mg).cb);
-        const EMPTY_BUF: SiftPartBuf = SiftPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
+        const EMPTY_BUF: SiftPartBuf = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let mut cube = <[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] as FromZeros>::new_zeroed();
-        let mut sketches = <[[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES];
-            SIFT_PREAGG_MAX_CUBES] as FromZeros>::new_zeroed();
+        let mut sketches =
+            <[[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES] as FromZeros>::new_zeroed();
         let mut cells = [EMPTY_BUF; SIFT_PREAGG_MAX_CUBES];
         let mut dist = EMPTY_BUF;
         let mut first = [ptr::null_mut::<u32>(); SIFT_PREAGG_MAX_CUBES];
@@ -211,8 +188,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 }
                 let ku = k as usize;
                 let (mut gout, mut ngroups, mut covered) = (0u32, 0u32, true);
-                first[ku] =
-                    host_alloc_bytes(((ng as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
+                first[ku] = host_alloc_bytes(((ng as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
                 if !(*mg).rs.is_null() {
                     sift_rs_preagg_merge_groups_free((*mg).rs);
                     (*mg).rs = ptr::null_mut();
@@ -245,27 +221,17 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         );
                     }
                     shape.max_groups_per_gran = cube[ku].max_groups_per_gran;
-                    let sk_bytes =
-                        (cube[ku].nsketches as usize) * size_of::<SiftPreaggSketchSpec>();
+                    let sk_bytes = (cube[ku].nsketches as usize) * size_of::<SiftPreaggSketchSpec>();
                     let sk_same = sk_bytes == 0
-                        || sift_pg_base::guard::opt_slice(
-                            sketches[ku].as_ptr().cast::<u8>(),
-                            sk_bytes,
-                        ) == sift_pg_base::guard::opt_slice(
-                            src.sketches[ku].as_ptr().cast::<u8>(),
-                            sk_bytes,
-                        );
+                        || sift_pg_base::guard::opt_slice(sketches[ku].as_ptr().cast::<u8>(), sk_bytes)
+                            == sift_pg_base::guard::opt_slice(src.sketches[ku].as_ptr().cast::<u8>(), sk_bytes);
                     if !sift_preagg_same_cube(&cube[ku], &shape) || !sk_same {
                         break 'done;
                     }
                     cube[ku].flags |= shape.flags & SIFT_PCUBE_NULL_GROUPS;
                     drop(_input_mcxt);
                     let g0 = inp.first_gran;
-                    let gn = if inp.ngrans > 0 {
-                        inp.ngrans
-                    } else {
-                        src.hdr.ngranules
-                    };
+                    let gn = if inp.ngrans > 0 { inp.ngrans } else { src.hdr.ngranules };
                     if u64::from(g0) + u64::from(gn) > u64::from(src.hdr.ngranules) {
                         break 'done;
                     }
@@ -282,10 +248,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                             }
                             continue;
                         }
-                        let mut io = MergeIoCtx {
-                            rel: inp.rel,
-                            gran: &gran,
-                        };
+                        let mut io = MergeIoCtx { rel: inp.rel, gran: &gran };
                         let mut ok = false;
                         crate::pg_result(inp.rel, || {
                             ok = sift_rs_preagg_merge_granule(
@@ -322,14 +285,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                                 break 'done;
                             }
                             let nc = cells[ku].len / cube[ku].cell_size() as u64;
-                            if !sift_preagg_v2_cells_fit(
-                                k + 1,
-                                cube.as_ptr(),
-                                ng as u32,
-                                cells.as_ptr(),
-                                &dist,
-                                nc,
-                            ) {
+                            if !sift_preagg_v2_cells_fit(k + 1, cube.as_ptr(), ng as u32, cells.as_ptr(), &dist, nc) {
                                 break 'done;
                             }
                             gout += 1;
@@ -354,14 +310,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         });
                     }
                     if !emitted
-                        || !sift_preagg_v2_cells_fit(
-                            k + 1,
-                            cube.as_ptr(),
-                            1,
-                            cells.as_ptr(),
-                            &dist,
-                            u64::from(nc),
-                        )
+                        || !sift_preagg_v2_cells_fit(k + 1, cube.as_ptr(), 1, cells.as_ptr(), &dist, u64::from(nc))
                     {
                         break 'done;
                     }
@@ -413,23 +362,10 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
             }
             flags |= src.hdr.flags;
             if by_granule {
-                ng += u64::from(if mp.ngrans > 0 {
-                    mp.ngrans
-                } else {
-                    src.hdr.ngranules
-                });
+                ng += u64::from(if mp.ngrans > 0 { mp.ngrans } else { src.hdr.ngranules });
             }
         }
-        sift_preagg_merge_inputs(
-            read_part_cb,
-            parts.cast(),
-            n,
-            ng,
-            flags,
-            granularity,
-            dicts,
-            len,
-        )
+        sift_preagg_merge_inputs(read_part_cb, parts.cast(), n, ng, flags, granularity, dicts, len)
     }
 }
 pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
@@ -460,8 +396,7 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
             }
             let cur = sift_derived_record(current, r.link.src_gen);
             if cur.is_null() || (*cur).link.derived_gen != r.link.derived_gen {
-                *retired.add(nr as usize) =
-                    sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
+                *retired.add(nr as usize) = sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
                 nr += 1;
             }
         }
@@ -469,8 +404,7 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
             return ptr::null();
         }
         let mut sub_len = 0u64;
-        let sub =
-            sift_preagg_contrib_patch_parts(index, pp, retired, nr, ptr::null(), 0, &mut sub_len);
+        let sub = sift_preagg_contrib_patch_parts(index, pp, retired, nr, ptr::null(), 0, &mut sub_len);
         if sub.is_null() {
             return ptr::null();
         }
@@ -489,12 +423,8 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
         pin.inline_extent_cap = -1;
         if !sift_part_section(pp, sift_f2_wire::tags::SiftSectionTag::SecDicts as u16).is_null() {
             let mut dlen = 0u64;
-            let ddata = sift_part_read_section(
-                index,
-                pp,
-                sift_f2_wire::tags::SiftSectionTag::SecDicts as u16,
-                &mut dlen,
-            );
+            let ddata =
+                sift_part_read_section(index, pp, sift_f2_wire::tags::SiftSectionTag::SecDicts as u16, &mut dlen);
             if !ddata.is_null() && dlen > 0 {
                 sec[1].tag = sift_f2_wire::tags::SiftSectionTag::SecDicts as u16;
                 sec[1].data = ddata.cast();

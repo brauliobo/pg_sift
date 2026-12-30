@@ -93,11 +93,9 @@ pub const fn section_category(tag: u16) -> Category {
         return Category::ScopeMeta;
     };
     match tag {
-        Sec::SecGranuleDir
-        | Sec::SecTidIndex
-        | Sec::SecTidOffsets
-        | Sec::SecTidHash
-        | Sec::SecRowPack => Category::TidIndex,
+        Sec::SecGranuleDir | Sec::SecTidIndex | Sec::SecTidOffsets | Sec::SecTidHash | Sec::SecRowPack => {
+            Category::TidIndex
+        }
         Sec::SecDicts => Category::Dicts,
         Sec::SecZones
         | Sec::SecKeyMarks

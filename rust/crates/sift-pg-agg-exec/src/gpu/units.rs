@@ -1,6 +1,6 @@
 use sift_gpu::{DeadRowMask, GpuCostInput, VkFinish, VkMode, gpu_cost_cpu_ms, gpu_cost_gpu_ms};
 const DV_MASK_WORDS: usize = 128;
-pub use sift_gpu::gpu_units_wire_types::{CSiftGpuCostIn};
+pub use sift_gpu::gpu_units_wire_types::CSiftGpuCostIn;
 #[inline]
 const fn vk_mode_from_c(mode: u32) -> VkMode {
     match mode {

@@ -1,28 +1,23 @@
 use crate::bitmap_api::{
-    cur_next as sift_next, sift_cur_blob, sift_cur_gid_span, sift_cur_gids, sift_cur_tids,
-    sift_cur_window,
+    cur_next as sift_next, sift_cur_blob, sift_cur_gid_span, sift_cur_gids, sift_cur_tids, sift_cur_window,
 };
 use crate::bmw128::sift_post_bmw128_ub_scan;
 use crate::chunk::sift_grp_count;
-use crate::host::{
-    host_alloc_arr_checked, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, sift_codec_corrupt,
-};
+use crate::host::{host_alloc_arr_checked, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, sift_codec_corrupt};
 use crate::kernels::sift_kern;
 use crate::pos_driver::RsPosCache;
 use crate::post_stream::{
-    sift_rs_ps_bmw128_ub, sift_rs_ps_group_all_tf1, sift_rs_ps_is_list, sift_rs_ps_list_seek,
-    sift_rs_ps_plen, sift_rs_ps_rewind_list, sift_rs_ps_tf_range,
+    sift_rs_ps_bmw128_ub, sift_rs_ps_group_all_tf1, sift_rs_ps_is_list, sift_rs_ps_list_seek, sift_rs_ps_plen,
+    sift_rs_ps_rewind_list, sift_rs_ps_tf_range,
 };
 use crate::posting::{
-    sift_rs_list_restart_seek, sift_rs_post_check_mem, sift_rs_post_expand_bounds,
-    sift_rs_post_fill_uniform_bounds, sift_rs_tf_check_bounds, sift_rs_tf_grouped_block_seek,
-    sift_rs_tf_list_seek,
+    sift_rs_list_restart_seek, sift_rs_post_check_mem, sift_rs_post_expand_bounds, sift_rs_post_fill_uniform_bounds,
+    sift_rs_tf_check_bounds, sift_rs_tf_grouped_block_seek, sift_rs_tf_list_seek,
 };
 use crate::posting_api::{
-    BOUNDS_CACHE_MIN_NG, CSiftPostingCursor, PostCursorHost, SIFT_GS_ALL_TF1, SIFT_SEGCACHE_BOUNDS,
-    SIFT_SPAN_MIN_DF, SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, cur_seek_ext_try, cursor_from_cur,
-    pg_post_phase, pg_post_stat, pg_segcache_get_sr, post_group_peek, post_group_read, post_locate,
-    raise_corrupt_blob, segcache_ready,
+    BOUNDS_CACHE_MIN_NG, CSiftPostingCursor, PostCursorHost, SIFT_GS_ALL_TF1, SIFT_SEGCACHE_BOUNDS, SIFT_SPAN_MIN_DF,
+    SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, cur_seek_ext_try, cursor_from_cur, pg_post_phase, pg_post_stat,
+    pg_segcache_get_sr, post_group_peek, post_group_read, post_locate, raise_corrupt_blob, segcache_ready,
 };
 use crate::query_api::check_r3;
 use crate::walk_post::{sift_rs_post_bmw128_ub_params, sift_rs_post_bounds_span_plan};
@@ -50,9 +45,7 @@ pub unsafe fn sift_post_bmw128_ub(
             let mut out: f32 = -1.0;
             let mut host = PostCursorHost::new(c);
             crate::query_api::checked_result(|| {
-                out = sift_rs_ps_bmw128_ub(
-                    stream, &mut host, rank_lo, rank_hi, k1, b, avgdl, w_scale,
-                )?;
+                out = sift_rs_ps_bmw128_ub(stream, &mut host, rank_lo, rank_hi, k1, b, avgdl, w_scale)?;
                 Ok(())
             });
             return out;
@@ -76,8 +69,7 @@ pub unsafe fn sift_post_bmw128_ub(
             return -1.0;
         }
         let bmw = opt_slice(c_ref.bmw, c_ref.nbmw as usize);
-        let best =
-            sift_post_bmw128_ub_scan(bmw[blo as usize..].as_ptr(), cnt, k1_1mb, k1_b_inv, w_scale);
+        let best = sift_post_bmw128_ub_scan(bmw[blo as usize..].as_ptr(), cnt, k1_1mb, k1_b_inv, w_scale);
         if best > 0.0 { best * (1.0 + 1e-5) } else { 0.0 }
     }
 }
@@ -119,11 +111,7 @@ unsafe extern "C" fn list_restart_seek(cur: *mut SiftCur, target: u32) -> *const
         }
         let ls_seek = c.ls_seek;
         let cur_ptr = &raw mut c.cur;
-        if let Some(f) = ls_seek {
-            f(cur_ptr, target)
-        } else {
-            ptr::null()
-        }
+        if let Some(f) = ls_seek { f(cur_ptr, target) } else { ptr::null() }
     }
 }
 unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const SiftGrp {
@@ -158,12 +146,7 @@ fn post_rewind(c: &mut CSiftPostingCursor) {
     unsafe {
         if !c.stream.is_null() && sift_rs_ps_is_list(&*c.stream) {
             let (ob, w) = sift_rs_ps_rewind_list(&mut *c.stream);
-            sift_cur_blob(
-                &raw mut c.cur,
-                EMPTY_LIST.as_ptr(),
-                EMPTY_LIST.len(),
-                c.curbuf,
-            );
+            sift_cur_blob(&raw mut c.cur, EMPTY_LIST.as_ptr(), EMPTY_LIST.len(), c.curbuf);
             c.ls_seek = c.cur.seek;
             c.cur.seek = Some(list_stream_seek);
             c.cur.u.ls.ob = u32::from(ob);
@@ -187,18 +170,9 @@ fn post_rewind(c: &mut CSiftPostingCursor) {
                 c.cur.seek = Some(list_restart_seek);
             }
         } else {
-            sift_cur_tids(
-                &raw mut c.cur,
-                c.info.inline_keys.as_ptr(),
-                c.info.df,
-                c.curbuf,
-            );
+            sift_cur_tids(&raw mut c.cur, c.info.inline_keys.as_ptr(), c.info.df, c.curbuf);
         }
-        c.next = CTfPos {
-            rank: 0,
-            nib: 0,
-            esc: 0,
-        };
+        c.next = CTfPos { rank: 0, nib: 0, esc: 0 };
     }
 }
 pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
@@ -218,22 +192,13 @@ unsafe fn fill_uniform_bounds_free(c: &mut CSiftPostingCursor, gids: *mut u32, l
             check_r3(st, &eb);
         }
         c.bounds = braw.cast::<CGroupBounds>();
-        sift_rs_post_fill_uniform_bounds(
-            opt_slice_mut(c.bounds, cnt as usize),
-            gids,
-            lo,
-            cnt,
-            c.info.max_bound,
-        );
+        sift_rs_post_fill_uniform_bounds(opt_slice_mut(c.bounds, cnt as usize), gids, lo, cnt, c.info.max_bound);
         if !gids.is_null() {
             pg_pfree(gids);
         }
     }
 }
-pub unsafe extern "C" fn sift_post_bounds(
-    c: *mut CSiftPostingCursor,
-    n: *mut c_int,
-) -> *const CGroupBounds {
+pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor, n: *mut c_int) -> *const CGroupBounds {
     unsafe {
         let c = &mut *c;
         pg_post_phase(6);
@@ -304,13 +269,7 @@ pub unsafe extern "C" fn sift_post_bounds(
             pg_post_phase(3);
             let keys_bytes = &opt_slice(c.blob, c.bloblen)[12..];
             let keys_ptr = keys_bytes.as_ptr().cast::<u32>();
-            sift_rs_post_expand_bounds(
-                c.bounds,
-                opt_slice(keys_ptr, c.ng as usize),
-                c.gs,
-                c.blkrows,
-                c.ng,
-            );
+            sift_rs_post_expand_bounds(c.bounds, opt_slice(keys_ptr, c.ng as usize), c.gs, c.blkrows, c.ng);
             if !handle.is_null() {
                 segcache_ready(handle);
             }
@@ -321,8 +280,7 @@ pub unsafe extern "C" fn sift_post_bounds(
             if !c.blob.is_null() && c.info.df > SIFT_SPAN_MIN_DF {
                 sift_cur_gid_span(&raw mut c.cur, &mut lo, &mut hi);
             }
-            let mode =
-                sift_rs_post_bounds_span_plan(!c.blob.is_null(), c.info.df, lo, hi, &mut cnt);
+            let mode = sift_rs_post_bounds_span_plan(!c.blob.is_null(), c.info.df, lo, hi, &mut cnt);
             if mode < 0 {
                 raise_corrupt_blob(&raw const c.info);
             }
@@ -360,9 +318,7 @@ pub unsafe fn sift_post_group_all_tf1(c: *mut CSiftPostingCursor) -> bool {
             return out;
         }
         !c_ref.gs.is_null()
-            && (opt_slice(c_ref.gs, c_ref.ng as usize)[c_ref.cur.u.gr.i as usize].flags
-                & SIFT_GS_ALL_TF1)
-                != 0
+            && (opt_slice(c_ref.gs, c_ref.ng as usize)[c_ref.cur.u.gr.i as usize].flags & SIFT_GS_ALL_TF1) != 0
     }
 }
 /* ---- TF decoding & verification (`bm25/posting/tf.h`) ---- */
@@ -378,32 +334,23 @@ fn list_tf_seek(c: &CSiftPostingCursor, r: u32) -> CTfPos {
             c.nib,
             c.info.nnib,
         ) {
-            sift_codec_corrupt(
-                c"tf stream: the L1 bits count more nibbles than the stream holds".as_ptr(),
-            );
+            sift_codec_corrupt(c"tf stream: the L1 bits count more nibbles than the stream holds".as_ptr());
         }
         pos
     }
 }
 fn tf_check_bounds(c: &CSiftPostingCursor, pos: CTfPos, n: u32) {
     unsafe {
-        let elen = opt_slice(c.blob, c.bloblen)
-            .as_ptr_range()
-            .end
-            .offset_from(c.esc) as u64;
+        let elen = opt_slice(c.blob, c.bloblen).as_ptr_range().end.offset_from(c.esc) as u64;
         let rc = sift_rs_tf_check_bounds(c.l1, c.nib, c.info.nnib, elen, pos, n);
         if rc == 1 {
             sift_codec_corrupt(c"tf stream: a group starts past the nibbles".as_ptr());
         }
         if rc == 2 {
-            sift_codec_corrupt(
-                c"tf stream: the nibbles of a group are not inside the stream".as_ptr(),
-            );
+            sift_codec_corrupt(c"tf stream: the nibbles of a group are not inside the stream".as_ptr());
         }
         if rc == 3 {
-            sift_codec_corrupt(
-                c"tf stream: the escape bytes of a group are not inside the stream".as_ptr(),
-            );
+            sift_codec_corrupt(c"tf stream: the escape bytes of a group are not inside the stream".as_ptr());
         }
     }
 }
@@ -419,11 +366,7 @@ unsafe fn post_tf_fast(
     unsafe {
         let c_ref = &*c;
         if (c_ref.info.flags & SIFT_TERM_INLINE) != 0 {
-            sift_pg_base::guard::copy_opt(
-                c_ref.info.inline_tf[(g.base + off) as usize..].as_ptr(),
-                tf,
-                cnt as usize,
-            );
+            sift_pg_base::guard::copy_opt(c_ref.info.inline_tf[(g.base + off) as usize..].as_ptr(), tf, cnt as usize);
             return true;
         }
         if sift_post_group_all_tf1(c) {
@@ -445,13 +388,7 @@ unsafe fn post_tf_fast(
         false
     }
 }
-fn decode_tf_and_note(
-    c: &CSiftPostingCursor,
-    pos: &mut CTfPos,
-    cnt: u32,
-    stat_kind: c_int,
-    tf: *mut u8,
-) {
+fn decode_tf_and_note(c: &CSiftPostingCursor, pos: &mut CTfPos, cnt: u32, stat_kind: c_int, tf: *mut u8) {
     unsafe {
         tf_check_bounds(c, *pos, cnt);
         pg_post_stat(stat_kind, 1);
@@ -463,22 +400,14 @@ fn decode_tf_and_note(
 pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut u8) {
     unsafe {
         let g = (&*c).cur.g;
-        let n = if g.n != 0 {
-            g.n
-        } else {
-            sift_grp_count(&g) as u32
-        };
+        let n = if g.n != 0 { g.n } else { sift_grp_count(&g) as u32 };
         if post_tf_fast(c, &g, n, 0, n, tf, false) {
             return;
         }
         let c = &mut *c;
         let mut pos = if !c.gs.is_null() {
             let gs = &opt_slice(c.gs, c.ng as usize)[c.cur.u.gr.i as usize];
-            CTfPos {
-                rank: g.base,
-                nib: gs.nib_base,
-                esc: gs.esc_base,
-            }
+            CTfPos { rank: g.base, nib: gs.nib_base, esc: gs.esc_base }
         } else {
             list_tf_seek(c, g.base)
         };
@@ -486,22 +415,13 @@ pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut
         c.next = pos;
     }
 }
-pub(crate) unsafe fn sift_post_block_tf(
-    c: *mut CSiftPostingCursor,
-    blk_rank: u32,
-    blk_cnt: u32,
-    tf: *mut u8,
-) {
+pub(crate) unsafe fn sift_post_block_tf(c: *mut CSiftPostingCursor, blk_rank: u32, blk_cnt: u32, tf: *mut u8) {
     if blk_cnt == 0 {
         return;
     }
     unsafe {
         let g = (&*c).cur.g;
-        let n = if g.n != 0 {
-            g.n
-        } else {
-            sift_grp_count(&g) as u32
-        };
+        let n = if g.n != 0 { g.n } else { sift_grp_count(&g) as u32 };
         if u64::from(blk_rank) + u64::from(blk_cnt) > u64::from(n) {
             sift_codec_corrupt(c"tf stream: a block lies past its group".as_ptr());
         }
@@ -510,11 +430,7 @@ pub(crate) unsafe fn sift_post_block_tf(
         }
         let c = &mut *c;
         let mut pos = if !c.gs.is_null() {
-            let mut p = CTfPos {
-                rank: 0,
-                nib: 0,
-                esc: 0,
-            };
+            let mut p = CTfPos { rank: 0, nib: 0, esc: 0 };
             let gs_i = &opt_slice(c.gs, c.ng as usize)[c.cur.u.gr.i as usize];
             if !sift_rs_tf_grouped_block_seek(
                 g.base,
@@ -528,9 +444,7 @@ pub(crate) unsafe fn sift_post_block_tf(
                 c.info.nnib,
                 &mut p,
             ) {
-                sift_codec_corrupt(
-                    c"tf stream: the nibbles before a block are not inside the stream".as_ptr(),
-                );
+                sift_codec_corrupt(c"tf stream: the nibbles before a block are not inside the stream".as_ptr());
             }
             p
         } else {

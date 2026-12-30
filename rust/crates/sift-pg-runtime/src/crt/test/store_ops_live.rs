@@ -23,19 +23,9 @@ pub(super) fn run_live_clear(fc: *mut sift_abi::HostCallInfo, is_v2: bool) -> Ct
             ));
         }
         let mut dirty = vec![0u8; (nsb as usize).div_ceil(8)];
-        let mut l = CSiftLiveBridge {
-            index: idx.cast(),
-            generation: 0,
-            first: 0,
-            npages: 0,
-            nsb,
-            _pad: 0,
-            nbits: 64,
-        };
+        let mut l = CSiftLiveBridge { index: idx.cast(), generation: 0, first: 0, npages: 0, nsb, _pad: 0, nbits: 64 };
         maint_lock(idx.cast(), false)?;
-        if let Err(e) =
-            sift_pg_base::host_result!(sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation,))
-        {
+        if let Err(e) = sift_pg_base::host_result!(sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation,)) {
             maint_unlock(idx.cast(), false);
             let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
             return Err(e);
@@ -57,28 +47,13 @@ pub(super) fn run_live_clear(fc: *mut sift_abi::HostCallInfo, is_v2: bool) -> Ct
                 npages: &mut l.npages,
             });
         } else {
-            sift_live_write(
-                wt.cast(),
-                l.generation,
-                nsb,
-                l.nbits,
-                &mut l.first,
-                &mut l.npages,
-            );
+            sift_live_write(wt.cast(), l.generation, nsb, l.nbits, &mut l.first, &mut l.npages);
         }
         let _ = wt_finish_ct(wt);
         if is_v2 {
-            sift_live_copy(
-                &l,
-                0,
-                size_of::<SiftLive2HeaderDataC>() as u64,
-                ptr::from_mut(&mut h).cast(),
-            );
+            sift_live_copy(&l, 0, size_of::<SiftLive2HeaderDataC>() as u64, ptr::from_mut(&mut h).cast());
             let bit = (h.tbl_off + 4200 * 4) * 8 - 1;
-            let mut d = CSiftLive2Dead {
-                dl: 7,
-                fdl: [0; sift_bm25::SIFT_MAX_FIELDS],
-            };
+            let mut d = CSiftLive2Dead { dl: 7, fdl: [0; sift_bm25::SIFT_MAX_FIELDS] };
             sift_live2_clear(&l, &h, sbidx, &bit, 1, &mut d);
         } else {
             let dead = 5u64;
@@ -104,12 +79,7 @@ pub(super) fn run_live_clear(fc: *mut sift_abi::HostCallInfo, is_v2: bool) -> Ct
         }
         if is_v2 {
             sift_live2_dirty(&l, &h, dirty.as_mut_ptr());
-            sift_live_copy(
-                &l,
-                0,
-                size_of::<SiftLive2HeaderDataC>() as u64,
-                ptr::from_mut(&mut h).cast(),
-            );
+            sift_live_copy(&l, 0, size_of::<SiftLive2HeaderDataC>() as u64, ptr::from_mut(&mut h).cast());
         } else {
             sift_live_dirty(&l, dirty.as_mut_ptr());
         }
@@ -117,16 +87,7 @@ pub(super) fn run_live_clear(fc: *mut sift_abi::HostCallInfo, is_v2: bool) -> Ct
         close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
         let dbit = ((dirty[sbidx as usize / 8] >> (sbidx % 8)) & 1) != 0;
         if is_v2 {
-            res_row(
-                fc,
-                &[
-                    damaged as u64,
-                    u64::from(dbit),
-                    u64::from(h.ndead),
-                    h.dead_dl,
-                ],
-                &[false; 4],
-            )
+            res_row(fc, &[damaged as u64, u64::from(dbit), u64::from(h.ndead), h.dead_dl], &[false; 4])
         } else {
             res_row(fc, &[damaged as u64, u64::from(dbit)], &[false; 2])
         }
@@ -164,10 +125,7 @@ pub(super) fn run_test_write(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
         sift_pg_base::host_result!(xlog_start(idx.cast(), &mut xs))
             .and_then(|()| sift_pg_base::host_result!(xlog_register(&mut xs, buf, 0, &mut wp)))
             .and_then(|()| {
-                unsafe {
-                    sift_pg_base::guard::opt_slice_mut(wp.add(off as usize), len as usize)
-                        .fill(0xFF)
-                };
+                unsafe { sift_pg_base::guard::opt_slice_mut(wp.add(off as usize), len as usize).fill(0xFF) };
                 sift_pg_base::host_result!(xlog_finish(&mut xs))
             })
     };
@@ -179,20 +137,12 @@ pub(super) fn run_test_seghdr(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> 
     let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
     let n = (SIFT_MAX_EXTENTS as i32 + fc_i32(fc, 1)?).max(0) as u32;
     let extralen = fc_i32(fc, 2)?.max(0) as u32;
-    let ext = vec![
-        CSiftExtent {
-            start: 0,
-            nblocks: 0
-        };
-        n.max(1) as usize
-    ];
+    let ext = vec![CSiftExtent { start: 0, nblocks: 0 }; n.max(1) as usize];
     let extra = vec![0u8; extralen.max(1) as usize];
     let mut h = [0u8; 136];
     maint_lock(idx.cast(), false)?;
     let mut g = 0u64;
-    if let Err(e) =
-        unsafe { sift_pg_base::host_result!(sift_rs_f1_store_new_gen(idx.cast(), &mut g)) }
-    {
+    if let Err(e) = unsafe { sift_pg_base::host_result!(sift_rs_f1_store_new_gen(idx.cast(), &mut g)) } {
         maint_unlock(idx.cast(), false);
         let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
         return Err(e);
@@ -240,9 +190,7 @@ pub(super) fn run_test_churn(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
     let op = sift_mix64(rng) % 100;
     rng = rng.wrapping_add(1);
     let mut snap = ptr::null_mut();
-    if let Err(e) =
-        sift_pg_base::host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap))
-    {
+    if let Err(e) = sift_pg_base::host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap)) {
         let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
         return Err(e);
     }
@@ -260,18 +208,8 @@ pub(super) fn run_test_churn(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
     unsafe { sift_dir_free(snap) };
     let what = if op < 35 && nsegs < 96 {
         let r = sift_mix64(rng);
-        let piece = if (r >> 40) % 3 == 0 {
-            0
-        } else {
-            (1 + (r >> 20) % 70000) as u32
-        };
-        seg_write_rs(
-            idx.cast(),
-            r % maxbytes,
-            r | 1,
-            piece,
-            ALIGNS[((r >> 50) & 3) as usize],
-        )?;
+        let piece = if (r >> 40) % 3 == 0 { 0 } else { (1 + (r >> 20) % 70000) as u32 };
+        seg_write_rs(idx.cast(), r % maxbytes, r | 1, piece, ALIGNS[((r >> 50) & 3) as usize])?;
         "write"
     } else if op < 60 && nsegs > 4 {
         seg_drop_rs(idx.cast(), pick)?;
@@ -281,11 +219,7 @@ pub(super) fn run_test_churn(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
             let ms = (sift_mix64(rng) % 20) as i32;
             rng = rng.wrapping_add(1);
             sleep_ms_rs(ms)?;
-            let mode = if seg.align != 0 {
-                0
-            } else {
-                (sift_mix64(rng) % 2) as i32
-            };
+            let mode = if seg.align != 0 { 0 } else { (sift_mix64(rng) % 2) as i32 };
             read_segment_rs(idx.cast(), &seg, mode)?;
         }
         "read"
@@ -301,12 +235,7 @@ pub(super) fn run_test_churn(fc: *mut sift_abi::HostCallInfo) -> CtResult<u64> {
         "truncate"
     } else if op < 99 {
         let r = sift_mix64(rng);
-        alloc_many_rs(
-            idx.cast(),
-            (1 + r % 40) as u32,
-            (1 + (r >> 32) % 8) as i32,
-            1,
-        )?;
+        alloc_many_rs(idx.cast(), (1 + r % 40) as u32, (1 + (r >> 32) % 8) as i32, 1)?;
         "alloc"
     } else {
         sweep_rs(idx.cast())?;

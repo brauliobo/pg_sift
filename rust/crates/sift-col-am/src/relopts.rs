@@ -2,9 +2,7 @@
 
 use core::ffi::{CStr, c_int};
 
-use crate::options::{
-    SIFT_COL_DEAD_AUTO, SIFT_DEFAULT_WRITE_BUFFER_LIMIT, SIFT_SUPER_DEFAULT_FAN, SIFT_SUPER_MAX_FAN,
-};
+use crate::options::{SIFT_COL_DEAD_AUTO, SIFT_DEFAULT_WRITE_BUFFER_LIMIT, SIFT_SUPER_DEFAULT_FAN, SIFT_SUPER_MAX_FAN};
 
 #[derive(Copy, Clone, Debug)]
 pub struct ReloptSpec {
@@ -23,13 +21,7 @@ pub struct ReloptSpec {
     pub lockmode: c_int,
 }
 
-const fn r_int(
-    name: &'static CStr,
-    desc: &'static CStr,
-    d: c_int,
-    lo: c_int,
-    hi: c_int,
-) -> ReloptSpec {
+const fn r_int(name: &'static CStr, desc: &'static CStr, d: c_int, lo: c_int, hi: c_int) -> ReloptSpec {
     ReloptSpec {
         kind: 0,
         name,

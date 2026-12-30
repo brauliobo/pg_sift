@@ -8,9 +8,9 @@ use sift_host::{BlockNo, ExtentRange, Host, RelHandle, SiftError};
 
 use crate::pages::{FsmListPage, FsmRootPage};
 use crate::wire::{
-    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_EXTENT_SIZE, SIFT_FSM_PAGE_CAP,
-    SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_PAGE_STRUCT_BATCH,
-    SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES, SiftFsmExtent, SiftFsmPageHeader, SiftFsmStructFence,
+    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_EXTENT_SIZE, SIFT_FSM_PAGE_CAP, SIFT_FSM_PAGE_DIRECTORY,
+    SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_PAGE_STRUCT_BATCH, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES, SiftFsmExtent,
+    SiftFsmPageHeader, SiftFsmStructFence,
 };
 
 /// Explicit exhaustive state machine decision for draining the head page of
@@ -22,11 +22,7 @@ pub enum StructQueueDrainDecision {
     /// Head entry's `retire_epoch > oldest - 1`: blocked by an active structural reader.
     BlockedByReader { first_epoch: u64, through: u64 },
     /// Standby replay LSN has not yet reached the recorded replay fence.
-    BlockedByReplay {
-        fence: SiftFsmStructFence,
-        replayed_lsn: u64,
-        freshly_fenced: bool,
-    },
+    BlockedByReplay { fence: SiftFsmStructFence, replayed_lsn: u64, freshly_fenced: bool },
     /// Partial head drain is eligible and Format 2.4+ allows bit-51 (`SIFT_F24_FSM_STRUCT_HEAD`),
     /// which is not yet set in Block 0 `compat_flags`.
     ///
@@ -65,20 +61,10 @@ pub fn record_replay_fence(
     root.has_replay_fence = true;
     let is_detached = (head_page.flags & SIFT_FSM_PAGE_STRUCT_BATCH) != 0;
     if !is_detached && root_lsn > replayed_lsn {
-        let last_epoch = head_page
-            .entries
-            .last()
-            .map(|e| e.fence)
-            .unwrap_or(first_epoch);
-        root.fence = SiftFsmStructFence {
-            epoch: last_epoch,
-            lsn: page_lsn,
-        };
+        let last_epoch = head_page.entries.last().map(|e| e.fence).unwrap_or(first_epoch);
+        root.fence = SiftFsmStructFence { epoch: last_epoch, lsn: page_lsn };
     } else {
-        root.fence = SiftFsmStructFence {
-            epoch: root.struct_queue.struct_epoch,
-            lsn: root_lsn,
-        };
+        root.fence = SiftFsmStructFence { epoch: root.struct_queue.struct_epoch, lsn: root_lsn };
     }
     true
 }
@@ -107,42 +93,24 @@ pub fn evaluate_struct_head_drain(
         return StructQueueDrainDecision::Empty;
     }
     let nentries = head_page.entries.len();
-    let f24_head_ok = f24_ext_write_allowed
-        && format_version >= SIFT_F2_FMT_2_4
-        && meta_format_minor >= SIFT_F2_FMT_2_4;
+    let f24_head_ok =
+        f24_ext_write_allowed && format_version >= SIFT_F2_FMT_2_4 && meta_format_minor >= SIFT_F2_FMT_2_4;
     let allow_head = f24_head_ok && (meta_compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
 
     let mut through = oldest_reader_epoch.saturating_sub(1);
     let mut freshly_fenced = false;
-    let mut active_fence = if root.has_replay_fence {
-        Some(root.fence)
-    } else {
-        None
-    };
+    let mut active_fence = if root.has_replay_fence { Some(root.fence) } else { None };
 
     if nentries > 0 {
         let first_epoch = head_page.entries[0].fence;
         if first_epoch > through {
-            return StructQueueDrainDecision::BlockedByReader {
-                first_epoch,
-                through,
-            };
+            return StructQueueDrainDecision::BlockedByReader { first_epoch, through };
         }
         if replayed_lsn != u64::MAX {
             let mut sim_root = root.clone();
-            freshly_fenced = record_replay_fence(
-                &mut sim_root,
-                head_page,
-                root_lsn,
-                head_page.page_lsn,
-                replayed_lsn,
-            );
+            freshly_fenced = record_replay_fence(&mut sim_root, head_page, root_lsn, head_page.page_lsn, replayed_lsn);
             active_fence = Some(sim_root.fence);
-            through = if sim_root.fence.lsn <= replayed_lsn {
-                through.min(sim_root.fence.epoch)
-            } else {
-                0
-            };
+            through = if sim_root.fence.lsn <= replayed_lsn { through.min(sim_root.fence.epoch) } else { 0 };
             if through == 0 {
                 return StructQueueDrainDecision::BlockedByReplay {
                     fence: sim_root.fence,
@@ -163,25 +131,18 @@ pub fn evaluate_struct_head_drain(
             || nentries > SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as usize
             || head_page.entries[nentries - 1].fence > through)
     {
-        return StructQueueDrainDecision::NeedHeadCapBit51 {
-            through,
-            freshly_fenced,
-        };
+        return StructQueueDrainDecision::NeedHeadCapBit51 { through, freshly_fenced };
     }
 
     let cap = limit.min(SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as usize);
     let reclaimable = if through > 0 {
-        head_page.entries[..nentries.min(cap)]
-            .iter()
-            .take_while(|e| e.fence <= through)
-            .count()
+        head_page.entries[..nentries.min(cap)].iter().take_while(|e| e.fence <= through).count()
     } else {
         0
     };
 
-    let unlink_head = reclaimable < limit
-        && reclaimable == nentries
-        && (drain_tail || root.struct_queue.tail != head_blk.as_u32());
+    let unlink_head =
+        reclaimable < limit && reclaimable == nentries && (drain_tail || root.struct_queue.tail != head_blk.as_u32());
 
     if reclaimable == 0 && !unlink_head && !freshly_fenced {
         return StructQueueDrainDecision::Empty;
@@ -211,22 +172,12 @@ pub fn walk_struct_queue<H: Host>(
 ) -> Result<(Vec<SiftFsmExtent>, Vec<BlockNo>), SiftError> {
     let q = &root.struct_queue;
     if root.has_replay_fence && root.fence.epoch > q.struct_epoch {
-        return Err(SiftError::corrupt_index(
-            "The structural queue disagrees with the allocator root.",
-        )
-        .with_detail(format!(
-            "replay fence epoch {} > struct_epoch {}",
-            root.fence.epoch, q.struct_epoch
-        )));
+        return Err(SiftError::corrupt_index("The structural queue disagrees with the allocator root.")
+            .with_detail(format!("replay fence epoch {} > struct_epoch {}", root.fence.epoch, q.struct_epoch)));
     }
     if q.reserved != 0 || u64::from(q.extents) != q.blocks {
-        return Err(SiftError::corrupt_index(
-            "The structural queue disagrees with the allocator root.",
-        )
-        .with_detail(format!(
-            "extents={} blocks={} reserved={}",
-            q.extents, q.blocks, q.reserved
-        )));
+        return Err(SiftError::corrupt_index("The structural queue disagrees with the allocator root.")
+            .with_detail(format!("extents={} blocks={} reserved={}", q.extents, q.blocks, q.reserved)));
     }
 
     let mut entries = Vec::new();
@@ -249,16 +200,9 @@ pub fn walk_struct_queue<H: Host>(
     }
 
     if tail.as_u32() != q.tail || entries.len() != q.extents as usize {
-        return Err(SiftError::corrupt_index(
-            "The structural queue disagrees with the allocator root.",
-        )
-        .with_detail(format!(
-            "walked tail={} (root {}), entries={} (root {})",
-            tail.as_u32(),
-            q.tail,
-            entries.len(),
-            q.extents
-        )));
+        return Err(SiftError::corrupt_index("The structural queue disagrees with the allocator root.").with_detail(
+            format!("walked tail={} (root {}), entries={} (root {})", tail.as_u32(), q.tail, entries.len(), q.extents),
+        ));
     }
 
     let mut prev_epoch = 0u64;
@@ -280,10 +224,7 @@ pub fn walk_struct_queue<H: Host>(
 }
 
 /// Validates walked structural queue entries against `struct_epoch` (`sift_fsm_walk_struct_queue`).
-pub fn validate_struct_queue_entries(
-    entries: &[SiftFsmExtent],
-    struct_epoch: u64,
-) -> Result<(), SiftError> {
+pub fn validate_struct_queue_entries(entries: &[SiftFsmExtent], struct_epoch: u64) -> Result<(), SiftError> {
     let mut prev_epoch = 0u64;
     for e in entries {
         if e.nblocks != 1 || e.fence == 0 || e.fence < prev_epoch || e.fence > struct_epoch {
@@ -291,10 +232,7 @@ pub fn validate_struct_queue_entries(
                 "The structural queue entry for block {} is invalid.",
                 e.start
             ))
-            .with_detail(format!(
-                "nblocks={} epoch={} prev={} max={struct_epoch}",
-                e.nblocks, e.fence, prev_epoch
-            )));
+            .with_detail(format!("nblocks={} epoch={} prev={} max={struct_epoch}", e.nblocks, e.fence, prev_epoch)));
         }
         prev_epoch = e.fence;
     }
@@ -328,18 +266,13 @@ pub fn append_entries_to_page_buf(
     }
     let old_head = if structural { hdr.pad as usize } else { 0 };
     if old_head + old_n > SIFT_FSM_PAGE_CAP {
-        return Err(
-            SiftError::corrupt_index("structural queue head offset exceeds page capacity")
-                .with_detail(format!("head={old_head} nentries={old_n}")),
-        );
+        return Err(SiftError::corrupt_index("structural queue head offset exceeds page capacity")
+            .with_detail(format!("head={old_head} nentries={old_n}")));
     }
     let mut entries = Vec::with_capacity(old_n + ext.len());
     for i in 0..old_n {
-        let off =
-            SIFT_PAGE_DATA_OFFSET + SIFT_FSM_PAGE_HDR_SIZE + (old_head + i) * SIFT_FSM_EXTENT_SIZE;
-        entries.push(SiftFsmExtent::decode(
-            &page[off..off + SIFT_FSM_EXTENT_SIZE],
-        )?);
+        let off = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_PAGE_HDR_SIZE + (old_head + i) * SIFT_FSM_EXTENT_SIZE;
+        entries.push(SiftFsmExtent::decode(&page[off..off + SIFT_FSM_EXTENT_SIZE])?);
     }
     let mut struct_head = old_head as u32;
     if structural
@@ -352,10 +285,7 @@ pub fn append_entries_to_page_buf(
     }
     for &r in ext {
         if structural && r.nblocks != 1 {
-            return Err(SiftError::invalid(format!(
-                "structural queue entry must be 1 block, got {}",
-                r.nblocks
-            )));
+            return Err(SiftError::invalid(format!("structural queue entry must be 1 block, got {}", r.nblocks)));
         }
         entries.push(SiftFsmExtent::new(r.start.as_u32(), r.nblocks, fence));
     }

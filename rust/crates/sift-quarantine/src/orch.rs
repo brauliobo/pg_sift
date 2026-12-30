@@ -36,12 +36,7 @@ pub const fn can_persist_before_write(
     is_temp: bool,
     unflaggable: bool,
 ) -> bool {
-    !already_persisted
-        && !persisting_now
-        && !in_recovery
-        && !is_parallel_worker
-        && !is_temp
-        && !unflaggable
+    !already_persisted && !persisting_now && !in_recovery && !is_parallel_worker && !is_temp && !unflaggable
 }
 
 /// Action taken by `persist_before_write` after peeking Block 0.
@@ -57,11 +52,7 @@ pub enum PersistWriteStep {
 
 /// Evaluates `persist_before_write` next step from Block 0 peek fields.
 #[inline]
-pub const fn plan_persist_before_write(
-    peek_status: u32,
-    peek_flags: u32,
-    supports_on_write: bool,
-) -> PersistWriteStep {
+pub const fn plan_persist_before_write(peek_status: u32, peek_flags: u32, supports_on_write: bool) -> PersistWriteStep {
     if (peek_flags & SIFT_META_QUARANTINED) != 0 {
         PersistWriteStep::AlreadyFlagged
     } else if peek_status == SIFT_FMT_KNOWN && supports_on_write {
@@ -85,11 +76,6 @@ pub const fn skip_refuses_unique_write(kind: QuarSkip, is_unique: bool) -> bool 
 
 /// Decides whether `sift_quarantine_rows` should re-publish and re-collect after reaping.
 #[inline]
-pub const fn should_retry_rows_after_reap(
-    has_shm: bool,
-    reaped: bool,
-    has_top_xid: bool,
-    overflowed: u32,
-) -> bool {
+pub const fn should_retry_rows_after_reap(has_shm: bool, reaped: bool, has_top_xid: bool, overflowed: u32) -> bool {
     has_shm && reaped && !has_top_xid && overflowed > 0
 }

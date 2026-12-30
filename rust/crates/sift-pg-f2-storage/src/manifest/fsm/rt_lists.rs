@@ -7,26 +7,25 @@ use crate::f2::manifest::fsm::release_guard::CFsmExtVec;
 use crate::f2::manifest::fsm::repack::sift_rs_fsm_walk_list;
 use crate::f2::manifest::fsm::rt::{read_list_page_inner, read_root_inner};
 use crate::f2::manifest::fsm::rt_chain::{
-    chain_read_buf_inner, chain_slabs_hdr, dir_read_inner, fsm_meta_mut, root_chain_stamp,
-    root_slabs_hdr, sift_fsm_dir_free, table_slabs_ptr, xlog_registered,
+    chain_read_buf_inner, chain_slabs_hdr, dir_read_inner, fsm_meta_mut, root_chain_stamp, root_slabs_hdr,
+    sift_fsm_dir_free, table_slabs_ptr, xlog_registered,
 };
 use crate::f2::manifest::fsm::rt_slab::slab_take_window_inner;
 use crate::f2::manifest::fsm::slab_sweep::{
-    CRsRelLocator, sift_rs_fsm_chain_memo_find, sift_rs_fsm_chain_memo_put,
-    sift_rs_fsm_chain_memo_set_free, sift_rs_fsm_chain_memo_with_free,
-    sift_rs_fsm_slab_set_in_page,
+    CRsRelLocator, sift_rs_fsm_chain_memo_find, sift_rs_fsm_chain_memo_put, sift_rs_fsm_chain_memo_set_free,
+    sift_rs_fsm_chain_memo_with_free, sift_rs_fsm_slab_set_in_page,
 };
 use crate::f2::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, PgBuf,
-    PgXlog, XLOG_PAGE_LIMIT, pg_call_res, rel_nblocks, sift_f2_pg_buf_unlock_release,
-    sift_f2_pg_now_us, sift_f2_pg_run_cb_try, sift_f2_pg_xlog_register_try,
+    BUFFER_LOCK_EXCLUSIVE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, PgBuf, PgXlog,
+    XLOG_PAGE_LIMIT, pg_call_res, rel_nblocks, sift_f2_pg_buf_unlock_release, sift_f2_pg_now_us, sift_f2_pg_run_cb_try,
+    sift_f2_pg_xlog_register_try,
 };
 use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, SIFT_FSM_BLKNO, sift_f2_pg_rel_locator};
 use crate::f2::manifest::slab_reclaim_api::sift_fsm_recycle_slabs_batch;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::HostRel;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::SiftFsmSlab;
 use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmExtent};
 use sift_f2_manifest::meta::meta_seal_buf;
@@ -51,11 +50,7 @@ pub(crate) unsafe fn push_class_in_inner(
             page = xlog_registered(x, head);
             if page.is_null() {
                 let hbuf = read_list_page_inner(rel, head, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
-                let nentries = (*hbuf
-                    .page
-                    .add(SIFT_PAGE_DATA_OFFSET)
-                    .cast::<CSiftFsmPageHdr>())
-                .nentries;
+                let nentries = (*hbuf.page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftFsmPageHdr>()).nentries;
                 if (nentries as usize) < SIFT_FSM_PAGE_CAP {
                     let raw_hbuf = hbuf.buf;
                     let res = sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut page);
@@ -66,8 +61,7 @@ pub(crate) unsafe fn push_class_in_inner(
                 }
             }
             if !page.is_null() {
-                let nentries =
-                    (*page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftFsmPageHdr>()).nentries;
+                let nentries = (*page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftFsmPageHdr>()).nentries;
                 if (nentries as usize) >= SIFT_FSM_PAGE_CAP {
                     page = ptr::null_mut();
                 }
@@ -92,16 +86,11 @@ pub(crate) unsafe fn push_class_in_inner(
             m.class_head[cls as usize] = blk;
         }
         let take = sift_rs_fsm_list_insert_sorted(page, ext, n)?;
-        m.class_free_extents[cls as usize] =
-            m.class_free_extents[cls as usize].wrapping_add(take as u32);
+        m.class_free_extents[cls as usize] = m.class_free_extents[cls as usize].wrapping_add(take as u32);
         Ok(take)
     }
 }
-pub(crate) fn push_free_run_step_inner(
-    c: &CFsmCtx,
-    mut start: u32,
-    mut n: u32,
-) -> Result<u32, SiftError> {
+pub(crate) fn push_free_run_step_inner(c: &CFsmCtx, mut start: u32, mut n: u32) -> Result<u32, SiftError> {
     unsafe {
         let before = n;
         let mut x = PgXlog::start(c.rel, c.buf0)?;
@@ -109,11 +98,7 @@ pub(crate) fn push_free_run_step_inner(
         let root = x.register_owned(root_buf, 0)?;
         while n > 0 && x.raw.n < XLOG_PAGE_LIMIT {
             let cls = sift_fsm_class_floor(u64::from(n));
-            let extent = SiftFsmExtent {
-                start,
-                nblocks: 1u32 << cls,
-                fence: 0,
-            };
+            let extent = SiftFsmExtent { start, nblocks: 1u32 << cls, fence: 0 };
             if push_class_in_inner(c, &mut x.raw, root, cls, &extent, 1)? == 0 {
                 break;
             }
@@ -146,12 +131,7 @@ pub unsafe extern "C" fn sift_fsm_ctx_try(
         });
     }
 }
-pub(crate) fn note_shrink_inner(
-    rel: *mut HostRel,
-    buf_guard: PgBuf,
-    blocked: u16,
-    cut: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn note_shrink_inner(rel: *mut HostRel, buf_guard: PgBuf, blocked: u16, cut: bool) -> Result<(), SiftError> {
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let p0 = x.register_owned(buf_guard, 0)?;
     unsafe {
@@ -174,25 +154,10 @@ pub(crate) fn walk_list_inner(
 ) -> Result<u32, SiftError> {
     let nblocks = rel_nblocks(rel)?;
     let mut tail = INVALID_BLOCK_NUMBER;
-    unsafe {
-        sift_rs_fsm_walk_list(
-            rel,
-            head,
-            size_class,
-            nblocks,
-            out.cast(),
-            pages.cast(),
-            &mut tail,
-        )
-    }?;
+    unsafe { sift_rs_fsm_walk_list(rel, head, size_class, nblocks, out.cast(), pages.cast(), &mut tail) }?;
     Ok(tail)
 }
-unsafe fn slab_owner_inner(
-    rel: *mut HostRel,
-    root: *mut u8,
-    x: *mut CSiftXlog,
-    blk: u32,
-) -> Result<u32, SiftError> {
+unsafe fn slab_owner_inner(rel: *mut HostRel, root: *mut u8, x: *mut CSiftXlog, blk: u32) -> Result<u32, SiftError> {
     unsafe {
         if sift_rs_fsm_table_find(root_slabs_hdr(root), blk) >= 0 {
             return Ok(SIFT_FSM_BLKNO);
@@ -218,15 +183,7 @@ unsafe fn slab_owner_inner(
             }
         }
         sift_fsm_dir_free(&mut d);
-        sift_rs_fsm_chain_memo_put(
-            loc,
-            head,
-            stamp,
-            &starts,
-            ends.as_ptr(),
-            owners.as_ptr(),
-            starts.len() as u32,
-        );
+        sift_rs_fsm_chain_memo_put(loc, head, stamp, &starts, ends.as_ptr(), owners.as_ptr(), starts.len() as u32);
         Ok(sift_rs_fsm_chain_memo_find(loc, head, stamp, blk).unwrap_or(INVALID_BLOCK_NUMBER))
     }
 }
@@ -248,25 +205,20 @@ pub(crate) unsafe fn slab_pick_inner(
         let head = (*root_slabs_hdr(root)).chain;
         let stamp = if head != 0 { root_chain_stamp(root) } else { 0 };
         let loc = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
-        let skip = if head != 0 {
-            sift_rs_fsm_chain_memo_with_free(loc, head, stamp)
-        } else {
-            0
-        };
+        let skip = if head != 0 { sift_rs_fsm_chain_memo_with_free(loc, head, stamp) } else { 0 };
         *page = root;
         let prefer_partial = !sift_fsm_meta_move_active(rel);
-        let Some((owner, idx, new_hint)) =
-            sift_rs_fsm_slab_pick(root.cast_const(), prefer_partial, skip, |blk| {
-                let mut out_page = [0u8; BLCKSZ];
-                let p = xlog_registered(x, blk);
-                if !p.is_null() {
-                    sift_pg_base::guard::copy_opt(p, out_page.as_mut_ptr(), BLCKSZ);
-                } else {
-                    let buf = chain_read_buf_inner(rel, blk, BUFFER_LOCK_SHARE)?;
-                    sift_pg_base::guard::copy_opt(buf.page, out_page.as_mut_ptr(), BLCKSZ);
-                }
-                Ok(out_page)
-            })?
+        let Some((owner, idx, new_hint)) = sift_rs_fsm_slab_pick(root.cast_const(), prefer_partial, skip, |blk| {
+            let mut out_page = [0u8; BLCKSZ];
+            let p = xlog_registered(x, blk);
+            if !p.is_null() {
+                sift_pg_base::guard::copy_opt(p, out_page.as_mut_ptr(), BLCKSZ);
+            } else {
+                let buf = chain_read_buf_inner(rel, blk, BUFFER_LOCK_SHARE)?;
+                sift_pg_base::guard::copy_opt(buf.page, out_page.as_mut_ptr(), BLCKSZ);
+            }
+            Ok(out_page)
+        })?
         else {
             return Ok(ptr::null_mut());
         };
@@ -281,11 +233,7 @@ pub(crate) unsafe fn slab_pick_inner(
         Ok(table_slabs_ptr(chain_slabs_hdr(p)).add(idx as usize))
     }
 }
-unsafe fn lock_and_register_chain_page(
-    rel: *mut HostRel,
-    x: *mut CSiftXlog,
-    owner: u32,
-) -> Result<*mut u8, SiftError> {
+unsafe fn lock_and_register_chain_page(rel: *mut HostRel, x: *mut CSiftXlog, owner: u32) -> Result<*mut u8, SiftError> {
     unsafe {
         let reg = xlog_registered(x, owner);
         if !reg.is_null() {
@@ -301,11 +249,7 @@ unsafe fn lock_and_register_chain_page(
         Ok(out_p)
     }
 }
-pub(crate) unsafe fn slab_take_inner(
-    rel: *mut HostRel,
-    x: *mut CSiftXlog,
-    root: *mut u8,
-) -> Result<u32, SiftError> {
+pub(crate) unsafe fn slab_take_inner(rel: *mut HostRel, x: *mut CSiftXlog, root: *mut u8) -> Result<u32, SiftError> {
     let (mut blk, mut mask) = (INVALID_BLOCK_NUMBER, 0u32);
     unsafe { slab_take_window_inner(rel, x, root, 1, &mut blk, &mut mask)? };
     Ok(blk)
@@ -320,15 +264,10 @@ unsafe fn slab_set_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         if owner == INVALID_BLOCK_NUMBER {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blk} is outside the metadata slabs."
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {blk} is outside the metadata slabs.")));
         }
-        let chain_page = if owner == SIFT_FSM_BLKNO {
-            ptr::null_mut()
-        } else {
-            lock_and_register_chain_page(rel, x, owner)?
-        };
+        let chain_page =
+            if owner == SIFT_FSM_BLKNO { ptr::null_mut() } else { lock_and_register_chain_page(rel, x, owner)? };
         sift_rs_fsm_slab_set_in_page(root, chain_page, owner, blk, free)
     }
 }
@@ -340,10 +279,7 @@ pub(crate) unsafe fn slab_can_put_inner(
 ) -> Result<bool, SiftError> {
     unsafe {
         let owner = slab_owner_inner(rel, root, x, blk)?;
-        Ok(
-            owner == SIFT_FSM_BLKNO || !xlog_registered(x, owner).is_null() || { (*x).n }
-                < XLOG_PAGE_LIMIT,
-        )
+        Ok(owner == SIFT_FSM_BLKNO || !xlog_registered(x, owner).is_null() || { (*x).n } < XLOG_PAGE_LIMIT)
     }
 }
 pub(crate) unsafe fn slab_put_inner(
@@ -375,10 +311,7 @@ pub(crate) unsafe fn slab_mark_inner(
             let mut taken = 0usize;
             for &b in rem {
                 let owner = slab_owner_inner(rel, root, &mut x.raw, b)?;
-                if owner != SIFT_FSM_BLKNO
-                    && x.raw.n == XLOG_PAGE_LIMIT
-                    && (xlog_registered(&x.raw, owner)).is_null()
-                {
+                if owner != SIFT_FSM_BLKNO && x.raw.n == XLOG_PAGE_LIMIT && (xlog_registered(&x.raw, owner)).is_null() {
                     break;
                 }
                 slab_set_inner(rel, &mut x.raw, root, owner, b, free)?;

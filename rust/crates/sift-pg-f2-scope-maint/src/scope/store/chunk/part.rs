@@ -1,17 +1,14 @@
 use crate::scope::store::chunk::part_plan::{
-    CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry, KeyBin, L2_ROOT_SIZE, PlanItem, SecPlan,
-    SlotTarget, ceil_div_u64, emit_byte_split, emit_footer_split, emit_key_bin, footer_rec_size,
-    le_i64, le_u32, le_u64, plan_stream_items, raw_read, read_footer_meta_inner,
-    sift_f2b_hook_preserve_check,
+    CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry, KeyBin, L2_ROOT_SIZE, PlanItem, SecPlan, SlotTarget,
+    ceil_div_u64, emit_byte_split, emit_footer_split, emit_key_bin, footer_rec_size, le_i64, le_u32, le_u64,
+    plan_stream_items, raw_read, read_footer_meta_inner, sift_f2b_hook_preserve_check,
 };
 use crate::scope::store::{
-    CSiftScopeSection, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2,
-    SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_SCOPE_SECTIONS_CAP,
+    CSiftScopeSection, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR,
+    SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_SCOPE_SECTIONS_CAP,
 };
 use core::ffi::c_void;
-use sift_f2_scope_store::chunk_wire::{
-    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CHUNK_MAX_RAW, SIFT_SCOPE_CTREE_MAX_CHUNKS,
-};
+use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CHUNK_MAX_RAW, SIFT_SCOPE_CTREE_MAX_CHUNKS};
 use sift_host::SiftError;
 const EXCL_FOOTER_SIZE: u64 = 48;
 pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
@@ -58,11 +55,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
         let segs = sift_pg_base::guard::opt_slice_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS);
         let (chunk_b, stream_len) = (SIFT_SCOPE_CHUNK_BYTES as u64, stream_end - stream_start);
         let cap_limit = (u64::from(u32::MAX) - (16u64 << 20)) & !(chunk_b - 1);
-        let mut eff_max = if max_raw > 0 {
-            max_raw
-        } else {
-            SIFT_SCOPE_CHUNK_MAX_RAW
-        };
+        let mut eff_max = if max_raw > 0 { max_raw } else { SIFT_SCOPE_CHUNK_MAX_RAW };
         if eff_max < chunk_b {
             eff_max = chunk_b;
         }
@@ -100,11 +93,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                 break;
             }
             if e.len > 0 && e.off >= stream_start && e.off < stream_end {
-                sp.push(SecPlan {
-                    sec: e,
-                    span_end: e.off + e.len,
-                    ..SecPlan::default()
-                });
+                sp.push(SecPlan { sec: e, span_end: e.off + e.len, ..SecPlan::default() });
             }
         }
         sift_host::sort::sort_by_key(&mut sp[..], |p| p.sec.off);
@@ -157,23 +146,17 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
         }
         let nsp = sp.len();
         for i in 0..nsp {
-            sp[i].span_end = if i + 1 < nsp {
-                sp[i + 1].sec.off
-            } else {
-                stream_end
-            };
+            sp[i].span_end = if i + 1 < nsp { sp[i + 1].sec.off } else { stream_end };
         }
         let have_l2 = kl.nkeys > 0 && kl.l2_roots_base > 0;
         for plan in &mut sp {
             match plan.sec.tag {
                 SEC_SCOPE_L1 | SEC_SCOPE_L2 | SEC_SCOPE_L2_YEAR | SEC_SCOPE_DAYBLOCKS => {
-                    let ok_keys = matches!(plan.sec.tag, SEC_SCOPE_L2_YEAR | SEC_SCOPE_DAYBLOCKS)
-                        && kl.nkeys > 0
-                        || have_l2;
+                    let ok_keys =
+                        matches!(plan.sec.tag, SEC_SCOPE_L2_YEAR | SEC_SCOPE_DAYBLOCKS) && kl.nkeys > 0 || have_l2;
                     let rec_sz = footer_rec_size(plan.sec.tag);
                     if ok_keys
-                        && let Some((nrec, roff, pool, _)) =
-                            read_footer_meta_inner(kl.obj, plan.sec, rec_sz)?
+                        && let Some((nrec, roff, pool, _)) = read_footer_meta_inner(kl.obj, plan.sec, rec_sz)?
                         && pool > 0
                         && plan.sec.off + pool <= plan.span_end
                     {
@@ -186,11 +169,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                 SEC_SCOPE_EXCL => {
                     if kl.nkeys > 0 && plan.sec.len >= EXCL_FOOTER_SIZE {
                         let mut ft = [0u8; EXCL_FOOTER_SIZE as usize];
-                        raw_read(
-                            kl.obj,
-                            plan.sec.off + plan.sec.len - EXCL_FOOTER_SIZE,
-                            &mut ft,
-                        )?;
+                        raw_read(kl.obj, plan.sec.off + plan.sec.len - EXCL_FOOTER_SIZE, &mut ft)?;
                         let nkeys_ft = le_u32(&ft, 0);
                         let keys_off = le_u64(&ft, 16);
                         if keys_off > 0
@@ -215,11 +194,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                         plan.key_split = true;
                     }
                 }
-                SEC_SCOPE_MONTHMAP
-                    if have_l2
-                        && plan.sec.len > 0
-                        && plan.sec.off + plan.sec.len <= plan.span_end =>
-                {
+                SEC_SCOPE_MONTHMAP if have_l2 && plan.sec.len > 0 && plan.sec.off + plan.sec.len <= plan.span_end => {
                     plan.payload_len = plan.sec.len;
                     plan.key_split = true;
                 }
@@ -227,36 +202,17 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
             }
             if plan.key_split {
                 plan.has_footer = plan.sec.off + plan.payload_len < plan.span_end;
-                plan.footer_len = if plan.has_footer {
-                    plan.span_end - (plan.sec.off + plan.payload_len)
-                } else {
-                    0
-                };
+                plan.footer_len = if plan.has_footer { plan.span_end - (plan.sec.off + plan.payload_len) } else { 0 };
             }
         }
         let mut all_bins: Vec<KeyBin> = Vec::new();
         let mut items: Vec<PlanItem> = Vec::new();
-        let nfixed = match plan_stream_items(
-            &kl,
-            &mut sp,
-            eff_max,
-            stable,
-            split_footers,
-            &mut all_bins,
-            &mut items,
-        )? {
+        let nfixed = match plan_stream_items(&kl, &mut sp, eff_max, stable, split_footers, &mut all_bins, &mut items)? {
             Some(nf) => nf,
             None => {
                 if eff_max < cap_limit
-                    && let Some(nf) = plan_stream_items(
-                        &kl,
-                        &mut sp,
-                        cap_limit,
-                        stable,
-                        split_footers,
-                        &mut all_bins,
-                        &mut items,
-                    )?
+                    && let Some(nf) =
+                        plan_stream_items(&kl, &mut sp, cap_limit, stable, split_footers, &mut all_bins, &mut items)?
                 {
                     eff_max = cap_limit;
                     nf
@@ -401,13 +357,8 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
                 let first = segs[next];
                 let seg_end = first.off + first.len;
                 let cap_end = dst.min(cursor + SIFT_SCOPE_CHUNK_MAX_RAW);
-                let stop_at_seg =
-                    !first.has_keys || (next + 1 < nsegs_usize && !segs[next + 1].has_keys);
-                let end = if stop_at_seg && seg_end > cursor {
-                    cap_end.min(seg_end)
-                } else {
-                    cap_end
-                };
+                let stop_at_seg = !first.has_keys || (next + 1 < nsegs_usize && !segs[next + 1].has_keys);
+                let end = if stop_at_seg && seg_end > cursor { cap_end.min(seg_end) } else { cap_end };
                 if n == SIFT_SCOPE_CTREE_MAX_CHUNKS {
                     *nsegs_out = nsegs;
                     return Ok(());
@@ -424,10 +375,7 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
                 };
                 n += 1;
                 cursor = end;
-                next += segs[next..nsegs_usize]
-                    .iter()
-                    .take_while(|s| s.off + s.len <= cursor)
-                    .count();
+                next += segs[next..nsegs_usize].iter().take_while(|s| s.off + s.len <= cursor).count();
             }
             if n == SIFT_SCOPE_CTREE_MAX_CHUNKS {
                 *nsegs_out = nsegs;
@@ -446,10 +394,7 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
             n += 1;
             selected[usize::from(k)] = true;
             cursor = dst + len;
-            next += segs[next..nsegs_usize]
-                .iter()
-                .take_while(|s| s.off + s.len <= cursor)
-                .count();
+            next += segs[next..nsegs_usize].iter().take_while(|s| s.off + s.len <= cursor).count();
         }
         if n == 0 || n + (nsegs_usize - next) > SIFT_SCOPE_CTREE_MAX_CHUNKS {
             *nsegs_out = nsegs;
@@ -475,11 +420,7 @@ pub(crate) unsafe fn sift_rs_f2b_chunk_key_bound(
     let kl = unsafe { *kl_ptr };
     let mut r = [0u8; 8];
     Ok(crate::cube::common::lower_bound_u32(kl.nkeys, |mid| {
-        raw_read(
-            kl.obj,
-            kl.l2_roots_base + u64::from(mid) * u64::from(L2_ROOT_SIZE),
-            &mut r,
-        )?;
+        raw_read(kl.obj, kl.l2_roots_base + u64::from(mid) * u64::from(L2_ROOT_SIZE), &mut r)?;
         let sk = le_i64(&r, 0);
         Ok(sk < key || (upper && sk == key))
     })?)

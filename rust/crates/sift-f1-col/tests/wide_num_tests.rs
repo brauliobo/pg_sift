@@ -1,6 +1,4 @@
-use sift_f1_col::wide_num::{
-    WideZone, encode_nan_numeric, encode_w128_numeric, wide_cmp, wide_join, wide_zone_keeps,
-};
+use sift_f1_col::wide_num::{WideZone, encode_nan_numeric, encode_w128_numeric, wide_cmp, wide_join, wide_zone_keeps};
 
 #[test]
 fn wide_join_and_cmp_respect_signed_low_lane_bias() {
@@ -33,28 +31,10 @@ fn encode_w128_and_nan_numeric_formats() {
 fn wide_zone_keeps_prunes_disjoint_ranges() {
     const EQ: i32 = 1;
     const GE: i32 = 6;
-    let z0 = WideZone {
-        min: 0,
-        max: 0,
-        nvals: 10,
-        nnull: 0,
-        flags: 0,
-    };
+    let z0 = WideZone { min: 0, max: 0, nvals: 10, nnull: 0, flags: 0 };
     let z0_ovf = WideZone { flags: 8, ..z0 };
-    let z1_wide = WideZone {
-        min: -100,
-        max: 100,
-        nvals: 10,
-        nnull: 0,
-        flags: 0,
-    };
-    let z1_neg = WideZone {
-        min: -100,
-        max: -10,
-        nvals: 10,
-        nnull: 0,
-        flags: 0,
-    };
+    let z1_wide = WideZone { min: -100, max: 100, nvals: 10, nnull: 0, flags: 0 };
+    let z1_neg = WideZone { min: -100, max: -10, nvals: 10, nnull: 0, flags: 0 };
     assert!(wide_zone_keeps(z0, z1_wide, EQ, 0, 0));
     assert!(!wide_zone_keeps(z0, z1_neg, EQ, 0, 5));
     assert!(!wide_zone_keeps(z0, z1_neg, GE, 0, 5));

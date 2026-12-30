@@ -3,11 +3,10 @@ use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::common::pg_alloc_bytes;
 use crate::win::rolling::rolling_eval;
 use crate::win::stream_abi::{
-    CSiftWinFuncSpec, CSiftWinNum, CSiftWinVal, CSiftWindowExec, CWinI128, SIFT_WIN_NO_LIMIT,
-    SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_MODE_DISTINCT_LAST,
-    SWIN_MODE_WINDOW, SWIN_SUM, is_range_func, sift_r3_win_call_emit, sift_r3_win_frame_finish,
-    sift_r3_win_frame_next, sift_win_avg_integer, sift_win_frame_draining, sift_win_frame_reset,
-    win_f8_add,
+    CSiftWinFuncSpec, CSiftWinNum, CSiftWinVal, CSiftWindowExec, CWinI128, SIFT_WIN_NO_LIMIT, SWIN_AVG, SWIN_COUNT,
+    SWIN_COUNT_STAR, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW, SWIN_SUM, is_range_func,
+    sift_r3_win_call_emit, sift_r3_win_frame_finish, sift_r3_win_frame_next, sift_win_avg_integer,
+    sift_win_frame_draining, sift_win_frame_reset, win_f8_add,
 };
 use core::ptr;
 use sift_abi::float::f8_cmp;
@@ -53,20 +52,13 @@ unsafe fn get_res(w: &CSiftWindowExec, row: *const u8, f: usize) -> (CSiftWinVal
 }
 #[inline]
 pub unsafe fn default_of(w: &CSiftWindowExec, fn_spec: &CSiftWinFuncSpec, row: *mut u8, f: usize) {
-    let v = if fn_spec.has_default {
-        fn_spec.default_val
-    } else {
-        CSiftWinVal::default()
-    };
+    let v = if fn_spec.has_default { fn_spec.default_val } else { CSiftWinVal::default() };
     unsafe { set_res(w, row, f, v, !fn_spec.has_default) };
 }
 unsafe fn resolve_lead(w: &CSiftWindowExec, row: *mut u8, idx: u64) {
     unsafe {
         let nfuncs = w.spec.n_funcs as usize;
-        for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
-            .iter()
-            .enumerate()
-        {
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs).iter().enumerate() {
             if fn_spec.kind != SWIN_LEAD {
                 continue;
             }
@@ -139,11 +131,7 @@ pub unsafe fn grow_ring(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn snapshot(
-    w: &CSiftWindowExec,
-    f: usize,
-    v: &mut CSiftWinVal,
-) -> Result<bool, SiftError> {
+pub unsafe fn snapshot(w: &CSiftWindowExec, f: usize, v: &mut CSiftWinVal) -> Result<bool, SiftError> {
     unsafe {
         let (fn_spec, s) = (&*w.spec.funcs.add(f), &*w.fs.add(f));
         let flt = fn_spec.arg_type == SVEC_F64;
@@ -157,11 +145,7 @@ pub unsafe fn snapshot(
                 if s.count == 0 {
                     return Ok(false);
                 }
-                *v = if flt {
-                    CSiftWinVal::from_f64(s.sum_f)
-                } else {
-                    CSiftWinVal::from_i128(s.sum_i)
-                };
+                *v = if flt { CSiftWinVal::from_f64(s.sum_f) } else { CSiftWinVal::from_i128(s.sum_i) };
                 Ok(true)
             }
             SWIN_AVG => {
@@ -192,25 +176,14 @@ pub unsafe fn win_avg_snapshot(
         return Ok(true);
     }
     let mut num = CSiftWinNum::default();
-    let sum128 = CWinI128 {
-        lo: sum_i as u64,
-        hi: (sum_i >> 64) as i64,
-    };
+    let sum128 = CWinI128 { lo: sum_i as u64, hi: (sum_i >> 64) as i64 };
     if !unsafe { sift_win_avg_integer(sum128, count, &mut num) } {
-        return Err(SiftError::invariant(
-            "window: the average of integers does not fit",
-        ));
+        return Err(SiftError::invariant("window: the average of integers does not fit"));
     }
     *out = CSiftWinVal::from_num(num);
     Ok(true)
 }
-pub fn win_minmax_update_words(
-    mm_words: &mut [u64; 2],
-    count: u64,
-    arg_words: [u64; 2],
-    flt: bool,
-    is_min: bool,
-) {
+pub fn win_minmax_update_words(mm_words: &mut [u64; 2], count: u64, arg_words: [u64; 2], flt: bool, is_min: bool) {
     if count == 0 {
         *mm_words = arg_words;
     } else if flt {
@@ -226,21 +199,10 @@ pub fn win_minmax_update_words(
         *mm_words = arg_words;
     }
 }
-pub fn win_minmax_update(
-    mm: &mut CSiftWinVal,
-    count: u64,
-    arg: CSiftWinVal,
-    flt: bool,
-    is_min: bool,
-) {
+pub fn win_minmax_update(mm: &mut CSiftWinVal, count: u64, arg: CSiftWinVal, flt: bool, is_min: bool) {
     win_minmax_update_words(&mut mm.raw, count, arg.raw, flt, is_min);
 }
-pub unsafe fn accumulate(
-    w: &mut CSiftWindowExec,
-    f: usize,
-    arg: CSiftWinVal,
-    is_null: bool,
-) -> Result<(), SiftError> {
+pub unsafe fn accumulate(w: &mut CSiftWindowExec, f: usize, arg: CSiftWinVal, is_null: bool) -> Result<(), SiftError> {
     unsafe {
         let (fn_spec, s) = (&*w.spec.funcs.add(f), &mut *w.fs.add(f));
         let flt = fn_spec.arg_type == SVEC_F64;
@@ -253,11 +215,7 @@ pub unsafe fn accumulate(
         }
         if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
             if flt {
-                s.sum_f = if s.count > 0 {
-                    win_f8_add(fn_spec, s.sum_f, arg.as_f64())?
-                } else {
-                    arg.as_f64()
-                };
+                s.sum_f = if s.count > 0 { win_f8_add(fn_spec, s.sum_f, arg.as_f64())? } else { arg.as_f64() };
             } else {
                 s.sum_i = s.sum_i.wrapping_add(i128::from(arg.as_i64()));
             }
@@ -274,10 +232,7 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
         while w.n_spilled > 0 && wants_row(w) {
             check_interrupts()?;
             crate::leaf::direct::buffile_read_exact(w.spill, w.replay, w.row_size)?;
-            for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
-                .iter()
-                .enumerate()
-            {
+            for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs).iter().enumerate() {
                 if is_range_func(fn_spec) {
                     set_res(w, w.replay, f, *w.range_val.add(f), *w.range_nulls.add(f));
                 }
@@ -299,10 +254,7 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
             return Ok(());
         }
         let nfuncs = w.spec.n_funcs as usize;
-        for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
-            .iter()
-            .enumerate()
-        {
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs).iter().enumerate() {
             if is_range_func(fn_spec) {
                 let mut val = CSiftWinVal::default();
                 let is_null = !snapshot(w, f, &mut val)?;
@@ -390,21 +342,12 @@ pub unsafe fn close_partition(w: &mut CSiftWindowExec) -> Result<(), SiftError> 
             if !w.part_finalized {
                 if w.has_rows_frame {
                     let nfuncs = w.spec.n_funcs as usize;
-                    for (f, &fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
-                        .iter()
-                        .enumerate()
-                    {
+                    for (f, &fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs).iter().enumerate() {
                         if fn_spec.rows_frame && fn_spec.frame_end > 0 {
                             let from = w.n_recv.saturating_sub(fn_spec.frame_end as u64);
                             for t in from..w.n_recv {
                                 let mut v = CSiftWinVal::default();
-                                let ok = rolling_eval(
-                                    &fn_spec,
-                                    &mut (*w.fs.add(f)).roll,
-                                    t,
-                                    w.n_recv,
-                                    &mut v,
-                                )?;
+                                let ok = rolling_eval(&fn_spec, &mut (*w.fs.add(f)).roll, t, w.n_recv, &mut v)?;
                                 set_res(w, slot_of(w, t), f, v, !ok);
                             }
                         }

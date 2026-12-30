@@ -1,8 +1,8 @@
 use super::keys::Column;
 use crate::plan::abi::star::{
-    CSiftStarPush, CSiftStarRange, SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI, SIFT_STAR_EXACT_KEY_BYTES,
-    SIFT_STAR_EXACT_MAX, SSC_F64, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_anti,
-    star_exact_max, star_keeps_fact, star_period, star_range_list_max,
+    CSiftStarPush, CSiftStarRange, SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI, SIFT_STAR_EXACT_KEY_BYTES, SIFT_STAR_EXACT_MAX,
+    SSC_F64, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_anti, star_exact_max, star_keeps_fact, star_period,
+    star_range_list_max,
 };
 use crate::plan::bridge::support::output_slots;
 use crate::plan::consts::SSC_INT;
@@ -13,11 +13,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::{McxtRef, frame::global::result_out};
 use sift_planner::agg2::{star_closed_period_range, star_coalesce_ranges, star_period_ranges};
-pub unsafe fn sift_star_coalesce_ranges(
-    ranges: *mut CSiftStarRange,
-    nr: c_int,
-    max_ranges: c_int,
-) -> c_int {
+pub unsafe fn sift_star_coalesce_ranges(ranges: *mut CSiftStarRange, nr: c_int, max_ranges: c_int) -> c_int {
     if nr <= max_ranges || max_ranges < 1 {
         return nr;
     }
@@ -151,11 +147,7 @@ where
         rows.push(i);
     }
     if track_empty && !any {
-        return Ok(CSiftStarPush {
-            kind: SSP_EXACT,
-            empty: true,
-            ..CSiftStarPush::default()
-        });
+        return Ok(CSiftStarPush { kind: SSP_EXACT, empty: true, ..CSiftStarPush::default() });
     }
     if overflow {
         return Ok(push);
@@ -167,17 +159,11 @@ where
     push.nkeys = n as u32;
     Ok(push)
 }
-pub unsafe fn sift_star_dim_range(
-    dim_ptr: *const CSiftStarDim,
-    r: u32,
-    lo_out: &mut i64,
-    hi_out: &mut i64,
-) -> bool {
+pub unsafe fn sift_star_dim_range(dim_ptr: *const CSiftStarDim, r: u32, lo_out: &mut i64, hi_out: &mut i64) -> bool {
     unsafe {
         let dim = &*dim_ptr;
         let (lo, hi) = (*dim.rng_lo.add(r as usize), *dim.rng_hi.add(r as usize));
-        let Some((clo, chi)) = star_closed_period_range(lo, hi, dim.shape.lo_inc, dim.shape.hi_inc)
-        else {
+        let Some((clo, chi)) = star_closed_period_range(lo, hi, dim.shape.lo_inc, dim.shape.hi_inc) else {
             return false;
         };
         *lo_out = clo;
@@ -187,36 +173,21 @@ pub unsafe fn sift_star_dim_range(
 }
 fn period_push(ranges: &[(i64, i64)]) -> Result<CSiftStarPush, SiftError> {
     let Some(&(lo, _)) = ranges.first() else {
-        return Ok(CSiftStarPush {
-            empty: true,
-            ..Default::default()
-        });
+        return Ok(CSiftStarPush { empty: true, ..Default::default() });
     };
     let nr = ranges.len();
     let hi = ranges[nr - 1].1;
     if nr == 1 {
-        return Ok(CSiftStarPush {
-            kind: SSP_RANGE,
-            lo,
-            hi,
-            ..Default::default()
-        });
+        return Ok(CSiftStarPush { kind: SSP_RANGE, lo, hi, ..Default::default() });
     }
-    let out = crate::plan::host::pg::alloc((nr * core::mem::size_of::<CSiftStarRange>()) as u64)?
-        .cast::<CSiftStarRange>();
+    let out =
+        crate::plan::host::pg::alloc((nr * core::mem::size_of::<CSiftStarRange>()) as u64)?.cast::<CSiftStarRange>();
     // SAFETY: the checked allocation above supplies nr fresh, aligned range slots.
     let slots = unsafe { output_slots(out, nr) };
     for (slot, &(lo, hi)) in slots.iter_mut().zip(ranges) {
         slot.write(CSiftStarRange { lo, hi });
     }
-    Ok(CSiftStarPush {
-        kind: SSP_RANGE_LIST,
-        lo,
-        hi,
-        nranges: nr as i32,
-        ranges: out,
-        ..Default::default()
-    })
+    Ok(CSiftStarPush { kind: SSP_RANGE_LIST, lo, hi, nranges: nr as i32, ranges: out, ..Default::default() })
 }
 
 pub unsafe extern "C" fn sift_star_push(d_ptr: *const CSiftStarDim, k: c_int) -> CSiftStarPush {
@@ -231,11 +202,7 @@ pub unsafe extern "C" fn sift_star_push(d_ptr: *const CSiftStarDim, k: c_int) ->
 pub(crate) unsafe fn star_push(d: &CSiftStarDim, k: c_int) -> Result<CSiftStarPush, SiftError> {
     unsafe {
         let (sh, mut push) = (&d.shape, CSiftStarPush::default());
-        if star_keeps_fact(sh.mode)
-            || star_anti(sh.mode)
-            || sh.nkeys <= k
-            || (star_period(sh.mode) && k > 0)
-        {
+        if star_keeps_fact(sh.mode) || star_anti(sh.mode) || sh.nkeys <= k || (star_period(sh.mode) && k > 0) {
             return Ok(push);
         }
         if star_period(sh.mode) {
@@ -258,11 +225,7 @@ pub(crate) unsafe fn star_push(d: &CSiftStarDim, k: c_int) -> Result<CSiftStarPu
         } else if (((sh.null_safe | sh.date_to_ts_mask | sh.dim_date_to_ts_mask) >> ku) & 1) != 0 {
             return Ok(push);
         } else if k == 0 && sh.kcls[0] == SSC_INT && (!d.exact.is_null() || d.dense) {
-            push.kind = if !d.exact.is_null() {
-                SSP_EXACT
-            } else {
-                SSP_RANGE
-            };
+            push.kind = if !d.exact.is_null() { SSP_EXACT } else { SSP_RANGE };
             push.keys = d.exact;
             push.nkeys = d.nexact;
             push.lo = d.hull_min;

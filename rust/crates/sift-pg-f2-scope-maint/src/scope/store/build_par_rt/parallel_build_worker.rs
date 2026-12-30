@@ -27,17 +27,9 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
-    seg: *mut sift_abi::handles::DsmSegment,
-    toc: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     let mut w: CParWorker = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut wc = ParWorkerCleanup {
-        mcxt: None,
-        cx: ptr::null_mut(),
-        out: ptr::null_mut(),
-        mr: ptr::null_mut(),
-    };
+    let mut wc = ParWorkerCleanup { mcxt: None, cx: ptr::null_mut(), out: ptr::null_mut(), mr: ptr::null_mut() };
     let mut phase = [0u64; 4];
     unsafe {
         sift_pg_w6b_par_worker_begin((&raw mut w).cast(), toc);
@@ -45,11 +37,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
         sift_pg_w6b_sfs_attach((*sh).fileset.as_mut_ptr().cast(), seg.cast());
         sift_pg_w6b_par_worker_reg_exit();
         PAR_WORKER_ACTIVE.with(|c| c.set(&raw mut wc));
-        sift_pg_w6b_par_barrier_join(
-            phase.as_mut_ptr().cast(),
-            (*sh).phase.as_mut_ptr().cast(),
-            ptr::null_mut(),
-        );
+        sift_pg_w6b_par_barrier_join(phase.as_mut_ptr().cast(), (*sh).phase.as_mut_ptr().cast(), ptr::null_mut());
         let base_oid = (*sh).base_oid;
         let base = if base_oid == sift_pg_rel_oid(w.index) {
             w.index
@@ -70,30 +58,14 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
         let event = sift_pg_w6b_par_barrier_event();
         let who = sift_pg_w6b_par_worker_num() + 1;
         let ready = if (*sh).mode == MODE_MAPS {
-            participate(
-                &storage,
-                w.heap,
-                w.snapshot,
-                sh,
-                w.parts.cast(),
-                who,
-                &mut wc,
-            );
+            participate(&storage, w.heap, w.snapshot, sh, w.parts.cast(), who, &mut wc);
             sift_pg_w6b_par_barrier_arrive(phase.as_mut_ptr().cast(), event)
                 && sift_pg_w6b_par_barrier_arrive(phase.as_mut_ptr().cast(), event)
         } else {
             sift_pg_w6b_par_barrier_arrive(phase.as_mut_ptr().cast(), event)
         };
         if ready {
-            participate(
-                &storage,
-                w.heap,
-                w.snapshot,
-                sh,
-                w.parts.cast(),
-                who,
-                &mut wc,
-            );
+            participate(&storage, w.heap, w.snapshot, sh, w.parts.cast(), who, &mut wc);
         }
         if base != w.index && base != w.heap {
             sift_pg_w6b_index_close_share(base);
@@ -104,51 +76,27 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
         {
             sift_pg_w6b_par_barrier_finish(phase.as_mut_ptr().cast());
             if (*sh).merge_active {
-                let merge_budget = if (*sh).merge_share > 0 {
-                    (*sh).merge_share
-                } else {
-                    (*sh).spec.mem_budget as usize
-                };
+                let merge_budget =
+                    if (*sh).merge_share > 0 { (*sh).merge_share } else { (*sh).spec.mem_budget as usize };
                 let old = sift_host_current_mcxt();
                 let mut mcx = ptr::null_mut();
                 crate::pg_result(w.index, || {
-                    sift_pg_w6b_mcxt_exact_create(
-                        old,
-                        c"sift scope parallel merge worker".as_ptr(),
-                        &mut mcx,
-                    )
+                    sift_pg_w6b_mcxt_exact_create(old, c"sift scope parallel merge worker".as_ptr(), &mut mcx)
                 });
                 let mut mem = CMemTracker::default();
-                let mut pb = SiftScopePoolBudgetC {
-                    used: 0,
-                    peak: 0,
-                    limit: merge_budget as u64,
-                    live_cx: mcx,
-                };
+                let mut pb = SiftScopePoolBudgetC { used: 0, peak: 0, limit: merge_budget as u64, live_cx: mcx };
                 let mut wspec = (*sh).spec;
                 wspec.mem_budget = merge_budget as u64;
                 wspec.pool_limit = sift_f2s_obj_limit().min(merge_budget as u64 / 8);
                 wspec.pool_budget = &mut pb;
-                sift_pg_w6b_mem_init_sub(
-                    &mut mem,
-                    c"scope_par_merge".as_ptr(),
-                    mcx,
-                    merge_budget as u64,
-                );
-                let mut mr = ParMergeReaders {
-                    np: 0,
-                    readers: ptr::null_mut(),
-                    metas: ptr::null_mut(),
-                    src: ptr::null_mut(),
-                };
+                sift_pg_w6b_mem_init_sub(&mut mem, c"scope_par_merge".as_ptr(), mcx, merge_budget as u64);
+                let mut mr =
+                    ParMergeReaders { np: 0, readers: ptr::null_mut(), metas: ptr::null_mut(), src: ptr::null_mut() };
                 let wcp = &mut wc;
                 wcp.cx = mcx;
                 wcp.mr = &mut mr;
                 wcp.mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(mcx));
-                let mut pm = sift_f2s_pair_attach(
-                    (*sh).pairs.as_ptr().cast(),
-                    sh.byte_add((*sh).pairs_off).cast(),
-                );
+                let mut pm = sift_f2s_pair_attach((*sh).pairs.as_ptr().cast(), sh.byte_add((*sh).pairs_off).cast());
                 open_merge_readers(sh, w.parts.cast(), (*sh).nparticipants, &mut mr);
                 RANGE_DONE_PGSTAT.with(|c| c.set((*sh).merge_plan.report_ranges));
                 let mut job = SiftScopeMergeJobC {
@@ -207,14 +155,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         let mut setup_ok = false;
         let parts_sz = size_of::<CHandoffLen>() * (par.nworkers + 1) as usize;
         crate::pg_result(par.storage.summaries.cast(), || {
-            sift_pg_w6b_par_setup(
-                ldr.cast(),
-                par.nworkers,
-                size,
-                parts_sz,
-                par.snap,
-                &mut setup_ok,
-            )
+            sift_pg_w6b_par_setup(ldr.cast(), par.nworkers, size, parts_sz, par.snap, &mut setup_ok)
         });
         if !setup_ok {
             sift_host_free(ldr);
@@ -237,24 +178,14 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
                 size_of_val(&pair_ref),
                 sift_f2s_pair_bytes(par.pm.cast())
             ));
-            sift_pg_base::guard::copy_opt(
-                (&raw const pair_ref).cast::<u8>(),
-                (*sh).pairs.as_mut_ptr(),
-                80,
-            );
+            sift_pg_base::guard::copy_opt((&raw const pair_ref).cast::<u8>(), (*sh).pairs.as_mut_ptr(), 80);
             sift_pg_base::guard::opt_slice_mut((*ldr).parts.cast::<u8>(), parts_sz).fill(0);
             sift_pg_w6b_sfs_init((*sh).fileset.as_mut_ptr().cast(), ldr.cast());
         }
         let mut eb = SiftErrBuf::default();
-        let pool = sift_host_alloc(
-            sift_pg_w6b_top_xact_mcxt(),
-            ptr::null_mut(),
-            size_of::<ParPool>(),
-            8,
-            true,
-            &mut eb,
-        )
-        .cast::<ParPool>();
+        let pool =
+            sift_host_alloc(sift_pg_w6b_top_xact_mcxt(), ptr::null_mut(), size_of::<ParPool>(), 8, true, &mut eb)
+                .cast::<ParPool>();
         (*pool).leader = ldr;
         sift_pg_w6b_pool_detach_register(ldr.cast(), pool.cast(), false);
         sift_pg_w6b_par_barrier_join(
@@ -314,11 +245,7 @@ pub(crate) unsafe fn sift_f2s_par_end(par: *mut CF2ScopePar) {
 }
 pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ParShared {
     let run = unsafe { &*cfg.run.cast::<CF2ScopeRun>() };
-    let maint_lock = if run.maintenance {
-        ACCESS_SHARE_LOCK
-    } else {
-        NO_LOCK
-    };
+    let maint_lock = if run.maintenance { ACCESS_SHARE_LOCK } else { NO_LOCK };
     let mut hdr: ParShared = FromZeros::new_zeroed();
     hdr.common.heaprelid = unsafe { sift_pg_rel_oid(par.heap) };
     hdr.common.indexrelid = unsafe { sift_pg_rel_oid(par.storage.summaries.cast()) };
@@ -349,19 +276,8 @@ pub(crate) unsafe fn sift_f2s_par_maps(
     let sh = unsafe { (*ldr).shared.cast::<ParShared>() };
     let parts = unsafe { (*ldr).parts.cast::<CHandoffLen>() };
     unsafe {
-        participate(
-            &par.storage,
-            par.heap,
-            par.snap,
-            sh,
-            parts,
-            0,
-            ptr::null_mut(),
-        );
-        sift_pg_w6b_par_barrier_lead(
-            (*par.pool).phase.as_mut_ptr().cast(),
-            sift_pg_w6b_par_barrier_event(),
-        );
+        participate(&par.storage, par.heap, par.snap, sh, parts, 0, ptr::null_mut());
+        sift_pg_w6b_par_barrier_lead((*par.pool).phase.as_mut_ptr().cast(), sift_pg_w6b_par_barrier_event());
         let sort = sift_f2s_maps_sort(cfg.cast());
         for who in 0..(*sh).nparticipants {
             let mut r: CHandoffReader = FromZeros::new_zeroed();
@@ -404,10 +320,7 @@ unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut 
             merge_handoff_shm(sh),
         );
         sift_pg_w6b_par_wait(ldr.cast());
-        sift_pg_w6b_progress_build_phase(
-            c"summaries".as_ptr(),
-            u64::from((*sh).merge_plan.active_items),
-        );
+        sift_pg_w6b_progress_build_phase(c"summaries".as_ptr(), u64::from((*sh).merge_plan.active_items));
     }
 }
 pub(crate) unsafe fn sift_f2s_par_build(
@@ -445,9 +358,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
         sh.spec = *spec;
         sh.spec.multi_part_ids = spec.multi_part_ids
             || (!spec.source.is_null() && {
-                let ps = &*spec
-                    .source
-                    .cast::<crate::scope::store::types::CScopePartSource>();
+                let ps = &*spec.source.cast::<crate::scope::store::types::CScopePartSource>();
                 ps.write_owners.is_some() && ps.multi_part_ids
             });
         sh.spec.source = ptr::null();
@@ -470,11 +381,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                     (sh as *mut ParShared).byte_add(sh.dict_data_off).cast(),
                 );
             } else {
-                sift_f2s_dim_plan_write_fs(
-                    sh.fileset.as_mut_ptr().cast(),
-                    c"pdict".as_ptr(),
-                    dim_plan.cast(),
-                );
+                sift_f2s_dim_plan_write_fs(sh.fileset.as_mut_ptr().cast(), c"pdict".as_ptr(), dim_plan.cast());
                 sh.dict_lens_off = 0;
             }
             sh.dict_n = (*dim_plan).ndict;
@@ -490,15 +397,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
         }
         let ev = sift_pg_w6b_par_barrier_event();
         sift_pg_w6b_par_barrier_lead(pool.phase.as_mut_ptr().cast(), ev);
-        participate(
-            &par.storage,
-            par.heap,
-            par.snap,
-            sh,
-            parts,
-            0,
-            ptr::null_mut(),
-        );
+        participate(&par.storage, par.heap, par.snap, sh, parts, 0, ptr::null_mut());
         let aborted = sift_pg_w6a_maint_step_lock_waiter();
         if !aborted {
             Phase::CollectObjects.visit();
@@ -506,37 +405,19 @@ pub(crate) unsafe fn sift_f2s_par_build(
             if sh.report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);
             }
-            let merge_budget = if par.merge_share > 0 {
-                par.merge_share
-            } else {
-                par.share
-            };
+            let merge_budget = if par.merge_share > 0 { par.merge_share } else { par.share };
             let cur = sift_host_current_mcxt();
             let mut mcx = ptr::null_mut();
             crate::pg_result(par.storage.summaries.cast(), || {
                 sift_pg_w6b_mcxt_exact_create(cur, c"sift scope parallel merge".as_ptr(), &mut mcx)
             });
             let mut mem = CMemTracker::default();
-            sift_pg_w6b_mem_init_sub(
-                &mut mem,
-                c"scope_par_merge".as_ptr(),
-                mcx,
-                merge_budget as u64,
-            );
-            let mut pb = SiftScopePoolBudgetC {
-                used: 0,
-                peak: 0,
-                limit: merge_budget as u64,
-                live_cx: mcx,
-            };
+            sift_pg_w6b_mem_init_sub(&mut mem, c"scope_par_merge".as_ptr(), mcx, merge_budget as u64);
+            let mut pb = SiftScopePoolBudgetC { used: 0, peak: 0, limit: merge_budget as u64, live_cx: mcx };
             let old = sift_pg_base::pg::mcxt_current();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx);
-            let mut mr = ParMergeReaders {
-                np: 0,
-                readers: ptr::null_mut(),
-                metas: ptr::null_mut(),
-                src: ptr::null_mut(),
-            };
+            let mut mr =
+                ParMergeReaders { np: 0, readers: ptr::null_mut(), metas: ptr::null_mut(), src: ptr::null_mut() };
             open_merge_readers(sh, parts, sh.nparticipants, &mut mr);
             let mut lspec = *spec;
             lspec.mem_budget = merge_budget as u64;
@@ -558,16 +439,12 @@ pub(crate) unsafe fn sift_f2s_par_build(
                 peak_bytes: &mut peak,
                 ..Default::default()
             };
-            sh.merge_active =
-                sift_scope_par_merge_plan(&mut job, sh.nparticipants, &mut sh.merge_plan);
+            sh.merge_active = sift_scope_par_merge_plan(&mut job, sh.nparticipants, &mut sh.merge_plan);
             if sh.merge_active {
                 if sh.merge_handoff_bytes > 0 {
                     sift_scope_par_merge_set_handoff(&mut sh.merge_plan, sh.merge_handoff_bytes);
                 }
-                sift_pg_w6b_progress_build_phase(
-                    c"spill_merge".as_ptr(),
-                    u64::from(sh.merge_plan.active_items),
-                );
+                sift_pg_w6b_progress_build_phase(c"spill_merge".as_ptr(), u64::from(sh.merge_plan.active_items));
                 RANGE_DONE_PGSTAT.with(|c| c.set(false));
                 job.range_done = (range_done_cb as *const u8).cast();
             }
@@ -600,14 +477,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                 sift_pg_w6b_par_wait(ldr.cast());
                 drop(_old_mcxt);
                 sift_pg_w6b_progress_build_phase(c"summaries".as_ptr(), u64::from((*job.pm).nkeys));
-                sift_scope_merge(
-                    &mut job,
-                    if lspec.output.is_null() {
-                        out.cast()
-                    } else {
-                        ptr::null_mut()
-                    },
-                );
+                sift_scope_merge(&mut job, if lspec.output.is_null() { out.cast() } else { ptr::null_mut() });
             }
             peak = peak.max(sift_pg_w6b_mem_used(&mut mem) as u64);
             close_merge_readers(&mut mr);

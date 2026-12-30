@@ -11,18 +11,17 @@
 //!   and stratified cardinality part selection.
 
 use sift_f2_agg::agg_topn::{
-    TopNDevPart, TopNPartOrd, apply_theta_null_overrides, clause_groups_all_true,
-    drop_worse_than_theta_null, f64_from_order_i64, find_dev_part, live_rows_collect, part_ord_key,
-    sort_dev_parts, sort_dev_row_order, sort_part_ord, topn_frontier_pages,
+    TopNDevPart, TopNPartOrd, apply_theta_null_overrides, clause_groups_all_true, drop_worse_than_theta_null,
+    f64_from_order_i64, find_dev_part, live_rows_collect, part_ord_key, sort_dev_parts, sort_dev_row_order,
+    sort_part_ord, topn_frontier_pages,
 };
 use sift_f2_agg::card_fold::{
     StratifiedPartPick, card_view_alloc_size, choose_stratified_parts, scale_card_leaf_counts,
 };
 use sift_f2_agg::pattern_match::{
-    SIFT_ARR_TEXT, SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES, arr_int_hash, arr_match_mark_seen,
-    arr_match_next_gen, arr_query_grow_plan, arr_query_insert, arr_query_probe, fnv1a_64,
-    has_ascii_upper, iin_dict_eval, iin_hash_insert, iin_hash_probe, iin_len_ok, iin_table_nslots,
-    iprefix_test,
+    SIFT_ARR_TEXT, SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES, arr_int_hash, arr_match_mark_seen, arr_match_next_gen,
+    arr_query_grow_plan, arr_query_insert, arr_query_probe, fnv1a_64, has_ascii_upper, iin_dict_eval, iin_hash_insert,
+    iin_hash_probe, iin_len_ok, iin_table_nslots, iprefix_test,
 };
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_SUM, ScopeAggAccState, ScopeAggregate, ScopeDimMeasure, ScopeLeafMergeView,
@@ -30,19 +29,10 @@ use sift_f2_agg::scope::merge_lookup::{
 
 #[test]
 fn pred_ext_iprefix_iin_and_arr_query() {
-    assert_eq!(
-        iprefix_test(b"HelloWorld", b"hello", false, false),
-        SIFT_LIKE_YES
-    );
-    assert_eq!(
-        iprefix_test(b"HelloWorld", b"hello", true, false),
-        SIFT_LIKE_NO
-    );
+    assert_eq!(iprefix_test(b"HelloWorld", b"hello", false, false), SIFT_LIKE_YES);
+    assert_eq!(iprefix_test(b"HelloWorld", b"hello", true, false), SIFT_LIKE_NO);
     assert_eq!(iprefix_test(b"Hello", b"hello", true, false), SIFT_LIKE_YES);
-    assert_eq!(
-        iprefix_test("Héllo".as_bytes(), b"hello", true, true),
-        SIFT_LIKE_MAYBE
-    );
+    assert_eq!(iprefix_test("Héllo".as_bytes(), b"hello", true, true), SIFT_LIKE_MAYBE);
     assert!(has_ascii_upper(b"abC"));
     assert!(!has_ascii_upper(b"abc123"));
 
@@ -110,21 +100,9 @@ fn agg_topn_and_card_fold_and_filter_groups() {
     assert_eq!(topn_frontier_pages(64, 32), (16, 15, 32));
 
     let mut dparts = [
-        TopNDevPart {
-            gen_id: 30,
-            slot: 2,
-            idx: 0,
-        },
-        TopNDevPart {
-            gen_id: 10,
-            slot: 0,
-            idx: 1,
-        },
-        TopNDevPart {
-            gen_id: 20,
-            slot: 1,
-            idx: 0,
-        },
+        TopNDevPart { gen_id: 30, slot: 2, idx: 0 },
+        TopNDevPart { gen_id: 10, slot: 0, idx: 1 },
+        TopNDevPart { gen_id: 20, slot: 1, idx: 0 },
     ];
     sort_dev_parts(&mut dparts);
     assert_eq!(find_dev_part(&dparts, 20), Some(1));
@@ -137,16 +115,8 @@ fn agg_topn_and_card_fold_and_filter_groups() {
     let (bv_a, np_a) = part_ord_key(true, false, false, 10, 50, true, false);
     let (bv_b, np_b) = part_ord_key(true, false, true, 5, 20, true, true);
     let mut pords = [
-        TopNPartOrd {
-            best_val: bv_a,
-            idx: 0,
-            null_prio: np_a,
-        },
-        TopNPartOrd {
-            best_val: bv_b,
-            idx: 1,
-            null_prio: np_b,
-        },
+        TopNPartOrd { best_val: bv_a, idx: 0, null_prio: np_a },
+        TopNPartOrd { best_val: bv_b, idx: 1, null_prio: np_b },
     ];
     sort_part_ord(&mut pords, true);
     assert_eq!(pords[0].idx, 1); // nulls_first pushes has_null ahead
@@ -172,10 +142,7 @@ fn agg_topn_and_card_fold_and_filter_groups() {
     assert_eq!(nlive, 2);
     assert_eq!(&rows_out[..2], &[1, 4]);
 
-    assert!(clause_groups_all_true(
-        &[0, 1, 1, 2, 2],
-        &[true, false, true, true, false]
-    ));
+    assert!(clause_groups_all_true(&[0, 1, 1, 2, 2], &[true, false, true, true, false]));
     assert!(!clause_groups_all_true(&[0, 1, 1], &[true, false, false]));
     assert!(!clause_groups_all_true(&[], &[]));
 
@@ -189,38 +156,17 @@ fn agg_topn_and_card_fold_and_filter_groups() {
     assert_eq!(picks[1].part_seq, 4);
     assert_eq!(picks[1].rows, 1500);
 
-    assert_eq!(
-        scale_card_leaf_counts(false, 1000, 500.0, 100.0, 400.0),
-        (200, 800)
-    );
-    assert_eq!(
-        scale_card_leaf_counts(true, 1000, 500.0, 100.0, 400.0),
-        (100, 400)
-    );
+    assert_eq!(scale_card_leaf_counts(false, 1000, 500.0, 100.0, 400.0), (200, 800));
+    assert_eq!(scale_card_leaf_counts(true, 1000, 500.0, 100.0, 400.0), (100, 400));
     assert!(card_view_alloc_size(8, 4, 16, 120, 64, 48, 32, 8) >= 120 + 512 + 192 + 512);
 }
 
 #[test]
 fn scope_measure_nulls_and_float_sums() {
     use sift_f2_cube::shape::SIFT_SLA_FLOAT;
-    let mut agg = ScopeAggregate {
-        kind: SAGG_SUM,
-        fclause: 0,
-        is_map: false,
-        map_each: true,
-    };
-    let leaf = ScopeLeafMergeView {
-        nnull: 2,
-        sum_f: 4.25,
-        zflags: SIFT_SLA_FLOAT,
-        ..Default::default()
-    };
-    let measure = ScopeDimMeasure {
-        non_null: 3,
-        sum_f: 4.25,
-        is_float: true,
-        ..Default::default()
-    };
+    let mut agg = ScopeAggregate { kind: SAGG_SUM, fclause: 0, is_map: false, map_each: true };
+    let leaf = ScopeLeafMergeView { nnull: 2, sum_f: 4.25, zflags: SIFT_SLA_FLOAT, ..Default::default() };
+    let measure = ScopeDimMeasure { non_null: 3, sum_f: 4.25, is_float: true, ..Default::default() };
     let mut state = ScopeAggAccState::default();
     assert!(!state.accumulate_leaf_exact(&agg, &leaf, 5, 1, 0));
     assert!(!state.accumulate_dim_group_exact(&agg, &measure, 5, 4));
@@ -233,21 +179,10 @@ fn scope_measure_nulls_and_float_sums() {
 
 #[test]
 fn par_part_flags_keeps_all_visible_with_col_delta() {
-    use sift_f2_agg::f2_root::par_pin_state::{
-        SIFT_PAR_PART_ALL_VISIBLE, SIFT_PAR_PART_HAS_PEND_DEL, par_part_flags,
-    };
-    assert_eq!(
-        par_part_flags(true, false, false, false),
-        SIFT_PAR_PART_ALL_VISIBLE
-    );
-    assert_eq!(
-        par_part_flags(true, false, false, true),
-        SIFT_PAR_PART_ALL_VISIBLE
-    );
+    use sift_f2_agg::f2_root::par_pin_state::{SIFT_PAR_PART_ALL_VISIBLE, SIFT_PAR_PART_HAS_PEND_DEL, par_part_flags};
+    assert_eq!(par_part_flags(true, false, false, false), SIFT_PAR_PART_ALL_VISIBLE);
+    assert_eq!(par_part_flags(true, false, false, true), SIFT_PAR_PART_ALL_VISIBLE);
     assert_eq!(par_part_flags(false, false, false, true), 0);
     assert_eq!(par_part_flags(true, true, false, true), 0);
-    assert_eq!(
-        par_part_flags(true, false, true, true),
-        SIFT_PAR_PART_HAS_PEND_DEL
-    );
+    assert_eq!(par_part_flags(true, false, true, true), SIFT_PAR_PART_HAS_PEND_DEL);
 }

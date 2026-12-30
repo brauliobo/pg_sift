@@ -3,8 +3,8 @@
 
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::pg::{
-    BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FLOAT8OID, INT2OID,
-    INT4OID, INT8OID, JSONBOID, TEXTOID,
+    BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FLOAT8OID, INT2OID, INT4OID, INT8OID,
+    JSONBOID, TEXTOID,
 };
 
 /// `SiftAggElemFn` discriminants (`src/agg/ext.h`).
@@ -76,8 +76,7 @@ pub(crate) const fn oid_is_int(typid: u32) -> bool {
 #[inline]
 #[must_use]
 pub const fn outer_cmp_types_ok(elem_type: u32, outer_type: u32) -> bool {
-    (elem_type == FLOAT8OID && outer_type == FLOAT8OID)
-        || (oid_is_int(elem_type) && oid_is_int(outer_type))
+    (elem_type == FLOAT8OID && outer_type == FLOAT8OID) || (oid_is_int(elem_type) && oid_is_int(outer_type))
 }
 
 /// Finds `param_id` inside `par_params` (`outer_cmp` in `src/agg/unnest/exists.c`).
@@ -108,17 +107,12 @@ pub fn reuse_fixed_stream_check(
     if fn_kind != ELEM_FN_RECORDSET {
         return true;
     }
-    if one_names.len() != one_types.len()
-        || own_names.len() != own_types.len()
-        || map_dst.len() < one_names.len()
-    {
+    if one_names.len() != one_types.len() || own_names.len() != own_types.len() || map_dst.len() < one_names.len() {
         return false;
     }
     for (c, (&name, &typid)) in one_names.iter().zip(one_types.iter()).enumerate() {
-        let Some(found) = own_names
-            .iter()
-            .zip(own_types.iter())
-            .position(|(&oname, &otyp)| oname == name && otyp == typid)
+        let Some(found) =
+            own_names.iter().zip(own_types.iter()).position(|(&oname, &otyp)| oname == name && otyp == typid)
         else {
             return false;
         };
@@ -128,10 +122,7 @@ pub fn reuse_fixed_stream_check(
         if otyp == TEXTOID || otyp == JSONBOID {
             continue;
         }
-        let covered = one_names
-            .iter()
-            .zip(one_types.iter())
-            .any(|(&name, &typid)| name == oname && typid == otyp);
+        let covered = one_names.iter().zip(one_types.iter()).any(|(&name, &typid)| name == oname && typid == otyp);
         if !covered {
             return false;
         }
@@ -144,8 +135,7 @@ pub fn reuse_fixed_stream_check(
 #[must_use]
 pub const fn normalize_exists_fn(fn_kind: u32) -> u32 {
     match fn_kind {
-        ELEM_FN_MEMBERS | ELEM_FN_ELEMS_TEXT | ELEM_FN_OBJECT_KEYS | ELEM_FN_EACH
-        | ELEM_FN_EACH_TEXT => fn_kind,
+        ELEM_FN_MEMBERS | ELEM_FN_ELEMS_TEXT | ELEM_FN_OBJECT_KEYS | ELEM_FN_EACH | ELEM_FN_EACH_TEXT => fn_kind,
         _ => ELEM_FN_RECORDSET,
     }
 }
@@ -239,11 +229,7 @@ pub fn resolve_array_length_leaf(
         return -1;
     }
     if is_table {
-        return if i32::from(varattno) == elem_attno && lane == 1 {
-            elem_group_leaf
-        } else {
-            -1
-        };
+        return if i32::from(varattno) == elem_attno && lane == 1 { elem_group_leaf } else { -1 };
     }
     for (idx, &ikey) in index_keys.iter().enumerate() {
         let a = (idx + 1) as i32;
@@ -269,14 +255,6 @@ pub const fn members_cast_type_ok(typid: u32) -> bool {
 /// Checks `sift_agg_elem_null_cast_raises` (`src/agg/unnest/members.c`).
 #[inline]
 #[must_use]
-pub const fn elem_null_cast_raises(
-    json_null_cast_raises: bool,
-    fn_kind: u32,
-    col_idx: i32,
-    vread: u32,
-) -> bool {
-    json_null_cast_raises
-        && fn_kind == ELEM_FN_EACH
-        && col_idx == 1
-        && (vread == VREAD_CAST || vread >= VREAD_NUMERIC)
+pub const fn elem_null_cast_raises(json_null_cast_raises: bool, fn_kind: u32, col_idx: i32, vread: u32) -> bool {
+    json_null_cast_raises && fn_kind == ELEM_FN_EACH && col_idx == 1 && (vread == VREAD_CAST || vread >= VREAD_NUMERIC)
 }

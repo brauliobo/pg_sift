@@ -42,16 +42,10 @@ const _: () = assert!(offset_of!(SiftColWindowC, hi) == 42);
 const _: () = assert!(offset_of!(SiftColWindowC, bounded) == 88);
 const _: () = assert!(size_of::<RowRefC>() == 16);
 pub(crate) use crate::build::pg::choices_par::sift_colb_peak_note;
-pub(crate) use crate::leaf::segment_callbacks::{
-    sift_r3_ord_add_scoped_rows, sift_r3_ord_colw_add,
-};
+pub(crate) use crate::leaf::segment_callbacks::{sift_r3_ord_add_scoped_rows, sift_r3_ord_colw_add};
 #[inline]
 pub(crate) fn crun_key(def: &SiftColDef, key: i64) -> i64 {
-    if (def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8) && key == -1 {
-        0
-    } else {
-        key
-    }
+    if (def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8) && key == -1 { 0 } else { key }
 }
 #[inline]
 pub(crate) fn ref_null(x: &RowRefC, leaf: c_int) -> bool {
@@ -72,13 +66,7 @@ unsafe fn ref_key_at(x: &RowRefC, leaf: usize) -> i64 {
 unsafe fn ref_tid(x: &RowRefC) -> u64 {
     unsafe { opt_slice((*x.b).keys, x.r as usize + 1)[x.r as usize] }
 }
-pub(crate) fn key_cmp_from(
-    x: &RowRefC,
-    y: &RowRefC,
-    c: &OrderCtxC,
-    from: usize,
-    upto: usize,
-) -> Ordering {
+pub(crate) fn key_cmp_from(x: &RowRefC, y: &RowRefC, c: &OrderCtxC, from: usize, upto: usize) -> Ordering {
     unsafe {
         let n = (c.nleaf as usize).min(upto);
         let leaves = opt_slice(c.leaf, n);
@@ -88,11 +76,7 @@ pub(crate) fn key_cmp_from(
             let ny = ref_null(y, leaf);
             if nx || ny {
                 if nx != ny {
-                    return if nx {
-                        Ordering::Greater
-                    } else {
-                        Ordering::Less
-                    };
+                    return if nx { Ordering::Greater } else { Ordering::Less };
                 }
                 continue;
             }
@@ -157,18 +141,10 @@ pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
             } else {
                 0
             };
-            ents.push(SortEnt {
-                k,
-                k2,
-                tid,
-                rref: x,
-                null1,
-                null2,
-            });
+            ents.push(SortEnt { k, k2, tid, rref: x, null1, null2 });
         }
         let cmp_key = |na: bool, ka: i64, nb: bool, kb: i64| -> Ordering {
-            na.cmp(&nb)
-                .then_with(|| if na { Ordering::Equal } else { ka.cmp(&kb) })
+            na.cmp(&nb).then_with(|| if na { Ordering::Equal } else { ka.cmp(&kb) })
         };
         sift_host::sort::sort_unstable_by(&mut ents[..], &mut |x, y| {
             let ord1 = cmp_key(x.null1, x.k, y.null1, y.k);
@@ -266,13 +242,7 @@ fn scope_cut(ctx: &OrderCtxC, refs: &[RowRefC], end: usize, want: usize) -> usiz
         n
     }
 }
-fn cut_at(
-    ctx: &OrderCtxC,
-    refs: &[RowRefC],
-    unit_rows: usize,
-    slack: usize,
-    split: &mut bool,
-) -> usize {
+fn cut_at(ctx: &OrderCtxC, refs: &[RowRefC], unit_rows: usize, slack: usize, split: &mut bool) -> usize {
     let avail = refs.len();
     let mut end = avail.min(unit_rows);
     let second = ctx.nleaf > 1 && unit_rows >= 2 * (SIFT_COLK_SECOND_ROWS as usize);
@@ -282,11 +252,7 @@ fn cut_at(
         let more = run == 2 * (SIFT_COLK_SECOND_ROWS as usize);
         if more || *split {
             *split = more;
-            return if more {
-                SIFT_COLK_SECOND_ROWS as usize
-            } else {
-                run
-            };
+            return if more { SIFT_COLK_SECOND_ROWS as usize } else { run };
         }
     }
     *split = false;
@@ -299,9 +265,7 @@ fn cut_at(
             if best != 0 {
                 break;
             }
-            if end > d
-                && key_cmp_from(&refs[end - d - 1], &refs[end - d], ctx, 0, 1) != Ordering::Equal
-            {
+            if end > d && key_cmp_from(&refs[end - d - 1], &refs[end - d], ctx, 0, 1) != Ordering::Equal {
                 best = end - d;
             }
             if best == 0
@@ -316,22 +280,16 @@ fn cut_at(
             end = best;
         }
     }
-    if second
-        && end < avail
-        && key_cmp_from(&refs[end - 1], &refs[end], ctx, 0, 1) == Ordering::Equal
-    {
+    if second && end < avail && key_cmp_from(&refs[end - 1], &refs[end], ctx, 0, 1) == Ordering::Equal {
         let start = key_start(ctx, refs, end);
         let lim = (avail - start).min(2 * (SIFT_COLK_SECOND_ROWS as usize));
-        if start > 0
-            && key_run(ctx, &refs[start..start + lim]) == 2 * (SIFT_COLK_SECOND_ROWS as usize)
-        {
+        if start > 0 && key_run(ctx, &refs[start..start + lim]) == 2 * (SIFT_COLK_SECOND_ROWS as usize) {
             end = start;
         }
     }
     end
 }
-pub(crate) type ColCutFnRs =
-    fn(*mut c_void, *mut SiftColSegWriterC, bool) -> Result<*mut SiftColSegWriterC, SiftError>;
+pub(crate) type ColCutFnRs = fn(*mut c_void, *mut SiftColSegWriterC, bool) -> Result<*mut SiftColSegWriterC, SiftError>;
 pub(crate) unsafe fn cut_rows<FN, FD>(
     mut w: *mut SiftColSegWriterC,
     mut refs_slice: Option<&mut [RowRefC]>,
@@ -354,11 +312,7 @@ where
         let slack = ur / 4;
         let want = ur + slack + 1;
         let out = sift_cbatch_create(cx, schema);
-        let mut win: Vec<RowRefC> = if refs_slice.is_some() {
-            Vec::new()
-        } else {
-            Vec::with_capacity(2 * want + 2)
-        };
+        let mut win: Vec<RowRefC> = if refs_slice.is_some() { Vec::new() } else { Vec::with_capacity(2 * want + 2) };
         let mut tp: Vec<(u64, u32)> = Vec::with_capacity(want);
         let mut tmp: Vec<RowRefC> = Vec::with_capacity(want);
         let (mut pos, mut whead) = (0usize, 0usize);
@@ -373,9 +327,8 @@ where
                 let u = &mut rs[pos..pos + avail];
                 let end = cut_at(ctx, u, ur, slack, &mut split);
                 sort_by_tid(&mut u[..end], &mut tp, &mut tmp);
-                let open_after = ctx.nleaf > 0
-                    && avail > end
-                    && key_cmp_from(&u[end - 1], &u[end], ctx, 0, 1) == Ordering::Equal;
+                let open_after =
+                    ctx.nleaf > 0 && avail > end && key_cmp_from(&u[end - 1], &u[end], ctx, 0, 1) == Ordering::Equal;
                 (end, u.as_ptr(), open_after)
             } else {
                 if whead > want {
@@ -404,8 +357,7 @@ where
                 }
                 let open_after = ctx.nleaf > 0
                     && (win.len() - whead) > end
-                    && key_cmp_from(&win[whead + end - 1], &win[whead + end], ctx, 0, 1)
-                        == Ordering::Equal;
+                    && key_cmp_from(&win[whead + end - 1], &win[whead + end], ctx, 0, 1) == Ordering::Equal;
                 (end, win.as_ptr().add(whead), open_after)
             };
             if ctx.nleaf == 0 {
@@ -419,12 +371,7 @@ where
             sift_cbatch_reserve(out, end as u32);
             (*out).keyed = true;
             seq += 1;
-            sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(
-                out,
-                u_ptr,
-                size_of::<RowRefC>(),
-                end as u32
-            ))?;
+            sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(out, u_ptr, size_of::<RowRefC>(), end as u32))?;
             if w.is_null() {
                 if let Some(cf) = cutfn {
                     w = cf(cutarg, ptr::null_mut(), false)?;
@@ -459,11 +406,7 @@ pub unsafe fn sift_rs_colk_write(
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ctx = OrderCtxC {
-            schema,
-            leaf,
-            nleaf,
-        };
+        let ctx = OrderCtxC { schema, leaf, nleaf };
         let batches = opt_slice(in_batches, nin.max(0) as usize);
         let total: usize = batches.iter().map(|&b| (*b).nrows as usize).sum();
         if total == 0 {
@@ -504,16 +447,8 @@ pub unsafe fn sift_colk_row_cmp(
     b: *const SiftColBatchC,
     rb: u32,
 ) -> c_int {
-    let ctx = OrderCtxC {
-        schema,
-        leaf,
-        nleaf,
-    };
-    let x = RowRefC {
-        b: a,
-        r: ra,
-        chunk: 0,
-    };
+    let ctx = OrderCtxC { schema, leaf, nleaf };
+    let x = RowRefC { b: a, r: ra, chunk: 0 };
     let y = RowRefC { b, r: rb, chunk: 0 };
     match unsafe { ref_cmp(&x, &y, &ctx) } {
         Ordering::Less => -1,

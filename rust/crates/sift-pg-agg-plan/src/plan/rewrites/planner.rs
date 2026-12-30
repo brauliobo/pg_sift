@@ -9,16 +9,10 @@ use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_planner::plan_rewrites::{
     rewrite::SIFT_AGG_ELSE_BYTES,
-    rewrite_derive::{
-        DeriveCol, DeriveEntry, DerivePackSpec, SortItemSpec, decode_derive_spec,
-        encode_derive_spec,
-    },
+    rewrite_derive::{DeriveCol, DeriveEntry, DerivePackSpec, SortItemSpec, decode_derive_spec, encode_derive_spec},
 };
 fn col_to_rs(c: &CSiftAggCol) -> DeriveCol {
-    let jflags = i32::from(c.jtype)
-        | (i32::from(c.jsonb_cast) << 1)
-        | (i32::from(c.jint) << 2)
-        | (c.jmember << 3);
+    let jflags = i32::from(c.jtype) | (i32::from(c.jsonb_cast) << 1) | (i32::from(c.jint) << 2) | (c.jmember << 3);
     DeriveCol {
         attno: c.attno,
         typid: c.typid,
@@ -35,22 +29,14 @@ pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftErr
             return Ok(Vec::new());
         }
         let sp = &*s;
-        let nderive = usize::try_from(sp.nderive)
-            .unwrap_or(0)
-            .min(sp.derive.len());
+        let nderive = usize::try_from(sp.nderive).unwrap_or(0).min(sp.derive.len());
         let nkeys = usize::try_from(sp.nkeys).unwrap_or(0);
         let naggs = usize::try_from(sp.naggs).unwrap_or(0);
         let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
-        let ntopk = usize::try_from(sp.ntopk)
-            .unwrap_or(0)
-            .min(sp.topk_item.len());
+        let ntopk = usize::try_from(sp.ntopk).unwrap_or(0).min(sp.topk_item.len());
         let nout = usize::try_from(sp.nout).unwrap_or(0);
         let nord = usize::try_from(sp.nord).unwrap_or(0).min(sp.ord.len());
-        let (keys, aggs, outs_c) = (
-            opt_slice(sp.key, nkeys),
-            opt_slice(sp.agg, naggs),
-            opt_slice(sp.out, nout),
-        );
+        let (keys, aggs, outs_c) = (opt_slice(sp.key, nkeys), opt_slice(sp.agg, naggs), opt_slice(sp.out, nout));
         let mut dps = DerivePackSpec {
             affine: i32::from(sp.affine),
             aff_type: sp.aff_type,
@@ -149,10 +135,7 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
         if !out_ptr.is_null() {
             let outs = opt_slice_mut(out_ptr, dps.outs.len());
             for (dst, &(from, at)) in outs.iter_mut().zip(dps.outs.iter()) {
-                *dst = CSiftAggRowOut {
-                    from: from as u32,
-                    at,
-                };
+                *dst = CSiftAggRowOut { from: from as u32, at };
             }
         }
         sp.lock_k = dps.lock_k;
@@ -165,21 +148,13 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn add_derive_rs(
-    s: *mut CSiftAggSpec,
-    d: *const CSiftAggDerive,
-    max_derive: c_int,
-) -> c_int {
+pub unsafe fn add_derive_rs(s: *mut CSiftAggSpec, d: *const CSiftAggDerive, max_derive: c_int) -> c_int {
     if s.is_null() || d.is_null() {
         return 0;
     }
     let (sp, dv) = unsafe { (&mut *s, &*d) };
-    let n = usize::try_from(sp.nderive)
-        .unwrap_or(0)
-        .min(sp.derive.len());
-    let limit = usize::try_from(max_derive)
-        .unwrap_or(0)
-        .min(sp.derive.len());
+    let n = usize::try_from(sp.nderive).unwrap_or(0).min(sp.derive.len());
+    let limit = usize::try_from(max_derive).unwrap_or(0).min(sp.derive.len());
     for i in 0..n {
         let e = &sp.derive[i];
         let same = e.kind == dv.kind
@@ -194,10 +169,7 @@ pub unsafe fn add_derive_rs(
             && e.src.derive == dv.src.derive
             && e.src.collid == dv.src.collid
             && e.cond.iter().zip(dv.cond.iter()).all(|(a, b)| {
-                col_to_rs(a) == col_to_rs(b)
-                    && a.dim == b.dim
-                    && a.derive == b.derive
-                    && a.collid == b.collid
+                col_to_rs(a) == col_to_rs(b) && a.dim == b.dim && a.derive == b.derive && a.collid == b.collid
             });
         if same {
             return (i + 1) as i32;
@@ -230,24 +202,12 @@ pub unsafe fn remap_parent_schema_rs(
             opt_slice(own_nleaves, own_n + 1),
             opt_slice(own_opfamily, own_n + 1),
         );
-        let pf = host_alloc_in(
-            ptr::null_mut(),
-            (n + 1) * core::mem::size_of::<c_int>(),
-            false,
-        ) as *mut c_int;
-        let pnl = host_alloc_in(
-            ptr::null_mut(),
-            (n + 1) * core::mem::size_of::<c_int>(),
-            true,
-        ) as *mut c_int;
-        let pof =
-            host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<u32>(), true) as *mut u32;
+        let pf = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<c_int>(), false) as *mut c_int;
+        let pnl = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<c_int>(), true) as *mut c_int;
+        let pof = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<u32>(), true) as *mut u32;
         if !pf.is_null() && !pnl.is_null() && !pof.is_null() {
-            let (dst_f, dst_nl, dst_of) = (
-                opt_slice_mut(pf, n + 1),
-                opt_slice_mut(pnl, n + 1),
-                opt_slice_mut(pof, n + 1),
-            );
+            let (dst_f, dst_nl, dst_of) =
+                (opt_slice_mut(pf, n + 1), opt_slice_mut(pnl, n + 1), opt_slice_mut(pof, n + 1));
             dst_f[0] = -1;
             for a in 1..=n {
                 let s = i32::from(map[a - 1]);
@@ -303,8 +263,7 @@ pub unsafe fn write_derive_rs(d: *mut CSiftAggDerive, u: &[u64], else_bytes: &[u
         dst.cval[i] = u[k + 3] as i64;
     }
     if else_bytes.len() >= SIFT_AGG_ELSE_BYTES {
-        dst.else_bytes
-            .copy_from_slice(&else_bytes[..SIFT_AGG_ELSE_BYTES]);
+        dst.else_bytes.copy_from_slice(&else_bytes[..SIFT_AGG_ELSE_BYTES]);
     }
 }
 fn col_from_rs(c: DeriveCol) -> CSiftAggCol {
@@ -325,18 +284,8 @@ fn col_from_rs(c: DeriveCol) -> CSiftAggCol {
     }
 }
 fn item_to_rs(it: &CSiftAggTopKItem) -> SortItemSpec {
-    SortItemSpec {
-        pos: it.pos,
-        sortop: it.sortop,
-        collid: it.collid,
-        nulls_first: i32::from(it.nulls_first),
-    }
+    SortItemSpec { pos: it.pos, sortop: it.sortop, collid: it.collid, nulls_first: i32::from(it.nulls_first) }
 }
 fn item_from_rs(it: SortItemSpec) -> CSiftAggTopKItem {
-    CSiftAggTopKItem {
-        pos: it.pos,
-        sortop: it.sortop,
-        collid: it.collid,
-        nulls_first: it.nulls_first != 0,
-    }
+    CSiftAggTopKItem { pos: it.pos, sortop: it.sortop, collid: it.collid, nulls_first: it.nulls_first != 0 }
 }

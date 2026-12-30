@@ -88,29 +88,11 @@ impl SrcFoldState {
 
     /// Finds an existing matching column or inserts a new one at `next_slot`.
     /// Returns `Ok((slot, is_new))` or `Err` if `MAX_COLS` exceeded.
-    pub fn add_or_find_col(
-        &mut self,
-        spec: SrcFoldColSpec,
-        next_slot: i32,
-    ) -> Result<(i32, bool), SiftError> {
-        let SrcFoldColSpec {
-            attno,
-            jmember,
-            cls,
-            takes_nan,
-            gate,
-            vatt,
-            jsonb_cast,
-            jint,
-            vatt_raises,
-            reads_vqual,
-        } = spec;
+    pub fn add_or_find_col(&mut self, spec: SrcFoldColSpec, next_slot: i32) -> Result<(i32, bool), SiftError> {
+        let SrcFoldColSpec { attno, jmember, cls, takes_nan, gate, vatt, jsonb_cast, jint, vatt_raises, reads_vqual } =
+            spec;
         for c in &mut self.cols {
-            if c.attno == attno
-                && c.jmember == jmember
-                && c.cls == cls
-                && c.jsonb_cast == jsonb_cast
-                && c.jint == jint
+            if c.attno == attno && c.jmember == jmember && c.cls == cls && c.jsonb_cast == jsonb_cast && c.jint == jint
             {
                 c.nan_ok &= takes_nan;
                 c.add_gate(gate);
@@ -118,9 +100,7 @@ impl SrcFoldState {
             }
         }
         if self.cols.len() >= MAX_COLS {
-            return Err(SiftError::invariant(
-                "the aggregate scan reads more columns than a batch holds",
-            ));
+            return Err(SiftError::invariant("the aggregate scan reads more columns than a batch holds"));
         }
         let mut entry = FoldColEntry {
             attno,
@@ -159,11 +139,7 @@ impl SrcFoldState {
         if self.has_bq && (c.jmember > 0 || !c.jsonb_cast) && c.reads_vqual {
             return FoldRaiseKind::Where;
         }
-        if c.only_gated() {
-            FoldRaiseKind::Gated
-        } else {
-            FoldRaiseKind::Read
-        }
+        if c.only_gated() { FoldRaiseKind::Gated } else { FoldRaiseKind::Read }
     }
 
     /// Scans `col_raises[..words]` under `cast_mask[..words]`, updating `hit_mask` and the
@@ -178,10 +154,7 @@ impl SrcFoldState {
         slot: i32,
         is_where: bool,
     ) {
-        let wlen = words
-            .min(cast_mask.len())
-            .min(col_raises.len())
-            .min(hit_mask.len());
+        let wlen = words.min(cast_mask.len()).min(col_raises.len()).min(hit_mask.len());
         for w in 0..wlen {
             let mut m = cast_mask[w] & col_raises[w];
             hit_mask[w] |= m;
@@ -190,9 +163,8 @@ impl SrcFoldState {
                 m &= m - 1;
                 let r = (w << 6) | bit;
                 let tag = tags.get(r).copied().unwrap_or(0);
-                let takes = !self.raising
-                    || tag < self.raise_tag
-                    || (tag == self.raise_tag && is_where && !self.raise_where);
+                let takes =
+                    !self.raising || tag < self.raise_tag || (tag == self.raise_tag && is_where && !self.raise_where);
                 if takes {
                     self.raising = true;
                     self.raise_tag = tag;

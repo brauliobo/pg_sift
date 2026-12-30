@@ -6,14 +6,13 @@ use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::part::base::wide::{wide_read_bytes_impl, wide_read_ranges_impl};
 use crate::f2::storage::part::base::{
-    CBlockReq, CCopySlice, CSecDecoded, CSecDirEntry, SIFT_PAGE_PAYLOAD,
-    SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_DECOMP_MAX, SIFT_SEC_FLAG_BLOCKED,
-    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, part_decoded_slot,
-    part_extents, part_extlist_pages, part_flags, part_header_blk, part_inline_len,
-    part_inline_payload, part_is_packed, part_nextlist_pages, part_nsec, part_part_gen,
-    part_part_id, part_remote, part_secdir, part_stream_bytes, part_total_extents, part_wide,
-    sift_r3_part_crc32c, sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
-    sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try,
+    CBlockReq, CCopySlice, CSecDecoded, CSecDirEntry, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM,
+    SIFT_SEC_DECOMP_MAX, SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
+    part_decoded_slot, part_extents, part_extlist_pages, part_flags, part_header_blk, part_inline_len,
+    part_inline_payload, part_is_packed, part_nextlist_pages, part_nsec, part_part_gen, part_part_id, part_remote,
+    part_secdir, part_stream_bytes, part_total_extents, part_wide, sift_r3_part_crc32c,
+    sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try, sift_r3_part_read_single_req_try,
+    sift_r3_part_read_streamed_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -24,20 +23,10 @@ fn is_inline(part: *const sift_pg_col::host::types::CSiftPart) -> bool {
     (part_flags(part) & SIFT_PART_FLAG_INLINE_STREAM) != 0
 }
 use sift_abi::bytes::range_within;
-fn check_range(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    off: u64,
-    len: u64,
-) -> Result<(), SiftError> {
-    let limit = if is_inline(part) {
-        part_inline_len(part) as u64
-    } else {
-        part_stream_bytes(part)
-    };
+fn check_range(part: *const sift_pg_col::host::types::CSiftPart, off: u64, len: u64) -> Result<(), SiftError> {
+    let limit = if is_inline(part) { part_inline_len(part) as u64 } else { part_stream_bytes(part) };
     if !range_within(off, len, limit) {
-        return Err(corrupt_err(format!(
-            "A read of {len} bytes at {off} is past the {limit} bytes of the stream."
-        )));
+        return Err(corrupt_err(format!("A read of {len} bytes at {off} is past the {limit} bytes of the stream.")));
     }
     Ok(())
 }
@@ -56,14 +45,7 @@ pub fn part_read_phys_bytes_impl(
         let last = (phys_off + len - 1) / (SIFT_PAGE_PAYLOAD as u64);
         if first == last {
             let blk = sift_part_page_block(part, first);
-            sift_r3_part_read_page_cached_try(
-                rel,
-                part,
-                blk,
-                phys_off % (SIFT_PAGE_PAYLOAD as u64),
-                len,
-                dst.cast(),
-            )?;
+            sift_r3_part_read_page_cached_try(rel, part, blk, phys_off % (SIFT_PAGE_PAYLOAD as u64), len, dst.cast())?;
         } else {
             sift_r3_part_read_streamed_try(rel, part, phys_off, len, dst.cast())?;
         }
@@ -84,9 +66,7 @@ pub fn part_read_bytes_impl(
         }
         let remote = part_remote(part);
         if !remote.is_null() {
-            return crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read(
-                rel, remote, off, len, dst,
-            );
+            return crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read(rel, remote, off, len, dst);
         }
         if !part_wide(part).is_null() {
             return wide_read_bytes_impl(rel, part, off, len, dst);
@@ -121,13 +101,8 @@ fn read_stored_section(
         } else {
             part_read_bytes_impl(rel, part, s.off, s.len, out.cast())?;
         }
-        if (s.flags & SIFT_SEC_FLAG_NO_CRC) == 0
-            && s.crc32c != sift_r3_part_crc32c(out.cast(), s.len as usize)
-        {
-            return Err(corrupt_err(format!(
-                "Section 0x{:04x} of the part does not match its checksum.",
-                s.tag
-            )));
+        if (s.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && s.crc32c != sift_r3_part_crc32c(out.cast(), s.len as usize) {
+            return Err(corrupt_err(format!("Section 0x{:04x} of the part does not match its checksum.", s.tag)));
         }
         Ok(out.cast())
     }
@@ -160,13 +135,7 @@ fn blocked_dir(
         let cached = (&*entry).blk_dir;
         if cached.is_null() {
             let mut dir = ptr::null_mut();
-            crate::f2::storage::part::sec_comp::sift_rs_part_blocked_dir_open(
-                rel,
-                part,
-                sec,
-                cx.cast(),
-                &mut dir,
-            )?;
+            crate::f2::storage::part::sec_comp::sift_rs_part_blocked_dir_open(rel, part, sec, cx.cast(), &mut dir)?;
             let slot = &mut *entry;
             slot.blk_dir = dir.cast();
             return Ok(dir);
@@ -197,10 +166,7 @@ fn decoded_section(
                 )?;
             } else {
                 if s.len >= SIFT_SEC_DECOMP_MAX {
-                    return Err(corrupt_err(format!(
-                        "Compressed section 0x{:04x} exceeds its size limit.",
-                        s.tag
-                    )));
+                    return Err(corrupt_err(format!("Compressed section 0x{:04x} exceeds its size limit.", s.tag)));
                 }
                 let stored = read_stored_section(rel, part, s)?;
                 let res = crate::f2::storage::part::sec_comp::sift_rs_part_decompress_section(
@@ -264,11 +230,8 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
             )?;
             return Ok(());
         }
-        let entry = if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-            Some(&*decoded_section(rel, part, sec)?)
-        } else {
-            None
-        };
+        let entry =
+            if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 { Some(&*decoded_section(rel, part, sec)?) } else { None };
         let size = entry.map_or(s.len, |e| e.len);
         if !range_within(off, len, size) {
             return Err(corrupt_err(format!(
@@ -278,18 +241,12 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
         }
         if let Some(e) = entry {
             if len > 0 {
-                sift_pg_base::guard::copy_opt(
-                    e.data.add(off as usize).cast::<u8>(),
-                    dst.cast::<u8>(),
-                    len as usize,
-                );
+                sift_pg_base::guard::copy_opt(e.data.add(off as usize).cast::<u8>(), dst.cast::<u8>(), len as usize);
             }
         } else if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             if len > 0 {
                 sift_pg_base::guard::copy_opt(
-                    part_inline_payload(part)
-                        .add((s.off + off) as usize)
-                        .cast::<u8>(),
+                    part_inline_payload(part).add((s.off + off) as usize).cast::<u8>(),
                     dst.cast::<u8>(),
                     len as usize,
                 );
@@ -308,13 +265,9 @@ pub unsafe extern "C" fn sift_part_section(
     let Some(pv) = (unsafe { crate::f2::storage::abi::PartViewRef::from_ptr(part) }) else {
         return ptr::null();
     };
-    pv.section(tag)
-        .map_or(ptr::null(), |s| s as *const CSecDirEntry)
+    pv.section(tag).map_or(ptr::null(), |s| s as *const CSecDirEntry)
 }
-pub unsafe extern "C" fn sift_part_page_block(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    page: u64,
-) -> u32 {
+pub unsafe extern "C" fn sift_part_page_block(part: *const sift_pg_col::host::types::CSiftPart, page: u64) -> u32 {
     let Some(pv) = (unsafe { crate::f2::storage::abi::PartViewRef::from_ptr(part) }) else {
         return 0;
     };
@@ -354,11 +307,8 @@ pub unsafe fn sift_part_slice_ranges(
                     nreqs += 1;
                 }
                 (*reqs.add(nreqs as usize - 1)).slice_count += 1;
-                *slices.add(nslices as usize) = CCopySlice {
-                    page_off: in_page as u16,
-                    len: k as u16,
-                    dst_off: r.dst_off + done,
-                };
+                *slices.add(nslices as usize) =
+                    CCopySlice { page_off: in_page as u16, len: k as u16, dst_off: r.dst_off + done };
                 nslices += 1;
                 off += k;
                 len -= k;
@@ -403,13 +353,7 @@ pub unsafe fn sift_r3_part_read_ranges(
             }
             if is_inline(part) {
                 for &r in sift_pg_base::guard::opt_slice(ranges, nu) {
-                    part_read_bytes_impl(
-                        rel,
-                        part,
-                        r.off,
-                        r.len as u64,
-                        dst_base.add(r.dst_off as usize).cast(),
-                    )?;
+                    part_read_bytes_impl(rel, part, r.off, r.len as u64, dst_base.add(r.dst_off as usize).cast())?;
                 }
                 return Ok(());
             }
@@ -426,21 +370,9 @@ pub unsafe fn sift_r3_part_read_ranges(
             }
             let mut reqs = vec![CBlockReq::default(); (cap as usize).max(1)];
             let mut slices = vec![CCopySlice::default(); (cap as usize).max(1)];
-            let nreqs = sift_part_slice_ranges(
-                part,
-                sorted.as_ptr(),
-                n,
-                reqs.as_mut_ptr(),
-                slices.as_mut_ptr(),
-            );
+            let nreqs = sift_part_slice_ranges(part, sorted.as_ptr(), n, reqs.as_mut_ptr(), slices.as_mut_ptr());
             if nreqs == 1 {
-                sift_r3_part_read_single_req_try(
-                    rel,
-                    part,
-                    reqs.as_ptr(),
-                    slices.as_ptr(),
-                    dst_base,
-                )?;
+                sift_r3_part_read_single_req_try(rel, part, reqs.as_ptr(), slices.as_ptr(), dst_base)?;
             } else if nreqs > 1 {
                 sift_r3_part_ios_exec_slices_try(
                     rel,
@@ -497,11 +429,7 @@ pub unsafe fn sift_r3_part_read_section(
                 let entry = &*decoded_section(rel, part, sec)?;
                 let copy = scope_alloc((entry.len as usize).max(1), false)?;
                 if entry.len > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        entry.data.cast::<u8>(),
-                        copy.cast::<u8>(),
-                        entry.len as usize,
-                    );
+                    sift_pg_base::guard::copy_opt(entry.data.cast::<u8>(), copy.cast::<u8>(), entry.len as usize);
                 }
                 *len_out = entry.len;
                 *out = copy;
@@ -550,15 +478,10 @@ pub unsafe fn sift_r3_part_read_section_prefix(
         };
         if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 && !have_dec {
             if s.len >= SIFT_SEC_DECOMP_MAX {
-                return Err(corrupt_err(format!(
-                    "Compressed section 0x{:04x} exceeds its size limit.",
-                    s.tag
-                )));
+                return Err(corrupt_err(format!("Compressed section 0x{:04x} exceeds its size limit.", s.tag)));
             }
             let stored = read_stored_section(rel, part, s)?;
-            let res = crate::f2::storage::part::sec_comp::sift_rs_part_decompress_prefix(
-                sec, stored, dst, len,
-            );
+            let res = crate::f2::storage::part::sec_comp::sift_rs_part_decompress_prefix(sec, stored, dst, len);
             scope_free(stored);
             return res;
         }
@@ -607,25 +530,18 @@ pub unsafe fn sift_r3_part_blocks(
         let nextlist = part_nextlist_pages(part);
         let text = part_total_extents(part);
         let total = 1usize + (nextlist as usize) + (text as usize);
-        let exts =
-            scope_alloc(total.max(1) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
+        let exts = scope_alloc(total.max(1) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
         if part_is_packed(part) || !part_remote(part).is_null() {
             *n_out = 0;
             *out = exts;
             return Ok(());
         }
         let mut k = 0usize;
-        *exts.add(k) = CExtent {
-            start: part_header_blk(part),
-            nblocks: 1,
-        };
+        *exts.add(k) = CExtent { start: part_header_blk(part), nblocks: 1 };
         k += 1;
         let ep = part_extlist_pages(part);
         for i in 0..nextlist as usize {
-            *exts.add(k) = CExtent {
-                start: *ep.add(i),
-                nblocks: 1,
-            };
+            *exts.add(k) = CExtent { start: *ep.add(i), nblocks: 1 };
             k += 1;
         }
         if text > 0 {

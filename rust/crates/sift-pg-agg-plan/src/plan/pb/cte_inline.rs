@@ -30,12 +30,8 @@ pub fn cte_inline_ctes_impl(
         'outer: for wi in unsafe { list_iter_ptr::<sift_abi::PgNode>(with_qs.cast()) } {
             let ql = query::query_lists(wi.cast());
             for item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ql.ctes.cast()) } {
-                if backend::cte_gsets::cte_dependencies::prepare_proof(
-                    wi,
-                    item.cast(),
-                    w,
-                    mark_dimensions,
-                )? && !mark_dimensions
+                if backend::cte_gsets::cte_dependencies::prepare_proof(wi, item.cast(), w, mark_dimensions)?
+                    && !mark_dimensions
                 {
                     break 'outer;
                 }
@@ -67,15 +63,7 @@ pub fn mark_cte_impl(
         let pagg = plain_agg_cte_body(info.body.cast());
         let gf = query::guc_flags();
         let explain_ref = (gf.flags & (1 << 8)) != 0;
-        if backend::cte_gsets::inline_cte(
-            q,
-            cte.cast(),
-            read,
-            w,
-            max_copies as i64,
-            pagg,
-            explain_ref,
-        )? {
+        if backend::cte_gsets::inline_cte(q, cte.cast(), read, w, max_copies as i64, pagg, explain_ref)? {
             agg_refuse_rs(
                 "single",
                 AGG_REFUSE_JOIN,

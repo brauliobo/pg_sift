@@ -6,28 +6,21 @@ use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::pages::{FsmChainPage, FsmRootPage};
 use crate::wire::{
-    SIFT_FSM_CHAIN_SLABS, SIFT_FSM_KEEP_SLABS, SIFT_FSM_META_GROW_RESERVE, SIFT_FSM_META_RESERVE,
-    SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, SIFT_FSM_POOL_SPAN, SIFT_FSM_ROOT_SLABS,
-    SIFT_FSM_SLAB_FIRST, SIFT_FSM_SMALL_META_RESERVE, SIFT_FSM_SMALL_SLAB_LIMIT,
-    SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmMetaPageData, SiftFsmSlab,
+    SIFT_FSM_CHAIN_SLABS, SIFT_FSM_KEEP_SLABS, SIFT_FSM_META_GROW_RESERVE, SIFT_FSM_META_RESERVE, SIFT_FSM_META_SLAB,
+    SIFT_FSM_NCLASSES, SIFT_FSM_POOL_SPAN, SIFT_FSM_ROOT_SLABS, SIFT_FSM_SLAB_FIRST, SIFT_FSM_SMALL_META_RESERVE,
+    SIFT_FSM_SMALL_SLAB_LIMIT, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmMetaPageData, SiftFsmSlab,
 };
 
 /// Initializes a fresh metadata slab descriptor with all `nblocks` bits marked free.
 pub fn slab_init(start: BlockNo, nblocks: u32) -> Result<SiftFsmSlab, SiftError> {
     if nblocks == 0 || nblocks > SIFT_FSM_META_SLAB {
-        return Err(SiftError::invalid(format!(
-            "invalid metadata slab size {nblocks}"
-        )));
+        return Err(SiftError::invalid(format!("invalid metadata slab size {nblocks}")));
     }
     let mut free = [0u64; 4];
     for b in 0..nblocks {
         free[(b / 64) as usize] |= 1u64 << (b % 64);
     }
-    Ok(SiftFsmSlab {
-        start: start.as_u32(),
-        nblocks,
-        free,
-    })
+    Ok(SiftFsmSlab { start: start.as_u32(), nblocks, free })
 }
 
 /// Checked slab bitmap transition: marks `blk` allocated (clears its free bit).
@@ -39,11 +32,8 @@ pub fn slab_mark_allocated(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(), S
     let word = &mut slab.free[bit / 64];
     let mask = 1u64 << (bit % 64);
     if (*word & mask) == 0 {
-        return Err(SiftError::corrupt_index(format!(
-            "Metadata block {} is taken while in use.",
-            blk.as_u32()
-        ))
-        .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)));
+        return Err(SiftError::corrupt_index(format!("Metadata block {} is taken while in use.", blk.as_u32()))
+            .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)));
     }
     *word &= !mask;
     Ok(())
@@ -58,11 +48,8 @@ pub(crate) fn slab_mark_free(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(),
     let word = &mut slab.free[bit / 64];
     let mask = 1u64 << (bit % 64);
     if (*word & mask) != 0 {
-        return Err(SiftError::corrupt_index(format!(
-            "Metadata block {} is freed twice.",
-            blk.as_u32()
-        ))
-        .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)));
+        return Err(SiftError::corrupt_index(format!("Metadata block {} is freed twice.", blk.as_u32()))
+            .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)));
     }
     *word |= mask;
     Ok(())
@@ -72,10 +59,8 @@ pub(crate) fn slab_mark_free(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(),
 fn slab_bit_index(slab: &SiftFsmSlab, blk: BlockNo) -> Result<usize, SiftError> {
     let raw = blk.as_u32();
     if raw < slab.start || raw - slab.start >= slab.nblocks {
-        return Err(
-            SiftError::corrupt_index(format!("Block {raw} is outside its metadata slab."))
-                .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)),
-        );
+        return Err(SiftError::corrupt_index(format!("Block {raw} is outside its metadata slab."))
+            .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)));
     }
     Ok((raw - slab.start) as usize)
 }
@@ -100,11 +85,7 @@ pub(crate) fn slab_all_free(slab: &SiftFsmSlab) -> bool {
     let mut w = 0u32;
     while w * 64 < slab.nblocks {
         let bits = (slab.nblocks - w * 64).min(64);
-        let want = if bits == 64 {
-            u64::MAX
-        } else {
-            (1u64 << bits) - 1
-        };
+        let want = if bits == 64 { u64::MAX } else { (1u64 << bits) - 1 };
         if (slab.free[w as usize] & want) != want {
             return false;
         }
@@ -150,11 +131,7 @@ pub(crate) fn slab_is_partial(slab: &SiftFsmSlab, chain_host: bool) -> bool {
 /// Reserve of free metadata blocks (`sift_fsm_meta_reserve`).
 #[inline]
 pub const fn meta_reserve(nslabs: u32) -> u32 {
-    if nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT {
-        SIFT_FSM_SMALL_META_RESERVE
-    } else {
-        SIFT_FSM_META_RESERVE
-    }
+    if nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT { SIFT_FSM_SMALL_META_RESERVE } else { SIFT_FSM_META_RESERVE }
 }
 
 /// True when `meta_free_count < SIFT_FSM_META_GROW_RESERVE` (hysteresis lower bound = 8).
@@ -181,8 +158,7 @@ pub(crate) fn root_may_recycle(root: &FsmRootPage) -> bool {
     let reserve = meta_reserve(nslabs);
     ((root.chain != 0 || nslabs > SIFT_FSM_KEEP_SLABS) && root.meta.meta_free_count > reserve)
         || ((root.chain != 0 || nslabs > 1)
-            && u64::from(root.meta.meta_free_count)
-                >= u64::from(reserve) + SIFT_TAIL_SHRINK_MIN_BLOCKS)
+            && u64::from(root.meta.meta_free_count) >= u64::from(reserve) + SIFT_TAIL_SHRINK_MIN_BLOCKS)
 }
 
 /// Size of the next metadata slab (`sift_fsm_next_slab_blocks`).
@@ -195,10 +171,7 @@ pub(crate) fn next_slab_blocks(slabs: &[SiftFsmSlab]) -> u32 {
     if next_nslabs > SIFT_FSM_SMALL_SLAB_LIMIT {
         total = total.max(meta_reserve(next_nslabs) + 1);
     }
-    total
-        .min(SIFT_FSM_META_SLAB)
-        .next_power_of_two()
-        .clamp(SIFT_FSM_SLAB_FIRST, SIFT_FSM_META_SLAB)
+    total.min(SIFT_FSM_META_SLAB).next_power_of_two().clamp(SIFT_FSM_SLAB_FIRST, SIFT_FSM_META_SLAB)
 }
 
 /// Inserts a slab in ascending `start` order after index 0 (`sift_fsm_slab_insert`).
@@ -237,10 +210,7 @@ pub fn slab_table_find(slabs: &[SiftFsmSlab], blk: BlockNo) -> Option<usize> {
 /// Finds a slab (after index 0) ending exactly at `end` (`sift_fsm_slab_ending_at`).
 pub fn slab_ending_at(slabs: &[SiftFsmSlab], end: BlockNo) -> Option<&SiftFsmSlab> {
     let e = end.as_u32();
-    slabs
-        .iter()
-        .skip(1)
-        .find(|s| s.start.saturating_add(s.nblocks) == e)
+    slabs.iter().skip(1).find(|s| s.start.saturating_add(s.nblocks) == e)
 }
 
 /// Reference locating one slab inside a [`SlabDirectory`].
@@ -261,12 +231,7 @@ pub struct SlabDirectory {
 
 impl SlabDirectory {
     /// Loads the complete slab directory starting from `root` and following `FSLB` chain links.
-    pub fn load<H: Host>(
-        host: &H,
-        rel: RelHandle,
-        root: &FsmRootPage,
-        max_pages: usize,
-    ) -> Result<Self, SiftError> {
+    pub fn load<H: Host>(host: &H, rel: RelHandle, root: &FsmRootPage, max_pages: usize) -> Result<Self, SiftError> {
         let mut page_blks = vec![BlockNo::new(SIFT_FSM_BLKNO)];
         let mut chain_pages = Vec::new();
         let mut cur = root.chain;
@@ -274,10 +239,8 @@ impl SlabDirectory {
 
         while cur != 0 {
             if page_blks.len() > max_pages {
-                return Err(
-                    SiftError::corrupt_index("The chain of metadata slabs loops.")
-                        .with_detail(format!("visited > {max_pages} chain pages")),
-                );
+                return Err(SiftError::corrupt_index("The chain of metadata slabs loops.")
+                    .with_detail(format!("visited > {max_pages} chain pages")));
             }
             let blk = BlockNo::new(cur);
             host.read_page(rel, cur, &mut page_buf)?;
@@ -288,12 +251,7 @@ impl SlabDirectory {
         }
 
         let chain_dirty = vec![false; chain_pages.len()];
-        let mut dir = Self {
-            page_blks,
-            chain_pages,
-            index: Vec::new(),
-            chain_dirty,
-        };
+        let mut dir = Self { page_blks, chain_pages, index: Vec::new(), chain_dirty };
         dir.reindex(root);
         Ok(dir)
     }
@@ -301,23 +259,11 @@ impl SlabDirectory {
     pub fn reindex(&mut self, root: &FsmRootPage) {
         let mut entries: Vec<(u32, SlabRef)> = Vec::new();
         for (i, s) in root.slabs.iter().enumerate() {
-            entries.push((
-                s.start,
-                SlabRef {
-                    page_idx: 0,
-                    slab_idx: i,
-                },
-            ));
+            entries.push((s.start, SlabRef { page_idx: 0, slab_idx: i }));
         }
         for (p, cp) in self.chain_pages.iter().enumerate() {
             for (i, s) in cp.slabs.iter().enumerate() {
-                entries.push((
-                    s.start,
-                    SlabRef {
-                        page_idx: p + 1,
-                        slab_idx: i,
-                    },
-                ));
+                entries.push((s.start, SlabRef { page_idx: p + 1, slab_idx: i }));
             }
         }
         sift_host::sort::sort_by_key(&mut entries[..], |(start, _)| *start);
@@ -337,19 +283,11 @@ impl SlabDirectory {
     #[inline]
     pub(crate) fn slab_at<'a>(&'a self, root: &'a FsmRootPage, k: usize) -> &'a SiftFsmSlab {
         let r = self.index[k];
-        if r.page_idx == 0 {
-            &root.slabs[r.slab_idx]
-        } else {
-            &self.chain_pages[r.page_idx - 1].slabs[r.slab_idx]
-        }
+        if r.page_idx == 0 { &root.slabs[r.slab_idx] } else { &self.chain_pages[r.page_idx - 1].slabs[r.slab_idx] }
     }
 
     #[inline]
-    pub(crate) fn slab_mut<'a>(
-        &'a mut self,
-        root: &'a mut FsmRootPage,
-        k: usize,
-    ) -> &'a mut SiftFsmSlab {
+    pub(crate) fn slab_mut<'a>(&'a mut self, root: &'a mut FsmRootPage, k: usize) -> &'a mut SiftFsmSlab {
         let r = self.index[k];
         if r.page_idx == 0 {
             &mut root.slabs[r.slab_idx]
@@ -412,26 +350,24 @@ impl SlabDirectory {
         let owner = self.owner_blk(k);
         if allocate {
             slab_mark_allocated(self.slab_mut(root, k), blk)?;
-            root.meta.meta_free_count =
-                root.meta.meta_free_count.checked_sub(1).ok_or_else(|| {
-                    SiftError::corrupt_index("FSM meta_free_count underflow on claim")
-                })?;
+            root.meta.meta_free_count = root
+                .meta
+                .meta_free_count
+                .checked_sub(1)
+                .ok_or_else(|| SiftError::corrupt_index("FSM meta_free_count underflow on claim"))?;
         } else {
             slab_mark_free(self.slab_mut(root, k), blk)?;
-            root.meta.meta_free_count =
-                root.meta.meta_free_count.checked_add(1).ok_or_else(|| {
-                    SiftError::corrupt_index("FSM meta_free_count overflow on put")
-                })?;
+            root.meta.meta_free_count = root
+                .meta
+                .meta_free_count
+                .checked_add(1)
+                .ok_or_else(|| SiftError::corrupt_index("FSM meta_free_count overflow on put"))?;
         }
         Ok(owner)
     }
 
     /// Checked claim of specific metadata block `blk`.
-    pub(crate) fn claim(
-        &mut self,
-        root: &mut FsmRootPage,
-        blk: BlockNo,
-    ) -> Result<BlockNo, SiftError> {
+    pub(crate) fn claim(&mut self, root: &mut FsmRootPage, blk: BlockNo) -> Result<BlockNo, SiftError> {
         self.update_slab_block(root, blk, true)
     }
 
@@ -511,10 +447,7 @@ impl SlabDirectory {
         }
 
         slab_mark_allocated(&mut slab, start)?;
-        let new_cp = FsmChainPage {
-            chain: 0,
-            slabs: vec![slab],
-        };
+        let new_cp = FsmChainPage { chain: 0, slabs: vec![slab] };
         if let Some(last) = self.chain_pages.last_mut() {
             last.chain = start.as_u32();
             if let Some(d) = self.chain_dirty.last_mut() {
@@ -533,11 +466,7 @@ impl SlabDirectory {
 }
 
 /// Selects a free-list size class to claim a metadata slab from (`slab_free_class`).
-pub fn slab_free_class(
-    class_free_extents: &[u32; SIFT_FSM_NCLASSES],
-    want: usize,
-    split: bool,
-) -> Option<usize> {
+pub fn slab_free_class(class_free_extents: &[u32; SIFT_FSM_NCLASSES], want: usize, split: bool) -> Option<usize> {
     let want_clamped = want.min(SIFT_FSM_NCLASSES);
     if split {
         for (k, &cnt) in class_free_extents.iter().enumerate().skip(want_clamped) {
@@ -579,22 +508,13 @@ pub fn slab_take_window(slab: &mut SiftFsmSlab, max_take: u32) -> (u32, u32, u32
 }
 
 /// Finds the first slab with a free block in a root or chain slab table (`first_free`).
-pub fn table_first_free(
-    slabs: &[SiftFsmSlab],
-    chain: u32,
-    is_chain: bool,
-    partial_only: bool,
-) -> Option<usize> {
+pub fn table_first_free(slabs: &[SiftFsmSlab], chain: u32, is_chain: bool, partial_only: bool) -> Option<usize> {
     if !partial_only {
         return slabs.iter().position(slab_has_free);
     }
     if !is_chain {
         let warm = slabs.len().min(SIFT_FSM_KEEP_SLABS as usize);
-        let limit = if chain == 0 && slabs.len() > warm {
-            slabs.len() - 1
-        } else {
-            slabs.len()
-        };
+        let limit = if chain == 0 && slabs.len() > warm { slabs.len() - 1 } else { slabs.len() };
         for (k, s) in slabs.iter().enumerate().take(warm) {
             if slab_has_free(s) {
                 return Some(k);
@@ -607,10 +527,7 @@ pub fn table_first_free(
         }
         return None;
     }
-    slabs
-        .iter()
-        .enumerate()
-        .position(|(k, s)| slab_is_partial(s, k == 0))
+    slabs.iter().enumerate().position(|(k, s)| slab_is_partial(s, k == 0))
 }
 
 /// Updates a slab-availability bitmap and cached lowest set bit (`bitmap_set_lowest`).
@@ -641,12 +558,7 @@ pub fn bitmap_set_lowest(bits: &mut [u64], lowest: &mut i32, k: usize, on: bool)
 
 /// Chooses the slab index to allocate a metadata block from (`sift_fsm_dir_take`).
 #[inline]
-pub const fn slab_dir_choose_take(
-    n: usize,
-    lowest_free: i32,
-    lowest_partial: i32,
-    move_active: bool,
-) -> Option<usize> {
+pub const fn slab_dir_choose_take(n: usize, lowest_free: i32, lowest_partial: i32, move_active: bool) -> Option<usize> {
     let pick = if move_active
         || lowest_partial < 0
         || (n > 1 && lowest_partial == (n as i32) - 1 && lowest_free < lowest_partial)
@@ -659,16 +571,8 @@ pub const fn slab_dir_choose_take(
 }
 
 /// Checked bitmap flip: sets `blk` free when `free == true`, or allocates it when `free == false`.
-pub fn slab_flip_checked(
-    slab: &mut SiftFsmSlab,
-    blk: BlockNo,
-    free: bool,
-) -> Result<(), SiftError> {
-    if free {
-        slab_mark_free(slab, blk)
-    } else {
-        slab_mark_allocated(slab, blk)
-    }
+pub fn slab_flip_checked(slab: &mut SiftFsmSlab, blk: BlockNo, free: bool) -> Result<(), SiftError> {
+    if free { slab_mark_free(slab, blk) } else { slab_mark_allocated(slab, blk) }
 }
 
 /// Evaluates `meta_below_reserve` from raw root fields (`slab.c:meta_below_reserve`).

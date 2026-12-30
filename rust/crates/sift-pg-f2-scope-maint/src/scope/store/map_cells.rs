@@ -1,7 +1,5 @@
 use super::map_rows::sift_scope_dict_code;
-use crate::scope::store::over::core::{
-    CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP,
-};
+use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -37,11 +35,9 @@ pub(crate) use super::query_rt::sift_f2b_hook_allocset_create;
 use super::query_rt::sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step;
 use super::query_rt::sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules;
 use super::query_rt::{
-    sift_f2b_hook_copy_cstr_in, sift_f2b_hook_granule_decode_col,
-    sift_f2b_hook_granule_open_for_cells, sift_f2b_hook_leaf_store_kind,
-    sift_f2b_hook_map_part_code_get, sift_f2b_hook_map_part_dict_code,
-    sift_f2b_hook_map_strings_get_or_init, sift_f2b_hook_scope_cells_run_group,
-    sift_f2b_hook_string_bucket,
+    sift_f2b_hook_copy_cstr_in, sift_f2b_hook_granule_decode_col, sift_f2b_hook_granule_open_for_cells,
+    sift_f2b_hook_leaf_store_kind, sift_f2b_hook_map_part_code_get, sift_f2b_hook_map_part_dict_code,
+    sift_f2b_hook_map_strings_get_or_init, sift_f2b_hook_scope_cells_run_group, sift_f2b_hook_string_bucket,
 };
 pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 /* ---- 1. map_dispatch.c ---- */
@@ -54,8 +50,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
         let alloc = {
             let mut __ho_val = ptr::null_mut();
             let output = &mut __ho_val;
-            (sift_f2b_hook_map_strings_get_or_init(p, &mut existing, &mut n, &mut entries, output))
-                .map(|()| __ho_val)
+            (sift_f2b_hook_map_strings_get_or_init(p, &mut existing, &mut n, &mut entries, output)).map(|()| __ho_val)
         }?;
         if !existing.is_null() {
             *out = existing;
@@ -64,8 +59,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
         let md = &mut *alloc;
         for m in sift_pg_base::guard::opt_slice(entries, n.max(0) as usize) {
             let key_len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
-            let b = sift_f2b_hook_string_bucket(m.key.as_ptr() as *const c_char, key_len as u32)
-                as usize;
+            let b = sift_f2b_hook_string_bucket(m.key.as_ptr() as *const c_char, key_len as u32) as usize;
             md.bucket[b].set(u32::from(m.slot));
         }
         *out = alloc as *const CMapDispatch;
@@ -126,8 +120,7 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
             let has_cells = {
                 let mut __ho_val = false;
                 let output = &mut __ho_val;
-                (sift_f2b_hook_preagg_gran_step(rel, pp, cube, g, dict_n, counts, inexact, output))
-                    .map(|()| __ho_val)
+                (sift_f2b_hook_preagg_gran_step(rel, pp, cube, g, dict_n, counts, inexact, output)).map(|()| __ho_val)
             }?;
             covered |= has_cells;
         }
@@ -153,16 +146,8 @@ pub unsafe fn sift_rs_f2b_granule_cells(
         let gnrows = {
             let mut __ho_val = 0i32;
             let gnrows = &mut __ho_val;
-            (sift_f2b_hook_granule_open_for_cells(
-                p,
-                s,
-                g,
-                leaves,
-                nleaves,
-                gnrows,
-                v_buf.as_mut_ptr().cast(),
-            ))
-            .map(|()| __ho_val)
+            (sift_f2b_hook_granule_open_for_cells(p, s, g, leaves, nleaves, gnrows, v_buf.as_mut_ptr().cast()))
+                .map(|()| __ho_val)
         }?;
         let n = gnrows.max(0) as usize;
         let mut iv: Vec<i64> = Vec::new();
@@ -170,10 +155,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
         let mut sv: Vec<CSiftStrCell> = Vec::new();
         let mut nl: Vec<bool> = vec![false; n.max(1)];
         let mut tag: Vec<u8> = vec![0u8; n.max(1)];
-        for (j, &leaf) in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (j, &leaf) in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize).iter().enumerate() {
             let kind = {
                 let mut __ho_val = 0i32;
                 let output = &mut __ho_val;
@@ -193,21 +175,9 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                 v_buf.as_ptr() as *const c_void,
                 leaf,
                 kind,
-                if is_int {
-                    iv.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                },
-                if is_flt {
-                    fv.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                },
-                if is_str {
-                    sv.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                },
+                if is_int { iv.as_mut_ptr() } else { ptr::null_mut() },
+                if is_flt { fv.as_mut_ptr() } else { ptr::null_mut() },
+                if is_str { sv.as_mut_ptr() } else { ptr::null_mut() },
                 nl.as_mut_ptr(),
                 tag.as_mut_ptr(),
             )?;
@@ -216,15 +186,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                 let row_idx = row_ptr.offset_from(base) as usize;
                 let c = &mut *cells.add(row_idx * (nleaves as usize) + j);
                 let isnull = if is_str { sv[r].isnull } else { nl[r] };
-                *c = CSiftF2ScopeCell {
-                    i: 0,
-                    f: 0.0,
-                    s: ptr::null(),
-                    len: 0,
-                    isnull,
-                    tag: tag[r],
-                    pad: [0; 2],
-                };
+                *c = CSiftF2ScopeCell { i: 0, f: 0.0, s: ptr::null(), len: 0, isnull, tag: tag[r], pad: [0; 2] };
                 if isnull {
                     continue;
                 }
@@ -236,8 +198,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                     let copy = {
                         let mut __ho_val = ptr::null();
                         let output = &mut __ho_val;
-                        (sift_f2b_hook_copy_cstr_in(out_cx, sv[r].p.cast(), sv[r].len, output))
-                            .map(|()| __ho_val)
+                        (sift_f2b_hook_copy_cstr_in(out_cx, sv[r].p.cast(), sv[r].len, output)).map(|()| __ho_val)
                     }?;
                     c.s = copy;
                     c.len = sv[r].len;

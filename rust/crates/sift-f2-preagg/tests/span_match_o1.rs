@@ -2,41 +2,19 @@
 
 use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
 use sift_f2_preagg::wire::{DimKind, MeasKind, PreaggCell, PreaggCubeDesc};
-use sift_f2_preagg::{
-    DimBound, PreaggReadSpec, soa_decode_planned_blocks_into, soa_gran_pack, soa_plan_blocks,
-};
+use sift_f2_preagg::{DimBound, PreaggReadSpec, soa_decode_planned_blocks_into, soa_gran_pack, soa_plan_blocks};
 
 fn linear_key_matches(key: i64, uns: bool, b: &DimBound) -> bool {
-    if b.has_lo
-        && if uns {
-            (key as u64) < (b.lo as u64)
-        } else {
-            key < b.lo
-        }
-    {
+    if b.has_lo && if uns { (key as u64) < (b.lo as u64) } else { key < b.lo } {
         return false;
     }
-    if b.has_hi
-        && if uns {
-            (key as u64) > (b.hi as u64)
-        } else {
-            key > b.hi
-        }
-    {
+    if b.has_hi && if uns { (key as u64) > (b.hi as u64) } else { key > b.hi } {
         return false;
     }
     if !b.spans.is_empty() {
         return b.spans.iter().any(|&(slo, shi)| {
-            let lo_ok = if uns {
-                (key as u64) >= (slo as u64)
-            } else {
-                key >= slo
-            };
-            let hi_ok = if uns {
-                (key as u64) <= (shi as u64)
-            } else {
-                key <= shi
-            };
+            let lo_ok = if uns { (key as u64) >= (slo as u64) } else { key >= slo };
+            let hi_ok = if uns { (key as u64) <= (shi as u64) } else { key <= shi };
             lo_ok && hi_ok
         });
     }
@@ -71,11 +49,7 @@ fn linear_cell_matches(cd: &PreaggCubeDesc, cell: &PreaggCell, spec: &PreaggRead
 }
 
 fn make_cube(dim0_kind: DimKind, dim1_kind: DimKind, dim2_kind: DimKind) -> PreaggCubeDesc {
-    let mut cd = PreaggCubeDesc {
-        ndims: 3,
-        nmeasures: 1,
-        ..PreaggCubeDesc::default()
-    };
+    let mut cd = PreaggCubeDesc { ndims: 3, nmeasures: 1, ..PreaggCubeDesc::default() };
     cd.dim_leaf[0] = 0;
     cd.dim_kind[0] = dim0_kind as u8;
     cd.dim_leaf[1] = 1;
@@ -139,11 +113,7 @@ fn assert_spec_matches_linear(
 
     // 2. Selective planned micro-block decode (exercises soa_plan_blocks + decode_aos_blocks_into).
     let peek = soa_plan_blocks(cd, &wire[..wire.len().min(16)], wire.len() as u64, spec)?;
-    let hdr_len = if peek.verdict.need_bytes > 0 {
-        peek.verdict.need_bytes as usize
-    } else {
-        wire.len()
-    };
+    let hdr_len = if peek.verdict.need_bytes > 0 { peek.verdict.need_bytes as usize } else { wire.len() };
     let plan = soa_plan_blocks(cd, &wire[..hdr_len], wire.len() as u64, spec)?;
     let payload_off = plan.payload_off as usize;
     let blk_slices: Vec<&[u8]> = plan
@@ -160,20 +130,12 @@ fn assert_spec_matches_linear(
         Some(&mut planned_aos)
     })?;
     assert_eq!(planned_res.ncells, expected_ncells);
-    assert_eq!(
-        &planned_aos[..planned_res.ncells * csize],
-        expected.as_slice()
-    );
-    Ok((
-        expected_ncells,
-        plan.verdict.blocks_pruned,
-        plan.verdict.blocks_total,
-    ))
+    assert_eq!(&planned_aos[..planned_res.ncells * csize], expected.as_slice());
+    Ok((expected_ncells, plan.verdict.blocks_pruned, plan.verdict.blocks_total))
 }
 
 #[test]
-fn point_spans_100_plus_signed_and_unsigned_sorted_and_unsorted_match_linear()
--> Result<(), sift_host::SiftError> {
+fn point_spans_100_plus_signed_and_unsigned_sorted_and_unsorted_match_linear() -> Result<(), sift_host::SiftError> {
     // Signed lead dim (Int64) including negative keys, zero, and Fibonacci hash sentinel.
     let cd_signed = make_cube(DimKind::Int64, DimKind::Dict32, DimKind::TsDay);
     let mut signed_keys: Vec<i64> = (-120..140).map(|x| x * 7).collect();
@@ -195,10 +157,7 @@ fn point_spans_100_plus_signed_and_unsigned_sorted_and_unsorted_match_linear()
     sorted_spans.sort_unstable();
     assert!(sorted_spans.len() >= 111);
 
-    let mut spec_sorted = PreaggReadSpec {
-        bound_mask: 0b001,
-        ..PreaggReadSpec::default()
-    };
+    let mut spec_sorted = PreaggReadSpec { bound_mask: 0b001, ..PreaggReadSpec::default() };
     spec_sorted.dim_bound[0] = DimBound {
         has_lo: true,
         has_hi: true,
@@ -221,17 +180,13 @@ fn point_spans_100_plus_signed_and_unsigned_sorted_and_unsorted_match_linear()
     unsorted_spans.push(sorted_spans[50]);
     let mut spec_unsorted = spec_sorted.clone();
     spec_unsorted.dim_bound[0].spans = unsorted_spans;
-    let (n_unsorted, _, _) =
-        assert_spec_matches_linear(&cd_signed, &cells_s, &wire_s, &full_s, &spec_unsorted)?;
+    let (n_unsorted, _, _) = assert_spec_matches_linear(&cd_signed, &cells_s, &wire_s, &full_s, &spec_unsorted)?;
     assert_eq!(n_unsorted, n_sorted);
 
     // Unsigned lead dim (Dict32) with values straddling the i64 sign bit.
     let cd_uns = make_cube(DimKind::Dict32, DimKind::Dict32, DimKind::TsDay);
-    let mut uns_keys: Vec<i64> = (0..130u64)
-        .map(|i| i * 3)
-        .chain((0..130u64).map(|i| 0x8000_0000u64 + i * 3))
-        .map(|v| v as i64)
-        .collect();
+    let mut uns_keys: Vec<i64> =
+        (0..130u64).map(|i| i * 3).chain((0..130u64).map(|i| 0x8000_0000u64 + i * 3)).map(|v| v as i64).collect();
     uns_keys.sort_unstable_by_key(|&k| k as u64);
     let cells_u = make_cells(&cd_uns, &uns_keys, 3);
     let mut wire_u = Vec::new();
@@ -252,10 +207,7 @@ fn point_spans_100_plus_signed_and_unsigned_sorted_and_unsorted_match_linear()
     uns_spans_unsorted.reverse();
 
     for spans in [uns_spans_sorted, uns_spans_unsorted] {
-        let mut spec_u = PreaggReadSpec {
-            bound_mask: 0b001,
-            ..PreaggReadSpec::default()
-        };
+        let mut spec_u = PreaggReadSpec { bound_mask: 0b001, ..PreaggReadSpec::default() };
         spec_u.dim_bound[0] = DimBound {
             has_lo: true,
             has_hi: true,
@@ -272,8 +224,7 @@ fn point_spans_100_plus_signed_and_unsigned_sorted_and_unsorted_match_linear()
 }
 
 #[test]
-fn mixed_point_and_range_spans_and_multidim_ordering_match_linear()
--> Result<(), sift_host::SiftError> {
+fn mixed_point_and_range_spans_and_multidim_ordering_match_linear() -> Result<(), sift_host::SiftError> {
     let cd = make_cube(DimKind::Int64, DimKind::Dict32, DimKind::TsDay);
     let lead_keys: Vec<i64> = (-50..350).collect();
     let cells = make_cells(&cd, &lead_keys, 4);
@@ -288,10 +239,7 @@ fn mixed_point_and_range_spans_and_multidim_ordering_match_linear()
     // Mixed unsorted overlapping ranges + isolated points + clamping via lo/hi on dim 0,
     // unsigned mixed point+range spans with nullable match on dim 1,
     // and 2-period YoY spans on dim 2.
-    let mut spec = PreaggReadSpec {
-        bound_mask: 0b111,
-        ..PreaggReadSpec::default()
-    };
+    let mut spec = PreaggReadSpec { bound_mask: 0b111, ..PreaggReadSpec::default() };
     spec.dim_bound[0] = DimBound {
         has_lo: true,
         has_hi: true,
@@ -301,11 +249,11 @@ fn mixed_point_and_range_spans_and_multidim_ordering_match_linear()
         spans: vec![
             (120, 120),
             (10, 25),
-            (20, 35), // overlaps (10, 25)
+            (20, 35),   // overlaps (10, 25)
             (-60, -35), // partially clipped by lo = -40
             (80, 80),
-            (81, 81), // adjacent to (80, 80)
-            (15, 15), // absorbed by (10, 25)
+            (81, 81),   // adjacent to (80, 80)
+            (15, 15),   // absorbed by (10, 25)
             (170, 210), // partially clipped by hi = 180
         ],
         ..DimBound::default()
@@ -334,16 +282,12 @@ fn mixed_point_and_range_spans_and_multidim_ordering_match_linear()
         spans: vec![(19_010, 19_050), (19_340, 19_380)],
         ..DimBound::default()
     };
-    let (n_mixed, pruned, total) =
-        assert_spec_matches_linear(&cd, &cells, &wire, &full_aos, &spec)?;
+    let (n_mixed, pruned, total) = assert_spec_matches_linear(&cd, &cells, &wire, &full_aos, &spec)?;
     assert!(n_mixed > 0 && n_mixed < cells.len());
     assert!(pruned > 0 && pruned < total);
 
     // Empty clamped span bound (all spans outside [lo, hi]) returns 0 cells.
-    let mut empty_spec = PreaggReadSpec {
-        bound_mask: 0b001,
-        ..PreaggReadSpec::default()
-    };
+    let mut empty_spec = PreaggReadSpec { bound_mask: 0b001, ..PreaggReadSpec::default() };
     empty_spec.dim_bound[0] = DimBound {
         has_lo: true,
         has_hi: true,
@@ -353,8 +297,7 @@ fn mixed_point_and_range_spans_and_multidim_ordering_match_linear()
         spans: vec![(10, 20), (30, 30)],
         ..DimBound::default()
     };
-    let (n_empty, pruned_e, total_e) =
-        assert_spec_matches_linear(&cd, &cells, &wire, &full_aos, &empty_spec)?;
+    let (n_empty, pruned_e, total_e) = assert_spec_matches_linear(&cd, &cells, &wire, &full_aos, &empty_spec)?;
     assert_eq!(n_empty, 0);
     assert_eq!(pruned_e, total_e);
 

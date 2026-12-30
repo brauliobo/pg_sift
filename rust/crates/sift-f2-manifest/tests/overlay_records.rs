@@ -4,11 +4,7 @@ use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, visit_records};
 fn bounds_each_entry_before_visiting() {
     let mut data = [0; 112];
     for len in 0..=49 {
-        SiftColDeltaEntryHdr {
-            rec_bytes: len,
-            ..Default::default()
-        }
-        .encode(&mut data[64..]);
+        SiftColDeltaEntryHdr { rec_bytes: len, ..Default::default() }.encode(&mut data[64..]);
         let mut visited = false;
         let result = visit_records(&data, 0, 112, |_, _, _| {
             visited = true;
@@ -26,11 +22,7 @@ fn bounds_each_entry_before_visiting() {
 fn resume_and_stop_at_record_boundaries() {
     let mut data = [0; 144];
     for (at, len) in [(64, 48), (112, 32)] {
-        SiftColDeltaEntryHdr {
-            rec_bytes: len,
-            ..Default::default()
-        }
-        .encode(&mut data[at..]);
+        SiftColDeltaEntryHdr { rec_bytes: len, ..Default::default() }.encode(&mut data[at..]);
     }
     for (start, stop, expected) in [
         (0, false, vec![(64, 48), (112, 32)]),

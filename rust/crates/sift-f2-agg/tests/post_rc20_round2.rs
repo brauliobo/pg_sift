@@ -60,17 +60,7 @@ fn map_match_fraction_uses_exact_in_zone_keys_over_global_span() {
         (0.5, 10_000, 50, 100, 199, Some(0), 0.01),
         (1.0, 999, 10, 0, 9, None, 0.1),
     ] {
-        let got = map_match_fraction(
-            time_frac,
-            true,
-            0,
-            mem_max,
-            mem_nkeys,
-            true,
-            mz_min,
-            mz_max,
-            in_zone_keys,
-        );
+        let got = map_match_fraction(time_frac, true, 0, mem_max, mem_nkeys, true, mz_min, mz_max, in_zone_keys);
         assert!((got - expect).abs() < 1e-12, "got={got} expect={expect}");
     }
 }
@@ -95,42 +85,18 @@ fn partial_overlap_exact_override_and_sparse_lookup() {
 
     let mut exact = 0u64;
     for (a0, a1) in [(r1_0, r1_1), (r2_0, r2_1)] {
-        if null_sub_review_in_a_minus_b(
-            a0.finish_bin(CUT, true),
-            a1.finish_bin(CUT, true),
-            MASK_POS,
-            false,
-        ) {
+        if null_sub_review_in_a_minus_b(a0.finish_bin(CUT, true), a1.finish_bin(CUT, true), MASK_POS, false) {
             exact += 1;
         }
     }
     assert_eq!(exact, 1);
-    assert_eq!(
-        classify_null_sub_exact_count(exact, 2),
-        NullSubOverrideDisposition::Override(1)
-    );
-    assert_eq!(
-        classify_null_sub_exact_count(0, 2),
-        NullSubOverrideDisposition::ZeroArm0
-    );
-    assert_eq!(
-        classify_null_sub_exact_count(2, 2),
-        NullSubOverrideDisposition::KeepArm0
-    );
+    assert_eq!(classify_null_sub_exact_count(exact, 2), NullSubOverrideDisposition::Override(1));
+    assert_eq!(classify_null_sub_exact_count(0, 2), NullSubOverrideDisposition::ZeroArm0);
+    assert_eq!(classify_null_sub_exact_count(2, 2), NullSubOverrideDisposition::KeepArm0);
 
     let ov = [
-        NullSubBinOverride {
-            cell: 7,
-            agg: 2,
-            _pad: [0; 3],
-            exact_count: exact,
-        },
-        NullSubBinOverride {
-            cell: 7,
-            agg: 4,
-            _pad: [0; 3],
-            exact_count: 3,
-        },
+        NullSubBinOverride { cell: 7, agg: 2, _pad: [0; 3], exact_count: exact },
+        NullSubBinOverride { cell: 7, agg: 4, _pad: [0; 3], exact_count: 3 },
     ];
     assert_eq!(lookup_null_sub_bin_override(&ov, 7, 2), Some(1));
     assert_eq!(lookup_null_sub_bin_override(&ov, 7, 4), Some(3));

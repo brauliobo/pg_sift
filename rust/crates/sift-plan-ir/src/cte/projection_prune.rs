@@ -5,17 +5,13 @@ use std::collections::{BTreeSet, HashSet};
 
 use crate::cte::projection_driver::{CteProjectionHost, ancestor};
 use crate::pg_ast::{
-    PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_INNER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
-    PG_Q_HAS_DISTINCT, PG_Q_HAS_DISTINCT_ON, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_ROW_SEC,
-    PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_SELECT, PG_RTE_CTE,
-    PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgPtr,
-    find_cte_by_name, list_ptrs, rte_at,
+    PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_INNER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_DISTINCT,
+    PG_Q_HAS_DISTINCT_ON, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
+    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF,
+    PG_RTE_SUBQUERY, PgPtr, find_cte_by_name, list_ptrs, rte_at,
 };
 
-fn prune_unused_subquery_outputs<H: CteProjectionHost>(
-    h: &mut H,
-    q: PgPtr,
-) -> Result<(), H::Error> {
+fn prune_unused_subquery_outputs<H: CteProjectionHost>(h: &mut H, q: PgPtr) -> Result<(), H::Error> {
     h.check_stack_and_int()?;
     let qi = h.query_info(q);
     if qi.setops.is_some() {
@@ -29,9 +25,7 @@ fn prune_unused_subquery_outputs<H: CteProjectionHost>(
         }
         let sub = ri.subquery;
         let sqi = h.query_info(sub);
-        if sqi.setops.is_some()
-            || ((sqi.flags & PG_Q_HAS_DISTINCT) != 0 && (sqi.flags & PG_Q_HAS_DISTINCT_ON) == 0)
-        {
+        if sqi.setops.is_some() || ((sqi.flags & PG_Q_HAS_DISTINCT) != 0 && (sqi.flags & PG_Q_HAS_DISTINCT_ON) == 0) {
             continue;
         }
         let (all, read) = h.cols_read(q, rti)?;
@@ -248,12 +242,8 @@ fn mat_cte_readers_walk<H: CteProjectionHost>(
 
 fn mat_cte_body_prunable<H: CteProjectionHost>(h: &H, body: PgPtr) -> bool {
     let qi = h.query_info(body);
-    const BAD: u32 = PG_Q_HAS_SETOPS
-        | PG_Q_HAS_DISTINCT
-        | PG_Q_HAS_ROWMARKS
-        | PG_Q_HAS_SRFS
-        | PG_Q_HAS_MOD_CTE
-        | PG_Q_HAS_ROW_SEC;
+    const BAD: u32 =
+        PG_Q_HAS_SETOPS | PG_Q_HAS_DISTINCT | PG_Q_HAS_ROWMARKS | PG_Q_HAS_SRFS | PG_Q_HAS_MOD_CTE | PG_Q_HAS_ROW_SEC;
     if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & BAD) != 0 {
         return false;
     }
@@ -298,14 +288,7 @@ fn prune_mat_ctes_query<H: CteProjectionHost>(
         if !has_cand {
             continue;
         }
-        let mut rw = MatReadersState {
-            owner,
-            cte,
-            cte_name: &ci.name,
-            read: BTreeSet::new(),
-            readers: 0,
-            all: false,
-        };
+        let mut rw = MatReadersState { owner, cte, cte_name: &ci.name, read: BTreeSet::new(), readers: 0, all: false };
         let mut scope = Vec::new();
         mat_cte_readers_walk(h, owner, &mut scope, &mut rw)?;
         if rw.readers > 0 && !rw.all {
@@ -340,9 +323,7 @@ fn prune_mat_ctes_query<H: CteProjectionHost>(
     }
     for rte in list_ptrs(h, qi.rtable) {
         let ri = h.rte_info(rte);
-        if ri.kind == PG_RTE_SUBQUERY
-            && prune_mat_ctes_query(h, ri.subquery, root, rls_state, pruned)?
-        {
+        if ri.kind == PG_RTE_SUBQUERY && prune_mat_ctes_query(h, ri.subquery, root, rls_state, pruned)? {
             return Ok(true);
         }
     }
@@ -357,10 +338,7 @@ fn prune_mat_ctes_query<H: CteProjectionHost>(
 }
 
 /// Public entry for `sift_cte_prune_materialized_outputs`.
-pub fn run_prune_materialized_outputs<H: CteProjectionHost>(
-    h: &mut H,
-    q: PgPtr,
-) -> Result<bool, H::Error> {
+pub fn run_prune_materialized_outputs<H: CteProjectionHost>(h: &mut H, q: PgPtr) -> Result<bool, H::Error> {
     if q.is_none() {
         return Ok(false);
     }

@@ -109,12 +109,7 @@ pub fn encode_seek_keys(out: &mut Vec<u8>, kv: &[i64]) {
     }
     let mut fw = 0u32;
     for b in 1..nb {
-        fw = fw.max(bits_of(delta_code(
-            kv[b * SIFT_CGORD_SUB],
-            kv[(b - 1) * SIFT_CGORD_SUB],
-            fzz,
-            scale,
-        )));
+        fw = fw.max(bits_of(delta_code(kv[b * SIFT_CGORD_SUB], kv[(b - 1) * SIFT_CGORD_SUB], fzz, scale)));
     }
     let mut kw = [0u8; SIFT_CGORD_SUBS];
     for (b, kwb) in kw.iter_mut().enumerate().take(nb) {
@@ -142,12 +137,7 @@ pub fn encode_seek_keys(out: &mut Vec<u8>, kv: &[i64]) {
         bits_put(
             &mut fbuf,
             ((b - 1) as u64) * u64::from(fw),
-            delta_code(
-                kv[b * SIFT_CGORD_SUB],
-                kv[(b - 1) * SIFT_CGORD_SUB],
-                fzz,
-                scale,
-            ),
+            delta_code(kv[b * SIFT_CGORD_SUB], kv[(b - 1) * SIFT_CGORD_SUB], fzz, scale),
             fw,
         );
     }
@@ -160,12 +150,7 @@ pub fn encode_seek_keys(out: &mut Vec<u8>, kv: &[i64]) {
         let sb_bytes = (((to - from - 1) as u64) * u64::from(w)).div_ceil(8) as usize;
         let mut sbuf = vec![0u8; sb_bytes + 8];
         for i in (from + 1)..to {
-            bits_put(
-                &mut sbuf,
-                ((i - from - 1) as u64) * u64::from(w),
-                delta_code(kv[i], kv[i - 1], zz, scale),
-                w,
-            );
+            bits_put(&mut sbuf, ((i - from - 1) as u64) * u64::from(w), delta_code(kv[i], kv[i - 1], zz, scale), w);
         }
         out.extend_from_slice(&sbuf[..sb_bytes]);
     }
@@ -193,11 +178,7 @@ pub fn encode_seek_addrs(out: &mut Vec<u8>, kv: &[i64], dv: &[i64]) -> bool {
         for i in (from + 1)..to {
             if kv[i] == kv[i - 1] {
                 gaps &= dv[i] > dv[i - 1];
-                gw = gw.max(bits_of(
-                    (dv[i] as u64)
-                        .wrapping_sub(dv[i - 1] as u64)
-                        .wrapping_sub(1),
-                ));
+                gw = gw.max(bits_of((dv[i] as u64).wrapping_sub(dv[i - 1] as u64).wrapping_sub(1)));
                 ng += 1;
             }
         }
@@ -222,9 +203,7 @@ pub fn encode_seek_addrs(out: &mut Vec<u8>, kv: &[i64], dv: &[i64]) -> bool {
         let mut bit = 0u64;
         for i in from..to {
             if gw != 0xFF && i > from && kv[i] == kv[i - 1] {
-                let gap = (dv[i] as u64)
-                    .wrapping_sub(dv[i - 1] as u64)
-                    .wrapping_sub(1);
+                let gap = (dv[i] as u64).wrapping_sub(dv[i - 1] as u64).wrapping_sub(1);
                 bits_put(&mut sbuf, bit, gap, gw);
                 bit += u64::from(gw);
             } else {
@@ -246,11 +225,7 @@ pub fn encode_pos_chunk(out: &mut Vec<u8>, pv: &[i64]) -> GordChunkEncoded {
     }
     out.extend_from_slice(&(pv[0] as u32).to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
-    GordChunkEncoded {
-        klen,
-        alen: 8,
-        pad: SIFT_CGORD_POS | (1u32 << 8),
-    }
+    GordChunkEncoded { klen, alen: 8, pad: SIFT_CGORD_POS | (1u32 << 8) }
 }
 
 pub fn encode_seek_chunk(out: &mut Vec<u8>, kv: &[i64], av: &[i64]) -> (GordChunkEncoded, bool) {
@@ -268,14 +243,7 @@ pub fn encode_seek_chunk(out: &mut Vec<u8>, kv: &[i64], av: &[i64]) -> (GordChun
     while !out.len().is_multiple_of(8) {
         out.push(0);
     }
-    (
-        GordChunkEncoded {
-            klen,
-            alen,
-            pad: SIFT_CGORD_SEEK | (ob << 8),
-        },
-        ok,
-    )
+    (GordChunkEncoded { klen, alen, pad: SIFT_CGORD_SEEK | (ob << 8) }, ok)
 }
 
 pub fn encode_grp_pack_spans(out: &mut Vec<u8>, gs: &[GordGrpSpan], nvals: u32) -> u32 {
@@ -300,12 +268,7 @@ pub fn encode_grp_pack_spans(out: &mut Vec<u8>, gs: &[GordGrpSpan], nvals: u32) 
     let base_grp = gs[0].group as u64;
     for (i, g) in gs.iter().enumerate() {
         let bit = 64 + (i as u64) * u64::from(gbits + sbits);
-        bits_put(
-            &mut buf,
-            bit,
-            (g.group as u64).wrapping_sub(base_grp),
-            gbits,
-        );
+        bits_put(&mut buf, bit, (g.group as u64).wrapping_sub(base_grp), gbits);
         bits_put(&mut buf, bit + u64::from(gbits), u64::from(g.vstart), sbits);
     }
     out.extend_from_slice(&buf[..total as usize]);

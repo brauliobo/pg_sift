@@ -5,22 +5,20 @@ use sift_pg_base::guard::opt_slice;
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
 
 use sift_pg_bm25::blob::{
-    sift_blob_check, sift_blob_kind, sift_encode, sift_encode_bound, sift_keylist_encode,
-    sift_rs_blob_n, sift_tf_quant, sift_w_for,
+    sift_blob_check, sift_blob_kind, sift_encode, sift_encode_bound, sift_keylist_encode, sift_rs_blob_n,
+    sift_tf_quant, sift_w_for,
 };
 use sift_pg_bm25::chunk::{
-    sift_chunk_check, sift_chunk_count, sift_chunk_encode, sift_chunk_offsets, sift_chunk_pagemask,
-    sift_chunk_width, sift_rs_keylist_decode,
+    sift_chunk_check, sift_chunk_count, sift_chunk_encode, sift_chunk_offsets, sift_chunk_pagemask, sift_chunk_width,
+    sift_rs_keylist_decode,
 };
 use sift_pg_bm25::livebounds_walk::{
-    SiftLive2BoundEntry, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class,
-    sift_rs_doc_rank, sift_rs_verify_live2_bounds, sift_rs_walk_account_term,
+    SiftLive2BoundEntry, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class, sift_rs_doc_rank,
+    sift_rs_verify_live2_bounds, sift_rs_walk_account_term,
 };
 use sift_pg_bm25::merge::sift_rs_merge_irreducible;
 use sift_pg_bm25::pos_phrase::sift_rs_pos_next;
-use sift_pg_bm25::{
-    SIFT_CT_AUTO, SIFT_GROUPED, SIFT_LIST, SiftEncOpts, SiftSegEntry, SiftTermInfo,
-};
+use sift_pg_bm25::{SIFT_CT_AUTO, SIFT_GROUPED, SIFT_LIST, SiftEncOpts, SiftSegEntry, SiftTermInfo};
 
 fn make_tid(blk: u32, off: u32) -> u64 {
     (u64::from(blk) << 16) | u64::from(off)
@@ -37,13 +35,7 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
     assert_eq!(sift_tf_quant(255), 15);
     assert!(sift_encode_bound(10) >= 1000);
 
-    let tids = [
-        make_tid(0, 1),
-        make_tid(0, 5),
-        make_tid(3, 12),
-        make_tid(256, 2),
-        make_tid(512, 9),
-    ];
+    let tids = [make_tid(0, 1), make_tid(0, 5), make_tid(3, 12), make_tid(256, 2), make_tid(512, 9)];
     let mut buf = vec![0u8; sift_encode_bound(tids.len() as u32) + 64];
     // SAFETY: `tids` and `buf` are valid slices.
     let len = unsafe { sift_keylist_encode(tids.as_ptr(), tids.len() as u32, buf.as_mut_ptr()) };
@@ -56,8 +48,7 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
         assert_eq!(sift_rs_blob_n(buf.as_ptr(), &mut err), tids.len() as u32);
         assert!(err.is_null());
         let mut decoded = [0u64; 5];
-        let n =
-            sift_rs_keylist_decode(opt_slice(buf.as_ptr(), len), decoded.as_mut_ptr(), &mut err);
+        let n = sift_rs_keylist_decode(opt_slice(buf.as_ptr(), len), decoded.as_mut_ptr(), &mut err);
         assert!(err.is_null());
         assert_eq!(n, 5);
         assert_eq!(decoded, tids);
@@ -91,21 +82,9 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
 #[test]
 fn merge_pos_and_livebounds_ffi() {
     let segs = [
-        SiftSegEntry {
-            kind: 1,
-            bytes: 100,
-            ..SiftSegEntry::default()
-        },
-        SiftSegEntry {
-            kind: 1,
-            bytes: 200,
-            ..SiftSegEntry::default()
-        },
-        SiftSegEntry {
-            kind: 1,
-            bytes: 950,
-            ..SiftSegEntry::default()
-        },
+        SiftSegEntry { kind: 1, bytes: 100, ..SiftSegEntry::default() },
+        SiftSegEntry { kind: 1, bytes: 200, ..SiftSegEntry::default() },
+        SiftSegEntry { kind: 1, bytes: 950, ..SiftSegEntry::default() },
     ];
     // SAFETY: `segs` is valid.
     let irred = unsafe { sift_rs_merge_irreducible(opt_slice(segs.as_ptr(), 3), 1000) };
@@ -116,32 +95,16 @@ fn merge_pos_and_livebounds_ffi() {
     let (mut cnt, mut last_pos) = (0u32, 0u32);
     // SAFETY: `rec` is valid.
     unsafe {
-        let end = sift_rs_pos_next(
-            rec.as_ptr(),
-            rec.as_ptr().add(rec.len()),
-            &mut cnt,
-            &mut last_pos,
-        );
+        let end = sift_rs_pos_next(rec.as_ptr(), rec.as_ptr().add(rec.len()), &mut cnt, &mut last_pos);
         assert_eq!(end, rec.as_ptr().add(rec.len()));
         assert_eq!((cnt, last_pos), (3, 10));
 
         let out = [
-            SiftLive2BoundEntry {
-                post_off: 100,
-                sb: 1,
-                ..Default::default()
-            },
-            SiftLive2BoundEntry {
-                post_off: 300,
-                sb: 3,
-                ..Default::default()
-            },
+            SiftLive2BoundEntry { post_off: 100, sb: 1, ..Default::default() },
+            SiftLive2BoundEntry { post_off: 300, sb: 3, ..Default::default() },
         ];
         let mut reason = 0;
-        assert_eq!(
-            sift_rs_verify_live2_bounds(opt_slice(out.as_ptr(), 2), 0, 10, &mut reason),
-            -1
-        );
+        assert_eq!(sift_rs_verify_live2_bounds(opt_slice(out.as_ptr(), 2), 0, 10, &mut reason), -1);
 
         let om = [0b1111u64, 0, 0, 0, 0, 0, 0, 0];
         assert_eq!(sift_rs_doc_rank(100, 5, om.as_ptr(), 2), 107);

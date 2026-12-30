@@ -6,14 +6,13 @@ use std::collections::HashMap;
 use crate::distinct::retract_int_distinct;
 use crate::spec::{date_month, trunc_stride, trunc_value};
 use crate::wire::{
-    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum,
-    PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_PER_FACT, SIFT_PDIST_I64_COUNTED,
-    SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST,
-    SIFT_PDIST_INLINE_I64, SIFT_PDIST_MODE_MASK, SIFT_PDIST_PATCHED, SIFT_PDIST_SAT_TOUCHED,
-    SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN, SIFT_PM_HAS_NAN,
-    SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF, SIFT_PM_SUM_OVERFLOW, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, enum_hash,
+    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum, PreaggMeasure,
+    SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS,
+    SIFT_PCUBE_PER_FACT, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED,
+    SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_MODE_MASK, SIFT_PDIST_PATCHED, SIFT_PDIST_SAT_TOUCHED,
+    SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN, SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF,
+    SIFT_PM_HAS_PINF, SIFT_PM_SUM_OVERFLOW, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
+    enum_hash,
 };
 
 use sift_abi::format::SIFT_PCUBE_KIND;
@@ -67,10 +66,7 @@ pub fn mark_subtract_cols(cd: &PreaggCubeDesc, reads: &SubtractReads, want: &mut
             mark(want, cd.dist_leaf[d]);
         }
     }
-    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0
-        && (cd.flags & SIFT_PCUBE_PER_FACT) != 0
-        && reads.per_fact
-    {
+    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 && (cd.flags & SIFT_PCUBE_PER_FACT) != 0 && reads.per_fact {
         mark(want, cd.enum_leaf);
     }
 }
@@ -82,11 +78,7 @@ enum DimValKey<'a> {
     Str(&'a [u8]),
 }
 
-fn cell_key<'a>(
-    cd: &PreaggCubeDesc,
-    cell: &PreaggCell,
-    rv: &'a DeltaRowVals<'a>,
-) -> Option<Vec<DimValKey<'a>>> {
+fn cell_key<'a>(cd: &PreaggCubeDesc, cell: &PreaggCell, rv: &'a DeltaRowVals<'a>) -> Option<Vec<DimValKey<'a>>> {
     let nd = usize::from(cd.ndims);
     let mut out = Vec::with_capacity(nd);
     for d in 0..nd {
@@ -124,9 +116,7 @@ fn row_key<'a>(
                 None => out.push(DimValKey::Null),
             }
         } else {
-            let is_n = rv.dim_null[d]
-                .and_then(|arr| arr.get(d_idx).copied())
-                .unwrap_or(true);
+            let is_n = rv.dim_null[d].and_then(|arr| arr.get(d_idx).copied()).unwrap_or(true);
             if is_n {
                 out.push(DimValKey::Null);
             } else {
@@ -138,17 +128,10 @@ fn row_key<'a>(
     Some(out)
 }
 
-fn take_extrema(
-    pm: &mut PreaggMeasure,
-    eq_min: bool,
-    eq_max: bool,
-    uniform: bool,
-    read: bool,
-) -> bool {
+fn take_extrema(pm: &mut PreaggMeasure, eq_min: bool, eq_max: bool, uniform: bool, read: bool) -> bool {
     let nmin = pm.extreme_count(SIFT_PM_COUNT_SHIFT_MIN);
     let nmax = pm.extreme_count(SIFT_PM_COUNT_SHIFT_MAX);
-    if read && !uniform && pm.count_nonnull > 1 && ((eq_min && nmin <= 1) || (eq_max && nmax <= 1))
-    {
+    if read && !uniform && pm.count_nonnull > 1 && ((eq_min && nmin <= 1) || (eq_max && nmax <= 1)) {
         return false;
     }
     if eq_min && nmin > 0 {
@@ -175,8 +158,7 @@ fn take_int(pm: &mut PreaggMeasure, x: i64, minmax: bool) -> bool {
 }
 
 fn f8_same(a: f64, b: f64) -> bool {
-    a.to_bits() == b.to_bits()
-        || (a == 0.0 && b == 0.0 && a.is_sign_positive() == b.is_sign_positive())
+    a.to_bits() == b.to_bits() || (a == 0.0 && b == 0.0 && a.is_sign_positive() == b.is_sign_positive())
 }
 
 fn take_float(pm: &mut PreaggMeasure, x: f64, sum_read: bool, minmax: bool) -> bool {
@@ -193,16 +175,9 @@ fn take_float(pm: &mut PreaggMeasure, x: f64, sum_read: bool, minmax: bool) -> b
         let sum_lo = f64::from_bits(pm.words[1]);
         let v = -x;
         let t = sum_hi + v;
-        let lo = sum_lo
-            + if sum_hi.abs() >= v.abs() {
-                (sum_hi - t) + v
-            } else {
-                (v - t) + sum_hi
-            };
+        let lo = sum_lo + if sum_hi.abs() >= v.abs() { (sum_hi - t) + v } else { (v - t) + sum_hi };
         if pm.scale_or_special != 0
-            || (pm.flags
-                & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_SUM_OVERFLOW))
-                != 0
+            || (pm.flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_SUM_OVERFLOW)) != 0
             || !sum_hi.is_finite()
             || !sum_lo.is_finite()
             || !t.is_finite()
@@ -263,21 +238,11 @@ impl SubFactAcc {
     }
 
     fn f8_mean(&self, m: usize) -> f64 {
-        crate::fold::exact::f8_running_mean(
-            self.fsum[m],
-            self.fcomp[m],
-            self.foverflow[m],
-            self.cnt[m],
-        )
+        crate::fold::exact::f8_running_mean(self.fsum[m], self.fcomp[m], self.foverflow[m], self.cnt[m])
     }
 }
 
-fn flush_sub_facts(
-    cd: &PreaggCubeDesc,
-    cells: &mut [PreaggCell],
-    reads: &SubtractReads,
-    sfa: &[SubFactAcc],
-) -> bool {
+fn flush_sub_facts(cd: &PreaggCubeDesc, cells: &mut [PreaggCell], reads: &SubtractReads, sfa: &[SubFactAcc]) -> bool {
     for a in sfa {
         let cell = &mut cells[a.cidx];
         if cell.fact_count == 0 {
@@ -376,12 +341,7 @@ fn subtract_entry(
                 let Some(&fv) = rv.meas_f64[m].and_then(|s| s.get(mi)) else {
                     return false;
                 };
-                take_float(
-                    &mut cell.measures[m],
-                    fv,
-                    ((reads.float_sum >> m) & 1) != 0,
-                    minmax,
-                )
+                take_float(&mut cell.measures[m], fv, ((reads.float_sum >> m) & 1) != 0, minmax)
             } else {
                 let Some(&iv) = rv.meas_i64[m].and_then(|s| s.get(mi)) else {
                     return false;
@@ -440,20 +400,13 @@ fn subtract_entry(
             continue;
         }
         let di = if is_elem_d { e_i } else { r_i };
-        if rv.dist_null[d]
-            .and_then(|s| s.get(di).copied())
-            .unwrap_or(true)
-        {
+        if rv.dist_null[d].and_then(|s| s.get(di).copied()).unwrap_or(true) {
             continue;
         }
         let Some(&dv) = rv.dist_i64[d].and_then(|s| s.get(di)) else {
             return false;
         };
-        let dslot = if cd.bin_meas != 0 {
-            d * (SIFT_PAG_NBINS + 1) + bin
-        } else {
-            d
-        };
+        let dslot = if cd.bin_meas != 0 { d * (SIFT_PAG_NBINS + 1) + bin } else { d };
         let Some(&dref) = cell.dists.get(dslot) else {
             return false;
         };
@@ -507,20 +460,7 @@ where
             let di = [i; SIFT_PREAGG_MAX_DIMS];
             let k = row_key(cd, rv, &di, 0)?;
             let &cidx = index.get(&k)?;
-            if !subtract_entry(
-                cd,
-                &mut cells[cidx],
-                cidx,
-                rv,
-                reads,
-                emeas,
-                edist,
-                eenum,
-                &mut dw,
-                None,
-                i,
-                i,
-            ) {
+            if !subtract_entry(cd, &mut cells[cidx], cidx, rv, reads, emeas, edist, eenum, &mut dw, None, i, i) {
                 return None;
             }
             continue;
@@ -556,30 +496,14 @@ where
                 let sf = if per_fact {
                     let slot = *sf_map.entry(cidx).or_insert_with(|| {
                         let p = sfa.len();
-                        sfa.push(SubFactAcc {
-                            cidx,
-                            ..SubFactAcc::default()
-                        });
+                        sfa.push(SubFactAcc { cidx, ..SubFactAcc::default() });
                         p
                     });
                     Some(&mut sfa[slot])
                 } else {
                     None
                 };
-                if !subtract_entry(
-                    cd,
-                    &mut cells[cidx],
-                    cidx,
-                    rv,
-                    reads,
-                    emeas,
-                    edist,
-                    eenum,
-                    &mut dw,
-                    sf,
-                    i,
-                    e_i,
-                ) {
+                if !subtract_entry(cd, &mut cells[cidx], cidx, rv, reads, emeas, edist, eenum, &mut dw, sf, i, e_i) {
                     return None;
                 }
                 e_i += 1;
@@ -596,11 +520,7 @@ where
     for ((cidx, dslot), mut taken) in work_items {
         taken.sort_unstable();
         let dref = cells[cidx].dists[dslot];
-        let raw_bytes = if dref.len > 0 {
-            read_dist_bytes(dref)?
-        } else {
-            Vec::new()
-        };
+        let raw_bytes = if dref.len > 0 { read_dist_bytes(dref)? } else { Vec::new() };
         let mut tmp_out = Vec::new();
         let (mut kept, sat) = retract_int_distinct(&mut tmp_out, &dref, &raw_bytes, &taken).ok()?;
         if kept.len > 0 {
@@ -625,10 +545,7 @@ pub fn repatch_granule_cells(
     values: &[i64],
     isnull: &[bool],
 ) -> bool {
-    if cd.nsketches != 0
-        || cd.meas_kind_at(m) != Some(MeasKind::Int64)
-        || (cd.flags & SIFT_PCUBE_PER_FACT) != 0
-    {
+    if cd.nsketches != 0 || cd.meas_kind_at(m) != Some(MeasKind::Int64) || (cd.flags & SIFT_PCUBE_PER_FACT) != 0 {
         return false;
     }
     let mut index: HashMap<Vec<DimValKey<'_>>, usize> = HashMap::with_capacity(cells.len());
@@ -699,9 +616,8 @@ pub fn dv_granule_newly_dead(
     dead_max: usize,
     dead_pct: u32,
 ) -> Option<Vec<u16>> {
-    let delta_ok = |nd: usize| -> bool {
-        nd <= dead_max && (nd as u64) * 100 <= u64::from(nrows) * u64::from(dead_pct)
-    };
+    let delta_ok =
+        |nd: usize| -> bool { nd <= dead_max && (nd as u64) * 100 <= u64::from(nrows) * u64::from(dead_pct) };
     if cur.is_empty() {
         return prior.is_empty().then(Vec::new);
     }

@@ -1,8 +1,8 @@
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
-    SCV_I32, SCV_I64, SIFT_SRC_MAX_BOUNDS, SIFT_SRC_MAX_SETS, SSN_ISNULL, SiftF1RangeC,
-    SiftF1ScanC, SiftSrcBoundC, rd_begin_try, rd_nsb_try, sift_col_set_bound, sift_srcfold_nranges,
-    sift_srcfold_nsets, srcfold_bounds_try, srcfold_range_try,
+    SCV_I32, SCV_I64, SIFT_SRC_MAX_BOUNDS, SIFT_SRC_MAX_SETS, SSN_ISNULL, SiftF1RangeC, SiftF1ScanC, SiftSrcBoundC,
+    rd_begin_try, rd_nsb_try, sift_col_set_bound, sift_srcfold_nranges, sift_srcfold_nsets, srcfold_bounds_try,
+    srcfold_range_try,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -19,11 +19,7 @@ fn int_leaf(s: &SiftF1SrcC, slot: c_int) -> *const SiftSrcLeafC {
         return ptr::null();
     }
     let lr = unsafe { &*l };
-    if lr.wide || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64) {
-        ptr::null()
-    } else {
-        l
-    }
+    if lr.wide || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64) { ptr::null() } else { l }
 }
 unsafe fn bound_entry(
     l: &SiftSrcLeafC,
@@ -64,22 +60,13 @@ unsafe fn set_entry(
 ) -> Result<bool, SiftError> {
     unsafe {
         let nranges = sift_srcfold_nranges(quals, set);
-        let kids = pg_alloc(
-            ptr::null_mut(),
-            (nranges.max(1) as usize) * size_of::<SiftSrcPruneC>(),
-            8,
-            false,
-        )? as *mut SiftSrcPruneC;
+        let kids = pg_alloc(ptr::null_mut(), (nranges.max(1) as usize) * size_of::<SiftSrcPruneC>(), 8, false)?
+            as *mut SiftSrcPruneC;
         for i in 0..nranges {
-            let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] =
-                sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
             let nb = srcfold_range_try(quals.cast(), set, i, bd.as_mut_ptr())?;
-            let ands = pg_alloc(
-                ptr::null_mut(),
-                (nb.max(1) as usize) * size_of::<SiftSrcPruneC>(),
-                8,
-                false,
-            )? as *mut SiftSrcPruneC;
+            let ands = pg_alloc(ptr::null_mut(), (nb.max(1) as usize) * size_of::<SiftSrcPruneC>(), 8, false)?
+                as *mut SiftSrcPruneC;
             let mut n: c_int = 0;
             for b in bd.iter().take(nb.max(0) as usize) {
                 let l = int_leaf(&*s, b.slot);
@@ -158,24 +145,15 @@ fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
         }
     }
 }
-pub(crate) unsafe fn f1_src_prune_begin_impl(
-    s: *mut SiftF1SrcC,
-    scan: &SiftF1ScanC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_src_prune_begin_impl(s: *mut SiftF1SrcC, scan: &SiftF1ScanC) -> Result<(), SiftError> {
     unsafe {
         let sp = &mut *s;
         let (rd, src, quals, is_table) = (sp.rd, sp.src, sp.quals as *const u8, sp.r#in.is_table);
         let nsb = rd_nsb_try(rd, src)?;
         let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
-        let prune = pg_alloc(
-            ptr::null_mut(),
-            cap.max(1) * size_of::<SiftSrcPruneC>(),
-            8,
-            true,
-        )? as *mut SiftSrcPruneC;
+        let prune = pg_alloc(ptr::null_mut(), cap.max(1) * size_of::<SiftSrcPruneC>(), 8, true)? as *mut SiftSrcPruneC;
         let prune_sl = sift_pg_base::guard::opt_slice_mut(prune, cap);
-        let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] =
-            sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut nb: c_int = 0;
         if !quals.is_null() {
             nb = srcfold_bounds_try(quals.cast(), bound.as_mut_ptr())?;
@@ -230,14 +208,7 @@ pub(crate) unsafe fn f1_source_range_impl(
             )));
         }
         let nsb = rd_nsb_try(sp.rd, sp.src)?;
-        rd_begin_try(
-            sp.rd,
-            sp.src,
-            range.sb_lo,
-            range.sb_hi.min(nsb),
-            sp.prune,
-            sp.nprune,
-        )
+        rd_begin_try(sp.rd, sp.src, range.sb_lo, range.sb_hi.min(nsb), sp.prune, sp.nprune)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_source_range(

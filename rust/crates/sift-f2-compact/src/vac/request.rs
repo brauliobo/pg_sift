@@ -156,11 +156,7 @@ pub fn scan_unsealed_parts<H: VacSealHost>(
             }
         }
     }
-    Ok(UnsealedScanOut {
-        needs_commit: dv_due || !sealable.is_empty(),
-        all_settled,
-        sealable,
-    })
+    Ok(UnsealedScanOut { needs_commit: dv_due || !sealable.is_empty(), all_settled, sealable })
 }
 
 /// Applies DV settling and sealing under the partition lock (`sift_f2_vac_settle_or_seal_parts`).
@@ -174,11 +170,7 @@ pub fn apply_settle_or_seal_parts<H: VacSealHost>(
     has_seal_hc: bool,
     prechecked: &[(u64, u32)],
 ) -> Result<usize, SiftError> {
-    let want: HashSet<u64> = if all {
-        HashSet::new()
-    } else {
-        gens.iter().copied().collect()
-    };
+    let want: HashSet<u64> = if all { HashSet::new() } else { gens.iter().copied().collect() };
     let mut nupdate = 0usize;
     for (idx, p) in parts.iter().enumerate() {
         if !all && !want.contains(&p.part_gen) {
@@ -209,17 +201,9 @@ pub fn apply_settle_or_seal_parts<H: VacSealHost>(
 }
 
 /// Computes the settled-L0 keep mask and crowded flag (`select_settled_l0` in `plan.c`).
-pub fn select_settled_l0_indices(
-    levels: &[u8],
-    settled: &[bool],
-    l0_max: u32,
-) -> Option<(Vec<usize>, bool)> {
+pub fn select_settled_l0_indices(levels: &[u8], settled: &[bool], l0_max: u32) -> Option<(Vec<usize>, bool)> {
     let (mask, crowded) = vac_select_settled_l0_mask(levels, settled, l0_max)?;
-    let indices: Vec<usize> = mask
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &k)| k.then_some(i))
-        .collect();
+    let indices: Vec<usize> = mask.iter().enumerate().filter_map(|(i, &k)| k.then_some(i)).collect();
     Some((indices, crowded))
 }
 

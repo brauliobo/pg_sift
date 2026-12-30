@@ -60,12 +60,7 @@ impl ScopePartEpochHdr {
         if usize::from(nepochs) > SCOPE_PART_EPOCHS_MAX {
             return Err(corrupt("SEC_SCOPE_PART_EPOCHS nepochs exceeds maximum"));
         }
-        Ok(Self {
-            magic,
-            version,
-            nepochs,
-            flags,
-        })
+        Ok(Self { magic, version, nepochs, flags })
     }
 }
 
@@ -129,16 +124,11 @@ impl ScopePartEpochEntry {
 }
 
 /// Encodes `epochs` into a `SEC_SCOPE_PART_EPOCHS` (`SPE1` v1) wire buffer.
-pub fn encode_part_epochs(
-    epochs: &[ScopePartEpochEntry],
-    flags: u32,
-) -> Result<Vec<u8>, SiftError> {
+pub fn encode_part_epochs(epochs: &[ScopePartEpochEntry], flags: u32) -> Result<Vec<u8>, SiftError> {
     if epochs.len() > SCOPE_PART_EPOCHS_MAX {
         return Err(corrupt("SEC_SCOPE_PART_EPOCHS exceeds maximum epoch count"));
     }
-    let mut out = Vec::with_capacity(
-        ScopePartEpochHdr::WIRE_SIZE + epochs.len() * ScopePartEpochEntry::WIRE_SIZE,
-    );
+    let mut out = Vec::with_capacity(ScopePartEpochHdr::WIRE_SIZE + epochs.len() * ScopePartEpochEntry::WIRE_SIZE);
     ScopePartEpochHdr {
         magic: SCOPE_PART_EPOCHS_MAGIC,
         version: SCOPE_PART_EPOCHS_VERSION,
@@ -153,41 +143,29 @@ pub fn encode_part_epochs(
 }
 
 /// Decodes a `SEC_SCOPE_PART_EPOCHS` (`SPE1` v1) wire buffer into header and epoch entries.
-pub fn decode_part_epochs(
-    bytes: &[u8],
-) -> Result<(ScopePartEpochHdr, Vec<ScopePartEpochEntry>), SiftError> {
+pub fn decode_part_epochs(bytes: &[u8]) -> Result<(ScopePartEpochHdr, Vec<ScopePartEpochEntry>), SiftError> {
     let hdr = ScopePartEpochHdr::decode(bytes)?;
     let n = usize::from(hdr.nepochs);
     let expected_len = ScopePartEpochHdr::WIRE_SIZE + n * ScopePartEpochEntry::WIRE_SIZE;
     if bytes.len() != expected_len {
-        return Err(corrupt(
-            "SEC_SCOPE_PART_EPOCHS payload length does not match nepochs",
-        ));
+        return Err(corrupt("SEC_SCOPE_PART_EPOCHS payload length does not match nepochs"));
     }
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         let off = ScopePartEpochHdr::WIRE_SIZE + i * ScopePartEpochEntry::WIRE_SIZE;
-        out.push(ScopePartEpochEntry::decode(
-            &bytes[off..off + ScopePartEpochEntry::WIRE_SIZE],
-        )?);
+        out.push(ScopePartEpochEntry::decode(&bytes[off..off + ScopePartEpochEntry::WIRE_SIZE])?);
     }
     Ok((hdr, out))
 }
 
 /// Selects indices of epochs whose `[min_day, max_day]` overlaps `[lo_day, hi_day]` in O(K).
-pub fn select_overlapping_epochs(
-    epochs: &[ScopePartEpochEntry],
-    lo_day: i32,
-    hi_day: i32,
-) -> Vec<usize> {
+pub fn select_overlapping_epochs(epochs: &[ScopePartEpochEntry], lo_day: i32, hi_day: i32) -> Vec<usize> {
     if lo_day > hi_day {
         return Vec::new();
     }
     let selected: Vec<_> = (epochs.iter().enumerate())
         .into_iter()
-        .filter_map(|(i, ep)| {
-            (ep.min_day <= ep.max_day && ep.max_day >= lo_day && ep.min_day <= hi_day).then(|| i)
-        })
+        .filter_map(|(i, ep)| (ep.min_day <= ep.max_day && ep.max_day >= lo_day && ep.min_day <= hi_day).then(|| i))
         .collect();
     selected
 }

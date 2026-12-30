@@ -1,7 +1,6 @@
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, cm_rel_info, sift_cpg_get_attnum,
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc,
-    sift_cpg_pfree, sift_cpg_rel_close,
+    ACCESS_SHARE_LOCK, NO_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_index_close,
+    sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close,
 };
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::table::sift_rs_col_ops_for_build;
@@ -20,9 +19,7 @@ pub unsafe fn sift_r3_col_vacuum_stats_try(
     if !stats.is_null() {
         return Ok(stats.cast());
     }
-    host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_cpg_palloc(sift_cpg_mcxt_current().cast(), 128, true, out, eb)
-    })
+    host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_palloc(sift_cpg_mcxt_current().cast(), 128, true, out, eb) })
 }
 #[derive(Copy, Clone, Debug)]
 pub struct CostEstimateOut {
@@ -66,26 +63,18 @@ pub fn sift_r3_lock_build_ops_info_try() -> Result<(bool, bool, *const c_void), 
         Ok((flags.journal_ready, flags.tracks_addresses, ops))
     }
 }
-pub unsafe fn sift_r3_lock_stmt_idxname(
-    stmt: *const sift_abi::handles::IndexStmt,
-) -> *const c_char {
+pub unsafe fn sift_r3_lock_stmt_idxname(stmt: *const sift_abi::handles::IndexStmt) -> *const c_char {
     let index_statement = unsafe { access::sift_cm_index_statement((stmt as *mut u8).cast()) };
     index_statement.name.cast()
 }
 pub fn sift_r3_lock_is_plain_heap_am_try(oid: u32) -> Result<bool, SiftError> {
-    let am = host_out(0u64, |out, eb| unsafe {
-        access::sift_cm_relation_am(u64::from(oid), out, eb)
-    })?;
+    let am = host_out(0u64, |out, eb| unsafe { access::sift_cm_relation_am(u64::from(oid), out, eb) })?;
     Ok(am == 2) // HEAP_TABLE_AM_OID = 2
 }
 pub fn sift_r3_lock_held_by_me(oid: u32, mode: c_int) -> bool {
     unsafe { access::sift_cm_lock_held(oid, mode) }
 }
-unsafe fn map_palloc_free<S: Copy, D>(
-    src: *mut S,
-    n: usize,
-    f: impl Fn(S) -> D,
-) -> Result<(*mut D, c_int), SiftError> {
+unsafe fn map_palloc_free<S: Copy, D>(src: *mut S, n: usize, f: impl Fn(S) -> D) -> Result<(*mut D, c_int), SiftError> {
     unsafe {
         if n == 0 {
             if !src.is_null() {
@@ -93,8 +82,7 @@ unsafe fn map_palloc_free<S: Copy, D>(
             }
             return Ok((ptr::null_mut(), 0));
         }
-        let dst = crate::pg_prim::palloc_cur_res::<D>(n, false)
-            .inspect_err(|_| sift_cpg_pfree(src.cast()))?;
+        let dst = crate::pg_prim::palloc_cur_res::<D>(n, false).inspect_err(|_| sift_cpg_pfree(src.cast()))?;
         for (i, &v) in sift_pg_base::guard::opt_slice(src, n).iter().enumerate() {
             dst.add(i).write(f(v));
         }
@@ -108,12 +96,7 @@ pub unsafe fn sift_r3_lock_collect_auto_parents_try(
 ) -> Result<(*mut CParentKey, c_int), SiftError> {
     unsafe {
         let (mut c_i1, mut c_p1) = (0i64, ptr::null_mut());
-        host_result!(access::sift_cm_auto_parents(
-            u64::from(child),
-            stmt.cast(),
-            &mut c_p1,
-            &mut c_i1
-        ))?;
+        host_result!(access::sift_cm_auto_parents(u64::from(child), stmt.cast(), &mut c_p1, &mut c_i1))?;
         map_palloc_free(c_p1.cast::<u64>(), c_i1 as usize, |v| CParentKey {
             table: (v >> 16) as u32,
             att: (v & 0xffff) as u16 as i16,
@@ -138,13 +121,7 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
             let mut n = 0usize;
             for &spec in entries {
                 let s = *spec;
-                let p = crate::common::resolve_scope_rel(
-                    child,
-                    s.parent_schema,
-                    s.parent_table,
-                    NO_LOCK,
-                    true,
-                )?;
+                let p = crate::common::resolve_scope_rel(child, s.parent_schema, s.parent_table, NO_LOCK, true)?;
                 if p == 0 || p == child {
                     continue;
                 }
@@ -163,23 +140,14 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
 fn parent_held_strong(relid: u32) -> Result<bool, SiftError> {
     unsafe {
         let (mut c_i2, mut c_p0) = (0i64, ptr::null_mut());
-        host_result!(access::sift_cm_lock_conflicts(
-            u64::from(relid),
-            ROW_EXCLUSIVE_LOCK,
-            &mut c_p0,
-            &mut c_i2
-        ))?;
+        host_result!(access::sift_cm_lock_conflicts(u64::from(relid), ROW_EXCLUSIVE_LOCK, &mut c_p0, &mut c_i2))?;
         if !c_p0.is_null() {
             sift_cpg_pfree(c_p0);
         }
         Ok(c_i2 > 0)
     }
 }
-pub unsafe fn sift_r3_lock_prelock_parent_try(
-    table: u32,
-    att: i16,
-    ops: *const c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: *const c_void) -> Result<(), SiftError> {
     unsafe {
         if sift_r3_lock_held_by_me(table, SHARE_LOCK) || parent_held_strong(table)? {
             return Ok(());
@@ -199,17 +167,13 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
             if pidx == 0 {
                 return Ok(());
             }
-            let idx = host_out(ptr::null_mut(), |out, eb| {
-                sift_cpg_index_open(pidx, ACCESS_SHARE_LOCK, out, eb)
-            })?;
-            let ready = host_out(false, |out, eb| {
-                access::sift_cm_journal_ready(ops.cast_mut(), parent, idx.cast(), out, eb)
-            });
+            let idx = host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(pidx, ACCESS_SHARE_LOCK, out, eb))?;
+            let ready =
+                host_out(false, |out, eb| access::sift_cm_journal_ready(ops.cast_mut(), parent, idx.cast(), out, eb));
             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
             if !ready? && !parent_held_strong(table)? {
-                let acquired = host_out(false, |out, eb| {
-                    access::sift_cm_try_lock(parent, i64::from(SHARE_LOCK), out, eb)
-                })?;
+                let acquired =
+                    host_out(false, |out, eb| access::sift_cm_try_lock(parent, i64::from(SHARE_LOCK), out, eb))?;
                 if !acquired && !parent_held_strong(table)? {
                     host_result!(access::sift_cm_lock(parent, i64::from(SHARE_LOCK)))?;
                 }
@@ -220,18 +184,10 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
         run
     }
 }
-pub fn sift_r3_lock_get_conflicts_try(
-    relid: u32,
-    mode: c_int,
-) -> Result<(*mut CVxidConflict, c_int), SiftError> {
+pub fn sift_r3_lock_get_conflicts_try(relid: u32, mode: c_int) -> Result<(*mut CVxidConflict, c_int), SiftError> {
     unsafe {
         let (mut c_i2, mut c_p0) = (0i64, ptr::null_mut());
-        host_result!(access::sift_cm_lock_conflicts(
-            u64::from(relid),
-            i64::from(mode),
-            &mut c_p0,
-            &mut c_i2
-        ))?;
+        host_result!(access::sift_cm_lock_conflicts(u64::from(relid), i64::from(mode), &mut c_p0, &mut c_i2))?;
         let count = c_i2 as usize;
         #[repr(C)]
         #[derive(Copy, Clone)]
@@ -246,10 +202,7 @@ pub fn sift_r3_lock_get_conflicts_try(
         })
     }
 }
-pub unsafe fn sift_r3_lock_evtrig_parsetree(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out_ok: &mut bool,
-) -> *mut c_void {
+pub unsafe fn sift_r3_lock_evtrig_parsetree(fcinfo: *mut sift_abi::HostCallInfo, out_ok: &mut bool) -> *mut c_void {
     unsafe {
         let trigger_info = access::sift_cm_trigger_info(fcinfo.cast());
         *out_ok = trigger_info.event_trigger;
@@ -258,14 +211,7 @@ pub unsafe fn sift_r3_lock_evtrig_parsetree(
 }
 pub unsafe fn cm_peek_format(idx: *mut HostRel) -> Result<(u64, u16, u64), SiftError> {
     let (mut c_u0, mut c_u1, mut c_u2) = (0u64, 0u64, 0u64);
-    unsafe {
-        host_result!(access::sift_cm_peek_format(
-            idx.cast(),
-            &mut c_u0,
-            &mut c_u1,
-            &mut c_u2
-        ))?
-    };
+    unsafe { host_result!(access::sift_cm_peek_format(idx.cast(), &mut c_u0, &mut c_u1, &mut c_u2))? };
     Ok((c_u0, c_u1 as u16, c_u2))
 }
 sift_pg_base::pg_status! {
@@ -289,9 +235,7 @@ sift_pg_base::pg_status! {
 
 #[inline]
 pub unsafe fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::UnlockRelationOid(oid, mode))
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::UnlockRelationOid(oid, mode)) }
 }
 
 #[inline]

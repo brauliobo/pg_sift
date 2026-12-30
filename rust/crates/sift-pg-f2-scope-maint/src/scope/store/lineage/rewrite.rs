@@ -22,8 +22,8 @@ pub struct CSiftEntRoutePartsHdr {
 const _: () = assert!(size_of::<CSiftEntRoutePartTriple>() == 12);
 const _: () = assert!(size_of::<CSiftEntRoutePartsHdr>() == 16);
 use crate::scope::store::handoff_rt::{
-    sift_f2b_hook_ent_route_invariant, sift_f2b_hook_ent_route_rewrite_hdr,
-    sift_f2b_hook_handoff_plan_swaps, sift_f2b_hook_scope_write_pad,
+    sift_f2b_hook_ent_route_invariant, sift_f2b_hook_ent_route_rewrite_hdr, sift_f2b_hook_handoff_plan_swaps,
+    sift_f2b_hook_scope_write_pad,
 };
 fn copy_section_stream(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -34,9 +34,7 @@ fn copy_section_stream(
     let mut buf = vec![0u8; LINEAGE_COPY_CHUNK];
     while len > 0 {
         let take = len.min(buf.len() as u64);
-        unsafe {
-            crate::scope::store::common::read_section_into(src, off, take, buf.as_mut_ptr().cast())
-        }?;
+        unsafe { crate::scope::store::common::read_section_into(src, off, take, buf.as_mut_ptr().cast()) }?;
         unsafe { crate::scope::store::common::write_scope_data(out, buf.as_ptr().cast(), take) }?;
         off += take;
         len -= take;
@@ -67,12 +65,7 @@ fn read_typed_vec<T: Copy + Default>(
     let mut v = vec![T::default(); n];
     if n > 0 {
         unsafe {
-            crate::scope::store::read_section_into(
-                sec,
-                off,
-                (n * size_of::<T>()) as u64,
-                v.as_mut_ptr().cast(),
-            )
+            crate::scope::store::read_section_into(sec, off, (n * size_of::<T>()) as u64, v.as_mut_ptr().cast())
         }?;
     }
     Ok(v)
@@ -86,12 +79,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         let mut swaps_ptr = ptr::null();
         let mut nswaps = 0u32;
         let mut new_max_gen = 0u64;
-        sift_f2b_hook_handoff_plan_swaps(
-            plan.cast(),
-            &mut swaps_ptr,
-            &mut nswaps,
-            &mut new_max_gen,
-        );
+        sift_f2b_hook_handoff_plan_swaps(plan.cast(), &mut swaps_ptr, &mut nswaps, &mut new_max_gen);
         let swaps = if nswaps > 0 && !swaps_ptr.is_null() {
             sift_pg_base::guard::opt_slice(swaps_ptr, nswaps as usize)
         } else {
@@ -102,15 +90,8 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         let hdr_size = {
             let mut __ho_val = 0u64;
             let output = &mut __ho_val;
-            (sift_f2b_hook_ent_route_rewrite_hdr(
-                out,
-                old_sec,
-                new_max_gen,
-                &mut base_len,
-                &mut has_parts,
-                output,
-            ))
-            .map(|()| __ho_val)
+            (sift_f2b_hook_ent_route_rewrite_hdr(out, old_sec, new_max_gen, &mut base_len, &mut has_parts, output))
+                .map(|()| __ho_val)
         }?;
         if hdr_size == 0 {
             let sec_len = (*old_sec).len;
@@ -142,9 +123,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
             match new_gens.binary_search(&mg) {
                 Ok(idx) => old_to_new.push(idx as u32),
                 Err(_) => {
-                    return sift_f2b_hook_ent_route_invariant(
-                        c"handoff ent_route: resolved part_gen missing".as_ptr(),
-                    );
+                    return sift_f2b_hook_ent_route_invariant(c"handoff ent_route: resolved part_gen missing".as_ptr());
                 }
             }
         }
@@ -152,9 +131,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         let mut triples: Vec<CSiftEntRoutePartTriple> = read_typed_vec(old_sec, triples_off, nent)?;
         for t in &mut triples {
             if t.part_idx >= ph.nparts {
-                return sift_f2b_hook_ent_route_invariant(
-                    c"handoff ent_route: part_idx out of range".as_ptr(),
-                );
+                return sift_f2b_hook_ent_route_invariant(c"handoff ent_route: part_idx out of range".as_ptr());
             }
             t.part_idx = old_to_new[t.part_idx as usize];
         }

@@ -5,14 +5,14 @@ use super::two_level::{
 use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::matching::pairs::cte_query;
+use crate::plan::scope::periods::PgInterval;
 use crate::plan::scope::periods::period_rel_rows;
 use crate::plan::scope::periods::window::{compile_window_qual, const_day_int_val, const_interval_val};
-use crate::plan::scope::periods::PgInterval;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    bms_is_member, expr_eq, lappend, list_concat, list_len, list_nth, list_nth_int, pg_alloc_typed,
-    rel_at, rte_fetch, strip_relabel, tag,
+    bms_is_member, expr_eq, lappend, list_concat, list_len, list_nth, list_nth_int, pg_alloc_typed, rel_at, rte_fetch,
+    strip_relabel, tag,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -25,11 +25,7 @@ pub(super) fn eval_to_const(expr: u64) -> Result<Option<u64>, SiftError> {
     }
     let folded = ptr_addr(nodes::eval_const(addr_ptr(expr))?);
     let (ft, fbare) = strip_relabel(folded)?;
-    if ft == ST_CONST {
-        Ok(Some(fbare))
-    } else {
-        Ok(None)
-    }
+    if ft == ST_CONST { Ok(Some(fbare)) } else { Ok(None) }
 }
 
 pub(super) fn extract_const_rows(
@@ -75,10 +71,7 @@ pub(super) fn period_shifts_eq(
     let pb: *const PgInterval = b.cast();
     let (a_ps, b_ps) = unsafe { (crate::guard::opt_slice(pa, n), crate::guard::opt_slice(pb, n)) };
     a_ps.len() == b_ps.len()
-        && a_ps
-            .iter()
-            .zip(b_ps.iter())
-            .all(|(x, y)| x.month == y.month && x.day == y.day && x.time == y.time)
+        && a_ps.iter().zip(b_ps.iter()).all(|(x, y)| x.month == y.month && x.day == y.day && x.time == y.time)
 }
 
 fn append_list_copy(base: u64, extra: u64) -> Result<u64, SiftError> {
@@ -133,18 +126,10 @@ pub(super) fn find_period_rel(
             }
         }
     }
-    if period_rel.is_null() {
-        Ok(None)
-    } else {
-        Ok(Some((period_rel, union_rows)))
-    }
+    if period_rel.is_null() { Ok(None) } else { Ok(Some((period_rel, union_rows))) }
 }
 
-fn collect_union_const_rows(
-    q: *mut sift_abi::PgNode,
-    n: u64,
-    rows: &mut Vec<Vec<u64>>,
-) -> Result<bool, SiftError> {
+fn collect_union_const_rows(q: *mut sift_abi::PgNode, n: u64, rows: &mut Vec<Vec<u64>>) -> Result<bool, SiftError> {
     walk_union_all_rtrefs(n, &mut |rti| {
         if rows.len() >= 16 {
             return Ok(false);
@@ -214,11 +199,7 @@ pub(super) fn extract_union_period_rows(
     }
     let q = if kind == RTE_KIND_SUBQUERY {
         let sr: *mut sift_abi::PgNode = addr_ptr(scope_pg::relation_size(rel)?[3]);
-        if !sr.is_null() {
-            scope_pg::planner_query(sr)?.0
-        } else {
-            addr_ptr(r0.1)
-        }
+        if !sr.is_null() { scope_pg::planner_query(sr)?.0 } else { addr_ptr(r0.1) }
     } else if kind == AP_RTE_CTE {
         cte_query(subroot, rte)?
     } else {
@@ -266,12 +247,8 @@ pub(super) unsafe fn compile_union_period_quals(
         if ji_clauses.is_empty() {
             return Ok(false);
         }
-        let (shared_lo, shared_hi, shared_lo_s, shared_hi_s) = (
-            ptr_addr(pl.lo_exprs),
-            ptr_addr(pl.hi_exprs),
-            ptr_addr(pl.lo_strats),
-            ptr_addr(pl.hi_strats),
-        );
+        let (shared_lo, shared_hi, shared_lo_s, shared_hi_s) =
+            (ptr_addr(pl.lo_exprs), ptr_addr(pl.hi_exprs), ptr_addr(pl.lo_strats), ptr_addr(pl.hi_strats));
         let mut lo_acc = 0u64;
         let mut hi_acc = 0u64;
         let mut first_lo_s = 0u64;
@@ -372,8 +349,7 @@ pub(super) unsafe fn compile_union_period_quals(
                 let Some(&c) = row.get(si) else {
                     return Ok(false);
                 };
-                let iv = const_interval_val(c, pl.period_shift_neg)?
-                    .or(const_day_int_val(c, pl.period_shift_neg)?);
+                let iv = const_interval_val(c, pl.period_shift_neg)?.or(const_day_int_val(c, pl.period_shift_neg)?);
                 let Some(iv) = iv else {
                     return Ok(false);
                 };

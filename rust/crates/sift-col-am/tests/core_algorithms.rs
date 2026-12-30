@@ -5,19 +5,18 @@ use std::collections::HashSet;
 use sift_col_am::cluster::{ClusterVerdict, SiftClusterZone, compute_leaf_clustering};
 use sift_col_am::dictcache::{DictCacheState, DictKey, RelLoc};
 use sift_col_am::filter::{
-    FILTER_OFFMASK_WORDS, copy_page_offmask, exact_before_words, filter_extract_block,
-    filter_sb_has_tid, set_tbm_offsets,
+    FILTER_OFFMASK_WORDS, copy_page_offmask, exact_before_words, filter_extract_block, filter_sb_has_tid,
+    set_tbm_offsets,
 };
 use sift_col_am::names_text::{NamesMode, find_option_ref, is_list_mode, rewrite_names};
 use sift_col_am::range::{
-    SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SiftBound, SiftComp, SiftKeyRange,
-    SiftRange, range_apart, range_span,
+    SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SiftBound, SiftComp, SiftKeyRange, SiftRange, range_apart,
+    range_span,
 };
 use sift_col_am::shape::{
-    COLW_N_EQ, COLW_N_OVERLAP, COLW_N_SUB, COLW_NONNULL, COLW_R_ADJACENT, COLW_R_CONTAINS,
-    COLW_R_EMPTY, COLW_R_UPPER_EXC, INT4OID, SPAN_NEVER, SPAN_NONE, bitmap_andnot_into,
-    bitmap_or_into, build_inet_plan, build_range_plan, build_unary_plan, encode_range_span,
-    filter_parity_bits, inet_v4_host_bits, net_node,
+    COLW_N_EQ, COLW_N_OVERLAP, COLW_N_SUB, COLW_NONNULL, COLW_R_ADJACENT, COLW_R_CONTAINS, COLW_R_EMPTY,
+    COLW_R_UPPER_EXC, INT4OID, SPAN_NEVER, SPAN_NONE, bitmap_andnot_into, bitmap_or_into, build_inet_plan,
+    build_range_plan, build_unary_plan, encode_range_span, filter_parity_bits, inet_v4_host_bits, net_node,
 };
 use sift_col_am::tidbridge::TIDB_OFFMASK_WORDS;
 use sift_col_am::tidbridge::TIDP_ARRAY;
@@ -104,44 +103,20 @@ fn names_text_and_clustering() {
     assert!(find_option_ref("pairs", Some("sift_scope")).is_some());
     assert!(find_option_ref("pairs", None).is_none());
 
-    let rw = rewrite_names(
-        b"auto: old_col desc, other asc",
-        NamesMode::Heads,
-        true,
-        b"old_col",
-        b"auto",
-        |b| b.to_vec(),
-    )
-    .unwrap();
+    let rw =
+        rewrite_names(b"auto: old_col desc, other asc", NamesMode::Heads, true, b"old_col", b"auto", |b| b.to_vec())
+            .unwrap();
     assert_eq!(rw, b"auto: \"auto\" desc, other asc");
 
-    let rw_comp = rewrite_names(
-        b"col_a=zstd, col_b:3",
-        NamesMode::Compression,
-        false,
-        b"col_a",
-        b"col_x",
-        |b| b.to_vec(),
-    )
-    .unwrap();
+    let rw_comp =
+        rewrite_names(b"col_a=zstd, col_b:3", NamesMode::Compression, false, b"col_a", b"col_x", |b| b.to_vec())
+            .unwrap();
     assert_eq!(rw_comp, b"col_x=zstd, col_b:3");
 
     let mut zones = [
-        SiftClusterZone {
-            order: 2,
-            lo: 10.0,
-            hi: 20.0,
-        },
-        SiftClusterZone {
-            order: 1,
-            lo: 0.0,
-            hi: 9.0,
-        },
-        SiftClusterZone {
-            order: 3,
-            lo: 21.0,
-            hi: 30.0,
-        },
+        SiftClusterZone { order: 2, lo: 10.0, hi: 20.0 },
+        SiftClusterZone { order: 1, lo: 0.0, hi: 9.0 },
+        SiftClusterZone { order: 3, lo: 21.0, hi: 30.0 },
     ];
     let c = compute_leaf_clustering(&mut zones, 3, 0, 0.1);
     assert_eq!(c.verdict, ClusterVerdict::Clustered);
@@ -180,32 +155,14 @@ fn range_bounds_and_weighted_apart() {
         b.push_key_i64(v, 0);
         b
     };
-    let r1 = SiftRange {
-        lo: mk(1),
-        hi: mk(5),
-    };
-    let r2 = SiftRange {
-        lo: mk(4),
-        hi: mk(8),
-    };
-    let r3 = SiftRange {
-        lo: mk(6),
-        hi: mk(10),
-    };
+    let r1 = SiftRange { lo: mk(1), hi: mk(5) };
+    let r2 = SiftRange { lo: mk(4), hi: mk(8) };
+    let r3 = SiftRange { lo: mk(6), hi: mk(10) };
     assert!(r1.overlaps(&r2));
     assert!(!r1.overlaps(&r3));
     assert!(r1.contains(&mk(3)));
     assert!(!r1.contains(&mk(5)));
-    assert!(
-        SiftKeyRange {
-            keys: r1,
-            shared: true
-        }
-        .equal(&SiftKeyRange {
-            keys: r1,
-            shared: true
-        })
-    );
+    assert!(SiftKeyRange { keys: r1, shared: true }.equal(&SiftKeyRange { keys: r1, shared: true }));
 
     let parts = [mk(0), mk(3), mk(7)];
     assert_eq!(range_span(3, &r2, false, |i| parts[i as usize]), (1, 3));
@@ -259,33 +216,16 @@ fn zoneoff_filter_and_tidbridge() {
     bm[0] = 1 << 9; // offset 10
     let bm_pool = [bm];
     let tid_pages = [
-        FakePage {
-            kind: TIDP_ARRAY,
-            n: 2,
-            payload_off: 0,
-            side_off: 0,
-        },
-        FakePage {
-            kind: TIDP_BITMAP,
-            n: 0,
-            payload_off: 0,
-            side_off: 2,
-        },
+        FakePage { kind: TIDP_ARRAY, n: 2, payload_off: 0, side_off: 0 },
+        FakePage { kind: TIDP_BITMAP, n: 0, payload_off: 0, side_off: 2 },
     ];
-    let (min_t, max_t, bloom) =
-        index_superblocks(&mut sbs, &tid_pages, &arr_pool, &bm_pool, 8, u64::MAX, 0);
+    let (min_t, max_t, bloom) = index_superblocks(&mut sbs, &tid_pages, &arr_pool, &bm_pool, 8, u64::MAX, 0);
     assert_eq!(min_t, 2);
     assert_eq!(max_t, (1u64 << 16) | 10);
-    assert!(granule_may_match(
-        &sbs, 8, min_t, max_t, bloom, min_t, max_t, bloom
-    ));
-    assert_eq!(
-        locate_tid(&sbs, &tid_pages, &arr_pool, &bm_pool, 8, (1u64 << 16) | 10),
-        (TidProbeState::Exact, 1, 0)
-    );
+    assert!(granule_may_match(&sbs, 8, min_t, max_t, bloom, min_t, max_t, bloom));
+    assert_eq!(locate_tid(&sbs, &tid_pages, &arr_pool, &bm_pool, 8, (1u64 << 16) | 10), (TidProbeState::Exact, 1, 0));
     let mut bm_out = [[0u64; TIDB_OFFMASK_WORDS]; 16];
-    let (act, los) =
-        extract_block_mask(&sbs[0], &tid_pages, &arr_pool, &bm_pool, 16, 0, &mut bm_out);
+    let (act, los) = extract_block_mask(&sbs[0], &tid_pages, &arr_pool, &bm_pool, 16, 0, &mut bm_out);
     assert_eq!((act, los), (0b11, 0));
 
     let tids = [2u64, 3, (1u64 << 16) | 10];
@@ -312,14 +252,8 @@ fn zoneoff_filter_and_tidbridge() {
 
 #[test]
 fn shape_plans_and_dictcache_state() {
-    assert_eq!(
-        encode_range_span(true, false, false, 0, false, false, 0),
-        Some((SPAN_NONE, SPAN_NEVER))
-    );
-    assert_eq!(
-        encode_range_span(false, false, true, 10, false, false, 20),
-        Some((20, 39))
-    );
+    assert_eq!(encode_range_span(true, false, false, 0, false, false, 0), Some((SPAN_NONE, SPAN_NEVER)));
+    assert_eq!(encode_range_span(false, false, true, 10, false, false, 20), Some((20, 39)));
     let (node, lo, hi) = net_node(true, 0x0A00_0000, 8);
     assert!(lo <= node && node <= hi);
     assert_eq!(inet_v4_host_bits(0x0A00_0005, 24), 5);
@@ -348,20 +282,8 @@ fn shape_plans_and_dictcache_state() {
     assert_eq!(bits[0], 0b101);
 
     let mut dc = DictCacheState::new();
-    let k1 = DictKey {
-        spc_oid: 1,
-        db_oid: 2,
-        rel_number: 3,
-        gen_id: 10,
-        ..DictKey::default()
-    };
-    let k2 = DictKey {
-        spc_oid: 1,
-        db_oid: 2,
-        rel_number: 3,
-        gen_id: 20,
-        ..DictKey::default()
-    };
+    let k1 = DictKey { spc_oid: 1, db_oid: 2, rel_number: 3, gen_id: 10, ..DictKey::default() };
+    let k2 = DictKey { spc_oid: 1, db_oid: 2, rel_number: 3, gen_id: 20, ..DictKey::default() };
     let id1 = dc.insert_pinned(k1, 0x1000, 0x2000, 512, 10);
     let id2 = dc.insert_pinned(k2, 0x3000, 0x4000, 256, 20);
     assert_eq!(dc.oldest_tick(), u64::MAX);
@@ -371,10 +293,7 @@ fn shape_plans_and_dictcache_state() {
     assert_eq!(dc.pin_lookup(&k1, || 33), Some((id1, 0x2000)));
     assert_eq!(dc.oldest_tick(), 22);
     let keep: HashSet<u64> = [10].into_iter().collect();
-    assert_eq!(
-        dc.drop_rel_unpinned(RelLoc::from_key(&k1), Some(&keep)),
-        vec![0x3000]
-    );
+    assert_eq!(dc.drop_rel_unpinned(RelLoc::from_key(&k1), Some(&keep)), vec![0x3000]);
     assert_eq!(dc.detach_by_id(id1, true), (0x1000, false));
     assert_eq!(dc.unpin(id1, || 44), 0x1000);
 }

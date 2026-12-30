@@ -1,17 +1,9 @@
-use crate::f2::storage::abi::base::{
-    pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
-};
+use crate::f2::storage::abi::base::{pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::compact::vacuum_vm::{
-    sift_vm_dirty_init, sift_vm_dirty_mark_tail, sift_vm_dirty_scan_words,
-};
+use crate::f2::storage::compact::vacuum_vm::{sift_vm_dirty_init, sift_vm_dirty_mark_tail, sift_vm_dirty_scan_words};
 use crate::host::{sift_maint_set_slice_kb, sift_maint_step_lock, sift_mem_budget_bytes};
-pub(crate) use crate::host::{
-    sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup, sift_par_wait,
-};
-use crate::storage::compact::runner::pg_try::{
-    SIFT_BUDGET_MAINT_MEM, pg_try_void, run_pg_call_out,
-};
+pub(crate) use crate::host::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup, sift_par_wait};
+use crate::storage::compact::runner::pg_try::{SIFT_BUDGET_MAINT_MEM, pg_try_void, run_pg_call_out};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -92,10 +84,7 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32
     }
 }
-pub unsafe extern "C" fn sift_vm_dirty_build(
-    ds: *mut sift_abi::handles::SiftVmDirtySet,
-    heap: *mut HostRel,
-) {
+pub unsafe extern "C" fn sift_vm_dirty_build(ds: *mut sift_abi::handles::SiftVmDirtySet, heap: *mut HostRel) {
     unsafe {
         let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
     }
@@ -134,30 +123,14 @@ pub(crate) unsafe fn sift_maint_par_drain(
             let mut blocked = false;
             let mut is_index = false;
             let mut relid = 0u32;
-            sift_f2v_par_env(
-                rel,
-                &mut max_m,
-                &mut max_p,
-                &mut blocked,
-                &mut is_index,
-                &mut relid,
-            );
+            sift_f2v_par_env(rel, &mut max_m, &mut max_p, &mut blocked, &mut is_index, &mut relid);
             let table = !is_index;
-            let cx = sift_mem_allocset_create(
-                sift_f2d_current_mcxt(),
-                c"sift partition compaction".as_ptr(),
-            );
+            let cx = sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift partition compaction".as_ptr());
             let queue_ref = &*queue;
             let window_ref = &*window;
-            let mode =
-                sift_maint_step_lock(SIFT_MK_COMPACT_PART as u32, window_ref.entries[0].part_id);
+            let mode = sift_maint_step_lock(SIFT_MK_COMPACT_PART as u32, window_ref.entries[0].part_id);
             let mut prev_lock = ptr::null_mut();
-            sift_pg_base::host_result!(sift_f2v_par_drain_begin(
-                rel,
-                mode,
-                queue.cast(),
-                &mut prev_lock
-            ))?;
+            sift_pg_base::host_result!(sift_f2v_par_drain_begin(rel, mode, queue.cast(), &mut prev_lock))?;
             let saved = sift_maint_set_slice_kb(queue_ref.slice_kb);
             struct DrainGuard {
                 rel: *mut HostRel,
@@ -175,13 +148,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
                     }
                 }
             }
-            let _g = DrainGuard {
-                rel,
-                mode,
-                prev_lock: prev_lock.cast(),
-                saved,
-                cx,
-            };
+            let _g = DrainGuard { rel, mode, prev_lock: prev_lock.cast(), saved, cx };
             let n_win = window_ref.n.max(0) as u32;
             loop {
                 let i = queue_ref.next.fetch_add(1, Ordering::AcqRel);
@@ -206,11 +173,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
                             kd: w.keep_dead,
                             l: &mut b,
                         });
-                        w.steps[iu] = if deferred {
-                            SIFT_MSTEP_DEFERRED
-                        } else {
-                            SIFT_MSTEP_DONE
-                        };
+                        w.steps[iu] = if deferred { SIFT_MSTEP_DEFERRED } else { SIFT_MSTEP_DONE };
                         drop(_mcxt);
                     } else {
                         let store_ref = &*store;
@@ -238,16 +201,8 @@ pub(crate) unsafe fn sift_maint_par_drain(
 pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow) -> bool {
     unsafe {
         run_pg_call_out(rel, false, || {
-            let (mut max_maint, mut max_par, mut blocked, mut is_index, mut relid) =
-                (0, 0, false, false, 0u32);
-            sift_f2v_par_env(
-                rel,
-                &mut max_maint,
-                &mut max_par,
-                &mut blocked,
-                &mut is_index,
-                &mut relid,
-            );
+            let (mut max_maint, mut max_par, mut blocked, mut is_index, mut relid) = (0, 0, false, false, 0u32);
+            sift_f2v_par_env(rel, &mut max_maint, &mut max_par, &mut blocked, &mut is_index, &mut relid);
             let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
             let reserved = size_of::<CMaintQueue>() + 2 * size_of::<CSiftMaintWindow>();
             let mut n = (&*window).n.min(max_maint).min(max_par + 1);
@@ -273,13 +228,8 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
             let queue = sh_raw.cast::<CMaintQueue>();
             let slice_kb = ((budget.saturating_sub(reserved)) / (n as usize) / 1024) as i32;
             sift_f2v_par_queue_init(queue.cast(), is_index, relid, slice_kb);
-            sift_pg_base::guard::copy_opt(
-                window.cast::<u8>(),
-                parts_raw.cast::<u8>(),
-                size_of::<CSiftMaintWindow>(),
-            );
-            let launched =
-                sift_par_launch(leader, c"maintenance".as_ptr(), rel, n - 1, ptr::null_mut());
+            sift_pg_base::guard::copy_opt(window.cast::<u8>(), parts_raw.cast::<u8>(), size_of::<CSiftMaintWindow>());
+            let launched = sift_par_launch(leader, c"maintenance".as_ptr(), rel, n - 1, ptr::null_mut());
             if launched {
                 struct ParEndGuard(*mut sift_abi::HostParallelLeader);
                 impl Drop for ParEndGuard {

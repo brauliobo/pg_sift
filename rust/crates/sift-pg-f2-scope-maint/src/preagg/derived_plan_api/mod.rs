@@ -1,7 +1,5 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-pub(crate) use crate::f2::preagg::derived_maint_api::refresh::{
-    sift_derived_ops, sift_derived_parallel_build,
-};
+pub(crate) use crate::f2::preagg::derived_maint_api::refresh::{sift_derived_ops, sift_derived_parallel_build};
 pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
 pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_derived_guard_in_parallel, sift_host_derived_index_has_lookup,
@@ -48,11 +46,9 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_plan_collect_sources, sift_host_derived_preagg_spec_meta,
 };
 pub(super) use crate::f2::preagg::derived_run::{
-    sift_host_derived_base_is_table_global, sift_host_derived_base_rel,
-    sift_host_derived_ops_check_source, sift_host_derived_ops_has_check_source,
-    sift_host_derived_ops_has_merge, sift_host_derived_ops_kind,
-    sift_host_derived_ops_merge_or_build, sift_host_derived_ops_reuse_part,
-    sift_host_derived_repalloc_sources,
+    sift_host_derived_base_is_table_global, sift_host_derived_base_rel, sift_host_derived_ops_check_source,
+    sift_host_derived_ops_has_check_source, sift_host_derived_ops_has_merge, sift_host_derived_ops_kind,
+    sift_host_derived_ops_merge_or_build, sift_host_derived_ops_reuse_part, sift_host_derived_repalloc_sources,
 };
 pub mod dv_bits;
 pub mod dv_diff;
@@ -61,24 +57,20 @@ pub mod par_refresh;
 pub mod sched_exec;
 use super::api::cd_stamp::sift_preagg_cd_source_current;
 use super::derived_ledger_api::{
-    derived_cursor_before, record_granule_span, sift_derived_get, sift_derived_lower,
-    sift_derived_next_record,
+    derived_cursor_before, record_granule_span, sift_derived_get, sift_derived_lower, sift_derived_next_record,
 };
 use super::derived_maint_api::inspect::derived_ledger_gens;
 pub(super) use crate::f2::consts::{SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_UNSETTLED_CARRY};
 pub(super) use crate::f2::preagg::common::{
-    SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DPART_LINEAGE, SIFT_DPART_REBUILD, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+    SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DPART_LINEAGE,
+    SIFT_DPART_REBUILD, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
 };
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_READY, SIFT_DERIVED_SRC_PATCHED,
-};
+use crate::f2::preagg::common::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_READY, SIFT_DERIVED_SRC_PATCHED};
 use crate::guard::opt_slice;
 use crate::host::{host_alloc_bytes, sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init};
 use crate::preagg::api::am::sift_preagg_certified_lookup_current;
 use crate::preagg::derived::abi::{
-    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
+    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use crate::preagg::derived::io_read::sift_rs_derived_unsettled_carry_ok;
@@ -172,9 +164,7 @@ pub(crate) unsafe fn derived_records_unsettled_carry_ok(
     let mut ok = false;
     unsafe {
         let pos = sift_derived_lower(previous, src_gen);
-        pg_global::result(|| {
-            sift_rs_derived_unsettled_carry_ok(previous, pos, src_gen, by_granule, &mut ok)
-        });
+        pg_global::result(|| sift_rs_derived_unsettled_carry_ok(previous, pos, src_gen, by_granule, &mut ok));
     }
     ok
 }
@@ -228,22 +218,13 @@ pub(crate) unsafe fn sift_derived_source_current(
             let eps = opt_slice(lr.epochs, lr.validated.count as usize);
             if let Ok(idx) = eps.binary_search_by(|e| cmp_epoch(&to_wire_epoch(e), &key)) {
                 let e = &eps[idx];
-                let want_dv_gen = if sr.part.dv_blk != INVALID_BLOCK_NUMBER {
-                    sr.part.dv_gen
-                } else {
-                    0
-                };
+                let want_dv_gen = if sr.part.dv_blk != INVALID_BLOCK_NUMBER { sr.part.dv_gen } else { 0 };
                 validated = e.dv_gen == want_dv_gen
                     && e.ndead == sr.part.ndead
-                    && e.settled
-                        == u32::from((sr.part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0);
+                    && e.settled == u32::from((sr.part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0);
             }
         }
-        if validated
-            && !has_cd
-            && !lr.has_batch_cd
-            && derived_epochs_sufficient(index, ops, ptr::null(), ledger)
-        {
+        if validated && !has_cd && !lr.has_batch_cd && derived_epochs_sufficient(index, ops, ptr::null(), ledger) {
             return true;
         }
         if (!validated && !sift_host_derived_ops_reuse_part(ops.cast(), index, source, old))
@@ -260,14 +241,7 @@ pub(crate) unsafe fn sift_derived_source_current(
                 || ((or.link.flags & SIFT_DERIVED_SRC_PATCHED) != 0
                     && sr.patched
                     && sift_host_derived_base_is_table_global(index, cd_base.cast()))
-                || sift_preagg_cd_source_current(
-                    index,
-                    cd_base.cast(),
-                    spec,
-                    plan,
-                    ledger,
-                    source,
-                );
+                || sift_preagg_cd_source_current(index, cd_base.cast(), spec, plan, ledger, source);
         }
         let mut covered = record_granule_span(or);
         let mut item = SiftDerivedRecord::default();
@@ -307,23 +281,16 @@ pub(crate) unsafe fn derived_source_checked(
 ) -> bool {
     unsafe {
         if !(*source).unchanged {
-            return sift_derived_source_current(
-                index, base, ops, ledger, source, old, cd_base, plan, spec,
-            );
+            return sift_derived_source_current(index, base, ops, ledger, source, old, cd_base, plan, spec);
         }
         #[cfg(feature = "testing")]
         if sift_test_derived_change_audit {
-            debug_assert!(sift_derived_source_current(
-                index, base, ops, ledger, source, old, cd_base, plan, spec
-            ));
+            debug_assert!(sift_derived_source_current(index, base, ops, ledger, source, old, cd_base, plan, spec));
         }
         true
     }
 }
-pub(crate) unsafe fn derived_part_needs_repack(
-    previous: *const SiftDerivedLedger,
-    part_gen: u64,
-) -> bool {
+pub(crate) unsafe fn derived_part_needs_repack(previous: *const SiftDerivedLedger, part_gen: u64) -> bool {
     if previous.is_null() {
         return false;
     }
@@ -409,8 +376,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
         let by_granule = !preagg.is_null()
             && (sm.granularity == SIFT_PREAGG_GRANULE as i32
                 || sm.has_lookup
-                || (!previous.is_null()
-                    && (*previous).header.link_mode == SIFT_DERIVED_GRANULE_LINKS));
+                || (!previous.is_null() && (*previous).header.link_mode == SIFT_DERIVED_GRANULE_LINKS));
         let mut budget = SiftPlanBudget {
             cap: if !for_health && sift_maint_step_active() && scan_cap > 0 && scan_cap < u64::MAX {
                 scan_cap.max(256 * 1024)
@@ -442,20 +408,15 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             );
         }
         out_ref.nparts = n;
-        out_ref.parts =
-            host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedPartPlan>(), true)
-                .cast::<SiftDerivedPartPlan>();
+        out_ref.parts = host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedPartPlan>(), true)
+            .cast::<SiftDerivedPartPlan>();
         if !for_health && n > 0 {
             let tgt = if (cursor.flags & 0x8000_0000) != 0 && cursor.src_gen != 0 {
                 cursor.src_gen + u64::from(cursor.flags & 0x7FFF_FFFF)
             } else {
                 0
             };
-            out_ref.target_gen = if tgt != 0 {
-                tgt
-            } else {
-                (*sources.add((n - 1) as usize)).part.part_gen
-            };
+            out_ref.target_gen = if tgt != 0 { tgt } else { (*sources.add((n - 1) as usize)).part.part_gen };
         }
         if !lookup_view.is_null() && !preagg.is_null() && !previous.is_null() && allow_reuse {
             sift_lookup_plan_ctx_init(SiftLookupPlanCtxInitArgs {
@@ -477,8 +438,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             let pp = out_ref.parts.add(i as usize);
             let src = sources.add(i as usize);
             let before = !for_health && derived_cursor_before(&cursor, (*src).part.part_gen);
-            let after =
-                !for_health && out_ref.target_gen != 0 && (*src).part.part_gen > out_ref.target_gen;
+            let after = !for_health && out_ref.target_gen != 0 && (*src).part.part_gen > out_ref.target_gen;
             dv_diff::plan_step_part(
                 heap,
                 index,
@@ -508,11 +468,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                 &mut in_window_done,
             );
         }
-        if !for_health
-            && !(*out).has_work_after
-            && !(*out).plan_budget_deferred
-            && cursor.src_gen != 0
-        {
+        if !for_health && !(*out).has_work_after && !(*out).plan_budget_deferred && cursor.src_gen != 0 {
             cursor = SiftDerivedResumeCursor::default();
             matched_gens = 0;
             in_window_done = 0;
@@ -534,11 +490,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             out_ref.plan_budget_deferred = false;
             out_ref.last_planned_gen = 0;
             out_ref.cursor = cursor;
-            out_ref.target_gen = if n > 0 {
-                (*sources.add((n - 1) as usize)).part.part_gen
-            } else {
-                0
-            };
+            out_ref.target_gen = if n > 0 { (*sources.add((n - 1) as usize)).part.part_gen } else { 0 };
             for i in 0..n {
                 let pp = (*out).parts.add(i as usize);
                 if !(*pp).before_cursor && !(*pp).after_target {

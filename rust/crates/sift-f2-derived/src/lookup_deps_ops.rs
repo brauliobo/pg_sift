@@ -1,10 +1,9 @@
 //! Pure-Rust lookup-dependency slot validation and sorted/packed set intersection (`#![forbid(unsafe_code)]`).
 
 use crate::lookup::{
-    SIFT_KJ_SPEC_ENC_TAG, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64,
-    SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY,
-    SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_CANDIDATE_ONLY,
-    SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_HAS_REFS, SIFT_LDEP_SLOT_MAP_COMPLETE,
+    SIFT_KJ_SPEC_ENC_TAG, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE,
+    SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_SLOT_BYPASS,
+    SIFT_LDEP_SLOT_CANDIDATE_ONLY, SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_HAS_REFS, SIFT_LDEP_SLOT_MAP_COMPLETE,
     SIFT_LOOKUP_DEPS_VERSION_V2, ldep_unpack_bits,
 };
 
@@ -27,9 +26,7 @@ pub struct LookupDepsSlotMeta {
 
 #[inline]
 pub const fn deps_spec_valid(spec: u64) -> bool {
-    (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG
-        && ((spec >> 32) & 0xFFFF) != 0
-        && ((spec >> 16) & 0xFFFF) != 0
+    (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG && ((spec >> 32) & 0xFFFF) != 0 && ((spec >> 16) & 0xFFFF) != 0
 }
 
 #[inline]
@@ -72,14 +69,7 @@ pub fn ldep_load_i64_elem(base: &[u8], fk_min: i64, bw: u8, packed: bool, idx: u
     (fk_min as u64).wrapping_add(delta) as i64
 }
 
-pub fn sets_intersect_packed(
-    a: &[u8],
-    fk_min: i64,
-    bw: u8,
-    packed: bool,
-    na: u32,
-    b: &[i64],
-) -> bool {
+pub fn sets_intersect_packed(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: &[i64]) -> bool {
     if na == 0 || b.is_empty() {
         return false;
     }

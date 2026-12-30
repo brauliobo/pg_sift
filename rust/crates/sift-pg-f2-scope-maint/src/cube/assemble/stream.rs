@@ -49,10 +49,7 @@ pub(super) fn refresh_run_stream_assembly(
         let mut fresh_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
         if track_pcontrib {
             sift_rs_f2a_pcw_init_budget(&raw mut pcw, cur_cx, pool_inline, ptr::null_mut())?;
-            crate::f2::cube::part_contrib::sift_rs_f2a_pcw_set_borrow_source(
-                &raw mut pcw,
-                sinfo.output,
-            );
+            crate::f2::cube::part_contrib::sift_rs_f2a_pcw_set_borrow_source(&raw mut pcw, sinfo.output);
             sift_rs_f2a_pcontrib_cursor_init(&raw mut old_pcur, old)?;
             if !oldr.delta_overlay.is_null() {
                 sift_rs_f2a_pcontrib_cursor_init(&raw mut ov_pcur, oldr.delta_overlay)?;
@@ -71,11 +68,8 @@ pub(super) fn refresh_run_stream_assembly(
             &mut fresh.part_cubes,
             &mut fresh.key_part_route,
         ];
-        let (topk_blk_fn, cursor_cb, ranked_cb) = (
-            sift_f2a_topk_read_blocks_fn(),
-            sift_f2a_sec_cursor_cb(),
-            sift_f2a_ranked_ref_cb(),
-        );
+        let (topk_blk_fn, cursor_cb, ranked_cb) =
+            (sift_f2a_topk_read_blocks_fn(), sift_f2a_sec_cursor_cb(), sift_f2a_ranked_ref_cb());
         for ci in 0..10 {
             fresh_curs[ci].wrap(fresh_secs[ci], topk_blk_fn, cursor_cb);
         }
@@ -84,29 +78,19 @@ pub(super) fn refresh_run_stream_assembly(
         }
         let mut key_cx = ptr::null_mut();
         sift_f2a_allocset_create(cur_cx, c"scope refresh key".as_ptr(), &mut key_cx)?;
-        let (mut ik, mut ip, mut fresh_ik, mut out_ord, mut trim_step) =
-            (0u32, 0u32, 0u32, 0u32, 0u32);
-        let mut sr = SliceRank {
-            rank: if renumber {
-                rank_vec.as_ptr()
-            } else {
-                ptr::null()
-            },
-            base,
-            live_old,
-        };
+        let (mut ik, mut ip, mut fresh_ik, mut out_ord, mut trim_step) = (0u32, 0u32, 0u32, 0u32, 0u32);
+        let mut sr = SliceRank { rank: if renumber { rank_vec.as_ptr() } else { ptr::null() }, base, live_old };
         let ref_fn = if renumber { ranked_cb } else { ptr::null() };
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         while res.is_ok() && (ik < oldr.hdr.nkeys || ip < snap.nplans) {
             let mut obuf = SiftScopeL2RootC::default();
-            let (has_o, step) =
-                match peek_merge_step(old, ik, oldr.hdr.nkeys, &mut obuf, ip, snap, key_cx) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        res = Err(e);
-                        break;
-                    }
-                };
+            let (has_o, step) = match peek_merge_step(old, ik, oldr.hdr.nkeys, &mut obuf, ip, snap, key_cx) {
+                Ok(v) => v,
+                Err(e) => {
+                    res = Err(e);
+                    break;
+                }
+            };
             let prev_cx = step.prev_cx;
             res = step.res.and_then(|()| {
                 if step.take_left {
@@ -123,12 +107,7 @@ pub(super) fn refresh_run_stream_assembly(
                         )?;
                     }
                     let (src_m, src_o, src_r, pcur) = if !ov_p.is_null() {
-                        (
-                            oldr.delta_overlay.cast_const(),
-                            ov_ord,
-                            &ovbuf as *const SiftScopeL2RootC,
-                            &raw mut ov_pcur,
-                        )
+                        (oldr.delta_overlay.cast_const(), ov_ord, &ovbuf as *const SiftScopeL2RootC, &raw mut ov_pcur)
                     } else {
                         (old, ik, &obuf as *const SiftScopeL2RootC, &raw mut old_pcur)
                     };
@@ -138,25 +117,15 @@ pub(super) fn refresh_run_stream_assembly(
                     out_ord += 1;
                     ik += 1;
                 } else {
-                    let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)
-                        [ip as usize];
+                    let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize];
                     let mut fbuf = SiftScopeL2RootC::default();
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     let same = has_o && obuf.scope_key == pl.key;
                     let o_ord = ik;
-                    let src_old = if pl.from_overlay {
-                        oldr.delta_overlay
-                    } else {
-                        old
-                    };
-                    let src_root: *const SiftScopeL2RootC =
-                        if pl.from_overlay { pl.old } else { &obuf };
+                    let src_old = if pl.from_overlay { oldr.delta_overlay } else { old };
+                    let src_root: *const SiftScopeL2RootC = if pl.from_overlay { pl.old } else { &obuf };
                     let src_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
-                    let src_pcur = if pl.from_overlay {
-                        &raw mut ov_pcur
-                    } else {
-                        &raw mut old_pcur
-                    };
+                    let src_pcur = if pl.from_overlay { &raw mut ov_pcur } else { &raw mut old_pcur };
                     let mut kp = *pl;
                     if same {
                         ik += 1;
@@ -219,13 +188,7 @@ pub(super) fn refresh_run_stream_assembly(
                                         pl.patched_pcontrib,
                                         pl.npatched_pcontrib as usize,
                                     ) {
-                                        sift_rs_f2a_pcw_add_bytes(
-                                            &raw mut pcw,
-                                            out_ord,
-                                            pc.part_id,
-                                            pc.bytes,
-                                            pc.len,
-                                        )?;
+                                        sift_rs_f2a_pcw_add_bytes(&raw mut pcw, out_ord, pc.part_id, pc.bytes, pc.len)?;
                                     }
                                 }
                                 if has_f {
@@ -297,12 +260,7 @@ pub(super) fn refresh_run_stream_assembly(
                             &mut have_em_pool,
                         )?;
                     }
-                    em_finish_pool(
-                        em,
-                        &raw const em_pool,
-                        have_em_pool,
-                        old_dm && (added_grans == 0 || fresh_dm),
-                    );
+                    em_finish_pool(em, &raw const em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
                 } else if snap.nretired_gens == 0 && added_grans == 0 {
                     em.entity_month = oldr.entity_month;
                 } else if snap.nretired_gens == 0 && fresh_has_em {
@@ -310,18 +268,11 @@ pub(super) fn refresh_run_stream_assembly(
                         let em_secs = [oldr.entity_month, fresh.entity_month];
                         sift_rs_f2a_scpool_init(&raw mut em_pool, cur_cx, pool_inline)?;
                         let emp = &mut em_pool;
-                        emp.borrow_source = if !sinfo.output.is_null() {
-                            (&*sinfo.output).borrow_source
-                        } else {
-                            ptr::null()
-                        };
+                        emp.borrow_source =
+                            if !sinfo.output.is_null() { (&*sinfo.output).borrow_source } else { ptr::null() };
                         have_em_pool = true;
                         let mut em_wr = crate::f2::cube::pool_writer(emp, true);
-                        sift_rs_f2a_em_merge_sections(
-                            em_secs.as_ptr(),
-                            2,
-                            ptr::from_mut(&mut em_wr),
-                        )?;
+                        sift_rs_f2a_em_merge_sections(em_secs.as_ptr(), 2, ptr::from_mut(&mut em_wr))?;
                         em.entity_month = sift_scpool_section(emp);
                         if !(old_dm && fresh_dm) {
                             em.hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
@@ -354,12 +305,7 @@ pub(super) fn refresh_run_stream_assembly(
                         &raw mut em_pool,
                         &mut have_em_pool,
                     )?;
-                    em_finish_pool(
-                        em,
-                        &raw const em_pool,
-                        have_em_pool,
-                        old_dm && (added_grans == 0 || fresh_dm),
-                    );
+                    em_finish_pool(em, &raw const em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
                 } else {
                     em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
                 }

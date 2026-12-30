@@ -50,9 +50,7 @@ pub union CSiftShredVal {
 impl core::fmt::Debug for CSiftShredVal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         // SAFETY: `i` is always valid to inspect as 64 raw bits.
-        f.debug_struct("CSiftShredVal")
-            .field("bits", &unsafe { self.i })
-            .finish()
+        f.debug_struct("CSiftShredVal").field("bits", &unsafe { self.i }).finish()
     }
 }
 
@@ -194,10 +192,7 @@ pub fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8
     // SAFETY: `sift_host_alloc` catches host OOM/errors in `eb`.
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
+        return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
     }
     Ok(p)
 }
@@ -214,10 +209,7 @@ pub fn regrow(sh: &CSiftShred, p: *mut u8, size: usize) -> Result<*mut u8, SiftE
         }
     };
     if q.is_null() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
+        return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
     }
     Ok(q)
 }
@@ -238,10 +230,7 @@ pub fn ctx_create(
         // SAFETY: `AllocSetContextCreate` is provided by `sqlite/host/host.c`.
         let out = unsafe { AllocSetContextCreate(parent, name.as_ptr(), 0, 0, 0) };
         if out.is_null() {
-            return Err(SiftError::oom(
-                "out of memory creating shredder context",
-                String::new(),
-            ));
+            return Err(SiftError::oom("out of memory creating shredder context", String::new()));
         }
         Ok(out)
     }
@@ -293,11 +282,7 @@ pub fn shred_limit_u32(which: c_int, def: u32) -> u32 {
 fn grown_cap(cur: u32, need: u32) -> u32 {
     let base = 16u64.max(u64::from(cur) * 2);
     let need = u64::from(need);
-    let cap = if need <= base {
-        base
-    } else {
-        base.saturating_mul(need.div_ceil(base).next_power_of_two())
-    };
+    let cap = if need <= base { base } else { base.saturating_mul(need.div_ceil(base).next_power_of_two()) };
     cap.min(u64::from(u32::MAX)) as u32
 }
 
@@ -323,12 +308,7 @@ fn reserve_elems(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftErr
             let col = &mut sift_pg_base::guard::opt_slice_mut(sh.doc.col, ncols)[ci as usize];
             col.state = regrow(sh, col.state.cast(), cap_sz)?.cast();
             col.tag = regrow(sh, col.tag.cast(), cap_sz)?.cast();
-            col.val = regrow(
-                sh,
-                col.val.cast(),
-                cap_sz * core::mem::size_of::<CSiftShredVal>(),
-            )?
-            .cast();
+            col.val = regrow(sh, col.val.cast(), cap_sz * core::mem::size_of::<CSiftShredVal>())?.cast();
         }
         let gr = &mut sift_pg_base::guard::opt_slice_mut(sh.doc.grp, ngroups)[g];
         if gd.kind == SIFT_SHRED_MAP {
@@ -440,17 +420,9 @@ pub unsafe fn release_large(sh: &mut CSiftShred) {
                 gr.pcap = 0;
             }
         }
-        release_buf(
-            &mut sh.doc.text,
-            &mut sh.doc.textcap,
-            SIFT_SHRED_RETAIN * 16,
-        );
+        release_buf(&mut sh.doc.text, &mut sh.doc.textcap, SIFT_SHRED_RETAIN * 16);
         release_buf(&mut sh.doc.pay, &mut sh.doc.paycap, SIFT_SHRED_RETAIN);
-        release_buf(
-            &mut sh.doc.paytext,
-            &mut sh.doc.paytextcap,
-            SIFT_SHRED_RETAIN * 16,
-        );
+        release_buf(&mut sh.doc.paytext, &mut sh.doc.paytextcap, SIFT_SHRED_RETAIN * 16);
     }
 }
 
@@ -498,11 +470,7 @@ pub unsafe fn pay_ht_reset(doc: &mut CSiftShredDoc) {
 fn pay_ht_grow(sh: &mut CSiftShred) -> Result<(), SiftError> {
     let base = 64u32.max(sh.doc.pay_ht_cap);
     let need = sh.doc.npay.saturating_mul(2);
-    let cap = if need <= base {
-        base
-    } else {
-        base.saturating_mul(need.div_ceil(base).next_power_of_two())
-    };
+    let cap = if need <= base { base } else { base.saturating_mul(need.div_ceil(base).next_power_of_two()) };
     let bytes = (cap as usize) * core::mem::size_of::<u32>();
     let new_ht = regrow(sh, sh.doc.pay_ht.cast(), bytes)?.cast::<u32>();
     // SAFETY: `new_ht` has `cap` writable `u32` slots.
@@ -545,13 +513,7 @@ fn pay_grow(
     Ok(q)
 }
 
-pub unsafe fn pay_keep(
-    sh: &mut CSiftShred,
-    ev: *const c_void,
-    key: i32,
-    slot: u32,
-    tag: u8,
-) -> Result<(), SiftError> {
+pub unsafe fn pay_keep(sh: &mut CSiftShred, ev: *const c_void, key: i32, slot: u32, tag: u8) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(pay_fn) = sh.pay_fn else {
@@ -561,9 +523,7 @@ pub unsafe fn pay_keep(
             return Ok(());
         }
         let (bytes, len) = call_pay_fn(pay_fn, ev)?;
-        let total = (sh.doc.npaytext as u64)
-            .saturating_add(sh.doc.pay_own_bytes)
-            .saturating_add(u64::from(len));
+        let total = (sh.doc.npaytext as u64).saturating_add(sh.doc.pay_own_bytes).saturating_add(u64::from(len));
         if total > PG_MAX_ALLOC_SIZE as u64 {
             sift_host_free(bytes.cast_mut());
             return Err(pay_limit_err());
@@ -600,15 +560,7 @@ pub unsafe fn pay_keep(
                 sift_host_free(bytes.cast_mut());
                 let idx = sh.doc.npay as usize;
                 sift_pg_base::guard::opt_slice_mut(sh.doc.pay, sh.doc.paycap as usize)[idx] =
-                    CSiftShredPay {
-                        key,
-                        slot,
-                        off: 0,
-                        len,
-                        tag,
-                        hslot: 0,
-                        ptr: copy,
-                    };
+                    CSiftShredPay { key, slot, off: 0, len, tag, hslot: 0, ptr: copy };
                 sh.doc.npay += 1;
                 sh.doc.pay_own_bytes += u64::from(len);
             }
@@ -628,10 +580,8 @@ pub unsafe fn pay_keep(
             }
             {
                 if len > 0 {
-                    let dst = sift_pg_base::guard::opt_slice_mut(
-                        sh.doc.paytext.cast::<u8>(),
-                        sh.doc.paytextcap as usize,
-                    );
+                    let dst =
+                        sift_pg_base::guard::opt_slice_mut(sh.doc.paytext.cast::<u8>(), sh.doc.paytextcap as usize);
                     let src = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize);
                     let off = sh.doc.npaytext as usize;
                     dst[off..off + len as usize].copy_from_slice(src);
@@ -639,15 +589,7 @@ pub unsafe fn pay_keep(
                 sift_host_free(bytes.cast_mut());
                 let idx = sh.doc.npay as usize;
                 sift_pg_base::guard::opt_slice_mut(sh.doc.pay, sh.doc.paycap as usize)[idx] =
-                    CSiftShredPay {
-                        key,
-                        slot,
-                        off: sh.doc.npaytext,
-                        len,
-                        tag,
-                        hslot: 0,
-                        ptr: ptr::null(),
-                    };
+                    CSiftShredPay { key, slot, off: sh.doc.npaytext, len, tag, hslot: 0, ptr: ptr::null() };
                 sh.doc.npay += 1;
                 sh.doc.npaytext += len;
             }

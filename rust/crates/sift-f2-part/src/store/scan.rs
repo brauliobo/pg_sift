@@ -4,9 +4,7 @@
 use crate::prune::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN};
 use crate::store::state::FNV1A_PRIME;
 
-pub use sift_abi::col::{
-    SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-};
+pub use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 
 pub use sift_abi::col::{SIFT_COLT_BOOL, SIFT_COLT_INT2, SIFT_COLT_INT8};
 
@@ -32,17 +30,14 @@ pub(crate) fn is_float_leaf(store: u8) -> bool {
 pub fn is_value_leaf(store: u8, col_type: u8) -> bool {
     is_float_leaf(store)
         || (store == SIFT_COLS_INT
-            && ((SIFT_COLT_INT2..=SIFT_COLT_INT8).contains(&col_type)
-                || col_type == SIFT_COLT_BOOL))
+            && ((SIFT_COLT_INT2..=SIFT_COLT_INT8).contains(&col_type) || col_type == SIFT_COLT_BOOL))
 }
 
 /// Builds `name.k1.k2` path text; returns `None` if any key contains `.[]*#`.
 pub(crate) fn format_jsonb_path_text(name: &str, keys: &[&str]) -> Option<String> {
     let mut out = String::from(name);
     for &k in keys {
-        if k.bytes()
-            .any(|b| matches!(b, b'.' | b'[' | b']' | b'*' | b'#'))
-        {
+        if k.bytes().any(|b| matches!(b, b'.' | b'[' | b']' | b'*' | b'#')) {
             return None;
         }
         out.push('.');
@@ -66,19 +61,12 @@ pub fn find_jsonb_leaf_at(
         return None;
     }
     let text = format_jsonb_path_text(root_name, keys)?;
-    let full = if suffix.is_empty() {
-        text
-    } else {
-        format!("{text}{suffix}")
-    };
+    let full = if suffix.is_empty() { text } else { format!("{text}{suffix}") };
     for (c, d) in cols.iter().enumerate().skip(f) {
         if d.attno != att {
             break;
         }
-        if d.path == full
-            && d.lane == 0
-            && (!scalar || (d.kind == SIFT_COLK_SCALAR && d.parent < 0))
-        {
+        if d.path == full && d.lane == 0 && (!scalar || (d.kind == SIFT_COLK_SCALAR && d.parent < 0)) {
             return Some(c);
         }
     }
@@ -120,20 +108,11 @@ pub fn find_jsonb_map_value_leaf(
 
 /// Checks `sift_f2_path_tag_exact`: tag == 0 or tag == SIFT_COLTAG_JNULL (or tag == 0 when strict).
 pub fn col_tags_all_exact(tags: &[u8], strict: bool) -> bool {
-    if strict {
-        tags.iter().all(|&t| t == 0)
-    } else {
-        tags.iter().all(|&t| t == 0 || t == SIFT_COLTAG_JNULL)
-    }
+    if strict { tags.iter().all(|&t| t == 0) } else { tags.iter().all(|&t| t == 0 || t == SIFT_COLTAG_JNULL) }
 }
 
 /// Checks `col_float8_bounded` (`jsonb_member.c`).
-pub fn col_float8_all_bounded(
-    vals: &[f64],
-    isnull: Option<&[bool]>,
-    tags: Option<&[u8]>,
-    limit: f64,
-) -> bool {
+pub fn col_float8_all_bounded(vals: &[f64], isnull: Option<&[bool]>, tags: Option<&[u8]>, limit: f64) -> bool {
     for (r, &v) in vals.iter().enumerate() {
         if let Some(ts) = tags
             && ts.get(r).copied().unwrap_or(0) != 0
@@ -153,11 +132,7 @@ pub fn col_float8_all_bounded(
 }
 
 /// Checks `float8_zones_bounded` for one column's zone array (`(flags, fmin, fmax, nnull, gran_nrows)`).
-pub fn float8_col_zones_bounded(
-    zones: &[(u32, f64, f64, u32, u32)],
-    scalar: bool,
-    limit: f64,
-) -> bool {
+pub fn float8_col_zones_bounded(zones: &[(u32, f64, f64, u32, u32)], scalar: bool, limit: f64) -> bool {
     for &(flags, fmin, fmax, nnull, gran_nrows) in zones {
         if (flags & SIFT_ZONE_HAS_NAN) != 0 {
             return false;
@@ -203,11 +178,7 @@ pub fn dyn_granules_aligned_check(
     dyn_nrows: u64,
     gdir_nrows: &[u32],
 ) -> bool {
-    if dyn_ng == 0
-        || dyn_ng != part_ng
-        || dyn_nrows != part_nrows
-        || gdir_nrows.len() < dyn_ng as usize
-    {
+    if dyn_ng == 0 || dyn_ng != part_ng || dyn_nrows != part_nrows || gdir_nrows.len() < dyn_ng as usize {
         return false;
     }
     if dyn_ng == 1 {
@@ -234,8 +205,7 @@ pub fn pred_ops_likely_selective(has_out_only: bool, ops: &[i32]) -> bool {
         return false;
     }
     // SIFT_COL_CMP_EQ=1, IN=7, PREFIX=11, CONTAINS=12, SUFFIX=14, ICONTAINS=15
-    ops.iter()
-        .any(|&op| matches!(op, 1 | 7 | 11 | 12 | 14 | 15))
+    ops.iter().any(|&op| matches!(op, 1 | 7 | 11 | 12 | 14 | 15))
 }
 
 /// Builds a physical column bitmap from logical `want`, `phys_col`, and `parent`
@@ -350,10 +320,7 @@ pub fn has_unsure_live_row(nrows: usize, live_mask: &[u64], cols: &[(&[bool], &[
 
 /// Orders granules across `spans` by ascending bound rank (`part_order_granules` in `scan.c`).
 /// Returns `(ordered_granules, best_rank)`.
-pub fn order_granules_by_bound(
-    spans: &[(u32, u32)],
-    ranks_of: impl Fn(u32) -> i64,
-) -> (Vec<u32>, i64) {
+pub fn order_granules_by_bound(spans: &[(u32, u32)], ranks_of: impl Fn(u32) -> i64) -> (Vec<u32>, i64) {
     let mut pairs: Vec<(i64, u32)> = Vec::new();
     for &(lo, hi) in spans {
         for g in lo..hi {

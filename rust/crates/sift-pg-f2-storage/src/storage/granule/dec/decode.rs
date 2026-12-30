@@ -9,12 +9,8 @@ fn fill_str_range(
     let n = (k1 - k0).max(0) as usize;
     let ptrs = p.cast::<core::mem::MaybeUninit<*const c_char>>();
     let lens = len.cast::<core::mem::MaybeUninit<u32>>();
-    let (ptrs, lens) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice_mut(ptrs, n),
-            sift_pg_base::guard::opt_slice_mut(lens, n),
-        )
-    };
+    let (ptrs, lens) =
+        unsafe { (sift_pg_base::guard::opt_slice_mut(ptrs, n), sift_pg_base::guard::opt_slice_mut(lens, n)) };
     for (i, k) in (k0..k1).enumerate() {
         let (sp, sl) = get(k as u32)?;
         ptrs[i].write(sp);
@@ -60,10 +56,7 @@ pub(crate) fn chunk_strs_own_impl(
                         let offsets = sift_pg_base::guard::opt_slice(offs, nn as usize + 1);
                         fill_str_range(k0, k1, p, len, |k| {
                             let i = k as usize;
-                            Ok((
-                                bytes.add(offsets[i] as usize).cast_const(),
-                                offsets[i + 1] - offsets[i],
-                            ))
+                            Ok((bytes.add(offsets[i] as usize).cast_const(), offsets[i + 1] - offsets[i]))
                         })
                     }
                 }
@@ -83,15 +76,10 @@ pub(crate) fn chunk_strs_own_impl(
                 let offsets = sift_pg_base::guard::opt_slice(d.off, d.n as usize + 1);
                 let lookup = |code: u64| {
                     if code >= u64::from(d.n) {
-                        return Err(corrupt_err(
-                            "sift: a dictionary code is past its dictionary",
-                        ));
+                        return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                     }
                     let i = code as usize;
-                    Ok((
-                        d.bytes.add(offsets[i] as usize),
-                        offsets[i + 1] - offsets[i],
-                    ))
+                    Ok((d.bytes.add(offsets[i] as usize), offsets[i + 1] - offsets[i]))
                 };
                 if k0 == 0 && k1 == nn {
                     let cap = cc_cap32(nn as u32);
@@ -101,13 +89,10 @@ pub(crate) fn chunk_strs_own_impl(
                     } else {
                         (scope_alloc_t::<u32>(cap, false)?, true)
                     };
-                    let result = sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code)
-                        .and_then(|_| {
-                            let values = sift_pg_base::guard::opt_slice(code, nn as usize);
-                            fill_str_range(k0, k1, p, len, |k| {
-                                lookup(u64::from(values[k as usize]))
-                            })
-                        });
+                    let result = sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code).and_then(|_| {
+                        let values = sift_pg_base::guard::opt_slice(code, nn as usize);
+                        fill_str_range(k0, k1, p, len, |k| lookup(u64::from(values[k as usize])))
+                    });
                     if heap_code {
                         scope_free(code);
                     }
@@ -115,13 +100,10 @@ pub(crate) fn chunk_strs_own_impl(
                 } else {
                     let n = (k1 - k0) as usize;
                     let code = scope_alloc_t::<i64>(n.max(1), false)?;
-                    let result = cc_blob_ints_impl(codes, codes_len, nn as u32, k0, k1, code)
-                        .and_then(|_| {
-                            let values = sift_pg_base::guard::opt_slice(code, n);
-                            fill_str_range(k0, k1, p, len, |k| {
-                                lookup(values[k as usize - k0 as usize] as u64)
-                            })
-                        });
+                    let result = cc_blob_ints_impl(codes, codes_len, nn as u32, k0, k1, code).and_then(|_| {
+                        let values = sift_pg_base::guard::opt_slice(code, n);
+                        fill_str_range(k0, k1, p, len, |k| lookup(values[k as usize - k0 as usize] as u64))
+                    });
                     scope_free(code);
                     result
                 }
@@ -142,14 +124,13 @@ pub(crate) fn chunk_strs_own_impl(
                 }
                 let tmp = scope_alloc_t::<i64>(m, false)?;
                 let mut whole = 0u32;
-                let mut lane =
-                    match cc_blob_open_impl(c.body, c.body_len, nn as u32, Some(&mut whole)) {
-                        Ok(l) => l,
-                        Err(e) => {
-                            scope_free(tmp);
-                            return Err(e);
-                        }
-                    };
+                let mut lane = match cc_blob_open_impl(c.body, c.body_len, nn as u32, Some(&mut whole)) {
+                    Ok(l) => l,
+                    Err(e) => {
+                        scope_free(tmp);
+                        return Err(e);
+                    }
+                };
                 for h in 0..2usize {
                     {
                         if h == 1 {
@@ -184,9 +165,7 @@ pub(crate) fn chunk_strs_own_impl(
                     }
                 }
                 scope_free(tmp);
-                fill_str_range(0, k1 - k0, p, len, |i| {
-                    Ok((vals.add(i as usize * 16).cast_const(), 16))
-                })
+                fill_str_range(0, k1 - k0, p, len, |i| Ok((vals.add(i as usize * 16).cast_const(), 16)))
             }
             enc => Err(unsupported_enc(enc)),
         }
@@ -235,11 +214,7 @@ pub(crate) fn chunk_fixed16_sel_impl(
             sift_cc_close(lane);
             res?;
             for k in 0..cnt {
-                sift_pg_base::guard::copy_opt(
-                    tmp.add(k).cast::<u8>(),
-                    vals.add(k * 16 + lane_off).cast::<u8>(),
-                    8,
-                );
+                sift_pg_base::guard::copy_opt(tmp.add(k).cast::<u8>(), vals.add(k * 16 + lane_off).cast::<u8>(), 8);
             }
             Ok(())
         };
@@ -248,9 +223,7 @@ pub(crate) fn chunk_fixed16_sel_impl(
             decode_lane(c.body, c.body_len, Some(&mut whole), 0)?;
             let body1 = c.body.add(whole as usize);
             decode_lane(body1, c.body_len - whole, None, 8)?;
-            fill_str_range(0, cnt as i32, p, len, |i| {
-                Ok((vals.add(i as usize * 16).cast_const(), 16))
-            })
+            fill_str_range(0, cnt as i32, p, len, |i| Ok((vals.add(i as usize * 16).cast_const(), 16)))
         })();
         scope_free(tmp);
         if res.is_err() {
@@ -259,12 +232,7 @@ pub(crate) fn chunk_fixed16_sel_impl(
         res
     }
 }
-pub(crate) fn chunk_str_one_impl(
-    c: &CChunk,
-    k: c_int,
-    p: *mut *const c_char,
-    len: *mut u32,
-) -> Result<(), SiftError> {
+pub(crate) fn chunk_str_one_impl(c: &CChunk, k: c_int, p: *mut *const c_char, len: *mut u32) -> Result<(), SiftError> {
     unsafe {
         let (rf, uk) = (&*c.ref_, k as u32);
         if c.enc == SIFT_CENC_FIXED16 {
@@ -275,14 +243,11 @@ pub(crate) fn chunk_str_one_impl(
                 let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
                 let cc = cc_blob_open_impl(c.body, c.body_len, c.nnonnull as u32, None)?;
                 let mut code = 0i64;
-                let __r =
-                    (|| sift_rs_cc_decode_sel(sift_cc_rs_handle(cc.cast()), &uk, 1, &mut code))();
+                let __r = (|| sift_rs_cc_decode_sel(sift_cc_rs_handle(cc.cast()), &uk, 1, &mut code))();
                 sift_cc_close(cc);
                 __r?;
                 if (code as u64) >= pd.n as u64 {
-                    return Err(corrupt_err(
-                        "sift: a dictionary code is past its dictionary",
-                    ));
+                    return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                 }
                 let o0 = *pd.off.add(code as usize);
                 let o1 = *pd.off.add(code as usize + 1);

@@ -93,10 +93,7 @@ pub fn tbl_extra(store: &crate::types::CSiftF2Store) -> *mut CSiftTblF2ExtraPref
     store.host_data.cast()
 }
 #[inline]
-pub fn pdel_idx_may_hit_granule(
-    px: &CSiftPendDelIndex,
-    ti: &sift_abi::ffi::CSiftTidIndexEntry,
-) -> bool {
+pub fn pdel_idx_may_hit_granule(px: &CSiftPendDelIndex, ti: &sift_abi::ffi::CSiftTidIndexEntry) -> bool {
     ti.tid_max >= px.tid_min && ti.tid_min <= px.tid_max && (ti.blk_bloom & px.blk_bloom) != 0
 }
 #[inline]
@@ -140,25 +137,15 @@ impl Default for CSiftF2PgIo {
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     unsafe { host_result!(crate::host::sift_f2_pg_check_interrupts_try()) }
 }
-fn read_col_meta(
-    rel: *mut HostRel,
-) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
-    let meta = sift_pg_base::guard::host_out(
-        sift_f2_manifest::wire::SiftColMetaPageData::default(),
-        |output, eb| unsafe { crate::host::sift_f2_pg_col_meta_read_try(rel, output, eb) },
-    )?;
+fn read_col_meta(rel: *mut HostRel) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
+    let meta =
+        sift_pg_base::guard::host_out(sift_f2_manifest::wire::SiftColMetaPageData::default(), |output, eb| unsafe {
+            crate::host::sift_f2_pg_col_meta_read_try(rel, output, eb)
+        })?;
     Ok(meta)
 }
-pub fn alloc_mcxt(
-    parent: *mut sift_abi::HostMemCtx,
-    name: &core::ffi::CStr,
-) -> Result<*mut c_void, SiftError> {
-    let mut io = CSiftF2PgIo {
-        a: 11,
-        p1: parent.cast(),
-        p2: name.as_ptr() as *mut _,
-        ..Default::default()
-    };
+pub fn alloc_mcxt(parent: *mut sift_abi::HostMemCtx, name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
+    let mut io = CSiftF2PgIo { a: 11, p1: parent.cast(), p2: name.as_ptr() as *mut _, ..Default::default() };
     crate::leaf::dispatch::pg_call(129, &mut io)?;
     Ok(io.p3)
 }
@@ -191,14 +178,7 @@ pub unsafe fn cd_cb_read_try(
     blk: u32,
     dst: *mut c_char,
 ) -> Result<*const c_char, SiftError> {
-    let mut io = CSiftF2PgIo {
-        a: 0,
-        p1: fn_ptr,
-        p2: ctx,
-        p3: dst.cast(),
-        b: blk,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: 0, p1: fn_ptr, p2: ctx, p3: dst.cast(), b: blk, ..Default::default() };
     cd_callback_op(&mut io)?;
     Ok(io.cp1.cast())
 }
@@ -224,15 +204,7 @@ pub unsafe fn cd_cb_bool_try(
     c: u32,
 ) -> Result<bool, SiftError> {
     let (fn_ptr, ctx) = cb;
-    let mut io = CSiftF2PgIo {
-        a,
-        p1: fn_ptr,
-        p2: ctx,
-        cp0,
-        b,
-        c,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a, p1: fn_ptr, p2: ctx, cp0, b, c, ..Default::default() };
     cd_callback_op(&mut io)?;
     Ok(io.b0)
 }
@@ -241,11 +213,7 @@ pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d_op_dispatch as d_op;
 pub use crate::leaf::dispatch::d2_op_dispatch as d2_op;
 fn hold_resource(kind: u32, resource: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut io = CSiftF2PgIo {
-        a: kind,
-        p1: resource,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: kind, p1: resource, ..Default::default() };
     crate::leaf::dispatch::pg_call(125, &mut io)?;
     Ok(io.p2)
 }
@@ -304,32 +272,15 @@ pub struct CSiftF2HostOps {
             *mut HostMemCtx,
         ) -> *mut CSiftF2ColMap,
     >,
-    pub reclaim_dead_blobs: Option<
-        unsafe extern "C" fn(
-            *mut HostRel,
-            *const CSiftF2Store,
-            *const CGranuleView,
-            *const u64,
-            *mut CExtVec,
-        ),
-    >,
-    pub release_wide_ref:
-        Option<unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mut CExtVec)>,
+    pub reclaim_dead_blobs:
+        Option<unsafe extern "C" fn(*mut HostRel, *const CSiftF2Store, *const CGranuleView, *const u64, *mut CExtVec)>,
+    pub release_wide_ref: Option<unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mut CExtVec)>,
     pub on_vacuum_dead_tids: Option<unsafe extern "C" fn(*mut vac::VacCtx, *const u64, u32)>,
-    pub filter_granule_vis: Option<
-        unsafe extern "C" fn(
-            *mut CColHostVis,
-            *const CTidIndexEntry,
-            *const u64,
-            u16,
-            *mut u64,
-        ) -> u16,
-    >,
-    pub needs_heap_vet:
-        Option<unsafe extern "C" fn(*const CSiftF2Store, *const CMetaCommon) -> bool>,
-    pub read_wide_blob: Option<
-        unsafe extern "C" fn(*mut HostRel, *const c_char, u32, u32, i16, *mut HostMemCtx) -> usize,
-    >,
+    pub filter_granule_vis:
+        Option<unsafe extern "C" fn(*mut CColHostVis, *const CTidIndexEntry, *const u64, u16, *mut u64) -> u16>,
+    pub needs_heap_vet: Option<unsafe extern "C" fn(*const CSiftF2Store, *const CMetaCommon) -> bool>,
+    pub read_wide_blob:
+        Option<unsafe extern "C" fn(*mut HostRel, *const c_char, u32, u32, i16, *mut HostMemCtx) -> usize>,
     pub spill_wide_blobs: Option<unsafe extern "C" fn(*mut HostRel, *mut CSiftRowBuf)>,
     pub on_stage_written: Option<unsafe extern "C" fn(*mut HostRel)>,
     pub load_options: unsafe extern "C" fn(*mut HostRel, *mut CSiftF2Store, *mut HostMemCtx),
@@ -342,8 +293,7 @@ pub struct CSiftF2HostOps {
         ) -> *const CSiftColRemap,
     >,
     pub reset_shred_keys: unsafe extern "C" fn(*mut HostRel, *const CSiftF2Store),
-    pub key_leaf:
-        Option<unsafe extern "C" fn(*const CSiftF2Store, c_int, *const c_char, c_int) -> c_int>,
+    pub key_leaf: Option<unsafe extern "C" fn(*const CSiftF2Store, c_int, *const c_char, c_int) -> c_int>,
 }
 const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 128);
 unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut HostRel, store: *const CSiftF2Store) {
@@ -369,11 +319,7 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     reset_shred_keys: tbl_reset_shred_keys_rs,
     key_leaf: Some(crate::f2::api_ddl::sift_tbl_f2_key_leaf_c),
 };
-pub unsafe fn sift_f2_pg_cd_op_try(
-    op: c_int,
-    io_p: *mut CSiftF2PgIo,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_f2_pg_cd_op_try(op: c_int, io_p: *mut CSiftF2PgIo, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_f2_pg_c_op_try(230 + op, io_p, err) }
 }
 #[inline]
@@ -398,55 +344,34 @@ pub unsafe fn sift_f2_pg_snap_set_dirty(s: *mut c_void, xmin: u32, xmax: u32, sp
 }
 #[inline]
 pub unsafe fn sift_f2_pg_point(name: *const c_char) {
-    let mut io = CSiftF2PgIo {
-        a: 0,
-        cp0: name.cast(),
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: 0, cp0: name.cast(), ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
 #[inline]
 pub unsafe fn sift_f2_pg_gate(phase: c_int) {
-    let mut io = CSiftF2PgIo {
-        a: 1,
-        b: phase as u32,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: 1, b: phase as u32, ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
 #[inline]
 pub unsafe fn sift_f2_pg_phase_visit_tbl(which: c_int) {
-    let mut io = CSiftF2PgIo {
-        a: 2,
-        b: which as u32,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: 2, b: which as u32, ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
 #[inline]
 pub unsafe fn sift_f2_pg_my_db() -> u32 {
-    let mut io = CSiftF2PgIo {
-        a: 3,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: 3, ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
     io.b
 }
 #[inline]
 pub unsafe fn sift_f2_pg_top_xact_cx() -> *mut c_void {
-    let mut io = CSiftF2PgIo {
-        a: 4,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: 4, ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
     io.p1
 }
 #[inline]
 pub unsafe fn sift_f2_pg_module_version() -> *const c_char {
-    let mut io = CSiftF2PgIo {
-        a: 5,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: 5, ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
     io.cp1.cast()
 }
@@ -459,61 +384,31 @@ pub(crate) unsafe fn serializable_check(
     ser_op(rel, snapshot.cast(), arg, op).map(|_| ())
 }
 pub fn ser_op(rel: *mut HostRel, s: *mut c_void, arg: u64, op: c_int) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        p1: s,
-        u0: arg,
-        a: op as u32,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p0: rel.cast(), p1: s, u0: arg, a: op as u32, ..Default::default() };
     c_op(124, &mut io)?;
     Ok(io.b0)
 }
 pub fn sys_rel_gone(relid: u32, rnum: u32) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo {
-        a: relid,
-        b: rnum,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { a: relid, b: rnum, ..Default::default() };
     c_op(126, &mut io)?;
     Ok(io.b0)
 }
 pub fn col_meta_shm(rel: *mut HostRel) -> Result<(u64, u32, u32), SiftError> {
     let meta = read_col_meta(rel)?;
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        cp0: core::ptr::from_ref(&meta).cast(),
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p0: rel.cast(), cp0: core::ptr::from_ref(&meta).cast(), ..Default::default() };
     c_op(127, &mut io)?;
     Ok((io.u0, io.a, io.b))
 }
 pub fn pd_lock_page(rel: *mut HostRel, blk: u32, pid: u32) -> Result<i32, SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        a: blk,
-        b: pid,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p0: rel.cast(), a: blk, b: pid, ..Default::default() };
     c_op(128, &mut io)?;
     Ok(io.i0 as i32)
 }
 pub fn vm_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     c_op(221, io)
 }
-pub fn upg_op(
-    op: c_int,
-    relid: u32,
-    rel: *mut HostRel,
-    u0: u64,
-) -> Result<(*mut c_void, u64), SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        a: op as u32,
-        b: relid,
-        u0,
-        ..Default::default()
-    };
+pub fn upg_op(op: c_int, relid: u32, rel: *mut HostRel, u0: u64) -> Result<(*mut c_void, u64), SiftError> {
+    let mut io = CSiftF2PgIo { p0: rel.cast(), a: op as u32, b: relid, u0, ..Default::default() };
     c_op(130, &mut io)?;
     Ok((io.p1, io.u0))
 }

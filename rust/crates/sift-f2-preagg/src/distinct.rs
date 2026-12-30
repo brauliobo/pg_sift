@@ -7,21 +7,16 @@ use sift_host::SiftError;
 use sift_sketches::{Hll, Kll};
 
 use crate::wire::{
-    PreaggDistRef, PreaggSketchRef, PreaggSketchSpec, SIFT_PAG_DIST_BM_BITS,
-    SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED,
-    SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA,
-    SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64,
-    SIFT_PDIST_INLINE_U32, SIFT_PDIST_MULT_SAT, SIFT_PDIST_OVERFLOW, SIFT_PDIST_U32_LIST,
+    PreaggDistRef, PreaggSketchRef, PreaggSketchSpec, SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX,
+    SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED, SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY,
+    SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST,
+    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MULT_SAT, SIFT_PDIST_OVERFLOW, SIFT_PDIST_U32_LIST,
     SketchKind, Span, corrupt, put_varint, unzigzag, varint_len, zigzag,
 };
 
 #[inline]
 const fn mult_add(a: u32, b: u32) -> u32 {
-    if a >= SIFT_PDIST_MULT_SAT - b {
-        SIFT_PDIST_MULT_SAT
-    } else {
-        a + b
-    }
+    if a >= SIFT_PDIST_MULT_SAT - b { SIFT_PDIST_MULT_SAT } else { a + b }
 }
 
 /// In-memory distinct value accumulator for either integer values (with
@@ -63,13 +58,7 @@ impl Eq for DistinctSet {}
 
 impl DistinctSet {
     pub fn new(packed: bool) -> Self {
-        Self {
-            packed,
-            overflow: false,
-            entries: Vec::new(),
-            slots: Vec::new(),
-            dict_bm: Vec::new(),
-        }
+        Self { packed, overflow: false, entries: Vec::new(), slots: Vec::new(), dict_bm: Vec::new() }
     }
 
     #[inline]
@@ -101,11 +90,7 @@ impl DistinctSet {
                     return;
                 }
             }
-            let cap = if self.packed {
-                SIFT_PAG_DIST_PACKED_MAX
-            } else {
-                SIFT_PAG_DIST_LIST_MAX
-            };
+            let cap = if self.packed { SIFT_PAG_DIST_PACKED_MAX } else { SIFT_PAG_DIST_LIST_MAX };
             if self.entries.len() >= cap {
                 self.overflow = true;
                 return;
@@ -132,11 +117,7 @@ impl DistinctSet {
             pos = (pos + 1) & mask;
         }
 
-        let cap = if self.packed {
-            SIFT_PAG_DIST_PACKED_MAX
-        } else {
-            SIFT_PAG_DIST_LIST_MAX
-        };
+        let cap = if self.packed { SIFT_PAG_DIST_PACKED_MAX } else { SIFT_PAG_DIST_LIST_MAX };
         if self.entries.len() >= cap {
             self.overflow = true;
             return;
@@ -173,12 +154,7 @@ impl DistinctSet {
             return self.write_dict_set(dist, dlen);
         }
         if self.overflow {
-            return PreaggDistRef {
-                off: dist.len() as u32,
-                len: 0,
-                mode: SIFT_PDIST_OVERFLOW,
-                count: 0,
-            };
+            return PreaggDistRef { off: dist.len() as u32, len: 0, mode: SIFT_PDIST_OVERFLOW, count: 0 };
         }
         let mut sorted = self.entries.clone();
         sift_host::sort::sort_unstable_by_key(&mut sorted[..], |&(v, _)| v);
@@ -186,12 +162,7 @@ impl DistinctSet {
     }
 
     fn write_dict_set(&self, dist: &mut Vec<u8>, dict_len: u32) -> PreaggDistRef {
-        let mut r = PreaggDistRef {
-            off: dist.len() as u32,
-            len: 0,
-            mode: SIFT_PDIST_EMPTY,
-            count: 0,
-        };
+        let mut r = PreaggDistRef { off: dist.len() as u32, len: 0, mode: SIFT_PDIST_EMPTY, count: 0 };
         if self.overflow {
             r.mode = SIFT_PDIST_OVERFLOW;
             return r;
@@ -252,12 +223,7 @@ where
     let items: Vec<(i64, u32)> = items.into_iter().filter(|&(_, m)| m != 0).collect();
     let off = dist.len() as u32;
     if items.is_empty() {
-        return PreaggDistRef {
-            off,
-            len: 0,
-            mode: SIFT_PDIST_EMPTY,
-            count: 0,
-        };
+        return PreaggDistRef { off, len: 0, mode: SIFT_PDIST_EMPTY, count: 0 };
     }
 
     let n = items.len();
@@ -267,11 +233,7 @@ where
     let mut saturated = false;
     let mut prev = 0i64;
     for (i, &(v, mult)) in items.iter().enumerate() {
-        let enc = if i == 0 {
-            zigzag(v)
-        } else {
-            (v as u64).wrapping_sub(prev as u64)
-        };
+        let enc = if i == 0 { zigzag(v) } else { (v as u64).wrapping_sub(prev as u64) };
         delta_bytes += varint_len(enc);
         if mult == SIFT_PDIST_MULT_SAT {
             saturated = true;
@@ -283,11 +245,7 @@ where
     }
 
     let (first_v, first_m) = items[0];
-    if n == 1
-        && first_v >= i64::from(i32::MIN)
-        && first_v <= i64::from(i32::MAX)
-        && (first_m <= 2 || saturated)
-    {
+    if n == 1 && first_v >= i64::from(i32::MIN) && first_v <= i64::from(i32::MAX) && (first_m <= 2 || saturated) {
         return PreaggDistRef {
             off: (first_v as i32) as u32,
             len: 0,
@@ -308,19 +266,10 @@ where
     let fixed = fixed_bytes < delta_bytes;
     let hdr_len = 1 + if n > 63 { varint_len(n as u64) } else { 0 };
     if hdr_len + fixed_bytes.min(delta_bytes) + nmult > usize::from(u16::MAX) {
-        return PreaggDistRef {
-            off,
-            len: 0,
-            mode: SIFT_PDIST_OVERFLOW,
-            count: 0,
-        };
+        return PreaggDistRef { off, len: 0, mode: SIFT_PDIST_OVERFLOW, count: 0 };
     }
 
-    let mode = if two_bit {
-        SIFT_PDIST_I64_DELTA_C
-    } else {
-        SIFT_PDIST_I64_COUNTED
-    };
+    let mode = if two_bit { SIFT_PDIST_I64_DELTA_C } else { SIFT_PDIST_I64_COUNTED };
     let start = dist.len();
     let hdr = (if all_one { SIFT_PDIST_C_ALL_ONE } else { 0 })
         | (if fixed { SIFT_PDIST_C_FIXED } else { 0 })
@@ -335,11 +284,7 @@ where
         if fixed {
             dist.extend_from_slice(&v.to_le_bytes());
         } else {
-            let enc = if i == 0 {
-                zigzag(v)
-            } else {
-                (v as u64).wrapping_sub(last as u64)
-            };
+            let enc = if i == 0 { zigzag(v) } else { (v as u64).wrapping_sub(last as u64) };
             put_varint(dist, enc);
         }
         if mode == SIFT_PDIST_I64_COUNTED {
@@ -362,12 +307,7 @@ where
         }
     }
 
-    PreaggDistRef {
-        off,
-        len: (dist.len() - start) as u16,
-        mode,
-        count: if n <= 255 { n as u8 } else { 0 },
-    }
+    PreaggDistRef { off, len: (dist.len() - start) as u16, mode, count: if n <= 255 { n as u8 } else { 0 } }
 }
 
 /// Decodes an integer distinct set into `(value, multiplicity)` pairs (`distinct_read.c`).
@@ -380,11 +320,7 @@ pub fn decode_int_distinct(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<(i64, 
         if r.len != 0 || r.count == 0 || r.count > 3 {
             return Err(corrupt("invalid inline i64 distinct ref"));
         }
-        let mult = if r.count == 3 {
-            SIFT_PDIST_MULT_SAT
-        } else {
-            u32::from(r.count)
-        };
+        let mult = if r.count == 3 { SIFT_PDIST_MULT_SAT } else { u32::from(r.count) };
         return Ok(vec![(i64::from(r.off as i32), mult)]);
     }
     if bytes.len() < usize::from(r.len) {
@@ -392,91 +328,67 @@ pub fn decode_int_distinct(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<(i64, 
     }
     let slice = &bytes[..usize::from(r.len)];
 
-    let (n, fixed, all_one, val_slice, counts_slice): (usize, bool, bool, &[u8], Option<&[u8]>) =
-        match mode {
-            SIFT_PDIST_I64_LIST => {
-                let cnt = usize::from(r.count);
-                let nmult = cnt.div_ceil(4);
-                if cnt == 0 || cnt > SIFT_PAG_DIST_LIST_MAX || cnt * 8 + nmult > slice.len() {
-                    return Err(corrupt("invalid I64_LIST distinct set"));
-                }
-                (
-                    cnt,
-                    true,
-                    false,
-                    &slice[..cnt * 8],
-                    Some(&slice[cnt * 8..cnt * 8 + nmult]),
-                )
+    let (n, fixed, all_one, val_slice, counts_slice): (usize, bool, bool, &[u8], Option<&[u8]>) = match mode {
+        SIFT_PDIST_I64_LIST => {
+            let cnt = usize::from(r.count);
+            let nmult = cnt.div_ceil(4);
+            if cnt == 0 || cnt > SIFT_PAG_DIST_LIST_MAX || cnt * 8 + nmult > slice.len() {
+                return Err(corrupt("invalid I64_LIST distinct set"));
             }
-            SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED => {
-                let mut sp = Span::new(slice);
-                let hdr = sp.read_u8().ok_or_else(|| corrupt("distinct hdr"))?;
-                let fixed = (hdr & SIFT_PDIST_C_FIXED) != 0;
-                let mut n = usize::from(hdr >> 2);
-                if n == 0 {
-                    n = sp.read_varint32().ok_or_else(|| corrupt("distinct n"))? as usize;
-                }
-                if n == 0
-                    || n > SIFT_PAG_DIST_PACKED_MAX
-                    || (r.count != 0 && n <= 255 && n != usize::from(r.count))
-                {
-                    return Err(corrupt("invalid compact distinct set count"));
-                }
-                let one = (hdr & SIFT_PDIST_C_ALL_ONE) != 0;
-                if mode == SIFT_PDIST_I64_COUNTED {
-                    if one {
-                        return Err(corrupt("I64_COUNTED with ALL_ONE flag"));
-                    }
-                    (n, fixed, false, sp.rest(), None)
-                } else if one {
-                    (n, fixed, true, sp.rest(), None)
-                } else {
-                    let nmult = n.div_ceil(4);
-                    let rest = sp.rest();
-                    if rest.len() < nmult {
-                        return Err(corrupt("truncated distinct mult tail"));
-                    }
-                    let split = rest.len() - nmult;
-                    (n, fixed, false, &rest[..split], Some(&rest[split..]))
-                }
+            (cnt, true, false, &slice[..cnt * 8], Some(&slice[cnt * 8..cnt * 8 + nmult]))
+        }
+        SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED => {
+            let mut sp = Span::new(slice);
+            let hdr = sp.read_u8().ok_or_else(|| corrupt("distinct hdr"))?;
+            let fixed = (hdr & SIFT_PDIST_C_FIXED) != 0;
+            let mut n = usize::from(hdr >> 2);
+            if n == 0 {
+                n = sp.read_varint32().ok_or_else(|| corrupt("distinct n"))? as usize;
             }
-            SIFT_PDIST_I64_DELTA | SIFT_PDIST_I64_FIXED => {
-                let mut sp = Span::new(slice);
-                let n = usize::from(sp.read_u16_le().ok_or_else(|| corrupt("distinct n16"))?);
+            if n == 0 || n > SIFT_PAG_DIST_PACKED_MAX || (r.count != 0 && n <= 255 && n != usize::from(r.count)) {
+                return Err(corrupt("invalid compact distinct set count"));
+            }
+            let one = (hdr & SIFT_PDIST_C_ALL_ONE) != 0;
+            if mode == SIFT_PDIST_I64_COUNTED {
+                if one {
+                    return Err(corrupt("I64_COUNTED with ALL_ONE flag"));
+                }
+                (n, fixed, false, sp.rest(), None)
+            } else if one {
+                (n, fixed, true, sp.rest(), None)
+            } else {
                 let nmult = n.div_ceil(4);
                 let rest = sp.rest();
-                if n <= SIFT_PAG_DIST_LIST_MAX
-                    || n > SIFT_PAG_DIST_PACKED_MAX
-                    || rest.len() < 8 + nmult
-                {
-                    return Err(corrupt("invalid legacy packed distinct set"));
+                if rest.len() < nmult {
+                    return Err(corrupt("truncated distinct mult tail"));
                 }
                 let split = rest.len() - nmult;
-                (
-                    n,
-                    mode == SIFT_PDIST_I64_FIXED,
-                    false,
-                    &rest[..split],
-                    Some(&rest[split..]),
-                )
+                (n, fixed, false, &rest[..split], Some(&rest[split..]))
             }
-            _ => return Err(corrupt("unexpected distinct mode for integer decode")),
-        };
+        }
+        SIFT_PDIST_I64_DELTA | SIFT_PDIST_I64_FIXED => {
+            let mut sp = Span::new(slice);
+            let n = usize::from(sp.read_u16_le().ok_or_else(|| corrupt("distinct n16"))?);
+            let nmult = n.div_ceil(4);
+            let rest = sp.rest();
+            if n <= SIFT_PAG_DIST_LIST_MAX || n > SIFT_PAG_DIST_PACKED_MAX || rest.len() < 8 + nmult {
+                return Err(corrupt("invalid legacy packed distinct set"));
+            }
+            let split = rest.len() - nmult;
+            (n, mode == SIFT_PDIST_I64_FIXED, false, &rest[..split], Some(&rest[split..]))
+        }
+        _ => return Err(corrupt("unexpected distinct mode for integer decode")),
+    };
 
     let mut sp = Span::new(val_slice);
     let mut out = Vec::with_capacity(n);
     let mut last = 0i64;
     for i in 0..n {
         let v = if fixed || (i == 0 && mode == SIFT_PDIST_I64_DELTA) {
-            sp.read_u64_le()
-                .ok_or_else(|| corrupt("distinct fixed val"))? as i64
+            sp.read_u64_le().ok_or_else(|| corrupt("distinct fixed val"))? as i64
         } else {
             let z = sp.read_varint().ok_or_else(|| corrupt("distinct varint"))?;
-            if i == 0 {
-                unzigzag(z)
-            } else {
-                (last as u64).wrapping_add(z) as i64
-            }
+            if i == 0 { unzigzag(z) } else { (last as u64).wrapping_add(z) as i64 }
         };
         let mult = if mode == SIFT_PDIST_I64_COUNTED {
             let exact = sp.read_varint().ok_or_else(|| corrupt("distinct mult"))?;
@@ -488,11 +400,7 @@ pub fn decode_int_distinct(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<(i64, 
             1
         } else if let Some(cs) = counts_slice {
             let code = (cs[i >> 2] >> ((i & 3) * 2)) & 3;
-            if code == 3 {
-                SIFT_PDIST_MULT_SAT
-            } else {
-                u32::from(code)
-            }
+            if code == 3 { SIFT_PDIST_MULT_SAT } else { u32::from(code) }
         } else {
             return Err(corrupt("missing multiplicity stream"));
         };
@@ -530,14 +438,10 @@ pub(crate) fn retract_int_distinct(
         if m == SIFT_PDIST_MULT_SAT && k > 0 {
             sat_touched = true;
             if k > 2 {
-                return Err(SiftError::invalid(
-                    "cannot retract > 2 copies from saturated distinct entry",
-                ));
+                return Err(SiftError::invalid("cannot retract > 2 copies from saturated distinct entry"));
             }
         } else if k > m {
-            return Err(SiftError::invalid(
-                "retraction count exceeds distinct multiplicity",
-            ));
+            return Err(SiftError::invalid("retraction count exceeds distinct multiplicity"));
         } else {
             m -= k;
         }
@@ -546,9 +450,7 @@ pub(crate) fn retract_int_distinct(
         }
     }
     if t != taken.len() {
-        return Err(SiftError::invalid(
-            "retracted distinct value not present in set",
-        ));
+        return Err(SiftError::invalid("retracted distinct value not present in set"));
     }
     let new_ref = write_sorted_int_set(dst_dist, kept);
     Ok((new_ref, sat_touched))
@@ -593,11 +495,7 @@ impl SketchState {
     }
 
     /// Merges a serialized HLL or KLL blob into `self` (`sift_preagg_sketch_merge`).
-    pub(crate) fn merge_blob(
-        &mut self,
-        spec: &PreaggSketchSpec,
-        blob: &[u8],
-    ) -> Result<(), SiftError> {
+    pub(crate) fn merge_blob(&mut self, spec: &PreaggSketchSpec, blob: &[u8]) -> Result<(), SiftError> {
         if blob.is_empty() {
             return Ok(());
         }
@@ -650,10 +548,7 @@ impl SketchState {
                 let off = dist.len() as u32;
                 let bytes = kll.encode();
                 dist.extend_from_slice(&bytes);
-                PreaggSketchRef {
-                    off,
-                    len: bytes.len() as u32,
-                }
+                PreaggSketchRef { off, len: bytes.len() as u32 }
             }
         }
     }

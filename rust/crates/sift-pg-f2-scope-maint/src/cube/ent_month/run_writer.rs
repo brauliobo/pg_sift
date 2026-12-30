@@ -8,14 +8,9 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
     unsafe {
         let ar = &mut *a;
         let mut cube = SiftScopeCubeAccC::default();
-        let mut leaf = [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
-            SIFT_SCOPE_MEAS_CAP as usize];
-        em_slot_to_cube(
-            ar,
-            src_slot,
-            &raw mut cube,
-            leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
-        )?;
+        let mut leaf =
+            [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
+        em_slot_to_cube(ar, src_slot, &raw mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
         em_slot_add_cube(ar, dst_slot, &cube, ptr::null(), false)?;
         sift_em_dm_merge_slot(
             &mut *dst_slot.cast::<EmSlotHdrC>(),
@@ -33,10 +28,7 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_rehash(
-    a: *mut SiftEntityMonthAccC,
-    cap: u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_rehash(a: *mut SiftEntityMonthAccC, cap: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         let sz = (cap as usize) * size_of::<u32>();
@@ -54,9 +46,7 @@ pub unsafe fn sift_rs_f2a_em_rehash(
             for i in 0..ar.n {
                 let h = &*em_slot_at(ar, i).cast::<EmSlotHdrC>();
                 let mut at = em_hash(&h.k) & mask;
-                while sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize)[at as usize]
-                    != 0
-                {
+                while sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize)[at as usize] != 0 {
                     at = (at + 1) & mask;
                 }
                 ar.ht.add(at as usize).write(i + 1);
@@ -87,8 +77,7 @@ pub unsafe fn sift_rs_f2a_em_begin(
     out: *mut *mut SiftEntityMonthAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let a_ptr =
-            palloc_in(mcxt, size_of::<SiftEntityMonthAccC>(), true).cast::<SiftEntityMonthAccC>();
+        let a_ptr = palloc_in(mcxt, size_of::<SiftEntityMonthAccC>(), true).cast::<SiftEntityMonthAccC>();
         let a = &mut *a_ptr;
         a.mcxt = mcxt;
         a.shape = em_shape(shape);
@@ -97,17 +86,10 @@ pub unsafe fn sift_rs_f2a_em_begin(
         if !a.has_cut {
             a.shape.dim_bins = false;
         } else {
-            sift_pg_base::guard::copy_opt(
-                bin_cut,
-                a.bin_cut.as_mut_ptr(),
-                SIFT_SCOPE_MEAS_CAP as usize,
-            );
+            sift_pg_base::guard::copy_opt(bin_cut, a.bin_cut.as_mut_ptr(), SIFT_SCOPE_MEAS_CAP as usize);
         }
-        a.max_entries = if nrows == 0 {
-            u32::MAX
-        } else {
-            (nrows / SIFT_ENT_MONTH_MIN_ROWS).min(u64::from(u32::MAX)) as u32
-        };
+        a.max_entries =
+            if nrows == 0 { u32::MAX } else { (nrows / SIFT_ENT_MONTH_MIN_ROWS).min(u64::from(u32::MAX)) as u32 };
         for m in 0..SIFT_SCOPE_MEAS_CAP {
             let mi = m as usize;
             if m < u32::from(a.shape.nmeas) && mm_test(a.shape.bin_meas, m) {
@@ -214,11 +196,7 @@ pub(crate) unsafe fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
 }
 #[inline]
 fn em_spill_codec() -> u8 {
-    if unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } {
-        SIFT_CC_ALG_ZSTD
-    } else {
-        SIFT_CC_ALG_LZ4
-    }
+    if unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } { SIFT_CC_ALG_ZSTD } else { SIFT_CC_ALG_LZ4 }
 }
 pub unsafe fn sift_rs_f2a_em_flush_frame(
     f: *mut HostBufFile,
@@ -231,10 +209,7 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
         }
         sift_pg_base::pg::error::check_interrupts()?;
         let raw_len = fb.len as usize;
-        let mut fh = EmFrameHdr {
-            raw_len: raw_len as u32,
-            comp_len: 0,
-        };
+        let mut fh = EmFrameHdr { raw_len: raw_len as u32, comp_len: 0 };
         let codec = em_spill_codec();
         let mut packed = Vec::new();
         let mut body: *const u8 = fb.data.cast::<u8>();
@@ -245,24 +220,9 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
             let mut clen = 0usize;
             crate::call_host_ptr(|err| {
                 if codec == SIFT_CC_ALG_ZSTD {
-                    sift_host_zstd_compress(
-                        fb.data.cast::<u8>(),
-                        raw_len,
-                        5,
-                        packed.as_mut_ptr(),
-                        cap,
-                        &mut clen,
-                        err,
-                    )
+                    sift_host_zstd_compress(fb.data.cast::<u8>(), raw_len, 5, packed.as_mut_ptr(), cap, &mut clen, err)
                 } else {
-                    sift_host_lz4_compress(
-                        fb.data.cast::<u8>(),
-                        raw_len,
-                        packed.as_mut_ptr(),
-                        cap,
-                        &mut clen,
-                        err,
-                    )
+                    sift_host_lz4_compress(fb.data.cast::<u8>(), raw_len, packed.as_mut_ptr(), cap, &mut clen, err)
                 }
             })?;
             if clen > 0 && clen < raw_len {
@@ -272,12 +232,7 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
             }
         }
         crate::call_host_ptr(|err| {
-            sift_host_buffile_write(
-                f,
-                ptr::from_ref(&fh).cast::<u8>(),
-                size_of::<EmFrameHdr>(),
-                err,
-            )
+            sift_host_buffile_write(f, ptr::from_ref(&fh).cast::<u8>(), size_of::<EmFrameHdr>(), err)
         })?;
         crate::call_host_ptr(|err| sift_host_buffile_write(f, body, wlen, err))?;
         fb.len = 0;
@@ -296,12 +251,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
         sift_pg_base::pg::error::check_interrupts()?;
         let mut fh = EmFrameHdr::default();
         crate::call_host_ptr(|err| {
-            sift_host_buffile_read_exact(
-                f,
-                ptr::from_mut(&mut fh).cast::<u8>(),
-                size_of::<EmFrameHdr>(),
-                err,
-            )
+            sift_host_buffile_read_exact(f, ptr::from_mut(&mut fh).cast::<u8>(), size_of::<EmFrameHdr>(), err)
         })?;
         let inf = &mut *in_f;
         if fh.raw_len > inf.cap {
@@ -335,10 +285,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
             })
             .is_err()
             {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "entity_month: damaged compressed spill frame",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged compressed spill frame"));
             }
         } else {
             crate::call_host_ptr(|err| {
@@ -369,18 +316,8 @@ impl EmRunWriter {
             Ok(Self {
                 run: EmSpillRunC { f: f.cast(), n: 0 },
                 prev: 0,
-                cb: StringInfoDataC {
-                    data: cb_d,
-                    len: 0,
-                    maxlen: 1024,
-                    cursor: 0,
-                },
-                fbuf: StringInfoDataC {
-                    data: fb_d,
-                    len: 0,
-                    maxlen: 1024,
-                    cursor: 0,
-                },
+                cb: StringInfoDataC { data: cb_d, len: 0, maxlen: 1024, cursor: 0 },
+                fbuf: StringInfoDataC { data: fb_d, len: 0, maxlen: 1024, cursor: 0 },
                 frame_blk,
             })
         }
@@ -431,10 +368,7 @@ impl EmRunWriter {
             }
             self.prev = k.entity_id as u64;
             si_append(ptr::from_mut(&mut self.fbuf).cast(), &hdr)?;
-            let body = sift_pg_base::guard::opt_slice(
-                self.cb.data.cast::<u8>(),
-                self.cb.len.max(0) as usize,
-            );
+            let body = sift_pg_base::guard::opt_slice(self.cb.data.cast::<u8>(), self.cb.len.max(0) as usize);
             si_append(ptr::from_mut(&mut self.fbuf).cast(), body)?;
             self.run.n += 1;
             Ok(())

@@ -12,10 +12,7 @@
 
 #[macro_use]
 mod dispatch;
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod blocks;
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod vec_neon;

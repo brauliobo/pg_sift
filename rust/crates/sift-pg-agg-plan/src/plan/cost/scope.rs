@@ -3,8 +3,8 @@ use sift_abi::SIFT_RS_BLCKSZ;
 use sift_cost::{PartitionLeafPrice, price_partitioned_scan};
 use sift_plan_ir::refusal_tracker::{compute_arm_why, slug_to_c_enum};
 use sift_plan_ir::{PgCostParams, ScopeReadiness, pg_oid};
-use sift_scope_plan::readiness_refusal;
 pub use sift_scope_plan::cost_scope_abi_types::{SiftRsPartLeafPrice, SiftRsRefusalArmWhyArgs, SiftRsStarDimPassIn};
+use sift_scope_plan::readiness_refusal;
 #[derive(Debug)]
 pub struct SiftRsPricePartitionedScanArgs<'a0, 'a1> {
     pub leaves: &'a0 [SiftRsPartLeafPrice],
@@ -36,16 +36,9 @@ pub unsafe fn sift_rs_price_partitioned_scan(
         }
         let slice_in = leaves;
         let rust_leaves: Vec<PartitionLeafPrice> = slice_in.iter().map(leaf_price).collect();
-        let params = PgCostParams {
-            cpu_operator_cost,
-            ..PgCostParams::default()
-        };
-        let priced = price_partitioned_scan(
-            &rust_leaves,
-            all_alike,
-            has_start_prune.then_some(start_prune_share),
-            &params,
-        );
+        let params = PgCostParams { cpu_operator_cost, ..PgCostParams::default() };
+        let priced =
+            price_partitioned_scan(&rust_leaves, all_alike, has_start_prune.then_some(start_prune_share), &params);
         *startup_out = priced.startup;
         *total_out = priced.total;
         *rows_out = priced.rows;
@@ -70,11 +63,7 @@ pub unsafe fn sift_rs_star_str_bytes(
             let ps = crate::guard::opt_slice(pcls, npay as usize);
             nstr += ps.iter().filter(|&&c| c == 1).count();
         }
-        if nstr > 0 {
-            row_width + align_bytes * (nstr as f64)
-        } else {
-            0.0
-        }
+        if nstr > 0 { row_width + align_bytes * (nstr as f64) } else { 0.0 }
     }
 }
 pub unsafe fn sift_rs_star_pass_cost(
@@ -139,12 +128,7 @@ pub fn sift_rs_scope_repair_reason(distinct: bool, minmax: bool, updated: bool) 
         c"aggregate values cannot be represented exactly".as_ptr()
     }
 }
-pub fn sift_rs_scope_dim_set_elem_ok(
-    dim_kind: u8,
-    elem_typid: u32,
-    coll_valid: bool,
-    coll_det: bool,
-) -> bool {
+pub fn sift_rs_scope_dim_set_elem_ok(dim_kind: u8, elem_typid: u32, coll_valid: bool, coll_det: bool) -> bool {
     if dim_kind == 0 {
         matches!(elem_typid, pg_oid::INT2 | pg_oid::INT4 | pg_oid::INT8)
     } else if dim_kind == 1 {
@@ -165,9 +149,7 @@ pub fn sift_rs_refusal_arm_why(
         raw_why,
     }: SiftRsRefusalArmWhyArgs,
 ) -> u32 {
-    compute_arm_why(
-        used, scan, normal, spill, placed, why_rows, scan_rows, raw_why,
-    )
+    compute_arm_why(used, scan, normal, spill, placed, why_rows, scan_rows, raw_why)
 }
 fn leaf_price(l: &SiftRsPartLeafPrice) -> PartitionLeafPrice {
     PartitionLeafPrice {

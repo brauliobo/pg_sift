@@ -3,8 +3,8 @@
 
 use crate::SIFT_MAX_FIELDS;
 use crate::wbuf_codec::{
-    WBUF_DOC_HDR_SIZE, WBUF_POS_HAS_EMPTY, WBUF_POS_LEN_MASK, wbuf_bloom_add, wbuf_fdl_bytes,
-    wbuf_pos_bmap_bytes, wbuf_rec_raw_size, wbuf_rec_size, wbuf_rec_size_pos,
+    WBUF_DOC_HDR_SIZE, WBUF_POS_HAS_EMPTY, WBUF_POS_LEN_MASK, wbuf_bloom_add, wbuf_fdl_bytes, wbuf_pos_bmap_bytes,
+    wbuf_rec_raw_size, wbuf_rec_size, wbuf_rec_size_pos,
 };
 use sift_abi::align::align4;
 use sift_abi::bytes::u16_at;
@@ -110,9 +110,7 @@ pub(crate) fn wbuf_decode_pos_lens(
         }
     }
     if at != pb {
-        return Err(format!(
-            "A write buffer record lists {pb} position bytes but its terms consumed {at}."
-        ));
+        return Err(format!("A write buffer record lists {pb} position bytes but its terms consumed {at}."));
     }
     Ok(())
 }
@@ -133,9 +131,7 @@ pub(crate) struct WbufParsedRec {
 pub(crate) fn wbuf_parse_rec(recs: &[u8], pos: usize) -> Result<WbufParsedRec, String> {
     let used = recs.len();
     if pos + WBUF_DOC_HDR_SIZE > used {
-        return Err(format!(
-            "A record header at byte {pos} overruns the {used} used bytes of a write buffer page."
-        ));
+        return Err(format!("A record header at byte {pos} overruns the {used} used bytes of a write buffer page."));
     }
     let rec = &recs[pos..];
     let tid_words = [u16_at(rec, 0), u16_at(rec, 2), u16_at(rec, 4)];
@@ -144,21 +140,11 @@ pub(crate) fn wbuf_parse_rec(recs: &[u8], pos: usize) -> Result<WbufParsedRec, S
     let dl = u16_at(rec, 10);
     let term_bytes = u16_at(rec, 12);
     let reserved = u16_at(rec, 14);
-    let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 {
-        reserved
-    } else {
-        0
-    };
+    let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 { reserved } else { 0 };
     if usize::from(nfields) > SIFT_MAX_FIELDS {
-        return Err(format!(
-            "A write buffer record has the lengths of {nfields} fields."
-        ));
+        return Err(format!("A write buffer record has the lengths of {nfields} fields."));
     }
-    let raw = wbuf_rec_raw_size(
-        usize::from(nterms),
-        usize::from(term_bytes),
-        usize::from(nfields),
-    );
+    let raw = wbuf_rec_raw_size(usize::from(nterms), usize::from(term_bytes), usize::from(nfields));
     let base = align4(raw);
     let has_pos = (flags & SIFT_WBUF_POS) != 0;
     if pos + (if has_pos { raw } else { base }) > used {
@@ -172,9 +158,7 @@ pub(crate) fn wbuf_parse_rec(recs: &[u8], pos: usize) -> Result<WbufParsedRec, S
         }
         let hdr = u16_at(rec, raw);
         if (hdr & WBUF_POS_RESERVED) != 0 {
-            return Err(format!(
-                "A write buffer record has invalid position header flags {hdr:x}."
-            ));
+            return Err(format!("A write buffer record has invalid position header flags {hdr:x}."));
         }
         let has_empty = (hdr & WBUF_POS_HAS_EMPTY) != 0;
         let pb = usize::from(hdr & WBUF_POS_LEN_MASK);
@@ -192,19 +176,9 @@ pub(crate) fn wbuf_parse_rec(recs: &[u8], pos: usize) -> Result<WbufParsedRec, S
     let len_off = hash_off + usize::from(nterms) * 5;
     let sum = wbuf_sum_u8(&rec[len_off..len_off + usize::from(nterms)]);
     if sum != u32::from(term_bytes) {
-        return Err(format!(
-            "A write buffer record lists {term_bytes} term bytes but its terms add up to {sum}."
-        ));
+        return Err(format!("A write buffer record lists {term_bytes} term bytes but its terms add up to {sum}."));
     }
-    Ok(WbufParsedRec {
-        tid_words,
-        flags,
-        nterms,
-        dl,
-        term_bytes,
-        nfields,
-        size,
-    })
+    Ok(WbufParsedRec { tid_words, flags, nterms, dl, term_bytes, nfields, size })
 }
 
 /// Computes the byte size of an already-validated record at `rec[0..]`.
@@ -214,11 +188,7 @@ pub(crate) fn wbuf_rec_size_of(rec: &[u8]) -> usize {
     let flags = u16_at(rec, 6);
     let nterms = usize::from(u16_at(rec, 8));
     let term_bytes = usize::from(u16_at(rec, 12));
-    let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 {
-        usize::from(u16_at(rec, 14))
-    } else {
-        0
-    };
+    let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 { usize::from(u16_at(rec, 14)) } else { 0 };
     let raw = wbuf_rec_raw_size(nterms, term_bytes, nfields);
     if (flags & SIFT_WBUF_POS) == 0 {
         return align4(raw);
@@ -254,14 +224,9 @@ pub fn wbuf_verify_page(
     seg_gen: u64,
     blk: u32,
 ) -> Result<u64, String> {
-    if used < hs
-        || page_data.len() < used
-        || hs < SIFT_WBUF_HDR_BASE
-        || (has_field_totals && hs < SIFT_WBUF_HDR_FIELD)
+    if used < hs || page_data.len() < used || hs < SIFT_WBUF_HDR_BASE || (has_field_totals && hs < SIFT_WBUF_HDR_FIELD)
     {
-        return Err(format!(
-            "Write buffer block {blk} has invalid used length {used} (header {hs})."
-        ));
+        return Err(format!("Write buffer block {blk} has invalid used length {used} (header {hs})."));
     }
     let hdr_ndocs = u16_at(page_data, 4);
     let hdr_flags = u16_at(page_data, 6);
@@ -314,11 +279,7 @@ pub fn wbuf_verify_page(
             sum_dl += u64::from(parsed.dl);
             if parsed.nfields > 0 {
                 nfdocs += 1;
-                for (f, sum) in sum_fdl
-                    .iter_mut()
-                    .enumerate()
-                    .take(usize::from(parsed.nfields))
-                {
+                for (f, sum) in sum_fdl.iter_mut().enumerate().take(usize::from(parsed.nfields)) {
                     *sum += u32::from(u16_at(rec, WBUF_DOC_HDR_SIZE + f * 2));
                 }
             }
@@ -346,25 +307,19 @@ pub fn wbuf_verify_page(
             }
         }
         if mismatch {
-            return Err(format!(
-                "Write buffer block {blk} has incorrect field length totals."
-            ));
+            return Err(format!("Write buffer block {blk} has incorrect field length totals."));
         }
     }
     for i in 0..4 {
         if (bloom[i] & !hdr_bloom[i]) != 0 {
-            return Err(format!(
-                "The bloom filter of write buffer block {blk} misses a term of its records."
-            ));
+            return Err(format!("The bloom filter of write buffer block {blk} misses a term of its records."));
         }
     }
     if (hdr_flags & SIFT_WBUFPAGE_WIDE) != 0 {
         for (i, &wbit) in wide.iter().enumerate() {
             let hw = u64_at(page_data, 48 + i * 8);
             if (wbit & !hw) != 0 {
-                return Err(format!(
-                    "The wide bloom filter of write buffer block {blk} misses a term of its records."
-                ));
+                return Err(format!("The wide bloom filter of write buffer block {blk} misses a term of its records."));
             }
         }
     }
@@ -373,21 +328,13 @@ pub fn wbuf_verify_page(
 
 /// Builds the 128-word wide bloom filter from existing page records plus optional extra term hashes
 /// (`src/bm25/wbuf.c:wide_bloom`).
-pub fn wbuf_build_wide_bloom(
-    recs: &[u8],
-    extra_hashes: &[u32],
-    wide: &mut [u64; SIFT_WBUF_WIDE_WORDS],
-) {
+pub fn wbuf_build_wide_bloom(recs: &[u8], extra_hashes: &[u32], wide: &mut [u64; SIFT_WBUF_WIDE_WORDS]) {
     wide.fill(0);
     let mut rest = recs;
     while !rest.is_empty() {
         let flags = u16_at(rest, 6);
         let nterms = usize::from(u16_at(rest, 8));
-        let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 {
-            usize::from(u16_at(rest, 14))
-        } else {
-            0
-        };
+        let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 { usize::from(u16_at(rest, 14)) } else { 0 };
         let hash_off = WBUF_DOC_HDR_SIZE + wbuf_fdl_bytes(nfields);
         for i in 0..nterms {
             wbuf_bloom_add(wide, u32_at(rest, hash_off + i * 4));
@@ -427,11 +374,7 @@ pub fn wbuf_accum_recs_fields(recs: &[u8], sum_fdl: &mut [u32; SIFT_MAX_FIELDS])
     let mut rest = recs;
     while !rest.is_empty() {
         let flags = u16_at(rest, 6);
-        let nf = if (flags & SIFT_WBUF_FIELDDL) != 0 {
-            usize::from(u16_at(rest, 14))
-        } else {
-            0
-        };
+        let nf = if (flags & SIFT_WBUF_FIELDDL) != 0 { usize::from(u16_at(rest, 14)) } else { 0 };
         if nf > 0 {
             nfdocs += 1;
             for (f, slot) in sum_fdl.iter_mut().take(nf).enumerate() {

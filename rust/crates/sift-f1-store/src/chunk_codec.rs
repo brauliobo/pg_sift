@@ -28,11 +28,7 @@ pub fn bitmap_count_words(words: &[u64], n: u32) -> u32 {
     let rem = n % 64;
     let mut cnt = 0u32;
     for (w, &word) in words.iter().enumerate() {
-        let masked = if w == full {
-            word & ((1u64 << rem) - 1)
-        } else {
-            word
-        };
+        let masked = if w == full { word & ((1u64 << rem) - 1) } else { word };
         cnt += masked.count_ones();
     }
     cnt
@@ -60,8 +56,7 @@ pub fn decode_for_i64(payload: &[u8], bits: u8, base: i64, dst: &mut [i64]) {
         }
         _ => {
             for (d, ch) in dst.iter_mut().zip(payload.chunks_exact(8)) {
-                let v =
-                    u64::from_le_bytes([ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7]]);
+                let v = u64::from_le_bytes([ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7]]);
                 *d = base.wrapping_add(v as i64);
             }
         }
@@ -86,12 +81,7 @@ pub fn decode_for_sel_i64(payload: &[u8], bits: u8, base: i64, idx: &[u32], dst:
         32 => {
             for (d, &pos) in dst.iter_mut().zip(idx) {
                 let o = (pos as usize) * 4;
-                let v = u32::from_le_bytes([
-                    payload[o],
-                    payload[o + 1],
-                    payload[o + 2],
-                    payload[o + 3],
-                ]);
+                let v = u32::from_le_bytes([payload[o], payload[o + 1], payload[o + 2], payload[o + 3]]);
                 *d = base.wrapping_add(i64::from(v));
             }
         }

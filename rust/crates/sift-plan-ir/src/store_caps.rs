@@ -96,8 +96,7 @@ impl StoreSchema {
     }
 
     pub fn has_shredded_key(&self, attno: i16, key: &str) -> bool {
-        self.att(attno)
-            .is_some_and(|a| a.shredded_keys.iter().any(|k| k == key))
+        self.att(attno).is_some_and(|a| a.shredded_keys.iter().any(|k| k == key))
     }
 }
 

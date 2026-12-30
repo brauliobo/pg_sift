@@ -1,16 +1,16 @@
 use super::*;
 use crate::preagg::elem_month::{
-    CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DICT32, SIFT_TS_END_VALID,
-    SIFT_TS_MIN_VALID, pag_floor_div,
+    CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DICT32, SIFT_TS_END_VALID, SIFT_TS_MIN_VALID,
+    pag_floor_div,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostPreaggBlock;
+use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-use sift_host::SiftError;
 struct PbFcolsInfo {
     cd: *const CSiftPreaggCubeDesc,
     fcol_dim: *const c_int,
@@ -46,29 +46,18 @@ pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const H
         let info = read_pb_fcols_info(pb);
         sift_pg_base::guard::opt_slice_mut(fr.valid, (fr.nfcols as usize) * VEC_WORDS).fill(0);
         let (cd, fcol_dim) = (&*info.cd, info.fcol_dim);
-        for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize)
-            .iter()
-            .enumerate()
-        {
+        for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize).iter().enumerate() {
             if d == -1 {
                 continue;
             }
             let mut fc = CFcolInfo::default();
             crate::abi_readers::fcol_at(fr.spec.cast(), c as c_int, &mut fc);
             let vtype = if d == -2 {
-                if fc.agg_class == SAGG_C_TEXT {
-                    SVEC_STRVIEW
-                } else {
-                    SVEC_I64
-                }
+                if fc.agg_class == SAGG_C_TEXT { SVEC_STRVIEW } else { SVEC_I64 }
             } else if cd.dim_kind[d as usize] == SIFT_PDIM_DICT32 {
                 SVEC_STRVIEW
             } else if cd.dim_kind[d as usize] == SIFT_PDIM_IMAGE32 {
-                if fc.typid == UUIDOID {
-                    SVEC_UUID
-                } else {
-                    SVEC_STRVIEW
-                }
+                if fc.typid == UUIDOID { SVEC_UUID } else { SVEC_STRVIEW }
             } else {
                 SVEC_I64
             };
@@ -95,10 +84,7 @@ pub unsafe fn sift_agg_preagg_fcols_put(
         let info = read_pb_fcols_info(pb);
         let cd = &*info.cd;
         let (fcol_dim, dict, ru) = (info.fcol_dim, info.dict, r as usize);
-        for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize)
-            .iter()
-            .enumerate()
-        {
+        for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize).iter().enumerate() {
             if d < 0 || ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
                 continue;
             }
@@ -113,22 +99,16 @@ pub unsafe fn sift_agg_preagg_fcols_put(
                     let src = gd.bytes.add(off).cast::<u8>();
                     let bytes = sift_pg_base::guard::opt_slice(src, 16);
                     let hi = u64::from_be_bytes([
-                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6],
-                        bytes[7],
+                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
                     ]);
                     let lo = u64::from_be_bytes([
-                        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
-                        bytes[15],
+                        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
                     ]);
                     *(*vp).data.cast::<[u64; 2]>().add(ru) = [hi, lo];
                 } else if cd.dim_kind[du] == SIFT_PDIM_DATE_DAY {
                     let key = gr.keys[du];
                     let day = if !(SIFT_TS_MIN_VALID..SIFT_TS_END_VALID).contains(&key) {
-                        if key < 0 {
-                            i64::from(i32::MIN)
-                        } else {
-                            i64::from(i32::MAX)
-                        }
+                        if key < 0 { i64::from(i32::MIN) } else { i64::from(i32::MAX) }
                     } else {
                         pag_floor_div(key, SIFT_DATEBIN_DAY)
                     };
@@ -216,8 +196,7 @@ pub unsafe fn sift_agg_preagg_dist_to(
     unsafe {
         let mut eval_mask = 0u64;
         if !f.is_null() && !pb.is_null() {
-            let (mut cd, mut fcol_dim, mut dict, mut res_mask) =
-                (ptr::null(), ptr::null(), ptr::null(), 0u64);
+            let (mut cd, mut fcol_dim, mut dict, mut res_mask) = (ptr::null(), ptr::null(), ptr::null(), 0u64);
             let mut agg_mode = ptr::null();
             sift_f2e_pg_pb_fcols_info(
                 pb,

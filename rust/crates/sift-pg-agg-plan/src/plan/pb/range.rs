@@ -4,8 +4,7 @@ use super::price::{clause_prune_rs, lead_heap_att_rs};
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL, backend};
 use super::{list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_make1};
 use crate::plan::consts::{
-    F_ELEM_CONTAINED_BY_RANGE_WORD as F_ELEM_CONTAINED_BY_RANGE,
-    F_RANGE_CONTAINS_ELEM_WORD as F_RANGE_CONTAINS_ELEM,
+    F_ELEM_CONTAINED_BY_RANGE_WORD as F_ELEM_CONTAINED_BY_RANGE, F_RANGE_CONTAINS_ELEM_WORD as F_RANGE_CONTAINS_ELEM,
 };
 use crate::plan::consts::{OR_EXPR, RTE_CTE, RTE_VALUES, TAG_CONST, TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::{
@@ -40,9 +39,7 @@ pub fn range_join_clause_vars(
         return None;
     }
     let oi = query::tail::op_func_info(clause.cast());
-    if list_len(oi.args) != 2
-        || (oi.function != F_ELEM_CONTAINED_BY_RANGE && oi.function != F_RANGE_CONTAINS_ELEM)
-    {
+    if list_len(oi.args) != 2 || (oi.function != F_ELEM_CONTAINED_BY_RANGE && oi.function != F_RANGE_CONTAINS_ELEM) {
         return None;
     }
     let (a, b) = if oi.function == F_RANGE_CONTAINS_ELEM {
@@ -78,11 +75,7 @@ pub fn range_join_list_vals(
         let q = bpi.parse;
         let qi = query::query_info(q.cast());
         let ql = query::query_lists(q.cast());
-        if (qi.flags & 7) != 0
-            || !ql.set_operations.is_null()
-            || !qi.limit_count.is_null()
-            || ql.jointree.is_null()
-        {
+        if (qi.flags & 7) != 0 || !ql.set_operations.is_null() || !qi.limit_count.is_null() || ql.jointree.is_null() {
             return Ok(None);
         }
         let fi = query::node_fields::from_expr(ql.jointree);
@@ -147,9 +140,7 @@ pub fn range_join_dim_range_consts(
         ptr::null_mut()
     };
     if !dim.is_null() {
-        if let Some(found) =
-            backend::sift_range::range::range_dimension(dim.cast(), rng.cast_mut())?
-        {
+        if let Some(found) = backend::sift_range::range::range_dimension(dim.cast(), rng.cast_mut())? {
             return Ok(Some(found.cast()));
         }
     }
@@ -186,17 +177,9 @@ fn sample_intervals_share(
         let mut nrows = Vec::with_capacity(ns);
         let samples = opt_slice(sv.sample, ns);
         for (g, samp) in samples.iter().enumerate() {
-            let (nulls, flags, min, max) = backend::sift_range::range::range_stats(
-                view as *mut sift_abi::PgNode,
-                leaf as u64,
-                g as u64,
-            )?;
-            zs.push(SiftCardZone {
-                min,
-                max,
-                nnull: nulls as u32,
-                flags: flags as u32,
-            });
+            let (nulls, flags, min, max) =
+                backend::sift_range::range::range_stats(view as *mut sift_abi::PgNode, leaf as u64, g as u64)?;
+            zs.push(SiftCardZone { min, max, nnull: nulls as u32, flags: flags as u32 });
             nrows.push(samp.nrows);
         }
         Ok(sift_rs_range_join_sample_share(
@@ -237,13 +220,9 @@ fn prune_ranges_share(
         let nr = sift_rs_range_join_merge_intervals(raw.as_mut_ptr(), raw.len() as u32) as usize;
         raw.truncate(nr);
         let gf = query::guc_flags();
-        let max_ranges =
-            (((gf.work_mem.max(64) as u64) * 1024 / 2) / 16).clamp(1, 256) as core::ffi::c_int;
-        let nr2 = sift_star_coalesce_ranges(
-            raw.as_mut_ptr().cast(),
-            raw.len() as core::ffi::c_int,
-            max_ranges,
-        ) as usize;
+        let max_ranges = (((gf.work_mem.max(64) as u64) * 1024 / 2) / 16).clamp(1, 256) as core::ffi::c_int;
+        let nr2 =
+            sift_star_coalesce_ranges(raw.as_mut_ptr().cast(), raw.len() as core::ffi::c_int, max_ranges) as usize;
         raw.truncate(nr2);
         if !ix.is_null()
             && let Some(sv) = view.as_ref()
@@ -266,11 +245,7 @@ fn prune_ranges_share(
         if merged.is_null() {
             return Ok(1.0);
         }
-        let lead = if !ix.is_null() {
-            lead_heap_att_rs(ix)?
-        } else {
-            0
-        };
+        let lead = if !ix.is_null() { lead_heap_att_rs(ix)? } else { 0 };
         let share = clause_prune_rs(root, merged.cast(), lead)?;
         Ok(share.max(floor_share).min(1.0))
     }
@@ -301,11 +276,7 @@ fn const_range_qual(
             return Ok(None);
         }
         let ci = query::const_info(b.cast());
-        let rngs = if ci.is_null != 0 {
-            ptr::null_mut()
-        } else {
-            pg_list_make1(b)?
-        };
+        let rngs = if ci.is_null != 0 { ptr::null_mut() } else { pg_list_make1(b)? };
         return Ok(Some((v.cast_mut(), rngs)));
     }
     if tag == TAG_BOOLEXPR {
@@ -352,11 +323,7 @@ pub fn range_join_prune_rs(
     let joininfo = rli.joins;
     let mut share = 1.0f64;
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
-    let ext = if sp.ext.is_null() {
-        None
-    } else {
-        Some(unsafe { &*sp.ext })
-    };
+    let ext = if sp.ext.is_null() { None } else { Some(unsafe { &*sp.ext }) };
     let ndims = ext.map_or(0, |e| e.ndims.max(0) as usize);
     for d in 0..ndims {
         let Some(ext_ref) = ext else {
@@ -376,12 +343,7 @@ pub fn range_join_prune_rs(
                 granules,
             )? {
                 backend::sift_range::range::RangeIndexHit::Sample { leaf, lo, hi } => {
-                    share = share.min(sample_intervals_share(
-                        view,
-                        leaf,
-                        &[SiftRsInterval { lo, hi }],
-                        granules,
-                    )?);
+                    share = share.min(sample_intervals_share(view, leaf, &[SiftRsInterval { lo, hi }], granules)?);
                 }
                 backend::sift_range::range::RangeIndexHit::Share(v) => {
                     share = share.min(v);
@@ -397,9 +359,7 @@ pub fn range_join_prune_rs(
             let ii = query::index_info(ix.cast());
             let ik = query::node_fields::index_keys(ix.cast_mut());
             if xd.fatt[0] <= ii.columns as i32 && !ik.is_null() {
-                unsafe {
-                    core::ptr::read_unaligned(ik.cast::<i16>().add((xd.fatt[0] - 1) as usize))
-                }
+                unsafe { core::ptr::read_unaligned(ik.cast::<i16>().add((xd.fatt[0] - 1) as usize)) }
             } else {
                 0
             }
@@ -411,21 +371,13 @@ pub fn range_join_prune_rs(
         }
         for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((joininfo).cast()) } {
             let rii = query::restrict_info(item.cast());
-            if let Some((col, rng)) = range_join_clause_vars(rii.clause.cast_const().cast(), relid)
-            {
+            if let Some((col, rng)) = range_join_clause_vars(rii.clause.cast_const().cast(), relid) {
                 let cvi = query::var_info(col.cast());
                 if cvi.attno as i16 != att {
                     continue;
                 }
                 if let Some(ranges) = range_join_dim_range_consts(root, rng)? {
-                    share = share.min(prune_ranges_share(
-                        root,
-                        ix,
-                        view,
-                        granules,
-                        col.cast_mut(),
-                        ranges.cast(),
-                    )?);
+                    share = share.min(prune_ranges_share(root, ix, view, granules, col.cast_mut(), ranges.cast())?);
                 }
             }
         }
@@ -441,14 +393,7 @@ pub fn range_join_prune_rs(
                 ca.column >= 0
             };
             if indexed {
-                share = share.min(prune_ranges_share(
-                    root,
-                    ix,
-                    view,
-                    granules,
-                    col,
-                    ranges.cast(),
-                )?);
+                share = share.min(prune_ranges_share(root, ix, view, granules, col, ranges.cast())?);
             }
         }
     }

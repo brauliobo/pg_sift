@@ -176,12 +176,7 @@ pub unsafe fn sift_f2s3_jrnl_shm_lookup(
         false
     }
 }
-pub unsafe fn sift_f2s3_jrnl_shm_publish(
-    index: *mut HostRel,
-    lineage: u64,
-    seq0: u64,
-    val: &JrnlShmCache,
-) {
+pub unsafe fn sift_f2s3_jrnl_shm_publish(index: *mut HostRel, lineage: u64, seq0: u64, val: &JrnlShmCache) {
     unsafe {
         let mut in_rec = false;
         let loc_rel = rel_locator(index, &mut in_rec);
@@ -192,11 +187,7 @@ pub unsafe fn sift_f2s3_jrnl_shm_publish(
         if slot.is_null() {
             return;
         }
-        if (*slot)
-            .seq
-            .compare_exchange(seq0, seq0 + 1, Ordering::AcqRel, Ordering::Relaxed)
-            .is_err()
-        {
+        if (*slot).seq.compare_exchange(seq0, seq0 + 1, Ordering::AcqRel, Ordering::Relaxed).is_err() {
             return;
         }
         fence(Ordering::Release);
@@ -223,11 +214,7 @@ pub(crate) unsafe fn sift_f2s3_jrnl_shm_inval_rs(loc: *const CRelFileLocator) {
                 core::hint::spin_loop();
                 continue;
             }
-            if (*slot)
-                .seq
-                .compare_exchange(seq, seq + 1, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-            {
+            if (*slot).seq.compare_exchange(seq, seq + 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
                 break;
             }
         }
@@ -244,24 +231,14 @@ unsafe fn collect_depend_edges(
 ) -> Result<(*mut CDependEdge, usize), sift_host::SiftError> {
     let (mut edges, mut count) = (ptr::null_mut(), 0);
     unsafe {
-        sift_pg_base::host_result!(sift_jrnl_edges(
-            objid,
-            dependents,
-            consumer_heap,
-            &mut edges,
-            &mut count,
-        ))?;
+        sift_pg_base::host_result!(sift_jrnl_edges(objid, dependents, consumer_heap, &mut edges, &mut count,))?;
     }
     Ok((edges, count))
 }
 pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_jrnl_has_consumer(origin, heap_oid, output, eb)
-    })
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe { sift_jrnl_has_consumer(origin, heap_oid, output, eb) })
 }
-unsafe fn collect_index_oids(
-    heap: *mut HostRel,
-) -> Result<(*mut u32, usize), sift_host::SiftError> {
+unsafe fn collect_index_oids(heap: *mut HostRel) -> Result<(*mut u32, usize), sift_host::SiftError> {
     let (mut oids, mut count) = (ptr::null_mut(), 0);
     unsafe {
         sift_pg_base::host_result!(sift_jrnl_index_oids(heap, &mut oids, &mut count))?;
@@ -337,17 +314,12 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
             };
             for j in 0..nce {
                 let ce = *cedges.add(j);
-                if ce.deptype != DEPENDENCY_NORMAL
-                    || ce.other_subid != 0
-                    || ce.rel_subid != 0
-                    || ce.rel == journal_oid
+                if ce.deptype != DEPENDENCY_NORMAL || ce.other_subid != 0 || ce.rel_subid != 0 || ce.rel == journal_oid
                 {
                     continue;
                 }
                 let mut att = 0;
-                if let Err(err) =
-                    sift_pg_base::host_result!(sift_jrnl_consumer_att(ce.rel, heap_oid, &mut att))
-                {
+                if let Err(err) = sift_pg_base::host_result!(sift_jrnl_consumer_att(ce.rel, heap_oid, &mut att)) {
                     if !cedges.is_null() {
                         pg_free(cedges);
                     }
@@ -381,11 +353,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
         Ok(())
     }
 }
-pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
-    heap_oid: u32,
-    att: i16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let mut heap = ptr::null_mut();
@@ -411,15 +379,12 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
                     };
                     for j in 0..ne {
                         let e = *edges.add(j);
-                        if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0
-                        {
+                        if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
                             continue;
                         }
-                        if let Err(err) = sift_pg_base::host_result!(sift_jrnl_check_dependency(
-                            heap.cast(),
-                            e.rel,
-                            att
-                        )) {
+                        if let Err(err) =
+                            sift_pg_base::host_result!(sift_jrnl_check_dependency(heap.cast(), e.rel, att))
+                        {
                             pg_free(edges);
                             pg_free(oids);
                             return Err(err);
@@ -532,9 +497,7 @@ unsafe fn tuple_map_hash_one(
         }
         let hash = if ok {
             sift_f2s3_jrnl_test_add(2, 1);
-            Some(sift_map_key_hash(
-                spec.sig, ptrs[0], lens[0], ptrs[1], lens[1], ptrs[2], lens[2],
-            ) as i64)
+            Some(sift_map_key_hash(spec.sig, ptrs[0], lens[0], ptrs[1], lens[1], ptrs[2], lens[2]) as i64)
         } else {
             None
         };
@@ -557,12 +520,10 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
     covered_out: *mut bool,
 ) -> Result<(i64, bool), sift_host::SiftError> {
     unsafe {
-        Ok(
-            match tuple_map_hash_one(heap, index, tup, values, isnull, spec, covered_out)? {
-                Some(h) => (h, true),
-                None => (0, false),
-            },
-        )
+        Ok(match tuple_map_hash_one(heap, index, tup, values, isnull, spec, covered_out)? {
+            Some(h) => (h, true),
+            None => (0, false),
+        })
     }
 }
 

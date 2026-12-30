@@ -32,9 +32,7 @@ impl LookupPlanState {
     /// Returns `true` if `level` is already cached with matching `(parse, rtable_len)`.
     #[inline]
     pub fn level_is_fresh(&self, level: usize, parse: usize, rtable_len: i32) -> bool {
-        self.levels
-            .get(&level)
-            .is_some_and(|e| e.parse == parse && e.rtable_len == rtable_len)
+        self.levels.get(&level).is_some_and(|e| e.parse == parse && e.rtable_len == rtable_len)
     }
 
     /// Resets (or creates) `level` for `(parse, rtable_len)` prior to populating its relids.
@@ -56,9 +54,7 @@ impl LookupPlanState {
     /// Returns `true` if `level` contains `relid`.
     #[inline]
     pub fn level_has_relid(&self, level: usize, relid: u32) -> bool {
-        self.levels
-            .get(&level)
-            .is_some_and(|e| e.relids.contains(&relid))
+        self.levels.get(&level).is_some_and(|e| e.relids.contains(&relid))
     }
 
     /// Records `query -> rtable_len` in the covered query map.
@@ -116,11 +112,7 @@ pub fn collect_live_delta_masks(
     rows_dst: &mut [u16],
     mut append_out: Option<&mut [u16]>,
 ) -> Result<(usize, usize, u64), u32> {
-    let words = nrows
-        .div_ceil(64)
-        .min(prior.len())
-        .min(dead.len())
-        .min(changed.len());
+    let words = nrows.div_ceil(64).min(prior.len()).min(dead.len()).min(changed.len());
     let mut n = 0usize;
     let mut nappend = 0usize;
     let mut ign = 0u64;
@@ -199,20 +191,12 @@ pub fn match_companion_dims(
     filter_kind: u8,
     dim_map_dst: &mut [i32],
 ) -> Option<i32> {
-    if (cand_flags & pcube_kind_mask) != (base_flags & pcube_kind_mask)
-        || cand_leaves.len() != base_leaves.len() + 1
-    {
+    if (cand_flags & pcube_kind_mask) != (base_flags & pcube_kind_mask) || cand_leaves.len() != base_leaves.len() + 1 {
         return None;
     }
     let mut used = 0u32;
     for d in 0..base_leaves.len() {
-        let hit = find_unused_dim(
-            cand_leaves,
-            cand_kinds,
-            used,
-            i32::from(base_leaves[d]),
-            base_kinds[d],
-        );
+        let hit = find_unused_dim(cand_leaves, cand_kinds, used, i32::from(base_leaves[d]), base_kinds[d]);
         if hit < 0 {
             return None;
         }

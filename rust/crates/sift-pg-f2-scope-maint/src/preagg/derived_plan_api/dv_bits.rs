@@ -1,24 +1,20 @@
 use super::super::api::cd_stamp::sift_preagg_cd_dirty_granules;
 use super::super::derived_ledger_api::{
-    record_granule_span, record_slice_offset, sift_derived_get, sift_derived_lower,
-    sift_derived_next_record, sift_derived_record,
+    record_granule_span, record_slice_offset, sift_derived_get, sift_derived_lower, sift_derived_next_record,
+    sift_derived_record,
 };
-use super::{
-    MemoryContextDelete, sift_f2c_current_mem_ctx, sift_host_derived_base_rel,
-    sift_mem_allocset_create,
-};
+use super::{MemoryContextDelete, sift_f2c_current_mem_ctx, sift_host_derived_base_rel, sift_mem_allocset_create};
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
-    SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_UNSETTLED_DV, SIFT_DREBUILD_COL_DELTA,
-    SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV,
+    SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP, SIFT_DERIVED_BASE_DICT_REF,
+    SIFT_DERIVED_UNSETTLED_DV, SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV,
+    SIFT_DREBUILD_UNSETTLED_DV,
 };
 use crate::f2::preagg::common::{sift_dv_read, sift_part_granule_dir, sift_part_open_desc};
 use crate::f2::preagg::derived_run::{
-    sift_host_derived_dv_dicts_match, sift_host_derived_dv_dicts_need_dpart,
-    sift_host_derived_dv_diff_prep, sift_host_derived_dv_gran_ndead,
-    sift_host_derived_dv_open_cd_part, sift_host_derived_dv_open_packed,
+    sift_host_derived_dv_dicts_match, sift_host_derived_dv_dicts_need_dpart, sift_host_derived_dv_diff_prep,
+    sift_host_derived_dv_gran_ndead, sift_host_derived_dv_open_cd_part, sift_host_derived_dv_open_packed,
     sift_host_derived_dv_pred_end, sift_host_derived_dv_pred_excluded,
 };
 use crate::host::{host_alloc_bytes, sift_dv_granule_equal};
@@ -90,12 +86,9 @@ pub(super) unsafe fn check_part_lineage(
             let lv = &lin;
             if lv.hdr.out_nrows != s.part.nrows {
                 has = false;
-            } else if by_granule
-                && (lv.hdr.flags & (SIFT_CLNG_GRANULE_MAP | SIFT_CLNG_GRANULE_CONCAT as u32)) != 0
-            {
+            } else if by_granule && (lv.hdr.flags & (SIFT_CLNG_GRANULE_MAP | SIFT_CLNG_GRANULE_CONCAT as u32)) != 0 {
                 let mut any_present = false;
-                let sources_s =
-                    sift_pg_base::guard::opt_slice(lv.sources, (lv.hdr.nsources) as usize);
+                let sources_s = sift_pg_base::guard::opt_slice(lv.sources, (lv.hdr.nsources) as usize);
                 for k in 0..lv.hdr.nsources {
                     if !has {
                         break;
@@ -126,8 +119,7 @@ pub(super) unsafe fn check_part_lineage(
                 };
                 has = !sr.is_null() && ((*sr).link.flags & SIFT_DERIVED_UNSETTLED_DV) == 0;
                 let grans_s = sift_pg_base::guard::opt_slice(lv.grans, (s.part.ngranules) as usize);
-                let gran_att_bloom_s =
-                    sift_pg_base::guard::opt_slice(lv.gran_att_bloom, (s.part.ngranules) as usize);
+                let gran_att_bloom_s = sift_pg_base::guard::opt_slice(lv.gran_att_bloom, (s.part.ngranules) as usize);
                 for g in 0..s.part.ngranules {
                     if !has {
                         break;
@@ -142,8 +134,7 @@ pub(super) unsafe fn check_part_lineage(
                     }
                 }
             } else {
-                let sources_s =
-                    sift_pg_base::guard::opt_slice(lv.sources, (lv.hdr.nsources) as usize);
+                let sources_s = sift_pg_base::guard::opt_slice(lv.sources, (lv.hdr.nsources) as usize);
                 for k in 0..lv.hdr.nsources {
                     if !has {
                         break;
@@ -179,11 +170,7 @@ struct DvCache {
     capacity: usize,
 }
 impl DvCache {
-    unsafe fn entry(
-        &mut self,
-        index: *mut sift_abi::HostRel,
-        record: &SiftDerivedRecord,
-    ) -> &mut CDvCacheEntry {
+    unsafe fn entry(&mut self, index: *mut sift_abi::HostRel, record: &SiftDerivedRecord) -> &mut CDvCacheEntry {
         unsafe {
             let generation = record.link.derived_gen;
             let entries = sift_pg_base::guard::opt_slice_mut(self.entries, self.len);
@@ -230,8 +217,7 @@ unsafe fn diff_dv_inner(
         let desc = &source.part;
         let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
-        let (mut remap, mut dicts, mut local, mut has_pred) =
-            (ptr::null(), ptr::null(), ptr::null(), false);
+        let (mut remap, mut dicts, mut local, mut has_pred) = (ptr::null(), ptr::null(), ptr::null(), false);
         let (mut bpart_ng, mut bpart_nrows) = (0u32, 0u64);
         sift_host_derived_dv_diff_prep(
             base.cast(),
@@ -245,19 +231,13 @@ unsafe fn diff_dv_inner(
             &mut bpart_nrows,
         );
         let cur_dv = if has_dv && !unsettled {
-            let grows =
-                host_alloc_bytes((ng.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
+            let grows = host_alloc_bytes((ng.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
             let grows_s = sift_pg_base::guard::opt_slice_mut(grows, (ng) as usize);
             let dir_s = sift_pg_base::guard::opt_slice(dir, (ng) as usize);
             for g in 0..ng {
                 grows_s[g as usize] = dir_s[g as usize].nrows;
             }
-            sift_dv_read(
-                sift_host_derived_base_rel(base.cast()).cast(),
-                desc,
-                source.part_id,
-                grows,
-            )
+            sift_dv_read(sift_host_derived_base_rel(base.cast()).cast(), desc, source.part_id, grows)
         } else {
             ptr::null()
         };
@@ -275,16 +255,8 @@ unsafe fn diff_dv_inner(
             {
                 if by_granule {
                     let ce = cache.entry(index, first);
-                    prior_dv = sift_host_derived_dv_open_packed(
-                        index,
-                        first,
-                        ce.dpart,
-                        false,
-                        bpart_ng,
-                        bpart_nrows,
-                        dir,
-                        0,
-                    );
+                    prior_dv =
+                        sift_host_derived_dv_open_packed(index, first, ce.dpart, false, bpart_ng, bpart_nrows, dir, 0);
                 } else {
                     prior_dv = sift_host_derived_dv_open_cd_part(index, first, dir, ng);
                 }
@@ -294,11 +266,7 @@ unsafe fn diff_dv_inner(
         let mut covered = 0u32;
         while sift_derived_next_record(previous, desc.part_gen, &mut pos, &mut r) {
             let start = if by_granule { r.granule } else { 0 };
-            let span = if by_granule {
-                record_granule_span(&r)
-            } else {
-                ng
-            };
+            let span = if by_granule { record_granule_span(&r) } else { ng };
             let stop = (start + span).min(ng);
             let batch_dv = (r.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
             let mut cached = None;
@@ -322,8 +290,7 @@ unsafe fn diff_dv_inner(
             } else {
                 let ce = cache.entry(index, &r);
                 if !ce.dicts_checked {
-                    ce.dicts_ok =
-                        sift_host_derived_dv_dicts_match(index, &r, ce.dpart, spec, local, dicts);
+                    ce.dicts_ok = sift_host_derived_dv_dicts_match(index, &r, ce.dpart, spec, local, dicts);
                     ce.dicts_checked = true;
                 }
                 let ok = ce.dicts_ok;
@@ -361,8 +328,7 @@ unsafe fn diff_dv_inner(
                 let mut cur_slice_ndead = 0u64;
                 for g in start..stop {
                     if !cur_dv.is_null() {
-                        cur_slice_ndead +=
-                            u64::from(sift_host_derived_dv_gran_ndead(cur_dv.cast(), g));
+                        cur_slice_ndead += u64::from(sift_host_derived_dv_gran_ndead(cur_dv.cast(), g));
                     }
                 }
                 if cur_slice_ndead == r.part.ndead {
@@ -393,9 +359,7 @@ unsafe fn diff_dv_inner(
                 };
                 if !ce.dv_loaded {
                     let base_gran = r.granule - record_slice_offset(&r);
-                    ce.dv = sift_host_derived_dv_open_packed(
-                        index, &r, ce.dpart, true, 0, 0, dir, base_gran,
-                    );
+                    ce.dv = sift_host_derived_dv_open_packed(index, &r, ce.dpart, true, 0, 0, dir, base_gran);
                     ce.dv_loaded = true;
                 }
                 ce.dv
@@ -403,17 +367,9 @@ unsafe fn diff_dv_inner(
             let base_gran = r.granule - record_slice_offset(&r);
             for g in start..stop {
                 let (pslot, mut dv_clean) = (g - base_gran, true);
-                if !batch_dv
-                    && !reuse_dv.is_null()
-                    && sift_host_derived_dv_gran_ndead(reuse_dv, g) > 0
-                {
+                if !batch_dv && !reuse_dv.is_null() && sift_host_derived_dv_gran_ndead(reuse_dv, g) > 0 {
                     dv_clean = false;
-                } else if !sift_dv_granule_equal(
-                    reuse_dv.cast(),
-                    if batch_dv { pslot } else { g },
-                    cur_dv.cast(),
-                    g,
-                ) {
+                } else if !sift_dv_granule_equal(reuse_dv.cast(), if batch_dv { pslot } else { g }, cur_dv.cast(), g) {
                     dv_clean = false;
                     if !unsettled && has_pred && !cur_dv.is_null() && !heap.is_null() {
                         dv_clean = sift_host_derived_dv_pred_excluded(
@@ -433,11 +389,7 @@ unsafe fn diff_dv_inner(
                 }
                 if !dv_clean {
                     mark_bit(dirty_bits, g);
-                    *reasons |= if unsettled {
-                        SIFT_DREBUILD_UNSETTLED_DV
-                    } else {
-                        SIFT_DREBUILD_DV
-                    };
+                    *reasons |= if unsettled { SIFT_DREBUILD_UNSETTLED_DV } else { SIFT_DREBUILD_DV };
                 }
             }
             covered = stop;
@@ -479,10 +431,8 @@ pub(super) unsafe fn diff_preagg_dv_bits(
         let base_rel = sift_host_derived_base_rel(base.cast());
         let bpart = sift_part_open_desc(base_rel.cast(), &source_ref.part, source_ref.part_id);
         let dir = sift_part_granule_dir(base_rel.cast(), bpart);
-        let _ = sift_plan_budget_charge(
-            budget,
-            u64::from(ng) * (size_of::<CSiftGranuleDesc>() as u64) + (BLCKSZ as u64),
-        );
+        let _ =
+            sift_plan_budget_charge(budget, u64::from(ng) * (size_of::<CSiftGranuleDesc>() as u64) + (BLCKSZ as u64));
         if !base_current {
             diff_dv_inner(
                 heap,
@@ -499,10 +449,7 @@ pub(super) unsafe fn diff_preagg_dv_bits(
                 &mut *(reasons),
             );
             if source_ref.patched || has_batch_cd {
-                if sift_preagg_cd_dirty_granules(
-                    index, base, preagg, plan, previous, source, dirty_bits,
-                ) > 0
-                {
+                if sift_preagg_cd_dirty_granules(index, base, preagg, plan, previous, source, dirty_bits) > 0 {
                     *reasons |= SIFT_DREBUILD_COL_DELTA;
                 }
             }

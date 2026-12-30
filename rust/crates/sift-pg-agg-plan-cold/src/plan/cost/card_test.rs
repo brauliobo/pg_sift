@@ -54,22 +54,9 @@ pub unsafe extern "C" fn sift_rs_test_card_est(
             let cols = [c_slice(c0, n), c_slice(c1, n), c_slice(c2, n)];
             let nulls = [c_slice(n0, n), c_slice(n1, n), c_slice(n2, n)];
             let (dn, pr) = (c_slice(doc_null, n), c_slice(present, n));
-            let text = if pred_text.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(pred_text).to_str().unwrap_or("")
-            };
-            let res = eval_card_est_test(
-                cols,
-                nulls,
-                dn,
-                pr,
-                text,
-                granule_rows,
-                granules_per_part,
-                sample_want,
-            )
-            .map_err(|msg| SiftError::invalid(msg))?;
+            let text = if pred_text.is_null() { "" } else { CStr::from_ptr(pred_text).to_str().unwrap_or("") };
+            let res = eval_card_est_test(cols, nulls, dn, pr, text, granule_rows, granules_per_part, sample_want)
+                .map_err(|msg| SiftError::invalid(msg))?;
             write_opt(out, SiftRsCardTestOut::from(res));
             Ok(())
         })

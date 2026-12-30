@@ -1,14 +1,8 @@
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::storage::abi::base::CExtent;
-use crate::f2::storage::abi::consts::{
-    SIFT_IOS_MAINT_SEQ, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE,
-};
-use crate::f2::storage::abi::structs::{
-    CSiftColIn, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRows,
-};
-use crate::f2::storage::compact::xform::root_cache::{
-    CSiftManifestScopeRef, CSiftTransformRootView,
-};
+use crate::f2::storage::abi::consts::{SIFT_IOS_MAINT_SEQ, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE};
+use crate::f2::storage::abi::structs::{CSiftColIn, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRows};
+use crate::f2::storage::compact::xform::root_cache::{CSiftManifestScopeRef, CSiftTransformRootView};
 use crate::storage::compact::runner::pg_try::{CCompactFoldCallbacks, pg_try};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -56,11 +50,9 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
             let scratch = sift_mem_allocset_create(cur, c"sift compact plan joinable".as_ptr());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
             let cnt = at.len();
-            let joinable = if let Ok(buf) = crate::f2::storage::common::pg_alloc_in(
-                scratch.cast(),
-                cnt.max(1) * size_of::<usize>(),
-                false,
-            ) {
+            let joinable = if let Ok(buf) =
+                crate::f2::storage::common::pg_alloc_in(scratch.cast(), cnt.max(1) * size_of::<usize>(), false)
+            {
                 let src = buf.cast::<*mut sift_pg_col::host::types::CSiftPart>();
                 for (i, &desc) in at.iter().enumerate() {
                     let d = &*desc.cast::<CSiftPartDesc>();
@@ -178,9 +170,7 @@ pub(crate) unsafe fn sift_f2c_fold_commit(
 ) -> bool {
     unsafe {
         match (*sift_compact_fold).commit {
-            Some(f) => f(
-                fold, e, parts, nparts, out, nout, edit, rel_ext, nrel, stripped,
-            ),
+            Some(f) => f(fold, e, parts, nparts, out, nout, edit, rel_ext, nrel, stripped),
             None => false,
         }
     }
@@ -192,8 +182,7 @@ pub(crate) unsafe fn sift_f2c_fold_finish(fold: *mut c_void, committed: bool, ho
         }
     }
 }
-pub(crate) fn sift_f2c_fold_row_tids_fn()
--> Option<unsafe extern "C" fn(*mut c_void, u64, u32, *mut u64, u32)> {
+pub(crate) fn sift_f2c_fold_row_tids_fn() -> Option<unsafe extern "C" fn(*mut c_void, u64, u32, *mut u64, u32)> {
     unsafe {
         let vt = sift_compact_fold;
         if vt.is_null() { None } else { (*vt).row_tids }
@@ -211,10 +200,7 @@ pub(crate) unsafe fn sift_f2c_hyb_fold_granule(fold: *mut c_void, part_gen: u64,
 pub(crate) fn sift_f2c_hyb_set_io_seq(part: &mut CSiftPart) {
     part.io_mode = SIFT_IOS_MAINT_SEQ;
 }
-pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-) -> u16 {
+pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u16 {
     unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, e.cast()).flags }
 }
 pub(crate) unsafe fn sift_f2c_edit_init_online(
@@ -226,14 +212,7 @@ pub(crate) unsafe fn sift_f2c_edit_init_online(
     key_sig: u32,
 ) {
     unsafe {
-        *edit = CSiftManifestEdit {
-            part_id,
-            key_lo,
-            drop_gens: gens,
-            ndrop: ngens,
-            key_sig,
-            ..Default::default()
-        };
+        *edit = CSiftManifestEdit { part_id, key_lo, drop_gens: gens, ndrop: ngens, key_sig, ..Default::default() };
     }
 }
 pub(crate) unsafe fn sift_f2c_edit_set_publish(
@@ -301,10 +280,7 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
             ptr::null(),
             (&raw const rows).cast(),
         );
-        crate::f2::storage::lookup::build_read::sift_derived_list_use_cubes(
-            build,
-            derived_cubes.cast(),
-        );
+        crate::f2::storage::lookup::build_read::sift_derived_list_use_cubes(build, derived_cubes.cast());
         let _ = crate::f2::storage::lookup::build_read::finish::sift_derived_list_add(
             build,
             0,
@@ -314,12 +290,7 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
             u64::from(data_len),
             ptr::null(),
         );
-        crate::f2::storage::lookup::build_read::finish::sift_derived_list_finish(
-            build,
-            1,
-            ptr::null(),
-            len_out,
-        )
+        crate::f2::storage::lookup::build_read::finish::sift_derived_list_finish(build, 1, ptr::null(), len_out)
     }
 }
 unsafe fn register_cleanup<T>(
@@ -328,24 +299,14 @@ unsafe fn register_cleanup<T>(
     callback: unsafe extern "C" fn(*mut c_void),
 ) -> Option<*mut T> {
     unsafe {
-        let p = crate::f2::storage::common::pg_alloc_in(cx, size_of::<T>(), false)
-            .ok()?
-            .cast::<T>();
+        let p = crate::f2::storage::common::pg_alloc_in(cx, size_of::<T>(), false).ok()?.cast::<T>();
         p.write(data);
         let mut eb = SiftErrBuf::default();
-        let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
-            cx,
-            callback,
-            p.cast(),
-            &mut eb,
-        );
+        let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(cx, callback, p.cast(), &mut eb);
         Some(p)
     }
 }
-pub(crate) unsafe fn sift_f2c_hyb_cdict_register(
-    cx: *mut HostMemCtx,
-    cdict: *mut sift_abi::handles::ZstdCDict,
-) {
+pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mut sift_abi::handles::ZstdCDict) {
     unsafe { register_cleanup(cx, HybCdictCb { cdict }, hyb_cdict_free) };
 }
 pub unsafe extern "C" fn sift_transform_find_lineage_ref(
@@ -365,11 +326,7 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
             false
         };
         if found {
-            sift_pg_base::guard::copy_opt(
-                refs.add((n - 1) as usize).cast::<CSiftManifestScopeRef>(),
-                out,
-                1,
-            );
+            sift_pg_base::guard::copy_opt(refs.add((n - 1) as usize).cast::<CSiftManifestScopeRef>(), out, 1);
         }
         if !refs.is_null() {
             crate::c::sift_host_free(refs);
@@ -377,10 +334,7 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
         found
     }
 }
-pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(
-    rel: *mut HostRel,
-    compat_out: &mut u64,
-) -> bool {
+pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(rel: *mut HostRel, compat_out: &mut u64) -> bool {
     unsafe {
         let meta = sift_col_meta_read(rel);
         *compat_out = meta.common.compat_flags;

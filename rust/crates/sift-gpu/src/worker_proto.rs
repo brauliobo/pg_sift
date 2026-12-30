@@ -1,9 +1,7 @@
 //! Pure safe-Rust protocol math and state transitions for the GPU background
 //! worker and backend client (`src/agg/gpu/worker.c`, `src/agg/gpu/local.c`).
 
-use crate::shm::{
-    GpuSlotState, GpuWorkerState, SIFT_GPU_IDLE_US, SIFT_GPU_RELEASE_US, SIFT_GPU_STAGE_BYTES,
-};
+use crate::shm::{GpuSlotState, GpuWorkerState, SIFT_GPU_IDLE_US, SIFT_GPU_RELEASE_US, SIFT_GPU_STAGE_BYTES};
 use crate::vk_types::{SIFT_VK_HOST_MAX_BYTES, SIFT_VK_HOST_MIN_BYTES};
 
 /// Wire SHM magic written by `shm_init` (`"GPU6"`).
@@ -39,11 +37,7 @@ pub enum EnsureWorkerAction {
 #[inline]
 pub const fn worker_wire_limit(host_budget: u64, max_alloc: u64) -> u64 {
     let cap = if host_budget > 0 {
-        if host_budget > SIFT_VK_HOST_MIN_BYTES {
-            host_budget
-        } else {
-            SIFT_VK_HOST_MIN_BYTES
-        }
+        if host_budget > SIFT_VK_HOST_MIN_BYTES { host_budget } else { SIFT_VK_HOST_MIN_BYTES }
     } else {
         SIFT_VK_HOST_MAX_BYTES
     };
@@ -53,11 +47,7 @@ pub const fn worker_wire_limit(host_budget: u64, max_alloc: u64) -> u64 {
 /// Returns the clamped per-backend host budget from PostgreSQL `work_mem` (KiB).
 #[inline]
 pub const fn local_host_budget(work_mem_kb: i32) -> u64 {
-    let kb = if work_mem_kb > 1 {
-        work_mem_kb as u64
-    } else {
-        1
-    };
+    let kb = if work_mem_kb > 1 { work_mem_kb as u64 } else { 1 };
     let raw = kb.saturating_mul(1024);
     if raw < SIFT_VK_HOST_MIN_BYTES {
         SIFT_VK_HOST_MIN_BYTES
@@ -113,9 +103,7 @@ pub const fn ensure_worker_action(
     if matches!(state, GpuWorkerState::Ready) && fresh {
         return EnsureWorkerAction::Ready;
     }
-    if matches!(state, GpuWorkerState::Failed)
-        && now_us.wrapping_sub(failed_at_us) < SIFT_GPU_FAILED_RETRY_US
-    {
+    if matches!(state, GpuWorkerState::Failed) && now_us.wrapping_sub(failed_at_us) < SIFT_GPU_FAILED_RETRY_US {
         return EnsureWorkerAction::FailedCached;
     }
     if !matches!(state, GpuWorkerState::Starting | GpuWorkerState::Stopping) {
@@ -127,19 +115,14 @@ pub const fn ensure_worker_action(
 /// Returns whether a slot must be marked lost during `worker_exit`.
 #[inline]
 pub const fn slot_exit_should_lose(state: GpuSlotState, is_cur: bool, stopping: bool) -> bool {
-    let in_flight = matches!(
-        state,
-        GpuSlotState::Running | GpuSlotState::ReqPage | GpuSlotState::Page
-    );
+    let in_flight = matches!(state, GpuSlotState::Running | GpuSlotState::ReqPage | GpuSlotState::Page);
     (in_flight && is_cur) || (matches!(state, GpuSlotState::Submitted) && stopping)
 }
 
 /// Returns total result bytes (`acc + cand + retry`) for host budget checks.
 #[inline]
 pub const fn result_total_bytes(acc_bytes: u64, cand_bytes: u64, retry_words: u32) -> u64 {
-    acc_bytes
-        .saturating_add(cand_bytes)
-        .saturating_add((retry_words as u64).saturating_mul(8))
+    acc_bytes.saturating_add(cand_bytes).saturating_add((retry_words as u64).saturating_mul(8))
 }
 
 /// Returns whether a non-streamed remote result fits `host_budget`.

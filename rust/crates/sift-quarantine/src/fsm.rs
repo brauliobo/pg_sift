@@ -61,11 +61,7 @@ pub enum QuarPersistAction {
 
 /// Derive the current [`QuarPersistState`] from entry + spill + metapage flags.
 #[inline]
-pub(crate) fn classify_state(
-    entry: Option<&QuarEntry>,
-    in_spill: bool,
-    meta_flagged: bool,
-) -> QuarPersistState {
+pub(crate) fn classify_state(entry: Option<&QuarEntry>, in_spill: bool, meta_flagged: bool) -> QuarPersistState {
     if meta_flagged {
         return QuarPersistState::PersistedOnDisk;
     }
@@ -84,11 +80,7 @@ pub(crate) fn classify_state(
     if e.persisted {
         return QuarPersistState::PersistedOnDisk;
     }
-    if e.confirmed {
-        QuarPersistState::ConfirmedInShm
-    } else {
-        QuarPersistState::LocalPending
-    }
+    if e.confirmed { QuarPersistState::ConfirmedInShm } else { QuarPersistState::LocalPending }
 }
 
 /// Evaluate whether a quarantined index needs a `SIFT_MK_QUARANTINE_MARK` worker ask.
@@ -136,11 +128,7 @@ pub enum QuarGuardDecision {
 
 /// Evaluate guard action when entering an operation of `kind` on an index.
 #[inline]
-pub const fn evaluate_guard(
-    known_out: bool,
-    meta_flagged: bool,
-    kind: QuarSkip,
-) -> QuarGuardDecision {
+pub const fn evaluate_guard(known_out: bool, meta_flagged: bool, kind: QuarSkip) -> QuarGuardDecision {
     if !known_out && !meta_flagged {
         return QuarGuardDecision::Proceed;
     }

@@ -2,25 +2,19 @@ use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{CScopeLookupGroup, CScopePlan, pg_regrow_array};
 use crate::plan::scope::dim_map::layout_dims_vec;
 use crate::plan::scope::lookup_map::{
-    lookup_append_nulls, lookup_build_path, lookup_est_groups, lookup_fk_col, lookup_rel_cost_rows,
-    lookup_walk_outs,
+    lookup_append_nulls, lookup_build_path, lookup_est_groups, lookup_fk_col, lookup_rel_cost_rows, lookup_walk_outs,
 };
 use crate::plan::scope::periods::window::expr_grain;
-use crate::plan::scope::pg_leaf::{
-    cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, u2p,
-};
+use crate::plan::scope::pg_leaf::{cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use crate::plan::views::ScopePlanView;
 use core::ffi::c_int;
 use sift_host::SiftError;
 use sift_scope_plan::lookup::{
-    LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups,
-    lookup_group_rows_clamp, lookup_total_cost,
+    LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups, lookup_group_rows_clamp,
+    lookup_total_cost,
 };
-fn find_lookup_group(
-    plan: &CScopePlan,
-    target: *mut sift_abi::PgNode,
-) -> Result<Option<c_int>, sift_host::SiftError> {
+fn find_lookup_group(plan: &CScopePlan, target: *mut sift_abi::PgNode) -> Result<Option<c_int>, sift_host::SiftError> {
     for (i, lg) in ScopePlanView::new(plan).lookup_groups().iter().enumerate() {
         if expr_eq(target, lg.expr.cast())? {
             return Ok(Some(i as c_int));
@@ -28,15 +22,8 @@ fn find_lookup_group(
     }
     Ok(None)
 }
-pub unsafe fn sift_agg_scope_lookup_out_col(
-    p: *const CScopePlan,
-    n: *const sift_abi::PgNode,
-) -> c_int {
-    unsafe {
-        p.as_ref()
-            .and_then(|plan| find_lookup_group(plan, n.cast_mut()).ok().flatten())
-            .unwrap_or(-1)
-    }
+pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const sift_abi::PgNode) -> c_int {
+    unsafe { p.as_ref().and_then(|plan| find_lookup_group(plan, n.cast_mut()).ok().flatten()).unwrap_or(-1) }
 }
 pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
     unsafe {
@@ -60,15 +47,8 @@ pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
                 let mut kin = [LookupKeyCompileIn::default(); 8];
                 let mut kout = [LookupKeyCompileOut::default(); 8];
                 for (j, slot) in kin.iter_mut().enumerate().take(nk) {
-                    let fcol = if lr.keys[j].kind == 2 {
-                        0
-                    } else {
-                        lookup_fk_col(p, lr.keys[j].fk_att)?
-                    };
-                    *slot = LookupKeyCompileIn {
-                        kind: lr.keys[j].kind,
-                        fact_idx_col: fcol,
-                    };
+                    let fcol = if lr.keys[j].kind == 2 { 0 } else { lookup_fk_col(p, lr.keys[j].fk_att)? };
+                    *slot = LookupKeyCompileIn { kind: lr.keys[j].kind, fact_idx_col: fcol };
                 }
                 if !compile_lookup_keys(
                     plan.spec.map_each,
@@ -116,11 +96,7 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
                 let nk = (lk.nkeys.max(0) as usize).min(lk.keys.len());
                 lk.keys[..nk].iter().any(|k| k.kind == 3)
             });
-            let grain = if plan.spec.by_month {
-                expr_grain(plan.month_expr.cast_const().cast())? as u8
-            } else {
-                0
-            };
+            let grain = if plan.spec.by_month { expr_grain(plan.month_expr.cast_const().cast())? as u8 } else { 0 };
             let aggs = view.aggs();
             let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
             let fclauses: Vec<i32> = aggs.iter().map(|a| a.fclause).collect();
@@ -183,15 +159,7 @@ pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
-    unsafe {
-        crate::plan::scope::pg_leaf::walk_plan_outs(
-            p,
-            out,
-            extra,
-            |plan| plan.nlookup_rels,
-            lookup_walk_outs,
-        )
-    }
+    unsafe { crate::plan::scope::pg_leaf::walk_plan_outs(p, out, extra, |plan| plan.nlookup_rels, lookup_walk_outs) }
 }
 pub unsafe fn sift_agg_scope_lookup_group_rows(
     p: *const CScopePlan,
@@ -237,19 +205,11 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
                 }
             }
             {
-                pg_regrow_array(
-                    &mut plan.spec.lookup_groups,
-                    plan.spec.nlookup_groups,
-                    &mut plan.cap_lookup_groups,
-                    8,
-                );
+                pg_regrow_array(&mut plan.spec.lookup_groups, plan.spec.nlookup_groups, &mut plan.cap_lookup_groups, 8);
             }
             let ku = k as usize;
             let lks = opt_slice_mut(plan.spec.lookups, ku + 1);
-            lks[ku].out_exprs = u2p(lappend(
-                (lks[ku].out_exprs) as usize as u64,
-                (e) as usize as u64,
-            )?);
+            lks[ku].out_exprs = u2p(lappend((lks[ku].out_exprs) as usize as u64, (e) as usize as u64)?);
             let attr = list_len((lks[ku].out_exprs) as usize as u64)? - 1;
             if ScopePlanView::new(plan).lookup_rels()[ku].left {
                 lookup_append_nulls(p, k, e, has_map_key)?;
@@ -261,15 +221,8 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
             }
             let (ty, _, coll) = expr_type_mod_coll((e) as usize as u64)?;
             let dst = opt_slice_mut(plan.spec.lookup_groups, (s + 1).max(0) as usize);
-            dst[s as usize] = CScopeLookupGroup {
-                expr: e.cast(),
-                r#type: ty,
-                coll,
-                lookup: k,
-                attr,
-                is_key,
-                has_map_key,
-            };
+            dst[s as usize] =
+                CScopeLookupGroup { expr: e.cast(), r#type: ty, coll, lookup: k, attr, is_key, has_map_key };
             slot = s;
             Ok(())
         })();

@@ -27,8 +27,8 @@ use sift_host::SiftError;
 const F2T_PDIM_DICT32: u8 = 2;
 const F2T_PDIST_DICT_BM: u8 = 1;
 use crate::f2::storage::abi::consts::{
-    F2T_PDIST_I64_COUNTED, F2T_PDIST_I64_DELTA_C, F2T_PDIST_I64_LIST, F2T_PDIST_INLINE_I64,
-    F2T_PDIST_INLINE_U32, F2T_PDIST_U32_LIST,
+    F2T_PDIST_I64_COUNTED, F2T_PDIST_I64_DELTA_C, F2T_PDIST_I64_LIST, F2T_PDIST_INLINE_I64, F2T_PDIST_INLINE_U32,
+    F2T_PDIST_U32_LIST,
 };
 const F2T_DICT_KIND_SHIFT: u16 = 12;
 const F2T_DICT_NCHUNKS_MASK: u16 = (1 << 12) - 1;
@@ -42,11 +42,7 @@ struct CKeyMarksHdr {
 }
 use super::check::*;
 use super::check_preagg::*;
-fn rewrite_dicts_unsorted(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    sec: &mut Vec<u8>,
-) -> Result<String, SiftError> {
+fn rewrite_dicts_unsorted(rel: *mut HostRel, part: *const CSiftPart, sec: &mut Vec<u8>) -> Result<String, SiftError> {
     unsafe {
         let nents = u32::from_ne_bytes(sec[0..4].try_into().unwrap_or([0; 4])) as usize;
         let mut ents = Vec::with_capacity(nents);
@@ -54,9 +50,7 @@ fn rewrite_dicts_unsorted(
         for i in 0..nents {
             let off = 8 + i * size_of::<CDictsEntry>();
             let e = ptr::read_unaligned(sec[off..].as_ptr().cast::<CDictsEntry>());
-            if target_col.is_none()
-                && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR as i32
-            {
+            if target_col.is_none() && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR as i32 {
                 target_col = Some(e.col);
             }
             ents.push(e);
@@ -64,19 +58,14 @@ fn rewrite_dicts_unsorted(
         let col = target_col.ok_or_else(|| err_msg("the part has no dictionary of strings"))?;
         let d = part_dict_load_rs(rel, part, i32::from(col), SIFT_DICT_KIND_STR)?;
         let Some(d_ref) = d.as_ref() else {
-            return Err(err_msg(format!(
-                "column {col} has no dictionary of two strings"
-            )));
+            return Err(err_msg(format!("column {col} has no dictionary of two strings")));
         };
         let dn = d_ref.n as usize;
         if dn < 2 {
-            return Err(err_msg(format!(
-                "column {col} has no dictionary of two strings"
-            )));
+            return Err(err_msg(format!("column {col} has no dictionary of two strings")));
         }
         let doff_s = sift_pg_base::guard::opt_slice(d_ref.off, dn + 1);
-        let dbytes_s =
-            sift_pg_base::guard::opt_slice(d_ref.bytes.cast::<u8>(), doff_s[dn] as usize);
+        let dbytes_s = sift_pg_base::guard::opt_slice(d_ref.bytes.cast::<u8>(), doff_s[dn] as usize);
         let mut bytes = Vec::new();
         let mut off = vec![0u32; dn + 1];
         for i in 0..dn {
@@ -115,14 +104,11 @@ fn rewrite_dicts_unsorted(
         out.extend_from_slice(&sec[..hdr_bytes]);
         for e in &mut ents {
             let at = out.len() as u64;
-            if e.col == col
-                && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR as i32
-            {
+            if e.col == col && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR as i32 {
                 out.extend_from_slice(&(blob.len() as u32).to_ne_bytes());
                 out.extend_from_slice(&(dn as u32).to_ne_bytes());
                 out.extend_from_slice(&blob);
-                e.nchunks =
-                    (SIFT_DICT_KIND_STR << F2T_DICT_KIND_SHIFT) | (1 & F2T_DICT_NCHUNKS_MASK);
+                e.nchunks = (SIFT_DICT_KIND_STR << F2T_DICT_KIND_SHIFT) | (1 & F2T_DICT_NCHUNKS_MASK);
             } else {
                 out.extend_from_slice(&sec[e.off as usize..e.off as usize + e.len as usize]);
             }
@@ -130,10 +116,7 @@ fn rewrite_dicts_unsorted(
             e.off = at;
             e.len = out.len() as u64 - at;
         }
-        let ent_bytes = sift_pg_base::guard::opt_slice(
-            ents.as_ptr().cast::<u8>(),
-            nents * size_of::<CDictsEntry>(),
-        );
+        let ent_bytes = sift_pg_base::guard::opt_slice(ents.as_ptr().cast::<u8>(), nents * size_of::<CDictsEntry>());
         out[8..8 + ent_bytes.len()].copy_from_slice(ent_bytes);
         *sec = out;
         Ok("two strings swapped".to_owned())
@@ -181,17 +164,11 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                         format!("nnull {}", z.nnull)
                     }
                     1 => preagg_cells_rewrite(&mut data, |_h, cd, cell, _s| {
-                        let mut gh =
-                            ptr::read_unaligned(cell.as_ptr().cast::<SiftPreaggGroupHdr>());
+                        let mut gh = ptr::read_unaligned(cell.as_ptr().cast::<SiftPreaggGroupHdr>());
                         for d in 0..cd.ndims as usize {
-                            if cd.dim_kind[d] == F2T_PDIM_DICT32
-                                && (gh.dim_null_mask & (1 << d)) == 0
-                            {
+                            if cd.dim_kind[d] == F2T_PDIM_DICT32 && (gh.dim_null_mask & (1 << d)) == 0 {
                                 gh.keys[d] = 1_000_000;
-                                ptr::write_unaligned(
-                                    cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>(),
-                                    gh,
-                                );
+                                ptr::write_unaligned(cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>(), gh);
                                 return Some("code 1000000".to_owned());
                             }
                         }
@@ -200,9 +177,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                     2 => preagg_cells_rewrite(&mut data, |h, cd, cell, s| {
                         for d in 0..pag_cell_ndist(cd) {
                             let doff = pag_dist_off(cd, d);
-                            let mut r = ptr::read_unaligned(
-                                cell[doff..].as_ptr().cast::<SiftPreaggDistRef>(),
-                            );
+                            let mut r = ptr::read_unaligned(cell[doff..].as_ptr().cast::<SiftPreaggDistRef>());
                             let set_off = h.dist_off as usize + r.off as usize;
                             let msg = match r.mode {
                                 F2T_PDIST_INLINE_U32 => {
@@ -213,9 +188,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                                     r.count = 0;
                                     Some("an inline integer with zero multiplicity")
                                 }
-                                F2T_PDIST_I64_DELTA_C
-                                | F2T_PDIST_I64_COUNTED
-                                | F2T_PDIST_I64_LIST => {
+                                F2T_PDIST_I64_DELTA_C | F2T_PDIST_I64_COUNTED | F2T_PDIST_I64_LIST => {
                                     r.count = r.count.wrapping_add(1);
                                     Some("a count past the values")
                                 }
@@ -230,10 +203,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                                 _ => None,
                             };
                             if let Some(m) = msg {
-                                ptr::write_unaligned(
-                                    cell[doff..].as_mut_ptr().cast::<SiftPreaggDistRef>(),
-                                    r,
-                                );
+                                ptr::write_unaligned(cell[doff..].as_mut_ptr().cast::<SiftPreaggDistRef>(), r);
                                 return Some(m.to_owned());
                             }
                         }
@@ -246,26 +216,20 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                         "the first mark zeroed".to_owned()
                     }
                     5 => {
-                        let v = u32::from_ne_bytes(data[0..4].try_into().unwrap_or([0; 4]))
-                            .wrapping_sub(8);
+                        let v = u32::from_ne_bytes(data[0..4].try_into().unwrap_or([0; 4])).wrapping_sub(8);
                         data[0..4].copy_from_slice(&v.to_ne_bytes());
                         "the end of the addresses 8 bytes early".to_owned()
                     }
                     6 => preagg_cells_rewrite(&mut data, |h, cd, cell, s| {
                         for d in 0..pag_cell_ndist(cd) {
                             let doff = pag_dist_off(cd, d);
-                            let mut r = ptr::read_unaligned(
-                                cell[doff..].as_ptr().cast::<SiftPreaggDistRef>(),
-                            );
+                            let mut r = ptr::read_unaligned(cell[doff..].as_ptr().cast::<SiftPreaggDistRef>());
                             if r.mode == F2T_PDIST_DICT_BM
                                 && r.len > 1
                                 && s[h.dist_off as usize + r.off as usize + r.len as usize - 1] == 0
                             {
                                 r.len -= 1;
-                                ptr::write_unaligned(
-                                    cell[doff..].as_mut_ptr().cast::<SiftPreaggDistRef>(),
-                                    r,
-                                );
+                                ptr::write_unaligned(cell[doff..].as_mut_ptr().cast::<SiftPreaggDistRef>(), r);
                                 return Some("a bitmap without its trailing zero byte".to_owned());
                             }
                         }
@@ -277,12 +241,8 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                         let coff = gd.data_off as usize
                             + size_of::<CGranuleHeader>()
                             + ((col + 1) as usize) * size_of::<CChunkRef>();
-                        let mut cref =
-                            ptr::read_unaligned(data[coff..].as_ptr().cast::<CChunkRef>());
-                        let msg = format!(
-                            "encoding {} to {SIFT_CENC_STR_BLOCK}",
-                            cref.enc & SIFT_ENC_MASK
-                        );
+                        let mut cref = ptr::read_unaligned(data[coff..].as_ptr().cast::<CChunkRef>());
+                        let msg = format!("encoding {} to {SIFT_CENC_STR_BLOCK}", cref.enc & SIFT_ENC_MASK);
                         cref.enc = (cref.enc & !SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
                         ptr::write_unaligned(data[coff..].as_mut_ptr().cast::<CChunkRef>(), cref);
                         msg
@@ -298,8 +258,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                 let (rec, _gd) = part_read_granule_rs(rel, part, 0)?;
                 let new_crc = {
                     let nc = (&*rec.cast::<CGranuleHeader>()).nchunks as usize;
-                    let coff =
-                        size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>();
+                    let coff = size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>();
                     let mut cref = ptr::read_unaligned(rec.byte_add(coff).cast::<CChunkRef>());
                     cref.enc = (cref.enc & !SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
                     ptr::write_unaligned(rec.byte_add(coff).cast::<CChunkRef>(), cref);
@@ -335,12 +294,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         let key_sig = if info.relkind == RELKIND_INDEX_BYTE {
             0
         } else {
-            let sc = requests::Storage {
-                relation: (rel).cast(),
-                kind: 2,
-                ..Default::default()
-            }
-            .run()?;
+            let sc = requests::Storage { relation: (rel).cast(), kind: 2, ..Default::default() }.run()?;
             sift_f2_spec_key_sig((&raw const (&*sc.store.cast::<CSiftF2Store>()).spec).cast())
         };
         let drop_gen = fdesc.part_gen;
@@ -368,14 +322,13 @@ pub fn sql_check_rewrite(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     if !(0..=8).contains(&mode) {
         return Err(err_msg("no such rewrite"));
     }
-    let what =
-        if mode == 8 && (col != 0 || col_meta_read(rel.raw())?.common.am_kind == F2T_AM_PREAGG) {
-            match preagg_wire_op(rel.raw(), col != 0)? {
-                Some(s) => s,
-                None => rewrite_part(rel.raw(), mode, col)?,
-            }
-        } else {
-            rewrite_part(rel.raw(), mode, col)?
-        };
+    let what = if mode == 8 && (col != 0 || col_meta_read(rel.raw())?.common.am_kind == F2T_AM_PREAGG) {
+        match preagg_wire_op(rel.raw(), col != 0)? {
+            Some(s) => s,
+            None => rewrite_part(rel.raw(), mode, col)?,
+        }
+    } else {
+        rewrite_part(rel.raw(), mode, col)?
+    };
     SqlRet::text(&what)
 }

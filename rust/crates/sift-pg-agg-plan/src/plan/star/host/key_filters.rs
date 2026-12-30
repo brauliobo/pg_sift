@@ -3,11 +3,7 @@ use crate::hooks::pg_fields;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::views::StarDimView;
 use sift_pg_base::zero::FromZeros;
-pub fn star_try_scope_probe(
-    r_u64: *mut sift_abi::PgNode,
-    d: i32,
-    budget: u64,
-) -> Result<bool, SiftError> {
+pub fn star_try_scope_probe(r_u64: *mut sift_abi::PgNode, d: i32, budget: u64) -> Result<bool, SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
         let x = &*r.x;
@@ -117,9 +113,7 @@ pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftE
                         (&raw mut r.dim[d]).cast(),
                         false,
                     )? {
-                        return Err(SiftError::invalid(
-                            "parallel lazy lookup initialization failed",
-                        ));
+                        return Err(SiftError::invalid("parallel lazy lookup initialization failed"));
                     }
                 }
                 r.found[d] = ptr::null_mut();
@@ -136,10 +130,7 @@ pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftE
                 r.have[d] = is_dim;
                 r.shared[d] = is_dim;
                 if is_dim {
-                    sift_star_dim_flat_map(
-                        &mut r.dim[d],
-                        crate::pg::u64_const::<c_char>(src + off),
-                    );
+                    sift_star_dim_flat_map(&mut r.dim[d], crate::pg::u64_const::<c_char>(src + off));
                 }
             }
         }
@@ -169,11 +160,7 @@ pub unsafe fn sift_agg_star_leaf_reads(r: *const CSiftAggStarRun) -> u64 {
     }
     total
 }
-pub unsafe fn sift_agg_star_cache(
-    r: *const CSiftAggStarRun,
-    hits: *mut u32,
-    built: *mut u32,
-) -> bool {
+pub unsafe fn sift_agg_star_cache(r: *const CSiftAggStarRun, hits: *mut u32, built: *mut u32) -> bool {
     unsafe {
         *hits = (*r).hits;
         *built = (*r).built;

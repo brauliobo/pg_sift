@@ -8,27 +8,24 @@ use crate::f2::scope::common::{
 };
 use crate::f2::scope::exec::run::core::int_key_datum;
 use crate::f2::scope::exec::run::pg::{
-    PV_TWO_EMIT, PV_TWO_TARGET, cstring_to_text, datum_copy, drop_tuple_slot, f2s_pg_phase_visit,
-    fold_distinct_batch, fold_group_batch, free_expression_context, init_expr, list_nth,
-    make_expression_context, make_tuple_slot, pg_alloc, pg_alloc_aligned, pg_mcxt_create,
-    pg_mcxt_delete, pg_mcxt_reset, plan_arm_att_typid, reset_expression_context, scope_dict_text,
-    spine_key_value, spine_next_group, two_base_type, two_const_unpack, two_slot_op,
-    two_spine_next, type_ops,
+    PV_TWO_EMIT, PV_TWO_TARGET, cstring_to_text, datum_copy, drop_tuple_slot, f2s_pg_phase_visit, fold_distinct_batch,
+    fold_group_batch, free_expression_context, init_expr, list_nth, make_expression_context, make_tuple_slot, pg_alloc,
+    pg_alloc_aligned, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, plan_arm_att_typid, reset_expression_context,
+    scope_dict_text, spine_key_value, spine_next_group, two_base_type, two_const_unpack, two_slot_op, two_spine_next,
+    type_ops,
 };
 use crate::host::agg_class_of_oid;
-use crate::shared::{
-    CSiftAggSpec, CSiftBatchSel, CSiftStarDim, CSiftStrView, CSiftStrViewTail, CSiftVec,
-};
+use crate::shared::{CSiftAggSpec, CSiftBatchSel, CSiftStarDim, CSiftStrView, CSiftStrViewTail, CSiftVec};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_VEC_LEN,
-    SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
+    SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_VEC_LEN, SIFT_VEC_WORDS,
+    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
 use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
-    TIMESTAMPTZOID, USECS_PER_DAY,
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
+    USECS_PER_DAY,
 };
 use sift_abi::{HostBufFile, SiftStatus};
 use sift_f2_agg::two_scope::{
@@ -71,14 +68,7 @@ pub struct TwoSpoolBuf {
 
 impl TwoSpoolBuf {
     pub fn new(budget: usize, owner: *mut c_void) -> Self {
-        Self {
-            mem: Vec::new(),
-            file: ptr::null_mut(),
-            owner,
-            budget: budget.max(4096),
-            total_len: 0,
-            read_pos: 0,
-        }
+        Self { mem: Vec::new(), file: ptr::null_mut(), owner, budget: budget.max(4096), total_len: 0, read_pos: 0 }
     }
     #[inline]
     pub const fn len(&self) -> u64 {
@@ -108,12 +98,7 @@ impl TwoSpoolBuf {
             self.file = f;
             if !self.mem.is_empty() {
                 crate::call_host_ptr(|err| unsafe {
-                    crate::c::sift_host_buffile_write(
-                        self.file,
-                        self.mem.as_ptr(),
-                        self.mem.len(),
-                        err,
-                    )
+                    crate::c::sift_host_buffile_write(self.file, self.mem.as_ptr(), self.mem.len(), err)
                 })?;
                 self.mem.clear();
                 self.mem.shrink_to_fit();
@@ -128,9 +113,7 @@ impl TwoSpoolBuf {
     pub unsafe fn rewind(&mut self) -> Result<(), SiftError> {
         self.read_pos = 0;
         if !self.file.is_null() {
-            crate::call_host_ptr(|err| unsafe {
-                crate::c::sift_host_buffile_seek(self.file, 0, 0, 0, err)
-            })?;
+            crate::call_host_ptr(|err| unsafe { crate::c::sift_host_buffile_seek(self.file, 0, 0, 0, err) })?;
         }
         Ok(())
     }
@@ -202,29 +185,19 @@ fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
     unsafe {
         match v.r#type {
             SVEC_I32 => {
-                let x = if typid == INT2OID {
-                    i32::from(d as i16)
-                } else {
-                    d as i32
-                };
+                let x = if typid == INT2OID { i32::from(d as i16) } else { d as i32 };
                 v.data.cast::<i32>().write_unaligned(x);
             }
             SVEC_I64 => v.data.cast::<i64>().write_unaligned(d as i64),
             SVEC_F64 => {
-                let f = if typid == FLOAT4OID {
-                    f64::from(f32::from_bits(d as u32))
-                } else {
-                    f64::from_bits(d as u64)
-                };
+                let f = if typid == FLOAT4OID { f64::from(f32::from_bits(d as u32)) } else { f64::from_bits(d as u64) };
                 v.data.cast::<f64>().write_unaligned(f);
             }
             SVEC_BOOL => *v.data.cast::<u8>() = u8::from(d != 0),
             SVEC_STRVIEW => {
                 let mut len = 0u32;
-                let p = crate::f2::scope::exec::run::pg::sift_f2e_pg_varlena_bytes(
-                    d as *const core::ffi::c_char,
-                    &mut len,
-                );
+                let p =
+                    crate::f2::scope::exec::run::pg::sift_f2e_pg_varlena_bytes(d as *const core::ffi::c_char, &mut len);
                 *v.data.cast::<CSiftStrView>() = strview_from_bytes(p.cast(), len);
             }
             _ => *v.data.cast::<Datum>() = d,
@@ -233,12 +206,7 @@ fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
     }
 }
 
-unsafe fn put_dim_val(
-    sc: *const sift_abi::HostScope,
-    dim: i32,
-    gkey: i64,
-    v: &mut CSiftVec,
-) -> Result<(), SiftError> {
+unsafe fn put_dim_val(sc: *const sift_abi::HostScope, dim: i32, gkey: i64, v: &mut CSiftVec) -> Result<(), SiftError> {
     unsafe {
         let sv = crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc);
         let Some(meta) = sv.meta else {
@@ -274,14 +242,7 @@ unsafe fn star_gather_one(rdim: *const CSiftStarDim, pay_idx: i32, dr: u32) -> S
         if is_str {
             crate::host::sift_star_gather_str(rdim, pay_idx, &dr, 1, &raw mut sv, nn.as_mut_ptr());
         } else {
-            crate::host::sift_star_gather_bits(
-                rdim,
-                pay_idx,
-                &dr,
-                1,
-                &raw mut val,
-                nn.as_mut_ptr(),
-            );
+            crate::host::sift_star_gather_bits(rdim, pay_idx, &dr, 1, &raw mut val, nn.as_mut_ptr());
         }
         if (nn[0] & 1) == 0 {
             StarPayVal::Null
@@ -337,8 +298,7 @@ unsafe fn build_probe_slot(
             let typid = unsafe { plan_arm_att_typid(arm_desc.cast(), att)? };
             let mut set_val: Option<Datum> = None;
             if kp.kind == STWO_KEY_CONST {
-                let (_, c_type, c_val, c_null) =
-                    unsafe { two_const_unpack((ext.consts[kp.idx as usize]).cast())? };
+                let (_, c_type, c_val, c_null) = unsafe { two_const_unpack((ext.consts[kp.idx as usize]).cast())? };
                 if !c_null {
                     let (_, _, len, byval, _) = unsafe { type_ops(c_type)? };
                     set_val = Some(unsafe { datum_copy(c_val, byval, len)?.0 });
@@ -348,8 +308,7 @@ unsafe fn build_probe_slot(
                     StarPayVal::Null => {}
                     StarPayVal::Str(sv_str) => {
                         let bs = unsafe { sv_str.as_bytes() };
-                        set_val =
-                            Some(unsafe { cstring_to_text(bs.as_ptr().cast(), bs.len() as i32)? });
+                        set_val = Some(unsafe { cstring_to_text(bs.as_ptr().cast(), bs.len() as i32)? });
                     }
                     StarPayVal::Bits(val) => set_val = Some(int_key_datum(typid, val as i64)),
                 }
@@ -410,18 +369,14 @@ unsafe fn emit_one_target(
                         ktype as i32,
                     )?;
                 } else if kp.kind == STWO_KEY_CONST {
-                    let (_, _, c_val, c_null) =
-                        two_const_unpack((ext.consts[kp.idx as usize]).cast())?;
+                    let (_, _, c_val, c_null) = two_const_unpack((ext.consts[kp.idx as usize]).cast())?;
                     if !c_null {
                         put_datum_vec(&mut kv_buf[i], ktype, c_val);
                     }
                 } else if kp.kind == STWO_KEY_RDIM_PAY {
                     put_rdim_payload_vec(tp.rdim, g.period_row + 1, kp.idx, &mut kv_buf[i]);
                 } else if kp.kind == STWO_KEY_MONTH {
-                    kv_buf[i]
-                        .data
-                        .cast::<i32>()
-                        .write_unaligned(month_first_day(g.month_bucket));
+                    kv_buf[i].data.cast::<i32>().write_unaligned(month_first_day(g.month_bucket));
                     *kv_buf[i].valid = 1;
                 } else if kp.kind == STWO_KEY_ATTR {
                     let d = tp.kbind[i].dim;
@@ -458,18 +413,10 @@ unsafe fn emit_one_target(
                 dbs.all_active = true;
                 let nwords = bn.div_ceil(64);
                 for w in 0..nwords {
-                    dbs.mask[w] = if w + 1 < nwords || (bn & 63) == 0 {
-                        !0u64
-                    } else {
-                        (1u64 << (bn & 63)) - 1
-                    };
+                    dbs.mask[w] = if w + 1 < nwords || (bn & 63) == 0 { !0u64 } else { (1u64 << (bn & 63)) - 1 };
                 }
                 let arg_typid = (*outer.agg.add(j)).arg.typid;
-                dv.r#type = if agg_class_of_oid(arg_typid) == SAGG_C_I32 {
-                    SVEC_I32
-                } else {
-                    SVEC_I64
-                };
+                dv.r#type = if agg_class_of_oid(arg_typid) == SAGG_C_I32 { SVEC_I32 } else { SVEC_I64 };
                 argvec[j] = dv as *mut CSiftVec;
                 for i in 0..nkeys {
                     kv_buf[i].len = bn as u16;
@@ -549,12 +496,7 @@ pub unsafe fn two_scope_emit_groups(
                 (0, false)
             };
             kv_buf[i] = CSiftVec {
-                data: pg_alloc_aligned(
-                    SIFT_VEC_LEN * elem_sz + SIFT_VEC_PAD,
-                    SIFT_VEC_ALIGN,
-                    false,
-                )?
-                .cast(),
+                data: pg_alloc_aligned(SIFT_VEC_LEN * elem_sz + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast(),
                 valid: pg_alloc((SIFT_VEC_WORDS + 1) * size_of::<u64>(), true)?.cast(),
                 sel: ptr::null_mut(),
                 len: 0,
@@ -573,17 +515,11 @@ pub unsafe fn two_scope_emit_groups(
                 spine_expr[i] = init_expr(ptr::null_mut(), ex_node.cast())?.0;
             }
         }
-        let mut keyvec: Vec<*mut CSiftVec> =
-            (0..nkeys.max(1)).map(|i| &raw mut kv_buf[i]).collect();
+        let mut keyvec: Vec<*mut CSiftVec> = (0..nkeys.max(1)).map(|i| &raw mut kv_buf[i]).collect();
         let mut dv = CSiftVec::default();
         let mut argvec: Vec<*mut CSiftVec> = Vec::new();
         if tp.need_dist_ent {
-            dv.data = pg_alloc_aligned(
-                SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
-                SIFT_VEC_ALIGN,
-                false,
-            )?
-            .cast();
+            dv.data = pg_alloc_aligned(SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
             dv.all_valid = true;
             dv.dense = true;
             argvec.resize(spec_nvec(outer).max(1), ptr::null_mut());
@@ -615,11 +551,7 @@ pub unsafe fn two_scope_emit_groups(
         let keys_sz = offset_of!(TwoEmitGroupC, cnt);
         let grp_sz = size_of::<TwoEmitGroupC>();
         let mut left = tp.stage.len();
-        let mut ids = if tp.need_dist_ent {
-            vec![0i64; SIFT_VEC_LEN]
-        } else {
-            Vec::new()
-        };
+        let mut ids = if tp.need_dist_ent { vec![0i64; SIFT_VEC_LEN] } else { Vec::new() };
         let loop_res = (|| -> Result<(), SiftError> {
             while left > 0 {
                 check_interrupts_rs()?;
@@ -642,16 +574,12 @@ pub unsafe fn two_scope_emit_groups(
                             ci128_to_i128(g.cnt_leaf.sum),
                             &enum_sums,
                             &g.avg_bins.bin_n,
-                            BuildOneGroupAccArgs {
-                                min_bits: g.min_bits,
-                                max_bits: g.max_bits,
-                            },
+                            BuildOneGroupAccArgs { min_bits: g.min_bits, max_bits: g.max_bits },
                         );
                     }
                 } else {
                     let nbytes = (g.neids as usize) * size_of::<i64>();
-                    let id_bytes =
-                        crate::guard::opt_slice_mut(ids.as_mut_ptr().cast::<u8>(), nbytes);
+                    let id_bytes = crate::guard::opt_slice_mut(ids.as_mut_ptr().cast::<u8>(), nbytes);
                     tp.stage.read_exact(id_bytes)?;
                     left -= nbytes as u64;
                 }

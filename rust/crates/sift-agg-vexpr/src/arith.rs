@@ -307,11 +307,7 @@ fn arith_float_generic<F: CheckedFloat>(
         let y = F::from_f64(b.map_or(imm, |bs| bs[i]));
         let res = match op {
             VecOpCode::Add | VecOpCode::Sub => {
-                let v = if op == VecOpCode::Add {
-                    x.f_add(y)
-                } else {
-                    x.f_sub(y)
-                };
+                let v = if op == VecOpCode::Add { x.f_add(y) } else { x.f_sub(y) };
                 if v.is_inf() && !x.is_inf() && !y.is_inf() {
                     fail.record(u32::from(r), VexprErrKind::FloatOverflow);
                 }

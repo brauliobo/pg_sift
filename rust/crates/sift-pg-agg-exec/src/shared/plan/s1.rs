@@ -43,14 +43,7 @@ impl S1Io {
     #[inline]
     pub fn handles<const N: usize>(values: [*const c_void; N]) -> Self {
         let mut io = Self::default();
-        let slots = [
-            &mut io.subject,
-            &mut io.input,
-            &mut io.context,
-            &mut io.target,
-            &mut io.data,
-            &mut io.callback,
-        ];
+        let slots = [&mut io.subject, &mut io.input, &mut io.context, &mut io.target, &mut io.data, &mut io.callback];
         for (slot, value) in slots.into_iter().zip(values) {
             *slot = value.expose_provenance() as u64;
         }
@@ -77,28 +70,12 @@ impl S1Io {
     }
     #[inline]
     pub fn ints<const N: usize>(mut self, values: [i64; N]) -> Self {
-        Self::fill(
-            [
-                &mut self.mode,
-                &mut self.detail,
-                &mut self.option,
-                &mut self.auxiliary,
-            ],
-            values,
-        );
+        Self::fill([&mut self.mode, &mut self.detail, &mut self.option, &mut self.auxiliary], values);
         self
     }
     #[inline]
     pub fn floats<const N: usize>(mut self, values: [f64; N]) -> Self {
-        Self::fill(
-            [
-                &mut self.estimate,
-                &mut self.rows,
-                &mut self.cost,
-                &mut self.fraction,
-            ],
-            values,
-        );
+        Self::fill([&mut self.estimate, &mut self.rows, &mut self.cost, &mut self.fraction], values);
         self
     }
 }

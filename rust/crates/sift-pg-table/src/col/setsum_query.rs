@@ -1,7 +1,7 @@
 use crate::col::setsum::{
-    RUNS_AUX, RUNS_OFF_CAP, SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX,
-    SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_PROBES, SIFT_CSET_RUNS, SiftCSetC, bloom_add,
-    bloom_has, exact_at, pres_word, runs_last, runs_nr, runs_start, runs_wl, runs_ws,
+    RUNS_AUX, RUNS_OFF_CAP, SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PLIST,
+    SIFT_CSET_PRES, SIFT_CSET_PROBES, SIFT_CSET_RUNS, SiftCSetC, bloom_add, bloom_has, exact_at, pres_word, runs_last,
+    runs_nr, runs_start, runs_wl, runs_ws,
 };
 use crate::host_helpers::host_limit;
 #[inline]
@@ -31,20 +31,8 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
         let v = u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
         let body_len = (len as usize) - SIFT_CSET_HDR;
         let sr = &mut *s;
-        *sr = SiftCSetC {
-            kind,
-            aux,
-            n,
-            base: 0,
-            nbits: 0,
-            data: blob.add(SIFT_CSET_HDR),
-            dlen: body_len as u32,
-        };
-        let min_n = if matches!(kind, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS) {
-            1
-        } else {
-            2
-        };
+        *sr = SiftCSetC { kind, aux, n, base: 0, nbits: 0, data: blob.add(SIFT_CSET_HDR), dlen: body_len as u32 };
+        let min_n = if matches!(kind, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS) { 1 } else { 2 };
         if flags != 0 || n < min_n {
             return false;
         }
@@ -141,11 +129,7 @@ fn pres_any(s: &SiftCSetC, lo: i64, hi: i64) -> bool {
     if hi < s.base || lo > hi {
         return false;
     }
-    let a = if lo <= s.base {
-        0
-    } else {
-        (lo as u64).wrapping_sub(s.base as u64)
-    };
+    let a = if lo <= s.base { 0 } else { (lo as u64).wrapping_sub(s.base as u64) };
     let mut b = (hi as u64).wrapping_sub(s.base as u64);
     if a >= s.nbits {
         return false;
@@ -177,11 +161,7 @@ pub unsafe fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i64) -> bool 
                 if hi < sr.base {
                     return false;
                 }
-                let dlo = if lo <= sr.base {
-                    0
-                } else {
-                    (lo as u64).wrapping_sub(sr.base as u64)
-                };
+                let dlo = if lo <= sr.base { 0 } else { (lo as u64).wrapping_sub(sr.base as u64) };
                 let dhi = (hi as u64).wrapping_sub(sr.base as u64);
                 if sr.kind == SIFT_CSET_RUNS {
                     let nr = runs_nr(sr);
@@ -217,10 +197,7 @@ pub unsafe fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: &mut i64) ->
         }
         let sr = &*s;
         let (l, h) = match sr.kind {
-            SIFT_CSET_PRES => (
-                sr.base,
-                (sr.base as u64).wrapping_add(sr.nbits).wrapping_sub(1) as i64,
-            ),
+            SIFT_CSET_PRES => (sr.base, (sr.base as u64).wrapping_add(sr.nbits).wrapping_sub(1) as i64),
             SIFT_CSET_RUNS => {
                 let nr = runs_nr(sr);
                 let l = (sr.base as u64).wrapping_add(runs_start(sr, 0)) as i64;

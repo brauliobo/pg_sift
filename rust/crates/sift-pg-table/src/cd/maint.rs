@@ -1,7 +1,6 @@
 use crate::cd::compact::CSiftColDeltaChain;
 use crate::cd::dir_cov_pg::{
-    CSiftColDeltaPageReader, CSiftColDeltaPrune, sift_rs_cddir_read_entries,
-    sift_rs_cddir_read_entries_cov,
+    CSiftColDeltaPageReader, CSiftColDeltaPrune, sift_rs_cddir_read_entries, sift_rs_cddir_read_entries_cov,
 };
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
@@ -55,13 +54,9 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
             };
             let uniq = chain::sort_dedup_u32(&mut blks);
             {
-                let buf = host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false)
-                    .cast::<u32>();
+                let buf = host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false).cast::<u32>();
                 if buf.is_null() {
-                    return Err(SiftError::oom(
-                        "out of memory allocating serializable conflict blocks",
-                        String::new(),
-                    ));
+                    return Err(SiftError::oom("out of memory allocating serializable conflict blocks", String::new()));
                 }
                 if uniq > 0 {
                     sift_pg_base::guard::copy_opt(blks.as_ptr(), buf, uniq);
@@ -89,10 +84,7 @@ pub unsafe fn sift_rs_cdf_run_fast_check(
     }
     unsafe {
         let stage = &*cd;
-        for &idx in opt_slice(ord, hi.max(0) as usize)
-            .iter()
-            .skip(lo.max(0) as usize)
-        {
+        for &idx in opt_slice(ord, hi.max(0) as usize).iter().skip(lo.max(0) as usize) {
             let idx = idx as usize;
             let it = &*stage.items.add(idx);
             if !it.rec.is_null() && it.manifest_gen != manifest_gen {
@@ -116,10 +108,7 @@ pub unsafe fn sift_rs_cdf_run_gens_in(
     let (live, rec_gens) = unsafe {
         let stage = &*cd;
         let mut rg = Vec::with_capacity((hi - lo).max(0) as usize);
-        for &idx in opt_slice(ord, hi.max(0) as usize)
-            .iter()
-            .skip(lo.max(0) as usize)
-        {
+        for &idx in opt_slice(ord, hi.max(0) as usize).iter().skip(lo.max(0) as usize) {
             let idx = idx as usize;
             let rec = (*stage.items.add(idx)).rec;
             if !rec.is_null() {
@@ -172,10 +161,7 @@ pub unsafe fn sift_rs_cdf_release_run(
     hi: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        for &idx in opt_slice(ord, hi.max(0) as usize)
-            .iter()
-            .skip(lo.max(0) as usize)
-        {
+        for &idx in opt_slice(ord, hi.max(0) as usize).iter().skip(lo.max(0) as usize) {
             if !(*(*cd).items.add(idx as usize)).rec.is_null() {
                 sift_rs_col_delta_stage_release(cd, idx)?;
             }
@@ -225,15 +211,7 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
         }
         let npages = i32::from((*anchor).npages);
         let st2 = if comp {
-            sift_rs_cddir_read_entries_cov(
-                (ents, npages),
-                (cov, ncov),
-                reader,
-                prune,
-                out,
-                &mut why,
-                &mut eb,
-            )
+            sift_rs_cddir_read_entries_cov((ents, npages), (cov, ncov), reader, prune, out, &mut why, &mut eb)
         } else {
             sift_rs_cddir_read_entries(ents, npages, reader, prune, out, &mut why, &mut eb)
         };
@@ -328,14 +306,7 @@ pub unsafe fn sift_rs_mc_collect_page(
 
                     if (*cut_pg_io).is_null() {
                         let mut cut = used;
-                        sift_rs_col_delta_page_cut(
-                            pg.cast::<u8>(),
-                            from,
-                            spg,
-                            sk_fn,
-                            sk_ctx,
-                            &mut cut,
-                        )?;
+                        sift_rs_col_delta_page_cut(pg.cast::<u8>(), from, spg, sk_fn, sk_ctx, &mut cut)?;
                         if spg == 0 {
                             sift_rs_col_delta_collect_page_by_gen(
                                 pg.cast::<u8>(),
@@ -345,14 +316,7 @@ pub unsafe fn sift_rs_mc_collect_page(
                                 for_gen_fn,
                                 for_gen_ctx,
                             )?;
-                        } else if !collect_page_checked(
-                            &mut *c,
-                            pg.cast::<u8>(),
-                            (from, cut),
-                            spg,
-                            (rng, sg),
-                            ops,
-                        )? {
+                        } else if !collect_page_checked(&mut *c, pg.cast::<u8>(), (from, cut), spg, (rng, sg), ops)? {
                             *ok_out = false;
                             return Ok(());
                         }
@@ -360,13 +324,9 @@ pub unsafe fn sift_rs_mc_collect_page(
                             *ok_out = true;
                             return Ok(());
                         }
-                        let copy =
-                            host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
+                        let copy = host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
                         if copy.is_null() {
-                            return Err(SiftError::oom(
-                                "out of memory copying mapcache cut page",
-                                String::new(),
-                            ));
+                            return Err(SiftError::oom("out of memory copying mapcache cut page", String::new()));
                         }
                         sift_pg_base::guard::copy_opt(pg, copy, SIFT_RS_BLCKSZ);
                         *cut_pg_io = copy;
@@ -374,14 +334,7 @@ pub unsafe fn sift_rs_mc_collect_page(
                         *cut_used_io = cut;
                         from = cut;
                     }
-                    *ok_out = collect_page_checked(
-                        &mut *tail,
-                        pg.cast::<u8>(),
-                        (from, used),
-                        rpg,
-                        (rng, g),
-                        tail_ops,
-                    )?;
+                    *ok_out = collect_page_checked(&mut *tail, pg.cast::<u8>(), (from, used), rpg, (rng, g), tail_ops)?;
                 }
                 Ok(())
             };

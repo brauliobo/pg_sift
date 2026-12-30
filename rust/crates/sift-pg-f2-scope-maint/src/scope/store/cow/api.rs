@@ -1,28 +1,23 @@
 use crate::scope::store::chunk::cow::{CScopeCowDir, sift_rs_f2b_cow_open};
 use crate::scope::store::chunk::cow_plan::{
-    sift_rs_f2b_cow_dead_bytes, sift_rs_f2b_cow_link, sift_rs_f2b_cow_needs_repack,
-    sift_rs_f2b_cow_repack,
+    sift_rs_f2b_cow_dead_bytes, sift_rs_f2b_cow_link, sift_rs_f2b_cow_needs_repack, sift_rs_f2b_cow_repack,
 };
 use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::hot_cache::{CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSlabCacheKey};
 use crate::scope::store::hot_cache_mvcc::{
-    sift_rs_f2b_dv_delta_put, sift_rs_f2b_live_cube_get, sift_rs_f2b_live_cube_put,
-    sift_rs_f2b_slab_cache_put,
+    sift_rs_f2b_dv_delta_put, sift_rs_f2b_live_cube_get, sift_rs_f2b_live_cube_put, sift_rs_f2b_slab_cache_put,
 };
 use crate::scope::store::over::probe_cache::sift_rs_f2b_probe_cache_get;
-use crate::scope::store::pack_open::{
-    CSiftManifestScopeRef, sift_rs_f2b_scope_open_part, sift_rs_f2b_scope_open_ref,
-};
+use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part, sift_rs_f2b_scope_open_ref};
 use crate::scope::store::spill_handoff::{
-    CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter, sift_rs_f2b_handoff_finish,
-    sift_rs_f2b_handoff_read, sift_rs_f2b_handoff_reader_close, sift_rs_f2b_handoff_reader_open,
-    sift_rs_f2b_handoff_write, sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open,
-    sift_rs_f2b_lz4r_read, sift_rs_f2b_lz4w_finish, sift_rs_f2b_lz4w_init, sift_rs_f2b_lz4w_write,
+    CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter, sift_rs_f2b_handoff_finish, sift_rs_f2b_handoff_read,
+    sift_rs_f2b_handoff_reader_close, sift_rs_f2b_handoff_reader_open, sift_rs_f2b_handoff_write,
+    sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read, sift_rs_f2b_lz4w_finish,
+    sift_rs_f2b_lz4w_init, sift_rs_f2b_lz4w_write,
 };
 use crate::scope::store::spool::{
-    ScopeSpool, sift_rs_f2b_spool_new, sift_rs_f2b_spool_put, sift_rs_f2b_spool_seek,
-    sift_rs_f2b_spool_sort,
+    ScopeSpool, sift_rs_f2b_spool_new, sift_rs_f2b_spool_put, sift_rs_f2b_spool_seek, sift_rs_f2b_spool_sort,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -39,16 +34,9 @@ pub(crate) unsafe fn sift_scope_cow_open(
     unsafe { crate::pg_result(rel, || sift_rs_f2b_cow_open(rel, root, data.cast(), &mut d)) };
     d
 }
-pub(crate) unsafe fn sift_scope_cow_needs_repack(
-    rel: *mut HostRel,
-    root: *const sift_abi::HostPlannerInfo,
-) -> bool {
+pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: *mut HostRel, root: *const sift_abi::HostPlannerInfo) -> bool {
     let mut need = false;
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_f2b_cow_needs_repack(rel, root.cast(), &mut need)
-        })
-    };
+    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_cow_needs_repack(rel, root.cast(), &mut need)) };
     need
 }
 pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
@@ -58,9 +46,7 @@ pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
     total_bytes: *mut u64,
 ) {
     unsafe {
-        crate::pg_result(rel, || {
-            sift_rs_f2b_cow_dead_bytes(rel, root.cast(), dead_bytes, total_bytes)
-        });
+        crate::pg_result(rel, || sift_rs_f2b_cow_dead_bytes(rel, root.cast(), dead_bytes, total_bytes));
     }
 }
 pub(crate) unsafe fn sift_scope_cow_repack(
@@ -72,9 +58,7 @@ pub(crate) unsafe fn sift_scope_cow_repack(
 ) -> bool {
     let mut done = true;
     unsafe {
-        crate::pg_result(rel, || {
-            sift_rs_f2b_cow_repack(rel, build, root, publication_cost, started, &mut done)
-        });
+        crate::pg_result(rel, || sift_rs_f2b_cow_repack(rel, build, root, publication_cost, started, &mut done));
     }
     done
 }
@@ -94,9 +78,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_part(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_f2b_scope_open_part(rel, part, m.cast(), flags, &mut ok)
-        });
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_scope_open_part(rel, part, m.cast(), flags, &mut ok));
     }
     ok
 }
@@ -108,12 +90,7 @@ pub(crate) unsafe fn sift_f2_scope_open_ref(
 ) {
     unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_scope_open_ref(rel, sref, m, flags)) };
 }
-pub(crate) unsafe extern "C" fn sift_ctree_read(
-    arg: *mut c_void,
-    off: u64,
-    len: u64,
-    out: *mut c_void,
-) {
+pub(crate) unsafe extern "C" fn sift_ctree_read(arg: *mut c_void, off: u64, len: u64, out: *mut c_void) {
     let r = arg.cast::<CScopeChunkReader>();
     unsafe {
         let rel = (*r).rel;
@@ -156,19 +133,11 @@ pub(crate) unsafe fn sift_scope_spool_next(s: &mut ScopeSpool, a: &mut i64, b: &
     }
     has
 }
-pub(crate) unsafe fn sift_lz4w_init(
-    w: *mut c_void,
-    f: *mut HostBufFile,
-    mcxt: *mut sift_abi::HostMemCtx,
-) {
+pub(crate) unsafe fn sift_lz4w_init(w: *mut c_void, f: *mut HostBufFile, mcxt: *mut sift_abi::HostMemCtx) {
     unsafe { pg_global::result(|| sift_rs_f2b_lz4w_init(w, f, mcxt)) };
 }
 pub(crate) unsafe extern "C" fn sift_lz4w_write(arg: *mut c_void, bytes: *const u8, len: u64) {
-    unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || {
-            sift_rs_f2b_lz4w_write(arg, bytes.cast(), len)
-        })
-    };
+    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4w_write(arg, bytes.cast(), len)) };
 }
 pub(crate) unsafe fn sift_lz4w_finish(w: *mut c_void) -> u64 {
     let mut total = 0u64;
@@ -184,11 +153,7 @@ pub(crate) unsafe fn sift_lz4r_open(r: *mut c_void, f: *mut HostBufFile, disk_le
     unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_open(r, f, disk_len)) };
 }
 pub(crate) unsafe extern "C" fn sift_lz4r_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
-    unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || {
-            sift_rs_f2b_lz4r_read(arg, off, len, dst.cast())
-        })
-    };
+    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_read(arg, off, len, dst.cast())) };
 }
 pub(crate) unsafe fn sift_lz4r_close(r: *mut c_void) {
     unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_close(r)) };
@@ -196,9 +161,7 @@ pub(crate) unsafe fn sift_lz4r_close(r: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const u8, len: u64) {
     unsafe {
-        pg_global::result(|| {
-            sift_rs_f2b_handoff_write(arg.cast::<CSiftHandoffWriter>(), bytes.cast(), len)
-        });
+        pg_global::result(|| sift_rs_f2b_handoff_write(arg.cast::<CSiftHandoffWriter>(), bytes.cast(), len));
     }
 }
 pub unsafe extern "C" fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen {
@@ -222,9 +185,7 @@ pub unsafe extern "C" fn sift_handoff_reader_open(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_handoff_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
     unsafe {
-        pg_global::result(|| {
-            sift_rs_f2b_handoff_read(arg.cast::<CSiftHandoffReader>(), off, len, dst)
-        });
+        pg_global::result(|| sift_rs_f2b_handoff_read(arg.cast::<CSiftHandoffReader>(), off, len, dst));
     }
 }
 pub(crate) unsafe fn sift_handoff_reader_close(r: *mut CSiftHandoffReader) {
@@ -239,9 +200,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_put(
     val: *const u8,
 ) {
     unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_rs_f2b_dv_delta_put(key, snap, settled, settled_after, val)
-        });
+        crate::pg_try_fn(core::ptr::null_mut(), || sift_rs_f2b_dv_delta_put(key, snap, settled, settled_after, val));
     }
 }
 pub(crate) unsafe fn sift_scope_slab_cache_put(
@@ -252,9 +211,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_put(
     val: *const u8,
 ) {
     unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_rs_f2b_slab_cache_put(key, snap, settled, settled_after, val)
-        });
+        crate::pg_try_fn(core::ptr::null_mut(), || sift_rs_f2b_slab_cache_put(key, snap, settled, settled_after, val));
     }
 }
 pub(crate) unsafe fn sift_scope_live_cube_get(
@@ -266,9 +223,7 @@ pub(crate) unsafe fn sift_scope_live_cube_get(
 ) -> bool {
     let mut found = false;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_f2b_live_cube_get(key, snap, snap_xmin, out, is_empty, &mut found)
-        });
+        pg_global::result(|| sift_rs_f2b_live_cube_get(key, snap, snap_xmin, out, is_empty, &mut found));
     }
     found
 }
@@ -280,9 +235,7 @@ pub(crate) unsafe fn sift_scope_live_cube_put(
     cube: *const c_void,
 ) {
     unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_rs_f2b_live_cube_put(key, snap, settled, settled_after, cube)
-        });
+        crate::pg_try_fn(core::ptr::null_mut(), || sift_rs_f2b_live_cube_put(key, snap, settled, settled_after, cube));
     }
 }
 pub(crate) unsafe fn sift_f2s_probe_cache_get(
@@ -299,18 +252,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_get(
     let mut hit = false;
     unsafe {
         crate::pg_result(rel, || {
-            sift_rs_f2b_probe_cache_get(
-                rel,
-                ix.cast(),
-                a_att,
-                b_att,
-                key,
-                snap,
-                vals,
-                n,
-                pin,
-                &mut hit,
-            )
+            sift_rs_f2b_probe_cache_get(rel, ix.cast(), a_att, b_att, key, snap, vals, n, pin, &mut hit)
         });
     }
     hit

@@ -1,6 +1,4 @@
-use sift_f2_scope_store::cow_select::{
-    CowSpanMeta, cow_dir_dead_bytes, cow_dir_select, cow_span_bucket,
-};
+use sift_f2_scope_store::cow_select::{CowSpanMeta, cow_dir_dead_bytes, cow_dir_select, cow_span_bucket};
 use sift_f2_scope_store::pck2_block::DecodedPck2Block;
 
 #[test]
@@ -24,20 +22,8 @@ fn pck2_block_find_and_collect() {
 #[test]
 fn cow_select_dead_bytes_and_bucket() {
     let spans = [
-        CowSpanMeta {
-            tag: 1,
-            len: 100,
-            part_gen: 1,
-            part_len: 1000,
-            part_slot: 0,
-        },
-        CowSpanMeta {
-            tag: 1,
-            len: 900,
-            part_gen: 2,
-            part_len: 1000,
-            part_slot: 1,
-        },
+        CowSpanMeta { tag: 1, len: 100, part_gen: 1, part_len: 1000, part_slot: 0 },
+        CowSpanMeta { tag: 1, len: 900, part_gen: 2, part_len: 1000, part_slot: 1 },
     ];
     assert_eq!(cow_dir_dead_bytes(&spans), (1000, 2000));
     let mut write = [false; 2];

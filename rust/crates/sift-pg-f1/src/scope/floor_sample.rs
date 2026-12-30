@@ -1,14 +1,13 @@
 use crate::abi::bm::{
-    SIFT_COL_FORMAT_PRESENCE, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
-    SiftConnStampC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
+    SIFT_COL_FORMAT_PRESENCE, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftConnStampC,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
-    SiftRsScopeFillExpandArgs, SiftScopeFillHeadC, sift_rs_scope_fill_begin,
-    sift_rs_scope_fill_end, sift_rs_scope_fill_expand, sift_scope_fill_stamps,
-    sift_scope_stamp_older,
+    SiftRsScopeFillExpandArgs, SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
+    sift_rs_scope_fill_expand, sift_scope_fill_stamps, sift_scope_stamp_older,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use core::ffi::{c_int, c_void};
@@ -25,14 +24,12 @@ unsafe extern "C" {
     static sift_test_scope_sample_blocks: c_int;
 }
 use crate::conn::pg::dispatch::{
-    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put,
-    sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
-    sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info, sift_r3_scope_sample_check_refuse,
-    sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
+    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put, sift_r3_pg_prng_range,
+    sift_r3_pg_prng_seed, sift_r3_scope_carry_info, sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info,
+    sift_r3_scope_sample_check_refuse, sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
 };
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
-    segs.iter()
-        .any(|e| e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0)
+    segs.iter().any(|e| e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0)
 }
 unsafe fn lowered(
     meta: *const c_void,
@@ -69,11 +66,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
     unsafe {
         let mut nsegs: c_int = 0;
         let segs_ptr = sift_r3_dir_segs_raw(dir.cast(), &mut nsegs);
-        let segs = if nsegs <= 0 {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize)
-        };
+        let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
         let entities = has_entities(segs);
         let mr = &*mine;
         for s in 0..(mr.n as usize) {
@@ -108,11 +101,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
             let (dir, meta) = sift_r3_dir_read_full(index)?;
             let mut nsegs: c_int = 0;
             let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
-            let segs = if nsegs <= 0 {
-                &[][..]
-            } else {
-                crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize)
-            };
+            let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
             let entities = has_entities(segs);
             let (mr, mut change) = (&*mine, false);
             for s in 0..(mr.n as usize) {
@@ -137,16 +126,8 @@ pub unsafe fn sift_scope_floor_raise(
     unsafe {
         let mut nsegs: c_int = 0;
         let segs_ptr = sift_r3_dir_segs_raw(dir, &mut nsegs);
-        let segs = if nsegs <= 0 {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize)
-        };
-        let ent_sl = if nents <= 0 {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(ents, nents.max(0) as usize)
-        };
+        let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
+        let ent_sl = if nents <= 0 { &[][..] } else { crate::guard::opt_slice(ents, nents.max(0) as usize) };
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
                 continue;
@@ -164,14 +145,10 @@ pub unsafe fn sift_scope_floor_raise(
         }
     }
 }
-pub(crate) fn create_temp_mcxt(
-    name: &'static core::ffi::CStr,
-) -> Result<*mut HostMemCtx, SiftError> {
+pub(crate) fn create_temp_mcxt(name: &'static core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         let cur = sift_r3_mcxt_current();
-        host_out(ptr::null_mut(), |output, err| {
-            sift_r3_mcxt_create(cur, name.as_ptr(), false, output, err)
-        })
+        host_out(ptr::null_mut(), |output, err| sift_r3_mcxt_create(cur, name.as_ptr(), false, output, err))
     }
 }
 pub(crate) fn with_switched_mcxt<T>(
@@ -196,16 +173,11 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
             fs.n = sift_r3_scope_carry_info(index, fs.nj.as_mut_ptr())?;
             let mut nsegs: c_int = 0;
             let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
-            let segs = if nsegs <= 0 {
-                &[][..]
-            } else {
-                crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize)
-            };
+            let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
             if !has_entities(segs) {
-                let f: *mut SiftScopeFillHeadC =
-                    sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
-                        sift_rs_scope_fill_begin(index, cx, 0, output)
-                    })?;
+                let f: *mut SiftScopeFillHeadC = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
+                    sift_rs_scope_fill_begin(index, cx, 0, output)
+                })?;
                 sift_scope_fill_stamps(f, &mut fs);
                 sift_rs_scope_fill_end(f)?;
             }
@@ -223,11 +195,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
                         } else {
                             SiftConnStampC::default()
                         };
-                        fs.stamp[s][j] = if first {
-                            st
-                        } else {
-                            sift_scope_stamp_older(fs.stamp[s][j], st)
-                        };
+                        fs.stamp[s][j] = if first { st } else { sift_scope_stamp_older(fs.stamp[s][j], st) };
                     }
                 }
                 first = false;
@@ -237,10 +205,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
         })
     }
 }
-pub unsafe fn sift_rs_scope_precheck(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let (nscopes, nblocks) = sift_r3_scope_precheck_info(heap, index)?;
@@ -283,11 +248,9 @@ pub unsafe fn sift_rs_scope_precheck(
                     let mut runs = [(0u32, 0u32); SCOPE_SAMPLE_RUNS];
                     let (mut n, mut rows_sum, mut entries_sum) = (0usize, 0.0f64, 0.0f64);
                     for _ in 0..SCOPE_SAMPLE_RUNS {
-                        let start = sift_r3_pg_prng_range(
-                            prng.as_mut_ptr(),
-                            0,
-                            u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS),
-                        ) as u32;
+                        let start =
+                            sift_r3_pg_prng_range(prng.as_mut_ptr(), 0, u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS))
+                                as u32;
                         let nrows = sift_r3_scope_sample_run(
                             fill,
                             s as c_int,

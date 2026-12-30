@@ -32,21 +32,12 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
         let bounds = sift_f1_col::key_ranges::cut_ranges(nr_u, s_slice);
         crate::guard::write_slice(bp, &bounds);
         let n = bounds.len() + 1;
-        *g = ColRangesC {
-            n: n as i32,
-            leaf,
-            def,
-            bound: bp,
-            single: sp,
-        };
+        *g = ColRangesC { n: n as i32, leaf, def, bound: bp, single: sp };
         *out_ok = n >= 3;
         Ok(())
     }
 }
-unsafe fn alloc_range_arrays(
-    cx: *mut HostMemCtx,
-    cap: usize,
-) -> Result<(*mut i64, *mut bool), sift_host::SiftError> {
+unsafe fn alloc_range_arrays(cx: *mut HostMemCtx, cap: usize) -> Result<(*mut i64, *mut bool), sift_host::SiftError> {
     unsafe {
         let bound_p = alloc_huge_in(cx, cap * core::mem::size_of::<i64>(), false)?;
         let single_p = alloc_huge_in(cx, cap, true)?;
@@ -68,20 +59,12 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     out_nsingle: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let iso = sift_f1_col::key_ranges::isolate_ranges(
-            nr, entries, ksample, nksample, heavy_rows, max_single,
-        );
+        let iso = sift_f1_col::key_ranges::isolate_ranges(nr, entries, ksample, nksample, heavy_rows, max_single);
         let cap = (nr.max(1) as usize) + 2 * iso.nsingle + 2;
         let (bp, sp) = alloc_range_arrays(cx, cap)?;
         crate::guard::write_slice(bp, &iso.bounds);
         crate::guard::write_slice(sp, &iso.single);
-        *g = ColRangesC {
-            n: (iso.bounds.len() + 1) as i32,
-            leaf,
-            def,
-            bound: bp,
-            single: sp,
-        };
+        *g = ColRangesC { n: (iso.bounds.len() + 1) as i32, leaf, def, bound: bp, single: sp };
         *out_nsingle = iso.nsingle as i32;
         Ok(())
     }
@@ -98,9 +81,7 @@ pub unsafe fn sift_rs_colb_publish(
         }
         let slice = crate::guard::opt_slice_mut(segs, nsegs.max(0) as usize);
         sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
-            a.sb_lo
-                .cmp(&b.sb_lo)
-                .then_with(|| a.seg_gen.cmp(&b.seg_gen))
+            a.sb_lo.cmp(&b.sb_lo).then_with(|| a.seg_gen.cmp(&b.seg_gen))
         });
         sift_r3_bld_publish_dir(index, segs, nsegs, stamped)
     }
@@ -133,9 +114,7 @@ pub(crate) unsafe fn sift_rs_col_volatile_name(name: *const c_char) -> bool {
     if name.is_null() {
         return false;
     }
-    let lower = unsafe { CStr::from_ptr(name) }
-        .to_string_lossy()
-        .to_ascii_lowercase();
+    let lower = unsafe { CStr::from_ptr(name) }.to_string_lossy().to_ascii_lowercase();
     const EXACT: &[&str] = &["version", "likes", "views", "hits", "counter", "count"];
     const SUFFIX: &[&str] = &[
         "updated_at",

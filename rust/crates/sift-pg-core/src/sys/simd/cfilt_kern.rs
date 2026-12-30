@@ -10,18 +10,12 @@ unsafe fn mask_words<'a>(dst: *mut u64, rows: u32) -> &'a mut [MaybeUninit<u64>]
 fn write_rows(words: &mut [MaybeUninit<u64>], rows: u32, mut mask: impl FnMut(u32) -> u32) {
     for (word, r) in words.iter_mut().zip((0..rows).step_by(2)) {
         let low = u64::from(mask(r));
-        let high = if r + 1 < rows {
-            u64::from(mask(r + 1))
-        } else {
-            0
-        };
+        let high = if r + 1 < rows { u64::from(mask(r + 1)) } else { 0 };
         word.write(low | (high << 32));
     }
 }
 fn range_mask(bytes: &[u8], a: u8, span: u8) -> u64 {
-    bytes.iter().enumerate().fold(0, |mask, (j, &v)| {
-        mask | (u64::from(v.wrapping_sub(a) <= span) << j)
-    })
+    bytes.iter().enumerate().fold(0, |mask, (j, &v)| mask | (u64::from(v.wrapping_sub(a) <= span) << j))
 }
 unsafe fn range_w8_sc(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
     unsafe {
@@ -177,9 +171,7 @@ mod x86 {
         #[inline(always)]
         unsafe fn load8(&self, packed: *const u8, w: u32, g: u32) -> __m256i {
             unsafe {
-                let p = packed.add(
-                    (w as usize) * (self.bits as usize) * 8 + (g as usize) * (self.bits as usize),
-                );
+                let p = packed.add((w as usize) * (self.bits as usize) * 8 + (g as usize) * (self.bits as usize));
                 if self.bits == 32 {
                     return _mm256_loadu_si256(p.cast());
                 }
@@ -194,10 +186,7 @@ mod x86 {
                 let a1 = _mm_loadu_si128(p.add(self.b2 as usize).cast());
                 let va = _mm256_and_si256(
                     _mm256_srlv_epi64(
-                        _mm256_shuffle_epi8(
-                            _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(a0), a1),
-                            self.sh0,
-                        ),
+                        _mm256_shuffle_epi8(_mm256_inserti128_si256::<1>(_mm256_castsi128_si256(a0), a1), self.sh0),
                         self.vsh0,
                     ),
                     self.vmask,
@@ -206,10 +195,7 @@ mod x86 {
                 let c1 = _mm_loadu_si128(p.add(self.b6 as usize).cast());
                 let vc = _mm256_and_si256(
                     _mm256_srlv_epi64(
-                        _mm256_shuffle_epi8(
-                            _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(c0), c1),
-                            self.sh1,
-                        ),
+                        _mm256_shuffle_epi8(_mm256_inserti128_si256::<1>(_mm256_castsi128_si256(c0), c1), self.sh1),
                         self.vsh1,
                     ),
                     self.vmask,
@@ -261,13 +247,7 @@ mod x86 {
     }
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-    pub unsafe extern "C" fn sift_cf_range_w8_avx2(
-        p: *const u8,
-        n: u32,
-        a: u8,
-        span: u8,
-        out: *mut u64,
-    ) {
+    pub unsafe extern "C" fn sift_cf_range_w8_avx2(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
         unsafe {
             let va = _mm256_set1_epi8(a as i8);
             let vs = _mm256_set1_epi8(span as i8);
@@ -276,14 +256,8 @@ mod x86 {
                 let base = p.add(w * 64);
                 let d0 = _mm256_sub_epi8(_mm256_loadu_si256(base.cast()), va);
                 let d1 = _mm256_sub_epi8(_mm256_loadu_si256(base.add(32).cast()), va);
-                let m0 = u64::from(_mm256_movemask_epi8(_mm256_cmpeq_epi8(
-                    _mm256_min_epu8(d0, vs),
-                    d0,
-                )) as u32);
-                let m1 = u64::from(_mm256_movemask_epi8(_mm256_cmpeq_epi8(
-                    _mm256_min_epu8(d1, vs),
-                    d1,
-                )) as u32);
+                let m0 = u64::from(_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_min_epu8(d0, vs), d0)) as u32);
+                let m1 = u64::from(_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_min_epu8(d1, vs), d1)) as u32);
                 out.add(w).write(m0 | (m1 << 32));
             }
             let rem = (n % 64) as usize;
@@ -356,10 +330,7 @@ mod x86 {
                     let safe_u = _mm256_and_si256(u, in_rng);
                     let widx = _mm256_srli_epi32::<5>(safe_u);
                     let words = _mm256_mask_i32gather_epi32::<4>(vzero, bm32, widx, in_rng);
-                    let bit = _mm256_and_si256(
-                        _mm256_srlv_epi32(words, _mm256_and_si256(safe_u, v31)),
-                        v1,
-                    );
+                    let bit = _mm256_and_si256(_mm256_srlv_epi32(words, _mm256_and_si256(safe_u, v31)), v1);
                     let hit = _mm256_and_si256(in_rng, _mm256_cmpeq_epi32(bit, v1));
                     let m8 = _mm256_movemask_ps(_mm256_castsi256_ps(hit)) as u32;
                     m |= u64::from(m8) << (g * 8);
@@ -408,22 +379,12 @@ mod x86 {
         }
     }
     #[inline(always)]
-    unsafe fn vblock_row_params(
-        src: *const u8,
-        w: u32,
-        r: u32,
-    ) -> (*const u8, *const u8, bool, __m128i, __m128i) {
+    unsafe fn vblock_row_params(src: *const u8, w: u32, r: u32) -> (*const u8, *const u8, bool, __m128i, __m128i) {
         let bp = r * w;
         let sh = bp & 31;
         unsafe {
             let a = src.add(((bp >> 5) as usize) * 128);
-            (
-                a,
-                a.add(128),
-                sh + w > 32,
-                _mm_cvtsi32_si128(sh as i32),
-                _mm_cvtsi32_si128((32 - sh) as i32),
-            )
+            (a, a.add(128), sh + w > 32, _mm_cvtsi32_si128(sh as i32), _mm_cvtsi32_si128((32 - sh) as i32))
         }
     }
     #[inline(always)]
@@ -492,21 +453,7 @@ mod x86 {
         let (vmask, vlim, v31, v1) = (set1(width_mask32(w)), set1(lim32 as i32), set1(31), set1(1));
         write_rows(out, rows, |r| {
             let (a, b, cross, vsh, vrsh) = unsafe { vblock_row_params(src, w, r) };
-            let ctx = VbRow {
-                a,
-                b,
-                cross,
-                vsh,
-                vrsh,
-                vmask,
-                vlim,
-                v31,
-                v1,
-                vzero,
-                small,
-                vbm0,
-                bm32,
-            };
+            let ctx = VbRow { a, b, cross, vsh, vrsh, vmask, vlim, v31, v1, vzero, small, vbm0, bm32 };
             row_mask(&ctx)
         });
     }
@@ -574,17 +521,9 @@ mod x86 {
                         let words = if c.small {
                             c.vbm0
                         } else {
-                            _mm256_mask_i32gather_epi32::<4>(
-                                c.vzero,
-                                c.bm32,
-                                _mm256_srli_epi32::<5>(safe_u),
-                                in_rng,
-                            )
+                            _mm256_mask_i32gather_epi32::<4>(c.vzero, c.bm32, _mm256_srli_epi32::<5>(safe_u), in_rng)
                         };
-                        let bit = _mm256_and_si256(
-                            _mm256_srlv_epi32(words, _mm256_and_si256(safe_u, c.v31)),
-                            c.v1,
-                        );
+                        let bit = _mm256_and_si256(_mm256_srlv_epi32(words, _mm256_and_si256(safe_u, c.v31)), c.v1);
                         let hit = _mm256_and_si256(in_rng, _mm256_cmpeq_epi32(bit, c.v1));
                         rmask |= (_mm256_movemask_ps(_mm256_castsi256_ps(hit)) as u32) << (g * 8);
                     }
@@ -650,33 +589,17 @@ mod x86 {
                 |c| {
                     let u0 = vblock_load16_avx512(c.a, c.b, 0, c.cross, c.vsh, c.vrsh, c.vmask);
                     let u1 = vblock_load16_avx512(c.a, c.b, 1, c.cross, c.vsh, c.vrsh, c.vmask);
-                    let (in0, in1) = (
-                        _mm512_cmple_epu32_mask(u0, c.vlim),
-                        _mm512_cmple_epu32_mask(u1, c.vlim),
-                    );
+                    let (in0, in1) = (_mm512_cmple_epu32_mask(u0, c.vlim), _mm512_cmple_epu32_mask(u1, c.vlim));
                     let gather = |in_m, u| {
                         if c.small {
                             c.vbm0
                         } else {
-                            _mm512_mask_i32gather_epi32::<4>(
-                                c.vzero,
-                                in_m,
-                                _mm512_srli_epi32::<5>(u),
-                                c.bm32,
-                            )
+                            _mm512_mask_i32gather_epi32::<4>(c.vzero, in_m, _mm512_srli_epi32::<5>(u), c.bm32)
                         }
                     };
                     let (w0, w1) = (gather(in0, u0), gather(in1, u1));
-                    let m0 = _mm512_mask_test_epi32_mask(
-                        in0,
-                        _mm512_srlv_epi32(w0, _mm512_and_si512(u0, c.v31)),
-                        c.v1,
-                    );
-                    let m1 = _mm512_mask_test_epi32_mask(
-                        in1,
-                        _mm512_srlv_epi32(w1, _mm512_and_si512(u1, c.v31)),
-                        c.v1,
-                    );
+                    let m0 = _mm512_mask_test_epi32_mask(in0, _mm512_srlv_epi32(w0, _mm512_and_si512(u0, c.v31)), c.v1);
+                    let m1 = _mm512_mask_test_epi32_mask(in1, _mm512_srlv_epi32(w1, _mm512_and_si512(u1, c.v31)), c.v1);
                     u32::from(m0) | (u32::from(m1) << 16)
                 },
             );
@@ -687,13 +610,7 @@ mod x86 {
 mod x86_fallback {
     use super::{range_w8_sc, vblock_scan_sc};
     use core::ptr;
-    pub unsafe extern "C" fn sift_cf_range_w8_avx2(
-        p: *const u8,
-        n: u32,
-        a: u8,
-        span: u8,
-        out: *mut u64,
-    ) {
+    pub unsafe extern "C" fn sift_cf_range_w8_avx2(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
         unsafe { range_w8_sc(p, n, a, span, out) };
     }
     pub extern "C" fn sift_cf_range_hpack_avx2(
@@ -769,23 +686,15 @@ mod x86_fallback {
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use x86::{
-    sift_cf_bitmap_hpack_avx2, sift_cf_range_hpack_avx2, sift_cf_range_w8_avx2,
-    sift_cf_set_hpack_avx2, sift_cf_vblock_bitmap_avx2, sift_cf_vblock_bitmap_avx512,
-    sift_cf_vblock_set_avx2, sift_cf_vblock_set_avx512,
+    sift_cf_bitmap_hpack_avx2, sift_cf_range_hpack_avx2, sift_cf_range_w8_avx2, sift_cf_set_hpack_avx2,
+    sift_cf_vblock_bitmap_avx2, sift_cf_vblock_bitmap_avx512, sift_cf_vblock_set_avx2, sift_cf_vblock_set_avx512,
 };
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 pub use x86_fallback::{
-    sift_cf_bitmap_hpack_avx2, sift_cf_range_hpack_avx2, sift_cf_range_w8_avx2,
-    sift_cf_set_hpack_avx2, sift_cf_vblock_bitmap_avx2, sift_cf_vblock_bitmap_avx512,
-    sift_cf_vblock_set_avx2, sift_cf_vblock_set_avx512,
+    sift_cf_bitmap_hpack_avx2, sift_cf_range_hpack_avx2, sift_cf_range_w8_avx2, sift_cf_set_hpack_avx2,
+    sift_cf_vblock_bitmap_avx2, sift_cf_vblock_bitmap_avx512, sift_cf_vblock_set_avx2, sift_cf_vblock_set_avx512,
 };
-pub unsafe extern "C" fn sift_cf_range_w8_neon(
-    p: *const u8,
-    n: u32,
-    a: u8,
-    span: u8,
-    out: *mut u64,
-) {
+pub unsafe extern "C" fn sift_cf_range_w8_neon(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
     unsafe { range_w8_sc(p, n, a, span, out) };
 }
 pub extern "C" fn sift_cf_range_hpack_neon(

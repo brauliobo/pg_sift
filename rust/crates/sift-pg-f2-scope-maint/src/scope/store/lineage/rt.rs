@@ -3,15 +3,13 @@ use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scop
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::scope::store::bridge_rt::sift_f2s_lineage_has_consumers;
 use crate::scope::store::hooks_exec::{
-    sift_rs_f2b_lineage_eval_folded, sift_rs_f2b_lineage_eval_lossless,
-    sift_rs_f2b_lineage_prune_encode,
+    sift_rs_f2b_lineage_eval_folded, sift_rs_f2b_lineage_eval_lossless, sift_rs_f2b_lineage_prune_encode,
 };
 use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_ref};
 use crate::scope::store::pg::{
-    sift_pg_collect_derived_list, sift_pg_collect_derived_oids, sift_pg_lineage_lock_try,
-    sift_pg_lineage_unlock, sift_pg_probe_preagg_floor, sift_pg_transform_abort,
-    sift_pg_transform_attach_draft, sift_pg_transform_find_lineage_ref,
-    sift_pg_transform_has_folded_check, sift_pg_transform_prepare_generic,
+    sift_pg_collect_derived_list, sift_pg_collect_derived_oids, sift_pg_lineage_lock_try, sift_pg_lineage_unlock,
+    sift_pg_probe_preagg_floor, sift_pg_transform_abort, sift_pg_transform_attach_draft,
+    sift_pg_transform_find_lineage_ref, sift_pg_transform_has_folded_check, sift_pg_transform_prepare_generic,
     sift_pg_transform_prune_gens, sift_pg_transform_read_part_ev, sift_pg_transform_root_exists,
     sift_pg_transform_to_scope_log, sift_pg_visit_derived_summary,
 };
@@ -19,16 +17,16 @@ use crate::scope::store::pg_leaf::{
     enter_temp_mcxt, sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_read_sec,
 };
 use crate::scope::store::prebuilt_lineage::{
-    CSiftLineageFoldBuf, CSiftLineageFoldedRow, CSiftLineageLog, sift_f2s_lineage_free,
-    sift_rs_f2b_commit_lineage_cas, sift_rs_f2b_foreach_summary, sift_rs_f2b_lineage_parse_bytes,
-    sift_rs_f2b_lineage_prepare, sift_rs_f2b_lineage_read,
+    CSiftLineageFoldBuf, CSiftLineageFoldedRow, CSiftLineageLog, sift_f2s_lineage_free, sift_rs_f2b_commit_lineage_cas,
+    sift_rs_f2b_foreach_summary, sift_rs_f2b_lineage_parse_bytes, sift_rs_f2b_lineage_prepare,
+    sift_rs_f2b_lineage_read,
 };
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::storage_rt::sift_f2b_hook_release_made_quiet;
 use crate::scope::store::types::{
-    CSecInput, CSiftExtent, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
-    sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_part_blocks,
+    CSecInput, CSiftExtent, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_manifest_commit_scopes,
+    sift_pg_manifest_read_scopes, sift_pg_part_blocks,
 };
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use crate::scope::store::{INVALID_BLOCK_NUMBER, Phase};
@@ -41,12 +39,9 @@ use sift_pg_base::pg::frame::global as pg_global;
 use std::collections::HashSet;
 const SEC_SCOPE_LINEAGE: u16 = 0x0419;
 use crate::f2::consts::{
-    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_OVERFLOW,
-    SIFT_SCOPE_LINEAGE_ORD,
+    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_OVERFLOW, SIFT_SCOPE_LINEAGE_ORD,
 };
-use crate::f2::scope::common::{
-    SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SMETA_OPEN_LAZY_TOPK,
-};
+use crate::f2::scope::common::{SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SMETA_OPEN_LAZY_TOPK};
 const SIFT_XFORM_F_DV_EXCISED: u32 = 1 << 4;
 const SIFT_XFORM_F_DELTA_FOLDED: u32 = 1 << 5;
 const SIFT_XFORM_F_ABORTED_REMOVED: u32 = 1 << 7;
@@ -138,9 +133,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_read_run(
         }
         let mut parsed = false;
         crate::call_host_ptr(|err| {
-            crate::guard::run_ffi(err, || {
-                sift_rs_f2b_lineage_parse_bytes(raw.cast(), len, log, &mut parsed)
-            })
+            crate::guard::run_ffi(err, || sift_rs_f2b_lineage_parse_bytes(raw.cast(), len, log, &mut parsed))
         })?;
         if parsed {
             *ok_out = true;
@@ -170,21 +163,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_prepare_run(
         if no <= 0 {
             return Ok(());
         }
-        sift_pg_transform_prepare_generic(
-            rel,
-            pid,
-            in_p,
-            st,
-            no,
-            o.cast(),
-            nn,
-            pgo,
-            dd,
-            ad,
-            fd,
-            fb,
-            pr.cast(),
-        )
+        sift_pg_transform_prepare_generic(rel, pid, in_p, st, no, o.cast(), nn, pgo, dd, ad, fd, fb, pr.cast())
     }
 }
 unsafe fn attach_prepared_to_edit(
@@ -211,11 +190,7 @@ unsafe fn attach_prepared_to_edit(
             if new_re.is_null() {
                 return SiftStatus::ErrOom;
             }
-            sift_pg_base::guard::copy_opt(
-                pr.xform.old_ext,
-                new_re.cast::<CSiftExtent>().add(cur_n),
-                add_n,
-            );
+            sift_pg_base::guard::copy_opt(pr.xform.old_ext, new_re.cast::<CSiftExtent>().add(cur_n), add_n);
             *re = new_re.cast();
             *nr = (cur_n + add_n) as i32;
         }
@@ -282,9 +257,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_has_folded_run(
         }
         let mut log = CSiftLineageLog::default();
         let mut got = false;
-        crate::call_host_ptr(|err| {
-            crate::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, &mut log, &mut got))
-        })?;
+        crate::call_host_ptr(|err| crate::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, &mut log, &mut got)))?;
         if got {
             let fm = if donly {
                 SIFT_LINEAGE_F_FOLDED_DELTA
@@ -342,9 +315,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
                 }
                 let (mut flags, mut nsrc, mut found) = (0u32, 0u32, false);
                 let mut srcs = ptr::null_mut();
-                sift_pg_transform_read_part_ev(
-                    rel, pt, &mut flags, &mut srcs, &mut nsrc, &mut found,
-                )?;
+                sift_pg_transform_read_part_ev(rel, pt, &mut flags, &mut srcs, &mut nsrc, &mut found)?;
                 if !found {
                     continue;
                 }
@@ -360,9 +331,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
         let mut log = CSiftLineageLog::default();
         let mut got_log = false;
         sift_pg_base::guard::call_host(|err| {
-            crate::guard::run_ffi(err, || {
-                sift_rs_f2b_lineage_read(rel, &mut log, &mut got_log)
-            })
+            crate::guard::run_ffi(err, || sift_rs_f2b_lineage_read(rel, &mut log, &mut got_log))
         })?;
         let lf = SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW;
         let xl = SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED;
@@ -403,12 +372,7 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
                 continue;
             }
             let mut sm: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
-            status = sift_rs_f2b_scope_open_ref(
-                rel,
-                &r,
-                (&raw mut sm).cast(),
-                SIFT_SMETA_OPEN_LAZY_TOPK,
-            );
+            status = sift_rs_f2b_scope_open_ref(rel, &r, (&raw mut sm).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
             if status.is_err() {
                 break;
             }
@@ -429,8 +393,7 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
         let mut ok = true;
         for i in 0..(noids.max(0) as usize) {
             let mut one_ok = false;
-            let rs =
-                sift_pg_visit_derived_summary(rel.cast(), *oids.add(i), func, arg, &mut one_ok);
+            let rs = sift_pg_visit_derived_summary(rel.cast(), *oids.add(i), func, arg, &mut one_ok);
             if rs.is_err() {
                 if !oids.is_null() {
                     sift_host_free(oids);
@@ -465,10 +428,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
         Ok(())
     }
 }
-unsafe extern "C" fn collect_summary_gens_cb(
-    sm_ptr: *const crate::cube::abi::SiftScopeMetaC,
-    arg: *mut c_void,
-) {
+unsafe extern "C" fn collect_summary_gens_cb(sm_ptr: *const crate::cube::abi::SiftScopeMetaC, arg: *mut c_void) {
     unsafe {
         let sm = &*sm_ptr;
         let set = &mut *arg.cast::<HashSet<u64>>();
@@ -481,9 +441,7 @@ unsafe extern "C" fn collect_summary_gens_cb(
         }
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(
-    rel: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         if sift_f2s_lineage_has_consumers(rel.cast()) {
             return Ok(());
@@ -558,12 +516,7 @@ unsafe fn lineage_prune_in_cx(
         let mut named: HashSet<u64> = HashSet::with_capacity(64);
         sift_pg_horizon_vac_begin(rel)?;
         let mut aok = false;
-        let rs = sift_rs_f2b_foreach_summary(
-            rel,
-            Some(collect_summary_gens_cb),
-            (&raw mut named).cast(),
-            &mut aok,
-        );
+        let rs = sift_rs_f2b_foreach_summary(rel, Some(collect_summary_gens_cb), (&raw mut named).cast(), &mut aok);
         sift_pg_horizon_vac_end(rel);
         if rs.is_err() || !aok {
             return rs;

@@ -1,16 +1,14 @@
 use crate::host::sift_f2_collation_undecided;
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
-    SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_SHAPE, SIFT_COLD_NET, SIFT_COLD_SHAPE,
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_OTHER,
-    SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE,
+    SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_SHAPE, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLT_BOOL, SIFT_COLT_OTHER, SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
 };
 use sift_f2_part::prune::ZoneVerdict as RustZoneVerdict;
 use sift_f2_part::prune::{
-    SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT,
-    SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE, SIFT_ZONE_PROMO,
-    SIFT_ZONE_PROMO_EXC,
+    SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT,
+    SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE, SIFT_ZONE_PROMO, SIFT_ZONE_PROMO_EXC,
 };
 const SIFT_F8_EXACT_INT: f64 = 9_007_199_254_740_992.0;
 /// C-ABI mirror of `ZoneVerdict` in `src/col/f2/f2.h`.
@@ -130,36 +128,12 @@ struct FloatSat {
 fn float_sat(op: u32, c: f64, lo: f64, hi: f64) -> FloatSat {
     let cnan = c.is_nan();
     match op {
-        SIFT_COL_CMP_EQ => FloatSat {
-            none: cnan || c < lo || c > hi,
-            all: !cnan && lo == c && hi == c,
-            nan: cnan,
-        },
-        SIFT_COL_CMP_NE => FloatSat {
-            none: !cnan && lo == c && hi == c,
-            all: cnan || c < lo || c > hi,
-            nan: !cnan,
-        },
-        SIFT_COL_CMP_LT => FloatSat {
-            none: !cnan && lo >= c,
-            all: cnan || hi < c,
-            nan: false,
-        },
-        SIFT_COL_CMP_LE => FloatSat {
-            none: !cnan && lo > c,
-            all: cnan || hi <= c,
-            nan: cnan,
-        },
-        SIFT_COL_CMP_GT => FloatSat {
-            none: cnan || hi <= c,
-            all: !cnan && lo > c,
-            nan: !cnan,
-        },
-        _ => FloatSat {
-            none: cnan || hi < c,
-            all: !cnan && lo >= c,
-            nan: true,
-        },
+        SIFT_COL_CMP_EQ => FloatSat { none: cnan || c < lo || c > hi, all: !cnan && lo == c && hi == c, nan: cnan },
+        SIFT_COL_CMP_NE => FloatSat { none: !cnan && lo == c && hi == c, all: cnan || c < lo || c > hi, nan: !cnan },
+        SIFT_COL_CMP_LT => FloatSat { none: !cnan && lo >= c, all: cnan || hi < c, nan: false },
+        SIFT_COL_CMP_LE => FloatSat { none: !cnan && lo > c, all: cnan || hi <= c, nan: cnan },
+        SIFT_COL_CMP_GT => FloatSat { none: cnan || hi <= c, all: !cnan && lo > c, nan: !cnan },
+        _ => FloatSat { none: cnan || hi < c, all: !cnan && lo >= c, nan: true },
     }
 }
 #[inline]
@@ -192,11 +166,7 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
     let has_range = (z.flags & SIFT_ZONE_NONE) == 0;
     let scalar = d.parent < 0;
     if (z.flags & SIFT_ZONE_FLOAT) == 0 {
-        return if scalar && nrows > 0 && z.nnull >= nrows {
-            ZoneVerdict::ZNone
-        } else {
-            ZoneVerdict::ZMaybe
-        };
+        return if scalar && nrows > 0 && z.nnull >= nrows { ZoneVerdict::ZNone } else { ZoneVerdict::ZMaybe };
     }
     let fmin = if has_range { z.min_f64() } else { 0.0 };
     let fmax = if has_range { z.max_f64() } else { 0.0 };
@@ -251,21 +221,11 @@ fn set_covers_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
     let need = (span as usize) + 1;
     idx + need <= sorted.len() && sorted[idx] == lo && sorted[idx + need - 1] == hi
 }
-fn int_in_verdict(
-    p: &SiftColPred,
-    zmin: i64,
-    zmax: i64,
-    every: bool,
-    ps: *const SiftPredSetPrefix,
-) -> ZoneVerdict {
+fn int_in_verdict(p: &SiftColPred, zmin: i64, zmax: i64, every: bool, ps: *const SiftPredSetPrefix) -> ZoneVerdict {
     unsafe {
         if !ps.is_null() {
             let mut n = 0u32;
-            let ivals = crate::host::sift_f2_pred_i64_set(
-                crate::host::input_ptr(ps),
-                p as *const SiftColPred,
-                &mut n,
-            );
+            let ivals = crate::host::sift_f2_pred_i64_set(crate::host::input_ptr(ps), p as *const SiftColPred, &mut n);
             if !ivals.is_null() {
                 let sorted = sift_pg_base::guard::opt_slice(ivals, n as usize);
                 let any = set_meets_i64(sorted, zmin, zmax);
@@ -301,11 +261,7 @@ fn int_in_verdict(
             }
             in_range.sort_unstable();
             in_range.dedup();
-            return if in_range.len() as u64 == span + 1 {
-                ZoneVerdict::ZAll
-            } else {
-                ZoneVerdict::ZMaybe
-            };
+            return if in_range.len() as u64 == span + 1 { ZoneVerdict::ZAll } else { ZoneVerdict::ZMaybe };
         }
         for val in vals {
             if val.isnull {
@@ -326,28 +282,15 @@ fn int_in_verdict(
         }
     }
 }
-fn int_verdict(
-    d: &SiftColDef,
-    p: &SiftColPred,
-    z: &SiftZone,
-    ps: *const SiftPredSetPrefix,
-) -> ZoneVerdict {
+fn int_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, ps: *const SiftPredSetPrefix) -> ZoneVerdict {
     if (z.flags & SIFT_ZONE_NONE) != 0 {
-        return if p.op != SIFT_COL_CMP_ISNULL {
-            ZoneVerdict::ZNone
-        } else {
-            ZoneVerdict::ZMaybe
-        };
+        return if p.op != SIFT_COL_CMP_ISNULL { ZoneVerdict::ZNone } else { ZoneVerdict::ZMaybe };
     }
     let every = d.parent < 0 && z.nnull == 0;
     let zmin = z.min_i64();
     let zmax = z.max_i64();
     let vals = pred_vals(p);
-    let c = if !vals.is_empty() {
-        unsafe { vals[0].v.i }
-    } else {
-        0
-    };
+    let c = if !vals.is_empty() { unsafe { vals[0].v.i } } else { 0 };
     let rv = match p.op {
         SIFT_COL_CMP_EQ => {
             if c < zmin || c > zmax {
@@ -457,18 +400,10 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
         {
             let nulls = pred.op == SIFT_COL_CMP_ISNULL;
             if zone.nnull == nrows {
-                return if nulls {
-                    ZoneVerdict::ZAll
-                } else {
-                    ZoneVerdict::ZNone
-                };
+                return if nulls { ZoneVerdict::ZAll } else { ZoneVerdict::ZNone };
             }
             return if zone.nnull == 0 {
-                if nulls {
-                    ZoneVerdict::ZNone
-                } else {
-                    ZoneVerdict::ZAll
-                }
+                if nulls { ZoneVerdict::ZNone } else { ZoneVerdict::ZAll }
             } else {
                 ZoneVerdict::ZMaybe
             };
@@ -480,11 +415,7 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
             && def.lane == 0
             && (pred.op == SIFT_COL_CMP_EQ || pred.op == SIFT_COL_CMP_IN)
         {
-            let undecided = if pred.collid == 0 {
-                false
-            } else {
-                sift_f2_collation_undecided(p)
-            };
+            let undecided = if pred.collid == 0 { false } else { sift_f2_collation_undecided(p) };
             if !undecided {
                 return promo_verdict(zone, pred);
             }
@@ -496,8 +427,7 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
                 float_verdict(def, pred, zone, nrows)
             };
         }
-        let allowed_lane =
-            def.lane == 0 || card_lane(def) || col_def_shape_lane(d, 2) || col_def_shape_lane(d, 1);
+        let allowed_lane = def.lane == 0 || card_lane(def) || col_def_shape_lane(d, 2) || col_def_shape_lane(d, 1);
         if def.col_type == SIFT_COLT_OTHER
             || def.store != SIFT_COLS_INT
             || is_wide

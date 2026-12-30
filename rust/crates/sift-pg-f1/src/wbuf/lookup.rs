@@ -10,15 +10,12 @@ use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::core_wbuf::{wbuf_cursor_set, wbuf_payload_key, wbuf_rec_at_impl};
 use crate::wbuf::pending::{wbuf_count_rows_impl, wbuf_flush_for_read_impl};
-use crate::wbuf::read::{
-    cwbuf_next_impl, sift_cwbuf_close, wbuf_get_value_impl, wbuf_open_impl, wbuf_read_lane_impl,
-};
+use crate::wbuf::read::{cwbuf_next_impl, sift_cwbuf_close, wbuf_get_value_impl, wbuf_open_impl, wbuf_read_lane_impl};
 use crate::wbuf::{
-    PageCursorC, SIFT_COLR_CONT, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES,
-    SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT,
-    SIFT_WBUFPAGE_SPANS, SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, SiftSegEntryC,
-    WbufKeyC, WbufLaneC, allocset_cache_try, cache_commit_try, cache_register_lookup,
-    lane_bulkdelete_try, lane_extents_try, lane_npages_try, lane_verify_try, page_data,
+    PageCursorC, SIFT_COLR_CONT, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SIFT_WBUFPAGE_KEYS,
+    SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT, SIFT_WBUFPAGE_SPANS, SiftColPageHeadC,
+    SiftColRecHeadC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, WbufLaneC, allocset_cache_try, cache_commit_try,
+    cache_register_lookup, lane_bulkdelete_try, lane_extents_try, lane_npages_try, lane_verify_try, page_data,
     page_data_mut, recsize, rel_locator, tid_cmp, tid_valid, wbuf_hs,
 };
 use core::cell::RefCell;
@@ -62,10 +59,7 @@ struct LookupCache {
 }
 impl Default for LookupCache {
     fn default() -> Self {
-        Self {
-            cxt: ptr::null_mut(),
-            leaves: [ptr::null_mut(); WBUF_CACHE_LEAVES],
-        }
+        Self { cxt: ptr::null_mut(), leaves: [ptr::null_mut(); WBUF_CACHE_LEAVES] }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -102,11 +96,7 @@ fn leaf_victim() -> *mut WbufLeafC {
 #[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_oldest")]
 pub extern "C" fn lookup_cache_oldest(_ctx: *mut c_void) -> u64 {
     let lf = leaf_victim();
-    if lf.is_null() {
-        u64::MAX
-    } else {
-        unsafe { (*lf).used }
-    }
+    if lf.is_null() { u64::MAX } else { unsafe { (*lf).used } }
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_evict")]
 pub extern "C" fn lookup_cache_evict(_ctx: *mut c_void) -> bool {
@@ -165,20 +155,13 @@ fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), Sif
         Ok(())
     }
 }
-unsafe fn leaf_get(
-    index: *mut HostRel,
-    entry: &SiftSegEntryC,
-    col: c_int,
-) -> Result<*mut WbufLeafC, SiftError> {
+unsafe fn leaf_get(index: *mut HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<*mut WbufLeafC, SiftError> {
     unsafe {
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
         let need_init = LOOKUP_CACHE.with(|cell| cell.borrow().cxt.is_null());
         if need_init {
-            let cxt = super::batches::ensure_wbuf_cache_cxt(
-                c"sift cache write buffer keys",
-                cache_register_lookup,
-            )?;
+            let cxt = super::batches::ensure_wbuf_cache_cxt(c"sift cache write buffer keys", cache_register_lookup)?;
             LOOKUP_CACHE.with(|cell| cell.borrow_mut().cxt = cxt);
         }
         let mut to_drop = Vec::<*mut WbufLeafC>::new();
@@ -226,9 +209,7 @@ unsafe fn leaf_get(
             leaf_free(victim);
             l
         } else {
-            return Err(invariant_err(
-                "write buffer lookup: every cached leaf is being read",
-            ));
+            return Err(invariant_err("write buffer lookup: every cached leaf is being read"));
         };
         let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
         let cx = allocset_cache_try(parent, c"sift cache write buffer leaf".as_ptr())?;
@@ -369,8 +350,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
                 tids.dedup_by(|a, b| tid_cmp(*a, *b).is_eq());
             }
             let m = tids.len();
-            let dst = pg_alloc(mcxt, m.max(1) * size_of::<CItemPointerData>(), 8, false)?
-                as *mut CItemPointerData;
+            let dst = pg_alloc(mcxt, m.max(1) * size_of::<CItemPointerData>(), 8, false)? as *mut CItemPointerData;
             if m > 0 {
                 sift_pg_base::guard::copy_opt(tids.as_ptr(), dst, m);
             }
@@ -409,13 +389,7 @@ pub unsafe fn sift_rs_wbuf_collect_rows(
     n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut c = PageCursorC {
-            index,
-            page: ptr::null_mut(),
-            hs,
-            pos: 0,
-            used: 0,
-        };
+        let mut c = PageCursorC { index, page: ptr::null_mut(), hs, pos: 0, used: 0 };
         wbuf_cursor_set(&mut c, page);
         let mut n: c_int = 0;
         while c.pos < c.used {
@@ -492,13 +466,7 @@ pub unsafe fn sift_rs_wbuf_verify_page(
     blk: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut c = PageCursorC {
-            index,
-            page: ptr::null_mut(),
-            hs,
-            pos: 0,
-            used: 0,
-        };
+        let mut c = PageCursorC { index, page: ptr::null_mut(), hs, pos: 0, used: 0 };
         wbuf_cursor_set(&mut c, page);
         let lhead = &*(page_data(page) as *const SiftLanePageHeadC);
         let mut nrecs = 0u64;
@@ -522,21 +490,14 @@ pub unsafe fn sift_rs_wbuf_verify_page(
                 && !((lhead.flags & SIFT_WBUFPAGE_SPANS) != 0 && c.pos + sz == c.used);
             if check_key {
                 let ph = &*(page_data(page) as *const SiftColPageHeadC);
-                let leaf = c_int::from(
-                    (ph.lane.flags & SIFT_WBUFPAGE_LEAF_MASK) >> SIFT_WBUFPAGE_LEAF_SHIFT,
-                ) - 1;
+                let leaf = c_int::from((ph.lane.flags & SIFT_WBUFPAGE_LEAF_MASK) >> SIFT_WBUFPAGE_LEAF_SHIFT) - 1;
                 let ncols = (*schema).ncols;
                 if leaf < 0 || leaf >= ncols {
                     return Err(corrupt_index(format!(
                         "Write buffer block {blk} holds rows and names key leaf {leaf} of {ncols}."
                     )));
                 }
-                let mut key = WbufKeyC {
-                    leaf: -1,
-                    has: false,
-                    unknown: false,
-                    v: 0,
-                };
+                let mut key = WbufKeyC { leaf: -1, has: false, unknown: false, v: 0 };
                 let pay = (h as *const SiftColRecHeadC).add(1).cast();
                 wbuf_payload_key(schema, leaf, h.flags, pay, h.len as usize, &mut key);
                 let has_keys = (ph.lane.flags & SIFT_WBUFPAGE_KEYS) != 0;

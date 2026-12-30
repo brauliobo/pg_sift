@@ -3,7 +3,6 @@
 //! Wire-format ABI parity, slab hysteresis, bit-51 struct-queue state machine,
 //! `rc18` standby/rehome fixes, skew-binary directory, and orphan-sweep tests.
 
-
 use sift_abi::SiftStatus;
 use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET};
 use sift_host::BlockNo;
@@ -24,10 +23,7 @@ fn fsm_root_trailer_crc_and_fence_roundtrip() {
     let mut page = [0u8; BLCKSZ];
     root.encode_into(&mut page, true).unwrap();
     let reader = PageReader::open(&page).unwrap();
-    assert_eq!(
-        usize::from(reader.header().pd_upper),
-        SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF
-    );
+    assert_eq!(usize::from(reader.header().pd_upper), SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF);
     let decoded = FsmRootPage::decode(&page).unwrap();
     assert!(!decoded.has_replay_fence);
     assert_eq!(decoded.root_v2.quarantine_min_safexid, 777);
@@ -43,16 +39,10 @@ fn fsm_root_trailer_crc_and_fence_roundtrip() {
 
     // With replay fence: pd_upper == 24 + 8072.
     root.has_replay_fence = true;
-    root.fence = SiftFsmStructFence {
-        epoch: 41,
-        lsn: 0x1234_5678,
-    };
+    root.fence = SiftFsmStructFence { epoch: 41, lsn: 0x1234_5678 };
     root.encode_into(&mut page, false).unwrap();
     let reader2 = PageReader::open(&page).unwrap();
-    assert_eq!(
-        usize::from(reader2.header().pd_upper),
-        SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF
-    );
+    assert_eq!(usize::from(reader2.header().pd_upper), SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF);
     let decoded2 = FsmRootPage::decode(&page).unwrap();
     assert!(decoded2.has_replay_fence);
     assert_eq!(decoded2.fence, root.fence);
@@ -60,8 +50,5 @@ fn fsm_root_trailer_crc_and_fence_roundtrip() {
     // Corrupting fence trailer MUST fail CRC32C!
     let mut bad_fence = page;
     bad_fence[SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF + 4] ^= 0x80;
-    assert_eq!(
-        FsmRootPage::decode(&bad_fence).unwrap_err().status(),
-        SiftStatus::ErrCorruptIndex
-    );
+    assert_eq!(FsmRootPage::decode(&bad_fence).unwrap_err().status(), SiftStatus::ErrCorruptIndex);
 }

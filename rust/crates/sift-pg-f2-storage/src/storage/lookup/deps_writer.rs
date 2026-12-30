@@ -7,8 +7,7 @@ use crate::f2::storage::derived::core::{
 };
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::l0::rdep::{
-    SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64,
-    sift_rdep_builder_finish,
+    SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64, sift_rdep_builder_finish,
 };
 use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -17,8 +16,7 @@ use crate::host::sift_derived_cache_entity;
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{
     SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftLookupDepsSlot, f2c_phase_visit,
-    sift_format_version, sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_gran_deps_finish,
-    sift_map_key_hash,
+    sift_format_version, sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_gran_deps_finish, sift_map_key_hash,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -26,15 +24,13 @@ use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
 use sift_f2_derived::lookup::{
-    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF,
-    SIFT_LDEP_HDR_REFS_POOLED, make_lookup_spec,
+    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_REFS_POOLED,
+    make_lookup_spec,
 };
 use sift_f2_derived::rdep::{
     SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
-use sift_f2_part::lookup::deps_writer::{
-    DepsSlot, DepsWriterEngine, GranDepsSummary, SlotAppendData, SrcStringPool,
-};
+use sift_f2_part::lookup::deps_writer::{DepsSlot, DepsWriterEngine, GranDepsSummary, SlotAppendData, SrcStringPool};
 const VARINT_PUT_VISIT: c_int = 35;
 #[repr(C)]
 #[derive(Debug)]
@@ -46,8 +42,8 @@ pub struct SiftLookupDepsWriter {
     rs: *mut DepsWriterEngine,
 }
 use sift_pg_core::sys::runtime::spool::{
-    sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind,
-    sift_spool_seek, sift_spool_write,
+    sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind, sift_spool_seek,
+    sift_spool_write,
 };
 fn slot_to_rs(s: &SiftLookupDepsSlot) -> DepsSlot {
     DepsSlot {
@@ -82,17 +78,9 @@ unsafe fn read_src_pool<'a>(
             let o = opt_slice(offs, (nstrings as usize) + 1);
             let blen = o.last().copied().unwrap_or(0) as usize;
             let b = opt_slice(bytes.cast::<u8>(), blen);
-            SrcStringPool {
-                nstrings,
-                offs: o,
-                bytes: b,
-            }
+            SrcStringPool { nstrings, offs: o, bytes: b }
         } else {
-            SrcStringPool {
-                nstrings,
-                offs: &[],
-                bytes: &[],
-            }
+            SrcStringPool { nstrings, offs: &[], bytes: &[] }
         }
     }
 }
@@ -120,11 +108,7 @@ unsafe fn emit_slot_append(
     app: SlotAppendData,
 ) {
     unsafe {
-        let SlotAppendData {
-            spool_bytes,
-            rdep_fks,
-            rdep_maps,
-        } = app;
+        let SlotAppendData { spool_bytes, rdep_fks, rdep_maps } = app;
         if !rdep.is_null() {
             for &fk in &rdep_fks {
                 sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fk, dst_g);
@@ -153,14 +137,9 @@ unsafe fn deps_replay_refs(
     unsafe {
         crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
         let sr = &*src;
-        let pooled =
-            !sr.deps_v2_hdr.is_null() && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
+        let pooled = !sr.deps_v2_hdr.is_null() && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
         let spec64 = if !rdep.is_null() {
-            make_lookup_spec(
-                sr.hdr.lk_attr_attnum,
-                sr.hdr.lk_key_attnum[0],
-                sr.hdr.lk_key_attnum[1],
-            )
+            make_lookup_spec(sr.hdr.lk_attr_attnum, sr.hdr.lk_key_attnum[0], sr.hdr.lk_key_attnum[1])
         } else {
             0
         };
@@ -185,16 +164,12 @@ unsafe fn deps_replay_refs(
             if !rdep.is_null() {
                 sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, r.fk, dst_slot);
             }
-            if !cache.is_null()
-                && sift_derived_cache_entity(cache, r.fk, (&raw mut attr).cast())
-                && !attr.is_null()
-            {
+            if !cache.is_null() && sift_derived_cache_entity(cache, r.fk, (&raw mut attr).cast()) && !attr.is_null() {
                 let attr_len = (*attr).len;
                 let attr_data = attr.add(1).cast::<c_char>();
                 let kl0 = if r.key[0].is_null() { 0 } else { r.key_len[0] };
                 let kl1 = if r.key[1].is_null() { 0 } else { r.key_len[1] };
-                let mh =
-                    sift_map_key_hash(spec_sig, attr_data, attr_len, r.key[0], kl0, r.key[1], kl1);
+                let mh = sift_map_key_hash(spec_sig, attr_data, attr_len, r.key[0], kl0, r.key[1], kl1);
                 sift_gran_deps_add_map(gbuf, mh as i64);
                 if !rdep.is_null() {
                     sift_rdep_add_composite(
@@ -222,8 +197,7 @@ pub unsafe extern "C" fn sift_deps_writer_begin(
     mem_budget: u64,
 ) -> *mut SiftLookupDepsWriter {
     unsafe {
-        let w = host_alloc_bytes(size_of::<SiftLookupDepsWriter>(), true)
-            .cast::<SiftLookupDepsWriter>();
+        let w = host_alloc_bytes(size_of::<SiftLookupDepsWriter>(), true).cast::<SiftLookupDepsWriter>();
         let mem_cap = (2u64 << 20).min((mem_budget / 4).max((BLCKSZ as u64) * 8));
         let hr = &*h;
         let spec = make_lookup_spec(hr.lk_attr_attnum, hr.lk_key_attnum[0], hr.lk_key_attnum[1]);
@@ -306,8 +280,7 @@ unsafe fn deps_writer_add_impl(
                 opt_slice(maps, gdc.n_maps as usize),
                 opt_slice(refs_data.cast::<u8>(), refs_len as usize),
             );
-            let src_pool =
-                read_src_pool(src_pooled, src_pool_nstrings, src_pool_offs, src_pool_bytes);
+            let src_pool = read_src_pool(src_pooled, src_pool_nstrings, src_pool_offs, src_pool_bytes);
             let out = eng.add_granule(
                 g,
                 sp_len,
@@ -343,20 +316,7 @@ pub unsafe extern "C" fn sift_deps_writer_add(
 ) {
     unsafe {
         let n_out = if w.is_null() { 1 } else { (*w).n_out };
-        deps_writer_add_impl(
-            w,
-            g,
-            gd,
-            fks,
-            maps,
-            refs_data,
-            refs_len,
-            false,
-            n_out,
-            0,
-            ptr::null(),
-            ptr::null(),
-        );
+        deps_writer_add_impl(w, g, gd, fks, maps, refs_data, refs_len, false, n_out, 0, ptr::null(), ptr::null());
     }
 }
 #[derive(Debug)]
@@ -398,11 +358,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
         let sr = &*src;
         let src_n_out = u16::from_le_bytes([sr.hdr.pad_mid[102], sr.hdr.pad_mid[103]]);
         let spec64 = if !rdep.is_null() {
-            make_lookup_spec(
-                sr.hdr.lk_attr_attnum,
-                sr.hdr.lk_key_attnum[0],
-                sr.hdr.lk_key_attnum[1],
-            )
+            make_lookup_spec(sr.hdr.lk_attr_attnum, sr.hdr.lk_key_attnum[0], sr.hdr.lk_key_attnum[1])
         } else {
             0
         };
@@ -411,23 +367,15 @@ pub unsafe fn sift_deps_writer_copy_slot(
             let fk_ok = s.fk_codec == SIFT_LDEP_CODEC_NONE
                 || s.fk_codec == SIFT_LDEP_CODEC_FIXED64
                 || s.fk_codec == SIFT_LDEP_CODEC_PACKED_OFF;
-            let map_ok =
-                s.map_codec == SIFT_LDEP_CODEC_NONE || s.map_codec == SIFT_LDEP_CODEC_FIXED64;
+            let map_ok = s.map_codec == SIFT_LDEP_CODEC_NONE || s.map_codec == SIFT_LDEP_CODEC_FIXED64;
             if fk_ok && map_ok {
-                let src_pooled = !sr.deps_v2_hdr.is_null()
-                    && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
+                let src_pooled =
+                    !sr.deps_v2_hdr.is_null() && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
                 let sp_len = sift_spool_len(spool.cast());
                 let app = {
-                    let (eng, data_sl) = (
-                        &mut *rs,
-                        opt_slice(sr.deps_v2_data, sr.deps_v2_len as usize),
-                    );
-                    let src_pool = read_src_pool(
-                        src_pooled,
-                        sr.deps_pool_nstrings,
-                        sr.deps_pool_offs,
-                        sr.deps_pool_bytes,
-                    );
+                    let (eng, data_sl) = (&mut *rs, opt_slice(sr.deps_v2_data, sr.deps_v2_len as usize));
+                    let src_pool =
+                        read_src_pool(src_pooled, sr.deps_pool_nstrings, sr.deps_pool_offs, sr.deps_pool_bytes);
                     let app = eng.copy_v2_slot(
                         dst_g,
                         sp_len,
@@ -471,13 +419,9 @@ pub unsafe fn sift_deps_writer_copy_slot(
                 return true;
             }
             let mut old_gd = SiftDerivedGranDeps::default();
-            sift_pg_base::guard::copy_opt(
-                base,
-                (&raw mut old_gd).cast::<u8>(),
-                size_of::<SiftDerivedGranDeps>(),
-            );
-            let prefix = (size_of::<SiftDerivedGranDeps>() as u64)
-                + (u64::from(old_gd.n_fks) + u64::from(old_gd.n_maps)) * 8;
+            sift_pg_base::guard::copy_opt(base, (&raw mut old_gd).cast::<u8>(), size_of::<SiftDerivedGranDeps>());
+            let prefix =
+                (size_of::<SiftDerivedGranDeps>() as u64) + (u64::from(old_gd.n_fks) + u64::from(old_gd.n_maps)) * 8;
             if prefix >= u64::from(span.len) {
                 (*rs).mark_candidate(dst_g);
                 return true;
@@ -496,9 +440,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
             cap_maps: 0,
         };
         let mut deps_hdr = SiftDerivedGranDeps::default();
-        if deps_replay_refs(
-            src, refs_ptr, refs_len, cache, spec_sig, rdep, dst_g, &mut gbuf,
-        ) {
+        if deps_replay_refs(src, refs_ptr, refs_len, cache, spec_sig, rdep, dst_g, &mut gbuf) {
             let src_pooled = !sr.deps_v2_slots.is_null()
                 && !sr.deps_v2_hdr.is_null()
                 && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
@@ -514,16 +456,8 @@ pub unsafe fn sift_deps_writer_copy_slot(
                 src_pooled,
                 src_n_out,
                 if src_pooled { sr.deps_pool_nstrings } else { 0 },
-                if src_pooled {
-                    sr.deps_pool_offs
-                } else {
-                    ptr::null()
-                },
-                if src_pooled {
-                    sr.deps_pool_bytes
-                } else {
-                    ptr::null()
-                },
+                if src_pooled { sr.deps_pool_offs } else { ptr::null() },
+                if src_pooled { sr.deps_pool_bytes } else { ptr::null() },
             );
         } else {
             (*rs).mark_candidate(dst_g);

@@ -81,11 +81,7 @@ impl MaintServerCfg {
 
     /// Evaluates whether `sift_maint_enqueue_here` should call `sift_maint_dispatch`.
     #[inline]
-    pub const fn should_dispatch_after_enqueue(
-        mode: MaintMode,
-        coalesced: bool,
-        session_bumped: bool,
-    ) -> bool {
+    pub const fn should_dispatch_after_enqueue(mode: MaintMode, coalesced: bool, session_bumped: bool) -> bool {
         matches!(mode, MaintMode::Dynamic) || !coalesced || session_bumped
     }
 }
@@ -140,20 +136,11 @@ pub const fn eval_launcher_round(
 /// Decision for `sift_mops_after_seal` / `maybe_self_promote`.
 #[inline]
 pub const fn self_promote_threshold(allow_self_promote: bool) -> i32 {
-    if allow_self_promote {
-        SELF_PROMOTE_SEALED
-    } else {
-        SELF_PROMOTE_HARD_SEALED
-    }
+    if allow_self_promote { SELF_PROMOTE_SEALED } else { SELF_PROMOTE_HARD_SEALED }
 }
 
 #[inline]
-pub const fn should_self_promote(
-    nsealed: i32,
-    threshold: i32,
-    in_backoff: bool,
-    bulk_load_pending: bool,
-) -> bool {
+pub const fn should_self_promote(nsealed: i32, threshold: i32, in_backoff: bool, bulk_load_pending: bool) -> bool {
     nsealed >= threshold && !in_backoff && !bulk_load_pending
 }
 
@@ -209,11 +196,7 @@ pub const fn eval_make_room_step(step_res: i32, busy_gen: u64) -> MakeRoomAction
 /// Computes `room_segments` threshold for an F1 directory snapshot.
 #[inline]
 pub const fn room_segments_threshold(dir_cap: i32, test_room_segments: i32) -> i32 {
-    if test_room_segments > 0 {
-        test_room_segments
-    } else {
-        dir_cap - ROOM_SPARE
-    }
+    if test_room_segments > 0 { test_room_segments } else { dir_cap - ROOM_SPARE }
 }
 
 /// Counts `SIFT_SEG_WBUF_SEALED` entries in a segment-kind iterator.

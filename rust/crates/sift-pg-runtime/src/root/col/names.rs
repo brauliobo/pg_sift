@@ -8,11 +8,7 @@ struct BeforeState {
     schema: Vec<u8>,
     name: Vec<u8>,
 }
-static BEFORE_STATE: Mutex<BeforeState> = Mutex::new(BeforeState {
-    relid: 0,
-    schema: Vec::new(),
-    name: Vec::new(),
-});
+static BEFORE_STATE: Mutex<BeforeState> = Mutex::new(BeforeState { relid: 0, schema: Vec::new(), name: Vec::new() });
 static FOLLOWING_FLAG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub fn sift_rs_names_is_following() -> bool {
     FOLLOWING_FLAG.load(core::sync::atomic::Ordering::Acquire)
@@ -36,8 +32,7 @@ pub unsafe fn sift_rs_names_before_set(relid: u32, schema: *const c_char, name: 
             st.schema.clear();
             st.name.clear();
             if !schema.is_null() {
-                st.schema
-                    .extend_from_slice(CStr::from_ptr(schema).to_bytes());
+                st.schema.extend_from_slice(CStr::from_ptr(schema).to_bytes());
             }
             if !name.is_null() {
                 st.name.extend_from_slice(CStr::from_ptr(name).to_bytes());
@@ -45,11 +40,7 @@ pub unsafe fn sift_rs_names_before_set(relid: u32, schema: *const c_char, name: 
         }
     }
 }
-pub unsafe fn sift_rs_names_before_get(
-    relid: u32,
-    schema_out: *mut *mut c_char,
-    name_out: *mut *mut c_char,
-) -> bool {
+pub unsafe fn sift_rs_names_before_get(relid: u32, schema_out: *mut *mut c_char, name_out: *mut *mut c_char) -> bool {
     let Ok(st) = BEFORE_STATE.lock() else {
         return false;
     };
@@ -82,9 +73,7 @@ fn ident_end(sql: &[u8], mut p: usize) -> usize {
         }
         return sql.len();
     }
-    p += sql
-        .get(p..)
-        .map_or(0, |s| s.iter().take_while(|&&b| ident_char(b)).count());
+    p += sql.get(p..).map_or(0, |s| s.iter().take_while(|&&b| ident_char(b)).count());
     p
 }
 pub unsafe fn sift_rs_names_splice_expr(
@@ -100,16 +89,12 @@ pub unsafe fn sift_rs_names_splice_expr(
         }
         let sql_bytes = CStr::from_ptr(sql).to_bytes();
         let q_ptr = sift_flip7_quote_identifier(to);
-        let quoted_to = if q_ptr.is_null() {
-            sift_pg_base::cstr::cstr_bytes(to)
-        } else {
-            CStr::from_ptr(q_ptr).to_bytes()
-        };
-        let mut sorted_locs: Vec<usize> =
-            sift_pg_base::guard::opt_slice(locs, usize::try_from(nlocs).unwrap_or(0))
-                .iter()
-                .filter_map(|&v| usize::try_from(v).ok())
-                .collect();
+        let quoted_to =
+            if q_ptr.is_null() { sift_pg_base::cstr::cstr_bytes(to) } else { CStr::from_ptr(q_ptr).to_bytes() };
+        let mut sorted_locs: Vec<usize> = sift_pg_base::guard::opt_slice(locs, usize::try_from(nlocs).unwrap_or(0))
+            .iter()
+            .filter_map(|&v| usize::try_from(v).ok())
+            .collect();
         sorted_locs.sort_unstable();
         let mut out = Vec::with_capacity(sql_bytes.len() + 32);
         let mut at = 0usize;
@@ -132,11 +117,7 @@ pub unsafe fn sift_rs_names_splice_expr(
         if at <= sql_bytes.len() {
             out.extend_from_slice(&sql_bytes[at..]);
         }
-        let slice = if prefix_len <= out.len() {
-            &out[prefix_len..]
-        } else {
-            &out[..]
-        };
+        let slice = if prefix_len <= out.len() { &out[prefix_len..] } else { &out[..] };
         host_strdup_bytes(ptr::null_mut(), slice)
     }
 }

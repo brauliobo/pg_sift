@@ -16,32 +16,25 @@ pub(crate) use crate::seg::dict_exports::{
     sift_rs_seg_dict_look as sift_r3_seg_dict_look,
 };
 pub(crate) use crate::seg::gorder::core_exports::{
-    sift_rs_cseg_gorder_chunk as sift_r3_cseg_gorder_chunk,
-    sift_rs_cseg_gorder_ngroups as sift_r3_cseg_gorder_ngroups,
-    sift_rs_cseg_gorder_range as sift_r3_cseg_gorder_range,
-    sift_rs_cseg_gorder_slot as sift_r3_cseg_gorder_slot,
-    sift_rs_seg_gord_grp_read as sift_r3_seg_gord_grp_read,
-    sift_rs_seg_gord_probe_ok as sift_r3_seg_gord_probe_ok,
+    sift_rs_cseg_gorder_chunk as sift_r3_cseg_gorder_chunk, sift_rs_cseg_gorder_ngroups as sift_r3_cseg_gorder_ngroups,
+    sift_rs_cseg_gorder_range as sift_r3_cseg_gorder_range, sift_rs_cseg_gorder_slot as sift_r3_cseg_gorder_slot,
+    sift_rs_seg_gord_grp_read as sift_r3_seg_gord_grp_read, sift_rs_seg_gord_probe_ok as sift_r3_seg_gord_probe_ok,
 };
 pub(crate) use crate::seg::gorder::scan::{
-    sift_rs_seg_gord_addrs as sift_r3_seg_gord_addrs,
-    sift_rs_seg_gord_seek as sift_r3_seg_gord_seek,
+    sift_rs_seg_gord_addrs as sift_r3_seg_gord_addrs, sift_rs_seg_gord_seek as sift_r3_seg_gord_seek,
 };
 pub(crate) use crate::seg::pagg::{
     sift_rs_cseg_agg as sift_r3_cseg_agg, sift_rs_cseg_cube as sift_r3_cseg_cube,
     sift_rs_cseg_ecube as sift_r3_cseg_ecube, sift_rs_cseg_xcube as sift_r3_cseg_xcube,
-    sift_rs_seg_pagg_header as sift_r3_seg_pagg_header,
-    sift_rs_seg_unit_blob as sift_r3_seg_unit_blob,
+    sift_rs_seg_pagg_header as sift_r3_seg_pagg_header, sift_rs_seg_unit_blob as sift_r3_seg_unit_blob,
 };
 pub(crate) use crate::seg::pagg_super_exports::{
-    sift_rs_cseg_super_agg as sift_r3_cseg_super_agg,
-    sift_rs_cseg_super_range as sift_r3_cseg_super_range,
+    sift_rs_cseg_super_agg as sift_r3_cseg_super_agg, sift_rs_cseg_super_range as sift_r3_cseg_super_range,
     sift_rs_cseg_unit_pagemasks as sift_r3_cseg_unit_pagemasks,
 };
 pub(crate) use crate::seg::points::{
     sift_rs_seg_point_list_count as sift_r3_seg_point_list_count,
-    sift_rs_seg_point_list_read as sift_r3_seg_point_list_read,
-    sift_rs_seg_tid_slot_read as sift_r3_seg_tid_slot_read,
+    sift_rs_seg_point_list_read as sift_r3_seg_point_list_read, sift_rs_seg_tid_slot_read as sift_r3_seg_tid_slot_read,
 };
 pub(crate) use crate::seg::points_read::sift_rs_seg_points_read as sift_r3_seg_points_read;
 use core::ffi::{c_int, c_void};
@@ -54,9 +47,8 @@ unsafe extern "C" {
     pub fn sift_r3_seg_note_corrupt_rel(seg: *const SiftColSegmentC);
 }
 pub(crate) use crate::leaf::segment_callbacks::{
-    sift_r3_colk_zone_notnull, sift_r3_colk_zone_range, sift_r3_colk_zone_set,
-    sift_r3_f1bm_colz_decompress, sift_r3_live_audit, sift_r3_live_corrupt_report,
-    sift_r3_live_repair, sift_r3_make_stringinfo, sift_r3_sr_point,
+    sift_r3_colk_zone_notnull, sift_r3_colk_zone_range, sift_r3_colk_zone_set, sift_r3_f1bm_colz_decompress,
+    sift_r3_live_audit, sift_r3_live_corrupt_report, sift_r3_live_repair, sift_r3_make_stringinfo, sift_r3_sr_point,
 };
 #[inline]
 pub(crate) unsafe fn seg_direct_status(
@@ -87,9 +79,7 @@ pub unsafe fn sift_r3_keystore_open_epoch(
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::ks::run::sift_rs_ks_open_epoch(oid, ACCESS_SHARE_LOCK, u64::from(epoch), out, err)
-    }
+    unsafe { crate::ks::run::sift_rs_ks_open_epoch(oid, ACCESS_SHARE_LOCK, u64::from(epoch), out, err) }
 }
 #[inline]
 pub unsafe fn sift_r3_cseg_super_meta(
@@ -99,9 +89,7 @@ pub unsafe fn sift_r3_cseg_super_meta(
     keyed: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    use super::pagg_super_exports::{
-        sift_rs_cseg_super_count, sift_rs_cseg_super_fan, sift_rs_cseg_super_keyed,
-    };
+    use super::pagg_super_exports::{sift_rs_cseg_super_count, sift_rs_cseg_super_fan, sift_rs_cseg_super_keyed};
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_pg_base::host_result!(sift_rs_cseg_super_fan(seg, fan))?;
@@ -125,8 +113,8 @@ pub unsafe fn sift_r3_cseg_super_blob(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use super::pagg_super_exports::{
-        sift_rs_cseg_super_cube, sift_rs_cseg_super_days, sift_rs_cseg_super_extra,
-        sift_rs_cseg_super_rollup, sift_rs_cseg_super_sets,
+        sift_rs_cseg_super_cube, sift_rs_cseg_super_days, sift_rs_cseg_super_extra, sift_rs_cseg_super_rollup,
+        sift_rs_cseg_super_sets,
     };
     unsafe {
         match which {

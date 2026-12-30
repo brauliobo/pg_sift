@@ -6,10 +6,7 @@ unsafe fn append_raw_rec(
     rec: &StringInfoDataC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let h = RawHead {
-            ord,
-            len: rec.len as u32,
-        };
+        let h = RawHead { ord, len: rec.len as u32 };
         sift_rs_f2a_scpool_append(pool, ptr::from_ref(&h).cast(), size_of::<RawHead>() as u64)?;
         sift_rs_f2a_scpool_append(pool, rec.data.cast(), rec.len as u64)
     }
@@ -19,9 +16,7 @@ fn run_start(v: &SiftBuildViewC, i: u32) -> u64 {
     if i == 0 {
         0
     } else {
-        unsafe {
-            sift_pg_base::guard::opt_slice(*v.run_end_ptr, *v.nruns as usize)[(i - 1) as usize]
-        }
+        unsafe { sift_pg_base::guard::opt_slice(*v.run_end_ptr, *v.nruns as usize)[(i - 1) as usize] }
     }
 }
 unsafe fn run_write(
@@ -32,11 +27,7 @@ unsafe fn run_write(
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.acc_cx);
         let mut flush_cx = ptr::null_mut();
-        let st = sift_f2a_allocset_exact_create(
-            v.acc_cx,
-            c"scope run write key".as_ptr(),
-            &mut flush_cx,
-        );
+        let st = sift_f2a_allocset_exact_create(v.acc_cx, c"scope run write key".as_ptr(), &mut flush_cx);
         if !st.is_ok() {
             return st;
         }
@@ -49,9 +40,7 @@ unsafe fn run_write(
         if nnodes > 1 {
             let ns = sift_pg_base::guard::opt_slice_mut(*v.nodes_ptr, nnodes);
             sift_host::sort::sort_unstable_by(&mut ns[..], &mut |x, y| {
-                x.pm_ord
-                    .cmp(&y.pm_ord)
-                    .then_with(|| x.first_arrival.cmp(&y.first_arrival))
+                x.pm_ord.cmp(&y.pm_ord).then_with(|| x.first_arrival.cmp(&y.first_arrival))
             });
         }
         let mut n = 0usize;
@@ -61,10 +50,7 @@ unsafe fn run_write(
             let k = sift_pg_base::guard::opt_slice(*v.keys_ptr, nactive)[i];
             let (k_ord, first) = ((&*k).ord, n);
             let nodes_sl = sift_pg_base::guard::opt_slice(*v.nodes_ptr, nnodes);
-            n += nodes_sl[n..]
-                .iter()
-                .take_while(|nd| nd.pm_ord == k_ord)
-                .count();
+            n += nodes_sl[n..].iter().take_while(|nd| nd.pm_ord == k_ord).count();
             let _flush_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(flush_cx);
             let mut extra = NodeRecC::default();
             let mut has_extra = false;
@@ -94,8 +80,7 @@ unsafe fn run_write(
                 let k_ref = &*k;
                 let has_l2m = k_ref.l2_months.n > 0
                     || k_ref.l2_days.n > 0
-                    || (!k_ref.excl.is_null()
-                        && ((&*k_ref.excl).months.n > 0 || (&*k_ref.excl).days.n > 0));
+                    || (!k_ref.excl.is_null() && ((&*k_ref.excl).months.n > 0 || (&*k_ref.excl).days.n > 0));
                 if has_l2m {
                     status = sift_rs_f2a_sbld_drop_l2_run(b, k);
                 }
@@ -103,21 +88,13 @@ unsafe fn run_write(
             if status.is_ok() {
                 let mut rec = StringInfoDataC::default();
                 strinfo_init(&mut rec);
-                let nodes_ptr = if n > first {
-                    (*v.nodes_ptr).add(first)
-                } else {
-                    ptr::null()
-                };
+                let nodes_ptr = if n > first { (*v.nodes_ptr).add(first) } else { ptr::null() };
                 status = put_key(
                     v,
                     k,
                     nodes_ptr,
                     (n - first) as u32,
-                    if has_extra {
-                        (&raw const extra)
-                    } else {
-                        ptr::null()
-                    },
+                    if has_extra { (&raw const extra) } else { ptr::null() },
                     &mut rec,
                 );
                 if status.is_ok() {
@@ -131,10 +108,7 @@ unsafe fn run_write(
         }
         sift_f2a_mcxt_delete(flush_cx);
         if status.is_ok() && n != nnodes {
-            status = Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope build: a run has nodes of no key",
-            ));
+            status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: a run has nodes of no key"));
         }
         if status.is_ok() {
             if *v.nruns == *v.capruns {
@@ -155,18 +129,14 @@ unsafe fn run_write(
         status
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_run_cut(
-    b: *mut crate::cube::abi::RustScopeBuild,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_sbld_run_cut(b: *mut crate::cube::abi::RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             let ig = *v.in_granule;
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SPLIT_GRANULES] +=
-                u64::from(ig);
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_BETWEEN_GRANULES] +=
-                u64::from(!ig);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SPLIT_GRANULES] += u64::from(ig);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_BETWEEN_GRANULES] += u64::from(!ig);
             let _ = sift_rs_f2a_sbld_room(b, sift_f2a_bld_mem_used(b));
             (v, sp)
         };
@@ -207,8 +177,7 @@ unsafe fn cursors_open(
         out.head.resize(nu, RawHead::default());
         for i in 0..nu {
             out.off[i] = run_start(v, first + (i as u32));
-            out.end[i] = sift_pg_base::guard::opt_slice(*v.run_end_ptr, *v.nruns as usize)
-                [first as usize + i];
+            out.end[i] = sift_pg_base::guard::opt_slice(*v.run_end_ptr, *v.nruns as usize)[first as usize + i];
             cursor_head(out, i)?;
             out.heap.push(out.head[i].ord, i);
         }
@@ -223,8 +192,7 @@ unsafe fn cursor_take(
 ) -> Result<(), sift_host::SiftError> {
     let hsz = size_of::<RawHead>() as u64;
     let len = u64::from(c.head[i].len);
-    let st =
-        unsafe { sift_f2a_bytes_view(ptr::from_ref(&c.sec), c.off[i] + hsz, len, owned, ptr_out) };
+    let st = unsafe { sift_f2a_bytes_view(ptr::from_ref(&c.sec), c.off[i] + hsz, len, owned, ptr_out) };
     if st.is_ok() {
         c.off[i] += hsz + len;
     }
@@ -271,11 +239,7 @@ unsafe fn emit_merged_key(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         rec.len = 0;
-        let nodes_ptr = if nodes.is_empty() {
-            ptr::null()
-        } else {
-            nodes.as_ptr()
-        };
+        let nodes_ptr = if nodes.is_empty() { ptr::null() } else { nodes.as_ptr() };
         let mut status = put_key(v, k, nodes_ptr, nodes.len() as u32, ptr::null(), rec);
         if status.is_ok() {
             status = append_raw_rec(next, (&*k).ord, rec);
@@ -356,20 +320,9 @@ unsafe fn runs_merge_level(
                                 status = sift_rs_f2a_sbld_key_new(b, ord, &mut k);
                             }
                             if status.is_ok() {
-                                let mut r = RawRd {
-                                    p: p.cast::<u8>(),
-                                    end: p.cast::<u8>().add(h.len as usize),
-                                };
+                                let mut r = RawRd { p: p.cast::<u8>(), end: p.cast::<u8>().add(h.len as usize) };
                                 let mut folded = false;
-                                status = fold_raw_for_merge(
-                                    b,
-                                    v,
-                                    sp,
-                                    k,
-                                    &mut r,
-                                    &mut nodes,
-                                    &mut folded,
-                                );
+                                status = fold_raw_for_merge(b, v, sp, k, &mut r, &mut nodes, &mut folded);
                                 if status.is_ok() && !folded {
                                     if (&*k).narrivals > 0 || !nodes.is_empty() {
                                         status = emit_merged_key(v, next, k, &nodes, &mut rec);
@@ -379,9 +332,7 @@ unsafe fn runs_merge_level(
                                     }
                                     if status.is_ok() {
                                         let rlen = (size_of::<RawHead>() as u64) + u64::from(h.len);
-                                        status = sift_rs_f2a_scpool_append_section(
-                                            next, &c.sec, off, rlen,
-                                        );
+                                        status = sift_rs_f2a_scpool_append_section(next, &c.sec, off, rlen);
                                     }
                                 }
                             }
@@ -396,8 +347,7 @@ unsafe fn runs_merge_level(
                             c.heap.replace_root(c.head[j].ord, j);
                         }
                     }
-                    if status.is_ok() && !k.is_null() && ((&*k).narrivals > 0 || !nodes.is_empty())
-                    {
+                    if status.is_ok() && !k.is_null() && ((&*k).narrivals > 0 || !nodes.is_empty()) {
                         status = emit_merged_key(v, next, k, &nodes, &mut rec);
                     }
                     drop(_mcxt);
@@ -520,16 +470,9 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
                 let len = itr.c.head[i].len;
                 let (mut owned, mut p) = (ptr::null_mut(), ptr::null());
                 cursor_take(&mut itr.c, i, &mut owned, &mut p)?;
-                let mut r = RawRd {
-                    p: p.cast::<u8>(),
-                    end: p.cast::<u8>().add(len as usize),
-                };
+                let mut r = RawRd { p: p.cast::<u8>(), end: p.cast::<u8>().add(len as usize) };
                 let st = fold_key(b, &v, &sp, k, &mut r, l1_sec, pool);
-                let st2 = if st.is_ok() {
-                    sift_rs_f2a_sbld_time_cut(b, k, false)
-                } else {
-                    st
-                };
+                let st2 = if st.is_ok() { sift_rs_f2a_sbld_time_cut(b, k, false) } else { st };
                 if !owned.is_null() {
                     pfree(owned);
                 }

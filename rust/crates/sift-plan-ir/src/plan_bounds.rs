@@ -54,11 +54,7 @@ pub fn arm_restore_classify(
 ) -> (bool, bool) {
     let cost = !trial_scan_inf
         && trial_why == refuse_cost_code
-        && if is_scope {
-            (propagate_mask & 2) != 0
-        } else {
-            (propagate_mask & 1) != 0 && is_single
-        };
+        && if is_scope { (propagate_mask & 2) != 0 } else { (propagate_mask & 1) != 0 && is_single };
     let shape = !has_cost_arm && is_scope && !trial_of_shape && trial_why != refuse_none_code;
     (cost, shape)
 }
@@ -78,8 +74,7 @@ pub fn arm_restore_should_replace(
     if saved_used {
         return false;
     }
-    (cost && saved_why != refuse_cost_code)
-        || (shape && saved_of_shape && saved_scan_inf && (propagate_mask & 2) != 0)
+    (cost && saved_why != refuse_cost_code) || (shape && saved_of_shape && saved_scan_inf && (propagate_mask & 2) != 0)
 }
 
 /// Commutes a TID comparison operator code when the column is on the right (`src/agg/plan/tid.c`).
@@ -187,13 +182,13 @@ pub fn agg_kind_takes(
         1 => cls != C_NONE,                                           // SAGG_COUNT
         6 => cls != C_NONE || is_dkey_datum,                          // SAGG_COUNT_DISTINCT
         2 | 18 => !is_float4 && matches!(cls, C_I32 | C_I64 | C_F64), // SAGG_SUM / SAGG_SUM_DISTINCT
-        3 | 19 => matches!(cls, C_I32 | C_I64 | C_F64), // SAGG_AVG / SAGG_AVG_DISTINCT
-        4 | 5 => matches!(cls, C_I32 | C_I64 | C_F64 | C_TEXT), // SAGG_MIN / SAGG_MAX
-        10..=13 => cls == C_F64,                        // STDDEV / VAR
-        14 | 15 => cls == C_BOOL,                       // BOOL_OR / BOOL_AND
-        21 => is_text_oid,                              // SAGG_STRING_AGG
-        8 | 9 => is_arg_val,                            // ARG_MAX / ARG_MIN
-        20 => !is_numeric && matches!(cls, C_I32 | C_I64), // SAGG_COUNT_ROWS
+        3 | 19 => matches!(cls, C_I32 | C_I64 | C_F64),               // SAGG_AVG / SAGG_AVG_DISTINCT
+        4 | 5 => matches!(cls, C_I32 | C_I64 | C_F64 | C_TEXT),       // SAGG_MIN / SAGG_MAX
+        10..=13 => cls == C_F64,                                      // STDDEV / VAR
+        14 | 15 => cls == C_BOOL,                                     // BOOL_OR / BOOL_AND
+        21 => is_text_oid,                                            // SAGG_STRING_AGG
+        8 | 9 => is_arg_val,                                          // ARG_MAX / ARG_MIN
+        20 => !is_numeric && matches!(cls, C_I32 | C_I64),            // SAGG_COUNT_ROWS
         _ => true,
     }
 }
@@ -220,15 +215,7 @@ pub fn agg_kind_takes_col(
         return !exact_float;
     }
     (check_path_avg || !path_avg_needs_check)
-        && agg_kind_takes(
-            kind,
-            cls,
-            is_float4,
-            is_numeric,
-            is_text_oid,
-            is_dkey_datum,
-            is_arg_val,
-        )
+        && agg_kind_takes(kind, cls, is_float4, is_numeric, is_text_oid, is_dkey_datum, is_arg_val)
 }
 
 /// Calendar step unit descriptor (`src/agg/qual/step.c`).
@@ -259,11 +246,7 @@ pub fn step_unit_lookup(is_field: bool, name: &str) -> Option<StepUnitInfo> {
         "millennium" => (USECS_PER_DAY, 1000.0 * US_YEAR, 0),
         _ => return None,
     };
-    Some(StepUnitInfo {
-        us,
-        len,
-        cycle: if is_field { field_cycle } else { 0 },
-    })
+    Some(StepUnitInfo { us, len, cycle: if is_field { field_cycle } else { 0 } })
 }
 
 /// Computes `date_bin(stride, x, origin)` step GCD in microseconds (`bin_step` in `src/agg/qual/step.c`).
@@ -299,21 +282,13 @@ pub fn bin_step_gcd(iv_month: i32, iv_day: i32, iv_time: i64, origin: i64) -> i6
 #[inline]
 pub fn calendar_values_count(span_us: f64, unit_len: f64, unit_cycle: i32, calls: i32) -> f64 {
     let n = (span_us.max(0.0) / unit_len).floor() + 1.0;
-    if calls == 1 && unit_cycle > 0 {
-        n.min(f64::from(unit_cycle))
-    } else {
-        n
-    }
+    if calls == 1 && unit_cycle > 0 { n.min(f64::from(unit_cycle)) } else { n }
 }
 
 /// Floor division `floor(t / us)` (`step_of` in `src/agg/qual/step.c`).
 #[inline]
 pub(crate) fn step_floor_div(t: i64, us: i64) -> i64 {
-    if t >= 0 {
-        t / us
-    } else {
-        -((-(t + 1)) / us) - 1
-    }
+    if t >= 0 { t / us } else { -((-(t + 1)) / us) - 1 }
 }
 
 #[derive(Debug)]
@@ -330,16 +305,14 @@ pub struct StepRunsGroupArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
 /// Groups active rows into consecutive calendar-step runs (`sift_agg_step_runs`).
 /// Returns `heads_active_count`.
 pub fn step_runs_group(
-    StepRunsGroupArgs {
-        n_raw,
-        us,
-        data,
-        valid,
-        in_mask,
-        offsets,
-        heads_mask,
-        head_of,
-    }: StepRunsGroupArgs<'_, '_, '_, '_, '_, '_>,
+    StepRunsGroupArgs { n_raw, us, data, valid, in_mask, offsets, heads_mask, head_of }: StepRunsGroupArgs<
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+    >,
 ) -> u16 {
     let words = (n_raw as usize).div_ceil(64);
     for w in heads_mask.iter_mut().take(words) {
@@ -360,16 +333,8 @@ pub fn step_runs_group(
             let is_valid = valid.is_none_or(|v| ((v[r >> 6] >> (r & 63)) & 1) != 0);
             let tv = data[r];
             let finite = is_valid && tv != i64::MIN && tv != i64::MAX;
-            let o = if finite {
-                offsets.map_or(0, |ofs| ofs[r])
-            } else {
-                0
-            };
-            let s = if finite {
-                step_floor_div(tv.wrapping_add(o), us)
-            } else {
-                0
-            };
+            let o = if finite { offsets.map_or(0, |ofs| ofs[r]) } else { 0 };
+            let s = if finite { step_floor_div(tv.wrapping_add(o), us) } else { 0 };
             if !(open && finite && s == k && o == off) {
                 head = r as u16;
                 heads_mask[w] |= 1u64 << (r & 63);
@@ -392,11 +357,7 @@ pub fn json_float_to_int(int_bits: u8, f: f64) -> (u8, i64) {
     const TWO_POW_52: f64 = 4_503_599_627_370_496.0;
     const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
     let r = f.round();
-    let inexact = if f.abs() < TWO_POW_52 {
-        (f - r).abs() == 0.5
-    } else {
-        int_bits == 64 && f.abs() <= TWO_POW_63
-    };
+    let inexact = if f.abs() < TWO_POW_52 { (f - r).abs() == 0.5 } else { int_bits == 64 && f.abs() <= TWO_POW_63 };
     if inexact {
         return (2, 0);
     }

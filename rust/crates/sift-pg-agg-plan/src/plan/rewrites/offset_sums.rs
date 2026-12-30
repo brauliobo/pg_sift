@@ -1,12 +1,9 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::abi::rewrite::{
-    F_SUM_INT2, REWRITE_TAG_AGGREF as TAG_AGGREF, TAG_OPER_EXPR, zero_col,
-};
+use crate::plan::abi::rewrite::{F_SUM_INT2, REWRITE_TAG_AGGREF as TAG_AGGREF, TAG_OPER_EXPR, zero_col};
 use crate::plan::bridge::pg::{
-    bms_equal, bms_is_empty, bms_is_member, bms_membership, copy_object, expr_kids,
-    expr_replace_kids, lappend_int, list_first, list_len, list_make1, list_make1_oid,
-    list_member_int, list_member_oid, make_arg_list, make_int8_const, make_null_const,
-    make_opclause, run_pg, tag_of,
+    bms_equal, bms_is_empty, bms_is_member, bms_membership, copy_object, expr_kids, expr_replace_kids, lappend_int,
+    list_first, list_len, list_make1, list_make1_oid, list_member_int, list_member_oid, make_arg_list, make_int8_const,
+    make_null_const, make_opclause, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -28,12 +25,7 @@ use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 use sift_pg_base::zero::FromZeros;
 use sift_planner::plan_rewrites::dispatch_entry;
 fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
-    let op = catalog::lookup_operator(
-        0,
-        nm.as_ptr().cast(),
-        u64::from(INT8OID),
-        u64::from(INT8OID),
-    )? as u32;
+    let op = catalog::lookup_operator(0, nm.as_ptr().cast(), u64::from(INT8OID), u64::from(INT8OID))? as u32;
     let e = make_opclause(op, ret, l, r, 0)?;
     set::operator_function(e, catalog::operator_info(u64::from(op))?[0]);
     Ok(e)
@@ -72,20 +64,12 @@ fn rw_ext_dispatch(
             let sum = crate::pg::node_ptr(copy_object(a_p)?);
             let cnt = crate::pg::node_ptr(copy_object(a_p)?);
             set::agg_function(sum, u64::from(F_SUM_INT2), nodes::aggregate(sum)[0] >> 32);
-            set::agg_types(
-                sum,
-                list_make1_oid(INT2OID)?,
-                nodes::aggregate_options(sum)[1],
-            );
+            set::agg_types(sum, list_make1_oid(INT2OID)?, nodes::aggregate_options(sum)[1]);
             set::agg_args(sum, make_arg_list(copy_object(b_p)?)?);
             set::agg_numbers(sum, (-1i64) as u64, (-1i64) as u64);
             set::agg_function(cnt, u64::from(F_COUNT_ANY), u64::from(INT8OID));
             set::agg_transition(cnt, u64::from(INT8OID), 0);
-            set::agg_types(
-                cnt,
-                list_make1_oid(INT2OID)?,
-                nodes::aggregate_options(cnt)[1],
-            );
+            set::agg_types(cnt, list_make1_oid(INT2OID)?, nodes::aggregate_options(cnt)[1]);
             set::agg_args(cnt, make_arg_list(copy_object(b_p)?)?);
             set::agg_numbers(cnt, (-1i64) as u64, (-1i64) as u64);
             let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;
@@ -93,12 +77,7 @@ fn rw_ext_dispatch(
             let eq0 = int8_op(b"=\0", copy_object(cnt)?, make_int8_const(0)?, BOOLOID)?;
             set::when_results(w, eq0, make_null_const(INT8OID, -1, 0)?);
             set::when_location(w, (-1i64) as u64);
-            let mul = int8_op(
-                b"*\0",
-                make_int8_const(in_u64[0] as i64)?,
-                cnt as usize as u64,
-                INT8OID,
-            )?;
+            let mul = int8_op(b"*\0", make_int8_const(in_u64[0] as i64)?, cnt as usize as u64, INT8OID)?;
             let add = int8_op(b"+\0", sum as usize as u64, mul, INT8OID)?;
             set::case_type(cx, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
             set::case_args(cx, list_make1(w)?);
@@ -110,12 +89,7 @@ fn rw_ext_dispatch(
                 let rel = nodes::simple_rel(a_p, b);
                 let ok = !rel.is_null() && ((nodes::relation(rel.cast())[0] >> 24) & 0xFF) == 0;
                 let baserels = read::planner_baserels(a_p);
-                out = [
-                    u64::from(ok),
-                    (rel) as usize as u64,
-                    u64::from(bms_membership(baserels.cast()) == 1),
-                    0,
-                ];
+                out = [u64::from(ok), (rel) as usize as u64, u64::from(bms_membership(baserels.cast()) == 1), 0];
             }
             1 => {
                 let p0 = nodes::planner(a_p.cast());
@@ -152,10 +126,7 @@ fn rw_ext_dispatch(
                     true
                 } else {
                     ((i0[1] >> 32) & 1) != 0
-                        && catalog::implied(
-                            crate::pg::node_ptr(i0[3]),
-                            catalog::actual_clauses(b_p)?,
-                        )? != 0
+                        && catalog::implied(crate::pg::node_ptr(i0[3]), catalog::actual_clauses(b_p)?)? != 0
                 };
                 let ok = ((i0[1] >> 33) & 1) != 0
                     && ((i0[1] >> 34) & 1) != 0
@@ -194,12 +165,7 @@ fn rw_ext_dispatch(
             0 => {
                 let tl = read::query_target_list(read::planner_parse(a_p)).cast::<c_void>();
                 let sg = nodes::sort_group(b);
-                out = [
-                    throwing::sort_expression(b, tl.cast())? as usize as u64,
-                    sg[1],
-                    sg[0],
-                    0,
-                ];
+                out = [throwing::sort_expression(b, tl.cast())? as usize as u64, sg[1], sg[0], 0];
             }
             1 => out[0] = u64::from(list_member_int(a, b as i32)?),
             _ => {
@@ -264,18 +230,11 @@ fn rw_ext_dispatch(
         609 => {
             let mut us = 0i64;
             out[0] = if c == 0 {
-                invoke::bool_ptr_ptr(
-                    sift_agg_date_trunc_unit as *mut PgNode,
-                    a_p,
-                    (&raw mut us).cast(),
-                )?
+                invoke::bool_ptr_ptr(sift_agg_date_trunc_unit as *mut PgNode, a_p, (&raw mut us).cast())?
             } else {
                 let s = invoke::ptr_ptr(sift_agg_strip_zero_interval as *mut PgNode, a_p)?;
-                (invoke::ptr_ptr_ptr(
-                    sift_agg_date_trunc_source as *mut PgNode,
-                    s,
-                    (&raw mut us).cast(),
-                )?) as usize as u64
+                (invoke::ptr_ptr_ptr(sift_agg_date_trunc_source as *mut PgNode, s, (&raw mut us).cast())?) as usize
+                    as u64
             };
             out[1] = us as u64;
         }
@@ -285,9 +244,7 @@ fn rw_ext_dispatch(
             let arith = nodes::resolver(a).2;
             let utf8 = enc & (1 << 16) != 0;
             out = [
-                u64::from(arith)
-                    | (u64::from(utf8) << 1)
-                    | (u64::from(utf8 || (enc >> 24) & 0xff == 1) << 2),
+                u64::from(arith) | (u64::from(utf8) << 1) | (u64::from(utf8 || (enc >> 24) & 0xff == 1) << 2),
                 lim.case_conds,
                 lim.arith_tokens,
                 lim.arith_stack,
@@ -303,12 +260,7 @@ fn rw_ext_dispatch(
         612 => {
             if let Some(rc) = rc
                 && !rc.d_out.is_null()
-                && invoke::bool_ptr_ptr_ptr(
-                    sift_vn_derive_of as *mut PgNode,
-                    a_p,
-                    b_p,
-                    rc.d_out.cast(),
-                )? != 0
+                && invoke::bool_ptr_ptr_ptr(sift_vn_derive_of as *mut PgNode, a_p, b_p, rc.d_out.cast())? != 0
             {
                 unsafe { (*rc.d_out).kind = SVD_NUM_EXPR };
                 out[0] = 1;
@@ -318,12 +270,7 @@ fn rw_ext_dispatch(
     }
     Ok(out)
 }
-fn run_rw(
-    entry: u32,
-    rc: Option<&mut RwState>,
-    args: &[u64],
-    out: &mut [u64],
-) -> Result<*mut PgNode, SiftError> {
+fn run_rw(entry: u32, rc: Option<&mut RwState>, args: &[u64], out: &mut [u64]) -> Result<*mut PgNode, SiftError> {
     let cell = core::cell::RefCell::new(rc);
     let _ext = PlanRestHost::bind(|op, a, b, c, u, i, b8| {
         let mut g = cell.borrow_mut();
@@ -363,29 +310,15 @@ pub fn collapse_offset_sums_impl(expr: *mut PgNode) -> Result<*mut PgNode, SiftE
 }
 pub fn count_counts_rows_impl(root: *mut PgNode, a: *mut PgNode) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];
-    Ok(!run_rw(
-        8,
-        None,
-        &[(root) as usize as u64, (a) as usize as u64],
-        &mut out,
-    )?
-    .is_null())
+    Ok(!run_rw(8, None, &[(root) as usize as u64, (a) as usize as u64], &mut out)?.is_null())
 }
 pub fn distinct_key_of_row_impl(a: *const PgNode, rel: *const PgNode) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];
     Ok(!run_rw(9, None, &[a as usize as u64, rel as usize as u64], &mut out)?.is_null())
 }
-pub fn count_present_vars_impl(
-    root: *mut PgNode,
-    a: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
+pub fn count_present_vars_impl(root: *mut PgNode, a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut out = [0u64; 1];
-    run_rw(
-        10,
-        None,
-        &[(root) as usize as u64, a as usize as u64],
-        &mut out,
-    )
+    run_rw(10, None, &[(root) as usize as u64, a as usize as u64], &mut out)
 }
 pub fn affine_of_impl(e: u64) -> Result<(*mut PgNode, i64, u32), SiftError> {
     let mut out = [0u64; 3];
@@ -399,34 +332,17 @@ pub fn date_trunc_bin_impl(
     e: *mut PgNode,
     src: *mut CSiftAggCol,
 ) -> Result<(bool, i64, bool), SiftError> {
-    let mut rc = RwState {
-        src_out: src,
-        d_out: ptr::null_mut(),
-    };
+    let mut rc = RwState { src_out: src, d_out: ptr::null_mut() };
     let mut out = [0u64; 3];
-    if run_rw(
-        12,
-        Some(&mut rc),
-        &[(rs) as usize as u64, e as usize as u64],
-        &mut out,
-    )?
-    .is_null()
-    {
+    if run_rw(12, Some(&mut rc), &[(rs) as usize as u64, e as usize as u64], &mut out)?.is_null() {
         return Ok((false, 0, false));
     }
     Ok((true, out[1] as i64, out[2] != 0))
 }
 pub unsafe extern "C" fn sift_agg_collapse_offset_sums(expr: *mut c_void) -> *mut c_void {
-    unsafe {
-        run_pg(expr, || {
-            (collapse_offset_sums_impl(expr.cast())).map(|p| p.cast())
-        })
-    }
+    unsafe { run_pg(expr, || (collapse_offset_sums_impl(expr.cast())).map(|p| p.cast())) }
 }
-pub unsafe extern "C" fn sift_agg_distinct_key_of_row(
-    a: *const c_void,
-    rel: *const c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_distinct_key_of_row(a: *const c_void, rel: *const c_void) -> bool {
     unsafe { run_pg(false, || distinct_key_of_row_impl(a.cast(), rel.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_derive_of(
@@ -441,19 +357,12 @@ pub unsafe extern "C" fn sift_agg_derive_of(
             if !d.is_null() {
                 *d = FromZeros::new_zeroed();
             }
-            let mut rc = RwState {
-                src_out: ptr::null_mut(),
-                d_out: d,
-            };
+            let mut rc = RwState { src_out: ptr::null_mut(), d_out: d };
             let mut out = [0u64; 2];
             if run_rw(
                 13,
                 Some(&mut rc),
-                &[
-                    (rs.cast_mut()) as usize as u64,
-                    (e.cast_mut()) as usize as u64,
-                    u64::from(key),
-                ],
+                &[(rs.cast_mut()) as usize as u64, (e.cast_mut()) as usize as u64, u64::from(key)],
                 &mut out,
             )?
             .is_null()
@@ -467,10 +376,7 @@ pub unsafe extern "C" fn sift_agg_derive_of(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_derive_pack(
-    ints: *mut c_void,
-    s: *const CSiftAggSpec,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSiftAggSpec) -> *mut c_void {
     unsafe {
         run_pg(ints, || {
             let encoded = derive_pack_rs(s)?;
@@ -482,16 +388,10 @@ pub unsafe extern "C" fn sift_agg_derive_pack(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_derive_unpack(
-    s: *mut CSiftAggSpec,
-    ints: *const c_void,
-    at: c_int,
-) {
+pub unsafe extern "C" fn sift_agg_derive_unpack(s: *mut CSiftAggSpec, ints: *const c_void, at: c_int) {
     unsafe {
         run_pg((), || {
-            let buf: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast())
-                .skip(at.max(0) as usize)
-                .collect();
+            let buf: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).skip(at.max(0) as usize).collect();
             derive_unpack_rs(s, &buf)
         });
     }

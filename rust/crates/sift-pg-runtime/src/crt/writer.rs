@@ -1,12 +1,10 @@
 use super::verify::CExtent;
 use super::{MAX_BLOCK_NUMBER, cstr_or_empty, sift_r3_host_rel_name};
-pub use crate::abi::consts::{
-    SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_LAYOUT, SIFT_WRITE_SHARED,
-};
+pub use crate::abi::consts::{SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_LAYOUT, SIFT_WRITE_SHARED};
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
 use crate::crt::host::io_stream::{
-    sift_r3_host_wt_bulk_take, sift_r3_host_wt_expect, sift_r3_host_wt_index,
-    sift_r3_host_wt_is_bulk, sift_r3_host_wt_spare_take,
+    sift_r3_host_wt_bulk_take, sift_r3_host_wt_expect, sift_r3_host_wt_index, sift_r3_host_wt_is_bulk,
+    sift_r3_host_wt_spare_take,
 };
 use crate::crt::host::leaf::op_io;
 use crate::crt::host::pg;
@@ -47,33 +45,21 @@ pub(crate) unsafe fn sift_rs_r3_extents_subtract(
         for ext in &va {
             let mut s = u64::from(ext.start);
             let e = s + u64::from(ext.nblocks);
-            j += vb[j..]
-                .iter()
-                .take_while(|b| u64::from(b.start) + u64::from(b.nblocks) <= s)
-                .count();
+            j += vb[j..].iter().take_while(|b| u64::from(b.start) + u64::from(b.nblocks) <= s).count();
             for b in vb[j..].iter().take_while(|b| u64::from(b.start) < e) {
                 let bs = u64::from(b.start);
                 let be = bs + u64::from(b.nblocks);
                 if bs > s {
-                    result.push(CExtent {
-                        start: s as u32,
-                        nblocks: (bs - s) as u32,
-                    });
+                    result.push(CExtent { start: s as u32, nblocks: (bs - s) as u32 });
                 }
                 s = s.max(be);
             }
             if s < e {
-                result.push(CExtent {
-                    start: s as u32,
-                    nblocks: (e - s) as u32,
-                });
+                result.push(CExtent { start: s as u32, nblocks: (e - s) as u32 });
             }
         }
         let alloc_count = result.len().max(1);
-        let raw = match pg::sift_crt_pg_alloc_owner(
-            wt,
-            (alloc_count * core::mem::size_of::<CExtent>()) as u64,
-        ) {
+        let raw = match pg::sift_crt_pg_alloc_owner(wt, (alloc_count * core::mem::size_of::<CExtent>()) as u64) {
             Ok(p) => p,
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
@@ -87,11 +73,7 @@ pub(crate) unsafe fn sift_rs_r3_extents_subtract(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_rs_r3_bulk_trim_spare(
-    spare: *mut CExtent,
-    nspare: *mut i32,
-    next_blk: *mut u32,
-) {
+pub(crate) unsafe fn sift_rs_r3_bulk_trim_spare(spare: *mut CExtent, nspare: *mut i32, next_blk: *mut u32) {
     unsafe {
         let n = (*nspare).max(0) as usize;
         if n == 0 {
@@ -112,12 +94,7 @@ pub(crate) unsafe fn sift_rs_r3_bulk_trim_spare(
 pub unsafe extern "C" fn sift_sw_tell(sw: *const CStreamWriter) -> u64 {
     unsafe { (*sw).pos }
 }
-fn wt_take(
-    wt: *mut sift_abi::HostWriteTarget,
-    want: u32,
-    min: u32,
-    got: &mut u32,
-) -> Result<u32, SiftError> {
+fn wt_take(wt: *mut sift_abi::HostWriteTarget, want: u32, min: u32, got: &mut u32) -> Result<u32, SiftError> {
     unsafe {
         let mut start = 0u32;
         if sift_r3_host_wt_spare_take(wt, want, min, &mut start, got) {
@@ -141,26 +118,14 @@ fn wt_take(
         Ok(s)
     }
 }
-pub(crate) fn sift_rs_r3_wt_reserve(
-    wt: *mut sift_abi::HostWriteTarget,
-    nblocks: u32,
-) -> Result<u32, SiftError> {
+pub(crate) fn sift_rs_r3_wt_reserve(wt: *mut sift_abi::HostWriteTarget, nblocks: u32) -> Result<u32, SiftError> {
     wt_take(wt, nblocks, nblocks, &mut 0)
 }
 #[inline]
 fn run_cap(sw: &CStreamWriter) -> u32 {
     let share = ((sw.pos / (SIFT_PAGE_PAYLOAD as u64)) / 16) as u32;
-    let (expect, is_bulk) = unsafe {
-        (
-            sift_r3_host_wt_expect(sw.wt.cast()),
-            sift_r3_host_wt_is_bulk(sw.wt.cast()),
-        )
-    };
-    if expect == 0 && !is_bulk {
-        RUN_BIG.min(RUN_MIN.max(share))
-    } else {
-        RUN_MAX.max(RUN_BIG.min(share))
-    }
+    let (expect, is_bulk) = unsafe { (sift_r3_host_wt_expect(sw.wt.cast()), sift_r3_host_wt_is_bulk(sw.wt.cast())) };
+    if expect == 0 && !is_bulk { RUN_BIG.min(RUN_MIN.max(share)) } else { RUN_MAX.max(RUN_BIG.min(share)) }
 }
 #[inline]
 fn run_min(sw: &CStreamWriter) -> u32 {
@@ -169,11 +134,7 @@ fn run_min(sw: &CStreamWriter) -> u32 {
         return RUN_MIN.max(sw.grow / 4);
     }
     if expect < u64::from(RUN_MIN) {
-        return if expect > sw.blocks {
-            (expect - sw.blocks) as u32
-        } else {
-            1
-        };
+        return if expect > sw.blocks { (expect - sw.blocks) as u32 } else { 1 };
     }
     RUN_MIN.max(sw.grow.min((expect / EXTENT_TARGET) as u32))
 }
@@ -184,11 +145,7 @@ fn run_want(sw: &CStreamWriter, min: u32) -> u32 {
         return sw.grow;
     }
     let expect = raw_expect + raw_expect / 16 + u64::from(RUN_MIN);
-    let rem = if expect > sw.blocks {
-        (expect - sw.blocks).min(u64::from(u32::MAX)) as u32
-    } else {
-        0
-    };
+    let rem = if expect > sw.blocks { (expect - sw.blocks).min(u64::from(u32::MAX)) as u32 } else { 0 };
     min.max(sw.grow.min(rem))
 }
 fn sw_log_local(sw: &mut CStreamWriter) -> Result<(), sift_host::SiftError> {
@@ -197,12 +154,7 @@ fn sw_log_local(sw: &mut CStreamWriter) -> Result<(), sift_host::SiftError> {
         return Ok(());
     }
     unsafe {
-        op_io::wt_log_batch(
-            sw.wt.cast(),
-            crate::ffi_ptr(sw.local_blk.as_ptr()),
-            sw.local.cast(),
-            i64::from(n),
-        )?;
+        op_io::wt_log_batch(sw.wt.cast(), crate::ffi_ptr(sw.local_blk.as_ptr()), sw.local.cast(), i64::from(n))?;
     }
     sw.nlocal = 0;
     Ok(())
@@ -245,18 +197,11 @@ fn sw_start_page(sw: &mut CStreamWriter) -> Result<(), SiftError> {
         sw.blk = sw.run_next;
         sw.run_next += 1;
         pg::sift_crt_pg_extent_add((&raw mut sw.ext).cast(), u64::from(sw.blk))?;
-        let local_slot = if sw.local.is_null() {
-            core::ptr::null_mut()
-        } else {
-            sw.local.add((sw.nlocal as usize) * 8192)
-        };
+        let local_slot =
+            if sw.local.is_null() { core::ptr::null_mut() } else { sw.local.add((sw.nlocal as usize) * 8192) };
         let page = op_io::wt_get_page(sw.wt.cast(), local_slot.cast())?;
         sw.page = page;
-        crate::crt::host::pg_syms::sift_page_init_data(
-            sw.page.cast(),
-            SIFT_PT_DATA as u16,
-            sw.gen_id,
-        );
+        crate::crt::host::pg_syms::sift_page_init_data(sw.page.cast(), SIFT_PT_DATA as u16, sw.gen_id);
         sw.used = 0;
         Ok(())
     }
@@ -270,12 +215,7 @@ pub unsafe fn sift_rs_r3_sw_write(
     let res: Result<(), SiftError> = (|| unsafe {
         let sw = &mut *sw_ptr;
         if let Some(emit_fn) = sw.emit {
-            pg::sift_crt_pg_write_bytes(
-                (emit_fn as *mut u8).cast(),
-                sw.emit_arg.cast(),
-                data,
-                len as u64,
-            )?;
+            pg::sift_crt_pg_write_bytes((emit_fn as *mut u8).cast(), sw.emit_arg.cast(), data, len as u64)?;
             sw.pos += len as u64;
             return Ok(());
         }

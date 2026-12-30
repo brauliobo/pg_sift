@@ -13,22 +13,10 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
         if rr.l2block_len == 0 {
             return Ok(());
         }
-        let old_base = if (rr.root.flags & SIFT_L2_REL_OFF) != 0 {
-            0
-        } else {
-            rr.root.all_cube_off
-        };
+        let old_base = if (rr.root.flags & SIFT_L2_REL_OFF) != 0 { 0 } else { rr.root.all_cube_off };
         let src_cell_rel = (rr.root.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0;
-        let cell_delta = if !src_cell_rel && old_base != 0 {
-            -i64::from(old_base)
-        } else {
-            0
-        };
-        let src_lo = if !rr.from.is_null() {
-            scope_l2_base(&rr.root)
-        } else {
-            u64::from(rr.l2block_off)
-        };
+        let cell_delta = if !src_cell_rel && old_base != 0 { -i64::from(old_base) } else { 0 };
+        let src_lo = if !rr.from.is_null() { scope_l2_base(&rr.root) } else { u64::from(rr.l2block_off) };
         let mut blk_len = rr.l2block_len;
         let mut mdir_rel = rr.root.month_dir_off.wrapping_sub(old_base);
         sift_f2a_scope_write_pad(out)?;
@@ -41,24 +29,11 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
         };
         if need_rebind {
             let sm = &*rr.from;
-            let base = if (rr.root.flags & SIFT_L2_REL_OFF) != 0 {
-                src_lo
-            } else {
-                0
-            };
+            let base = if (rr.root.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { 0 };
             let cbase = if src_cell_rel { src_lo } else { 0 };
-            let all_abs = if (rr.root.flags & SIFT_L2_REL_OFF) != 0 {
-                src_lo
-            } else {
-                u64::from(rr.root.all_cube_off)
-            };
+            let all_abs = if (rr.root.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { u64::from(rr.root.all_cube_off) };
             let bdata = palloc(1024, false).cast::<c_char>();
-            let mut blk = StringInfoDataC {
-                data: bdata,
-                len: 0,
-                maxlen: 1024,
-                cursor: 0,
-            };
+            let mut blk = StringInfoDataC { data: bdata, len: 0, maxlen: 1024, cursor: 0 };
             let mut status: Result<(), sift_host::SiftError> = Ok(());
             if rr.root.all_cube_len > 0 {
                 status = sift_rs_f2a_opt_rebind_cube(
@@ -82,9 +57,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                 );
                 if status.is_ok() {
                     for cell in &mut cells {
-                        if cell.cube_len == rr.root.all_cube_len
-                            && cbase + u64::from(cell.cube_off) == all_abs
-                        {
+                        if cell.cube_len == rr.root.all_cube_len && cbase + u64::from(cell.cube_off) == all_abs {
                             cell.cube_off = 0;
                             cell.cube_len = oroot.all_cube_len;
                         } else {
@@ -122,20 +95,11 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                 if cell_delta == 0 && blk_len == rr.l2block_len {
                     let mut owned = ptr::null_mut();
                     let mut prev = ptr::null();
-                    status = sift_f2a_bytes_view(
-                        ptr::from_ref(&sm.l2),
-                        src_lo,
-                        u64::from(blk_len),
-                        &mut owned,
-                        &mut prev,
-                    );
+                    status =
+                        sift_f2a_bytes_view(ptr::from_ref(&sm.l2), src_lo, u64::from(blk_len), &mut owned, &mut prev);
                     if status.is_ok() {
-                        stream_orig =
-                            sift_pg_base::guard::opt_slice(prev.cast::<u8>(), blk_len as usize)
-                                == sift_pg_base::guard::opt_slice(
-                                    blk.data.cast::<u8>(),
-                                    blk_len as usize,
-                                );
+                        stream_orig = sift_pg_base::guard::opt_slice(prev.cast::<u8>(), blk_len as usize)
+                            == sift_pg_base::guard::opt_slice(blk.data.cast::<u8>(), blk_len as usize);
                     }
                     pfree(owned);
                 }
@@ -150,16 +114,9 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
             pfree(blk.data);
             status?;
         } else {
-            let p = if rr.from.is_null() {
-                rr.l2block
-            } else {
-                ptr::null()
-            };
-            let sec: *const SiftScopeSectionC = if !rr.from.is_null() {
-                ptr::from_ref(&(&*rr.from).l2)
-            } else {
-                &rr.l2section
-            };
+            let p = if rr.from.is_null() { rr.l2block } else { ptr::null() };
+            let sec: *const SiftScopeSectionC =
+                if !rr.from.is_null() { ptr::from_ref(&(&*rr.from).l2) } else { &rr.l2section };
             emit_aligned_block(
                 out,
                 p,
@@ -204,17 +161,10 @@ pub unsafe fn sift_rs_f2a_emit_object(
         let mut local = crate::f2::cube::empty_write();
         local.append = sift_f2a_scope_write_flat_fn();
         local.arg = flat.cast();
-        local.len = if !flat.is_null() {
-            (&*flat).len as u64
-        } else {
-            0
-        };
+        local.len = if !flat.is_null() { (&*flat).len as u64 } else { 0 };
         let out: *mut SiftScopeWriteC = if stream.is_null() { &mut local } else { stream };
         if crate::cube::abi::sift_f2a_write_len(out) != 0 {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope object: the output is not empty",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: the output is not empty"));
         }
         let mut dir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
         let mut nsec = 0u32;
@@ -224,11 +174,8 @@ pub unsafe fn sift_rs_f2a_emit_object(
         let mut hdr = (&*em).hdr;
         let wide = hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS);
         let nrings = sift_hdr_rings(&hdr);
-        hdr.flags = (if wide {
-            hdr.flags | SIFT_SMETA_TOPK_WIDE
-        } else {
-            hdr.flags & !SIFT_SMETA_TOPK_WIDE
-        }) | SIFT_SMETA_VAR_TOPK
+        hdr.flags = (if wide { hdr.flags | SIFT_SMETA_TOPK_WIDE } else { hdr.flags & !SIFT_SMETA_TOPK_WIDE })
+            | SIFT_SMETA_VAR_TOPK
             | SIFT_SMETA_TOPK_DELTA;
         hdr.flags &= !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64);
         let mut total_nodes = 0usize;
@@ -252,16 +199,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
             for j in 0..r.nnodes {
                 let idx = nnodes as usize;
                 let node_rec = r.nodes.add(j as usize);
-                sift_rs_f2a_emit_l1_node(
-                    out,
-                    s,
-                    nnodes,
-                    i,
-                    node_rec,
-                    &mut descs[idx],
-                    &mut l1_hi[idx],
-                    &mut l1_off64,
-                )?;
+                sift_rs_f2a_emit_l1_node(out, s, nnodes, i, node_rec, &mut descs[idx], &mut l1_hi[idx], &mut l1_off64)?;
                 l1_dayindex.push(compute_l1_dayindex_entry(&*node_rec, Some(&mut di_cache)));
                 nnodes += 1;
             }
@@ -277,103 +215,64 @@ pub unsafe fn sift_rs_f2a_emit_object(
         }
         if l1_off64 {
             if nnodes > 0 {
-                let bytes = sift_pg_base::guard::opt_slice(
-                    l1_hi.as_ptr().cast::<u8>(),
-                    (nnodes as usize) * size_of::<u32>(),
-                );
+                let bytes =
+                    sift_pg_base::guard::opt_slice(l1_hi.as_ptr().cast::<u8>(), (nnodes as usize) * size_of::<u32>());
                 crate::f2::cube::write_bytes_st(out, bytes)?;
             }
             any_off64 = true;
         }
-        crate::f2::cube::write_sec_footer_st(
-            out,
-            nnodes,
-            if l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 },
-            pool,
-        )?;
+        crate::f2::cube::write_sec_footer_st(out, nnodes, if l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool)?;
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         let topk_idx = nsec as usize;
-        super::tail::emit_sec_with(
-            &mut *out,
-            dir.as_mut_ptr(),
-            &mut nsec,
-            SEC_SCOPE_TOPK,
-            |out, _| {
-                let topk_flags = sift_rs_f2a_scope_topk_write(out, recs, nrecs, nrings, wide)?;
-                dir[topk_idx].flags = topk_flags as u16;
-                Ok(())
-            },
-        )?;
-        super::tail::emit_sec_with(
-            &mut *out,
-            dir.as_mut_ptr(),
-            &mut nsec,
-            SEC_SCOPE_MONTHMAP,
-            |out, s| {
-                let recs_s = sift_pg_base::guard::opt_slice_mut(recs, (nrecs) as usize);
-                for i in 0..nrecs {
-                    let r = &mut recs_s[i as usize];
-                    if (r.root.flags & SIFT_L2_HAS_MONTHMAP) == 0 {
-                        continue;
-                    }
-                    let off = crate::cube::abi::sift_f2a_write_len(out) - s;
-                    if !r.from.is_null() {
-                        let fm = &*r.from;
-                        let src_off = scope_monthmap_offset(fm, &r.root);
-                        sift_rs_f2a_emit_block(
-                            out,
-                            ptr::null(),
-                            &fm.monthmap,
-                            src_off,
-                            r.root.monthmap_len,
-                            0,
-                            0,
-                            0,
-                            0,
-                        )?;
-                    } else {
-                        sift_f2a_scope_write(
-                            out,
-                            r.monthmap.cast(),
-                            u64::from(r.root.monthmap_len),
-                        )?;
-                    }
-                    r.root.monthmap_off = off as u32;
-                    r.root.reserved1[1] = (r.root.reserved1[1] & !0xFFFF_FFFF) | (off >> 32);
-                    if off > u64::from(u32::MAX) {
-                        any_off64 = true;
-                    }
-                    sift_f2a_scope_write_pad(out)?;
+        super::tail::emit_sec_with(&mut *out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, |out, _| {
+            let topk_flags = sift_rs_f2a_scope_topk_write(out, recs, nrecs, nrings, wide)?;
+            dir[topk_idx].flags = topk_flags as u16;
+            Ok(())
+        })?;
+        super::tail::emit_sec_with(&mut *out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_MONTHMAP, |out, s| {
+            let recs_s = sift_pg_base::guard::opt_slice_mut(recs, (nrecs) as usize);
+            for i in 0..nrecs {
+                let r = &mut recs_s[i as usize];
+                if (r.root.flags & SIFT_L2_HAS_MONTHMAP) == 0 {
+                    continue;
                 }
-                Ok(())
-            },
-        )?;
-        super::tail::emit_sec_with(
-            &mut *out,
-            dir.as_mut_ptr(),
-            &mut nsec,
-            SEC_SCOPE_L2,
-            |out, s| {
-                for i in 0..nrecs {
-                    let r = recs.add(i as usize);
-                    sift_rs_f2a_emit_l2_root(
-                        out,
-                        s,
-                        r,
-                        r.byte_add(core::mem::offset_of!(SiftKeyRecC, root)).cast(),
-                        &mut any_off64,
-                        ptr::null_mut(),
-                    )?;
+                let off = crate::cube::abi::sift_f2a_write_len(out) - s;
+                if !r.from.is_null() {
+                    let fm = &*r.from;
+                    let src_off = scope_monthmap_offset(fm, &r.root);
+                    sift_rs_f2a_emit_block(out, ptr::null(), &fm.monthmap, src_off, r.root.monthmap_len, 0, 0, 0, 0)?;
+                } else {
+                    sift_f2a_scope_write(out, r.monthmap.cast(), u64::from(r.root.monthmap_len))?;
                 }
-                let pool_l2 = crate::cube::abi::sift_f2a_write_len(out) - s;
+                r.root.monthmap_off = off as u32;
+                r.root.reserved1[1] = (r.root.reserved1[1] & !0xFFFF_FFFF) | (off >> 32);
+                if off > u64::from(u32::MAX) {
+                    any_off64 = true;
+                }
                 sift_f2a_scope_write_pad(out)?;
-                let recs_s = sift_pg_base::guard::opt_slice(recs, (nrecs) as usize);
-                for i in 0..nrecs {
-                    crate::f2::cube::write_pod_st(out, &recs_s[i as usize].root)?;
-                }
-                crate::f2::cube::write_sec_footer_st(out, nrecs, 0, pool_l2)
-            },
-        )?;
+            }
+            Ok(())
+        })?;
+        super::tail::emit_sec_with(&mut *out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_L2, |out, s| {
+            for i in 0..nrecs {
+                let r = recs.add(i as usize);
+                sift_rs_f2a_emit_l2_root(
+                    out,
+                    s,
+                    r,
+                    r.byte_add(core::mem::offset_of!(SiftKeyRecC, root)).cast(),
+                    &mut any_off64,
+                    ptr::null_mut(),
+                )?;
+            }
+            let pool_l2 = crate::cube::abi::sift_f2a_write_len(out) - s;
+            sift_f2a_scope_write_pad(out)?;
+            let recs_s = sift_pg_base::guard::opt_slice(recs, (nrecs) as usize);
+            for i in 0..nrecs {
+                crate::f2::cube::write_pod_st(out, &recs_s[i as usize].root)?;
+            }
+            crate::f2::cube::write_sec_footer_st(out, nrecs, 0, pool_l2)
+        })?;
         if l0_off64 {
             hdr.flags |= SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64;
         }
@@ -393,21 +292,9 @@ pub unsafe fn sift_rs_f2a_emit_object(
                 *mut SiftErrBuf,
             ) -> SiftStatus,
         ); 3] = [
-            (
-                hdr.time_leaf >= 0,
-                SEC_SCOPE_L2_YEAR,
-                sift_rs_f2a_emit_years,
-            ),
-            (
-                hdr.time_leaf >= 0,
-                SEC_SCOPE_DAYBLOCKS,
-                sift_rs_f2a_emit_dayblocks,
-            ),
-            (
-                (hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-                SEC_SCOPE_EXCL,
-                sift_rs_f2a_emit_excl,
-            ),
+            (hdr.time_leaf >= 0, SEC_SCOPE_L2_YEAR, sift_rs_f2a_emit_years),
+            (hdr.time_leaf >= 0, SEC_SCOPE_DAYBLOCKS, sift_rs_f2a_emit_dayblocks),
+            ((hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, SEC_SCOPE_EXCL, sift_rs_f2a_emit_excl),
         ];
         for (enabled, tag, emit_fn) in opt_secs {
             if !enabled {
@@ -420,11 +307,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
         let nkeydir = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let mut keydir = Vec::with_capacity(nkeydir as usize);
         for i in (0..nrecs).step_by(SIFT_SCOPE_KEY_BLOCK as usize) {
-            keydir.push(
-                sift_pg_base::guard::opt_slice(recs, nrecs as usize)[i as usize]
-                    .root
-                    .scope_key,
-            );
+            keydir.push(sift_pg_base::guard::opt_slice(recs, nrecs as usize)[i as usize].root.scope_key);
         }
         sift_rs_f2a_emit_tail_sections(
             out,
@@ -434,11 +317,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
             &mut hdr,
             nrecs,
             nnodes,
-            if keydir.is_empty() {
-                ptr::null()
-            } else {
-                keydir.as_ptr()
-            },
+            if keydir.is_empty() { ptr::null() } else { keydir.as_ptr() },
             nkeydir,
             ptr::null_mut(),
             &l1_dayindex,

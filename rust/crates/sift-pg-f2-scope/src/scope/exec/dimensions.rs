@@ -1,10 +1,8 @@
-use crate::shared::{
-    SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupMC, SiftScopeShapeC,
-};
+use crate::shared::{SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupMC, SiftScopeShapeC};
 use core::ptr;
 use sift_f2_agg::scope::exec_ext::{
-    DistWindowPartsC, ScopeSpanC, SelectDimLevelArgs, check_int_fk_range, dist_window_split,
-    select_dim_level, window_to_span,
+    DistWindowPartsC, ScopeSpanC, SelectDimLevelArgs, check_int_fk_range, dist_window_split, select_dim_level,
+    window_to_span,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP};
@@ -44,11 +42,7 @@ pub unsafe fn sift_f2_scope_ext_bin_cnt(
         }
         let mask = (fclause - 1) as u32;
         let nn = (*gm.add(attno as usize)).nn;
-        let mut bcnt = if allow_null && (mask & 32) != 0 {
-            cnt.saturating_sub(nn)
-        } else {
-            0
-        };
+        let mut bcnt = if allow_null && (mask & 32) != 0 { cnt.saturating_sub(nn) } else { 0 };
         if nn > 0 && !bins.is_null() {
             let slot = attno as u32;
             let w_idx = (slot / 64) as usize;
@@ -73,12 +67,7 @@ pub unsafe fn sift_f2_scope_select_dim(
     cube: *const SiftScopeCubeAccC,
     use_rollup: i32,
     dim_mask: u32,
-) -> Option<(
-    *const SiftScopeDimC,
-    u32,
-    [u8; SIFT_SCOPE_RDIMS_CAP],
-    [i32; SIFT_SCOPE_DIMS_CAP],
-)> {
+) -> Option<(*const SiftScopeDimC, u32, [u8; SIFT_SCOPE_RDIMS_CAP], [i32; SIFT_SCOPE_DIMS_CAP])> {
     unsafe {
         let c = cube.as_ref()?;
         let mut r_nds = [0u8; SIFT_SCOPE_ROLLUPS_CAP];
@@ -90,11 +79,7 @@ pub unsafe fn sift_f2_scope_select_dim(
             r_ovf[r] = c.rollup[r].overflow;
         }
         let mut d_ovf = [false; SIFT_SCOPE_DIMS_CAP];
-        for (d, slot) in d_ovf
-            .iter_mut()
-            .enumerate()
-            .take(usize::from(c.shape.ndims).min(SIFT_SCOPE_DIMS_CAP))
-        {
+        for (d, slot) in d_ovf.iter_mut().enumerate().take(usize::from(c.shape.ndims).min(SIFT_SCOPE_DIMS_CAP)) {
             *slot = c.dim[d].overflow;
         }
         let sel = select_dim_level(SelectDimLevelArgs {
@@ -107,11 +92,8 @@ pub unsafe fn sift_f2_scope_select_dim(
             rollup_overflow: &r_ovf,
             dim_overflow: &d_ovf,
         })?;
-        let sd_ptr: *const SiftScopeDimC = if sel.is_rollup {
-            ptr::addr_of!(c.rollup[sel.idx])
-        } else {
-            ptr::addr_of!(c.dim[sel.idx])
-        };
+        let sd_ptr: *const SiftScopeDimC =
+            if sel.is_rollup { ptr::addr_of!(c.rollup[sel.idx]) } else { ptr::addr_of!(c.dim[sel.idx]) };
         Some((sd_ptr, sel.nk, sel.rdims, sel.dim_slot))
     }
 }

@@ -61,11 +61,7 @@ fn synth_month_table(lo_mo: i32, hi_mo: i32) -> Vec<SynthMonthCell> {
     out
 }
 
-fn multi_pass_dir_read(
-    dir: &[SynthMonthCell],
-    months: &[i32],
-    probes: &mut usize,
-) -> (i64, u64, BTreeSet<i64>) {
+fn multi_pass_dir_read(dir: &[SynthMonthCell], months: &[i32], probes: &mut usize) -> (i64, u64, BTreeSet<i64>) {
     let (mut m1, mut m2, mut dset) = (0i64, 0u64, BTreeSet::new());
     for &mo in months {
         if mo == i32::MIN {
@@ -214,11 +210,7 @@ fn distinct_candidate_months_contiguous_and_month_range_equivalence() {
             6,
         ),
         // 12-month full year: 2024-01 .. 2024-12
-        (
-            scope_day_of(scope_year_start(2024)),
-            scope_day_of(scope_month_end((2024 - 2000) * 12 + 11) - 1),
-            12,
-        ),
+        (scope_day_of(scope_year_start(2024)), scope_day_of(scope_month_end((2024 - 2000) * 12 + 11) - 1), 12),
         // 12-month rolling across year boundary: 2023-07 .. 2024-06
         (
             scope_day_of(scope_month_start((2023 - 2000) * 12 + 6)),
@@ -256,8 +248,7 @@ fn distinct_candidate_months_contiguous_and_month_range_equivalence() {
         assert_eq!(ref_dir, got_dir);
 
         let ref_blob = multi_pass_blob_read(&blob, dir.len(), &months, &mut total_multi_blob);
-        let got_blob =
-            single_pass_blob_read(&blob, dir.len(), mo_lo, mo_hi, &mut total_single_blob);
+        let got_blob = single_pass_blob_read(&blob, dir.len(), mo_lo, mo_hi, &mut total_single_blob);
         assert_eq!(ref_blob, got_blob);
         assert_eq!(got_dir, got_blob);
     }
@@ -302,9 +293,7 @@ fn prepared_dim_emit_hoisting_equivalence_and_meta_call_reduction() {
     const NGD: usize = 2;
 
     let pk_table: Vec<(i64, i64)> = (0..64i64).map(|k| (k, k * 100 + 3)).collect();
-    let groups: Vec<[i64; 4]> = (0..NGROUPS as i64)
-        .map(|i| [i % 64, (i * 3) % 64, i % 7, i % 5])
-        .collect();
+    let groups: Vec<[i64; 4]> = (0..NGROUPS as i64).map(|i| [i % 64, (i * 3) % 64, i % 7, i % 5]).collect();
 
     let eval_group = |keys: &[i64; 4],
                       filters: &[(usize, i64)],

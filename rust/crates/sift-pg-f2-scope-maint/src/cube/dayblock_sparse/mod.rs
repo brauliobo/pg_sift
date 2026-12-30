@@ -1,24 +1,19 @@
 use crate::f2::cube::abi::{
-    PG_MAX_ALLOC_SIZE, SIFT_SCOPE_MEAS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP,
-    SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeShapeC,
+    PG_MAX_ALLOC_SIZE, SIFT_SCOPE_MEAS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP, SiftMeasMaskC,
+    SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeShapeC,
 };
-use crate::f2::cube::cube::{
-    scope_month_of, scube_init_inner, sift_scope_shape_compatible, sift_scube_free,
-};
+use crate::f2::cube::cube::{scope_month_of, scube_init_inner, sift_scope_shape_compatible, sift_scube_free};
 use crate::f2::cube::cubewire::scube_read_slice;
 use crate::f2::cube::dayblock::{
-    SIFT_AGG_USECS_PER_DAY, SIFT_DAYBLOCK_KEY_PACK, SIFT_DAYBLOCK_KEY_PACK_MAX_RAW,
-    SIFT_DAYBLOCK_KNOWN, SIFT_DAYBLOCK_LZ4, dayblock_raw_inner, sday_merge_cube_mask_inner,
-    sday_write_cube_vec, sift_scope_day_end, sift_scope_day_of, sift_scope_day_start,
-    sift_scope_month_start, sift_test_scope_force_dense,
+    SIFT_AGG_USECS_PER_DAY, SIFT_DAYBLOCK_KEY_PACK, SIFT_DAYBLOCK_KEY_PACK_MAX_RAW, SIFT_DAYBLOCK_KNOWN,
+    SIFT_DAYBLOCK_LZ4, dayblock_raw_inner, sday_merge_cube_mask_inner, sday_write_cube_vec, sift_scope_day_end,
+    sift_scope_day_of, sift_scope_day_start, sift_scope_month_start, sift_test_scope_force_dense,
 };
-use crate::f2::cube::extrema::{
-    i128_from_a8, i128_to_a8, leaf_add_f, mm_andnot, mm_any, mm_low_bits, mm_or, mm_test,
-};
+use crate::f2::cube::extrema::{i128_from_a8, i128_to_a8, leaf_add_f, mm_andnot, mm_any, mm_low_bits, mm_or, mm_test};
 use crate::f2::cube::palloc;
 use crate::f2::cube::wire::{
-    WireCurC, lz4_decompress_exact, lz4_try_compress, put_mm, put_u8, put_var, require_lz4,
-    scope_inner_lz4, si_append, wire_unzig, wire_zig,
+    WireCurC, lz4_decompress_exact, lz4_try_compress, put_mm, put_u8, put_var, require_lz4, scope_inner_lz4, si_append,
+    wire_unzig, wire_zig,
 };
 use core::ffi::c_char;
 use sift_abi::SiftStatus;
@@ -28,20 +23,14 @@ pub const SP_HAS_BINS: u8 = 1 << 2;
 pub const SP_HAS_FLOATS: u8 = 1 << 3;
 pub const SP_MINMAX: u8 = 1 << 4;
 pub const SP_ALL_NORMAL: u8 = 1 << 5;
-pub const SP_KNOWN: u8 =
-    SP_ALL_SINGLETON | SP_ALL_MIDNIGHT | SP_HAS_BINS | SP_HAS_FLOATS | SP_MINMAX | SP_ALL_NORMAL;
+pub const SP_KNOWN: u8 = SP_ALL_SINGLETON | SP_ALL_MIDNIGHT | SP_HAS_BINS | SP_HAS_FLOATS | SP_MINMAX | SP_ALL_NORMAL;
 #[inline]
 fn bins_zero5(b: &[u64; 5]) -> bool {
     (b[0] | b[1] | b[2] | b[3] | b[4]) == 0
 }
 #[inline]
 fn bins_at_most_one5(b: &[u64; 5]) -> bool {
-    b[0] <= 1
-        && b[1] <= 1
-        && b[2] <= 1
-        && b[3] <= 1
-        && b[4] <= 1
-        && (b[0] + b[1] + b[2] + b[3] + b[4]) <= 1
+    b[0] <= 1 && b[1] <= 1 && b[2] <= 1 && b[3] <= 1 && b[4] <= 1 && (b[0] + b[1] + b[2] + b[3] + b[4]) <= 1
 }
 fn day_is_singleton(
     dt: &SiftScopeDayTableC,
@@ -69,12 +58,10 @@ fn day_is_singleton(
             return false;
         }
         for m in 0..nmeas {
-            let l =
-                &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)[m];
+            let l = &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)[m];
             let is_flt = mm_test(sh.float_meas, m as u32);
             let is_bin = mm_test(sh.bin_meas, m as u32);
-            let base_flags = (if is_flt { SIFT_SLA_FLOAT } else { 0 })
-                | (if is_bin { SIFT_SLA_BINS } else { 0 });
+            let base_flags = (if is_flt { SIFT_SLA_FLOAT } else { 0 }) | (if is_bin { SIFT_SLA_BINS } else { 0 });
             let leaf_stats_zero = |l: &crate::f2::cube::abi::SiftScopeLeafAggC| {
                 l.min == 0
                     && l.max == 0
@@ -112,11 +99,7 @@ fn day_is_singleton(
             } else if i128_from_a8(l.sum) != i128::from(l.min) || l.sum_f.to_bits() != 0 {
                 return false;
             }
-            let bins_ok = if is_bin {
-                bins_at_most_one5(&l.bin_n)
-            } else {
-                bins_zero5(&l.bin_n)
-            };
+            let bins_ok = if is_bin { bins_at_most_one5(&l.bin_n) } else { bins_zero5(&l.bin_n) };
             if !bins_ok {
                 return false;
             }
@@ -201,9 +184,7 @@ pub(crate) fn sparse_write_day_vec(
             let mut stat = [0u8; (SIFT_SCOPE_MEAS_CAP as usize).div_ceil(4)];
             let nstat = nmeas.div_ceil(4);
             for m in 0..nmeas {
-                let l =
-                    &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)
-                        [m];
+                let l = &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)[m];
                 let code = if (l.zflags & SIFT_SLA_SKIP) != 0 {
                     2u8
                 } else if l.nnull > 0 {
@@ -216,8 +197,7 @@ pub(crate) fn sparse_write_day_vec(
             out.extend_from_slice(&stat[..nstat]);
         }
         for m in 0..nmeas {
-            let l =
-                &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)[m];
+            let l = &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)[m];
             if (l.zflags & SIFT_SLA_SKIP) != 0 || l.nnull > 0 {
                 continue;
             }
@@ -240,11 +220,7 @@ pub(crate) fn sparse_write_day_vec(
         Ok(())
     }
 }
-pub(crate) fn sparse_read_header_inner(
-    c: &mut WireCurC,
-    sh: &mut SiftScopeShapeC,
-    vf_out: &mut u8,
-) -> bool {
+pub(crate) fn sparse_read_header_inner(c: &mut WireCurC, sh: &mut SiftScopeShapeC, vf_out: &mut u8) -> bool {
     let vf = c.get_u8();
     *sh = SiftScopeShapeC::default();
     if c.bad || (vf & !SP_KNOWN) != 0 {
@@ -297,8 +273,7 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
                     return Ok(false);
                 }
                 if want {
-                    let slice_bytes =
-                        sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
+                    let slice_bytes = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
                     let ok = scube_read_slice(slice_bytes, true, true, cube_out)?;
                     if !ok {
                         c.bad = true;
@@ -350,17 +325,9 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
             cr.time_min_cnt = 1;
             cr.time_max_cnt = 1;
         }
-        let leaves = if want {
-            sift_pg_base::guard::opt_slice_mut((&*cube_out).leaf, nmeas)
-        } else {
-            &mut []
-        };
+        let leaves = if want { sift_pg_base::guard::opt_slice_mut((&*cube_out).leaf, nmeas) } else { &mut [] };
         for m in 0..nmeas {
-            let code = if (vf & SP_ALL_NORMAL) != 0 {
-                0
-            } else {
-                (stat[m >> 2] >> ((m & 3) * 2)) & 3
-            };
+            let code = if (vf & SP_ALL_NORMAL) != 0 { 0 } else { (stat[m >> 2] >> ((m & 3) * 2)) & 3 };
             if code == 3 {
                 c.bad = true;
                 break;
@@ -433,17 +400,7 @@ pub(crate) unsafe fn sparse_read_day_inner(
     want: bool,
     cube_out: *mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        sparse_read_day_mask_inner(
-            c,
-            sh,
-            vf,
-            day_id,
-            want,
-            crate::f2::cube::extrema::mm_all(),
-            cube_out,
-        )
-    }
+    unsafe { sparse_read_day_mask_inner(c, sh, vf, day_id, want, crate::f2::cube::extrema::mm_all(), cube_out) }
 }
 pub(crate) mod key_lz4;
 pub use key_lz4::*;

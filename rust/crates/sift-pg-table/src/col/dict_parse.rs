@@ -1,8 +1,8 @@
 use crate::col::dict::{DICT_MINCAP, SiftCDictC, sift_cdict_create, sift_cdict_plain_valid};
 use crate::col::dict_ser::{
-    DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_BLOCKS, DICT_FLAGS, DICT_HASHED,
-    DICT_HEAD, DICT_HEAD_LOOKUP, DICT_LOOKUP, DICT_LOOKUP_COUNT, DICT_PERM_PACKED, DICT_PLAIN,
-    DICT_STRS, count_head, count_nb, hash_slots, perm_bits, perm_bytes, unpack_u32_bit,
+    DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_BLOCKS, DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP,
+    DICT_LOOKUP, DICT_LOOKUP_COUNT, DICT_PERM_PACKED, DICT_PLAIN, DICT_STRS, count_head, count_nb, hash_slots,
+    perm_bits, perm_bytes, unpack_u32_bit,
 };
 use crate::host_helpers::{host_alloc, host_free, write_err};
 use core::ptr;
@@ -10,16 +10,8 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_codec::decode_strs;
 use sift_col_api::format::SIFT_COL_DICT_MAX_ENTRY;
-use sift_pg_base::c::{
-    CAbiHost, sift_host_colz_available, sift_host_lz4_decompress, sift_host_zstd_decompress,
-};
-unsafe fn adopt_dict(
-    mcxt: *mut HostMemCtx,
-    n: u32,
-    off: *mut u32,
-    bytes: *mut u8,
-    nbytes: usize,
-) -> *mut SiftCDictC {
+use sift_pg_base::c::{CAbiHost, sift_host_colz_available, sift_host_lz4_decompress, sift_host_zstd_decompress};
+unsafe fn adopt_dict(mcxt: *mut HostMemCtx, n: u32, off: *mut u32, bytes: *mut u8, nbytes: usize) -> *mut SiftCDictC {
     unsafe {
         if off.is_null() || bytes.is_null() {
             return ptr::null_mut();
@@ -93,12 +85,7 @@ unsafe fn parse_blocks(
                 return Ok(None);
             }
             let last_off = (total + 8 * u64::from(count_nb(n)) + 4) as usize;
-            let last = u32::from_le_bytes([
-                p[last_off],
-                p[last_off + 1],
-                p[last_off + 2],
-                p[last_off + 3],
-            ]);
+            let last = u32::from_le_bytes([p[last_off], p[last_off + 1], p[last_off + 2], p[last_off + 3]]);
             total += count_head(n) + u64::from(last);
         }
         if hashed {
@@ -111,10 +98,7 @@ unsafe fn parse_blocks(
             return Ok(None);
         }
         for b in 0..nblk {
-            if boff[b + 1] < boff[b]
-                || (boff[b + 1] - boff[b]) < DICT_BLOCK_HEAD as u32
-                || boff[b + 1] > boff[nblk]
-            {
+            if boff[b + 1] < boff[b] || (boff[b + 1] - boff[b]) < DICT_BLOCK_HEAD as u32 || boff[b + 1] > boff[nblk] {
                 return Ok(None);
             }
         }
@@ -156,21 +140,9 @@ unsafe fn parse_blocks(
                 }
                 let mut de_eb = SiftErrBuf::default();
                 let st = if alg == SIFT_CC_ALG_ZSTD {
-                    sift_host_zstd_decompress(
-                        src_comp.as_ptr(),
-                        clen,
-                        raw.as_mut_ptr(),
-                        rawlen,
-                        &mut de_eb,
-                    )
+                    sift_host_zstd_decompress(src_comp.as_ptr(), clen, raw.as_mut_ptr(), rawlen, &mut de_eb)
                 } else {
-                    sift_host_lz4_decompress(
-                        src_comp.as_ptr(),
-                        clen,
-                        raw.as_mut_ptr(),
-                        rawlen,
-                        &mut de_eb,
-                    )
+                    sift_host_lz4_decompress(src_comp.as_ptr(), clen, raw.as_mut_ptr(), rawlen, &mut de_eb)
                 };
                 ok = st.is_ok();
                 src_slice = &raw[..rawlen];
@@ -261,11 +233,7 @@ unsafe fn parse_blocks(
         Ok(Some((d_ptr, total as usize)))
     }
 }
-unsafe fn alloc_dict_arrays(
-    mcxt: *mut HostMemCtx,
-    n: u32,
-    nbytes: usize,
-) -> Option<(*mut u32, *mut u8)> {
+unsafe fn alloc_dict_arrays(mcxt: *mut HostMemCtx, n: u32, nbytes: usize) -> Option<(*mut u32, *mut u8)> {
     unsafe {
         let off = host_alloc(mcxt, (n.max(DICT_MINCAP) as usize + 1) * 4, 4, false).cast::<u32>();
         let bytes = host_alloc(mcxt, nbytes.max(256), 1, false).cast::<u8>();
@@ -300,13 +268,7 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
                 }
                 Ok(None) => ptr::null_mut(),
                 Err(msg) => {
-                    write_err(
-                        err,
-                        SiftStatus::ErrUnsupported,
-                        msg,
-                        "",
-                        "Rebuild pg_sift with liblz4/libzstd support.",
-                    );
+                    write_err(err, SiftStatus::ErrUnsupported, msg, "", "Rebuild pg_sift with liblz4/libzstd support.");
                     ptr::null_mut()
                 }
             };
@@ -336,12 +298,9 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
         }
         let off_bytes_len = 4 * ((n as usize) + 1);
         let nbytes_off = 4 * (n as usize);
-        let nbytes = u32::from_le_bytes([
-            body[nbytes_off],
-            body[nbytes_off + 1],
-            body[nbytes_off + 2],
-            body[nbytes_off + 3],
-        ]) as usize;
+        let nbytes =
+            u32::from_le_bytes([body[nbytes_off], body[nbytes_off + 1], body[nbytes_off + 2], body[nbytes_off + 3]])
+                as usize;
         if body.len() - off_bytes_len < nbytes {
             return ptr::null_mut();
         }

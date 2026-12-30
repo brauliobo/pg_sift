@@ -34,10 +34,7 @@ impl<K, V> Default for LruByteCache<K, V> {
 
 impl<K, V> LruByteCache<K, V> {
     pub fn new() -> Self {
-        Self {
-            map: HashMap::new(),
-            total_bytes: 0,
-        }
+        Self { map: HashMap::new(), total_bytes: 0 }
     }
 }
 
@@ -63,20 +60,11 @@ impl<K: Copy + Eq + Hash, V: LruEntry> LruByteCache<K, V> {
     }
 
     pub fn oldest_tick(&self) -> u64 {
-        self.map
-            .values()
-            .filter(|v| v.evictable())
-            .map(LruEntry::used)
-            .min()
-            .unwrap_or(u64::MAX)
+        self.map.values().filter(|v| v.evictable()).map(LruEntry::used).min().unwrap_or(u64::MAX)
     }
 
     pub fn oldest_evictable_key(&self) -> Option<K> {
-        self.map
-            .iter()
-            .filter(|(_, v)| v.evictable())
-            .min_by_key(|(_, v)| v.used())
-            .map(|(&k, _)| k)
+        self.map.iter().filter(|(_, v)| v.evictable()).min_by_key(|(_, v)| v.used()).map(|(&k, _)| k)
     }
 
     pub fn remove_entry(&mut self, key: &K) -> Option<V> {
@@ -173,10 +161,7 @@ impl<K, V> Default for LruOrderMap<K, V> {
 impl<K, V> LruOrderMap<K, V> {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            slots: HashMap::new(),
-            lru: VecDeque::new(),
-        }
+        Self { slots: HashMap::new(), lru: VecDeque::new() }
     }
 
     #[inline]
@@ -245,10 +230,7 @@ impl<K: Copy + Eq + Hash, V> LruOrderMap<K, V> {
 
     /// Finds the oldest key in LRU order whose value satisfies `pred`.
     pub fn oldest_key_matching(&self, pred: impl Fn(&V) -> bool) -> Option<K> {
-        self.lru
-            .iter()
-            .copied()
-            .find(|k| self.slots.get(k).is_some_and(&pred))
+        self.lru.iter().copied().find(|k| self.slots.get(k).is_some_and(&pred))
     }
 
     /// Evicts and returns the least-recently-used value.
@@ -259,11 +241,7 @@ impl<K: Copy + Eq + Hash, V> LruOrderMap<K, V> {
 
     /// Removes all entries whose value satisfies `pred`, returning them.
     pub fn remove_where(&mut self, pred: impl Fn(&V) -> bool) -> Vec<V> {
-        let victims: Vec<K> = self
-            .slots
-            .iter()
-            .filter_map(|(&k, v)| pred(v).then_some(k))
-            .collect();
+        let victims: Vec<K> = self.slots.iter().filter_map(|(&k, v)| pred(v).then_some(k)).collect();
         let mut out = Vec::with_capacity(victims.len());
         for k in victims {
             if let Some(v) = self.remove(&k) {

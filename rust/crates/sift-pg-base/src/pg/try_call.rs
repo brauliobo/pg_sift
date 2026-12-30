@@ -39,14 +39,9 @@ pub unsafe fn pg_try_eb<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> sift_abi::Si
 /// # Safety
 /// Same as [`pg_try_eb`].
 #[inline]
-pub unsafe fn pg_try_eb_or<T, F: FnOnce() -> T>(
-    err: *mut SiftErrBuf,
-    default: T,
-    f: F,
-) -> (sift_abi::SiftStatus, T) {
+pub unsafe fn pg_try_eb_or<T, F: FnOnce() -> T>(err: *mut SiftErrBuf, default: T, f: F) -> (sift_abi::SiftStatus, T) {
     // SAFETY: as `pg_try_eb`.
-    let (st, out) =
-        unsafe { crate::guard::try_in_frame(crate::pg::externs::sift_host_try_thunk, err, f) };
+    let (st, out) = unsafe { crate::guard::try_in_frame(crate::pg::externs::sift_host_try_thunk, err, f) };
     (st, out.unwrap_or(default))
 }
 
@@ -62,11 +57,7 @@ pub unsafe fn pg_try_in_mcxt_or<T, F: FnOnce() -> T>(
     fallback: T,
     f: F,
 ) -> T {
-    let prev = if cx.is_null() {
-        core::ptr::null_mut()
-    } else {
-        unsafe { crate::pg::mcxt_switch(cx) }
-    };
+    let prev = if cx.is_null() { core::ptr::null_mut() } else { unsafe { crate::pg::mcxt_switch(cx) } };
     let (_, val) = unsafe { pg_try_eb_or(err, fallback, f) };
     if !cx.is_null() {
         unsafe { crate::pg::mcxt_switch(prev) };
@@ -80,11 +71,7 @@ pub unsafe fn pg_try_in_mcxt_or<T, F: FnOnce() -> T>(
 /// # Safety
 /// Same as [`pg_try_call`].
 #[inline]
-pub unsafe fn pg_try_out<T, F: FnOnce() -> T>(
-    out: &mut T,
-    default: T,
-    f: F,
-) -> Result<(), SiftError> {
+pub unsafe fn pg_try_out<T, F: FnOnce() -> T>(out: &mut T, default: T, f: F) -> Result<(), SiftError> {
     match unsafe { pg_try_call(f) } {
         Ok(v) => {
             *out = v;

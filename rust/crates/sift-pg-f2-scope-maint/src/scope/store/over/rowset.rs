@@ -12,9 +12,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_plan::SpanBounds;
 use sift_f2_scope_store::over_exec::{
-    collect_unique_sorted_nonnull_i64, compute_run_first, match_cached_slab_tids,
-    permute_column_in_place, probe_members_against_keys, rowset_next_cap, rowset_sort_perm,
-    span_meets_entry_bounds,
+    collect_unique_sorted_nonnull_i64, compute_run_first, match_cached_slab_tids, permute_column_in_place,
+    probe_members_against_keys, rowset_next_cap, rowset_sort_perm, span_meets_entry_bounds,
 };
 use sift_host::SiftError;
 const SIFT_SCOPE_TOPK_EXTRA: usize = 3;
@@ -111,17 +110,11 @@ unsafe fn host_repalloc(p: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> 
     }
 }
 fn regrow_col<T>(slot: &mut *mut T, cap: usize) -> Result<(), SiftError> {
-    let bytes = cap.checked_mul(size_of::<T>()).ok_or_else(|| {
-        SiftError::limit(
-            "rowset column size overflow",
-            "Select fewer rows of the scope.",
-        )
-    })?;
-    let next = if slot.is_null() {
-        host_palloc(bytes, false)?
-    } else {
-        unsafe { host_repalloc((*slot).cast(), bytes)? }
-    };
+    let bytes = cap
+        .checked_mul(size_of::<T>())
+        .ok_or_else(|| SiftError::limit("rowset column size overflow", "Select fewer rows of the scope."))?;
+    let next =
+        if slot.is_null() { host_palloc(bytes, false)? } else { unsafe { host_repalloc((*slot).cast(), bytes)? } };
     *slot = next.cast::<T>();
     Ok(())
 }
@@ -178,14 +171,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_room(
     nmeas: u16,
 ) -> Result<(), sift_host::SiftError> {
     let rs = unsafe { &mut *a };
-    grow_rowset_inner(
-        rs,
-        extra,
-        has_time,
-        nrings as usize,
-        usize::from(ndims),
-        usize::from(nmeas),
-    )
+    grow_rowset_inner(rs, extra, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))
 }
 pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
     a: *mut CSiftF2ScopeRowSet,
@@ -208,11 +194,8 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
         let nd = usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP);
         let nm = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
         for idx in 0..count {
-            let (i, raw_row) = if rows_arr.is_null() {
-                (single_i as usize, single_row)
-            } else {
-                (idx, u32::from(*rows_arr.add(idx)))
-            };
+            let (i, raw_row) =
+                if rows_arr.is_null() { (single_i as usize, single_row) } else { (idx, u32::from(*rows_arr.add(idx))) };
             let k = rs.n as usize;
             *rs.member.add(k) = *src_r.member.add(i);
             *rs.src.add(k) = src_tag;
@@ -276,10 +259,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
         }
         for q in 1..nr {
             if !rs.ring[q - 1].is_null() {
-                cols.push((
-                    (&mut rs.ring[q - 1] as *mut *mut i64).cast(),
-                    size_of::<i64>(),
-                ));
+                cols.push(((&mut rs.ring[q - 1] as *mut *mut i64).cast(), size_of::<i64>()));
                 cols.push(((&mut rs.ring_null[q - 1] as *mut *mut u8), 1));
             }
         }
@@ -348,67 +328,36 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
             return Ok(());
         }
         let at = rs.n as usize;
-        grow_rowset_inner(
-            rs,
-            ce.columns.nrows,
-            has_time,
-            nrings as usize,
-            usize::from(ndims),
-            usize::from(nmeas),
-        )?;
+        grow_rowset_inner(rs, ce.columns.nrows, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))?;
         let copy_typed = |dst: *mut u8, src: *const u8, bytes: usize| {
             if !dst.is_null() && !src.is_null() {
                 sift_pg_base::guard::copy_opt(src, dst, bytes);
             }
         };
-        copy_typed(
-            rs.member.add(at).cast(),
-            ce.columns.member.cast(),
-            n * size_of::<i64>(),
-        );
+        copy_typed(rs.member.add(at).cast(), ce.columns.member.cast(), n * size_of::<i64>());
         copy_typed(rs.g.add(at).cast(), ce.granule.cast(), n * size_of::<u32>());
-        copy_typed(
-            rs.row.add(at).cast(),
-            ce.raw_row.cast(),
-            n * size_of::<u32>(),
-        );
+        copy_typed(rs.row.add(at).cast(), ce.raw_row.cast(), n * size_of::<u32>());
         if !rs.tid.is_null() {
             copy_typed(rs.tid.add(at).cast(), ce.tid.cast(), n * size_of::<u64>());
         }
         if !rs.time.is_null() {
-            copy_typed(
-                rs.time.add(at).cast(),
-                ce.columns.time.cast(),
-                n * size_of::<i64>(),
-            );
+            copy_typed(rs.time.add(at).cast(), ce.columns.time.cast(), n * size_of::<i64>());
             copy_typed(rs.time_null.add(at), ce.columns.time_null, n);
         }
         for q in 1..usize::from(ce.nrings).min(SIFT_SCOPE_TOPK_EXTRA + 1) {
             if !rs.ring[q - 1].is_null() {
-                copy_typed(
-                    rs.ring[q - 1].add(at).cast(),
-                    ce.ring[q - 1].cast(),
-                    n * size_of::<i64>(),
-                );
+                copy_typed(rs.ring[q - 1].add(at).cast(), ce.ring[q - 1].cast(), n * size_of::<i64>());
                 copy_typed(rs.ring_null[q - 1].add(at), ce.ring_null[q - 1], n);
             }
         }
         for d in 0..usize::from(ce.columns.ndims).min(SIFT_SCOPE_DIMS_CAP) {
             if !rs.dim[d].is_null() {
-                copy_typed(
-                    rs.dim[d].add(at).cast(),
-                    ce.columns.dim[d].cast(),
-                    n * size_of::<i64>(),
-                );
+                copy_typed(rs.dim[d].add(at).cast(), ce.columns.dim[d].cast(), n * size_of::<i64>());
             }
         }
         for m in 0..usize::from(ce.columns.nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
             if !rs.meas[m].is_null() {
-                copy_typed(
-                    rs.meas[m].add(at).cast(),
-                    ce.columns.meas[m].cast(),
-                    n * size_of::<i64>(),
-                );
+                copy_typed(rs.meas[m].add(at).cast(), ce.columns.meas[m].cast(), n * size_of::<i64>());
                 copy_typed(rs.meas_null[m].add(at), ce.columns.meas_null[m], n);
             }
         }
@@ -468,12 +417,8 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
         }
     }
 }
-pub type SlabOwnsAnyFn = unsafe fn(
-    arg: *mut c_void,
-    member: i64,
-    owns_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+pub type SlabOwnsAnyFn =
+    unsafe fn(arg: *mut c_void, member: i64, owns_out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
     a: *mut CSiftF2ScopeRowSet,
     c: *const CSiftSlabCacheEntry,
@@ -490,20 +435,8 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
     unsafe {
         let rs = &mut *a;
         let ce = &*c;
-        grow_rowset_inner(
-            rs,
-            matched,
-            has_time,
-            nrings as usize,
-            usize::from(ndims),
-            usize::from(nmeas),
-        )?;
-        let sb = SpanBounds {
-            all: span.all,
-            hi_open: span.hi_open,
-            lo: span.lo,
-            hi: span.hi,
-        };
+        grow_rowset_inner(rs, matched, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))?;
+        let sb = SpanBounds { all: span.all, hi_open: span.hi_open, lo: span.lo, hi: span.hi };
         let nr_sc = (nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1);
         let nr_c = usize::from(ce.nrings);
         let nd_sc = usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP);
@@ -600,12 +533,7 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_alloc(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(
-    val: *mut CSiftSlabCacheEntry,
-    nrings: u32,
-    ndims: u16,
-    nbase: u16,
-) {
+pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(val: *mut CSiftSlabCacheEntry, nrings: u32, ndims: u16, nbase: u16) {
     unsafe {
         let v = &*val;
         let maybe_free = |p: *mut c_void| {
@@ -708,12 +636,7 @@ pub(crate) fn sift_rs_f2b_entry_meets_span(
     has_col_delta: bool,
     cd_flags: u32,
 ) -> bool {
-    let sb = SpanBounds {
-        all: span.all,
-        hi_open: span.hi_open,
-        lo: span.lo,
-        hi: span.hi,
-    };
+    let sb = SpanBounds { all: span.all, hi_open: span.hi_open, lo: span.lo, hi: span.hi };
     span_meets_entry_bounds(
         sb,
         time_leaf,
@@ -777,9 +700,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
                     cbuf.resize(got, 0);
                     got = lookup(&mut cbuf)? as usize;
                 }
-                Ok(cbuf[..got]
-                    .iter()
-                    .any(|&ck| skeys.binary_search(&ck).is_ok()))
+                Ok(cbuf[..got].iter().any(|&ck| skeys.binary_search(&ck).is_ok()))
             },
         )?;
         keep.copy_from_slice(&res);

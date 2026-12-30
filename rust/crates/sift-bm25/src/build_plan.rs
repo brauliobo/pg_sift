@@ -73,28 +73,15 @@ pub const fn build_participant_min(
     let page = 2 * blcksz;
     let contexts = 6 * alloc_small_max;
     let writes = if unique { UNIQUE_PARTITIONS } else { 0 } * blcksz;
-    let workspace = if inv_space > doc_space {
-        inv_space
-    } else {
-        doc_space
-    };
-    let tail = if workspace > key_space {
-        workspace
-    } else {
-        key_space
-    };
+    let workspace = if inv_space > doc_space { inv_space } else { doc_space };
+    let tail = if workspace > key_space { workspace } else { key_space };
     page + contexts + writes + tail
 }
 
 /// Splits total `maintenance_work_mem` into `(nworkers, scan_budget, spool_budget)`
 /// for a parallel build (`budget_split`), or returns `None` when fewer than 2 participants fit.
 #[must_use]
-pub fn build_budget_split(
-    total: usize,
-    requested: i32,
-    minimum: usize,
-    blcksz: usize,
-) -> Option<(i32, usize, usize)> {
+pub fn build_budget_split(total: usize, requested: i32, minimum: usize, blcksz: usize) -> Option<(i32, usize, usize)> {
     let overhead = (total / 8).min(32 * blcksz);
     let available = total.saturating_sub(overhead);
     let spool_floor = total / 16;
@@ -109,11 +96,7 @@ pub fn build_budget_split(
     }
     let workspace = (total / 8).max(participants * minimum);
     let preferred = workspace.max((available - spool_floor).min(total * 5 / 6));
-    let chosen = if total >= BUILD_LARGE_BUDGET {
-        workspace
-    } else {
-        preferred
-    };
+    let chosen = if total >= BUILD_LARGE_BUDGET { workspace } else { preferred };
     let scan = (chosen / participants) & !7;
     let spool = available - scan * participants;
     Some(((participants - 1) as i32, scan, spool))
@@ -149,27 +132,15 @@ pub fn compute_parallel_layout(
     arena_size_fn: impl FnOnce(usize) -> usize,
 ) -> ParallelBuildLayout {
     let participants = nworkers + 1;
-    let partitions = if unique {
-        (participants * 2).min(UNIQUE_PARTITIONS)
-    } else {
-        0
-    };
+    let partitions = if unique { (participants * 2).min(UNIQUE_PARTITIONS) } else { 0 };
     let unique_offset = scan_end;
     let parts_offset = unique_offset + spool_ref_size * participants * partitions;
-    let spool_offset = if testing {
-        parts_offset + core::mem::size_of::<usize>() * participants
-    } else {
-        parts_offset
-    };
+    let spool_offset = if testing { parts_offset + core::mem::size_of::<usize>() * participants } else { parts_offset };
     let adj_spool_budget = spool_budget.saturating_sub(nworkers * range_queue_bytes);
     let spool_size = arena_size_fn(adj_spool_budget);
     let queue_offset = align8(spool_offset + spool_size);
     let shared_size = queue_offset + nworkers * range_queue_bytes;
-    let budget = if total >= BUILD_LARGE_BUDGET {
-        scan_budget
-    } else {
-        (scan_budget / 2).min(256 << 10)
-    };
+    let budget = if total >= BUILD_LARGE_BUDGET { scan_budget } else { (scan_budget / 2).min(256 << 10) };
     let resident_budget = adj_spool_budget / participants;
     ParallelBuildLayout {
         participants,
@@ -218,17 +189,10 @@ pub fn estimate_doc_alloc_bytes(
         let raw = raw_sizes[i];
         text = text.saturating_add(raw.saturating_sub(varhdrsz));
         if is_ext_or_comp[i] {
-            bytes = bytes
-                .saturating_add(raw)
-                .saturating_add(toast_sizes[i])
-                .saturating_add(alloc_small_max);
+            bytes = bytes.saturating_add(raw).saturating_add(toast_sizes[i]).saturating_add(alloc_small_max);
         }
     }
-    if nkeys > 1 {
-        bytes.saturating_add(text).saturating_add(alloc_small_max)
-    } else {
-        bytes
-    }
+    if nkeys > 1 { bytes.saturating_add(text).saturating_add(alloc_small_max) } else { bytes }
 }
 
 /// Computes average document length and per-field average lengths across runs (`runs_score_ref`).
@@ -263,22 +227,14 @@ pub fn runs_score_ref_avgdl(
 
 /// Computes `(writer_mem, admitted_writers)` for parallel range writing (`admit_writers`).
 #[must_use]
-pub fn admit_range_writers(
-    workers: i32,
-    budget: usize,
-    reader_mem: usize,
-    maxblobs: &[u64],
-) -> (usize, i32) {
+pub fn admit_range_writers(workers: i32, budget: usize, reader_mem: usize, maxblobs: &[u64]) -> (usize, i32) {
     let mut blob = 0u64;
     for &b in maxblobs {
         blob += b;
     }
     let writer_mem = reader_mem.saturating_add((4u64.saturating_mul(blob)) as usize);
     let w = workers.max(0) as usize;
-    let admitted = budget
-        .saturating_mul(w)
-        .checked_div(writer_mem)
-        .map_or(w, |q| w.min(q));
+    let admitted = budget.saturating_mul(w).checked_div(writer_mem).map_or(w, |q| w.min(q));
     (writer_mem, admitted as i32)
 }
 
@@ -295,11 +251,7 @@ pub const fn stitch_leader_budget(
         return shared_budget;
     }
     if is_seg_merge {
-        let b = if shared_budget >= 2 * min_maint_bytes {
-            shared_budget - min_maint_bytes
-        } else {
-            0
-        };
+        let b = if shared_budget >= 2 * min_maint_bytes { shared_budget - min_maint_bytes } else { 0 };
         if plan_fits { b } else { 0 }
     } else {
         shared_budget / 2
@@ -465,9 +417,7 @@ pub fn decode_tsvector<H: TsvectorHost>(host: &mut H) -> Result<(), SiftError> {
             host.read_datum(data_off + aligned, &mut cnt_bytes)?;
             let npos = u16::from_ne_bytes(cnt_bytes) as usize;
             if npos > TSVEC_MAXNUMPOS {
-                return Err(SiftError::invariant(
-                    "sift: invalid tsvector position count",
-                ));
+                return Err(SiftError::invariant("sift: invalid tsvector position count"));
             }
             host.read_datum(data_off + aligned + 2, &mut pos_bytes[..npos * 2])?;
             for j in 0..npos {

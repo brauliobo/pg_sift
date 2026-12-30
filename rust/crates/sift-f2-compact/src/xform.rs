@@ -6,27 +6,20 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use sift_abi::hash::FxBuildHasher;
 use sift_f2_wire::transform_log::{
-    SIFT_XFORM_CORR_PREAGG_ADD, SIFT_XFORM_CORR_PREAGG_SUB, SIFT_XFORM_F_ABORTED_REMOVED,
-    SIFT_XFORM_F_COMPLETE_CORR, SIFT_XFORM_F_DELTA_FOLDED, SIFT_XFORM_F_DV_EXCISED,
-    SIFT_XFORM_F_EXACT_RUNS, SIFT_XFORM_PART_FOLDED, SIFT_XFORM_RUN_DV_EXCISED,
-    SiftTransformColDigest, SiftTransformCorrection, SiftTransformDict, SiftTransformDirEntry,
-    SiftTransformPart, SiftTransformRun, SiftTransformState, transform_corr_payload_stride,
+    SIFT_XFORM_CORR_PREAGG_ADD, SIFT_XFORM_CORR_PREAGG_SUB, SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COMPLETE_CORR,
+    SIFT_XFORM_F_DELTA_FOLDED, SIFT_XFORM_F_DV_EXCISED, SIFT_XFORM_F_EXACT_RUNS, SIFT_XFORM_PART_FOLDED,
+    SIFT_XFORM_RUN_DV_EXCISED, SiftTransformColDigest, SiftTransformCorrection, SiftTransformDict,
+    SiftTransformDirEntry, SiftTransformPart, SiftTransformRun, SiftTransformState, transform_corr_payload_stride,
 };
 use sift_host::SiftError;
 
 use crate::digest::{CompactLineageHdr, CompactLineageSrc};
 use crate::hybrid_codecs::prune_compact_out_idx;
-use crate::resolved_chain::{
-    EventSlices, ResolvedChainState, extract_event_fold_state, run_maps_granules,
-};
+use crate::resolved_chain::{EventSlices, ResolvedChainState, extract_event_fold_state, run_maps_granules};
 use crate::visit::CompactVisit;
 use crate::xform_wire::{OutIdxEntry, find_output_entry};
 
-fn find_output<H: ResolveHost>(
-    host: &mut H,
-    out_idx: &[OutIdxEntry],
-    generation: u64,
-) -> Option<(u32, u32)> {
+fn find_output<H: ResolveHost>(host: &mut H, out_idx: &[OutIdxEntry], generation: u64) -> Option<(u32, u32)> {
     host.visit(CompactVisit::FindOutput);
     find_output_entry(out_idx, generation)
 }
@@ -86,40 +79,15 @@ pub struct XformEventData {
 
 impl XformEventData {
     pub(crate) fn as_slices(&self) -> EventSlices<'_> {
-        let Self {
-            version,
-            flags,
-            seq,
-            srcs,
-            outs,
-            runs,
-            states,
-            dicts,
-            codes,
-            ..
-        } = self;
-        EventSlices {
-            version: *version,
-            flags: *flags,
-            seq: *seq,
-            srcs,
-            outs,
-            runs,
-            dicts,
-            codes,
-            states,
-        }
+        let Self { version, flags, seq, srcs, outs, runs, states, dicts, codes, .. } = self;
+        EventSlices { version: *version, flags: *flags, seq: *seq, srcs, outs, runs, dicts, codes, states }
     }
 }
 
 /// Host abstraction for `transform_resolve.c` operations.
 pub trait ResolveHost {
     fn visit(&mut self, _visit: CompactVisit) {}
-    fn read_cached_part_event(
-        &mut self,
-        part_gen: u64,
-        header_blk: u32,
-    ) -> Result<Option<XformEventData>, SiftError>;
+    fn read_cached_part_event(&mut self, part_gen: u64, header_blk: u32) -> Result<Option<XformEventData>, SiftError>;
     fn read_root(&mut self) -> Result<Option<RootDirData>, SiftError>;
     /// Borrows the transform root directory slices without forcing `Vec` copies.
     fn with_root<R, F>(&mut self, f: F) -> Result<R, SiftError>
@@ -216,11 +184,7 @@ pub struct ResolvedLineageCache {
 
 impl ResolvedLineageCache {
     pub fn new() -> Self {
-        Self {
-            entries: HashMap::with_hasher(FxBuildHasher::default()),
-            order: VecDeque::new(),
-            total_bytes: 0,
-        }
+        Self { entries: HashMap::with_hasher(FxBuildHasher::default()), order: VecDeque::new(), total_bytes: 0 }
     }
 
     pub fn get(&self, key: &ResolvedLineageKey) -> Option<&CachedResolvedLineage> {
@@ -266,9 +230,7 @@ fn finish_resolved_chain<H: ResolveHost>(
     has_previous: bool,
 ) -> Result<Option<ResolvedPreaggOut>, SiftError> {
     host.visit(CompactVisit::InitResolvedFromEvent);
-    let Some(mut chain) =
-        ResolvedChainState::init_from_event(&ev.as_slices(), dst_idx, ngranules, nrows)
-    else {
+    let Some(mut chain) = ResolvedChainState::init_from_event(&ev.as_slices(), dst_idx, ngranules, nrows) else {
         return Ok(None);
     };
     let initial_srcs = chain.sources().to_vec();
@@ -299,10 +261,8 @@ fn finish_resolved_chain<H: ResolveHost>(
             if pending.is_empty() {
                 break;
             }
-            let batch: Vec<(usize, EventSlices<'_>, u32)> = pending
-                .iter()
-                .map(|(si, pev, pdst)| (*si, pev.as_slices(), *pdst))
-                .collect();
+            let batch: Vec<(usize, EventSlices<'_>, u32)> =
+                pending.iter().map(|(si, pev, pdst)| (*si, pev.as_slices(), *pdst)).collect();
             if chain.expand_hop_batch(&batch) == 0 {
                 break;
             }
@@ -312,13 +272,7 @@ fn finish_resolved_chain<H: ResolveHost>(
     host.visit(CompactVisit::PackResolvedView);
     let (hdr, backing, bloom_off) = chain.pack_wire();
     host.visit(CompactVisit::FreeResolvedChain);
-    Ok(Some(ResolvedPreaggOut {
-        initial_event: ev,
-        initial_srcs,
-        hdr,
-        backing,
-        bloom_off,
-    }))
+    Ok(Some(ResolvedPreaggOut { initial_event: ev, initial_srcs, hdr, backing, bloom_off }))
 }
 
 /// Resolves a preagg compaction lineage view across unbounded multi-hop events.
@@ -359,10 +313,7 @@ pub fn resolve_preagg_chain<H: ResolveHost>(
 }
 
 /// Collects all transitive ancestor source generations of `part_gen` via BFS.
-pub fn collect_source_gens_bfs<H: ResolveHost>(
-    host: &mut H,
-    part_gen: u64,
-) -> Result<Option<Vec<u64>>, SiftError> {
+pub fn collect_source_gens_bfs<H: ResolveHost>(host: &mut H, part_gen: u64) -> Result<Option<Vec<u64>>, SiftError> {
     let fallback = |h: &mut H| -> Result<Option<Vec<u64>>, SiftError> {
         let Some(ev) = h.read_part_event()? else {
             return Ok(None);
@@ -448,11 +399,7 @@ fn append_scope_part_refs(
     let fold_off = raw.len();
     if write_fold {
         for p in parts.iter().take(n) {
-            let d = if (p.flags & SIFT_XFORM_PART_FOLDED) != 0 {
-                p.delta_digest
-            } else {
-                0
-            };
+            let d = if (p.flags & SIFT_XFORM_PART_FOLDED) != 0 { p.delta_digest } else { 0 };
             raw.extend_from_slice(&d.to_le_bytes());
         }
     }
@@ -460,9 +407,7 @@ fn append_scope_part_refs(
 }
 
 /// Translates the transform log root and its events into a `SiftLineageLog` layout.
-pub fn build_scope_log_wire<H: ResolveHost>(
-    host: &mut H,
-) -> Result<Option<ScopeLogBuildOut>, SiftError> {
+pub fn build_scope_log_wire<H: ResolveHost>(host: &mut H) -> Result<Option<ScopeLogBuildOut>, SiftError> {
     host.with_root(|host, rv_opt| {
         let Some(rv) = rv_opt else {
             return Ok(None);
@@ -498,8 +443,7 @@ pub fn build_scope_log_wire<H: ResolveHost>(
                 flags |= SIFT_LINEAGE_F_PURE;
             }
             host.visit(CompactVisit::AppendScopePartRefs);
-            let (old_off, fold_off) =
-                append_scope_part_refs(&mut raw, &ev.srcs, nold as usize, true);
+            let (old_off, fold_off) = append_scope_part_refs(&mut raw, &ev.srcs, nold as usize, true);
             host.visit(CompactVisit::AppendScopePartRefs);
             let (new_off, _) = append_scope_part_refs(&mut raw, &ev.outs, nnew as usize, false);
             let map_off = raw.len();
@@ -514,11 +458,7 @@ pub fn build_scope_log_wire<H: ResolveHost>(
                 {
                     continue;
                 }
-                let gm_flags = if (r.flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 {
-                    SIFT_LINEAGE_GMAP_EXCISED
-                } else {
-                    0
-                };
+                let gm_flags = if (r.flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 { SIFT_LINEAGE_GMAP_EXCISED } else { 0 };
                 raw.extend_from_slice(&ev.srcs[r.src_idx as usize].generation.to_le_bytes());
                 raw.extend_from_slice(&r.src_first.to_le_bytes());
                 raw.extend_from_slice(&r.count.to_le_bytes());
@@ -549,11 +489,7 @@ pub fn build_scope_log_wire<H: ResolveHost>(
                 map_off,
             });
         }
-        Ok(Some(ScopeLogBuildOut {
-            next_seq: rv.next_seq,
-            events,
-            raw,
-        }))
+        Ok(Some(ScopeLogBuildOut { next_seq: rv.next_seq, events, raw }))
     })
 }
 
@@ -624,16 +560,12 @@ pub fn collect_preagg_corrs_bfs<H: ResolveHost>(
         if find_output(host, rv.out_idx, part_gen).is_none() {
             return Ok(None);
         }
-        let mut out = PreaggCorrsOut {
-            complete: true,
-            ..Default::default()
-        };
+        let mut out = PreaggCorrsOut { complete: true, ..Default::default() };
         let mut visited = HashSet::new();
         let mut queue = VecDeque::new();
         visited.insert(part_gen);
         queue.push_back(part_gen);
-        let fold_mask =
-            SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED;
+        let fold_mask = SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED;
 
         while let Some(cur) = queue.pop_front() {
             let Some((cdir_u, _)) = find_output(host, rv.out_idx, cur) else {
@@ -659,11 +591,7 @@ pub fn collect_preagg_corrs_bfs<H: ResolveHost>(
                 }
                 let off = c.payload_off as usize;
                 let len = c.payload_len as usize;
-                if len == 0
-                    || off
-                        .checked_add(len)
-                        .is_none_or(|e| e > ev.corr_payload.len())
-                {
+                if len == 0 || off.checked_add(len).is_none_or(|e| e > ev.corr_payload.len()) {
                     out.complete = false;
                     continue;
                 }
@@ -674,8 +602,7 @@ pub fn collect_preagg_corrs_bfs<H: ResolveHost>(
                 }
                 let mut nc = *c;
                 nc.payload_off = out.payload.len() as u32;
-                out.payload
-                    .extend_from_slice(&ev.corr_payload[off..off + len]);
+                out.payload.extend_from_slice(&ev.corr_payload[off..off + len]);
                 out.payload.resize(out.payload.len() + (stride - len), 0);
                 out.corrs.push(nc);
             }
@@ -693,10 +620,7 @@ pub fn collect_preagg_corrs_bfs<H: ResolveHost>(
 }
 
 /// Returns the max `seq` in `dir` whose `manifest_after <= max_manifest_version`.
-pub fn max_seq_at_manifest_version(
-    dir: &[SiftTransformDirEntry],
-    max_manifest_version: u64,
-) -> u64 {
+pub fn max_seq_at_manifest_version(dir: &[SiftTransformDirEntry], max_manifest_version: u64) -> u64 {
     if max_manifest_version == 0 {
         return 0;
     }
@@ -775,16 +699,7 @@ where
             newly_named,
         });
     }
-    let kept_dir: Vec<_> = (keep.iter().enumerate())
-        .into_iter()
-        .filter_map(|(i, &k)| (k).then(|| rv.dir[i]))
-        .collect();
+    let kept_dir: Vec<_> = (keep.iter().enumerate()).into_iter().filter_map(|(i, &k)| (k).then(|| rv.dir[i])).collect();
     let (_, kept_out_idx) = prune_compact_out_idx(&keep, &rv.out_idx);
-    Ok(PrunePlanOut {
-        changed: true,
-        retired_seq,
-        kept_dir,
-        kept_out_idx,
-        newly_named,
-    })
+    Ok(PrunePlanOut { changed: true, retired_seq, kept_dir, kept_out_idx, newly_named })
 }

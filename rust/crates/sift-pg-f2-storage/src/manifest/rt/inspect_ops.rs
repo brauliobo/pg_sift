@@ -12,8 +12,8 @@ use sift_abi::handles::StatusRow;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_col_am::am_orch::make_sqlstate;
 use sift_f2_manifest::inspect::{
-    compute_maintain_result, compute_status_bytes, due_name, extract_live_pend_tids,
-    part_section_sizes, stamp_quarantine_meta_page, tally_part_levels,
+    compute_maintain_result, compute_status_bytes, due_name, extract_live_pend_tids, part_section_sizes,
+    stamp_quarantine_meta_page, tally_part_levels,
 };
 use sift_f2_manifest::wire::{SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::BLCKSZ;
@@ -76,8 +76,7 @@ fn tally_one_partition(
     let mut dirty_del = 0i64;
     let mut pend_px = ptr::null_mut();
     if tail.pd_head != INVALID_BLOCK_NUMBER {
-        let (raw_ptr, raw_n) =
-            unsafe { sift_f2i_pg_pend_read_live_try(rel, e.part_id, tail.pd_head)? };
+        let (raw_ptr, raw_n) = unsafe { sift_f2i_pg_pend_read_live_try(rel, e.part_id, tail.pd_head)? };
         let raw_slice = if raw_ptr.is_null() || raw_n <= 0 {
             &[]
         } else {
@@ -111,9 +110,8 @@ fn tally_one_partition(
     t.cold_parts += cold;
     for p in parts {
         if (p.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-            let (secs, nsec, stream_bytes, ngranules, dirty) = unsafe {
-                sift_f2i_pg_part_open_inspect_try(rel, e.part_id as u32, p, pend_px.cast())?
-            };
+            let (secs, nsec, stream_bytes, ngranules, dirty) =
+                unsafe { sift_f2i_pg_part_open_inspect_try(rel, e.part_id as u32, p, pend_px.cast())? };
             let sec_slice = unsafe { opt_slice(secs, nsec.max(0) as usize) };
             let (d, s, sl) = part_section_sizes(sec_slice, stream_bytes);
             t.data_bytes += d;
@@ -131,15 +129,9 @@ fn tally_one_partition(
     }
     if tail.pd_head != INVALID_BLOCK_NUMBER {
         let pd_pages = unsafe { sift_f2i_pg_pend_del_pages_try(rel, e.part_id, tail.pd_head)? };
-        t.due_note(if pd_pages >= SIFT_PEND_DEL_FOLD_PAGES {
-            DUE_PEND_DEL
-        } else {
-            DUE_PEND_DEL_SHORT
-        });
+        t.due_note(if pd_pages >= SIFT_PEND_DEL_FOLD_PAGES { DUE_PEND_DEL } else { DUE_PEND_DEL_SHORT });
     }
-    if tail.has_col_delta
-        && unsafe { sift_f2i_pg_fold_due_try(rel, &tail.col_delta, e.total_bytes)? }
-    {
+    if tail.has_col_delta && unsafe { sift_f2i_pg_fold_due_try(rel, &tail.col_delta, e.total_bytes)? } {
         t.due_note(DUE_COL_DELTA_FOLD);
     }
     if (e.flags & SIFT_PARTENTRY_SPLITTING) != 0 {
@@ -172,19 +164,12 @@ fn tally_one_partition(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_f2_fill(
-    row: *mut StatusRow,
-    r: *const CInspectRelation,
-    sp: *const CInspectSpace,
-) {
+pub unsafe extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspectRelation, sp: *const CInspectSpace) {
     let (rel, space) = unsafe { ((*r).rel, &*sp) };
     pg_call_res(rel, || {
         let meta = col_meta_read(rel)?;
         let crowded = unsafe { sift_f2i_pg_l0_crowded_try(rel)? };
-        let mut t = F2Tally {
-            l0_crowded: crowded,
-            ..F2Tally::default()
-        };
+        let mut t = F2Tally { l0_crowded: crowded, ..F2Tally::default() };
         let count = inspect_partitions_with(rel, true, |e, tail, parts| {
             tally_one_partition(&mut t, rel, e, tail, parts)?;
             Ok(true)
@@ -205,9 +190,8 @@ pub unsafe extern "C" fn sift_rs_f2_fill(
                 continue;
             }
             t.scopes += 1;
-            let (sbytes, stale) = unsafe {
-                sift_f2i_pg_scope_inspect_try(rel, sr.header_blk, sr.meta_gen, sr.scope_ord)?
-            };
+            let (sbytes, stale) =
+                unsafe { sift_f2i_pg_scope_inspect_try(rel, sr.header_blk, sr.meta_gen, sr.scope_ord)? };
             t.scope_bytes += sbytes as i64;
             if stale {
                 t.stale_scopes += 1;
@@ -247,11 +231,7 @@ pub unsafe extern "C" fn sift_rs_f2_fill(
             granules: t.granules,
             dirty_rows: t.dirty_rows,
             scopes: t.scopes as i16,
-            due_name: if t.due != DUE_NONE {
-                due_cstr(t.due)
-            } else {
-                ptr::null()
-            },
+            due_name: if t.due != DUE_NONE { due_cstr(t.due) } else { ptr::null() },
             maint_failures: meta.failures_consec as i32,
             last_maint_at: meta.maint_ok_at,
             dirty_granules: t.dirty_granules,
@@ -281,10 +261,7 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
             if !col && rel_info.am != SIFT_API_TABLE {
                 return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
                     sqlstate: make_sqlstate(b'4', b'2', b'8', b'0', b'9') as u32,
-                    msg: format!(
-                        "\"{}\" is not a sift_col index or a sift_table",
-                        rel_name_str(rel)
-                    ),
+                    msg: format!("\"{}\" is not a sift_col index or a sift_table", rel_name_str(rel)),
                     detail: String::new(),
                     hint: String::new(),
                 }));
@@ -319,14 +296,8 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
             drop(_ul);
             out.blocks_before = b_blks;
             out.blocks_after = a_blks;
-            let (dead_rows, promoted, merged) = compute_maintain_result(
-                b_dead,
-                a_dead,
-                b_cnt.slabs,
-                a_cnt.slabs,
-                b_cnt.parts,
-                a_cnt.parts,
-            );
+            let (dead_rows, promoted, merged) =
+                compute_maintain_result(b_dead, a_dead, b_cnt.slabs, a_cnt.slabs, b_cnt.parts, a_cnt.parts);
             out.dead_rows = dead_rows;
             out.promoted = promoted;
             out.merged = merged;
@@ -334,13 +305,8 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_f2_progress_total(
-    rel: *mut sift_abi::HostRel,
-    _promote: bool,
-) -> i64 {
-    pg_call_res(rel, || {
-        Ok(inspect_partitions_with(rel, false, |_, _, _| Ok(true))?.parts)
-    })
+pub unsafe extern "C" fn sift_rs_f2_progress_total(rel: *mut sift_abi::HostRel, _promote: bool) -> i64 {
+    pg_call_res(rel, || Ok(inspect_partitions_with(rel, false, |_, _, _| Ok(true))?.parts))
 }
 pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
     rel: *mut sift_abi::HostRel,
@@ -354,11 +320,7 @@ pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
                 let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?;
                 let mut xlog = PgXlog::start(rel, INVALID_BUFFER)?;
                 let page = xlog.register_owned(buf, 0)?;
-                let r_str = if reason.is_null() {
-                    ""
-                } else {
-                    CStr::from_ptr(reason).to_str().unwrap_or("")
-                };
+                let r_str = if reason.is_null() { "" } else { CStr::from_ptr(reason).to_str().unwrap_or("") };
                 let arr = &mut *page.cast::<[u8; BLCKSZ]>();
                 stamp_quarantine_meta_page(arr, sqlerrcode, r_str);
                 xlog.finish()?;

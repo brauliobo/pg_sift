@@ -30,11 +30,7 @@ impl<'a, T: ?Sized> PgBox<'a, T> {
     /// no other owner or live borrow, and belongs to a context that is not reset for `'a`.
     #[inline]
     pub unsafe fn from_raw(ptr: *mut T) -> Option<Self> {
-        NonNull::new(ptr).map(|ptr| Self {
-            ptr,
-            context: PhantomData,
-            owned: PhantomData,
-        })
+        NonNull::new(ptr).map(|ptr| Self { ptr, context: PhantomData, owned: PhantomData })
     }
 
     #[inline]
@@ -90,28 +86,16 @@ impl<'a> McxtRef<'a> {
         let ptr = self.allocate::<T>(1, false)?;
         // SAFETY: one aligned slot is uniquely owned and not yet initialized.
         unsafe { ptr.write(value) };
-        Ok(PgBox {
-            ptr,
-            context: PhantomData,
-            owned: PhantomData,
-        })
+        Ok(PgBox { ptr, context: PhantomData, owned: PhantomData })
     }
 
     pub fn zeroed<T: FromZeros>(self) -> Result<PgBox<'a, T>, SiftError> {
-        Ok(PgBox {
-            ptr: self.allocate::<T>(1, true)?,
-            context: PhantomData,
-            owned: PhantomData,
-        })
+        Ok(PgBox { ptr: self.allocate::<T>(1, true)?, context: PhantomData, owned: PhantomData })
     }
 
     pub fn zeroed_slice<T: FromZeros>(self, len: usize) -> Result<PgSlice<'a, T>, SiftError> {
         let ptr = self.allocate::<T>(len, true)?;
-        Ok(PgBox {
-            ptr: NonNull::slice_from_raw_parts(ptr, len),
-            context: PhantomData,
-            owned: PhantomData,
-        })
+        Ok(PgBox { ptr: NonNull::slice_from_raw_parts(ptr, len), context: PhantomData, owned: PhantomData })
     }
 
     pub fn copy_slice<T: Copy>(self, values: &[T]) -> Result<PgSlice<'a, T>, SiftError> {

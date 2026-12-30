@@ -10,9 +10,7 @@ pub(crate) const RELOC_MIN_BLOCKS: u64 = 256 * 1024 * 1024 / BLCKSZ as u64;
 
 /// Whether a file's total reusable space justifies tail compaction.
 pub const fn worth_shrinking(hw: u32, reusable: u64) -> bool {
-    hw > 0
-        && (reusable >= RELOC_MIN_BLOCKS
-            || reusable.saturating_mul(100) >= (hw as u64) * (PIECES_PCT as u64))
+    hw > 0 && (reusable >= RELOC_MIN_BLOCKS || reusable.saturating_mul(100) >= (hw as u64) * (PIECES_PCT as u64))
 }
 
 /// What one holder of blocks spans (`SiftTailSpan`).
@@ -64,10 +62,7 @@ impl Part<'_> {
 /// The holders that reach farthest, when they alone pin the mark and the free
 /// extents hold them; `found` says whether moving them saves enough.
 pub fn pick(span: &[Span], hw: u32, free_blocks: u64, min_gap: u32) -> (Pick, bool) {
-    let mut out = Pick {
-        top: -1,
-        ..Pick::default()
-    };
+    let mut out = Pick { top: -1, ..Pick::default() };
     let mut order: Vec<usize> = (0..span.len()).collect();
     sift_host::sort::sort_by_key(&mut order[..], |&i| core::cmp::Reverse(span[i].hi));
     let Some(&first) = order.first() else {

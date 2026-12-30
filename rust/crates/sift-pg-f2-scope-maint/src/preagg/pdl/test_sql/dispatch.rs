@@ -8,18 +8,10 @@ fn with_derived_ledger<R>(
     oid: u32,
     lock: u64,
     guard_horizon: bool,
-    f: impl FnOnce(
-        *mut sift_abi::HostRel,
-        &mut CColMetaPageData,
-        &mut SiftDerivedLedger,
-    ) -> Result<R, SiftError>,
+    f: impl FnOnce(*mut sift_abi::HostRel, &mut CColMetaPageData, &mut SiftDerivedLedger) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
     let index = sift_pdl_pg_index_open(u64::from(oid), lock, u64::from(true))?;
-    let guarded = if guard_horizon {
-        sift_pdl_pg_horizon_read_guard(index)? != 0
-    } else {
-        false
-    };
+    let guarded = if guard_horizon { sift_pdl_pg_horizon_read_guard(index)? != 0 } else { false };
     let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
     sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
     let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
@@ -39,22 +31,13 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let mut o = [0u64; 2];
             sift_pdl_dependency_stats(
                 o.as_mut_ptr().cast(),
-                if args[0] != 0 {
-                    1usize as *const c_void
-                } else {
-                    ptr::null()
-                },
+                if args[0] != 0 { 1usize as *const c_void } else { ptr::null() },
             );
             cstr_text_datum(&format!("{}|{}", o[0], o[1]))
         }
         1 => {
             let v = unsafe {
-                let arr = [
-                    sift_merge_width,
-                    sift_link_reused,
-                    sift_link_streamed,
-                    sift_retired_peak,
-                ];
+                let arr = [sift_merge_width, sift_link_reused, sift_link_streamed, sift_retired_peak];
                 sift_merge_width = 0;
                 sift_link_reused = 0;
                 sift_link_streamed = 0;
@@ -65,11 +48,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
         }
         2 => {
             let v = unsafe {
-                let arr = [
-                    sift_test_dirty_plan_builds,
-                    sift_test_full_ledger_walks,
-                    sift_test_epoch_pages_read,
-                ];
+                let arr = [sift_test_dirty_plan_builds, sift_test_full_ledger_walks, sift_test_epoch_pages_read];
                 sift_test_dirty_plan_builds = 0;
                 sift_test_full_ledger_walks = 0;
                 sift_test_epoch_pages_read = 0;
@@ -113,17 +92,9 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             result_row(fcinfo, &v, &[false; 7])
         }
         6 => {
-            let ledger =
-                with_derived_ledger(args[0] as u32, PDL_ACCESS_SHARE_LOCK, true, |_, _, l| {
-                    Ok(*l)
-                })?;
+            let ledger = with_derived_ledger(args[0] as u32, PDL_ACCESS_SHARE_LOCK, true, |_, _, l| Ok(*l))?;
             if ledger.validated.count != 1 || ledger.n == 0 {
-                ereport_err(
-                    PDL_ERR_INVALID_PARAM,
-                    "expected one validated source",
-                    None,
-                    None,
-                )?;
+                ereport_err(PDL_ERR_INVALID_PARAM, "expected one validated source", None, None)?;
             }
             let link = unsafe { &(*ledger.records.add((ledger.n - 1) as usize)).link };
             let epoch = unsafe { &*ledger.epochs };
@@ -136,101 +107,62 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
         }
         7 => {
             let legacy = args[1] as i32;
-            with_derived_ledger(
-                args[0] as u32,
-                PDL_SHARE_UPDATE_EXCL_LOCK,
-                false,
-                |index, meta, ledger| {
-                    let am = rel_am(index.cast_const().cast());
-                    if am != sift_pdl_proj_am() && am != sift_pdl_preagg_am() {
-                        ereport_err(
-                            PDL_ERR_WRONG_OBJ_TYPE,
-                            "expected a projection or preaggregate",
-                            None,
-                            None,
-                        )?;
-                    }
-                    if legacy != 0 {
-                        let mut next = *ledger;
-                        next.legacy = legacy;
-                        next.validated = Default::default();
-                        let mut gbuf = [0u64; 175];
-                        sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
-                        unsafe {
-                            sift_derived_ledger_write(
-                                index.cast(),
-                                &next,
-                                ledger,
-                                gbuf.as_mut_ptr().cast(),
-                            )
-                        };
-                        let _ = sift_pdl_pg_col_meta_read(
-                            index,
-                            (meta as *mut CColMetaPageData).cast(),
-                        )?;
-                        unsafe {
-                            sift_derived_ledger_read(
-                                index.cast(),
-                                (meta as *const CColMetaPageData).cast(),
-                                ledger,
-                                false,
-                            )
-                        };
-                    }
-                    Ok(if ledger.v3 {
-                        60
-                    } else if ledger.keyed {
-                        22
-                    } else if ledger.directory {
-                        21
-                    } else {
-                        20
-                    })
-                },
-            )
+            with_derived_ledger(args[0] as u32, PDL_SHARE_UPDATE_EXCL_LOCK, false, |index, meta, ledger| {
+                let am = rel_am(index.cast_const().cast());
+                if am != sift_pdl_proj_am() && am != sift_pdl_preagg_am() {
+                    ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a projection or preaggregate", None, None)?;
+                }
+                if legacy != 0 {
+                    let mut next = *ledger;
+                    next.legacy = legacy;
+                    next.validated = Default::default();
+                    let mut gbuf = [0u64; 175];
+                    sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
+                    unsafe { sift_derived_ledger_write(index.cast(), &next, ledger, gbuf.as_mut_ptr().cast()) };
+                    let _ = sift_pdl_pg_col_meta_read(index, (meta as *mut CColMetaPageData).cast())?;
+                    unsafe {
+                        sift_derived_ledger_read(index.cast(), (meta as *const CColMetaPageData).cast(), ledger, false)
+                    };
+                }
+                Ok(if ledger.v3 {
+                    60
+                } else if ledger.keyed {
+                    22
+                } else if ledger.directory {
+                    21
+                } else {
+                    20
+                })
+            })
         }
-        8 => with_derived_ledger(
-            args[0] as u32,
-            PDL_SHARE_UPDATE_EXCL_LOCK,
-            false,
-            |index, _, ledger| {
-                if rel_am(index.cast_const().cast()) != sift_pdl_scope_am() {
-                    ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a scope", None, None)?;
+        8 => with_derived_ledger(args[0] as u32, PDL_SHARE_UPDATE_EXCL_LOCK, false, |index, _, ledger| {
+            if rel_am(index.cast_const().cast()) != sift_pdl_scope_am() {
+                ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a scope", None, None)?;
+            }
+            let mut next = *ledger;
+            next.links_base_rows = false;
+            next.header.total_linked_rows = 0;
+            for rec in unsafe { opt_slice(ledger.records, ledger.n.max(0) as usize) } {
+                if rec.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
+                    next.header.total_linked_rows += rec.part.nrows;
                 }
-                let mut next = *ledger;
-                next.links_base_rows = false;
-                next.header.total_linked_rows = 0;
-                for rec in unsafe { opt_slice(ledger.records, ledger.n.max(0) as usize) } {
-                    if rec.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
-                        next.header.total_linked_rows += rec.part.nrows;
-                    }
-                }
-                let mut gbuf = [0u8; 1400];
-                sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
-                unsafe {
-                    sift_derived_ledger_write(index.cast(), &next, ledger, gbuf.as_mut_ptr().cast())
-                };
-                Ok(next.header.total_linked_rows)
-            },
-        ),
+            }
+            let mut gbuf = [0u8; 1400];
+            sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
+            unsafe { sift_derived_ledger_write(index.cast(), &next, ledger, gbuf.as_mut_ptr().cast()) };
+            Ok(next.header.total_linked_rows)
+        }),
         9 => {
             let v = unsafe {
-                [
-                    sift_derived_request_keys,
-                    sift_test_derived_plan_hydrations,
-                    sift_test_derived_l1_parts_walked,
-                ]
+                [sift_derived_request_keys, sift_test_derived_plan_hydrations, sift_test_derived_l1_parts_walked]
             };
             result_row(fcinfo, &v, &[false; 3])
         }
         10 | 11 | 12 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let rsi = f2t_srf_begin_rs(fcinfo)?;
-            let mut ctx = ListVisitCtx {
-                mode: id - 10,
-                rsi: rsi.cast(),
-                paired: id == 10 && nargs > 1 && args[1] != 0,
-            };
+            let mut ctx =
+                ListVisitCtx { mode: id - 10, rsi: rsi.cast(), paired: id == 10 && nargs > 1 && args[1] != 0 };
             sift_pdl_pg_test_for_each_part(rel, ptr::null_mut(), (&raw mut ctx).cast())?;
             sift_pdl_pg_index_close(rel.cast(), PDL_NO_LOCK)?;
             Ok(0)
@@ -267,30 +199,15 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                         &raw mut r.pred_measure_decodes_skipped,
                         &raw mut r.pred_measure_decodes_unnecessary,
                     ],
-                    16 => q!(
-                        prior_payload_opens,
-                        base_rows_rescanned,
-                        payload_bytes_written,
-                        summary_granules_reused
-                    ),
+                    16 => q!(prior_payload_opens, base_rows_rescanned, payload_bytes_written, summary_granules_reused),
                     17 => q!(
                         contrib_children_merged,
                         unchanged_payload_bytes_rewritten,
                         base_granules_decoded,
                         payload_bytes_written
                     ),
-                    19 => q!(
-                        blocks_read,
-                        blocks_pruned,
-                        stream_bytes_decoded,
-                        svec_dict32_batches
-                    ),
-                    _ => q!(
-                        raw_cube_reads,
-                        deps_sec_validations,
-                        rdep_payload_evals,
-                        rdep_parts_written
-                    ),
+                    19 => q!(blocks_read, blocks_pruned, stream_bytes_decoded, svec_dict32_batches),
+                    _ => q!(raw_cube_reads, deps_sec_validations, rdep_payload_evals, rdep_parts_written),
                 }
             };
             return_stats_ptrs(fcinfo, &ptrs, args[0] != 0)
@@ -299,8 +216,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let rsi = f2t_srf_begin_rs(fcinfo)?;
             if id == 18 {
-                let mut agg =
-                    [crate::f2::preagg::api::test_stats::CPreaggBreakdownAgg::default(); 2];
+                let mut agg = [crate::f2::preagg::api::test_stats::CPreaggBreakdownAgg::default(); 2];
                 unsafe { sift_rs_test_preagg_storage_breakdown(rel.cast(), agg.as_mut_ptr()) };
                 for (a, name) in agg.iter().zip(["SEC_PREAGG", "SEC_PREAGG_ROLLUP"]) {
                     if a.parts == 0 {
@@ -345,40 +261,24 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let mut vals = [0i64; 7];
             let fb = unsafe { sift_preagg_refresh_stats.contrib_tree_fallbacks };
-            unsafe {
-                sift_rs_test_preagg_contrib_tree_state(
-                    rel.cast(),
-                    fb,
-                    opt_slice_mut(vals.as_mut_ptr(), 7),
-                )
-            };
+            unsafe { sift_rs_test_preagg_contrib_tree_state(rel.cast(), fb, opt_slice_mut(vals.as_mut_ptr(), 7)) };
             sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             return_i64_row_rs(fcinfo, &vals)
         }
         23 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let mut vals = [0i64; 6];
-            unsafe {
-                sift_rs_test_derived_granule_coverage(
-                    rel.cast(),
-                    args[1],
-                    opt_slice_mut(vals.as_mut_ptr(), 6),
-                )
-            };
+            unsafe { sift_rs_test_derived_granule_coverage(rel.cast(), args[1], opt_slice_mut(vals.as_mut_ptr(), 6)) };
             sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             return_i64_row_rs(fcinfo, &vals)
         }
         24 | 26 | 27 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let rsi = f2t_srf_begin_rs(fcinfo)?;
-            let run_cb =
-                |cb: *mut c_void, arg: *mut c_void| sift_pdl_pg_test_for_each_part(rel, cb, arg);
+            let run_cb = |cb: *mut c_void, arg: *mut c_void| sift_pdl_pg_test_for_each_part(rel, cb, arg);
             if id == 24 {
                 let mut t = crate::f2::preagg::api::test_oracle::CCheckTally::default();
-                run_cb(
-                    sift_rs_test_preagg_check_part as *mut c_void,
-                    (&raw mut t).cast(),
-                )?;
+                run_cb(sift_rs_test_preagg_check_part as *mut c_void, (&raw mut t).cast())?;
                 let v = [
                     t.parts as u32 as u64,
                     t.with_preagg as u32 as u64,
@@ -390,14 +290,9 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 ];
                 f2t_srf_put_rs(rsi.cast(), &v, &[false; 7])?;
             } else if id == 26 {
-                let mut arg = crate::f2::preagg::api::test_oracle::CPreaggIndexArg {
-                    dim: args[1] as i32,
-                    ..Default::default()
-                };
-                run_cb(
-                    sift_rs_test_preagg_index_part as *mut c_void,
-                    (&raw mut arg).cast(),
-                )?;
+                let mut arg =
+                    crate::f2::preagg::api::test_oracle::CPreaggIndexArg { dim: args[1] as i32, ..Default::default() };
+                run_cb(sift_rs_test_preagg_index_part as *mut c_void, (&raw mut arg).cast())?;
                 let v = [
                     arg.nparts as u32 as u64,
                     arg.tally.granules as u32 as u64,
@@ -414,10 +309,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     nullcol: args[3] as i32,
                     ..Default::default()
                 };
-                run_cb(
-                    sift_rs_test_preagg_excl_part as *mut c_void,
-                    (&raw mut arg).cast(),
-                )?;
+                run_cb(sift_rs_test_preagg_excl_part as *mut c_void, (&raw mut arg).cast())?;
                 let v = [
                     arg.tally.granules as u32 as u64,
                     arg.tally.with_excl as u32 as u64,
@@ -444,25 +336,12 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let pid = unsafe { core::ptr::read_unaligned(entry.as_ptr().cast::<u64>()) } as u32;
             let mut out = crate::f2::preagg::api::test_stats::CTestPreaggRunOut::default();
             if !unsafe { sift_rs_test_f2_preagg_run(rel.cast(), d, pid, g, &mut out) } {
-                ereport_err(
-                    0,
-                    &format!("the part has no pre-aggregate or no dead rows in granule {g}"),
-                    None,
-                    None,
-                )?;
+                ereport_err(0, &format!("the part has no pre-aggregate or no dead rows in granule {g}"), None, None)?;
             }
             let res = if out.fallback {
-                format!(
-                    "fallback ndead={} rows={} delta_ok={}",
-                    out.ndead, out.nrows, out.delta_ok
-                )
+                format!("fallback ndead={} rows={} delta_ok={}", out.ndead, out.nrows, out.delta_ok)
             } else {
-                format!(
-                    "delta ok={} cells={} live={}",
-                    if out.ok { "true" } else { "false" },
-                    out.cells,
-                    out.live
-                )
+                format!("delta ok={} cells={} live={}", if out.ok { "true" } else { "false" }, out.cells, out.live)
             };
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&res)
@@ -479,11 +358,8 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 elems.push(unsafe { *c.add(i) });
             }
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
-            let arr = sift_pdl_pg_construct_array_builtin(
-                nc as i64,
-                elems.as_mut_ptr().cast(),
-                u64::from(PDL_INT8OID),
-            )?;
+            let arr =
+                sift_pdl_pg_construct_array_builtin(nc as i64, elems.as_mut_ptr().cast(), u64::from(PDL_INT8OID))?;
             Ok(arr)
         }
         29 => {
@@ -549,11 +425,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             ];
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
 
-            let rr = sift_pdl_pg_f2t_record_result(
-                fcinfo.cast(),
-                v.as_ptr().cast(),
-                [false; 13].as_ptr().cast(),
-            )?;
+            let rr = sift_pdl_pg_f2t_record_result(fcinfo.cast(), v.as_ptr().cast(), [false; 13].as_ptr().cast())?;
             Ok(rr)
         }
         30 => {
@@ -562,20 +434,11 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.cast(), rel)?;
             let gens = cg.1;
             let ng = cg.0;
-            sift_pdl_pg_f2t_require_nonnull(
-                4,
-                fcinfo.cast(),
-                c"deleted_meanwhile".as_ptr().cast(),
-            )?;
+            sift_pdl_pg_f2t_require_nonnull(4, fcinfo.cast(), c"deleted_meanwhile".as_ptr().cast())?;
             sift_pdl_pg_f2t_arg_bound(2, fcinfo.cast(), lo.as_mut_ptr().cast())?;
             if nargs > 5 && !isnull[5] && args[5] != 0 {
                 if ng == 0 {
-                    ereport_err(
-                        PDL_ERR_INVALID_PARAM,
-                        "sift: generations array must not be empty",
-                        None,
-                        None,
-                    )?;
+                    ereport_err(PDL_ERR_INVALID_PARAM, "sift: generations array must not be empty", None, None)?;
                 }
                 sift_pdl_pg_compact_test_delete_aborted(
                     i64::from(args[4] as i32),
@@ -651,9 +514,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let rel = f2t_open_index_rs(fcinfo, PDL_ROW_EXCL_LOCK)?;
             let n = args[1] as i32;
             let ts = sift_pdl_pg_test_spec(i64::from(n), rel)?;
-            let part = unsafe {
-                crate::host::sift_part_open(rel.cast(), ts.0 as u32, ts.1, 1).cast::<CPart>()
-            };
+            let part = unsafe { crate::host::sift_part_open(rel.cast(), ts.0 as u32, ts.1, 1).cast::<CPart>() };
             let (mut good, mut strides) = (0i32, 0i32);
             unsafe { sift_rs_test_f2_tstride_verify(rel.cast(), part, n, &mut good, &mut strides) };
             let mut nb = 0i32;
@@ -661,9 +522,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             unsafe { crate::host::sift_fsm_release(rel.cast(), blocks, nb, 0) };
             let ngran = unsafe { (*part).hdr.ngranules };
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
-            cstr_text_datum(&format!(
-                "granules={ngran} verified={good} strides={strides}"
-            ))
+            cstr_text_datum(&format!("granules={ngran} verified={good} strides={strides}"))
         }
         33 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
@@ -679,11 +538,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 d[i] = by_level[i] as u64;
             }
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
-            let arr = sift_pdl_pg_construct_array_builtin(
-                8,
-                d.as_mut_ptr().cast(),
-                u64::from(PDL_INT8OID),
-            )?;
+            let arr = sift_pdl_pg_construct_array_builtin(8, d.as_mut_ptr().cast(), u64::from(PDL_INT8OID))?;
             Ok(arr)
         }
         34 => {
@@ -693,14 +548,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let mut out = String::new();
             for i in 0..(n as usize) {
                 let mut ng = 0u32;
-                let crc = unsafe {
-                    sift_rs_test_f2_part_digest_one(
-                        rel.cast(),
-                        parts.add(i),
-                        args[1] as u32,
-                        &mut ng,
-                    )
-                };
+                let crc = unsafe { sift_rs_test_f2_part_digest_one(rel.cast(), parts.add(i), args[1] as u32, &mut ng) };
                 if i > 0 {
                     out.push(',');
                 }
@@ -728,11 +576,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let ts = sift_pdl_pg_text_to_cstring(args[1])?;
             let op = unsafe { cstr_to_str(ts) };
-            let loc = [
-                sift_pdl_tablespace(rel.cast()),
-                sift_pdl_database(rel.cast()),
-                sift_pdl_rel_number(rel.cast()),
-            ];
+            let loc = [sift_pdl_tablespace(rel.cast()), sift_pdl_database(rel.cast()), sift_pdl_rel_number(rel.cast())];
             let r: i64 = match op {
                 "add" => {
                     sift_pdl_pg_qset_add(rel)?;

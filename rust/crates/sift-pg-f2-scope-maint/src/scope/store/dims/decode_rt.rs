@@ -5,20 +5,18 @@ use crate::f2::scope::common::{
 };
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::{
-    CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, sift_pg_granule_ints,
-    sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_rowbuf_is_group,
-    sift_pg_slot_phys_direct,
+    CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_str_codes,
+    sift_pg_granule_strs, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
 };
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::dims::ent_slot::{
-    sift_rs_f2b_decode_arr_flags_cells, sift_rs_f2b_decode_arr_flags_coded,
-    sift_rs_f2b_decode_dict_coded, sift_rs_f2b_decode_int_dim, sift_rs_f2b_decode_key_exists,
-    sift_rs_f2b_dim_slab_arr_exact, sift_rs_f2b_dim_slab_dict_exact, sift_rs_f2b_match_flag_bits,
+    sift_rs_f2b_decode_arr_flags_cells, sift_rs_f2b_decode_arr_flags_coded, sift_rs_f2b_decode_dict_coded,
+    sift_rs_f2b_decode_int_dim, sift_rs_f2b_decode_key_exists, sift_rs_f2b_dim_slab_arr_exact,
+    sift_rs_f2b_dim_slab_dict_exact, sift_rs_f2b_match_flag_bits,
 };
 use crate::scope::store::dims::p1::CSiftScopeDimPlan;
 use crate::scope::store::dims::rt::{
-    doc_present_leaf, sift_f2s_plan_dict_find, sift_pg_w4_cdict_create, sift_pg_w4_cdict_intern,
-    sift_pg_w4_decode_keyp,
+    doc_present_leaf, sift_f2s_plan_dict_find, sift_pg_w4_cdict_create, sift_pg_w4_cdict_intern, sift_pg_w4_decode_keyp,
 };
 use crate::scope::store::list::meas_rt::CScopeRows;
 use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
@@ -35,11 +33,7 @@ unsafe fn for_each_selected_dim(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     dim_mask: u32,
-    mut f: impl FnMut(
-        usize,
-        &crate::scope::store::cfg::structs::CScopeDimDesc,
-        i32,
-    ) -> Result<(), sift_host::SiftError>,
+    mut f: impl FnMut(usize, &crate::scope::store::cfg::structs::CScopeDimDesc, i32) -> Result<(), sift_host::SiftError>,
 ) {
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
@@ -51,13 +45,7 @@ unsafe fn for_each_selected_dim(
                 }
                 let desc = &sc.dim_desc[d];
                 let mut phys = -1i32;
-                sift_pg_slot_phys_direct(
-                    p_ptr,
-                    s_ptr.cast(),
-                    i32::from(desc.leaf),
-                    false,
-                    &mut phys,
-                )?;
+                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), i32::from(desc.leaf), false, &mut phys)?;
                 f(d, desc, phys)?;
             }
             Ok(())
@@ -104,11 +92,8 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
             {
                 crate::pg_try_fn(p.rel, || {
                     Phase::CanonPlanOf.visit();
-                    let pl = crate::f2::scope::store::common::host_palloc(
-                        size_of::<CSiftScopeDimPlan>(),
-                        true,
-                    )?
-                    .cast::<CSiftScopeDimPlan>();
+                    let pl = crate::f2::scope::store::common::host_palloc(size_of::<CSiftScopeDimPlan>(), true)?
+                        .cast::<CSiftScopeDimPlan>();
                     if pl.is_null() {
                         return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                     }
@@ -117,44 +102,28 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                     let pl_ref = &mut *pl;
                     sift_pg_w4_cdict_create(cx, &mut pl_ref.lookup)?;
                     let cap = n.max(1) as usize;
-                    let ds = crate::f2::scope::store::common::host_palloc(
-                        cap * size_of::<*mut c_char>(),
-                        false,
-                    )?
-                    .cast::<*mut c_char>();
-                    let dl =
-                        crate::f2::scope::store::common::host_palloc(cap * 4, false)?.cast::<u32>();
+                    let ds = crate::f2::scope::store::common::host_palloc(cap * size_of::<*mut c_char>(), false)?
+                        .cast::<*mut c_char>();
+                    let dl = crate::f2::scope::store::common::host_palloc(cap * 4, false)?.cast::<u32>();
                     if ds.is_null() || dl.is_null() {
                         return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                     }
                     pl_ref.dict_str = ds;
                     pl_ref.dict_len = dl;
                     for c in 0..n {
-                        let (mut owned, mut s_p, mut slen) =
-                            (ptr::null_mut::<c_char>(), ptr::null::<c_char>(), 0u32);
-                        sift_rs_f2a_scope_dict_get(
-                            p.meta.cast(),
-                            c,
-                            &mut slen,
-                            &mut owned,
-                            &mut s_p,
-                        )?;
+                        let (mut owned, mut s_p, mut slen) = (ptr::null_mut::<c_char>(), ptr::null::<c_char>(), 0u32);
+                        sift_rs_f2a_scope_dict_get(p.meta.cast(), c, &mut slen, &mut owned, &mut s_p)?;
                         *dl.add(c as usize) = slen;
                         let mut interned = 0u32;
                         sift_pg_w4_cdict_intern(pl_ref.lookup, s_p, slen, &mut interned)?;
                         if interned != c {
-                            return sift_pg_invariant_fail(
-                                c"scope object: repeated dictionary string".as_ptr(),
-                            );
+                            return sift_pg_invariant_fail(c"scope object: repeated dictionary string".as_ptr());
                         }
                         *ds.add(c as usize) = if !owned.is_null() {
                             owned
                         } else {
-                            let cp = crate::f2::scope::store::common::host_palloc(
-                                (slen as usize) + 1,
-                                false,
-                            )?
-                            .cast::<c_char>();
+                            let cp = crate::f2::scope::store::common::host_palloc((slen as usize) + 1, false)?
+                                .cast::<c_char>();
                             if cp.is_null() {
                                 return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                             }
@@ -176,18 +145,10 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
         p.dim_plan.cast()
     }
 }
-pub(crate) unsafe fn sift_f2s_dim_canon_str(
-    p: *mut CScopeParts,
-    s: *const c_char,
-    len: u32,
-) -> i64 {
+pub(crate) unsafe fn sift_f2s_dim_canon_str(p: *mut CScopeParts, s: *const c_char, len: u32) -> i64 {
     unsafe {
         let plan = canon_plan(p);
-        if plan.is_null() {
-            -1
-        } else {
-            sift_f2s_plan_dict_find(&*plan, s, len)
-        }
+        if plan.is_null() { -1 } else { sift_f2s_plan_dict_find(&*plan, s, len) }
     }
 }
 unsafe fn get_flag_str(p: *mut CScopeParts, code: u32, len: &mut u32) -> *const c_char {
@@ -222,8 +183,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
             }
             match desc.kind {
                 SIFT_SDIM_INT => {
-                    let out = crate::f2::scope::store::common::host_palloc(out_n * 8, false)?
-                        .cast::<i64>();
+                    let out = crate::f2::scope::store::common::host_palloc(out_n * 8, false)?.cast::<i64>();
                     let mut all = vec![0i64; nr.max(1) as usize];
                     let mut nl = vec![false; nr.max(1) as usize];
                     sift_pg_granule_ints(v, phys, all.as_mut_ptr(), nl.as_mut_ptr())?;
@@ -231,18 +191,12 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     r.dim[d] = out;
                 }
                 SIFT_SDIM_DICT => {
-                    let out = crate::f2::scope::store::common::host_palloc(out_n * 8, false)?
-                        .cast::<i64>();
-                    let (codes, nl, gd, coded) =
-                        load_granule_str_codes(v, phys, nr.max(1) as usize)?;
+                    let out = crate::f2::scope::store::common::host_palloc(out_n * 8, false)?.cast::<i64>();
+                    let (codes, nl, gd, coded) = load_granule_str_codes(v, phys, nr.max(1) as usize)?;
                     if coded {
                         let cmap = map_dict_entries(&gd, |bytes, len| {
                             let canon = sift_f2s_dim_canon_str(p_ptr, bytes, len);
-                            if canon >= 0 {
-                                canon
-                            } else {
-                                SIFT_SCOPE_DIM_DICT_UNSEEN
-                            }
+                            if canon >= 0 { canon } else { SIFT_SCOPE_DIM_DICT_UNSEEN }
                         });
                         sift_rs_f2b_decode_dict_coded(
                             codes.as_ptr(),
@@ -258,29 +212,19 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                         let cells = load_granule_str_cells(v, phys, nr.max(1) as usize)?;
                         let out_s = sift_pg_base::guard::opt_slice_mut(out, nsel as usize);
                         for i in 0..nsel as usize {
-                            let row = if at.is_null() {
-                                i
-                            } else {
-                                usize::from(*at.add(i))
-                            };
+                            let row = if at.is_null() { i } else { usize::from(*at.add(i)) };
                             out_s[i] = if cells[row].isnull {
                                 SIFT_SCOPE_DIM_DICT_NULL
                             } else {
-                                let canon =
-                                    sift_f2s_dim_canon_str(p_ptr, cells[row].p, cells[row].len);
-                                if canon >= 0 {
-                                    canon
-                                } else {
-                                    SIFT_SCOPE_DIM_DICT_UNSEEN
-                                }
+                                let canon = sift_f2s_dim_canon_str(p_ptr, cells[row].p, cells[row].len);
+                                if canon >= 0 { canon } else { SIFT_SCOPE_DIM_DICT_UNSEEN }
                             };
                         }
                     }
                     r.dim[d] = out;
                 }
                 SIFT_SDIM_KEY_EXISTS => {
-                    let out = crate::f2::scope::store::common::host_palloc(out_n * 8, false)?
-                        .cast::<i64>();
+                    let out = crate::f2::scope::store::common::host_palloc(out_n * 8, false)?.cast::<i64>();
                     let mut kp = ptr::null_mut();
                     sift_pg_w4_decode_keyp(v, phys, nr, &mut kp)?;
                     let pleaf = doc_present_leaf(store, i32::from(desc.leaf));
@@ -296,11 +240,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     }
                     sift_rs_f2b_decode_key_exists(
                         kp,
-                        if pnl.is_empty() {
-                            ptr::null()
-                        } else {
-                            pnl.as_ptr()
-                        },
+                        if pnl.is_empty() { ptr::null() } else { pnl.as_ptr() },
                         nr,
                         at,
                         nsel,
@@ -309,9 +249,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     r.dim[d] = out;
                 }
                 SIFT_SDIM_ARR_FLAGS => {
-                    let parent = i32::from(
-                        (*(*store.schema).cols.add(usize::from(desc.leaf as u16))).parent,
-                    );
+                    let parent = i32::from((*(*store.schema).cols.add(usize::from(desc.leaf as u16))).parent);
                     let mut pphys = -1i32;
                     if parent >= 0 {
                         sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), parent, false, &mut pphys)?;
@@ -319,18 +257,12 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     if pphys < 0 {
                         return Ok(());
                     }
-                    let out = crate::f2::scope::store::common::host_palloc(out_n * 8, true)?
-                        .cast::<i64>();
+                    let out = crate::f2::scope::store::common::host_palloc(out_n * 8, true)?.cast::<i64>();
                     let mut lens = vec![0i64; nr.max(1) as usize];
                     let mut lnl = vec![false; nr.max(1) as usize];
                     let mut eoff = vec![0u32; (nr as usize) + 1];
                     sift_pg_granule_ints(v, pphys, lens.as_mut_ptr(), lnl.as_mut_ptr())?;
-                    sift_rs_f2b_list_elem_offsets(
-                        lens.as_ptr(),
-                        lnl.as_ptr(),
-                        nr,
-                        eoff.as_mut_ptr(),
-                    )?;
+                    sift_rs_f2b_list_elem_offsets(lens.as_ptr(), lnl.as_ptr(), nr, eoff.as_mut_ptr())?;
                     let ne = eoff[nr as usize];
                     if ne > 0 && desc.nflag_codes > 0 {
                         let mut fstr = [ptr::null::<u8>(); 3];
@@ -383,12 +315,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_dim_slab(
-    p_ptr: *mut CScopeParts,
-    rb_ptr: *const CRowBuf,
-    row: i32,
-    d: i32,
-) -> i64 {
+pub(crate) unsafe fn sift_f2s_dim_slab(p_ptr: *mut CScopeParts, rb_ptr: *const CRowBuf, row: i32, d: i32) -> i64 {
     unsafe {
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
@@ -406,16 +333,8 @@ pub(crate) unsafe fn sift_f2s_dim_slab(
                 if *(*rb.isnull.add(leaf)).add(r) {
                     SIFT_SCOPE_DIM_DICT_NULL
                 } else {
-                    let c = sift_f2s_dim_canon_str(
-                        p_ptr,
-                        *(*rb.s.add(leaf)).add(r),
-                        *(*rb.slen.add(leaf)).add(r),
-                    );
-                    if c >= 0 {
-                        c
-                    } else {
-                        SIFT_SCOPE_DIM_DICT_UNSEEN
-                    }
+                    let c = sift_f2s_dim_canon_str(p_ptr, *(*rb.s.add(leaf)).add(r), *(*rb.slen.add(leaf)).add(r));
+                    if c >= 0 { c } else { SIFT_SCOPE_DIM_DICT_UNSEEN }
                 }
             }
             SIFT_SDIM_KEY_EXISTS => {
@@ -425,20 +344,14 @@ pub(crate) unsafe fn sift_f2s_dim_slab(
                     return SIFT_SCOPE_DIM_NULL;
                 }
                 let isnull = *(*rb.isnull.add(leaf)).add(r);
-                let tag = if !rb.tag.is_null() && !(*rb.tag.add(leaf)).is_null() {
-                    *(*rb.tag.add(leaf)).add(r)
-                } else {
-                    0
-                };
+                let tag =
+                    if !rb.tag.is_null() && !(*rb.tag.add(leaf)).is_null() { *(*rb.tag.add(leaf)).add(r) } else { 0 };
                 i64::from(!isnull || tag != 0)
             }
             SIFT_SDIM_ARR_FLAGS => {
                 let store = &*p.store.cast::<CF2Store>();
                 let parent = i32::from((*(*store.schema).cols.add(leaf)).parent);
-                if parent < 0
-                    || !sift_pg_rowbuf_is_group(rb_ptr.cast(), parent)
-                    || desc.nflag_codes == 0
-                {
+                if parent < 0 || !sift_pg_rowbuf_is_group(rb_ptr.cast(), parent) || desc.nflag_codes == 0 {
                     return 0;
                 }
                 let mut fstr = [ptr::null::<u8>(); 3];
@@ -466,17 +379,9 @@ pub(crate) unsafe fn sift_f2s_dim_slab(
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_dims_slab_exact(
-    p: &CScopeParts,
-    rb_ptr: *const CRowBuf,
-    want: u32,
-) -> u32 {
+pub(crate) unsafe fn sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: *const CRowBuf, want: u32) -> u32 {
     unsafe {
-        let (sc, store, rb) = (
-            &*p.sc.cast::<CScopeCfgFull>(),
-            &*p.store.cast::<CF2Store>(),
-            &*rb_ptr,
-        );
+        let (sc, store, rb) = (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>(), &*rb_ptr);
         let mut exact = want;
         for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
             if ((want >> d) & 1) == 0 {
@@ -491,30 +396,16 @@ pub(crate) unsafe fn sift_f2s_dims_slab_exact(
                 && !rb.tag.is_null()
                 && !(*rb.tag.add(leaf)).is_null()
             {
-                sift_rs_f2b_dim_slab_dict_exact(opt_slice(
-                    *rb.tag.add(leaf),
-                    (rb.n as u32) as usize,
-                ))
+                sift_rs_f2b_dim_slab_dict_exact(opt_slice(*rb.tag.add(leaf), (rb.n as u32) as usize))
             } else if desc.kind == SIFT_SDIM_ARR_FLAGS {
                 let parent = i32::from(col.parent);
                 parent >= 0
                     && sift_pg_rowbuf_is_group(rb_ptr.cast(), parent)
                     && sift_rs_f2b_dim_slab_arr_exact(
                         rb.n as u32,
-                        opt_slice(
-                            *rb.estart.add(parent as usize),
-                            ((rb.n as u32) as usize) + 1,
-                        ),
-                        if !rb.tag.is_null() {
-                            *rb.tag.add(parent as usize)
-                        } else {
-                            ptr::null()
-                        },
-                        if !rb.tag.is_null() {
-                            *rb.tag.add(leaf)
-                        } else {
-                            ptr::null()
-                        },
+                        opt_slice(*rb.estart.add(parent as usize), ((rb.n as u32) as usize) + 1),
+                        if !rb.tag.is_null() { *rb.tag.add(parent as usize) } else { ptr::null() },
+                        if !rb.tag.is_null() { *rb.tag.add(leaf) } else { ptr::null() },
                     )
             } else {
                 true
@@ -535,15 +426,11 @@ unsafe fn load_granule_str_codes(
         let mut codes = vec![0u32; n];
         let mut nl = vec![false; n];
         let mut gd: CSiftGranuleDict = FromZeros::new_zeroed();
-        let coded =
-            sift_pg_granule_str_codes(v, phys, codes.as_mut_ptr(), nl.as_mut_ptr(), &mut gd)?;
+        let coded = sift_pg_granule_str_codes(v, phys, codes.as_mut_ptr(), nl.as_mut_ptr(), &mut gd)?;
         Ok((codes, nl, gd, coded))
     }
 }
-unsafe fn map_dict_entries<T>(
-    gd: &CSiftGranuleDict,
-    mut f: impl FnMut(*const c_char, u32) -> T,
-) -> Vec<T> {
+unsafe fn map_dict_entries<T>(gd: &CSiftGranuleDict, mut f: impl FnMut(*const c_char, u32) -> T) -> Vec<T> {
     unsafe {
         (0..gd.n as usize)
             .map(|c| {

@@ -5,8 +5,8 @@ use crate::host_helpers::{host_limit, si_append};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
-    SIFT_COLT_INT8, SIFT_COLT_UUID,
+    SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
+    SIFT_COLT_UUID,
 };
 use sift_abi::hash::fmix64;
 use sift_shred::hash::sift_fib64;
@@ -66,9 +66,7 @@ pub unsafe fn bloom_has(s: &SiftCSetC, key: i64) -> bool {
 pub unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
     let word_idx = (i / 64) as usize;
     let slice = unsafe { sift_pg_base::guard::opt_slice(bits, word_idx + 1) };
-    slice
-        .get(word_idx)
-        .is_some_and(|&w| ((w >> (i % 64)) & 1) != 0)
+    slice.get(word_idx).is_some_and(|&w| ((w >> (i % 64)) & 1) != 0)
 }
 #[inline]
 const fn offset_width(span: u64) -> u8 {
@@ -104,16 +102,7 @@ fn push_head(out: &mut Vec<u8>, kind: u8, aux: u8, n: u32, v: u64) {
 pub unsafe fn pres_word(s: &SiftCSetC, w: u64) -> u64 {
     let off = (w as usize) * 8;
     let b = unsafe { sift_pg_base::guard::opt_slice(s.data, off + 8) };
-    u64::from_le_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
-    ])
+    u64::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]])
 }
 #[inline]
 fn runs_get(bytes: &[u8], w: u8, i: u32) -> u64 {
@@ -121,12 +110,7 @@ fn runs_get(bytes: &[u8], w: u8, i: u32) -> u64 {
     match w {
         1 => u64::from(bytes[off]),
         2 => u64::from(u16::from_le_bytes([bytes[off], bytes[off + 1]])),
-        4 => u64::from(u32::from_le_bytes([
-            bytes[off],
-            bytes[off + 1],
-            bytes[off + 2],
-            bytes[off + 3],
-        ])),
+        4 => u64::from(u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])),
         _ => u64::from_le_bytes([
             bytes[off],
             bytes[off + 1],
@@ -178,10 +162,7 @@ pub unsafe fn sift_cset_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -
             return true;
         }
         let dr = &*d;
-        dr.kind == SIFT_COLK_SCALAR
-            && dr.parent < 0
-            && dr.store == SIFT_COLS_STR
-            && dr.col_type == SIFT_COLT_UUID
+        dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && dr.store == SIFT_COLS_STR && dr.col_type == SIFT_COLT_UUID
     }
 }
 pub unsafe fn sift_cset_pres_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
@@ -193,27 +174,14 @@ pub unsafe fn sift_cset_pres_leaf_ok(s: *const SiftColSchema, d: *const SiftColD
         dr.parent < 0
             && dr.store == SIFT_COLS_INT
             && !def_has_kinds(dr)
-            && matches!(
-                dr.col_type,
-                SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE
-            )
+            && matches!(dr.col_type, SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE)
     }
 }
 pub unsafe fn sift_cset_keys_syntax(opt: *const c_char) -> *const c_char {
     if opt.is_null() {
         return ptr::null();
     }
-    unsafe {
-        resolve_auto_leaf_list_c(
-            opt,
-            ptr::null(),
-            ptr::null(),
-            ptr::null_mut(),
-            None,
-            |_, _| true,
-            ptr::null(),
-        )
-    }
+    unsafe { resolve_auto_leaf_list_c(opt, ptr::null(), ptr::null(), ptr::null_mut(), None, |_, _| true, ptr::null()) }
 }
 pub unsafe fn sift_cset_keys_parse(
     opt: *const c_char,
@@ -314,13 +282,7 @@ pub unsafe extern "C" fn sift_cset_build(
                 bloom_add(&mut bits, nbits, SIFT_CSET_BLOOM_K, k);
             }
             buf.reserve(SIFT_CSET_HDR + bits.len());
-            push_head(
-                &mut buf,
-                SIFT_CSET_BLOOM,
-                SIFT_CSET_BLOOM_K as u8,
-                nd,
-                nbits,
-            );
+            push_head(&mut buf, SIFT_CSET_BLOOM, SIFT_CSET_BLOOM_K as u8, nd, nbits);
             buf.extend_from_slice(&bits);
         }
         let _ = si_append(out, &buf);
@@ -341,8 +303,7 @@ pub unsafe fn sift_cset_build_filter(
         if (ks[nd as usize - 1] as u64).wrapping_sub(ks[0] as u64) == u64::from(nd - 1) {
             return false;
         }
-        let mut bits =
-            (((max_bytes - SIFT_CSET_HDR) as u64) * 8 / u64::from(nd)).min(SIFT_CSET_BLOOM_BITS);
+        let mut bits = (((max_bytes - SIFT_CSET_HDR) as u64) * 8 / u64::from(nd)).min(SIFT_CSET_BLOOM_BITS);
         if bits < SIFT_CSET_BLOOM_MIN_BITS {
             return false;
         }
@@ -434,13 +395,7 @@ fn encode_runs(lo: i64, off: &[u64], max_bytes: usize) -> Option<Vec<u8>> {
         return None;
     }
     let mut buf = Vec::with_capacity(SIFT_CSET_HDR + nr * (ws + wl));
-    push_head(
-        &mut buf,
-        SIFT_CSET_RUNS,
-        RUNS_AUX | lws | (lwl << 2),
-        nd as u32,
-        lo as u64,
-    );
+    push_head(&mut buf, SIFT_CSET_RUNS, RUNS_AUX | lws | (lwl << 2), nd as u32, lo as u64);
     for &s in &st {
         buf.extend_from_slice(&s.to_le_bytes()[..ws]);
     }
@@ -477,16 +432,9 @@ pub unsafe extern "C" fn sift_cset_build_pres(
         let base = lo & !63i64;
         let nwords = ((hi as u64).wrapping_sub(base as u64) / 64) + 1;
         let w = offset_width((hi as u64).wrapping_sub(lo as u64));
-        let bitmap_fits = (nwords as usize)
-            .saturating_mul(8)
-            .saturating_add(SIFT_CSET_HDR)
-            <= max_bytes;
+        let bitmap_fits = (nwords as usize).saturating_mul(8).saturating_add(SIFT_CSET_HDR) <= max_bytes;
         if !bitmap_fits {
-            let cap = if max_bytes > SIFT_CSET_HDR {
-                ((max_bytes - SIFT_CSET_HDR) / usize::from(w)) as u64
-            } else {
-                0
-            };
+            let cap = if max_bytes > SIFT_CSET_HDR { ((max_bytes - SIFT_CSET_HDR) / usize::from(w)) as u64 } else { 0 };
             if cap > 0 {
                 if let Some(off) = distinct_offsets(cr, lo, cap) {
                     let buf = encode_list(w, lo, &off);

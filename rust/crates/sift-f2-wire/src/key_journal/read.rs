@@ -31,10 +31,7 @@ pub struct Totals {
 
 impl Default for Totals {
     fn default() -> Self {
-        Self {
-            cache: Cache::default(),
-            exact: true,
-        }
+        Self { cache: Cache::default(), exact: true }
     }
 }
 
@@ -124,8 +121,7 @@ pub fn walk<R: Reader>(
 /// Whether a record from `from` on can add, move or drop a row of a key.
 fn moves_rows(e: &Edit) -> bool {
     e.domain == DOM_UNKEYED
-        || (e.domain == DOM_ENTITY
-            && (e.operation == KJ_INSERT || e.flags & (FL_BEFORE | FL_AFTER) != 0))
+        || (e.domain == DOM_ENTITY && (e.operation == KJ_INSERT || e.flags & (FL_BEFORE | FL_AFTER) != 0))
 }
 
 /// Whether nothing committed or running since `from` touched a key.
@@ -213,11 +209,7 @@ pub fn changed_keys<R: Reader>(
 }
 
 /// The rows the records not before `xmin` say were inserted.
-pub fn inserted_rows<R: Reader>(
-    host: &mut R,
-    lineage: u64,
-    xmin: u32,
-) -> Result<u64, <R as Pages>::Error> {
+pub fn inserted_rows<R: Reader>(host: &mut R, lineage: u64, xmin: u32) -> Result<u64, <R as Pages>::Error> {
     let mut rows = 0u64;
     walk(host, lineage, xmin, true, &mut Totals::default(), |e| {
         if e.operation == KJ_INSERT && e.domain == DOM_UNKEYED {

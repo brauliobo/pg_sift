@@ -1,18 +1,13 @@
 use crate::store::host::{InspectRuntime, StoreCallback, StoreColumn, StoreLock};
 use crate::store::space_relocation::prelude::*;
 use crate::store::space_relocation::{
-    CSpaceMove, CSpaceShift, SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SiftMaintSwitch,
-    SpaceChainArg, SpaceShrinkArg, sift_maint_switch_segments,
+    CSpaceMove, CSpaceShift, SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SiftMaintSwitch, SpaceChainArg,
+    SpaceShrinkArg, sift_maint_switch_segments,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
-pub unsafe fn space_step_cb_dispatch(
-    which: u32,
-    rel: *mut sift_abi::HostRel,
-    wt: *mut c_void,
-    arg: *mut c_void,
-) {
+pub unsafe fn space_step_cb_dispatch(which: u32, rel: *mut sift_abi::HostRel, wt: *mut c_void, arg: *mut c_void) {
     unsafe {
         pg_result(rel, || match which {
             0 => space_move_rs(rel, wt, arg.cast()),
@@ -103,13 +98,7 @@ unsafe fn log_space_step(
     fresh: &CSiftSegEntry,
 ) {
     unsafe {
-        sift_log_maint(
-            rel,
-            what.as_ptr(),
-            start,
-            entry.ndocs as i64,
-            fresh.bytes as i64,
-        );
+        sift_log_maint(rel, what.as_ptr(), start, entry.ndocs as i64, fresh.bytes as i64);
     }
 }
 pub(crate) unsafe fn space_shift_rs(
@@ -133,16 +122,7 @@ pub(crate) unsafe fn space_shift_rs(
         if sh.written == 0 {
             return Ok(());
         }
-        wt_publish_switch(
-            wt,
-            (*sh.entry).generation,
-            &fresh,
-            1,
-            sh.release,
-            sh.nrelease,
-            0,
-            0,
-        )?;
+        wt_publish_switch(wt, (*sh.entry).generation, &fresh, 1, sh.release, sh.nrelease, 0, 0)?;
         log_space_step(rel, c"shifted", start, &*sh.entry, &fresh);
         Ok(())
     }
@@ -187,10 +167,7 @@ pub(crate) unsafe fn space_shrink_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn space_chain_rs(
-    wt: *mut c_void,
-    sc_p: *mut SpaceChainArg,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn space_chain_rs(wt: *mut c_void, sc_p: *mut SpaceChainArg) -> Result<(), SiftError> {
     unsafe {
         let sc = &mut *sc_p;
         sc.deferred = false;
@@ -205,11 +182,7 @@ pub(crate) unsafe fn space_chain_rs(
         pa.try_call()
     }
 }
-pub(crate) fn run_step_pg_op(
-    rel: *mut sift_abi::HostRel,
-    step_id: u32,
-    arg: *mut c_void,
-) -> Result<bool, SiftError> {
+pub(crate) fn run_step_pg_op(rel: *mut sift_abi::HostRel, step_id: u32, arg: *mut c_void) -> Result<bool, SiftError> {
     let r = unsafe { pg_leaf!(StoreCallback; p1: arg, p0: rel, n1: step_id, n0: 13).try_run()? };
     Ok(r.b0)
 }
@@ -223,18 +196,8 @@ pub unsafe fn f1s_run_move_step_rs(
     budget: u64,
     relocate_page: *const c_void,
 ) -> Result<(bool, u64, u32), SiftError> {
-    let mut m = CSpaceMove {
-        entry,
-        release,
-        nrelease,
-        limit,
-        budget,
-        written: 0,
-        header: 0,
-        _pad: 0,
-        relocate_page,
-        recut: 0,
-    };
+    let mut m =
+        CSpaceMove { entry, release, nrelease, limit, budget, written: 0, header: 0, _pad: 0, relocate_page, recut: 0 };
     let done = run_step_pg_op(rel, 0, ptr::from_mut(&mut m).cast())?;
     Ok((done, m.written, m.header))
 }
@@ -243,13 +206,7 @@ pub unsafe fn f1s_run_shift_step_rs(
     entry: *const CSiftSegEntry,
     budget: u64,
 ) -> Result<(bool, u64), SiftError> {
-    let mut sh = CSpaceShift {
-        entry,
-        budget,
-        release: ptr::null_mut(),
-        nrelease: 0,
-        written: 0,
-    };
+    let mut sh = CSpaceShift { entry, budget, release: ptr::null_mut(), nrelease: 0, written: 0 };
     let done = run_step_pg_op(rel, 1, ptr::from_mut(&mut sh).cast())?;
     Ok((done, sh.written))
 }
@@ -259,25 +216,12 @@ pub unsafe fn f1s_run_shrink_step_rs(
     keep: u32,
     budget: u64,
 ) -> Result<(bool, u64), SiftError> {
-    let mut sh = SpaceShrinkArg {
-        entry,
-        keep,
-        budget,
-        release: ptr::null_mut(),
-        nrelease: 0,
-        written: 0,
-    };
+    let mut sh = SpaceShrinkArg { entry, keep, budget, release: ptr::null_mut(), nrelease: 0, written: 0 };
     let done = run_step_pg_op(rel, 2, ptr::from_mut(&mut sh).cast())?;
     Ok((done, sh.written))
 }
-pub unsafe fn f1s_run_chain_step_rs(
-    rel: *mut sift_abi::HostRel,
-    keep: u32,
-) -> Result<(bool, bool), SiftError> {
-    let mut sc = SpaceChainArg {
-        keep,
-        deferred: false,
-    };
+pub unsafe fn f1s_run_chain_step_rs(rel: *mut sift_abi::HostRel, keep: u32) -> Result<(bool, bool), SiftError> {
+    let mut sc = SpaceChainArg { keep, deferred: false };
     let done = run_step_pg_op(rel, 3, ptr::from_mut(&mut sc).cast())?;
     Ok((done, sc.deferred))
 }
@@ -285,9 +229,7 @@ pub fn f1s_test_space_error_rs(old_hdr: u32, new_hdr: u32) -> Result<(), SiftErr
     let mut qa = pg_leaf!(InspectRuntime; n0: 12);
     unsafe { qa.read() };
     if qa.b1 {
-        let msg = format!(
-            "sift test: error after open buffer relocation publication (header {old_hdr} to {new_hdr})"
-        );
+        let msg = format!("sift test: error after open buffer relocation publication (header {old_hdr} to {new_hdr})");
         return sift_pg_base::host_result!(raise_ereport(PG_ELEVEL_ERROR, 0, &msg, None, None));
     }
     Ok(())

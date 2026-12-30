@@ -1,18 +1,17 @@
 use crate::abi::bridges::sift_rs_two_xdim_keys_match;
 use crate::abi::spec::{
-    CSiftAggCall, CSiftAggExplainStats, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXDim,
-    SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
+    CSiftAggCall, CSiftAggExplainStats, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXDim, SIFT_STAR_MAX_DIMS,
+    SIFT_STAR_MAX_KEYS,
 };
 use crate::common::{agg_class_of_oid, opt_slice};
 use crate::unnest::plan::sift_agg_elem_int_bits;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use sift_agg_two::plan::{
-    TwoGenKeyMeta, star_keeps_fact, two_arm_scope_cost, two_bin_op_of_name, two_common_key_mask,
-    two_covers_all, two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_fits_generic_keys,
-    two_guard_blocks_dim, two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim,
-    two_plan_header_ok,
-};
 pub use sift_agg_exec::two_plan_bridges_wire_types::{CTwoGenKeyMeta, CTwoSummaryMemo};
+use sift_agg_two::plan::{
+    TwoGenKeyMeta, star_keeps_fact, two_arm_scope_cost, two_bin_op_of_name, two_common_key_mask, two_covers_all,
+    two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_fits_generic_keys, two_guard_blocks_dim,
+    two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim, two_plan_header_ok,
+};
 type DimCompatCb = unsafe fn(*mut c_void, c_int, c_int) -> bool;
 pub fn sift_rs_two_gen_fits_generic(
     keyed_sets: c_int,
@@ -57,12 +56,7 @@ pub unsafe fn sift_rs_two_memo_find(memo: *const CTwoSummaryMemo, sum_oid: u32) 
     }
     -1
 }
-pub unsafe fn sift_rs_two_memo_put(
-    memo: *mut CTwoSummaryMemo,
-    sum_oid: u32,
-    stored: f64,
-    read_cost: f64,
-) {
+pub unsafe fn sift_rs_two_memo_put(memo: *mut CTwoSummaryMemo, sum_oid: u32, stored: f64, read_cost: f64) {
     if memo.is_null() || sum_oid == 0 {
         return;
     }
@@ -360,14 +354,8 @@ pub fn sift_rs_two_map_inner_elem_agg(
     ecol_out: &mut c_int,
 ) -> bool {
     let (o, i) = (oa, ia);
-    let (src, ecol) = two_map_inner_elem_agg(
-        o.kind,
-        o.arg.typid,
-        agg_class_of_oid(o.arg.typid),
-        i.kind,
-        i.arg.src,
-        i.arg.slot,
-    );
+    let (src, ecol) =
+        two_map_inner_elem_agg(o.kind, o.arg.typid, agg_class_of_oid(o.arg.typid), i.kind, i.arg.src, i.arg.slot);
     if src == 0 {
         return false;
     }
@@ -402,12 +390,8 @@ pub unsafe fn sift_rs_two_covers_all(
         outer_lookup_pay,
     }: SiftRsTwoCoversAllArgs,
 ) -> bool {
-    let (gp, op) = unsafe {
-        (
-            opt_slice(lookup_group_pay, SIFT_STAR_MAX_DIMS),
-            opt_slice(outer_lookup_pay, SIFT_STAR_MAX_DIMS),
-        )
-    };
+    let (gp, op) =
+        unsafe { (opt_slice(lookup_group_pay, SIFT_STAR_MAX_DIMS), opt_slice(outer_lookup_pay, SIFT_STAR_MAX_DIMS)) };
     two_covers_all(
         inner_elem,
         common_elem,
@@ -461,10 +445,6 @@ pub fn sift_rs_two_add_group_stats(
     e.spill_count = e.spill_count.wrapping_add(puts);
     e.spill_bytes = e.spill_bytes.wrapping_add(bytes);
     e.spill_partitions = e.spill_partitions.wrapping_add(parts);
-    e.peak_mem_bytes = if sum_peak {
-        e.peak_mem_bytes.wrapping_add(peak)
-    } else {
-        e.peak_mem_bytes.max(peak)
-    };
+    e.peak_mem_bytes = if sum_peak { e.peak_mem_bytes.wrapping_add(peak) } else { e.peak_mem_bytes.max(peak) };
     e.budget_mem_bytes = e.budget_mem_bytes.max(budget);
 }

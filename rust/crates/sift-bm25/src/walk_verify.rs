@@ -4,8 +4,7 @@
 //! field-length verification.
 
 use crate::dict::{
-    SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_POS64,
-    SIFT_TERM_SPARSE,
+    SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_POS64, SIFT_TERM_SPARSE,
 };
 use crate::varint::align4;
 use core::cmp::Ordering;
@@ -86,9 +85,7 @@ fn bound_entry_ord(a: &CLive2BoundEntry, b: &CLive2BoundEntry) -> Ordering {
 
 #[inline]
 fn cand_score_ord(a: &BoundCand, b: &BoundCand) -> Ordering {
-    b.score
-        .cmp(&a.score)
-        .then_with(|| bound_entry_ord(&a.ent, &b.ent))
+    b.score.cmp(&a.score).then_with(|| bound_entry_ord(&a.ent, &b.ent))
 }
 
 /// Top-K bound override candidate collector (`sift_seg_refresh_bounds`).
@@ -101,10 +98,7 @@ pub struct BoundHeap {
 impl BoundHeap {
     #[must_use]
     pub fn new(max_cand: usize) -> Self {
-        Self {
-            max_cand,
-            heap: Vec::new(),
-        }
+        Self { max_cand, heap: Vec::new() }
     }
 
     pub fn push(&mut self, ent: CLive2BoundEntry, score: u64) {
@@ -207,12 +201,7 @@ pub fn grp_block_mask(
 }
 
 /// Computes cumulative posting rank bases for each of the 16 scoring blocks in a group.
-pub(crate) fn grp_block_bases(
-    pages: &[u64; 4],
-    off_bytes: &[u8],
-    w: usize,
-    base: &mut [u32; SIFT_BLKS_PER_SB + 1],
-) {
+pub(crate) fn grp_block_bases(pages: &[u64; 4], off_bytes: &[u8], w: usize, base: &mut [u32; SIFT_BLKS_PER_SB + 1]) {
     let mut byte_off = 0usize;
     let mut n = 0u32;
     let bmask = (1u64 << SIFT_BLK_PAGES) - 1;
@@ -233,12 +222,7 @@ pub(crate) fn grp_block_bases(
 
 /// Computes document rank within a superblock.
 #[must_use]
-pub fn doc_rank(
-    rank_base: u64,
-    before_page: u32,
-    om: &[u64; SIFT_OFFMASK_WORDS],
-    off: usize,
-) -> u64 {
+pub fn doc_rank(rank_base: u64, before_page: u32, om: &[u64; SIFT_OFFMASK_WORDS], off: usize) -> u64 {
     let mut rank = rank_base + u64::from(before_page);
     let w = off / 64;
     for &word in &om[..w] {
@@ -305,11 +289,7 @@ pub fn walk_account_term(
 
     if packed {
         ps.dict_terms += 1 + u64::from(sh >= 15) + u64::from(ln - sh >= 15) + (ln - sh);
-        ps.dict_entries += 2 + if df64 >= 15 {
-            varint_len(df64 - 15) as u64
-        } else {
-            0
-        };
+        ps.dict_entries += 2 + if df64 >= 15 { varint_len(df64 - 15) as u64 } else { 0 };
     } else {
         ps.dict_terms += 2 + (ln - sh);
         ps.dict_entries += (varint_len(df64) as u64) + 2;
@@ -317,11 +297,7 @@ pub fn walk_account_term(
 
     if (flags & SIFT_TERM_INLINE) != 0 {
         ps.inline_terms += 1;
-        let first_len = if packed {
-            varint_len(pack_key(inline_k0))
-        } else {
-            varint_len(inline_k0)
-        } as u64;
+        let first_len = if packed { varint_len(pack_key(inline_k0)) } else { varint_len(inline_k0) } as u64;
         let second_len = if df64 > 1 {
             if packed {
                 varint_len(pack_key(inline_k1) - pack_key(inline_k0)) as u64
@@ -342,31 +318,19 @@ pub fn walk_account_term(
     ps.blob_terms += 1;
     ps.dict_entries += (varint_len(post_len) as u64)
         + (varint_len(post_len - codec_len) as u64)
-        + if tf1 {
-            0
-        } else {
-            varint_len(u64::from(nnib)) as u64
-        }
+        + if tf1 { 0 } else { varint_len(u64::from(nnib)) as u64 }
         + if pos { varint_len(pos_len) as u64 } else { 0 };
 
     if (flags & SIFT_TERM_SPARSE) != 0 {
         ps.list_codec += codec_len;
     } else {
-        let gdir = if fmt64 {
-            24 + 16 * u64::from(ng)
-        } else {
-            12 + 4 * (3 * u64::from(ng) + 2)
-        };
+        let gdir = if fmt64 { 24 + 16 * u64::from(ng) } else { 12 + 4 * (3 * u64::from(ng) + 2) };
         ps.grouped_dir += gdir;
         ps.grouped_payload += codec_len - gdir;
     }
 
     if side > 0 {
-        let bmw_bytes = if (flags & SIFT_TERM_BMW128) != 0 {
-            df64.div_ceil(SIFT_BMW128_SIZE) * 4
-        } else {
-            0
-        };
+        let bmw_bytes = if (flags & SIFT_TERM_BMW128) != 0 { df64.div_ceil(SIFT_BMW128_SIZE) * 4 } else { 0 };
         let pad = align4(codec_len) - codec_len;
         ps.align_pad += pad;
         side -= pad;
@@ -393,14 +357,7 @@ pub fn walk_account_term(
 }
 
 /// Updates one `CDfClassStats` bucket after walking a term.
-pub fn account_df_class(
-    cls: &mut CDfClassStats,
-    n: u32,
-    flags: u8,
-    codec_len: u64,
-    post_len: u64,
-    pos_len: u64,
-) {
+pub fn account_df_class(cls: &mut CDfClassStats, n: u32, flags: u8, codec_len: u64, post_len: u64, pos_len: u64) {
     cls.terms += 1;
     cls.postings += u64::from(n);
     if (flags & SIFT_TERM_INLINE) != 0 {
@@ -409,13 +366,7 @@ pub fn account_df_class(
         cls.list_terms += u64::from((flags & SIFT_TERM_SPARSE) != 0);
         cls.grouped_terms += u64::from((flags & SIFT_TERM_SPARSE) == 0);
         cls.codec_bytes += codec_len;
-        cls.sidecar_bytes += post_len
-            - codec_len
-            - if (flags & SIFT_TERM_POS) != 0 {
-                pos_len
-            } else {
-                0
-            };
+        cls.sidecar_bytes += post_len - codec_len - if (flags & SIFT_TERM_POS) != 0 { pos_len } else { 0 };
     }
 }
 
@@ -530,12 +481,7 @@ pub fn sb_dirty_blocks(
 /// Checks dictionary term ordering and computes shared prefix length (`walk_term`).
 /// Returns `None` if `term <= prev`, else `Some(shared)`.
 #[must_use]
-pub fn walk_term_prefix(
-    prev: Option<&[u8]>,
-    term: &[u8],
-    verify: bool,
-    block_start: bool,
-) -> Option<usize> {
+pub fn walk_term_prefix(prev: Option<&[u8]>, term: &[u8], verify: bool, block_start: bool) -> Option<usize> {
     if let Some(p) = prev {
         if verify && p >= term {
             return None;
@@ -543,11 +489,7 @@ pub fn walk_term_prefix(
         if !block_start {
             let lim = p.len().min(term.len());
             let mut sh = 0usize;
-            sh += p[sh..lim]
-                .iter()
-                .zip(&term[sh..lim])
-                .take_while(|(x, y)| x == y)
-                .count();
+            sh += p[sh..lim].iter().zip(&term[sh..lim]).take_while(|(x, y)| x == y).count();
             return Some(sh);
         }
     }
@@ -556,12 +498,7 @@ pub fn walk_term_prefix(
 
 /// Validates a group's decoded `tids[..k]` lie in `gid` and are strictly ascending after `prev`
 /// (`n_before > 0`). Returns `Ok(())` or `Err((index, reason))` (`1` = wrong SB, `2` = out of order).
-pub fn walk_check_tids(
-    tids: &[u64],
-    gid: u32,
-    n_before: u32,
-    prev: u64,
-) -> Result<(), (usize, i32)> {
+pub fn walk_check_tids(tids: &[u64], gid: u32, n_before: u32, prev: u64) -> Result<(), (usize, i32)> {
     for (j, &key) in tids.iter().enumerate() {
         if tid_gid(key) != gid {
             return Err((j, 1));
@@ -621,19 +558,8 @@ pub fn verify_live_legacy(
 /// (`check_record` in `src/bm25/bridge/walk.c`).
 #[inline]
 #[must_use]
-pub const fn verify_pos_record_meta(
-    ckpt: bool,
-    tf: u8,
-    dl: u16,
-    cnt: u32,
-    last: u32,
-    stops: bool,
-) -> bool {
-    let tf_ok = if tf < crate::SIFT_MAX_TF {
-        cnt == tf as u32
-    } else {
-        cnt >= crate::SIFT_MAX_TF as u32
-    };
+pub const fn verify_pos_record_meta(ckpt: bool, tf: u8, dl: u16, cnt: u32, last: u32, stops: bool) -> bool {
+    let tf_ok = if tf < crate::SIFT_MAX_TF { cnt == tf as u32 } else { cnt >= crate::SIFT_MAX_TF as u32 };
     let dl_ok = dl == crate::SIFT_MAX_DL || last < dl as u32 || stops;
     ckpt && tf_ok && dl_ok
 }

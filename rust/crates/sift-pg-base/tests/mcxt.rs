@@ -47,19 +47,9 @@ fn fail(err: *mut SiftErrBuf) -> SiftStatus {
 fn host_alloc(context: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
     let layout = Layout::from_size_align(bytes, align.max(8)).unwrap();
     // SAFETY: the host never asks for an empty chunk.
-    let ptr = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let ptr = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     CHUNKS.with_borrow_mut(|all| {
-        all.push(Chunk {
-            context,
-            ptr,
-            layout,
-        });
+        all.push(Chunk { context, ptr, layout });
     });
     ptr
 }
@@ -88,12 +78,7 @@ extern "C" fn sift_host_alloc(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn sift_host_realloc(
-    old: *mut u8,
-    _: *mut c_void,
-    bytes: usize,
-    err: *mut SiftErrBuf,
-) -> *mut u8 {
+extern "C" fn sift_host_realloc(old: *mut u8, _: *mut c_void, bytes: usize, err: *mut SiftErrBuf) -> *mut u8 {
     if FAIL_ALLOC.replace(false) {
         fail(err);
         return ptr::null_mut();
@@ -128,10 +113,7 @@ extern "C" fn sift_host_pg_mcxt_reset(context: *mut HostMemCtx, _: *mut SiftErrB
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn sift_host_pg_mcxt_delete(
-    context: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+extern "C" fn sift_host_pg_mcxt_delete(context: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
     DELETED.set(DELETED.get() + 1);
     sift_host_pg_mcxt_reset(context, err)
 }
@@ -248,10 +230,7 @@ fn vector_grows_in_its_own_context() {
                 vec.push(i).unwrap();
             }
         });
-        assert_eq!(
-            (vec.capacity(), chunks_in(cx), chunks_in(other)),
-            (128, 1, 0)
-        );
+        assert_eq!((vec.capacity(), chunks_in(cx), chunks_in(other)), (128, 1, 0));
         vec.extend_from_slice(&[7; 28]).unwrap();
         assert_eq!(vec.capacity(), 128);
         vec[0] = 5;
@@ -314,9 +293,7 @@ fn switch_restores_on_return_error_and_unwind() {
                 assert_eq!(*here.boxed(1u8).unwrap(), 1);
                 FAIL_TRY.set(true);
                 // SAFETY: the thunk owns no value with a destructor.
-                let failed = unsafe {
-                    pg_try_call(|| CurrentMemoryContext = ptr::without_provenance_mut(8))
-                };
+                let failed = unsafe { pg_try_call(|| CurrentMemoryContext = ptr::without_provenance_mut(8)) };
                 assert!(failed.is_err());
                 assert_eq!(current(), nested.as_ptr());
             });

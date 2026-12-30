@@ -2,51 +2,43 @@ pub mod eval;
 pub mod fsst;
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::granule::{
-    CChunk, CFsstChunk, CGranuleView, COLUMN_PADDING_BYTES, GRANULE_FRAME_ROWS, SIFT_ENC_PART_DICT,
-    SIFT_FSST_SLACK,
+    CChunk, CFsstChunk, CGranuleView, COLUMN_PADDING_BYTES, GRANULE_FRAME_ROWS, SIFT_ENC_PART_DICT, SIFT_FSST_SLACK,
 };
 use crate::f2::storage::abi::granule_gp::{
-    CAlpRd, CArena, CArenaErr, CCTest, CCfTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
-    CFsstPredCache, CR3ColDef, CR3DictPredCache, CStrMemo, FILTER_NONE, FILTER_NONNULL,
-    FILTER_NOT_RANGE, FILTER_NOT_SET, FILTER_RANGE, FILTER_SET, FLOAT_BYTE_STREAM_SPLIT,
-    SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE, SIFT_CENC_FLOAT_RAW,
-    SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_NUM64, SIFT_CENC_RLE,
-    SIFT_CENC_STR_FSST, SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS,
-    SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_UNSUPPORTED, SIFT_CFILT_WORDS, SIFT_CFSTAT_BLOCKS_DECODED,
-    SIFT_CFSTAT_BLOCKS_SKIPPED, SIFT_CFSTAT_BLOCKS_TOUCHED, SIFT_CFSTAT_DICT_RECHECK_EMITTED,
-    SIFT_CFSTAT_EMPTY_MASK_EVALS, SIFT_CFSTAT_FULL_DECODED_ARRAYS, SIFT_CFSTAT_PACKED_PASSES,
-    SIFT_CFT_MEMBER, SIFT_CFT_SET, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP,
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
-    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN,
-    SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS,
-    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
-    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE,
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_ENC_KEY_ALL_ABSENT,
-    SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY, SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16,
-    SIFT_KP_BITMAP, SIFT_LIKE_MAYBE, SIFT_LIKE_YES, chunk_keyp, chunk_zeroed, fsst_chunk_zeroed,
-    granule_dict_zeroed, like_needle_zeroed, sift_cc_close, sift_cc_rs_handle,
-    sift_cfstr_memo_active, sift_f2_undecided, sift_fsst_decode, sift_fsst_encode,
-    sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure,
-    sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c,
-    sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try,
-    sift_r3_f2_str_verdict_try,
+    CAlpRd, CArena, CArenaErr, CCTest, CCfTest, CCfiltPred, CFsstHashSlot, CFsstNeedle, CFsstPredCache, CR3ColDef,
+    CR3DictPredCache, CStrMemo, FILTER_NONE, FILTER_NONNULL, FILTER_NOT_RANGE, FILTER_NOT_SET, FILTER_RANGE,
+    FILTER_SET, FLOAT_BYTE_STREAM_SPLIT, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE,
+    SIFT_CENC_FLOAT_RAW, SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_NUM64, SIFT_CENC_RLE,
+    SIFT_CENC_STR_FSST, SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_DENSE_WORDS,
+    SIFT_CFILT_UNSUPPORTED, SIFT_CFILT_WORDS, SIFT_CFSTAT_BLOCKS_DECODED, SIFT_CFSTAT_BLOCKS_SKIPPED,
+    SIFT_CFSTAT_BLOCKS_TOUCHED, SIFT_CFSTAT_DICT_RECHECK_EMITTED, SIFT_CFSTAT_EMPTY_MASK_EVALS,
+    SIFT_CFSTAT_FULL_DECODED_ARRAYS, SIFT_CFSTAT_PACKED_PASSES, SIFT_CFT_MEMBER, SIFT_CFT_SET, SIFT_CHUNK_ALL_NULL,
+    SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_COL_CMP_ARR_CONTAINS,
+    SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_IPREFIX,
+    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_ENC_KEY_ALL_ABSENT,
+    SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY, SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16, SIFT_KP_BITMAP,
+    SIFT_LIKE_MAYBE, SIFT_LIKE_YES, chunk_keyp, chunk_zeroed, fsst_chunk_zeroed, granule_dict_zeroed,
+    like_needle_zeroed, sift_cc_close, sift_cc_rs_handle, sift_cfstr_memo_active, sift_f2_undecided, sift_fsst_decode,
+    sift_fsst_encode, sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure,
+    sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try,
+    sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try,
 };
 use crate::f2::storage::codec::cfilt::cc::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
 use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;
 use crate::f2::storage::codec::cfilt::types::SiftCfResult;
 use crate::f2::storage::codec::core::RsCcHandle;
 use crate::f2::storage::codec::core::{
-    sift_rs_cc_decode, sift_rs_cc_filter_live, sift_rs_cc_filter_member_live, sift_rs_cc_max,
-    sift_rs_cc_min,
+    sift_rs_cc_decode, sift_rs_cc_filter_live, sift_rs_cc_filter_member_live, sift_rs_cc_max, sift_rs_cc_min,
 };
 use crate::f2::storage::codec::granule_float::{sift_rs_alp_rd_f8, sift_rs_alp_rd_open};
 use crate::f2::storage::common::{
     col_f8_key, corrupt_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_t, scope_free,
 };
 use crate::f2::storage::granule::dec::{
-    cc_blob_open_impl, chunk_close_impl, chunk_dict_impl, chunk_f8_impl, chunk_framed,
-    chunk_open_impl, run_in_arena,
+    cc_blob_open_impl, chunk_close_impl, chunk_dict_impl, chunk_f8_impl, chunk_framed, chunk_open_impl, run_in_arena,
 };
 use crate::f2::storage::granule::frame::sift_rs_frames_int_filter;
 use crate::f2::storage::granule::fsst::{
@@ -71,21 +63,10 @@ use sift_pg_base::host_result;
 const FSST_SET_MIN: c_int = 4;
 #[inline]
 unsafe fn str_cmp_bytes(a: *const c_char, alen: u32, b: *const c_char, blen: u32) -> Ordering {
-    let (sa, sb) = unsafe {
-        (
-            raw_slice(a.cast::<u8>(), alen as usize),
-            raw_slice(b.cast::<u8>(), blen as usize),
-        )
-    };
+    let (sa, sb) = unsafe { (raw_slice(a.cast::<u8>(), alen as usize), raw_slice(b.cast::<u8>(), blen as usize)) };
     sa.cmp(sb)
 }
-unsafe fn dict_lower(
-    bytes: *const c_char,
-    off: *const u32,
-    n: u32,
-    s: *const c_char,
-    len: u32,
-) -> u32 {
+unsafe fn dict_lower(bytes: *const c_char, off: *const u32, n: u32, s: *const c_char, len: u32) -> u32 {
     if n == 0 {
         return 0;
     }
@@ -122,12 +103,7 @@ unsafe fn set_equal_codes(
         let bits = raw_slice_mut(r.bits, r.nwords64 as usize + 1);
         let needles: Vec<&[u8]> = vals
             .iter()
-            .map(|v| {
-                raw_slice(
-                    core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize),
-                    v.len as usize,
-                )
-            })
+            .map(|v| raw_slice(core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize), v.len as usize))
             .collect();
         dict_set_equal_codes(bits, &needles, b_s, off_s, n);
     }
@@ -157,17 +133,11 @@ pub(crate) fn dict_pred_prepare_impl(
         r.dict_n = n;
         r.nwords64 = nwords64;
         r.bits = bits;
-        let v0 = if !p.vals.is_null() {
-            Some(&*p.vals)
-        } else {
-            None
-        };
+        let v0 = if !p.vals.is_null() { Some(&*p.vals) } else { None };
         let res: Result<(), SiftError> = (|| {
             match p.op as u32 {
                 SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
-                    let m = if p.op == (SIFT_COL_CMP_IN as i32)
-                        || p.op == (SIFT_COL_CMP_NOTIN as i32)
-                    {
+                    let m = if p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32) {
                         p.nvals
                     } else {
                         1
@@ -204,9 +174,7 @@ pub(crate) fn dict_pred_prepare_impl(
                         let mut c = dict_lower(bytes, off, n, vs, v.len);
                         if c < n {
                             let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
-                            if str_cmp_bytes(bytes.add(o0 as usize), o1 - o0, vs, v.len)
-                                == Ordering::Equal
-                            {
+                            if str_cmp_bytes(bytes.add(o0 as usize), o1 - o0, vs, v.len) == Ordering::Equal {
                                 c += 1;
                             }
                         }
@@ -229,12 +197,10 @@ pub(crate) fn dict_pred_prepare_impl(
                         let to = from
                             + (from..n)
                                 .take_while(|&idx| {
-                                    let (o0, o1) =
-                                        (offsets[idx as usize], offsets[idx as usize + 1]);
+                                    let (o0, o1) = (offsets[idx as usize], offsets[idx as usize + 1]);
                                     let slen = (o1 - o0) as usize;
                                     slen >= pfx.len()
-                                        && opt_slice(bytes.add(o0 as usize).cast::<u8>(), pfx.len())
-                                            == pfx
+                                        && opt_slice(bytes.add(o0 as usize).cast::<u8>(), pfx.len()) == pfx
                                 })
                                 .count() as u32;
                         set_codes(r, from, to);
@@ -257,11 +223,8 @@ pub(crate) fn dict_pred_prepare_impl(
                     } else {
                         false
                     };
-                    let maybe = if utf8_ic {
-                        scope_alloc_t::<u64>(nwords64 as usize + 1, true)?
-                    } else {
-                        ptr::null_mut()
-                    };
+                    let maybe =
+                        if utf8_ic { scope_alloc_t::<u64>(nwords64 as usize + 1, true)? } else { ptr::null_mut() };
                     let mut nd = like_needle_zeroed();
                     sift_like_needle_borrow(
                         &mut nd,
@@ -282,14 +245,13 @@ pub(crate) fn dict_pred_prepare_impl(
                                     let c = ((w as u32) << 6) + mb.trailing_zeros();
                                     let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
                                     let mut hit = false;
-                                    let st =
-                                        sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(
-                                            p.collid,
-                                            &nd,
-                                            bytes.add(o0 as usize),
-                                            o1 - o0,
-                                            &mut hit
-                                        ));
+                                    let st = sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(
+                                        p.collid,
+                                        &nd,
+                                        bytes.add(o0 as usize),
+                                        o1 - o0,
+                                        &mut hit
+                                    ));
                                     if let Err(error) = st {
                                         scope_free(maybe);
                                         return Err(error);
@@ -311,14 +273,7 @@ pub(crate) fn dict_pred_prepare_impl(
                 | SIFT_COL_CMP_ARR_CONTAINS => {
                     r.maybe_bits = scope_alloc_t::<u64>(nwords64 as usize + 1, true)?;
                     if p.op == (SIFT_COL_CMP_IIN as i32) {
-                        host_result!(sift_r3_f2_iin_dict_try(
-                            p,
-                            n,
-                            off,
-                            bytes.cast::<u8>(),
-                            r.bits,
-                            r.maybe_bits
-                        ))?;
+                        host_result!(sift_r3_f2_iin_dict_try(p, n, off, bytes.cast::<u8>(), r.bits, r.maybe_bits))?;
                         for w in 0..nwords64 as usize {
                             r.n_maybe += (*r.maybe_bits.add(w)).count_ones();
                         }
@@ -357,10 +312,7 @@ pub(crate) fn dict_pred_prepare_impl(
             scope_free(r_ptr);
             return Err(e);
         }
-        if matches!(
-            p.op as u32,
-            SIFT_COL_CMP_NE | SIFT_COL_CMP_NOTIN | SIFT_COL_CMP_NOTCONTAINS
-        ) {
+        if matches!(p.op as u32, SIFT_COL_CMP_NE | SIFT_COL_CMP_NOTIN | SIFT_COL_CMP_NOTCONTAINS) {
             cfs_invert_impl(r.bits, n);
         }
         r.min_match = n;
@@ -384,17 +336,10 @@ pub(crate) fn dict_pred_prepare_impl(
         Ok(r_ptr)
     }
 }
-pub(crate) fn cfilt_compile_impl(
-    cp: &mut CCfiltPred,
-    def: &CR3ColDef,
-    p: &CColPred,
-) -> Result<bool, SiftError> {
+pub(crate) fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColPred) -> Result<bool, SiftError> {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(
-            (cp as *mut CCfiltPred).cast::<u8>(),
-            core::mem::size_of::<CCfiltPred>(),
-        )
-        .fill(0);
+        sift_pg_base::guard::opt_slice_mut((cp as *mut CCfiltPred).cast::<u8>(), core::mem::size_of::<CCfiltPred>())
+            .fill(0);
         cp.def = def as *const CR3ColDef;
         cp.pred = p as *const CColPred;
         if def.parent >= 0 || def.lane > 0 {
@@ -421,17 +366,12 @@ pub(crate) fn cfilt_compile_impl(
             cp.str_flag = true;
             return Ok(true);
         }
-        if p.op == (SIFT_COL_CMP_JSON_TYPE as i32)
-            || p.op >= (SIFT_COL_CMP_IPREFIX as i32)
-            || sift_f2_undecided(def, p)
+        if p.op == (SIFT_COL_CMP_JSON_TYPE as i32) || p.op >= (SIFT_COL_CMP_IPREFIX as i32) || sift_f2_undecided(def, p)
         {
             return Ok(false);
         }
         let store = i32::from(def.store);
-        if store == (SIFT_COLS_INT as i32)
-            || store == (SIFT_COLS_F4 as i32)
-            || store == (SIFT_COLS_F8 as i32)
-        {
+        if store == (SIFT_COLS_INT as i32) || store == (SIFT_COLS_F4 as i32) || store == (SIFT_COLS_F8 as i32) {
             if p.op < (SIFT_COL_CMP_EQ as i32) || p.op > (SIFT_COL_CMP_NOTIN as i32) {
                 return Ok(false);
             }
@@ -449,9 +389,7 @@ pub(crate) fn cfilt_compile_impl(
         }
         cp.str_flag = store == (SIFT_COLS_STR as i32) && p.op != (SIFT_COL_CMP_SHAPE as i32);
         if cp.str_flag && p.op == (SIFT_COL_CMP_ICONTAINS as i32) && p.collid != 0 {
-            let is_c = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_ctype_is_c(p.collid, output, eb)
-            })?;
+            let is_c = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_ctype_is_c(p.collid, output, eb))?;
             cp.utf8_ic = !is_c;
         } else {
             cp.utf8_ic = false;
@@ -479,10 +417,7 @@ fn dense_result_live(dense: *mut u64, live: *const u64, nn: u32, live_nn: u32) -
     let nw = (nn as usize).div_ceil(64);
     let words = unsafe { sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS) };
     dense_clear_tail(words, nn);
-    for (word, &mask) in words
-        .iter_mut()
-        .zip(unsafe { sift_pg_base::guard::opt_slice(live, nw) })
-    {
+    for (word, &mask) in words.iter_mut().zip(unsafe { sift_pg_base::guard::opt_slice(live, nw) }) {
         *word &= mask;
     }
     let n: u32 = words[..nw].iter().map(|w| w.count_ones()).sum();
@@ -517,13 +452,7 @@ fn cascade_set(
         }
         if nset == 1 {
             let sv = *set;
-            return crate::f2::storage::codec::core::cc_filter_live_direct(
-                cc_rs.cast(),
-                sv,
-                sv,
-                live,
-                dense,
-            );
+            return crate::f2::storage::codec::core::cc_filter_live_direct(cc_rs.cast(), sv, sv, live, dense);
         }
         let cft = CCfTest {
             kind: SIFT_CFT_SET,
@@ -636,23 +565,11 @@ fn cascade_test(
             FILTER_NONE => Ok(SIFT_CFILT_ALL_FALSE),
             FILTER_NONNULL => Ok(SIFT_CFILT_ALL_TRUE),
             FILTER_RANGE => {
-                crate::f2::storage::codec::core::cc_filter_live_direct(
-                    cc_rs.cast(),
-                    t.lo,
-                    t.hi,
-                    live,
-                    dense,
-                )?;
+                crate::f2::storage::codec::core::cc_filter_live_direct(cc_rs.cast(), t.lo, t.hi, live, dense)?;
                 Ok(dense_result_live(dense, live, nn, live_nn))
             }
             FILTER_NOT_RANGE => {
-                crate::f2::storage::codec::core::cc_filter_live_direct(
-                    cc_rs.cast(),
-                    t.lo,
-                    t.hi,
-                    live,
-                    dense,
-                )?;
+                crate::f2::storage::codec::core::cc_filter_live_direct(cc_rs.cast(), t.lo, t.hi, live, dense)?;
                 dense_invert(dense, nn);
                 Ok(dense_result_live(dense, live, nn, live_nn))
             }
@@ -682,17 +599,9 @@ fn frame_is_live(live: *const u64, base: u32, nn: u32) -> bool {
     }
     let w0 = (base >> 6) as usize;
     let w1 = (w0 + (GRANULE_FRAME_ROWS as usize >> 6)).min(((nn as usize) + 63) >> 6);
-    (unsafe { sift_pg_base::guard::opt_slice(live, w1) })[w0..]
-        .iter()
-        .any(|&word| word != 0)
+    (unsafe { sift_pg_base::guard::opt_slice(live, w1) })[w0..].iter().any(|&word| word != 0)
 }
-fn float_dense(
-    c: &CChunk,
-    test: &CCTest,
-    live: *const u64,
-    live_nn: u32,
-    dense: *mut u64,
-) -> Result<c_int, SiftError> {
+fn float_dense(c: &CChunk, test: &CCTest, live: *const u64, live_nn: u32, dense: *mut u64) -> Result<c_int, SiftError> {
     unsafe {
         let nn = c.nnonnull as u32;
         let alp_rd = c.enc == SIFT_CENC_ALP_RD;
@@ -712,12 +621,7 @@ fn float_dense(
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_DECODED, 1);
             let mut f = [0.0f64; GRANULE_FRAME_ROWS as usize];
             if alp_rd {
-                sift_rs_alp_rd_f8(
-                    (&raw const rd).cast(),
-                    base as i32,
-                    (base + n) as i32,
-                    f.as_mut_ptr(),
-                )?;
+                sift_rs_alp_rd_f8((&raw const rd).cast(), base as i32, (base + n) as i32, f.as_mut_ptr())?;
             } else {
                 chunk_f8_impl(c, base as i32, (base + n) as i32, f.as_mut_ptr())?;
             }

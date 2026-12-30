@@ -4,15 +4,13 @@ use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
 #[cfg(feature = "host-pg")]
-use crate::host::{
-    sift_colz_available, sift_colz_bound, sift_colz_compress_zdict, sift_colz_decompress_zdict,
-};
+use crate::host::{sift_colz_available, sift_colz_bound, sift_colz_compress_zdict, sift_colz_decompress_zdict};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{
-    CC_MAXROWS, CC_STRS_MAGIC, CC_UPGRADE_HINT, CC_VERSION, CcPolicy, CcScan, decode_bits,
-    decode_strs, encode_bits, encode_strs, strs_total_bytes,
+    CC_MAXROWS, CC_STRS_MAGIC, CC_UPGRADE_HINT, CC_VERSION, CcPolicy, CcScan, decode_bits, decode_strs, encode_bits,
+    encode_strs, strs_total_bytes,
 };
 use sift_host::SiftError;
 const CC_ALG_ZSTD: c_int = 2;
@@ -31,24 +29,14 @@ fn colz_zstd_available() -> bool {
     }
 }
 #[inline]
-unsafe fn colz_compress_zdict_buf(
-    cdict: *const sift_abi::handles::ZstdCDict,
-    src: &[u8],
-) -> Option<Vec<u8>> {
+unsafe fn colz_compress_zdict_buf(cdict: *const sift_abi::handles::ZstdCDict, src: &[u8]) -> Option<Vec<u8>> {
     #[cfg(feature = "host-pg")]
     {
         let total = src.len();
         let cap = sift_colz_bound(CC_ALG_ZSTD, total);
         let mut zbuf = vec![0u8; cap.max(1)];
-        let zlen = unsafe {
-            sift_colz_compress_zdict(
-                cdict,
-                src.as_ptr().cast(),
-                total,
-                zbuf.as_mut_ptr().cast(),
-                cap,
-            )
-        };
+        let zlen =
+            unsafe { sift_colz_compress_zdict(cdict, src.as_ptr().cast(), total, zbuf.as_mut_ptr().cast(), cap) };
         if zlen == 0 || (zlen as u64) >= (total as u64) * 95 / 100 {
             return None;
         }
@@ -62,25 +50,13 @@ unsafe fn colz_compress_zdict_buf(
     }
 }
 #[inline]
-unsafe fn colz_decompress_zdict_buf(
-    ddict: *const sift_abi::handles::ZstdDDict,
-    src: &[u8],
-    dst: &mut [u8],
-) -> bool {
+unsafe fn colz_decompress_zdict_buf(ddict: *const sift_abi::handles::ZstdDDict, src: &[u8], dst: &mut [u8]) -> bool {
     #[cfg(feature = "host-pg")]
     {
         if ddict.is_null() {
             return false;
         }
-        unsafe {
-            sift_colz_decompress_zdict(
-                ddict,
-                src.as_ptr().cast(),
-                src.len(),
-                dst.as_mut_ptr().cast(),
-                dst.len(),
-            )
-        }
+        unsafe { sift_colz_decompress_zdict(ddict, src.as_ptr().cast(), src.len(), dst.as_mut_ptr().cast(), dst.len()) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -108,12 +84,7 @@ fn read_u32_le(b: &[u8], off: usize) -> Result<u32, SiftError> {
     if off + 4 > b.len() {
         return Err(corrupt_data("invalid column chunk: bad string list header"));
     }
-    Ok(u32::from_le_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-    ]))
+    Ok(u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]))
 }
 #[derive(Debug)]
 pub struct SiftRsCcEncodeStrsArgs {
@@ -144,16 +115,9 @@ pub unsafe fn sift_rs_cc_encode_strs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(used_dict_out, false);
-        let policy = if pol.is_null() {
-            CcPolicy::auto()
-        } else {
-            CcPolicy::from(*pol)
-        };
-        let offsets: Vec<u32> = if n == 0 {
-            vec![0u32]
-        } else {
-            (sift_pg_base::guard::opt_slice(off, n as usize + 1)).to_vec()
-        };
+        let policy = if pol.is_null() { CcPolicy::auto() } else { CcPolicy::from(*pol) };
+        let offsets: Vec<u32> =
+            if n == 0 { vec![0u32] } else { (sift_pg_base::guard::opt_slice(off, n as usize + 1)).to_vec() };
         let base_off = offsets[0] as usize;
         let end_off = offsets[n as usize] as usize;
         let total = end_off.saturating_sub(base_off);
@@ -184,16 +148,7 @@ pub unsafe fn sift_rs_cc_encode_strs(
         let sc_opt = if scan.is_null() { None } else { Some(&mut sc) };
         encode_strs(&mut out, &offsets, byte_slice, &policy, sc_opt, &CAbiHost)?;
         if !scan.is_null() {
-            ptr::write(
-                scan,
-                CSiftCcScan {
-                    seen: sc.seen,
-                    lz4: sc.lz4,
-                    raw: sc.raw,
-                    z: sc.z,
-                    l: sc.l,
-                },
-            );
+            ptr::write(scan, CSiftCcScan { seen: sc.seen, lz4: sc.lz4, raw: sc.raw, z: sc.z, l: sc.l });
         }
         export_vec_buf(out, out_ptr, out_len, out_cap);
         Ok(())
@@ -245,18 +200,14 @@ pub unsafe fn sift_rs_cc_decode_strs_into(
             return Err(corrupt_data("invalid column chunk: bad string list sizes"));
         }
         if (total as usize) + 1 > cap {
-            return Err(corrupt_data(
-                "invalid column chunk: string list exceeds its output buffer",
-            ));
+            return Err(corrupt_data("invalid column chunk: string list exceeds its output buffer"));
         }
         let pos = 16 + ll;
         let form = read_u32_le(raw, pos)?;
         let clen = read_u32_le(raw, pos + 4)? as usize;
         let data_pos = pos + 8;
         if data_pos.checked_add(rup8(clen)) != Some(len) {
-            return Err(corrupt_data(
-                "invalid column chunk: string list length does not match",
-            ));
+            return Err(corrupt_data("invalid column chunk: string list length does not match"));
         }
         let (dec_off, dec_bytes) = if form == CC_ALG_ZSTD_DICT {
             if !colz_zstd_available() {
@@ -267,11 +218,7 @@ pub unsafe fn sift_rs_cc_decode_strs_into(
             }
             let mut raw_bytes = vec![0u8; total as usize];
             if total > 0 {
-                let ok = colz_decompress_zdict_buf(
-                    ddict,
-                    &raw[data_pos..data_pos + clen],
-                    &mut raw_bytes,
-                );
+                let ok = colz_decompress_zdict_buf(ddict, &raw[data_pos..data_pos + clen], &mut raw_bytes);
                 if !ok {
                     return Err(corrupt_data(
                         "invalid column chunk: string bytes of a part dictionary are damaged or the part has none",
@@ -310,11 +257,7 @@ pub unsafe fn sift_rs_cc_encode_bits(
     unsafe {
         let nw = (nbits as usize).div_ceil(64);
         let word_slice = crate::guard::opt_slice(words, nw);
-        let policy = if pol.is_null() {
-            CcPolicy::auto()
-        } else {
-            CcPolicy::from(*pol)
-        };
+        let policy = if pol.is_null() { CcPolicy::auto() } else { CcPolicy::from(*pol) };
         let mut out = Vec::new();
         let _ = encode_bits(&mut out, word_slice, nbits, &policy, &CAbiHost)?;
         export_vec_buf(out, out_ptr, out_len, out_cap);
@@ -335,11 +278,7 @@ pub unsafe fn sift_rs_cc_decode_bits(
             }
             let raw = sift_pg_base::guard::opt_slice(blob, len);
             let nw = (nbits as usize).div_ceil(64);
-            let dst = if nw == 0 {
-                &mut [][..]
-            } else {
-                sift_pg_base::guard::opt_slice_mut(words, nw)
-            };
+            let dst = if nw == 0 { &mut [][..] } else { sift_pg_base::guard::opt_slice_mut(words, nw) };
             decode_bits(raw, nbits, dst, &CAbiHost)
         })
     }

@@ -7,14 +7,11 @@ use sift_f2_preagg::decl::parse_cuts;
 pub use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR};
 
 pub use sift_abi::col::{
-    SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2,
-    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP,
-    SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
+    SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
+    SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
 };
 
-pub use sift_abi::col::{
-    SIFT_COLD_CODED, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_SCOPE,
-};
+pub use sift_abi::col::{SIFT_COLD_CODED, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_SCOPE};
 
 pub const SIFT_RING_KIND_TIMESTAMP: i32 = 1;
 pub const SIFT_RING_KIND_DATE: i32 = 2;
@@ -122,23 +119,11 @@ pub fn parse_measure_token(bytes: &[u8], start: usize) -> Option<ParsedMeasureTo
     if start >= bytes.len() {
         return None;
     }
-    let mut end = start
-        + bytes[start..]
-            .iter()
-            .take_while(|&&b| b != b',' && b != b':')
-            .count();
-    let beg = start
-        + bytes[start..end]
-            .iter()
-            .take_while(|b| b.is_ascii_whitespace())
-            .count();
+    let mut end = start + bytes[start..].iter().take_while(|&&b| b != b',' && b != b':').count();
+    let beg = start + bytes[start..end].iter().take_while(|b| b.is_ascii_whitespace()).count();
     let mut pos = end;
     let has_bins = pos < bytes.len() && bytes[pos] == b':';
-    end -= bytes[beg..end]
-        .iter()
-        .rev()
-        .take_while(|b| b.is_ascii_whitespace())
-        .count();
+    end -= bytes[beg..end].iter().rev().take_while(|b| b.is_ascii_whitespace()).count();
     if beg == end {
         return None;
     }
@@ -146,10 +131,7 @@ pub fn parse_measure_token(bytes: &[u8], start: usize) -> Option<ParsedMeasureTo
     if has_bins {
         pos += 1;
         let vals = parse_cuts(bytes, &mut pos).ok()?;
-        pos += bytes[pos..]
-            .iter()
-            .take_while(|b| b.is_ascii_whitespace())
-            .count();
+        pos += bytes[pos..].iter().take_while(|b| b.is_ascii_whitespace()).count();
         cut = vals;
     }
     if pos < bytes.len() {
@@ -162,13 +144,7 @@ pub fn parse_measure_token(bytes: &[u8], start: usize) -> Option<ParsedMeasureTo
             return None;
         }
     }
-    Some(ParsedMeasureToken {
-        name_start: beg,
-        name_len: end - beg,
-        next_pos: pos,
-        has_bins,
-        cut,
-    })
+    Some(ParsedMeasureToken { name_start: beg, name_len: end - beg, next_pos: pos, has_bins, cut })
 }
 
 /// Validates a `measures` option string (`auto` or `<= max_meas` valid measure tokens).
@@ -226,8 +202,7 @@ pub fn select_auto_cfg_cols(
         if auto_meas && is_plain_leaf(d) && is_measure_leaf(d) && nmeas < meas_cap {
             out.meas_leaves.push(li);
             nmeas += 1;
-        } else if auto_dims && is_plain_leaf(d) && d.col_type == SIFT_COLT_BOOL && ndims < dims_cap
-        {
+        } else if auto_dims && is_plain_leaf(d) && d.col_type == SIFT_COLT_BOOL && ndims < dims_cap {
             out.bool_dim_leaves.push(li);
             ndims += 1;
         }

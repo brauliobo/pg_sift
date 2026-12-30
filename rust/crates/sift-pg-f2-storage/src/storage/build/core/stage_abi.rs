@@ -1,3 +1,4 @@
+pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 use crate::f2::storage::abi::base::CPendDelRec;
 pub use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
 use crate::f2::storage::abi::granule::CStringInfoData;
@@ -12,12 +13,10 @@ use sift_abi::HostRel;
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 pub use sift_abi::pg::BLCKSZ;
 pub use sift_f2_part::build_core_stage_abi_types::{
-    CLoserNode, CStageHead, CStagePosition, CStageWorkerSlot, SIFT_STAGE_CURSOR_READAHEAD,
-    SIFT_STAGE_DIRECT_BUCKETS, SIFT_STAGE_FANIN_CAP, STAGE_EPOCH_FANIN, STAT_BUF_FILE_SEEKS,
-    STAT_CHUNKS_DECODED, STAT_EVICTIONS, STAT_REDUCE_PASSES, STAT_VAL_PAYLOAD_DECODED,
-    STAT_VAL_TEMP_BYTES, STAT_WRITE_PAYLOAD_ROWS,
+    CLoserNode, CStageHead, CStagePosition, CStageWorkerSlot, SIFT_STAGE_CURSOR_READAHEAD, SIFT_STAGE_DIRECT_BUCKETS,
+    SIFT_STAGE_FANIN_CAP, STAGE_EPOCH_FANIN, STAT_BUF_FILE_SEEKS, STAT_CHUNKS_DECODED, STAT_EVICTIONS,
+    STAT_REDUCE_PASSES, STAT_VAL_PAYLOAD_DECODED, STAT_VAL_TEMP_BYTES, STAT_WRITE_PAYLOAD_ROWS,
 };
-pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 pub const SIFT_STAGE_CHUNK_TARGET_RAW: u32 = 262_144;
 pub use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
 /* Stat field IDs for `sift_r3_st_stats_add` (SIFT_TESTING) */
@@ -31,11 +30,7 @@ pub struct CStageReduce {
 }
 impl Default for CStageReduce {
     fn default() -> Self {
-        Self {
-            files: [core::ptr::null_mut(); 2],
-            end_fileno: [0; 2],
-            end_offset: [0; 2],
-        }
+        Self { files: [core::ptr::null_mut(); 2], end_fileno: [0; 2], end_offset: [0; 2] }
     }
 }
 /// C-ABI mirror of `SiftF2StageSlice` (72 bytes).
@@ -225,9 +220,7 @@ pub unsafe fn stage_set_cut_epoch_kind(st: &mut CF2Stage, kind: c_int) {
 pub unsafe fn spec_int_keys(spec: &CPartSpec) -> c_int {
     unsafe {
         (0..spec.nsort)
-            .take_while(|&n| {
-                *spec.kinds.add(*spec.sort_cols.add(n as usize) as usize) == SIFT_CELL_INT as i32
-            })
+            .take_while(|&n| *spec.kinds.add(*spec.sort_cols.add(n as usize) as usize) == SIFT_CELL_INT as i32)
             .count() as c_int
     }
 }
@@ -254,11 +247,7 @@ pub unsafe fn sift_r3_st_unique_order_matches_try(
 ) -> Result<bool, sift_host::SiftError> {
     let mut out = false;
     unsafe {
-        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(
-            index,
-            f.cast(),
-            &mut out,
-        )?;
+        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(index, f.cast(), &mut out)?;
     }
     Ok(out)
 }
@@ -266,11 +255,7 @@ pub unsafe fn sift_r3_st_unique_order_matches_try(
 pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
     unsafe {
         let c = crate::f2::storage::part::prune::sift_f2_rel_cut(f.cast());
-        sift_pg_base::guard::copy_opt(
-            (&raw const c).cast::<u8>(),
-            cut_out,
-            core::mem::size_of_val(&c),
-        );
+        sift_pg_base::guard::copy_opt((&raw const c).cast::<u8>(), cut_out, core::mem::size_of_val(&c));
     }
 }
 #[inline]
@@ -278,20 +263,8 @@ pub unsafe fn sift_r3_st_epoch_cut_splits(cut: *const u8, spec: *const CPartSpec
     unsafe { crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut.cast(), spec.cast()) }
 }
 #[inline]
-pub unsafe fn sift_r3_st_epoch_of_row(
-    cut: *const u8,
-    spec: *const CPartSpec,
-    rb: *const CRowBuf,
-    row: c_int,
-) -> i64 {
-    unsafe {
-        crate::f2::storage::compact::epoch::sift_epoch_of_row(
-            cut.cast(),
-            spec.cast(),
-            rb.cast(),
-            row,
-        )
-    }
+pub unsafe fn sift_r3_st_epoch_of_row(cut: *const u8, spec: *const CPartSpec, rb: *const CRowBuf, row: c_int) -> i64 {
+    unsafe { crate::f2::storage::compact::epoch::sift_epoch_of_row(cut.cast(), spec.cast(), rb.cast(), row) }
 }
 #[inline]
 pub unsafe fn sift_r3_st_epoch_part_flag(cut: *const u8, epoch: i64) -> u32 {
@@ -317,11 +290,7 @@ pub unsafe fn sift_r3_st_rowbuf_at_cap(rb: *const CRowBuf, extra: c_int) -> bool
     }
 }
 #[inline]
-pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(
-    rb: *const CRowBuf,
-    spec: *const CPartSpec,
-    perm: *mut c_int,
-) {
+pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(rb: *const CRowBuf, spec: *const CPartSpec, perm: *mut c_int) {
     unsafe {
         crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort_perm(rb.cast(), spec.cast(), perm);
     }
@@ -378,34 +347,27 @@ pub unsafe fn sift_r3_st_unique_order_visit_try(
     top: *const CStageSliceCursor,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_visit(
-            unique.cast(),
-            crate::host::input_ptr(top),
-        )
+        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_visit(unique.cast(), crate::host::input_ptr(top))
     }
 }
 pub use crate::f2::storage::build::core::pg::par_val::{
-    sift_r3_st_buffile_close_slot, sift_r3_st_buffile_close_try,
-    sift_r3_st_buffile_create_fileset_try, sift_r3_st_buffile_delete_fileset_try,
-    sift_r3_st_buffile_export_close_try, sift_r3_st_buffile_open_fileset_try,
+    sift_r3_st_buffile_close_slot, sift_r3_st_buffile_close_try, sift_r3_st_buffile_create_fileset_try,
+    sift_r3_st_buffile_delete_fileset_try, sift_r3_st_buffile_export_close_try, sift_r3_st_buffile_open_fileset_try,
     sift_r3_st_buffile_read_try, sift_r3_st_dsa_alloc_no_oom_try, sift_r3_st_dsa_alloc0_try,
-    sift_r3_st_gate_build_write_try, sift_r3_st_in_validation, sift_r3_st_max_safe_fds,
-    sift_r3_st_phase_visit, sift_r3_st_sb_enlarge_try, sift_r3_st_stats_add,
-    sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill, sift_r3_st_stats_first_claim,
-    sift_r3_st_stats_set_cur,
+    sift_r3_st_gate_build_write_try, sift_r3_st_in_validation, sift_r3_st_max_safe_fds, sift_r3_st_phase_visit,
+    sift_r3_st_sb_enlarge_try, sift_r3_st_stats_add, sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill,
+    sift_r3_st_stats_first_claim, sift_r3_st_stats_set_cur,
 };
 use crate::pg::externs::sift_r3_host_mcxt_chunk_ctx;
 /* Re-exports of existing Rust C-ABI stage_slice functions we can call directly */
 pub use crate::f2::storage::build::stage_slice::exports::{
     sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build, sift_r3_stage_stream_begin,
-    sift_r3_stage_stream_chunk, sift_r3_stage_stream_end, sift_stage_del_hash_find,
-    sift_stage_find_split_perm,
+    sift_r3_stage_stream_chunk, sift_r3_stage_stream_end, sift_stage_del_hash_find, sift_stage_find_split_perm,
 };
 pub use crate::f2::storage::build::stage_slice::{
-    CStageSliceHdr, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID,
-    STAGE_COL_EMPTY, STAGE_COL_EMPTY_GROUP, STAGE_COL_HAS_TAG, STAGE_COL_HAS_XPAY, STAGE_ENC_CONST,
-    STAGE_ENC_U8, STAGE_ENC_U16, STAGE_ENC_U32, STAGE_SLICE_MAGIC, sift_r3_stage_buffile_tell,
-    sift_r3_stage_progress_spill,
+    CStageSliceHdr, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID, STAGE_COL_EMPTY,
+    STAGE_COL_EMPTY_GROUP, STAGE_COL_HAS_TAG, STAGE_COL_HAS_XPAY, STAGE_ENC_CONST, STAGE_ENC_U8, STAGE_ENC_U16,
+    STAGE_ENC_U32, STAGE_SLICE_MAGIC, sift_r3_stage_buffile_tell, sift_r3_stage_progress_spill,
 };
 /* Quiet helper for StageChunkHdr size check */
 const _: () = assert!(core::mem::size_of::<CStageChunkHdr>() == 20);

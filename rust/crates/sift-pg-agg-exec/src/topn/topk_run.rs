@@ -6,13 +6,10 @@ use crate::c::sift_host_free;
 use crate::common::acc_count;
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use crate::group::compact_emit::{
-    group_compact_acc, group_compact_count, sift_rs_compact_next_slot,
-};
+use crate::group::compact_emit::{group_compact_acc, group_compact_count, sift_rs_compact_next_slot};
 use crate::group::topk::{
-    CSiftGTopK, sift_gtopk_count, sift_gtopk_end, sift_gtopk_worst, sift_rs_gtopk_finish,
-    sift_rs_gtopk_new, sift_rs_gtopk_next, sift_rs_gtopk_put, sift_rs_gtopk_wants,
-    sift_rs_gtopk_wants_compare, wants_candidate,
+    CSiftGTopK, sift_gtopk_count, sift_gtopk_end, sift_gtopk_worst, sift_rs_gtopk_finish, sift_rs_gtopk_new,
+    sift_rs_gtopk_next, sift_rs_gtopk_put, sift_rs_gtopk_wants, sift_rs_gtopk_wants_compare, wants_candidate,
 };
 use crate::leaf::grp_rec_out::agg_datum;
 use core::ffi::c_void;
@@ -60,21 +57,11 @@ type TopKValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64;
 type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 use crate::common::sift_r3_mcxt_reset;
 use crate::group::dist_tiered::sift_ht_ext_ptr;
-use crate::leaf::{
-    sift_r3_topk_cand_keys, sift_r3_topk_having, sift_r3_topk_run_init_pg, sift_r3_topk_tmp_release,
-};
+use crate::leaf::{sift_r3_topk_cand_keys, sift_r3_topk_having, sift_r3_topk_run_init_pg, sift_r3_topk_tmp_release};
 impl Cand {
     unsafe fn keys(&mut self, want: u32) -> Result<(), SiftError> {
         unsafe {
-            sift_r3_topk_cand_keys(
-                self.g,
-                self.set,
-                self.slot,
-                self.cslot,
-                self.values,
-                self.isnull,
-                want,
-            )?;
+            sift_r3_topk_cand_keys(self.g, self.set, self.slot, self.cslot, self.values, self.isnull, want)?;
         }
         self.keys_done |= want;
         Ok(())
@@ -91,8 +78,7 @@ impl Cand {
             } else {
                 let j = pos - nk;
                 if j >= 64 || self.aggs_done & (1u64 << j) == 0 {
-                    let pair =
-                        agg_datum(self.g, spec.agg.add(j), self.acc.add(j), (*self.set).mask)?;
+                    let pair = agg_datum(self.g, spec.agg.add(j), self.acc.add(j), (*self.set).mask)?;
                     (*self.values.add(pos), *self.isnull.add(pos)) = pair;
                     if j < 64 {
                         self.aggs_done |= 1u64 << j;
@@ -149,14 +135,7 @@ impl GroupOffer {
     unsafe fn whole(&self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
         unsafe {
             if !self.qual.is_null()
-                && !sift_r3_topk_having(
-                    self.qual,
-                    self.ec.cast(),
-                    self.slot.cast(),
-                    r.natts,
-                    r.values,
-                    r.isnull,
-                )?
+                && !sift_r3_topk_having(self.qual, self.ec.cast(), self.slot.cast(), r.natts, r.values, r.isnull)?
             {
                 return Ok(());
             }
@@ -186,8 +165,7 @@ impl GroupOffer {
                 }
             }
             let g = &*self.g;
-            sift_pg_base::guard::opt_slice_mut(r.isnull, (*g.spec).nkeys.max(0) as usize)
-                .fill(true);
+            sift_pg_base::guard::opt_slice_mut(r.isnull, (*g.spec).nkeys.max(0) as usize).fill(true);
             let mut c = Cand {
                 g: self.g,
                 set: g.set,
@@ -215,11 +193,7 @@ impl GroupOffer {
         }
         Ok(())
     }
-    unsafe fn compact(
-        &mut self,
-        r: &mut CSiftAggTopKRun,
-        acc: *mut CAggAcc,
-    ) -> Result<(), SiftError> {
+    unsafe fn compact(&mut self, r: &mut CSiftAggTopKRun, acc: *mut CAggAcc) -> Result<(), SiftError> {
         unsafe {
             let set = (*self.g).set;
             let mut at = 0;
@@ -247,8 +221,7 @@ impl GroupOffer {
             let set = (*self.g).set;
             let set = &*set;
             if (*self.g).spilled || (*self.g).frozen || set.nk == 0 || !set.tlht.is_null() {
-                while c_try(|| crate::host::sift_agg_group_next(self.g, r.values.cast(), r.isnull))?
-                {
+                while c_try(|| crate::host::sift_agg_group_next(self.g, r.values.cast(), r.isnull))? {
                     check_interrupts()?;
                     self.whole(r)?;
                     sift_r3_topk_tmp_release(r.tmp, &mut r.tmp_uses);
@@ -294,10 +267,7 @@ pub unsafe fn sift_rs_topk_run_new(
         r.count_agg = -1;
         let (ntopk, nkeys) = (spec_ref.ntopk, spec_ref.nkeys);
         let tk0 = spec_ref.topk_item[0];
-        if ntopk > 0
-            && tk0.pos >= nkeys
-            && (tk0.sortop == INT8_LT_OPERATOR || tk0.sortop == INT8_GT_OPERATOR)
-        {
+        if ntopk > 0 && tk0.pos >= nkeys && (tk0.sortop == INT8_LT_OPERATOR || tk0.sortop == INT8_GT_OPERATOR) {
             let agg_idx = (tk0.pos - nkeys) as usize;
             let kind = (*spec_ref.agg.add(agg_idx)).kind;
             if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
@@ -306,14 +276,7 @@ pub unsafe fn sift_rs_topk_run_new(
                 r.rows_bound = r.count_desc || kind == SAGG_COUNT_STAR;
             }
         }
-        r.heap = sift_rs_gtopk_new(
-            cx,
-            spec_ref.topk,
-            desc,
-            ntopk,
-            spec_ref.topk_item.as_ptr(),
-            spec_ref.topk_ties,
-        )?;
+        r.heap = sift_rs_gtopk_new(cx, spec_ref.topk, desc, ntopk, spec_ref.topk_item.as_ptr(), spec_ref.topk_ties)?;
         let n = r.natts.max(1) as usize;
         r.values = allocate(cx, n * size_of::<u64>(), 8, false)?.cast();
         r.isnull = allocate(cx, n, 1, false)?.cast();
@@ -330,14 +293,7 @@ pub unsafe fn sift_rs_topk_run_offer_groups(
     unsafe {
         let r = &mut *r_ptr;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.tmp);
-        let result = GroupOffer {
-            g,
-            qual,
-            ec,
-            slot,
-            bar: CountBar::default(),
-        }
-        .run(r);
+        let result = GroupOffer { g, qual, ec, slot, bar: CountBar::default() }.run(r);
         drop(_old_mcxt);
         sift_r3_mcxt_reset(r.tmp);
         result

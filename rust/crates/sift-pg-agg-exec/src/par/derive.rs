@@ -9,8 +9,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_agg_exec::par::derive::{
-    extract_active_ts, fill_active_int_extract, fill_active_int_plain, for_each_active_bit,
-    gather_active_i64,
+    extract_active_ts, fill_active_int_extract, fill_active_int_plain, for_each_active_bit, gather_active_i64,
 };
 use sift_agg_exec::win::carry::pg_varlena_header;
 use sift_pg_base::guard::opt_slice;
@@ -53,11 +52,7 @@ pub struct CParLoad {
 sift_pg_base::from_zeros!(CParLoad);
 #[inline]
 unsafe fn vx_strlen(d: &CSiftAggDerive, p: *const u8, len: u32) -> u32 {
-    if d.utf8 {
-        unsafe { sift_vx_utf8_len(opt_slice(p, len as usize)) }
-    } else {
-        len
-    }
+    if d.utf8 { unsafe { sift_vx_utf8_len(opt_slice(p, len as usize)) } } else { len }
 }
 /// C-ABI mirror of `SiftStrRef` (`src/agg/par/ffi.h`, size 16).
 #[repr(C)]
@@ -85,10 +80,7 @@ pub unsafe fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef 
             } else {
                 pg_varlena_header(*(p.cast::<[u8; 4]>()))
             };
-            return CSiftStrRef {
-                p: p.add(hdr_len),
-                len: total.saturating_sub(hdr_len) as u32,
-            };
+            return CSiftStrRef { p: p.add(hdr_len), len: total.saturating_sub(hdr_len) as u32 };
         }
         CSiftStrRef { p, len }
     }
@@ -154,24 +146,13 @@ unsafe fn fill_strs_impl(
         let (cv, active, isnull_s) = {
             let cv = &*ld.cv.add(s.at as usize);
             let active = crate::guard::opt_slice(ld.active, words);
-            let isnull_s = if null_aware && !cv.isnull.is_null() {
-                crate::guard::opt_slice(cv.isnull, n)
-            } else {
-                &[]
-            };
+            let isnull_s = if null_aware && !cv.isnull.is_null() { crate::guard::opt_slice(cv.isnull, n) } else { &[] };
             (cv, active, isnull_s)
         };
-        let nullref = CSiftStrRef {
-            p: ptr::null(),
-            len: SIFT_STR_NULL,
-        };
+        let nullref = CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL };
         if s.d.is_null() {
             for_each_active_bit(active, |i, r| {
-                dest[i].write(if null_aware && isnull_s[r] != 0 {
-                    nullref
-                } else {
-                    par_str_at(ld, cv, r)
-                });
+                dest[i].write(if null_aware && isnull_s[r] != 0 { nullref } else { par_str_at(ld, cv, r) });
             });
             return;
         }
@@ -188,29 +169,18 @@ unsafe fn fill_strs_impl(
             });
             return;
         }
-        let other = CSiftStrRef {
-            p: d.else_bytes.as_ptr(),
-            len: d.else_len as u32,
-        };
+        let other = CSiftStrRef { p: d.else_bytes.as_ptr(), len: d.else_len as u32 };
         for_each_active_bit(active, |i, r| {
             let holds = case_holds(s, d, ld, r, null_aware);
             dest[i].write(if holds {
-                if null_aware && isnull_s[r] != 0 {
-                    nullref
-                } else {
-                    par_str_at(ld, cv, r)
-                }
+                if null_aware && isnull_s[r] != 0 { nullref } else { par_str_at(ld, cv, r) }
             } else {
                 other
             });
         });
     }
 }
-pub unsafe extern "C" fn par_src_strs(
-    s_raw: *const c_void,
-    ld_raw: *const c_void,
-    out: *mut CSiftStrRef,
-) {
+pub unsafe extern "C" fn par_src_strs(s_raw: *const c_void, ld_raw: *const c_void, out: *mut CSiftStrRef) {
     unsafe {
         let ld = &*ld_raw.cast::<CParLoad>();
         let slots = out.cast::<core::mem::MaybeUninit<CSiftStrRef>>();
@@ -218,11 +188,7 @@ pub unsafe extern "C" fn par_src_strs(
         fill_strs_impl(&*s_raw.cast::<CParSrc>(), ld, dest, false);
     }
 }
-pub unsafe fn par_fill_str_src(
-    s_raw: *const CParSrc,
-    ld_raw: *const CParLoad,
-    out: *mut CSiftStrRef,
-) {
+pub unsafe fn par_fill_str_src(s_raw: *const CParSrc, ld_raw: *const CParLoad, out: *mut CSiftStrRef) {
     unsafe {
         let ld = &*ld_raw;
         let slots = out.cast::<core::mem::MaybeUninit<CSiftStrRef>>();
@@ -250,26 +216,13 @@ pub unsafe fn par_fill_int_src(
             let isnull_s = crate::guard::opt_slice(cv.isnull, n);
             let out_s = crate::guard::opt_slice_mut(out, nact);
             let kn_s = (!knulls.is_null()).then(|| crate::guard::opt_slice_mut(knulls, nact));
-            let nc_s =
-                (!nonnull_cnt.is_null()).then(|| crate::guard::opt_slice_mut(nonnull_cnt, nact));
+            let nc_s = (!nonnull_cnt.is_null()).then(|| crate::guard::opt_slice_mut(nonnull_cnt, nact));
             (s, ld, cv, active, isnull_s, out_s, kn_s, nc_s)
         };
         let n = ld.n as usize;
         let (all_ok, had_null) = if s.d.is_null() {
             let src = crate::guard::opt_slice(cv.i, n);
-            (
-                true,
-                fill_active_int_plain(
-                    active,
-                    src,
-                    isnull_s,
-                    xor_mask,
-                    out_s,
-                    kn_s,
-                    kbit as u32,
-                    nc_s,
-                ),
-            )
+            (true, fill_active_int_plain(active, src, isnull_s, xor_mask, out_s, kn_s, kbit as u32, nc_s))
         } else {
             let d = &*s.d;
             if d.kind == SVD_STRLEN {
@@ -299,17 +252,7 @@ pub unsafe fn par_fill_int_src(
                 (true, had_n)
             } else {
                 let src = crate::guard::opt_slice(cv.i, n);
-                fill_active_int_extract(
-                    active,
-                    src,
-                    isnull_s,
-                    d.aux,
-                    xor_mask,
-                    out_s,
-                    kn_s,
-                    kbit as u32,
-                    nc_s,
-                )
+                fill_active_int_extract(active, src, isnull_s, d.aux, xor_mask, out_s, kn_s, kbit as u32, nc_s)
             }
         };
         if had_null && !saw_null.is_null() {

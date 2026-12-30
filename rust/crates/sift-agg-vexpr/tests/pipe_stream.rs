@@ -56,29 +56,14 @@ use sift_agg_vexpr::stream::stream_result_type;
 
 #[test]
 fn stream_spec_datum_and_costs() {
-    assert_eq!(
-        classify_stream_agg("count", true),
-        Some(SAGG_COUNT_STAR as i32)
-    );
+    assert_eq!(classify_stream_agg("count", true), Some(SAGG_COUNT_STAR as i32));
     assert_eq!(classify_stream_agg("sum", false), Some(SAGG_SUM as i32));
     assert_eq!(classify_stream_agg("bogus", false), None);
 
-    assert_eq!(
-        stream_result_type(SAGG_SUM as i32, OID_INT4, SVEC_I32),
-        OID_INT8
-    );
-    assert_eq!(
-        stream_result_type(SAGG_SUM as i32, OID_INT8, SVEC_I64),
-        OID_NUMERIC
-    );
-    assert_eq!(
-        stream_result_type(SAGG_AVG as i32, OID_FLOAT8, SVEC_F64),
-        OID_FLOAT8
-    );
-    assert_eq!(
-        stream_result_type(SAGG_SUM as i32, OID_NUMERIC, SVEC_NUM64),
-        OID_NUMERIC
-    );
+    assert_eq!(stream_result_type(SAGG_SUM as i32, OID_INT4, SVEC_I32), OID_INT8);
+    assert_eq!(stream_result_type(SAGG_SUM as i32, OID_INT8, SVEC_I64), OID_NUMERIC);
+    assert_eq!(stream_result_type(SAGG_AVG as i32, OID_FLOAT8, SVEC_F64), OID_FLOAT8);
+    assert_eq!(stream_result_type(SAGG_SUM as i32, OID_NUMERIC, SVEC_NUM64), OID_NUMERIC);
     assert_eq!(date_trunc_fixed_bin("hour"), Some((3_600_000_000, 0)));
     assert_eq!(date_trunc_fixed_bin("month"), None);
 
@@ -93,83 +78,19 @@ fn stream_spec_datum_and_costs() {
     assert_eq!(st.aggs.len(), 3);
 
     assert_eq!(
-        plan_stream_datum(
-            SAGG_SUM as i32,
-            OID_FLOAT8,
-            true,
-            true,
-            10,
-            5,
-            0,
-            0,
-            0,
-            0,
-            0,
-            12.5,
-            false,
-            1.0,
-            5.0
-        ),
+        plan_stream_datum(SAGG_SUM as i32, OID_FLOAT8, true, true, 10, 5, 0, 0, 0, 0, 0, 12.5, false, 1.0, 5.0),
         StreamDatumPlan::Float8(12.5)
     );
     assert_eq!(
-        plan_stream_datum(
-            SAGG_SUM as i32,
-            OID_FLOAT8,
-            true,
-            true,
-            10,
-            5,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0.0,
-            true,
-            1.0,
-            5.0
-        ),
+        plan_stream_datum(SAGG_SUM as i32, OID_FLOAT8, true, true, 10, 5, 0, 0, 0, 0, 0, 0.0, true, 1.0, 5.0),
         StreamDatumPlan::OverflowFloat8
     );
     assert_eq!(
-        plan_stream_datum(
-            SAGG_SUM as i32,
-            OID_INT8,
-            false,
-            true,
-            10,
-            5,
-            0,
-            5,
-            1,
-            0,
-            0,
-            0.0,
-            false,
-            0.0,
-            0.0
-        ),
+        plan_stream_datum(SAGG_SUM as i32, OID_INT8, false, true, 10, 5, 0, 5, 1, 0, 0, 0.0, false, 0.0, 0.0),
         StreamDatumPlan::OverflowBigint
     );
     assert_eq!(
-        plan_stream_datum(
-            SAGG_MIN as i32,
-            OID_NUMERIC,
-            false,
-            true,
-            10,
-            3,
-            2,
-            0,
-            0,
-            10,
-            20,
-            0.0,
-            false,
-            0.0,
-            0.0
-        ),
+        plan_stream_datum(SAGG_MIN as i32, OID_NUMERIC, false, true, 10, 3, 2, 0, 0, 10, 20, 0.0, false, 0.0, 0.0),
         StreamDatumPlan::NumericMinMax(10)
     );
 
@@ -178,18 +99,8 @@ fn stream_spec_datum_and_costs() {
     let (startup, total) = compute_stream_costs(1000.0, 2000.0, 0.01, 5.0, 0.0025, 0.01);
     assert!(startup > 0.0 && total > startup);
 
-    let aggs = [StreamAggSpec {
-        kind: SAGG_SUM as i32,
-        restype: OID_FLOAT8,
-        val: 0,
-    }];
-    let vals = [StreamValSpec {
-        slot: 2,
-        filter: -1,
-        typid: OID_FLOAT8,
-        scale: 0,
-        is_f64: true,
-    }];
+    let aggs = [StreamAggSpec { kind: SAGG_SUM as i32, restype: OID_FLOAT8, val: 0 }];
+    let vals = [StreamValSpec { slot: 2, filter: -1, typid: OID_FLOAT8, scale: 0, is_f64: true }];
     assert!(!stream_is_parallel_safe(true, true, &aggs, &vals));
     assert!(stream_is_parallel_safe(true, false, &aggs, &vals));
 }
@@ -259,21 +170,9 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
     assert_eq!(gens, vec![1, 2, 5]);
 
     let (skip, partial) = partition_covered_rows(vec![
-        CpuGranule {
-            gen_id: 2,
-            granule: 1,
-            mask_ptr: 0x1000,
-        },
-        CpuGranule {
-            gen_id: 2,
-            granule: 0,
-            mask_ptr: 0,
-        },
-        CpuGranule {
-            gen_id: 1,
-            granule: 0,
-            mask_ptr: 0,
-        },
+        CpuGranule { gen_id: 2, granule: 1, mask_ptr: 0x1000 },
+        CpuGranule { gen_id: 2, granule: 0, mask_ptr: 0 },
+        CpuGranule { gen_id: 1, granule: 0, mask_ptr: 0 },
     ]);
     assert_eq!(skip, vec![1]);
     assert_eq!(lookup_cpu_granule(&partial, 2, 0), Some(0));
@@ -301,19 +200,9 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
     assert_eq!(reg.unpin(0x10, true, 6), (Some(0x100), 0));
     assert!(reg.is_empty());
 
-    let sh = DimShapeId {
-        mode: 1,
-        nkeys: 1,
-        npay: 1,
-        ..DimShapeId::default()
-    };
-    assert!(
-        format_plain_identity(1, 2, 3, &sh, &[(0, "v1")], &[(1, 8, "v2")], "f")
-            .starts_with("1:2:3:1:1:1:")
-    );
-    assert!(
-        format_multi_identity_prefix(2, &sh, &[(0, 1)], &[(1, 8, 2)]).starts_with("m:2:1:1:1:")
-    );
+    let sh = DimShapeId { mode: 1, nkeys: 1, npay: 1, ..DimShapeId::default() };
+    assert!(format_plain_identity(1, 2, 3, &sh, &[(0, "v1")], &[(1, 8, "v2")], "f").starts_with("1:2:3:1:1:1:"));
+    assert!(format_multi_identity_prefix(2, &sh, &[(0, 1)], &[(1, 8, 2)]).starts_with("m:2:1:1:1:"));
 
     // LateralMemoRegistry lifecycle
     let mut lm = LateralMemoRegistry::new();
@@ -338,12 +227,7 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
             attrs: 11,
             cte_roots: vec![12],
             ok: true,
-            plan: LatKeyedPlanSnap {
-                planned: 13,
-                final_path: 14,
-                outerjoinpath: 15,
-                run_cost: 2.5,
-            },
+            plan: LatKeyedPlanSnap { planned: 13, final_path: 14, outerjoinpath: 15, run_cost: 2.5 },
         },
     );
     assert_eq!(lm.dims_of(0xA).len(), 1);

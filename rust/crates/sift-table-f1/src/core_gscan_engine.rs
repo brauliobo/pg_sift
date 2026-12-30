@@ -79,11 +79,7 @@ pub const fn eval_tomb_claim(del: TombDelState, opts: TombClaimOpts) -> TombClai
     if del.state == SIFT_TBL_DEL_UPDATED {
         return TombClaimAction::Updated { succ: del.succ };
     }
-    let wx = if del.state == SIFT_TBL_DEL_INPROGRESS {
-        del.xid
-    } else {
-        opts.lockxid
-    };
+    let wx = if del.state == SIFT_TBL_DEL_INPROGRESS { del.xid } else { opts.lockxid };
     if opts.locking && opts.wait_policy == LOCK_WAIT_SKIP {
         return TombClaimAction::ReturnTm(TM_WOULD_BLOCK);
     }
@@ -112,19 +108,12 @@ pub const fn eval_chain_end_step(
     del_succ: u64,
 ) -> ChainEndAction {
     if del_state == SIFT_TBL_DEL_UPDATED && del_hot {
-        return ChainEndAction::Follow {
-            next_key: del_succ,
-            xmax: del_xid,
-            cmax: del_cid,
-        };
+        return ChainEndAction::Follow { next_key: del_succ, xmax: del_xid, cmax: del_cid };
     }
     if del_state == SIFT_TBL_DEL_NONE || del_state == SIFT_TBL_DEL_INPROGRESS {
         ChainEndAction::Done { xmax: 0, cmax: 0 }
     } else {
-        ChainEndAction::Done {
-            xmax: del_xid,
-            cmax: del_cid,
-        }
+        ChainEndAction::Done { xmax: del_xid, cmax: del_cid }
     }
 }
 
@@ -242,10 +231,7 @@ impl F1LoadRegistry {
 
     #[must_use]
     pub fn snapshot_subxact(&self, subid: u32) -> Vec<usize> {
-        self.entries
-            .values()
-            .filter_map(|&(p, s)| (s == subid).then_some(p))
-            .collect()
+        self.entries.values().filter_map(|&(p, s)| (s == subid).then_some(p)).collect()
     }
 }
 

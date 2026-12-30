@@ -3,8 +3,7 @@ use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::host_pfree;
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::over::core::{
-    CSiftF2sSink, sift_f2b_hook_scube_free, sift_rs_f2b_rowset_sink, span_empty, span_month,
-    span_union,
+    CSiftF2sSink, sift_f2b_hook_scube_free, sift_rs_f2b_rowset_sink, span_empty, span_month, span_union,
 };
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::c_void;
@@ -20,20 +19,16 @@ struct GoneGran {
     rows: Vec<u16>,
 }
 use crate::scope::store::query_rt::{
-    sift_f2b_hook_dv_apply_granule, sift_f2b_hook_dv_entry_rows, sift_f2b_hook_dv_gran_id,
-    sift_f2b_hook_dv_info, sift_f2b_hook_gone_begin, sift_f2b_hook_gone_cacheable,
-    sift_f2b_hook_gone_excl_keys, sift_f2b_hook_gone_mark_clean,
-    sift_f2b_hook_gone_materialize_begin, sift_f2b_hook_gone_materialize_end,
-    sift_f2b_hook_gone_materialize_gran, sift_f2b_hook_gone_meta_key_months,
-    sift_f2b_hook_gone_rowset, sift_f2b_hook_gone_set_span, sift_f2b_hook_gone_slot_granules,
-    sift_f2b_hook_gone_state, sift_f2b_hook_parts_slot_ptr,
-    sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink,
+    sift_f2b_hook_dv_apply_granule, sift_f2b_hook_dv_entry_rows, sift_f2b_hook_dv_gran_id, sift_f2b_hook_dv_info,
+    sift_f2b_hook_gone_begin, sift_f2b_hook_gone_cacheable, sift_f2b_hook_gone_excl_keys,
+    sift_f2b_hook_gone_mark_clean, sift_f2b_hook_gone_materialize_begin, sift_f2b_hook_gone_materialize_end,
+    sift_f2b_hook_gone_materialize_gran, sift_f2b_hook_gone_meta_key_months, sift_f2b_hook_gone_rowset,
+    sift_f2b_hook_gone_set_span, sift_f2b_hook_gone_slot_granules, sift_f2b_hook_gone_state,
+    sift_f2b_hook_parts_slot_ptr, sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink,
     sift_pg_over_granule_gone as sift_f2b_hook_granule_gone,
     sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch,
 };
-pub(crate) use crate::scope::store::query_rt::{
-    sift_f2b_hook_sc_parts, sift_f2b_hook_scube_row_count,
-};
+pub(crate) use crate::scope::store::query_rt::{sift_f2b_hook_sc_parts, sift_f2b_hook_scube_row_count};
 /* ---- 1. over_dv_delta.c ---- */
 pub unsafe fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c_void) {
     unsafe { sift_f2b_hook_dv_entry_rows(e.cast(), out.cast()) };
@@ -49,13 +44,7 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut ndirty, mut prefix_nsel, mut prefix_sel) = (0i32, 0u32, ptr::null());
-        sift_f2b_hook_dv_info(
-            dv.cast(),
-            prefix.cast(),
-            &mut ndirty,
-            &mut prefix_nsel,
-            &mut prefix_sel,
-        );
+        sift_f2b_hook_dv_info(dv.cast(), prefix.cast(), &mut ndirty, &mut prefix_nsel, &mut prefix_sel);
         let prefix_slice = if prefix_sel.is_null() || prefix_nsel == 0 {
             &[][..]
         } else {
@@ -78,15 +67,7 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
             } else {
                 sift_pg_base::guard::opt_slice(rows_ptr, ng as usize)
             };
-            dv_match_prefix_granule(
-                g,
-                row_slice,
-                prefix_slice,
-                &mut p_sel,
-                &mut p_dec,
-                &mut matches,
-                &mut missing,
-            );
+            dv_match_prefix_granule(g, row_slice, prefix_slice, &mut p_sel, &mut p_dec, &mut matches, &mut missing);
             if !missing.is_empty() && xs_on() {
                 (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64;
             }
@@ -112,13 +93,9 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
 fn span_covers(outer: CSiftScopeSpan, inner: CSiftScopeSpan) -> bool {
     outer.all
         || span_empty(inner)
-        || (!inner.all
-            && outer.lo <= inner.lo
-            && (outer.hi_open || (!inner.hi_open && inner.hi <= outer.hi)))
+        || (!inner.all && outer.lo <= inner.lo && (outer.hi_open || (!inner.hi_open && inner.hi <= outer.hi)))
 }
-fn gone_open(
-    p: *mut crate::scope::store::structs::CScopeParts,
-) -> Result<(), sift_host::SiftError> {
+fn gone_open(p: *mut crate::scope::store::structs::CScopeParts) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (nparts, max_rows, mask) = {
             let mut __ho_val = (0i32, 0u64, ptr::null());
@@ -140,8 +117,7 @@ fn gone_open(
             let ng = {
                 let mut __ho_val = 0u32;
                 let output = &mut __ho_val;
-                (sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, output))
-                    .map(|()| __ho_val)
+                (sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, output)).map(|()| __ho_val)
             }?;
             if ng == 0 {
                 continue;
@@ -165,11 +141,7 @@ fn gone_open(
                 }
                 let rows = sift_pg_base::guard::opt_slice(rows_ptr, n as usize).to_vec();
                 total += n;
-                grans.push(GoneGran {
-                    slot_idx: i,
-                    g,
-                    rows,
-                });
+                grans.push(GoneGran { slot_idx: i, g, rows });
             }
             host_pfree(g_arr as *mut u8);
         }
@@ -189,14 +161,7 @@ fn gone_open(
                     gr.rows.len() as u32,
                 );
                 if let Err(e) = r_x {
-                    let _ = sift_f2b_hook_gone_materialize_end(
-                        p,
-                        ptr::null_mut(),
-                        page.cast(),
-                        old_cx,
-                        false,
-                        0,
-                    );
+                    let _ = sift_f2b_hook_gone_materialize_end(p, ptr::null_mut(), page.cast(), old_cx, false, 0);
                     return Err(e);
                 }
             }
@@ -248,16 +213,8 @@ fn cache_has_key_span(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if span.all {
-            let all = CSiftScopeSpan {
-                lo: 0,
-                hi: 0,
-                all: true,
-                hi_open: false,
-                pad: [0; 6],
-            };
-            return Ok(
-                crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(p, key, all),
-            );
+            let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
+            return Ok(crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(p, key, all));
         }
         let lo_m = scope_month_of(span.lo);
         let hi_m = scope_month_of(if span.hi_open { i64::MAX } else { span.hi - 1 });
@@ -267,26 +224,14 @@ fn cache_has_key_span(
             && (i64::from(hi_m) - i64::from(lo_m)) < 64
         {
             for m in lo_m..=hi_m {
-                if !crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(
-                    p,
-                    key,
-                    span_month(m),
-                ) {
+                if !crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(p, key, span_month(m)) {
                     return Ok(false);
                 }
             }
             return Ok(true);
         }
-        let (mut has_meta, mut key_found, mut nmonths, mut months) =
-            (false, false, 0u32, ptr::null_mut::<i32>());
-        sift_f2b_hook_gone_meta_key_months(
-            &*p,
-            key,
-            &mut has_meta,
-            &mut key_found,
-            &mut nmonths,
-            &mut months,
-        )?;
+        let (mut has_meta, mut key_found, mut nmonths, mut months) = (false, false, 0u32, ptr::null_mut::<i32>());
+        sift_f2b_hook_gone_meta_key_months(&*p, key, &mut has_meta, &mut key_found, &mut nmonths, &mut months)?;
         if !has_meta {
             return Ok(false);
         }
@@ -299,11 +244,7 @@ fn cache_has_key_span(
         let mut ok = true;
         for &mid in sift_pg_base::guard::opt_slice(months, nmonths as usize) {
             if mid >= lo_m && mid <= hi_m {
-                if !crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(
-                    p,
-                    key,
-                    span_month(mid),
-                ) {
+                if !crate::scope::store::over::probe_cache::sift_f2s_gone_cache_has(p, key, span_month(mid)) {
                     ok = false;
                     break;
                 }
@@ -433,9 +374,8 @@ fn gone_one(
         let cacheable = sift_f2b_hook_gone_cacheable(p);
         if cacheable {
             let mut what = 0i32;
-            let hit = crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_get(
-                p, scope_key, span, out, &mut what,
-            )?;
+            let hit =
+                crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_get(p, scope_key, span, out, &mut what)?;
             if hit {
                 return Ok(what);
             }
@@ -453,17 +393,8 @@ fn gone_one(
             SIFT_GONE_NONE
         };
         if cacheable {
-            let put_ptr = if what == SIFT_GONE_ROWS {
-                out as *const u8
-            } else {
-                ptr::null()
-            };
-            crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_put(
-                p,
-                scope_key,
-                span,
-                put_ptr.cast(),
-            )?;
+            let put_ptr = if what == SIFT_GONE_ROWS { out as *const u8 } else { ptr::null() };
+            crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_put(p, scope_key, span, put_ptr.cast())?;
         }
         Ok(what)
     }

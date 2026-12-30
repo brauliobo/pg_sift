@@ -21,25 +21,13 @@ pub(super) fn build_str_codec(
         let mut fsst_est = u64::MAX;
         if avg_len < 64 {
             let t = scope_alloc(SIFT_FSST_SIZE, false)?;
-            sift_fsst_train(
-                t.cast(),
-                m.str_p.as_ptr(),
-                m.str_len.as_ptr(),
-                m.str_p.len() as i32,
-                ptr::null_mut(),
-            );
+            sift_fsst_train(t.cast(), m.str_p.as_ptr(), m.str_len.as_ptr(), m.str_p.len() as i32, ptr::null_mut());
             let mut tmp = [0u8; 1024];
             let mut coded = 0u64;
             for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {
                 coded += sift_fsst_encode(t.cast(), sp, sl, tmp.as_mut_ptr()) as u64;
             }
-            let mut table = CStringInfoData {
-                data: ptr::null_mut(),
-                len: 0,
-                maxlen: 0,
-                cursor: 0,
-                pad: 0,
-            };
+            let mut table = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
             sb_init(&mut table)?;
             let st = sift_pg_base::host_result!(sift_r3_fsst_put_table_try(&mut table, t.cast()));
             if let Err(error) = st {
@@ -65,27 +53,18 @@ pub(super) fn build_str_codec(
             && m.total_str_bytes >= 32768
         {
             let zlim = sift_host_limit_get(c"zstd_dict_bytes".as_ptr(), 16_384) as u64;
-            let dict_cap =
-                zlim.min((SIFT_ZSTD_DICT_MIN_BYTES as u64).max(m.total_str_bytes / 16)) as usize;
+            let dict_cap = zlim.min((SIFT_ZSTD_DICT_MIN_BYTES as u64).max(m.total_str_bytes / 16)) as usize;
             let dict = scope_alloc(dict_cap.max(1), false)?.cast::<u8>();
             let mut sbuf = Vec::new();
             let mut sizes = Vec::with_capacity(m.str_p.len());
             for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {
                 sizes.push(sl as usize);
                 if sl > 0 {
-                    sbuf.extend_from_slice(sift_pg_base::guard::opt_slice(
-                        sp.cast::<u8>(),
-                        sl as usize,
-                    ));
+                    sbuf.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl as usize));
                 }
             }
-            let zlen = sift_r3_p1_zstd_train_dict(
-                dict,
-                dict_cap,
-                sbuf.as_ptr().cast(),
-                sizes.as_ptr(),
-                sizes.len() as u32,
-            );
+            let zlen =
+                sift_r3_p1_zstd_train_dict(dict, dict_cap, sbuf.as_ptr().cast(), sizes.as_ptr(), sizes.len() as u32);
             if zlen >= SIFT_ZSTD_DICT_MIN_BYTES {
                 let (cb, cdict) = match sift_r3_p1_cdict_in(sc.cx, dict.cast(), zlen) {
                     Ok(v) => v,
@@ -101,10 +80,7 @@ pub(super) fn build_str_codec(
                             break;
                         }
                         if sl > 0 {
-                            raw.extend_from_slice(sift_pg_base::guard::opt_slice(
-                                sp.cast::<u8>(),
-                                sl as usize,
-                            ));
+                            raw.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl as usize));
                         }
                     }
                     let bcap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, sample_bytes as usize);
@@ -124,8 +100,7 @@ pub(super) fn build_str_codec(
                         bout.as_mut_ptr().cast(),
                         bcap,
                     );
-                    let est_d = (zlen as u64)
-                        + m.total_str_bytes * (with_d as u64) / (raw.len().max(1) as u64);
+                    let est_d = (zlen as u64) + m.total_str_bytes * (with_d as u64) / (raw.len().max(1) as u64);
                     if with_d > 0
                         && plain > 0
                         && with_d * 100 <= plain * 92
@@ -175,23 +150,14 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     acc.dict_max = SIFT_P1_GLOBAL_DICT_CAP as u32;
                     acc.dict_bytes_max = SIFT_P1_GLOBAL_BYTES_CAP as u32;
                     let (kind, hint, group1, astext) = if c < f.ncols as usize {
-                        let h = if !f.spec.hints.is_null() {
-                            *f.spec.hints.add(c)
-                        } else {
-                            SIFT_CHINT_AUTO
-                        };
+                        let h = if !f.spec.hints.is_null() { *f.spec.hints.add(c) } else { SIFT_CHINT_AUTO };
                         let kind = (*f.kinds.add(c)) as u8;
                         let group1 = if !f.parent.is_null() && *f.parent.add(c) >= 0 {
                             ((*f.parent.add(c)) + 1) as u8
                         } else {
                             0
                         };
-                        (
-                            kind,
-                            h & !SIFT_CHINT_ASTEXT,
-                            group1,
-                            (h & SIFT_CHINT_ASTEXT) != 0,
-                        )
+                        (kind, h & !SIFT_CHINT_ASTEXT, group1, (h & SIFT_CHINT_ASTEXT) != 0)
                     } else {
                         (0, 0, 0, false)
                     };
@@ -245,8 +211,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                 }
             }
             let _sc_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc_cx.cast());
-            let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?
-                .cast::<CBuildSharedCodecs>();
+            let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?.cast::<CBuildSharedCodecs>();
             let sc = &mut *sc_ptr;
             sc.cx = sc_cx.cast();
             sc.ncols = f.ncols;
@@ -276,8 +241,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     *sc.int_card.add(c) = ic;
                 }
                 *sc.non_null.add(c) = m.non_null_count;
-                scol.dict_overflow = m.dict_overflow
-                    || (m.kind == (SIFT_CELL_STR as u8) && m.hint != SIFT_CHINT_AUTO);
+                scol.dict_overflow = m.dict_overflow || (m.kind == (SIFT_CELL_STR as u8) && m.hint != SIFT_CHINT_AUTO);
                 scol.has_exc = m.has_exc;
                 scol.any_key_present = m.any_key_present;
                 scol.any_key_absent = m.any_key_absent;
@@ -287,8 +251,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                 scol.int_min = m.int_min;
                 scol.int_max = m.int_max;
                 if m.int_ndist > 0 {
-                    scol.int_seen[..m.int_ndist as usize]
-                        .copy_from_slice(&m.int_seen[..m.int_ndist as usize]);
+                    scol.int_seen[..m.int_ndist as usize].copy_from_slice(&m.int_seen[..m.int_ndist as usize]);
                 }
                 if m.kind == (SIFT_CELL_STR as u8) && m.hint == SIFT_CHINT_AUTO {
                     *sc.dicts.add(c) = build_shared_dict(m, scol)?;
@@ -298,13 +261,9 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     let nd = (&*dptr).n;
                     crate::f2::storage::part::skip_build::needs_dict_bitset(f.spec.skip_decl, c, nd)
                         || (nd <= SIFT_PAG_DIST_BM_BITS as u32
-                            && crate::host::sift_preagg_decl_distinct(
-                                f.spec.preagg_decl.cast(),
-                                c as i32,
-                            ))
+                            && crate::host::sift_preagg_decl_distinct(f.spec.preagg_decl.cast(), c as i32))
                 };
-                if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo
-                {
+                if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo {
                     let col_in = CColIn {
                         kind: SIFT_CELL_STR as i32,
                         _pad0: 0,
@@ -329,12 +288,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                         _tail: [0; 15],
                     };
                     let mut ok = false;
-                    sift_r3_p1_promo_infer_try(
-                        &col_in,
-                        m.str_p.len() as i32,
-                        sc.promos.add(c),
-                        &mut ok,
-                    )?;
+                    sift_r3_p1_promo_infer_try(&col_in, m.str_p.len() as i32, sc.promos.add(c), &mut ok)?;
                     if ok {
                         (*sc.promos.add(c)).col = c as u16;
                         *sc.dicts.add(c) = ptr::null_mut();
@@ -373,18 +327,13 @@ pub(crate) fn p1_build_shared_codecs_impl(
                 let mut cols: Vec<CColIn> = vec![FromZeros::new_zeroed(); nc];
                 let srows = sift_rowbuf_rows(prb, cols.as_mut_ptr(), &f.spec);
                 let gstart = [0i32, prb.n];
-                let mut sdicts_owned: Vec<Option<(Box<CR3DictEnc>, Vec<u32>)>> =
-                    (0..nc).map(|_| None).collect();
+                let mut sdicts_owned: Vec<Option<(Box<CR3DictEnc>, Vec<u32>)>> = (0..nc).map(|_| None).collect();
                 let mut sdicts_ptrs: Vec<*const CR3DictEnc> = vec![ptr::null(); nc];
-                for (c, &dptr) in sift_pg_base::guard::opt_slice(sc.dicts, f.ncols.max(0) as usize)
-                    .iter()
-                    .enumerate()
-                {
+                for (c, &dptr) in sift_pg_base::guard::opt_slice(sc.dicts, f.ncols.max(0) as usize).iter().enumerate() {
                     if !dptr.is_null() {
                         let nv = rowbuf_values(prb, c) as usize;
                         let mut rcodes = vec![0u32; nv.max(1)];
-                        let (isnull, sv, sl) =
-                            (*prb.isnull.add(c), *prb.s.add(c), *prb.slen.add(c));
+                        let (isnull, sv, sl) = (*prb.isnull.add(c), *prb.s.add(c), *prb.slen.add(c));
                         for (i, rc_slot) in rcodes.iter_mut().enumerate().take(nv) {
                             *rc_slot = if !isnull.is_null() && *isnull.add(i) {
                                 0

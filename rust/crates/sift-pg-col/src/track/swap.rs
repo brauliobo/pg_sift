@@ -1,22 +1,20 @@
 use crate::c::sift_host_free;
 use crate::{
     track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::CHearPlan, track::hear::CSiftSwapOrigin,
-    track::hear::HEAR_EVENT_0, track::hear::HEAR_EVENT_1, track::hear::HEAR_SWAP_REGISTERED,
-    track::hear::HEAR_SWAPS, track::hear::HearSwapState, track::hear::REINDEX_PAIRS,
-    track::hear::ReindexPair, track::hear::collect_hear_tables, track::hear::extract_trigs,
-    track::hear::extract_wants, track::hear::find_trigs_list, track::hear::hear_read_impl,
-    track::hear::heard_whole, track::hear::lock_all_other, track::hear::lock_briefly_impl,
-    track::hear::lock_to_arm, track::hear::out_of_service, track::hear::ric_origin_oid,
-    track::hear::sift_r3_th_cci, track::hear::sift_r3_th_close_rel_share,
-    track::hear::sift_r3_th_create_trigger, track::hear::sift_r3_th_enable_trigger,
-    track::hear::sift_r3_th_is_binary_upgrade, track::hear::sift_r3_th_list_free_deep,
-    track::hear::sift_r3_th_open_copy_origin, track::hear::sift_r3_th_register_swap_xact,
-    track::hear::sift_r3_th_rel_name, track::hear::sift_r3_th_rel_oid,
+    track::hear::HEAR_EVENT_0, track::hear::HEAR_EVENT_1, track::hear::HEAR_SWAP_REGISTERED, track::hear::HEAR_SWAPS,
+    track::hear::HearSwapState, track::hear::REINDEX_PAIRS, track::hear::ReindexPair, track::hear::collect_hear_tables,
+    track::hear::extract_trigs, track::hear::extract_wants, track::hear::find_trigs_list, track::hear::hear_read_impl,
+    track::hear::heard_whole, track::hear::lock_all_other, track::hear::lock_briefly_impl, track::hear::lock_to_arm,
+    track::hear::out_of_service, track::hear::ric_origin_oid, track::hear::sift_r3_th_cci,
+    track::hear::sift_r3_th_close_rel_share, track::hear::sift_r3_th_create_trigger,
+    track::hear::sift_r3_th_enable_trigger, track::hear::sift_r3_th_is_binary_upgrade,
+    track::hear::sift_r3_th_list_free_deep, track::hear::sift_r3_th_open_copy_origin,
+    track::hear::sift_r3_th_register_swap_xact, track::hear::sift_r3_th_rel_name, track::hear::sift_r3_th_rel_oid,
     track::hear::sift_r3_th_repack_origin_oid, track::hear::sift_r3_th_subscribed,
     track::hear::sift_r3_th_swap_pre_commit_one, track::hear::sift_r3_th_track_function,
-    track::hear::sift_r3_th_unregister_swap_xact, track::hear::th_depend_index,
-    track::hear::th_lock_not_avail, track::hear::th_may_make_heap_check,
-    track::hear::th_ric_find_origin, track::hear::track_ctid, track::hear::tracks_addresses,
+    track::hear::sift_r3_th_unregister_swap_xact, track::hear::th_depend_index, track::hear::th_lock_not_avail,
+    track::hear::th_may_make_heap_check, track::hear::th_ric_find_origin, track::hear::track_ctid,
+    track::hear::tracks_addresses,
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -61,11 +59,7 @@ pub unsafe fn sift_rs_col_hear_apply(
             }
             for &tp in &enables {
                 let t = &*tp;
-                sift_pg_base::host_result!(sift_r3_th_enable_trigger(
-                    heap,
-                    t.relid,
-                    t.name.as_ptr().cast()
-                ))?;
+                sift_pg_base::host_result!(sift_r3_th_enable_trigger(heap, t.relid, t.name.as_ptr().cast()))?;
             }
             crate::track::hear::drop_triggers_and_cci(index, &drops)?;
             *out = true;
@@ -96,8 +90,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
         for &tp in &trigs {
             let relid = (*tp).relid;
             if !lock_briefly_impl(relid, ACCESS_EXCLUSIVE_LOCK)? {
-                let tname_raw = crate::am::relation_access::sift_r3_lock_rel_name_try(relid)
-                    .unwrap_or(ptr::null_mut());
+                let tname_raw = crate::am::relation_access::sift_r3_lock_rel_name_try(relid).unwrap_or(ptr::null_mut());
                 let tname = if tname_raw.is_null() {
                     String::from("(unknown)")
                 } else {
@@ -135,11 +128,7 @@ pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Res
         }
         let copy_oid = sift_r3_th_rel_oid(copy.cast());
         HEAR_SWAPS.with(|swaps| {
-            swaps.borrow_mut().push(HearSwapState {
-                origin,
-                copy: copy_oid,
-                triggers: oids,
-            });
+            swaps.borrow_mut().push(HearSwapState { origin, copy: copy_oid, triggers: oids });
         });
         Ok(())
     }
@@ -195,21 +184,13 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_col_track_function(
-    missing_ok: bool,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_function(missing_ok: bool, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_th_track_function(missing_ok, out, eb)) }
 }
-pub unsafe fn sift_rs_col_track_deaf(
-    heap: *mut HostRel,
-    out: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_track_deaf(heap: *mut HostRel, out: *mut *const c_char) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let funcoid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-            sift_r3_th_track_function(true, output, eb)
-        })?;
+        let funcoid =
+            sift_pg_base::guard::host_out(INVALID_OID, |output, eb| sift_r3_th_track_function(true, output, eb))?;
         if funcoid == INVALID_OID {
             *out = c"the extension is not updated to the release that has sift.col_track_old_rows(): run ALTER EXTENSION pg_sift UPDATE".as_ptr();
             return Ok(());
@@ -217,9 +198,7 @@ pub unsafe fn sift_rs_col_track_deaf(
         let heap_oid = sift_r3_th_rel_oid(heap);
         let tables = collect_hear_tables(heap_oid, false)?;
         for tbl in tables {
-            let sub = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_th_subscribed(tbl, output, eb)
-            })?;
+            let sub = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_th_subscribed(tbl, output, eb))?;
             if sub {
                 *out = c"the table is the target of a logical replication subscription, or its parent is, and the apply worker fires no statement trigger".as_ptr();
                 return Ok(());
@@ -235,18 +214,13 @@ pub unsafe fn sift_rs_col_track_awaits_update(out: *mut bool) -> Result<(), Sift
             *out = false;
             return Ok(());
         }
-        let funcoid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-            sift_r3_th_track_function(true, output, eb)
-        })?;
+        let funcoid =
+            sift_pg_base::guard::host_out(INVALID_OID, |output, eb| sift_r3_th_track_function(true, output, eb))?;
         *out = funcoid == INVALID_OID;
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_track_legacy_trigger_index(
-    trigger: u32,
-    out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_legacy_trigger_index(trigger: u32, out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             *out = th_depend_index(trigger, true)?;
@@ -254,11 +228,7 @@ pub unsafe fn sift_rs_col_track_legacy_trigger_index(
         })
     }
 }
-pub unsafe fn sift_rs_col_track_trigger_index(
-    trigger: u32,
-    out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_trigger_index(trigger: u32, out: *mut u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let mut idx = th_depend_index(trigger, false)?;
@@ -276,10 +246,7 @@ pub extern "C" fn sift_rs_col_ric_clear() {
 pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError> {
     let (seen, need_cb) = REINDEX_PAIRS.with(|cell| {
         let v = cell.borrow();
-        (
-            v.iter().map(|p| p.origin).collect::<Vec<u32>>(),
-            v.is_empty(),
-        )
+        (v.iter().map(|p| p.origin).collect::<Vec<u32>>(), v.is_empty())
     });
     let origin = unsafe { th_ric_find_origin(copy, am, &seen, need_cb) }?;
     if origin != INVALID_OID {
@@ -334,8 +301,7 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
                     o.per_event_shape = o.h[0].whole && o.h[1].whole;
                     for &tp in &trigs {
                         let t = &*tp;
-                        o.per_event_shape &=
-                            t.shape && (t.events == HEAR_EVENT_0 || t.events == HEAR_EVENT_1);
+                        o.per_event_shape &= t.shape && (t.events == HEAR_EVENT_0 || t.events == HEAR_EVENT_1);
                     }
                     let own = if o.ctid == row {
                         hear_read_impl(heap_oid, orig.cast(), &trigs)?
@@ -380,11 +346,7 @@ pub unsafe fn sift_rs_col_swap_origin(
                 *out = INVALID_OID;
                 return Ok(());
             }
-            let ok = if triggered {
-                heard_whole(heap, orig.cast())
-            } else {
-                Ok(true)
-            };
+            let ok = if triggered { heard_whole(heap, orig.cast()) } else { Ok(true) };
             sift_r3_th_close_rel_share(orig.cast());
             *out = if ok? { origin } else { INVALID_OID };
             Ok(())

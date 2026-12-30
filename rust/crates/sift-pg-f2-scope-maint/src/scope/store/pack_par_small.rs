@@ -1,25 +1,19 @@
 use super::impact_members::CScopeKeyRangeChunk;
 use super::pack_par::{
-    PackQueue, SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, par_raw_read,
-    sift_f2b_hook_pack_budget, sift_f2b_hook_pack_threads,
+    PackQueue, SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, par_raw_read, sift_f2b_hook_pack_budget,
+    sift_f2b_hook_pack_threads,
 };
 use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
 use crate::c::{sift_host_colz_bound, sift_host_zstd_compress};
 use crate::f2::consts::L1_NODE_SIZE;
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
 use crate::scope::store::chunk::part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
-use crate::scope::store::chunk::planes_io::{
-    sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk,
-};
-use crate::scope::store::chunk::tree_types::{
-    CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk,
-};
+use crate::scope::store::chunk::planes_io::{sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk};
+use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_scope_store::chunk_wire::{
-    SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES,
-};
+use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES};
 use sift_f2_wire::page::crc32c;
 use sift_pg_base::guard::opt_slice;
 struct SmallPackJob {
@@ -47,11 +41,7 @@ struct SmallPackWindow {
 fn small_pack_one(w: &SmallPackWindow, i: u32) {
     unsafe {
         let jb = &mut *w.jobs.add(i as usize);
-        let zsrc = if !jb.l1_buf.is_null() {
-            jb.l1_buf.cast_const()
-        } else {
-            jb.raw
-        };
+        let zsrc = if !jb.l1_buf.is_null() { jb.l1_buf.cast_const() } else { jb.raw };
         let transposed = w.nspans > 0 && {
             sift_scope_chunk_planes(
                 jb.scratch,
@@ -63,19 +53,11 @@ fn small_pack_one(w: &SmallPackWindow, i: u32) {
                 true,
             )
         };
-        let eff_level = if jb.cold && transposed {
-            SIFT_SCOPE_PACK_LEVEL
-        } else {
-            w.level
-        };
+        let eff_level = if jb.cold && transposed { SIFT_SCOPE_PACK_LEVEL } else { w.level };
         let mut clen = 0usize;
         let mut eb = SiftErrBuf::default();
         let zst = sift_host_zstd_compress(
-            if transposed {
-                jb.scratch.cast_const()
-            } else {
-                zsrc
-            },
+            if transposed { jb.scratch.cast_const() } else { zsrc },
             jb.rlen as usize,
             eff_level,
             jb.slot,
@@ -86,11 +68,7 @@ fn small_pack_one(w: &SmallPackWindow, i: u32) {
         if !jb.have_crc {
             jb.crc = crc32c(sift_pg_base::guard::opt_slice(jb.raw, jb.rlen as usize));
         }
-        jb.clen = if zst == SiftStatus::Ok && clen > 0 && clen < jb.rlen as usize {
-            clen as u32
-        } else {
-            0
-        };
+        jb.clen = if zst == SiftStatus::Ok && clen > 0 && clen < jb.rlen as usize { clen as u32 } else { 0 };
         jb.planes = transposed;
     }
 }
@@ -125,21 +103,13 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
         let small_has_l1 = |p: &CScopeStreamChunkPlan| -> bool {
             l1.is_some_and(|s| {
                 p.off <= u64::from(s.off)
-                    && u64::from(s.off) + u64::from(s.nrec) * u64::from(L1_NODE_SIZE) + 16
-                        <= p.off + u64::from(p.rlen)
+                    && u64::from(s.off) + u64::from(s.nrec) * u64::from(L1_NODE_SIZE) + 16 <= p.off + u64::from(p.rlen)
             })
         };
         let raw_mem = (*raw_obj).p;
         let staged = raw_mem.is_null();
-        let max_raw = plan
-            .iter()
-            .filter(|p| p.rlen > 0 && !p.borrowed)
-            .map(|p| p.rlen)
-            .max()
-            .unwrap_or(0);
-        let cap = (sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_raw as usize).max(max_raw as usize)
-            + 7)
-            & !7;
+        let max_raw = plan.iter().filter(|p| p.rlen > 0 && !p.borrowed).map(|p| p.rlen).max().unwrap_or(0);
+        let cap = (sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_raw as usize).max(max_raw as usize) + 7) & !7;
         let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
         let mut c0 = 0usize;
         let np = usize::from(nplan);
@@ -253,8 +223,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                     level,
                     queue: PackQueue::new(),
                 };
-                w.queue
-                    .run(w.njobs, nthreads, |_, i| small_pack_one(&w, i))?;
+                w.queue.run(w.njobs, nthreads, |_, i| small_pack_one(&w, i))?;
             }
             for c in c0..c1 {
                 let (mut chunk_off, _, _, _) = super::scope_write_meta(out);
@@ -263,8 +232,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 if plan[c].action == 1 {
                     #[cfg(feature = "testing")]
                     {
-                        let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats
-                            .as_ptr();
+                        let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
                         (*st).last_total_chunks += 1;
                         (*st).last_reused_chunks += 1;
                     }
@@ -286,23 +254,14 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                     let sub = CScopeSubChunk {
                         off: (4 + size_of::<CScopeSubChunk>()) as u64,
                         len: take
-                            | if compressed && jb.planes {
-                                SIFT_SCOPE_SUB_PLANES
-                            } else {
-                                0
-                            }
-                            | if compressed && !jb.l1_buf.is_null() {
-                                SIFT_SCOPE_SUB_L1_DELTA
-                            } else {
-                                0
-                            },
+                            | if compressed && jb.planes { SIFT_SCOPE_SUB_PLANES } else { 0 }
+                            | if compressed && !jb.l1_buf.is_null() { SIFT_SCOPE_SUB_L1_DELTA } else { 0 },
                         crc: jb.crc,
                     };
                     let blen = 4 + (size_of::<CScopeSubChunk>() as u32) + take;
                     #[cfg(feature = "testing")]
                     {
-                        let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats
-                            .as_ptr();
+                        let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
                         (*st).last_total_chunks += 1;
                         (*st).scope_chunks_rewritten += 1;
                     }
@@ -312,26 +271,13 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                     let has_mark;
                     (chunk_off, has_mark, _, _) = super::scope_write_meta(out);
                     super::write_scope_data(out, (&raw const nsub).cast(), 4)?;
-                    super::write_scope_data(
-                        out,
-                        (&raw const sub).cast(),
-                        size_of::<CScopeSubChunk>() as u64,
-                    )?;
-                    let psrc = if compressed {
-                        jb.slot.cast_const()
-                    } else {
-                        jb.raw
-                    };
+                    super::write_scope_data(out, (&raw const sub).cast(), size_of::<CScopeSubChunk>() as u64)?;
+                    let psrc = if compressed { jb.slot.cast_const() } else { jb.raw };
                     super::write_scope_data(out, psrc.cast(), u64::from(take))?;
                     chunk_len = blen;
                     chunk_crc = jb.crc;
                     if has_mark {
-                        sift_f2b_hook_write_mark(
-                            out,
-                            chunk_off,
-                            u64::from(chunk_len),
-                            SEC_SCOPE_COW_CHUNK,
-                        )?;
+                        sift_f2b_hook_write_mark(out, chunk_off, u64::from(chunk_len), SEC_SCOPE_COW_CHUNK)?;
                     }
                 }
                 if is_hot {

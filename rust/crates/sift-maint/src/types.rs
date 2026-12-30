@@ -80,11 +80,7 @@ impl MaintKind {
     /// True if requests of this kind can run per-partition in parallel when `part_id != 0`.
     #[inline]
     pub const fn is_part_parallel(self, part_id: u64) -> bool {
-        part_id != 0
-            && matches!(
-                self,
-                Self::SlabFlush | Self::PendDelFold | Self::CompactPart | Self::CompactL2
-            )
+        part_id != 0 && matches!(self, Self::SlabFlush | Self::PendDelFold | Self::CompactPart | Self::CompactL2)
     }
 
     /// True if this kind is an L0 drain kind (uses 30s backoff cap + watchdog hits).

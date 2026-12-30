@@ -37,9 +37,8 @@ unsafe extern "C" {
     static mut sift_col_gdead_stat: [u64; 3];
 }
 use crate::leaf::segment_callbacks::{
-    sift_r3_cseg_unit_view, sift_r3_cunit_row_keys, sift_r3_dead_cache_init,
-    sift_r3_dead_entry_alloc, sift_r3_dv_has_unit, sift_r3_live_ndead, sift_r3_rel_locator,
-    sift_r3_work_mem_kb,
+    sift_r3_cseg_unit_view, sift_r3_cunit_row_keys, sift_r3_dead_cache_init, sift_r3_dead_entry_alloc,
+    sift_r3_dv_has_unit, sift_r3_live_ndead, sift_r3_rel_locator, sift_r3_work_mem_kb,
 };
 #[inline]
 fn dead_stat(_idx: usize) {
@@ -50,10 +49,7 @@ fn dead_stat(_idx: usize) {
 }
 pub extern "C" fn sift_rs_dead_oldest() -> u64 {
     let guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    guard
-        .as_ref()
-        .and_then(|c| c.lru.first_key_value().map(|(&(tick, _), _)| tick))
-        .unwrap_or(u64::MAX)
+    guard.as_ref().and_then(|c| c.lru.first_key_value().map(|(&(tick, _), _)| tick)).unwrap_or(u64::MAX)
 }
 pub extern "C" fn sift_rs_dead_evict_one() -> bool {
     let cx = {
@@ -100,11 +96,7 @@ fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError>
                 drop(guard);
                 let cxt = sift_r3_dead_cache_init()?;
                 let mut g2 = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-                let c = g2.get_or_insert_with(|| DeadCache {
-                    cxt,
-                    map: HashMap::new(),
-                    lru: BTreeMap::new(),
-                });
+                let c = g2.get_or_insert_with(|| DeadCache { cxt, map: HashMap::new(), lru: BTreeMap::new() });
                 let old = c.map.remove(&key).map(|e| {
                     c.lru.remove(&(e.tick, key));
                     e.cx
@@ -125,16 +117,7 @@ fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError>
         let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = guard.as_mut() {
             c.lru.insert((tick, key), ());
-            c.map.insert(
-                key,
-                DeadEnt {
-                    stamp,
-                    n: dead.len() as u32,
-                    dead: dst,
-                    cx,
-                    tick,
-                },
-            );
+            c.map.insert(key, DeadEnt { stamp, n: dead.len() as u32, dead: dst, cx, tick });
         }
         Ok(())
     }
@@ -153,8 +136,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     room: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let dirty =
-            sift_pg_base::guard::result_out(false, |output| sift_r3_unit_dirty(seg, u, output))?;
+        let dirty = sift_pg_base::guard::result_out(false, |output| sift_r3_unit_dirty(seg, u, output))?;
         if !dirty {
             return Ok(true);
         }
@@ -162,12 +144,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         let stamp = ndead_seg as u32;
         let (mut db, mut rel) = (0u32, 0u32);
         sift_r3_rel_locator(seg, &mut db, &mut rel);
-        let key = DeadUnitKey {
-            db,
-            rel,
-            seg_gen: (*seg).entry.seg_gen,
-            unit: u,
-        };
+        let key = DeadUnitKey { db, rel, seg_gen: (*seg).entry.seg_gen, unit: u };
         let scan_bound = sift_r3_dv_has_unit(seg, u);
         let hit: Option<(*const u64, u32)> = if !scan_bound {
             let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -188,9 +165,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
             (Some(ptr), n, Vec::new(), None)
         } else {
             let mut v = SiftCUnitViewC::default();
-            let ok = host_out(false, |output, err| {
-                sift_r3_cseg_unit_view(seg, u, &mut v, output, err)
-            })?;
+            let ok = host_out(false, |output, err| sift_r3_cseg_unit_view(seg, u, &mut v, output, err))?;
             if !ok {
                 return Ok(false);
             }
@@ -200,11 +175,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
             cseg_live_impl(seg, u, live.as_mut_ptr())?;
             let (mut ords, full_words, rem) = (Vec::new(), (n as usize) / 64, (n as usize) % 64);
             for (w, &lv) in live.iter().enumerate().take((n as usize).div_ceil(64)) {
-                let mask = if w == full_words {
-                    if rem == 0 { 0 } else { (1u64 << rem) - 1 }
-                } else {
-                    u64::MAX
-                };
+                let mask = if w == full_words { if rem == 0 { 0 } else { (1u64 << rem) - 1 } } else { u64::MAX };
                 let mut b = (!lv) & mask;
                 while b != 0 {
                     let tz = b.trailing_zeros();
@@ -217,12 +188,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         let (cur_ndead, cur_room) = (*ndead, *room);
         if cur_ndead + nd > cur_room {
             let new_room = cur_room.saturating_mul(2).max(cur_ndead + nd).max(1);
-            *dead = crate::common::regrow_huge_in(
-                mcxt,
-                (*dead).cast(),
-                (new_room as usize) * size_of::<u64>(),
-            )?
-            .cast();
+            *dead = crate::common::regrow_huge_in(mcxt, (*dead).cast(), (new_room as usize) * size_of::<u64>())?.cast();
             *room = new_room;
         }
         if let Some(src) = cached_ptr {
@@ -231,25 +197,13 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
             }
             dead_stat(0);
         } else if let Some(v) = v_opt {
-            let sb = if v.keyed {
-                0
-            } else {
-                (*(*seg).sbdir.add(u as usize)).id
-            };
-            let dst = if nd > 0 {
-                (*dead).add(cur_ndead as usize)
-            } else {
-                ptr::null_mut()
-            };
+            let sb = if v.keyed { 0 } else { (*(*seg).sbdir.add(u as usize)).id };
+            let dst = if nd > 0 { (*dead).add(cur_ndead as usize) } else { ptr::null_mut() };
             if nd > 0 {
                 sift_r3_cunit_row_keys(&v, sb, ords.as_ptr(), nd, dst)?;
             }
             if !scan_bound {
-                let slice = if nd > 0 {
-                    crate::guard::opt_slice(dst, nd as usize)
-                } else {
-                    &[]
-                };
+                let slice = if nd > 0 { crate::guard::opt_slice(dst, nd as usize) } else { &[] };
                 dead_put(key, stamp, slice)?;
             }
             dead_stat(1);
@@ -259,11 +213,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_cseg_dead_fits(
-    seg: *mut SiftColSegmentC,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_cseg_dead_fits(seg: *mut SiftColSegmentC, out: &mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let ok = cseg_dead_fits_impl(seg)?;

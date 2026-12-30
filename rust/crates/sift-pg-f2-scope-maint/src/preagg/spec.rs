@@ -7,9 +7,9 @@ use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_f2_preagg::spec_parse::{
-    SynopsisMayCarryForwardArgs, build_concat_lineage_gmap, build_dict_remap,
-    build_grouping_set_cubes, build_per_fact_rollups, compute_rem_want,
-    find_missing_corr_dict_strings, parse_grouping_sets, synopsis_may_carry_forward,
+    SynopsisMayCarryForwardArgs, build_concat_lineage_gmap, build_dict_remap, build_grouping_set_cubes,
+    build_per_fact_rollups, compute_rem_want, find_missing_corr_dict_strings, parse_grouping_sets,
+    synopsis_may_carry_forward,
 };
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 fn alloc_c_str(s: &str) -> *const c_char {
@@ -32,8 +32,7 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
             Ok(sets) => {
                 if !out_dims.is_null() && !out_ndims.is_null() {
                     let nd_sl = opt_slice_mut(out_ndims, SIFT_PREAGG_MAX_CUBES);
-                    let d_sl =
-                        opt_slice_mut(out_dims, SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS);
+                    let d_sl = opt_slice_mut(out_dims, SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS);
                     for (k, dims) in sets.iter().enumerate() {
                         nd_sl[k] = dims.len() as i32;
                         for (j, name) in dims.iter().enumerate() {
@@ -98,11 +97,7 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
             }
             let nd = ndist.max(0) as usize;
             let dv: Vec<(u16, u8)> = if nd > 0 {
-                opt_slice(dist_leaves, nd)
-                    .iter()
-                    .copied()
-                    .zip(opt_slice(dist_kinds, nd).iter().copied())
-                    .collect()
+                opt_slice(dist_leaves, nd).iter().copied().zip(opt_slice(dist_kinds, nd).iter().copied()).collect()
             } else {
                 Vec::new()
             };
@@ -158,12 +153,7 @@ pub unsafe fn sift_rs_preagg_build_concat_gmap(
         if let Some(entries) = res {
             let dst = opt_slice_mut(out_gmap, entries.len());
             for (d, &(si, sg, fl)) in dst.iter_mut().zip(entries.iter()) {
-                *d = SiftCompactLineageGranC {
-                    src_idx: si,
-                    src_granule: sg,
-                    flags: fl,
-                    reserved: 0,
-                };
+                *d = SiftCompactLineageGranC { src_idx: si, src_granule: sg, flags: fl, reserved: 0 };
             }
             *out_ok = true;
         } else {
@@ -200,18 +190,11 @@ fn borrow_one_dict<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
         if n == 0 || d.p.is_null() || d.len.is_null() {
             return Vec::new();
         }
-        let (ps, ls) = (
-            opt_slice(d.p.cast_const(), n),
-            opt_slice(d.len.cast_const(), n),
-        );
+        let (ps, ls) = (opt_slice(d.p.cast_const(), n), opt_slice(d.len.cast_const(), n));
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
             let l = ls[i] as usize;
-            let b = if l == 0 || ps[i].is_null() {
-                &[][..]
-            } else {
-                opt_slice(ps[i].cast::<u8>(), l)
-            };
+            let b = if l == 0 || ps[i].is_null() { &[][..] } else { opt_slice(ps[i].cast::<u8>(), l) };
             out.push(b);
         }
         out
@@ -229,10 +212,7 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     unsafe {
         let nc = ncols.max(0) as usize;
         let (corr_spans, pay_sl, dict_vecs) = {
-            let cs: Vec<(u32, u32)> = corrs
-                .iter()
-                .map(|c| (c.payload_off, c.payload_len))
-                .collect();
+            let cs: Vec<(u32, u32)> = corrs.iter().map(|c| (c.payload_off, c.payload_len)).collect();
             let ps = if payload.is_null() || payload_bytes == 0 {
                 &[][..]
             } else {

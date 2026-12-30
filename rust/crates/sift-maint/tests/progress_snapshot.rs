@@ -1,8 +1,6 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_maint::progress_abi_types::{CProgressRow, CProgressSample};
-use sift_maint::progress_consts::{
-    PROGRESS_COMPLETE, PROGRESS_MISSING, PROGRESS_OVERFLOW, PROGRESS_PARTIAL,
-};
+use sift_maint::progress_consts::{PROGRESS_COMPLETE, PROGRESS_MISSING, PROGRESS_OVERFLOW, PROGRESS_PARTIAL};
 use sift_maint::progress_snapshot::{count_workers, snapshot_slot};
 
 #[test]
@@ -43,23 +41,15 @@ fn busy_or_changing_slots_lose_one_checkpoint_per_visit() {
 
 #[test]
 fn worker_counts_exclude_leader_and_preserve_prior_loss() {
-    let mut row = CProgressRow {
-        launched: 2,
-        ..Default::default()
-    };
+    let mut row = CProgressRow { launched: 2, ..Default::default() };
     row.participants[0].pid = 1;
     row.participants[1].pid = 2;
     row.participants[1].state = PROGRESS_COMPLETE;
     row.participants[2].pid = 3;
-    for (local, loss, expected) in [
-        (false, 0, PROGRESS_PARTIAL),
-        (true, 0, PROGRESS_MISSING),
-        (true, PROGRESS_OVERFLOW, PROGRESS_OVERFLOW),
-    ] {
-        let mut sum = CProgressSample {
-            loss,
-            ..Default::default()
-        };
+    for (local, loss, expected) in
+        [(false, 0, PROGRESS_PARTIAL), (true, 0, PROGRESS_MISSING), (true, PROGRESS_OVERFLOW, PROGRESS_OVERFLOW)]
+    {
+        let mut sum = CProgressSample { loss, ..Default::default() };
         assert_eq!(count_workers(&row, local, &mut sum), (2, 1));
         assert_eq!(sum.loss, expected);
     }

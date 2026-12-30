@@ -212,18 +212,13 @@ pub(crate) fn cbs_main2() -> [*mut c_void; 12] {
     callbacks
 }
 pub(crate) fn cbs_ext() -> expr::F2AsCosts {
-    let mut r = expr::F2AsCosts {
-        ..Default::default()
-    };
+    let mut r = expr::F2AsCosts { ..Default::default() };
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_f2as_costs(&mut r, &mut eb) };
     r
 }
 #[inline]
-pub(crate) unsafe fn try_pg_err<T, F: FnOnce() -> T>(
-    err: *mut SiftErrBuf,
-    f: F,
-) -> (SiftStatus, Option<T>) {
+pub(crate) unsafe fn try_pg_err<T, F: FnOnce() -> T>(err: *mut SiftErrBuf, f: F) -> (SiftStatus, Option<T>) {
     let mut out = None;
     let status = unsafe {
         sift_pg_base::pg::pg_try_eb(err, || {
@@ -247,18 +242,9 @@ pub(crate) unsafe fn try_pg_in_mcxt<T, F: FnOnce() -> T>(
 }
 #[inline]
 unsafe fn target_mcxt(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    if cx.is_null() {
-        unsafe { sift_pg_base::pg::mcxt_current() }
-    } else {
-        cx
-    }
+    if cx.is_null() { unsafe { sift_pg_base::pg::mcxt_current() } } else { cx }
 }
-pub(crate) unsafe fn f2_palloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+pub(crate) unsafe fn f2_palloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut c_void {
     let sz = bytes.max(1);
     unsafe {
         try_pg_or(err, ptr::null_mut(), || {
@@ -281,13 +267,8 @@ pub(crate) unsafe fn f2_palloc_aligned(
 ) -> *mut c_void {
     unsafe {
         try_pg_or(err, ptr::null_mut(), || {
-            sift_pg_base::pg::server::MemoryContextAllocAligned(
-                target_mcxt(cx),
-                bytes.max(1),
-                align,
-                flags as c_int,
-            )
-            .cast()
+            sift_pg_base::pg::server::MemoryContextAllocAligned(target_mcxt(cx), bytes.max(1), align, flags as c_int)
+                .cast()
         })
     }
 }
@@ -317,29 +298,15 @@ pub(crate) unsafe fn f2_mcxt_create(
                 err,
             ),
             _ => {
-                let cx = if parent.is_null() {
-                    sift_pg_base::pg::mcxt_current()
-                } else {
-                    parent
-                };
-                sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(
-                    cx,
-                    name.as_ptr(),
-                    &mut context,
-                    err,
-                )
+                let cx = if parent.is_null() { sift_pg_base::pg::mcxt_current() } else { parent };
+                sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(cx, name.as_ptr(), &mut context, err)
             }
         }
     };
     context.cast()
 }
 #[inline]
-pub(crate) unsafe fn f2_rel_open(
-    kind: i32,
-    oid: u32,
-    lock: i32,
-    err: *mut SiftErrBuf,
-) -> *mut HostRel {
+pub(crate) unsafe fn f2_rel_open(kind: i32, oid: u32, lock: i32, err: *mut SiftErrBuf) -> *mut HostRel {
     unsafe {
         try_pg_or(err, ptr::null_mut(), || match kind {
             0 => sift_pg_base::pg::server::relation_open(oid, lock as c_int),
@@ -349,12 +316,7 @@ pub(crate) unsafe fn f2_rel_open(
     }
 }
 #[inline]
-pub(crate) unsafe fn f2_rel_close(
-    kind: i32,
-    rel: *mut HostRel,
-    lock: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn f2_rel_close(kind: i32, rel: *mut HostRel, lock: i32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::pg::pg_try_eb(err, || match kind {
             0 => sift_pg_base::pg::externs::relation_close(rel, lock as c_int),
@@ -396,32 +358,22 @@ pub(crate) unsafe fn f2_attr_info(
     idx: c_int,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, expr::F2AsAttrInfo) {
-    let mut r = expr::F2AsAttrInfo {
-        ..Default::default()
-    };
+    let mut r = expr::F2AsAttrInfo { ..Default::default() };
     r.index = idx;
     r.descriptor = td.cast();
     let st = unsafe { sift_f2as_attr_info(&mut r, err) };
     (st, r)
 }
 #[inline]
-pub(crate) unsafe fn f2_slot_op(
-    slot: *mut sift_abi::HostSlot,
-    sub: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = expr::F2AsSlotAction {
-        ..Default::default()
-    };
+pub(crate) unsafe fn f2_slot_op(slot: *mut sift_abi::HostSlot, sub: i32, err: *mut SiftErrBuf) -> SiftStatus {
+    let mut r = expr::F2AsSlotAction { ..Default::default() };
     r.action = sub;
     r.slot = slot.cast();
     unsafe { sift_f2as_slot_action(&mut r, err) }
 }
 #[inline]
 pub(crate) unsafe fn f2_type_oid(sub: i32, u0: u32, p0: *mut c_void, err: *mut SiftErrBuf) -> u32 {
-    let mut r = expr::F2AsTypeOid {
-        ..Default::default()
-    };
+    let mut r = expr::F2AsTypeOid { ..Default::default() };
     r.kind = sub;
     r.oid = u0;
     r.node = p0.cast();
@@ -430,25 +382,15 @@ pub(crate) unsafe fn f2_type_oid(sub: i32, u0: u32, p0: *mut c_void, err: *mut S
 }
 #[inline]
 pub(crate) unsafe fn f2_op_strat(opno: u32, opf: u32, err: *mut SiftErrBuf) -> c_int {
-    let mut r = expr::F2AsStrategy {
-        ..Default::default()
-    };
+    let mut r = expr::F2AsStrategy { ..Default::default() };
     r.operator = opno;
     r.family = opf;
     let _ = unsafe { sift_f2as_strategy(&mut r, err) };
     r.strategy
 }
 #[inline]
-pub(crate) unsafe fn f2_cat_name(
-    sub: i32,
-    u0: u32,
-    i2: c_int,
-    p0: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    let mut r = expr::F2AsCatalogName {
-        ..Default::default()
-    };
+pub(crate) unsafe fn f2_cat_name(sub: i32, u0: u32, i2: c_int, p0: *mut c_void, err: *mut SiftErrBuf) -> *mut c_void {
+    let mut r = expr::F2AsCatalogName { ..Default::default() };
     r.kind = sub;
     r.oid = u0;
     r.number = i2;
@@ -474,23 +416,12 @@ pub(crate) unsafe fn f2_open_relation_with<T>(
     Some((rel.cast(), result.cast()))
 }
 #[inline]
-pub(crate) unsafe fn f2_err_msg(
-    code: i32,
-    msg: &std::ffi::CStr,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut er = expr::F2AsRaiseError {
-        code: code,
-        message: crate::common::host_arg(msg.as_ptr()),
-        ..Default::default()
-    };
+pub(crate) unsafe fn f2_err_msg(code: i32, msg: &std::ffi::CStr, err: *mut SiftErrBuf) -> SiftStatus {
+    let mut er =
+        expr::F2AsRaiseError { code: code, message: crate::common::host_arg(msg.as_ptr()), ..Default::default() };
     unsafe { sift_f2as_raise_error(&mut er, err) }
 }
-pub(crate) unsafe fn f2_pstrdup(
-    cx: *mut sift_abi::HostMemCtx,
-    s: *const c_void,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+pub(crate) unsafe fn f2_pstrdup(cx: *mut sift_abi::HostMemCtx, s: *const c_void, err: *mut SiftErrBuf) -> *mut c_void {
     unsafe {
         try_pg_or(err, ptr::null_mut(), || {
             sift_pg_base::pg::externs::MemoryContextStrdup(target_mcxt(cx), s.cast()).cast()
@@ -510,13 +441,7 @@ pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
         match id {
             0 => crate::proj::host::f2as_excl_rest_sink_rs(a.cast(), b.cast()),
             1 => crate::preagg::ord::f2as_hybrid_sink_rs(a, b.cast()),
-            2 => crate::proj::host::f2as_excl_store_unit_rs(
-                a,
-                b,
-                c,
-                d,
-                core::ptr::with_exposed_provenance(u as usize),
-            ),
+            2 => crate::proj::host::f2as_excl_store_unit_rs(a, b, c, d, core::ptr::with_exposed_provenance(u as usize)),
             3 => crate::preagg::ord::f2as_ord_release_rs(a),
             4 => crate::preagg::ord::f2as_pin_slot_release_rs(a),
             5 => crate::preagg::ord::f2as_table_par_done_rs(a),
@@ -534,8 +459,6 @@ pub(crate) unsafe fn staged_deletions(
 ) -> Option<(i32, *mut c_void)> {
     let mut rows = ptr::null_mut();
     let mut count = 0;
-    let status = unsafe {
-        crate::leaf::pg_req::scan::sift_pg_f2scan_stage_dead(rel, &mut rows, snap, &mut count, err)
-    };
+    let status = unsafe { crate::leaf::pg_req::scan::sift_pg_f2scan_stage_dead(rel, &mut rows, snap, &mut count, err) };
     (status == SiftStatus::Ok).then_some((count, rows.cast()))
 }

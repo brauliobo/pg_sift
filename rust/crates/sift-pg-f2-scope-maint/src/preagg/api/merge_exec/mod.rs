@@ -8,17 +8,14 @@ use super::super::sift_preagg_refresh_stats;
 use super::super::spec::{sift_rs_preagg_build_dict_remap, sift_rs_preagg_scan_corr_missing_dicts};
 use super::CPreaggMergePart;
 use super::abi::{
-    CDerivedBase, CDerivedPredicate, CMergeLookupSources, CPart, CPreaggIndexSpec,
-    CPreaggPartInput, CTransformPreaggCorrs, derived_build_guard_ptr, record_payload_slot,
+    CDerivedBase, CDerivedPredicate, CMergeLookupSources, CPart, CPreaggIndexSpec, CPreaggPartInput,
+    CTransformPreaggCorrs, derived_build_guard_ptr, record_payload_slot,
 };
-use super::build_read::{
-    sift_preagg_index_dictionary, sift_preagg_physical_columns, sift_preagg_read_granule,
-};
+use super::build_read::{sift_preagg_index_dictionary, sift_preagg_physical_columns, sift_preagg_read_granule};
 use super::engine_v2::{sift_preagg_part_open, sift_preagg_part_open_section};
 use super::merge_parts::{sift_preagg_merge_parts, sift_preagg_union_part_dicts};
 use super::stream_img::{
-    sift_preagg_image_add_dict, sift_preagg_image_intern, sift_preagg_images_begin,
-    sift_preagg_images_finish,
+    sift_preagg_image_add_dict, sift_preagg_image_intern, sift_preagg_images_begin, sift_preagg_images_finish,
 };
 use crate::c::sift_host_free;
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_LEAF_BASE};
@@ -27,9 +24,9 @@ use crate::f2::preagg::api::build_cube::sift_part_view_section;
 use crate::f2::preagg::api::build_idx::{sift_dicts_section, sift_part_write};
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_LOOKUP_REFS,
-    SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_LDEP_HDR_HAS_RDEP, SIFT_MLU_DIRTY,
-    SIFT_MLU_ROUTE_ONLY, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PART_ID,
+    SIFT_DERIVED_PART_PARTIALS, SIFT_LDEP_HDR_HAS_RDEP, SIFT_MLU_DIRTY, SIFT_MLU_ROUTE_ONLY, SIFT_PREAGG_GRANULE,
+    SIFT_PREAGG_PART,
 };
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
@@ -43,9 +40,7 @@ use crate::host::{
     sift_derived_list_finish, sift_derived_list_matches_plan, sift_derived_list_set_deps_out,
     sift_derived_list_skip_granule, sift_part_section,
 };
-use crate::preagg::derived::abi::{
-    SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart,
-};
+use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
 use crate::shared::{CPartIn, CPreaggPart, CSecInput, CSiftCompactLineageView};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -74,8 +69,7 @@ unsafe extern "C" {
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::api::build_idx::sift_uncommitted_guard_track_part;
 use crate::f2::preagg::common::{
-    MemoryContextDelete, MemoryContextReset, bms_add_member, bms_is_member, sift_f2c_phase_visit,
-    sift_manifest_new_gen,
+    MemoryContextDelete, MemoryContextReset, bms_add_member, bms_is_member, sift_f2c_phase_visit, sift_manifest_new_gen,
 };
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_core::sys::runtime::spool::sift_spool_write;
@@ -91,18 +85,11 @@ pub(super) unsafe extern "C" fn merge_remap_code(arg: *const c_void, leaf: u16, 
                 return code;
             }
             let m = *input.codes.add(leaf as usize);
-            if !m.is_null() {
-                *m.add(code as usize)
-            } else {
-                code
-            }
+            if !m.is_null() { *m.add(code as usize) } else { code }
         }
     })
 }
-unsafe fn has_dict_distinct(
-    pp: *const CPreaggPart,
-    dict_leaves: *const sift_abi::PgBitmapset,
-) -> bool {
+unsafe fn has_dict_distinct(pp: *const CPreaggPart, dict_leaves: *const sift_abi::PgBitmapset) -> bool {
     unsafe {
         let pp = &*pp;
         for k in 0..(pp.hdr.ncubes as usize) {
@@ -122,31 +109,15 @@ unsafe fn corr_intern_one(c: &mut CorrDictExtendCtx, leaf: c_int, s: &[u8]) -> b
         if c.images.is_null() {
             let ncols = (*c.spec).plan.ncols as usize;
             c.new_dicts = host_alloc_array::<*const SiftDictEnc>(ncols, true);
-            c.images = sift_preagg_images_begin(
-                (*c.spec).dict_leaves.cast(),
-                (*c.spec).plan.ncols,
-                c.new_dicts,
-            )
-            .cast();
+            c.images = sift_preagg_images_begin((*c.spec).dict_leaves.cast(), (*c.spec).plan.ncols, c.new_dicts).cast();
         }
         if !bms_is_member(leaf, c.grown.cast())
-            && sift_preagg_image_add_dict(
-                c.images.cast(),
-                leaf,
-                *c.dicts.add(leaf as usize),
-                ptr::null_mut(),
-            )
+            && sift_preagg_image_add_dict(c.images.cast(), leaf, *c.dicts.add(leaf as usize), ptr::null_mut())
         {
             c.grown = bms_add_member(c.grown.cast(), leaf).cast();
         }
         bms_is_member(leaf, c.grown.cast())
-            && sift_preagg_image_intern(
-                c.images.cast(),
-                leaf,
-                s.as_ptr().cast::<c_char>(),
-                s.len() as u32,
-                &mut code,
-            )
+            && sift_preagg_image_intern(c.images.cast(), leaf, s.as_ptr().cast::<c_char>(), s.len() as u32, &mut code)
     }
 }
 pub(super) unsafe fn load_lineage_dict_for_leaf<F: FnMut(usize, *const u32)>(
@@ -166,13 +137,7 @@ pub(super) unsafe fn load_lineage_dict_for_leaf<F: FnMut(usize, *const u32)>(
         }
         for i in 0..nsrc {
             let (mut unmapped, mut ncodes) = (false, 0u32);
-            let cm = sift_compact_lineage_dict_map(
-                lin,
-                i as u32,
-                leaf as u16,
-                &mut unmapped,
-                &mut ncodes,
-            );
+            let cm = sift_compact_lineage_dict_map(lin, i as u32, leaf as u16, &mut unmapped, &mut ncodes);
             set_codes(i, cm);
             if unmapped {
                 return false;
@@ -264,8 +229,7 @@ unsafe fn extend_dicts_with_corrs(
             let ul = g_leaf as usize;
             let old_d = &*(*dicts.add(ul));
             let new_d = *ctx.new_dicts.add(ul);
-            let remap =
-                host_alloc_bytes((old_d.n.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
+            let remap = host_alloc_bytes((old_d.n.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
             pg_global::result(|| {
                 ok = sift_rs_preagg_build_dict_remap(&*old_d, &*new_d, remap)?;
                 Ok(())
@@ -284,9 +248,7 @@ unsafe fn extend_dicts_with_corrs(
                         return false;
                     }
                     let sd = &*sd;
-                    let composed =
-                        host_alloc_bytes((sd.n.max(1) as usize) * size_of::<u32>(), false)
-                            .cast::<u32>();
+                    let composed = host_alloc_bytes((sd.n.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
                     pg_global::result(|| {
                         sift_rs_preagg_compose_dict_remap(
                             opt_slice(*slot, sd.n as usize),
@@ -331,19 +293,12 @@ pub(super) unsafe fn merge_opened_parts(
         let inputs = host_alloc_array::<PreaggMergeInput>(nu, false);
         let parts = host_alloc_array::<CPreaggMergePart>(nu, false);
         let dicts = host_alloc_array::<*mut SiftDictEnc>(ncols, true);
-        let dictionaries = SiftPreaggMergeDictsC {
-            base: dicts.cast(),
-            derived: ptr::null(),
-            ncols: spec_ref.plan.ncols,
-            nderived: 0,
-        };
+        let dictionaries =
+            SiftPreaggMergeDictsC { base: dicts.cast(), derived: ptr::null(), ncols: spec_ref.plan.ncols, nderived: 0 };
         let mut sec = [CSecInput::default(); 3];
         sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-        let mode = if spec_ref.granularity == SIFT_PREAGG_GRANULE as i32 {
-            SIFT_PREAGG_GRANULE
-        } else {
-            SIFT_PREAGG_PART
-        };
+        let mode =
+            if spec_ref.granularity == SIFT_PREAGG_GRANULE as i32 { SIFT_PREAGG_GRANULE } else { SIFT_PREAGG_PART };
         let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
         pin.level = u16::from(out.part.level.max(1));
@@ -417,9 +372,7 @@ pub(super) unsafe fn merge_opened_parts(
         {
             return false;
         }
-        sec[0].data =
-            (sift_preagg_merge_parts(parts, n, mode as c_int, &dictionaries, &mut sec[0].len))
-                .cast();
+        sec[0].data = (sift_preagg_merge_parts(parts, n, mode as c_int, &dictionaries, &mut sec[0].len)).cast();
         if sec[0].data.is_null() {
             return false;
         }
@@ -429,8 +382,7 @@ pub(super) unsafe fn merge_opened_parts(
             ngranules: u32,
         }
         const _: () = assert!(core::mem::offset_of!(PreaggSecHdr, ngranules) == 8);
-        pin.ngranules =
-            core::ptr::read_unaligned(&raw const (*sec[0].data.cast::<PreaggSecHdr>()).ngranules);
+        pin.ngranules = core::ptr::read_unaligned(&raw const (*sec[0].data.cast::<PreaggSecHdr>()).ngranules);
         if ncorr_filters > 0 && !corrs.is_null() {
             let (mut corr_pa, mut corr_len) = (ptr::null_mut(), 0u64);
             if !sift_preagg_apply_corrections(
@@ -457,11 +409,7 @@ pub(super) unsafe fn merge_opened_parts(
             let rparts = host_alloc_array::<CPreaggMergePart>(nu, false);
             let rollup_tags_s = sift_pg_base::guard::opt_slice(rollup_tags, nu);
             for i in 0..nu {
-                let p = sift_preagg_part_open_section(
-                    index,
-                    (*inputs.add(i)).part.cast(),
-                    rollup_tags_s[i],
-                );
+                let p = sift_preagg_part_open_section(index, (*inputs.add(i)).part.cast(), rollup_tags_s[i]);
                 if p.is_null() {
                     return false;
                 }
@@ -477,20 +425,13 @@ pub(super) unsafe fn merge_opened_parts(
                 });
             }
             let mut rlen = 0u64;
-            let mut rdata = sift_preagg_merge_parts(
-                rparts,
-                n,
-                SIFT_PREAGG_GRANULE as i32,
-                &dictionaries,
-                &mut rlen,
-            );
+            let mut rdata = sift_preagg_merge_parts(rparts, n, SIFT_PREAGG_GRANULE as i32, &dictionaries, &mut rlen);
             if rdata.is_null() {
                 return false;
             }
             if ncorr_filters > 0 && !corrs.is_null() {
                 let (mut cr, mut cl) = (ptr::null_mut(), 0u64);
-                let rng =
-                    core::ptr::read_unaligned(&raw const (*rdata.cast::<PreaggSecHdr>()).ngranules);
+                let rng = core::ptr::read_unaligned(&raw const (*rdata.cast::<PreaggSecHdr>()).ngranules);
                 if !sift_preagg_apply_corrections(
                     index.cast(),
                     spec.cast(),
@@ -521,8 +462,7 @@ pub(super) unsafe fn merge_opened_parts(
             pin.nsections += 1;
             out.link.flags |= SIFT_DERIVED_PART_PARTIALS;
             if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-                pin.ngranules =
-                    core::ptr::read_unaligned(&raw const (*rdata.cast::<PreaggSecHdr>()).ngranules);
+                pin.ngranules = core::ptr::read_unaligned(&raw const (*rdata.cast::<PreaggSecHdr>()).ngranules);
             }
         }
         if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
@@ -531,8 +471,7 @@ pub(super) unsafe fn merge_opened_parts(
         if base_dict_ref {
             out.link.flags |= SIFT_DERIVED_BASE_DICT_REF;
         } else {
-            let dictsec =
-                sift_dicts_section(dictionaries.base, spec_ref.plan.ncols, 0, ptr::null());
+            let dictsec = sift_dicts_section(dictionaries.base, spec_ref.plan.ncols, 0, ptr::null());
             if dictsec.len > 0 {
                 let didx = pin.nsections as usize;
                 sec[didx] = CSecInput {
@@ -561,11 +500,7 @@ pub(super) unsafe fn merge_opened_parts(
         {
             sift_preagg_refresh_stats.payload_bytes_written += out.part.nbytes as i64;
         }
-        sift_uncommitted_guard_track_part(
-            derived_build_guard_ptr(build),
-            &out.part,
-            SIFT_DERIVED_PART_ID,
-        );
+        sift_uncommitted_guard_track_part(derived_build_guard_ptr(build), &out.part, SIFT_DERIVED_PART_ID);
         true
     }
 }

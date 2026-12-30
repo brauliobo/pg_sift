@@ -4,11 +4,7 @@ use sift_abi::PgList;
 /// Length of a PostgreSQL `List` (`0` when null).
 #[inline]
 pub unsafe fn list_len(list: *const PgList) -> usize {
-    if list.is_null() {
-        0
-    } else {
-        unsafe { sift_pg_sys::pg_list_len(list.cast()) }
-    }
+    if list.is_null() { 0 } else { unsafe { sift_pg_sys::pg_list_len(list.cast()) } }
 }
 
 /// Typed pointer element at `idx` in a PostgreSQL pointer `List`.
@@ -26,9 +22,7 @@ pub unsafe fn list_nth_int(list: *const PgList, idx: usize) -> Option<i32> {
     if list.is_null() {
         return None;
     }
-    unsafe {
-        sift_pg_sys::pg_list_nth_cell(list.cast(), idx).map(|cell| sift_pg_sys::pg_cell_int(cell))
-    }
+    unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), idx).map(|cell| sift_pg_sys::pg_cell_int(cell)) }
 }
 
 /// OID element at `idx` in a PostgreSQL `T_OidList`.
@@ -37,9 +31,7 @@ pub unsafe fn list_nth_oid(list: *const PgList, idx: usize) -> Option<u32> {
     if list.is_null() {
         return None;
     }
-    unsafe {
-        sift_pg_sys::pg_list_nth_cell(list.cast(), idx).map(|cell| sift_pg_sys::pg_cell_oid(cell))
-    }
+    unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), idx).map(|cell| sift_pg_sys::pg_cell_oid(cell)) }
 }
 
 /// Zero-cost typed iterator over a PostgreSQL pointer `List`.
@@ -55,12 +47,7 @@ impl<T> PgListIter<T> {
     #[inline]
     pub unsafe fn new(list: *const PgList) -> Self {
         let len = unsafe { list_len(list) };
-        Self {
-            list,
-            index: 0,
-            len,
-            _marker: PhantomData,
-        }
+        Self { list, index: 0, len, _marker: PhantomData }
     }
 }
 
@@ -98,11 +85,7 @@ impl PgListOidIter {
     #[inline]
     pub unsafe fn new(list: *const PgList) -> Self {
         let len = unsafe { list_len(list) };
-        Self {
-            list,
-            index: 0,
-            len,
-        }
+        Self { list, index: 0, len }
     }
 }
 

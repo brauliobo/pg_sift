@@ -1,8 +1,7 @@
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 pub use sift_pg_f2_scope::shared::{
-    CMapBindLayout, CMapFilterDim, CMapListBindCtx, CMapResidExpr, CMapTwoExtPlan, CMapUnCol,
-    CMapUnStream,
+    CMapBindLayout, CMapFilterDim, CMapListBindCtx, CMapResidExpr, CMapTwoExtPlan, CMapUnCol, CMapUnStream,
 };
 pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;

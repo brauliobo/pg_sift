@@ -62,12 +62,7 @@ pub fn heap_cmp_slot<T: HeapSlot>(slots: &[T], kind: HeapKind, a: u16, b: u16) -
 }
 
 /// Generic intrusive heap sift-up over any [`HeapSlot`] slice.
-pub(crate) fn heap_sift_up<T: HeapSlot>(
-    slots: &mut [T],
-    kind: HeapKind,
-    heap: &mut [u16],
-    mut pos: usize,
-) {
+pub(crate) fn heap_sift_up<T: HeapSlot>(slots: &mut [T], kind: HeapKind, heap: &mut [u16], mut pos: usize) {
     let slot_idx = heap[pos];
     while pos > 0 {
         let parent = (pos - 1) >> 1;
@@ -83,13 +78,7 @@ pub(crate) fn heap_sift_up<T: HeapSlot>(
 }
 
 /// Generic intrusive heap sift-down over any [`HeapSlot`] slice.
-pub(crate) fn heap_sift_down<T: HeapSlot>(
-    slots: &mut [T],
-    kind: HeapKind,
-    heap: &mut [u16],
-    n: usize,
-    mut pos: usize,
-) {
+pub(crate) fn heap_sift_down<T: HeapSlot>(slots: &mut [T], kind: HeapKind, heap: &mut [u16], n: usize, mut pos: usize) {
     let slot_idx = heap[pos];
     loop {
         let left = (pos << 1) + 1;
@@ -116,13 +105,7 @@ pub(crate) fn heap_sift_down<T: HeapSlot>(
 }
 
 /// Push `slot_idx` into a fixed-backing-array intrusive heap (`len` updated in place).
-pub fn heap_push_slice<T: HeapSlot>(
-    slots: &mut [T],
-    kind: HeapKind,
-    heap: &mut [u16],
-    len: &mut u32,
-    slot_idx: u16,
-) {
+pub fn heap_push_slice<T: HeapSlot>(slots: &mut [T], kind: HeapKind, heap: &mut [u16], len: &mut u32, slot_idx: u16) {
     let pos = *len as usize;
     *len += 1;
     heap[pos] = slot_idx;
@@ -130,13 +113,7 @@ pub fn heap_push_slice<T: HeapSlot>(
 }
 
 /// Remove element at `pos` from a fixed-backing-array intrusive heap (`len` updated in place).
-pub fn heap_remove_slice<T: HeapSlot>(
-    slots: &mut [T],
-    kind: HeapKind,
-    heap: &mut [u16],
-    len: &mut u32,
-    pos: usize,
-) {
+pub fn heap_remove_slice<T: HeapSlot>(slots: &mut [T], kind: HeapKind, heap: &mut [u16], len: &mut u32, pos: usize) {
     *len -= 1;
     let last = *len as usize;
     if pos == last {

@@ -6,9 +6,8 @@
 use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::{
-    SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE,
-    SE_ELEM_ARRAY_TYPE, SE_PLAIN_VAR, SN_OPEXPR, SN_PARAM, SN_SUBLINK, SN_TLE, ST_OPEXPR, ST_PARAM,
-    ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
+    SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SE_PLAIN_VAR,
+    SN_OPEXPR, SN_PARAM, SN_SUBLINK, SN_TLE, ST_OPEXPR, ST_PARAM, ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
 };
 
 /// Maximum route candidates kept per `AggPlan`.
@@ -66,11 +65,7 @@ pub fn route_cand_better(share_a: f64, once_a: bool, share_b: f64, once_b: bool)
 }
 
 /// Pure combined route share across a chain of scope routes (`sift_agg_scope_plan_route_share`).
-pub fn combine_route_chain_shares(
-    head_share: f64,
-    head_why_code: u8,
-    next_shares: &[f64],
-) -> (f64, u8) {
+pub fn combine_route_chain_shares(head_share: f64, head_why_code: u8, next_shares: &[f64]) -> (f64, u8) {
     let mut share = head_share;
     let mut why = head_why_code;
     for &ns in next_shares {
@@ -205,11 +200,7 @@ pub fn run_any_sublink_lhs<H: ScopeHost>(h: &H, sl: u64) -> Result<u64, H::Error
 fn route_int_keys<H: ScopeHost>(h: &H, keys: u64) -> Result<bool, H::Error> {
     let t = h.sexpr_type(keys)?.0;
     let is_arr = h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(t), 1)? != 0;
-    let base = if is_arr {
-        h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(t), 0)? as u32
-    } else {
-        t
-    };
+    let base = if is_arr { h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(t), 0)? as u32 } else { t };
     Ok(is_int_type(base))
 }
 
@@ -349,15 +340,7 @@ fn route_query_key_vars<H: ScopeHost>(
                 continue;
             }
             for q in h.slist_items(quals)? {
-                let kc = h.ext(
-                    RM_KEY_CLAUSE,
-                    q,
-                    0,
-                    v.rti,
-                    &[],
-                    &[i32::from(leg0_key)],
-                    &mut [],
-                )?;
+                let kc = h.ext(RM_KEY_CLAUSE, q, 0, v.rti, &[], &[i32::from(leg0_key)], &mut [])?;
                 if kc[0] != 0
                     && kc[1] != 0
                     && !h.sexpr_bool(SE_CONTAIN_VAR, kc[1], 0)?
@@ -423,15 +406,7 @@ pub fn run_route_match_query<H: ScopeHost>(
     fact_att: i16,
     pairs_att: i16,
 ) -> Result<Option<u64>, H::Error> {
-    let prep = h.ext(
-        RM_PLAN_MATCH_PREP,
-        p,
-        0,
-        ord,
-        &[],
-        &[i32::from(fact_att)],
-        &mut [],
-    )?;
+    let prep = h.ext(RM_PLAN_MATCH_PREP, p, 0, ord, &[], &[i32::from(fact_att)], &mut [])?;
     if prep[0] == 0 {
         return Ok(None);
     }
@@ -511,15 +486,8 @@ pub fn run_route_attach<H: ScopeHost>(h: &H, p: u64) -> Result<(), H::Error> {
             let fatt = ki[1] as i16;
             let kcol = ki[2] as i16;
             let mut consider_one = |rel: u64, att: i16| -> Result<(), H::Error> {
-                let r = h.ext(
-                    RP_CONSIDER_ONE,
-                    p,
-                    dim,
-                    d,
-                    &[rel],
-                    &[k, i32::from(fatt), i32::from(att), ncands],
-                    &mut [],
-                )?;
+                let r =
+                    h.ext(RP_CONSIDER_ONE, p, dim, d, &[rel], &[k, i32::from(fatt), i32::from(att), ncands], &mut [])?;
                 ncands = r[0] as i32;
                 Ok(())
             };
@@ -557,15 +525,8 @@ pub fn run_route_attach<H: ScopeHost>(h: &H, p: u64) -> Result<(), H::Error> {
         return Ok(());
     }
     if cand_dim != 0 {
-        let _ = h.ext(
-            RP_ATTACH_ADVICE,
-            p,
-            cand_dim,
-            0,
-            &[],
-            &[i32::from(cand_fact), i32::from(cand_member)],
-            &mut [],
-        )?;
+        let _ =
+            h.ext(RP_ATTACH_ADVICE, p, cand_dim, 0, &[], &[i32::from(cand_fact), i32::from(cand_member)], &mut [])?;
     }
     Ok(())
 }
@@ -620,9 +581,5 @@ pub fn route_cand_insert_slot(
             worst = i;
         }
     }
-    if route_cand_better(cand_share, cand_once, shares[worst], onces[worst]) {
-        (1, worst, n)
-    } else {
-        (0, worst, n)
-    }
+    if route_cand_better(cand_share, cand_once, shares[worst], onces[worst]) { (1, worst, n) } else { (0, worst, n) }
 }

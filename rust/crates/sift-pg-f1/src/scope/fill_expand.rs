@@ -2,8 +2,8 @@ use crate::c::sift_host_limit_get;
 use crate::common::regrow_huge_in;
 use crate::scope::SiftScopePairC;
 use crate::scope::fill::{
-    ScopeFillState, SiftScopeFillHeadC, pairs_distinct, run_answer, run_trim,
-    sift_r3_scope_probe_close_run, sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
+    ScopeFillState, SiftScopeFillHeadC, pairs_distinct, run_answer, run_trim, sift_r3_scope_probe_close_run,
+    sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -58,8 +58,7 @@ pub unsafe fn sift_rs_scope_fill_expand(
         };
         if let Some(ref pairs) = m.pairs {
             for r in 0..nrows {
-                let is_null =
-                    !nulls.is_null() && (*nulls.add((r / 64) as usize) >> (r % 64)) & 1 != 0;
+                let is_null = !nulls.is_null() && (*nulls.add((r / 64) as usize) >> (r % 64)) & 1 != 0;
                 if is_null {
                     continue;
                 }
@@ -91,8 +90,7 @@ pub unsafe fn sift_rs_scope_fill_expand(
         let res = (|| -> Result<(), SiftError> {
             let mut own: Vec<SiftScopePairC> = Vec::new();
             for r in 0..nrows {
-                let is_null =
-                    !nulls.is_null() && (*nulls.add((r / 64) as usize) >> (r % 64)) & 1 != 0;
+                let is_null = !nulls.is_null() && (*nulls.add((r / 64) as usize) >> (r % 64)) & 1 != 0;
                 if is_null {
                     continue;
                 }

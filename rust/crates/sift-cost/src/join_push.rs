@@ -75,11 +75,8 @@ pub const fn push_classify_join_vars(
     b_type: u32,
 ) -> u8 {
     let fact_first = a_varno == fact_rti;
-    let (fv, ft, dv, dt) = if fact_first {
-        (a_varno, a_type, b_varno, b_type)
-    } else {
-        (b_varno, b_type, a_varno, a_type)
-    };
+    let (fv, ft, dv, dt) =
+        if fact_first { (a_varno, a_type, b_varno, b_type) } else { (b_varno, b_type, a_varno, a_type) };
     if fv != fact_rti || dv != dim_rti || !push_key_type_ok(ft) || !push_key_type_ok(dt) {
         return 0;
     }
@@ -87,13 +84,7 @@ pub const fn push_classify_join_vars(
 }
 
 /// Computes `sift_agg_skew_charge`.
-pub fn push_skew_charge(
-    small_rows: f64,
-    hash_budget: u64,
-    key_skew: f64,
-    fact_rows: f64,
-    input_rows: f64,
-) -> f64 {
+pub fn push_skew_charge(small_rows: f64, hash_budget: u64, key_skew: f64, fact_rows: f64, input_rows: f64) -> f64 {
     if small_rows > push_rows_max(hash_budget) {
         return 1.0;
     }
@@ -122,14 +113,9 @@ pub fn push_charge_probe_cost(
         return (startup, total);
     }
     if is_btree_ios_allvis {
-        let row_cost =
-            cpu_index_tuple_cost + cpu_tuple_cost + (ix_pages / ix_tuples.max(1.0)) * page_cost;
+        let row_cost = cpu_index_tuple_cost + cpu_tuple_cost + (ix_pages / ix_tuples.max(1.0)) * page_cost;
         let extra = (g - charged) * loops * probe_rows * row_cost;
-        let ds = if total > 0.0 {
-            extra * (startup / total)
-        } else {
-            0.0
-        };
+        let ds = if total > 0.0 { extra * (startup / total) } else { 0.0 };
         (startup + ds, total + extra)
     } else {
         (startup * step, total * step)
@@ -154,11 +140,8 @@ pub fn push_path_costs(
 ) -> (f64, f64, f64) {
     let share = if key_runs > 0 { key_share } else { 1.0 };
     let startup = dim_total + open + spill;
-    let total = dim_total
-        + scan
-        + spill
-        + cpu_op_cost * (dim_rows + 2.0 * fact_rows * share)
-        + agg_row_cost * join_rows;
+    let total =
+        dim_total + scan + spill + cpu_op_cost * (dim_rows + 2.0 * fact_rows * share) + agg_row_cost * join_rows;
     let rows = groups * having_sel;
     (startup, total, rows)
 }
@@ -261,11 +244,7 @@ pub const fn push_now_ts_op_kind(fid: u32, nargs: i32) -> u8 {
 /// Returns true iff `fid` is `now()`, `transaction_timestamp()`, or `statement_timestamp()`.
 #[inline]
 pub const fn push_now_fn_ok(fid: u32, nargs: i32) -> bool {
-    nargs == 0
-        && matches!(
-            fid,
-            PG_F_NOW | PG_F_TRANSACTION_TIMESTAMP | PG_F_STATEMENT_TIMESTAMP
-        )
+    nargs == 0 && matches!(fid, PG_F_NOW | PG_F_TRANSACTION_TIMESTAMP | PG_F_STATEMENT_TIMESTAMP)
 }
 
 /// Validates that `now_ts +/- [iv_lo, iv_hi]` days stays strictly inside valid
@@ -324,13 +303,7 @@ pub fn push_sort_unique_i64(buf: &mut [i64]) -> usize {
 }
 
 /// Computes `(use_array_mode, chunk_size)` for `push_run`.
-pub fn push_scan_chunk_plan(
-    n: i32,
-    budget: u64,
-    used: u64,
-    work_budget: u64,
-    is_unnest: bool,
-) -> (bool, i32) {
+pub fn push_scan_chunk_plan(n: i32, budget: u64, used: u64, work_budget: u64, is_unnest: bool) -> (bool, i32) {
     let room = budget.saturating_sub(used);
     let chunk = PUSH_MAX_CHUNK.min(room.min(work_budget) / (4 * 8)) as i32;
     let use_weights = (n > PUSH_SORTED_MIN_VALS || n > chunk) && !is_unnest;
@@ -348,12 +321,7 @@ pub struct PushKeyCollector {
 
 impl PushKeyCollector {
     pub fn new(budget_bytes: u64) -> Self {
-        Self {
-            vals: Vec::with_capacity(256),
-            cap: 256,
-            sorted: 0,
-            budget_bytes,
-        }
+        Self { vals: Vec::with_capacity(256), cap: 256, sorted: 0, budget_bytes }
     }
 
     /// Inserts `key`; returns `false` iff growth would exceed `budget_bytes`.
@@ -366,9 +334,7 @@ impl PushKeyCollector {
             self.vals.truncate(u);
             self.sorted = u;
         }
-        if self.sorted > 0
-            && key <= self.vals[self.sorted - 1]
-            && self.vals[..self.sorted].binary_search(&key).is_ok()
+        if self.sorted > 0 && key <= self.vals[self.sorted - 1] && self.vals[..self.sorted].binary_search(&key).is_ok()
         {
             return true;
         }
@@ -381,8 +347,7 @@ impl PushKeyCollector {
             self.vals.reserve(next_cap - self.vals.len());
             self.cap = next_cap;
         }
-        if self.sorted == self.vals.len() && (self.sorted == 0 || key > self.vals[self.sorted - 1])
-        {
+        if self.sorted == self.vals.len() && (self.sorted == 0 || key > self.vals[self.sorted - 1]) {
             self.sorted += 1;
         }
         self.vals.push(key);

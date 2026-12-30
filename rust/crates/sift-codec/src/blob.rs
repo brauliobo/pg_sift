@@ -5,14 +5,12 @@ use sift_abi::SiftStatus;
 use sift_abi::align::align8;
 use sift_host::{Host, SiftError};
 
-use crate::chunk::{
-    CcKind, CcRole, enc_node, nd_i64, nd_u32, parse_node_slice, wrap_choose, wrap_choose_scan,
-};
+use crate::chunk::{CcKind, CcRole, enc_node, nd_i64, nd_u32, parse_node_slice, wrap_choose, wrap_choose_scan};
 use crate::kernels::{bit_words, clear_tail, set_ones};
 use crate::policy::{CcAlg, CcPolicy, CcScan};
 use crate::{
-    CC_MAXDEPTH, CC_MAXROWS, CC_UPGRADE_HINT, CC_VERSION, check_policy_host, colz_decompress,
-    corrupt, pad8, put_u32_le, read_u32_le,
+    CC_MAXDEPTH, CC_MAXROWS, CC_UPGRADE_HINT, CC_VERSION, check_policy_host, colz_decompress, corrupt, pad8,
+    put_u32_le, read_u32_le,
 };
 
 pub const CC_STRS_MAGIC: u8 = 0xC6;
@@ -59,22 +57,13 @@ pub fn encode_strs<H: Host>(
 ) -> Result<(), SiftError> {
     check_policy_host(*pol, host)?;
     if offsets.is_empty() {
-        return Err(SiftError::invalid(
-            "string offsets must have at least 1 entry (n + 1)",
-        ));
+        return Err(SiftError::invalid("string offsets must have at least 1 entry (n + 1)"));
     }
     let n = offsets.len() - 1;
-    let n32 = u32::try_from(n).map_err(|_| {
-        SiftError::limit(
-            "too many strings for one list",
-            "Split strings across chunks.",
-        )
-    })?;
+    let n32 = u32::try_from(n)
+        .map_err(|_| SiftError::limit("too many strings for one list", "Split strings across chunks."))?;
     if n32 > CC_MAXROWS {
-        return Err(SiftError::limit(
-            format!("too many strings for one list: {n32}"),
-            "Split strings across chunks.",
-        ));
+        return Err(SiftError::limit(format!("too many strings for one list: {n32}"), "Split strings across chunks."));
     }
 
     let base_off = offsets[0] as usize;
@@ -98,15 +87,7 @@ pub fn encode_strs<H: Host>(
     };
 
     let mut ln = Vec::new();
-    enc_node(
-        *pol,
-        CcKind::Int,
-        host,
-        &mut ln,
-        &lens,
-        CC_MAXDEPTH - 1,
-        CcRole::Cold,
-    );
+    enc_node(*pol, CcKind::Int, host, &mut ln, &lens, CC_MAXDEPTH - 1, CcRole::Cold);
 
     put_u32_le(out, CC_STRS_HDR_WORD);
     put_u32_le(out, n32);
@@ -134,10 +115,7 @@ fn strs_header(blob: &[u8], want_n: u32) -> Result<(u32, usize), SiftError> {
     let declared_n = read_u32_le(blob, 4)?;
     let ll = read_u32_le(blob, 8)? as usize;
     let total = read_u32_le(blob, 12)?;
-    if declared_n != want_n
-        || want_n > CC_MAXROWS
-        || (ll & 7) != 0
-        || ll.checked_add(24).is_none_or(|x| x > blob.len())
+    if declared_n != want_n || want_n > CC_MAXROWS || (ll & 7) != 0 || ll.checked_add(24).is_none_or(|x| x > blob.len())
     {
         return Err(corrupt("bad string list sizes"));
     }
@@ -153,11 +131,7 @@ pub fn strs_total_bytes(blob: &[u8], n: u32) -> Result<u32, SiftError> {
 
 /// Decodes a `0xC6` string list blob into `(offsets[0..=n], bytes[0..total])`
 /// (`sift_cc_decode_strs`).
-pub fn decode_strs<H: Host>(
-    blob: &[u8],
-    n: u32,
-    host: &H,
-) -> Result<(Vec<u32>, Vec<u8>), SiftError> {
+pub fn decode_strs<H: Host>(blob: &[u8], n: u32, host: &H) -> Result<(Vec<u32>, Vec<u8>), SiftError> {
     let (total, ll) = strs_header(blob, n)?;
     let (nd, used) = parse_node_slice(CcKind::Int, &blob[16..16 + ll], n, 0, host)?;
     if used != ll {
@@ -167,9 +141,7 @@ pub fn decode_strs<H: Host>(
     let form = read_u32_le(blob, pos)?;
     let clen = read_u32_le(blob, pos + 4)? as usize;
     let data_pos = pos + 8;
-    let expected_end = data_pos
-        .checked_add(align8(clen))
-        .ok_or_else(|| corrupt("string list length overflow"))?;
+    let expected_end = data_pos.checked_add(align8(clen)).ok_or_else(|| corrupt("string list length overflow"))?;
     if expected_end != blob.len() {
         return Err(corrupt("string list length does not match"));
     }
@@ -206,26 +178,17 @@ pub fn decode_strs<H: Host>(
     } else {
         let unsupported = || {
             SiftError::unsupported(
-                format!(
-                    "string list uses compression algorithm {form}, which this build does not provide"
-                ),
+                format!("string list uses compression algorithm {form}, which this build does not provide"),
                 CC_UPGRADE_HINT,
             )
         };
-        let Some(a) = u8::try_from(form)
-            .ok()
-            .and_then(CcAlg::from_u8)
-            .filter(|&a| matches!(a, CcAlg::Lz4 | CcAlg::Zstd))
+        let Some(a) =
+            u8::try_from(form).ok().and_then(CcAlg::from_u8).filter(|&a| matches!(a, CcAlg::Lz4 | CcAlg::Zstd))
         else {
             return Err(unsupported());
         };
-        colz_decompress(host, a, &blob[data_pos..data_pos + clen], &mut bytes).map_err(|e| {
-            if e.status() == SiftStatus::ErrUnsupported {
-                unsupported()
-            } else {
-                e
-            }
-        })?;
+        colz_decompress(host, a, &blob[data_pos..data_pos + clen], &mut bytes)
+            .map_err(|e| if e.status() == SiftStatus::ErrUnsupported { unsupported() } else { e })?;
     }
     Ok((offsets, bytes))
 }
@@ -248,11 +211,7 @@ pub fn encode_bits<H: Host>(
     }
     let mut set = 0u64;
     for (i, &word) in words.iter().take(nw).enumerate() {
-        let w = if i + 1 == nw && !nbits.is_multiple_of(64) {
-            word & ((1u64 << (nbits % 64)) - 1)
-        } else {
-            word
-        };
+        let w = if i + 1 == nw && !nbits.is_multiple_of(64) { word & ((1u64 << (nbits % 64)) - 1) } else { word };
         set += u64::from(w.count_ones());
     }
 
@@ -267,11 +226,7 @@ pub fn encode_bits<H: Host>(
         form = BitVecForm::Ones;
     } else if set * 16 <= u64::from(nbits) || (u64::from(nbits) - set) * 16 <= u64::from(nbits) {
         let want = set * 2 <= u64::from(nbits);
-        let cap = if want {
-            set as usize
-        } else {
-            (u64::from(nbits) - set) as usize
-        };
+        let cap = if want { set as usize } else { (u64::from(nbits) - set) as usize };
         let mut pos = Vec::with_capacity(cap);
         for i in 0..nbits {
             let bit = ((words[(i / 64) as usize] >> (i % 64)) & 1) != 0;
@@ -280,21 +235,9 @@ pub fn encode_bits<H: Host>(
             }
         }
         npos = pos.len() as u32;
-        enc_node(
-            *pol,
-            CcKind::Int,
-            host,
-            &mut node,
-            &pos,
-            CC_MAXDEPTH - 1,
-            CcRole::Cold,
-        );
+        enc_node(*pol, CcKind::Int, host, &mut node, &pos, CC_MAXDEPTH - 1, CcRole::Cold);
         if 8 + node.len() < rawsz {
-            form = if want {
-                BitVecForm::Set
-            } else {
-                BitVecForm::Clear
-            };
+            form = if want { BitVecForm::Set } else { BitVecForm::Clear };
         }
     }
 
@@ -328,21 +271,12 @@ pub fn encode_bits<H: Host>(
 
 /// Decodes a `0xC7` bit vector blob of `nbits` bits into `words`
 /// (`sift_cc_decode_bits`).
-pub fn decode_bits<H: Host>(
-    blob: &[u8],
-    nbits: u32,
-    words: &mut [u64],
-    host: &H,
-) -> Result<(), SiftError> {
+pub fn decode_bits<H: Host>(blob: &[u8], nbits: u32, words: &mut [u64], host: &H) -> Result<(), SiftError> {
     let nw = bit_words(nbits);
     if words.len() < nw {
         return Err(corrupt("bit vector output buffer too small"));
     }
-    if blob.len() < 8
-        || (blob.len() & 7) != 0
-        || blob[0] != CC_BITS_MAGIC
-        || read_u32_le(blob, 4)? != nbits
-    {
+    if blob.len() < 8 || (blob.len() & 7) != 0 || blob[0] != CC_BITS_MAGIC || read_u32_le(blob, 4)? != nbits {
         return Err(corrupt("bad bit vector header"));
     }
     let form = BitVecForm::from_u8(blob[1]).ok_or_else(|| corrupt("unknown bit vector form"))?;

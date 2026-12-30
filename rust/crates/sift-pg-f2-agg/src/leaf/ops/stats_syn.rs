@@ -18,10 +18,7 @@ use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
 
-pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
-    rel: *mut HostRel,
-    bytes: usize,
-) -> (*mut c_void, bool) {
+pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(rel: *mut HostRel, bytes: usize) -> (*mut c_void, bool) {
     let mut a = leaf::preaggregate::DsmAttach::new(rel.cast(), bytes as u64);
     if pg_try(|eb| unsafe { a.call(eb) }).is_err() {
         return (ptr::null_mut(), true);
@@ -49,13 +46,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
 ) {
     let ra = unsafe { leaf::primitives::RelationGetDescr::new(rel.cast()).query() };
     let ca = unsafe {
-        leaf::preaggregate::AggCardLeaf {
-            oid0: 15,
-            flag0: true,
-            arg0: cr.cast_mut(),
-            ..Default::default()
-        }
-        .query()
+        leaf::preaggregate::AggCardLeaf { oid0: 15, flag0: true, arg0: cr.cast_mut(), ..Default::default() }.query()
     };
     let plan_m = plan.cast_mut();
     let pa = unsafe { leaf::preaggregate::Partitions::new(plan_m.cast()).query() };
@@ -65,11 +56,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     *timed = ca.flag0;
     *shash = ca.oid0;
     *nparts = pa.index0;
-    *loc = CRelFileLocator {
-        spc_oid: ra.oid3,
-        db_oid: ra.oid4,
-        rel_number: ra.oid5,
-    };
+    *loc = CRelFileLocator { spc_oid: ra.oid3, db_oid: ra.oid4, rel_number: ra.oid5 };
     *mver = pa.value0;
     *trows = pa.value1;
     *tdead = pa.value2;
@@ -86,13 +73,7 @@ pub(super) unsafe fn alloc_card_view(
     rel: *mut HostRel,
     card_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    let mut al = leaf::preaggregate::F2CardViewAlloc::new(
-        ncols,
-        nparts,
-        n_sample,
-        rel.cast(),
-        card_cx.cast(),
-    );
+    let mut al = leaf::preaggregate::F2CardViewAlloc::new(ncols, nparts, n_sample, rel.cast(), card_cx.cast());
     let _old_mcxt = unsafe { PgMcxtGuard::switch(card_cx) };
     pg_try(|eb| unsafe { al.call(eb) })?;
     Ok(al.arg0.cast())
@@ -165,8 +146,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
 ) -> *const CSiftCardZone {
     unsafe {
         let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
-        let cz = crate::common::call_eb(|eb| pg_mcxt_alloc(card_cx, bytes, 0, false, eb))
-            .unwrap_or(ptr::null_mut());
+        let cz = crate::common::call_eb(|eb| pg_mcxt_alloc(card_cx, bytes, 0, false, eb)).unwrap_or(ptr::null_mut());
         if !cz.is_null() && bytes > 0 {
             sift_pg_base::guard::copy_opt(src.cast::<u8>(), cz.cast::<u8>(), bytes);
         }
@@ -174,10 +154,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(
-    fv: *const c_void,
-    out: &mut CCardShmViewExport,
-) {
+pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(fv: *const c_void, out: &mut CCardShmViewExport) {
     let rd = unsafe { leaf::preaggregate::View::new(8, true, fv.cast_mut()).query() };
     unsafe {
         *out = CCardShmViewExport {
@@ -213,8 +190,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
     idx_out: &mut c_int,
     jleaf_out: &mut c_int,
 ) {
-    let a =
-        unsafe { leaf::preaggregate::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query() };
+    let a = unsafe { leaf::preaggregate::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query() };
     *src_out = a.oid1;
     *idx_out = a.index3;
     *jleaf_out = a.index1;
@@ -252,24 +228,14 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
                     break;
                 }
                 let att = ext.dim[dim].fatt[k] as usize;
-                out.star_leaves[out.star_leaves_n as usize] =
-                    unsafe { opt_slice(first, att + 1)[att] };
+                out.star_leaves[out.star_leaves_n as usize] = unsafe { opt_slice(first, att + 1)[att] };
                 out.star_leaves_n += 1;
             }
         }
     }
     let has_cond = a1.flag2;
     let has_res = a1.value1 != 0;
-    let fcol_dims = unsafe {
-        opt_slice(
-            fcol_dim,
-            if fcol_dim.is_null() {
-                0
-            } else {
-                sp.nfcols as usize
-            },
-        )
-    };
+    let fcol_dims = unsafe { opt_slice(fcol_dim, if fcol_dim.is_null() { 0 } else { sp.nfcols as usize }) };
     for (c, fc) in sp.fcol[..sp.nfcols as usize].iter().enumerate() {
         if out.fcol_leaves_n >= 64 {
             break;
@@ -321,12 +287,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
     unsafe {
         let oa = leaf::preaggregate::Rel1064::new(4, crate::common::host_arg(o)).query();
         let mut it: CSiftColDeltaPatchIter = sift_pg_base::zero::FromZeros::new_zeroed();
-        let _init = leaf::preaggregate::ColDeltaPatchesOf::new(
-            i32::from(attno),
-            (&raw mut it).cast(),
-            oa.arg3,
-        )
-        .query();
+        let _init = leaf::preaggregate::ColDeltaPatchesOf::new(i32::from(attno), (&raw mut it).cast(), oa.arg3).query();
         let mut n = 0u16;
         let dead_slice = opt_slice(dead, ndead.max(0) as usize);
         let mut d = 0usize;
@@ -375,12 +336,7 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
         arg2: gran.cast(),
         ..Default::default()
     };
-    (a.arg3, a.arg4, a.arg5, a.arg6) = (
-        want.cast_mut(),
-        rows.cast_mut(),
-        values.cast_mut(),
-        isnull.cast_mut(),
-    );
+    (a.arg3, a.arg4, a.arg5, a.arg6) = (want.cast_mut(), rows.cast_mut(), values.cast_mut(), isnull.cast_mut());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }

@@ -8,14 +8,12 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_OBJECT, SIFT_COLTAG_WIDE_BLOB};
 pub use sift_abi::format::{
-    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4,
-    SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_SCOPE,
+    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_PART_EXT_REMOTE,
+    SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_SCOPE,
 };
 pub use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::page::{
-    PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, SiftPageType, page_layout_ok,
-};
+use sift_f2_wire::page::{PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, SiftPageType, page_layout_ok};
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432;
 pub const SIFT_PARTHDR_VERSION_2_0: u16 = 1;
 pub use crate::f2::consts::SIFT_PARTHDR_VERSION_2_4;
@@ -25,25 +23,24 @@ pub use crate::f2::storage::abi::consts::{
 pub const SIFT_PART_F21_SEC_COMP: u32 = 8;
 pub const SIFT_PART_F24_BLOCKED_SEC: u32 = 16;
 pub const SIFT_PART_F21_KNOWN_MASK: u32 = 0x3f;
-pub use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
-pub use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
-pub use sift_f2_part::part_base_format_wire_types::{CPartWriteOut, CWideAdaptiveMark, SEC_PREAGG_CONTRIB, SIFT_PART_DESC_UNIQUE_FILTER, SIFT_WIDE_DEFAULT_GRANULE_BYTES, SIFT_WIDE_MEM_SPOOL_BYTES, SIZEOF_SIFT_PART};
 pub use crate::abi::consts::SIFT_PART_ID_ANY;
+pub use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
 pub use crate::f2::consts::{
-    SIFT_FSM_MAX_EXTENT, SIFT_INLINE_EXTENT_RESERVE, SIFT_PACKED_MAX_SLOTS,
-    SIFT_PART_PACK_SLOT_SHIFT, SIFT_PT_PACKED_PART, SIFT_PT_PARTHDR,
+    SIFT_FSM_MAX_EXTENT, SIFT_INLINE_EXTENT_RESERVE, SIFT_PACKED_MAX_SLOTS, SIFT_PART_PACK_SLOT_SHIFT,
+    SIFT_PT_PACKED_PART, SIFT_PT_PARTHDR,
 };
+pub use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 pub use crate::f2::storage::abi::consts::{
     SIFT_EXTLIST_CAP, SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION, SIFT_PT_DATA, SIFT_SEC_FLAG_REQUIRED,
 };
+pub use sift_f2_part::part_base_format_wire_types::{
+    CPartWriteOut, CWideAdaptiveMark, SEC_PREAGG_CONTRIB, SIFT_PART_DESC_UNIQUE_FILTER,
+    SIFT_WIDE_DEFAULT_GRANULE_BYTES, SIFT_WIDE_MEM_SPOOL_BYTES, SIZEOF_SIFT_PART,
+};
 pub const SIFT_SEC_FLAG_KNOWN_MASK: u16 = 0x1f;
 pub use crate::f2::consts::SEC_DYN_JSONB;
-pub use crate::f2::storage::abi::consts::{
-    SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE, SIFT_CHUNK_COMPRESSED,
-};
-pub use crate::f2::storage::abi::consts::{
-    SEC_LOOKUP_ROUTE, SEC_PREAGG_CELL_COUNTS, SEC_TIME_DAYMASK,
-};
+pub use crate::f2::storage::abi::consts::{SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE, SIFT_CHUNK_COMPRESSED};
+pub use crate::f2::storage::abi::consts::{SEC_LOOKUP_ROUTE, SEC_PREAGG_CELL_COUNTS, SEC_TIME_DAYMASK};
 #[inline]
 pub fn payload_pages(n: u64) -> u64 {
     n.div_ceil(crate::f2::storage::part::base::SIFT_PAGE_PAYLOAD as u64)
@@ -150,12 +147,7 @@ pub(crate) unsafe fn sift_r3_pf_page_set_used(page: *mut c_char, used: u32) {
     raw[12..14].copy_from_slice(&lower.to_le_bytes());
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_page_init_part(
-    page: *mut c_char,
-    ptype: u16,
-    part_gen: u64,
-    part_id: u32,
-) {
+pub(crate) unsafe fn sift_r3_pf_page_init_part(page: *mut c_char, ptype: u16, part_gen: u64, part_id: u32) {
     if let Some(ty) = SiftPageType::from_u16(ptype) {
         let arr = unsafe { &mut *page.cast::<[u8; BLCKSZ]>() };
         let _ = PageWriter::init(arr, ty, part_gen, part_id);
@@ -174,9 +166,7 @@ pub(crate) unsafe fn sift_r3_pf_page_layout_ok(page: *const c_char) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_page_sum_ok(page: *const c_char) -> bool {
-    PageReader::open(unsafe { &*page.cast::<[u8; BLCKSZ]>() })
-        .map(|r| r.sum_ok())
-        .unwrap_or(false)
+    PageReader::open(unsafe { &*page.cast::<[u8; BLCKSZ]>() }).map(|r| r.sum_ok()).unwrap_or(false)
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_page_opaque_type(page: *const c_char) -> u16 {
@@ -198,14 +188,7 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
     unsafe {
         let mut img = [0u8; BLCKSZ];
         sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, from, img.as_mut_ptr().cast()))?;
-        sift_r3_pf_page_expect_try(
-            rel,
-            img.as_ptr().cast(),
-            from,
-            SIFT_PT_DATA,
-            part_gen,
-            part_id,
-        )?;
+        sift_r3_pf_page_expect_try(rel, img.as_ptr().cast(), from, SIFT_PT_DATA, part_gen, part_id)?;
         let (_fresh, dst) = sift_r3_pf_bulk_page_try(bw, core::ptr::null_mut(), to)?;
         opt_slice_mut(dst.cast::<u8>(), BLCKSZ).copy_from_slice(&img);
         Ok(())
@@ -232,8 +215,7 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
     }
 }
 pub(crate) use crate::f2::manifest::core_ext_vis::{
-    sift_rs_extlist_read as sift_r3_pf_extlist_read_try,
-    sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try,
+    sift_rs_extlist_read as sift_r3_pf_extlist_read_try, sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try,
 };
 pub(crate) use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps as sift_r3_pf_publish_caps_try;
 #[inline]
@@ -265,16 +247,14 @@ pub(crate) unsafe fn sift_r3_pf_blk_copy_try(
 }
 use crate::f2::storage::build::scan::op_dispatch::sift_host_pg_blk_read_copy;
 pub use crate::f2::storage::root::stor::{
-    sift_r3_dyn_builder_create_try, sift_r3_dyn_builder_finish_serialize_try,
-    sift_r3_dyn_builder_free, sift_r3_dyn_probe_rel_try, sift_r3_dyn_process_granule_try,
-    sift_r3_pf_abandon_quiet, sift_r3_pf_admission_accept_try, sift_r3_pf_buffile_write_try,
-    sift_r3_pf_bulk_abort, sift_r3_pf_bulk_finish_try, sift_r3_pf_bulk_n, sift_r3_pf_bulk_open_try,
-    sift_r3_pf_bulk_page_try, sift_r3_pf_bulk_run_write_try, sift_r3_pf_call_fill_try,
-    sift_r3_pf_desc_set_exact_mask, sift_r3_pf_fsm_alloc_meta_try, sift_r3_pf_holdoff_count,
-    sift_r3_pf_manifest_new_gen_try, sift_r3_pf_meta_minor_try, sift_r3_pf_page_expect_try,
-    sift_r3_pf_part_alloc_try, sift_r3_pf_part_write_cost_try, sift_r3_pf_point_hit_try,
-    sift_r3_pf_preagg_cell_counts_try, sift_r3_pf_relname, sift_r3_pf_temp_file_limit,
-    sift_r3_pf_tier_host_open_try, sift_r3_pf_write_hdr_xlog_try,
+    sift_r3_dyn_builder_create_try, sift_r3_dyn_builder_finish_serialize_try, sift_r3_dyn_builder_free,
+    sift_r3_dyn_probe_rel_try, sift_r3_dyn_process_granule_try, sift_r3_pf_abandon_quiet,
+    sift_r3_pf_admission_accept_try, sift_r3_pf_buffile_write_try, sift_r3_pf_bulk_abort, sift_r3_pf_bulk_finish_try,
+    sift_r3_pf_bulk_n, sift_r3_pf_bulk_open_try, sift_r3_pf_bulk_page_try, sift_r3_pf_bulk_run_write_try,
+    sift_r3_pf_call_fill_try, sift_r3_pf_desc_set_exact_mask, sift_r3_pf_fsm_alloc_meta_try, sift_r3_pf_holdoff_count,
+    sift_r3_pf_manifest_new_gen_try, sift_r3_pf_meta_minor_try, sift_r3_pf_page_expect_try, sift_r3_pf_part_alloc_try,
+    sift_r3_pf_part_write_cost_try, sift_r3_pf_point_hit_try, sift_r3_pf_preagg_cell_counts_try, sift_r3_pf_relname,
+    sift_r3_pf_temp_file_limit, sift_r3_pf_tier_host_open_try, sift_r3_pf_write_hdr_xlog_try,
     sift_r3_pf_write_moved_hdr_page_try,
 };
 sift_pg_base::ptr_field_accessors! {

@@ -1,16 +1,14 @@
 #[cfg(feature = "host-pg")]
 use crate::bm25::{
     sift_live_clear, sift_live_copy, sift_live_dirty, sift_live_ndead, sift_live2_bounds_header,
-    sift_live2_bounds_read, sift_live2_clear, sift_live2_dead, sift_live2_dead_all,
-    sift_live2_dead_fields, sift_live2_dirty, sift_live2_header, sift_live2_region,
-    sift_live2_set_bounds, sift_live2_set_dead, sift_live2_write,
+    sift_live2_bounds_read, sift_live2_clear, sift_live2_dead, sift_live2_dead_all, sift_live2_dead_fields,
+    sift_live2_dirty, sift_live2_header, sift_live2_region, sift_live2_set_bounds, sift_live2_set_dead,
+    sift_live2_write,
 };
 use crate::bmw128::SiftLive2BoundEntryC;
 use crate::dispatch::host_try;
 use crate::livebounds_api::CSiftLive2BoundsHdr;
-use crate::seg_abi::{
-    CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader,
-};
+use crate::seg_abi::{CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader};
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -59,12 +57,7 @@ unsafe extern "C" {
     #[link_name = "sift_live2_dirty"]
     fn embed_live2_dirty(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u8);
     #[link_name = "sift_live2_region"]
-    fn embed_live2_region(
-        l: *const CSiftLive,
-        h: *const CSiftLive2HeaderData,
-        sbidx: u32,
-        len: *mut u64,
-    ) -> u64;
+    fn embed_live2_region(l: *const CSiftLive, h: *const CSiftLive2HeaderData, sbidx: u32, len: *mut u64) -> u64;
     #[link_name = "sift_live2_clear"]
     fn embed_live2_clear(
         l: *const CSiftLive,
@@ -108,11 +101,7 @@ unsafe extern "C" {
         ndead: u32,
     );
     #[link_name = "sift_live2_dead_fields"]
-    fn embed_live2_dead_fields(
-        l: *const CSiftLive,
-        h: *const CSiftLive2HeaderData,
-        out: *mut u64,
-    ) -> bool;
+    fn embed_live2_dead_fields(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u64) -> bool;
     #[link_name = "sift_live2_dead_all"]
     fn embed_live2_dead_all(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u32);
     #[link_name = "sift_docdir_get"]
@@ -223,12 +212,7 @@ pub(crate) unsafe fn seg_docdir_ready(handle: *mut c_void) {
     };
 }
 #[inline]
-pub(crate) unsafe fn segcache_has(
-    sr: *const CSiftStreamReader,
-    kind: c_int,
-    id: u64,
-    size: usize,
-) -> bool {
+pub(crate) unsafe fn segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     #[cfg(feature = "host-pg")]
     {
         unsafe { crate::entry::cache_api::sift_segcache_has(sr, kind, id, size) }
@@ -272,9 +256,7 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7, p0: rel).run() }
-        .p1
-        .cast()
+    unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7, p0: rel).run() }.p1.cast()
 }
 #[inline]
 pub(crate) fn pg_cache_limit_bytes() -> usize {
@@ -328,8 +310,7 @@ pub(crate) unsafe fn pg_dir_segs(
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        let c =
-            unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: snap.cast_mut()).run() };
+        let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: snap.cast_mut()).run() };
         *nsegs_out = c.i1 as c_int;
         c.p1.cast()
     }
@@ -342,8 +323,7 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u0
-            as u32
+        unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u0 as u32
     }
 }
 #[cfg(all(feature = "host-pg", not(feature = "host-embed")))]
@@ -366,12 +346,6 @@ pub(crate) unsafe fn pg_budget_check_label(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn pg_bulkdelete_stats_add(
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-    kept: i64,
-    removed: i64,
-) {
-    let _ = unsafe {
-        pg_leaf!(crate::dispatch::Bm25Directory; i0: 5, p0: stats, i1: kept, i2: removed).run()
-    };
+pub(crate) unsafe fn pg_bulkdelete_stats_add(stats: *mut sift_abi::handles::SiftAggScanStats, kept: i64, removed: i64) {
+    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 5, p0: stats, i1: kept, i2: removed).run() };
 }

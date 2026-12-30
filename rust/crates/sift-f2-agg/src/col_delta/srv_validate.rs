@@ -88,9 +88,7 @@ pub fn find_unique_point_row(values: &[i64], nulls: &[bool], target: i64) -> i32
 #[inline]
 pub const fn tid_bit_pos(tid: u64, max_heap_tuples_per_page: u64) -> (u64, u8) {
     let off = (tid as u16) as u64;
-    let bit = (tid >> 16)
-        .wrapping_mul(max_heap_tuples_per_page)
-        .wrapping_add(off.wrapping_sub(1));
+    let bit = (tid >> 16).wrapping_mul(max_heap_tuples_per_page).wrapping_add(off.wrapping_sub(1));
     (bit / 8, 1u8 << (bit % 8))
 }
 

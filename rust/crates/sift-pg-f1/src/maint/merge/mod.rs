@@ -38,23 +38,12 @@ pub(crate) unsafe fn sift_rs_col_view_overlays(
                 r.iter().map(|s| (s.lo, s.hi)).collect()
             })
             .collect();
-        let segs = ViewSegs {
-            docs: &docs,
-            generation: &generation,
-            units,
-            spans: &spans,
-            by_tid: &by_tid,
-        };
+        let segs = ViewSegs { docs: &docs, generation: &generation, units, spans: &spans, by_tid: &by_tid };
         mark_overlays(&segs, over);
     }
 }
 unsafe fn key_ranges(lo: *const i64, hi: *const i64, n: usize) -> Vec<(i64, i64)> {
-    let (lo, hi) = unsafe {
-        (
-            crate::guard::opt_slice(lo, n),
-            crate::guard::opt_slice(hi, n),
-        )
-    };
+    let (lo, hi) = unsafe { (crate::guard::opt_slice(lo, n), crate::guard::opt_slice(hi, n)) };
     lo.iter().copied().zip(hi.iter().copied()).collect()
 }
 pub(crate) unsafe fn sift_rs_col_view_key_overlap(
@@ -71,23 +60,13 @@ pub(crate) unsafe fn sift_rs_col_view_key_overlap(
         if n == 0 {
             return 0;
         }
-        let (keys, over, key_over) = (
-            key_ranges(lo, hi, n),
-            crate::guard::opt_slice_mut(over, n),
-            crate::guard::opt_slice_mut(key_over, n),
-        );
-        let partition: Vec<bool> = (0..n)
-            .map(|i| sift_rs_maint_is_partition(imm.add(i)))
-            .collect();
+        let (keys, over, key_over) =
+            (key_ranges(lo, hi, n), crate::guard::opt_slice_mut(over, n), crate::guard::opt_slice_mut(key_over, n));
+        let partition: Vec<bool> = (0..n).map(|i| sift_rs_maint_is_partition(imm.add(i))).collect();
         mark_key_overlap(&keys, &partition, after_build, over, key_over) as i32
     }
 }
-pub(crate) unsafe fn sift_rs_col_key_chain(
-    lo: *const i64,
-    hi: *const i64,
-    n: c_int,
-    runs: &mut bool,
-) -> bool {
+pub(crate) unsafe fn sift_rs_col_key_chain(lo: *const i64, hi: *const i64, n: c_int, runs: &mut bool) -> bool {
     let keys = unsafe { key_ranges(lo, hi, n.max(0) as usize) };
     let (chained, same_key) = key_chain(&keys);
     *runs = same_key;

@@ -5,10 +5,9 @@ use std::mem::size_of;
 use std::time::Instant;
 
 use sift_f2_scope_store::part_epochs::{
-    SCOPE_EPOCH_F_MONOLITHIC, SCOPE_PART_EPOCHS_MAGIC, SCOPE_PART_EPOCHS_MAX,
-    SCOPE_PART_EPOCHS_VERSION, SEC_SCOPE_PART_EPOCHS, ScopePartEpochEntry, ScopePartEpochHdr,
-    decode_part_epochs, encode_part_epochs, monolithic_as_epoch0, select_overlapping_epochs,
-    should_compact_epochs,
+    SCOPE_EPOCH_F_MONOLITHIC, SCOPE_PART_EPOCHS_MAGIC, SCOPE_PART_EPOCHS_MAX, SCOPE_PART_EPOCHS_VERSION,
+    SEC_SCOPE_PART_EPOCHS, ScopePartEpochEntry, ScopePartEpochHdr, decode_part_epochs, encode_part_epochs,
+    monolithic_as_epoch0, select_overlapping_epochs, should_compact_epochs,
 };
 
 fn sample_epoch(i: u32) -> ScopePartEpochEntry {
@@ -40,10 +39,7 @@ fn roundtrip_1_to_16_epochs_and_reject_corrupt() {
     for k in 1..=SCOPE_PART_EPOCHS_MAX {
         let entries: Vec<ScopePartEpochEntry> = (0..k as u32).map(sample_epoch).collect();
         let encoded = encode_part_epochs(&entries, 0x0000_0005).expect("encode");
-        assert_eq!(
-            encoded.len(),
-            ScopePartEpochHdr::WIRE_SIZE + k * ScopePartEpochEntry::WIRE_SIZE
-        );
+        assert_eq!(encoded.len(), ScopePartEpochHdr::WIRE_SIZE + k * ScopePartEpochEntry::WIRE_SIZE);
 
         let (hdr, decoded) = decode_part_epochs(&encoded).expect("decode");
         assert_eq!(hdr.magic, SCOPE_PART_EPOCHS_MAGIC);
@@ -54,9 +50,7 @@ fn roundtrip_1_to_16_epochs_and_reject_corrupt() {
     }
 
     // Reject > SCOPE_PART_EPOCHS_MAX on encode.
-    let too_many: Vec<ScopePartEpochEntry> = (0..=(SCOPE_PART_EPOCHS_MAX as u32))
-        .map(sample_epoch)
-        .collect();
+    let too_many: Vec<ScopePartEpochEntry> = (0..=(SCOPE_PART_EPOCHS_MAX as u32)).map(sample_epoch).collect();
     assert!(encode_part_epochs(&too_many, 0).is_err());
 
     // Reject corrupt magic, bad version, truncated buffer, and trailing bytes.
@@ -92,10 +86,7 @@ fn window_pruning_skips_out_of_window_epochs() {
     // Inverted window selects nothing.
     assert!(select_overlapping_epochs(&epochs, 200, 100).is_empty());
     // Full span hits all 16 epochs.
-    assert_eq!(
-        select_overlapping_epochs(&epochs, 0, 479),
-        (0..16).collect::<Vec<usize>>()
-    );
+    assert_eq!(select_overlapping_epochs(&epochs, 0, 479), (0..16).collect::<Vec<usize>>());
 
     // Micro-benchmark O(K) window pruning over 10,000 queries.
     let t0 = Instant::now();
@@ -107,10 +98,7 @@ fn window_pruning_skips_out_of_window_epochs() {
     }
     let dt = t0.elapsed();
     assert!(hits > 0);
-    eprintln!(
-        "SEC_SCOPE_PART_EPOCHS window pruning (10k queries x 16 epochs): {:?} (total hits={})",
-        dt, hits
-    );
+    eprintln!("SEC_SCOPE_PART_EPOCHS window pruning (10k queries x 16 epochs): {:?} (total hits={})", dt, hits);
 }
 
 #[test]
@@ -148,8 +136,5 @@ fn monolithic_format_25_auto_upgrade_to_epoch0() {
 
     // Unbounded monolithic epoch 0 matches any valid day window.
     let unbounded = monolithic_as_epoch0(1, 500, 0, 100, 100, 200, 300, 400, i32::MIN, i32::MAX);
-    assert_eq!(
-        select_overlapping_epochs(&[unbounded], -10_000, 10_000),
-        vec![0]
-    );
+    assert_eq!(select_overlapping_epochs(&[unbounded], -10_000, 10_000), vec![0]);
 }

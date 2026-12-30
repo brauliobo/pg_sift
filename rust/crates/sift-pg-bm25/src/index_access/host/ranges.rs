@@ -30,10 +30,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub(crate) unsafe fn bm25a_extract_inspect_datum(val: u64, out: *mut Bm25aVarlenaInfo) {
-    let a = requests::InspectDatum {
-        datum: val,
-        info: out.cast(),
-    };
+    let a = requests::InspectDatum { datum: val, info: out.cast() };
     unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_extract_toast_slice_try(
@@ -47,20 +44,10 @@ pub(crate) unsafe fn bm25a_extract_toast_slice_try(
 ) -> Result<(), SiftError> {
     // SAFETY: Caller supplies valid toast relation, scratch varlena `slice_buf`, and `dst` of `take` bytes.
     unsafe {
-        sift_pg_base::host_result!(bm25_pg_toast_slice(
-            rel,
-            valueid,
-            total_len,
-            off,
-            take,
-            slice_buf.cast(),
-            dst
-        ))
+        sift_pg_base::host_result!(bm25_pg_toast_slice(rel, valueid, total_len, off, take, slice_buf.cast(), dst))
     }
 }
-pub(crate) unsafe fn bm25a_extract_buffile_create_try(
-    out_f: &mut *mut sift_abi::HostBufFile,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn bm25a_extract_buffile_create_try(out_f: &mut *mut sift_abi::HostBufFile) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out_f = BufFileCreateTemp(false) })
 }
 pub(crate) unsafe fn bm25a_extract_buffile_write_try(
@@ -73,26 +60,15 @@ pub(crate) unsafe fn bm25a_extract_buffile_write_try(
 pub(crate) use crate::pg::externs::BufFileClose as bm25a_extract_buffile_close;
 pub(crate) unsafe fn bm25a_extract_key_fn_kind(keys: *const c_void, col: c_int) -> c_int {
     unsafe {
-        requests::OutputKind {
-            column: i64::from(col),
-            keys: crate::host::ffi_input(keys),
-            ..Default::default()
-        }
-        .invoke_infallible()
-        .kind as c_int
+        requests::OutputKind { column: i64::from(col), keys: crate::host::ffi_input(keys), ..Default::default() }
+            .invoke_infallible()
+            .kind as c_int
     }
 }
-pub(crate) unsafe fn bm25a_extract_numeric_out_try(
-    raw: *const u8,
-    len: c_int,
-) -> Result<*mut c_char, SiftError> {
+pub(crate) unsafe fn bm25a_extract_numeric_out_try(raw: *const u8, len: c_int) -> Result<*mut c_char, SiftError> {
     let a = unsafe {
-        requests::NumericText {
-            data: crate::host::ffi_input(raw),
-            length: i64::from(len),
-            ..Default::default()
-        }
-        .invoke()
+        requests::NumericText { data: crate::host::ffi_input(raw), length: i64::from(len), ..Default::default() }
+            .invoke()
     }?;
     Ok(a.text.cast())
 }
@@ -130,37 +106,18 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
     guarded_call(|| unsafe {
         let mut v = 0usize;
         let mut isn = false;
-        let found = tuplesort_getdatum(
-            sort,
-            true,
-            false,
-            &raw mut v,
-            &raw mut isn,
-            core::ptr::null_mut(),
-        );
+        let found = tuplesort_getdatum(sort, true, false, &raw mut v, &raw mut isn, core::ptr::null_mut());
         found.then(|| crate::index_access::host::system::varlena_slice(v as *const u8))
     })
 }
 pub(crate) use crate::planner_maintenance::pg_syms::tuplesort_end as bm25a_extract_tsort_end;
 pub(crate) unsafe fn bm25a_ranges_info(shared: *const c_void, out: *mut Bm25aRangesInfo) {
-    let a = requests::RangesInfo {
-        shared: crate::host::ffi_input(shared),
-        info: out.cast(),
-    };
+    let a = requests::RangesInfo { shared: crate::host::ffi_input(shared), info: out.cast() };
     unsafe { a.invoke_infallible() };
 }
-pub(crate) unsafe fn bm25a_ranges_wait_try(
-    shared: *mut c_void,
-    kind: c_int,
-    arg: c_int,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn bm25a_ranges_wait_try(shared: *mut c_void, kind: c_int, arg: c_int) -> Result<(), SiftError> {
     unsafe {
-        requests::WaitRanges {
-            kind: i64::from(kind),
-            argument: i64::from(arg),
-            shared: shared.cast(),
-        }
-        .invoke()
+        requests::WaitRanges { kind: i64::from(kind), argument: i64::from(arg), shared: shared.cast() }.invoke()
     }?;
     Ok(())
 }
@@ -176,12 +133,7 @@ pub(crate) unsafe fn bm25a_ranges_spin_op(shared: *mut c_void, op: c_int, arg: c
         .result as c_int
     }
 }
-pub(crate) unsafe fn bm25a_ranges_publish_leaf(
-    shared: *mut c_void,
-    ncuts: c_int,
-    writers: c_int,
-    stream: bool,
-) {
+pub(crate) unsafe fn bm25a_ranges_publish_leaf(shared: *mut c_void, ncuts: c_int, writers: c_int, stream: bool) {
     let a = requests::PublishRange {
         ready: stream,
         start: i64::from(ncuts),

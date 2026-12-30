@@ -23,18 +23,12 @@ pub struct TDigestMeta {
 impl TDigestMeta {
     #[inline]
     pub(crate) fn total_count_f64(&self) -> f64 {
-        (self.neg_inf_count as f64)
-            + self.total_weight
-            + (self.pos_inf_count as f64)
-            + (self.nan_count as f64)
+        (self.neg_inf_count as f64) + self.total_weight + (self.pos_inf_count as f64) + (self.nan_count as f64)
     }
 
     #[inline]
     pub fn total_count_u64(&self) -> u64 {
-        self.neg_inf_count
-            + (self.total_weight.round() as u64)
-            + self.pos_inf_count
-            + self.nan_count
+        self.neg_inf_count + (self.total_weight.round() as u64) + self.pos_inf_count + self.nan_count
     }
 
     /// Classifies `x` if it is NaN or +/-Infinity, updating the corresponding counter.
@@ -57,11 +51,7 @@ impl TDigestMeta {
 }
 
 /// Interpolates continuous quantile at rank `target in [0, meta.total_weight)`.
-pub(crate) fn interp_finite_quantile(
-    meta: &TDigestMeta,
-    cents: &[SiftTDigestCentroid],
-    target: f64,
-) -> f64 {
+pub(crate) fn interp_finite_quantile(meta: &TDigestMeta, cents: &[SiftTDigestCentroid], target: f64) -> f64 {
     let Some((&first, rest)) = cents.split_first() else {
         return f64::NAN;
     };
@@ -158,11 +148,7 @@ pub fn eval_disc(meta: &TDigestMeta, cents: &[SiftTDigestCentroid], q: f64) -> f
         }
         return meta.max_val;
     }
-    if idx - meta.total_weight <= (meta.pos_inf_count as f64) {
-        f64::INFINITY
-    } else {
-        f64::NAN
-    }
+    if idx - meta.total_weight <= (meta.pos_inf_count as f64) { f64::INFINITY } else { f64::NAN }
 }
 
 /// Encodes `meta` and `cents` into `TDG1` wire format in `out`, returning bytes written or `0`.
@@ -171,11 +157,7 @@ pub fn encode_wire(meta: &TDigestMeta, cents: &[SiftTDigestCentroid], out: &mut 
     if out.len() < need {
         return 0;
     }
-    let comp = if meta.compression >= 20.0 {
-        meta.compression
-    } else {
-        TD_DEFAULT_COMPRESSION
-    };
+    let comp = if meta.compression >= 20.0 { meta.compression } else { TD_DEFAULT_COMPRESSION };
     out[0..4].copy_from_slice(&TD_MAGIC.to_le_bytes());
     out[4..8].copy_from_slice(&(cents.len() as u32).to_le_bytes());
     let hdr_u64s = [
@@ -210,11 +192,7 @@ pub fn decode_wire_header(bytes: &[u8]) -> Option<(TDigestMeta, u32)> {
     }
     let comp = f64::from_bits(u64_at(bytes, 8));
     let meta = TDigestMeta {
-        compression: if comp >= 20.0 {
-            comp
-        } else {
-            TD_DEFAULT_COMPRESSION
-        },
+        compression: if comp >= 20.0 { comp } else { TD_DEFAULT_COMPRESSION },
         total_weight: f64::from_bits(u64_at(bytes, 16)),
         min_val: f64::from_bits(u64_at(bytes, 24)),
         max_val: f64::from_bits(u64_at(bytes, 32)),

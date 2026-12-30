@@ -1,7 +1,6 @@
 use crate::bm25::{
-    sift_pacer_note_foreground, sift_par_end, sift_par_wait, sift_progress_build,
-    sift_progress_build_count, sift_progress_build_end, sift_progress_build_phase,
-    sift_progress_build_rows, sift_progress_checkpoint,
+    sift_pacer_note_foreground, sift_par_end, sift_par_wait, sift_progress_build, sift_progress_build_count,
+    sift_progress_build_end, sift_progress_build_phase, sift_progress_build_rows, sift_progress_checkpoint,
 };
 #[cfg(feature = "testing")]
 use crate::consts::PROGRESS_DOCS;
@@ -12,30 +11,26 @@ use crate::eval::sift_state_close;
 use crate::eval_api::sift_state_query;
 use crate::host::rs_register_drop;
 use crate::index_access::guarded_status;
-use crate::index_access::host::system::{
-    Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info, bm25a_rel_name,
-};
+use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info, bm25a_rel_name};
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BufFileReadExact, BufFileSeek,
-    EXCLUSIVE_LOCK, ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState,
-    GetTransactionSnapshot, GetUserId, LockTuple, OidOutputFunctionCall, PopActiveSnapshot,
-    PushActiveSnapshot, RelationGetNumberOfBlocksInFork, SpeculativeInsertionWait,
-    TUPLESORT_RANDOMACCESS, UnlockTuple, XactLockTableWait, check_enable_rls, deconstruct_array,
-    get_typlenbyvalalign, getTypeOutputInfo, pg_class_aclcheck, pg_detoast_datum_packed,
+    ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BufFileReadExact, BufFileSeek, EXCLUSIVE_LOCK,
+    ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState, GetTransactionSnapshot, GetUserId,
+    LockTuple, OidOutputFunctionCall, PopActiveSnapshot, PushActiveSnapshot, RelationGetNumberOfBlocksInFork,
+    SpeculativeInsertionWait, TUPLESORT_RANDOMACCESS, UnlockTuple, XactLockTableWait, check_enable_rls,
+    deconstruct_array, get_typlenbyvalalign, getTypeOutputInfo, pg_class_aclcheck, pg_detoast_datum_packed,
     pg_mbcliplen, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
-    pgstat_progress_update_param, sift_rel_must_exist, table_close, table_open,
-    tuplesort_begin_datum,
+    pgstat_progress_update_param, sift_rel_must_exist, table_close, table_open, tuplesort_begin_datum,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
-    PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL,
-    SIFT_FORMAT_MAJOR, SIFT_FORMAT_MINOR,
+    PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL, SIFT_FORMAT_MAJOR,
+    SIFT_FORMAT_MINOR,
 };
 use sift_pg_base::sys::pg_layout;
 use sift_pg_core::sys::root::format_ux::{
@@ -43,18 +38,10 @@ use sift_pg_core::sys::root::format_ux::{
 };
 const XLTW_INSERT_INDEX: c_int = 5;
 /* ---- Sys / Doc / Extract Rust implementations ---- */
-pub(crate) unsafe fn table_open_rs(
-    relid: u32,
-    must_exist: bool,
-    out: &mut *mut HostRel,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn table_open_rs(relid: u32, must_exist: bool, out: &mut *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let oid = if must_exist {
-                sift_rel_must_exist(relid)
-            } else {
-                relid
-            };
+            let oid = if must_exist { sift_rel_must_exist(relid) } else { relid };
             *out = table_open(oid, ACCESS_SHARE_LOCK);
         })
     }
@@ -106,16 +93,7 @@ pub(crate) unsafe fn doc_deconstruct_array_rs(
             let (mut l, mut bv, mut al) = (0i16, false, 0);
             get_typlenbyvalalign(et, &mut l, &mut bv, &mut al);
             let (mut es, mut ns, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-            deconstruct_array(
-                arr.cast(),
-                et,
-                c_int::from(l),
-                bv,
-                al,
-                &mut es,
-                &mut ns,
-                &mut n,
-            );
+            deconstruct_array(arr.cast(), et, c_int::from(l), bv, al, &mut es, &mut ns, &mut n);
             *elemtype_out = et;
             *elems_out = es.cast();
             *nulls_out = ns;
@@ -152,13 +130,7 @@ pub(crate) unsafe fn extract_buffile_read_at_rs(
         if rc != 0 {
             let mut eb = SiftErrBuf::default();
             check_st(
-                bm25a_ereport_try(
-                    0,
-                    c"sift: could not seek in build text".as_ptr(),
-                    ptr::null(),
-                    ptr::null(),
-                    &mut eb,
-                ),
+                bm25a_ereport_try(0, c"sift: could not seek in build text".as_ptr(), ptr::null(), ptr::null(), &mut eb),
                 &eb,
             );
         }
@@ -179,11 +151,7 @@ pub(crate) unsafe fn extract_tsort_begin_rs(
             false,
             kb,
             ptr::null_mut(),
-            if random_access {
-                TUPLESORT_RANDOMACCESS
-            } else {
-                0
-            },
+            if random_access { TUPLESORT_RANDOMACCESS } else { 0 },
         )
     })
 }
@@ -238,10 +206,7 @@ pub(crate) fn build_progress_phase_rs(phase: c_int, is_worker: bool) -> Result<(
             pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, i64::from(phase));
             #[cfg(feature = "testing")]
             {
-                requests::BuildProgress {
-                    phase: i64::from(phase),
-                }
-                .invoke_checked();
+                requests::BuildProgress { phase: i64::from(phase) }.invoke_checked();
             }
         })
     }
@@ -269,20 +234,12 @@ pub(crate) fn begin_merge(runs: u64, work: u64, reset: bool) -> Result<(), SiftE
         })
     }
 }
-pub(crate) unsafe fn build_progress_merge_rs(
-    done: u64,
-    total: u64,
-    is_worker: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn build_progress_merge_rs(done: u64, total: u64, is_worker: bool) -> Result<(), SiftError> {
     if is_worker || total == 0 {
         return Ok(());
     }
     guarded_call(|| unsafe {
-        let ps = [
-            PROGRESS_CREATEIDX_SUBPHASE,
-            PROGRESS_CREATEIDX_TUPLES_TOTAL,
-            PROGRESS_CREATEIDX_TUPLES_DONE,
-        ];
+        let ps = [PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE];
         let capped = done.min(total);
         let vs = [i64::from(PHASE_MERGE), total as i64, capped as i64];
         sift_progress_build_phase(c"spill_merge".as_ptr(), total);
@@ -290,10 +247,7 @@ pub(crate) unsafe fn build_progress_merge_rs(
         pgstat_progress_update_multi_param(3, ps.as_ptr(), vs.as_ptr());
         #[cfg(feature = "testing")]
         if (done == PROGRESS_DOCS && done < total) || done == total {
-            requests::BuildProgress {
-                phase: if done == total { 102 } else { 101 },
-            }
-            .invoke_checked();
+            requests::BuildProgress { phase: if done == total { 102 } else { 101 } }.invoke_checked();
         }
     })
 }
@@ -320,13 +274,7 @@ pub(crate) unsafe fn build_progress_write_rs(
             16, // PROGRESS_SCAN_BLOCKS_DONE
         ];
         let blks_done = ((wn as f64) * (write_blocks as f64) / (write_docs.max(1) as f64)) as i64;
-        let vs = [
-            i64::from(PHASE_WRITE),
-            write_docs as i64,
-            wn as i64,
-            write_blocks as i64,
-            blks_done,
-        ];
+        let vs = [i64::from(PHASE_WRITE), write_docs as i64, wn as i64, write_blocks as i64, blks_done];
         if is_init {
             sift_progress_build_phase(c"write".as_ptr(), write_docs);
         } else {
@@ -339,12 +287,7 @@ pub(crate) unsafe fn build_progress_write_rs(
         }
     })
 }
-pub(crate) unsafe fn build_progress_end_rs(
-    index: *mut HostRel,
-    docs: f64,
-    nsegs: c_int,
-    elapsed_us: i64,
-) {
+pub(crate) unsafe fn build_progress_end_rs(index: *mut HostRel, docs: f64, nsegs: c_int, elapsed_us: i64) {
     let _ = unsafe {
         guarded_call(|| {
             sift_progress_build_end();
@@ -371,9 +314,7 @@ pub(crate) unsafe fn build_progress_end_rs(
                     SIFT_FORMAT_MINOR,
                 ))
                 .unwrap_or_default();
-                let mut a = requests::BuildNotice {
-                    message: (msg.as_ptr().cast_mut()).cast(),
-                };
+                let mut a = requests::BuildNotice { message: (msg.as_ptr().cast_mut()).cast() };
                 let _ = a.call(ptr::null_mut());
             }
         })
@@ -404,9 +345,7 @@ pub(crate) unsafe fn build_home_init_rs(
         a.home
     })
 }
-pub(crate) unsafe fn build_par_wait_end_rs(
-    ldr: *mut sift_abi::HostParallelLeader,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut sift_abi::HostParallelLeader) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             sift_par_wait(ldr);
@@ -431,17 +370,11 @@ pub(crate) unsafe fn build_worker_signal_scanned_rs(shared: *mut c_void) {
     };
 }
 /* ---- Unique & Funcs Rust implementations ---- */
-pub(crate) unsafe fn unique_end_rs(
-    fetch: *mut c_void,
-    slot: *mut HostSlot,
-    estate: *mut sift_abi::PgExecutorState,
-) {
+pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: *mut HostSlot, estate: *mut sift_abi::PgExecutorState) {
     let _ = unsafe {
         guarded_call(|| {
             if !fetch.is_null() {
-                let mut a = requests::ProbeEnd {
-                    fetch: fetch.cast(),
-                };
+                let mut a = requests::ProbeEnd { fetch: fetch.cast() };
                 let _ = a.call(ptr::null_mut());
             }
             ExecDropSingleTupleTableSlot(slot);
@@ -449,12 +382,7 @@ pub(crate) unsafe fn unique_end_rs(
         })
     };
 }
-pub(crate) unsafe fn unique_lock_tid_rs(
-    heap: *mut HostRel,
-    blk: u32,
-    off: u16,
-    unlock: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn unique_lock_tid_rs(heap: *mut HostRel, blk: u32, off: u16, unlock: bool) -> Result<(), SiftError> {
     let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
     unsafe {
         guarded_call(|| {
@@ -541,9 +469,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
             building: is_build,
             heap: heap.cast(),
             index: index.cast(),
-            detail: detail_opt
-                .as_ref()
-                .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
+            detail: detail_opt.as_ref().map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
         }
         .invoke()
     }?;

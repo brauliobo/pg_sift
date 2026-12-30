@@ -20,9 +20,8 @@ pub struct CR3MetaPeek {
     pub major: u16,
 }
 use crate::leaf::aux::{
-    ops_has_unkeyed_part_try, ops_key_leaf_info, ops_leaf_top_key, ops_row_state_read_try,
-    ops_store_open_try, upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_open_try,
-    upg_peek_try, upg_resolve_major_try,
+    ops_has_unkeyed_part_try, ops_key_leaf_info, ops_leaf_top_key, ops_row_state_read_try, ops_store_open_try,
+    upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_open_try, upg_peek_try, upg_resolve_major_try,
 };
 use crate::leaf::cd_fold::sift_col_delta_fold_install;
 use crate::leaf::lock::sift_tbl_f2_locks_init;
@@ -71,12 +70,7 @@ pub unsafe fn sift_rs_tbl_f2_row_ends(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_tbl_f2_key_leaf(
-    st: *const c_void,
-    att: c_int,
-    key: *const c_char,
-    len: c_int,
-) -> c_int {
+pub unsafe fn sift_rs_tbl_f2_key_leaf(st: *const c_void, att: c_int, key: *const c_char, len: c_int) -> c_int {
     unsafe {
         let mut first: c_int = -1;
         let mut ncols: c_int = 0;
@@ -123,19 +117,14 @@ pub fn sift_rs_tbl_v2_init() {
     }
     crate::f2::scan_prune::sift_rs_tbl_f2_prune_init();
 }
-pub unsafe fn sift_rs_upgrade_table(
-    relid: u32,
-    upgraded_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_upgrade_table(relid: u32, upgraded_out: *mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rel = upg_open_try(relid)?;
         let mut peek = CR3MetaPeek::default();
         upg_peek_try(rel, &mut peek)?;
         if peek.status == SIFT_FMT_OTHER as i32 {
-            let (rname, mver) = (
-                cstr_str(sift_r3_host_rel_name(rel)),
-                cstr_str(crate::leaf::sift_f2_pg_module_version()),
-            );
+            let (rname, mver) =
+                (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(crate::leaf::sift_f2_pg_module_version()));
             return Err(raise_pg_err(
                 TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!(

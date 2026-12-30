@@ -104,11 +104,7 @@ pub(crate) fn search_quals_raise<H: JoinHost>(h: &H, root: u64) -> Result<bool, 
     ensure_root(h, root)?;
     let cached = PLAN_RELS.with(|cell| {
         let st = cell.borrow();
-        if st.join_quals_checked {
-            Some(st.join_quals_raise)
-        } else {
-            None
-        }
+        if st.join_quals_checked { Some(st.join_quals_raise) } else { None }
     });
     if let Some(v) = cached {
         return Ok(v);
@@ -125,28 +121,15 @@ pub(crate) fn search_quals_raise<H: JoinHost>(h: &H, root: u64) -> Result<bool, 
     Ok(raises)
 }
 
-pub fn path_raises_lookup<H: JoinHost>(
-    h: &H,
-    root: u64,
-    path: u64,
-    target: u64,
-) -> Result<Option<bool>, H::Error> {
+pub fn path_raises_lookup<H: JoinHost>(h: &H, root: u64, path: u64, target: u64) -> Result<Option<bool>, H::Error> {
     ensure_root(h, root)?;
     Ok(PLAN_RELS.with(|cell| {
         let st = cell.borrow();
-        st.path_raises
-            .get(&path)
-            .and_then(|&(t, r)| if t == target { Some(r) } else { None })
+        st.path_raises.get(&path).and_then(|&(t, r)| if t == target { Some(r) } else { None })
     }))
 }
 
-pub fn path_raises_store<H: JoinHost>(
-    h: &H,
-    root: u64,
-    path: u64,
-    target: u64,
-    raises: bool,
-) -> Result<(), H::Error> {
+pub fn path_raises_store<H: JoinHost>(h: &H, root: u64, path: u64, target: u64, raises: bool) -> Result<(), H::Error> {
     ensure_root(h, root)?;
     PLAN_RELS.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -211,9 +194,7 @@ pub fn rels_have_index<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result
     let relids = h.bms_read(relids_bms)?;
     if let Some(owned) = PLAN_RELS.with(|c| {
         let st = c.borrow();
-        relids
-            .is_subset(&st.decided)
-            .then(|| relids.overlaps(&st.owned))
+        relids.is_subset(&st.decided).then(|| relids.overlaps(&st.owned))
     }) {
         return Ok(owned);
     }
@@ -248,12 +229,7 @@ pub fn query_touches_sift<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Erro
     Ok(PLAN_RELS.with(|c| !c.borrow().touched.is_empty()))
 }
 
-pub fn child_resno<H: JoinHost>(
-    h: &H,
-    tlist: u64,
-    varno: u32,
-    varattno: i32,
-) -> Result<i32, H::Error> {
+pub fn child_resno<H: JoinHost>(h: &H, tlist: u64, varno: u32, varattno: i32) -> Result<i32, H::Error> {
     for te in h.list_ptrs(tlist)? {
         let info = h.ext0(RELS_EXT_TLIST_EXPR, te, 0, 0)?;
         let expr = info[0];
@@ -268,12 +244,7 @@ pub fn child_resno<H: JoinHost>(
     Ok(0)
 }
 
-pub fn target_has<H: JoinHost>(
-    h: &H,
-    target_exprs: u64,
-    varno: u32,
-    varattno: i32,
-) -> Result<bool, H::Error> {
+pub fn target_has<H: JoinHost>(h: &H, target_exprs: u64, varno: u32, varattno: i32) -> Result<bool, H::Error> {
     for e in h.list_ptrs(target_exprs)? {
         if h.node_tag(e)? == NTAG_VAR {
             let vi = h.pg_op(AggJoinOp::VarInfo, e, 0, 0)?;
@@ -299,22 +270,14 @@ where
     let relids = h.bms_read(relids_bms)?;
     let need = PLAN_RELS.with(|c| {
         let st = c.borrow();
-        let checked = if is_quals {
-            &st.vol_ri_checked
-        } else {
-            &st.vol_rte_checked
-        };
+        let checked = if is_quals { &st.vol_ri_checked } else { &st.vol_rte_checked };
         !relids.is_subset(checked)
     });
     if need {
         for rti in relids.members() {
             let already = PLAN_RELS.with(|c| {
                 let st = c.borrow();
-                let checked = if is_quals {
-                    &st.vol_ri_checked
-                } else {
-                    &st.vol_rte_checked
-                };
+                let checked = if is_quals { &st.vol_ri_checked } else { &st.vol_rte_checked };
                 checked.contains(rti)
             });
             if !already {
@@ -345,21 +308,13 @@ where
     }))
 }
 
-pub fn relids_have_volatile_rte<H: JoinHost>(
-    h: &H,
-    root: u64,
-    relids_bms: u64,
-) -> Result<bool, H::Error> {
+pub fn relids_have_volatile_rte<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result<bool, H::Error> {
     relids_have_volatile_cached(h, root, relids_bms, false, |host, rti| {
         Ok(host.ext0(RELS_EXT_VOL_RTE_CHECK, root, 0, rti as i32)?[0] != 0)
     })
 }
 
-pub fn relids_have_volatile_quals<H: JoinHost>(
-    h: &H,
-    root: u64,
-    relids_bms: u64,
-) -> Result<bool, H::Error> {
+pub fn relids_have_volatile_quals<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result<bool, H::Error> {
     relids_have_volatile_cached(h, root, relids_bms, true, |host, rti| {
         let r = host.root_rel(root, rti as i32)?;
         if r == 0 {
@@ -468,12 +423,7 @@ pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
     Ok(0.0)
 }
 
-pub fn collect_lateral<H: JoinHost>(
-    h: &H,
-    root: u64,
-    base_bms: u64,
-    topk: bool,
-) -> Result<(u64, u64), H::Error> {
+pub fn collect_lateral<H: JoinHost>(h: &H, root: u64, base_bms: u64, topk: bool) -> Result<(u64, u64), H::Error> {
     let has_lat = h.pg_op(AggJoinOp::RootInfo, root, 1, 0)?[0] != 0;
     if !has_lat {
         return Ok((0, 0));

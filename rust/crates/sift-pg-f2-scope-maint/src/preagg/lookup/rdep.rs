@@ -1,11 +1,10 @@
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::lookup::orch::{
-    sift_derived_list_dirty_view, sift_derived_list_view_cache,
-    sift_host_lookup_cache_reset_scratch,
+    sift_derived_list_dirty_view, sift_derived_list_view_cache, sift_host_lookup_cache_reset_scratch,
 };
 use crate::host::{
-    SiftRdepLookupHashArgs, host_alloc_bytes, sift_derived_list_stamps_current,
-    sift_rdep_lookup_hash, sift_rdep_lookup_i64,
+    SiftRdepLookupHashArgs, host_alloc_bytes, sift_derived_list_stamps_current, sift_rdep_lookup_hash,
+    sift_rdep_lookup_i64,
 };
 use crate::preagg::decl::cstr_bytes;
 use crate::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart, SiftLookupDirtyView};
@@ -48,20 +47,11 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
         if dlp.is_null() || dirty.is_null() || ng == 0 {
             return false;
         }
-        let rdep_data = {
-            dlp.byte_add(DLP_OFF_RDEP_DATA)
-                .cast::<*const c_void>()
-                .read()
-        };
+        let rdep_data = { dlp.byte_add(DLP_OFF_RDEP_DATA).cast::<*const c_void>().read() };
         if rdep_data.is_null() {
             return false;
         }
-        let (rdep_len, dv) = (
-            dlp.byte_add(DLP_OFF_RDEP_LEN)
-                .cast::<u64>()
-                .read_unaligned(),
-            &*dirty,
-        );
+        let (rdep_len, dv) = (dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read_unaligned(), &*dirty);
         if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {
             return false;
         }
@@ -69,22 +59,14 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
             return false;
         }
         let p = &*dlp;
-        let spec64 = make_lookup_spec(
-            p.hdr.lk_attr_attnum,
-            p.hdr.lk_key_attnum[0],
-            p.hdr.lk_key_attnum[1],
-        );
+        let spec64 = make_lookup_spec(p.hdr.lk_attr_attnum, p.hdr.lk_key_attnum[0], p.hdr.lk_key_attnum[1]);
         #[cfg(feature = "testing")]
         {
             sift_preagg_refresh_stats.rdep_payload_evals += 1;
         }
         let bm_bytes = (ng as usize).div_ceil(8);
         let bm = host_alloc_bytes(bm_bytes, true);
-        let mut ctx = SiftRdepBmCtx {
-            bm,
-            limit: ng,
-            nset: 0,
-        };
+        let mut ctx = SiftRdepBmCtx { bm, limit: ng, nset: 0 };
 
         let _ = sift_rdep_lookup_i64(
             rdep_data.cast(),
@@ -137,20 +119,9 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
 }
 unsafe fn view_probe_and_where(base: *const u8) -> (usize, *const core::ffi::c_char, usize) {
     unsafe {
-        let probe_bytes = base
-            .add(VIEW_OFF_PROBE_BYTES)
-            .cast::<usize>()
-            .read_unaligned();
-        let where_ptr = {
-            base.add(VIEW_OFF_WHERE)
-                .cast::<*const core::ffi::c_char>()
-                .read()
-        };
-        let where_bytes = if where_ptr.is_null() {
-            0
-        } else {
-            cstr_bytes(where_ptr).len() + 1
-        };
+        let probe_bytes = base.add(VIEW_OFF_PROBE_BYTES).cast::<usize>().read_unaligned();
+        let where_ptr = { base.add(VIEW_OFF_WHERE).cast::<*const core::ffi::c_char>().read() };
+        let where_bytes = if where_ptr.is_null() { 0 } else { cstr_bytes(where_ptr).len() + 1 };
         (probe_bytes, where_ptr, where_bytes)
     }
 }
@@ -159,47 +130,25 @@ pub(crate) unsafe fn sift_derived_list_view_pack_size(view: *const c_void) -> us
         return 0;
     }
     let (probe_bytes, _, where_bytes) = unsafe { view_probe_and_where(view.cast::<u8>()) };
-    size_of::<ViewPackMeta>()
-        .saturating_add(probe_bytes)
-        .saturating_add(where_bytes)
+    size_of::<ViewPackMeta>().saturating_add(probe_bytes).saturating_add(where_bytes)
 }
 pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut u8) {
     unsafe {
         let base = view.cast::<u8>();
         let mut stamps = [0u8; VIEW_STAMPS_SIZE];
-        sift_pg_base::guard::copy_opt(
-            base.add(VIEW_OFF_STAMPS),
-            stamps.as_mut_ptr(),
-            VIEW_STAMPS_SIZE,
-        );
-        let header = base
-            .add(VIEW_OFF_HEADER)
-            .cast::<SiftDerivedListHdr>()
-            .read();
+        sift_pg_base::guard::copy_opt(base.add(VIEW_OFF_STAMPS), stamps.as_mut_ptr(), VIEW_STAMPS_SIZE);
+        let header = base.add(VIEW_OFF_HEADER).cast::<SiftDerivedListHdr>().read();
         let probe_ptr = base.add(VIEW_OFF_PROBE).cast::<*const u8>().read();
         let (probe_bytes, where_ptr, where_bytes) = view_probe_and_where(base);
-        let meta = ViewPackMeta {
-            stamps,
-            header,
-            probe_bytes,
-            where_bytes,
-        };
+        let meta = ViewPackMeta { stamps, header, probe_bytes, where_bytes };
         let dst = buf.cast::<u8>();
-        sift_pg_base::guard::copy_opt(
-            (&raw const meta).cast::<u8>(),
-            dst,
-            size_of::<ViewPackMeta>(),
-        );
+        sift_pg_base::guard::copy_opt((&raw const meta).cast::<u8>(), dst, size_of::<ViewPackMeta>());
         let tail = dst.add(size_of::<ViewPackMeta>());
         if probe_bytes > 0 && !probe_ptr.is_null() {
             sift_pg_base::guard::copy_opt(probe_ptr, tail, probe_bytes);
         }
         if where_bytes > 0 && !where_ptr.is_null() {
-            sift_pg_base::guard::copy_opt(
-                where_ptr.cast::<u8>(),
-                tail.add(probe_bytes),
-                where_bytes,
-            );
+            sift_pg_base::guard::copy_opt(where_ptr.cast::<u8>(), tail.add(probe_bytes), where_bytes);
         }
     }
 }
@@ -282,11 +231,7 @@ unsafe fn rdep_slot_current(
                 src,
                 g,
                 cache,
-                if require_same_route {
-                    &mut route_changed
-                } else {
-                    ptr::null_mut()
-                },
+                if require_same_route { &mut route_changed } else { ptr::null_mut() },
             );
         #[cfg(feature = "testing")]
         if unchanged && !route_changed {
@@ -371,11 +316,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
     }
     unsafe {
         let mut meta: ViewPackMeta = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::guard::copy_opt(
-            buf.cast::<u8>(),
-            (&raw mut meta).cast::<u8>(),
-            size_of::<ViewPackMeta>(),
-        );
+        sift_pg_base::guard::copy_opt(buf.cast::<u8>(), (&raw mut meta).cast::<u8>(), size_of::<ViewPackMeta>());
         let tail = buf.cast::<u8>().add(size_of::<ViewPackMeta>());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let view = host_alloc_array::<CDerivedListBuildView>(1, true);

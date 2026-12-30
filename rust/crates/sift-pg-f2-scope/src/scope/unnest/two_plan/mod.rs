@@ -4,36 +4,30 @@ pub mod driver;
 pub mod helpers;
 pub mod spine;
 pub use crate::f2::scope::common::{
-    STREAM_MAX_AGGS, STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL,
-    STREAM_OUTER_KEY_SPINE,
+    STREAM_MAX_AGGS, STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE,
 };
 pub(crate) use crate::f2::scope::leaf::unnest_pairs::{
-    new_probe, probe_values, t_pg_arm_unwrap, t_pg_ast_meta, t_pg_date_in_range, t_pg_detoast_str,
-    t_pg_explain, t_pg_fold_direct_inputs, t_pg_fold_new, t_pg_genkeys_intern, t_pg_genkeys_new,
-    t_pg_genkeys_slice_apply, t_pg_node_natts, t_pg_same_expr, t_pg_same_resid,
-    t_pg_same_scan_exprs, t_pg_spine_rescan, t_pg_star_open_route, t_pg_tle_expr, t_pg_unique_id,
+    new_probe, probe_values, t_pg_arm_unwrap, t_pg_ast_meta, t_pg_date_in_range, t_pg_detoast_str, t_pg_explain,
+    t_pg_fold_direct_inputs, t_pg_fold_new, t_pg_genkeys_intern, t_pg_genkeys_new, t_pg_genkeys_slice_apply,
+    t_pg_node_natts, t_pg_same_expr, t_pg_same_resid, t_pg_same_scan_exprs, t_pg_spine_rescan, t_pg_star_open_route,
+    t_pg_tle_expr, t_pg_unique_id,
 };
-use crate::f2::scope::unnest::core::{
-    sift_rs_two_stream_date_bounds, sift_rs_two_stream_trunc_unit_ok,
-};
+use crate::f2::scope::unnest::core::{sift_rs_two_stream_date_bounds, sift_rs_two_stream_trunc_unit_ok};
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::agg_col_same;
 use crate::shared::{
-    CSiftAggExt, CSiftAggPipe, CSiftAggScopeRoute, CSiftAggSpec, CSiftClause, CSiftStarDim,
-    CSiftStrView,
+    CSiftAggExt, CSiftAggPipe, CSiftAggScopeRoute, CSiftAggSpec, CSiftClause, CSiftStarDim, CSiftStrView,
 };
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-const MONTH_BIN_FIRST_DAY: i64 =
-    sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MIN as i64;
-const MONTH_BIN_LAST_DAY: i64 =
-    sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MAX as i64;
+const MONTH_BIN_FIRST_DAY: i64 = sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MIN as i64;
+const MONTH_BIN_LAST_DAY: i64 = sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MAX as i64;
 use crate::abi::consts::{
-    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
-    F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
+    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
+    F_TIMESTAMPTZ_DATE,
 };
 use sift_col_am::expr_plan::F_DATE_PL_INTERVAL;
 use sift_pg_agg_plan::plan::consts::F_INTERVAL_PL_DATE;
@@ -44,10 +38,7 @@ pub struct StreamOutput {
 }
 impl Default for StreamOutput {
     fn default() -> Self {
-        Self {
-            slot: 0,
-            constant: ptr::null(),
-        }
+        Self { slot: 0, constant: ptr::null() }
     }
 }
 #[derive(Clone, Debug)]
@@ -167,10 +158,7 @@ unsafe extern "C" {
 }
 pub use crate::host::{sift_star_lazy_same, sift_star_lazy_same_pay};
 #[inline]
-pub unsafe fn sift_agg_genkeys_is(
-    codes: *const sift_abi::handles::SiftAggGenKeys,
-    k: c_int,
-) -> bool {
+pub unsafe fn sift_agg_genkeys_is(codes: *const sift_abi::handles::SiftAggGenKeys, k: c_int) -> bool {
     unsafe { crate::host::sift_agg_genkeys_is(codes.cast(), k) }
 }
 #[inline]
@@ -183,10 +171,7 @@ pub unsafe fn sift_agg_star_close(star: *mut c_void) {
     unsafe { crate::host::sift_agg_star_close(star.cast()) }
 }
 #[inline]
-pub unsafe fn sift_agg_scope_routers_equal(
-    a: *const CSiftAggScanSrc,
-    b: *const CSiftAggScanSrc,
-) -> bool {
+pub unsafe fn sift_agg_scope_routers_equal(a: *const CSiftAggScanSrc, b: *const CSiftAggScanSrc) -> bool {
     unsafe { crate::host::sift_agg_scope_routers_equal(a.cast(), b.cast()) }
 }
 #[inline]
@@ -214,11 +199,7 @@ pub(crate) unsafe fn same_scan_exprs(a: *mut sift_abi::PgList, b: *mut sift_abi:
     }
 }
 #[inline]
-pub(crate) unsafe fn same_expr_nodes(
-    ast: *const CSiftAggState,
-    a: *mut c_void,
-    b: *mut c_void,
-) -> bool {
+pub(crate) unsafe fn same_expr_nodes(ast: *const CSiftAggState, a: *mut c_void, b: *mut c_void) -> bool {
     unsafe {
         let ca = t_pg_node_pred(a, ptr::null(), 6);
         let cb = t_pg_node_pred(b, ptr::null(), 6);
@@ -238,8 +219,7 @@ unsafe fn as_func_call(n: *const c_void, fid: u32, nargs: c_int) -> Option<*cons
     }
     let mut ni = CUNodeInfo::default();
     unsafe { u_pg_node_unpack(n, false, &mut ni) };
-    (ni.kind == UN_NODE_FUNCEXPR && ni.oid == fid && ni.i1 == nargs && !ni.p1.is_null())
-        .then_some(ni.p1)
+    (ni.kind == UN_NODE_FUNCEXPR && ni.oid == fid && ni.i1 == nargs && !ni.p1.is_null()).then_some(ni.p1)
 }
 unsafe fn date_range_safe(
     dim: *const CSiftStarDim,
@@ -253,15 +233,7 @@ unsafe fn date_range_safe(
         return false;
     }
     let (mut lo, mut hi) = (0i64, 0i64);
-    sift_rs_two_stream_date_bounds(
-        MONTH_BIN_FIRST_DAY,
-        MONTH_BIN_LAST_DAY,
-        iv_m,
-        iv_d,
-        iv_t,
-        &mut lo,
-        &mut hi,
-    );
+    sift_rs_two_stream_date_bounds(MONTH_BIN_FIRST_DAY, MONTH_BIN_LAST_DAY, iv_m, iv_d, iv_t, &mut lo, &mut hi);
     if !base.is_null() {
         lo <= hi && unsafe { t_pg_date_in_range(base, lo, hi) }
     } else {
@@ -292,18 +264,8 @@ unsafe fn bounded_shift(
             if si.b1 {
                 return true;
             }
-            let (mut sp, mut sl, mut im, mut id, mut it, mut fin) =
-                (ptr::null(), 0, 0, 0, 0, false);
-            u_pg_const_extract(
-                shift.cast(),
-                1,
-                &mut sp,
-                &mut sl,
-                &mut im,
-                &mut id,
-                &mut it,
-                &mut fin,
-            );
+            let (mut sp, mut sl, mut im, mut id, mut it, mut fin) = (ptr::null(), 0, 0, 0, 0, false);
+            u_pg_const_extract(shift.cast(), 1, &mut sp, &mut sl, &mut im, &mut id, &mut it, &mut fin);
             return date_range_safe(dim, base, im, id, it, fin);
         }
         if si.kind != UN_NODE_VAR || si.i2 <= 0 || si.i2 > x.nrcol {
@@ -330,11 +292,7 @@ unsafe fn bounded_shift(
                 continue;
             }
             let off = if dr.dense {
-                dr.dpay[pay]
-                    .cast::<u8>()
-                    .byte_add(i * 8)
-                    .cast::<u64>()
-                    .read_unaligned()
+                dr.dpay[pay].cast::<u8>().byte_add(i * 8).cast::<u64>().read_unaligned()
             } else {
                 col_s[i]
             } as usize;
@@ -352,21 +310,14 @@ unsafe fn bounded_shift(
         true
     }
 }
-pub(crate) unsafe fn two_stream_date_key(
-    x: &CSiftAggExt,
-    n: *const c_void,
-    dims: &CSiftAggPipe,
-) -> bool {
+pub(crate) unsafe fn two_stream_date_key(x: &CSiftAggExt, n: *const c_void, dims: &CSiftAggPipe) -> bool {
     let mut shift: *const c_void = ptr::null();
     let mut base = n;
     if let Some(dargs) = unsafe { as_func_call(n, F_DATE_TIMESTAMP, 1) } {
         let arg = unsafe { sift_r3_pg_list_nth(dargs.cast(), 0) };
         let mut oi = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(arg, false, &mut oi) };
-        if oi.kind == UN_NODE_OPEXPR
-            && oi.i1 == 2
-            && (oi.oid2 == F_DATE_PL_INTERVAL || oi.oid2 == F_INTERVAL_PL_DATE)
-        {
+        if oi.kind == UN_NODE_OPEXPR && oi.i1 == 2 && (oi.oid2 == F_DATE_PL_INTERVAL || oi.oid2 == F_INTERVAL_PL_DATE) {
             let a0 = unsafe { sift_r3_pg_list_nth(oi.p1.cast(), 0) };
             let a1 = oi.p2;
             if oi.oid2 == F_DATE_PL_INTERVAL {
@@ -381,9 +332,7 @@ pub(crate) unsafe fn two_stream_date_key(
     if !shift.is_null() && unsafe { t_pg_node_pred(base, ptr::null(), 1) } {
         let mut si = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(shift, false, &mut si) };
-        if si.kind == UN_NODE_CONST
-            && unsafe { bounded_shift(x, -1, ptr::null(), base.cast(), shift.cast()) }
-        {
+        if si.kind == UN_NODE_CONST && unsafe { bounded_shift(x, -1, ptr::null(), base.cast(), shift.cast()) } {
             return true;
         }
         for d in 0..(x.ndims.max(0) as usize) {
@@ -403,24 +352,13 @@ pub(crate) unsafe fn two_stream_date_key(
     };
     let pick = |tz_oid, plain_oid| if tz { tz_oid } else { plain_oid };
     let a0 = unsafe { sift_r3_pg_list_nth(dargs.cast(), 0) };
-    let Some(targs) = (unsafe {
-        as_func_call(
-            a0,
-            pick(F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP),
-            2,
-        )
-    }) else {
+    let Some(targs) =
+        (unsafe { as_func_call(a0, pick(F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP), 2) })
+    else {
         return false;
     };
-    let (u_node, ts_arg) = unsafe {
-        (
-            sift_r3_pg_list_nth(targs.cast(), 0),
-            sift_r3_pg_list_nth(targs.cast(), 1),
-        )
-    };
-    let Some(ts_args) =
-        (unsafe { as_func_call(ts_arg, pick(F_TIMESTAMPTZ_DATE, F_TIMESTAMP_DATE), 1) })
-    else {
+    let (u_node, ts_arg) = unsafe { (sift_r3_pg_list_nth(targs.cast(), 0), sift_r3_pg_list_nth(targs.cast(), 1)) };
+    let Some(ts_args) = (unsafe { as_func_call(ts_arg, pick(F_TIMESTAMPTZ_DATE, F_TIMESTAMP_DATE), 1) }) else {
         return false;
     };
     let v_node = unsafe { sift_r3_pg_list_nth(ts_args.cast(), 0) };
@@ -430,19 +368,13 @@ pub(crate) unsafe fn two_stream_date_key(
         u_pg_node_unpack(u_node, false, &mut ui);
         u_pg_node_unpack(v_node, false, &mut vi);
     }
-    if ui.kind != UN_NODE_CONST || ui.b1 || vi.kind != UN_NODE_VAR || vi.i2 <= 0 || vi.i2 > x.nrcol
-    {
+    if ui.kind != UN_NODE_CONST || ui.b1 || vi.kind != UN_NODE_VAR || vi.i2 <= 0 || vi.i2 > x.nrcol {
         return false;
     }
     let (mut sp, mut slen, mut im, mut id, mut it, mut fin) = (ptr::null(), 0, 0, 0, 0, false);
     unsafe {
-        u_pg_const_extract(
-            u_node, 0, &mut sp, &mut slen, &mut im, &mut id, &mut it, &mut fin,
-        );
-        if !(sift_rs_two_stream_trunc_unit_ok(
-            opt_slice(sp.cast::<u8>(), slen as usize),
-            slen as usize,
-        )) {
+        u_pg_const_extract(u_node, 0, &mut sp, &mut slen, &mut im, &mut id, &mut it, &mut fin);
+        if !(sift_rs_two_stream_trunc_unit_ok(opt_slice(sp.cast::<u8>(), slen as usize), slen as usize)) {
             return false;
         }
         for d in 0..(x.ndims.max(0) as usize) {
@@ -466,11 +398,7 @@ unsafe fn test_parts_quiet(parts: *const sift_abi::PgList) -> bool {
             for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(qs.cast()) {
                 let mut ni = CUNodeInfo::default();
                 u_pg_node_unpack(q, false, &mut ni);
-                let tgt = if ni.kind == 8 && !ni.p2.is_null() {
-                    ni.p2
-                } else {
-                    q
-                };
+                let tgt = if ni.kind == 8 && !ni.p2.is_null() { ni.p2 } else { q };
                 if !t_pg_node_pred(tgt, ptr::null(), 1) {
                     return false;
                 }
@@ -512,16 +440,10 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     {
         return false;
     }
-    for (i, tq) in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast()) }.enumerate()
-    {
+    for (i, tq) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast()) }.enumerate() {
         let t = &x.test[i];
         let (l0, l1, l2) = unsafe {
-            (
-                sift_r3_pg_list_nth(tq.cast(), 0),
-                sift_r3_pg_list_nth(tq.cast(), 1),
-                sift_r3_pg_list_nth(tq.cast(), 2),
-            )
+            (sift_r3_pg_list_nth(tq.cast(), 0), sift_r3_pg_list_nth(tq.cast(), 1), sift_r3_pg_list_nth(tq.cast(), 2))
         };
         if t.joined
             || t.dim >= 0
@@ -535,10 +457,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
         }
         for d in 0..(x.ndims.max(0) as usize) {
             let xd = &x.dim[d];
-            if star_preserves_dim(xd.mode)
-                || xd.guard_dims != 0
-                || (star_keeps_fact(xd.mode) && !x.on[d].is_null())
-            {
+            if star_preserves_dim(xd.mode) || xd.guard_dims != 0 || (star_keeps_fact(xd.mode) && !x.on[d].is_null()) {
                 return false;
             }
         }
@@ -550,32 +469,21 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     }
     for d in 0..(x.ndims.max(0) as usize) {
         let xd = &x.dim[d];
-        if star_preserves_dim(xd.mode)
-            || xd.guard_dims != 0
-            || (star_keeps_fact(xd.mode) && !x.on[d].is_null())
-        {
+        if star_preserves_dim(xd.mode) || xd.guard_dims != 0 || (star_keeps_fact(xd.mode) && !x.on[d].is_null()) {
             return false;
         }
     }
     for ag in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) } {
         let ok = ag.kind == sift_abi::agg::SAGG_COUNT
             || ag.kind == sift_abi::agg::SAGG_COUNT_STAR
-            || (ag.kind == sift_abi::agg::SAGG_AVG
-                && ag.arg.typid == UN_OID_FLOAT8
-                && ag.restype == UN_OID_FLOAT8);
+            || (ag.kind == sift_abi::agg::SAGG_AVG && ag.arg.typid == UN_OID_FLOAT8 && ag.restype == UN_OID_FLOAT8);
         if !ok {
             return false;
         }
     }
     for c in unsafe { sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize) } {
         let t = c.typid;
-        let det = unsafe {
-            t_pg_node_pred(
-                core::ptr::with_exposed_provenance(c.collid as usize),
-                ptr::null(),
-                8,
-            )
-        };
+        let det = unsafe { t_pg_node_pred(core::ptr::with_exposed_provenance(c.collid as usize), ptr::null(), 8) };
         if !det
             || (t != UN_OID_TEXT
                 && t != UN_OID_VARCHAR
@@ -617,24 +525,16 @@ pub(crate) fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
             return false;
         }
         for (i, (l, r)) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast())
-            .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
-                y.test_quals.cast(),
-            ))
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(y.test_quals.cast()))
             .take(x.ntests.max(0) as usize)
             .enumerate()
         {
             let ta = &x.test[i];
             let tb = &y.test[i];
-            let (l0, l1, l2) = (
-                sift_r3_pg_list_nth(l.cast(), 0),
-                sift_r3_pg_list_nth(l.cast(), 1),
-                sift_r3_pg_list_nth(l.cast(), 2),
-            );
-            let (r0, r1, r2) = (
-                sift_r3_pg_list_nth(r.cast(), 0),
-                sift_r3_pg_list_nth(r.cast(), 1),
-                sift_r3_pg_list_nth(r.cast(), 2),
-            );
+            let (l0, l1, l2) =
+                (sift_r3_pg_list_nth(l.cast(), 0), sift_r3_pg_list_nth(l.cast(), 1), sift_r3_pg_list_nth(l.cast(), 2));
+            let (r0, r1, r2) =
+                (sift_r3_pg_list_nth(r.cast(), 0), sift_r3_pg_list_nth(r.cast(), 1), sift_r3_pg_list_nth(r.cast(), 2));
             if ta.need != tb.need
                 || ta.nullable != tb.nullable
                 || ta.stream != tb.stream
@@ -719,8 +619,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
     unsafe {
         u_pg_phase_visit(4);
         *ok_out = false;
-        if id_attno <= 0 || id_attno > nout || t_pg_node_natts(node.cast(), ptr::null_mut()) != nout
-        {
+        if id_attno <= 0 || id_attno > nout || t_pg_node_natts(node.cast(), ptr::null_mut()) != nout {
             return Ok(());
         }
         let mut ast_p = ptr::null_mut();
@@ -745,10 +644,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
         }
         arm.out = vec![StreamOutput::default(); nout as usize];
         for i in 0..(nout as usize) {
-            let mut expr = t_pg_tle_expr(
-                if !sub_tl.is_null() { sub_tl } else { node_tl },
-                (i + 1) as c_int,
-            );
+            let mut expr = t_pg_tle_expr(if !sub_tl.is_null() { sub_tl } else { node_tl }, (i + 1) as c_int);
             if !sub_tl.is_null() && !expr.is_null() {
                 let mut ni = CUNodeInfo::default();
                 u_pg_node_unpack(expr, false, &mut ni);
@@ -762,19 +658,9 @@ pub(crate) unsafe fn two_stream_arm_inner(
             let mut ni = CUNodeInfo::default();
             u_pg_node_unpack(expr, false, &mut ni);
             if ni.kind == UN_NODE_CONST {
-                arm.out[i] = StreamOutput {
-                    slot: -1,
-                    constant: expr.cast(),
-                };
-            } else if ni.kind == UN_NODE_VAR
-                && ni.i1 == UN_INDEX_VAR
-                && ni.i2 > 0
-                && ni.i2 <= spec.nkeys + spec.naggs
-            {
-                arm.out[i] = StreamOutput {
-                    slot: ni.i2 - 1,
-                    constant: ptr::null(),
-                };
+                arm.out[i] = StreamOutput { slot: -1, constant: expr.cast() };
+            } else if ni.kind == UN_NODE_VAR && ni.i1 == UN_INDEX_VAR && ni.i2 > 0 && ni.i2 <= spec.nkeys + spec.naggs {
+                arm.out[i] = StreamOutput { slot: ni.i2 - 1, constant: ptr::null() };
             } else {
                 return Ok(());
             }
@@ -829,11 +715,8 @@ pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
                                     && t_pg_node_pred(rr.keys.cast(), brr.keys.cast(), 0)
                         ))
             };
-            let same_src = s.heap == b.heap
-                && s.index == b.index
-                && same_spec_rows(p, bp)
-                && s_star == b_star
-                && route_eq;
+            let same_src =
+                s.heap == b.heap && s.index == b.index && same_spec_rows(p, bp) && s_star == b_star && route_eq;
             let arm_id_col = &opt_slice(p.key, p.nkeys as usize)[plan.arms[a].id as usize];
             if !same_src
                 || p.naggs != bp.naggs

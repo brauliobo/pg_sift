@@ -16,8 +16,7 @@ pub const SIFT_PREAGG_MAX_DIMS: usize = 16;
 pub const SIFT_PREAGG_MAX_MEAS: usize = 16;
 pub const SIFT_DERIVED_LEAF_BASE: u16 = 0xFF00;
 pub use sift_abi::format::{
-    SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
-    SIFT_PDIM_NULLFLAG,
+    SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG,
 };
 
 pub const SIFT_DERIVED_MAGIC: u32 = 0x5453_4C44;
@@ -38,12 +37,7 @@ pub struct RawCubeMap {
 
 impl Default for RawCubeMap {
     fn default() -> Self {
-        Self {
-            fk_dim: -1,
-            raw_dim: [-1, -1],
-            bypass_dim: -1,
-            out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
-        }
+        Self { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] }
     }
 }
 
@@ -77,8 +71,7 @@ pub fn raw_cube_same_payload(a: &RawCubeShape, b: &RawCubeShape) -> bool {
         return false;
     }
     if a.bin_meas != 0
-        && (a.bin_cut[0].to_bits() != b.bin_cut[0].to_bits()
-            || a.bin_cut[1].to_bits() != b.bin_cut[1].to_bits())
+        && (a.bin_cut[0].to_bits() != b.bin_cut[0].to_bits() || a.bin_cut[1].to_bits() != b.bin_cut[1].to_bits())
     {
         return false;
     }
@@ -111,8 +104,7 @@ pub(crate) fn canonicalize_raw_dims(
         while j > 0 {
             let prev = perm[j - 1] as usize;
             let cu = cur as usize;
-            let gt = dim_leaf[prev] > dim_leaf[cu]
-                || (dim_leaf[prev] == dim_leaf[cu] && dim_kind[prev] > dim_kind[cu]);
+            let gt = dim_leaf[prev] > dim_leaf[cu] || (dim_leaf[prev] == dim_leaf[cu] && dim_kind[prev] > dim_kind[cu]);
             if !gt {
                 break;
             }
@@ -149,12 +141,7 @@ pub fn build_raw_cube_dims(
     n_out: u16,
     n_raw: usize,
     base_ncols: i32,
-) -> Option<(
-    u8,
-    [u16; SIFT_PREAGG_MAX_DIMS],
-    [u8; SIFT_PREAGG_MAX_DIMS],
-    RawCubeMap,
-)> {
+) -> Option<(u8, [u16; SIFT_PREAGG_MAX_DIMS], [u8; SIFT_PREAGG_MAX_DIMS], RawCubeMap)> {
     let mut m = RawCubeMap::default();
     let mut dim_leaf = [0u16; SIFT_PREAGG_MAX_DIMS];
     let mut dim_kind = [0u8; SIFT_PREAGG_MAX_DIMS];
@@ -191,13 +178,7 @@ pub fn build_raw_cube_dims(
         rd += 1;
     }
     let n_prefix = rd;
-    canonicalize_raw_dims(
-        &mut dim_leaf,
-        &mut dim_kind,
-        &mut m,
-        n_prefix,
-        usize::from(out_ndims),
-    );
+    canonicalize_raw_dims(&mut dim_leaf, &mut dim_kind, &mut m, n_prefix, usize::from(out_ndims));
     for i in 0..n_raw {
         if rd >= SIFT_PREAGG_MAX_DIMS {
             return None;
@@ -220,12 +201,7 @@ pub fn build_raw_cube_dims(
 }
 
 /// Returns true iff any dimension of the cube references a lookup output leaf.
-pub fn cube_has_lookup_out_dim(
-    ndims: u8,
-    dim_leaf: &[u16; SIFT_PREAGG_MAX_DIMS],
-    base_ncols: i32,
-    n_out: u16,
-) -> bool {
+pub fn cube_has_lookup_out_dim(ndims: u8, dim_leaf: &[u16; SIFT_PREAGG_MAX_DIMS], base_ncols: i32, n_out: u16) -> bool {
     let base_u = base_ncols.max(0) as u16;
     for &leaf in dim_leaf.iter().take(usize::from(ndims)) {
         if (leaf >= base_u && leaf < base_u + n_out)
@@ -396,13 +372,8 @@ pub struct DerivedListHdrCheck {
 }
 
 /// Validates `SiftDerivedListHdr` fields and embedded `PAG2` bounds (`validate_hdr_fields`).
-pub fn validate_derived_list_hdr(
-    h: &DerivedListHdrCheck,
-    section_len: u64,
-    ncols: i32,
-) -> Result<(), DerivedHdrErr> {
-    let valid_flags =
-        SIFT_DERIVED_LIST_BYPASS_ONLY | SIFT_DERIVED_LIST_REFS | SIFT_DERIVED_LIST_DEPS;
+pub fn validate_derived_list_hdr(h: &DerivedListHdrCheck, section_len: u64, ncols: i32) -> Result<(), DerivedHdrErr> {
+    let valid_flags = SIFT_DERIVED_LIST_BYPASS_ONLY | SIFT_DERIVED_LIST_REFS | SIFT_DERIVED_LIST_DEPS;
     let nc = i32::from(h.fk_leaf) >= 0
         && i32::from(h.fk_leaf) < ncols
         && i32::from(h.list_group1) >= 1

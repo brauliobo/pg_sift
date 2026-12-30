@@ -94,26 +94,12 @@ impl Default for CcPolicy {
 impl CcPolicy {
     #[inline]
     pub const fn auto() -> Self {
-        Self {
-            mode: CcMode::Auto,
-            alg: CcAlg::Auto,
-            level: 0,
-            explicit_encs: false,
-            encs: 0,
-            fast_decode: false,
-        }
+        Self { mode: CcMode::Auto, alg: CcAlg::Auto, level: 0, explicit_encs: false, encs: 0, fast_decode: false }
     }
 
     #[inline]
     pub const fn none() -> Self {
-        Self {
-            mode: CcMode::None,
-            alg: CcAlg::None,
-            level: 0,
-            explicit_encs: false,
-            encs: 0,
-            fast_decode: false,
-        }
+        Self { mode: CcMode::None, alg: CcAlg::None, level: 0, explicit_encs: false, encs: 0, fast_decode: false }
     }
 
     #[inline]
@@ -154,9 +140,7 @@ impl CcPolicy {
             return Err(SiftError::invalid("empty compression"));
         }
         if saw_none && ntok > 1 {
-            return Err(SiftError::invalid(
-                "none cannot be combined with other compression settings",
-            ));
+            return Err(SiftError::invalid("none cannot be combined with other compression settings"));
         }
         if p.explicit_encs && matches!(p.mode, CcMode::Auto) {
             p.alg = CcAlg::None;
@@ -184,11 +168,7 @@ impl CcPolicy {
             if !out.is_empty() {
                 out.push('+');
             }
-            out.push_str(if self.alg == CcAlg::Lz4 {
-                "lz4"
-            } else {
-                "zstd"
-            });
+            out.push_str(if self.alg == CcAlg::Lz4 { "lz4" } else { "zstd" });
             if self.level != 0 {
                 out.push(':');
                 out.push_str(&self.level.to_string());
@@ -234,9 +214,7 @@ fn parse_alg(tok: &str, p: &mut CcPolicy) -> Result<(), SiftError> {
         }
     };
     if matches!(p.mode, CcMode::Layer) {
-        return Err(SiftError::invalid(
-            "more than one general-purpose algorithm",
-        ));
+        return Err(SiftError::invalid("more than one general-purpose algorithm"));
     }
     let level = if let Some(r) = rest {
         let parsed = r.parse::<i64>().ok();
@@ -299,10 +277,7 @@ pub fn validate_policy_list(spec: &str) -> Result<(), SiftError> {
 
 /// Resolves policies for `colnames` from a list `"policy; col=policy; ..."`
 /// (`sift_cc_policy_for_columns`). Returns `(per_column_policies, default_policy)`.
-pub fn policy_for_columns(
-    spec: &str,
-    colnames: &[&str],
-) -> Result<(Vec<CcPolicy>, CcPolicy), SiftError> {
+pub fn policy_for_columns(spec: &str, colnames: &[&str]) -> Result<(Vec<CcPolicy>, CcPolicy), SiftError> {
     let mut def = CcPolicy::auto();
     let mut have_default = false;
     let mut by_col: HashMap<String, CcPolicy> = HashMap::new();
@@ -337,10 +312,7 @@ pub fn policy_for_columns(
         }
     }
 
-    let out: Vec<_> = (colnames)
-        .into_iter()
-        .map(|&name| by_col.get(name).copied().unwrap_or(def))
-        .collect();
+    let out: Vec<_> = (colnames).into_iter().map(|&name| by_col.get(name).copied().unwrap_or(def)).collect();
     Ok((out, def))
 }
 
@@ -402,14 +374,7 @@ pub fn scan_terms(z: f64, l: f64, raw: f64) -> CcScanTerms {
     let growth = (100.0 * (l - z)) / z;
     let benefit = (CC_SCAN_R * speedup.log2()) / 1.05_f64.log2();
     let cost = growth / 3.0;
-    CcScanTerms {
-        zipb,
-        lipb,
-        speedup,
-        growth,
-        benefit,
-        cost,
-    }
+    CcScanTerms { zipb, lipb, speedup, growth, benefit, cost }
 }
 
 /// Returns true when LZ4 beats zstd for inline text scan cost (`sift_cc_scan_lz4`).

@@ -42,39 +42,19 @@ fn fold_members_estimator_wide_two_leg_shapes() {
     // Old constant-64 KiB heuristic for comparison:
     let old_sh_terms = usize::from(ndims) + usize::from(nrollups) + usize::from(nmeas);
     let old_est = (nuniq as usize) * (65536 + old_sh_terms * 65536 * 8);
-    assert!(
-        old_est > budget / 4,
-        "old heuristic disabled fold_members: old_est={old_est} > budget/4={}",
-        budget / 4
-    );
+    assert!(old_est > budget / 4, "old heuristic disabled fold_members: old_est={old_est} > budget/4={}", budget / 4);
 
     let est = estimate_fold_members_bytes(rows_n, nuniq, ndims, nrollups, nmeas, true, rec_bytes);
-    assert!(
-        est <= budget / 4,
-        "row-bounded estimate should enable fold_members on 64 MiB budget: est={est}"
-    );
+    assert!(est <= budget / 4, "row-bounded estimate should enable fold_members on 64 MiB budget: est={est}");
     // Shared runs (2-leg fanout: mset_total > mset_nruns) -> enabled.
     assert!(should_fold_members(rows_n, nuniq, 128, 64, budget, est));
     // No fanout (mset_total == mset_nruns) -> disabled.
     assert!(!should_fold_members(rows_n, nuniq, 64, 64, budget, est));
     // Tight budget (2 MiB -> budget/4 = 512 KiB) -> disabled.
-    assert!(!should_fold_members(
-        rows_n,
-        nuniq,
-        128,
-        64,
-        2 * 1024 * 1024,
-        est
-    ));
+    assert!(!should_fold_members(rows_n, nuniq, 128, 64, 2 * 1024 * 1024, est));
     // Zero rows or zero members -> zero estimate and disabled.
-    assert_eq!(
-        estimate_fold_members_bytes(0, nuniq, ndims, nrollups, nmeas, true, rec_bytes),
-        0
-    );
-    assert_eq!(
-        estimate_fold_members_bytes(rows_n, 0, ndims, nrollups, nmeas, true, rec_bytes),
-        0
-    );
+    assert_eq!(estimate_fold_members_bytes(0, nuniq, ndims, nrollups, nmeas, true, rec_bytes), 0);
+    assert_eq!(estimate_fold_members_bytes(rows_n, 0, ndims, nrollups, nmeas, true, rec_bytes), 0);
     assert!(!should_fold_members(rows_n, 0, 128, 64, budget, 0));
 }
 
@@ -180,19 +160,10 @@ fn bench_scope_build_opt_synthetic() {
     let nkeys = 2000usize;
     let ndays = 30usize;
     let nmeas = 8usize;
-    let entries: Vec<SynthDayEntry> = (0..ndays)
-        .map(|d| SynthDayEntry {
-            day_id: 9000 + d as i32,
-            slot: d as u32,
-            row_count: 1,
-        })
-        .collect();
+    let entries: Vec<SynthDayEntry> =
+        (0..ndays).map(|d| SynthDayEntry { day_id: 9000 + d as i32, slot: d as u32, row_count: 1 }).collect();
     let leaves: Vec<SynthLeaf> = (0..(ndays * nmeas))
-        .map(|i| SynthLeaf {
-            sum: (i as i64) * 17,
-            min: (i as i64) * 17,
-            max: (i as i64) * 17,
-        })
+        .map(|i| SynthLeaf { sum: (i as i64) * 17, min: (i as i64) * 17, max: (i as i64) * 17 })
         .collect();
 
     let entries_raw = vec![0x2Au8; ndays * 32];
@@ -211,13 +182,7 @@ fn bench_scope_build_opt_synthetic() {
     let t1 = Instant::now();
     let mut dual_chk = 0u64;
     for _ in 0..nkeys {
-        synth_varint_dual_format_encode(
-            &entries,
-            &leaves,
-            nmeas,
-            DayPackMode::TrialBoth,
-            &mut dual_buf,
-        );
+        synth_varint_dual_format_encode(&entries, &leaves, nmeas, DayPackMode::TrialBoth, &mut dual_buf);
         let mut pos = 0usize;
         let n = decode_varint(&dual_buf, &mut pos);
         dual_chk = dual_chk.wrapping_add(n);

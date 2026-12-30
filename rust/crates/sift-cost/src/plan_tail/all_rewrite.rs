@@ -9,12 +9,7 @@ pub(crate) const AR_EXT_REL_ATT_NOTNULL: u32 = 1;
 
 const FIRST_LOW_INVALID_HEAP_ATTR: i32 = -7;
 
-fn may_be_nulled_in_tree<H: PlanTailHost>(
-    h: &H,
-    jt: u64,
-    rti: u32,
-    under_nulling: bool,
-) -> Result<bool, H::Error> {
+fn may_be_nulled_in_tree<H: PlanTailHost>(h: &H, jt: u64, rti: u32, under_nulling: bool) -> Result<bool, H::Error> {
     if jt == 0 {
         return Ok(false);
     }
@@ -36,10 +31,13 @@ fn may_be_nulled_in_tree<H: PlanTailHost>(
             let j = h.read_join(jt)?;
             let (jtype, larg, rarg) = (j[0], j[1], j[2]);
             match jtype {
-                PT_JOIN_FULL | PT_JOIN_RIGHT => Ok(may_be_nulled_in_tree(h, larg, rti, true)?
-                    || may_be_nulled_in_tree(h, rarg, rti, true)?),
-                PT_JOIN_LEFT => Ok(may_be_nulled_in_tree(h, larg, rti, under_nulling)?
-                    || may_be_nulled_in_tree(h, rarg, rti, true)?),
+                PT_JOIN_FULL | PT_JOIN_RIGHT => {
+                    Ok(may_be_nulled_in_tree(h, larg, rti, true)? || may_be_nulled_in_tree(h, rarg, rti, true)?)
+                }
+                PT_JOIN_LEFT => {
+                    Ok(may_be_nulled_in_tree(h, larg, rti, under_nulling)?
+                        || may_be_nulled_in_tree(h, rarg, rti, true)?)
+                }
                 PT_JOIN_INNER => Ok(may_be_nulled_in_tree(h, larg, rti, under_nulling)?
                     || may_be_nulled_in_tree(h, rarg, rti, under_nulling)?),
                 _ => Ok(true),
@@ -201,18 +199,10 @@ fn rewrite_correlated_anti<H: PlanTailHost>(
     let lhs_sub = h.copy_obj(lhs)?;
     let _ = h.expr_inc_varlevels(lhs_sub, 1, 0)?;
     let rhs_copy = h.copy_obj(te_expr)?;
-    let eq = h.build_opclause(
-        (eq_op & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32),
-        lhs_sub,
-        rhs_copy,
-    )?;
+    let eq = h.build_opclause((eq_op & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32), lhs_sub, rhs_copy)?;
     let nsub_jt = h.query_info(nsub)?.jointree;
     let cur_q = h.read_from(nsub_jt)?[1];
-    let new_q = if cur_q == 0 {
-        eq
-    } else {
-        h.and_qual(cur_q, eq)?
-    };
+    let new_q = if cur_q == 0 { eq } else { h.and_qual(cur_q, eq)? };
     h.set_q_quals(nsub, new_q)?;
     let one = h.build_const_int4(1)?;
     let tle = h.build_tle(one, 1, 0)?;
@@ -223,12 +213,7 @@ fn rewrite_correlated_anti<H: PlanTailHost>(
     Ok(h.expr_not_clause(ex)?)
 }
 
-fn rewrite_uncorrelated_any<H: PlanTailHost>(
-    h: &H,
-    sl: u64,
-    op_node: u64,
-    eq_op: u64,
-) -> Result<u64, H::Error> {
+fn rewrite_uncorrelated_any<H: PlanTailHost>(h: &H, sl: u64, op_node: u64, eq_op: u64) -> Result<u64, H::Error> {
     let sub = h.read_sublink(sl)?[2];
     if h.vars_of_level(sub, 1)? || h.may_raise(sub)? {
         return Ok(0);
@@ -236,11 +221,7 @@ fn rewrite_uncorrelated_any<H: PlanTailHost>(
     let op = h.op_info(op_node)?;
     let a0 = h.copy_obj(h.list_nth(op.args, 0)?)?;
     let a1 = h.copy_obj(h.list_nth(op.args, 1)?)?;
-    let eq = h.build_opclause(
-        (eq_op & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32),
-        a0,
-        a1,
-    )?;
+    let eq = h.build_opclause((eq_op & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32), a0, a1)?;
     let any = h.copy_obj(sl)?;
     h.set_sl_fields(any, PT_SL_ANY | (1 << 32), eq)?;
     Ok(h.expr_not_clause(any)?)
@@ -263,8 +244,7 @@ fn walk_all_expr<H: PlanTailHost>(h: &H, n: u64, w: &mut AllWalk) -> Result<u64,
             w.q = n;
             w.in_where_conj = false;
             let qi = h.query_info(n)?;
-            let is_plain_sel =
-                (qi.flags & PT_QF_SELECT) != 0 && (qi.flags & PT_QF_HAS_ROWMARKS) == 0;
+            let is_plain_sel = (qi.flags & PT_QF_SELECT) != 0 && (qi.flags & PT_QF_HAS_ROWMARKS) == 0;
             if is_plain_sel && (qi.flags & PT_QF_HAS_SUBLINKS) != 0 && qi.jointree != 0 {
                 let qn = h.read_from(qi.jointree)?[1];
                 if qn != 0 {
@@ -353,11 +333,7 @@ pub fn run_all_sublink_rewrite<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H
     if (qi.flags & PT_QF_SELECT) == 0 || (qi.flags & PT_QF_HAS_ROWMARKS) != 0 {
         return Ok(false);
     }
-    let mut w = AllWalk {
-        q,
-        found: false,
-        in_where_conj: false,
-    };
+    let mut w = AllWalk { q, found: false, in_where_conj: false };
     let _ = walk_all_expr(h, q, &mut w)?;
     Ok(w.found)
 }
@@ -393,12 +369,7 @@ fn key_clause<H: PlanTailHost>(h: &H, q: u64, v: &VarInfo) -> Result<u64, H::Err
     Ok(0)
 }
 
-fn group_equality<H: PlanTailHost>(
-    h: &H,
-    q: u64,
-    op_node: u64,
-    v: &VarInfo,
-) -> Result<bool, H::Error> {
+fn group_equality<H: PlanTailHost>(h: &H, q: u64, op_node: u64, v: &VarInfo) -> Result<bool, H::Error> {
     let sgc = key_clause(h, q, v)?;
     if sgc == 0 {
         return Ok(false);
@@ -518,11 +489,7 @@ fn having_to_where<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     let hav = h.read_grouping(q)?[2];
     let cur_q = h.read_from(qi.jointree)?[1];
     move_conjuncts(h, q, hav, cur_q, H::set_q_having, H::set_q_quals, |c| {
-        if row_condition(h, q, c)? {
-            Ok(Some(h.expr_ungroup(q, c)?))
-        } else {
-            Ok(None)
-        }
+        if row_condition(h, q, c)? { Ok(Some(h.expr_ungroup(q, c)?)) } else { Ok(None) }
     })
 }
 
@@ -550,9 +517,7 @@ fn where_to_having<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     if h.may_raise(h.list_make2(qi.target_list, hav)?)? {
         return Ok(false);
     }
-    move_conjuncts(h, q, quals, hav, H::set_q_quals, H::set_q_having, |c| {
-        Ok(group_condition(h, q, c)?.then_some(c))
-    })
+    move_conjuncts(h, q, quals, hav, H::set_q_quals, H::set_q_having, |c| Ok(group_condition(h, q, c)?.then_some(c)))
 }
 
 fn having_walker<H: PlanTailHost>(h: &H, n: u64, found: &mut bool) -> Result<(), H::Error> {

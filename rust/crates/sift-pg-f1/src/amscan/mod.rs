@@ -186,11 +186,7 @@ pub struct ColScanOpaqueC {
 #[inline]
 pub fn key_to_tid_d(k: u64) -> CItemPointerData {
     let blk = (k >> 16) as u32;
-    CItemPointerData {
-        bi_hi: (blk >> 16) as u16,
-        bi_lo: (blk & 0xFFFF) as u16,
-        ip_posid: (k & 0xFFFF) as u16,
-    }
+    CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: (blk & 0xFFFF) as u16, ip_posid: (k & 0xFFFF) as u16 }
 }
 #[inline]
 pub fn tid_to_key_d(tid: &CItemPointerData) -> u64 {
@@ -198,14 +194,14 @@ pub fn tid_to_key_d(tid: &CItemPointerData) -> u64 {
     (blk << 16) | (tid.ip_posid as u64)
 }
 pub(crate) use crate::amscan::pg::{
-    amendscan_finish_pg_try, amrescan_copy_keys, fetch_end_pg, gbuf_register, gdead_stat_add,
-    noskip_enabled, ord_check_open_pg_try, ord_fill_pg, ord_heap_key_pg_try, ord_index_rel,
-    ord_open_heap_first_pg_try, ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try,
-    ord_sort_end_pg, ord_sort_next_pg_try, ord_sort_perform_pg_try, ord_sort_put_pg_try,
-    ord_spill_visit, ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb, scan_opaque,
+    amendscan_finish_pg_try, amrescan_copy_keys, fetch_end_pg, gbuf_register, gdead_stat_add, noskip_enabled,
+    ord_check_open_pg_try, ord_fill_pg, ord_heap_key_pg_try, ord_index_rel, ord_open_heap_first_pg_try,
+    ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try, ord_sort_end_pg, ord_sort_next_pg_try,
+    ord_sort_perform_pg_try, ord_sort_put_pg_try, ord_spill_visit, ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb,
+    scan_opaque,
 };
 pub(crate) use pg_ord_hooks::scan_init_pg;
 pub(crate) use pg_scan_itup::{
-    amcanreturn_pg_try, emit_tuple_pg_try, fill_batch_itup_pg_try, returns_str_pg,
-    scan_begin_pg_try, tbm_add_tuples_try, tomb_hides_pg_try,
+    amcanreturn_pg_try, emit_tuple_pg_try, fill_batch_itup_pg_try, returns_str_pg, scan_begin_pg_try,
+    tbm_add_tuples_try, tomb_hides_pg_try,
 };

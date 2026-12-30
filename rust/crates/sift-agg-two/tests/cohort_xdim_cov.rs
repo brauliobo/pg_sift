@@ -1,8 +1,8 @@
 //! Unit tests for safe Rust cohort helpers drained into `sift-agg-two`.
 
 use sift_agg_two::cohort::{
-    ExplainRouteKey, build_pair_elem_map, dedup_explain_routes, format_two_io_memory,
-    pair_elem_mask_equal, partition_arm_cohorts, remap_coverage_masks, xdim_keys_match,
+    ExplainRouteKey, build_pair_elem_map, dedup_explain_routes, format_two_io_memory, pair_elem_mask_equal,
+    partition_arm_cohorts, remap_coverage_masks, xdim_keys_match,
 };
 
 #[test]
@@ -39,22 +39,7 @@ fn xdim_key_matching_and_coverage_mask_remap() {
         &[23, 20],
         &[23, 20]
     ));
-    assert!(xdim_keys_match(
-        2,
-        2,
-        1,
-        1,
-        true,
-        false,
-        &[1],
-        &[0],
-        &[1],
-        &[0],
-        &[1],
-        &[2],
-        &[23],
-        &[20]
-    ));
+    assert!(xdim_keys_match(2, 2, 1, 1, true, false, &[1], &[0], &[1], &[0], &[1], &[2], &[23], &[20]));
 
     let mut masks = [0b0101u32, 0b0001u32, 0b0000u32];
     let stream_pos = [0i32, -1, 1, -1];
@@ -73,30 +58,9 @@ fn xdim_key_matching_and_coverage_mask_remap() {
 #[test]
 fn two_explain_routes_io_mem_cohorts_and_pair_elem_map() {
     let keys = [
-        ExplainRouteKey {
-            eff_oid: 10,
-            ord: 0,
-            once: false,
-            has_router: false,
-            kept: 1,
-            total: 2,
-        },
-        ExplainRouteKey {
-            eff_oid: 10,
-            ord: 0,
-            once: false,
-            has_router: false,
-            kept: 1,
-            total: 2,
-        },
-        ExplainRouteKey {
-            eff_oid: 20,
-            ord: 1,
-            once: true,
-            has_router: true,
-            kept: 5,
-            total: 10,
-        },
+        ExplainRouteKey { eff_oid: 10, ord: 0, once: false, has_router: false, kept: 1, total: 2 },
+        ExplainRouteKey { eff_oid: 10, ord: 0, once: false, has_router: false, kept: 1, total: 2 },
+        ExplainRouteKey { eff_oid: 20, ord: 1, once: true, has_router: true, kept: 5, total: 10 },
     ];
     let sel = dedup_explain_routes(&keys, true, 16);
     assert_eq!(sel, vec![2, 0]);
@@ -106,17 +70,9 @@ fn two_explain_routes_io_mem_cohorts_and_pair_elem_map() {
 
     let mut cof = [0i32; 3];
     let mut csz = [0i32; 3];
-    let nc = partition_arm_cohorts(
-        &[0, 1, 2],
-        3,
-        &[true, true, true],
-        false,
-        -1,
-        -1,
-        &mut cof,
-        &mut csz,
-        |r, a| (r % 2) == (a % 2),
-    );
+    let nc = partition_arm_cohorts(&[0, 1, 2], 3, &[true, true, true], false, -1, -1, &mut cof, &mut csz, |r, a| {
+        (r % 2) == (a % 2)
+    });
     assert_eq!(nc, 2);
     assert_eq!(cof, [0, 1, 0]);
     assert_eq!(&csz[..2], &[2, 1]);

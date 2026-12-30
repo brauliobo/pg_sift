@@ -3,39 +3,32 @@ use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_stringi
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{
-    CChunkOpts, CChunkRef, CExcHeader, CStringInfoData, GRANULE_FRAME_ROWS,
-    sift_f2d_gran_bss_encode_f8, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
-    sift_f2d_gran_sb_pad8,
+    CChunkOpts, CChunkRef, CExcHeader, CStringInfoData, GRANULE_FRAME_ROWS, sift_f2d_gran_bss_encode_f8,
+    sift_f2d_gran_sb_append, sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8,
 };
 use crate::f2::storage::abi::granule_gp::{
-    CCcInfo, CChunkSplices, CKeyPresentHdr, CVariantExcEntry, FLOAT_BYTE_STREAM_SPLIT,
-    SIFT_ALP_RD_DICT, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CC_F4, SIFT_CC_F8,
-    SIFT_CC_INT, SIFT_CCM_LAYER, SIFT_CCN_ALP, SIFT_CCN_CONST, SIFT_CCN_DELTA, SIFT_CCN_FORBIT,
-    SIFT_CCN_RLE, SIFT_CCN_WRAP, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CENC_ALL_NULL, SIFT_CENC_ALP,
-    SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_FLOAT_RAW, SIFT_CENC_INT_CONST,
-    SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_INTERVAL16, SIFT_CENC_KEY_PRESENT,
-    SIFT_CENC_LIST_LEN, SIFT_CENC_NUM64, SIFT_CENC_NUM128, SIFT_CENC_RLE, SIFT_CENC_STR_INLINE,
-    SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHINT_BOOL, SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_F4,
-    SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST, SIFT_CHINT_NUM64, SIFT_CHINT_UUID,
-    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_HAS_KINDS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_RAW_MAX, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE,
-    SIFT_COLTAG_UNKNOWN, SIFT_ENC_FRAMED, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT,
-    SIFT_ENC_KEY_EQ_VALID, SIFT_ENC_KEY_HAS_MASK, SIFT_ENC_MASK, SIFT_ENC_NONNULL_SPARSE,
-    SIFT_ENC_NULL_SPARSE, SIFT_EXC_MASK_MIN_ROWS, SIFT_EXC_MASK_WORDS, SIFT_EXC_SPARSE_MAX,
-    SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16,
-    SIFT_NULL_SPARSE_MAX_DIV, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1, col_in_key_leaf, col_in_promo,
-    col_in_xpay, exc_block_len, exc_kind, host_colz_compress, sift_alp_npatch,
-    sift_cc_policy_default, sift_r3_alp_put_try, sift_r3_bytes_to_bits, sift_r3_count_nonzero_u8,
-    tier_is_cold,
+    CCcInfo, CChunkSplices, CKeyPresentHdr, CVariantExcEntry, FLOAT_BYTE_STREAM_SPLIT, SIFT_ALP_RD_DICT,
+    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CC_F4, SIFT_CC_F8, SIFT_CC_INT, SIFT_CCM_LAYER,
+    SIFT_CCN_ALP, SIFT_CCN_CONST, SIFT_CCN_DELTA, SIFT_CCN_FORBIT, SIFT_CCN_RLE, SIFT_CCN_WRAP, SIFT_CELL_F8,
+    SIFT_CELL_INT, SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_FLOAT_RAW,
+    SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_INTERVAL16, SIFT_CENC_KEY_PRESENT,
+    SIFT_CENC_LIST_LEN, SIFT_CENC_NUM64, SIFT_CENC_NUM128, SIFT_CENC_RLE, SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW,
+    SIFT_CENC_UUID16, SIFT_CHINT_BOOL, SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_F4, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST,
+    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_RAW_MAX, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE,
+    SIFT_COLTAG_UNKNOWN, SIFT_ENC_FRAMED, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_EQ_VALID,
+    SIFT_ENC_KEY_HAS_MASK, SIFT_ENC_MASK, SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE, SIFT_EXC_MASK_MIN_ROWS,
+    SIFT_EXC_MASK_WORDS, SIFT_EXC_SPARSE_MAX, SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16,
+    SIFT_NULL_SPARSE_MAX_DIV, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1, col_in_key_leaf, col_in_promo, col_in_xpay,
+    exc_block_len, exc_kind, host_colz_compress, sift_alp_npatch, sift_cc_policy_default, sift_r3_alp_put_try,
+    sift_r3_bytes_to_bits, sift_r3_count_nonzero_u8, tier_is_cold,
 };
 use crate::f2::storage::codec::core::{SiftRsCcEncodeArgs, sift_rs_cc_buf_free, sift_rs_cc_encode};
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_alloc_t,
-    scope_free,
+    MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_alloc_t, scope_free,
 };
 use crate::f2::storage::granule::enc_str::{
-    chunk_bytes_impl, chunk_pad8_impl, chunk_put_inline_impl, chunk_put_str_impl,
-    chunk_str_wide_impl, xp_len,
+    chunk_bytes_impl, chunk_pad8_impl, chunk_put_inline_impl, chunk_put_str_impl, chunk_str_wide_impl, xp_len,
 };
 use crate::f2::storage::granule::frame::{sift_rs_frame_f8_put, sift_rs_frames_put};
 use crate::f2::storage::granule::promo::sift_rs_chunk_put_promo;
@@ -67,11 +60,7 @@ pub(crate) fn sb_append(s: &mut CStringInfoData, data: &[u8]) -> Result<(), Sift
     Ok(())
 }
 #[inline]
-pub(crate) fn sb_append_raw(
-    s: &mut CStringInfoData,
-    data: *const u8,
-    len: usize,
-) -> Result<(), SiftError> {
+pub(crate) fn sb_append_raw(s: &mut CStringInfoData, data: *const u8, len: usize) -> Result<(), SiftError> {
     if len == 0 {
         return Ok(());
     }
@@ -95,10 +84,8 @@ pub(crate) fn cc_policy_tier_impl(pol: &mut SiftCcPolicy, tier: c_int, alg: c_in
     unsafe { sift_cc_policy_default(pol) };
     if !tier_is_cold(tier) {
         pol.explicit_encs = 1;
-        pol.encs = (1u16 << SIFT_CCN_FORBIT)
-            | (1u16 << SIFT_CCN_DELTA)
-            | (1u16 << SIFT_CCN_RLE)
-            | (1u16 << SIFT_CCN_ALP);
+        pol.encs =
+            (1u16 << SIFT_CCN_FORBIT) | (1u16 << SIFT_CCN_DELTA) | (1u16 << SIFT_CCN_RLE) | (1u16 << SIFT_CCN_ALP);
         pol.alg = SIFT_CC_ALG_NONE;
     } else if alg < 0 {
         pol.alg = SIFT_CC_ALG_NONE;
@@ -109,10 +96,7 @@ pub(crate) fn cc_policy_tier_impl(pol: &mut SiftCcPolicy, tier: c_int, alg: c_in
         pol.fast_decode = u8::from(tier == SIFT_TIER_WARM_L1);
     }
 }
-pub(crate) fn cc_blob_put_impl(
-    s: &mut CStringInfoData,
-    blob: &CStringInfoData,
-) -> Result<u32, SiftError> {
+pub(crate) fn cc_blob_put_impl(s: &mut CStringInfoData, blob: &CStringInfoData) -> Result<u32, SiftError> {
     let start = s.len as u32;
     let hdr: [u32; 2] = [blob.len as u32, 0];
     sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
@@ -152,13 +136,7 @@ pub(crate) fn cc_encode_to_sb(
 }
 #[inline]
 pub(crate) fn sb_zeroed() -> CStringInfoData {
-    CStringInfoData {
-        data: ptr::null_mut(),
-        len: 0,
-        maxlen: 0,
-        cursor: 0,
-        pad: 0,
-    }
+    CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 }
 }
 pub(crate) unsafe fn finish_cc_encode_buf(
     out: &mut CStringInfoData,
@@ -195,9 +173,7 @@ pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
             if nulls.is_empty() || !nulls[i] {
                 if k >= nn as usize {
                     scope_free(vals);
-                    return Err(invalid_err(
-                        "a column holds as many values as the rows it says have one",
-                    ));
+                    return Err(invalid_err("a column holds as many values as the rows it says have one"));
                 }
                 packed[k] = value;
                 k += 1;
@@ -212,37 +188,19 @@ pub(crate) fn put_cc_ints_impl(
     n: c_int,
     opt: &CChunkOpts,
 ) -> Result<c_int, SiftError> {
-    let mut pol = SiftCcPolicy {
-        mode: 0,
-        alg: 0,
-        level: 0,
-        explicit_encs: 0,
-        encs: 0,
-        fast_decode: 0,
-    };
+    let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
     cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
     let mut info = CCcInfo::default();
     let mut blob = sb_zeroed();
     sb_init(&mut blob)?;
     let r: Result<(), SiftError> = (|| {
-        cc_encode_to_sb(
-            &mut blob,
-            SIFT_CC_INT,
-            vals,
-            n as u32,
-            &pol,
-            Some(&mut info),
-        )?;
+        cc_encode_to_sb(&mut blob, SIFT_CC_INT, vals, n as u32, &pol, Some(&mut info))?;
         let _ = cc_blob_put_impl(s, &blob)?;
         Ok(())
     })();
     sb_free(&mut blob);
     r?;
-    let tag = if info.tag == SIFT_CCN_WRAP {
-        info.inner
-    } else {
-        info.tag
-    };
+    let tag = if info.tag == SIFT_CCN_WRAP { info.inner } else { info.tag };
     let enc = match tag {
         SIFT_CCN_CONST => SIFT_CENC_INT_CONST,
         SIFT_CCN_DELTA => SIFT_CENC_INT_DELTA,
@@ -316,18 +274,10 @@ fn put_validity(
     }
     Ok(nn)
 }
-fn put_packed_kinds(
-    s: &mut CStringInfoData,
-    tag: *const u8,
-    n: c_int,
-    opt: &CChunkOpts,
-) -> Result<(), SiftError> {
+fn put_packed_kinds(s: &mut CStringInfoData, tag: *const u8, n: c_int, opt: &CChunkOpts) -> Result<(), SiftError> {
     unsafe {
         let kinds = scope_alloc_t::<i64>(n.max(1) as usize, false)?;
-        for (slot, &value) in opt_slice_mut(kinds, n as usize)
-            .iter_mut()
-            .zip(opt_slice(tag, n as usize))
-        {
+        for (slot, &value) in opt_slice_mut(kinds, n as usize).iter_mut().zip(opt_slice(tag, n as usize)) {
             *slot = i64::from(value);
         }
         let r = put_cc_ints_impl(s, kinds, n, opt);
@@ -344,11 +294,7 @@ fn put_exceptions(
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut h = CExcHeader {
-            n_entries: 0,
-            flags: 0,
-            payload_bytes: 0,
-        };
+        let mut h = CExcHeader { n_entries: 0, flags: 0, payload_bytes: 0 };
         let (tag, mut pay) = (col.tag, 0u64);
         let tags = opt_slice(tag, n as usize);
         let nulls = opt_slice(col.isnull, n as usize);
@@ -356,11 +302,8 @@ fn put_exceptions(
             if t != 0 {
                 h.n_entries += 1;
                 let not_null = nulls.is_empty() || !nulls[i];
-                rf.flags |= if t == SIFT_COLTAG_JNULL || not_null {
-                    SIFT_CHUNK_HAS_KINDS
-                } else {
-                    SIFT_CHUNK_HAS_OVERFLOW
-                };
+                rf.flags |=
+                    if t == SIFT_COLTAG_JNULL || not_null { SIFT_CHUNK_HAS_KINDS } else { SIFT_CHUNK_HAS_OVERFLOW };
                 pay += xp_len(col, i) as u64;
             }
         }
@@ -375,13 +318,7 @@ fn put_exceptions(
             h.flags |= 1; // SIFT_EXC_MASKED
         }
         if pay == 0 {
-            let mut kinds = CStringInfoData {
-                data: ptr::null_mut(),
-                len: 0,
-                maxlen: 0,
-                cursor: 0,
-                pad: 0,
-            };
+            let mut kinds = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
             sb_init(&mut kinds)?;
             let r = put_packed_kinds(&mut kinds, tag, n, opt);
             if let Err(e) = r {
@@ -392,11 +329,7 @@ fn put_exceptions(
                 h.flags = 2; // SIFT_EXC_KINDS_PACKED
                 h.payload_bytes = kinds.len as u32;
                 let r2 = (|| {
-                    sb_append_raw(
-                        s,
-                        (&raw const h).cast::<u8>(),
-                        core::mem::size_of::<CExcHeader>(),
-                    )?;
+                    sb_append_raw(s, (&raw const h).cast::<u8>(), core::mem::size_of::<CExcHeader>())?;
                     sb_append_raw(s, kinds.data.cast::<u8>(), kinds.len as usize)?;
                     sb_pad8(s)
                 })();
@@ -405,11 +338,7 @@ fn put_exceptions(
             }
             sb_free(&mut kinds);
         }
-        sb_append_raw(
-            s,
-            (&raw const h).cast::<u8>(),
-            core::mem::size_of::<CExcHeader>(),
-        )?;
+        sb_append_raw(s, (&raw const h).cast::<u8>(), core::mem::size_of::<CExcHeader>())?;
         if (h.flags & 1) != 0 {
             let mut mask = [0u64; SIFT_EXC_MASK_WORDS];
             for i in 0..n as usize {
@@ -422,31 +351,13 @@ fn put_exceptions(
         let mut off = 0u32;
         for (i, &t) in tags.iter().enumerate() {
             if t != 0 {
-                let e = CVariantExcEntry {
-                    row_idx: i as u16,
-                    kind: exc_kind(t),
-                    reserved: t,
-                    payload_off: off,
-                };
-                sb_append_raw(
-                    s,
-                    (&raw const e).cast::<u8>(),
-                    core::mem::size_of::<CVariantExcEntry>(),
-                )?;
+                let e = CVariantExcEntry { row_idx: i as u16, kind: exc_kind(t), reserved: t, payload_off: off };
+                sb_append_raw(s, (&raw const e).cast::<u8>(), core::mem::size_of::<CVariantExcEntry>())?;
                 off += xp_len(col, i);
             }
         }
-        let sentinel = CVariantExcEntry {
-            row_idx: 0,
-            kind: 0,
-            reserved: 0,
-            payload_off: pay as u32,
-        };
-        sb_append_raw(
-            s,
-            (&raw const sentinel).cast::<u8>(),
-            core::mem::size_of::<CVariantExcEntry>(),
-        )?;
+        let sentinel = CVariantExcEntry { row_idx: 0, kind: 0, reserved: 0, payload_off: pay as u32 };
+        sb_append_raw(s, (&raw const sentinel).cast::<u8>(), core::mem::size_of::<CVariantExcEntry>())?;
         for i in 0..n as usize {
             if tags[i] != 0 {
                 let xl = xp_len(col, i);
@@ -473,10 +384,7 @@ fn has_tags(col: &CColIn, n: c_int) -> bool {
 fn put_bits(s: &mut CStringInfoData, vals: *const i64, nn: c_int) -> Result<(), SiftError> {
     unsafe {
         let flags = scope_alloc(nn.max(1) as usize, false)?.cast::<u8>();
-        for (slot, &value) in opt_slice_mut(flags, nn as usize)
-            .iter_mut()
-            .zip(opt_slice(vals, nn as usize))
-        {
+        for (slot, &value) in opt_slice_mut(flags, nn as usize).iter_mut().zip(opt_slice(vals, nn as usize)) {
             *slot = u8::from(value != 0);
         }
         let r = put_flags_bitmap(s, flags, nn, false, true);
@@ -511,9 +419,7 @@ pub(crate) fn chunk_put_int_impl(
                 sb_append(s, &scale.to_ne_bytes())?;
                 let _ = put_cc_ints_impl(s, vals, nn, opt)?;
                 rf.enc |= SIFT_CENC_NUM64;
-            } else if (col.hint == SIFT_CHINT_BOOL || col.hint == SIFT_CHINT_DOC_PRESENT)
-                && min_v != max_v
-            {
+            } else if (col.hint == SIFT_CHINT_BOOL || col.hint == SIFT_CHINT_DOC_PRESENT) && min_v != max_v {
                 put_bits(s, vals, nn)?;
                 rf.enc |= SIFT_CENC_BOOL_BITS;
             } else if col.hint == SIFT_CHINT_LIST {

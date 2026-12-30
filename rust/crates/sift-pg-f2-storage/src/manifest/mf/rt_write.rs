@@ -5,22 +5,17 @@ use crate::manifest::batch::{
     sift_manifest_batch_rewind,
 };
 use crate::manifest::fsm::rt_reclaim::release_room_inner;
-use crate::manifest::fsm::rt_release::{
-    prepare_release_inner, prepare_struct_release_inner, reserve_release_inner,
-};
-use crate::manifest::fsm::rt_struct::{
-    attach_batches_inner, stage_batch_inner, struct_release_room_inner,
-};
+use crate::manifest::fsm::rt_release::{prepare_release_inner, prepare_struct_release_inner, reserve_release_inner};
+use crate::manifest::fsm::rt_struct::{attach_batches_inner, stage_batch_inner, struct_release_room_inner};
 use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::manifest::mf::io::{
-    CSiftManifestEdit, MfChange, MfCreated, MfTree, PublishGuard, SIFT_F2_FMT_2_1,
-    SIFT_META_INLINE_MAX_PARTS, SIFT_RETRY_TRIES, SIFT_ROCOMPAT_PACK_COUNTS, ScratchMcxtGuard,
-    ZERO_BOUND, older_active, owner_root_mut, owner_root_ref, sift_mf_pg_bump_appends,
-    sift_mf_pg_col_meta_set_inline, sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try,
-    sift_mf_pg_limit, sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try,
-    sift_mf_pg_phase_visit, sift_mf_pg_rel_unshared, sift_mf_pg_split_lock_try,
-    sift_mf_pg_split_unlock, sift_mf_pg_test_fault_try, sift_mf_pg_test_postwal_fault,
-    sift_mf_pg_usage, sift_mf_pg_waits_own_xid, sift_owner_stats, write_pages_inner,
+    CSiftManifestEdit, MfChange, MfCreated, MfTree, PublishGuard, SIFT_F2_FMT_2_1, SIFT_META_INLINE_MAX_PARTS,
+    SIFT_RETRY_TRIES, SIFT_ROCOMPAT_PACK_COUNTS, ScratchMcxtGuard, ZERO_BOUND, older_active, owner_root_mut,
+    owner_root_ref, sift_mf_pg_bump_appends, sift_mf_pg_col_meta_set_inline, sift_mf_pg_gate_try,
+    sift_mf_pg_get_top_xid_try, sift_mf_pg_limit, sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try,
+    sift_mf_pg_phase_visit, sift_mf_pg_rel_unshared, sift_mf_pg_split_lock_try, sift_mf_pg_split_unlock,
+    sift_mf_pg_test_fault_try, sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_waits_own_xid,
+    sift_owner_stats, write_pages_inner,
 };
 use crate::manifest::mf::rt_edit::apply_edit_inner;
 use crate::manifest::mf::rt_owners::{commit_combined_inner, prepare_owners_inner};
@@ -28,17 +23,15 @@ use crate::manifest::mf::rt_parts::new_gen_inner;
 use crate::manifest::mf::rt_read::{find_key_ver_inner, lock_part_inner, read_tree_paths_inner};
 use crate::manifest::ops::{sift_rs_mf_int_search, sift_rs_mf_leaf_search};
 use crate::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, CReleaseBatch, CSiftRetire, PgBuf, PgXlog, pg_call_res,
-    pg_check_interrupts, sift_f2_pg_buf_page, sift_f2_pg_next_fxid, sift_f2_pg_note_block0_x,
-    sift_f2_pg_rel_locator, sift_f2_pg_struct_epoch_attach,
+    BUFFER_LOCK_EXCLUSIVE, CReleaseBatch, CSiftRetire, PgBuf, PgXlog, pg_call_res, pg_check_interrupts,
+    sift_f2_pg_buf_page, sift_f2_pg_next_fxid, sift_f2_pg_note_block0_x, sift_f2_pg_rel_locator,
+    sift_f2_pg_struct_epoch_attach,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_col_am::am_orch::make_sqlstate;
-use sift_f2_fsm::wire::{
-    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_PAGE_CAP, SIFT_FSM_QUEUE_CAP,
-};
+use sift_f2_fsm::wire::{SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_PAGE_CAP, SIFT_FSM_QUEUE_CAP};
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::partlist_stream::stamp_manifest_meta_change;
@@ -48,39 +41,23 @@ use sift_host::SiftError;
 const SIFT_B0_PUBLISH: c_int = 3;
 pub(crate) use crate::manifest::mf::rt_edit::build_scopes_inner;
 /* ---- Leaf & entry helpers ---- */
-pub(crate) fn read_leaves(
-    t: &MfTree,
-    first: usize,
-    span: usize,
-    ch: &mut MfChange,
-) -> Result<(), SiftError> {
+pub(crate) fn read_leaves(t: &MfTree, first: usize, span: usize, ch: &mut MfChange) -> Result<(), SiftError> {
     ch.first = first;
     ch.span = span;
     ch.ents.clear();
     for i in 0..span {
         let Some(Some(ents)) = t.state.leaf_entries.get(first + i) else {
-            return Err(SiftError::invariant(format!(
-                "leaf {} was not loaded into PartDirTreeState",
-                first + i
-            )));
+            return Err(SiftError::invariant(format!("leaf {} was not loaded into PartDirTreeState", first + i)));
         };
         ch.ents.extend_from_slice(ents);
     }
     Ok(())
 }
 pub(crate) fn find_leaf(t: &MfTree, key_lo: *const u8) -> usize {
-    unsafe {
-        sift_rs_mf_int_search(t.state.leaves.as_ptr(), t.state.leaves.len() as i32, key_lo) as usize
-    }
+    unsafe { sift_rs_mf_int_search(t.state.leaves.as_ptr(), t.state.leaves.len() as i32, key_lo) as usize }
 }
-pub(crate) fn find_entry_idx(
-    ch: &MfChange,
-    part_id: u64,
-    key_lo: &[u8; 40],
-) -> Result<usize, SiftError> {
-    let i = unsafe {
-        sift_rs_mf_leaf_search(ch.ents.as_ptr(), ch.ents.len() as i32, key_lo.as_ptr()) as usize
-    };
+pub(crate) fn find_entry_idx(ch: &MfChange, part_id: u64, key_lo: &[u8; 40]) -> Result<usize, SiftError> {
+    let i = unsafe { sift_rs_mf_leaf_search(ch.ents.as_ptr(), ch.ents.len() as i32, key_lo.as_ptr()) as usize };
     if i < ch.ents.len() && ch.ents[i].part_id == part_id && ch.ents[i].key_lo == *key_lo {
         return Ok(i);
     }
@@ -106,17 +83,9 @@ fn retire_init(ch: &mut MfChange) {
 }
 fn release_capacity(batch: &CReleaseBatch) -> c_int {
     let cap = sift_mf_pg_limit(0, SIFT_FSM_PAGE_CAP as i64) as i32;
-    if batch.cls == SIFT_FSM_CLASS_QUEUE {
-        cap.min(SIFT_FSM_QUEUE_CAP as i32)
-    } else {
-        cap
-    }
+    if batch.cls == SIFT_FSM_CLASS_QUEUE { cap.min(SIFT_FSM_QUEUE_CAP as i32) } else { cap }
 }
-fn stage_batch(
-    rel: *mut sift_abi::HostRel,
-    b: &mut CReleaseBatch,
-    created: &mut MfCreated,
-) -> Result<(), SiftError> {
+fn stage_batch(rel: *mut sift_abi::HostRel, b: &mut CReleaseBatch, created: &mut MfCreated) -> Result<(), SiftError> {
     let blk = created.stage_block(rel, false)?;
     let (p0, w0) = sift_mf_pg_usage();
     stage_batch_inner(rel, b, blk)?;
@@ -136,15 +105,8 @@ pub(crate) fn retire_one(
     structural: bool,
 ) -> Result<(), SiftError> {
     let use_struct = structural && sift_f2_pg_struct_epoch_attach();
-    let r = ch
-        .retire
-        .as_deref_mut()
-        .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
-    let b = if use_struct {
-        &mut r.structural
-    } else {
-        &mut r.payload
-    };
+    let r = ch.retire.as_deref_mut().ok_or_else(|| SiftError::invariant("retire not initialized"))?;
+    let b = if use_struct { &mut r.structural } else { &mut r.payload };
     if b.used == release_capacity(b) {
         stage_batch(rel, b, created)?;
     }
@@ -154,38 +116,16 @@ pub(crate) fn retire_one(
     b.blocks += u64::from(extent.nblocks);
     Ok(())
 }
-fn prepare_retire(
-    rel: *mut sift_abi::HostRel,
-    ch: &mut MfChange,
-    created: &mut MfCreated,
-) -> Result<(), SiftError> {
+fn prepare_retire(rel: *mut sift_abi::HostRel, ch: &mut MfChange, created: &mut MfCreated) -> Result<(), SiftError> {
     sift_mf_pg_phase_visit(6);
     let struct_blks = core::mem::take(&mut ch.struct_release);
     for blk in &struct_blks {
-        retire_one(
-            rel,
-            ch,
-            created,
-            CSiftExtent {
-                start: *blk,
-                nblocks: 1,
-            },
-            true,
-        )?;
+        retire_one(rel, ch, created, CSiftExtent { start: *blk, nblocks: 1 }, true)?;
     }
     ch.struct_release = struct_blks;
     let old_blks = core::mem::take(&mut ch.old);
     for blk in &old_blks {
-        retire_one(
-            rel,
-            ch,
-            created,
-            CSiftExtent {
-                start: *blk,
-                nblocks: 1,
-            },
-            false,
-        )?;
+        retire_one(rel, ch, created, CSiftExtent { start: *blk, nblocks: 1 }, false)?;
     }
     ch.old = old_blks;
     let rel_exts = core::mem::take(&mut ch.release);
@@ -195,26 +135,17 @@ fn prepare_retire(
     ch.release = rel_exts;
     if !ch.batch.is_null() {
         let mut left = unsafe { sift_manifest_batch_rewind(ch.batch.cast()) };
-        let r = ch
-            .retire
-            .as_deref_mut()
-            .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
+        let r = ch.retire.as_deref_mut().ok_or_else(|| SiftError::invariant("retire not initialized"))?;
         let cap = release_capacity(&r.payload);
         while left > 0 {
             if r.payload.used == cap {
                 stage_batch(rel, &mut r.payload, created)?;
             }
             let n = unsafe {
-                sift_manifest_batch_next(
-                    ch.batch,
-                    r.payload.ext.add(r.payload.used as usize),
-                    cap - r.payload.used,
-                )
+                sift_manifest_batch_next(ch.batch, r.payload.ext.add(r.payload.used as usize), cap - r.payload.used)
             };
             if n <= 0 || (n as u64) > left {
-                return Err(SiftError::invariant(
-                    "manifest batch retirement stream length mismatch",
-                ));
+                return Err(SiftError::invariant("manifest batch retirement stream length mismatch"));
             }
             for i in 0..n as usize {
                 let nb = unsafe { (*r.payload.ext.add(r.payload.used as usize + i)).nblocks };
@@ -225,10 +156,7 @@ fn prepare_retire(
             left -= n as u64;
         }
     }
-    let r = ch
-        .retire
-        .as_deref_mut()
-        .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
+    let r = ch.retire.as_deref_mut().ok_or_else(|| SiftError::invariant("retire not initialized"))?;
     if r.structural.count > 0 {
         prepare_struct_release_inner(rel, r.structural.count)?;
     }
@@ -241,26 +169,19 @@ fn prepare_retire(
     Ok(())
 }
 /* ---- Core publish & retry loop ---- */
-fn lock_release_room(
-    rel: *mut sift_abi::HostRel,
-    n: c_int,
-    nstruct: c_int,
-) -> Result<PgBuf, SiftError> {
+fn lock_release_room(rel: *mut sift_abi::HostRel, n: c_int, nstruct: c_int) -> Result<PgBuf, SiftError> {
     if n > 0 {
         prepare_release_inner(rel, n)?;
     }
     let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?;
-    let ok = (n == 0 || release_room_inner(rel, n)?)
-        && (nstruct == 0 || struct_release_room_inner(rel, nstruct, false)?);
+    let ok =
+        (n == 0 || release_room_inner(rel, n)?) && (nstruct == 0 || struct_release_room_inner(rel, nstruct, false)?);
     if ok {
         return Ok(buf0);
     }
     drop(buf0);
     let raw = reserve_release_inner(rel, n, nstruct)?;
-    Ok(PgBuf {
-        buf: raw,
-        page: unsafe { sift_f2_pg_buf_page(raw) },
-    })
+    Ok(PgBuf { buf: raw, page: unsafe { sift_f2_pg_buf_page(raw) } })
 }
 pub(crate) fn mf_publish_inner(
     rel: *mut sift_abi::HostRel,
@@ -286,9 +207,7 @@ pub(crate) fn mf_publish_inner(
                 left -= 1;
             }
             if left != 0 {
-                return Err(SiftError::invariant(
-                    "manifest batch packed slot stream length mismatch",
-                ));
+                return Err(SiftError::invariant("manifest batch packed slot stream length mismatch"));
             }
         }
         retire_init(ch);
@@ -317,30 +236,12 @@ pub(crate) fn mf_publish_inner(
             |blks, imgs| write_pages_inner(rel, blks, imgs),
         )?;
         for blk in dead {
-            retire_one(
-                rel,
-                ch,
-                created,
-                CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
-                },
-                true,
-            )?;
+            retire_one(rel, ch, created, CSiftExtent { start: blk, nblocks: 1 }, true)?;
         }
         for i in 0..ch.span {
             let leaf = ch.leaves.as_ref().map_or(ch.first + i, |v| v[i] as usize);
             let cblk = t.state.leaves[leaf].child_blk;
-            retire_one(
-                rel,
-                ch,
-                created,
-                CSiftExtent {
-                    start: cblk,
-                    nblocks: 1,
-                },
-                true,
-            )?;
+            retire_one(rel, ch, created, CSiftExtent { start: cblk, nblocks: 1 }, true)?;
         }
         prepare_retire(rel, ch, created)?;
         let payload_count = ch.retire.as_ref().map_or(0, |r| r.payload.count);
@@ -364,18 +265,12 @@ pub(crate) fn mf_publish_inner(
             }
         }
         let (p_used, s_used) = {
-            let r = ch
-                .retire
-                .as_ref()
-                .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
+            let r = ch.retire.as_ref().ok_or_else(|| SiftError::invariant("retire not initialized"))?;
             (r.payload.used, r.structural.used)
         };
         let buf0 = lock_release_room(rel, p_used, s_used)?;
         sift_f2_pg_note_block0_x(SIFT_B0_PUBLISH);
-        let m0 = &*buf0
-            .page
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftColMetaPageData>();
+        let m0 = &*buf0.page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
         let o0 = *owner_root_ref(buf0.page);
         if m0.manifest_version != t.meta.manifest_version
             || m0.partdir_root_blk != t.meta.partdir_root_blk
@@ -443,10 +338,7 @@ pub(crate) fn mf_publish_inner(
         m.oldest_active_xid = older_active(m.oldest_active_xid, ch.new_min_xid);
         let sz = m.common.struct_size as usize;
         meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
-        let r = ch
-            .retire
-            .as_deref_mut()
-            .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
+        let r = ch.retire.as_deref_mut().ok_or_else(|| SiftError::invariant("retire not initialized"))?;
         if r.payload.count > 0 || r.structural.count > 0 {
             let (p_b, w_b) = sift_mf_pg_usage();
             attach_batches_inner(rel, &mut x.raw, r, sx)?;
@@ -462,11 +354,7 @@ pub(crate) fn mf_publish_inner(
             sift_owner_stats.locked_pages += p_a.saturating_sub(locked_start);
         }
         if !ch.tail_bump_parts.is_empty() {
-            sift_mf_pg_bump_appends(
-                rel,
-                ch.tail_bump_parts.as_ptr(),
-                ch.tail_bump_parts.len() as i32,
-            );
+            sift_mf_pg_bump_appends(rel, ch.tail_bump_parts.as_ptr(), ch.tail_bump_parts.len() as i32);
         }
         created.mark_published();
         *version = new_version;
@@ -508,9 +396,7 @@ where
             }
         }
     }
-    Err(SiftError::invariant(
-        "manifest publish retry loop exhausted",
-    ))
+    Err(SiftError::invariant("manifest publish retry loop exhausted"))
 }
 pub(crate) fn run_change_inner<F>(
     rel: *mut sift_abi::HostRel,
@@ -551,12 +437,7 @@ where
         if topology {
             sift_mf_pg_split_lock_try(rel, true)?;
         }
-        let mut locks = ChangeLocks {
-            rel,
-            ids: ordered,
-            locked: 0,
-            topology,
-        };
+        let mut locks = ChangeLocks { rel, ids: ordered, locked: 0, topology };
         for i in 0..locks.ids.len() {
             let id = locks.ids[i];
             sift_mf_pg_part_lock_try(rel, id, true)?;
@@ -612,46 +493,31 @@ where
     }
 }
 /* ---- Public commit entrypoints ---- */
-pub fn manifest_commit_inner(
-    rel: *mut sift_abi::HostRel,
-    edit: &CSiftManifestEdit,
-) -> Result<u64, SiftError> {
+pub fn manifest_commit_inner(rel: *mut sift_abi::HostRel, edit: &CSiftManifestEdit) -> Result<u64, SiftError> {
     unsafe {
         sift_mf_pg_gate_try(0)?;
         let key_lo = &*edit.key_lo.cast::<BoundBytes>();
-        run_change_inner(
-            rel,
-            &[edit.part_id],
-            Some(key_lo),
-            true,
-            |rel, t, ch, created| {
-                ch.committed = edit.committed;
-                let lf = find_leaf(t, edit.key_lo);
-                read_leaves(t, lf, 1, ch)?;
-                apply_edit_inner(rel.cast(), t, ch, created, edit)?;
-                if edit.scope_applied.is_null() || { ptr::read_volatile(edit.scope_applied) } {
-                    let rs = if edit.nrelease > 0 && !edit.release.is_null() {
-                        sift_pg_base::guard::opt_slice(edit.release, edit.nrelease.max(0) as usize)
-                    } else {
-                        &[]
-                    };
-                    ch.release.extend_from_slice(rs);
-                }
-                Ok(())
-            },
-        )
+        run_change_inner(rel, &[edit.part_id], Some(key_lo), true, |rel, t, ch, created| {
+            ch.committed = edit.committed;
+            let lf = find_leaf(t, edit.key_lo);
+            read_leaves(t, lf, 1, ch)?;
+            apply_edit_inner(rel.cast(), t, ch, created, edit)?;
+            if edit.scope_applied.is_null() || { ptr::read_volatile(edit.scope_applied) } {
+                let rs = if edit.nrelease > 0 && !edit.release.is_null() {
+                    sift_pg_base::guard::opt_slice(edit.release, edit.nrelease.max(0) as usize)
+                } else {
+                    &[]
+                };
+                ch.release.extend_from_slice(rs);
+            }
+            Ok(())
+        })
     }
 }
-pub unsafe extern "C" fn sift_manifest_commit(
-    rel: *mut sift_abi::HostRel,
-    edit: *const CSiftManifestEdit,
-) -> u64 {
+pub unsafe extern "C" fn sift_manifest_commit(rel: *mut sift_abi::HostRel, edit: *const CSiftManifestEdit) -> u64 {
     pg_call_res(rel, || manifest_commit_inner(rel, unsafe { &*edit }))
 }
-pub unsafe fn sift_manifest_commit_directory(
-    rel: *mut sift_abi::HostRel,
-    ed: &mut CSiftManifestEdit,
-) -> u64 {
+pub unsafe fn sift_manifest_commit_directory(rel: *mut sift_abi::HostRel, ed: &mut CSiftManifestEdit) -> u64 {
     pg_call_res(rel, || {
         let (_, e0) = find_key_ver_inner(rel, Some(&ZERO_BOUND), false)?;
         let mut locked = e0.part_id;
@@ -682,10 +548,7 @@ pub(crate) fn commit_many_inner(
         let mut all_rel = Vec::new();
         for e in es {
             if e.nrelease > 0 && !e.release.is_null() {
-                all_rel.extend_from_slice(sift_pg_base::guard::opt_slice(
-                    e.release,
-                    e.nrelease.max(0) as usize,
-                ));
+                all_rel.extend_from_slice(sift_pg_base::guard::opt_slice(e.release, e.nrelease.max(0) as usize));
             }
         }
         run_change_inner(rel, &[], None, false, |rel, t, ch, created| {

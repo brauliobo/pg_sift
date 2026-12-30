@@ -3,9 +3,7 @@
 use core::cmp::Ordering;
 use core::mem::size_of;
 
-pub use crate::format::{
-    SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
-};
+pub use crate::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 
 pub const SIFT_BOUND_TID_MAX: u64 = (1u64 << 48) - 1;
 
@@ -102,11 +100,7 @@ fn put_be(dst: &mut [u8], v: u64, n: usize) {
 impl SiftBound {
     #[inline]
     pub const fn empty() -> Self {
-        Self {
-            len: 0,
-            ncomp: 0,
-            bytes: [0u8; SIFT_BOUND_PAYLOAD],
-        }
+        Self { len: 0, ncomp: 0, bytes: [0u8; SIFT_BOUND_PAYLOAD] }
     }
 
     #[inline]
@@ -144,16 +138,8 @@ impl SiftBound {
         if usize::from(self.ncomp) >= SIFT_BOUND_COMPS || self.has_tid() {
             return false;
         }
-        let tag = if (flags & SIFT_KEY_NULLS_FIRST) != 0 {
-            TAG_VALUE_NF
-        } else {
-            TAG_VALUE
-        };
-        let encoded = if (flags & SIFT_KEY_DESC) != 0 {
-            (!v) as u64
-        } else {
-            v as u64
-        } ^ (1u64 << 63);
+        let tag = if (flags & SIFT_KEY_NULLS_FIRST) != 0 { TAG_VALUE_NF } else { TAG_VALUE };
+        let encoded = if (flags & SIFT_KEY_DESC) != 0 { (!v) as u64 } else { v as u64 } ^ (1u64 << 63);
         self.ncomp += 1;
         self.push_tagged(tag, Some((encoded, VALUE_BYTES)))
     }
@@ -167,11 +153,7 @@ impl SiftBound {
         if usize::from(self.ncomp) >= SIFT_BOUND_COMPS || self.has_tid() {
             return false;
         }
-        let tag = if (flags & SIFT_KEY_NULLS_FIRST) != 0 {
-            TAG_NULL_FIRST
-        } else {
-            TAG_NULL
-        };
+        let tag = if (flags & SIFT_KEY_NULLS_FIRST) != 0 { TAG_NULL_FIRST } else { TAG_NULL };
         self.ncomp += 1;
         self.push_tagged(tag, None)
     }

@@ -69,10 +69,7 @@ pub struct TopnColView<'a> {
 impl TopnColView<'_> {
     #[inline]
     fn is_valid(&self, r: usize) -> bool {
-        self.all_valid
-            || self
-                .valid
-                .is_some_and(|v| ((v[r >> 6] >> (r & 63)) & 1) != 0)
+        self.all_valid || self.valid.is_some_and(|v| ((v[r >> 6] >> (r & 63)) & 1) != 0)
     }
 
     #[inline]
@@ -118,8 +115,7 @@ where
             }
             let null0 = !cols[0].is_valid(r);
             let val0 = if null0 { 0 } else { cols[0].key_i64(r) };
-            if has_th && !lead_may_win(desc0, nulls_first0, allow_tie, val0, null0, th_val, th_null)
-            {
+            if has_th && !lead_may_win(desc0, nulls_first0, allow_tie, val0, null0, th_val, th_null) {
                 continue;
             }
             keys[0] = val0;

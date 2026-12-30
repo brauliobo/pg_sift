@@ -1,10 +1,7 @@
 use crate::c::CAbiHost;
-use crate::core::chunk::{
-    corrupt_data, decode_chunk_i64_inner, decode_for_sel_i64, decode_strs_inner, unpack_lsb_at,
-};
+use crate::core::chunk::{corrupt_data, decode_chunk_i64_inner, decode_for_sel_i64, decode_strs_inner, unpack_lsb_at};
 use crate::core::{
-    SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS,
-    SiftCChunkC, bit_test,
+    SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SiftCChunkC, bit_test,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, f8_from_key};
@@ -25,10 +22,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_cchunk_decode_u32(
-    c: *const SiftCChunkC,
-    dst: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cchunk_decode_u32(c: *const SiftCChunkC, dst: *mut u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         if c.is_null() || dst.is_null() {
             return Ok(());
@@ -77,10 +71,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
         })
     }
 }
-pub unsafe fn sift_rs_cchunk_decode_f8(
-    c: *const SiftCChunkC,
-    dst: *mut f64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cchunk_decode_f8(c: *const SiftCChunkC, dst: *mut f64) -> Result<(), sift_host::SiftError> {
     unsafe {
         if c.is_null() || dst.is_null() {
             return Ok(());
@@ -114,11 +105,8 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
             if c.is_null() || m == 0 || idx.is_null() || dst.is_null() {
                 return Ok(());
             }
-            let (cr, islice, out) = (
-                &*c,
-                crate::guard::opt_slice(idx, m as usize),
-                crate::guard::opt_slice_mut(dst, m as usize),
-            );
+            let (cr, islice, out) =
+                (&*c, crate::guard::opt_slice(idx, m as usize), crate::guard::opt_slice_mut(dst, m as usize));
             match cr.enc {
                 SIFT_COLENC_STRS | SIFT_COLENC_ISTR => {
                     let (off, _) = decode_strs_inner(cr)?;

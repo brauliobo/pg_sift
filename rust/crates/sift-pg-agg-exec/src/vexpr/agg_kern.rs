@@ -3,15 +3,13 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
 use sift_pg_core::sys::runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register};
 use sift_pg_core::sys::simd::agg_kern::{
-    SiftAggKernels, SiftStrView, agg_hash_bytes, sift_aggkern_avx2, sift_aggkern_avx512,
-    sift_aggkern_neon,
+    SiftAggKernels, SiftStrView, agg_hash_bytes, sift_aggkern_avx2, sift_aggkern_avx512, sift_aggkern_neon,
 };
 use sift_simd::agg::hash1;
 #[unsafe(no_mangle)]
 pub static sift_aggkern_scalar: SiftAggKernels = sift_aggkern_neon;
 #[unsafe(no_mangle)]
-pub static sift_aggk: AtomicPtr<SiftAggKernels> =
-    AtomicPtr::new((&raw const sift_aggkern_scalar).cast_mut());
+pub static sift_aggk: AtomicPtr<SiftAggKernels> = AtomicPtr::new((&raw const sift_aggkern_scalar).cast_mut());
 static AGGKERN_INIT_DONE: AtomicBool = AtomicBool::new(false);
 pub extern "C" fn sift_aggkern_for(level: c_int) -> *const SiftAggKernels {
     let det = sift_cpu.detected.load(Ordering::Relaxed);
@@ -30,11 +28,7 @@ pub extern "C" fn sift_aggkern_for(level: c_int) -> *const SiftAggKernels {
         }
     }
     let _ = (eff, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON);
-    let _ = (
-        &raw const sift_aggkern_avx2,
-        &raw const sift_aggkern_avx512,
-        &raw const sift_aggkern_neon,
-    );
+    let _ = (&raw const sift_aggkern_avx2, &raw const sift_aggkern_avx512, &raw const sift_aggkern_neon);
     &raw const sift_aggkern_scalar
 }
 unsafe extern "C" fn aggkern_rebind(cpu: *const CSiftCpu) {
@@ -67,28 +61,16 @@ pub(crate) fn agg_hash_lenpfx(bytes: &[u8]) -> u64 {
     hash_core(w0, rest, len.wrapping_add(4))
 }
 pub unsafe extern "C" fn sift_aggk_hash_bytes(p: *const c_void, len: u32) -> u64 {
-    let bytes = if len == 0 || p.is_null() {
-        &[]
-    } else {
-        unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
-    };
+    let bytes =
+        if len == 0 || p.is_null() { &[] } else { unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) } };
     agg_hash_bytes(bytes)
 }
 pub unsafe extern "C" fn sift_aggk_hash_lenpfx(p: *const c_void, len: u32) -> u64 {
-    let bytes = if len == 0 || p.is_null() {
-        &[]
-    } else {
-        unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
-    };
+    let bytes =
+        if len == 0 || p.is_null() { &[] } else { unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) } };
     agg_hash_lenpfx(bytes)
 }
-pub unsafe fn sift_aggk_hash_str_batch(
-    h: *mut u64,
-    v: *const SiftStrView,
-    valid: *const u64,
-    sel: *const u16,
-    n: u16,
-) {
+pub unsafe fn sift_aggk_hash_str_batch(h: *mut u64, v: *const SiftStrView, valid: *const u64, sel: *const u16, n: u16) {
     let n_u = usize::from(n);
     if n_u == 0 {
         return;
@@ -97,12 +79,7 @@ pub unsafe fn sift_aggk_hash_str_batch(
         let h_out = crate::guard::opt_slice_mut(h, n_u);
         let sel_s = (!sel.is_null()).then(|| crate::guard::opt_slice(sel, n_u));
         let max_row = match sel_s {
-            Some(s) => s
-                .iter()
-                .copied()
-                .map(usize::from)
-                .max()
-                .map_or(0, |m| m + 1),
+            Some(s) => s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1),
             None => n_u,
         };
         (h_out, sel_s, max_row)
@@ -128,9 +105,7 @@ pub unsafe fn sift_aggk_hash_str_batch(
             inline[4..12].copy_from_slice(&s.u.to_le_bytes());
             agg_hash_lenpfx(&inline[..slen])
         } else {
-            let bytes = unsafe {
-                crate::guard::opt_slice(core::ptr::with_exposed_provenance(s.u as usize), slen)
-            };
+            let bytes = unsafe { crate::guard::opt_slice(core::ptr::with_exposed_provenance(s.u as usize), slen) };
             agg_hash_lenpfx(bytes)
         };
         *out_h = hash1(hv);

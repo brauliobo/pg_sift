@@ -1,21 +1,19 @@
 use super::{
-    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_lappend, pg_list_len, pg_list_nth_int,
-    pg_strdup_cx, rs_out, rs_void,
+    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_lappend, pg_list_len, pg_list_nth_int, pg_strdup_cx, rs_out,
+    rs_void,
 };
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::guard::opt_slice;
 use crate::hooks::{pg_children_iter, pg_fields, sift_agg_spec_fold_set};
-use crate::plan::consts::{
-    RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT,
-};
+use crate::plan::consts::{RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT};
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_agg_vexpr::explain::{
-    BuildLookupReadsOpsArgs, ExplainOp, build_lookup_reads_ops, explain_join_tag,
-    format_grouping_sets_text, format_rows_counted,
+    BuildLookupReadsOpsArgs, ExplainOp, build_lookup_reads_ops, explain_join_tag, format_grouping_sets_text,
+    format_rows_counted,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
@@ -27,33 +25,21 @@ pub fn cstr_owned(p: *const c_char) -> String {
     }
     unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
-pub fn explain_meta(
-    es: *mut sift_abi::PgExplainState,
-) -> Result<(bool, bool, bool, bool), SiftError> {
+pub fn explain_meta(es: *mut sift_abi::PgExplainState) -> Result<(bool, bool, bool, bool), SiftError> {
     ca::explain_flags(es.cast())
 }
-pub fn explain_text(
-    es: *mut sift_abi::PgExplainState,
-    prop: &str,
-    val: &str,
-) -> Result<(), SiftError> {
+pub fn explain_text(es: *mut sift_abi::PgExplainState, prop: &str, val: &str) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let v = cstring_lossy(val);
     super::direct::explain_text(es.cast(), p.as_ptr(), v.as_ptr())
 }
-fn explain_int(
-    es: *mut sift_abi::PgExplainState,
-    prop: &str,
-    unit: Option<&str>,
-    val: i64,
-) -> Result<(), SiftError> {
+fn explain_int(es: *mut sift_abi::PgExplainState, prop: &str, unit: Option<&str>, val: i64) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let u = unit.map(cstring_lossy);
     super::direct::explain_int(
         es.cast(),
         p.as_ptr() as *mut sift_abi::PgNode,
-        u.as_ref()
-            .map_or(ptr::null_mut(), |c| c.as_ptr() as *mut sift_abi::PgNode),
+        u.as_ref().map_or(ptr::null_mut(), |c| c.as_ptr() as *mut sift_abi::PgNode),
         val,
     )
 }
@@ -65,12 +51,7 @@ pub fn explain_uint(
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let u = unit.map(cstring_lossy);
-    super::direct::explain_uint(
-        es.cast(),
-        p.as_ptr(),
-        u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
-        val,
-    )
+    super::direct::explain_uint(es.cast(), p.as_ptr(), u.as_ref().map_or(ptr::null(), |c| c.as_ptr()), val)
 }
 pub fn explain_list(
     es: *mut sift_abi::PgExplainState,
@@ -81,10 +62,7 @@ pub fn explain_list(
     let p = cstring_lossy(prop);
     super::direct::explain_list(es.cast(), p.as_ptr(), list.cast(), nested)
 }
-pub fn emit_explain_ops(
-    es: *mut sift_abi::PgExplainState,
-    ops: &[ExplainOp],
-) -> Result<(), SiftError> {
+pub fn emit_explain_ops(es: *mut sift_abi::PgExplainState, ops: &[ExplainOp]) -> Result<(), SiftError> {
     for op in ops {
         match op {
             ExplainOp::OpenGroup { label, labeled } => {
@@ -97,15 +75,8 @@ pub fn emit_explain_ops(
             }
             ExplainOp::PropText { prop, val } => explain_text(es, prop, val)?,
             ExplainOp::PropInt { prop, unit, val } => explain_int(es, prop, unit.as_deref(), *val)?,
-            ExplainOp::PropUInt { prop, unit, val } => {
-                explain_uint(es, prop, unit.as_deref(), *val)?
-            }
-            ExplainOp::PropFloat {
-                prop,
-                unit,
-                val,
-                ndigits,
-            } => {
+            ExplainOp::PropUInt { prop, unit, val } => explain_uint(es, prop, unit.as_deref(), *val)?,
+            ExplainOp::PropFloat { prop, unit, val, ndigits } => {
                 let p = cstring_lossy(prop);
                 let u = unit.as_deref().map(cstring_lossy);
                 super::direct::explain_float(
@@ -122,19 +93,11 @@ pub fn emit_explain_ops(
 }
 #[inline]
 pub unsafe fn spec_part_oid(spec: &CSiftAggSpec, k: usize) -> u32 {
-    if spec.nparts > 0 {
-        unsafe { opt_slice(spec.part_index, spec.nparts as usize)[k] }
-    } else {
-        spec.relid
-    }
+    if spec.nparts > 0 { unsafe { opt_slice(spec.part_index, spec.nparts as usize)[k] } } else { spec.relid }
 }
 #[inline]
 pub unsafe fn spec_part_is_table(spec: &CSiftAggSpec, k: usize) -> bool {
-    if spec.nparts > 0 {
-        unsafe { opt_slice(spec.part_is_table, spec.nparts as usize)[k] }
-    } else {
-        spec.is_table
-    }
+    if spec.nparts > 0 { unsafe { opt_slice(spec.part_is_table, spec.nparts as usize)[k] } } else { spec.is_table }
 }
 fn reads_json_type(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -178,11 +141,7 @@ pub fn explain_col_name(
     }
     .run()?;
     let ptr = if quoted { a.arg1 } else { a.arg0 };
-    if ptr.is_null() {
-        Ok(None)
-    } else {
-        Ok(Some(cstr_owned(ptr.cast::<c_char>())))
-    }
+    if ptr.is_null() { Ok(None) } else { Ok(Some(cstr_owned(ptr.cast::<c_char>()))) }
 }
 fn deparse_expr(
     node: *mut sift_abi::PgNode,
@@ -197,16 +156,9 @@ fn deparse_expr(
     let out = ca::rewrite(forceprefix, f1, false, false, node, dpctx, a2, o1, 0)?;
     Ok(cstr_owned(out.cast::<c_char>()))
 }
-fn explain_computed_key(
-    e: *mut sift_abi::PgNode,
-    dpctx: *mut sift_abi::PgNode,
-) -> Result<String, SiftError> {
+fn explain_computed_key(e: *mut sift_abi::PgNode, dpctx: *mut sift_abi::PgNode) -> Result<String, SiftError> {
     let (step, first_var, label) = snapshot::calendar(e)?;
-    let step_txt = if step > 0 && !label.is_null() {
-        cstr_owned(label.cast::<c_char>())
-    } else {
-        String::new()
-    };
+    let step_txt = if step > 0 && !label.is_null() { cstr_owned(label.cast::<c_char>()) } else { String::new() };
     let expr_s = deparse_expr(e, dpctx, true, None)?;
     if !first_var.is_null() {
         let var_s = deparse_expr(first_var, dpctx, false, None)?;
@@ -243,11 +195,8 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                 _left: *const c_char,
                 qual: *mut c_void,
             }
-            let mqual = if spec.marker.is_null() {
-                ptr::null_mut()
-            } else {
-                (*spec.marker.cast::<MarkerPrefix>()).qual
-            };
+            let mqual =
+                if spec.marker.is_null() { ptr::null_mut() } else { (*spec.marker.cast::<MarkerPrefix>()).qual };
             let mut buf = String::new();
             for (list, is_vqual) in [(spec.indexqual, false), (spec.vqual, true)] {
                 for i_item in list_iter_ptr::<sift_abi::PgNode>(list.cast()) {
@@ -257,11 +206,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                     }
                     let step_txt = if is_vqual {
                         let (step, _, label) = ca::step(true, q)?;
-                        if step > 0 && !label.is_null() {
-                            cstr_owned(label.cast::<c_char>())
-                        } else {
-                            String::new()
-                        }
+                        if step > 0 && !label.is_null() { cstr_owned(label.cast::<c_char>()) } else { String::new() }
                     } else {
                         String::new()
                     };
@@ -275,23 +220,15 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             if !buf.is_empty() {
                 explain_text(es, "Pushed Filter", &buf)?;
             }
-            super::direct::explain_marker(
-                spec.marker.cast(),
-                spec.route.cast(),
-                es.cast(),
-                spec.relid,
-            )?;
+            super::direct::explain_marker(spec.marker.cast(), spec.route.cast(), es.cast(), spec.relid)?;
             if spec.text_indexoid != 0 {
                 let ra = ca::column_op(1, spec.text_indexoid, 0, 0, 0, 0)?;
                 let idx = cstr_owned(ra.arg0.cast::<c_char>());
-                let arms = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(
-                    spec.text_queries.cast(),
-                );
+                let arms = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.text_queries.cast());
                 let nested = arms.len() > 1;
                 let mut sb = String::new();
                 for arm in arms {
-                    let qs_iter =
-                        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(arm.cast());
+                    let qs_iter = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(arm.cast());
                     let paren = nested && qs_iter.len() > 1;
                     if !sb.is_empty() {
                         sb.push_str(" OR ");
@@ -367,9 +304,12 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         let (_, _, custom_ps) = snapshot::custom_scan(css.cast())?;
         let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
         let (mut names, mut first_rows) = (ptr::null_mut(), 0i64);
-        for (dim, child) in ext.dim.iter().take(ndims).zip(unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_ps.cast())
-        }) {
+        for (dim, child) in ext
+            .dim
+            .iter()
+            .take(ndims)
+            .zip(unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_ps.cast()) })
+        {
             names = dimension_names(child, dim.mode, es, names)?;
             if dim.first_row {
                 first_rows += 1;
@@ -381,9 +321,12 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         let (is_text, verbose, analyze, _) = explain_meta(es)?;
         if analyze {
             let (mut read, mut loaded, mut index_scans, mut probes) = (0u64, 0u64, 0u64, 0u64);
-            for (dim, child) in ext.dim.iter().take(ndims).zip(unsafe {
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_ps.cast())
-            }) {
+            for (dim, child) in ext
+                .dim
+                .iter()
+                .take(ndims)
+                .zip(unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_ps.cast()) })
+            {
                 let (r, l, ix, pr) = snapshot::lookup_reads(child)?;
                 read += r;
                 loaded += l;
@@ -423,9 +366,8 @@ fn explain_grouping_res(
         let (is_text, _, _, _) = explain_meta(es)?;
         let nsets = spec.nsets.max(0) as usize;
         if is_text {
-            let kstrs: Vec<String> = sift_pg_base::pg::ast::list_iter_ptr::<c_char>(keys.cast())
-                .map(|p| cstr_owned(p))
-                .collect();
+            let kstrs: Vec<String> =
+                sift_pg_base::pg::ast::list_iter_ptr::<c_char>(keys.cast()).map(|p| cstr_owned(p)).collect();
             let krefs: Vec<&str> = kstrs.iter().map(String::as_str).collect();
             let masks = opt_slice(spec.set_mask, nsets);
             let txt = format_grouping_sets_text(&krefs, masks);
@@ -434,9 +376,7 @@ fn explain_grouping_res(
         super::direct::explain_group(es.cast(), c"Grouping Sets".as_ptr(), false, false)?;
         for &mask in opt_slice(spec.set_mask, nsets) {
             let mut set = ptr::null_mut();
-            for (j, key) in
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(keys.cast()).enumerate()
-            {
+            for (j, key) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(keys.cast()).enumerate() {
                 if (mask & (1u32 << j)) != 0 {
                     set = pg_lappend(set, key)?.cast();
                 }
@@ -466,11 +406,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let spec = &*spec_ptr;
             let (_, tlist, _) = snapshot::custom_scan(css.cast())?;
             let dpctx = ca::context(true, es.cast(), css.cast(), ancestors.cast(), 0)?;
-            explain_text(
-                es,
-                "Strategy",
-                if spec.nkeys == 0 { "Plain" } else { "Hashed" },
-            )?;
+            explain_text(es, "Strategy", if spec.nkeys == 0 { "Plain" } else { "Hashed" })?;
             let nkeys = spec.nkeys.max(0) as usize;
             if spec.affine || pg_list_len(tlist.cast())? < nkeys {
                 return Ok(());
@@ -478,9 +414,8 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let oid0 = spec_part_oid(spec, 0);
             let tbl0 = spec_part_is_table(spec, 0);
             let mut keys = ptr::null_mut();
-            for (i, tle) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tlist.cast())
-                .take(nkeys)
-                .enumerate()
+            for (i, tle) in
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tlist.cast()).take(nkeys).enumerate()
             {
                 let e = pg_fields::target_expr(tle as *const _);
                 let col = &opt_slice(spec.key, spec.nkeys as usize)[i];
@@ -512,21 +447,13 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_sets(
-    spec: *const CSiftAggSpec,
-    es: *mut sift_abi::PgExplainState,
-) {
+pub unsafe extern "C" fn sift_agg_explain_sets(spec: *const CSiftAggSpec, es: *mut sift_abi::PgExplainState) {
     unsafe {
         rs_void(|| {
             let (_, _, analyze, _) = explain_meta(es)?;
             if analyze && sift_agg_spec_fold_set(spec.cast()) >= 0 {
                 let nsets = (&*spec).nsets;
-                explain_int(
-                    es,
-                    "Grouping Sets Derived From Finer Groups",
-                    None,
-                    i64::from(nsets - 1),
-                )?;
+                explain_int(es, "Grouping Sets Derived From Finer Groups", None, i64::from(nsets - 1))?;
             }
             Ok(())
         });
@@ -569,18 +496,8 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
         let relid = pg_list_nth_int(ints.cast(), 0)? as u32;
         let varno = pg_list_nth_int(ints.cast(), 1)?;
         let is_table = pg_list_nth_int(ints.cast(), 2)? != 0;
-        let heapoid = if is_table {
-            relid
-        } else {
-            ca::column_op(1, 0, 0, 0, 0, relid)?.oid4
-        };
-        let dpctx = ca::context(
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            heapoid,
-        )?;
+        let heapoid = if is_table { relid } else { ca::column_op(1, 0, 0, 0, 0, relid)?.oid4 };
+        let dpctx = ca::context(false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), heapoid)?;
         let mut labels = ptr::null_mut();
         for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(keys.cast()) } {
             let key = i_item;
@@ -617,10 +534,7 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
         Ok(())
     });
 }
-fn collect_aggs_preorder(
-    node: *mut sift_abi::PgNode,
-    out: &mut Vec<*mut sift_abi::PgNode>,
-) -> Result<(), SiftError> {
+fn collect_aggs_preorder(node: *mut sift_abi::PgNode, out: &mut Vec<*mut sift_abi::PgNode>) -> Result<(), SiftError> {
     if node.is_null() {
         return Ok(());
     }

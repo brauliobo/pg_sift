@@ -98,11 +98,7 @@ pub unsafe fn sift_rs_par_win_starts_part(
 ) -> bool {
     let (st, pv, pn) = unsafe {
         let st = &*p;
-        (
-            st,
-            crate::guard::opt_slice(part_vals, st.ring.n_part),
-            crate::guard::opt_slice(part_nulls, st.ring.n_part),
-        )
+        (st, crate::guard::opt_slice(part_vals, st.ring.n_part), crate::guard::opt_slice(part_nulls, st.ring.n_part))
     };
     st.ring.starts_partition(pv, pn)
 }
@@ -115,11 +111,7 @@ pub unsafe fn sift_rs_par_win_start_part(
     let (st, pv, pn) = unsafe {
         let st = &mut *p;
         let np = st.ring.n_part;
-        (
-            st,
-            crate::guard::opt_slice(part_vals, np),
-            crate::guard::opt_slice(part_nulls, np),
-        )
+        (st, crate::guard::opt_slice(part_vals, np), crate::guard::opt_slice(part_nulls, np))
     };
     st.ring.slots[slot_idx as usize].start_partition();
     st.ring.set_partition_key(pv, pn);
@@ -141,26 +133,10 @@ pub unsafe fn sift_rs_par_win_push_row(
         let nf = st.ring.nfuncs;
         (
             st,
-            if no == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(ord_vals, no)
-            },
-            if no == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(ord_nulls, no)
-            },
-            if nf == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(arg_vals, nf)
-            },
-            if nf == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(arg_nulls, nf)
-            },
+            if no == 0 { &[] } else { crate::guard::opt_slice(ord_vals, no) },
+            if no == 0 { &[] } else { crate::guard::opt_slice(ord_nulls, no) },
+            if nf == 0 { &[] } else { crate::guard::opt_slice(arg_vals, nf) },
+            if nf == 0 { &[] } else { crate::guard::opt_slice(arg_nulls, nf) },
         )
     };
     st.ring.slots[slot_idx as usize].push_row(tag, ov, on, av, an, &st.ring.has_arg);
@@ -193,22 +169,12 @@ pub(super) unsafe fn spill_trailing(
                 an[f] = slot.arg_null[f][j];
             }
         }
-        put(
-            slot.tag[j],
-            ov.as_ptr(),
-            on.as_ptr(),
-            av.as_ptr(),
-            an.as_ptr(),
-        )?;
+        put(slot.tag[j], ov.as_ptr(), on.as_ptr(), av.as_ptr(), an.as_ptr())?;
     }
     slot.truncate_trailing_partition();
     Ok(())
 }
-pub unsafe fn sift_rs_par_win_seal_slot(
-    p: *mut RsParWinRing,
-    slot_idx: u32,
-    item_out: *mut CParWinItem,
-) -> u32 {
+pub unsafe fn sift_rs_par_win_seal_slot(p: *mut RsParWinRing, slot_idx: u32, item_out: *mut CParWinItem) -> u32 {
     let st = unsafe { &mut *p };
     let idx = slot_idx as usize;
     let nf = st.ring.nfuncs;

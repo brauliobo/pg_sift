@@ -9,9 +9,7 @@ use super::spill_handoff::CSiftScopePoolBudget;
 use super::state::{CScopePartitionV3, CSiftScopePartMapEntry};
 use super::storage_api::{sift_f2s_publish_borrowed_object, sift_f2s_reserve_publication};
 use crate::f2::consts::SIFT_SCOPE_POOL_INLINE;
-use crate::f2::cube::abi::{
-    SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePoolC, SiftScopeSectionC, StringInfoDataC,
-};
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePoolC, SiftScopeSectionC, StringInfoDataC};
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_read;
 use crate::f2::cube::native_v3::{sift_rs_f2a_v3_part_dir_find_at, sift_v3_part_dir_crc};
 use crate::f2::cube::pool::{
@@ -22,16 +20,14 @@ use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 use crate::scope::store::Phase;
 use crate::scope::store::cow::root::sift_f2s_obj_limit;
 use crate::scope::store::lineage::api::{
-    sift_f2s_handoff_build_object, sift_f2s_handoff_rewrite_ent_route,
-    sift_f2s_handoff_rewrite_mpost, sift_f2s_lineage_read,
+    sift_f2s_handoff_build_object, sift_f2s_handoff_rewrite_ent_route, sift_f2s_handoff_rewrite_mpost,
+    sift_f2s_lineage_read,
 };
 use crate::scope::store::lineage::handoff::{
-    CLineageHandoffOut, CSiftHandoffAffPart, sift_rs_f2b_lineage_plan_map_exec,
-    sift_rs_f2b_lineage_plan_v3_exec,
+    CLineageHandoffOut, CSiftHandoffAffPart, sift_rs_f2b_lineage_plan_map_exec, sift_rs_f2b_lineage_plan_v3_exec,
 };
 use crate::scope::store::lineage::remap::{
-    CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap,
-    sift_f2s_lineage_map_holds,
+    CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap, sift_f2s_lineage_map_holds,
 };
 use crate::scope::store::pg::sift_pg_w4_v3_remap_run;
 use crate::scope::store::refresh::budget::{
@@ -101,8 +97,7 @@ const _: () = {
 use crate::scope::store::rt::sift_pg_w4_maint_step_bytes;
 #[inline]
 fn sift_pg_w4_maint_mem_budget() -> u64 {
-    crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 1)
-        as u64
+    crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 1) as u64
 }
 #[cfg(feature = "testing")]
 use crate::pg::externs::sift_f2_scope_note;
@@ -111,15 +106,8 @@ unsafe extern "C" fn sift_scpool_write_cb(arg: *mut c_void, bytes: *const c_void
     unsafe { crate::f2::cube::api_io::sift_scpool_write_cb(arg.cast(), bytes.cast(), len) }
 }
 #[inline]
-unsafe extern "C" fn sift_scpool_borrow(
-    arg: *mut c_void,
-    src: *mut c_void,
-    off: u64,
-    len: u64,
-) -> bool {
-    unsafe {
-        crate::f2::cube::api_build::sift_scpool_borrow(arg, src.cast_const().cast(), off, len)
-    }
+unsafe extern "C" fn sift_scpool_borrow(arg: *mut c_void, src: *mut c_void, off: u64, len: u64) -> bool {
+    unsafe { crate::f2::cube::api_build::sift_scpool_borrow(arg, src.cast_const().cast(), off, len) }
 }
 unsafe fn lh_map_holds_cb(
     ev: *const CSiftLineageEvent,
@@ -156,11 +144,7 @@ unsafe fn lh_v3_remap_cb(
     ok_out: *mut bool,
     out: *mut CSiftHandoffRemap,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_w4_v3_remap_run(
-            old_v, diff, log, aff, naff, naff_runs, runs, read_bloom, ok_out, out,
-        )
-    }
+    unsafe { sift_pg_w4_v3_remap_run(old_v, diff, log, aff, naff, naff_runs, runs, read_bloom, ok_out, out) }
 }
 unsafe fn lh_v3_crc_cb(buf: *const u8, len: u64) -> u32 {
     unsafe { sift_v3_part_dir_crc(buf.cast(), len) }
@@ -262,12 +246,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         Phase::CompactPlanHandoffMap.visit();
         let mut absorbed = [0u64; 8];
         let mut out = CLineageHandoffOut::default();
-        (if plan.is_v3 {
-            Phase::PlanHandoffV3
-        } else {
-            Phase::PlanHandoffMap
-        })
-        .visit();
+        (if plan.is_v3 { Phase::PlanHandoffV3 } else { Phase::PlanHandoffMap }).visit();
         crate::pg_try_fn(core::ptr::null_mut(), || {
             sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), absorbed.as_mut_ptr().cast())
         });
@@ -392,25 +371,17 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
             }
         }
         if old.member_postings.len > 0 {
-            out.member_postings = rewrite_handoff_section(
-                &raw mut plan.mpost_pool,
-                &mut plan.has_mpost_pool,
-                plan.pool_budget,
-                |sw| sift_f2s_handoff_rewrite_mpost(sw, old_ptr.cast(), plan_ptr.cast()),
-            );
+            out.member_postings =
+                rewrite_handoff_section(&raw mut plan.mpost_pool, &mut plan.has_mpost_pool, plan.pool_budget, |sw| {
+                    sift_f2s_handoff_rewrite_mpost(sw, old_ptr.cast(), plan_ptr.cast())
+                });
         }
         if old.ent_route.len > 0 {
             out.ent_route = rewrite_handoff_section(
                 &raw mut plan.ent_route_pool,
                 &mut plan.has_ent_route_pool,
                 plan.pool_budget,
-                |sw| {
-                    sift_f2s_handoff_rewrite_ent_route(
-                        sw,
-                        (&raw const old.ent_route).cast(),
-                        plan_ptr.cast(),
-                    )
-                },
+                |sw| sift_f2s_handoff_rewrite_ent_route(sw, (&raw const old.ent_route).cast(), plan_ptr.cast()),
             );
         }
         true
@@ -518,9 +489,7 @@ pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
                 #[cfg(feature = "testing")]
                 {
                     super::stats_test::sift_f2_scope_note_metadata_swap();
-                    super::stats_test::sift_f2_scope_note_lineage_replay(u64::from(
-                        plan.nproduced_added,
-                    ));
+                    super::stats_test::sift_f2_scope_note_lineage_replay(u64::from(plan.nproduced_added));
                     sift_f2_scope_note(c"handoff".as_ptr(), false);
                 }
             }

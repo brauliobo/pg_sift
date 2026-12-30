@@ -1,8 +1,6 @@
 use super::*;
 use crate::hooks;
-use crate::plan::host::client::{
-    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, read,
-};
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, read};
 use crate::plan::host::fields;
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::scope::summary;
@@ -35,11 +33,7 @@ pub fn path_info(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let pa = read::path_aware(a);
     let pk = crate::plan::join::pg::u64_p(read::path_keys(a));
     let ptype = read::path_type(a);
-    let rok = if par != 0 {
-        read::relopt_reloptkind(crate::pg::node_ptr(par))
-    } else {
-        99
-    };
+    let rok = if par != 0 { read::relopt_reloptkind(crate::pg::node_ptr(par)) } else { 99 };
     let g6 = snapshot::immutable_tags();
     let is_upper = par != 0 && (rok == 4 || rok == 5); // RELOPT_UPPER_REL / OTHER_UPPER_REL
     Ok([
@@ -86,14 +80,8 @@ pub fn rte_children(a: *mut PgNode, b: u64) -> Result<(u64, u64, u64, u64), Sift
     let r = rte;
     Ok((
         crate::plan::host::client::fd_get(r.cast_const().cast(), fields::FD_RANGETBLENTRY_SUBQUERY),
-        crate::plan::host::client::fd_get(
-            r.cast_const().cast(),
-            fields::FD_RANGETBLENTRY_VALUES_LISTS,
-        ),
-        crate::plan::host::client::fd_get(
-            r.cast_const().cast(),
-            fields::FD_RANGETBLENTRY_FUNCTIONS,
-        ),
+        crate::plan::host::client::fd_get(r.cast_const().cast(), fields::FD_RANGETBLENTRY_VALUES_LISTS),
+        crate::plan::host::client::fd_get(r.cast_const().cast(), fields::FD_RANGETBLENTRY_FUNCTIONS),
         crate::plan::host::client::fd_get(r.cast_const().cast(), fields::FD_RANGETBLENTRY_CTENAME),
     ))
 }
@@ -101,11 +89,7 @@ pub fn register_relation_oid(root: *mut PgNode, relid: u64) -> Result<*mut PgNod
     let global = field_pointer(root, FD_PLANNERINFO_GLOB);
     if relid != 0 && !global.is_null() {
         let relations = field_pointer(global, FD_PLANNERGLOBAL_RELATIONOIDS);
-        fd_set_ptr(
-            global,
-            FD_PLANNERGLOBAL_RELATIONOIDS,
-            pg::append_oid(relations, relid)?,
-        );
+        fd_set_ptr(global, FD_PLANNERGLOBAL_RELATIONOIDS, pg::append_oid(relations, relid)?);
     }
     Ok(planned_subplans(root)?.0)
 }
@@ -116,10 +100,7 @@ pub fn rte_subquery_node(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
 }
 pub fn planned_subplans(root: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
     let global = field_pointer(root, FD_PLANNERINFO_GLOB);
-    Ok((
-        fd_ptr(global, FD_PLANNERGLOBAL_SUBROOTS),
-        fd_ptr(global, FD_PLANNERGLOBAL_SUBPLANS),
-    ))
+    Ok((fd_ptr(global, FD_PLANNERGLOBAL_SUBROOTS), fd_ptr(global, FD_PLANNERGLOBAL_SUBPLANS)))
 }
 pub fn path_children(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
@@ -156,9 +137,7 @@ pub fn rte_by_index(a: *mut PgNode, b: u64) -> Result<(u64, u64), SiftError> {
         (rte) as usize as u64,
     ))
 }
-pub fn index_path_clauses(
-    a: *mut PgNode,
-) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
+pub fn index_path_clauses(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
     let ic_list = fd_ptr(a, FD_INDEXPATH_INDEXCLAUSES);
     let ix = fd_ptr(a, FD_INDEXPATH_INDEXINFO);
     let mut rinfos = ptr::null_mut();
@@ -175,19 +154,13 @@ pub fn index_path_clauses(
 pub fn rte_subquery(a: *mut PgNode, b: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
     let rte = list_node(a.cast(), (b as i64) - 1);
     let r = rte.cast::<c_void>();
-    Ok((
-        read::rte_subquery(r).cast(),
-        read::rte_values_lists(r).cast(),
-    ))
+    Ok((read::rte_subquery(r).cast(), read::rte_values_lists(r).cast()))
 }
 pub fn immutable_tags(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let sp = fd_ptr(a, FD_UNIQUEPATH_SUBPATH);
     let um = fd_get(a, FD_UNIQUEPATH_UMETHOD);
     let pg_ver = snapshot::immutable_tags().pg_version;
-    Ok((
-        crate::plan::host::client::fd_get(sp, fields::FD_PATH_PATHTARGET),
-        u64::from(pg_ver < 190_000 && um == 1),
-    ))
+    Ok((crate::plan::host::client::fd_get(sp, fields::FD_PATH_PATHTARGET), u64::from(pg_ver < 190_000 && um == 1)))
 }
 fn join_custom_path(
     kind: u64,
@@ -197,16 +170,7 @@ fn join_custom_path(
     children: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
     let [startup, total, rows] = [startup, total, rows].map(f64::from_bits);
-    pg::custom_path(
-        rel,
-        core::ptr::null_mut(),
-        private,
-        children,
-        join_cb(17 + kind)?,
-        startup,
-        total,
-        rows,
-    )
+    pg::custom_path(rel, core::ptr::null_mut(), private, children, join_cb(17 + kind)?, startup, total, rows)
 }
 pub fn cost_join_cb(
     a: *mut PgNode,
@@ -302,15 +266,7 @@ pub fn target_sort_cost(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError
     let ptg = fd_ptr(b, FD_PATH_PATHTARGET);
     let w = read::target_width(ptg);
     let g0 = snapshot::planner_settings();
-    let ap = pg::sort_cost(
-        a,
-        f64::from_bits(tc),
-        f64::from_bits(rw),
-        w as i64,
-        0.0,
-        g0.work_mem,
-        -1.0,
-    )?;
+    let ap = pg::sort_cost(a, f64::from_bits(tc), f64::from_bits(rw), w as i64, 0.0, g0.work_mem, -1.0)?;
     Ok(ap.total.to_bits())
 }
 pub fn cost_join_cb_0_5(
@@ -447,10 +403,7 @@ pub fn cost(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Result<[u64;
     };
     Ok(out)
 }
-pub fn slot_values(
-    a: *mut PgNode,
-    b: u64,
-) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
+pub fn slot_values(a: *mut PgNode, b: u64) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, *mut PgNode), SiftError> {
     let ap = pg::slot_info(a, i64::from(b != 0))?;
     Ok((ap.values, ap.nulls, ap.desc, crate::pg::node_ptr(ap.natts)))
 }
@@ -500,12 +453,7 @@ pub fn minimal_tuple(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftE
 pub fn planner_cost_units(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
     host_op!(ap, join_exec, u = [5], p = [a])?;
-    Ok((
-        ap.rows.to_bits(),
-        ap.cost.to_bits(),
-        ap.startup.to_bits(),
-        ap.total.to_bits(),
-    ))
+    Ok((ap.rows.to_bits(), ap.cost.to_bits(), ap.startup.to_bits(), ap.total.to_bits()))
 }
 pub fn release_join_on_reset(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     let cb = join_cb(13)?;
@@ -517,31 +465,15 @@ pub fn execute_join_cb(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError>
     pg::on_reset(a, cb, b)?;
     Ok(0)
 }
-pub fn vec_datum_res(
-    a: *const PgNode,
-    b: u64,
-    value0: u64,
-    value1: u64,
-) -> Result<(u64, u64), SiftError> {
+pub fn vec_datum_res(a: *const PgNode, b: u64, value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
     unsafe {
         let (datum, null) = ext::vec_datum_res(&*a.cast(), b as u16, value0 as u32, value1 as i32)?;
         Ok((datum, u64::from(null)))
     }
 }
-pub fn store_attribute_info(
-    a: *mut PgNode,
-    b: u64,
-    value0: u64,
-    value1: u64,
-) -> Result<(u64, u64), SiftError> {
+pub fn store_attribute_info(a: *mut PgNode, b: u64, value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    host_op!(
-        ap,
-        join_exec,
-        u = [11, value1],
-        p = [a],
-        i = [b as i64, value0 as i64]
-    )?;
+    host_op!(ap, join_exec, u = [11, value1], p = [a], i = [b as i64, value0 as i64])?;
     Ok((ap.action, ap.tag))
 }
 pub fn dimension_cache_open(
@@ -552,13 +484,7 @@ pub fn dimension_cache_open(
     value3: u64,
     value4: u64,
 ) -> Result<(u64, u64), SiftError> {
-    let args = [
-        (value0) as usize as u64,
-        (value1) as usize as u64,
-        value2,
-        value3,
-        value4,
-    ];
+    let args = [(value0) as usize as u64, (value1) as usize as u64, value2, value3, value4];
     let ap = dimcache_exec(a, 0, args.as_ptr().cast())?;
     Ok((ap.kind as u64, ap.action))
 }
@@ -567,12 +493,8 @@ fn dimcache_exec(
     kind: i64,
     args_ptr: *const PgNode,
 ) -> Result<crate::plan::host::operations::ApJoinExec, SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec {
-        action: 12,
-        join: a.cast(),
-        kind: kind,
-        ..Default::default()
-    };
+    let mut ap =
+        crate::plan::host::operations::ApJoinExec { action: 12, join: a.cast(), kind: kind, ..Default::default() };
     host_op!(ap, join_exec, p[2] = [args_ptr.cast_mut()])?;
     Ok(ap)
 }
@@ -620,9 +542,7 @@ pub fn dimension_cache_publish(
     value6: *mut PgNode,
     value7: *mut PgNode,
 ) -> Result<u64, SiftError> {
-    let args = [
-        value0, value1, value2, value3, value4, value5, value6, value7,
-    ];
+    let args = [value0, value1, value2, value3, value4, value5, value6, value7];
     let _ = dimcache_exec(a, 3, args.as_ptr().cast())?;
     Ok(0)
 }
@@ -652,13 +572,8 @@ pub fn dimension_cache_scope(
 }
 pub fn store_ops_for_oid(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
-    let ops = {
-        unsafe {
-            pg_try_call(|| {
-                hooks::sift_store_ops_for_oid((a) as u32, (b) != 0) as *mut sift_abi::PgNode
-            })
-        }?
-    };
+    let ops =
+        { unsafe { pg_try_call(|| hooks::sift_store_ops_for_oid((a) as u32, (b) != 0) as *mut sift_abi::PgNode) }? };
     if !ops.is_null() {
         let z = fd_get(ops, FD_SIFTSTOREOPS_ZONE);
         let sc = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
@@ -667,12 +582,7 @@ pub fn store_ops_for_oid(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
         let has_rk = ((ea.action >> 6) & 1) != 0;
         let has_conn = fd_get(ops, FD_SIFTSTOREOPS_CONN) != 0;
         let _ = sc;
-        out = [
-            (ops) as usize as u64,
-            u64::from(z != 0),
-            u64::from(has_conn),
-            u64::from(has_rk),
-        ];
+        out = [(ops) as usize as u64, u64::from(z != 0), u64::from(has_conn), u64::from(has_rk)];
     }
     Ok((out[0], out[1], out[3]))
 }
@@ -741,21 +651,12 @@ pub fn group_spill_cost(a: *mut PgNode, b: u64, value0: u64) -> Result<u64, Sift
     let mut dv = 0.0f64;
     Ok(unsafe {
         pg_try_call(|| {
-            (ext::sift_agg_group_spill_cost(
-                a.cast(),
-                f64::from_bits(b),
-                f64::from_bits(value0),
-                (&raw mut dv).cast(),
-            ))
-            .to_bits()
+            (ext::sift_agg_group_spill_cost(a.cast(), f64::from_bits(b), f64::from_bits(value0), (&raw mut dv).cast()))
+                .to_bits()
         })
     }?)
 }
-pub fn interval_day_bounds(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    value0: *mut PgNode,
-) -> Result<(u64, u64, u64), SiftError> {
+pub fn interval_day_bounds(a: *mut PgNode, b: *mut PgNode, value0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let (mut lo, mut hi) = (0i64, 0i64);
     let ok = unsafe {
         pg_try_call(|| {
@@ -782,10 +683,7 @@ pub fn base_lead_att(
 ) -> Result<(u64, u64), SiftError> {
     let lead = {
         unsafe {
-            pg_try_call(|| {
-                (ext::sift_agg_base_lead_att((value3) as u32, (value4) != 0, value5.cast())) as i64
-                    as u64
-            })
+            pg_try_call(|| (ext::sift_agg_base_lead_att((value3) as u32, (value4) != 0, value5.cast())) as i64 as u64)
         }?
     };
     join_key_share(a, b, lead, [value0, value1, value6])
@@ -793,12 +691,7 @@ pub fn base_lead_att(
 pub fn cte_fold_consts(a: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
     let mut f: *mut PgNode = ptr::null_mut();
     let ok = crate::pg::node_ptr(unsafe {
-        pg_try_call(|| {
-            u64::from(ext::sift_cte_fold_consts(
-                crate::pg::node_ptr(a).cast(),
-                (&raw mut f).cast(),
-            ))
-        })
+        pg_try_call(|| u64::from(ext::sift_cte_fold_consts(crate::pg::node_ptr(a).cast(), (&raw mut f).cast())))
     }?);
     Ok((ok, f))
 }
@@ -806,8 +699,7 @@ pub fn doc_present_var(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, Si
     let mut iv = 0;
     Ok(unsafe {
         pg_try_call(|| {
-            (ext::sift_agg_doc_present_var(a.cast(), b.cast(), (&raw mut iv).cast()))
-                .cast::<sift_abi::PgNode>()
+            (ext::sift_agg_doc_present_var(a.cast(), b.cast(), (&raw mut iv).cast())).cast::<sift_abi::PgNode>()
         })
     }?)
 }
@@ -850,14 +742,8 @@ fn join_key_share(
     Ok((share, rows.to_bits()))
 }
 pub fn storeops_conn(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        !a.is_null() && fd_get(a, FD_SIFTSTOREOPS_CONN) != 0,
-    ))
+    Ok(u64::from(!a.is_null() && fd_get(a, FD_SIFTSTOREOPS_CONN) != 0))
 }
 pub fn store_ops_require(relid: u64, is_table: u64) -> Result<*mut PgNode, SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            hooks::sift_store_ops_require(relid as u32, is_table != 0) as *mut sift_abi::PgNode
-        })
-    }
+    unsafe { pg_try_call(|| hooks::sift_store_ops_require(relid as u32, is_table != 0) as *mut sift_abi::PgNode) }
 }

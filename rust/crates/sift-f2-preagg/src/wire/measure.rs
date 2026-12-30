@@ -3,9 +3,9 @@
 use sift_host::SiftError;
 
 use super::{
-    MeasKind, SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN,
-    SIFT_PM_EXTREMA_MASK, SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF,
-    SIFT_PM_IS_FLOAT, SIFT_PM_IS_NUM64, SIFT_PM_SUM_NEG_ZERO, SIFT_PM_SUM_OVERFLOW, Span, corrupt,
+    MeasKind, SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN, SIFT_PM_EXTREMA_MASK,
+    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, SIFT_PM_IS_FLOAT, SIFT_PM_IS_NUM64,
+    SIFT_PM_SUM_NEG_ZERO, SIFT_PM_SUM_OVERFLOW, Span, corrupt,
 };
 
 /// 48-byte preaggregate measure (`SiftPreaggMeasure`) preserving bit-exact
@@ -27,12 +27,7 @@ impl PreaggMeasure {
 
     #[inline]
     pub const fn default_for_kind(kind: MeasKind) -> Self {
-        Self {
-            count_nonnull: 0,
-            flags: kind.default_flags(),
-            scale_or_special: 0,
-            words: [0; 4],
-        }
+        Self { count_nonnull: 0, flags: kind.default_flags(), scale_or_special: 0, words: [0; 4] }
     }
 
     #[inline]
@@ -92,12 +87,7 @@ impl PreaggMeasure {
 
     #[inline]
     pub const fn set_float_parts(&mut self, sum_hi: f64, sum_lo: f64, min_f: f64, max_f: f64) {
-        self.words = [
-            sum_hi.to_bits(),
-            sum_lo.to_bits(),
-            min_f.to_bits(),
-            max_f.to_bits(),
-        ];
+        self.words = [sum_hi.to_bits(), sum_lo.to_bits(), min_f.to_bits(), max_f.to_bits()];
     }
 
     #[inline]
@@ -124,18 +114,8 @@ impl PreaggMeasure {
         let first = self.count_nonnull == 0;
         let cur_min = self.min_i();
         let cur_max = self.max_i();
-        self.merge_extreme_count(
-            SIFT_PM_COUNT_SHIFT_MIN,
-            1,
-            first || v < cur_min,
-            !first && v == cur_min,
-        );
-        self.merge_extreme_count(
-            SIFT_PM_COUNT_SHIFT_MAX,
-            1,
-            first || v > cur_max,
-            !first && v == cur_max,
-        );
+        self.merge_extreme_count(SIFT_PM_COUNT_SHIFT_MIN, 1, first || v < cur_min, !first && v == cur_min);
+        self.merge_extreme_count(SIFT_PM_COUNT_SHIFT_MAX, 1, first || v > cur_max, !first && v == cur_max);
         let new_min = if first { v } else { cur_min.min(v) };
         let new_max = if first { v } else { cur_max.max(v) };
         let prev_lo = self.words[0];
@@ -153,11 +133,7 @@ impl PreaggMeasure {
         }
         let prev = self.sum_hi_f();
         let sum = prev + v;
-        let comp = if prev.abs() >= v.abs() {
-            (prev - sum) + v
-        } else {
-            (v - sum) + prev
-        };
+        let comp = if prev.abs() >= v.abs() { (prev - sum) + v } else { (v - sum) + prev };
         let new_lo = self.sum_lo_f() + comp;
         self.words[0] = sum.to_bits();
         self.words[1] = new_lo.to_bits();
@@ -188,8 +164,7 @@ impl PreaggMeasure {
 
     pub fn add_f8(&mut self, v: f64, track_sum: bool) {
         let is_neg_zero = v == 0.0 && v.is_sign_negative();
-        let neg_zero =
-            is_neg_zero && (self.count_nonnull == 0 || (self.flags & SIFT_PM_SUM_NEG_ZERO) != 0);
+        let neg_zero = is_neg_zero && (self.count_nonnull == 0 || (self.flags & SIFT_PM_SUM_NEG_ZERO) != 0);
         if v.is_nan() {
             let quiet = f8_quiet(v);
             if (self.flags & SIFT_PM_HAS_NAN) != 0 {
@@ -200,32 +175,20 @@ impl PreaggMeasure {
                 self.words[3] = v.to_bits();
             }
             self.words[0] = v.to_bits();
-            self.flags = if neg_zero {
-                self.flags | SIFT_PM_SUM_NEG_ZERO
-            } else {
-                self.flags & !SIFT_PM_SUM_NEG_ZERO
-            };
+            self.flags = if neg_zero { self.flags | SIFT_PM_SUM_NEG_ZERO } else { self.flags & !SIFT_PM_SUM_NEG_ZERO };
             self.count_nonnull += 1;
             self.flags |= SIFT_PM_IS_FLOAT | SIFT_PM_HAS_NAN;
             self.scale_or_special = self.scale_or_special.saturating_add(1);
             return;
         }
-        self.flags = if neg_zero {
-            self.flags | SIFT_PM_SUM_NEG_ZERO
-        } else {
-            self.flags & !SIFT_PM_SUM_NEG_ZERO
-        };
+        self.flags = if neg_zero { self.flags | SIFT_PM_SUM_NEG_ZERO } else { self.flags & !SIFT_PM_SUM_NEG_ZERO };
         self.count_nonnull += 1;
         self.flags |= SIFT_PM_IS_FLOAT;
         if !v.is_finite() || is_neg_zero {
             self.scale_or_special = self.scale_or_special.saturating_add(1);
         }
         if v.is_infinite() {
-            self.flags |= if v > 0.0 {
-                SIFT_PM_HAS_PINF
-            } else {
-                SIFT_PM_HAS_NINF
-            };
+            self.flags |= if v > 0.0 { SIFT_PM_HAS_PINF } else { SIFT_PM_HAS_NINF };
         } else if track_sum {
             self.add_finite_f8(v);
         }
@@ -291,8 +254,7 @@ impl PreaggMeasure {
         }
         let kind_mask = SIFT_PM_IS_NUM64 | SIFT_PM_IS_FLOAT;
         if (self.flags & kind_mask) != (src.flags & kind_mask)
-            || ((self.flags & SIFT_PM_IS_NUM64) != 0
-                && self.scale_or_special != src.scale_or_special)
+            || ((self.flags & SIFT_PM_IS_NUM64) != 0 && self.scale_or_special != src.scale_or_special)
             || u64::MAX - self.count_nonnull < src.count_nonnull
         {
             return false;
@@ -317,9 +279,7 @@ impl PreaggMeasure {
             let (lo, carry) = dlo.overflowing_add(slo);
             let dhi = self.sum_hi_i();
             let shi = src.sum_hi_i();
-            let hi = (dhi as u64)
-                .wrapping_add(shi as u64)
-                .wrapping_add(u64::from(carry)) as i64;
+            let hi = (dhi as u64).wrapping_add(shi as u64).wrapping_add(u64::from(carry)) as i64;
             if (dhi < 0) == (shi < 0) && (hi < 0) != (dhi < 0) {
                 return false;
             }
@@ -343,18 +303,13 @@ impl PreaggMeasure {
         }
         self.count_nonnull += src.count_nonnull;
         let kept_neg_zero = self.flags & src.flags & SIFT_PM_SUM_NEG_ZERO;
-        self.flags = ((self.flags | (src.flags & !SIFT_PM_EXTREMA_MASK)) & !SIFT_PM_SUM_NEG_ZERO)
-            | kept_neg_zero;
+        self.flags = ((self.flags | (src.flags & !SIFT_PM_EXTREMA_MASK)) & !SIFT_PM_SUM_NEG_ZERO) | kept_neg_zero;
         true
     }
 
     fn merge_sum_f8(&mut self, src: &Self) {
         if (src.flags & SIFT_PM_HAS_NAN) != 0 {
-            let nan = f8_quiet(if src.sum_hi_f().is_nan() {
-                src.sum_hi_f()
-            } else {
-                f64::NAN
-            });
+            let nan = f8_quiet(if src.sum_hi_f().is_nan() { src.sum_hi_f() } else { f64::NAN });
             self.words[1] = nan.to_bits();
             self.words[3] = nan.to_bits();
             self.words[0] = nan.to_bits();
@@ -389,10 +344,7 @@ impl PreaggMeasure {
         let rlo = rm.words[0];
         let borrow = i64::from(plo < rlo);
         let new_lo = plo.wrapping_sub(rlo);
-        let new_hi = self
-            .sum_hi_i()
-            .wrapping_sub(rm.sum_hi_i())
-            .wrapping_sub(borrow);
+        let new_hi = self.sum_hi_i().wrapping_sub(rm.sum_hi_i()).wrapping_sub(borrow);
         self.count_nonnull -= rm.count_nonnull;
         self.words[0] = new_lo;
         self.words[1] = new_hi as u64;
@@ -436,12 +388,7 @@ impl PreaggMeasure {
         let w1 = sp.read_u64_le().ok_or_else(|| corrupt("measure"))?;
         let w2 = sp.read_u64_le().ok_or_else(|| corrupt("measure"))?;
         let w3 = sp.read_u64_le().ok_or_else(|| corrupt("measure"))?;
-        Ok(Self {
-            count_nonnull,
-            flags,
-            scale_or_special,
-            words: [w0, w1, w2, w3],
-        })
+        Ok(Self { count_nonnull, flags, scale_or_special, words: [w0, w1, w2, w3] })
     }
 
     pub fn encode_into(&self, out: &mut Vec<u8>) {
@@ -456,11 +403,7 @@ impl PreaggMeasure {
 
 #[inline]
 fn f8_quiet(v: f64) -> f64 {
-    if v.is_nan() {
-        f64::from_bits(v.to_bits() | (1u64 << 51))
-    } else {
-        v
-    }
+    if v.is_nan() { f64::from_bits(v.to_bits() | (1u64 << 51)) } else { v }
 }
 
 #[inline]

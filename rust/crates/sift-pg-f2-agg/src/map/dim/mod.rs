@@ -3,9 +3,7 @@ pub(crate) mod jexpr;
 use crate::common::{finish_out, host_alloc_in};
 use crate::consts::SIFT_DATEBIN_MONTH;
 use crate::guard::run_ffi;
-use crate::map::abi::{
-    CMapBind, CMapDimBind, CMapDimCtx, CMapPreagg, CMapReqBind, CMapStoredPartCache, MAP_REQ_CAP,
-};
+use crate::map::abi::{CMapBind, CMapDimBind, CMapDimCtx, CMapPreagg, CMapReqBind, CMapStoredPartCache, MAP_REQ_CAP};
 use crate::map::cover::combine::zone_has_int_range;
 use crate::map::fold::sift_agg_map_cell_passes;
 use crate::preagg::cells::pag_measure;
@@ -22,22 +20,18 @@ use core::ffi::c_int;
 use core::ptr;
 pub(crate) use init::*;
 pub use jexpr::sift_rs_map_dim_open_rcol_expr;
-use sift_host::SiftError;
 use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_abi::pg::DATEOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::map_preagg::fold_cover::{
-    dim_add_req_leaf, ldim_hash_probe, select_best_int_in_pred,
-};
+use sift_f2_agg::map_preagg::fold_cover::{dim_add_req_leaf, ldim_hash_probe, select_best_int_in_pred};
 use sift_f2_agg::map_preagg::kmap::{i64_zone_slice, in_zone_bounds};
 use sift_f2_agg::preagg::core_bind::{SIFT_COLT_INT2, SIFT_COLT_INT8};
 use sift_f2_agg::preagg_pred::SIFT_COL_CMP_IN;
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
-use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
-    sift_agg_month_unit_stride, sift_agg_shift_date,
-};
+use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{sift_agg_month_unit_stride, sift_agg_shift_date};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
@@ -154,10 +148,7 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
     })();
     ok
 }
-pub(crate) unsafe fn sift_agg_map_mem_exact_keys(
-    m: *const CMapPreagg,
-    n_out: &mut u32,
-) -> *const i64 {
+pub(crate) unsafe fn sift_agg_map_mem_exact_keys(m: *const CMapPreagg, n_out: &mut u32) -> *const i64 {
     unsafe {
         if m.is_null() {
             *n_out = 0;
@@ -165,9 +156,7 @@ pub(crate) unsafe fn sift_agg_map_mem_exact_keys(
         }
         let mr = &*m;
         if mr.dim_ctx.ldim >= 0
-            && let Some(ldim) = (*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize]
-                .cast::<CSiftStarDim>()
-                .as_ref()
+            && let Some(ldim) = (*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>().as_ref()
             && !ldim.exact.is_null()
             && ldim.nexact > 0
         {
@@ -209,13 +198,7 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
     unsafe {
         let vs = opt_slice(vals, nvals as usize);
         if let Some(zr) = z.as_ref()
-            && !sift_agg_map_i64_zone_slice(
-                vs,
-                zr.min_bits as i64,
-                zr.max_bits as i64,
-                &mut first,
-                &mut cnt,
-            )
+            && !sift_agg_map_i64_zone_slice(vs, zr.min_bits as i64, zr.max_bits as i64, &mut first, &mut cnt)
         {
             sift_agg_preagg_tighten_bound(spec, d, false, true, true, 1, true, 0);
             return;
@@ -237,17 +220,11 @@ pub(crate) unsafe fn sift_agg_map_dim_part_init(m: *const CMapPreagg, db: &mut C
     }
     unsafe {
         let n = (*m).dim_ctx.nreq.max(1) as usize;
-        db.req_zones =
-            host_alloc_in(ptr::null_mut::<HostMemCtx>(), n * 8, 8, true).cast::<*const SiftZone>();
+        db.req_zones = host_alloc_in(ptr::null_mut::<HostMemCtx>(), n * 8, 8, true).cast::<*const SiftZone>();
         db.req_zones_done = host_alloc_in(ptr::null_mut::<HostMemCtx>(), n, 1, true).cast::<bool>();
     }
 }
-pub(crate) fn map_add_req_leaf_rs(
-    dc: &mut CMapDimCtx,
-    raw_leaf: c_int,
-    is_str: bool,
-    month_inv: bool,
-) -> c_int {
+pub(crate) fn map_add_req_leaf_rs(dc: &mut CMapDimCtx, raw_leaf: c_int, is_str: bool, month_inv: bool) -> c_int {
     let dcr = &mut *dc;
     let mut rls = [0i32; MAP_REQ_CAP];
     let mut strs = [false; MAP_REQ_CAP];
@@ -258,9 +235,7 @@ pub(crate) fn map_add_req_leaf_rs(
         strs[i] = dcr.req[i].is_str;
         minvs[i] = dcr.req[i].month_inv;
     }
-    let idx = dim_add_req_leaf(
-        &mut rls, &mut strs, &mut minvs, &mut n, raw_leaf, is_str, month_inv,
-    );
+    let idx = dim_add_req_leaf(&mut rls, &mut strs, &mut minvs, &mut n, raw_leaf, is_str, month_inv);
     if idx >= 0 {
         dcr.nreq = n as i32;
         for i in 0..n.min(MAP_REQ_CAP) {
@@ -271,11 +246,7 @@ pub(crate) fn map_add_req_leaf_rs(
     }
     idx
 }
-pub(crate) unsafe fn map_select_in_pred_rs(
-    m: *mut CMapPreagg,
-    schema_cols: *const SiftColDef,
-    ncols: c_int,
-) -> c_int {
+pub(crate) unsafe fn map_select_in_pred_rs(m: *mut CMapPreagg, schema_cols: *const SiftColDef, ncols: c_int) -> c_int {
     let mut picked: c_int = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
         if m.is_null() || schema_cols.is_null() || ncols <= 0 {
@@ -349,18 +320,10 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
         for i in 0..(dc.nreq.max(0) as usize) {
             let raw = dc.req[i].raw_leaf;
             let phys = or.offer_leaf(raw);
-            let want = if dc.req[i].is_str {
-                u32::from(SIFT_PDIM_DICT32)
-            } else {
-                u32::from(SIFT_PDIM_INT64)
-            };
+            let want = if dc.req[i].is_str { u32::from(SIFT_PDIM_DICT32) } else { u32::from(SIFT_PDIM_INT64) };
             let mut d = sift_agg_preagg_find_dim_kind(cd, phys, want);
             let mut is_month = false;
-            let col_ty = if raw >= 0 {
-                (*(*or.schema).cols.add(raw as usize)).col_type
-            } else {
-                0
-            };
+            let col_ty = if raw >= 0 { (*(*or.schema).cols.add(raw as usize)).col_type } else { 0 };
             if d < 0 && !dc.req[i].is_str && raw >= 0 {
                 let day_kind = crate::map_helpers::preagg_day_dim_for_col(col_ty);
                 if day_kind != 0 {
@@ -371,16 +334,9 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
                 d = sift_agg_preagg_find_cal_dim(o, cd, raw, phys, SIFT_DATEBIN_MONTH, 0, true);
                 is_month = d >= 0
                     && raw >= 0
-                    && crate::map_helpers::preagg_is_month_dim_for_col(
-                        (*cd).dim_kind[d as usize],
-                        col_ty,
-                    );
+                    && crate::map_helpers::preagg_is_month_dim_for_col((*cd).dim_kind[d as usize], col_ty);
             }
-            dbr.req[i] = CMapReqBind {
-                dim: d,
-                phys_leaf: phys,
-                is_month,
-            };
+            dbr.req[i] = CMapReqBind { dim: d, phys_leaf: phys, is_month };
             if d >= 0 {
                 *bound_mask |= 1u32 << (d as u32);
             } else if !dc.req[i].is_str && sift_agg_preagg_zone_const_col_ok(o, raw, phys) {
@@ -424,8 +380,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                         };
                         let phys = mr.pb.db.req[i].phys_leaf;
                         if !rzd[i] {
-                            let zs =
-                                crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.bcx, phys);
+                            let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.bcx, phys);
                             return_on_error!(err, Ok(()));
                             rz[i] = zs;
                             rzd[i] = true;
@@ -443,21 +398,15 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                                 return Ok(());
                             }
                             mr.req_const_null[i] = true;
-                        } else if z.nnull == 0
-                            && zone_has_int_range(z)
-                            && (z.min_bits as i64) == (z.max_bits as i64)
-                        {
+                        } else if z.nnull == 0 && zone_has_int_range(z) && (z.min_bits as i64) == (z.max_bits as i64) {
                             mr.req_const_val[i] = z.min_bits as i64;
                         } else {
                             return Ok(());
                         }
                     }
                     if mr.dim_ctx.ldim >= 0 && mr.pb.db.req[mr.dim_ctx.ldim_req as usize].dim < 0 {
-                        let dim =
-                            &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
-                        if ldim_lookup_impl(dim, mr.req_const_val[mr.dim_ctx.ldim_req as usize])
-                            == 0
-                        {
+                        let dim = &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
+                        if ldim_lookup_impl(dim, mr.req_const_val[mr.dim_ctx.ldim_req as usize]) == 0 {
                             *pruned = true;
                             ok = true;
                             return Ok(());
@@ -519,11 +468,7 @@ pub(crate) unsafe fn sift_agg_map_cell_month_matches(
             return false;
         }
         let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
-        let rpay = if mr.has_count_rows {
-            mr.dist_rpay.as_ptr()
-        } else {
-            mr.rpay.as_ptr()
-        };
+        let rpay = if mr.has_count_rows { mr.dist_rpay.as_ptr() } else { mr.rpay.as_ptr() };
         sift_agg_preagg_cell_range_matches(
             rdim.cast(),
             cd,
@@ -558,12 +503,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
             let mut iv = [0u8; 16];
             if mp.dim_ctx.month_iv_pay >= 0 {
                 let rdim = (*(*mp.u).pipe).dim[mp.range_dim as usize];
-                if !sift_agg_rdim_shift_interval(
-                    rdim.cast(),
-                    mp.dim_ctx.month_iv_pay,
-                    prow,
-                    iv.as_mut_ptr().cast(),
-                ) {
+                if !sift_agg_rdim_shift_interval(rdim.cast(), mp.dim_ctx.month_iv_pay, prow, iv.as_mut_ptr().cast()) {
                     return true;
                 }
             } else {
@@ -573,10 +513,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
             sift_agg_shift_date(d0, iv.as_ptr().cast(), &mut out)
         };
         for c in 0..gr.ncells {
-            let grp = gr
-                .cells
-                .add((c as usize) * csize)
-                .cast::<CSiftPreaggGroupHdr>();
+            let grp = gr.cells.add((c as usize) * csize).cast::<CSiftPreaggGroupHdr>();
             if (&*grp).row_count == 0 || !sift_agg_map_cell_passes(m, o, cd, grp)? {
                 continue;
             }
@@ -590,11 +527,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
                 }
                 continue;
             }
-            let mut cmatch = if mr.range_dim >= 0 && !mr.use_month_cells {
-                nmatch
-            } else {
-                1
-            };
+            let mut cmatch = if mr.range_dim >= 0 && !mr.use_month_cells { nmatch } else { 1 };
             if mr.use_month_cells && !sift_agg_map_cell_month_matches(m, cd, grp, &mut cmatch) {
                 continue;
             }
@@ -613,10 +546,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_agg_map_dim_ldim_first(
-    m: *const CMapPreagg,
-    grp: *const CSiftPreaggGroupHdr,
-) -> u32 {
+pub(crate) unsafe fn sift_agg_map_dim_ldim_first(m: *const CMapPreagg, grp: *const CSiftPreaggGroupHdr) -> u32 {
     if m.is_null() || grp.is_null() {
         return 0;
     }
@@ -626,11 +556,7 @@ pub(crate) unsafe fn sift_agg_map_dim_ldim_first(
         let rb = &mr.pb.db.req[lreq];
         let dim = &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
         if rb.dim < 0 {
-            return if mr.req_const_null[lreq] {
-                0
-            } else {
-                ldim_lookup_impl(dim, mr.req_const_val[lreq])
-            };
+            return if mr.req_const_null[lreq] { 0 } else { ldim_lookup_impl(dim, mr.req_const_val[lreq]) };
         }
         if ((gr.dim_null_mask >> (rb.dim as u32)) & 1) != 0 {
             return 0;

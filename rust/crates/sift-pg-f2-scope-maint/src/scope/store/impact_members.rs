@@ -135,11 +135,7 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
             sift_pg_base::guard::opt_slice(chunks_ptr, usize::from(total_chunks)),
         );
         let key_at = |idx: u32| -> i64 {
-            if !part_keys.is_null() {
-                *part_keys.add(idx as usize)
-            } else {
-                (*edits.add(idx as usize)).key
-            }
+            if !part_keys.is_null() { *part_keys.add(idx as usize) } else { (*edits.add(idx as usize)).key }
         };
         let (mut dirty, mut visits) = (0u32, 0u32);
         if (nkeys as usize) < nkc {
@@ -165,11 +161,7 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
                     if ch.key_lo > key {
                         break;
                     }
-                    let already = if !chunk_dirty.is_null() {
-                        *chunk_dirty.add(c)
-                    } else {
-                        seen[c]
-                    };
+                    let already = if !chunk_dirty.is_null() { *chunk_dirty.add(c) } else { seen[c] };
                     if ch.key_hi >= key && !already {
                         if !chunk_dirty.is_null() {
                             *chunk_dirty.add(c) = true;
@@ -188,9 +180,8 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
                 let c = usize::from(c_u16);
                 let ch = &chunks[c];
                 visits += 1;
-                let lo = sift_host::sort::partition_point_usize(0, nkeys as usize, |mid| {
-                    key_at(mid as u32) < ch.key_lo
-                }) as u32;
+                let lo = sift_host::sort::partition_point_usize(0, nkeys as usize, |mid| key_at(mid as u32) < ch.key_lo)
+                    as u32;
                 if lo < nkeys && key_at(lo) <= ch.key_hi {
                     if !chunk_dirty.is_null() {
                         *chunk_dirty.add(c) = true;
@@ -237,11 +228,7 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
 /* ---- members.c ---- */
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_rs_f2b_member_probes_get(reset: bool) -> i64 {
-    if reset {
-        MEMBER_PROBES.swap(0, Ordering::Relaxed) as i64
-    } else {
-        MEMBER_PROBES.load(Ordering::Relaxed) as i64
-    }
+    if reset { MEMBER_PROBES.swap(0, Ordering::Relaxed) as i64 } else { MEMBER_PROBES.load(Ordering::Relaxed) as i64 }
 }
 #[inline]
 fn member_key_at(keys: &[i64], i: usize) -> i64 {
@@ -261,19 +248,10 @@ pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64
         let first = member_key_at(keys, 0) as u64;
         let offset = (key as u64).wrapping_sub(first);
         if (member_key_at(keys, hi) as u64).wrapping_sub(first) == hi as u64 {
-            return if offset <= hi as u64 {
-                keys_ptr.add(offset as usize)
-            } else {
-                ptr::null()
-            };
+            return if offset <= hi as u64 { keys_ptr.add(offset as usize) } else { ptr::null() };
         }
-        let lo =
-            sift_host::sort::partition_point_usize(0, hi, |mid| member_key_at(keys, mid) < key);
-        if member_key_at(keys, lo) == key {
-            keys_ptr.add(lo)
-        } else {
-            ptr::null()
-        }
+        let lo = sift_host::sort::partition_point_usize(0, hi, |mid| member_key_at(keys, mid) < key);
+        if member_key_at(keys, lo) == key { keys_ptr.add(lo) } else { ptr::null() }
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_member_add(
@@ -300,16 +278,8 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
         if r.last.weight > 0 {
             sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)?;
         }
-        let group = if r.by_key {
-            (key_ptr.offset_from(r.keys)) as u32
-        } else {
-            0
-        };
-        r.last = CSiftF2MemberRow {
-            id: member,
-            group,
-            weight: 1,
-        };
+        let group = if r.by_key { (key_ptr.offset_from(r.keys)) as u32 } else { 0 };
+        r.last = CSiftF2MemberRow { id: member, group, weight: 1 };
         (*r.out.add(group as usize)).n += 1;
         r.key = key_val;
         Ok(true)
@@ -365,8 +335,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
             let d = {
                 let mut __ho_val = 0usize;
                 let output = &mut __ho_val;
-                (sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output))
-                    .map(|()| __ho_val)
+                (sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output)).map(|()| __ho_val)
             }?;
             {
                 let m = &mut *r.out.add(row.group as usize);
@@ -394,19 +363,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
     out: *mut CScopeMemberArrays,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_f2b_hook_key_members_exec(
-            heap,
-            index,
-            summary,
-            ord,
-            snap,
-            km,
-            keys,
-            nkeys,
-            member_type,
-            by_key,
-            out,
-        )
+        sift_f2b_hook_key_members_exec(heap, index, summary, ord, snap, km, keys, nkeys, member_type, by_key, out)
     }
 }
 

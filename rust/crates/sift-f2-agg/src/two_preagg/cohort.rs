@@ -6,8 +6,8 @@
 //! - Distinct ref capacity (`dist_ref_capacity`) and per-arm `WholeGenSet` (`whole_gens`/`whole_ht`).
 
 use crate::f2_root::check_aux_preagg::{
-    PDIM_MONTH, PDIST_DICT_BM, PDIST_I64_COUNTED, PDIST_I64_DELTA, PDIST_I64_DELTA_C,
-    PDIST_I64_FIXED, PDIST_I64_LIST, PDIST_INLINE_I64, PDIST_INLINE_U32, PDIST_U32_LIST,
+    PDIM_MONTH, PDIST_DICT_BM, PDIST_I64_COUNTED, PDIST_I64_DELTA, PDIST_I64_DELTA_C, PDIST_I64_FIXED, PDIST_I64_LIST,
+    PDIST_INLINE_I64, PDIST_INLINE_U32, PDIST_U32_LIST,
 };
 use std::collections::HashSet;
 
@@ -113,11 +113,7 @@ pub fn live_data_blocks(
 
 #[inline]
 fn cube_read_cells(cells: f64, blocks: u32, lead_keys: u32, lead_sel: f64) -> f64 {
-    let kpb = if blocks > 0 {
-        f64::from(lead_keys) / f64::from(blocks)
-    } else {
-        0.0
-    };
+    let kpb = if blocks > 0 { f64::from(lead_keys) / f64::from(blocks) } else { 0.0 };
     if kpb <= 0.0 || lead_sel >= 1.0 {
         return cells;
     }
@@ -150,13 +146,7 @@ pub fn eval_stored_arm_cubes(
         return false;
     }
     let fixed_blocks = meta_slab_end.min(total_blocks);
-    let data_blocks = live_data_blocks(
-        total_derived_bytes,
-        sample_part_bytes,
-        total_blocks,
-        fixed_blocks,
-        blcksz,
-    );
+    let data_blocks = live_data_blocks(total_derived_bytes, sample_part_bytes, total_blocks, fixed_blocks, blcksz);
     let parts = (total_derived_bytes / sample_part_bytes).max(1.0);
     // Reading a narrow time slice of a multi-part index touches the root
     // metadata page plus a small directory head and per-part metadata
@@ -190,11 +180,7 @@ pub fn eval_stored_arm_cubes(
 #[inline]
 pub fn cohort_star_sel_with_route_share(star_sel: f64, route_share: f64) -> f64 {
     let sel = star_sel.clamp(0.0, 1.0);
-    if route_share > 0.0 && route_share < 1.0 {
-        sel.max((route_share * 0.25).clamp(0.0, 1.0))
-    } else {
-        sel
-    }
+    if route_share > 0.0 && route_share < 1.0 { sel.max((route_share * 0.25).clamp(0.0, 1.0)) } else { sel }
 }
 
 /// Plan-time stored-vs-stream decision (`two_preagg_cohort.c:sift_f2_preagg_cohort_worth_stored`).
@@ -217,8 +203,7 @@ pub fn cohort_worth_stored_decision(
     }
     let stream_cost = stream_blocks * (0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST
         + star_sel * base_rows * range_share * (TWO_STREAM_ROW_COST + dead_probe_cost);
-    let stored_cost =
-        stored_read_work(pages, decode_work) * PREAGG_STORED_WORK_COST + streamed * stream_cost;
+    let stored_cost = stored_read_work(pages, decode_work) * PREAGG_STORED_WORK_COST + streamed * stream_cost;
     stored_cost <= stream_cost
 }
 
@@ -254,13 +239,7 @@ pub fn match_pair_rollup_dims(
             dim_map[d] = -1;
             continue;
         }
-        let hit = find_unused_dim(
-            rcd_leaves,
-            rcd_kinds,
-            used,
-            i32::from(cd_leaves[d]),
-            cd_kinds[d],
-        );
+        let hit = find_unused_dim(rcd_leaves, rcd_kinds, used, i32::from(cd_leaves[d]), cd_kinds[d]);
         if hit < 0 {
             return None;
         }
@@ -309,11 +288,7 @@ pub struct RollupCellIndex {
 impl RollupCellIndex {
     pub fn new(ndims: usize, nrcells: usize) -> Self {
         let ndims = ndims.min(16);
-        let cap = if nrcells == 0 {
-            0
-        } else {
-            nrcells.saturating_mul(2).next_power_of_two().max(16)
-        };
+        let cap = if nrcells == 0 { 0 } else { nrcells.saturating_mul(2).next_power_of_two().max(16) };
         Self {
             ndims,
             slots: vec![0u32; cap],
@@ -326,11 +301,7 @@ impl RollupCellIndex {
     #[cold]
     #[inline(never)]
     fn grow(&mut self) {
-        let new_cap = if self.slots.is_empty() {
-            16
-        } else {
-            self.slots.len() * 2
-        };
+        let new_cap = if self.slots.is_empty() { 16 } else { self.slots.len() * 2 };
         let mut new_slots = vec![0u32; new_cap];
         let mask = new_cap - 1;
         for (idx, entry) in self.entries.iter().enumerate() {

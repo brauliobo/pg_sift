@@ -3,8 +3,8 @@ use crate::build::choices::sift_rs_col_choices_say;
 #[cfg(feature = "testing")]
 use crate::build::pg::choices_par::peak_begin;
 use crate::build::pg::ops::{
-    SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN, SIFT_TEST_PHASE_COL_TAIL,
-    build_env_info, pg_rel_nblocks, pg_test_phase_wait,
+    SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN, SIFT_TEST_PHASE_COL_TAIL, build_env_info,
+    pg_rel_nblocks, pg_test_phase_wait,
 };
 use crate::col::scope::decl::sift_rs_scope_resolve;
 use crate::col::scope::journal::sift_rs_scope_start;
@@ -74,9 +74,7 @@ impl F1IndexBuild {
                 ERRCODE_FEATURE_NOT_SUPPORTED,
                 "sift_col indexes require a heap table",
                 None,
-                Some(
-                    "Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.",
-                ),
+                Some("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT."),
             );
         }
         unsafe { pg::list_lookup_format1(index.cast()) }?;
@@ -86,16 +84,7 @@ impl F1IndexBuild {
             sift_rs_conn_auto(heap, index)?;
             sift_rs_conn_route_check_parents(heap, index, 1)?;
             sift_rs_conn_lifecycle(0, heap, index)?;
-            sift_rs_scope_resolve(
-                heap,
-                index,
-                false,
-                if is_conc {
-                    SIFT_JOURNAL_DEFER
-                } else {
-                    SIFT_JOURNAL_PLAIN
-                },
-            )?;
+            sift_rs_scope_resolve(heap, index, false, if is_conc { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN })?;
             sift_rs_scope_precheck(heap, index)?;
         }
         #[cfg(feature = "testing")]

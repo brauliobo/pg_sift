@@ -3,9 +3,7 @@ use crate::common::opt_slice;
 use crate::consts::{FLOAT8OID, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM};
 use crate::group::cmp::CSiftArena;
 use crate::host::{par_rows_array, par_serial, sift_rs_par_affine_holds};
-use crate::par::derive::{
-    CColView, CParLoad, CSiftStrRef, par_fill_int_src, par_fill_str_src, par_str_at,
-};
+use crate::par::derive::{CColView, CParLoad, CSiftStrRef, par_fill_int_src, par_fill_str_src, par_str_at};
 use crate::par::distinct::CSiftParDistinctBatch;
 use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, set_dict_batch_hint};
 use crate::par::rows::{CSiftParRowsBatch, SIFT_PAR_ROWS_MAX_KEYS};
@@ -16,8 +14,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::{
-    pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids,
-    pack_wide_sum_hi,
+    pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi,
 };
 const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 use crate::host::{sift_pin_slot_job, sift_pin_win_slot};
@@ -62,10 +59,7 @@ unsafe fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: *mut CSiftStrRe
                 let r = w * 64 + (bits.trailing_zeros() as usize);
                 bits &= bits - 1;
                 *dst.add(idx) = if *cv.isnull.add(r) != 0 {
-                    CSiftStrRef {
-                        p: ptr::null(),
-                        len: SIFT_STR_NULL,
-                    }
+                    CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL }
                 } else {
                     par_str_at(ld, cv, r)
                 };
@@ -102,9 +96,7 @@ pub unsafe fn sift_rs_par_grp_fill(
         let o = &mut *out;
         let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
-        let Some(nact) =
-            load_granule_knulls(sh, win, lo, sc, err, shape.gs.has_knulls, &mut ld, &mut kn)
-        else {
+        let Some(nact) = load_granule_knulls(sh, win, lo, sc, err, shape.gs.has_knulls, &mut ld, &mut kn) else {
             return false;
         };
         if nact == 0 {
@@ -155,16 +147,11 @@ pub unsafe fn sift_rs_par_grp_fill(
         }
         for j in 0..(shape.nk.max(0) as usize) {
             if ((shape.gs.strs >> j) & 1) != 0 {
-                let s =
-                    par_rows_array(sc, nact, size_of::<CSiftStrRef>(), err).cast::<CSiftStrRef>();
+                let s = par_rows_array(sc, nact, size_of::<CSiftStrRef>(), err).cast::<CSiftStrRef>();
                 if s.is_null() {
                     return false;
                 }
-                par_fill_str_src(
-                    ptr::addr_of!(shape.key_src[j]).cast(),
-                    ptr::addr_of!(ld).cast(),
-                    s,
-                );
+                par_fill_str_src(ptr::addr_of!(shape.key_src[j]).cast(), ptr::addr_of!(ld).cast(), s);
                 o.str_vals[j] = s;
             } else {
                 let k = par_rows_array(sc, nact, 8, err).cast::<u64>();
@@ -190,10 +177,7 @@ pub unsafe fn sift_rs_par_grp_fill(
             o.key[shape.nk as usize] = kn;
         }
         if spec.affine && !sift_rs_par_affine_holds(spec.aff_lo, spec.aff_hi, o.key[0], kn, nact) {
-            return par_serial(
-                err,
-                c"a first key out of the range of the keys elided".as_ptr(),
-            );
+            return par_serial(err, c"a first key out of the range of the keys elided".as_ptr());
         }
         let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
         let nw = (ld.n as usize).div_ceil(64);
@@ -208,9 +192,7 @@ pub unsafe fn sift_rs_par_grp_fill(
                     return false;
                 }
                 m += 1;
-            } else if (a.kind == SAGG_SUM || a.kind == SAGG_AVG)
-                && ((shape.gs.float_sums >> m) & 1) != 0
-            {
+            } else if (a.kind == SAGG_SUM || a.kind == SAGG_AVG) && ((shape.gs.float_sums >> m) & 1) != 0 {
                 let cv = &*ld.cv.add(shape.sum_src[m].at as usize);
                 let mut ws = [ptr::null_mut::<u64>(); 4];
                 for (k, wslot) in ws.iter_mut().enumerate() {
@@ -232,14 +214,9 @@ pub unsafe fn sift_rs_par_grp_fill(
                 );
                 m += 4;
             } else if a.kind == SAGG_SUM || a.kind == SAGG_AVG {
-                let Some((sm, ct)) = fill_sum_pair_checked(
-                    shape,
-                    m,
-                    &ld,
-                    sc,
-                    c"an argument with no value".as_ptr(),
-                    err,
-                ) else {
+                let Some((sm, ct)) =
+                    fill_sum_pair_checked(shape, m, &ld, sc, c"an argument with no value".as_ptr(), err)
+                else {
                     return false;
                 };
                 o.arg[m] = sm;
@@ -301,9 +278,7 @@ pub unsafe fn sift_rs_par_dist_fill(
         let out = &mut *b;
         let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
-        let Some(nact) =
-            load_granule_knulls(sh, win, lo, sc, err, shape.dist_knulls, &mut ld, &mut kn)
-        else {
+        let Some(nact) = load_granule_knulls(sh, win, lo, sc, err, shape.dist_knulls, &mut ld, &mut kn) else {
             return false;
         };
         if nact == 0 {
@@ -311,21 +286,13 @@ pub unsafe fn sift_rs_par_dist_fill(
         }
         let mut wd = 0usize;
         for i in 0..(shape.nk.max(0) as usize) {
-            let elem_sz = if shape.ktext[i] {
-                size_of::<CSiftStrRef>()
-            } else {
-                8
-            };
+            let elem_sz = if shape.ktext[i] { size_of::<CSiftStrRef>() } else { 8 };
             let buf = par_rows_array(sc, nact, elem_sz, err);
             if buf.is_null() {
                 return false;
             }
             if shape.ktext[i] {
-                par_fill_str_src(
-                    ptr::addr_of!(shape.key_src[i]).cast(),
-                    ptr::addr_of!(ld).cast(),
-                    buf.cast(),
-                );
+                par_fill_str_src(ptr::addr_of!(shape.key_src[i]).cast(), ptr::addr_of!(ld).cast(), buf.cast());
                 out.kstr = buf.cast();
             } else {
                 let mut sn = false;
@@ -342,10 +309,7 @@ pub unsafe fn sift_rs_par_dist_fill(
                     return par_serial(err, c"a timestamp with no field to extract".as_ptr());
                 }
                 if sn && kn.is_null() {
-                    return par_serial(
-                        err,
-                        c"a NULL integer key when max key slots are full".as_ptr(),
-                    );
+                    return par_serial(err, c"a NULL integer key when max key slots are full".as_ptr());
                 }
                 out.key[wd] = buf.cast();
                 wd += 1;
@@ -384,8 +348,7 @@ pub unsafe fn sift_rs_par_dist_fill(
         if !shape.ds.novalue {
             let cv = &*ld.cv.add(shape.val_at as usize);
             if shape.ds.vstr {
-                let s =
-                    par_rows_array(sc, nact, size_of::<CSiftStrRef>(), err).cast::<CSiftStrRef>();
+                let s = par_rows_array(sc, nact, size_of::<CSiftStrRef>(), err).cast::<CSiftStrRef>();
                 if s.is_null() {
                     return false;
                 }
@@ -459,12 +422,7 @@ pub unsafe fn sift_rs_par_rows_fill(
         }
         let nw = (ld.n as usize).div_ceil(64);
         let act_s = crate::guard::opt_slice(ld.active, nw);
-        pack_rows_tids(
-            ld.n,
-            act_s,
-            sift_pin_slot_job(sl.cast()),
-            crate::guard::opt_slice_mut(tid, nact as usize),
-        );
+        pack_rows_tids(ld.n, act_s, sift_pin_slot_job(sl.cast()), crate::guard::opt_slice_mut(tid, nact as usize));
         for j in 0..nk {
             let cv = &*ld.cv.add(shape.rkey_at[j] as usize);
             if shape.rs.is_str[j] {

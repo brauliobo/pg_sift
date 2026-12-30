@@ -1,11 +1,8 @@
-use super::collect::{
-    admit_holder, inline_extents_of, movable_part, part_blocks_try, part_open_try, tail_add,
-};
+use super::collect::{admit_holder, inline_extents_of, movable_part, part_blocks_try, part_open_try, tail_add};
 use super::prims::{
-    CTail, CTailItem, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_HELD, SIFT_SCOPEREF_LINEAGE,
-    SIFT_SCOPEREF_LIVE, TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_scope_extent_open_try,
-    sift_f2s3_tail_scope_root_read_try, sift_f2s3_tail_xform_root_try,
+    CTail, CTailItem, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_HELD, SIFT_SCOPEREF_LINEAGE, SIFT_SCOPEREF_LIVE,
+    TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mf_scopes_try,
+    sift_f2s3_tail_scope_extent_open_try, sift_f2s3_tail_scope_root_read_try, sift_f2s3_tail_xform_root_try,
 };
 use crate::f2::consts::{SEC_SCOPE_ROOT, SEC_TRANSFORM_EVENT};
 use crate::f2::storage::abi::base::pg_free;
@@ -17,16 +14,12 @@ use crate::f2::storage::part::base::read::sift_part_section;
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::tail_plan::Extent;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn add_scopes(
-    rel: *mut HostRel,
-    t: &mut CTail,
-    high_water: u32,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn add_scopes(rel: *mut HostRel, t: &mut CTail, high_water: u32) -> Result<(), SiftError> {
     unsafe {
         let mut nrefs: c_int = 0;
         let mut refs_ptr = ptr::null_mut();
@@ -34,11 +27,7 @@ pub(super) unsafe fn add_scopes(
         let res = (|| -> Result<(), SiftError> {
             let nr = usize::try_from(nrefs).unwrap_or(0);
             let refs = opt_slice(refs_ptr, nr);
-            let start_i = if t.resume.is_null() {
-                0
-            } else {
-                usize::try_from((*t.resume).scope).unwrap_or(0)
-            };
+            let start_i = if t.resume.is_null() { 0 } else { usize::try_from((*t.resume).scope).unwrap_or(0) };
             for (i, sref) in refs.iter().enumerate().skip(start_i) {
                 let resuming = !t.resume.is_null();
                 if resuming {
@@ -49,24 +38,15 @@ pub(super) unsafe fn add_scopes(
                     }
                     r.scope += 1;
                 }
-                let mask = if resuming {
-                    SIFT_SCOPEREF_HELD
-                } else {
-                    SIFT_SCOPEREF_LIVE
-                };
+                let mask = if resuming { SIFT_SCOPEREF_HELD } else { SIFT_SCOPEREF_LIVE };
                 if (sref.flags & mask) == 0 || sref.header_blk == INVALID_BLOCK_NUMBER {
                     continue;
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
-                let open_res =
-                (|| -> Result<(*mut CSiftPart, *mut Extent, usize, *const c_void), SiftError> {
-                    let part =  part_open_try(rel, sref.header_blk, sref.meta_gen, 0)? ;
-                    let (ext, n) = if resuming {
-                        (ptr::null_mut(), 0)
-                    } else {
-                         part_blocks_try(part)?
-                    };
-                    let root =  sift_part_section(part, SEC_SCOPE_ROOT) ;
+                let open_res = (|| -> Result<(*mut CSiftPart, *mut Extent, usize, *const c_void), SiftError> {
+                    let part = part_open_try(rel, sref.header_blk, sref.meta_gen, 0)?;
+                    let (ext, n) = if resuming { (ptr::null_mut(), 0) } else { part_blocks_try(part)? };
+                    let root = sift_part_section(part, SEC_SCOPE_ROOT);
                     Ok((part, ext, n, root.cast()))
                 })();
                 drop(_mcxt);
@@ -79,11 +59,7 @@ pub(super) unsafe fn add_scopes(
                     inline_extents: inline_extents_of(pr),
                     ..CTailItem::default()
                 };
-                let need_scope_holder = if resuming {
-                    (*t.resume).chunk == 0
-                } else {
-                    true
-                };
+                let need_scope_holder = if resuming { (*t.resume).chunk == 0 } else { true };
                 if need_scope_holder {
                     if !admit_holder(t, part, 0) {
                         (*t.resume).scope = i as i32;
@@ -103,11 +79,7 @@ pub(super) unsafe fn add_scopes(
                             if ok {
                                 let lres = (|| -> Result<(), SiftError> {
                                     let ndir = rv.dir_hdr.ndir;
-                                    let start_j = if resuming {
-                                        (*t.resume).chunk.saturating_sub(1)
-                                    } else {
-                                        0
-                                    };
+                                    let start_j = if resuming { (*t.resume).chunk.saturating_sub(1) } else { 0 };
                                     let extra = 1 + u64::try_from(pr.nextlist_pages).unwrap_or(0);
                                     for j in start_j..ndir {
                                         let at_limit = resuming && t.n == (*t.resume).limit;
@@ -123,11 +95,8 @@ pub(super) unsafe fn add_scopes(
                                             paused = true;
                                             return Ok(());
                                         }
-                                        let (cext, cn) = if resuming {
-                                            (ptr::null_mut(), 0)
-                                        } else {
-                                            part_blocks_try(ep)?
-                                        };
+                                        let (cext, cn) =
+                                            if resuming { (ptr::null_mut(), 0) } else { part_blocks_try(ep)? };
                                         let mut ci = item;
                                         ci.scope_ord = c_int::from(SIFT_SCOPE_LINEAGE_ORD);
                                         ci.scope_slot = j;
@@ -158,7 +127,8 @@ pub(super) unsafe fn add_scopes(
                         part,
                         root.cast(),
                         &mut chunks_ptr,
-                        &mut count))?;
+                        &mut count
+                    ))?;
                     let nexts = pr.hdr.total_extents as usize;
                     for ex in opt_slice(pr.extents, nexts) {
                         item.scope_root_blocks += u64::from(ex.nblocks);
@@ -178,7 +148,8 @@ pub(super) unsafe fn add_scopes(
                         let mut tmp_cx = ptr::null_mut();
                         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
                             c"sift tail scope chunk".as_ptr(),
-                            &mut tmp_cx))?;
+                            &mut tmp_cx
+                        ))?;
                         let tmp_guard = sift_pg_base::pg::PgMemCtx::from_raw(tmp_cx);
                         let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
                         let at_limit = resuming && t.n == (*t.resume).limit;
@@ -186,19 +157,13 @@ pub(super) unsafe fn add_scopes(
                         if !at_limit {
                             sift_pg_base::host_result!(sift_f2s3_tail_scope_extent_open_try(rel, ce, &mut chunk))?;
                         }
-                        let extra = item.scope_root_blocks
-                            + 1
-                            + u64::try_from(pr.nextlist_pages).unwrap_or(0);
+                        let extra = item.scope_root_blocks + 1 + u64::try_from(pr.nextlist_pages).unwrap_or(0);
                         if !admit_holder(t, chunk, extra) {
                             (*t.resume).scope = i as i32;
                             (*t.resume).chunk = j + 1;
                             return Ok(());
                         }
-                        let (cext, cn) = if resuming {
-                            (ptr::null_mut(), 0)
-                        } else {
-                            part_blocks_try(chunk)?
-                        };
+                        let (cext, cn) = if resuming { (ptr::null_mut(), 0) } else { part_blocks_try(chunk)? };
                         let mut ci = item;
                         ci.generation = ce.chunk_gen;
                         ci.scope_header = (*chunk).header_blk;

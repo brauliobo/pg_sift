@@ -6,8 +6,7 @@ use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use sift_f2_cube::shape::{
-    scope_day_of, scope_day_start, scope_month_end, scope_month_of, scope_month_start,
-    scope_year_of,
+    scope_day_of, scope_day_start, scope_month_end, scope_month_of, scope_month_start, scope_year_of,
 };
 
 use crate::two_scope::USECS_PER_DAY;
@@ -132,18 +131,10 @@ pub fn subset_sorted_i64(sub: &[i64], sup: &[i64]) -> bool {
 
 /// Intersects sorted unique `named` and `got` arrays, returning matching keys and
 /// (when `want_got_idx`) their matching indices in `got`.
-pub fn intersect_sorted_keys(
-    named: &[i64],
-    got: &[i64],
-    want_got_idx: bool,
-) -> (Vec<i64>, Vec<usize>) {
+pub fn intersect_sorted_keys(named: &[i64], got: &[i64], want_got_idx: bool) -> (Vec<i64>, Vec<usize>) {
     let cap = named.len().min(got.len());
     let mut keys = Vec::with_capacity(cap);
-    let mut got_idx = if want_got_idx {
-        Vec::with_capacity(cap)
-    } else {
-        Vec::new()
-    };
+    let mut got_idx = if want_got_idx { Vec::with_capacity(cap) } else { Vec::new() };
     let mut ni = named.iter().copied().peekable();
     let mut gi = got.iter().copied().enumerate().peekable();
     while let (Some(&nv), Some(&(j, gv))) = (ni.peek(), gi.peek()) {
@@ -283,31 +274,18 @@ pub const fn eval_tz_to_ts_dst(
     } else {
         return (BOUND_OK, from1 + off1, upper);
     };
-    let plus1 = if (!upper && strat == BT_GREATER) || (upper && strat == BT_LESS_EQUAL) {
-        1
-    } else {
-        0
-    };
+    let plus1 = if (!upper && strat == BT_GREATER) || (upper && strat == BT_LESS_EQUAL) { 1 } else { 0 };
     (BOUND_OK, t + plus1, upper)
 }
 
 /// Evaluates an infinite bound (`neg_inf` or `pos_inf`) for `eval_bound`.
 #[inline]
-pub const fn eval_inf_bound(
-    neg_inf: bool,
-    is_date_col: bool,
-    strat: i32,
-    upper: bool,
-) -> (i32, i64, bool) {
+pub const fn eval_inf_bound(neg_inf: bool, is_date_col: bool, strat: i32, upper: bool) -> (i32, i64, bool) {
     if neg_inf {
         if strat == BT_LESS {
             return (BOUND_EMPTY, 0, false);
         }
-        let v = if strat == BT_GREATER_EQUAL {
-            i64::MIN
-        } else {
-            i64::MIN + 1
-        };
+        let v = if strat == BT_GREATER_EQUAL { i64::MIN } else { i64::MIN + 1 };
         return (BOUND_OK, v, false);
     }
     if strat == BT_GREATER {
@@ -324,20 +302,11 @@ pub const fn eval_inf_bound(
 #[inline]
 pub const fn eval_date_col_bound(is_date_bound: bool, raw_val: i64, strat: i32) -> (i32, i64) {
     let day_bound = if is_date_bound {
-        raw_val
-            + if strat == BT_GREATER || strat == BT_LESS_EQUAL {
-                1
-            } else {
-                0
-            }
+        raw_val + if strat == BT_GREATER || strat == BT_LESS_EQUAL { 1 } else { 0 }
     } else {
         let fd = raw_val / USECS_PER_DAY - if raw_val % USECS_PER_DAY < 0 { 1 } else { 0 };
         let exact = raw_val == fd * USECS_PER_DAY;
-        if strat == BT_GREATER || strat == BT_LESS_EQUAL || !exact {
-            fd + 1
-        } else {
-            fd
-        }
+        if strat == BT_GREATER || strat == BT_LESS_EQUAL || !exact { fd + 1 } else { fd }
     };
     match day_bound.checked_mul(USECS_PER_DAY) {
         Some(v) => (BOUND_OK, v),
@@ -351,13 +320,9 @@ pub const fn check_date_utc_bucket_safe(grain: u32, bucket: i32, t0: i64, t1: i6
     match grain {
         GRAIN_DAY => scope_day_of(t0) == bucket,
         GRAIN_WEEK => week_day(scope_day_of(t0)) == bucket && week_day(scope_day_of(t1)) == bucket,
-        GRAIN_YEAR => {
-            scope_year_of(scope_month_of(t0)) == bucket
-                && scope_year_of(scope_month_of(t1)) == bucket
-        }
+        GRAIN_YEAR => scope_year_of(scope_month_of(t0)) == bucket && scope_year_of(scope_month_of(t1)) == bucket,
         GRAIN_QUARTER => {
-            quarter_of_month(scope_month_of(t0)) == bucket
-                && quarter_of_month(scope_month_of(t1)) == bucket
+            quarter_of_month(scope_month_of(t0)) == bucket && quarter_of_month(scope_month_of(t1)) == bucket
         }
         _ => scope_month_of(t0) == bucket && scope_month_of(t1) == bucket,
     }
@@ -451,11 +416,7 @@ pub(crate) fn lc_eval_filter(f: LcFilterDescC, str_ids: &[i32; SIFT_SLC_MAX_STR]
 #[inline]
 pub const fn lc_bucket_of(month: i32, grain: u32) -> i32 {
     if grain == GRAIN_YEAR {
-        if month >= 0 {
-            month / 12
-        } else {
-            (month - 11) / 12
-        }
+        if month >= 0 { month / 12 } else { (month - 11) / 12 }
     } else if grain == GRAIN_QUARTER {
         quarter_of_month(month)
     } else {
@@ -468,11 +429,7 @@ pub const fn lc_bucket_of_ex(time_b: i32, grain: u32, is_day: bool) -> i32 {
     if is_day && grain == GRAIN_DAY {
         return time_b;
     }
-    let month = if is_day {
-        scope_month_of(scope_day_start(time_b))
-    } else {
-        time_b
-    };
+    let month = if is_day { scope_month_of(scope_day_start(time_b)) } else { time_b };
     lc_bucket_of(month, grain)
 }
 
@@ -524,9 +481,7 @@ pub struct FoldCellsArgs<'a0, 'a1, 'a2, 'a3> {
 }
 #[inline]
 pub fn lc_passes_where(filters: &[LcFilterDescC], str_id: &[i32; SIFT_SLC_MAX_STR]) -> bool {
-    filters
-        .iter()
-        .all(|f| !f.is_where || f.op == SLC_FLT_VAL_NOT_NULL || lc_eval_filter(*f, str_id))
+    filters.iter().all(|f| !f.is_where || f.op == SLC_FLT_VAL_NOT_NULL || lc_eval_filter(*f, str_id))
 }
 
 #[inline]
@@ -573,11 +528,7 @@ impl ListCubeExecTable {
     ) -> usize {
         let mut gk = LcGroupKeyC {
             scope_key: if by_key { scope_key } else { 0 },
-            bucket: if by_month {
-                lc_bucket_of_ex(time_b, grain, is_day)
-            } else {
-                0
-            },
+            bucket: if by_month { lc_bucket_of_ex(time_b, grain, is_day) } else { 0 },
             str_id: [-1; SIFT_SLC_MAX_STR],
         };
         for (s, &gs) in group_strs.iter().enumerate().take(SIFT_SLC_MAX_STR) {
@@ -590,8 +541,7 @@ impl ListCubeExecTable {
         }
         let idx = self.keys.len();
         self.keys.push(gk);
-        self.aggs
-            .resize(self.aggs.len() + self.naggs, LcAggAccC::default());
+        self.aggs.resize(self.aggs.len() + self.naggs, LcAggAccC::default());
         self.index.insert(gk, idx);
         idx
     }
@@ -625,34 +575,25 @@ impl ListCubeExecTable {
                 }
                 if a.fclause > 0 {
                     let fidx = (a.fclause - 1) as usize;
-                    if fidx >= args.filters.len() || !lc_eval_filter(args.filters[fidx], &c.str_id)
-                    {
+                    if fidx >= args.filters.len() || !lc_eval_filter(args.filters[fidx], &c.str_id) {
                         continue;
                     }
                 }
                 let acc = &mut self.aggs[base + j];
-                if a.attno >= LC_ATT_ELEM_VAL_NN_BASE
-                    && (a.attno - LC_ATT_ELEM_VAL_NN_BASE) < (SIFT_SLC_MAX_VAL as i32)
+                if a.attno >= LC_ATT_ELEM_VAL_NN_BASE && (a.attno - LC_ATT_ELEM_VAL_NN_BASE) < (SIFT_SLC_MAX_VAL as i32)
                 {
                     let vidx = (a.attno - LC_ATT_ELEM_VAL_NN_BASE) as usize;
                     acc.cnt = acc.cnt.wrapping_add(c.val_count[vidx]);
                 } else if a.kind == 0 {
                     acc.cnt = acc.cnt.wrapping_add(c.elem_count);
-                } else if a.kind == 1 && a.attno >= 100 && a.attno < 100 + (SIFT_SLC_MAX_STR as i32)
-                {
+                } else if a.kind == 1 && a.attno >= 100 && a.attno < 100 + (SIFT_SLC_MAX_STR as i32) {
                     let sidx = (a.attno - 100) as usize;
                     if c.str_id[sidx] >= 0 {
                         acc.cnt = acc.cnt.wrapping_add(c.elem_count);
                     }
                 } else if a.attno >= 0 && (a.attno as usize) < SIFT_SLC_MAX_VAL {
                     let vidx = a.attno as usize;
-                    lc_fold_val_stats(
-                        acc,
-                        c.val_count[vidx],
-                        c.val_sum[vidx],
-                        c.val_min[vidx],
-                        c.val_max[vidx],
-                    );
+                    lc_fold_val_stats(acc, c.val_count[vidx], c.val_sum[vidx], c.val_min[vidx], c.val_max[vidx]);
                 }
             }
         }
@@ -683,9 +624,7 @@ impl ListCubeExecTable {
         }: FoldPfCellsArgs<'_, '_, '_, '_, '_>,
         skip_null_sub_dist_fact: bool,
     ) -> bool {
-        let want_dist_mem = agg_descs
-            .iter()
-            .any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
+        let want_dist_mem = agg_descs.iter().any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
         for c in cells {
             if c.group_idx != lc_group_idx
                 || c.str_mask != str_mask
@@ -700,9 +639,7 @@ impl ListCubeExecTable {
             {
                 return false;
             }
-            let row_idx = self.slot_for(
-                scope_key, c.day, &c.str_id, by_key, by_month, grain, true, group_strs,
-            );
+            let row_idx = self.slot_for(scope_key, c.day, &c.str_id, by_key, by_month, grain, true, group_strs);
             if want_dist_mem {
                 if self.distinct_members.len() <= row_idx {
                     self.distinct_members.resize_with(row_idx + 1, HashSet::new);
@@ -726,9 +663,7 @@ impl ListCubeExecTable {
                         _ => c.fact_count,
                     };
                     acc.cnt = acc.cnt.wrapping_add(fc);
-                } else if a.attno >= LC_ATT_PF_VAL_BASE
-                    && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32)
-                {
+                } else if a.attno >= LC_ATT_PF_VAL_BASE && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32) {
                     let vidx = (a.attno - LC_ATT_PF_VAL_BASE) as usize;
                     lc_fold_val_stats(
                         acc,
@@ -784,11 +719,7 @@ pub(crate) fn cmp_top_rows(a: &TopRowC, b: &TopRowC, tie_desc: bool) -> Ordering
     }
     if a.tie != b.tie {
         let lt = a.tie < b.tie;
-        return if lt != tie_desc {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if lt != tie_desc { Ordering::Less } else { Ordering::Greater };
     }
     a.seq.cmp(&b.seq)
 }
@@ -826,28 +757,15 @@ impl Ord for HeapItem<'_> {
 
 /// K-way merges pre-sorted per-key `streams` into up to `limit` top rows,
 /// optionally deduplicating by physical row identity when `dedup` (`sp->once`) is `true`.
-pub fn topn_merge_kway(
-    streams: &[&[TopRowC]],
-    limit: usize,
-    tie_desc: bool,
-    dedup: bool,
-) -> Vec<TopRowC> {
+pub fn topn_merge_kway(streams: &[&[TopRowC]], limit: usize, tie_desc: bool, dedup: bool) -> Vec<TopRowC> {
     let mut heap: BinaryHeap<HeapItem<'_>> = BinaryHeap::with_capacity(streams.len());
     for (sidx, st) in streams.iter().enumerate() {
         if !st.is_empty() {
-            heap.push(HeapItem {
-                stream_idx: sidx,
-                pos: 0,
-                row: &st[0],
-                tie_desc,
-            });
+            heap.push(HeapItem { stream_idx: sidx, pos: 0, row: &st[0], tie_desc });
         }
     }
-    let mut seen: Option<HashSet<(bool, u64, u32)>> = if dedup && heap.len() > 1 {
-        Some(HashSet::with_capacity(limit.max(1) * 2))
-    } else {
-        None
-    };
+    let mut seen: Option<HashSet<(bool, u64, u32)>> =
+        if dedup && heap.len() > 1 { Some(HashSet::with_capacity(limit.max(1) * 2)) } else { None };
     let mut out = Vec::with_capacity(limit);
     while out.len() < limit {
         let Some(top) = heap.pop() else {
@@ -864,11 +782,7 @@ pub fn topn_merge_kway(
         }
         if let Some(ref mut set) = seen {
             let w = top.row;
-            let a = if w.added {
-                (u64::from(w.add_src) << 32) | u64::from(w.add_g)
-            } else {
-                u64::from(w.ring_gidx)
-            };
+            let a = if w.added { (u64::from(w.add_src) << 32) | u64::from(w.add_g) } else { u64::from(w.ring_gidx) };
             let b = if w.added { w.add_row } else { w.ring_row_ord };
             if !set.insert((w.added, a, b)) {
                 continue;

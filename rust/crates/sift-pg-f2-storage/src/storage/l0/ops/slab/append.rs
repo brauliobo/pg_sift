@@ -76,14 +76,7 @@ pub unsafe fn sift_r3_l0_slab_read_full(
     rb: *mut sift_abi::HostRowBuf,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     snap: *mut sift_abi::HostSnap,
-    SiftR3L0SlabReadFullArgs {
-        tid,
-        want_cols,
-        pages,
-        npages,
-        out,
-        err,
-    }: SiftR3L0SlabReadFullArgs,
+    SiftR3L0SlabReadFullArgs { tid, want_cols, pages, npages, out, err }: SiftR3L0SlabReadFullArgs,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -92,16 +85,7 @@ pub unsafe fn sift_r3_l0_slab_read_full(
             let href = sift_f2_l0::l0_wire::slab_page_is_href(first.page());
             if href {
                 drop(first);
-                sift_r3_l0_href_read(
-                    rel,
-                    part_id,
-                    head,
-                    rb.cast(),
-                    snap,
-                    want_cols,
-                    pages,
-                    npages,
-                )?;
+                sift_r3_l0_href_read(rel, part_id, head, rb.cast(), snap, want_cols, pages, npages)?;
             } else if is_dir {
                 drop(first);
                 let start_n = (*rb.cast::<CRowBuf>()).n;
@@ -144,24 +128,12 @@ pub unsafe fn sift_r3_l0_slab_read_full(
                 let mut page_vec = Vec::new();
                 walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
                     let info = inspect_slab_page(bg.page(), blk, part_id as u32, true)?;
-                    let found =
-                        visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
-                            sift_rs_l0_decode_batch_cols(
-                                rel,
-                                rb.cast(),
-                                spec,
-                                bptr,
-                                tid,
-                                want_cols,
-                            )?;
-                            Ok(tid != 0 && (*rb.cast::<CRowBuf>()).n > start_n)
-                        })?;
+                    let found = visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
+                        sift_rs_l0_decode_batch_cols(rel, rb.cast(), spec, bptr, tid, want_cols)?;
+                        Ok(tid != 0 && (*rb.cast::<CRowBuf>()).n > start_n)
+                    })?;
                     page_vec.push(blk);
-                    Ok(if found {
-                        INVALID_BLOCK_NUMBER
-                    } else {
-                        info.hdr.link_blk
-                    })
+                    Ok(if found { INVALID_BLOCK_NUMBER } else { info.hdr.link_blk })
                 })?;
                 if !pages.is_null() {
                     let pbuf = scope_alloc(page_vec.len().max(1) * 4, false)?.cast::<u32>();
@@ -186,11 +158,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rb = &*rb_ptr.cast::<CRowBuf>();
-        let tier = if rb.n >= SIFT_L0_TO_L1_DIRECT_ROWS {
-            SIFT_TIER_WARM_L1
-        } else {
-            SIFT_TIER_HOT_L0
-        };
+        let tier = if rb.n >= SIFT_L0_TO_L1_DIRECT_ROWS { SIFT_TIER_WARM_L1 } else { SIFT_TIER_HOT_L0 };
         let mut ok = true;
         if rb.n == 0 {
             (*d).header_blk = INVALID_BLOCK_NUMBER;
@@ -203,10 +171,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
             }
         } else {
             let ncols = (*spec.cast::<c_int>()).max(1) as usize;
-            let cols = scope_alloc(
-                ncols * core::mem::size_of::<crate::f2::storage::abi::base::CColIn>(),
-                false,
-            )?;
+            let cols = scope_alloc(ncols * core::mem::size_of::<crate::f2::storage::abi::base::CColIn>(), false)?;
             let res: Result<(), SiftError> = (|| {
                 let _ = sift_rowbuf_sort(rb_ptr.cast(), spec.cast());
                 let mut moved = false;
@@ -222,16 +187,8 @@ pub unsafe fn sift_r3_l0_slab_write_part(
                 )?;
                 let mut rows = sift_rowbuf_rows(rb_ptr.cast(), cols.cast(), spec.cast());
                 rows.admission = admission.cast();
-                let pgen = if admission.is_null() {
-                    sift_r3_pf_manifest_new_gen_try(rel)?
-                } else {
-                    0
-                };
-                let level = if tier == SIFT_TIER_WARM_L1 {
-                    1u16
-                } else {
-                    0u16
-                };
+                let pgen = if admission.is_null() { sift_r3_pf_manifest_new_gen_try(rel)? } else { 0 };
+                let level = if tier == SIFT_TIER_WARM_L1 { 1u16 } else { 0u16 };
                 sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
                     rel,
                     part_id: part_id as u32,
@@ -294,29 +251,14 @@ pub unsafe fn sift_r3_l0_slab_append(
         let mut nrecs: c_int = 0;
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
-        sift_r3_l0c_encode_batches_try(
-            rows.cast(),
-            &mut recs,
-            &mut lens,
-            &mut sbufs,
-            &mut nrecs,
-            &mut ok,
-        )?;
-        let _guard = EncodedBatchesGuard {
-            sbufs,
-            recs,
-            lens,
-            nrecs,
-        };
+        sift_r3_l0c_encode_batches_try(rows.cast(), &mut recs, &mut lens, &mut sbufs, &mut nrecs, &mut ok)?;
+        let _guard = EncodedBatchesGuard { sbufs, recs, lens, nrecs };
         let mut res = SIFT_L0_NO_ROOM;
         if ok {
             let len_slice = crate::guard::opt_slice(lens, nrecs.max(0) as usize);
             let too_big = len_slice.iter().any(|&l| (l as usize) > SIFT_L0_SLAB_ROOM);
             if !too_big {
-                let hot_ok = nrecs >= 1
-                    && len_slice
-                        .iter()
-                        .all(|&l| (l as usize) <= SIFT_L0_GC_MAX_BYTES);
+                let hot_ok = nrecs >= 1 && len_slice.iter().all(|&l| (l as usize) <= SIFT_L0_GC_MAX_BYTES);
                 let mut done_recs = 0u32;
                 let mut entry_buf = [0u64; 32];
                 let mut tv_buf = [0u64; 40];
@@ -366,28 +308,14 @@ pub unsafe fn sift_r3_l0_slab_append(
                     let mut busy = false;
                     sift_r3_l0_lock_busy(rel, part_id, &mut busy)?;
                     let mut locked = false;
-                    sift_r3_l0_lock_range(
-                        rel,
-                        part_id,
-                        key_lo,
-                        key_hi,
-                        entry_buf.as_mut_ptr().cast(),
-                        &mut locked,
-                    )?;
+                    sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, entry_buf.as_mut_ptr().cast(), &mut locked)?;
                     if !locked {
                         res = SIFT_L0_MOVED;
                         ready = true;
                         break;
                     }
                     if hot_ok {
-                        let rt = match sift_r3_l0_settle(
-                            rel,
-                            part_id,
-                            key_lo,
-                            entry_buf.as_ptr().cast(),
-                            false,
-                            busy,
-                        ) {
+                        let rt = match sift_r3_l0_settle(rel, part_id, key_lo, entry_buf.as_ptr().cast(), false, busy) {
                             Ok(v) => v,
                             Err(e) => {
                                 sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
@@ -431,14 +359,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                                 break;
                             }
                             let mut flushed = false;
-                            sift_r3_l0_slab_flush_at(
-                                rel,
-                                part_id,
-                                key_lo,
-                                spec,
-                                l0_head,
-                                &mut flushed,
-                            )?;
+                            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, l0_head, &mut flushed)?;
                             continue;
                         }
                     }
@@ -488,10 +409,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                     );
                     sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
                     sift_pg_base::pg::error::check_status(st_w, &eb)?;
-                    let lim = sift_host_limit_get(
-                        c"l0_slab_flush_rows".as_ptr(),
-                        i64::from(WIRE_FLUSH_ROWS),
-                    ) as u32;
+                    let lim = sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(WIRE_FLUSH_ROWS)) as u32;
                     let wd = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, lim);
                     if first || wd {
                         sift_r3_l0_slab_request_flush_ex(rel, part_id, key_lo, wd)?;
@@ -518,18 +436,7 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_r3_l0c_slab_append_del_try(
-            rel,
-            part_id,
-            key_lo,
-            key_hi,
-            rows.cast(),
-            bounds,
-            dels,
-            ndel,
-            committed,
-            out,
-        )
+        sift_r3_l0c_slab_append_del_try(rel, part_id, key_lo, key_hi, rows.cast(), bounds, dels, ndel, committed, out)
     }
 }
 

@@ -31,15 +31,8 @@ pub(super) unsafe fn lf_attempt(
         let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut tv = CPartTailViewBuf([0; 264]);
         let (mut ver, mut cd_appends) = (0u64, 0u64);
-        let snap_ok = sift_r3_del_lf_snapshot_try(
-            rel,
-            part_id,
-            key_lo,
-            &mut entry,
-            &mut tv,
-            &mut ver,
-            &mut cd_appends,
-        )?;
+        let snap_ok =
+            sift_r3_del_lf_snapshot_try(rel, part_id, key_lo, &mut entry, &mut tv, &mut ver, &mut cd_appends)?;
         if !snap_ok || tv.l0_head() != INVALID_BLOCK_NUMBER {
             return Ok(false);
         }
@@ -119,44 +112,39 @@ pub(super) unsafe fn lf_attempt(
             budgeted,
             remaining: comb.n,
         };
-        scan_parts_until_budget(
-            &mut scan,
-            c"sift del bulk lockfree part".as_ptr(),
-            |p, d, hit, pcx| {
-                if hit.nm > 0 {
-                    let w = &mut work[p];
-                    w.marks = hit.nm;
-                    if !hit.dead_rows.is_null() {
-                        w.orig_stream_len =
-                            (*sift_r3_dv_image_header(hit.dead_rows.cast())).stream_len;
-                    }
-                    w.append = try_prepare_dv_delta(d, &hit, pcx.old)?;
-                    if w.append.is_null() {
-                        let rem = (nparts as usize - p) as u64;
-                        write_merged_dv(
-                            rel,
-                            part_id as u32,
-                            d,
-                            hit.dead_rows,
-                            hit.mk,
-                            hit.nm,
-                            hit.ngranules,
-                            hit.grows,
-                            &mut dv_gen_cur,
-                            &mut gen_end,
-                            rem,
-                            guard.ptr.cast(),
-                            &mut w.out,
-                        )?;
-                    }
-                    resolved += hit.nm;
+        scan_parts_until_budget(&mut scan, c"sift del bulk lockfree part".as_ptr(), |p, d, hit, pcx| {
+            if hit.nm > 0 {
+                let w = &mut work[p];
+                w.marks = hit.nm;
+                if !hit.dead_rows.is_null() {
+                    w.orig_stream_len = (*sift_r3_dv_image_header(hit.dead_rows.cast())).stream_len;
                 }
-                pcx.restore();
-                sift_r3_del_mem_used(mem);
-                sift_r3_rb_ctx_reset(pcx.cx);
-                Ok(hit.nm)
-            },
-        )?;
+                w.append = try_prepare_dv_delta(d, &hit, pcx.old)?;
+                if w.append.is_null() {
+                    let rem = (nparts as usize - p) as u64;
+                    write_merged_dv(
+                        rel,
+                        part_id as u32,
+                        d,
+                        hit.dead_rows,
+                        hit.mk,
+                        hit.nm,
+                        hit.ngranules,
+                        hit.grows,
+                        &mut dv_gen_cur,
+                        &mut gen_end,
+                        rem,
+                        guard.ptr.cast(),
+                        &mut w.out,
+                    )?;
+                }
+                resolved += hit.nm;
+            }
+            pcx.restore();
+            sift_r3_del_mem_used(mem);
+            sift_r3_rb_ctx_reset(pcx.cx);
+            Ok(hit.nm)
+        })?;
         drop(rm_guard);
         if fold_pd {
             sift_r3_del_gate_try(0)?;
@@ -165,16 +153,10 @@ pub(super) unsafe fn lf_attempt(
             sift_r3_del_gate_try(1)?;
         }
         let wait = sift_pend_del_wait_reason(rel, false);
-        let (waiting, nwaiting) =
-            collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
+        let (waiting, nwaiting) = collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
         drop(vac_guard);
         sift_r3_del_lock_pair_try(rel, part_id, true)?;
-        let lock_guard = PartLockRelease {
-            rel,
-            part_id,
-            active: true,
-            is_pair: true,
-        };
+        let lock_guard = PartLockRelease { rel, part_id, active: true, is_pair: true };
         let mut now_entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut now_tv = CPartTailViewBuf([0; 264]);
         let mut raced = false;
@@ -224,16 +206,7 @@ pub(super) unsafe fn lf_attempt(
         let (mut suffix, mut nsuffix) = (ptr::null_mut(), 0);
         if !raced && fold_pd {
             let mut suf_ok = false;
-            sift_r3_pend_del_tail_suffix(
-                rel,
-                part_id,
-                &snap,
-                pend,
-                npend,
-                &mut suffix,
-                &mut nsuffix,
-                &mut suf_ok,
-            )?;
+            sift_r3_pend_del_tail_suffix(rel, part_id, &snap, pend, npend, &mut suffix, &mut nsuffix, &mut suf_ok)?;
             if !suf_ok {
                 raced = true;
             }
@@ -273,19 +246,13 @@ pub(super) unsafe fn lf_attempt(
             pend_rb.settled_pages = settled_pages;
             pend_rb.nsettled_pages = nsettled_pages;
             nsettle = comb.nkeep;
-            let check_np = if nsettled_pages == 0 && nsuffix == 0 {
-                npend_pages
-            } else {
-                0
-            };
-            let (ir, np, pb) =
-                compute_pend_settleable(rel, part_id, pend_pages, check_np, nsettle, settled)?;
+            let check_np = if nsettled_pages == 0 && nsuffix == 0 { npend_pages } else { 0 };
+            let (ir, np, pb) = compute_pend_settleable(rel, part_id, pend_pages, check_np, nsettle, settled)?;
             nin_recs = ir;
             npin = np;
             pend_rb.pend_base = pb;
         }
-        let mut updated: Vec<CPartDesc> =
-            vec![sift_pg_base::zero::FromZeros::new_zeroed(); nparts.max(1) as usize];
+        let mut updated: Vec<CPartDesc> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nparts.max(1) as usize];
         let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
         if fold_pd {
             append_pend_release_extents(

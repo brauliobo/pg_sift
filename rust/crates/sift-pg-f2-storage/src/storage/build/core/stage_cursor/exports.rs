@@ -47,9 +47,7 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
 pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor) {
     unsafe { sift_pg_base::pg::frame::global::result(|| sift_r3_f2_stage_cursor_close(p_0)) };
 }
-pub unsafe fn sift_r3_f2_stage_cursor_close(
-    cur: *mut CStageSliceCursor,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_f2_stage_cursor_close(cur: *mut CStageSliceCursor) -> Result<(), sift_host::SiftError> {
     unsafe { stage_cursor_close_impl(cur) }
 }
 pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
@@ -59,14 +57,8 @@ pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
 ) -> c_int {
     unsafe {
         let (ra, rb) = (a.row as usize, b.row as usize);
-        let ka = sift_pg_base::guard::opt_slice(
-            a.keys.add(ra).cast::<u8>().add(16),
-            SIFT_BOUND_BYTES - 16,
-        );
-        let kb = sift_pg_base::guard::opt_slice(
-            b.keys.add(rb).cast::<u8>().add(16),
-            SIFT_BOUND_BYTES - 16,
-        );
+        let ka = sift_pg_base::guard::opt_slice(a.keys.add(ra).cast::<u8>().add(16), SIFT_BOUND_BYTES - 16);
+        let kb = sift_pg_base::guard::opt_slice(b.keys.add(rb).cast::<u8>().add(16), SIFT_BOUND_BYTES - 16);
         let c = match ka.cmp(kb) {
             core::cmp::Ordering::Less => -1,
             core::cmp::Ordering::Greater => 1,
@@ -87,20 +79,10 @@ pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
                 if n1 == n2 {
                     0
                 } else {
-                    (if n1 { 1 } else { -1 })
-                        * (if (sf & (SIFT_KEY_NULLS_FIRST as u8)) != 0 {
-                            -1
-                        } else {
-                            1
-                        })
+                    (if n1 { 1 } else { -1 }) * (if (sf & (SIFT_KEY_NULLS_FIRST as u8)) != 0 { -1 } else { 1 })
                 }
             } else {
-                cursor_cmp_col(a, ra, b, rb, col)
-                    * (if (sf & (SIFT_KEY_DESC as u8)) != 0 {
-                        -1
-                    } else {
-                        1
-                    })
+                cursor_cmp_col(a, ra, b, rb, col) * (if (sf & (SIFT_KEY_DESC as u8)) != 0 { -1 } else { 1 })
             };
             if cmp != 0 {
                 return cmp;
@@ -127,9 +109,7 @@ pub unsafe fn sift_f2_stage_cursor_emit(
     p_2: *mut CSliceStageDel,
     p_3: *mut bool,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::global::result(|| sift_r3_f2_stage_cursor_emit(p_0, p_1, p_2, p_3))
-    };
+    unsafe { sift_pg_base::pg::frame::global::result(|| sift_r3_f2_stage_cursor_emit(p_0, p_1, p_2, p_3)) };
 }
 pub unsafe fn sift_r3_f2_stage_cursor_emit(
     cur: *mut CStageSliceCursor,
@@ -147,9 +127,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_advance(p_0: *mut CStageSliceCurso
         })
     }
 }
-pub unsafe fn sift_r3_f2_stage_cursor_advance(
-    cur_ptr: *mut CStageSliceCursor,
-) -> Result<bool, SiftError> {
+pub unsafe fn sift_r3_f2_stage_cursor_advance(cur_ptr: *mut CStageSliceCursor) -> Result<bool, SiftError> {
     unsafe {
         let cur = &mut *cur_ptr;
         cur.row += 1;

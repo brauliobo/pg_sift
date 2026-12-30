@@ -1,25 +1,23 @@
 //! x86_64 SSE4.2, AVX2, and AVX-512 aggregation kernels.
 
 use core::arch::x86_64::{
-    __m256d, __m256i, __m512d, _mm256_cmp_pd, _mm256_cmpeq_epi32, _mm256_cmpeq_epi64,
-    _mm256_cmpgt_epi32, _mm256_cmpgt_epi64, _mm256_movemask_pd, _mm256_set1_epi32,
-    _mm256_set1_epi64x, _mm256_set1_pd, _mm512_cmp_pd_mask, _mm512_cmpeq_epi32_mask,
-    _mm512_cmpeq_epi64_mask, _mm512_cmpge_epi32_mask, _mm512_cmpge_epi64_mask,
-    _mm512_cmpgt_epi32_mask, _mm512_cmpgt_epi64_mask, _mm512_cmple_epi32_mask,
-    _mm512_cmple_epi64_mask, _mm512_cmplt_epi32_mask, _mm512_cmplt_epi64_mask,
-    _mm512_cmpneq_epi32_mask, _mm512_cmpneq_epi64_mask, _mm512_set1_epi32, _mm512_set1_epi64,
-    _mm512_set1_pd,
+    __m256d, __m256i, __m512d, _mm256_cmp_pd, _mm256_cmpeq_epi32, _mm256_cmpeq_epi64, _mm256_cmpgt_epi32,
+    _mm256_cmpgt_epi64, _mm256_movemask_pd, _mm256_set1_epi32, _mm256_set1_epi64x, _mm256_set1_pd, _mm512_cmp_pd_mask,
+    _mm512_cmpeq_epi32_mask, _mm512_cmpeq_epi64_mask, _mm512_cmpge_epi32_mask, _mm512_cmpge_epi64_mask,
+    _mm512_cmpgt_epi32_mask, _mm512_cmpgt_epi64_mask, _mm512_cmple_epi32_mask, _mm512_cmple_epi64_mask,
+    _mm512_cmplt_epi32_mask, _mm512_cmplt_epi64_mask, _mm512_cmpneq_epi32_mask, _mm512_cmpneq_epi64_mask,
+    _mm512_set1_epi32, _mm512_set1_epi64, _mm512_set1_pd,
 };
 
 use super::{
-    CmpOp, F8_NAN_BITS, ak_f8_key, any_row_selected, cmp_f64_scalar, cmp_i32_scalar,
-    cmp_i64_scalar, cmp_sel, crc32c_hw, f8_extrema_resolve, f64_tail_sum, hash_lanes,
-    ht_next_occupied_scalar, in_set_i64_scalar, selected, tail_lt8,
+    CmpOp, F8_NAN_BITS, ak_f8_key, any_row_selected, cmp_f64_scalar, cmp_i32_scalar, cmp_i64_scalar, cmp_sel,
+    crc32c_hw, f8_extrema_resolve, f64_tail_sum, hash_lanes, ht_next_occupied_scalar, in_set_i64_scalar, selected,
+    tail_lt8,
 };
 use crate::blocks::{lanes_word, word_blocks};
 use crate::vec_x86::{
-    load256, load256d, load512, load512d, movemask32, movemask64, select64, store256, store256d,
-    store512, store512d, to_array256,
+    load256, load256d, load512, load512d, movemask32, movemask64, select64, store256, store256d, store512, store512d,
+    to_array256,
 };
 
 #[inline]
@@ -27,16 +25,7 @@ use crate::vec_x86::{
 unsafe fn crc32c_tail_lt8(crc: u32, p: *const u8, rem: usize) -> u32 {
     use core::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u16, _mm_crc32_u32};
     // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes; SSE4.2 is enabled.
-    unsafe {
-        tail_lt8(
-            crc,
-            p,
-            rem,
-            |c, w| _mm_crc32_u32(c, w),
-            |c, w| _mm_crc32_u16(c, w),
-            |c, b| _mm_crc32_u8(c, b),
-        )
-    }
+    unsafe { tail_lt8(crc, p, rem, |c, w| _mm_crc32_u32(c, w), |c, w| _mm_crc32_u16(c, w), |c, b| _mm_crc32_u8(c, b)) }
 }
 
 /// # Safety
@@ -72,20 +61,14 @@ pub unsafe fn crc32c_update_sse42(crc: u32, data: &[u8]) -> u32 {
     if rem < 16 {
         // SAFETY: `8 <= rem < 16` guarantees 8 readable bytes at `p` and `rem - 8` at `p + 8`.
         return unsafe {
-            let c = _mm_crc32_u64(
-                u64::from(crc),
-                u64::from_le(p.cast::<u64>().read_unaligned()),
-            );
+            let c = _mm_crc32_u64(u64::from(crc), u64::from_le(p.cast::<u64>().read_unaligned()));
             crc32c_tail_lt8(c as u32, p.add(8), rem - 8)
         };
     }
     if rem < 24 {
         // SAFETY: `16 <= rem < 24` guarantees 16 readable bytes at `p` and `rem - 16` at `p + 16`.
         return unsafe {
-            let mut c = _mm_crc32_u64(
-                u64::from(crc),
-                u64::from_le(p.cast::<u64>().read_unaligned()),
-            );
+            let mut c = _mm_crc32_u64(u64::from(crc), u64::from_le(p.cast::<u64>().read_unaligned()));
             c = _mm_crc32_u64(c, u64::from_le(p.add(8).cast::<u64>().read_unaligned()));
             crc32c_tail_lt8(c as u32, p.add(16), rem - 16)
         };
@@ -139,19 +122,11 @@ unsafe fn agg_hash_core_raw(w0: u64, mut p: *const u8, mut rem: usize, total: u3
             };
             c2 = _mm_crc32_u64(c2, w2);
         } else if rem > 0 {
-            let w1 = if rem == 8 {
-                u64::from_le(p.cast::<u64>().read_unaligned())
-            } else {
-                read_tail_lt8(p, rem)
-            };
+            let w1 = if rem == 8 { u64::from_le(p.cast::<u64>().read_unaligned()) } else { read_tail_lt8(p, rem) };
             c1 = _mm_crc32_u64(c1, w1);
         }
     }
-    super::hash1(
-        ((c1 << 32) | u64::from(c0 as u32))
-            ^ c2.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ u64::from(total),
-    )
+    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ c2.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(total))
 }
 
 /// 3-lane CRC32C hash core using inline SSE4.2 `_mm_crc32_u64` instructions.
@@ -232,9 +207,7 @@ pub unsafe fn wide_batch_hash_sse42(
                     } else {
                         let w0 = read_tail_lt8(p, l);
                         let c0 = _mm_crc32_u64(HASH_S0, w0);
-                        super::hash1(
-                            ((HASH_S1 << 32) | u64::from(c0 as u32)) ^ S2_MIX ^ u64::from(total),
-                        )
+                        super::hash1(((HASH_S1 << 32) | u64::from(c0 as u32)) ^ S2_MIX ^ u64::from(total))
                     }
                 }
             };
@@ -245,10 +218,7 @@ pub unsafe fn wide_batch_hash_sse42(
 
 /// The `lt` and `eq` words of 64 rows compared `L` at a time.
 #[inline(always)]
-fn lt_eq_words<T, const L: usize>(
-    rows: &[T; 64],
-    mut lane: impl FnMut(&[T; L]) -> (u64, u64),
-) -> (u64, u64) {
+fn lt_eq_words<T, const L: usize>(rows: &[T; 64], mut lane: impl FnMut(&[T; L]) -> (u64, u64)) -> (u64, u64) {
     let (mut lt, mut eq) = (0u64, 0u64);
     for (k, lanes) in rows.as_chunks::<L>().0.iter().enumerate() {
         let (l, e) = lane(lanes);
@@ -271,12 +241,7 @@ macro_rules! cmp_avx2 {
                 let vx = load256(x);
                 cmp_sel(op, $bits($gt(vc, vx)), $bits($eq(vx, vc)), $full)
             };
-            word_blocks(
-                v,
-                out,
-                |rows, slot| *slot = lanes_word(rows, lane),
-                |v, out| $scalar(out, v, op, c),
-            );
+            word_blocks(v, out, |rows, slot| *slot = lanes_word(rows, lane), |v, out| $scalar(out, v, op, c));
         }
     };
 }
@@ -298,9 +263,7 @@ macro_rules! cmp_avx512 {
         /// # Safety
         /// The CPU must support the target features of this kernel.
         #[inline(never)]
-        #[target_feature(
-            enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt"
-        )]
+        #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
         pub unsafe fn $name(out: &mut [u64], v: &[$elem], op: CmpOp, c: $elem) {
             let vc = $set1(c);
             let lane = |x: &[$elem; $lanes]| {
@@ -314,12 +277,7 @@ macro_rules! cmp_avx512 {
                     CmpOp::Ge => $ge(vx, vc),
                 })
             };
-            word_blocks(
-                v,
-                out,
-                |rows, slot| *slot = lanes_word(rows, lane),
-                |v, out| $scalar(out, v, op, c),
-            );
+            word_blocks(v, out, |rows, slot| *slot = lanes_word(rows, lane), |v, out| $scalar(out, v, op, c));
         }
     };
 }
@@ -415,15 +373,7 @@ fn cmp_pd512<const PRED: i32>(a: __m512d, b: __m512d) -> u64 {
     u64::from(_mm512_cmp_pd_mask::<PRED>(a, b))
 }
 
-cmp_f64!(
-    cmp_f64_avx2,
-    "avx2,bmi1,bmi2,popcnt",
-    4,
-    0xF,
-    _mm256_set1_pd,
-    load256d,
-    cmp_pd256
-);
+cmp_f64!(cmp_f64_avx2, "avx2,bmi1,bmi2,popcnt", 4, 0xF, _mm256_set1_pd, load256d, cmp_pd256);
 cmp_f64!(
     cmp_f64_avx512,
     "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt",
@@ -439,9 +389,7 @@ cmp_f64!(
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub fn in_set_i64_avx2(out: &mut [u64], v: &[i64], set: &[i64]) {
-    use core::arch::x86_64::{
-        _mm256_cmpeq_epi64, _mm256_or_si256, _mm256_set1_epi64x, _mm256_setzero_si256,
-    };
+    use core::arch::x86_64::{_mm256_cmpeq_epi64, _mm256_or_si256, _mm256_set1_epi64x, _mm256_setzero_si256};
     if set.is_empty() {
         return in_set_i64_scalar(out, v, set);
     }
@@ -453,12 +401,7 @@ pub fn in_set_i64_avx2(out: &mut [u64], v: &[i64], set: &[i64]) {
         }
         movemask64(hit)
     };
-    word_blocks(
-        v,
-        out,
-        |rows, slot| *slot = lanes_word(rows, lane),
-        |v, out| in_set_i64_scalar(out, v, set),
-    );
+    word_blocks(v, out, |rows, slot| *slot = lanes_word(rows, lane), |v, out| in_set_i64_scalar(out, v, set));
 }
 
 /// # Safety
@@ -472,29 +415,17 @@ pub fn in_set_i64_avx512(out: &mut [u64], v: &[i64], set: &[i64]) {
     }
     let lane = |x: &[i64; 8]| {
         let vx = load512(x);
-        u64::from(set.iter().fold(0u8, |m, &s| {
-            m | _mm512_cmpeq_epi64_mask(vx, _mm512_set1_epi64(s))
-        }))
+        u64::from(set.iter().fold(0u8, |m, &s| m | _mm512_cmpeq_epi64_mask(vx, _mm512_set1_epi64(s))))
     };
-    word_blocks(
-        v,
-        out,
-        |rows, slot| *slot = lanes_word(rows, lane),
-        |v, out| in_set_i64_scalar(out, v, set),
-    );
+    word_blocks(v, out, |rows, slot| *slot = lanes_word(rows, lane), |v, out| in_set_i64_scalar(out, v, set));
 }
 
 #[inline]
 #[target_feature(enable = "avx2")]
 fn lanes64_mask4_avx2(m4: u32) -> __m256i {
-    use core::arch::x86_64::{
-        _mm256_and_si256, _mm256_cmpeq_epi64, _mm256_set1_epi64x, _mm256_setr_epi64x,
-    };
+    use core::arch::x86_64::{_mm256_and_si256, _mm256_cmpeq_epi64, _mm256_set1_epi64x, _mm256_setr_epi64x};
     let bits = _mm256_setr_epi64x(1, 2, 4, 8);
-    _mm256_cmpeq_epi64(
-        _mm256_and_si256(_mm256_set1_epi64x(i64::from(m4)), bits),
-        bits,
-    )
+    _mm256_cmpeq_epi64(_mm256_and_si256(_mm256_set1_epi64x(i64::from(m4)), bits), bits)
 }
 
 /// The `lanes` mask bits of the rows from `i`.
@@ -515,10 +446,7 @@ fn sum_i64_limbs<const L: usize>(
     let mut total = 0u128;
     for (c, chunk) in blocks.chunks(65536 / L).enumerate() {
         let [lo, hi, neg] = run(c * 65536, chunk);
-        total = total
-            .wrapping_add(lo)
-            .wrapping_add(hi << 32)
-            .wrapping_sub(neg << 64);
+        total = total.wrapping_add(lo).wrapping_add(hi << 32).wrapping_sub(neg << 64);
     }
     for x in selected(rest, mask, v.len() - rest.len()) {
         total = total.wrapping_add(i128::from(x) as u128);
@@ -532,8 +460,7 @@ fn sum_i64_limbs<const L: usize>(
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub fn sum_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> i128 {
     use core::arch::x86_64::{
-        _mm256_add_epi64, _mm256_and_si256, _mm256_set1_epi64x, _mm256_setzero_si256,
-        _mm256_srli_epi64,
+        _mm256_add_epi64, _mm256_and_si256, _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_srli_epi64,
     };
     let lo32 = _mm256_set1_epi64x(0xFFFF_FFFF);
     sum_i64_limbs(v, mask, |from, chunk: &[[i64; 4]]| {
@@ -547,12 +474,7 @@ pub fn sum_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> i128 {
             hi = _mm256_add_epi64(hi, _mm256_srli_epi64::<32>(x));
             neg = _mm256_add_epi64(neg, _mm256_srli_epi64::<63>(x));
         }
-        [lo, hi, neg].map(|acc| {
-            to_array256::<u64, 4>(acc)
-                .iter()
-                .map(|&x| u128::from(x))
-                .sum()
-        })
+        [lo, hi, neg].map(|acc| to_array256::<u64, 4>(acc).iter().map(|&x| u128::from(x)).sum())
     })
 }
 
@@ -562,8 +484,8 @@ pub fn sum_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> i128 {
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
 pub unsafe fn sum_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> i128 {
     use core::arch::x86_64::{
-        _mm512_add_epi64, _mm512_and_si512, _mm512_maskz_loadu_epi64, _mm512_reduce_add_epi64,
-        _mm512_set1_epi64, _mm512_setzero_si512, _mm512_srli_epi64,
+        _mm512_add_epi64, _mm512_and_si512, _mm512_maskz_loadu_epi64, _mm512_reduce_add_epi64, _mm512_set1_epi64,
+        _mm512_setzero_si512, _mm512_srli_epi64,
     };
     let lo32 = _mm512_set1_epi64(0xFFFF_FFFF);
     sum_i64_limbs(v, mask, |from, chunk: &[[i64; 8]]| {
@@ -572,9 +494,7 @@ pub unsafe fn sum_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> i128 {
             let x = match mask {
                 None => load512(lanes),
                 // SAFETY: `lanes` is 8 readable `i64`s.
-                Some(m) => unsafe {
-                    _mm512_maskz_loadu_epi64(mask_bits(m, from + k * 8, 8) as u8, lanes.as_ptr())
-                },
+                Some(m) => unsafe { _mm512_maskz_loadu_epi64(mask_bits(m, from + k * 8, 8) as u8, lanes.as_ptr()) },
             };
             lo = _mm512_add_epi64(lo, _mm512_and_si512(x, lo32));
             hi = _mm512_add_epi64(hi, _mm512_srli_epi64::<32>(x));
@@ -589,9 +509,7 @@ pub unsafe fn sum_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> i128 {
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub fn sum_f64_avx2(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
-    use core::arch::x86_64::{
-        _mm256_add_pd, _mm256_and_pd, _mm256_castsi256_pd, _mm256_setzero_pd,
-    };
+    use core::arch::x86_64::{_mm256_add_pd, _mm256_and_pd, _mm256_castsi256_pd, _mm256_setzero_pd};
     let (blocks, rest) = v.as_chunks::<8>();
     let [mut acc0, mut acc1] = [_mm256_setzero_pd(); 2];
     for (k, block) in blocks.iter().enumerate() {
@@ -624,9 +542,7 @@ pub unsafe fn sum_f64_avx512(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 
         let x = match mask {
             None => load512d(block),
             // SAFETY: `block` is 8 readable `f64`s.
-            Some(m) => unsafe {
-                _mm512_maskz_loadu_pd(mask_bits(m, k * 8, 8) as u8, block.as_ptr())
-            },
+            Some(m) => unsafe { _mm512_maskz_loadu_pd(mask_bits(m, k * 8, 8) as u8, block.as_ptr()) },
         };
         acc = _mm512_add_pd(acc, x);
     }
@@ -660,15 +576,9 @@ fn minmax_keys_avx2<T: Copy>(
         vlo = select64(vlo, x, lt);
         vhi = select64(vhi, x, gt);
     }
-    let lo = to_array256::<i64, 4>(vlo)
-        .into_iter()
-        .fold(i64::MAX, i64::min);
-    let hi = to_array256::<i64, 4>(vhi)
-        .into_iter()
-        .fold(i64::MIN, i64::max);
-    selected(rest, mask, v.len() - rest.len())
-        .map(key)
-        .fold((lo, hi), |(lo, hi), k| (lo.min(k), hi.max(k)))
+    let lo = to_array256::<i64, 4>(vlo).into_iter().fold(i64::MAX, i64::min);
+    let hi = to_array256::<i64, 4>(vhi).into_iter().fold(i64::MIN, i64::max);
+    selected(rest, mask, v.len() - rest.len()).map(key).fold((lo, hi), |(lo, hi), k| (lo.min(k), hi.max(k)))
 }
 
 /// # Safety
@@ -685,8 +595,8 @@ pub unsafe fn minmax_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
 pub unsafe fn minmax_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i64)> {
     use core::arch::x86_64::{
-        _mm512_loadu_si512, _mm512_mask_max_epi64, _mm512_mask_min_epi64, _mm512_max_epi64,
-        _mm512_min_epi64, _mm512_reduce_max_epi64, _mm512_reduce_min_epi64, _mm512_set1_epi64,
+        _mm512_loadu_si512, _mm512_mask_max_epi64, _mm512_mask_min_epi64, _mm512_max_epi64, _mm512_min_epi64,
+        _mm512_reduce_max_epi64, _mm512_reduce_min_epi64, _mm512_set1_epi64,
     };
     let n = v.len();
     if !any_row_selected(mask, n) {
@@ -721,9 +631,9 @@ pub unsafe fn minmax_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> Option<(i64,
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub unsafe fn minmax_f64_avx2(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f64)> {
     use core::arch::x86_64::{
-        _CMP_EQ_OQ, _CMP_UNORD_Q, _mm256_andnot_si256, _mm256_blendv_pd, _mm256_castpd_si256,
-        _mm256_castsi256_pd, _mm256_cmp_pd, _mm256_cmpgt_epi64, _mm256_set1_epi64x,
-        _mm256_setzero_pd, _mm256_setzero_si256, _mm256_srli_epi64, _mm256_xor_si256,
+        _CMP_EQ_OQ, _CMP_UNORD_Q, _mm256_andnot_si256, _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd,
+        _mm256_cmp_pd, _mm256_cmpgt_epi64, _mm256_set1_epi64x, _mm256_setzero_pd, _mm256_setzero_si256,
+        _mm256_srli_epi64, _mm256_xor_si256,
     };
     if !any_row_selected(mask, v.len()) {
         return None;
@@ -745,9 +655,7 @@ pub unsafe fn minmax_f64_avx2(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f
 #[inline]
 #[target_feature(enable = "avx2")]
 fn mul64_const_avx2(a: __m256i, c_lo: __m256i, c_hi: __m256i) -> __m256i {
-    use core::arch::x86_64::{
-        _mm256_add_epi64, _mm256_mul_epu32, _mm256_slli_epi64, _mm256_srli_epi64,
-    };
+    use core::arch::x86_64::{_mm256_add_epi64, _mm256_mul_epu32, _mm256_slli_epi64, _mm256_srli_epi64};
     let a_hi = _mm256_srli_epi64::<32>(a);
     let lo_lo = _mm256_mul_epu32(a, c_lo);
     let cross = _mm256_add_epi64(_mm256_mul_epu32(a_hi, c_lo), _mm256_mul_epu32(a, c_hi));
@@ -775,16 +683,8 @@ pub fn hash_i64_avx2(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
             let rot = _mm256_or_si256(_mm256_slli_epi64::<5>(prev), _mm256_srli_epi64::<59>(prev));
             x = _mm256_xor_si256(rot, x);
         }
-        x = mul64_const_avx2(
-            _mm256_xor_si256(x, _mm256_srli_epi64::<32>(x)),
-            m1_lo,
-            m1_hi,
-        );
-        x = mul64_const_avx2(
-            _mm256_xor_si256(x, _mm256_srli_epi64::<29>(x)),
-            m2_lo,
-            m2_hi,
-        );
+        x = mul64_const_avx2(_mm256_xor_si256(x, _mm256_srli_epi64::<32>(x)), m1_lo, m1_hi);
+        x = mul64_const_avx2(_mm256_xor_si256(x, _mm256_srli_epi64::<29>(x)), m2_lo, m2_hi);
         store256(h, _mm256_xor_si256(x, _mm256_srli_epi64::<32>(x)));
     });
 }
@@ -795,8 +695,7 @@ pub fn hash_i64_avx2(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
 pub fn hash_i64_avx512(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
     use core::arch::x86_64::{
-        _mm512_mullo_epi64, _mm512_rol_epi64, _mm512_set1_epi64, _mm512_srli_epi64,
-        _mm512_xor_si512,
+        _mm512_mullo_epi64, _mm512_rol_epi64, _mm512_set1_epi64, _mm512_srli_epi64, _mm512_xor_si512,
     };
     let m1 = _mm512_set1_epi64(0x9E37_79B9_7F4A_7C15u64 as i64);
     let m2 = _mm512_set1_epi64(0xBF58_476D_1CE4_E5B9u64 as i64);
@@ -816,9 +715,7 @@ pub fn hash_i64_avx512(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool)
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub unsafe fn ht_match16_avx2(ctrl: &[u8; 16], byte: u8) -> u32 {
-    use core::arch::x86_64::{
-        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
-    };
+    use core::arch::x86_64::{__m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8};
     // SAFETY: `ctrl` is a 16-byte array.
     let v = unsafe { _mm_loadu_si128(ctrl.as_ptr().cast::<__m128i>()) };
     _mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_set1_epi8(byte as i8))) as u32
@@ -830,15 +727,12 @@ pub unsafe fn ht_match16_avx2(ctrl: &[u8; 16], byte: u8) -> u32 {
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub unsafe fn ht_next_occupied_avx2(ctrl: &[u8], mut pos: usize) -> usize {
     use core::arch::x86_64::{
-        __m128i, __m256i, _mm_loadu_si128, _mm_movemask_epi8, _mm256_loadu_si256,
-        _mm256_movemask_epi8,
+        __m128i, __m256i, _mm_loadu_si128, _mm_movemask_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
     };
     let len = ctrl.len();
     while pos + 32 <= len {
         // SAFETY: `pos + 32 <= len` guarantees 32 bytes are readable in `ctrl`.
-        let m = _mm256_movemask_epi8(unsafe {
-            _mm256_loadu_si256(ctrl.as_ptr().add(pos).cast::<__m256i>())
-        }) as u32;
+        let m = _mm256_movemask_epi8(unsafe { _mm256_loadu_si256(ctrl.as_ptr().add(pos).cast::<__m256i>()) }) as u32;
         if m != 0 {
             return pos + m.trailing_zeros() as usize;
         }
@@ -846,9 +740,7 @@ pub unsafe fn ht_next_occupied_avx2(ctrl: &[u8], mut pos: usize) -> usize {
     }
     while pos + 16 <= len {
         // SAFETY: `pos + 16 <= len` guarantees 16 bytes are readable in `ctrl`.
-        let m =
-            _mm_movemask_epi8(unsafe { _mm_loadu_si128(ctrl.as_ptr().add(pos).cast::<__m128i>()) })
-                as u32;
+        let m = _mm_movemask_epi8(unsafe { _mm_loadu_si128(ctrl.as_ptr().add(pos).cast::<__m128i>()) }) as u32;
         if m != 0 {
             return pos + m.trailing_zeros() as usize;
         }
@@ -877,7 +769,5 @@ pub unsafe fn ht_next_occupied_avx512(ctrl: &[u8], mut pos: usize) -> usize {
 
 #[target_feature(enable = "sse4.2")]
 pub(super) fn key_lanes_sse42(seeds: [u32; 3], first: u64, rest: &[u8]) -> [u32; 3] {
-    super::key_lanes(seeds, first, rest, |c, w| {
-        core::arch::x86_64::_mm_crc32_u64(u64::from(c), w) as u32
-    })
+    super::key_lanes(seeds, first, rest, |c, w| core::arch::x86_64::_mm_crc32_u64(u64::from(c), w) as u32)
 }

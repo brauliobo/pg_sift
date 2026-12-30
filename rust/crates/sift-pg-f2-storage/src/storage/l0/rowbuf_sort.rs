@@ -5,9 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_f2_l0::rowbuf::cmp_f8;
-use sift_f2_l0::rowbuf_algo::{
-    build_generic_perm, build_int_keyed_perm, cmp_nulls, is_already_ordered,
-};
+use sift_f2_l0::rowbuf_algo::{build_generic_perm, build_int_keyed_perm, cmp_nulls, is_already_ordered};
 use sift_f2_l0::wire::{SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_ORDER_MAX};
 /// C-ABI mirror of `SiftStrArena` in `src/col/f2/meta.h`.
 #[repr(C)]
@@ -86,13 +84,7 @@ fn cmp_val_ord(rb: &SiftRowBuf, c: usize, r1: usize, r2: usize) -> Ordering {
     }
 }
 #[inline]
-fn row_cmp_ord(
-    rb: &SiftRowBuf,
-    cols: &[u16],
-    flags: &[u8; SIFT_KEY_ORDER_MAX],
-    r1: usize,
-    r2: usize,
-) -> Ordering {
+fn row_cmp_ord(rb: &SiftRowBuf, cols: &[u16], flags: &[u8; SIFT_KEY_ORDER_MAX], r1: usize, r2: usize) -> Ordering {
     unsafe {
         let n = rb.n as usize;
         let nulls = raw_slice(rb.isnull, rb.ncols as usize);
@@ -107,11 +99,7 @@ fn row_cmp_ord(
                 cmp_nulls(n1, n2, fl)
             } else {
                 let raw = cmp_val_ord(rb, c, r1, r2);
-                if (fl & (SIFT_KEY_DESC as u8)) != 0 {
-                    raw.reverse()
-                } else {
-                    raw
-                }
+                if (fl & (SIFT_KEY_DESC as u8)) != 0 { raw.reverse() } else { raw }
             };
             if ord != Ordering::Equal {
                 return ord;
@@ -132,11 +120,7 @@ pub unsafe fn sift_rowbuf_cmp_val(rb: *const SiftRowBuf, c: c_int, r1: c_int, r2
         Ordering::Greater => 1,
     }
 }
-pub unsafe fn sift_rowbuf_sort_perm(
-    rb: *const SiftRowBuf,
-    spec: *const SiftPartSpec,
-    perm: *mut c_int,
-) {
+pub unsafe fn sift_rowbuf_sort_perm(rb: *const SiftRowBuf, spec: *const SiftPartSpec, perm: *mut c_int) {
     unsafe {
         if rb.is_null() || spec.is_null() || perm.is_null() {
             return;
@@ -153,10 +137,7 @@ pub unsafe fn sift_rowbuf_sort_perm(
             let lead = usize::from(lead_u16);
             let ncols = r.ncols as usize;
             let lead_int = if raw_slice(r.kinds, ncols)[lead] == SIFT_CELL_INT {
-                Some((
-                    raw_slice(raw_slice(r.isnull, ncols)[lead], n),
-                    raw_slice(raw_slice(r.i, ncols)[lead], n),
-                ))
+                Some((raw_slice(raw_slice(r.isnull, ncols)[lead], n), raw_slice(raw_slice(r.i, ncols)[lead], n)))
             } else {
                 None
             };

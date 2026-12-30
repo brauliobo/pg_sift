@@ -24,23 +24,9 @@ pub fn c_kind_to_col_kind(k: i32) -> CellKind {
 
 pub fn empty_leaf(kind: CellKind, len: usize) -> LeafStorage {
     match kind {
-        CellKind::Int => LeafStorage::Int {
-            vals: vec![0; len],
-            nulls: vec![true; len],
-            tags: None,
-            xpay: None,
-        },
-        CellKind::F8 => LeafStorage::Float {
-            vals: vec![0.0; len],
-            nulls: vec![true; len],
-            tags: None,
-            xpay: None,
-        },
-        CellKind::Str => LeafStorage::Bytes {
-            vals: vec![None; len],
-            tags: None,
-            xpay: None,
-        },
+        CellKind::Int => LeafStorage::Int { vals: vec![0; len], nulls: vec![true; len], tags: None, xpay: None },
+        CellKind::F8 => LeafStorage::Float { vals: vec![0.0; len], nulls: vec![true; len], tags: None, xpay: None },
+        CellKind::Str => LeafStorage::Bytes { vals: vec![None; len], tags: None, xpay: None },
     }
 }
 
@@ -57,8 +43,7 @@ pub fn decode_group_cell(buf: &[u8], pos: &mut usize, kind: CellKind) -> Option<
     };
     if (cflags & 2) != 0 {
         let len_bytes = buf.get(*pos..*pos + 4)?;
-        let xlen =
-            u32::from_le_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]]) as usize;
+        let xlen = u32::from_le_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]]) as usize;
         *pos += 4;
         let xp_slice = buf.get(*pos..*pos + xlen)?;
         *pos += xlen;
@@ -68,16 +53,8 @@ pub fn decode_group_cell(buf: &[u8], pos: &mut usize, kind: CellKind) -> Option<
         } else {
             match kind {
                 CellKind::Int => TypedCell::Int { val: 0, tag, xpay },
-                CellKind::F8 => TypedCell::Float {
-                    val: 0.0,
-                    tag,
-                    xpay,
-                },
-                CellKind::Str => TypedCell::Bytes {
-                    val: Box::<[u8]>::default(),
-                    tag,
-                    xpay,
-                },
+                CellKind::F8 => TypedCell::Float { val: 0.0, tag, xpay },
+                CellKind::Str => TypedCell::Bytes { val: Box::<[u8]>::default(), tag, xpay },
             }
         });
     }
@@ -89,21 +66,13 @@ pub fn decode_group_cell(buf: &[u8], pos: &mut usize, kind: CellKind) -> Option<
             let b = buf.get(*pos..*pos + 8)?;
             *pos += 8;
             let val = i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
-            Some(TypedCell::Int {
-                val,
-                tag,
-                xpay: None,
-            })
+            Some(TypedCell::Int { val, tag, xpay: None })
         }
         CellKind::F8 => {
             let b = buf.get(*pos..*pos + 8)?;
             *pos += 8;
             let val = f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
-            Some(TypedCell::Float {
-                val,
-                tag,
-                xpay: None,
-            })
+            Some(TypedCell::Float { val, tag, xpay: None })
         }
         CellKind::Str => {
             let lb = buf.get(*pos..*pos + 4)?;
@@ -111,11 +80,7 @@ pub fn decode_group_cell(buf: &[u8], pos: &mut usize, kind: CellKind) -> Option<
             *pos += 4;
             let s = buf.get(*pos..*pos + slen)?;
             *pos += slen;
-            Some(TypedCell::Bytes {
-                val: s.to_vec().into_boxed_slice(),
-                tag,
-                xpay: None,
-            })
+            Some(TypedCell::Bytes { val: s.to_vec().into_boxed_slice(), tag, xpay: None })
         }
     }
 }
@@ -147,17 +112,10 @@ pub fn decode_group_payload_with(
         let count = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
         pos += 8;
         let leaf_valid = (leaf_idx as usize) < ncols;
-        let pcol_opt = if is_elem && leaf_valid {
-            elem_parent(leaf_idx as usize)
-        } else {
-            None
-        };
+        let pcol_opt = if is_elem && leaf_valid { elem_parent(leaf_idx as usize) } else { None };
         if is_elem && count == 0 {
             if let Some(pcol) = pcol_opt {
-                out.elem_groups
-                    .entry(pcol)
-                    .and_modify(|(c, _)| *c = 0)
-                    .or_insert_with(|| (0, Vec::new()));
+                out.elem_groups.entry(pcol).and_modify(|(c, _)| *c = 0).or_insert_with(|| (0, Vec::new()));
             }
             continue;
         }
@@ -170,16 +128,9 @@ pub fn decode_group_payload_with(
             }
             if is_elem {
                 if let Some(pcol) = pcol_opt {
-                    let entry = out
-                        .elem_groups
-                        .entry(pcol)
-                        .or_insert_with(|| (count, Vec::new()));
+                    let entry = out.elem_groups.entry(pcol).or_insert_with(|| (count, Vec::new()));
                     entry.0 = count;
-                    entry.1.push(ElemRowWrite {
-                        leaf_idx,
-                        elem_idx: j,
-                        cell,
-                    });
+                    entry.1.push(ElemRowWrite { leaf_idx, elem_idx: j, cell });
                 }
             } else if j == 0 {
                 out.non_elem.push((leaf_idx, cell));

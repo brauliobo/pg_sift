@@ -1,9 +1,9 @@
 //! Pure-Rust pre-aggregate section v2..v5 wire version checks and layout calculations (`#![forbid(unsafe_code)]`).
 
 use crate::wire::{
-    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION,
-    SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_V2_PACKED_VERSION,
-    SIFT_PREAGG_V2_SKETCH_VERSION, SIFT_PREAGG_V2_VERSION, SIFT_PREAGG_VERSION,
+    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION,
+    SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_V2_PACKED_VERSION, SIFT_PREAGG_V2_SKETCH_VERSION, SIFT_PREAGG_V2_VERSION,
+    SIFT_PREAGG_VERSION,
 };
 use core::mem::size_of;
 use sift_f2_wire::abi_consts::preagg_scope::SIFT_PAG_WIRE_SOA;
@@ -68,10 +68,7 @@ pub const fn version_ok(v: u16) -> bool {
 
 #[inline]
 pub const fn version_is_legacy(v: u16) -> bool {
-    matches!(
-        v,
-        SIFT_PREAGG_V2_VERSION | SIFT_PREAGG_V2_SKETCH_VERSION | SIFT_PREAGG_V2_PACKED_VERSION
-    )
+    matches!(v, SIFT_PREAGG_V2_VERSION | SIFT_PREAGG_V2_SKETCH_VERSION | SIFT_PREAGG_V2_PACKED_VERSION)
 }
 
 #[inline]
@@ -90,12 +87,7 @@ pub const fn is_byte_dir(layout: u32) -> bool {
 }
 
 #[inline]
-pub const fn wire_layout_from_fields(
-    version: u16,
-    ncubes: u16,
-    cubes_off: u64,
-    first_gran_dir_off: u32,
-) -> u32 {
+pub const fn wire_layout_from_fields(version: u16, ncubes: u16, cubes_off: u64, first_gran_dir_off: u32) -> u32 {
     if !version_ok(version) || ncubes < 1 || (ncubes as usize) > SIFT_PREAGG_MAX_CUBES {
         return SIFT_PAG_WIRE_INVALID;
     }

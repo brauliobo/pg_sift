@@ -77,12 +77,7 @@ pub(super) struct Keys<'a> {
 impl<'a> Keys<'a> {
     pub(super) unsafe fn borrow(d: &'a CSiftStarDim) -> Self {
         let nkeys = d.shape.nkeys as usize;
-        let mut keys = Self {
-            ndistinct: d.ndistinct,
-            nkeys,
-            dense: d.dense,
-            ..Self::default()
-        };
+        let mut keys = Self { ndistinct: d.ndistinct, nkeys, dense: d.dense, ..Self::default() };
         unsafe {
             if d.dense {
                 keys.base = d.dbase;
@@ -100,7 +95,6 @@ impl<'a> Keys<'a> {
 
     pub(super) fn contains_dense(&self, key: i64) -> bool {
         let slot = key.wrapping_sub(self.base) as u64;
-        slot < u64::from(self.capacity)
-            && self.bitmap[(slot >> 6) as usize] & (1 << (slot & 63)) != 0
+        slot < u64::from(self.capacity) && self.bitmap[(slot >> 6) as usize] & (1 << (slot & 63)) != 0
     }
 }

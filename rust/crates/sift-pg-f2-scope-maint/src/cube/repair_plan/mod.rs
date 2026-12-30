@@ -1,23 +1,18 @@
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_L1_CAP, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_NO_MONTH, SIFT_SMETA_L1_MEAS_ONLY,
-    SIFT_SMETA_NATIVE_V3, SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftDsetGoneC,
-    SiftKeySubStateC, SiftPatchedPartContribC, SiftScopeCubeAccC, SiftScopeDirtyC,
-    SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMetaC, SiftScopePairMapC,
-    SiftScopePartContribBlobHdrC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeSubLossC,
-    sift_f2a_bytes_view, sift_f2a_call_dset_gone, sift_f2a_phase_visit_repair_plan,
-    sift_f2a_plan_drops_part_local, sift_f2a_scope_node_at, sift_f2a_scope_node_part_id,
+    SIFT_SCOPE_L1_CAP, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_NO_MONTH, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NATIVE_V3,
+    SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeySubStateC, SiftPatchedPartContribC,
+    SiftScopeCubeAccC, SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMetaC,
+    SiftScopePairMapC, SiftScopePartContribBlobHdrC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeSubLossC,
+    sift_f2a_bytes_view, sift_f2a_call_dset_gone, sift_f2a_phase_visit_repair_plan, sift_f2a_plan_drops_part_local,
+    sift_f2a_scope_node_at, sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{scube_merge_inner, sift_rs_f2a_smonth_merge, sift_smonth_sort};
 use crate::f2::cube::dayblock::{sift_rs_f2a_sday_merge, sift_sday_sort};
-use crate::f2::cube::dirty::{
-    sift_rs_f2a_scope_sub_state_init, sift_scope_sub_state_free, sub_loss_any,
-};
+use crate::f2::cube::dirty::{sift_rs_f2a_scope_sub_state_init, sift_scope_sub_state_free, sub_loss_any};
 use crate::f2::cube::dirty_sub::{sift_rs_f2a_scope_sub_gran_into, sift_rs_f2a_scope_subtract_key};
 use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_contrib_entry_at;
 use crate::f2::cube::object::sift_rs_f2a_scope_node_refs;
-use crate::f2::cube::part_contrib_codec::{
-    sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_fold_blob,
-};
+use crate::f2::cube::part_contrib_codec::{sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_fold_blob};
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -25,8 +20,8 @@ use core::ptr;
 pub mod plan;
 pub(crate) use plan::{sift_psub_free, sift_rs_f2a_psub_finish};
 pub use plan::{
-    sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_sub,
-    sift_rs_f2a_psub_sub_many, sift_rs_f2a_scope_add_gran_into, sift_rs_f2a_scope_sub_dsets_exact,
+    sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_sub, sift_rs_f2a_psub_sub_many,
+    sift_rs_f2a_scope_add_gran_into, sift_rs_f2a_scope_sub_dsets_exact,
 };
 #[inline]
 fn is_part_aligned(m: *const SiftScopeMetaC) -> bool {
@@ -40,15 +35,11 @@ fn is_part_aligned(m: *const SiftScopeMetaC) -> bool {
     {
         return true;
     }
-    (mr.hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0
-        && mr.part_owner.len == u64::from(mr.hdr.nparts) * 8
+    (mr.hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0 && mr.part_owner.len == u64::from(mr.hdr.nparts) * 8
 }
 use crate::f2::cube::dirty_sub::gran_in_ranges;
 use crate::f2::cube::part_contrib::shape_needs_pcontrib;
-unsafe fn count_dirty_granules(
-    old: *const SiftScopeMetaC,
-    p: &SiftCubeKeyPlanC,
-) -> Result<u64, sift_host::SiftError> {
+unsafe fn count_dirty_granules(old: *const SiftScopeMetaC, p: &SiftCubeKeyPlanC) -> Result<u64, sift_host::SiftError> {
     if p.old.is_null() || p.dirty_node.is_null() {
         return Ok(0);
     }
@@ -60,11 +51,7 @@ unsafe fn count_dirty_granules(
             continue;
         }
         let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i)? };
-        total += if dn {
-            u64::from(nd.nrefs)
-        } else {
-            u64::from(mask.count_ones())
-        };
+        total += if dn { u64::from(nd.nrefs) } else { u64::from(mask.count_ones()) };
     }
     Ok(total)
 }
@@ -269,11 +256,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
             }
             let mut nd = SiftScopeL1NodeC::default();
             sift_f2a_scope_node_at(old, l1_first + i, &mut nd)?;
-            let g = if dn {
-                u64::from(nd.nrefs)
-            } else {
-                u64::from(mask.count_ones())
-            };
+            let g = if dn { u64::from(nd.nrefs) } else { u64::from(mask.count_ones()) };
             exact_grans += g;
             if ret_slice.is_empty() {
                 exact_live += g;
@@ -282,9 +265,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
                 let mut nr = 0u32;
                 sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nr)?;
                 for (q, &gref) in refs.iter().take(nd.nrefs as usize).enumerate() {
-                    if (dn || (mask & (1u64 << q)) != 0)
-                        && !gran_in_ranges(ret_slice, gref.global_granule_idx)
-                    {
+                    if (dn || (mask & (1u64 << q)) != 0) && !gran_in_ranges(ret_slice, gref.global_granule_idx) {
                         exact_live += 1;
                     }
                 }
@@ -317,13 +298,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
         Ok(())
     }
 }
-unsafe extern "C" fn dirty_has_cb(
-    arg: *const c_void,
-    _d: u32,
-    id: i64,
-    _month: i32,
-    _part_id: u64,
-) -> bool {
+unsafe extern "C" fn dirty_has_cb(arg: *const c_void, _d: u32, id: i64, _month: i32, _part_id: u64) -> bool {
     let dr = unsafe { &*arg.cast::<SiftScopeDirtyC>() };
     if dr.nmembers == 0 || dr.members.is_null() {
         return false;
@@ -332,10 +307,7 @@ unsafe extern "C" fn dirty_has_cb(
     s.binary_search(&id).is_ok()
 }
 pub unsafe fn sift_dset_gone_dirty(dirty: *const SiftScopeDirtyC) -> SiftDsetGoneC {
-    SiftDsetGoneC {
-        fn_ptr: dirty_has_cb,
-        arg: dirty.cast(),
-    }
+    SiftDsetGoneC { fn_ptr: dirty_has_cb, arg: dirty.cast() }
 }
 unsafe fn sub_cube_dsets_exact(
     dr: &mut SiftScopeCubeAccC,
@@ -362,22 +334,15 @@ unsafe fn sub_cube_dsets_exact(
         }
         let mut w = 0u32;
         for i in 0..dsr.n {
-            let id =
-                unsafe { sift_pg_base::guard::opt_slice(dsr.ids, (dsr.n) as usize)[i as usize] };
+            let id = unsafe { sift_pg_base::guard::opt_slice(dsr.ids, (dsr.n) as usize)[i as usize] };
             let mut is_gone = false;
             unsafe { sift_f2a_call_dset_gone(gone, d, id, month, part_id, &mut is_gone) }?;
             if !is_gone {
-                unsafe {
-                    sift_pg_base::guard::opt_slice_mut(dsr.ids, (dsr.n) as usize)[w as usize] = id
-                };
+                unsafe { sift_pg_base::guard::opt_slice_mut(dsr.ids, (dsr.n) as usize)[w as usize] = id };
                 w += 1;
             }
         }
-        dsr.sorted = if dsr.sorted == dsr.n {
-            w
-        } else {
-            dsr.sorted.min(w)
-        };
+        dsr.sorted = if dsr.sorted == dsr.n { w } else { dsr.sorted.min(w) };
         dsr.n = w;
         loss.dsets &= !(1u32 << d);
     }

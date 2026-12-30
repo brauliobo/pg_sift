@@ -5,20 +5,14 @@ use crate::manifest::{CSiftFsmStats, CSiftTailCoarse, require_rel};
 use sift_abi::HostRel;
 use sift_f2_fsm::pages::{FsmMetaBlock0, FsmRootPage};
 use sift_f2_fsm::quarantine::{FsmHorizons, TailCoarse, quarantine_backpressure_eval};
-use sift_f2_fsm::slab::{
-    SlabDirectory, meta_reserve, slab_ending_at, slab_used_count, slab_used_prefix,
-};
+use sift_f2_fsm::slab::{SlabDirectory, meta_reserve, slab_ending_at, slab_used_count, slab_used_prefix};
 use sift_f2_fsm::slab_reclaim::{
-    effective_high_water, meta_move_short_below, meta_short_below, rehome_cut, slab_rehome_start,
-    split_slabs,
+    effective_high_water, meta_move_short_below, meta_short_below, rehome_cut, slab_rehome_start, split_slabs,
 };
 use sift_f2_fsm::wire::{SIFT_FSM_KEEP_SLABS, SIFT_FSM_SLAB_FIRST, SIFT_TAIL_SHRINK_MIN_BLOCKS};
 use sift_f2_fsm::{FsmEngine, NoopLifecycle};
 use sift_host::{BlockNo, SiftError};
-fn fsm_engine_for(
-    rel: *mut HostRel,
-    fn_name: &str,
-) -> Result<FsmEngine<'static, CAbiHost, NoopLifecycle>, SiftError> {
+fn fsm_engine_for(rel: *mut HostRel, fn_name: &str) -> Result<FsmEngine<'static, CAbiHost, NoopLifecycle>, SiftError> {
     let rel_h = require_rel(rel, fn_name)?;
     Ok(FsmEngine::new(&CAbiHost, rel_h))
 }
@@ -40,14 +34,11 @@ where
     })
 }
 pub fn sift_rs_fsm_is_meta_block(rel: *mut HostRel, blk: u32) -> Result<bool, SiftError> {
-    query_slab_dir(rel, "sift_rs_fsm_is_meta_block", |dir, root| {
-        dir.find(root, BlockNo::new(blk)).is_some()
-    })
+    query_slab_dir(rel, "sift_rs_fsm_is_meta_block", |dir, root| dir.find(root, BlockNo::new(blk)).is_some())
 }
 pub fn sift_rs_fsm_slab_rehome_start(rel: *mut HostRel, end: u32) -> Result<u32, SiftError> {
     query_slab_dir(rel, "sift_rs_fsm_slab_rehome_start", |dir, root| {
-        slab_rehome_start(dir, root, BlockNo::new(end))
-            .map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32)
+        slab_rehome_start(dir, root, BlockNo::new(end)).map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32)
     })
 }
 pub fn sift_rs_fsm_rehome_cut(rel: *mut HostRel, top: u32, end: u32) -> Result<u32, SiftError> {
@@ -62,15 +53,9 @@ pub fn sift_rs_fsm_rehome_ready(rel: *mut HostRel, top: u32, cut: u32) -> Result
     })
 }
 pub fn sift_rs_fsm_meta_used_from(rel: *mut HostRel, from: u32) -> Result<u32, SiftError> {
-    query_slab_dir(rel, "sift_rs_fsm_meta_used_from", |dir, root| {
-        split_slabs(dir, root, BlockNo::new(from)).used
-    })
+    query_slab_dir(rel, "sift_rs_fsm_meta_used_from", |dir, root| split_slabs(dir, root, BlockNo::new(from)).used)
 }
-pub fn sift_rs_fsm_meta_short_below(
-    rel: *mut HostRel,
-    from: u32,
-    for_move: bool,
-) -> Result<u32, SiftError> {
+pub fn sift_rs_fsm_meta_short_below(rel: *mut HostRel, from: u32, for_move: bool) -> Result<u32, SiftError> {
     query_slab_dir(rel, "sift_rs_fsm_meta_short_below", |dir, root| {
         meta_short_below(dir, root, BlockNo::new(from), for_move)
     })
@@ -85,16 +70,10 @@ pub(crate) fn sift_rs_fsm_meta_move_short_below(
         meta_move_short_below(dir, root, BlockNo::new(cut), pages, exclusive)
     })
 }
-pub unsafe fn sift_rs_fsm_check(
-    rel: *mut HostRel,
-    is_index: bool,
-    out: *mut CSiftFsmStats,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_fsm_check(rel: *mut HostRel, is_index: bool, out: *mut CSiftFsmStats) -> Result<(), SiftError> {
     unsafe {
         if out.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_check: out pointer must not be null",
-            ));
+            return Err(SiftError::invalid("sift_rs_fsm_check: out pointer must not be null"));
         }
         let eng = fsm_engine_for(rel, "sift_rs_fsm_check")?;
         let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
@@ -103,15 +82,10 @@ pub unsafe fn sift_rs_fsm_check(
         let root = FsmRootPage::decode(root_buf.bytes())?;
         let mut st = eng.check_with(&meta, &root)?;
         if !is_index {
-            st.meta_idle = sift_f2_fsm::slab_reclaim::slabs_idle(
-                &root,
-                BlockNo::new(meta.high_water),
-                false,
-                false,
-            )
-            .into_iter()
-            .map(|idle| u64::from(idle.nblocks))
-            .sum();
+            st.meta_idle = sift_f2_fsm::slab_reclaim::slabs_idle(&root, BlockNo::new(meta.high_water), false, false)
+                .into_iter()
+                .map(|idle| u64::from(idle.nblocks))
+                .sum();
         }
         drop(root_buf);
         drop(buf0);
@@ -119,14 +93,9 @@ pub unsafe fn sift_rs_fsm_check(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_fsm_stats_fast(
-    rel: *mut HostRel,
-    out: *mut CSiftFsmStats,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_fsm_stats_fast(rel: *mut HostRel, out: *mut CSiftFsmStats) -> Result<(), sift_host::SiftError> {
     if out.is_null() {
-        return Err(SiftError::invalid(
-            "sift_rs_fsm_stats_fast: out pointer must not be null",
-        ));
+        return Err(SiftError::invalid("sift_rs_fsm_stats_fast: out pointer must not be null"));
     }
     let eng = fsm_engine_for(rel, "sift_rs_fsm_stats_fast")?;
     let st = eng.stats_fast()?;
@@ -169,11 +138,7 @@ pub unsafe fn sift_rs_fsm_tail_blocks_and_slab(
         Ok(())
     }
 }
-pub fn sift_rs_fsm_effective_high_water(
-    rel: *mut HostRel,
-    hw: u32,
-    nblocks: u32,
-) -> Result<u32, SiftError> {
+pub fn sift_rs_fsm_effective_high_water(rel: *mut HostRel, hw: u32, nblocks: u32) -> Result<u32, SiftError> {
     if hw <= nblocks {
         return Ok(hw);
     }
@@ -182,15 +147,9 @@ pub fn sift_rs_fsm_effective_high_water(
     })
 }
 pub fn sift_rs_fsm_reusable_blocks(rel: *mut HostRel) -> Result<u64, SiftError> {
-    query_fsm_engine(rel, "sift_rs_fsm_reusable_blocks", |eng| {
-        Ok(eng.read_root()?.meta.reusable_blocks())
-    })
+    query_fsm_engine(rel, "sift_rs_fsm_reusable_blocks", |eng| Ok(eng.read_root()?.meta.reusable_blocks()))
 }
-pub fn sift_rs_fsm_tail_coarse(
-    rel: *mut HostRel,
-    hw: u32,
-    nblocks: u32,
-) -> Result<CSiftTailCoarse, SiftError> {
+pub fn sift_rs_fsm_tail_coarse(rel: *mut HostRel, hw: u32, nblocks: u32) -> Result<CSiftTailCoarse, SiftError> {
     query_fsm_engine(rel, "sift_rs_fsm_tail_coarse", |eng| {
         let root = eng.read_root()?;
         let c = TailCoarse::from_root(&root, hw, nblocks);
@@ -216,11 +175,8 @@ pub fn sift_rs_fsm_quarantine_backpressure_eval(
         let root = eng.read_root()?;
         let mvcc_blocks = root.meta.quarantine_blocks;
         let not_live = mvcc_blocks + root.meta.reusable_blocks() + root.struct_queue.blocks;
-        let horizons = FsmHorizons {
-            horizon_xid: if horizon_pinned { 1 } else { 2 },
-            next_xid: 2,
-            ..FsmHorizons::default()
-        };
+        let horizons =
+            FsmHorizons { horizon_xid: if horizon_pinned { 1 } else { 2 }, next_xid: 2, ..FsmHorizons::default() };
         Ok(quarantine_backpressure_eval(
             meta.high_water,
             nblocks,

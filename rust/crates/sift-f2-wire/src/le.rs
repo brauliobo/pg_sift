@@ -4,8 +4,8 @@
 use sift_host::SiftError;
 
 pub use sift_abi::bytes::{
-    i16_at, i32_at, i64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at,
-    try_i16_at, try_i32_at, try_i64_at, try_u16_at, try_u32_at, try_u64_at, u16_at, u32_at, u64_at,
+    i16_at, i32_at, i64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at, try_i16_at,
+    try_i32_at, try_i64_at, try_u16_at, try_u32_at, try_u64_at, u16_at, u32_at, u64_at,
 };
 
 #[inline]
@@ -30,26 +30,15 @@ pub fn put_f64_at(buf: &mut [u8], off: usize, v: f64) {
 
 #[inline]
 pub fn check_len<'a>(bytes: &'a [u8], min: usize, what: &str) -> Result<&'a [u8], SiftError> {
-    bytes
-        .get(..min)
-        .ok_or_else(|| SiftError::corrupt_data(format!("truncated {what}")))
+    bytes.get(..min).ok_or_else(|| SiftError::corrupt_data(format!("truncated {what}")))
 }
 
 #[inline]
-pub fn check_decode_len(
-    bytes: &[u8],
-    need: usize,
-    msg: &str,
-    with_detail: bool,
-) -> Result<(), SiftError> {
+pub fn check_decode_len(bytes: &[u8], need: usize, msg: &str, with_detail: bool) -> Result<(), SiftError> {
     if bytes.len() < need {
         return Err(SiftError::new(sift_host::SiftErrorKind::CorruptIndex {
             msg: msg.to_owned(),
-            detail: if with_detail {
-                format!("need {need} bytes, got {}", bytes.len())
-            } else {
-                String::new()
-            },
+            detail: if with_detail { format!("need {need} bytes, got {}", bytes.len()) } else { String::new() },
         }));
     }
     Ok(())
@@ -58,9 +47,7 @@ pub fn check_decode_len(
 #[inline]
 pub fn check_encode_len(dst: &[u8], need: usize, msg: &str) -> Result<(), SiftError> {
     if dst.len() < need {
-        return Err(SiftError::new(sift_host::SiftErrorKind::InvalidParam {
-            msg: msg.to_owned(),
-        }));
+        return Err(SiftError::new(sift_host::SiftErrorKind::InvalidParam { msg: msg.to_owned() }));
     }
     Ok(())
 }
@@ -171,11 +158,7 @@ impl<T: WireCodec + Copy + Default, const N: usize> WireField for [T; N] {
     }
 }
 
-pub fn encode_slice<T: WireCodec>(
-    items: &[T],
-    dst: &mut [u8],
-    at: &mut usize,
-) -> Result<(), SiftError> {
+pub fn encode_slice<T: WireCodec>(items: &[T], dst: &mut [u8], at: &mut usize) -> Result<(), SiftError> {
     for item in items {
         item.encode_wire(&mut dst[*at..])?;
         *at += T::WIRE_SIZE;
@@ -183,11 +166,7 @@ pub fn encode_slice<T: WireCodec>(
     Ok(())
 }
 
-pub fn decode_vec<T: WireCodec>(
-    src: &[u8],
-    at: &mut usize,
-    count: usize,
-) -> Result<Vec<T>, SiftError> {
+pub fn decode_vec<T: WireCodec>(src: &[u8], at: &mut usize, count: usize) -> Result<Vec<T>, SiftError> {
     if count > src.len().saturating_sub(*at) / T::WIRE_SIZE {
         return Err(SiftError::corrupt_data("truncated wire array"));
     }
@@ -219,12 +198,7 @@ impl<'a> WireReader<'a> {
     }
 
     #[inline]
-    pub fn new_with_detail(
-        buf: &'a [u8],
-        min_len: usize,
-        msg: &str,
-        with_detail: bool,
-    ) -> Result<Self, SiftError> {
+    pub fn new_with_detail(buf: &'a [u8], min_len: usize, msg: &str, with_detail: bool) -> Result<Self, SiftError> {
         check_decode_len(buf, min_len, msg, with_detail)?;
         Ok(Self { buf, pos: 0 })
     }
@@ -251,10 +225,7 @@ impl<'a> WireReader<'a> {
 
     #[inline]
     pub fn array<const N: usize>(&mut self) -> Result<[u8; N], SiftError> {
-        let end = self
-            .pos
-            .checked_add(N)
-            .ok_or_else(|| SiftError::corrupt_data("wire field offset overflow"))?;
+        let end = self.pos.checked_add(N).ok_or_else(|| SiftError::corrupt_data("wire field offset overflow"))?;
         let arr: [u8; N] = self
             .buf
             .get(self.pos..end)

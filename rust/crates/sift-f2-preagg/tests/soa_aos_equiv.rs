@@ -4,10 +4,10 @@ use sift_f2_preagg::compact::{pack_granule, unpack_granule};
 use sift_f2_preagg::distinct::DistinctSet;
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 use sift_f2_preagg::wire::{
-    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum,
-    PreaggMeasure, PreaggSketchRef, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
-    SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT, SIFT_PDIST_INLINE_I64,
-    SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW, WireLayout, enum_hash,
+    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum, PreaggMeasure,
+    PreaggSketchRef, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST,
+    SIFT_PCUBE_PER_FACT, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW,
+    WireLayout, enum_hash,
 };
 
 fn make_full_featured_cube() -> PreaggCubeDesc {
@@ -124,11 +124,7 @@ fn make_rich_cells(
             c.bins = Some(bs);
 
             // Per-fact fields
-            c.fact_count = if alias_fact_count {
-                c.hdr.row_count
-            } else {
-                c.hdr.row_count + 3
-            };
+            c.fact_count = if alias_fact_count { c.hdr.row_count } else { c.hdr.row_count + 3 };
             // fact_measures[0]: FULL
             c.fact_measures[0].add_f8((eid as f64) * 0.5, true);
             // fact_measures[1]: MIXED or FULL
@@ -163,14 +159,8 @@ fn make_rich_cells(
             c.fact_enum_nn = Some([1, ee.cnt[1].saturating_add(1), 0, 0]);
 
             // Sketches
-            c.sketches[0] = PreaggSketchRef {
-                off: (e * 16 + sub) as u32,
-                len: if sub % 2 == 0 { 64 } else { 0 },
-            };
-            c.sketches[1] = PreaggSketchRef {
-                off: (e * 32 + sub) as u32,
-                len: 128,
-            };
+            c.sketches[0] = PreaggSketchRef { off: (e * 16 + sub) as u32, len: if sub % 2 == 0 { 64 } else { 0 } };
+            c.sketches[1] = PreaggSketchRef { off: (e * 32 + sub) as u32, len: 128 };
 
             // Distinct sets across multiple slots & modes:
             // slot 0: general mixed modes via DistinctSet
@@ -189,20 +179,10 @@ fn make_rich_cells(
                 count: 2,
             };
             // slot 2: all INLINE_U32
-            c.dists[2] = PreaggDistRef {
-                off: (e * 10 + sub) as u32,
-                len: 0,
-                mode: SIFT_PDIST_INLINE_U32,
-                count: 1,
-            };
+            c.dists[2] = PreaggDistRef { off: (e * 10 + sub) as u32, len: 0, mode: SIFT_PDIST_INLINE_U32, count: 1 };
             // slot 6 (second distinct leaf, bin 0): OVERFLOW on alternating cells
             if sub % 2 == 0 {
-                c.dists[6] = PreaggDistRef {
-                    off: 0,
-                    len: 0,
-                    mode: SIFT_PDIST_OVERFLOW,
-                    count: 0,
-                };
+                c.dists[6] = PreaggDistRef { off: 0, len: 0, mode: SIFT_PDIST_OVERFLOW, count: 0 };
             }
 
             cells.push(c);
@@ -212,13 +192,9 @@ fn make_rich_cells(
 }
 
 #[test]
-fn compact_granules_decode_in_place_like_the_cell_by_cell_encoding()
--> Result<(), Box<dyn std::error::Error>> {
+fn compact_granules_decode_in_place_like_the_cell_by_cell_encoding() -> Result<(), Box<dyn std::error::Error>> {
     let full = make_full_featured_cube();
-    let bare = PreaggCubeDesc {
-        ndims: 1,
-        ..PreaggCubeDesc::default()
-    };
+    let bare = PreaggCubeDesc { ndims: 1, ..PreaggCubeDesc::default() };
     let cases = [
         (full, make_rich_cells(&full, 4, 4, true, true, true)),
         (full, make_rich_cells(&full, 16, 8, false, false, false)),
@@ -233,10 +209,7 @@ fn compact_granules_decode_in_place_like_the_cell_by_cell_encoding()
             cell.encode_aos_into(&cd, WireLayout::Compact, &mut reference);
         }
         let mut aos = vec![0xAAu8; reference.len()];
-        assert_eq!(
-            compact_gran_unpack_into(&cd, &wire, |n| aos.get_mut(..n))?,
-            cells.len()
-        );
+        assert_eq!(compact_gran_unpack_into(&cd, &wire, |n| aos.get_mut(..n))?, cells.len());
         assert_eq!(aos, reference);
     }
     Ok(())
@@ -246,11 +219,7 @@ fn compact_granules_decode_in_place_like_the_cell_by_cell_encoding()
 fn compact_in_place_decode_rejects_damaged_wire_and_short_buffers() {
     let cd = make_full_featured_cube();
     let mut wire = Vec::new();
-    pack_granule(
-        &cd,
-        &make_rich_cells(&cd, 2, 2, true, true, true),
-        &mut wire,
-    );
+    pack_granule(&cd, &make_rich_cells(&cd, 2, 2, true, true, true), &mut wire);
     let mut aos = vec![0u8; 4 * cd.cell_size()];
     let trailing = [wire.as_slice(), &[0]].concat();
     for damaged in [&wire[..wire.len() - 1], &trailing, &[0]] {
@@ -258,10 +227,7 @@ fn compact_in_place_decode_rejects_damaged_wire_and_short_buffers() {
     }
     assert!(compact_gran_unpack_into(&cd, &wire, |_| None).is_err());
     assert!(compact_gran_unpack_into(&cd, &wire, |n| aos.get_mut(..n - 1)).is_err());
-    assert!(matches!(
-        compact_gran_unpack_into(&cd, &[], |_| None),
-        Ok(0)
-    ));
+    assert!(matches!(compact_gran_unpack_into(&cd, &[], |_| None), Ok(0)));
 }
 
 #[test]
@@ -271,11 +237,7 @@ fn cube_layout_matches_pg_cell_offsets() {
     assert_eq!(std::mem::offset_of!(PreaggCubeDesc, bin_cut), 136);
     for flags in 0..=u8::MAX {
         for bin_meas in [0, 1] {
-            let cd = PreaggCubeDesc {
-                flags,
-                bin_meas,
-                ..make_full_featured_cube()
-            };
+            let cd = PreaggCubeDesc { flags, bin_meas, ..make_full_featured_cube() };
             let bins = if bin_meas == 0 { 0 } else { 24 };
             let enums = 48 * usize::from(flags & 16 != 0) + 16 * usize::from(flags & 32 != 0);
             let fact = usize::from(flags & 8 != 0) * (8 + 4 * 48 + bins + enums);
@@ -293,22 +255,18 @@ fn cube_layout_matches_pg_cell_offsets() {
 
 #[test]
 fn planned_selective_microblock_io_matches_full_decode() -> Result<(), sift_host::SiftError> {
-    use sift_f2_preagg::{
-        DimBound, PreaggReadSpec, PreaggSoaGran, soa_decode_planned_blocks_into,
-        soa_decode_planned_blocks_into_soa, soa_gran_pack, soa_gran_unpack_projected_into_soa,
-        soa_plan_blocks,
-    };
     use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
+    use sift_f2_preagg::{
+        DimBound, PreaggReadSpec, PreaggSoaGran, soa_decode_planned_blocks_into, soa_decode_planned_blocks_into_soa,
+        soa_gran_pack, soa_gran_unpack_projected_into_soa, soa_plan_blocks,
+    };
 
     let cd = make_full_featured_cube();
     let cells = make_rich_cells(&cd, 400, 4, true, false, true);
     let mut wire = Vec::new();
     soa_gran_pack(&cd, &cells, true, &mut wire);
 
-    let mut spec = PreaggReadSpec {
-        bound_mask: 1,
-        ..PreaggReadSpec::default()
-    };
+    let mut spec = PreaggReadSpec { bound_mask: 1, ..PreaggReadSpec::default() };
     spec.dim_bound[0] = DimBound {
         has_lo: true,
         has_hi: true,
@@ -325,12 +283,7 @@ fn planned_selective_microblock_io_matches_full_decode() -> Result<(), sift_host
     assert!((short.verdict.need_bytes as usize) < wire.len());
 
     // Directory-only parse produces surviving micro-block plan without touching payload.
-    let plan = soa_plan_blocks(
-        &cd,
-        &wire[..short.verdict.need_bytes as usize],
-        wire.len() as u64,
-        &spec,
-    )?;
+    let plan = soa_plan_blocks(&cd, &wire[..short.verdict.need_bytes as usize], wire.len() as u64, &spec)?;
     assert!(!plan.verdict.pruned_all && !plan.verdict.budget_exceeded);
     assert!(plan.kept_blocks.len() > 0 && plan.kept_blocks.len() < plan.verdict.blocks_total as usize);
 
@@ -354,11 +307,10 @@ fn planned_selective_microblock_io_matches_full_decode() -> Result<(), sift_host
         Some(&mut full_aos)
     })?;
     let mut planned_aos = Vec::new();
-    let planned_res =
-        soa_decode_planned_blocks_into(&cd, &plan, &blk_slices, Some(&spec), |n| {
-            planned_aos.resize(n, 0);
-            Some(&mut planned_aos)
-        })?;
+    let planned_res = soa_decode_planned_blocks_into(&cd, &plan, &blk_slices, Some(&spec), |n| {
+        planned_aos.resize(n, 0);
+        Some(&mut planned_aos)
+    })?;
     assert_eq!(planned_res.ncells, full_res.ncells);
     assert_eq!(planned_res.stats.blocks_decoded, full_res.stats.blocks_decoded);
     assert_eq!(planned_res.stats.blocks_pruned, full_res.stats.blocks_pruned);
@@ -372,36 +324,22 @@ fn planned_selective_microblock_io_matches_full_decode() -> Result<(), sift_host
     let mut full_soa = PreaggSoaGran::default();
     let f_soa = soa_gran_unpack_projected_into_soa(&cd, &wire, Some(&soa_spec), &mut full_soa)?;
     let mut planned_soa = PreaggSoaGran::default();
-    let p_soa = soa_decode_planned_blocks_into_soa(
-        &cd,
-        &plan,
-        &blk_slices,
-        Some(&soa_spec),
-        &mut planned_soa,
-    )?;
+    let p_soa = soa_decode_planned_blocks_into_soa(&cd, &plan, &blk_slices, Some(&soa_spec), &mut planned_soa)?;
     assert_eq!(p_soa.ncells, f_soa.ncells);
     assert_eq!(planned_soa, full_soa);
 
     // All-pruned case yields empty kept_blocks.
-    let mut miss_spec = PreaggReadSpec {
-        bound_mask: 1,
-        ..PreaggReadSpec::default()
-    };
+    let mut miss_spec = PreaggReadSpec { bound_mask: 1, ..PreaggReadSpec::default() };
     miss_spec.dim_bound[0] = DimBound::range(999_999, 999_999);
-    let miss_plan = soa_plan_blocks(
-        &cd,
-        &wire[..short.verdict.need_bytes as usize],
-        wire.len() as u64,
-        &miss_spec,
-    )?;
+    let miss_plan = soa_plan_blocks(&cd, &wire[..short.verdict.need_bytes as usize], wire.len() as u64, &miss_spec)?;
     assert!(miss_plan.verdict.pruned_all);
     assert!(miss_plan.kept_blocks.is_empty());
     Ok(())
 }
 
 #[test]
-fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_streams()
--> Result<(), sift_host::SiftError> {
+fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_streams() -> Result<(), sift_host::SiftError>
+{
     use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
     use sift_f2_preagg::{DimBound, PreaggReadSpec, soa_gran_pack};
 
@@ -419,20 +357,14 @@ fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_stre
     assert_eq!(full_res.ncells, cells.len());
 
     // 1. Multi-dim range + multi-span + non-null filter (partial match inside blocks).
-    let mut spec = PreaggReadSpec {
-        bound_mask: 0b101,
-        ..PreaggReadSpec::default()
-    };
+    let mut spec = PreaggReadSpec { bound_mask: 0b101, ..PreaggReadSpec::default() };
     spec.dim_bound[0] = DimBound {
         has_lo: true,
         has_hi: true,
         lo: 31 * 3 - 500,
         hi: 31 * 28 - 500,
         require_nonnull: true,
-        spans: vec![
-            (31 * 3 - 500, 31 * 4 - 500),
-            (31 * 27 - 500, 31 * 28 - 500),
-        ],
+        spans: vec![(31 * 3 - 500, 31 * 4 - 500), (31 * 27 - 500, 31 * 28 - 500)],
         ..DimBound::default()
     };
     spec.dim_bound[2] = DimBound::range(19_005, 19_035);
@@ -448,11 +380,8 @@ fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_stre
         .filter(|(_, c)| {
             let k0 = c.hdr.keys[0];
             let k0_ok = (c.hdr.dim_null_mask & 1) == 0
-                && ((k0 >= 31 * 3 - 500 && k0 <= 31 * 4 - 500)
-                    || (k0 >= 31 * 27 - 500 && k0 <= 31 * 28 - 500));
-            let k2_ok = (c.hdr.dim_null_mask & 4) == 0
-                && c.hdr.keys[2] >= 19_005
-                && c.hdr.keys[2] <= 19_035;
+                && ((k0 >= 31 * 3 - 500 && k0 <= 31 * 4 - 500) || (k0 >= 31 * 27 - 500 && k0 <= 31 * 28 - 500));
+            let k2_ok = (c.hdr.dim_null_mask & 4) == 0 && c.hdr.keys[2] >= 19_005 && c.hdr.keys[2] <= 19_035;
             k0_ok && k2_ok
         })
         .flat_map(|(i, _)| full_aos[i * csize..(i + 1) * csize].iter().copied())
@@ -462,14 +391,8 @@ fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_stre
     assert_eq!(&filt_aos[..filt_res.ncells * csize], expected.as_slice());
 
     // 2. require_null on dim 1.
-    let mut null_spec = PreaggReadSpec {
-        bound_mask: 0b010,
-        ..PreaggReadSpec::default()
-    };
-    null_spec.dim_bound[1] = DimBound {
-        require_null: true,
-        ..DimBound::default()
-    };
+    let mut null_spec = PreaggReadSpec { bound_mask: 0b010, ..PreaggReadSpec::default() };
+    null_spec.dim_bound[1] = DimBound { require_null: true, ..DimBound::default() };
     let mut null_aos = Vec::new();
     let null_res = soa_gran_unpack_projected_into(&cd, &wire, Some(&null_spec), |n| {
         null_aos.resize(n, 0);
@@ -482,10 +405,7 @@ fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_stre
         .flat_map(|(i, _)| full_aos[i * csize..(i + 1) * csize].iter().copied())
         .collect();
     assert_eq!(null_res.ncells * csize, expected_null.len());
-    assert_eq!(
-        &null_aos[..null_res.ncells * csize],
-        expected_null.as_slice()
-    );
+    assert_eq!(&null_aos[..null_res.ncells * csize], expected_null.as_slice());
 
     // 3. Narrow projection with need_fact=true, need_bins=false, meas_mask=0b0010 skips
     // unprojected elem/fact measures & bins streams (strictly fewer stream_bytes_decoded)
@@ -522,8 +442,7 @@ fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_stre
 }
 
 #[test]
-fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode()
--> Result<(), sift_host::SiftError> {
+fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode() -> Result<(), sift_host::SiftError> {
     use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
     use sift_f2_preagg::{DimBound, PreaggReadSpec, soa_gran_pack};
 
@@ -543,14 +462,7 @@ fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode()
         bin_cut: [5.0, 8.0],
         ..PreaggCubeDesc::default()
     };
-    let dim_kinds = [
-        DimKind::Int64,
-        DimKind::TsDay,
-        DimKind::Dict32,
-        DimKind::Int64,
-        DimKind::Dict32,
-        DimKind::Int64,
-    ];
+    let dim_kinds = [DimKind::Int64, DimKind::TsDay, DimKind::Dict32, DimKind::Int64, DimKind::Dict32, DimKind::Int64];
     for (d, k) in dim_kinds.iter().enumerate() {
         cd.dim_leaf[d] = d as u16;
         cd.dim_kind[d] = *k as u8;
@@ -617,16 +529,8 @@ fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode()
         c.fact_enum = Some(ee);
         c.fact_enum_nn = Some([1, 0, 0, 0]);
 
-        c.sketches[0] = PreaggSketchRef {
-            off: (i * 8) as u32,
-            len: 32,
-        };
-        c.dists[0] = PreaggDistRef {
-            off: (i as u32) + 50,
-            len: 0,
-            mode: SIFT_PDIST_INLINE_U32,
-            count: 1,
-        };
+        c.sketches[0] = PreaggSketchRef { off: (i * 8) as u32, len: 32 };
+        c.dists[0] = PreaggDistRef { off: (i as u32) + 50, len: 0, mode: SIFT_PDIST_INLINE_U32, count: 1 };
         cells.push(c);
     }
 
@@ -645,12 +549,8 @@ fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode()
     // + 3 unconstrained dims (dim3, dim4, dim5) + sparse rows + float-only meas_mask (0b011)
     // + full meas_mask (0b111, exercising dense rows fallback for Int64 measure).
     for meas_mask in [0b011u16, 0b111u16] {
-        let mut spec = PreaggReadSpec {
-            dim_mask: 0b11_1111,
-            meas_mask,
-            bound_mask: 0b00_0111,
-            ..PreaggReadSpec::default()
-        };
+        let mut spec =
+            PreaggReadSpec { dim_mask: 0b11_1111, meas_mask, bound_mask: 0b00_0111, ..PreaggReadSpec::default() };
         spec.dim_bound[0] = DimBound::range(-10, -10); // 1 of 8 entities (~12.5%)
         spec.dim_bound[1] = DimBound {
             has_lo: true,
@@ -682,8 +582,7 @@ fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode()
             .enumerate()
             .filter(|(_, c)| {
                 let k0 = c.hdr.keys[0] == -10;
-                let k1 = (20_001..=20_009).contains(&c.hdr.keys[1])
-                    || (20_025..=20_033).contains(&c.hdr.keys[1]);
+                let k1 = (20_001..=20_009).contains(&c.hdr.keys[1]) || (20_025..=20_033).contains(&c.hdr.keys[1]);
                 let k2_null = (c.hdr.dim_null_mask & (1 << 2)) != 0;
                 let k2 = k2_null || matches!(c.hdr.keys[2], 1 | 2 | 5);
                 k0 && k1 && k2
@@ -693,10 +592,8 @@ fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode()
         assert!(!keep_idx.is_empty() && keep_idx.len() * 4 < n);
         assert_eq!(filt_res.ncells, keep_idx.len());
         if meas_mask == 0b111 {
-            let expected: Vec<u8> = keep_idx
-                .iter()
-                .flat_map(|&i| full_aos[i * csize..(i + 1) * csize].iter().copied())
-                .collect();
+            let expected: Vec<u8> =
+                keep_idx.iter().flat_map(|&i| full_aos[i * csize..(i + 1) * csize].iter().copied()).collect();
             assert_eq!(&filt_aos[..filt_res.ncells * csize], expected.as_slice());
         } else {
             // Check header (rows, flags, all 6 dim keys) + float measures 0..2 + bins + fact.
@@ -724,10 +621,7 @@ fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode()
     spec2.dim_bound[0] = DimBound::range(-10, -10);
     spec2.dim_bound[1] = DimBound::range(20_000, 20_029);
     spec2.dim_bound[2] = DimBound::range(1, 5);
-    spec2.dim_bound[3] = DimBound {
-        require_nonnull: true,
-        ..DimBound::default()
-    };
+    spec2.dim_bound[3] = DimBound { require_nonnull: true, ..DimBound::default() };
 
     let mut aos2 = Vec::new();
     let res2 = soa_gran_unpack_projected_into(&cd, &wire, Some(&spec2), |sz| {

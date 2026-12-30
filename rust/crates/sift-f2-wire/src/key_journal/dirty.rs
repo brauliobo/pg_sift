@@ -1,9 +1,7 @@
 //! Key-journal lookup map-spec memo and dirty-key/mapping collector
 //! (`src/col/f2/journal_lookup.c`).
 
-use super::{
-    DOM_ENTITY, DOM_MAPPING, DOM_UNKEYED, Edit, FL_AFTER, FL_BEFORE, FL_COMPLETE, MAP, MAP_COV,
-};
+use super::{DOM_ENTITY, DOM_MAPPING, DOM_UNKEYED, Edit, FL_AFTER, FL_BEFORE, FL_COMPLETE, MAP, MAP_COV};
 
 pub const MAP_SPECS_MAX: usize = 8;
 pub(crate) const MAP_SPEC_MEMO_SLOTS: usize = 8;
@@ -13,10 +11,7 @@ pub const FL_PREDICATE_CHANGED: u16 = 8;
 
 #[inline]
 pub const fn make_spec(lk_attr: i16, key0: i16, key1: i16) -> u64 {
-    (SPEC_ENC_TAG << 48)
-        | (((lk_attr as u16) as u64) << 32)
-        | (((key0 as u16) as u64) << 16)
-        | ((key1 as u16) as u64)
+    (SPEC_ENC_TAG << 48) | (((lk_attr as u16) as u64) << 32) | (((key0 as u16) as u64) << 16) | ((key1 as u16) as u64)
 }
 
 #[inline]
@@ -26,11 +21,7 @@ pub const fn make_kind(base: u32, spec_sig: u32) -> u32 {
 
 #[inline]
 pub(crate) const fn attr_mask(att: i16) -> u64 {
-    if att > 0 && att <= 64 {
-        1u64 << ((att - 1) as u32)
-    } else {
-        u64::MAX
-    }
+    if att > 0 && att <= 64 { 1u64 << ((att - 1) as u32) } else { u64::MAX }
 }
 
 /// Mirror of `SiftJournalMapSpec` (`src/col/f2/journal.h`).
@@ -108,14 +99,8 @@ impl MapSpecMemo {
                 memo_gen: 0,
                 valid: false,
                 set: MapSpecSet {
-                    specs: [JournalMapSpec {
-                        lk_attr: 0,
-                        key: [0, 0],
-                        pad0: 0,
-                        sig: 0,
-                        pad1: 0,
-                        spec64: 0,
-                    }; MAP_SPECS_MAX],
+                    specs: [JournalMapSpec { lk_attr: 0, key: [0, 0], pad0: 0, sig: 0, pad1: 0, spec64: 0 };
+                        MAP_SPECS_MAX],
                     n: 0,
                     overflow: false,
                 },
@@ -134,13 +119,7 @@ impl MapSpecMemo {
     }
 
     pub fn put(&mut self, heap: u32, index: u32, memo_gen: u64, set: MapSpecSet) {
-        self.entries[self.next_slot] = MemoEntry {
-            heap,
-            index,
-            memo_gen,
-            valid: true,
-            set,
-        };
+        self.entries[self.next_slot] = MemoEntry { heap, index, memo_gen, valid: true, set };
         self.next_slot = (self.next_slot + 1) % MAP_SPEC_MEMO_SLOTS;
     }
 }
@@ -157,12 +136,7 @@ pub enum CaptureHashMode {
     HashBoth = 2,
 }
 
-pub fn capture_map_mode(
-    has_old: bool,
-    has_replacement: bool,
-    attrs: u64,
-    key_mask: u64,
-) -> CaptureHashMode {
+pub fn capture_map_mode(has_old: bool, has_replacement: bool, attrs: u64, key_mask: u64) -> CaptureHashMode {
     if has_old && has_replacement && attrs == 0 {
         CaptureHashMode::SkipBoth
     } else if has_old && has_replacement && (attrs & key_mask) == 0 {
@@ -173,13 +147,7 @@ pub fn capture_map_mode(
 }
 
 pub fn spec_key_mask(spec: &JournalMapSpec) -> u64 {
-    attr_mask(spec.lk_attr)
-        | attr_mask(spec.key[0])
-        | if spec.key[1] > 0 {
-            attr_mask(spec.key[1])
-        } else {
-            0
-        }
+    attr_mask(spec.lk_attr) | attr_mask(spec.key[0]) | if spec.key[1] > 0 { attr_mask(spec.key[1]) } else { 0 }
 }
 
 /// Computes `(kind, edit_flags)` for a mapping-domain journal hold entry.
@@ -194,11 +162,7 @@ pub fn classify_map_edit(
     let eflags = FL_COMPLETE
         | if has_old { FL_BEFORE } else { 0 }
         | if has_new { FL_AFTER } else { 0 }
-        | if is_update && (attrs & !key_mask) != 0 {
-            FL_PREDICATE_CHANGED
-        } else {
-            0
-        };
+        | if is_update && (attrs & !key_mask) != 0 { FL_PREDICATE_CHANGED } else { 0 };
     let base = if !has_old && !has_new { MAP_COV } else { MAP };
     (make_kind(base, sig), eflags)
 }
@@ -268,9 +232,7 @@ impl DirtyCollector {
             if (edit.flags & FL_BEFORE) != 0 {
                 self.keys.push(edit.before_key);
             }
-            if (edit.flags & FL_AFTER) != 0
-                && ((edit.flags & FL_BEFORE) == 0 || edit.after_key != edit.before_key)
-            {
+            if (edit.flags & FL_AFTER) != 0 && ((edit.flags & FL_BEFORE) == 0 || edit.after_key != edit.before_key) {
                 self.keys.push(edit.after_key);
             }
             if self.spec64 != 0 || self.spec_sig != 0 {
@@ -298,8 +260,7 @@ impl DirtyCollector {
                 if (edit.flags & FL_BEFORE) != 0 {
                     self.maps.push(edit.before_key);
                 }
-                if (edit.flags & FL_AFTER) != 0
-                    && ((edit.flags & FL_BEFORE) == 0 || edit.after_key != edit.before_key)
+                if (edit.flags & FL_AFTER) != 0 && ((edit.flags & FL_BEFORE) == 0 || edit.after_key != edit.before_key)
                 {
                     self.maps.push(edit.after_key);
                 }

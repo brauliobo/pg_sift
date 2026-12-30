@@ -6,16 +6,8 @@ pub const PROBE_SEEN_MAX: usize = 1usize << 18;
 
 #[derive(Debug)]
 pub enum KeySetData {
-    Dense {
-        lo: i64,
-        slots: u64,
-        bits: Vec<u64>,
-        twice: Vec<u64>,
-    },
-    Sorted {
-        keys: Vec<i64>,
-        again: Vec<bool>,
-    },
+    Dense { lo: i64, slots: u64, bits: Vec<u64>, twice: Vec<u64> },
+    Sorted { keys: Vec<i64>, again: Vec<bool> },
 }
 
 #[derive(Debug)]

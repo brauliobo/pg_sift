@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, pg_alloc};
 use crate::f2::storage::abi::structs::{
-    CSiftColIn, CSiftColRemap, CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc,
-    CSiftPartSpec, CSiftPartitionEntry, CSiftRowBuf, CSiftRows,
+    CSiftColIn, CSiftColRemap, CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc, CSiftPartSpec,
+    CSiftPartitionEntry, CSiftRowBuf, CSiftRows,
 };
 use crate::f2::storage::compact::core::SiftCompactMerge;
 use crate::f2::storage::compact::corr_row::{CCorrRowBuf, sift_corr_row_attach_draft};
@@ -12,8 +12,8 @@ use crate::f2::storage::compact::runner::pg_try::{
     CSiftCompactIn, SIFT_MAX_PART_LEVEL, pg_try, pg_try_void, sift_f2c_compact_visit,
 };
 use crate::f2::storage::compact::runner::xform_lineage_api::{
-    sift_compact_granule_state_build, sift_compact_lineage_build_full,
-    sift_transform_capture_inline_full, sift_transform_draft_capture_full,
+    sift_compact_granule_state_build, sift_compact_lineage_build_full, sift_transform_capture_inline_full,
+    sift_transform_draft_capture_full,
 };
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
@@ -37,9 +37,7 @@ use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtVec;
 pub(crate) const SIFT_COMPACT_DICT_SHARE: usize = 8;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_COMPACT_JOIN_ONLY, SIFT_MEM_INIT_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA,
-};
+pub use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_MEM_INIT_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA};
 use crate::f2::storage::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -161,25 +159,18 @@ pub use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 pub use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 pub use crate::f2::storage::compact::runner::hybrid::emit_api::sift_manifest_new_gen;
 pub(crate) use crate::f2::storage::compact::runner::rust_deps::{
-    sift_col_meta_maybe_upgrade_24, sift_compact_join_outputs, sift_compact_join_parts_at_level,
-    sift_dict_merge_spec, sift_f2_unnamed_path_ids, sift_manifest_find_entry,
-    sift_manifest_require_owners,
+    sift_col_meta_maybe_upgrade_24, sift_compact_join_outputs, sift_compact_join_parts_at_level, sift_dict_merge_spec,
+    sift_f2_unnamed_path_ids, sift_manifest_find_entry, sift_manifest_require_owners,
 };
 pub use crate::f2::storage::compact::runner::rust_deps::{
     sift_f2_store_open, sift_fsm_meta_pool_drain, sift_manifest_commit,
 };
 #[inline]
-pub unsafe fn sift_part_granule_dir(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-) -> *mut CGranuleDesc {
+pub unsafe fn sift_part_granule_dir(rel: *mut HostRel, part: *const CSiftPart) -> *mut CGranuleDesc {
     (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
 }
 #[inline]
-pub(crate) unsafe fn sift_part_codec_dicts(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-) -> *const c_void {
+pub(crate) unsafe fn sift_part_codec_dicts(rel: *mut HostRel, part: *const CSiftPart) -> *const c_void {
     unsafe { crate::host::sift_part_codec_dicts(rel.cast(), part.cast()) }
 }
 pub use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
@@ -205,9 +196,7 @@ pub(crate) unsafe fn sift_part_write_rows(
     rows: *const CSiftRows,
 ) -> CSiftPartDesc {
     {
-        let _r = unsafe {
-            crate::host::sift_part_write_rows(rel, part_id, part_gen, level, tier, rows.cast())
-        };
+        let _r = unsafe { crate::host::sift_part_write_rows(rel, part_id, part_gen, level, tier, rows.cast()) };
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
 }
@@ -269,9 +258,9 @@ pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_all
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_test_compact_delete_pending;
 pub(crate) use crate::f2::storage::compact::runner::pg_leaves::{
-    sift_f2c_col_delta_anchor_flags, sift_f2c_edit_init_online, sift_f2c_edit_set_publish,
-    sift_f2c_fold_apply, sift_f2c_fold_commit, sift_f2c_fold_finish, sift_f2c_fold_folds_part,
-    sift_f2c_fold_leaves, sift_f2c_fold_open, sift_f2c_fold_prepare, sift_f2c_fold_row_tids_fn,
+    sift_f2c_col_delta_anchor_flags, sift_f2c_edit_init_online, sift_f2c_edit_set_publish, sift_f2c_fold_apply,
+    sift_f2c_fold_commit, sift_f2c_fold_finish, sift_f2c_fold_folds_part, sift_f2c_fold_leaves, sift_f2c_fold_open,
+    sift_f2c_fold_prepare, sift_f2c_fold_row_tids_fn,
 };
 impl CompactJobState {
     pub(crate) fn new(
@@ -399,11 +388,8 @@ impl CompactJobState {
             let rel = self.rel;
             let part_id = self.part_id as u32;
             let nc = (*self.spec).ncols.max(1) as usize;
-            let out_tier = if out_level >= u16::from(SIFT_MAX_PART_LEVEL) {
-                SIFT_TIER_COLD_L2
-            } else {
-                SIFT_TIER_WARM_L1
-            };
+            let out_tier =
+                if out_level >= u16::from(SIFT_MAX_PART_LEVEL) { SIFT_TIER_COLD_L2 } else { SIFT_TIER_WARM_L1 };
             let mspec_ptr = &raw const self.mspec;
             let dm = self.dm;
             let res = self.res;
@@ -437,17 +423,11 @@ impl CompactJobState {
                 ptr::null_mut()
             };
             pg_try(move || {
-                let cols = pg_alloc(ptr::null_mut(), nc * size_of::<CSiftColIn>(), false)
-                    .cast::<CSiftColIn>();
+                let cols = pg_alloc(ptr::null_mut(), nc * size_of::<CSiftColIn>(), false).cast::<CSiftColIn>();
                 let gen_val = sift_manifest_new_gen(rel, 1);
                 let mut moved = sift_rowbuf_sort(rb.cast(), mspec_ptr.cast());
-                moved |= sift_rowbuf_cluster_compact(
-                    rb.cast(),
-                    mspec_ptr.cast(),
-                    out_tier,
-                    spec_kinds,
-                    ptr::null_mut(),
-                );
+                moved |=
+                    sift_rowbuf_cluster_compact(rb.cast(), mspec_ptr.cast(), out_tier, spec_kinds, ptr::null_mut());
                 let mut r: CSiftRows = FromZeros::new_zeroed();
                 let r_tmp = sift_rowbuf_rows(rb.cast(), cols.cast(), mspec_ptr.cast());
                 sift_pg_base::guard::copy_opt(
@@ -563,25 +543,11 @@ pub(crate) struct PgCompact<'a> {
 }
 impl<'a> PgCompact<'a> {
     pub(crate) fn for_job(job: &'a mut CompactJobState) -> Self {
-        Self {
-            job,
-            online: None,
-            asked: OnlinePlan::default(),
-            ninputs: 0,
-        }
+        Self { job, online: None, asked: OnlinePlan::default(), ninputs: 0 }
     }
-    pub(crate) fn for_online(
-        online: &'a mut CompactOnlineState,
-        ngens: usize,
-        asked: OnlinePlan,
-    ) -> Self {
+    pub(crate) fn for_online(online: &'a mut CompactOnlineState, ngens: usize, asked: OnlinePlan) -> Self {
         let ptr: *mut CompactOnlineState = online;
-        Self {
-            job: &mut online.job,
-            online: Some(ptr),
-            asked,
-            ninputs: ngens,
-        }
+        Self { job: &mut online.job, online: Some(ptr), asked, ninputs: ngens }
     }
     pub(crate) fn seeds(&self, i: usize) -> Vec<*const u64> {
         let ins = unsafe { &*self.job.ins.add(i) };

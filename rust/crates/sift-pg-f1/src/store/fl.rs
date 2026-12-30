@@ -4,11 +4,7 @@ use crate::store::ops::{
     SIFT_FREELIST_CAP, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_HWM, fl_used, meta_ptr, try_lock_meta,
 };
 use sift_pg_base::pg_leaf;
-pub(crate) fn try_freelist_walk<F>(
-    index: *mut sift_abi::HostRel,
-    metabuf: i32,
-    mut visit: F,
-) -> Result<(), SiftError>
+pub(crate) fn try_freelist_walk<F>(index: *mut sift_abi::HostRel, metabuf: i32, mut visit: F) -> Result<(), SiftError>
 where
     F: FnMut(u32, &[CSiftFreeExtent]) -> Result<bool, SiftError>,
 {
@@ -33,10 +29,7 @@ where
             if n > SIFT_FREELIST_CAP || info.used != fl_used(n) {
                 let bno = info.blk;
                 drop(guard);
-                let msg = format!(
-                    "Free list block {bno} holds {n} records in {} bytes.",
-                    info.used
-                );
+                let msg = format!("Free list block {bno} holds {n} records in {} bytes.", info.used);
                 return try_raise_store_corrupt(index, &msg);
             }
             let exts = if n == 0 {
@@ -72,11 +65,7 @@ where
         Ok(())
     }
 }
-pub fn freelist_walk_rs<F>(
-    index: *mut sift_abi::HostRel,
-    metabuf: i32,
-    visit: F,
-) -> Result<(), SiftError>
+pub fn freelist_walk_rs<F>(index: *mut sift_abi::HostRel, metabuf: i32, visit: F) -> Result<(), SiftError>
 where
     F: FnMut(u32, &[CSiftFreeExtent]) -> Result<bool, SiftError>,
 {
@@ -84,8 +73,7 @@ where
 }
 #[inline]
 pub fn store_removable_rs(index: *mut sift_abi::HostRel, xid: u64) -> bool {
-    SPACE_EXCLUSIVE.load(Ordering::Relaxed)
-        || unsafe { crate::store::host::sift_horizon_removable(index, xid) }
+    SPACE_EXCLUSIVE.load(Ordering::Relaxed) || unsafe { crate::store::host::sift_horizon_removable(index, xid) }
 }
 pub(crate) fn try_store_free_stats(index: *mut sift_abi::HostRel) -> Result<CFreeStats, SiftError> {
     let mut fs = CFreeStats::default();
@@ -104,11 +92,7 @@ pub(crate) fn try_store_free_stats(index: *mut sift_abi::HostRel) -> Result<CFre
     })?;
     Ok(fs)
 }
-pub fn store_free_stats_rs(
-    index: *mut sift_abi::HostRel,
-    out: &mut CFreeStats,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub fn store_free_stats_rs(index: *mut sift_abi::HostRel, out: &mut CFreeStats, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             *out = try_store_free_stats(index)?;
@@ -116,11 +100,7 @@ pub fn store_free_stats_rs(
         })
     }
 }
-pub(crate) fn store_free_below_rs(
-    index: *mut sift_abi::HostRel,
-    limit: u32,
-    min_run: u32,
-) -> Result<i64, SiftError> {
+pub(crate) fn store_free_below_rs(index: *mut sift_abi::HostRel, limit: u32, min_run: u32) -> Result<i64, SiftError> {
     let mut blocks = 0i64;
     let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
     try_freelist_walk(index, mb.buf, |_blk, exts| {
@@ -140,10 +120,7 @@ pub(crate) fn store_free_below_rs(
     })?;
     Ok(blocks)
 }
-pub(crate) fn store_free_profile_rs(
-    index: *mut sift_abi::HostRel,
-    min_run: u32,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn store_free_profile_rs(index: *mut sift_abi::HostRel, min_run: u32) -> Result<*mut c_void, SiftError> {
     let mut exts = Vec::<CSiftFreeExtent>::new();
     let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
     try_freelist_walk(index, mb.buf, |_blk, sl| {
@@ -165,10 +142,7 @@ pub unsafe fn f1c_meta_hwm_head(metabuf: i32, hwm_out: &mut u32, fl_head_out: *m
         *fl_head_out = ptr::read_unaligned(m.add(SIFT_META_OFF_FL_HEAD).cast::<u32>());
     }
 }
-pub(crate) unsafe fn f1c_lock_meta_rs(
-    index: *mut sift_abi::HostRel,
-    mode: i32,
-) -> Result<(i32, u32, u32), SiftError> {
+pub(crate) unsafe fn f1c_lock_meta_rs(index: *mut sift_abi::HostRel, mode: i32) -> Result<(i32, u32, u32), SiftError> {
     let b = try_lock_meta(index, mode)?;
     let (mut hwm, mut fl_head) = (0u32, 0u32);
     unsafe { f1c_meta_hwm_head(b, &mut hwm, &mut fl_head) };
@@ -234,11 +208,7 @@ pub(crate) unsafe fn f1c_extend_rs(
     generation: u64,
 ) -> Result<(u32, i32), SiftError> {
     unsafe {
-        let first = ptr::read_unaligned(
-            meta_ptr(buf_page_info(metabuf).page)
-                .add(SIFT_META_OFF_HWM)
-                .cast::<u32>(),
-        );
+        let first = ptr::read_unaligned(meta_ptr(buf_page_info(metabuf).page).add(SIFT_META_OFF_HWM).cast::<u32>());
         let ea = pg_leaf!(StoreWal; p0: index, n0: 6, n1: first + n).try_run()?;
         let guard = LockedBuf::new(ea.i0 as i32, ptr::null_mut());
         let mut xs = try_xlog_start(index)?;

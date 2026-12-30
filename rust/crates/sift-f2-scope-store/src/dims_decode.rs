@@ -32,29 +32,12 @@ pub fn decode_int_dim_rows(vals: &[i64], nulls: &[bool], at: Option<&[u16]>, out
 }
 
 /// Decodes dictionary-encoded dimension rows using a pre-mapped local->canonical table.
-pub fn decode_dict_dim_coded_rows(
-    codes: &[u32],
-    nulls: &[bool],
-    cmap: &[i64],
-    at: Option<&[u16]>,
-    out: &mut [i64],
-) {
-    fill_selected_rows(at, out, |r| {
-        if nulls[r] {
-            SCOPE_DIM_DICT_NULL
-        } else {
-            cmap[codes[r] as usize]
-        }
-    });
+pub fn decode_dict_dim_coded_rows(codes: &[u32], nulls: &[bool], cmap: &[i64], at: Option<&[u16]>, out: &mut [i64]) {
+    fill_selected_rows(at, out, |r| if nulls[r] { SCOPE_DIM_DICT_NULL } else { cmap[codes[r] as usize] });
 }
 
 /// Decodes key-exists dimension rows combining `kp` with optional parent-null flags.
-pub fn decode_key_exists_rows(
-    kp: &[bool],
-    parent_null: Option<&[bool]>,
-    at: Option<&[u16]>,
-    out: &mut [i64],
-) {
+pub fn decode_key_exists_rows(kp: &[bool], parent_null: Option<&[bool]>, at: Option<&[u16]>, out: &mut [i64]) {
     fill_selected_rows(at, out, |r| {
         if let Some(pnl) = parent_null
             && pnl[r]

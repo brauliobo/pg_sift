@@ -7,9 +7,8 @@
 //! - Spec leaf deduplication (`spec_dedup_leaves`).
 
 pub use sift_abi::col::{
-    SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE,
-    SIFT_COLTAG_NUMBER, SIFT_COLTAG_OBJECT, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_STRING,
-    SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
+    SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_NUMBER,
+    SIFT_COLTAG_OBJECT, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
 };
 
 pub(crate) const SIFT_ELEM_KIND_ABSENT: i64 = 0;
@@ -23,41 +22,17 @@ pub const SIFT_ELEM_KIND_JNULL: i64 = 7;
 /// `1="string", 2="number", 3="boolean", 4="object", 5="array", 7="null"` — wait:
 /// pass the exact C `names[]` table indexed by the raw `SIFT_COLTAG_*` enum!
 #[inline]
-pub fn jtype_name(
-    tag: u8,
-    isnull: bool,
-    jbase: u8,
-    coltag_number: u8,
-    coltag_boolean: u8,
-) -> Option<&'static str> {
-    const NAMES: [Option<&str>; 8] = [
-        None,
-        Some("string"),
-        Some("number"),
-        Some("boolean"),
-        Some("object"),
-        Some("array"),
-        None,
-        Some("null"),
-    ];
-    let ty = if isnull || tag == coltag_number || tag == coltag_boolean {
-        tag
-    } else {
-        jbase
-    };
+pub fn jtype_name(tag: u8, isnull: bool, jbase: u8, coltag_number: u8, coltag_boolean: u8) -> Option<&'static str> {
+    const NAMES: [Option<&str>; 8] =
+        [None, Some("string"), Some("number"), Some("boolean"), Some("object"), Some("array"), None, Some("null")];
+    let ty = if isnull || tag == coltag_number || tag == coltag_boolean { tag } else { jbase };
     NAMES.get(usize::from(ty)).copied().flatten()
 }
 
 /// Returns `true` when `tag` marks an array row that the leaves cannot hold
 /// (`ext_int.h:sift_f2_pull_array_unheld`).
 #[inline]
-pub const fn pull_array_unheld(
-    tag: u8,
-    absent_empty: bool,
-    tag_unknown: u8,
-    tag_none: u8,
-    tag_rootkey: u8,
-) -> bool {
+pub const fn pull_array_unheld(tag: u8, absent_empty: bool, tag_unknown: u8, tag_none: u8, tag_rootkey: u8) -> bool {
     tag != tag_unknown && !(absent_empty && (tag == tag_none || tag == tag_rootkey))
 }
 
@@ -141,13 +116,7 @@ pub fn pull_gen_skipped(gens: &[u64], gen_id: u64) -> bool {
 
 /// Marks parent rows whose element range intersects `exc_mask` in `poison`
 /// (`ext_child.c:poison_parents`).
-pub fn poison_parents_from_exc(
-    offsets: &[u32],
-    n_parents: u32,
-    exc_mask: &[u64],
-    n_elems: u32,
-    poison: &mut [u64],
-) {
+pub fn poison_parents_from_exc(offsets: &[u32], n_parents: u32, exc_mask: &[u64], n_elems: u32, poison: &mut [u64]) {
     let words = (n_elems as usize).div_ceil(64).min(exc_mask.len());
     let mut r = 0usize;
     let np = n_parents as usize;
@@ -176,8 +145,8 @@ pub fn push_unique_leaf(out: &mut [i32], len: &mut usize, leaf: i32) {
 }
 
 pub use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64,
-    SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
+    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
+    SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
 
 /// Returns the byte stride of one cell in a `SiftVec` of type `vtype` (`src/agg/vec.h`).
@@ -208,11 +177,7 @@ pub fn fill_jtype_slice(
     let mut all = true;
     let base = usize::from(off);
     for j in 0..usize::from(cnt) {
-        let isnull = if src_all_valid {
-            false
-        } else {
-            ((src_valid[j >> 6] >> (j & 63)) & 1) == 0
-        };
+        let isnull = if src_all_valid { false } else { ((src_valid[j >> 6] >> (j & 63)) & 1) == 0 };
         let tag = tags.get(base + j).copied().unwrap_or(0);
         let name = jtype_name(tag, isnull, jbase, SIFT_COLTAG_NUMBER, SIFT_COLTAG_BOOLEAN);
         if name.is_some() {

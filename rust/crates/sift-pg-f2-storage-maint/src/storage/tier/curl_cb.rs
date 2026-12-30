@@ -5,7 +5,12 @@ use core::ptr;
 use sift_f2_tier::curl_state::SC_OK;
 use sift_f2_tier::fc_shm::curl_timeout_secs;
 use sift_f2_tier::fc_shm::{CurlHeaderAction, curl_parse_header_line};
-use sift_f2_tier::tier_curl_cb_records::{GROW_MAX, SC_CONNECTTIMEOUT, SC_CUSTOMREQUEST, SC_FOLLOWLOCATION, SC_HEADERDATA, SC_HEADERFUNCTION, SC_HTTPHEADER, SC_INFILESIZE_LARGE, SC_INFO_RESPONSE_CODE, SC_LOW_SPEED_LIMIT, SC_LOW_SPEED_TIME, SC_NOBODY, SC_NOPROGRESS, SC_NOSIGNAL, SC_PROTOCOLS, SC_PROTO_HTTP_HTTPS, SC_READDATA, SC_READFUNCTION, SC_READFUNC_ABORT, SC_TIMEOUT, SC_UPLOAD, SC_URL, SC_USERAGENT, SC_WRITEDATA, SC_WRITEFUNCTION, SC_XFERINFODATA, SC_XFERINFOFUNCTION};
+use sift_f2_tier::tier_curl_cb_records::{
+    GROW_MAX, SC_CONNECTTIMEOUT, SC_CUSTOMREQUEST, SC_FOLLOWLOCATION, SC_HEADERDATA, SC_HEADERFUNCTION, SC_HTTPHEADER,
+    SC_INFILESIZE_LARGE, SC_INFO_RESPONSE_CODE, SC_LOW_SPEED_LIMIT, SC_LOW_SPEED_TIME, SC_NOBODY, SC_NOPROGRESS,
+    SC_NOSIGNAL, SC_PROTO_HTTP_HTTPS, SC_PROTOCOLS, SC_READDATA, SC_READFUNC_ABORT, SC_READFUNCTION, SC_TIMEOUT,
+    SC_UPLOAD, SC_URL, SC_USERAGENT, SC_WRITEDATA, SC_WRITEFUNCTION, SC_XFERINFODATA, SC_XFERINFOFUNCTION,
+};
 #[repr(C)]
 struct CSiftTierSrc {
     len: u64,
@@ -20,10 +25,7 @@ struct CReadArg {
     buf: *mut c_char,
 }
 unsafe extern "C" {
-    fn sift_curl_c_guarded(
-        fn_ptr: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-    ) -> *mut c_void;
+    fn sift_curl_c_guarded(fn_ptr: unsafe extern "C" fn(*mut c_void), arg: *mut c_void) -> *mut c_void;
 }
 sift_pg_base::pg_extern! {
     fn sift_curl_c_grow_buf(slot: *mut *mut c_char, cap: u64) -> *mut c_void;
@@ -106,23 +108,12 @@ pub unsafe extern "C" fn sift_tier_curl_write_cb(
         n as usize
     }
 }
-unsafe extern "C" fn curl_header_cb(
-    ptr: *mut c_char,
-    size: usize,
-    nmemb: usize,
-    ud: *mut c_void,
-) -> usize {
+unsafe extern "C" fn curl_header_cb(ptr: *mut c_char, size: usize, nmemb: usize, ud: *mut c_void) -> usize {
     unsafe {
         let total = size.saturating_mul(nmemb);
         if total < 256 {
             let x = &mut *ud.cast::<CCurlXferData>();
-            tier_curl_parse_hdr_raw(
-                ptr,
-                total,
-                &mut x.hdr_status,
-                &mut x.retry_after_s,
-                &mut *x.r,
-            );
+            tier_curl_parse_hdr_raw(ptr, total, &mut x.hdr_status, &mut x.retry_after_s, &mut *x.r);
         }
         total
     }
@@ -134,28 +125,16 @@ unsafe extern "C" fn curl_read_source(arg: *mut c_void) {
         (src.read)(src.arg, a.off, a.n, a.buf.cast());
     }
 }
-unsafe extern "C" fn curl_read_cb(
-    buf: *mut c_char,
-    size: usize,
-    nitems: usize,
-    ud: *mut c_void,
-) -> usize {
+unsafe extern "C" fn curl_read_cb(buf: *mut c_char, size: usize, nitems: usize, ud: *mut c_void) -> usize {
     unsafe {
         let x = &mut *ud.cast::<CCurlXferData>();
         let r = &*x.r;
         let src = &*r.upload.cast::<CSiftTierSrc>();
-        let n = (size as u64)
-            .saturating_mul(nitems as u64)
-            .min(src.len.saturating_sub(x.sent));
+        let n = (size as u64).saturating_mul(nitems as u64).min(src.len.saturating_sub(x.sent));
         if n == 0 {
             return 0;
         }
-        let mut a = CReadArg {
-            src: src as *const CSiftTierSrc,
-            off: x.sent,
-            n,
-            buf,
-        };
+        let mut a = CReadArg { src: src as *const CSiftTierSrc, off: x.sent, n, buf };
         let held = sift_curl_c_guarded(curl_read_source, (&raw mut a).cast());
         if !held.is_null() {
             x.held = held;
@@ -165,21 +144,11 @@ unsafe extern "C" fn curl_read_cb(
         n as usize
     }
 }
-unsafe extern "C" fn curl_progress_cb(
-    ud: *mut c_void,
-    _a: i64,
-    _b: i64,
-    _c: i64,
-    _d: i64,
-) -> c_int {
+unsafe extern "C" fn curl_progress_cb(ud: *mut c_void, _a: i64, _b: i64, _c: i64, _d: i64) -> c_int {
     unsafe {
         let x = &*ud.cast::<CCurlXferData>();
         let cleanup = (&*x.r).cleanup;
-        if !cleanup && sift_curl_c_ctl(1, ptr::null_mut()) != 0 {
-            1
-        } else {
-            0
-        }
+        if !cleanup && sift_curl_c_ctl(1, ptr::null_mut()) != 0 { 1 } else { 0 }
     }
 }
 pub(crate) unsafe fn curl_set_options(
@@ -191,11 +160,7 @@ pub(crate) unsafe fn curl_set_options(
 ) -> c_int {
     unsafe {
         let req = &*r;
-        let body_bytes = if !req.upload.is_null() {
-            (&*req.upload.cast::<CSiftTierSrc>()).len
-        } else {
-            req.dst_cap
-        };
+        let body_bytes = if !req.upload.is_null() { (&*req.upload.cast::<CSiftTierSrc>()).len } else { req.dst_cap };
         let secs = curl_timeout_secs(req.cleanup, body_bytes);
         let lopts: [(c_int, i64); 8] = [
             (SC_FOLLOWLOCATION, 0),
@@ -211,10 +176,7 @@ pub(crate) unsafe fn curl_set_options(
             (SC_URL, req.url.cast()),
             (SC_USERAGENT, c"pg_sift-tier".as_ptr().cast()),
             (SC_HTTPHEADER, hdrs),
-            (
-                SC_WRITEFUNCTION,
-                (sift_tier_curl_write_cb as *const u8).cast(),
-            ),
+            (SC_WRITEFUNCTION, (sift_tier_curl_write_cb as *const u8).cast()),
             (SC_WRITEDATA, x.cast()),
             (SC_HEADERFUNCTION, (curl_header_cb as *const u8).cast()),
             (SC_HEADERDATA, x.cast()),
@@ -248,14 +210,7 @@ pub(crate) unsafe fn curl_set_options(
                 rc = sift_curl_c_setopt(c, easy, 2, SC_INFILESIZE_LARGE, len, ptr::null());
             }
             if rc == SC_OK {
-                rc = sift_curl_c_setopt(
-                    c,
-                    easy,
-                    1,
-                    SC_READFUNCTION,
-                    0,
-                    (curl_read_cb as *const u8).cast(),
-                );
+                rc = sift_curl_c_setopt(c, easy, 1, SC_READFUNCTION, 0, (curl_read_cb as *const u8).cast());
             }
             if rc == SC_OK {
                 rc = sift_curl_c_setopt(c, easy, 1, SC_READDATA, 0, x.cast());
@@ -270,14 +225,7 @@ pub(crate) unsafe fn curl_set_options(
 pub(crate) unsafe fn curl_response_code(c: *mut CSiftCurl, easy: *mut c_void) -> c_long {
     let mut status: c_long = 0;
     unsafe {
-        let _ = sift_curl_c_setopt(
-            c,
-            easy,
-            3,
-            SC_INFO_RESPONSE_CODE,
-            0,
-            (&raw mut status).cast(),
-        );
+        let _ = sift_curl_c_setopt(c, easy, 3, SC_INFO_RESPONSE_CODE, 0, (&raw mut status).cast());
     }
     status
 }

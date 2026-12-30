@@ -110,13 +110,7 @@ impl IdSet {
 
     pub fn iter(&self) -> impl Iterator<Item = u32> + '_ {
         self.words.iter().enumerate().flat_map(|(wi, &w)| {
-            (0..64u32).filter_map(move |bit| {
-                if (w & (1u64 << bit)) != 0 {
-                    Some((wi as u32) * 64 + bit)
-                } else {
-                    None
-                }
-            })
+            (0..64u32).filter_map(move |bit| if (w & (1u64 << bit)) != 0 { Some((wi as u32) * 64 + bit) } else { None })
         })
     }
 }
@@ -430,11 +424,7 @@ pub struct PathCost {
 
 impl PathCost {
     pub const fn new(startup: f64, total: f64) -> Self {
-        Self {
-            disabled_nodes: 0,
-            startup,
-            total,
-        }
+        Self { disabled_nodes: 0, startup, total }
     }
 }
 

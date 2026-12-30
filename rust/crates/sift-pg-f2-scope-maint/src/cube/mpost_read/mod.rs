@@ -1,19 +1,16 @@
 use crate::f2::cube::abi::{
-    SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP,
-    SIFT_MPOST_PART_COARSE, SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER,
-    SiftMemberPostBlockC, SiftMemberPostHdrC, SiftMemberPostPartC, SiftMpostAccC, SiftMpostLayoutC,
-    SiftMpostWriterC, SiftScopeMetaC, SiftScopePartMapEntryC, SiftScopePoolBudgetC,
-    SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_merge_job_mpost_info,
-    sift_f2a_mpost_call_hit_cb, sift_f2a_mpost_map_gidx, sift_f2a_mpost_rdep_lookup,
-    sift_f2a_mpost_rdep_validate, sift_f2a_mpost_stat_add, sift_f2a_phase_visit_mpost_read,
-    sift_f2a_refresh_job_mpost_info, sift_f2a_scpool_close, sift_f2a_scpool_init,
-    sift_f2a_scpool_meta, sift_f2a_v3_copy_parts,
+    SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP, SIFT_MPOST_PART_COARSE,
+    SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER, SiftMemberPostBlockC, SiftMemberPostHdrC,
+    SiftMemberPostPartC, SiftMpostAccC, SiftMpostLayoutC, SiftMpostWriterC, SiftScopeMetaC, SiftScopePartMapEntryC,
+    SiftScopePoolBudgetC, SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_merge_job_mpost_info,
+    sift_f2a_mpost_call_hit_cb, sift_f2a_mpost_map_gidx, sift_f2a_mpost_rdep_lookup, sift_f2a_mpost_rdep_validate,
+    sift_f2a_mpost_stat_add, sift_f2a_phase_visit_mpost_read, sift_f2a_refresh_job_mpost_info, sift_f2a_scpool_close,
+    sift_f2a_scpool_init, sift_f2a_scpool_meta, sift_f2a_v3_copy_parts,
 };
 use crate::f2::cube::mpost::{
-    mw_push_block_inner, sift_mpost_build_layout, sift_mpost_local_to_global,
-    sift_mpost_note_coarse, sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish,
-    sift_rs_f2a_mpost_init, sift_rs_f2a_mpost_mw_close, sift_rs_f2a_mpost_mw_init,
-    sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
+    mw_push_block_inner, sift_mpost_build_layout, sift_mpost_local_to_global, sift_mpost_note_coarse,
+    sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_init, sift_rs_f2a_mpost_mw_close,
+    sift_rs_f2a_mpost_mw_init, sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
 };
 use crate::f2::cube::pfree;
 use crate::f2::cube::wire::WireCurC;
@@ -105,11 +102,7 @@ fn decode_member_grans(
         }
         return true;
     }
-    let is_bitmap = if is_v2 {
-        (tag & 3) == 3
-    } else {
-        (tag & 1) != 0
-    };
+    let is_bitmap = if is_v2 { (tag & 3) == 3 } else { (tag & 1) != 0 };
     let payload_n = if is_v2 { tag >> 2 } else { tag >> 1 };
     let mut ng = 0u32;
     let mut gv_opt = grans;
@@ -215,11 +208,8 @@ pub(super) unsafe fn mpost_with_block_view<R>(
     run: impl FnOnce(*const c_char) -> Result<R, sift_host::SiftError>,
 ) -> Result<R, sift_host::SiftError> {
     unsafe {
-        let (owned, raw) = crate::f2::cube::bytes_view(
-            ptr::from_ref(s),
-            h.data_off + blk.data_off,
-            u64::from(blk.data_len),
-        )?;
+        let (owned, raw) =
+            crate::f2::cube::bytes_view(ptr::from_ref(s), h.data_off + blk.data_off, u64::from(blk.data_len))?;
         let res = run(raw);
         pfree(owned);
         res
@@ -298,11 +288,7 @@ unsafe fn mpost_validate_part(
     let mut prev_member = 0i64;
     for bi in 0..p.block_count {
         let blk = unsafe { mpost_read_block_desc(s, h, u64::from(p.block_first + bi))? };
-        if if bi == 0 {
-            blk.first_member != p.member_lo
-        } else {
-            blk.first_member <= prev_member
-        } {
+        if if bi == 0 { blk.first_member != p.member_lo } else { blk.first_member <= prev_member } {
             return Ok(false);
         }
         let mut last_member = 0i64;
@@ -335,11 +321,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
             sr.len - h.data_off
         };
         if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-            let (owned, raw) = crate::f2::cube::bytes_view(
-                s,
-                sr.len - u64::from(h.reserved),
-                u64::from(h.reserved),
-            )?;
+            let (owned, raw) = crate::f2::cube::bytes_view(s, sr.len - u64::from(h.reserved), u64::from(h.reserved))?;
             let valid = sift_f2a_mpost_rdep_validate(raw, u64::from(h.reserved));
             pfree(owned);
             if !valid {
@@ -349,8 +331,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         let mut prev_pid = 0u64;
         for i in 0..h.nparts {
-            let p: SiftMemberPostPartC =
-                crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz)?;
+            let p: SiftMemberPostPartC = crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz)?;
             if i > 0 && p.part_id <= prev_pid {
                 return Ok(());
             }
@@ -416,18 +397,8 @@ unsafe fn mpost_lookup_in_part(
                 }
                 if cur_mem == member {
                     let mut ng = 0u32;
-                    let ok = decode_member_grans(
-                        &mut cur,
-                        is_v2,
-                        p.ngranules,
-                        Some(grans),
-                        Some(&mut ng),
-                    );
-                    status = if ok && ng > 0 {
-                        LookupStatus::Found
-                    } else {
-                        LookupStatus::Corrupt
-                    };
+                    let ok = decode_member_grans(&mut cur, is_v2, p.ngranules, Some(grans), Some(&mut ng));
+                    status = if ok && ng > 0 { LookupStatus::Found } else { LookupStatus::Corrupt };
                     break;
                 }
                 if cur_mem > member {

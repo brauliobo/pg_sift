@@ -2,17 +2,15 @@ use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::plan::abi::star::{
-    CSiftStarRow, SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL,
-    SAGG_J_SEMI_EQUI, star_filters, star_keeps_fact, star_period,
+    CSiftStarRow, SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI,
+    star_filters, star_keeps_fact, star_period,
 };
 use crate::plan::bridge::support::sift_star_chunks;
 use crate::plan::consts::{
     MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_EMPTY_ALL, SSO_DONE_WORD as SSO_DONE, SSO_EMPTY,
     SSO_SCAN_WORD as SSO_SCAN,
 };
-use crate::plan::consts::{
-    SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI,
-};
+use crate::plan::consts::{SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI};
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::star::exec::{sift_star_dim_init, sift_star_min_hash_bytes, sift_star_table_est};
@@ -27,9 +25,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_planner::star_run_plan::{
-    StarDimRunInfo, StarPassDim, star_budget, star_dim_budget, star_dim_none_empty,
-    star_filters_fact, star_guards_ok, star_in_keys_budget, star_joins_none, star_next_pass,
-    star_order_build_dims, star_pass_mode,
+    StarDimRunInfo, StarPassDim, star_budget, star_dim_budget, star_dim_none_empty, star_filters_fact, star_guards_ok,
+    star_in_keys_budget, star_joins_none, star_next_pass, star_order_build_dims, star_pass_mode,
 };
 const SAGG_EMPTY_ANY: u32 = 3;
 pub use crate::plan::join::pg::{CSiftAggFoundFact, CSiftAggFoundStats};
@@ -110,11 +107,7 @@ pub fn star_free_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError>
     Ok(())
 }
 #[inline]
-pub unsafe fn star_fill_shape(
-    x: *const CSiftAggExt,
-    d: usize,
-    budget: u64,
-) -> Result<CSiftStarShape, SiftError> {
+pub unsafe fn star_fill_shape(x: *const CSiftAggExt, d: usize, budget: u64) -> Result<CSiftStarShape, SiftError> {
     let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     let _ = star_leaves::star_shape_of(x.cast(), d as u64, budget, (&raw mut sh).cast())?;
     Ok(sh)
@@ -151,12 +144,7 @@ fn star_radix_put_row<T>(
     row_ptr: *mut sift_abi::PgNode,
     is_null: u64,
 ) -> Result<(), SiftError> {
-    let _ = star_leaves::star_radix_put(
-        radix,
-        rd_buf.as_ptr() as *mut sift_abi::PgNode,
-        row_ptr,
-        is_null,
-    )?;
+    let _ = star_leaves::star_radix_put(radix, rd_buf.as_ptr() as *mut sift_abi::PgNode, row_ptr, is_null)?;
     Ok(())
 }
 pub fn star_skip_dim(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<(), SiftError> {
@@ -196,8 +184,7 @@ pub fn star_dim_budget_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<u6
             }
         }
         let _ = star_leaves::star_shape_of(r.x.cast(), d as u64, 0, (&raw mut sh).cast())?;
-        let dense_shape =
-            star_leaves::star_dense_shape((&raw const sh) as *mut sift_abi::PgNode)? != 0;
+        let dense_shape = star_leaves::star_dense_shape((&raw const sh) as *mut sift_abi::PgNode)? != 0;
         let room = star_leaves::budget_room(r.exec_budget.cast(), r.tracked_dim)?;
         Ok(star_dim_budget(
             r.budget.min(room),
@@ -221,14 +208,7 @@ fn star_in_keys_budget_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<u6
             dim_bytes[e] = r.dim[e].bytes;
         }
         let wm = ast::planner_settings()?;
-        Ok(star_in_keys_budget(
-            wm * 1024,
-            ndims,
-            d,
-            &r.have[..ndims],
-            &dim_bytes[..ndims],
-            MAX_ALLOC_SIZE,
-        ))
+        Ok(star_in_keys_budget(wm * 1024, ndims, d, &r.have[..ndims], &dim_bytes[..ndims], MAX_ALLOC_SIZE))
     }
 }
 pub fn star_guards_ok_impl(r: &CSiftAggStarRun, d: usize) -> bool {
@@ -240,17 +220,9 @@ pub fn star_guards_ok_impl(r: &CSiftAggStarRun, d: usize) -> bool {
         nrows[g] = r.dim[g].nrows;
         any_row[g] = r.pass[g].any_row;
     }
-    star_guards_ok(
-        ndims,
-        x.dim[d].guard_dims,
-        x.dim[d].guard_any_row,
-        &nrows[..ndims],
-        &any_row[..ndims],
-    )
+    star_guards_ok(ndims, x.dim[d].guard_dims, x.dim[d].guard_any_row, &nrows[..ndims], &any_row[..ndims])
 }
-fn build_dim_run_info(
-    r: &CSiftAggStarRun,
-) -> Result<([StarDimRunInfo; SIFT_STAR_MAX_DIMS], usize), SiftError> {
+fn build_dim_run_info(r: &CSiftAggStarRun) -> Result<([StarDimRunInfo; SIFT_STAR_MAX_DIMS], usize), SiftError> {
     unsafe {
         let x = &*r.x;
         let ndims = x.ndims as usize;
@@ -293,12 +265,7 @@ pub fn star_joins_none_impl(r: &CSiftAggStarRun) -> Result<bool, SiftError> {
 fn star_dim_none_empty_impl(r: &CSiftAggStarRun) -> Result<bool, SiftError> {
     let (dims, ndims) = build_dim_run_info(r)?;
     let x = unsafe { &*r.x };
-    Ok(star_dim_none_empty(
-        &dims[..ndims],
-        x.nmain as usize,
-        x.probe_empty,
-        x.dim_empty_none,
-    ))
+    Ok(star_dim_none_empty(&dims[..ndims], x.nmain as usize, x.probe_empty, x.dim_empty_none))
 }
 pub fn star_filters_fact_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<bool, SiftError> {
     unsafe {
@@ -322,12 +289,7 @@ pub fn star_filters_fact_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<
         ))
     }
 }
-fn star_load_radix(
-    r_u64: *mut sift_abi::PgNode,
-    d: usize,
-    budget: u64,
-    pass: u32,
-) -> Result<(), SiftError> {
+fn star_load_radix(r_u64: *mut sift_abi::PgNode, d: usize, budget: u64, pass: u32) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
         let x = &*r.x;
@@ -341,14 +303,7 @@ fn star_load_radix(
             let fl = u64::from(!r.pass[d].in_keys)
                 | (u64::from(r.pass[d].in_keys) << 1)
                 | (u64::from(r.pass[d].in_keys) << 2);
-            star_radix_load_checked(
-                rx.cast(),
-                r.pass[d].part,
-                &sh,
-                &raw mut r.dim[d],
-                fl,
-                &mut r.pass[d].chunk_more,
-            )?;
+            star_radix_load_checked(rx.cast(), r.pass[d].part, &sh, &raw mut r.dim[d], fl, &mut r.pass[d].chunk_more)?;
             return Ok(());
         }
         sh.mode = x.dim[d].mode;
@@ -377,21 +332,10 @@ fn star_load_radix(
         }
         sh.mode = star_pass_mode(m, r.pass[d].keyed, r.pass[d].in_keys);
         let fl = u64::from(!r.pass[d].in_keys) | 2u64 | (u64::from(r.pass[d].in_keys) << 2);
-        star_radix_load_checked(
-            rx.cast(),
-            r.pass[d].part,
-            &sh,
-            &raw mut r.dim[d],
-            fl,
-            &mut r.pass[d].chunk_more,
-        )
+        star_radix_load_checked(rx.cast(), r.pass[d].part, &sh, &raw mut r.dim[d], fl, &mut r.pass[d].chunk_more)
     }
 }
-fn finish_cached_dim_hit(
-    r: &mut CSiftAggStarRun,
-    d: usize,
-    is_shared: bool,
-) -> Result<(), SiftError> {
+fn finish_cached_dim_hit(r: &mut CSiftAggStarRun, d: usize, is_shared: bool) -> Result<(), SiftError> {
     if !r.keyed_read.is_null() {
         let _ = star_leaves::dimcache_keyed_close(r.keyed_read.cast())?;
         r.keyed_read = ptr::null_mut();
@@ -408,10 +352,7 @@ fn finish_cached_dim_hit(
     r.pass[d].dirty = false;
     Ok(())
 }
-pub fn star_set_pair_empty(
-    r: &mut CSiftAggStarRun,
-    pushes: &[bool; SIFT_STAR_MAX_DIMS],
-) -> Result<(), SiftError> {
+pub fn star_set_pair_empty(r: &mut CSiftAggStarRun, pushes: &[bool; SIFT_STAR_MAX_DIMS]) -> Result<(), SiftError> {
     let isin = CSiftStarIntersectIn {
         x: r.x,
         dim: r.dim.as_ptr(),
@@ -420,36 +361,23 @@ pub fn star_set_pair_empty(
         found: (r.found.as_ptr() as *const *const sift_abi::PgNode).cast(),
         budget: r.budget,
     };
-    r.pair_empty =
-        star_leaves::star_intersect_empty((&raw const isin) as *mut sift_abi::PgNode)? != 0;
+    r.pair_empty = star_leaves::star_intersect_empty((&raw const isin) as *mut sift_abi::PgNode)? != 0;
     Ok(())
 }
 pub fn star_shape_preserves_dim(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
+    matches!(m, SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI)
 }
 fn star_preserves_only_dim(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_RIGHT_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
+    matches!(m, SAGG_J_RIGHT_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI)
 }
 pub fn star_shape_emptied_by_dim(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI
-    )
+    matches!(m, SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI)
 }
 fn star_parts_split(sh: &CSiftStarShape) -> bool {
     sh.nkeys > 0 && !star_period(sh.mode)
 }
 pub fn star_dim_split(r: &CSiftAggStarRun, d: usize) -> bool {
-    r.pass[d].nparts > 1
-        || r.pass[d].chunk > 0
-        || r.pass[d].chunk_more
-        || (r.pass[d].keyed && !r.pass[d].in_keys)
+    r.pass[d].nparts > 1 || r.pass[d].chunk > 0 || r.pass[d].chunk_more || (r.pass[d].keyed && !r.pass[d].in_keys)
 }
 pub fn star_dim_lim(r: &CSiftAggStarRun, d: usize) -> bool {
     r.pass[d].nparts > 1 || r.pass[d].chunk_more || r.pass[d].keyed

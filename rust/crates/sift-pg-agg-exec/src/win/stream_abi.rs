@@ -1,4 +1,5 @@
 use crate::consts::FLOAT4OID;
+pub use crate::consts::SIFT_WIN_NO_LIMIT;
 use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::win::frame::{
     sift_win_frame_dict_stats, sift_win_frame_draining, sift_win_frame_free, sift_win_frame_reset,
@@ -8,14 +9,14 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use sift_abi::{HostBufFile, HostMemCtx};
 use sift_agg_exec::numavg_exact_pg;
-use sift_vec::VEC_WORDS;
-pub use sift_agg_exec::win_stream_wire_types::{CSiftWinNum, CSiftWinStats, SIFT_WIN_MAX_OFFSET, SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_MODE_DISTINCT_FIRST, SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK};
-pub use crate::consts::SIFT_WIN_NO_LIMIT;
-pub const SIFT_WIN_FRAME_UNBOUNDED: i32 = i32::MIN;
-pub use crate::consts::{
-    SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_RANK, SWIN_ROW_NUMBER,
+pub use sift_agg_exec::win_stream_wire_types::{
+    CSiftWinNum, CSiftWinStats, SIFT_WIN_MAX_OFFSET, SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_MODE_DISTINCT_FIRST,
+    SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK,
 };
+use sift_vec::VEC_WORDS;
+pub const SIFT_WIN_FRAME_UNBOUNDED: i32 = i32::MIN;
 pub use crate::consts::{SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_MAX, SWIN_MIN, SWIN_SUM};
+pub use crate::consts::{SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_RANK, SWIN_ROW_NUMBER};
 pub use sift_abi::ffi::CSiftI128 as CWinI128;
 /// C-ABI mirror of `SiftWinVal` union (size 16, align 16).
 #[repr(C, align(16))]
@@ -34,9 +35,7 @@ impl CSiftWinVal {
     }
     #[inline]
     pub fn from_f64(x: f64) -> Self {
-        Self {
-            raw: [x.to_bits(), 0],
-        }
+        Self { raw: [x.to_bits(), 0] }
     }
     #[inline]
     pub fn as_f64(self) -> f64 {
@@ -44,16 +43,12 @@ impl CSiftWinVal {
     }
     #[inline]
     pub fn from_i128(x: i128) -> Self {
-        Self {
-            raw: [x as u64, (x >> 64) as u64],
-        }
+        Self { raw: [x as u64, (x >> 64) as u64] }
     }
     #[inline]
     pub fn from_num(n: CSiftWinNum) -> Self {
         let hi_word = ((n.scale as u32 as u64) << 32) | (n.coef_hi as u32 as u64);
-        Self {
-            raw: [n.coef_lo, hi_word],
-        }
+        Self { raw: [n.coef_lo, hi_word] }
     }
 }
 /// C-ABI mirror of `SiftWinFuncSpec` (size 80, align 16).
@@ -233,25 +228,14 @@ pub const fn win_row_size(nfuncs: i32) -> usize {
     (raw + 15) & !15
 }
 #[inline]
-pub unsafe fn win_f8_add(
-    fn_spec: &CSiftWinFuncSpec,
-    a: f64,
-    b: f64,
-) -> Result<f64, sift_host::SiftError> {
+pub unsafe fn win_f8_add(fn_spec: &CSiftWinFuncSpec, a: f64, b: f64) -> Result<f64, sift_host::SiftError> {
     if !a.is_nan() && !b.is_nan() {
         let sum = a + b;
         if !(sum.is_infinite() && !a.is_infinite() && !b.is_infinite()) {
             return Ok(sum);
         }
     }
-    unsafe {
-        sift_r3_win_f8_add_slow(
-            fn_spec.kind == SWIN_AVG,
-            fn_spec.arg_typid == FLOAT4OID,
-            a,
-            b,
-        )
-    }
+    unsafe { sift_r3_win_f8_add_slow(fn_spec.kind == SWIN_AVG, fn_spec.arg_typid == FLOAT4OID, a, b) }
 }
 pub unsafe fn sift_win_avg_integer(sum: CWinI128, count: u64, out: *mut CSiftWinNum) -> bool {
     let s = ((sum.hi as i128) << 64) | i128::from(sum.lo);
@@ -264,11 +248,7 @@ pub unsafe fn sift_win_avg_integer(sum: CWinI128, count: u64, out: *mut CSiftWin
     }
     let coef = if a.neg { a.mag.wrapping_neg() } else { a.mag };
     unsafe {
-        *out = CSiftWinNum {
-            coef_lo: coef as u64,
-            coef_hi: (coef >> 64) as i32,
-            scale: a.scale,
-        };
+        *out = CSiftWinNum { coef_lo: coef as u64, coef_hi: (coef >> 64) as i32, scale: a.scale };
     }
     true
 }

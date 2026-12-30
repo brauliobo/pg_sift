@@ -7,14 +7,13 @@ use crate::f2::storage::codec::cfilt::types::SiftCfTest;
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::granule_float::sift_rs_alp_put_bytes;
 use crate::f2::storage::codec::shred_dyn::{
-    CSiftDynConfig, CSiftDynStats, CSiftDynValue, CSiftDynZone,
-    sift_rs_dyn_builder_add_jsonb_bytes, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create,
-    sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row, sift_rs_dyn_builder_finish,
-    sift_rs_dyn_builder_put_bool, sift_rs_dyn_builder_put_f64, sift_rs_dyn_builder_put_i64,
+    CSiftDynConfig, CSiftDynStats, CSiftDynValue, CSiftDynZone, sift_rs_dyn_builder_add_jsonb_bytes,
+    sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create, sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row,
+    sift_rs_dyn_builder_finish, sift_rs_dyn_builder_put_bool, sift_rs_dyn_builder_put_f64, sift_rs_dyn_builder_put_i64,
     sift_rs_dyn_builder_put_null, sift_rs_dyn_builder_put_raw_json, sift_rs_dyn_builder_put_str,
-    sift_rs_dyn_deserialize, sift_rs_dyn_find_subcol, sift_rs_dyn_get_value,
-    sift_rs_dyn_part_attno, sift_rs_dyn_part_drop, sift_rs_dyn_part_stats, sift_rs_dyn_serialize,
-    sift_rs_dyn_subcol_type_mask, sift_rs_dyn_subcol_zone,
+    sift_rs_dyn_deserialize, sift_rs_dyn_find_subcol, sift_rs_dyn_get_value, sift_rs_dyn_part_attno,
+    sift_rs_dyn_part_drop, sift_rs_dyn_part_stats, sift_rs_dyn_serialize, sift_rs_dyn_subcol_type_mask,
+    sift_rs_dyn_subcol_zone,
 };
 use crate::f2::storage::common::pg_alloc_cur;
 use core::ffi::{c_char, c_int, c_void};
@@ -60,11 +59,7 @@ pub(crate) fn check_pg_st(st: SiftStatus, eb: &SiftErrBuf) {
 }
 #[inline]
 pub unsafe fn handle_rs(h: *const RsHandle) -> *mut c_void {
-    if h.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (*h.cast::<RsHandle>()).rs }
-    }
+    if h.is_null() { ptr::null_mut() } else { unsafe { (*h.cast::<RsHandle>()).rs } }
 }
 pub(crate) unsafe fn wrap_mcxt_handle(
     rs: *mut c_void,
@@ -89,11 +84,7 @@ pub(crate) unsafe fn append_and_free(
 ) {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let st = if write && len > 0 {
-            append(dst.cast(), ptr, len, &mut eb)
-        } else {
-            SiftStatus::Ok
-        };
+        let st = if write && len > 0 { append(dst.cast(), ptr, len, &mut eb) } else { SiftStatus::Ok };
         sift_rs_cc_buf_free(ptr, len, cap);
         check_pg_st(st, &eb);
     }
@@ -127,14 +118,7 @@ pub unsafe fn sift_cf_cc_filter_live(
         let mut handled = false;
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_cf_cc_filter_live(
-                sift_cc_rs_handle(cc).cast(),
-                t,
-                live,
-                dense,
-                &mut tag,
-                &mut handled,
-            )
+            sift_rs_cf_cc_filter_live(sift_cc_rs_handle(cc).cast(), t, live, dense, &mut tag, &mut handled)
         });
         if st != SiftStatus::Ok {
             f2e_granule_raise(st, &eb);
@@ -275,14 +259,7 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
             4 => sift_dyn_builder_put_i64(b, ks, kl, integer),
             5 => sift_dyn_builder_put_f64(b, ks, kl, number_out),
             6 => {
-                sift_dyn_builder_put_raw_json(
-                    b,
-                    ks,
-                    kl,
-                    integer as c_int,
-                    data_out.cast(),
-                    length_out,
-                );
+                sift_dyn_builder_put_raw_json(b, ks, kl, integer as c_int, data_out.cast(), length_out);
             }
             _ => {}
         }
@@ -305,9 +282,7 @@ pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(
         check_pg_st(st, &eb);
     }
 }
-pub unsafe extern "C" fn sift_dyn_builder_finish(
-    b: *mut sift_abi::handles::SiftDynBuilder,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_dyn_builder_finish(b: *mut sift_abi::handles::SiftDynBuilder) -> *mut c_void {
     unsafe {
         if b.is_null() {
             return ptr::null_mut();
@@ -321,9 +296,7 @@ pub unsafe extern "C" fn sift_dyn_part_free(p: *mut sift_abi::handles::SiftDynPa
         unsafe { dyn_part_mcxt_cb(p.cast()) };
     }
 }
-pub unsafe extern "C" fn sift_dyn_part_stats(
-    p: *const sift_abi::handles::SiftDynPart,
-) -> CSiftDynStats {
+pub unsafe extern "C" fn sift_dyn_part_stats(p: *const sift_abi::handles::SiftDynPart) -> CSiftDynStats {
     unsafe { sift_rs_dyn_part_stats(handle_rs(p.cast())) }
 }
 pub unsafe fn sift_dyn_part_attno(p: *const c_void) -> i16 {
@@ -336,10 +309,7 @@ pub unsafe extern "C" fn sift_dyn_find_subcol(
 ) -> c_int {
     unsafe { sift_rs_dyn_find_subcol(handle_rs(p.cast()), key, klen) }
 }
-pub unsafe extern "C" fn sift_dyn_subcol_type_mask(
-    p: *const sift_abi::handles::SiftDynPart,
-    subcol: c_int,
-) -> u16 {
+pub unsafe extern "C" fn sift_dyn_subcol_type_mask(p: *const sift_abi::handles::SiftDynPart, subcol: c_int) -> u16 {
     unsafe { sift_rs_dyn_subcol_type_mask(handle_rs(p.cast()).cast(), subcol) }
 }
 pub unsafe extern "C" fn sift_dyn_subcol_zone(
@@ -358,22 +328,12 @@ pub unsafe extern "C" fn sift_dyn_get_value(
 ) -> bool {
     unsafe { sift_rs_dyn_get_value(handle_rs(p.cast()).cast(), row, key, klen, out) }
 }
-unsafe fn dyn_serialize_common(
-    p: *const c_void,
-    zones_only: bool,
-    len_out: *mut u64,
-) -> *mut c_void {
+unsafe fn dyn_serialize_common(p: *const c_void, zones_only: bool, len_out: *mut u64) -> *mut c_void {
     unsafe {
         let mut ptr = ptr::null_mut();
         let mut len = 0usize;
         let mut cap = 0usize;
-        sift_rs_dyn_serialize(
-            handle_rs(p.cast()),
-            zones_only,
-            &mut ptr,
-            &mut len,
-            &mut cap,
-        );
+        sift_rs_dyn_serialize(handle_rs(p.cast()), zones_only, &mut ptr, &mut len, &mut cap);
         let out = match pg_alloc_cur(len.max(1), false) {
             Ok(o) => o,
             Err(e) => {
@@ -439,8 +399,7 @@ pub unsafe extern "C" fn sift_alp_put(
         append_and_free(append_chunk, s.cast(), ptr, len, cap, true);
     }
 }
-pub(crate) type AppendFn =
-    unsafe extern "C" fn(*mut u8, *const u8, usize, *mut SiftErrBuf) -> SiftStatus;
+pub(crate) type AppendFn = unsafe extern "C" fn(*mut u8, *const u8, usize, *mut SiftErrBuf) -> SiftStatus;
 pub(crate) unsafe extern "C" fn append_chunk(
     dst: *mut u8,
     data: *const u8,
@@ -450,11 +409,7 @@ pub(crate) unsafe extern "C" fn append_chunk(
     unsafe { f2e_append_chunk(dst.cast(), data, len, false, err) }
 }
 unsafe extern "C" {
-    fn f2e_json_bytes(
-        value: *mut sift_abi::handles::Jsonb,
-        data: *mut *mut c_void,
-        length: *mut usize,
-    );
+    fn f2e_json_bytes(value: *mut sift_abi::handles::Jsonb, data: *mut *mut c_void, length: *mut usize);
     fn f2e_filter_note(tag: u8, handled: bool);
     fn f2e_wrap(
         rs: *mut c_void,

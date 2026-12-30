@@ -52,9 +52,7 @@ impl<'a> KllSpecCol<'a> {
             };
             cur.skip_ws();
             if !cur.eat('(') {
-                return Err(SiftError::syntax(
-                    "a sketch kind is followed by its columns in parentheses",
-                ));
+                return Err(SiftError::syntax("a sketch kind is followed by its columns in parentheses"));
             }
             loop {
                 cur.skip_ws();
@@ -71,8 +69,7 @@ impl<'a> KllSpecCol<'a> {
                 cur.skip_ws();
                 let k = if cur.eat('(') {
                     if is_kll {
-                        cur.parse_param_k()
-                            .map_err(|msg| SiftError::syntax(msg.to_owned()))?
+                        cur.parse_param_k().map_err(|msg| SiftError::syntax(msg.to_owned()))?
                     } else {
                         cur.skip_parens();
                         KLL_K_DEFAULT
@@ -80,10 +77,7 @@ impl<'a> KllSpecCol<'a> {
                 } else {
                     KLL_K_DEFAULT
                 };
-                if cols
-                    .iter()
-                    .any(|c| c.is_kll == is_kll && c.raw_name == raw_name)
-                {
+                if cols.iter().any(|c| c.is_kll == is_kll && c.raw_name == raw_name) {
                     let msg = if is_kll {
                         "a column is listed once in kll(...)"
                     } else {
@@ -99,21 +93,14 @@ impl<'a> KllSpecCol<'a> {
                         return Err(SiftError::syntax("sketches names too many kll columns"));
                     }
                 }
-                cols.push(Self {
-                    raw_name,
-                    k,
-                    is_kll,
-                    quoted,
-                });
+                cols.push(Self { raw_name, k, is_kll, quoted });
                 nkll += usize::from(is_kll);
                 cur.skip_ws();
                 if cur.eat(',') {
                     continue;
                 }
                 if !cur.eat(')') {
-                    return Err(SiftError::syntax(
-                        "a column list ends with a closing parenthesis",
-                    ));
+                    return Err(SiftError::syntax("a column list ends with a closing parenthesis"));
                 }
                 break;
             }
@@ -162,9 +149,7 @@ impl<'a> Cursor<'a> {
         }
         let p = b.len() - rest.len();
         if b.get(p) != Some(&b'"') || p == 0 {
-            return Err(SiftError::syntax(
-                "a quoted column name is not closed or is empty",
-            ));
+            return Err(SiftError::syntax("a quoted column name is not closed or is empty"));
         }
         let name = &self.0[..p];
         self.0 = &self.0[p + 1..];

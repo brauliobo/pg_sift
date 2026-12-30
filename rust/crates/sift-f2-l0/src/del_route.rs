@@ -87,11 +87,7 @@ pub const fn lf_view_raced(
 /// Computes the new `section_flags` for a part after applying an in-place DV delta append,
 /// returning `Some(new_flags)` if the part descriptor in the manifest needs an update.
 #[inline]
-pub const fn dv_delta_updated_section_flags(
-    cur_flags: u32,
-    sflags: u32,
-    dv_meta_flag: u32,
-) -> Option<u32> {
+pub const fn dv_delta_updated_section_flags(cur_flags: u32, sflags: u32, dv_meta_flag: u32) -> Option<u32> {
     if (cur_flags & sflags) != sflags || (cur_flags & dv_meta_flag) != 0 {
         Some((cur_flags & !dv_meta_flag) | sflags)
     } else {

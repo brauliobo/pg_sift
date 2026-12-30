@@ -41,11 +41,7 @@ pub(crate) unsafe fn sift_pg_w6a_index_info_read(
 ) {
     unsafe {
         *workers_out = sift_pg_sys::pg_iinfo_parallel_workers(info.cast());
-        *concurrent_out = info
-            .cast::<u8>()
-            .byte_add(sift_pg_sys::pg_layout().index_concurrent)
-            .cast::<bool>()
-            .read();
+        *concurrent_out = info.cast::<u8>().byte_add(sift_pg_sys::pg_layout().index_concurrent).cast::<bool>().read();
     }
 }
 sift_pg_base::pg_plain_fns! {
@@ -88,18 +84,10 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_scope_njournals(sp: *const sift_abi::handles::SiftAggSpec) -> i32 => crate::scope::store::pg::reads::sift_f2s_pg_scope_njournals(sp.cast()) as i32;
 }
 pub(crate) fn sift_pg_w4_pair_types(member: u32, key: u32) -> bool {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_f2s_int_type(u64::from(member), u64::from(key))
-            != 0
-    }
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_f2s_int_type(u64::from(member), u64::from(key)) != 0 }
 }
-pub(crate) unsafe fn sift_pg_w4_preagg_dv_current<R>(
-    rec: *const R,
-    d: *const CSiftPartDesc,
-) -> bool {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_preagg_dv_current(rec.cast(), d.cast()) != 0
-    }
+pub(crate) unsafe fn sift_pg_w4_preagg_dv_current<R>(rec: *const R, d: *const CSiftPartDesc) -> bool {
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_preagg_dv_current(rec.cast(), d.cast()) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w4_derived_is_slice<R>(rec: *const R) -> bool {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_derived_is_slice(rec.cast()) != 0 }
@@ -108,21 +96,13 @@ pub(crate) unsafe fn sift_pg_w4_derived_granule_span<R>(rec: *const R) -> u32 {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_derived_granule_span(rec.cast()) as u32 }
 }
 pub(crate) unsafe fn sift_pg_w4_derived_payload_slot<R>(rec: *const R, phys_g: u32) -> u32 {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_derived_payload_slot(
-            rec.cast(),
-            u64::from(phys_g),
-        ) as u32
-    }
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_derived_payload_slot(rec.cast(), u64::from(phys_g)) as u32 }
 }
 pub(crate) unsafe fn sift_pg_w4_pag_cell_size<C>(cd: *const C) -> u32 {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pag_cell_size(cd.cast()) as u32 }
 }
 pub(crate) unsafe fn sift_pg_pdel_may_hit_granule<P>(px: *const P, tix: *const c_void) -> bool {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_pdel_idx_may_hit_granule(px.cast(), tix.cast())
-            != 0
-    }
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pdel_idx_may_hit_granule(px.cast(), tix.cast()) != 0 }
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_pdel_idx_has(px: *const c_void, tid: u64) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_pdel_idx_has(px.cast(), tid) != 0;
@@ -133,11 +113,7 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_changes(cd: *const c_void, g: u32) -> *cons
     unsafe {
         let mut a_p1 = core::ptr::null_mut();
 
-        crate::scope::store::pg::reads::sift_f2s_pg_changes(
-            cd.cast_mut(),
-            u64::from(g),
-            &raw mut a_p1,
-        );
+        crate::scope::store::pg::reads::sift_f2s_pg_changes(cd.cast_mut(), u64::from(g), &raw mut a_p1);
         a_p1.cast()
     }
 }
@@ -146,9 +122,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_l0_bounds_wanted(store: *const CF2Store, tail: *const CSiftPartTailView, ks: *const c_void) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_f2_l0_bounds_wanted(store.cast(), tail.cast(), ks.cast(),) != 0;
 }
 pub(crate) unsafe fn sift_pg_reconcile_should_rebuild<C>(cost: *const C) -> bool {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_scope_reconcile_should_rebuild(cost.cast()) != 0
-    }
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_scope_reconcile_should_rebuild(cost.cast()) != 0 }
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_par_maint_ok(storage: *const c_void, heap: *mut HostRel) -> bool => crate::scope::store::refresh::main_rt::sift_f2s_par_maint_ok(storage.cast(), heap);
@@ -164,10 +138,7 @@ pub(crate) unsafe fn sift_pg_w4_table_close_nolock(heap: *mut HostRel) {
 #[inline]
 pub(crate) unsafe fn sift_pg_w4_rel_close_nolock(rel: *mut HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::relation_close(
-            rel,
-            sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
-        );
+        sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     }
 }
 #[inline]
@@ -185,19 +156,13 @@ pub(crate) unsafe fn sift_pg_w6b_index_close_share(rel: *mut HostRel) {
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_buffile_close(f: *mut *mut sift_abi::HostBufFile, unwind: bool) {
     unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_buffile_close_unwind(
-            f.cast(),
-            u64::from(unwind),
-        );
+        crate::scope::store::pg::reads::sift_f2s_pg_buffile_close_unwind(f.cast(), u64::from(unwind));
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_buffile_delete_fs(fs: *mut c_void, name: *const c_char) {
     unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_buf_file_delete_file_set(
-            fs.cast(),
-            name.cast(),
-        );
+        crate::scope::store::pg::reads::sift_f2s_pg_buf_file_delete_file_set(fs.cast(), name.cast());
     }
 }
 pub(crate) fn sift_pg_file_close(f: i32) {
@@ -244,11 +209,7 @@ pub(crate) unsafe fn sift_pg_probe_env(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_par_bg_env(
-    storage: *const c_void,
-    heap: *mut HostRel,
-    out: *mut CParBgPolicyEnv,
-) {
+pub(crate) unsafe fn sift_pg_par_bg_env(storage: *const c_void, heap: *mut HostRel, out: *mut CParBgPolicyEnv) {
     unsafe {
         let _ = crate::scope::store::pg::reads::sift_f2s_pg_worker_paced(storage.cast(), heap, out);
     }
@@ -298,11 +259,7 @@ pub(crate) unsafe fn sift_pg_readiness_env(
         *scid = a_u7 as u32;
     }
 }
-pub(crate) fn sift_pg_w6a_plan_memo_ctx(
-    plan_out: &mut u64,
-    inval_out: &mut u64,
-    cid_out: &mut u32,
-) -> bool {
+pub(crate) fn sift_pg_w6a_plan_memo_ctx(plan_out: &mut u64, inval_out: &mut u64, cid_out: &mut u32) -> bool {
     let mut a_u1: u64 = 0;
     let mut a_u2: u64 = 0;
     let mut a_u3: u64 = 0;
@@ -330,11 +287,7 @@ pub(crate) unsafe fn sift_pg_xs_explain_info(
         let mut a_u1: u64 = 0;
         let mut a_u2: u64 = 0;
 
-        crate::scope::store::pg::reads::sift_f2s_pg_explain_wanted(
-            es,
-            &raw mut a_u1,
-            &raw mut a_u2,
-        );
+        crate::scope::store::pg::reads::sift_f2s_pg_explain_wanted(es, &raw mut a_u1, &raw mut a_u2);
         *details_out = a_u1 != 0;
         *is_text_out = a_u2 != 0;
     }
@@ -349,11 +302,7 @@ pub(crate) fn sift_pg_unnamed_xact_touch() {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_xact_touch_unnamed_xact_touch() };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_unnamed_rel_info(
-    rel: *mut HostRel,
-    loc_out: *mut CRelFileLocator,
-    subid_out: &mut u32,
-) {
+pub(crate) unsafe fn sift_pg_unnamed_rel_info(rel: *mut HostRel, loc_out: *mut CRelFileLocator, subid_out: &mut u32) {
     unsafe {
         crate::scope::store::pg::phase_stats::sift_pg_rel_locator_copy(rel, loc_out);
         *subid_out = sift_pg_base::pg::externs::GetCurrentSubTransactionId();
@@ -363,38 +312,21 @@ pub(crate) fn sift_pg_bridge_register_cbs() {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_xact_callback_bridge_register_cbs() };
 }
 pub(crate) fn sift_pg_bridge_unpin_lockrel(lock_rel: u64) {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end_lockrel(lock_rel)
-    };
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end_lockrel(lock_rel) };
 }
 pub(crate) fn sift_pg_w6a_bridge_register_exit() {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_shm_register_before_exit_w6a_bridge_register_exit()
-    };
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_shm_register_before_exit_w6a_bridge_register_exit() };
 }
 pub(crate) fn sift_pg_w6a_bridge_register_xact() {
-    let _ = unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_xact_touch_w6a_bridge_register_xact()
-    };
+    let _ = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_xact_touch_w6a_bridge_register_xact() };
 }
 pub(crate) fn sift_pg_w6b_par_worker_reg_exit() {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_shm_register_before_exit_w6b_par_worker_reg_exit(
-        )
-    };
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_shm_register_before_exit_w6b_par_worker_reg_exit() };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_pool_detach_register(
-    ldr: *mut c_void,
-    pool: *mut c_void,
-    cancel: bool,
-) {
+pub(crate) unsafe fn sift_pg_w6b_pool_detach_register(ldr: *mut c_void, pool: *mut c_void, cancel: bool) {
     unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_cancel_on_dsm_detach(
-            ldr.cast(),
-            pool,
-            u64::from(cancel),
-        );
+        crate::scope::store::pg::reads::sift_f2s_pg_cancel_on_dsm_detach(ldr.cast(), pool, u64::from(cancel));
     }
 }
 #[inline]
@@ -429,26 +361,14 @@ pub(crate) fn sift_pg_w6a_bridge_lock(stripe: i32, exclusive: bool, raw_lwlock: 
     };
 }
 pub(crate) fn sift_pg_w6a_bridge_unlock(stripe: i32, raw_lwlock: bool) {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_lwlock_release(
-            i64::from(stripe),
-            u64::from(raw_lwlock),
-        )
-    };
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_lwlock_release(i64::from(stripe), u64::from(raw_lwlock)) };
 }
 pub(crate) fn sift_pg_w6a_bridge_cv_prepare(stripe: i32) {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_condition_variable_prepare_to_sleep(i64::from(
-            stripe,
-        ))
-    };
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_condition_variable_prepare_to_sleep(i64::from(stripe)) };
 }
 pub(crate) fn sift_pg_w6a_bridge_cv_sleep(stripe: i32, ms: i32) {
     unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_condition_variable_timed_sleep(
-            i64::from(stripe),
-            i64::from(ms),
-        )
+        crate::scope::store::pg::reads::sift_f2s_pg_condition_variable_timed_sleep(i64::from(stripe), i64::from(ms))
     };
 }
 pub(crate) fn sift_pg_w6a_bridge_cv_cancel() {
@@ -457,9 +377,7 @@ pub(crate) fn sift_pg_w6a_bridge_cv_cancel() {
     }
 }
 pub(crate) fn sift_pg_w6a_bridge_cv_broadcast(stripe: i32) {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_condition_variable_broadcast(i64::from(stripe))
-    };
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_condition_variable_broadcast(i64::from(stripe)) };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_lineage_lock_try(rel: *mut HostRel) -> bool => sift_pg_base::pg::externs::ConditionalLockPage(rel, 0xFFFF_F805, sift_pg_base::abi::consts::EXCLUSIVE_LOCK,);
@@ -467,27 +385,17 @@ sift_pg_base::pg_plain_fns! {
 #[inline]
 pub(crate) unsafe fn sift_pg_lineage_unlock(rel: *mut HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::UnlockPage(
-            rel,
-            0xFFFF_F805,
-            sift_pg_base::abi::consts::EXCLUSIVE_LOCK,
-        );
+        sift_pg_base::pg::externs::UnlockPage(rel, 0xFFFF_F805, sift_pg_base::abi::consts::EXCLUSIVE_LOCK);
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6a_unlock_heap(heap_oid: u32, heap: *mut HostRel, locked: bool) {
     unsafe {
         if !heap.is_null() {
-            sift_pg_base::pg::externs::relation_close(
-                heap,
-                sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
-            );
+            sift_pg_base::pg::externs::relation_close(heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
         }
         if locked {
-            sift_pg_base::pg::externs::UnlockRelationOid(
-                heap_oid,
-                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
-            );
+            sift_pg_base::pg::externs::UnlockRelationOid(heap_oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         }
     }
 }
@@ -496,11 +404,7 @@ pub(crate) fn sift_pg_w6b_scan_progress(blocks: u64, rows: u64) {
 }
 pub(crate) fn sift_pg_w6b_granule_progress(rows: u32, blocks: u64, report: bool) {
     let _ = unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_progress_build_rows(
-            u64::from(rows),
-            blocks,
-            u64::from(report),
-        )
+        crate::scope::store::pg::reads::sift_f2s_pg_progress_build_rows(u64::from(rows), blocks, u64::from(report))
     };
 }
 pub(crate) unsafe fn sift_pg_w6b_progress_incr_part_done(heap: *mut HostRel) {
@@ -510,15 +414,9 @@ pub(crate) fn sift_pg_w6b_progress_par_incr_part() {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pgstat_progress_parallel_incr_param() };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_progress_set_parts_total(
-    heap: *mut HostRel,
-    total: i64,
-    is_part_out: &mut bool,
-) {
+pub(crate) unsafe fn sift_pg_w6b_progress_set_parts_total(heap: *mut HostRel, total: i64, is_part_out: &mut bool) {
     unsafe {
-        *is_part_out =
-            crate::scope::store::pg::reads::sift_f2s_pg_w6b_progress_set_parts_total(total, heap)
-                != 0;
+        *is_part_out = crate::scope::store::pg::reads::sift_f2s_pg_w6b_progress_set_parts_total(total, heap) != 0;
     }
 }
 /* ---- Throwing Part A Leaves (Errors, Gates, Callbacks, Mcxt, IO, Part/Manifest) ---- */
@@ -563,9 +461,7 @@ pub(crate) unsafe fn sift_pg_call_sec_read(
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let fp = f.map_or(ptr::null(), |g| {
-            core::ptr::with_exposed_provenance(g as usize)
-        });
+        let fp = f.map_or(ptr::null(), |g| core::ptr::with_exposed_provenance(g as usize));
         sift_pg_call_sec_read_raw(fp, arg, off, len, dst.cast())
     }
 }
@@ -657,13 +553,7 @@ pub unsafe fn sift_pg_call_entity_owns(
     unsafe {
         sift_pg_base::guard::call_host(|err| {
             let mut a_u1: u64 = 0;
-            let st = crate::scope::store::pg::access::sift_f2s_pg_owns(
-                code,
-                key,
-                sc,
-                &raw mut a_u1,
-                err,
-            );
+            let st = crate::scope::store::pg::access::sift_f2s_pg_owns(code, key, sc, &raw mut a_u1, err);
             *owns = a_u1 != 0;
             st
         })

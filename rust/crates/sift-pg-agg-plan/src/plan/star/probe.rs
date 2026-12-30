@@ -11,15 +11,14 @@ use sift_abi::pg::NUMERICOID;
 
 use crate::hooks::sift_distinct_f64_bits;
 use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
-    SVEC_UUID,
+    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW, SVEC_UUID,
 };
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 use crate::plan::abi::star::{
-    CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR,
-    star_anti, star_date_to_ts_key, star_hash_bytes64, star_keeps_fact, star_mix64, star_period,
+    CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, star_anti,
+    star_date_to_ts_key, star_hash_bytes64, star_keeps_fact, star_mix64, star_period,
 };
 use crate::plan::bridge::support::{bit_at, host_free_ptr};
 use crate::plan::star::exec::sift_star_row_hash;
@@ -46,11 +45,7 @@ static STAR_DICT_HASH_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// Reads (and optionally resets) the testing dict-hash byte counter (`sift_rs_star_dict_hash_bytes`).
 pub extern "C" fn sift_rs_star_dict_hash_bytes(reset: bool) -> u64 {
-    if reset {
-        STAR_DICT_HASH_BYTES.swap(0, Ordering::Relaxed)
-    } else {
-        STAR_DICT_HASH_BYTES.load(Ordering::Relaxed)
-    }
+    if reset { STAR_DICT_HASH_BYTES.swap(0, Ordering::Relaxed) } else { STAR_DICT_HASH_BYTES.load(Ordering::Relaxed) }
 }
 
 #[derive(Debug)]
@@ -64,13 +59,7 @@ pub struct DictHashSlot {
 
 impl DictHashSlot {
     const fn new() -> Self {
-        Self {
-            dict_gen: 0,
-            bytes: 0,
-            n: 0,
-            done: [0; DICT_CACHE_MAX / 64],
-            hashes: [0; DICT_CACHE_MAX],
-        }
+        Self { dict_gen: 0, bytes: 0, n: 0, done: [0; DICT_CACHE_MAX / 64], hashes: [0; DICT_CACHE_MAX] }
     }
 }
 
@@ -112,11 +101,7 @@ pub struct StarThreadCache {
 
 impl StarThreadCache {
     const fn new() -> Self {
-        Self {
-            hash_slots: [DictHashSlot::new(), DictHashSlot::new()],
-            hash_rr: 0,
-            row_slot: DictRowSlot::new(),
-        }
+        Self { hash_slots: [DictHashSlot::new(), DictHashSlot::new()], hash_rr: 0, row_slot: DictRowSlot::new() }
     }
 }
 
@@ -227,14 +212,7 @@ pub struct ProbeCell {
 
 impl Default for ProbeCell {
     fn default() -> Self {
-        Self {
-            i: 0,
-            p: ptr::null(),
-            len: 0,
-            isnull: false,
-            uuid: [0; 16],
-            wire: ptr::null_mut(),
-        }
+        Self { i: 0, p: ptr::null(), len: 0, isnull: false, uuid: [0; 16], wire: ptr::null_mut() }
     }
 }
 
@@ -301,14 +279,7 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
             }
             SVEC_DATUM => {
                 if v.typid == NUMERICOID {
-                    sift_agg2_probe_numeric_wire(
-                        v_ptr,
-                        r,
-                        false,
-                        &mut c.p,
-                        &mut c.len,
-                        &mut c.wire,
-                    );
+                    sift_agg2_probe_numeric_wire(v_ptr, r, false, &mut c.p, &mut c.len, &mut c.wire);
                 } else {
                     c.p = *v.data.cast::<*const c_char>().add(idx);
                     c.len = v.typlen as u32;
@@ -320,22 +291,14 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
             }
             SVEC_I32 => {
                 let iv = ptr::read_unaligned(v.data.cast::<i32>().add(idx));
-                c.i = if date_to_ts {
-                    star_date_to_ts_key(iv)
-                } else {
-                    i64::from(iv)
-                };
+                c.i = if date_to_ts { star_date_to_ts_key(iv) } else { i64::from(iv) };
             }
             SVEC_BOOL => {
                 c.i = i64::from(*v.data.cast::<u8>().add(idx));
             }
             _ => {
                 let iv = ptr::read_unaligned(v.data.cast::<i64>().add(idx));
-                c.i = if date_to_ts {
-                    star_date_to_ts_key(iv as i32)
-                } else {
-                    iv
-                };
+                c.i = if date_to_ts { star_date_to_ts_key(iv as i32) } else { iv };
             }
         }
     }
@@ -348,8 +311,7 @@ unsafe fn bytes_eq_fast(a: *const u8, b: *const u8, len: usize) -> bool {
         // SAFETY: both byte ranges cover the first and last unaligned integer.
         unsafe {
             (a.cast::<T>().read_unaligned() == b.cast::<T>().read_unaligned())
-                & (a.add(tail).cast::<T>().read_unaligned()
-                    == b.add(tail).cast::<T>().read_unaligned())
+                & (a.add(tail).cast::<T>().read_unaligned() == b.add(tail).cast::<T>().read_unaligned())
         }
     }
     // SAFETY: both keys contain len bytes and each selected width is at most len.
@@ -429,12 +391,7 @@ unsafe fn hash_probe_cell(v_ptr: *const CSiftVec, r: u32, cls: u32, c: &ProbeCel
     }
 }
 
-pub unsafe fn key_slot(
-    d: &CSiftStarDim,
-    p: &CSiftStarProbe,
-    r: u32,
-    k: &mut [ProbeCell],
-) -> Option<u32> {
+pub unsafe fn key_slot(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, k: &mut [ProbeCell]) -> Option<u32> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h = 0u64;
@@ -462,11 +419,7 @@ fn scalar_first(d: &CSiftStarDim, value: i64, valid: bool) -> u32 {
         return 0;
     }
 
-    let kh = if valid {
-        star_mix64(value as u64)
-    } else {
-        SIFT_STAR_NULL_KEY_HASH
-    };
+    let kh = if valid { star_mix64(value as u64) } else { SIFT_STAR_NULL_KEY_HASH };
     let slot = (star_mix64(kh) as u32) & (d.ht_cap - 1);
     slot_first_i64(d, slot, value, !valid)
 }
@@ -474,13 +427,7 @@ fn scalar_first(d: &CSiftStarDim, value: i64, valid: bool) -> u32 {
 #[inline(always)]
 fn slot_first_i64(d: &CSiftStarDim, mut slot: u32, key: i64, isnull: bool) -> u32 {
     let view = StarDimView::new(d);
-    let (mask, heads, null0, col0, ku) = (
-        d.ht_cap - 1,
-        view.head(),
-        view.nulls(0),
-        view.cols(0),
-        key as u64,
-    );
+    let (mask, heads, null0, col0, ku) = (d.ht_cap - 1, view.head(), view.nulls(0), view.cols(0), key as u64);
     loop {
         let head = heads[slot as usize];
         if head == 0 {
@@ -531,11 +478,7 @@ pub unsafe fn hash_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32) -> u32 {
         if d.dense {
             let mut c0 = ProbeCell::default();
             probe_cell(p.key[0], r, false, &mut c0);
-            return if c0.isnull {
-                0
-            } else {
-                StarDimView::new(d).dense_row(c0.i)
-            };
+            return if c0.isnull { 0 } else { StarDimView::new(d).dense_row(c0.i) };
         }
         if d.shape.nkeys == 1 && d.shape.kcls[0] != SSC_STR {
             let mut c0 = ProbeCell::default();
@@ -560,18 +503,10 @@ pub unsafe fn sift_star_probe_i64(d_ptr: *const CSiftStarDim, key: i64, valid: b
     unsafe {
         let d = &*d_ptr;
         if d.dense {
-            return if valid {
-                StarDimView::new(d).dense_row(key)
-            } else {
-                0
-            };
+            return if valid { StarDimView::new(d).dense_row(key) } else { 0 };
         }
         if d.shape.nkeys == 1 {
-            let value = if valid && (d.shape.date_to_ts_mask & 1) != 0 {
-                star_date_to_ts_key(key as i32)
-            } else {
-                key
-            };
+            let value = if valid && (d.shape.date_to_ts_mask & 1) != 0 { star_date_to_ts_key(key as i32) } else { key };
             return scalar_first(d, value, valid);
         }
         let mut cells = [ProbeCell::default(); SIFT_STAR_MAX_KEYS];
@@ -580,18 +515,11 @@ pub unsafe fn sift_star_probe_i64(d_ptr: *const CSiftStarDim, key: i64, valid: b
             if !valid && ((d.shape.null_safe >> k) & 1) == 0 {
                 return 0;
             }
-            let value = if valid && ((d.shape.date_to_ts_mask >> k) & 1) != 0 {
-                star_date_to_ts_key(key as i32)
-            } else {
-                key
-            };
+            let value =
+                if valid && ((d.shape.date_to_ts_mask >> k) & 1) != 0 { star_date_to_ts_key(key as i32) } else { key };
             cell.i = value;
             cell.isnull = !valid;
-            let kh = if valid {
-                star_mix64(value as u64)
-            } else {
-                SIFT_STAR_NULL_KEY_HASH
-            };
+            let kh = if valid { star_mix64(value as u64) } else { SIFT_STAR_NULL_KEY_HASH };
             hash = star_mix64(hash.wrapping_mul(31).wrapping_add(kh));
         }
         slot_first(d, (hash as u32) & (d.ht_cap - 1), &cells)
@@ -602,11 +530,7 @@ pub unsafe fn sift_star_probe_i64(d_ptr: *const CSiftStarDim, key: i64, valid: b
 ///
 /// # Safety
 /// `d_ptr` and `src_ptr` must be valid 1-key dimensions and `row` valid in `src`.
-pub unsafe fn sift_star_probe_key(
-    d_ptr: *const CSiftStarDim,
-    src_ptr: *const CSiftStarDim,
-    row: u32,
-) -> u32 {
+pub unsafe fn sift_star_probe_key(d_ptr: *const CSiftStarDim, src_ptr: *const CSiftStarDim, row: u32) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, src) = (&*d_ptr, &*src_ptr);
@@ -614,11 +538,8 @@ pub unsafe fn sift_star_probe_key(
         if src_view.row_null_key(row) {
             return 0;
         }
-        let bits = if src.dense {
-            src.dbase.wrapping_add(i64::from(row))
-        } else {
-            src_view.cols(0)[row as usize] as i64
-        };
+        let bits =
+            if src.dense { src.dbase.wrapping_add(i64::from(row)) } else { src_view.cols(0)[row as usize] as i64 };
         let isnull = !src.dense && src_view.nulls(0)[row as usize] != 0;
         if d.dense {
             return if !isnull { d_view.dense_row(bits) } else { 0 };
@@ -628,11 +549,7 @@ pub unsafe fn sift_star_probe_key(
         if src.shape.kcls[0] != SSC_STR {
             return slot_first_i64(d, slot, bits, isnull);
         }
-        let mut cell = ProbeCell {
-            i: bits,
-            isnull,
-            ..ProbeCell::default()
-        };
+        let mut cell = ProbeCell { i: bits, isnull, ..ProbeCell::default() };
         if !isnull {
             cell.p = src.arena.add(bits as usize);
             cell.len = src_view.lens(0)[row as usize];
@@ -650,11 +567,7 @@ const fn part_of_hash(h: u64, nparts: u32) -> u32 {
 ///
 /// # Safety
 /// `sh_ptr` and `row_ptr` must be valid.
-pub unsafe fn sift_star_row_part(
-    sh_ptr: &CSiftStarShape,
-    row_ptr: &CSiftStarRow,
-    nparts: u32,
-) -> u32 {
+pub unsafe fn sift_star_row_part(sh_ptr: &CSiftStarShape, row_ptr: &CSiftStarRow, nparts: u32) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sh, row) = (sh_ptr, row_ptr);
@@ -701,11 +614,7 @@ pub unsafe fn sift_star_dim_splits(d_ptr: *const CSiftStarDim, nparts: u32) -> b
             if d.dense && !view.dense_has(u64::from(i)) {
                 continue;
             }
-            let p = if view.row_null_key(i) {
-                0
-            } else {
-                part_of_hash(sift_star_row_hash(d, i), nparts)
-            };
+            let p = if view.row_null_key(i) { 0 } else { part_of_hash(sift_star_row_hash(d, i), nparts) };
             match first {
                 None => first = Some(p),
                 Some(f) if f != p => return true,
@@ -930,10 +839,7 @@ pub unsafe fn sift_star_gather_str(
             gather_str_loop(dim_row, n, out, valid_out, |idx| {
                 if ((dnull[(idx >> 6) as usize] >> (idx & 63)) & 1) == 0 {
                     let i = idx as usize;
-                    Some(vstr_make(
-                        arena.add(view.dense_bits(pay, idx) as usize),
-                        lengths[i],
-                    ))
+                    Some(vstr_make(arena.add(view.dense_bits(pay, idx) as usize), lengths[i]))
                 } else {
                     None
                 }
@@ -943,11 +849,7 @@ pub unsafe fn sift_star_gather_str(
             let (offsets, lengths, nulls) = (view.cols(col), view.lens(col), view.nulls(col));
             gather_str_loop(dim_row, n, out, valid_out, |idx| {
                 let i = idx as usize;
-                if nulls[i] == 0 {
-                    Some(vstr_make(arena.add(offsets[i] as usize), lengths[i]))
-                } else {
-                    None
-                }
+                if nulls[i] == 0 { Some(vstr_make(arena.add(offsets[i] as usize), lengths[i])) } else { None }
             });
         }
         let used = n.div_ceil(64);

@@ -2,9 +2,8 @@ use super::SEC_SCOPE_HDR;
 use super::ctree_flip::{sift_rs_f2b_ctree_populate_reader, sift_rs_f2b_ctree_validate_hdr};
 use super::pack_open::sift_rs_f2b_ctree_open;
 use super::pg_leaf::{
-    sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
-    sift_pg_corrupt, sift_pg_part_open, sift_pg_part_section, sift_pg_part_set_read_page_if_unset,
-    sift_pg_rel_locator_hash,
+    sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_corrupt,
+    sift_pg_part_open, sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
 };
 use crate::c::sift_host_free;
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
@@ -14,9 +13,7 @@ use crate::f2::scope::common::{SEC_SCOPE_DELTA_JOURNAL, SIFT_PART_READ_PAGE_SIZE
 use crate::host::maxalign64 as maxalign;
 use crate::host::sift_scope_spans_valid;
 use crate::scope::store::chunk::cow::{CScopeCowSpan, sift_rs_f2b_cow_open};
-use crate::scope::store::chunk::tree_opt::{
-    sift_rs_f2b_ctree_read_em_dir, sift_scope_ctree_opt_blob_valid,
-};
+use crate::scope::store::chunk::tree_opt::{sift_rs_f2b_ctree_read_em_dir, sift_scope_ctree_opt_blob_valid};
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopeSubLruSlot, SIFT_SCOPE_SUB_LRU_SLOTS,
 };
@@ -41,14 +38,7 @@ unsafe extern "C" fn ctree_trim_cb(arg: *mut c_void) {
         for slot in &mut r.lru {
             if !slot.bytes.is_null() && slot.used <= r.trim_clock {
                 sift_host_free(slot.bytes);
-                *slot = CScopeSubLruSlot {
-                    stream_id: 0,
-                    sub_idx: 0,
-                    len: 0,
-                    pad: 0,
-                    used: 0,
-                    bytes: ptr::null_mut(),
-                };
+                *slot = CScopeSubLruSlot { stream_id: 0, sub_idx: 0, len: 0, pad: 0, used: 0, bytes: ptr::null_mut() };
             }
         }
         r.trim_clock = r.lru_clock;
@@ -80,9 +70,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
         let is_dj = !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null();
         let res = if is_dj {
             sift_pg_base::guard::call_host(|err| {
-                crate::guard::run_ffi(err, || {
-                    sift_rs_f2b_dj_open(rel, part, m.cast(), flags, &mut ok)
-                })
+                crate::guard::run_ffi(err, || sift_rs_f2b_dj_open(rel, part, m.cast(), flags, &mut ok))
             })
         } else {
             sift_rs_f2b_ctree_open(rel, part, m.cast(), flags, &mut ok)
@@ -150,14 +138,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         let root = sift_pg_part_section(part, SEC_SCOPE_ROOT);
         if !root.is_null() {
             sec = root;
-            sift_rs_f2b_scope_root_read(
-                rel,
-                part,
-                sec.cast(),
-                &raw mut extents,
-                &mut nextents,
-                &mut root_prefix,
-            )?;
+            sift_rs_f2b_scope_root_read(rel, part, sec.cast(), &raw mut extents, &mut nextents, &mut root_prefix)?;
         }
         let packed_len = if !cow.is_null() {
             (*cow).len
@@ -171,11 +152,8 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         }
         let want_cache = (flags & SIFT_SMETA_OPEN_NO_CACHE_PUT) != 0;
         let r_aligned = maxalign(size_of::<CScopeChunkReader>() as u64) as usize;
-        let alloc_sz = if want_cache {
-            r_aligned + 16 * SIFT_PART_READ_PAGE_SIZE
-        } else {
-            size_of::<CScopeChunkReader>()
-        };
+        let alloc_sz =
+            if want_cache { r_aligned + 16 * SIFT_PART_READ_PAGE_SIZE } else { size_of::<CScopeChunkReader>() };
         let r_raw = crate::f2::scope::store::common::host_palloc(alloc_sz, true)?;
         if r_raw.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
@@ -197,12 +175,8 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         }
         if !cow.is_null() {
             let cn = (*cow).n as usize;
-            let cp = crate::f2::scope::store::common::host_palloc(
-                cn.max(1) * size_of::<*mut c_void>(),
-                true,
-            )?;
-            let ce =
-                crate::f2::scope::store::common::host_palloc(cn.max(1) * size_of::<u64>(), false)?;
+            let cp = crate::f2::scope::store::common::host_palloc(cn.max(1) * size_of::<*mut c_void>(), true)?;
+            let ce = crate::f2::scope::store::common::host_palloc(cn.max(1) * size_of::<u64>(), false)?;
             if cp.is_null() || ce.is_null() {
                 return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
             }
@@ -247,14 +221,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         sift_pg_rel_locator_hash(rel, &mut r.locator, &mut r.relhash);
         r.hdr = hdr;
         let mut pop_ok = false;
-        sift_rs_f2b_ctree_populate_reader(
-            r_raw.cast(),
-            hbuf_ptr,
-            nspans_i,
-            packed_len,
-            !cow.is_null(),
-            &mut pop_ok,
-        )?;
+        sift_rs_f2b_ctree_populate_reader(r_raw.cast(), hbuf_ptr, nspans_i, packed_len, !cow.is_null(), &mut pop_ok)?;
         if !pop_ok {
             return Ok(());
         }
@@ -281,12 +248,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
             arg: r_raw.cast(),
         };
         let mut opened = false;
-        sift_rs_f2a_scope_meta_open_range(
-            m_ptr.cast::<SiftScopeMetaC>(),
-            &obj,
-            flags,
-            &mut opened,
-        )?;
+        sift_rs_f2a_scope_meta_open_range(m_ptr.cast::<SiftScopeMetaC>(), &obj, flags, &mut opened)?;
         if opened {
             let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
             m.chunk_reader = r_raw.cast();

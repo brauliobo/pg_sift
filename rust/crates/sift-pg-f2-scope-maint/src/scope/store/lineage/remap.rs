@@ -81,10 +81,7 @@ fn push_gap_part(
         pad1: 0,
     });
     if want_bytes {
-        let gb = (BLCKSZ as u64).max(
-            nb.saturating_mul(u64::from(gap))
-                .div_ceil(u64::from(np.ngranules)),
-        );
+        let gb = (BLCKSZ as u64).max(nb.saturating_mul(u64::from(gap)).div_ceil(u64::from(np.ngranules)));
         mand_bytes.push(gb);
     }
 }
@@ -108,9 +105,9 @@ const _: () = assert!(size_of::<CSiftScopeGenSwap>() == 16);
 const _: () = assert!(size_of::<CSiftHandoffExtra>() == 32);
 const _: () = assert!(size_of::<CSiftHandoffRemap>() == 88);
 use crate::scope::store::dims::lin_rt::{
-    sift_f2b_hook_gen_map_find, sift_f2b_hook_lineage_aff_read_runs,
-    sift_f2b_hook_lineage_aff_set_off, sift_f2b_hook_lineage_ev_info,
-    sift_f2b_hook_lineage_map_holds, sift_f2b_hook_lineage_plan_init, sift_f2b_hook_u64set_has,
+    sift_f2b_hook_gen_map_find, sift_f2b_hook_lineage_aff_read_runs, sift_f2b_hook_lineage_aff_set_off,
+    sift_f2b_hook_lineage_ev_info, sift_f2b_hook_lineage_map_holds, sift_f2b_hook_lineage_plan_init,
+    sift_f2b_hook_u64set_has,
 };
 pub(crate) unsafe fn sift_f2s_lineage_map_holds(
     ev: *const c_void,
@@ -123,8 +120,7 @@ pub(crate) unsafe fn sift_f2s_lineage_map_holds(
 }
 fn find_first_gm(gms: &[EvGm], old_gen: u64, cur: u32) -> usize {
     gms.partition_point(|x| {
-        x.gm.old_gen < old_gen
-            || (x.gm.old_gen == old_gen && x.gm.old_granule + x.gm.ngranules <= cur)
+        x.gm.old_gen < old_gen || (x.gm.old_gen == old_gen && x.gm.old_granule + x.gm.ngranules <= cur)
     })
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
@@ -165,15 +161,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             let (rcnt, local_off) = {
                 let mut __ho_val = (0u32, 0u32);
                 let (rcnt, local_off) = &mut __ho_val;
-                (sift_f2b_hook_lineage_aff_read_runs(
-                    old.cast(),
-                    aff.cast(),
-                    a,
-                    runs,
-                    rcnt,
-                    local_off,
-                ))
-                .map(|()| __ho_val)
+                (sift_f2b_hook_lineage_aff_read_runs(old.cast(), aff.cast(), a, runs, rcnt, local_off))
+                    .map(|()| __ho_val)
             }?;
             let mut v = Vec::with_capacity(rcnt as usize);
             for r in 0..rcnt {
@@ -202,15 +191,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             let (mut flags, mut nmap) = (0u32, 0u32);
             let mut part_id = 0u64;
             let mut gmap = ptr::null();
-            sift_f2b_hook_lineage_ev_info(
-                log.cast(),
-                e,
-                &mut ev_ptr,
-                &mut flags,
-                &mut part_id,
-                &mut nmap,
-                &mut gmap,
-            );
+            sift_f2b_hook_lineage_ev_info(log.cast(), e, &mut ev_ptr, &mut flags, &mut part_id, &mut nmap, &mut gmap);
             let is_full_pure = (flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP))
                 == (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP);
             let is_partial_pure = (flags & SIFT_LINEAGE_F_PARTIAL_MAP) != 0;
@@ -232,12 +213,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             }
             let off = by_old.len();
             for gm in gm_slice {
-                if sift_f2b_hook_lineage_map_holds(
-                    ev_ptr.cast(),
-                    &*gm,
-                    absorbed_ptr.cast(),
-                    read_bloom,
-                ) {
+                if sift_f2b_hook_lineage_map_holds(ev_ptr.cast(), &*gm, absorbed_ptr.cast(), read_bloom) {
                     by_old.push(EvGm { ev_idx: e, gm: *gm });
                 }
             }
@@ -250,24 +226,18 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         }
         if by_old.len() > 1 {
             let mut by_new = by_old.clone();
-            sift_host::sort::sort_unstable_by_key(&mut by_old[..], |x| {
-                (x.ev_idx, x.gm.old_gen, x.gm.old_granule)
-            });
-            sift_host::sort::sort_unstable_by_key(&mut by_new[..], |x| {
-                (x.ev_idx, x.gm.new_gen, x.gm.new_granule)
-            });
+            sift_host::sort::sort_unstable_by_key(&mut by_old[..], |x| (x.ev_idx, x.gm.old_gen, x.gm.old_granule));
+            sift_host::sort::sort_unstable_by_key(&mut by_new[..], |x| (x.ev_idx, x.gm.new_gen, x.gm.new_granule));
             for i in 1..by_old.len() {
                 if by_old[i].ev_idx == by_old[i - 1].ev_idx
                     && by_old[i].gm.old_gen == by_old[i - 1].gm.old_gen
-                    && by_old[i].gm.old_granule
-                        < by_old[i - 1].gm.old_granule + by_old[i - 1].gm.ngranules
+                    && by_old[i].gm.old_granule < by_old[i - 1].gm.old_granule + by_old[i - 1].gm.ngranules
                 {
                     ev_aidx[by_old[i].ev_idx as usize] = naff;
                 }
                 if by_new[i].ev_idx == by_new[i - 1].ev_idx
                     && by_new[i].gm.new_gen == by_new[i - 1].gm.new_gen
-                    && by_new[i].gm.new_granule
-                        < by_new[i - 1].gm.new_granule + by_new[i - 1].gm.ngranules
+                    && by_new[i].gm.new_granule < by_new[i - 1].gm.new_granule + by_new[i - 1].gm.ngranules
                 {
                     ev_aidx[by_new[i].ev_idx as usize] = naff;
                 }
@@ -356,10 +326,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                         tr.physical_first = tr.orig_phys;
                     } else {
                         nremapped_g += u64::from(tr.granule_count);
-                        gen_swaps.push(CSiftScopeGenSwap {
-                            old_gen: tr.orig_gen,
-                            new_gen: tr.part_gen,
-                        });
+                        gen_swaps.push(CSiftScopeGenSwap { old_gen: tr.orig_gen, new_gen: tr.part_gen });
                         cov.push((tr.part_gen, tr.physical_first, tr.granule_count));
                     }
                 }
@@ -382,10 +349,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         let mut opt_parts: Vec<CSiftScopeNewPart> = Vec::new();
         let mut opt_bytes: Vec<u64> = Vec::new();
         let mut nprod = 0u32;
-        for (i, &np) in sift_pg_base::guard::opt_slice(d.added, d.nadded as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &np) in sift_pg_base::guard::opt_slice(d.added, d.nadded as usize).iter().enumerate() {
             let nb = if want_bytes { *d.added_bytes.add(i) } else { 0 };
             let lo = cov.partition_point(|&(pg, _, _)| pg < np.part_gen);
             let mut cur = 0u32;
@@ -400,15 +364,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 }
                 any_cov = true;
                 if pf > cur {
-                    push_gap_part(
-                        np,
-                        nb,
-                        cur,
-                        pf - cur,
-                        want_bytes,
-                        &mut mand_parts,
-                        &mut mand_bytes,
-                    );
+                    push_gap_part(np, nb, cur, pf - cur, want_bytes, &mut mand_parts, &mut mand_bytes);
                     any_uncov = true;
                 }
                 cur = pf + cnt;
@@ -421,15 +377,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             } else {
                 nprod += 1;
                 if cur < np.ngranules {
-                    push_gap_part(
-                        np,
-                        nb,
-                        cur,
-                        np.ngranules - cur,
-                        want_bytes,
-                        &mut mand_parts,
-                        &mut mand_bytes,
-                    );
+                    push_gap_part(np, nb, cur, np.ngranules - cur, want_bytes, &mut mand_parts, &mut mand_bytes);
                     any_uncov = true;
                 }
                 if !any_uncov {
@@ -440,14 +388,9 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         let nmand = mand_parts.len();
         let ntot = nmand + opt_parts.len();
         let ex_parts = concat_host_vecs(&mand_parts, &opt_parts)?;
-        let ex_bytes = if want_bytes {
-            concat_host_vecs(&mand_bytes, &opt_bytes)?
-        } else {
-            ptr::null_mut()
-        };
+        let ex_bytes = if want_bytes { concat_host_vecs(&mand_bytes, &opt_bytes)? } else { ptr::null_mut() };
         let gs_ptr = if !gen_swaps.is_empty() {
-            let p = host_palloc(gen_swaps.len() * size_of::<CSiftScopeGenSwap>(), false)?
-                as *mut CSiftScopeGenSwap;
+            let p = host_palloc(gen_swaps.len() * size_of::<CSiftScopeGenSwap>(), false)? as *mut CSiftScopeGenSwap;
             sift_pg_base::guard::write_slice(p, gen_swaps.as_ref());
             p
         } else {
@@ -468,8 +411,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         };
         let total_tr: usize = ptruns.iter().map(Vec::len).sum();
         let emit_runs = if total_tr > 0 {
-            host_palloc(total_tr * size_of::<CScopeGenerationRunV3>(), false)?
-                as *mut CScopeGenerationRunV3
+            host_palloc(total_tr * size_of::<CScopeGenerationRunV3>(), false)? as *mut CScopeGenerationRunV3
         } else {
             ptr::null_mut()
         };

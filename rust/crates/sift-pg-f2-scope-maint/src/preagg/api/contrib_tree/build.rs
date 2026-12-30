@@ -9,11 +9,8 @@ unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carr
             let max_nodes = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as i32;
             let ncap = (out.cap * 2).max(16).min(max_nodes);
             out.cap = ncap;
-            out.nodes = sift_host_preagg_repalloc(
-                out.nodes.cast(),
-                (ncap as usize) * size_of::<SiftDerivedRecord>(),
-            )
-            .cast();
+            out.nodes =
+                sift_host_preagg_repalloc(out.nodes.cast(), (ncap as usize) * size_of::<SiftDerivedRecord>()).cast();
             out.carried = sift_host_preagg_repalloc(out.carried.cast(), ncap as usize).cast();
         }
         let idx = out.nnodes as usize;
@@ -22,11 +19,7 @@ unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carr
         out.nnodes += 1;
     }
 }
-unsafe fn prev_node_matches_bucket(
-    prev: *const SiftDerivedRecord,
-    children: *const ContribNodeRef,
-    n: c_int,
-) -> bool {
+unsafe fn prev_node_matches_bucket(prev: *const SiftDerivedRecord, children: *const ContribNodeRef, n: c_int) -> bool {
     unsafe {
         if prev.is_null() || !is_contrib_node(&*prev) {
             return false;
@@ -109,10 +102,7 @@ unsafe fn contrib_tree_try_body(
             }
         }
         let mut cur = host_alloc_array::<ContribNodeRef>(nleaves as usize, true);
-        for (i, &lv) in opt_slice(leaves, nleaves.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &lv) in opt_slice(leaves, nleaves.max(0) as usize).iter().enumerate() {
             (*cur.add(i)).rec = lv;
             (*cur.add(i)).src_gen_lo = lv.link.src_gen;
             (*cur.add(i)).src_gen_hi = lv.link.src_gen;
@@ -120,10 +110,8 @@ unsafe fn contrib_tree_try_body(
         }
         let mut ncur = nleaves;
         'levels: for lvl in 1..=CONTRIB_TREE_LEVELS {
-            let max_buckets = (ncur + (SIFT_CONTRIB_FANOUT as i32) - 1)
-                / (SIFT_CONTRIB_FANOUT as i32)
-                + prev_cnt[lvl]
-                + 1;
+            let max_buckets =
+                (ncur + (SIFT_CONTRIB_FANOUT as i32) - 1) / (SIFT_CONTRIB_FANOUT as i32) + prev_cnt[lvl] + 1;
             let cur_lo = host_alloc_array::<u64>(ncur as usize, false);
             let cur_hi = host_alloc_array::<u64>(ncur as usize, false);
             let prev_hi = if prev_cnt[lvl] > 0 {
@@ -138,9 +126,7 @@ unsafe fn contrib_tree_try_body(
                 cur_hi.add(i).write(cur_s[i].src_gen_hi);
             }
             for i in 0..(prev_cnt[lvl] as usize) {
-                prev_hi
-                    .add(i)
-                    .write((*prev_lvl[lvl].add(i)).lookup_stamp[1].lineage);
+                prev_hi.add(i).write((*prev_lvl[lvl].add(i)).lookup_stamp[1].lineage);
             }
             let mut nbuckets: c_int = 0;
             pg_global::result(|| {
@@ -156,11 +142,8 @@ unsafe fn contrib_tree_try_body(
                     &mut nbuckets,
                 )
             });
-            let next = host_alloc_bytes(
-                (nbuckets.max(1) as usize) * size_of::<ContribNodeRef>(),
-                true,
-            )
-            .cast::<ContribNodeRef>();
+            let next = host_alloc_bytes((nbuckets.max(1) as usize) * size_of::<ContribNodeRef>(), true)
+                .cast::<ContribNodeRef>();
             let buckets_s = sift_pg_base::guard::opt_slice(buckets, (nbuckets) as usize);
             for b in 0..nbuckets {
                 let bk = &buckets_s[b as usize];
@@ -177,11 +160,8 @@ unsafe fn contrib_tree_try_body(
                 sift_host_preagg_check_interrupts();
                 if prev_node_matches_bucket(pm, children, nch) {
                     let mut kept = *pm;
-                    kept.link.src_gen = if is_root {
-                        SIFT_DERIVED_GLOBAL_GEN
-                    } else {
-                        contrib_node_gen(lvl as u32, b as u32)
-                    };
+                    kept.link.src_gen =
+                        if is_root { SIFT_DERIVED_GLOBAL_GEN } else { contrib_node_gen(lvl as u32, b as u32) };
                     let nb = &mut *next.add(b as usize);
                     nb.rec = kept;
                     nb.src_gen_lo = (*children).src_gen_lo;
@@ -263,9 +243,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
         run_with_try_with(
             &mut state,
             |(tree_guard, ok)| {
-                contrib_tree_try_body(
-                    index, &si, previous, build, leaves, nleaves, out_ptr, outer, tree_guard, ok,
-                );
+                contrib_tree_try_body(index, &si, previous, build, leaves, nleaves, out_ptr, outer, tree_guard, ok);
             },
             |(tree_guard, _)| {
                 sift_uncommitted_guard_rethrow(tree_guard.as_mut_ptr().cast(), false);
@@ -288,9 +266,7 @@ pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -
     let mut ok = false;
     unsafe {
         let r = &*r;
-        pg_global::result(|| {
-            sift_rs_preagg_record_mergeable(r.link.derived_gen, r.link.flags, &mut ok)
-        });
+        pg_global::result(|| sift_rs_preagg_record_mergeable(r.link.derived_gen, r.link.flags, &mut ok));
     }
     ok
 }
@@ -304,11 +280,7 @@ pub(crate) unsafe fn sift_preagg_mark_global_members(
         let build = &mut *build;
         let current = &raw mut build.ledger;
         let out = (*current).output.cast::<CDerivedOutput>();
-        let updated = if !out.is_null() {
-            sift_spool_budget((build.budget / 16) as usize)
-        } else {
-            ptr::null_mut()
-        };
+        let updated = if !out.is_null() { sift_spool_budget((build.budget / 16) as usize) } else { ptr::null_mut() };
         let mut item = SiftDerivedRecord::default();
         for i in 0..(*current).n {
             let r = sift_derived_get(current, i, &mut item);
@@ -341,11 +313,8 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_finish(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CONTRIB_TREE_FINISH);
     unsafe {
         let current = &raw mut (*build).ledger;
-        let leaves = host_alloc_bytes(
-            ((*current).n.max(1) as usize) * size_of::<SiftDerivedRecord>(),
-            false,
-        )
-        .cast::<SiftDerivedRecord>();
+        let leaves = host_alloc_bytes(((*current).n.max(1) as usize) * size_of::<SiftDerivedRecord>(), false)
+            .cast::<SiftDerivedRecord>();
         let mut item = SiftDerivedRecord::default();
         let mut nleaves: c_int = 0;
         let mut done = false;
@@ -358,15 +327,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_finish(
         }
         if nleaves > 1 {
             let mut tree = CContribTreeOut::default();
-            if sift_preagg_contrib_tree_build(
-                index,
-                spec.cast(),
-                previous,
-                build,
-                leaves,
-                nleaves,
-                &mut tree,
-            ) {
+            if sift_preagg_contrib_tree_build(index, spec.cast(), previous, build, leaves, nleaves, &mut tree) {
                 sift_preagg_mark_global_members(build, true, true);
                 let carried_s = sift_pg_base::guard::opt_slice(tree.carried, tree.nnodes as usize);
                 for i in 0..(tree.nnodes as usize) {

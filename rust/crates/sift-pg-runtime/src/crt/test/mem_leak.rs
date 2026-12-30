@@ -4,13 +4,12 @@ use crate::crt::host::shm_budget::sift_shm_mem_admitted;
 use crate::crt::memtrack::{sift_mem_end, sift_mem_used};
 use crate::crt::memtrack_telemetry::{
     sift_rs_memt_begin, sift_rs_memt_dump_kinds, sift_rs_memt_dump_trace, sift_rs_memt_kinds_add,
-    sift_rs_memt_kinds_drop, sift_rs_memt_kinds_new, sift_rs_memt_kinds_top,
-    sift_rs_memt_mark_count, sift_rs_memt_mark_get, sift_rs_memt_note, sift_rs_memt_reset,
+    sift_rs_memt_kinds_drop, sift_rs_memt_kinds_new, sift_rs_memt_kinds_top, sift_rs_memt_mark_count,
+    sift_rs_memt_mark_get, sift_rs_memt_note, sift_rs_memt_reset,
 };
 use crate::crt::test::{
-    CtResult, TestMaintenance, TestMemory, TestRelation, TestRoot, ct_ereport, ct_err, fc_bool,
-    fc_i32, fc_oid, fc_text, res_row, sift_core_test_guc_var, srf_init, srf_per_query_mcxt,
-    srf_put, text_datum,
+    CtResult, TestMaintenance, TestMemory, TestRelation, TestRoot, ct_ereport, ct_err, fc_bool, fc_i32, fc_oid,
+    fc_text, res_row, sift_core_test_guc_var, srf_init, srf_per_query_mcxt, srf_put, text_datum,
 };
 use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
 use core::ffi::{CStr, c_char, c_void};
@@ -51,9 +50,7 @@ fn mcxt_info(
     let name = if a.p3.is_null() {
         String::new()
     } else {
-        unsafe { CStr::from_ptr(a.p3.cast::<c_char>()) }
-            .to_string_lossy()
-            .into_owned()
+        unsafe { CStr::from_ptr(a.p3.cast::<c_char>()) }.to_string_lossy().into_owned()
     };
     Ok((a.p1, a.p2.cast(), name, a.b0, a.u0, a.p4.cast()))
 }
@@ -104,10 +101,7 @@ pub(crate) fn log_marks_exit_cb() {
             )
         } {
             let ns = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy();
-            let msg = format!(
-                "SIFTMEM_SCOPE name={ns} peak={} budget={} checks={}",
-                v[0], v[1], v[3]
-            );
+            let msg = format!("SIFTMEM_SCOPE name={ns} peak={} budget={} checks={}", v[0], v[1], v[3]);
             let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, &mut eb);
         }
     }
@@ -172,41 +166,19 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool) -> CtResult<()> {
     );
     let _ = ct_ereport(PG_ELEVEL_LOG, 0, &msg, None, None);
     let mut wa = pg_leaf!(TestMaintenance; n1: 1, n0: 7);
-    wa.i0 = if handoff {
-        SIFT_TEST_PHASE_AGG_HANDOFF
-    } else {
-        SIFT_TEST_PHASE_AGG_INPUT
-    };
+    wa.i0 = if handoff { SIFT_TEST_PHASE_AGG_HANDOFF } else { SIFT_TEST_PHASE_AGG_INPUT };
     unsafe { wa.try_call() }
 }
-fn note_tree_rs(
-    name: *const c_char,
-    root_cx: *mut HostMemCtx,
-    used: usize,
-    budget: usize,
-    census_only: bool,
-) {
+fn note_tree_rs(name: *const c_char, root_cx: *mut HostMemCtx, used: usize, budget: usize, census_only: bool) {
     let kinds_on = unsafe { *sift_core_test_guc_var(47).cast::<bool>() };
     let trace_on = unsafe { *sift_core_test_guc_var(48).cast::<bool>() };
     ensure_exit_hook();
-    let k = if kinds_on || trace_on {
-        sift_rs_memt_kinds_new()
-    } else {
-        ptr::null_mut()
-    };
+    let k = if kinds_on || trace_on { sift_rs_memt_kinds_new() } else { ptr::null_mut() };
     if !k.is_null() {
         walk_kinds_rs(root_cx.cast(), k);
     }
     unsafe {
-        sift_rs_memt_note(
-            name,
-            used as u64,
-            budget as u64,
-            k,
-            kinds_on,
-            trace_on,
-            census_only,
-        );
+        sift_rs_memt_note(name, used as u64, budget as u64, k, kinds_on, trace_on, census_only);
         sift_rs_memt_kinds_drop(k);
     }
 }
@@ -224,11 +196,7 @@ pub unsafe fn sift_memtrack_begin(t_ptr: *mut CMemTracker) {
                 ca.try_call()?;
                 serial_checkpoint(t, false)?;
             }
-            let par = if t.parent.is_null() {
-                ptr::null()
-            } else {
-                (*t.parent).name
-            };
+            let par = if t.parent.is_null() { ptr::null() } else { (*t.parent).name };
             sift_rs_memt_begin(t.name, t.budget as u64, par);
             Ok(())
         });
@@ -258,16 +226,8 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
                 sift_rs_memt_kinds_drop(k);
                 let top_s = CStr::from_ptr(top.as_ptr()).to_string_lossy();
                 let msg = format!("sift memory budget exceeded: {tname}: {used} > {limit} bytes");
-                let det = format!(
-                    "The largest kinds of context of the tracker, in bytes and instances: {top_s}."
-                );
-                return ct_ereport(
-                    PG_ELEVEL_ERROR,
-                    ERRCODE_INTERNAL_ERROR,
-                    &msg,
-                    Some(&det),
-                    None,
-                );
+                let det = format!("The largest kinds of context of the tracker, in bytes and instances: {top_s}.");
+                return ct_ereport(PG_ELEVEL_ERROR, ERRCODE_INTERNAL_ERROR, &msg, Some(&det), None);
             }
             let kinds_on = *sift_core_test_guc_var(47).cast::<bool>();
             let trace_on = *sift_core_test_guc_var(48).cast::<bool>();
@@ -341,8 +301,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             if cls <= 0 {
                 return Err(ct_err(&format!("unknown leak kind \"{kind}\"")));
             }
-            let oa =
-                unsafe { pg_leaf!(TestRelation; n1: relid, n0: 0, i0: 1, b0: false).try_run()? };
+            let oa = unsafe { pg_leaf!(TestRelation; n1: relid, n0: 0, i0: 1, b0: false).try_run()? };
             unsafe { pg_leaf!(TestRelation; n0: 1, p0: oa.p0, i0: 1).try_call()? };
             unsafe { pg_leaf!(TestMemory; n2: relid, n1: cls as u32, n0: 2).try_call()? };
             Ok(Some(0))
@@ -352,11 +311,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             if !a.b1 {
                 return Ok(None);
             }
-            text_datum(&format!(
-                "arena={} inuse={} free={} mmap={}",
-                a.u0, a.u1, a.u2, a.u3
-            ))
-            .map(Some)
+            text_datum(&format!("arena={} inuse={} free={} mmap={}", a.u0, a.u1, a.u2, a.u3)).map(Some)
         }
         51 => {
             unsafe { pg_leaf!(TestMemory; n0: 4).try_call()? };
@@ -371,9 +326,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let n = fc_i32(fc, 1)?;
             for _ in 0..n {
                 let mut ctx = [0u8; 256];
-                let mut a = unsafe {
-                    pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr()).try_run()?
-                };
+                let mut a = unsafe { pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr()).try_run()? };
                 a.n1 = 3;
                 unsafe { a.try_call()? };
                 a.n1 = 2;
@@ -405,11 +358,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                         continue;
                     }
                     let ns = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy();
-                    let ps = if hp {
-                        text_datum(&unsafe { CStr::from_ptr(par.as_ptr()) }.to_string_lossy())?
-                    } else {
-                        0
-                    };
+                    let ps =
+                        if hp { text_datum(&unsafe { CStr::from_ptr(par.as_ptr()) }.to_string_lossy())? } else { 0 };
                     srf_put(
                         fc,
                         &[text_datum(&ns)?, v[0], v[1], v[2], v[3], ps],
@@ -452,18 +402,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let mut a = tracker_args(7);
             a.p0 = ptr::from_mut(&mut rep).cast();
             unsafe { a.try_call()? };
-            res_row(
-                fc,
-                &[
-                    rep.rss_before,
-                    rep.rss_after,
-                    rep.released,
-                    rep.budget,
-                    u64::from(rep.trimmed),
-                ],
-                &[false; 5],
-            )
-            .map(Some)
+            res_row(fc, &[rep.rss_before, rep.rss_after, rep.released, rep.budget, u64::from(rep.trimmed)], &[false; 5])
+                .map(Some)
         }
         _ => Err(ct_err("unknown mem_leak test id")),
     }
@@ -486,11 +426,7 @@ fn run_mem_admission(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
             a.i1 = 2;
             unsafe { a.try_call()? };
             let tr = unsafe { &*(slots[c][i].as_ptr().cast::<CMemTracker>()) };
-            meas(
-                CLASS_NAMES[c].to_str().unwrap_or(""),
-                tr.budget as u64,
-                BUDGETS[c] / 4,
-            )?;
+            meas(CLASS_NAMES[c].to_str().unwrap_or(""), tr.budget as u64, BUDGETS[c] / 4)?;
             let live = mcxt_info(tr.root_cx, true).map_or(0, |x| x.4);
             let pname = if tr.parent.is_null() {
                 "none".to_owned()
@@ -527,17 +463,9 @@ fn run_mem_admission(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
             meas(
                 &format!("{nm}.shared{i}"),
                 a.u2,
-                if i == 0 && b / 4 >= SIFT_PAR_BUDGET_MIN_SLICE {
-                    b / 4
-                } else {
-                    0
-                },
+                if i == 0 && b / 4 >= SIFT_PAR_BUDGET_MIN_SLICE { b / 4 } else { 0 },
             )?;
-            meas(
-                &format!("{nm}.reserved{i}"),
-                a.u3,
-                if d > b { 0 } else { d },
-            )?;
+            meas(&format!("{nm}.reserved{i}"), a.u3, if d > b { 0 } else { d })?;
         }
     }
     let mut t = [0u64; 14];
@@ -582,11 +510,7 @@ fn run_mem_admission(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
     unsafe { pa.try_call()? };
     meas("preflight", u64::from(!pa.b0), 0)?;
     meas("resize", old + if try_alloc(b / 2)? { b / 2 } else { 0 }, b)?;
-    meas(
-        "original",
-        u64::from(unsafe { *val_p != 42 || *val_p.add(old as usize - 1) != 42 }),
-        0,
-    )?;
+    meas("original", u64::from(unsafe { *val_p != 42 || *val_p.add(old as usize - 1) != 42 }), 0)?;
     meas("context", mcxt_info(root_cx, true)?.4, live)?;
     meas("ledger", sift_shm_mem_admitted() as u64, admitted)?;
     unsafe { sift_mem_end(t_ptr.cast()) };

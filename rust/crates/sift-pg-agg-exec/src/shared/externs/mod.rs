@@ -56,11 +56,7 @@ unsafe extern "C" {
         typid: *mut u64,
         is_null: *mut bool,
     ) -> SiftStatus;
-    pub fn sift_gpu_pg_family(
-        rel: *mut sift_abi::HostRel,
-        index: i64,
-        family: *mut u64,
-    ) -> SiftStatus;
+    pub fn sift_gpu_pg_family(rel: *mut sift_abi::HostRel, index: i64, family: *mut u64) -> SiftStatus;
     pub fn sift_gpu_pg_tag(node: *mut sift_abi::PgNode, tag: *mut i64) -> SiftStatus;
     pub fn sift_gpu_pg_cursor(es: *const sift_abi::handles::EState, eflags: c_int) -> u32;
     pub fn sift_tgv_two_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut u8;
@@ -101,20 +97,16 @@ unsafe extern "C" {
 }
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::{
-    BufFileCreateTemp, ExecEndNode, InitMaterializedSRF, add_column_to_pathtarget,
-    create_empty_pathtarget, get_atttypetypmodcoll, get_opfamily_proc, lappend_oid,
-    makeTargetEntry, set_pathtarget_cost_width, tuplesort_begin_heap, tuplesort_end,
-    tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap,
-    tuplestore_end, tuplestore_puttupleslot,
+    BufFileCreateTemp, ExecEndNode, InitMaterializedSRF, add_column_to_pathtarget, create_empty_pathtarget,
+    get_atttypetypmodcoll, get_opfamily_proc, lappend_oid, makeTargetEntry, set_pathtarget_cost_width,
+    tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot,
+    tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot,
 };
 #[cfg(feature = "host-pg")]
 pub mod vector;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub(crate) fn sift_ile_coercion(
-        node: *mut sift_abi::handles::CoerceViaIO,
-        out: *mut u64,
-    ) -> SiftStatus;
+    pub(crate) fn sift_ile_coercion(node: *mut sift_abi::handles::CoerceViaIO, out: *mut u64) -> SiftStatus;
     pub(crate) fn sift_ile_state(
         node: *mut sift_abi::PgNode,
         field: u64,

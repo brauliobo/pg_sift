@@ -23,11 +23,7 @@ pub struct TermValue<'a> {
 }
 
 const fn number<'a>(kind: CondValKind, num: i64) -> Option<TermValue<'a>> {
-    Some(TermValue {
-        kind,
-        num,
-        text: &[],
-    })
+    Some(TermValue { kind, num, text: &[] })
 }
 
 fn integer<'a>(lit: Literal<'a>) -> Option<TermValue<'a>> {
@@ -46,9 +42,7 @@ fn floating<'a>(lit: Literal<'a>) -> Option<TermValue<'a>> {
         Literal::Float(v) | Literal::Numeral { value: v, .. } => v,
         Literal::Bool(_) | Literal::Temporal(_) | Literal::Text(_) => return None,
     };
-    (!v.is_nan())
-        .then(|| number(CondValKind::F64, v.to_bits() as i64))
-        .flatten()
+    (!v.is_nan()).then(|| number(CondValKind::F64, v.to_bits() as i64)).flatten()
 }
 
 /// The stored form of `lit` compared with a column of storage `store` and type `ty`.
@@ -62,11 +56,7 @@ pub fn term_value(store: u8, ty: u8, lit: Literal<'_>) -> Option<TermValue<'_>> 
     }
     match lit {
         Literal::Text(text) if ty == SIFT_COLT_TEXT && text.len() <= SIFT_PREAGG_COND_STR_MAX => {
-            Some(TermValue {
-                kind: CondValKind::Str,
-                num: 0,
-                text,
-            })
+            Some(TermValue { kind: CondValKind::Str, num: 0, text })
         }
         _ => None,
     }

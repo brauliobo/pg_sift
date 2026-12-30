@@ -3,9 +3,7 @@ use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN};
 use crate::consts::{MAINT_HALF, SIFT_SEG_BYKEY, SIFT_SEG_UNIT, SIFT_SEG_VERS};
 use crate::core::SiftColBatchC;
-use crate::core::batch::{
-    sift_cbatch_bytes, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset,
-};
+use crate::core::batch::{sift_cbatch_bytes, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
 use crate::core::batch_copy::sift_rs_cbatch_merge;
 use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::maint::pick::{SbSpansC, SiftCSbSpanC, sift_rs_maint_spans_apart};
@@ -52,10 +50,7 @@ impl MergeWindowRs {
         self.idle.push(b);
     }
     fn bytes(&self) -> usize {
-        self.used
-            .iter()
-            .map(|&b| unsafe { sift_cbatch_bytes(b) })
-            .sum()
+        self.used.iter().map(|&b| unsafe { sift_cbatch_bytes(b) }).sum()
     }
     fn fold(&mut self, sb: u32) -> Result<(), SiftError> {
         let done = self.take()?;
@@ -98,20 +93,13 @@ pub(crate) unsafe fn sift_rs_mw_begin(
 pub(crate) unsafe extern "C" fn sift_rs_mw_free(w: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(w.cast::<MergeWindowRs>()) };
 }
-pub(crate) unsafe fn sift_rs_mw_take(
-    w: *mut MergeWindowRs,
-    out: &mut *mut SiftColBatchC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_mw_take(w: *mut MergeWindowRs, out: &mut *mut SiftColBatchC) -> Result<(), SiftError> {
     let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
     let b = wr.take()?;
     *out = b;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_mw_add(
-    w: *mut MergeWindowRs,
-    b: *mut SiftColBatchC,
-    sb: u32,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_mw_add(w: *mut MergeWindowRs, b: *mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
     unsafe {
         let wr = &mut *w.cast::<MergeWindowRs>();
         if wr.used.len() >= 2 && wr.bytes() + sift_cbatch_bytes(b) > wr.budget {
@@ -130,11 +118,7 @@ pub(crate) unsafe fn sift_rs_mw_rows(
     if wr.used.len() > 1 {
         wr.fold(sb)?;
     }
-    *out = if wr.used.len() == 1 {
-        wr.used[0]
-    } else {
-        ptr::null_mut()
-    };
+    *out = if wr.used.len() == 1 { wr.used[0] } else { ptr::null_mut() };
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_mw_written(w: *mut c_void) {
@@ -163,8 +147,7 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
     unsafe {
         let s = &*seg;
         let nsb = s.nsb as usize;
-        let r = (host_alloc(mcxt, nsb.max(1) * size_of::<SiftCSbSpanC>(), 8, false))
-            .cast::<SiftCSbSpanC>();
+        let r = (host_alloc(mcxt, nsb.max(1) * size_of::<SiftCSbSpanC>(), 8, false)).cast::<SiftCSbSpanC>();
         let r_sl = opt_slice_mut(r, nsb);
         let mut n = 0usize;
         for sb_ent in opt_slice(s.sbdir, nsb) {
@@ -176,13 +159,7 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
                 n += 1;
             }
         }
-        *out = SbSpansC {
-            n: n as u32,
-            _pad0: 0,
-            r,
-            by_tid: false,
-            _pad1: [0; 7],
-        };
+        *out = SbSpansC { n: n as u32, _pad0: 0, r, by_tid: false, _pad1: [0; 7] };
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -287,13 +264,7 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
             for i in 0..nu {
                 let seg = cseg_open_impl(index, sel.add(i), scx)?;
                 segs.push(seg);
-                let mut sp = SbSpansC {
-                    n: 0,
-                    _pad0: 0,
-                    r: ptr::null(),
-                    by_tid: false,
-                    _pad1: [0; 7],
-                };
+                let mut sp = SbSpansC { n: 0, _pad0: 0, r: ptr::null(), by_tid: false, _pad1: [0; 7] };
                 spans_cb(seg, &mut sp);
                 sps.push(sp);
             }
@@ -361,16 +332,8 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
         }
         let nc = ranges.len();
         let mut pick = vec![0u32; nc.max(1)];
-        let np = if nc > 0 {
-            sift_range_apart(
-                ranges.as_ptr(),
-                bytes.as_ptr(),
-                nc as u32,
-                pick.as_mut_ptr(),
-            )
-        } else {
-            0
-        };
+        let np =
+            if nc > 0 { sift_range_apart(ranges.as_ptr(), bytes.as_ptr(), nc as u32, pick.as_mut_ptr()) } else { 0 };
         let idx_sl = opt_slice_mut(idx_out, np as usize);
         let lo_sl = opt_slice_mut(lo_out, np as usize);
         for k in 0..(np as usize) {
@@ -393,11 +356,7 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
         let n = vr.n.max(0) as usize;
         let imm_sl = opt_slice(vr.imm, n);
         let part_sl = opt_slice_mut(vr.part, n);
-        let max_e = parts
-            .iter()
-            .map(|pk| (pk.first + pk.n) as usize)
-            .max()
-            .unwrap_or(0);
+        let max_e = parts.iter().map(|pk| (pk.first + pk.n) as usize).max().unwrap_or(0);
         let entries_sl = opt_slice(entries, max_e);
         for pk in parts {
             let mut sized = false;
@@ -429,9 +388,8 @@ pub(crate) unsafe fn sift_rs_maint_keep_overlays(segs: *mut SiftSegEntry, nsegs_
     unsafe {
         let n = (*nsegs_io).max(0) as usize;
         let entries = opt_slice_mut(segs, n);
-        *nsegs_io = sift_pg_base::guard::retain_prefix(entries, |e| {
-            e.kind != 1 || !sift_rs_maint_is_partition(e)
-        }) as i32;
+        *nsegs_io =
+            sift_pg_base::guard::retain_prefix(entries, |e| e.kind != 1 || !sift_rs_maint_is_partition(e)) as i32;
     }
 }
 pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
@@ -470,16 +428,8 @@ pub(crate) fn sift_rs_maint_merge_par_plan(
         rw += e.ndocs;
     }
     let sh = (part_kb * 1024 / 4 * 3).max(1);
-    let mut ns = if cut {
-        ((b + sh - 1) / sh).clamp(1, dir_wide_max) as i32
-    } else {
-        wk_in.min(2) + 1
-    };
-    let ok = if cut {
-        ns >= if after_build { 3 } else { 2 }
-    } else {
-        b >= par_bytes
-    };
+    let mut ns = if cut { ((b + sh - 1) / sh).clamp(1, dir_wide_max) as i32 } else { wk_in.min(2) + 1 };
+    let ok = if cut { ns >= if after_build { 3 } else { 2 } } else { b >= par_bytes };
     if !ok {
         return false;
     }
@@ -527,11 +477,7 @@ pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
                     (sift_rs_cseg_net_uncovered(seg, &mut unc))?;
                     dirty += u64::from(unc);
                 }
-                let ok_part = if part && key_cut {
-                    sift_rs_maint_is_partition(e)
-                } else {
-                    !over_sl[i] && !kover_sl[i]
-                };
+                let ok_part = if part && key_cut { sift_rs_maint_is_partition(e) } else { !over_sl[i] && !kover_sl[i] };
                 if !ok_part {
                     over_listed += nsb;
                 }

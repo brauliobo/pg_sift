@@ -293,11 +293,7 @@ impl Kll {
     fn level_to_compact(&self) -> Option<usize> {
         let mut by_depth = [0u32; KLL_MAX_LEVELS];
         let nlevels = self.levels.len();
-        let top = if nlevels == KLL_MAX_LEVELS {
-            nlevels - 1
-        } else {
-            nlevels
-        };
+        let top = if nlevels == KLL_MAX_LEVELS { nlevels - 1 } else { nlevels };
         fill_caps(u32::from(self.k), nlevels, &mut by_depth);
         (0..top).find(|&h| (self.levels[h].len() as u32) >= by_depth[nlevels - 1 - h])
     }
@@ -306,9 +302,7 @@ impl Kll {
         let par = ((self.parity_bits >> h) & 1) as usize;
         self.parity_bits ^= 1u64 << h;
         if h == 0 && !self.l0_sorted {
-            sift_host::sort::sort_unstable_by(&mut self.levels[0][..], &mut |a, b| {
-                f64::total_cmp(a, b)
-            });
+            sift_host::sort::sort_unstable_by(&mut self.levels[0][..], &mut |a, b| f64::total_cmp(a, b));
         }
         if h + 1 == self.levels.len() {
             self.levels.push(Vec::new());
@@ -317,11 +311,7 @@ impl Kll {
         let sz = self.levels[h].len();
         let left = sz & 1;
         let count = sz >> 1;
-        let keep = if left != 0 {
-            Some(self.levels[h][0])
-        } else {
-            None
-        };
+        let keep = if left != 0 { Some(self.levels[h][0]) } else { None };
         let mut picks = Vec::with_capacity(count);
         let start = left + par;
         for j in 0..count {
@@ -364,11 +354,7 @@ impl Kll {
         self.levels[0].extend_from_slice(&src.levels[0]);
 
         for h in 1..nl {
-            let src_lvl: &[f64] = if h < src.levels.len() {
-                &src.levels[h]
-            } else {
-                &[]
-            };
+            let src_lvl: &[f64] = if h < src.levels.len() { &src.levels[h] } else { &[] };
             if !src_lvl.is_empty() {
                 if self.levels[h].is_empty() {
                     self.levels[h].extend_from_slice(src_lvl);
@@ -433,9 +419,7 @@ impl Kll {
             }
         }
         if self.n == 0 {
-            return Err(invalid_param(
-                "cannot compute quantiles of an empty KLL sketch",
-            ));
+            return Err(invalid_param("cannot compute quantiles of an empty KLL sketch"));
         }
         Ok(self.weighted_view())
     }
@@ -444,10 +428,7 @@ impl Kll {
     /// (exact parity with `sift_kll_quantiles`).
     pub fn quantiles(&self, ps: &[f64]) -> Result<Vec<f64>, SiftError> {
         let view = self.validated_weighted_view(ps)?;
-        Ok(ps
-            .iter()
-            .map(|&p| self.quantile_from_view(&view, p))
-            .collect())
+        Ok(ps.iter().map(|&p| self.quantile_from_view(&view, p)).collect())
     }
 
     /// Computes quantiles excluding any values in `excluded`
@@ -480,17 +461,9 @@ impl Kll {
         let mut out = Vec::with_capacity(ps.len());
         for &p in ps {
             let v = if p == 0.0 {
-                if first == 0 && !excluded.contains(&self.min) {
-                    self.min
-                } else {
-                    view[first].0
-                }
+                if first == 0 && !excluded.contains(&self.min) { self.min } else { view[first].0 }
             } else if p == 1.0 {
-                if last == m - 1 && !excluded.contains(&self.max) {
-                    self.max
-                } else {
-                    view[last].0
-                }
+                if last == m - 1 && !excluded.contains(&self.max) { self.max } else { view[last].0 }
             } else {
                 let target = p * left;
                 let mut run = 0.0_f64;

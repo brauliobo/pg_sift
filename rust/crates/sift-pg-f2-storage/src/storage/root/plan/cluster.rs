@@ -5,8 +5,8 @@ use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::HostRel;
+use sift_abi::format::SIFT_ZONE_NONE;
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -50,11 +50,7 @@ unsafe extern "C" fn collect_part_cb(
                 }
             };
             let ng = (*part_ptr).hdr.ngranules;
-            st.items.push(ClustPart {
-                desc: *d,
-                part_id: part_id as u32,
-                ngranules: ng,
-            });
+            st.items.push(ClustPart { desc: *d, part_id: part_id as u32, ngranules: ng });
             st.units += i64::from(ng);
         }
         true
@@ -63,8 +59,7 @@ unsafe extern "C" fn collect_part_cb(
 #[inline]
 fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
     let key = (g, col as u16);
-    exc.binary_search_by_key(&key, |e| (e.granule, e.col))
-        .is_ok()
+    exc.binary_search_by_key(&key, |e| (e.granule, e.col)).is_ok()
 }
 unsafe fn col_clustering_inner(
     index: *mut HostRel,
@@ -72,11 +67,7 @@ unsafe fn col_clustering_inner(
     width: f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut state = CollectState {
-            items: Vec::new(),
-            units: 0,
-            err: None,
-        };
+        let mut state = CollectState { items: Vec::new(), units: 0, err: None };
         let ncols = cluster_collect(index, collect_part_cb, (&raw mut state).cast())?;
         if let Some(e) = state.err.take() {
             return Err(e);
@@ -117,11 +108,7 @@ unsafe fn col_clustering_inner(
                     cluster_pin_unhold(pin);
                 }
             }
-            let za_ptr = if za.is_empty() {
-                ptr::null_mut()
-            } else {
-                za.as_mut_ptr()
-            };
+            let za_ptr = if za.is_empty() { ptr::null_mut() } else { za.as_mut_ptr() };
             sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_emit_cluster(
                 rsi,
                 index.cast(),
@@ -131,7 +118,8 @@ unsafe fn col_clustering_inner(
                 za.len() as i64,
                 nbad,
                 width,
-                scored))?;
+                scored
+            ))?;
         }
         let _ = core::mem::size_of::<CClusterZone>();
         Ok(())
@@ -146,11 +134,9 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
         pg_global::call_out(0, |out, eb| {
             run_ffi(eb, || {
                 if !(0.0..=1.0).contains(&width) {
-                    return Err(sift_host::SiftError::new(
-                        sift_host::SiftErrorKind::InvalidParam {
-                            msg: "width_pct must be between 0 and 100".to_owned(),
-                        },
-                    ));
+                    return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::InvalidParam {
+                        msg: "width_pct must be between 0 and 100".to_owned(),
+                    }));
                 }
                 let idx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
                     leaf::f2r_inspect_index(relid, output, e)

@@ -1,10 +1,9 @@
 //! Safe x86_64 vector loads, stores and mask helpers over fixed-size arrays, and the drivers only x86_64 kernels use.
 
 use core::arch::x86_64::{
-    __m128i, __m256d, __m256i, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128,
-    _mm_storeu_si128, _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd,
-    _mm256_castsi256_ps, _mm256_loadu_pd, _mm256_loadu_si256, _mm256_movemask_pd,
-    _mm256_movemask_ps, _mm256_storeu_pd, _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_si512,
+    __m128i, __m256d, __m256i, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128, _mm_storeu_si128, _mm256_blendv_pd,
+    _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_castsi256_ps, _mm256_loadu_pd, _mm256_loadu_si256,
+    _mm256_movemask_pd, _mm256_movemask_ps, _mm256_storeu_pd, _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_si512,
     _mm512_storeu_pd, _mm512_storeu_si512,
 };
 
@@ -35,41 +34,11 @@ macro_rules! unaligned_io {
         }
     };
 }
-unaligned_io!(
-    "sse2",
-    16,
-    __m128i,
-    load128 = _mm_loadu_si128,
-    store128 = _mm_storeu_si128
-);
-unaligned_io!(
-    "avx",
-    32,
-    __m256i,
-    load256 = _mm256_loadu_si256,
-    store256 = _mm256_storeu_si256
-);
-unaligned_io!(
-    "avx",
-    32,
-    __m256d,
-    load256d = _mm256_loadu_pd,
-    store256d = _mm256_storeu_pd
-);
-unaligned_io!(
-    "avx512f",
-    64,
-    __m512i,
-    load512 = _mm512_loadu_si512,
-    store512 = _mm512_storeu_si512
-);
-unaligned_io!(
-    "avx512f",
-    64,
-    __m512d,
-    load512d = _mm512_loadu_pd,
-    store512d = _mm512_storeu_pd
-);
+unaligned_io!("sse2", 16, __m128i, load128 = _mm_loadu_si128, store128 = _mm_storeu_si128);
+unaligned_io!("avx", 32, __m256i, load256 = _mm256_loadu_si256, store256 = _mm256_storeu_si256);
+unaligned_io!("avx", 32, __m256d, load256d = _mm256_loadu_pd, store256d = _mm256_storeu_pd);
+unaligned_io!("avx512f", 64, __m512i, load512 = _mm512_loadu_si512, store512 = _mm512_storeu_si512);
+unaligned_io!("avx512f", 64, __m512d, load512d = _mm512_loadu_pd, store512d = _mm512_storeu_pd);
 
 /// Loads 8 bytes into the low half of a vector.
 #[inline]
@@ -130,13 +99,7 @@ pub(crate) fn zip_word_blocks<T, const L: usize>(
     let full = a_groups.len().min(words);
     for ((a, b), slot) in a_groups.iter().zip(b_groups).zip(&mut out[..full]) {
         let mut word = 0u64;
-        for (k, (a, b)) in a
-            .as_chunks::<L>()
-            .0
-            .iter()
-            .zip(b.as_chunks::<L>().0)
-            .enumerate()
-        {
+        for (k, (a, b)) in a.as_chunks::<L>().0.iter().zip(b.as_chunks::<L>().0).enumerate() {
             word |= mask(a, b) << (k * L);
         }
         put(slot, word);

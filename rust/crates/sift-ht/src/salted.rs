@@ -14,21 +14,15 @@ use sift_host::SiftError;
 use sift_simd::agg::{ht_match16, ht_next_occupied};
 
 use crate::hash::hash_salt;
-pub(crate) use crate::slot::{
-    AggSlot64, CTRL_DELETED, HT_MIN_SLOTS, HT_NO_EXT, SlotAgg, WideArena,
-};
+pub(crate) use crate::slot::{AggSlot64, CTRL_DELETED, HT_MIN_SLOTS, HT_NO_EXT, SlotAgg, WideArena};
 pub use crate::slot::{
-    CTRL_EMPTY, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig, InlineKey16,
-    UpsertOutcome,
+    CTRL_EMPTY, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig, InlineKey16, UpsertOutcome,
 };
 
 #[inline(always)]
 fn ctrl_group16(ctrl: &[u8], pos: usize) -> [u8; 16] {
     let s = &ctrl[pos..pos + HT_GROUP_WIDTH];
-    [
-        s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9], s[10], s[11], s[12], s[13],
-        s[14], s[15],
-    ]
+    [s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9], s[10], s[11], s[12], s[13], s[14], s[15]]
 }
 
 #[inline]
@@ -38,10 +32,7 @@ fn round_up_16(v: usize) -> usize {
 
 #[inline]
 fn cap_for_min_slots(min_slots: usize) -> usize {
-    min_slots
-        .min(1usize << 31)
-        .next_power_of_two()
-        .max(HT_MIN_SLOTS)
+    min_slots.min(1usize << 31).next_power_of_two().max(HT_MIN_SLOTS)
 }
 
 #[inline]
@@ -66,8 +57,7 @@ fn capacity_for_count(cur_cap: usize, needed: usize) -> Result<usize, SiftError>
 
 #[inline]
 fn table_bytes_for(cap: usize) -> usize {
-    cap.saturating_mul(size_of::<AggSlot64>() + 1)
-        .saturating_add(HT_GROUP_WIDTH)
+    cap.saturating_mul(size_of::<AggSlot64>() + 1).saturating_add(HT_GROUP_WIDTH)
 }
 
 /// SwissTable-style 16-way salted open-addressing hash table.
@@ -159,9 +149,7 @@ impl SaltedHt {
     /// Total bytes held by slots, control bytes, extended slab, and wide-key arena.
     #[inline]
     pub fn memory_bytes(&self) -> usize {
-        table_bytes_for(self.capacity)
-            .saturating_add(self.ext_slab.len())
-            .saturating_add(self.arena.capacity())
+        table_bytes_for(self.capacity).saturating_add(self.ext_slab.len()).saturating_add(self.arena.capacity())
     }
 
     /// Control byte slice (length `capacity + 16` with mirrored tail).
@@ -274,25 +262,18 @@ impl SaltedHt {
         let cap = capacity_for_count(self.capacity, needed)?;
         if cap != self.capacity {
             self.rehash(cap)?;
-        } else if self
-            .count
-            .saturating_add(self.tombstones)
-            .saturating_add(additional)
-            > self.grow_at
-        {
+        } else if self.count.saturating_add(self.tombstones).saturating_add(additional) > self.grow_at {
             self.rehash(self.capacity)?;
         }
         Ok(())
     }
 
     fn rehash(&mut self, new_cap: usize) -> Result<(), SiftError> {
-        let projected = table_bytes_for(new_cap)
-            .saturating_add(self.ext_slab.len())
-            .saturating_add(self.arena.capacity());
+        let projected =
+            table_bytes_for(new_cap).saturating_add(self.ext_slab.len()).saturating_add(self.arena.capacity());
         self.check_budget(projected)?;
 
-        let old_ctrl =
-            core::mem::replace(&mut self.ctrl, vec![CTRL_EMPTY; new_cap + HT_GROUP_WIDTH]);
+        let old_ctrl = core::mem::replace(&mut self.ctrl, vec![CTRL_EMPTY; new_cap + HT_GROUP_WIDTH]);
         let old_slots = core::mem::replace(&mut self.slots, vec![AggSlot64::default(); new_cap]);
         let old_cap = self.capacity;
 
@@ -339,9 +320,8 @@ impl SaltedHt {
             return Ok(HT_NO_EXT);
         }
         if self.inline_ext {
-            let idx = u32::try_from(self.ext_used).map_err(|_| {
-                SiftError::limit("extended state index overflow", "Reduce group count.")
-            })?;
+            let idx = u32::try_from(self.ext_used)
+                .map_err(|_| SiftError::limit("extended state index overflow", "Reduce group count."))?;
             self.ext_used += 1;
             return Ok(idx);
         }
@@ -349,23 +329,21 @@ impl SaltedHt {
             let new_cap = if self.ext_cap == 0 {
                 HT_MIN_SLOTS
             } else {
-                self.ext_cap.checked_mul(2).ok_or_else(|| {
-                    SiftError::limit("extended slab overflow", "Reduce group count.")
-                })?
+                self.ext_cap
+                    .checked_mul(2)
+                    .ok_or_else(|| SiftError::limit("extended slab overflow", "Reduce group count."))?
             };
-            let new_len = new_cap.checked_mul(self.ext_stride).ok_or_else(|| {
-                SiftError::limit("extended slab byte overflow", "Reduce group count.")
-            })?;
-            let projected = table_bytes_for(self.capacity)
-                .saturating_add(new_len)
-                .saturating_add(self.arena.capacity());
+            let new_len = new_cap
+                .checked_mul(self.ext_stride)
+                .ok_or_else(|| SiftError::limit("extended slab byte overflow", "Reduce group count."))?;
+            let projected =
+                table_bytes_for(self.capacity).saturating_add(new_len).saturating_add(self.arena.capacity());
             self.check_budget(projected)?;
             self.ext_slab.resize(new_len, 0);
             self.ext_cap = new_cap;
         }
-        let idx = u32::try_from(self.ext_used).map_err(|_| {
-            SiftError::limit("extended state index overflow", "Reduce group count.")
-        })?;
+        let idx = u32::try_from(self.ext_used)
+            .map_err(|_| SiftError::limit("extended state index overflow", "Reduce group count."))?;
         let start = self.ext_used * self.ext_stride;
         self.ext_slab[start..start + self.ext_stride].fill(0);
         self.ext_used += 1;
@@ -386,12 +364,7 @@ impl SaltedHt {
     }
 
     #[inline]
-    fn probe_with(
-        &self,
-        hash: u64,
-        track_deleted: bool,
-        mut matches: impl FnMut(&AggSlot64) -> bool,
-    ) -> ProbeResult {
+    fn probe_with(&self, hash: u64, track_deleted: bool, mut matches: impl FnMut(&AggSlot64) -> bool) -> ProbeResult {
         let salt = hash_salt(hash);
         let mut pos = (hash as usize) & self.mask;
         let mut step = HT_GROUP_WIDTH;
@@ -488,10 +461,7 @@ impl SaltedHt {
             let this: &Self = self;
             match this.probe_with(hash, true, |s| matches(this, s)) {
                 ProbeResult::Found(idx) => return Ok(UpsertOutcome::Found(idx)),
-                ProbeResult::Empty {
-                    first_deleted,
-                    empty_idx,
-                } => {
+                ProbeResult::Empty { first_deleted, empty_idx } => {
                     if let Some(lock) = self.lock_at
                         && self.count >= lock
                     {
@@ -499,9 +469,7 @@ impl SaltedHt {
                     }
                     check_miss(self)?;
                     if let Some(at) =
-                        self.insert_at_miss(hash, first_deleted, empty_idx, |this, ext_idx| {
-                            make_slot(this, ext_idx)
-                        })?
+                        self.insert_at_miss(hash, first_deleted, empty_idx, |this, ext_idx| make_slot(this, ext_idx))?
                     {
                         return Ok(UpsertOutcome::Inserted(at));
                     }
@@ -512,23 +480,12 @@ impl SaltedHt {
 
     /// Upserts an inline 16-byte key, growing on miss only if needed and within `max_bytes`.
     pub fn upsert(&mut self, hash: u64, key: InlineKey16) -> Result<UpsertOutcome, SiftError> {
-        debug_assert!(
-            !self.wide_key,
-            "upsert(InlineKey16) called on wide-key table"
-        );
+        debug_assert!(!self.wide_key, "upsert(InlineKey16) called on wide-key table");
         self.upsert_with(
             hash,
             |_, s| s.hash64 == hash && s.key == key,
             |_| Ok(()),
-            |_, ext_idx| {
-                Ok(AggSlot64 {
-                    hash64: hash,
-                    key,
-                    flags: 0,
-                    ext_idx,
-                    agg: SlotAgg::default(),
-                })
-            },
+            |_, ext_idx| Ok(AggSlot64 { hash64: hash, key, flags: 0, ext_idx, agg: SlotAgg::default() }),
         )
     }
 
@@ -555,25 +512,15 @@ impl SaltedHt {
                 false
             },
             |this| {
-                let projected_arena = this
-                    .arena
-                    .len()
-                    .saturating_add(total_len)
-                    .max(this.arena.capacity());
-                let projected = table_bytes_for(this.capacity)
-                    .saturating_add(this.ext_slab.len())
-                    .saturating_add(projected_arena);
+                let projected_arena = this.arena.len().saturating_add(total_len).max(this.arena.capacity());
+                let projected =
+                    table_bytes_for(this.capacity).saturating_add(this.ext_slab.len()).saturating_add(projected_arena);
                 this.check_budget(projected)
             },
             |this, ext_idx| {
                 let (off, len_u32) = this.arena.append_parts(head, tail)?;
-                let mut slot = AggSlot64 {
-                    hash64: hash,
-                    key: InlineKey16::default(),
-                    flags: 0,
-                    ext_idx,
-                    agg: SlotAgg::default(),
-                };
+                let mut slot =
+                    AggSlot64 { hash64: hash, key: InlineKey16::default(), flags: 0, ext_idx, agg: SlotAgg::default() };
                 slot.set_wide_ref(off, len_u32, nulls);
                 Ok(slot)
             },
@@ -582,12 +529,7 @@ impl SaltedHt {
 
     /// Upserts a wide key `(bytes, nulls)`.
     #[inline]
-    pub fn upsert_wide(
-        &mut self,
-        hash: u64,
-        bytes: &[u8],
-        nulls: u64,
-    ) -> Result<UpsertOutcome, SiftError> {
+    pub fn upsert_wide(&mut self, hash: u64, bytes: &[u8], nulls: u64) -> Result<UpsertOutcome, SiftError> {
         self.upsert_wide_parts(hash, bytes, &[], nulls)
     }
 
@@ -673,8 +615,5 @@ impl<'a> Iterator for SaltedIter<'a> {
 
 enum ProbeResult {
     Found(usize),
-    Empty {
-        first_deleted: Option<usize>,
-        empty_idx: usize,
-    },
+    Empty { first_deleted: Option<usize>, empty_idx: usize },
 }

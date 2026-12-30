@@ -56,10 +56,7 @@ pub(crate) fn word_blocks<T>(
 
 /// Joins the `L`-bit masks of the lane groups of 64 rows into one word.
 #[inline(always)]
-pub(crate) fn lanes_word<T, const L: usize>(
-    rows: &[T; 64],
-    mut mask: impl FnMut(&[T; L]) -> u64,
-) -> u64 {
+pub(crate) fn lanes_word<T, const L: usize>(rows: &[T; 64], mut mask: impl FnMut(&[T; L]) -> u64) -> u64 {
     let mut word = 0u64;
     for (k, lanes) in rows.as_chunks::<L>().0.iter().enumerate() {
         word |= mask(lanes) << (k * L);

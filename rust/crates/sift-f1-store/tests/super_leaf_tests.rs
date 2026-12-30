@@ -1,6 +1,6 @@
 use sift_f1_store::super_leaf::{
-    SUPER_LEAF_COLZ_CONST, SUPER_LEAF_COLZ_INLINE, SUPER_LEAF_COLZ_OVERFLOW, SUPER_LEAF_OK,
-    SUPER_LEAF_SUMSQ_OVF, UnitAggSample, rollup_super_leaf,
+    SUPER_LEAF_COLZ_CONST, SUPER_LEAF_COLZ_INLINE, SUPER_LEAF_COLZ_OVERFLOW, SUPER_LEAF_OK, SUPER_LEAF_SUMSQ_OVF,
+    UnitAggSample, rollup_super_leaf,
 };
 
 #[test]
@@ -41,27 +41,13 @@ fn rollup_normal_and_const_units() {
 
 #[test]
 fn rollup_rejects_ineligible_and_flags_sumsq_overflow() {
-    let missing_sums = UnitAggSample {
-        nvals: 1,
-        has_sums: false,
-        ..UnitAggSample::default()
-    };
+    let missing_sums = UnitAggSample { nvals: 1, has_sums: false, ..UnitAggSample::default() };
     assert!(rollup_super_leaf(&[missing_sums], true).is_none());
 
-    let ovf = UnitAggSample {
-        nvals: 1,
-        zflags: SUPER_LEAF_COLZ_OVERFLOW,
-        has_sums: true,
-        ..UnitAggSample::default()
-    };
+    let ovf = UnitAggSample { nvals: 1, zflags: SUPER_LEAF_COLZ_OVERFLOW, has_sums: true, ..UnitAggSample::default() };
     assert!(rollup_super_leaf(&[ovf], false).is_none());
 
-    let inl = UnitAggSample {
-        nvals: 1,
-        zflags: SUPER_LEAF_COLZ_INLINE,
-        has_sums: true,
-        ..UnitAggSample::default()
-    };
+    let inl = UnitAggSample { nvals: 1, zflags: SUPER_LEAF_COLZ_INLINE, has_sums: true, ..UnitAggSample::default() };
     assert!(rollup_super_leaf(&[inl], false).is_none());
 
     let big_sq = UnitAggSample {

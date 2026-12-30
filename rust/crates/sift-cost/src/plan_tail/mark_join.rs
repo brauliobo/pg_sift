@@ -12,20 +12,10 @@ fn is_count_agg<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
     let lvl = a2[3] & 0xFFFF;
     let kind = (a2[3] >> 16) & 0xFF;
     let fnk = h.expr_func_name_kind(fnoid)?;
-    Ok(fnk[0] == PT_FN_COUNT
-        && fnk[1] == PT_OID_PG_CATALOG
-        && lvl == 0
-        && kind == 0
-        && !h.vars_of_level(a, 1)?)
+    Ok(fnk[0] == PT_FN_COUNT && fnk[1] == PT_OID_PG_CATALOG && lvl == 0 && kind == 0 && !h.vars_of_level(a, 1)?)
 }
 
-fn can_group_eq<H: PlanTailHost>(
-    h: &H,
-    typid: u64,
-    opno: u64,
-    opcoll: u64,
-    inner_coll: u64,
-) -> Result<bool, H::Error> {
+fn can_group_eq<H: PlanTailHost>(h: &H, typid: u64, opno: u64, opcoll: u64, inner_coll: u64) -> Result<bool, H::Error> {
     let tc = h.expr_typecache(typid)?;
     if tc[0] == PT_OID_INVALID || tc[1] == PT_OID_INVALID {
         return Ok(false);
@@ -72,11 +62,7 @@ struct MarkInMatch {
     coll: u64,
 }
 
-fn can_mark_in<H: PlanTailHost>(
-    h: &H,
-    mc: &MarkCtx,
-    sl: u64,
-) -> Result<Option<MarkInMatch>, H::Error> {
+fn can_mark_in<H: PlanTailHost>(h: &H, mc: &MarkCtx, sl: u64) -> Result<Option<MarkInMatch>, H::Error> {
     let s = h.read_sublink(sl)?;
     let (sl_type, op_node, sub) = (s[0], s[1], s[2]);
     if sl_type != PT_SL_ANY || mc.top_conj || !mc.in_where || !mc.pos_bool || mc.negated {
@@ -103,20 +89,12 @@ fn can_mark_in<H: PlanTailHost>(
         return Ok(None);
     };
     let te = h.tle_info(tle0)?;
-    if te.resjunk
-        || h.vars_of_level(te.expr, 1)?
-        || h.is_volatile(te.expr)?
-        || h.may_raise(te.expr)?
-    {
+    if te.resjunk || h.vars_of_level(te.expr, 1)? || h.is_volatile(te.expr)? || h.may_raise(te.expr)? {
         return Ok(None);
     }
     let lhs = h.list_nth(op.args, 0)?;
     let rhs = te.expr;
-    if h.is_volatile(lhs)?
-        || h.has_sublink(lhs)?
-        || !h.vars_of_level(lhs, 0)?
-        || h.may_raise(lhs)?
-    {
+    if h.is_volatile(lhs)? || h.has_sublink(lhs)? || !h.vars_of_level(lhs, 0)? || h.may_raise(lhs)? {
         return Ok(None);
     }
     let (lt, _, _) = h.expr_type_info(lhs)?;
@@ -135,14 +113,7 @@ fn can_mark_in<H: PlanTailHost>(
     } else {
         (0, if jq != 0 { h.ands_implicit(jq)? } else { 0 })
     };
-    Ok(Some(MarkInMatch {
-        eqs,
-        rest,
-        in_expr: rhs,
-        out_expr: lhs,
-        opno: op.opno,
-        coll: op.inputcollid,
-    }))
+    Ok(Some(MarkInMatch { eqs, rest, in_expr: rhs, out_expr: lhs, opno: op.opno, coll: op.inputcollid }))
 }
 
 fn apply_unnest<H: PlanTailHost>(
@@ -199,9 +170,7 @@ fn mark_mutator<H: PlanTailHost>(h: &H, n: u64, mc: &mut MarkCtx) -> Result<u64,
             }
             if sl_type == PT_SL_EXISTS && mc.in_where && !mc.top_conj {
                 let sqi = h.query_info(sub)?;
-                if h.expr_one_table_ties(sub, 0)?[0] != 0
-                    && (sqi.flags & (PT_QF_HAS_GROUP | PT_QF_HAS_AGGS)) == 0
-                {
+                if h.expr_one_table_ties(sub, 0)?[0] != 0 && (sqi.flags & (PT_QF_HAS_GROUP | PT_QF_HAS_AGGS)) == 0 {
                     let sp = h.expr_one_table_ties(sub, 1)?;
                     if sp[0] != 0 && ties_groupable(h, sp[1])? {
                         return apply_unnest(h, mc, n, 0, [sp[1], sp[2], 0, 0, 0, 0]);
@@ -209,13 +178,7 @@ fn mark_mutator<H: PlanTailHost>(h: &H, n: u64, mc: &mut MarkCtx) -> Result<u64,
                 }
             }
             if let Some(m) = can_mark_in(h, mc, n)? {
-                return apply_unnest(
-                    h,
-                    mc,
-                    n,
-                    0,
-                    [m.eqs, m.rest, m.in_expr, m.out_expr, m.opno, m.coll],
-                );
+                return apply_unnest(h, mc, n, 0, [m.eqs, m.rest, m.in_expr, m.out_expr, m.opno, m.coll]);
             }
             if sl_type == PT_SL_EXPR && h.expr_one_table_ties(sub, 0)?[0] != 0 {
                 let sqi = h.query_info(sub)?;
@@ -224,10 +187,7 @@ fn mark_mutator<H: PlanTailHost>(h: &H, n: u64, mc: &mut MarkCtx) -> Result<u64,
                     && let Some(tle0) = h.list_single(sqi.target_list)?
                 {
                     let expr = h.tle_info(tle0)?.expr;
-                    if h.tag(expr)? == PT_TAG_AGGREF
-                        && is_count_agg(h, expr)?
-                        && !h.may_raise(sqi.target_list)?
-                    {
+                    if h.tag(expr)? == PT_TAG_AGGREF && is_count_agg(h, expr)? && !h.may_raise(sqi.target_list)? {
                         let sp = h.expr_one_table_ties(sub, 1)?;
                         if sp[0] != 0 && ties_groupable(h, sp[1])? {
                             return apply_unnest(h, mc, n, 1, [sp[1], sp[2], 0, 0, 0, 0]);
@@ -252,11 +212,7 @@ fn mark_mutator<H: PlanTailHost>(h: &H, n: u64, mc: &mut MarkCtx) -> Result<u64,
 fn unnest_level<H: PlanTailHost>(h: &H, q: u64, apply: bool) -> Result<bool, H::Error> {
     let qi = h.query_info(q)?;
     let need = PT_QF_SELECT | PT_QF_HAS_SUBLINKS;
-    let forbid = PT_QF_HAS_GSETS
-        | PT_QF_HAS_WINFUNCS
-        | PT_QF_HAS_SRFS
-        | PT_QF_HAS_SETOP
-        | PT_QF_HAS_ROWMARKS;
+    let forbid = PT_QF_HAS_GSETS | PT_QF_HAS_WINFUNCS | PT_QF_HAS_SRFS | PT_QF_HAS_SETOP | PT_QF_HAS_ROWMARKS;
     if (qi.flags & need) != need || (qi.flags & forbid) != 0 || qi.jointree == 0 {
         return Ok(false);
     }
@@ -287,12 +243,7 @@ fn unnest_level<H: PlanTailHost>(h: &H, q: u64, apply: bool) -> Result<bool, H::
     Ok(mc.changed)
 }
 
-fn mark_query_walker<H: PlanTailHost>(
-    h: &H,
-    n: u64,
-    apply: bool,
-    found: &mut bool,
-) -> Result<(), H::Error> {
+fn mark_query_walker<H: PlanTailHost>(h: &H, n: u64, apply: bool, found: &mut bool) -> Result<(), H::Error> {
     if n == 0 {
         return Ok(());
     }
@@ -310,16 +261,9 @@ fn mark_query_walker<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_mark_join_unnest`.
-pub(crate) fn run_mark_join_unnest<H: PlanTailHost>(
-    h: &H,
-    q: u64,
-    apply: bool,
-) -> Result<bool, H::Error> {
+pub(crate) fn run_mark_join_unnest<H: PlanTailHost>(h: &H, q: u64, apply: bool) -> Result<bool, H::Error> {
     let qi = h.query_info(q)?;
-    if (qi.flags & PT_QF_SELECT) == 0
-        || (qi.flags & PT_QF_HAS_ROWMARKS) != 0
-        || h.expr_rpg_list_props(q, 0)?[1] != 0
-    {
+    if (qi.flags & PT_QF_SELECT) == 0 || (qi.flags & PT_QF_HAS_ROWMARKS) != 0 || h.expr_rpg_list_props(q, 0)?[1] != 0 {
         return Ok(false);
     }
     let mut found = false;

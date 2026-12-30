@@ -33,10 +33,7 @@ const RG_MAX_ROWS: usize = PG_MAX_ALLOC_SIZE / 16;
 #[inline]
 #[must_use]
 pub const fn regroup_type_ok(t: u32) -> bool {
-    matches!(
-        t,
-        VEC_BOOL | VEC_I32 | VEC_I64 | VEC_F64 | VEC_NUM64 | VEC_NUM128 | VEC_STRVIEW | VEC_DATUM
-    )
+    matches!(t, VEC_BOOL | VEC_I32 | VEC_I64 | VEC_F64 | VEC_NUM64 | VEC_NUM128 | VEC_STRVIEW | VEC_DATUM)
 }
 
 /// Returns element byte width matching `sift_vec_cell_size`.
@@ -56,13 +53,7 @@ pub(crate) const fn regroup_cell_size(t: u32) -> usize {
 pub(crate) fn regroup_row_bytes(types: &[u32]) -> u64 {
     let mut b = 8u64 + 8u64;
     for &t in types {
-        b += (regroup_cell_size(t) as u64)
-            + 1
-            + if t == VEC_STRVIEW || t == VEC_DATUM {
-                32
-            } else {
-                0
-            };
+        b += (regroup_cell_size(t) as u64) + 1 + if t == VEC_STRVIEW || t == VEC_DATUM { 32 } else { 0 };
     }
     b
 }
@@ -76,30 +67,19 @@ pub(crate) const fn regroup_group_bytes(n_part: usize) -> u64 {
 
 /// Planner memory-fit predicate (`sift_win_regroup_fits`).
 #[must_use]
-pub fn regroup_fits(
-    types: &[u32],
-    n_part: usize,
-    mut rows: f64,
-    groups: f64,
-    keep: u64,
-    max_bytes: u64,
-) -> bool {
+pub fn regroup_fits(types: &[u32], n_part: usize, mut rows: f64, groups: f64, keep: u64, max_bytes: u64) -> bool {
     if !types.iter().all(|&t| regroup_type_ok(t)) {
         return false;
     }
     if keep > 0 {
         rows = rows.min(2.0 * (keep as f64) * groups);
     }
-    rows * (regroup_row_bytes(types) as f64) + groups * (regroup_group_bytes(n_part) as f64)
-        <= (max_bytes as f64) * 0.9
+    rows * (regroup_row_bytes(types) as f64) + groups * (regroup_group_bytes(n_part) as f64) <= (max_bytes as f64) * 0.9
 }
 
 #[inline]
 const fn mix_u64(mut h: u64, v: u64) -> u64 {
-    h ^= v
-        .wrapping_add(0x9E37_79B9_7F4A_7C15)
-        .wrapping_add(h << 6)
-        .wrapping_add(h >> 2);
+    h ^= v.wrapping_add(0x9E37_79B9_7F4A_7C15).wrapping_add(h << 6).wrapping_add(h >> 2);
     h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
     h ^ (h >> 32)
 }
@@ -188,9 +168,7 @@ impl WinRegroup {
             keep,
             max_bytes,
             max_rows_limit: max_rows_limit.min(RG_MAX_ROWS),
-            max_groups_limit: max_groups_limit
-                .min(RG_MAX_GROUPS)
-                .min(PG_MAX_ALLOC_SIZE / (n_part.max(1) * 8)),
+            max_groups_limit: max_groups_limit.min(RG_MAX_GROUPS).min(PG_MAX_ALLOC_SIZE / (n_part.max(1) * 8)),
             per_row_bytes,
             extra_bytes: 0,
             cols: (0..ncols).map(|_| Vec::new()).collect(),
@@ -221,10 +199,7 @@ impl WinRegroup {
     fn mem_used_bytes(&self, genkey_bytes: u64) -> u64 {
         let rows_b = (self.tags.len() as u64).saturating_mul(self.per_row_bytes);
         let grp_b = (self.ngroups as u64).saturating_mul(regroup_group_bytes(self.n_part));
-        rows_b
-            .saturating_add(grp_b)
-            .saturating_add(self.extra_bytes)
-            .saturating_add(genkey_bytes)
+        rows_b.saturating_add(grp_b).saturating_add(self.extra_bytes).saturating_add(genkey_bytes)
     }
 
     /// Returns whether another row fits within `max_bytes` and `max_rows_limit`.
@@ -235,9 +210,7 @@ impl WinRegroup {
         if next_n > self.max_rows_limit {
             return false;
         }
-        let next_mem = self
-            .mem_used_bytes(genkey_bytes)
-            .saturating_add(self.per_row_bytes);
+        let next_mem = self.mem_used_bytes(genkey_bytes).saturating_add(self.per_row_bytes);
         next_mem <= self.max_bytes
     }
 
@@ -247,9 +220,7 @@ impl WinRegroup {
         let np = self.n_part;
         for id in 0..self.ngroups {
             let base = id * np;
-            let mut i = (hash_part_key(&self.gkey[base..base + np], &self.gnull[base..base + np])
-                as usize)
-                & mask;
+            let mut i = (hash_part_key(&self.gkey[base..base + np], &self.gnull[base..base + np]) as usize) & mask;
             while self.slots[i] != 0 {
                 i = (i + 1) & mask;
             }
@@ -274,9 +245,7 @@ impl WinRegroup {
         if self.ngroups >= self.max_groups_limit {
             return None;
         }
-        let next_mem = self
-            .mem_used_bytes(genkey_bytes)
-            .saturating_add(regroup_group_bytes(np));
+        let next_mem = self.mem_used_bytes(genkey_bytes).saturating_add(regroup_group_bytes(np));
         if self.ngroups > 0 && next_mem > self.max_bytes {
             return None;
         }
@@ -335,12 +304,9 @@ impl WinRegroup {
     pub fn str_bytes_at(&self, col: usize, row: usize) -> &[u8] {
         let base = row * 16;
         let cell = &self.cols[col][base..base + 16];
-        let off = u64::from_ne_bytes([
-            cell[0], cell[1], cell[2], cell[3], cell[4], cell[5], cell[6], cell[7],
-        ]) as usize;
-        let len = u64::from_ne_bytes([
-            cell[8], cell[9], cell[10], cell[11], cell[12], cell[13], cell[14], cell[15],
-        ]) as usize;
+        let off = u64::from_ne_bytes([cell[0], cell[1], cell[2], cell[3], cell[4], cell[5], cell[6], cell[7]]) as usize;
+        let len =
+            u64::from_ne_bytes([cell[8], cell[9], cell[10], cell[11], cell[12], cell[13], cell[14], cell[15]]) as usize;
         &self.str_arena[off..off + len]
     }
 
@@ -419,13 +385,7 @@ impl WinRegroup {
         }
     }
 
-    fn cmp_rows<FStr, FDat>(
-        &self,
-        i: usize,
-        j: usize,
-        cmp_str: &mut FStr,
-        cmp_datum: &mut FDat,
-    ) -> Ordering
+    fn cmp_rows<FStr, FDat>(&self, i: usize, j: usize, cmp_str: &mut FStr, cmp_datum: &mut FDat) -> Ordering
     where
         FStr: FnMut(usize, &[u8], &[u8]) -> i32,
         FDat: FnMut(usize, u64, u64) -> i32,
@@ -455,11 +415,7 @@ impl WinRegroup {
                 if o.desc { -base } else { base }
             };
             if r != 0 {
-                return if r < 0 {
-                    Ordering::Less
-                } else {
-                    Ordering::Greater
-                };
+                return if r < 0 { Ordering::Less } else { Ordering::Greater };
             }
         }
         i.cmp(&j)
@@ -515,11 +471,7 @@ impl WinRegroup {
         let mut take = vec![false; before];
         let mut run = 0u64;
         for (idx, &row) in perm.iter().enumerate() {
-            run = if idx > 0 && self.gids[row] == self.gids[perm[idx - 1]] {
-                run + 1
-            } else {
-                0
-            };
+            run = if idx > 0 && self.gids[row] == self.gids[perm[idx - 1]] { run + 1 } else { 0 };
             if run < self.keep {
                 take[row] = true;
             }
@@ -550,8 +502,7 @@ impl WinRegroup {
                     self.cols[c][dst..dst + 8].copy_from_slice(&off.to_ne_bytes());
                     self.cols[c][dst + 8..dst + 16].copy_from_slice(&len.to_ne_bytes());
                 } else if self.types[c] == VEC_DATUM && st == CELL_VALUE {
-                    let d =
-                        u64::from_ne_bytes(self.raw_cell_at(c, out_n).try_into().unwrap_or([0; 8]));
+                    let d = u64::from_ne_bytes(self.raw_cell_at(c, out_n).try_into().unwrap_or([0; 8]));
                     new_extra = new_extra.saturating_add(datum_size(c, d)?);
                 }
             }

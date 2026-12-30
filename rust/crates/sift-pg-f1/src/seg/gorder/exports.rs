@@ -2,21 +2,17 @@ use crate::common::align8;
 use crate::seg::core::seg_read_impl;
 use crate::seg::gorder::core::cseg_gorder_group_at_impl;
 use crate::seg::gorder::sub::{
-    cseg_gorder_has_impl, cseg_gorder_str_impl, gorder_group_view, plain_get, plain_leaf,
-    pos_resolve, seek_fence, seek_load, seek_window, seg_gord_dirent_impl, seg_gord_leaf_impl,
-    seg_gord_strs_impl, window_set,
+    cseg_gorder_has_impl, cseg_gorder_str_impl, gorder_group_view, plain_get, plain_leaf, pos_resolve, seek_fence,
+    seek_load, seek_window, seg_gord_dirent_impl, seg_gord_leaf_impl, seg_gord_strs_impl, window_set,
 };
 use crate::seg::{
-    GOrdLeafC, SIFT_CGORD_CAP, SIFT_CGORD_POS, SIFT_CGORD_POS_FIRST, SIFT_CGORD_SEEK,
-    SIFT_CGORD_SUB, SIFT_COL_PAD, SiftCGOrdBufC, SiftColSegmentC, cgord_chunk_rows, seg_corrupt,
-    sift_r3_cseg_gorder_ngroups, sift_r3_cseg_gorder_range, sift_r3_seg_gord_addrs,
-    sift_r3_seg_gord_seek,
+    GOrdLeafC, SIFT_CGORD_CAP, SIFT_CGORD_POS, SIFT_CGORD_POS_FIRST, SIFT_CGORD_SEEK, SIFT_CGORD_SUB, SIFT_COL_PAD,
+    SiftCGOrdBufC, SiftColSegmentC, cgord_chunk_rows, seg_corrupt, sift_r3_cseg_gorder_ngroups,
+    sift_r3_cseg_gorder_range, sift_r3_seg_gord_addrs, sift_r3_seg_gord_seek,
 };
 use crate::table::col::gorder::dec::sift_cgord_decode_addrs;
 use crate::table::col::gorder::meta::sift_cgord_str_order;
-use crate::table::col::gorder::read::{
-    SiftCGOrdSeekC, sift_cgord_pos_decode, sift_cgord_seek_fence,
-};
+use crate::table::col::gorder::read::{SiftCGOrdSeekC, sift_cgord_pos_decode, sift_cgord_seek_fence};
 use crate::table::col::gorder::seek::SiftCGOrdDirC;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_char, c_int};
@@ -57,14 +53,10 @@ pub unsafe fn sift_rs_cseg_gorder_strrank(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(g) = seg_gord_leaf_impl(seg, col)? else {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has no strings."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has no strings.")));
         };
         if (*g).hdr.strbytes == 0 {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has no strings."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has no strings.")));
         }
         let _ = seg_gord_strs_impl(seg, &mut *g, col)?;
         let (collid, hi) = ((*g).hdr.collid, (*g).nstr);
@@ -137,10 +129,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group(
         })
     }
 }
-unsafe fn find_group_slot(
-    seg: *mut SiftColSegmentC,
-    gcol: c_int,
-) -> Result<c_int, sift_host::SiftError> {
+unsafe fn find_group_slot(seg: *mut SiftColSegmentC, gcol: c_int) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let ncols = (*(*seg).schema).ncols;
         for col in 0..ncols {
@@ -230,9 +219,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
             *out = false;
             return Ok(());
         }
-        let end = sift_pg_base::guard::result_out(0u32, |output| {
-            sift_r3_cseg_gorder_ngroups(seg, slot, output)
-        })?;
+        let end = sift_pg_base::guard::result_out(0u32, |output| sift_r3_cseg_gorder_ngroups(seg, slot, output))?;
         let a = sift_host::sort::try_partition_point_usize(0, end as usize, |mid| {
             Ok(group_at_tuple(seg, slot, mid as u32)?.0 < lo)
         })? as u32;
@@ -282,11 +269,7 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
         let _raw = seek_load(seg, gr, col, c, dr, &mut s, false)?;
         if s.ab.is_null() {
             let more = br.at == c * gr.hdr.crows && !br.compact;
-            let n = w.min(if more {
-                (2 * br.an).min(SIFT_CGORD_SUB as u32)
-            } else {
-                SIFT_CGORD_POS_FIRST
-            });
+            let n = w.min(if more { (2 * br.an).min(SIFT_CGORD_SUB as u32) } else { SIFT_CGORD_POS_FIRST });
             let (e0, e1) = if w == u32::MAX {
                 (0, s.m)
             } else if br.desc {
@@ -294,30 +277,16 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
             } else {
                 (pe, s.m.min(pe + n.max(1)))
             };
-            pos_resolve(
-                seg,
-                col,
-                &s,
-                e0,
-                e1,
-                br.key.as_mut_ptr(),
-                br.addr.as_mut_ptr(),
-            )?;
+            pos_resolve(seg, col, &s, e0, e1, br.key.as_mut_ptr(), br.addr.as_mut_ptr())?;
             window_set(gr, c, s.m, e0, e1, br);
             return Ok(());
         }
         let (b0, b1) = if w == u32::MAX {
             (0, s.nb)
         } else if br.desc {
-            (
-                (pe + 1).saturating_sub(w) / SIFT_CGORD_SUB as u32,
-                pe / SIFT_CGORD_SUB as u32 + 1,
-            )
+            ((pe + 1).saturating_sub(w) / SIFT_CGORD_SUB as u32, pe / SIFT_CGORD_SUB as u32 + 1)
         } else {
-            (
-                pe / SIFT_CGORD_SUB as u32,
-                s.nb.min((pe + w.max(1) - 1) / SIFT_CGORD_SUB as u32 + 1),
-            )
+            (pe / SIFT_CGORD_SUB as u32, s.nb.min((pe + w.max(1) - 1) / SIFT_CGORD_SUB as u32 + 1))
         };
         seek_window(gr, col, c, &s, b0, b1, br)
     }
@@ -358,11 +327,10 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
             let pg = plain_leaf(seg, col)?;
             let pcol = col - (*(*seg).schema).ncols;
             sift_cgord_pos_decode(&s, b, pos.as_mut_ptr());
-            let lo =
-                sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
-                    let (k, _) = plain_get(seg, pg, pcol, pos[mid] as u64)?;
-                    Ok(if after { k <= key } else { k < key })
-                })? as u32;
+            let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
+                let (k, _) = plain_get(seg, pg, pcol, pos[mid] as u64)?;
+                Ok(if after { k <= key } else { k < key })
+            })? as u32;
             *out = base + lo;
             return Ok(());
         }
@@ -402,10 +370,8 @@ pub unsafe fn sift_rs_seg_gord_seek_before(
         seek_window(gr, col, c, &s, b, b + 1, mr)?;
         let start = b * SIFT_CGORD_SUB as u32;
         let i = start
-            + mr.key[start as usize..end as usize]
-                .iter()
-                .take_while(|&&kv| if desc { kv <= v } else { kv < v })
-                .count() as u32;
+            + mr.key[start as usize..end as usize].iter().take_while(|&&kv| if desc { kv <= v } else { kv < v }).count()
+                as u32;
         *out = i;
         Ok(())
     }
@@ -459,12 +425,7 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
         let klen8 = align8(dr.klen as usize);
         let alen8 = align8(dr.alen as usize);
         let mut raw = vec![0u8; alen8 + SIFT_COL_PAD];
-        seg_read_impl(
-            seg,
-            gr.at + u64::from(dr.off) + (klen8 as u64),
-            alen8,
-            raw.as_mut_ptr(),
-        )?;
+        seg_read_impl(seg, gr.at + u64::from(dr.off) + (klen8 as u64), alen8, raw.as_mut_ptr())?;
         let mut a0 = from;
         if !sift_cgord_decode_addrs(sift_pg_table::col::gorder::dec::SiftCgordDecodeAddrsArgs {
             _mcxt: (*seg).mcxt,
@@ -477,9 +438,7 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
             a1: to,
             addr: br.addr.as_mut_ptr(),
         }) {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has a malformed chunk {c}."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
         }
         br.afrom = from;
         br.an = to - from;

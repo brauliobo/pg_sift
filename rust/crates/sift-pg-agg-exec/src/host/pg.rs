@@ -68,11 +68,7 @@ pub unsafe fn explain_group(
     labeled: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let group = if open {
-        sift_explain_open_group
-    } else {
-        sift_explain_close_group
-    };
+    let group = if open { sift_explain_open_group } else { sift_explain_close_group };
     unsafe { group(es, grp, label, labeled, err) }
 }
 pub use sift_pg_base::pg::pg_special_vars;

@@ -21,9 +21,9 @@ use crate::soa::fact::pack_fact_columns;
 use crate::soa::float::pack_float_meas;
 use crate::soa::prune::SoaBlockMeta;
 use crate::wire::{
-    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, SIFT_PAG_NBINS, SIFT_PCUBE_PER_FACT,
-    SIFT_PDIST_EMPTY, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_MEAS, lead_bloom_bits, put_varint,
+    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, SIFT_PAG_NBINS, SIFT_PCUBE_PER_FACT, SIFT_PDIST_EMPTY,
+    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, lead_bloom_bits,
+    put_varint,
 };
 use sift_f2_wire::page::crc32c;
 
@@ -32,8 +32,7 @@ pub(crate) const SIFT_PAG_SOA_BLK_MIN: usize = 512;
 pub(crate) const SIFT_PAG_SOA_BLK_MAX: usize = 2048;
 pub(crate) const SIFT_PAG_SOA_BLK_TARGET_BYTES: usize = 4096;
 pub(crate) const SIFT_PAG_SOA_MICRO_MIN: usize = 64;
-pub(crate) const SIFT_PAG_SOA_MICRO_MAX: usize =
-    SIFT_PAG_SOA_MICRO_MIN + SIFT_PAG_SOA_MICRO_MIN / 2;
+pub(crate) const SIFT_PAG_SOA_MICRO_MAX: usize = SIFT_PAG_SOA_MICRO_MIN + SIFT_PAG_SOA_MICRO_MIN / 2;
 pub(crate) const SIFT_PAG_SOA_SEEK_MIN_KEYS: usize = 64;
 
 pub const SIFT_SOA_SLICE_ROW: u8 = 1;
@@ -95,21 +94,13 @@ pub struct SoaPackOptions {
 
 impl Default for SoaPackOptions {
     fn default() -> Self {
-        Self {
-            allow_soa: true,
-            allow_v9_seek: true,
-            allow_rollup_elide: true,
-        }
+        Self { allow_soa: true, allow_v9_seek: true, allow_rollup_elide: true }
     }
 }
 
 /// True when any cube granule meets the SoA cell threshold (`sift_preagg_soa_should_use`).
 pub(crate) fn soa_should_use(cube_granules: &[Vec<Vec<PreaggCell>>]) -> bool {
-    cube_granules.iter().any(|grans| {
-        grans
-            .iter()
-            .any(|cells| cells.len() >= SIFT_PAG_SOA_MIN_CELLS)
-    })
+    cube_granules.iter().any(|grans| grans.iter().any(|cells| cells.len() >= SIFT_PAG_SOA_MIN_CELLS))
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -130,18 +121,9 @@ struct BlockWriter {
 impl BlockWriter {
     fn add_stream(&mut self, id: u8, codec: u8, ref_id: u8, data: &[u8]) {
         let len = data.len() as u32;
-        let crc = if codec != SIFT_SOA_CODEC_OMIT && codec != SIFT_SOA_CODEC_ALIAS && len > 0 {
-            crc32c(data)
-        } else {
-            0
-        };
-        self.entries.push(StreamEntry {
-            id,
-            codec,
-            ref_id,
-            len,
-            crc,
-        });
+        let crc =
+            if codec != SIFT_SOA_CODEC_OMIT && codec != SIFT_SOA_CODEC_ALIAS && len > 0 { crc32c(data) } else { 0 };
+        self.entries.push(StreamEntry { id, codec, ref_id, len, crc });
         if len > 0 {
             self.payload.extend_from_slice(data);
         }
@@ -180,13 +162,7 @@ pub(crate) fn bins_pick_elide(bmin: &[u32; SIFT_PAG_NBINS], bmax: &[u32; SIFT_PA
     elide_b
 }
 
-fn pack_meas_stream(
-    cd: &PreaggCubeDesc,
-    cells: &[PreaggCell],
-    m: usize,
-    rows: &[u64],
-    out: &mut Vec<u8>,
-) {
+fn pack_meas_stream(cd: &PreaggCubeDesc, cells: &[PreaggCell], m: usize, rows: &[u64], out: &mut Vec<u8>) {
     let n = cells.len();
     let mk = cd.meas_kind_at(m).unwrap_or(MeasKind::Int64);
     if mk.is_float() {
@@ -262,43 +238,27 @@ fn pack_meas_stream(
     // Field 0: min_i
     for (i, c) in cells.iter().enumerate() {
         let pm = &c.measures[m];
-        v0[i] = if pm.count_nonnull == 0 {
-            0
-        } else {
-            pm.min_i() as u64
-        };
+        v0[i] = if pm.count_nonnull == 0 { 0 } else { pm.min_i() as u64 };
     }
     put_sub_vec(out, &v0, true, true);
     if !all_singleton {
         // Field 1: max_i - min_i
         for (i, c) in cells.iter().enumerate() {
             let pm = &c.measures[m];
-            v0[i] = if pm.count_nonnull == 0 {
-                0
-            } else {
-                (pm.max_i() as u64).wrapping_sub(pm.min_i() as u64)
-            };
+            v0[i] = if pm.count_nonnull == 0 { 0 } else { (pm.max_i() as u64).wrapping_sub(pm.min_i() as u64) };
         }
         put_sub_vec(out, &v0, false, true);
         // Field 2: sum_lo
         for (i, c) in cells.iter().enumerate() {
             let pm = &c.measures[m];
-            v0[i] = if pm.count_nonnull == 0 {
-                0
-            } else {
-                pm.sum_lo_i() as u64
-            };
+            v0[i] = if pm.count_nonnull == 0 { 0 } else { pm.sum_lo_i() as u64 };
         }
         put_sub_vec(out, &v0, true, true);
         if any_wide {
             // Field 3: sum_hi
             for (i, c) in cells.iter().enumerate() {
                 let pm = &c.measures[m];
-                v0[i] = if pm.count_nonnull == 0 {
-                    0
-                } else {
-                    pm.sum_hi_i() as u64
-                };
+                v0[i] = if pm.count_nonnull == 0 { 0 } else { pm.sum_hi_i() as u64 };
             }
             put_sub_vec(out, &v0, true, false);
         }
@@ -346,11 +306,7 @@ fn pack_bins_stream(cells: &[PreaggCell], rows: &[u64], out: &mut Vec<u8>) -> u8
         }
         put_sub_vec(out, &bv, false, false);
     }
-    if elide_b.is_some() {
-        SIFT_SOA_CODEC_BINS_ELIDE
-    } else {
-        SIFT_SOA_CODEC_RAW
-    }
+    if elide_b.is_some() { SIFT_SOA_CODEC_BINS_ELIDE } else { SIFT_SOA_CODEC_RAW }
 }
 
 fn pack_sketch_stream(cd: &PreaggCubeDesc, cells: &[PreaggCell], out: &mut Vec<u8>) {
@@ -421,11 +377,7 @@ fn pack_dist_stream(cells: &[PreaggCell], slot: usize, out: &mut Vec<u8>) {
         }
         let dr = c.dists[slot];
         modes.push(u64::from(dr.base_mode()));
-        offs.push(if all_inline_i64 {
-            i64::from(dr.off as i32) as u64
-        } else {
-            u64::from(dr.off)
-        });
+        offs.push(if all_inline_i64 { i64::from(dr.off as i32) as u64 } else { u64::from(dr.off) });
         lens.push(u64::from(dr.len));
         cnts.push(u64::from(dr.count));
     }
@@ -477,16 +429,8 @@ fn pack_block(
     let mut rows = Vec::with_capacity(n);
     let mut flags_vec = Vec::with_capacity(n);
 
-    let all_dims_mask = if cd.ndims >= 16 {
-        u16::MAX
-    } else {
-        (1u16 << cd.ndims) - 1
-    };
-    let mut meta = SoaBlockMeta {
-        ncells: n as u32,
-        all_null_mask: all_dims_mask,
-        ..SoaBlockMeta::default()
-    };
+    let all_dims_mask = if cd.ndims >= 16 { u16::MAX } else { (1u16 << cd.ndims) - 1 };
+    let mut meta = SoaBlockMeta { ncells: n as u32, all_null_mask: all_dims_mask, ..SoaBlockMeta::default() };
 
     for c in cells {
         rows.push(c.hdr.row_count);
@@ -534,11 +478,7 @@ fn pack_block(
                             sk_keys[0] = kv;
                             sk_cnt[0] = 1;
                         }
-                    } else if if uns {
-                        (kv as u64) < (prev_kv as u64)
-                    } else {
-                        kv < prev_kv
-                    } {
+                    } else if if uns { (kv as u64) < (prev_kv as u64) } else { kv < prev_kv } {
                         lead_sorted = false;
                         nlead += 1;
                         prev_kv = kv;
@@ -583,10 +523,7 @@ fn pack_block(
                 let sstart = seek_buf.len();
                 put_varint(seek_buf, u64::from(sk_cnt[0]));
                 for k in 1..nlead {
-                    put_varint(
-                        seek_buf,
-                        (sk_keys[k] as u64).wrapping_sub(sk_keys[k - 1] as u64),
-                    );
+                    put_varint(seek_buf, (sk_keys[k] as u64).wrapping_sub(sk_keys[k - 1] as u64));
                     put_varint(seek_buf, u64::from(sk_cnt[k]));
                 }
                 meta.seek_off = sstart as u32;
@@ -686,12 +623,7 @@ fn pack_block(
 }
 
 /// Packs one granule's cells into PAG2 v8/v9 SoA slice framing (`sift_preagg_soa_gran_pack`).
-pub fn soa_gran_pack(
-    cd: &PreaggCubeDesc,
-    cells: &[PreaggCell],
-    allow_v9_seek: bool,
-    out: &mut Vec<u8>,
-) {
+pub fn soa_gran_pack(cd: &PreaggCubeDesc, cells: &[PreaggCell], allow_v9_seek: bool, out: &mut Vec<u8>) {
     let ncells = cells.len();
     if ncells == 0 {
         return;
@@ -703,19 +635,14 @@ pub fn soa_gran_pack(
     }
     let use_seek = gran_use_seek_blocks(cd, cells, allow_v9_seek);
     let (blk_min, blk_max, target) = if use_seek {
-        (
-            SIFT_PAG_SOA_MICRO_MIN,
-            SIFT_PAG_SOA_MICRO_MAX,
-            SIFT_PAG_SOA_MICRO_MIN,
-        )
+        (SIFT_PAG_SOA_MICRO_MIN, SIFT_PAG_SOA_MICRO_MAX, SIFT_PAG_SOA_MICRO_MIN)
     } else {
         let est_bpc = 4
             + usize::from(cd.ndims) * 2
             + usize::from(cd.nmeasures) * 5
             + if cd.bin_meas != 0 { 4 } else { 0 }
             + usize::from(cd.ndistinct) * 4;
-        let t = (SIFT_PAG_SOA_BLK_TARGET_BYTES / est_bpc.max(1))
-            .clamp(SIFT_PAG_SOA_BLK_MIN, SIFT_PAG_SOA_BLK_MAX);
+        let t = (SIFT_PAG_SOA_BLK_TARGET_BYTES / est_bpc.max(1)).clamp(SIFT_PAG_SOA_BLK_MIN, SIFT_PAG_SOA_BLK_MAX);
         (SIFT_PAG_SOA_BLK_MIN, SIFT_PAG_SOA_BLK_MAX, t)
     };
 
@@ -725,18 +652,8 @@ pub fn soa_gran_pack(
     let mut pos = 0usize;
     while pos != ncells {
         let rem = ncells - pos;
-        let take = if rem <= blk_max && rem <= target + blk_min / 2 {
-            rem
-        } else {
-            rem.min(target)
-        };
-        let mut bm = pack_block(
-            cd,
-            &cells[pos..pos + take],
-            use_seek,
-            &mut seek_buf,
-            &mut payload,
-        );
+        let take = if rem <= blk_max && rem <= target + blk_min / 2 { rem } else { rem.min(target) };
+        let mut bm = pack_block(cd, &cells[pos..pos + take], use_seek, &mut seek_buf, &mut payload);
         bm.block_off = (payload.len() as u32) - bm.block_len;
         metas.push(bm);
         pos += take;
@@ -776,11 +693,7 @@ pub fn soa_gran_pack(
         }
     }
 
-    out.push(if use_seek {
-        SIFT_SOA_SLICE_SEEK_BLOCKS
-    } else {
-        SIFT_SOA_SLICE_BLOCKS
-    });
+    out.push(if use_seek { SIFT_SOA_SLICE_SEEK_BLOCKS } else { SIFT_SOA_SLICE_BLOCKS });
     put_varint(out, metas.len() as u64);
     put_varint(out, ncells as u64);
     put_varint(out, dir.len() as u64);

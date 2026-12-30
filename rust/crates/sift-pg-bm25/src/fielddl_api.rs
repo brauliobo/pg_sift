@@ -5,14 +5,14 @@ use crate::consts::{SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_PREFI
 use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_scan;
 use crate::host::{
-    host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete,
-    pg_mcxt_reset, pg_pfree, raise_sift_err, unwrap_or_raise,
+    host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
+    raise_sift_err, unwrap_or_raise,
 };
 #[cfg(not(feature = "host-embed"))]
 use crate::livebounds_api::pg_seg_index_nfields_pg;
 use crate::livebounds_api::{
-    pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_live_of, seg_maint_budget,
-    seg_post_open_local, segcache_get, segcache_ready,
+    pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_live_of, seg_maint_budget, seg_post_open_local,
+    segcache_get, segcache_ready,
 };
 use crate::livebounds_walk::sift_rs_doc_rank;
 use crate::liveness::{live2_rs, seg_live_totals_rs, seg_page_live_rs};
@@ -21,12 +21,11 @@ use crate::posting_tf_api::sift_post_group_tf;
 #[cfg(not(feature = "host-embed"))]
 use crate::seg_abi::SIFT_SEGFMT_FIELDDL;
 use crate::seg_abi::{
-    CDocMap, CSiftDocChunk, CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS,
+    CDocMap, CSiftDocChunk, CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
+    SIFT_SEGFMT_LIVEROWS,
 };
 use crate::segment::{
-    docmap_rs, indexed_rs, seg_block_field_dl_rs, seg_docs_next_rs, seg_field_sums_rs,
-    seg_nfields_rs, seg_page_rs,
+    docmap_rs, indexed_rs, seg_block_field_dl_rs, seg_docs_next_rs, seg_field_sums_rs, seg_nfields_rs, seg_page_rs,
 };
 use crate::walk_driver::{sift_rs_fdl_dead_sums, sift_rs_fdl_verify};
 use core::ffi::{c_char, c_int, c_void};
@@ -64,21 +63,11 @@ struct FdlCtx {
 }
 impl FdlCtx {
     unsafe fn new(seg: *mut CSiftSegment, nf: c_int) -> Self {
-        Self {
-            seg,
-            nf,
-            dc: FromZeros::new_zeroed(),
-            rows: [ptr::null(); SIFT_BLK_PAGES],
-        }
+        Self { seg, nf, dc: FromZeros::new_zeroed(), rows: [ptr::null(); SIFT_BLK_PAGES] }
     }
 }
 #[inline]
-pub(crate) unsafe fn doc_rank_local(
-    dc: *const CSiftDocChunk,
-    dm: *const CDocMap,
-    page: c_int,
-    off: c_int,
-) -> u64 {
+pub(crate) unsafe fn doc_rank_local(dc: *const CSiftDocChunk, dm: *const CDocMap, page: c_int, off: c_int) -> u64 {
     unsafe {
         let p = page as usize;
         let dm = &*dm;
@@ -97,20 +86,8 @@ impl FieldDlHost for FdlCtx {
         Ok(ok.then_some((self.dc.sb, self.dc.dirty)))
     }
 
-    fn page_present(
-        &mut self,
-        p: i32,
-        out: &mut [u64; SIFT_OFFMASK_WORDS],
-    ) -> Result<bool, SiftError> {
-        unsafe {
-            seg_page_rs(
-                &mut *self.seg,
-                &self.dc,
-                p as usize,
-                out.as_mut_ptr(),
-                ptr::null_mut(),
-            )
-        }
+    fn page_present(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError> {
+        unsafe { seg_page_rs(&mut *self.seg, &self.dc, p as usize, out.as_mut_ptr(), ptr::null_mut()) }
     }
 
     fn page_live(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<(), SiftError> {
@@ -118,16 +95,7 @@ impl FieldDlHost for FdlCtx {
     }
 
     fn load_block_field_dl(&mut self, b: i32, want: u32, f: i32) -> Result<(), SiftError> {
-        unsafe {
-            seg_block_field_dl_rs(
-                &mut *self.seg,
-                &self.dc,
-                b as usize,
-                want,
-                f as usize,
-                self.rows.as_mut_ptr(),
-            )
-        }
+        unsafe { seg_block_field_dl_rs(&mut *self.seg, &self.dc, b as usize, want, f as usize, self.rows.as_mut_ptr()) }
     }
 
     fn block_field_dl_row(&self, pg: usize) -> Option<&[u16]> {
@@ -148,15 +116,7 @@ impl FieldDlHost for FdlCtx {
     fn doc_fields(&mut self, p: i32, off: i32, out: &mut [u16]) -> Result<(), SiftError> {
         // SAFETY: `self.seg`, `self.dc`, and `out[..self.nf]` are valid.
         unsafe {
-            sift_seg_doc_fields(
-                self.seg,
-                &raw const self.dc,
-                p,
-                off,
-                ptr::null(),
-                self.nf,
-                out.as_mut_ptr(),
-            );
+            sift_seg_doc_fields(self.seg, &raw const self.dc, p, off, ptr::null(), self.nf, out.as_mut_ptr());
         }
         Ok(())
     }
@@ -204,9 +164,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
             let dead = opt_slice_mut(dead_ptr, nf_u);
             if !hit {
                 let mut fctx = FdlCtx::new(seg, nf);
-                unwrap_or_raise(sift_rs_fdl_dead_sums(
-                    &mut fctx, nf, hdr.sb_lo, hdr.sb_hi, dead,
-                ));
+                unwrap_or_raise(sift_rs_fdl_dead_sums(&mut fctx, nf, hdr.sb_lo, hdr.sb_hi, dead));
                 if !handle.is_null() {
                     segcache_ready(handle);
                 }
@@ -275,11 +233,7 @@ unsafe extern "C" fn legacy_term_cb(
                             page
                         );
                         let seg_ref = &*lf.seg;
-                        let res = seg_corrupt_msg(
-                            seg_ref.index,
-                            seg_ref.entry.seg_gen,
-                            msg.as_ptr().cast(),
-                        );
+                        let res = seg_corrupt_msg(seg_ref.index, seg_ref.entry.seg_gen, msg.as_ptr().cast());
                         drop(msg);
                         unwrap_or_raise(res);
                     }
@@ -313,27 +267,11 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         let dl_ptr = host_alloc_arr_checked::<u16>(mcxt, ndocs * (nf as usize), true, true);
         let cx = host_mcxt_create_checked(cur, c"sift legacy field lengths", false);
         let tids_ptr = host_alloc_arr_checked::<u64>(cur, SIFT_GRP_MAXTIDS, false, false);
-        let tf_ptr =
-            host_alloc_arr_checked::<u8>(cur, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false);
-        let mut lf = LegacyFields {
-            seg,
-            nf,
-            dl: dl_ptr,
-            cx,
-            tids: tids_ptr,
-            tf: tf_ptr,
-        };
+        let tf_ptr = host_alloc_arr_checked::<u8>(cur, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false);
+        let mut lf = LegacyFields { seg, nf, dl: dl_ptr, cx, tids: tids_ptr, tf: tf_ptr };
         let lo = SIFT_FIELD_BASE as c_char;
         let hi = (SIFT_FIELD_BASE + (nf as u8)) as c_char;
-        sift_dict_scan(
-            seg_ref.dict.cast::<CSiftDict>(),
-            &lo,
-            1,
-            &hi,
-            1,
-            Some(legacy_term_cb),
-            (&raw mut lf).cast(),
-        );
+        sift_dict_scan(seg_ref.dict.cast::<CSiftDict>(), &lo, 1, &hi, 1, Some(legacy_term_cb), (&raw mut lf).cast());
         pg_mcxt_delete(cx);
         pg_pfree(tids_ptr);
         pg_pfree(tf_ptr);
@@ -370,14 +308,7 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
         let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
         let blk = (page / (SIFT_BLK_PAGES as i32)) as usize;
         let pg = (page % (SIFT_BLK_PAGES as i32)) as usize;
-        unwrap_or_raise(seg_block_field_dl_rs(
-            &mut *seg,
-            &*dc,
-            blk,
-            1u32 << pg,
-            field as usize,
-            rows.as_mut_ptr(),
-        ));
+        unwrap_or_raise(seg_block_field_dl_rs(&mut *seg, &*dc, blk, 1u32 << pg, field as usize, rows.as_mut_ptr()));
         opt_slice(rows[pg], (off as usize) + 1)[off as usize]
     }
 }
@@ -405,14 +336,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
         let out_sl = opt_slice_mut(out, nf_u);
         for (f, dst) in out_sl.iter_mut().enumerate() {
             let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
-            unwrap_or_raise(seg_block_field_dl_rs(
-                &mut *seg,
-                &*dc,
-                blk,
-                1u32 << pg,
-                f,
-                rows.as_mut_ptr(),
-            ));
+            unwrap_or_raise(seg_block_field_dl_rs(&mut *seg, &*dc, blk, 1u32 << pg, f, rows.as_mut_ptr()));
             *dst = opt_slice(rows[pg], (off as usize) + 1)[off as usize];
         }
     }

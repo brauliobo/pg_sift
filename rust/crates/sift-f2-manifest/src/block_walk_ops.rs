@@ -3,8 +3,8 @@
 //! (`src/core/f2/vm_xlog.c`).
 
 use sift_f2_wire::caps::{
-    SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR, SIFT_KNOWN_COMPAT_MASK, SIFT_KNOWN_ROCOMPAT_MASK,
-    SIFT_MAGIC, SiftMetaCommon,
+    SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR, SIFT_KNOWN_COMPAT_MASK, SIFT_KNOWN_ROCOMPAT_MASK, SIFT_MAGIC,
+    SiftMetaCommon,
 };
 use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{BlockNo, SiftError};
@@ -14,9 +14,8 @@ use crate::journal::{SIFT_KJ_MAGIC, SIFT_KJ_SLOTS};
 use crate::le;
 use crate::part_tail::{PartTailView, decode_part_tail_page, validate_part_tail_payload};
 use crate::wire::{
-    SIFT_PART_TAIL_MAGIC, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_MAGIC,
-    SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_SIZE, SIFT_PARTLIST_FLAG_DELTA, SIFT_PARTLIST_MAGIC,
-    SiftPartDirKey, SiftPartitionEntry,
+    SIFT_PART_TAIL_MAGIC, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_MAGIC, SIFT_PARTDIR_MAX_LEVEL,
+    SIFT_PARTENTRY_SIZE, SIFT_PARTLIST_FLAG_DELTA, SIFT_PARTLIST_MAGIC, SiftPartDirKey, SiftPartitionEntry,
 };
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
@@ -33,12 +32,7 @@ pub struct WalkChainSpec {
 }
 
 /// Validates a single raw page buffer for `block_walk.c:read_page`.
-pub(crate) fn check_walk_page(
-    page: &[u8; BLCKSZ],
-    expect_type: u16,
-    expect_magic: u32,
-    verify_sum: bool,
-) -> bool {
+pub(crate) fn check_walk_page(page: &[u8; BLCKSZ], expect_type: u16, expect_magic: u32, verify_sum: bool) -> bool {
     let Ok(reader) = PageReader::open(page) else {
         return false;
     };
@@ -143,20 +137,13 @@ pub fn walk_partdir_all(
         entries: &mut Vec<SiftPartitionEntry>,
     ) -> Result<Result<(), &'static str>, SiftError> {
         if level > SIFT_PARTDIR_MAX_LEVEL {
-            return Ok(Err(
-                "the directory of the partitions has more levels than the format",
-            ));
+            return Ok(Err("the directory of the partitions has more levels than the format"));
         }
         if blk >= nblocks {
             return Ok(Err("a page reference lies past the end of the file"));
         }
         let page = read_raw(blk)?;
-        if !check_walk_page(
-            &page,
-            SiftPageType::PartDir as u16,
-            SIFT_PARTDIR_MAGIC,
-            true,
-        ) {
+        if !check_walk_page(&page, SiftPageType::PartDir as u16, SIFT_PARTDIR_MAGIC, true) {
             return Ok(Err("a page is not what its reference says"));
         }
         if let Err(why) = validate_walk_dir_page(&page, level) {
@@ -169,30 +156,20 @@ pub fn walk_partdir_all(
             for i in 0..n {
                 let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTDIR_KEY_SIZE;
                 let k = SiftPartDirKey::decode(&payload[off..off + SIFT_PARTDIR_KEY_SIZE])?;
-                if let Err(why) = rec(k.child_blk, level - 1, nblocks, read_raw, dir_blks, entries)?
-                {
+                if let Err(why) = rec(k.child_blk, level - 1, nblocks, read_raw, dir_blks, entries)? {
                     return Ok(Err(why));
                 }
             }
         } else {
             for i in 0..n {
                 let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTENTRY_SIZE;
-                entries.push(SiftPartitionEntry::decode(
-                    &payload[off..off + SIFT_PARTENTRY_SIZE],
-                )?);
+                entries.push(SiftPartitionEntry::decode(&payload[off..off + SIFT_PARTENTRY_SIZE])?);
             }
         }
         Ok(Ok(()))
     }
 
-    match rec(
-        root_blk,
-        root_level,
-        nblocks,
-        &mut read_raw,
-        &mut dir_blks,
-        &mut entries,
-    )? {
+    match rec(root_blk, root_level, nblocks, &mut read_raw, &mut dir_blks, &mut entries)? {
         Ok(()) => Ok(Ok(PartDirWalkResult { dir_blks, entries })),
         Err(why) => Ok(Err(why)),
     }
@@ -254,33 +231,20 @@ pub fn walk_partlist_chain_blks(
 }
 
 /// Validates and decodes a `PartTail` page during block walk (`walk_partition` tail check).
-pub fn walk_check_and_decode_tail(
-    page: &[u8; BLCKSZ],
-    blk: u32,
-    part_id: u32,
-) -> Result<PartTailView, &'static str> {
-    if !check_walk_page(
-        page,
-        SiftPageType::PartTail as u16,
-        SIFT_PART_TAIL_MAGIC,
-        true,
-    ) {
+pub fn walk_check_and_decode_tail(page: &[u8; BLCKSZ], blk: u32, part_id: u32) -> Result<PartTailView, &'static str> {
+    if !check_walk_page(page, SiftPageType::PartTail as u16, SIFT_PART_TAIL_MAGIC, true) {
         return Err("a page is not what its reference says");
     }
     let Ok(reader) = PageReader::open(page) else {
         return Err("a partition tail page is damaged");
     };
-    if reader.opaque().part_id != part_id
-        || reader.opaque().generation == 0
-        || reader.opaque().flags != 0
-    {
+    if reader.opaque().part_id != part_id || reader.opaque().generation == 0 || reader.opaque().flags != 0 {
         return Err("a partition tail page is damaged");
     }
     if validate_part_tail_payload(page).is_err() {
         return Err("a partition tail page is damaged");
     }
-    decode_part_tail_page(page, BlockNo::new(blk), part_id)
-        .map_err(|_| "a partition tail page is damaged")
+    decode_part_tail_page(page, BlockNo::new(blk), part_id).map_err(|_| "a partition tail page is damaged")
 }
 
 /// Validates and extracts all block numbers of a KeyJournal header (`walk_journal`).
@@ -360,24 +324,19 @@ pub fn validate_store_open_meta(
         if is_table {
             "Rebuild the table with VACUUM FULL or dump and reload it before upgrading.".to_owned()
         } else {
-            format!(
-                "Run REINDEX INDEX {index_ident} to rebuild it in format major {SIFT_FORMAT2_MAJOR}."
-            )
+            format!("Run REINDEX INDEX {index_ident} to rebuild it in format major {SIFT_FORMAT2_MAJOR}.")
         }
     };
 
     let corrupt = |msg: String| SiftError::corrupt_index(msg);
-    let reader =
-        PageReader::open(page).map_err(|_| corrupt("Block 0 is not a metapage.".to_owned()))?;
+    let reader = PageReader::open(page).map_err(|_| corrupt("Block 0 is not a metapage.".to_owned()))?;
     let payload = reader.payload();
     if reader.opaque().page_type != SiftPageType::Meta as u16 || payload.len() < 10 {
         return Err(corrupt("Block 0 is not a metapage.".to_owned()));
     }
     let magic = le::u32_at(payload, 0);
     if magic != SIFT_MAGIC {
-        return Err(corrupt(format!(
-            "The metapage magic 0x{magic:08x} does not match 0x{SIFT_MAGIC:08x}."
-        )));
+        return Err(corrupt(format!("The metapage magic 0x{magic:08x} does not match 0x{SIFT_MAGIC:08x}.")));
     }
     let fmt_major = le::u16_at(payload, 4);
     let fmt_minor = le::u16_at(payload, 6);
@@ -399,23 +358,16 @@ pub fn validate_store_open_meta(
     }
     let hdr_am = le::u16_at(payload, 8);
     if hdr_am != am_kind {
-        return Err(corrupt(format!(
-            "The metapage is of access method {hdr_am}, not {am_kind}."
-        )));
+        return Err(corrupt(format!("The metapage is of access method {hdr_am}, not {am_kind}.")));
     }
     let struct_size = usize::from(le::u16_at(payload, 10));
     if payload.len() != struct_size || struct_size < SiftMetaCommon::WIRE_SIZE {
-        return Err(corrupt(format!(
-            "The metapage holds {} bytes in a struct of {struct_size} bytes.",
-            payload.len()
-        )));
+        return Err(corrupt(format!("The metapage holds {} bytes in a struct of {struct_size} bytes.", payload.len())));
     }
     let stored_crc = le::u32_at(payload, 12);
     let calc_crc = sift_f2_wire::page::crc32c(&payload[16..struct_size]);
     if stored_crc != calc_crc {
-        return Err(corrupt(
-            "The metapage checksum does not match its bytes.".to_owned(),
-        ));
+        return Err(corrupt("The metapage checksum does not match its bytes.".to_owned()));
     }
     if struct_size < min_size {
         return Err(SiftError::prereq(
@@ -427,13 +379,7 @@ pub fn validate_store_open_meta(
     }
     let compat_flags = le::u64_at(payload, 16);
     let ro_compat_flags = le::u64_at(payload, 24);
-    validate_meta_compat(
-        rel_name,
-        compat_flags,
-        ro_compat_flags,
-        known_compat,
-        for_write,
-    )
+    validate_meta_compat(rel_name, compat_flags, ro_compat_flags, known_compat, for_write)
 }
 
 /// Validates compat and ro_compat bitmasks (`sift_meta_check_compat` in `meta.c`).
@@ -450,9 +396,7 @@ pub fn validate_meta_compat(
             format!("sift index \"{rel_name}\" needs features this pg_sift does not have"),
             "Install the pg_sift release that wrote the index.",
         )
-        .with_detail(format!(
-            "Required feature bits 0x{unknown_compat:x} are unknown."
-        )));
+        .with_detail(format!("Required feature bits 0x{unknown_compat:x} are unknown.")));
     }
     let unknown_ro = ro_compat_flags & !SIFT_KNOWN_ROCOMPAT_MASK;
     if for_write && unknown_ro != 0 {
@@ -460,9 +404,7 @@ pub fn validate_meta_compat(
             format!("sift index \"{rel_name}\" can be read but not written by this pg_sift"),
             "Install the pg_sift release that wrote the index.",
         )
-        .with_detail(format!(
-            "Write-protected feature bits 0x{unknown_ro:x} are unknown."
-        )));
+        .with_detail(format!("Write-protected feature bits 0x{unknown_ro:x} are unknown.")));
     }
     Ok(())
 }
@@ -506,9 +448,7 @@ pub fn walk_allocator_blocks(
     let mut cur = root.chain;
     while cur != 0 {
         if chain_blks.len() > max_steps {
-            return Err(SiftError::corrupt_index(
-                "The chain of metadata slabs loops.",
-            ));
+            return Err(SiftError::corrupt_index("The chain of metadata slabs loops."));
         }
         let buf = read_chain_page(cur)?;
         let cp = FsmChainPage::decode(BlockNo::new(cur), &buf)?;
@@ -557,16 +497,13 @@ pub fn walk_allocator_blocks(
         || root.struct_queue.reserved != 0
         || (root.has_replay_fence && root.fence.epoch > root.struct_queue.struct_epoch)
     {
-        return Err(SiftError::corrupt_index(
-            "The structural queue disagrees with the allocator root.",
-        ));
+        return Err(SiftError::corrupt_index("The structural queue disagrees with the allocator root."));
     }
     validate_struct_queue_entries(&st_exts, root.struct_queue.struct_epoch)?;
     list_pages.extend(st_pgs);
     list_pages.extend(chain_blks);
 
-    let struct_extents: Vec<(u32, u32)> =
-        st_exts.into_iter().map(|e| (e.start, e.nblocks)).collect();
+    let struct_extents: Vec<(u32, u32)> = st_exts.into_iter().map(|e| (e.start, e.nblocks)).collect();
 
     let mut all_slabs = root.slabs.clone();
     for cp in &chain_pages {

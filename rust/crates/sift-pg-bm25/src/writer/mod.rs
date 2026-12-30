@@ -1,6 +1,6 @@
 use super::seg_abi::{
-    CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, CSiftSegHeaderData, CSiftSpoolPool,
-    SIFT_ATTR_MAXCOLS, SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEGFMT_F21,
+    CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, CSiftSegHeaderData, CSiftSpoolPool, SIFT_ATTR_MAXCOLS,
+    SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEGFMT_F21,
 };
 use crate::SiftTermInfo;
 use core::ffi::{c_int, c_void};
@@ -11,14 +11,13 @@ mod docs;
 mod sb;
 mod terms;
 pub use docs::{
-    sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin,
-    sift_rs_r3_segw_captured_attrs, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish_docs,
+    sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin, sift_rs_r3_segw_captured_attrs,
+    sift_rs_r3_segw_fields, sift_rs_r3_segw_finish_docs,
 };
 use sb::score_ref_of;
 pub use terms::{
-    sift_rs_r3_segw_adopt_fst, sift_rs_r3_segw_adopt_range, sift_rs_r3_segw_begin_range,
-    sift_rs_r3_segw_begin_term, sift_rs_r3_segw_end_term, sift_rs_r3_segw_finish,
-    sift_rs_r3_segw_range_entry, sift_rs_r3_segw_receive_term,
+    sift_rs_r3_segw_adopt_fst, sift_rs_r3_segw_adopt_range, sift_rs_r3_segw_begin_range, sift_rs_r3_segw_begin_term,
+    sift_rs_r3_segw_end_term, sift_rs_r3_segw_finish, sift_rs_r3_segw_range_entry, sift_rs_r3_segw_receive_term,
 };
 pub(super) const OFFMASK_BYTES: usize = SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * size_of::<u64>();
 #[repr(C)]
@@ -76,8 +75,7 @@ pub struct CSiftSegmentWriter {
     pub(super) dw: *mut c_void,
     pub(super) term: [u8; SIFT_MAX_TERM_BYTES],
     pub(super) termlen: c_int,
-    pub(super) emit:
-        Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
+    pub(super) emit: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
     pub(super) emit_arg: *mut c_void,
     pub(super) postings: u64,
     pub(super) ent: *mut c_void,

@@ -15,9 +15,8 @@ use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::{fd_batch, fd_get, list_length, list_ptr, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::fields::{
-    FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET, FD_QUERY_ROWMARKS, FD_RANGETBLENTRY_CTENAME,
-    FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_JOINALIASVARS, FD_RELOPTINFO_BASERESTRICTINFO,
-    FD_RELOPTINFO_LATERAL_RELIDS,
+    FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET, FD_QUERY_ROWMARKS, FD_RANGETBLENTRY_CTENAME, FD_RANGETBLENTRY_FUNCTIONS,
+    FD_RANGETBLENTRY_JOINALIASVARS, FD_RELOPTINFO_BASERESTRICTINFO, FD_RELOPTINFO_LATERAL_RELIDS,
 };
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
@@ -120,11 +119,7 @@ pub fn node_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let (_, ast, plan, path, stripped) = node_tags(u2p(a), b == 1);
     out[1] = (stripped) as usize as u64;
-    out[0] = if stripped.is_null() {
-        0
-    } else {
-        scope_code(ast, plan, path)
-    };
+    out[0] = if stripped.is_null() { 0 } else { scope_code(ast, plan, path) };
     Ok(out)
 }
 #[inline]
@@ -143,30 +138,16 @@ pub fn bms_free(b: u64) -> Result<(), SiftError> {
 pub fn variable(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let p = crate::pg::node_ptr(a);
     Ok(if c == 0 {
-        [
-            read::var_no(p),
-            read::var_attno(p),
-            read::var_levelsup(p),
-            u64_p(read::var_nulling(p)),
-        ]
+        [read::var_no(p), read::var_attno(p), read::var_levelsup(p), u64_p(read::var_nulling(p))]
     } else {
-        [
-            read::var_type(p),
-            read::var_typmod(p),
-            read::var_collid(p),
-            0,
-        ]
+        [read::var_type(p), read::var_typmod(p), read::var_collid(p), 0]
     })
 }
 #[inline]
 pub fn constant(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let p = crate::pg::node_ptr(a);
     Ok([
-        if c == 1 {
-            read::const_collid(p)
-        } else {
-            read::const_isnull(p)
-        },
+        if c == 1 { read::const_collid(p) } else { read::const_isnull(p) },
         read::const_type(p),
         read::const_value(p),
         read::const_byval(p) | ((read::const_len(p) & 0xffff) << 16),
@@ -281,12 +262,7 @@ pub fn planner_limits(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), 
         let rm = fd_get(p, FD_PLANNERINFO_ROWMARKS);
         let arl = fd_get(p, FD_PLANNERINFO_APPEND_REL_LIST);
         let pmok = fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK);
-        [
-            (qsl & 0xFFFF_FFFF) | (u64::from(pmok != 0) << 32) | ((sz & 0xFFFF_FFFF) << 33),
-            lt,
-            rm,
-            arl,
-        ]
+        [(qsl & 0xFFFF_FFFF) | (u64::from(pmok != 0) << 32) | ((sz & 0xFFFF_FFFF) << 33), lt, rm, arl]
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
@@ -314,22 +290,12 @@ pub fn join_summary(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let ji = read::planner_joins(a).cast::<sift_abi::PgNode>();
     let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ji.cast()) };
     let n = iter.len() as u64;
-    let non_is = iter
-        .into_iter()
-        .any(|sj| !matches!(read::special_join_type(sj), 0 | 4));
+    let non_is = iter.into_iter().any(|sj| !matches!(read::special_join_type(sj), 0 | 4));
     Ok([n, u64::from(non_is), 0, 0])
 }
 pub fn upper_targets(
     a: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let out;
     let p = a;
     out = {
@@ -469,11 +435,7 @@ pub fn bms_singleton_member(b: u64) -> Result<i32, SiftError> {
     Ok(ap_host::bitmap(b as *const _).next(-1))
 }
 pub fn bms_add_range(lo: i32, hi: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::bms_add_range(
-        ptr::null_mut(),
-        i64::from(lo),
-        i64::from(hi),
-    )?)
+    Ok(pg::bms_add_range(ptr::null_mut(), i64::from(lo), i64::from(hi))?)
 }
 pub fn list_concat_copy(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok(u64_p(pg::concat_copy(u2p(a), u2p(b))?))
@@ -493,31 +455,19 @@ pub fn node_fields(a: u64, _: u64, c: i32) -> Result<[u64; 4], SiftError> {
 pub fn list_copy(l: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((pg::copy_list(l)?) as usize as u64)
 }
-pub fn list_delete_ptr(
-    l: *mut sift_abi::PgNode,
-    v: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn list_delete_ptr(l: *mut sift_abi::PgNode, v: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::delete_ptr(l, v)
 }
 pub fn lappend_int(l: *mut sift_abi::PgNode, v: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::append_int(l, i64::from(v))
 }
-pub fn list_append_unique_oid(
-    l: *mut sift_abi::PgNode,
-    v: u32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn list_append_unique_oid(l: *mut sift_abi::PgNode, v: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::unique_oid(l, u64::from(v))
 }
-pub fn list_copy_tail(
-    l: *mut sift_abi::PgNode,
-    nskip: i32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn list_copy_tail(l: *mut sift_abi::PgNode, nskip: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::copy_tail(l, i64::from(nskip))
 }
-pub fn list_member_ptr(
-    l: *mut sift_abi::PgList,
-    v: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn list_member_ptr(l: *mut sift_abi::PgList, v: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(!l.is_null() && ap_host::contains_ptr(l.cast_const(), v) != 0)
 }
 pub fn linitial_set(l: u64, v: u64) -> Result<(), SiftError> {
@@ -549,15 +499,7 @@ pub fn query_features(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), 
 }
 pub fn query_clauses(
     a: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     Ok((
         (read::query_set_operations(a)).cast::<sift_abi::PgNode>(),
         (read::query_cte_list(a)).cast::<sift_abi::PgNode>(),
@@ -590,25 +532,14 @@ pub fn range_relation(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError>
 pub fn relation_base(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     Ok((
         read::relopt_relid(a),
-        crate::plan::host::client::fd_get(
-            a,
-            crate::plan::host::fields::FD_RELOPTINFO_BASERESTRICTINFO,
-        ),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_BASERESTRICTINFO),
         u64_p(read::relopt_lateral_relids(a)),
         read::relopt_eclass(a),
     ))
 }
 pub fn planner_query(
     a: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     Ok((
         read::planner_parse(a).cast::<sift_abi::PgNode>(),
         read::planner_baserels(a).cast(),
@@ -620,10 +551,7 @@ pub fn relation_paths(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), 
     Ok((
         u64_p(read::relopt_reltarget(a)),
         u64_p(read::relopt_pathlist(a)),
-        crate::plan::host::client::fd_get(
-            a,
-            crate::plan::host::fields::FD_RELOPTINFO_NOTNULLATTNUMS,
-        ),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_NOTNULLATTNUMS),
         read::relopt_tuples(a),
     ))
 }
@@ -636,8 +564,5 @@ pub fn relation_size(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn planner_join_info(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
-    Ok((
-        u64_p(read::planner_classes(a)),
-        u64_p(read::planner_joins(a)),
-    ))
+    Ok((u64_p(read::planner_classes(a)), u64_p(read::planner_joins(a))))
 }

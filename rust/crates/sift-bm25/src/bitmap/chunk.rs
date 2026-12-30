@@ -16,13 +16,8 @@ pub fn chunk_encode(pm: &[u64; 4], om: &[u64], ctype: ContainerType) -> Vec<u8> 
     let w = w_for(maxbit);
     let es = if w <= 32 { 2usize } else { 4usize };
     let nw = w.div_ceil(8);
-    let array = ctype == ContainerType::Array
-        || (ctype == ContainerType::Auto && (count as usize) * es < 32 + np * w);
-    let size = 4 + if array {
-        (count as usize) * es
-    } else {
-        32 + np * w
-    };
+    let array = ctype == ContainerType::Array || (ctype == ContainerType::Auto && (count as usize) * es < 32 + np * w);
+    let size = 4 + if array { (count as usize) * es } else { 32 + np * w };
     let mut out = Vec::with_capacity(size);
     let hdr = (count << 8) | (w as u32) | if array { 0x80 } else { 0 };
     out.extend_from_slice(&hdr.to_le_bytes());
@@ -96,18 +91,9 @@ pub fn chunk_check(chunk: &[u8]) -> Result<(), SiftError> {
         let e = if es == 2 {
             u32::from(u16::from_le_bytes([chunk[4 + 2 * k], chunk[4 + 2 * k + 1]]))
         } else {
-            u32::from_le_bytes([
-                chunk[4 + 4 * k],
-                chunk[4 + 4 * k + 1],
-                chunk[4 + 4 * k + 2],
-                chunk[4 + 4 * k + 3],
-            ])
+            u32::from_le_bytes([chunk[4 + 4 * k], chunk[4 + 4 * k + 1], chunk[4 + 4 * k + 2], chunk[4 + 4 * k + 3]])
         };
-        let (pg, o) = if es == 2 {
-            (e >> 8, e & 0xFF)
-        } else {
-            (e >> 16, e & 0xFFFF)
-        };
+        let (pg, o) = if es == 2 { (e >> 8, e & 0xFF) } else { (e >> 16, e & 0xFFFF) };
         if (pg as usize) >= 64 * SIFT_PAGEMASK_WORDS || (o as usize) >= 8 * w {
             return corrupt("an entry is outside the pages or the offset width");
         }
@@ -155,12 +141,8 @@ pub fn chunk_pagemask(chunk: &[u8]) -> [u64; 4] {
         let pg = if w <= 32 {
             usize::from(chunk[4 + 2 * k + 1])
         } else {
-            (u32::from_le_bytes([
-                chunk[4 + 4 * k],
-                chunk[4 + 4 * k + 1],
-                chunk[4 + 4 * k + 2],
-                chunk[4 + 4 * k + 3],
-            ]) >> 16) as usize
+            (u32::from_le_bytes([chunk[4 + 4 * k], chunk[4 + 4 * k + 1], chunk[4 + 4 * k + 2], chunk[4 + 4 * k + 3]])
+                >> 16) as usize
         };
         pm[pg >> 6] |= 1u64 << (pg & 63);
     }
@@ -225,11 +207,7 @@ pub fn chunk_offsets(chunk: &[u8], sel: &[u64; 4], om: &mut [u64]) -> usize {
         } else {
             u32::from_le_bytes([p[4 * k], p[4 * k + 1], p[4 * k + 2], p[4 * k + 3]])
         };
-        let (pg, o) = if w <= 32 {
-            (e >> 8, (e & 0xFF) as usize)
-        } else {
-            (e >> 16, (e & 0xFFFF) as usize)
-        };
+        let (pg, o) = if w <= 32 { (e >> 8, (e & 0xFF) as usize) } else { (e >> 16, (e & 0xFFFF) as usize) };
         if ((sel[(pg >> 6) as usize] >> (pg & 63)) & 1) == 0 {
             continue;
         }

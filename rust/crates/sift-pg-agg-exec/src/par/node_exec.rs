@@ -1,13 +1,11 @@
 use crate::abi::par::{
-    CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftMorsel, PG_DEBUG1, PG_LOG,
-    SAGG_P_ROWS,
+    CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftMorsel, PG_DEBUG1, PG_LOG, SAGG_P_ROWS,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, check_interrupts, dsm_find_mapping, elog_str, fast_workers, invariant_check,
-    is_parallel_worker, my_proc_pid, phase_visit, pwt_pg_entry, sift_agg_par_dsm_init,
-    sift_agg_par_dsm_reinit, sift_par_budget_close, sift_par_budget_join, sift_par_budget_leave,
-    test_phase_gate, u64_p,
+    c_try, check_interrupts, dsm_find_mapping, elog_str, fast_workers, invariant_check, is_parallel_worker,
+    my_proc_pid, phase_visit, pwt_pg_entry, sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_par_budget_close,
+    sift_par_budget_join, sift_par_budget_leave, test_phase_gate, u64_p,
 };
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats};
 use crate::host::{
@@ -16,24 +14,22 @@ use crate::host::{
 };
 use crate::par::dsm::sift_agg_par_dsm_block;
 use crate::par::exec::{
-    sift_agg_par_next, sift_agg_par_run_end, sift_agg_par_run_new, sift_agg_par_topk_end,
-    sift_agg_par_topk_heap, sift_agg_par_topk_new, sift_agg_par_topk_next,
+    sift_agg_par_next, sift_agg_par_run_end, sift_agg_par_run_new, sift_agg_par_topk_end, sift_agg_par_topk_heap,
+    sift_agg_par_topk_new, sift_agg_par_topk_next,
 };
 use crate::par::fold::{sift_agg_par_engine_end, sift_agg_par_engine_make};
 use crate::par::node::*;
 use crate::par::radix::{sift_par_coord_parts_spilled, sift_par_worker_attach_custom};
 use crate::par::units::{
-    sift_agg_par_begin_unit, sift_agg_par_read_unit, sift_agg_par_reader,
-    sift_agg_par_reader_close, sift_agg_par_unit_excluded,
+    sift_agg_par_begin_unit, sift_agg_par_read_unit, sift_agg_par_reader, sift_agg_par_reader_close,
+    sift_agg_par_unit_excluded,
 };
 use crate::pg::externs::{MemoryContextMemAllocated, parallel_leader_participation};
 use crate::scan::stats::{
-    CSiftAggParSummary, CSiftAggParWorkerStats, sift_agg_par_fold_stats,
-    sift_rs_par_summary_to_explain,
+    CSiftAggParSummary, CSiftAggParWorkerStats, sift_agg_par_fold_stats, sift_rs_par_summary_to_explain,
 };
 use crate::topn::rows::{
-    sift_agg_rows_bound, sift_agg_rows_set_shared_bound, sift_agg_rows_source,
-    sift_agg_rows_sync_bound,
+    sift_agg_rows_bound, sift_agg_rows_set_shared_bound, sift_agg_rows_source, sift_agg_rows_sync_bound,
 };
 use core::ffi::c_char;
 use core::mem::size_of;
@@ -56,9 +52,7 @@ pub unsafe fn sift_agg_par_node_initialize(
             let mut pinfo = [0u64; 4];
             fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
             let seg: *mut u8 = u64_p(pinfo[2]);
-            let h_ptr = c_try(|| {
-                sift_agg_par_dsm_init(chunk.cast(), seg.cast(), &raw const pn.shape, gr.as_ptr())
-            })?;
+            let h_ptr = c_try(|| sift_agg_par_dsm_init(chunk.cast(), seg.cast(), &raw const pn.shape, gr.as_ptr()))?;
             let _ = units_share(pn, &mut *h_ptr);
             rebal_morsels(pn, &mut *h_ptr)?;
             pn.hdr = h_ptr;
@@ -109,8 +103,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             pn.alone = false;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
             let res = (|| -> Result<(bool, usize), SiftError> {
-                let reuse =
-                    !pn.star.is_null() && pn.lookup_valid && sift_agg_star_reusable(pn.star);
+                let reuse = !pn.star.is_null() && pn.lookup_valid && sift_agg_star_reusable(pn.star);
                 let lkb = if reuse {
                     let lk = h_ptr.cast::<c_char>().add((*h_ptr).lookup_off);
                     c_try(|| sift_agg_star_map(pn.star.cast(), lk))?;
@@ -118,11 +111,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
                     (*h_ptr).lookup_bytes
                 } else {
                     pn.lookup_valid = false;
-                    if !pn.star.is_null() {
-                        lookup_read(pn)?
-                    } else {
-                        0
-                    }
+                    if !pn.star.is_null() { lookup_read(pn)? } else { 0 }
                 };
                 let _ = list_units(pn)?;
                 Ok((reuse, lkb))
@@ -196,11 +185,7 @@ pub unsafe extern "C" fn sift_agg_par_launched(
 ) {
     unsafe { pwt_pg_entry(|| par_launched_inner(&mut *o, cx, &mut *b)) };
 }
-pub unsafe extern "C" fn sift_agg_par_node_next(
-    pn: *mut CSiftAggParNode,
-    v: *mut u64,
-    nl: *mut bool,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_par_node_next(pn: *mut CSiftAggParNode, v: *mut u64, nl: *mut bool) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             let pn = &mut *pn;
@@ -210,10 +195,7 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
             }
             par_launched_inner(&mut pn.owner, pn.mcx, &mut h.mem_budget)?;
             if pn.run.is_null() {
-                pn.run_cx = c_try(|| {
-                    sift_mem_allocset_exact_create(pn.mcx, c"sift agg participant".as_ptr())
-                })?
-                .cast();
+                pn.run_cx = c_try(|| sift_mem_allocset_exact_create(pn.mcx, c"sift agg participant".as_ptr()))?.cast();
             }
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.run_cx);
             let res = (|| -> Result<bool, SiftError> {
@@ -233,14 +215,10 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
                         )
                     })?;
                     if (*pn.spec).topk > 0 {
-                        pn.topk =
-                            c_try(|| sift_agg_par_topk_new(pn.run_cx, pn.spec, pn.desc))?.cast();
+                        pn.topk = c_try(|| sift_agg_par_topk_new(pn.run_cx, pn.spec, pn.desc))?.cast();
                     }
-                    let heap = if !pn.topk.is_null() {
-                        sift_agg_par_topk_heap(pn.topk.cast())
-                    } else {
-                        ptr::null_mut()
-                    };
+                    let heap =
+                        if !pn.topk.is_null() { sift_agg_par_topk_heap(pn.topk.cast()) } else { ptr::null_mut() };
                     pn.run = c_try(|| sift_agg_par_run_new(pn.hdr, eng, heap))?;
                 }
                 if !pn.topk.is_null() {
@@ -288,23 +266,16 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                     let mut stop = false;
                     while m.n != 0 {
                         let mut u = CSiftMorsel::default();
-                        let rf =
-                            c_try(|| sift_agg_par_read_unit(h_ptr, rd, &raw mut m, &raw mut u))?;
+                        let rf = c_try(|| sift_agg_par_read_unit(h_ptr, rd, &raw mut m, &raw mut u))?;
                         let k = usize::from((*rf).child_idx);
                         let src = pn.sources.add(k);
                         let ops = sift_agg_src_par(src);
                         check_interrupts()?;
                         sift_agg_rows_sync_bound(rows.cast());
-                        if sift_agg_par_unit_excluded(
-                            h_ptr,
-                            rd,
-                            sift_agg_rows_bound(rows.cast()),
-                            &raw mut stop,
-                        ) {
+                        if sift_agg_par_unit_excluded(h_ptr, rd, sift_agg_rows_bound(rows.cast()), &raw mut stop) {
                             st_r.grans_pruned_zone += u64::from(u.n);
                             if stop {
-                                st_r.grans_pruned_zone += u64::from(m.n)
-                                    + u64::from(sift_morsel_drain(q_ptr.cast()));
+                                st_r.grans_pruned_zone += u64::from(m.n) + u64::from(sift_morsel_drain(q_ptr.cast()));
                                 m.n = 0;
                                 break;
                             }
@@ -330,10 +301,8 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 sift_agg_rows_set_shared_bound(rows.cast(), ptr::null_mut());
                 for (k, &sck) in sc.iter().enumerate() {
                     if !sck.is_null() {
-                        let end_fn = sift_pg_base::guard::require_cb(
-                            (*sift_agg_src_par(pn.sources.add(k))).end,
-                            "end",
-                        )?;
+                        let end_fn =
+                            sift_pg_base::guard::require_cb((*sift_agg_src_par(pn.sources.add(k))).end, "end")?;
                         c_try(|| end_fn(sck))?;
                     }
                 }
@@ -395,11 +364,7 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
             let n_pids = h.next_pid.load(Ordering::Acquire);
             let n_u64 = size_of::<CSiftAggParWorkerStats>() / size_of::<u64>();
             for pid in 0..n_pids {
-                sift_rs_par_add_u64s(
-                    (&raw mut pn.total).cast::<u64>(),
-                    h.stats(pid as i32).cast::<u64>(),
-                    n_u64,
-                );
+                sift_rs_par_add_u64s((&raw mut pn.total).cast::<u64>(), h.stats(pid as i32).cast::<u64>(), n_u64);
             }
             #[cfg(feature = "testing")]
             if !is_parallel_worker() {
@@ -415,24 +380,16 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
             pn.ring_bytes = h.ring.total_bytes.load(Ordering::Relaxed);
             pn.radix_parts = h.radix_nparts;
             if !is_parallel_worker() && u32::from(h.strategy) != SAGG_P_ROWS {
-                let sname =
-                    sift_pg_base::guard::opt_cstr(sift_agg_par_strategy_name(h.strategy as i32))
-                        .unwrap_or("?");
+                let sname = sift_pg_base::guard::opt_cstr(sift_agg_par_strategy_name(h.strategy as i32)).unwrap_or("?");
                 let sp = sift_par_coord_parts_spilled(h.coord());
                 elog_str(
                     PG_DEBUG1,
-                    &format!(
-                        "sift agg {}: {} of {} radix partitions spilled",
-                        sname, sp, h.radix_nparts
-                    ),
+                    &format!("sift agg {}: {} of {} radix partitions spilled", sname, sp, h.radix_nparts),
                 )?;
             }
             pn.escalated = h.escalated.load(Ordering::Acquire) != 0;
             pn.have_total = true;
-            if test_phase_gate() != 0
-                && !is_parallel_worker()
-                && u32::from(h.strategy) != SAGG_P_ROWS
-            {
+            if test_phase_gate() != 0 && !is_parallel_worker() && u32::from(h.strategy) != SAGG_P_ROWS {
                 let sp = sift_par_coord_parts_spilled(h.coord());
                 elog_str(
                     PG_LOG,
@@ -457,10 +414,7 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
         });
     }
 }
-pub unsafe fn sift_agg_par_node_explain(
-    par: *const CSiftAggParNode,
-    ex: *mut CSiftAggExplainStats,
-) {
+pub unsafe fn sift_agg_par_node_explain(par: *const CSiftAggParNode, ex: *mut CSiftAggExplainStats) {
     unsafe {
         let mut ps: CSiftAggParSummary = FromZeros::new_zeroed();
         sift_agg_par_node_summary(par, &raw mut ps);

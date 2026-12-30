@@ -11,12 +11,11 @@ use crate::pg::mcxt::host_mcxt_reset;
 #[cfg(feature = "testing")]
 use crate::root::chunk_spool::sift_rs_chunkspool_bytes;
 use crate::root::chunk_spool::{
-    sift_rs_chunkspool_add_rows, sift_rs_chunkspool_create, sift_rs_chunkspool_read_into,
-    sift_rs_chunkspool_seal,
+    sift_rs_chunkspool_add_rows, sift_rs_chunkspool_create, sift_rs_chunkspool_read_into, sift_rs_chunkspool_seal,
 };
 use crate::root::rowfile::{
-    sift_rs_rowfile_bytes, sift_rs_rowfile_close, sift_rs_rowfile_create, sift_rs_rowfile_get,
-    sift_rs_rowfile_put, sift_rs_rowfile_seal,
+    sift_rs_rowfile_bytes, sift_rs_rowfile_close, sift_rs_rowfile_create, sift_rs_rowfile_get, sift_rs_rowfile_put,
+    sift_rs_rowfile_seal,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::pagg::sift_rs_cseg_rollup_bytes;
@@ -87,10 +86,8 @@ pub unsafe fn sift_rs_colb_copy_row(
         let nc = sr.ncols.max(0) as usize;
         dr.tid = sr.tid;
         dr.ncols = sr.ncols;
-        dr.val = (host_alloc(mcxt, nc.max(1) * size_of::<SiftColValueC>(), 8, false))
-            .cast::<SiftColValueC>();
-        dr.elem = (host_alloc(mcxt, nc.max(1) * size_of::<*mut SiftColValueC>(), 8, true))
-            .cast::<*mut SiftColValueC>();
+        dr.val = (host_alloc(mcxt, nc.max(1) * size_of::<SiftColValueC>(), 8, false)).cast::<SiftColValueC>();
+        dr.elem = (host_alloc(mcxt, nc.max(1) * size_of::<*mut SiftColValueC>(), 8, true)).cast::<*mut SiftColValueC>();
         let sr_vals = opt_slice(sr.val, nc);
         let dr_vals = opt_slice_mut(dr.val, nc);
         let sr_elems = opt_slice(sr.elem, nc);
@@ -111,13 +108,8 @@ pub unsafe fn sift_rs_colb_copy_row(
                 let se = sr_elems[c];
                 if !se.is_null() {
                     let pv = &sr_vals[def.parent as usize];
-                    let n = if pv.isnull {
-                        0usize
-                    } else {
-                        (pv.v as i64).max(0) as usize
-                    };
-                    let de = host_alloc(mcxt, n.max(1) * size_of::<SiftColValueC>(), 8, false)
-                        .cast::<SiftColValueC>();
+                    let n = if pv.isnull { 0usize } else { (pv.v as i64).max(0) as usize };
+                    let de = host_alloc(mcxt, n.max(1) * size_of::<SiftColValueC>(), 8, false).cast::<SiftColValueC>();
                     let de_sl = opt_slice_mut(de, n);
                     de_sl.copy_from_slice(opt_slice(se, n));
                     dr_elems[c] = de;
@@ -219,11 +211,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
                 if chunks_sl[i].is_null() {
                     sift_rs_chunkspool_create(scx, plan, &mut chunks_sl[i])?;
                 }
-                sift_rs_chunkspool_add_rows(
-                    chunks_sl[i].cast(),
-                    refs.as_ptr().add(start[i] as usize),
-                    cnt,
-                )?;
+                sift_rs_chunkspool_add_rows(chunks_sl[i].cast(), refs.as_ptr().add(start[i] as usize), cnt)?;
                 rows_sl[i] += u64::from(cnt);
             }
             return Ok(());
@@ -281,15 +269,10 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                     sift_rs_rowfile_bytes(files_sl[k])
                 } else {
                     let c = chunks_sl[k];
-                    if c.is_null() {
-                        0
-                    } else {
-                        sift_rs_chunkspool_bytes(c.cast())
-                    }
+                    if c.is_null() { 0 } else { sift_rs_chunkspool_bytes(c.cast()) }
                 };
                 crate::build::SIFT_TEST_COL_SPILL_BYTES.fetch_add(b as i32, Ordering::Relaxed);
-                crate::build::SIFT_TEST_COL_SPILL_ROWS
-                    .fetch_add(rows_sl[k] as i32, Ordering::Relaxed);
+                crate::build::SIFT_TEST_COL_SPILL_ROWS.fetch_add(rows_sl[k] as i32, Ordering::Relaxed);
             }
         }
         let mut i = 0usize;
@@ -386,11 +369,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
     cut: *const c_int,
     ncut: c_int,
     next_xid: u32,
-    same_leaves_cb: unsafe fn(
-        seg_sc: *const SiftColSchema,
-        idx_sc: *const SiftColSchema,
-        view: *mut c_void,
-    ) -> bool,
+    same_leaves_cb: unsafe fn(seg_sc: *const SiftColSchema, idx_sc: *const SiftColSchema, view: *mut c_void) -> bool,
     xstamp_ok_cb: unsafe fn(ents: *const SiftSegEntry, n: c_int) -> bool,
     in_out: *mut SiftSegEntry,
     nin_out: &mut c_int,
@@ -450,13 +429,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
         if why.is_null() && track {
             for e in &bufs_sl[..nbufs] {
                 let mut ins = 0u64;
-                sift_rs_cwbuf_inserted_since(
-                    view.cast(),
-                    ptr::from_ref(e).cast(),
-                    sc,
-                    next_xid,
-                    &mut ins,
-                )?;
+                sift_rs_cwbuf_inserted_since(view.cast(), ptr::from_ref(e).cast(), sc, next_xid, &mut ins)?;
                 if ins > 0 {
                     why = c"a write buffer record does not say who inserted it".as_ptr();
                     break;
@@ -513,13 +486,8 @@ pub unsafe fn sift_rs_colb_format_choose_detail(
 ) -> *mut c_char {
     unsafe {
         use core::fmt::Write;
-        let cstr = |p: *const c_char| -> &str {
-            if p.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(p).to_str().unwrap_or("")
-            }
-        };
+        let cstr =
+            |p: *const c_char| -> &str { if p.is_null() { "" } else { CStr::from_ptr(p).to_str().unwrap_or("") } };
         let mut s = String::with_capacity(512);
         if os {
             let _ = write!(
@@ -528,11 +496,7 @@ pub unsafe fn sift_rs_colb_format_choose_detail(
                 old_us / 1e6
             );
         } else if has_old {
-            let _ = write!(
-                s,
-                "the index it replaces cannot give the rows: {}. ",
-                cstr(old_refusal)
-            );
+            let _ = write!(s, "the index it replaces cannot give the rows: {}. ", cstr(old_refusal));
         }
         if has_bt {
             let m = if bt_measured { "measured" } else { "set" };

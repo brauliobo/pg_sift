@@ -16,15 +16,7 @@ pub(crate) unsafe fn sift_derived_schedule(
     info: *const sift_abi::PgIndexInfo,
     build: *mut c_void,
 ) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::derived_par::sift_derived_schedule(
-            heap,
-            index,
-            base.cast(),
-            info,
-            build.cast(),
-        )
-    }
+    unsafe { crate::f2::preagg::pdl::derived_par::sift_derived_schedule(heap, index, base.cast(), info, build.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_derived_parallel_build(
@@ -51,8 +43,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
     }
 }
 pub(crate) use crate::host::{
-    sift_fsm_reclaim_maintenance, sift_maint_step_active, sift_maint_step_cap_yield,
-    sift_maint_step_lock_waiter,
+    sift_fsm_reclaim_maintenance, sift_maint_step_active, sift_maint_step_cap_yield, sift_maint_step_lock_waiter,
 };
 #[inline]
 pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
@@ -64,49 +55,43 @@ pub(crate) fn sift_maint_set_phase(phase: c_int) {
 }
 use super::super::derived_ledger_api::dir::derived_epochs_current;
 use super::super::derived_ledger_api::{
-    CDerivedOutput, derived_copy_granule_prefix, derived_epoch_of, derived_finish_source,
-    derived_note_prev_tail, derived_retain_superseded, sift_derived_get,
+    CDerivedOutput, derived_copy_granule_prefix, derived_epoch_of, derived_finish_source, derived_note_prev_tail,
+    derived_retain_superseded, sift_derived_get,
 };
 use super::super::derived_plan_api::{
-    CDerivedDirtyPlan, derived_epochs_sufficient, derived_parallel_refresh,
-    derived_plan_from_sorted, derived_report_telemetry, sift_derived_dirty_plan_free,
+    CDerivedDirtyPlan, derived_epochs_sufficient, derived_parallel_refresh, derived_plan_from_sorted,
+    derived_report_telemetry, sift_derived_dirty_plan_free,
 };
 use super::inspect::derived_ledger_gens;
 pub(super) use crate::f2::consts::{SIFT_MSTEP_BUSY, SIFT_PREAGG_GLOBAL};
 pub(super) use crate::f2::preagg::common::{
-    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_AM_SCOPE, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER,
-    SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
-    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY, SIFT_DPART_LINEAGE,
-    SIFT_DPART_REBUILD, SIFT_DREBUILD_LINEAGE, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE,
-    SIFT_MSTEP_MORE,
+    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_AM_SCOPE, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_BUILDING,
+    SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS,
+    SIFT_DERIVED_READY, SIFT_DPART_LINEAGE, SIFT_DPART_REBUILD, SIFT_DREBUILD_LINEAGE, SIFT_MSTEP_DEFERRED,
+    SIFT_MSTEP_DONE, SIFT_MSTEP_MORE,
 };
 pub(super) use crate::f2::preagg::derived_host_plan::{
-    plan_col_delta_parts, sift_host_derived_capture_epochs_pg,
-    sift_host_derived_collect_sorted_sources, sift_host_derived_l1_parts_current_pg,
-    sift_host_derived_progress_build_parts_begin, sift_host_derived_progress_phase_finish,
-    sift_host_derived_spec_prepare_lookup,
+    plan_col_delta_parts, sift_host_derived_capture_epochs_pg, sift_host_derived_collect_sorted_sources,
+    sift_host_derived_l1_parts_current_pg, sift_host_derived_progress_build_parts_begin,
+    sift_host_derived_progress_phase_finish, sift_host_derived_spec_prepare_lookup,
 };
 #[cfg(feature = "testing")]
 pub(super) use crate::f2::preagg::derived_run::sift_host_derived_set_build_parts_test;
 pub(super) use crate::f2::preagg::derived_run::{
-    sift_host_derived_base_rel, sift_host_derived_maint_skip_snapshot,
-    sift_host_derived_ops_build_or_merge_one, sift_host_derived_ops_finish,
-    sift_host_derived_ops_has_finish, sift_host_derived_ops_kind,
-    sift_host_derived_ops_parallel_ok, sift_host_derived_ops_prepare,
-    sift_host_derived_progress_part_done, sift_host_derived_progress_subphase,
+    sift_host_derived_base_rel, sift_host_derived_maint_skip_snapshot, sift_host_derived_ops_build_or_merge_one,
+    sift_host_derived_ops_finish, sift_host_derived_ops_has_finish, sift_host_derived_ops_kind,
+    sift_host_derived_ops_parallel_ok, sift_host_derived_ops_prepare, sift_host_derived_progress_part_done,
+    sift_host_derived_progress_subphase,
 };
 pub(super) use crate::f2::preagg::derived_run::{
-    sift_host_derived_spec_is_global, sift_host_derived_step_budget_spent,
-    sift_host_derived_trim_part_scratch, sift_host_derived_u64set_from_array,
-    sift_host_derived_vac_pace_pay,
+    sift_host_derived_spec_is_global, sift_host_derived_step_budget_spent, sift_host_derived_trim_part_scratch,
+    sift_host_derived_u64set_from_array, sift_host_derived_vac_pace_pay,
 };
 pub(super) use crate::f2::preagg::lookup::orch::sift_derived_list_view_end;
-use crate::host::{
-    SiftRsDerivedApplyCarriedDispArgs, host_alloc_bytes, sift_rs_derived_apply_carried_disp,
-};
+use crate::host::{SiftRsDerivedApplyCarriedDispArgs, host_alloc_bytes, sift_rs_derived_apply_carried_disp};
 use crate::preagg::derived::abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
-    SiftDerivedResumeCursor, SiftDerivedSourcePart,
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord, SiftDerivedResumeCursor,
+    SiftDerivedSourcePart,
 };
 use crate::preagg::derived::budget::{sift_derived_budget_hit, sift_derived_progress_decoded};
 use crate::preagg::derived::dirty::sift_derived_range_has_dirty;
@@ -115,8 +100,7 @@ use crate::preagg::derived::ops::sift_rs_derived_unchanged_sources;
 use crate::preagg::derived::par::sift_derived_part_disp;
 use crate::preagg::derived::refresh::{
     sift_derived_can_skip_unchanged, sift_derived_epochs_at, sift_derived_epochs_checkable,
-    sift_derived_parallel_admission, sift_derived_refresh_trigger, sift_derived_run_carried,
-    sift_derived_run_resume,
+    sift_derived_parallel_admission, sift_derived_refresh_trigger, sift_derived_run_carried, sift_derived_run_resume,
 };
 use crate::shared::CDerivedListBuildView;
 use core::ffi::{c_int, c_void};
@@ -136,9 +120,7 @@ pub(super) static LAST_REFRESH_PAYLOAD_UNCHANGED: AtomicBool = AtomicBool::new(f
 pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
 pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 use sift_maint::step_policy::derived_step_amortized;
-pub(super) use sift_pg_core::sys::runtime::spool::{
-    sift_spool_budget, sift_spool_close, sift_spool_rewind,
-};
+pub(super) use sift_pg_core::sys::runtime::spool::{sift_spool_budget, sift_spool_close, sift_spool_rewind};
 
 unsafe fn source_record(
     ledger: *const SiftDerivedLedger,
@@ -193,13 +175,7 @@ pub(super) unsafe fn build_parts_cb(
         (*build).previous = previous;
         (*build).plan = plan.cast();
         let mut lstatus: c_int = 0;
-        if sift_host_derived_spec_prepare_lookup(
-            ops.cast(),
-            spec,
-            info.is_null(),
-            build,
-            &mut lstatus,
-        ) {
+        if sift_host_derived_spec_prepare_lookup(ops.cast(), spec, info.is_null(), build, &mut lstatus) {
             if lstatus == SIFT_LOOKUP_BUSY {
                 return SIFT_MSTEP_BUSY;
             }
@@ -222,11 +198,7 @@ pub(super) unsafe fn build_parts_cb(
             sift_maint_set_phase(SIFT_PHASE_PLAN);
         }
         sift_host_derived_progress_subphase(c"dirty_plan".as_ptr());
-        let mut cursor = if !previous.is_null() {
-            (*previous).resume
-        } else {
-            SiftDerivedResumeCursor::default()
-        };
+        let mut cursor = if !previous.is_null() { (*previous).resume } else { SiftDerivedResumeCursor::default() };
         let mut dplan: CDerivedDirtyPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         derived_plan_from_sorted(
             heap,
@@ -237,11 +209,7 @@ pub(super) unsafe fn build_parts_cb(
             previous,
             plan,
             build_ref.lookup_view.cast(),
-            if !previous.is_null() {
-                (*previous).verdict
-            } else {
-                ptr::null_mut()
-            },
+            if !previous.is_null() { (*previous).verdict } else { ptr::null_mut() },
             sorted,
             cursor,
             if !info.is_null() { 0 } else { cap },
@@ -249,18 +217,11 @@ pub(super) unsafe fn build_parts_cb(
         );
         let n = dplan.nparts;
         cursor = dplan.cursor;
-        build_ref.trigger =
-            sift_derived_refresh_trigger(build_ref.trigger as c_int, dplan.rebuild_reasons) as u32;
+        build_ref.trigger = sift_derived_refresh_trigger(build_ref.trigger as c_int, dplan.rebuild_reasons) as u32;
         build_ref.scan_cap = cap;
         build_ref.scanned_bytes = 0;
         build_ref.report_progress = info.is_null();
-        sift_host_derived_progress_build_parts_begin(
-            index,
-            info.cast(),
-            dplan.total_rows,
-            n,
-            dplan.candidate_rows,
-        );
+        sift_host_derived_progress_build_parts_begin(index, info.cast(), dplan.total_rows, n, dplan.candidate_rows);
         let par_allowed = sift_host_derived_ops_parallel_ok(ops.cast(), spec);
         let mut parts: *mut SiftDerivedSourcePart = ptr::null_mut();
         let mut parallel_n: c_int = 0;
@@ -269,11 +230,7 @@ pub(super) unsafe fn build_parts_cb(
             && par_allowed
             && (n as u64) <= build_ref.budget / 8 / (size_of::<SiftDerivedSourcePart>() as u64)
         {
-            let par_w = if info.is_null() {
-                sift_derived_refresh_max_workers(heap, index)
-            } else {
-                0
-            };
+            let par_w = if info.is_null() { sift_derived_refresh_max_workers(heap, index) } else { 0 };
             parts = host_alloc_array::<SiftDerivedSourcePart>(n as usize, false);
             let parts_s = sift_pg_base::guard::opt_slice(dplan.parts, (n) as usize);
             for i in 0..n {
@@ -282,11 +239,7 @@ pub(super) unsafe fn build_parts_cb(
             parallel_n = sift_derived_parallel_admission(parts, n, !info.is_null(), cap, par_w);
         }
         let kind = sift_host_derived_ops_kind(ops.cast());
-        let phase = if kind == SIFT_AM_PROJ {
-            SIFT_PHASE_PROJ_REFRESH
-        } else {
-            SIFT_PHASE_PREAGG
-        };
+        let phase = if kind == SIFT_AM_PROJ { SIFT_PHASE_PROJ_REFRESH } else { SIFT_PHASE_PREAGG };
         let mut defer_reasons = 0u16;
         let mut busy = sift_maint_step_lock_waiter();
         if busy {
@@ -297,9 +250,7 @@ pub(super) unsafe fn build_parts_cb(
         let par_ok = !busy && par_allowed;
         if !previous.is_null()
             && (*previous).n > 0
-            && !(dplan.dirty_parts > 0
-                && dplan.rebuild_reasons == SIFT_DREBUILD_LINEAGE
-                && n == (*previous).n)
+            && !(dplan.dirty_parts > 0 && dplan.rebuild_reasons == SIFT_DREBUILD_LINEAGE && n == (*previous).n)
         {
             sift_fsm_reclaim_maintenance(index);
         }
@@ -311,16 +262,7 @@ pub(super) unsafe fn build_parts_cb(
             if info.is_null() {
                 sift_maint_stage(phase, 0, n as u64);
             }
-            sift_derived_parallel_build(
-                heap,
-                index,
-                base.cast(),
-                info.cast(),
-                parts,
-                parallel_n,
-                spec,
-                build.cast(),
-            )
+            sift_derived_parallel_build(heap, index, base.cast(), info.cast(), parts, parallel_n, spec, build.cast())
         } {
             busy = sift_maint_step_lock_waiter();
             if busy {
@@ -381,20 +323,12 @@ pub(super) unsafe fn build_parts_cb(
             build_ref.ledger.output = out.cast();
             build_ref.checked_missing_prev = true;
             build_ref.settled =
-                host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedEpoch>(), false)
-                    .cast::<SiftDerivedEpoch>();
-            let part_cx = sift_mem_allocset_create(
-                sift_f2c_current_mem_ctx(),
-                c"sift derived base part".as_ptr(),
-            );
+                host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedEpoch>(), false).cast::<SiftDerivedEpoch>();
+            let part_cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived base part".as_ptr());
             let mut pending = core::ptr::null_mut();
             let mut yielded = false;
             let mut dirty_done = 0u64;
-            let prev_records = if previous.is_null() {
-                0u64
-            } else {
-                (*previous).n.max(0) as u64
-            };
+            let prev_records = if previous.is_null() { 0u64 } else { (*previous).n.max(0) as u64 };
             for i in 0..n {
                 let pp = &*(dplan.parts.add(i as usize));
                 let s = &raw const pp.source;
@@ -450,11 +384,7 @@ pub(super) unsafe fn build_parts_cb(
                             pending: &mut pending,
                         })
                     });
-                    sift_derived_run_carried(
-                        &mut run,
-                        disp as u8,
-                        pp.before_cursor || pp.after_target,
-                    );
+                    sift_derived_run_carried(&mut run, disp as u8, pp.before_cursor || pp.after_target);
                 } else {
                     if !old.is_null() && ((*old).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
                         (*build).global_member_invalidated = true;
@@ -477,8 +407,7 @@ pub(super) unsafe fn build_parts_cb(
                     {
                         (*build).resume_granule = cursor.granule;
                         if !pp.dirty_bits.is_null() {
-                            prefix_stale =
-                                sift_derived_range_has_dirty(pp.dirty_bits, 0, cursor.granule);
+                            prefix_stale = sift_derived_range_has_dirty(pp.dirty_bits, 0, cursor.granule);
                         }
                         run.more |= prefix_stale;
                     }
@@ -526,10 +455,7 @@ pub(super) unsafe fn build_parts_cb(
                         let idx = (*build).nsettled as usize;
                         (*build).nsettled += 1;
                         let s_ref = &*s;
-                        (*build)
-                            .settled
-                            .add(idx)
-                            .write(derived_epoch_of(s_ref.part_id, &s_ref.part));
+                        (*build).settled.add(idx).write(derived_epoch_of(s_ref.part_id, &s_ref.part));
                     }
                     if yielded {
                         defer_reasons |= SIFT_DDEFER_BUDGET;
@@ -569,12 +495,7 @@ pub(super) unsafe fn build_parts_cb(
             MemoryContextDelete(part_cx.cast());
             if !pending.is_null() {
                 if !busy {
-                    derived_retain_superseded(
-                        sift_host_derived_base_rel(base.cast()).cast(),
-                        previous,
-                        build,
-                        pending,
-                    );
+                    derived_retain_superseded(sift_host_derived_base_rel(base.cast()).cast(), previous, build, pending);
                 }
                 sift_spool_close(pending.cast());
             }
@@ -652,11 +573,7 @@ pub(super) unsafe fn build_parts_cb(
             SIFT_PHASE_PUBLISH,
             SiftDerivedLinkHeader::default,
         );
-        if run.more {
-            SIFT_MSTEP_MORE
-        } else {
-            SIFT_MSTEP_DONE
-        }
+        if run.more { SIFT_MSTEP_MORE } else { SIFT_MSTEP_DONE }
     }
 }
 pub(super) unsafe fn checked_epochs_cb(

@@ -1,9 +1,8 @@
 use crate::types::{
-    CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCol, CSiftColDeltaCollector,
-    CSiftColDeltaGranMap, CSiftColDeltaLast, CSiftColDeltaMove, CSiftColDeltaPartMap,
-    CSiftColDeltaPatchIter, CSiftColDeltaPolicyIn, CSiftColDeltaRecs, CSiftColDeltaRun,
-    CSiftColDeltaStage, CSiftColDeltaTarget, CSiftColDeltaVerdict, CSiftNewPageLog,
-    CSiftPartTailView, CSiftStageColDelta, SiftCdGroupCellFn,
+    CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCol, CSiftColDeltaCollector, CSiftColDeltaGranMap,
+    CSiftColDeltaLast, CSiftColDeltaMove, CSiftColDeltaPartMap, CSiftColDeltaPatchIter, CSiftColDeltaPolicyIn,
+    CSiftColDeltaRecs, CSiftColDeltaRun, CSiftColDeltaStage, CSiftColDeltaTarget, CSiftColDeltaVerdict,
+    CSiftNewPageLog, CSiftPartTailView, CSiftStageColDelta, SiftCdGroupCellFn,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftExtent;

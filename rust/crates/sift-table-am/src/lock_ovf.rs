@@ -32,8 +32,7 @@ pub const fn rowlock_tag(rel_number: u32, tid: u64) -> u8 {
 #[inline]
 #[must_use]
 pub const fn ovf_hash(db_oid: u32, rel_number: u32, tid: u64) -> u32 {
-    let mut h = (tid ^ ((rel_number as u64) << 32) ^ ((db_oid as u64) << 16))
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut h = (tid ^ ((rel_number as u64) << 32) ^ ((db_oid as u64) << 16)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     h ^= h >> 33;
     h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
     h ^= h >> 33;
@@ -125,12 +124,7 @@ pub const fn root_can_drop_dir(nchunks: u32, ndir_pages: u32) -> bool {
 ///
 /// Calls `matches(i)` for every candidate index `i < n` whose tag equals `want_tag`,
 /// returning the first matching index. Uses `u64::from_ne_bytes` with zero `unsafe`.
-pub fn find_tagged_index(
-    tags: &[u8],
-    n: usize,
-    want_tag: u8,
-    mut matches: impl FnMut(usize) -> bool,
-) -> Option<usize> {
+pub fn find_tagged_index(tags: &[u8], n: usize, want_tag: u8, mut matches: impl FnMut(usize) -> bool) -> Option<usize> {
     let want = u64::from(want_tag).wrapping_mul(TAG_ONES);
     for w in (0..n).step_by(8) {
         let word = if w + 8 <= tags.len() {

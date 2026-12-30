@@ -3,13 +3,12 @@ use crate::test::pg::TestResult;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::handles::{
-    HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo, SiftAggExplainStats,
-    SiftAggGroup, SiftAggInput, SiftAggSpec, SiftAggVexpr, SiftCostInputs, SiftParCoord,
-    SiftStoreOps, SiftVexprCtx, SiftVexprIn, SiftVexprOut, SiftVexprProg, ZoneOff,
+    HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo, SiftAggExplainStats, SiftAggGroup, SiftAggInput,
+    SiftAggSpec, SiftAggVexpr, SiftCostInputs, SiftParCoord, SiftStoreOps, SiftVexprCtx, SiftVexprIn, SiftVexprOut,
+    SiftVexprProg, ZoneOff,
 };
 use sift_abi::{
-    HostCallInfo, HostMemCtx, HostPlannerInfo, HostRelOptInfo, PgExecutorState, PgTupleDesc,
-    SiftErrBuf, SiftStatus,
+    HostCallInfo, HostMemCtx, HostPlannerInfo, HostRelOptInfo, PgExecutorState, PgTupleDesc, SiftErrBuf, SiftStatus,
 };
 use sift_pg_base::pg::pg_try_call;
 
@@ -116,17 +115,7 @@ pub(super) fn check_workers(
 ) -> TestResult<(i32, f64, f64)> {
     let (mut workers, mut startup, mut total) = (0i32, 0.0f64, 0.0f64);
     call_host(|err| unsafe {
-        sift_check_workers(
-            input,
-            rows,
-            parallel,
-            force,
-            max_workers,
-            &mut workers,
-            &mut startup,
-            &mut total,
-            err,
-        )
+        sift_check_workers(input, rows, parallel, force, max_workers, &mut workers, &mut startup, &mut total, err)
     })?;
     Ok((workers, startup, total))
 }
@@ -158,8 +147,7 @@ pub(super) fn check_launch(
     batch: i64,
     data: *mut u8,
 ) -> TestResult<(*mut ParallelContext, *mut SiftParCoord, *mut c_void, i32)> {
-    let (mut ctx, mut shared, mut queues, mut launched) =
-        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0i32);
+    let (mut ctx, mut shared, mut queues, mut launched) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0i32);
     call_host(|err| unsafe {
         sift_check_launch(
             workers,
@@ -184,38 +172,19 @@ pub(super) fn check_finish(
 ) -> TestResult<(u64, u64, u64, i64, i64)> {
     let (mut rows, mut groups, mut chunks, mut parts, mut spills) = (0, 0, 0, 0, 0);
     call_host(|err| unsafe {
-        sift_check_finish(
-            ctx,
-            coord,
-            &mut rows,
-            &mut groups,
-            &mut chunks,
-            &mut parts,
-            &mut spills,
-            err,
-        )
+        sift_check_finish(ctx, coord, &mut rows, &mut groups, &mut chunks, &mut parts, &mut spills, err)
     })?;
     Ok((rows, groups, chunks, parts, spills))
 }
-pub(super) fn check_attach(
-    seg: *mut c_void,
-    toc: *mut c_void,
-) -> TestResult<(*mut SiftParCoord, *mut c_void, u64)> {
+pub(super) fn check_attach(seg: *mut c_void, toc: *mut c_void) -> TestResult<(*mut SiftParCoord, *mut c_void, u64)> {
     let (mut coord, mut data, mut queue) = (ptr::null_mut(), ptr::null_mut(), 0u64);
-    call_host(|err| unsafe {
-        sift_check_attach(seg, toc, &mut coord, &mut data, &mut queue, err)
-    })?;
+    call_host(|err| unsafe { sift_check_attach(seg, toc, &mut coord, &mut data, &mut queue, err) })?;
     Ok((coord, data, queue))
 }
 pub(super) fn check_detach(queue: u64) -> TestResult<()> {
     call_host(|err| unsafe { sift_check_detach(queue, err) })
 }
-pub(super) fn check_drain(
-    queues: *mut c_void,
-    workers: i32,
-    consume: *mut c_void,
-    ctx: *mut c_void,
-) -> TestResult<()> {
+pub(super) fn check_drain(queues: *mut c_void, workers: i32, consume: *mut c_void, ctx: *mut c_void) -> TestResult<()> {
     call_host(|err| unsafe { sift_check_drain(queues, workers, consume, ctx, err) })
 }
 pub(super) fn check_rows_scanned(coord: *mut SiftParCoord, count: u64) {
@@ -248,9 +217,7 @@ pub(super) fn check_qual(
     expr: *mut SiftAggVexpr,
 ) -> TestResult<bool> {
     let mut ok = false;
-    call_host(|err| unsafe {
-        sift_check_qual(u64::from(oid), value, att, input, expr, &mut ok, err)
-    })?;
+    call_host(|err| unsafe { sift_check_qual(u64::from(oid), value, att, input, expr, &mut ok, err) })?;
     Ok(ok)
 }
 pub(super) fn check_bind(input: *mut SiftAggInput, es: *mut PgExecutorState) -> TestResult<()> {
@@ -291,25 +258,11 @@ pub(super) fn check_rows(
 ) -> TestResult<(*mut PgTupleDesc, *mut HeapTupleData, u64)> {
     let (mut desc, mut count, mut rows, mut len) = (ptr::null_mut(), 0i32, ptr::null_mut(), 0u64);
     call_host(|err| unsafe {
-        sift_check_rows(
-            u64::from(oid),
-            ctx,
-            es,
-            atts,
-            &mut desc,
-            &mut count,
-            &mut rows,
-            &mut len,
-            err,
-        )
+        sift_check_rows(u64::from(oid), ctx, es, atts, &mut desc, &mut count, &mut rows, &mut len, err)
     })?;
     Ok((desc, rows, len))
 }
-pub(super) fn check_attribute(
-    tuple: *mut HeapTupleData,
-    att: i32,
-    desc: *mut PgTupleDesc,
-) -> TestResult<Option<u64>> {
+pub(super) fn check_attribute(tuple: *mut HeapTupleData, att: i32, desc: *mut PgTupleDesc) -> TestResult<Option<u64>> {
     let (mut isnull, mut val) = (false, 0u64);
     call_host(|err| unsafe { sift_check_attribute(tuple, att, desc, &mut isnull, &mut val, err) })?;
     Ok((!isnull).then_some(val))
@@ -324,17 +277,7 @@ pub(super) fn check_filter(
 ) -> TestResult<(i32, bool)> {
     let (mut att, mut ok) = (0i32, false);
     call_host(|err| unsafe {
-        sift_check_filter(
-            u64::from(oid),
-            sql,
-            value,
-            isnull,
-            input,
-            expr,
-            &mut att,
-            &mut ok,
-            err,
-        )
+        sift_check_filter(u64::from(oid), sql, value, isnull, input, expr, &mut att, &mut ok, err)
     })?;
     Ok((att, ok))
 }
@@ -346,8 +289,7 @@ pub(super) fn check_upper(
     output: *mut HostRelOptInfo,
     extra: *mut c_void,
 ) {
-    let _ =
-        call_host(|err| unsafe { sift_check_upper(mask, root, stage, input, output, extra, err) });
+    let _ = call_host(|err| unsafe { sift_check_upper(mask, root, stage, input, output, extra, err) });
 }
 pub(super) fn check_rel(
     mask: i32,
@@ -356,8 +298,7 @@ pub(super) fn check_rel(
     rte: *mut RangeTblEntry,
     id: u64,
 ) -> TestResult<(i64, i64, f64, f64, bool, bool)> {
-    let (mut preds, mut rest, mut before, mut after, mut ok, mut found) =
-        (0, 0, 0.0, 0.0, false, false);
+    let (mut preds, mut rest, mut before, mut after, mut ok, mut found) = (0, 0, 0.0, 0.0, false, false);
     call_host(|err| unsafe {
         sift_check_rel(
             mask,

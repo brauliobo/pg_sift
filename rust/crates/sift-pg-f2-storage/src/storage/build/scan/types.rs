@@ -6,13 +6,10 @@ pub use crate::f2::consts::{V_MAYBE, V_NO, V_YES};
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::storage::abi::base::{CColPred, CVariantExcSummary};
 pub use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_CFILT_WORDS, SIFT_COL_TID_IDX, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK,
-};
+pub use crate::f2::storage::abi::consts::{SIFT_CFILT_WORDS, SIFT_COL_TID_IDX, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK};
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE};
 use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView,
-    CSiftPartitionEntry,
+    CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::col_delta::CPlanSnapshotPrefix;
@@ -262,10 +259,7 @@ pub(crate) use super::op_dispatch::{
 };
 pub(crate) struct ExactCxGuard(pub(crate) *mut c_void);
 impl ExactCxGuard {
-    pub(crate) fn new(
-        parent: *mut sift_abi::HostMemCtx,
-        name: &'static CStr,
-    ) -> Result<Self, SiftError> {
+    pub(crate) fn new(parent: *mut sift_abi::HostMemCtx, name: &'static CStr) -> Result<Self, SiftError> {
         let mut cx = ptr::null_mut();
         unsafe {
             sift_pg_base::host_result!(crate::f2::storage::col_delta::sift_r3_host_alloc_exact_cx(
@@ -304,14 +298,7 @@ pub(crate) unsafe fn ensure_part_cx_guard(
         core::mem::forget(g);
         unsafe { sift_scan_pg_set(s, 6, part_cx as usize) };
     }
-    Ok((
-        PartCxResetGuard(if use_part_cx {
-            part_cx.cast()
-        } else {
-            ptr::null_mut()
-        }),
-        part_cx.cast(),
-    ))
+    Ok((PartCxResetGuard(if use_part_cx { part_cx.cast() } else { ptr::null_mut() }), part_cx.cast()))
 }
 pub(crate) unsafe fn rel_key_sig(rel: *mut HostRel) -> u32 {
     let mut f_ptr = ptr::null();
@@ -351,31 +338,14 @@ pub(crate) unsafe fn skip_probe_one(
     g: u32,
     no_nulls: bool,
 ) -> Result<c_int, SiftError> {
-    let (verdict, kind) = super::op_dispatch_ops::scan_skip_probe_kind(
-        rel,
-        part,
-        skip.cast(),
-        sqk.cast(),
-        g,
-        no_nulls,
-    )?;
+    let (verdict, kind) =
+        super::op_dispatch_ops::scan_skip_probe_kind(rel, part, skip.cast(), sqk.cast(), g, no_nulls)?;
     if verdict == SIFT_SKIP_PRUNE {
-        let mut mop = CScanOp {
-            k: kind,
-            ..Default::default()
-        };
+        let mut mop = CScanOp { k: kind, ..Default::default() };
         unsafe {
             sift_scan_pg_stat(STAT_SKIP_PRUNED, 1);
             sift_scan_pg_misc_cb(7, &mut mop);
-            sift_scan_pg_gran_stat(
-                s,
-                if mop.b0 {
-                    GSTAT_PRUNED_BLOOM
-                } else {
-                    GSTAT_PRUNED_SKIP
-                },
-                1,
-            );
+            sift_scan_pg_gran_stat(s, if mop.b0 { GSTAT_PRUNED_BLOOM } else { GSTAT_PRUNED_SKIP }, 1);
         }
     }
     Ok(verdict)
@@ -390,23 +360,13 @@ pub(crate) unsafe fn exc_blocks_pred_op(
     nexc: c_int,
     g: u32,
 ) -> Result<bool, SiftError> {
-    super::op_dispatch_ops::scan_exc_blocks_pred(
-        rel, pin, part, schema, p.col, p, exc, nexc, g, false,
-    )
+    super::op_dispatch_ops::scan_exc_blocks_pred(rel, pin, part, schema, p.col, p, exc, nexc, g, false)
 }
-pub(crate) unsafe fn row_mask_for_granule(
-    info: &CScanPgInfo,
-    s: *mut sift_abi::HostF2Scan,
-    g: u32,
-) -> *const u64 {
+pub(crate) unsafe fn row_mask_for_granule(info: &CScanPgInfo, s: *mut sift_abi::HostF2Scan, g: u32) -> *const u64 {
     if !info.flag(FLG_HAS_ROW_MASK) {
         return ptr::null();
     }
-    let mut mop = CScanOp {
-        s,
-        g,
-        ..Default::default()
-    };
+    let mut mop = CScanOp { s, g, ..Default::default() };
     unsafe { sift_scan_pg_misc_cb(10, &mut mop) };
     mop.p0.cast::<u64>()
 }
@@ -420,8 +380,7 @@ pub(crate) unsafe fn load_dead_mask(
     }
     super::op_dispatch_ops::scan_dv_mask64(dg, snap, dead)
 }
-pub(crate) const MIN_PREFETCH_PAGES: usize =
-    sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;
+pub(crate) const MIN_PREFETCH_PAGES: usize = sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;
 pub(crate) const COL_CMP_NOTNULL: c_int = ABI_COLOP_NOTNULL as i32;
 pub(crate) const COL_CMP_PREFIX: c_int = ABI_COLOP_PREFIX as i32;
 pub(crate) const COL_CMP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as i32;

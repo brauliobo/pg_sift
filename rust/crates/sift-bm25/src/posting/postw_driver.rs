@@ -12,9 +12,7 @@ use crate::SIFT_MAX_FIELDS;
 use crate::bitmap::ContainerType;
 use crate::posting::SIFT_BMW128_SIZE;
 use crate::posting::posblk::{SIFT_POS_EVERY, posblk_put};
-use crate::posting::postw_logic::{
-    CBmw128, add_prep, bmw_add_batch, encode_blob_into, plan_encode,
-};
+use crate::posting::postw_logic::{CBmw128, add_prep, bmw_add_batch, encode_blob_into, plan_encode};
 
 const POSTW_KEEP: usize = 65_536;
 const POSTW_POS_BYTES: u64 = 24;
@@ -85,12 +83,7 @@ pub trait PostwHost {
     fn ks_spool_gate(&mut self) -> Result<(), SiftError>;
     fn ks_read_begin(&mut self) -> Result<(), SiftError>;
     fn ks_read_group(&mut self, out: &mut [u64]) -> Result<usize, SiftError>;
-    fn ks_encode_list(
-        &mut self,
-        write_sw: bool,
-        has_tf: bool,
-        has_out: bool,
-    ) -> Result<u64, SiftError>;
+    fn ks_encode_list(&mut self, write_sw: bool, has_tf: bool, has_out: bool) -> Result<u64, SiftError>;
     fn ks_close(&mut self);
 
     fn rawfile_reset_write(&mut self, data: &[u8]) -> Result<(), SiftError>;
@@ -98,11 +91,7 @@ pub trait PostwHost {
     fn rawfile_stream_to_pos(&mut self, rawlen: usize, n: u32) -> Result<usize, SiftError>;
     fn rawfile_close(&mut self);
 
-    fn on_header(
-        &mut self,
-        info: &mut EmittedTermMeta,
-        inline_pos: Option<&[u8]>,
-    ) -> Result<bool, SiftError>;
+    fn on_header(&mut self, info: &mut EmittedTermMeta, inline_pos: Option<&[u8]>) -> Result<bool, SiftError>;
     fn read_pos_source(&mut self, dst: &mut [u8]) -> Result<usize, SiftError>;
 }
 
@@ -192,14 +181,7 @@ fn postw_stats(bound: &[u8], tf: &[u8]) -> (u8, u32, u32) {
 }
 
 impl PostwDriver {
-    pub fn new(
-        has_sw: bool,
-        k1: f32,
-        b: f32,
-        avgdl: f32,
-        avgdl_ref: [f32; SIFT_MAX_FIELDS],
-        grouped_min: u32,
-    ) -> Self {
+    pub fn new(has_sw: bool, k1: f32, b: f32, avgdl: f32, avgdl_ref: [f32; SIFT_MAX_FIELDS], grouped_min: u32) -> Self {
         Self {
             has_sw,
             k1,
@@ -238,11 +220,7 @@ impl PostwDriver {
     }
 
     pub fn set_field(&mut self, field: i32) {
-        let avg = if field < 0 {
-            self.avgdl_base
-        } else {
-            self.avgdl_ref[field as usize]
-        };
+        let avg = if field < 0 { self.avgdl_base } else { self.avgdl_ref[field as usize] };
         self.field_length_unknown = field >= 0 && avg <= 0.0;
         if avg <= 0.0 || avg == self.avgdl_cur {
             return;
@@ -252,27 +230,18 @@ impl PostwDriver {
 
     pub fn enable_spool(&mut self, term_bytes: usize) {
         if self.has_sw {
-            let smin = ((term_bytes as u64) / SIFT_POSTW_BYTES)
-                .max((SIFT_INLINE_MAX + 1) as u64)
-                .min(i32::MAX as u64) as u32;
+            let smin =
+                ((term_bytes as u64) / SIFT_POSTW_BYTES).max((SIFT_INLINE_MAX + 1) as u64).min(i32::MAX as u64) as u32;
             self.spool_min = smin;
             self.pos_share = term_bytes / 2;
         }
     }
 
-    pub(crate) fn check_blob_size<H: PostwHost>(
-        &self,
-        host: &H,
-        bytes: u64,
-    ) -> Result<(), SiftError> {
+    pub(crate) fn check_blob_size<H: PostwHost>(&self, host: &H, bytes: u64) -> Result<(), SiftError> {
         if bytes > host.blob_max(self.fmt64) {
             return Err(SiftError::limit(
-                format!(
-                    "sift: postings of one term exceed {}",
-                    if self.fmt64 { "256 GB" } else { "4 GB" }
-                ),
-                "Partition the table so that each index holds fewer documents with the term."
-                    .to_owned(),
+                format!("sift: postings of one term exceed {}", if self.fmt64 { "256 GB" } else { "4 GB" }),
+                "Partition the table so that each index holds fewer documents with the term.".to_owned(),
             ));
         }
         Ok(())
@@ -281,8 +250,7 @@ impl PostwDriver {
     #[inline]
     fn spool_limit(&self, haspos: bool) -> u32 {
         if haspos {
-            ((u64::from(self.spool_min) * SIFT_POSTW_BYTES) / POSTW_POS_BYTES)
-                .max((SIFT_INLINE_MAX + 1) as u64) as u32
+            ((u64::from(self.spool_min) * SIFT_POSTW_BYTES) / POSTW_POS_BYTES).max((SIFT_INLINE_MAX + 1) as u64) as u32
         } else {
             self.spool_min
         }
@@ -299,19 +267,10 @@ impl PostwDriver {
         v: u64,
         fmt64: bool,
     ) -> Result<(), SiftError> {
-        if fmt64 {
-            host.spool_write(slot, &v.to_le_bytes())
-        } else {
-            host.spool_write(slot, &(v as u32).to_le_bytes())
-        }
+        if fmt64 { host.spool_write(slot, &v.to_le_bytes()) } else { host.spool_write(slot, &(v as u32).to_le_bytes()) }
     }
 
-    fn ckpt_put<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-        rank: u64,
-        at: u64,
-    ) -> Result<(), SiftError> {
+    fn ckpt_put<H: PostwHost>(&mut self, host: &mut H, rank: u64, at: u64) -> Result<(), SiftError> {
         self.check_blob_size(host, at)?;
         if self.sp.is_some() {
             Self::ckpt_write_one(host, SpoolSlot::Ckpt, at, self.fmt64)?;
@@ -336,13 +295,7 @@ impl PostwDriver {
         Ok(())
     }
 
-    fn pos_block_put<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-        raw: &[u8],
-        rank: u64,
-        n: u32,
-    ) -> Result<(), SiftError> {
+    fn pos_block_put<H: PostwHost>(&mut self, host: &mut H, raw: &[u8], rank: u64, n: u32) -> Result<(), SiftError> {
         self.blk.clear();
         posblk_put(raw, n as usize, &mut self.blk)?;
         let at = self.poslen as u64;
@@ -372,10 +325,7 @@ impl PostwDriver {
             self.pos_raw_stream(host)?;
         }
         if self.rawstream {
-            self.check_blob_size(
-                host,
-                (self.poslen as u64) + (self.rawlen as u64) + (data.len() as u64),
-            )?;
+            self.check_blob_size(host, (self.poslen as u64) + (self.rawlen as u64) + (data.len() as u64))?;
             host.rawfile_write(data)?;
             self.rawlen += data.len();
             return Ok(());
@@ -384,12 +334,7 @@ impl PostwDriver {
         Ok(())
     }
 
-    pub(crate) fn pos_block_end<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-        rank: u64,
-        n: u32,
-    ) -> Result<(), SiftError> {
+    pub(crate) fn pos_block_end<H: PostwHost>(&mut self, host: &mut H, rank: u64, n: u32) -> Result<(), SiftError> {
         if !self.rawstream {
             let raw = core::mem::take(&mut self.raw);
             let res = self.pos_block_put(host, &raw, rank, n);
@@ -446,22 +391,9 @@ impl PostwDriver {
         Ok(())
     }
 
-    fn bmw_record<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-        tf: &[u8],
-        dl: &[u16],
-        staged: bool,
-    ) -> Result<(), SiftError> {
+    fn bmw_record<H: PostwHost>(&mut self, host: &mut H, tf: &[u8], dl: &[u16], staged: bool) -> Result<(), SiftError> {
         let mut out = Vec::with_capacity(tf.len() / SIFT_BMW128_SIZE + 1);
-        bmw_add_batch(
-            tf,
-            dl,
-            self.field_length_unknown,
-            &mut self.bmw_cur,
-            &mut self.bmw_in,
-            &mut out,
-        );
+        bmw_add_batch(tf, dl, self.field_length_unknown, &mut self.bmw_cur, &mut self.bmw_in, &mut out);
         if !out.is_empty() {
             if staged && let Some(ref mut sp) = self.sp {
                 let mut raw = Vec::with_capacity(out.len() * 4);
@@ -493,16 +425,10 @@ impl PostwDriver {
         if n_before == 0 {
             self.haspos = pos.is_some();
         } else if self.haspos != pos.is_some() {
-            return Err(SiftError::invariant(
-                "sift: postings of a term must all have positions or none",
-            ));
+            return Err(SiftError::invariant("sift: postings of a term must all have positions or none"));
         }
         let mut new_bounds = vec![0u8; keys.len()];
-        let prev_key = if n_before > 0 {
-            self.keys[n_before - 1]
-        } else {
-            0
-        };
+        let prev_key = if n_before > 0 { self.keys[n_before - 1] } else { 0 };
         let rc = add_prep(
             prev_key,
             n_before as u32,
@@ -518,9 +444,7 @@ impl PostwDriver {
             &mut self.open_start,
         );
         if rc == 1 {
-            return Err(SiftError::invariant(
-                "sift: postings of a term must arrive in ascending key order",
-            ));
+            return Err(SiftError::invariant("sift: postings of a term must arrive in ascending key order"));
         }
         if rc == 2 {
             return Err(SiftError::invariant("sift: posting with tf 0"));
@@ -574,8 +498,7 @@ impl PostwDriver {
                 && (((self.keys.len() + keys.len()) as u64).max(self.expected)
                     >= u64::from(self.spool_limit(pos.is_some()))
                     || (pos.is_some()
-                        && (self.poslen as u64) + (self.raw.len() as u64) + addpos
-                            >= self.spool_pos_limit())));
+                        && (self.poslen as u64) + (self.raw.len() as u64) + addpos >= self.spool_pos_limit())));
         self.add_inner(host, keys, tf, dl, pos, poslen, need_stage)
     }
 
@@ -613,28 +536,17 @@ impl PostwDriver {
             }
         }
         if self.posblk && ((rank + 1) as usize).is_multiple_of(SIFT_POS_EVERY) {
-            self.pos_block_end(
-                host,
-                rank + 1 - (SIFT_POS_EVERY as u64),
-                SIFT_POS_EVERY as u32,
-            )?;
+            self.pos_block_end(host, rank + 1 - (SIFT_POS_EVERY as u64), SIFT_POS_EVERY as u32)?;
         }
         Ok(())
     }
 
-    fn encode_mem<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<(EmittedTermMeta, bool), SiftError> {
+    fn encode_mem<H: PostwHost>(&mut self, host: &mut H) -> Result<(EmittedTermMeta, bool), SiftError> {
         let n = self.keys.len();
         if n == 0 {
             return Err(SiftError::invariant("sift: term without postings"));
         }
-        let inline_len = if self.posblk {
-            self.raw.len()
-        } else {
-            self.poslen
-        };
+        let inline_len = if self.posblk { self.raw.len() } else { self.poslen };
         let (max_bound, nnib, nesc) = postw_stats(&self.bound, &self.tf);
         let mut info = EmittedTermMeta {
             df: n as u32,
@@ -692,20 +604,13 @@ impl PostwDriver {
             return Err(SiftError::invariant("sift: codec size mismatch"));
         }
         info.flags = plan.flags;
-        info.pos_len = if self.haspos {
-            plan.total - plan.posoff
-        } else {
-            0
-        };
+        info.pos_len = if self.haspos { plan.total - plan.posoff } else { 0 };
         info.post_len = plan.total;
         info.codec_len = plan.clen;
         Ok((info, true))
     }
 
-    pub(crate) fn emit_blob_begin<H: PostwHost>(
-        host: &mut H,
-        info: &mut EmittedTermMeta,
-    ) -> Result<(), SiftError> {
+    pub(crate) fn emit_blob_begin<H: PostwHost>(host: &mut H, info: &mut EmittedTermMeta) -> Result<(), SiftError> {
         if !host.on_header(info, None)? {
             let cur = host.sw_tell();
             let pad = (align4(cur) - cur) as usize;
@@ -775,18 +680,11 @@ impl PostwDriver {
         info.flags |= SIFT_TERM_POS;
         info.pos_len = inline_len as u64;
         info.inline_from_raw = self.posblk;
-        let src = if self.posblk {
-            &self.raw[..inline_len]
-        } else {
-            &self.pos[..inline_len]
-        };
+        let src = if self.posblk { &self.raw[..inline_len] } else { &self.pos[..inline_len] };
         self.inline_pos_buf[..inline_len].copy_from_slice(src);
     }
 
-    pub fn end_term_mem_prep<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<(EmittedTermMeta, bool), SiftError> {
+    pub fn end_term_mem_prep<H: PostwHost>(&mut self, host: &mut H) -> Result<(EmittedTermMeta, bool), SiftError> {
         self.encode_mem(host)
     }
 }

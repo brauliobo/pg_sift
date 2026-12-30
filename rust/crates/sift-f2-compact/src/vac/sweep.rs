@@ -56,17 +56,11 @@ pub trait VacSweepHost {
     fn sweep_inputs(&mut self) -> Result<SweepInputs, SiftError>;
     /// Leaves the compactions to the end of the transaction.
     fn owe_compactions(&mut self) -> Result<(), SiftError>;
-    fn planned_groups(
-        &mut self,
-        entry: usize,
-        backpressure: bool,
-        mode: i32,
-    ) -> Result<i32, SiftError>;
+    fn planned_groups(&mut self, entry: usize, backpressure: bool, mode: i32) -> Result<i32, SiftError>;
     fn trace_compactions(&mut self, planned: u64) -> Result<(), SiftError>;
     /// Compacts the partitions from `first` on in parallel when it can; the second value is how
     /// many of them the window covers either way.
-    fn open_window(&mut self, first: usize, backpressure: bool)
-    -> Result<(bool, usize), SiftError>;
+    fn open_window(&mut self, first: usize, backpressure: bool) -> Result<(bool, usize), SiftError>;
     /// The step and the bytes written of one partition of the parallel window.
     fn window_step(&mut self, slot: usize) -> Result<(i32, u64), SiftError>;
     fn compact_foreground(
@@ -103,26 +97,16 @@ pub fn run_sweep<H: VacSweepHost>(
     if owed {
         h.owe_compactions()?;
     } else {
-        let cmode = if i.is_autovac {
-            SIFT_COMPACT_AUTOVACUUM
-        } else {
-            SIFT_COMPACT_FOREGROUND
-        };
+        let cmode = if i.is_autovac { SIFT_COMPACT_AUTOVACUUM } else { SIFT_COMPACT_FOREGROUND };
         for e in 0..n {
             planned += h.planned_groups(e, backpressure, cmode)?.max(0) as u64;
         }
     }
     h.trace_compactions(planned)?;
 
-    let windowed = matches!(
-        mode,
-        SIFT_F2_VACUUM_MAINTAIN | SIFT_F2_VACUUM_FULL | SIFT_F2_VACUUM_MERGE_ALL
-    ) && n > 1;
+    let windowed = matches!(mode, SIFT_F2_VACUUM_MAINTAIN | SIFT_F2_VACUUM_FULL | SIFT_F2_VACUUM_MERGE_ALL) && n > 1;
     let (mut first, mut width, mut parallel) = (0, 0, false);
-    let mut out = SweepOutcome {
-        run_step: SIFT_MSTEP_DONE,
-        compacted: !owed,
-    };
+    let mut out = SweepOutcome { run_step: SIFT_MSTEP_DONE, compacted: !owed };
     let mut finished = Vec::new();
     let mut more = false;
     for e in 0..if owed { 0 } else { n } {

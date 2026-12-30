@@ -8,10 +8,7 @@ use std::collections::{HashMap, HashSet};
 use sift_host::SiftError;
 
 /// Parses `"title^3, body, tags^0.5"` into `(names, weights, comma_joined_names)`.
-pub fn parse_field_weights(
-    spec: &str,
-    max_boost: f64,
-) -> Result<(Vec<String>, Vec<f64>, String), SiftError> {
+pub fn parse_field_weights(spec: &str, max_boost: f64) -> Result<(Vec<String>, Vec<f64>, String), SiftError> {
     let mut names = Vec::new();
     let mut weights = Vec::new();
     let mut joined = String::new();
@@ -23,9 +20,7 @@ pub fn parse_field_weights(
                 let parsed = rhs.parse::<f64>().ok();
                 let valid = parsed.is_some_and(|v| v > 0.0 && v <= max_boost);
                 if !valid {
-                    return Err(SiftError::range(format!(
-                        "invalid weight for field \"{lhs}\""
-                    )));
+                    return Err(SiftError::range(format!("invalid weight for field \"{lhs}\"")));
                 }
                 (lhs, parsed.unwrap_or(1.0))
             } else {
@@ -109,11 +104,7 @@ impl SeenBlocks {
     pub fn new(budget_bytes: usize) -> Self {
         let entry_bytes = core::mem::size_of::<u32>() + SIFT_OFFMASK_WORDS * 8 + 8;
         let max_entries = (budget_bytes / entry_bytes).max(512);
-        Self {
-            map: HashMap::new(),
-            max_entries,
-            full: false,
-        }
+        Self { map: HashMap::new(), max_entries, full: false }
     }
 
     /// Merges `live` offsets for `block`. Returns `true` if a clash occurred or the

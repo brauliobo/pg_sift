@@ -1,7 +1,5 @@
 pub(super) use super::super::col_delta_idx::patch_next;
-use super::super::{
-    err_from_buf, page_get_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
-};
+use super::super::{err_from_buf, page_get_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
 use super::*;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_types::CSiftColDeltaPatch;
@@ -18,9 +16,7 @@ fn latest_only(v: &mut [Collected]) -> usize {
     if n == 0 {
         return 0;
     }
-    let cmp = |a: &Collected, b: &Collected| {
-        cell_cmp(a.granule, &a.p, b.granule, &b.p).then_with(|| a.seq.cmp(&b.seq))
-    };
+    let cmp = |a: &Collected, b: &Collected| cell_cmp(a.granule, &a.p, b.granule, &b.p).then_with(|| a.seq.cmp(&b.seq));
     let mut sorted = true;
     for i in 1..n {
         if cmp(&v[i - 1], &v[i]) == Ordering::Greater {
@@ -33,10 +29,7 @@ fn latest_only(v: &mut [Collected]) -> usize {
     }
     let mut kept = 0usize;
     for i in 0..n {
-        if kept > 0
-            && cell_cmp(v[kept - 1].granule, &v[kept - 1].p, v[i].granule, &v[i].p)
-                == Ordering::Equal
-        {
+        if kept > 0 && cell_cmp(v[kept - 1].granule, &v[kept - 1].p, v[i].granule, &v[i].p) == Ordering::Equal {
             v[kept - 1] = v[i];
         } else {
             v[kept] = v[i];
@@ -51,17 +44,12 @@ unsafe fn own_strings(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
             return Ok(());
         }
         let patches = sift_pg_base::guard::opt_slice_mut(m.patch_pool, m.npatches as usize);
-        let total: usize = patches
-            .iter()
-            .filter(|p| is_string(p))
-            .map(|p| p.vlen as usize)
-            .sum();
+        let total: usize = patches.iter().filter(|p| is_string(p)).map(|p| p.vlen as usize).sum();
         if total == 0 {
             return Ok(());
         }
         m.strpool = try_alloc(sift_r3_current_mcxt(), total, false, true)?;
-        let dst_pool =
-            sift_pg_base::guard::opt_slice_mut(m.strpool.cast::<MaybeUninit<u8>>(), total);
+        let dst_pool = sift_pg_base::guard::opt_slice_mut(m.strpool.cast::<MaybeUninit<u8>>(), total);
         let mut at = 0usize;
         for p in patches {
             if !is_string(p) {
@@ -97,9 +85,7 @@ unsafe fn map_put(
     cut: u64,
 ) {
     unsafe {
-        let g = if m.ndirty_granules == 0
-            || (*m.grans.add((m.ndirty_granules - 1) as usize)).granule_id != granule
-        {
+        let g = if m.ndirty_granules == 0 || (*m.grans.add((m.ndirty_granules - 1) as usize)).granule_id != granule {
             let idx = m.ndirty_granules as usize;
             m.ndirty_granules += 1;
             let gm = m.grans.add(idx);
@@ -207,13 +193,7 @@ impl OldCells {
                 if self.g >= (*self.m).ndirty_granules {
                     return;
                 }
-                iter_init(
-                    &mut self.it,
-                    (*self.m).grans.add(self.g as usize),
-                    self.nlayers,
-                    0,
-                    true,
-                );
+                iter_init(&mut self.it, (*self.m).grans.add(self.g as usize), self.nlayers, 0, true);
             }
         }
     }
@@ -229,8 +209,7 @@ unsafe fn put_old_before(m: &mut CSiftColDeltaPartMap, o: &mut OldCells, next: O
                 && nx.granule == g.granule_id
             {
                 let patches = sift_pg_base::guard::opt_slice(o.p, end.offset_from(o.p) as usize);
-                end =
-                    o.p.add(first_not_before(patches, nx.p.attnum, nx.p.row_ordinal));
+                end = o.p.add(first_not_before(patches, nx.p.attnum, nx.p.row_ordinal));
             }
             o.it.at[0] = end;
             bloom = g.attnum_bloom;
@@ -257,11 +236,7 @@ unsafe fn map_of(
             let m_ptr: *mut CSiftColDeltaPartMap =
                 try_alloc(cx, size_of::<CSiftColDeltaPartMap>(), true, false)?.cast();
             let m = &mut *m_ptr;
-            let v_slice = if nv == 0 {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice(v, nv)
-            };
+            let v_slice = if nv == 0 { &[] } else { sift_pg_base::guard::opt_slice(v, nv) };
             let mut ngran_max = u32::from(nv > 0);
             for w in v_slice.windows(2) {
                 if w[1].granule != w[0].granule {
@@ -276,21 +251,15 @@ unsafe fn map_of(
             m.ngranules = ngranules;
             m.dirty_tid_bloom = tid_bloom | old.as_ref().map_or(0, |o| o.dirty_tid_bloom);
             let nwords = (ngranules as usize).div_ceil(64);
-            m.granule_dirty_bits =
-                try_alloc(cx, nwords.max(1) * size_of::<u64>(), true, false)?.cast();
+            m.granule_dirty_bits = try_alloc(cx, nwords.max(1) * size_of::<u64>(), true, false)?.cast();
             m.patch_pool = if let Some(cap) = merge_capacity {
                 let bytes = cap.max(1) * size_of::<CSiftColDeltaPatch>();
                 try_alloc(cx, bytes, false, true)?.cast()
             } else {
                 v.cast()
             };
-            m.grans = try_alloc(
-                cx,
-                (ngran_max.max(1) as usize) * size_of::<CSiftColDeltaGranMap>(),
-                false,
-                false,
-            )?
-            .cast();
+            m.grans =
+                try_alloc(cx, (ngran_max.max(1) as usize) * size_of::<CSiftColDeltaGranMap>(), false, false)?.cast();
             m_ptr
         };
         {
@@ -348,16 +317,12 @@ pub(super) unsafe fn part_map_ref(map: *mut CSiftColDeltaPartMap) -> *mut CSiftC
         map
     }
 }
-unsafe fn lay_over(
-    m: &mut CSiftColDeltaPartMap,
-    under: *mut CSiftColDeltaPartMap,
-) -> Result<(), SiftError> {
+unsafe fn lay_over(m: &mut CSiftColDeltaPartMap, under: *mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
     unsafe {
         let u_ref = &*under;
         let total_cap = (m.ndirty_granules + u_ref.ndirty_granules).max(1) as usize;
         let cap_bytes = total_cap * size_of::<CSiftColDeltaGranMap>();
-        let g: *mut CSiftColDeltaGranMap =
-            try_alloc(sift_r3_current_mcxt(), cap_bytes, false, false)?.cast();
+        let g: *mut CSiftColDeltaGranMap = try_alloc(sift_r3_current_mcxt(), cap_bytes, false, false)?.cast();
         let (m_grans, u_grans, out_grans) = (
             if m.ndirty_granules == 0 {
                 &[]
@@ -369,10 +334,7 @@ unsafe fn lay_over(
             } else {
                 sift_pg_base::guard::opt_slice(u_ref.grans, u_ref.ndirty_granules as usize)
             },
-            sift_pg_base::guard::opt_slice_mut(
-                g.cast::<MaybeUninit<CSiftColDeltaGranMap>>(),
-                total_cap,
-            ),
+            sift_pg_base::guard::opt_slice_mut(g.cast::<MaybeUninit<CSiftColDeltaGranMap>>(), total_cap),
         );
         let (mut ms, mut us, mut n) = (m_grans, u_grans, 0usize);
         while !ms.is_empty() || !us.is_empty() {
@@ -431,11 +393,7 @@ pub unsafe fn sift_rs_col_delta_part_map_merge(
     out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     unsafe {
-        let v_slice = if col.n == 0 {
-            &mut []
-        } else {
-            sift_pg_base::guard::opt_slice_mut(col.v, col.n as usize)
-        };
+        let v_slice = if col.n == 0 { &mut [] } else { sift_pg_base::guard::opt_slice_mut(col.v, col.n as usize) };
         let n = latest_only(v_slice);
         let (mut under, mut size, mut taken) = (old, n as u64, 0usize);
         let mut strings = !col.strs.is_null();
@@ -443,8 +401,7 @@ pub unsafe fn sift_rs_col_delta_part_map_merge(
         while !under.is_null() {
             let ur = &*under;
             frees = frees && ur.refcnt == 1;
-            if !(frees && size >= ur.npatches) && (ur.nlayers as usize) < SIFT_COL_DELTA_MAP_LAYERS
-            {
+            if !(frees && size >= ur.npatches) && (ur.nlayers as usize) < SIFT_COL_DELTA_MAP_LAYERS {
                 break;
             }
             size += ur.npatches;
@@ -452,17 +409,7 @@ pub unsafe fn sift_rs_col_delta_part_map_merge(
             under = ur.under;
             taken += 1;
         }
-        let m = map_of(
-            old,
-            taken,
-            col.v,
-            n,
-            part_gen,
-            ngranules,
-            col.tid_bloom,
-            Some(size as usize),
-            strings,
-        )?;
+        let m = map_of(old, taken, col.v, n, part_gen, ngranules, col.tid_bloom, Some(size as usize), strings)?;
         if !under.is_null() {
             lay_over(&mut *m, under)?;
         }
@@ -481,17 +428,7 @@ unsafe fn part_map_take_inner(
         }
         let v_slice = sift_pg_base::guard::opt_slice_mut(col.v, col.n as usize);
         let n = latest_only(v_slice);
-        let m = map_of(
-            ptr::null(),
-            0,
-            col.v,
-            n,
-            part_gen,
-            ngranules,
-            col.tid_bloom,
-            None,
-            !col.strs.is_null(),
-        )?;
+        let m = map_of(ptr::null(), 0, col.v, n, part_gen, ngranules, col.tid_bloom, None, !col.strs.is_null())?;
         col.v = ptr::null_mut();
         col.n = 0;
         col.cap = 0;
@@ -524,10 +461,7 @@ unsafe fn build_map(
         let result = (|| {
             let mut why = ptr::null();
             let mut eb = SiftErrBuf::default();
-            let pages = sift_pg_base::guard::opt_slice(
-                chain.arena.cast::<[u8; BLCKSZ]>(),
-                chain.npages as usize,
-            );
+            let pages = sift_pg_base::guard::opt_slice(chain.arena.cast::<[u8; BLCKSZ]>(), chain.npages as usize);
             for page in pages {
                 let status = sift_host_check_interrupts(&mut eb);
                 if status != SiftStatus::Ok {
@@ -548,11 +482,7 @@ unsafe fn build_map(
                     break;
                 }
             }
-            let map = if why.is_null() {
-                part_map_take_inner(&mut *c, part_gen, ngranules)?
-            } else {
-                ptr::null_mut()
-            };
+            let map = if why.is_null() { part_map_take_inner(&mut *c, part_gen, ngranules)? } else { ptr::null_mut() };
             notify(chain.npages)?;
             Ok((map, why))
         })();

@@ -58,30 +58,15 @@ fn two_par_worker_state_equivalence_and_bench() {
             let k1 = (gid / 16) as i64;
             let s_idx = gid % str_pool.len();
             let valid = if gid % 11 == 0 { 0b101 } else { 0b111 };
-            let keys = [
-                make_raw_key(k0),
-                make_raw_key(k1),
-                make_raw_key(s_idx as i64),
-            ];
-            let accs = [
-                make_raw_acc((c as i64) + 1, 1),
-                make_raw_acc(((g + c) as i64) * 3, 2),
-            ];
-            cells.push(CellData {
-                k0,
-                k1,
-                s_idx,
-                valid,
-                keys,
-                accs,
-            });
+            let keys = [make_raw_key(k0), make_raw_key(k1), make_raw_key(s_idx as i64)];
+            let accs = [make_raw_acc((c as i64) + 1, 1), make_raw_acc(((g + c) as i64) * 3, 2)];
+            cells.push(CellData { k0, k1, s_idx, valid, keys, accs });
         }
         grans.push(cells);
     }
 
     let mut worker = TwoParWorkerState::new();
-    let mut ref_map: BTreeMap<Vec<u8>, (u32, [RawTwoKey; NKEYS], [RawAggAcc; NAGGS])> =
-        BTreeMap::new();
+    let mut ref_map: BTreeMap<Vec<u8>, (u32, [RawTwoKey; NKEYS], [RawAggAcc; NAGGS])> = BTreeMap::new();
     let mut ref_kb = KeyBuf::default();
     let mut total_cells = 0u64;
 
@@ -100,11 +85,7 @@ fn two_par_worker_state_equivalence_and_bench() {
                     kb.push(KeyPart::Null);
                 }
                 kb.push(KeyPart::Bytes(str_pool[cd.s_idx].as_bytes()));
-                Some(ReducedCell {
-                    valid: cd.valid,
-                    keys: &cd.keys,
-                    accs: &cd.accs,
-                })
+                Some(ReducedCell { valid: cd.valid, keys: &cd.keys, accs: &cd.accs })
             },
             combine_raw_acc,
         );
@@ -116,24 +97,15 @@ fn two_par_worker_state_equivalence_and_bench() {
         if gi % RESET_EVERY == 0 {
             if gi > 0 {
                 assert_eq!(worker.ngroups, ref_map.len());
-                let mut got_map: BTreeMap<Vec<u8>, (u32, [RawTwoKey; NKEYS], [RawAggAcc; NAGGS])> =
-                    BTreeMap::new();
+                let mut got_map: BTreeMap<Vec<u8>, (u32, [RawTwoKey; NKEYS], [RawAggAcc; NAGGS])> = BTreeMap::new();
                 for g in 0..worker.ngroups {
                     let v = worker.valids[g];
-                    let ks: [RawTwoKey; NKEYS] = worker.raw_keys[g * NKEYS..(g + 1) * NKEYS]
-                        .try_into()
-                        .unwrap();
-                    let acs: [RawAggAcc; NAGGS] = worker.raw_accs[g * NAGGS..(g + 1) * NAGGS]
-                        .try_into()
-                        .unwrap();
+                    let ks: [RawTwoKey; NKEYS] = worker.raw_keys[g * NKEYS..(g + 1) * NKEYS].try_into().unwrap();
+                    let acs: [RawAggAcc; NAGGS] = worker.raw_accs[g * NAGGS..(g + 1) * NAGGS].try_into().unwrap();
                     ref_kb.clear();
-                    ref_kb.push(KeyPart::Word(u64::from_le_bytes(
-                        ks[0][..8].try_into().unwrap(),
-                    )));
+                    ref_kb.push(KeyPart::Word(u64::from_le_bytes(ks[0][..8].try_into().unwrap())));
                     if (v & 0b010) != 0 {
-                        ref_kb.push(KeyPart::Word(u64::from_le_bytes(
-                            ks[1][..8].try_into().unwrap(),
-                        )));
+                        ref_kb.push(KeyPart::Word(u64::from_le_bytes(ks[1][..8].try_into().unwrap())));
                     } else {
                         ref_kb.push(KeyPart::Null);
                     }
@@ -212,11 +184,7 @@ fn two_par_worker_state_equivalence_and_bench() {
         true,
         |si, kb| {
             kb.push(KeyPart::Word(si as u64));
-            Some(ReducedCell {
-                valid: 1,
-                keys: &ks,
-                accs: &acs,
-            })
+            Some(ReducedCell { valid: 1, keys: &ks, accs: &acs })
         },
         combine_raw_acc,
     );

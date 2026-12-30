@@ -14,10 +14,7 @@ pub unsafe fn sift_scope_fold_repair(
         let src_row_count = sr.row_count;
         let ash = ar.shape;
         CubeAccViewMut::new(rr).for_each_measure_pair(CubeAccView::new(sr), |m, leaf, sleaf| {
-            if mm_test(lr.leaves, m)
-                && src_row_count > sleaf.nnull
-                && (sleaf.zflags & SIFT_SLA_SKIP) == 0
-            {
+            if mm_test(lr.leaves, m) && src_row_count > sleaf.nnull && (sleaf.zflags & SIFT_SLA_SKIP) == 0 {
                 crate::f2::cube::extrema::ext_merge_leaf(&ash, m, mm_test(*seen_r, m), leaf, sleaf);
                 mm_set(seen_r, m);
             }
@@ -53,13 +50,7 @@ pub unsafe fn sift_scope_fold_repair(
                                 &sift_pg_base::guard::opt_slice(se, nmeas as usize)[mi],
                                 &mut sift_pg_base::guard::opt_slice_mut(de, nmeas as usize)[mi],
                             );
-                            crate::f2::cube::extrema::ext_merge_group(
-                                &ash,
-                                m,
-                                dm_m.nn > 0,
-                                de_m,
-                                se_m,
-                            );
+                            crate::f2::cube::extrema::ext_merge_group(&ash, m, dm_m.nn > 0, de_m, se_m);
                             dm_m.nn = 1;
                         }
                         if mm_test(lr.float_groups, m) {
@@ -135,11 +126,8 @@ pub unsafe fn sift_scope_apply_repair(
                                     sift_pg_base::guard::opt_slice(se, nmeas as usize)[mi];
                             }
                             if mm_test(lr.float_groups, m) {
-                                sift_pg_base::guard::opt_slice_mut(dm, nmeas as usize)[mi]
-                                    .val
-                                    .sum_f = sift_pg_base::guard::opt_slice(sm, nmeas as usize)[mi]
-                                    .val
-                                    .sum_f;
+                                sift_pg_base::guard::opt_slice_mut(dm, nmeas as usize)[mi].val.sum_f =
+                                    sift_pg_base::guard::opt_slice(sm, nmeas as usize)[mi].val.sum_f;
                             }
                         }
                     }
@@ -186,9 +174,7 @@ pub unsafe fn sift_scope_sub_state_free(st: *mut SiftKeySubStateC) {
         key_excl_free(&mut s.excl);
     }
 }
-pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(
-    st: *mut SiftKeySubStateC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(st: *mut SiftKeySubStateC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *st;
         if s.excl.is_null() {
@@ -239,8 +225,7 @@ pub(super) unsafe fn load_node_months(
             }
             let mut cell = SiftScopeMonthCellC::default();
             sift_pg_base::guard::copy_opt(
-                dir.add((j as usize) * size_of::<SiftScopeMonthCellC>())
-                    .cast::<u8>(),
+                dir.add((j as usize) * size_of::<SiftScopeMonthCellC>()).cast::<u8>(),
                 ptr::from_mut(&mut cell).cast::<u8>(),
                 size_of::<SiftScopeMonthCellC>(),
             );
@@ -255,13 +240,7 @@ pub(super) unsafe fn load_node_months(
             )?;
             if ok {
                 let res = project_cube_to_shape(&raw mut mc, l1_sh).and_then(|()| {
-                    sift_rs_f2a_smonth_merge_cube(
-                        months,
-                        l1_sh,
-                        cell.month_id,
-                        &raw const mc,
-                        ptr::null(),
-                    )
+                    sift_rs_f2a_smonth_merge_cube(months, l1_sh, cell.month_id, &raw const mc, ptr::null())
                 });
                 sift_scube_free(&raw mut mc);
                 res?;
@@ -283,21 +262,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (oldr, ndr) = (&*old, &*nd);
-        let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
-            0
-        } else {
-            ndr.ref_off
-        };
-        let cbase = if (ndr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
-            0
-        } else {
-            base
-        };
+        let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
+        let cbase = if (ndr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { 0 } else { base };
         let mut blk_off = 0u64;
         sift_rs_f2a_scope_l1_base(old, nd, &mut blk_off)?;
         let blen = (block_end(ndr) - u64::from(base)) as u32;
-        let (owned, blk) =
-            (crate::f2::cube::bytes_view(ptr::from_ref(&oldr.l1), blk_off, u64::from(blen)))?;
+        let (owned, blk) = (crate::f2::cube::bytes_view(ptr::from_ref(&oldr.l1), blk_off, u64::from(blen)))?;
         sift_smonth_init(months);
         sift_sday_init(days);
         let mut ok = false;
@@ -313,25 +283,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
             status = project_cube_to_shape(all, l1_sh);
         }
         if status.is_ok() && ok && ndr.nmonths > 0 {
-            match load_node_months(
-                blk,
-                cbase,
-                ndr.month_dir_off - base,
-                u32::from(ndr.nmonths),
-                l1_sh,
-                months,
-            ) {
+            match load_node_months(blk, cbase, ndr.month_dir_off - base, u32::from(ndr.nmonths), l1_sh, months) {
                 Ok(v) => ok = v,
                 Err(e) => status = Err(e),
             }
         }
         if status.is_ok() && ok && ndr.day_len > 0 {
-            status = sift_rs_f2a_l1_days_read(
-                blk.add((ndr.day_off - base) as usize),
-                ndr.day_len,
-                days,
-                &mut ok,
-            );
+            status = sift_rs_f2a_l1_days_read(blk.add((ndr.day_off - base) as usize), ndr.day_len, days, &mut ok);
         }
         if status.is_ok() && ok && (ndr.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
             if (&*days).n > 0 {
@@ -357,11 +315,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
                             break;
                         }
                         status = project_cube_to_shape(
-                            &mut sift_pg_base::guard::opt_slice_mut(
-                                ex.months.e,
-                                ex.months.n as usize,
-                            )[j]
-                                .cube,
+                            &mut sift_pg_base::guard::opt_slice_mut(ex.months.e, ex.months.n as usize)[j].cube,
                             l1_sh,
                         );
                     }
@@ -414,9 +368,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             l2r.excl = core::mem::take(&mut tables.excl);
             return Ok(true);
         }
-        if let Err(e) =
-            sift_rs_f2a_scope_sub_state_init(l2, all.shape, has_time, dual_excl, null_filt)
-        {
+        if let Err(e) = sift_rs_f2a_scope_sub_state_init(l2, all.shape, has_time, dual_excl, null_filt) {
             let mut all_drop = all;
             sift_scube_free(&mut all_drop);
             return Err(e);
@@ -457,13 +409,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
                 else {
                     return Ok(false);
                 };
-                let res = sift_rs_f2a_smonth_merge_cube(
-                    &mut l2r.months,
-                    l2r.shape,
-                    cell.month_id,
-                    &mc,
-                    ptr::null(),
-                );
+                let res = sift_rs_f2a_smonth_merge_cube(&mut l2r.months, l2r.shape, cell.month_id, &mc, ptr::null());
                 sift_scube_free(&mut mc);
                 res?;
             }

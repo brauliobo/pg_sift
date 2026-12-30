@@ -2,10 +2,7 @@
 
 use crate::popcount_u64;
 
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 macro_rules! binary_kernel {
     ($name:ident, $features:literal, $lanes:literal, $load:ident, $store:ident, $op:expr, $scalar:ident) => {
         /// # Safety
@@ -13,9 +10,8 @@ macro_rules! binary_kernel {
         #[inline(never)]
         #[target_feature(enable = $features)]
         pub unsafe fn $name(dst: &mut [u64], a: &[u64], b: &[u64]) {
-            let block = |d: &mut [u64; $lanes], a: &[u64; $lanes], b: &[u64; $lanes]| {
-                $store(d, $op($load(a), $load(b)))
-            };
+            let block =
+                |d: &mut [u64; $lanes], a: &[u64; $lanes], b: &[u64; $lanes]| $store(d, $op($load(a), $load(b)));
             zip_chunks(dst, a, b, block, $scalar);
         }
     };
@@ -28,25 +24,20 @@ mod x86;
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 pub use neon::{
-    bits_and_count_neon, bits_and_neon, bits_andnot_neon, bits_count_neon, bits_or_neon,
-    bits_to_flags_neon, bits_to_idx_neon, bytes_to_bits_neon, count_nonzero_u8_neon,
-    mask_to_sel16_neon,
+    bits_and_count_neon, bits_and_neon, bits_andnot_neon, bits_count_neon, bits_or_neon, bits_to_flags_neon,
+    bits_to_idx_neon, bytes_to_bits_neon, count_nonzero_u8_neon, mask_to_sel16_neon,
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use x86::{
-    bits_and_avx2, bits_and_avx512, bits_and_count_avx2, bits_and_count_avx512, bits_andnot_avx2,
-    bits_andnot_avx512, bits_count_avx2, bits_count_avx512, bits_or_avx2, bits_or_avx512,
-    bits_to_flags_avx2, bits_to_flags_avx512, bits_to_idx_avx2, bits_to_idx_avx512,
-    bitscatter_valid_avx2, bytes_to_bits_avx2, bytes_to_bits_avx512, count_nonzero_u8_avx2,
-    count_nonzero_u8_avx512, mask_to_sel16_avx2, mask_to_sel16_avx512,
+    bits_and_avx2, bits_and_avx512, bits_and_count_avx2, bits_and_count_avx512, bits_andnot_avx2, bits_andnot_avx512,
+    bits_count_avx2, bits_count_avx512, bits_or_avx2, bits_or_avx512, bits_to_flags_avx2, bits_to_flags_avx512,
+    bits_to_idx_avx2, bits_to_idx_avx512, bitscatter_valid_avx2, bytes_to_bits_avx2, bytes_to_bits_avx512,
+    count_nonzero_u8_avx2, count_nonzero_u8_avx512, mask_to_sel16_avx2, mask_to_sel16_avx512,
 };
 
 /// For each byte `m in 0..256`, `LUT_POS[m][j]` is the bit index of the `j`-th
 /// set bit of `m` (0 for `j >= popcount(m)`).
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(super) const LUT_POS: [[u8; 8]; 256] = {
     let mut table = [[0u8; 8]; 256];
     let mut m = 0usize;
@@ -68,11 +59,7 @@ pub(super) const LUT_POS: [[u8; 8]; 256] = {
 #[inline(always)]
 pub(super) fn tail_mask(n: usize) -> u64 {
     let rem = n & 63;
-    if rem == 0 {
-        u64::MAX
-    } else {
-        (1u64 << rem) - 1
-    }
+    if rem == 0 { u64::MAX } else { (1u64 << rem) - 1 }
 }
 
 #[inline(always)]
@@ -80,11 +67,7 @@ pub(super) fn bits_from_slice(dense: &[u64], k: u32) -> u64 {
     let wi = (k >> 6) as usize;
     let sh = k & 63;
     let lo = dense.get(wi).copied().unwrap_or(0) >> sh;
-    if sh == 0 {
-        lo
-    } else {
-        lo | (dense.get(wi + 1).copied().unwrap_or(0) << (64 - sh))
-    }
+    if sh == 0 { lo } else { lo | (dense.get(wi + 1).copied().unwrap_or(0) << (64 - sh)) }
 }
 
 /// The words of `mask` that cover `n` rows, the bits past the last row cleared.
@@ -92,13 +75,7 @@ pub(super) fn bits_from_slice(dense: &[u64], k: u32) -> u64 {
 #[inline(always)]
 fn masked_words(mask: &[u64], n: usize) -> impl Iterator<Item = u64> + '_ {
     let words = n.div_ceil(64).min(mask.len());
-    mask[..words].iter().enumerate().map(move |(w, &word)| {
-        if w + 1 == words {
-            word & tail_mask(n)
-        } else {
-            word
-        }
-    })
+    mask[..words].iter().enumerate().map(move |(w, &word)| if w + 1 == words { word & tail_mask(n) } else { word })
 }
 
 /// Appends `at(bit)` for each set bit of `m` while `out` has room.
@@ -115,10 +92,7 @@ fn push_bits<T>(out: &mut [T], n: &mut usize, mut m: u64, at: impl Fn(u32) -> T)
 /// `first_of(word index)`. While 64 slots
 /// remain, a word with over `sparse` bits goes through `lane`, which stores the positions of one of its bytes into 8
 /// slots at a time; an all-ones word goes through it 8 times over.
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 fn select_bits<T, B: Copy>(
     words: impl Iterator<Item = u64>,
@@ -163,12 +137,7 @@ fn select_bits<T, B: Copy>(
 
 /// Expands the low bits of each `L`-bit group of `bits` into one `0`/`1` flag per row.
 #[inline(always)]
-fn flags_by<const L: usize>(
-    bits: &[u64],
-    n: usize,
-    flags: &mut [u8],
-    mut block: impl FnMut(u64, &mut [u8; L]),
-) {
+fn flags_by<const L: usize>(bits: &[u64], n: usize, flags: &mut [u8], mut block: impl FnMut(u64, &mut [u8; L])) {
     let n = n.min(flags.len());
     let (blocks, rest) = flags[..n].as_chunks_mut::<L>();
     let done = blocks.len() * L;
@@ -182,10 +151,7 @@ fn flags_by<const L: usize>(
 }
 
 /// Packs each `L`-byte group of `flags` into `B = L / 8` output bytes.
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 fn bytes_to_bits_by<const L: usize, const B: usize>(
     flags: &[u8],
@@ -333,16 +299,8 @@ pub fn mask_to_sel16_scalar(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
     k as u16
 }
 
-pub fn bitscatter_valid_scalar(
-    row_bits: &mut [u64],
-    dense_bits: &[u64],
-    valid_bits: &[u64],
-    nrows: u32,
-) {
-    let nwords = (nrows as usize)
-        .div_ceil(64)
-        .min(row_bits.len())
-        .min(valid_bits.len());
+pub fn bitscatter_valid_scalar(row_bits: &mut [u64], dense_bits: &[u64], valid_bits: &[u64], nrows: u32) {
+    let nwords = (nrows as usize).div_ceil(64).min(row_bits.len()).min(valid_bits.len());
     let last = tail_mask(nrows as usize);
     let mut k = 0u32;
     for w in 0..nwords {
@@ -354,8 +312,7 @@ pub fn bitscatter_valid_scalar(
         } else {
             let mut r = 0u64;
             while v != 0 {
-                let dbit =
-                    (dense_bits.get((k >> 6) as usize).copied().unwrap_or(0) >> (k & 63)) & 1;
+                let dbit = (dense_bits.get((k >> 6) as usize).copied().unwrap_or(0) >> (k & 63)) & 1;
                 r |= dbit << v.trailing_zeros();
                 k = k.wrapping_add(1);
                 v &= v - 1;

@@ -30,15 +30,15 @@
 //!   refresh with `part_gen`-scoped L1 coalescing (`8c7cdfadf9`) and scope
 //!   summary object assembly / refresh patching.
 
-pub mod cube_test_harness_world_records;
-pub mod cube_opt_v2_wire_types;
-pub mod cube_core_wire_types;
 pub mod abi_consts;
 pub mod abi_types_core;
 pub mod abi_types_io;
 pub mod abi_types_meta;
 pub mod abi_types_refresh;
 pub mod absorbed_alg;
+pub mod cube_core_wire_types;
+pub mod cube_opt_v2_wire_types;
+pub mod cube_test_harness_world_records;
 pub mod day_pack_policy;
 pub mod em_memo;
 pub mod ent_month;
@@ -92,18 +92,12 @@ pub(crate) mod lz4 {
     }
 
     /// Decompresses `src` into exact-sized `dst`, enforcing the LZ4 255:1 expansion bound.
-    pub(crate) fn decompress_exact(
-        host: &dyn Host,
-        src: &[u8],
-        dst: &mut [u8],
-    ) -> Result<(), SiftError> {
+    pub(crate) fn decompress_exact(host: &dyn Host, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         if dst.is_empty() {
             return Ok(());
         }
         if src.is_empty() || (dst.len() as u64) > (src.len() as u64).saturating_mul(255) {
-            return Err(SiftError::corrupt_data(
-                "LZ4 block violates 255:1 expansion bound",
-            ));
+            return Err(SiftError::corrupt_data("LZ4 block violates 255:1 expansion bound"));
         }
         host.lz4_decompress(src, dst)
     }

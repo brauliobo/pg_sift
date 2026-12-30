@@ -26,121 +26,29 @@ pub struct RewritePassDesc {
 
 /// Ordered 23-pass rewrite schedule matching `src/agg/plan/cte_rewrite.c`.
 pub(crate) const REWRITE_PASSES: [RewritePassDesc; 23] = [
-    RewritePassDesc {
-        pass_id: 0,
-        role: ROLE_PRICED,
-        required_features: FEAT_SUBLINK,
-    },
-    RewritePassDesc {
-        pass_id: 1,
-        role: ROLE_ROWS,
-        required_features: FEAT_SUBLINK,
-    },
-    RewritePassDesc {
-        pass_id: 2,
-        role: ROLE_ROWS,
-        required_features: 0,
-    },
-    RewritePassDesc {
-        pass_id: 3,
-        role: ROLE_ROWS,
-        required_features: 0,
-    },
-    RewritePassDesc {
-        pass_id: 4,
-        role: ROLE_PRICED,
-        required_features: FEAT_CTE | FEAT_SUBLINK,
-    },
-    RewritePassDesc {
-        pass_id: 5,
-        role: ROLE_ROWS,
-        required_features: FEAT_SUBQUERY,
-    },
-    RewritePassDesc {
-        pass_id: 6,
-        role: ROLE_PRICED,
-        required_features: FEAT_LATERAL | FEAT_SUBQUERY | FEAT_LEFT_JOIN,
-    },
-    RewritePassDesc {
-        pass_id: 7,
-        role: ROLE_PRICED,
-        required_features: FEAT_LATERAL | FEAT_LEFT_JOIN,
-    },
-    RewritePassDesc {
-        pass_id: 8,
-        role: ROLE_PRICED,
-        required_features: 0,
-    },
-    RewritePassDesc {
-        pass_id: 9,
-        role: ROLE_PRICED,
-        required_features: FEAT_SUBLINK,
-    },
-    RewritePassDesc {
-        pass_id: 10,
-        role: ROLE_PRICED,
-        required_features: FEAT_SUBLINK,
-    },
-    RewritePassDesc {
-        pass_id: 11,
-        role: ROLE_PRICED,
-        required_features: FEAT_SUBLINK,
-    },
-    RewritePassDesc {
-        pass_id: 12,
-        role: ROLE_PRICED,
-        required_features: FEAT_LEFT_JOIN,
-    },
-    RewritePassDesc {
-        pass_id: 13,
-        role: ROLE_PRICED,
-        required_features: 0,
-    },
-    RewritePassDesc {
-        pass_id: 14,
-        role: ROLE_PRICED,
-        required_features: FEAT_LATERAL,
-    },
-    RewritePassDesc {
-        pass_id: 15,
-        role: ROLE_PRICED,
-        required_features: FEAT_CTE | FEAT_SETOPS,
-    },
-    RewritePassDesc {
-        pass_id: 16,
-        role: ROLE_PRICED,
-        required_features: FEAT_SETOPS,
-    },
-    RewritePassDesc {
-        pass_id: 17,
-        role: ROLE_PRICED,
-        required_features: FEAT_WINDOW,
-    },
-    RewritePassDesc {
-        pass_id: 18,
-        role: ROLE_PRICED,
-        required_features: FEAT_WINDOW | FEAT_DISTINCT,
-    },
-    RewritePassDesc {
-        pass_id: 19,
-        role: ROLE_KEYS,
-        required_features: 0,
-    },
-    RewritePassDesc {
-        pass_id: 20,
-        role: ROLE_ROWS,
-        required_features: 0,
-    },
-    RewritePassDesc {
-        pass_id: 21,
-        role: ROLE_SCOPE,
-        required_features: FEAT_SUBLINK,
-    },
-    RewritePassDesc {
-        pass_id: 22,
-        role: ROLE_PRICED,
-        required_features: FEAT_DISTINCT,
-    },
+    RewritePassDesc { pass_id: 0, role: ROLE_PRICED, required_features: FEAT_SUBLINK },
+    RewritePassDesc { pass_id: 1, role: ROLE_ROWS, required_features: FEAT_SUBLINK },
+    RewritePassDesc { pass_id: 2, role: ROLE_ROWS, required_features: 0 },
+    RewritePassDesc { pass_id: 3, role: ROLE_ROWS, required_features: 0 },
+    RewritePassDesc { pass_id: 4, role: ROLE_PRICED, required_features: FEAT_CTE | FEAT_SUBLINK },
+    RewritePassDesc { pass_id: 5, role: ROLE_ROWS, required_features: FEAT_SUBQUERY },
+    RewritePassDesc { pass_id: 6, role: ROLE_PRICED, required_features: FEAT_LATERAL | FEAT_SUBQUERY | FEAT_LEFT_JOIN },
+    RewritePassDesc { pass_id: 7, role: ROLE_PRICED, required_features: FEAT_LATERAL | FEAT_LEFT_JOIN },
+    RewritePassDesc { pass_id: 8, role: ROLE_PRICED, required_features: 0 },
+    RewritePassDesc { pass_id: 9, role: ROLE_PRICED, required_features: FEAT_SUBLINK },
+    RewritePassDesc { pass_id: 10, role: ROLE_PRICED, required_features: FEAT_SUBLINK },
+    RewritePassDesc { pass_id: 11, role: ROLE_PRICED, required_features: FEAT_SUBLINK },
+    RewritePassDesc { pass_id: 12, role: ROLE_PRICED, required_features: FEAT_LEFT_JOIN },
+    RewritePassDesc { pass_id: 13, role: ROLE_PRICED, required_features: 0 },
+    RewritePassDesc { pass_id: 14, role: ROLE_PRICED, required_features: FEAT_LATERAL },
+    RewritePassDesc { pass_id: 15, role: ROLE_PRICED, required_features: FEAT_CTE | FEAT_SETOPS },
+    RewritePassDesc { pass_id: 16, role: ROLE_PRICED, required_features: FEAT_SETOPS },
+    RewritePassDesc { pass_id: 17, role: ROLE_PRICED, required_features: FEAT_WINDOW },
+    RewritePassDesc { pass_id: 18, role: ROLE_PRICED, required_features: FEAT_WINDOW | FEAT_DISTINCT },
+    RewritePassDesc { pass_id: 19, role: ROLE_KEYS, required_features: 0 },
+    RewritePassDesc { pass_id: 20, role: ROLE_ROWS, required_features: 0 },
+    RewritePassDesc { pass_id: 21, role: ROLE_SCOPE, required_features: FEAT_SUBLINK },
+    RewritePassDesc { pass_id: 22, role: ROLE_PRICED, required_features: FEAT_DISTINCT },
 ];
 
 /// Returns the pass descriptor for `idx`, or `None` past the end.
@@ -226,26 +134,15 @@ pub fn hybrid_par_shape_ok(
 
 /// Parallel hybrid scan worker divisor and scaled rows/costs (`src/agg/hybrid/par_plan.c`).
 #[inline]
-pub fn hybrid_par_scale(
-    nworkers: i32,
-    leader_participation: bool,
-    cost: f64,
-    rows: f64,
-) -> (f64, f64, f64) {
-    let eff = if leader_participation {
-        f64::from(nworkers)
-    } else {
-        f64::from((nworkers - 1).max(0))
-    };
+pub fn hybrid_par_scale(nworkers: i32, leader_participation: bool, cost: f64, rows: f64) -> (f64, f64, f64) {
+    let eff = if leader_participation { f64::from(nworkers) } else { f64::from((nworkers - 1).max(0)) };
     let divisor = 1.0 + eff * 0.7;
     (rows / divisor, (cost * 0.1) / divisor, cost / divisor)
 }
 
 /// Narrows `[lo, hi)` by a btree strategy `1=<, 2=<=, 3==, 4=>=, 5=>` (`src/agg/fuse/keys.c`).
 pub fn fuse_narrow_bound(strategy: i32, v: i64, lo: &mut i64, hi: &mut i64) -> bool {
-    if !(1..=5).contains(&strategy)
-        || (v == i64::MAX && (strategy == 3 || strategy == 2 || strategy == 5))
-    {
+    if !(1..=5).contains(&strategy) || (v == i64::MAX && (strategy == 3 || strategy == 2 || strategy == 5)) {
         return false;
     }
     if strategy >= 3 {
@@ -315,17 +212,11 @@ pub fn const_key_same_set_presence(set_masks: &[u32], bit_a: i32, bit_b: i32) ->
     }
     let ma = 1u32 << (bit_a as u32);
     let mb = 1u32 << (bit_b as u32);
-    set_masks
-        .iter()
-        .all(|&sm| ((sm & ma) != 0) == ((sm & mb) != 0))
+    set_masks.iter().all(|&sm| ((sm & ma) != 0) == ((sm & mb) != 0))
 }
 
 /// Path cost evaluated at `k` rows (`pathlist_normal_cost` in `src/agg/plan/arm_note.c`).
 #[inline]
 pub fn path_cost_at_k(startup: f64, total: f64, rows: f64, k: f64) -> f64 {
-    if k < 0.0 {
-        total
-    } else {
-        startup + (total - startup) * (k / rows.max(1.0)).min(1.0)
-    }
+    if k < 0.0 { total } else { startup + (total - startup) * (k / rows.max(1.0)).min(1.0) }
 }

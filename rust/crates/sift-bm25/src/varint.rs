@@ -33,11 +33,7 @@ pub fn get_varint_u32(src: &[u8]) -> Option<(u32, usize)> {
 /// Encodes a 24-bit unsigned integer in little-endian (`sift_put_u24`).
 #[inline]
 pub const fn put_u24(v: u32) -> [u8; 3] {
-    [
-        (v & 0xFF) as u8,
-        ((v >> 8) & 0xFF) as u8,
-        ((v >> 16) & 0xFF) as u8,
-    ]
+    [(v & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, ((v >> 16) & 0xFF) as u8]
 }
 
 /// Decodes a 24-bit unsigned integer in little-endian (`sift_get_u24`).
@@ -62,9 +58,7 @@ fn load_tail(p: &[u8]) -> u64 {
     if n >= 4 {
         load_le4(p) | (load_le4(&p[n - 4..]) << (8 * (n - 4)))
     } else {
-        u64::from(p[0])
-            | (u64::from(p[n / 2]) << (8 * (n / 2)))
-            | (u64::from(p[n - 1]) << (8 * (n - 1)))
+        u64::from(p[0]) | (u64::from(p[n / 2]) << (8 * (n / 2))) | (u64::from(p[n - 1]) << (8 * (n - 1)))
     }
 }
 

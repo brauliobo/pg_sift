@@ -2,13 +2,10 @@ use crate::abi::bm::SiftConnStampC;
 use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::bm25::SiftSegEntry;
 use crate::conn::decl::sift_conn_specs_free;
-use crate::conn::fill_found::{
-    sift_conn_probe_cheaper, sift_fill_list_limit, sift_rs_conn_stale_one,
-};
+use crate::conn::fill_found::{sift_conn_probe_cheaper, sift_fill_list_limit, sift_rs_conn_stale_one};
 use crate::conn::keys_probe::sift_rs_conn_keyset_load;
 use crate::conn::{
-    SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnGenC, SiftConnSpecsC, sift_rs_conn_gen,
-    sift_rs_conn_take,
+    SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnGenC, SiftConnSpecsC, sift_rs_conn_gen, sift_rs_conn_take,
 };
 use crate::consts::{SIFT_CONN_MAX_CONNECTIONS, SIFT_SEG_UNIT};
 use crate::seg::SiftColSegmentC;
@@ -29,11 +26,7 @@ const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
 use crate::conn::pg::cpg;
 use crate::conn::pg::walk::sift_r3_conn_wbuf_rows;
 fn cstr(p: *const c_char) -> &'static str {
-    if p.is_null() {
-        ""
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("")
-    }
+    if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
 }
 fn conn_specs(index: *mut HostRel) -> Result<*mut SiftConnSpecsC, SiftError> {
     unsafe { crate::conn::pg::io::conn_specs_impl(index) }
@@ -58,16 +51,8 @@ fn connect_each(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_conn_lifecycle(
-    mode: c_int,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<(), SiftError> {
-    let h = if mode == 2 {
-        unsafe { cpg::open_table_of(index)? }
-    } else {
-        heap
-    };
+pub unsafe fn sift_rs_conn_lifecycle(mode: c_int, heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
+    let h = if mode == 2 { unsafe { cpg::open_table_of(index)? } } else { heap };
     let step = (|| -> Result<(), SiftError> {
         if mode == 0 || mode == 2 {
             let s = conn_specs(index)?;
@@ -86,8 +71,7 @@ pub unsafe fn sift_rs_conn_lifecycle(
         Ok(())
     })();
     if mode == 2 {
-        let cl_res =
-            unsafe { crate::root::pg_callbacks::table_close(h, crate::abi::consts::NO_LOCK) };
+        let cl_res = unsafe { crate::root::pg_callbacks::table_close(h, crate::abi::consts::NO_LOCK) };
         step?;
         return cl_res;
     }
@@ -175,8 +159,7 @@ pub unsafe fn sift_rs_conn_find(
     let sn = unsafe { (*specs).n.max(0) as usize };
     for ci in 0..sn {
         let sp = unsafe { &*(*specs).c[ci] };
-        if let Some((found_col, pidx)) =
-            unsafe { cpg::connection_keys(heap, index, sp, fk, parent_relid, parent_key)? }
+        if let Some((found_col, pidx)) = unsafe { cpg::connection_keys(heap, index, sp, fk, parent_relid, parent_key)? }
         {
             if found_col >= 0 {
                 *found_out = found_col;
@@ -233,9 +216,8 @@ pub unsafe fn sift_rs_conn_enable(
     let (has_children, tag_ok) = unsafe { cpg::check_key_for_enable(heap, index, tag_att)? };
     if has_children {
         let mut cgen = SiftConnGenC::default();
-        let ok = sift_pg_base::guard::result_out(false, |output| unsafe {
-            sift_rs_conn_gen(index, &mut cgen, output)
-        })?;
+        let ok =
+            sift_pg_base::guard::result_out(false, |output| unsafe { sift_rs_conn_gen(index, &mut cgen, output) })?;
         if ok && tag_ok {
             unsafe { *out_lineage = cgen.lineage };
             return Ok(());
@@ -274,17 +256,11 @@ pub unsafe fn sift_rs_conn_horizon(index: *mut HostRel, out_hz: *mut u32) -> Res
         Ok(())
     }
 }
-pub unsafe fn sift_rs_conn_fill_srf(
-    index: *mut HostRel,
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_conn_fill_srf(index: *mut HostRel, fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe { cpg::init_fill_srf(fcinfo)? };
     let specs = conn_specs(index)?;
-    let nspecs = if specs.is_null() {
-        0usize
-    } else {
-        unsafe { (*specs).n.max(0) as usize }.min(SIFT_CONN_MAX_CONNECTIONS)
-    };
+    let nspecs =
+        if specs.is_null() { 0usize } else { unsafe { (*specs).n.max(0) as usize }.min(SIFT_CONN_MAX_CONNECTIONS) };
     let mut segments = 0i64;
     let mut filled = [0i64; SIFT_CONN_MAX_CONNECTIONS];
     if nspecs > 0 {
@@ -327,14 +303,7 @@ pub unsafe fn sift_rs_conn_fill_one(
     probing_out: &mut bool,
 ) -> Result<(), SiftError> {
     let why: c_int = sift_pg_base::guard::result_out(0, |output| unsafe {
-        sift_rs_conn_take(
-            parent.cast(),
-            pindex.cast(),
-            snap,
-            stamp_out,
-            ptr::null_mut(),
-            output,
-        )
+        sift_rs_conn_take(parent.cast(), pindex.cast(), snap, stamp_out, ptr::null_mut(), output)
     })?;
     if why != SIFT_CONN_OK {
         return Ok(());
@@ -373,11 +342,7 @@ pub unsafe fn sift_rs_conn_stale_check(
             if !(*vouches.add(i)) {
                 continue;
             }
-            let st = if (i as i32) < seg_nconn {
-                *seg_conn.add(i)
-            } else {
-                SiftConnStampC::default()
-            };
+            let st = if (i as i32) < seg_nconn { *seg_conn.add(i) } else { SiftConnStampC::default() };
             let mut one = false;
             sift_rs_conn_stale_one(
                 (*heaps.add(i)).cast(),

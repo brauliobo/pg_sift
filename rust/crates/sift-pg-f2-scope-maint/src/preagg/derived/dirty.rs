@@ -32,11 +32,7 @@ pub unsafe fn sift_derived_range_has_dirty(bits: *const u64, start: u32, span: u
 fn push_dirty_range(split: &mut SiftPreaggSplitOut, item: SiftPreaggDirtyRange) {
     unsafe {
         if split.ndirty == split.dirty_cap {
-            let next = if split.dirty_cap == 0 {
-                16
-            } else {
-                split.dirty_cap * 2
-            };
+            let next = if split.dirty_cap == 0 { 16 } else { split.dirty_cap * 2 };
             let dst = {
                 let p = host_alloc_array::<SiftPreaggDirtyRange>(next as usize, false);
                 if !split.dirty.is_null() && split.ndirty > 0 {
@@ -94,12 +90,7 @@ pub(crate) unsafe fn sift_derived_split_bisect(
             ranges[best_idx].end = mid;
             push_dirty_range(
                 sp,
-                SiftPreaggDirtyRange {
-                    part_idx: orig.part_idx,
-                    first: mid,
-                    end: orig.end,
-                    prior_idx: orig.prior_idx,
-                },
+                SiftPreaggDirtyRange { part_idx: orig.part_idx, first: mid, end: orig.end, prior_idx: orig.prior_idx },
             );
         }
     }

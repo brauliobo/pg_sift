@@ -18,12 +18,7 @@ pub struct FastPipe {
 }
 impl Default for FastPipe {
     fn default() -> Self {
-        Self {
-            pl: 0,
-            sc: [0; FAST_NSC],
-            pipe: VK_NULL,
-            used: 0,
-        }
+        Self { pl: 0, sc: [0; FAST_NSC], pipe: VK_NULL, used: 0 }
     }
 }
 #[derive(Default, Debug)]
@@ -336,8 +331,7 @@ pub const CLOCK_MONOTONIC: c_int = 1;
 pub use sift_pg_base::abi::consts::{SIG_BLOCK, SIG_SETMASK};
 unsafe extern "C" {
     #[link_name = "dlsym"]
-    pub fn dlsym_gipa(handle: *mut c_void, symbol: *const c_char)
-    -> Option<PfnGetInstanceProcAddr>;
+    pub fn dlsym_gipa(handle: *mut c_void, symbol: *const c_char) -> Option<PfnGetInstanceProcAddr>;
     pub fn dlerror() -> *const c_char;
     pub fn clock_gettime(clk_id: c_int, tp: *mut Timespec) -> c_int;
     pub fn sift_vk_spv_shader(idx: c_int, bytes_out: *mut usize) -> *const u32;

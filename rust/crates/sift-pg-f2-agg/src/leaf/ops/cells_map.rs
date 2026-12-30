@@ -1,7 +1,5 @@
 use crate::consts::ASRC_MEAS;
-use crate::preagg::cells::{
-    CCellsAggInfo, CPreaggCellsView, CSiftPreaggDistRef, CSiftPreaggMeasure,
-};
+use crate::preagg::cells::{CCellsAggInfo, CPreaggCellsView, CSiftPreaggDistRef, CSiftPreaggMeasure};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftKeyDict;
 use crate::source::totals::CAggAcc;
@@ -15,9 +13,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{
-    pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_pfree,
-};
+use sift_pg_f2_storage::storage::leaf::{pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_pfree};
 use sift_pg_table::col::api::SiftColSchema;
 pub(crate) unsafe fn sift_f2e_pg_cells_f64_sum_acc(hi: f64, lo: f64, n: i64, out: *mut CAggAcc) {
     let _a = unsafe { leaf::preaggregate::GroupAccOfF64Sum::new(hi, lo, n, out.cast()).query() };
@@ -101,9 +97,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_line_acc(
     out: *mut CAggAcc,
 ) -> bool {
     let (pb_m, pm_m) = (pb.cast_mut(), pm.cast_mut());
-    let a = unsafe {
-        leaf::preaggregate::AggLinearFits::new(j, pb_m.cast(), pm_m.cast(), out.cast()).query()
-    };
+    let a = unsafe { leaf::preaggregate::AggLinearFits::new(j, pb_m.cast(), pm_m.cast(), out.cast()).query() };
     a.flag0
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_hll_acc<R>(
@@ -114,13 +108,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_hll_acc<R>(
     out: *mut CAggAcc,
 ) -> bool {
     let (pb_m, gran_m, r_m) = (pb.cast_mut(), gran.cast_mut(), r.cast_mut());
-    let mut a = leaf::preaggregate::PreaggSketchMerge::new(
-        sk_idx,
-        pb_m.cast(),
-        gran_m.cast(),
-        r_m.cast(),
-        out.cast(),
-    );
+    let mut a = leaf::preaggregate::PreaggSketchMerge::new(sk_idx, pb_m.cast(), gran_m.cast(), r_m.cast(), out.cast());
     pg_try(|eb| unsafe { a.call(eb) }).is_ok() && a.flag0
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
@@ -133,14 +121,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
 ) -> bool {
     let pb_m = pb.cast_mut();
     let a = unsafe {
-        leaf::preaggregate::PreaggCondLookup::new(
-            granule,
-            cell_idx,
-            u32::from(sidx),
-            pb_m.cast(),
-            meas.cast(),
-        )
-        .query()
+        leaf::preaggregate::PreaggCondLookup::new(granule, cell_idx, u32::from(sidx), pb_m.cast(), meas.cast()).query()
     };
     if a.flag0 {
         *rc = a.value0;
@@ -172,12 +153,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_dist_batch_read(
     payloads: *mut *const u8,
 ) -> bool {
     let (gran_m, refs_m) = (gran.cast_mut(), refs.cast_mut());
-    let mut a = leaf::preaggregate::PreaggGranDistBatchRead::new(
-        ncells,
-        gran_m.cast(),
-        refs_m.cast(),
-        payloads.cast(),
-    );
+    let mut a = leaf::preaggregate::PreaggGranDistBatchRead::new(ncells, gran_m.cast(), refs_m.cast(), payloads.cast());
     pg_try(|eb| unsafe { a.call(eb) }).is_ok()
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
@@ -188,10 +164,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
     acc_out: &mut *mut CAggAcc,
 ) -> bool {
     unsafe {
-        let mut a0 = leaf::preaggregate::Spec {
-            arg0: pa,
-            ..Default::default()
-        };
+        let mut a0 = leaf::preaggregate::Spec { arg0: pa, ..Default::default() };
         let _ = pg_try(|eb| a0.call(eb));
         let mut a2 = leaf::preaggregate::Vec::new(pa);
         let _ = pg_try(|eb| a2.call(eb));
@@ -238,10 +211,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_mult_scale<G>(
     mult_out: &mut u32,
 ) -> bool {
     let (pb_m, cd_m, grp_m) = (pb.cast_mut(), cd.cast_mut(), grp.cast_mut());
-    let a = unsafe {
-        leaf::preaggregate::AggPreaggScopeCellMult::new(pb_m.cast(), cd_m.cast(), grp_m.cast())
-            .query()
-    };
+    let a = unsafe { leaf::preaggregate::AggPreaggScopeCellMult::new(pb_m.cast(), cd_m.cast(), grp_m.cast()).query() };
     *mult_out = a.value0 as u32;
     true
 }
@@ -252,15 +222,8 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_scale(
     mult: u32,
 ) -> bool {
     let (pb_m, pa_m) = (pb.cast_mut(), pa.cast_mut());
-    let a = unsafe {
-        leaf::preaggregate::AggPreaggScopeScaleCell::new(
-            mult,
-            pb_m.cast(),
-            pa_m.cast(),
-            acc.cast(),
-        )
-        .query()
-    };
+    let a =
+        unsafe { leaf::preaggregate::AggPreaggScopeScaleCell::new(mult, pb_m.cast(), pa_m.cast(), acc.cast()).query() };
     a.flag0
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
@@ -269,11 +232,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
     ndims_out: &mut c_int,
 ) -> bool {
     unsafe {
-        let a0 = leaf::preaggregate::Spec {
-            arg0: pa.cast_mut(),
-            ..Default::default()
-        }
-        .query();
+        let a0 = leaf::preaggregate::Spec { arg0: pa.cast_mut(), ..Default::default() }.query();
         let nd = a0.index2;
         *ndims_out = nd;
         let star = a0.arg3;
@@ -357,11 +316,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
                 continue;
             }
             let al = agg_leaves[j];
-            let p = if al < 0 {
-                -1
-            } else {
-                i32::from(opt_slice(cols, al as usize + 1)[al as usize].parent)
-            };
+            let p = if al < 0 { -1 } else { i32::from(opt_slice(cols, al as usize + 1)[al as usize].parent) };
             let spec_m = spec_p.cast_mut();
             let aj = leaf::preaggregate::AggClass {
                 index0: 3,
@@ -372,16 +327,11 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
                 ..Default::default()
             }
             .query();
-            if ac.arg.jmember == 0 || p < 0 || (parent >= 0 && p != parent) || aj.oid1 != ASRC_MEAS
-            {
+            if ac.arg.jmember == 0 || p < 0 || (parent >= 0 && p != parent) || aj.oid1 != ASRC_MEAS {
                 return false;
             }
             parent = p;
-            let mp = leaf::preaggregate::AggMemberPath::new(
-                i32::from(ac.arg.jmember),
-                spec_p.cast_mut(),
-            )
-            .query();
+            let mp = leaf::preaggregate::AggMemberPath::new(i32::from(ac.arg.jmember), spec_p.cast_mut()).query();
             let path = mp.arg0;
             let plen = pg_list_len(path.cast());
             let last = pg_list_nth(path.cast(), plen - 1);
@@ -411,11 +361,7 @@ pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
         let dict_base: *const CSiftKeyDict = a1.arg2.cast();
         *cd_out = core::ptr::with_exposed_provenance::<CSiftPreaggCubeDesc>(a1.value2 as usize);
         *map_dim_out = map_dim;
-        *dict_out = if map_dim >= 0 {
-            dict_base.add(map_dim as usize)
-        } else {
-            ptr::null()
-        };
+        *dict_out = if map_dim >= 0 { dict_base.add(map_dim as usize) } else { ptr::null() };
         *naggs_out = (&*spec_p).naggs;
     }
 }
@@ -435,12 +381,7 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
         } else {
             opt_slice(key_bytes.cast::<u8>(), key_len as usize)
         };
-        let (pb_m, spec_m, cd_m, grp_m) = (
-            pb_p.cast_mut(),
-            spec_p.cast_mut(),
-            cd.cast_mut(),
-            grp.cast_mut(),
-        );
+        let (pb_m, spec_m, cd_m, grp_m) = (pb_p.cast_mut(), spec_p.cast_mut(), cd.cast_mut(), grp.cast_mut());
         let mut matched = false;
         for j in 0..naggs {
             let mut aj = leaf::preaggregate::AggClass {
@@ -483,6 +424,13 @@ pub(crate) unsafe fn sift_f2e_pg_preagg_merge_cells<G>(
     acc: *const CAggAcc,
 ) {
     let (pb_m, gran_m, cells_m, acc_m) = (pb.cast_mut(), gran.cast_mut(), cells.cast_mut(), acc.cast_mut());
-    let mut a = leaf::preaggregate::AggPreaggMergeCells::new(ncells, pa.cast(), pb_m.cast(), gran_m.cast(), cells_m.cast(), acc_m.cast());
+    let mut a = leaf::preaggregate::AggPreaggMergeCells::new(
+        ncells,
+        pa.cast(),
+        pb_m.cast(),
+        gran_m.cast(),
+        cells_m.cast(),
+        acc_m.cast(),
+    );
     let _ = pg_try(|eb| unsafe { a.call(eb) });
 }

@@ -4,22 +4,21 @@
 use sift_host::SiftError;
 
 use super::{
-    AosCellLayout, DecodeScratch, compact_aos, ensure_len, write_dist_at, write_five_bins_le,
-    write_measure_at, write_measures_into_aos,
+    AosCellLayout, DecodeScratch, compact_aos, ensure_len, write_dist_at, write_five_bins_le, write_measure_at,
+    write_measures_into_aos,
 };
 use crate::soa::codec::{
     SIFT_SOA_MEAS_FLOAT_SOA, SIFT_SOA_MEAS_IS_FLOAT, get_bitmap_counted, get_sub_vec, skip_sub_vec,
 };
 use crate::soa::float::{
-    bitmap_count_and_select_ranks, get_sub_vec_sparse, peek_sub_vec_const,
-    unpack_float_meas_sparse_scratch,
+    bitmap_count_and_select_ranks, get_sub_vec_sparse, peek_sub_vec_const, unpack_float_meas_sparse_scratch,
 };
 use crate::soa::pack::{SIFT_SOA_STR_BINS, SIFT_SOA_STR_ROWS, str_meas};
 use crate::soa::prune::SoaDecodeStats;
 use crate::soa_read::{DecodedStreamEntry, resolve_stream_fast, unpack_meas_stream_scratch};
 use crate::wire::{
-    PreaggCubeDesc, PreaggDistRef, PreaggMeasure, SIFT_PAG_NBINS, SIFT_PDIST_INLINE_I64,
-    SIFT_PDIST_INLINE_U32, Span, corrupt,
+    PreaggCubeDesc, PreaggDistRef, PreaggMeasure, SIFT_PAG_NBINS, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, Span,
+    corrupt,
 };
 
 /// Decodes 4 (when `elide_b.is_some()`) or 5 bin sub-vectors into `bv` (`5 * np`) and writes
@@ -49,18 +48,11 @@ pub(crate) fn decode_five_bins_flat(
     assert!(
         aos_blk.len() == out_n * csize
             && csize >= bins_off + 20
-            && if totals_sparse {
-                sel.is_some() && totals.len() >= out_n
-            } else {
-                totals.len() >= n
-            }
+            && if totals_sparse { sel.is_some() && totals.len() >= out_n } else { totals.len() >= n }
     );
     #[inline(always)]
     fn write_elided<const EB: usize>(dst: &mut [u8], v: [u64; 4], tot: u64) -> bool {
-        let sum = v[0]
-            .wrapping_add(v[1])
-            .wrapping_add(v[2])
-            .wrapping_add(v[3]);
+        let sum = v[0].wrapping_add(v[1]).wrapping_add(v[2]).wrapping_add(v[3]);
         if sum > tot || tot - sum > u64::from(u32::MAX) {
             return false;
         }
@@ -77,23 +69,22 @@ pub(crate) fn decode_five_bins_flat(
         true
     }
     let nstreams = SIFT_PAG_NBINS - usize::from(elide_b.is_some());
-    let decode_streams =
-        |sp: &mut Span<'_>, bv: &mut Vec<u64>, stride: usize, sel_p: Option<&[u32]>| -> bool {
-            let len = nstreams * stride;
-            if bv.len() < len {
-                bv.resize(len, 0);
+    let decode_streams = |sp: &mut Span<'_>, bv: &mut Vec<u64>, stride: usize, sel_p: Option<&[u32]>| -> bool {
+        let len = nstreams * stride;
+        if bv.len() < len {
+            bv.resize(len, 0);
+        }
+        for stream in bv[..len].chunks_exact_mut(stride) {
+            let ok = match sel_p {
+                Some(s) => get_sub_vec_sparse(sp, np, false, s, stream),
+                None => get_sub_vec(sp, np, false, stream),
+            };
+            if !ok {
+                return false;
             }
-            for stream in bv[..len].chunks_exact_mut(stride) {
-                let ok = match sel_p {
-                    Some(s) => get_sub_vec_sparse(sp, np, false, s, stream),
-                    None => get_sub_vec(sp, np, false, stream),
-                };
-                if !ok {
-                    return false;
-                }
-            }
-            true
-        };
+        }
+        true
+    };
     if let Some(sel_sl) = sel
         && sel_sl.len() * 2 < np
     {
@@ -137,33 +128,14 @@ pub(crate) fn decode_five_bins_flat(
         if !decode_streams(sp, bv, k, Some(&sel_p)) {
             return false;
         }
-        let (a, b, c, d, e) = (
-            &bv[..k],
-            &bv[k..2 * k],
-            &bv[2 * k..3 * k],
-            &bv[3 * k..4 * k],
-            &bv[4 * k..nstreams * k],
-        );
+        let (a, b, c, d, e) = (&bv[..k], &bv[k..2 * k], &bv[2 * k..3 * k], &bv[3 * k..4 * k], &bv[4 * k..nstreams * k]);
         for (ki, &si_u) in sel_si.iter().enumerate() {
             let si = si_u as usize;
             let dst = &mut aos_blk[si * csize + bins_off..si * csize + bins_off + 20];
-            let tot = if totals_sparse {
-                totals[si]
-            } else {
-                totals[sel_sl[si] as usize]
-            };
+            let tot = if totals_sparse { totals[si] } else { totals[sel_sl[si] as usize] };
             let ok = match elide_b {
                 None => {
-                    write_five_bins_le(
-                        dst,
-                        [
-                            a[ki] as u32,
-                            b[ki] as u32,
-                            c[ki] as u32,
-                            d[ki] as u32,
-                            e[ki] as u32,
-                        ],
-                    );
+                    write_five_bins_le(dst, [a[ki] as u32, b[ki] as u32, c[ki] as u32, d[ki] as u32, e[ki] as u32]);
                     true
                 }
                 Some(0) => write_elided::<0>(dst, [a[ki], b[ki], c[ki], d[ki]], tot),
@@ -181,13 +153,8 @@ pub(crate) fn decode_five_bins_flat(
     if !decode_streams(sp, bv, np, None) {
         return false;
     }
-    let (a, b, c, d, e) = (
-        &bv[..np],
-        &bv[np..2 * np],
-        &bv[2 * np..3 * np],
-        &bv[3 * np..4 * np],
-        &bv[4 * np..nstreams * np],
-    );
+    let (a, b, c, d, e) =
+        (&bv[..np], &bv[np..2 * np], &bv[2 * np..3 * np], &bv[3 * np..4 * np], &bv[4 * np..nstreams * np]);
     macro_rules! run_bins {
         (|$dst:ident, $p:ident, $tot:ident| $body:expr) => {{
             if let Some(sel_sl) = sel {
@@ -201,8 +168,7 @@ pub(crate) fn decode_five_bins_flat(
                         if flag != 0 {
                             if is_sel {
                                 let $tot = if totals_sparse { totals[si] } else { totals[i] };
-                                let $dst =
-                                    &mut aos_blk[si * csize + bins_off..si * csize + bins_off + 20];
+                                let $dst = &mut aos_blk[si * csize + bins_off..si * csize + bins_off + 20];
                                 if $p >= np || !$body {
                                     return false;
                                 }
@@ -218,15 +184,9 @@ pub(crate) fn decode_five_bins_flat(
                     }
                 } else {
                     assert!(np == n);
-                    for (si, (cell, &idx_u)) in
-                        aos_blk.chunks_exact_mut(csize).zip(sel_sl).enumerate()
-                    {
+                    for (si, (cell, &idx_u)) in aos_blk.chunks_exact_mut(csize).zip(sel_sl).enumerate() {
                         let $p = idx_u as usize;
-                        let $tot = if totals_sparse {
-                            totals[si]
-                        } else {
-                            totals[$p]
-                        };
+                        let $tot = if totals_sparse { totals[si] } else { totals[$p] };
                         let $dst = &mut cell[bins_off..bins_off + 20];
                         if !$body {
                             return false;
@@ -237,11 +197,7 @@ pub(crate) fn decode_five_bins_flat(
                 && np < n
             {
                 let mut $p = 0usize;
-                for ((cell, &$tot), &flag) in aos_blk
-                    .chunks_exact_mut(csize)
-                    .zip(&totals[..n])
-                    .zip(&pres[..n])
-                {
+                for ((cell, &$tot), &flag) in aos_blk.chunks_exact_mut(csize).zip(&totals[..n]).zip(&pres[..n]) {
                     if flag != 0 {
                         let $dst = &mut cell[bins_off..bins_off + 20];
                         if $p >= np || !$body {
@@ -252,11 +208,7 @@ pub(crate) fn decode_five_bins_flat(
                 }
             } else {
                 assert!(np == n);
-                for ($p, (cell, &$tot)) in aos_blk
-                    .chunks_exact_mut(csize)
-                    .zip(&totals[..n])
-                    .enumerate()
-                {
+                for ($p, (cell, &$tot)) in aos_blk.chunks_exact_mut(csize).zip(&totals[..n]).enumerate() {
                     let $dst = &mut cell[bins_off..bins_off + 20];
                     if !$body {
                         return false;
@@ -268,16 +220,7 @@ pub(crate) fn decode_five_bins_flat(
     }
     match elide_b {
         None => run_bins!(|dst, p, _tot| {
-            write_five_bins_le(
-                dst,
-                [
-                    a[p] as u32,
-                    b[p] as u32,
-                    c[p] as u32,
-                    d[p] as u32,
-                    e[p] as u32,
-                ],
-            );
+            write_five_bins_le(dst, [a[p] as u32, b[p] as u32, c[p] as u32, d[p] as u32, e[p] as u32]);
             true
         }),
         Some(0) => run_bins!(|dst, p, t| write_elided::<0>(dst, [a[p], b[p], c[p], d[p]], t)),
@@ -351,25 +294,20 @@ pub(crate) fn ensure_aos_bins_flat(
     if *decoded_bins {
         return Ok(());
     }
-    if let Some(se) = resolve_stream_fast(
-        entries,
-        id_to_idx,
-        payload,
-        SIFT_SOA_STR_BINS,
-        verified,
-        stats,
-    )? && !unpack_bins_stream_flat(
-        layout,
-        &payload[se.off..se.off + se.len],
-        se.codec,
-        n,
-        rows,
-        rows_sparse,
-        sel,
-        aos_blk,
-        present,
-        bv,
-    ) {
+    if let Some(se) = resolve_stream_fast(entries, id_to_idx, payload, SIFT_SOA_STR_BINS, verified, stats)?
+        && !unpack_bins_stream_flat(
+            layout,
+            &payload[se.off..se.off + se.len],
+            se.codec,
+            n,
+            rows,
+            rows_sparse,
+            sel,
+            aos_blk,
+            present,
+            bv,
+        )
+    {
         return Err(corrupt("invalid soa bins stream"));
     }
     *decoded_bins = true;
@@ -404,10 +342,7 @@ pub(crate) fn ensure_aos_meas_flat(
     let out_n = sel.map_or(n, |s| s.len());
     assert!(aos_blk.len() == out_n * csize && csize >= m_off + PreaggMeasure::WIRE_SIZE);
     if data.is_empty() {
-        let pm = PreaggMeasure {
-            flags: layout.default_meas_flags[m],
-            ..Default::default()
-        };
+        let pm = PreaggMeasure { flags: layout.default_meas_flags[m], ..Default::default() };
         for cell in aos_blk.chunks_exact_mut(csize) {
             write_measure_at(cell, m_off, &pm);
         }
@@ -476,18 +411,10 @@ pub(crate) fn ensure_aos_meas_flat(
     Ok(())
 }
 
-fn read_dist_modes(
-    sp: &mut Span<'_>,
-    np: usize,
-    tmp: &mut Vec<u64>,
-) -> Option<(Option<u64>, bool, bool)> {
+fn read_dist_modes(sp: &mut Span<'_>, np: usize, tmp: &mut Vec<u64>) -> Option<(Option<u64>, bool, bool)> {
     let const_mode = peek_sub_vec_const(sp, false)?;
     if let Some(m) = const_mode {
-        return Some((
-            Some(m),
-            m == u64::from(SIFT_PDIST_INLINE_I64),
-            m == u64::from(SIFT_PDIST_INLINE_U32),
-        ));
+        return Some((Some(m), m == u64::from(SIFT_PDIST_INLINE_I64), m == u64::from(SIFT_PDIST_INLINE_U32)));
     }
     ensure_len(tmp, np);
     if !get_sub_vec(sp, np, false, &mut tmp[..np]) {
@@ -534,16 +461,8 @@ fn read_dist_lens_and_cnts(
     scratch: &mut DecodeScratch,
 ) -> Option<(Option<u64>, Option<u64>)> {
     let sel_p = sel_k.map(|k| &scratch.float_sc.sel_p[..k]);
-    let const_len = if has_lens {
-        read_dist_opt_subvec(sp, np, sel_p, &mut scratch.tmp3)?
-    } else {
-        Some(0)
-    };
-    let const_cnt = if all_inline_u32 {
-        Some(1)
-    } else {
-        read_dist_opt_subvec(sp, np, sel_p, &mut scratch.tmp4)?
-    };
+    let const_len = if has_lens { read_dist_opt_subvec(sp, np, sel_p, &mut scratch.tmp3)? } else { Some(0) };
+    let const_cnt = if all_inline_u32 { Some(1) } else { read_dist_opt_subvec(sp, np, sel_p, &mut scratch.tmp4)? };
     sp.is_empty().then_some((const_len, const_cnt))
 }
 
@@ -581,9 +500,7 @@ pub(super) fn unpack_dist_stream_flat(
         if np == 0 {
             return sp.is_empty();
         }
-        let Some((const_mode, all_inline_i64, all_inline_u32)) =
-            read_dist_modes(&mut sp, np, &mut scratch.tmp)
-        else {
+        let Some((const_mode, all_inline_i64, all_inline_u32)) = read_dist_modes(&mut sp, np, &mut scratch.tmp) else {
             return false;
         };
         let has_lens = !all_inline_i64 && !all_inline_u32;
@@ -604,19 +521,8 @@ pub(super) fn unpack_dist_stream_flat(
         else {
             return false;
         };
-        let (modes, offs, lens, cnts) = (
-            &scratch.tmp,
-            &scratch.tmp2[..k],
-            &scratch.tmp3,
-            &scratch.tmp4,
-        );
-        for (ki, (&si_u, &p_u)) in scratch
-            .float_sc
-            .sel_si
-            .iter()
-            .zip(scratch.float_sc.sel_p.iter())
-            .enumerate()
-        {
+        let (modes, offs, lens, cnts) = (&scratch.tmp, &scratch.tmp2[..k], &scratch.tmp3, &scratch.tmp4);
+        for (ki, (&si_u, &p_u)) in scratch.float_sc.sel_si.iter().zip(scratch.float_sc.sel_p.iter()).enumerate() {
             let si = si_u as usize;
             write_dist_at(
                 &mut aos_blk[si * csize..(si + 1) * csize],
@@ -637,31 +543,19 @@ pub(super) fn unpack_dist_stream_flat(
     if np == 0 {
         return sp.is_empty();
     }
-    let Some((const_mode, all_inline_i64, all_inline_u32)) =
-        read_dist_modes(&mut sp, np, &mut scratch.tmp)
-    else {
+    let Some((const_mode, all_inline_i64, all_inline_u32)) = read_dist_modes(&mut sp, np, &mut scratch.tmp) else {
         return false;
     };
     ensure_len(&mut scratch.tmp2, np);
     if !get_sub_vec(&mut sp, np, all_inline_i64, &mut scratch.tmp2[..np]) {
         return false;
     }
-    let Some((const_len, const_cnt)) = read_dist_lens_and_cnts(
-        &mut sp,
-        np,
-        None,
-        !all_inline_i64 && !all_inline_u32,
-        all_inline_u32,
-        scratch,
-    ) else {
+    let Some((const_len, const_cnt)) =
+        read_dist_lens_and_cnts(&mut sp, np, None, !all_inline_i64 && !all_inline_u32, all_inline_u32, scratch)
+    else {
         return false;
     };
-    let (modes, offs, lens, cnts) = (
-        &scratch.tmp,
-        &scratch.tmp2[..np],
-        &scratch.tmp3,
-        &scratch.tmp4,
-    );
+    let (modes, offs, lens, cnts) = (&scratch.tmp, &scratch.tmp2[..np], &scratch.tmp3, &scratch.tmp4);
     let write_one = |cell: &mut [u8], idx: usize| {
         write_dist_at(
             cell,
@@ -735,10 +629,7 @@ pub(super) fn unpack_aos_present(
         let mut si = 0usize;
         let mut dummy = vec![0u8; csize];
         compact_aos::unpack_present_stream_records(data, n, bm, errs.0, errs.1, errs.2, |sp, i| {
-            si += sel_sl[si..]
-                .iter()
-                .take_while(|&&s| (s as usize) < i)
-                .count();
+            si += sel_sl[si..].iter().take_while(|&&s| (s as usize) < i).count();
             if si < sel_sl.len() && sel_sl[si] as usize == i {
                 let cell = &mut aos_blk[si * csize..(si + 1) * csize];
                 si += 1;

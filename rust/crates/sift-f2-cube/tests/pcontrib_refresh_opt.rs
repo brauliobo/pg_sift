@@ -4,9 +4,9 @@
 //! - `O(M log N)` route/pcontrib splicing vs `O(N)` full rebuild
 
 use sift_f2_cube::pcontrib_order::{
-    EmCopySpanCoalescer, MEMBER_RUN_MAX, MEMBER_RUN_MIN, PcontribEntry, PcontribFinishPlan,
-    PcontribOrderState, PcontribPushAction, TryPatchEligibility, member_run_cap,
-    mpost_should_build_rdep, splice_pcontrib_entries, try_patch_eligible,
+    EmCopySpanCoalescer, MEMBER_RUN_MAX, MEMBER_RUN_MIN, PcontribEntry, PcontribFinishPlan, PcontribOrderState,
+    PcontribPushAction, TryPatchEligibility, member_run_cap, mpost_should_build_rdep, splice_pcontrib_entries,
+    try_patch_eligible,
 };
 use std::time::Instant;
 
@@ -35,10 +35,7 @@ fn base_eligibility() -> TryPatchEligibility {
 #[test]
 fn try_patch_enabled_for_track_pcontrib_without_overlay() {
     let e = base_eligibility();
-    assert!(
-        try_patch_eligible(e),
-        "try_patch must be enabled for multi-part v3 scopes with track_pcontrib=true"
-    );
+    assert!(try_patch_eligible(e), "try_patch must be enabled for multi-part v3 scopes with track_pcontrib=true");
 
     // Must still decline when delta_overlay is active.
     let mut with_ov = e;
@@ -90,38 +87,17 @@ fn pcontrib_in_order_stream_avoids_scsort_and_second_copy() {
 fn pcontrib_sorted_with_single_part_or_dup_skips_scsort_but_compacts() {
     // Single-part key followed by multi-part key in ascending order.
     let mut st = PcontribOrderState::default();
-    assert_eq!(
-        st.observe_push(None, 0, 10),
-        PcontribPushAction::AppendOrdered
-    );
-    assert_eq!(
-        st.observe_push(Some((0, 10)), 1, 10),
-        PcontribPushAction::AppendOrdered
-    );
-    assert_eq!(
-        st.observe_push(Some((1, 10)), 1, 20),
-        PcontribPushAction::AppendOrdered
-    );
+    assert_eq!(st.observe_push(None, 0, 10), PcontribPushAction::AppendOrdered);
+    assert_eq!(st.observe_push(Some((0, 10)), 1, 10), PcontribPushAction::AppendOrdered);
+    assert_eq!(st.observe_push(Some((1, 10)), 1, 20), PcontribPushAction::AppendOrdered);
     assert_eq!(st.finish_plan(3, true), PcontribFinishPlan::SortedCompact);
-    assert_eq!(
-        st.finish_plan(3, false),
-        PcontribFinishPlan::ZeroCopyInPlace
-    );
+    assert_eq!(st.finish_plan(3, false), PcontribFinishPlan::ZeroCopyInPlace);
 
     // Duplicate (key_ord, part_id) in sorted order.
     let mut st2 = PcontribOrderState::default();
-    assert_eq!(
-        st2.observe_push(None, 0, 10),
-        PcontribPushAction::AppendOrdered
-    );
-    assert_eq!(
-        st2.observe_push(Some((0, 10)), 0, 10),
-        PcontribPushAction::AppendOrdered
-    );
-    assert_eq!(
-        st2.observe_push(Some((0, 10)), 0, 20),
-        PcontribPushAction::AppendOrdered
-    );
+    assert_eq!(st2.observe_push(None, 0, 10), PcontribPushAction::AppendOrdered);
+    assert_eq!(st2.observe_push(Some((0, 10)), 0, 10), PcontribPushAction::AppendOrdered);
+    assert_eq!(st2.observe_push(Some((0, 10)), 0, 20), PcontribPushAction::AppendOrdered);
     assert_eq!(st2.finish_plan(3, true), PcontribFinishPlan::SortedCompact);
     assert_eq!(st2.finish_plan(3, false), PcontribFinishPlan::SortedCompact);
 }
@@ -129,18 +105,9 @@ fn pcontrib_sorted_with_single_part_or_dup_skips_scsort_but_compacts() {
 #[test]
 fn pcontrib_out_of_order_spills_to_external_sort() {
     let mut st = PcontribOrderState::default();
-    assert_eq!(
-        st.observe_push(None, 5, 10),
-        PcontribPushAction::AppendOrdered
-    );
-    assert_eq!(
-        st.observe_push(Some((5, 10)), 2, 10),
-        PcontribPushAction::SpillToSort
-    );
-    assert_eq!(
-        st.observe_push(Some((2, 10)), 8, 10),
-        PcontribPushAction::PushToSort
-    );
+    assert_eq!(st.observe_push(None, 5, 10), PcontribPushAction::AppendOrdered);
+    assert_eq!(st.observe_push(Some((5, 10)), 2, 10), PcontribPushAction::SpillToSort);
+    assert_eq!(st.observe_push(Some((2, 10)), 8, 10), PcontribPushAction::PushToSort);
     assert_eq!(st.finish_plan(3, true), PcontribFinishPlan::ExternalSort);
 }
 
@@ -156,12 +123,7 @@ fn splice_pcontrib_entries_matches_full_rebuild_and_benchmarks_speedup() {
     let mut off = 0u64;
     for k in 0..N {
         for &pid in &[10u64, 20u64] {
-            old.push(PcontribEntry {
-                key_ord: k,
-                cube_len: BLOB_SZ,
-                part_id: pid,
-                cube_off: off,
-            });
+            old.push(PcontribEntry { key_ord: k, cube_len: BLOB_SZ, part_id: pid, cube_off: off });
             off += u64::from(BLOB_SZ);
         }
     }
@@ -172,12 +134,7 @@ fn splice_pcontrib_entries_matches_full_rebuild_and_benchmarks_speedup() {
     let mut poff = 0u64;
     for &k in &dirty_ords {
         for &pid in &[10u64, 20u64, 30u64] {
-            pat.push(PcontribEntry {
-                key_ord: k,
-                cube_len: BLOB_SZ,
-                part_id: pid,
-                cube_off: poff,
-            });
+            pat.push(PcontribEntry { key_ord: k, cube_len: BLOB_SZ, part_id: pid, cube_off: poff });
             poff += u64::from(BLOB_SZ);
         }
     }
@@ -235,18 +192,10 @@ fn bench_pcw_finish_zero_copy_vs_sort_and_recopy() {
             let act = st.observe_push(prev, k, pid);
             assert_eq!(act, PcontribPushAction::AppendOrdered);
             prev = Some((k, pid));
-            entries.push(PcontribEntry {
-                key_ord: k,
-                cube_len: BLOB_SZ as u32,
-                part_id: pid,
-                cube_off: off,
-            });
+            entries.push(PcontribEntry { key_ord: k, cube_len: BLOB_SZ as u32, part_id: pid, cube_off: off });
         }
     }
-    assert_eq!(
-        st.finish_plan(nentries as u32, true),
-        PcontribFinishPlan::ZeroCopyInPlace
-    );
+    assert_eq!(st.finish_plan(nentries as u32, true), PcontribFinishPlan::ZeroCopyInPlace);
 
     // Baseline: sort all entries + second-pass copy of all blobs into dst_blob + append dir.
     let t_base = Instant::now();
@@ -280,10 +229,7 @@ fn bench_pcw_finish_zero_copy_vs_sort_and_recopy() {
     blob_pool.extend_from_slice(&opt_dir_off.to_le_bytes());
     let opt_us = t_opt.elapsed().as_micros();
 
-    assert_eq!(
-        blob_pool, dst_blob,
-        "ZeroCopyInPlace output must be bit-identical"
-    );
+    assert_eq!(blob_pool, dst_blob, "ZeroCopyInPlace output must be bit-identical");
     eprintln!(
         "[bench] pcw_finish N={N} ({nentries} entries, 6.4MiB): sort+recopy={base_us}us vs zero_copy_in_place={opt_us}us"
     );
@@ -293,22 +239,13 @@ fn bench_pcw_finish_zero_copy_vs_sort_and_recopy() {
 fn try_patch_enabled_with_entity_month() {
     let mut e = base_eligibility();
     e.old_em_len = 512_000;
-    assert!(
-        try_patch_eligible(e),
-        "try_patch must be enabled when old_em_len > 0"
-    );
+    assert!(try_patch_eligible(e), "try_patch must be enabled when old_em_len > 0");
 
     e.fresh_em_len = 8_192;
-    assert!(
-        try_patch_eligible(e),
-        "try_patch must be enabled when both old_em_len > 0 and fresh_em_len > 0"
-    );
+    assert!(try_patch_eligible(e), "try_patch must be enabled when both old_em_len > 0 and fresh_em_len > 0");
 
     e.old_em_len = 0;
-    assert!(
-        try_patch_eligible(e),
-        "try_patch must be enabled when fresh_em_len > 0"
-    );
+    assert!(try_patch_eligible(e), "try_patch must be enabled when fresh_em_len > 0");
 
     // Must still decline when excl sections are present.
     let mut with_excl = e;
@@ -318,10 +255,7 @@ fn try_patch_enabled_with_entity_month() {
     // Must allow off64 (4-9 GB scopes) once off64 gate is removed.
     let mut with_off64 = e;
     with_off64.off64 = true;
-    assert!(
-        try_patch_eligible(with_off64),
-        "try_patch must be enabled for off64 scopes"
-    );
+    assert!(try_patch_eligible(with_off64), "try_patch must be enabled for off64 scopes");
 }
 
 #[test]
@@ -333,10 +267,7 @@ fn try_patch_enabled_with_off64_large_scope() {
     e.old_part_cubes_len = 5_000_000_000; // ~5 GB scope
     e.old_key_part_route_len = 64_000_000;
     e.old_em_len = 128_000_000;
-    assert!(
-        try_patch_eligible(e),
-        "try_patch must be enabled for 4-9 GB off64 scopes"
-    );
+    assert!(try_patch_eligible(e), "try_patch must be enabled for 4-9 GB off64 scopes");
 
     let mut with_excl = e;
     with_excl.fresh_excl_len = 64;
@@ -378,11 +309,7 @@ fn em_span_coalescing_matches_per_cube_copy_and_benchmarks_speedup() {
             fresh_blob.push(((j.wrapping_mul(17) + b + 7) & 0xFF) as u8);
         }
         // Alternate between colliding key (even) and new key (odd).
-        let key = if j % 2 == 0 {
-            ((j * STEP) as i64) * 2
-        } else {
-            ((j * STEP) as i64) * 2 + 1
-        };
+        let key = if j % 2 == 0 { ((j * STEP) as i64) * 2 } else { ((j * STEP) as i64) * 2 + 1 };
         fresh_entries.push((key, off, CUBE_SZ as u64));
     }
 
@@ -395,10 +322,9 @@ fn em_span_coalescing_matches_per_cube_copy_and_benchmarks_speedup() {
     let mut base_calls = 0usize;
     let (mut oi, mut fi) = (0usize, 0usize);
     while oi < old_entries.len() || fi < fresh_entries.len() {
-        let take_old = fi >= fresh_entries.len()
-            || (oi < old_entries.len() && old_entries[oi].0 < fresh_entries[fi].0);
-        let take_fresh = oi >= old_entries.len()
-            || (fi < fresh_entries.len() && fresh_entries[fi].0 < old_entries[oi].0);
+        let take_old = fi >= fresh_entries.len() || (oi < old_entries.len() && old_entries[oi].0 < fresh_entries[fi].0);
+        let take_fresh =
+            oi >= old_entries.len() || (fi < fresh_entries.len() && fresh_entries[fi].0 < old_entries[oi].0);
         if take_old {
             let (k, off, len) = old_entries[oi];
             let dst_off = base_out.len() as u64;
@@ -436,10 +362,9 @@ fn em_span_coalescing_matches_per_cube_copy_and_benchmarks_speedup() {
     let mut coal = EmCopySpanCoalescer::new();
     let (mut oi, mut fi) = (0usize, 0usize);
     while oi < old_entries.len() || fi < fresh_entries.len() {
-        let take_old = fi >= fresh_entries.len()
-            || (oi < old_entries.len() && old_entries[oi].0 < fresh_entries[fi].0);
-        let take_fresh = oi >= old_entries.len()
-            || (fi < fresh_entries.len() && fresh_entries[fi].0 < old_entries[oi].0);
+        let take_old = fi >= fresh_entries.len() || (oi < old_entries.len() && old_entries[oi].0 < fresh_entries[fi].0);
+        let take_fresh =
+            oi >= old_entries.len() || (fi < fresh_entries.len() && fresh_entries[fi].0 < old_entries[oi].0);
         if take_old || take_fresh {
             let (src_idx, k, off, len) = if take_old {
                 let (k, off, len) = old_entries[oi];
@@ -452,17 +377,13 @@ fn em_span_coalescing_matches_per_cube_copy_and_benchmarks_speedup() {
             };
             let (flush_prev, dst_off) = coal.push(src_idx, off, len, opt_out.len() as u64);
             if let Some(sp) = flush_prev {
-                opt_out.extend_from_slice(
-                    &srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize],
-                );
+                opt_out.extend_from_slice(&srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize]);
                 opt_calls += 1;
             }
             opt_offs.push((k, dst_off, len));
         } else {
             if let Some(sp) = coal.flush() {
-                opt_out.extend_from_slice(
-                    &srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize],
-                );
+                opt_out.extend_from_slice(&srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize]);
                 opt_calls += 1;
             }
             let (k, o_off, len) = old_entries[oi];
@@ -477,21 +398,13 @@ fn em_span_coalescing_matches_per_cube_copy_and_benchmarks_speedup() {
         }
     }
     if let Some(sp) = coal.flush() {
-        opt_out.extend_from_slice(
-            &srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize],
-        );
+        opt_out.extend_from_slice(&srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize]);
         opt_calls += 1;
     }
     let opt_us = t_opt.elapsed().as_micros();
 
-    assert_eq!(
-        opt_out, base_out,
-        "coalesced em payload must be byte-identical"
-    );
-    assert_eq!(
-        opt_offs, base_offs,
-        "coalesced em offsets must be identical"
-    );
+    assert_eq!(opt_out, base_out, "coalesced em payload must be byte-identical");
+    assert_eq!(opt_offs, base_offs, "coalesced em offsets must be identical");
     // 20,000 old + 200 fresh (100 merged, 100 inserted):
     // <= 201 old spans + 100 fresh spans = <= 301 total calls (vs 20,000 baseline calls).
     let old_spans_upper = (N_OLD / STEP) + 1;
@@ -511,10 +424,7 @@ fn member_run_cap_and_mpost_rdep_thresholds() {
     assert_eq!(member_run_cap(256 * 1024), MEMBER_RUN_MIN);
     assert_eq!(member_run_cap(6 * 1024 * 1024), MEMBER_RUN_MIN);
     assert_eq!(member_run_cap(8 * 1024 * 1024), MEMBER_RUN_MIN);
-    assert_eq!(
-        member_run_cap(16 * 1024 * 1024),
-        (16 * 1024 * 1024 / 128 / 6) as u32
-    );
+    assert_eq!(member_run_cap(16 * 1024 * 1024), (16 * 1024 * 1024 / 128 / 6) as u32);
     assert_eq!(member_run_cap(64 * 1024 * 1024), MEMBER_RUN_MAX);
 
     assert!(!mpost_should_build_rdep(1, 10));
@@ -527,16 +437,10 @@ fn member_run_cap_and_mpost_rdep_thresholds() {
 fn try_patch_enabled_for_nchanged_nonzero() {
     let mut e = base_eligibility();
     e.nchanged = 1;
-    assert!(
-        try_patch_eligible(e),
-        "try_patch must be enabled when nchanged > 0"
-    );
+    assert!(try_patch_eligible(e), "try_patch must be enabled when nchanged > 0");
 
     e.nchanged = 50;
-    assert!(
-        try_patch_eligible(e),
-        "try_patch must be enabled for multi-member membership churn"
-    );
+    assert!(try_patch_eligible(e), "try_patch must be enabled for multi-member membership churn");
 
     // Must still decline when retired_gens > 0.
     let mut with_retired = e;

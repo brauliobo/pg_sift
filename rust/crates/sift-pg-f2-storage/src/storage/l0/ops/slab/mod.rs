@@ -1,34 +1,29 @@
 pub mod append;
 pub use self::append::*;
-use crate::c::{
-    sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get,
-};
+use crate::c::{sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get};
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, scope_free, write_opt};
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
-use crate::f2::storage::l0::batch_codec::{
-    sift_rs_l0_batch_tid_bounds, sift_rs_l0_decode_batch_cols,
-};
+use crate::f2::storage::l0::batch_codec::{sift_rs_l0_batch_tid_bounds, sift_rs_l0_decode_batch_cols};
 use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::l0::ops::hot::{
-    sift_r3_l0_dir_rows, sift_r3_l0_dir_stamp, sift_r3_l0_hot_batches, sift_r3_l0_lock_busy,
-    sift_r3_l0_lock_range, sift_r3_l0_settle, sift_r3_l0_slab_is_dir,
+    sift_r3_l0_dir_rows, sift_r3_l0_dir_stamp, sift_r3_l0_hot_batches, sift_r3_l0_lock_busy, sift_r3_l0_lock_range,
+    sift_r3_l0_settle, sift_r3_l0_slab_is_dir,
 };
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_GC_MAX_BYTES, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_L0_SLAB_FLUSH_ROWS,
 };
 use crate::f2::storage::l0::ops::href_fetch::{
-    sift_r3_l0_href_chain_rows, sift_r3_l0_href_read, sift_r3_l0_slab_is_href,
-    sift_r3_l0_slab_request_flush_ex, sift_r3_l0h_href_io_init,
+    sift_r3_l0_href_chain_rows, sift_r3_l0_href_read, sift_r3_l0_slab_is_href, sift_r3_l0_slab_request_flush_ex,
+    sift_r3_l0h_href_io_init,
 };
 use crate::f2::storage::l0::ops::shard_dir::{CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_GC_APPLIED, SIFT_L0_HOT,
-    SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED,
-    SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, SIFT_PT_L0_SLAB,
-    sift_r3_l0_part_lock_release, sift_r3_l0_part_tail_read_try,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_HOT_MOVED,
+    SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
+    SIFT_PT_L0_SLAB, sift_r3_l0_part_lock_release, sift_r3_l0_part_tail_read_try,
 };
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
@@ -42,18 +37,16 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::{
-    SIFT_L0_SLAB_FLUSH_ROWS as WIRE_FLUSH_ROWS, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF,
-    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, inspect_href_page_tids,
-    inspect_slab_page, slab_chain_has_room, slab_page_lsn, slab_stamp_accumulate,
-    slab_watchdog_due,
+    SIFT_L0_SLAB_FLUSH_ROWS as WIRE_FLUSH_ROWS, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_REV,
+    SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, inspect_href_page_tids, inspect_slab_page, slab_chain_has_room,
+    slab_page_lsn, slab_stamp_accumulate, slab_watchdog_due,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
 use std::collections::HashSet;
 const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
 use crate::f2::storage::abi::consts::{
-    PART_LOCK_CHANGE, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0,
-    SIFT_TIER_WARM_L1,
+    PART_LOCK_CHANGE, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1,
 };
 #[inline]
 fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
@@ -62,12 +55,10 @@ fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
 }
 pub mod hooks;
 pub use crate::f2::storage::l0::ops::pg::slab::{
-    sift_r3_l0c_slab_append_del_try, sift_r3_l0c_slab_commit_batches_try,
-    sift_r3_l0c_slab_dropped_refs_conflict_try,
+    sift_r3_l0c_slab_append_del_try, sift_r3_l0c_slab_commit_batches_try, sift_r3_l0c_slab_dropped_refs_conflict_try,
 };
 pub use hooks::{
-    sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_note_direct_l1,
-    sift_r3_l0c_slab_publish_try,
+    sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try,
 };
 pub(crate) struct BufGuard(pub(crate) HostBuf);
 impl BufGuard {
@@ -84,11 +75,7 @@ impl BufGuard {
         self.0.page.cast::<c_char>()
     }
 }
-pub(crate) fn check_slab_dir_href(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-) -> Result<(bool, bool), SiftError> {
+pub(crate) fn check_slab_dir_href(rel: *mut HostRel, part_id: u64, head: u32) -> Result<(bool, bool), SiftError> {
     unsafe {
         let (mut is_dir, mut is_href) = (false, false);
         (sift_r3_l0_slab_is_dir(rel, part_id, head, &mut is_dir))?;
@@ -137,9 +124,7 @@ pub(crate) fn walk_slab_chain_checked(
     let mut first_opt = Some(first);
     while blk != INVALID_BLOCK_NUMBER {
         if !seen.insert(blk) {
-            return Err(corrupt_err(format!(
-                "Block {blk}: cycle in the L0 slab chain of partition {part_id}."
-            )));
+            return Err(corrupt_err(format!("Block {blk}: cycle in the L0 slab chain of partition {part_id}.")));
         }
         let bg = match first_opt.take() {
             Some(b) => b,
@@ -189,20 +174,14 @@ struct SlabChainInfo {
     reverse: bool,
     live: bool,
 }
-fn chain_totals_impl(
-    rel: *mut HostRel,
-    part_id: u32,
-    head: u32,
-) -> Result<(u32, c_int, u32, bool, bool), SiftError> {
+fn chain_totals_impl(rel: *mut HostRel, part_id: u32, head: u32) -> Result<(u32, c_int, u32, bool, bool), SiftError> {
     let mut seen = HashSet::new();
     let (mut blk, mut tail) = (head, INVALID_BLOCK_NUMBER);
     let mut pages: c_int = 0;
     let (mut rows, mut rev, mut sealed) = (0u32, true, false);
     while blk != INVALID_BLOCK_NUMBER {
         if !seen.insert(blk) {
-            return Err(corrupt_err(format!(
-                "Block {blk}: cycle in the L0 slab chain of partition {part_id}."
-            )));
+            return Err(corrupt_err(format!("Block {blk}: cycle in the L0 slab chain of partition {part_id}.")));
         }
         let bg = BufGuard::read_share(rel, blk)?;
         let info = inspect_slab_page(bg.page(), blk, part_id, true)?;
@@ -220,11 +199,7 @@ fn chain_totals_impl(
     }
     Ok((tail, pages, rows, rev, sealed))
 }
-fn chain_to_append_impl(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-) -> Result<SlabChainInfo, SiftError> {
+fn chain_to_append_impl(rel: *mut HostRel, part_id: u64, head: u32) -> Result<SlabChainInfo, SiftError> {
     if head == INVALID_BLOCK_NUMBER {
         return Ok(SlabChainInfo {
             tail: INVALID_BLOCK_NUMBER,
@@ -247,14 +222,7 @@ fn chain_to_append_impl(
         });
     }
     let (tail, pages, rows, reverse, sealed) = chain_totals_impl(rel, part_id as u32, head)?;
-    Ok(SlabChainInfo {
-        tail,
-        pages,
-        rows,
-        sealed,
-        reverse,
-        live: false,
-    })
+    Ok(SlabChainInfo { tail, pages, rows, sealed, reverse, live: false })
 }
 fn hot_result_to_append(hot: u32) -> Option<c_int> {
     match hot {
@@ -266,10 +234,7 @@ fn hot_result_to_append(hot: u32) -> Option<c_int> {
 }
 pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32) {
     unsafe {
-        let lim = sift_host_limit_get(
-            c"l0_slab_flush_rows".as_ptr(),
-            i64::from(SIFT_L0_SLAB_FLUSH_ROWS),
-        ) as u32;
+        let lim = sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(SIFT_L0_SLAB_FLUSH_ROWS)) as u32;
         if lim < SIFT_L0_SLAB_FLUSH_ROWS {
             *max_pages = SIFT_L0_SLAB_MAX_PAGES;
             *flush_rows = lim;
@@ -301,9 +266,7 @@ pub unsafe fn sift_l0_page_batch_at(
     p_5: u32,
 ) -> *const c_void {
     unsafe {
-        pg_result_out(p_0, core::ptr::null(), |out| {
-            sift_r3_l0_page_batch_at(p_0.cast(), p_1, p_2, p_3, p_4, p_5, out)
-        })
+        pg_result_out(p_0, core::ptr::null(), |out| sift_r3_l0_page_batch_at(p_0.cast(), p_1, p_2, p_3, p_4, p_5, out))
     }
 }
 pub unsafe fn sift_r3_l0_page_batch_at(
@@ -317,24 +280,13 @@ pub unsafe fn sift_r3_l0_page_batch_at(
 ) -> Result<(), SiftError> {
     unsafe {
         if off.saturating_add(SIFT_L0_COMPACT_HDR as u32) > used {
-            return Err(corrupt_err(format!(
-                "Block {blk}: batch {i} of the slab is outside the page."
-            )));
+            return Err(corrupt_err(format!("Block {blk}: batch {i} of the slab is outside the page.")));
         }
         let b = data.cast::<u8>().add(off as usize);
-        let (bytes, flags) = (
-            b.add(4).cast::<u32>().read_unaligned(),
-            b.add(2).cast::<u16>().read_unaligned(),
-        );
-        let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
-            SIFT_L0_COMPACT_HDR as u32
-        } else {
-            96
-        };
+        let (bytes, flags) = (b.add(4).cast::<u32>().read_unaligned(), b.add(2).cast::<u16>().read_unaligned());
+        let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 { SIFT_L0_COMPACT_HDR as u32 } else { 96 };
         if (bytes % 8) != 0 || bytes > used - off || bytes <= hdr {
-            return Err(corrupt_err(format!(
-                "Block {blk}: batch {i} of the slab is outside the page."
-            )));
+            return Err(corrupt_err(format!("Block {blk}: batch {i} of the slab is outside the page.")));
         }
         *out = b.cast();
         Ok(())
@@ -343,12 +295,7 @@ pub unsafe fn sift_r3_l0_page_batch_at(
 pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64 {
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_l0_slab_rows(p_0, p_1, p_2, out)) }
 }
-pub unsafe fn sift_r3_l0_slab_rows(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_l0_slab_rows(rel: *mut HostRel, part_id: u64, head: u32, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
         let (is_dir, is_href) = check_slab_dir_href(rel, part_id, head)?;
         if is_dir {
@@ -366,11 +313,7 @@ pub unsafe fn sift_r3_l0_slab_rows(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_l0_slab_stamp(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-) -> CChainStamp {
+pub unsafe extern "C" fn sift_l0_slab_stamp(rel: *mut HostRel, part_id: u64, head: u32) -> CChainStamp {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, CChainStamp::default(), |out| {
             sift_r3_l0_slab_stamp(rel, part_id, head, out)
@@ -429,9 +372,7 @@ unsafe extern "C" fn tb_page_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) 
                 let pay = &page[24..];
                 (
                     u16::from_le_bytes([pay[16], pay[17]]),
-                    u64::from_le_bytes([
-                        pay[32], pay[33], pay[34], pay[35], pay[36], pay[37], pay[38], pay[39],
-                    ]),
+                    u64::from_le_bytes([pay[32], pay[33], pay[34], pay[35], pay[36], pay[37], pay[38], pay[39]]),
                 )
             } else {
                 (0, 0)
@@ -457,13 +398,7 @@ unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
         }
         let mut eb = SiftErrBuf::default();
         let rc = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_l0_batch_tid_bounds(
-                st.rel,
-                b.cast::<u8>(),
-                st.spec.cast(),
-                &mut st.tmin,
-                &mut st.tmax,
-            )
+            sift_rs_l0_batch_tid_bounds(st.rel, b.cast::<u8>(), st.spec.cast(), &mut st.tmin, &mut st.tmax)
         });
         if rc != SiftStatus::Ok {
             st.err = Some(err_from_buf(rc, &eb));
@@ -496,14 +431,8 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
 ) -> Result<(), SiftError> {
     unsafe {
         let first = BufGuard::read_share(rel, head)?;
-        let mut tb = TidBoundsCtx {
-            rel,
-            spec: spec.cast(),
-            stamp: CChainStamp::default(),
-            tmin: u64::MAX,
-            tmax: 0,
-            err: None,
-        };
+        let mut tb =
+            TidBoundsCtx { rel, spec: spec.cast(), stamp: CChainStamp::default(), tmin: u64::MAX, tmax: 0, err: None };
         let is_dir = sift_l0_page_is_dir(first.page_ptr());
         let is_href = !is_dir && page_is_href(first.page());
         if is_dir {
@@ -527,8 +456,7 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
             }
         } else if is_href {
             walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
-                let (lsn, prows, mxid, next_blk, tmin, tmax) =
-                    inspect_href_page_tids(bg.page(), blk, part_id as u32)?;
+                let (lsn, prows, mxid, next_blk, tmin, tmax) = inspect_href_page_tids(bg.page(), blk, part_id as u32)?;
                 slab_stamp_accumulate(
                     &mut tb.stamp.lsn,
                     &mut tb.stamp.pages,

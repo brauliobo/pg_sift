@@ -15,8 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use sift_f2_fsm::FsmStats;
 use sift_f2_wire::caps::{
-    SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PART_L1_COUNT, SIFT_COMPAT_PART_TAIL,
-    SIFT_META_FLAG_L0_COUNT,
+    SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PART_L1_COUNT, SIFT_COMPAT_PART_TAIL, SIFT_META_FLAG_L0_COUNT,
 };
 use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
@@ -30,9 +29,8 @@ use crate::partlist::{fold_entry, read_partlist};
 use crate::scopedir::read_scope_dir;
 use crate::tierdir::read_tier_dir;
 use crate::wire::{
-    SIFT_PACKED_MAX_SLOTS, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT,
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_L1_MASK, SIFT_PARTENTRY_PACK_MASK,
-    SIFT_TIER_DELETE_PENDING, SIFT_TIER_REMOTE_ONLY, part_pack_slot,
+    SIFT_PACKED_MAX_SLOTS, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PARTENTRY_HAS_COL_DELTA,
+    SIFT_PARTENTRY_L1_MASK, SIFT_PARTENTRY_PACK_MASK, SIFT_TIER_DELETE_PENDING, SIFT_TIER_REMOTE_ONLY, part_pack_slot,
 };
 
 /// Summary report returned by [`check_manifest`] (`sift.check()`).
@@ -81,21 +79,15 @@ pub fn check_manifest_directory_with_meta<H: Host>(
     let hw = meta.data.high_water;
     let max_pages = hw.max(64) as usize;
 
-    let (_, entries) = collect_all_partdir_blocks(
-        host,
-        rel,
-        BlockNo::new(meta.data.partdir_root_blk),
-        meta.data.partdir_level,
-    )?;
+    let (_, entries) =
+        collect_all_partdir_blocks(host, rel, BlockNo::new(meta.data.partdir_root_blk), meta.data.partdir_level)?;
 
     // Verify Block 0 MINL inline summary matches PartDir exactly when present.
     if let Some(inl) = &meta.inline_entries
         && inl.as_slice() != entries.as_slice()
     {
-        return Err(SiftError::corrupt_index(
-            "The inline summary of the metapage is not the partition directory.",
-        )
-        .with_detail(format!("inline={} vs dir={}", inl.len(), entries.len())));
+        return Err(SiftError::corrupt_index("The inline summary of the metapage is not the partition directory.")
+            .with_detail(format!("inline={} vs dir={}", inl.len(), entries.len())));
     }
 
     if entries.len() as u32 != meta.data.npartitions {
@@ -108,11 +100,7 @@ pub fn check_manifest_directory_with_meta<H: Host>(
 
     let scopes = read_scope_dir(host, rel, &meta.data)?;
     let tiers = read_tier_dir(host, rel, &meta.data)?;
-    let live_tier_refs = tiers
-        .refs
-        .iter()
-        .filter(|r| (r.flags & SIFT_TIER_DELETE_PENDING) == 0)
-        .count();
+    let live_tier_refs = tiers.refs.iter().filter(|r| (r.flags & SIFT_TIER_DELETE_PENDING) == 0).count();
 
     let mut rows = 0u64;
     let mut dead = 0u64;
@@ -131,15 +119,10 @@ pub fn check_manifest_directory_with_meta<H: Host>(
 
         // Verify partition key-space tiling [0, inf) and part_id bounds.
         let bad_first = i == 0 && bound_cmp(&e.key_lo, &ZERO_BOUND) != Ordering::Equal;
-        let bad_mid = i + 1 < entries.len()
-            && bound_cmp(&e.key_hi, &entries[i + 1].key_lo) != Ordering::Equal;
+        let bad_mid = i + 1 < entries.len() && bound_cmp(&e.key_hi, &entries[i + 1].key_lo) != Ordering::Equal;
         let bad_last = i + 1 == entries.len() && !bound_inf(&e.key_hi);
-        if bad_first || bad_mid || bad_last || e.part_id == 0 || e.part_id >= meta.data.next_part_id
-        {
-            return Err(SiftError::corrupt_index(format!(
-                "Partition {} does not tile the key space.",
-                e.part_id
-            )));
+        if bad_first || bad_mid || bad_last || e.part_id == 0 || e.part_id >= meta.data.next_part_id {
+            return Err(SiftError::corrupt_index(format!("Partition {} does not tile the key space.", e.part_id)));
         }
 
         let pl = read_partlist(host, rel, e, max_pages)?;
@@ -176,14 +159,7 @@ pub fn check_manifest_directory_with_meta<H: Host>(
                 )));
             }
             if tv.has_col_delta && walk_col_deltas {
-                let _ = read_col_delta_chain(
-                    host,
-                    rel,
-                    e.part_id as u32,
-                    &tv.col_delta,
-                    None,
-                    max_pages,
-                )?;
+                let _ = read_col_delta_chain(host, rel, e.part_id as u32, &tv.col_delta, None, max_pages)?;
             }
         } else {
             let flag_cd = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
@@ -194,8 +170,7 @@ pub fn check_manifest_directory_with_meta<H: Host>(
                 )));
             }
             if pl.anchor.has_chain() && walk_col_deltas {
-                let _ =
-                    read_col_delta_chain(host, rel, e.part_id as u32, &pl.anchor, None, max_pages)?;
+                let _ = read_col_delta_chain(host, rel, e.part_id as u32, &pl.anchor, None, max_pages)?;
             }
         }
 
@@ -219,8 +194,7 @@ pub fn check_manifest_directory_with_meta<H: Host>(
                 e.part_id
             )));
         }
-        let flag_diff =
-            (folded.flags ^ e.flags) & !(SIFT_PARTENTRY_PACK_MASK | SIFT_PARTENTRY_L1_MASK);
+        let flag_diff = (folded.flags ^ e.flags) & !(SIFT_PARTENTRY_PACK_MASK | SIFT_PARTENTRY_L1_MASK);
         if flag_diff != 0
             || folded.has_hot_part() != e.has_hot_part()
             || folded.time_min != e.time_min
@@ -263,11 +237,8 @@ pub fn check_manifest_directory_with_meta<H: Host>(
                 .with_detail(format!("part_gen={}", p.part_gen)));
             }
             if (p.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-                let found = tiers
-                    .refs
-                    .binary_search_by_key(&p.part_gen, |r| r.part_gen)
-                    .ok()
-                    .map(|idx| tiers.refs[idx]);
+                let found =
+                    tiers.refs.binary_search_by_key(&p.part_gen, |r| r.part_gen).ok().map(|idx| tiers.refs[idx]);
                 let Some(tref) = found else {
                     return Err(SiftError::corrupt_index(format!(
                         "Part {} is in object storage and the tier directory has no live ref for it.",
@@ -300,9 +271,7 @@ pub fn check_manifest_directory_with_meta<H: Host>(
                         )));
                     }
                     let slot = usize::from(part_pack_slot(p.flags));
-                    let slots = packed_slots
-                        .entry(hblk)
-                        .or_insert([0u64; SIFT_PACKED_MAX_SLOTS]);
+                    let slots = packed_slots.entry(hblk).or_insert([0u64; SIFT_PACKED_MAX_SLOTS]);
                     if slots[slot] != 0 {
                         return Err(SiftError::corrupt_index(format!(
                             "Block {} packed slot {slot} is claimed by more than one part.",
@@ -311,9 +280,7 @@ pub fn check_manifest_directory_with_meta<H: Host>(
                     }
                     slots[slot] = p.part_gen;
                 } else {
-                    if packed_slots.contains_key(&hblk)
-                        || non_packed_headers.insert(hblk, p.part_gen).is_some()
-                    {
+                    if packed_slots.contains_key(&hblk) || non_packed_headers.insert(hblk, p.part_gen).is_some() {
                         return Err(SiftError::corrupt_index(format!(
                             "Block {} is the header of more than one part.",
                             hblk.as_u32()
@@ -335,9 +302,9 @@ pub fn check_manifest_directory_with_meta<H: Host>(
     let mut owner_nodes_visited = 0u64;
     let mut owner_slots_visited = 0u64;
     if (meta.data.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
-        let oroot = meta.owner_root.ok_or_else(|| {
-            SiftError::corrupt_index("SIFT_COMPAT_PACK_OWNERS set without SiftOwnerRoot.")
-        })?;
+        let oroot = meta
+            .owner_root
+            .ok_or_else(|| SiftError::corrupt_index("SIFT_COMPAT_PACK_OWNERS set without SiftOwnerRoot."))?;
         owner_root_visited = true;
         let (owner_pages, owner_map) = walk_owner_tree(host, rel, &oroot)?;
         owner_nodes_visited = owner_pages.len() as u64;
@@ -360,10 +327,7 @@ pub fn check_manifest_directory_with_meta<H: Host>(
         )));
     }
 
-    if rows != meta.data.total_rows
-        || dead != meta.data.total_dead
-        || bytes != meta.data.total_bytes
-    {
+    if rows != meta.data.total_rows || dead != meta.data.total_dead || bytes != meta.data.total_bytes {
         return Err(SiftError::corrupt_index(format!(
             "The totals of the metapage ({} rows, {} dead, {} bytes) are not the sums of the partitions ({rows}, {dead}, {bytes}).",
             meta.data.total_rows, meta.data.total_dead, meta.data.total_bytes

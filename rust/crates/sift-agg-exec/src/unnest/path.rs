@@ -113,11 +113,7 @@ pub(crate) fn lit_fits_leaf(atom: &PathAtomSpec, neg: bool) -> bool {
         b'z' => eq_only,
         b's' => {
             atom.member_type == TEXTOID
-                && if atom.astext {
-                    atom.op == SCMP_EQ && !neg && atom.text_unambiguous
-                } else {
-                    eq_only
-                }
+                && if atom.astext { atom.op == SCMP_EQ && !neg && atom.text_unambiguous } else { eq_only }
         }
         b'b' => atom.member_type == BOOLOID && eq_only,
         b'n' => {
@@ -133,36 +129,18 @@ pub(crate) fn lit_fits_leaf(atom: &PathAtomSpec, neg: bool) -> bool {
 
 #[inline]
 const fn kind_term(kcol: i32, kind: i32) -> PathPredTerm {
-    PathPredTerm {
-        col: kcol,
-        typid: INT8OID,
-        op: SCMP_EQ,
-        arg: kind,
-        is_kind: true,
-        _pad: [0; 3],
-    }
+    PathPredTerm { col: kcol, typid: INT8OID, op: SCMP_EQ, arg: kind, is_kind: true, _pad: [0; 3] }
 }
 
 #[inline]
 const fn val_term(vcol: i32, typid: u32, op: i32, atom_idx: usize) -> PathPredTerm {
-    PathPredTerm {
-        col: vcol,
-        typid,
-        op,
-        arg: atom_idx as i32,
-        is_kind: false,
-        _pad: [0; 3],
-    }
+    PathPredTerm { col: vcol, typid, op, arg: atom_idx as i32, is_kind: false, _pad: [0; 3] }
 }
 
 /// Expands one atom `@.key op literal` (optionally negated) into its 3-valued OR-clause
 /// (`atom_clause` in `src/agg/unnest/path.c`).
 #[must_use]
-pub fn expand_atom_clause(
-    atom: &PathAtomSpec,
-    atom_idx: usize,
-    neg: bool,
-) -> Option<Vec<PathPredTerm>> {
+pub fn expand_atom_clause(atom: &PathAtomSpec, atom_idx: usize, neg: bool) -> Option<Vec<PathPredTerm>> {
     if !lit_fits_leaf(atom, neg) || atom.vcol < 0 || atom.kcol < 0 {
         return None;
     }
@@ -172,33 +150,21 @@ pub fn expand_atom_clause(
     if atom.lit_kind == b'z' {
         return Some(if atom.op == SCMP_EQ {
             if neg {
-                vec![
-                    kind_term(kcol, ELEM_KIND_ABSENT),
-                    kind_term(kcol, ELEM_KIND_VALUE),
-                ]
+                vec![kind_term(kcol, ELEM_KIND_ABSENT), kind_term(kcol, ELEM_KIND_VALUE)]
             } else {
                 vec![kind_term(kcol, ELEM_KIND_JNULL)]
             }
         } else if neg {
-            vec![
-                kind_term(kcol, ELEM_KIND_ABSENT),
-                kind_term(kcol, ELEM_KIND_JNULL),
-            ]
+            vec![kind_term(kcol, ELEM_KIND_ABSENT), kind_term(kcol, ELEM_KIND_JNULL)]
         } else {
             vec![kind_term(kcol, ELEM_KIND_VALUE)]
         });
     }
     if atom.op == SCMP_NE {
         return Some(if neg {
-            vec![
-                kind_term(kcol, ELEM_KIND_ABSENT),
-                val_term(vcol, ty, SCMP_EQ, atom_idx),
-            ]
+            vec![kind_term(kcol, ELEM_KIND_ABSENT), val_term(vcol, ty, SCMP_EQ, atom_idx)]
         } else {
-            vec![
-                val_term(vcol, ty, SCMP_NE, atom_idx),
-                kind_term(kcol, ELEM_KIND_JNULL),
-            ]
+            vec![val_term(vcol, ty, SCMP_NE, atom_idx), kind_term(kcol, ELEM_KIND_JNULL)]
         });
     }
     if !neg {
@@ -305,14 +271,7 @@ pub fn validate_int_pattern(vals: &[i64], member_type: u32, max_parts: usize) ->
 
 /// Clears any row bit in `held` whose elements `[offsets[row]..offsets[row+1])` contain
 /// a valid float8 value equal to `bound` (`sift_agg_unnest_path_recheck_rows` in `path.c`).
-pub fn path_recheck_rows(
-    held: &mut [u64],
-    nrows: u32,
-    values: &[f64],
-    valid: &[u64],
-    offsets: &[u32],
-    bound: f64,
-) {
+pub fn path_recheck_rows(held: &mut [u64], nrows: u32, values: &[f64], valid: &[u64], offsets: &[u32], bound: f64) {
     let nwords = (nrows as usize).div_ceil(64).min(held.len());
     for (w, word) in held.iter_mut().enumerate().take(nwords) {
         let mut bits = *word;

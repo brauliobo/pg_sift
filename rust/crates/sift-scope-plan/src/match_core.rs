@@ -4,22 +4,21 @@
 use crate::plan_core::is_int_oid;
 
 /// Standard refusal messages matching `src/agg/scope/match.c`.
-pub const WHY_COLUMNS: &str =
-    "the union projects other columns than the member and the key of the pairs";
-pub const WHY_JOIN: &str = "the select of the joined path does not join its groups to the relation of their member by the group column";
+pub const WHY_COLUMNS: &str = "the union projects other columns than the member and the key of the pairs";
+pub const WHY_JOIN: &str =
+    "the select of the joined path does not join its groups to the relation of their member by the group column";
 pub const WHY_NOT_PLAIN_ARM: &str = "an arm of the union is not a plain select: it has DISTINCT, GROUP BY, LIMIT, an aggregate, a sub-select or a join that is not an inner join";
 pub const WHY_NOT_TWO_PATHS: &str = "the union is not the two paths of a scope: one select reads only the pairs relation, the other its joined relation and the relation that lists the member of each group";
 pub const WHY_NOT_UNION_TWO: &str = "the sub-select is not a union of two selects";
 pub const WHY_UNION_ALL_TWICE: &str = "a join to a UNION ALL of the two paths of the scope counts a member that both paths reach twice: the pairs are the distinct rows of a UNION";
 pub const WHY_ARM_NO_KEY: &str = "an arm of the union does not bind the scope key";
 pub const WHY_ARMS_DIFF_KEYS: &str = "the arms of the union bind different keys";
-pub const WHY_KEY_UNBOUND: &str =
-    "the scope key is not bound by an equality or an IN list of constants or parameters";
+pub const WHY_KEY_UNBOUND: &str = "the scope key is not bound by an equality or an IN list of constants or parameters";
 pub const WHY_ARM_KEY_TWICE: &str = "an arm of the union binds the scope key twice";
-pub const WHY_ONE_OF_TWO: &str = "the pairs of the scope are the union of two paths: a join to one of its relations is not the pair set";
+pub const WHY_ONE_OF_TWO: &str =
+    "the pairs of the scope are the union of two paths: a join to one of its relations is not the pair set";
 pub const WHY_VIEW_CHILD_SAMPLE: &str = "the view over the scope relation reads its child tables or a sample of it: their rows are rows of the join, not pairs";
-pub const WHY_NOT_INNER_OR_SEMI: &str =
-    "the scope relation is not joined by an inner or semi join (IN, EXISTS)";
+pub const WHY_NOT_INNER_OR_SEMI: &str = "the scope relation is not joined by an inner or semi join (IN, EXISTS)";
 
 /// Validates `scope_plain_select` query flags (`match.c`).
 #[inline]
@@ -70,19 +69,11 @@ pub const fn key_operand_ok(
     const_is_null: bool,
     expr_is_stable: bool,
 ) -> bool {
-    let type_ok = if is_int_oid(key_type) {
-        is_int_oid(operand_elem_type)
-    } else {
-        operand_elem_type == key_type
-    };
+    let type_ok = if is_int_oid(key_type) { is_int_oid(operand_elem_type) } else { operand_elem_type == key_type };
     if !type_ok {
         return false;
     }
-    if is_const {
-        !const_is_null
-    } else {
-        expr_is_stable
-    }
+    if is_const { !const_is_null } else { expr_is_stable }
 }
 
 /// Validates btree equality for scope key comparison (`match.c::key_equality`).
@@ -103,15 +94,7 @@ pub const fn key_equality_ok(
 /// Packed union arm column roles (`match.c::Roles`).
 ///
 /// Encodes `0 = invalid`, `1 = ['m']`, `2 = ['m', 'k']`, `3 = ['k', 'm']`.
-pub const fn classify_arm_roles(
-    ncols: usize,
-    m0: bool,
-    k0: bool,
-    j0: bool,
-    m1: bool,
-    k1: bool,
-    j1: bool,
-) -> u8 {
+pub const fn classify_arm_roles(ncols: usize, m0: bool, k0: bool, j0: bool, m1: bool, k1: bool, j1: bool) -> u8 {
     if ncols == 1 {
         if !j0 && m0 { 1 } else { 0 }
     } else if ncols == 2 {
@@ -163,54 +146,21 @@ pub const fn decide_union_arms(
     b_second: bool,
 ) -> UnionArmsDecision {
     if !pa && !pb {
-        return UnionArmsDecision {
-            ok: false,
-            swapped: false,
-            nested: false,
-            why: Some(WHY_NOT_PLAIN_ARM),
-        };
+        return UnionArmsDecision { ok: false, swapped: false, nested: false, why: Some(WHY_NOT_PLAIN_ARM) };
     }
     let swapped = !(pa && a_first);
-    let (p1, f1, p2, s2) = if swapped {
-        (pb, b_first, pa, a_second)
-    } else {
-        (pa, a_first, pb, b_second)
-    };
+    let (p1, f1, p2, s2) = if swapped { (pb, b_first, pa, a_second) } else { (pa, a_first, pb, b_second) };
     if !p1 || !f1 {
-        let why = if !p1 || !p2 {
-            WHY_NOT_PLAIN_ARM
-        } else {
-            WHY_NOT_TWO_PATHS
-        };
-        return UnionArmsDecision {
-            ok: false,
-            swapped,
-            nested: false,
-            why: Some(why),
-        };
+        let why = if !p1 || !p2 { WHY_NOT_PLAIN_ARM } else { WHY_NOT_TWO_PATHS };
+        return UnionArmsDecision { ok: false, swapped, nested: false, why: Some(why) };
     }
     if !p2 {
-        return UnionArmsDecision {
-            ok: true,
-            swapped,
-            nested: true,
-            why: None,
-        };
+        return UnionArmsDecision { ok: true, swapped, nested: true, why: None };
     }
     if !s2 {
-        return UnionArmsDecision {
-            ok: false,
-            swapped,
-            nested: false,
-            why: Some(WHY_NOT_TWO_PATHS),
-        };
+        return UnionArmsDecision { ok: false, swapped, nested: false, why: Some(WHY_NOT_TWO_PATHS) };
     }
-    UnionArmsDecision {
-        ok: true,
-        swapped,
-        nested: false,
-        why: None,
-    }
+    UnionArmsDecision { ok: true, swapped, nested: false, why: None }
 }
 
 /// Validates UNION header flags (`match.c::match_union`).

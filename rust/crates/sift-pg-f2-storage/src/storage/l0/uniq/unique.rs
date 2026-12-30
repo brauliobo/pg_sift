@@ -2,17 +2,15 @@ use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::uniq::shm::{sift_uniq_shm_release, uniq_shm_reserve_impl};
 use crate::f2::storage::l0::uniq::{
-    CItemPointerData, CUniqConflict, CUniqKey, CUniqLookup, SIFT_UNIQUE_LOCK_BASE,
-    SIFT_UNIQUE_LOCK_SLOTS, UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_PARTIAL,
-    sift_r3_uniq_build_add_try, sift_r3_uniq_build_begin_try, sift_r3_uniq_build_end_try,
-    sift_r3_uniq_check_live_self_try, sift_r3_uniq_cur_xid_try, sift_r3_uniq_find_conflict_try,
-    sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct,
+    CItemPointerData, CUniqConflict, CUniqKey, CUniqLookup, SIFT_UNIQUE_LOCK_BASE, SIFT_UNIQUE_LOCK_SLOTS,
+    UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_PARTIAL, sift_r3_uniq_build_add_try, sift_r3_uniq_build_begin_try,
+    sift_r3_uniq_build_end_try, sift_r3_uniq_check_live_self_try, sift_r3_uniq_cur_xid_try,
+    sift_r3_uniq_find_conflict_try, sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct,
     sift_r3_uniq_insert_prep_try, sift_r3_uniq_insert_state_try, sift_r3_uniq_key_exact,
     sift_r3_uniq_key_violation_try, sift_r3_uniq_lock_page_try, sift_r3_uniq_lookup_try,
     sift_r3_uniq_order_matches_try, sift_r3_uniq_order_violation_try, sift_r3_uniq_rel_locator,
     sift_r3_uniq_reset_probe_cx, sift_r3_uniq_stage_flush_try, sift_r3_uniq_stage_has_pending,
-    sift_r3_uniq_stage_row_try, sift_r3_uniq_unlock_page, sift_r3_uniq_wait_conflict_try,
-    sift_r3_uniq_warm_probe_try,
+    sift_r3_uniq_stage_row_try, sift_r3_uniq_unlock_page, sift_r3_uniq_wait_conflict_try, sift_r3_uniq_warm_probe_try,
 };
 use core::ffi::{c_int, c_void};
 use sift_abi::HostRel;
@@ -48,12 +46,7 @@ fn buf_ensure(ptr_p: &mut *mut u8, cap: &mut usize, need: usize) -> Result<(), S
     *cap = ncap;
     Ok(())
 }
-fn buf_push(
-    ptr_p: &mut *mut u8,
-    len: &mut usize,
-    cap: &mut usize,
-    data: &[u8],
-) -> Result<(), SiftError> {
+fn buf_push(ptr_p: &mut *mut u8, len: &mut usize, cap: &mut usize, data: &[u8]) -> Result<(), SiftError> {
     buf_ensure(ptr_p, cap, *len + data.len())?;
     unsafe { sift_pg_base::guard::write_slice(ptr_p.add(*len), data.as_ref()) };
     *len += data.len();
@@ -102,27 +95,18 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
     unsafe {
         let u = &mut *u_ptr;
         let cp = cur.cast::<u8>();
-        let (row, ndels) = (
-            cp.add(196).cast::<u32>().read_unaligned(),
-            cp.add(240).cast::<u32>().read_unaligned(),
-        );
+        let (row, ndels) = (cp.add(196).cast::<u32>().read_unaligned(), cp.add(240).cast::<u32>().read_unaligned());
         let del_at_ptr = cp.add(244).cast::<u32>();
         let del_at = *del_at_ptr;
         if del_at < ndels {
             let dels = *cp.add(248).cast::<*const u8>();
-            let del_row = dels
-                .add((del_at as usize) * 12)
-                .cast::<u32>()
-                .read_unaligned();
+            let del_row = dels.add((del_at as usize) * 12).cast::<u32>().read_unaligned();
             if del_row == row {
                 *del_at_ptr = del_at + 1;
                 return Ok(());
             }
         }
-        let (cols, spec) = (
-            *cp.add(232).cast::<*const u8>(),
-            *cp.add(8).cast::<*const u8>(),
-        );
+        let (cols, spec) = (*cp.add(232).cast::<*const u8>(), *cp.add(8).cast::<*const u8>());
         let kinds = *spec.add(8).cast::<*const c_int>();
         u.cur_len = 0;
         for k in 0..u.n as usize {
@@ -142,26 +126,15 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
                 let slen_p = *v.add(48).cast::<*const u32>();
                 *slen_p.add(row as usize)
             };
-            buf_push(
-                &mut u.cur_ptr,
-                &mut u.cur_len,
-                &mut u.cur_cap,
-                &len.to_ne_bytes(),
-            )?;
+            buf_push(&mut u.cur_ptr, &mut u.cur_len, &mut u.cur_cap, &len.to_ne_bytes())?;
             if !isnull && len > 0 {
                 if integer {
                     let ip = *v.add(24).cast::<*const i64>();
                     let iv = *ip.add(row as usize);
-                    buf_push(
-                        &mut u.cur_ptr,
-                        &mut u.cur_len,
-                        &mut u.cur_cap,
-                        &iv.to_ne_bytes(),
-                    )?;
+                    buf_push(&mut u.cur_ptr, &mut u.cur_len, &mut u.cur_cap, &iv.to_ne_bytes())?;
                 } else {
                     let sp = *v.add(40).cast::<*const *const u8>();
-                    let sbytes =
-                        sift_pg_base::guard::opt_slice(*sp.add(row as usize), len as usize);
+                    let sbytes = sift_pg_base::guard::opt_slice(*sp.add(row as usize), len as usize);
                     buf_push(&mut u.cur_ptr, &mut u.cur_len, &mut u.cur_cap, sbytes)?;
                 }
             }
@@ -219,15 +192,7 @@ pub unsafe fn sift_r3_f2_unique_insert(
         use crate::f2::storage::root::stor::sift_r3_retry_tries;
         let tries = (sift_r3_retry_tries()).max(0) as usize;
         for _ in 0..tries {
-            sift_r3_uniq_warm_probe_try(
-                u,
-                heap,
-                &rk,
-                values,
-                isnull,
-                true,
-                warm_buf.as_mut_ptr().cast(),
-            )?;
+            sift_r3_uniq_warm_probe_try(u, heap, &rk, values, isnull, true, warm_buf.as_mut_ptr().cast())?;
             sift_r3_uniq_lock_page_try(index, lock)?;
             let mut c = CUniqConflict::default();
             let find_res = sift_r3_uniq_find_conflict_try(
@@ -245,9 +210,8 @@ pub unsafe fn sift_r3_f2_unique_insert(
                 sift_r3_uniq_unlock_page(index, lock);
                 return Err(e);
             }
-            let deferred = c.found != FOUND_NONE
-                && check == UNIQUE_CHECK_PARTIAL
-                && !(c.found == FOUND_RUNNING && c.in_stage);
+            let deferred =
+                c.found != FOUND_NONE && check == UNIQUE_CHECK_PARTIAL && !(c.found == FOUND_RUNNING && c.in_stage);
             if write && !published && (c.found == FOUND_NONE || deferred) {
                 let cur_xid = match sift_r3_uniq_cur_xid_try() {
                     Ok(v) => v,
@@ -297,9 +261,7 @@ pub unsafe fn sift_r3_f2_unique_insert(
             sift_r3_uniq_wait_conflict_try(heap, &c)?;
             spilled = false;
         }
-        Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
-            msg: "sift: retry budget exhausted".to_owned(),
-        }))
+        Err(SiftError::new(sift_host::SiftErrorKind::Serialization { msg: "sift: retry budget exhausted".to_owned() }))
     }
 }
 pub unsafe fn sift_r3_f2_unique_build_begin(

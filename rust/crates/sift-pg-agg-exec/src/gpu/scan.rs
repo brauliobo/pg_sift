@@ -2,15 +2,15 @@ use crate::common::opt_slice;
 use crate::gpu::wire::{CSiftVkCaps, CSiftVkResult, CSiftVkTimes};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::PgExplainState;
+pub use sift_gpu::gpu_scan_abi_types::{CGpuAccSlot, CGpuJobMeta, CSiftGpuCand};
 use sift_gpu::scan_exec::{
-    GpuAccSlot, GpuChunkData, GpuConnCaps, GpuDriveOutcome, GpuJobMeta, GpuPlanView, GpuRangeRes,
-    GpuRunStats, GpuScanCfg, GpuScanDriver, GpuScanHost, ProgErrDesc, RES_PART_ACC, RES_PART_CAND,
-    RES_PART_RETRY, SIFT_VK_TOPN, format_gpu_explain,
+    GpuAccSlot, GpuChunkData, GpuConnCaps, GpuDriveOutcome, GpuJobMeta, GpuPlanView, GpuRangeRes, GpuRunStats,
+    GpuScanCfg, GpuScanDriver, GpuScanHost, ProgErrDesc, RES_PART_ACC, RES_PART_CAND, RES_PART_RETRY, SIFT_VK_TOPN,
+    format_gpu_explain,
 };
 use sift_gpu::scan_plan::GpuTopnCand;
 use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 use sift_host::SiftError;
-pub use sift_gpu::gpu_scan_abi_types::{CGpuAccSlot, CGpuJobMeta, CSiftGpuCand};
 /// C-ABI mirror of `SiftGpuRun` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -100,8 +100,7 @@ pub struct CGpuDriveDiag {
 pub struct CGpuScanHostVtbl {
     pub open_plan: unsafe fn(*mut c_void, *mut CGpuPlanView) -> Result<(), SiftError>,
     pub free_plan: unsafe fn(*mut c_void),
-    pub open_units:
-        unsafe fn(*mut c_void, *mut u32, *mut u32, *mut *const c_char) -> Result<(), SiftError>,
+    pub open_units: unsafe fn(*mut c_void, *mut u32, *mut u32, *mut *const c_char) -> Result<(), SiftError>,
     pub units_rank: unsafe fn(*mut c_void) -> bool,
     pub emit_unit: unsafe fn(
         *mut c_void,
@@ -115,8 +114,7 @@ pub struct CGpuScanHostVtbl {
     ) -> Result<(), SiftError>,
     pub sync_job: unsafe fn(*mut c_void, u32, *const CGpuJobMeta, u32, u8),
     pub job_metrics: unsafe fn(*mut c_void, u32, u32, *mut u64, *mut bool, *mut u64),
-    pub cost_eval:
-        unsafe fn(*mut c_void, u32, bool, f64, f64, f64, f64, f64, u32, *mut f64, *mut f64),
+    pub cost_eval: unsafe fn(*mut c_void, u32, bool, f64, f64, f64, f64, f64, u32, *mut f64, *mut f64),
     pub open_conn: unsafe fn(
         *mut c_void,
         bool,
@@ -127,8 +125,7 @@ pub struct CGpuScanHostVtbl {
     ) -> Result<(), SiftError>,
     pub close_conn: unsafe fn(*mut c_void),
     pub conn_error: unsafe fn(*mut c_void) -> *const c_char,
-    pub check_resident:
-        unsafe fn(*mut c_void, u64, u32, u32, *mut *const u8) -> Result<(), SiftError>,
+    pub check_resident: unsafe fn(*mut c_void, u64, u32, u32, *mut *const u8) -> Result<(), SiftError>,
     pub run_job_range: unsafe fn(
         *mut c_void,
         u32,
@@ -144,14 +141,7 @@ pub struct CGpuScanHostVtbl {
         *mut c_void,
         super::scan_api::GpuStreamEmitFn,
     ) -> Result<(), SiftError>,
-    pub fold_group: unsafe fn(
-        *mut c_void,
-        *const i64,
-        u64,
-        *const CGpuAccSlot,
-        u32,
-        bool,
-    ) -> Result<(), SiftError>,
+    pub fold_group: unsafe fn(*mut c_void, *const i64, u64, *const CGpuAccSlot, u32, bool) -> Result<(), SiftError>,
     pub locate_gran: unsafe fn(*mut c_void, u32, *mut u32, *mut u64, *mut u32),
     pub record_retry: unsafe fn(*mut c_void, u32, *const u64) -> Result<(), SiftError>,
     pub alloc_cands: unsafe fn(*mut c_void, u32, *mut *mut CSiftGpuCand) -> Result<(), SiftError>,
@@ -256,11 +246,7 @@ unsafe fn stream_emit_trampoline(
                 let ptr: *const u64 = data.cast();
                 crate::guard::opt_slice(ptr, (nrec as usize) * SIFT_VK_RETRY_WORDS)
             };
-            GpuChunkData::Retry {
-                words,
-                ngran: nrec,
-                first_rec,
-            }
+            GpuChunkData::Retry { words, ngran: nrec, first_rec }
         } else if part == RES_PART_CAND {
             let words = {
                 let ptr: *const i64 = data.cast();
@@ -273,12 +259,7 @@ unsafe fn stream_emit_trampoline(
                 let ptr: *const i64 = data.cast();
                 crate::guard::opt_slice(ptr, nw)
             };
-            GpuChunkData::Acc {
-                words,
-                ngroups: nrec,
-                rec_words,
-                first_rec,
-            }
+            GpuChunkData::Acc { words, ngroups: nrec, rec_words, first_rec }
         } else {
             return;
         };
@@ -333,16 +314,11 @@ impl GpuScanHost<SiftError> for CHostAdapter<'_> {
     fn units_rank(&mut self) -> bool {
         unsafe { (self.vtbl.units_rank)(self.ctx) }
     }
-    fn emit_unit(
-        &mut self,
-        unit_idx: u32,
-    ) -> Result<Option<(bool, u32, u32, u32, u32, String)>, SiftError> {
+    fn emit_unit(&mut self, unit_idx: u32) -> Result<Option<(bool, u32, u32, u32, u32, String)>, SiftError> {
         unsafe {
             let (mut skip, mut g0, mut g1, mut nops, mut npool, mut why) =
                 (false, 0u32, 0u32, 0u32, 0u32, core::ptr::null());
-            (self.vtbl.emit_unit)(
-                self.ctx, unit_idx, &mut skip, &mut g0, &mut g1, &mut nops, &mut npool, &mut why,
-            )?;
+            (self.vtbl.emit_unit)(self.ctx, unit_idx, &mut skip, &mut g0, &mut g1, &mut nops, &mut npool, &mut why)?;
             Ok(Some((skip, g0, g1, nops, npool, cstr_to_string(why))))
         }
     }
@@ -365,16 +341,7 @@ impl GpuScanHost<SiftError> for CHostAdapter<'_> {
     }
     fn job_metrics(&mut self, which: u32, shared_bytes: u32) -> (u64, bool, u64) {
         let (mut tables, mut fast, mut wire_oh) = (0u64, false, 0u64);
-        unsafe {
-            (self.vtbl.job_metrics)(
-                self.ctx,
-                which,
-                shared_bytes,
-                &mut tables,
-                &mut fast,
-                &mut wire_oh,
-            )
-        };
+        unsafe { (self.vtbl.job_metrics)(self.ctx, which, shared_bytes, &mut tables, &mut fast, &mut wire_oh) };
         (tables, fast, wire_oh)
     }
     fn cost_eval(
@@ -410,14 +377,7 @@ impl GpuScanHost<SiftError> for CHostAdapter<'_> {
         unsafe {
             let (mut caps_p, mut shared, mut batch_bytes, mut why) =
                 (core::ptr::null(), false, 0u64, core::ptr::null());
-            (self.vtbl.open_conn)(
-                self.ctx,
-                allow_local,
-                &mut caps_p,
-                &mut shared,
-                &mut batch_bytes,
-                &mut why,
-            )?;
+            (self.vtbl.open_conn)(self.ctx, allow_local, &mut caps_p, &mut shared, &mut batch_bytes, &mut why)?;
             if caps_p.is_null() {
                 return Ok(Err(cstr_to_string(why)));
             }
@@ -461,10 +421,7 @@ impl GpuScanHost<SiftError> for CHostAdapter<'_> {
         unsafe {
             let (mut status, mut g1, mut why) = (0u32, g0, core::ptr::null());
             let mut r = CSiftVkResult::default();
-            let mut bridge = ChunkCbBridge {
-                cb: on_chunk,
-                _marker: core::marker::PhantomData,
-            };
+            let mut bridge = ChunkCbBridge { cb: on_chunk, _marker: core::marker::PhantomData };
             (self.vtbl.run_job_range)(
                 self.ctx,
                 which,
@@ -520,16 +477,10 @@ impl GpuScanHost<SiftError> for CHostAdapter<'_> {
         let mut c_accs = [CGpuAccSlot::default(); 32];
         let n = accs.len().min(32);
         for (dst, &src) in c_accs.iter_mut().take(n).zip(accs) {
-            *dst = CGpuAccSlot {
-                n: src.n,
-                v0: src.v0,
-                v1: src.v1,
-            };
+            *dst = CGpuAccSlot { n: src.n, v0: src.v0, v1: src.v1 };
         }
         let kptr = key.map_or(core::ptr::null(), <[i64]>::as_ptr);
-        unsafe {
-            (self.vtbl.fold_group)(self.ctx, kptr, nulls, c_accs.as_ptr(), n as u32, check_intr)
-        }
+        unsafe { (self.vtbl.fold_group)(self.ctx, kptr, nulls, c_accs.as_ptr(), n as u32, check_intr) }
     }
     fn locate_gran(&mut self, gran_idx: u32) -> (u32, u64, u32) {
         let (mut pid, mut pgen, mut g) = (0u32, 0u64, 0u32);
@@ -584,10 +535,7 @@ pub unsafe fn sift_rs_gpu_drive_agg(
         (sc, w, &*vtbl, &mut *run_out, &mut *diag_out)
     };
     let mut driver = GpuScanDriver::new(scfg, 0);
-    let mut host = CHostAdapter {
-        ctx: host_ctx,
-        vtbl: vtbl_ref,
-    };
+    let mut host = CHostAdapter { ctx: host_ctx, vtbl: vtbl_ref };
     match driver.drive_agg(&mut host, why_opt.as_deref()) {
         Ok(outcome) => {
             write_run_and_diag(run_ref, diag_ref, &driver.run, &outcome);
@@ -617,18 +565,8 @@ pub unsafe fn sift_rs_gpu_drive_topn(
             (sc, w, &*vtbl, &mut *run_out, &mut *diag_out)
         };
         let mut driver = GpuScanDriver::new(scfg, SIFT_VK_TOPN);
-        let mut host = CHostAdapter {
-            ctx: host_ctx,
-            vtbl: vtbl_ref,
-        };
-        match driver.drive_topn(
-            &mut host,
-            k,
-            desc,
-            nulls_first,
-            prunable,
-            why_opt.as_deref(),
-        ) {
+        let mut host = CHostAdapter { ctx: host_ctx, vtbl: vtbl_ref };
+        match driver.drive_topn(&mut host, k, desc, nulls_first, prunable, why_opt.as_deref()) {
             Ok((outcome, cands)) => {
                 write_run_and_diag(run_ref, diag_ref, &driver.run, &outcome);
                 let (n, mut dst_ptr) = (cands.len() as u32, core::ptr::null_mut());
@@ -658,8 +596,7 @@ fn cand_from_safe(c: GpuTopnCand) -> CSiftGpuCand {
         row: c.row,
     }
 }
-type ExplainEmitFn =
-    unsafe fn(*mut PgExplainState, *const c_char, *const c_char) -> Result<(), SiftError>;
+type ExplainEmitFn = unsafe fn(*mut PgExplainState, *const c_char, *const c_char) -> Result<(), SiftError>;
 pub unsafe fn sift_rs_gpu_explain(
     run: *const CSiftGpuRun,
     analyze: bool,
@@ -681,19 +618,10 @@ pub unsafe fn sift_rs_gpu_explain(
             device: cstr_to_string(r.device.as_ptr()),
             ..GpuRunStats::default()
         };
-        (
-            stats.parts,
-            stats.parts_all,
-            stats.dead_rows,
-            stats.granules,
-        ) = (r.parts, r.parts_all, r.dead_rows, r.granules);
-        (
-            stats.resident,
-            stats.uploaded,
-            stats.batches,
-            stats.bytes_up,
-            stats.bytes_lz4,
-        ) = (r.resident, r.uploaded, r.batches, r.bytes_up, r.bytes_lz4);
+        (stats.parts, stats.parts_all, stats.dead_rows, stats.granules) =
+            (r.parts, r.parts_all, r.dead_rows, r.granules);
+        (stats.resident, stats.uploaded, stats.batches, stats.bytes_up, stats.bytes_lz4) =
+            (r.resident, r.uploaded, r.batches, r.bytes_up, r.bytes_lz4);
         stats.times = [
             r.times.stage_ms,
             r.times.decode_ms,
@@ -709,11 +637,7 @@ pub unsafe fn sift_rs_gpu_explain(
             lbuf[..ll].copy_from_slice(&lb[..ll]);
             let mut tbuf = text.into_bytes();
             tbuf.push(0);
-            emit_cb(
-                cb_ctx,
-                lbuf.as_ptr().cast::<c_char>(),
-                tbuf.as_ptr().cast::<c_char>(),
-            )?;
+            emit_cb(cb_ctx, lbuf.as_ptr().cast::<c_char>(), tbuf.as_ptr().cast::<c_char>())?;
         }
         Ok(())
     }

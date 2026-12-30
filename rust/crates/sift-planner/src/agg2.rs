@@ -7,11 +7,7 @@ use core::cmp::Ordering;
 /// Returns `(min, max)` inclusive bounds for `generate_series` (`INT4` vs `INT8`).
 #[inline]
 pub const fn series_bounds(is_int4: bool) -> (i64, i64) {
-    if is_int4 {
-        (i32::MIN as i64, i32::MAX as i64)
-    } else {
-        (i64::MIN, i64::MAX)
-    }
+    if is_int4 { (i32::MIN as i64, i32::MAX as i64) } else { (i64::MIN, i64::MAX) }
 }
 
 /// Checks whether `value` is still within `hi` along the direction of `step`.
@@ -38,17 +34,8 @@ pub fn unnest_float_to_int(bits: i32, f: f64) -> Option<i64> {
         return None;
     }
     let r = f.round();
-    let lim = if bits <= 64 {
-        (1u64 << (bits - 1)) as f64
-    } else {
-        2.0_f64.powi(bits - 1)
-    };
-    if !f.is_finite()
-        || f.abs() >= 4_503_599_627_370_496.0
-        || (f - r).abs() == 0.5
-        || r < -lim
-        || r >= lim
-    {
+    let lim = if bits <= 64 { (1u64 << (bits - 1)) as f64 } else { 2.0_f64.powi(bits - 1) };
+    if !f.is_finite() || f.abs() >= 4_503_599_627_370_496.0 || (f - r).abs() == 0.5 || r < -lim || r >= lim {
         return None;
     }
     Some(r as i64)
@@ -62,18 +49,9 @@ pub(crate) fn asof_cmp2(k1: i64, t1: i64, k2: i64, t2: i64) -> Ordering {
 
 /// Checks whether `dim_ts` satisfies the ASOF inequality against `fact_ts`.
 #[inline]
-pub(crate) const fn asof_qualifies(
-    backward: bool,
-    strict: bool,
-    dim_ts: i64,
-    fact_ts: i64,
-) -> bool {
+pub(crate) const fn asof_qualifies(backward: bool, strict: bool, dim_ts: i64, fact_ts: i64) -> bool {
     if backward {
-        if strict {
-            dim_ts < fact_ts
-        } else {
-            dim_ts <= fact_ts
-        }
+        if strict { dim_ts < fact_ts } else { dim_ts <= fact_ts }
     } else if strict {
         dim_ts > fact_ts
     } else {
@@ -89,22 +67,13 @@ pub(crate) const fn asof_qualifies(
 pub fn asof_lower_bound(keys: &[i64], ts: &[i64], k: i64, t: i64, inclusive_above: bool) -> usize {
     sift_host::sort::partition_point_usize(0, keys.len().min(ts.len()), |mid| {
         let cmp = asof_cmp2(keys[mid], ts[mid], k, t);
-        if inclusive_above {
-            cmp == Ordering::Less
-        } else {
-            cmp != Ordering::Greater
-        }
+        if inclusive_above { cmp == Ordering::Less } else { cmp != Ordering::Greater }
     })
 }
 
 /// Closed inclusive bounds `[lo, hi]` for a period dimension row after stepping open bounds inward.
 #[inline]
-pub const fn star_closed_period_range(
-    mut lo: i64,
-    mut hi: i64,
-    lo_inc: bool,
-    hi_inc: bool,
-) -> Option<(i64, i64)> {
+pub const fn star_closed_period_range(mut lo: i64, mut hi: i64, lo_inc: bool, hi_inc: bool) -> Option<(i64, i64)> {
     if !lo_inc {
         if lo == i64::MAX {
             return None;
@@ -138,9 +107,7 @@ pub fn star_coalesce_ranges(ranges: &mut [(i64, i64)], max_ranges: usize) -> usi
             (gap, i)
         })
         .collect();
-    sift_host::sort::sort_unstable_by(&mut gaps[..], &mut |a, b| {
-        b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1))
-    });
+    sift_host::sort::sort_unstable_by(&mut gaps[..], &mut |a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     let mut keep = vec![false; ngaps];
     for &(_, idx) in gaps.iter().take(max_ranges - 1) {
         keep[idx] = true;

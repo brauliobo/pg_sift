@@ -2,20 +2,15 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_f2_preagg::soa::pack::{
-    SIFT_SOA_SLICE_BLOCKS, SIFT_SOA_SLICE_ROW, SIFT_SOA_SLICE_SEEK_BLOCKS,
-};
+use sift_f2_preagg::soa::pack::{SIFT_SOA_SLICE_BLOCKS, SIFT_SOA_SLICE_ROW, SIFT_SOA_SLICE_SEEK_BLOCKS};
 use sift_f2_preagg::soa_read::{
-    PreaggSoaGran, soa_gran_lead_keys, soa_gran_unpack_projected_into,
-    soa_gran_unpack_projected_into_soa,
+    PreaggSoaGran, soa_gran_lead_keys, soa_gran_unpack_projected_into, soa_gran_unpack_projected_into_soa,
 };
 thread_local! {
     static SOA_SCRATCH: RefCell<PreaggSoaGran> = RefCell::new(PreaggSoaGran::default());
 }
 #[cfg(feature = "testing")]
-use super::{
-    F2C_PV_SOA_GET_MEAS_HEAD, F2C_PV_SOA_UNPACK_BINS, F2C_PV_SOA_UNPACK_FACT, f2c_phase_visit,
-};
+use super::{F2C_PV_SOA_GET_MEAS_HEAD, F2C_PV_SOA_UNPACK_BINS, F2C_PV_SOA_UNPACK_FACT, f2c_phase_visit};
 #[cfg(feature = "testing")]
 use super::{sift_preagg_read_stats, sift_preagg_refresh_stats};
 use crate::host::{host_alloc_bytes, host_free_ptr, part_buf_reserve, read_spec_to_rust};
@@ -251,21 +246,18 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             }
             Some(rs)
         };
-        let want_soa = bytes[0] != SIFT_SOA_SLICE_ROW
-            && !soa_out.is_null()
-            && r_spec.as_ref().is_some_and(|s| s.soa_only);
+        let want_soa =
+            bytes[0] != SIFT_SOA_SLICE_ROW && !soa_out.is_null() && r_spec.as_ref().is_some_and(|s| s.soa_only);
         if !want_soa {
             let mut raw_ptr: *mut u8 = ptr::null_mut();
-            let Ok(res) =
-                soa_gran_unpack_projected_into(c_cd, bytes, r_spec.as_ref(), |total_bytes| {
-                    let p = host_alloc_bytes(total_bytes, false);
-                    if p.is_null() {
-                        return None;
-                    }
-                    raw_ptr = p;
-                    Some(sift_pg_base::guard::opt_slice_mut(p, total_bytes))
-                })
-            else {
+            let Ok(res) = soa_gran_unpack_projected_into(c_cd, bytes, r_spec.as_ref(), |total_bytes| {
+                let p = host_alloc_bytes(total_bytes, false);
+                if p.is_null() {
+                    return None;
+                }
+                raw_ptr = p;
+                Some(sift_pg_base::guard::opt_slice_mut(p, total_bytes))
+            }) else {
                 if !raw_ptr.is_null() {
                     host_free_ptr(raw_ptr);
                 }
@@ -301,9 +293,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
         }
         SOA_SCRATCH.with(|cell| {
             let mut soa = cell.borrow_mut();
-            let Ok(res) =
-                soa_gran_unpack_projected_into_soa(c_cd, bytes, r_spec.as_ref(), &mut soa)
-            else {
+            let Ok(res) = soa_gran_unpack_projected_into_soa(c_cd, bytes, r_spec.as_ref(), &mut soa) else {
                 return false;
             };
             if finish_empty_or_budget(

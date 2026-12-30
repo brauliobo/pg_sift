@@ -1,27 +1,25 @@
 use crate::abi::host_shims::sift_pwt_guard_hook;
 use crate::abi::par::{
-    AGGREC_PLAIN, CSiftAggParDsmHdr, CSiftAggParEngine, CSiftAggParRun, CSiftAggRecHdr,
-    CSiftAggRecSink, CSiftMorsel, PG_LOG, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE,
-    SAGG_S_NEW, SIFT_AGG_PAR_DSM_MAGIC, SIFT_PAR_TWO_STAGE_MAX_GROUPS,
+    AGGREC_PLAIN, CSiftAggParDsmHdr, CSiftAggParEngine, CSiftAggParRun, CSiftAggRecHdr, CSiftAggRecSink, CSiftMorsel,
+    PG_LOG, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE, SAGG_S_NEW, SIFT_AGG_PAR_DSM_MAGIC,
+    SIFT_PAR_TWO_STAGE_MAX_GROUPS,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    BarrierArriveAndWait, BufFileCreateFileSet, BufFileWrite, c_try, check_interrupts, elog_str,
-    fast_grant, invariant_check, is_parallel_worker, mcxt_alloc0, mcxt_chunk_cx, my_proc_pid,
-    palloc0, pwt_pg_entry, sift_agg_topk_run_finish, sift_agg_topk_run_new, sift_agg_topk_run_next,
-    sift_par_budget_join, sift_par_budget_leave, test_phase_gate,
+    BarrierArriveAndWait, BufFileCreateFileSet, BufFileWrite, c_try, check_interrupts, elog_str, fast_grant,
+    invariant_check, is_parallel_worker, mcxt_alloc0, mcxt_chunk_cx, my_proc_pid, palloc0, pwt_pg_entry,
+    sift_agg_topk_run_finish, sift_agg_topk_run_new, sift_agg_topk_run_next, sift_par_budget_join,
+    sift_par_budget_leave, test_phase_gate,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::sift_rs_par_share;
 use crate::par::fold::sift_agg_par_local_cap;
 use crate::par::radix::{
-    CSiftRadixLocal, CSiftRadixSpillReader, radix_put_inner, radix_scan_part_inner,
-    radix_stage_slot_inner, sift_par_next_part, sift_radix_local_abort, sift_radix_local_finish,
-    sift_radix_spill_reader_free, sift_radix_spill_reader_new,
+    CSiftRadixLocal, CSiftRadixSpillReader, radix_put_inner, radix_scan_part_inner, radix_stage_slot_inner,
+    sift_par_next_part, sift_radix_local_abort, sift_radix_local_finish, sift_radix_spill_reader_free,
+    sift_radix_spill_reader_new,
 };
-use crate::pg::externs::{
-    BarrierAttach, BarrierDetach, BufFileClose, WaitEventExtensionNew, pfree,
-};
+use crate::pg::externs::{BarrierAttach, BarrierDetach, BufFileClose, WaitEventExtensionNew, pfree};
 use crate::topn::topk_run::{sift_agg_topk_run_dropped, sift_agg_topk_run_end};
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -70,10 +68,7 @@ pub unsafe fn sift_agg_par_topk_next(
             if !t.drained {
                 let em = par_next_inner(r, v, nl)?;
                 t.drained = true;
-                invariant_check(
-                    !em,
-                    "a run with a heap offers its groups there and emits none",
-                )?;
+                invariant_check(!em, "a run with a heap offers its groups there and emits none")?;
                 sift_agg_topk_run_finish(t.run)?;
                 par_run_publish_inner(&*r);
             }
@@ -106,9 +101,7 @@ pub unsafe extern "C" fn sift_agg_par_worker_budget(hdr: *const CSiftAggParDsmHd
 pub unsafe extern "C" fn sift_agg_par_share(hdr: *const CSiftAggParDsmHdr) -> u64 {
     unsafe {
         let h = &*hdr;
-        let c = &*hdr
-            .byte_add(h.coord_off)
-            .cast::<crate::abi::par::CSiftParCoord>();
+        let c = &*hdr.byte_add(h.coord_off).cast::<crate::abi::par::CSiftParCoord>();
         sift_rs_par_share(
             h.mem_budget.slot_bytes,
             c.stage_cap,
@@ -174,14 +167,8 @@ pub unsafe fn par_attach_inner(r: *mut CSiftAggParRun) -> Result<i32, SiftError>
         )?;
         r.generation = h.mem_budget.generation;
         r.admitted = c_try(|| sift_par_budget_join((&raw mut h.mem_budget).cast(), r.generation))?;
-        invariant_check(
-            r.admitted,
-            "a parallel aggregate participant takes an unclaimed reservation",
-        )?;
-        let bar = h
-            .phase_barrier
-            .as_mut_ptr()
-            .cast::<sift_abi::handles::Barrier>();
+        invariant_check(r.admitted, "a parallel aggregate participant takes an unclaimed reservation")?;
+        let bar = h.phase_barrier.as_mut_ptr().cast::<sift_abi::handles::Barrier>();
         let phase = c_try(|| BarrierAttach(bar))?;
         r.attached = true;
         Ok(phase)
@@ -194,10 +181,7 @@ pub unsafe fn par_leave_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
             return Ok(());
         }
         r.attached = false;
-        let bar = (*r.hdr)
-            .phase_barrier
-            .as_mut_ptr()
-            .cast::<sift_abi::handles::Barrier>();
+        let bar = (*r.hdr).phase_barrier.as_mut_ptr().cast::<sift_abi::handles::Barrier>();
         c_try(|| {
             let _ = BarrierDetach(bar);
         })
@@ -207,13 +191,8 @@ pub unsafe fn release_slot_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError
     unsafe {
         let r = &mut *r;
         if r.admitted {
-            let rel = c_try(|| {
-                sift_par_budget_leave((&raw mut (*r.hdr).mem_budget).cast(), r.generation)
-            })?;
-            invariant_check(
-                rel,
-                "the participant releases its reservation in the same generation",
-            )?;
+            let rel = c_try(|| sift_par_budget_leave((&raw mut (*r.hdr).mem_budget).cast(), r.generation))?;
+            invariant_check(rel, "the participant releases its reservation in the same generation")?;
             r.admitted = false;
         }
     }
@@ -258,9 +237,7 @@ unsafe extern "C" fn put_record_cb(arg: *mut c_void, rec: *const u8, len: u32) {
         pwt_pg_entry(|| {
             let r = &mut *arg.cast::<CSiftAggParRun>();
             let h = &*rec.cast::<CSiftAggRecHdr>();
-            if u32::from((*r.hdr).strategy) == SAGG_P_RADIX_UNGROUPED_DIST
-                && (h.flags & AGGREC_PLAIN) != 0
-            {
+            if u32::from((*r.hdr).strategy) == SAGG_P_RADIX_UNGROUPED_DIST && (h.flags & AGGREC_PLAIN) != 0 {
                 let f = sift_pg_base::guard::require_cb((*r.eng).local_merge, "local_merge")?;
                 return c_try(|| f(r.plocal, rec));
             }
@@ -319,13 +296,7 @@ pub unsafe fn par_scan_inner(
                 let start = *(*mq).part_start.as_ptr().add(m.part as usize) + m.first;
                 elog_str(
                     PG_LOG,
-                    &format!(
-                        "ADMIT {} {} claim start={} n={}",
-                        test_phase_gate(),
-                        my_proc_pid(),
-                        start,
-                        m.n
-                    ),
+                    &format!("ADMIT {} {} claim start={} n={}", test_phase_gate(), my_proc_pid(), start, m.n),
                 )?;
             }
             c_try(|| relief(r.cast()))?;
@@ -334,10 +305,7 @@ pub unsafe fn par_scan_inner(
             && (*h_ptr).aborted.load(Ordering::Acquire) == 0
         {
             let ev = par_barrier_event()?;
-            let bar = (*h_ptr)
-                .phase_barrier
-                .as_mut_ptr()
-                .cast::<sift_abi::handles::Barrier>();
+            let bar = (*h_ptr).phase_barrier.as_mut_ptr().cast::<sift_abi::handles::Barrier>();
             let elected = c_try(|| BarrierArriveAndWait(bar, ev))?;
             if elected && (*h_ptr).aborted.load(Ordering::Acquire) == 0 {
                 c_try(|| unm((*r).local))?;
@@ -355,29 +323,18 @@ pub unsafe fn sift_agg_par_scan(r: *mut CSiftAggParRun, relief: unsafe extern "C
 }
 pub unsafe fn par_export_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let sink = CSiftAggRecSink {
-            put: Some(put_record_cb),
-            room: Some(room_record_cb),
-            arg: r.cast(),
-        };
+        let sink = CSiftAggRecSink { put: Some(put_record_cb), room: Some(room_record_cb), arg: r.cast() };
         let before = (*r).ring_recs;
         let export_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_export, "local_export")?;
         c_try(|| export_fn((*r).local, &raw const sink))?;
         if test_phase_gate() != 0 {
             elog_str(
                 PG_LOG,
-                &format!(
-                    "ADMIT {} {} export groups={}",
-                    test_phase_gate(),
-                    my_proc_pid(),
-                    (*r).ring_recs - before
-                ),
+                &format!("ADMIT {} {} export groups={}", test_phase_gate(), my_proc_pid(), (*r).ring_recs - before),
             )?;
         }
         let hdr = (*r).hdr;
-        if u32::from((*hdr).strategy) == SAGG_P_TWO_STAGE
-            && crate::par::radix::sift_par_coord_spilled((*r).coord)
-        {
+        if u32::from((*hdr).strategy) == SAGG_P_TWO_STAGE && crate::par::radix::sift_par_coord_spilled((*r).coord) {
             (*hdr).escalated.store(1, Ordering::Release);
         }
     }
@@ -391,10 +348,7 @@ pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32)
         pwt_pg_entry(|| {
             let r = &*arg.cast::<CSiftAggParRun>();
             let h = &*r.hdr;
-            let slot = r
-                .hdr
-                .cast::<u8>()
-                .add(h.plain_off + (r.pid as usize) * (h.plain_slot_bytes as usize));
+            let slot = r.hdr.cast::<u8>().add(h.plain_off + (r.pid as usize) * (h.plain_slot_bytes as usize));
             invariant_check(
                 (*rec.cast::<CSiftAggRecHdr>()).len == len,
                 "the state of an ungrouped aggregate matches its header length",
@@ -404,12 +358,8 @@ pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32)
                 return Ok(());
             }
             let coord = &mut *r.coord;
-            let name = std::ffi::CString::new(format!("pl{}_w{}", coord.rescan_gen, r.pid as u32))
-                .unwrap_or_default();
-            let fs = coord
-                .spill_files
-                .as_mut_ptr()
-                .cast::<sift_abi::handles::FileSet>();
+            let name = std::ffi::CString::new(format!("pl{}_w{}", coord.rescan_gen, r.pid as u32)).unwrap_or_default();
+            let fs = coord.spill_files.as_mut_ptr().cast::<sift_abi::handles::FileSet>();
             c_try(|| {
                 let bf = BufFileCreateFileSet(fs, name.as_ptr());
                 BufFileWrite(bf, (&raw const len).cast(), 4);
@@ -430,8 +380,7 @@ unsafe extern "C" fn merge_blk_cb(arg: *mut c_void, blk: *const u8, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
             let m = &*arg.cast::<MergeArg>();
-            let f =
-                sift_pg_base::guard::require_cb((*m.eng).local_merge_block, "local_merge_block")?;
+            let f = sift_pg_base::guard::require_cb((*m.eng).local_merge_block, "local_merge_block")?;
             c_try(|| f(m.into, blk, len))?;
             check_interrupts()
         });
@@ -444,34 +393,18 @@ pub unsafe fn merge_part_keep_inner(
     keep: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut m = MergeArg {
-            eng: (*r).eng,
-            into,
-        };
+        let mut m = MergeArg { eng: (*r).eng, into };
         if (*r).spill_reader.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt_chunk_cx(r.cast()));
             let sr = c_try(|| sift_radix_spill_reader_new());
             drop(_old_mcxt);
             (*r).spill_reader = sr?.cast();
         }
-        radix_scan_part_inner(
-            (*r).coord,
-            (*r).spill_reader.cast(),
-            part,
-            keep,
-            merge_blk_cb,
-            (&raw mut m).cast(),
-        )?;
+        radix_scan_part_inner((*r).coord, (*r).spill_reader.cast(), part, keep, merge_blk_cb, (&raw mut m).cast())?;
         if test_phase_gate() != 0 {
             elog_str(
                 PG_LOG,
-                &format!(
-                    "ADMIT {} {} merge part={} keep={}",
-                    test_phase_gate(),
-                    my_proc_pid(),
-                    part,
-                    i32::from(keep)
-                ),
+                &format!("ADMIT {} {} merge part={} keep={}", test_phase_gate(), my_proc_pid(), part, i32::from(keep)),
             )?;
         }
     }
@@ -524,11 +457,7 @@ pub unsafe fn par_run_publish_inner(r: &CSiftAggParRun) {
         }
         let st = &mut *(*r.hdr).stats(r.pid);
         *st = r.stats;
-        st.topk_dropped = if !r.topk.is_null() {
-            sift_agg_topk_run_dropped(r.topk.cast())
-        } else {
-            0
-        };
+        st.topk_dropped = if !r.topk.is_null() { sift_agg_topk_run_dropped(r.topk.cast()) } else { 0 };
         st.workers = u64::from(is_parallel_worker());
         #[cfg(feature = "testing")]
         if is_parallel_worker() {
@@ -613,9 +542,7 @@ pub unsafe extern "C" fn ts_relief_cb(arg: *mut c_void) {
             let grps = c_try(|| grp_fn(r.local))?;
             let nw = u32::from((*r.hdr).nworkers_planned);
             let ts_cap = SIFT_PAR_TWO_STAGE_MAX_GROUPS.min(262_144 / nw.max(1));
-            if load < sift_agg_par_local_cap(eng.env.cast(), r.export_cap)
-                && grps < u64::from(ts_cap)
-            {
+            if load < sift_agg_par_local_cap(eng.env.cast(), r.export_cap) && grps < u64::from(ts_cap) {
                 return Ok(());
             }
             (*r.hdr).escalated.store(1, Ordering::Release);

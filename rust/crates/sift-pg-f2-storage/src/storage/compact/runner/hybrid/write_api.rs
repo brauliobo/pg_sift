@@ -1,22 +1,17 @@
 use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::SEC_DICTS;
 use crate::f2::storage::abi::base::{
-    CCrcSecInput, CGranuleDesc, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, pg_alloc, pg_free,
-    sift_f2d_alloc_huge, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
-    sift_f2d_xid_horizon_status,
+    CCrcSecInput, CGranuleDesc, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, pg_alloc, pg_free, sift_f2d_alloc_huge,
+    sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_xid_horizon_status,
 };
 use crate::f2::storage::abi::consts::{PG_FROZEN_XID, SIFT_KEY_BYTES_MAX};
-use crate::f2::storage::abi::structs::{
-    CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartSpec, CSiftRowBuf,
-};
+use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_fill_plan;
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::core::sift_xid_to_fxid;
-use crate::f2::storage::l0::rowbuf::api::{
-    sift_granule_key_range, sift_rowbuf_add_granule_rows, sift_rowbuf_new,
-};
+use crate::f2::storage::l0::rowbuf::api::{sift_granule_key_range, sift_rowbuf_add_granule_rows, sift_rowbuf_new};
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free;
 use crate::host::{CSiftF2KllBuild, sift_f2_kll_free};
 use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_remap_pass_granule;
@@ -111,47 +106,24 @@ unsafe fn sift_f2_kll_add_granule(
     kinds: *const i32,
     scales: *const u8,
 ) {
-    unsafe {
-        crate::storage::compact::runner::rust_deps::sift_f2_kll_add_granule(
-            kll,
-            v.cast(),
-            kinds,
-            scales,
-        )
-    };
+    unsafe { crate::storage::compact::runner::rust_deps::sift_f2_kll_add_granule(kll, v.cast(), kinds, scales) };
 }
 #[inline]
-unsafe fn sift_f2_kll_add_section(
-    kll: *mut CSiftF2KllBuild,
-    secs: *mut CCrcSecInput,
-    nsec: *mut c_int,
-) {
-    unsafe {
-        crate::storage::compact::runner::rust_deps::sift_f2_kll_add_section(kll, secs.cast(), nsec)
-    };
+unsafe fn sift_f2_kll_add_section(kll: *mut CSiftF2KllBuild, secs: *mut CCrcSecInput, nsec: *mut c_int) {
+    unsafe { crate::storage::compact::runner::rust_deps::sift_f2_kll_add_section(kll, secs.cast(), nsec) };
 }
 #[inline]
 pub(crate) unsafe fn spec_int_keys(spec: *const CSiftPartSpec) -> c_int {
     unsafe {
         let sp = &*spec;
         (0..sp.nsort)
-            .take_while(|&n| {
-                *sp.kinds.add(usize::from(*sp.sort_cols.add(n as usize))) == (SIFT_CELL_INT as i32)
-            })
+            .take_while(|&n| *sp.kinds.add(usize::from(*sp.sort_cols.add(n as usize))) == (SIFT_CELL_INT as i32))
             .count() as c_int
     }
 }
 #[inline]
 pub(crate) fn part_inline_sec_bytes(secs: &[CCrcSecInput]) -> u64 {
-    secs.iter()
-        .map(|s| {
-            if s.tag == SEC_GRANULES || s.tag == SEC_DICTS {
-                0
-            } else {
-                s.len
-            }
-        })
-        .sum()
+    secs.iter().map(|s| if s.tag == SEC_GRANULES || s.tag == SEC_DICTS { 0 } else { s.len }).sum()
 }
 pub(crate) unsafe fn hyb_fill_drop_rec(fr: &mut HybFill) {
     unsafe {
@@ -172,16 +144,7 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
         let mut steps = ptr::null_mut();
         let mut nsteps = 0u32;
         pg_result(hx.rel, || {
-            sift_rs_hyb_fill_plan(
-                fr.dir,
-                fr.ng,
-                &mut fr.at,
-                off,
-                n,
-                &mut reset,
-                &mut steps,
-                &mut nsteps,
-            )
+            sift_rs_hyb_fill_plan(fr.dir, fr.ng, &mut fr.at, off, n, &mut reset, &mut steps, &mut nsteps)
         });
         if reset {
             hyb_fill_drop_rec(&mut *f);
@@ -201,17 +164,10 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                             .unwrap_or(ptr::null_mut())
                             .cast::<c_char>();
                         if data_len > 0 {
-                            let (fileno, foff) =
-                                sift_f2_compact::hybrid_ops::HybridSpillCursor::seek_pos(
-                                    og.spill_off,
-                                );
+                            let (fileno, foff) = sift_f2_compact::hybrid_ops::HybridSpillCursor::seek_pos(og.spill_off);
                             pg_result(hx.rel, || {
                                 sift_pg_base::c::buffile_seek(hx.spill_file, fileno, foff, 0)?;
-                                sift_pg_base::c::buffile_read_exact(
-                                    hx.spill_file,
-                                    buf.cast(),
-                                    data_len,
-                                )
+                                sift_pg_base::c::buffile_read_exact(hx.spill_file, buf.cast(), data_len)
                             });
                         }
                         fr.rec = buf;
@@ -239,9 +195,7 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                         fr.own_rec = true;
                     }
                     fr.loaded_g = st.gran_idx;
-                    fr.held_max = fr
-                        .held_max
-                        .max(u64::from((*fr.dir.add(st.gran_idx as usize)).data_len));
+                    fr.held_max = fr.held_max.max(u64::from((*fr.dir.add(st.gran_idx as usize)).data_len));
                 }
                 sift_pg_base::guard::copy_opt(
                     fr.rec.cast::<u8>().add(st.in_rec_off),
@@ -250,11 +204,8 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                 );
             }
             if st.zero_len > 0 {
-                sift_pg_base::guard::opt_slice_mut(
-                    out_b.add(st.out_off + st.copy_len),
-                    st.zero_len,
-                )
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                sift_pg_base::guard::opt_slice_mut(out_b.add(st.out_off + st.copy_len), st.zero_len)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
         }
         if !steps.is_null() {
@@ -262,25 +213,14 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
         }
     }
 }
-pub unsafe fn sift_hybrid_pass_freeze_gd(
-    h: &CSiftHybridCtx,
-    gd: &mut CGranuleDesc,
-    res: *mut CSiftCompactResult,
-) {
+pub unsafe fn sift_hybrid_pass_freeze_gd(h: &CSiftHybridCtx, gd: &mut CGranuleDesc, res: *mut CSiftCompactResult) {
     unsafe {
         let g = &mut *gd;
         let mut st = 0;
-        if (g.flags & SIFT_GDESC_ALL_FROZEN) == 0
-            && (g.flags & SIFT_GDESC_SINGLE_XACT) != 0
-            && !h.hc.is_null()
-        {
+        if (g.flags & SIFT_GDESC_ALL_FROZEN) == 0 && (g.flags & SIFT_GDESC_SINGLE_XACT) != 0 && !h.hc.is_null() {
             st = sift_f2d_xid_horizon_status(h.hc, g.min_xid as u32);
         }
-        if sift_f2_compact::hybrid_ops::hybrid_pass_should_freeze(
-            u32::from(g.flags),
-            !h.hc.is_null(),
-            st,
-        ) {
+        if sift_f2_compact::hybrid_ops::hybrid_pass_should_freeze(u32::from(g.flags), !h.hc.is_null(), st) {
             let orig = g.max_xid;
             g.flags = (g.flags & !SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
             g.single_cmin = 0;
@@ -292,11 +232,7 @@ pub unsafe fn sift_hybrid_pass_freeze_gd(
         }
     }
 }
-unsafe fn granule_range(
-    hx: *const CSiftHybridCtx,
-    og: *const CSiftHybridOutGran,
-    kr: *mut CSiftGranuleKeyRange,
-) {
+unsafe fn granule_range(hx: *const CSiftHybridCtx, og: *const CSiftHybridOutGran, kr: *mut CSiftGranuleKeyRange) {
     unsafe {
         let h = &*hx;
         let sp = &*h.spec;
@@ -334,10 +270,8 @@ pub(crate) unsafe fn part_key_bounds(
     hi: *mut u8,
 ) {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(lo, SIFT_BOUND_BYTES)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-        sift_pg_base::guard::opt_slice_mut(hi, SIFT_BOUND_BYTES)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        sift_pg_base::guard::opt_slice_mut(lo, SIFT_BOUND_BYTES).fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        sift_pg_base::guard::opt_slice_mut(hi, SIFT_BOUND_BYTES).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         if spec_int_keys((*hx).spec) == 0 || ng == 0 {
             return;
         }
@@ -391,14 +325,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         }
         sift_part_read_granule_into(h.rel, inp.part, g, ptr::null(), gd, rec);
         let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
-        sift_rowbuf_add_granule_rows(
-            rb.cast(),
-            (&raw const v),
-            h.spec.cast(),
-            0,
-            c_int::from(gd.nrows),
-            want,
-        );
+        sift_rowbuf_add_granule_rows(rb.cast(), (&raw const v), h.spec.cast(), 0, c_int::from(gd.nrows), want);
         let kb = usize::from(h.km_spec_key_bytes);
         if (*rb).n > 0 {
             sift_hybrid_row_key_bytes(hx, rb, 0, lo, ptr::null_mut());
@@ -443,9 +370,7 @@ pub(crate) unsafe fn add_kll_section(
         }
         for og in sift_pg_base::guard::opt_slice(grans, ng as usize) {
             let part = if og.is_pass {
-                (*h.in_parts.add(usize::from(og.src_part)))
-                    .part
-                    .cast::<CSiftPart>()
+                (*h.in_parts.add(usize::from(og.src_part))).part.cast::<CSiftPart>()
             } else {
                 ptr::null()
             };

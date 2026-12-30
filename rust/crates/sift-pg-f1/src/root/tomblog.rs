@@ -4,15 +4,13 @@ use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
 use crate::abi::pg_req::{RootCache, RootCallbacks, RootStats};
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::pg_callbacks::{
-    ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, mcxt_allocated, pg_error, rel_exists,
-    rel_meta_info, snap_version,
+    ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, mcxt_allocated, pg_error, rel_exists, rel_meta_info,
+    snap_version,
 };
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tombstone_vacuum::tl_vacuum_exec_rs;
 pub(crate) use crate::track::SiftTombChanC;
-use crate::track::{
-    SIFT_TOMB_COMPLETE, SIFT_TOMB_LOCK, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SiftTombC,
-};
+use crate::track::{SIFT_TOMB_COMPLETE, SIFT_TOMB_LOCK, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SiftTombC};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -28,12 +26,10 @@ use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_log_max_read: core::sync::atomic::AtomicI32 =
-    core::sync::atomic::AtomicI32::new(0);
+pub static sift_test_col_log_max_read: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_no_log_reap: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(false);
+pub static sift_test_no_log_reap: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[inline]
 const fn xid_is_normal(xid: u32) -> bool {
     xid >= 3
@@ -72,11 +68,7 @@ struct LogCacheState {
 }
 impl LogCacheState {
     fn new() -> Self {
-        Self {
-            registered: false,
-            inval_all: false,
-            entries: HashMap::new(),
-        }
+        Self { registered: false, inval_all: false, entries: HashMap::new() }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -133,12 +125,7 @@ pub(super) fn tl_evict_one_impl() -> bool {
 }
 pub(super) fn tl_evict_all_impl() {
     let dropped: Vec<(*mut HostMemCtx, *mut c_void)> = with_log_state(|st| {
-        let keys: Vec<u32> = st
-            .entries
-            .iter()
-            .filter(|(_, e)| e.pins == 0)
-            .map(|(&k, _)| k)
-            .collect();
+        let keys: Vec<u32> = st.entries.iter().filter(|(_, e)| e.pins == 0).map(|(&k, _)| k).collect();
         let mut out = Vec::with_capacity(keys.len());
         for k in keys {
             if let Some(e) = st.entries.remove(&k) {
@@ -155,13 +142,8 @@ pub(super) fn tl_xact_impl(event: c_int) {
     if event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE {
         return;
     }
-    let logs: Vec<*mut c_void> = with_log_state(|st| {
-        st.entries
-            .values()
-            .filter(|e| e.pins == 0)
-            .map(|e| e.log)
-            .collect()
-    });
+    let logs: Vec<*mut c_void> =
+        with_log_state(|st| st.entries.values().filter(|e| e.pins == 0).map(|e| e.log).collect());
     for log in logs {
         if !log.is_null() {
             unsafe { crate::tomb::runtime::sift_tomb_xact_end(log.cast()) };
@@ -216,11 +198,7 @@ fn reap_stale(keep: u32) {
             }
             st.inval_all = false;
         }
-        st.entries
-            .iter()
-            .filter(|&(&k, e)| e.stale && k != keep && e.pins == 0)
-            .map(|(&k, _)| k)
-            .collect()
+        st.entries.iter().filter(|&(&k, e)| e.stale && k != keep && e.pins == 0).map(|(&k, _)| k).collect()
     });
     if candidates.is_empty() {
         return;
@@ -286,10 +264,7 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
         reap_stale(relid);
         let (need_new, stale_drop) = with_log_state(|st| match st.entries.get(&relid) {
             Some(e) if e.relnumber == relnum => (false, None),
-            Some(_) => (
-                true,
-                st.entries.remove(&relid).map(|old| (old.cxt, old.log)),
-            ),
+            Some(_) => (true, st.entries.remove(&relid).map(|old| (old.cxt, old.log))),
             None => (true, None),
         });
         if let Some((old_cxt, old_log)) = stale_drop {
@@ -348,11 +323,7 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
         Ok(relid)
     }
 }
-unsafe fn check_seg_fmt(
-    index: *mut HostRel,
-    dir_slot: *mut c_void,
-    max_read: c_int,
-) -> Result<Option<u64>, SiftError> {
+unsafe fn check_seg_fmt(index: *mut HostRel, dir_slot: *mut c_void, max_read: c_int) -> Result<Option<u64>, SiftError> {
     let dir = unsafe { *(dir_slot.cast::<*const c_void>()) };
     let seg = unsafe { crate::tomb::runtime::sift_tomb_find_seg(dir.cast()) };
     if seg.is_null() {
@@ -388,21 +359,14 @@ pub(crate) fn col_log_impl(index: *mut HostRel, entries: bool) -> Result<*mut c_
         let Some(seg_gen) = check_seg_fmt(index, dir_slot, log_max_read())? else {
             return Ok(ptr::null_mut());
         };
-        pg_leaf!(RootCache; i32s_0: 1, p0: index, p1: cxt, p2: log, u64s_0: seg_gen, b0: entries)
-            .try_run()?;
+        pg_leaf!(RootCache; i32s_0: 1, p0: index, p1: cxt, p2: log, u64s_0: seg_gen, b0: entries).try_run()?;
         Ok(log)
     }
 }
-fn check_prepared_seg_format(
-    index: *mut HostRel,
-    max_read: c_int,
-) -> Result<(u32, bool), SiftError> {
+fn check_prepared_seg_format(index: *mut HostRel, max_read: c_int) -> Result<(u32, bool), SiftError> {
     let relid = log_ent_prepare(index)?;
     let dir_slot = with_log_state(|st| {
-        st.entries
-            .get(&relid)
-            .map(|e| e.dir)
-            .ok_or_else(|| SiftError::invalid("tomblog cache entry missing"))
+        st.entries.get(&relid).map(|e| e.dir).ok_or_else(|| SiftError::invalid("tomblog cache entry missing"))
     })?;
     let found = unsafe { check_seg_fmt(index, dir_slot, max_read)? }.is_some();
     Ok((relid, found))
@@ -459,8 +423,7 @@ pub(crate) unsafe fn drop_keep_entry_impl(
         return true;
     }
     if e.kind == u16::from(SIFT_TOMB_KEYCHG) || e.kind == u16::from(SIFT_TOMB_KEYADD) {
-        let keep = !xid_precedes(e.xid, aged)
-            && (!xid_is_normal(e.xid) || xid_state(e.xid) != SIFT_XID_ABORTED);
+        let keep = !xid_precedes(e.xid, aged) && (!xid_is_normal(e.xid) || xid_state(e.xid) != SIFT_XID_ABORTED);
         if !keep {
             *changed += 1;
         }
@@ -543,8 +506,7 @@ pub unsafe fn sift_rs_col_log_create(index: *mut HostRel, eb: *mut SiftErrBuf) -
 }
 pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut i64) {
     unsafe {
-        let cxts: Vec<*mut HostMemCtx> =
-            with_log_state(|st| st.entries.values().map(|e| e.cxt).collect());
+        let cxts: Vec<*mut HostMemCtx> = with_log_state(|st| st.entries.values().map(|e| e.cxt).collect());
         let (n, mut bytes) = (cxts.len() as i64, 0i64);
         for cxt in cxts {
             bytes += mcxt_allocated(cxt, true);

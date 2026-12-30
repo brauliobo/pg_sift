@@ -10,33 +10,21 @@ use sift_host::SiftError;
 use std::ffi::CString;
 const SIFT_COL_AUTO_PATHS_SAMPLE: i64 = 2000;
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, JSONBOID, TIMESTAMPOID, TIMESTAMPTZOID};
-pub(crate) unsafe fn sift_r3_kc_leaf_name(
-    index: *mut sift_abi::HostRel,
-    attno: i16,
-) -> *const c_char {
+pub(crate) unsafe fn sift_r3_kc_leaf_name(index: *mut sift_abi::HostRel, attno: i16) -> *const c_char {
     unsafe { pg::attname(index.cast(), i64::from(attno)) as *const c_char }
 }
-pub(crate) unsafe fn sift_r3_kc_heap_attno(
-    index: *mut sift_abi::HostRel,
-    d: *const SiftColDef,
-) -> i16 {
+pub(crate) unsafe fn sift_r3_kc_heap_attno(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> i16 {
     unsafe { pg::attno(d.cast(), index.cast()) as i64 as i16 }
 }
 pub(crate) use self::sift_r3_kc_leaf_name as sift_r3_kc_attr_name;
 pub(crate) unsafe fn sift_r3_kc_attr_type(index: *mut sift_abi::HostRel, attno: i16) -> u32 {
     unsafe { pg::atttypid(index.cast(), i64::from(attno)) as u32 }
 }
-pub(crate) unsafe fn sift_r3_kc_is_fk(
-    heap: *mut HostRel,
-    hatt: i16,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_kc_is_fk(heap: *mut HostRel, hatt: i16) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::attr_is_unique(false, heap, i64::from(hatt)) }?;
     Ok(c != 0)
 }
-pub(crate) unsafe fn sift_r3_kc_is_unique(
-    heap: *mut HostRel,
-    hatt: i16,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_kc_is_unique(heap: *mut HostRel, hatt: i16) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::attr_is_unique(true, heap, i64::from(hatt)) }?;
     Ok(c != 0)
 }
@@ -47,36 +35,24 @@ unsafe fn sampled_density(heap: *mut HostRel, nblocks: u32) -> Result<f64, SiftE
         let (mut rows, mut pages) = (0.0f64, 0u32);
         let res = (|| -> Result<(), SiftError> {
             for blkno in (0..nblocks).step_by(step).take(32) {
-                rows += pg::run(|eb| pg::raw::count_page_rows(heap, u64::from(blkno), strat, eb))?
-                    as f64;
+                rows += pg::run(|eb| pg::raw::count_page_rows(heap, u64::from(blkno), strat, eb))? as f64;
                 pages += 1;
             }
             Ok(())
         })();
         pg::release_strategy(strat);
         res?;
-        Ok(if pages > 0 {
-            rows / f64::from(pages)
-        } else {
-            0.0
-        })
+        Ok(if pages > 0 { rows / f64::from(pages) } else { 0.0 })
     }
 }
 pub(crate) unsafe fn sift_r3_kc_heap_rows(heap: *mut HostRel) -> Result<f64, SiftError> {
     unsafe {
         let c = pg::table_relation_estimate_size(heap.cast(), false)?;
         let nblocks = c.0 as u32;
-        Ok(if c.1 {
-            f64::from(nblocks) * sampled_density(heap, nblocks)?
-        } else {
-            c.2
-        })
+        Ok(if c.1 { f64::from(nblocks) * sampled_density(heap, nblocks)? } else { c.2 })
     }
 }
-pub(crate) unsafe fn sift_r3_kc_col_stats(
-    heap: *mut HostRel,
-    hatt: i16,
-) -> Result<Option<(f64, f64, i32)>, SiftError> {
+pub(crate) unsafe fn sift_r3_kc_col_stats(heap: *mut HostRel, hatt: i16) -> Result<Option<(f64, f64, i32)>, SiftError> {
     unsafe {
         let c = pg::attribute_stats(heap.cast(), i64::from(hatt))?;
         if c.0 == 0 {
@@ -90,36 +66,19 @@ pub(crate) unsafe fn sift_r3_kc_col_stats(
         Ok(Some((nd, cv, c.6 as i32)))
     }
 }
-pub(crate) unsafe fn sift_r3_kc_col_nullfrac(
-    heap: *mut HostRel,
-    hatt: i16,
-) -> Result<f64, SiftError> {
+pub(crate) unsafe fn sift_r3_kc_col_nullfrac(heap: *mut HostRel, hatt: i16) -> Result<f64, SiftError> {
     let c = unsafe { pg::attribute_stats(heap.cast(), i64::from(hatt)) }?;
     Ok(if c.0 != 0 { c.7 } else { 0.0 })
 }
 fn est_col_bytes_calc(heap_rows: f64, attbyval: bool, d: f64, width: i32) -> f64 {
     let w = f64::from(width);
-    let var_part = if attbyval {
-        0.0
-    } else {
-        w * d / heap_rows.max(1.0)
-    };
+    let var_part = if attbyval { 0.0 } else { w * d / heap_rows.max(1.0) };
     w.min(d.max(2.0).log2() / 8.0 + var_part)
 }
-unsafe fn kc_col_stats_or_none(
-    heap: *mut HostRel,
-    hatt: i16,
-) -> Result<Option<(f64, f64, i32)>, SiftError> {
-    if hatt != 0 {
-        unsafe { sift_r3_kc_col_stats(heap, hatt) }
-    } else {
-        Ok(None)
-    }
+unsafe fn kc_col_stats_or_none(heap: *mut HostRel, hatt: i16) -> Result<Option<(f64, f64, i32)>, SiftError> {
+    if hatt != 0 { unsafe { sift_r3_kc_col_stats(heap, hatt) } } else { Ok(None) }
 }
-pub(crate) unsafe fn sift_r3_kc_est_index_bytes(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<f64, SiftError> {
+pub(crate) unsafe fn sift_r3_kc_est_index_bytes(heap: *mut HostRel, index: *mut HostRel) -> Result<f64, SiftError> {
     unsafe {
         let info = pg::keycols_info(index)?;
         let mut bytes = 0.0f64;
@@ -136,16 +95,11 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(
         Ok(bytes)
     }
 }
-pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         let (_, q) = index_attribute(index, 0);
         let (hatt0, indnatts) = (q.1 as i16, q.6 as i32);
-        let c = pg::run(|eb| {
-            pg::raw::catalog_write_ok(heap.cast(), index.cast(), i64::from(hatt0), eb)
-        })?;
+        let c = pg::run(|eb| pg::raw::catalog_write_ok(heap.cast(), index.cast(), i64::from(hatt0), eb))?;
         if c.0 == 0 || sift_r3_kc_heap_rows(heap)? < GORD_AUTO_ROWS {
             return Ok(());
         }
@@ -177,13 +131,7 @@ pub(crate) unsafe fn sift_r3_kc_set_option(
     name: *const c_char,
     value: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::col_set_option(
-            index.cast(),
-            name.cast(),
-            value.cast(),
-        )
-    }
+    unsafe { pg::col_set_option(index.cast(), name.cast(), value.cast()) }
 }
 pub(crate) unsafe fn sift_r3_kc_opt_flags(
     index: *mut HostRel,
@@ -209,9 +157,7 @@ pub(crate) unsafe fn sift_r3_kc_opt_flags(
 pub(crate) fn sift_r3_kc_is_time_oid(ty: u32) -> bool {
     ty == DATEOID || ty == TIMESTAMPOID || ty == TIMESTAMPTZOID
 }
-pub(crate) unsafe fn sift_r3_kc_try_lock_heap(
-    index: *mut HostRel,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_kc_try_lock_heap(index: *mut HostRel) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::lock_heap(index.cast()) }?;
     Ok(c != 0)
 }
@@ -222,16 +168,10 @@ pub(crate) unsafe fn sift_r3_kc_open_heap(
     let c = unsafe { pg::run(|eb| pg::raw::sample_open(index.cast(), push_snap, eb))? };
     Ok((c.0.cast(), c.1))
 }
-pub(crate) unsafe fn sift_r3_kc_close_heap(
-    heap: *mut HostRel,
-    pop_snap: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_r3_kc_close_heap(heap: *mut HostRel, pop_snap: bool) -> Result<(), SiftError> {
     unsafe { pg::run(|eb| pg::raw::sample_close(pop_snap, heap, eb)) }
 }
-pub(crate) unsafe fn sift_r3_kc_redecide_notice(
-    index: *mut HostRel,
-    what: *const c_char,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_r3_kc_redecide_notice(index: *mut HostRel, what: *const c_char) -> Result<(), SiftError> {
     unsafe { pg::keycols_error(index.cast(), what.cast()) }
 }
 pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
@@ -283,16 +223,9 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
         Ok(n)
     }
 }
-pub(crate) unsafe fn sift_r3_kc_unique_corr(
-    heap: *mut HostRel,
-    hatt: i16,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_r3_kc_unique_corr(heap: *mut HostRel, hatt: i16) -> Result<bool, SiftError> {
     let c = unsafe { pg::attribute_stats(heap.cast(), i64::from(hatt))? };
-    Ok(if c.0 != 0 && c.3 {
-        f64::from_bits(c.8) >= 0.9
-    } else {
-        true
-    })
+    Ok(if c.0 != 0 && c.3 { f64::from_bits(c.8) >= 0.9 } else { true })
 }
 pub(crate) unsafe fn sift_r3_kc_heap_nblocks(heap: *mut HostRel) -> Result<u32, SiftError> {
     Ok(unsafe { pg::table_relation_estimate_size(heap.cast(), false)? }.0 as u32)
@@ -320,18 +253,12 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
         let sr = &*info.schema;
         for d in sift_pg_base::guard::opt_slice(sr.cols, sr.ncols.max(0) as usize) {
             let att = sift_r3_kc_heap_attno(index, d);
-            if d.parent < 0
-                && att != 0
-                && sift_cgord_leaf_ok(info.schema, d)
-                && sift_cgord_leaf_time(d)
-            {
+            if d.parent < 0 && att != 0 && sift_cgord_leaf_ok(info.schema, d) && sift_cgord_leaf_time(d) {
                 orders.push(att);
             }
         }
         let mut oids = [0u32; 256];
-        let lc = pg::run(|eb| {
-            pg::raw::relation_get_index_list(heap, oids.as_mut_ptr().cast(), oids.len() as i64, eb)
-        })?;
+        let lc = pg::run(|eb| pg::raw::relation_get_index_list(heap, oids.as_mut_ptr().cast(), oids.len() as i64, eb))?;
         for &oid in &oids[..(lc as usize)] {
             let ic = pg::run(|eb| pg::raw::search_sys_cache1(u64::from(oid), eb))?;
             if ic.0 != 0 {
@@ -344,16 +271,10 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
         Ok((0, ptr::null()))
     }
 }
-pub(crate) unsafe fn sift_r3_kc_text_loc_cmp(
-    index: *mut HostRel,
-    attno: i16,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_r3_kc_text_loc_cmp(index: *mut HostRel, attno: i16) -> Result<bool, SiftError> {
     Ok(unsafe { pg::varstr_cmp(index.cast(), i64::from(attno))? } != 0)
 }
-pub(crate) unsafe fn sift_r3_kc_int_range_bits(
-    heap: *mut HostRel,
-    hatt: i16,
-) -> Result<(i16, f64), SiftError> {
+pub(crate) unsafe fn sift_r3_kc_int_range_bits(heap: *mut HostRel, hatt: i16) -> Result<(i16, f64), SiftError> {
     let c = unsafe { pg::attribute_stats(heap.cast(), i64::from(hatt))? };
     let attlen = c.1 as i16;
     let mut bits = f64::from(attlen) * 8.0;
@@ -362,10 +283,7 @@ pub(crate) unsafe fn sift_r3_kc_int_range_bits(
     }
     Ok((attlen, bits))
 }
-pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<f64, SiftError> {
+pub(crate) unsafe fn sift_r3_kc_point_base_bytes(heap: *mut HostRel, index: *mut HostRel) -> Result<f64, SiftError> {
     unsafe {
         let info = pg::keycols_info(index)?;
         let (sr, mut bytes) = (&*info.schema, 0.4f64);
@@ -403,9 +321,7 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
         Ok(bytes)
     }
 }
-pub(crate) unsafe fn sift_r3_kc_heap_tuples_est(
-    heap: *mut HostRel,
-) -> Result<f64, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_kc_heap_tuples_est(heap: *mut HostRel) -> Result<f64, sift_host::SiftError> {
     let c = unsafe { pg::table_relation_estimate_size(heap.cast(), true) }?;
     Ok(c.2)
 }

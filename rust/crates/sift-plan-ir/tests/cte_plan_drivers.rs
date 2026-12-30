@@ -29,16 +29,13 @@ use sift_plan_ir::cte::scan_driver::TuplestoreSubplanCostInput;
 use sift_plan_ir::cte::scan_driver::compute_tuplestore_cost;
 use sift_plan_ir::cte::scan_driver::eval_repeated_lateral_work;
 use sift_plan_ir::pg_ast::{
-    PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI,
-    PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PgAstRead,
-    PgCteInfo, PgJoinInfo, PgPtr, PgQueryInfo, PgRteInfo, PgVarInfo, RT_LOCAL_UNCOND_W, RT_UNCOND,
-    RT_WHOLE,
+    PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR,
+    PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PgAstRead, PgCteInfo, PgJoinInfo, PgPtr, PgQueryInfo,
+    PgRteInfo, PgVarInfo, RT_LOCAL_UNCOND_W, RT_UNCOND, RT_WHOLE,
 };
 
 fn test_node(id: usize) -> PgPtr {
-    PgPtr {
-        raw: core::ptr::without_provenance_mut(id),
-    }
+    PgPtr { raw: core::ptr::without_provenance_mut(id) }
 }
 
 #[derive(Default)]
@@ -62,11 +59,7 @@ impl PgAstRead for MockAst {
         self.lists.get(&list).map_or(0, Vec::len)
     }
     fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
-        self.lists
-            .get(&list)
-            .and_then(|v| v.get(idx))
-            .copied()
-            .unwrap_or_default()
+        self.lists.get(&list).and_then(|v| v.get(idx)).copied().unwrap_or_default()
     }
     fn list_nth_int(&self, _list: PgPtr, _idx: usize) -> i32 {
         0
@@ -81,10 +74,7 @@ impl PgAstRead for MockAst {
         self.bms.get(&bms).is_none_or(BTreeSet::is_empty)
     }
     fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
-        self.bms
-            .get(&bms)
-            .map(|s| s.iter().map(|&x| x as u32).collect())
-            .unwrap_or_default()
+        self.bms.get(&bms).map(|s| s.iter().map(|&x| x as u32).collect()).unwrap_or_default()
     }
     fn query_info(&self, _q: PgPtr) -> PgQueryInfo {
         PgQueryInfo::default()
@@ -160,13 +150,7 @@ impl CteBodyHost for MockAst {
     fn body_exact_bounded(&mut self, _: PgPtr, _: PgPtr, _: PgPtr) -> Result<bool, ()> {
         Ok(false)
     }
-    fn body_only_hoist_where_raises(
-        &mut self,
-        _: PgPtr,
-        _: PgPtr,
-        _: PgPtr,
-        _: PgPtr,
-    ) -> Result<bool, ()> {
+    fn body_only_hoist_where_raises(&mut self, _: PgPtr, _: PgPtr, _: PgPtr, _: PgPtr) -> Result<bool, ()> {
         Ok(false)
     }
     fn tle_info(&self, _: PgPtr) -> (i16, bool, u32, PgPtr) {
@@ -218,13 +202,7 @@ impl CteBodyHost for MockAst {
     fn reader_conds(&mut self, _: PgPtr) -> Result<PgPtr, ()> {
         Ok(PgPtr::default())
     }
-    fn cols_read(
-        &mut self,
-        _: PgPtr,
-        _: u32,
-        _: bool,
-        _: PgPtr,
-    ) -> Result<(bool, BTreeSet<i32>), ()> {
+    fn cols_read(&mut self, _: PgPtr, _: u32, _: bool, _: PgPtr) -> Result<(bool, BTreeSet<i32>), ()> {
         Ok((false, BTreeSet::new()))
     }
     fn planner_replaces(&mut self, _: PgPtr) -> Result<bool, ()> {
@@ -251,13 +229,7 @@ impl CteBodyHost for MockAst {
     fn groups_raise_lists(&mut self, _: PgPtr, _: PgPtr) -> Result<(bool, Vec<PgPtr>), ()> {
         Ok((false, Vec::new()))
     }
-    fn group_expr_quiet_after_body(
-        &mut self,
-        _: PgPtr,
-        _: PgPtr,
-        _: PgPtr,
-        _: u32,
-    ) -> Result<bool, ()> {
+    fn group_expr_quiet_after_body(&mut self, _: PgPtr, _: PgPtr, _: PgPtr, _: u32) -> Result<bool, ()> {
         Ok(false)
     }
     fn strip_pg17_quiet_groups(&mut self, _: PgPtr, _: PgPtr) -> Result<(), ()> {
@@ -267,12 +239,7 @@ impl CteBodyHost for MockAst {
 
 impl CtePropsSeriesHost for MockAst {
     fn fold_gs_fn_args(&mut self, _: PgPtr) -> Result<Option<SeriesFnArgs>, ()> {
-        Ok(Some(SeriesFnArgs {
-            fn_kind: 0,
-            lo: test_node(1),
-            hi: test_node(2),
-            step: test_node(3),
-        }))
+        Ok(Some(SeriesFnArgs { fn_kind: 0, lo: test_node(1), hi: test_node(2), step: test_node(3) }))
     }
     fn const_series_info(&mut self, n: PgPtr) -> Result<SeriesConstInfo, ()> {
         let val = match n.raw.addr() {
@@ -280,11 +247,7 @@ impl CtePropsSeriesHost for MockAst {
             2 => 20,
             _ => 5,
         };
-        Ok(SeriesConstInfo {
-            kind: 2,
-            val,
-            ..Default::default()
-        })
+        Ok(SeriesConstInfo { kind: 2, val, ..Default::default() })
     }
     fn make_series_const(&mut self, _kind: u8, val: i64) -> Result<PgPtr, ()> {
         Ok(test_node(1000 + val as usize))
@@ -295,14 +258,7 @@ impl CtePropsSeriesHost for MockAst {
     fn unwrap_date_trunc_arg(&mut self, _: PgPtr) -> Result<DateTruncArg, ()> {
         Ok(DateTruncArg::default())
     }
-    fn eval_date_trunc_step(
-        &mut self,
-        _: u8,
-        _: PgPtr,
-        _: i32,
-        _: i32,
-        _: PgPtr,
-    ) -> Result<(i64, i64, i64), ()> {
+    fn eval_date_trunc_step(&mut self, _: u8, _: PgPtr, _: i32, _: i32, _: PgPtr) -> Result<(i64, i64, i64), ()> {
         Ok((0, 0, 0))
     }
     fn calendar_endpoint(&mut self, _: PgPtr) -> Result<Option<(i64, i64)>, ()> {
@@ -319,23 +275,12 @@ fn scan_origin_tag_roundtrip_and_invalid_inputs() {
     }
     assert_eq!(parse_scan_origin_id(""), -1);
     assert_eq!(parse_scan_origin_id("plain_alias"), -1);
-    assert_eq!(
-        parse_scan_origin_id(&format!("{ORIGIN_PREFIX}99trailing")),
-        99
-    );
+    assert_eq!(parse_scan_origin_id(&format!("{ORIGIN_PREFIX}99trailing")), 99);
 }
 
 #[test]
 fn trunc_unit_and_interval_and_int_series_bounds() {
-    for ok in [
-        "day",
-        "DAYS",
-        "Year",
-        "microsecond",
-        "quarter",
-        "week",
-        "month",
-    ] {
+    for ok in ["day", "DAYS", "Year", "microsecond", "quarter", "week", "month"] {
         assert!(is_trunc_unit_year_or_finer(ok), "expected {ok} ok");
     }
     for bad in ["decade", "century", "millennium", "", "day "] {
@@ -369,22 +314,14 @@ fn repeated_lateral_work_and_tuplestore_cost_behavior() {
     ]));
 
     let small = compute_tuplestore_cost(
-        &[TuplestoreSubplanCostInput {
-            plan_rows: 100.0,
-            plan_width: 32,
-            readers: 2,
-        }],
+        &[TuplestoreSubplanCostInput { plan_rows: 100.0, plan_width: 32, readers: 2 }],
         0.01,
         1.0,
         4096.0,
         8192.0,
     );
     let spilled = compute_tuplestore_cost(
-        &[TuplestoreSubplanCostInput {
-            plan_rows: 100_000.0,
-            plan_width: 64,
-            readers: 2,
-        }],
+        &[TuplestoreSubplanCostInput { plan_rows: 100_000.0, plan_width: 64, readers: 2 }],
         0.01,
         1.0,
         4096.0,
@@ -403,61 +340,22 @@ fn from_tree_unnullable_lhs_covers_and_setop_props() {
     let j_full = test_node(5);
     let from = test_node(6);
     let flist = test_node(7);
-    ast.joins.insert(
-        r1,
-        PgJoinInfo {
-            kind: PG_NODE_RANGE_TBL_REF,
-            rti: 1,
-            ..Default::default()
-        },
-    );
-    ast.joins.insert(
-        r2,
-        PgJoinInfo {
-            kind: PG_NODE_RANGE_TBL_REF,
-            rti: 2,
-            ..Default::default()
-        },
-    );
+    ast.joins.insert(r1, PgJoinInfo { kind: PG_NODE_RANGE_TBL_REF, rti: 1, ..Default::default() });
+    ast.joins.insert(r2, PgJoinInfo { kind: PG_NODE_RANGE_TBL_REF, rti: 2, ..Default::default() });
     ast.joins.insert(
         j_left,
-        PgJoinInfo {
-            kind: PG_NODE_JOIN_EXPR,
-            jtype: PG_JOIN_LEFT,
-            a: r1,
-            b: r2,
-            ..Default::default()
-        },
+        PgJoinInfo { kind: PG_NODE_JOIN_EXPR, jtype: PG_JOIN_LEFT, a: r1, b: r2, ..Default::default() },
     );
     ast.joins.insert(
         j_inner,
-        PgJoinInfo {
-            kind: PG_NODE_JOIN_EXPR,
-            jtype: PG_JOIN_INNER,
-            a: r1,
-            b: r2,
-            ..Default::default()
-        },
+        PgJoinInfo { kind: PG_NODE_JOIN_EXPR, jtype: PG_JOIN_INNER, a: r1, b: r2, ..Default::default() },
     );
     ast.joins.insert(
         j_full,
-        PgJoinInfo {
-            kind: PG_NODE_JOIN_EXPR,
-            jtype: PG_JOIN_FULL,
-            a: r1,
-            b: r2,
-            ..Default::default()
-        },
+        PgJoinInfo { kind: PG_NODE_JOIN_EXPR, jtype: PG_JOIN_FULL, a: r1, b: r2, ..Default::default() },
     );
     ast.lists.insert(flist, vec![j_left]);
-    ast.joins.insert(
-        from,
-        PgJoinInfo {
-            kind: PG_NODE_FROM_EXPR,
-            a: flist,
-            ..Default::default()
-        },
-    );
+    ast.joins.insert(from, PgJoinInfo { kind: PG_NODE_FROM_EXPR, a: flist, ..Default::default() });
 
     assert!(run_rel_unnullable_in_from(&ast, from, 1));
     assert!(!run_rel_unnullable_in_from(&ast, from, 2));
@@ -477,33 +375,15 @@ fn from_tree_unnullable_lhs_covers_and_setop_props() {
     let j_anti = test_node(11);
     ast.joins.insert(
         j_right,
-        PgJoinInfo {
-            kind: PG_NODE_JOIN_EXPR,
-            jtype: PG_JOIN_RIGHT,
-            a: r1,
-            b: r2,
-            ..Default::default()
-        },
+        PgJoinInfo { kind: PG_NODE_JOIN_EXPR, jtype: PG_JOIN_RIGHT, a: r1, b: r2, ..Default::default() },
     );
     ast.joins.insert(
         j_semi,
-        PgJoinInfo {
-            kind: PG_NODE_JOIN_EXPR,
-            jtype: PG_JOIN_SEMI,
-            a: r1,
-            b: r2,
-            ..Default::default()
-        },
+        PgJoinInfo { kind: PG_NODE_JOIN_EXPR, jtype: PG_JOIN_SEMI, a: r1, b: r2, ..Default::default() },
     );
     ast.joins.insert(
         j_anti,
-        PgJoinInfo {
-            kind: PG_NODE_JOIN_EXPR,
-            jtype: PG_JOIN_ANTI,
-            a: r1,
-            b: r2,
-            ..Default::default()
-        },
+        PgJoinInfo { kind: PG_NODE_JOIN_EXPR, jtype: PG_JOIN_ANTI, a: r1, b: r2, ..Default::default() },
     );
     assert_eq!(run_lhs_rels(&ast, j_right), Some(2));
     assert!(run_from_covers_uncond(&ast, j_semi, bms));
@@ -511,15 +391,7 @@ fn from_tree_unnullable_lhs_covers_and_setop_props() {
 
     // Setop props clears RT_UNCOND|RT_LOCAL_UNCOND_W for non-UNION setops.
     let setop = test_node(12);
-    ast.joins.insert(
-        setop,
-        PgJoinInfo {
-            kind: PG_NODE_SETOP,
-            a: r1,
-            b: r2,
-            ..Default::default()
-        },
-    );
+    ast.joins.insert(setop, PgJoinInfo { kind: PG_NODE_SETOP, a: r1, b: r2, ..Default::default() });
     let mut rt_flags = [0u8; 3];
     let init = RT_WHOLE | RT_UNCOND | RT_LOCAL_UNCOND_W;
     run_setop_props(&ast, setop, init, &mut rt_flags, &|_| false);
@@ -534,45 +406,13 @@ fn calendar_endpoint_and_series_driver_checks() {
     let ts0 = test_node(101);
     let trunc = test_node(102);
     let oob = test_node(103);
-    ast.cal_steps.insert(
-        d0,
-        CalEndpointStep {
-            kind: 1,
-            val: 9000,
-            ..Default::default()
-        },
-    );
-    ast.cal_steps.insert(
-        ts0,
-        CalEndpointStep {
-            kind: 2,
-            val: -1,
-            ..Default::default()
-        },
-    );
-    ast.cal_steps.insert(
-        trunc,
-        CalEndpointStep {
-            kind: 4,
-            val: 14,
-            child: d0,
-            ..Default::default()
-        },
-    );
-    ast.cal_steps.insert(
-        oob,
-        CalEndpointStep {
-            kind: 1,
-            val: CAL_END_DAY,
-            ..Default::default()
-        },
-    );
+    ast.cal_steps.insert(d0, CalEndpointStep { kind: 1, val: 9000, ..Default::default() });
+    ast.cal_steps.insert(ts0, CalEndpointStep { kind: 2, val: -1, ..Default::default() });
+    ast.cal_steps.insert(trunc, CalEndpointStep { kind: 4, val: 14, child: d0, ..Default::default() });
+    ast.cal_steps.insert(oob, CalEndpointStep { kind: 1, val: CAL_END_DAY, ..Default::default() });
     assert_eq!(run_calendar_endpoint(&mut ast, d0), Ok(Some((9000, 9000))));
     assert_eq!(run_calendar_endpoint(&mut ast, ts0), Ok(Some((-1, 0))));
-    assert_eq!(
-        run_calendar_endpoint(&mut ast, trunc),
-        Ok(Some((9000 - 366 - 14, 9000 + 14)))
-    );
+    assert_eq!(run_calendar_endpoint(&mut ast, trunc), Ok(Some((9000 - 366 - 14, 9000 + 14))));
     assert_eq!(run_calendar_endpoint(&mut ast, oob), Ok(None));
     const { assert!(CAL_MIN_DAY < 0 && CAL_END_DAY > 0) };
     let res = eval_series_fn_driver(&mut ast, test_node(99), true, true, true).unwrap();

@@ -1,7 +1,7 @@
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::{
-    BlockNo, ExtentRange, MemHost, RelHandle, SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META,
-    SiftPageValidator, XlogGuard, init_sift_page,
+    BlockNo, ExtentRange, MemHost, RelHandle, SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META, SiftPageValidator, XlogGuard,
+    init_sift_page,
 };
 
 fn write_u16_le(page: &mut [u8; SIFT_RS_BLCKSZ], off: usize, val: u16) {

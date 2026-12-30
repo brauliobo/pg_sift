@@ -3,16 +3,10 @@ use sift_agg_vexpr::stream::{
     RawAggInfo, RawKeyInfo, StreamHost, StreamSpecState, build_stream_spec, run_stream_upper_paths,
 };
 use sift_host::SiftError;
-pub use sift_pg_agg_exec::shared::plan::node_stream::{
-    CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec,
-};
+pub use sift_pg_agg_exec::shared::plan::node_stream::{CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec};
 type StreamStep = unsafe fn(&mut CStreamArgs) -> Result<(), SiftError>;
 #[inline]
-fn stream_op(
-    ctx: *mut sift_abi::PgNode,
-    step: StreamStep,
-    a: &mut CStreamArgs,
-) -> Result<(), SiftError> {
+fn stream_op(ctx: *mut sift_abi::PgNode, step: StreamStep, a: &mut CStreamArgs) -> Result<(), SiftError> {
     a.ctx = ctx.cast();
     unsafe { step(a) }
 }
@@ -32,18 +26,12 @@ impl StreamHost for StreamBridge {
         Ok(a.i32_a.max(0) as usize)
     }
     fn plan_source_usable_ordered(&mut self, idx: usize) -> Result<bool, Self::Err> {
-        let mut a = CStreamArgs {
-            i32_a: idx as i32,
-            ..CStreamArgs::default()
-        };
+        let mut a = CStreamArgs { i32_a: idx as i32, ..CStreamArgs::default() };
         stream_op(self.ctx, crate::hooks::stream_plan_source_usable, &mut a)?;
         Ok(a.flag_a)
     }
     fn plan_try_source(&mut self, idx: usize) -> Result<(), Self::Err> {
-        let mut a = CStreamArgs {
-            i32_a: idx as i32,
-            ..CStreamArgs::default()
-        };
+        let mut a = CStreamArgs { i32_a: idx as i32, ..CStreamArgs::default() };
         stream_op(self.ctx, crate::hooks::stream_plan_try_source, &mut a)
     }
     fn spec_counts(&mut self) -> Result<(usize, usize), Self::Err> {
@@ -52,39 +40,20 @@ impl StreamHost for StreamBridge {
         Ok((a.i32_a.max(0) as usize, a.i32_b.max(0) as usize))
     }
     fn spec_alloc(&mut self, nkeys: usize, naggs: usize) -> Result<(), Self::Err> {
-        let mut a = CStreamArgs {
-            i32_a: nkeys as i32,
-            i32_b: naggs as i32,
-            ..CStreamArgs::default()
-        };
+        let mut a = CStreamArgs { i32_a: nkeys as i32, i32_b: naggs as i32, ..CStreamArgs::default() };
         stream_op(self.ctx, crate::hooks::stream_spec_alloc, &mut a)
     }
     fn spec_read_key(&mut self, i: usize) -> Result<Option<RawKeyInfo>, Self::Err> {
-        let mut a = CStreamArgs {
-            i32_a: i as i32,
-            ..CStreamArgs::default()
-        };
+        let mut a = CStreamArgs { i32_a: i as i32, ..CStreamArgs::default() };
         stream_op(self.ctx, crate::hooks::stream_spec_read_key, &mut a)?;
         if !a.flag_a {
             return Ok(None);
         }
-        let bin = if a.flag_b {
-            Some((a.i64_a, a.i64_b))
-        } else {
-            None
-        };
-        Ok(Some(RawKeyInfo {
-            slot: a.i32_b,
-            vec_type: a.u32_a,
-            typid: a.u32_b,
-            bin,
-        }))
+        let bin = if a.flag_b { Some((a.i64_a, a.i64_b)) } else { None };
+        Ok(Some(RawKeyInfo { slot: a.i32_b, vec_type: a.u32_a, typid: a.u32_b, bin }))
     }
     fn spec_read_agg(&mut self, j: usize) -> Result<Option<RawAggInfo>, Self::Err> {
-        let mut a = CStreamArgs {
-            i32_a: j as i32,
-            ..CStreamArgs::default()
-        };
+        let mut a = CStreamArgs { i32_a: j as i32, ..CStreamArgs::default() };
         stream_op(self.ctx, crate::hooks::stream_spec_read_aggregate, &mut a)?;
         if !a.flag_a {
             return Ok(None);
@@ -101,10 +70,7 @@ impl StreamHost for StreamBridge {
         }))
     }
     fn spec_intern_filter(&mut self, filter_ptr: usize) -> Result<i32, Self::Err> {
-        let mut a = CStreamArgs {
-            ptr_a: (filter_ptr as *mut u8).cast(),
-            ..CStreamArgs::default()
-        };
+        let mut a = CStreamArgs { ptr_a: (filter_ptr as *mut u8).cast(), ..CStreamArgs::default() };
         stream_op(self.ctx, crate::hooks::stream_spec_intern_filter, &mut a)?;
         Ok(a.i32_a)
     }
@@ -130,10 +96,7 @@ impl StreamHost for StreamBridge {
         stream_op(self.ctx, crate::hooks::stream_spec_commit, &mut a)
     }
 }
-pub unsafe fn sift_rs_stream_build_spec(
-    ctx: *mut sift_abi::PgNode,
-    ok_out: *mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_stream_build_spec(ctx: *mut sift_abi::PgNode, ok_out: *mut bool) -> Result<(), SiftError> {
     let mut host = StreamBridge { ctx };
     let ok = build_stream_spec(&mut host)?;
     unsafe { write_opt(ok_out, ok) };

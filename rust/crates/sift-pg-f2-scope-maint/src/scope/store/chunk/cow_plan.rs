@@ -1,10 +1,9 @@
 use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
 use crate::scope::store::chunk::cow::{
-    CScopeCowDir, CScopeCowSpan, cow_spans, cow_spans_mut, sift_f2b_hook_cow_batch_cost,
-    sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_plan_read_packed,
-    sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
-    sift_f2b_hook_cow_same_payload, sift_f2b_hook_ctree_cow_ptr, sift_f2b_hook_write_meta,
-    sift_scope_cow_size,
+    CScopeCowDir, CScopeCowSpan, cow_spans, cow_spans_mut, sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch,
+    sift_f2b_hook_cow_plan_read_packed, sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx,
+    sift_f2b_hook_cow_root_open_dir, sift_f2b_hook_cow_same_payload, sift_f2b_hook_ctree_cow_ptr,
+    sift_f2b_hook_write_meta, sift_scope_cow_size,
 };
 use crate::scope::store::pg_leaf::{count_cow_spans_deduplicated, count_cow_spans_reused};
 use crate::scope::store::{SEC_SCOPE_COW_CHUNK, host_palloc};
@@ -34,17 +33,10 @@ use sift_abi::pg::BLCKSZ;
 pub(crate) fn cow_dir_dead_bytes_slice(spans: &[CScopeCowSpan]) -> (u64, u64) {
     cow_dir_dead_bytes(&to_meta(spans))
 }
-pub(crate) fn cow_dir_select_slice(
-    spans: &[CScopeCowSpan],
-    write_out: Option<&mut [bool]>,
-) -> bool {
+pub(crate) fn cow_dir_select_slice(spans: &[CScopeCowSpan], write_out: Option<&mut [bool]>) -> bool {
     cow_dir_select(&to_meta(spans), write_out)
 }
-fn cow_dir_batches_exec<F>(
-    spans: &[CScopeCowSpan],
-    write: &[bool],
-    mut cb: F,
-) -> Result<(), SiftError>
+fn cow_dir_batches_exec<F>(spans: &[CScopeCowSpan], write: &[bool], mut cb: F) -> Result<(), SiftError>
 where
     F: FnMut(u16, &[u32], u64) -> Result<(), SiftError>,
 {
@@ -70,12 +62,7 @@ where
     }
     Ok(())
 }
-fn copy_local(
-    packed: *const c_void,
-    local: *mut c_void,
-    start: u64,
-    to: u64,
-) -> Result<(), SiftError> {
+fn copy_local(packed: *const c_void, local: *mut c_void, start: u64, to: u64) -> Result<(), SiftError> {
     let mut buf = [0u8; BLCKSZ];
     for from in (start..to).step_by(BLCKSZ) {
         let n = (to - from).min(BLCKSZ as u64);
@@ -94,12 +81,7 @@ fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftE
         let mut full = vec![0u8; len as usize];
         for off in (0..len).step_by(BLCKSZ) {
             let n = (len - off).min(BLCKSZ as u64);
-            sift_f2b_hook_cow_plan_read_packed(
-                packed.cast(),
-                base_off + off,
-                n,
-                full[off as usize..].as_mut_ptr(),
-            )?;
+            sift_f2b_hook_cow_plan_read_packed(packed.cast(), base_off + off, n, full[off as usize..].as_mut_ptr())?;
         }
         Ok(crc32c(&full))
     }
@@ -117,23 +99,13 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     unsafe {
         let n = nspans.max(0) as usize;
         let in_spans = spans_ptr;
-        let prior_ptr = if old.is_null() {
-            ptr::null()
-        } else {
-            sift_f2b_hook_ctree_cow_ptr(old.cast())
-        };
-        let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() {
-            &[]
-        } else {
-            cow_spans(prior_ptr)
-        };
+        let prior_ptr = if old.is_null() { ptr::null() } else { sift_f2b_hook_ctree_cow_ptr(old.cast()) };
+        let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() { &[] } else { cow_spans(prior_ptr) };
         let mut slots = vec![0u32; prior_spans.len()];
         let need_prior_index = !prior_spans.is_empty() && in_spans.iter().any(|s| s.part_gen == 0);
         let (mut head, mut next, mut mask) = (Vec::new(), Vec::new(), 0usize);
         if need_prior_index {
-            let nbuckets = (prior_spans.len() * 2)
-                .next_power_of_two()
-                .clamp(16, 1usize << 24);
+            let nbuckets = (prior_spans.len() * 2).next_power_of_two().clamp(16, 1usize << 24);
             mask = nbuckets - 1;
             head = vec![u32::MAX; nbuckets];
             next = vec![u32::MAX; prior_spans.len()];
@@ -180,8 +152,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                     let prev = &prior_spans[p];
                     let mut matched = false;
                     if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
-                        matched =
-                            sift_f2b_hook_cow_same_payload(old.cast(), prev, packed, in_s.off)?;
+                        matched = sift_f2b_hook_cow_same_payload(old.cast(), prev, packed, in_s.off)?;
                     }
                     if matched {
                         s.part_gen = prev.part_gen;
@@ -256,8 +227,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
         }
         let mut write = vec![false; src_spans.len()];
         let _ = cow_dir_select_slice(&src_spans, Some(&mut write));
-        let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> =
-            vec![ptr::null_mut(); src_spans.len()];
+        let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> = vec![ptr::null_mut(); src_spans.len()];
         cow_dir_batches_exec(&src_spans, &write, |tag, idxs, blen| {
             sift_f2b_hook_cow_flush_batch(
                 rel,
@@ -310,11 +280,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
     unsafe {
         let (mut dir, mut cx, mut prev) = (ptr::null(), ptr::null_mut(), None);
         sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev)?;
-        let (dead, total) = if dir.is_null() {
-            (0, 0)
-        } else {
-            cow_dir_dead_bytes_slice(cow_spans(dir))
-        };
+        let (dead, total) = if dir.is_null() { (0, 0) } else { cow_dir_dead_bytes_slice(cow_spans(dir)) };
         sift_f2b_hook_cow_root_close_cx(cx, prev);
         *dead_out = dead;
         *total_out = total;
@@ -332,10 +298,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_repack(
     let done = {
         let mut __ho_val = false;
         let output = &mut __ho_val;
-        (unsafe {
-            sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, output)
-        })
-        .map(|()| __ho_val)
+        (unsafe { sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, output) })
+            .map(|()| __ho_val)
     }?;
     *done_out = done;
     Ok(())

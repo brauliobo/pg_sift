@@ -1,26 +1,22 @@
 use super::pack_open::sift_rs_f2b_scope_open_part;
 use super::pg_leaf::{
     PartHdrPrefix, sift_host_pg_mcxt_delete, sift_pg_bms_add_member, sift_pg_col_meta_caps,
-    sift_pg_col_meta_tail_apply, sift_pg_page_col_meta, sift_pg_part_section,
-    sift_pg_rel_and_store_meta, sift_pg_seg_corrupt,
+    sift_pg_col_meta_tail_apply, sift_pg_page_col_meta, sift_pg_part_section, sift_pg_rel_and_store_meta,
+    sift_pg_seg_corrupt,
 };
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
 use super::{INVALID_BLOCK_NUMBER, SIFT_SCOPE_CHUNK_BYTES};
 use crate::c::sift_host_alloc;
 use crate::f2::consts::{
-    SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SMETA_CLUSTERED,
-    SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_LIST_MEAS,
-    SIFT_SMETA_MAP_MEAS,
+    SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SMETA_CLUSTERED, SIFT_SMETA_EM_DAY_MASKS,
+    SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_LIST_MEAS, SIFT_SMETA_MAP_MEAS,
 };
-use crate::f2::cube::abi::{
-    SiftScopeBaseBinsC, SiftScopeL2RootC, SiftScopeMetaC, sift_f2a_scope_root_at,
-};
+use crate::f2::cube::abi::{SiftScopeBaseBinsC, SiftScopeL2RootC, SiftScopeMetaC, sift_f2a_scope_root_at};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::opt_stream::sift_rs_f2a_opt_stream_verify;
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::scope::common::{
-    SEC_SCOPE_DELTA_JOURNAL, SIFT_DERIVED_READY, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS,
-    SIFT_SMETA_MULTI_TOPK,
+    SEC_SCOPE_DELTA_JOURNAL, SIFT_DERIVED_READY, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK,
 };
 use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
@@ -33,15 +29,14 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_SCOPE};
 use sift_abi::{HostRel, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
+pub(crate) use sift_f2_scope_store::store_syn_rt_records::CScopeLayoutListCube;
+use sift_f2_scope_store::store_syn_rt_records::{CScopeTopKDesc, SIFT_F25_SCOPE_SYNOPSIS};
 use sift_f2_wire::page::crc32c;
 use sift_f2_wire::synopses::{
-    SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS,
-    SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SSYN_HAS_BASE_BINS, SIFT_SSYN_HAS_DSETS,
-    SIFT_SSYN_HAS_EM_DAY_MASKS, SIFT_SSYN_HAS_ENTITY_MONTH, SiftScopeLayoutRollup,
-    SiftScopePlanSynopsisHdr,
+    SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_TOPK_RINGS_CAP,
+    SIFT_SSYN_HAS_BASE_BINS, SIFT_SSYN_HAS_DSETS, SIFT_SSYN_HAS_EM_DAY_MASKS, SIFT_SSYN_HAS_ENTITY_MONTH,
+    SiftScopeLayoutRollup, SiftScopePlanSynopsisHdr,
 };
-use sift_f2_scope_store::store_syn_rt_records::{CScopeTopKDesc, SIFT_F25_SCOPE_SYNOPSIS};
-pub(crate) use sift_f2_scope_store::store_syn_rt_records::{CScopeLayoutListCube};
 const SIFT_META_TAIL_SYNOPSIS_MASK: u64 = (1u64 << 53) | (1u64 << 60) | (1u64 << 61);
 pub(crate) use sift_pg_f2_storage::host::CScopeLayoutDim;
 #[repr(C)]
@@ -128,13 +123,7 @@ pub(crate) unsafe fn ctree_verify_part(
             })
         } else {
             sift_rs_f2a_opt_stream_verify(&m.dset_streams, SIFT_OPT_STREAM_MAGIC_DSET, &mut ok_dset)
-                .and_then(|()| {
-                    sift_rs_f2a_opt_stream_verify(
-                        &m.lazy_groups,
-                        SIFT_OPT_STREAM_MAGIC_GROUP,
-                        &mut ok_grp,
-                    )
-                })
+                .and_then(|()| sift_rs_f2a_opt_stream_verify(&m.lazy_groups, SIFT_OPT_STREAM_MAGIC_GROUP, &mut ok_grp))
         };
         if let Err(e) = verify_res {
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
@@ -142,11 +131,7 @@ pub(crate) unsafe fn ctree_verify_part(
         }
         if !ok_dset || !ok_grp {
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
-            return sift_pg_seg_corrupt(
-                    rel,
-                    part_gen,
-                    c"Invalid scope optional stream directory.".as_ptr(),
-                );
+            return sift_pg_seg_corrupt(rel, part_gen, c"Invalid scope optional stream directory.".as_ptr());
         }
         sift_rs_f2a_scope_meta_close(&mut m)
     }
@@ -192,19 +177,17 @@ pub(crate) unsafe fn syn_collect(
         let Some(root) = root_rec else {
             return Ok(());
         };
-        let scratch =
-            crate::f2::scope::store::common::mcxt_create_child(c"sift scope plan synopsis", true)?;
+        let scratch = crate::f2::scope::store::common::mcxt_create_child(c"sift scope plan synopsis", true)?;
         let old_cx = sift_pg_base::pg::mcxt_current();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-        let mut meta =
-            match super::dj_rt::open_desc_lazy(index, root.part.header_blk, root.part.part_gen) {
-                Ok(m) => m,
-                Err(e) => {
-                    drop(_mcxt);
-                    sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
-                    return Err(e);
-                }
-            };
+        let mut meta = match super::dj_rt::open_desc_lazy(index, root.part.header_blk, root.part.part_gen) {
+            Ok(m) => m,
+            Err(e) => {
+                drop(_mcxt);
+                sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
+                return Err(e);
+            }
+        };
         raw.has_root = true;
         raw.summary_gen = root.part.part_gen;
         raw.schema_hash = u64::from(meta.hdr.schema_hash);
@@ -217,10 +200,8 @@ pub(crate) unsafe fn syn_collect(
         );
         raw.topk = meta.hdr.topk;
         raw.time_leaf = meta.hdr.time_leaf;
-        raw.has_entity_month =
-            (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
-        raw.has_em_day_masks =
-            raw.has_entity_month && (meta.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
+        raw.has_entity_month = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
+        raw.has_em_day_masks = raw.has_entity_month && (meta.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
         raw.has_dsets = (meta.hdr.flags & SIFT_SMETA_DSETS) != 0;
         let map_meas_n = (meta.map_meas[0] & 0xffff) as u16;
         raw.has_map_meas = (meta.hdr.flags & SIFT_SMETA_MAP_MEAS) != 0 && map_meas_n > 0;
@@ -240,11 +221,7 @@ pub(crate) unsafe fn syn_collect(
                 }
             }
         }
-        raw.nrings = if meta.hdr.time_leaf >= 0 {
-            (meta.ntopk_rings.max(1)) as u8
-        } else {
-            0
-        };
+        raw.nrings = if meta.hdr.time_leaf >= 0 { (meta.ntopk_rings.max(1)) as u8 } else { 0 };
         raw.ring_leaf = [-1, -1, -1];
         if (meta.hdr.flags & SIFT_SMETA_MULTI_TOPK) != 0 {
             let mut desc = CScopeTopKDesc::default();
@@ -288,13 +265,8 @@ pub(crate) unsafe fn syn_collect(
                 let bytes = (meta.hdr.nkeys as usize) * size_of::<CPlanSynopsisKeyRow>();
                 let mut rows = ptr::null_mut();
                 sift_pg_base::guard::call_host(|err| {
-                    rows = sift_host_alloc(old_cx, ptr::null_mut(), bytes, 0, false, err)
-                        .cast::<CPlanSynopsisKeyRow>();
-                    if rows.is_null() {
-                        SiftStatus::ErrOom
-                    } else {
-                        SiftStatus::Ok
-                    }
+                    rows = sift_host_alloc(old_cx, ptr::null_mut(), bytes, 0, false, err).cast::<CPlanSynopsisKeyRow>();
+                    if rows.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
                 })?;
                 let mut cnt = 0u32;
                 for i in 0..meta.hdr.nkeys {
@@ -372,18 +344,11 @@ pub(crate) unsafe fn syn_links_match(
     let m = unsafe { &*meta };
     link_gen == m.derived_link_gen && link_blk == m.derived_link_blk && nlinks == m.nderived_links
 }
-pub(crate) unsafe fn syn_crc_ok(
-    tail: *const c_void,
-    tail_len: usize,
-    crc_from: usize,
-    crc: u32,
-) -> bool {
+pub(crate) unsafe fn syn_crc_ok(tail: *const c_void, tail_len: usize, crc_from: usize, crc: u32) -> bool {
     if tail_len < crc_from {
         return false;
     }
-    let bytes = unsafe {
-        sift_pg_base::guard::opt_slice(tail.cast::<u8>().add(crc_from), tail_len - crc_from)
-    };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(tail.cast::<u8>().add(crc_from), tail_len - crc_from) };
     crc32c(bytes) == crc
 }
 pub(crate) unsafe fn syn_tail_check(
@@ -459,11 +424,7 @@ pub(crate) unsafe fn syn_fill_layout_apply(
             let ld = &mut layout.dims[d];
             *ld = CScopeLayoutDim {
                 col: i32::from(col.attno),
-                path: if (!col.path.is_null() && { *col.path != 0 }) || col.parent >= 0 {
-                    leaf + 1
-                } else {
-                    0
-                },
+                path: if (!col.path.is_null() && { *col.path != 0 }) || col.parent >= 0 { leaf + 1 } else { 0 },
                 kind: syn.hdr.dim_kind[d],
                 nflags: 0,
                 flags: [[0; 64]; 3],

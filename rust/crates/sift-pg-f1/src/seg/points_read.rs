@@ -1,9 +1,8 @@
 use crate::abi::bm::{
-    SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_KEYED,
-    SIFT_COL_FORMAT_PACKED, SIFT_COL_FORMAT_ROOT, SIFT_CPOINT_EXACT, SIFT_CPOINT_MAGIC,
-    SIFT_CPOINT_MODE_ORDER, SIFT_CPOINT_MODE_ROWS, SIFT_CPOINT_MODE_TIDS, SIFT_CPOINT_MODE_ZROWS,
-    SIFT_CPOINT_PACKED, SIFT_CPOINT_PK_PAR, SIFT_CPOINT_PK_RBITS, SIFT_CPOINT_RECLEN,
-    SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_MAXOFF, SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD,
+    SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_PACKED,
+    SIFT_COL_FORMAT_ROOT, SIFT_CPOINT_EXACT, SIFT_CPOINT_MAGIC, SIFT_CPOINT_MODE_ORDER, SIFT_CPOINT_MODE_ROWS,
+    SIFT_CPOINT_MODE_TIDS, SIFT_CPOINT_MODE_ZROWS, SIFT_CPOINT_PACKED, SIFT_CPOINT_PK_PAR, SIFT_CPOINT_PK_RBITS,
+    SIFT_CPOINT_RECLEN, SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_MAXOFF, SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD,
     SIFT_CPOINT_VERSION_ROWS, SIFT_SEC_DICT, SIFT_SEG_KEYED, sift_r3_mcxt_create,
 };
 use crate::common::align8_u64;
@@ -11,8 +10,8 @@ use crate::common::host_out;
 use crate::host::{sift_cseg_pts_find, sift_cseg_pts_keep};
 use crate::seg::core::seg_read_impl;
 use crate::seg::{
-    GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, SegPtsC, SiftColSegmentC,
-    head_cached, seg_corrupt, seg_sec_ref,
+    GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, SegPtsC, SiftColSegmentC, head_cached, seg_corrupt,
+    seg_sec_ref,
 };
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_pk_bytes};
@@ -55,9 +54,7 @@ fn build_point_leaf(
         pk,
     }
 }
-pub(crate) unsafe fn seg_points_read_impl(
-    seg: *mut SiftColSegmentC,
-) -> Result<*const PointLeafC, SiftError> {
+pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*const PointLeafC, SiftError> {
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
@@ -80,13 +77,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                 pv.pt = host_alloc(s.mcxt, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
                 sift_pg_base::guard::copy_opt(cr.pt, pv.pt, ncols);
                 if !cr.go.is_null() {
-                    pv.go = host_alloc(
-                        s.mcxt,
-                        (2 * ncols).max(1) * size_of::<GOrdLeafC>(),
-                        8,
-                        false,
-                    )
-                    .cast();
+                    pv.go = host_alloc(s.mcxt, (2 * ncols).max(1) * size_of::<GOrdLeafC>(), 8, false).cast();
                     sift_pg_base::guard::copy_opt(cr.go, pv.go, 2 * ncols);
                 }
                 return Ok(pv.pt);
@@ -112,35 +103,20 @@ pub(crate) unsafe fn seg_points_read_impl(
         }
         let hat = if rooted { sec.len - 32 } else { foot[0] };
         if !foot[0].is_multiple_of(8)
-            || if rooted {
-                sec.len < 32 || foot[0] > hat
-            } else {
-                foot[0] + 16 > sec.len - 16
-            }
+            || if rooted { sec.len < 32 || foot[0] > hat } else { foot[0] + 16 > sec.len - 16 }
         {
-            return Err(seg_corrupt(format!(
-                "The point directories of the DICT section start at {}.",
-                foot[0]
-            )));
+            return Err(seg_corrupt(format!("The point directories of the DICT section start at {}.", foot[0])));
         }
         let mut hdr = [0u32; 4];
         seg_read_impl(seg, sec.off + hat, 16, hdr.as_mut_ptr().cast())?;
-        let max_ord = if hdr[1] == SIFT_CPOINT_VERSION_ORD {
-            2 * (ncols as u32)
-        } else {
-            0
-        };
+        let max_ord = if hdr[1] == SIFT_CPOINT_VERSION_ORD { 2 * (ncols as u32) } else { 0 };
         let (nrecs, reclen) = (u64::from(hdr[2]) + u64::from(hdr[3]), SIFT_CPOINT_RECLEN);
         let recs_bytes = nrecs * reclen;
         if hdr[0] != SIFT_CPOINT_MAGIC
             || hdr[1] != tail1
             || hdr[2] > (ncols as u32)
             || hdr[3] > max_ord
-            || if rooted {
-                recs_bytes > hat - foot[0]
-            } else {
-                foot[0] + 16 + recs_bytes > sec.len - 16
-            }
+            || if rooted { recs_bytes > hat - foot[0] } else { foot[0] + 16 + recs_bytes > sec.len - 16 }
         {
             return Err(seg_corrupt(format!(
                 "The point directories of the DICT section have the header 0x{:08x}, version {}, {} leaves.",
@@ -161,35 +137,18 @@ pub(crate) unsafe fn seg_points_read_impl(
         let (mut npk, reclen_usize) = (0u64, SIFT_CPOINT_RECLEN as usize);
         for i in 0..(hdr[2] as usize) {
             let base = i * reclen_usize;
-            let w5 = u32::from_ne_bytes([
-                recs[base + 20],
-                recs[base + 21],
-                recs[base + 22],
-                recs[base + 23],
-            ]);
+            let w5 = u32::from_ne_bytes([recs[base + 20], recs[base + 21], recs[base + 22], recs[base + 23]]);
             if (w5 & SIFT_CPOINT_PACKED) != 0 {
                 npk += 1;
             }
         }
         let pk_par_sz = SIFT_CPOINT_PK_PAR;
-        let par = if rooted {
-            rat.wrapping_sub(npk * pk_par_sz)
-        } else {
-            rat + recs_bytes
-        };
-        let first = if rooted {
-            foot[0]
-        } else {
-            par + npk * pk_par_sz
-        };
+        let par = if rooted { rat.wrapping_sub(npk * pk_par_sz) } else { rat + recs_bytes };
+        let first = if rooted { foot[0] } else { par + npk * pk_par_sz };
         let end = if rooted { par } else { sec.len - 16 };
         let mut pars: Vec<SiftCPackParC> = Vec::new();
         if npk > 0 {
-            if if rooted {
-                npk * pk_par_sz > rat - foot[0]
-            } else {
-                first > end
-            } {
+            if if rooted { npk * pk_par_sz > rat - foot[0] } else { first > end } {
                 return Err(seg_corrupt(
                     "The packed point directories of the DICT section have no room for their parameters.",
                 ));
@@ -254,11 +213,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                     entries: rec[2],
                     values: rec[3],
                     chunks: rec[1],
-                    crows: if rec[1] == c_std {
-                        crows_std
-                    } else {
-                        crows_fine
-                    },
+                    crows: if rec[1] == c_std { crows_std } else { crows_fine },
                     ngroups: 0,
                     gcol: -1,
                     collid: 0,
@@ -276,11 +231,8 @@ pub(crate) unsafe fn seg_points_read_impl(
                 continue;
             }
             let packed = (rec[5] & SIFT_CPOINT_PACKED) != 0;
-            let sz = if packed {
-                u64::from(rec[4]) * 4
-            } else {
-                align8_u64(u64::from(rec[1]) * 8 + u64::from(rec[4]) * 4)
-            };
+            let sz =
+                if packed { u64::from(rec[4]) * 4 } else { align8_u64(u64::from(rec[1]) * 8 + u64::from(rec[4]) * 4) };
             let mode = rec[5] & !(SIFT_CPOINT_EXACT | SIFT_CPOINT_PACKED);
             let exact = (rec[5] & SIFT_CPOINT_EXACT) != 0;
             if packed {
@@ -323,16 +275,13 @@ pub(crate) unsafe fn seg_points_read_impl(
                         "The packed point directory {i} of the DICT section is malformed."
                     )));
                 }
-                if mode == SIFT_CPOINT_MODE_TIDS
-                    && (hdr[1] == SIFT_CPOINT_VERSION_ROWS || seg_keyed(s))
-                {
+                if mode == SIFT_CPOINT_MODE_TIDS && (hdr[1] == SIFT_CPOINT_VERSION_ROWS || seg_keyed(s)) {
                     return Err(seg_corrupt(format!(
                         "The point directory of leaf {} lists heap addresses, which this segment cannot; REINDEX the index.",
                         rec[0]
                     )));
                 }
-                *pv.pt.add(rec[0] as usize) =
-                    build_point_leaf(sec.off + at, &rec, mode, false, true, true, pk);
+                *pv.pt.add(rec[0] as usize) = build_point_leaf(sec.off + at, &rec, mode, false, true, true, pk);
                 prev = i64::from(rec[0]);
                 next += sz;
                 continue;
@@ -360,9 +309,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                 || at != next
                 || sz > end - next
             {
-                return Err(seg_corrupt(format!(
-                    "The point directory {i} of the DICT section is malformed."
-                )));
+                return Err(seg_corrupt(format!("The point directory {i} of the DICT section is malformed.")));
             }
             if mode == SIFT_CPOINT_MODE_TIDS && seg_keyed(s) {
                 return Err(seg_corrupt(format!(
@@ -383,9 +330,7 @@ pub(crate) unsafe fn seg_points_read_impl(
             next += sz;
         }
         if next != end {
-            return Err(seg_corrupt(format!(
-                "The point directories of the DICT section end at {next} of {end}."
-            )));
+            return Err(seg_corrupt(format!("The point directories of the DICT section end at {next} of {end}.")));
         }
         pv.dict_end = foot[0];
         if !pv.go.is_null() {
@@ -396,23 +341,15 @@ pub(crate) unsafe fn seg_points_read_impl(
         pv.point_bytes = end - first - pv.gorder_bytes;
         if head_cached() {
             let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                sift_r3_mcxt_create(
-                    s.mcxt,
-                    c"sift cache segment points".as_ptr(),
-                    true,
-                    output,
-                    err,
-                )
+                sift_r3_mcxt_create(s.mcxt, c"sift cache segment points".as_ptr(), true, output, err)
             })?;
             let p: *mut SegPtsC = host_alloc(cx, size_of::<SegPtsC>(), 8, false).cast();
-            let pt_copy: *mut PointLeafC =
-                host_alloc(cx, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
+            let pt_copy: *mut PointLeafC = host_alloc(cx, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
             sift_pg_base::guard::copy_opt(pv.pt, pt_copy, ncols);
             let go_copy: *mut GOrdLeafC = if pv.go.is_null() {
                 ptr::null_mut()
             } else {
-                let g: *mut GOrdLeafC =
-                    host_alloc(cx, (2 * ncols).max(1) * size_of::<GOrdLeafC>(), 8, false).cast();
+                let g: *mut GOrdLeafC = host_alloc(cx, (2 * ncols).max(1) * size_of::<GOrdLeafC>(), 8, false).cast();
                 sift_pg_base::guard::copy_opt(pv.go, g, 2 * ncols);
                 g
             };
@@ -438,20 +375,14 @@ pub(crate) unsafe fn sift_rs_seg_points_read(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cseg_point_bytes(
-    seg: *mut SiftColSegmentC,
-    out: &mut u64,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cseg_point_bytes(seg: *mut SiftColSegmentC, out: &mut u64) -> Result<(), SiftError> {
     unsafe {
         let _ = seg_points_read_impl(seg)?;
         *out = (*(*seg).priv_ptr).point_bytes;
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cseg_gorder_bytes(
-    seg: *mut SiftColSegmentC,
-    out: &mut u64,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cseg_gorder_bytes(seg: *mut SiftColSegmentC, out: &mut u64) -> Result<(), SiftError> {
     unsafe {
         let _ = seg_points_read_impl(seg)?;
         *out = (*(*seg).priv_ptr).gorder_bytes;

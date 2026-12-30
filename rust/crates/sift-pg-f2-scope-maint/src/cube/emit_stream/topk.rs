@@ -53,21 +53,12 @@ unsafe fn stream_topk_key(
         status
     }
 }
-unsafe fn ensure_l1_hi_pool(
-    s: &mut SiftEmitStreamState,
-    mut zeros_before: u32,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn ensure_l1_hi_pool(s: &mut SiftEmitStreamState, mut zeros_before: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         if s.has_l1_hi_pool {
             return Ok(());
         }
-        init_pool(
-            &mut s.l1_hi_pool,
-            None,
-            &mut s.has_l1_hi_pool,
-            s.mcxt,
-            s.desc_limit,
-        )?;
+        init_pool(&mut s.l1_hi_pool, None, &mut s.has_l1_hi_pool, s.mcxt, s.desc_limit)?;
         if !s.pool_budget.is_null() {
             sift_scpool_attach_budget(&mut s.l1_hi_pool, s.pool_budget);
         }
@@ -80,15 +71,10 @@ unsafe fn ensure_l1_hi_pool(
         Ok(())
     }
 }
-pub fn sift_rs_f2a_emit_stream_key_begin(
-    st: &mut SiftEmitStreamState,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_emit_stream_key_begin(st: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
     let s = &mut *st;
     if s.in_key {
-        return Err(crate::err_of(
-            SiftStatus::ErrInvariant,
-            "scope emit stream: nested key_begin",
-        ));
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: nested key_begin"));
     }
     s.in_key = true;
     s.key_l1_first = s.nnodes;
@@ -104,11 +90,7 @@ unsafe fn stitch_l1_desc_with_dayindex(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *st;
-        sift_rs_f2a_scpool_append(
-            &mut s.l1_desc_pool,
-            d.cast(),
-            size_of::<SiftScopeL1NodeC>() as u64,
-        )?;
+        sift_rs_f2a_scpool_append(&mut s.l1_desc_pool, d.cast(), size_of::<SiftScopeL1NodeC>() as u64)?;
         if need_off64 {
             s.l1_off64 = true;
         }
@@ -133,10 +115,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let dr = &*d;
-        let entry = sift_f2_cube::l1_dayindex::l1_dayindex_conservative_entry(
-            dr.day_len > 0,
-            dr.excl_len > 0,
-        );
+        let entry = sift_f2_cube::l1_dayindex::l1_dayindex_conservative_entry(dr.day_len > 0, dr.excl_len > 0);
         stitch_l1_desc_with_dayindex(st, d, hi, need_off64, entry)
     }
 }
@@ -147,22 +126,10 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
     unsafe {
         let s = &mut *st;
         if !s.in_key {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope emit stream: l1_node without key_begin",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: l1_node without key_begin"));
         }
         let (mut d, mut hi) = (SiftScopeL1NodeC::default(), 0u32);
-        sift_rs_f2a_emit_l1_node(
-            s.out,
-            s.l1_start,
-            s.nnodes,
-            s.nkeys,
-            nr,
-            &mut d,
-            &mut hi,
-            &mut s.l1_off64,
-        )?;
+        sift_rs_f2a_emit_l1_node(s.out, s.l1_start, s.nnodes, s.nkeys, nr, &mut d, &mut hi, &mut s.l1_off64)?;
         let entry = if !s.shard_mode {
             let mut cache = (s.l1_dayindex_src_meta, s.l1_dayindex_src_sec);
             let e = compute_l1_dayindex_entry(&*nr, Some(&mut cache));
@@ -186,11 +153,7 @@ pub(super) unsafe fn stream_record_root(
 ) -> Result<(), sift_host::SiftError> {
     let key_ord = s.nkeys;
     unsafe {
-        sift_rs_f2a_scpool_append(
-            &mut s.root_pool,
-            ptr::from_ref(root).cast(),
-            size_of::<SiftScopeL2RootC>() as u64,
-        )
+        sift_rs_f2a_scpool_append(&mut s.root_pool, ptr::from_ref(root).cast(), size_of::<SiftScopeL2RootC>() as u64)
     }?;
     s.nkeys += 1;
     if !s.shard_mode && key_ord.is_multiple_of(SIFT_SCOPE_KEY_BLOCK) {
@@ -205,10 +168,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
     unsafe {
         let (s, rr) = (&mut *st, &*rec);
         if !s.in_key {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope emit stream: key_finish without key_begin",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: key_finish without key_begin"));
         }
         let (key_ord, mut root) = (s.nkeys, rr.root);
         s.in_key = false;
@@ -220,15 +180,10 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             if !rr.from.is_null() {
                 let fm = &*rr.from;
                 let src_off = scope_monthmap_offset(fm, &rr.root);
-                let copy_len =
-                    align8_u64(u64::from(rr.root.monthmap_len)).min(fm.monthmap.len - src_off);
+                let copy_len = align8_u64(u64::from(rr.root.monthmap_len)).min(fm.monthmap.len - src_off);
                 sift_rs_f2a_scope_stream_range(&mut s.mm_wr, &fm.monthmap, src_off, copy_len)?;
             } else {
-                sift_f2a_scope_write(
-                    ptr::from_mut(&mut s.mm_wr),
-                    rr.monthmap.cast(),
-                    u64::from(rr.root.monthmap_len),
-                )?;
+                sift_f2a_scope_write(ptr::from_mut(&mut s.mm_wr), rr.monthmap.cast(), u64::from(rr.root.monthmap_len))?;
             }
             root.monthmap_off = off as u32;
             root.reserved1[1] = (root.reserved1[1] & !0xFFFF_FFFF) | (off >> 32);
@@ -264,13 +219,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 s.mcxt,
                 s.opt,
             )?;
-            append_desc(
-                &mut s.year_desc_pool,
-                s.tmp_years.cast(),
-                ny,
-                size_of::<SiftScopeYearCellC>(),
-                &mut s.nyears,
-            )?;
+            append_desc(&mut s.year_desc_pool, s.tmp_years.cast(), ny, size_of::<SiftScopeYearCellC>(), &mut s.nyears)?;
             let mut nd = 0u32;
             sift_rs_f2a_emit_dayblocks_key(
                 key_ord,
@@ -332,27 +281,9 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
         }
             push_excl!(
                 (excl_key_pool, tmp_ekeys, nk, SiftScopeExclKeyC, nexcl_keys),
-                (
-                    excl_year_pool,
-                    tmp_eyears,
-                    ny,
-                    SiftScopeYearCellC,
-                    nexcl_years
-                ),
-                (
-                    excl_month_pool,
-                    tmp_emonths,
-                    nm,
-                    SiftScopeExclMonthCellC,
-                    nexcl_months
-                ),
-                (
-                    excl_db_pool,
-                    tmp_edbs,
-                    ndb,
-                    SiftScopeDayBlockEntryC,
-                    nexcl_dbs
-                ),
+                (excl_year_pool, tmp_eyears, ny, SiftScopeYearCellC, nexcl_years),
+                (excl_month_pool, tmp_emonths, nm, SiftScopeExclMonthCellC, nexcl_months),
+                (excl_db_pool, tmp_edbs, ndb, SiftScopeDayBlockEntryC, nexcl_dbs),
             );
         }
         stream_record_root(s, &root)?;
@@ -365,9 +296,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
         Ok(())
     }
 }
-pub(super) unsafe fn finish_topk_section(
-    s: &mut SiftEmitStreamState,
-) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn finish_topk_section(s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
     unsafe {
         let out = s.out;
         let start = super::finish::begin_sec(s, SEC_SCOPE_TOPK)?;
@@ -389,19 +318,13 @@ pub(super) unsafe fn finish_topk_section(
                 stream_topk_flush_block(s)?;
             }
             let stored_end = s.topk_pool.len;
-            s.topk_dir.push(SiftScopeTopKBlock64C {
-                raw_off: s.topk_raw,
-                stored_off: stored_end,
-            });
+            s.topk_dir.push(SiftScopeTopKBlock64C { raw_off: s.topk_raw, stored_off: stored_end });
             stream_and_close_pool(&mut *out, &mut s.topk_pool, &mut s.has_topk_pool)?;
             if s.topk_raw <= u64::from(u32::MAX) && stored_end <= u64::from(u32::MAX) {
                 let small: Vec<SiftScopeTopKBlockC> = s
                     .topk_dir
                     .iter()
-                    .map(|b| SiftScopeTopKBlockC {
-                        raw_off: b.raw_off as u32,
-                        stored_off: b.stored_off as u32,
-                    })
+                    .map(|b| SiftScopeTopKBlockC { raw_off: b.raw_off as u32, stored_off: b.stored_off as u32 })
                     .collect();
                 sift_f2a_scope_write(
                     out,

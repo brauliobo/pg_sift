@@ -11,10 +11,7 @@ fn growth_respects_even_an_empty_capacity_limit() {
             for min in [0, 1, 7, max, usize::MAX] {
                 let cap = mem::checked_grow_cap(cur, min, limit);
                 let bound = limit.min(max);
-                assert_eq!(
-                    cap.ok().map(|n| (min..=bound).contains(&n)),
-                    (min <= bound).then_some(true)
-                );
+                assert_eq!(cap.ok().map(|n| (min..=bound).contains(&n)), (min <= bound).then_some(true));
             }
         }
     }
@@ -43,8 +40,7 @@ fn overlapping_copies_move_in_both_directions() {
 }
 
 #[test]
-fn pointer_outputs_write_the_slot_and_preserve_pointee_access() -> Result<(), sift_host::SiftError>
-{
+fn pointer_outputs_write_the_slot_and_preserve_pointee_access() -> Result<(), sift_host::SiftError> {
     let mut value = 3;
     let raw = &raw mut value;
     let host = guard::host_out(null_mut::<i32>(), |out, _| {
@@ -111,10 +107,7 @@ fn zero_sized_ranges_need_no_backing_bytes() {
         assert_eq!(guard::opt_slice(p, usize::MAX).len(), usize::MAX);
         assert_eq!(guard::opt_slice_mut(p, usize::MAX).len(), usize::MAX);
     }
-    assert_eq!(
-        mem::checked_array_bytes::<()>(isize::MAX as usize).ok(),
-        Some(0)
-    );
+    assert_eq!(mem::checked_array_bytes::<()>(isize::MAX as usize).ok(), Some(0));
     assert!(mem::checked_array_bytes::<u32>(isize::MAX as usize).is_err());
 }
 
@@ -125,10 +118,7 @@ fn tail_zeroing_preserves_every_existing_pointer() {
     for old in [0, 1, 3, 4, usize::MAX] {
         let mut entries = [ptr; 3];
         mem::zero_grown_tail(&mut entries, old);
-        assert_eq!(
-            entries,
-            core::array::from_fn(|i| if i < old { ptr } else { null_mut() })
-        );
+        assert_eq!(entries, core::array::from_fn(|i| if i < old { ptr } else { null_mut() }));
     }
 }
 
@@ -138,11 +128,7 @@ fn invalid_vec_lengths_do_not_consume_the_allocation() {
     let (ptr, len, cap) = (values.as_mut_ptr(), values.len(), values.capacity());
     // SAFETY: impossible metadata is rejected. Only the original parts transfer ownership.
     unsafe {
-        for (n, c) in [
-            (usize::MAX, cap),
-            (len, usize::MAX),
-            (len, isize::MAX as usize / 4 + 1),
-        ] {
+        for (n, c) in [(usize::MAX, cap), (len, usize::MAX), (len, isize::MAX as usize / 4 + 1)] {
             assert_eq!(guard::reclaim_vec(ptr, n, c).capacity(), 0);
         }
         assert_eq!(guard::reclaim_vec(ptr, len, cap), [10, 20]);
@@ -169,10 +155,7 @@ fn c_strings_distinguish_null_empty_non_utf8_and_embedded_nul() {
         assert_eq!(cstr::cstr_bytes_with_nul(ptr), b"a\xff\0");
         assert_eq!(cstr::cstr_lossy(ptr), "a\u{fffd}");
     }
-    assert_eq!(
-        cstr::cstring_lossy(b"\0\0a\0").as_bytes_with_nul(),
-        b"  a \0"
-    );
+    assert_eq!(cstr::cstring_lossy(b"\0\0a\0").as_bytes_with_nul(), b"  a \0");
 }
 
 #[test]

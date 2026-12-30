@@ -1,15 +1,13 @@
 use crate::am::relation_access::{
-    EXCLUSIVE_LOCK, cm_rel_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_rel_name, sift_cpg_rel_oid, sift_r3_raise_err_try,
+    EXCLUSIVE_LOCK, cm_rel_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_name,
+    sift_cpg_rel_oid, sift_r3_raise_err_try,
 };
 use crate::host::f1::sift_rs_ks_finish_layout;
-use crate::host::types::{
-    CDICT_HEADER_U32S, CDictInfo, CDirSnapView, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE,
-};
+use crate::host::types::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE};
 pub use crate::ks_catalog::{
-    ks_dep_scan, sift_keystore_follow_names, sift_ks_collect_all_drop_heaps_try,
-    sift_ks_drop_unused_for_heap_try, sift_ks_ensure_one_try, sift_ks_find_try,
-    sift_ks_follow_names_try, sift_ks_follow_owner_try, sift_ks_init_store_if_exists_try,
+    ks_dep_scan, sift_keystore_follow_names, sift_ks_collect_all_drop_heaps_try, sift_ks_drop_unused_for_heap_try,
+    sift_ks_ensure_one_try, sift_ks_find_try, sift_ks_follow_names_try, sift_ks_follow_owner_try,
+    sift_ks_init_store_if_exists_try,
 };
 use crate::pg_prim::{sift_cpg_check_interrupts, sift_cpg_dir_free, sift_cpg_unlock_page};
 use crate::pg_rs_call;
@@ -94,32 +92,15 @@ unsafe extern "C" {
 }
 #[inline]
 pub unsafe fn sift_ks_advance_command() -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::CommandCounterIncrement())
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::CommandCounterIncrement()) }
 }
 #[inline]
 pub unsafe fn sift_ks_comment(oid: u32, text: *const c_char) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            CreateComments(
-                oid,
-                sift_pg_base::abi::consts::RELATION_RELATION_ID,
-                0,
-                text,
-            )
-        })
+        sift_pg_base::pg::pg_try_call(|| CreateComments(oid, sift_pg_base::abi::consts::RELATION_RELATION_ID, 0, text))
     }
 }
-pub(super) unsafe extern "C" fn vs_noop_6(
-    _a: *mut c_void,
-    _b: *mut c_void,
-    _c: bool,
-    _d: bool,
-    _e: bool,
-    _f: bool,
-) {
-}
+pub(super) unsafe extern "C" fn vs_noop_6(_a: *mut c_void, _b: *mut c_void, _c: bool, _d: bool, _e: bool, _f: bool) {}
 pub(super) unsafe extern "C" fn vs_noop_3(_a: *mut c_void, _b: *mut c_void, _c: *mut c_void) {}
 pub(super) unsafe extern "C" fn vs_false_2(_a: *mut c_void, _b: *mut c_void) -> bool {
     false
@@ -133,20 +114,10 @@ pub(super) unsafe extern "C" fn vs_false_5(
 ) -> bool {
     false
 }
-pub(super) unsafe extern "C" fn vs_false_3(
-    _a: *mut c_void,
-    _b: *mut c_void,
-    _c: *mut c_void,
-) -> bool {
+pub(super) unsafe extern "C" fn vs_false_3(_a: *mut c_void, _b: *mut c_void, _c: *mut c_void) -> bool {
     false
 }
-pub(super) unsafe extern "C" fn vs_refuse_5(
-    r: *mut c_void,
-    _a: *mut c_void,
-    _b: u32,
-    _c: u32,
-    _d: *mut c_void,
-) {
+pub(super) unsafe extern "C" fn vs_refuse_5(r: *mut c_void, _a: *mut c_void, _b: u32, _c: u32, _d: *mut c_void) {
     unsafe { vs_refuse_rel(r.cast()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_6(
@@ -246,12 +217,7 @@ pub unsafe fn sift_ks_dir_read_try(
         }
     };
     if st == SiftStatus::Ok {
-        *out = CDirSnapView {
-            snap: snap.cast(),
-            segs: segs.cast(),
-            nsegs,
-            version: ver as u32,
-        };
+        *out = CDirSnapView { snap: snap.cast(), segs: segs.cast(), nsegs, version: ver as u32 };
     }
     st
 }
@@ -303,13 +269,8 @@ unsafe fn ks_write_run_inner(
             let wt = host_out(ptr::null_mut(), |o, eb| {
                 crate::pg_prim::sift_cpg_wt_begin(rel, if bulk { 0 } else { 1 }, o, eb)
             })?;
-            let gen_id = if bulk {
-                1u64
-            } else {
-                host_out(1u64, |o, eb| {
-                    crate::pg_prim::sift_cpg_store_new_gen(rel, o, eb)
-                })?
-            };
+            let gen_id =
+                if bulk { 1u64 } else { host_out(1u64, |o, eb| crate::pg_prim::sift_cpg_store_new_gen(rel, o, eb))? };
             let header_blk = host_out(0u32, |o, eb| {
                 sift_ks_write_segment(
                     wt.cast(),
@@ -355,12 +316,7 @@ unsafe fn ks_write_run_inner(
                     crate::host::sys::sift_extension_unlock(rel);
                     return Err(e);
                 }
-                cur = crate::host::f1::sift_rs_ks_merge_current_check(
-                    segs.cast(),
-                    nsegs,
-                    old_gens.as_ptr(),
-                    nold,
-                );
+                cur = crate::host::f1::sift_rs_ks_merge_current_check(segs.cast(), nsegs, old_gens.as_ptr(), nold);
                 sift_cpg_dir_free(snap.cast());
             }
             let pub_res = if cur {
@@ -399,9 +355,7 @@ pub(super) unsafe fn vs_refuse_rel(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
             let nm = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel));
-            let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
-                "\"{nm}\" is a scope key store, managed by sift"
-            ));
+            let msg = sift_pg_base::cstr::cstring_lossy(std::format!("\"{nm}\" is a scope key store, managed by sift"));
             let hint = c"Create or drop the scope indexes of its table instead.";
             sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
         });

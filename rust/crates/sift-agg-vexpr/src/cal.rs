@@ -41,13 +41,7 @@ const DAYS_TO_0000_03_01: i32 = 730_425;
 const BIAS_LIMIT: u64 = 300_000_000_000_000_000;
 const MONDAY_US: u64 = 2 * (USECS_PER_DAY as u64);
 
-const PERIOD_US: [u64; 5] = [
-    1_000_000,
-    60_000_000,
-    3_600_000_000,
-    86_400_000_000,
-    604_800_000_000,
-];
+const PERIOD_US: [u64; 5] = [1_000_000, 60_000_000, 3_600_000_000, 86_400_000_000, 604_800_000_000];
 
 /// Truncation granularity for `date_trunc` (`SiftVxUnit`).
 #[repr(u8)]
@@ -87,11 +81,7 @@ impl VxField {
 
     #[inline]
     pub const fn scale(self, is_date: bool) -> i16 {
-        if matches!(self, Self::Epoch) && !is_date {
-            6
-        } else {
-            0
-        }
+        if matches!(self, Self::Epoch) && !is_date { 6 } else { 0 }
     }
 
     #[inline]
@@ -123,12 +113,7 @@ impl ZoneOff {
 
     /// Fixed-offset zone (positive east of UTC, e.g. `+3600` for UTC+1, `-18000` for UTC-5).
     pub(crate) fn fixed_secs(offset_secs: i64) -> Self {
-        Self {
-            pieces: vec![ZonePiece {
-                from_us: i64::MIN,
-                offset_us: offset_secs.saturating_mul(USECS_PER_SECOND),
-            }],
-        }
+        Self { pieces: vec![ZonePiece { from_us: i64::MIN, offset_us: offset_secs.saturating_mul(USECS_PER_SECOND) }] }
     }
 
     /// Builds a piecewise timezone table from transitions sorted by ascending `from_us`.
@@ -142,9 +127,7 @@ impl ZoneOff {
 
     /// Index of the piece containing UTC instant `t` (clamped to first/last piece).
     fn piece_index(&self, t: i64) -> usize {
-        self.pieces
-            .partition_point(|p| p.from_us <= t)
-            .saturating_sub(1)
+        self.pieces.partition_point(|p| p.from_us <= t).saturating_sub(1)
     }
 
     /// Offset in microseconds at UTC instant `instant_us` (`zone_offset_at`).
@@ -252,10 +235,7 @@ const fn ts_to_days_one(ts: i64, off: i64) -> i32 {
 const fn trunc_fixed_one(ts: i64, off: i64, per: u64, shift: u64) -> i64 {
     let recip = u64::MAX / per;
     let bias = per * (BIAS_LIMIT / per + 1);
-    let u = (ts as u64)
-        .wrapping_add(off as u64)
-        .wrapping_sub(shift)
-        .wrapping_add(bias);
+    let u = (ts as u64).wrapping_add(off as u64).wrapping_sub(shift).wrapping_add(bias);
     let mut q = (((u as u128) * (recip as u128)) >> 64) as u64;
     if u.wrapping_sub(q.wrapping_mul(per)) >= per {
         q += 1;
@@ -283,11 +263,7 @@ pub fn vcal_date_to_ts(
         let inf = is_special_date(v);
         let out_of_range = !inf && !(DATE_TS_FIRST..DATE_TS_END).contains(&v);
         out[i] = if inf {
-            if v == DATE_NEG_INF {
-                TS_NEG_INF
-            } else {
-                TS_POS_INF
-            }
+            if v == DATE_NEG_INF { TS_NEG_INF } else { TS_POS_INF }
         } else if out_of_range {
             0
         } else {
@@ -409,35 +385,20 @@ pub fn vcal_date_trunc(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExtractOutput {
     /// Scale-0 numeric values in `i64` (`i64::MIN`/`i64::MAX` for `±Infinity` on `Year`/`Date Epoch`).
-    I64 {
-        vals: Vec<i64>,
-        null_special: BitMask2048,
-    },
+    I64 { vals: Vec<i64>, null_special: BitMask2048 },
     /// Scale-6 numeric values in `i128` for `EXTRACT(EPOCH FROM timestamp[tz])`
     /// (`i128::MIN`/`i128::MAX` for `±Infinity`).
-    I128 {
-        vals: Vec<i128>,
-        null_special: BitMask2048,
-    },
+    I128 { vals: Vec<i128>, null_special: BitMask2048 },
 }
 
 #[inline]
 const fn epoch_us_128(ts: i64) -> i128 {
     let us = (ts as i128) + (PG_EPOCH_UNIX_US as i128);
-    if ts < i64::MAX - PG_EPOCH_UNIX_US {
-        us
-    } else {
-        ((us + 50) / 100) * 100
-    }
+    if ts < i64::MAX - PG_EPOCH_UNIX_US { us } else { ((us + 50) / 100) * 100 }
 }
 
 #[inline]
-fn map_special_i64(
-    is_pos: bool,
-    field: VxField,
-    row: usize,
-    null_special: &mut BitMask2048,
-) -> i64 {
+fn map_special_i64(is_pos: bool, field: VxField, row: usize, null_special: &mut BitMask2048) -> i64 {
     if field.keeps_infinity() {
         if is_pos { i64::MAX } else { i64::MIN }
     } else {
@@ -478,15 +439,7 @@ pub fn vcal_extract_ts(
         let vals = a[..n]
             .iter()
             .map(|&ts| {
-                if is_special_ts(ts) {
-                    if ts == TS_POS_INF {
-                        i128::MAX
-                    } else {
-                        i128::MIN
-                    }
-                } else {
-                    epoch_us_128(ts)
-                }
+                if is_special_ts(ts) { if ts == TS_POS_INF { i128::MAX } else { i128::MIN } } else { epoch_us_128(ts) }
             })
             .collect();
         return ExtractOutput::I128 { vals, null_special };
@@ -500,9 +453,7 @@ pub fn vcal_extract_ts(
             }
             let off = zone.filter(|_| chk.get(i)).map_or(0, |z| z.offset_at(ts));
             let days = ts_to_days_one(ts, off);
-            let local_rem = ts
-                .wrapping_add(off)
-                .wrapping_sub(i64::from(days) * USECS_PER_DAY);
+            let local_rem = ts.wrapping_add(off).wrapping_sub(i64::from(days) * USECS_PER_DAY);
             extract_day_field(days, local_rem, field, false)
         })
         .collect();
@@ -533,11 +484,7 @@ const fn extract_day_field(days: i32, local_rem_us: i64, field: VxField, is_date
         VxField::Dow | VxField::IsoDow => {
             let r = (days + 6) % 7;
             let dow = if r < 0 { r + 7 } else { r };
-            if matches!(field, VxField::IsoDow) && dow == 0 {
-                7
-            } else {
-                dow as i64
-            }
+            if matches!(field, VxField::IsoDow) && dow == 0 { 7 } else { dow as i64 }
         }
         VxField::Doy => {
             let (y, _, _) = civil_from_days(days);

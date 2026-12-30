@@ -1,12 +1,10 @@
-use super::core::{
-    live2_key, live2_mask, live2_rs, seg_page_live_rs, seg_page_mask_live_rs, seg_term_stats_rs,
-};
+use super::core::{live2_key, live2_mask, live2_rs, seg_page_live_rs, seg_page_mask_live_rs, seg_term_stats_rs};
 use crate::SiftTermInfo;
 use crate::host::{mcxt_create, pg_mcxt_current, pg_mcxt_delete};
 use crate::seg_abi::{
-    CSiftDocChunk, CSiftLive2HeaderData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, pc64, seg_cur_next, seg_live_of, seg_live2_header,
-    seg_post_open, seg_sr_release, sift_block_sb, sift_key_block,
+    CSiftDocChunk, CSiftLive2HeaderData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
+    SIFT_SEGFMT_LIVEROWS, pc64, seg_cur_next, seg_live_of, seg_live2_header, seg_post_open, seg_sr_release,
+    sift_block_sb, sift_key_block,
 };
 use crate::segment::{docmap_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
 use core::ffi::c_int;
@@ -25,11 +23,7 @@ pub(crate) unsafe fn seg_live_mask_rs(
             return live2_mask(s, sb, page as usize, mask);
         }
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if seg_docs_rs(s, sb, &mut dc)? {
-            seg_page_mask_live_rs(s, &dc, page as usize, mask)
-        } else {
-            Ok(0)
-        }
+        if seg_docs_rs(s, sb, &mut dc)? { seg_page_mask_live_rs(s, &dc, page as usize, mask) } else { Ok(0) }
     }
 }
 pub(crate) unsafe fn seg_lookup_rs(
@@ -82,22 +76,14 @@ pub(crate) unsafe fn seg_key_live_rs(s: &mut CSiftSegment, key: u64) -> Result<b
             return Ok(true);
         }
         let mut live = [0u64; SIFT_OFFMASK_WORDS];
-        seg_page_live_rs(
-            s,
-            &dc,
-            (blk as usize) & (SIFT_SB_PAGES - 1),
-            live.as_mut_ptr(),
-        )?;
+        seg_page_live_rs(s, &dc, (blk as usize) & (SIFT_SB_PAGES - 1), live.as_mut_ptr())?;
         let off = (key & 0xFFFF) as i32 - 1;
         Ok(off >= 0
             && (off as usize) < SIFT_OFFMASK_WORDS * 64
             && ((live[(off as usize) / 64] >> ((off as usize) % 64)) & 1) != 0)
     }
 }
-pub(crate) unsafe fn seg_term_live_rs(
-    s: &mut CSiftSegment,
-    info: *const SiftTermInfo,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: *const SiftTermInfo) -> Result<bool, SiftError> {
     unsafe {
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
             return Ok(true);

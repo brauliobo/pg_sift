@@ -10,9 +10,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_EPOCH_NULL: i64 = i64::MIN;
-use crate::f2::consts::{
-    SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
-};
+use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK};
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 const TIER_REF_SIZE: usize = 96;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
@@ -31,21 +29,14 @@ use crate::f2::storage::build::hooks::{
 };
 use crate::f2::storage::build::metadata_hooks::sift_f2d_mf_read_all_entries_try;
 use crate::f2::storage::root::stor::{
-    sift_f2d_anchor_lru_evict, sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put,
-    sift_f2d_part_lock_acquire, sift_f2d_stage_check_unique_try, sift_f2d_tier_check_one_try,
-    sift_f2d_tier_host_open_try, sift_f2d_tier_host_pf_open_try, sift_f2d_tier_host_prime_try,
-    sift_f2d_tier_host_read_ranges_try, sift_f2d_tier_host_read_try, sift_f2d_tier_raise_try,
-    sift_f2d_tier_refs_try, sift_f2d_tier_release_one_try,
+    sift_f2d_anchor_lru_evict, sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put, sift_f2d_part_lock_acquire,
+    sift_f2d_stage_check_unique_try, sift_f2d_tier_check_one_try, sift_f2d_tier_host_open_try,
+    sift_f2d_tier_host_pf_open_try, sift_f2d_tier_host_prime_try, sift_f2d_tier_host_read_ranges_try,
+    sift_f2d_tier_host_read_try, sift_f2d_tier_raise_try, sift_f2d_tier_refs_try, sift_f2d_tier_release_one_try,
 };
 /* ---- 1. build/loser.c ---- */
 fn exhausted_node() -> CLoserNode {
-    CLoserNode {
-        cursor_idx: -1,
-        _pad: 0,
-        epoch: 0,
-        key_hi: u64::MAX,
-        key_lo: u64::MAX,
-    }
+    CLoserNode { cursor_idx: -1, _pad: 0, epoch: 0, key_hi: u64::MAX, key_lo: u64::MAX }
 }
 fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
     unsafe {
@@ -65,18 +56,11 @@ fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
             return if a.key_lo < b.key_lo { -1 } else { 1 };
         }
         let cursors = sift_pg_base::guard::opt_slice(lt.cursors, lt.k as usize);
-        let (ca, cb) = (
-            cursors[a.cursor_idx as usize],
-            cursors[b.cursor_idx as usize],
-        );
+        let (ca, cb) = (cursors[a.cursor_idx as usize], cursors[b.cursor_idx as usize]);
         sift_f2d_stage_cursor_cmp_tail(ca.cast(), cb.cast(), lt.keys_cover_order)
     }
 }
-unsafe fn cursor_epoch_id(
-    cut: *const CSiftCompactCut,
-    spec: &CSiftPartSpec,
-    cur: &CStageSliceCursor,
-) -> i64 {
+unsafe fn cursor_epoch_id(cut: *const CSiftCompactCut, spec: &CSiftPartSpec, cur: &CStageSliceCursor) -> i64 {
     unsafe {
         let slot = (*cut.cast::<CSiftCompactCut>()).slot as usize;
         let tc = spec.time_cols[slot] - 1;
@@ -102,18 +86,8 @@ fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
             return exhausted_node();
         };
         let (key_hi, key_lo, spec) = (cur.key_hi, cur.key_lo, cur.spec);
-        let epoch = if !lt.cut.is_null() {
-            cursor_epoch_id(lt.cut.cast(), &*spec, cur)
-        } else {
-            0
-        };
-        CLoserNode {
-            cursor_idx: idx,
-            _pad: 0,
-            epoch,
-            key_hi,
-            key_lo,
-        }
+        let epoch = if !lt.cut.is_null() { cursor_epoch_id(lt.cut.cast(), &*spec, cur) } else { 0 };
+        CLoserNode { cursor_idx: idx, _pad: 0, epoch, key_hi, key_lo }
     }
 }
 fn replay_from_leaf(lt: &mut CLoserTree, mut cand: CLoserNode, leaf_idx: i32) {
@@ -140,8 +114,7 @@ pub unsafe fn sift_loser_tree_create(
     unsafe {
         let lt = pg_alloc(cx, core::mem::size_of::<CLoserTree>(), true).cast::<CLoserTree>();
         let kp2 = (k.max(1) as u32).next_power_of_two() as usize;
-        let tree =
-            pg_alloc(cx, kp2 * core::mem::size_of::<CLoserNode>(), false).cast::<CLoserNode>();
+        let tree = pg_alloc(cx, kp2 * core::mem::size_of::<CLoserNode>(), false).cast::<CLoserNode>();
         let ltr = &mut *lt;
         ltr.k = k;
         ltr.k_pow2 = kp2 as c_int;
@@ -240,39 +213,20 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
                     continue;
                 }
                 let pgen = desc.part_gen;
-                let tref = if refs.is_null() {
-                    ptr::null()
-                } else {
-                    sift_f2d_tier_refs_find(refs, nrefs, pgen)
-                };
+                let tref = if refs.is_null() { ptr::null() } else { sift_f2d_tier_refs_find(refs, nrefs, pgen) };
                 if tref.is_null() {
                     return Err(corrupt_err(format!(
                         "Part {pgen} is in object storage and the tier directory has no ref for it."
                     )));
                 }
                 let mut tst: c_int = 0;
-                sift_f2d_tier_check_one_try(
-                    rel,
-                    pgen,
-                    tref,
-                    &mut tst,
-                    msg.as_mut_ptr(),
-                    msg.len(),
-                )?;
+                sift_f2d_tier_check_one_try(rel, pgen, tref, &mut tst, msg.as_mut_ptr(), msg.len())?;
                 if tier_is_damage(tst) {
-                    let m = core::ffi::CStr::from_ptr(msg.as_ptr())
-                        .to_str()
-                        .unwrap_or("damaged object");
-                    return Err(corrupt_err(format!(
-                        "Part {pgen}: its object in the store is not sound: {m}."
-                    )));
+                    let m = core::ffi::CStr::from_ptr(msg.as_ptr()).to_str().unwrap_or("damaged object");
+                    return Err(corrupt_err(format!("Part {pgen}: its object in the store is not sound: {m}.")));
                 }
                 if tst != SIFT_TIER_OK {
-                    sift_f2d_tier_raise_try(
-                        tst,
-                        msg.as_ptr(),
-                        c"cannot check a part in object storage".as_ptr(),
-                    )?;
+                    sift_f2d_tier_raise_try(tst, msg.as_ptr(), c"cannot check a part in object storage".as_ptr())?;
                 }
             }
         }
@@ -288,11 +242,7 @@ pub unsafe extern "C" fn sift_tier_host_open(
     p_3: *mut u32,
     p_4: *mut *mut sift_abi::handles::SiftTierRemote,
 ) {
-    unsafe {
-        pg_result(p_0, || {
-            sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4.cast())
-        })
-    };
+    unsafe { pg_result(p_0, || sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4.cast())) };
 }
 pub unsafe fn sift_rs_tier_host_open(
     rel: *mut HostRel,
@@ -307,11 +257,7 @@ pub unsafe fn sift_rs_tier_host_open(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_tier_host_prime(
-    p_0: *mut HostRel,
-    p_1: *const *const CSiftPartDesc,
-    p_2: c_int,
-) {
+pub unsafe extern "C" fn sift_tier_host_prime(p_0: *mut HostRel, p_1: *const *const CSiftPartDesc, p_2: c_int) {
     unsafe { pg_result(p_0, || sift_rs_tier_host_prime(p_0, p_1.cast(), p_2)) };
 }
 pub unsafe fn sift_rs_tier_host_prime(
@@ -326,11 +272,7 @@ pub unsafe extern "C" fn sift_tier_host_pf_open(
     p_0: *mut HostRel,
     p_1: *mut sift_abi::handles::SiftTierRemote,
 ) -> *mut c_void {
-    unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_tier_host_pf_open(p_0, p_1.cast(), out)
-        })
-    }
+    unsafe { pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_tier_host_pf_open(p_0, p_1.cast(), out)) }
 }
 pub unsafe fn sift_rs_tier_host_pf_open(
     rel: *mut HostRel,
@@ -355,9 +297,7 @@ pub unsafe extern "C" fn sift_tier_host_read(
     p_4: *mut c_void,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(p_0, || {
-            sift_rs_tier_host_read(p_0, p_1.cast(), p_2, p_3, p_4.cast())
-        })
+        sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_tier_host_read(p_0, p_1.cast(), p_2, p_3, p_4.cast()))
     };
 }
 pub(crate) unsafe fn sift_rs_tier_host_read(
@@ -406,9 +346,7 @@ pub unsafe fn sift_tier_release_extents(
     p_7: &mut *mut CExtent,
 ) -> c_int {
     unsafe {
-        pg_result_out(p_0, 0, |out| {
-            sift_rs_tier_release_extents(p_0, p_1, p_2.cast(), p_3, p_4, p_5, p_6, p_7, out)
-        })
+        pg_result_out(p_0, 0, |out| sift_rs_tier_release_extents(p_0, p_1, p_2.cast(), p_3, p_4, p_5, p_6, p_7, out))
     }
 }
 
@@ -446,21 +384,11 @@ pub unsafe fn sift_rs_tier_release_extents(
             let dp = parts_p.add(by_gen[pos].1);
             let (flags, eflags) = ((*dp).flags, (*dp).ext_flags);
             let d = dp.cast::<u8>();
-            if !dropped
-                && ((eflags & SIFT_PART_EXT_REMOTE) != 0
-                    || (flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0)
+            if !dropped && ((eflags & SIFT_PART_EXT_REMOTE) != 0 || (flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0)
             {
                 continue;
             }
-            sift_f2d_tier_release_one_try(
-                rel,
-                part_id as u32,
-                d.cast(),
-                dropped,
-                &mut checked,
-                &mut v,
-                &mut n,
-            )?;
+            sift_f2d_tier_release_one_try(rel, part_id as u32, d.cast(), dropped, &mut checked, &mut v, &mut n)?;
         }
         *out_ptr = v;
         *n_out = n;
@@ -481,11 +409,7 @@ pub unsafe fn sift_mf_anchor_get(
         sift_f2d_anchor_lru_get(loc, ent.part_id, ent.manifest_gen, ent.manifest_blk, out)
     }
 }
-pub unsafe fn sift_mf_anchor_put(
-    loc: *const CRelFileLocator,
-    entry: *const CSiftPartitionEntry,
-    a: CColDeltaAnchor,
-) {
+pub unsafe fn sift_mf_anchor_put(loc: *const CRelFileLocator, entry: *const CSiftPartitionEntry, a: CColDeltaAnchor) {
     unsafe {
         let ent = &*entry.cast::<CSiftPartitionEntry>();
         if ent.manifest_gen == 0 {

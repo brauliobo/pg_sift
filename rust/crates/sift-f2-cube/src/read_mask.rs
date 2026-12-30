@@ -14,12 +14,7 @@ pub struct ScopeTimeSpan {
 }
 
 impl ScopeTimeSpan {
-    pub const ALL: Self = Self {
-        all: true,
-        hi_open: false,
-        lo: 0,
-        hi: 0,
-    };
+    pub const ALL: Self = Self { all: true, hi_open: false, lo: 0, hi: 0 };
 
     #[inline]
     pub const fn is_empty(&self) -> bool {
@@ -40,16 +35,8 @@ impl ScopeTimeSpan {
         Self {
             all: false,
             hi_open: self.hi_open || other.hi_open,
-            lo: if self.lo < other.lo {
-                self.lo
-            } else {
-                other.lo
-            },
-            hi: if self.hi > other.hi {
-                self.hi
-            } else {
-                other.hi
-            },
+            lo: if self.lo < other.lo { self.lo } else { other.lo },
+            hi: if self.hi > other.hi { self.hi } else { other.hi },
         }
     }
 
@@ -67,16 +54,8 @@ impl ScopeTimeSpan {
     /// Computes inclusive `(lo_month, hi_month)` bounds over descending month buckets.
     #[inline]
     pub fn month_bounds(&self, newest_month: i32, oldest_month: i32) -> (i32, i32) {
-        let lo = if self.lo == i64::MIN {
-            oldest_month
-        } else {
-            scope_month_of(self.lo)
-        };
-        let hi = if self.hi_open {
-            newest_month
-        } else {
-            scope_month_of(self.hi - 1)
-        };
+        let lo = if self.lo == i64::MIN { oldest_month } else { scope_month_of(self.lo) };
+        let hi = if self.hi_open { newest_month } else { scope_month_of(self.hi - 1) };
         (lo, hi)
     }
 }
@@ -115,8 +94,7 @@ pub fn rmask_want_span(words: &[u64], total_granules: u32, first: u32, n: u32) -
     let mut word = (first >> 6) as usize;
     let mut offset = first & 63;
     while (word as u64) * 64 + u64::from(offset) < end {
-        let bits =
-            (end - (word as u64) * 64 - u64::from(offset)).min(u64::from(64 - offset)) as u32;
+        let bits = (end - (word as u64) * 64 - u64::from(offset)).min(u64::from(64 - offset)) as u32;
         let w = words[word];
         if ((w >> offset) << (64 - bits)) != 0 {
             return true;
@@ -142,11 +120,7 @@ pub enum DictProbeResult {
 }
 
 /// Linearly probes `slots` starting at `hash & (slots.len() - 1)` using `eq_entry(code)`.
-pub fn sdict_probe_slots(
-    slots: &[u32],
-    hash: u32,
-    mut eq_entry: impl FnMut(u32) -> bool,
-) -> DictProbeResult {
+pub fn sdict_probe_slots(slots: &[u32], hash: u32, mut eq_entry: impl FnMut(u32) -> bool) -> DictProbeResult {
     let mask = (slots.len() - 1) as u32;
     let mut h = hash & mask;
     loop {
@@ -185,13 +159,7 @@ pub fn sdict_rehash_into(new_slots: &mut [u32], n: u32, mut hash_entry: impl FnM
 
 /// Validates dictionary section header size and entry offset pair `(a, b)`,
 /// returning `(byte_offset_in_section, byte_len)` for `code`.
-pub fn sdict_validate_entry(
-    slen: u64,
-    n: u32,
-    wide: bool,
-    a: u64,
-    b: u64,
-) -> Result<(u64, u32), &'static str> {
+pub fn sdict_validate_entry(slen: u64, n: u32, wide: bool, a: u64, b: u64) -> Result<(u64, u32), &'static str> {
     let off_sz: u64 = if wide { 8 } else { 4 };
     let data_base = 4u64 + (u64::from(n) + 1) * off_sz;
     if data_base > slen {

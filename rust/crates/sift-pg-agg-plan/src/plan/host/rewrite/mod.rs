@@ -156,12 +156,7 @@ pub(crate) fn relabel(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let p = a.cast_const();
     fd_batch(
         p,
-        [
-            FD_RELABELTYPE_ARG,
-            FD_RELABELTYPE_RESULTTYPE,
-            FD_RELABELTYPE_RESULTTYPMOD,
-            FD_RELABELTYPE_RESULTCOLLID,
-        ],
+        [FD_RELABELTYPE_ARG, FD_RELABELTYPE_RESULTTYPE, FD_RELABELTYPE_RESULTTYPMOD, FD_RELABELTYPE_RESULTCOLLID],
     )
 }
 
@@ -274,12 +269,7 @@ pub(crate) fn window_function(a: u64) -> [u64; 4] {
     let ws = fd_get(p, FD_WINDOWFUNC_WINSTAR);
     let args = fd_get(p, FD_WINDOWFUNC_ARGS);
     let flt = fd_get(p, FD_WINDOWFUNC_AGGFILTER);
-    [
-        fnid | (ty << 32),
-        wr | (u64::from(wa != 0) << 32) | (u64::from(ws != 0) << 33),
-        args,
-        flt,
-    ]
+    [fnid | (ty << 32), wr | (u64::from(wa != 0) << 32) | (u64::from(ws != 0) << 33), args, flt]
 }
 
 pub(crate) fn window_collation(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -298,12 +288,7 @@ pub(crate) fn window_clause(a: u64) -> [u64; 4] {
     let oc = fd_get(p, FD_WINDOWCLAUSE_ORDERCLAUSE);
     let so = fd_ptr(p, FD_WINDOWCLAUSE_STARTOFFSET);
     let eo = fd_ptr(p, FD_WINDOWCLAUSE_ENDOFFSET);
-    [
-        wr | ((fo & 0xFFFF_FFFF) << 32),
-        pc,
-        oc,
-        u64::from(!so.is_null()) | (u64::from(!eo.is_null()) << 1),
-    ]
+    [wr | ((fo & 0xFFFF_FFFF) << 32), pc, oc, u64::from(!so.is_null()) | (u64::from(!eo.is_null()) << 1)]
 }
 
 pub(crate) fn window_offsets(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -316,12 +301,7 @@ pub(crate) fn window_offsets(a: *mut sift_abi::PgNode) -> [u64; 4] {
 pub(crate) fn interval(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let p = a.cast_const();
     let interval = inspect::interval(p.cast_mut());
-    [
-        interval.infinite,
-        interval.month,
-        interval.day,
-        interval.time,
-    ]
+    [interval.infinite, interval.month, interval.day, interval.time]
 }
 
 pub(crate) fn subplan(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -335,15 +315,7 @@ pub(crate) fn subplan(a: *mut sift_abi::PgNode) -> [u64; 4] {
 
 pub(crate) fn subplan_inputs(a: u64) -> [u64; 4] {
     let p = u2p(a).cast_const();
-    fd_batch(
-        p,
-        [
-            FD_SUBPLAN_TESTEXPR,
-            FD_SUBPLAN_ARGS,
-            FD_SUBPLAN_SETPARAM,
-            FD_SUBPLAN_STARTUP_COST,
-        ],
-    )
+    fd_batch(p, [FD_SUBPLAN_TESTEXPR, FD_SUBPLAN_ARGS, FD_SUBPLAN_SETPARAM, FD_SUBPLAN_STARTUP_COST])
 }
 
 pub(crate) fn subplan_cost(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -368,12 +340,7 @@ pub(crate) fn restriction(a: u64) -> [u64; 4] {
     let sl = fd_get(p, FD_RESTRICTINFO_SECURITY_LEVEL);
     let orel = fd_get(p, FD_RESTRICTINFO_OUTER_RELIDS);
     let crel = fd_get(p, FD_RESTRICTINFO_CLAUSE_RELIDS);
-    [
-        cl,
-        u64::from(pc != 0) | (u64::from(pd != 0) << 1) | (sl << 8),
-        orel,
-        crel,
-    ]
+    [cl, u64::from(pc != 0) | (u64::from(pd != 0) << 1) | (sl << 8), orel, crel]
 }
 
 pub(crate) fn grouping_function(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -397,38 +364,20 @@ pub(crate) fn json_defaults(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let oer = fd_ptr(p, FD_JSONEXPR_ON_ERROR);
     [
         u64::from(!oe.is_null()),
-        if !oe.is_null() {
-            fd_get(oe, FD_JSONBEHAVIOR_EXPR)
-        } else {
-            0
-        },
+        if !oe.is_null() { fd_get(oe, FD_JSONBEHAVIOR_EXPR) } else { 0 },
         u64::from(!oer.is_null()),
-        if !oer.is_null() {
-            fd_get(oer, FD_JSONBEHAVIOR_EXPR)
-        } else {
-            0
-        },
+        if !oer.is_null() { fd_get(oer, FD_JSONBEHAVIOR_EXPR) } else { 0 },
     ]
 }
 
 pub(crate) fn range_function(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     let p = a.cast_const();
-    [
-        fd_ptr(p, FD_RANGETBLFUNCTION_FUNCEXPR),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    ]
+    [fd_ptr(p, FD_RANGETBLFUNCTION_FUNCEXPR), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
 pub(crate) fn alternative_plans(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     let p = a.cast_const();
-    [
-        fd_ptr(p, FD_ALTERNATIVESUBPLAN_SUBPLANS),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    ]
+    [fd_ptr(p, FD_ALTERNATIVESUBPLAN_SUBPLANS), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
 pub(crate) fn planner_param(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -438,22 +387,12 @@ pub(crate) fn planner_param(a: *mut sift_abi::PgNode) -> [u64; 4] {
 
 pub(crate) fn string_value(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     let p = a.cast_const();
-    [
-        inspect::string_value(p.cast_mut()),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    ]
+    [inspect::string_value(p.cast_mut()), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
 pub(crate) fn group_having(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     let p = a.cast_const();
-    [
-        fd_ptr(p, FD_GROUPPATHEXTRADATA_HAVINGQUAL),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    ]
+    [fd_ptr(p, FD_GROUPPATHEXTRADATA_HAVINGQUAL), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
 pub(crate) fn equivalence_class(a: u64) -> [u64; 4] {
@@ -468,12 +407,7 @@ pub(crate) fn equivalence_class(a: u64) -> [u64; 4] {
 
 pub(crate) fn class_relids(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     let p = a.cast_const();
-    [
-        fd_ptr(p, FD_EQUIVALENCECLASS_EC_RELIDS),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    ]
+    [fd_ptr(p, FD_EQUIVALENCECLASS_EC_RELIDS), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
 pub(crate) fn member(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -496,12 +430,7 @@ pub(crate) fn pathkey(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let ec = fd_ptr(p, FD_PATHKEY_PK_ECLASS);
     let co = fd_get(ec, FD_EQUIVALENCECLASS_EC_COLLATION);
     let ms = fd_get(ec, FD_EQUIVALENCECLASS_EC_MEMBERS);
-    [
-        opf | (u64::from(nf != 0) << 32),
-        co,
-        ms,
-        (ec) as usize as u64,
-    ]
+    [opf | (u64::from(nf != 0) << 32), co, ms, (ec) as usize as u64]
 }
 
 pub(crate) fn append_relation(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -554,15 +483,7 @@ pub(crate) fn index_columns(node: *const sift_abi::HostIndexOptInfo) -> [u64; 4]
 
 pub(crate) fn plan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
     let p = node.cast();
-    fd_batch(
-        p,
-        [
-            FD_PLAN_LEFTTREE,
-            FD_PLAN_RIGHTTREE,
-            FD_PLAN_QUAL,
-            FD_PLAN_EXTPARAM,
-        ],
-    )
+    fd_batch(p, [FD_PLAN_LEFTTREE, FD_PLAN_RIGHTTREE, FD_PLAN_QUAL, FD_PLAN_EXTPARAM])
 }
 
 pub(crate) fn scan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
@@ -575,11 +496,7 @@ pub(crate) fn scan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
         22 => fd_get(p, FD_MERGEAPPEND_MERGEPLANS),
         _ => 0,
     };
-    let sq = if pt == 7 {
-        fd_get(p, FD_SUBQUERYSCAN_SUBPLAN)
-    } else {
-        0
-    };
+    let sq = if pt == 7 { fd_get(p, FD_SUBQUERYSCAN_SUBPLAN) } else { 0 };
     [rid, ch, sq, 0]
 }
 
@@ -604,25 +521,12 @@ pub(crate) fn table(a: *mut sift_abi::PgNode) -> [u64; 4] {
 
 pub(crate) fn store_ops(node: *const win_topn::CSiftStoreOps) -> [u64; 4] {
     let p = node.cast();
-    fd_batch(
-        p,
-        [
-            FD_SIFTSTOREOPS_ZONE,
-            FD_SIFTSTOREOPS_ORDER,
-            FD_SIFTSTOREOPS_JSONB,
-            FD_SIFTSTOREOPS_SCOPE,
-        ],
-    )
+    fd_batch(p, [FD_SIFTSTOREOPS_ZONE, FD_SIFTSTOREOPS_ORDER, FD_SIFTSTOREOPS_JSONB, FD_SIFTSTOREOPS_SCOPE])
 }
 
 pub(crate) fn features(node: *const win_topn::CSiftStoreOps) -> [u64; 4] {
     let features = inspect::features(node.cast());
-    [
-        features.zone,
-        features.order,
-        features.json & 0x1F,
-        features.scope & 3,
-    ]
+    [features.zone, features.order, features.json & 0x1F, features.scope & 3]
 }
 
 pub(crate) fn schema(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -715,12 +619,7 @@ pub(crate) fn function(a: *mut sift_abi::PgNode) -> [u64; 4] {
     ]
 }
 pub(crate) fn boolean_test(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        read::boolean_test(a),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_BOOLEANTEST_ARG),
-        0,
-        0,
-    ]
+    [read::boolean_test(a), crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_BOOLEANTEST_ARG), 0, 0]
 }
 pub(crate) fn null_test(a: *mut sift_abi::PgNode) -> [u64; 4] {
     [
@@ -764,16 +663,9 @@ pub(crate) fn from(a: *mut sift_abi::PgNode) -> [u64; 4] {
 }
 pub(crate) fn target_entry(a: u64) -> [u64; 4] {
     [
-        crate::plan::host::client::fd_get(
-            crate::pg::node_ptr(a),
-            crate::plan::host::fields::FD_TARGETENTRY_EXPR,
-        ),
+        crate::plan::host::client::fd_get(crate::pg::node_ptr(a), crate::plan::host::fields::FD_TARGETENTRY_EXPR),
         read::tle_resno(crate::pg::node_ptr(a)),
-        read::tle_sortgroupref(crate::pg::node_ptr(a))
-            | (read::tle_resjunk(crate::pg::node_ptr(a)) << 32),
-        crate::plan::host::client::fd_get(
-            crate::pg::node_ptr(a),
-            crate::plan::host::fields::FD_TARGETENTRY_RESNAME,
-        ),
+        read::tle_sortgroupref(crate::pg::node_ptr(a)) | (read::tle_resjunk(crate::pg::node_ptr(a)) << 32),
+        crate::plan::host::client::fd_get(crate::pg::node_ptr(a), crate::plan::host::fields::FD_TARGETENTRY_RESNAME),
     ]
 }

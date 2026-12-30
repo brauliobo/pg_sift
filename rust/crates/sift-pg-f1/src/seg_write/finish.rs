@@ -1,21 +1,18 @@
 use crate::abi::bm::{
-    BLCKSZ, DICT_BLOCKS, DICT_LOOKUP, MIRROR_MAGIC, MirrorHeaderC, MirrorRangeC, SEG_CUT_MAGIC,
-    SEG_HDR_EXTENTS_OFF, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC, SIFT_CGORD_ROWS_FINE,
-    SIFT_COL_FORMAT_ADDRPACK, SIFT_COL_FORMAT_CONN, SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_COUNT,
-    SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_DICTPACK, SIFT_COL_FORMAT_ENDORD,
-    SIFT_COL_FORMAT_EXACTSLOT, SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_FINEORD,
-    SIFT_COL_FORMAT_GORDER, SIFT_COL_FORMAT_GROUPORD, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_HEADS,
-    SIFT_COL_FORMAT_HLL, SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_MEASLEN,
-    SIFT_COL_FORMAT_ORDLAYOUT, SIFT_COL_FORMAT_PACKED, SIFT_COL_FORMAT_POINTTID,
-    SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNL, SIFT_COL_FORMAT_RUNS,
-    SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SEEKORD, SIFT_COL_FORMAT_SETS,
-    SIFT_COL_FORMAT_TABFIRST, SIFT_COL_FORMAT_TEXTORD, SIFT_COL_FORMAT_TEXTPERM,
-    SIFT_COL_FORMAT_TWOHOP, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX,
-    SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_CUTREC,
-    SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS, SiftColSBRefC,
-    SiftConnStampC, SiftSectionRefC, SiftSegHeaderDataC, sift_r3_fill_scope_journals,
-    sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write, sift_r3_mcxt_current,
-    sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_wt_write_seghdr, sift_sw_tell,
+    BLCKSZ, DICT_BLOCKS, DICT_LOOKUP, MIRROR_MAGIC, MirrorHeaderC, MirrorRangeC, SEG_CUT_MAGIC, SEG_HDR_EXTENTS_OFF,
+    SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC, SIFT_CGORD_ROWS_FINE, SIFT_COL_FORMAT_ADDRPACK, SIFT_COL_FORMAT_CONN,
+    SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_COUNT, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_DICTPACK,
+    SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_EXACTSLOT, SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_FINEORD,
+    SIFT_COL_FORMAT_GORDER, SIFT_COL_FORMAT_GROUPORD, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_HLL,
+    SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_ORDLAYOUT,
+    SIFT_COL_FORMAT_PACKED, SIFT_COL_FORMAT_POINTTID, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_ROOT,
+    SIFT_COL_FORMAT_RUNL, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY,
+    SIFT_COL_FORMAT_SEEKORD, SIFT_COL_FORMAT_SETS, SIFT_COL_FORMAT_TABFIRST, SIFT_COL_FORMAT_TEXTORD,
+    SIFT_COL_FORMAT_TEXTPERM, SIFT_COL_FORMAT_TWOHOP, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_MAX, SIFT_SEC_DICT,
+    SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_CUTREC,
+    SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSectionRefC,
+    SiftSegHeaderDataC, sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write,
+    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_wt_write_seghdr, sift_sw_tell,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::{align8, corrupt_err, host_out, zero_si};
@@ -39,8 +36,7 @@ const LST_SHARE_DIV: i64 = 33;
 const SEG_MIRROR_BYTES: i64 = 6144;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_cut_record: core::sync::atomic::AtomicI32 =
-    core::sync::atomic::AtomicI32::new(0);
+pub static sift_test_col_cut_record: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 #[inline]
 fn cut_record_enabled() -> bool {
     #[cfg(feature = "testing")]
@@ -64,26 +60,14 @@ fn cut_flags_enabled() -> bool {
     }
 }
 pub(crate) fn segw_mirror(w: &mut ColSegWriter, prio: MirrorPrio, off: u64, data: &[u8]) {
-    if f1_limit(c"mirror_bytes", SEG_MIRROR_BYTES) == 0
-        || data.is_empty()
-        || data.len() > SIFT_PAGE_PAYLOAD
-    {
+    if f1_limit(c"mirror_bytes", SEG_MIRROR_BYTES) == 0 || data.is_empty() || data.len() > SIFT_PAGE_PAYLOAD {
         return;
     }
     let at = w.mirror_bytes.len() as u32;
-    w.mirror.push(MirrorPiece {
-        off,
-        len: data.len() as u32,
-        at,
-        prio,
-    });
+    w.mirror.push(MirrorPiece { off, len: data.len() as u32, at, prio });
     w.mirror_bytes.extend_from_slice(data);
 }
-pub(crate) fn segw_write_mirrored(
-    w: &mut ColSegWriter,
-    prio: MirrorPrio,
-    data: &[u8],
-) -> Result<(), SiftError> {
+pub(crate) fn segw_write_mirrored(w: &mut ColSegWriter, prio: MirrorPrio, data: &[u8]) -> Result<(), SiftError> {
     let off = unsafe { sift_sw_tell(w.sw.cast()) };
     segw_mirror(w, prio, off, data);
     if !data.is_empty() {
@@ -124,9 +108,7 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
         MirrorPrio::Points,
         MirrorPrio::Order,
     ];
-    let picked = prios
-        .into_iter()
-        .find(|&p| mirror_block_size(w, p) <= room)?;
+    let picked = prios.into_iter().find(|&p| mirror_block_size(w, p) <= room)?;
     let mut nranges = 0u32;
     let mut end = 0u64;
     for p in &w.mirror {
@@ -138,8 +120,7 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
         }
     }
     let mut blk = vec![0u8; mirror_block_size(w, picked) + 8];
-    let mut at =
-        align8(size_of::<MirrorHeaderC>() + (nranges as usize) * size_of::<MirrorRangeC>());
+    let mut at = align8(size_of::<MirrorHeaderC>() + (nranges as usize) * size_of::<MirrorRangeC>());
     let mut ranges: Vec<MirrorRangeC> = Vec::with_capacity(nranges as usize);
     end = 0;
     for p in &w.mirror {
@@ -148,11 +129,7 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
         }
         if ranges.is_empty() || p.off != end {
             at = align8(at);
-            ranges.push(MirrorRangeC {
-                off: p.off,
-                len: 0,
-                at: at as u32,
-            });
+            ranges.push(MirrorRangeC { off: p.off, len: 0, at: at as u32 });
         }
         let plen = p.len as usize;
         let pat = p.at as usize;
@@ -166,30 +143,17 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
     let hlen = align8(at);
     // SAFETY: writes `MirrorRangeC` slice into `blk` right after `MirrorHeaderC`.
     unsafe {
-        let rbytes = crate::guard::opt_slice(
-            ranges.as_ptr().cast::<u8>(),
-            ranges.len() * size_of::<MirrorRangeC>(),
-        );
-        blk[size_of::<MirrorHeaderC>()..size_of::<MirrorHeaderC>() + rbytes.len()]
-            .copy_from_slice(rbytes);
+        let rbytes = crate::guard::opt_slice(ranges.as_ptr().cast::<u8>(), ranges.len() * size_of::<MirrorRangeC>());
+        blk[size_of::<MirrorHeaderC>()..size_of::<MirrorHeaderC>() + rbytes.len()].copy_from_slice(rbytes);
     }
     // SAFETY: `seg_mirror_sum` is a Rust FFI helper.
     let sum = unsafe {
-        seg_mirror_sum(
-            blk.as_ptr().add(size_of::<MirrorHeaderC>()).cast(),
-            hlen - size_of::<MirrorHeaderC>(),
-        )
+        seg_mirror_sum(blk.as_ptr().add(size_of::<MirrorHeaderC>()).cast(), hlen - size_of::<MirrorHeaderC>())
     };
-    let h = MirrorHeaderC {
-        magic: MIRROR_MAGIC,
-        nranges: ranges.len() as u32,
-        len: hlen as u64,
-        sum,
-    };
+    let h = MirrorHeaderC { magic: MIRROR_MAGIC, nranges: ranges.len() as u32, len: hlen as u64, sum };
     // SAFETY: writes 24-byte `MirrorHeaderC` at start of `blk`.
     unsafe {
-        let hbytes =
-            crate::guard::opt_slice((&raw const h).cast::<u8>(), size_of::<MirrorHeaderC>());
+        let hbytes = crate::guard::opt_slice((&raw const h).cast::<u8>(), size_of::<MirrorHeaderC>());
         blk[0..size_of::<MirrorHeaderC>()].copy_from_slice(hbytes);
     }
     blk.truncate(hlen);
@@ -253,11 +217,7 @@ fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<(), Sif
                 schema_buf.extend_from_slice(&cnt.to_ne_bytes());
             }
         }
-        let magic = if multi {
-            SEG_STAMPS_JOURNALS_MAGIC
-        } else {
-            SEG_STAMPS_MAGIC
-        };
+        let magic = if multi { SEG_STAMPS_JOURNALS_MAGIC } else { SEG_STAMPS_MAGIC };
         schema_buf.extend_from_slice(&total_stamps.to_ne_bytes());
         schema_buf.extend_from_slice(&magic.to_ne_bytes());
         Ok(())
@@ -270,13 +230,7 @@ fn segw_cut_flags(w: &ColSegWriter) -> u16 {
     if w.ncut == 0 {
         return SIFT_SEG_KEYED | SIFT_SEG_BYTID;
     }
-    SIFT_SEG_KEYED
-        | SIFT_SEG_BYKEY
-        | if cut_record_enabled() && !w.arrival {
-            SIFT_SEG_CUTREC
-        } else {
-            0
-        }
+    SIFT_SEG_KEYED | SIFT_SEG_BYKEY | if cut_record_enabled() && !w.arrival { SIFT_SEG_CUTREC } else { 0 }
 }
 fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
     for &leaf in w.cut.iter().take(w.ncut) {
@@ -285,10 +239,7 @@ fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
     schema_buf.extend_from_slice(&(w.ncut as u32).to_ne_bytes());
     schema_buf.extend_from_slice(&SEG_CUT_MAGIC.to_ne_bytes());
 }
-pub unsafe fn sift_rs_colw_finish(
-    w: *mut ColSegWriter,
-    entry: *mut SiftSegEntry,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry) -> Result<(), SiftError> {
     unsafe {
         let (w, entry) = (&mut *w, &mut *entry);
         if w.nsb == 0 {
@@ -297,23 +248,9 @@ pub unsafe fn sift_rs_colw_finish(
         let s = &*w.schema;
         let ncols = s.ncols as usize;
         for (flag, fmt) in [
-            (
-                w.anysets,
-                if w.anypres {
-                    SIFT_COL_FORMAT_PRESENCE as u8
-                } else {
-                    SIFT_COL_FORMAT_SETS
-                },
-            ),
+            (w.anysets, if w.anypres { SIFT_COL_FORMAT_PRESENCE as u8 } else { SIFT_COL_FORMAT_SETS }),
             (w.anyrunl, SIFT_COL_FORMAT_RUNL),
-            (
-                w.anyruns,
-                if w.anyheads {
-                    SIFT_COL_FORMAT_HEADS
-                } else {
-                    SIFT_COL_FORMAT_RUNS
-                },
-            ),
+            (w.anyruns, if w.anyheads { SIFT_COL_FORMAT_HEADS } else { SIFT_COL_FORMAT_RUNS }),
             (w.anyexc, SIFT_COL_FORMAT_EXCEPT),
             (w.anyhll, SIFT_COL_FORMAT_HLL),
         ] {
@@ -368,13 +305,11 @@ pub unsafe fn sift_rs_colw_finish(
             w.format = w.format.max(SIFT_COL_FORMAT_SEEKORD);
         }
         if w.keyed {
-            w.format = w
-                .format
-                .max(if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
-                    SIFT_COL_FORMAT_TABFIRST
-                } else {
-                    SIFT_COL_FORMAT_KEYED
-                });
+            w.format = w.format.max(if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
+                SIFT_COL_FORMAT_TABFIRST
+            } else {
+                SIFT_COL_FORMAT_KEYED
+            });
         }
         if s.contain {
             w.format = w.format.max(SIFT_COL_FORMAT_CONTAIN);
@@ -384,11 +319,7 @@ pub unsafe fn sift_rs_colw_finish(
         }
         if s.scoped {
             let multi = segw_scope_multi(w)?;
-            w.format = w.format.max(if multi {
-                SIFT_COL_FORMAT_TWOHOP
-            } else {
-                SIFT_COL_FORMAT_SCOPE
-            });
+            w.format = w.format.max(if multi { SIFT_COL_FORMAT_TWOHOP } else { SIFT_COL_FORMAT_SCOPE });
         }
         if s.coded {
             w.format = w.format.max(SIFT_COL_FORMAT_SCOPEKEY);
@@ -409,10 +340,7 @@ pub unsafe fn sift_rs_colw_finish(
                 }
             }
             let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
-            for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols)
-                .iter()
-                .enumerate()
-            {
+            for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols).iter().enumerate() {
                 if dptr.is_null() || !w.pagg.lookup[c] {
                     continue;
                 }
@@ -436,10 +364,8 @@ pub unsafe fn sift_rs_colw_finish(
                         #[cfg(feature = "testing")]
                         {
                             use core::sync::atomic::Ordering;
-                            !(crate::seg_write::points::SIFT_TEST_COL_DICT_UNPACKED
-                                .load(Ordering::Relaxed)
-                                || crate::seg_write::points::SIFT_TEST_COL_POINT_UNROOTED
-                                    .load(Ordering::Relaxed))
+                            !(crate::seg_write::points::SIFT_TEST_COL_DICT_UNPACKED.load(Ordering::Relaxed)
+                                || crate::seg_write::points::SIFT_TEST_COL_POINT_UNROOTED.load(Ordering::Relaxed))
                         }
                         #[cfg(not(feature = "testing"))]
                         {
@@ -471,10 +397,7 @@ pub unsafe fn sift_rs_colw_finish(
             }
         }
         let mut h = SiftSegHeaderDataC::default();
-        h.sections[SIFT_SEC_POSTINGS] = SiftSectionRefC {
-            off: 0,
-            len: sift_sw_tell(w.sw.cast()),
-        };
+        h.sections[SIFT_SEC_POSTINGS] = SiftSectionRefC { off: 0, len: sift_sw_tell(w.sw.cast()) };
         segw_write_dicts(w, &mut h.sections[SIFT_SEC_DICT])?;
         let cur = sift_r3_mcxt_current();
         sift_r3_si_init(cur, &mut w.ktab)?;
@@ -490,8 +413,7 @@ pub unsafe fn sift_rs_colw_finish(
         sift_r3_si_init(cur, &mut schema_si)?;
         sift_cschema_serialize(w.schema, (&raw mut schema_si).cast());
         let mut schema_bytes = if schema_si.len > 0 {
-            crate::guard::opt_slice(schema_si.data.cast::<u8>(), schema_si.len.max(0) as usize)
-                .to_vec()
+            crate::guard::opt_slice(schema_si.data.cast::<u8>(), schema_si.len.max(0) as usize).to_vec()
         } else {
             Vec::new()
         };
@@ -507,10 +429,7 @@ pub unsafe fn sift_rs_colw_finish(
         h.sections[SIFT_SEC_DOCMAP].off = docmap_off;
         h.dictroot_off = schema_bytes.len() as u64;
         segw_write_mirrored(w, MirrorPrio::Head, &schema_bytes)?;
-        let sbdir_bytes = crate::guard::opt_slice(
-            w.sbdir.cast::<u8>(),
-            (w.nsb as usize) * size_of::<SiftColSBRefC>(),
-        );
+        let sbdir_bytes = crate::guard::opt_slice(w.sbdir.cast::<u8>(), (w.nsb as usize) * size_of::<SiftColSBRefC>());
         let sbdir_off = segw_put8(w, sbdir_bytes)?;
         segw_mirror(w, MirrorPrio::Head, sbdir_off, sbdir_bytes);
         segw_sw_pad8(w.sw)?;
@@ -526,9 +445,7 @@ pub unsafe fn sift_rs_colw_finish(
             w.lst = ptr::null_mut();
         }
         let mut nextents = 0i32;
-        let ext = host_out(ptr::null_mut(), |output, err| {
-            sift_r3_sw_finish(w.sw, &mut nextents, output, err)
-        })?;
+        let ext = host_out(ptr::null_mut(), |output, err| sift_r3_sw_finish(w.sw, &mut nextents, output, err))?;
         host_result!(sift_r3_live_write(
             w.wt,
             w.seg_gen,

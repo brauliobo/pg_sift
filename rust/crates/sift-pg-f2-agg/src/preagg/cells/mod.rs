@@ -1,18 +1,15 @@
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_cond_lookup, sift_f2e_pg_cells_dist_batch_read,
-    sift_f2e_pg_cells_ensure_fold_bufs, sift_f2e_pg_cells_f64_sum_acc,
-    sift_f2e_pg_cells_has_bin_out, sift_f2e_pg_cells_hll_acc, sift_f2e_pg_cells_kb_bin_key,
-    sift_f2e_pg_cells_line_acc, sift_f2e_pg_cells_scope_mult_scale, sift_f2e_pg_cells_scope_scale,
-    sift_f2e_pg_cells_star_dim_info, sift_f2e_pg_cells_star_expand_all,
-    sift_f2e_pg_cells_star_open, sift_f2e_pg_cells_view,
+    sift_f2e_pg_cells_ensure_fold_bufs, sift_f2e_pg_cells_f64_sum_acc, sift_f2e_pg_cells_has_bin_out,
+    sift_f2e_pg_cells_hll_acc, sift_f2e_pg_cells_kb_bin_key, sift_f2e_pg_cells_line_acc,
+    sift_f2e_pg_cells_scope_mult_scale, sift_f2e_pg_cells_scope_scale, sift_f2e_pg_cells_star_dim_info,
+    sift_f2e_pg_cells_star_expand_all, sift_f2e_pg_cells_star_open, sift_f2e_pg_cells_view,
 };
 mod acc;
 mod fold;
 use crate::preagg::dist::bind::sift_agg_preagg_cell_month;
 use crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
-use crate::preagg::elem::range::{
-    sift_agg_preagg_month_cell_matches, sift_agg_preagg_range_month_aligned,
-};
+use crate::preagg::elem::range::{sift_agg_preagg_month_cell_matches, sift_agg_preagg_range_month_aligned};
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::filter::SiftPreaggFcols;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
@@ -29,9 +26,8 @@ use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_vec::VEC_WORDS;
 const ASRC_ROWS: u32 = 0;
 use crate::consts::{
-    ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS,
-    SIFT_PDIM_DATE_MONTH, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
-    SIFT_PSCOPE_NONE, SIFT_STAR_MAX_DIMS,
+    ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS, SIFT_PDIM_DATE_MONTH, SIFT_PDIST_EMPTY,
+    SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PSCOPE_NONE, SIFT_STAR_MAX_DIMS,
 };
 use sift_pg_base::abi::consts::{AGGGEN_INIT, SAGG_J_RANGE_SMALL, SIFT_STAR_MAX_KEYS};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
@@ -201,11 +197,7 @@ fn pm_nan(pm: &CSiftPreaggMeasure) -> f64 {
 fn pm_nan_sum(pm: &CSiftPreaggMeasure) -> f64 {
     let (sl, fallback) = unsafe { (pm.u.f.sum_lo, pm_nan(pm)) };
     let nan = if sl.is_nan() { sl } else { fallback };
-    if pm.count_nonnull == 1 {
-        nan
-    } else {
-        f8_quiet(nan)
-    }
+    if pm.count_nonnull == 1 { nan } else { f8_quiet(nan) }
 }
 #[inline]
 fn pm_nan_avg(pm: &CSiftPreaggMeasure) -> f64 {
@@ -213,34 +205,15 @@ fn pm_nan_avg(pm: &CSiftPreaggMeasure) -> f64 {
     f8_quiet(if mf.is_nan() { mf } else { fallback })
 }
 #[inline]
-pub(crate) unsafe fn pag_group(
-    cd: &CSiftPreaggCubeDesc,
-    cells: *const c_void,
-    i: u32,
-) -> *const CSiftPreaggGroupHdr {
-    unsafe {
-        cells
-            .byte_add((i as usize) * cd.cell_size())
-            .cast::<CSiftPreaggGroupHdr>()
-    }
+pub(crate) unsafe fn pag_group(cd: &CSiftPreaggCubeDesc, cells: *const c_void, i: u32) -> *const CSiftPreaggGroupHdr {
+    unsafe { cells.byte_add((i as usize) * cd.cell_size()).cast::<CSiftPreaggGroupHdr>() }
 }
 #[inline]
-pub(crate) unsafe fn pag_measure(
-    grp: *const CSiftPreaggGroupHdr,
-    m: c_int,
-) -> *const CSiftPreaggMeasure {
-    unsafe {
-        grp.byte_add(size_of::<CSiftPreaggGroupHdr>())
-            .cast::<CSiftPreaggMeasure>()
-            .add(m as usize)
-    }
+pub(crate) unsafe fn pag_measure(grp: *const CSiftPreaggGroupHdr, m: c_int) -> *const CSiftPreaggMeasure {
+    unsafe { grp.byte_add(size_of::<CSiftPreaggGroupHdr>()).cast::<CSiftPreaggMeasure>().add(m as usize) }
 }
 #[inline]
-unsafe fn pag_dist(
-    cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-    d: c_int,
-) -> *const CSiftPreaggDistRef {
+unsafe fn pag_dist(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr, d: c_int) -> *const CSiftPreaggDistRef {
     unsafe { grp.byte_add(cd.dist_offset(d as usize)).cast() }
 }
 #[inline]
@@ -249,11 +222,7 @@ unsafe fn pag_sketch(
     grp: *const CSiftPreaggGroupHdr,
     s: c_int,
 ) -> *const CSiftPreaggSketchRef {
-    unsafe {
-        grp.byte_add(cd.refs_offset())
-            .cast::<CSiftPreaggSketchRef>()
-            .add(s as usize)
-    }
+    unsafe { grp.byte_add(cd.refs_offset()).cast::<CSiftPreaggSketchRef>().add(s as usize) }
 }
 
 #[inline]
@@ -262,9 +231,5 @@ fn preagg_dict_dim(kind: u8) -> bool {
 }
 #[inline]
 pub(crate) fn dict_code(key: i64, d: &CSiftGranuleDict) -> u32 {
-    if d.n == 0 {
-        0
-    } else {
-        (key as u64 as u32).min(d.n - 1)
-    }
+    if d.n == 0 { 0 } else { (key as u64 as u32).min(d.n - 1) }
 }

@@ -18,15 +18,14 @@ use crate::f2::scope::unnest::run::cols::{
     count_grans, json_column, member_column, nan_col, presence_column, sift_f2_unnest_close,
 };
 use crate::f2::scope::unnest::run::rows::{
-    decide_tests, drop_failed, restrict_pre_vet, restrict_quals, restrict_where, scope_filter,
-    star_filter, star_parent_left, vet_rows, xtest_open_inner,
+    decide_tests, drop_failed, restrict_pre_vet, restrict_quals, restrict_where, scope_filter, star_filter,
+    star_parent_left, vet_rows, xtest_open_inner,
 };
 use crate::f2::scope::unnest::two::outer::sift_f2_unnest_apply_two_cov_mask;
 use crate::host::sift_rs_map_preagg_cover as sift_rs_mc_cover;
 use crate::host::{
-    sift_agg_pipe_semi_reset, sift_granule_dict_materialize_range, sift_r3_granule_dict_views,
-    sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next, sift_unnest_done,
-    sift_unnest_expand,
+    sift_agg_pipe_semi_reset, sift_granule_dict_materialize_range, sift_r3_granule_dict_views, sift_r3_rs_pull_begin,
+    sift_r3_rs_pull_end, sift_r3_rs_pull_next, sift_unnest_done, sift_unnest_expand,
 };
 use crate::shared::{CSiftAggSpec, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
 use core::ffi::{c_int, c_void};
@@ -40,10 +39,7 @@ use sift_f2_agg::unnest::parallel_streams::active_elem_span;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 unsafe extern "C" {
-    fn sift_agg_map_preagg_try_granule(
-        arg: *mut c_void,
-        o: *const sift_abi::handles::SiftF2GranOffer,
-    ) -> bool;
+    fn sift_agg_map_preagg_try_granule(arg: *mut c_void, o: *const sift_abi::handles::SiftF2GranOffer) -> bool;
     pub(super) fn sift_f2_unnest_scope_sink(
         arg: *mut c_void,
         bs: *const crate::shared::CSiftBatchSel,
@@ -103,14 +99,7 @@ pub(crate) unsafe fn elem_vecs(
         }
         if ord_slot >= 0 {
             let ne = (es.n_elems as usize).max(1);
-            let ord_p = pg_alloc_rs(
-                u.bcx,
-                ptr::null_mut(),
-                0,
-                ne * size_of::<i64>() + UN_VEC_PAD,
-                UN_VEC_ALIGN,
-                true,
-            )?;
+            let ord_p = pg_alloc_rs(u.bcx, ptr::null_mut(), 0, ne * size_of::<i64>() + UN_VEC_PAD, UN_VEC_ALIGN, true)?;
             let vw = (es.n_elems as usize).div_ceil(64) + 1;
             let valid = pg_alloc_slice::<u64>(u.bcx, vw, true)?;
             let ord = ord_p.cast::<i64>();
@@ -163,18 +152,14 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         }
         let (su, cu) = (s as usize, c as usize);
         if u.mat[su][cu].dict_sv.is_null() || u.mat[su][cu].out.is_null() {
-            let dn = (*v
-                .dict
-                .cast::<sift_pg_base::abi::sift_types::SiftGranuleDict>())
-            .n;
+            let dn = (*v.dict.cast::<sift_pg_base::abi::sift_types::SiftGranuleDict>()).n;
             let need_sv = if u.mat[su][cu].dict_sv.is_null() {
                 u64::from(dn.max(1)) * (size_of::<crate::shared::CSiftStrView>() as u64)
             } else {
                 0
             };
             let need_out = if u.mat[su][cu].out.is_null() {
-                ((es.n_elems as usize) * size_of::<crate::shared::CSiftStrView>()).max(1) as u64
-                    + UN_VEC_PAD as u64
+                ((es.n_elems as usize) * size_of::<crate::shared::CSiftStrView>()).max(1) as u64 + UN_VEC_PAD as u64
             } else {
                 0
             };
@@ -191,17 +176,14 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
             u.mat_reserved += need;
         }
         if u.mat[su][cu].dict_sv.is_null() {
-            u.mat[su][cu].dict_sv =
-                crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
-                    sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx.cast(), out, err)
-                })?
-                .cast();
+            u.mat[su][cu].dict_sv = crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
+                sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx.cast(), out, err)
+            })?
+            .cast();
         }
         if u.mat[su][cu].out.is_null() {
-            let sz = ((es.n_elems as usize) * size_of::<crate::shared::CSiftStrView>()).max(1)
-                + UN_VEC_PAD;
-            u.mat[su][cu].out =
-                pg_alloc_rs(u.mat_cx, ptr::null_mut(), 0, sz, UN_VEC_ALIGN, false)?.cast();
+            let sz = ((es.n_elems as usize) * size_of::<crate::shared::CSiftStrView>()).max(1) + UN_VEC_PAD;
+            u.mat[su][cu].out = pg_alloc_rs(u.mat_cx, ptr::null_mut(), 0, sz, UN_VEC_ALIGN, false)?.cast();
         }
         if hi > es.n_elems {
             hi = es.n_elems;
@@ -323,10 +305,7 @@ pub(super) unsafe fn fold_heap_fallback(
         Ok(())
     }
 }
-pub(crate) unsafe fn unnest_batch_inner(
-    u: &mut CUnRun,
-    b: &CSiftF2ExtBatch,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = b.n;
         let words = (n as usize).div_ceil(64);
@@ -374,16 +353,10 @@ pub(crate) unsafe fn unnest_batch_inner(
             return Ok(());
         }
         if u.ntests > 0 {
-            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
                 if c.mask > 0 {
                     presence_column(u, i, b);
-                } else if !c.member
-                    && !c.month
-                    && !(c.json && c.read && (c.jint || c.cls != UN_CLS_I64))
-                {
+                } else if !c.member && !c.month && !(c.json && c.read && (c.jint || c.cls != UN_CLS_I64)) {
                     *u.fv.add(i) = *b.col.add(i);
                 } else {
                     *u.fv.add(i) = FromZeros::new_zeroed();
@@ -419,15 +392,7 @@ pub(crate) unsafe fn unnest_batch_inner(
             }
             if c.month {
                 let mut mv = CSiftVec::default();
-                u_pg_un_month_col(
-                    &mut u.em,
-                    i as c_int,
-                    b.col.add(i),
-                    n,
-                    u.bs.mask.as_ptr(),
-                    u.bcx,
-                    &mut mv,
-                )?;
+                u_pg_un_month_col(&mut u.em, i as c_int, b.col.add(i), n, u.bs.mask.as_ptr(), u.bcx, &mut mv)?;
                 *u.fv.add(i) = mv;
             }
         }
@@ -494,15 +459,7 @@ pub(crate) unsafe fn unnest_batch_inner(
                         let mut ev_eval = ev;
                         for c in 0..(u.nel.max(0) as usize) {
                             if ev_eval[c].r#type == SVEC_DICT32 {
-                                unnest_materialize_dict_inner(
-                                    u,
-                                    0,
-                                    c as c_int,
-                                    es0,
-                                    lo,
-                                    hi,
-                                    &mut ev_eval[c],
-                                )?;
+                                unnest_materialize_dict_inner(u, 0, c as c_int, es0, lo, hi, &mut ev_eval[c])?;
                             }
                         }
                         let un_in = CSiftUnnestIn {
@@ -553,25 +510,12 @@ pub(crate) unsafe fn unnest_pull_begin_inner(
     unsafe {
         if !map.is_null() {
             u.ps.plan = crate::scope::leaf::call_host_init(ptr::null(), |plan, err| {
-                sift_rs_mc_cover(
-                    map.cast(),
-                    snap,
-                    &mut u.ps.skip_gens,
-                    &mut u.ps.nskip_gens,
-                    plan,
-                    err,
-                )
+                sift_rs_mc_cover(map.cast(), snap, &mut u.ps.skip_gens, &mut u.ps.nskip_gens, plan, err)
             })?;
         }
-        u.ps.gran_sink = if !map.is_null() {
-            Some(sift_agg_map_preagg_try_granule)
-        } else {
-            None
-        };
+        u.ps.gran_sink = if !map.is_null() { Some(sift_agg_map_preagg_try_granule) } else { None };
         u.ps.gran_arg = map;
-        crate::call_host_ptr(|err| {
-            sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err)
-        })
+        crate::call_host_ptr(|err| sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err))
     }
 }
 pub(crate) unsafe fn unnest_pull_end_inner(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
@@ -624,9 +568,7 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
     })
 }
 pub unsafe fn sift_rs_unnest_pull_end(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe { unnest_pull_end_inner(&mut *u.cast::<CUnRun>()) }
-    })
+    sift_pg_base::ffi_guard!(err, { unsafe { unnest_pull_end_inner(&mut *u.cast::<CUnRun>()) } })
 }
 unsafe fn open_run_with_router(
     u: &mut CUnRun,
@@ -643,19 +585,7 @@ unsafe fn open_run_with_router(
     star: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        unnest_open_run_inner(
-            u,
-            spec.cast(),
-            g,
-            rows,
-            heap,
-            index,
-            keys,
-            nkeys,
-            snap,
-            stats.cast(),
-            star,
-        )?;
+        unnest_open_run_inner(u, spec.cast(), g, rows, heap, index, keys, nkeys, snap, stats.cast(), star)?;
         if u.where_empty || (!star.is_null() && sift_agg_star_joins_none(star.cast())) {
             return Ok(false);
         }
@@ -696,14 +626,10 @@ unsafe fn agg_unnest_scan_rows_impl(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let u = &mut *u_ptr;
-        let active = open_run_with_router(
-            u, spec, totals, rows, heap, index, keys, nkeys, snap, router, stats, star,
-        )?;
+        let active = open_run_with_router(u, spec, totals, rows, heap, index, keys, nkeys, snap, router, stats, star)?;
         let res = if active {
             (|| -> Result<(), sift_host::SiftError> {
-                crate::call_host_ptr(|err| {
-                    sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err)
-                })?;
+                crate::call_host_ptr(|err| sift_r3_rs_pull_begin(u.host.cast(), snap, &u.ps, &mut u.pull, err))?;
                 loop {
                     let b = crate::scope::leaf::call_host_init(ptr::null(), |bp, err| {
                         sift_r3_rs_pull_next(u.pull, bp, err)
@@ -742,9 +668,7 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
         unsafe {
-            agg_unnest_scan_rows_impl(
-                u_ptr, spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats,
-            )
+            agg_unnest_scan_rows_impl(u_ptr, spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats)
         }
     })
 }
@@ -860,10 +784,6 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
-        unsafe {
-            agg_unnest_run_impl(
-                u_ptr, spec_p, g, heap, index, keys, nkeys, snap, router, stats, star,
-            )
-        }
+        unsafe { agg_unnest_run_impl(u_ptr, spec_p, g, heap, index, keys, nkeys, snap, router, stats, star) }
     })
 }

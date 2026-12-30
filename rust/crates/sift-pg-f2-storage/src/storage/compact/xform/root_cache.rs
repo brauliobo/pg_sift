@@ -7,9 +7,7 @@ use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
 pub use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_f2_compact::root_cache::{
-    CacheExtent, PinnedRootRef, RelLocator, RootCache, RootPinId, ScopeRefKey,
-};
+use sift_f2_compact::root_cache::{CacheExtent, PinnedRootRef, RelLocator, RootCache, RootPinId, ScopeRefKey};
 use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_wire::RootParseErr;
 /// C-ABI mirror of `SiftTransformDirEntry` (32 bytes).
@@ -36,21 +34,11 @@ sift_pg_base::pg_backend_local! {
 }
 #[inline]
 fn to_locator(loc: &CRelFileLocator) -> RelLocator {
-    RelLocator {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-    }
+    RelLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
 #[inline]
 fn to_scope_key(r: &CSiftManifestScopeRef) -> ScopeRefKey {
-    ScopeRefKey {
-        scope_ord: r.scope_ord,
-        flags: r.flags,
-        pad: r.pad,
-        header_blk: r.header_blk,
-        meta_gen: r.meta_gen,
-    }
+    ScopeRefKey { scope_ord: r.scope_ord, flags: r.flags, pad: r.pad, header_blk: r.header_blk, meta_gen: r.meta_gen }
 }
 #[inline]
 fn from_scope_key(r: &ScopeRefKey) -> CSiftManifestScopeRef {
@@ -86,10 +74,7 @@ unsafe fn write_pinned_outputs(
                     return Err(oom_err());
                 }
                 for (i, e) in pinned.extents.iter().enumerate() {
-                    *dst.add(i) = CExtent {
-                        start: e.start,
-                        nblocks: e.nblocks,
-                    };
+                    *dst.add(i) = CExtent { start: e.start, nblocks: e.nblocks };
                 }
                 *ext_out = dst;
                 *next_out = n as i32;
@@ -113,16 +98,9 @@ unsafe fn write_pinned_outputs(
                     ptr::addr_of_mut!(dir_hdr).cast::<u8>(),
                     core::mem::size_of::<CSiftTransformDirHdr>(),
                 );
-                let dir = if l.ndir > 0 {
-                    base.add(l.dir_off).cast::<CSiftTransformDirEntry>()
-                } else {
-                    ptr::null()
-                };
-                let out_idx = if l.nout_idx > 0 {
-                    base.add(l.out_idx_off).cast::<CSiftTransformOutEntry>()
-                } else {
-                    ptr::null()
-                };
+                let dir = if l.ndir > 0 { base.add(l.dir_off).cast::<CSiftTransformDirEntry>() } else { ptr::null() };
+                let out_idx =
+                    if l.nout_idx > 0 { base.add(l.out_idx_off).cast::<CSiftTransformOutEntry>() } else { ptr::null() };
                 *view_out = CSiftTransformRootView {
                     root,
                     dir_hdr,
@@ -144,9 +122,7 @@ pub(crate) unsafe fn sift_rs_rcache_oldest(tick_out: *mut u64) -> Result<(), sif
     unsafe { *tick_out = oldest };
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_rcache_evict_one(
-    evicted_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_rcache_evict_one(evicted_out: *mut bool) -> Result<(), sift_host::SiftError> {
     if evicted_out.is_null() {
         return Err(invalid_err("null evicted_out"));
     }
@@ -154,9 +130,7 @@ pub(crate) unsafe fn sift_rs_rcache_evict_one(
     unsafe { *evicted_out = evicted };
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_rcache_bytes(
-    bytes_out: *mut usize,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_rcache_bytes(bytes_out: *mut usize) -> Result<(), sift_host::SiftError> {
     if bytes_out.is_null() {
         return Err(invalid_err("null bytes_out"));
     }
@@ -164,10 +138,7 @@ pub(crate) unsafe fn sift_rs_rcache_bytes(
     unsafe { *bytes_out = bytes };
     Ok(())
 }
-pub(crate) fn sift_rs_rcache_pin_release(
-    pin_id: u64,
-    tick: u64,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_rcache_pin_release(pin_id: u64, tick: u64) -> Result<(), sift_host::SiftError> {
     ROOT_CACHE.with(|c| c.borrow_mut().release_pin(RootPinId(pin_id), tick));
     Ok(())
 }
@@ -245,22 +216,11 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
             return Err(invalid_err("null lookup_ref arg"));
         }
         let loc = to_locator(&*locator);
-        let upd = if update_dir {
-            Some((scope_dir_gen, scope_dir_blk))
-        } else {
-            None
-        };
+        let upd = if update_dir { Some((scope_dir_gen, scope_dir_blk)) } else { None };
         ROOT_CACHE.with(|c| {
             let mut cache = c.borrow_mut();
             if let Some(pinned) = cache.lookup_by_ref(loc, header_blk, meta_gen, upd, tick) {
-                write_pinned_outputs(
-                    &pinned,
-                    ptr::null_mut(),
-                    view_out,
-                    ext_out,
-                    next_out,
-                    pin_id_out,
-                )?;
+                write_pinned_outputs(&pinned, ptr::null_mut(), view_out, ext_out, next_out, pin_id_out)?;
                 *hit_out = true;
             } else {
                 *hit_out = false;
@@ -307,30 +267,12 @@ pub(crate) unsafe fn sift_rs_rcache_install(
             return Ok(());
         }
         let (loc, sr) = (to_locator(&*locator), to_scope_key(&*sref));
-        let (raw_slice, ext_slice) = (
-            opt_slice(raw, raw_len as usize),
-            opt_slice(root_ext, nroot_ext.max(0) as usize),
-        );
-        let exts: Vec<CacheExtent> = ext_slice
-            .iter()
-            .map(|e| CacheExtent {
-                start: e.start,
-                nblocks: e.nblocks,
-            })
-            .collect();
+        let (raw_slice, ext_slice) = (opt_slice(raw, raw_len as usize), opt_slice(root_ext, nroot_ext.max(0) as usize));
+        let exts: Vec<CacheExtent> =
+            ext_slice.iter().map(|e| CacheExtent { start: e.start, nblocks: e.nblocks }).collect();
         ROOT_CACHE.with(|c| {
             let mut cache = c.borrow_mut();
-            match cache.install(
-                loc,
-                scope_dir_gen,
-                scope_dir_blk,
-                sr,
-                raw_slice,
-                &exts,
-                limit_bytes,
-                tick,
-                want_pin,
-            ) {
+            match cache.install(loc, scope_dir_gen, scope_dir_blk, sr, raw_slice, &exts, limit_bytes, tick, want_pin) {
                 Ok(Some(pinned)) => {
                     write_pinned_outputs(
                         &pinned,

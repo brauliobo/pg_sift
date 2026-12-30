@@ -1,6 +1,5 @@
 pub use crate::host::{
-    sift_cache_adopt_in, sift_cache_commit, sift_cache_delete_context, sift_cache_resync_context,
-    sift_cache_room,
+    sift_cache_adopt_in, sift_cache_commit, sift_cache_delete_context, sift_cache_resync_context, sift_cache_room,
 };
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -43,10 +42,7 @@ pub unsafe fn sift_cache_delete_cx_raw(cx: *mut sift_abi::HostMemCtx) {
     unsafe { sift_cache_delete_context(cx) };
 }
 #[inline]
-pub unsafe fn sift_cache_adopt_in_raw(
-    cx: *mut sift_abi::HostMemCtx,
-    parent: *mut sift_abi::HostMemCtx,
-) {
+pub unsafe fn sift_cache_adopt_in_raw(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostMemCtx) {
     unsafe { sift_cache_adopt_in(cx, parent) };
 }
 pub use self::sift_cache_adopt_in_raw as sift_r3_gb_cache_adopt_in;
@@ -59,11 +55,7 @@ pub unsafe fn sift_r3_gb_cache_create_cx_in(
 ) -> *mut sift_abi::HostMemCtx {
     let mut out = core::ptr::null_mut();
     let st = unsafe { sift_r3_host_cache_create_child(parent, name, &mut out, err) };
-    if st == SiftStatus::Ok {
-        out
-    } else {
-        core::ptr::null_mut()
-    }
+    if st == SiftStatus::Ok { out } else { core::ptr::null_mut() }
 }
 #[inline]
 pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
@@ -79,13 +71,7 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
         pcopy.read_page = core::ptr::null_mut();
         pcopy.read_page_mask = 0;
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::base::read::sift_r3_part_read_bytes(
-                rel,
-                (&raw const pcopy),
-                off,
-                len,
-                dst,
-            )
+            crate::f2::storage::part::base::read::sift_r3_part_read_bytes(rel, (&raw const pcopy), off, len, dst)
         })
     }
 }
@@ -116,15 +102,13 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
 }
 pub use crate::f2::storage::granule::core::sift_rs_granule_open_part as sift_r3_gb_granule_open_part_try;
 pub use crate::f2::storage::root::stor::{
-    sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit, sift_r3_gb_lru_hold,
-    sift_r3_gb_patch_try,
+    sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit, sift_r3_gb_lru_hold, sift_r3_gb_patch_try,
 };
 pub use crate::pg::externs::sift_r3_host_cache_create_child;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_gbuf: sift_pg_base::FnTable<4> =
-    sift_pg_base::FnTable([
-        dv::sift_f2_pin_dv as *const (),
-        dv::sift_f2_pin_dv_granule as *const (),
-        pin_cache::sift_f2_pin_release as *const (),
-        pin_cache::sift_f2_pin_uncache as *const (),
-    ]);
+pub static sift_vtbl_f2_storage_storage_l0_gbuf: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
+    dv::sift_f2_pin_dv as *const (),
+    dv::sift_f2_pin_dv_granule as *const (),
+    pin_cache::sift_f2_pin_release as *const (),
+    pin_cache::sift_f2_pin_uncache as *const (),
+]);

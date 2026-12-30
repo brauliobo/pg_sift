@@ -6,16 +6,17 @@ use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 use crate::plan::host::pg;
 use core::ffi::c_char;
 use core::ptr;
-use sift_abi::pg::{
-    INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC,
-};
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC};
 use sift_agg_vexpr::cal::USECS_PER_HOUR;
 use sift_host::SiftError;
-use sift_plan_ir::{
-    StepRunsGroupArgs, bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group,
-    step_unit_lookup,
+use sift_plan_ir::pb_qual_fuse_records::{
+    F_DATE_BIN_TS, F_DATE_BIN_TSTZ, F_DATE_PART_DATE, F_DATE_PART_TS, F_DATE_PART_TSTZ, F_DATE_TRUNC_TS,
+    F_DATE_TRUNC_TSTZ, F_DATE_TRUNC_TSTZ_TZ, F_DATE_TS, F_DATE_TSTZ, F_EXTRACT_DATE, F_EXTRACT_TS, F_EXTRACT_TSTZ,
+    F_TIMEZONE_TEXT_TSTZ, StepClock, StepUnit,
 };
-use sift_plan_ir::pb_qual_fuse_records::{F_DATE_BIN_TS, F_DATE_BIN_TSTZ, F_DATE_PART_DATE, F_DATE_PART_TS, F_DATE_PART_TSTZ, F_DATE_TRUNC_TS, F_DATE_TRUNC_TSTZ, F_DATE_TRUNC_TSTZ_TZ, F_DATE_TS, F_DATE_TSTZ, F_EXTRACT_DATE, F_EXTRACT_TS, F_EXTRACT_TSTZ, F_TIMEZONE_TEXT_TSTZ, StepClock, StepUnit};
+use sift_plan_ir::{
+    StepRunsGroupArgs, bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group, step_unit_lookup,
+};
 struct StepCtx {
     relid: u32,
     col: *const sift_abi::handles::Var,
@@ -40,11 +41,7 @@ fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit
     }
     let text = backend::run::constant_text(k)?;
     let s = unsafe { sift_pg_base::guard::cstr_or_empty(text.cast::<c_char>()) };
-    Ok(step_unit_lookup(is_field, s).map(|u| StepUnit {
-        us: u.us,
-        len: u.len,
-        cycle: u.cycle,
-    }))
+    Ok(step_unit_lookup(is_field, s).map(|u| StepUnit { us: u.us, len: u.len, cycle: u.cycle }))
 }
 fn bin_step(f: *const sift_abi::handles::FuncExpr) -> Result<i64, SiftError> {
     let fi = query::tail::op_func_info(f.cast());
@@ -69,9 +66,7 @@ pub fn utc_zone_rs(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     backend::jstar_fuse::fuse::zone_text_is_utc(e.cast_mut())
 }
-fn call_step(
-    n: *const sift_abi::PgNode,
-) -> Result<(i64, *const sift_abi::PgNode, bool, bool), SiftError> {
+fn call_step(n: *const sift_abi::PgNode) -> Result<(i64, *const sift_abi::PgNode, bool, bool), SiftError> {
     if n.is_null() || node_tag(n.cast()) != TAG_FUNCEXPR {
         return Ok((0, ptr::null(), false, false));
     }
@@ -88,11 +83,7 @@ fn call_step(
         }
         F_DATE_TRUNC_TSTZ_TZ => {
             let arg = list_nth(fi.args, 1);
-            let us = if utc_zone_rs(list_nth(fi.args, 2))? {
-                unit_of(n.cast(), false)?.map_or(0, |u| u.us)
-            } else {
-                0
-            };
+            let us = if utc_zone_rs(list_nth(fi.args, 2))? { unit_of(n.cast(), false)?.map_or(0, |u| u.us) } else { 0 };
             Ok((us, arg, false, true))
         }
         F_EXTRACT_TS | F_EXTRACT_TSTZ | F_DATE_PART_TS | F_DATE_PART_TSTZ => {
@@ -114,10 +105,7 @@ fn column_of(
     let mut instant = false;
     if !n.is_null() && node_tag(n.cast()) == TAG_FUNCEXPR {
         let fi = query::tail::op_func_info(n);
-        if fi.function == F_TIMEZONE_TEXT_TSTZ
-            && list_len(fi.args) == 2
-            && utc_zone_rs(list_first(fi.args))?
-        {
+        if fi.function == F_TIMEZONE_TEXT_TSTZ && list_len(fi.args) == 2 && utc_zone_rs(list_first(fi.args))? {
             instant = true;
             n = list_nth(fi.args, 1);
         }
@@ -129,10 +117,7 @@ fn column_of(
     if !n.is_null() && node_tag(n.cast()) == TAG_VAR {
         let vi = query::var_info(n.cast());
         let ty = vi.typid as u32;
-        if vi.varno as u32 == relid
-            && vi.levelsup == 0
-            && (ty == TIMESTAMPOID || ty == TIMESTAMPTZOID)
-        {
+        if vi.varno as u32 == relid && vi.levelsup == 0 && (ty == TIMESTAMPOID || ty == TIMESTAMPTZOID) {
             return Ok((Some((n.cast(), vi.attno as i16, ty)), instant));
         }
     }
@@ -168,20 +153,12 @@ fn chain_step(c: &mut StepCtx, n: *const sift_abi::PgNode) -> Result<i64, SiftEr
         return Ok(0);
     }
     let et = pg::expression_info(arg.cast_mut())?.ty;
-    let want_clk = if instant {
-        StepClock::Instant
-    } else {
-        StepClock::Session
-    };
+    let want_clk = if instant { StepClock::Instant } else { StepClock::Session };
     if (et as u32) == TIMESTAMPTZOID && c.clock != want_clk {
         return Ok(inner);
     }
     let (_, _, inner_bin, _) = call_step(arg.cast())?;
-    Ok(if bin || inner_bin {
-        inner
-    } else {
-        inner.max(own)
-    })
+    Ok(if bin || inner_bin { inner } else { inner.max(own) })
 }
 fn step_walk(n: *mut sift_abi::PgNode, c: &mut StepCtx) -> Result<bool, SiftError> {
     if n.is_null() || !c.ok {
@@ -202,15 +179,8 @@ pub fn calendar_step_rs(
     e: *const sift_abi::PgNode,
     relid: u32,
 ) -> Result<(i64, *const sift_abi::PgNode, bool), SiftError> {
-    let mut c = StepCtx {
-        relid,
-        col: ptr::null(),
-        col_attno: 0,
-        col_type: 0,
-        clock: StepClock::Any,
-        step: i64::MAX,
-        ok: true,
-    };
+    let mut c =
+        StepCtx { relid, col: ptr::null(), col_attno: 0, col_type: 0, clock: StepClock::Any, step: i64::MAX, ok: true };
     let _ = step_walk(e.cast_mut(), &mut c)?;
     if !c.ok || c.col.is_null() {
         return Ok((0, ptr::null(), false));
@@ -235,15 +205,12 @@ fn call_unit(n: *const sift_abi::PgNode) -> Result<Option<StepUnit>, SiftError> 
             {
                 return Ok(Some(inner));
             }
-            Ok(Some(StepUnit {
-                us: USECS_PER_DAY,
-                len: USECS_PER_DAY as f64,
-                cycle: 0,
-            }))
+            Ok(Some(StepUnit { us: USECS_PER_DAY, len: USECS_PER_DAY as f64, cycle: 0 }))
         }
         F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TSTZ_TZ => unit_of(n.cast(), false),
-        F_EXTRACT_DATE | F_EXTRACT_TS | F_EXTRACT_TSTZ | F_DATE_PART_DATE | F_DATE_PART_TS
-        | F_DATE_PART_TSTZ => unit_of(n.cast(), true),
+        F_EXTRACT_DATE | F_EXTRACT_TS | F_EXTRACT_TSTZ | F_DATE_PART_DATE | F_DATE_PART_TS | F_DATE_PART_TSTZ => {
+            unit_of(n.cast(), true)
+        }
         _ => Ok(None),
     }
 }
@@ -289,12 +256,7 @@ pub(super) fn step_runs_rs(
     heads: *mut sift_abi::PgNode,
     head_of: *mut u16,
 ) -> Result<(), SiftError> {
-    let batch = crate::plan::host::exec::bridge::prepare_batch(
-        st.cast_mut(),
-        v.cast_mut(),
-        bs.cast_mut(),
-        heads,
-    )?;
+    let batch = crate::plan::host::exec::bridge::prepare_batch(st.cast_mut(), v.cast_mut(), bs.cast_mut(), heads)?;
     let n_raw = batch.rows as u16;
     let us = batch.micros;
     let data = batch.data.cast::<i64>();
@@ -304,17 +266,10 @@ pub(super) fn step_runs_rs(
     let heads_mask = batch.active.cast::<u64>();
     let nwords = ((n_raw as usize) + 63) / 64;
     let data_s = unsafe { sift_pg_base::guard::opt_slice(data, n_raw as usize) };
-    let valid_opt = if valid.is_null() {
-        None
-    } else {
-        Some(unsafe { sift_pg_base::guard::opt_slice(valid, nwords) })
-    };
+    let valid_opt = if valid.is_null() { None } else { Some(unsafe { sift_pg_base::guard::opt_slice(valid, nwords) }) };
     let in_m = unsafe { sift_pg_base::guard::opt_slice(in_mask, nwords) };
-    let off_opt = if offsets.is_null() {
-        None
-    } else {
-        Some(unsafe { sift_pg_base::guard::opt_slice(offsets, n_raw as usize) })
-    };
+    let off_opt =
+        if offsets.is_null() { None } else { Some(unsafe { sift_pg_base::guard::opt_slice(offsets, n_raw as usize) }) };
     let hm = unsafe { sift_pg_base::guard::opt_slice_mut(heads_mask, nwords) };
     let ho = unsafe { sift_pg_base::guard::opt_slice_mut(head_of, n_raw as usize) };
     let n_active = step_runs_group(StepRunsGroupArgs {
@@ -335,17 +290,12 @@ pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
         USECS_PER_MINUTE => Ok(c" (per minute)".as_ptr()),
         USECS_PER_HOUR => Ok(c" (per hour)".as_ptr()),
         USECS_PER_DAY => Ok(c" (per day)".as_ptr()),
-        _ => Ok(pg_pstrdup(&format!(
-            " (per {} seconds)",
-            us / USECS_PER_SEC
-        ))?),
+        _ => Ok(pg_pstrdup(&format!(" (per {} seconds)", us / USECS_PER_SEC))?),
     }
 }
 pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32, SiftError> {
     if typid != INT2OID && typid != INT4OID && typid != INT8OID {
-        return Err(SiftError::invalid(
-            "the float8 cast to an integer reads an integer type".to_string(),
-        ));
+        return Err(SiftError::invalid("the float8 cast to an integer reads an integer type".to_string()));
     }
     let bits: u8 = if typid == INT2OID {
         16
@@ -384,9 +334,7 @@ pub(super) fn export_step_open(
     backend::jstar_fuse::fuse::calendar_step(cx.cast(), o, us, local)?;
     Ok(u64::from(us > 0))
 }
-pub(super) fn export_resolve_tz(
-    nm: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(super) fn export_resolve_tz(nm: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     crate::plan::host::pg::timezone(nm.cast())
 }
 pub(super) fn export_json_exc_raise(
@@ -396,13 +344,7 @@ pub(super) fn export_json_exc_raise(
     jc: bool,
     ln: u32,
 ) -> Result<(), SiftError> {
-    crate::plan::host::exec::bridge::check_json_cast(
-        pl,
-        cx.cast(),
-        u64::from(ty),
-        u64::from(jc),
-        u64::from(ln),
-    )
+    crate::plan::host::exec::bridge::check_json_cast(pl, cx.cast(), u64::from(ty), u64::from(jc), u64::from(ln))
 }
 pub(super) fn export_json_float_int_raise(ty: u32, f: f64) -> Result<(), SiftError> {
     crate::plan::host::exec::bridge::check_numeric_cast(u64::from(ty), f)

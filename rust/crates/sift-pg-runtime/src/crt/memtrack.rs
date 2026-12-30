@@ -1,25 +1,19 @@
 use super::{
-    PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit,
-    sift_r3_host_xact_touch,
+    PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch,
 };
 use crate::abi::consts::{
     MAX_ALLOC_SIZE, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_MAINT_MEM,
     SIFT_MEM_MIN_MAINT_BYTES, SIFT_MEM_MIN_QUERY_BYTES,
 };
-pub(crate) use crate::crt::host::cache_prog::{
-    sift_r3_host_mcxt_delete, sift_r3_host_mcxt_register_cb,
-};
+pub(crate) use crate::crt::host::cache_prog::{sift_r3_host_mcxt_delete, sift_r3_host_mcxt_register_cb};
 pub(crate) use crate::crt::host::memory_transactions::{
-    sift_r3_host_guc_autovac_work_mem, sift_r3_host_guc_maint_work_mem,
-    sift_r3_host_guc_max_server_mem_kb, sift_r3_host_guc_sift_maint_work_mem,
-    sift_r3_host_guc_work_mem, sift_r3_host_hash_mem_limit, sift_r3_host_have_mallinfo2,
-    sift_r3_host_heap_free_bytes, sift_r3_host_maint_is_autovacuum, sift_r3_host_malloc_trim,
-    sift_r3_host_mcxt_alloc_nooom, sift_r3_host_mcxt_reset, sift_r3_host_memtrack_begin,
+    sift_r3_host_guc_autovac_work_mem, sift_r3_host_guc_maint_work_mem, sift_r3_host_guc_max_server_mem_kb,
+    sift_r3_host_guc_sift_maint_work_mem, sift_r3_host_guc_work_mem, sift_r3_host_hash_mem_limit,
+    sift_r3_host_have_mallinfo2, sift_r3_host_heap_free_bytes, sift_r3_host_maint_is_autovacuum,
+    sift_r3_host_malloc_trim, sift_r3_host_mcxt_alloc_nooom, sift_r3_host_mcxt_reset, sift_r3_host_memtrack_begin,
     sift_r3_host_memtrack_note,
 };
-pub(crate) use crate::crt::host::shm_budget::{
-    sift_shm_mem_admit, sift_shm_mem_pressure, sift_shm_mem_release,
-};
+pub(crate) use crate::crt::host::shm_budget::{sift_shm_mem_admit, sift_shm_mem_pressure, sift_shm_mem_release};
 use crate::crt::worker::sift_worker_paced;
 use crate::pg::externs::{sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated};
 use core::cell::Cell;
@@ -138,11 +132,7 @@ pub extern "C" fn sift_mem_par_budget(cls: i32, nparticipants: i32, noperators: 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize {
     let raw = sift_mem_raw_bytes(cls);
-    let floor = if cls == SIFT_BUDGET_MAINT_MEM {
-        SIFT_MEM_MIN_MAINT_BYTES
-    } else {
-        SIFT_MEM_MIN_QUERY_BYTES
-    };
+    let floor = if cls == SIFT_BUDGET_MAINT_MEM { SIFT_MEM_MIN_MAINT_BYTES } else { SIFT_MEM_MIN_QUERY_BYTES };
     share(raw, nparticipants, noperators).max(raw.min(floor))
 }
 pub unsafe extern "C" fn sift_mem_init_slice(
@@ -187,16 +177,7 @@ pub struct SiftRsR3MemInitArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_r3_mem_init(
-    SiftRsR3MemInitArgs {
-        t,
-        name,
-        parent_cx,
-        create_child,
-        cls,
-        nparticipants,
-        noperators,
-        err,
-    }: SiftRsR3MemInitArgs,
+    SiftRsR3MemInitArgs { t, name, parent_cx, create_child, cls, nparticipants, noperators, err }: SiftRsR3MemInitArgs,
 ) -> SiftStatus {
     unsafe {
         let budget = share(sift_mem_raw_bytes(cls), nparticipants, noperators);
@@ -209,9 +190,7 @@ pub unsafe fn sift_rs_r3_mem_init(
             return set_err(err, SiftStatus::ErrLimit, &msg, Some(&detail), None);
         }
         if charge && !sift_shm_mem_admit(SIFT_MEM_EXACT_BLOCK) {
-            let msg = format!(
-                "{name_str} cannot start within sift.max_server_memory_usage ({max_srv} kB)"
-            );
+            let msg = format!("{name_str} cannot start within sift.max_server_memory_usage ({max_srv} kB)");
             return set_err(err, SiftStatus::ErrOom, &msg, None, None);
         }
         let mut cx = parent_cx;
@@ -262,19 +241,14 @@ pub(crate) unsafe fn sift_rs_r3_mem_commit(
         }
         let g = &mut *grant;
         if g.cleanup.func.is_none() {
-            g.cleanup = CMemContextCallback {
-                func: Some(release_grant_cb),
-                arg: grant.cast(),
-                next: core::ptr::null_mut(),
-            };
+            g.cleanup =
+                CMemContextCallback { func: Some(release_grant_cb), arg: grant.cast(), next: core::ptr::null_mut() };
             sift_r3_host_mcxt_register_cb(cx, &raw mut g.cleanup);
         }
         if bytes < g.held {
             sift_shm_mem_release(g.held - bytes);
         } else if !sift_shm_mem_admit(bytes - g.held) {
-            let msg = format!(
-                "cannot reserve {bytes} bytes within sift.max_server_memory_usage ({max_srv} kB)"
-            );
+            let msg = format!("cannot reserve {bytes} bytes within sift.max_server_memory_usage ({max_srv} kB)");
             return set_err(err, SiftStatus::ErrOom, &msg, None, None);
         }
         g.held = bytes;
@@ -340,11 +314,7 @@ pub unsafe extern "C" fn sift_mem_pressure(t: *mut CMemTracker, exact: bool) -> 
         let tr = &mut *t;
         let cnt = tr.sample_cnt;
         tr.sample_cnt = cnt.wrapping_add(1);
-        let used = if exact || (cnt & tr.sample_mask) == 0 {
-            sift_mem_used(t)
-        } else {
-            tr.last_used
-        };
+        let used = if exact || (cnt & tr.sample_mask) == 0 { sift_mem_used(t) } else { tr.last_used };
         let local = if used >= tr.hard_limit {
             SIFT_MEM_HARD
         } else if used >= tr.soft_limit {
@@ -411,33 +381,24 @@ pub(crate) unsafe fn sift_rs_r3_mem_alloc(
                         SiftStatus::ErrOom,
                         &msg,
                         None,
-                        Some(
-                            "Raise sift.max_server_memory_usage or reduce concurrent query memory.",
-                        ),
+                        Some("Raise sift.max_server_memory_usage or reduce concurrent query memory."),
                     );
                 }
                 credit = bytes;
             }
         } else {
-            let growth = if bytes > MAX_ALLOC_SIZE {
-                usize::MAX
-            } else {
-                SIFT_MEM_EXACT_BLOCK.max(maxalign(bytes) + 128)
-            };
+            let growth =
+                if bytes > MAX_ALLOC_SIZE { usize::MAX } else { SIFT_MEM_EXACT_BLOCK.max(maxalign(bytes) + 128) };
             let held = sift_r3_host_mcxt_allocated(tr.root_cx, true);
             if !mem_fits(tr.budget, held, growth) {
-                let msg = format!(
-                    "{name_str} cannot grow by {bytes} bytes with {held} of {} bytes held",
-                    tr.budget
-                );
+                let msg = format!("{name_str} cannot grow by {bytes} bytes with {held} of {} bytes held", tr.budget);
                 let hint = format!("Raise {hint_guc}.");
                 return set_err(err, SiftStatus::ErrLimit, &msg, None, Some(&hint));
             }
             if max_srv > 0 && held.saturating_add(growth) > tr.admitted_bytes {
                 credit = held + growth - tr.admitted_bytes;
                 if !sift_shm_mem_admit(credit) {
-                    let msg =
-                        format!("{name_str} exceeds sift.max_server_memory_usage ({max_srv} kB)");
+                    let msg = format!("{name_str} exceeds sift.max_server_memory_usage ({max_srv} kB)");
                     return set_err(err, SiftStatus::ErrOom, &msg, None, None);
                 }
             }
@@ -485,11 +446,7 @@ pub unsafe extern "C" fn sift_mem_end(t: *mut CMemTracker) {
 pub extern "C" fn sift_mem_trim_os() {
     sift_r3_host_malloc_trim();
     TRIM_ACCUM.with(|c| c.set(0));
-    let floor = if sift_r3_host_have_mallinfo2() {
-        sift_r3_host_heap_free_bytes()
-    } else {
-        0
-    };
+    let floor = if sift_r3_host_have_mallinfo2() { sift_r3_host_heap_free_bytes() } else { 0 };
     TRIM_FREE_FLOOR.with(|c| c.set(floor));
 }
 #[unsafe(no_mangle)]
@@ -536,11 +493,8 @@ pub extern "C" fn sift_mem_release_os(freed_bytes: usize) {
     } else {
         TRIM_PEAK_BYTES.max((16 * 1024 * 1024).min(maint_bytes / 16))
     };
-    let accum_thresh = if maint_bytes <= (4usize << 20) {
-        peak_thresh * 2
-    } else {
-        TRIM_ACCUM_BYTES.max(peak_thresh * 2)
-    };
+    let accum_thresh =
+        if maint_bytes <= (4usize << 20) { peak_thresh * 2 } else { TRIM_ACCUM_BYTES.max(peak_thresh * 2) };
     let accum = TRIM_ACCUM.with(|c| {
         let next = c.get().saturating_add(freed_bytes);
         c.set(next);

@@ -16,11 +16,7 @@ pub fn visit_records(
     to_used: u32,
     mut visit: impl FnMut(usize, &[u8], &SiftColDeltaEntryHdr) -> Result<bool, SiftError>,
 ) -> Result<(), SiftError> {
-    let mut at = if from_used == 0 {
-        SIFT_COL_DELTA_HDR_SIZE
-    } else {
-        from_used as usize
-    };
+    let mut at = if from_used == 0 { SIFT_COL_DELTA_HDR_SIZE } else { from_used as usize };
     let invalid = || SiftError::invariant("a column delta page was read before it was checked");
     let data = data.get(..to_used as usize).ok_or_else(invalid)?;
     let mut rest = &data[at.min(data.len())..];

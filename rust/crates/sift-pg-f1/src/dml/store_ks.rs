@@ -57,12 +57,7 @@ pub unsafe fn sift_rs_f1_dirchain_parts(
             for r in slice {
                 let count = u32::from(r.n);
                 if r.lineage != 0 {
-                    parts.push(CSiftDirPart {
-                        lineage: r.lineage,
-                        first,
-                        n: count,
-                        lo: r.lo,
-                    });
+                    parts.push(CSiftDirPart { lineage: r.lineage, first, n: count, lo: r.lo });
                 }
                 first = first.saturating_add(count);
             }

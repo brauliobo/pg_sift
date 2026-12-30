@@ -1,7 +1,6 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::pg_leaves::{
-    c_try, fn_ptr, invariant_check, list_iter_ptr, list_len, mcxt_alloc0, mcxt_create_small,
-    mcxt_cur, node_fields,
+    c_try, fn_ptr, invariant_check, list_iter_ptr, list_len, mcxt_alloc0, mcxt_create_small, mcxt_cur, node_fields,
 };
 use crate::abi::pg_sys::{exprType, get_typlenbyval, getBaseType, pull_var_clause};
 use crate::abi::spec::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeBatch, SIFT_AGG_RESID_COLS};
@@ -40,55 +39,25 @@ pub(super) unsafe fn key_expr_new(
         let ke = mcxt_alloc0(cx, size_of::<CSiftAggKeyExpr>())?.cast::<CSiftAggKeyExpr>();
         let mut vars = ptr::null_mut();
         let ok = c_try(|| {
-            crate::host::sift_agg_pgexpr_vars(
-                expr.cast_const().cast(),
-                SIFT_AGG_PGX_RELID,
-                0,
-                &raw mut vars,
-            )
+            crate::host::sift_agg_pgexpr_vars(expr.cast_const().cast(), SIFT_AGG_PGX_RELID, 0, &raw mut vars)
         })?;
-        invariant_check(
-            ok,
-            "a key of the join is an expression of at most 8 columns",
-        )?;
+        invariant_check(ok, "a key of the join is an expression of at most 8 columns")?;
         let nin = list_len(vars);
         (*ke).nin = nin;
         let mut pin = [CSiftAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
-        for (j, v) in list_iter_ptr::<u8>(vars.cast())
-            .take(nin as usize)
-            .enumerate()
-        {
+        for (j, v) in list_iter_ptr::<u8>(vars.cast()).take(nin as usize).enumerate() {
             let attno = node_fields(0, v)?[1] as i64;
-            invariant_check(
-                attno >= 1 && (attno as usize) <= x.rcol.len(),
-                "join key attribute number out of bounds",
-            )?;
+            invariant_check(attno >= 1 && (attno as usize) <= x.rcol.len(), "join key attribute number out of bounds")?;
             let col_idx = (attno - 1) as usize;
             let c = &x.rcol[col_idx];
             (*ke).col[j] = col_idx as i32;
-            pin[j] = CSiftAggPgIn {
-                typid: c.typid,
-                scale: c.scale,
-            };
+            pin[j] = CSiftAggPgIn { typid: c.typid, scale: c.scale };
         }
-        let ren = c_try(|| {
-            crate::host::sift_agg_pgexpr_renumber(
-                expr.cast_const().cast(),
-                SIFT_AGG_PGX_RELID,
-                0,
-                vars,
-            )
-        })?;
-        (*ke).x = c_try(|| {
-            crate::host::sift_agg_pgexpr_open(
-                context.cast(),
-                state.cast(),
-                ren,
-                nin,
-                pin.as_ptr().cast(),
-            )
-        })?
-        .cast();
+        let ren =
+            c_try(|| crate::host::sift_agg_pgexpr_renumber(expr.cast_const().cast(), SIFT_AGG_PGX_RELID, 0, vars))?;
+        (*ke).x =
+            c_try(|| crate::host::sift_agg_pgexpr_open(context.cast(), state.cast(), ren, nin, pin.as_ptr().cast()))?
+                .cast();
         (*(*ke).x).restype = c_try(|| getBaseType(exprType(expr.cast())))?;
         c_try(|| sift_vx_out_init(&raw mut (*ke).out, cx))?;
         Ok(ke.cast())
@@ -138,16 +107,10 @@ pub(super) fn type_layout(typid: u32) -> Result<(i16, bool), SiftError> {
         Ok((tl, tbv))
     }
 }
-pub(super) unsafe fn resid_new(
-    context: *mut u8,
-    ext: *const CSiftAggExt,
-) -> Result<*mut u8, SiftError> {
+pub(super) unsafe fn resid_new(context: *mut u8, ext: *const CSiftAggExt) -> Result<*mut u8, SiftError> {
     unsafe { c_try(|| crate::host::sift_agg_resid_new(context.cast(), ext).cast()) }
 }
-pub(super) unsafe fn resid_cond_dim(
-    ext: *const CSiftAggExt,
-    expr: *mut u8,
-) -> Result<i32, SiftError> {
+pub(super) unsafe fn resid_cond_dim(ext: *const CSiftAggExt, expr: *mut u8) -> Result<i32, SiftError> {
     unsafe {
         let x = &*ext;
         let vars = c_try(|| pull_var_clause(expr.cast(), pg_layout().pvc_recurse_placeholders))?;
@@ -183,9 +146,7 @@ pub(super) unsafe fn joined_key(exec: *mut CSiftAggExec, index: usize) -> Option
         (!key.is_null()).then_some(key.cast())
     }
 }
-pub(super) unsafe fn clause_bind_all(
-    pipe: *mut CSiftAggPipe,
-) -> Result<*mut CSiftClause, SiftError> {
+pub(super) unsafe fn clause_bind_all(pipe: *mut CSiftAggPipe) -> Result<*mut CSiftClause, SiftError> {
     unsafe {
         let p = &mut *pipe;
         let sp = &*p.spec;
@@ -197,11 +158,7 @@ pub(super) unsafe fn clause_bind_all(
             )?
             .cast();
         }
-        Ok(if !p.group.is_null() {
-            (*p.group.cast::<CSiftAggGroup>()).clause.cast()
-        } else {
-            p.fclause.cast()
-        })
+        Ok(if !p.group.is_null() { (*p.group.cast::<CSiftAggGroup>()).clause.cast() } else { p.fclause.cast() })
     }
 }
 pub(super) unsafe fn gate_raise(pipe: *mut CSiftAggPipe, column: i32) -> Result<(), SiftError> {
@@ -216,18 +173,14 @@ pub(super) unsafe fn gate_raise(pipe: *mut CSiftAggPipe, column: i32) -> Result<
         })
     }
 }
-pub(super) unsafe fn gate_raise_expression(
-    pipe: *mut CSiftAggPipe,
-    arg: *mut u8,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn gate_raise_expression(pipe: *mut CSiftAggPipe, arg: *mut u8) -> Result<(), SiftError> {
     unsafe {
         let p = &*pipe;
         let Some(g) = p.gate.as_ref() else {
             return Ok(());
         };
         c_try(|| {
-            let f: unsafe extern "C" fn(*const c_void, *mut c_void, *mut c_void) =
-                fn_ptr(g.raise_jexpr.cast());
+            let f: unsafe extern "C" fn(*const c_void, *mut c_void, *mut c_void) = fn_ptr(g.raise_jexpr.cast());
             f(g.raise_arg, pipe.cast(), arg.cast());
         })
     }
@@ -276,13 +229,7 @@ pub(super) unsafe fn derive_row_step(
         }
         let (r, av) = (row, valid);
         c_try(|| {
-            crate::host::sift_agg_pgexpr_derive_row(
-                ke.x.cast(),
-                inp.as_ptr().cast(),
-                r,
-                (&raw mut ke.out).cast(),
-                av,
-            );
+            crate::host::sift_agg_pgexpr_derive_row(ke.x.cast(), inp.as_ptr().cast(), r, (&raw mut ke.out).cast(), av);
         })
     }
 }
@@ -300,28 +247,17 @@ pub(super) unsafe fn derive_row_end(
         Ok(&raw mut ke.out.vec)
     }
 }
-pub(super) unsafe fn reach_sink_group(
-    pipe: *mut CSiftAggPipe,
-    batch: *mut CSiftAggPipeBatch,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn reach_sink_group(pipe: *mut CSiftAggPipe, batch: *mut CSiftAggPipeBatch) -> Result<(), SiftError> {
     unsafe {
         let (p, b) = (&*pipe, &*batch);
         c_try(|| {
             if let Some(g) = p.gate.as_ref().filter(|g| !g.reach.is_null()) {
-                let f: unsafe extern "C" fn(
-                    *mut u8,
-                    *mut CSiftBatchSel,
-                    *const *mut CSiftVec,
-                    *const *mut CSiftVec,
-                ) = fn_ptr(g.reach.cast());
+                let f: unsafe extern "C" fn(*mut u8, *mut CSiftBatchSel, *const *mut CSiftVec, *const *mut CSiftVec) =
+                    fn_ptr(g.reach.cast());
                 f(g.reach_arg.cast(), b.bs, p.keyvec, p.argvec);
             } else if !p.sink.is_null() {
-                let f: unsafe extern "C" fn(
-                    *mut u8,
-                    *mut CSiftBatchSel,
-                    *const *mut CSiftVec,
-                    *const *mut CSiftVec,
-                ) = fn_ptr(p.sink.cast());
+                let f: unsafe extern "C" fn(*mut u8, *mut CSiftBatchSel, *const *mut CSiftVec, *const *mut CSiftVec) =
+                    fn_ptr(p.sink.cast());
                 f(p.sink_arg.cast(), b.bs, p.keyvec, p.argvec);
             } else {
                 if !p.rows.is_null() {
@@ -329,12 +265,7 @@ pub(super) unsafe fn reach_sink_group(
                     crate::abi::entry::sift_agg_rows_update(p.rows.cast(), b.bs, p.keyvec, addrs);
                 }
                 if !p.group.is_null() {
-                    crate::host::sift_agg_group_update(
-                        p.group.cast(),
-                        b.bs,
-                        p.keyvec.cast(),
-                        p.argvec.cast(),
-                    );
+                    crate::host::sift_agg_group_update(p.group.cast(), b.bs, p.keyvec.cast(), p.argvec.cast());
                 }
             }
         })

@@ -1,10 +1,6 @@
 use super::lc_var_col_idx;
-use super::two_level::{
-    AP_RTE_RELATION, RTE_KIND_SUBQUERY, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_VAR, addr_ptr,
-};
-use crate::plan::abi::scope::{
-    CScopeLookupKey, CScopeLookupRel, CScopePlan, SCOPE_LOOKUP_MAX_KEYS_C,
-};
+use super::two_level::{AP_RTE_RELATION, RTE_KIND_SUBQUERY, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_VAR, addr_ptr};
+use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, CScopePlan, SCOPE_LOOKUP_MAX_KEYS_C};
 use crate::plan::consts::{F_JSONB_EXISTS, OID_TEXT};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
@@ -38,10 +34,7 @@ pub(super) fn outer_join_ok_for_lookup(
         if sj.0 == JOIN_SEMI {
             continue;
         }
-        if sj.0 == JOIN_LEFT
-            && bms_count(sj.2)? == 1
-            && bms_is_member(lmap_rti, sj.2)?
-        {
+        if sj.0 == JOIN_LEFT && bms_count(sj.2)? == 1 && bms_is_member(lmap_rti, sj.2)? {
             saw_lmap_left = true;
             continue;
         }
@@ -51,22 +44,9 @@ pub(super) fn outer_join_ok_for_lookup(
 }
 
 pub(super) fn make_lookup_rel_slot(entity_rel: *mut sift_abi::PgNode) -> CScopeLookupRel {
-    let empty_key = CScopeLookupKey {
-        kind: 0,
-        dim: 0,
-        r#type: 0,
-        coll: 0,
-        pk_att: 0,
-        fk_att: 0,
-        opno: 0,
-        ec: ptr::null(),
-    };
-    CScopeLookupRel {
-        rel: entity_rel.cast(),
-        left: false,
-        nkeys: 0,
-        keys: [empty_key; SCOPE_LOOKUP_MAX_KEYS_C],
-    }
+    let empty_key =
+        CScopeLookupKey { kind: 0, dim: 0, r#type: 0, coll: 0, pk_att: 0, fk_att: 0, opno: 0, ec: ptr::null() };
+    CScopeLookupRel { rel: entity_rel.cast(), left: false, nkeys: 0, keys: [empty_key; SCOPE_LOOKUP_MAX_KEYS_C] }
 }
 
 pub(super) fn find_lmap_subquery(
@@ -90,11 +70,7 @@ pub(super) fn find_lmap_subquery(
             continue;
         }
         let sr: *mut sift_abi::PgNode = addr_ptr(scope_pg::relation_size(rel)?[3]);
-        let q = if !sr.is_null() {
-            scope_pg::planner_query(sr)?.0
-        } else {
-            addr_ptr(r0.1)
-        };
+        let q = if !sr.is_null() { scope_pg::planner_query(sr)?.0 } else { addr_ptr(r0.1) };
         if q.is_null() || scope_pg::query_limits(q)?.0 == 0 {
             continue;
         }
@@ -148,12 +124,7 @@ pub(super) fn detect_lookup_rels(
     if entity_rel.is_null() {
         return Ok(None);
     }
-    Ok(Some(LookupRels {
-        entity_rel,
-        lmap_rel,
-        entity_rti,
-        lmap_rti,
-    }))
+    Ok(Some(LookupRels { entity_rel, lmap_rel, entity_rti, lmap_rti }))
 }
 
 /// Verify that `entity_rel` has no local filter and is joined to `fact_rti` on
@@ -166,8 +137,7 @@ pub(super) fn verify_lookup_entity_join(
     if list_len(scope_pg::relation_base(lk.entity_rel)?.1)? != 0 {
         return Ok(false);
     }
-    let ent_relid =
-        scope_pg::range_relation(rte_fetch(subroot.cast(), lk.entity_rti as u32)?)?.0 as u32;
+    let ent_relid = scope_pg::range_relation(rte_fetch(subroot.cast(), lk.entity_rti as u32)?)?.0 as u32;
     // Check EquivalenceClasses first (standard inner equi-join `m.member_id = f.member_id`).
     let ecs = scope_pg::planner_join_info(subroot.cast())?.0;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
@@ -189,9 +159,7 @@ pub(super) fn verify_lookup_entity_join(
             }
             if v[0] as i32 == fact_rti {
                 has_fact = true;
-            } else if v[0] as i32 == lk.entity_rti
-                && table_col_is_unique(ent_relid, v[1] as i16)?
-            {
+            } else if v[0] as i32 == lk.entity_rti && table_col_is_unique(ent_relid, v[1] as i16)? {
                 has_ent_unique = true;
             }
         }
@@ -336,10 +304,7 @@ pub(super) fn verify_lmap_not_null_filter(
         if t == ST_NULLTEST {
             let nt = nodes::nulltest_arg_fields(bare)?;
             // IS_NOT_NULL == 1, !argisrow
-            if nt.1 == 1
-                && nt.2 == 0
-                && match_lookup_case_str(p, nt.0, fact_rti, lmap_rti)? == Some(0)
-            {
+            if nt.1 == 1 && nt.2 == 0 && match_lookup_case_str(p, nt.0, fact_rti, lmap_rti)? == Some(0) {
                 return Ok(true);
             }
         }

@@ -64,12 +64,8 @@ fn step_to_ffi(step: DriverStep) -> SiftRsCteStep {
     }
 }
 pub unsafe fn sift_rs_cte_driver_new(cfg: *const SiftRsPlannerConfig) -> *mut SiftRsCteDriver {
-    let pcfg = unsafe { cfg.as_ref() }
-        .copied()
-        .map_or_else(PlannerConfig::default, PlannerConfig::from);
-    Box::into_raw(Box::new(SiftRsCteDriver {
-        inner: CteTrialDriver::new(pcfg),
-    }))
+    let pcfg = unsafe { cfg.as_ref() }.copied().map_or_else(PlannerConfig::default, PlannerConfig::from);
+    Box::into_raw(Box::new(SiftRsCteDriver { inner: CteTrialDriver::new(pcfg) }))
 }
 pub unsafe fn sift_rs_cte_driver_drop(driver: *mut SiftRsCteDriver) {
     unsafe { drop_boxed(driver) };
@@ -96,8 +92,7 @@ pub unsafe fn sift_rs_cte_driver_feed(
     out: *mut SiftRsCteStep,
 ) -> bool {
     unsafe {
-        let (Some(drv), Some(s), Some(o)) = (driver.as_mut(), summary.as_ref(), out.as_mut())
-        else {
+        let (Some(drv), Some(s), Some(o)) = (driver.as_mut(), summary.as_ref(), out.as_mut()) else {
             return false;
         };
         let ps = PlannedStmtSummary {
@@ -115,23 +110,9 @@ pub unsafe fn sift_rs_cte_driver_feed(
         true
     }
 }
-pub fn sift_rs_plan_no_costlier(
-    a_disabled: i32,
-    a_total: f64,
-    b_disabled: i32,
-    b_total: f64,
-    fuzz: f64,
-) -> bool {
-    let a = PathCost {
-        disabled_nodes: a_disabled,
-        startup: 0.0,
-        total: a_total,
-    };
-    let b = PathCost {
-        disabled_nodes: b_disabled,
-        startup: 0.0,
-        total: b_total,
-    };
+pub fn sift_rs_plan_no_costlier(a_disabled: i32, a_total: f64, b_disabled: i32, b_total: f64, fuzz: f64) -> bool {
+    let a = PathCost { disabled_nodes: a_disabled, startup: 0.0, total: a_total };
+    let b = PathCost { disabled_nodes: b_disabled, startup: 0.0, total: b_total };
     plan_no_costlier(a, b, fuzz)
 }
 #[derive(Debug)]
@@ -157,17 +138,9 @@ pub unsafe fn sift_rs_plan_no_costlier_plain(
         eff_plain_out,
     }: SiftRsPlanNoCostlierPlainArgs,
 ) -> bool {
-    let rew = PathCost {
-        disabled_nodes: rew_disabled,
-        startup: 0.0,
-        total: rew_total,
-    };
+    let rew = PathCost { disabled_nodes: rew_disabled, startup: 0.0, total: rew_total };
     let plain = PlanCostSummary {
-        cost: PathCost {
-            disabled_nodes: plain_disabled,
-            startup: 0.0,
-            total: plain_total,
-        },
+        cost: PathCost { disabled_nodes: plain_disabled, startup: 0.0, total: plain_total },
         equiv_total: has_equiv.then_some(equiv_plain),
     };
     let (wins, eff) = plan_no_costlier_plain(rew, plain, fuzz);
@@ -176,12 +149,7 @@ pub unsafe fn sift_rs_plan_no_costlier_plain(
     }
     wins
 }
-pub fn sift_rs_plan_equiv_cost(
-    plain_total: f64,
-    plain_own: f64,
-    child_scaled: f64,
-    row_scale: f64,
-) -> f64 {
+pub fn sift_rs_plan_equiv_cost(plain_total: f64, plain_own: f64, child_scaled: f64, row_scale: f64) -> f64 {
     plan_equiv_cost(plain_total, plain_own, child_scaled, row_scale)
 }
 #[derive(Debug)]

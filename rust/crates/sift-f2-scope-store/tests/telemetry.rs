@@ -1,6 +1,4 @@
-use sift_f2_scope_store::telemetry::{
-    BuildStatsSnapshot, RefreshesBase, SCOPE_PART_DECODE_CAP, ScopeTestTelemetry,
-};
+use sift_f2_scope_store::telemetry::{BuildStatsSnapshot, RefreshesBase, SCOPE_PART_DECODE_CAP, ScopeTestTelemetry};
 
 #[test]
 fn telemetry_note_decoded_sorts_and_overflows() {
@@ -46,12 +44,7 @@ fn telemetry_internal_rebuild_and_fallback_reason() {
     assert_eq!(t.build.granules, 10);
     assert_eq!(t.build.peak_live, 4096);
 
-    t.reset_build(RefreshesBase {
-        full: 2,
-        parts: 0,
-        dirty: 0,
-        combined: 0,
-    });
+    t.reset_build(RefreshesBase { full: 2, parts: 0, dirty: 0, combined: 0 });
     assert_eq!(t.build.granules, 0);
     assert_eq!(t.last_mode, "none");
 }

@@ -32,24 +32,14 @@ fn ask_from_buf(dst: &mut CSiftXidAsk, src: &XidAskBuf) {
 }
 #[inline]
 fn members_to_vec(members: &[CMultiXactMember]) -> Vec<PgMxMember> {
-    members
-        .iter()
-        .map(|m| PgMxMember {
-            xid: m.xid,
-            status: m.status,
-        })
-        .collect()
+    members.iter().map(|m| PgMxMember { xid: m.xid, status: m.status }).collect()
 }
 pub use mxid::lock_2pc_mode as sift_rs_lock_2pc_mode;
 pub use mxid::mx_status_of as sift_rs_mx_status_of;
 pub unsafe fn sift_mx_has(s: *const CSiftMxMembers, mx: u32) -> bool {
     unsafe { s.as_ref() }.is_some_and(|m| m.mx != 0 && m.mx == mx)
 }
-pub unsafe fn sift_rs_mx_live(
-    s: *const CSiftMxMembers,
-    ignore_own: bool,
-    is_cur: IsCurXidFn,
-) -> bool {
+pub unsafe fn sift_rs_mx_live(s: *const CSiftMxMembers, ignore_own: bool, is_cur: IsCurXidFn) -> bool {
     unsafe {
         let (members, running) = {
             let Some(m) = s.as_ref() else {
@@ -59,10 +49,7 @@ pub unsafe fn sift_rs_mx_live(
                 return false;
             }
             let n = m.n as usize;
-            (
-                members_to_vec(opt_slice(m.members, n)),
-                opt_slice(m.running, n),
-            )
+            (members_to_vec(opt_slice(m.members, n)), opt_slice(m.running, n))
         };
         mxid::mx_live(&members, running, ignore_own, |x| is_cur(x))
     }
@@ -102,10 +89,7 @@ pub unsafe extern "C" fn sift_rs_mx_lower_filter(
         let (above, w) = mxid::mx_lower_filter(&members, xid, keep_mode, &mut tmp);
         let out = opt_slice_mut(dst, n + 1);
         for (i, item) in tmp.iter().take(w).enumerate() {
-            out[i] = CMultiXactMember {
-                xid: item.xid,
-                status: item.status,
-            };
+            out[i] = CMultiXactMember { xid: item.xid, status: item.status };
         }
         sift_pg_base::guard::write_opt(out_n, w as i32);
         above
@@ -158,11 +142,7 @@ pub unsafe fn sift_rs_hold_overflow_live(
         sift_rs_mx_live(seen, false, is_cur)
     }
 }
-pub unsafe fn sift_rs_hold_drop_ended(
-    e: *mut RowLockEntry,
-    a: *mut CSiftXidAsk,
-    is_cur: IsCurXidFn,
-) {
+pub unsafe fn sift_rs_hold_drop_ended(e: *mut RowLockEntry, a: *mut CSiftXidAsk, is_cur: IsCurXidFn) {
     unsafe {
         let Some(entry) = e.as_mut() else {
             return;
@@ -174,12 +154,7 @@ pub unsafe fn sift_rs_hold_drop_ended(
         }
     }
 }
-pub unsafe fn sift_rs_hold_ask(
-    e: *const RowLockEntry,
-    mode: c_int,
-    a: *mut CSiftXidAsk,
-    is_cur: IsCurXidFn,
-) {
+pub unsafe fn sift_rs_hold_ask(e: *const RowLockEntry, mode: c_int, a: *mut CSiftXidAsk, is_cur: IsCurXidFn) {
     unsafe {
         let Some(entry) = e.as_ref() else {
             return;
@@ -206,17 +181,12 @@ pub unsafe fn sift_rs_hold_conflict(
             && m.n > 0
         {
             let n = m.n as usize;
-            (
-                members_to_vec(opt_slice(m.members, n)),
-                opt_slice(m.running, n),
-            )
+            (members_to_vec(opt_slice(m.members, n)), opt_slice(m.running, n))
         } else {
             (Vec::new(), &[][..])
         };
         let mut ask_opt = a.as_ref().map(ask_to_buf);
-        let found = mxid::hold_conflict(entry, mode, &members, running, ask_opt.as_mut(), |x| {
-            is_cur(x)
-        });
+        let found = mxid::hold_conflict(entry, mode, &members, running, ask_opt.as_mut(), |x| is_cur(x));
         if let (Some(dst), Some(src)) = (a.as_mut(), ask_opt.as_ref()) {
             ask_from_buf(dst, src);
         }

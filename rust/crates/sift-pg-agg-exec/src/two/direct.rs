@@ -1,13 +1,11 @@
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, fast_clear, fast_item, fast_length, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small,
-    mcxt_cur, node_fields, p_u64, plan_eval, pwt_pg_entry, pwt_type, sift_plan_reset,
-    sift_pwt_finalize, u64_p,
+    c_try, fast_clear, fast_item, fast_length, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, mcxt_cur,
+    node_fields, p_u64, plan_eval, pwt_pg_entry, pwt_type, sift_plan_reset, sift_pwt_finalize, u64_p,
 };
 use crate::abi::pg_sys::{
-    CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll,
-    TupleDescInitEntry, datum_copy_try, exprType, get_equality_op_for_ordering_op, get_opcode,
-    get_typlenbyval, getBaseType,
+    CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll, TupleDescInitEntry, datum_copy_try,
+    exprType, get_equality_op_for_ordering_op, get_opcode, get_typlenbyval, getBaseType,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::guard::call_host;
@@ -15,9 +13,7 @@ use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_store_slot, spine_rows_equal};
 use crate::pg::externs::MemoryContextReset;
 use crate::shared::externs::{sift_ile_coercion, sift_ile_cost_params, sift_ile_state};
-use crate::shared::plan::consts::{
-    TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR,
-};
+use crate::shared::plan::consts::{TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR};
 use crate::shared::plan::pb_gsets::F_FLOAT8EQ;
 use crate::shared::plan::qual_jsonb::{TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO};
 use crate::topn::rows::SIFT_AGG_ROWS_ALL;
@@ -97,11 +93,7 @@ fn const_fields(c: u64) -> Result<(u32, bool, u64), SiftError> {
 }
 #[inline]
 fn pg_list_len(l: u64) -> i32 {
-    if l == 0 {
-        0
-    } else {
-        fast_length(u64_p(l)) as i32
-    }
+    if l == 0 { 0 } else { fast_length(u64_p(l)) as i32 }
 }
 #[inline]
 fn pg_list_nth(l: u64, idx: i32) -> u64 {
@@ -118,11 +110,7 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
             return Ok(false);
         }
         val = native_ast::null_arg(n as *const _);
-        op = if (meta & 0xff) == 0 {
-            BIN_PRED_IS_NULL
-        } else {
-            BIN_PRED_NOT_NULL
-        };
+        op = if (meta & 0xff) == 0 { BIN_PRED_IS_NULL } else { BIN_PRED_NOT_NULL };
         cutoff = 0.0;
     } else if tag == TAG_OPEXPR {
         let args = native_ast::op_args(n as *const _);
@@ -168,20 +156,10 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
         return Ok(false);
     }
     let (varno, varattno, vartype) = var_fields(val)?;
-    if vartype != FLOAT8OID
-        || varno == PG_OUTER_VAR
-        || varno == PG_INNER_VAR
-        || varattno <= 0
-        || varattno > natts
-    {
+    if vartype != FLOAT8OID || varno == PG_OUTER_VAR || varno == PG_INNER_VAR || varattno <= 0 || varattno > natts {
         return Ok(false);
     }
-    *t = TwoDirectTest {
-        varno,
-        varattno,
-        cutoff,
-        op,
-    };
+    *t = TwoDirectTest { varno, varattno, cutoff, op };
     Ok(true)
 }
 fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, SiftError> {
@@ -221,21 +199,14 @@ fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, Sift
     }
     strip_relabel(native_ast::when_result(when as *const _))
 }
-pub unsafe extern "C" fn sift_two_fold_direct_inputs(
-    inputs: *mut u8,
-    natts: c_int,
-) -> *mut TwoDirectInput {
+pub unsafe extern "C" fn sift_two_fold_direct_inputs(inputs: *mut u8, natts: c_int) -> *mut TwoDirectInput {
     unsafe {
         pwt_pg_entry(|| {
             let len = pg_list_len(p_u64(inputs));
-            let out = mcxt_alloc0(
-                mcxt_cur(),
-                (len.max(1) as usize) * size_of::<TwoDirectInput>(),
-            )?
-            .cast::<TwoDirectInput>();
-            for (i, inp_node) in crate::abi::pg_leaves::list_iter_ptr::<u8>(inputs.cast())
-                .take(len as usize)
-                .enumerate()
+            let out =
+                mcxt_alloc0(mcxt_cur(), (len.max(1) as usize) * size_of::<TwoDirectInput>())?.cast::<TwoDirectInput>();
+            for (i, inp_node) in
+                crate::abi::pg_leaves::list_iter_ptr::<u8>(inputs.cast()).take(len as usize).enumerate()
             {
                 let inp = &mut *out.add(i);
                 let mut n = strip_relabel(p_u64(inp_node))?;
@@ -255,9 +226,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
                 if t == TAG_FUNCEXPR {
                     let fid = native_ast::function(n as *const _) as u32;
                     let fargs = native_ast::func_args(n as *const _);
-                    if (fid != F_DATE_TIMESTAMP && fid != F_DATE_TIMESTAMPTZ)
-                        || pg_list_len(fargs) != 1
-                    {
+                    if (fid != F_DATE_TIMESTAMP && fid != F_DATE_TIMESTAMPTZ) || pg_list_len(fargs) != 1 {
                         return Ok(ptr::null_mut());
                     }
                     let a0 = pg_list_nth(fargs, 0);
@@ -283,11 +252,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
                 }
                 if node_tag(n)? == TAG_COALESCE {
                     let cargs = native_ast::coalesce_args(n as *const _);
-                    let last = if pg_list_len(cargs) == 2 {
-                        strip_relabel(pg_list_nth(cargs, 1))?
-                    } else {
-                        0
-                    };
+                    let last = if pg_list_len(cargs) == 2 { strip_relabel(pg_list_nth(cargs, 1))? } else { 0 };
                     if last == 0 || node_tag(last)? != TAG_CONST {
                         return Ok(ptr::null_mut());
                     }
@@ -383,9 +348,7 @@ pub unsafe extern "C" fn sift_agg_pct_cont_of(a: *const c_void, desc: *mut bool)
     unsafe { pwt_pg_entry(|| agg_pct_of(a.cast(), F_PERCENTILE_CONT_FLOAT8_FLOAT8, true, desc)) }
 }
 pub unsafe extern "C" fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool) -> bool {
-    unsafe {
-        pwt_pg_entry(|| agg_pct_of(a.cast(), F_PERCENTILE_DISC_FLOAT8_ANYELEMENT, false, desc))
-    }
+    unsafe { pwt_pg_entry(|| agg_pct_of(a.cast(), F_PERCENTILE_DISC_FLOAT8_ANYELEMENT, false, desc)) }
 }
 /* ---- 4. sift_agg_rows_given_k, sift_agg_offset_value, sift_agg_rows_totals_new ---- */
 pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_void) -> u32 {
@@ -415,10 +378,7 @@ pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_rows_totals_new(
-    cx: *mut HostMemCtx,
-    spec: *const CSiftAggSpec,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_rows_totals_new(cx: *mut HostMemCtx, spec: *const CSiftAggSpec) -> *mut c_void {
     unsafe {
         pwt_pg_entry(|| {
             let totals = mcxt_alloc0(cx, size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
@@ -488,17 +448,14 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 let mut coll = Vec::with_capacity(n as usize);
                 let mut len = Vec::with_capacity(n as usize);
                 let mut byval = Vec::with_capacity(n as usize);
-                for (k, e_ptr) in crate::abi::pg_leaves::list_iter_ptr::<u8>(exprs.cast())
-                    .take(n as usize)
-                    .enumerate()
+                for (k, e_ptr) in crate::abi::pg_leaves::list_iter_ptr::<u8>(exprs.cast()).take(n as usize).enumerate()
                 {
                     let e = p_u64(e_ptr);
                     let typid = native_ast::expr_type(e as *const _)? as u32;
                     let tc = pwt_type(typid, 0xA0, ptr::null_mut(), ptr::null_mut(), false)?;
                     let eq_oid = tc[1] as u32;
                     let hash_fi = u64_p::<c_void>(tc[5]);
-                    if eq_oid == 0 || hash_fi.is_null() || (*hash_fi.cast::<*const u8>()).is_null()
-                    {
+                    if eq_oid == 0 || hash_fi.is_null() || (*hash_fi.cast::<*const u8>()).is_null() {
                         continue;
                     }
                     let eq_copy = mcxt_alloc0(h.eval_cx, 64)?;
@@ -538,13 +495,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                         cur = (*h.row.add(cur as usize)).next;
                     }
                     let m = brows.len();
-                    if m == 2
-                        && !spine_rows_equal(
-                            h,
-                            &*h.row.add(brows[0] as usize),
-                            &*h.row.add(brows[1] as usize),
-                        )?
-                    {
+                    if m == 2 && !spine_rows_equal(h, &*h.row.add(brows[0] as usize), &*h.row.add(brows[1] as usize))? {
                         continue;
                     }
                     let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
@@ -568,13 +519,8 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                         let slot = sift_r3_th_store_slot(h_in, r.tuple.cast());
                         let mut eh = 0u64;
                         for k in 0..nv {
-                            let (d, isn) = crate::leaf::eval_fold_expr(
-                                ectx,
-                                ptr::null_mut(),
-                                slot,
-                                es[k].cast(),
-                                false,
-                            )?;
+                            let (d, isn) =
+                                crate::leaf::eval_fold_expr(ectx, ptr::null_mut(), slot, es[k].cast(), false)?;
                             nulls[p * nv + k] = isn;
                             let du = d as u64;
                             let v = if isn {
@@ -588,9 +534,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                             let hv = if isn {
                                 0u64
                             } else {
-                                u64::from(
-                                    c_try(|| FunctionCall1Coll(h_fn[k].cast(), coll[k], v))? as u32
-                                )
+                                u64::from(c_try(|| FunctionCall1Coll(h_fn[k].cast(), coll[k], v))? as u32)
                             };
                             eh = fold64(eh, hv);
                         }
@@ -599,8 +543,8 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                         let mut q = ht[(chash[p] as usize) & hm];
                         while q >= 0 {
                             let qu = q as usize;
-                            let mut same = chash[qu] == chash[p]
-                                && spine_rows_equal(h, r, &*h.row.add(brows[qu] as usize))?;
+                            let mut same =
+                                chash[qu] == chash[p] && spine_rows_equal(h, r, &*h.row.add(brows[qu] as usize))?;
                             let mut k = 0usize;
                             while same && k < nv {
                                 let np = nulls[p * nv + k];
@@ -609,12 +553,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                                     np == nq
                                 } else {
                                     c_try(|| {
-                                        FunctionCall2Coll(
-                                            eq_fn[k].cast(),
-                                            coll[k],
-                                            vals[p * nv + k],
-                                            vals[qu * nv + k],
-                                        )
+                                        FunctionCall2Coll(eq_fn[k].cast(), coll[k], vals[p * nv + k], vals[qu * nv + k])
                                     })? != 0
                                 };
                                 k += 1;
@@ -659,8 +598,7 @@ pub(super) unsafe fn new_fold(
     desc: *mut u8,
 ) -> Result<*mut TwoFold, SiftError> {
     use crate::abi::vec::{
-        CSiftBatchSel, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64,
-        SVEC_NUM64, SVEC_NUM256,
+        CSiftBatchSel, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM256,
     };
     use crate::common::spec_nvec;
     use crate::consts::{SAGG_COUNT_STAR, SAGG_GROUPING};

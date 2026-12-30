@@ -5,10 +5,7 @@ use crate::views::PipeView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub fn sift_agg_gate_reads(g: &CSiftAggPipeGate) -> bool {
     let g = &*g;
-    let mut reads = g.raise_groups
-        || !g.raise_jexpr.is_null()
-        || !g.filter_col.is_null()
-        || !g.exists_err.is_null();
+    let mut reads = g.raise_groups || !g.raise_jexpr.is_null() || !g.filter_col.is_null() || !g.exists_err.is_null();
     for &first in &g.first {
         reads |= first != 0;
     }
@@ -43,11 +40,7 @@ pub unsafe fn sift_rs_pipe_bind_cells(
         }
         let argvec = opt_slice_mut(p.argvec, nvec);
         for (dst, &s) in argvec.iter_mut().zip(arg_slots) {
-            *dst = if s < 0 {
-                core::ptr::null_mut()
-            } else {
-                fact_s[s as usize]
-            };
+            *dst = if s < 0 { core::ptr::null_mut() } else { fact_s[s as usize] };
         }
         if dist_agg >= 0 {
             argvec[dist_agg as usize] = dist_arg;

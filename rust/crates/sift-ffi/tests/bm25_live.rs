@@ -7,13 +7,11 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 
 use sift_pg_bm25::bm25_kern::SiftBm25;
 use sift_pg_bm25::kernels::{
-    SiftHit, SiftTopK, sift_kern_bm25_init, sift_kern_bound_u8, sift_kern_topk_init,
-    sift_kern_topk_push, sift_kern_topk_sort, sift_kern_topk_theta, sift_kern_ub_weight,
+    SiftHit, SiftTopK, sift_kern_bm25_init, sift_kern_bound_u8, sift_kern_topk_init, sift_kern_topk_push,
+    sift_kern_topk_sort, sift_kern_topk_theta, sift_kern_ub_weight,
 };
 use sift_pg_bm25::rank_search::sift_rank_next_k;
-use sift_pg_bm25::seg_abi::{
-    CItemPointerData, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftSegHeaderData,
-};
+use sift_pg_bm25::seg_abi::{CItemPointerData, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftSegHeaderData};
 use sift_pg_bm25::toast_decode::sift_toast_decode;
 
 #[test]
@@ -31,13 +29,7 @@ fn abi_struct_layouts_match_c() {
 
 #[test]
 fn bm25_init_bound_and_ub_weight() {
-    let mut bm = SiftBm25 {
-        k1: 0.0,
-        b: 0.0,
-        avgdl: 0.0,
-        c0: 0.0,
-        c1: 0.0,
-    };
+    let mut bm = SiftBm25 { k1: 0.0, b: 0.0, avgdl: 0.0, c0: 0.0, c1: 0.0 };
     // SAFETY: `bm` is valid.
     unsafe { sift_kern_bm25_init(&raw mut bm, 1.2, 0.75, 100.0) };
     assert!((bm.k1 - 1.2).abs() < 1e-6);
@@ -140,10 +132,7 @@ fn toast_decode_pglz_and_lz4_roundtrip_and_guards() {
     let pglz_in: &[u8] = &[0x10, b'a', b'b', b'c', b'd', 0x03, 0x04];
     let mut history = vec![0u8; 4096];
     let mut chunk = vec![0u8; 8192];
-    let mut inp = SliceIn {
-        data: pglz_in,
-        pos: 0,
-    };
+    let mut inp = SliceIn { data: pglz_in, pos: 0 };
     let mut out: Vec<u8> = Vec::new();
     // SAFETY: valid buffers and callbacks.
     let ok = unsafe {
@@ -163,10 +152,7 @@ fn toast_decode_pglz_and_lz4_roundtrip_and_guards() {
 
     // Trailing garbage byte must fail.
     let pglz_extra: &[u8] = &[0x10, b'a', b'b', b'c', b'd', 0x03, 0x04, 0x00];
-    let mut inp2 = SliceIn {
-        data: pglz_extra,
-        pos: 0,
-    };
+    let mut inp2 = SliceIn { data: pglz_extra, pos: 0 };
     let mut out2: Vec<u8> = Vec::new();
     // SAFETY: valid buffers and callbacks.
     let ok2 = unsafe {
@@ -185,14 +171,9 @@ fn toast_decode_pglz_and_lz4_roundtrip_and_guards() {
 
     // LZ4: 4 literals "xyzw", match dist=4 len=4 ("xyzw"), then 5 trailing literals "12345".
     // token1 = (4 << 4) | 0 = 0x40; offset = 4,0; token2 = (5 << 4) | 0 = 0x50.
-    let lz4_in: &[u8] = &[
-        0x40, b'x', b'y', b'z', b'w', 4, 0, 0x50, b'1', b'2', b'3', b'4', b'5',
-    ];
+    let lz4_in: &[u8] = &[0x40, b'x', b'y', b'z', b'w', 4, 0, 0x50, b'1', b'2', b'3', b'4', b'5'];
     let mut history_lz4 = vec![0u8; 65536];
-    let mut inp3 = SliceIn {
-        data: lz4_in,
-        pos: 0,
-    };
+    let mut inp3 = SliceIn { data: lz4_in, pos: 0 };
     let mut out3: Vec<u8> = Vec::new();
     // SAFETY: valid buffers and callbacks.
     let ok3 = unsafe {

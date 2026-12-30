@@ -66,13 +66,7 @@ fn disk_release_blks_quiet(rel: *mut sift_abi::HostRel, blks: &[u32]) {
     if rel.is_null() || blks.is_empty() {
         return;
     }
-    let ext: Vec<CSiftExtent> = blks
-        .iter()
-        .map(|&b| CSiftExtent {
-            start: b,
-            nblocks: 1,
-        })
-        .collect();
+    let ext: Vec<CSiftExtent> = blks.iter().map(|&b| CSiftExtent { start: b, nblocks: 1 }).collect();
     unsafe { sift_fsm_release_quiet(rel, ext.as_ptr(), ext.len() as i32, 0) };
 }
 pub unsafe fn cd_disk_release_and_free(d_p: *mut DiskChainRs, is_abort: bool) {
@@ -98,30 +92,15 @@ fn expect_cd_page(
     unsafe { sift_f2_pg_page_expect_try(rel, page, blk, ptype, 0, pid) }?;
     let info = unsafe { cd_page_inspect(page.cast()) };
     if !info.sum_ok {
-        return Err(cd_corrupt_err(
-            rel,
-            &format!("Block {blk} of the {kind} does not match its checksum."),
-        ));
+        return Err(cd_corrupt_err(rel, &format!("Block {blk} of the {kind} does not match its checksum.")));
     }
     Ok(info.used)
 }
-fn dir_buf_read(
-    rel: *mut sift_abi::HostRel,
-    blk: u32,
-    pid: u32,
-    lm: c_int,
-) -> Result<(i32, *mut u8), SiftError> {
+fn dir_buf_read(rel: *mut sift_abi::HostRel, blk: u32, pid: u32, lm: c_int) -> Result<(i32, *mut u8), SiftError> {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
         (sift_f2_pg_blk_read_try(rel, blk, lm, &mut buf, &mut page))?;
-        let res = expect_cd_page(
-            rel,
-            page,
-            blk,
-            SIFT_PT_COL_DELTA_DIR,
-            pid,
-            "column delta directory",
-        );
+        let res = expect_cd_page(rel, page, blk, SIFT_PT_COL_DELTA_DIR, pid, "column delta directory");
         if let Err(e) = res {
             sift_f2_pg_buf_unlock_release(buf);
             return Err(e);
@@ -129,20 +108,11 @@ fn dir_buf_read(
         Ok((buf, page))
     }
 }
-pub(super) fn cddir_newest_data_rs(
-    rel: *mut sift_abi::HostRel,
-    pid: u32,
-    dh: u32,
-) -> Result<u32, SiftError> {
+pub(super) fn cddir_newest_data_rs(rel: *mut sift_abi::HostRel, pid: u32, dh: u32) -> Result<u32, SiftError> {
     unsafe {
         let (buf, page) = dir_buf_read(rel, dh, pid, BUFFER_LOCK_SHARE)?;
-        let nent = page
-            .add(SIFT_PAGE_HDR_SIZE + 16)
-            .cast::<u32>()
-            .read_unaligned();
-        let ent_base = page
-            .add(SIFT_PAGE_HDR_SIZE + 48)
-            .cast::<CSiftColDeltaDirEntry>();
+        let nent = page.add(SIFT_PAGE_HDR_SIZE + 16).cast::<u32>().read_unaligned();
+        let ent_base = page.add(SIFT_PAGE_HDR_SIZE + 48).cast::<CSiftColDeltaDirEntry>();
         let blk = (*ent_base.add((nent - 1) as usize)).blkno;
         sift_f2_pg_buf_unlock_release(buf);
         Ok(blk)
@@ -163,27 +133,10 @@ pub(super) fn append_in_place_rs(
         let (mut dbuf, mut part) = (0i32, CSiftColDeltaBatch::default());
         let mut batch: *const CSiftColDeltaBatch = b;
         let res = (|| -> Result<bool, SiftError> {
-            let used = expect_cd_page(
-                rel,
-                page,
-                head,
-                SIFT_PT_COL_DELTA,
-                pid,
-                "column delta chain",
-            )?;
-            let h_flags = page
-                .add(SIFT_PAGE_HDR_SIZE + 4)
-                .cast::<u16>()
-                .read_unaligned();
-            let h_mask = page
-                .add(SIFT_PAGE_HDR_SIZE + 20)
-                .cast::<u32>()
-                .read_unaligned();
-            d.chain_mask = if (h_flags & SIFT_CDPG_CHAIN_MASK) != 0 {
-                h_mask
-            } else {
-                u32::MAX
-            };
+            let used = expect_cd_page(rel, page, head, SIFT_PT_COL_DELTA, pid, "column delta chain")?;
+            let h_flags = page.add(SIFT_PAGE_HDR_SIZE + 4).cast::<u16>().read_unaligned();
+            let h_mask = page.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>().read_unaligned();
+            d.chain_mask = if (h_flags & SIFT_CDPG_CHAIN_MASK) != 0 { h_mask } else { u32::MAX };
             let room = sift_rs_cd_page_append_room(h_flags, used);
             if !whole && (*b).nbytes > room {
                 sift_col_delta_batch_split(b, room, next, ptr::from_mut(&mut part));
@@ -195,17 +148,8 @@ pub(super) fn append_in_place_rs(
             }
             if dir_head != INVALID_BLOCK_NUMBER {
                 let mut dpage = ptr::null_mut();
-                (sift_f2_pg_blk_read_try(
-                    rel,
-                    dir_head,
-                    BUFFER_LOCK_EXCLUSIVE,
-                    &mut dbuf,
-                    &mut dpage,
-                ))?;
-                if !sift_rs_cddir_cov_can_widen_last(
-                    dpage.cast(),
-                    opt_slice(bre.bytes, bre.nbytes as usize),
-                ) {
+                (sift_f2_pg_blk_read_try(rel, dir_head, BUFFER_LOCK_EXCLUSIVE, &mut dbuf, &mut dpage))?;
+                if !sift_rs_cddir_cov_can_widen_last(dpage.cast(), opt_slice(bre.bytes, bre.nbytes as usize)) {
                     if ptr::eq(batch, &part) {
                         sift_col_delta_batch_free(ptr::from_mut(&mut part));
                     }
@@ -216,11 +160,7 @@ pub(super) fn append_in_place_rs(
             d.chain_mask |= cd_chain_mask(bre.attnum_bloom);
             cd_bump_part_append_counters(rel, pid);
             if !whole {
-                let to_free = if ptr::eq(batch, b) {
-                    b
-                } else {
-                    ptr::from_mut(&mut part)
-                };
+                let to_free = if ptr::eq(batch, b) { b } else { ptr::from_mut(&mut part) };
                 sift_col_delta_batch_free(to_free);
             }
             Ok(true)
@@ -249,22 +189,7 @@ pub(super) struct DirPageGenSpec {
     pub(super) hi: u64,
 }
 pub(super) fn fmt_dir_pg_gen(
-    DirPageGenSpec {
-        rel,
-        blk,
-        gen_id,
-        pid,
-        next,
-        pb,
-        pfx,
-        f,
-        nf,
-        v2,
-        c,
-        nc,
-        lo,
-        hi,
-    }: DirPageGenSpec,
+    DirPageGenSpec { rel, blk, gen_id, pid, next, pb, pfx, f, nf, v2, c, nc, lo, hi }: DirPageGenSpec,
 ) -> Result<(), SiftError> {
     unsafe {
         cd_visit_id(10);
@@ -291,9 +216,7 @@ pub(super) fn fmt_dir_pg_gen(
         sift_cddir_page_init(p, gen_id, pid, next, pb);
         let fp = p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
         fp.write_unaligned(fp.read_unaligned() | SIFT_CDDIR_CHAIN_MASK);
-        p.byte_add(SIFT_PAGE_HDR_SIZE + 28)
-            .cast::<u32>()
-            .write_unaligned(pfx);
+        p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>().write_unaligned(pfx);
         sift_cddir_page_append_batch(p, f, nf, pb, lo, hi);
         cd_xlog_done(xlog.as_mut_ptr().cast())
     }
@@ -313,10 +236,7 @@ fn lock_tail_buf_rs(rel: *mut sift_abi::HostRel, tb: u32, pid: u32) -> Result<i3
         if !w.is_null() {
             sift_f2_pg_buf_unlock_release(buf);
             let ws = core::ffi::CStr::from_ptr(w).to_string_lossy();
-            return Err(cd_corrupt_err(
-                rel,
-                &format!("Block {tb}: {ws} (partition {pid})."),
-            ));
+            return Err(cd_corrupt_err(rel, &format!("Block {tb}: {ws} (partition {pid}).")));
         }
         Ok(buf)
     }
@@ -334,12 +254,7 @@ fn unlock_buf_opt(buf: &mut i32) {
         *buf = 0;
     }
 }
-pub(super) unsafe fn dd_op_rs(
-    ctx: *mut c_void,
-    op: c_int,
-    a_p: *mut CDiskOpArg,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(super) unsafe fn dd_op_rs(ctx: *mut c_void, op: c_int, a_p: *mut CDiskOpArg, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let x = &mut *ctx.cast::<DiskDirCtx>();
         let (d, a) = (&mut *x.d, &mut *a_p);
@@ -359,13 +274,7 @@ pub(super) unsafe fn dd_op_rs(
                 disk_release_blks_quiet(d.rel, sl);
             }
             let mut loc = CRelFileLocator::default();
-            sift_f2_pg_rel_info(
-                d.rel,
-                &mut loc,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
+            sift_f2_pg_rel_info(d.rel, &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             sift_fsm_note_orphans(ptr::from_ref(&loc));
             return SiftStatus::Ok;
         }
@@ -373,30 +282,19 @@ pub(super) unsafe fn dd_op_rs(
             let _f = || {
                 match op {
                     1 => {
-                        let lm = if a.flag_a {
-                            BUFFER_LOCK_SHARE
-                        } else {
-                            BUFFER_LOCK_EXCLUSIVE
-                        };
+                        let lm = if a.flag_a { BUFFER_LOCK_SHARE } else { BUFFER_LOCK_EXCLUSIVE };
                         let (b, pg) = dir_buf_read(d.rel, a.blk, x.pid, lm)?;
                         let why = sift_cddir_page_check(pg.cast());
                         if !why.is_null() {
                             sift_f2_pg_buf_unlock_release(b);
                             let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
-                            return Err(cd_corrupt_err(
-                                d.rel,
-                                &format!("{ws} (partition {}).", x.pid),
-                            ));
+                            return Err(cd_corrupt_err(d.rel, &format!("{ws} (partition {}).", x.pid)));
                         }
                         x.hbuf = b;
                         a.page_out = pg.cast();
                     }
                     3 => {
-                        let pat = if a.i32_a == 1 {
-                            c"cddir_ovf_split"
-                        } else {
-                            c"col_delta_dir_commit"
-                        };
+                        let pat = if a.i32_a == 1 { c"cddir_ovf_split" } else { c"col_delta_dir_commit" };
                         crate::leaf::cd_check_dsm_fail(pat)?;
                         if a.i32_a == 0 {
                             crate::leaf::cd_check_dsm_fail(c"manifest_held")?;
@@ -418,35 +316,23 @@ pub(super) unsafe fn dd_op_rs(
                     }
                     5 => {
                         let mut xlog = [0u8; 96];
-                        let p: *mut c_char = cd_xlog_start_reg(
-                            d.rel,
-                            xlog.as_mut_ptr().cast(),
-                            false,
-                            x.hbuf as u32,
-                        )?
-                        .cast();
+                        let p: *mut c_char =
+                            cd_xlog_start_reg(d.rel, xlog.as_mut_ptr().cast(), false, x.hbuf as u32)?.cast();
                         if a.flag_a {
                             sift_cddir_cov_page_append(
                                 p,
                                 sift_pg_base::guard::opt_slice(a.ents, a.i32_a.max(0) as usize),
                                 sift_pg_base::guard::opt_slice(a.cov, a.u32_a as usize),
                                 a.u32_b,
-                                (
-                                    CFullTransactionId { value: a.u64_a },
-                                    CFullTransactionId { value: a.u64_b },
-                                ),
+                                (CFullTransactionId { value: a.u64_a }, CFullTransactionId { value: a.u64_b }),
                             );
                         } else {
-                            sift_cddir_page_append_batch(
-                                p, a.ents, a.i32_a, a.u32_b, a.u64_a, a.u64_b,
-                            );
+                            sift_cddir_page_append_batch(p, a.ents, a.i32_a, a.u32_b, a.u64_a, a.u64_b);
                         }
                         if cd_test_flag(c"legacy_delta_header") {
                             let fp = p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
                             fp.write_unaligned(fp.read_unaligned() & !SIFT_CDDIR_CHAIN_MASK);
-                            p.byte_add(SIFT_PAGE_HDR_SIZE + 28)
-                                .cast::<u32>()
-                                .write_unaligned(INVALID_BLOCK_NUMBER);
+                            p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>().write_unaligned(INVALID_BLOCK_NUMBER);
                             cd_page_seal(p.cast());
                         }
                         cd_xlog_done(xlog.as_mut_ptr().cast())?;

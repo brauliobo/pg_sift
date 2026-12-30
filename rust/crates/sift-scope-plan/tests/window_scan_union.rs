@@ -27,9 +27,12 @@ use sift_scope_plan::window::BT_GREATER_EQUAL;
 use sift_scope_plan::window::BT_LESS;
 use sift_scope_plan::window::BT_LESS_EQUAL;
 use sift_scope_plan::window::FN_DATE_MI_INTERVAL;
+use sift_scope_plan::window::FN_DATE_MII;
 use sift_scope_plan::window::FN_DATE_PL_INTERVAL;
+use sift_scope_plan::window::FN_DATE_PLI;
 use sift_scope_plan::window::FN_DATE_TIMESTAMP;
 use sift_scope_plan::window::FN_DATE_TIMESTAMPTZ;
+use sift_scope_plan::window::FN_INTEGER_PL_DATE;
 use sift_scope_plan::window::FN_INTERVAL_PL_TIMESTAMP;
 use sift_scope_plan::window::FN_TIMESTAMPTZ_PL_INTERVAL;
 use sift_scope_plan::window::GRAIN_DAY;
@@ -46,14 +49,11 @@ use sift_scope_plan::window::PG_DT_NOBEGIN;
 use sift_scope_plan::window::PG_DT_NOEND;
 use sift_scope_plan::window::USECS_PER_DAY;
 use sift_scope_plan::window::WindowBoundItem;
-use sift_scope_plan::window::FN_DATE_MII;
-use sift_scope_plan::window::FN_DATE_PLI;
-use sift_scope_plan::window::FN_INTEGER_PL_DATE;
 use sift_scope_plan::window::classify_month_group;
 use sift_scope_plan::window::classify_period_interval_op;
-use sift_scope_plan::window::is_period_day_int_op;
 use sift_scope_plan::window::date_plus_one;
 use sift_scope_plan::window::eval_range_bounds;
+use sift_scope_plan::window::is_period_day_int_op;
 use sift_scope_plan::window::normalize_interval;
 use sift_scope_plan::window::parse_time_grain;
 use sift_scope_plan::window::pg_days_to_ymd;
@@ -81,28 +81,13 @@ fn window_calendar_and_interval_math() {
     assert_eq!(normalize_interval(i32::MIN, 0, 0, false, true), None);
     assert_eq!(normalize_interval(0, 0, 0, true, false), None);
 
-    assert_eq!(
-        classify_period_interval_op(FN_DATE_TIMESTAMP, FN_DATE_MI_INTERVAL),
-        Some((false, true))
-    );
-    assert_eq!(
-        classify_period_interval_op(FN_DATE_TIMESTAMPTZ, FN_DATE_PL_INTERVAL),
-        None
-    );
-    assert_eq!(
-        classify_period_interval_op(FN_DATE_TIMESTAMPTZ, FN_TIMESTAMPTZ_PL_INTERVAL),
-        Some((false, false))
-    );
-    assert_eq!(
-        classify_period_interval_op(0, FN_INTERVAL_PL_TIMESTAMP),
-        Some((true, false))
-    );
+    assert_eq!(classify_period_interval_op(FN_DATE_TIMESTAMP, FN_DATE_MI_INTERVAL), Some((false, true)));
+    assert_eq!(classify_period_interval_op(FN_DATE_TIMESTAMPTZ, FN_DATE_PL_INTERVAL), None);
+    assert_eq!(classify_period_interval_op(FN_DATE_TIMESTAMPTZ, FN_TIMESTAMPTZ_PL_INTERVAL), Some((false, false)));
+    assert_eq!(classify_period_interval_op(0, FN_INTERVAL_PL_TIMESTAMP), Some((true, false)));
     assert_eq!(classify_period_interval_op(0, FN_DATE_PLI), Some((false, false)));
     assert_eq!(classify_period_interval_op(0, FN_DATE_MII), Some((false, true)));
-    assert_eq!(
-        classify_period_interval_op(0, FN_INTEGER_PL_DATE),
-        Some((true, false))
-    );
+    assert_eq!(classify_period_interval_op(0, FN_INTEGER_PL_DATE), Some((true, false)));
     assert_eq!(classify_period_interval_op(FN_DATE_TIMESTAMP, FN_DATE_PLI), None);
     assert!(is_period_day_int_op(FN_DATE_PLI));
     assert!(is_period_day_int_op(FN_DATE_MII));
@@ -129,28 +114,16 @@ fn window_calendar_and_interval_math() {
     // ts_unit_bounds for day, week (Monday start; 2000-01-01 is Saturday => floor is -5 = 1999-12-27), month, quarter, year.
     let mid_day = USECS_PER_DAY / 2;
     assert_eq!(ts_unit_bounds(mid_day, GRAIN_DAY), Some((0, USECS_PER_DAY)));
-    assert_eq!(
-        ts_unit_bounds(0, GRAIN_WEEK),
-        Some((-5 * USECS_PER_DAY, 2 * USECS_PER_DAY))
-    );
+    assert_eq!(ts_unit_bounds(0, GRAIN_WEEK), Some((-5 * USECS_PER_DAY, 2 * USECS_PER_DAY)));
     let feb15_2024 = pg_ymd_to_days(2024, 2, 15) * USECS_PER_DAY + 1234;
     let feb1_2024 = pg_ymd_to_days(2024, 2, 1) * USECS_PER_DAY;
     let mar1_2024 = pg_ymd_to_days(2024, 3, 1) * USECS_PER_DAY;
     let jan1_2024 = pg_ymd_to_days(2024, 1, 1) * USECS_PER_DAY;
     let apr1_2024 = pg_ymd_to_days(2024, 4, 1) * USECS_PER_DAY;
     let jan1_2025 = pg_ymd_to_days(2025, 1, 1) * USECS_PER_DAY;
-    assert_eq!(
-        ts_unit_bounds(feb15_2024, GRAIN_MONTH),
-        Some((feb1_2024, mar1_2024))
-    );
-    assert_eq!(
-        ts_unit_bounds(feb15_2024, GRAIN_QUARTER),
-        Some((jan1_2024, apr1_2024))
-    );
-    assert_eq!(
-        ts_unit_bounds(feb15_2024, GRAIN_YEAR),
-        Some((jan1_2024, jan1_2025))
-    );
+    assert_eq!(ts_unit_bounds(feb15_2024, GRAIN_MONTH), Some((feb1_2024, mar1_2024)));
+    assert_eq!(ts_unit_bounds(feb15_2024, GRAIN_QUARTER), Some((jan1_2024, apr1_2024)));
+    assert_eq!(ts_unit_bounds(feb15_2024, GRAIN_YEAR), Some((jan1_2024, jan1_2025)));
     assert!(ts_is_month_start(feb1_2024));
     assert!(!ts_is_month_start(feb15_2024));
 
@@ -167,78 +140,30 @@ fn window_calendar_and_interval_math() {
 #[test]
 fn window_unwrap_range_and_whole_units() {
     let dc_eq = unwrap_date_cast_bound(BT_EQUAL, true, false, 100);
-    assert!(
-        dc_eq.ok && dc_eq.new_strat == BT_GREATER_EQUAL && dc_eq.has_hi && dc_eq.hi_date == 101
-    );
+    assert!(dc_eq.ok && dc_eq.new_strat == BT_GREATER_EQUAL && dc_eq.has_hi && dc_eq.hi_date == 101);
     let dc_le = unwrap_date_cast_bound(BT_LESS_EQUAL, true, false, 100);
-    assert!(
-        dc_le.ok
-            && dc_le.new_strat == BT_LESS
-            && dc_le.replace_rhs_with_date
-            && dc_le.new_rhs_date == 101
-    );
+    assert!(dc_le.ok && dc_le.new_strat == BT_LESS && dc_le.replace_rhs_with_date && dc_le.new_rhs_date == 101);
 
     let jan1 = pg_ymd_to_days(2024, 1, 1) * USECS_PER_DAY;
     let feb1 = pg_ymd_to_days(2024, 2, 1) * USECS_PER_DAY;
-    let dt_eq = unwrap_date_trunc_bound(
-        2,
-        OID_TIMESTAMPTZ,
-        OID_TIMESTAMPTZ,
-        jan1,
-        GRAIN_MONTH,
-        BT_EQUAL,
-        false,
-    );
-    assert!(
-        dt_eq.ok && dt_eq.lo_val == jan1 && dt_eq.lo_strat == (BT_GREATER_EQUAL | BOUND_UTC_ONLY)
-    );
+    let dt_eq = unwrap_date_trunc_bound(2, OID_TIMESTAMPTZ, OID_TIMESTAMPTZ, jan1, GRAIN_MONTH, BT_EQUAL, false);
+    assert!(dt_eq.ok && dt_eq.lo_val == jan1 && dt_eq.lo_strat == (BT_GREATER_EQUAL | BOUND_UTC_ONLY));
     assert!(dt_eq.has_hi && dt_eq.hi_val == feb1 && dt_eq.hi_strat == (BT_LESS | BOUND_UTC_ONLY));
 
-    let dt_utc = unwrap_date_trunc_bound(
-        3,
-        OID_TIMESTAMPTZ,
-        OID_TIMESTAMPTZ,
-        jan1,
-        GRAIN_MONTH,
-        BT_GREATER,
-        true,
-    );
+    let dt_utc = unwrap_date_trunc_bound(3, OID_TIMESTAMPTZ, OID_TIMESTAMPTZ, jan1, GRAIN_MONTH, BT_GREATER, true);
     assert!(dt_utc.ok && dt_utc.lo_val == feb1 && dt_utc.lo_strat == BT_GREATER_EQUAL);
 
     let rng = eval_range_bounds(true, false, false, true, 10, false, true, 20);
     assert!(rng.ok && !rng.is_empty && rng.lo == 10 && rng.hi == 21 && rng.hi_strat == BT_LESS);
     let rng_inf = eval_range_bounds(false, false, true, false, 0, true, false, 0);
     assert!(
-        rng_inf.ok
-            && rng_inf.lo == PG_DT_NOBEGIN
-            && rng_inf.hi == PG_DT_NOEND
-            && rng_inf.hi_strat == BT_LESS_EQUAL
+        rng_inf.ok && rng_inf.lo == PG_DT_NOBEGIN && rng_inf.hi == PG_DT_NOEND && rng_inf.hi_strat == BT_LESS_EQUAL
     );
 
-    let lo_b = [WindowBoundItem {
-        is_const: true,
-        is_null: false,
-        btype: OID_TIMESTAMP,
-        val: jan1,
-        strat: BT_GREATER_EQUAL,
-    }];
-    let hi_b = [WindowBoundItem {
-        is_const: true,
-        is_null: false,
-        btype: OID_TIMESTAMP,
-        val: feb1,
-        strat: BT_LESS,
-    }];
-    assert!(windows_whole_units(
-        true,
-        GRAIN_MONTH,
-        1,
-        1,
-        1,
-        OID_TIMESTAMP,
-        &lo_b,
-        &hi_b
-    ));
+    let lo_b =
+        [WindowBoundItem { is_const: true, is_null: false, btype: OID_TIMESTAMP, val: jan1, strat: BT_GREATER_EQUAL }];
+    let hi_b = [WindowBoundItem { is_const: true, is_null: false, btype: OID_TIMESTAMP, val: feb1, strat: BT_LESS }];
+    assert!(windows_whole_units(true, GRAIN_MONTH, 1, 1, 1, OID_TIMESTAMP, &lo_b, &hi_b));
     let mid_hi = [WindowBoundItem {
         is_const: true,
         is_null: false,
@@ -246,45 +171,13 @@ fn window_unwrap_range_and_whole_units() {
         val: jan1 + USECS_PER_DAY,
         strat: BT_LESS,
     }];
-    assert!(!windows_whole_units(
-        true,
-        GRAIN_MONTH,
-        1,
-        1,
-        1,
-        OID_TIMESTAMP,
-        &lo_b,
-        &mid_hi
-    ));
+    assert!(!windows_whole_units(true, GRAIN_MONTH, 1, 1, 1, OID_TIMESTAMP, &lo_b, &mid_hi));
 
     assert_eq!(
-        classify_month_group(
-            3,
-            false,
-            false,
-            OID_TIMESTAMPTZ,
-            OID_TIMESTAMPTZ,
-            false,
-            false,
-            false,
-            GRAIN_MONTH
-        ),
+        classify_month_group(3, false, false, OID_TIMESTAMPTZ, OID_TIMESTAMPTZ, false, false, false, GRAIN_MONTH),
         Some((true, true))
     );
-    assert_eq!(
-        classify_month_group(
-            2,
-            false,
-            false,
-            OID_TIMESTAMP,
-            OID_DATE,
-            false,
-            true,
-            true,
-            GRAIN_DAY
-        ),
-        None
-    );
+    assert_eq!(classify_month_group(2, false, false, OID_TIMESTAMP, OID_DATE, false, true, true, GRAIN_DAY), None);
 }
 
 #[test]

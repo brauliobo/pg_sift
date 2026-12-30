@@ -1,12 +1,10 @@
-use super::abi::{
-    CScopeTopkDim, SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED,
-};
+use super::abi::{CScopeTopkDim, SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED};
 use super::topk::{cell_datum, convert_int_fk, rel_schema_first, topn_multi};
 use crate::f2::scope::common::{Datum, ScopeViewBorrowed};
 use crate::scope::exec::run::core::scope_key_datum;
 use crate::scope::exec::run::pg::{
-    btree_close, btree_eq_col, btree_eval, btree_open, btree_probe, css_meta, datum_copy,
-    eval_expr, init_expr, list_first_int, list_nth, pg_alloc, slot_col, tlist_varattno, type_ops,
+    btree_close, btree_eq_col, btree_eval, btree_open, btree_probe, css_meta, datum_copy, eval_expr, init_expr,
+    list_first_int, list_nth, pg_alloc, slot_col, tlist_varattno, type_ops,
 };
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
 use core::ffi::{c_char, c_void};
@@ -33,17 +31,10 @@ impl Drop for BtreeGuard {
     }
 }
 
-unsafe fn copy_slot_col(
-    slot: *mut sift_abi::HostSlot,
-    att: i32,
-) -> Result<(Datum, bool), SiftError> {
+unsafe fn copy_slot_col(slot: *mut sift_abi::HostSlot, att: i32) -> Result<(Datum, bool), SiftError> {
     unsafe {
         let (v, isnull, _, len, byval) = slot_col(slot, att)?;
-        if isnull {
-            Ok((0, true))
-        } else {
-            Ok((datum_copy(v, byval, len)?.0, false))
-        }
+        if isnull { Ok((0, true)) } else { Ok((datum_copy(v, byval, len)?.0, false)) }
     }
 }
 
@@ -70,9 +61,7 @@ pub unsafe fn topk_run(
         let sv = ScopeViewBorrowed::from_scope(sc);
         let meta_flags = sv.meta_flags();
         if sp.excl_col == 0 && (meta_flags & SIFT_SMETA_NULL_FILTERED) != 0 {
-            *fallback =
-                c"the summary leaves out the rows of a column the statement does not exclude"
-                    .as_ptr();
+            *fallback = c"the summary leaves out the rows of a column the statement does not exclude".as_ptr();
             return Ok(false);
         }
         let cm = css_meta(css);
@@ -137,11 +126,7 @@ pub unsafe fn topk_run(
                     inner_heap_fk = true;
                 }
             }
-            dims.push(TopkFetchDim {
-                leaf_pos: lp,
-                vals: Vec::new(),
-                nulls: Vec::new(),
-            });
+            dims.push(TopkFetchDim { leaf_pos: lp, vals: Vec::new(), nulls: Vec::new() });
         }
         if sp.fetch_index != 0 {
             let nf = if sp.tie_col > 0 { 3 } else { 2 };
@@ -160,13 +145,8 @@ pub unsafe fn topk_run(
             *fallback = c"stored top rows need updated column values".as_ptr();
             return Ok(false);
         }
-        let tie_leaf = if sp.tie_col > 0 {
-            first_of(sp.tie_col)
-        } else {
-            0
-        };
-        let Some((cells, row_keys)) = topn_multi(sc, &sp, w, keys, tie_leaf, &leaves, fallback)?
-        else {
+        let tie_leaf = if sp.tie_col > 0 { first_of(sp.tie_col) } else { 0 };
+        let Some((cells, row_keys)) = topn_multi(sc, &sp, w, keys, tie_leaf, &leaves, fallback)? else {
             return Ok(false);
         };
         let (n, nleaves) = (row_keys.len(), leaves.len());
@@ -184,11 +164,8 @@ pub unsafe fn topk_run(
             let mut lf = 0usize;
             for (j, kc) in scan_keys.iter().enumerate() {
                 rn_s[j] = kc.attno != SCOPE_COL_KEY;
-                rv_s[j] = if kc.attno == SCOPE_COL_KEY {
-                    scope_key_datum(sp.key_type, km.cast(), row_keys[k])?
-                } else {
-                    0
-                };
+                rv_s[j] =
+                    if kc.attno == SCOPE_COL_KEY { scope_key_datum(sp.key_type, km.cast(), row_keys[k])? } else { 0 };
                 if kc.attno <= 0 {
                     continue;
                 }
@@ -198,11 +175,7 @@ pub unsafe fn topk_run(
                     return Ok(false);
                 }
                 rn_s[j] = c.isnull;
-                rv_s[j] = if c.isnull {
-                    0
-                } else {
-                    cell_datum(col_scale(leaves[lf]), kc.typid, c)?
-                };
+                rv_s[j] = if c.isnull { 0 } else { cell_datum(col_scale(leaves[lf]), kc.typid, c)? };
                 lf += 1;
             }
         }
@@ -221,8 +194,7 @@ pub unsafe fn topk_run(
             }
             if start < n {
                 let key_at = nleaves - if sp.tie_col > 0 { 3 } else { 2 };
-                let (bctx_raw, ktype, mut ok) =
-                    btree_open(sp.fetch_index, sp.is_table, cm.snap, rel)?;
+                let (bctx_raw, ktype, mut ok) = btree_open(sp.fetch_index, sp.is_table, cm.snap, rel)?;
                 let mut bctx = BtreeGuard(bctx_raw);
                 for k in start..n {
                     if !ok {
@@ -270,8 +242,7 @@ pub unsafe fn topk_run(
                         }
                         for (d, td) in topk_dims.iter().enumerate() {
                             if !dims[d].vals.is_empty() && (k >= out_start || !td.left) {
-                                let (copied, isnull) =
-                                    copy_slot_col(slot.cast(), i32::from(td.fk_att))?;
+                                let (copied, isnull) = copy_slot_col(slot.cast(), i32::from(td.fk_att))?;
                                 dims[d].nulls[k] = isnull;
                                 dims[d].vals[k] = copied;
                             }
@@ -289,8 +260,7 @@ pub unsafe fn topk_run(
             if td.pk_index == 0 || r0 >= n {
                 continue;
             }
-            let (bctx_raw, ktype, ok_open) =
-                btree_open(td.pk_index, false, cm.snap, ptr::null_mut())?;
+            let (bctx_raw, ktype, ok_open) = btree_open(td.pk_index, false, cm.snap, ptr::null_mut())?;
             if !ok_open {
                 *fallback = c"the dimension unique key has no equality operator".as_ptr();
                 return Ok(false);
@@ -320,17 +290,13 @@ pub unsafe fn topk_run(
                 let (fk_d, fk_null) = if td.fk_col > 0 {
                     let c = &cells[r * nleaves + dims[d].leaf_pos];
                     if c.isnull && c.tag != 0 {
-                        *fallback =
-                            c"a column of a row holds a value its leaf keeps aside".as_ptr();
+                        *fallback = c"a column of a row holds a value its leaf keeps aside".as_ptr();
                         return Ok(false);
                     }
                     if c.isnull {
                         (0, true)
                     } else {
-                        (
-                            cell_datum(col_scale(leaves[dims[d].leaf_pos]), td.fk_type, c)?,
-                            false,
-                        )
+                        (cell_datum(col_scale(leaves[dims[d].leaf_pos]), td.fk_type, c)?, false)
                     }
                 } else if !dims[d].vals.is_empty() {
                     (dims[d].vals[r], dims[d].nulls[r])
@@ -344,8 +310,7 @@ pub unsafe fn topk_run(
                         if hit {
                             let mut pass = true;
                             for &qs in &qstates {
-                                let (qd, qn) =
-                                    btree_eval(&mut bctx.0, true, cm.ec.cast(), qs.cast())?;
+                                let (qd, qn) = btree_eval(&mut bctx.0, true, cm.ec.cast(), qs.cast())?;
                                 if qn || qd == 0 {
                                     pass = false;
                                     break;

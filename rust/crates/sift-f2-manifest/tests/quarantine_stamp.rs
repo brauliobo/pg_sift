@@ -3,8 +3,7 @@ use core::mem::{offset_of, size_of};
 use sift_f2_manifest::inspect::{extract_quarantine_info, stamp_quarantine_meta_page};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::abi_consts::storage::{
-    SIFT_META_FLAG_L0_COUNT, SIFT_META_FLAG_QUARANTINE_INFO, SIFT_META_FLAG_QUARANTINED,
-    SIFT_META_FLAG_UNKEYED,
+    SIFT_META_FLAG_L0_COUNT, SIFT_META_FLAG_QUARANTINE_INFO, SIFT_META_FLAG_QUARANTINED, SIFT_META_FLAG_UNKEYED,
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 
@@ -24,26 +23,13 @@ fn quarantine_stamp_keeps_the_key_order_flag() {
     let marked = SIFT_META_FLAG_QUARANTINED | SIFT_META_FLAG_QUARANTINE_INFO;
     for before in [0, SIFT_META_FLAG_L0_COUNT, SIFT_META_FLAG_UNKEYED] {
         assert_eq!(stamped_flags(before, 7, "damaged"), before | marked);
-        assert_eq!(
-            stamped_flags(before, 0, ""),
-            before | SIFT_META_FLAG_QUARANTINED
-        );
+        assert_eq!(stamped_flags(before, 0, ""), before | SIFT_META_FLAG_QUARANTINED);
     }
 }
 
 #[test]
 fn quarantine_reason_needs_its_own_flag() {
     let marked = SIFT_META_FLAG_QUARANTINED | SIFT_META_FLAG_QUARANTINE_INFO;
-    assert_eq!(
-        extract_quarantine_info(marked, 7, b"damaged\0"),
-        Some((7, b"damaged".to_vec()))
-    );
-    assert_eq!(
-        extract_quarantine_info(
-            SIFT_META_FLAG_QUARANTINED | SIFT_META_FLAG_UNKEYED,
-            7,
-            b"stale\0"
-        ),
-        None
-    );
+    assert_eq!(extract_quarantine_info(marked, 7, b"damaged\0"), Some((7, b"damaged".to_vec())));
+    assert_eq!(extract_quarantine_info(SIFT_META_FLAG_QUARANTINED | SIFT_META_FLAG_UNKEYED, 7, b"stale\0"), None);
 }

@@ -28,11 +28,7 @@ pub fn bmw128_ub_scalar(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32
     for item in arr {
         let tf = f32::from(item.max_tf);
         let denom = (tf + k1_1mb) + (k1_b_inv * f32::from(item.min_dl));
-        let s = if denom > 0.0 {
-            (w_scale * tf) / denom
-        } else {
-            w_scale
-        };
+        let s = if denom > 0.0 { (w_scale * tf) / denom } else { w_scale };
         if s > best {
             best = s;
         }

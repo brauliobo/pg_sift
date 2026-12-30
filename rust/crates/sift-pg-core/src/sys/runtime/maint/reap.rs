@@ -29,31 +29,18 @@ pub struct CReapClaimOut {
 #[inline]
 fn free_worker_slot(ws: &mut CMaintWorkerSlot, active_workers: &AtomicU32) {
     let generation = ws.generation;
-    *ws = CMaintWorkerSlot {
-        generation,
-        ..CMaintWorkerSlot::default()
-    };
+    *ws = CMaintWorkerSlot { generation, ..CMaintWorkerSlot::default() };
     active_workers.fetch_sub(1, Ordering::AcqRel);
 }
-pub unsafe fn sift_rs_maint_worker_free(
-    workers: *mut CMaintWorkerSlot,
-    active_workers: *mut u32,
-    w: i32,
-) {
+pub unsafe fn sift_rs_maint_worker_free(workers: *mut CMaintWorkerSlot, active_workers: *mut u32, w: i32) {
     if workers.is_null() || active_workers.is_null() || w < 0 || (w as usize) >= MAX_WORKERS {
         return;
     }
     unsafe {
-        free_worker_slot(
-            &mut *workers.add(w as usize),
-            &*active_workers.cast::<AtomicU32>(),
-        );
+        free_worker_slot(&mut *workers.add(w as usize), &*active_workers.cast::<AtomicU32>());
     }
 }
-pub unsafe fn sift_rs_maint_worker_clear_starting(
-    workers: *mut CMaintWorkerSlot,
-    active_workers: *mut u32,
-) {
+pub unsafe fn sift_rs_maint_worker_clear_starting(workers: *mut CMaintWorkerSlot, active_workers: *mut u32) {
     if workers.is_null() || active_workers.is_null() {
         return;
     }
@@ -89,11 +76,7 @@ pub unsafe fn sift_rs_maint_worker_started(
         procno,
     }: SiftRsMaintWorkerStartedArgs,
 ) -> bool {
-    if workers.is_null()
-        || active_workers.is_null()
-        || t.worker < 0
-        || (t.worker as usize) >= MAX_WORKERS
-    {
+    if workers.is_null() || active_workers.is_null() || t.worker < 0 || (t.worker as usize) >= MAX_WORKERS {
         return false;
     }
     unsafe {
@@ -111,24 +94,13 @@ pub unsafe fn sift_rs_maint_worker_started(
             (&*active_workers.cast::<AtomicU32>()).fetch_add(1, Ordering::AcqRel);
         }
         if ok {
-            *ws = CMaintWorkerSlot {
-                state: 2,
-                pool: t.pool,
-                generation: t.generation,
-                pid,
-                procno,
-                db,
-                lease_until: 0,
-            };
+            *ws =
+                CMaintWorkerSlot { state: 2, pool: t.pool, generation: t.generation, pid, procno, db, lease_until: 0 };
         }
         ok
     }
 }
-pub unsafe fn sift_rs_maint_worker_has_earlier(
-    workers: *const CMaintWorkerSlot,
-    worker: i32,
-    db: u32,
-) -> bool {
+pub unsafe fn sift_rs_maint_worker_has_earlier(workers: *const CMaintWorkerSlot, worker: i32, db: u32) -> bool {
     if workers.is_null() || worker <= 0 || db == 0 {
         return false;
     }
@@ -142,19 +114,12 @@ pub unsafe fn sift_rs_maint_worker_retire_throttled(
     worker: i32,
     pid: i32,
 ) -> bool {
-    if workers.is_null()
-        || active_workers.is_null()
-        || worker <= 0
-        || (worker as usize) >= MAX_WORKERS
-    {
+    if workers.is_null() || active_workers.is_null() || worker <= 0 || (worker as usize) >= MAX_WORKERS {
         return false;
     }
     unsafe {
         let ws = &*workers.add(worker as usize);
-        if ws.state == 2
-            && ws.pid == pid
-            && sift_rs_maint_worker_has_earlier(workers, worker, ws.db)
-        {
+        if ws.state == 2 && ws.pid == pid && sift_rs_maint_worker_has_earlier(workers, worker, ws.db) {
             sift_rs_maint_worker_free(workers, active_workers, worker);
             return true;
         }
@@ -168,11 +133,7 @@ pub unsafe fn sift_rs_maint_worker_retire_excess(
     pid: i32,
     maxw: i32,
 ) -> bool {
-    if workers.is_null()
-        || active_workers.is_null()
-        || worker < 0
-        || (worker as usize) >= MAX_WORKERS
-    {
+    if workers.is_null() || active_workers.is_null() || worker < 0 || (worker as usize) >= MAX_WORKERS {
         return false;
     }
     unsafe {
@@ -228,11 +189,7 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
         for (w, ws) in w_arr.iter().enumerate() {
             let running = ws.state == 2;
             lapsed |= ws.state == 1 && ws.lease_until < now;
-            worker_gen[w] = if running {
-                i32::from(ws.generation)
-            } else {
-                -1
-            };
+            worker_gen[w] = if running { i32::from(ws.generation) } else { -1 };
             if running {
                 pids.push(ws.pid);
             }
@@ -253,12 +210,7 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
         for (k, &pid) in pids.iter().take(out_n).enumerate() {
             *pids_out.add(k) = pid;
         }
-        *owners_out = CReapOwners {
-            gen_seen: next_gen,
-            lapsed,
-            _pad: [0; 3],
-            worker_gen,
-        };
+        *owners_out = CReapOwners { gen_seen: next_gen, lapsed, _pad: [0; 3], worker_gen };
         out_n
     }
 }
@@ -303,18 +255,10 @@ pub unsafe fn sift_rs_maint_reap_dead(
         return 0;
     }
     unsafe {
-        let dead = if ndead == 0 || dead_pids.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(dead_pids, ndead)
-        };
-        let is_dead = |pid: i32| -> bool {
-            if dead.len() <= 4 {
-                dead.contains(&pid)
-            } else {
-                dead.binary_search(&pid).is_ok()
-            }
-        };
+        let dead =
+            if ndead == 0 || dead_pids.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(dead_pids, ndead) };
+        let is_dead =
+            |pid: i32| -> bool { if dead.len() <= 4 { dead.contains(&pid) } else { dead.binary_search(&pid).is_ok() } };
         let o = &*owners;
         let aw = &*active_workers.cast::<AtomicU32>();
         let w_arr = sift_pg_base::guard::opt_slice_mut(workers, MAX_WORKERS);
@@ -324,10 +268,7 @@ pub unsafe fn sift_rs_maint_reap_dead(
                 if !lease_lapsed_stat.is_null() {
                     *lease_lapsed_stat += 1;
                 }
-            } else if ws.state == 2
-                && i32::from(ws.generation) == o.worker_gen[w]
-                && is_dead(ws.pid)
-            {
+            } else if ws.state == 2 && i32::from(ws.generation) == o.worker_gen[w] && is_dead(ws.pid) {
                 free_worker_slot(ws, aw);
             }
         }
@@ -352,10 +293,7 @@ pub unsafe fn sift_rs_maint_reap_dead(
                 let mk = maint_kind_from_u8(s.kind);
                 let backoff_us = kind_backoff_us(mk, s.failures, naptime_ms);
                 if !reap_claims_out.is_null() && count < reap_claims_cap {
-                    *reap_claims_out.add(count) = CReapClaimOut {
-                        slot_idx: idx as i32,
-                        backoff_us,
-                    };
+                    *reap_claims_out.add(count) = CReapClaimOut { slot_idx: idx as i32, backoff_us };
                     count += 1;
                 }
             }
@@ -391,12 +329,7 @@ pub unsafe fn sift_rs_maint_heat(heat: *const u32, rel: u32) -> u32 {
     let idx = (fmix32(rel) as usize) % MAINT_HEAT_SLOTS;
     unsafe { (&*heat.add(idx).cast::<AtomicU32>()).load(Ordering::Relaxed) }
 }
-pub unsafe fn sift_rs_maint_heat_decay_due(
-    heat: *mut u32,
-    heat_decayed_us: *mut u64,
-    naptime_ms: u32,
-    now: i64,
-) {
+pub unsafe fn sift_rs_maint_heat_decay_due(heat: *mut u32, heat_decayed_us: *mut u64, naptime_ms: u32, now: i64) {
     if heat.is_null() || heat_decayed_us.is_null() {
         return;
     }
@@ -405,11 +338,7 @@ pub unsafe fn sift_rs_maint_heat_decay_due(
         let at = ts_a.load(Ordering::Relaxed);
         let period = u64::from(naptime_ms.max(1)) * 1000;
         let naps = (now.wrapping_sub(at as i64) as u64) / period;
-        if naps == 0
-            || ts_a
-                .compare_exchange(at, now as u64, Ordering::AcqRel, Ordering::Relaxed)
-                .is_err()
-        {
+        if naps == 0 || ts_a.compare_exchange(at, now as u64, Ordering::AcqRel, Ordering::Relaxed).is_err() {
             return;
         }
         let shift = naps.min(31) as u32;

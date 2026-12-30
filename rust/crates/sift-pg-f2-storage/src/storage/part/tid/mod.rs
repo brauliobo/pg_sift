@@ -1,8 +1,8 @@
 use crate::f2::storage::abi::base::{
-    CGranuleDesc, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_alloc,
-    pg_free, sift_f2d_alloc_huge, sift_f2d_cache_adopt_and_commit, sift_f2d_cache_room,
-    sift_f2d_mcxt_create, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
-    sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_tids_try, sift_f2d_part_section,
+    CGranuleDesc, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_alloc, pg_free,
+    sift_f2d_alloc_huge, sift_f2d_cache_adopt_and_commit, sift_f2d_cache_room, sift_f2d_mcxt_create,
+    sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_tids_try,
+    sift_f2d_part_section,
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftRows};
 use crate::f2::storage::common::{corrupt_data_err, corrupt_err, oom_err, unsupported_err};
@@ -11,9 +11,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostRel;
 use sift_f2_part::tid::{
-    SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD,
-    SIFT_TID_HASH_VER_V2, SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashSlotV2, TidHashSlotV3,
-    tid_hash_bucket, tid_hash_fp, tid_hash_log2,
+    SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD, SIFT_TID_HASH_VER_V2,
+    SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashSlotV2, TidHashSlotV3, tid_hash_bucket, tid_hash_fp, tid_hash_log2,
 };
 const GRANULE_BITS: u32 = 16;
 const GRANULE_MASK: u64 = (1u64 << GRANULE_BITS) - 1;
@@ -57,12 +56,7 @@ pub fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
         core::mem::size_of::<TidHashSlotV2>() as u64
     }
 }
-pub unsafe fn sift_tid_hash_alloc(
-    nrows: u64,
-    ng: u32,
-    rpack: bool,
-    len: *mut u64,
-) -> *mut TidHashHdr {
+pub unsafe fn sift_tid_hash_alloc(nrows: u64, ng: u32, rpack: bool, len: *mut u64) -> *mut TidHashHdr {
     unsafe {
         let log2_buckets = tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD).min(30);
         let nb = 1u64 << log2_buckets;
@@ -81,11 +75,7 @@ pub unsafe fn sift_tid_hash_alloc(
         let hdr = hdr.cast::<TidHashHdr>();
         let h = TidHashHdr {
             magic: SIFT_TID_HASH_MAGIC,
-            version: if v3 {
-                SIFT_TID_HASH_VER_V3
-            } else {
-                SIFT_TID_HASH_VER_V2
-            },
+            version: if v3 { SIFT_TID_HASH_VER_V3 } else { SIFT_TID_HASH_VER_V2 },
             flags: if rpack { SIFT_TID_HASH_FLAG_RPACK } else { 0 },
             log2_buckets,
             nrows: nrows as u32,
@@ -139,22 +129,9 @@ pub unsafe extern "C" fn sift_tid_hash_build(
         }
         let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
         for g in 0..(ng as usize) {
-            for (r, &tid) in tids
-                .iter()
-                .enumerate()
-                .take(gs[g + 1] as usize)
-                .skip(gs[g] as usize)
-            {
+            for (r, &tid) in tids.iter().enumerate().take(gs[g + 1] as usize).skip(gs[g] as usize) {
                 let b = tid_hash_bucket(tid, h.log2_buckets) as usize;
-                push_tid_slot(
-                    is_v3,
-                    start,
-                    slots_base,
-                    b,
-                    r as u32,
-                    g as u32,
-                    tid_hash_fp(tid),
-                );
+                push_tid_slot(is_v3, start, slots_base, b, r as u32, g as u32, tid_hash_fp(tid));
             }
         }
         restore_offsets(start);
@@ -177,31 +154,17 @@ unsafe fn push_tid_slot(
         if is_v3 {
             ptr::write(
                 slots_base.cast::<TidHashSlotV3>().add(pos),
-                TidHashSlotV3 {
-                    row_idx,
-                    granule_id,
-                    fp16,
-                    pad: 0,
-                },
+                TidHashSlotV3 { row_idx, granule_id, fp16, pad: 0 },
             );
         } else {
             ptr::write(
                 slots_base.cast::<TidHashSlotV2>().add(pos),
-                TidHashSlotV2 {
-                    row_idx,
-                    fp16,
-                    granule_id: granule_id as u16,
-                },
+                TidHashSlotV2 { row_idx, fp16, granule_id: granule_id as u16 },
             );
         }
     }
 }
-pub unsafe extern "C" fn sift_tid_hash_build_begin(
-    b: *mut CTidHashBuild,
-    nrows: u64,
-    ng: u32,
-    len: *mut u64,
-) {
+pub unsafe extern "C" fn sift_tid_hash_build_begin(b: *mut CTidHashBuild, nrows: u64, ng: u32, len: *mut u64) {
     unsafe {
         let hdr = sift_tid_hash_alloc(nrows, ng, false, len);
         let cap = (nrows.max(1)) as usize;
@@ -224,11 +187,8 @@ pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *c
             return;
         }
         let br = &mut *b;
-        let (log2_b, start, ts) = (
-            (&*br.hdr).log2_buckets,
-            br.hdr.add(1).cast::<u32>(),
-            sift_pg_base::guard::opt_slice(tids, n as usize),
-        );
+        let (log2_b, start, ts) =
+            ((&*br.hdr).log2_buckets, br.hdr.add(1).cast::<u32>(), sift_pg_base::guard::opt_slice(tids, n as usize));
         let start = sift_pg_base::guard::opt_slice_mut(start, (1usize << log2_b) + 1);
         for &tid in ts {
             let p = br.pos as usize;
@@ -255,11 +215,7 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
         for k in 0..(nb as usize) {
             start[k + 1] += start[k];
         }
-        let gslice = if ng == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(dir, ng as usize)
-        };
+        let gslice = if ng == 0 { &[] } else { sift_pg_base::guard::opt_slice(dir, ng as usize) };
         let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
         for (g, gd) in gslice.iter().enumerate() {
             for p in gd.row_base..(gd.row_base + u64::from(gd.nrows)) {
@@ -294,15 +250,11 @@ unsafe fn read_hdr_impl(
         )
     }?;
     if hdr.magic == SIFT_TID_HASH_MAGIC && hdr.version == 1 {
-        return Err(unsupported_err(
-            "sift: TID hash v1 is retired",
-            "REINDEX the index to rebuild it in Format 2.3.",
-        ));
+        return Err(unsupported_err("sift: TID hash v1 is retired", "REINDEX the index to rebuild it in Format 2.3."));
     }
     let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
-    let expect_len = (core::mem::size_of::<TidHashHdr>() as u64)
-        + ((1u64 << hdr.log2_buckets.min(31)) + 1) * 4
-        + nrows * slot_bytes;
+    let expect_len =
+        (core::mem::size_of::<TidHashHdr>() as u64) + ((1u64 << hdr.log2_buckets.min(31)) + 1) * 4 + nrows * slot_bytes;
     if hdr.magic != SIFT_TID_HASH_MAGIC
         || (hdr.version != SIFT_TID_HASH_VER_V2 && hdr.version != SIFT_TID_HASH_VER_V3)
         || u64::from(hdr.nrows) != nrows
@@ -310,9 +262,7 @@ unsafe fn read_hdr_impl(
         || hdr.log2_buckets > 30
         || unsafe { &*se }.len != expect_len
     {
-        return Err(corrupt_err(
-            "sift: an address hash directory is not the size of its part",
-        ));
+        return Err(corrupt_err("sift: an address hash directory is not the size of its part"));
     }
     Ok(hdr)
 }

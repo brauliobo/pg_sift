@@ -27,11 +27,7 @@ pub const fn radix_test_gen_row(seed: u64, groups: u32, mode: u32, r: u64) -> Ra
     let id = (x % g) + 1;
     let shift = ((x >> 40) % 40) as u32;
     let v = (y as i64) >> shift;
-    let d = if mode == MODE_UNGROUPED {
-        (y % (g * 4)) + 1
-    } else {
-        ((y >> 7) % 50) + 1
-    };
+    let d = if mode == MODE_UNGROUPED { (y % (g * 4)) + 1 } else { ((y >> 7) % 50) + 1 };
     RadixGenRow { id, v, d }
 }
 
@@ -83,9 +79,7 @@ pub fn radix_test_verify(
             g
         })
         .collect();
-    sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| {
-        a.id.cmp(&b.id).then_with(|| a.d.cmp(&b.d))
-    });
+    sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| a.id.cmp(&b.id).then_with(|| a.d.cmp(&b.d)));
 
     let bad = if mode == MODE_UNGROUPED {
         let total: i64 = got.iter().map(|r| r.cnt).sum();
@@ -239,20 +233,12 @@ pub fn reduce_unit_zones(zones: &[UnitZoneEntry], desc: bool, nulls_first: bool)
         }
         if z.vals {
             let cand = if desc { z.max } else { z.min };
-            best = if have {
-                if desc { best.max(cand) } else { best.min(cand) }
-            } else {
-                cand
-            };
+            best = if have { if desc { best.max(cand) } else { best.min(cand) } } else { cand };
             have = true;
         }
         if z.loose > 0 {
             let cand = if desc { z.lmax } else { z.lmin };
-            best = if have {
-                if desc { best.max(cand) } else { best.min(cand) }
-            } else {
-                cand
-            };
+            best = if have { if desc { best.max(cand) } else { best.min(cand) } } else { cand };
             have = true;
         }
     }
@@ -275,20 +261,12 @@ pub const fn stream_units_arena_cap(
         return blcksz;
     }
     let raw = if has_hdr {
-        if part_ref_bytes > hov {
-            part_ref_bytes - hov
-        } else {
-            blcksz
-        }
+        if part_ref_bytes > hov { part_ref_bytes - hov } else { blcksz }
     } else {
         let mn = fixed_base.saturating_add(plan_window).saturating_add(hov);
         let sp = budget.saturating_sub(mn);
         let quarter = sp / 4;
-        if quarter < max_arena {
-            quarter
-        } else {
-            max_arena
-        }
+        if quarter < max_arena { quarter } else { max_arena }
     };
     let aligned = (raw / blcksz) * blcksz;
     if aligned > blcksz { aligned } else { blcksz }
@@ -298,13 +276,7 @@ pub const fn stream_units_arena_cap(
 /// order and rewrites each record's `start` field sequentially in `dst`.
 ///
 /// `src` and `dst` must both have length `nrefs * stride` where `stride >= 32`.
-pub fn sort_and_reindex_stream_units(
-    src: &[u8],
-    dst: &mut [u8],
-    stride: usize,
-    nrefs: usize,
-    desc: bool,
-) {
+pub fn sort_and_reindex_stream_units(src: &[u8], dst: &mut [u8], stride: usize, nrefs: usize, desc: bool) {
     if nrefs == 0 || stride < 32 || src.len() < nrefs * stride || dst.len() < nrefs * stride {
         return;
     }
@@ -339,12 +311,7 @@ pub fn sort_and_reindex_stream_units(
         let d_off = out_i * stride;
         dst[d_off..d_off + stride].copy_from_slice(&src[s_off..s_off + stride]);
         dst[d_off..d_off + 4].copy_from_slice(&start.to_ne_bytes());
-        let ngran = u32::from_ne_bytes([
-            src[s_off + 16],
-            src[s_off + 17],
-            src[s_off + 18],
-            src[s_off + 19],
-        ]);
+        let ngran = u32::from_ne_bytes([src[s_off + 16], src[s_off + 17], src[s_off + 18], src[s_off + 19]]);
         start = start.wrapping_add(ngran);
     }
 }
@@ -392,22 +359,13 @@ pub fn split_batch_mask_half(
 
 /// Computes the capped presize slot count for `par_lpresize`.
 #[inline]
-pub const fn par_presize_slots(
-    budget: u64,
-    dist_budget: u64,
-    slot_entry_bytes: u64,
-    n: u64,
-) -> u32 {
+pub const fn par_presize_slots(budget: u64, dist_budget: u64, slot_entry_bytes: u64, n: u64) -> u32 {
     if budget <= dist_budget || slot_entry_bytes == 0 {
         return 0;
     }
     let rm = (budget - dist_budget) / 4 / slot_entry_bytes;
     let m = if n < rm { n } else { rm };
-    if m > u32::MAX as u64 {
-        u32::MAX
-    } else {
-        m as u32
-    }
+    if m > u32::MAX as u64 { u32::MAX } else { m as u32 }
 }
 
 /// Computes parallel `read_rows` estimate (`src/agg/par/path_pg.c`).
@@ -485,12 +443,7 @@ pub fn par_scan_and_serial_ms(
 ) -> (f64, f64) {
     let rms = rr * 2000.0 / 1e6 * rscale;
     let scan_ms = (tups * (15.0 + tq) + pr * (ns + ens)) / 1e6 + rms;
-    let serial_ms = scan_ms
-        + if groups >= COLD_GROUPS {
-            pr * cold_ns_val / 1e6
-        } else {
-            0.0
-        };
+    let serial_ms = scan_ms + if groups >= COLD_GROUPS { pr * cold_ns_val / 1e6 } else { 0.0 };
     (scan_ms, serial_ms)
 }
 
@@ -554,11 +507,7 @@ pub fn par_unnest_threads_ok(
             return false;
         }
     }
-    for ((&k, &typid), &bad) in agg_kinds
-        .iter()
-        .zip(agg_typids.iter())
-        .zip(agg_disallowed.iter())
-    {
+    for ((&k, &typid), &bad) in agg_kinds.iter().zip(agg_typids.iter()).zip(agg_disallowed.iter()) {
         if bad {
             return false;
         }

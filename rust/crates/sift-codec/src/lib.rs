@@ -25,17 +25,13 @@ pub mod policy;
 use sift_abi::SiftStatus;
 use sift_host::{Host, SiftError};
 
-pub use blob::{
-    CC_STRS_MAGIC, decode_bits, decode_strs, encode_bits, encode_strs, strs_total_bytes,
-};
+pub use blob::{CC_STRS_MAGIC, decode_bits, decode_strs, encode_bits, encode_strs, strs_total_bytes};
 pub use chunk::{CcChunk, CcInfo, CcKind, CcTag, encode_chunk};
 pub use float::{AlpChunk, AlpRd, alprd_trailing_zeros, est_alp, est_alprd};
-pub use fsst::{
-    FSST_BUCKETS, FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable,
-};
+pub use fsst::{FSST_BUCKETS, FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable};
 pub use policy::{
-    CcAlg, CcMode, CcPolicy, CcScan, CcScanSum, cc_tag_bit, policy_for_columns, scan_lz4,
-    scan_terms, validate_policy_list,
+    CcAlg, CcMode, CcPolicy, CcScan, CcScanSum, cc_tag_bit, policy_for_columns, scan_lz4, scan_terms,
+    validate_policy_list,
 };
 
 /// `0xC5` chunk wire constants (`src/col/hll.h`).
@@ -54,10 +50,8 @@ pub(crate) const CC_ALP_EMAX_F4: usize = 10;
 pub const CC_UPGRADE_HINT: &str = "Install, on every node that reads the index, the pg_sift release that wrote it (built with lz4 and zstd when a compression algorithm is missing).";
 
 /// Exact decimal powers of 10 as IEEE-754 `f64` (`sift_cc_p10`).
-pub const P10_F8: [f64; 19] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
-    1e17, 1e18,
-];
+pub const P10_F8: [f64; 19] =
+    [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18];
 
 /// Exact decimal powers of 10 as IEEE-754 `f32` (`sift_cc_p10f`).
 pub const P10_F4: [f32; 11] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10];
@@ -68,11 +62,7 @@ pub const P10_F4: [f32; 11] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9,
 /// NaN above `+Inf`.
 #[inline]
 pub const fn f8_key(f: f64) -> i64 {
-    let b: u64 = if f.is_nan() {
-        0x7FF8_0000_0000_0000
-    } else {
-        f.to_bits()
-    };
+    let b: u64 = if f.is_nan() { 0x7FF8_0000_0000_0000 } else { f.to_bits() };
     let mask = ((b as i64) >> 63) as u64 >> 1;
     (b ^ mask) as i64
 }
@@ -96,9 +86,7 @@ const HASH_K3: u64 = 0x27D4_EB2F_1656_67C5;
 
 #[inline]
 fn hash_mix(h: u64, w: u64) -> u64 {
-    h.wrapping_add(w.wrapping_mul(HASH_K2))
-        .rotate_left(31)
-        .wrapping_mul(HASH_K1)
+    h.wrapping_add(w.wrapping_mul(HASH_K2)).rotate_left(31).wrapping_mul(HASH_K1)
 }
 
 #[inline]
@@ -109,9 +97,7 @@ fn hash_load_tail(p: &[u8]) -> u64 {
         let hi = u32::from_le_bytes([p[n - 4], p[n - 3], p[n - 2], p[n - 1]]);
         u64::from(lo) | (u64::from(hi) << (8 * (n - 4)))
     } else {
-        u64::from(p[0])
-            | (u64::from(p[n / 2]) << (8 * (n / 2)))
-            | (u64::from(p[n - 1]) << (8 * (n - 1)))
+        u64::from(p[0]) | (u64::from(p[n / 2]) << (8 * (n / 2))) | (u64::from(p[n - 1]) << (8 * (n - 1)))
     }
 }
 
@@ -164,14 +150,8 @@ pub fn colz_bound(alg: CcAlg, n: usize) -> usize {
     match alg {
         CcAlg::Lz4 => n.saturating_add(n / 255).saturating_add(16),
         CcAlg::Zstd => {
-            let margin = if n < 128 * 1024 {
-                (128 * 1024 - n) >> 11
-            } else {
-                0
-            };
-            n.saturating_add(n >> 8)
-                .saturating_add(margin)
-                .saturating_add(64)
+            let margin = if n < 128 * 1024 { (128 * 1024 - n) >> 11 } else { 0 };
+            n.saturating_add(n >> 8).saturating_add(margin).saturating_add(64)
         }
         _ => 0,
     }
@@ -191,20 +171,11 @@ pub fn colz_available<H: Host>(host: &H, alg: CcAlg) -> bool {
 pub(crate) fn check_policy_host<H: Host>(pol: CcPolicy, host: &H) -> Result<(), SiftError> {
     if matches!(pol.mode, CcMode::Layer) && !colz_available(host, pol.alg) {
         let (name, hint) = if pol.alg == CcAlg::Lz4 {
-            (
-                "lz4",
-                "Install the library and rebuild without SIFT_NO_LZ4.",
-            )
+            ("lz4", "Install the library and rebuild without SIFT_NO_LZ4.")
         } else {
-            (
-                "zstd",
-                "Install the library and rebuild without SIFT_NO_ZSTD.",
-            )
+            ("zstd", "Install the library and rebuild without SIFT_NO_ZSTD.")
         };
-        return Err(SiftError::unsupported(
-            format!("compression {name} is not available in this build"),
-            hint,
-        ));
+        return Err(SiftError::unsupported(format!("compression {name} is not available in this build"), hint));
     }
     Ok(())
 }
@@ -234,20 +205,12 @@ pub(crate) fn colz_compress_into<H: Host>(
     }
 }
 
-pub(crate) fn colz_decompress<H: Host>(
-    host: &H,
-    alg: CcAlg,
-    src: &[u8],
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
+pub(crate) fn colz_decompress<H: Host>(host: &H, alg: CcAlg, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
     let res = match alg {
         CcAlg::Lz4 => host.lz4_decompress(src, dst),
         CcAlg::Zstd => host.zstd_decompress(src, dst),
         _ => {
-            return Err(SiftError::unsupported(
-                format!("unknown compression algorithm {alg:?}"),
-                CC_UPGRADE_HINT,
-            ));
+            return Err(SiftError::unsupported(format!("unknown compression algorithm {alg:?}"), CC_UPGRADE_HINT));
         }
     };
     match res {

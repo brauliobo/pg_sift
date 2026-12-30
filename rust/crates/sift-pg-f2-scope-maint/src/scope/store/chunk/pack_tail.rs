@@ -3,15 +3,13 @@ use crate::f2::scope::common::SEC_SCOPE_COW_MM;
 use crate::scope::store::chunk::em::sift_rs_f2b_em_pack;
 use crate::scope::store::chunk::opt_pack::{sift_rs_f2b_pack_opt_dir, sift_rs_f2b_pack_route_subs};
 use crate::scope::store::chunk::pack::{
-    SIFT_SCOPE_DERIVED_LEVEL, sift_f2b_hook_opt_stats_set, sift_f2b_hook_write_at_or_si,
-    sift_f2b_hook_write_stopped, small_stream, stream_level,
+    SIFT_SCOPE_DERIVED_LEVEL, sift_f2b_hook_opt_stats_set, sift_f2b_hook_write_at_or_si, sift_f2b_hook_write_stopped,
+    small_stream, stream_level,
 };
 use crate::scope::store::chunk::pack_main::out_len_of;
 use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
 use crate::scope::store::chunk::part_plan::CSiftScopeSecEntry;
-use crate::scope::store::chunk::planes_io::{
-    sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
-};
+use crate::scope::store::chunk::planes_io::{sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused};
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange, CScopeSubChunk, CScopeSubIndexPatch,
 };
@@ -46,30 +44,18 @@ fn pack_aux_subs(
         return Ok(false);
     }
     *out_off = out_len_of(out);
-    let level = if has_mark && !small_stream(raw_len) {
-        SIFT_SCOPE_DERIVED_LEVEL
-    } else {
-        stream_level(raw_len)
-    };
+    let level = if has_mark && !small_stream(raw_len) { SIFT_SCOPE_DERIVED_LEVEL } else { stream_level(raw_len) };
     let mut patch = CScopeSubIndexPatch::default();
     let mut plen = 0u64;
     let mut eb = SiftErrBuf::default();
-    let (oo, ol, os, orl) = if old_ctree.is_null() {
-        (0, 0, 0, 0)
-    } else {
-        (old_off, old_len, old_start, old_raw_len)
-    };
+    let (oo, ol, os, orl) = if old_ctree.is_null() { (0, 0, 0, 0) } else { (old_off, old_len, old_start, old_raw_len) };
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             crate::scope::store::pack_par_opt::sift_rs_f2b_pack_or_reuse_subs(
                 raw_obj,
                 start,
                 raw_len,
-                if spans.is_empty() {
-                    ptr::null()
-                } else {
-                    spans.as_ptr()
-                },
+                if spans.is_empty() { ptr::null() } else { spans.as_ptr() },
                 spans.len() as u32,
                 level,
                 out,
@@ -139,11 +125,8 @@ pub(crate) fn pack_tail_and_patch(
         let mut dict_len = 0u64;
         let stopped = || sift_f2b_hook_write_stopped(&*out);
         if route_raw_len > 0 && has_mark && !stopped() {
-            let r_lvl = if !small_stream(route_raw_len) {
-                SIFT_SCOPE_DERIVED_LEVEL
-            } else {
-                stream_level(route_raw_len)
-            };
+            let r_lvl =
+                if !small_stream(route_raw_len) { SIFT_SCOPE_DERIVED_LEVEL } else { stream_level(route_raw_len) };
             sift_rs_f2b_pack_route_subs(
                 raw_obj,
                 dir.as_ptr(),
@@ -166,12 +149,7 @@ pub(crate) fn pack_tail_and_patch(
                 } else {
                     oct.tail_start
                 };
-                (
-                    oct.hdr.reserved[0],
-                    oct.hdr.reserved[1],
-                    oct.route_start,
-                    end_r - oct.route_start,
-                )
+                (oct.hdr.reserved[0], oct.hdr.reserved[1], oct.route_start, end_r - oct.route_start)
             } else {
                 (0, 0, 0, 0)
             };
@@ -199,44 +177,41 @@ pub(crate) fn pack_tail_and_patch(
             cth.reserved[0] = roff;
             cth.reserved[1] = rlen;
         }
-        let mut pack_opt_rng = |rng: &mut CScopePackedRange,
-                                magic: u32,
-                                old_r: Option<CScopePackedRange>|
-         -> Result<(), SiftError> {
-            if rng.raw_len == 0 || stopped() {
-                return Ok(());
-            }
-            let lvl = if has_mark && !small_stream(rng.raw_len) {
-                SIFT_SCOPE_DERIVED_LEVEL
-            } else {
-                stream_level(rng.raw_len)
+        let mut pack_opt_rng =
+            |rng: &mut CScopePackedRange, magic: u32, old_r: Option<CScopePackedRange>| -> Result<(), SiftError> {
+                if rng.raw_len == 0 || stopped() {
+                    return Ok(());
+                }
+                let lvl = if has_mark && !small_stream(rng.raw_len) {
+                    SIFT_SCOPE_DERIVED_LEVEL
+                } else {
+                    stream_level(rng.raw_len)
+                };
+                let (obo, obl, oro, orl) =
+                    old_r.map(|d| (d.blob_off, d.blob_len, d.raw_off, d.raw_len)).unwrap_or((0, 0, 0, 0));
+                let mut patch = CScopeSubIndexPatch::default();
+                crate::scope::store::pack_par_opt::sift_rs_f2b_pack_opt_subs(
+                    raw_obj,
+                    rng.raw_off,
+                    rng.raw_len,
+                    opt_dir_rng as *const CScopePackedRange,
+                    magic,
+                    lvl,
+                    out,
+                    old_ctree,
+                    obo,
+                    obl,
+                    oro,
+                    orl,
+                    &mut rng.blob_off,
+                    &mut patch,
+                    &mut rng.blob_len,
+                )?;
+                if !patch.index.is_null() {
+                    patches.push(patch);
+                }
+                Ok(())
             };
-            let (obo, obl, oro, orl) = old_r
-                .map(|d| (d.blob_off, d.blob_len, d.raw_off, d.raw_len))
-                .unwrap_or((0, 0, 0, 0));
-            let mut patch = CScopeSubIndexPatch::default();
-            crate::scope::store::pack_par_opt::sift_rs_f2b_pack_opt_subs(
-                raw_obj,
-                rng.raw_off,
-                rng.raw_len,
-                opt_dir_rng as *const CScopePackedRange,
-                magic,
-                lvl,
-                out,
-                old_ctree,
-                obo,
-                obl,
-                oro,
-                orl,
-                &mut rng.blob_off,
-                &mut patch,
-                &mut rng.blob_len,
-            )?;
-            if !patch.index.is_null() {
-                patches.push(patch);
-            }
-            Ok(())
-        };
         let old_dset = (!old_ctree.is_null()).then(|| (*old_ctree).dset_stream);
         let old_lazy = (!old_ctree.is_null()).then(|| (*old_ctree).lazy_groups);
         pack_opt_rng(dset_rng, SIFT_OPT_STREAM_MAGIC_DSET, old_dset)?;
@@ -283,41 +258,17 @@ pub(crate) fn pack_tail_and_patch(
         } else {
             let oct = &*old_ctree;
             (
-                (
-                    oct.em_off,
-                    oct.em_len,
-                    oct.em_start,
-                    oct.route_start - oct.em_start,
-                ),
-                (
-                    oct.dict_off,
-                    oct.dict_len,
-                    oct.dict_start,
-                    oct.em_start - oct.dict_start,
-                ),
+                (oct.em_off, oct.em_len, oct.em_start, oct.route_start - oct.em_start),
+                (oct.dict_off, oct.dict_len, oct.dict_start, oct.em_start - oct.dict_start),
             )
         };
         if em_raw_len > 0 && has_mark {
             em_off = out_len_of(out);
-            em_len = sift_rs_f2b_em_pack(
-                raw_obj,
-                em_start,
-                em_raw_len,
-                em_sec_len,
-                pair_data,
-                old_ctree.cast(),
-                out,
-            )?;
+            em_len = sift_rs_f2b_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, pair_data, old_ctree.cast(), out)?;
         } else if !pack_aux_region(em_start, em_raw_len, old_em_quad, &mut em_off, &mut em_len)? {
             return Ok(false);
         }
-        if !pack_aux_region(
-            dict_start,
-            dict_raw_len,
-            old_dict_quad,
-            &mut dict_off,
-            &mut dict_len,
-        )? {
+        if !pack_aux_region(dict_start, dict_raw_len, old_dict_quad, &mut dict_off, &mut dict_len)? {
             return Ok(false);
         }
         if monthmap.raw_len > 0 {
@@ -325,10 +276,7 @@ pub(crate) fn pack_tail_and_patch(
             let mut reused_mm = false;
             if has_mark_reused && !old_ctree.is_null() {
                 let oct = &*old_ctree;
-                if !oct.cow.is_null()
-                    && oct.monthmap.raw_len == monthmap.raw_len
-                    && oct.monthmap.blob_len > 0
-                {
+                if !oct.cow.is_null() && oct.monthmap.raw_len == monthmap.raw_len && oct.monthmap.blob_len > 0 {
                     let same = crate::cube::pool::sift_scpool_find_source(
                         raw_obj.cast(),
                         monthmap.raw_off,
@@ -380,12 +328,7 @@ pub(crate) fn pack_tail_and_patch(
                 if !patch.index.is_null() {
                     patches.push(patch);
                 }
-                sift_f2b_hook_write_mark(
-                    out,
-                    monthmap.blob_off,
-                    monthmap.blob_len,
-                    SEC_SCOPE_COW_MM,
-                )?;
+                sift_f2b_hook_write_mark(out, monthmap.blob_off, monthmap.blob_len, SEC_SCOPE_COW_MM)?;
             }
             sift_f2b_hook_write_at_or_si(
                 out,
@@ -398,43 +341,19 @@ pub(crate) fn pack_tail_and_patch(
         let patch_at = |off: u64, ptr_data: *const c_void, plen: u64| -> Result<(), SiftError> {
             sift_f2b_hook_write_at_or_si(out, off, ptr_data.cast(), plen)
         };
-        patch_at(
-            hdr_off,
-            core::ptr::from_ref(cth).cast(),
-            size_of::<CScopeChunkTreeHdr>() as u64,
-        )?;
-        patch_at(
-            chunks_off,
-            chunks.as_ptr().cast(),
-            core::mem::size_of_val(chunks) as u64,
-        )?;
+        patch_at(hdr_off, core::ptr::from_ref(cth).cast(), size_of::<CScopeChunkTreeHdr>() as u64)?;
+        patch_at(chunks_off, chunks.as_ptr().cast(), core::mem::size_of_val(chunks) as u64)?;
         patch_at(em_meta_off, (&raw const em_off).cast(), 8)?;
         patch_at(em_meta_off + 8, (&raw const em_len).cast(), 8)?;
         patch_at(dict_meta_off, (&raw const dict_off).cast(), 8)?;
         patch_at(dict_meta_off + 8, (&raw const dict_len).cast(), 8)?;
-        patch_at(
-            dset_meta_off,
-            core::ptr::from_ref(dset_rng).cast(),
-            size_of::<CScopePackedRange>() as u64,
-        )?;
-        patch_at(
-            lazy_meta_off,
-            core::ptr::from_ref(lazy_rng).cast(),
-            size_of::<CScopePackedRange>() as u64,
-        )?;
+        patch_at(dset_meta_off, core::ptr::from_ref(dset_rng).cast(), size_of::<CScopePackedRange>() as u64)?;
+        patch_at(lazy_meta_off, core::ptr::from_ref(lazy_rng).cast(), size_of::<CScopePackedRange>() as u64)?;
         if cth.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT {
-            patch_at(
-                opt_dir_meta_off,
-                core::ptr::from_ref(opt_dir_rng).cast(),
-                size_of::<CScopePackedRange>() as u64,
-            )?;
+            patch_at(opt_dir_meta_off, core::ptr::from_ref(opt_dir_rng).cast(), size_of::<CScopePackedRange>() as u64)?;
         }
         for p in patches.iter() {
-            patch_at(
-                p.idx_off,
-                p.index.cast(),
-                u64::from(p.nsub) * (size_of::<CScopeSubChunk>() as u64),
-            )?;
+            patch_at(p.idx_off, p.index.cast(), u64::from(p.nsub) * (size_of::<CScopeSubChunk>() as u64))?;
         }
         #[cfg(feature = "testing")]
         {

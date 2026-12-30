@@ -1,15 +1,13 @@
 use crate::abi::ws::{sift_host_current_mcxt, sift_r3_mcxt_delete};
 use crate::c::sift_host_hash_bytes_ext;
-use crate::common::{
-    alloc_in_typed, alloc_zero_in_typed, allocset_create, palloc_typed, palloc0_typed, pg_free,
-};
+use crate::common::{alloc_in_typed, alloc_zero_in_typed, allocset_create, palloc_typed, palloc0_typed, pg_free};
 use crate::core::{SiftCValsC, SiftColBatchC};
 use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
 use crate::scan::gorder::{gmem_ranges_impl, gord_mem_text_impl, gorder_cx_impl};
 use crate::scan::{
-    ColGOrdMemC, ColMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, bit_test,
-    cache_create_in_try, cbatch_dead, cgord_mem_cap, collate_is_c, gkept_fail_hook_try,
-    gkept_register, gkept_stat_bump, mcxt_parent, rel_locator_from_src, sift_cache_adopt_in,
+    ColGOrdMemC, ColMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, bit_test, cache_create_in_try, cbatch_dead,
+    cgord_mem_cap, collate_is_c, gkept_fail_hook_try, gkept_register, gkept_stat_bump, mcxt_parent,
+    rel_locator_from_src, sift_cache_adopt_in,
 };
 use crate::wbuf::{SiftCWbufTokenC, cache_create_context_try, mcxt_mem_allocated};
 use core::cell::Cell;
@@ -99,17 +97,10 @@ sift_pg_base::pg_backend_local! {
     };
 }
 #[inline]
-pub(crate) unsafe fn gord_mem_batch(
-    src: *const crate::abi::src::SiftColSourceC,
-    i: c_int,
-) -> *const SiftColBatchC {
+pub(crate) unsafe fn gord_mem_batch(src: *const crate::abi::src::SiftColSourceC, i: c_int) -> *const SiftColBatchC {
     unsafe {
         let nmem: c_int = (*src).nmem;
-        if i < nmem {
-            (*(*src).mem.add(i as usize)).b
-        } else {
-            *(*src).gb.add((i - nmem) as usize)
-        }
+        if i < nmem { (*(*src).mem.add(i as usize)).b } else { *(*src).gb.add((i - nmem) as usize) }
     }
 }
 pub(crate) unsafe fn gord_mem_rows_impl(src: *const crate::abi::src::SiftColSourceC) -> u64 {
@@ -144,11 +135,7 @@ unsafe fn gord_collect(
             let bcols = bv.cols();
             let v = &bcols[leaf as usize];
             let tids = bv.tids();
-            let start = if !cov.is_null() {
-                *cov.add(i as usize)
-            } else {
-                0
-            };
+            let start = if !cov.is_null() { *cov.add(i as usize) } else { 0 };
             for r in start..(bv.rows() as u32) {
                 if cbatch_dead(b, r) {
                     continue;
@@ -170,10 +157,7 @@ unsafe fn gord_collect(
                     *pn.add(*nn as usize) = GOrdPairC { key: 0, tid: kr };
                     *nn += 1;
                 } else {
-                    *pv.add(*nv as usize) = GOrdPairC {
-                        key: *v.key.add(r as usize),
-                        tid: kr,
-                    };
+                    *pv.add(*nv as usize) = GOrdPairC { key: *v.key.add(r as usize), tid: kr };
                     *nv += 1;
                 }
             }
@@ -212,10 +196,7 @@ pub(crate) unsafe fn gord_mem_make_impl(
         Ok(g)
     }
 }
-pub(crate) unsafe fn alloc_pair_scratch(
-    nv: usize,
-    nn: usize,
-) -> Result<(*mut GOrdPairC, *mut GOrdPairC), SiftError> {
+pub(crate) unsafe fn alloc_pair_scratch(nv: usize, nn: usize) -> Result<(*mut GOrdPairC, *mut GOrdPairC), SiftError> {
     unsafe {
         let pv = palloc_typed::<GOrdPairC>(nv + 1)?;
         let pn = palloc_typed::<GOrdPairC>(nn + 1)?;
@@ -225,16 +206,7 @@ pub(crate) unsafe fn alloc_pair_scratch(
 pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
     src: *const crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
-) -> Result<
-    (
-        c_int,
-        *mut *const SiftColBatchC,
-        *mut u32,
-        c_int,
-        *mut SiftCWbufTokenC,
-    ),
-    SiftError,
-> {
+) -> Result<(c_int, *mut *const SiftColBatchC, *mut u32, c_int, *mut SiftCWbufTokenC), SiftError> {
     unsafe {
         let nmem: c_int = (*src).nmem;
         let mem: *const ColMemC = (*src).mem;
@@ -263,17 +235,7 @@ unsafe fn gord_mem_num(
         let n = gord_mem_rows_impl(src) as usize;
         let (pv, pn) = alloc_pair_scratch(n, n)?;
         let (mut nv, mut nn) = (0u32, 0u32);
-        if !gord_collect(
-            src,
-            leaf,
-            gleaf,
-            gval,
-            ptr::null(),
-            pv,
-            &mut nv,
-            pn,
-            &mut nn,
-        ) {
+        if !gord_collect(src, leaf, gleaf, gval, ptr::null(), pv, &mut nv, pn, &mut nn) {
             pg_free(pv);
             pg_free(pn);
             return Ok(false);
@@ -300,11 +262,7 @@ fn gkept_victim() -> *mut GOrdKept {
 }
 fn gpart_used() -> u64 {
     let p = GPART.load(Ordering::Relaxed);
-    if p.is_null() {
-        u64::MAX
-    } else {
-        unsafe { (*p).used }
-    }
+    if p.is_null() { u64::MAX } else { unsafe { (*p).used } }
 }
 unsafe fn gkept_drop(k: *mut GOrdKept) {
     unsafe {
@@ -341,11 +299,7 @@ unsafe fn gkept_context() -> Result<*mut HostMemCtx, SiftError> {
 }
 pub unsafe extern "C" fn sift_rs_gkept_oldest() -> u64 {
     let victim = gkept_victim();
-    let v_used = if victim.is_null() {
-        u64::MAX
-    } else {
-        unsafe { (*victim).used }
-    };
+    let v_used = if victim.is_null() { u64::MAX } else { unsafe { (*victim).used } };
     v_used.min(gpart_used())
 }
 pub unsafe extern "C" fn sift_rs_gkept_evict_pick(evicted: *mut bool) -> *mut HostMemCtx {
@@ -366,11 +320,7 @@ pub unsafe extern "C" fn sift_rs_gkept_evict_pick(evicted: *mut bool) -> *mut Ho
             (*victim).kept = false;
             gkept_stat_bump(3);
             *evicted = true;
-            return if (*victim).refs == 0 {
-                (*victim).cx
-            } else {
-                ptr::null_mut()
-            };
+            return if (*victim).refs == 0 { (*victim).cx } else { ptr::null_mut() };
         }
         *evicted = false;
         ptr::null_mut()
@@ -391,11 +341,7 @@ pub(crate) unsafe fn gkept_use_impl(
 ) -> Result<*mut ColGOrdMemC, SiftError> {
     unsafe {
         let gcx = gorder_cx_impl(src)?;
-        host_result!(sift_host_mcxt_register_cb(
-            gcx,
-            gkept_cb_release,
-            (k as *mut u8).cast()
-        ))?;
+        host_result!(sift_host_mcxt_register_cb(gcx, gkept_cb_release, (k as *mut u8).cast()))?;
         (*k).refs += 1;
         (*k).used = crate::host::sift_cache_tick();
         Ok((*k).g)
@@ -513,16 +459,8 @@ unsafe fn gkept_extend_in(
             }
             if *add.add(b) == 0 && *(*g).bdone.add(b) {
                 if old_len > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        (*g).key.add(old_start),
-                        nkey.add(start),
-                        old_len,
-                    );
-                    sift_pg_base::guard::copy_opt(
-                        (*g).tid.add(old_start),
-                        ntid.add(start),
-                        old_len,
-                    );
+                    sift_pg_base::guard::copy_opt((*g).key.add(old_start), nkey.add(start), old_len);
+                    sift_pg_base::guard::copy_opt((*g).tid.add(old_start), ntid.add(start), old_len);
                 }
                 *nbdone.add(b) = true;
             }
@@ -543,11 +481,7 @@ unsafe fn gkept_extend_in(
         let tot_null = nnull as usize + nn as usize;
         crate::guard::opt_slice_mut(nulls, tot_null).sort_unstable();
         if tot_null > 0 {
-            sift_pg_base::guard::copy_opt(
-                nulls,
-                ntid.add((*g).nvals as usize + nv as usize),
-                tot_null,
-            );
+            sift_pg_base::guard::copy_opt(nulls, ntid.add((*g).nvals as usize + nv as usize), tot_null);
         }
         host_result!(gkept_fail_hook_try())?;
         let (_, ncb, ncn, _nwtok, ntok) = copy_wbuf_cov_and_tokens(src, ncx)?;
@@ -579,18 +513,11 @@ unsafe fn gkept_extend_in(
         Ok(true)
     }
 }
-unsafe fn gkept_extend(
-    src: *mut crate::abi::src::SiftColSourceC,
-    k: *mut GOrdKept,
-) -> Result<bool, SiftError> {
+unsafe fn gkept_extend(src: *mut crate::abi::src::SiftColSourceC, k: *mut GOrdKept) -> Result<bool, SiftError> {
     unsafe {
         let cur = sift_host_current_mcxt();
         let mut ncx = ptr::null_mut();
-        host_result!(cache_create_in_try(
-            cur,
-            c"sift cache write buffer order extension".as_ptr(),
-            &mut ncx
-        ))?;
+        host_result!(cache_create_in_try(cur, c"sift cache write buffer order extension".as_ptr(), &mut ncx))?;
         let tmp = allocset_create(cur, c"sift write buffer order extension scratch")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = gkept_extend_in(src, &mut *k, ncx);

@@ -30,10 +30,7 @@ pub struct EstimateCache {
 impl EstimateCache {
     #[must_use]
     pub const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-            total_bytes: 0,
-        }
+        Self { entries: Vec::new(), total_bytes: 0 }
     }
 
     #[must_use]
@@ -54,11 +51,7 @@ impl EstimateCache {
     /// Returns the oldest LRU tick across all entries, or `u64::MAX` when empty.
     #[must_use]
     pub fn oldest_tick(&self) -> u64 {
-        self.entries
-            .iter()
-            .map(|e| e.tick)
-            .min()
-            .unwrap_or(u64::MAX)
+        self.entries.iter().map(|e| e.tick).min().unwrap_or(u64::MAX)
     }
 
     /// Evicts the least recently used entry, returning `true` if one was removed.
@@ -90,14 +83,7 @@ impl EstimateCache {
 
     /// Inserts or updates `(key, est)` within `limit_bytes` (evicting LRU entries as needed).
     /// Returns `true` if stored, `false` if budget cannot fit the entry.
-    pub fn store(
-        &mut self,
-        key: &[u8],
-        est: EstimateVal,
-        limit_bytes: usize,
-        tick: u64,
-        stress: bool,
-    ) -> bool {
+    pub fn store(&mut self, key: &[u8], est: EstimateVal, limit_bytes: usize, tick: u64, stress: bool) -> bool {
         let need = key.len().saturating_add(ENTRY_OVERHEAD_BYTES);
         if limit_bytes == 0 || need > limit_bytes {
             return false;
@@ -117,12 +103,7 @@ impl EstimateCache {
                 return false;
             }
         }
-        self.entries.push(EstimateEntry {
-            key: key.to_vec(),
-            est,
-            tick,
-            tracked_bytes: need,
-        });
+        self.entries.push(EstimateEntry { key: key.to_vec(), est, tick, tracked_bytes: need });
         self.total_bytes = self.total_bytes.saturating_add(need);
         true
     }

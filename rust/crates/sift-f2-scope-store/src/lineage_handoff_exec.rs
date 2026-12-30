@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::lineage_handoff::{
-    HandoffEventInput, HandoffMapPlanOutput, HandoffPartSlot, V3GenRun, adjust_v3_pdir_offsets,
-    coalesce_v3_part_runs, plan_handoff_map_core, plan_handoff_v3_runs,
+    HandoffEventInput, HandoffMapPlanOutput, HandoffPartSlot, V3GenRun, adjust_v3_pdir_offsets, coalesce_v3_part_runs,
+    plan_handoff_map_core, plan_handoff_v3_runs,
 };
 
 /// Wire size of `ScopeRootV3` (64 bytes).
@@ -158,8 +158,7 @@ pub struct V3RemapFallback {
 pub trait V3HandoffHost {
     type Error;
 
-    fn find_part_dir(&mut self, part_id: u64)
-    -> Result<Option<(u64, V3PartDirEntry)>, Self::Error>;
+    fn find_part_dir(&mut self, part_id: u64) -> Result<Option<(u64, V3PartDirEntry)>, Self::Error>;
     fn read_part_dir(&mut self, off: u64, dst: &mut [u8]) -> Result<(), Self::Error>;
     fn plan_remap_fallback(
         &mut self,
@@ -173,14 +172,8 @@ pub trait V3HandoffHost {
 /// Source of extra added parts / swaps produced by [`execute_plan_handoff_v3`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum V3ExtraSource {
-    Pure {
-        extra_indices: Vec<usize>,
-        nprod: u32,
-        gen_swaps: Vec<(u64, u64)>,
-    },
-    RemapFallback {
-        nprod: u32,
-    },
+    Pure { extra_indices: Vec<usize>, nprod: u32, gen_swaps: Vec<(u64, u64)> },
+    RemapFallback { nprod: u32 },
 }
 
 /// Complete output of [`execute_plan_handoff_v3`].
@@ -228,16 +221,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
     ) {
         let r0 = ((pdir.generation_runs_off - runs_off0) / (V3_RUN_BYTES as u64)) as u32;
         let rcnt = pdir.generation_runs_count as u32;
-        aff.push(V3AffPart {
-            part_id,
-            pidx,
-            pdir,
-            r0,
-            rcnt,
-            local_off: 0,
-            out_off: 0,
-            out_cnt: 0,
-        });
+        aff.push(V3AffPart { part_id, pidx, pdir, r0, rcnt, local_off: 0, out_off: 0, out_cnt: 0 });
         *naff_runs += rcnt;
     }
 
@@ -256,10 +240,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         let mut pdir_buf = [0u8; V3_PDIR_BYTES];
         let mut run_buf = [0u8; V3_RUN_BYTES];
         for pidx in 0..nparts_dir {
-            host.read_part_dir(
-                old_root.directory_off + pidx * (V3_PDIR_BYTES as u64),
-                &mut pdir_buf,
-            )?;
+            host.read_part_dir(old_root.directory_off + pidx * (V3_PDIR_BYTES as u64), &mut pdir_buf)?;
             let Some(pdir) = V3PartDirEntry::decode(&pdir_buf) else {
                 return Ok(None);
             };
@@ -268,10 +249,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
             }
             let mut has_ret = false;
             for r in 0..pdir.generation_runs_count {
-                host.read_part_dir(
-                    pdir.generation_runs_off + r * (V3_RUN_BYTES as u64),
-                    &mut run_buf,
-                )?;
+                host.read_part_dir(pdir.generation_runs_off + r * (V3_RUN_BYTES as u64), &mut run_buf)?;
                 if let Some(run) = decode_v3_run(&run_buf)
                     && run.part_gen != 0
                     && ret_gens.contains(&run.part_gen)
@@ -284,14 +262,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
                 continue;
             }
             seen_pids.insert(pdir.partition_id);
-            push_aff(
-                &mut aff,
-                &mut naff_runs,
-                pdir.partition_id,
-                pidx,
-                pdir,
-                runs_off0,
-            );
+            push_aff(&mut aff, &mut naff_runs, pdir.partition_id, pidx, pdir, runs_off0);
         }
     }
 
@@ -320,16 +291,9 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
     }
 
     let aff_pids: Vec<u64> = aff.iter().map(|a| a.part_id).collect();
-    let aff_ranges: Vec<(usize, usize)> = aff
-        .iter()
-        .map(|a| (a.local_off as usize, a.rcnt as usize))
-        .collect();
+    let aff_ranges: Vec<(usize, usize)> = aff.iter().map(|a| (a.local_off as usize, a.rcnt as usize)).collect();
 
-    let old_aff_live: u64 = runs
-        .iter()
-        .filter(|r| r.part_gen != 0)
-        .map(|r| u64::from(r.granule_count))
-        .sum();
+    let old_aff_live: u64 = runs.iter().filter(|r| r.part_gen != 0).map(|r| u64::from(r.granule_count)).sum();
 
     let (mut emit_runs, emit_cnts, max_gen, extra) = if let Some(v3out) = plan_handoff_v3_runs(
         &aff_pids,
@@ -346,11 +310,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
             runs,
             None,
             v3out.new_max_gen,
-            V3ExtraSource::Pure {
-                extra_indices: v3out.extra_indices,
-                nprod: v3out.nprod,
-                gen_swaps: v3out.gen_swaps,
-            },
+            V3ExtraSource::Pure { extra_indices: v3out.extra_indices, nprod: v3out.nprod, gen_swaps: v3out.gen_swaps },
         )
     } else {
         if naff_runs == 0 {
@@ -366,23 +326,15 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         for (a, &lo) in aff.iter_mut().zip(rm.local_offs.iter()) {
             a.local_off = lo;
         }
-        (
-            rm.emit_runs,
-            Some(rm.emit_cnts),
-            rm.new_max_gen,
-            V3ExtraSource::RemapFallback { nprod: rm.nprod },
-        )
+        (rm.emit_runs, Some(rm.emit_cnts), rm.new_max_gen, V3ExtraSource::RemapFallback { nprod: rm.nprod })
     };
 
     let mut out_aff_r: usize = 0;
     let mut new_aff_live: u64 = 0;
     for (idx, a) in aff.iter_mut().enumerate() {
         a.out_off = out_aff_r as u32;
-        let cnt = emit_cnts
-            .as_ref()
-            .map_or(a.rcnt as usize, |c| c[idx] as usize);
-        let (next_r, added_live) =
-            coalesce_v3_part_runs(&mut emit_runs, a.local_off as usize, cnt, out_aff_r);
+        let cnt = emit_cnts.as_ref().map_or(a.rcnt as usize, |c| c[idx] as usize);
+        let (next_r, added_live) = coalesce_v3_part_runs(&mut emit_runs, a.local_off as usize, cnt, out_aff_r);
         out_aff_r = next_r;
         new_aff_live += added_live;
         a.out_cnt = (out_aff_r as u32) - a.out_off;
@@ -402,8 +354,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         let mut run_offs: Vec<u64> = pdirs.iter().map(|p| p.generation_runs_off).collect();
         let mut run_cnts: Vec<u64> = pdirs.iter().map(|p| p.generation_runs_count).collect();
         let specs: Vec<(u64, u32, u32)> = aff.iter().map(|a| (a.pidx, a.rcnt, a.out_cnt)).collect();
-        run_delta =
-            adjust_v3_pdir_offsets(&mut run_offs, &mut run_cnts, &specs, V3_RUN_BYTES as i64);
+        run_delta = adjust_v3_pdir_offsets(&mut run_offs, &mut run_cnts, &specs, V3_RUN_BYTES as i64);
         for (i, pd) in pdirs.iter_mut().enumerate() {
             pd.generation_runs_off = run_offs[i];
             pd.generation_runs_count = run_cnts[i];
@@ -432,10 +383,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         if a.r0 > prev_run_end {
             let nbytes = ((a.r0 - prev_run_end) as usize) * V3_RUN_BYTES;
             slice_buf.resize(nbytes, 0);
-            host.read_part_dir(
-                runs_off0 + u64::from(prev_run_end) * (V3_RUN_BYTES as u64),
-                &mut slice_buf,
-            )?;
+            host.read_part_dir(runs_off0 + u64::from(prev_run_end) * (V3_RUN_BYTES as u64), &mut slice_buf)?;
             v3_part_dir.extend_from_slice(&slice_buf);
         }
         for r in 0..(a.out_cnt as usize) {
@@ -447,10 +395,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
     if old_nparts > prev_run_end {
         let nbytes = ((old_nparts - prev_run_end) as usize) * V3_RUN_BYTES;
         slice_buf.resize(nbytes, 0);
-        host.read_part_dir(
-            runs_off0 + u64::from(prev_run_end) * (V3_RUN_BYTES as u64),
-            &mut slice_buf,
-        )?;
+        host.read_part_dir(runs_off0 + u64::from(prev_run_end) * (V3_RUN_BYTES as u64), &mut slice_buf)?;
         v3_part_dir.extend_from_slice(&slice_buf);
     }
     if nstreams > 0 {
@@ -503,12 +448,7 @@ pub fn execute_plan_handoff_map(
     let old_owners: Option<Vec<u64>> = match old_owner_bytes {
         Some(ob) if ob.len() >= np * 8 => {
             let v: Vec<_> = (0..np)
-                .map(|i| {
-                    ob[i * 8..(i + 1) * 8]
-                        .try_into()
-                        .ok()
-                        .map(u64::from_le_bytes)
-                })
+                .map(|i| ob[i * 8..(i + 1) * 8].try_into().ok().map(u64::from_le_bytes))
                 .collect::<Option<_>>()?;
             Some(v)
         }

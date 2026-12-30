@@ -129,9 +129,7 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         let mut lit_len = usize::from(token >> 4);
         if lit_len == 15 {
             loop {
-                let b = *src
-                    .get(ip)
-                    .ok_or_else(|| SiftError::corrupt_data("truncated lz4 lit len"))?;
+                let b = *src.get(ip).ok_or_else(|| SiftError::corrupt_data("truncated lz4 lit len"))?;
                 ip += 1;
                 lit_len += usize::from(b);
                 if b != 255 {
@@ -159,9 +157,7 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         let mut match_len = usize::from(token & 0x0F) + 4;
         if (token & 0x0F) == 15 {
             loop {
-                let b = *src
-                    .get(ip)
-                    .ok_or_else(|| SiftError::corrupt_data("truncated lz4 match len"))?;
+                let b = *src.get(ip).ok_or_else(|| SiftError::corrupt_data("truncated lz4 match len"))?;
                 ip += 1;
                 match_len += usize::from(b);
                 if b != 255 {
@@ -178,10 +174,7 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         }
     }
     if op != dst.len() {
-        return Err(SiftError::corrupt_data(format!(
-            "lz4 decoded {op} bytes != expected {}",
-            dst.len()
-        )));
+        return Err(SiftError::corrupt_data(format!("lz4 decoded {op} bytes != expected {}", dst.len())));
     }
     Ok(())
 }

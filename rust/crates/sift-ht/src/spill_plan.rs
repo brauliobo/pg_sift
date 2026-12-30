@@ -18,11 +18,7 @@ const LEVEL_SHIFT: [u32; 4] = [64 - SPILL_PART_BITS, 40, 32, 24];
 /// Largest power of two `<= x` (or `0` when `x == 0`).
 #[inline]
 pub const fn prev_power2_u32(x: u32) -> u32 {
-    if x == 0 {
-        0
-    } else {
-        1u32 << (31 - x.leading_zeros())
-    }
+    if x == 0 { 0 } else { 1u32 << (31 - x.leading_zeros()) }
 }
 
 /// Computes root partition count for `budget` bytes.
@@ -48,11 +44,7 @@ pub const fn spill_root_partitions(budget: u64) -> u32 {
 #[inline]
 pub const fn spill_stage_cap_bytes(budget: u64, nparts: u32) -> u32 {
     let per = budget / 2 / nparts as u64;
-    if per < SIFT_SPILL_STAGE_BYTES {
-        per as u32
-    } else {
-        SIFT_SPILL_STAGE_BYTES as u32
-    }
+    if per < SIFT_SPILL_STAGE_BYTES { per as u32 } else { SIFT_SPILL_STAGE_BYTES as u32 }
 }
 
 /// Computes recursive split fan-out for `depth`, `budget`, and `open_bytes`.
@@ -86,9 +78,7 @@ pub fn spill_rec_len(rec: &[u8]) -> u32 {
 /// Reads native-endian record hash at offset 8 of a spill record header.
 #[inline]
 pub fn spill_rec_hash(rec: &[u8]) -> u64 {
-    u64::from_ne_bytes([
-        rec[8], rec[9], rec[10], rec[11], rec[12], rec[13], rec[14], rec[15],
-    ])
+    u64::from_ne_bytes([rec[8], rec[9], rec[10], rec[11], rec[12], rec[13], rec[14], rec[15]])
 }
 
 #[derive(Debug)]
@@ -117,8 +107,7 @@ pub fn spill_ht_peak_bytes(
     }: SpillHtPeakBytesArgs,
 ) -> u64 {
     let slot_unit = slot_size + 1;
-    let mut bytes =
-        u64::from(capacity) * slot_unit + u64::from(ext_cap) * u64::from(ext_stride) + arena_cap;
+    let mut bytes = u64::from(capacity) * slot_unit + u64::from(ext_cap) * u64::from(ext_stride) + arena_cap;
     if count.saturating_add(64) > grow_at {
         bytes += 2 * u64::from(capacity) * slot_unit;
     }
@@ -142,16 +131,12 @@ pub struct SpillOrderKeyCmpArgs<'a0, 'a1, 'a2, 'a3> {
 /// Compares two distinct-spill order keys `(nulls, key, kind, value)`.
 #[inline]
 pub fn spill_order_key_cmp(
-    SpillOrderKeyCmpArgs {
-        a_nulls,
-        a_key,
-        a_kind,
-        a_val,
-        b_nulls,
-        b_key,
-        b_kind,
-        b_val,
-    }: SpillOrderKeyCmpArgs<'_, '_, '_, '_>,
+    SpillOrderKeyCmpArgs { a_nulls, a_key, a_kind, a_val, b_nulls, b_key, b_kind, b_val }: SpillOrderKeyCmpArgs<
+        '_,
+        '_,
+        '_,
+        '_,
+    >,
 ) -> i32 {
     let ord = a_nulls
         .cmp(&b_nulls)

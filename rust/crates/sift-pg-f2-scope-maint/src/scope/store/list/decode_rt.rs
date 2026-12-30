@@ -3,22 +3,20 @@ use crate::f2::consts::{SIFT_MEAS_ASIDE, SIFT_SCOPE_LIST_ENUM_MAX};
 use crate::f2::scope::common::SIFT_CHUNK_HAS_OVERFLOW;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::structs::{
-    CChunkRef, CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, sift_pg_granule_f8,
-    sift_pg_granule_ints, sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_part_dict_load,
-    sift_pg_rowbuf_is_group, sift_pg_slot_leaf_exact,
+    CChunkRef, CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, sift_pg_granule_f8, sift_pg_granule_ints,
+    sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_rowbuf_is_group,
+    sift_pg_slot_leaf_exact,
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::lineage::{
-    ListEnumLeafFfi, sift_rs_f2b_list_fold_granule, sift_rs_f2b_list_slab_exact,
-    sift_rs_f2b_list_slab_row,
+    ListEnumLeafFfi, sift_rs_f2b_list_fold_granule, sift_rs_f2b_list_slab_exact, sift_rs_f2b_list_slab_row,
 };
 use crate::scope::store::list::meas_exec::{
-    CSiftScopeListMeasures, sift_rs_f2b_list_entry_mask, sift_rs_f2b_list_find_slot,
-    sift_rs_f2b_list_plan_decode_enums,
+    CSiftScopeListMeasures, sift_rs_f2b_list_entry_mask, sift_rs_f2b_list_find_slot, sift_rs_f2b_list_plan_decode_enums,
 };
 use crate::scope::store::list::meas_rt::{
-    CScopeRows, CVariantExcSummary, for_each_matching_list, mm_from_c, phys_direct,
-    sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc,
+    CScopeRows, CVariantExcSummary, for_each_matching_list, mm_from_c, phys_direct, sift_pg_w4_granule_tags,
+    sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc,
 };
 use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
 use crate::scope::store::map_rows::sift_scope_dict_code;
@@ -32,11 +30,7 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-unsafe fn read_chunk_tags(
-    v: *const CGranuleView,
-    phys: i32,
-    n: u32,
-) -> Result<*const u8, sift_host::SiftError> {
+unsafe fn read_chunk_tags(v: *const CGranuleView, phys: i32, n: u32) -> Result<*const u8, sift_host::SiftError> {
     unsafe {
         let chunks_base = (*v).hdr.add(1).cast::<CChunkRef>();
         let flags = (*chunks_base.add((phys + 1) as usize)).flags;
@@ -78,16 +72,8 @@ unsafe fn decode_one_list(
         let want_avg = list_mask.test(u32::from(m.avg_slot));
         let want_cnt = list_mask.test(u32::from(m.cnt_slot));
         let nr = u32::from((*(*v).hdr).nrows);
-        let avg_nl = if want_avg {
-            init_list_slot(r, m.avg_slot)?
-        } else {
-            ptr::null_mut()
-        };
-        let cnt_nl = if want_cnt {
-            init_list_slot(r, m.cnt_slot)?
-        } else {
-            ptr::null_mut()
-        };
+        let avg_nl = if want_avg { init_list_slot(r, m.avg_slot)? } else { ptr::null_mut() };
+        let cnt_nl = if want_cnt { init_list_slot(r, m.cnt_slot)? } else { ptr::null_mut() };
         let mut enum_nl = [ptr::null_mut::<u8>(); SIFT_SCOPE_LIST_ENUM_MAX];
         let mut want_en = [false; SIFT_SCOPE_LIST_ENUM_MAX];
         let mut em_ptrs = [ptr::null_mut::<i64>(); SIFT_SCOPE_LIST_ENUM_MAX];
@@ -96,11 +82,7 @@ unsafe fn decode_one_list(
         let nenums = usize::from(m.nenums).min(SIFT_SCOPE_LIST_ENUM_MAX);
         for e in 0..nenums {
             ev_ptrs[e] = m.enums[e].val.as_ptr().cast();
-            ev_lens[e] = m.enums[e]
-                .val
-                .iter()
-                .position(|&b| b == 0)
-                .unwrap_or(m.enums[e].val.len()) as u32;
+            ev_lens[e] = m.enums[e].val.iter().position(|&b| b == 0).unwrap_or(m.enums[e].val.len()) as u32;
             want_en[e] = list_mask.test(u32::from(m.enums[e].slot));
             if want_en[e] {
                 enum_nl[e] = init_list_slot(r, m.enums[e].slot)?;
@@ -116,8 +98,7 @@ unsafe fn decode_one_list(
             }
             for j in 0..nenums {
                 if want_en[j] {
-                    sift_pg_base::guard::opt_slice_mut(enum_nl[j], r.n as usize)
-                        .fill(SIFT_MEAS_ASIDE);
+                    sift_pg_base::guard::opt_slice_mut(enum_nl[j], r.n as usize).fill(SIFT_MEAS_ASIDE);
                 }
             }
             return Ok(());
@@ -213,16 +194,8 @@ unsafe fn decode_one_list(
             vtags,
             if n > 0 { vnull.as_ptr() } else { ptr::null() },
             is_float,
-            if fvals.is_empty() {
-                ptr::null()
-            } else {
-                fvals.as_ptr()
-            },
-            if ivals.is_empty() {
-                ptr::null()
-            } else {
-                ivals.as_ptr()
-            },
+            if fvals.is_empty() { ptr::null() } else { fvals.as_ptr() },
+            if ivals.is_empty() { ptr::null() } else { ivals.as_ptr() },
             opt_slice(el_ffi.as_ptr(), (nel.max(0) as u32) as usize),
             el_of_enum.as_ptr(),
             ev_ptrs.as_ptr(),
@@ -231,17 +204,9 @@ unsafe fn decode_one_list(
             want_avg,
             want_cnt,
             want_en.as_ptr(),
-            if want_avg {
-                r.meas[usize::from(m.avg_slot)].cast()
-            } else {
-                ptr::null_mut()
-            },
+            if want_avg { r.meas[usize::from(m.avg_slot)].cast() } else { ptr::null_mut() },
             avg_nl,
-            if want_cnt {
-                r.meas[usize::from(m.cnt_slot)].cast()
-            } else {
-                ptr::null_mut()
-            },
+            if want_cnt { r.meas[usize::from(m.cnt_slot)].cast() } else { ptr::null_mut() },
             cnt_nl,
             em_ptrs.as_mut_ptr(),
             enum_nl.as_mut_ptr(),
@@ -257,16 +222,10 @@ pub(crate) unsafe fn sift_f2s_lists_decode(
     r: *mut CScopeRows,
 ) {
     unsafe {
-        for_each_matching_list(p_ptr, list_mask, |m| {
-            decode_one_list(p_ptr, s_ptr, v, at, list_mask, m, &mut *r)
-        });
+        for_each_matching_list(p_ptr, list_mask, |m| decode_one_list(p_ptr, s_ptr, v, at, list_mask, m, &mut *r));
     }
 }
-pub(crate) unsafe fn sift_f2s_leaf_path_exact(
-    p_ptr: *mut CScopeParts,
-    s_ptr: *mut CScopeSlot,
-    leaf: i32,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_leaf_path_exact(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, leaf: i32) -> bool {
     let mut res = true;
     unsafe {
         crate::pg_result((*p_ptr).rel, || {
@@ -283,10 +242,7 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
             }
             let (mut exc, mut nexc) = (ptr::null::<CVariantExcSummary>(), 0u32);
             sift_pg_w4_slot_exc(p_ptr, s_ptr, &mut exc, &mut nexc)?;
-            let (mut part, mut gdir) = (
-                ptr::null_mut::<sift_pg_col::host::types::CSiftPart>(),
-                ptr::null::<c_void>(),
-            );
+            let (mut part, mut gdir) = (ptr::null_mut::<sift_pg_col::host::types::CSiftPart>(), ptr::null::<c_void>());
             for ex_e in opt_slice(exc, nexc as usize) {
                 if i32::from(ex_e.col) == phys {
                     if part.is_null() {
@@ -394,32 +350,18 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
                 && sift_rs_f2b_list_slab_exact(
                     rb.n as u32,
                     opt_slice(*rb.estart.add(pl), ((rb.n as u32) as usize) + 1),
-                    if !rb.tag.is_null() {
-                        *rb.tag.add(pl)
-                    } else {
-                        ptr::null()
-                    },
-                    if !rb.tag.is_null() {
-                        *rb.tag.add(vl)
-                    } else {
-                        ptr::null()
-                    },
+                    if !rb.tag.is_null() { *rb.tag.add(pl) } else { ptr::null() },
+                    if !rb.tag.is_null() { *rb.tag.add(vl) } else { ptr::null() },
                     *rb.isnull.add(vl),
                     vstore == SIFT_COLS_F4 || vstore == SIFT_COLS_F8,
                     *rb.f.add(vl),
-                    if row_ok.is_empty() {
-                        ptr::null()
-                    } else {
-                        row_ok.as_ptr()
-                    },
+                    if row_ok.is_empty() { ptr::null() } else { row_ok.as_ptr() },
                     opt_slice(etags.as_ptr(), netags as usize),
                 );
             if !ok {
                 let [e0, e1] = exact.w;
                 let [m0, m1] = em.w;
-                exact = CSiftMeasMask {
-                    w: [e0 & !m0, e1 & !m1],
-                };
+                exact = CSiftMeasMask { w: [e0 & !m0, e1 & !m1] };
             }
         }
         exact
@@ -458,20 +400,12 @@ pub(crate) unsafe fn sift_f2s_list_slab(
         }
         let store = &*p.store.cast::<CF2Store>();
         let (vstore, es) = ((*(*store.schema).cols.add(vl)).store, *rb.estart.add(pl));
-        let en = if enum_idx >= 0 {
-            Some(&lm.enums[enum_idx as usize])
-        } else {
-            None
-        };
+        let en = if enum_idx >= 0 { Some(&lm.enums[enum_idx as usize]) } else { None };
         let (etags, enull, es_p, eslen, eval, evlen) = if let Some(e) = en {
             let el = usize::from(e.leaf);
             let len = e.val.iter().position(|&b| b == 0).unwrap_or(e.val.len()) as u32;
             (
-                if !rb.tag.is_null() {
-                    (*rb.tag.add(el)).cast_const()
-                } else {
-                    ptr::null()
-                },
+                if !rb.tag.is_null() { (*rb.tag.add(el)).cast_const() } else { ptr::null() },
                 (*rb.isnull.add(el)).cast_const(),
                 (*rb.s.add(el)).cast_const(),
                 (*rb.slen.add(el)).cast_const(),
@@ -479,24 +413,13 @@ pub(crate) unsafe fn sift_f2s_list_slab(
                 len,
             )
         } else {
-            (
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
-                0,
-            )
+            (ptr::null(), ptr::null(), ptr::null(), ptr::null(), ptr::null(), 0)
         };
         sift_rs_f2b_list_slab_row(
             *es.add(r),
             *es.add(r + 1),
             *rb.isnull.add(vl),
-            if !rb.tag.is_null() {
-                *rb.tag.add(vl)
-            } else {
-                ptr::null()
-            },
+            if !rb.tag.is_null() { *rb.tag.add(vl) } else { ptr::null() },
             vstore == SIFT_COLS_F4 || vstore == SIFT_COLS_F8,
             *rb.f.add(vl),
             *rb.i.add(vl),

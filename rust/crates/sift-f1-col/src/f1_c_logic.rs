@@ -26,8 +26,7 @@ pub fn par_participants(rows: f64, cols: i32, point_dir: bool, maxp: i32) -> i32
     let mut chosen = 1i32;
     for p in 2..=maxp {
         let pf = f64::from(p);
-        let score = (serial / (serial / pf + PAR_MS_PART * pf)).log2() / log105
-            - f64::from(p - 1) * penalty;
+        let score = (serial / (serial / pf + PAR_MS_PART * pf)).log2() / log105 - f64::from(p - 1) * penalty;
         if score > best {
             best = score;
             chosen = p;
@@ -91,11 +90,7 @@ pub fn float_net(total: f64, exc: f64, left: u32) -> Option<f64> {
         return None;
     }
     let d = total - exc;
-    if d == 0.0 || d.abs() * 64.0 < total.abs() {
-        None
-    } else {
-        Some(d)
-    }
+    if d == 0.0 || d.abs() * 64.0 < total.abs() { None } else { Some(d) }
 }
 
 /// Mutable view of one measure's per-group/per-tuple columns for exception subtraction.
@@ -114,13 +109,7 @@ pub struct MeasColsRef<'a> {
     pub sumf: Option<&'a [f64]>,
 }
 
-fn subtract_meas_row(
-    hm: &mut MeasColsMut<'_>,
-    hi: usize,
-    xm: &MeasColsRef<'_>,
-    xi: usize,
-    bad: &mut bool,
-) -> bool {
+fn subtract_meas_row(hm: &mut MeasColsMut<'_>, hi: usize, xm: &MeasColsRef<'_>, xi: usize, bad: &mut bool) -> bool {
     if xm.nn[xi] > hm.nn[hi] {
         return false;
     }
@@ -165,10 +154,7 @@ pub struct HistView<'a, 'b> {
 
 /// Subtracts exception histogram `x` from `h` in place (`pagg.c:hist_subtract`).
 /// Returns `Some(bad_flags)` on success, or `None` if `x` has a group or measure absent from `h`.
-pub fn hist_subtract_groups(
-    h: &mut HistViewMut<'_, '_>,
-    x: &HistView<'_, '_>,
-) -> Option<Vec<bool>> {
+pub fn hist_subtract_groups(h: &mut HistViewMut<'_, '_>, x: &HistView<'_, '_>) -> Option<Vec<bool>> {
     let mut bad = vec![true; h.meas_ids.len()];
     let mut slot = Vec::with_capacity(x.meas_ids.len());
     for &xm in x.meas_ids {
@@ -196,9 +182,7 @@ pub fn hist_subtract_groups(
         }
         h.count[at] -= x.count[i];
         for (m, &hm_idx) in slot.iter().enumerate() {
-            if !bad[hm_idx]
-                && !subtract_meas_row(&mut h.meas[hm_idx], at, &x.meas[m], i, &mut bad[hm_idx])
-            {
+            if !bad[hm_idx] && !subtract_meas_row(&mut h.meas[hm_idx], at, &x.meas[m], i, &mut bad[hm_idx]) {
                 return None;
             }
         }
@@ -213,21 +197,12 @@ pub struct RollupDimRef<'a> {
     pub isnull: Option<&'a [u8]>,
 }
 
-fn compare_rollup_tuple(
-    r_dims: &[RollupDimRef<'_>],
-    t: usize,
-    x_dims: &[RollupDimRef<'_>],
-    i: usize,
-) -> Ordering {
+fn compare_rollup_tuple(r_dims: &[RollupDimRef<'_>], t: usize, x_dims: &[RollupDimRef<'_>], i: usize) -> Ordering {
     for (rd, xd) in r_dims.iter().zip(x_dims) {
         let rn = rd.isnull.is_some_and(|n| n[t] != 0);
         let xn = xd.isnull.is_some_and(|n| n[i] != 0);
         if rn != xn {
-            return if rn {
-                Ordering::Greater
-            } else {
-                Ordering::Less
-            };
+            return if rn { Ordering::Greater } else { Ordering::Less };
         }
         if !rn {
             let ord = rd.keys[t].cmp(&xd.keys[i]);
@@ -261,10 +236,7 @@ pub struct RollupView<'a, 'b> {
 
 /// Subtracts exception rollup `x` from `r` in place (`pagg.c:rollup_subtract`).
 /// Returns `Some(bad_flags)` on success, or `None` on dimension/tuple mismatch.
-pub fn rollup_subtract_tuples(
-    r: &mut RollupViewMut<'_, '_>,
-    x: &RollupView<'_, '_>,
-) -> Option<Vec<bool>> {
+pub fn rollup_subtract_tuples(r: &mut RollupViewMut<'_, '_>, x: &RollupView<'_, '_>) -> Option<Vec<bool>> {
     if r.dim_ids != x.dim_ids {
         return None;
     }
@@ -280,10 +252,7 @@ pub fn rollup_subtract_tuples(
         let lo = sift_host::sort::partition_point_usize(0, ntuples, |mid| {
             compare_rollup_tuple(r.dims, mid, x.dims, i) == Ordering::Less
         });
-        if lo >= ntuples
-            || compare_rollup_tuple(r.dims, lo, x.dims, i) != Ordering::Equal
-            || xc > r.count[lo]
-        {
+        if lo >= ntuples || compare_rollup_tuple(r.dims, lo, x.dims, i) != Ordering::Equal || xc > r.count[lo] {
             return None;
         }
         r.count[lo] -= xc;
@@ -302,25 +271,17 @@ pub fn rollup_subtract_tuples(
 /// Checks if `(index, seg_gen, hash)` is present in the remembered-done ring (`rollup.c:is_done`).
 #[must_use]
 pub fn rollup_is_done(done: &[(u32, u64, u32)], index: u32, seg_gen: u64, hash: u32) -> bool {
-    done.iter()
-        .any(|&(idx, g, h)| idx == index && g == seg_gen && h == hash)
+    done.iter().any(|&(idx, g, h)| idx == index && g == seg_gen && h == hash)
 }
 
 /// Finds the first non-busy rollup request index matching `(db, index)` where `index == 0` is wildcard.
 #[must_use]
 pub fn rollup_find_pop(reqs: &[(u32, u32, bool)], db: u32, index: u32) -> Option<usize> {
-    reqs.iter()
-        .position(|&(r_db, r_idx, busy)| r_db == db && (index == 0 || r_idx == index) && !busy)
+    reqs.iter().position(|&(r_db, r_idx, busy)| r_db == db && (index == 0 || r_idx == index) && !busy)
 }
 
 /// Finds the rollup request index matching `(db, index, seg_gen)` for `finish()`.
 #[must_use]
-pub fn rollup_find_finish(
-    reqs: &[(u32, u32, u64)],
-    db: u32,
-    index: u32,
-    seg_gen: u64,
-) -> Option<usize> {
-    reqs.iter()
-        .position(|&(r_db, r_idx, r_gen)| r_db == db && r_idx == index && r_gen == seg_gen)
+pub fn rollup_find_finish(reqs: &[(u32, u32, u64)], db: u32, index: u32, seg_gen: u64) -> Option<usize> {
+    reqs.iter().position(|&(r_db, r_idx, r_gen)| r_db == db && r_idx == index && r_gen == seg_gen)
 }

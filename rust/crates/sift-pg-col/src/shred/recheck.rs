@@ -4,9 +4,8 @@ use crate::c::sift_host_free;
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
 use crate::host::types::CSiftShredSpec;
 use crate::shred::abi::{
-    CSiftShred, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_INT2,
-    SIFT_SHRED_INT4, SIFT_SHRED_INT8, SIFT_SHRED_T_ELEM, SIFT_SHRED_T_LEAF, SIFT_SHRED_T_LIST,
-    SIFT_SHRED_T_OBJECT, is_textual,
+    CSiftShred, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_INT2, SIFT_SHRED_INT4,
+    SIFT_SHRED_INT8, SIFT_SHRED_T_ELEM, SIFT_SHRED_T_LEAF, SIFT_SHRED_T_LIST, SIFT_SHRED_T_OBJECT, is_textual,
 };
 use crate::shred::core::{
     shred_bool_impl, shred_null_impl, shred_string_impl, shred_value_f64_impl, shred_value_i64_impl,
@@ -39,9 +38,8 @@ const _: () = assert!(core::mem::size_of::<CSiftShredRecheck>() == 56);
 #[cfg(feature = "testing")]
 use crate::shred::host::sift_r3_recheck_init_fmgr;
 use crate::shred::host::{
-    sift_r3_jb_container_is_array, sift_r3_memctx_reset, sift_r3_numeric_out,
-    sift_r3_recheck_format_type, sift_r3_recheck_input_call_safe,
-    sift_r3_recheck_json_null_cast_raises, sift_r3_recheck_numeric_int8,
+    sift_r3_jb_container_is_array, sift_r3_memctx_reset, sift_r3_numeric_out, sift_r3_recheck_format_type,
+    sift_r3_recheck_input_call_safe, sift_r3_recheck_json_null_cast_raises, sift_r3_recheck_numeric_int8,
     sift_r3_recheck_save_error, sift_r3_recheck_value_text,
 };
 fn leaf_type(t: c_int) -> u32 {
@@ -109,9 +107,8 @@ unsafe fn convert(
 }
 fn format_type_string(to: u32) -> Result<String, SiftError> {
     unsafe {
-        let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_recheck_format_type(to, output, eb)
-        })?;
+        let raw =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| sift_r3_recheck_format_type(to, output, eb))?;
         let s = sift_pg_base::cstr::cstr_lossy(raw).into_owned();
         sift_host_free(raw);
         Ok(s)
@@ -152,9 +149,8 @@ unsafe fn cast_number(
         }
         let mut err_flag = false;
         let i = sift_r3_recheck_numeric_int8(num, &mut err_flag);
-        let out_of_range = err_flag
-            || (to == INT4OID && i != i64::from(i as i32))
-            || (to == INT2OID && i != i64::from(i as i16));
+        let out_of_range =
+            err_flag || (to == INT4OID && i != i64::from(i as i32)) || (to == INT2OID && i != i64::from(i as i16));
         if out_of_range {
             let tname = format_type_string(to)?;
             let msg = format!("{tname} out of range");
@@ -162,8 +158,7 @@ unsafe fn cast_number(
             return Ok(false);
         }
         let spec = &*rc.spec;
-        let ty =
-            sift_pg_base::guard::opt_slice(spec.cols, spec.ncols.max(0) as usize)[col as usize].ty;
+        let ty = sift_pg_base::guard::opt_slice(spec.cols, spec.ncols.max(0) as usize)[col as usize].ty;
         if ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8 {
             shred_value_f64_impl(sh, i as f64)?;
         } else {
@@ -252,16 +247,10 @@ pub unsafe fn recheck_value_impl(
             }
             SIFT_SHRED_T_LIST => {
                 let ngroups = (&*rc.spec).ngroups.max(0) as usize;
-                if arr
-                    || sift_pg_base::guard::opt_slice(rc.grp, ngroups)[id as usize] != SRG_RECORDSET
-                {
+                if arr || sift_pg_base::guard::opt_slice(rc.grp, ngroups)[id as usize] != SRG_RECORDSET {
                     return Ok(false);
                 }
-                save_error(
-                    rc,
-                    ERRCODE_INVALID_PARAM_TAG,
-                    "cannot call jsonb_to_recordset on a non-array",
-                )?;
+                save_error(rc, ERRCODE_INVALID_PARAM_TAG, "cannot call jsonb_to_recordset on a non-array")?;
                 if v.ty != JBV_NULL {
                     return Ok(false);
                 }
@@ -289,50 +278,27 @@ pub unsafe fn sift_rs_shred_recheck_create(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let rc_ptr = sift_host_alloc(
-            mcxt,
-            ptr::null_mut(),
-            core::mem::size_of::<CSiftShredRecheck>(),
-            8,
-            true,
-            &mut eb,
-        )
-        .cast::<CSiftShredRecheck>();
+        let rc_ptr =
+            sift_host_alloc(mcxt, ptr::null_mut(), core::mem::size_of::<CSiftShredRecheck>(), 8, true, &mut eb)
+                .cast::<CSiftShredRecheck>();
         if rc_ptr.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
+            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let sp = &*spec;
         let (ncols, ngroups) = (sp.ncols.max(1) as usize, sp.ngroups.max(1) as usize);
         let col = sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb).cast::<u8>();
         if col.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
+            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let grp = sift_host_alloc(mcxt, ptr::null_mut(), ngroups, 1, true, &mut eb).cast::<u8>();
         if grp.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
+            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let mut err_cx = ptr::null_mut();
         let in_fns = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb)
         })?;
-        *rc_ptr = CSiftShredRecheck {
-            spec,
-            col,
-            grp,
-            in_fns,
-            err: ptr::null_mut(),
-            poison_grp: 0,
-            err_cx,
-        };
+        *rc_ptr = CSiftShredRecheck { spec, col, grp, in_fns, err: ptr::null_mut(), poison_grp: 0, err_cx };
         *out = rc_ptr;
         Ok(())
     }

@@ -1,7 +1,5 @@
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
-use crate::core::{
-    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, SiftCZoneC, SiftColBatchC,
-};
+use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, SiftCZoneC, SiftColBatchC};
 use crate::pagg::types::SiftCHistDimC;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int, c_void};
@@ -28,8 +26,8 @@ pub use crate::consts::SIFT_COLO_POINT_ROWS;
 pub(crate) use crate::consts::SIFT_CPOINT_TID_MAXOFF;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
 pub use crate::consts::{
-    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
-    COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET,
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE, COL_TEST_NOT_SET,
+    COL_TEST_RANGE, COL_TEST_SET,
 };
 pub use crate::consts::{SIFT_COL_META_FLAG, SIFT_COLENC_CC, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM};
 pub use crate::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINTS};
@@ -285,9 +283,7 @@ pub struct SiftColZoneTestC {
     pub vals: [i64; 16],
 }
 sift_pg_base::from_zeros!(SiftColZoneTestC);
-pub use sift_pg_col::host::types::{
-    SiftColCountersFullC as SiftColCountersC, SiftColCountersFullC, SiftColGroupPredC,
-};
+pub use sift_pg_col::host::types::{SiftColCountersFullC as SiftColCountersC, SiftColCountersFullC, SiftColGroupPredC};
 /// C-ABI mirror of `GOrdPair` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -359,7 +355,6 @@ pub(crate) fn host_fail(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> sift_h
 mod hooks;
 pub use hooks::*;
 pub(crate) use pg_filter::{
-    filter_inline_text_pg_try, filter_run_window_try, load_memory_pg_try, load_stored_pg_try,
-    unit_group_pg_try,
+    filter_inline_text_pg_try, filter_run_window_try, load_memory_pg_try, load_stored_pg_try, unit_group_pg_try,
 };
 pub(crate) use tid_visibility::{filter_tids_pg_try, vet_pg_try};

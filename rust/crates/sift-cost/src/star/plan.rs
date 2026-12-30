@@ -3,9 +3,7 @@
 //! (`src/agg/star/plan.c`).
 
 use crate::dim_guard::{MODE_INNER_EQUI, mode_keeps_fact};
-use crate::model::{
-    SIFT_STAR_DENSE_LOAD_OPS, SIFT_STAR_DENSE_PROBE_OPS, SIFT_STAR_LOAD_OPS, SIFT_STAR_PROBE_OPS,
-};
+use crate::model::{SIFT_STAR_DENSE_LOAD_OPS, SIFT_STAR_DENSE_PROBE_OPS, SIFT_STAR_LOAD_OPS, SIFT_STAR_PROBE_OPS};
 use crate::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::NUMERICOID;
@@ -49,24 +47,13 @@ pub fn star_join_step(
 
 /// Checks if a single candidate output path dominates `reads`.
 #[inline]
-pub fn star_path_dominates(
-    reads: f64,
-    disabled: bool,
-    skip_agg: bool,
-    total_cost: f64,
-    order_ok: bool,
-) -> bool {
+pub fn star_path_dominates(reads: f64, disabled: bool, skip_agg: bool, total_cost: f64, order_ok: bool) -> bool {
     !disabled && !skip_agg && total_cost <= reads && order_ok
 }
 
 /// Checks whether a `Param` node is hoistable (`resolve_dim_expr_mutator`).
 #[inline]
-pub const fn star_hoist_param_ok(
-    is_extern: bool,
-    is_exec: bool,
-    in_subparams: bool,
-    initplan_ok: bool,
-) -> bool {
+pub const fn star_hoist_param_ok(is_extern: bool, is_exec: bool, in_subparams: bool, initplan_ok: bool) -> bool {
     is_extern || (is_exec && (in_subparams || initplan_ok))
 }
 
@@ -123,11 +110,7 @@ pub fn star_classify_clause_key(
         return (0, -1, false);
     }
     let swapped = b_varno == fact_rti;
-    let (fa, db, dim_in_outer) = if swapped {
-        (b_varno, a_varno, a_in_outer)
-    } else {
-        (a_varno, b_varno, b_in_outer)
-    };
+    let (fa, db, dim_in_outer) = if swapped { (b_varno, a_varno, a_in_outer) } else { (a_varno, b_varno, b_in_outer) };
     if fa != fact_rti {
         return (0, -1, false);
     }
@@ -144,11 +127,7 @@ pub fn star_classify_clause_key(
 
 /// Validates `none_rels` (256-bit mask) against `dim_relids` and `left_mask`,
 /// building `dim_empty_none` (`try_fact`).
-pub fn star_empty_none_mask_bits(
-    dim_relids: &[u32],
-    left_mask: u32,
-    none_bits: &[u64; 4],
-) -> Option<u32> {
+pub fn star_empty_none_mask_bits(dim_relids: &[u32], left_mask: u32, none_bits: &[u64; 4]) -> Option<u32> {
     let mut mask = 0u32;
     for (wi, &word_init) in none_bits.iter().enumerate() {
         let mut w = word_init;
@@ -184,24 +163,12 @@ pub fn star_add_costs(
     unnest_exists_cost: f64,
     key_share: f64,
 ) -> (f64, f64) {
-    let n = found
-        .len()
-        .min(dim_costs.len())
-        .min(child_rows.len())
-        .min(dense.len());
+    let n = found.len().min(dim_costs.len()).min(child_rows.len()).min(dense.len());
     let mut xs = 0.0;
     let mut xt = 0.0;
     for i in 0..n {
-        let load_ops = if dense[i] {
-            SIFT_STAR_DENSE_LOAD_OPS
-        } else {
-            SIFT_STAR_LOAD_OPS
-        };
-        let probe_ops = if dense[i] {
-            SIFT_STAR_DENSE_PROBE_OPS
-        } else {
-            SIFT_STAR_PROBE_OPS
-        };
+        let load_ops = if dense[i] { SIFT_STAR_DENSE_LOAD_OPS } else { SIFT_STAR_LOAD_OPS };
+        let probe_ops = if dense[i] { SIFT_STAR_DENSE_PROBE_OPS } else { SIFT_STAR_PROBE_OPS };
         if !found[i] {
             xs += dim_costs[i];
             xt += dim_costs[i] + child_rows[i] * cpu_operator_cost * load_ops;
@@ -222,11 +189,7 @@ pub fn star_sort_facts(relids: &mut [u32], tuples: &mut [f64]) {
     let mut pairs: Vec<(u32, f64)> = (0..n).map(|i| (relids[i], tuples[i])).collect();
     sift_host::sort::sort_by(&mut pairs[..], &mut |a, b| {
         if a.1 != b.1 {
-            if a.1 > b.1 {
-                core::cmp::Ordering::Less
-            } else {
-                core::cmp::Ordering::Greater
-            }
+            if a.1 > b.1 { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
         } else {
             a.0.cmp(&b.0)
         }
@@ -239,12 +202,7 @@ pub fn star_sort_facts(relids: &mut [u32], tuples: &mut [f64]) {
 
 /// Checks `star_compile_fn` unnest-exists allowance.
 #[inline]
-pub const fn star_allow_row_tests(
-    topk: u32,
-    is_table: bool,
-    has_order_morsels: bool,
-    unnest_raise_rows: bool,
-) -> bool {
+pub const fn star_allow_row_tests(topk: u32, is_table: bool, has_order_morsels: bool, unnest_raise_rows: bool) -> bool {
     topk == 0 || (!is_table && has_order_morsels && unnest_raise_rows)
 }
 
@@ -305,12 +263,7 @@ pub fn star_joined_col_plan(
     jexpr_nonempty: bool,
     jexpr_may_raise: bool,
 ) -> (bool, bool, i32, bool, i32) {
-    if !piped
-        || ((derive_raises || gen_raises) && raises)
-        || !plan_ok
-        || !has_vars
-        || !(is_native || key_generic_ok)
-    {
+    if !piped || ((derive_raises || gen_raises) && raises) || !plan_ok || !has_vars || !(is_native || key_generic_ok) {
         return (false, jexpr_unordered, jexpr_last_order, jexpr_row, 0);
     }
     let mut unord = jexpr_unordered;
@@ -361,10 +314,7 @@ pub fn star_resolve_column(
         .min(ftype.len())
         .min(ktype.len())
         .min(fatt.len());
-    if mode == MODE_INNER_EQUI
-        && (var_cls == SAGG_C_I32 || var_cls == SAGG_C_I64)
-        && var_type != NUMERICOID
-    {
+    if mode == MODE_INNER_EQUI && (var_cls == SAGG_C_I32 || var_cls == SAGG_C_I64) && var_type != NUMERICOID {
         for k in 0..nk {
             if kcol[k] == var_attno
                 && kvarno[k] == varno

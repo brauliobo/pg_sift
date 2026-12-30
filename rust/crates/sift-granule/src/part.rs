@@ -2,8 +2,8 @@
 //! and `RangeZone` wire format mirroring `src/col/granule/part/{read,range_zone}.c`.
 
 use crate::{
-    CHUNK_ALL_NULL, CHUNK_ALL_VALID, CHUNK_COMPRESSED, CHUNK_ELEMS, CHUNK_FRAME_HDR_SIZE,
-    CHUNK_HAS_KINDS, CHUNK_HAS_OVERFLOW, ENC_FRAMED, ENC_KEY_ANY, FRAME_ROWS, rup8,
+    CHUNK_ALL_NULL, CHUNK_ALL_VALID, CHUNK_COMPRESSED, CHUNK_ELEMS, CHUNK_FRAME_HDR_SIZE, CHUNK_HAS_KINDS,
+    CHUNK_HAS_OVERFLOW, ENC_FRAMED, ENC_KEY_ANY, FRAME_ROWS, rup8,
 };
 
 const fn frame_table_len(nframes: u32) -> usize {
@@ -32,9 +32,5 @@ pub fn chunk_partial_frame_table(
     }
     let nframes = (nnonnull as usize).div_ceil(FRAME_ROWS) as u32;
     let table = frame_table_len(nframes);
-    if nframes <= 256 && (len as usize) > table {
-        Some((nframes, table))
-    } else {
-        None
-    }
+    if nframes <= 256 && (len as usize) > table { Some((nframes, table)) } else { None }
 }

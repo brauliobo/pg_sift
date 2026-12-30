@@ -74,9 +74,8 @@ impl TombExtra for TombEntry {
     }
 }
 pub unsafe fn sift_tomb_is_seg(e: *const CSiftSegEntry) -> bool {
-    unsafe { e.as_ref() }.is_some_and(|seg| {
-        seg.kind != SiftSegKind::Immutable as u8 && (seg.flags & SIFT_TBL_SEG_TOMB) != 0
-    })
+    unsafe { e.as_ref() }
+        .is_some_and(|seg| seg.kind != SiftSegKind::Immutable as u8 && (seg.flags & SIFT_TBL_SEG_TOMB) != 0)
 }
 pub fn sift_tomb_over(entries: u64) -> bool {
     entries > SIFT_TOMB_SYNC_ENTRIES
@@ -100,11 +99,7 @@ pub unsafe fn sift_rs_f1_tomb_fit_whole(
             if k >= s.len() {
                 break;
             }
-            let len = if s[k].kind == 6 {
-                dv_slots_fn(ents.add(k), (s.len() - k) as u32) as usize
-            } else {
-                1
-            };
+            let len = if s[k].kind == 6 { dv_slots_fn(ents.add(k), (s.len() - k) as u32) as usize } else { 1 };
             if k + len > room_u {
                 break;
             }

@@ -1,28 +1,12 @@
-pub(crate) fn decode_ext_tail(
-    tail: *const c_char,
-    tail_len: u32,
-    flags: u16,
-) -> Option<(u8, u16, u64, u64)> {
+pub(crate) fn decode_ext_tail(tail: *const c_char, tail_len: u32, flags: u16) -> Option<(u8, u16, u64, u64)> {
     let mut c = WireCurC::from_raw(tail, tail_len as usize);
     let dmask = c.get_u8();
     let mut gmb = [0u8; 2];
     c.get_bytes(&mut gmb);
     let gmask = u16::from_ne_bytes(gmb);
-    let dord = if (flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
-        c.get_var()
-    } else {
-        0
-    };
-    let gord = if (flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 {
-        c.get_var()
-    } else {
-        0
-    };
-    if c.bad || c.p != c.end {
-        None
-    } else {
-        Some((dmask, gmask, dord, gord))
-    }
+    let dord = if (flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 { c.get_var() } else { 0 };
+    let gord = if (flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 { c.get_var() } else { 0 };
+    if c.bad || c.p != c.end { None } else { Some((dmask, gmask, dord, gord)) }
 }
 use super::*;
 use core::cell::RefCell;
@@ -57,13 +41,7 @@ unsafe fn get_columns(
         }
     }
 }
-unsafe fn get_dim(
-    c: &mut WireCurC,
-    a: *mut SiftScopeCubeAccC,
-    i: u32,
-    flags: u16,
-    wire_dim_bins: bool,
-) {
+unsafe fn get_dim(c: &mut WireCurC, a: *mut SiftScopeCubeAccC, i: u32, flags: u16, wire_dim_bins: bool) {
     unsafe {
         let d = sift_opt_get_dim_head(c, a, i);
         if d.is_null() {
@@ -78,16 +56,8 @@ unsafe fn get_dim(
         for g in 0..ng {
             let rec = dim_rec(&ar.shape, dr, g);
             let gm = rec_m_mut(rec, nk);
-            let ext = if ar.shape.minmax {
-                rec_ext_mut(&ar.shape, rec, nk)
-            } else {
-                ptr::null_mut()
-            };
-            let bins = if ar.shape.dim_bins {
-                rec_bins_mut(&ar.shape, rec, nk)
-            } else {
-                ptr::null_mut()
-            };
+            let ext = if ar.shape.minmax { rec_ext_mut(&ar.shape, rec, nk) } else { ptr::null_mut() };
+            let bins = if ar.shape.dim_bins { rec_bins_mut(&ar.shape, rec, nk) } else { ptr::null_mut() };
             if (flags & SIFT_SCUBE_SPARSE_DIM) != 0 {
                 let nn_mask = c.get_var();
                 if c.bad || (nmeas < 64 && nn_mask >= (1u64 << nmeas)) {
@@ -190,9 +160,8 @@ unsafe fn get_payload(
         let float_bits = (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0;
         let ext_groups = (h.flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0;
         let ext_dsets = (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0;
-        let inline_dsets = (h.flags & SIFT_SCUBE_HAS_DSETS) != 0
-            && !ext_dsets
-            && (h.flags & SIFT_SCUBE_DSET_FRAME) == 0;
+        let inline_dsets =
+            (h.flags & SIFT_SCUBE_HAS_DSETS) != 0 && !ext_dsets && (h.flags & SIFT_SCUBE_DSET_FRAME) == 0;
         let s = SiftScopeShapeC {
             nmeas: h.nleaf_aggs,
             ndims: h.ndims,
@@ -202,8 +171,7 @@ unsafe fn get_payload(
         };
         *a = sift_pg_base::zero::FromZeros::new_zeroed();
         a_ref.shape = s;
-        a_ref.leaf = palloc(usize::from(s.nmeas) * size_of::<SiftScopeLeafAggC>(), true)
-            .cast::<SiftScopeLeafAggC>();
+        a_ref.leaf = palloc(usize::from(s.nmeas) * size_of::<SiftScopeLeafAggC>(), true).cast::<SiftScopeLeafAggC>();
         a_ref.row_count = h.row_count;
         let ar = &mut *a;
         if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
@@ -256,17 +224,9 @@ unsafe fn get_payload(
         let mut skipped_tail = false;
         if !ext_groups {
             let ndall = u32::from(s.ndims) + u32::from(s.nrollups);
-            let want_g = crate::f2::cube::extrema::need_group_mask(
-                need,
-                u32::from(s.ndims),
-                u32::from(s.nrollups),
-            );
+            let want_g = crate::f2::cube::extrema::need_group_mask(need, u32::from(s.ndims), u32::from(s.nrollups));
             let want_meas = mm_or(need.meas_mask, need.map_mask);
-            let all_g = if ndall >= 16 {
-                u16::MAX
-            } else {
-                (1u16 << ndall) - 1
-            };
+            let all_g = if ndall >= 16 { u16::MAX } else { (1u16 << ndall) - 1 };
             if (want_g & all_g) != all_g
                 || (want_g != 0 && mm_any(mm_andnot(mm_low_bits(u32::from(s.nmeas)), want_meas)))
                 || (wire_dim_bins && !need.dim_bins)
@@ -285,24 +245,9 @@ unsafe fn get_payload(
                 let want_i = ((want_g >> i) & 1) != 0;
                 if float_bits && (h.flags & SIFT_SCUBE_COLUMNS) != 0 {
                     if want_i {
-                        sift_opt_get_dim_sparse(
-                            &mut c,
-                            a,
-                            i,
-                            wire_dim_bins,
-                            true,
-                            ext_wire_mode(h.flags),
-                            want_meas,
-                        );
+                        sift_opt_get_dim_sparse(&mut c, a, i, wire_dim_bins, true, ext_wire_mode(h.flags), want_meas);
                     } else {
-                        sift_opt_skip_dim_sparse(
-                            &mut c,
-                            a,
-                            i,
-                            wire_dim_bins,
-                            true,
-                            ext_wire_mode(h.flags),
-                        );
+                        sift_opt_skip_dim_sparse(&mut c, a, i, wire_dim_bins, true, ext_wire_mode(h.flags));
                     }
                 } else {
                     get_dim(&mut c, a, i, h.flags, wire_dim_bins);
@@ -314,8 +259,7 @@ unsafe fn get_payload(
                 if len == 0 || c.p >= c.end {
                     c.bad = true;
                 } else {
-                    ar.shape.ndsets =
-                        sift_pg_base::guard::opt_slice(p, len as usize)[len as usize - 1] as u8;
+                    ar.shape.ndsets = sift_pg_base::guard::opt_slice(p, len as usize)[len as usize - 1] as u8;
                     if ar.shape.ndsets == 0 || usize::from(ar.shape.ndsets) > SIFT_SCOPE_DSETS_CAP {
                         c.bad = true;
                     }
@@ -368,14 +312,12 @@ pub(crate) unsafe fn scube_read_header_inner(
             h.ndims = u16::from(dr >> 4);
             h.nrollups = u16::from(dr & 0x0F);
             let rc = c.get_var();
-            let mut cl = if (flags
-                & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
-                != 0
-            {
-                c.get_var()
-            } else {
-                0
-            };
+            let mut cl =
+                if (flags & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0 {
+                    c.get_var()
+                } else {
+                    0
+                };
             if c.bad {
                 return Ok(false);
             }
@@ -384,10 +326,7 @@ pub(crate) unsafe fn scube_read_header_inner(
                 return Ok(false);
             }
             h.row_count = rc;
-            if (flags
-                & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
-                == 0
-            {
+            if (flags & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0 {
                 cl = u64::from(len - hlen);
             }
             if cl > u64::from(u32::MAX) {
@@ -402,11 +341,7 @@ pub(crate) unsafe fn scube_read_header_inner(
                 return Ok(false);
             }
             if (hsz as usize) <= take {
-                sift_pg_base::guard::copy_opt(
-                    hbuf.as_ptr(),
-                    ptr::from_mut(h).cast::<u8>(),
-                    hsz as usize,
-                );
+                sift_pg_base::guard::copy_opt(hbuf.as_ptr(), ptr::from_mut(h).cast::<u8>(), hsz as usize);
             } else {
                 sift_f2a_bytes_read(s, off, u64::from(hsz), ptr::from_mut(h).cast())?;
             }
@@ -434,10 +369,7 @@ pub(crate) unsafe fn scube_read_header_inner(
         {
             return Ok(false);
         }
-        if (h.flags
-            & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
-            != 0
-        {
+        if (h.flags & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0 {
             return Ok(h.comp_len < len - *hdr_len);
         }
         Ok(h.comp_len == len - *hdr_len)
@@ -479,10 +411,8 @@ unsafe fn read_ext_kind(
         }
         if (pmask & !wmask) != 0
             || (!is_dset
-                && (mm_any(mm_andnot(
-                    mm_low_bits(u32::from((&*a).shape.nmeas)),
-                    want_meas,
-                )) || (!dim_bins && mm_any((&*a).shape.bin_meas))))
+                && (mm_any(mm_andnot(mm_low_bits(u32::from((&*a).shape.nmeas)), want_meas))
+                    || (!dim_bins && mm_any((&*a).shape.bin_meas))))
         {
             (&mut *a).partial = true;
         }
@@ -502,10 +432,7 @@ unsafe fn load_ext_streams(
             return Ok(false);
         };
         let want_d = need_dset_mask(need);
-        let (ndims, nrollups) = (
-            u32::from((&*a).shape.ndims),
-            u32::from((&*a).shape.nrollups),
-        );
+        let (ndims, nrollups) = (u32::from((&*a).shape.ndims), u32::from((&*a).shape.nrollups));
         let want_g = crate::f2::cube::extrema::need_group_mask(need, ndims, nrollups);
         let want_meas = mm_or(need.meas_mask, need.map_mask);
         if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
@@ -567,17 +494,12 @@ pub(crate) unsafe fn scube_read_ext_inner(
         // tail of multi-dim cubes from chunked storage and avoids palloc/pfree.
         if (*s).p.is_null()
             && !read_tail
-            && (h.flags & (SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
-                == 0
+            && (h.flags & (SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0
             && h.comp_len == h.raw_len
             && (h.nrollups == 0 || !m.is_null())
         {
             let ndall = u32::from(h.ndims) + u32::from(h.nrollups);
-            let want_g = crate::f2::cube::extrema::need_group_mask(
-                need,
-                u32::from(h.ndims),
-                u32::from(h.nrollups),
-            );
+            let want_g = crate::f2::cube::extrema::need_group_mask(need, u32::from(h.ndims), u32::from(h.nrollups));
             let prefix_len = if want_g == 0 && h.raw_len > 4096 {
                 4096u32
             } else if want_g == 1 && ndall > 1 && h.raw_len > 8192 {
@@ -594,15 +516,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
                 };
                 buf.resize(prefix_len as usize, 0);
                 sift_f2a_bytes_read(s, pay_off, u64::from(prefix_len), buf.as_mut_ptr())?;
-                if get_payload(
-                    buf.as_ptr().cast::<c_char>(),
-                    prefix_len,
-                    &h,
-                    a,
-                    m,
-                    want_d,
-                    need,
-                ) {
+                if get_payload(buf.as_ptr().cast::<c_char>(), prefix_len, &h, a, m, want_d, need) {
                     return Ok(true);
                 }
                 if prefix_len < h.raw_len {
@@ -613,15 +527,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
                         u64::from(h.raw_len - prefix_len),
                         buf.as_mut_ptr().add(prefix_len as usize),
                     )?;
-                    return Ok(get_payload(
-                        buf.as_ptr().cast::<c_char>(),
-                        h.raw_len,
-                        &h,
-                        a,
-                        m,
-                        want_d,
-                        need,
-                    ));
+                    return Ok(get_payload(buf.as_ptr().cast::<c_char>(), h.raw_len, &h, a, m, want_d, need));
                 }
                 Ok(false)
             })?;
@@ -629,11 +535,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
         }
         let (owned, p) = crate::f2::cube::bytes_view(s, pay_off, u64::from(view_len))?;
         let mut ok = if (h.flags & SIFT_SCUBE_LZ4) == 0 {
-            if h.comp_len == h.raw_len {
-                get_payload(p, h.raw_len, &h, a, m, want_d, need)
-            } else {
-                false
-            }
+            if h.comp_len == h.raw_len { get_payload(p, h.raw_len, &h, a, m, want_d, need) } else { false }
         } else if h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len {
             false
         } else {
@@ -646,15 +548,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
             let mut raw = vec![0u8; h.raw_len as usize];
             let src = sift_pg_base::guard::opt_slice(p.cast::<u8>(), h.comp_len as usize);
             if lz4_decompress_exact(src, &mut raw) {
-                get_payload(
-                    raw.as_ptr().cast::<c_char>(),
-                    h.raw_len,
-                    &h,
-                    a,
-                    m,
-                    want_d,
-                    need,
-                )
+                get_payload(raw.as_ptr().cast::<c_char>(), h.raw_len, &h, a, m, want_d, need)
             } else {
                 false
             }
@@ -677,8 +571,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
             }
         } else if ok && (h.flags & SIFT_SCUBE_DSET_FRAME) != 0 {
             if want_d != 0 {
-                let mut cur =
-                    WireCurC::from_raw(p.add(h.comp_len as usize), (len - h.comp_len) as usize);
+                let mut cur = WireCurC::from_raw(p.add(h.comp_len as usize), (len - h.comp_len) as usize);
                 get_dsets(&mut cur, a, (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0);
                 ok = !cur.bad && cur.p == cur.end;
                 if !ok {

@@ -1,29 +1,25 @@
 use super::abi::CSiftPreaggStored;
 pub(crate) use crate::common::{sift_f2agg_mcxt_create, two_preagg_try_granule};
 pub(crate) use crate::leaf::ops::{
-    sift_f2pg_two_acc_combine, sift_f2pg_two_agg_force, sift_f2pg_two_agg_par_meta,
-    sift_f2pg_two_bind_filter_clause, sift_f2pg_two_cache_close, sift_f2pg_two_chunk_cx,
-    sift_f2pg_two_col_def_is_wide, sift_f2pg_two_cube_skipped_grans, sift_f2pg_two_derived_meta,
-    sift_f2pg_two_derived_open_query, sift_f2pg_two_dist_span_read, sift_f2pg_two_drop_slot_cx,
-    sift_f2pg_two_eev_cols, sift_f2pg_two_eval_expr, sift_f2pg_two_exact_float,
-    sift_f2pg_two_gran_dist_read, sift_f2pg_two_gran_nulls_read, sift_f2pg_two_gran_read,
-    sift_f2pg_two_init_expr, sift_f2pg_two_jexpr_finish, sift_f2pg_two_jexpr_prep,
-    sift_f2pg_two_list_copy, sift_f2pg_two_list_expr_type, sift_f2pg_two_list_free,
-    sift_f2pg_two_list_lappend, sift_f2pg_two_list_nth_ptr, sift_f2pg_two_make_ecxt,
-    sift_f2pg_two_make_slot, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current,
-    sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_note_elem_hit, sift_f2pg_two_open_eev,
-    sift_f2pg_two_par_pool_wait, sift_f2pg_two_part_cube_stats, sift_f2pg_two_part_dict_load,
-    sift_f2pg_two_pfree, sift_f2pg_two_preagg_record_open, sift_f2pg_two_ps_inspect,
-    sift_f2pg_two_qual_range_days, sift_f2pg_two_quals_eval_pg, sift_f2pg_two_rdep_check,
-    sift_f2pg_two_rel_close, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rel_id,
-    sift_f2pg_two_rel_index_heap_oid, sift_f2pg_two_rel_nblocks, sift_f2pg_two_rel_open,
-    sift_f2pg_two_rel_tuples, sift_f2pg_two_rstat_inc, sift_f2pg_two_set_covers_i64,
-    sift_f2pg_two_sort_stored, sift_f2pg_two_stored_can_open, sift_f2pg_two_stored_candidates,
-    sift_f2pg_two_stored_elem_record, sift_f2pg_two_stored_open, sift_f2pg_two_stored_open_shared,
-    sift_f2pg_two_stored_residual, sift_f2pg_two_tupdesc_atttypid, sift_f2pg_two_type_info,
-    sift_f2pg_two_validation_open, sift_f2pg_two_validation_visit, sift_f2pg_two_work_mem_budget,
-    two_slot_begin, two_slot_end, two_slot_set_const, two_slot_set_datum, two_slot_set_str,
-    two_slot_store_virtual,
+    sift_f2pg_two_acc_combine, sift_f2pg_two_agg_force, sift_f2pg_two_agg_par_meta, sift_f2pg_two_bind_filter_clause,
+    sift_f2pg_two_cache_close, sift_f2pg_two_chunk_cx, sift_f2pg_two_col_def_is_wide, sift_f2pg_two_cube_skipped_grans,
+    sift_f2pg_two_derived_meta, sift_f2pg_two_derived_open_query, sift_f2pg_two_dist_span_read,
+    sift_f2pg_two_drop_slot_cx, sift_f2pg_two_eev_cols, sift_f2pg_two_eval_expr, sift_f2pg_two_exact_float,
+    sift_f2pg_two_gran_dist_read, sift_f2pg_two_gran_nulls_read, sift_f2pg_two_gran_read, sift_f2pg_two_init_expr,
+    sift_f2pg_two_jexpr_finish, sift_f2pg_two_jexpr_prep, sift_f2pg_two_list_copy, sift_f2pg_two_list_expr_type,
+    sift_f2pg_two_list_free, sift_f2pg_two_list_lappend, sift_f2pg_two_list_nth_ptr, sift_f2pg_two_make_ecxt,
+    sift_f2pg_two_make_slot, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_reg_cb,
+    sift_f2pg_two_note_elem_hit, sift_f2pg_two_open_eev, sift_f2pg_two_par_pool_wait, sift_f2pg_two_part_cube_stats,
+    sift_f2pg_two_part_dict_load, sift_f2pg_two_pfree, sift_f2pg_two_preagg_record_open, sift_f2pg_two_ps_inspect,
+    sift_f2pg_two_qual_range_days, sift_f2pg_two_quals_eval_pg, sift_f2pg_two_rdep_check, sift_f2pg_two_rel_close,
+    sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rel_id, sift_f2pg_two_rel_index_heap_oid,
+    sift_f2pg_two_rel_nblocks, sift_f2pg_two_rel_open, sift_f2pg_two_rel_tuples, sift_f2pg_two_rstat_inc,
+    sift_f2pg_two_set_covers_i64, sift_f2pg_two_sort_stored, sift_f2pg_two_stored_can_open,
+    sift_f2pg_two_stored_candidates, sift_f2pg_two_stored_elem_record, sift_f2pg_two_stored_open,
+    sift_f2pg_two_stored_open_shared, sift_f2pg_two_stored_residual, sift_f2pg_two_tupdesc_atttypid,
+    sift_f2pg_two_type_info, sift_f2pg_two_validation_open, sift_f2pg_two_validation_visit,
+    sift_f2pg_two_work_mem_budget, two_slot_begin, two_slot_end, two_slot_set_const, two_slot_set_datum,
+    two_slot_set_str, two_slot_store_virtual,
 };
 use crate::preagg::cells::CSiftPreaggDistRef;
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -68,9 +64,7 @@ pub(crate) unsafe fn sift_preagg_dist_values(
     out: *mut i64,
     cap: u32,
 ) -> u32 {
-    unsafe {
-        sift_pg_f2_scope::preagg::api::am::sift_preagg_dist_values(r.cast(), payload, out, cap)
-    }
+    unsafe { sift_pg_f2_scope::preagg::api::am::sift_preagg_dist_values(r.cast(), payload, out, cap) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_def_top_key(
@@ -78,13 +72,7 @@ pub(crate) unsafe fn sift_f2_def_top_key(
     name_out: *mut *const c_char,
     len_out: *mut c_int,
 ) -> bool {
-    unsafe {
-        sift_pg_f2_storage::storage::root::rel::rel::sift_f2_def_top_key(
-            d.cast(),
-            name_out,
-            len_out,
-        )
-    }
+    unsafe { sift_pg_f2_storage::storage::root::rel::rel::sift_f2_def_top_key(d.cast(), name_out, len_out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_preagg_record_section(
@@ -102,10 +90,7 @@ pub(crate) unsafe fn sift_preagg_bind_same_layout(
     unsafe { crate::preagg::core::source::sift_preagg_bind_same_layout(layout, pp.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_preagg_bind_save_layout(
-    layout: *mut CSiftPreaggBindLayout,
-    pp: *const CPreaggPart,
-) {
+pub(crate) unsafe fn sift_preagg_bind_save_layout(layout: *mut CSiftPreaggBindLayout, pp: *const CPreaggPart) {
     unsafe { crate::preagg::core::source::sift_preagg_bind_save_layout(layout, pp.cast()) };
 }
 #[inline]
@@ -114,7 +99,5 @@ pub(crate) unsafe fn sift_part_open_desc(
     d: *const sift_pg_f2_storage::storage::abi::SiftPartDesc,
     part_id: u32,
 ) -> *mut sift_pg_f2_storage::storage::abi::structs::CSiftPart {
-    unsafe {
-        sift_pg_f2_storage::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id)
-    }
+    unsafe { sift_pg_f2_storage::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id) }
 }

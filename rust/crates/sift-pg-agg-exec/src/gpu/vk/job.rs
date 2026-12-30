@@ -1,27 +1,23 @@
 use crate::gpu::vk::abi::{
-    BATCH_GRAN_MAX, CTL_CAP, DJ_MAX, FastShape, PL_DENSE, PL_FAST_DENSE, PL_FAST_HASH,
-    PL_FAST_UNGROUPED, PL_HASH, PL_TOPN, PL_UNGROUPED, SIFT_VK_ACT_WORDS, SIFT_VK_CF_LZ4,
-    SIFT_VK_DC_ALL_NULL, SIFT_VK_DC_ALL_VALID, SIFT_VK_DENSE, SIFT_VK_DJ_WORDS, SIFT_VK_FL_NULLS,
-    SIFT_VK_FL_SORT_FLOAT, SIFT_VK_FL_THETA, SIFT_VK_HASH, SIFT_VK_J_AGGFREG, SIFT_VK_J_AGGKIND,
-    SIFT_VK_J_AGGVREG, SIFT_VK_J_CAND_CAP, SIFT_VK_J_CNT_ROWS, SIFT_VK_J_DEAD, SIFT_VK_J_DENSE_G,
-    SIFT_VK_J_DENSE_KMIN, SIFT_VK_J_DENSE_SPAN, SIFT_VK_J_DT, SIFT_VK_J_FAST_IMM, SIFT_VK_J_FLAGS,
-    SIFT_VK_J_GT, SIFT_VK_J_HDR_WORDS, SIFT_VK_J_HT_MASK, SIFT_VK_J_HT_MAXLOAD,
-    SIFT_VK_J_HT_STRIDE, SIFT_VK_J_KEYREG, SIFT_VK_J_NAGGS, SIFT_VK_J_NCOLS, SIFT_VK_J_NGRAN,
-    SIFT_VK_J_NKEYS, SIFT_VK_J_NOPS, SIFT_VK_J_OPS, SIFT_VK_J_POOL, SIFT_VK_J_SORTREG,
-    SIFT_VK_J_THETA, SIFT_VK_J_TOPN_DESC, SIFT_VK_J_TOPN_NULLS, SIFT_VK_J_WHERE,
-    SIFT_VK_MAX_DENSE_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8,
-    SIFT_VK_RETRY_WORDS, SIFT_VK_TOPN, SIFT_VK_UNGROUPED, SiftVk, SiftVkChunk, SiftVkGranule,
-    SiftVkJob, TAB_BYTES_MAX, UNW_CAP, UP_CAP, VK_NULL, VkHandle,
+    BATCH_GRAN_MAX, CTL_CAP, DJ_MAX, FastShape, PL_DENSE, PL_FAST_DENSE, PL_FAST_HASH, PL_FAST_UNGROUPED, PL_HASH,
+    PL_TOPN, PL_UNGROUPED, SIFT_VK_ACT_WORDS, SIFT_VK_CF_LZ4, SIFT_VK_DC_ALL_NULL, SIFT_VK_DC_ALL_VALID, SIFT_VK_DENSE,
+    SIFT_VK_DJ_WORDS, SIFT_VK_FL_NULLS, SIFT_VK_FL_SORT_FLOAT, SIFT_VK_FL_THETA, SIFT_VK_HASH, SIFT_VK_J_AGGFREG,
+    SIFT_VK_J_AGGKIND, SIFT_VK_J_AGGVREG, SIFT_VK_J_CAND_CAP, SIFT_VK_J_CNT_ROWS, SIFT_VK_J_DEAD, SIFT_VK_J_DENSE_G,
+    SIFT_VK_J_DENSE_KMIN, SIFT_VK_J_DENSE_SPAN, SIFT_VK_J_DT, SIFT_VK_J_FAST_IMM, SIFT_VK_J_FLAGS, SIFT_VK_J_GT,
+    SIFT_VK_J_HDR_WORDS, SIFT_VK_J_HT_MASK, SIFT_VK_J_HT_MAXLOAD, SIFT_VK_J_HT_STRIDE, SIFT_VK_J_KEYREG,
+    SIFT_VK_J_NAGGS, SIFT_VK_J_NCOLS, SIFT_VK_J_NGRAN, SIFT_VK_J_NKEYS, SIFT_VK_J_NOPS, SIFT_VK_J_OPS, SIFT_VK_J_POOL,
+    SIFT_VK_J_SORTREG, SIFT_VK_J_THETA, SIFT_VK_J_TOPN_DESC, SIFT_VK_J_TOPN_NULLS, SIFT_VK_J_WHERE,
+    SIFT_VK_MAX_DENSE_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8, SIFT_VK_RETRY_WORDS,
+    SIFT_VK_TOPN, SIFT_VK_UNGROUPED, SiftVk, SiftVkChunk, SiftVkGranule, SiftVkJob, TAB_BYTES_MAX, UNW_CAP, UP_CAP,
+    VK_NULL, VkHandle,
 };
 use crate::gpu::vk::cache::{
-    cache_find_idx, cache_insert, cache_remove_key, cache_touch, sift_vk_fit_cache, tab_find,
-    tab_touch,
+    cache_find_idx, cache_insert, cache_remove_key, cache_touch, sift_vk_fit_cache, tab_find, tab_touch,
 };
 use crate::gpu::vk::fast::{fast_pipeline, fast_shape};
 use crate::gpu::vk::mem::{account_job_host, host_alloc_fits, job_host_budget, now_ms, write_cstr};
 use sift_gpu::job_plan::{
-    HashSizingInput, HashSizingOut, dcol_words_for, hash_bytes_total, round2, set_chunk_desc,
-    size_hash_plan,
+    HashSizingInput, HashSizingOut, dcol_words_for, hash_bytes_total, round2, set_chunk_desc, size_hash_plan,
 };
 const TAB_GRAN_MAX: u32 = 16384;
 pub type CancelFn = Option<unsafe extern "C" fn() -> bool>;
@@ -135,11 +131,7 @@ fn size_hash(job: &SiftVkJob, room: u64, p: &mut Plan) -> bool {
 pub fn sift_vk_job_tables(job: &SiftVkJob) -> u64 {
     let j = job;
     let mut p = Plan::default();
-    if j.mode == SIFT_VK_HASH && size_hash(j, u64::MAX, &mut p) {
-        hash_bytes(j, &p)
-    } else {
-        0
-    }
+    if j.mode == SIFT_VK_HASH && size_hash(j, u64::MAX, &mut p) { hash_bytes(j, &p) } else { 0 }
 }
 fn pick_kernel(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
     const KERNEL_OF: [usize; 4] = [PL_UNGROUPED, PL_DENSE, PL_HASH, PL_TOPN];
@@ -202,37 +194,20 @@ pub fn plan_job(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
             p.retry_words = job.ngran * SIFT_VK_RETRY_WORDS;
         }
         if !size_hash(job, room, p) {
-            write_cstr(
-                &mut vk.err,
-                "the hash job does not fit the device memory or the finish limits",
-            );
+            write_cstr(&mut vk.err, "the hash job does not fit the device memory or the finish limits");
             return false;
         }
     } else if job.mode == SIFT_VK_TOPN {
-        p.cand_cap = if job.max_cand != 0 {
-            job.max_cand
-        } else {
-            1 << 20
-        };
+        p.cand_cap = if job.max_cand != 0 { job.max_cand } else { 1 << 20 };
         p.out_bytes = u64::from(p.cand_cap) * 16;
         if p.out_bytes > job_host_budget(vk, Some(job)) {
-            write_cstr(
-                &mut vk.err,
-                "the top-N candidates exceed the host memory budget",
-            );
+            write_cstr(&mut vk.err, "the top-N candidates exceed the host memory budget");
             return false;
         }
-        p.flags = (if job.sort_float {
-            SIFT_VK_FL_SORT_FLOAT
-        } else {
-            0
-        }) | (if job.topn_nulls { SIFT_VK_FL_NULLS } else { 0 });
+        p.flags = (if job.sort_float { SIFT_VK_FL_SORT_FLOAT } else { 0 })
+            | (if job.topn_nulls { SIFT_VK_FL_NULLS } else { 0 });
     }
-    let tables = if job.mode == SIFT_VK_HASH {
-        hash_bytes(job, p)
-    } else {
-        p.out_bytes
-    };
+    let tables = if job.mode == SIFT_VK_HASH { hash_bytes(job, p) } else { p.out_bytes };
     let req_tables = job.tables.max(tables);
     if !unsafe { sift_vk_fit_cache(vk, req_tables) } {
         write_cstr(&mut vk.err, "no room for the cache the job leaves it");
@@ -263,21 +238,12 @@ fn dcol_words(c: &SiftVkChunk) -> (u32, u32) {
 fn set_desc(c: &SiftVkChunk, woff: u32, vw: u32) -> [u32; 8] {
     set_chunk_desc(c.nrows, c.w, c.flags, c.base, woff, vw)
 }
-fn stage_chunk(
-    vk: &mut SiftVk,
-    slot_idx: usize,
-    c: &SiftVkChunk,
-    desc: &mut [u32; 8],
-    b: &mut Batch,
-) -> bool {
+fn stage_chunk(vk: &mut SiftVk, slot_idx: usize, c: &SiftVkChunk, desc: &mut [u32; 8], b: &mut Batch) -> bool {
     let (words, vw) = dcol_words(c);
     let len8 = (u64::from(c.len) + 7) & !7u64;
     let raw8 = (u64::from(c.rawlen) + 7) & !7u64;
     let lz4 = (c.flags & SIFT_VK_CF_LZ4) != 0;
-    if b.njobs >= DJ_MAX
-        || vk.slot[slot_idx].up + len8 > UP_CAP
-        || (lz4 && vk.slot[slot_idx].unw + raw8 > UNW_CAP)
-    {
+    if b.njobs >= DJ_MAX || vk.slot[slot_idx].up + len8 > UP_CAP || (lz4 && vk.slot[slot_idx].unw + raw8 > UNW_CAP) {
         return false;
     }
     let mut woff = 0u32;
@@ -291,11 +257,7 @@ fn stage_chunk(
     let up = vk.slot[slot_idx].up;
     let unw = vk.slot[slot_idx].unw;
     unsafe {
-        let dj = vk.slot[slot_idx]
-            .dj
-            .map
-            .cast::<u32>()
-            .add(b.njobs as usize * SIFT_VK_DJ_WORDS as usize);
+        let dj = vk.slot[slot_idx].dj.map.cast::<u32>().add(b.njobs as usize * SIFT_VK_DJ_WORDS as usize);
         sift_pg_base::guard::opt_slice_mut(dj, SIFT_VK_DJ_WORDS as usize).fill(0);
         sift_pg_base::guard::copy_opt(
             c.bytes.cast::<u8>(),
@@ -303,11 +265,7 @@ fn stage_chunk(
             c.len as usize,
         );
         let base_u = c.base as u64;
-        let dw = if c.w != 0 {
-            round2((c.nrows * c.w).div_ceil(4))
-        } else {
-            0
-        };
+        let dw = if c.w != 0 { round2((c.nrows * c.w).div_ceil(4)) } else { 0 };
         let vals = [
             up as u32,
             c.len,
@@ -319,11 +277,7 @@ fn stage_chunk(
             c.nnonnull,
             c.vlen,
             woff,
-            if d[1] == SIFT_VK_DC_ALL_VALID || d[1] == SIFT_VK_DC_ALL_NULL {
-                d[1]
-            } else {
-                woff + dw
-            },
+            if d[1] == SIFT_VK_DC_ALL_VALID || d[1] == SIFT_VK_DC_ALL_NULL { d[1] } else { woff + dw },
             c.w,
             base_u as u32,
             (base_u >> 32) as u32,
@@ -340,17 +294,7 @@ fn stage_chunk(
     b.chunks_uploaded += 1;
     true
 }
-fn fill_header(
-    job: &SiftVkJob,
-    p: &Plan,
-    h: &mut [u32],
-    ng: u32,
-    gt: u32,
-    dt: u32,
-    ops: u32,
-    pool: u32,
-    dead: u32,
-) {
+fn fill_header(job: &SiftVkJob, p: &Plan, h: &mut [u32], ng: u32, gt: u32, dt: u32, ops: u32, pool: u32, dead: u32) {
     h[..SIFT_VK_J_HDR_WORDS as usize].fill(0);
     h[SIFT_VK_J_NGRAN] = ng;
     h[SIFT_VK_J_NCOLS] = job.ncols;
@@ -365,28 +309,15 @@ fn fill_header(
     h[SIFT_VK_J_POOL] = pool;
     h[SIFT_VK_J_DEAD] = dead;
     for j in 0..SIFT_VK_MAXKEYS {
-        h[SIFT_VK_J_KEYREG + j] = if j < job.nkeys as usize {
-            u32::from(job.key_reg[j])
-        } else {
-            u32::from(SIFT_VK_NONE8)
-        };
+        h[SIFT_VK_J_KEYREG + j] =
+            if j < job.nkeys as usize { u32::from(job.key_reg[j]) } else { u32::from(SIFT_VK_NONE8) };
     }
     for a in 0..SIFT_VK_MAXAGGS {
-        h[SIFT_VK_J_AGGKIND + a] = if a < job.naggs as usize {
-            u32::from(job.agg[a].kind)
-        } else {
-            0
-        };
-        h[SIFT_VK_J_AGGVREG + a] = if a < job.naggs as usize {
-            u32::from(job.agg[a].vreg)
-        } else {
-            u32::from(SIFT_VK_NONE8)
-        };
-        h[SIFT_VK_J_AGGFREG + a] = if a < job.naggs as usize {
-            u32::from(job.agg[a].freg)
-        } else {
-            u32::from(SIFT_VK_NONE8)
-        };
+        h[SIFT_VK_J_AGGKIND + a] = if a < job.naggs as usize { u32::from(job.agg[a].kind) } else { 0 };
+        h[SIFT_VK_J_AGGVREG + a] =
+            if a < job.naggs as usize { u32::from(job.agg[a].vreg) } else { u32::from(SIFT_VK_NONE8) };
+        h[SIFT_VK_J_AGGFREG + a] =
+            if a < job.naggs as usize { u32::from(job.agg[a].freg) } else { u32::from(SIFT_VK_NONE8) };
     }
     for j in 0..2 {
         let km = job.dense_kmin[j] as u64;
@@ -466,16 +397,10 @@ fn fill_row(
 }
 fn batch_gmax(job: &SiftVkJob, p: &Plan, n: u32) -> u32 {
     let words = CTL_CAP / 4;
-    let fixed = u64::from(SIFT_VK_J_HDR_WORDS)
-        + u64::from(job.nops) * SIFT_VK_ACT_WORDS as u64
-        + u64::from(job.npool)
-        + 256;
+    let fixed =
+        u64::from(SIFT_VK_J_HDR_WORDS) + u64::from(job.nops) * SIFT_VK_ACT_WORDS as u64 + u64::from(job.npool) + 256;
     let per = 4 + u64::from(job.ncols) * 8;
-    let lim = if p.tab.is_some() {
-        u64::from(TAB_GRAN_MAX)
-    } else {
-        u64::from(BATCH_GRAN_MAX)
-    };
+    let lim = if p.tab.is_some() { u64::from(TAB_GRAN_MAX) } else { u64::from(BATCH_GRAN_MAX) };
     if fixed >= words {
         return 0;
     }
@@ -501,12 +426,7 @@ pub unsafe fn batch_build(
         let dead_w = pool_w + job.npool;
         let cap = (CTL_CAP / 4) as u32;
         let t0 = now_ms();
-        *b = Batch {
-            slot_idx,
-            g0,
-            id: vk.batch,
-            ..Batch::default()
-        };
+        *b = Batch { slot_idx, g0, id: vk.batch, ..Batch::default() };
         vk.slot[slot_idx].up = 0;
         vk.slot[slot_idx].unw = 0;
         vk.slot[slot_idx].pend.clear();
@@ -516,18 +436,10 @@ pub unsafe fn batch_build(
         }
         let ctl_ptr = vk.slot[slot_idx].ctl.map.cast::<u32>();
         if job.nops > 0 {
-            sift_pg_base::guard::copy_opt(
-                job.ops,
-                ctl_ptr.add(op_w as usize),
-                job.nops as usize * SIFT_VK_ACT_WORDS,
-            );
+            sift_pg_base::guard::copy_opt(job.ops, ctl_ptr.add(op_w as usize), job.nops as usize * SIFT_VK_ACT_WORDS);
         }
         if job.npool > 0 {
-            sift_pg_base::guard::copy_opt(
-                job.pool,
-                ctl_ptr.add(pool_w as usize),
-                job.npool as usize,
-            );
+            sift_pg_base::guard::copy_opt(job.pool, ctl_ptr.add(pool_w as usize), job.npool as usize);
         }
         if let Some(tidx) = p.tab {
             tab_touch(vk, tidx);
@@ -573,11 +485,7 @@ pub unsafe fn batch_build(
                 }
             }
             let dead_off = if !g.dead.is_null() {
-                sift_pg_base::guard::copy_opt(
-                    g.dead,
-                    ctl_ptr.add(dead_w as usize + ndead as usize * 256),
-                    256,
-                );
+                sift_pg_base::guard::copy_opt(g.dead, ctl_ptr.add(dead_w as usize + ndead as usize * 256), 256);
                 let off = ndead * 256;
                 ndead += 1;
                 off
@@ -592,10 +500,7 @@ pub unsafe fn batch_build(
             ng += 1;
         }
         if ng == 0 {
-            write_cstr(
-                &mut vk.err,
-                "a granule of the job does not fit the cache or the staging area of the device",
-            );
+            write_cstr(&mut vk.err, "a granule of the job does not fit the cache or the staging area of the device");
             return BuildStatus::NoRoom;
         }
         b.ng = ng;
@@ -628,13 +533,7 @@ pub fn batch_check(vk: &mut SiftVk, b: &Batch) -> bool {
     for &code in unsafe { sift_pg_base::guard::opt_slice(st_ptr, b.njobs as usize) } {
         if code != 0 {
             ok = false;
-            write_cstr(
-                &mut vk.err,
-                &format!(
-                    "a chunk could not be decoded on the device (code {})",
-                    code as i32
-                ),
-            );
+            write_cstr(&mut vk.err, &format!("a chunk could not be decoded on the device (code {})", code as i32));
             break;
         }
     }

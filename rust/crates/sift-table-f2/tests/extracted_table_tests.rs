@@ -16,19 +16,13 @@ fn group_payload_and_map_writers_and_esc() {
     buf.extend_from_slice(&42i64.to_le_bytes());
     let decoded = decode_group_payload_with(4, &buf, |_| None);
     assert_eq!(decoded.non_elem.len(), 1);
-    assert!(matches!(
-        decoded.non_elem[0],
-        (0, TypedCell::Int { val: 42, .. })
-    ));
+    assert!(matches!(decoded.non_elem[0], (0, TypedCell::Int { val: 42, .. })));
 
     let mut w = MapWriters::default();
     w.add(100);
     w.add(120);
     assert_eq!(w.settled_for_mvcc(130, 150, false, &[], &[]), Some(true));
-    assert_eq!(
-        w.settled_for_mvcc(110, 150, false, &[120], &[]),
-        Some(false)
-    );
+    assert_eq!(w.settled_for_mvcc(110, 150, false, &[120], &[]), Some(false));
     w.prune(110);
     assert_eq!(w.settled_through, 100);
     assert_eq!(w.min_recent, 120);

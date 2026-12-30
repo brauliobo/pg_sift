@@ -1,21 +1,18 @@
 use super::abi::{
-    AGG_REFUSE_COST, AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_NONE, AGG_REFUSE_SERIALIZABLE,
-    CSiftDerivedPreaggCost, CSiftMapCubeCoverage, CSiftPreaggCostInput, CSiftPreaggCubeStats,
-    CSiftPreaggIndexSpec, CSiftRefusalCandidate, SIFT_PAG_SOA_BLK_MIN, SIFT_PREAGG_GLOBAL,
-    SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, SIFT_PREAGG_RAW_ROW_ELEMS,
+    AGG_REFUSE_COST, AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_NONE, AGG_REFUSE_SERIALIZABLE, CSiftDerivedPreaggCost,
+    CSiftMapCubeCoverage, CSiftPreaggCostInput, CSiftPreaggCubeStats, CSiftPreaggIndexSpec, CSiftRefusalCandidate,
+    SIFT_PAG_SOA_BLK_MIN, SIFT_PREAGG_GLOBAL, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, SIFT_PREAGG_RAW_ROW_ELEMS,
 };
 pub(crate) use super::cost_memo::{
     PreaggCostMemo, catalog_def_inner, cost_facts, lookup_ready_inner, scan_preds_inner,
 };
 use super::cost_memo::{
-    SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, bindable_quals,
-    catalog_definition,
+    SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, bindable_quals, catalog_definition,
 };
 use super::host::{
     pg_env, pg_list_len, pg_list_nth, pg_node_view, refuse_preagg_cand_rs, rel_info, rel_schema,
-    sift_agg_preagg_star_ok, sift_preagg_elem_cube_per_cell, sift_preagg_elem_raw_budget,
-    sift_preagg_physical_cost, sift_preagg_plan_is_month_only, sift_preagg_stored_read_work,
-    spec_range_days_rs, store_open,
+    sift_agg_preagg_star_ok, sift_preagg_elem_cube_per_cell, sift_preagg_elem_raw_budget, sift_preagg_physical_cost,
+    sift_preagg_plan_is_month_only, sift_preagg_stored_read_work, spec_range_days_rs, store_open,
 };
 use crate::common::call_eb;
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dim;
@@ -28,14 +25,12 @@ use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_SUM_DISTINCT};
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST};
 use sift_abi::pg::BLCKSZ;
 use sift_f2_agg::preagg::cost_model::{
-    MapCostShareIn, PriceCubeBaseIn, ScaledCubeStats, compute_map_cost_shares,
-    price_matched_cube_base, scale_preagg_cube_stats, stored_equiv_rows_calc,
+    MapCostShareIn, PriceCubeBaseIn, ScaledCubeStats, compute_map_cost_shares, price_matched_cube_base,
+    scale_preagg_cube_stats, stored_equiv_rows_calc,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_f2_scope::preagg::meta::{
-    SiftPreaggCubeMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost,
-};
+use sift_pg_f2_scope::preagg::meta::{SiftPreaggCubeMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost};
 fn scale_cube_stats(
     facts: &PreaggCostMemo,
     def: &CSiftPreaggIndexSpec,
@@ -44,9 +39,8 @@ fn scale_cube_stats(
     out: &mut [CSiftPreaggCubeStats; SIFT_PREAGG_MAX_CUBES],
 ) {
     let ncubes = def.plan.ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int) as usize;
-    let have = facts.cube_stats.valid
-        && facts.cube_stats.ncubes as usize == ncubes
-        && facts.cube_stats.total_cube_bytes > 0;
+    let have =
+        facts.cube_stats.valid && facts.cube_stats.ncubes as usize == ncubes && facts.cube_stats.total_cube_bytes > 0;
     let mut cell_sizes = [0u32; SIFT_PREAGG_MAX_CUBES];
     let mut ndims = [0u8; SIFT_PREAGG_MAX_CUBES];
     for k in 0..ncubes {
@@ -89,22 +83,10 @@ fn stored_equiv(
 ) -> f64 {
     unsafe {
         let row_work = sift_preagg_elem_raw_budget(1, match_frac, row_elems);
-        let has_dist = (0..(spec.naggs.max(0) as usize)).any(|j| {
-            matches!(
-                (*spec.agg.add(j)).kind,
-                SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT
-            )
-        });
+        let has_dist = (0..(spec.naggs.max(0) as usize))
+            .any(|j| matches!((*spec.agg.add(j)).kind, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT));
         let per_cell = sift_preagg_elem_cube_per_cell(cube, has_dist);
-        stored_equiv_rows_calc(
-            cells,
-            bytes,
-            uncovered,
-            boundary,
-            per_cell,
-            row_work,
-            BLCKSZ as f64,
-        )
+        stored_equiv_rows_calc(cells, bytes, uncovered, boundary, per_cell, row_work, BLCKSZ as f64)
     }
 }
 #[inline]
@@ -158,33 +140,21 @@ unsafe fn price_matched_cube(
         if env.serializable && def.granularity != SIFT_PREAGG_GRANULE {
             return refuse_preagg_cand_rs(cand, AGG_REFUSE_SERIALIZABLE, ri.relname, false);
         }
-        let bnd = if def.granularity == SIFT_PREAGG_GLOBAL as u32 {
-            pb.stale_boundary
-        } else {
-            pb.boundary
-        };
+        let bnd = if def.granularity == SIFT_PREAGG_GLOBAL as u32 { pb.stale_boundary } else { pb.boundary };
         if facts.has_family_meta && matched_cube < c_int::from(facts.family_meta.hdr.ncubes) {
             let cm = &facts.family_meta.cube[ku];
             let rin = SiftPreaggRouteInput {
                 selectivity,
                 groups,
                 uncovered_rows: pb.uncovered + pb.boundary,
-                granule_grain: sift_f2_agg::preagg::is_per_granule(
-                    def.granularity,
-                    !def.lookup_decl.is_null(),
-                ),
+                granule_grain: sift_f2_agg::preagg::is_per_granule(def.granularity, !def.lookup_decl.is_null()),
                 has_scope: !spec.scope_weights.is_null(),
                 has_lookup: !spec.ext.is_null(),
                 uncovered_preds: 0,
             };
             let fm_bytes = (cm.stream_bytes as f64) * prune_share * pb.stored_scale;
-            let fm_cells =
-                ((cm.cell_count as f64) * prune_share * pb.stored_scale).max(pb.est_cells);
-            let meta_re = if (cube.flags & SIFT_PCUBE_ELEMENTS) != 0 {
-                cm_row_elems(cm)
-            } else {
-                0.0
-            };
+            let fm_cells = ((cm.cell_count as f64) * prune_share * pb.stored_scale).max(pb.est_cells);
+            let meta_re = if (cube.flags & SIFT_PCUBE_ELEMENTS) != 0 { cm_row_elems(cm) } else { 0.0 };
             cost.rows = stored_equiv(
                 spec,
                 cube,
@@ -193,22 +163,14 @@ unsafe fn price_matched_cube(
                 pb.uncovered,
                 bnd,
                 selectivity,
-                if meta_re > 0.0 {
-                    meta_re
-                } else {
-                    SIFT_PREAGG_RAW_ROW_ELEMS
-                },
+                if meta_re > 0.0 { meta_re } else { SIFT_PREAGG_RAW_ROW_ELEMS },
             );
             cost.rank = sift_preagg_cube_route_cost(cm, &rin);
         } else {
             cost.rows = stored_equiv(
                 spec,
                 cube,
-                if pb.est_cells > 0.0 {
-                    pb.est_cells
-                } else {
-                    groups
-                },
+                if pb.est_cells > 0.0 { pb.est_cells } else { groups },
                 pb.est_bytes,
                 pb.uncovered,
                 bnd,
@@ -256,13 +218,8 @@ unsafe fn init_work(index: *mut HostRel, rows: f64) -> Result<PreaggCostWork, Si
             shape_veto: false,
             _pad0: [0; 6],
         },
-        scaled: [CSiftPreaggCubeStats {
-            bytes: 0,
-            est_cells: 0.0,
-            cell_size: 0,
-            ndims: 0,
-            _pad0: [0; 3],
-        }; SIFT_PREAGG_MAX_CUBES],
+        scaled: [CSiftPreaggCubeStats { bytes: 0, est_cells: 0.0, cell_size: 0, ndims: 0, _pad0: [0; 3] };
+            SIFT_PREAGG_MAX_CUBES],
         cand: CSiftRefusalCandidate {
             indexoid: ri.oid,
             amoid: ri.am,
@@ -290,10 +247,9 @@ unsafe fn load_ready_scaled(
             return Ok(None);
         }
         let def = &*(facts.definition as *const CSiftPreaggIndexSpec);
-        w.can_prune =
-            sift_f2_agg::preagg::is_per_granule(def.granularity, !def.lookup_decl.is_null())
-                || facts.soa_pag2
-                || (route_part && def.granularity == SIFT_PREAGG_PART);
+        w.can_prune = sift_f2_agg::preagg::is_per_granule(def.granularity, !def.lookup_decl.is_null())
+            || facts.soa_pag2
+            || (route_part && def.granularity == SIFT_PREAGG_PART);
         scale_cube_stats(&facts, def, selectivity, w.can_prune, &mut w.scaled);
         Ok(Some(facts))
     }
@@ -318,9 +274,7 @@ unsafe fn prepare_and_match(
         w.covered = covered;
         let ri = rel_info(index, false)?;
         let refuse_why = |mc: *mut CSiftMapCubeCoverage| -> u32 {
-            mc.as_ref()
-                .filter(|m| is_map && m.refuse != AGG_REFUSE_NONE)
-                .map_or(AGG_REFUSE_DERIVED_SHAPE, |m| m.refuse)
+            mc.as_ref().filter(|m| is_map && m.refuse != AGG_REFUSE_NONE).map_or(AGG_REFUSE_DERIVED_SHAPE, |m| m.refuse)
         };
         if w.covered && !def.is_null() {
             let ok = if is_map {
@@ -340,8 +294,7 @@ unsafe fn prepare_and_match(
                     && ok_m
             } else {
                 let star_ok = spec.ext.is_null()
-                    || ((*def).granularity != SIFT_PREAGG_GLOBAL as u32
-                        && sift_agg_preagg_star_ok(spec_ptr.cast()));
+                    || ((*def).granularity != SIFT_PREAGG_GLOBAL as u32 && sift_agg_preagg_star_ok(spec_ptr.cast()));
                 star_ok
                     && bindable_quals(
                         heap,
@@ -363,21 +316,13 @@ unsafe fn prepare_and_match(
             }
             w.pre_matched = true;
         }
-        let Some(facts) = load_ready_scaled(
-            heap,
-            index,
-            base,
-            w,
-            selectivity,
-            !is_map && !spec.route.is_null(),
-        )?
+        let Some(facts) = load_ready_scaled(heap, index, base, w, selectivity, !is_map && !spec.route.is_null())?
         else {
             return Ok(None);
         };
         let def = &*(facts.definition as *const CSiftPreaggIndexSpec);
         if !is_map && !spec.ext.is_null() {
-            let star_ok = def.granularity != SIFT_PREAGG_GLOBAL as u32
-                && sift_agg_preagg_star_ok(spec_ptr.cast());
+            let star_ok = def.granularity != SIFT_PREAGG_GLOBAL as u32 && sift_agg_preagg_star_ok(spec_ptr.cast());
             if !star_ok {
                 refuse_preagg_cand_rs(&w.cand, AGG_REFUSE_DERIVED_SHAPE, ri.relname, true)?;
                 return Ok(None);
@@ -410,11 +355,7 @@ unsafe fn prepare_and_match(
                 spec_ptr,
                 def,
                 w.scaled.as_ptr(),
-                if facts.has_family_meta {
-                    &facts.family_meta
-                } else {
-                    ptr::null()
-                },
+                if facts.has_family_meta { &facts.family_meta } else { ptr::null() },
                 hybrid_used,
                 matched_cube,
                 residual_frac,
@@ -449,13 +390,7 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
         }
         let mut cal_uncov = 0.0;
         if sift_preagg_plan_is_month_only(ptr::from_ref(def).cast()) {
-            let (ok_d, days) = spec_range_days_rs(
-                root.cast(),
-                rel,
-                heap,
-                base.cast(),
-                ptr::from_ref(spec).cast(),
-            )?;
+            let (ok_d, days) = spec_range_days_rs(root.cast(), rel, heap, base.cast(), ptr::from_ref(spec).cast())?;
             if ok_d && days[1] > 0.0 {
                 if days[0] <= 0.0 {
                     return Ok(w.cost);
@@ -528,12 +463,7 @@ pub(crate) unsafe fn derived_preagg_cost_inner(
         Ok(w.cost)
     }
 }
-unsafe fn qual_node_constrains_leaf(
-    q: *const c_void,
-    first: *const c_int,
-    natt: c_int,
-    target_leaf: c_int,
-) -> bool {
+unsafe fn qual_node_constrains_leaf(q: *const c_void, first: *const c_int, natt: c_int, target_leaf: c_int) -> bool {
     if q.is_null() {
         return false;
     }
@@ -542,24 +472,12 @@ unsafe fn qual_node_constrains_leaf(
         if qv.kind == 4 {
             let n = pg_list_len(qv.args.cast());
             if qv.subkind == 0 {
-                return (0..n).any(|i| {
-                    qual_node_constrains_leaf(
-                        pg_list_nth(qv.args.cast(), i),
-                        first,
-                        natt,
-                        target_leaf,
-                    )
-                });
+                return (0..n)
+                    .any(|i| qual_node_constrains_leaf(pg_list_nth(qv.args.cast(), i), first, natt, target_leaf));
             }
             if qv.subkind == 1 && n > 0 {
-                return (0..n).all(|i| {
-                    qual_node_constrains_leaf(
-                        pg_list_nth(qv.args.cast(), i),
-                        first,
-                        natt,
-                        target_leaf,
-                    )
-                });
+                return (0..n)
+                    .all(|i| qual_node_constrains_leaf(pg_list_nth(qv.args.cast(), i), first, natt, target_leaf));
             }
             return false;
         }
@@ -579,9 +497,7 @@ unsafe fn qual_node_constrains_leaf(
         } else {
             None
         };
-        v.is_some_and(|vr| {
-            vr.subkind > 0 && vr.subkind <= natt && *first.add(vr.subkind as usize) == target_leaf
-        })
+        v.is_some_and(|vr| vr.subkind > 0 && vr.subkind <= natt && *first.add(vr.subkind as usize) == target_leaf)
     }
 }
 unsafe fn ext_has_lookup_dim(
@@ -601,9 +517,7 @@ unsafe fn ext_has_lookup_dim(
                 match match_att {
                     None => return true,
                     Some((first, natt, target_leaf))
-                        if xd.fatt[0] > 0
-                            && xd.fatt[0] <= natt
-                            && *first.add(xd.fatt[0] as usize) == target_leaf =>
+                        if xd.fatt[0] > 0 && xd.fatt[0] <= natt && *first.add(xd.fatt[0] as usize) == target_leaf =>
                     {
                         return true;
                     }
@@ -614,12 +528,7 @@ unsafe fn ext_has_lookup_dim(
         false
     }
 }
-unsafe fn map_qual_constrains_leaf(
-    spec: &CSiftAggSpec,
-    first: *const c_int,
-    natt: c_int,
-    target_leaf: c_int,
-) -> bool {
+unsafe fn map_qual_constrains_leaf(spec: &CSiftAggSpec, first: *const c_int, natt: c_int, target_leaf: c_int) -> bool {
     if target_leaf < 0 || first.is_null() {
         return false;
     }
@@ -651,12 +560,8 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
 ) -> Result<CSiftDerivedPreaggCost, SiftError> {
     unsafe {
         let mut w = init_work(index, rows)?;
-        let mut map_cov = CSiftMapCubeCoverage {
-            dim_direct: true,
-            cal_aligned: true,
-            _pad0: [0; 2],
-            refuse: AGG_REFUSE_NONE,
-        };
+        let mut map_cov =
+            CSiftMapCubeCoverage { dim_direct: true, cal_aligned: true, _pad0: [0; 2], refuse: AGG_REFUSE_NONE };
         let mut matched_cube = -1;
         let Some(facts) = prepare_and_match(
             heap,
@@ -676,38 +581,18 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
         };
         let def = &*(facts.definition as *const CSiftPreaggIndexSpec);
         let cube = &def.plan.cube[matched_cube as usize];
-        let (_, first, base_nkey, base_keys, _) = rel_schema(
-            if spec.is_table {
-                base.cast()
-            } else {
-                ptr::null_mut()
-            },
-            base.cast(),
-        )?;
+        let (_, first, base_nkey, base_keys, _) =
+            rel_schema(if spec.is_table { base.cast() } else { ptr::null_mut() }, base.cast())?;
         let bi = rel_info(base, false)?;
         let ri = rel_info(index, false)?;
         let natt = bi.natts;
-        let base_lead = if base_nkey > 0 {
-            c_int::from(*base_keys)
-        } else {
-            -1
-        };
-        let base_key2 = if base_nkey > 1 {
-            c_int::from(*base_keys.add(1))
-        } else {
-            -1
-        };
-        let cube_lead = if cube.ndims > 0 {
-            c_int::from(cube.dim_leaf[0])
-        } else {
-            -1
-        };
+        let base_lead = if base_nkey > 0 { c_int::from(*base_keys) } else { -1 };
+        let base_key2 = if base_nkey > 1 { c_int::from(*base_keys.add(1)) } else { -1 };
+        let cube_lead = if cube.ndims > 0 { c_int::from(cube.dim_leaf[0]) } else { -1 };
         let base_lead_c = map_qual_constrains_leaf(spec, first, natt, base_lead);
-        let can_prune =
-            w.can_prune && (base_lead_c || map_qual_constrains_leaf(spec, first, natt, cube_lead));
+        let can_prune = w.can_prune && (base_lead_c || map_qual_constrains_leaf(spec, first, natt, cube_lead));
         let has_lookup = ext_has_lookup_dim(spec, false, None);
-        let has_resid = (cube.flags & SIFT_PCUBE_LIST) == 0
-            && spec.ext.as_ref().is_some_and(|e| !e.resid.is_null());
+        let has_resid = (cube.flags & SIFT_PCUBE_LIST) == 0 && spec.ext.as_ref().is_some_and(|e| !e.resid.is_null());
         let can_prune_key2 = can_prune
             && facts.has_family_meta
             && has_lookup
@@ -717,12 +602,11 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
             && selectivity < 1.0
             && map_qual_constrains_leaf(spec, first, natt, base_key2)
             && sift_agg_preagg_find_dim(cube, base_key2) >= 0;
-        let cm =
-            if facts.has_family_meta && matched_cube < c_int::from(facts.family_meta.hdr.ncubes) {
-                Some(&facts.family_meta.cube[matched_cube as usize])
-            } else {
-                None
-            };
+        let cm = if facts.has_family_meta && matched_cube < c_int::from(facts.family_meta.hdr.ncubes) {
+            Some(&facts.family_meta.cube[matched_cube as usize])
+        } else {
+            None
+        };
         let ms = compute_map_cost_shares(MapCostShareIn {
             rows,
             base_rows: facts.base_rows,
@@ -735,10 +619,7 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
             can_prune,
             has_lookup,
             can_prune_key2,
-            is_granule_grain: sift_f2_agg::preagg::is_per_granule(
-                def.granularity,
-                !def.lookup_decl.is_null(),
-            ),
+            is_granule_grain: sift_f2_agg::preagg::is_per_granule(def.granularity, !def.lookup_decl.is_null()),
             has_cm: cm.is_some(),
             cm_cell_count: cm.map_or(0, |c| c.cell_count),
             cm_avg_cells_per_gran: cm.map_or(0, |c| c.avg_cells_per_gran),
@@ -746,20 +627,13 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
             soa_blk_min: SIFT_PAG_SOA_BLK_MIN,
             blcksz: BLCKSZ as u32,
         });
-        let cov_frac = if map_cov.dim_direct && map_cov.cal_aligned {
-            ms.linked_ratio
-        } else {
-            0.0
-        };
+        let cov_frac = if map_cov.dim_direct && map_cov.cal_aligned { ms.linked_ratio } else { 0.0 };
         scale_cube_stats(&facts, def, ms.eff_cell_share, can_prune, &mut w.scaled);
         if has_lookup || has_resid {
             let st_m = &w.scaled[matched_cube as usize];
-            let kept_cells = (if let Some(c) = cm {
-                (c.cell_count as f64) * ms.cell_prune_share
-            } else {
-                st_m.est_cells
-            })
-            .max(ms.min_blk_cells);
+            let kept_cells =
+                (if let Some(c) = cm { (c.cell_count as f64) * ms.cell_prune_share } else { st_m.est_cells })
+                    .max(ms.min_blk_cells);
             let summary_pages = if cm.is_some() {
                 ms.summary_pages
             } else if st_m.bytes > 0 {
@@ -768,23 +642,12 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
                 0.0
             };
             let meta_re = cm.map_or(0.0, cm_row_elems);
-            let row_elems = if meta_re > 0.0 {
-                meta_re
-            } else {
-                SIFT_PREAGG_RAW_ROW_ELEMS
-            };
-            let raw_row_elems = if has_resid {
-                row_elems.min(1.0)
-            } else {
-                row_elems
-            };
-            let resid_io_blowup =
-                has_resid && ms.raw_scan_pages > 0.0 && summary_pages > ms.raw_scan_pages + 1.0;
-            let has_dist = (0..(spec.naggs.max(0) as usize))
-                .any(|j| (*spec.agg.add(j)).kind == SAGG_COUNT_DISTINCT);
+            let row_elems = if meta_re > 0.0 { meta_re } else { SIFT_PREAGG_RAW_ROW_ELEMS };
+            let raw_row_elems = if has_resid { row_elems.min(1.0) } else { row_elems };
+            let resid_io_blowup = has_resid && ms.raw_scan_pages > 0.0 && summary_pages > ms.raw_scan_pages + 1.0;
+            let has_dist = (0..(spec.naggs.max(0) as usize)).any(|j| (*spec.agg.add(j)).kind == SAGG_COUNT_DISTINCT);
             let per_cell = sift_preagg_elem_cube_per_cell(cube, has_dist);
-            let raw_budget =
-                sift_preagg_elem_raw_budget(ms.matched_rows as u64, ms.match_frac, raw_row_elems);
+            let raw_budget = sift_preagg_elem_raw_budget(ms.matched_rows as u64, ms.match_frac, raw_row_elems);
             let cell_work = if !can_prune_key2 && spec.key_share > 0.0 && spec.key_share < 1.0 {
                 let matched = kept_cells.min(kept_cells * spec.key_share);
                 matched * per_cell + (kept_cells - matched) * per_cell * 0.28

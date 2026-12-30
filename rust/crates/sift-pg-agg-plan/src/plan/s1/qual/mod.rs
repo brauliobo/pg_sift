@@ -24,9 +24,7 @@ pub struct ApLit {
 use crate::hooks::{sift_store_ops_any, sift_store_ops_for_oid, sift_vexpr_ctx_new};
 use crate::ile::safety_pred::agg_node_has_param;
 use crate::ile::util::sift_agg_input_holds;
-use crate::plan::expr::lower::{
-    sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info,
-};
+use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
 use crate::plan::pb::exports::join::{sift_agg_calendar_step, sift_agg_step_open};
 use crate::plan::pb::exports::sift_text_qual_of;
 use crate::plan::qual::exports::sift_agg_qual_private_strategy;
@@ -80,12 +78,7 @@ pub fn type_scale(a0: u64, a1: u64) -> Result<u64, SiftError> {
 }
 pub fn machine_eligible(a0: *mut PgNode, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0 as usize as u64, a1, a2, a3, 0].map(u2p),
-        u[1] = [0],
-        i = [0]
-    );
+    pack!(ap, p = [a0 as usize as u64, a1, a2, a3, 0].map(u2p), u[1] = [0], i = [0]);
     let r = op_d(3, ap)?;
 
     Ok(r.action)
@@ -97,18 +90,8 @@ pub fn text_qual_of(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result
         let mut qbuf = [0u64; 16];
         let mut col: *const PgNode = ptr::null();
 
-        let dst = if !a2.is_null() {
-            a2
-        } else {
-            qbuf.as_mut_ptr().cast()
-        };
-        let ok = invoke::bool_ptr_u32_ptr_ptr(
-            sift_text_qual_of as *mut PgNode,
-            a1,
-            1,
-            dst,
-            (&raw mut col).cast(),
-        )?;
+        let dst = if !a2.is_null() { a2 } else { qbuf.as_mut_ptr().cast() };
+        let ok = invoke::bool_ptr_u32_ptr_ptr(sift_text_qual_of as *mut PgNode, a1, 1, dst, (&raw mut col).cast())?;
         if ok == 0 {
             return {
                 out[0] = (-1i64) as u64;
@@ -149,11 +132,7 @@ pub fn qual_text_qual_of(a0: *mut PgNode) -> Result<u64, SiftError> {
     Ok(out[0])
 }
 pub fn input_init_info(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
-    fd_set(
-        a1,
-        FD_SIFTAGGINPUT_INDEXOID,
-        fd_get(a0, FD_INDEXOPTINFO_INDEXOID),
-    );
+    fd_set(a1, FD_SIFTAGGINPUT_INDEXOID, fd_get(a0, FD_INDEXOPTINFO_INDEXOID));
     invoke::void_ptr_ptr(sift_agg_input_init_info as *mut PgNode, a1, a0)?;
 
     Ok(())
@@ -174,26 +153,15 @@ pub fn build_scan_keys(
 
     out[0] = {
         let (sk, rt, nstd, nrt) = hybrid::build_scan_keys(a0, a1, a2, false)?;
-        let (sk_sz, rt_sz) = (
-            struct_size(SZ_SCANKEYDATA) as usize,
-            struct_size(SZ_INDEXRUNTIMEKEYINFO) as usize,
-        );
+        let (sk_sz, rt_sz) = (struct_size(SZ_SCANKEYDATA) as usize, struct_size(SZ_INDEXRUNTIMEKEYINFO) as usize);
         let dst = pg::alloc((((nstd as usize + a3 as usize).max(1)) * sk_sz) as u64)?;
         let drt = pg::alloc((((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64)?;
         unsafe {
             if nstd > 0 {
-                sift_pg_base::guard::copy_opt(
-                    sk.cast::<u8>(),
-                    dst.cast::<u8>(),
-                    (nstd.max(0) as usize) * sk_sz,
-                );
+                sift_pg_base::guard::copy_opt(sk.cast::<u8>(), dst.cast::<u8>(), (nstd.max(0) as usize) * sk_sz);
             }
             if nrt > 0 {
-                sift_pg_base::guard::copy_opt(
-                    rt.cast::<u8>(),
-                    drt.cast::<u8>(),
-                    (nrt.max(0) as usize) * rt_sz,
-                );
+                sift_pg_base::guard::copy_opt(rt.cast::<u8>(), drt.cast::<u8>(), (nrt.max(0) as usize) * rt_sz);
             }
         }
         out[1..4].copy_from_slice(&[
@@ -205,12 +173,7 @@ pub fn build_scan_keys(
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn set_indexruntimekeyinfo_scan_key(
-    a0: u64,
-    a1: u64,
-    a2: u64,
-    a3: u64,
-) -> Result<(), SiftError> {
+pub fn set_indexruntimekeyinfo_scan_key(a0: u64, a1: u64, a2: u64, a3: u64) -> Result<(), SiftError> {
     let rt_sz = struct_size(SZ_INDEXRUNTIMEKEYINFO);
     let rk = u2p(a0 + a1 * rt_sz);
     let old_sk = fd_get(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY);
@@ -226,18 +189,11 @@ pub fn op_args(
     a5: u64,
     i1: i64,
 ) -> Result<u64, SiftError> {
-    let (sk_sz, rt_sz) = (
-        struct_size(SZ_SCANKEYDATA),
-        struct_size(SZ_INDEXRUNTIMEKEYINFO),
-    );
+    let (sk_sz, rt_sz) = (struct_size(SZ_SCANKEYDATA), struct_size(SZ_INDEXRUNTIMEKEYINFO));
     if i1 < 0 {
         let rk = u2p(a0 + (a1 as usize as u64) * rt_sz);
         let old_sk = fd_get(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY);
-        fd_set(
-            rk,
-            FD_INDEXRUNTIMEKEYINFO_SCAN_KEY,
-            (a2 as usize as u64) + (old_sk - a3),
-        );
+        fd_set(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY, (a2 as usize as u64) + (old_sk - a3));
         Ok(0)
     } else {
         let args = read::op_args(a2).cast::<c_void>();
@@ -246,13 +202,7 @@ pub fn op_args(
         let vatt = read::var_attno(v) as i64;
         let opno = fd_get(a2, FD_OPEXPR_OPNO);
         let coll = fd_get(a2, FD_OPEXPR_INPUTCOLLID);
-        let opf = arr_rw(
-            field_pointer(a1, FD_RELATIONDATA_RD_OPFAMILY),
-            4,
-            (vatt - 1) as u64,
-            false,
-            0,
-        );
+        let opf = arr_rw(field_pointer(a1, FD_RELATIONDATA_RD_OPFAMILY), 4, (vatt - 1) as u64, false, 0);
         let strat = invoke::int_u32_u32(sift_agg_qual_private_strategy as *mut PgNode, opno, opf)?;
         let aty = pg::expression_info(arg.cast())?;
         let k = u2p(a3 + (i1 as u64) * sk_sz);
@@ -270,11 +220,7 @@ pub fn op_args(
             let rk = u2p(a4 + a5 * rt_sz);
             fd_set_ptr(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY, k);
             fd_set_ptr(rk, FD_INDEXRUNTIMEKEYINFO_KEY_EXPR, ei);
-            fd_set(
-                rk,
-                FD_INDEXRUNTIMEKEYINFO_KEY_TOASTABLE,
-                u64::from(ti.len == -1),
-            );
+            fd_set(rk, FD_INDEXRUNTIMEKEYINFO_KEY_TOASTABLE, u64::from(ti.len == -1));
             Ok(1)
         }
     }
@@ -308,11 +254,7 @@ pub fn join_exec(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
     host_op!(ap, join_exec, u = [14], p = [a0, a1])?;
     Ok(ap.action)
 }
-pub fn qual_context_zero(
-    a0: *mut PgNode,
-    a1: *mut PgNode,
-    a2: *mut PgNode,
-) -> Result<(u64, u64), SiftError> {
+pub fn qual_context_zero(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     out[0] = {
@@ -328,14 +270,8 @@ pub fn compile_machine(a0: *mut PgNode, a1: u64, a2: u64) -> Result<u64, SiftErr
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(
         ap,
-        p = [
-            a0,
-            crate::pg::node_ptr(a1),
-            crate::pg::node_ptr(a2),
-            ptr::null_mut(),
-            ptr::null_mut()
-        ]
-        .map(|p| p.cast::<c_void>()),
+        p = [a0, crate::pg::node_ptr(a1), crate::pg::node_ptr(a2), ptr::null_mut(), ptr::null_mut()]
+            .map(|p| p.cast::<c_void>()),
         u[1] = [0],
         i = [1]
     );
@@ -387,12 +323,7 @@ pub fn type_base(
     fd_set_ptr(q, FD_OPEXPR_ARGS, args);
     Ok(q)
 }
-pub fn qual_type_base(
-    a0: *mut PgNode,
-    a2: *mut PgNode,
-    a3: *mut PgNode,
-    i1: i64,
-) -> Result<*mut PgNode, SiftError> {
+pub fn qual_type_base(a0: *mut PgNode, a2: *mut PgNode, a3: *mut PgNode, i1: i64) -> Result<*mut PgNode, SiftError> {
     let vt = fd_get(a2, FD_VAR_VARTYPE);
     let vm = fd_get(a2, FD_VAR_VARTYPMOD);
     let vc = fd_get(a2, FD_VAR_VARCOLLID);
@@ -413,12 +344,7 @@ pub fn split_machine_clause(
     a4: u64,
 ) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0, a1, a2, a3, ptr::null_mut()].map(|p| p.cast::<c_void>()),
-        u[1] = [a4],
-        i = [2]
-    );
+    pack!(ap, p = [a0, a1, a2, a3, ptr::null_mut()].map(|p| p.cast::<c_void>()), u[1] = [a4], i = [2]);
     let r = op_d(3, ap)?;
 
     Ok(r.action)
@@ -442,12 +368,7 @@ pub fn compile_split_quals(
     a5: *mut PgNode,
 ) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0, a1, a2, crate::pg::node_ptr(a3), a5].map(|p| p.cast::<c_void>()),
-        u[1] = [a4],
-        i = [3]
-    );
+    pack!(ap, p = [a0, a1, a2, crate::pg::node_ptr(a3), a5].map(|p| p.cast::<c_void>()), u[1] = [a4], i = [3]);
     let r = op_d(3, ap)?;
 
     Ok(r.action)
@@ -461,27 +382,12 @@ pub fn filter_batch(
     a5: u64,
 ) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0, a1, a2, a3, a4].map(|p| p.cast::<c_void>()),
-        u[1] = [a5],
-        i = [10]
-    );
+    pack!(ap, p = [a0, a1, a2, a3, a4].map(|p| p.cast::<c_void>()), u[1] = [a5], i = [10]);
     Ok(op_d(10, ap)?.action)
 }
-pub fn pipe_column(
-    a0: *mut PgNode,
-    a1: u64,
-    a2: *mut PgNode,
-    a3: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
+pub fn pipe_column(a0: *mut PgNode, a1: u64, a2: *mut PgNode, a3: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0, a2, a3].map(|p| p.cast::<c_void>()),
-        u[1] = [a1],
-        i = [12]
-    );
+    pack!(ap, p = [a0, a2, a3].map(|p| p.cast::<c_void>()), u[1] = [a1], i = [12]);
     Ok(op_d(10, ap)?.plan.cast())
 }
 pub fn node_has_param(a0: *mut PgNode) -> Result<u64, SiftError> {
@@ -491,11 +397,7 @@ pub fn aggsplitquals_text(a0: u64) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT))
 }
 pub fn input_add_text(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::int_ptr_ptr(
-        sift_agg_input_add_text as *mut PgNode,
-        a0,
-        a1,
-    )?)
+    Ok(invoke::int_ptr_ptr(sift_agg_input_add_text as *mut PgNode, a0, a1)?)
 }
 pub fn context_zero(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::context_zero(a0, 128)

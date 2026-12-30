@@ -1,17 +1,15 @@
 use crate::dml::c_prims::{
-    MemoryContextMemAllocated, col_off, dir_off, mcxt_create_small, mcxt_delete, rd_at, rel_off,
-    sift_dir_version, sift_key_to_tid,
+    MemoryContextMemAllocated, col_off, dir_off, mcxt_create_small, mcxt_delete, rd_at, rel_off, sift_dir_version,
+    sift_key_to_tid,
 };
 use crate::dml::gcache::{
-    sift_rs_f1_fcache_drain_all, sift_rs_f1_fcache_find, sift_rs_f1_fcache_install,
-    sift_rs_f1_fcache_pick, sift_rs_f1_fcache_push_dropped, sift_rs_f1_fcache_slots,
-    sift_rs_f1_fcache_sweep_dropped, sift_rs_f1_fcache_take, sift_rs_f1_fcache_valid,
-    sift_rs_f1_gcache_schema_by_gen, sift_rs_f1_gcache_schema_by_hash,
+    sift_rs_f1_fcache_drain_all, sift_rs_f1_fcache_find, sift_rs_f1_fcache_install, sift_rs_f1_fcache_pick,
+    sift_rs_f1_fcache_push_dropped, sift_rs_f1_fcache_slots, sift_rs_f1_fcache_sweep_dropped, sift_rs_f1_fcache_take,
+    sift_rs_f1_fcache_valid, sift_rs_f1_gcache_schema_by_gen, sift_rs_f1_gcache_schema_by_hash,
     sift_rs_f1_gcache_schema_put,
 };
 use crate::dml::gscan_exec::{
-    GscanState, find_tid_rs, gscan_begin_rs, gscan_end_rs, gscan_park_rs, row_tuple_rs,
-    unit_load_rs,
+    GscanState, find_tid_rs, gscan_begin_rs, gscan_end_rs, gscan_park_rs, row_tuple_rs, unit_load_rs,
 };
 use crate::dml::leaf::{SIFT_SB_PAGES, SIFT_TBL_FETCH_SCANS, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
@@ -56,8 +54,7 @@ pub(crate) fn schema_of_rs(
                     let ncols: c_int = rd_at(seg_sc, col_off::SCHEMA_NCOLS);
                     let cols: *mut c_void = rd_at(seg_sc, col_off::SCHEMA_COLS);
                     let st_cxt: *mut sift_abi::HostMemCtx = rd_at(st, rel_off::CXT);
-                    sc = crate::table::f2::pg::schema_create(st_cxt.cast(), cols.cast(), ncols)?
-                        .cast();
+                    sc = crate::table::f2::pg::schema_create(st_cxt.cast(), cols.cast(), ncols)?.cast();
                 }
                 sift_rs_f1_gcache_schema_put(st, gen_id, hash, sc.cast());
                 Ok(sc)
@@ -72,10 +69,7 @@ pub(crate) fn schema_of_rs(
 unsafe extern "C" {
     static TransactionXmin: u32;
 }
-fn fetch_drop_scan_rs(
-    st: *mut sift_abi::HostTableState,
-    g: *mut GscanState,
-) -> Result<(), SiftError> {
+fn fetch_drop_scan_rs(st: *mut sift_abi::HostTableState, g: *mut GscanState) -> Result<(), SiftError> {
     if unsafe { (*g).refs } > 0 {
         sift_rs_f1_fcache_push_dropped(st, g.cast());
     }
@@ -122,8 +116,7 @@ fn fetch_scan_rs(
         let valid = sift_rs_f1_fcache_valid(st, dir_ver, tx_xmin, Some(fetch_live_dir_ver), rel);
         if !valid {
             let mut old = [ptr::null_mut::<c_void>(); SIFT_TBL_FETCH_SCANS];
-            let n = sift_rs_f1_fcache_drain_all(st, old.as_mut_ptr(), SIFT_TBL_FETCH_SCANS as i32)
-                as usize;
+            let n = sift_rs_f1_fcache_drain_all(st, old.as_mut_ptr(), SIFT_TBL_FETCH_SCANS as i32) as usize;
             for &g in &old[..n] {
                 fetch_drop_scan_rs(st, g.cast())?;
             }
@@ -149,9 +142,7 @@ fn fetch_scan_rs(
     }
 }
 pub(crate) fn fetch_trim_rs(st: *mut sift_abi::HostTableState) -> Result<(), SiftError> {
-    unsafe {
-        sift_rs_f1_fcache_sweep_dropped(st, true, Some(fetch_can_free), Some(fetch_free_ctx))
-    };
+    unsafe { sift_rs_f1_fcache_sweep_dropped(st, true, Some(fetch_can_free), Some(fetch_free_ctx)) };
     let _ = fetch_fit_rs(st, false)?;
     Ok(())
 }

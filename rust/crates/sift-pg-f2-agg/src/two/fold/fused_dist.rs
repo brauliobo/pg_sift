@@ -2,15 +2,14 @@ use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::two::core::abi::{
-    CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_MAX_AGGS, TWO_SAGG_C_I32, TWO_SVEC_I32, TWO_SVEC_I64,
-    TWO_SVEC_STRVIEW, TWO_VEC_LEN, TWO_VEC_WORDS, agg_class, pag_bins, pag_fact_bins,
-    two_preagg_cell_fcnt,
+    CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_MAX_AGGS, TWO_SAGG_C_I32, TWO_SVEC_I32, TWO_SVEC_I64, TWO_SVEC_STRVIEW,
+    TWO_VEC_LEN, TWO_VEC_WORDS, agg_class, pag_bins, pag_fact_bins, two_preagg_cell_fcnt,
 };
 use core::ptr;
 use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
 use sift_f2_agg::two_preagg::fold_engine::DIST_SRC_ZONE_CONST;
-use sift_pg_agg_exec::CSiftVec;
 use sift_host::SiftError;
+use sift_pg_agg_exec::CSiftVec;
 
 pub(crate) struct FusedDistGroup {
     pub(super) mode: u8,
@@ -42,11 +41,7 @@ impl FusedDistGroup {
         dict: *const CSiftKeyDict,
         first_agg: i32,
     ) -> Self {
-        let words = if vtype == TWO_SVEC_STRVIEW {
-            TWO_VEC_LEN * 2
-        } else {
-            TWO_VEC_LEN
-        };
+        let words = if vtype == TWO_SVEC_STRVIEW { TWO_VEC_LEN * 2 } else { TWO_VEC_LEN };
         let mut data = vec![0u64; words];
         let mut valid = Box::new([0u64; TWO_VEC_WORDS]);
         let mut vec: CSiftVec = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -86,11 +81,7 @@ impl FusedDistGroup {
         dict: *const CSiftKeyDict,
         first_agg: i32,
     ) {
-        let words = if vtype == TWO_SVEC_STRVIEW {
-            TWO_VEC_LEN * 2
-        } else {
-            TWO_VEC_LEN
-        };
+        let words = if vtype == TWO_SVEC_STRVIEW { TWO_VEC_LEN * 2 } else { TWO_VEC_LEN };
         if self._data.len() < words {
             self._data.resize(words, 0);
         }
@@ -128,27 +119,14 @@ impl FusedDistGroup {
                 return;
             }
             if self.has_bin {
-                let bins = if ctx.pb.is_list {
-                    &*pag_fact_bins(cdr, grp_p)
-                } else {
-                    &*pag_bins(cdr, grp_p)
-                };
-                if two_bin_count_sum(
-                    bins,
-                    self.bin_mask,
-                    two_preagg_cell_fcnt(cdr, &ctx.pb, grp_p),
-                ) == 0
-                {
+                let bins = if ctx.pb.is_list { &*pag_fact_bins(cdr, grp_p) } else { &*pag_bins(cdr, grp_p) };
+                if two_bin_count_sum(bins, self.bin_mask, two_preagg_cell_fcnt(cdr, &ctx.pb, grp_p)) == 0 {
                     self.cur_valid = false;
                     return;
                 }
             }
             self.cur_valid = true;
-            self.cur_val = if self.mode == TWO_DIST_SRC_DIM {
-                grp.keys[self.d as usize]
-            } else {
-                self.zval
-            };
+            self.cur_val = if self.mode == TWO_DIST_SRC_DIM { grp.keys[self.d as usize] } else { self.zval };
         }
     }
 
@@ -158,15 +136,9 @@ impl FusedDistGroup {
         }
         unsafe {
             if self.vtype == TWO_SVEC_I64 {
-                core::ptr::write_unaligned(
-                    self.vec.data.cast::<i64>().add(n as usize),
-                    self.cur_val,
-                );
+                core::ptr::write_unaligned(self.vec.data.cast::<i64>().add(n as usize), self.cur_val);
             } else if self.vtype == TWO_SVEC_I32 {
-                core::ptr::write_unaligned(
-                    self.vec.data.cast::<i32>().add(n as usize),
-                    self.cur_val as i32,
-                );
+                core::ptr::write_unaligned(self.vec.data.cast::<i32>().add(n as usize), self.cur_val as i32);
             } else {
                 sift_agg_preagg_dict_str_vec(&raw mut self.vec, self.dict, self.cur_val, n)?;
             }
@@ -190,11 +162,7 @@ pub(super) unsafe fn build_fused_dist_groups(
     unsafe {
         let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as i32) as usize;
         let offer = &*o;
-        let nrows = if !offer.gd.is_null() {
-            crate::abi_readers::gd_nrows(offer.gd.cast())
-        } else {
-            0
-        };
+        let nrows = if !offer.gd.is_null() { crate::abi_readers::gd_nrows(offer.gd.cast()) } else { 0 };
         for j in 0..na {
             let mode = ctx.pb.dist_mode[j];
             if mode != TWO_DIST_SRC_DIM && mode != DIST_SRC_ZONE_CONST {
@@ -232,20 +200,13 @@ pub(super) unsafe fn build_fused_dist_groups(
             }) {
                 fg.aggs.push(j as i32);
             } else {
-                let dict = if mode == TWO_DIST_SRC_DIM && is_str {
-                    &raw const ctx.pb.dict[d as usize]
-                } else {
-                    ptr::null()
-                };
+                let dict =
+                    if mode == TWO_DIST_SRC_DIM && is_str { &raw const ctx.pb.dict[d as usize] } else { ptr::null() };
                 let fg = if let Some(mut reused) = pool.pop() {
-                    reused.reconfigure(
-                        mode, d, is_str, vtype, has_bin, bin_mask, zval, dict, j as i32,
-                    );
+                    reused.reconfigure(mode, d, is_str, vtype, has_bin, bin_mask, zval, dict, j as i32);
                     reused
                 } else {
-                    FusedDistGroup::new(
-                        mode, d, is_str, vtype, has_bin, bin_mask, zval, dict, j as i32,
-                    )
+                    FusedDistGroup::new(mode, d, is_str, vtype, has_bin, bin_mask, zval, dict, j as i32)
                 };
                 groups.push(fg);
             }

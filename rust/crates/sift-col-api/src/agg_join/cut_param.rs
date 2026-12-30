@@ -107,12 +107,7 @@ fn param_scan_enforced_rinfos<H: JoinHost>(h: &H, p: u64) -> Result<Vec<u64>, H:
     }
 }
 
-fn outer_join_info<H: JoinHost>(
-    h: &H,
-    p: u64,
-    nonnull: &mut RelSet,
-    eq_rinfos: &mut Vec<u64>,
-) -> Result<(), H::Error> {
+fn outer_join_info<H: JoinHost>(h: &H, p: u64, nonnull: &mut RelSet, eq_rinfos: &mut Vec<u64>) -> Result<(), H::Error> {
     let inp = h.path_whole_input(p)?;
     if inp != 0 {
         return outer_join_info(h, inp, nonnull, eq_rinfos);
@@ -163,11 +158,8 @@ fn dim_key_enforced<H: JoinHost>(
         return Ok(false);
     }
     let pi = h.path_info(scan)?;
-    let raw_probe = if pi.parent_other_member {
-        h.ext_u64(CP_EXT_ADJUST_PROBE, root, scan, 0, &[dk.probe])?[0]
-    } else {
-        dk.probe
-    };
+    let raw_probe =
+        if pi.parent_other_member { h.ext_u64(CP_EXT_ADJUST_PROBE, root, scan, 0, &[dk.probe])?[0] } else { dk.probe };
     let fact_probe = h.strip_relabel(raw_probe)?;
     let target = h.strip_relabel(dk.key_var)?;
     let mut eqs: Vec<(u64, u64)> = Vec::new();
@@ -196,9 +188,7 @@ fn dim_key_enforced<H: JoinHost>(
             continue;
         }
         let parent_ec = h.ext0(CP_EXT_RINFO_EQ_META, ri, 0, 0)?[0];
-        if h.pg_equal(other, target)?
-            && (opno == dk.kopno || (parent_ec != 0 && jd_rels.is_subset(frame_req)))
-        {
+        if h.pg_equal(other, target)? && (opno == dk.kopno || (parent_ec != 0 && jd_rels.is_subset(frame_req))) {
             return Ok(true);
         }
         eqs.push((other, ri));
@@ -283,9 +273,8 @@ pub(crate) fn param_scan_covers_sf_rels<H: JoinHost>(
         if !jd_rels.overlaps(sf_rels) {
             continue;
         }
-        let Some((frame_path, frame_rels)) = frame_rels_list
-            .iter()
-            .find(|(_, fr)| fr.overlaps(&req) && jd_rels.is_subset(fr))
+        let Some((frame_path, frame_rels)) =
+            frame_rels_list.iter().find(|(_, fr)| fr.overlaps(&req) && jd_rels.is_subset(fr))
         else {
             return Ok(false);
         };
@@ -297,18 +286,7 @@ pub(crate) fn param_scan_covers_sf_rels<H: JoinHost>(
         }
         let frame_req = frame_rels.intersect(&req);
         for k in 0..jd.nkeys {
-            if !dim_key_enforced(
-                h,
-                root,
-                p,
-                sh,
-                d,
-                k,
-                &jd_rels,
-                &enforced,
-                &frame_req,
-                &join_rinfos,
-            )? {
+            if !dim_key_enforced(h, root, p, sh, d, k, &jd_rels, &enforced, &frame_req, &join_rinfos)? {
                 return Ok(false);
             }
         }

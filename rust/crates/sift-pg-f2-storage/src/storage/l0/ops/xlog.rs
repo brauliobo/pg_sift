@@ -19,10 +19,8 @@ pub unsafe fn sift_r3_l0_xlog_append(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let bh = sift_pg_base::guard::opt_slice(batch.cast::<u8>(), 12);
-        let (bytes, xmin) = (
-            u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]),
-            u32::from_le_bytes([bh[8], bh[9], bh[10], bh[11]]),
-        );
+        let (bytes, xmin) =
+            (u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]), u32::from_le_bytes([bh[8], bh[9], bh[10], bh[11]]));
         let rec = CXlL0Append {
             part_gen,
             fxid: sift_r3_gpw_xid_to_fxid(xmin),
@@ -44,10 +42,7 @@ pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void) -> Result<(), sift_host::Sift
     unsafe { sift_r3_l0_xlog_redo_try(r) }?;
     Ok(())
 }
-pub unsafe fn sift_r3_l0_xlog_desc(
-    buf: *mut u8,
-    r: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_l0_xlog_desc(buf: *mut u8, r: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_l0_xlog_desc_try(buf, r) }?;
     Ok(())
 }

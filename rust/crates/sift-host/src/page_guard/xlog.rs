@@ -6,9 +6,7 @@ use sift_abi::SIFT_RS_BLCKSZ;
 
 use crate::{Host, RelHandle, SiftError};
 
-use super::{
-    BlockNo, CommitProof, MAX_GENERIC_XLOG_PAGES, PageValidator, XlogHandle, XlogImageMode,
-};
+use super::{BlockNo, CommitProof, MAX_GENERIC_XLOG_PAGES, PageValidator, XlogHandle, XlogImageMode};
 
 /// Slot handle returned by [`XlogGuard`] when registering a page (`0..4`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
@@ -78,14 +76,7 @@ impl<'a, H: Host> XlogGuard<'a, H> {
     /// Starts a new generic-WAL transaction on `host` for `rel`.
     pub fn start(host: &'a H, rel: RelHandle) -> Result<Self, SiftError> {
         let handle = host.xlog_start(rel)?;
-        Ok(Self {
-            host,
-            rel,
-            handle: Some(handle),
-            tx_id: handle.0,
-            entries: [None, None, None, None],
-            len: 0,
-        })
+        Ok(Self { host, rel, handle: Some(handle), tx_id: handle.0, entries: [None, None, None, None], len: 0 })
     }
 
     /// Number of distinct pages currently registered (`0..=4`).
@@ -110,10 +101,7 @@ impl<'a, H: Host> XlogGuard<'a, H> {
             if let Some(entry) = &self.entries[i]
                 && entry.blkno == blkno
             {
-                return Some(XlogSlot {
-                    idx: i as u8,
-                    tx_id: self.tx_id,
-                });
+                return Some(XlogSlot { idx: i as u8, tx_id: self.tx_id });
             }
         }
         None
@@ -136,10 +124,7 @@ impl<'a, H: Host> XlogGuard<'a, H> {
         let idx = self.len;
         self.entries[idx] = Some(entry);
         self.len += 1;
-        XlogSlot {
-            idx: idx as u8,
-            tx_id: self.tx_id,
-        }
+        XlogSlot { idx: idx as u8, tx_id: self.tx_id }
     }
 
     /// Registers a full-image page (`XlogImageMode::FullImage`) initialized to
@@ -173,19 +158,11 @@ impl<'a, H: Host> XlogGuard<'a, H> {
         let mut before = alloc_zeroed_page();
         self.host.read_page(self.rel, blkno.as_u32(), &mut before)?;
         let work = alloc_page_from(&before);
-        Ok(self.push_entry(XlogEntry {
-            blkno,
-            mode: XlogImageMode::Delta,
-            before: Some(before),
-            work,
-        }))
+        Ok(self.push_entry(XlogEntry { blkno, mode: XlogImageMode::Delta, before: Some(before), work }))
     }
 
     fn entry_ref(&self, slot: XlogSlot) -> &XlogEntry {
-        assert_eq!(
-            slot.tx_id, self.tx_id,
-            "XlogSlot belongs to a different XlogGuard transaction"
-        );
+        assert_eq!(slot.tx_id, self.tx_id, "XlogSlot belongs to a different XlogGuard transaction");
         let Some(entry) = self.entries.get(slot.index()).and_then(Option::as_ref) else {
             panic!("XlogSlot {} is out of bounds for XlogGuard", slot.idx);
         };
@@ -193,10 +170,7 @@ impl<'a, H: Host> XlogGuard<'a, H> {
     }
 
     fn entry_mut(&mut self, slot: XlogSlot) -> &mut XlogEntry {
-        assert_eq!(
-            slot.tx_id, self.tx_id,
-            "XlogSlot belongs to a different XlogGuard transaction"
-        );
+        assert_eq!(slot.tx_id, self.tx_id, "XlogSlot belongs to a different XlogGuard transaction");
         let Some(entry) = self.entries.get_mut(slot.index()).and_then(Option::as_mut) else {
             panic!("XlogSlot {} is out of bounds for XlogGuard", slot.idx);
         };
@@ -237,9 +211,7 @@ impl<'a, H: Host> XlogGuard<'a, H> {
         for i in 0..self.len {
             if let Some(entry) = &self.entries[i] {
                 let res = match (entry.mode, entry.before.as_deref()) {
-                    (XlogImageMode::Delta, Some(before)) => {
-                        validator.validate_delta(entry.blkno, before, &entry.work)
-                    }
+                    (XlogImageMode::Delta, Some(before)) => validator.validate_delta(entry.blkno, before, &entry.work),
                     _ => validator.validate_page(entry.blkno, &entry.work),
                 };
                 if let Err(err) = res {
@@ -250,20 +222,12 @@ impl<'a, H: Host> XlogGuard<'a, H> {
         }
 
         let Some(handle) = self.handle else {
-            return Err(SiftError::invariant(
-                "XlogGuard::commit called on inactive transaction",
-            ));
+            return Err(SiftError::invariant("XlogGuard::commit called on inactive transaction"));
         };
 
         for i in 0..self.len {
             if let Some(entry) = &self.entries[i]
-                && let Err(err) = self.host.xlog_stage_page(
-                    handle,
-                    self.rel,
-                    entry.blkno,
-                    entry.mode,
-                    &entry.work,
-                )
+                && let Err(err) = self.host.xlog_stage_page(handle, self.rel, entry.blkno, entry.mode, &entry.work)
             {
                 self.abort_inner();
                 return Err(err);

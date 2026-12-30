@@ -1,22 +1,20 @@
 pub(super) use crate::abi::consts::{
-    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED,
-    ERRCODE_INSUFFICIENT_PRIVILEGE, PG_NOTICE, ROW_EXCLUSIVE_LOCK, SHARE_LOCK,
-    SHARE_UPDATE_EXCLUSIVE_LOCK,
+    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INSUFFICIENT_PRIVILEGE, PG_NOTICE,
+    ROW_EXCLUSIVE_LOCK, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
 };
 pub(super) use crate::abi::consts_shared::PG_ERROR;
 use crate::col::pg_prim::{
-    sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_now_ts, sift_cpg_rel_close, sift_cpg_rel_indrelid,
-    sift_cpg_rel_kind, sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_tomb_append,
-    sift_cpg_tomb_set_chan, sift_cpg_xid_state,
+    sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_now_ts, sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_kind,
+    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_tomb_append, sift_cpg_tomb_set_chan, sift_cpg_xid_state,
 };
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::col::track::hear::{
-    sift_rs_col_hear_create, sift_rs_col_hear_drop_all, sift_rs_col_hear_find,
-    sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_hear_tables,
+    sift_rs_col_hear_create, sift_rs_col_hear_drop_all, sift_rs_col_hear_find, sift_rs_col_hear_plan,
+    sift_rs_col_hear_read, sift_rs_col_hear_tables,
 };
 use crate::col::track::swap::{
-    sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make,
-    sift_rs_col_swap_origin_evidence, sift_rs_col_track_deaf,
+    sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make, sift_rs_col_swap_origin_evidence,
+    sift_rs_col_track_deaf,
 };
 use crate::common::host_out;
 use crate::leaf::pg;
@@ -26,11 +24,13 @@ use crate::track::{HearC, INVALID_OID, SIFT_TOMB_DELETE, SiftTombChanC, oid_is_v
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostF1Log, HostRel};
+pub(crate) use sift_f1_store::track_transaction_hooks_records::OrphanDbSlotC;
+pub(super) use sift_f1_store::track_transaction_hooks_records::{
+    ORPHAN_CLAIM_LEASE_US, ORPHAN_PENDING_XIDS, ORPHAN_SHM_SLOTS, OrphanShmC,
+};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use std::ffi::CString;
-pub(crate) use sift_f1_store::track_transaction_hooks_records::{OrphanDbSlotC};
-pub(super) use sift_f1_store::track_transaction_hooks_records::{ORPHAN_CLAIM_LEASE_US, ORPHAN_PENDING_XIDS, ORPHAN_SHM_SLOTS, OrphanShmC};
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -42,12 +42,7 @@ pub(super) struct HearPlanC {
 }
 impl Default for HearPlanC {
     fn default() -> Self {
-        Self {
-            make: ptr::null_mut(),
-            enable: ptr::null_mut(),
-            drop: ptr::null_mut(),
-            bad: false,
-        }
+        Self { make: ptr::null_mut(), enable: ptr::null_mut(), drop: ptr::null_mut(), bad: false }
     }
 }
 #[repr(C)]
@@ -131,9 +126,7 @@ pub(crate) unsafe fn sift_r3_trk_async_maint_ok(index: *mut HostRel) -> bool {
     unsafe { pg::is_parallel_worker(index.cast()) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_track_deaf(
-    heap: *mut HostRel,
-) -> Result<*const c_char, SiftError> {
+pub(crate) unsafe fn sift_r3_trk_track_deaf(heap: *mut HostRel) -> Result<*const c_char, SiftError> {
     let mut why = ptr::null();
     unsafe { sift_rs_col_track_deaf(heap, &mut why)? };
     Ok(why)
@@ -163,10 +156,7 @@ pub(crate) unsafe fn sift_r3_trk_log_set_chan(
 ) -> Result<(), SiftError> {
     unsafe { host_result!(sift_cpg_tomb_set_chan(index, log.cast(), chan.cast())) }
 }
-pub(crate) unsafe fn sift_r3_trk_log_read_chan(
-    log: *const HostF1Log,
-    out_chan: *mut SiftTombChanC,
-) {
+pub(crate) unsafe fn sift_r3_trk_log_read_chan(log: *const HostF1Log, out_chan: *mut SiftTombChanC) {
     unsafe { pg::dvecs(log.cast_mut(), out_chan.cast()) };
 }
 pub(crate) unsafe fn sift_r3_trk_hear_channel(
@@ -176,9 +166,7 @@ pub(crate) unsafe fn sift_r3_trk_hear_channel(
 ) -> Result<(), SiftError> {
     unsafe {
         let ctid = crate::track::sift_col_track_ctid(index);
-        let trigs = host_out(ptr::null_mut(), |o, eb| {
-            sift_rs_col_hear_find(index, ctid, o, eb)
-        })?;
+        let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(index, ctid, o, eb))?;
         let heapoid = sift_cpg_rel_oid(heap);
         host_result!(sift_rs_col_hear_read(heapoid, index, trigs, out_h.cast()))
     }
@@ -198,28 +186,16 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
         let res = (|| -> Result<(), SiftError> {
             for blk in 0..nblocks {
                 let c = pg::run(|eb| {
-                    let (st, c) = pg::raw::check_for_interrupts(
-                        heap.cast(),
-                        vmbuf,
-                        u64::from(blk),
-                        offs.as_mut_ptr().cast(),
-                        eb,
-                    );
+                    let (st, c) =
+                        pg::raw::check_for_interrupts(heap.cast(), vmbuf, u64::from(blk), offs.as_mut_ptr().cast(), eb);
                     vmbuf = c.1;
                     (st, c)
                 })?;
                 for &off in &offs[..(c.0 as usize)] {
                     let key = (u64::from(blk) << 16) | u64::from(off);
-                    host_result!(sift_cpg_tomb_append(
-                        index,
-                        log.cast(),
-                        key,
-                        xid,
-                        cid,
-                        SIFT_TOMB_DELETE as u8,
-                        0,
-                        0,
-                    ))?;
+                    host_result!(
+                        sift_cpg_tomb_append(index, log.cast(), key, xid, cid, SIFT_TOMB_DELETE as u8, 0, 0,)
+                    )?;
                 }
             }
             Ok(())
@@ -236,18 +212,12 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
     witness: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let oheap = host_out(INVALID_OID, |o, eb| {
-            crate::root::rowkey::sift_rs_col_repack_origin(heap, o, eb)
-        })?;
-        let oindex = host_out(INVALID_OID, |o, eb| {
-            crate::root::rowkey::sift_rs_col_repack_origin(index, o, eb)
-        })?;
+        let oheap = host_out(INVALID_OID, |o, eb| crate::root::rowkey::sift_rs_col_repack_origin(heap, o, eb))?;
+        let oindex = host_out(INVALID_OID, |o, eb| crate::root::rowkey::sift_rs_col_repack_origin(index, o, eb))?;
         if !oid_is_valid(oheap) || !oid_is_valid(oindex) {
             return Ok(());
         }
-        let orig = pg::run(|eb| {
-            pg::raw::try_relation_open(u64::from(oindex), i64::from(ACCESS_SHARE_LOCK), eb)
-        })?;
+        let orig = pg::run(|eb| pg::raw::try_relation_open(u64::from(oindex), i64::from(ACCESS_SHARE_LOCK), eb))?;
         if orig.is_null() {
             return Ok(());
         }
@@ -255,16 +225,9 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
             let rk = sift_cpg_rel_kind(orig.cast()) as u8;
             if rk == b'i' && sift_cpg_rel_indrelid(orig.cast()) == oheap {
                 let ctid = crate::track::sift_col_track_ctid(orig.cast());
-                let trigs = host_out(ptr::null_mut(), |o, eb| {
-                    sift_rs_col_hear_find(orig.cast(), ctid, o, eb)
-                })?;
+                let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(orig.cast(), ctid, o, eb))?;
                 let mut h = [HearC::default(); 2];
-                host_result!(sift_rs_col_hear_read(
-                    oheap,
-                    orig.cast(),
-                    trigs,
-                    h.as_mut_ptr().cast(),
-                ))?;
+                host_result!(sift_rs_col_hear_read(oheap, orig.cast(), trigs, h.as_mut_ptr().cast(),))?;
                 if h[0].ok && h[1].ok {
                     *witness = h[0].witness;
                     *witness.add(1) = h[1].witness;
@@ -276,22 +239,12 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
         res
     }
 }
-pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
     let ctid = unsafe { crate::track::sift_col_track_ctid(index) };
     let mut orig = SwapOriginC::default();
     let mut got = false;
-    unsafe {
-        sift_rs_col_swap_origin_evidence(heap, index, ctid, (&raw mut orig).cast(), &mut got)?
-    };
-    Ok(got
-        && orig.in_service
-        && orig.whole
-        && !orig.tracks_addresses
-        && orig.ctid == ctid
-        && orig.per_event_shape)
+    unsafe { sift_rs_col_swap_origin_evidence(heap, index, ctid, (&raw mut orig).cast(), &mut got)? };
+    Ok(got && orig.in_service && orig.whole && !orig.tracks_addresses && orig.ctid == ctid && orig.per_event_shape)
 }
 pub(crate) unsafe fn sift_r3_trk_install_triggers(
     heap: *mut HostRel,
@@ -312,9 +265,7 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
             let msg = format!(
                 "sift_col index \"{fname}\": its track_changes triggers were not made, so its log is not complete"
             );
-            let hint = format!(
-                "ALTER INDEX {iref} SET (track_changes = 'off'), then SET (track_changes = {rk})"
-            );
+            let hint = format!("ALTER INDEX {iref} SET (track_changes = 'off'), then SET (track_changes = {rk})");
             ereport_b2(
                 PG_NOTICE,
                 0,
@@ -329,9 +280,7 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
         if concurrent {
             let heapoid = sift_cpg_rel_oid(heap);
             let ctid = crate::track::sift_col_track_ctid(index);
-            let tbls = host_out(ptr::null_mut(), |o, eb| {
-                sift_rs_col_hear_tables(heapoid, ctid, o, eb)
-            })?;
+            let tbls = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_tables(heapoid, ctid, o, eb))?;
             for tbl in sift_pg_base::pg::list_oids(tbls.cast()) {
                 host_result!(sift_rs_col_drain_writers(tbl, SHARE_ROW_EXCLUSIVE_LOCK))?;
             }
@@ -361,32 +310,20 @@ unsafe fn trk_index_notice(
     let hint = hint_tail(&iref);
     unsafe { ereport_b2(PG_NOTICE, 0, &msg, None, Some(&hint)) }
 }
-pub(crate) unsafe fn sift_r3_trk_notice_concurrent_incomplete(
-    index: *mut HostRel,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_r3_trk_notice_concurrent_incomplete(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        trk_index_notice(
-            index,
-            "track_changes log is not complete after a concurrent build",
-            |iref| {
-                format!(
-                    "The next VACUUM completes the log; REINDEX INDEX {iref} without CONCURRENTLY does it now."
-                )
-            },
-        )
+        trk_index_notice(index, "track_changes log is not complete after a concurrent build", |iref| {
+            format!("The next VACUUM completes the log; REINDEX INDEX {iref} without CONCURRENTLY does it now.")
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_trk_notice_ctid_queue(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        trk_index_notice(
-            index,
-            "track_changes = ctid queues about 42 bytes a changed row",
-            |iref| {
-                format!(
-                    "Before a huge UPDATE or DELETE: ALTER INDEX {iref} SET (track_changes = 'off'), then 'ctid' again."
-                )
-            },
-        )
+        trk_index_notice(index, "track_changes = ctid queues about 42 bytes a changed row", |iref| {
+            format!(
+                "Before a huge UPDATE or DELETE: ALTER INDEX {iref} SET (track_changes = 'off'), then 'ctid' again."
+            )
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_trk_request_rearm(index: *mut HostRel) -> Result<(), SiftError> {
@@ -395,25 +332,15 @@ pub(crate) unsafe fn sift_r3_trk_request_rearm(index: *mut HostRel) -> Result<()
     }
     unsafe { pg::run(|eb| pg::raw::maint_enqueue_here(index.cast(), eb)) }
 }
-pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(index: *mut HostRel, heap: *mut HostRel) -> Result<bool, SiftError> {
     if !unsafe { sift_r3_trk_index_ready(index) && sift_r3_trk_index_is_valid(index) } {
         return Ok(false);
     }
     unsafe {
         let ctid = crate::track::sift_col_track_ctid(index);
-        let trigs = host_out(ptr::null_mut(), |o, eb| {
-            sift_rs_col_hear_find(index, ctid, o, eb)
-        })?;
+        let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(index, ctid, o, eb))?;
         let mut plan = HearPlanC::default();
-        let res = host_result!(sift_rs_col_hear_plan(
-            heap,
-            index,
-            trigs,
-            (&raw mut plan).cast()
-        ));
+        let res = host_result!(sift_rs_col_hear_plan(heap, index, trigs, (&raw mut plan).cast()));
         let _ = pg::run(|eb| pg::raw::list_free_deep(trigs.cast(), eb));
         res?;
         Ok(!plan.bad && !plan.make.is_null() && plan.enable.is_null())
@@ -425,23 +352,13 @@ unsafe fn hear_find_and_plan(
 ) -> Result<(*mut sift_abi::PgList, HearPlanC), SiftError> {
     unsafe {
         let ctid = crate::track::sift_col_track_ctid(index);
-        let trigs = host_out(ptr::null_mut(), |o, eb| {
-            sift_rs_col_hear_find(index, ctid, o, eb)
-        })?;
+        let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(index, ctid, o, eb))?;
         let mut plan = HearPlanC::default();
-        host_result!(sift_rs_col_hear_plan(
-            heap,
-            index,
-            trigs,
-            (&raw mut plan).cast()
-        ))?;
+        host_result!(sift_rs_col_hear_plan(heap, index, trigs, (&raw mut plan).cast()))?;
         Ok((trigs, plan))
     }
 }
-pub(crate) unsafe fn sift_r3_trk_rearmable(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_r3_trk_rearmable(index: *mut HostRel, heap: *mut HostRel) -> Result<bool, SiftError> {
     unsafe {
         let (trigs, plan) = hear_find_and_plan(index, heap)?;
         if trigs.is_null() {
@@ -457,15 +374,10 @@ pub(crate) unsafe fn sift_r3_trk_rearmable(
         Ok(!plan.bad && !empty)
     }
 }
-pub(crate) unsafe fn sift_r3_trk_rearm_apply(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_r3_trk_rearm_apply(index: *mut HostRel, heap: *mut HostRel) -> Result<bool, SiftError> {
     unsafe {
         let (_, plan) = hear_find_and_plan(index, heap)?;
-        host_out(false, |o, eb| {
-            sift_rs_col_hear_apply(heap, index, (&raw const plan).cast(), o, eb)
-        })
+        host_out(false, |o, eb| sift_rs_col_hear_apply(heap, index, (&raw const plan).cast(), o, eb))
     }
 }
 pub(crate) use super::orphan_queue::*;

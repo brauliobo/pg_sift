@@ -1,9 +1,9 @@
 use core::ffi::c_int;
 use sift_agg_exec::ChildId;
+pub use sift_agg_exec::two_bridge_wire_types::{CTwoArmMeta, CTwoCohortAssign};
 use sift_agg_group::{AggCallSpec, GroupSpec};
 use sift_agg_two::{ArmExecMode, CohortArmMeta, partition_cohorts};
 use sift_vec::VecTag;
-pub use sift_agg_exec::two_bridge_wire_types::{CTwoArmMeta, CTwoCohortAssign};
 fn mask_to_sig(mask: u64) -> Vec<usize> {
     let (mut sig, mut m) = (Vec::new(), mask);
     while m != 0 {
@@ -23,12 +23,7 @@ pub unsafe fn sift_rs_two_partition_cohorts(
         return 0;
     }
     let n = narms as usize;
-    let (src, dst) = unsafe {
-        (
-            crate::guard::opt_slice(arms, n),
-            crate::guard::opt_slice_mut(out, n),
-        )
-    };
+    let (src, dst) = unsafe { (crate::guard::opt_slice(arms, n), crate::guard::opt_slice_mut(out, n)) };
     let mut metas = Vec::with_capacity(n);
     for (idx, a) in src.iter().enumerate() {
         let mut meta = CohortArmMeta::new(idx, idx as ChildId, "");
@@ -42,18 +37,10 @@ pub unsafe fn sift_rs_two_partition_cohorts(
         metas.push(meta);
     }
     let mut spec = GroupSpec::new(Vec::new(), Vec::new());
-    spec.aggs.push(if all_rollable {
-        AggCallSpec::count_star()
-    } else {
-        AggCallSpec::count_distinct(0, VecTag::I64)
-    });
+    spec.aggs.push(if all_rollable { AggCallSpec::count_star() } else { AggCallSpec::count_distinct(0, VecTag::I64) });
     let cohorts = partition_cohorts(&metas, &spec, enable_paired_rollup);
     for slot in dst.iter_mut() {
-        *slot = CTwoCohortAssign {
-            cohort_id: 0,
-            mode: ArmExecMode::Raw as u8,
-            paired_partner: -1,
-        };
+        *slot = CTwoCohortAssign { cohort_id: 0, mode: ArmExecMode::Raw as u8, paired_partner: -1 };
     }
     for c in &cohorts {
         for &arm_idx in &c.arm_indices {
@@ -63,11 +50,8 @@ pub unsafe fn sift_rs_two_partition_cohorts(
                     Some((p, ch)) if arm_idx == ch => p as i32,
                     _ => -1,
                 };
-                dst[arm_idx] = CTwoCohortAssign {
-                    cohort_id: c.cohort_id as u32,
-                    mode: c.mode as u8,
-                    paired_partner: partner,
-                };
+                dst[arm_idx] =
+                    CTwoCohortAssign { cohort_id: c.cohort_id as u32, mode: c.mode as u8, paired_partner: partner };
             }
         }
     }

@@ -20,22 +20,13 @@ use sift_shred::host::recheck_save_sqlstate;
 #[test]
 fn shred_host_ops_meta_and_sqlstate() {
     let m2 = array_elem_meta(INT2OID, true);
-    assert_eq!(
-        (m2.typlen, m2.typbyval, m2.typalign),
-        (2, true, TYPALIGN_SHORT)
-    );
+    assert_eq!((m2.typlen, m2.typbyval, m2.typalign), (2, true, TYPALIGN_SHORT));
 
     let m8 = array_elem_meta(INT8OID, false);
-    assert_eq!(
-        (m8.typlen, m8.typbyval, m8.typalign),
-        (8, false, TYPALIGN_DOUBLE)
-    );
+    assert_eq!((m8.typlen, m8.typbyval, m8.typalign), (8, false, TYPALIGN_DOUBLE));
 
     let mt = array_elem_meta(25, true);
-    assert_eq!(
-        (mt.typlen, mt.typbyval, mt.typalign),
-        (-1, false, TYPALIGN_INT)
-    );
+    assert_eq!((mt.typlen, mt.typbyval, mt.typalign), (-1, false, TYPALIGN_INT));
 
     assert!(array_elem_is_int(INT4OID));
     assert!(!array_elem_is_int(25));

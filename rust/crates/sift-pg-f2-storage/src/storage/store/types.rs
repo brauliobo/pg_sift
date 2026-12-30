@@ -8,8 +8,7 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU32;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::handles::{
-    FormDataPgAttribute, ScanKeyData, SiftColSchema, SiftF2Store, SiftPartTailView,
-    SiftPartitionEntry,
+    FormDataPgAttribute, ScanKeyData, SiftColSchema, SiftF2Store, SiftPartTailView, SiftPartitionEntry,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -21,26 +20,22 @@ pub use sift_abi::pg::JSONBOID as PG_JSONBOID;
 pub use sift_abi::pg::NUMERICOID as PG_NUMERICOID;
 pub(crate) const PG_USECS_PER_DAY: i64 = 86_400_000_000;
 pub use crate::f2::consts::SIFT_F2_HOST_TABLE;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_COL_TID_IDX, SIFT_F2_HOST_INDEX, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK,
-};
+pub use crate::f2::storage::abi::consts::{SIFT_COL_TID_IDX, SIFT_F2_HOST_INDEX, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK};
 pub use crate::f2::storage::abi::{
     SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_DICT_KIND_STR, SIFT_KEY_PLAN_EMPTY,
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED,
 };
 pub use sift_abi::agg::{
-    SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT,
-    SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM, SIFT_CELL_F8,
-    SIFT_CELL_INT, SIFT_CELL_STR,
+    SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS,
+    SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
 };
 pub(crate) use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_PREFIX, SIFT_COLK_GROUP,
-    SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TEXT, SIFT_COLTAG_WIDE_BLOB,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_PREFIX, SIFT_COLK_GROUP, SIFT_COLS_INT,
+    SIFT_COLT_DATE, SIFT_COLT_TEXT, SIFT_COLTAG_WIDE_BLOB,
 };
 pub use sift_abi::format::{
-    SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PART_FLAG_HAS_TIME0,
-    SIFT_PART_FLAG_HAS_TIME1, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32,
-    SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG,
+    SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
+    SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG,
 };
 pub(crate) const SIFT_SEC_VARIANT_EXC: c_int = 273;
 pub use crate::abi::SIFT_CDCOL_IS_NULL;
@@ -50,8 +45,8 @@ pub(crate) use crate::f2::storage::abi::consts::{SIFT_DICT_KIND_FSST, SIFT_PART_
 pub(crate) const SIFT_DYN_Z_HAS_FLOAT: u16 = 2;
 pub use crate::f2::consts::{SIFT_GVIS_PER_ROW, SIFT_GVIS_SETTLED};
 pub use crate::f2::storage::abi::consts::{
-    SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
-    SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE,
+    SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SIFT_SKIP_ALL_MATCH,
+    SIFT_SKIP_PRUNE,
 };
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_TIDPROBE_NO, SIFT_VIS_PART_CLEAN};
 pub(crate) const SIFT_SSYN_HAS_SUMMARY: u32 = 1;
@@ -69,7 +64,9 @@ pub(crate) const JOIN_INNER_EQUI: u8 = sift_pg_base::abi::consts::SAGG_J_INNER_E
 pub const JOIN_SEMI_EQUI: u8 = sift_pg_base::abi::consts_shared::SAGG_J_SEMI_EQUI as u8;
 pub use crate::f2::consts::SAGG_J_RANGE_SMALL;
 pub(crate) const SOURCE_ATTRIBUTE: u8 = sift_pg_base::abi::consts::SAGG_SRC_ATTR as u8;
-pub use sift_f2_wire::store_abi_types::{CQualInfo, CSiftF2Packer, CSiftScopePlanSynopsisKey, CSpecColInfo, CStoreAttrPackInfo, SOURCE_ELEMENT};
+pub use sift_f2_wire::store_abi_types::{
+    CQualInfo, CSiftF2Packer, CSiftScopePlanSynopsisKey, CSpecColInfo, CStoreAttrPackInfo, SOURCE_ELEMENT,
+};
 pub(crate) const JPATH_MASK_WORDS: usize = 8;
 pub(crate) const JPATH_MAX_LEAF: usize = JPATH_MASK_WORDS * 64;
 pub(crate) const JPATH_CACHE_SLOTS: usize = 64;
@@ -222,9 +219,7 @@ pub struct JpathKey {
     pub _pad2: u16,
     pub _pad3: u32,
 }
-const _: () = assert!(
-    offset_of!(JpathKey, _pad3) + core::mem::size_of::<u32>() == core::mem::size_of::<JpathKey>()
-);
+const _: () = assert!(offset_of!(JpathKey, _pad3) + core::mem::size_of::<u32>() == core::mem::size_of::<JpathKey>());
 impl Default for JpathKey {
     fn default() -> Self {
         Self {
@@ -296,10 +291,7 @@ sift_pg_base::pg_extern! {
 pub(crate) unsafe fn sift_store_close_rel(rel: *mut HostRel, unlock: bool) {
     use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
     unsafe {
-        sift_pg_base::pg::externs::relation_close(
-            rel,
-            if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK },
-        );
+        sift_pg_base::pg::externs::relation_close(rel, if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK });
     }
 }
 pub(crate) unsafe fn sift_store_close_table(rel: *mut HostRel) {
@@ -313,33 +305,19 @@ pub(crate) unsafe fn sift_store_natts(rel: *mut HostRel) -> c_int {
 }
 #[inline]
 pub(crate) unsafe fn sift_store_kind(rel: *mut HostRel) -> u64 {
-    unsafe {
-        u64::from(sift_pg_base::sys::pg_pg_class_relkind(
-            sift_pg_base::sys::pg_relation_class(rel.cast()),
-        ))
-    }
+    unsafe { u64::from(sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.cast()))) }
 }
 #[inline]
 pub(crate) unsafe fn sift_store_pages(rel: *mut HostRel) -> u64 {
-    unsafe {
-        sift_pg_base::sys::pg_pg_class_pages(sift_pg_base::sys::pg_relation_class(rel.cast()))
-            as u64
-    }
+    unsafe { sift_pg_base::sys::pg_pg_class_pages(sift_pg_base::sys::pg_relation_class(rel.cast())) as u64 }
 }
 #[inline]
 pub(crate) unsafe fn sift_store_local(rel: *mut HostRel) -> bool {
-    unsafe {
-        sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.cast()))
-            == b't'
-    }
+    unsafe { sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.cast())) == b't' }
 }
 #[inline]
 pub(crate) unsafe fn sift_store_heap_oid(rel: *mut HostRel) -> u64 {
-    unsafe {
-        u64::from(sift_pg_base::sys::pg_pg_index_indrelid(
-            sift_pg_base::sys::pg_relation_index(rel.cast()),
-        ))
-    }
+    unsafe { u64::from(sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(rel.cast()))) }
 }
 #[inline]
 pub(crate) unsafe fn sift_store_blocks(rel: *mut HostRel) -> u64 {
@@ -369,10 +347,7 @@ pub(crate) unsafe fn sift_store_snapshot() -> *mut sift_abi::HostSnap {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_locator(
-    rel: *mut HostRel,
-    loc: *mut sift_abi::ffi::CRelFileLocator,
-) -> u32 {
+pub(crate) unsafe fn sift_store_locator(rel: *mut HostRel, loc: *mut sift_abi::ffi::CRelFileLocator) -> u32 {
     let layout = sift_pg_base::sys::pg_layout();
     let base = rel.cast::<u8>();
     unsafe {
@@ -383,10 +358,7 @@ pub(crate) unsafe fn sift_store_locator(
         sift_pg_base::sys::pg_relation_id(rel.cast())
     }
 }
-pub(crate) unsafe fn sift_store_attributes(
-    rel: *mut HostRel,
-    fields: *mut sift_abi::handles::CStoreAttField,
-) {
+pub(crate) unsafe fn sift_store_attributes(rel: *mut HostRel, fields: *mut sift_abi::handles::CStoreAttField) {
     let layout = sift_pg_base::sys::pg_layout();
     unsafe {
         let desc = sift_pg_base::sys::pg_relation_desc(rel.cast());
@@ -427,11 +399,7 @@ pub(crate) unsafe fn sift_store_bitmap(
         cnt
     }
 }
-pub(crate) unsafe fn sift_store_strings(
-    list: *mut sift_abi::PgList,
-    dst: *mut c_char,
-    limit: c_int,
-) -> c_int {
+pub(crate) unsafe fn sift_store_strings(list: *mut sift_abi::PgList, dst: *mut c_char, limit: c_int) -> c_int {
     unsafe {
         let mut k = 0;
         if !dst.is_null() {
@@ -449,18 +417,9 @@ pub(crate) unsafe fn sift_store_strings(
 #[inline]
 pub(crate) unsafe fn sift_store_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
     let layout = sift_pg_base::sys::pg_layout();
-    unsafe {
-        snap.byte_add(layout.snap_type)
-            .cast::<i32>()
-            .read_unaligned()
-            == layout.snapshot_mvcc
-    }
+    unsafe { snap.byte_add(layout.snap_type).cast::<i32>().read_unaligned() == layout.snapshot_mvcc }
 }
-pub(crate) unsafe fn sift_store_snapshot_bounds(
-    xmin: *mut u64,
-    xmax: *mut u64,
-    cid: *mut u64,
-) -> bool {
+pub(crate) unsafe fn sift_store_snapshot_bounds(xmin: *mut u64, xmax: *mut u64, cid: *mut u64) -> bool {
     unsafe {
         let sn = sift_store_snapshot();
         if sn.is_null() {
@@ -469,10 +428,7 @@ pub(crate) unsafe fn sift_store_snapshot_bounds(
         let layout = sift_pg_base::sys::pg_layout();
         {
             let xcnt = sn.byte_add(layout.snap_xcnt).cast::<u32>().read_unaligned();
-            let subxcnt = sn
-                .byte_add(layout.snap_subxcnt)
-                .cast::<i32>()
-                .read_unaligned();
+            let subxcnt = sn.byte_add(layout.snap_subxcnt).cast::<i32>().read_unaligned();
             if xcnt != 0 || subxcnt != 0 || !sift_store_mvcc(sn) {
                 return false;
             }
@@ -514,16 +470,11 @@ pub(crate) unsafe fn sift_store_quals(
             }
             let is_nulltest = sift_pg_base::sys::pg_node_tag(clause.cast()) == layout.t_nulltest;
             let argisrow = is_nulltest && { sift_pg_base::sys::pg_null_row(clause.cast()) };
-            let first_var = sift_pg_base::pg::list_nth::<sift_pg_base::sys::Var>(vars, 0)
-                .unwrap_or(core::ptr::null_mut());
+            let first_var =
+                sift_pg_base::pg::list_nth::<sift_pg_base::sys::Var>(vars, 0).unwrap_or(core::ptr::null_mut());
             let vartype = sift_pg_base::sys::pg_var_type(first_var);
             {
-                out.add(n as usize).write(CQualInfo {
-                    attno,
-                    is_nulltest,
-                    argisrow,
-                    vartype,
-                });
+                out.add(n as usize).write(CQualInfo { attno, is_nulltest, argisrow, vartype });
             }
             n += 1;
         }
@@ -534,18 +485,12 @@ pub(crate) unsafe fn sift_store_quals(
 pub(crate) unsafe fn sift_store_visible(rel: *mut HostRel) -> f64 {
     use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
     unsafe {
-        let hoid = sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(
-            rel.cast(),
-        ));
+        let hoid = sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(rel.cast()));
         let hrel = sift_pg_base::pg::server::relation_open(hoid, ACCESS_SHARE_LOCK);
         let cls = sift_pg_base::sys::pg_relation_class(hrel.cast());
         let pages = sift_pg_base::sys::pg_pg_class_pages(cls);
         let allvis = sift_pg_base::sys::pg_pg_class_allvisible(cls);
-        let share = if pages > 0 {
-            (f64::from(allvis) / f64::from(pages)).min(1.0)
-        } else {
-            0.0
-        };
+        let share = if pages > 0 { (f64::from(allvis) / f64::from(pages)).min(1.0) } else { 0.0 };
         sift_pg_base::pg::externs::relation_close(hrel, ACCESS_SHARE_LOCK);
         share
     }
@@ -558,15 +503,11 @@ pub(crate) unsafe fn sift_store_append(
     unsafe { sift_pg_base::pg::server::lappend(list, item.cast()) }
 }
 pub use crate::pg::externs::sift_f2_rel_hash;
-pub(crate) fn run_store<T>(
-    rel: *mut HostRel,
-    default: T,
-    f: impl FnOnce() -> Result<T, SiftError>,
-) -> T {
+pub(crate) fn run_store<T>(rel: *mut HostRel, default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     run_pg_out(rel, default, f)
 }
-pub use sift_f2_part::granule_state::cd_att_bit;
 pub use crate::f2::storage::root::tail::prims::partentry_disk_tail_blk;
+pub use sift_f2_part::granule_state::cd_att_bit;
 #[inline]
 pub(crate) fn scan_mask_empty(mask: &[u64], n: usize) -> bool {
     let words = n.div_ceil(64);
@@ -597,20 +538,20 @@ impl StoreMcxtGuard {
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
         let parent = context_or_current(parent);
-        unsafe {
-            pg_try(move || crate::host::sift_mem_allocset_create(parent, name.as_ptr()).cast())
-                .map(Self::owned)
-        }
+        unsafe { pg_try(move || crate::host::sift_mem_allocset_create(parent, name.as_ptr()).cast()).map(Self::owned) }
     }
     pub(crate) fn new_small(
         parent: *mut sift_abi::HostMemCtx,
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
         let mut cx = core::ptr::null_mut();
-        unsafe { sift_pg_base::host_result!(crate::f2::storage::col_delta::sift_host_pg_mcxt_create_small(
+        unsafe {
+            sift_pg_base::host_result!(crate::f2::storage::col_delta::sift_host_pg_mcxt_create_small(
                 context_or_current(parent),
                 name.as_ptr(),
-                &mut cx)) }?;
+                &mut cx
+            ))
+        }?;
         Ok(Self::owned(cx))
     }
     pub fn switch_to(&mut self) {
@@ -642,20 +583,13 @@ pub(crate) fn pg_alloc0(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*
 pub fn pg_alloc(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
     crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), false)
 }
-pub(crate) fn pg_alloc_huge(
-    cx: *mut sift_abi::HostMemCtx,
-    bytes: usize,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn pg_alloc_huge(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut c_void, SiftError> {
     let cx = context_or_current(cx);
     let sz = bytes.max(1);
     unsafe {
         pg_try(move || {
-            sift_pg_base::pg::externs::MemoryContextAllocExtended(
-                cx,
-                sz,
-                sift_pg_base::abi::consts::MCXT_ALLOC_HUGE,
-            )
-            .cast()
+            sift_pg_base::pg::externs::MemoryContextAllocExtended(cx, sz, sift_pg_base::abi::consts::MCXT_ALLOC_HUGE)
+                .cast()
         })
     }
 }
@@ -666,13 +600,8 @@ pub fn pg_free(p: *mut c_void) {
 }
 pub(crate) fn pg_check_interrupts() -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
-    let st =
-        unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(&mut eb) };
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, &eb))
-    }
+    let st = unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(&mut eb) };
+    if st == SiftStatus::Ok { Ok(()) } else { Err(err_from_buf(st, &eb)) }
 }
 #[inline]
 pub(crate) unsafe fn pin_gdir(pin: *const CSiftF2PartPin, g: u32) -> *const CGranuleDesc {

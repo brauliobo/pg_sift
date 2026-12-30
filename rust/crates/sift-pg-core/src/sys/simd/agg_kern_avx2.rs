@@ -1,31 +1,23 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::agg_kern::{
-    SiftAggKernels, SiftI128, ak_nw, call_hash_i64_sel, call_in_set, call_minmax, call_sum_f64,
-    call_sum_i64, cmp_op_of, def_sbbf_slots, mask_op_vec,
+    SiftAggKernels, SiftI128, ak_nw, call_hash_i64_sel, call_in_set, call_minmax, call_sum_f64, call_sum_i64,
+    cmp_op_of, def_sbbf_slots, mask_op_vec,
 };
 use super::agg_kern_scalar::{
-    ak_cmp_i128_sc, ak_cmp_strview_eq_sc, ak_cmp2_f64_sc, ak_cmp2_i32_sc, ak_cmp2_i64_sc,
-    ak_count_gid_sc, ak_dict_pair_gid_sc, ak_hash_i32_sc, ak_hash_i128_sc, ak_hash_strview_sc,
-    ak_lin_i64_sc, ak_lut_u32_sc, ak_minmax_gid_f64_sc, ak_minmax_gid_i64_sc, ak_minmax_i32_sc,
-    ak_minmax_i128_sc, ak_mulw_i64_sc, ak_stream_run_ne_i64_sc, ak_sum_gid_f64_fast_sc,
-    ak_sum_gid_i32_sc, ak_sum_gid_i64_sc, ak_sum_gid_i64_to_i128_sc, ak_sum_gid_i128_sc,
-    ak_sum_i32_sc, ak_sum_i128_sc,
+    ak_cmp_i128_sc, ak_cmp_strview_eq_sc, ak_cmp2_f64_sc, ak_cmp2_i32_sc, ak_cmp2_i64_sc, ak_count_gid_sc,
+    ak_dict_pair_gid_sc, ak_hash_i32_sc, ak_hash_i128_sc, ak_hash_strview_sc, ak_lin_i64_sc, ak_lut_u32_sc,
+    ak_minmax_gid_f64_sc, ak_minmax_gid_i64_sc, ak_minmax_i32_sc, ak_minmax_i128_sc, ak_mulw_i64_sc,
+    ak_stream_run_ne_i64_sc, ak_sum_gid_f64_fast_sc, ak_sum_gid_i32_sc, ak_sum_gid_i64_sc, ak_sum_gid_i64_to_i128_sc,
+    ak_sum_gid_i128_sc, ak_sum_i32_sc, ak_sum_i128_sc,
 };
 use core::arch::x86_64::*;
 use sift_simd::agg::{
-    cmp_f64_avx2, cmp_i32_avx2, cmp_i64_avx2, hash_i64_avx2, in_set_i64_avx2, minmax_f64_avx2,
-    minmax_i64_avx2, sum_f64_avx2, sum_i64_avx2,
+    cmp_f64_avx2, cmp_i32_avx2, cmp_i64_avx2, hash_i64_avx2, in_set_i64_avx2, minmax_f64_avx2, minmax_i64_avx2,
+    sum_f64_avx2, sum_i64_avx2,
 };
 use sift_simd::bits::mask_to_sel16_avx2;
 #[inline(always)]
-unsafe fn mask_op_avx2(
-    dst: *mut u64,
-    a: *const u64,
-    b: *const u64,
-    c: *const u64,
-    n: u16,
-    andn: bool,
-) -> u16 {
+unsafe fn mask_op_avx2(dst: *mut u64, a: *const u64, b: *const u64, c: *const u64, n: u16, andn: bool) -> u16 {
     unsafe {
         mask_op_vec::<__m256i, u64, 4>(
             dst,
@@ -137,44 +129,22 @@ unsafe extern "C" fn ak_cmp_f64_avx2(out: *mut u64, v: *const f64, n: u16, op: u
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn ak_in_set_i64_avx2(
-    out: *mut u64,
-    v: *const i64,
-    n: u16,
-    set: *const i64,
-    nset: u8,
-) {
+unsafe extern "C" fn ak_in_set_i64_avx2(out: *mut u64, v: *const i64, n: u16, set: *const i64, nset: u8) {
     unsafe { call_in_set(out, v, n, set, nset, |o, v, s| in_set_i64_avx2(o, v, s)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn ak_hash_i64_avx2(
-    h: *mut u64,
-    v: *const i64,
-    sel: *const u16,
-    n: u16,
-    mix: bool,
-) {
+unsafe extern "C" fn ak_hash_i64_avx2(h: *mut u64, v: *const i64, sel: *const u16, n: u16, mix: bool) {
     unsafe { call_hash_i64_sel(h, v, sel, n, mix, |h, v, s, m| hash_i64_avx2(h, v, s, m)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn ak_sum_i64_to_i128_avx2(
-    v: *const i64,
-    mask: *const u64,
-    n: u16,
-    init: SiftI128,
-) -> SiftI128 {
+unsafe extern "C" fn ak_sum_i64_to_i128_avx2(v: *const i64, mask: *const u64, n: u16, init: SiftI128) -> SiftI128 {
     unsafe { call_sum_i64(v, mask, n, init, |v, m| sum_i64_avx2(v, m)) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn ak_sum_i64_checked_avx2(
-    v: *const i64,
-    mask: *const u64,
-    n: u16,
-    out: *mut i64,
-) -> bool {
+unsafe extern "C" fn ak_sum_i64_checked_avx2(v: *const i64, mask: *const u64, n: u16, out: *mut i64) -> bool {
     unsafe {
         let s = ak_sum_i64_to_i128_avx2(v, mask, n, SiftI128::default());
         if s.hi != ((s.lo as i64) >> 63) {
@@ -186,23 +156,12 @@ unsafe extern "C" fn ak_sum_i64_checked_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn ak_sum_f64_fast_avx2(
-    v: *const f64,
-    mask: *const u64,
-    n: u16,
-    init: f64,
-) -> f64 {
+unsafe extern "C" fn ak_sum_f64_fast_avx2(v: *const f64, mask: *const u64, n: u16, init: f64) -> f64 {
     unsafe { call_sum_f64(v, mask, n, init, |v, m, i| sum_f64_avx2(v, m, i)) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn ak_minmax_i64_avx2(
-    mn: *mut i64,
-    mx: *mut i64,
-    v: *const i64,
-    mask: *const u64,
-    n: u16,
-) -> bool {
+unsafe extern "C" fn ak_minmax_i64_avx2(mn: *mut i64, mx: *mut i64, v: *const i64, mask: *const u64, n: u16) -> bool {
     unsafe { call_minmax(mn, mx, v, mask, n, |v, m| minmax_i64_avx2(v, m)) }
 }
 #[inline(never)]

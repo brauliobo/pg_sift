@@ -4,9 +4,7 @@
 //! fence-preserving level bucketing backing `src/col/f2/preagg/contrib_tree.c`.
 
 use crate::freshness::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_SRC_PATCHED};
-use crate::merge_plan::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_UNSETTLED_DV,
-};
+use crate::merge_plan::{SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_UNSETTLED_DV};
 use crate::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS};
 
 pub const SIFT_CONTRIB_FANOUT: usize = 16;
@@ -68,11 +66,7 @@ impl ContribKeyBound {
             let off = 8 + i * 8;
             *slot = i64::from_le_bytes(raw[off..off + 8].try_into().ok()?);
         }
-        Some(Self {
-            dim_null_mask,
-            ndims,
-            keys,
-        })
+        Some(Self { dim_null_mask, ndims, keys })
     }
 }
 
@@ -209,9 +203,7 @@ pub fn decode_contrib_children(raw: &[u8]) -> Option<Vec<ContribChild>> {
     let mut out = Vec::with_capacity(nchildren);
     for i in 0..nchildren {
         let off = CONTRIB_HDR_WIRE_LEN + i * CONTRIB_CHILD_WIRE_LEN;
-        out.push(ContribChild::decode(
-            &raw[off..off + CONTRIB_CHILD_WIRE_LEN],
-        )?);
+        out.push(ContribChild::decode(&raw[off..off + CONTRIB_CHILD_WIRE_LEN])?);
     }
     Some(out)
 }
@@ -222,20 +214,13 @@ pub enum ContribNodeStrategy {
     /// Merge prior node + newly added children (`nret == 0 && nadd > 0 && 1 + nadd < nchildren`).
     AppendMerge { added_indices: Vec<usize> },
     /// Retract retired + add added via `sift_preagg_contrib_patch_parts`.
-    RetractPatch {
-        retired_prior_indices: Vec<usize>,
-        added_indices: Vec<usize>,
-    },
+    RetractPatch { retired_prior_indices: Vec<usize>, added_indices: Vec<usize> },
     /// Rebuild node from all current children.
     FullRebuild,
 }
 
 /// Diffs `prior` child `(logical_id, derived_gen)` pairs against `cur` and chooses build strategy.
-pub fn plan_contrib_node_diff(
-    prior: &[(u64, u64)],
-    cur: &[(u64, u64)],
-    stream_caps: u32,
-) -> ContribNodeStrategy {
+pub fn plan_contrib_node_diff(prior: &[(u64, u64)], cur: &[(u64, u64)], stream_caps: u32) -> ContribNodeStrategy {
     if prior.is_empty() || cur.is_empty() {
         return ContribNodeStrategy::FullRebuild;
     }
@@ -258,17 +243,12 @@ pub fn plan_contrib_node_diff(
         }
     }
     if retired.is_empty() && !added.is_empty() && 1 + added.len() < cur.len() {
-        ContribNodeStrategy::AppendMerge {
-            added_indices: added,
-        }
+        ContribNodeStrategy::AppendMerge { added_indices: added }
     } else if (stream_caps & SIFT_PSTREAM_MERGE_ONLY) == 0
         && (!retired.is_empty() || !added.is_empty())
         && retired.len() + added.len() < cur.len()
     {
-        ContribNodeStrategy::RetractPatch {
-            retired_prior_indices: retired,
-            added_indices: added,
-        }
+        ContribNodeStrategy::RetractPatch { retired_prior_indices: retired, added_indices: added }
     } else {
         ContribNodeStrategy::FullRebuild
     }
@@ -295,11 +275,7 @@ pub fn plan_contrib_level_buckets(
         return Vec::new();
     }
     if ncur <= SIFT_CONTRIB_FANOUT {
-        return vec![ContribBucket {
-            start: 0,
-            len: ncur,
-            prev_idx: if has_prev_root_at_lvl { -2 } else { -1 },
-        }];
+        return vec![ContribBucket { start: 0, len: ncur, prev_idx: if has_prev_root_at_lvl { -2 } else { -1 } }];
     }
     let mut out = Vec::new();
     let mut ci = 0usize;
@@ -307,17 +283,11 @@ pub fn plan_contrib_level_buckets(
     while ci != ncur {
         let mut pm: i32 = -1;
         let mut len = 0usize;
-        pi += prev_hi[pi..]
-            .iter()
-            .take_while(|&&v| v < cur_bounds[ci].0)
-            .count();
+        pi += prev_hi[pi..].iter().take_while(|&&v| v < cur_bounds[ci].0).count();
         if pi < prev_hi.len() && cur_bounds[ci].0 <= prev_hi[pi] {
             let fence_hi = prev_hi[pi];
             let is_last_prev = pi + 1 == prev_hi.len();
-            while ci + len < ncur
-                && len < SIFT_CONTRIB_FANOUT
-                && (is_last_prev || cur_bounds[ci + len].1 <= fence_hi)
-            {
+            while ci + len < ncur && len < SIFT_CONTRIB_FANOUT && (is_last_prev || cur_bounds[ci + len].1 <= fence_hi) {
                 len += 1;
             }
             if len > 0 {
@@ -330,11 +300,7 @@ pub fn plan_contrib_level_buckets(
         } else {
             len = SIFT_CONTRIB_FANOUT.min(ncur - ci);
         }
-        out.push(ContribBucket {
-            start: ci,
-            len,
-            prev_idx: pm,
-        });
+        out.push(ContribBucket { start: ci, len, prev_idx: pm });
         ci += len;
     }
     if out.len() == 1 && has_prev_root_at_lvl {

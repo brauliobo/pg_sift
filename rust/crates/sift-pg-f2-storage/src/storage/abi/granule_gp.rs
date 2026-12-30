@@ -6,29 +6,24 @@ use crate::shred::SiftLikeNeedle;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::SiftErrBuf;
 pub use sift_abi::agg::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL,
-    SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
-    SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32,
+    SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
 pub use sift_abi::col::{
-    SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ,
-    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN,
-    SIFT_COL_CMP_IN, SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE,
-    SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE,
-    SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
-    SIFT_COL_CMP_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLTAG_ARRAY, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_OBJECT,
-    SIFT_COLTAG_UNKNOWN,
+    SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE,
+    SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_IPREFIX,
+    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_ARRAY, SIFT_COLTAG_JNULL,
+    SIFT_COLTAG_NONE, SIFT_COLTAG_OBJECT, SIFT_COLTAG_UNKNOWN,
 };
-pub use sift_abi::format::{
-    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS,
-};
+pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
 pub use sift_f2_part::granule_gp_consts::*;
 use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::{
-    CArena, CArenaErr, CArenaScope, CArrayLayout, CCTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
-    CFsstPredCache, CGranVecCursor, CR3ColDef, CR3DictEnc, CR3DictPredCache, CSiftVec, CStrMemo,
-    CStrMemoEnt, CStrOwn, CVariantExcEntry, CVariantExcStream, SIFT_STR_MEMO_MAX,
+    CArena, CArenaErr, CArenaScope, CArrayLayout, CCTest, CCfiltPred, CFsstHashSlot, CFsstNeedle, CFsstPredCache,
+    CGranVecCursor, CR3ColDef, CR3DictEnc, CR3DictPredCache, CSiftVec, CStrMemo, CStrMemoEnt, CStrOwn,
+    CVariantExcEntry, CVariantExcStream, SIFT_STR_MEMO_MAX,
 };
 use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 #[inline]
@@ -107,8 +102,8 @@ pub use crate::f2::consts::{SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT
 pub use crate::f2::storage::abi::consts::SIFT_CENC_DICT_CODE;
 pub use crate::f2::storage::abi::consts::SIFT_CHUNK_WIDE_STR_MIN;
 pub use crate::f2::storage::abi::consts::{
-    SIFT_CCM_LAYER, SIFT_CENC_STR_PROMO, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL,
-    SIFT_CHINT_NUM64, SIFT_CHINT_NUM128, SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
+    SIFT_CCM_LAYER, SIFT_CENC_STR_PROMO, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64,
+    SIFT_CHINT_NUM128, SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
 };
 pub use crate::f2::storage::abi::consts::{SIFT_CENC_ALL_NULL, SIFT_CENC_LIST_LEN};
 pub use crate::f2::storage::abi::consts::{
@@ -118,8 +113,8 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
 };
 pub use crate::f2::storage::abi::consts::{
-    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
-    SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_RAW,
+    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_RAW,
 };
 pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_ENC_KEY_ANY};
 pub use crate::f2::storage::abi::consts::{
@@ -154,11 +149,7 @@ pub fn exc_kind(tag: u8) -> u8 {
 }
 #[inline]
 pub fn exc_mask_bytes(flags: u16) -> usize {
-    if (flags & 1) != 0 {
-        SIFT_EXC_MASK_WORDS * 8
-    } else {
-        0
-    }
+    if (flags & 1) != 0 { SIFT_EXC_MASK_WORDS * 8 } else { 0 }
 }
 #[inline]
 pub fn exc_block_len(h: &CExcHeader) -> u64 {
@@ -241,13 +232,12 @@ pub struct CCfTest {
 }
 pub use crate::f2::storage::root::stor::sift_r3_cf_cc_note;
 pub use sift_pg_col::gran::host::{
-    sift_r3_alloc_aligned, sift_r3_alp_put_try, sift_r3_arena_enter, sift_r3_arena_fill_err,
-    sift_r3_arena_leave, sift_r3_arena_scoped, sift_r3_bytes_to_bits,
-    sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_cfilt_shm_ensure,
-    sift_r3_cfilt_stat_add, sift_r3_count_nonzero_u8, sift_r3_ctest_make_try, sift_r3_ctype_is_c,
-    sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try,
-    sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try,
-    sift_r3_mask_to_sel16, sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
+    sift_r3_alloc_aligned, sift_r3_alp_put_try, sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave,
+    sift_r3_arena_scoped, sift_r3_bytes_to_bits, sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try,
+    sift_r3_cfilt_shm_ensure, sift_r3_cfilt_stat_add, sift_r3_count_nonzero_u8, sift_r3_ctest_make_try,
+    sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try,
+    sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try, sift_r3_mask_to_sel16,
+    sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
 };
 unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]
@@ -276,12 +266,7 @@ pub unsafe fn sift_fsst_train(
     unsafe { crate::codec::sift_fsst_train(t, p, len, nn as u32, permille) }
 }
 #[inline]
-pub unsafe fn sift_fsst_encode(
-    t: *const crate::codec::SiftFsst,
-    s: *const c_char,
-    len: u32,
-    out: *mut u8,
-) -> u32 {
+pub unsafe fn sift_fsst_encode(t: *const crate::codec::SiftFsst, s: *const c_char, len: u32, out: *mut u8) -> u32 {
     unsafe { crate::codec::sift_fsst_encode(t.cast(), s, len, out) }
 }
 #[inline]
@@ -295,12 +280,7 @@ pub unsafe fn sift_fsst_encode_safe_prefix(
     unsafe { crate::codec::sift_fsst_encode_safe_prefix(t.cast(), s, len, out, raw_out) }
 }
 #[inline]
-pub unsafe fn sift_fsst_decode(
-    t: *const crate::codec::SiftFsst,
-    coded: *const u8,
-    len: u32,
-    out: *mut u8,
-) -> u32 {
+pub unsafe fn sift_fsst_decode(t: *const crate::codec::SiftFsst, coded: *const u8, len: u32, out: *mut u8) -> u32 {
     unsafe { crate::codec::sift_fsst_decode(t.cast(), coded, len, out) }
 }
 pub use crate::host::sift_cpg_mcxt_current as sift_r3_mcxt_current;
@@ -360,14 +340,9 @@ pub unsafe fn host_colz_compress(
         let mut out_len = 0usize;
         let mut eb = SiftErrBuf::default();
         let st = match alg as u8 {
-            SIFT_CC_ALG_LZ4 => crate::c::sift_host_lz4_compress(
-                src.cast(),
-                src_len,
-                dst.cast(),
-                dst_cap,
-                &mut out_len,
-                &mut eb,
-            ),
+            SIFT_CC_ALG_LZ4 => {
+                crate::c::sift_host_lz4_compress(src.cast(), src_len, dst.cast(), dst_cap, &mut out_len, &mut eb)
+            }
             SIFT_CC_ALG_ZSTD => crate::c::sift_host_zstd_compress(
                 src.cast(),
                 src_len,

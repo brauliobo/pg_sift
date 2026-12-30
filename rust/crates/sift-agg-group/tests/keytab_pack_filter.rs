@@ -2,8 +2,8 @@
 //! `keytab_ops`, `pack::inline_pack_*`, and `filter` mask/set helpers.
 
 use sift_agg_group::filter::{
-    CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume, find_covering_fold_set,
-    find_smallest_parent_set, map_set_key_positions, next_occupied_ctrl,
+    CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume, find_covering_fold_set, find_smallest_parent_set,
+    map_set_key_positions, next_occupied_ctrl,
 };
 use sift_agg_group::keytab::STR_NULL_LEN;
 use sift_agg_group::keytab::compact_inline_upsert_key;
@@ -34,18 +34,9 @@ fn keytab_compact_str_and_dist_cell_ops() {
     let ents = [h1, 0, 0, 11, 22, h2, 123, 5, 11, 22];
     let mut slots = [0u64; 8];
     keytab_rehash_slots(&ents, 5, 2, &mut slots);
-    assert_eq!(
-        keytab_probe(&slots, &ents, 5, h1, &[11, 22], 0, |_| false),
-        Some(0)
-    );
-    assert_eq!(
-        keytab_probe(&slots, &ents, 5, h2, &[11, 22], 5, |p| p == 123),
-        Some(1)
-    );
-    assert_eq!(
-        keytab_probe(&slots, &ents, 5, h2, &[11, 22], 5, |_| false),
-        None
-    );
+    assert_eq!(keytab_probe(&slots, &ents, 5, h1, &[11, 22], 0, |_| false), Some(0));
+    assert_eq!(keytab_probe(&slots, &ents, 5, h2, &[11, 22], 5, |p| p == 123), Some(1));
+    assert_eq!(keytab_probe(&slots, &ents, 5, h2, &[11, 22], 5, |_| false), None);
     assert_eq!(STR_NULL_LEN, u32::MAX);
 
     // Compact string batch hashing & probing
@@ -78,14 +69,8 @@ fn keytab_compact_str_and_dist_cell_ops() {
     tab[base] = u64::from(tag_b) | (5u64 << 32);
     tab[base + 1] = 4u64 | (1u64 << 32);
     assert_eq!(compact_str_find_off(&tab, 7, 1, 32, tag_b, 5), base);
-    assert_eq!(
-        compact_str_probe(&tab, 7, 1, 32, dict_bytes, tag_b, b"beta"),
-        (base, false)
-    );
-    assert_eq!(
-        compact_next_occupied_slot(&tab, 8, 2, 1, 32, 0),
-        Some(base / 2)
-    );
+    assert_eq!(compact_str_probe(&tab, 7, 1, 32, dict_bytes, tag_b, b"beta"), (base, false));
+    assert_eq!(compact_next_occupied_slot(&tab, 8, 2, 1, 32, 0), Some(base / 2));
 
     let slot_w = [42u64, 7u64 | (1u64 << 32)];
     assert_eq!(compact_strk_slot_key(&slot_w, 0, 1), (42, false));
@@ -133,23 +118,10 @@ fn inline_pack_and_filter_set_helpers() {
     assert_eq!(inline_pack_get(4, 48, true, u64s, 2), None);
 
     let mut fm = [0b1111u64];
-    assert_eq!(
-        filter_mask_subset_consume(4, &[0b0011], &mut fm),
-        CachedMaskMatch::Subset {
-            remaining_any: true
-        }
-    );
+    assert_eq!(filter_mask_subset_consume(4, &[0b0011], &mut fm), CachedMaskMatch::Subset { remaining_any: true });
     assert_eq!(fm[0], 0b1100);
-    assert_eq!(
-        filter_mask_subset_consume(4, &[0b1100], &mut fm),
-        CachedMaskMatch::Exact {
-            remaining_any: false
-        }
-    );
-    assert_eq!(
-        filter_mask_subset_consume(4, &[0b0001], &mut fm),
-        CachedMaskMatch::Miss
-    );
+    assert_eq!(filter_mask_subset_consume(4, &[0b1100], &mut fm), CachedMaskMatch::Exact { remaining_any: false });
+    assert_eq!(filter_mask_subset_consume(4, &[0b0001], &mut fm), CachedMaskMatch::Miss);
 
     assert_eq!(bitmap_popcount(&[0b10101, 0b11]), 5);
     assert_eq!(next_occupied_ctrl(&[0x00, 0x00, 0x85, 0x91], 0), Some(2));
@@ -158,15 +130,7 @@ fn inline_pack_and_filter_set_helpers() {
 
     assert_eq!(find_covering_fold_set(&[0b01, 0b11, 0b10]), Some(1));
     assert_eq!(find_covering_fold_set(&[0b01, 0b10]), None);
-    assert_eq!(
-        find_smallest_parent_set(
-            0b01,
-            &[0b11, 0b111, 0b01],
-            &[50, 10, 5],
-            &[true, true, false]
-        ),
-        Some(1)
-    );
+    assert_eq!(find_smallest_parent_set(0b01, &[0b11, 0b111, 0b01], &[50, 10, 5], &[true, true, false]), Some(1));
     let mut pos_out = [-1i32; 2];
     map_set_key_positions(&[10, 20, 30], &[30, 10], &mut pos_out);
     assert_eq!(pos_out, [2, 0]);

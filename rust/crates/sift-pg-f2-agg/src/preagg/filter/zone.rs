@@ -4,8 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
-    sift_f2_zone_verdict,
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
 };
 pub unsafe fn sift_agg_filter_pred_zone_leaf(
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -74,11 +73,7 @@ pub unsafe fn sift_agg_filter_pred_zone_match(
     unsafe {
         let mut pi = CFilterPredInfo::default();
         sift_f2e_pg_pred_info(pred, &mut pi);
-        let want = if want_all {
-            ZoneVerdict::ZAll
-        } else {
-            ZoneVerdict::ZNone
-        };
+        let want = if want_all { ZoneVerdict::ZAll } else { ZoneVerdict::ZNone };
         let colop = match pi.op {
             SPO_EQ => SIFT_COL_CMP_EQ,
             SPO_NE => SIFT_COL_CMP_NE,
@@ -136,14 +131,7 @@ pub unsafe fn sift_agg_filter_pred_zone_match(
             xplen: 0,
             tag: 0,
         };
-        let mut cp = SiftColPred {
-            col: leaf,
-            op: colop,
-            vals: ptr::null(),
-            nvals: 0,
-            collid: 0,
-            exc_pass: false,
-        };
+        let mut cp = SiftColPred { col: leaf, op: colop, vals: ptr::null(), nvals: 0, collid: 0, exc_pass: false };
         if pi.op != SPO_IS_NULL && pi.op != SPO_NOT_NULL {
             if pi.kind == SPK_INT {
                 val.v = SiftColValUnion { i: pi.i };
@@ -165,9 +153,7 @@ unsafe fn clause_any_group_empty(
     let mut checked_groups = 0u32;
     let pred_at = |idx: c_int| -> (*const c_void, c_int) {
         let (mut ptr_p, mut grp, mut _vec) = (ptr::null(), 0, 0);
-        unsafe {
-            sift_f2e_pg_clause_pred_at(clauses.cast(), fidx, idx, &mut ptr_p, &mut grp, &mut _vec)
-        };
+        unsafe { sift_f2e_pg_clause_pred_at(clauses.cast(), fidx, idx, &mut ptr_p, &mut grp, &mut _vec) };
         (ptr_p, grp)
     };
     for p in 0..npred {
@@ -217,14 +203,7 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
             let mut _vec: c_int = 0;
             sift_f2e_pg_clause_pred_at(fr.clauses, fidx, p, &mut pred_ptr, &mut grp, &mut _vec);
             if grp == 0 {
-                if sift_agg_filter_pred_zone_leaf(
-                    fr.spec.cast(),
-                    first,
-                    defs,
-                    ndefs,
-                    pred_ptr,
-                    &mut fleaf,
-                ) {
+                if sift_agg_filter_pred_zone_leaf(fr.spec.cast(), first, defs, ndefs, pred_ptr, &mut fleaf) {
                     return true;
                 }
             }
@@ -244,14 +223,7 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
                 let mut _qvec: c_int = 0;
                 sift_f2e_pg_clause_pred_at(fr.clauses, fidx, q, &mut qpred, &mut qgrp, &mut _qvec);
                 if qgrp == grp {
-                    if !sift_agg_filter_pred_zone_leaf(
-                        fr.spec.cast(),
-                        first,
-                        defs,
-                        ndefs,
-                        qpred,
-                        &mut fleaf,
-                    ) {
+                    if !sift_agg_filter_pred_zone_leaf(fr.spec.cast(), first, defs, ndefs, qpred, &mut fleaf) {
                         all_ok = false;
                         break;
                     }
@@ -279,12 +251,7 @@ unsafe fn pred_zone_empty_offer(
             return false;
         }
         let phys_leaf = offer_leaf(o, fleaf);
-        let mut z = SiftZone {
-            min_bits: 0,
-            max_bits: 0,
-            nnull: 0,
-            flags: 0,
-        };
+        let mut z = SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 };
         let (mut nrows, mut bloom) = (0u32, 0u64);
         if !sift_f2e_pg_residual_part_zone_check(o, phys_leaf, &mut z, &mut nrows, &mut bloom) {
             return false;
@@ -301,12 +268,7 @@ unsafe fn pred_zone_empty_offer(
         sift_agg_filter_pred_zone_match(defs.add(fleaf as usize), fleaf, pred, &z, nrows, false)
     }
 }
-unsafe fn clause_zone_empty_offer(
-    f: &SiftPreaggFcols,
-    first: *const c_int,
-    o: &CSiftF2GranOffer,
-    fidx: c_int,
-) -> bool {
+unsafe fn clause_zone_empty_offer(f: &SiftPreaggFcols, first: *const c_int, o: &CSiftF2GranOffer, fidx: c_int) -> bool {
     unsafe {
         if !*f.clause_ok.add(fidx as usize) {
             return false;
@@ -339,33 +301,14 @@ unsafe fn clause_zone_empty_sample_cb(
         let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
         let pred_empty = |pred_ptr: *const c_void| -> bool {
             let mut fleaf: c_int = 0;
-            if !sift_agg_filter_pred_zone_leaf(
-                fr.spec.cast(),
-                first,
-                defs,
-                ndefs,
-                pred_ptr,
-                &mut fleaf,
-            ) {
+            if !sift_agg_filter_pred_zone_leaf(fr.spec.cast(), first, defs, ndefs, pred_ptr, &mut fleaf) {
                 return false;
             }
-            let mut z = SiftZone {
-                min_bits: 0,
-                max_bits: 0,
-                nnull: 0,
-                flags: 0,
-            };
+            let mut z = SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 };
             if !crate::abi_readers::read_zone_at(rel, part.cast(), zs, fleaf, g, &mut z) {
                 return false;
             }
-            sift_agg_filter_pred_zone_match(
-                defs.add(fleaf as usize),
-                fleaf,
-                pred_ptr,
-                &z,
-                nrows,
-                false,
-            )
+            sift_agg_filter_pred_zone_match(defs.add(fleaf as usize), fleaf, pred_ptr, &z, nrows, false)
         };
         clause_any_group_empty(fr.clauses.cast(), fidx, npred, pred_empty)
     }
@@ -377,19 +320,10 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
 ) -> bool {
     unsafe {
         let mut info = CFilterAggBindInfo::default();
-        let (mut cd, mut fcol_dim, mut dict, mut eval_mask) =
-            (ptr::null(), ptr::null(), ptr::null(), 0u64);
+        let (mut cd, mut fcol_dim, mut dict, mut eval_mask) = (ptr::null(), ptr::null(), ptr::null(), 0u64);
         let (mut mask, mut agg_mode) = (0u64, ptr::null());
         sift_f2e_pg_filter_agg_info(pa, pb, 0, &mut info);
-        sift_f2e_pg_pb_fcols_info(
-            pb,
-            &mut cd,
-            &mut fcol_dim,
-            &mut dict,
-            &mut eval_mask,
-            &mut mask,
-            &mut agg_mode,
-        );
+        sift_f2e_pg_pb_fcols_info(pb, &mut cd, &mut fcol_dim, &mut dict, &mut eval_mask, &mut mask, &mut agg_mode);
         if mask == 0 {
             return true;
         }

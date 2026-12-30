@@ -51,11 +51,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
                 it.pos += 1;
                 mult += 1;
             }
-            *out = SiftPairRunC {
-                member: it.cur_mem,
-                key: k,
-                mult,
-            };
+            *out = SiftPairRunC { member: it.cur_mem, key: k, mult };
             *has_out = true;
             Ok(())
         }
@@ -73,16 +69,7 @@ pub unsafe fn sift_rs_f2a_ent_route_iter_open(
         if !ok {
             return Ok(());
         }
-        sift_f2a_pck2_make_ent_route_iter(
-            RouteIterState {
-                v,
-                m_idx: 0,
-                cur_mem: 0,
-                pos: 0,
-                end: 0,
-            },
-            out,
-        )
+        sift_f2a_pck2_make_ent_route_iter(RouteIterState { v, m_idx: 0, cur_mem: 0, pos: 0, end: 0 }, out)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_member_iter_open(
@@ -235,10 +222,7 @@ impl Pck2ProbeState {
                 self.cached_off[i + 1] = self.cached_ords.len() as u32;
             }
             if cur.bad || cur.rem() != 0 {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "invalid pair checkpoint block",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
             }
             let _ = self.mcxt;
             self.cached_blk = blk_idx;

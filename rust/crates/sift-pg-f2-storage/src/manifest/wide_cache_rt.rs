@@ -128,13 +128,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
         if use_cache {
             let mut bytes = 0u32;
             let mut data = ptr::null_mut();
-            let e = sift_cf2_rt_wide_lru_op(
-                0,
-                (&raw const wk).cast(),
-                ptr::null_mut(),
-                &mut bytes,
-                &mut data,
-            );
+            let e = sift_cf2_rt_wide_lru_op(0, (&raw const wk).cast(), ptr::null_mut(), &mut bytes, &mut data);
             if !e.is_null() {
                 wide_stat_add(4, 1);
                 if u64::from(slice_off) + u64::from(slice_len) > u64::from(bytes) {
@@ -143,31 +137,17 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
                         key.stream_id, key.block_idx
                     )));
                 }
-                sift_pg_base::guard::copy_opt(
-                    data.cast::<u8>().add(slice_off as usize),
-                    dst,
-                    slice_len as usize,
-                );
+                sift_pg_base::guard::copy_opt(data.cast::<u8>().add(slice_off as usize), dst, slice_len as usize);
                 return Ok(());
             }
         }
         let cache_cx = if use_cache && key.cache_put {
-            sift_cf2_rt_wide_lru_op(
-                1,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
+            sift_cf2_rt_wide_lru_op(1, ptr::null(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
         } else {
             ptr::null_mut()
         };
         let try_cache = !cache_cx.is_null();
-        let alloc_cx = if try_cache {
-            cache_cx.cast()
-        } else {
-            CurrentMemoryContext
-        };
+        let alloc_cx = if try_cache { cache_cx.cast() } else { CurrentMemoryContext };
         let raw = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::externs::MemoryContextAllocExtended(alloc_cx, SIFT_WIDE_BLOCK_SIZE, 0)
         })?;
@@ -175,13 +155,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
         if try_cache {
             match load_res {
                 Ok(0) => {
-                    sift_cf2_rt_wide_lru_op(
-                        3,
-                        ptr::null(),
-                        raw.cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    );
+                    sift_cf2_rt_wide_lru_op(3, ptr::null(), raw.cast(), ptr::null_mut(), ptr::null_mut());
                     return Ok(());
                 }
                 Ok(mut got) => {
@@ -196,13 +170,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
                     return Ok(());
                 }
                 Err(err) => {
-                    sift_cf2_rt_wide_lru_op(
-                        3,
-                        ptr::null(),
-                        raw.cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    );
+                    sift_cf2_rt_wide_lru_op(3, ptr::null(), raw.cast(), ptr::null_mut(), ptr::null_mut());
                     return Err(err);
                 }
             }

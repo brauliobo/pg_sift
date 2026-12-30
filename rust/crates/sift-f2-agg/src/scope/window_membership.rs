@@ -2,9 +2,8 @@
 //! `scope/{merge,run_member,run_time,run_ext,run_map_each,dim_ext,topn_fetch}.c`.
 
 use sift_f2_cube::shape::{
-    SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_RDIMS_CAP, f8_cmp, scope_day_end,
-    scope_day_of, scope_day_start, scope_month_end, scope_month_first, scope_month_of,
-    scope_month_start,
+    SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_RDIMS_CAP, f8_cmp, scope_day_end, scope_day_of,
+    scope_day_start, scope_month_end, scope_month_first, scope_month_of, scope_month_start,
 };
 
 use crate::scope::exec::{GRAIN_MONTH, GRAIN_QUARTER, GRAIN_YEAR};
@@ -20,26 +19,13 @@ pub const fn window_to_span(w: &ScopeMonthWindowC) -> ScopeSpanC {
         return ScopeSpanC::ALL;
     }
     if w.empty {
-        return ScopeSpanC {
-            all: false,
-            hi_open: false,
-            lo: 0,
-            hi: 0,
-        };
+        return ScopeSpanC { all: false, hi_open: false, lo: 0, hi: 0 };
     }
     ScopeSpanC {
         all: !w.has_lo && w.hi_max,
         hi_open: w.hi_max,
-        lo: if w.has_lo {
-            scope_month_first(w.first)
-        } else {
-            i64::MIN
-        },
-        hi: if w.hi_max {
-            i64::MAX
-        } else {
-            scope_month_end(w.last)
-        },
+        lo: if w.has_lo { scope_month_first(w.first) } else { i64::MIN },
+        hi: if w.hi_max { i64::MAX } else { scope_month_end(w.last) },
     }
 }
 
@@ -108,12 +94,7 @@ pub struct DistWindowPartsC {
 impl DistWindowPartsC {
     fn add_edge(&mut self, lo: i64, hi: i64) {
         if (self.nedges as usize) < 2 {
-            self.edges[self.nedges as usize] = ScopeSpanC {
-                all: false,
-                hi_open: false,
-                lo,
-                hi,
-            };
+            self.edges[self.nedges as usize] = ScopeSpanC { all: false, hi_open: false, lo, hi };
             self.nedges += 1;
         }
     }
@@ -152,14 +133,7 @@ pub fn dist_window_split(
             if eff_hi_max && m0_end == i64::MAX {
                 return None;
             }
-            out.add_edge(
-                eff_lo,
-                if eff_hi_max {
-                    m0_end
-                } else {
-                    eff_hi.min(m0_end)
-                },
-            );
+            out.add_edge(eff_lo, if eff_hi_max { m0_end } else { eff_hi.min(m0_end) });
             out.whole_lo = m0 + 1;
         } else {
             out.whole_lo = m0;
@@ -195,11 +169,7 @@ pub fn dist_window_split(
             out.add_edge(w.lo, if w.hi_max { m0_end } else { w.hi.min(m0_end) });
             out.whole_lo = w.first + 1;
         } else {
-            out.whole_lo = if w.has_lo {
-                w.first
-            } else {
-                SIFT_SCOPE_NO_MONTH + 1
-            };
+            out.whole_lo = if w.has_lo { w.first } else { SIFT_SCOPE_NO_MONTH + 1 };
         }
         if !w.hi_max && !scope_ends_by(scope_month_end(w.last), w.hi) {
             if !w.has_lo || w.last >= out.whole_lo {
@@ -247,22 +217,13 @@ pub fn map_dim_dist_months(
     if !whole_month_range(w) {
         return None;
     }
-    let lo = if w.has_lo {
-        w.first
-    } else {
-        SIFT_SCOPE_NO_MONTH + 1
-    };
+    let lo = if w.has_lo { w.first } else { SIFT_SCOPE_NO_MONTH + 1 };
     let hi = if w.hi_max { i32::MAX } else { w.last };
     Some((lo, hi))
 }
 
 /// Computes day-aligned bounds `(day_lo, day_hi)` for map/dim entity-month day-mask distinct (`map_dim_dist_days`).
-pub fn map_dim_dist_days(
-    by_month: bool,
-    w: Option<&ScopeMonthWindowC>,
-    grain: u32,
-    bucket: i32,
-) -> Option<(i32, i32)> {
+pub fn map_dim_dist_days(by_month: bool, w: Option<&ScopeMonthWindowC>, grain: u32, bucket: i32) -> Option<(i32, i32)> {
     let mut c_lo = i64::MIN;
     let mut c_hi = i64::MAX;
     let mut has_lo = false;
@@ -302,14 +263,7 @@ pub fn map_dim_dist_days(
 
 /// Merges `(smin, smax)` into `(minp, maxp)` using integer or PostgreSQL float8 order (`sift_f2_scope_merge_minmax`).
 #[inline]
-pub fn merge_minmax(
-    minp: &mut i64,
-    maxp: &mut i64,
-    smin: i64,
-    smax: i64,
-    is_float: bool,
-    first: bool,
-) {
+pub fn merge_minmax(minp: &mut i64, maxp: &mut i64, smin: i64, smax: i64, is_float: bool, first: bool) {
     if first {
         *minp = smin;
         *maxp = smax;
@@ -422,11 +376,5 @@ pub fn select_dim_level(
             dim_slot[usize::from(d)] = i as i32;
         }
     }
-    Some(DimSelection {
-        is_rollup,
-        idx,
-        nk,
-        rdims,
-        dim_slot,
-    })
+    Some(DimSelection { is_rollup, idx, nk, rdims, dim_slot })
 }

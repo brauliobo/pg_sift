@@ -51,17 +51,7 @@ pub(crate) fn ext_add_one2(
     min2_p: &mut u32,
     max2_p: &mut u32,
 ) {
-    sift_f2_cube::shape::ext_add_one2_raw(
-        mm_test(s.float_meas, m),
-        first,
-        v,
-        minp,
-        maxp,
-        min_c,
-        max_c,
-        min2_p,
-        max2_p,
-    );
+    sift_f2_cube::shape::ext_add_one2_raw(mm_test(s.float_meas, m), first, v, minp, maxp, min_c, max_c, min2_p, max2_p);
 }
 
 #[inline]
@@ -186,19 +176,11 @@ pub(crate) fn leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
                 (u32::from(a.shape.nmeas) - mm_popcount(a.null_leaves)) as usize,
             )[slot as usize];
         }
-        SiftScopeLeafAggC {
-            zflags: leaf_flags(&a.shape, m),
-            nnull: a.row_count,
-            ..SiftScopeLeafAggC::default()
-        }
+        SiftScopeLeafAggC { zflags: leaf_flags(&a.shape, m), nnull: a.row_count, ..SiftScopeLeafAggC::default() }
     }
 }
 
-pub(crate) fn dim_key_checked(
-    map: *const SiftScopeDictMapC,
-    d: u32,
-    v: i64,
-) -> Result<i64, sift_host::SiftError> {
+pub(crate) fn dim_key_checked(map: *const SiftScopeDictMapC, d: u32, v: i64) -> Result<i64, sift_host::SiftError> {
     unsafe {
         if map.is_null() || v < 0 {
             return Ok(v);
@@ -214,9 +196,7 @@ pub(crate) fn dim_key_checked(
                 "scope cube: dictionary code outside its part dictionary",
             ));
         }
-        Ok(i64::from(
-            sift_pg_base::guard::opt_slice(dm, mref.nmap[d as usize] as usize)[v as usize],
-        ))
+        Ok(i64::from(sift_pg_base::guard::opt_slice(dm, mref.nmap[d as usize] as usize)[v as usize]))
     }
 }
 
@@ -253,8 +233,7 @@ pub(crate) fn dset_norm(s: &mut SiftScopeDSetC) {
     }
     let (sorted, total) = (s.sorted as usize, s.n as usize);
     let ids = unsafe { sift_pg_base::guard::opt_slice_mut(s.ids, total) };
-    match sift_f2_cube::extrema_sub::dset_normalize_slice(ids, sorted, SIFT_SCOPE_DSET_CAP as usize)
-    {
+    match sift_f2_cube::extrema_sub::dset_normalize_slice(ids, sorted, SIFT_SCOPE_DSET_CAP as usize) {
         Some(u) => {
             s.n = u as u32;
             s.sorted = u as u32;
@@ -301,8 +280,7 @@ fn ext_merge2_leaf(
     l: &mut SiftScopeLeafAggC,
     o: &SiftScopeLeafAggC,
 ) {
-    let (smin, smax, smin_c, smax_c, smin2_p, smax2_p) =
-        (o.min, o.max, o.min_cnt, o.max_cnt, o.min2_pack, o.max2_pack);
+    let (smin, smax, smin_c, smax_c, smin2_p, smax2_p) = (o.min, o.max, o.min_cnt, o.max_cnt, o.min2_pack, o.max2_pack);
     ext_merge2(
         s,
         m,
@@ -332,20 +310,10 @@ pub(crate) fn ext_sub2_leaf(
     dex: &mut SiftScopeLeafAggC,
     sex: &SiftScopeLeafAggC,
 ) -> bool {
-    let (smin, smax, smin_c, smax_c, smin2_p, smax2_p) = (
-        sex.min,
-        sex.max,
-        sex.min_cnt,
-        sex.max_cnt,
-        sex.min2_pack,
-        sex.max2_pack,
-    );
-    let (dmin_c, dmax_c, dmin2_p, dmax2_p) = (
-        &mut dex.min_cnt,
-        &mut dex.max_cnt,
-        &mut dex.min2_pack,
-        &mut dex.max2_pack,
-    );
+    let (smin, smax, smin_c, smax_c, smin2_p, smax2_p) =
+        (sex.min, sex.max, sex.min_cnt, sex.max_cnt, sex.min2_pack, sex.max2_pack);
+    let (dmin_c, dmax_c, dmin2_p, dmax2_p) =
+        (&mut dex.min_cnt, &mut dex.max_cnt, &mut dex.min2_pack, &mut dex.max2_pack);
     ext_sub2(
         s,
         m,

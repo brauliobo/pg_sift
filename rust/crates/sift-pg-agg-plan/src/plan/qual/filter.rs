@@ -2,12 +2,12 @@
 use crate::hooks::sift_store_table_operand_exact;
 use crate::plan::abi::rewrite::{
     CAggPlan, MAX_TUPLE_ATTR_NUMBER, RELOPT_BASEREL, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
-    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR,
-    TAG_OPER_EXPR, zero_col,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR, TAG_OPER_EXPR,
+    zero_col,
 };
 use crate::plan::bridge::pg::{
-    bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_first, list_len, list_make1,
-    list_make2, list_nth, make_var, run_pg, tag_of,
+    bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_first, list_len, list_make1, list_make2, list_nth,
+    make_var, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::cte::cols_api;
@@ -21,8 +21,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{
-    BOOLOID, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, INT2OID, INT4OID, INT8OID,
-    TIMESTAMPOID, TIMESTAMPTZOID,
+    BOOLOID, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID,
+    TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard;
@@ -48,11 +48,7 @@ pub fn index_complete_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
             crate::pg::u64_const::<PgList>(nodes::relation(ap.rel.cast())[3]).cast(),
         )
     } {
-        cl = lappend(
-            cl.cast(),
-            nodes::restriction(crate::plan::join::pg::u64_p(ri))[0],
-        )?
-        .cast();
+        cl = lappend(cl.cast(), nodes::restriction(crate::plan::join::pg::u64_p(ri))[0])?.cast();
     }
     Ok(catalog::implied(indpred, cl.cast())? != 0)
 }
@@ -73,11 +69,7 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     let r0 = nodes::relation(ap.rel.cast());
     let relid = (r0[0] & 0xFFFF) as u32;
     let reloptkind = ((r0[0] >> 16) & 0xFF) as u32;
-    let indpred = if !ap.index.is_null() {
-        nodes::index(ap.index.cast())[3]
-    } else {
-        0
-    };
+    let indpred = if !ap.index.is_null() { nodes::index(ap.index.cast())[3] } else { 0 };
     let has_pc = (nodes::planner_global(ap.root.cast())[1] & 1) != 0;
     let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
     if !ap.xseed.is_null()
@@ -93,15 +85,10 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    let (mut iqs, mut kqs, mut fqs) = (
-        ptr::null_mut::<sift_abi::PgNode>(),
-        ptr::null_mut::<sift_abi::PgNode>(),
-        ptr::null_mut::<sift_abi::PgNode>(),
-    );
+    let (mut iqs, mut kqs, mut fqs) =
+        (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>());
     for ri in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-            crate::pg::u64_const::<PgList>(r0[3]).cast(),
-        )
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(crate::pg::u64_const::<PgList>(r0[3]).cast())
     } {
         let rf = nodes::restriction(crate::plan::join::pg::u64_p(ri));
         if (rf[1] & 1) != 0
@@ -136,24 +123,15 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
         {
             return Ok(false);
         }
-        if !matches!(
-            vt,
-            INT2OID | INT4OID | INT8OID | BOOLOID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-        ) {
+        if !matches!(vt, INT2OID | INT4OID | INT8OID | BOOLOID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID) {
             return Ok(false);
         }
         let mut col = zero_col();
-        if !cols_api::plan_column_rs(p.cast(), v.cast(), false, (&raw mut col).cast())?
-            || col.jmember != 0
-        {
+        if !cols_api::plan_column_rs(p.cast(), v.cast(), false, (&raw mut col).cast())? || col.jmember != 0 {
             return Ok(false);
         }
         let fam = u64::from(cols_api::plan_opfamily_rs(p.cast(), i32::from(col.attno))) as u32;
-        let eff_op = if swapped {
-            catalog::operator_info(u64::from(opno))?[2] as u32
-        } else {
-            opno
-        };
+        let eff_op = if swapped { catalog::operator_info(u64::from(opno))?[2] as u32 } else { opno };
         let strat = if fam != 0 && eff_op != 0 {
             catalog::operator_strategy(u64::from(eff_op), u64::from(fam), 0)?.0 as i32
         } else {
@@ -244,24 +222,13 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
             }
             guard::write_opt(att, a_out);
             let relid = (nodes::relation(ap.rel.cast())[0] & 0xFFFF) as u32;
-            make_var(
-                relid,
-                (SIFT_AGG_JHELD_VATT + leaf) as i16,
-                INT8OID,
-                -1,
-                0,
-                0,
-            )
+            make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)
         }))
         .cast()
     }
 }
 pub unsafe extern "C" fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            (index_qual_impl(p, (clause) as usize as u64)).map(|p| p.cast())
-        })
-    }
+    unsafe { run_pg(ptr::null_mut(), || (index_qual_impl(p, (clause) as usize as u64)).map(|p| p.cast())) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_guarded_qual(
@@ -278,15 +245,8 @@ pub unsafe extern "C" fn sift_agg_guarded_qual(
     }
     unsafe {
         run_pg(ptr::null_mut(), || {
-            (run_ql(
-                40,
-                &[
-                    (root) as usize as u64,
-                    (rel.cast_mut()) as usize as u64,
-                    (ri.cast_mut()) as usize as u64,
-                ],
-            ))
-            .map(|p| p.cast())
+            (run_ql(40, &[(root) as usize as u64, (rel.cast_mut()) as usize as u64, (ri.cast_mut()) as usize as u64]))
+                .map(|p| p.cast())
         })
     }
 }

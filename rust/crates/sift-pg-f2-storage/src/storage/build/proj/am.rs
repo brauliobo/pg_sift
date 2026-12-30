@@ -1,7 +1,6 @@
 use super::{
-    ProjCursor, sift_proj_cursor_at_granule_end, sift_proj_cursor_close,
-    sift_proj_cursor_max_window, sift_proj_cursor_release_buf, sift_r3_proj_rowbuf_free,
-    sift_rs_proj_cursor_next,
+    ProjCursor, sift_proj_cursor_at_granule_end, sift_proj_cursor_close, sift_proj_cursor_max_window,
+    sift_proj_cursor_release_buf, sift_r3_proj_rowbuf_free, sift_rs_proj_cursor_next,
 };
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
@@ -11,8 +10,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_l0::proj_algo::{
-    ProjRunMergeHeap, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode,
-    proj_merge_lineage_ok, proj_part_reusable,
+    ProjRunMergeHeap, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode, proj_merge_lineage_ok,
+    proj_part_reusable,
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
@@ -32,14 +31,9 @@ unsafe fn sift_r3_pa_rowbuf_row(
     let rbuf = unsafe { &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>() };
     unsafe {
         *tid_out = *rbuf.tid.add(r as usize);
-        sift_pg_base::guard::copy_opt(
-            (*rbuf.keys.add(r as usize)).as_ptr(),
-            key_out,
-            SIFT_BOUND_BYTES,
-        );
+        sift_pg_base::guard::copy_opt((*rbuf.keys.add(r as usize)).as_ptr(), key_out, SIFT_BOUND_BYTES);
         for c in 0..ncols {
-            *cells_out.add(c as usize) =
-                crate::f2::storage::l0::rowbuf::sift_rowbuf_cell(rbuf, c, r);
+            *cells_out.add(c as usize) = crate::f2::storage::l0::rowbuf::sift_rowbuf_cell(rbuf, c, r);
         }
     }
 }
@@ -50,27 +44,15 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
     key: *const u8,
     cells: *const CCell,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
-            rb.cast(),
-            tid,
-            xmin,
-            0,
-            0,
-            key,
-            cells,
-            ptr::null(),
-        )
-    }
+    unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(rb.cast(), tid, xmin, 0, 0, key, cells, ptr::null()) }
 }
 fn sift_r3_pa_mem_release(bytes: u64) {
     crate::host::sift_mem_release_os(bytes as usize);
 }
 use crate::f2::storage::root::stor::{
-    sift_r3_pa_eval_row_try, sift_r3_pa_flush_rows_try, sift_r3_pa_merge_emit_try,
-    sift_r3_pa_merge_setup_try, sift_r3_pa_spool_close, sift_r3_pa_spool_new_try,
-    sift_r3_pa_spool_read_try, sift_r3_pa_spool_rewind_try, sift_r3_pa_spool_write_try,
-    sift_r3_pa_write_finish_try, sift_r3_pa_write_setup_try,
+    sift_r3_pa_eval_row_try, sift_r3_pa_flush_rows_try, sift_r3_pa_merge_emit_try, sift_r3_pa_merge_setup_try,
+    sift_r3_pa_spool_close, sift_r3_pa_spool_new_try, sift_r3_pa_spool_read_try, sift_r3_pa_spool_rewind_try,
+    sift_r3_pa_spool_write_try, sift_r3_pa_write_finish_try, sift_r3_pa_write_setup_try,
 };
 struct SpilledRun {
     spool: *mut c_void,
@@ -107,11 +89,7 @@ fn spool_read(sp: *mut sift_abi::handles::SiftAggSpec, dst: &mut [u8]) -> Result
     }
     unsafe { sift_r3_pa_spool_read_try(sp, dst.as_mut_ptr().cast(), dst.len()) }
 }
-fn spool_write_cell(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    kind: c_int,
-    cell: &CCell,
-) -> Result<(), SiftError> {
+fn spool_write_cell(sp: *mut sift_abi::handles::SiftAggSpec, kind: c_int, cell: &CCell) -> Result<(), SiftError> {
     unsafe {
         let hdr = proj_cell_hdr(cell.isnull, cell.tag);
         spool_write(sp, &[hdr])?;
@@ -170,8 +148,7 @@ fn run_read_row(run: &mut SpilledRun, kinds: &[c_int]) -> Result<bool, SiftError
         cell.isnull = isnull;
         cell.tag = tag;
         if tag != 0 {
-            let (xp, xplen) =
-                spool_read_bytes(run.spool.cast(), &mut run.str_bufs[c], ptr::null())?;
+            let (xp, xplen) = spool_read_bytes(run.spool.cast(), &mut run.str_bufs[c], ptr::null())?;
             cell.xp = xp;
             cell.xplen = xplen;
         } else if !isnull {
@@ -184,8 +161,7 @@ fn run_read_row(run: &mut SpilledRun, kinds: &[c_int]) -> Result<bool, SiftError
                 spool_read(run.spool.cast(), &mut fb)?;
                 cell.f = f64::from_ne_bytes(fb);
             } else if kind == SIFT_CELL_STR as c_int {
-                let (s, slen) =
-                    spool_read_bytes(run.spool.cast(), &mut run.str_bufs[c], c"".as_ptr())?;
+                let (s, slen) = spool_read_bytes(run.spool.cast(), &mut run.str_bufs[c], c"".as_ptr())?;
                 cell.s = s;
                 cell.slen = slen;
             }
@@ -206,16 +182,7 @@ fn flush_rows_buf(
 ) -> Result<(), SiftError> {
     let mut next_rows = ptr::null_mut();
     unsafe {
-        sift_r3_pa_flush_rows_try(
-            index,
-            layout,
-            source,
-            (*rows).cast(),
-            part_writer,
-            part_gen,
-            budget,
-            &mut next_rows,
-        )
+        sift_r3_pa_flush_rows_try(index, layout, source, (*rows).cast(), part_writer, part_gen, budget, &mut next_rows)
     }?;
     *rows = next_rows.cast();
     Ok(())
@@ -237,14 +204,7 @@ fn spill_run_impl(
         let mut key = [0u8; SIFT_BOUND_BYTES];
         for r in 0..n {
             let mut tid = 0u64;
-            sift_r3_pa_rowbuf_row(
-                (*rows).cast(),
-                r,
-                ncols as c_int,
-                &mut tid,
-                key.as_mut_ptr(),
-                cells.as_mut_ptr(),
-            );
+            sift_r3_pa_rowbuf_row((*rows).cast(), r, ncols as c_int, &mut tid, key.as_mut_ptr(), cells.as_mut_ptr());
             spool_write(sp.cast(), &tid.to_ne_bytes())?;
             spool_write(sp.cast(), &key)?;
             for (c, &kind) in kinds.iter().enumerate() {
@@ -319,12 +279,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let mut src_rb = ptr::null();
                 let mut r: c_int = 0;
                 let mut has = false;
-                sift_rs_proj_cursor_next(
-                    cursor.cast::<ProjCursor>(),
-                    &mut src_rb,
-                    &mut r,
-                    &mut has,
-                )?;
+                sift_rs_proj_cursor_next(cursor.cast::<ProjCursor>(), &mut src_rb, &mut r, &mut has)?;
                 if !has {
                     break;
                 }
@@ -352,22 +307,12 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let rowbuf = &*rows;
                 let run_mem = (runs.len() as u64).saturating_mul(8192);
                 let base_scan = if tight_mem { budget / 2 } else { budget };
-                let min_scan = if tight_mem {
-                    (budget * 3) / 8
-                } else {
-                    budget / 2
-                };
+                let min_scan = if tight_mem { (budget * 3) / 8 } else { budget / 2 };
                 let scan_budget = base_scan.saturating_sub(run_mem).max(min_scan);
                 if rowbuf.n > 0 && rowbuf.mem_bytes >= scan_budget {
                     spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
                 }
-                sift_r3_pa_rowbuf_add_try(
-                    rows.cast(),
-                    tid,
-                    FROZEN_TRANSACTION_ID,
-                    key.as_ptr(),
-                    cells.as_ptr(),
-                )?;
+                sift_r3_pa_rowbuf_add_try(rows.cast(), tid, FROZEN_TRANSACTION_ID, key.as_ptr(), cells.as_ptr())?;
                 if sift_proj_cursor_at_granule_end(cursor.cast::<ProjCursor>()) {
                     let rowbuf = &*rows;
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= (scan_budget * 3) / 4 {
@@ -404,15 +349,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 while let Some(idx) = heap_m.peek_min() {
                     let rowbuf = &*rows;
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= merge_budget {
-                        flush_rows_buf(
-                            index,
-                            layout,
-                            source,
-                            &mut rows,
-                            &mut part_writer,
-                            &mut part_gen,
-                            budget,
-                        )?;
+                        flush_rows_buf(index, layout, source, &mut rows, &mut part_writer, &mut part_gen, budget)?;
                     }
                     let run = &mut runs[idx];
                     sift_r3_pa_rowbuf_add_try(
@@ -434,32 +371,14 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             }
             let rowbuf = &*rows;
             if rowbuf.n > 0 {
-                flush_rows_buf(
-                    index,
-                    layout,
-                    source,
-                    &mut rows,
-                    &mut part_writer,
-                    &mut part_gen,
-                    budget,
-                )?;
+                flush_rows_buf(index, layout, source, &mut rows, &mut part_writer, &mut part_gen, budget)?;
             }
             if !rows.is_null() {
                 sift_r3_proj_rowbuf_free(rows.cast());
                 rows = ptr::null_mut();
                 sift_r3_pa_mem_release(budget);
             }
-            sift_r3_pa_write_finish_try(
-                build,
-                part,
-                source,
-                part_writer,
-                part_gen,
-                PROJ_PART_ID,
-                where_exc,
-                pred,
-                want,
-            )
+            sift_r3_pa_write_finish_try(build, part, source, part_writer, part_gen, PROJ_PART_ID, where_exc, pred, want)
         })();
         if !cursor.is_null() {
             sift_proj_cursor_close(cursor.cast::<ProjCursor>());
@@ -499,22 +418,10 @@ pub(crate) unsafe fn sift_rs_proj_merge_part(
         if ok {
             let nc = ncarried.max(0) as usize;
             let gens = raw_slice(gens_ptr, nc);
-            let mut pairs: Vec<(u64, usize)> = gens
-                .iter()
-                .copied()
-                .enumerate()
-                .map(|(i, g)| (g, i))
-                .collect();
+            let mut pairs: Vec<(u64, usize)> = gens.iter().copied().enumerate().map(|(i, g)| (g, i)).collect();
             if proj_carried_sort_unique(&mut pairs) {
                 let order: Vec<c_int> = pairs.iter().map(|&(_, orig)| orig as c_int).collect();
-                sift_r3_pa_merge_emit_try(
-                    build,
-                    src.cast(),
-                    recs_ptr,
-                    order.as_ptr(),
-                    ncarried,
-                    nrows,
-                )?;
+                sift_r3_pa_merge_emit_try(build, src.cast(), recs_ptr, order.as_ptr(), ncarried, nrows)?;
                 merged = true;
             }
             if !gens_ptr.is_null() {
@@ -535,12 +442,7 @@ pub(crate) fn sift_rs_proj_part_reusable(
     sort_sparse: bool,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        write_opt(
-            out,
-            proj_part_reusable(has_old, patched, dv_settled, sort_sparse),
-        )
-    };
+    unsafe { write_opt(out, proj_part_reusable(has_old, patched, dv_settled, sort_sparse)) };
     Ok(())
 }
 

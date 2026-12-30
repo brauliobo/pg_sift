@@ -8,12 +8,7 @@ use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 pub(crate) use sift_pg_base::guard::opt_slice as slice_from_raw_opt;
 pub(crate) use sift_pg_base::guard::opt_slice_mut as slice_from_raw_mut_opt;
 #[inline]
-pub(crate) unsafe fn host_alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> *mut u8 {
+pub(crate) unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }
@@ -46,12 +41,7 @@ pub(crate) fn pg_f8_cmp(a: f64, b: f64) -> i32 {
     }
 }
 #[inline]
-pub(crate) unsafe fn host_alloc_typed<T>(
-    cx: *mut HostMemCtx,
-    n: usize,
-    align: usize,
-    zero: bool,
-) -> *mut T {
+pub(crate) unsafe fn host_alloc_typed<T>(cx: *mut HostMemCtx, n: usize, align: usize, zero: bool) -> *mut T {
     unsafe { host_alloc_in(cx, n * core::mem::size_of::<T>(), align, zero) }.cast::<T>()
 }
 #[inline]
@@ -80,12 +70,7 @@ pub(crate) const fn make_sift_vec(
         typbyval: false,
     }
 }
-pub(crate) unsafe fn ensure_u32_buf(
-    pcx: *mut HostMemCtx,
-    buf: *mut *mut u32,
-    cap: *mut u32,
-    need: u32,
-) -> bool {
+pub(crate) unsafe fn ensure_u32_buf(pcx: *mut HostMemCtx, buf: *mut *mut u32, cap: *mut u32, need: u32) -> bool {
     unsafe {
         let cur_cap = *cap;
         if need <= cur_cap {
@@ -112,10 +97,7 @@ pub(crate) const fn preagg_trunc_stride(kind: u8) -> i64 {
     sift_f2_agg::preagg::source_rank::preagg_trunc_stride(kind)
 }
 #[inline]
-pub(crate) fn dict_lookup_str(
-    dict: &sift_pg_agg_exec::CSiftGranuleDict,
-    key: i64,
-) -> Option<(*const c_char, u32)> {
+pub(crate) fn dict_lookup_str(dict: &sift_pg_agg_exec::CSiftGranuleDict, key: i64) -> Option<(*const c_char, u32)> {
     if key < 0 || (key as u64) >= u64::from(dict.n) || dict.off.is_null() || dict.bytes.is_null() {
         return None;
     }
@@ -150,10 +132,7 @@ pub(crate) fn call_eb<T>(f: impl FnOnce(*mut SiftErrBuf) -> T) -> Result<T, sift
     out.ok_or_else(|| sift_host::SiftError::invariant("call_eb completed without output"))
 }
 #[inline]
-pub(crate) unsafe fn result_to_status(
-    err: *mut SiftErrBuf,
-    res: Result<(), sift_host::SiftError>,
-) -> SiftStatus {
+pub(crate) unsafe fn result_to_status(err: *mut SiftErrBuf, res: Result<(), sift_host::SiftError>) -> SiftStatus {
     match res {
         Ok(()) => SiftStatus::Ok,
         Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
@@ -210,11 +189,7 @@ pub(crate) unsafe fn sift_agg_par_end(par: *mut SiftAggParScan) {
 }
 pub(crate) use sift_pg_base::pg::externs::MemoryContextReset;
 #[inline]
-pub(crate) unsafe fn or_err<T>(
-    err: *mut SiftErrBuf,
-    res: Result<T, sift_host::SiftError>,
-    default: T,
-) -> T {
+pub(crate) unsafe fn or_err<T>(err: *mut SiftErrBuf, res: Result<T, sift_host::SiftError>, default: T) -> T {
     match res {
         Ok(v) => v,
         Err(e) => {
@@ -238,28 +213,16 @@ pub(crate) struct DateBounds {
 }
 
 impl DateBounds {
-    pub(crate) unsafe fn install(
-        preds: *mut SiftColPred,
-        indices: [i32; 2],
-        values: [*mut SiftColValue; 2],
-    ) -> Self {
+    pub(crate) unsafe fn install(preds: *mut SiftColPred, indices: [i32; 2], values: [*mut SiftColValue; 2]) -> Self {
         unsafe {
             let slots = indices.map(|idx| preds.add(idx as usize));
             let saved = slots.map(|slot| *slot);
-            for ((slot, value), op) in slots
-                .into_iter()
-                .zip(values)
-                .zip([SIFT_COL_CMP_GE, SIFT_COL_CMP_LE])
-            {
+            for ((slot, value), op) in slots.into_iter().zip(values).zip([SIFT_COL_CMP_GE, SIFT_COL_CMP_LE]) {
                 let pred = &mut *slot;
                 pred.op = op;
                 pred.vals = value;
             }
-            Self {
-                slots,
-                saved,
-                values,
-            }
+            Self { slots, saved, values }
         }
     }
 

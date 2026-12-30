@@ -26,18 +26,8 @@ fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {
         let mut out = Vec::with_capacity(terms.len());
         for t in terms {
             let tbytes = opt_slice(t.term.cast::<u8>(), t.len as usize);
-            let pos = if t.pos.is_null() {
-                None
-            } else {
-                Some(opt_slice(t.pos, t.poslen as usize))
-            };
-            out.push(InvTermInput {
-                term: tbytes,
-                hash: t.hash,
-                tf: t.tf,
-                pos,
-                r#ref: t.r#ref,
-            });
+            let pos = if t.pos.is_null() { None } else { Some(opt_slice(t.pos, t.poslen as usize)) };
+            out.push(InvTermInput { term: tbytes, hash: t.hash, tf: t.tf, pos, r#ref: t.r#ref });
         }
         out
     }
@@ -50,13 +40,7 @@ pub fn sift_rs_ib_new(
     blob_max: u64,
     pool_max: u32,
 ) -> *mut RsInvBuf {
-    Box::into_raw(Box::new(RsInvBuf(InvDriver::new(
-        budget,
-        positions,
-        seg_postings,
-        blob_max,
-        pool_max,
-    ))))
+    Box::into_raw(Box::new(RsInvBuf(InvDriver::new(budget, positions, seg_postings, blob_max, pool_max))))
 }
 
 pub unsafe fn sift_rs_ib_drop(b: *mut RsInvBuf) {
@@ -89,22 +73,12 @@ pub unsafe fn sift_rs_ib_lifecycle(b: *mut RsInvBuf, which: c_int, bytes: usize,
     }
 }
 
-pub unsafe fn sift_rs_ib_full(
-    b: *const RsInvBuf,
-    pool_max: u32,
-    run_docs_limit: u32,
-    dict_max: u64,
-) -> bool {
+pub unsafe fn sift_rs_ib_full(b: *const RsInvBuf, pool_max: u32, run_docs_limit: u32, dict_max: u64) -> bool {
     // SAFETY: caller provides valid `b`.
     unsafe { (*b).0.is_full(pool_max, run_docs_limit, dict_max) }
 }
 
-pub unsafe fn sift_rs_ib_fits(
-    b: *const RsInvBuf,
-    nterms: c_int,
-    textlen: usize,
-    pool_max: u32,
-) -> bool {
+pub unsafe fn sift_rs_ib_fits(b: *const RsInvBuf, nterms: c_int, textlen: usize, pool_max: u32) -> bool {
     // SAFETY: caller provides valid `b`.
     unsafe { (*b).0.fits(nterms, textlen, pool_max) }
 }
@@ -180,31 +154,11 @@ pub unsafe fn sift_rs_ib_add(
     if resolve_first {
         let mut inputs = build_inputs(terms);
         d.resolve_only(&mut inputs);
-        return d.add_attrs(
-            host,
-            key,
-            &mut inputs,
-            dl,
-            attr_s,
-            nulls,
-            pool_max,
-            run_docs_limit,
-            dict_max,
-        );
+        return d.add_attrs(host, key, &mut inputs, dl, attr_s, nulls, pool_max, run_docs_limit, dict_max);
     }
     let (full, refs) = {
         let mut inputs = build_inputs(terms);
-        let full = d.add_attrs(
-            host,
-            key,
-            &mut inputs,
-            dl,
-            attr_s,
-            nulls,
-            pool_max,
-            run_docs_limit,
-            dict_max,
-        )?;
+        let full = d.add_attrs(host, key, &mut inputs, dl, attr_s, nulls, pool_max, run_docs_limit, dict_max)?;
         let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
         (full, refs)
     };
@@ -218,10 +172,7 @@ pub fn sift_rs_ib_write(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<(),
     b.0.write_segment(host)
 }
 
-pub fn sift_rs_ib_spill(
-    b: &mut RsInvBuf,
-    host: &mut impl InvHost,
-) -> Result<SiftSpillMeta, SiftError> {
+pub fn sift_rs_ib_spill(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<SiftSpillMeta, SiftError> {
     let m = b.0.spill_run(host)?;
     Ok(SiftSpillMeta {
         ndocs: m.ndocs,

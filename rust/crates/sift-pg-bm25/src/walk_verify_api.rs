@@ -2,16 +2,14 @@ use crate::bmw128::sift_live2_bounds_checksum;
 use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
 use crate::host::{host_alloc_arr_checked, pg_mcxt_current, pg_pfree, unwrap_or_raise};
 use crate::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
-use crate::livebounds_walk::{
-    SiftLive2BoundEntry, sift_rs_verify_live2_bounds, sift_rs_verify_live2_page,
-};
+use crate::livebounds_walk::{SiftLive2BoundEntry, sift_rs_verify_live2_bounds, sift_rs_verify_live2_page};
 use crate::liveness::{live2_rows_rs, live2_rs, sift_rs_r3_count_dead};
 use crate::query_api::check_r3;
 use crate::seg_abi::{CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES, SIFT_SEG_DIRTY};
 use crate::segment::{docmap_rs, docref_rs, index_sb_rs, load_sb_rs};
 use crate::walk_api::{
-    CSiftLiveHeaderData, Walk, dl_row_of, pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy,
-    seg_live2_dirty, seg_live2_header, typealign8, walk_corrupt, walk_corrupt_fmt,
+    CSiftLiveHeaderData, Walk, dl_row_of, pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty,
+    seg_live2_header, typealign8, walk_corrupt, walk_corrupt_fmt,
 };
 use crate::walk_post::sift_rs_walk_verify_live_legacy;
 use core::ffi::c_int;
@@ -51,21 +49,13 @@ pub(super) fn verify_live(w: &mut Walk) {
         {
             walk_corrupt_fmt(
                 seg,
-                format_args!(
-                    "Liveness header lists {} SBs in {} pages, expected {nsb}.",
-                    lh.nsb, h.live_npages
-                ),
+                format_args!("Liveness header lists {} SBs in {} pages, expected {nsb}.", lh.nsb, h.live_npages),
             );
         }
         let cur = pg_mcxt_current();
         let d_raw = host_alloc_arr_checked::<u8>(cur, dlen, false, false);
         let l_raw = host_alloc_arr_checked::<u8>(cur, llen, false, false);
-        crate::host::unwrap_or_raise(seg_live_copy(
-            &l,
-            size_of::<CSiftLiveHeaderData>() as u64,
-            dlen,
-            d_raw,
-        ));
+        crate::host::unwrap_or_raise(seg_live_copy(&l, size_of::<CSiftLiveHeaderData>() as u64, dlen, d_raw));
         let live_start = typealign8((size_of::<CSiftLiveHeaderData>() as u64) + (dlen as u64));
         crate::host::unwrap_or_raise(seg_live_copy(&l, live_start, llen, l_raw));
         let mut live = 0u64;
@@ -131,15 +121,11 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 rp[..dp.len()] == dp[..] && rp[dp.len()..].iter().all(|&w| w == 0)
             };
             if !pages_match {
-                walk_corrupt_fmt(
-                    seg,
-                    format_args!("The live rows of SB {sb} are not those of its pages."),
-                );
+                walk_corrupt_fmt(seg, format_args!("The live rows of SB {sb} are not those of its pages."));
             }
             let rows = &*rows_ptr;
             let rw = rows.w as usize;
-            rowbytes +=
-                (size_of::<CSiftLive2RegionData>() as u64) + (dm.np as u64) * u64::from(rows.w);
+            rowbytes += (size_of::<CSiftLive2RegionData>() as u64) + (dm.np as u64) * u64::from(rows.w);
             let rows_off = opt_slice(rows.off, (dm.np as usize) * rw);
             let (mut sbdead, mut k) = (0u64, 0usize);
             for p in 0..SIFT_SB_PAGES {
@@ -168,10 +154,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 k += 1;
             }
             if sbdead > 0 && ((dirty_sl[idx / 8] >> (idx % 8)) & 1) == 0 {
-                walk_corrupt_fmt(
-                    seg,
-                    format_args!("SB {sb} has {sbdead} dead docs and no dirty bit."),
-                );
+                walk_corrupt_fmt(seg, format_args!("SB {sb} has {sbdead} dead docs and no dirty bit."));
             }
             dead += sbdead;
         }
@@ -198,12 +181,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             let off = typealign8(h.tbl_off + u64::from(h.nslots) * (size_of::<u32>() as u64))
                 + (size_of::<CSiftLive2BoundsHdr>() as u64);
             let n = bh.nentries.min(SIFT_LIVE2_BOUNDS_MAX);
-            let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(
-                pg_mcxt_current(),
-                n as usize,
-                false,
-                false,
-            );
+            let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(pg_mcxt_current(), n as usize, false, false);
             crate::host::unwrap_or_raise(seg_live_copy(
                 &l,
                 off,
@@ -212,25 +190,15 @@ pub(super) fn verify_live2(w: &mut Walk) {
             ));
             if sift_live2_bounds_checksum(entries.cast(), bh.nentries) != bh.checksum {
                 pg_pfree(entries);
-                walk_corrupt_fmt(
-                    seg,
-                    format_args!(
-                        "Bound override checksum mismatch ({} entries).",
-                        bh.nentries
-                    ),
-                );
+                walk_corrupt_fmt(seg, format_args!("Bound override checksum mismatch ({} entries).", bh.nentries));
             }
             let entries_sl = opt_slice(entries, bh.nentries as usize);
             let mut reason: c_int = 0;
-            let bad =
-                sift_rs_verify_live2_bounds(entries_sl, seg_hdr.sb_lo, seg_hdr.sb_hi, &mut reason);
+            let bad = sift_rs_verify_live2_bounds(entries_sl, seg_hdr.sb_lo, seg_hdr.sb_hi, &mut reason);
             if bad >= 0 {
                 let bad_sb = entries_sl[bad as usize].sb;
                 let msg = if reason == 1 {
-                    format!(
-                        "Bound override SB {bad_sb} outside segment range {}-{}.",
-                        seg_hdr.sb_lo, seg_hdr.sb_hi
-                    )
+                    format!("Bound override SB {bad_sb} outside segment range {}-{}.", seg_hdr.sb_lo, seg_hdr.sb_hi)
                 } else {
                     format!("Bound override entries out of order at {}.", bad as u32)
                 };
@@ -260,10 +228,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
             if w.nslots != h.nslots {
                 walk_corrupt_fmt(
                     seg,
-                    format_args!(
-                        "The dictionary has {} terms with a slot, the table {}.",
-                        w.nslots, h.nslots
-                    ),
+                    format_args!("The dictionary has {} terms with a slot, the table {}.", w.nslots, h.nslots),
                 );
             }
             crate::host::unwrap_or_raise(pg_live2_dead_all(&l, &h, have));
@@ -276,9 +241,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
                     pg_pfree(want);
                     walk_corrupt_fmt(
                         seg,
-                        format_args!(
-                            "The table counts {hv} dead postings for slot {i}, the postings {wv}."
-                        ),
+                        format_args!("The table counts {hv} dead postings for slot {i}, the postings {wv}."),
                     );
                 }
             }

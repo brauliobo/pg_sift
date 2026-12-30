@@ -17,12 +17,8 @@ pub(crate) fn blocking_path(
     nb: bool,
 ) -> Result<BlockingStep, sift_host::SiftError> {
     let pt = node_tags(p, false).3;
-    let wi = unsafe {
-        pg_try_call(|| (sift_agg_join_whole_input(p.cast())).cast::<sift_abi::PgNode>())
-    }?;
-    if crate::plan::host::invoke::bool_ptr(sift_agg_join_is_sip_path as *mut sift_abi::PgNode, p)?
-        != 0
-    {
+    let wi = unsafe { pg_try_call(|| (sift_agg_join_whole_input(p.cast())).cast::<sift_abi::PgNode>()) }?;
+    if crate::plan::host::invoke::bool_ptr(sift_agg_join_is_sip_path as *mut sift_abi::PgNode, p)? != 0 {
         return Ok(BlockingStep::No);
     }
     if !wi.is_null() {
@@ -34,23 +30,16 @@ pub(crate) fn blocking_path(
         )? != 0;
         return Ok(BlockingStep::Recurse(wi, blk));
     }
-    if crate::plan::host::invoke::bool_ptr(sift_agg_join_scan_path as *mut sift_abi::PgNode, p)?
-        != 0
-    {
+    if crate::plan::host::invoke::bool_ptr(sift_agg_join_scan_path as *mut sift_abi::PgNode, p)? != 0 {
         let pr = crate::plan::host::inlines::sift_agg_join_rels_of(p);
-        let ok = crate::plan::host::client::bitmap(pr.cast())
-            .equals(crate::plan::host::client::bitmap(dr.cast()))
+        let ok = crate::plan::host::client::bitmap(pr.cast()).equals(crate::plan::host::client::bitmap(dr.cast()))
             && (!nb
                 || crate::plan::host::invoke::bool_ptr_ptr(
                     sift_agg_join_subquery_blocking as *mut sift_abi::PgNode,
                     rt,
                     p,
                 )? != 0);
-        return Ok(if ok {
-            BlockingStep::Yes
-        } else {
-            BlockingStep::No
-        });
+        return Ok(if ok { BlockingStep::Yes } else { BlockingStep::No });
     }
     if matches!(pt, 11 | 13) {
         let ou = fd_ptr(p, FD_JOINPATH_OUTERJOINPATH);
@@ -81,15 +70,8 @@ pub(crate) fn owned_paths(
     root: *mut sift_abi::PgNode,
     paths: *mut sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, bool), sift_host::SiftError> {
-    let ow = crate::plan::host::invoke::ptr_ptr_ptr(
-        sift_agg_join_own_paths as *mut sift_abi::PgNode,
-        root,
-        paths,
-    )?;
-    let nb = crate::plan::host::invoke::bool_ptr(
-        sift_agg_join_need_block as *mut sift_abi::PgNode,
-        root,
-    )? != 0;
+    let ow = crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_join_own_paths as *mut sift_abi::PgNode, root, paths)?;
+    let nb = crate::plan::host::invoke::bool_ptr(sift_agg_join_need_block as *mut sift_abi::PgNode, root)? != 0;
     Ok((ow, nb))
 }
 pub(crate) fn probe_quals(
@@ -97,28 +79,13 @@ pub(crate) fn probe_quals(
     shape: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let jt = field_pointer(field_pointer(root, FD_PLANNERINFO_PARSE), FD_QUERY_JOINTREE);
-    let jq = if !jt.is_null() {
-        field_pointer(jt, FD_FROMEXPR_QUALS)
-    } else {
-        ptr::null_mut()
-    };
-    let mut qs = if !jq.is_null() {
-        pg::copy_list(pg::ast_ands_implicit(jq)?)?
-    } else {
-        ptr::null_mut()
-    };
-    let bri = field_pointer(
-        field_pointer(shape, FD_SIFTAGGJOINSHAPE_FACT),
-        FD_RELOPTINFO_BASERESTRICTINFO,
-    );
+    let jq = if !jt.is_null() { field_pointer(jt, FD_FROMEXPR_QUALS) } else { ptr::null_mut() };
+    let mut qs = if !jq.is_null() { pg::copy_list(pg::ast_ands_implicit(jq)?)? } else { ptr::null_mut() };
+    let bri = field_pointer(field_pointer(shape, FD_SIFTAGGJOINSHAPE_FACT), FD_RELOPTINFO_BASERESTRICTINFO);
     if !bri.is_null() {
         qs = pg::concat(qs, pg::ast_actual_clauses(bri, 0)?)?;
     }
-    if !qs.is_null() {
-        pg::ast_ands_explicit(qs)
-    } else {
-        Ok(ptr::null_mut())
-    }
+    if !qs.is_null() { pg::ast_ands_explicit(qs) } else { Ok(ptr::null_mut()) }
 }
 pub(crate) fn dimension_quals(
     rt: *mut sift_abi::PgNode,
@@ -128,9 +95,7 @@ pub(crate) fn dimension_quals(
     let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
     let nk = fd_get(d, FD_SIFTAGGJOINDIM_NKEYS);
     let mut rz = unsafe { pg_try_call(|| u64::from(agg_rinfos_may_raise(on.cast()))) }? != 0
-        && unsafe {
-            pg_try_call(|| u64::from(agg_planned_rinfos_may_raise(rt.cast(), on.cast())))
-        }? != 0;
+        && unsafe { pg_try_call(|| u64::from(agg_planned_rinfos_may_raise(rt.cast(), on.cast()))) }? != 0;
     let probes = fd_addr(d, FD_SIFTAGGJOINDIM_PROBE);
     for k in 0..nk as i64 {
         let pr = crate::pg::node_ptr(arr_rw(probes, 8, k as u64, false, 0));
@@ -152,11 +117,7 @@ pub(crate) fn element_column(shape: *mut sift_abi::PgNode) -> Result<bool, sift_
 }
 pub(crate) fn coercion(n: *mut sift_abi::PgNode) -> (*mut sift_abi::PgNode, bool, u8) {
     if node_tags(n, false).1 == 13 {
-        (
-            fd_ptr(n, FD_BOOLEANTEST_ARG),
-            true,
-            fd_get(n, FD_BOOLEANTEST_BOOLTESTTYPE) as u8,
-        )
+        (fd_ptr(n, FD_BOOLEANTEST_ARG), true, fd_get(n, FD_BOOLEANTEST_BOOLTESTTYPE) as u8)
     } else if pg::ast_is_not(n) != 0 {
         (pg::ast_not_arg(n), false, 0)
     } else {
@@ -177,15 +138,10 @@ pub(crate) fn join_passes(
         unsafe { *rs = ptr::null_mut() };
         return Ok(ptr::null_mut());
     }
-    let dc =
-        crate::plan::host::invoke::ptr_ptr(sift_agg_unnest_path_doc as *mut sift_abi::PgNode, c)?;
-    let rel_nn = fd_ptr(
-        field_pointer(p, FD_AGGPLAN_REL),
-        FD_RELOPTINFO_NOTNULLATTNUMS,
-    );
+    let dc = crate::plan::host::invoke::ptr_ptr(sift_agg_unnest_path_doc as *mut sift_abi::PgNode, c)?;
+    let rel_nn = fd_ptr(field_pointer(p, FD_AGGPLAN_REL), FD_RELOPTINFO_NOTNULLATTNUMS);
     let nb = node_tags(dc, false).1 != 6
-        || !crate::plan::host::client::bitmap(rel_nn.cast())
-            .member((read::var_attno(dc) as i64) as i32);
+        || !crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32);
     let mut ar = ptr::null_mut();
     for f in unsafe { list_iter_ptr::<sift_abi::PgNode>(fl.cast()) } {
         let opno = fd_get(f, FD_OPEXPR_OPNO);
@@ -205,27 +161,15 @@ pub(crate) fn join_passes(
             pg::list1(orc)
         } else {
             let nt = make_null_test(pg::ast_copy(dc)?, 1)?;
-            let q = crate::plan::host::invoke::ptr_ptr_ptr(
-                sift_agg_index_qual as *mut sift_abi::PgNode,
-                p,
-                nt,
-            )?;
-            if !q.is_null() {
-                pg::list2(orc, q)
-            } else {
-                Ok(ptr::null_mut())
-            }
+            let q = crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_index_qual as *mut sift_abi::PgNode, p, nt)?;
+            if !q.is_null() { pg::list2(orc, q) } else { Ok(ptr::null_mut()) }
         }
     } else if ps == 5 {
         let ws = fd_get(p, FD_AGGPLAN_IN_FILTER);
         fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
         let q = if nb {
             let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
-            crate::plan::host::invoke::ptr_ptr_ptr(
-                sift_agg_index_qual as *mut sift_abi::PgNode,
-                p,
-                nt,
-            )?
+            crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_index_qual as *mut sift_abi::PgNode, p, nt)?
         } else {
             ptr::null_mut()
         };
@@ -259,29 +203,18 @@ pub(crate) fn residuals(
     let op0 = list_node(pt.cast(), 0);
     let op1 = list_node(read::op_args(op0).cast(), 0);
     let dc = list_node(read::op_args(op1).cast(), 0);
-    let lst = if !rs.is_null() {
-        pg::append(pt, rs)?
-    } else {
-        pt
-    };
+    let lst = if !rs.is_null() { pg::append(pt, rs)? } else { pt };
     let hd = new_node(
         10,
         [
-            (
-                FD_BOOLEANTEST_ARG,
-                pg::ast_ands_explicit(lst)? as usize as u64,
-            ),
+            (FD_BOOLEANTEST_ARG, pg::ast_ands_explicit(lst)? as usize as u64),
             (FD_BOOLEANTEST_BOOLTESTTYPE, 0),
             (FD_BOOLEANTEST_LOCATION, (-1i64) as u64),
         ],
     )?;
-    let rel_nn = fd_ptr(
-        field_pointer(p, FD_AGGPLAN_REL),
-        FD_RELOPTINFO_NOTNULLATTNUMS,
-    );
+    let rel_nn = fd_ptr(field_pointer(p, FD_AGGPLAN_REL), FD_RELOPTINFO_NOTNULLATTNUMS);
     let res = if node_tags(dc.cast(), false).1 == 6
-        && crate::plan::host::client::bitmap(rel_nn.cast())
-            .member((read::var_attno(dc) as i64) as i32)
+        && crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32)
     {
         hd
     } else {
@@ -300,10 +233,7 @@ pub(crate) fn residuals(
     };
     Ok(Some(res))
 }
-pub(crate) fn index_column(
-    index: *mut sift_abi::PgNode,
-    column: i32,
-) -> Result<(i16, u32, u32), sift_host::SiftError> {
+pub(crate) fn index_column(index: *mut sift_abi::PgNode, column: i32) -> Result<(i16, u32, u32), sift_host::SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     host_op!(ap, star_exec, u = [2], p = [index], i = [2])?;
     let idx = column as u64;
@@ -327,17 +257,11 @@ pub(crate) fn scan_key(
     bridge::init_equal_key(key, column, collation, procedure, dc)?;
     Ok(())
 }
-pub(crate) fn planned_var(
-    ps: *mut sift_abi::PgNode,
-    v: *mut sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
+pub(crate) fn planned_var(ps: *mut sift_abi::PgNode, v: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     let pl = field_pointer(ps, FD_PLANSTATE_PLAN);
     let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
     if !v.is_null() && node_tags(pl, false).2 == 19 && read::var_no(v) == idx_var {
-        let te = pg::ast_tle_by_resno(
-            field_pointer(pl, FD_INDEXONLYSCAN_INDEXTLIST),
-            read::var_attno(v) as i64,
-        );
+        let te = pg::ast_tle_by_resno(field_pointer(pl, FD_INDEXONLYSCAN_INDEXTLIST), read::var_attno(v) as i64);
         if !te.is_null() {
             let (_, tg, _, _, e) = node_tags(read::tle_expr(te).cast_const().cast(), true);
             if tg == 6 { e } else { ptr::null_mut() }
@@ -353,11 +277,7 @@ pub(crate) fn index_metadata(
 ) -> Result<(i32, *mut sift_abi::PgNode, *mut sift_abi::PgNode), sift_host::SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     host_op!(ap, star_exec, u = [2], p = [index], i = [2])?;
-    Ok((
-        (ap.action & 0xFFFF_FFFF) as i32,
-        ap.state.cast(),
-        ap.context.cast(),
-    ))
+    Ok(((ap.action & 0xFFFF_FFFF) as i32, ap.state.cast(), ap.context.cast()))
 }
 pub(crate) fn lazy_index(
     lz: *mut sift_abi::PgNode,
@@ -376,11 +296,7 @@ pub(crate) fn lazy_index(
     let nkeys = fd_get(lz, FD_SIFTSTARLAZY_SPEC_NKEYS) as usize;
     let nc = nc as usize;
     unsafe {
-        sift_pg_base::guard::copy_opt(
-            ic.cast::<u8>(),
-            fd_addr(lz, FD_SIFTSTARLAZY_IDX_COL).cast::<u8>(),
-            nkeys * 2,
-        );
+        sift_pg_base::guard::copy_opt(ic.cast::<u8>(), fd_addr(lz, FD_SIFTSTARLAZY_IDX_COL).cast::<u8>(), nkeys * 2);
         sift_pg_base::guard::copy_opt(
             ep.cast::<u8>(),
             fd_addr(lz, FD_SIFTSTARLAZY_KEY_EQ_PROC).cast::<u8>(),
@@ -419,11 +335,7 @@ pub(crate) fn join_tests(shape: *mut sift_abi::PgNode) -> JoinTestsInfo {
     JoinTestsInfo {
         resid: fd_ptr(shape, FD_SIFTAGGJOINSHAPE_RESID),
         fact_ji: fd_ptr(fc, FD_RELOPTINFO_JOININFO),
-        series_args: if !sr.is_null() {
-            read::func_args(sr).cast()
-        } else {
-            core::ptr::null_mut()
-        },
+        series_args: if !sr.is_null() { read::func_args(sr).cast() } else { core::ptr::null_mut() },
         elem: fd_ptr(shape, FD_SIFTAGGJOINSHAPE_ELEM).cast(),
         nd: fd_get(shape, FD_SIFTAGGJOINSHAPE_ND) as i32,
     }
@@ -434,10 +346,7 @@ pub(crate) fn deferred_safety(
 ) -> Result<bool, sift_host::SiftError> {
     safety_pred::planned_expr_may_raise_impl(root.cast(), expression)
 }
-pub(crate) fn dimension(
-    shape: *mut sift_abi::PgNode,
-    idx: i32,
-) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode, i32) {
+pub(crate) fn dimension(shape: *mut sift_abi::PgNode, idx: i32) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode, i32) {
     let dim_base = fd_addr(shape, FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
     let d = crate::pg::node_ptr(dim_base + (idx as u64) * 384);
     let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
@@ -455,13 +364,7 @@ pub(crate) fn probe_safety(
 ) -> Result<bool, sift_host::SiftError> {
     let dim_base = fd_addr(shape, FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
     let d = crate::pg::node_ptr(dim_base + (dim as u64) * 384);
-    let pr = crate::pg::node_ptr(arr_rw(
-        fd_addr(d, FD_SIFTAGGJOINDIM_PROBE),
-        8,
-        key as u64,
-        false,
-        0,
-    ));
+    let pr = crate::pg::node_ptr(arr_rw(fd_addr(d, FD_SIFTAGGJOINDIM_PROBE), 8, key as u64, false, 0));
     safety_pred::planned_expr_may_raise_after_impl(root.cast(), pr, quals)
 }
 pub(crate) fn has_tests(plan: *mut sift_abi::PgNode) -> bool {

@@ -4,9 +4,8 @@
 pub use crate::analytical_plan::OID_INT8;
 pub use crate::fusion_safety::{OID_BOOL, OID_NUMERIC};
 use sift_abi::agg::{
-    SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
-    SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM64,
-    SVEC_NUM256,
+    SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_MAX,
+    SAGG_MIN, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM64, SVEC_NUM256,
 };
 
 pub use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_SUM, SVEC_I32, SVEC_I64};
@@ -51,12 +50,7 @@ pub struct BaggClassifyOut {
 /// Classifies one `Aggref` for `Sift Batch Aggregate` (`classify_agg` in `batch_agg.c`).
 pub(crate) fn bagg_classify_agg(inp: &BaggClassifyIn) -> BaggClassifyOut {
     let mut out = BaggClassifyOut::default();
-    if inp.agglevelsup != 0
-        || !inp.aggkind_normal
-        || inp.has_order
-        || inp.has_directargs
-        || inp.aggvariadic
-    {
+    if inp.agglevelsup != 0 || !inp.aggkind_normal || inp.has_order || inp.has_directargs || inp.aggvariadic {
         return out;
     }
     if inp.has_filter && !inp.filter_ok {
@@ -93,11 +87,8 @@ pub(crate) fn bagg_classify_agg(inp: &BaggClassifyIn) -> BaggClassifyOut {
                 } else {
                     return out;
                 }
-            } else if (matches!(kind, SAGG_SUM | SAGG_AVG)
-                && matches!(inp.arg_class, SAGG_C_TEXT | SAGG_C_BOOL))
-                || (matches!(kind, SAGG_MIN | SAGG_MAX)
-                    && inp.arg_class == SAGG_C_TEXT
-                    && !inp.text_bytes_eq)
+            } else if (matches!(kind, SAGG_SUM | SAGG_AVG) && matches!(inp.arg_class, SAGG_C_TEXT | SAGG_C_BOOL))
+                || (matches!(kind, SAGG_MIN | SAGG_MAX) && inp.arg_class == SAGG_C_TEXT && !inp.text_bytes_eq)
             {
                 return out;
             }
@@ -151,13 +142,7 @@ pub fn bagg_classify_agg_packed(
 
 /// Evaluates `sift_agg_batch_agg_paths` planner eligibility gates (`batch_agg.c`).
 #[inline]
-pub const fn bagg_plan_gate_ok(
-    fail_flags: u32,
-    in_ncols: i32,
-    max_cols: i32,
-    nkeys: i32,
-    max_keys: i32,
-) -> bool {
+pub const fn bagg_plan_gate_ok(fail_flags: u32, in_ncols: i32, max_cols: i32, nkeys: i32, max_keys: i32) -> bool {
     fail_flags == 0 && in_ncols <= max_cols && nkeys <= max_keys
 }
 
@@ -224,11 +209,7 @@ pub const fn bagg_compile_col(
 ) -> BaggColPlan {
     let is_count_filt = is_agg && kind == SAGG_COUNT && !has_arg && has_filt;
     let force_datum = is_agg && is_gen;
-    let vtype = if force_datum || typid == 0 || !type_native {
-        SVEC_DATUM
-    } else {
-        native_vtype
-    };
+    let vtype = if force_datum || typid == 0 || !type_native { SVEC_DATUM } else { native_vtype };
     let need_buf = direct_resno == 0 || has_filt || force_datum || is_count_filt;
     let scale = if is_agg {
         if kind == SAGG_COUNT_STAR || typid == 0 {
@@ -243,19 +224,8 @@ pub const fn bagg_compile_col(
     } else {
         SIFT_AGG_SCALE_DATUM
     };
-    let attno = if is_agg && kind == SAGG_COUNT_STAR {
-        0
-    } else {
-        (idx + 1) as i16
-    };
-    BaggColPlan {
-        vtype,
-        cell_size: bagg_vec_cell_size(vtype),
-        need_buf,
-        is_count_filt,
-        scale,
-        attno,
-    }
+    let attno = if is_agg && kind == SAGG_COUNT_STAR { 0 } else { (idx + 1) as i16 };
+    BaggColPlan { vtype, cell_size: bagg_vec_cell_size(vtype), need_buf, is_count_filt, scale, attno }
 }
 
 /// Computes `dst_valid[w] = (src_all_valid ? !0 : src_valid[w]) & active_mask[w]` for filtered direct pass-through.
@@ -266,34 +236,18 @@ pub fn bagg_mask_direct_valid(
     active_mask: &[u64],
     dst_valid: &mut [u64],
 ) {
-    let nwords = (n as usize)
-        .div_ceil(64)
-        .min(dst_valid.len())
-        .min(active_mask.len());
+    let nwords = (n as usize).div_ceil(64).min(dst_valid.len()).min(active_mask.len());
     for w in 0..nwords {
-        let sv = if src_all_valid {
-            u64::MAX
-        } else {
-            src_valid.get(w).copied().unwrap_or(0)
-        };
+        let sv = if src_all_valid { u64::MAX } else { src_valid.get(w).copied().unwrap_or(0) };
         dst_valid[w] = sv & active_mask[w];
     }
 }
 
 /// Evaluates `COUNT(*) FILTER (WHERE ...)` directly into `i64` data and valid bitmap (no PG expr eval).
-pub fn bagg_fill_count_filt(
-    n: u16,
-    active_mask: Option<&[u64]>,
-    dst_i64: &mut [i64],
-    dst_valid: &mut [u64],
-) {
+pub fn bagg_fill_count_filt(n: u16, active_mask: Option<&[u64]>, dst_i64: &mut [i64], dst_valid: &mut [u64]) {
     dst_valid.fill(0);
     let nwords = (n as usize).div_ceil(64).min(dst_valid.len());
-    let tail_mask = if (n & 63) == 0 {
-        u64::MAX
-    } else {
-        (1u64 << (n & 63)) - 1
-    };
+    let tail_mask = if (n & 63) == 0 { u64::MAX } else { (1u64 << (n & 63)) - 1 };
     for (w, dst) in dst_valid.iter_mut().enumerate().take(nwords) {
         let mut bits = match active_mask {
             Some(m) => m.get(w).copied().unwrap_or(0),
@@ -326,11 +280,7 @@ pub fn bagg_extract_active_rows(
 ) -> u16 {
     dst_valid.fill(0);
     let nwords = (n as usize).div_ceil(64);
-    let tail_mask = if (n & 63) == 0 {
-        u64::MAX
-    } else {
-        (1u64 << (n & 63)) - 1
-    };
+    let tail_mask = if (n & 63) == 0 { u64::MAX } else { (1u64 << (n & 63)) - 1 };
     let mut out_len = 0usize;
     for w in 0..nwords {
         let mut bits = match active_mask {

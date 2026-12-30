@@ -1,21 +1,18 @@
 use crate::hooks::{
-    SiftRsUnEmitArithPairsArgs, SiftRsUnEmitChunkArgs, SiftRsUnEmitChunkBatchedArgs,
-    SiftRsUnPairBufPushArgs, sift_gather_width, sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk,
-    sift_rs_un_emit_chunk_batched, sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs,
-    sift_rs_un_late_elem_mask, sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop,
-    sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new, sift_rs_un_pair_buf_push,
-    sift_rs_un_prep_cells_sel, sift_un_emit_derive_ins, sift_vec_gather,
+    SiftRsUnEmitArithPairsArgs, SiftRsUnEmitChunkArgs, SiftRsUnEmitChunkBatchedArgs, SiftRsUnPairBufPushArgs,
+    sift_gather_width, sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk, sift_rs_un_emit_chunk_batched,
+    sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs, sift_rs_un_late_elem_mask,
+    sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new,
+    sift_rs_un_pair_buf_push, sift_rs_un_prep_cells_sel, sift_un_emit_derive_ins, sift_vec_gather,
 };
 use crate::plan::abi::unnest::{
-    CSiftUnArith, CSiftUnPairBuf, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_CASE,
-    SIFT_AGG_MAX_COLS, SIFT_UN_BATCH, SIFT_UN_FN_EXISTS, SIFT_UN_FN_GROUPS, SIFT_UN_FN_JOIN,
-    SVD_PG_EXPR, batch_sel_zero, col_is_flag, sift_vec_dense,
+    CSiftUnArith, CSiftUnPairBuf, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_CASE, SIFT_AGG_MAX_COLS,
+    SIFT_UN_BATCH, SIFT_UN_FN_EXISTS, SIFT_UN_FN_GROUPS, SIFT_UN_FN_JOIN, SVD_PG_EXPR, batch_sel_zero, col_is_flag,
+    sift_vec_dense,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
-use crate::plan::unnest::host::{
-    get_typlenbyvalalign, mcxt_alloc, node_inspect, pull_var_clause, requests, rs_own,
-};
+use crate::plan::unnest::host::{get_typlenbyvalalign, mcxt_alloc, node_inspect, pull_var_clause, requests, rs_own};
 use crate::plan::unnest::host_plan::{pgexpr_derive, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
 use crate::plan::unnest::pairs::{join_reads, late_row_gate_inner, slot_holds};
@@ -65,8 +62,7 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
                 err: __err,
             })
         })?;
-        crate::guard::opt_slice_mut(em.outv, nslots)[slot] =
-            sift_vec_dense(data.cast(), valid, m as u16, SVEC_F64);
+        crate::guard::opt_slice_mut(em.outv, nslots)[slot] = sift_vec_dense(data.cast(), valid, m as u16, SVEC_F64);
         Ok(())
     }
 }
@@ -87,8 +83,7 @@ pub unsafe fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> Result<(), Sift
         }
         let pgout = em.pgout.cast::<CSiftVxOut>().add(k as usize);
         pgexpr_derive(pg.cast(), inp.as_ptr(), em.obs, pgout)?;
-        crate::guard::opt_slice_mut(em.out, nslots)[(em.ncols + em.nel + k) as usize] =
-            &raw mut (*pgout).vec;
+        crate::guard::opt_slice_mut(em.out, nslots)[(em.ncols + em.nel + k) as usize] = &raw mut (*pgout).vec;
         Ok(())
     }
 }
@@ -102,11 +97,7 @@ pub unsafe fn emit_derive_pairs_inner(em: &CSiftUnEmit, m: u32) -> Result<(), Si
     };
     unsafe {
         let pairs = *em.obs;
-        let on = if pipe.gate.is_null() {
-            ptr::null()
-        } else {
-            (*pipe.gate).derive_on
-        };
+        let on = if pipe.gate.is_null() { ptr::null() } else { (*pipe.gate).derive_on };
         let nderive = spec.nderive;
         let enabled = opt_slice(on, nderive as usize);
         let res = (|| -> Result<(), SiftError> {
@@ -176,14 +167,7 @@ pub unsafe extern "C" fn sift_un_emit_cells(
         for (c, &used) in view.eused().iter().enumerate() {
             if used {
                 let s = em.ncols as usize + c;
-                sift_vec_gather(
-                    out[s],
-                    out_valid[s],
-                    out_data[s].cast(),
-                    ev.add(c),
-                    em.eidx,
-                    m,
-                );
+                sift_vec_gather(out[s], out_valid[s], out_data[s].cast(), ev.add(c), em.eidx, m);
             }
         }
         emit_derive_pairs_inner(em, m)?;
@@ -228,46 +212,23 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         };
         let di = sift_un_emit_derive_ins(em_ptr);
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
-        let all = mcxt_alloc(
-            ptr::null_mut(),
-            ((di.ncols + 1) as usize) * size_of::<*mut PgNode>(),
-            true,
-        )?
-        .cast::<*mut PgNode>();
+        let all = mcxt_alloc(ptr::null_mut(), ((di.ncols + 1) as usize) * size_of::<*mut PgNode>(), true)?
+            .cast::<*mut PgNode>();
         if !read.is_null() {
             sift_pg_base::guard::copy_opt(read, all.cast(), di.ncols.max(0) as usize);
         }
         crate::guard::opt_slice_mut(all, di.ncols as usize + 1)[di.ncols as usize] =
-            if at == SIFT_UN_FN_JOIN {
-                err.cast()
-            } else {
-                ptr::null_mut()
-            };
-        let mut g = late_row_gate_inner(
-            em.pipe.cast(),
-            &di,
-            all,
-            ptr::null(),
-            on.as_mut_ptr(),
-            ptr::null_mut(),
-        )?;
+            if at == SIFT_UN_FN_JOIN { err.cast() } else { ptr::null_mut() };
+        let mut g = late_row_gate_inner(em.pipe.cast(), &di, all, ptr::null(), on.as_mut_ptr(), ptr::null_mut())?;
         crate::guard::opt_slice_mut(all, di.ncols as usize + 1)[di.ncols as usize] = err.cast();
         let eff_stage = if stage >= 0 { stage } else { x.td_after };
-        if at == SIFT_UN_FN_EXISTS
-            && (if x.elem.semi {
-                x.nmain < x.ndims
-            } else {
-                eff_stage < x.nmain
-            })
-        {
+        if at == SIFT_UN_FN_EXISTS && (if x.elem.semi { x.nmain < x.ndims } else { eff_stage < x.nmain }) {
             g.exists_err = err.cast();
             g.exists_stage = eff_stage;
         } else if at == SIFT_UN_FN_EXISTS && !x.resid.is_null() {
             let mut pos: u32 = if x.elem.semi { 1 } else { 0 };
             if !x.elem.semi {
-                'outer: for (i, e) in
-                    crate::plan::unnest::host::list_ptrs(x.resid.cast()).enumerate()
-                {
+                'outer: for (i, e) in crate::plan::unnest::host::list_ptrs(x.resid.cast()).enumerate() {
                     let vars = pull_var_clause(e.cast(), PVC_RECURSE_PLACEHOLDERS)?;
                     for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
                         let vn = node_inspect(item)?;
@@ -292,11 +253,7 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         }
         *em.pidx = row;
         *em.eidx = SIFT_GATHER_NONE;
-        let mut gp = GatedPair {
-            em: em_ptr,
-            fact,
-            ev,
-        };
+        let mut gp = GatedPair { em: em_ptr, fact, ev };
         pipe_gated(em.pipe.cast(), &g, gated_pair_cb, (&raw mut gp).cast())
     });
 }
@@ -370,23 +327,14 @@ unsafe fn emit_late_pair_inner(
         };
         let outer = &*pipe.gate;
         let mut di = sift_un_emit_derive_ins(em_ptr);
-        let mut lp = LatePair {
-            em: em_ptr,
-            member: k,
-            err: err.cast(),
-        };
+        let mut lp = LatePair { em: em_ptr, member: k, err: err.cast() };
         let mut read = [ptr::null_mut(); SIFT_AGG_MAX_COLS + 1];
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
         let mut off = vec![false; pipe.njoined.max(1) as usize];
         let mut g = CSiftAggPipeGate::zero();
         g.joined_off = off.as_ptr();
         g.derive_on = on.as_ptr();
-        sift_rs_un_late_pair_derive_on(
-            &di,
-            sift_rs_un_late_elem_mask(&x.elem),
-            outer.derive_on,
-            on.as_mut_ptr(),
-        );
+        sift_rs_un_late_pair_derive_on(&di, sift_rs_un_late_elem_mask(&x.elem), outer.derive_on, on.as_mut_ptr());
         for (j, jx) in crate::plan::unnest::host::list_ptrs(x.jexpr.cast()).enumerate() {
             let vars = pull_var_clause(jx.cast(), PVC_RECURSE_PLACEHOLDERS)?;
             off[j] = false;
@@ -425,11 +373,7 @@ unsafe fn emit_late_pair_inner(
         }
         *em.pidx = row;
         *em.eidx = k;
-        let mut gp = GatedPair {
-            em: em_ptr,
-            fact,
-            ev,
-        };
+        let mut gp = GatedPair { em: em_ptr, fact, ev };
         pipe_gated(em.pipe.cast(), &g, gated_pair_cb, (&raw mut gp).cast())
     }
 }
@@ -468,13 +412,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
     late: *const *mut sift_abi::PgErrorData,
 ) -> u32 {
     pg_call_ret(0, || unsafe {
-        let mut ctx = UnChunkCtx {
-            em,
-            fact,
-            ev,
-            row,
-            late: opt_slice(late, nel as usize),
-        };
+        let mut ctx = UnChunkCtx { em, fact, ev, row, late: opt_slice(late, nel as usize) };
         sift_pg_base::guard::host_out(0u32, |output, eb| {
             sift_rs_un_emit_chunk(SiftRsUnEmitChunkArgs {
                 nel,
@@ -522,13 +460,7 @@ unsafe fn pair_buf_flush_cb(
         })
     }
 }
-unsafe fn pair_buf_copy_cb(
-    arg: *mut c_void,
-    col: c_int,
-    orig: u64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn pair_buf_copy_cb(arg: *mut c_void, col: c_int, orig: u64, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let c = &*arg.cast::<PairBufCtx<'_>>();
@@ -553,10 +485,7 @@ unsafe fn pair_buf_late_cb(arg: *mut c_void, k: u32, err: *mut SiftErrBuf) -> Si
         })
     }
 }
-unsafe fn pair_buf_ensure_init(
-    buf: *mut CSiftUnPairBuf,
-    em: &CSiftUnEmit,
-) -> Result<(), SiftError> {
+unsafe fn pair_buf_ensure_init(buf: *mut CSiftUnPairBuf, em: &CSiftUnEmit) -> Result<(), SiftError> {
     unsafe {
         let buffer = &mut *buf;
         if !buffer.rs.is_null() {
@@ -630,14 +559,7 @@ pub unsafe extern "C" fn sift_un_pair_buf_flush(
         if (*buf).rs.is_null() {
             return Ok(());
         }
-        let mut ctx = PairBufCtx {
-            buf,
-            em,
-            fact,
-            ev: ptr::null(),
-            row: 0,
-            late: &[],
-        };
+        let mut ctx = PairBufCtx { buf, em, fact, ev: ptr::null(), row: 0, late: &[] };
         sift_pg_base::host_result!(sift_rs_un_pair_buf_flush(
             (*buf).rs.cast(),
             (&raw mut ctx).cast(),
@@ -655,14 +577,7 @@ pub unsafe extern "C" fn sift_un_pair_buf_push(
 ) {
     pg_call(|| unsafe {
         pair_buf_ensure_init(buf, &*(em))?;
-        let mut ctx = PairBufCtx {
-            buf,
-            em,
-            fact,
-            ev,
-            row,
-            late: &[],
-        };
+        let mut ctx = PairBufCtx { buf, em, fact, ev, row, late: &[] };
         sift_pg_base::guard::call_host(|__err| {
             sift_rs_un_pair_buf_push(SiftRsUnPairBufPushArgs {
                 p: (*buf).rs.cast(),
@@ -689,14 +604,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
 ) -> u32 {
     pg_call_ret(0, || unsafe {
         pair_buf_ensure_init(buf, &*(em))?;
-        let mut ctx = PairBufCtx {
-            buf,
-            em,
-            fact,
-            ev,
-            row,
-            late: opt_slice(late, nel as usize),
-        };
+        let mut ctx = PairBufCtx { buf, em, fact, ev, row, late: opt_slice(late, nel as usize) };
         sift_pg_base::guard::host_out(0u32, |output, eb| {
             sift_rs_un_emit_chunk_batched(SiftRsUnEmitChunkBatchedArgs {
                 p: (*buf).rs.cast(),

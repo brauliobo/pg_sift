@@ -16,9 +16,7 @@ use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 #[inline]
 pub(crate) fn sift_par_host_usable() -> bool {
     unsafe {
-        pg_syms::IsUnderPostmaster
-            && pg_syms::MyBackendType == pg_syms::B_BACKEND
-            && pg_syms::ParallelWorkerNumber < 0
+        pg_syms::IsUnderPostmaster && pg_syms::MyBackendType == pg_syms::B_BACKEND && pg_syms::ParallelWorkerNumber < 0
     }
 }
 #[inline]
@@ -125,12 +123,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
     let total_slab = sz0 + sz1 + sz2;
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            let ar_raw = pg::sift_crt_pg_alloc_aligned(
-                cx.cast(),
-                mem::size_of::<CParArenas>() as u64,
-                128,
-                4,
-            )?;
+            let ar_raw = pg::sift_crt_pg_alloc_aligned(cx.cast(), mem::size_of::<CParArenas>() as u64, 128, 4)?;
             let ar = &mut *ar_raw.cast::<CParArenas>();
             ar.n = nthreads;
             for t in 0..(nthreads as usize) {
@@ -155,13 +148,7 @@ pub unsafe extern "C" fn sift_par_run(
     rel: *mut HostRel,
 ) -> bool {
     let (mut ok, mut rethrow_worker) = (true, false);
-    let mut werr = CShmErr {
-        code: 0,
-        arg0: 0,
-        arg1: 0,
-        msg: [0; 96],
-        hint: ptr::null(),
-    };
+    let mut werr = CShmErr { code: 0, arg0: 0, arg1: 0, msg: [0; 96], hint: ptr::null() };
     unsafe {
         pg_rs_call(rel, |eb| {
             sift_rs_par_run(crate::csys::par_morsel::SiftRsParRunArgs {
@@ -176,9 +163,7 @@ pub unsafe extern "C" fn sift_par_run(
             })
         });
         if rethrow_worker {
-            pg_result(rel, || {
-                pg::sift_crt_pg_par_rethrow(rel.cast(), crate::ffi_ptr(&raw const werr))
-            });
+            pg_result(rel, || pg::sift_crt_pg_par_rethrow(rel.cast(), crate::ffi_ptr(&raw const werr)));
         }
     }
     ok

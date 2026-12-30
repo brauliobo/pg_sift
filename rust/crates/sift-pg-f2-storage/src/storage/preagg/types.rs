@@ -91,23 +91,13 @@ const _: () = assert!(core::mem::size_of::<SiftPreaggSoaBlockMeta>() == 296);
 impl From<SiftPreaggMeasure> for PreaggMeasure {
     #[inline]
     fn from(m: SiftPreaggMeasure) -> Self {
-        Self {
-            count_nonnull: m.count_nonnull,
-            flags: m.flags,
-            scale_or_special: m.scale_or_special,
-            words: m.words,
-        }
+        Self { count_nonnull: m.count_nonnull, flags: m.flags, scale_or_special: m.scale_or_special, words: m.words }
     }
 }
 impl From<PreaggMeasure> for SiftPreaggMeasure {
     #[inline]
     fn from(m: PreaggMeasure) -> Self {
-        Self {
-            count_nonnull: m.count_nonnull,
-            flags: m.flags,
-            scale_or_special: m.scale_or_special,
-            words: m.words,
-        }
+        Self { count_nonnull: m.count_nonnull, flags: m.flags, scale_or_special: m.scale_or_special, words: m.words }
     }
 }
 impl From<&SiftPreaggSoaBlockMeta> for SoaBlockMeta {
@@ -170,10 +160,7 @@ pub unsafe fn read_spec_to_rust(spec: &SiftPreaggReadSpec) -> PreaggReadSpec {
         let spans = if cb.nspans > 0 && !cb.span_lo.is_null() && !cb.span_hi.is_null() {
             let n = usize::from(cb.nspans);
             let (lo, hi) = unsafe {
-                (
-                    sift_pg_base::guard::opt_slice(cb.span_lo, n),
-                    sift_pg_base::guard::opt_slice(cb.span_hi, n),
-                )
+                (sift_pg_base::guard::opt_slice(cb.span_lo, n), sift_pg_base::guard::opt_slice(cb.span_hi, n))
             };
             lo.iter().copied().zip(hi.iter().copied()).collect()
         } else {

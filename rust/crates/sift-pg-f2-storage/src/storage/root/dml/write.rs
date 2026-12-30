@@ -2,9 +2,7 @@ use crate::c::sift_host_free;
 use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_rs_call_out;
-use crate::f2::storage::root::pg_prims::{
-    sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try,
-};
+use crate::f2::storage::root::pg_prims::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try};
 use crate::host::sift_horizon_vacuum_read_end;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -13,13 +11,13 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_part::probe_write::{
-    GranuleScanRunC, PendDelRecC, ProbeDeadHitC, cic_should_defer_slabs, plan_granule_scan_runs,
-    should_probe_part, sort_and_group_probe_hits,
+    GranuleScanRunC, PendDelRecC, ProbeDeadHitC, cic_should_defer_slabs, plan_granule_scan_runs, should_probe_part,
+    sort_and_group_probe_hits,
 };
+pub use sift_f2_wire::root_dml_write_records::CVacStatsOut;
+use sift_f2_wire::root_dml_write_records::{VacStatsAccum, WriteGlobals};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_f2_wire::root_dml_write_records::{VacStatsAccum, WriteGlobals};
-pub use sift_f2_wire::root_dml_write_records::{CVacStatsOut};
 sift_pg_base::pg_backend_local! {
     static WRITE_ST: RefCell<WriteGlobals> = RefCell::new(WriteGlobals {
         vac: VacStatsAccum::default(),
@@ -62,20 +60,8 @@ pub(crate) fn sift_f2s3_vac_stat_bump_rs(which: c_int, delta: u64) {
         }
     });
 }
-pub(crate) fn sift_f2s3_write_should_probe_part_rs(
-    has_probe: bool,
-    probe_all: bool,
-    level: u8,
-    flags: u16,
-) -> bool {
-    should_probe_part(
-        has_probe,
-        probe_all,
-        level,
-        flags,
-        SIFT_PART_FLAG_BUILT as u16,
-        SIFT_MAX_PART_LEVEL as u8,
-    )
+pub(crate) fn sift_f2s3_write_should_probe_part_rs(has_probe: bool, probe_all: bool, level: u8, flags: u16) -> bool {
+    should_probe_part(has_probe, probe_all, level, flags, SIFT_PART_FLAG_BUILT as u16, SIFT_MAX_PART_LEVEL as u8)
 }
 pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
     skip: &[bool],
@@ -107,33 +93,17 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
             return Ok(());
         }
         let mut hits = hits_in.to_vec();
-        let mut recs = vec![
-            PendDelRecC {
-                tid: 0,
-                xmax: 0,
-                cmax: 0
-            };
-            len
-        ];
+        let mut recs = vec![PendDelRecC { tid: 0, xmax: 0, cmax: 0 }; len];
         let runs = sort_and_group_probe_hits(&mut hits, &mut recs);
         let nsl = slots.len();
         for run in runs {
             let pslot = usize::from(run.part_slot);
             if pslot >= nsl {
-                return Err(SiftError::invariant(format!(
-                    "sift: probe part_slot {pslot} out of range {nsl}"
-                )));
+                return Err(SiftError::invariant(format!("sift: probe part_slot {pslot} out of range {nsl}")));
             }
             let e = &slots[pslot];
             let start = usize::try_from(run.start).unwrap_or(0);
-            sift_f2s3_wr_apply_del_bulk_try(
-                rel,
-                spec,
-                stats,
-                e,
-                recs.as_ptr().add(start),
-                run.count as c_int,
-            )?;
+            sift_f2s3_wr_apply_del_bulk_try(rel, spec, stats, e, recs.as_ptr().add(start), run.count as c_int)?;
         }
         Ok(())
     }
@@ -188,12 +158,7 @@ unsafe fn try_settled_manifest_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(
-            rel,
-            ptr::null(),
-            ptr::null(),
-            &mut mr
-        ))?;
+        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr))?;
         let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
         let mut defer_slabs = false;
         let nu = usize::try_from(mr.n).unwrap_or(0);
@@ -264,12 +229,7 @@ unsafe fn try_settled_manifest_impl(
         }
         if changed {
             sift_host_free(mr.entries);
-            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(
-                rel,
-                ptr::null(),
-                ptr::null(),
-                &mut mr
-            ))?;
+            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr))?;
         }
         *out = mr;
         Ok(true)
@@ -300,10 +260,7 @@ pub unsafe fn sift_f2_settled_manifest(
         mr
     }
 }
-pub(crate) unsafe fn track_probe_heap_try(
-    rel: *mut HostRel,
-    heap: *mut HostRel,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn track_probe_heap_try(rel: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel))?;
         let mut stats = [0u8; 128];
@@ -336,9 +293,5 @@ pub unsafe extern "C" fn sift_f2_amvacuumcleanup(
     info: *mut sift_abi::handles::IndexVacuumInfo,
     stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) -> *mut sift_abi::handles::IndexBulkDeleteResult {
-    unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_f2s3_wr_amvacuumcleanup_try(info, stats, out, eb)
-        })
-    }
+    unsafe { pg_global::call_out(ptr::null_mut(), |out, eb| sift_f2s3_wr_amvacuumcleanup_try(info, stats, out, eb)) }
 }

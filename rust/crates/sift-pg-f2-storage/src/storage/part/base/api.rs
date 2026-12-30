@@ -3,9 +3,9 @@ use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::part::base::CSecDirEntry;
 use crate::f2::storage::part::base::read::{
-    sift_r3_part_blocks, sift_r3_part_read_bytes, sift_r3_part_read_ranges,
-    sift_r3_part_read_section, sift_r3_part_read_section_bytes, sift_r3_part_read_section_prefix,
-    sift_r3_part_section_length, sift_r3_part_view_section,
+    sift_r3_part_blocks, sift_r3_part_read_bytes, sift_r3_part_read_ranges, sift_r3_part_read_section,
+    sift_r3_part_read_section_bytes, sift_r3_part_read_section_prefix, sift_r3_part_section_length,
+    sift_r3_part_view_section,
 };
 use crate::f2::storage::part::base::wide::sift_r3_wide_read_bytes;
 use core::ffi::{c_char, c_int, c_void};
@@ -21,9 +21,7 @@ pub unsafe extern "C" fn sift_part_read_bytes(
     dst: *mut u8,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_r3_part_read_bytes(rel, part, off, len, dst.cast())
-        });
+        sift_pg_base::pg::frame::pg_result(rel, || sift_r3_part_read_bytes(rel, part, off, len, dst.cast()));
     }
 }
 pub unsafe extern "C" fn sift_part_read_ranges(
@@ -35,9 +33,7 @@ pub unsafe extern "C" fn sift_part_read_ranges(
     mode: c_int,
 ) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_r3_part_read_ranges(rel, part, ranges, n, dst_base, mode, eb)
-        });
+        pg_rs_call(rel, |eb| sift_r3_part_read_ranges(rel, part, ranges, n, dst_base, mode, eb));
     }
 }
 #[unsafe(no_mangle)]
@@ -46,11 +42,7 @@ pub unsafe extern "C" fn sift_part_section_length(
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> u64 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |l| {
-            sift_r3_part_section_length(rel, part, sec, l)
-        })
-    }
+    unsafe { sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |l| sift_r3_part_section_length(rel, part, sec, l)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_section(
@@ -59,22 +51,14 @@ pub unsafe extern "C" fn sift_part_read_section(
     tag: u16,
     len: *mut u64,
 ) -> *mut c_void {
-    unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |p, eb| {
-            sift_r3_part_read_section(rel, part, tag, len, p, eb)
-        })
-    }
+    unsafe { pg_rs_call_out(rel, ptr::null_mut(), |p, eb| sift_r3_part_read_section(rel, part, tag, len, p, eb)) }
 }
 pub unsafe fn sift_part_view_section(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> *const c_void {
-    unsafe {
-        pg_result_out(rel, ptr::null(), |p| {
-            sift_r3_part_view_section(rel, part, sec, p)
-        })
-    }
+    unsafe { pg_result_out(rel, ptr::null(), |p| sift_r3_part_view_section(rel, part, sec, p)) }
 }
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_read_section_prefix`.
 pub unsafe fn sift_part_read_section_prefix(
@@ -85,9 +69,7 @@ pub unsafe fn sift_part_read_section_prefix(
     dst: *mut u8,
 ) {
     unsafe {
-        pg_result(rel, || {
-            sift_r3_part_read_section_prefix(rel, part, sec, len, dst)
-        });
+        pg_result(rel, || sift_r3_part_read_section_prefix(rel, part, sec, len, dst));
     }
 }
 #[unsafe(no_mangle)]
@@ -100,9 +82,7 @@ pub unsafe extern "C" fn sift_part_read_section_bytes(
     dst: *mut u8,
 ) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_r3_part_read_section_bytes(rel, part, sec, off, len, dst, eb)
-        });
+        pg_rs_call(rel, |eb| sift_r3_part_read_section_bytes(rel, part, sec, off, len, dst, eb));
     }
 }
 pub unsafe extern "C" fn sift_part_blocks(
@@ -120,9 +100,7 @@ pub unsafe extern "C" fn sift_wide_read_bytes(
     dst: *mut u8,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_r3_wide_read_bytes(rel, part, off, len, dst.cast())
-        });
+        sift_pg_base::pg::frame::pg_result(rel, || sift_r3_wide_read_bytes(rel, part, off, len, dst.cast()));
     }
 }
 #[unsafe(no_mangle)]
@@ -152,11 +130,7 @@ pub unsafe extern "C" fn sift_part_open_desc(
     d: *const crate::f2::storage::abi::base::CPartDesc,
     part_id: u32,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |p, eb| {
-            super::sift_r3_part_open_desc(rel, d, part_id, p, eb)
-        })
-    }
+    unsafe { pg_rs_call_out(rel, ptr::null_mut(), |p, eb| super::sift_r3_part_open_desc(rel, d, part_id, p, eb)) }
 }
 pub unsafe fn sift_part_move_tail_guarded(
     rel: *mut sift_abi::HostRel,

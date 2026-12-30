@@ -1,8 +1,8 @@
 use crate::guard::opt_slice_mut;
 use core::ffi::{c_char, c_int};
 use sift_f1_col::choices_logic::{
-    ChoiceSummaryItem, after_auto, choice_kind_bit, filter_point_tid_list, format_choices_notice,
-    format_col_caps, split_auto_paths,
+    ChoiceSummaryItem, after_auto, choice_kind_bit, filter_point_tid_list, format_choices_notice, format_col_caps,
+    split_auto_paths,
 };
 unsafe fn write_cstr(s: &str, dst: *mut c_char, cap: usize) -> usize {
     let bytes = s.as_bytes();
@@ -73,15 +73,8 @@ pub(crate) unsafe fn sift_rs_ch_format_notice(
         let (nm, kbs, chs, vls) = (opt_cstr(name).unwrap_or(""), kind_bits, choices, values);
         let mut items = Vec::with_capacity(nu);
         for i in 0..nu {
-            let (ch, vl) = (
-                opt_cstr(chs[i]).unwrap_or(""),
-                opt_cstr(vls[i]).unwrap_or(""),
-            );
-            items.push(ChoiceSummaryItem {
-                kind_bit: kbs[i],
-                choice: ch,
-                value: vl,
-            });
+            let (ch, vl) = (opt_cstr(chs[i]).unwrap_or(""), opt_cstr(vls[i]).unwrap_or(""));
+            items.push(ChoiceSummaryItem { kind_bit: kbs[i], choice: ch, value: vl });
         }
         let Some((head, detail)) = format_choices_notice(nm, &items) else {
             return false;
@@ -119,25 +112,13 @@ pub(crate) unsafe fn sift_rs_col_format_caps(
         let _nd = ndims.max(0) as usize;
         let _nc = ncols.max(0) as usize;
         let _nr = nrolls.max(0) as usize;
-        let (dls_p, wd, cls_p, cpr, bl, ns, np, rls_p, rir, wr) = (
-            dim_labels,
-            with_dim,
-            col_labels,
-            col_pres,
-            bloom,
-            no_set,
-            no_pres,
-            roll_labels,
-            roll_is_rows,
-            with_roll,
-        );
-        let to_strs = |ptrs: &[*const c_char]| -> Vec<&str> {
-            ptrs.iter().map(|&p| opt_cstr(p).unwrap_or("")).collect()
-        };
+        let (dls_p, wd, cls_p, cpr, bl, ns, np, rls_p, rir, wr) =
+            (dim_labels, with_dim, col_labels, col_pres, bloom, no_set, no_pres, roll_labels, roll_is_rows, with_roll);
+        let to_strs =
+            |ptrs: &[*const c_char]| -> Vec<&str> { ptrs.iter().map(|&p| opt_cstr(p).unwrap_or("")).collect() };
         let (dls, cls, rls) = (to_strs(dls_p), to_strs(cls_p), to_strs(rls_p));
         let pairs = format_col_caps(
-            units, sets_units, pres_units, rows_units, fixed, keyauto, &dls, wd, &cls, cpr, bl, ns,
-            np, &rls, rir, wr,
+            units, sets_units, pres_units, rows_units, fixed, keyauto, &dls, wd, &cls, cpr, bl, ns, np, &rls, rir, wr,
         );
         let mut flat = Vec::new();
         for (id, val) in &pairs {

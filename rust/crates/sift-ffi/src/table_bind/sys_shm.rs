@@ -3,9 +3,7 @@ pub(super) static TABLE: SysBHost = SysBHost {
     sift_rs_shm_tid_lease_floor: crate::sys::shm::tid::sift_rs_shm_tid_lease_floor,
     sift_shm_dhash_attach: crate::sys::crt::host::shm::sift_shm_dhash_attach,
     sift_shm_dhash_ctrl_init: crate::sys::crt::host::shm::sift_shm_dhash_ctrl_init,
-    sift_shm_dhash_delete: |a0, a1, a2| unsafe {
-        crate::sys::shm::dhash::sift_shm_dhash_delete(a0, a1.cast(), a2)
-    },
+    sift_shm_dhash_delete: |a0, a1, a2| unsafe { crate::sys::shm::dhash::sift_shm_dhash_delete(a0, a1.cast(), a2) },
     sift_shm_dhash_delete_if: crate::sys::shm::dhash::sift_shm_dhash_delete_if,
     sift_shm_dhash_insert_capped: |a0, a1, a2, a3, a4, a5| unsafe {
         crate::sys::shm::dhash::sift_shm_dhash_insert_capped(a0, a1.cast(), a2, a3, a4, a5)
@@ -19,15 +17,11 @@ pub(super) static TABLE: SysBHost = SysBHost {
     sift_shm_dhash_visit: |a0, a1, a2, a3, a4| unsafe {
         crate::sys::shm::dhash::sift_shm_dhash_visit(a0, a1.cast(), a2, a3, a4)
     },
-    sift_shm_host_lwlock_try: |a0| unsafe {
-        crate::sys::crt::host::shm::sift_shm_host_lwlock_try(a0.cast())
-    },
+    sift_shm_host_lwlock_try: |a0| unsafe { crate::sys::crt::host::shm::sift_shm_host_lwlock_try(a0.cast()) },
     sift_shm_host_mcxt_delete: crate::sys::crt::host::shm::sift_shm_host_mcxt_delete,
     sift_shm_manifest_invalidate: crate::sys::shm::manifest_epoch::sift_shm_manifest_invalidate,
-    sift_shm_manifest_register_drop:
-        crate::sys::shm::manifest_epoch::sift_shm_manifest_register_drop,
-    sift_shm_manifest_register_invalidator:
-        crate::sys::shm::manifest_epoch::sift_shm_manifest_register_invalidator,
+    sift_shm_manifest_register_drop: crate::sys::shm::manifest_epoch::sift_shm_manifest_register_drop,
+    sift_shm_manifest_register_invalidator: crate::sys::shm::manifest_epoch::sift_shm_manifest_register_invalidator,
     sift_shm_register_before_exit: crate::sys::crt::host::shm_budget::sift_shm_register_before_exit,
     sift_shm_tid_lease_acquire: crate::sys::shm::tid::sift_shm_tid_lease_acquire,
     sift_shm_tid_lease_release: crate::sys::shm::tid::sift_shm_tid_lease_release,

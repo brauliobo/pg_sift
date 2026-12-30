@@ -15,8 +15,8 @@ use crate::plan::consts::{
 use crate::plan::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_PARAM, TAG_VAR};
 use crate::plan::consts::{TAG_OPEXPR, TAG_SAOP};
 use crate::plan::hybrid::semi::{
-    S1HybQualsHost, S1SemiHost, build_agg_plan, build_scan_plan, has_param_tree, hybrid_key_set,
-    is_exists_clause, is_hybrid_plan_tree, score_outside,
+    S1HybQualsHost, S1SemiHost, build_agg_plan, build_scan_plan, has_param_tree, hybrid_key_set, is_exists_clause,
+    is_hybrid_plan_tree, score_outside,
 };
 use crate::plan::s1::host::{S1Io, pg_make_const};
 use core::ffi::{c_int, c_void};
@@ -25,21 +25,19 @@ use sift_abi::{PgList, PgNode};
 use sift_col_am::hybrid_quals::run_hybrid_qual_pushable;
 use sift_col_am::hybrid_semi::run_exists_as_arrays;
 use sift_cost::hybrid_cost::{
-    HybridDir, HybridEst, HybridHost, hybrid_both_apply, hybrid_choose, hybrid_granule_hit,
-    hybrid_or_agg_cost, hybrid_or_cost,
+    HybridDir, HybridEst, HybridHost, hybrid_both_apply, hybrid_choose, hybrid_granule_hit, hybrid_or_agg_cost,
+    hybrid_or_cost,
 };
 use sift_host::SiftError;
 use sift_ht::hybrid_plan::{
-    HYB_DIR_ADAPTIVE, HYB_DIR_BM25_TO_COL, HYB_DIR_COL_TO_BM25, HYB_DIR_NONE, HYB_DIR_OR,
-    HYB_HOST_TABLE, HybAggChoiceOut, HybAggCompiled, HybCostEval, HybEstCalc, HybEstInput,
-    HybIndexMeta, HybPlanHost, HybPtr, HybPushRes, HybRiInfo, HybScanChoiceOut, hyb_col_holds,
-    hyb_key_set_cap, hyb_or_cols_readable, hyb_run_agg_paths, hyb_run_scan_pathlist,
+    HYB_DIR_ADAPTIVE, HYB_DIR_BM25_TO_COL, HYB_DIR_COL_TO_BM25, HYB_DIR_NONE, HYB_DIR_OR, HYB_HOST_TABLE,
+    HybAggChoiceOut, HybAggCompiled, HybCostEval, HybEstCalc, HybEstInput, HybIndexMeta, HybPlanHost, HybPtr,
+    HybPushRes, HybRiInfo, HybScanChoiceOut, hyb_col_holds, hyb_key_set_cap, hyb_or_cols_readable, hyb_run_agg_paths,
+    hyb_run_scan_pathlist,
 };
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_planner::hybrid_scan::{
-    hybrid_par_choose_strategy, hybrid_par_nworkers, hybrid_par_total_cost,
-};
+use sift_planner::hybrid_scan::{hybrid_par_choose_strategy, hybrid_par_nworkers, hybrid_par_total_cost};
 const SIFT_HYB_PAR_MIN_ROWS: f64 = 2000.0;
 #[inline]
 const fn dir_to_i32(d: HybridDir) -> i32 {
@@ -68,23 +66,11 @@ fn ints_to_pg_list(s: &[i32]) -> Result<u64, SiftError> {
 fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
     let mut vals = Vec::with_capacity(s.len());
     for &f in s {
-        vals.push(pg_make_const(
-            FLOAT8OID,
-            f.to_bits(),
-            -1,
-            8,
-            false,
-            true,
-            0,
-            false,
-        )?);
+        vals.push(pg_make_const(FLOAT8OID, f.to_bits(), -1, 8, false, true, 0, false)?);
     }
     pg_node_list(&vals, false)
 }
-fn initplan_info(
-    root: *mut sift_abi::PgNode,
-    param: *mut PgNode,
-) -> Result<(bool, i64, f64), SiftError> {
+fn initplan_info(root: *mut sift_abi::PgNode, param: *mut PgNode) -> Result<(bool, i64, f64), SiftError> {
     if param.is_null() || pg_fields::tag(param.cast_const()) != TAG_PARAM {
         return Ok((false, 0, 0.0));
     }
@@ -104,13 +90,8 @@ fn initplan_info(
     }
     Ok((false, 0, 0.0))
 }
-fn min_path_cost(
-    root: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::PgNode,
-) -> Result<f64, SiftError> {
-    let pl = crate::plan::s1::hybrid::planner_rte(root, rel)?
-        .0
-        .cast::<PgList>();
+fn min_path_cost(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
+    let pl = crate::plan::s1::hybrid::planner_rte(root, rel)?.0.cast::<PgList>();
     let n = pg_fields::length(pl.cast_const()) as i64;
     let mut best = f64::MAX;
     for i in 0..n {
@@ -141,21 +122,9 @@ impl S1HybPlanHost {
         let attno = ((vp >> 16) & 0xffff) as i16;
         let typid = pg_fields::var_type(v.cast_const()) as u32;
         if ix == 0 && self.is_table {
-            let bits = crate::plan::s1::hybrid::index_column_facts(
-                self.scratch,
-                0,
-                u64::from(typid),
-                attno as u16 as u64,
-            )?;
-            return Ok(hyb_col_holds(
-                true,
-                attno,
-                typid,
-                (bits & 1) != 0,
-                (bits & 2) != 0,
-                false,
-                false,
-            ));
+            let bits =
+                crate::plan::s1::hybrid::index_column_facts(self.scratch, 0, u64::from(typid), attno as u16 as u64)?;
+            return Ok(hyb_col_holds(true, attno, typid, (bits & 1) != 0, (bits & 2) != 0, false, false));
         }
         let ixi = crate::plan::s1::hybrid::store_ops_may_own(crate::pg::node_ptr(ix))?;
         let nkey = (ixi.1 >> 32) as usize;
@@ -163,21 +132,8 @@ impl S1HybPlanHost {
         let Some(col) = keys.iter().position(|&k| k == c_int::from(attno)) else {
             return Ok(false);
         };
-        let bits = crate::plan::s1::hybrid::index_column_facts(
-            self.scratch,
-            colrel,
-            u64::from(typid),
-            col as u64,
-        )?;
-        Ok(hyb_col_holds(
-            false,
-            attno,
-            typid,
-            true,
-            false,
-            (bits & 4) != 0,
-            (bits & 8) != 0,
-        ))
+        let bits = crate::plan::s1::hybrid::index_column_facts(self.scratch, colrel, u64::from(typid), col as u64)?;
+        Ok(hyb_col_holds(false, attno, typid, true, false, (bits & 4) != 0, (bits & 8) != 0))
     }
     fn par_add_agg_path(
         &self,
@@ -198,15 +154,8 @@ impl S1HybPlanHost {
             return Ok(());
         }
         let mut io_f: [f64; 4] = [0.0; 4];
-        let io_out = custom_scan::planner_settings(
-            self.root,
-            self.rel,
-            self.out,
-            self.scratch,
-            exprs,
-            having,
-            &mut io_f,
-        )?;
+        let io_out =
+            custom_scan::planner_settings(self.root, self.rel, self.out, self.scratch, exprs, having, &mut io_f)?;
         if (io_out.0 & 1) == 0 {
             return Ok(());
         }
@@ -218,11 +167,7 @@ impl S1HybPlanHost {
         }
         let cand_nw = hybrid_par_nworkers(force, max_par, e_heap_blocks);
         let mut fio_f: [f64; 4] = [0.0; 4];
-        let fio_out = custom_scan::hyb_plan_hyb_scratch_ptrs(
-            self.scratch,
-            cand_nw as u32 as u64,
-            &mut fio_f,
-        )?;
+        let fio_out = custom_scan::hyb_plan_hyb_scratch_ptrs(self.scratch, cand_nw as u32 as u64, &mut fio_f)?;
         let nworkers = fio_out.0 as i32;
         if nworkers == 0 {
             return Ok(());
@@ -232,20 +177,10 @@ impl S1HybPlanHost {
         let nsets = (io_out.2 >> 32) as i32;
         let strategy = hybrid_par_choose_strategy(count_distinct, nkeys, nsets, groups, fio_out.1);
         let par_cost = hybrid_par_total_cost(io_f[0], cost, fio_f[0], io_f[1], io_f[2], groups);
-        let pack = crate::pg::node_ptr(pg_node_list(
-            &[priv_base, exprs, u64_p(atlist), having],
-            false,
-        )?);
+        let pack = crate::pg::node_ptr(pg_node_list(&[priv_base, exprs, u64_p(atlist), having], false)?);
         let packed = (nworkers as u16 as u64) | ((strategy as u64) << 16) | ((ngroup as u64) << 32);
         let mut eio_f: [f64; 4] = [par_cost, groups, fio_f[0], 0.0];
-        custom_scan::add_parallel_path(
-            self.root,
-            self.out,
-            self.scratch,
-            pack,
-            packed,
-            &mut eio_f,
-        )?;
+        custom_scan::add_parallel_path(self.root, self.out, self.scratch, pack, packed, &mut eio_f)?;
         Ok(())
     }
 }
@@ -263,9 +198,7 @@ fn prepare_hybrid(
     }
     let ixl = crate::pg::u64_ptr::<PgList>(sh.3);
     for i in 0..(pg_fields::length(ixl.cast_const()) as i64) {
-        if (crate::plan::s1::hybrid::store_ops_may_own(pg_fields::nth(ixl.cast_const(), i))?.1 & 1)
-            != 0
-        {
+        if (crate::plan::s1::hybrid::store_ops_may_own(pg_fields::nth(ixl.cast_const(), i))?.1 & 1) != 0 {
             unsafe { sift_ap_hyb_init(scratch.cast()) };
             return Ok(true);
         }
@@ -336,20 +269,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             )?)
         }
         213 => {
-            r.out[0] = u64_p(build_agg_plan(
-                crate::pg::node_ptr(r.subject),
-                crate::pg::node_ptr(r.input),
-                r.context,
-            )?)
+            r.out[0] = u64_p(build_agg_plan(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input), r.context)?)
         }
         214 => {
             let (parse, bound_params) = (r.subject, r.input);
             let st = custom_scan::query_has_extern_param(crate::pg::node_ptr(parse))?;
-            let alt = if st.0 != 0 {
-                run_exists_as_arrays(&S1SemiHost, parse)?
-            } else {
-                0
-            };
+            let alt = if st.0 != 0 { run_exists_as_arrays(&S1SemiHost, parse)? } else { 0 };
             r.out[0] = alt;
             r.out[1] = u64::from(alt != 0 && bound_params == 0 && st.1 != 0);
         }
@@ -371,9 +296,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             r.out[0] = u64::from(take_hyb);
         }
         _ => {
-            return Err(SiftError::invalid(format!(
-                "s1_hybrid_plan: unknown entry {entry}"
-            )));
+            return Err(SiftError::invalid(format!("s1_hybrid_plan: unknown entry {entry}")));
         }
     }
     Ok(())

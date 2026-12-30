@@ -147,10 +147,8 @@ fn failed_lock_does_not_unlock_and_unwind_releases_pin_last() {
                 assert!(pin.with_lock(BufferLock::UNLOCK, |_| ()).is_err());
                 FAIL.set(true);
                 assert!(pin.with_lock(BufferLock::SHARE, |_| ()).is_err());
-                pin.with_lock(BufferLock::SHARE, |p| assert_eq!(p.id(), 7))
-                    .unwrap();
-                pin.with_lock(BufferLock::EXCLUSIVE, |_| panic!("stop"))
-                    .unwrap();
+                pin.with_lock(BufferLock::SHARE, |p| assert_eq!(p.id(), 7)).unwrap();
+                pin.with_lock(BufferLock::EXCLUSIVE, |_| panic!("stop")).unwrap();
             });
         }
     });

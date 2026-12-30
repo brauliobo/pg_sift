@@ -1,23 +1,17 @@
 use crate::consts::KNOB_TESTING_ENABLED;
-use crate::index_access::build::progress::{
-    build_home_init_rs, build_mem_tracker_rs, build_worker_signal_scanned_rs,
-};
+use crate::index_access::build::progress::{build_home_init_rs, build_mem_tracker_rs, build_worker_signal_scanned_rs};
 use crate::index_access::build::ranges::ranges_worker_impl;
-use crate::index_access::build::runs::{
-    build_group_docs, compute_group_ends, run_metric_of, spill,
-};
+use crate::index_access::build::runs::{build_group_docs, compute_group_ends, run_metric_of, spill};
 use crate::index_access::build::{BuildCtx, build_begin, build_scan};
 use crate::index_access::host::build::{
-    Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_merge_limits, bm25a_build_par_add_counts,
-    bm25a_build_shared_info, bm25a_build_shrink_runs_try, bm25a_build_worker_begin_try,
-    bm25a_build_worker_end_try,
+    Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_merge_limits, bm25a_build_par_add_counts, bm25a_build_shared_info,
+    bm25a_build_shrink_runs_try, bm25a_build_worker_begin_try, bm25a_build_worker_end_try,
 };
 use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_index_info, bm25a_mcxt_delete, bm25a_mem_sample, bm25a_testing_knob,
 };
 use crate::index_access::ranges_exec::{
-    build_par_hand_over_rs, build_run_meta_rs, build_unique_part_read_rs,
-    build_unique_spool_export_rs,
+    build_par_hand_over_rs, build_run_meta_rs, build_unique_part_read_rs, build_unique_spool_export_rs,
 };
 use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::with_mcxt;
@@ -36,12 +30,7 @@ pub(crate) fn export_keys(bs: &mut BuildCtx) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe extern "C" fn unique_part_add_cb(
-    ctx: *mut c_void,
-    key: u64,
-    blk: u32,
-    off: u16,
-) -> SiftStatus {
+unsafe extern "C" fn unique_part_add_cb(ctx: *mut c_void, key: u64, blk: u32, off: u16) -> SiftStatus {
     let ub = unsafe { &mut *(ctx.cast::<UniqueBuilder>()) };
     match ub.add(blk, off, key) {
         Ok(()) => SiftStatus::Ok,
@@ -62,13 +51,7 @@ pub(crate) fn build_unique_partition(
             let mut ub = UniqueBuilder::begin(heap, index, cxt, sinfo.budget)?;
             let nsources = sinfo.nparticipants;
             for src in 0..nsources {
-                build_unique_part_read_rs(
-                    shared,
-                    src,
-                    partition,
-                    unique_part_add_cb,
-                    (&raw mut ub).cast(),
-                )?;
+                build_unique_part_read_rs(shared, src, partition, unique_part_add_cb, (&raw mut ub).cast())?;
                 bm25a_mem_sample();
             }
             ub.finish()
@@ -81,12 +64,7 @@ pub(crate) fn build_unique_partition(
 fn shrink_by_group(bs: &mut BuildCtx, target: usize) -> Result<(), SiftError> {
     let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
     bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut _f);
-    let lim = RunLimits {
-        docs: build_group_docs(bs),
-        df,
-        blob,
-        dict,
-    };
+    let lim = RunLimits { docs: build_group_docs(bs), df, blob, dict };
     let metrics: Vec<RunMetric> = bs.runs.iter().map(|&r| run_metric_of(r)).collect();
     let ends = compute_group_ends(&metrics, lim);
     let ngroups = ends.len().max(1);
@@ -112,10 +90,7 @@ fn shrink_by_group(bs: &mut BuildCtx, target: usize) -> Result<(), SiftError> {
     bs.runs.truncate(kept);
     Ok(())
 }
-fn hand_over_runs(
-    bs: &mut BuildCtx,
-    part: *mut sift_abi::handles::SiftPart,
-) -> Result<(), SiftError> {
+fn hand_over_runs(bs: &mut BuildCtx, part: *mut sift_abi::handles::SiftPart) -> Result<(), SiftError> {
     with_mcxt(bs.cxt, || {
         let empty = bs.inv_empty();
         if !empty {
@@ -132,38 +107,19 @@ fn hand_over_runs(
         }
         if has_files {
             let (mut _d, mut _b, mut _di, mut fanin) = (0u64, 0u64, 0u64, 0);
-            bm25a_build_merge_limits(
-                bs.shared_budget,
-                bs.f21,
-                &mut _d,
-                &mut _b,
-                &mut _di,
-                &mut fanin,
-            );
+            bm25a_build_merge_limits(bs.shared_budget, bs.f21, &mut _d, &mut _b, &mut _di, &mut fanin);
             let target = ((fanin.max(1) as usize) / bs.nparticipants.max(1)).max(1);
             shrink_by_group(bs, target)?;
         }
         unsafe {
-            build_par_hand_over_rs(
-                bs.shared,
-                part.cast(),
-                bs.worker,
-                bs.runs.as_mut_ptr(),
-                bs.runs.len() as c_int,
-            )
+            build_par_hand_over_rs(bs.shared, part.cast(), bs.worker, bs.runs.as_mut_ptr(), bs.runs.len() as c_int)
         }
     })
 }
 pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let (mut w, mut shared, mut part, mut heap, mut index, mut info) = (
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        let (mut w, mut shared, mut part, mut heap, mut index, mut info) =
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let mut worker_num = 0;
         bm25a_build_worker_begin_try(
             seg,
@@ -182,15 +138,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         bm25a_index_info(index, &mut idx_info);
         let root = crate::index_access::create_sub_mcxt(c"sift build participant", true)?;
         let work_res = with_mcxt(root, || {
-            let mut bs = build_begin(
-                index,
-                &idx_info,
-                sinfo.budget,
-                sinfo.budget,
-                sinfo.scan_budget,
-                sinfo.f21,
-                true,
-            )?;
+            let mut bs = build_begin(index, &idx_info, sinfo.budget, sinfo.budget, sinfo.scan_budget, sinfo.f21, true)?;
             bs.shared = shared;
             bs.shared_budget = sinfo.budget;
             bs.nparticipants = sinfo.nparticipants.max(1) as usize;
@@ -202,14 +150,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
                 let mut _t = ptr::null_mut();
                 build_mem_tracker_rs(3, shared, ptr::null(), 0, worker_num, &mut _t)?;
             }
-            build_mem_tracker_rs(
-                0,
-                bs.cxt.cast(),
-                c"bm25_build_worker".as_ptr(),
-                sinfo.scan_budget,
-                0,
-                &mut tracker,
-            )?;
+            build_mem_tracker_rs(0, bs.cxt.cast(), c"bm25_build_worker".as_ptr(), sinfo.scan_budget, 0, &mut tracker)?;
             let reltuples = build_scan(&mut bs, heap, info.cast(), true, false)?;
             let mut _dummy = ptr::null_mut();
             build_mem_tracker_rs(1, tracker.cast(), ptr::null(), 0, 0, &mut _dummy)?;

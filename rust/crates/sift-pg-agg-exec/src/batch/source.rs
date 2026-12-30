@@ -12,11 +12,7 @@ pub unsafe fn sift_rs_agg_vexpr_ts_bounds(
     hi_out: *mut i64,
 ) -> bool {
     unsafe {
-        let (quals, inp, b) = (
-            &*quals_raw.cast::<CSiftAggVexpr>(),
-            &*in_raw.cast::<CSiftAggInput>(),
-            &*b_raw,
-        );
+        let (quals, inp, b) = (&*quals_raw.cast::<CSiftAggVexpr>(), &*in_raw.cast::<CSiftAggInput>(), &*b_raw);
         let zone = quals.zone;
         if zone.is_null() {
             return false;
@@ -32,11 +28,7 @@ pub unsafe fn sift_rs_agg_vexpr_ts_bounds(
             let v = &*b.col.add(i);
             let data = v.data.cast::<i64>();
             for r in 0..n {
-                let valid = if v.all_valid {
-                    true
-                } else {
-                    (((*v.valid.add(r >> 6)) >> (r & 63)) & 1) != 0
-                };
+                let valid = if v.all_valid { true } else { (((*v.valid.add(r >> 6)) >> (r & 63)) & 1) != 0 };
                 if valid {
                     let x = *data.add(r);
                     if x < lo {

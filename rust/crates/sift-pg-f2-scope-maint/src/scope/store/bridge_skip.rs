@@ -42,11 +42,7 @@ impl U64HashSet {
                 return false;
             }
             if self.keys.is_empty() || (self.count + 1) * 2 > self.mask + 1 {
-                let old_cap = if self.keys.is_empty() {
-                    0
-                } else {
-                    self.mask + 1
-                };
+                let old_cap = if self.keys.is_empty() { 0 } else { self.mask + 1 };
                 let new_cap = if old_cap == 0 { 16 } else { old_cap * 2 };
                 let old_keys = core::mem::replace(&mut self.keys, vec![0u64; new_cap]);
                 self.mask = new_cap - 1;
@@ -108,12 +104,7 @@ pub extern "C" fn sift_rs_f2b_bridge_xact_end() {
         });
     });
 }
-pub extern "C" fn sift_rs_f2b_bridge_subxact_end(
-    is_abort: bool,
-    is_commit: bool,
-    my_subid: u32,
-    parent_subid: u32,
-) {
+pub extern "C" fn sift_rs_f2b_bridge_subxact_end(is_abort: bool, is_commit: bool, my_subid: u32, parent_subid: u32) {
     crate::ffi_catch_or!((), {
         SKIP_LIST.with(|cell| {
             if let Ok(mut list) = cell.try_borrow_mut() {
@@ -176,12 +167,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
 ) -> Result<(), sift_host::SiftError> {
     ensure_entry(owner, cx)?;
     let key = owner as usize;
-    let already = SKIP_LIST.with(|cell| {
-        cell.borrow()
-            .iter()
-            .find(|e| e.owner == key)
-            .is_some_and(|e| e.pinned)
-    });
+    let already = SKIP_LIST.with(|cell| cell.borrow().iter().find(|e| e.owner == key).is_some_and(|e| e.pinned));
     if already {
         return Ok(());
     }
@@ -251,12 +237,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_replacements(
 }
 pub(crate) unsafe fn sift_f2s_bridge_is_replacement(owner: *const c_void, part_gen: u64) -> bool {
     let key = owner as usize;
-    SKIP_LIST.with(|cell| {
-        cell.borrow()
-            .iter()
-            .find(|e| e.owner == key)
-            .is_some_and(|e| e.repl_set.has(part_gen))
-    })
+    SKIP_LIST.with(|cell| cell.borrow().iter().find(|e| e.owner == key).is_some_and(|e| e.repl_set.has(part_gen)))
 }
 pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
     owner: *const c_void,
@@ -274,30 +255,19 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
         if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key)
             && e.unnamed_set.add(part_gen)
         {
-            e.unnamed.push(CSiftBridgeUnnamed {
-                desc: desc_copy,
-                part_id,
-                dead,
-            });
+            e.unnamed.push(CSiftBridgeUnnamed { desc: desc_copy, part_id, dead });
         }
     });
     let _ = host_palloc;
     Ok(())
 }
-pub(crate) unsafe fn sift_f2s_bridge_unnamed(
-    owner: *const c_void,
-    n: &mut u32,
-) -> *const CSiftBridgeUnnamed {
+pub(crate) unsafe fn sift_f2s_bridge_unnamed(owner: *const c_void, n: &mut u32) -> *const CSiftBridgeUnnamed {
     let key = owner as usize;
     SKIP_LIST.with(|cell| {
         let list = cell.borrow();
         if let Some(e) = list.iter().find(|e| e.owner == key) {
             *n = e.unnamed.len() as u32;
-            if e.unnamed.is_empty() {
-                ptr::null()
-            } else {
-                e.unnamed.as_ptr()
-            }
+            if e.unnamed.is_empty() { ptr::null() } else { e.unnamed.as_ptr() }
         } else {
             *n = 0;
             ptr::null()

@@ -1,8 +1,7 @@
 use crate::abi::bm::{
-    RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_PRESENCE,
-    SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_MAXOFF, SIFT_CRUN_ORD, SIFT_CSET_EXACT,
-    SIFT_CSET_FILTER_PCT, SIFT_CSET_LIMIT, SIFT_CSET_PRES_PCT, SIFT_CSET_RUNS, SIFT_HLL_MAX_BYTES,
-    SiftMemTrackerC, VU_FROZEN, VU_VEC, sift_r3_mem_init_sub,
+    RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_PRESENCE, SIFT_CPOINT_SEG_ROWS,
+    SIFT_CPOINT_TID_MAXOFF, SIFT_CRUN_ORD, SIFT_CSET_EXACT, SIFT_CSET_FILTER_PCT, SIFT_CSET_LIMIT, SIFT_CSET_PRES_PCT,
+    SIFT_CSET_RUNS, SIFT_HLL_MAX_BYTES, SiftMemTrackerC, VU_FROZEN, VU_VEC, sift_r3_mem_init_sub,
 };
 use crate::common::xid_precedes;
 use crate::core::spool::sift_eset_init;
@@ -12,16 +11,13 @@ use crate::pagg::build::{sift_cpagg_cube, sift_cpagg_excepts, sift_cpagg_leaf_in
 use crate::seg_write::groups::segw_kg_add;
 use crate::seg_write::points::segw_drop_spool;
 use crate::seg_write::{
-    ColSegWriter, PAGG_ECUBE_MINOR, PointAcc, eset_add, segw_elem_point, segw_gorder_grouped,
-    segw_set_rows, tid_code,
+    ColSegWriter, PAGG_ECUBE_MINOR, PointAcc, eset_add, segw_elem_point, segw_gorder_grouped, segw_set_rows, tid_code,
 };
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use crate::table::col::gorder::meta::sift_cgord_leaf_text;
 use crate::table::col::ktab::sift_ktab_add;
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_build};
-use crate::table::col::setsum::{
-    sift_cset_build, sift_cset_build_filter, sift_cset_build_pres, sift_cset_keys,
-};
+use crate::table::col::setsum::{sift_cset_build, sift_cset_build_filter, sift_cset_build_pres, sift_cset_keys};
 use crate::table::host_helpers::{host_alloc, host_realloc, si_append};
 use core::mem::size_of;
 use core::ptr;
@@ -103,11 +99,7 @@ pub(super) fn init_writer_sub_tracker(
         sift_r3_mem_init_sub(output, name.as_ptr(), w.scxt, w.tracker.budget, eb)
     })
 }
-fn add_points(
-    w: &mut ColSegWriter,
-    b: &SiftColBatchC,
-    cols: &[SiftCPaggColC],
-) -> Result<(), SiftError> {
+fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -> Result<(), SiftError> {
     unsafe {
         let mut mt = init_writer_sub_tracker(w, c"col_writer_spool")?;
         if !w.pt.is_null() {
@@ -126,11 +118,7 @@ fn add_points(
                 }
                 let wt = a.tids || a.ord;
                 let grouped = a.ord && segw_gorder_grouped(w, c);
-                let gv = if grouped {
-                    Some(&cols[(w.pagg.gorder_group - 1) as usize])
-                } else {
-                    None
-                };
+                let gv = if grouped { Some(&cols[(w.pagg.gorder_group - 1) as usize]) } else { None };
                 a.spool = a.ord && !a.want && gv.is_none();
                 if a.spool && a.vals.cxt.is_null() {
                     let is_text = sift_cgord_leaf_text(&scols[c]);
@@ -143,10 +131,7 @@ fn add_points(
                 if bits_any(v.ovf, v.n) || gv.is_some_and(|g| bits_any(g.ovf, g.n)) {
                     a.bad = true;
                 }
-                if !v.ready
-                    || gv.is_some_and(|g| !g.ready)
-                    || a.bad
-                    || w.rows + u64::from(v.n) >= SIFT_CPOINT_SEG_ROWS
+                if !v.ready || gv.is_some_and(|g| !g.ready) || a.bad || w.rows + u64::from(v.n) >= SIFT_CPOINT_SEG_ROWS
                 {
                     a.bad = true;
                     segw_drop_spool(a);
@@ -206,11 +191,7 @@ fn add_points(
                     }
                     continue;
                 }
-                let rks = if wt {
-                    opt_slice(rowkeys, v.n as usize)
-                } else {
-                    &[]
-                };
+                let rks = if wt { opt_slice(rowkeys, v.n as usize) } else { &[] };
                 let atids = opt_slice_mut(a.tid, a.cap as usize);
                 let antids = opt_slice_mut(a.ntid, a.ncap as usize);
                 let angok = opt_slice_mut(a.ngok, a.ncap as usize);
@@ -308,11 +289,7 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
                         a.any = true;
                         w.anysets = true;
                         let tag = opt_slice(a.blobs.data.cast::<u8>(), had + 1)[had];
-                        a.kinds |= if tag == SIFT_CSET_EXACT {
-                            SETS_EXACT
-                        } else {
-                            SETS_BLOOM
-                        };
+                        a.kinds |= if tag == SIFT_CSET_EXACT { SETS_EXACT } else { SETS_BLOOM };
                     }
                 }
             }
@@ -338,12 +315,7 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
         }
     }
 }
-unsafe fn add_runs(
-    w: &mut ColSegWriter,
-    cols: &[SiftCPaggColC],
-    addr: *const u64,
-    unit_bytes: usize,
-) {
+unsafe fn add_runs(w: &mut ColSegWriter, cols: &[SiftCPaggColC], addr: *const u64, unit_bytes: usize) {
     unsafe {
         if w.run.is_null() {
             return;
@@ -372,11 +344,7 @@ unsafe fn add_runs(
                     w.anyruns = true;
                     let hdr = &opt_slice(a.blobs.data.cast::<u8>(), had + 3)[had..];
                     w.anyheads |= hdr[2] != 0;
-                    a.kinds |= if hdr[0] == SIFT_CRUN_ORD {
-                        RUNS_ORD
-                    } else {
-                        RUNS_IDENT
-                    };
+                    a.kinds |= if hdr[0] == SIFT_CRUN_ORD { RUNS_ORD } else { RUNS_IDENT };
                 }
             }
             offs[nsb + 1] = a.blobs.len as u64;
@@ -416,13 +384,7 @@ fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) {
         }
     }
 }
-fn add_excepts(
-    w: &mut ColSegWriter,
-    b: &SiftColBatchC,
-    cols: &[SiftCPaggColC],
-    cubeat: usize,
-    ecubeat: usize,
-) {
+fn add_excepts(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC], cubeat: usize, ecubeat: usize) {
     unsafe {
         let (ncols, nsb) = ((*w.schema).ncols as usize, w.nsb as usize);
         let scols = opt_slice((*w.schema).cols, ncols);
@@ -460,11 +422,7 @@ fn add_excepts(
         xecubeoff[nsb + 1] = w.xecube.len as u64;
     }
 }
-pub(crate) fn segw_add_preagg(
-    w: &mut ColSegWriter,
-    b: &SiftColBatchC,
-    unit_bytes: usize,
-) -> Result<(), SiftError> {
+pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_bytes: usize) -> Result<(), SiftError> {
     unsafe {
         let schema = &*w.schema;
         let ncols = schema.ncols as usize;
@@ -537,20 +495,8 @@ pub(crate) fn segw_add_preagg(
         } else {
             unit_bytes
         };
-        let ecube_ptr = if w.format >= PAGG_ECUBE_MINOR as u8 {
-            (&raw mut w.ecube).cast()
-        } else {
-            ptr::null_mut()
-        };
-        sift_cpagg_cube(
-            w.schema,
-            &w.pagg,
-            cols.as_ptr(),
-            b.nrows,
-            scaled_bytes,
-            (&raw mut w.cube).cast(),
-            ecube_ptr,
-        );
+        let ecube_ptr = if w.format >= PAGG_ECUBE_MINOR as u8 { (&raw mut w.ecube).cast() } else { ptr::null_mut() };
+        sift_cpagg_cube(w.schema, &w.pagg, cols.as_ptr(), b.nrows, scaled_bytes, (&raw mut w.cube).cast(), ecube_ptr);
         opt_slice_mut(w.cubeoff, nsb + 2)[nsb + 1] = w.cube.len as u64;
         opt_slice_mut(w.ecubeoff, nsb + 2)[nsb + 1] = w.ecube.len as u64;
         w.anymeaslen |= w.pagg.measlen && (w.ecube.len as usize) > ecubeat;

@@ -17,8 +17,7 @@ pub const SIFT_ROWLOCK_STAGED_INSERT: u16 = 1 << 6;
 pub const SIFT_ROWLOCK_NEED_FLUSH: u16 = 1 << 7;
 pub const SIFT_ROWLOCK_LAST_LOCKER: u16 = 1 << 8;
 
-pub const SIFT_ROWLOCK_ENDING_FLAGS: u16 =
-    SIFT_ROWLOCK_UPDATE_CHAIN | SIFT_ROWLOCK_DELETED | SIFT_ROWLOCK_COL_DELTA;
+pub const SIFT_ROWLOCK_ENDING_FLAGS: u16 = SIFT_ROWLOCK_UPDATE_CHAIN | SIFT_ROWLOCK_DELETED | SIFT_ROWLOCK_COL_DELTA;
 pub const SIFT_ROWLOCK_PROTECT_ON_ESC: u16 = SIFT_ROWLOCK_SPECULATIVE | SIFT_ROWLOCK_STAGED_INSERT;
 
 /// PostgreSQL tuple lock modes (`LockTupleMode`).
@@ -59,10 +58,7 @@ impl LockConflictMatrix {
         matches!(
             (held, asked),
             (LockTupleMode::KeyShare, LockTupleMode::Exclusive)
-                | (
-                    LockTupleMode::Share,
-                    LockTupleMode::NoKeyExclusive | LockTupleMode::Exclusive
-                )
+                | (LockTupleMode::Share, LockTupleMode::NoKeyExclusive | LockTupleMode::Exclusive)
                 | (
                     LockTupleMode::NoKeyExclusive,
                     LockTupleMode::Share | LockTupleMode::NoKeyExclusive | LockTupleMode::Exclusive
@@ -86,11 +82,7 @@ const _: () = assert!(size_of::<RowLockKey>() == 24);
 impl RowLockKey {
     #[inline]
     pub const fn new(locator: RelFileLocator, tid: u64) -> Self {
-        Self {
-            locator,
-            pad: 0,
-            tid,
-        }
+        Self { locator, pad: 0, tid }
     }
 }
 
@@ -146,10 +138,7 @@ impl Default for RowLockEntry {
 
 impl RowLockEntry {
     pub fn for_key(key: RowLockKey) -> Self {
-        Self {
-            key,
-            ..Self::default()
-        }
+        Self { key, ..Self::default() }
     }
 
     #[inline]
@@ -159,11 +148,7 @@ impl RowLockEntry {
 
     #[inline]
     pub const fn first_locker(&self) -> u32 {
-        if self.nholders > 0 {
-            self.holders[0].xid
-        } else {
-            self.overflow_mxid
-        }
+        if self.nholders > 0 { self.holders[0].xid } else { self.overflow_mxid }
     }
 
     #[inline]
@@ -179,8 +164,7 @@ impl RowLockEntry {
     #[inline]
     pub fn set_holder_mode(&mut self, i: usize, mode: LockTupleMode) {
         let shift = 2 * i;
-        self.holder_modes =
-            (self.holder_modes & !(3u32 << shift)) | (u32::from(mode as u8) << shift);
+        self.holder_modes = (self.holder_modes & !(3u32 << shift)) | (u32::from(mode as u8) << shift);
     }
 
     pub fn drop_holder(&mut self, i: usize) {
@@ -273,17 +257,12 @@ pub fn spec_probe(e: &mut RowLockEntry, inserter_running: bool) -> SpecProbe {
     }
     e.flags |= SIFT_ROWLOCK_NEED_FLUSH;
     let xmin = (e.updater_fxid & 0xFFFF_FFFF) as u32;
-    let token = if (e.flags & SIFT_ROWLOCK_SPECULATIVE) != 0 {
-        e.spec_token
-    } else {
-        0
-    };
+    let token = if (e.flags & SIFT_ROWLOCK_SPECULATIVE) != 0 { e.spec_token } else { 0 };
     SpecProbe::Active { xmin, token }
 }
 
 pub fn spec_end(e: &mut RowLockEntry, xid: u32) {
-    if (e.flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 && ((e.updater_fxid & 0xFFFF_FFFF) as u32) == xid
-    {
+    if (e.flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 && ((e.updater_fxid & 0xFFFF_FFFF) as u32) == xid {
         spec_aborted(e);
     }
 }
@@ -319,14 +298,10 @@ pub fn rowlock_stage_range(entry: &mut RowLockEntry, xid: u64, bounds: u64) -> b
 /// Extracts `RowLockPeek` fields from a locked `RowLockEntry`.
 pub fn rowlock_peek_entry(entry: &RowLockEntry) -> RowLockPeek {
     let mut p = RowLockPeek::default();
-    if (entry.flags & SIFT_ROWLOCK_COL_DELTA) != 0
-        && (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0
-    {
+    if (entry.flags & SIFT_ROWLOCK_COL_DELTA) != 0 && (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0 {
         p.delta_xid = (entry.updater_fxid & 0xFFFF_FFFF) as u32;
         p.delta_cid = entry.updater_cid;
-    } else if (entry.flags & SIFT_ROWLOCK_COL_DELTA) == 0
-        && !(entry.nholders == 0 && entry.overflow_mxid == 0)
-    {
+    } else if (entry.flags & SIFT_ROWLOCK_COL_DELTA) == 0 && !(entry.nholders == 0 && entry.overflow_mxid == 0) {
         p.locker = entry.first_locker();
     } else if (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 {
         p.locker = (entry.updater_fxid & 0xFFFF_FFFF) as u32;
@@ -336,11 +311,7 @@ pub fn rowlock_peek_entry(entry: &RowLockEntry) -> RowLockPeek {
 
 /// Extracts `(spec_token, uncommitted_updater_xid)` from a locked `RowLockEntry`.
 pub fn rowlock_dirty_probe_entry(entry: &RowLockEntry) -> (u32, u32) {
-    let tok = if (entry.flags & SIFT_ROWLOCK_SPECULATIVE) != 0 {
-        entry.spec_token
-    } else {
-        0
-    };
+    let tok = if (entry.flags & SIFT_ROWLOCK_SPECULATIVE) != 0 { entry.spec_token } else { 0 };
     let upd = if (entry.flags & (SIFT_ROWLOCK_DELETED | SIFT_ROWLOCK_UPDATE_CHAIN)) != 0
         && (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0
     {

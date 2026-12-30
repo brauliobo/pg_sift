@@ -19,20 +19,6 @@ pub mod shells_spill;
 #[cfg(feature = "host-pg")]
 pub mod support;
 
-pub unsafe fn host_alloc_in(
-    cx: *mut sift_abi::HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> *mut sift_abi::PgNode {
-    unsafe {
-        crate::c::sift_host_alloc(
-            cx,
-            core::ptr::null_mut(),
-            bytes.max(1),
-            8,
-            zero,
-            core::ptr::null_mut(),
-        )
-        .cast()
-    }
+pub unsafe fn host_alloc_in(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> *mut sift_abi::PgNode {
+    unsafe { crate::c::sift_host_alloc(cx, core::ptr::null_mut(), bytes.max(1), 8, zero, core::ptr::null_mut()).cast() }
 }

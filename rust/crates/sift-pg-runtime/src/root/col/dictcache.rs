@@ -1,6 +1,5 @@
 pub(super) use crate::crt::host::cache_prog::{
-    sift_cache_adopt_in, sift_cache_commit, sift_cache_resync_context, sift_cache_retire_context,
-    sift_cache_room,
+    sift_cache_adopt_in, sift_cache_commit, sift_cache_resync_context, sift_cache_retire_context, sift_cache_room,
 };
 use core::ffi::c_void;
 #[cfg(feature = "testing")]
@@ -48,11 +47,8 @@ pub static sift_cdict_cache_stats: SiftCDictCacheStats = SiftCDictCacheStats {
 };
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_stream_dict_stats: SiftStreamDictStats = SiftStreamDictStats {
-    parsed: AtomicU64::new(0),
-    live: AtomicU64::new(0),
-    peak: AtomicU64::new(0),
-};
+pub static sift_stream_dict_stats: SiftStreamDictStats =
+    SiftStreamDictStats { parsed: AtomicU64::new(0), live: AtomicU64::new(0), peak: AtomicU64::new(0) };
 static STATE: OnceLock<Mutex<DictCacheState>> = OnceLock::new();
 pub(super) static RELATIONS_CHANGED: AtomicBool = AtomicBool::new(false);
 pub(super) fn state() -> &'static Mutex<DictCacheState> {
@@ -60,25 +56,20 @@ pub(super) fn state() -> &'static Mutex<DictCacheState> {
 }
 pub(super) use crate::col::types::{
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
-    sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built,
-    sift_flip7_dc_entry_key, sift_flip7_dc_head_matches, sift_flip7_dc_index_loc,
-    sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit, sift_flip7_dc_pin_register,
-    sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_seg_key,
+    sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built, sift_flip7_dc_entry_key,
+    sift_flip7_dc_head_matches, sift_flip7_dc_index_loc, sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit,
+    sift_flip7_dc_pin_register, sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_seg_key,
     sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info,
 };
 pub(super) use crate::crt::cachebudget_evict::sift_cache_cx_bytes;
-pub(super) use crate::crt::cachebudget_evict::{
-    sift_cache_budget_explicit, sift_cache_limit_bytes, sift_cache_tick,
-};
+pub(super) use crate::crt::cachebudget_evict::{sift_cache_budget_explicit, sift_cache_limit_bytes, sift_cache_tick};
 pub(super) use crate::crt::cachebudget_ops::sift_cache_delete_context;
 use sift_pg_f2_storage::manifest::legacy_r3::fm::sift_r3_cache_create_context_in_try;
 unsafe extern "C" fn on_relcache_changed() {
     RELATIONS_CHANGED.store(true, Ordering::Release);
 }
 pub(super) unsafe extern "C" fn on_unpin(ent_id: u64) {
-    let delete_cx = state()
-        .lock()
-        .map_or(0, |mut st| st.unpin(ent_id, || sift_cache_tick()));
+    let delete_cx = state().lock().map_or(0, |mut st| st.unpin(ent_id, || sift_cache_tick()));
     if delete_cx != 0 {
         unsafe { sift_cache_delete_context(delete_cx as *mut HostMemCtx) };
     }
@@ -94,20 +85,14 @@ unsafe extern "C" fn dict_evict_one_cb(_ctx: *mut c_void) -> bool {
     cx != 0
 }
 unsafe extern "C" fn dict_evict_all_cb(_ctx: *mut c_void) {
-    let cxs = state()
-        .lock()
-        .map_or_else(|_| Vec::new(), |mut st| st.evict_all());
+    let cxs = state().lock().map_or_else(|_| Vec::new(), |mut st| st.evict_all());
     for cx in cxs {
         unsafe { sift_cache_delete_context(cx as *mut HostMemCtx) };
     }
 }
 unsafe extern "C" fn dict_bytes_cb(_ctx: *mut c_void) -> usize {
     let cx = state().lock().map_or(0, |st| st.cache_cx);
-    if cx == 0 {
-        0
-    } else {
-        unsafe { sift_cache_cx_bytes(cx as *mut HostMemCtx) }
-    }
+    if cx == 0 { 0 } else { unsafe { sift_cache_cx_bytes(cx as *mut HostMemCtx) } }
 }
 pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut c_void) {
     let ent_id = arg.addr() as u64;
@@ -151,9 +136,7 @@ pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut 
     unsafe { sift_cache_resync_context(cx as *mut HostMemCtx) };
     let over = new_size > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_commit() };
     if over {
-        let (det_cx, do_del) = state()
-            .lock()
-            .map_or((0, false), |mut st| st.detach_by_id(ent_id, true));
+        let (det_cx, do_del) = state().lock().map_or((0, false), |mut st| st.detach_by_id(ent_id, true));
         if det_cx != 0 {
             if do_del {
                 unsafe { sift_cache_delete_context(det_cx as *mut HostMemCtx) };
@@ -165,14 +148,9 @@ pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut 
 }
 pub(super) fn ensure_init() -> *mut HostMemCtx {
     unsafe {
-        let (mut cache_cx, mut need_dict_cx, mut need_by_rel_cx) =
-            state().lock().map_or((0, false, false), |st| {
-                if st.registered {
-                    (st.cache_cx, st.dict_table_cx == 0, st.by_rel_table_cx == 0)
-                } else {
-                    (0, true, true)
-                }
-            });
+        let (mut cache_cx, mut need_dict_cx, mut need_by_rel_cx) = state().lock().map_or((0, false, false), |st| {
+            if st.registered { (st.cache_cx, st.dict_table_cx == 0, st.by_rel_table_cx == 0) } else { (0, true, true) }
+        });
         if cache_cx == 0 {
             let cx = sift_flip7_dc_register(
                 dict_oldest_cb,
@@ -202,11 +180,7 @@ pub(super) fn ensure_init() -> *mut HostMemCtx {
             if !cx.is_null()
                 && let Ok(mut st) = state().lock()
             {
-                let slot = if is_by_rel {
-                    &mut st.by_rel_table_cx
-                } else {
-                    &mut st.dict_table_cx
-                };
+                let slot = if is_by_rel { &mut st.by_rel_table_cx } else { &mut st.dict_table_cx };
                 if *slot == 0 {
                     *slot = cx as usize;
                 }
@@ -218,10 +192,10 @@ pub(super) fn ensure_init() -> *mut HostMemCtx {
     }
 }
 pub(super) fn find_and_pin(key: &DictKey, mcxt: *mut HostMemCtx) -> Option<*mut c_void> {
-    let found = state().lock().ok().and_then(|mut st| {
-        st.pin_lookup(key, || sift_cache_tick())
-            .map(|(id, obj)| (id, obj as *mut u8))
-    });
+    let found = state()
+        .lock()
+        .ok()
+        .and_then(|mut st| st.pin_lookup(key, || sift_cache_tick()).map(|(id, obj)| (id, obj as *mut u8)));
     unsafe { sift_flip7_dc_note_hit(found.is_some()) };
     if let Some((id, obj)) = found {
         unsafe { sift_flip7_dc_pin_register(mcxt, id, on_unpin) };
@@ -274,11 +248,7 @@ pub(super) fn insert_entry(
                 let _ = st.detach_by_id(id, false);
                 st.by_id.remove(&id);
             }
-            let parent = if mcxt.is_null() {
-                sift_flip7_dc_cur_mcxt()
-            } else {
-                mcxt
-            };
+            let parent = if mcxt.is_null() { sift_flip7_dc_cur_mcxt() } else { mcxt };
             sift_cache_adopt_in(cx, parent);
             return (id, true);
         }
@@ -307,8 +277,6 @@ pub(super) fn obj_keep(key: DictKey, cx: *mut HostMemCtx, obj: *mut c_void, mcxt
     let _ = insert_entry(key, cx, obj, size, mcxt);
 }
 pub(super) fn drop_rel_unpinned(loc: RelLoc, keep: Option<&HashSet<u64>>) -> Vec<usize> {
-    state()
-        .lock()
-        .map_or_else(|_| Vec::new(), |mut st| st.drop_rel_unpinned(loc, keep))
+    state().lock().map_or_else(|_| Vec::new(), |mut st| st.drop_rel_unpinned(loc, keep))
 }
 pub(super) use crate::col::pg_prim::sift_cpg_mcxt_current as sift_flip7_dc_cur_mcxt;

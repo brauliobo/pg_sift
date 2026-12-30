@@ -1,31 +1,29 @@
 use crate::c::CAbiHost;
 use crate::manifest::fsm::slab_sweep::{CRsRelLocator, with_online_reclaim_neg};
-use crate::manifest::{
-    CSiftExtent, CSiftFsmSlabTableHdr, in_slice, page_mut, page_ref, req_ref, require_rel,
-};
+use crate::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, in_slice, page_mut, page_ref, req_ref, require_rel};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use sift_f2_fsm::slab::{
-    SlabDirectory, meta_reserve, slab_dir_choose_take, slab_first_free, slab_free_class,
-    slab_table_find, slab_take_window,
+    SlabDirectory, meta_reserve, slab_dir_choose_take, slab_first_free, slab_free_class, slab_table_find,
+    slab_take_window,
 };
 use sift_f2_fsm::slab_ops::plan_online_reclaim_coalesced;
 use sift_f2_fsm::slab_reclaim::{plan_empty_slabs, plan_host_move, plan_suffix_trims};
 use sift_f2_fsm::struct_queue::{
-    StructQueueDrainDecision, append_entries_to_page_buf, evaluate_struct_head_drain,
-    record_replay_fence, validate_struct_queue_entries,
+    StructQueueDrainDecision, append_entries_to_page_buf, evaluate_struct_head_drain, record_replay_fence,
+    validate_struct_queue_entries,
 };
 use sift_f2_fsm::wire::{
-    SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_KEEP_SLABS, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmExtent,
-    SiftFsmMetaPageData, SiftFsmSlab, SiftFsmStructFence,
+    SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_KEEP_SLABS, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmExtent, SiftFsmMetaPageData,
+    SiftFsmSlab, SiftFsmStructFence,
 };
 use sift_f2_fsm::{FsmEngine, NoopLifecycle};
+pub use sift_f2_manifest::manifest_fsm_ops_abi_types::{
+    CRsEmptyVictim, CRsHostMovePlan, CRsStructDrainEval, CRsSuffixVictim,
+};
 use sift_host::{BlockNo, ExtentRange, SiftError};
-pub use sift_f2_manifest::manifest_fsm_ops_abi_types::{CRsEmptyVictim, CRsHostMovePlan, CRsStructDrainEval, CRsSuffixVictim};
-unsafe fn slab_table_slice<'a>(
-    t: *const CSiftFsmSlabTableHdr,
-) -> Option<(CSiftFsmSlabTableHdr, &'a [SiftFsmSlab])> {
+unsafe fn slab_table_slice<'a>(t: *const CSiftFsmSlabTableHdr) -> Option<(CSiftFsmSlabTableHdr, &'a [SiftFsmSlab])> {
     unsafe {
         if t.is_null() {
             return None;
@@ -34,9 +32,7 @@ unsafe fn slab_table_slice<'a>(
         let slabs = if hdr.nslabs == 0 {
             &[]
         } else {
-            let base = t
-                .byte_add(core::mem::size_of::<CSiftFsmSlabTableHdr>())
-                .cast::<SiftFsmSlab>();
+            let base = t.byte_add(core::mem::size_of::<CSiftFsmSlabTableHdr>()).cast::<SiftFsmSlab>();
             sift_pg_base::guard::opt_slice(base, hdr.nslabs as usize)
         };
         Some((hdr, slabs))
@@ -64,11 +60,7 @@ where
     let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, max_pages.max(16))?;
     Ok((plan_fn(&dir, &root, cap as usize), true, has_chain))
 }
-pub unsafe fn sift_rs_fsm_slab_free_class(
-    m: *const SiftFsmMetaPageData,
-    want: i32,
-    split: bool,
-) -> i32 {
+pub unsafe fn sift_rs_fsm_slab_free_class(m: *const SiftFsmMetaPageData, want: i32, split: bool) -> i32 {
     let Some(meta) = (unsafe { m.as_ref() }) else {
         return -1;
     };
@@ -77,10 +69,7 @@ pub unsafe fn sift_rs_fsm_slab_free_class(
     }
     slab_free_class(&meta.class_free_extents, want as usize, split).map_or(-1, |k| k as i32)
 }
-pub unsafe fn sift_rs_fsm_slab_take_window(
-    slab: *mut SiftFsmSlab,
-    max_take: u32,
-) -> (u32, u32, u32) {
+pub unsafe fn sift_rs_fsm_slab_take_window(slab: *mut SiftFsmSlab, max_take: u32) -> (u32, u32, u32) {
     let Some(s) = (unsafe { slab.as_mut() }) else {
         return (0, 0, 0);
     };
@@ -92,14 +81,8 @@ pub unsafe fn sift_rs_fsm_table_find(t: *const CSiftFsmSlabTableHdr, blk: u32) -
     };
     slab_table_find(slabs, BlockNo::new(blk)).map_or(-1, |idx| idx as i32)
 }
-pub fn sift_rs_fsm_dir_choose_take(
-    n: u32,
-    lowest_free: i32,
-    lowest_partial: i32,
-    move_active: bool,
-) -> i32 {
-    slab_dir_choose_take(n as usize, lowest_free, lowest_partial, move_active)
-        .map_or(-1, |idx| idx as i32)
+pub fn sift_rs_fsm_dir_choose_take(n: u32, lowest_free: i32, lowest_partial: i32, move_active: bool) -> i32 {
+    slab_dir_choose_take(n as usize, lowest_free, lowest_partial, move_active).map_or(-1, |idx| idx as i32)
 }
 pub unsafe fn sift_rs_fsm_slab_first_free(s: *const SiftFsmSlab) -> u32 {
     match unsafe { s.as_ref() } {
@@ -107,10 +90,7 @@ pub unsafe fn sift_rs_fsm_slab_first_free(s: *const SiftFsmSlab) -> u32 {
         None => BlockNo::INVALID.as_u32(),
     }
 }
-pub unsafe fn sift_rs_fsm_check_chain_page(
-    page: *const u8,
-    blk: u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_fsm_check_chain_page(page: *const u8, blk: u32) -> Result<(), sift_host::SiftError> {
     let buf = unsafe { page_ref(page, "sift_rs_fsm_check_chain_page") }?;
     let _ = FsmChainPage::decode(BlockNo::new(blk), buf)?;
     Ok(())
@@ -246,11 +226,8 @@ pub(crate) unsafe fn sift_rs_fsm_plan_host_move(
     max_pages: u32,
 ) -> Result<CRsHostMovePlan, SiftError> {
     let rel_h = require_rel(rel, "sift_rs_fsm_plan_host_move")?;
-    let mut dst = CRsHostMovePlan {
-        owner_blk: BlockNo::INVALID.as_u32(),
-        prev_blk: BlockNo::INVALID.as_u32(),
-        target_start: 0,
-    };
+    let mut dst =
+        CRsHostMovePlan { owner_blk: BlockNo::INVALID.as_u32(), prev_blk: BlockNo::INVALID.as_u32(), target_start: 0 };
     let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
     let root = eng.read_root()?;
     if root.chain == 0 {
@@ -356,19 +333,12 @@ pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
                 dst.kind = 1;
                 dst.through = through;
             }
-            StructQueueDrainDecision::BlockedByReplay {
-                fence,
-                freshly_fenced,
-                ..
-            } => {
+            StructQueueDrainDecision::BlockedByReplay { fence, freshly_fenced, .. } => {
                 dst.kind = 2;
                 dst.freshly_fenced = freshly_fenced;
                 fill_fence(&mut dst, Some(fence));
             }
-            StructQueueDrainDecision::NeedHeadCapBit51 {
-                through,
-                freshly_fenced,
-            } => {
+            StructQueueDrainDecision::NeedHeadCapBit51 { through, freshly_fenced } => {
                 dst.kind = 3;
                 dst.through = through;
                 dst.freshly_fenced = freshly_fenced;
@@ -378,12 +348,7 @@ pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
                     fill_fence(&mut dst, Some(sim.fence));
                 }
             }
-            StructQueueDrainDecision::Drain {
-                through,
-                freshly_fenced,
-                fence,
-                ..
-            } => {
+            StructQueueDrainDecision::Drain { through, freshly_fenced, fence, .. } => {
                 dst.kind = 4;
                 dst.through = through;
                 dst.freshly_fenced = freshly_fenced;

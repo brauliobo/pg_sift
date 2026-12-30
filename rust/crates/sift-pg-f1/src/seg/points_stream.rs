@@ -4,8 +4,7 @@ use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{cseg_dict_perm_read_impl, seg_dict_look_impl};
 use crate::seg::points::{
     SIFT_CPOINT_CHUNK_FIRST, SIFT_CPOINT_CHUNK_LAST, SIFT_CPOINT_CHUNK_MIN, SIFT_CPOINT_CHUNK_ROWS,
-    SIFT_CPOINT_MAX_ROWS, cpoint_tid_key, point_probe, point_tids_impl, seg_tid_slot_read_impl,
-    tid_payload,
+    SIFT_CPOINT_MAX_ROWS, cpoint_tid_key, point_probe, point_tids_impl, seg_tid_slot_read_impl, tid_payload,
 };
 use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
@@ -117,12 +116,7 @@ fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
                 let kk = if s.keys.is_null() {
                     let l = seg_dict_look_impl(s.seg, s.col)?;
                     let mut codes = vec![0u32; k as usize];
-                    cseg_dict_perm_read_impl(
-                        &*l,
-                        s.pfrom + (s.kpos as u32),
-                        k as u32,
-                        codes.as_mut_ptr(),
-                    )?;
+                    cseg_dict_perm_read_impl(&*l, s.pfrom + (s.kpos as u32), k as u32, codes.as_mut_ptr())?;
                     codes.sort_unstable();
                     places.extend(codes.into_iter().map(i64::from));
                     places.as_ptr()
@@ -130,17 +124,7 @@ fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
                     s.keys.add(s.kpos as usize)
                 };
                 let (mut tids, mut n) = (ptr::null_mut(), 0u32);
-                let found = point_tids_impl(
-                    s.seg,
-                    s.col,
-                    kk,
-                    k,
-                    ptr::null(),
-                    0,
-                    s.seen,
-                    &mut tids,
-                    &mut n,
-                )?;
+                let found = point_tids_impl(s.seg, s.col, kk, k, ptr::null(), 0, s.seen, &mut tids, &mut n)?;
                 if !found {
                     return Err(seg_corrupt(format!(
                         "sift_col: the directory of heap addresses of leaf {} gave no lookup",
@@ -186,8 +170,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
             return Ok(());
         }
         let mcxt = sift_r3_mcxt_current();
-        let s: *mut SiftPointStreamC =
-            host_alloc(mcxt, size_of::<SiftPointStreamC>(), 8, true).cast();
+        let s: *mut SiftPointStreamC = host_alloc(mcxt, size_of::<SiftPointStreamC>(), 8, true).cast();
         let sr = &mut *s;
         sr.mcxt = mcxt;
         sr.seg = seg;
@@ -200,8 +183,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
             sr.keys = kbuf;
             sr.nkeys = nkeys;
             sr.kchunk = SIFT_CPOINT_CHUNK_FIRST;
-            sr.seen =
-                host_alloc(mcxt, (pl.nslots as usize).div_ceil(64).max(1) * 8, 8, true).cast();
+            sr.seen = host_alloc(mcxt, (pl.nslots as usize).div_ceil(64).max(1) * 8, 8, true).cast();
             *out = s.cast();
             return Ok(());
         }
@@ -319,8 +301,7 @@ pub unsafe fn sift_rs_cseg_point_stream_open_places(
             return Ok(());
         }
         let mcxt = sift_r3_mcxt_current();
-        let s: *mut SiftPointStreamC =
-            host_alloc(mcxt, size_of::<SiftPointStreamC>(), 8, true).cast();
+        let s: *mut SiftPointStreamC = host_alloc(mcxt, size_of::<SiftPointStreamC>(), 8, true).cast();
         let sr = &mut *s;
         sr.mcxt = mcxt;
         sr.seg = seg;
@@ -366,11 +347,7 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
                     break;
                 }
                 let take = (max - n).min(s.nbuf - s.pbuf);
-                sift_pg_base::guard::copy_opt(
-                    s.buf.add(s.pbuf as usize),
-                    out_buf.add(n as usize),
-                    take as usize,
-                );
+                sift_pg_base::guard::copy_opt(s.buf.add(s.pbuf as usize), out_buf.add(n as usize), take as usize);
                 s.pbuf += take;
                 n += take;
             }
@@ -384,11 +361,7 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
                 break;
             }
             let mut best: Option<usize> = None;
-            let mut head = if s.pone < s.none {
-                one_sl[s.pone as usize]
-            } else {
-                u64::MAX
-            };
+            let mut head = if s.pone < s.none { one_sl[s.pone as usize] } else { u64::MAX };
             for i in 0..s.n {
                 let cur = &*s.cur[i];
                 if cur.have && cur.head < head {

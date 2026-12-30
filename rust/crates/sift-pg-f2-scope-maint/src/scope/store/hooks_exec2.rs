@@ -5,11 +5,10 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::scope::store::chunk::tree_types::CScopeChunkExtent;
 use core::ptr;
 use sift_f2_scope_store::hooks_exec2::{
-    AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows,
-    build_obj_from_meta_flat, classify_readiness_retired, cow_select_unretained_extents,
-    diff_absorbed_cells, is_plain_measure_leaf, match_granule_member_batch,
-    pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan, sort_dedup_member_keys,
-    verify_absorbed_subset,
+    AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
+    classify_readiness_retired, cow_select_unretained_extents, diff_absorbed_cells, is_plain_measure_leaf,
+    match_granule_member_batch, pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan,
+    sort_dedup_member_keys, verify_absorbed_subset,
 };
 impl From<&CScopePartitionV3> for V3PartDirItem {
     fn from(c: &CScopePartitionV3) -> Self {
@@ -53,13 +52,7 @@ unsafe fn converted<C, T: for<'a> From<&'a C>>(items: *const C, n: u32) -> Vec<T
     items.iter().map(T::from).collect()
 }
 fn c_to_abs_cell(c: CSiftScopeAbsorbedCell) -> AbsorbedCellRec {
-    AbsorbedCellRec {
-        granule: c.granule,
-        row: c.row,
-        attnum: c.attnum,
-        flags: c.flags,
-        val: c.val as i64,
-    }
+    AbsorbedCellRec { granule: c.granule, row: c.row, attnum: c.attnum, flags: c.flags, val: c.val as i64 }
 }
 pub(crate) unsafe fn sift_rs_f2b_absorb_fresh_rows(
     dg_rows: *const u16,
@@ -79,13 +72,7 @@ pub(crate) unsafe fn sift_rs_f2b_absorb_fresh_rows(
         fresh.len() as u32
     }
 }
-pub(crate) fn sift_rs_f2b_verify_absorbed_subset(
-    absorbed: &[u16],
-
-    dg_rows: &[u16],
-
-    bad_row_out: &mut u16,
-) -> bool {
+pub(crate) fn sift_rs_f2b_verify_absorbed_subset(absorbed: &[u16], dg_rows: &[u16], bad_row_out: &mut u16) -> bool {
     let (ab, dg) = (absorbed, dg_rows);
     match verify_absorbed_subset(ab, dg) {
         None => true,
@@ -107,11 +94,7 @@ pub(crate) fn sift_rs_f2b_diff_absorbed_cells(
     let ov: Vec<AbsorbedCellRec> = oc.iter().copied().map(c_to_abs_cell).collect();
     let nv: Vec<AbsorbedCellRec> = nc.iter().copied().map(c_to_abs_cell).collect();
     let mv = diff_absorbed_cells(&ov, &nv);
-    let ptr_out = if mv.is_empty() {
-        ptr::null_mut()
-    } else {
-        alloc_copy_host(&mv)?
-    };
+    let ptr_out = if mv.is_empty() { ptr::null_mut() } else { alloc_copy_host(&mv)? };
     *moved_out = ptr_out;
     *nmoved_out = mv.len() as u32;
     Ok(())
@@ -127,13 +110,7 @@ pub(crate) fn sift_rs_f2b_plain_meas_leaf(
     is_plain_measure_leaf(leaf, member_leaf, time_leaf, excl_leaf, rl, dl)
 }
 fn ext_slice_to_refs(sl: &[CScopeChunkExtent]) -> Vec<CowExtentRef> {
-    sl.iter()
-        .map(|e| CowExtentRef {
-            chunk_gen: e.chunk_gen,
-            len: e.len,
-            header_blk: e.header_blk,
-        })
-        .collect()
+    sl.iter().map(|e| CowExtentRef { chunk_gen: e.chunk_gen, len: e.len, header_blk: e.header_blk }).collect()
 }
 pub(crate) fn sift_rs_f2b_cow_unretained_extents(
     extents: &[CScopeChunkExtent],
@@ -149,11 +126,7 @@ pub(crate) fn sift_rs_f2b_cow_unretained_extents(
     let ev = ext_slice_to_refs(ex);
     let kv = ext_slice_to_refs(kp);
     let drop = cow_select_unretained_extents(&ev, &kv, owned_only, owner_gen, part_gen, first_gen);
-    let ptr_out = if drop.is_empty() {
-        ptr::null_mut()
-    } else {
-        alloc_copy_host(&drop)?
-    };
+    let ptr_out = if drop.is_empty() { ptr::null_mut() } else { alloc_copy_host(&drop)? };
     *idx_out = ptr_out;
     *nidx_out = drop.len() as u32;
     Ok(())
@@ -184,20 +157,9 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
             opt_slice(force_pids, nfp as usize),
         );
         let plan = plan_v3_partition_scan(&pds, &mrs, fp_sl, l2_only, max_part_gen);
-        let batches: Vec<V3ReadBatchC> = plan
-            .read_batches
-            .iter()
-            .map(|&(off, cnt)| V3ReadBatchC {
-                runs_off: off,
-                runs_cnt: cnt,
-                pad: 0,
-            })
-            .collect();
-        let bptr = if batches.is_empty() {
-            ptr::null_mut()
-        } else {
-            alloc_copy_host(&batches)?
-        };
+        let batches: Vec<V3ReadBatchC> =
+            plan.read_batches.iter().map(|&(off, cnt)| V3ReadBatchC { runs_off: off, runs_cnt: cnt, pad: 0 }).collect();
+        let bptr = if batches.is_empty() { ptr::null_mut() } else { alloc_copy_host(&batches)? };
         if nmr > 0 {
             opt_slice_mut(mr_dirty_out, nmr as usize).copy_from_slice(&plan.mr_dirty);
         }
@@ -239,14 +201,7 @@ pub(crate) unsafe fn sift_rs_f2b_obj_from_meta_flat(
     flat_out: *mut CSiftScopeMemberKey,
 ) -> u64 {
     unsafe {
-        let (lm, lo, lord, lk, ch, op) = (
-            live_members,
-            live_offsets,
-            live_ords,
-            live_keys,
-            changed_sorted,
-            old_pairs,
-        );
+        let (lm, lo, lord, lk, ch, op) = (live_members, live_offsets, live_ords, live_keys, changed_sorted, old_pairs);
         let op_t: Vec<(i64, i64)> = op.iter().map(|p| (p.member, p.key)).collect();
         let flat = build_obj_from_meta_flat(lm, lo, lord, lk, ch, &op_t);
         if !flat.is_empty() {
@@ -302,11 +257,7 @@ pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
             members_query,
             r_member,
             r_member_null,
-            if r_excluded.is_null() {
-                None
-            } else {
-                Some(opt_slice(r_excluded, nr))
-            },
+            if r_excluded.is_null() { None } else { Some(opt_slice(r_excluded, nr)) },
             gone_sorted,
         );
         let (sm, rw, ow) = match_granule_member_batch(mq, rm, rmn, rex, gn);

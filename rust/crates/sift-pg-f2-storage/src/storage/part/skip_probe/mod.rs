@@ -1,26 +1,24 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{
     CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
-    sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_current_mcxt,
-    sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section, sift_f2d_pred_i64_set_try,
-    sift_f2d_undecided,
+    sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try,
+    sift_f2d_part_section, sift_f2d_pred_i64_set_try, sift_f2d_undecided,
 };
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
-    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN,
-    SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS,
-    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
-    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE,
-    SIFT_COL_CMP_SUFFIX, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ,
+    SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE,
+    SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
+    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE, SIFT_COL_CMP_SUFFIX,
+    SIFT_COLS_INT, SIFT_COLS_STR,
 };
 use sift_abi::{HostMemCtx, HostRel};
 use sift_granule::skip::{
-    SKIP_BLOOM_MAX_PROBES, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_MAGIC,
-    SKIP_NKINDS, SKIP_SPAN, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipKind, skip_hash_bytes,
-    skip_hash_i64, skip_hash_trigram, skip_trigram,
+    SKIP_BLOOM_MAX_PROBES, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_MAGIC, SKIP_NKINDS, SKIP_SPAN,
+    SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipKind, skip_hash_bytes, skip_hash_i64, skip_hash_trigram,
+    skip_trigram,
 };
 use sift_sketches::{SBBF_BLOCK_BYTES, SbbfView};
 const SKIP_SPAN_SLOTS: usize = 4;
@@ -103,13 +101,8 @@ const fn colop_is_ext(op: i32) -> bool {
 }
 #[inline]
 const fn colop_scans(op: i32) -> bool {
-    matches!(
-        op as u32,
-        SIFT_COL_CMP_CONTAINS
-            | SIFT_COL_CMP_NOTCONTAINS
-            | SIFT_COL_CMP_ICONTAINS
-            | SIFT_COL_CMP_SUFFIX
-    ) || colop_is_ext(op)
+    matches!(op as u32, SIFT_COL_CMP_CONTAINS | SIFT_COL_CMP_NOTCONTAINS | SIFT_COL_CMP_ICONTAINS | SIFT_COL_CMP_SUFFIX)
+        || colop_is_ext(op)
 }
 #[inline]
 fn verdict_of(any: bool, all: bool, no_nulls: bool) -> c_int {
@@ -138,24 +131,15 @@ fn int_holds(p: &CColPred, v: i64) -> bool {
 }
 fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
     let p = unsafe { &*q.p };
-    let c = if p.nvals > 0 && !p.vals.is_null() {
-        unsafe { (&*p.vals).v_bits as i64 }
-    } else {
-        0
-    };
+    let c = if p.nvals > 0 && !p.vals.is_null() { unsafe { (&*p.vals).v_bits as i64 } } else { 0 };
     match p.op as u32 {
         SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE => {
             let diff = (c as u64).wrapping_sub(base as u64);
             let hit = if diff < SKIP_SPAN { 1u64 << diff } else { 0 };
-            if p.op == (SIFT_COL_CMP_EQ as i32) {
-                hit
-            } else {
-                !hit
-            }
+            if p.op == (SIFT_COL_CMP_EQ as i32) { hit } else { !hit }
         }
         SIFT_COL_CMP_LT | SIFT_COL_CMP_GE | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT => {
-            let incl =
-                u64::from(p.op == (SIFT_COL_CMP_LE as i32) || p.op == (SIFT_COL_CMP_GT as i32));
+            let incl = u64::from(p.op == (SIFT_COL_CMP_LE as i32) || p.op == (SIFT_COL_CMP_GT as i32));
             let d = (c as u64).wrapping_sub(base as u64);
             let hit = if c < base {
                 0
@@ -163,17 +147,9 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
                 !0u64
             } else {
                 let n = d + incl;
-                if n >= SKIP_SPAN {
-                    !0u64
-                } else {
-                    (1u64 << n) - 1
-                }
+                if n >= SKIP_SPAN { !0u64 } else { (1u64 << n) - 1 }
             };
-            if p.op == (SIFT_COL_CMP_LT as i32) || p.op == (SIFT_COL_CMP_LE as i32) {
-                hit
-            } else {
-                !hit
-            }
+            if p.op == (SIFT_COL_CMP_LT as i32) || p.op == (SIFT_COL_CMP_LE as i32) { hit } else { !hit }
         }
         _ => {
             let ivals = unsafe { sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize) };
@@ -186,11 +162,7 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
                 }
                 hit |= 1u64 << diff;
             }
-            if p.op == (SIFT_COL_CMP_IN as i32) {
-                hit
-            } else {
-                !hit
-            }
+            if p.op == (SIFT_COL_CMP_IN as i32) { hit } else { !hit }
         }
     }
 }
@@ -203,12 +175,8 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                 if pay.len() != 16 {
                     return SIFT_SKIP_MAY_MATCH;
                 }
-                let base = i64::from_le_bytes([
-                    pay[0], pay[1], pay[2], pay[3], pay[4], pay[5], pay[6], pay[7],
-                ]);
-                let bits = u64::from_le_bytes([
-                    pay[8], pay[9], pay[10], pay[11], pay[12], pay[13], pay[14], pay[15],
-                ]);
+                let base = i64::from_le_bytes([pay[0], pay[1], pay[2], pay[3], pay[4], pay[5], pay[6], pay[7]]);
+                let bits = u64::from_le_bytes([pay[8], pay[9], pay[10], pay[11], pay[12], pay[13], pay[14], pay[15]]);
                 let hold = bitset_hold(q, base);
                 verdict_of((bits & hold) != 0, (bits & !hold) == 0, no_nulls)
             }
@@ -221,8 +189,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                     return SIFT_SKIP_MAY_MATCH;
                 }
                 if q.is_int {
-                    let set_op =
-                        p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
+                    let set_op = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
                     let ivals = if q.ivals.is_null() {
                         &[]
                     } else {
@@ -300,11 +267,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                     ]);
                     if (i as u32) < dc.nwords64 {
                         let yes = *dc.bits.add(i);
-                        let maybe = if dc.maybe_bits.is_null() {
-                            0
-                        } else {
-                            *dc.maybe_bits.add(i)
-                        };
+                        let maybe = if dc.maybe_bits.is_null() { 0 } else { *dc.maybe_bits.add(i) };
                         any |= w & (yes | maybe);
                         rest |= w & !yes;
                     } else {
@@ -328,11 +291,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                 };
                 if d.kind == 4 {
                     let qh = sift_pg_base::guard::opt_slice(q.hashes, q.nhashes as usize);
-                    if view.probe_any(qh) {
-                        SIFT_SKIP_MAY_MATCH
-                    } else {
-                        SIFT_SKIP_PRUNE
-                    }
+                    if view.probe_any(qh) { SIFT_SKIP_MAY_MATCH } else { SIFT_SKIP_PRUNE }
                 } else if view.probe_all(&q.tri[..q.ntri as usize]) {
                     SIFT_SKIP_MAY_MATCH
                 } else {
@@ -357,12 +316,9 @@ pub unsafe fn sift_rs_skip_open(
         let sr = *sec;
         let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
         if sr.len < hdr_sz {
-            return Err(corrupt_err(
-                "The skipping indexes of the part are shorter than their header.",
-            ));
+            return Err(corrupt_err("The skipping indexes of the part are shorter than their header."));
         }
-        let r = pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipReader>(), true)
-            .cast::<CSkipReader>();
+        let r = pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipReader>(), true).cast::<CSkipReader>();
         if r.is_null() {
             return Err(oom_err());
         }
@@ -381,14 +337,8 @@ pub unsafe fn sift_rs_skip_open(
         let ng = phdr.ngranules;
         let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
         let hdr_end = hdr_sz + u64::from(rr.h.nentries) * desc_sz;
-        if rr.h.magic != SKIP_MAGIC
-            || rr.h.version != SKIP_VERSION
-            || rr.h.ngranules != ng
-            || sr.len < hdr_end
-        {
-            return Err(corrupt_err(
-                "The skipping indexes of the part do not describe its granules.",
-            ));
+        if rr.h.magic != SKIP_MAGIC || rr.h.version != SKIP_VERSION || rr.h.ngranules != ng || sr.len < hdr_end {
+            return Err(corrupt_err("The skipping indexes of the part do not describe its granules."));
         }
         if rr.h.nentries == 0 {
             pg_free(r.cast::<u8>());
@@ -396,12 +346,7 @@ pub unsafe fn sift_rs_skip_open(
         }
         let ne = rr.h.nentries as usize;
         rr.desc = pg_alloc(ptr::null_mut(), ne * (desc_sz as usize), false).cast::<SkipColDesc>();
-        rr.meta = pg_alloc(
-            ptr::null_mut(),
-            ne * core::mem::size_of::<EntryMeta>(),
-            true,
-        )
-        .cast::<EntryMeta>();
+        rr.meta = pg_alloc(ptr::null_mut(), ne * core::mem::size_of::<EntryMeta>(), true).cast::<EntryMeta>();
         if rr.desc.is_null() || rr.meta.is_null() {
             return Err(oom_err());
         }
@@ -423,9 +368,7 @@ pub unsafe fn sift_rs_skip_open(
                 || u64::from(d.meta_off) + meta_sz > u64::from(d.data_off)
                 || u64::from(d.data_off) > sr.len
             {
-                return Err(corrupt_err(
-                    "An entry of the skipping indexes of the part lies outside it.",
-                ));
+                return Err(corrupt_err("An entry of the skipping indexes of the part lies outside it."));
             }
         }
         *out_reader = r;
@@ -496,8 +439,7 @@ pub unsafe fn sift_rs_skip_check(
                         let from = off_buf[i];
                         let to = off_buf[i + 1];
                         let gi = at + (i as u64);
-                        if fl != SKIP_GRAN_PRESENT && fl != SKIP_GRAN_EMPTY && fl != SKIP_GRAN_NONE
-                        {
+                        if fl != SKIP_GRAN_PRESENT && fl != SKIP_GRAN_EMPTY && fl != SKIP_GRAN_NONE {
                             return Err(corrupt_err(format!(
                                 "An entry of the skipping indexes of the part has invalid flag {fl} at granule {gi}."
                             )));
@@ -521,9 +463,7 @@ pub unsafe fn sift_rs_skip_check(
                     last_off = off_buf[n];
                 }
                 if u64::from(d.data_off) + u64::from(last_off) > rr.sec.len {
-                    return Err(corrupt_err(
-                        "An entry of the skipping indexes of the part extends past its section.",
-                    ));
+                    return Err(corrupt_err("An entry of the skipping indexes of the part extends past its section."));
                 }
             }
             Ok(())

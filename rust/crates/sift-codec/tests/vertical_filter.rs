@@ -1,6 +1,4 @@
-use sift_codec::kernels::{
-    cc_words, filter_vertical_rows, pack32, unpack_range32_bytes, unpack32_bytes_u32,
-};
+use sift_codec::kernels::{cc_words, filter_vertical_rows, pack32, unpack_range32_bytes, unpack32_bytes_u32};
 
 #[test]
 fn packed_filters_match_scalar_for_every_width_and_tail() {
@@ -8,9 +6,7 @@ fn packed_filters_match_scalar_for_every_width_and_tail() {
         let mask = ((1u64 << width) - 1) as u32;
         for rows in 1..=33 {
             let n = rows * 32;
-            let values: Vec<_> = (0..n)
-                .map(|i: u32| i.wrapping_mul(0x9e37_79b9) & mask)
-                .collect();
+            let values: Vec<_> = (0..n).map(|i: u32| i.wrapping_mul(0x9e37_79b9) & mask).collect();
             let mut words = vec![0; cc_words(n, width)];
             pack32(&values, width, rows, &mut words);
             let bytes: Vec<_> = words.into_iter().flat_map(u32::to_le_bytes).collect();

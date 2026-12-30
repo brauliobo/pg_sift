@@ -34,14 +34,9 @@ pub mod spill_plan;
 /// Default group-count threshold for escalating from single-level to 256-bucket two-level HT.
 pub const TWOLEVEL_THRESHOLD: usize = 98_304;
 
-pub use distinct::{
-    DICTSEEN_MAX_BYTES, DICTSEEN_MAX_CODES, DictSeen, DictSrc, DistinctKey, DistinctSet,
-};
-pub use hash::{
-    canon_f64_bits, du64_mix, du64_pair_hash, hash_bytes, hash_lenpfx, hash_radix, hash_salt, hash1,
-};
+pub use distinct::{DICTSEEN_MAX_BYTES, DICTSEEN_MAX_CODES, DictSeen, DictSrc, DistinctKey, DistinctSet};
+pub use hash::{canon_f64_bits, du64_mix, du64_pair_hash, hash_bytes, hash_lenpfx, hash_radix, hash_salt, hash1};
 pub use salted::{
-    CTRL_EMPTY, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig, InlineKey16, SaltedHt,
-    UpsertOutcome,
+    CTRL_EMPTY, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig, InlineKey16, SaltedHt, UpsertOutcome,
 };
 pub use spill::{MemSpillStore, SpillFile, SpillStore};

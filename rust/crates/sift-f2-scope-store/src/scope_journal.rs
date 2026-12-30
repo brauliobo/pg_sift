@@ -28,9 +28,8 @@ pub fn merge_two_path_changed(
     cap: u32,
     via_added: bool,
 ) -> Option<MergedChangedMembers> {
-    let mut seen: HashSet<i64> = HashSet::with_capacity(
-        (k0_keys.len() + k2_keys.len() + grouped_members.len()).min(cap as usize),
-    );
+    let mut seen: HashSet<i64> =
+        HashSet::with_capacity((k0_keys.len() + k2_keys.len() + grouped_members.len()).min(cap as usize));
     let mut grouped: HashSet<i64> = HashSet::with_capacity(grouped_members.len());
     let mut members: Vec<i64> = Vec::new();
     let cap_usize = cap as usize;
@@ -80,11 +79,7 @@ pub fn merge_two_path_changed(
         kept[i] = !grouped.contains(&m) && (!from_0 || k0_kept[a]) && (!from_2 || k2_kept[b]);
     }
 
-    Some(MergedChangedMembers {
-        keys: members,
-        kept,
-        added,
-    })
+    Some(MergedChangedMembers { keys: members, kept, added })
 }
 
 /// Sorts journal lock requests by `(rel_oid, jidx_oid, decl_ord)` and returns
@@ -136,9 +131,7 @@ pub struct PendingJournalState {
 
 impl PendingJournalState {
     pub const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+        Self { entries: Vec::new() }
     }
 
     pub fn add(&mut self, index_oid: u32, subxid: u32) {
@@ -240,12 +233,7 @@ pub fn plan_journal_fill(
         0
     };
     let work_kb = maint_kb / (indkeys.len() as i32 + 1);
-    JournalFillPlan {
-        attrs,
-        lanes,
-        workers,
-        work_kb,
-    }
+    JournalFillPlan { attrs, lanes, workers, work_kb }
 }
 
 /// Computes the starting block number for parallel journal validation worker `worker`

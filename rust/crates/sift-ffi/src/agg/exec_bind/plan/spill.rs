@@ -3,13 +3,9 @@ pub const PLAN_SPILL: PlanSpillHooks = PlanSpillHooks {
     #[cfg(feature = "host-pg")]
     sift_genkey_free: |a0| unsafe { crate::agg::plan::spill::ht::sift_genkey_free(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_genkey_intern: |a0, a1| unsafe {
-        crate::agg::plan::spill::ht::sift_genkey_intern(a0.cast(), a1)
-    },
+    sift_genkey_intern: |a0, a1| unsafe { crate::agg::plan::spill::ht::sift_genkey_intern(a0.cast(), a1) },
     #[cfg(feature = "host-pg")]
-    sift_genkey_new: |a0, a1, a2| unsafe {
-        crate::agg::plan::spill::ht::sift_genkey_new(a0, a1, a2).cast()
-    },
+    sift_genkey_new: |a0, a1, a2| unsafe { crate::agg::plan::spill::ht::sift_genkey_new(a0, a1, a2).cast() },
     #[cfg(feature = "host-pg")]
     sift_genkey_supported: crate::agg::plan::spill::ht::sift_genkey_supported,
     #[cfg(feature = "host-pg")]

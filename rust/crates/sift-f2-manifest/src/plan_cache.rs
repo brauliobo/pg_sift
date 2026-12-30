@@ -123,13 +123,7 @@ impl PlanCardLifecycle {
             }
             let id = SnapId(self.next_id);
             if let Entry::Vacant(slot) = self.snaps.entry(id) {
-                slot.insert(SnapEntry {
-                    snap_cx,
-                    pins: 0,
-                    retired: false,
-                    card_cx: None,
-                    retired_cards: Vec::new(),
-                });
+                slot.insert(SnapEntry { snap_cx, pins: 0, retired: false, card_cx: None, retired_cards: Vec::new() });
                 return id;
             }
         }
@@ -176,12 +170,7 @@ impl PlanCardLifecycle {
             return UnpinResult {
                 deleted: true,
                 became_unpinned_live: false,
-                state: SnapViewState {
-                    pins: 0,
-                    retired: true,
-                    card_cx: None,
-                    first_retired_card: None,
-                },
+                state: SnapViewState { pins: 0, retired: true, card_cx: None, first_retired_card: None },
                 actions,
             };
         }
@@ -191,12 +180,7 @@ impl PlanCardLifecycle {
         for cid in drained {
             self.release_card_ref(cid, true, &mut actions);
         }
-        UnpinResult {
-            deleted: false,
-            became_unpinned_live: true,
-            state,
-            actions,
-        }
+        UnpinResult { deleted: false, became_unpinned_live: true, state, actions }
     }
 
     /// Marks a snapshot live (inserted or reinserted into the cache table).
@@ -237,24 +221,14 @@ impl PlanCardLifecycle {
         };
         entry.retired = true;
         if entry.pins > 0 {
-            return RetireResult {
-                deleted: false,
-                still_pinned: true,
-                state: entry.view_state(),
-                actions: Vec::new(),
-            };
+            return RetireResult { deleted: false, still_pinned: true, state: entry.view_state(), actions: Vec::new() };
         }
         let mut actions = Vec::new();
         self.destroy_snapshot_entry(snap_id, &mut actions);
         RetireResult {
             deleted: true,
             still_pinned: false,
-            state: SnapViewState {
-                pins: 0,
-                retired: true,
-                card_cx: None,
-                first_retired_card: None,
-            },
+            state: SnapViewState { pins: 0, retired: true, card_cx: None, first_retired_card: None },
             actions,
         }
     }
@@ -263,11 +237,7 @@ impl PlanCardLifecycle {
     ///
     /// Guarantees by construction that if `pins >= 1`, any replaced `card_cx` is
     /// deferred to `retired_cards` and NEVER deleted until `pins` reaches `0`.
-    pub fn replace_card(
-        &mut self,
-        snap_id: SnapId,
-        new_card: Option<CtxId>,
-    ) -> (SnapViewState, Vec<CtxAction>) {
+    pub fn replace_card(&mut self, snap_id: SnapId, new_card: Option<CtxId>) -> (SnapViewState, Vec<CtxAction>) {
         let mut actions = Vec::new();
         let Some(entry) = self.snaps.get_mut(&snap_id) else {
             return (SnapViewState::default(), actions);
@@ -291,14 +261,8 @@ impl PlanCardLifecycle {
         let state = entry.view_state();
 
         if let Some(new_id) = new_card {
-            actions.push(CtxAction::AdoptInto {
-                child: new_id,
-                parent: snap_cx,
-            });
-            let card = self.cards.entry(new_id).or_insert(CardCtxState {
-                refs: 0,
-                detached: false,
-            });
+            actions.push(CtxAction::AdoptInto { child: new_id, parent: snap_cx });
+            let card = self.cards.entry(new_id).or_insert(CardCtxState { refs: 0, detached: false });
             card.refs = card.refs.saturating_add(1);
         }
         if let Some(old_id) = deferred_old {
@@ -329,16 +293,10 @@ impl PlanCardLifecycle {
         }
 
         let mut actions = Vec::new();
-        let card = self.cards.entry(src_card).or_insert(CardCtxState {
-            refs: 1,
-            detached: false,
-        });
+        let card = self.cards.entry(src_card).or_insert(CardCtxState { refs: 1, detached: false });
         if !card.detached {
             card.detached = true;
-            actions.push(CtxAction::AdoptInto {
-                child: src_card,
-                parent: shared_parent,
-            });
+            actions.push(CtxAction::AdoptInto { child: src_card, parent: shared_parent });
         }
         card.refs = card.refs.saturating_add(1);
 
@@ -390,11 +348,8 @@ impl PlanCardLifecycle {
     /// Drops every unpinned live snapshot (`DISCARD ALL` / `sift_plan_cache_evict_all`),
     /// leaving all pinned snapshots untouched.
     pub fn discard_all(&mut self) -> Vec<CtxAction> {
-        let mut targets: Vec<SnapId> = self
-            .snaps
-            .iter()
-            .filter_map(|(&id, e)| (!e.retired && e.pins == 0).then_some(id))
-            .collect();
+        let mut targets: Vec<SnapId> =
+            self.snaps.iter().filter_map(|(&id, e)| (!e.retired && e.pins == 0).then_some(id)).collect();
         targets.sort_unstable();
         let mut actions = Vec::new();
         for id in targets {

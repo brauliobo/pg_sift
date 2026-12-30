@@ -1,12 +1,10 @@
 pub use crate::abi::consts::SIFT_STAR_MAX_PAY;
 use crate::plan::consts::END_TIMESTAMP;
 pub use crate::plan::consts::{
-    MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI,
-    SAGG_J_RIGHT_EQUI, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
+    MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI,
+    SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
-pub use crate::plan::consts::{
-    SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SSC_INT, SSC_STR, SSP_EXACT,
-};
+pub use crate::plan::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SSC_INT, SSC_STR, SSP_EXACT};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -115,14 +113,7 @@ pub const fn maxalign(len: u64) -> u64 {
 }
 #[inline]
 pub const fn star_period(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_RANGE_SMALL
-            | SAGG_J_RANGE_SEMI
-            | SAGG_J_RANGE_ANTI
-            | SAGG_J_RANGE_RIGHT
-            | SAGG_J_RANGE_LEFT
-    )
+    matches!(mode, SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI | SAGG_J_RANGE_RIGHT | SAGG_J_RANGE_LEFT)
 }
 #[inline]
 pub const fn star_anti(mode: u32) -> bool {
@@ -130,24 +121,15 @@ pub const fn star_anti(mode: u32) -> bool {
 }
 #[inline]
 pub const fn star_preserves_dim(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
+    matches!(mode, SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI)
 }
 #[inline]
 pub const fn star_filters(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI
-    )
+    matches!(m, SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI)
 }
 #[inline]
 pub const fn star_keeps_fact(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_LEFT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_LEFT
-    )
+    matches!(mode, SAGG_J_LEFT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_LEFT)
 }
 #[inline]
 pub const fn star_is_left(sh: &CSiftStarShape) -> bool {
@@ -166,11 +148,7 @@ pub const fn star_dense_shape(sh: &CSiftStarShape) -> bool {
 }
 #[inline]
 pub const fn star_pay_width(sh: &CSiftStarShape, pay: usize) -> u32 {
-    if sh.pcls[pay] == SSC_INT && sh.pwidth[pay] != 0 {
-        sh.pwidth[pay] as u32
-    } else {
-        8
-    }
+    if sh.pcls[pay] == SSC_INT && sh.pwidth[pay] != 0 { sh.pwidth[pay] as u32 } else { 8 }
 }
 #[inline]
 pub const fn star_bitmap_bytes(bits: u64) -> u64 {
@@ -216,9 +194,7 @@ pub const fn star_date_to_ts_key(d: i32) -> i64 {
     if d == DATEVAL_NOEND {
         return DT_NOEND;
     }
-    if d < DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE
-        || d >= TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE
-    {
+    if d < DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE || d >= TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE {
         return END_TIMESTAMP;
     }
     (d as i64) * USECS_PER_DAY
@@ -246,11 +222,7 @@ pub unsafe fn star_dense_has(d: &CSiftStarDim, s: u64) -> bool {
 #[inline]
 pub unsafe fn star_dense_row(d: &CSiftStarDim, k: i64) -> u32 {
     let s = (k as u64).wrapping_sub(d.dbase as u64);
-    if s < u64::from(d.dcap) && unsafe { star_dense_has(d, s) } {
-        (s as u32) + 1
-    } else {
-        0
-    }
+    if s < u64::from(d.dcap) && unsafe { star_dense_has(d, s) } { (s as u32) + 1 } else { 0 }
 }
 #[inline]
 pub unsafe fn star_dense_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
@@ -401,11 +373,7 @@ pub unsafe fn sift_star_dim_flat_write(d: &CSiftStarDim, dst: *mut c_char) {
                 return;
             }
             {
-                sift_pg_base::guard::copy_opt(
-                    (*field).cast::<u8>(),
-                    dst.cast::<u8>().add(at as usize),
-                    len as usize,
-                );
+                sift_pg_base::guard::copy_opt((*field).cast::<u8>(), dst.cast::<u8>().add(at as usize), len as usize);
             }
             *field = ((at as usize) as *mut u8).cast();
             at += maxalign(len);

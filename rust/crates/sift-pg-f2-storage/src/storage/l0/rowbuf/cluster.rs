@@ -7,8 +7,7 @@ use crate::f2::storage::abi::granule_gp::{
 use crate::f2::storage::common::col_f8_key;
 use crate::f2::storage::granule::enc::{chunk_put_impl, sb_free, sb_init};
 use crate::f2::storage::l0::rowbuf::{
-    CPartSpec, CRowBuf, SIFT_CHINT_ASTEXT, rowbuf_is_child, rowbuf_is_group,
-    sift_r3_rb_chunk_put_tids_try,
+    CPartSpec, CRowBuf, SIFT_CHINT_ASTEXT, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_chunk_put_tids_try,
 };
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_cmp_val;
@@ -16,15 +15,14 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 pub(super) use sift_f2_l0::cluster_order::{
-    ClusterKind, SIFT_CLUSTER_HASH_SLOTS, SIFT_CLUSTER_MAX_COLS, SIFT_CLUSTER_MAX_NDV,
-    SIFT_CLUSTER_MIN_ROWS, SIFT_CLUSTER_MIN_RUN, SIFT_CLUSTER_MIN_SCORE,
-    SIFT_CLUSTER_MORTON_MIN_NDV, SIFT_CLUSTER_MORTON_SAMPLE, SIFT_CLUSTER_MORTON3_MAX,
-    SIFT_CLUSTER_PROBES, SIFT_CLUSTER_PRUNE_WEIGHT, SIFT_CLUSTER_RANKS, SIFT_CLUSTER_REPROBE,
+    ClusterKind, SIFT_CLUSTER_HASH_SLOTS, SIFT_CLUSTER_MAX_COLS, SIFT_CLUSTER_MAX_NDV, SIFT_CLUSTER_MIN_ROWS,
+    SIFT_CLUSTER_MIN_RUN, SIFT_CLUSTER_MIN_SCORE, SIFT_CLUSTER_MORTON_MIN_NDV, SIFT_CLUSTER_MORTON_SAMPLE,
+    SIFT_CLUSTER_MORTON3_MAX, SIFT_CLUSTER_PROBES, SIFT_CLUSTER_PRUNE_WEIGHT, SIFT_CLUSTER_RANKS, SIFT_CLUSTER_REPROBE,
     SIFT_CLUSTER_SAMPLE,
 };
 use sift_f2_l0::cluster_order::{
-    ClusterOrderPlan, ClusterRows, compute_group_stats, encode_morton_positions, hilbert_pos,
-    perm_change_flags, sample_rank_scaled_val,
+    ClusterOrderPlan, ClusterRows, compute_group_stats, encode_morton_positions, hilbert_pos, perm_change_flags,
+    sample_rank_scaled_val,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -106,18 +104,9 @@ impl ClusterRows for RowBufView<'_> {
 }
 
 pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) {
-    let view = RowBufView {
-        rb: p.rb,
-        spec: p.spec,
-    };
-    let plan = ClusterOrderPlan {
-        kind: p.kind,
-        ncols: p.ncols,
-        g0: p.g0,
-        cols: p.cols,
-        hilbert: p.hilbert,
-        morton: p.morton,
-    };
+    let view = RowBufView { rb: p.rb, spec: p.spec };
+    let plan =
+        ClusterOrderPlan { kind: p.kind, ncols: p.ncols, g0: p.g0, cols: p.cols, hilbert: p.hilbert, morton: p.morton };
     plan.order_rows(&view, perm, limit);
 }
 
@@ -169,14 +158,11 @@ fn clusterable(rb: &CRowBuf, spec: &CPartSpec, c: usize) -> bool {
         if rowbuf_is_child(rb, c)
             || rowbuf_is_group(rb, c)
             || (!spec.hints.is_null()
-                && (opt_slice(spec.hints, rb.ncols as usize)[c] & !SIFT_CHINT_ASTEXT)
-                    == SIFT_CHINT_UUID)
+                && (opt_slice(spec.hints, rb.ncols as usize)[c] & !SIFT_CHINT_ASTEXT) == SIFT_CHINT_UUID)
         {
             return false;
         }
-        !opt_slice(spec.sort_cols, spec.nsort as usize)
-            .iter()
-            .any(|&col| usize::from(col) == c)
+        !opt_slice(spec.sort_cols, spec.nsort as usize).iter().any(|&col| usize::from(col) == c)
     }
 }
 
@@ -243,11 +229,7 @@ fn sample_rank_scaled(rb: &CRowBuf, c: usize, r: usize, sample: &[i64], max_rank
     sample_rank_scaled_val(is_null, v, sample, max_rank)
 }
 
-pub(super) fn curve_cols(
-    rb: &CRowBuf,
-    spec: &CPartSpec,
-    cols: &mut [usize; SIFT_CLUSTER_MAX_COLS],
-) -> bool {
+pub(super) fn curve_cols(rb: &CRowBuf, spec: &CPartSpec, cols: &mut [usize; SIFT_CLUSTER_MAX_COLS]) -> bool {
     let mut k = 0;
     for pass in 0..2 {
         for c in 0..rb.ncols as usize {
@@ -329,11 +311,7 @@ pub(super) fn morton_cols(
                 k - 1
             };
             while j > 0 {
-                let better = if tm {
-                    !is_time[j - 1]
-                } else {
-                    !is_time[j - 1] && d > ndv[j - 1]
-                };
+                let better = if tm { !is_time[j - 1] } else { !is_time[j - 1] && d > ndv[j - 1] };
                 if !better {
                     break;
                 }
@@ -350,11 +328,7 @@ pub(super) fn morton_cols(
     }
 }
 
-pub(super) fn morton_positions(
-    rb: &CRowBuf,
-    cols: &[usize],
-    max_rank: u32,
-) -> (Vec<u64>, Vec<u32>) {
+pub(super) fn morton_positions(rb: &CRowBuf, cols: &[usize], max_rank: u32) -> (Vec<u64>, Vec<u32>) {
     let n = rb.n as usize;
     let sn = n.min(SIFT_CLUSTER_MORTON_SAMPLE);
     let ncols = cols.len();
@@ -436,13 +410,7 @@ pub(super) fn measure_cols(
             framed_large: false,
             _pad: [0; 6],
         };
-        let mut s = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
+        let mut s = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         sb_init(&mut s)?;
         let res: Result<u64, SiftError> = (|| {
             let mut tid = vec![0u64; n];
@@ -477,13 +445,9 @@ pub(super) fn measure_cols(
                         slen[i] = column(rb, rb.slen, c)[r];
                     }
                 }
-                let raw_h = if !spec.hints.is_null() {
-                    opt_slice(spec.hints, rb.ncols as usize)[c]
-                } else {
-                    SIFT_CHINT_AUTO
-                };
-                let key_leaf =
-                    !spec.key_leaf.is_null() && opt_slice(spec.key_leaf, rb.ncols as usize)[c];
+                let raw_h =
+                    if !spec.hints.is_null() { opt_slice(spec.hints, rb.ncols as usize)[c] } else { SIFT_CHINT_AUTO };
+                let key_leaf = !spec.key_leaf.is_null() && opt_slice(spec.key_leaf, rb.ncols as usize)[c];
                 let col = CColIn {
                     kind,
                     _pad0: 0,
@@ -495,11 +459,7 @@ pub(super) fn measure_cols(
                     tag: ptr::null(),
                     hint: raw_h & !SIFT_CHINT_ASTEXT,
                     _pad1: u8::from(key_leaf),
-                    scale: if !spec.scales.is_null() {
-                        opt_slice(spec.scales, rb.ncols as usize)[c] as i8
-                    } else {
-                        0
-                    },
+                    scale: if !spec.scales.is_null() { opt_slice(spec.scales, rb.ncols as usize)[c] as i8 } else { 0 },
                     _pad2: 0,
                     group1: 0,
                     _pad3: 0,
@@ -525,12 +485,7 @@ pub(super) fn group_stats(rb: &CRowBuf, spec: &CPartSpec) -> (usize, usize, usiz
     compute_group_stats(rb.n as usize, |a, b| same_group(rb, spec, a, b))
 }
 
-pub(super) fn perm_apply(
-    rb: &mut CRowBuf,
-    perm: &[c_int],
-    g0: usize,
-    cross_out: *mut bool,
-) -> bool {
+pub(super) fn perm_apply(rb: &mut CRowBuf, perm: &[c_int], g0: usize, cross_out: *mut bool) -> bool {
     let (any_moved, cross) = perm_change_flags(perm, g0);
     unsafe {
         if any_moved {

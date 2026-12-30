@@ -1,25 +1,18 @@
 use crate::f2::cube::abi::{
-    SiftScopeGranHeadC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC,
-    SiftScopeMonthBucketC, SiftScopePartMapEntryC, SiftScopeReadMaskC, SiftScopeSpanC,
-    sift_f2a_gran_source_head, sift_f2a_meta_rmask_counts, sift_f2a_monthmap_bucket_granules,
-    sift_f2a_monthmap_buckets, sift_f2a_monthmap_ngranules, sift_f2a_monthmap_nmonths,
-    sift_f2a_scope_l2_find, sift_f2a_scope_node_at, sift_f2a_scope_node_refs,
+    SiftScopeGranHeadC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMonthBucketC,
+    SiftScopePartMapEntryC, SiftScopeReadMaskC, SiftScopeSpanC, sift_f2a_gran_source_head, sift_f2a_meta_rmask_counts,
+    sift_f2a_monthmap_bucket_granules, sift_f2a_monthmap_buckets, sift_f2a_monthmap_ngranules,
+    sift_f2a_monthmap_nmonths, sift_f2a_scope_l2_find, sift_f2a_scope_node_at, sift_f2a_scope_node_refs,
     sift_f2a_scope_part_at, sift_f2a_scope_root_at,
 };
 use crate::f2::cube::palloc;
 use core::mem::size_of;
 use sift_f2_cube::read_mask::{
-    ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rmask_want_span, rmask_words,
-    sorted_members_hit,
+    ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rmask_want_span, rmask_words, sorted_members_hit,
 };
 #[inline]
 const fn to_span(s: &SiftScopeSpanC) -> ScopeTimeSpan {
-    ScopeTimeSpan {
-        all: s.all,
-        hi_open: s.hi_open,
-        lo: s.lo,
-        hi: s.hi,
-    }
+    ScopeTimeSpan { all: s.all, hi_open: s.hi_open, lo: s.lo, hi: s.hi }
 }
 unsafe fn mark_months(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -35,10 +28,7 @@ unsafe fn mark_months(
         let mut buckets = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
         let mut ords = vec![0u32; cap as usize];
         sift_f2a_monthmap_buckets(m, r, buckets.as_mut_ptr(), nmonths)?;
-        let (lo, hi) = span.month_bounds(
-            buckets[0].month_id,
-            buckets[(nmonths - 1) as usize].month_id,
-        );
+        let (lo, hi) = span.month_bounds(buckets[0].month_id, buckets[(nmonths - 1) as usize].month_id);
         for b in &buckets {
             if b.month_id < lo {
                 break;
@@ -83,8 +73,7 @@ unsafe fn mark_key(
             return Ok(());
         }
         if !span.is_empty() {
-            let mut refs: Vec<SiftScopeGranRefC> =
-                Vec::with_capacity((r.l1_count as usize * 64).max(64));
+            let mut refs: Vec<SiftScopeGranRefC> = Vec::with_capacity((r.l1_count as usize * 64).max(64));
             for i in 0..r.l1_count {
                 let mut nd = SiftScopeL1NodeC::default();
                 sift_f2a_scope_node_at(m, r.l1_first + i, &mut nd)?;
@@ -119,8 +108,7 @@ unsafe fn mark_changed(
                 if !span.all && (!h.time.has_min_max || !span.meets(h.time.min, h.time.max)) {
                     continue;
                 }
-                if !h.member.has_min_max || sorted_members_hit(changed, h.member.min, h.member.max)
-                {
+                if !h.member.has_min_max || sorted_members_hit(changed, h.member.min, h.member.max) {
                     rmask_set_bit(words, g);
                 }
             }
@@ -132,11 +120,7 @@ fn alloc_mask<'a>(total_granules: u64, out: &mut SiftScopeReadMaskC) -> &'a mut 
     let nw = rmask_words(total_granules);
     unsafe {
         let want = palloc(nw * size_of::<u64>(), true).cast::<u64>();
-        *out = SiftScopeReadMaskC {
-            n: total_granules as u32,
-            want,
-            kept: 0,
-        };
+        *out = SiftScopeReadMaskC { n: total_granules as u32, want, kept: 0 };
         sift_pg_base::guard::opt_slice_mut(want, nw)
     }
 }
@@ -159,11 +143,7 @@ unsafe fn mark_keys(
 }
 #[inline]
 unsafe fn opt_i64_slice<'a>(p: *const i64, n: u32) -> &'a [i64] {
-    if n == 0 || p.is_null() {
-        &[]
-    } else {
-        unsafe { sift_pg_base::guard::opt_slice(p, n as usize) }
-    }
+    if n == 0 || p.is_null() { &[] } else { unsafe { sift_pg_base::guard::opt_slice(p, n as usize) } }
 }
 unsafe fn prepare_rmask(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -187,12 +167,8 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
     out: *mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ((or, words, meta_nkeys, nparts), sp, ksl, csl) = (
-            prepare_rmask(m, &mut *out),
-            to_span(span),
-            opt_i64_slice(keys, nkeys),
-            opt_i64_slice(changed, nchanged),
-        );
+        let ((or, words, meta_nkeys, nparts), sp, ksl, csl) =
+            (prepare_rmask(m, &mut *out), to_span(span), opt_i64_slice(keys, nkeys), opt_i64_slice(changed, nchanged));
         if !ksl.is_empty() {
             mark_keys(m, ksl, sp, words)?;
         } else {
@@ -219,17 +195,9 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
     out: *mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let all = ScopeTimeSpan {
-            all: true,
-            hi_open: true,
-            lo: i64::MIN,
-            hi: 0,
-        };
-        let ((or, words, _meta_nkeys, nparts), ksl, msl) = (
-            prepare_rmask(m, &mut *out),
-            opt_i64_slice(keys, nkeys),
-            opt_i64_slice(members, nmembers),
-        );
+        let all = ScopeTimeSpan { all: true, hi_open: true, lo: i64::MIN, hi: 0 };
+        let ((or, words, _meta_nkeys, nparts), ksl, msl) =
+            (prepare_rmask(m, &mut *out), opt_i64_slice(keys, nkeys), opt_i64_slice(members, nmembers));
         if !ksl.is_empty() {
             mark_keys(m, ksl, all, words)?;
         }
@@ -240,17 +208,10 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rmask_want_span(
-    k: *const SiftScopeReadMaskC,
-    first: u32,
-    n: u32,
-) -> bool {
+pub(crate) unsafe fn sift_rmask_want_span(k: *const SiftScopeReadMaskC, first: u32, n: u32) -> bool {
     let (words, total) = unsafe {
         let kr = &*k;
-        (
-            sift_pg_base::guard::opt_slice(kr.want, rmask_words(u64::from(kr.n))),
-            kr.n,
-        )
+        (sift_pg_base::guard::opt_slice(kr.want, rmask_words(u64::from(kr.n))), kr.n)
     };
     rmask_want_span(words, total, first, n)
 }

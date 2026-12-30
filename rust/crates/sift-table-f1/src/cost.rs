@@ -25,16 +25,8 @@ pub fn window_distinct(stadistinct: f64, tuples: f64, has_stat: bool) -> f64 {
     if !has_stat {
         return window;
     }
-    let nd = if stadistinct < 0.0 {
-        -stadistinct * tuples
-    } else {
-        stadistinct
-    };
-    if nd <= 1.0 {
-        1.0
-    } else {
-        nd * (1.0 - (1.0 - 1.0 / nd).powf(window))
-    }
+    let nd = if stadistinct < 0.0 { -stadistinct * tuples } else { stadistinct };
+    if nd <= 1.0 { 1.0 } else { nd * (1.0 - (1.0 - 1.0 / nd).powf(window)) }
 }
 
 pub fn add_col_price(kind: u8, distinct: f64, block_us: &mut f64, fetch_us: &mut f64) {

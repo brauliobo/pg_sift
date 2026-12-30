@@ -3,8 +3,8 @@
 
 use crate::expr::{ExprIr, SortGroupIr};
 use crate::types::{
-    AdaptiveBranch, ExprId, HookStage, IdSet, IndexId, JoinType, PathCost, PgCostParams, PgNodeId,
-    PgRuntimeCaps, QualId, QueryFlags, RelId, RelIdSet, RteKind,
+    AdaptiveBranch, ExprId, HookStage, IdSet, IndexId, JoinType, PathCost, PgCostParams, PgNodeId, PgRuntimeCaps,
+    QualId, QueryFlags, RelId, RelIdSet, RteKind,
 };
 
 /// Unique key / unique index metadata extracted from PG catalogs.
@@ -368,11 +368,7 @@ impl QueryIr {
     }
 
     pub fn rel_by_rti(&self, rti: u32) -> Option<(RelId, &RelIr)> {
-        self.rels
-            .iter()
-            .enumerate()
-            .find(|(_, r)| r.rti == rti)
-            .map(|(i, r)| (RelId(i as u32), r))
+        self.rels.iter().enumerate().find(|(_, r)| r.rti == rti).map(|(i, r)| (RelId(i as u32), r))
     }
 
     pub fn expr(&self, id: ExprId) -> Option<&ExprIr> {
@@ -385,11 +381,7 @@ impl QueryIr {
 
     /// Returns the cheapest non-Sift normal path total cost, if any.
     pub fn cheapest_normal_cost(&self) -> Option<f64> {
-        self.existing_paths
-            .iter()
-            .filter(|p| !p.is_sift_path)
-            .map(|p| p.cost.total)
-            .reduce(f64::min)
+        self.existing_paths.iter().filter(|p| !p.is_sift_path).map(|p| p.cost.total).reduce(f64::min)
     }
 
     /// Resolves a constant integer `LIMIT` count if present.

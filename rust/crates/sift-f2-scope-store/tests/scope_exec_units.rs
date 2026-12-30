@@ -5,41 +5,39 @@ use std::collections::HashSet;
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CTREE_MAGIC, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
 use sift_f2_scope_store::ctree_flip_exec::{
-    CtreeChunkWire, CtreeHdrWire, P1DimCandidate, P1DimColStats, PackedRangeWire,
-    fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span, handoff_gen_stays,
-    select_p1_dim_candidates, validate_ctree_hdr_prefix,
+    CtreeChunkWire, CtreeHdrWire, P1DimCandidate, P1DimColStats, PackedRangeWire, fast_flip_find_meta_hdr_in_hraw,
+    fast_flip_inplace_span, handoff_gen_stays, select_p1_dim_candidates, validate_ctree_hdr_prefix,
 };
 use sift_f2_scope_store::cur_twohop_exec::{
-    BridgeLookupRec, LocatorKey, RangeResumeState, ScopeRootRingCache, WatermarkState,
-    apply_layout_base_bins, filter_unkept_edits, walk_bridge_coverage,
+    BridgeLookupRec, LocatorKey, RangeResumeState, ScopeRootRingCache, WatermarkState, apply_layout_base_bins,
+    filter_unkept_edits, walk_bridge_coverage,
 };
 use sift_f2_scope_store::delta_plan::SpanBounds;
 use sift_f2_scope_store::dims_slot_ent_exec::{
-    DimColMeta, DimInferAction, EntColumns, check_single_day_time_zone, classify_dim_candidate,
-    dim_needs_zones, dim_reads_leaf, mark_project_want_base, plan_header_batch, scan_ring_entries,
-    scan_stride_entries, select_granule_cube_rows, validate_explicit_dim_list,
+    DimColMeta, DimInferAction, EntColumns, check_single_day_time_zone, classify_dim_candidate, dim_needs_zones,
+    dim_reads_leaf, mark_project_want_base, plan_header_batch, scan_ring_entries, scan_stride_entries,
+    select_granule_cube_rows, validate_explicit_dim_list,
 };
 use sift_f2_scope_store::hooks_exec::{
     ImpactPartInfo, InputSliceSummary, L1NodeShift, MapKeyCount, SIFT_L1_CELL_REL, SIFT_L1_REL_OFF,
-    SIFT_SCOPE_MEAS_CAP, apply_pair_impact, compute_base_impact, fast_flip_plan_fill,
-    handoff_patch_l1_node, handoff_remap_l0_slices_bytes, input_slice_accum_part,
-    lineage_check_has_folded, lineage_eval_retired_lossless, lineage_prune_keep_mask,
-    map_key_try_append, plan_input_slice_take, rank_and_finalize_map_measures, validate_map_key,
+    SIFT_SCOPE_MEAS_CAP, apply_pair_impact, compute_base_impact, fast_flip_plan_fill, handoff_patch_l1_node,
+    handoff_remap_l0_slices_bytes, input_slice_accum_part, lineage_check_has_folded, lineage_eval_retired_lossless,
+    lineage_prune_keep_mask, map_key_try_append, plan_input_slice_take, rank_and_finalize_map_measures,
+    validate_map_key,
 };
 use sift_f2_scope_store::hooks_exec2::{
-    AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows,
-    build_obj_from_meta_flat, classify_readiness_retired, cow_select_unretained_extents,
-    cow_validate_root_hdr, diff_absorbed_cells, is_plain_measure_leaf, match_granule_member_batch,
-    pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan, sort_dedup_member_keys,
-    verify_absorbed_subset,
+    AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
+    classify_readiness_retired, cow_select_unretained_extents, cow_validate_root_hdr, diff_absorbed_cells,
+    is_plain_measure_leaf, match_granule_member_batch, pair_pages_index_layout, pair_share_scan_stats,
+    plan_v3_partition_scan, sort_dedup_member_keys, verify_absorbed_subset,
 };
 use sift_f2_scope_store::over_exec::{
-    collect_unique_sorted_nonnull_i64, match_cached_slab_tids, probe_members_against_keys,
-    rowset_next_cap, span_meets_entry_bounds,
+    collect_unique_sorted_nonnull_i64, match_cached_slab_tids, probe_members_against_keys, rowset_next_cap,
+    span_meets_entry_bounds,
 };
 use sift_f2_scope_store::refresh_exec::{
-    compute_maint_lru_slots, compute_storage_refresh_cap, find_restamp_hdr_offset,
-    parse_restamp_trailer, rebuild_smaller_precheck,
+    compute_maint_lru_slots, compute_storage_refresh_cap, find_restamp_hdr_offset, parse_restamp_trailer,
+    rebuild_smaller_precheck,
 };
 
 #[test]
@@ -73,9 +71,8 @@ fn test_map_measures_ranking_raw_count_and_append() {
             inexact_marker: false,
         },
     ];
-    let (mut entries, built_n) = rank_and_finalize_map_measures(&items, &[], 2, true, |vl| {
-        if vl == 4 { Some([10.0, 20.0]) } else { None }
-    });
+    let (mut entries, built_n) =
+        rank_and_finalize_map_measures(&items, &[], 2, true, |vl| if vl == 4 { Some([10.0, 20.0]) } else { None });
     assert_eq!(built_n, 3); // 2 real + 1 spare empty-key slot for complete leaf 4
     assert_eq!(entries[0].slot, 2);
     assert_eq!(&entries[0].key[..5], b"alpha");
@@ -86,31 +83,13 @@ fn test_map_measures_ranking_raw_count_and_append() {
     let rep = entries[0];
     let mut slot_cuts = [[0.0f64; 2]; SIFT_SCOPE_MEAS_CAP];
     // Existing key succeeds even when append disallowed.
-    assert!(map_key_try_append(
-        &mut entries,
-        &mut slot_cuts,
-        &rep,
-        b"alpha",
-        false
-    ));
+    assert!(map_key_try_append(&mut entries, &mut slot_cuts, &rep, b"alpha", false));
     // New key fills spare slot first.
-    assert!(map_key_try_append(
-        &mut entries,
-        &mut slot_cuts,
-        &rep,
-        b"gamma",
-        true
-    ));
+    assert!(map_key_try_append(&mut entries, &mut slot_cuts, &rep, b"gamma", true));
     assert_eq!(entries.len(), 3);
     assert_eq!(&entries[2].key[..5], b"gamma");
     // Next new key allocates a fresh slot.
-    assert!(map_key_try_append(
-        &mut entries,
-        &mut slot_cuts,
-        &rep,
-        b"delta",
-        true
-    ));
+    assert!(map_key_try_append(&mut entries, &mut slot_cuts, &rep, b"delta", true));
     assert_eq!(entries.len(), 4);
     assert_eq!(entries[3].slot, 5);
     assert_eq!(slot_cuts[5], [10.0, 20.0]);
@@ -150,10 +129,7 @@ fn test_handoff_l1_node_patch_and_l0_remap() {
     assert_eq!(nd.bloom_off, 1016);
     assert_eq!(nd.all_cube_off, 1024);
     assert_eq!(nd.month_dir_off, 1028);
-    assert_eq!(
-        nd.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL),
-        SIFT_L1_CELL_REL
-    );
+    assert_eq!(nd.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL), SIFT_L1_CELL_REL);
     let patched_cube_off = u32::from_le_bytes(blk_shifted[32..36].try_into().unwrap());
     assert_eq!(patched_cube_off, 40); // (136 - 100) + 4
 
@@ -167,39 +143,13 @@ fn test_handoff_l1_node_patch_and_l0_remap() {
 
 #[test]
 fn test_lineage_folded_lossless_prune_and_flip_fill() {
-    let (found, rows) = lineage_check_has_folded(
-        &[10, 20],
-        &[1, 2, 4],
-        &[&[5], &[10], &[20]],
-        &[3, 7, 11],
-        2 | 4,
-        true,
-    );
+    let (found, rows) =
+        lineage_check_has_folded(&[10, 20], &[1, 2, 4], &[&[5], &[10], &[20]], &[3, 7, 11], 2 | 4, true);
     assert!(found);
     assert_eq!(rows, 18);
 
-    assert!(lineage_eval_retired_lossless(
-        &[1, 2],
-        &[10, 11],
-        &[0],
-        &[&[1]],
-        0x7,
-        &[0],
-        &[&[2]],
-        &[&[11]],
-        0x7
-    ));
-    assert!(!lineage_eval_retired_lossless(
-        &[1],
-        &[10],
-        &[1],
-        &[&[1]],
-        0x7,
-        &[],
-        &[],
-        &[],
-        0x7
-    ));
+    assert!(lineage_eval_retired_lossless(&[1, 2], &[10, 11], &[0], &[&[1]], 0x7, &[0], &[&[2]], &[&[11]], 0x7));
+    assert!(!lineage_eval_retired_lossless(&[1], &[10], &[1], &[&[1]], 0x7, &[], &[], &[], 0x7));
 
     let (keep, kept) = lineage_prune_keep_mask(&[1], &[&[1], &[2], &[99]], &[&[2], &[3], &[100]]);
     assert_eq!(keep, vec![true, true, false]);
@@ -242,22 +192,15 @@ fn test_impact_and_input_slice_budget() {
     assert_eq!(b.dirty_rows, 110);
     assert_eq!(b.est_rewrite_bytes, 4096 + 4000);
 
-    let (tc, dc, dg, dr, eb) =
-        apply_pair_impact(6, 110, 8096, 1, 5, 20, 3, 2048, 4, 100, 1000, 65536);
+    let (tc, dc, dg, dr, eb) = apply_pair_impact(6, 110, 8096, 1, 5, 20, 3, 2048, 4, 100, 1000, 65536);
     assert_eq!((tc, dc, dg, dr, eb), (20, 3, 9, 150, 10144));
 
     let (take, bytes) = plan_input_slice_take(&[4096, 16384, 16384], 8192, 25000);
     assert_eq!((take, bytes), (2, 8192 + 16384));
 
     let mut acc = InputSliceSummary::default();
-    assert_eq!(
-        input_slice_accum_part(&mut acc, 5, 100, 8152, 2, 1, 8152),
-        0
-    );
-    assert_eq!(
-        input_slice_accum_part(&mut acc, 9, 200, 16304, 3, 2, 8152),
-        2
-    );
+    assert_eq!(input_slice_accum_part(&mut acc, 5, 100, 8152, 2, 1, 8152), 0);
+    assert_eq!(input_slice_accum_part(&mut acc, 9, 200, 16304, 3, 2, 8152), 2);
     assert_eq!(acc.rows, 300);
     assert_eq!(acc.pages, 3);
     assert_eq!(acc.max_gen, 9);
@@ -273,28 +216,10 @@ fn test_absorb_cow_v3_scan_pairs_and_readiness() {
     assert_eq!(verify_absorbed_subset(&[1, 5], &[1, 3, 5]), None);
     assert_eq!(verify_absorbed_subset(&[1, 4], &[1, 3, 5]), Some(4));
 
-    let old_c = [AbsorbedCellRec {
-        granule: 0,
-        row: 2,
-        attnum: 1,
-        flags: 0,
-        val: 10,
-    }];
+    let old_c = [AbsorbedCellRec { granule: 0, row: 2, attnum: 1, flags: 0, val: 10 }];
     let new_c = [
-        AbsorbedCellRec {
-            granule: 0,
-            row: 2,
-            attnum: 1,
-            flags: 0,
-            val: 11,
-        },
-        AbsorbedCellRec {
-            granule: 1,
-            row: 3,
-            attnum: 1,
-            flags: 0,
-            val: 7,
-        },
+        AbsorbedCellRec { granule: 0, row: 2, attnum: 1, flags: 0, val: 11 },
+        AbsorbedCellRec { granule: 1, row: 3, attnum: 1, flags: 0, val: 7 },
     ];
     let moved = diff_absorbed_cells(&old_c, &new_c);
     assert_eq!(moved, vec![2, (1u64 << 16) | 3]);
@@ -304,65 +229,27 @@ fn test_absorb_cow_v3_scan_pairs_and_readiness() {
 
     let drop = cow_select_unretained_extents(
         &[
-            CowExtentRef {
-                chunk_gen: 10,
-                len: 100,
-                header_blk: 5,
-            },
-            CowExtentRef {
-                chunk_gen: 11,
-                len: 200,
-                header_blk: 6,
-            },
+            CowExtentRef { chunk_gen: 10, len: 100, header_blk: 5 },
+            CowExtentRef { chunk_gen: 11, len: 200, header_blk: 6 },
         ],
-        &[CowExtentRef {
-            chunk_gen: 10,
-            len: 100,
-            header_blk: 5,
-        }],
+        &[CowExtentRef { chunk_gen: 10, len: 100, header_blk: 5 }],
         true,
         9,
         9,
         10,
     );
     assert_eq!(drop, vec![1]);
-    assert_eq!(
-        cow_validate_root_hdr(1, 1, 4, 2, 16, 1, 1, 32, 24, 32 + 96),
-        0
-    );
-    assert_eq!(
-        cow_validate_root_hdr(2, 1, 4, 2, 16, 1, 1, 32, 24, 32 + 96),
-        1
-    );
+    assert_eq!(cow_validate_root_hdr(1, 1, 4, 2, 16, 1, 1, 32, 24, 32 + 96), 0);
+    assert_eq!(cow_validate_root_hdr(2, 1, 4, 2, 16, 1, 1, 32, 24, 32 + 96), 1);
     assert_eq!(cow_validate_root_hdr(1, 1, 4, 2, 16, 1, 1, 32, 24, 64), 2);
 
     let pdirs = [
-        V3PartDirItem {
-            partition_id: 1,
-            generation_runs_off: 100,
-            generation_runs_count: 2,
-        },
-        V3PartDirItem {
-            partition_id: 2,
-            generation_runs_off: 200,
-            generation_runs_count: 3,
-        },
+        V3PartDirItem { partition_id: 1, generation_runs_off: 100, generation_runs_count: 2 },
+        V3PartDirItem { partition_id: 2, generation_runs_off: 200, generation_runs_count: 3 },
     ];
     let mr = [
-        V3ManifestItem {
-            part_id: 1,
-            manifest_gen: 5,
-            total_rows: 50,
-            nparts: 2,
-            at_watermark: true,
-        },
-        V3ManifestItem {
-            part_id: 2,
-            manifest_gen: 9,
-            total_rows: 80,
-            nparts: 3,
-            at_watermark: true,
-        },
+        V3ManifestItem { part_id: 1, manifest_gen: 5, total_rows: 50, nparts: 2, at_watermark: true },
+        V3ManifestItem { part_id: 2, manifest_gen: 9, total_rows: 80, nparts: 3, at_watermark: true },
     ];
     let sp = plan_v3_partition_scan(&pdirs, &mr, &[], true, 6);
     assert_eq!(sp.mr_dirty, vec![false, true]);
@@ -375,8 +262,7 @@ fn test_absorb_cow_v3_scan_pairs_and_readiness() {
     assert_eq!(sort_dedup_member_keys(&mut pairs), 3);
     assert_eq!(&pairs[..3], &[(1, 3), (1, 5), (2, 10)]);
 
-    let flat =
-        build_obj_from_meta_flat(&[1, 2], &[0, 1, 2], &[0, 1], &[100, 200], &[1], &[(1, 999)]);
+    let flat = build_obj_from_meta_flat(&[1, 2], &[0, 1, 2], &[0, 1], &[100, 200], &[1], &[(1, 999)]);
     assert_eq!(flat, vec![(2, 200), (1, 999)]);
 
     let (top, cnt, base) = pair_pages_index_layout(300, 128);
@@ -387,8 +273,7 @@ fn test_absorb_cow_v3_scan_pairs_and_readiness() {
 
     assert_eq!(pair_share_scan_stats(&[0, 1, 3], &[0, 1, 1]), (1, true));
 
-    let (sm, rw, ow) =
-        match_granule_member_batch(&[10, 20], &[5, 20, 10, 20], &[0, 0, 1, 0], None, &[3]);
+    let (sm, rw, ow) = match_granule_member_batch(&[10, 20], &[5, 20, 10, 20], &[0, 0, 1, 0], None, &[3]);
     assert_eq!((sm, rw, ow), (vec![20], vec![1], vec![1]));
 
     let (ret, need) = classify_readiness_retired(&[1, 2], &[1, 3], 1);
@@ -419,11 +304,7 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
     assert!(handoff_gen_stays(&[(1, 2), (2, 1)], 1));
     assert!(!handoff_gen_stays(&[(1, 2)], 1));
 
-    let loc = LocatorKey {
-        spc_oid: 1,
-        db_oid: 2,
-        rel_number: 3,
-    };
+    let loc = LocatorKey { spc_oid: 1, db_oid: 2, rel_number: 3 };
     let mut wm = WatermarkState::default();
     let st = [[7u8; 16], [0u8; 16], [0u8; 16]];
     wm.update(loc, 42, st);
@@ -446,62 +327,30 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
         cache.insert(LocatorKey { rel_number, ..loc }, 10, 1, 6, 14, Some(15));
     }
     assert_eq!(cache.lookup(loc, 10, 1, 6), Some((13, None)));
-    cache.insert(
-        LocatorKey {
-            rel_number: 35,
-            ..loc
-        },
-        10,
-        1,
-        6,
-        16,
-        None,
-    );
+    cache.insert(LocatorKey { rel_number: 35, ..loc }, 10, 1, 6, 16, None);
     assert_eq!(cache.lookup(loc, 10, 1, 6), None);
 
     let mut edit_keys = [10i64, 20, 30];
-    assert_eq!(
-        filter_unkept_edits(&mut edit_keys, Some(&[true, false, true]), 1),
-        1
-    );
+    assert_eq!(filter_unkept_edits(&mut edit_keys, Some(&[true, false, true]), 1), 1);
     assert_eq!(&edit_keys[..1], &[20]);
 
     let live: HashSet<u64> = [2].into_iter().collect();
     let named: HashSet<u64> = [1].into_iter().collect();
     let res = walk_bridge_coverage::<()>(&[1], &live, &named, 4, |g| {
-        if g == 1 {
-            Ok(Some(BridgeLookupRec {
-                old_gens: vec![(1, 10)],
-                new_gens: vec![2],
-            }))
-        } else {
-            Ok(None)
-        }
+        if g == 1 { Ok(Some(BridgeLookupRec { old_gens: vec![(1, 10)], new_gens: vec![2] })) } else { Ok(None) }
     })
     .unwrap();
     assert_eq!(res, Some((vec![2], 0)));
 
     let mut cfg_bm = SiftMeasMask::ZERO;
     let mut cfg_cuts = [[0.0; 2]; 2];
-    apply_layout_base_bins(
-        2,
-        true,
-        SiftMeasMask::from_u32(1),
-        &[[1.0, 2.0], [3.0, 4.0]],
-        &mut cfg_bm,
-        &mut cfg_cuts,
-    );
+    apply_layout_base_bins(2, true, SiftMeasMask::from_u32(1), &[[1.0, 2.0], [3.0, 4.0]], &mut cfg_bm, &mut cfg_cuts);
     assert!(cfg_bm.test(0));
     assert_eq!(cfg_cuts[0], [1.0, 2.0]);
 
     assert_eq!(rowset_next_cap(0, 0, 10), Some(10));
     assert!(span_meets_entry_bounds(
-        SpanBounds {
-            all: false,
-            hi_open: false,
-            lo: 10,
-            hi: 20
-        },
+        SpanBounds { all: false, hi_open: false, lo: 10, hi: 20 },
         0,
         1,
         [1, 0],
@@ -513,58 +362,24 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
         false,
         0
     ));
-    assert_eq!(
-        match_cached_slab_tids(&[100, 300], &[100, 200, 300]),
-        Ok(vec![0, 2])
-    );
+    assert_eq!(match_cached_slab_tids(&[100, 300], &[100, 200, 300]), Ok(vec![0, 2]));
     let uniq = collect_unique_sorted_nonnull_i64(&[5, 2, 5, 1], &[false, false, false, true]);
     assert_eq!(uniq, vec![2, 5]);
-    let keep: Vec<bool> = probe_members_against_keys::<(), _, _>(
-        &[10],
-        &[1],
-        &[1, 2],
-        |_, _| Ok(true),
-        |_, _| Ok(false),
-    )
-    .unwrap();
+    let keep: Vec<bool> =
+        probe_members_against_keys::<(), _, _>(&[10], &[1], &[1, 2], |_, _| Ok(true), |_, _| Ok(false)).unwrap();
     assert_eq!(keep, vec![true, false]);
 
-    let bool_col = DimColMeta {
-        parent: -1,
-        kind: 1,
-        store: 1,
-        col_type: 1,
-        kept: true,
-        plain_leaf: true,
-        ..Default::default()
-    };
+    let bool_col =
+        DimColMeta { parent: -1, kind: 1, store: 1, col_type: 1, kept: true, plain_leaf: true, ..Default::default() };
     assert!(!dim_needs_zones(&bool_col, 2, 0, 1, false, false));
     assert!(dim_reads_leaf(&bool_col, false));
     assert!(validate_explicit_dim_list(&[bool_col], &[0]));
-    assert_eq!(
-        classify_dim_candidate(&[bool_col], 0, false, false, 9, 8, -1),
-        DimInferAction::EmitBoolInt
-    );
-    assert_eq!(
-        check_single_day_time_zone(0, 0, 0, 100, 1),
-        Some((0, 100, 0, 0))
-    );
+    assert_eq!(classify_dim_candidate(&[bool_col], 0, false, false, 9, 8, -1), DimInferAction::EmitBoolInt);
+    assert_eq!(check_single_day_time_zone(0, 0, 0, 100, 1), Some((0, 100, 0, 0)));
     let ranges = plan_header_batch(100, 32, 2, 1024, &[(0, 64, true), (64, 64, true)]).unwrap();
     assert_eq!(ranges.len(), 2);
     let mut want = [false; 4];
-    mark_project_want_base(
-        &mut want,
-        0,
-        1,
-        -1,
-        true,
-        true,
-        true,
-        SiftMeasMask::from_u32(1),
-        &[2],
-        &[],
-        0,
-    );
+    mark_project_want_base(&mut want, 0, 1, -1, true, true, true, SiftMeasMask::from_u32(1), &[2], &[], 0);
     assert_eq!(want, [true, true, true, false]);
     let sel = select_granule_cube_rows(2, i32::MIN, None, &[0, 1], &[0, 1]);
     assert_eq!(sel, vec![0, 1]);
@@ -601,12 +416,7 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
     let (hdr, _) = validate_ctree_hdr_prefix(&hdr_in.encode(), 512, true, 0).unwrap();
     assert_eq!(hdr.nchunks, 1);
     let _ = fast_flip_inplace_span(
-        &CtreeHdrWire {
-            hot_hdr_off: 64,
-            hot_hdr_len: 16,
-            cold_stream_off: 128,
-            ..Default::default()
-        },
+        &CtreeHdrWire { hot_hdr_off: 64, hot_hdr_len: 16, cold_stream_off: 128, ..Default::default() },
         &[CtreeChunkWire::default()],
         0,
         0,

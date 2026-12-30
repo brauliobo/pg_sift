@@ -1,29 +1,10 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
-fn append_section(
-    sections: &mut [CSecInput],
-    count: &mut c_int,
-    tag: u16,
-    flags: u16,
-    data: *const u8,
-    len: u64,
-) {
-    sections[*count as usize] = CSecInput {
-        tag,
-        flags,
-        data,
-        len,
-        ..CSecInput::default()
-    };
+fn append_section(sections: &mut [CSecInput], count: &mut c_int, tag: u16, flags: u16, data: *const u8, len: u64) {
+    sections[*count as usize] = CSecInput { tag, flags, data, len, ..CSecInput::default() };
     *count += 1;
 }
-fn append_nonnull_sec(
-    sections: &mut [CSecInput],
-    count: &mut c_int,
-    tag: u16,
-    data: *const u8,
-    len: u64,
-) {
+fn append_nonnull_sec(sections: &mut [CSecInput], count: &mut c_int, tag: u16, data: *const u8, len: u64) {
     if !data.is_null() && len > 0 {
         append_section(sections, count, tag, 0, data, len);
     }
@@ -51,25 +32,12 @@ pub unsafe fn sift_r3_part_stream_finish(
         let (has_dictsec, dictsec) = if !sh.is_null() {
             shared_dictsec(sh)
         } else {
-            (
-                false,
-                CPartBuf {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    cap: 0,
-                },
-            )
+            (false, CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 })
         };
         let dict_len = if has_dictsec { dictsec.len } else { 0 };
         stream_flush_granule_impl(w)?;
         let (ended, nended) = (*w.ended(), *w.nended());
-        let mut schema = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
+        let mut schema = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         sb_init(&mut schema)?;
         crate::f2::storage::granule::part::write::sift_r3_part_encode_schema(
             &mut schema,
@@ -79,34 +47,16 @@ pub unsafe fn sift_r3_part_stream_finish(
             (*spec).sort_cols,
             (*spec).sort_flags.as_ptr(),
             (*spec).nsort,
-            if !sh.is_null() {
-                shared_promos(sh)
-            } else {
-                ptr::null()
-            },
+            if !sh.is_null() { shared_promos(sh) } else { ptr::null() },
             npromo,
             (*spec).col_ids.cast(),
             (*spec).ncol_ids,
             (*spec).defaults_len > 0,
             (*spec).defaults_stamp,
         )?;
-        append_section(
-            &mut secs,
-            &mut nsec,
-            SEC_SCHEMA,
-            SIFT_SEC_FLAG_REQUIRED,
-            schema.data.cast(),
-            schema.len as u64,
-        );
+        append_section(&mut secs, &mut nsec, SEC_SCHEMA, SIFT_SEC_FLAG_REQUIRED, schema.data.cast(), schema.len as u64);
         if (*spec).defaults_len > 0 {
-            append_section(
-                &mut secs,
-                &mut nsec,
-                SEC_SCHEMA_DEFAULTS,
-                0,
-                (*spec).defaults.cast(),
-                (*spec).defaults_len,
-            );
+            append_section(&mut secs, &mut nsec, SEC_SCHEMA_DEFAULTS, 0, (*spec).defaults.cast(), (*spec).defaults_len);
         }
         let ng = *w.ngranules();
         append_section(
@@ -117,11 +67,7 @@ pub unsafe fn sift_r3_part_stream_finish(
             (*w.dir()).cast(),
             (ng as u64) * 64,
         );
-        let gptr = if *w.streaming_started() {
-            ptr::null()
-        } else {
-            (*w.stream_buf()).data.cast()
-        };
+        let gptr = if *w.streaming_started() { ptr::null() } else { (*w.stream_buf()).data.cast() };
         append_section(
             &mut secs,
             &mut nsec,
@@ -131,14 +77,7 @@ pub unsafe fn sift_r3_part_stream_finish(
             *w.gdata_bytes(),
         );
         if dict_len > 0 {
-            append_section(
-                &mut secs,
-                &mut nsec,
-                SEC_DICTS,
-                SIFT_SEC_FLAG_REQUIRED,
-                dictsec.data.cast(),
-                dict_len,
-            );
+            append_section(&mut secs, &mut nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dictsec.data.cast(), dict_len);
         }
         let mut fmt21_flags = 0u32;
         if (*w.vers()).len > 0 {
@@ -146,8 +85,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 let minor = sift_r3_saux_meta_minor(*w.rel())?;
                 minor >= u32::from(SIFT_F2_FMT_2_4)
             } else {
-                (crate::f2::storage::abi::base::sift_f2d_format_version() as u32)
-                    >= u32::from(SIFT_F2_FMT_2_4)
+                (crate::f2::storage::abi::base::sift_f2d_format_version() as u32) >= u32::from(SIFT_F2_FMT_2_4)
             };
             crate::f2::storage::l0::vers_codec::sift_vers_v2_maybe_compact(
                 allow_compact,
@@ -163,22 +101,8 @@ pub unsafe fn sift_r3_part_stream_finish(
                 (*w.vers()).len,
             );
         }
-        append_section(
-            &mut secs,
-            &mut nsec,
-            SEC_TID_INDEX,
-            0,
-            (*w.tix()).cast(),
-            (ng as u64) * 24,
-        );
-        append_section(
-            &mut secs,
-            &mut nsec,
-            SEC_TID_OFFSETS,
-            0,
-            (*w.tid_end()).cast(),
-            (ng as u64) * 4,
-        );
+        append_section(&mut secs, &mut nsec, SEC_TID_INDEX, 0, (*w.tix()).cast(), (ng as u64) * 24);
+        append_section(&mut secs, &mut nsec, SEC_TID_OFFSETS, 0, (*w.tid_end()).cast(), (ng as u64) * 4);
         let mut pa_sec = ptr::null_mut();
         if !(*w.pa()).is_null() {
             let mut pa_len = 0u64;
@@ -198,20 +122,13 @@ pub unsafe fn sift_r3_part_stream_finish(
             secs: &mut [CSecInput],
             nsec: &mut c_int,
             tag: u16,
-            finish_fn: unsafe fn(
-                *mut c_void,
-                u32,
-                *mut u64,
-                *mut *mut c_void,
-                *mut SiftErrBuf,
-            ) -> SiftStatus,
+            finish_fn: unsafe fn(*mut c_void, u32, *mut u64, *mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
         ) -> Result<(), SiftError> {
             unsafe {
                 if !(*slot).is_null() {
-                    let (slen, sdata) = sift_pg_base::guard::host_out(
-                        (0u64, ptr::null_mut()),
-                        |(slen, sdata), eb| finish_fn(*slot, ng, slen, sdata, eb),
-                    )?;
+                    let (slen, sdata) = sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(slen, sdata), eb| {
+                        finish_fn(*slot, ng, slen, sdata, eb)
+                    })?;
                     *slot = ptr::null_mut();
                     if !sdata.is_null() {
                         append_section(secs, nsec, tag, 0, sdata.cast(), slen);
@@ -252,23 +169,9 @@ pub unsafe fn sift_r3_part_stream_finish(
                 }
             }
         }
-        finish_optional_sec(
-            w.derived(),
-            ng,
-            &mut secs,
-            &mut nsec,
-            SEC_DERIVED_LIST,
-            sift_r3_bs_derived_finish_try,
-        )?;
+        finish_optional_sec(w.derived(), ng, &mut secs, &mut nsec, SEC_DERIVED_LIST, sift_r3_bs_derived_finish_try)?;
         let zcol = zones_by_column(w, nc as usize)?;
-        append_section(
-            &mut secs,
-            &mut nsec,
-            SEC_ZONES,
-            0,
-            zcol.cast(),
-            (nc as u64) * (ng as u64) * 24,
-        );
+        append_section(&mut secs, &mut nsec, SEC_ZONES, 0, zcol.cast(), (nc as u64) * (ng as u64) * 24);
         if !(*w.agg_totals()).is_null() {
             let mut at_len = 0u64;
             let at_sec = crate::f2::storage::part::agg_totals::sift_part_agg_totals_finish(
@@ -291,8 +194,7 @@ pub unsafe fn sift_r3_part_stream_finish(
         }
         append_buf_sec(&mut secs, &mut nsec, SEC_VARIANT_EXC, &*w.excs());
         let mut aux = [0u8; SIFT_AUX_BUDGET_SIZE];
-        let inline_b =
-            sift_r3_bs_part_inline_sec_bytes(opt_slice(secs.as_ptr(), nsec.max(0) as usize));
+        let inline_b = sift_r3_bs_part_inline_sec_bytes(opt_slice(secs.as_ptr(), nsec.max(0) as usize));
         crate::f2::storage::meta::aux_budget::sift_aux_begin(
             aux.as_mut_ptr().cast(),
             *w.gdata_bytes() + dict_len,
@@ -314,12 +216,8 @@ pub unsafe fn sift_r3_part_stream_finish(
                     (*w.km_builder()).cast(),
                     &mut marks_len,
                 );
-                marks = crate::f2::storage::meta::key_marks::sift_key_marks_sound(
-                    marks,
-                    marks_len,
-                    w.km_spec().cast(),
-                    ng,
-                );
+                marks =
+                    crate::f2::storage::meta::key_marks::sift_key_marks_sound(marks, marks_len, w.km_spec().cast(), ng);
                 if !marks.is_null()
                     && !crate::f2::storage::meta::aux_budget::sift_aux_marks(
                         aux.as_mut_ptr().cast(),
@@ -358,65 +256,28 @@ pub unsafe fn sift_r3_part_stream_finish(
             &mut stats_len,
         );
         *w.col_stats() = ptr::null_mut();
-        let stats_in = crate::f2::storage::meta::aux_budget::sift_aux_col_stats(
-            aux.as_mut_ptr().cast(),
-            stats_len,
-        );
-        let mut skipsec = CPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
+        let stats_in = crate::f2::storage::meta::aux_budget::sift_aux_col_stats(aux.as_mut_ptr().cast(), stats_len);
+        let mut skipsec = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let mut skip_ok = false;
         sift_r3_stream_skip_finish(w.0.cast(), aux.as_ptr().cast(), &mut skipsec, &mut skip_ok)?;
         if skip_ok {
-            crate::f2::storage::meta::aux_budget::sift_aux_charge(
-                aux.as_mut_ptr().cast(),
-                skipsec.len,
-            );
-            append_section(
-                &mut secs,
-                &mut nsec,
-                SEC_SKIP_INDEX,
-                0,
-                skipsec.data.cast(),
-                skipsec.len,
-            );
+            crate::f2::storage::meta::aux_budget::sift_aux_charge(aux.as_mut_ptr().cast(), skipsec.len);
+            append_section(&mut secs, &mut nsec, SEC_SKIP_INDEX, 0, skipsec.data.cast(), skipsec.len);
         }
-        let mut pointsec = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
+        let mut pointsec = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         sb_init(&mut pointsec)?;
         let mut pt_ok = false;
         sift_r3_stream_point_finish(w.0.cast(), *w.gdata_bytes(), &mut pointsec, &mut pt_ok)?;
         if pt_ok {
-            append_section(
-                &mut secs,
-                &mut nsec,
-                SEC_POINT,
-                0,
-                pointsec.data.cast(),
-                pointsec.len as u64,
-            );
+            append_section(&mut secs, &mut nsec, SEC_POINT, 0, pointsec.data.cast(), pointsec.len as u64);
         }
         crate::f2::storage::build::stream::point::sift_stream_point_free(w.0.cast());
         if *w.has_kll()
-            && (crate::f2::storage::meta::aux_budget::sift_aux_kll_k(
-                aux.as_ptr().cast(),
-                u32::from(u16::MAX),
-            ) as u16)
+            && (crate::f2::storage::meta::aux_budget::sift_aux_kll_k(aux.as_ptr().cast(), u32::from(u16::MAX)) as u16)
                 > 0
         {
             let nsec_before = nsec;
-            crate::host::sift_rs_f2_kll_add_section(
-                (*w.kll()).cast(),
-                secs.as_mut_ptr().cast(),
-                &mut nsec,
-            )?;
+            crate::host::sift_rs_f2_kll_add_section((*w.kll()).cast(), secs.as_mut_ptr().cast(), &mut nsec)?;
             if nsec > nsec_before
                 && !crate::f2::storage::meta::aux_budget::sift_aux_charge(
                     aux.as_mut_ptr().cast(),
@@ -427,14 +288,7 @@ pub unsafe fn sift_r3_part_stream_finish(
             }
         }
         if !marks.is_null() {
-            append_section(
-                &mut secs,
-                &mut nsec,
-                SEC_KEY_MARKS,
-                0,
-                marks.cast(),
-                marks_len,
-            );
+            append_section(&mut secs, &mut nsec, SEC_KEY_MARKS, 0, marks.cast(), marks_len);
         }
         crate::f2::storage::meta::daymask::sift_daymask_add_section(
             w.daymask().cast(),
@@ -442,14 +296,7 @@ pub unsafe fn sift_r3_part_stream_finish(
             &mut nsec,
         );
         if stats_in {
-            append_section(
-                &mut secs,
-                &mut nsec,
-                SEC_COL_STATS,
-                0,
-                statsec.cast(),
-                stats_len,
-            );
+            append_section(&mut secs, &mut nsec, SEC_COL_STATS, 0, statsec.cast(), stats_len);
         }
         if !(*w.mstats()).is_null() {
             if *w.total_rows() >= 64 {
@@ -469,19 +316,9 @@ pub unsafe fn sift_r3_part_stream_finish(
         }
         if !(*w.uniq_filter()).is_null() {
             let mut uflen = 0u64;
-            let ufsec = crate::f2::storage::l0::gc_retire::sift_uniq_filter_finish(
-                *w.uniq_filter(),
-                &mut uflen,
-            );
+            let ufsec = crate::f2::storage::l0::gc_retire::sift_uniq_filter_finish(*w.uniq_filter(), &mut uflen);
             if !ufsec.is_null() && uflen > 0 {
-                append_section(
-                    &mut secs,
-                    &mut nsec,
-                    SEC_UNIQUE_FILTER,
-                    0,
-                    ufsec.cast(),
-                    uflen,
-                );
+                append_section(&mut secs, &mut nsec, SEC_UNIQUE_FILTER, 0, ufsec.cast(), uflen);
             }
         }
         *w.time_flags() = sift_r3_bs_part_zones_time_bounds(
@@ -493,35 +330,15 @@ pub unsafe fn sift_r3_part_stream_finish(
             (*w.tmin()).as_mut_ptr(),
             (*w.tmax()).as_mut_ptr(),
         );
-        let part_flags = (if *w.unfrozen() {
-            SIFT_PART_FLAG_UNFROZEN
-        } else {
-            SIFT_PART_FLAG_ALL_VISIBLE
-        }) | (if (*spec).nsort == 0 {
-            SIFT_PART_FLAG_UNKEYED
-        } else {
-            0
-        }) | SIFT_PART_FLAG_BUILT
+        let part_flags = (if *w.unfrozen() { SIFT_PART_FLAG_UNFROZEN } else { SIFT_PART_FLAG_ALL_VISIBLE })
+            | (if (*spec).nsort == 0 { SIFT_PART_FLAG_UNKEYED } else { 0 })
+            | SIFT_PART_FLAG_BUILT
             | *w.time_flags()
             | *w.extra_part_flags();
         let mut d: CPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         if !*w.streaming_started() {
-            let pin = make_part_in(
-                w,
-                nc,
-                part_flags,
-                ng,
-                secs.as_ptr(),
-                nsec,
-                fmt21_flags,
-                -1,
-                true,
-            );
-            crate::f2::storage::part::base::format_exports::sift_r3_part_write(
-                *w.rel(),
-                &pin,
-                &mut d,
-            )?;
+            let pin = make_part_in(w, nc, part_flags, ng, secs.as_ptr(), nsec, fmt21_flags, -1, true);
+            crate::f2::storage::part::base::format_exports::sift_r3_part_write(*w.rel(), &pin, &mut d)?;
         } else {
             let mut hdr_ver = 0u16;
             crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
@@ -530,27 +347,13 @@ pub unsafe fn sift_r3_part_stream_finish(
                 &mut hdr_ver,
             )?;
             sift_r3_bs_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec)?;
-            let fixed = SIFT_PART_HDR_SIZE as u32
-                + (nsec as u32) * (core::mem::size_of::<CSecDirEntry>() as u32);
-            let mut pin = make_part_in(
-                w,
-                nc,
-                part_flags,
-                ng,
-                secs.as_ptr(),
-                nsec,
-                fmt21_flags,
-                0,
-                false,
-            );
+            let fixed = SIFT_PART_HDR_SIZE as u32 + (nsec as u32) * (core::mem::size_of::<CSecDirEntry>() as u32);
+            let mut pin = make_part_in(w, nc, part_flags, ng, secs.as_ptr(), nsec, fmt21_flags, 0, false);
             let mut req_compat = 0u64;
             let mut compressed = ptr::null_mut();
             {
                 crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections(
-                    sift_pg_base::guard::opt_slice_mut(
-                        secs.as_mut_ptr().cast(),
-                        nsec.max(0) as usize,
-                    ),
+                    sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), nsec.max(0) as usize),
                     nsec,
                     hdr_ver,
                     &mut pin.fmt21_flags,
@@ -573,10 +376,7 @@ pub unsafe fn sift_r3_part_stream_finish(
             stream_pad8(w, true, tail_pages)?;
             let mut inline_bytes = 0u32;
             for i in 0..nsec as usize {
-                crate::f2::storage::part::base::format_exports::sift_part_secdir_init(
-                    &mut dir[i],
-                    &secs[i],
-                );
+                crate::f2::storage::part::base::format_exports::sift_part_secdir_init(&mut dir[i], &secs[i]);
                 if secs[i].tag == SEC_GRANULES {
                     dir[i].off = 0;
                 } else if secs[i].inline_in_header {
@@ -589,13 +389,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 }
             }
             if (*w.stream_buf()).len > 0 {
-                stream_emit_page_impl(
-                    w,
-                    (*w.stream_buf()).data,
-                    (*w.stream_buf()).len as u32,
-                    true,
-                    1,
-                )?;
+                stream_emit_page_impl(w, (*w.stream_buf()).data, (*w.stream_buf()).len as u32, true, 1)?;
             }
             if !(*w.bulk_run()).is_null() {
                 sift_r3_bs_bulk_run_end_try(*w.bulk_run())?;
@@ -617,8 +411,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 }
                 sift_r3_bs_fsm_release_try(*w.rel(), opt_slice(&unused, 1), 1)?;
             }
-            let ninline =
-                (((SIFT_PAGE_PAYLOAD as u32) - fixed - inline_bytes) / 8).min(*w.nextents() as u32);
+            let ninline = (((SIFT_PAGE_PAYLOAD as u32) - fixed - inline_bytes) / 8).min(*w.nextents() as u32);
             let mut extlist = INVALID_BLOCK_NUMBER;
             if (ninline as c_int) < *w.nextents() {
                 crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded(
@@ -680,16 +473,9 @@ pub unsafe fn sift_r3_part_stream_finish(
             );
         }
         let d_bytes = (&raw mut d).cast::<u8>();
-        *d_bytes.add(9) = (if !marks.is_null() {
-            SIFT_PART_EXT_KEY_MARKS
-        } else {
-            0
-        }) | (if stats_in { SIFT_PART_EXT_COL_STATS } else { 0 })
-            | (if !pa_sec.is_null() {
-                SIFT_PART_EXT_PREAGG
-            } else {
-                0
-            });
+        *d_bytes.add(9) = (if !marks.is_null() { SIFT_PART_EXT_KEY_MARKS } else { 0 })
+            | (if stats_in { SIFT_PART_EXT_COL_STATS } else { 0 })
+            | (if !pa_sec.is_null() { SIFT_PART_EXT_PREAGG } else { 0 });
         sift_pg_base::guard::copy_opt((*w.kmin()).as_ptr(), d_bytes.add(80), SIFT_BOUND_BYTES);
         sift_pg_base::guard::copy_opt((*w.kmax()).as_ptr(), d_bytes.add(120), SIFT_BOUND_BYTES);
         sift_pg_base::guard::copy_opt((*w.tmin()).as_ptr().cast::<u8>(), d_bytes.add(160), 16);
@@ -717,10 +503,7 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
             sift_r3_bs_bulk_abort(w.fallback_w());
             *w.fallback_open() = false;
         }
-        if *w.nextents() > 0
-            || *w.extlist_blk() != INVALID_BLOCK_NUMBER
-            || *w.hdr_blk() != INVALID_BLOCK_NUMBER
-        {
+        if *w.nextents() > 0 || *w.extlist_blk() != INVALID_BLOCK_NUMBER || *w.hdr_blk() != INVALID_BLOCK_NUMBER {
             sift_r3_bs_abort_release_quiet(
                 *w.cx(),
                 *w.rel(),

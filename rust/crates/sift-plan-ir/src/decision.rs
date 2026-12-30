@@ -30,9 +30,7 @@ impl PlanDecision {
     pub fn push_action(&mut self, action: PlanAction) {
         if matches!(
             action,
-            PlanAction::AddCustomPath(_)
-                | PlanAction::AddOrderedAggPath(_)
-                | PlanAction::AddUnionSemiProbe(_)
+            PlanAction::AddCustomPath(_) | PlanAction::AddOrderedAggPath(_) | PlanAction::AddUnionSemiProbe(_)
         ) {
             self.diagnostics.paths_emitted += 1;
         }
@@ -46,14 +44,8 @@ pub enum PlanAction {
     TryQueryVariant(QueryRewriteDirective),
     AddCustomPath(CustomPathSpec),
     AddOrderedAggPath(OrderedAggPathSpec),
-    SetRelRows {
-        rel: RelId,
-        rows: f64,
-    },
-    PriceDistinctSorts {
-        output_rel: PgNodeId,
-        extra_cost: f64,
-    },
+    SetRelRows { rel: RelId, rows: f64 },
+    PriceDistinctSorts { output_rel: PgNodeId, extra_cost: f64 },
     AddUnionSemiProbe(UnionSemiProbeSpec),
     ApplyRankSorts(RankSortDirective),
 }

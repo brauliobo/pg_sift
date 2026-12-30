@@ -4,10 +4,9 @@ use crate::manifest::core_f2::{Cf2Combine, GetCurrentTimestamp};
 #[cfg(feature = "testing")]
 use crate::manifest::core_f2::{IsInParallelMode, sift_cf2_rt_proc_info};
 use crate::manifest::core_f2::{
-    RecoveryInProgress, cf2_rel_flags, sift_cache_commit, sift_cache_room,
-    sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
-    sift_cf2_rt_swept_cache_register, sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach,
-    sift_shm_dhash_ctrl_init, sift_shm_is_exiting,
+    RecoveryInProgress, cf2_rel_flags, sift_cache_commit, sift_cache_room, sift_cf2_rt_spin_acquire,
+    sift_cf2_rt_spin_init, sift_cf2_rt_spin_release, sift_cf2_rt_swept_cache_register, sift_comb_queue_init,
+    sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init, sift_shm_is_exiting,
 };
 use crate::manifest::mf::io::{CSiftManifestEntryDelta, SIFT_MC_MAX_BATCH, SiftMcPublishFn};
 use core::cell::{Cell, RefCell};
@@ -35,11 +34,7 @@ fn align_cl(p: *mut u8) -> *mut u8 {
     p.wrapping_add(aligned - addr)
 }
 #[inline]
-fn dsm_try(
-    name: *const c_char,
-    size: usize,
-    init: unsafe extern "C" fn(*mut c_void, *mut c_void),
-) -> *mut c_void {
+fn dsm_try(name: *const c_char, size: usize, init: unsafe extern "C" fn(*mut c_void, *mut c_void)) -> *mut c_void {
     unsafe { sift_dsm_try_warm(name, size, init, false) }
 }
 /* ---- Commit Combiner DSM (`McTable`) ---- */
@@ -65,18 +60,13 @@ unsafe extern "C" fn mc_queue_init_cb(val: *mut c_void, arg: *mut c_void) {
         sift_comb_queue_init(q, *arg.cast::<core::ffi::c_int>());
     }
 }
-unsafe extern "C" fn mc_match_db(
-    key: *const c_void,
-    _val: *const c_void,
-    arg: *mut c_void,
-) -> bool {
+unsafe extern "C" fn mc_match_db(key: *const c_void, _val: *const c_void, arg: *mut c_void) -> bool {
     unsafe { (*key.cast::<CRelFileLocator>()).db_oid == arg.cast::<u32>().read_unaligned() }
 }
 unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
         let base = align_cl(raw.cast::<u8>());
-        sift_pg_base::guard::opt_slice_mut(base, MC_TABLE_SIZE)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        sift_pg_base::guard::opt_slice_mut(base, MC_TABLE_SIZE).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let tranche = sift_pg_tranche_new(MC_NAME.as_ptr());
         *base.cast::<core::ffi::c_int>() = tranche;
         crate::host::sift_comb_pool_init(base.add(MC_DYN_POOL_OFF).cast());
@@ -133,18 +123,14 @@ fn with_mc_queues(f: impl FnOnce(*mut c_void)) {
 }
 unsafe extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
     with_mc_queues(|q| unsafe {
-        let _ = crate::host::sift_shm_dhash_delete(
-            q.cast(),
-            loc.cast(),
-            mc_rel_hash64(&*loc.cast::<CRelFileLocator>()),
-        );
+        let _ =
+            crate::host::sift_shm_dhash_delete(q.cast(), loc.cast(), mc_rel_hash64(&*loc.cast::<CRelFileLocator>()));
     });
 }
 unsafe extern "C" fn mc_inval_db(db: u32) {
     let mut db_val = db;
     with_mc_queues(|q| unsafe {
-        let _ =
-            crate::host::sift_shm_dhash_delete_if(q.cast(), mc_match_db, (&raw mut db_val).cast());
+        let _ = crate::host::sift_shm_dhash_delete_if(q.cast(), mc_match_db, (&raw mut db_val).cast());
     });
 }
 pub fn sift_mf_combine_init() {
@@ -198,8 +184,7 @@ unsafe extern "C" fn mc_dyn_same_rel(lead: *const c_void, other: *const c_void) 
 unsafe extern "C" fn mc_dyn_apply(arg: *mut c_void, batch: *const *mut c_void, n: u32) {
     unsafe {
         let c = &*arg.cast::<McDynCtx>();
-        let mut deltas: [*const CSiftManifestEntryDelta; SIFT_MC_MAX_BATCH] =
-            [ptr::null(); SIFT_MC_MAX_BATCH];
+        let mut deltas: [*const CSiftManifestEntryDelta; SIFT_MC_MAX_BATCH] = [ptr::null(); SIFT_MC_MAX_BATCH];
         let cnt = (n as usize).min(SIFT_MC_MAX_BATCH);
         for i in 0..cnt {
             let slot = (*batch.add(i)).cast::<McSlotC>();
@@ -315,8 +300,7 @@ static RECYCLED_SHM: AtomicPtr<RecycledShm> = AtomicPtr::new(ptr::null_mut());
 static RECYCLED_TRIED: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn recycled_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(raw.cast::<u8>(), core::mem::size_of::<RecycledShm>())
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut(raw.cast::<u8>(), core::mem::size_of::<RecycledShm>()).fill(0);
         sift_cf2_rt_spin_init(raw.cast());
     }
 }
@@ -325,12 +309,8 @@ pub unsafe extern "C" fn sift_standby_recycled_attach() {
         return;
     }
     RECYCLED_TRIED.store(true, Ordering::Relaxed);
-    let p = dsm_try(
-        c"sift_standby_recycled".as_ptr(),
-        core::mem::size_of::<RecycledShm>(),
-        recycled_init_cb,
-    )
-    .cast::<RecycledShm>();
+    let p = dsm_try(c"sift_standby_recycled".as_ptr(), core::mem::size_of::<RecycledShm>(), recycled_init_cb)
+        .cast::<RecycledShm>();
     RECYCLED_SHM.store(p, Ordering::Relaxed);
 }
 pub(crate) unsafe fn recycled_failed_before(rel: *mut HostRel, blk: u32, stamp: u64) -> bool {
@@ -356,11 +336,7 @@ pub(crate) unsafe fn recycled_failed_before(rel: *mut HostRel, blk: u32, stamp: 
         }
         if !seen {
             let slot = (rr.next.fetch_add(1, Ordering::Relaxed) as usize) & (RECYCLED_SEEN - 1);
-            rr.seen[slot] = RecycledSeen {
-                file: loc,
-                blk,
-                stamp,
-            };
+            rr.seen[slot] = RecycledSeen { file: loc, blk, stamp };
         }
         sift_cf2_rt_spin_release(r.cast());
         seen
@@ -392,12 +368,8 @@ pub(crate) fn orphan_hints_get() -> *mut c_void {
     if cur.is_null() && !HINTS_TRIED.load(Ordering::Relaxed) && !sift_shm_is_exiting() {
         HINTS_TRIED.store(true, Ordering::Relaxed);
         /* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_2 (1 kB fixed) */
-        let p = dsm_try(
-            c"sift_orphan_hint_2".as_ptr(),
-            core::mem::size_of::<OrphanHints>(),
-            orphan_hints_init_cb,
-        )
-        .cast::<OrphanHints>();
+        let p = dsm_try(c"sift_orphan_hint_2".as_ptr(), core::mem::size_of::<OrphanHints>(), orphan_hints_init_cb)
+            .cast::<OrphanHints>();
         HINTS_PTR.store(p, Ordering::Relaxed);
         return p.cast();
     }
@@ -406,11 +378,7 @@ pub(crate) fn orphan_hints_get() -> *mut c_void {
 #[cfg(feature = "testing")]
 pub(crate) fn orphan_hints_life() -> u32 {
     let p = orphan_hints_get().cast::<OrphanHints>();
-    if p.is_null() {
-        0
-    } else {
-        unsafe { (*p).life as u32 }
-    }
+    if p.is_null() { 0 } else { unsafe { (*p).life as u32 } }
 }
 pub extern "C" fn sift_rs_orphan_hints_failed() -> bool {
     HINTS_PTR.load(Ordering::Relaxed).is_null() && HINTS_TRIED.load(Ordering::Relaxed)
@@ -421,11 +389,7 @@ sift_pg_base::pg_backend_local! {
     static SWEPT_TICK: Cell<u64> = const { Cell::new(0) };
 }
 pub extern "C" fn sift_rs_swept_clean_oldest() -> u64 {
-    if SWEPT_CLEAN.get().0.initialized() {
-        SWEPT_TICK.get()
-    } else {
-        u64::MAX
-    }
+    if SWEPT_CLEAN.get().0.initialized() { SWEPT_TICK.get() } else { u64::MAX }
 }
 pub extern "C" fn sift_rs_swept_clean_evict() -> bool {
     let (table, cx) = SWEPT_CLEAN.take();
@@ -458,10 +422,8 @@ pub(crate) unsafe fn swept_clean_op(key: &CRelFileLocator, op: core::ffi::c_int)
         let mut table = SWEPT_CLEAN.get().0;
         if !table.initialized() {
             sift_cf2_rt_swept_cache_register();
-            let cx =
-                crate::host::sift_cache_create_context(c"sift cache clean orphan sweeps".as_ptr());
-            table =
-                PgHash::create::<CRelFileLocator, CRelFileLocator>(cx, c"sift clean orphan sweeps");
+            let cx = crate::host::sift_cache_create_context(c"sift cache clean orphan sweeps".as_ptr());
+            table = PgHash::create::<CRelFileLocator, CRelFileLocator>(cx, c"sift clean orphan sweeps");
             SWEPT_CLEAN.set((table, cx));
         }
         table.enter(key);
@@ -505,25 +467,19 @@ pub(crate) fn wide_shm_slot() -> *const WideIoShmSlot {
         sift_cf2_rt_proc_info(&mut max_slots, &mut my_slot);
         let mut base = WIDE_SHM.load(Ordering::Relaxed);
         if base.is_null() && IsInParallelMode() {
-            base = sift_dsm_find(c"sift_wide_io_stats_2".as_ptr(), ptr::null_mut())
-                .cast::<WideIoShmSlot>();
+            base = sift_dsm_find(c"sift_wide_io_stats_2".as_ptr(), ptr::null_mut()).cast::<WideIoShmSlot>();
             if !base.is_null() {
                 WIDE_SHM.store(base, Ordering::Relaxed);
             }
         } else if base.is_null() && !WIDE_SHM_TRIED.load(Ordering::Relaxed) {
             /* MEM[MEM-SHM-27]: DSM wide stream I/O test counters */
             let bytes = (max_slots.max(1) as usize) * core::mem::size_of::<WideIoShmSlot>();
-            base = dsm_try(c"sift_wide_io_stats_2".as_ptr(), bytes, wide_shm_init_cb)
-                .cast::<WideIoShmSlot>();
+            base = dsm_try(c"sift_wide_io_stats_2".as_ptr(), bytes, wide_shm_init_cb).cast::<WideIoShmSlot>();
             WIDE_SHM_TRIED.store(true, Ordering::Relaxed);
             if !base.is_null() {
                 WIDE_SHM.store(base, Ordering::Relaxed);
             }
         }
-        if base.is_null() || my_slot < 0 {
-            ptr::null()
-        } else {
-            base.add(my_slot as usize)
-        }
+        if base.is_null() || my_slot < 0 { ptr::null() } else { base.add(my_slot as usize) }
     }
 }

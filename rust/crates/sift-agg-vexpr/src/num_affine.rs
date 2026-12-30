@@ -91,12 +91,7 @@ pub const fn limbs_to_i128(lo: u64, hi: i64) -> i128 {
 #[inline]
 pub const fn i128_to_mag(v: i128) -> (bool, Mag192) {
     let u = v.unsigned_abs();
-    (
-        v < 0,
-        Mag192 {
-            l: [u as u64, (u >> 64) as u64, 0],
-        },
-    )
+    (v < 0, Mag192 { l: [u as u64, (u >> 64) as u64, 0] })
 }
 
 /// Decodes a signed 256-bit two's-complement limb array into `(negative, Mag192)`.
@@ -104,9 +99,7 @@ pub const fn i128_to_mag(v: i128) -> (bool, Mag192) {
 pub const fn decode_i256_mag(x: [u64; 4]) -> (bool, Mag192) {
     let neg = (x[2] as i64) < 0;
     let m = if !neg {
-        Mag192 {
-            l: [x[0], x[1], x[2]],
-        }
+        Mag192 { l: [x[0], x[1], x[2]] }
     } else {
         Mag192 {
             l: [
@@ -153,12 +146,7 @@ pub(crate) fn mag192_mul(m: &mut Mag192, f: u128) -> bool {
 }
 
 /// Evaluates the factor product in 64-bit arithmetic; returns `false` if any row overflows.
-pub fn eval_affine_64(
-    facs: &[AffineCol<'_>],
-    pre: Option<&[i64]>,
-    n: usize,
-    out: &mut [i64],
-) -> bool {
+pub fn eval_affine_64(facs: &[AffineCol<'_>], pre: Option<&[i64]>, n: usize, out: &mut [i64]) -> bool {
     let mut ovf = false;
     for r in 0..n {
         let mut i = 0usize;
@@ -336,9 +324,7 @@ pub fn affine_is_proper_prefix(
         return false;
     }
     for i in 0..nc {
-        if a_attnos[i] != b_attnos[i]
-            || a_cval[i] != b_cval[i]
-            || a_else[4 * i..4 * i + 4] != b_else[4 * i..4 * i + 4]
+        if a_attnos[i] != b_attnos[i] || a_cval[i] != b_cval[i] || a_else[4 * i..4 * i + 4] != b_else[4 * i..4 * i + 4]
         {
             return false;
         }

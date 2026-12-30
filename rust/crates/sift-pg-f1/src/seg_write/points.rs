@@ -1,39 +1,36 @@
 use crate::abi::bm::{
-    SIFT_BLOB_MEM, SIFT_CGORD_HDR, SIFT_CGORD_L_WHOLE, SIFT_CGORD_ROWS_FINE,
-    SIFT_COL_FORMAT_PRESENCE, SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE, SIFT_CPOINT_EXACT,
-    SIFT_CPOINT_MAGIC, SIFT_CPOINT_MODE_ORDER, SIFT_CPOINT_MODE_ROWS, SIFT_CPOINT_MODE_TIDS,
-    SIFT_CPOINT_MODE_ZROWS, SIFT_CPOINT_PACKED, SIFT_CPOINT_PK_PAR, SIFT_CPOINT_RECLEN,
-    SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD, SIFT_CPOINT_VERSION_ROWS, SiftSectionRefC,
+    SIFT_BLOB_MEM, SIFT_CGORD_HDR, SIFT_CGORD_L_WHOLE, SIFT_CGORD_ROWS_FINE, SIFT_COL_FORMAT_PRESENCE,
+    SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE, SIFT_CPOINT_EXACT, SIFT_CPOINT_MAGIC, SIFT_CPOINT_MODE_ORDER,
+    SIFT_CPOINT_MODE_ROWS, SIFT_CPOINT_MODE_TIDS, SIFT_CPOINT_MODE_ZROWS, SIFT_CPOINT_PACKED, SIFT_CPOINT_PK_PAR,
+    SIFT_CPOINT_RECLEN, SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD, SIFT_CPOINT_VERSION_ROWS, SiftSectionRefC,
     sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::c::{sift_host_buffile_close, sift_host_buffile_seek};
 use crate::common::corrupt_err;
 use crate::core::f1_limit;
 use crate::core::spool::{
-    SiftEntSetC, SiftEntSrcC, sift_eset_free, sift_eset_init, sift_esrc_close, sift_esrc_open,
-    sift_esrc_read, sift_rs_eset_seal,
+    SiftEntSetC, SiftEntSrcC, sift_eset_free, sift_eset_init, sift_esrc_close, sift_esrc_open, sift_esrc_read,
+    sift_rs_eset_seal,
 };
 use crate::seg_write::dict::segw_dict_uncached;
 use crate::seg_write::{
-    CDICT_CODES_PCT, CDICT_LOOKUP_MIN, ColSegWriter, MirrorPrio, OrdBlock, PointAcc, eset_add,
-    segw_blob_mem, segw_elem_point, segw_gorder_grouped, segw_gorder_plain, segw_mirror,
-    segw_set_rows, segw_sw_pad8, segw_write_mirrored, tid_code,
+    CDICT_CODES_PCT, CDICT_LOOKUP_MIN, ColSegWriter, MirrorPrio, OrdBlock, PointAcc, eset_add, segw_blob_mem,
+    segw_elem_point, segw_gorder_grouped, segw_gorder_plain, segw_mirror, segw_set_rows, segw_sw_pad8,
+    segw_write_mirrored, tid_code,
 };
 use crate::table::col::api::SIFT_COLT_NUMERIC;
 use crate::table::col::dict_ser::sift_cdict_blocks_extra;
 use crate::table::col::gorder::meta::{
-    SiftCGOrdPayC, SiftCGOrdZonesC, sift_cgord_ends, sift_cgord_layout_pick, sift_cgord_leaf_text,
-    sift_cgord_pay, sift_cgord_rows, sift_cgord_text_order, sift_cgord_text_ranks,
+    SiftCGOrdPayC, SiftCGOrdZonesC, sift_cgord_ends, sift_cgord_layout_pick, sift_cgord_leaf_text, sift_cgord_pay,
+    sift_cgord_rows, sift_cgord_text_order, sift_cgord_text_ranks,
 };
 use crate::table::col::gorder::read::{SiftCGOrdHdrC, sift_cgord_has_seek, sift_cgord_head};
 use crate::table::col::gorder::{
-    SiftBlobC, SiftCGOrdPlainC, SiftCgordBuildGroupedArgs, SiftRsCgordBuildArgs,
-    SiftRsCgordBuildTextArgs, sift_cgord_build_grouped, sift_rs_cgord_build,
-    sift_rs_cgord_build_text,
+    SiftBlobC, SiftCGOrdPlainC, SiftCgordBuildGroupedArgs, SiftRsCgordBuildArgs, SiftRsCgordBuildTextArgs,
+    sift_cgord_build_grouped, sift_rs_cgord_build, sift_rs_cgord_build_text,
 };
 use crate::table::col::point::{
-    SiftCPackParC, SiftCpointBuildArgs, SiftCpointBuildTidsArgs, sift_cpoint_build,
-    sift_cpoint_build_tids,
+    SiftCPackParC, SiftCpointBuildArgs, SiftCpointBuildTidsArgs, sift_cpoint_build, sift_cpoint_build_tids,
 };
 use crate::table::host_helpers::host_free;
 use core::ffi::c_void;
@@ -52,11 +49,7 @@ use crate::abi::consts::SEEK_SET;
 pub(crate) fn blob_len(b: &SiftBlobC) -> u64 {
     (b.head.len as u64) + b.flen + (b.tail.len as u64)
 }
-pub(crate) unsafe fn blob_init(
-    b: &mut SiftBlobC,
-    cxt: *mut sift_abi::HostMemCtx,
-    mem: usize,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn blob_init(b: &mut SiftBlobC, cxt: *mut sift_abi::HostMemCtx, mem: usize) -> Result<(), SiftError> {
     unsafe {
         *b = FromZeros::new_zeroed();
         b.cxt = cxt;
@@ -101,9 +94,7 @@ fn gord_dense_ok(w: &ColSegWriter) -> bool {
     if SIFT_TEST_COL_GORDER_UNPACKED.load(Ordering::Relaxed) {
         return false;
     }
-    w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
-        && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
-        && segw_rooted_ok(w)
+    w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE && segw_rooted_ok(w)
 }
 fn packed_ok() -> bool {
     #[cfg(feature = "testing")]
@@ -127,8 +118,7 @@ fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
         }
         #[cfg(feature = "testing")]
         {
-            let choice = crate::table::col::gorder::meta::sift_test_col_gorder_choice
-                .load(Ordering::Relaxed);
+            let choice = crate::table::col::gorder::meta::sift_test_col_gorder_choice.load(Ordering::Relaxed);
             if choice != 0 {
                 return choice == 1;
             }
@@ -170,13 +160,7 @@ fn gord_plain_whole(ob: &OrdBlock) -> bool {
     let ok = unsafe { sift_cgord_head(ob.tab.head.data.cast(), blob_len(&ob.tab), &mut h) };
     ok && h.vtotal == 0 && h.quant == 0 && h.gcol < 0 && h.strbytes == 0
 }
-fn sets_from_arrays(
-    w: &ColSegWriter,
-    a: &PointAcc,
-    text: bool,
-    vals: &mut SiftEntSetC,
-    nulls: &mut SiftEntSetC,
-) {
+fn sets_from_arrays(w: &ColSegWriter, a: &PointAcc, text: bool, vals: &mut SiftEntSetC, nulls: &mut SiftEntSetC) {
     unsafe {
         let maxrows = segw_set_rows(w);
         sift_eset_init(vals, w.scxt, !text, maxrows);
@@ -189,12 +173,7 @@ fn sets_from_arrays(
         }
     }
 }
-fn build_order(
-    w: &mut ColSegWriter,
-    slot: usize,
-    c: usize,
-    grouped: bool,
-) -> Result<(), SiftError> {
+fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Result<(), SiftError> {
     unsafe {
         let dense = gord_dense_ok(w);
         let bmem = segw_blob_mem(w);
@@ -216,13 +195,7 @@ fn build_order(
             a.ob[slot].nent = nv + nl;
             a.ob[slot].nvals = nv;
             if a.ob[slot].nent > 0 {
-                let pl = SiftCGOrdPlainC {
-                    key: a.key,
-                    tid: a.tid,
-                    nvals: a.n,
-                    ntid: a.ntid,
-                    nnull: a.nn,
-                };
+                let pl = SiftCGOrdPlainC { key: a.key, tid: a.tid, nvals: a.n, ntid: a.ntid, nnull: a.nn };
                 let col_type = (*(*w.schema).cols.add(c)).col_type;
                 let layout = if col_type == SIFT_COLT_NUMERIC {
                     SIFT_CGORD_L_WHOLE
@@ -249,11 +222,8 @@ fn build_order(
                     out: &mut a.ob[slot].tab,
                 });
                 let mut h = SiftCGOrdHdrC::default();
-                let is_compact = sift_cgord_head(
-                    a.ob[slot].tab.head.data.cast(),
-                    blob_len(&a.ob[slot].tab),
-                    &mut h,
-                ) && h.quant != 0;
+                let is_compact =
+                    sift_cgord_head(a.ob[slot].tab.head.data.cast(), blob_len(&a.ob[slot].tab), &mut h) && h.quant != 0;
                 w.anycompact |= is_compact;
             }
         } else {
@@ -305,11 +275,7 @@ fn build_order(
                     let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
                     let mut compact = 0usize;
                     let extra = if (*dict).n >= min_lookup {
-                        let pol = if w.pol.is_null() {
-                            ptr::null()
-                        } else {
-                            w.pol.add(c)
-                        };
+                        let pol = if w.pol.is_null() { ptr::null() } else { w.pol.add(c) };
                         sift_cdict_blocks_extra(dict, pol, &mut compact)
                     } else {
                         0
@@ -361,11 +327,7 @@ fn build_order(
                 });
                 sift_esrc_close(&mut src);
                 let mut h = SiftCGOrdHdrC::default();
-                let has_hdr = sift_cgord_head(
-                    a.ob[slot].tab.head.data.cast(),
-                    blob_len(&a.ob[slot].tab),
-                    &mut h,
-                );
+                let has_hdr = sift_cgord_head(a.ob[slot].tab.head.data.cast(), blob_len(&a.ob[slot].tab), &mut h);
                 if has_hdr {
                     a.ob[slot].nent = h.entries;
                     a.ob[slot].nvals = h.values;
@@ -377,11 +339,8 @@ fn build_order(
             sift_eset_free(nulls_ptr);
         }
         let mut h = SiftCGOrdHdrC::default();
-        let has_seek = sift_cgord_head(
-            a.ob[slot].tab.head.data.cast(),
-            blob_len(&a.ob[slot].tab),
-            &mut h,
-        ) && sift_cgord_has_seek(a.ob[slot].tab.head.data.cast(), &h);
+        let has_seek = sift_cgord_head(a.ob[slot].tab.head.data.cast(), blob_len(&a.ob[slot].tab), &mut h)
+            && sift_cgord_has_seek(a.ob[slot].tab.head.data.cast(), &h);
         w.anyseek |= has_seek;
         let rows_per_ch = sift_cgord_rows();
         a.ob[slot].nch = a.ob[slot].nent.div_ceil(rows_per_ch);
@@ -390,11 +349,7 @@ fn build_order(
         Ok(())
     }
 }
-unsafe fn sift_esrc_read_trampoline(
-    src: *mut c_void,
-    out: *mut crate::table::col::gorder::SiftEntC,
-    m: u32,
-) -> u32 {
+unsafe fn sift_esrc_read_trampoline(src: *mut c_void, out: *mut crate::table::col::gorder::SiftEntC, m: u32) -> u32 {
     unsafe { sift_esrc_read(src.cast(), opt_slice_mut(out, m as usize), m) }
 }
 pub(crate) fn segw_drop_spool(a: &mut PointAcc) {
@@ -430,22 +385,14 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
         }
         for c in 0..ncols {
             let a = &*w.pt.add(c);
-            let ends = a.ord
-                && !a.bad
-                && (a.n + a.nn) > 0
-                && segw_gorder_plain(w, c)
-                && gord_ends_ok(w, a, c);
+            let ends = a.ord && !a.bad && (a.n + a.nn) > 0 && segw_gorder_plain(w, c) && gord_ends_ok(w, a, c);
             (*w.pt.add(c)).ends = ends;
             w.wantends |= ends;
         }
         for c in 0..ncols {
             let (has_ord, do_plain, do_grouped) = {
                 let a = &*w.pt.add(c);
-                (
-                    a.ord && !a.bad && (a.n + a.nn) > 0,
-                    segw_gorder_plain(w, c),
-                    segw_gorder_grouped(w, c),
-                )
+                (a.ord && !a.bad && (a.n + a.nn) > 0, segw_gorder_plain(w, c), segw_gorder_grouped(w, c))
             };
             if has_ord {
                 if do_plain {
@@ -479,11 +426,8 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     w.anytids = true;
                 } else {
                     let is_elem = segw_elem_point(w, c);
-                    let dense = if is_elem {
-                        SIFT_CPOINT_DENSE_ROWS.max((w.rows as u32) / SIFT_CPOINT_DENSE_SHARE)
-                    } else {
-                        0
-                    };
+                    let dense =
+                        if is_elem { SIFT_CPOINT_DENSE_ROWS.max((w.rows as u32) / SIFT_CPOINT_DENSE_SHARE) } else { 0 };
                     sift_cpoint_build(SiftCpointBuildArgs {
                         key: a.key,
                         row: a.row,
@@ -552,10 +496,7 @@ unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) fn segw_write_points(
-    w: &mut ColSegWriter,
-    sec: &SiftSectionRefC,
-) -> Result<(), SiftError> {
+pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> Result<(), SiftError> {
     unsafe {
         if !w.anypoints && !w.anyord {
             return Ok(());
@@ -608,11 +549,7 @@ pub(crate) fn segw_write_points(
             } else {
                 SIFT_CPOINT_MODE_ROWS
             } | if a.exact { SIFT_CPOINT_EXACT } else { 0 }
-                | if a.par.pbits > 0 {
-                    SIFT_CPOINT_PACKED
-                } else {
-                    0
-                };
+                | if a.par.pbits > 0 { SIFT_CPOINT_PACKED } else { 0 };
             let rec = [c as u32, a.nslots, a.n, a.nkeys, a.words, mode];
             for word in rec {
                 recs.extend_from_slice(&word.to_ne_bytes());
@@ -626,14 +563,7 @@ pub(crate) fn segw_write_points(
                 continue;
             }
             let blen = blob_len(&o.tab);
-            let rec = [
-                k as u32,
-                o.nch,
-                o.nent,
-                o.nvals,
-                (blen / 8) as u32,
-                SIFT_CPOINT_MODE_ORDER,
-            ];
+            let rec = [k as u32, o.nch, o.nent, o.nvals, (blen / 8) as u32, SIFT_CPOINT_MODE_ORDER];
             for word in rec {
                 recs.extend_from_slice(&word.to_ne_bytes());
             }
@@ -643,10 +573,8 @@ pub(crate) fn segw_write_points(
         for c in 0..ncols {
             let par = &(*w.pt.add(c)).par;
             if par.pbits > 0 {
-                let bytes = crate::guard::opt_slice(
-                    (par as *const SiftCPackParC).cast::<u8>(),
-                    SIFT_CPOINT_PK_PAR as usize,
-                );
+                let bytes =
+                    crate::guard::opt_slice((par as *const SiftCPackParC).cast::<u8>(), SIFT_CPOINT_PK_PAR as usize);
                 pars.extend_from_slice(bytes);
             }
         }
@@ -665,8 +593,7 @@ pub(crate) fn segw_write_points(
             let o = &(*w.pt.add(k % ncols)).ob[k / ncols];
             if o.nch > 0 {
                 let off = sift_sw_tell(w.sw.cast());
-                let head_hdr =
-                    crate::guard::opt_slice(o.tab.head.data.cast::<u8>(), SIFT_CGORD_HDR as usize);
+                let head_hdr = crate::guard::opt_slice(o.tab.head.data.cast::<u8>(), SIFT_CGORD_HDR as usize);
                 segw_mirror(w, MirrorPrio::Order, off, head_hdr);
                 blob_write(w.sw, &o.tab)?;
             }

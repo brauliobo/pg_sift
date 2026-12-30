@@ -1,14 +1,13 @@
 use crate::abi::bm::{
-    SIFT_COL_FORMAT_PRESENCE, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
+    SIFT_COL_FORMAT_PRESENCE, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, sift_r3_mcxt_create,
+    sift_r3_mcxt_current, sift_r3_mcxt_delete,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
 use crate::keycols::{
-    SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM, SIFT_CSET_PLIST,
-    SIFT_CSET_PRES, SIFT_CSET_RUNS, append_name, cstr_to_str, get_opt_string, key_shaped_impl,
-    set_chosen, sift_catalog_write_ok, sift_col_format_minor, sift_r3_kc_close_heap,
-    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
+    SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS,
+    append_name, cstr_to_str, get_opt_string, key_shaped_impl, set_chosen, sift_catalog_write_ok,
+    sift_col_format_minor, sift_r3_kc_close_heap, sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::pg::mcxt::host_mcxt_reset;
@@ -24,8 +23,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 unsafe fn try_lock_for_report(index: *mut HostRel) -> Result<bool, SiftError> {
     unsafe {
-        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-            < i32::from(SIFT_COL_FORMAT_PRESENCE)
+        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             || !sift_catalog_write_ok()
         {
             return Ok(false);
@@ -46,9 +44,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
         }
         let rel = crate::leaf::pg::keycols_info(index)?;
         let pagg = &*rel.pagg;
-        if get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)).is_some()
-            && !pagg.keyauto
-        {
+        if get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)).is_some() && !pagg.keyauto {
             *out = false;
             return Ok(());
         }
@@ -111,23 +107,14 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         let rel = crate::leaf::pg::keycols_info(index)?;
         *spec = *rel.pagg;
         let sr = &mut *spec;
-        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-            < i32::from(SIFT_COL_FORMAT_PRESENCE)
-            || (get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index))
-                .is_some()
-                && !sr.keyauto)
+        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
+            || (get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)).is_some() && !sr.keyauto)
         {
             return Ok(());
         }
         let flags = super::kc_opt_flags(index);
-        let (_ko_auto, _kc_auto, dl_auto, _rk_on, _arrlen, _has_scope) = (
-            flags.ko_auto,
-            flags.kc_auto,
-            flags.dl_auto,
-            flags.rk_on,
-            flags.arrlen,
-            flags.has_scope,
-        );
+        let (_ko_auto, _kc_auto, dl_auto, _rk_on, _arrlen, _has_scope) =
+            (flags.ko_auto, flags.kc_auto, flags.dl_auto, flags.rk_on, flags.arrlen, flags.has_scope);
         let cur = sift_r3_mcxt_current();
         let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
             sift_r3_mcxt_create(cur, c"sift_col rewrite keys".as_ptr(), false, output, err)
@@ -172,10 +159,9 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
         let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
             sift_r3_mcxt_create(cur, c"sift_col auto keys".as_ptr(), false, output, err)
         })?;
-        let snap: *mut sift_abi::HostSnap = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err)
-        })?
-        .cast();
+        let snap: *mut sift_abi::HostSnap =
+            host_out(ptr::null_mut(), |output, err| sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err))?
+                .cast();
         let mut nsegs: c_int = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
@@ -206,10 +192,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
                         let blob = cseg_set_impl(seg, l as i32, u, &mut len)?;
                         if !blob.is_null() && len > 0 {
                             let k = *blob;
-                            if matches!(
-                                k,
-                                SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS | SIFT_CSET_BLOOM
-                            ) {
+                            if matches!(k, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS | SIFT_CSET_BLOOM) {
                                 *hslot += 1;
                             }
                         }

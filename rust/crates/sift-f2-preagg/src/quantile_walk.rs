@@ -8,11 +8,7 @@ pub const PSK_KLL: u16 = 4;
 
 /// The position of the quantile sketch of `leaf` in the cube of all rows.
 #[must_use]
-pub fn sketch_column(
-    cube_flags: u8,
-    sketches: impl Iterator<Item = (u16, u16)>,
-    leaf: i32,
-) -> Option<usize> {
+pub fn sketch_column(cube_flags: u8, sketches: impl Iterator<Item = (u16, u16)>, leaf: i32) -> Option<usize> {
     if cube_flags & SIFT_PCUBE_ELEMENTS != 0 {
         return None;
     }

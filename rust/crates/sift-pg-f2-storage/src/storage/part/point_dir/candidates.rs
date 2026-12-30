@@ -26,12 +26,10 @@ pub unsafe fn sift_rs_point_dir_open(
         }
         let ser = *se;
         if ser.len < (core::mem::size_of::<CPointHdr>() as u64) {
-            return Err(corrupt_err(
-                "sift: a point directory is shorter than its header",
-            ));
+            return Err(corrupt_err("sift: a point directory is shorter than its header"));
         }
-        const HEAD_MAX: usize = core::mem::size_of::<CPointHdr>()
-            + SIFT_POINT_MAX_COLS * core::mem::size_of::<CPointCol>();
+        const HEAD_MAX: usize =
+            core::mem::size_of::<CPointHdr>() + SIFT_POINT_MAX_COLS * core::mem::size_of::<CPointCol>();
         let mut head = [0u8; HEAD_MAX];
         let to_read = ser.len.min(HEAD_MAX as u64);
         sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
@@ -44,21 +42,15 @@ pub unsafe fn sift_rs_point_dir_open(
         ))?;
         let hdr = ptr::read_unaligned(head.as_ptr().cast::<CPointHdr>());
         if hdr.magic != SIFT_POINT_MAGIC {
-            return Err(corrupt_err(
-                "sift: a point directory has a header that is not one",
-            ));
+            return Err(corrupt_err("sift: a point directory has a header that is not one"));
         }
         if hdr.version != SIFT_POINT_VERSION {
             return Ok(());
         }
         let ncols = usize::from(hdr.ncols);
-        if ncols == 0
-            || ncols > SIFT_POINT_MAX_COLS
-            || ser.len < (8 + ncols * core::mem::size_of::<CPointCol>()) as u64
+        if ncols == 0 || ncols > SIFT_POINT_MAX_COLS || ser.len < (8 + ncols * core::mem::size_of::<CPointCol>()) as u64
         {
-            return Err(corrupt_err(
-                "sift: a point directory has a header that is not one",
-            ));
+            return Err(corrupt_err("sift: a point directory has a header that is not one"));
         }
         let pd = pg_alloc(cx, core::mem::size_of::<CPointDir>(), true).cast::<CPointDir>();
         if pd.is_null() {
@@ -81,9 +73,7 @@ pub unsafe fn sift_rs_point_dir_open(
                 || u64::from(c.off_entries) + u64::from(c.nentries) * 4 > ser.len
             {
                 pg_free(pd.cast::<u8>());
-                return Err(corrupt_err(
-                    "sift: a point directory has a column past its end",
-                ));
+                return Err(corrupt_err("sift: a point directory has a column past its end"));
             }
         }
         *out_ptr = pd;
@@ -108,8 +98,7 @@ fn leaf_pred(
             return None;
         }
         if dr.store != SIFT_COLS_INT
-            && !(dr.store == SIFT_COLS_STR
-                && (dr.r#type == SIFT_COLT_TEXT || dr.r#type == SIFT_COLT_UUID))
+            && !(dr.store == SIFT_COLS_STR && (dr.r#type == SIFT_COLT_TEXT || dr.r#type == SIFT_COLT_UUID))
         {
             return None;
         }
@@ -175,9 +164,7 @@ pub unsafe extern "C" fn sift_point_dir_cands(
     p_7: *mut CPointCands,
 ) -> bool {
     unsafe {
-        pg_result_out(p_0, false, |out| {
-            sift_rs_point_dir_cands(p_0, p_1, p_2, p_3.cast(), p_4, p_5, p_6, p_7, out)
-        })
+        pg_result_out(p_0, false, |out| sift_rs_point_dir_cands(p_0, p_1, p_2, p_3.cast(), p_4, p_5, p_6, p_7, out))
     }
 }
 
@@ -286,15 +273,11 @@ pub unsafe fn sift_rs_point_dir_cands(
                 range.as_mut_ptr().cast()
             ))?;
             if range[0] > range[1] || range[1] > col.nentries {
-                return Err(corrupt_err(
-                    "sift: a point directory bucket is past its entries",
-                ));
+                return Err(corrupt_err("sift: a point directory bucket is past its entries"));
             }
             let cnt = (range[1] - range[0]) as usize;
             if refs_vec.len() + cnt > max_refs {
-                return Err(corrupt_err(
-                    "sift: the buckets of a point directory name more rows than a lookup holds",
-                ));
+                return Err(corrupt_err("sift: the buckets of a point directory name more rows than a lookup holds"));
             }
             if cnt > 0 {
                 let old_len = refs_vec.len();
@@ -311,12 +294,8 @@ pub unsafe fn sift_rs_point_dir_cands(
         }
         refs_vec.sort_unstable();
         refs_vec.dedup();
-        let vals_buf = pg_alloc(
-            cx,
-            vals_vec.len().max(1) * core::mem::size_of::<CColValue>(),
-            false,
-        )
-        .cast::<CColValue>();
+        let vals_buf =
+            pg_alloc(cx, vals_vec.len().max(1) * core::mem::size_of::<CColValue>(), false).cast::<CColValue>();
         if vals_buf.is_null() {
             return Err(oom_err());
         }
@@ -349,12 +328,7 @@ pub unsafe fn sift_rs_point_dir_cands(
 fn first_at(refs: &[u32], g: u32) -> usize {
     refs.partition_point(|&r| (r >> SIFT_POINT_ROW_BITS) < g)
 }
-pub unsafe fn sift_point_cands_rows(
-    pc: *const CPointCands,
-    g: u32,
-    rows: *mut u16,
-    cap: c_int,
-) -> c_int {
+pub unsafe fn sift_point_cands_rows(pc: *const CPointCands, g: u32, rows: *mut u16, cap: c_int) -> c_int {
     unsafe {
         let pcr = &*pc;
         let refs = if pcr.n == 0 || pcr.rref.is_null() {
@@ -364,10 +338,7 @@ pub unsafe fn sift_point_cands_rows(
         };
         let mut n: c_int = 0;
         let mask = (1u32 << SIFT_POINT_ROW_BITS) - 1;
-        for &r in refs[first_at(refs, g)..]
-            .iter()
-            .take_while(|&&r| (r >> SIFT_POINT_ROW_BITS) == g)
-        {
+        for &r in refs[first_at(refs, g)..].iter().take_while(|&&r| (r >> SIFT_POINT_ROW_BITS) == g) {
             if n == cap {
                 return -1;
             }
@@ -386,19 +357,10 @@ pub unsafe fn sift_point_cands_next(pc: *const CPointCands, g: u32) -> u32 {
             sift_pg_base::guard::opt_slice(pcr.rref, pcr.n as usize)
         };
         let i = first_at(refs, g);
-        if i < refs.len() {
-            refs[i] >> SIFT_POINT_ROW_BITS
-        } else {
-            u32::MAX
-        }
+        if i < refs.len() { refs[i] >> SIFT_POINT_ROW_BITS } else { u32::MAX }
     }
 }
-pub unsafe fn sift_point_cands_verify(
-    p_0: *const CPointCands,
-    p_1: *const c_void,
-    p_2: *mut u16,
-    p_3: c_int,
-) -> c_int {
+pub unsafe fn sift_point_cands_verify(p_0: *const CPointCands, p_1: *const c_void, p_2: *mut u16, p_3: c_int) -> c_int {
     unsafe { pg_global::result_out(0, |out| sift_rs_point_cands_verify(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_rs_point_cands_verify(
@@ -417,24 +379,9 @@ pub unsafe fn sift_rs_point_cands_verify(
         let col = (&*pcr.pred).col;
         sift_pg_base::guard::call_host(|eb| {
             if pcr.is_str {
-                sift_f2d_granule_point_strs_try(
-                    v,
-                    col,
-                    rows,
-                    n_us as u16,
-                    cells.as_mut_ptr().cast(),
-                    eb,
-                )
+                sift_f2d_granule_point_strs_try(v, col, rows, n_us as u16, cells.as_mut_ptr().cast(), eb)
             } else {
-                sift_f2d_granule_point_ints_try(
-                    v,
-                    col,
-                    rows,
-                    n_us as u16,
-                    vals.as_mut_ptr(),
-                    isnull.as_mut_ptr(),
-                    eb,
-                )
+                sift_f2d_granule_point_ints_try(v, col, rows, n_us as u16, vals.as_mut_ptr(), isnull.as_mut_ptr(), eb)
             }
         })?;
         let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
@@ -449,11 +396,7 @@ pub unsafe fn sift_rs_point_cands_verify(
             } else {
                 CColValue::from_i64(vals[j], isnull[j])
             };
-            if !val.is_null()
-                && sorted_vals
-                    .binary_search_by(|a| cmp_col_val(a, &val, pcr.is_str))
-                    .is_ok()
-            {
+            if !val.is_null() && sorted_vals.binary_search_by(|a| cmp_col_val(a, &val, pcr.is_str)).is_ok() {
                 *rows.add(kept) = *rows.add(j);
                 kept += 1;
             }

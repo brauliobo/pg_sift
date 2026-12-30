@@ -1,7 +1,7 @@
 use crate::abi::ws::{
-    SiftAggGranCountsC, SiftCHeadEntC, SiftParPlanC, SiftSrcHistC, SiftSrcPresenceC,
-    SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC,
-    SiftStoreSchemaC, SiftStoreStatsC, SiftUnitZoneC,
+    SiftAggGranCountsC, SiftCHeadEntC, SiftParPlanC, SiftSrcHistC, SiftSrcPresenceC, SiftSrcRollupC,
+    SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC, SiftStoreSchemaC, SiftStoreStatsC,
+    SiftUnitZoneC,
 };
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
@@ -9,20 +9,17 @@ use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::reader::meta::{sift_rs_f1_idx_layout, sift_rs_f1_idx_stats};
 use crate::reader::ops::{
-    sift_rs_f1_idx_dict_match, sift_rs_f1_idx_filter_text, sift_rs_f1_idx_filter_types,
-    sift_rs_f1_idx_read, sift_rs_f1_idx_seg_count, sift_rs_f1_idx_seg_elem_count,
-    sift_rs_f1_idx_seg_hist, sift_rs_f1_idx_seg_range_count, sift_rs_f1_idx_split,
-    sift_rs_f1_idx_unit_agg, sift_rs_f1_idx_unit_bridge, sift_rs_f1_idx_unit_except,
-    sift_rs_f1_idx_unit_head, sift_rs_f1_idx_unit_hist, sift_rs_f1_idx_unit_hll,
-    sift_rs_f1_idx_unit_keeps_except, sift_rs_f1_idx_unit_presence, sift_rs_f1_idx_unit_rollup,
-    sift_rs_f1_idx_unit_rows, sift_rs_f1_idx_zone,
+    sift_rs_f1_idx_dict_match, sift_rs_f1_idx_filter_text, sift_rs_f1_idx_filter_types, sift_rs_f1_idx_read,
+    sift_rs_f1_idx_seg_count, sift_rs_f1_idx_seg_elem_count, sift_rs_f1_idx_seg_hist, sift_rs_f1_idx_seg_range_count,
+    sift_rs_f1_idx_split, sift_rs_f1_idx_unit_agg, sift_rs_f1_idx_unit_bridge, sift_rs_f1_idx_unit_except,
+    sift_rs_f1_idx_unit_head, sift_rs_f1_idx_unit_hist, sift_rs_f1_idx_unit_hll, sift_rs_f1_idx_unit_keeps_except,
+    sift_rs_f1_idx_unit_presence, sift_rs_f1_idx_unit_rollup, sift_rs_f1_idx_unit_rows, sift_rs_f1_idx_zone,
 };
 use crate::reader::{
-    sift_rs_f1_idx_begin, sift_rs_f1_idx_close, sift_rs_f1_idx_elems, sift_rs_f1_idx_live,
-    sift_rs_f1_idx_next, sift_rs_f1_idx_nsb, sift_rs_f1_idx_open_keys, sift_rs_f1_idx_pruned,
-    sift_rs_f1_idx_select, sift_rs_f1_idx_source_layout, sift_rs_f1_idx_super, sift_rs_f1_idx_tids,
-    sift_rs_f1_idx_unit_seg, sift_rs_f1_idx_vet, sift_rs_f1_idx_vet_needed,
-    sift_rs_f1_idx_view_export, sift_rs_f1_idx_view_size,
+    sift_rs_f1_idx_begin, sift_rs_f1_idx_close, sift_rs_f1_idx_elems, sift_rs_f1_idx_live, sift_rs_f1_idx_next,
+    sift_rs_f1_idx_nsb, sift_rs_f1_idx_open_keys, sift_rs_f1_idx_pruned, sift_rs_f1_idx_select,
+    sift_rs_f1_idx_source_layout, sift_rs_f1_idx_super, sift_rs_f1_idx_tids, sift_rs_f1_idx_unit_seg,
+    sift_rs_f1_idx_vet, sift_rs_f1_idx_vet_needed, sift_rs_f1_idx_view_export, sift_rs_f1_idx_view_size,
 };
 use crate::scan::SiftColRangeC;
 use crate::store::eng_tbl::{sift_f1_idx_key_leaf, sift_f1_idx_preagg};
@@ -33,12 +30,9 @@ use crate::store_run::par::{
     sift_rs_f1_par_plan_cb, sift_rs_f1_par_unmatched, sift_rs_f1_par_zones,
 };
 use crate::store_run::zone::{
-    sift_rs_f1_zone_compile_quals, sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run,
-    sift_rs_f1_zone_scan_table,
+    sift_rs_f1_zone_compile_quals, sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run, sift_rs_f1_zone_scan_table,
 };
-use crate::store_run::{
-    sift_rs_f1_leaf_holds, sift_rs_f1_owns_rel, sift_rs_f1_schema, sift_rs_f1_stats,
-};
+use crate::store_run::{sift_rs_f1_leaf_holds, sift_rs_f1_owns_rel, sift_rs_f1_schema, sift_rs_f1_stats};
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -48,11 +42,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrcLayoutC {
-    unsafe {
-        pg_result_out(index, ptr::null_mut(), |out| {
-            sift_rs_f1_idx_layout(index, out)
-        })
-    }
+    unsafe { pg_result_out(index, ptr::null_mut(), |out| sift_rs_f1_idx_layout(index, out)) }
 }
 pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) {
     unsafe { pg_result(index, || sift_rs_f1_idx_stats(index, st)) };
@@ -78,16 +68,7 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_open(
     mcxt: *mut HostMemCtx,
     view: *const c_void,
 ) -> *mut c_void {
-    unsafe {
-        sift_f1_idx_open_keys(
-            heap.cast(),
-            index.cast(),
-            snapshot.cast(),
-            mcxt.cast(),
-            view,
-            ptr::null(),
-        )
-    }
+    unsafe { sift_f1_idx_open_keys(heap.cast(), index.cast(), snapshot.cast(), mcxt.cast(), view, ptr::null()) }
 }
 macro_rules! b3_idx_tramp {
     ($($name:ident($($arg:ident: $ty:ty),* $(,)?) => $body:expr;)*) => {
@@ -264,11 +245,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_zones(
     out: *mut SiftUnitZoneC,
 ) -> bool {
     // SAFETY: caller passes valid scan, plan, and out pointers.
-    unsafe {
-        pg_global::result_out(false, |ok| {
-            sift_rs_f1_par_zones(scan.cast(), plan, attno, out, ok)
-        })
-    }
+    unsafe { pg_global::result_out(false, |ok| sift_rs_f1_par_zones(scan.cast(), plan, attno, out, ok)) }
 }
 pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     heap: *mut HostRel,
@@ -283,10 +260,7 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
         })
     }
 }
-pub unsafe extern "C" fn sift_b3_f1_granules(
-    base: *mut SiftAggSource,
-    out: *mut SiftAggGranCountsC,
-) {
+pub unsafe extern "C" fn sift_b3_f1_granules(base: *mut SiftAggSource, out: *mut SiftAggGranCountsC) {
     // SAFETY: caller passes valid source and counts pointers.
     unsafe { pg_global::result(|| sift_rs_f1_granules(base.cast(), out)) };
 }
@@ -297,11 +271,7 @@ pub unsafe extern "C" fn sift_b3_f1_close(base: *mut SiftAggSource) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_b3_f1_owns_rel(relid: u32, is_table: bool) -> bool {
     // SAFETY: checks whether F1 owns `relid`.
-    unsafe {
-        pg_global::call_out(false, |out, eb| {
-            sift_rs_f1_owns_rel(relid, is_table, out, eb)
-        })
-    }
+    unsafe { pg_global::call_out(false, |out, eb| sift_rs_f1_owns_rel(relid, is_table, out, eb)) }
 }
 /// C-ABI mirror of `SiftF1ReaderOps` (41 function pointers).
 #[repr(C)]
@@ -328,28 +298,14 @@ pub struct SiftF1ReaderOpsC {
     pub begin: unsafe extern "C" fn(*mut c_void, u32, u32, *const SiftSrcPruneC, c_int),
     pub elems: Option<unsafe extern "C" fn(*mut c_void, *const SiftColPruneC)>,
     pub next: unsafe extern "C" fn(*mut c_void, *mut SiftSrcUnitC) -> bool,
-    pub zone:
-        Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcZoneC)>,
+    pub zone: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcZoneC)>,
     pub live: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *mut u64),
     pub vet_needed: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC) -> bool,
     pub vet: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *mut u64),
-    pub filter_types: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
-        c_int,
-        u32,
-        *mut u64,
-        *mut bool,
-    ) -> bool,
+    pub filter_types: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, u32, *mut u64, *mut bool) -> bool,
     pub read: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcVecC),
-    pub dict_match: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
-        c_int,
-        c_int,
-        *const SiftColValueC,
-        *mut u64,
-    ) -> bool,
+    pub dict_match:
+        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, c_int, *const SiftColValueC, *mut u64) -> bool,
     pub filter_text: unsafe extern "C" fn(
         *mut c_void,
         *const SiftSrcUnitC,
@@ -360,24 +316,10 @@ pub struct SiftF1ReaderOpsC {
         *mut u64,
         *mut bool,
     ) -> bool,
-    pub tids: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
-        *const u32,
-        c_int,
-        *mut CItemPointerData,
-    ),
-    pub unit_head: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
-        c_int,
-        bool,
-        u32,
-        *mut SiftCHeadEntC,
-    ) -> bool,
+    pub tids: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *const u32, c_int, *mut CItemPointerData),
+    pub unit_head: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, bool, u32, *mut SiftCHeadEntC) -> bool,
     pub unit_rows: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC) -> c_int,
-    pub unit_agg:
-        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcUnitAggC) -> bool,
+    pub unit_agg: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcUnitAggC) -> bool,
     pub unit_hist: unsafe extern "C" fn(
         *mut c_void,
         *const SiftSrcUnitC,
@@ -392,44 +334,20 @@ pub struct SiftF1ReaderOpsC {
         *const SiftSrcRollupNeedC,
         *mut SiftSrcRollupC,
     ) -> bool,
-    pub unit_presence: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
-        c_int,
-        *mut SiftSrcPresenceC,
-    ) -> bool,
-    pub unit_seg: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
-    ) -> *const sift_pg_col::host::types::SiftColSegmentC,
+    pub unit_presence: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcPresenceC) -> bool,
+    pub unit_seg:
+        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC) -> *const sift_pg_col::host::types::SiftColSegmentC,
     pub super_fn: Option<unsafe extern "C" fn(*mut c_void, bool)>,
     pub split: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC)>,
     pub unit_except: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int) -> bool>,
-    pub unit_keeps_except:
-        Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int) -> bool>,
-    pub unit_hll: Option<
-        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut *const u8) -> bool,
-    >,
-    pub unit_bridge:
-        Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *const c_void) -> bool>,
+    pub unit_keeps_except: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int) -> bool>,
+    pub unit_hll: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut *const u8) -> bool>,
+    pub unit_bridge: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *const c_void) -> bool>,
     pub seg_count: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const SiftSrcUnitC,
-            c_int,
-            c_int,
-            *const SiftColValueC,
-            *mut u64,
-        ) -> bool,
+        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, c_int, *const SiftColValueC, *mut u64) -> bool,
     >,
-    pub seg_elem_count: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const SiftSrcUnitC,
-            *const SiftColPredC,
-            *mut u64,
-        ) -> bool,
-    >,
+    pub seg_elem_count:
+        Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *const SiftColPredC, *mut u64) -> bool>,
     pub seg_range_count: Option<
         unsafe extern "C" fn(
             *mut c_void,
@@ -441,8 +359,7 @@ pub struct SiftF1ReaderOpsC {
             *mut *mut c_void,
         ) -> bool,
     >,
-    pub seg_hist:
-        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcHistC) -> bool,
+    pub seg_hist: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcHistC) -> bool,
 }
 #[unsafe(no_mangle)]
 pub static sift_f1_idx_reader: SiftF1ReaderOpsC = SiftF1ReaderOpsC {

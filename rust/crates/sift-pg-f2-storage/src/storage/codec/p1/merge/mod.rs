@@ -1,25 +1,22 @@
 mod codec_build;
 pub use self::codec_build::sift_r3_p1_build_shared_codecs;
-use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes, sift_host_limit_get,
-};
+use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes, sift_host_limit_get};
 use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{CStringInfoData, SIFT_FSST_SIZE, SIFT_PROMO_NONE};
 use crate::f2::storage::abi::granule_gp::{
-    CR3DictEnc, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
-    SIFT_CHINT_AUTO, SIFT_CHINT_UUID, SIFT_TIER_COLD_L2, host_colz_compress, sift_fsst_encode,
-    sift_fsst_train, sift_r3_fsst_put_table_try, sift_r3_mcxt_current, tier_is_cold,
+    CR3DictEnc, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
+    SIFT_CHINT_UUID, SIFT_TIER_COLD_L2, host_colz_compress, sift_fsst_encode, sift_fsst_train,
+    sift_r3_fsst_put_table_try, sift_r3_mcxt_current, tier_is_cold,
 };
 use crate::f2::storage::codec::p1::summary::{
     dict_set_insert_id, p1_dict_set_free_impl, p1_hll_estimate_impl, rd_bytes, rd_u32, rd_u64,
 };
 use crate::f2::storage::codec::p1::wire::{build_dictsec, shared_dict_code_impl};
 use crate::f2::storage::codec::p1::{
-    CBuildSharedCodecs, CDictLookup, CF2Rel, CP1ColSummary, CP1ScopeCol, CP1WorkerSummary,
-    CPartCodecs, P1_HLL_REGS, P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES, SIFT_P1_GLOBAL_BYTES_CAP,
-    SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP, SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES,
-    SIFT_PAG_DIST_BM_BITS, SIFT_ZSTD_DICT_MIN_BYTES, SIFT_ZSTD_L2_LEVEL, rowbuf_values,
-    sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release,
+    CBuildSharedCodecs, CDictLookup, CF2Rel, CP1ColSummary, CP1ScopeCol, CP1WorkerSummary, CPartCodecs, P1_HLL_REGS,
+    P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES, SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP,
+    SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, SIFT_PAG_DIST_BM_BITS, SIFT_ZSTD_DICT_MIN_BYTES, SIFT_ZSTD_L2_LEVEL,
+    rowbuf_values, sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release,
     sift_r3_p1_mem_trim_if_free, sift_r3_p1_preagg_v2_plan_try, sift_r3_p1_promo_infer_try,
     sift_r3_p1_zstd_compress_zdict, sift_r3_p1_zstd_train_dict,
 };
@@ -55,15 +52,7 @@ struct MergeColState {
     str_bytes: u64,
     f8: Vec<f64>,
 }
-fn merge_int_stats(
-    m: &mut MergeColState,
-    has_range: bool,
-    imin: i64,
-    imax: i64,
-    ovf: bool,
-    seen: &[i64],
-    ndist: u8,
-) {
+fn merge_int_stats(m: &mut MergeColState, has_range: bool, imin: i64, imax: i64, ovf: bool, seen: &[i64], ndist: u8) {
     if has_range {
         if !m.has_int_range {
             m.int_min = imin;
@@ -125,15 +114,7 @@ fn merge_from_local(
             m.has_exc |= cs.has_exc;
             m.any_key_present |= cs.any_key_present;
             m.any_key_absent |= cs.any_key_absent;
-            merge_int_stats(
-                m,
-                cs.has_int_range,
-                cs.int_min,
-                cs.int_max,
-                cs.int_overflow,
-                &cs.int_seen,
-                cs.int_ndist,
-            );
+            merge_int_stats(m, cs.has_int_range, cs.int_min, cs.int_max, cs.int_overflow, &cs.int_seen, cs.int_ndist);
             merge_hll(&mut m.hll, &cs.distinct_est_hll);
             if cs.dict_overflow {
                 m.dict_overflow = true;
@@ -153,13 +134,9 @@ fn merge_from_local(
             }
             if cs.kind == (SIFT_CELL_STR as u8) {
                 for (i, &len) in
-                    sift_pg_base::guard::opt_slice(cs.str_samp_len, cs.nsamples as usize)
-                        .iter()
-                        .enumerate()
+                    sift_pg_base::guard::opt_slice(cs.str_samp_len, cs.nsamples as usize).iter().enumerate()
                 {
-                    if m.str_p.len() >= str_cap
-                        || m.str_bytes + (len as u64) > SIFT_P1_STR_SAMPLE_BYTES as u64
-                    {
+                    if m.str_p.len() >= str_cap || m.str_bytes + (len as u64) > SIFT_P1_STR_SAMPLE_BYTES as u64 {
                         break;
                     }
                     let sp = copy_sample_str(*cs.str_samp.add(i), len)?;
@@ -201,16 +178,8 @@ fn merge_from_blob(
         for m in mc.iter_mut().take(ncols) {
             let mut fl = [0u8; 8];
             rd_bytes(&mut p, end, fl.as_mut_ptr(), 8)?;
-            let (kind, ovf, has_exc, any_kp, any_ka, has_ir, int_ovf, int_nd) = (
-                fl[0],
-                fl[1] != 0,
-                fl[2] != 0,
-                fl[3] != 0,
-                fl[4] != 0,
-                fl[5] != 0,
-                fl[6] != 0,
-                fl[7],
-            );
+            let (kind, ovf, has_exc, any_kp, any_ka, has_ir, int_ovf, int_nd) =
+                (fl[0], fl[1] != 0, fl[2] != 0, fl[3] != 0, fl[4] != 0, fl[5] != 0, fl[6] != 0, fl[7]);
             if (int_nd as usize) > SIFT_P1_INT_CARD_CAP {
                 return Err(invalid_err("sift: corrupt p1 int_ndist"));
             }
@@ -218,12 +187,7 @@ fn merge_from_blob(
             let imax = rd_u64(&mut p, end)? as i64;
             let mut iseen = [0i64; SIFT_P1_INT_CARD_CAP];
             if int_nd > 0 {
-                rd_bytes(
-                    &mut p,
-                    end,
-                    iseen.as_mut_ptr().cast::<u8>(),
-                    (int_nd as usize) * 8,
-                )?;
+                rd_bytes(&mut p, end, iseen.as_mut_ptr().cast::<u8>(), (int_nd as usize) * 8)?;
             }
             let nn = rd_u64(&mut p, end)?;
             let sb = rd_u64(&mut p, end)?;
@@ -281,9 +245,7 @@ fn merge_from_blob(
                     if (end as usize).saturating_sub(p as usize) < slen as usize {
                         return Err(invalid_err("sift: p1 sample truncated"));
                     }
-                    if m.str_p.len() < str_cap
-                        && m.str_bytes + (slen as u64) <= SIFT_P1_STR_SAMPLE_BYTES as u64
-                    {
+                    if m.str_p.len() < str_cap && m.str_bytes + (slen as u64) <= SIFT_P1_STR_SAMPLE_BYTES as u64 {
                         let sp = copy_sample_str(p.cast::<c_char>(), slen)?;
                         m.str_p.push(sp);
                         m.str_len.push(slen);
@@ -314,10 +276,7 @@ pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<
         let mask = cap - 1;
         let slots = scope_alloc((cap as usize) * 4, false)?.cast::<i32>();
         sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (cap as usize) * 4).fill(0xFF);
-        for (i, &sp) in sift_pg_base::guard::opt_slice(d.p, d.n as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &sp) in sift_pg_base::guard::opt_slice(d.p, d.n as usize).iter().enumerate() {
             let sl = *d.len.add(i);
             let mut at = sift_host_hash_bytes(sp.cast::<u8>(), sl as usize) & mask;
             while *slots.add(at as usize) >= 0 {
@@ -330,10 +289,7 @@ pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<
         Ok(())
     }
 }
-fn build_shared_dict(
-    m: &MergeColState,
-    scol: &mut CP1ScopeCol,
-) -> Result<*mut CR3DictEnc, SiftError> {
+fn build_shared_dict(m: &MergeColState, scol: &mut CP1ScopeCol) -> Result<*mut CR3DictEnc, SiftError> {
     unsafe {
         let acc = &m.dict_acc;
         if m.dict_overflow
@@ -350,18 +306,10 @@ fn build_shared_dict(
             if l == 0 {
                 &[]
             } else {
-                sift_pg_base::guard::opt_slice(
-                    acc.dict_bytes
-                        .data
-                        .add(*acc.dict_off.add(idx) as usize)
-                        .cast::<u8>(),
-                    l,
-                )
+                sift_pg_base::guard::opt_slice(acc.dict_bytes.data.add(*acc.dict_off.add(idx) as usize).cast::<u8>(), l)
             }
         };
-        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
-            entry_bytes(a).cmp(entry_bytes(b))
-        });
+        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| entry_bytes(a).cmp(entry_bytes(b)));
         let maxnd = sift_part_dict_max(m.non_null_count);
         let use_part_dict = maxnd > 0 && acc.dict_n <= maxnd;
         let d_ptr = scope_alloc(core::mem::size_of::<CR3DictEnc>(), true)?.cast::<CR3DictEnc>();

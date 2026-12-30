@@ -1,7 +1,6 @@
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::base::{
-    CExtent, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_fsm_release_try,
-    sift_f2d_part_section,
+    CExtent, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_fsm_release_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::structs::CSiftPart;
@@ -9,16 +8,13 @@ use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
     find_lineage_ref_try, note_root_read, open_part_try, parse_root_bytes_try, part_blocks_raw_try,
-    rcache_install_or_invalidate, rcache_lookup_part_try, read_meta_dir_try, read_root_try,
-    read_sec_raw_try, sift_transform_root_free, with_scratch_mcxt,
+    rcache_install_or_invalidate, rcache_lookup_part_try, read_meta_dir_try, read_root_try, read_sec_raw_try,
+    sift_transform_root_free, with_scratch_mcxt,
 };
-use crate::f2::storage::compact::xform::batch::{
-    sift_rs_xform_read_event_full, sift_transform_event_free,
-};
+use crate::f2::storage::compact::xform::batch::{sift_rs_xform_read_event_full, sift_transform_event_free};
 use crate::f2::storage::compact::xform::log::{CSiftU64SetPrefix, write_root_merged_inner};
 use crate::f2::storage::compact::xform::ops::{
-    c_dir_to_rust, c_out_to_rust, pg_dup_slice, read_xform_event_via_c, rust_dir_to_c,
-    rust_out_to_c,
+    c_dir_to_rust, c_out_to_rust, pg_dup_slice, read_xform_event_via_c, rust_dir_to_c, rust_out_to_c,
 };
 use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
@@ -43,9 +39,7 @@ unsafe fn sift_part_move_tail(
     to: *const CExtent,
     nto: c_int,
 ) -> CSiftPartMove {
-    let r = unsafe {
-        crate::f2::storage::part::base::api::sift_part_move_tail(rel, part, cut, to, nto)
-    };
+    let r = unsafe { crate::f2::storage::part::base::api::sift_part_move_tail(rel, part, cut, to, nto) };
     CSiftPartMove {
         header_blk: r.header_blk,
         _pad0: r._pad0,
@@ -65,9 +59,7 @@ unsafe fn sift_f2s_commit_lineage_cas(
     rel_ext: *mut CExtent,
     nrel: c_int,
 ) {
-    unsafe {
-        crate::host::sift_f2s_commit_lineage_cas(rel, new_ref, old_ref, rel_ext.cast(), nrel)
-    };
+    unsafe { crate::host::sift_f2s_commit_lineage_cas(rel, new_ref, old_ref, rel_ext.cast(), nrel) };
 }
 use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_manifest_commit_scope;
 fn free_raw_opt(p: *mut u8) {
@@ -75,11 +67,7 @@ fn free_raw_opt(p: *mut u8) {
         unsafe { pg_free(p) };
     }
 }
-unsafe fn parse_raw_or_free(
-    raw: *mut u8,
-    len: u64,
-    rv: &mut CSiftTransformRootView,
-) -> Result<bool, SiftError> {
+unsafe fn parse_raw_or_free(raw: *mut u8, len: u64, rv: &mut CSiftTransformRootView) -> Result<bool, SiftError> {
     let Some(view) = (unsafe { parse_root_bytes_try(raw, len) })? else {
         return Ok(false);
     };
@@ -133,15 +121,9 @@ fn part_blocks_inner(
             sift_transform_root_free(&mut rv);
             return Err(e);
         }
-        let (rdir, kdir) = (
-            opt_slice(rv.dir, rv.dir_hdr.ndir as usize),
-            opt_slice(krv.dir, krv.dir_hdr.ndir as usize),
-        );
-        let diff: Vec<CSiftTransformDirEntry> = rdir
-            .iter()
-            .copied()
-            .filter(|e| !kdir.iter().any(|k| k.event_gen == e.event_gen))
-            .collect();
+        let (rdir, kdir) = (opt_slice(rv.dir, rv.dir_hdr.ndir as usize), opt_slice(krv.dir, krv.dir_hdr.ndir as usize));
+        let diff: Vec<CSiftTransformDirEntry> =
+            rdir.iter().copied().filter(|e| !kdir.iter().any(|k| k.event_gen == e.event_gen)).collect();
         sift_transform_root_free(&mut krv);
         sift_transform_root_free(&mut rv);
         let mut all_ext = part_blocks_vec(part)?;
@@ -171,11 +153,7 @@ pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
         let Some(all_ext) = part_blocks_inner(rel, part, keep)? else {
             return Ok(());
         };
-        let ext_ptr = if all_ext.is_empty() {
-            ptr::null_mut()
-        } else {
-            pg_dup_slice(&all_ext)?
-        };
+        let ext_ptr = if all_ext.is_empty() { ptr::null_mut() } else { pg_dup_slice(&all_ext)? };
         *out_ext = ext_ptr;
         *out_n = all_ext.len() as c_int;
         *ok_out = true;
@@ -239,10 +217,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                 let ns = &*named;
                 if ns.n > 0 && !ns.used.is_null() && !ns.key.is_null() {
                     let slots = (ns.mask as usize).saturating_add(1);
-                    let (used, keys) = (
-                        opt_slice(ns.used, slots.div_ceil(64)),
-                        opt_slice(ns.key, slots),
-                    );
+                    let (used, keys) = (opt_slice(ns.used, slots.div_ceil(64)), opt_slice(ns.key, slots));
                     named_keys.reserve(ns.n as usize);
                     for (i, &k) in keys.iter().enumerate() {
                         if ((used[i >> 6] >> (i & 63)) & 1) != 0 {
@@ -251,43 +226,24 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                     }
                 }
             }
-            let rdir: Vec<SiftTransformDirEntry> = (opt_slice(rv.dir, rv.dir_hdr.ndir as usize))
-                .iter()
-                .map(c_dir_to_rust)
-                .collect();
-            let rout: Vec<OutIdxEntry> = (opt_slice(rv.out_idx, rv.dir_hdr.nout_idx as usize))
-                .iter()
-                .map(c_out_to_rust)
-                .collect();
+            let rdir: Vec<SiftTransformDirEntry> =
+                (opt_slice(rv.dir, rv.dir_hdr.ndir as usize)).iter().map(c_dir_to_rust).collect();
+            let rout: Vec<OutIdxEntry> =
+                (opt_slice(rv.out_idx, rv.dir_hdr.nout_idx as usize)).iter().map(c_out_to_rust).collect();
             let root_data = RootDirData {
                 next_seq: rv.root.next_seq,
                 retired_seq: rv.dir_hdr.retired_seq,
                 dir: rdir,
                 out_idx: rout,
             };
-            let plan = compute_prune_plan(
-                &root_data,
-                &named_keys,
-                min_preagg_version,
-                min_corr_ack_seq,
-                |de| read_xform_event_via_c(rel, de, false),
-            )?;
+            let plan = compute_prune_plan(&root_data, &named_keys, min_preagg_version, min_corr_ack_seq, |de| {
+                read_xform_event_via_c(rel, de, false)
+            })?;
             if plan.changed {
-                let kdir: Vec<CSiftTransformDirEntry> =
-                    plan.kept_dir.iter().map(rust_dir_to_c).collect();
-                let kout: Vec<CSiftTransformOutEntry> =
-                    plan.kept_out_idx.iter().map(rust_out_to_c).collect();
+                let kdir: Vec<CSiftTransformDirEntry> = plan.kept_dir.iter().map(rust_dir_to_c).collect();
+                let kout: Vec<CSiftTransformOutEntry> = plan.kept_out_idx.iter().map(rust_out_to_c).collect();
                 let (new_ref, new_raw, new_raw_len) = if !kdir.is_empty() {
-                    write_root_merged_inner(
-                        rel,
-                        rv.root.next_seq,
-                        plan.retired_seq,
-                        &kdir,
-                        &[],
-                        &kout,
-                        &[],
-                        true,
-                    )?
+                    write_root_merged_inner(rel, rv.root.next_seq, plan.retired_seq, &kdir, &[], &kout, &[], true)?
                 } else {
                     (
                         CSiftManifestScopeRef {
@@ -308,16 +264,11 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                     } else {
                         ptr::null_mut()
                     };
-                    let mut rel_ext =
-                        part_blocks_inner(rel, old_part, new_part)?.unwrap_or_default();
+                    let mut rel_ext = part_blocks_inner(rel, old_part, new_part)?.unwrap_or_default();
                     let mut nr_mut = new_ref;
                     let nr_p = &raw mut nr_mut;
                     let or_p = &raw const old_ref;
-                    let re_p = if rel_ext.is_empty() {
-                        ptr::null_mut()
-                    } else {
-                        rel_ext.as_mut_ptr()
-                    };
+                    let re_p = if rel_ext.is_empty() { ptr::null_mut() } else { rel_ext.as_mut_ptr() };
                     let nrel = rel_ext.len() as c_int;
                     pg_try_void(move || {
                         sift_f2s_commit_lineage_cas(rel, nr_p, or_p, re_p, nrel);
@@ -374,12 +325,10 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                                 let ep = open_part_try(rel, header, gen_val)?;
                                 let epr = &*ep;
                                 if !epr.is_packed && epr.remote.is_null() {
-                                    let mut dc =
-                                        (opt_slice(rv.dir, rv.dir_hdr.ndir as usize)).to_vec();
+                                    let mut dc = (opt_slice(rv.dir, rv.dir_hdr.ndir as usize)).to_vec();
                                     let rout = opt_slice(rv.out_idx, rv.dir_hdr.nout_idx as usize);
                                     old_root_ext = part_blocks_vec(rp)?;
-                                    mv =
-                                        pg_try(move || sift_part_move_tail(rel, ep, cut, to, nto))?;
+                                    mv = pg_try(move || sift_part_move_tail(rel, ep, cut, to, nto))?;
                                     dc[slot as usize].header_blk = mv.header_blk;
                                     let (nr, nraw, nlen) = write_root_merged_inner(
                                         rel,
@@ -394,8 +343,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                                     new_ref = nr;
                                     new_raw = nraw;
                                     new_raw_len = nlen;
-                                    let nrp =
-                                        open_part_try(rel, new_ref.header_blk, new_ref.meta_gen)?;
+                                    let nrp = open_part_try(rel, new_ref.header_blk, new_ref.meta_gen)?;
                                     new_root_ext = part_blocks_vec(nrp)?;
                                     moved = true;
                                 }
@@ -419,12 +367,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let n_rel = n0 + n1;
         let rel_ext = if n_rel > 0 {
             {
-                let p = pg_alloc(
-                    ptr::null_mut(),
-                    n_rel * core::mem::size_of::<CExtent>(),
-                    false,
-                )
-                .cast::<CExtent>();
+                let p = pg_alloc(ptr::null_mut(), n_rel * core::mem::size_of::<CExtent>(), false).cast::<CExtent>();
                 if p.is_null() {
                     free_raw_opt(new_raw);
                     return Err(oom_err());
@@ -443,8 +386,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let nr_p = &raw const new_ref;
         let or_p = &raw const old_ref;
         let nrel_i = n_rel as c_int;
-        let commit_res =
-            pg_try(move || sift_f2c_manifest_commit_scope(rel, nr_p, or_p, rel_ext, nrel_i));
+        let commit_res = pg_try(move || sift_f2c_manifest_commit_scope(rel, nr_p, or_p, rel_ext, nrel_i));
         if !rel_ext.is_null() {
             pg_free(rel_ext);
         }
@@ -457,19 +399,12 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         };
         if !applied {
             if mv.nmade > 0 && !mv.made.is_null() {
-                let _ = sift_f2d_fsm_release_try(
-                    rel,
-                    opt_slice(mv.made, mv.nmade.max(0) as usize),
-                    mv.nmade,
-                );
+                let _ = sift_f2d_fsm_release_try(rel, opt_slice(mv.made, mv.nmade.max(0) as usize), mv.nmade);
             }
             if !new_root_ext.is_empty() {
                 let _ = sift_f2d_fsm_release_try(
                     rel,
-                    opt_slice(
-                        new_root_ext.as_ptr(),
-                        (new_root_ext.len() as c_int).max(0) as usize,
-                    ),
+                    opt_slice(new_root_ext.as_ptr(), (new_root_ext.len() as c_int).max(0) as usize),
                     new_root_ext.len() as c_int,
                 );
             }

@@ -24,12 +24,7 @@ impl SynthCandSet {
             ordered += 1;
         }
         if ordered < nu {
-            ord.sort_unstable_by(|&a, &b| {
-                recs[a as usize]
-                    .tid
-                    .cmp(&recs[b as usize].tid)
-                    .then_with(|| a.cmp(&b))
-            });
+            ord.sort_unstable_by(|&a, &b| recs[a as usize].tid.cmp(&recs[b as usize].tid).then_with(|| a.cmp(&b)));
         }
         let mut slots = vec![0u32; size];
         for (i, &idx) in ord.iter().enumerate() {
@@ -47,8 +42,7 @@ impl SynthCandSet {
 
     fn first_for(&self, recs: &[SynthDelRec], tid: u64) -> u32 {
         let mut h = (fmix64(tid) as usize) & self.mask;
-        while self.slots[h] != 0 && recs[self.ord[(self.slots[h] - 1) as usize] as usize].tid != tid
-        {
+        while self.slots[h] != 0 && recs[self.ord[(self.slots[h] - 1) as usize] as usize].tid != tid {
             h = (h + 1) & self.mask;
         }
         self.slots[h]
@@ -74,18 +68,8 @@ impl SynthCandSet {
         false
     }
 
-    fn range_targets(
-        &self,
-        recs: &[SynthDelRec],
-        done: &[bool],
-        tid_min: u64,
-        tid_max: u64,
-    ) -> Vec<u64> {
-        let (from, to) = if tid_max != 0 {
-            self.range(recs, tid_min, tid_max)
-        } else {
-            (0, self.ord.len())
-        };
+    fn range_targets(&self, recs: &[SynthDelRec], done: &[bool], tid_min: u64, tid_max: u64) -> Vec<u64> {
+        let (from, to) = if tid_max != 0 { self.range(recs, tid_min, tid_max) } else { (0, self.ord.len()) };
         let mut out = Vec::new();
         let mut k = from;
         while k < to {

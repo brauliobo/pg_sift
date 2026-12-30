@@ -39,21 +39,17 @@ pub mod types;
 #[cfg(feature = "host-pg")]
 pub mod vec;
 #[cfg(feature = "host-pg")]
-pub use ast::{
-    PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info,
-};
+pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use gateway::{
     construct_array_builtin_try, construct_array_try, index_open_try, mcxt_alloc_extended_checked,
-    palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked,
-    palloc0_checked, palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked,
-    pstrdup_in_checked, relation_open_try, repalloc_checked, table_open_try,
+    palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked, palloc0_checked,
+    palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked, pstrdup_in_checked, relation_open_try,
+    repalloc_checked, table_open_try,
 };
 #[cfg(feature = "host-pg")]
-pub use list::{
-    PgListIter, PgListOidIter, list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids,
-};
+pub use list::{PgListIter, PgListOidIter, list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids};
 #[cfg(feature = "host-pg")]
 pub use mcxt::{McxtRef, PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
 #[cfg(feature = "host-pg")]
@@ -75,9 +71,5 @@ pub use vec::PgVec;
 #[inline]
 pub fn pg_special_vars() -> (u32, u32, u32) {
     let pg = sift_pg_sys::pg_layout();
-    (
-        pg.inner_var as u32,
-        pg.outer_var as u32,
-        pg.index_var as u32,
-    )
+    (pg.inner_var as u32, pg.outer_var as u32, pg.index_var as u32)
 }

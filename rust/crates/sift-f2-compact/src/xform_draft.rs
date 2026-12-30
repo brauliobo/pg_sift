@@ -2,24 +2,21 @@
 //! and legacy lineage fallback (`transform_draft.c`, `transform_log.c`, `lineage.c`).
 
 use sift_f2_wire::transform_log::{
-    SIFT_TRANSFORM_CORR_MAGIC, SIFT_TRANSFORM_DICT_CAP, SIFT_TRANSFORM_VERSION,
-    SIFT_XFORM_CORR_DELETE, SIFT_XFORM_CORR_SIGNED, SIFT_XFORM_DICT_IDENTITY,
-    SIFT_XFORM_DICT_REMAPPED, SIFT_XFORM_DICT_UNAVAILABLE, SIFT_XFORM_F_ABORTED_REMOVED,
-    SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SIFT_XFORM_F_COMPLETE_DST,
-    SIFT_XFORM_F_COMPLETE_SRC, SIFT_XFORM_F_DELTA_FOLDED, SIFT_XFORM_F_DV_EXCISED,
-    SIFT_XFORM_F_EXACT_RUNS, SIFT_XFORM_F_PARTIAL_RUNS, SIFT_XFORM_F_WHOLE_UNION,
-    SIFT_XFORM_PART_DICT_IDENTITY, SIFT_XFORM_PART_DV_SETTLED, SIFT_XFORM_PART_FOLDED,
-    SIFT_XFORM_PART_HAS_DV, SIFT_XFORM_RUN_EXACT, SIFT_XFORM_STATE_COL_LINEAGE,
-    SIFT_XFORM_STATE_GRAN_FOLD, SIFT_XFORM_STATE_OVERFLOW, SIFT_XFORM_STATE_PART_FOLD,
-    SiftTransformColDigest, SiftTransformCorrection, SiftTransformDict, SiftTransformPart,
-    SiftTransformRun, SiftTransformState, xform_state_pack_cols,
+    SIFT_TRANSFORM_CORR_MAGIC, SIFT_TRANSFORM_DICT_CAP, SIFT_TRANSFORM_VERSION, SIFT_XFORM_CORR_DELETE,
+    SIFT_XFORM_CORR_SIGNED, SIFT_XFORM_DICT_IDENTITY, SIFT_XFORM_DICT_REMAPPED, SIFT_XFORM_DICT_UNAVAILABLE,
+    SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SIFT_XFORM_F_COMPLETE_DST,
+    SIFT_XFORM_F_COMPLETE_SRC, SIFT_XFORM_F_DELTA_FOLDED, SIFT_XFORM_F_DV_EXCISED, SIFT_XFORM_F_EXACT_RUNS,
+    SIFT_XFORM_F_PARTIAL_RUNS, SIFT_XFORM_F_WHOLE_UNION, SIFT_XFORM_PART_DICT_IDENTITY, SIFT_XFORM_PART_DV_SETTLED,
+    SIFT_XFORM_PART_FOLDED, SIFT_XFORM_PART_HAS_DV, SIFT_XFORM_RUN_EXACT, SIFT_XFORM_STATE_COL_LINEAGE,
+    SIFT_XFORM_STATE_GRAN_FOLD, SIFT_XFORM_STATE_OVERFLOW, SIFT_XFORM_STATE_PART_FOLD, SiftTransformColDigest,
+    SiftTransformCorrection, SiftTransformDict, SiftTransformPart, SiftTransformRun, SiftTransformState,
+    xform_state_pack_cols,
 };
 
 use crate::dict::is_code_map_identity;
 use crate::digest::{
-    CompactLineageHdr, CompactLineageSrc, SIFT_CLNG_DICT_IDENTITY, SIFT_CLNG_DICT_REMAPPED,
-    SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_SRC_DICT_IDENTITY, SIFT_CLNG_WHOLE_PARTS,
-    SIFT_COMPACT_LINEAGE_MAGIC, SIFT_COMPACT_LINEAGE_VERSION,
+    CompactLineageHdr, CompactLineageSrc, SIFT_CLNG_DICT_IDENTITY, SIFT_CLNG_DICT_REMAPPED, SIFT_CLNG_GRANULE_CONCAT,
+    SIFT_CLNG_SRC_DICT_IDENTITY, SIFT_CLNG_WHOLE_PARTS, SIFT_COMPACT_LINEAGE_MAGIC, SIFT_COMPACT_LINEAGE_VERSION,
 };
 use crate::lineage_codec::{HybridRunGran, build_concat_runs, coalesce_granule_runs};
 use crate::visit::CompactVisit;
@@ -39,25 +36,13 @@ pub fn build_legacy_lineage_fallback(
         .iter()
         .map(|&g| CompactLineageSrc {
             src_gen: g,
-            flags: if joined {
-                SIFT_CLNG_SRC_DICT_IDENTITY
-            } else {
-                0
-            },
+            flags: if joined { SIFT_CLNG_SRC_DICT_IDENTITY } else { 0 },
             ..Default::default()
         })
         .collect();
     let flags = SIFT_CLNG_WHOLE_PARTS
-        | if gran_concat {
-            SIFT_CLNG_GRANULE_CONCAT
-        } else {
-            0
-        }
-        | if joined {
-            SIFT_CLNG_DICT_IDENTITY
-        } else {
-            SIFT_CLNG_DICT_REMAPPED
-        };
+        | if gran_concat { SIFT_CLNG_GRANULE_CONCAT } else { 0 }
+        | if joined { SIFT_CLNG_DICT_IDENTITY } else { SIFT_CLNG_DICT_REMAPPED };
     let hdr = CompactLineageHdr {
         magic: SIFT_COMPACT_LINEAGE_MAGIC,
         version: SIFT_COMPACT_LINEAGE_VERSION,
@@ -76,17 +61,8 @@ pub fn build_legacy_lineage_fallback(
 }
 
 /// Encodes `SEC_TRANSFORM_CORRECTIONS` (`SiftTransformCorrHdr` + `corrs` + `payload`).
-pub fn encode_corr_section_wire(
-    ncorrections: u32,
-    fold_overflow: bool,
-    corrs_bytes: &[u8],
-    payload: &[u8],
-) -> Vec<u8> {
-    let flags = if fold_overflow {
-        SIFT_XFORM_STATE_OVERFLOW as u16
-    } else {
-        0u16
-    };
+pub fn encode_corr_section_wire(ncorrections: u32, fold_overflow: bool, corrs_bytes: &[u8], payload: &[u8]) -> Vec<u8> {
+    let flags = if fold_overflow { SIFT_XFORM_STATE_OVERFLOW as u16 } else { 0u16 };
     let mut out = Vec::with_capacity(16 + corrs_bytes.len() + payload.len());
     out.extend_from_slice(&SIFT_TRANSFORM_CORR_MAGIC.to_le_bytes());
     out.extend_from_slice(&SIFT_TRANSFORM_VERSION.to_le_bytes());
@@ -99,11 +75,7 @@ pub fn encode_corr_section_wire(
 }
 
 /// Returns true when a batch of drafts has no useful work and no lineage dependents/consumers.
-pub fn should_skip_noop_drafts(
-    has_consumers: bool,
-    has_dep: bool,
-    draft_summaries: &[(u32, u32, u16)],
-) -> bool {
+pub fn should_skip_noop_drafts(has_consumers: bool, has_dep: bool, draft_summaries: &[(u32, u32, u16)]) -> bool {
     if has_consumers || has_dep {
         return false;
     }
@@ -113,19 +85,14 @@ pub fn should_skip_noop_drafts(
         | SIFT_XFORM_F_DELTA_FOLDED
         | SIFT_XFORM_F_COMPLETE_CORR
         | SIFT_XFORM_F_ABORTED_REMOVED;
-    !draft_summaries
-        .iter()
-        .any(|&(nruns, ncorrs, flags)| nruns > 0 || ncorrs > 0 || (flags & useful_flags) != 0)
+    !draft_summaries.iter().any(|&(nruns, ncorrs, flags)| nruns > 0 || ncorrs > 0 || (flags & useful_flags) != 0)
 }
 
 /// One folded row from `SiftLineageFoldBuf`.
 pub use sift_f2_wire::common::LineageFoldedRow as FoldedRowInput;
 
 /// Appends folded rows as `SiftTransformCorrection` + `SiftTransformFoldPayload` bytes.
-pub fn build_fold_corrections(
-    existing_pb: u32,
-    rows: &[FoldedRowInput],
-) -> (Vec<SiftTransformCorrection>, Vec<u8>) {
+pub fn build_fold_corrections(existing_pb: u32, rows: &[FoldedRowInput]) -> (Vec<SiftTransformCorrection>, Vec<u8>) {
     let mut corrs = Vec::with_capacity(rows.len());
     let mut payload = Vec::with_capacity(rows.len() * 16);
     for (i, fr) in rows.iter().enumerate() {
@@ -134,11 +101,8 @@ pub fn build_fold_corrections(
         payload.extend_from_slice(&fr.old_row.to_le_bytes());
         payload.extend_from_slice(&fr.flags.to_le_bytes());
         payload.extend_from_slice(&0u32.to_le_bytes());
-        let kind = if (fr.flags & SIFT_LINEAGE_ROW_DELTA) != 0 {
-            SIFT_XFORM_CORR_SIGNED
-        } else {
-            SIFT_XFORM_CORR_DELETE
-        };
+        let kind =
+            if (fr.flags & SIFT_LINEAGE_ROW_DELTA) != 0 { SIFT_XFORM_CORR_SIGNED } else { SIFT_XFORM_CORR_DELETE };
         corrs.push(SiftTransformCorrection {
             consumer_identity: 0,
             source_gen: fr.old_gen,
@@ -302,8 +266,7 @@ pub fn build_draft_core(
             if ident {
                 de.flags = SIFT_XFORM_DICT_IDENTITY;
             } else if !di.codes.is_empty()
-                && ((out.codes.len() as u64) + (di.codes.len() as u64)) * 4
-                    <= SIFT_TRANSFORM_DICT_CAP
+                && ((out.codes.len() as u64) + (di.codes.len() as u64)) * 4 <= SIFT_TRANSFORM_DICT_CAP
             {
                 de.flags = SIFT_XFORM_DICT_REMAPPED;
                 de.ncodes = di.codes.len() as u32;
@@ -412,8 +375,7 @@ pub fn draft_from_legacy_slng(
     new_parts: &[(u64, u64, u64, u32)],
     gran_maps: &[(u64, u32, u32, u32)],
 ) -> DraftBuildOut {
-    let mut flags =
-        SIFT_XFORM_F_COMPLETE_SRC | SIFT_XFORM_F_COMPLETE_DST | SIFT_XFORM_F_WHOLE_UNION;
+    let mut flags = SIFT_XFORM_F_COMPLETE_SRC | SIFT_XFORM_F_COMPLETE_DST | SIFT_XFORM_F_WHOLE_UNION;
     if (ev_flags & SIFT_LINEAGE_F_GRANULE_MAP) != 0 {
         flags |= SIFT_XFORM_F_EXACT_RUNS;
     }
@@ -441,10 +403,7 @@ pub fn draft_from_legacy_slng(
     let runs: Vec<SiftTransformRun> = gran_maps
         .iter()
         .map(|&(old_gen, old_g, new_g, count)| {
-            let si = srcs
-                .iter()
-                .position(|s| s.generation == old_gen)
-                .unwrap_or(0) as u32;
+            let si = srcs.iter().position(|s| s.generation == old_gen).unwrap_or(0) as u32;
             SiftTransformRun {
                 src_idx: si,
                 src_first: old_g,
@@ -455,11 +414,5 @@ pub fn draft_from_legacy_slng(
             }
         })
         .collect();
-    DraftBuildOut {
-        flags,
-        srcs,
-        outs,
-        runs,
-        ..Default::default()
-    }
+    DraftBuildOut { flags, srcs, outs, runs, ..Default::default() }
 }

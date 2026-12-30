@@ -3,16 +3,15 @@
 
 use sift_abi::SiftStatus;
 use sift_f2_wire::caps::{
-    SIFT_F21_GRANULE_SOURCES, SIFT_F24_MERGEABLE_STATS, SIFT_F24_PAG2_COMPACT,
-    SIFT_F24_PREAGG_CELL_COUNTS, SIFT_F24_SOA_PAG2, SIFT_F25_PAG2_SEEK,
+    SIFT_F21_GRANULE_SOURCES, SIFT_F24_MERGEABLE_STATS, SIFT_F24_PAG2_COMPACT, SIFT_F24_PREAGG_CELL_COUNTS,
+    SIFT_F24_SOA_PAG2, SIFT_F25_PAG2_SEEK,
 };
 use sift_f2_wire::page::{Crc32cHasher, crc32c};
 use sift_f2_wire::tags::{
-    SIFT_PART_F21_SEC_COMP, SIFT_PART_F24_BLOCKED_SEC, SIFT_PARTHDR_VERSION_2_1,
-    SIFT_PARTHDR_VERSION_2_3, SIFT_PARTHDR_VERSION_2_4, SIFT_SEC_BLK_MAGIC, SIFT_SEC_BLK_VER,
-    SIFT_SEC_BLOCK_SIZE, SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC,
-    SiftSecBlockDesc, SiftSecBlockHdr, SiftSecDirEntry, SiftSectionTag, section_allows_blocked,
-    section_allows_compress, section_codec_valid, section_flags_allowed, section_known,
+    SIFT_PART_F21_SEC_COMP, SIFT_PART_F24_BLOCKED_SEC, SIFT_PARTHDR_VERSION_2_1, SIFT_PARTHDR_VERSION_2_3,
+    SIFT_PARTHDR_VERSION_2_4, SIFT_SEC_BLK_MAGIC, SIFT_SEC_BLK_VER, SIFT_SEC_BLOCK_SIZE, SIFT_SEC_FLAG_BLOCKED,
+    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC, SiftSecBlockDesc, SiftSecBlockHdr, SiftSecDirEntry, SiftSectionTag,
+    section_allows_blocked, section_allows_compress, section_codec_valid, section_flags_allowed, section_known,
 };
 use sift_host::SiftError;
 
@@ -25,9 +24,7 @@ pub const SIFT_SEC_DECOMP_MAX: u64 = 135_266_304;
 /// Number of LRU-cached decoded 64 KiB blocks inside [`SecBlockDir`].
 pub const SIFT_SEC_BLK_CACHE_SLOTS: usize = 16;
 
-pub use crate::sec_comp_cache::{
-    SIFT_SFBS_BLK_CACHE_MAX_BYTES, SfbsBlockCache, SfbsBlockKey, sfbs_blk_cache_budget,
-};
+pub use crate::sec_comp_cache::{SIFT_SFBS_BLK_CACHE_MAX_BYTES, SfbsBlockCache, SfbsBlockKey, sfbs_blk_cache_budget};
 
 /// Section compression codec identifier (`SIFT_CC_ALG_*` wire values).
 #[repr(u8)]
@@ -80,11 +77,7 @@ impl SiftSecCompression {
         }
         let mut reserved = [0u8; 7];
         reserved.copy_from_slice(&bytes[9..16]);
-        Ok(Self {
-            raw_len: le::u64_at(bytes, 0),
-            alg: bytes[8],
-            reserved,
-        })
+        Ok(Self { raw_len: le::u64_at(bytes, 0), alg: bytes[8], reserved })
     }
 
     pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
@@ -132,10 +125,7 @@ impl SecBlockDir {
         mut read_raw: impl FnMut(u64, &mut [u8]) -> Result<(), SiftError>,
     ) -> Result<Self, SiftError> {
         if (sec.len as usize) < SiftSecBlockHdr::WIRE_SIZE {
-            return Err(corrupt(format!(
-                "section 0x{:04x} has a truncated blocked header",
-                sec.tag
-            )));
+            return Err(corrupt(format!("section 0x{:04x} has a truncated blocked header", sec.tag)));
         }
         let mut hbuf = [0u8; SiftSecBlockHdr::WIRE_SIZE];
         read_raw(0, &mut hbuf)?;
@@ -156,10 +146,7 @@ impl SecBlockDir {
         hasher.update(&hcheck_buf);
         hasher.update(&dbuf);
         if hasher.finalize() != hdr.dir_crc32c {
-            return Err(corrupt(format!(
-                "section 0x{:04x} blocked directory checksum mismatch",
-                sec.tag
-            )));
+            return Err(corrupt(format!("section 0x{:04x} blocked directory checksum mismatch", sec.tag)));
         }
 
         let mut descs = Vec::with_capacity(hdr.nblocks as usize);
@@ -183,21 +170,12 @@ impl SecBlockDir {
                 || bd.off < dir_bytes
                 || !range_within(bd.off, u64::from(bd.comp_len), sec.len)
             {
-                return Err(corrupt(format!(
-                    "section 0x{:04x} block {b} descriptor is invalid",
-                    sec.tag
-                )));
+                return Err(corrupt(format!("section 0x{:04x} block {b} descriptor is invalid", sec.tag)));
             }
             descs.push(bd);
         }
 
-        Ok(Self {
-            hdr,
-            descs,
-            cache: core::array::from_fn(|_| None),
-            tick: 0,
-            stats: BlockedSecStats::default(),
-        })
+        Ok(Self { hdr, descs, cache: core::array::from_fn(|_| None), tick: 0, stats: BlockedSecStats::default() })
     }
 
     /// Reads logical bytes `[off, off + dst.len())` from the blocked section,
@@ -270,9 +248,7 @@ impl SecBlockDir {
     }
 
     fn find_cached(&self, blk: u32) -> Option<usize> {
-        self.cache
-            .iter()
-            .position(|slot| slot.as_ref().is_some_and(|e| e.blk == blk))
+        self.cache.iter().position(|slot| slot.as_ref().is_some_and(|e| e.blk == blk))
     }
 
     fn load_cached_block<H: PartHost>(
@@ -309,21 +285,13 @@ impl SecBlockDir {
         self.stats.bytes_decoded += u64::from(bd.raw_len);
         self.stats.comp_bytes_read += u64::from(bd.comp_len);
         self.tick = self.tick.wrapping_add(1);
-        self.cache[victim] = Some(CachedBlock {
-            blk,
-            age: self.tick,
-            data,
-        });
+        self.cache[victim] = Some(CachedBlock { blk, age: self.tick, data });
         Ok(victim)
     }
 }
 
 /// Validates a blocked section header against its directory entry `(tag, sec_len)`.
-pub fn validate_blocked_hdr_fields(
-    tag: u16,
-    sec_len: u64,
-    hdr: &SiftSecBlockHdr,
-) -> Result<(), SiftError> {
+pub fn validate_blocked_hdr_fields(tag: u16, sec_len: u64, hdr: &SiftSecBlockHdr) -> Result<(), SiftError> {
     if hdr.magic != SIFT_SEC_BLK_MAGIC
         || hdr.version != SIFT_SEC_BLK_VER
         || hdr.block_size != SIFT_SEC_BLOCK_SIZE
@@ -332,26 +300,19 @@ pub fn validate_blocked_hdr_fields(
         || hdr.raw_len > SIFT_SEC_DECOMP_MAX
         || hdr.nblocks == 0
     {
-        return Err(corrupt(format!(
-            "section 0x{tag:04x} has an invalid blocked header",
-        )));
+        return Err(corrupt(format!("section 0x{tag:04x} has an invalid blocked header",)));
     }
     let expect_blocks = hdr.raw_len.div_ceil(u64::from(hdr.block_size));
     let dir_bytes = (SiftSecBlockHdr::WIRE_SIZE as u64)
         .checked_add(u64::from(hdr.nblocks) * (SiftSecBlockDesc::WIRE_SIZE as u64))
         .ok_or_else(|| corrupt("blocked directory size overflow"))?;
     if expect_blocks != u64::from(hdr.nblocks) || dir_bytes > sec_len {
-        return Err(corrupt(format!(
-            "section 0x{tag:04x} blocked directory bounds are invalid",
-        )));
+        return Err(corrupt(format!("section 0x{tag:04x} blocked directory bounds are invalid",)));
     }
     Ok(())
 }
 
-pub(crate) fn validate_blocked_hdr(
-    sec: &SiftSecDirEntry,
-    hdr: &SiftSecBlockHdr,
-) -> Result<(), SiftError> {
+pub(crate) fn validate_blocked_hdr(sec: &SiftSecDirEntry, hdr: &SiftSecBlockHdr) -> Result<(), SiftError> {
     validate_blocked_hdr_fields(sec.tag, sec.len, hdr)
 }
 
@@ -367,10 +328,7 @@ fn decode_one_block<H: PartHost>(
         Some(SecCompAlg::None) => {
             read_raw(bd.off, dst)?;
             if crc32c(dst) != bd.crc32c {
-                return Err(corrupt(format!(
-                    "section 0x{:04x} block {blk} checksum mismatch",
-                    sec.tag
-                )));
+                return Err(corrupt(format!("section 0x{:04x} block {blk} checksum mismatch", sec.tag)));
             }
             Ok(())
         }
@@ -378,17 +336,11 @@ fn decode_one_block<H: PartHost>(
             let mut comp = vec![0u8; bd.comp_len as usize];
             read_raw(bd.off, &mut comp)?;
             if crc32c(&comp) != bd.crc32c {
-                return Err(corrupt(format!(
-                    "section 0x{:04x} block {blk} checksum mismatch",
-                    sec.tag
-                )));
+                return Err(corrupt(format!("section 0x{:04x} block {blk} checksum mismatch", sec.tag)));
             }
             host_decompress(host, alg, &comp, dst, sec.tag, Some(blk))
         }
-        None => Err(corrupt(format!(
-            "section 0x{:04x} block {blk} has unknown compression alg {}",
-            sec.tag, bd.alg
-        ))),
+        None => Err(corrupt(format!("section 0x{:04x} block {blk} has unknown compression alg {}", sec.tag, bd.alg))),
     }
 }
 
@@ -400,9 +352,7 @@ pub(crate) fn compress_section_whole<H: PartHost>(
     alg: SecCompAlg,
     raw: &[u8],
 ) -> Result<Option<Vec<u8>>, SiftError> {
-    if alg == SecCompAlg::None
-        || raw.len() <= SiftSecCompression::WIRE_SIZE
-        || (raw.len() as u64) > SIFT_SEC_DECOMP_MAX
+    if alg == SecCompAlg::None || raw.len() <= SiftSecCompression::WIRE_SIZE || (raw.len() as u64) > SIFT_SEC_DECOMP_MAX
     {
         return Ok(None);
     }
@@ -412,11 +362,7 @@ pub(crate) fn compress_section_whole<H: PartHost>(
     if comp.len() + SiftSecCompression::WIRE_SIZE >= raw.len() {
         return Ok(None);
     }
-    let hdr = SiftSecCompression {
-        raw_len: raw.len() as u64,
-        alg: alg as u8,
-        reserved: [0u8; 7],
-    };
+    let hdr = SiftSecCompression { raw_len: raw.len() as u64, alg: alg as u8, reserved: [0u8; 7] };
     let mut out = vec![0u8; SiftSecCompression::WIRE_SIZE + comp.len()];
     hdr.encode(&mut out[..SiftSecCompression::WIRE_SIZE])?;
     out[SiftSecCompression::WIRE_SIZE..].copy_from_slice(&comp);
@@ -430,10 +376,7 @@ pub(crate) fn decompress_section_whole<H: PartHost>(
     stored: &[u8],
 ) -> Result<Vec<u8>, SiftError> {
     if (sec.flags & SIFT_SEC_FLAG_NO_CRC) != 0 || stored.len() <= SiftSecCompression::WIRE_SIZE {
-        return Err(corrupt(format!(
-            "section 0x{:04x} has an invalid compression header",
-            sec.tag
-        )));
+        return Err(corrupt(format!("section 0x{:04x} has an invalid compression header", sec.tag)));
     }
     let hdr = SiftSecCompression::decode(stored)?;
     if hdr.raw_len > SIFT_SEC_DECOMP_MAX
@@ -441,26 +384,13 @@ pub(crate) fn decompress_section_whole<H: PartHost>(
         || !section_codec_valid(sec.tag, hdr.alg)
         || hdr.reserved != [0u8; 7]
     {
-        return Err(corrupt(format!(
-            "section 0x{:04x} has an invalid compression header",
-            sec.tag
-        )));
+        return Err(corrupt(format!("section 0x{:04x} has an invalid compression header", sec.tag)));
     }
     let Some(alg) = SecCompAlg::from_u8(hdr.alg) else {
-        return Err(corrupt(format!(
-            "section 0x{:04x} has unknown compression alg {}",
-            sec.tag, hdr.alg
-        )));
+        return Err(corrupt(format!("section 0x{:04x} has unknown compression alg {}", sec.tag, hdr.alg)));
     };
     let mut out = vec![0u8; hdr.raw_len as usize];
-    host_decompress(
-        host,
-        alg,
-        &stored[SiftSecCompression::WIRE_SIZE..],
-        &mut out,
-        sec.tag,
-        None,
-    )?;
+    host_decompress(host, alg, &stored[SiftSecCompression::WIRE_SIZE..], &mut out, sec.tag, None)?;
     Ok(out)
 }
 
@@ -536,9 +466,7 @@ pub(crate) fn prepare_sections<H: PartHost>(
     fmt21_flags: &mut u32,
 ) -> Result<u64, SiftError> {
     for s in secs.iter_mut() {
-        if hdr_ver < SIFT_PARTHDR_VERSION_2_1
-            && s.tag == SiftSectionTag::SecGranuleSourceGens as u16
-        {
+        if hdr_ver < SIFT_PARTHDR_VERSION_2_1 && s.tag == SiftSectionTag::SecGranuleSourceGens as u16 {
             s.tag = SiftSectionTag::SecCompactSourceGens as u16;
         }
     }
@@ -553,16 +481,11 @@ pub(crate) fn prepare_sections<H: PartHost>(
             return Err(invalid(format!("unknown section tag 0x{:04x}", s.tag)));
         }
         if !section_flags_allowed(s.tag, s.flags) {
-            return Err(invalid(format!(
-                "section 0x{:04x} has invalid flags 0x{:x}",
-                s.tag, s.flags
-            )));
+            return Err(invalid(format!("section 0x{:04x} has invalid flags 0x{:x}", s.tag, s.flags)));
         }
         if s.tag == SiftSectionTag::SecGranuleSourceGens as u16 {
             req_compat |= SIFT_F21_GRANULE_SOURCES;
-        } else if s.tag == SiftSectionTag::SecPreagg as u16
-            || s.tag == SiftSectionTag::SecPreaggRollup as u16
-        {
+        } else if s.tag == SiftSectionTag::SecPreagg as u16 || s.tag == SiftSectionTag::SecPreaggRollup as u16 {
             req_compat |= preagg_compat_from_raw(s);
         } else if s.tag == SiftSectionTag::SecMergeableStats as u16 {
             req_compat |= SIFT_F24_MERGEABLE_STATS;
@@ -590,8 +513,7 @@ pub(crate) fn prepare_sections<H: PartHost>(
                     && (force_blocked || s.data.len() > SIFT_SEC_BLOCK_SIZE as usize)
                 {
                     s.data = compress_section_blocked(host, alg, &s.data)?;
-                    s.flags = (s.flags & !(SIFT_SEC_FLAG_NO_CRC | SIFT_SEC_FLAG_COMPRESSED))
-                        | SIFT_SEC_FLAG_BLOCKED;
+                    s.flags = (s.flags & !(SIFT_SEC_FLAG_NO_CRC | SIFT_SEC_FLAG_COMPRESSED)) | SIFT_SEC_FLAG_BLOCKED;
                     *fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC;
                     continue;
                 }
@@ -660,14 +582,8 @@ pub(crate) fn compress_bound(alg: SecCompAlg, n: usize) -> usize {
     match alg {
         SecCompAlg::Lz4 => n.saturating_add(n / 255).saturating_add(16),
         SecCompAlg::Zstd => {
-            let margin = if n < 128 * 1024 {
-                (128 * 1024 - n) >> 11
-            } else {
-                0
-            };
-            n.saturating_add(n >> 8)
-                .saturating_add(margin)
-                .saturating_add(64)
+            let margin = if n < 128 * 1024 { (128 * 1024 - n) >> 11 } else { 0 };
+            n.saturating_add(n >> 8).saturating_add(margin).saturating_add(64)
         }
         SecCompAlg::None => 0,
     }
@@ -713,12 +629,8 @@ pub(crate) fn host_decompress<H: PartHost>(
             "Build pg_sift with support for the compression library that wrote the section.",
         )),
         Err(_) => match blk {
-            Some(b) => Err(corrupt(format!(
-                "section 0x{tag:04x} block {b} could not be decompressed"
-            ))),
-            None => Err(corrupt(format!(
-                "section 0x{tag:04x} could not be decompressed"
-            ))),
+            Some(b) => Err(corrupt(format!("section 0x{tag:04x} block {b} could not be decompressed"))),
+            None => Err(corrupt(format!("section 0x{tag:04x} could not be decompressed"))),
         },
     }
 }

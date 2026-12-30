@@ -84,11 +84,7 @@ pub fn pg_children_iter(
     skip_const_list: bool,
 ) -> Result<FastChildrenIter, sift_host::SiftError> {
     if node == 0 {
-        return Ok(FastChildrenIter {
-            fast: sift_host::StackVec::new(),
-            idx: 0,
-            slow: None,
-        });
+        return Ok(FastChildrenIter { fast: sift_host::StackVec::new(), idx: 0, slow: None });
     }
     if kind == 0 {
         let ptr = crate::pg::node_ptr(node);
@@ -96,29 +92,16 @@ pub fn pg_children_iter(
             && crate::plan::host::client::node_tags(ptr, false).1 == 46
             && crate::plan::host::rewrite::throwing::is_const_list(ptr)
         {
-            return Ok(FastChildrenIter {
-                fast: sift_host::StackVec::new(),
-                idx: 0,
-                slow: None,
-            });
+            return Ok(FastChildrenIter { fast: sift_host::StackVec::new(), idx: 0, slow: None });
         }
         let mut fast = sift_host::StackVec::new();
         if crate::plan::host::client::try_expr_children_fast(ptr, false, &mut fast) {
-            return Ok(FastChildrenIter {
-                fast,
-                idx: 0,
-                slow: None,
-            });
+            return Ok(FastChildrenIter { fast, idx: 0, slow: None });
         }
     }
     Ok(FastChildrenIter {
         fast: sift_host::StackVec::new(),
         idx: 0,
-        slow: Some(sift_pg_core::sys::crt::host_cb::pg_children_iter(
-            node,
-            kind,
-            flags,
-            skip_const_list,
-        )?),
+        slow: Some(sift_pg_core::sys::crt::host_cb::pg_children_iter(node, kind, flags, skip_const_list)?),
     })
 }

@@ -3,12 +3,11 @@ use crate::ile::{keys_src, safety};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
-    FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS,
-    FD_RTE_TABLESAMPLE, FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, NK_BOOL,
-    NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN, NK_LIST, NK_PARAM, NK_PHV, NK_QUERY, NK_RTE, NK_RTF,
-    NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION, PG_SET_COMBINE_UNION, PG_SL_ANY, PG_SL_EXISTS,
-    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
-    QTW_IGNORE_RANGE_TABLE, fd_get, node_tags, p_list_free, p_list_vec,
+    FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS, FD_RTE_TABLESAMPLE,
+    FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, NK_BOOL, NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN,
+    NK_LIST, NK_PARAM, NK_PHV, NK_QUERY, NK_RTE, NK_RTF, NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION,
+    PG_SET_COMBINE_UNION, PG_SL_ANY, PG_SL_EXISTS, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES,
+    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, fd_get, node_tags, p_list_free, p_list_vec,
 };
 use crate::plan::cte::read::{ReadersRaiseOut, run_cte_readers_raise_alike_rs};
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
@@ -23,9 +22,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_plan_ir::cte::hoist_driver::run_find_ancestors;
 use sift_plan_ir::cte::read_eval_driver::{run_cte_inlined, run_cte_union_all};
-use sift_plan_ir::cte::scope_driver::{
-    CteScopeHost, DimInputLeaves, DimQueryCheckItems, ScopeSublinkInfo,
-};
+use sift_plan_ir::cte::scope_driver::{CteScopeHost, DimInputLeaves, DimQueryCheckItems, ScopeSublinkInfo};
 use sift_plan_ir::pg_ast::PgPtr;
 fn leader_only_expr_walk(node: *mut PgNode) -> Result<bool, SiftError> {
     walk_expr(node, true, &mut |n| {
@@ -65,12 +62,7 @@ impl CteScopeHost for PgCteHost {
             testexpr: super::leaf::child(sl, FD_SL_TESTEXPR),
         }
     }
-    fn collect_sublinks(
-        &mut self,
-        node: PgPtr,
-        is_query: bool,
-        is_rte: bool,
-    ) -> Result<Vec<PgPtr>, SiftError> {
+    fn collect_sublinks(&mut self, node: PgPtr, is_query: bool, is_rte: bool) -> Result<Vec<PgPtr>, SiftError> {
         let mode = if is_query {
             1
         } else if is_rte {
@@ -83,21 +75,16 @@ impl CteScopeHost for PgCteHost {
     }
     fn has_leader_only_call(&mut self, node: PgPtr, is_query: bool) -> Result<bool, SiftError> {
         if is_query {
-            walk_query(
-                node.raw,
-                QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES,
-                true,
-                &mut |n| {
-                    let (_, k, _) = node_tags(n);
-                    if k == NK_QUERY || k == NK_SUBLINK {
-                        return Ok(WalkCtrl::Skip);
-                    }
-                    if expressions::leader_only(PgPtr::new(n))? != 0 {
-                        return Ok(WalkCtrl::Stop);
-                    }
-                    Ok(WalkCtrl::Recurse)
-                },
-            )
+            walk_query(node.raw, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES, true, &mut |n| {
+                let (_, k, _) = node_tags(n);
+                if k == NK_QUERY || k == NK_SUBLINK {
+                    return Ok(WalkCtrl::Skip);
+                }
+                if expressions::leader_only(PgPtr::new(n))? != 0 {
+                    return Ok(WalkCtrl::Stop);
+                }
+                Ok(WalkCtrl::Recurse)
+            })
         } else {
             leader_only_expr_walk(node.raw)
         }
@@ -106,11 +93,7 @@ impl CteScopeHost for PgCteHost {
         let te = expressions::target_by_resno(tlist, resno as i64 as u64)
             .map(|p: PgPtr| p.raw.cast::<c_void>())
             .unwrap_or(ptr::null_mut());
-        PgPtr::new(if !te.is_null() {
-            read::tle_expr(te)
-        } else {
-            ptr::null_mut::<PgNode>()
-        })
+        PgPtr::new(if !te.is_null() { read::tle_expr(te) } else { ptr::null_mut::<PgNode>() })
     }
     fn dim_input_leaves(&mut self, expr: PgPtr) -> Result<DimInputLeaves, SiftError> {
         let mut vars = Vec::new();
@@ -131,8 +114,7 @@ impl CteScopeHost for PgCteHost {
     }
     fn dim_query_check_items(&mut self, q: PgPtr) -> Result<DimQueryCheckItems, SiftError> {
         let p = q.raw;
-        let sorts_or_derives_raise =
-            checks::sorts_raise(PgPtr::new(p))? != 0 || checks::derives_raising(p)? != 0;
+        let sorts_or_derives_raise = checks::sorts_raise(PgPtr::new(p))? != 0 || checks::derives_raising(p)? != 0;
         let lc = fd_ptr(p, FD_Q_LIMIT_CNT);
         let lo = fd_ptr(p, FD_Q_LIMIT_OFF);
         let limit_count_raises = checks::limit_raises(PgPtr::new(lc))? != 0;
@@ -140,31 +122,24 @@ impl CteScopeHost for PgCteHost {
         let mut rtes = Vec::new();
         let mut subqueries = Vec::new();
         let mut leaf_exprs = Vec::new();
-        walk_query(
-            p,
-            QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES,
-            true,
-            &mut |n| {
-                let (_, k, _) = node_tags(n);
-                match k {
-                    NK_FROM | NK_JOIN | NK_LIST | NK_BOOL | NK_TE | NK_CTE | NK_RTF => {
-                        Ok(WalkCtrl::Recurse)
-                    }
-                    NK_QUERY => {
-                        subqueries.push(PgPtr::new(n));
-                        Ok(WalkCtrl::Skip)
-                    }
-                    NK_RTE => {
-                        rtes.push(PgPtr::new(n));
-                        Ok(WalkCtrl::Skip)
-                    }
-                    _ => {
-                        leaf_exprs.push(PgPtr::new(n));
-                        Ok(WalkCtrl::Skip)
-                    }
+        walk_query(p, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES, true, &mut |n| {
+            let (_, k, _) = node_tags(n);
+            match k {
+                NK_FROM | NK_JOIN | NK_LIST | NK_BOOL | NK_TE | NK_CTE | NK_RTF => Ok(WalkCtrl::Recurse),
+                NK_QUERY => {
+                    subqueries.push(PgPtr::new(n));
+                    Ok(WalkCtrl::Skip)
                 }
-            },
-        )?;
+                NK_RTE => {
+                    rtes.push(PgPtr::new(n));
+                    Ok(WalkCtrl::Skip)
+                }
+                _ => {
+                    leaf_exprs.push(PgPtr::new(n));
+                    Ok(WalkCtrl::Skip)
+                }
+            }
+        })?;
         Ok(DimQueryCheckItems {
             sorts_or_derives_raise,
             limit_count: PgPtr::new(lc),
@@ -190,9 +165,7 @@ impl CteScopeHost for PgCteHost {
         folded_cache: PgPtr,
         independent: &[PgPtr],
     ) -> Result<bool, SiftError> {
-        let indep_list = pg_list_from(independent.iter().copied())?
-            .raw
-            .cast::<c_void>();
+        let indep_list = pg_list_from(independent.iter().copied())?.raw.cast::<c_void>();
         let out: ReadersRaiseOut = run_cte_readers_raise_alike_rs(
             top.raw,
             owner.raw,

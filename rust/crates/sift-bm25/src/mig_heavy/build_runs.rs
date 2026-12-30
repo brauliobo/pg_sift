@@ -11,13 +11,7 @@ pub trait RunHost {
     /// Frees the build's buffers for merging; returns the fan-in the memory left allows.
     fn park(&mut self) -> Result<usize, SiftError>;
     /// Merges `count` runs from `first` into one (keeps a single one), of `level`, at `slot`.
-    fn place(
-        &mut self,
-        first: usize,
-        count: usize,
-        slot: usize,
-        level: i32,
-    ) -> Result<RunMetric, SiftError>;
+    fn place(&mut self, first: usize, count: usize, slot: usize, level: i32) -> Result<RunMetric, SiftError>;
     fn unpark(&mut self) -> Result<(), SiftError>;
 }
 

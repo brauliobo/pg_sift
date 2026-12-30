@@ -54,11 +54,7 @@ pub fn paths_is_unresolved(opt: &str) -> bool {
 /// Whether `track_changes` implies ctid tracking for a format's `tracks_addresses` flag.
 #[inline]
 pub fn track_ctid_for_row_key(tracks_addresses: bool, row_key: &str) -> bool {
-    if tracks_addresses {
-        row_key != "off"
-    } else {
-        row_key == "ctid"
-    }
+    if tracks_addresses { row_key != "off" } else { row_key == "ctid" }
 }
 
 /// Whether `key_order` starts with `"auto:"`.
@@ -117,15 +113,9 @@ pub const fn att_array_lane_mode(array_lengths_opt: i32, kshred: i32, keeps_imag
 /// Outcome of validating one index attribute's leaf count during `build_rel_with`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum RelAttLeafOutcome {
-    Ok {
-        final_k: i32,
-        paths_pending: bool,
-        dropped_present: bool,
-    },
+    Ok { final_k: i32, paths_pending: bool, dropped_present: bool },
     NeedJsonbPaths,
-    TooManyCols {
-        total: i32,
-    },
+    TooManyCols { total: i32 },
 }
 
 /// Evaluates leaf count, pending jsonb paths, and max_leaves limit for an attribute.
@@ -140,11 +130,7 @@ pub const fn evaluate_rel_att_leaves(
 ) -> RelAttLeafOutcome {
     if is_json && k == 0 {
         if infer_paths && paths_unresolved {
-            return RelAttLeafOutcome::Ok {
-                final_k: 0,
-                paths_pending: true,
-                dropped_present: false,
-            };
+            return RelAttLeafOutcome::Ok { final_k: 0, paths_pending: true, dropped_present: false };
         }
         return RelAttLeafOutcome::NeedJsonbPaths;
     }
@@ -155,15 +141,9 @@ pub const fn evaluate_rel_att_leaves(
         dropped = true;
     }
     if cur_n + final_k > max_leaves {
-        return RelAttLeafOutcome::TooManyCols {
-            total: cur_n + final_k,
-        };
+        return RelAttLeafOutcome::TooManyCols { total: cur_n + final_k };
     }
-    RelAttLeafOutcome::Ok {
-        final_k,
-        paths_pending: false,
-        dropped_present: dropped,
-    }
+    RelAttLeafOutcome::Ok { final_k, paths_pending: false, dropped_present: dropped }
 }
 
 /// Checks if any of the 3 present-layout schema hashes already matches `stored_hash`.
@@ -262,11 +242,7 @@ pub struct ChainRootKey {
 /// Evaluates whether a `SiftChainRoots` memo cache hit applies for `(rel, relnumber, blk, cid)`.
 #[inline]
 pub const fn chain_root_memo_hit(roots_read: bool, memo: ChainRootKey, key: ChainRootKey) -> bool {
-    roots_read
-        && memo.rel == key.rel
-        && memo.relnum == key.relnum
-        && memo.blk == key.blk
-        && memo.cid == key.cid
+    roots_read && memo.rel == key.rel && memo.relnum == key.relnum && memo.blk == key.blk && memo.cid == key.cid
 }
 
 /// Whether an `XactEvent` ends the transaction and must reset the track trigger cache.

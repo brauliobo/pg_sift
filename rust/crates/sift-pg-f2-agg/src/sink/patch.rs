@@ -1,26 +1,23 @@
 use crate::common::{call_eb, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::leaf::pg::{
-    CSiftPlanPartList, CSiftTidIndexEntry, SIFT_PAR_PART_L0_SLAB, cd_patch_iter_empty,
-    cd_patch_next, key_row_present, pdel_may_hit, sift_f2as_pg_cache_stats_pop,
-    sift_f2as_pg_cache_stats_push, sift_f2as_pg_call_gran_sink, sift_f2as_pg_cdi_changes,
-    sift_f2as_pg_cdi_snapshot_map, sift_f2as_pg_col_rel, sift_f2as_pg_dv_granule,
-    sift_f2as_pg_err_raise, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
-    sift_f2as_pg_par_ref_unpack, sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux,
-    sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold, sift_f2as_pg_prefetch_cols,
-    sift_f2as_pg_stage_plan_init, sift_f2as_pg_vec_cursor_close,
+    CSiftPlanPartList, CSiftTidIndexEntry, SIFT_PAR_PART_L0_SLAB, cd_patch_iter_empty, cd_patch_next, key_row_present,
+    pdel_may_hit, sift_f2as_pg_cache_stats_pop, sift_f2as_pg_cache_stats_push, sift_f2as_pg_call_gran_sink,
+    sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_snapshot_map, sift_f2as_pg_col_rel, sift_f2as_pg_dv_granule,
+    sift_f2as_pg_err_raise, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read, sift_f2as_pg_par_ref_unpack,
+    sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold,
+    sift_f2as_pg_prefetch_cols, sift_f2as_pg_stage_plan_init, sift_f2as_pg_vec_cursor_close,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
 use crate::sink::child::sift_f2_pull_ahead_reset;
 use crate::sink::core::pull_unholdable_impl;
 use crate::sink::slice::{
-    CSiftF2PullHost, OFF_AHEAD, OFF_AHEAD_N, OFF_BOOLS, OFF_CD, OFF_CHILD_CUR, OFF_CUR, OFF_CUR_ON,
-    OFF_CX, OFF_DIR, OFF_DV, OFF_E, OFF_ECX, OFF_ENT, OFF_GCX, OFF_GM, OFF_GV, OFF_HOST, OFF_INDEX,
-    OFF_KEY_LEAF, OFF_KINDS, OFF_L0_HEAD, OFF_LIST, OFF_MBITS, OFF_MCUR, OFF_MCUR_ON, OFF_N,
-    OFF_NAN, OFF_NCHILD_CUR, OFF_PART, OFF_PCX, OFF_PD, OFF_PI, OFF_PIN, OFF_PLAN, OFF_PRUNE,
-    OFF_PX, OFF_SLAB_PENDING, OFF_SLICE_OFF, OFF_SNAP, OFF_SPEC, OFF_STAGED_PX, OFF_STATS, OFF_TIX,
-    OFF_VALID, OFF_VEC, OFF_XC, OFF_XTAG, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG,
-    SIFT_CDCOL_IS_NULL, SIFT_GRAN_VEC_CURSOR_SIZE, STAT_CACHE, pf, pf_mut, pspec, pull_field,
-    pull_field_mut, pull_put_cell_impl, pull_spec,
+    CSiftF2PullHost, OFF_AHEAD, OFF_AHEAD_N, OFF_BOOLS, OFF_CD, OFF_CHILD_CUR, OFF_CUR, OFF_CUR_ON, OFF_CX, OFF_DIR,
+    OFF_DV, OFF_E, OFF_ECX, OFF_ENT, OFF_GCX, OFF_GM, OFF_GV, OFF_HOST, OFF_INDEX, OFF_KEY_LEAF, OFF_KINDS,
+    OFF_L0_HEAD, OFF_LIST, OFF_MBITS, OFF_MCUR, OFF_MCUR_ON, OFF_N, OFF_NAN, OFF_NCHILD_CUR, OFF_PART, OFF_PCX, OFF_PD,
+    OFF_PI, OFF_PIN, OFF_PLAN, OFF_PRUNE, OFF_PX, OFF_SLAB_PENDING, OFF_SLICE_OFF, OFF_SNAP, OFF_SPEC, OFF_STAGED_PX,
+    OFF_STATS, OFF_TIX, OFF_VALID, OFF_VEC, OFF_XC, OFF_XTAG, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG,
+    SIFT_CDCOL_IS_NULL, SIFT_GRAN_VEC_CURSOR_SIZE, STAT_CACHE, pf, pf_mut, pspec, pull_field, pull_field_mut,
+    pull_put_cell_impl, pull_spec,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -35,8 +32,7 @@ use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{
-    CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_patches_all,
-    sift_col_delta_patches_of,
+    CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_patches_all, sift_col_delta_patches_of,
 };
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftCell as CdCell;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
@@ -47,8 +43,8 @@ use sift_pg_f2_storage::storage::abi::structs::{
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::part::pull_prune::{
-    sift_f2_pull_prune_range, sift_rs_f2_pull_prune_all, sift_rs_f2_pull_prune_begin,
-    sift_rs_f2_pull_prune_open, sift_rs_f2_pull_prune_pred_all,
+    sift_f2_pull_prune_range, sift_rs_f2_pull_prune_all, sift_rs_f2_pull_prune_begin, sift_rs_f2_pull_prune_open,
+    sift_rs_f2_pull_prune_pred_all,
 };
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::types::CSiftPlanSnapshot;
@@ -100,8 +96,7 @@ pub(crate) unsafe fn pull_index_begin(
         sift_rs_f2_pull_prune_begin(prune.cast(), index.cast(), spec.cast())?;
         if units_only {
             *pull_field_mut::<*const HostPendingIndex>(p, OFF_STAGED_PX) = staged_in.cast();
-            *pull_field_mut::<*const CSiftPlanSnapshot>(p, OFF_PLAN) =
-                EMPTY_PLAN_SNAPSHOT.as_ptr().cast();
+            *pull_field_mut::<*const CSiftPlanSnapshot>(p, OFF_PLAN) = EMPTY_PLAN_SNAPSHOT.as_ptr().cast();
         } else {
             let mut staged_px = ptr::null();
             let mut plan = ptr::null();
@@ -114,19 +109,12 @@ pub(crate) unsafe fn pull_index_begin(
         Ok(())
     }
 }
-unsafe fn close_flagged_cursors(
-    cur: *mut u8,
-    on: *mut bool,
-    count: usize,
-) -> Result<(), SiftError> {
+unsafe fn close_flagged_cursors(cur: *mut u8, on: *mut bool, count: usize) -> Result<(), SiftError> {
     unsafe {
         for (i, flag) in opt_slice_mut(on, count).iter_mut().enumerate() {
             if *flag {
                 let res = call_eb(|eb| {
-                    sift_f2as_pg_vec_cursor_close(
-                        cur.add(i * SIFT_GRAN_VEC_CURSOR_SIZE).cast(),
-                        eb,
-                    );
+                    sift_f2as_pg_vec_cursor_close(cur.add(i * SIFT_GRAN_VEC_CURSOR_SIZE).cast(), eb);
                 });
                 *flag = false;
                 res?;
@@ -203,15 +191,10 @@ pub(crate) unsafe fn pull_begin_part(p: *mut CSiftF2Pull) -> Result<(), SiftErro
                 pf::<*const CSiftPartitionEntry>(p, OFF_E),
                 pf::<*const CSiftPartTailView>(p, OFF_TV),
             );
-            let (px, mver) = (
-                pf::<*const HostPendingIndex>(p, OFF_PX),
-                pf::<u64>(p, OFF_MANIFEST_VER),
-            );
+            let (px, mver) = (pf::<*const HostPendingIndex>(p, OFF_PX), pf::<u64>(p, OFF_MANIFEST_VER));
             let (e_ref, pd_ref) = (&*e, &*pd);
             *pf_mut::<*const CSiftPartDesc>(p, OFF_PD) = pd;
-            let pin = call_eb(|eb| {
-                sift_f2as_pg_pin_open(index, pd, e_ref.part_id as u32, true, true, eb)
-            })?;
+            let pin = call_eb(|eb| sift_f2as_pg_pin_open(index, pd, e_ref.part_id as u32, true, true, eb))?;
             if pin.is_null() {
                 return Ok(false);
             }
@@ -247,20 +230,13 @@ pub(crate) unsafe fn pull_begin_part(p: *mut CSiftF2Pull) -> Result<(), SiftErro
                 ptr::null()
             };
             let xc = p.byte_add(OFF_XC).cast();
-            let cd =
-                call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, eb))?;
+            let cd = call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, eb))?;
             *pf_mut::<*const u8>(p, OFF_DV) = dv.cast();
             *pf_mut::<*const CSiftTidIndexEntry>(p, OFF_TIX) = tix.cast();
             *pf_mut::<*mut CSiftColDeltaPartMap>(p, OFF_CD) = cd;
             let prune = p.byte_add(OFF_PRUNE);
             let stats = p.byte_add(OFF_STATS);
-            sift_rs_f2_pull_prune_open(
-                prune.cast(),
-                index.cast(),
-                pin.cast(),
-                cd.cast(),
-                stats.cast(),
-            )?;
+            sift_rs_f2_pull_prune_open(prune.cast(), index.cast(), pin.cast(), cd.cast(), stats.cast())?;
             Ok(true)
         })();
         sift_f2as_pg_cache_stats_pop(prev_cache);
@@ -282,8 +258,7 @@ unsafe fn pending_head(
         let index = pf::<*mut HostRel>(p, OFF_INDEX);
         let snap = pf(p, OFF_SNAP);
         let staged = pf(p, OFF_STAGED_PX);
-        let res =
-            call_eb(|eb| sift_f2as_pg_pending_head(index, part_id, pd_head, snap, staged, eb));
+        let res = call_eb(|eb| sift_f2as_pg_pending_head(index, part_id, pd_head, snap, staged, eb));
         drop(_old_mcxt);
         res
     }
@@ -299,12 +274,7 @@ pub(crate) unsafe fn pull_begin_entry(p: *mut CSiftF2Pull) -> Result<(), SiftErr
             plan.tails.cast::<CSiftPartTailView>(),
             plan.partlists.cast::<CSiftPlanPartList>(),
         );
-        let (mver, e, tv, list) = (
-            plan.manifest_version,
-            parts_arr.add(ent),
-            tails_arr.add(ent),
-            lists_arr.add(ent),
-        );
+        let (mver, e, tv, list) = (plan.manifest_version, parts_arr.add(ent), tails_arr.add(ent), lists_arr.add(ent));
         let (e_ref, tv_ref) = (&*e, &*tv);
         let l0_head = tv_ref.l0_head;
         let spec = pspec(p);
@@ -379,40 +349,24 @@ pub(crate) unsafe fn pull_unit_impl(
             let up = pf::<*mut CSiftPart>(pull, OFF_UNIT_PART);
             *pf_mut::<*mut CSiftPart>(pull, OFF_PART) = up;
             let prune = pull.byte_add(OFF_PRUNE);
-            sift_f2_pull_prune_range(
-                prune.cast(),
-                part_ref.g_base + first,
-                part_ref.g_base + first + n,
-            );
+            sift_f2_pull_prune_range(prune.cast(), part_ref.g_base + first, part_ref.g_base + first + n);
             sift_f2_pull_ahead_reset(pull);
         }
         Ok(())
     }
 }
-pub(crate) unsafe fn pull_granule_answered(
-    p: *const CSiftF2Pull,
-    g: u32,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn pull_granule_answered(p: *const CSiftF2Pull, g: u32) -> Result<bool, SiftError> {
     unsafe {
         let spec = pspec(p);
         let Some(gran_sink) = spec.gran_sink else {
             return Ok(false);
         };
         let dv = pf::<*const u8>(p, OFF_DV);
-        let dg = if !dv.is_null() {
-            sift_f2as_pg_dv_granule(dv.cast(), g)
-        } else {
-            ptr::null()
-        };
+        let dg = if !dv.is_null() { sift_f2as_pg_dv_granule(dv.cast(), g) } else { ptr::null() };
         let prune_ptr = p.byte_add(OFF_PRUNE);
-        let prune = &*prune_ptr
-            .cast::<sift_pg_f2_storage::storage::part::pull_prune::abi::CSiftF2PullPrune>();
-        let (npred, pred_ptr, zones_ptr, exc_ptr) = (
-            prune.npred,
-            prune.pred,
-            prune.zones.cast::<*const CZone>(),
-            prune.exc,
-        );
+        let prune = &*prune_ptr.cast::<sift_pg_f2_storage::storage::part::pull_prune::abi::CSiftF2PullPrune>();
+        let (npred, pred_ptr, zones_ptr, exc_ptr) =
+            (prune.npred, prune.pred, prune.zones.cast::<*const CZone>(), prune.exc);
         let (nexc, patch_ptr, npatch) = (prune.nexc, prune.patch, prune.npatch);
         let np = npred.max(0) as usize;
         let mut zones_vec: Vec<*const SiftZone> = Vec::new();
@@ -424,11 +378,7 @@ pub(crate) unsafe fn pull_granule_answered(
             let zones_sl = opt_slice(zones_ptr, np);
             for k in 0..np {
                 let (col, zk) = (preds_sl[k].col, zones_sl[k]);
-                zones_vec[k] = if !zk.is_null() {
-                    zk.add(g as usize).cast()
-                } else {
-                    ptr::null()
-                };
+                zones_vec[k] = if !zk.is_null() { zk.add(g as usize).cast() } else { ptr::null() };
                 let has_exc = nexc > 0 && sift_f2_exc_has(exc_ptr, nexc, g, col);
                 let has_pat = npatch > 0 && sift_f2_exc_has(patch_ptr, npatch, g, col);
                 excs_vec[k] = has_exc || has_pat;
@@ -458,16 +408,8 @@ pub(crate) unsafe fn pull_granule_answered(
             psets: ptr::null_mut(),
             npreds: npred,
             decided: ptr::null(),
-            zones: if zones_vec.is_empty() {
-                ptr::null()
-            } else {
-                zones_vec.as_ptr()
-            },
-            exceptions: if excs_vec.is_empty() {
-                ptr::null()
-            } else {
-                excs_vec.as_ptr()
-            },
+            zones: if zones_vec.is_empty() { ptr::null() } else { zones_vec.as_ptr() },
+            exceptions: if excs_vec.is_empty() { ptr::null() } else { excs_vec.as_ptr() },
             pend_hit,
             patch: sift_f2as_pg_cdi_changes(cd, g).cast(),
             patch_attno: ptr::null(),
@@ -476,9 +418,7 @@ pub(crate) unsafe fn pull_granule_answered(
             phys: ptr::null(),
             rows_pass,
         };
-        call_eb(|eb| {
-            sift_f2as_pg_call_gran_sink((gran_sink as *const u8).cast(), spec.gran_arg, &offer, eb)
-        })
+        call_eb(|eb| sift_f2as_pg_call_gran_sink((gran_sink as *const u8).cast(), spec.gran_arg, &offer, eb))
     }
 }
 pub(crate) unsafe fn pull_read_ahead_prefetch(
@@ -492,8 +432,7 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
         let ncols = part_ref.hdr.ncols.max(1) as usize;
         let mut want = vec![false; ncols];
         let prune_ptr = p.byte_add(OFF_PRUNE);
-        let prune = &*prune_ptr
-            .cast::<sift_pg_f2_storage::storage::part::pull_prune::abi::CSiftF2PullPrune>();
+        let prune = &*prune_ptr.cast::<sift_pg_f2_storage::storage::part::pull_prune::abi::CSiftF2PullPrune>();
         let (npred, pred_ptr, index) = (prune.npred, prune.pred, pf::<*mut HostRel>(p, OFF_INDEX));
         if npred > 0 {
             let schema = pull_col_schema(index)?;
@@ -557,9 +496,7 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
             }
         }
         let dir = pf::<*const CGranuleDesc>(p, OFF_DIR);
-        call_eb(|eb| {
-            sift_f2as_pg_prefetch_cols(index, part, dir, spans, ns, want.as_ptr(), true, eb)
-        })
+        call_eb(|eb| sift_f2as_pg_prefetch_cols(index, part, dir, spans, ns, want.as_ptr(), true, eb))
     }
 }
 /* ---- Pure-Rust col-delta patch application for sink_ext_slice & sink_ext_granule ---- */
@@ -602,8 +539,7 @@ unsafe fn put_patch(
     };
     let ju = usize::from(j);
     if cs.jtype {
-        let xtag_slot =
-            unsafe { &mut opt_slice_mut(pf::<*mut *mut u8>(p, OFF_XTAG), idx + 1)[idx] };
+        let xtag_slot = unsafe { &mut opt_slice_mut(pf::<*mut *mut u8>(p, OFF_XTAG), idx + 1)[idx] };
         if xtag_slot.is_null() {
             let gcx = unsafe { pf::<*mut HostMemCtx>(p, OFF_GCX) };
             let n = unsafe { pf::<u32>(p, OFF_N) }.max(1) as usize;
@@ -675,9 +611,7 @@ unsafe fn for_each_cd_patch(
     want_grp: bool,
     off: u16,
     end: u16,
-    mut body: impl FnMut(
-        *const sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch,
-    ) -> Result<(), SiftError>,
+    mut body: impl FnMut(*const sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut it = cd_patch_iter_empty();
@@ -701,12 +635,7 @@ unsafe fn for_each_cd_patch(
         Ok(())
     }
 }
-pub(crate) unsafe fn pull_patch_col(
-    p: *mut CSiftF2Pull,
-    i: c_int,
-    off: u16,
-    cnt: u16,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn pull_patch_col(p: *mut CSiftF2Pull, i: c_int, off: u16, cnt: u16) -> Result<(), SiftError> {
     unsafe {
         let gm = pf::<*const CSiftColDeltaGranMap>(p, OFF_GM);
         if gm.is_null() {
@@ -717,14 +646,7 @@ pub(crate) unsafe fn pull_patch_col(
         let end = off.saturating_add(cnt);
         for_each_cd_patch(gm, None, true, off, end, |pt| {
             let pd = &*pt;
-            let mut ctx = PatchColGrpCtx {
-                p,
-                col: i,
-                leaf: leaf as u16,
-                j: pd.row_ordinal - off,
-                cnt,
-                err: None,
-            };
+            let mut ctx = PatchColGrpCtx { p, col: i, leaf: leaf as u16, j: pd.row_ordinal - off, cnt, err: None };
             sift_rs_cdi_walk_group(&*pt, patch_col_grp_cb, ptr::from_mut(&mut ctx).cast())?;
             if let Some(e) = ctx.err {
                 return Err(e);
@@ -743,11 +665,7 @@ pub(crate) unsafe fn pull_patch_col(
                 own_valid(p, idx, cnt);
             }
             let isnull = (pd.flags & SIFT_CDCOL_IS_NULL) != 0;
-            let tag = if (pd.flags & SIFT_CDCOL_HAS_TAG) != 0 {
-                pd.tag
-            } else {
-                0
-            };
+            let tag = if (pd.flags & SIFT_CDCOL_HAS_TAG) != 0 { pd.tag } else { 0 };
             let cell = CSiftCell {
                 isnull,
                 tag,
@@ -789,12 +707,7 @@ unsafe extern "C" fn patch_mask_grp_cb(
         }
     }
 }
-pub(crate) unsafe fn pull_patch_mask(
-    p: *mut CSiftF2Pull,
-    m: c_int,
-    off: u16,
-    cnt: u16,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn pull_patch_mask(p: *mut CSiftF2Pull, m: c_int, off: u16, cnt: u16) -> Result<(), SiftError> {
     unsafe {
         let gm = pf::<*const CSiftColDeltaGranMap>(p, OFF_GM);
         if gm.is_null() {
@@ -815,16 +728,12 @@ pub(crate) unsafe fn pull_patch_mask(
         for_each_cd_patch(gm, None, true, off, end, |pt| {
             let pd = &*pt;
             let j = usize::from(pd.row_ordinal - off);
-            let mut ctx = PatchMaskGrpCtx {
-                leaf,
-                bits: mb.add(j >> 6),
-                bit: 1u64 << (j & 63),
-            };
+            let mut ctx = PatchMaskGrpCtx { leaf, bits: mb.add(j >> 6), bit: 1u64 << (j & 63) };
             sift_rs_cdi_walk_group(&*pt, patch_mask_grp_cb, ptr::from_mut(&mut ctx).cast())
         })
     }
 }
 pub(crate) use crate::sink::helpers::{
-    advance_entry_check, advance_part_check, child_can_dict, pull_poison_group_patches,
-    rowbuf_key_present, rowbuf_payload,
+    advance_entry_check, advance_part_check, child_can_dict, pull_poison_group_patches, rowbuf_key_present,
+    rowbuf_payload,
 };

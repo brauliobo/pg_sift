@@ -6,13 +6,11 @@ use crate::seg::core::seg_read_impl;
 use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::vers_live::{sift_rs_cseg_look_block, sift_rs_seg_dict_ref_load};
 use crate::seg::{
-    DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SiftCBisectC, SiftColSegmentC,
-    ckeyed_get, head_cached, seg_corrupt, seg_sec_ref,
+    DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SiftCBisectC, SiftColSegmentC, ckeyed_get,
+    head_cached, seg_corrupt, seg_sec_ref,
 };
 use crate::table::col::api::SIFT_COLS_STR;
-use crate::table::col::dict::{
-    SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid,
-};
+use crate::table::col::dict::{SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid};
 use crate::table::col::dict_parse::sift_rs_cdict_parse;
 pub(crate) use crate::table::col::dict_ser::DICT_PLAIN;
 use crate::table::host_helpers::host_alloc;
@@ -43,19 +41,11 @@ pub(crate) fn dict_count_head(n: u32) -> u64 {
 }
 #[inline]
 pub(crate) fn cdict_perm_bits(n: u32) -> u32 {
-    if n <= 1 {
-        1
-    } else {
-        32 - (n - 1).leading_zeros()
-    }
+    if n <= 1 { 1 } else { 32 - (n - 1).leading_zeros() }
 }
 #[inline]
 pub(crate) fn cdict_perm_bytes(n: u32, bits: u32) -> u64 {
-    if bits == 0 {
-        u64::from(n) * 4
-    } else {
-        (u64::from(n) * u64::from(bits)).div_ceil(8).div_ceil(4) * 4
-    }
+    if bits == 0 { u64::from(n) * 4 } else { (u64::from(n) * u64::from(bits)).div_ceil(8).div_ceil(4) * 4 }
 }
 #[inline]
 pub(crate) fn cdict_hash_slots(n: u32) -> u32 {
@@ -78,10 +68,7 @@ pub(crate) fn cdict_hash_slot(h: u64, cb: u32, code: u32) -> u32 {
 pub(crate) use crate::host::sift_stream_dict_count;
 pub(crate) use crate::leaf::segment_callbacks::sift_r3_set_lazy_view;
 use crate::leaf::segment_callbacks::{sift_r3_dict_cached, sift_r3_set_dict_look};
-pub(crate) unsafe fn seg_dict_region(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-) -> Result<(u64, u64), SiftError> {
+pub(crate) unsafe fn seg_dict_region(seg: *mut SiftColSegmentC, col: c_int) -> Result<(u64, u64), SiftError> {
     unsafe {
         let _ = seg_points_read_impl(seg)?;
         let s = &*seg;
@@ -90,10 +77,7 @@ pub(crate) unsafe fn seg_dict_region(
         let mut hdr = [0u32; 2];
         seg_read_impl(seg, sec.off, 8, hdr.as_mut_ptr().cast())?;
         if hdr[0] != DICTS_MAGIC || hdr[1] != (ncols as u32) {
-            return Err(seg_corrupt(format!(
-                "DICTS section starts with 0x{:08x}, {} leaves.",
-                hdr[0], hdr[1]
-            )));
+            return Err(seg_corrupt(format!("DICTS section starts with 0x{:08x}, {} leaves.", hdr[0], hdr[1])));
         }
         let mut tab = [0u64; SIFT_COL_MAX_COLS];
         seg_read_impl(seg, sec.off + 8, ncols * 8, tab.as_mut_ptr().cast())?;
@@ -131,24 +115,15 @@ pub(crate) unsafe fn dict_load_impl(
                 let d_off = (&*d).off;
                 seg_read_impl(seg, at + DICT_HEAD as u64, off_bytes, d_off.cast())?;
                 if !sift_cdict_plain_bytes(d, mcxt, len - DICT_HEAD as u64 - (off_bytes as u64)) {
-                    return Err(seg_corrupt(format!(
-                        "The dictionary of leaf {col} is malformed."
-                    )));
+                    return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
                 }
                 let (nbytes, d_bytes) = {
                     let dr = &*d;
                     (dr.nbytes, dr.bytes)
                 };
-                seg_read_impl(
-                    seg,
-                    at + DICT_HEAD as u64 + (off_bytes as u64),
-                    nbytes,
-                    d_bytes,
-                )?;
+                seg_read_impl(seg, at + DICT_HEAD as u64 + (off_bytes as u64), nbytes, d_bytes)?;
                 if !sift_cdict_plain_valid(d) {
-                    return Err(seg_corrupt(format!(
-                        "The dictionary of leaf {col} is malformed."
-                    )));
+                    return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
                 }
                 return Ok(d);
             }
@@ -159,17 +134,12 @@ pub(crate) unsafe fn dict_load_impl(
         let mut eb = SiftErrBuf::default();
         let d = sift_rs_cdict_parse(mcxt, data.as_ptr().cast(), len as usize, &mut used, &mut eb);
         if d.is_null() {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
+            return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
         }
         Ok(d)
     }
 }
-pub(crate) unsafe fn cseg_dict_impl(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-) -> Result<*mut SiftCDictC, SiftError> {
+pub(crate) unsafe fn cseg_dict_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<*mut SiftCDictC, SiftError> {
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
@@ -191,10 +161,7 @@ pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result
     unsafe {
         let s = &*seg;
         let (ncols, pv) = ((&*s.schema).ncols as usize, &mut *s.priv_ptr);
-        for (scx, dict) in opt_slice_mut(pv.stream_cx, ncols)
-            .iter_mut()
-            .zip(opt_slice_mut(pv.dict, ncols))
-        {
+        for (scx, dict) in opt_slice_mut(pv.stream_cx, ncols).iter_mut().zip(opt_slice_mut(pv.dict, ncols)) {
             if !scx.is_null() {
                 host_mcxt_delete(*scx)?;
                 *scx = ptr::null_mut();
@@ -233,26 +200,12 @@ pub(crate) unsafe fn look_code_str_impl(
             return Ok(buf);
         }
         let (slen, at) = if lr.fixed != 0 {
-            (
-                lr.fixed,
-                lr.bytes_at + u64::from(code) * u64::from(lr.fixed),
-            )
+            (lr.fixed, lr.bytes_at + u64::from(code) * u64::from(lr.fixed))
         } else {
             let mut o = [0u32; 2];
-            seg_read_impl(
-                lr.seg,
-                lr.offs_at + u64::from(code) * 4,
-                8,
-                o.as_mut_ptr().cast(),
-            )?;
-            if o[1] < o[0]
-                || o[1] > lr.nbytes
-                || ((o[1] - o[0]) as usize) > SIFT_COL_DICT_MAX_ENTRY as usize
-            {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {} is malformed.",
-                    lr.col
-                )));
+            seg_read_impl(lr.seg, lr.offs_at + u64::from(code) * 4, 8, o.as_mut_ptr().cast())?;
+            if o[1] < o[0] || o[1] > lr.nbytes || ((o[1] - o[0]) as usize) > SIFT_COL_DICT_MAX_ENTRY as usize {
+                return Err(seg_corrupt(format!("The dictionary of leaf {} is malformed.", lr.col)));
             }
             (o[1] - o[0], lr.bytes_at + u64::from(o[0]))
         };
@@ -269,12 +222,7 @@ pub(crate) unsafe fn cseg_dict_perm_read_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         if lr.perm_bits == 0 {
-            return seg_read_impl(
-                lr.seg,
-                lr.perm_at + u64::from(from) * 4,
-                (k as usize) * 4,
-                codes.cast(),
-            );
+            return seg_read_impl(lr.seg, lr.perm_at + u64::from(from) * 4, (k as usize) * 4, codes.cast());
         }
         let bit = u64::from(from) * u64::from(lr.perm_bits);
         let nb = ((bit & 7) + u64::from(k) * u64::from(lr.perm_bits)).div_ceil(8) as usize;
@@ -311,21 +259,14 @@ unsafe fn look_sig(lr: &mut DictLookC, off: u64, len: u64, end: u64) -> Result<(
             || hdr[1] > DICT_TSIG_HI_LG
             || at + DICT_TSIG_HEAD + nblk * u64::from((1u32 << hdr[1]) / 8) > off + len
         {
-            return Err(seg_corrupt(format!(
-                "The signatures of the dictionary of leaf {} are malformed.",
-                lr.col
-            )));
+            return Err(seg_corrupt(format!("The signatures of the dictionary of leaf {} are malformed.", lr.col)));
         }
         lr.sig_at = at + DICT_TSIG_HEAD;
         lr.sig_lg = hdr[1];
         Ok(())
     }
 }
-unsafe fn look_from_head(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    bc: *mut SiftCBisectC,
-) -> *mut DictLookC {
+unsafe fn look_from_head(seg: *mut SiftColSegmentC, col: c_int, bc: *mut SiftCBisectC) -> *mut DictLookC {
     unsafe {
         let l = seg_look_alloc(&mut *(seg));
         let lr = &mut *l;
@@ -363,20 +304,14 @@ unsafe fn look_at(
 ) -> Result<*mut DictLookC, SiftError> {
     unsafe {
         if len < DICT_HEAD as u64 {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
+            return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
         }
         let mut head = [0u32; 4];
         seg_read_impl(seg, off, DICT_HEAD, head.as_mut_ptr().cast())?;
         let hashed = (head[0] & DICT_HASHED) != 0;
         let packed = (head[0] & DICT_PERM_PACKED) != 0;
         head[0] &= !DICT_FLAGS;
-        if head[0] != DICT_LOOKUP
-            && head[0] != DICT_LOOKUP_COUNT
-            && head[0] != DICT_BLOCKS
-            && head[0] != DICT_PLAIN
-        {
+        if head[0] != DICT_LOOKUP && head[0] != DICT_LOOKUP_COUNT && head[0] != DICT_BLOCKS && head[0] != DICT_PLAIN {
             return Ok(ptr::null_mut());
         }
         let l = seg_look_alloc(&mut *(seg));
@@ -386,28 +321,17 @@ unsafe fn look_at(
         lr.n = head[1];
         if head[0] == DICT_PLAIN {
             if len - (DICT_HEAD as u64) < (u64::from(lr.n) + 1) * 4 {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {col} is malformed."
-                )));
+                return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
             }
             lr.offs_at = off + DICT_HEAD as u64;
-            seg_read_impl(
-                seg,
-                lr.offs_at + u64::from(lr.n) * 4,
-                4,
-                (&raw mut lr.nbytes).cast(),
-            )?;
+            seg_read_impl(seg, lr.offs_at + u64::from(lr.n) * 4, 4, (&raw mut lr.nbytes).cast())?;
             lr.bytes_at = lr.offs_at + (u64::from(lr.n) + 1) * 4;
             if len - DICT_HEAD as u64 - (u64::from(lr.n) + 1) * 4 < u64::from(lr.nbytes) {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {col} is malformed."
-                )));
+                return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
             }
         } else {
             if len < DICT_HEAD_LOOKUP as u64 {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {col} is malformed."
-                )));
+                return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
             }
             seg_read_impl(seg, off, DICT_HEAD_LOOKUP, head.as_mut_ptr().cast())?;
             head[0] &= !DICT_FLAGS;
@@ -423,9 +347,7 @@ unsafe fn look_at(
                 || (lr.fixed != 0 && u64::from(lr.n) * u64::from(lr.fixed) != u64::from(lr.nbytes))
                 || lr.blk_at > off + len
             {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {col} is malformed."
-                )));
+                return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
             }
             let mut blen = 0u32;
             seg_read_impl(seg, lr.boff_at + nblk * 4, 4, (&raw mut blen).cast())?;
@@ -436,9 +358,7 @@ unsafe fn look_at(
                 lr.perm_bits = if packed { cdict_perm_bits(lr.n) } else { 0 };
                 let perm_len = cdict_perm_bytes(lr.n, lr.perm_bits);
                 if lr.perm_at + perm_len > off + len {
-                    return Err(seg_corrupt(format!(
-                        "The dictionary of leaf {col} is malformed."
-                    )));
+                    return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
                 }
                 end = lr.perm_at + perm_len;
                 let mut count_last = 0u32;
@@ -446,9 +366,7 @@ unsafe fn look_at(
                     lr.cum_at = lr.perm_at + perm_len;
                     let chead = dict_count_head(lr.n);
                     if lr.cum_at + chead > off + len {
-                        return Err(seg_corrupt(format!(
-                            "The dictionary of leaf {col} is malformed."
-                        )));
+                        return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
                     }
                     seg_read_impl(
                         seg,
@@ -457,9 +375,7 @@ unsafe fn look_at(
                         (&raw mut count_last).cast(),
                     )?;
                     if lr.cum_at + chead + u64::from(count_last) > off + len {
-                        return Err(seg_corrupt(format!(
-                            "The dictionary of leaf {col} is malformed."
-                        )));
+                        return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
                     }
                     end = lr.cum_at + chead + u64::from(count_last);
                 }
@@ -497,22 +413,10 @@ unsafe fn look_at(
                     }
                 }
             } else if lr.blk_at + lr.blk_len > off + len {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {col} is malformed."
-                )));
+                return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
             } else {
                 let hash_at = (lr.blk_at + lr.blk_len).div_ceil(4) * 4;
-                validate_dict_hash_and_sig(
-                    l,
-                    lr,
-                    hashed,
-                    hash_at,
-                    off,
-                    len,
-                    end,
-                    col,
-                    if hashed { 1 } else { 2 },
-                )?;
+                validate_dict_hash_and_sig(l, lr, hashed, hash_at, off, len, end, col, if hashed { 1 } else { 2 })?;
             }
         }
         if !lr.blocked {
@@ -539,9 +443,7 @@ fn validate_dict_hash_and_sig(
         lr.hash_at = hash_at;
         let hbytes = u64::from(cdict_hash_slots(lr.n)) * 4;
         if lr.hash_at + hbytes > off + len {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
+            return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
         }
         end = lr.hash_at + hbytes;
     }
@@ -553,10 +455,7 @@ fn validate_dict_hash_and_sig(
     lr.stub.look = &lr.look;
     Ok(())
 }
-pub(crate) unsafe fn seg_dict_look_impl(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-) -> Result<*mut DictLookC, SiftError> {
+pub(crate) unsafe fn seg_dict_look_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<*mut DictLookC, SiftError> {
     unsafe {
         let s = &*seg;
         let ncols = (&*s.schema).ncols as usize;

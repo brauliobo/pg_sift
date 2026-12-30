@@ -1,6 +1,6 @@
 use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write,
+    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
+    sift_host_buffile_write,
 };
 use crate::core::f1_limit;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
@@ -17,10 +17,7 @@ const SIFT_ESET_COMPONENT: u64 = 1u64 << 30;
 const BLOCK_BYTES: u64 = (SIFT_ESET_BLOCK as u64) * (size_of::<SiftEntC>() as u64);
 use crate::abi::consts::SEEK_SET;
 pub use crate::table::col::gorder::SiftEntC;
-const ENT_END: SiftEntC = SiftEntC {
-    key: i64::MAX,
-    code: u64::MAX,
-};
+const ENT_END: SiftEntC = SiftEntC { key: i64::MAX, code: u64::MAX };
 #[inline]
 fn ent_less(a: &SiftEntC, b: &SiftEntC) -> bool {
     a.key < b.key || (a.key == b.key && a.code < b.code)
@@ -110,9 +107,7 @@ pub struct SiftEntSrcC {
 }
 sift_pg_base::from_zeros!(SiftEntSrcC);
 fn ent_sort(a: &mut [SiftEntC]) {
-    sift_host::sort::sort_unstable_by(&mut a[..], &mut |x, y| {
-        x.key.cmp(&y.key).then_with(|| x.code.cmp(&y.code))
-    });
+    sift_host::sort::sort_unstable_by(&mut a[..], &mut |x, y| x.key.cmp(&y.key).then_with(|| x.code.cmp(&y.code)));
 }
 fn bf_create() -> *mut HostBufFile {
     let mut f = ptr::null_mut();
@@ -168,11 +163,7 @@ struct RunOut {
 fn runout_begin(s: &mut SiftEntSetC) -> RunOut {
     let sp = eset_spill(s);
     bf_seek(sp.file, sp.flen);
-    let run = SiftEntRunC {
-        file: sp.file,
-        off: sp.flen,
-        ..SiftEntRunC::default()
-    };
+    let run = SiftEntRunC { file: sp.file, off: sp.flen, ..SiftEntRunC::default() };
     RunOut { sp, run }
 }
 fn runout_put(o: &mut RunOut, e: &[SiftEntC]) {
@@ -225,10 +216,7 @@ fn ecur_tree(c: &mut SiftEntCurC) {
         win[k + j] = j as u32;
     }
     for i in (1..k).rev() {
-        let left = ent_less(
-            &c.head[win[2 * i] as usize],
-            &c.head[win[2 * i + 1] as usize],
-        );
+        let left = ent_less(&c.head[win[2 * i] as usize], &c.head[win[2 * i + 1] as usize]);
         win[i] = if left { win[2 * i] } else { win[2 * i + 1] };
         c.lose[i] = if left { win[2 * i + 1] } else { win[2 * i] };
     }
@@ -291,13 +279,7 @@ fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEnt
             }
         }
         cr.blk = if nfile > 0 {
-            host_alloc(
-                cxt,
-                nfile * SIFT_ESET_BLOCK * size_of::<SiftEntC>(),
-                8,
-                false,
-            )
-            .cast::<SiftEntC>()
+            host_alloc(cxt, nfile * SIFT_ESET_BLOCK * size_of::<SiftEntC>(), 8, false).cast::<SiftEntC>()
         } else {
             ptr::null_mut()
         };
@@ -437,12 +419,7 @@ fn eset_write_raw(s: &mut SiftEntSetC) {
         s.n = 0;
     }
 }
-pub unsafe fn sift_eset_init(
-    s: *mut SiftEntSetC,
-    cxt: *mut HostMemCtx,
-    presort: bool,
-    maxrows: u32,
-) {
+pub unsafe fn sift_eset_init(s: *mut SiftEntSetC, cxt: *mut HostMemCtx, presort: bool, maxrows: u32) {
     unsafe {
         if s.is_null() {
             return;
@@ -463,11 +440,7 @@ pub unsafe fn sift_rs_eset_grow(s: *mut SiftEntSetC) {
         let sr = &mut *s;
         let rows = sr.maxrows;
         if sr.cap < rows {
-            sr.cap = if sr.cap == 0 {
-                1024u32.min(rows)
-            } else {
-                sr.cap.saturating_mul(2).min(rows)
-            };
+            sr.cap = if sr.cap == 0 { 1024u32.min(rows) } else { sr.cap.saturating_mul(2).min(rows) };
             let bytes = (sr.cap as usize) * size_of::<SiftEntC>();
             sr.buf = if sr.buf.is_null() {
                 host_alloc(sr.cxt, bytes, 8, false).cast::<SiftEntC>()
@@ -567,14 +540,8 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
             if sr.n > 0 {
                 let buf_sl = opt_slice(sr.buf, sr.n as usize);
                 let (first, last) = (buf_sl[0], buf_sl[buf_sl.len() - 1]);
-                sp.flat[k] = SiftEntRunC {
-                    file: ptr::null_mut(),
-                    mem: sr.buf,
-                    off: 0,
-                    n: u64::from(sr.n),
-                    first,
-                    last,
-                };
+                sp.flat[k] =
+                    SiftEntRunC { file: ptr::null_mut(), mem: sr.buf, off: 0, n: u64::from(sr.n), first, last };
                 k += 1;
             }
             sr.sealed_run = sp.flat.as_ptr();
@@ -586,16 +553,8 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
                 mem: sr.buf,
                 off: 0,
                 n: u64::from(sr.n),
-                first: if !buf_sl.is_empty() {
-                    buf_sl[0]
-                } else {
-                    SiftEntC::default()
-                },
-                last: if !buf_sl.is_empty() {
-                    buf_sl[buf_sl.len() - 1]
-                } else {
-                    SiftEntC::default()
-                },
+                first: if !buf_sl.is_empty() { buf_sl[0] } else { SiftEntC::default() },
+                last: if !buf_sl.is_empty() { buf_sl[buf_sl.len() - 1] } else { SiftEntC::default() },
             };
             sr.sealed_run = &raw const sr.solo;
             sr.nsealed = u32::from(sr.n > 0);
@@ -634,11 +593,7 @@ pub unsafe fn sift_eset_free(s: *mut SiftEntSetC) {
         sr.presort = presort;
     }
 }
-pub unsafe fn sift_esrc_open(
-    r: *mut SiftEntSrcC,
-    vals: *const SiftEntSetC,
-    nulls: *const SiftEntSetC,
-) {
+pub unsafe fn sift_esrc_open(r: *mut SiftEntSrcC, vals: *const SiftEntSetC, nulls: *const SiftEntSetC) {
     unsafe {
         if r.is_null() || vals.is_null() {
             return;

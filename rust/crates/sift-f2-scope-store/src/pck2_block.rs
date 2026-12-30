@@ -37,9 +37,7 @@ impl DecodedPck2Block {
 
     #[inline]
     pub fn byte_size(&self) -> usize {
-        self.members.len() * size_of::<i64>()
-            + self.keys.len() * size_of::<i64>()
-            + self.offs.len() * size_of::<u32>()
+        self.members.len() * size_of::<i64>() + self.keys.len() * size_of::<i64>() + self.offs.len() * size_of::<u32>()
     }
 
     pub fn collect_key_members(&self, key: i64, out: &mut Vec<i64>) {
@@ -52,11 +50,7 @@ impl DecodedPck2Block {
         } else {
             for (i, &m) in self.members.iter().enumerate() {
                 let ks = self.keys_at(i);
-                let hit = if ks.len() == 1 {
-                    ks[0] == key
-                } else {
-                    ks.binary_search(&key).is_ok()
-                };
+                let hit = if ks.len() == 1 { ks[0] == key } else { ks.binary_search(&key).is_ok() };
                 if hit {
                     out.push(m);
                 }
@@ -65,13 +59,7 @@ impl DecodedPck2Block {
     }
 
     #[inline]
-    fn bsearch_range(
-        ms: &[i64],
-        lo: usize,
-        hi: usize,
-        member: i64,
-        hint: &mut usize,
-    ) -> Option<usize> {
+    fn bsearch_range(ms: &[i64], lo: usize, hi: usize, member: i64, hint: &mut usize) -> Option<usize> {
         match ms[lo..hi].binary_search(&member) {
             Ok(off) => {
                 let pos = lo + off;

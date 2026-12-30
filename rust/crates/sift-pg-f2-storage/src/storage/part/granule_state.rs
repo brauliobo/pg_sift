@@ -1,7 +1,6 @@
 use crate::f2::storage::abi::base::{
-    CColDeltaPatch, PG_MAX_ALLOC_SIZE, SEC_GRANULE_STATE, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc,
-    pg_free, sift_f2d_ensure_gstate_compat_try, sift_f2d_hash_bytes_ext,
-    sift_f2d_part_read_sec_try,
+    CColDeltaPatch, PG_MAX_ALLOC_SIZE, SEC_GRANULE_STATE, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc, pg_free,
+    sift_f2d_ensure_gstate_compat_try, sift_f2d_hash_bytes_ext, sift_f2d_part_read_sec_try,
 };
 use crate::f2::storage::common::{corrupt_err, limit_err, oom_err};
 #[cfg(feature = "testing")]
@@ -10,10 +9,9 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_part::granule_state::{
-    GranuleColDigest, GranuleState, GranuleStateHeader, LEGACY_ENTRY_SIZE,
-    SIFT_GRANULE_STATE_MAGIC, SIFT_GRANULE_STATE_VERSION, SIFT_GRANULE_STATE_VERSION_LEGACY,
-    SIFT_GSTATE_HASH_SEED0, SIFT_GSTATE_HASH_SEED1, SIFT_GSTATE_HDR_KNOWN, decode_legacy_entry,
-    finish_digest, project_digest, reserve_digest_slot, valid_entries,
+    GranuleColDigest, GranuleState, GranuleStateHeader, LEGACY_ENTRY_SIZE, SIFT_GRANULE_STATE_MAGIC,
+    SIFT_GRANULE_STATE_VERSION, SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_HASH_SEED0, SIFT_GSTATE_HASH_SEED1,
+    SIFT_GSTATE_HDR_KNOWN, decode_legacy_entry, finish_digest, project_digest, reserve_digest_slot, valid_entries,
 };
 #[cfg(not(feature = "testing"))]
 #[inline]
@@ -74,18 +72,13 @@ pub unsafe fn sift_granule_state_digest_col_patch(
             &mut *slot
         };
         let kind = (patch.flags >> 1) & 3;
-        let value = if patch.flags & SIFT_CDCOL_IS_NULL == 0
-            && kind != SIFT_CELL_INT as u8
-            && kind != SIFT_CELL_F8 as u8
-        {
-            let data = ptr::with_exposed_provenance::<u8>(patch.val_bits as usize);
-            Some(sift_pg_base::guard::opt_slice(
-                data,
-                usize::from(patch.vlen),
-            ))
-        } else {
-            None
-        };
+        let value =
+            if patch.flags & SIFT_CDCOL_IS_NULL == 0 && kind != SIFT_CELL_INT as u8 && kind != SIFT_CELL_F8 as u8 {
+                let data = ptr::with_exposed_provenance::<u8>(patch.val_bits as usize);
+                Some(sift_pg_base::guard::opt_slice(data, usize::from(patch.vlen)))
+            } else {
+                None
+            };
         digest_patch(slot, patch, value);
     }
 }
@@ -94,11 +87,7 @@ pub unsafe fn sift_granule_state_digest_finish(any: bool, h0: *mut u64, h1: *mut
         return;
     }
     unsafe {
-        let digest = if any {
-            finish_digest((*h0, *h1))
-        } else {
-            (0, 0)
-        };
+        let digest = if any { finish_digest((*h0, *h1)) } else { (0, 0) };
         (*h0, *h1) = digest;
     }
 }
@@ -119,11 +108,10 @@ pub unsafe fn sift_granule_state_project_digest(
         if s.col_count == 0 {
             return false;
         }
-        let cols_off = core::mem::size_of::<GranuleStateHeader>()
-            + (hdr.count as usize) * core::mem::size_of::<GranuleState>();
+        let cols_off =
+            core::mem::size_of::<GranuleStateHeader>() + (hdr.count as usize) * core::mem::size_of::<GranuleState>();
         let cols_base = sec.byte_add(cols_off).cast::<GranuleColDigest>();
-        let cols =
-            sift_pg_base::guard::opt_slice(cols_base.add(s.col_off as usize), s.col_count as usize);
+        let cols = sift_pg_base::guard::opt_slice(cols_base.add(s.col_off as usize), s.col_count as usize);
         let Some(digest) = project_digest(cols, att_bloom) else {
             return false;
         };
@@ -131,10 +119,7 @@ pub unsafe fn sift_granule_state_project_digest(
         true
     }
 }
-pub unsafe fn sift_granule_state_find(
-    sec: *const GranuleStateHeader,
-    slot: u32,
-) -> *const GranuleState {
+pub unsafe fn sift_granule_state_find(sec: *const GranuleStateHeader, slot: u32) -> *const GranuleState {
     unsafe {
         f2d_phase_visit(20);
         if sec.is_null() {
@@ -144,9 +129,7 @@ pub unsafe fn sift_granule_state_find(
         if count == 0 {
             return ptr::null();
         }
-        let base = sec
-            .byte_add(core::mem::size_of::<GranuleStateHeader>())
-            .cast::<GranuleState>();
+        let base = sec.byte_add(core::mem::size_of::<GranuleStateHeader>()).cast::<GranuleState>();
         let entries = sift_pg_base::guard::opt_slice(base, count);
         match entries.binary_search_by_key(&slot, |e| e.slot) {
             Ok(idx) => &entries[idx],
@@ -182,9 +165,7 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
         let entry_bytes = (count as usize) * ent_sz;
         if (col_count as usize) > (PG_MAX_ALLOC_SIZE - hdr_sz - entry_bytes) / col_sz {
             return Err(limit_err(
-                format!(
-                    "sift: granule state section exceeds allocation limit ({col_count} column digests)"
-                ),
+                format!("sift: granule state section exceeds allocation limit ({col_count} column digests)"),
                 "Compact or rebuild the relation to reduce per-granule state entries.",
             ));
         }
@@ -204,11 +185,7 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
         ptr::write_unaligned(buf.cast::<GranuleStateHeader>(), hdr);
         sift_pg_base::guard::copy_opt(entries.cast::<u8>(), buf.add(hdr_sz), entry_bytes);
         if col_count > 0 && !cols.is_null() {
-            sift_pg_base::guard::copy_opt(
-                cols.cast::<u8>(),
-                buf.add(hdr_sz + entry_bytes),
-                col_bytes,
-            );
+            sift_pg_base::guard::copy_opt(cols.cast::<u8>(), buf.add(hdr_sz + entry_bytes), col_bytes);
         }
         *len_out = bytes as u64;
         *out_ptr = buf.cast();
@@ -274,19 +251,14 @@ pub unsafe fn sift_rs_granule_state_read(
         {
             return Err(corrupt_err("The granule state section is invalid."));
         }
-        let entries =
-            sift_pg_base::guard::opt_slice(sec_ptr.add(hdr_sz).cast(), hdr.count as usize);
+        let entries = sift_pg_base::guard::opt_slice(sec_ptr.add(hdr_sz).cast(), hdr.count as usize);
         if !valid_entries(entries, hdr.col_count) {
-            return Err(corrupt_err(
-                "The granule state section entries are invalid.",
-            ));
+            return Err(corrupt_err("The granule state section entries are invalid."));
         }
         *out_ptr = sec_ptr.cast();
         Ok(())
     }
 }
-pub unsafe fn sift_rs_granule_state_ensure_compat(
-    rel: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_granule_state_ensure_compat(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2d_ensure_gstate_compat_try(rel) }
 }

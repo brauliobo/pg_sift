@@ -14,11 +14,7 @@ use sift_host::{SiftError, invalid_param};
 #[inline]
 pub const fn last_word_mask(nrows: usize) -> u64 {
     let rem = nrows & 63;
-    if rem != 0 {
-        (1u64 << rem) - 1
-    } else {
-        u64::MAX
-    }
+    if rem != 0 { (1u64 << rem) - 1 } else { u64::MAX }
 }
 
 /// Reads 64 consecutive bits from `dense` starting at bit offset `k`, zero-filling
@@ -68,15 +64,11 @@ pub fn scatter_valid(
 ) -> Result<usize, SiftError> {
     let nwords = words_for(nrows);
     if row_bits.len() < nwords || valid_bits.len() < nwords {
-        return Err(invalid_param(
-            "row_bits or valid_bits slice too short for nrows",
-        ));
+        return Err(invalid_param("row_bits or valid_bits slice too short for nrows"));
     }
     let total_valid = count_valid(valid_bits, nrows)?;
     if dense_bits.len() < words_for(total_valid) {
-        return Err(invalid_param(
-            "dense_bits slice too short for valid row count",
-        ));
+        return Err(invalid_param("dense_bits slice too short for valid row count"));
     }
     if nwords == 0 {
         return Ok(0);

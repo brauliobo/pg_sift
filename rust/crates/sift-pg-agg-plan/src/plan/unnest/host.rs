@@ -9,7 +9,14 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 /* Normalized node tags returned by `sift_pg_un_node_inspect`. */
-pub use sift_plan_ir::unnest_host_abi_types::{TAG_ALTSUBPLAN, TAG_ARRAYEXPR, TAG_CASETESTEXPR, TAG_JSONEXPR, TAG_RELABELTYPE, TAG_ROWCOMPARE, TAG_SUBSCRIPTING, UNNEST_TAG_AGGREF, UNNEST_TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR, UNNEST_TAG_COALESCE, UNNEST_TAG_COERCEVIAIO, UNNEST_TAG_CONST, UNNEST_TAG_DISTINCTEXPR, UNNEST_TAG_FROMEXPR, UNNEST_TAG_FUNCEXPR, UNNEST_TAG_JOINEXPR, UNNEST_TAG_LIST, UNNEST_TAG_MINMAX, UNNEST_TAG_NULLTEST, UNNEST_TAG_OPEXPR, UNNEST_TAG_PARAM, UNNEST_TAG_PHV, UNNEST_TAG_QUERY, UNNEST_TAG_RESTRICTINFO, UNNEST_TAG_RTE, UNNEST_TAG_RTR, UNNEST_TAG_SAOP, UNNEST_TAG_SUBLINK, UNNEST_TAG_SUBPLAN, UNNEST_TAG_TARGETENTRY, UNNEST_TAG_VAR, UNNEST_TAG_WINDOWFUNC};
+pub use sift_plan_ir::unnest_host_abi_types::{
+    TAG_ALTSUBPLAN, TAG_ARRAYEXPR, TAG_CASETESTEXPR, TAG_JSONEXPR, TAG_RELABELTYPE, TAG_ROWCOMPARE, TAG_SUBSCRIPTING,
+    UNNEST_TAG_AGGREF, UNNEST_TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR, UNNEST_TAG_COALESCE,
+    UNNEST_TAG_COERCEVIAIO, UNNEST_TAG_CONST, UNNEST_TAG_DISTINCTEXPR, UNNEST_TAG_FROMEXPR, UNNEST_TAG_FUNCEXPR,
+    UNNEST_TAG_JOINEXPR, UNNEST_TAG_LIST, UNNEST_TAG_MINMAX, UNNEST_TAG_NULLTEST, UNNEST_TAG_OPEXPR, UNNEST_TAG_PARAM,
+    UNNEST_TAG_PHV, UNNEST_TAG_QUERY, UNNEST_TAG_RESTRICTINFO, UNNEST_TAG_RTE, UNNEST_TAG_RTR, UNNEST_TAG_SAOP,
+    UNNEST_TAG_SUBLINK, UNNEST_TAG_SUBPLAN, UNNEST_TAG_TARGETENTRY, UNNEST_TAG_VAR, UNNEST_TAG_WINDOWFUNC,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftUnPgNode {
@@ -86,22 +93,12 @@ pub(crate) fn bms_members<'a>(b: *const sift_abi::PgNode) -> sift_pg_base::pg::a
     unsafe { sift_pg_base::pg::ast::bms_iter(b.cast()) }
 }
 #[inline]
-pub(crate) fn planner_info(
-    root: *const sift_abi::PgNode,
-) -> Result<requests::PlannerInfo, SiftError> {
-    requests::PlannerInfo {
-        arg0: root.cast_mut(),
-        ..Default::default()
-    }
-    .execute()
+pub(crate) fn planner_info(root: *const sift_abi::PgNode) -> Result<requests::PlannerInfo, SiftError> {
+    requests::PlannerInfo { arg0: root.cast_mut(), ..Default::default() }.execute()
 }
 #[inline]
 pub(crate) fn rel_paths(rel: *mut sift_abi::PgNode) -> Result<requests::RelationPaths, SiftError> {
-    requests::RelationPaths {
-        arg0: rel,
-        ..Default::default()
-    }
-    .execute()
+    requests::RelationPaths { arg0: rel, ..Default::default() }.execute()
 }
 #[inline]
 pub(crate) fn planner_rel(
@@ -112,22 +109,11 @@ pub(crate) fn planner_rel(
     let mut i32s = [0; 8];
     i32s[0] = kind;
     i32s[1] = idx;
-    requests::PlannerRelation {
-        arg0: root,
-        i32s,
-        ..Default::default()
-    }
-    .execute()
+    requests::PlannerRelation { arg0: root, i32s, ..Default::default() }.execute()
 }
 #[inline]
 pub(crate) fn elem_col(attno: i32, typid: u32, slot: i32) -> CSiftAggCol {
-    CSiftAggCol {
-        attno,
-        typid,
-        src: crate::abi::consts::SAGG_SRC_ELEM,
-        slot,
-        ..Default::default()
-    }
+    CSiftAggCol { attno, typid, src: crate::abi::consts::SAGG_SRC_ELEM, slot, ..Default::default() }
 }
 pub fn bms_free(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !a.is_null() {
@@ -160,23 +146,14 @@ pub fn get_typlenbyvalalign(oid: u32) -> Result<(i16, bool, i8), SiftError> {
 }
 pub fn pg_globals() -> Result<(f64, f64, i64, bool, bool), SiftError> {
     let s = crate::plan::host::snapshot::planner_settings();
-    Ok((
-        s.operator_cost,
-        s.tuple_cost,
-        s.work_mem,
-        (s.flags & 8) != 0,
-        (s.flags & 128) != 0,
-    ))
+    Ok((s.operator_cost, s.tuple_cost, s.work_mem, (s.flags & 8) != 0, (s.flags & 128) != 0))
 }
 pub fn agg_type_native(oid: u32) -> Result<bool, SiftError> {
     let mut r = requests::CatalogCheck::default();
     r.u32s[0] = oid;
     Ok(r.execute(35)?.u64s[0] != 0)
 }
-pub fn agg_key_generic(
-    spec: *const CSiftAggSpec,
-    k: *const CSiftAggCol,
-) -> Result<bool, SiftError> {
+pub fn agg_key_generic(spec: *const CSiftAggSpec, k: *const CSiftAggCol) -> Result<bool, SiftError> {
     let r = requests::CatalogCheck {
         arg0: spec as *mut sift_abi::PgNode,
         arg1: k as *mut sift_abi::PgNode,
@@ -191,12 +168,7 @@ pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
 }
 /* ---- Shared callback, AST mutation, memory, array & JSONB helpers ---- */
 #[inline]
-pub unsafe fn cb_finish<T>(
-    res: Result<T, SiftError>,
-    fallback: T,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> T {
+pub unsafe fn cb_finish<T>(res: Result<T, SiftError>, fallback: T, st: *mut SiftStatus, err: *mut SiftErrBuf) -> T {
     match res {
         Ok(v) => v,
         Err(e) => {
@@ -216,20 +188,11 @@ pub fn mutator_recurse(
     cb: *mut sift_abi::PgNode,
     ctx: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mr = requests::Mutate {
-        arg0: n,
-        arg1: cb,
-        arg2: ctx,
-        ..Default::default()
-    };
+    let mr = requests::Mutate { arg0: n, arg1: cb, arg2: ctx, ..Default::default() };
     Ok(mr.execute()?.arg0)
 }
 #[inline]
-pub fn ast_set_lhs(
-    kind: i32,
-    node: *mut sift_abi::PgNode,
-    val: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn ast_set_lhs(kind: i32, node: *mut sift_abi::PgNode, val: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let mut sr = requests::EditNode::default();
     sr.i32s[0] = kind;
     sr.arg0 = node;
@@ -271,23 +234,14 @@ pub(crate) fn jb_iter_next(
     r.arg1 = out_jbv;
     r.execute()
 }
-pub fn mcxt_alloc(
-    cx: *mut HostMemCtx,
-    sz: usize,
-    zero: bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn mcxt_alloc(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut r = requests::Allocate::default();
     r.i32s[0] = i32::from(zero);
     r.arg0 = cx.cast();
     r.u64s[0] = sz as u64;
     Ok(r.execute()?.arg0)
 }
-pub fn alloc_if<T>(
-    cx: *mut HostMemCtx,
-    cond: bool,
-    count: usize,
-    zero: bool,
-) -> Result<*mut T, SiftError> {
+pub fn alloc_if<T>(cx: *mut HostMemCtx, cond: bool, count: usize, zero: bool) -> Result<*mut T, SiftError> {
     if !cond {
         return Ok(ptr::null_mut());
     }
@@ -307,10 +261,7 @@ pub fn mcxt_alloc_aligned(
     r.u64s[1] = align as u64;
     Ok(r.execute()?.arg0)
 }
-pub fn mcxt_repalloc(
-    ptr: *mut sift_abi::PgNode,
-    sz: usize,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn mcxt_repalloc(ptr: *mut sift_abi::PgNode, sz: usize) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut r = requests::Allocate::default();
     r.i32s[0] = 3;
     r.arg1 = ptr;
@@ -342,13 +293,7 @@ pub fn cstr_to_text_datum(s: &CStr) -> Result<u64, SiftError> {
     Ok(r.execute()?.u64s[0])
 }
 pub fn jb_lit(jbv: *const sift_abi::PgNode) -> Result<Option<CLit>, SiftError> {
-    let mut lit = CLit {
-        kind: 0,
-        s: ptr::null(),
-        len: 0,
-        num: ptr::null_mut(),
-        b: false,
-    };
+    let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
 
     let mut r = requests::JsonValue::default();
     r.i32s[0] = 6;
@@ -382,9 +327,7 @@ pub fn list_first(l: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, S
     list_nth(l, 0)
 }
 #[inline]
-pub fn list_pair(
-    l: *const sift_abi::PgNode,
-) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
+pub fn list_pair(l: *const sift_abi::PgNode) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     Ok((list_nth(l, 0)?, list_nth(l, 1)?))
 }
 pub fn list_nth_int(l: *const sift_abi::PgNode, i: i32) -> Result<i32, SiftError> {
@@ -393,10 +336,7 @@ pub fn list_nth_int(l: *const sift_abi::PgNode, i: i32) -> Result<i32, SiftError
 pub fn list_nth_oid(l: *const sift_abi::PgNode, i: i32) -> Result<u32, SiftError> {
     Ok(crate::plan::host::client::list_oid(l.cast(), i.into()) as u32)
 }
-pub fn list_nth_cell_ptr_addr(
-    l: *const sift_abi::PgNode,
-    i: i32,
-) -> Result<*mut *mut sift_abi::PgNode, SiftError> {
+pub fn list_nth_cell_ptr_addr(l: *const sift_abi::PgNode, i: i32) -> Result<*mut *mut sift_abi::PgNode, SiftError> {
     Ok(crate::plan::host::client::list_slot(l.cast(), i.into()).cast())
 }
 pub fn list_copy(l: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -408,16 +348,10 @@ pub fn list_concat_copy(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::concat_copy(a.cast_mut(), b.cast_mut())
 }
-pub fn list_member(
-    l: *const sift_abi::PgNode,
-    x: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn list_member(l: *const sift_abi::PgNode, x: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(pg::list_member(l.cast_mut(), x.cast_mut())? != 0)
 }
-pub fn list_member_ptr(
-    l: *const sift_abi::PgNode,
-    x: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn list_member_ptr(l: *const sift_abi::PgNode, x: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_ptr(l.cast(), x.cast_mut()) != 0)
 }
 pub fn list_member_int(l: *const sift_abi::PgNode, x: i32) -> Result<bool, SiftError> {
@@ -429,22 +363,13 @@ pub fn bms_is_empty(a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
 pub fn bms_is_member(x: i32, a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(client::bitmap(a.cast()).member(x))
 }
-pub fn bms_equal(
-    a: *const sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn bms_equal(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(client::bitmap(a.cast()).equals(client::bitmap(b.cast())))
 }
-pub fn bms_is_subset(
-    a: *const sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn bms_is_subset(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(client::bitmap(a.cast()).subset(client::bitmap(b.cast())))
 }
-pub fn bms_overlap(
-    a: *const sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn bms_overlap(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(client::bitmap(a.cast()).overlaps(client::bitmap(b.cast())))
 }
 pub fn bms_num_members(a: *const sift_abi::PgNode) -> Result<i32, SiftError> {
@@ -475,9 +400,7 @@ pub fn expr_input_collation(n: *const sift_abi::PgNode) -> Result<u32, SiftError
     Ok(pg::expression_info(n.cast_mut())?.input_collation as u32)
 }
 pub fn strip_relabel(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe {
-        sift_pg_base::pg::ast::strip_relabel(n.cast::<sift_pg_sys::Expr>().cast_mut()).cast()
-    })
+    Ok(unsafe { sift_pg_base::pg::ast::strip_relabel(n.cast::<sift_pg_sys::Expr>().cast_mut()).cast() })
 }
 pub fn strip_relabel_const(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     strip_relabel(n)
@@ -493,14 +416,7 @@ pub fn make_var(
     collid: u32,
     levelsup: u32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::make_var(
-        varno.into(),
-        attno.into(),
-        vartype.into(),
-        typmod.into(),
-        collid.into(),
-        levelsup.into(),
-    )
+    pg::make_var(varno.into(), attno.into(), vartype.into(), typmod.into(), collid.into(), levelsup.into())
 }
 pub fn make_const(
     typid: u32,
@@ -511,24 +427,12 @@ pub fn make_const(
     isnull: bool,
     byval: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::make_const(
-        typid.into(),
-        typmod.into(),
-        collid.into(),
-        len.into(),
-        val,
-        u64::from(isnull),
-        u64::from(byval),
-    )
+    pg::make_const(typid.into(), typmod.into(), collid.into(), len.into(), val, u64::from(isnull), u64::from(byval))
 }
 pub fn make_bool_const(val: bool, isnull: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::bool_const(u64::from(val), u64::from(isnull))
 }
-pub fn make_null_const(
-    typid: u32,
-    typmod: i32,
-    collid: u32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn make_null_const(typid: u32, typmod: i32, collid: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::null_const(typid.into(), typmod.into(), collid.into())
 }
 pub fn make_ands_implicit(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -537,24 +441,14 @@ pub fn make_ands_implicit(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::P
 pub fn make_string_cstr(s: *const c_char) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::make_string(s as *mut sift_abi::PgNode, 1)
 }
-pub fn pull_var_clause(
-    n: *const sift_abi::PgNode,
-    flags: i32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn pull_var_clause(n: *const sift_abi::PgNode, flags: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::ast_var_clause(n.cast_mut(), flags.into())
 }
-pub fn get_tle_by_resno(
-    tlist: *const sift_abi::PgNode,
-    resno: i32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn get_tle_by_resno(tlist: *const sift_abi::PgNode, resno: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_tle_by_resno(tlist.cast_mut(), resno.into()))
 }
 pub fn contain_volatile(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(
-        unsafe {
-            sift_pg_base::pg::ast::contain_volatile(n.cast::<sift_pg_sys::Node>().cast_mut())
-        },
-    )
+    Ok(unsafe { sift_pg_base::pg::ast::contain_volatile(n.cast::<sift_pg_sys::Node>().cast_mut()) })
 }
 pub fn contain_subplans(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(pg::ast_subplans(n.cast_mut())? != 0)
@@ -580,11 +474,7 @@ pub fn get_commutator(opno: u32) -> Result<u32, SiftError> {
 pub fn get_negator(opno: u32) -> Result<u32, SiftError> {
     Ok(pg::operator_info(u64::from(opno))?.negator as u32)
 }
-pub fn list_set_nth(
-    l: *mut sift_abi::PgNode,
-    i: i32,
-    val: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn list_set_nth(l: *mut sift_abi::PgNode, i: i32, val: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     crate::plan::host::client::list_replace(l.cast(), i.into(), val);
     Ok(())
 }
@@ -594,10 +484,7 @@ pub fn lappend_int(l: *mut sift_abi::PgNode, x: i32) -> Result<*mut sift_abi::Pg
 pub fn lappend_oid(l: *mut sift_abi::PgNode, x: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::append_oid(l, x.into())
 }
-pub fn list_concat(
-    a: *mut sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn list_concat(a: *mut sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::concat(a, b.cast_mut())
 }
 pub fn list_insert_nth(
@@ -611,17 +498,10 @@ pub fn list_free(l: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe { sift_pg_base::pg::ast::list_free(l.cast()) };
     Ok(())
 }
-pub fn bms_add_member(
-    a: *mut sift_abi::PgNode,
-    x: i32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn bms_add_member(a: *mut sift_abi::PgNode, x: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::bms_add_member(a, x.into())
 }
-pub fn make_bool_expr(
-    boolop: i32,
-    args: *mut sift_abi::PgNode,
-    loc: i32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn make_bool_expr(boolop: i32, args: *mut sift_abi::PgNode, loc: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::bool_expr(boolop.into(), args, loc.into())
 }
 pub fn make_opclause(
@@ -648,10 +528,7 @@ pub fn make_opclause(
 pub fn make_ands_explicit(l: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::ast_ands_explicit(l)
 }
-pub fn pull_varnos(
-    root: *mut HostPlannerInfo,
-    n: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn pull_varnos(root: *mut HostPlannerInfo, n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::ast_varnos(n.cast_mut(), root.cast())
 }
 pub fn pull_varnos_of_level(

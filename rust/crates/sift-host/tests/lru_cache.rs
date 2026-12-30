@@ -27,30 +27,9 @@ fn lru_byte_cache_eviction_and_budget() {
     assert_eq!(c.oldest_tick(), u64::MAX);
     assert!(!c.evict_one());
 
-    c.insert_entry(
-        1,
-        DummyEntry {
-            used: 10,
-            bytes: 100,
-            pinned: true,
-        },
-    );
-    c.insert_entry(
-        2,
-        DummyEntry {
-            used: 20,
-            bytes: 150,
-            pinned: false,
-        },
-    );
-    c.insert_entry(
-        3,
-        DummyEntry {
-            used: 15,
-            bytes: 200,
-            pinned: false,
-        },
-    );
+    c.insert_entry(1, DummyEntry { used: 10, bytes: 100, pinned: true });
+    c.insert_entry(2, DummyEntry { used: 20, bytes: 150, pinned: false });
+    c.insert_entry(3, DummyEntry { used: 15, bytes: 200, pinned: false });
     assert_eq!(c.total_bytes, 450);
     assert_eq!(c.oldest_tick(), 15);
     assert_eq!(c.oldest_evictable_key(), Some(3));

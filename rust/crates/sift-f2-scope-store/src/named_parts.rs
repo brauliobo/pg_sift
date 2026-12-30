@@ -42,25 +42,13 @@ pub trait NamedPartsHost {
     fn deletes(&mut self, source: PartSource, part_id: u64, sig: u64) -> Result<bool, Self::Error>;
     fn mark_replacements(&mut self, new_gens: &[(u64, u64)]) -> Result<(), Self::Error>;
     fn is_replacement(&mut self, part_gen: u64) -> Result<bool, Self::Error>;
-    fn mark_unnamed(
-        &mut self,
-        handle: u32,
-        old: u32,
-        part_id: u64,
-        dead: Option<u32>,
-    ) -> Result<(), Self::Error>;
+    fn mark_unnamed(&mut self, handle: u32, old: u32, part_id: u64, dead: Option<u32>) -> Result<(), Self::Error>;
     fn dead_len(&self) -> u32;
     /// Indexes the deletes collected since `from`.
     fn index_dead(&mut self, from: u32) -> Result<Option<u32>, Self::Error>;
     /// Whether the query can do without summary part `entry`.
     fn skippable(&mut self, entry: u32) -> Result<bool, Self::Error>;
-    fn add(
-        &mut self,
-        entry: u32,
-        source: PartSource,
-        part_id: u64,
-        dead: Option<u32>,
-    ) -> Result<(), Self::Error>;
+    fn add(&mut self, entry: u32, source: PartSource, part_id: u64, dead: Option<u32>) -> Result<(), Self::Error>;
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -86,10 +74,7 @@ struct Plan<'a> {
 
 impl<'a> Plan<'a> {
     fn new(partitions: &'a [PlanPartition], gens: &[u64], named: &[u64]) -> Self {
-        let places = partitions
-            .iter()
-            .enumerate()
-            .flat_map(|(k, p)| (0..p.nparts).map(move |j| (k as u32, j)));
+        let places = partitions.iter().enumerate().flat_map(|(k, p)| (0..p.nparts).map(move |j| (k as u32, j)));
         let mut live = HashMap::with_capacity(gens.len());
         for (&part_gen, place) in gens.iter().zip(places) {
             live.entry(part_gen).or_insert(place);

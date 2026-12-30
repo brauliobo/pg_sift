@@ -16,12 +16,5 @@ pub unsafe fn sift_rs_argext_aggref_dir(
         return -1;
     }
     let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
-    argext_aggref_dir(
-        bytes,
-        in_sift_ns,
-        has_distinct,
-        has_order,
-        is_normal_kind,
-        is_variadic,
-    )
+    argext_aggref_dir(bytes, in_sift_ns, has_distinct, has_order, is_normal_kind, is_variadic)
 }

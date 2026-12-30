@@ -9,8 +9,7 @@ use core::ptr;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_absorb_live_row: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(false);
+pub static sift_test_absorb_live_row: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub use sift_f2_scope_store::store_absorb_wire_types::{CSiftScopeAbsorbedCell, CSiftScopeRowHit};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -20,13 +19,10 @@ pub struct CSiftScopeRowHits {
     pub cap: u32,
 }
 const _: () = assert!(size_of::<CSiftScopeRowHits>() == 16);
-use super::absorb_delta_rt::{
-    sift_f2b_hook_patch_counted_info, sift_f2b_hook_patch_counted_meas_ptrs,
-};
+use super::absorb_delta_rt::{sift_f2b_hook_patch_counted_info, sift_f2b_hook_patch_counted_meas_ptrs};
 use super::absorb_rt::{
-    sift_f2b_hook_absorbed_rows_get, sift_f2b_hook_exclude_absorbed_info,
-    sift_f2b_hook_rows_set_excluded, sift_f2b_hook_view_counts_cells,
-    sift_f2b_hook_view_source_init,
+    sift_f2b_hook_absorbed_rows_get, sift_f2b_hook_exclude_absorbed_info, sift_f2b_hook_rows_set_excluded,
+    sift_f2b_hook_view_counts_cells, sift_f2b_hook_view_source_init,
 };
 /* ---- 1. absorb.c ---- */
 pub(crate) fn sift_f2s_absorbs(smeta_flags: u32) -> bool {
@@ -107,9 +103,7 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
         let m = opt_slice(m, nm as usize);
         for (i, excluded) in opt_slice_mut(ex, n as usize).iter_mut().enumerate() {
             let row = at.get(i).copied().map_or(i as u32, u32::from);
-            if has_u16(a, row)
-                || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, row) && !has_u16(m, row))
-            {
+            if has_u16(a, row) || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, row) && !has_u16(m, row)) {
                 *excluded = 1;
             }
         }
@@ -149,14 +143,7 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
         let mut base_meas = 0i32;
         let mut nc = 0u32;
         let mut cells_ptr = ptr::null();
-        sift_f2b_hook_patch_counted_info(
-            p.cast(),
-            s.cast(),
-            g,
-            &mut base_meas,
-            &mut nc,
-            &mut cells_ptr,
-        );
+        sift_f2b_hook_patch_counted_info(p.cast(), s.cast(), g, &mut base_meas, &mut nc, &mut cells_ptr);
         if nc == 0 {
             return;
         }
@@ -168,14 +155,7 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
             let mut att = 0i16;
             let mut meas_ptr = ptr::null_mut();
             let mut null_ptr = ptr::null_mut();
-            sift_f2b_hook_patch_counted_meas_ptrs(
-                p.cast(),
-                r.cast(),
-                m,
-                &mut att,
-                &mut meas_ptr,
-                &mut null_ptr,
-            );
+            sift_f2b_hook_patch_counted_meas_ptrs(p.cast(), r.cast(), m, &mut att, &mut meas_ptr, &mut null_ptr);
             if meas_ptr.is_null() {
                 continue;
             }

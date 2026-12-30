@@ -5,13 +5,11 @@
 use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::{
-    AGG_COUNT_DISTINCT, BT_EQUAL, BT_GREATER, BT_LESS, BT_LESS_EQUAL, COL_KEYS, FCLAUSE_DIST_DIM,
-    FCLAUSE_DIST_NOTNULL, SE_AGG_ACT_STRAT, SE_ANDS_IMPLICIT, SE_COLL_IS_DET, SE_COMMUTATOR,
-    SE_CONTAIN_AGG_WIN, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VOLATILE,
-    SE_ELEM_ARRAY_TYPE, SE_TYPE_INFO, SN_AGGREF, SN_BOOLEXPR, SN_CASEEXPR, SN_CASEWHEN,
-    SN_NULLTEST, SN_OPEXPR, SN_RESTRICTINFO, SN_SCALAR_ARRAY_OP, SN_TLE, ST_BOOLEXPR, ST_CASEEXPR,
-    ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_SCALAR_ARRAY_OP, ST_VAR, STRATEGY_NE, ScopeHostExt,
-    TOPK_MAX_KEYS,
+    AGG_COUNT_DISTINCT, BT_EQUAL, BT_GREATER, BT_LESS, BT_LESS_EQUAL, COL_KEYS, FCLAUSE_DIST_DIM, FCLAUSE_DIST_NOTNULL,
+    SE_AGG_ACT_STRAT, SE_ANDS_IMPLICIT, SE_COLL_IS_DET, SE_COMMUTATOR, SE_CONTAIN_AGG_WIN, SE_CONTAIN_SUBPLANS,
+    SE_CONTAIN_VAR, SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SE_TYPE_INFO, SN_AGGREF, SN_BOOLEXPR, SN_CASEEXPR,
+    SN_CASEWHEN, SN_NULLTEST, SN_OPEXPR, SN_RESTRICTINFO, SN_SCALAR_ARRAY_OP, SN_TLE, ST_BOOLEXPR, ST_CASEEXPR,
+    ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_SCALAR_ARRAY_OP, ST_VAR, STRATEGY_NE, ScopeHostExt, TOPK_MAX_KEYS,
 };
 
 /// Keys extension opcodes (`ext_cb`).
@@ -146,11 +144,7 @@ pub fn key_count_ok_pure(
 pub(crate) type DistinctCountOut = (i32, i32, u32, u32);
 
 /// Matches `sift_agg_scope_distinct_count` returning `(slot, fclause, vartype, aggtype)`.
-pub fn run_distinct_count<H: ScopeHost>(
-    h: &H,
-    p: u64,
-    a: u64,
-) -> Result<Option<DistinctCountOut>, H::Error> {
+pub fn run_distinct_count<H: ScopeHost>(h: &H, p: u64, a: u64) -> Result<Option<DistinctCountOut>, H::Error> {
     let af = h.snode(a, SN_AGGREF)?;
     let args = af[0];
     let aggfilter = af[1];
@@ -260,14 +254,7 @@ fn key_args<H: ScopeHost>(
         core::mem::swap(&mut ltag, &mut rtag);
         opno = h.sexpr_u64(SE_COMMUTATOR, u64::from(opno), 0)? as u32;
     }
-    if opno == 0
-        || h.ext_u64(
-            KY_KEY_EQUALITY,
-            u64::from(key_type),
-            u64::from(opno),
-            inputcollid as i32,
-        )? == 0
-    {
+    if opno == 0 || h.ext_u64(KY_KEY_EQUALITY, u64::from(key_type), u64::from(opno), inputcollid as i32)? == 0 {
         return Ok(None);
     }
     let lhs_ok = if inner {
@@ -282,11 +269,7 @@ fn key_args<H: ScopeHost>(
         return Ok(None);
     }
     let rtype = h.sexpr_type(r)?.0;
-    let cmp_type = if array {
-        h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(rtype), 0)? as u32
-    } else {
-        rtype
-    };
+    let cmp_type = if array { h.sexpr_u64(SE_ELEM_ARRAY_TYPE, u64::from(rtype), 0)? as u32 } else { rtype };
     if h.ext_u64(KY_KEY_CODES, p, u64::from(key_type), cmp_type as i32)? == 0 {
         return Ok(None);
     }
@@ -305,32 +288,12 @@ fn key_clause<H: ScopeHost>(
     if tag == ST_OPEXPR {
         let op = h.snode(clause, SN_OPEXPR)?;
         let incoll = (op[3] >> 32) as u32;
-        return key_args(
-            h,
-            p,
-            key_type,
-            leg_key,
-            op[0],
-            op[1] as u32,
-            incoll,
-            inner,
-            false,
-        );
+        return key_args(h, p, key_type, leg_key, op[0], op[1] as u32, incoll, inner, false);
     }
     if tag == ST_SCALAR_ARRAY_OP {
         let sa = h.snode(clause, SN_SCALAR_ARRAY_OP)?;
         if sa[2] != 0 {
-            return key_args(
-                h,
-                p,
-                key_type,
-                leg_key,
-                sa[0],
-                sa[1] as u32,
-                sa[3] as u32,
-                inner,
-                true,
-            );
+            return key_args(h, p, key_type, leg_key, sa[0], sa[1] as u32, sa[3] as u32, inner, true);
         }
     }
     Ok(None)
@@ -535,17 +498,7 @@ pub fn run_scan_by_key_ok<H: ScopeHost>(
     {
         return Ok((false, false, 0));
     }
-    if h.ext(
-        KY_SCAN_BY_KEY_CHECK,
-        p,
-        out_rel,
-        1,
-        &[kv, extra],
-        &[],
-        &mut [],
-    )?[0]
-        == 0
-    {
+    if h.ext(KY_SCAN_BY_KEY_CHECK, p, out_rel, 1, &[kv, extra], &[], &mut [])?[0] == 0 {
         return Ok((false, false, 0));
     }
     Ok((true, true, kv))

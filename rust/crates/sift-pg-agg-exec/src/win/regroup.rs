@@ -3,9 +3,7 @@ use crate::common::make_strview;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_agg_exec::win::regroup::{
-    CELL_VALUE, RegroupOrdKey, VEC_STRVIEW, WinRegroup, regroup_fits, seal_cell_states,
-};
+use sift_agg_exec::win::regroup::{CELL_VALUE, RegroupOrdKey, VEC_STRVIEW, WinRegroup, regroup_fits, seal_cell_states};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -29,11 +27,7 @@ pub unsafe fn sift_rs_win_rg_fits(
     if ncols < 0 || (ncols > 0 && types.is_null()) {
         return false;
     }
-    let ts = if ncols == 0 {
-        &[]
-    } else {
-        unsafe { opt_slice(types, ncols.max(0) as usize) }
-    };
+    let ts = if ncols == 0 { &[] } else { unsafe { opt_slice(types, ncols.max(0) as usize) } };
     regroup_fits(ts, n_part.max(0) as usize, rows, groups, keep, max_bytes)
 }
 pub unsafe fn sift_rs_win_rg_new(
@@ -48,11 +42,8 @@ pub unsafe fn sift_rs_win_rg_new(
     max_groups_limit: u64,
 ) -> *mut WinRegroup {
     let (ts, ords) = unsafe {
-        let ts = if ncols <= 0 || types.is_null() {
-            Vec::new()
-        } else {
-            opt_slice(types, ncols.max(0) as usize).to_vec()
-        };
+        let ts =
+            if ncols <= 0 || types.is_null() { Vec::new() } else { opt_slice(types, ncols.max(0) as usize).to_vec() };
         let ords = if n_ord <= 0 || ord.is_null() {
             Vec::new()
         } else {
@@ -96,13 +87,7 @@ pub unsafe fn sift_rs_win_rg_push_row(
         let (rg, key_s, nulls_s, states_s, cells_s) = {
             let rg = &mut *p;
             let (n_part, ncols) = (rg.n_part, rg.ncols);
-            (
-                rg,
-                opt_slice(key, n_part),
-                opt_slice(nulls, n_part),
-                opt_slice(states, ncols),
-                opt_slice(cells, ncols),
-            )
+            (rg, opt_slice(key, n_part), opt_slice(nulls, n_part), opt_slice(states, ncols), opt_slice(cells, ncols))
         };
         let Some(gid) = rg.group_of(key_s, nulls_s, genkey_bytes) else {
             return false;
@@ -121,14 +106,7 @@ pub unsafe fn sift_rs_win_rg_push_row(
                 raw_cells[c] = opt_slice(cells_s[c], rg.esz[c]);
             }
         }
-        rg.push_row(
-            tag,
-            gid,
-            states_s,
-            &raw_cells[..nc],
-            &str_slices[..nc],
-            extra_datum_bytes,
-        );
+        rg.push_row(tag, gid, states_s, &raw_cells[..nc], &str_slices[..nc], extra_datum_bytes);
         true
     }
 }
@@ -145,11 +123,8 @@ pub(super) fn drain_to_spill(
         for c in 0..nc {
             states[c] = rg.valid[c][i];
             if rg.types[c] == VEC_STRVIEW {
-                svs[c] = if states[c] == CELL_VALUE {
-                    make_strview(rg.str_bytes_at(c, i))
-                } else {
-                    CSiftStrView::empty()
-                };
+                svs[c] =
+                    if states[c] == CELL_VALUE { make_strview(rg.str_bytes_at(c, i)) } else { CSiftStrView::empty() };
                 ptrs[c] = ptr::from_ref(&svs[c]).cast::<c_char>();
             } else {
                 ptrs[c] = rg.raw_cell_at(c, i).as_ptr().cast::<c_char>();
@@ -216,12 +191,7 @@ pub unsafe fn sift_rs_win_rg_memory_batch(
         m as u32
     }
 }
-pub unsafe fn sift_rs_win_rg_spill_peers(
-    p: *mut WinRegroup,
-    peer_cols: *const *const i64,
-    m: u32,
-    opart: *mut i64,
-) {
+pub unsafe fn sift_rs_win_rg_spill_peers(p: *mut WinRegroup, peer_cols: *const *const i64, m: u32, opart: *mut i64) {
     let m_u = m as usize;
     if m_u == 0 {
         return;
@@ -259,11 +229,7 @@ pub unsafe fn sift_rs_win_rg_seal_vec(
     let (all_valid, has_nan) = seal_cell_states(states, valid, nan);
     *out = CSiftVec {
         data,
-        valid: if all_valid {
-            ptr::null_mut()
-        } else {
-            valid_words
-        },
+        valid: if all_valid { ptr::null_mut() } else { valid_words },
         sel: ptr::null_mut(),
         len: m as u16,
         all_valid,

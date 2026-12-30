@@ -50,12 +50,7 @@ pub trait DimStrRows<S: DimStrSink> {
     /// Adds string `code` of the dictionary the stored summary already has.
     fn add_stored(&mut self, code: u32, sink: &mut S) -> Result<bool, S::Error>;
     /// Adds the non-null strings of one granule of the open part.
-    fn add_granule(
-        &mut self,
-        granule: u32,
-        allow_overflow: bool,
-        sink: &mut S,
-    ) -> Result<bool, S::Error>;
+    fn add_granule(&mut self, granule: u32, allow_overflow: bool, sink: &mut S) -> Result<bool, S::Error>;
 }
 
 /// Gathers the distinct strings of `leaf`; an array element leaf is sampled.
@@ -119,42 +114,19 @@ pub trait DimInferHost {
 
     fn int_stats(&mut self, leaf: u32) -> Result<IntStats, Self::Error>;
     /// Appends the non-null values of sample `sample`; `false` when unreadable.
-    fn int_sample(
-        &mut self,
-        sample: u32,
-        leaf: u32,
-        out: &mut Vec<i64>,
-    ) -> Result<bool, Self::Error>;
+    fn int_sample(&mut self, sample: u32, leaf: u32, out: &mut Vec<i64>) -> Result<bool, Self::Error>;
     fn new_vec(&mut self, max_items: u32, budgeted: bool) -> Self::Vec;
-    fn collect(
-        &mut self,
-        leaf: u32,
-        is_child: bool,
-        vec: &mut Self::Vec,
-    ) -> Result<bool, Self::Error>;
+    fn collect(&mut self, leaf: u32, is_child: bool, vec: &mut Self::Vec) -> Result<bool, Self::Error>;
     fn emit_int(&mut self, leaf: u32, card: u32, wide_dict: bool);
     fn emit_key_exists(&mut self, leaf: u32);
-    fn emit_dict(
-        &mut self,
-        leaf: u32,
-        vec: &mut Self::Vec,
-        wide_dict: bool,
-    ) -> Result<(), Self::Error>;
+    fn emit_dict(&mut self, leaf: u32, vec: &mut Self::Vec, wide_dict: bool) -> Result<(), Self::Error>;
     fn emit_arr_flags(&mut self, leaf: u32, vec: &mut Self::Vec);
 }
 
 /// Number of cube cells of an integer leaf, or `None` when it has too many.
-pub fn int_dim_card<H: DimInferHost>(
-    host: &mut H,
-    leaf: u32,
-    allow_wide: bool,
-) -> Result<Option<u32>, H::Error> {
+pub fn int_dim_card<H: DimInferHost>(host: &mut H, leaf: u32, allow_wide: bool) -> Result<Option<u32>, H::Error> {
     let stats = host.int_stats(leaf)?;
-    let limit = if allow_wide {
-        SCOPE_DIM_GROUPS
-    } else {
-        DIM_MAX_CARD
-    };
+    let limit = if allow_wide { SCOPE_DIM_GROUPS } else { DIM_MAX_CARD };
     if stats.nnull == stats.nrows {
         return Ok(allow_wide.then_some(1));
     }
@@ -210,19 +182,8 @@ impl<H: DimInferHost> Emitter<'_, H> {
     }
 
     /// Emits a dictionary or key presence candidate; `true` if presence is still to be added.
-    fn text(
-        &mut self,
-        leaf: u32,
-        explicit: bool,
-        exact: bool,
-        sel_kex: bool,
-        is_jkey: bool,
-    ) -> Result<bool, H::Error> {
-        let max = if explicit {
-            SCOPE_DIM_GROUPS
-        } else {
-            DIM_MAX_CARD
-        };
+    fn text(&mut self, leaf: u32, explicit: bool, exact: bool, sel_kex: bool, is_jkey: bool) -> Result<bool, H::Error> {
+        let max = if explicit { SCOPE_DIM_GROUPS } else { DIM_MAX_CARD };
         let mut vec = self.host.new_vec(max, true);
         let usable = exact
             && self.host.collect(leaf, false, &mut vec)?
@@ -235,23 +196,16 @@ impl<H: DimInferHost> Emitter<'_, H> {
             return Ok(false);
         }
         let wide = vec.len() > DIM_MAX_CARD;
-        self.emit(|host| host.emit_dict(leaf, &mut vec, wide).err())
-            .map_or(Ok(sel_kex), Err)
+        self.emit(|host| host.emit_dict(leaf, &mut vec, wide).err()).map_or(Ok(sel_kex), Err)
     }
 }
 
 /// Emits the dimension candidates of the columns, in column (or `dims`) order.
-pub fn infer_dim_candidates<H: DimInferHost>(
-    host: &mut H,
-    input: &DimInferInput<'_>,
-) -> Result<(), H::Error> {
+pub fn infer_dim_candidates<H: DimInferHost>(host: &mut H, input: &DimInferInput<'_>) -> Result<(), H::Error> {
     let explicit = input.explicit.is_some();
     let ncols = input.cols.len() as u32;
     let count = input.explicit.map_or(ncols as usize, <[i32]>::len);
-    let mut out = Emitter {
-        host,
-        room: input.max_candidates,
-    };
+    let mut out = Emitter { host, room: input.max_candidates };
     let mut deferred_kex = Vec::new();
     for dno in 0..count {
         if out.room == 0 {
@@ -275,11 +229,7 @@ pub fn infer_dim_candidates<H: DimInferHost>(
                     out.emit(|host| host.emit_int(leaf, card, card > DIM_MAX_CARD));
                 }
             }
-            DimInferAction::CollectText {
-                exact,
-                sel_kex,
-                is_jkey,
-            } => {
+            DimInferAction::CollectText { exact, sel_kex, is_jkey } => {
                 if out.text(leaf, explicit, exact, sel_kex, is_jkey)? {
                     deferred_kex.push(leaf);
                 }
@@ -293,8 +243,6 @@ pub fn infer_dim_candidates<H: DimInferHost>(
             }
         }
     }
-    deferred_kex
-        .into_iter()
-        .for_each(|leaf| out.key_exists(leaf));
+    deferred_kex.into_iter().for_each(|leaf| out.key_exists(leaf));
     Ok(())
 }

@@ -40,9 +40,7 @@ pub fn tomb_radix_sort<T: TombRec>(slice: &mut [T]) {
     }
     if len < TOMB_RADIX_MIN {
         sift_host::sort::sort_unstable_by(&mut slice[..], &mut |x, y| {
-            x.tomb_key()
-                .cmp(&y.tomb_key())
-                .then_with(|| x.tomb_seq().cmp(&y.tomb_seq()))
+            x.tomb_key().cmp(&y.tomb_key()).then_with(|| x.tomb_seq().cmp(&y.tomb_seq()))
         });
         return;
     }
@@ -54,11 +52,7 @@ pub fn tomb_radix_sort<T: TombRec>(slice: &mut [T]) {
             break;
         }
         let mut count = [0usize; TOMB_RADIX_BUCKETS + 1];
-        let (src, dst): (&[T], &mut [T]) = if src_is_slice {
-            (slice, &mut aux)
-        } else {
-            (&aux, slice)
-        };
+        let (src, dst): (&[T], &mut [T]) = if src_is_slice { (slice, &mut aux) } else { (&aux, slice) };
         for item in src.iter() {
             let d = (((item.tomb_key() - lo) >> shift) & TOMB_RADIX_MASK) as usize;
             count[d + 1] += 1;
@@ -110,8 +104,7 @@ pub fn merge_tombs_in_place<T: TombRec>(a: &mut [T], na: usize, b: &[T]) {
         let take_a = i > 0 && {
             let xa = &a[i - 1];
             let xb = &b[j - 1];
-            xa.tomb_key() > xb.tomb_key()
-                || (xa.tomb_key() == xb.tomb_key() && xa.tomb_seq() > xb.tomb_seq())
+            xa.tomb_key() > xb.tomb_key() || (xa.tomb_key() == xb.tomb_key() && xa.tomb_seq() > xb.tomb_seq())
         };
         if take_a {
             i -= 1;

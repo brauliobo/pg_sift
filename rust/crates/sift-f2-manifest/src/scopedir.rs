@@ -5,12 +5,10 @@
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
 use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
-use crate::io::{
-    ChainReadSpec, ChainReader, decode_fixed_entries, seal_entry_page, validate_dir_root_count,
-};
+use crate::io::{ChainReadSpec, ChainReader, decode_fixed_entries, seal_entry_page, validate_dir_root_count};
 use crate::wire::{
-    SIFT_SCOPE_ORD_MAX, SIFT_SCOPEDIR_CAP, SIFT_SCOPEDIR_HDR_SIZE, SIFT_SCOPEDIR_MAGIC,
-    SIFT_SCOPEREF_SIZE, SiftColMetaPageData, SiftManifestScopeRef, SiftScopeDirPageData,
+    SIFT_SCOPE_ORD_MAX, SIFT_SCOPEDIR_CAP, SIFT_SCOPEDIR_HDR_SIZE, SIFT_SCOPEDIR_MAGIC, SIFT_SCOPEREF_SIZE,
+    SiftColMetaPageData, SiftManifestScopeRef, SiftScopeDirPageData,
 };
 
 /// Result of reading the `ScopeDir` chain.
@@ -89,11 +87,7 @@ pub fn read_scope_dir<H: Host>(
         }
     }
 
-    Ok(ScopeDirRead {
-        refs,
-        blocks,
-        pages_read,
-    })
+    Ok(ScopeDirRead { refs, blocks, pages_read })
 }
 
 /// Formats one sealed `SCPD` page image.
@@ -105,10 +99,7 @@ pub fn format_scope_dir_page(
     refs: &[SiftManifestScopeRef],
 ) -> Result<(), SiftError> {
     if refs.is_empty() || refs.len() > SIFT_SCOPEDIR_CAP {
-        return Err(SiftError::invalid(format!(
-            "ScopeDir page entry count {} out of bounds",
-            refs.len()
-        )));
+        return Err(SiftError::invalid(format!("ScopeDir page entry count {} out of bounds", refs.len())));
     }
     let hdr = SiftScopeDirPageData {
         magic: SIFT_SCOPEDIR_MAGIC,
@@ -164,10 +155,7 @@ pub fn merge_scope_refs(
     let mut keyed: Vec<(u16, usize, SiftManifestScopeRef)> = Vec::with_capacity(updates.len());
     for (seq, r) in updates.iter().enumerate() {
         if r.scope_ord > SIFT_SCOPE_ORD_MAX {
-            return Err(SiftError::invalid(format!(
-                "scope ordinal {} is out of range",
-                r.scope_ord
-            )));
+            return Err(SiftError::invalid(format!("scope ordinal {} is out of range", r.scope_ord)));
         }
         keyed.push((r.scope_ord, seq, *r));
     }

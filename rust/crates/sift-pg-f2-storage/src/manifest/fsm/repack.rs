@@ -13,8 +13,7 @@ use sift_abi::HostRel;
 use sift_f2_fsm::quarantine::quarantine_lag;
 use sift_f2_fsm::repack::{
     RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, coalesce_lists_should_repack,
-    eval_quarantine_head_eligible, queue_head_has_room, repack_lists, root_is_maintenance_idle,
-    walk_list_pages,
+    eval_quarantine_head_eligible, queue_head_has_room, repack_lists, root_is_maintenance_idle, walk_list_pages,
 };
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_f2_wire::page::BLCKSZ;
@@ -71,11 +70,7 @@ fn extvec_push(ev: *mut CFsmExtVec, start: u32, nblocks: u32, fence: u64) -> Res
             };
             vec.max = new_max;
         }
-        *vec.v.add(vec.n) = SiftFsmExtent {
-            start,
-            nblocks,
-            fence,
-        };
+        *vec.v.add(vec.n) = SiftFsmExtent { start, nblocks, fence };
         vec.n += 1;
         Ok(())
     }
@@ -174,22 +169,11 @@ pub unsafe fn sift_rs_fsm_repack_lists(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(env_ref), Some(freed_dst)) = (env.as_ref(), out_freed.as_mut()) else {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_repack_lists: null env or out_freed",
-            ));
+            return Err(SiftError::invalid("sift_rs_fsm_repack_lists: null env or out_freed"));
         };
-        let host = PgRepackHost {
-            ctx,
-            rel,
-            standby_lag: env_ref.standby_lag,
-        };
+        let host = PgRepackHost { ctx, rel, standby_lag: env_ref.standby_lag };
         let want_hw = !new_hw.is_null();
-        let (freed, hw) = repack_lists(
-            &host,
-            &RepackEnv::from(*env_ref),
-            want_hw,
-            RepackMode::from_u8(mode),
-        )?;
+        let (freed, hw) = repack_lists(&host, &RepackEnv::from(*env_ref), want_hw, RepackMode::from_u8(mode))?;
         *freed_dst = freed;
         if let Some(hw_dst) = new_hw.as_mut() {
             *hw_dst = hw;
@@ -207,9 +191,7 @@ pub unsafe fn sift_rs_fsm_walk_list(
     out_tail: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let Some(tail_dst) = (unsafe { out_tail.as_mut() }) else {
-        return Err(SiftError::invalid(
-            "sift_rs_fsm_walk_list: out_tail must not be null",
-        ));
+        return Err(SiftError::invalid("sift_rs_fsm_walk_list: out_tail must not be null"));
     };
     let (tail, entries, pages) = walk_list_pages(
         head,
@@ -241,8 +223,7 @@ pub unsafe fn sift_rs_fsm_queue_head_has_room(
     n: i32,
     out_room: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (buf, dst) =
-        unsafe { page_ref_and_out(page, out_room, "sift_rs_fsm_queue_head_has_room") }?;
+    let (buf, dst) = unsafe { page_ref_and_out(page, out_room, "sift_rs_fsm_queue_head_has_room") }?;
     *dst = n >= 0 && queue_head_has_room(buf, n as usize)?;
     Ok(())
 }
@@ -250,8 +231,7 @@ pub unsafe fn sift_rs_fsm_root_is_maint_idle(
     root_page: *const u8,
     out_idle: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (buf, dst) =
-        unsafe { page_ref_and_out(root_page, out_idle, "sift_rs_fsm_root_is_maint_idle") }?;
+    let (buf, dst) = unsafe { page_ref_and_out(root_page, out_idle, "sift_rs_fsm_root_is_maint_idle") }?;
     *dst = root_is_maintenance_idle(buf)?;
     Ok(())
 }
@@ -264,21 +244,8 @@ pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
     vacuum_reading: bool,
     out_small: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (buf, dst) = unsafe {
-        page_ref_and_out(
-            root_page,
-            out_small,
-            "sift_rs_fsm_coalesce_lists_should_repack",
-        )
-    }?;
-    *dst = coalesce_lists_should_repack(
-        buf,
-        exclusive,
-        standby_horizon,
-        horizon,
-        lag,
-        vacuum_reading,
-    )?;
+    let (buf, dst) = unsafe { page_ref_and_out(root_page, out_small, "sift_rs_fsm_coalesce_lists_should_repack") }?;
+    *dst = coalesce_lists_should_repack(buf, exclusive, standby_horizon, horizon, lag, vacuum_reading)?;
     Ok(())
 }
 
@@ -295,8 +262,7 @@ pub unsafe fn sift_rs_fsm_eval_quarantine_head(
     out_conflict: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (buf, conflict_dst) =
-            page_ref_and_out(page, out_conflict, "sift_rs_fsm_eval_quarantine_head")?;
+        let (buf, conflict_dst) = page_ref_and_out(page, out_conflict, "sift_rs_fsm_eval_quarantine_head")?;
         let (elig, conflict) = eval_quarantine_head_eligible(
             buf,
             exclusive,

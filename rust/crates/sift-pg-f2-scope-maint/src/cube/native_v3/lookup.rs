@@ -1,15 +1,7 @@
 use super::*;
-unsafe fn read_gen_run(
-    info: &V3MetaInfo,
-    i: u32,
-) -> Result<ScopeGenerationRunV3C, sift_host::SiftError> {
+unsafe fn read_gen_run(info: &V3MetaInfo, i: u32) -> Result<ScopeGenerationRunV3C, sift_host::SiftError> {
     let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
-    unsafe {
-        crate::f2::cube::read_pod(
-            info.part_dir,
-            runs_base_off(&info.root_v3) + u64::from(i) * run_sz,
-        )
-    }
+    unsafe { crate::f2::cube::read_pod(info.part_dir, runs_base_off(&info.root_v3) + u64::from(i) * run_sz) }
 }
 pub unsafe fn sift_rs_f2a_v3_part_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -121,8 +113,7 @@ unsafe fn v3_find_run_in_part(
         })?;
         if lo < sp.generation_runs_count {
             *run_out = crate::f2::cube::read_pod(part_dir, sp.generation_runs_off + lo * run_sz)?;
-            return Ok(gidx >= run_out.local_base
-                && gidx < run_out.local_base + u64::from(run_out.granule_count));
+            return Ok(gidx >= run_out.local_base && gidx < run_out.local_base + u64::from(run_out.granule_count));
         }
         Ok(false)
     }
@@ -184,13 +175,7 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
         let info = query_v3_info(m);
         let mut run = ScopeGenerationRunV3C::default();
         let hit = v3_find_run_in_part(info.part_dir, &sp, local_granule, &mut run)?;
-        store_run_hit(
-            hit.then_some(&run),
-            local_granule,
-            part_gen,
-            physical_granule,
-            &mut *(ok_out),
-        );
+        store_run_hit(hit.then_some(&run), local_granule, part_gen, physical_granule, &mut *(ok_out));
         Ok(())
     }
 }
@@ -243,13 +228,7 @@ pub unsafe fn sift_rs_f2a_v3_gidx_part(
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(11);
         let hit = v3_find_gidx_part_run(m, gidx)?;
-        store_run_hit(
-            hit.as_ref().map(|(_, r)| r),
-            gidx,
-            part_gen,
-            physical_granule,
-            &mut *ok_out,
-        );
+        store_run_hit(hit.as_ref().map(|(_, r)| r), gidx, part_gen, physical_granule, &mut *ok_out);
         Ok(())
     }
 }
@@ -346,28 +325,22 @@ pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
                 *out = cubes_len;
                 return Ok(());
             }
-            let live = sum_entry_cube_lens::<ScopeKeyPartEntryC>(
-                info.key_part_route,
-                hdr.entries_off,
-                hdr.nentries,
-                |e| e.cube_len,
-            )?;
+            let live =
+                sum_entry_cube_lens::<ScopeKeyPartEntryC>(info.key_part_route, hdr.entries_off, hdr.nentries, |e| {
+                    e.cube_len
+                })?;
             *out = cubes_len.saturating_sub(live);
             return Ok(());
         }
         let mut hdr = SiftScopePartContribHdrC::default();
-        if !pcontrib_read_hdr_inner(info.part_contrib, &mut hdr)?
-            || hdr.magic != SIFT_PART_CONTRIB_MAGIC
-        {
+        if !pcontrib_read_hdr_inner(info.part_contrib, &mut hdr)? || hdr.magic != SIFT_PART_CONTRIB_MAGIC {
             *out = 0;
             return Ok(());
         }
-        let live = sum_entry_cube_lens::<SiftScopePartContribEntryC>(
-            info.part_contrib,
-            hdr.dir_off,
-            hdr.nentries,
-            |e| e.cube_len,
-        )?;
+        let live =
+            sum_entry_cube_lens::<SiftScopePartContribEntryC>(info.part_contrib, hdr.dir_off, hdr.nentries, |e| {
+                e.cube_len
+            })?;
         *out = hdr.dir_off.saturating_sub(live);
         Ok(())
     }

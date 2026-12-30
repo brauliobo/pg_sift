@@ -17,20 +17,10 @@ pub enum SharedReduceOp {
 }
 
 fn mul_copies<H: PlanTailHost>(h: &H, expr: u64, typ: u64, copies: u64) -> Result<u64, H::Error> {
-    Ok(h.ext3(
-        SR_EXT_APPLY_C,
-        expr,
-        typ,
-        copies,
-        SharedReduceOp::MulCopies as i32,
-    )?)
+    Ok(h.ext3(SR_EXT_APPLY_C, expr, typ, copies, SharedReduceOp::MulCopies as i32)?)
 }
 
-fn remap_setop_to_fact<H: PlanTailHost>(
-    h: &H,
-    sr: &SharedReducePlan,
-    n: u64,
-) -> Result<u64, H::Error> {
+fn remap_setop_to_fact<H: PlanTailHost>(h: &H, sr: &SharedReducePlan, n: u64) -> Result<u64, H::Error> {
     if n == 0 {
         return Ok(0);
     }
@@ -51,15 +41,7 @@ fn remap_setop_to_fact<H: PlanTailHost>(
 }
 
 fn build_states_query<H: PlanTailHost>(h: &H, sr: &mut SharedReducePlan) -> Result<u64, H::Error> {
-    let base = h.ext(
-        SR_EXT_APPLY_C,
-        sr.fact_cte,
-        0,
-        0,
-        SharedReduceOp::BuildStatesRte as i32,
-        &[],
-        &sr.fact_gcols,
-    )?;
+    let base = h.ext(SR_EXT_APPLY_C, sr.fact_cte, 0, 0, SharedReduceOp::BuildStatesRte as i32, &[], &sr.fact_gcols)?;
     let sq = base[0];
     if sq == 0 {
         return Ok(0);
@@ -108,11 +90,7 @@ fn build_states_query<H: PlanTailHost>(h: &H, sr: &mut SharedReducePlan) -> Resu
     Ok(sq)
 }
 
-fn build_outer_agg<H: PlanTailHost>(
-    h: &H,
-    sr: &SharedReducePlan,
-    it_idx: usize,
-) -> Result<u64, H::Error> {
+fn build_outer_agg<H: PlanTailHost>(h: &H, sr: &SharedReducePlan, it_idx: usize) -> Result<u64, H::Error> {
     let it = &sr.aggs[it_idx];
     let ndim = sr.dim_gcols.len() as i32;
     let copies = h.make_var(sr.setop_rti, sr.copies_col, PT_OID_INT8, -1, PT_OID_INVALID)?;
@@ -172,11 +150,7 @@ fn build_outer_agg<H: PlanTailHost>(
     }
 }
 
-fn rewrite_outer_expr<H: PlanTailHost>(
-    h: &H,
-    sr: &SharedReducePlan,
-    n: u64,
-) -> Result<u64, H::Error> {
+fn rewrite_outer_expr<H: PlanTailHost>(h: &H, sr: &SharedReducePlan, n: u64) -> Result<u64, H::Error> {
     if n == 0 {
         return Ok(0);
     }
@@ -220,18 +194,12 @@ fn rewrite_outer_expr<H: PlanTailHost>(
         _ => {}
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids)
-        .into_iter()
-        .map(|k| Ok(rewrite_outer_expr(h, sr, k)?))
-        .collect::<Result<_, _>>()?;
+    let out: Vec<_> = (kids).into_iter().map(|k| Ok(rewrite_outer_expr(h, sr, k)?)).collect::<Result<_, _>>()?;
     h.mutate_children(n, &out)
 }
 
 /// Applies the shared reduction rewrite to `sr`.
-pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
-    h: &H,
-    sr: &mut SharedReducePlan,
-) -> Result<bool, H::Error> {
+pub(crate) fn apply_shared_reduce<H: PlanTailHost>(h: &H, sr: &mut SharedReducePlan) -> Result<bool, H::Error> {
     let states_q = build_states_query(h, sr)?;
     if states_q == 0 {
         return Ok(false);
@@ -280,19 +248,11 @@ pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
         new_arms.push(aq);
     }
     let arm_rtis: Vec<i32> = sr.arms.iter().map(|a| a.ref_rti as i32).collect();
-    let _ = h.ext(
-        SR_EXT_APPLY_C,
-        sr.q,
-        sr.fact_cte,
-        states_q,
-        SharedReduceOp::InstallCte as i32,
-        &new_arms,
-        &{
-            let mut v = vec![sr.fact_cte_idx, sr.setop_rti as i32];
-            v.extend_from_slice(&arm_rtis);
-            v
-        },
-    )?;
+    let _ = h.ext(SR_EXT_APPLY_C, sr.q, sr.fact_cte, states_q, SharedReduceOp::InstallCte as i32, &new_arms, &{
+        let mut v = vec![sr.fact_cte_idx, sr.setop_rti as i32];
+        v.extend_from_slice(&arm_rtis);
+        v
+    })?;
     let _ = h.ext0(
         SR_EXT_APPLY_C,
         sr.setop,

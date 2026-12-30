@@ -2,14 +2,13 @@ use super::{seg_corrupt_err, seg_read_rs, window_grow};
 use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, pg_alloc_res};
 use crate::liveness::live2_rs;
 use crate::seg_abi::{
-    CDocIndex, CDocMap, CSiftAttrDirEntry, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef,
-    CSiftFieldDlTrailer, CSiftSegment, SIFT_ATTR_HAS_FIELDDL, SIFT_ATTR_MAXCOLS, SIFT_ATTR_ZONES,
-    SIFT_DIRTY_WINDOW, SIFT_DL_CODE_SHIFT, SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW,
-    SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_SEC_DOCMAP, SIFT_SEG_DIRTY, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL,
-    SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, dl_row_bytes, live2_dirty_start, pc64,
-    seg_chunk_inspect, seg_corrupt_msg, seg_docdir_get, seg_docdir_ready, seg_live_copy,
-    seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release,
+    CDocIndex, CDocMap, CSiftAttrDirEntry, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftFieldDlTrailer,
+    CSiftSegment, SIFT_ATTR_HAS_FIELDDL, SIFT_ATTR_MAXCOLS, SIFT_ATTR_ZONES, SIFT_DIRTY_WINDOW, SIFT_DL_CODE_SHIFT,
+    SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS,
+    SIFT_SB_PAGES, SIFT_SEC_DOCMAP, SIFT_SEG_DIRTY, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL,
+    SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, dl_row_bytes, live2_dirty_start, pc64, seg_chunk_inspect, seg_corrupt_msg,
+    seg_docdir_get, seg_docdir_ready, seg_live_copy, seg_live_dirty, seg_live_of, seg_live2_dirty,
+    seg_note_docdir_read, seg_sr_release,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -17,29 +16,15 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::varint::align4;
 use sift_host::SiftError;
-unsafe fn read_docrefs(
-    seg: &mut CSiftSegment,
-    dm: &mut CDocMap,
-    start: u32,
-    n: u32,
-) -> Result<(), SiftError> {
+unsafe fn read_docrefs(seg: &mut CSiftSegment, dm: &mut CDocMap, start: u32, n: u32) -> Result<(), SiftError> {
     let bytes = (n as usize) * size_of::<CSiftDocSBRef>();
     unsafe {
-        seg_read_rs(
-            seg,
-            dm.dir_off + u64::from(start) * (size_of::<CSiftDocSBRef>() as u64),
-            bytes,
-            dm.dir.cast(),
-        )?;
+        seg_read_rs(seg, dm.dir_off + u64::from(start) * (size_of::<CSiftDocSBRef>() as u64), bytes, dm.dir.cast())?;
         seg_note_docdir_read(bytes);
     }
     Ok(())
 }
-pub(crate) unsafe fn docref_rs(
-    seg: &mut CSiftSegment,
-    dm: &mut CDocMap,
-    i: u32,
-) -> Result<CSiftDocSBRef, SiftError> {
+pub(crate) unsafe fn docref_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<CSiftDocSBRef, SiftError> {
     unsafe {
         if !seg.uncached {
             return Ok(*dm.dir.add(i as usize));
@@ -52,11 +37,7 @@ pub(crate) unsafe fn docref_rs(
         Ok(*dm.dir.add((i - dm.dir_first) as usize))
     }
 }
-unsafe fn docmap_read(
-    seg: &mut CSiftSegment,
-    dm: &mut CDocMap,
-    handle: *mut c_void,
-) -> Result<(), SiftError> {
+unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: *mut c_void) -> Result<(), SiftError> {
     let (mut prev, mut rank) = (CSiftDocSBRef::default(), 0u64);
     unsafe {
         let h = &*seg.hdr;
@@ -65,11 +46,7 @@ unsafe fn docmap_read(
         }
         for i in 0..dm.nsb {
             let r = docref_rs(seg, dm, i)?;
-            let min_off = if i > 0 {
-                prev.off + 8
-            } else {
-                h.sections[SIFT_SEC_DOCMAP].off
-            };
+            let min_off = if i > 0 { prev.off + 8 } else { h.sections[SIFT_SEC_DOCMAP].off };
             if r.sb < h.sb_lo
                 || r.sb > h.sb_hi
                 || (i > 0 && r.sb <= prev.sb)
@@ -91,20 +68,13 @@ unsafe fn docmap_read(
             }
         }
         if rank != h.ndocs {
-            return Err(seg_corrupt_err(
-                seg,
-                c"DOCMAP document count does not match header.",
-            ));
+            return Err(seg_corrupt_err(seg, c"DOCMAP document count does not match header."));
         }
         seg_docdir_ready(handle);
     }
     Ok(())
 }
-pub(super) unsafe fn docdir_rank(
-    seg: &mut CSiftSegment,
-    dm: &mut CDocMap,
-    i: u32,
-) -> Result<u64, SiftError> {
+pub(super) unsafe fn docdir_rank(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<u64, SiftError> {
     unsafe {
         let base = i / dm.rank_step;
         let mut at = base * dm.rank_step;
@@ -135,20 +105,12 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
         let dm = &mut *raw_dm;
         dm.mcxt = seg.mcxt;
         let mut nsb = 0u32;
-        seg_read_rs(
-            seg,
-            s.off + s.len - size_of::<u32>() as u64,
-            size_of::<u32>(),
-            (&raw mut nsb).cast(),
-        )?;
+        seg_read_rs(seg, s.off + s.len - size_of::<u32>() as u64, size_of::<u32>(), (&raw mut nsb).cast())?;
         if u64::from(nsb) * (size_of::<CSiftDocSBRef>() as u64) + (size_of::<u32>() as u64) > s.len
             || nsb == 0
             || nsb > h_sb_hi - h_sb_lo + 1
         {
-            return Err(seg_corrupt_err(
-                seg,
-                c"DOCMAP lists an invalid number of SBs.",
-            ));
+            return Err(seg_corrupt_err(seg, c"DOCMAP lists an invalid number of SBs."));
         }
         dm.nsb = nsb;
         dm.acur.fill(-1);
@@ -172,70 +134,38 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
                 if s.len < 16 + ft_sz {
                     return Err(seg_corrupt_err(seg, c"DOCMAP has no field length trailer."));
                 }
-                seg_read_rs(
-                    seg,
-                    s.off + s.len - 16 - ft_sz,
-                    ft_sz as usize,
-                    dm.ft.cast(),
-                )?;
+                seg_read_rs(seg, s.off + s.len - 16 - ft_sz, ft_sz as usize, dm.ft.cast())?;
                 let ft = &*dm.ft;
-                if ft.magic != SIFT_FIELDDL_MAGIC
-                    || ft.nfields == 0
-                    || (ft.nfields as usize) > SIFT_MAX_FIELDS
-                {
-                    return Err(seg_corrupt_err(
-                        seg,
-                        c"DOCMAP field length trailer is invalid.",
-                    ));
+                if ft.magic != SIFT_FIELDDL_MAGIC || ft.nfields == 0 || (ft.nfields as usize) > SIFT_MAX_FIELDS {
+                    return Err(seg_corrupt_err(seg, c"DOCMAP field length trailer is invalid."));
                 }
-                let fdirlen =
-                    u64::from(nsb) * u64::from(ft.nfields) * (size_of::<CSiftFieldDlRef>() as u64);
+                let fdirlen = u64::from(nsb) * u64::from(ft.nfields) * (size_of::<CSiftFieldDlRef>() as u64);
                 extra += ft_sz + fdirlen;
             }
-            if (dm.ncols as usize) > SIFT_ATTR_MAXCOLS
-                || (dm.ncols == 0 && seg.fmt < SIFT_SEGFMT_FIELDDL)
-            {
-                return Err(seg_corrupt_err(
-                    seg,
-                    c"DOCMAP lists invalid INCLUDE columns.",
-                ));
+            if (dm.ncols as usize) > SIFT_ATTR_MAXCOLS || (dm.ncols == 0 && seg.fmt < SIFT_SEGFMT_FIELDDL) {
+                return Err(seg_corrupt_err(seg, c"DOCMAP lists invalid INCLUDE columns."));
             }
-            let aent_sz = if dm.azones {
-                size_of::<CSiftAttrDirEntry>()
-            } else {
-                size_of::<CSiftAttrRef>()
-            } as u64;
+            let aent_sz = if dm.azones { size_of::<CSiftAttrDirEntry>() } else { size_of::<CSiftAttrRef>() } as u64;
             let adirlen = u64::from(nsb) * u64::from(dm.ncols) * aent_sz;
             let sbdirlen = u64::from(nsb) * (size_of::<CSiftDocSBRef>() as u64);
             if adirlen + sbdirlen + extra > s.len {
-                return Err(seg_corrupt_err(
-                    seg,
-                    c"DOCMAP trailer exceeds section length.",
-                ));
+                return Err(seg_corrupt_err(seg, c"DOCMAP trailer exceeds section length."));
             }
             dm.dir_off = s.off + s.len - extra - adirlen - sbdirlen;
             if dm.recs_end > dm.dir_off || (dm.recs_end & 3) != 0 {
-                return Err(seg_corrupt_err(
-                    seg,
-                    c"DOCMAP INCLUDE records end offset is invalid.",
-                ));
+                return Err(seg_corrupt_err(seg, c"DOCMAP INCLUDE records end offset is invalid."));
             }
             if !dm.ft.is_null() && (*dm.ft).fdir_off != dm.dir_off + sbdirlen + adirlen {
-                return Err(seg_corrupt_err(
-                    seg,
-                    c"DOCMAP field length directory offset is invalid.",
-                ));
+                return Err(seg_corrupt_err(seg, c"DOCMAP field length directory offset is invalid."));
             }
         } else {
-            dm.dir_off = s.off + s.len
-                - (size_of::<u32>() as u64)
-                - u64::from(nsb) * (size_of::<CSiftDocSBRef>() as u64);
+            dm.dir_off =
+                s.off + s.len - (size_of::<u32>() as u64) - u64::from(nsb) * (size_of::<CSiftDocSBRef>() as u64);
             dm.recs_end = dm.dir_off;
         }
         dm.rank_step = 1;
         if seg.uncached {
-            dm.dir =
-                alloc_typed::<CSiftDocSBRef>(seg.mcxt, SIFT_DOCDIR_WINDOW as usize, false, false)?;
+            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.mcxt, SIFT_DOCDIR_WINDOW as usize, false, false)?;
             dm.rank_base = alloc_typed::<u64>(seg.mcxt, SIFT_DOCDIR_RANKS as usize, false, false)?;
             dm.dir_first = u32::MAX;
             dm.dirty_first = u32::MAX;
@@ -243,13 +173,7 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
             docmap_read(seg, dm, ptr::null_mut())?;
         } else {
             let mut handle = ptr::null_mut();
-            let hit = seg_docdir_get(
-                seg,
-                nsb,
-                &raw mut dm.dir,
-                &raw mut dm.rank_base,
-                &raw mut handle,
-            )?;
+            let hit = seg_docdir_get(seg, nsb, &raw mut dm.dir, &raw mut dm.rank_base, &raw mut handle)?;
             if !hit {
                 docmap_read(seg, dm, handle)?;
             }
@@ -260,10 +184,7 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
         Ok(seg.docmap)
     }
 }
-pub(crate) unsafe fn index_sb_rs(
-    seg: &mut CSiftSegment,
-    dm: &mut CDocMap,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Result<(), SiftError> {
     if dm.indexed {
         return Ok(());
     }
@@ -284,16 +205,10 @@ pub(crate) unsafe fn index_sb_rs(
             while wd >= 0 && *om.add(wd as usize) == 0 {
                 wd -= 1;
             }
-            let maxoff = if wd >= 0 {
-                (wd as usize) * 64 + 64 - ((*om.add(wd as usize)).leading_zeros() as usize)
-            } else {
-                0
-            };
+            let maxoff =
+                if wd >= 0 { (wd as usize) * 64 + 64 - ((*om.add(wd as usize)).leading_zeros() as usize) } else { 0 };
             if maxoff == 0 || maxoff > SIFT_MAX_OFFSET {
-                return Err(seg_corrupt_err(
-                    seg,
-                    c"DOCMAP record has an empty or oversized page.",
-                ));
+                return Err(seg_corrupt_err(seg, c"DOCMAP record has an empty or oversized page."));
             }
             ix.before[p] = ndocs;
             ix.maskidx[p] = k as u8;
@@ -308,17 +223,11 @@ pub(crate) unsafe fn index_sb_rs(
             }
         }
         if ndocs != dm.current.ndocs {
-            return Err(seg_corrupt_err(
-                seg,
-                c"DOCMAP record doc count does not match directory entry.",
-            ));
+            return Err(seg_corrupt_err(seg, c"DOCMAP record doc count does not match directory entry."));
         }
         let used = row.offset_from(dm.rec.cast_const());
         if used < 0 || (used as u64) > dm.reclen || align4(used as u64) != dm.reclen {
-            return Err(seg_corrupt_err(
-                seg,
-                c"DOCMAP record row bytes do not match record length.",
-            ));
+            return Err(seg_corrupt_err(seg, c"DOCMAP record row bytes do not match record length."));
         }
         dm.xslots = nslots;
         dm.xdone.fill(0);
@@ -326,31 +235,18 @@ pub(crate) unsafe fn index_sb_rs(
     }
     Ok(())
 }
-pub(crate) unsafe fn load_sb_rs(
-    seg: &mut CSiftSegment,
-    dm: &mut CDocMap,
-    i: i64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Result<(), SiftError> {
     if dm.cur == i {
         return Ok(());
     }
     unsafe {
         let r = docref_rs(seg, dm, i as u32)?;
-        let end_off = if (i + 1) < i64::from(dm.nsb) {
-            docref_rs(seg, dm, (i + 1) as u32)?.off
-        } else {
-            dm.recs_end
-        };
+        let end_off = if (i + 1) < i64::from(dm.nsb) { docref_rs(seg, dm, (i + 1) as u32)?.off } else { dm.recs_end };
         let len = end_off - r.off;
         dm.cur = -1;
         dm.indexed = false;
         if dm.om.is_null() {
-            dm.om = alloc_aligned::<u64>(
-                seg.mcxt,
-                SIFT_SB_PAGES * SIFT_OFFMASK_WORDS,
-                SIFT_SIMD_ALIGN,
-                false,
-            )?;
+            dm.om = alloc_aligned::<u64>(seg.mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, SIFT_SIMD_ALIGN, false)?;
         }
         if (len as usize) > dm.reccap {
             let cap = (len as usize).max(4096);
@@ -373,19 +269,12 @@ pub(crate) unsafe fn load_sb_rs(
             seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr())?;
         }
         if dm.dlcode > 2 {
-            return Err(seg_corrupt_err(
-                seg,
-                c"DOCMAP record has invalid dl width code.",
-            ));
+            return Err(seg_corrupt_err(seg, c"DOCMAP record has invalid dl width code."));
         }
         let mut pm = [0u64; 4];
-        let (count, bad, got_np, width) =
-            seg_chunk_inspect(dm.rec.add(8), h1, pm.as_mut_ptr(), dm.om);
+        let (count, bad, got_np, width) = seg_chunk_inspect(dm.rec.add(8), h1, pm.as_mut_ptr(), dm.om);
         if count != h0 {
-            return Err(seg_corrupt_err(
-                seg,
-                c"DOCMAP chunk count does not match doc count.",
-            ));
+            return Err(seg_corrupt_err(seg, c"DOCMAP chunk count does not match doc count."));
         }
         if !bad.is_null() {
             return Err(seg_corrupt_err(seg, c"DOCMAP page chunk is corrupt."));
@@ -396,10 +285,7 @@ pub(crate) unsafe fn load_sb_rs(
             np += pc64(*w) as i32;
         }
         if got_np != np {
-            return Err(seg_corrupt_err(
-                seg,
-                c"DOCMAP chunk offsets count mismatch.",
-            ));
+            return Err(seg_corrupt_err(seg, c"DOCMAP chunk offsets count mismatch."));
         }
         dm.np = np;
         dm.nwmax = (width + 7) / 8;
@@ -432,19 +318,10 @@ pub(super) unsafe fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<boo
         if seg.uncached {
             let dm = &mut *docmap_rs(seg)?;
             if byte < dm.dirty_first || byte - dm.dirty_first >= SIFT_DIRTY_WINDOW {
-                let start = if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
-                    live2_dirty_start(&(*live2_rs(seg)?).h)
-                } else {
-                    8
-                };
+                let start = if seg.fmt >= SIFT_SEGFMT_LIVEROWS { live2_dirty_start(&(*live2_rs(seg)?).h) } else { 8 };
                 dm.dirty_first = (byte / SIFT_DIRTY_WINDOW) * SIFT_DIRTY_WINDOW;
                 let nbytes = SIFT_DIRTY_WINDOW.min(l.nsb.div_ceil(8) - dm.dirty_first) as usize;
-                seg_live_copy(
-                    &raw const l,
-                    start + u64::from(dm.dirty_first),
-                    nbytes,
-                    dm.dirty.as_mut_ptr(),
-                )?;
+                seg_live_copy(&raw const l, start + u64::from(dm.dirty_first), nbytes, dm.dirty.as_mut_ptr())?;
             }
             return Ok(((dm.dirty[(byte - dm.dirty_first) as usize] >> (idx % 8)) & 1) != 0);
         }

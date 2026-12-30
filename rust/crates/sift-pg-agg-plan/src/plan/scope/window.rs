@@ -17,10 +17,7 @@ struct WindowBounds {
 
 pub(super) unsafe fn window_bound(node: *const PgNode, strat: i32) -> WindowBoundItem {
     if node_tags(node, false).1 != 7 {
-        return WindowBoundItem {
-            strat,
-            ..Default::default()
-        };
+        return WindowBoundItem { strat, ..Default::default() };
     }
     let is_null = read::const_isnull(node) != 0;
     let btype = read::const_type(node) as u32;
@@ -32,13 +29,7 @@ pub(super) unsafe fn window_bound(node: *const PgNode, strat: i32) -> WindowBoun
     } else {
         datum as i64
     };
-    WindowBoundItem {
-        strat,
-        is_const: true,
-        is_null,
-        btype,
-        val,
-    }
+    WindowBoundItem { strat, is_const: true, is_null, btype, val }
 }
 
 unsafe fn collect_window_bounds(plan: &CScopePlan) -> WindowBounds {
@@ -61,10 +52,7 @@ unsafe fn collect_window_bounds(plan: &CScopePlan) -> WindowBounds {
         hi: Vec::with_capacity(periods * nhi),
     };
     for _ in 0..periods {
-        for (strategies, nodes, items) in [
-            (lower, &mut lo, &mut bounds.lo),
-            (upper, &mut hi, &mut bounds.hi),
-        ] {
+        for (strategies, nodes, items) in [(lower, &mut lo, &mut bounds.lo), (upper, &mut hi, &mut bounds.hi)] {
             for (&strategy, node) in strategies.iter().zip(nodes) {
                 items.push(unsafe { window_bound(node, strategy) });
             }

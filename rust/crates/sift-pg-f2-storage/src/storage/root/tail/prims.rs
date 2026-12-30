@@ -1,33 +1,32 @@
+pub use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
-use crate::f2::storage::abi::structs::{
-    CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::part::base::format_abi::CPartMove;
 pub use crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try;
 pub(crate) use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try as sift_f2s3_tail_part_open_desc_try;
-pub use crate::f2::storage::root::tail::stream::{
-    sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_stream_partlist_try,
-};
+pub use crate::f2::storage::root::tail::stream::{sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_stream_partlist_try};
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+pub use sift_f2_wire::root_tail_prims_abi_types::{
+    CScopeChunkExtent, CTailIoSnap, CTailLockRes, CTailOwnerCounters, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED,
+    SIFT_FSM_REHOME_SLACK, SIFT_TAIL_MOVE_HOLDERS, TAIL_PART, TAIL_SCOPE, TAIL_SCOPE_CHUNK,
+};
 use sift_f2_wire::tail_pass::rehome::Stats as RehomeStats;
 use sift_f2_wire::tail_pass::relocate::Cursor as TailCursor;
 use sift_f2_wire::tail_plan::{Extent, Part, Span};
-pub use sift_f2_wire::root_tail_prims_abi_types::{CScopeChunkExtent, CTailIoSnap, CTailLockRes, CTailOwnerCounters, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED, SIFT_FSM_REHOME_SLACK, SIFT_TAIL_MOVE_HOLDERS, TAIL_PART, TAIL_SCOPE, TAIL_SCOPE_CHUNK};
-pub use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
 pub const SIFT_TAIL_LIST_PAGES: c_int = (SIFT_TAIL_MOVE_BLOCKS / 64) as i32;
 pub use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
 pub const HEADER_ONLY: u32 = u32::MAX - 1;
 pub use crate::f2::consts::{
-    SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_HELD,
-    SIFT_SCOPEREF_LIVE, SIFT_SCOPEREF_PREBUILT,
+    SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_HELD, SIFT_SCOPEREF_LIVE,
+    SIFT_SCOPEREF_PREBUILT,
 };
+pub use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 pub use crate::f2::storage::abi::consts::{SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE};
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-pub use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 /// C-ABI mirror of `TailItem` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -69,13 +68,7 @@ pub struct CTailPart {
 }
 impl Default for CTailPart {
     fn default() -> Self {
-        Self {
-            stream: core::ptr::null(),
-            nstream: 0,
-            meta_hi: 0,
-            dv_hi: 0,
-            dv_blocks: 0,
-        }
+        Self { stream: core::ptr::null(), nstream: 0, meta_hi: 0, dv_hi: 0, dv_blocks: 0 }
     }
 }
 impl CTailPart {
@@ -163,11 +156,7 @@ pub struct CTailRelSnap {
 }
 #[inline]
 pub fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32 {
-    if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-        e.pend_del_blk
-    } else {
-        sift_abi::pg::INVALID_BLOCK_NUMBER
-    }
+    if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 { e.pend_del_blk } else { sift_abi::pg::INVALID_BLOCK_NUMBER }
 }
 #[inline]
 pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
@@ -180,9 +169,7 @@ pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
     }
     blocks
 }
-pub unsafe fn sift_f2s3_tail_meta_hw(
-    meta: *const sift_f2_manifest::wire::SiftColMetaPageData,
-) -> u32 {
+pub unsafe fn sift_f2s3_tail_meta_hw(meta: *const sift_f2_manifest::wire::SiftColMetaPageData) -> u32 {
     unsafe { (*(meta)).high_water }
 }
 pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
@@ -278,24 +265,18 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
 ) -> SiftStatus {
     unsafe {
         use crate::f2::manifest::{
-            fsm::check as fsm_check, fsm::rehome_coalesce as fsm_rehome_coalesce,
-            fsm::rt_release as fsm_rt_release, fsm::shrink as fsm_shrink,
+            fsm::check as fsm_check, fsm::rehome_coalesce as fsm_rehome_coalesce, fsm::rt_release as fsm_rt_release,
+            fsm::shrink as fsm_shrink,
         };
         let mut v = 0u64;
         let st = {
             match action {
                 1 => {
                     let mut r = crate::f2::manifest::fsm::shrink::CSiftTailShrinkResult::default();
-                    crate::guard::run_ffi(err, || {
-                        fsm_shrink::sift_rs_fsm_tail_shrink(rel, a != 0, &mut r)
-                    })
+                    crate::guard::run_ffi(err, || fsm_shrink::sift_rs_fsm_tail_shrink(rel, a != 0, &mut r))
                 }
-                2 => crate::guard::run_ffi(err, || {
-                    fsm_rt_release::reclaim_rel_inner(rel, false, false).map(|_| ())
-                }),
-                3 => crate::guard::run_ffi(err, || {
-                    fsm_rt_release::reclaim_rel_inner(rel, true, true).map(|_| ())
-                }),
+                2 => crate::guard::run_ffi(err, || fsm_rt_release::reclaim_rel_inner(rel, false, false).map(|_| ())),
+                3 => crate::guard::run_ffi(err, || fsm_rt_release::reclaim_rel_inner(rel, true, true).map(|_| ())),
                 4 => crate::guard::run_ffi(err, || {
                     fsm_rt_release::meta_pool_drain_inner(rel)?;
                     fsm_rt_release::reclaim_rel_inner(rel, true, true).map(|_| ())
@@ -337,14 +318,9 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
                 }
                 14 => {
                     let mut r = crate::f2::manifest::fsm::shrink::CSiftTailShrinkResult::default();
-                    let s = crate::guard::run_ffi(err, || {
-                        fsm_shrink::sift_rs_fsm_tail_lock(rel, false, &mut r)
-                    });
+                    let s = crate::guard::run_ffi(err, || fsm_shrink::sift_rs_fsm_tail_lock(rel, false, &mut r));
                     if !out_lock.is_null() {
-                        *out_lock = CTailLockRes {
-                            lock_skipped: r.lock_skipped,
-                            standby_skipped: r.standby_skipped,
-                        };
+                        *out_lock = CTailLockRes { lock_skipped: r.lock_skipped, standby_skipped: r.standby_skipped };
                     }
                     s
                 }
@@ -415,13 +391,8 @@ pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
     relist: bool,
     relist_scopes: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let edit = crate::f2::manifest::mf::io::CSiftManifestEdit {
-        part_id,
-        key_lo,
-        relist,
-        relist_scopes,
-        ..Default::default()
-    };
+    let edit =
+        crate::f2::manifest::mf::io::CSiftManifestEdit { part_id, key_lo, relist, relist_scopes, ..Default::default() };
     crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit).map(|_| ())
 }
 pub fn sift_f2s3_tail_mf_rehome_owners_try(
@@ -431,8 +402,7 @@ pub fn sift_f2s3_tail_mf_rehome_owners_try(
     moved_out: &mut c_int,
     done_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let done =
-        crate::f2::manifest::mf::rt_owners::rehome_owners_inner(rel, cut, cursor_inout, moved_out)?;
+    let done = crate::f2::manifest::mf::rt_owners::rehome_owners_inner(rel, cut, cursor_inout, moved_out)?;
     *done_out = done;
     Ok(())
 }
@@ -475,10 +445,7 @@ unsafe extern "C" {
 #[inline]
 pub unsafe fn sift_f2s3_tail_unlock_rel(rel: *mut HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::UnlockRelation(
-            rel,
-            sift_pg_base::abi::consts::ACCESS_EXCLUSIVE_LOCK,
-        );
+        sift_pg_base::pg::externs::UnlockRelation(rel, sift_pg_base::abi::consts::ACCESS_EXCLUSIVE_LOCK);
     }
 }
 sift_pg_base::pg_status! {

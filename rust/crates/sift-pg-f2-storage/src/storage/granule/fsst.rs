@@ -1,8 +1,8 @@
 use crate::f2::storage::abi::granule::{
-    CChunk, CFsstChunk, COLUMN_PADDING_BYTES, SIFT_DICT_KIND_FSST, SIFT_ENC_PART_DICT,
-    SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, SIFT_FSST_SLACK,
-    maxalign64, sift_cc_close, sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_try,
-    sift_f2d_scope_free, sift_fsst_decode_strs, sift_fsst_read_table,
+    CChunk, CFsstChunk, COLUMN_PADDING_BYTES, SIFT_DICT_KIND_FSST, SIFT_ENC_PART_DICT, SIFT_FSST_CHECKPOINT_MAGIC,
+    SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, SIFT_FSST_SLACK, maxalign64, sift_cc_close,
+    sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_try, sift_f2d_scope_free, sift_fsst_decode_strs,
+    sift_fsst_read_table,
 };
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::codes::sift_granule_part_dict;
@@ -78,13 +78,9 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         {
             return Ok(false);
         }
-        f.lens = cc_blob_open_impl(
-            body.add(at as usize).cast::<c_char>(),
-            (avail - at) as u32,
-            c.nnonnull as u32,
-            None,
-        )?
-        .cast();
+        f.lens =
+            cc_blob_open_impl(body.add(at as usize).cast::<c_char>(), (avail - at) as u32, c.nnonnull as u32, None)?
+                .cast();
         f.coded = body.add((at + whole) as usize);
         f.coded_bytes = coded_bytes;
         f.raw_bytes = raw_bytes;
@@ -93,23 +89,17 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         if count > 1 && cat + maxalign64(u64::from(count) * 4) == avail {
             let ptr_addr = (body as usize) + (cat as usize);
             if (ptr_addr & 3) != 0 || cat + u64::from(count) * 4 > avail {
-                return Err(corrupt_err(
-                    "sift: the string checkpoints of a chunk are damaged",
-                ));
+                return Err(corrupt_err("sift: the string checkpoints of a chunk are damaged"));
             }
             let idx_ptr = body.add(cat as usize).cast::<u32>();
             let idx = sift_pg_base::guard::opt_slice(idx_ptr, count as usize);
             if idx[0] != SIFT_FSST_CHECKPOINT_MAGIC {
-                return Err(corrupt_err(
-                    "sift: the string checkpoints of a chunk are damaged",
-                ));
+                return Err(corrupt_err("sift: the string checkpoints of a chunk are damaged"));
             }
             let mut prev = 0u32;
             for &ck in &idx[1..] {
                 if ck < prev || ck > f.coded_bytes {
-                    return Err(corrupt_err(
-                        "sift: a string checkpoint is past the end of its chunk",
-                    ));
+                    return Err(corrupt_err("sift: a string checkpoint is past the end of its chunk"));
                 }
                 prev = ck;
             }
@@ -163,10 +153,7 @@ pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
         fr.off = ptr::null_mut();
     }
 }
-pub unsafe fn sift_rs_fsst_chunk_offsets(
-    fr: &mut CFsstChunk,
-    nn: u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_fsst_chunk_offsets(fr: &mut CFsstChunk, nn: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         if fr.all_offsets {
             return Ok(());
@@ -176,22 +163,15 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(
         sift_pg_base::host_result!(sift_f2d_gran_cc_decode_try(fr.lens.cast(), fr.clen))?;
         bump_fsst_len_decoded(u64::from(nn));
         *fr.off = 0;
-        for (k, &cl) in sift_pg_base::guard::opt_slice(fr.clen, n)
-            .iter()
-            .enumerate()
-        {
+        for (k, &cl) in sift_pg_base::guard::opt_slice(fr.clen, n).iter().enumerate() {
             let cur = *fr.off.add(k);
             if cl < 0 || (cl as u64) > u64::from(fr.coded_bytes - cur) {
-                return Err(corrupt_err(
-                    "sift: a coded string is past the end of its chunk",
-                ));
+                return Err(corrupt_err("sift: a coded string is past the end of its chunk"));
             }
             *fr.off.add(k + 1) = cur + (cl as u32);
         }
         if *fr.off.add(n) != fr.coded_bytes {
-            return Err(corrupt_err(
-                "sift: the coded string lengths do not match their chunk",
-            ));
+            return Err(corrupt_err("sift: the coded string lengths do not match their chunk"));
         }
         fr.all_offsets = true;
         Ok(())
@@ -211,13 +191,9 @@ unsafe fn open_fsst_chunk<'a>(
     f: &'a mut CFsstChunk,
 ) -> Result<&'a mut CFsstChunk, sift_host::SiftError> {
     unsafe {
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_rs_fsst_chunk_open(c, f, output, eb)
-        })?;
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| sift_rs_fsst_chunk_open(c, f, output, eb))?;
         if !ok {
-            return Err(corrupt_err(
-                "sift: the symbol table of a string chunk is damaged",
-            ));
+            return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
         }
         Ok(f)
     }
@@ -270,11 +246,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
             bits &= bits - 1;
             let base = fr_idx * SIFT_FSST_CHECKPOINT_ROWS;
             let cnt = SIFT_FSST_CHECKPOINT_ROWS.min(nn - base);
-            let end_off = if fr_idx + 1 < nframes {
-                *fr.checkpoint.add((fr_idx + 1) as usize)
-            } else {
-                fr.coded_bytes
-            };
+            let end_off = if fr_idx + 1 < nframes { *fr.checkpoint.add((fr_idx + 1) as usize) } else { fr.coded_bytes };
             sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(
                 fr.lens.cast(),
                 base,
@@ -282,58 +254,34 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
                 fr.clen.add(base as usize)
             ))?;
             bump_fsst_len_decoded(u64::from(cnt));
-            let base_off = if fr_idx == 0 {
-                0
-            } else {
-                *fr.checkpoint.add(fr_idx as usize)
-            };
+            let base_off = if fr_idx == 0 { 0 } else { *fr.checkpoint.add(fr_idx as usize) };
             *fr.off.add(base as usize) = base_off;
             for j in 0..cnt {
                 let k = (base + j) as usize;
                 let (cl, cur) = (*fr.clen.add(k), *fr.off.add(k));
                 if cl < 0 || (cl as u64) > u64::from(fr.coded_bytes - cur) {
-                    return Err(corrupt_err(
-                        "sift: a coded string is past the end of its chunk",
-                    ));
+                    return Err(corrupt_err("sift: a coded string is past the end of its chunk"));
                 }
                 *fr.off.add(k + 1) = cur + (cl as u32);
             }
             if *fr.off.add((base + cnt) as usize) != end_off {
-                return Err(corrupt_err(
-                    "sift: the coded string lengths do not match their checkpoint",
-                ));
+                return Err(corrupt_err("sift: the coded string lengths do not match their checkpoint"));
             }
             fr.frame_ready |= 1u64 << fr_idx;
         }
         Ok(())
     }
 }
-fn checkpoint_offsets(
-    f: &CFsstChunk,
-    base: u32,
-    n: u32,
-    off: &mut [u32],
-) -> Result<(), sift_host::SiftError> {
+fn checkpoint_offsets(f: &CFsstChunk, base: u32, n: u32, off: &mut [u32]) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut len = [0i64; SIFT_FSST_CHECKPOINT_ROWS as usize];
         let frame = base / SIFT_FSST_CHECKPOINT_ROWS;
-        off[0] = if frame == 0 {
-            0
-        } else {
-            *f.checkpoint.add(frame as usize)
-        };
-        sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(
-            f.lens.cast(),
-            base,
-            n,
-            len.as_mut_ptr()
-        ))?;
+        off[0] = if frame == 0 { 0 } else { *f.checkpoint.add(frame as usize) };
+        sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(f.lens.cast(), base, n, len.as_mut_ptr()))?;
         bump_fsst_len_decoded(u64::from(n));
         for j in 0..(n as usize) {
             if len[j] < 0 || (len[j] as u64) > u64::from(f.coded_bytes - off[j]) {
-                return Err(corrupt_err(
-                    "sift: a coded string is past the end of its chunk",
-                ));
+                return Err(corrupt_err("sift: a coded string is past the end of its chunk"));
             }
             off[j + 1] = off[j] + (len[j] as u32);
         }
@@ -350,9 +298,7 @@ fn selected_offsets(
     unsafe {
         for &id in idx {
             if id >= nn {
-                return Err(corrupt_err(format!(
-                    "sift: string {id} is read of a chunk that holds {nn}"
-                )));
+                return Err(corrupt_err(format!("sift: string {id} is read of a chunk that holds {nn}")));
             }
         }
         if f.checkpoint.is_null() {
@@ -365,9 +311,7 @@ fn selected_offsets(
         }
         let mut i = 0usize;
         let mut off = [0u32; (SIFT_FSST_CHECKPOINT_ROWS as usize) + 1];
-        for grp in
-            idx.chunk_by(|a, b| a / SIFT_FSST_CHECKPOINT_ROWS == b / SIFT_FSST_CHECKPOINT_ROWS)
-        {
+        for grp in idx.chunk_by(|a, b| a / SIFT_FSST_CHECKPOINT_ROWS == b / SIFT_FSST_CHECKPOINT_ROWS) {
             let base = (grp[0] / SIFT_FSST_CHECKPOINT_ROWS) * SIFT_FSST_CHECKPOINT_ROWS;
             let top = grp.iter().copied().max().unwrap_or(grp[0]);
             checkpoint_offsets(f, base, top - base + 1, &mut off)?;
@@ -395,16 +339,8 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
         let mut f = <CFsstChunk as FromZeros>::new_zeroed();
         let fr = open_fsst_chunk(c, &mut f)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
-            let idx_slice = if cnt == 0 {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice(idx, cnt)
-            };
-            let len_slice = if cnt == 0 {
-                &mut []
-            } else {
-                sift_pg_base::guard::opt_slice_mut(len, cnt)
-            };
+            let idx_slice = if cnt == 0 { &[] } else { sift_pg_base::guard::opt_slice(idx, cnt) };
+            let len_slice = if cnt == 0 { &mut [] } else { sift_pg_base::guard::opt_slice_mut(len, cnt) };
             let mut start = vec![0u32; cnt];
             selected_offsets(fr, cr.nnonnull as u32, idx_slice, &mut start, len_slice)?;
             let mut cap = 0u64;
@@ -474,16 +410,12 @@ pub unsafe fn sift_rs_fsst_chunk_range(
             off[0] = 0;
             for k in 0..cnt {
                 if u64::from(start[0]) + u64::from(off[k]) != u64::from(start[k]) {
-                    return Err(corrupt_err(
-                        "sift: the string checkpoints of a chunk do not follow its coded lengths",
-                    ));
+                    return Err(corrupt_err("sift: the string checkpoints of a chunk do not follow its coded lengths"));
                 }
                 off[k + 1] = off[k] + len_slice[k];
             }
             if u64::from(start[0]) + u64::from(off[cnt]) > u64::from(fr.coded_bytes) {
-                return Err(corrupt_err(
-                    "sift: a coded string is past the end of its chunk",
-                ));
+                return Err(corrupt_err("sift: a coded string is past the end of its chunk"));
             }
             let cap = (u64::from(off[cnt]) * 8).min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
             let bytes = crate::f2::storage::common::scope_alloc(cap as usize, false)?.cast::<u8>();

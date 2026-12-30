@@ -2,8 +2,8 @@
 //! word calculations (`#![forbid(unsafe_code)]`).
 
 use crate::vk_consts::{
-    SIFT_VK_DC_ALL_NULL, SIFT_VK_DC_ALL_VALID, SIFT_VK_FIN_DENSE_COUNT, SIFT_VK_FIN_GROUPS,
-    SIFT_VK_FIN_TOPK, SIFT_VK_MAX_DENSE_WORDS, SIFT_VK_SLAB_BYTES, SiftVkTopk,
+    SIFT_VK_DC_ALL_NULL, SIFT_VK_DC_ALL_VALID, SIFT_VK_FIN_DENSE_COUNT, SIFT_VK_FIN_GROUPS, SIFT_VK_FIN_TOPK,
+    SIFT_VK_MAX_DENSE_WORDS, SIFT_VK_SLAB_BYTES, SiftVkTopk,
 };
 use crate::vk_types::{SIFT_VK_CF_ALL_NULL, SIFT_VK_CF_ALL_VALID};
 
@@ -63,25 +63,13 @@ pub fn plan_finish_sizing(inp: &HashSizingInput, p: &mut HashSizingOut) -> bool 
 }
 
 pub fn hash_bytes_total(finish: u32, retry_words: u32, p: &HashSizingOut) -> u64 {
-    let out = if finish == SIFT_VK_FIN_TOPK {
-        u64::from(p.ht_maxload) * u64::from(p.stride - 1) * 8
-    } else {
-        p.out_bytes
-    };
+    let out =
+        if finish == SIFT_VK_FIN_TOPK { u64::from(p.ht_maxload) * u64::from(p.stride - 1) * 8 } else { p.out_bytes };
     p.ht_bytes + out + u64::from(retry_words) * 8
 }
 
-pub fn size_hash_plan(
-    inp: &HashSizingInput,
-    retry_words: u32,
-    room: u64,
-    p: &mut HashSizingOut,
-) -> bool {
-    let est = if inp.est_groups != 0 {
-        inp.est_groups
-    } else {
-        4096
-    };
+pub fn size_hash_plan(inp: &HashSizingInput, retry_words: u32, room: u64, p: &mut HashSizingOut) -> bool {
+    let est = if inp.est_groups != 0 { inp.est_groups } else { 4096 };
     p.stride = inp.nkeys + 3 + 3 * inp.naggs;
     let mut slots = u64::from(pow2_ge(est * 2));
     while slots >= 4096 {
@@ -106,25 +94,13 @@ pub const fn round2(x: u32) -> u32 {
 }
 
 pub fn dcol_words_for(nrows: u32, w: u32, flags: u32) -> (u32, u32) {
-    let dw = if w != 0 {
-        round2((nrows * w).div_ceil(4))
-    } else {
-        0
-    };
-    let vw = if (flags & (SIFT_VK_CF_ALL_VALID | SIFT_VK_CF_ALL_NULL)) != 0 {
-        0
-    } else {
-        round2(nrows.div_ceil(32))
-    };
+    let dw = if w != 0 { round2((nrows * w).div_ceil(4)) } else { 0 };
+    let vw = if (flags & (SIFT_VK_CF_ALL_VALID | SIFT_VK_CF_ALL_NULL)) != 0 { 0 } else { round2(nrows.div_ceil(32)) };
     (dw + vw, vw)
 }
 
 pub fn set_chunk_desc(nrows: u32, w: u32, flags: u32, base: i64, woff: u32, vw: u32) -> [u32; 8] {
-    let dw = if w != 0 {
-        round2((nrows * w).div_ceil(4))
-    } else {
-        0
-    };
+    let dw = if w != 0 { round2((nrows * w).div_ceil(4)) } else { 0 };
     let voff = if (flags & SIFT_VK_CF_ALL_NULL) != 0 {
         SIFT_VK_DC_ALL_NULL
     } else if vw == 0 {
@@ -133,14 +109,5 @@ pub fn set_chunk_desc(nrows: u32, w: u32, flags: u32, base: i64, woff: u32, vw: 
         woff + dw
     };
     let base_u = base as u64;
-    [
-        woff,
-        voff,
-        base_u as u32,
-        (base_u >> 32) as u32,
-        w,
-        nrows,
-        0,
-        0,
-    ]
+    [woff, voff, base_u as u32, (base_u >> 32) as u32, w, nrows, 0, 0]
 }

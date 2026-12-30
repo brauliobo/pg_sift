@@ -1,8 +1,7 @@
 use crate::host::f1::{
-    sift_cwbuf_key_reads_reset, sift_rs_test_scope_price_sql, sift_rs_test_wbuf_append,
-    sift_rs_test_wbuf_batches, sift_rs_test_wbuf_delete, sift_rs_test_wbuf_inspect,
-    sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows, sift_rs_test_wbuf_set_small,
-    sift_rs_test_wbuf_special,
+    sift_cwbuf_key_reads_reset, sift_rs_test_scope_price_sql, sift_rs_test_wbuf_append, sift_rs_test_wbuf_batches,
+    sift_rs_test_wbuf_delete, sift_rs_test_wbuf_inspect, sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows,
+    sift_rs_test_wbuf_set_small, sift_rs_test_wbuf_special,
 };
 use crate::leaves::testing;
 use crate::pg_prim::{
@@ -39,11 +38,7 @@ pub(super) fn dispatch_scope(
             }
             122..=128 | 133 | 136 => {
                 let oid = sift_cpg_arg_oid(fcinfo, 0);
-                let lock = if id <= 124 || id == 133 {
-                    ROW_EXCL
-                } else {
-                    ACCESS_SHARE
-                };
+                let lock = if id <= 124 || id == 133 { ROW_EXCL } else { ACCESS_SHARE };
                 let index = f1t_open_col(oid, lock, 0)?;
                 let cbs = crate::test::misc::sift_cm_wbuf_callbacks();
                 let schema = crate::test::misc::wbuf_test_schema_ptr()?;
@@ -72,30 +67,10 @@ pub(super) fn dispatch_scope(
                         }
                         123 | 124 => {
                             let is_long = id == 124;
-                            let seed = if is_long {
-                                1u64
-                            } else {
-                                (sift_cpg_arg_i64(fcinfo, 1)) as u64
-                            };
-                            let rid = if is_long {
-                                1i64
-                            } else {
-                                i64::from(sift_cpg_arg_i32(fcinfo, 2))
-                            };
-                            let fa = if is_long {
-                                0
-                            } else {
-                                sift_cpg_arg_i32(fcinfo, 3)
-                            };
-                            sift_rs_test_wbuf_special(
-                                index.cast(),
-                                schema.cast(),
-                                is_long,
-                                seed,
-                                rid,
-                                fa,
-                                cbs.cast(),
-                            )
+                            let seed = if is_long { 1u64 } else { (sift_cpg_arg_i64(fcinfo, 1)) as u64 };
+                            let rid = if is_long { 1i64 } else { i64::from(sift_cpg_arg_i32(fcinfo, 2)) };
+                            let fa = if is_long { 0 } else { sift_cpg_arg_i32(fcinfo, 3) };
+                            sift_rs_test_wbuf_special(index.cast(), schema.cast(), is_long, seed, rid, fa, cbs.cast())
                         }
                         125..=128 | 136 => {
                             let rsi = crate::pg_prim::init_srf(fcinfo)?;
@@ -129,8 +104,7 @@ pub(super) fn dispatch_scope(
                                     cbs.cast(),
                                 ),
                                 127 => {
-                                    let any = !sift_cpg_arg_isnull(fcinfo, 2)
-                                        && !sift_cpg_arg_isnull(fcinfo, 3);
+                                    let any = !sift_cpg_arg_isnull(fcinfo, 2) && !sift_cpg_arg_isnull(fcinfo, 3);
                                     let lo = if any { sift_cpg_arg_i64(fcinfo, 2) } else { 0 };
                                     let hi = if any { sift_cpg_arg_i64(fcinfo, 3) } else { 0 };
                                     sift_rs_test_wbuf_keyed(
@@ -182,14 +156,9 @@ pub(super) fn dispatch_scope(
                     }
                 })();
                 let work = match work {
-                    Err(err)
-                        if matches!(err.kind(), sift_host::SiftErrorKind::CorruptIndex { .. }) =>
-                    {
+                    Err(err) if matches!(err.kind(), sift_host::SiftErrorKind::CorruptIndex { .. }) => {
                         let cmsg = std::ffi::CString::new(err.to_string()).unwrap_or_default();
-                        host_result!(testing::sift_cm_test_corrupt(
-                            index,
-                            cmsg.as_ptr() as *mut _
-                        ))
+                        host_result!(testing::sift_cm_test_corrupt(index, cmsg.as_ptr() as *mut _))
                     }
                     other => other,
                 };

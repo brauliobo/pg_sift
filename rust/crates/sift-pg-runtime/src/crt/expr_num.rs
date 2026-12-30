@@ -5,22 +5,18 @@ use core::ptr;
 use sift_abi::pg::{BOOLOID, INT8OID, NUMERICOID};
 use sift_abi::{PgList, PgNode};
 use sift_col_am::expr_num::{
-    ExprNumHost, NumFactor, match_vn_derive, run_bind_agg, run_case_mut_aggref, run_filter_to_case,
-    run_null_mut_aggref,
+    ExprNumHost, NumFactor, match_vn_derive, run_bind_agg, run_case_mut_aggref, run_filter_to_case, run_null_mut_aggref,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::expr::numeric::sift_rs_vn_parse_scaled;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_agg_plan::plan::s1::aggregate_nodes::{
-    AggregateArgument, AggregateCopy, boolean_test, case_expression, case_when, coalesce,
-    copy_aggregate,
+    AggregateArgument, AggregateCopy, boolean_test, case_expression, case_when, coalesce, copy_aggregate,
 };
 use sift_pg_agg_plan::plan::s1::ast;
 use sift_pg_agg_plan::plan::s1::exec::executor;
-use sift_pg_agg_plan::plan::s1::host::{
-    pg_make_i64_const, pg_make_null_const, pg_make_op, pg_make_zero_const,
-};
+use sift_pg_agg_plan::plan::s1::host::{pg_make_i64_const, pg_make_null_const, pg_make_op, pg_make_zero_const};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_COUNT_STAR: u64 = 2803;
 const F_COUNT_ANY: u64 = 2147;
@@ -36,10 +32,7 @@ struct CNumHost {
 }
 impl CNumHost {
     fn new(rs: *mut u8) -> Self {
-        Self {
-            rs,
-            cols: RefCell::new(Vec::new()),
-        }
+        Self { rs, cols: RefCell::new(Vec::new()) }
     }
     fn count_star_of(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
         copy_aggregate(
@@ -53,23 +46,11 @@ impl CNumHost {
             },
         )
     }
-    fn filtered_of(
-        a: *mut PgNode,
-        cond: u64,
-        val: u64,
-        cs: bool,
-    ) -> Result<*mut PgNode, SiftError> {
+    fn filtered_of(a: *mut PgNode, cond: u64, val: u64, cs: bool) -> Result<*mut PgNode, SiftError> {
         let base = if cs { Self::count_star_of(a)? } else { a };
         let ccopy: *mut PgNode = nptr(native_ast::copy(nptr(cond))?);
         if cs {
-            copy_aggregate(
-                base,
-                AggregateCopy {
-                    star: true,
-                    filter: Some(ccopy),
-                    ..AggregateCopy::default()
-                },
-            )
+            copy_aggregate(base, AggregateCopy { star: true, filter: Some(ccopy), ..AggregateCopy::default() })
         } else {
             let vcopy: *mut PgNode = nptr(native_ast::copy(nptr(val))?);
             copy_aggregate(
@@ -82,11 +63,7 @@ impl CNumHost {
             )
         }
     }
-    fn count_arg_of(
-        a: *mut PgNode,
-        arg: u64,
-        filter: *mut PgNode,
-    ) -> Result<*mut PgNode, SiftError> {
+    fn count_arg_of(a: *mut PgNode, arg: u64, filter: *mut PgNode) -> Result<*mut PgNode, SiftError> {
         let vcopy: *mut PgNode = nptr(native_ast::copy(nptr(arg))?);
         copy_aggregate(
             a,
@@ -101,18 +78,16 @@ impl CNumHost {
     }
     fn unless_none(nc: *mut PgNode, wn: *mut PgNode, inner: *mut PgNode) -> Result<u64, SiftError> {
         let z = pg_make_i64_const(0)?;
-        let none: *mut PgNode = nptr(pg_make_op(
-            sift_pg_agg_plan::plan::s1::host::PgMakeOpArgs {
-                opno: 0,
-                restype: BOOLOID,
-                l: nc,
-                r: z,
-                collid: 0,
-                name: Some(c"="),
-                lt: INT8OID,
-                rt: INT8OID,
-            },
-        )?);
+        let none: *mut PgNode = nptr(pg_make_op(sift_pg_agg_plan::plan::s1::host::PgMakeOpArgs {
+            opno: 0,
+            restype: BOOLOID,
+            l: nc,
+            r: z,
+            collid: 0,
+            name: Some(c"="),
+            lt: INT8OID,
+            rt: INT8OID,
+        })?);
         let w = case_when(none, wn)?;
         let wl = executor::list1(w)?;
         let itype = native_ast::expr_type(inner.cast_const())?;
@@ -144,8 +119,7 @@ impl ExprNumHost for CNumHost {
         Ok(native_ast::collation(e as *const _)? as u32)
     }
     fn expr_safe(&self, e: u64) -> Result<bool, SiftError> {
-        Ok(!(native_ast::raises(e as *const _)? != 0)
-            && !(native_ast::volatile(e as *const _)? != 0))
+        Ok(!(native_ast::raises(e as *const _)? != 0) && !(native_ast::volatile(e as *const _)? != 0))
     }
     fn contain_volatile(&self, e: u64) -> Result<bool, SiftError> {
         native_ast::volatile(e as *const _).map(|value| value != 0)
@@ -157,10 +131,7 @@ impl ExprNumHost for CNumHost {
         Ok(native_ast::type_class(u32::from(t))? as i32)
     }
     fn op_info(&self, op: u64) -> Result<(u32, u64), SiftError> {
-        Ok((
-            (native_ast::operator(op as *const _) & 0xffff_ffff) as u32,
-            native_ast::op_args(op as *const _),
-        ))
+        Ok(((native_ast::operator(op as *const _) & 0xffff_ffff) as u32, native_ast::op_args(op as *const _)))
     }
     fn numeric_op_code(&self, e: u64) -> Result<u8, SiftError> {
         if native_ast::tag(e as *const _) != 4 {
@@ -179,29 +150,16 @@ impl ExprNumHost for CNumHost {
         native_ast::aggregate_name(u32::from(fid))
     }
     fn func_info(&self, f: u64) -> Result<(u32, u64), SiftError> {
-        Ok((
-            (native_ast::function(f as *const _) & 0xffff_ffff) as u32,
-            native_ast::func_args(f as *const _),
-        ))
+        Ok(((native_ast::function(f as *const _) & 0xffff_ffff) as u32, native_ast::func_args(f as *const _)))
     }
     fn bool_info(&self, b: u64) -> Result<(u64, u64), SiftError> {
-        Ok((
-            native_ast::bool_kind(b as *const _),
-            native_ast::bool_args(b as *const _),
-        ))
+        Ok((native_ast::bool_kind(b as *const _), native_ast::bool_args(b as *const _)))
     }
     fn nulltest_info(&self, nt: u64) -> Result<(u8, bool, u64), SiftError> {
         let f = native_ast::null_test(nt as *const _);
-        Ok((
-            (f & 0xff) as u8,
-            ((f >> 8) & 1) != 0,
-            native_ast::null_arg(nt as *const _),
-        ))
+        Ok(((f & 0xff) as u8, ((f >> 8) & 1) != 0, native_ast::null_arg(nt as *const _)))
     }
-    fn aggref_info(
-        &self,
-        a: u64,
-    ) -> Result<(u32, u32, u64, u64, u8, bool, bool, bool, bool), SiftError> {
+    fn aggref_info(&self, a: u64) -> Result<(u32, u32, u64, u64, u8, bool, bool, bool, bool), SiftError> {
         let p = native_ast::agg_info(a as *const _);
         let args = native_ast::agg_args(a as *const _);
         let filter = native_ast::agg_filter(a as *const _);
@@ -232,37 +190,23 @@ impl ExprNumHost for CNumHost {
         ))
     }
     fn casewhen_info(&self, cw: u64) -> Result<(u64, u64), SiftError> {
-        Ok((
-            native_ast::when_expr(cw as *const _),
-            native_ast::when_result(cw as *const _),
-        ))
+        Ok((native_ast::when_expr(cw as *const _), native_ast::when_result(cw as *const _)))
     }
     fn coalesce_info(&self, c: u64) -> Result<(u64, u32), SiftError> {
-        Ok((
-            native_ast::coalesce_args(c as *const _),
-            native_ast::coalesce_type(c as *const _) as u32,
-        ))
+        Ok((native_ast::coalesce_args(c as *const _), native_ast::coalesce_type(c as *const _) as u32))
     }
     fn const_info(&self, k: u64) -> Result<(u32, bool, i64), SiftError> {
         let p = native_ast::const_info(k as *const _);
         let ty = (p & 0xffff_ffff) as u32;
         let isnull = (p >> 32) != 0;
-        let iv = if !isnull && matches!(ty, 20 | 21 | 23) {
-            native_ast::const_int(k as *const _) as i64
-        } else {
-            0
-        };
+        let iv = if !isnull && matches!(ty, 20 | 21 | 23) { native_ast::const_int(k as *const _) as i64 } else { 0 };
         Ok((ty, isnull, iv))
     }
     fn const_scaled_numeric(&self, k: u64) -> Result<Option<(i64, i32)>, SiftError> {
         let cstr = ast::numeric_out(nptr(k))?.cast::<c_char>();
         let mut v = 0i64;
         let mut sc: c_int = 0;
-        if unsafe { sift_rs_vn_parse_scaled(cstr, &mut v, &mut sc) } {
-            Ok(Some((v, sc)))
-        } else {
-            Ok(None)
-        }
+        if unsafe { sift_rs_vn_parse_scaled(cstr, &mut v, &mut sc) } { Ok(Some((v, sc))) } else { Ok(None) }
     }
     fn resolve_num_col(&self, var_node: u64) -> Result<Option<(usize, i32)>, SiftError> {
         let mut cols = self.cols.borrow_mut();
@@ -293,13 +237,7 @@ impl ExprNumHost for CNumHost {
         let cp: *mut PgList = nptr(native_ast::copy(list.cast_const())?);
         native_ast::explicit(cp.cast_const())
     }
-    fn build_filtered_agg(
-        &self,
-        a: u64,
-        cond: u64,
-        val: u64,
-        count_star: bool,
-    ) -> Result<u64, SiftError> {
+    fn build_filtered_agg(&self, a: u64, cond: u64, val: u64, count_star: bool) -> Result<u64, SiftError> {
         Ok(u64_p(Self::filtered_of(nptr(a), cond, val, count_star)?))
     }
     fn build_count_star(&self, a: u64) -> Result<u64, SiftError> {
@@ -312,11 +250,7 @@ impl ExprNumHost for CNumHost {
         let star = (native_ast::agg_flags(nptr(a)) >> 8) & 1 != 0;
         Ok(u64_p(copy_aggregate(
             nptr(a),
-            AggregateCopy {
-                star,
-                filter: Some(nptr(filter)),
-                ..AggregateCopy::default()
-            },
+            AggregateCopy { star, filter: Some(nptr(filter)), ..AggregateCopy::default() },
         )?))
     }
     fn build_case_sum1_else0(&self, a: u64, cond: u64) -> Result<u64, SiftError> {
@@ -330,11 +264,7 @@ impl ExprNumHost for CNumHost {
         let t = boolean_test(nptr(native_ast::copy(nptr(cond))?), IS_NOT_TRUE)?;
         let ce = copy_aggregate(
             Self::count_star_of(nptr(a))?,
-            AggregateCopy {
-                star: true,
-                filter: Some(t),
-                ..AggregateCopy::default()
-            },
+            AggregateCopy { star: true, filter: Some(t), ..AggregateCopy::default() },
         )?;
         let f1 = Self::filtered_of(nptr(a), cond, val, false)?;
         let z = Self::coalesce_zero(aggtype, f1)?;
@@ -344,11 +274,7 @@ impl ExprNumHost for CNumHost {
     fn build_count_null_diff(&self, a: u64, v: u64, rest: u64) -> Result<u64, SiftError> {
         let ac = copy_aggregate(
             Self::count_star_of(nptr(a))?,
-            AggregateCopy {
-                star: true,
-                filter: Some(nptr(rest)),
-                ..AggregateCopy::default()
-            },
+            AggregateCopy { star: true, filter: Some(nptr(rest)), ..AggregateCopy::default() },
         )?;
         let ca = Self::count_arg_of(nptr(a), v, nptr(native_ast::copy(nptr(rest))?))?;
         pg_make_op(sift_pg_agg_plan::plan::s1::host::PgMakeOpArgs {
@@ -367,11 +293,7 @@ impl ExprNumHost for CNumHost {
         let vcopy: *mut PgNode = nptr(native_ast::copy(nptr(cv))?);
         let sr = copy_aggregate(
             nptr(a),
-            AggregateCopy {
-                function: sum_fn,
-                argument: AggregateArgument::Replace(vcopy),
-                ..AggregateCopy::default()
-            },
+            AggregateCopy { function: sum_fn, argument: AggregateArgument::Replace(vcopy), ..AggregateCopy::default() },
         )?;
         let coal = Self::coalesce_zero(aggtype, sr)?;
         let nc = nptr(pg_make_null_const(aggtype, -1, 0)?);
@@ -379,19 +301,12 @@ impl ExprNumHost for CNumHost {
     }
     fn build_sum1_unless_none(&self, a: u64) -> Result<u64, SiftError> {
         let nc = nptr(pg_make_null_const(INT8OID, -1, 0)?);
-        Self::unless_none(
-            Self::count_star_of(nptr(a))?,
-            nc,
-            Self::count_star_of(nptr(a))?,
-        )
+        Self::unless_none(Self::count_star_of(nptr(a))?, nc, Self::count_star_of(nptr(a))?)
     }
     fn build_filter_to_case(&self, a: u64) -> Result<u64, SiftError> {
         let args: *mut PgList = nptr(native_ast::agg_args(nptr(a)));
         let aggfilter: *mut PgNode = nptr(native_ast::agg_filter(nptr(a)));
-        let val: *mut PgNode = nptr(native_ast::target_expr(nptr(native_ast::nth(
-            args.cast_const(),
-            0,
-        ))));
+        let val: *mut PgNode = nptr(native_ast::target_expr(nptr(native_ast::nth(args.cast_const(), 0))));
         let vcopy: *mut PgNode = nptr(native_ast::copy(val.cast_const())?);
         let fcopy: *mut PgNode = nptr(native_ast::copy(aggfilter.cast_const())?);
         let ct = native_ast::expr_type(val.cast_const())? as u32;

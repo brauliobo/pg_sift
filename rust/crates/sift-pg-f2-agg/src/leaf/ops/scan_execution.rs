@@ -16,38 +16,18 @@ pub(crate) unsafe fn scan_open_bq(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut inp = [0u64; 1400];
-        let mut init = leaf::custom_scan::AggInputInitRel::new(
-            !sr.is_table,
-            inp.as_mut_ptr().cast(),
-            sr.host.cast(),
-        );
+        let mut init = leaf::custom_scan::AggInputInitRel::new(!sr.is_table, inp.as_mut_ptr().cast(), sr.host.cast());
         pg_try(|eb| init.call(eb))?;
         let sp = &*sr.spec;
         use leaf::preaggregate::{agg_bq_open, agg_bq_open_uncast};
         for (stage, open, output) in [
-            (
-                SAGG_STAGE_WHERE,
-                agg_bq_open as unsafe extern "C" fn(_, _, _, _, _, _, _) -> _,
-                &mut sr.bq,
-            ),
-            (
-                SAGG_STAGE_UNCAST_WHERE,
-                agg_bq_open_uncast,
-                &mut sr.bq_uncast,
-            ),
+            (SAGG_STAGE_WHERE, agg_bq_open as unsafe extern "C" fn(_, _, _, _, _, _, _) -> _, &mut sr.bq),
+            (SAGG_STAGE_UNCAST_WHERE, agg_bq_open_uncast, &mut sr.bq_uncast),
         ] {
             *stage_out = stage;
             let mut query = sp.vqual;
             pg_try(|eb| {
-                open(
-                    (&raw mut query).cast(),
-                    inp.as_mut_ptr().cast(),
-                    cb,
-                    ctx,
-                    sp.exec.cast(),
-                    sp.vqual_ordered,
-                    eb,
-                )
+                open((&raw mut query).cast(), inp.as_mut_ptr().cast(), cb, ctx, sp.exec.cast(), sp.vqual_ordered, eb)
             })?;
             *output = query;
         }
@@ -85,13 +65,7 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
     snap: *mut HostSnap,
     nkeys: c_int,
 ) -> Result<(*const c_void, *mut c_void), SiftError> {
-    let mut a = leaf::preaggregate::StageHasPending::new(
-        nkeys,
-        s.cast(),
-        heap.cast(),
-        index.cast(),
-        snap.cast(),
-    );
+    let mut a = leaf::preaggregate::StageHasPending::new(nkeys, s.cast(), heap.cast(), index.cast(), snap.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok((a.arg4.cast(), a.arg5.cast()))
 }

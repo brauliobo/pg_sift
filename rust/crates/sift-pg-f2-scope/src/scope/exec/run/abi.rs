@@ -1,4 +1,5 @@
 use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMetaC, SiftScopeMonthTableC};
+pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
 use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 use crate::f2::scope::common::{Datum, Oid, ScopeSpecInfo};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
@@ -9,25 +10,27 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
+pub use sift_f2_scope_store::exec_run_abi_types::{
+    CSiftScopeListCubeHdr, CSiftScopeListCubeKeyEntry, SCOPE_COL_HEAP, SCOPE_FCLAUSE_DIM_TAG_MASK,
+    SCOPE_FCLAUSE_DIST_DIM, SDFLT_IN_SET, SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS,
+    SIFT_SCOPE_KEY_REL_MAX_KEYS,
+};
 pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
-pub use sift_f2_scope_store::exec_run_abi_types::{CSiftScopeListCubeHdr, CSiftScopeListCubeKeyEntry, SCOPE_COL_HEAP, SCOPE_FCLAUSE_DIM_TAG_MASK, SCOPE_FCLAUSE_DIST_DIM, SDFLT_IN_SET, SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS, SIFT_SCOPE_KEY_REL_MAX_KEYS};
-pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
 pub const SCOPE_FCLAUSE_DIM_EQ_INT: i32 = 0x4000;
 pub const SCOPE_FCLAUSE_DIM_EQ_STR: i32 = 0x2000;
 pub use sift_scope_plan::plan_core::SCOPE_TOPK_MAX;
 pub const TOPK_KEY_LIMIT: u32 = sift_pg_agg_plan::plan::consts::SCOPE_TOPK_MAX_KEYS as u32;
 pub const SDFLT_EQ_STR: u8 = 1;
-pub use crate::f2::consts::{
-    SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_TOPK_PARTIAL,
-    SIFT_SCOPE_DELTA_ROOT_MAX, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS,
-    SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_NULL_FILTERED,
-};
-pub use crate::f2::scope::common::{SIFT_GONE_ABORT, SIFT_L2_HAS_TOPK, SIFT_SCOPE_MEMBERS_BATCH};
-pub use sift_scope_plan::spec::{SCOPE_COL_KEY, SCOPE_COL_KEYS, SCOPE_COL_MONTH};
 pub use crate::f2::consts::SIFT_SCOPE_TOPK_RINGS_CAP;
+pub use crate::f2::consts::{
+    SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_TOPK_PARTIAL, SIFT_SCOPE_DELTA_ROOT_MAX,
+    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_NULL_FILTERED,
+};
 pub use crate::f2::scope::common::{
     DIST_FALLBACK_MAX_MEMBERS, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
 };
+pub use crate::f2::scope::common::{SIFT_GONE_ABORT, SIFT_L2_HAS_TOPK, SIFT_SCOPE_MEMBERS_BATCH};
+pub use sift_scope_plan::spec::{SCOPE_COL_KEY, SCOPE_COL_KEYS, SCOPE_COL_MONTH};
 /// C-ABI mirror of `SiftScopeJoinKeys` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -264,11 +267,7 @@ pub struct CSiftF2ScopeCfg {
     pub run: *const c_void,
 }
 sift_pg_base::from_zeros!(CSiftF2ScopeCfg);
-pub unsafe fn read_spec_info(
-    sp_p: *const CScopeSpec,
-    sc_p: *const sift_abi::HostScope,
-    out: &mut ScopeSpecInfo,
-) {
+pub unsafe fn read_spec_info(sp_p: *const CScopeSpec, sc_p: *const sift_abi::HostScope, out: &mut ScopeSpecInfo) {
     // SAFETY: Caller guarantees `sp_p` and `sc_p` are valid when non-null.
     let Some(spec) = (unsafe { SpecView::from_ptr(sp_p) }) else {
         *out = ScopeSpecInfo::default();
@@ -281,9 +280,7 @@ pub unsafe fn read_spec_info(
     *out = spec.spec_info(sv.as_ref());
 }
 #[inline]
-pub unsafe fn flat_need(
-    q_p: *const crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds,
-) -> bool {
+pub unsafe fn flat_need(q_p: *const crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds) -> bool {
     // SAFETY: Caller guarantees `q_p` is valid when non-null.
     let Some(q) = (unsafe { q_p.as_ref() }) else {
         return false;
@@ -296,11 +293,7 @@ pub unsafe fn scope_input_layout(
     n_exprs: i32,
 ) -> sift_vec::scope_plan::spec_codec::ScopeInputLayout {
     let spec = SpecView::new(sp);
-    let n_sets = spec
-        .dim_filters()
-        .iter()
-        .filter(|f| f.op == SDFLT_IN_SET)
-        .count() as i32;
+    let n_sets = spec.dim_filters().iter().filter(|f| f.op == SDFLT_IN_SET).count() as i32;
     let mut n_dn = 0i32;
     let mut n_dfn = 0i32;
     let mut n_lkn = 0i32;
@@ -317,13 +310,9 @@ pub unsafe fn scope_input_layout(
         let njfr = unsafe { crate::scope::exec::run::pg::list_len(sp.join_filter_refs.cast()) };
         for r in 0..njfr {
             // SAFETY: `r < njfr`.
-            let (jk, _) = unsafe {
-                crate::scope::exec::run::pg::list_int_pair(sp.join_filter_refs.cast(), r)
-            };
+            let (jk, _) = unsafe { crate::scope::exec::run::pg::list_int_pair(sp.join_filter_refs.cast(), r) };
             if let Ok(jk_u) = usize::try_from(jk)
-                && dim_joins
-                    .get(jk_u)
-                    .is_some_and(|dj| dj.left && dj.nfilters > 0)
+                && dim_joins.get(jk_u).is_some_and(|dj| dj.left && dj.nfilters > 0)
             {
                 n_dfn += 1;
             }
@@ -381,11 +370,5 @@ pub unsafe fn scope_input_layout(
 }
 #[inline]
 pub const fn to_f2b_span(s: ScopeSpanC) -> crate::f2::scope::store::caches::CSiftScopeSpan {
-    crate::f2::scope::store::caches::CSiftScopeSpan {
-        all: s.all,
-        hi_open: s.hi_open,
-        pad: [0; 6],
-        lo: s.lo,
-        hi: s.hi,
-    }
+    crate::f2::scope::store::caches::CSiftScopeSpan { all: s.all, hi_open: s.hi_open, pad: [0; 6], lo: s.lo, hi: s.hi }
 }

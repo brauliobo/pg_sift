@@ -1,6 +1,4 @@
-use sift_f2_part::sec_comp::{
-    SIFT_SFBS_BLK_CACHE_MAX_BYTES, SfbsBlockCache, SfbsBlockKey, sfbs_blk_cache_budget,
-};
+use sift_f2_part::sec_comp::{SIFT_SFBS_BLK_CACHE_MAX_BYTES, SfbsBlockCache, SfbsBlockKey, sfbs_blk_cache_budget};
 
 fn key(rel_number: u32, part_gen: u64, blk_idx: u32) -> SfbsBlockKey {
     SfbsBlockKey {
@@ -26,10 +24,7 @@ fn sfbs_cache_budget_caps_and_disables_cleanly() {
     assert_eq!(sfbs_blk_cache_budget(16 * 1024 * 1024), 8 * 1024 * 1024);
     assert_eq!(sfbs_blk_cache_budget(32 * 1024 * 1024), 28 * 1024 * 1024);
     assert_eq!(SIFT_SFBS_BLK_CACHE_MAX_BYTES, 48 * 1024 * 1024);
-    assert_eq!(
-        sfbs_blk_cache_budget(64 * 1024 * 1024),
-        SIFT_SFBS_BLK_CACHE_MAX_BYTES
-    );
+    assert_eq!(sfbs_blk_cache_budget(64 * 1024 * 1024), SIFT_SFBS_BLK_CACHE_MAX_BYTES);
 }
 
 #[test]
@@ -67,12 +62,7 @@ fn sfbs_cache_respects_budget_zero_and_shrink() {
     let mut cache = SfbsBlockCache::new();
     let budget = 3 * 64;
     for b in 0..3 {
-        cache.insert(
-            key(1, 1, b),
-            101,
-            vec![b as u8; 64].into_boxed_slice(),
-            budget,
-        );
+        cache.insert(key(1, 1, b), 101, vec![b as u8; 64].into_boxed_slice(), budget);
     }
     assert_eq!(cache.len(), 3);
 
@@ -165,10 +155,7 @@ fn sfbs_cache_scan_resistant_repeated_320_over_256() {
         }
         assert!(cache.total_bytes() <= budget);
         if pass > 0 {
-            assert!(
-                *hits >= 240,
-                "pass {pass} hit rate too low: {hits}/{scan_blks} (< 75%)"
-            );
+            assert!(*hits >= 240, "pass {pass} hit rate too low: {hits}/{scan_blks} (< 75%)");
         }
     }
     // Pass 1 is cold (0 hits); passes 2..4 must sustain >= 75% (actually ~79.7%).
@@ -199,10 +186,7 @@ fn sfbs_cache_protects_hot_set_from_sequential_scan() {
     // Every hot block must survive the sequential scan.
     for b in 0..64u32 {
         let k = key(1, 1, b);
-        assert!(
-            cache.get_slice(&k, 0, &mut out, budget),
-            "hot block {b} was evicted by sequential scan"
-        );
+        assert!(cache.get_slice(&k, 0, &mut out, budget), "hot block {b} was evicted by sequential scan");
         assert_eq!(out, [(b as u8).wrapping_add(1); 4]);
     }
 }
@@ -264,11 +248,7 @@ fn mock_compress_quarter(raw: &[u8]) -> Option<Box<[u8]>> {
         return None;
     }
     let b = raw[0];
-    if raw.iter().all(|&x| x == b) {
-        Some(vec![b; raw.len() / 4].into_boxed_slice())
-    } else {
-        None
-    }
+    if raw.iter().all(|&x| x == b) { Some(vec![b; raw.len() / 4].into_boxed_slice()) } else { None }
 }
 
 fn mock_decompress_quarter(comp: &[u8], dst: &mut [u8]) -> bool {

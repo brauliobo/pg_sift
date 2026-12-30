@@ -1,13 +1,18 @@
 pub use crate::f2::consts::SIFT_SCOPE_SUB_LRU_SLOTS;
+pub use crate::f2::scope::store::common::CScopeChunkExtent;
 use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeHotSubKey};
 use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
-use crate::scope::store::{
-    CRelFileLocator, CScopeEmSpan, CScopePlaneSpan, SIFT_SCOPE_SECTIONS_CAP,
-};
+use crate::scope::store::{CRelFileLocator, CScopeEmSpan, CScopePlaneSpan, SIFT_SCOPE_SECTIONS_CAP};
 use core::ffi::c_void;
-pub use sift_f2_scope_store::store_chunk_tree_abi_types::{CScopeChunkTreeHdr, CScopePackedRange, CScopeStreamChunkPlan, CScopeSubChunk, CScopeSubIdxWin, CSiftScopeChunkStats, SIFT_SCOPE_IDX_WIN_LEN, SIFT_SCOPE_IDX_WIN_SLOTS, SIFT_SCOPE_OPT_INLINE_ENTS, SIFT_SCOPE_OPT_LRU_SLOTS, SIFT_SCOPE_OPT_MAX_CACHED_ENTS, SIFT_SCOPE_STREAM_COLD_BASE, SIFT_SCOPE_STREAM_COMPACT, SIFT_SCOPE_STREAM_DICT, SIFT_SCOPE_STREAM_DSET, SIFT_SCOPE_STREAM_EM, SIFT_SCOPE_STREAM_EM_RANGE, SIFT_SCOPE_STREAM_HOT_BASE, SIFT_SCOPE_STREAM_HOT_HDR, SIFT_SCOPE_STREAM_LAZY_GROUPS, SIFT_SCOPE_STREAM_MONTHMAP, SIFT_SCOPE_STREAM_OPT_DIR, SIFT_SCOPE_STREAM_ROUTE};
-pub use crate::f2::scope::store::common::CScopeChunkExtent;
+pub use sift_f2_scope_store::store_chunk_tree_abi_types::{
+    CScopeChunkTreeHdr, CScopePackedRange, CScopeStreamChunkPlan, CScopeSubChunk, CScopeSubIdxWin,
+    CSiftScopeChunkStats, SIFT_SCOPE_IDX_WIN_LEN, SIFT_SCOPE_IDX_WIN_SLOTS, SIFT_SCOPE_OPT_INLINE_ENTS,
+    SIFT_SCOPE_OPT_LRU_SLOTS, SIFT_SCOPE_OPT_MAX_CACHED_ENTS, SIFT_SCOPE_STREAM_COLD_BASE, SIFT_SCOPE_STREAM_COMPACT,
+    SIFT_SCOPE_STREAM_DICT, SIFT_SCOPE_STREAM_DSET, SIFT_SCOPE_STREAM_EM, SIFT_SCOPE_STREAM_EM_RANGE,
+    SIFT_SCOPE_STREAM_HOT_BASE, SIFT_SCOPE_STREAM_HOT_HDR, SIFT_SCOPE_STREAM_LAZY_GROUPS, SIFT_SCOPE_STREAM_MONTHMAP,
+    SIFT_SCOPE_STREAM_OPT_DIR, SIFT_SCOPE_STREAM_ROUTE,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeSubIndexPatch {
@@ -18,12 +23,7 @@ pub struct CScopeSubIndexPatch {
 }
 impl Default for CScopeSubIndexPatch {
     fn default() -> Self {
-        Self {
-            idx_off: 0,
-            nsub: 0,
-            pad: 0,
-            index: core::ptr::null_mut(),
-        }
+        Self { idx_off: 0, nsub: 0, pad: 0, index: core::ptr::null_mut() }
     }
 }
 #[repr(C)]
@@ -187,13 +187,7 @@ pub(crate) fn compute_sub_key(
     stream: u32,
     sub: u32,
 ) -> CScopeHotSubKey {
-    let mut key = CScopeHotSubKey {
-        locator: r.locator,
-        pad: 0,
-        chunk_gen: part_gen,
-        stream_id: stream,
-        sub_idx: sub,
-    };
+    let mut key = CScopeHotSubKey { locator: r.locator, pad: 0, chunk_gen: part_gen, stream_id: stream, sub_idx: sub };
     if (off & crate::scope::store::SIFT_SCOPE_EXTENT_BIT) != 0 {
         let slot = ((off & !crate::scope::store::SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
         if slot < r.nextents && !r.extents.is_null() {

@@ -6,8 +6,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_CASE, EK_COALESCE, EK_JSONEXPR, EK_MINMAX, EK_OP,
-    EK_ROWCMP, EK_VAR, F_JSONB_EXISTS, PgAstHost, PgPtr,
+    EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_CASE, EK_COALESCE, EK_JSONEXPR, EK_MINMAX, EK_OP, EK_ROWCMP, EK_VAR,
+    F_JSONB_EXISTS, PgAstHost, PgPtr,
 };
 use crate::pipe::{mode_keeps_fact, mode_preserves_dim};
 
@@ -88,19 +88,12 @@ pub trait JsonOrderHost: PgAstHost {
     fn coalesce_first(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err>;
     fn rowcompare_firsts(&mut self, n: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err>;
     fn jsonexpr_formatted(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err>;
-    fn expr_direct_children(
-        &mut self,
-        n: PgPtr,
-    ) -> Result<sift_host::StackVec<PgPtr, 16>, Self::Err>;
+    fn expr_direct_children(&mut self, n: PgPtr) -> Result<sift_host::StackVec<PgPtr, 16>, Self::Err>;
 
     fn contain_leaked_vars(&mut self, n: PgPtr) -> Result<bool, Self::Err>;
     fn contain_subplans(&mut self, n: PgPtr) -> Result<bool, Self::Err>;
     fn clause_cost(&mut self, p: PgPtr, ri: PgPtr) -> Result<f64, Self::Err>;
-    fn ri_info(
-        &mut self,
-        p: PgPtr,
-        ri: PgPtr,
-    ) -> Result<(bool, PgPtr, PgPtr, bool, bool), Self::Err>;
+    fn ri_info(&mut self, p: PgPtr, ri: PgPtr) -> Result<(bool, PgPtr, PgPtr, bool, bool), Self::Err>;
     fn plan_json_vars(&mut self, p: PgPtr, clause: PgPtr) -> Result<PgPtr, Self::Err>;
     fn rows_extra_safe(&mut self, p: PgPtr, has_casts: bool) -> Result<bool, Self::Err>;
 }
@@ -115,13 +108,7 @@ struct ReadAcc {
 
 impl ReadAcc {
     fn plain() -> Self {
-        Self {
-            leaves: BTreeSet::new(),
-            inputs: false,
-            rcols: false,
-            ints: 0,
-            guarded: false,
-        }
+        Self { leaves: BTreeSet::new(), inputs: false, rcols: false, ints: 0, guarded: false }
     }
 }
 
@@ -224,20 +211,10 @@ fn guarded_reads<H: JsonOrderHost>(
     if leaf < 0 {
         return Ok(());
     }
-    let mut g = ReadAcc {
-        leaves: BTreeSet::new(),
-        inputs: r.inputs,
-        rcols: r.rcols,
-        ints: r.ints,
-        guarded: false,
-    };
+    let mut g = ReadAcc { leaves: BTreeSet::new(), inputs: r.inputs, rcols: r.rcols, ints: r.ints, guarded: false };
     always_reads(h, p, ext_nrcol, n, &mut g)?;
     for m in g.leaves {
-        let mapped = if r.inputs {
-            input_leaf(h, p, r.ints, m)?
-        } else {
-            m
-        };
+        let mapped = if r.inputs { input_leaf(h, p, r.ints, m)? } else { m };
         if mapped == leaf {
             r.leaves.insert(m);
             r.guarded = true;
@@ -359,11 +336,7 @@ fn filter_is_presence<H: JsonOrderHost>(
     Ok(leaf >= 0 && own.contains(&leaf))
 }
 
-fn filter_quiet<H: JsonOrderHost>(
-    h: &mut H,
-    m: &JsonOrderPlanMeta,
-    fclause: i32,
-) -> Result<bool, H::Err> {
+fn filter_quiet<H: JsonOrderHost>(h: &mut H, m: &JsonOrderPlanMeta, fclause: i32) -> Result<bool, H::Err> {
     let f = h.list_nth(m.filter_list, (fclause - 1) as usize)?;
     if h.contain_leaked_vars(f)? {
         return Ok(false);
@@ -472,16 +445,8 @@ fn jexpr_lazy_ok<H: JsonOrderHost>(
     m: &JsonOrderPlanMeta,
     skipped: &BTreeSet<i32>,
 ) -> Result<bool, H::Err> {
-    let ok_fmt = if m.ext_unnest {
-        m.ext_row_tests && m.tests_raise_in_groups
-    } else {
-        m.raise_in_groups
-    };
-    if !ok_fmt
-        || m.rows_mode
-        || h.contain_leaked_vars(m.ext_jexpr)?
-        || h.contain_subplans(m.ext_jexpr)?
-    {
+    let ok_fmt = if m.ext_unnest { m.ext_row_tests && m.tests_raise_in_groups } else { m.raise_in_groups };
+    if !ok_fmt || m.rows_mode || h.contain_leaked_vars(m.ext_jexpr)? || h.contain_subplans(m.ext_jexpr)? {
         return Ok(false);
     }
     let mut lazy = BTreeSet::new();
@@ -505,14 +470,8 @@ fn join_exprs_computed<H: JsonOrderHost>(
         if !h.expr_short_circuits(e)? {
             continue;
         }
-        let mut all = ReadAcc {
-            rcols: true,
-            ..ReadAcc::plain()
-        };
-        let mut alw = ReadAcc {
-            rcols: true,
-            ..ReadAcc::plain()
-        };
+        let mut all = ReadAcc { rcols: true, ..ReadAcc::plain() };
+        let mut alw = ReadAcc { rcols: true, ..ReadAcc::plain() };
         expr_leaves_acc(h, p, m.ext_nrcol, e, &mut all)?;
         always_reads(h, p, m.ext_nrcol, e, &mut alw)?;
         if !all.leaves.is_subset(&alw.leaves) {
@@ -525,11 +484,7 @@ fn join_exprs_computed<H: JsonOrderHost>(
     Ok(false)
 }
 
-fn conversions<H: JsonOrderHost>(
-    h: &mut H,
-    p: PgPtr,
-    reads: &BTreeSet<i32>,
-) -> Result<BTreeSet<i32>, H::Err> {
+fn conversions<H: JsonOrderHost>(h: &mut H, p: PgPtr, reads: &BTreeSet<i32>) -> Result<BTreeSet<i32>, H::Err> {
     let mut out = BTreeSet::new();
     for &r in reads {
         if r < SIFT_AGG_JVIRT_SPAN {
@@ -623,20 +578,11 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
         for item in h.list_items(m.pgexpr_list)? {
             let expr = h.list_nth(item, 0)?;
             let ints = h.list_nth(item, 1)?;
-            let mut alw = ReadAcc {
-                inputs: true,
-                ints,
-                ..ReadAcc::plain()
-            };
+            let mut alw = ReadAcc { inputs: true, ints, ..ReadAcc::plain() };
             always_reads(h, p, m.ext_nrcol, expr, &mut alw)?;
             guarded |= alw.guarded;
             let iv = h.list_ints(ints)?;
-            for (k, chunk) in iv
-                .get(1..)
-                .unwrap_or(&[])
-                .chunks_exact(SIFT_AGG_PGX_INTS)
-                .enumerate()
-            {
+            for (k, chunk) in iv.get(1..).unwrap_or(&[]).chunks_exact(SIFT_AGG_PGX_INTS).enumerate() {
                 let in_idx = 1 + k as i32;
                 let rd = input_leaf(h, p, ints, in_idx)?;
                 let typid = chunk[1] as u32;
@@ -644,10 +590,7 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
                 if rd >= 0 && !(pass == 0 && !every) {
                     if pass == 0 {
                         made.push((rd, typid));
-                    } else if !every
-                        && !made.contains(&(rd, typid))
-                        && h.expr_short_circuits(expr)?
-                    {
+                    } else if !every && !made.contains(&(rd, typid)) && h.expr_short_circuits(expr)? {
                         computed = true;
                     }
                     other.insert(rd);
@@ -748,11 +691,7 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
         } else {
             let mut held = casts.is_empty()
                 && !m.xseed_has_resid
-                && if m.xseed_row_tests {
-                    m.tests_raise_in_groups
-                } else {
-                    m.unnest_raise_rows
-                };
+                && if m.xseed_row_tests { m.tests_raise_in_groups } else { m.unnest_raise_rows };
             if !m.xseed_row_tests {
                 for d in 0..m.xseed_ndims {
                     let md = h.xseed_dim_mode(p, d)?;
@@ -796,8 +735,7 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
         }
     }
     if casts.is_empty() {
-        return Ok(other.is_empty()
-            || (!filtered && !computed && (m.vqual_list == 0 || m.raise_after_quals)));
+        return Ok(other.is_empty() || (!filtered && !computed && (m.vqual_list == 0 || m.raise_after_quals)));
     }
     if filtered || computed || m.has_text {
         return Ok(false);
@@ -835,8 +773,7 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
         if !fl.is_disjoint(&cast_leaves) {
             return Ok(false);
         }
-        let reads_else =
-            |rd: i32, t: u32, want: u32| rd >= 0 && cast_leaves.contains(&rd) && t != want;
+        let reads_else = |rd: i32, t: u32, want: u32| rd >= 0 && cast_leaves.contains(&rd) && t != want;
         for i in 0..m.nkeys {
             let (rd, t) = h.key_read_info(p, i)?;
             if reads_else(rd, t, want_t) {
@@ -845,9 +782,7 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
         }
         for a in 0..m.naggs {
             let ai = h.agg_read_info(p, a)?;
-            if reads_else(ai.arg_read, ai.arg_typid, want_t)
-                || reads_else(ai.arg2_read, ai.arg2_typid, want_t)
-            {
+            if reads_else(ai.arg_read, ai.arg_typid, want_t) || reads_else(ai.arg2_read, ai.arg2_typid, want_t) {
                 return Ok(false);
             }
             for c in 0..ai.nxcols {

@@ -1,6 +1,5 @@
 use crate::abi::bm::{
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
-    sift_r3_si_init,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_si_init,
 };
 use crate::common::host_out;
 use crate::common::{check_host_st, zero_si};
@@ -8,12 +7,11 @@ use crate::core::SIFT_COL_UNIT_MAX_ROWS;
 use crate::pagg::read::sift_cpagg_elem_cube;
 use crate::pagg::types::SiftCAggC;
 use crate::seg::net::{
-    NET_MAGIC, NET_NONE, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC, col_nwords, live_dead_impl,
-    net_agg_impl, net_blob_impl, net_has_impl, net_schema_ok, net_unit, put_agg, seg_net,
+    NET_MAGIC, NET_NONE, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC, col_nwords, live_dead_impl, net_agg_impl,
+    net_blob_impl, net_has_impl, net_schema_ok, net_unit, put_agg, seg_net,
 };
 use crate::seg::{
-    SEGMENT_PAGE_PAYLOAD_BYTES, SiftColSegmentC, payload_bytes, payload_pages, seg_corrupt,
-    sift_r3_make_stringinfo,
+    SEGMENT_PAGE_PAYLOAD_BYTES, SiftColSegmentC, payload_bytes, payload_pages, seg_corrupt, sift_r3_make_stringinfo,
 };
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_free, si_append, si_reset};
@@ -78,12 +76,9 @@ pub(crate) unsafe fn sift_rs_cseg_net_rollup(
                 *out = ptr::null();
                 return Ok(());
             }
-            let r =
-                sift_cpagg_elem_cube((*seg).schema, opt_slice(e, elen as usize), elen, list, len);
+            let r = sift_cpagg_elem_cube((*seg).schema, opt_slice(e, elen as usize), elen, list, len);
             if *len == u32::MAX {
-                return Err(seg_corrupt(format!(
-                    "The net rollups of unit {u} do not decode."
-                )));
+                return Err(seg_corrupt(format!("The net rollups of unit {u} do not decode.")));
             }
             *out = r;
             Ok(())
@@ -104,10 +99,7 @@ pub(crate) unsafe fn sift_rs_cseg_net_agg(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_cseg_net_uncovered(
-    seg: *mut SiftColSegmentC,
-    out: &mut u32,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_cseg_net_uncovered(seg: *mut SiftColSegmentC, out: &mut u32) -> Result<(), SiftError> {
     unsafe {
         let nsb = (*seg).nsb;
         let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
@@ -122,10 +114,7 @@ pub(crate) unsafe fn sift_rs_cseg_net_uncovered(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cseg_net_due(
-    seg: *mut SiftColSegmentC,
-    out: *mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cseg_net_due(seg: *mut SiftColSegmentC, out: *mut bool) -> Result<(), SiftError> {
     unsafe {
         if !net_schema_ok(&*seg) {
             *out = false;
@@ -195,15 +184,7 @@ pub unsafe fn sift_rs_cseg_net_build(
                 si_reset((&raw mut ecube).cast());
                 let ok_res = {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                    net_unit(
-                        seg,
-                        u as u32,
-                        live.as_ptr(),
-                        ndead,
-                        &mut cube,
-                        &mut ecube,
-                        &mut ua,
-                    )
+                    net_unit(seg, u as u32, live.as_ptr(), ndead, &mut cube, &mut ecube, &mut ua)
                 };
                 let reset_st = sift_r3_mcxt_reset(cx, &mut eb);
                 let ok = ok_res?;
@@ -215,16 +196,11 @@ pub unsafe fn sift_rs_cseg_net_build(
                 units[u].len[0] = cube.len as u32;
                 units[u].len[1] = ecube.len as u32;
                 if cube.len > 0 {
-                    blobs.extend_from_slice(crate::guard::opt_slice(
-                        cube.data.cast::<u8>(),
-                        cube.len.max(0) as usize,
-                    ));
+                    blobs.extend_from_slice(crate::guard::opt_slice(cube.data.cast::<u8>(), cube.len.max(0) as usize));
                 }
                 if ecube.len > 0 {
-                    blobs.extend_from_slice(crate::guard::opt_slice(
-                        ecube.data.cast::<u8>(),
-                        ecube.len.max(0) as usize,
-                    ));
+                    blobs
+                        .extend_from_slice(crate::guard::opt_slice(ecube.data.cast::<u8>(), ecube.len.max(0) as usize));
                 }
                 for (c, uac) in ua.iter().enumerate().take(ncols) {
                     aggs[c * nsb + u] = put_agg(uac);
@@ -270,11 +246,7 @@ pub unsafe fn sift_rs_cseg_net_build(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cseg_net_finish(
-    net: *mut StringInfoDataC,
-    at: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_cseg_net_finish(net: *mut StringInfoDataC, at: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let cur_len = (*net).len as u64;
@@ -297,11 +269,7 @@ pub unsafe fn sift_rs_cseg_net_finish(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_cseg_net_pages(
-    seg: *mut SiftColSegmentC,
-    at: &mut u64,
-    out: *mut u32,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cseg_net_pages(seg: *mut SiftColSegmentC, at: &mut u64, out: *mut u32) -> Result<(), SiftError> {
     unsafe {
         let n = seg_net(seg)?;
         let npages = (*seg).sr.npages;
@@ -354,9 +322,7 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
                         || crate::guard::opt_slice(b, blen as usize)
                             == crate::guard::opt_slice(cube.data.cast::<u8>(), blen as usize));
                 if !cube_same {
-                    return Err(seg_corrupt(format!(
-                        "The net cube of unit {u} differs from its live rows."
-                    )));
+                    return Err(seg_corrupt(format!("The net cube of unit {u} differs from its live rows.")));
                 }
                 let b = net_blob_impl(seg, u, 1, &mut blen)?;
                 let ecube_same = blen == (ecube.len as u32)
@@ -364,9 +330,7 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
                         || crate::guard::opt_slice(b, blen as usize)
                             == crate::guard::opt_slice(ecube.data.cast::<u8>(), blen as usize));
                 if !ecube_same {
-                    return Err(seg_corrupt(format!(
-                        "The net rollups of unit {u} differ from its live rows."
-                    )));
+                    return Err(seg_corrupt(format!("The net rollups of unit {u} differ from its live rows.")));
                 }
                 for (c, uac) in ua.iter().enumerate().take(ncols) {
                     let mut have = SiftCAggC::default();

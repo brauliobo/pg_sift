@@ -1,8 +1,8 @@
 use super::col_delta_types::{
-    CSiftCell, CSiftColDeltaCol, CSiftColDeltaPatch, CSiftColDeltaTarget, SIFT_CDCOL_IS_NULL,
-    SIFT_CDCOL_KEY_ABSENT, SIFT_CDENT_FLAG_NOOP, SIFT_CDENT_FLAG_SUBXID, SIFT_CELL_F8,
-    SIFT_CELL_INT, SIFT_COL_DELTA_MAX_COLS_PER_REC, SIFT_COL_DELTA_MAX_REC_BYTES, col_kind,
-    hdr_tid, sift_col_delta_decode_col, sift_col_delta_encode, sift_col_delta_stage_book,
+    CSiftCell, CSiftColDeltaCol, CSiftColDeltaPatch, CSiftColDeltaTarget, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT,
+    SIFT_CDENT_FLAG_NOOP, SIFT_CDENT_FLAG_SUBXID, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_COL_DELTA_MAX_COLS_PER_REC,
+    SIFT_COL_DELTA_MAX_REC_BYTES, col_kind, hdr_tid, sift_col_delta_decode_col, sift_col_delta_encode,
+    sift_col_delta_stage_book,
 };
 pub use super::col_delta_types::{CSiftColDeltaStage, CSiftStageColDelta};
 use crate::c::{sift_host_alloc, sift_host_free};
@@ -13,11 +13,7 @@ use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 fn col_of_patch(p: &CSiftColDeltaPatch) -> CSiftColDeltaCol {
     let kind = col_kind(p.flags);
     let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
-    let mut cell = CSiftCell {
-        isnull,
-        tag: p.tag,
-        ..CSiftCell::default()
-    };
+    let mut cell = CSiftCell { isnull, tag: p.tag, ..CSiftCell::default() };
     if !isnull {
         if kind == SIFT_CELL_INT {
             cell.i = p.val_bits as i64;
@@ -73,10 +69,7 @@ pub unsafe extern "C" fn sift_col_delta_merge_records(
         );
         let mut x = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
         let mut y = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
-        let (Some(nx), Some(ny)) = (
-            decode_record_columns(first, &mut x),
-            decode_record_columns(second, &mut y),
-        ) else {
+        let (Some(nx), Some(ny)) = (decode_record_columns(first, &mut x), decode_record_columns(second, &mut y)) else {
             return 0;
         };
         let mut merged = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
@@ -107,16 +100,7 @@ pub unsafe extern "C" fn sift_col_delta_merge_records(
         let flags = ((a.flags | b.flags) & !(SIFT_CDENT_FLAG_NOOP | SIFT_CDENT_FLAG_SUBXID))
             | if n == 0 { SIFT_CDENT_FLAG_NOOP } else { 0 }
             | (b.flags & SIFT_CDENT_FLAG_SUBXID);
-        sift_col_delta_encode(
-            dst,
-            cap,
-            &target,
-            b.xmin,
-            b.cid,
-            flags,
-            merged.as_ptr(),
-            n as i32,
-        )
+        sift_col_delta_encode(dst, cap, &target, b.xmin, b.cid, flags, merged.as_ptr(), n as i32)
     }
 }
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
@@ -139,10 +123,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
         }
         let total = stage.n as usize;
         let mut ord: Vec<StageOrder> = Vec::with_capacity(total);
-        for (i, it) in sift_pg_base::guard::opt_slice(stage.items, total)
-            .iter()
-            .enumerate()
-        {
+        for (i, it) in sift_pg_base::guard::opt_slice(stage.items, total).iter().enumerate() {
             if !it.rec.is_null() {
                 let h = ptr::read_unaligned(it.rec.cast::<SiftColDeltaEntryHdr>());
                 ord.push(StageOrder {
@@ -184,15 +165,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
                     continue;
                 }
                 let mut eb = SiftErrBuf::default();
-                let copy = sift_host_alloc(
-                    stage.records,
-                    ptr::null_mut(),
-                    n as usize,
-                    1,
-                    false,
-                    &mut eb,
-                )
-                .cast::<u8>();
+                let copy = sift_host_alloc(stage.records, ptr::null_mut(), n as usize, 1, false, &mut eb).cast::<u8>();
                 if copy.is_null() {
                     continue;
                 }
@@ -212,12 +185,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
                     if mg_j > pi.manifest_gen {
                         pi.manifest_gen = mg_j;
                     }
-                    sift_col_delta_stage_book(
-                        stage,
-                        stage.items.add(cur.at),
-                        -i64::from(gone.rec_bytes),
-                        -1,
-                    );
+                    sift_col_delta_stage_book(stage, stage.items.add(cur.at), -i64::from(gone.rec_bytes), -1);
                     sift_host_free(rec_j);
                     (*stage.items.add(cur.at)).rec = ptr::null_mut();
                 }

@@ -1,8 +1,5 @@
 use super::*;
-pub(super) fn p1_summary_observe_rowbuf_impl(
-    sum: &mut CP1WorkerSummary,
-    rb: &CRowBuf,
-) -> Result<(), SiftError> {
+pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CRowBuf) -> Result<(), SiftError> {
     unsafe {
         if rb.n == 0 {
             return Ok(());
@@ -16,25 +13,13 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                     let cs = &mut *sum.cols.add(c);
                     let nv = rowbuf_values(rb, c);
                     let nu_p = *rb.isnull.add(c);
-                    let tg_p = if rb.tag.is_null() {
-                        ptr::null()
-                    } else {
-                        *rb.tag.add(c)
-                    };
+                    let tg_p = if rb.tag.is_null() { ptr::null() } else { *rb.tag.add(c) };
                     let kl = !f.key_leaf.is_null() && *f.key_leaf.add(c);
                     (
                         cs,
                         nv,
-                        if nu_p.is_null() {
-                            None
-                        } else {
-                            Some(raw_slice(nu_p, nv as usize))
-                        },
-                        if tg_p.is_null() {
-                            None
-                        } else {
-                            Some(raw_slice(tg_p, nv as usize))
-                        },
+                        if nu_p.is_null() { None } else { Some(raw_slice(nu_p, nv as usize)) },
+                        if tg_p.is_null() { None } else { Some(raw_slice(tg_p, nv as usize)) },
                         kl,
                     )
                 };
@@ -78,10 +63,8 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                     cs.int_max = imax;
                     cs.distinct_est_hll = hll;
                 } else if cs.kind == (SIFT_CELL_F8 as u8) {
-                    let (fv, samp) = (
-                        raw_slice(*rb.f.add(c), nv as usize),
-                        raw_slice_mut(cs.f8_samp, cs.sample_cap as usize),
-                    );
+                    let (fv, samp) =
+                        (raw_slice(*rb.f.add(c), nv as usize), raw_slice_mut(cs.f8_samp, cs.sample_cap as usize));
                     observe_f8_reservoir(
                         fv,
                         isnull_opt,
@@ -94,18 +77,11 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                         &mut sum.prng_state,
                     );
                 } else {
-                    let (sv, slen) = (
-                        raw_slice(*rb.s.add(c), nv as usize),
-                        raw_slice(*rb.slen.add(c), nv as usize),
-                    );
+                    let (sv, slen) = (raw_slice(*rb.s.add(c), nv as usize), raw_slice(*rb.slen.add(c), nv as usize));
                     let mut track_dict = !cs.dict_overflow && cs.hint == SIFT_CHINT_AUTO;
                     let mut step = if track_dict { 1 } else { (nv / 64).max(1) };
-                    let mut samp_mask = if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap
-                    {
-                        1023u32
-                    } else {
-                        15u32
-                    };
+                    let mut samp_mask =
+                        if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap { 1023u32 } else { 15u32 };
                     let mut fast = [-1i32; P1_FAST_SLOTS];
                     let use_fast = track_dict && nv >= 32;
                     let mut last_id = -1i32;
@@ -125,30 +101,20 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                                 let hit_mru = last_id >= 0
                                     && last_len == len
                                     && (len == 0
-                                        || raw_slice(
-                                            ddata.add(last_off as usize).cast::<u8>(),
-                                            len as usize,
-                                        ) == s_sl);
+                                        || raw_slice(ddata.add(last_off as usize).cast::<u8>(), len as usize) == s_sl);
                                 if hit_mru {
                                     *cs.dict_freq.add(last_id as usize) += 1;
                                 } else {
-                                    let slot = if use_fast {
-                                        p1_fast_str_slot(s, len)
-                                    } else {
-                                        0
-                                    };
+                                    let slot = if use_fast { p1_fast_str_slot(s, len) } else { 0 };
                                     let fid = if use_fast { fast[slot] } else { -1 };
                                     let hit_fast = fid >= 0 && {
                                         let flen = *cs.dict_len.add(fid as usize);
                                         flen == len
-                                                && (len == 0
-                                                    || raw_slice(
-                                                        ddata
-                                                            .add(*cs.dict_off.add(fid as usize)
-                                                                as usize)
-                                                            .cast::<u8>(),
-                                                        len as usize,
-                                                    ) == s_sl)
+                                            && (len == 0
+                                                || raw_slice(
+                                                    ddata.add(*cs.dict_off.add(fid as usize) as usize).cast::<u8>(),
+                                                    len as usize,
+                                                ) == s_sl)
                                     };
                                     if hit_fast {
                                         *cs.dict_freq.add(fid as usize) += 1;
@@ -158,14 +124,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                                     } else {
                                         let h = sift_host_hash_bytes(s.cast::<u8>(), len as usize);
                                         let mut is_new = false;
-                                        let id = dict_set_insert_id(
-                                            cs,
-                                            s,
-                                            len,
-                                            h,
-                                            1,
-                                            Some(&mut is_new),
-                                        )?;
+                                        let id = dict_set_insert_id(cs, s, len, h, 1, Some(&mut is_new))?;
                                         if is_new || cs.dict_overflow {
                                             hll_add(
                                                 &mut cs.distinct_est_hll,
@@ -188,10 +147,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                                 }
                             } else {
                                 let h = sift_host_hash_bytes(s.cast::<u8>(), len as usize);
-                                hll_add(
-                                    &mut cs.distinct_est_hll,
-                                    fmix64(((h as u64) << 32) | (len as u64)),
-                                );
+                                hll_add(&mut cs.distinct_est_hll, fmix64(((h as u64) << 32) | (len as u64)));
                             }
                             if cs.sample_cap > 0 && (step > 1 || (i & samp_mask) == 0) {
                                 let tg = tag_opt.map_or(0, |t| t[iu]);
@@ -207,13 +163,10 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
             }
             if !sum.preagg_rb.is_null() {
                 let prb = &mut *sum.preagg_rb;
-                if (prb.n as u32) < sum.preagg_cap && (prb.mem_bytes as usize) < sum.preagg_mem_cap
-                {
+                if (prb.n as u32) < sum.preagg_cap && (prb.mem_bytes as usize) < sum.preagg_mem_cap {
                     let step = (rb.n / 64).max(1) as usize;
                     for r in (0..rb.n).step_by(step) {
-                        if (prb.n as u32) >= sum.preagg_cap
-                            || (prb.mem_bytes as usize) >= sum.preagg_mem_cap
-                        {
+                        if (prb.n as u32) >= sum.preagg_cap || (prb.mem_bytes as usize) >= sum.preagg_mem_cap {
                             break;
                         }
                         sift_r3_rowbuf_copy_row(prb, rb, r, FROZEN_TRANSACTION_ID, 0, 0)?;
@@ -226,16 +179,8 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
         res
     }
 }
-pub(super) fn p1_summary_serialize_impl(
-    sum: &CP1WorkerSummary,
-) -> Result<(*mut u8, usize), SiftError> {
-    let mut buf = CStringInfoData {
-        data: ptr::null_mut(),
-        len: 0,
-        maxlen: 0,
-        cursor: 0,
-        pad: 0,
-    };
+pub(super) fn p1_summary_serialize_impl(sum: &CP1WorkerSummary) -> Result<(*mut u8, usize), SiftError> {
+    let mut buf = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     sb_init(&mut buf)?;
     let res: Result<(), SiftError> = (|| {
         sb_append(&mut buf, &P1_SUM_MAGIC.to_ne_bytes())?;
@@ -256,45 +201,27 @@ pub(super) fn p1_summary_serialize_impl(
             sb_append(&mut buf, &cs.int_min.to_ne_bytes())?;
             sb_append(&mut buf, &cs.int_max.to_ne_bytes())?;
             if !cs.int_overflow && cs.int_ndist > 0 {
-                sb_append_raw(
-                    &mut buf,
-                    cs.int_seen.as_ptr().cast::<u8>(),
-                    (cs.int_ndist as usize) * 8,
-                )?;
+                sb_append_raw(&mut buf, cs.int_seen.as_ptr().cast::<u8>(), (cs.int_ndist as usize) * 8)?;
             }
             sb_append(&mut buf, &cs.non_null_count.to_ne_bytes())?;
             sb_append(&mut buf, &cs.total_str_bytes.to_ne_bytes())?;
             sb_append_raw(&mut buf, cs.distinct_est_hll.as_ptr().cast::<u8>(), 64 * 8)?;
             let dn = if cs.dict_overflow { 0 } else { cs.dict_n };
-            let dbytes = if cs.dict_overflow {
-                0
-            } else {
-                cs.dict_bytes.len as u32
-            };
+            let dbytes = if cs.dict_overflow { 0 } else { cs.dict_bytes.len as u32 };
             sb_append(&mut buf, &dn.to_ne_bytes())?;
             sb_append(&mut buf, &dbytes.to_ne_bytes())?;
             if !cs.dict_overflow && cs.dict_n > 0 {
                 sb_append_raw(&mut buf, cs.dict_off.cast::<u8>(), (cs.dict_n as usize) * 4)?;
                 sb_append_raw(&mut buf, cs.dict_len.cast::<u8>(), (cs.dict_n as usize) * 4)?;
-                sb_append_raw(
-                    &mut buf,
-                    cs.dict_freq.cast::<u8>(),
-                    (cs.dict_n as usize) * 8,
-                )?;
+                sb_append_raw(&mut buf, cs.dict_freq.cast::<u8>(), (cs.dict_n as usize) * 8)?;
                 if cs.dict_bytes.len > 0 {
-                    sb_append_raw(
-                        &mut buf,
-                        cs.dict_bytes.data.cast::<u8>(),
-                        cs.dict_bytes.len as usize,
-                    )?;
+                    sb_append_raw(&mut buf, cs.dict_bytes.data.cast::<u8>(), cs.dict_bytes.len as usize)?;
                 }
             }
             sb_append(&mut buf, &cs.nsamples.to_ne_bytes())?;
             if cs.kind == (SIFT_CELL_STR as u8) && cs.nsamples > 0 {
                 for (i, &sl) in
-                    unsafe { sift_pg_base::guard::opt_slice(cs.str_samp_len, cs.nsamples as usize) }
-                        .iter()
-                        .enumerate()
+                    unsafe { sift_pg_base::guard::opt_slice(cs.str_samp_len, cs.nsamples as usize) }.iter().enumerate()
                 {
                     let tg = unsafe { *cs.str_samp_tag.add(i) };
                     sb_append(&mut buf, &sl.to_ne_bytes())?;
@@ -305,11 +232,7 @@ pub(super) fn p1_summary_serialize_impl(
                     }
                 }
             } else if cs.kind == (SIFT_CELL_F8 as u8) && cs.nsamples > 0 {
-                sb_append_raw(
-                    &mut buf,
-                    cs.f8_samp.cast::<u8>(),
-                    (cs.nsamples as usize) * 8,
-                )?;
+                sb_append_raw(&mut buf, cs.f8_samp.cast::<u8>(), (cs.nsamples as usize) * 8)?;
             }
         }
         Ok(())
@@ -320,12 +243,7 @@ pub(super) fn p1_summary_serialize_impl(
     }
     Ok((buf.data.cast(), buf.len as usize))
 }
-pub(crate) fn rd_bytes(
-    p: &mut *const u8,
-    end: *const u8,
-    dst: *mut u8,
-    n: usize,
-) -> Result<(), SiftError> {
+pub(crate) fn rd_bytes(p: &mut *const u8, end: *const u8, dst: *mut u8, n: usize) -> Result<(), SiftError> {
     if (end as usize).saturating_sub(*p as usize) < n {
         return Err(invalid_err("sift: p1 summary truncated"));
     }

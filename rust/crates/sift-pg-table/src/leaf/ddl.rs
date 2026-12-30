@@ -2,9 +2,7 @@ use crate::am::router::sift_tbl_forget_catalogs;
 use crate::am::utility_pg::sift_tbl_rewrite_source;
 use crate::am::vac::fold_col_deltas_res;
 use crate::am::wal::check_publication_res;
-use crate::common::{
-    CSiftF2ColMap, INVALID_BLOCK_NUMBER, TABLE_ERR_INVALID_PARAM, cstr_str, raise_pg_err,
-};
+use crate::common::{CSiftF2ColMap, INVALID_BLOCK_NUMBER, TABLE_ERR_INVALID_PARAM, cstr_str, raise_pg_err};
 use crate::f2::ddl::sift_rs_tbl_f2_schema_identities;
 use crate::f2::defaults_paths::{
     sift_rs_tbl_f2_add_path_leaves, sift_rs_tbl_f2_check_ncols, sift_rs_tbl_f2_declared_paths,
@@ -13,8 +11,8 @@ use crate::f2::defaults_paths::{
 use crate::f2::engines::{CCurColSpec, sift_rs_f2_ddl_col_map_plan, sift_rs_f2_ddl_is_time};
 use crate::host::{
     collect_range_inner, part_tail_read_inner, sift_l0_slab_flush, sift_names_option_names_column,
-    sift_part_spec_stamp, sift_preagg_decl_any, sift_preagg_decl_parse, sift_r3_part_read_section,
-    sift_r3_stage_flush, sift_ttl_policy_of, store_open_impl,
+    sift_part_spec_stamp, sift_preagg_decl_any, sift_preagg_decl_parse, sift_r3_part_read_section, sift_r3_stage_flush,
+    sift_ttl_policy_of, store_open_impl,
 };
 use crate::leaf::aux::{def_natts, upg_peek_try};
 use crate::leaf::{CSiftF2PgIo, CSiftTblF2ExtraPrefix, c_op, tbl_extra};
@@ -28,15 +26,19 @@ use sift_abi::pg::{DATEOID, FLOAT4OID, JSONBOID, USECS_PER_DAY, UUIDOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_FMT_EMPTY, SIFT_FORMAT_MAJOR};
+use sift_pg_base::abi::consts_shared::{SEC_SCHEMA, SIFT_MANIFEST_TIME_COLS};
+use sift_pg_base::abi::consts_shared::{SIFT_CHINT_F4, SIFT_CHINT_NUM64, SIFT_CHINT_UUID};
 use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_pg_base::zero::FromZeros;
-use sift_table_f2::leaf_ddl_records::{AT_ADD_COLUMN, AT_ALTER_COLUMN_TYPE, AT_REMOVE_COLUMN, AT_SET_ACCESS_METHOD, AT_SET_LOGGED, AT_SET_TABLESPACE, AT_SET_UNLOGGED, DDL_AT_REMOVE_CONSTRAINT, DDL_AT_REMOVE_NOT_NULL, SIFT_COLID_HEADERLESS, SIFT_COMPAT_NATIVE_STRINGS};
-pub use sift_table_f2::leaf_ddl_records::{CSiftPartColIdentity};
-use sift_pg_base::abi::consts_shared::{SIFT_CHINT_F4, SIFT_CHINT_NUM64, SIFT_CHINT_UUID};
-use sift_pg_base::abi::consts_shared::{SEC_SCHEMA, SIFT_MANIFEST_TIME_COLS};
+pub use sift_table_f2::leaf_ddl_records::CSiftPartColIdentity;
+use sift_table_f2::leaf_ddl_records::{
+    AT_ADD_COLUMN, AT_ALTER_COLUMN_TYPE, AT_REMOVE_COLUMN, AT_SET_ACCESS_METHOD, AT_SET_LOGGED, AT_SET_TABLESPACE,
+    AT_SET_UNLOGGED, DDL_AT_REMOVE_CONSTRAINT, DDL_AT_REMOVE_NOT_NULL, SIFT_COLID_HEADERLESS,
+    SIFT_COMPAT_NATIVE_STRINGS,
+};
 const _: () = assert!(size_of::<CSiftPartColIdentity>() == 8);
 fn alloc_cx(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
@@ -56,11 +58,8 @@ fn strdup_cx(cx: *mut sift_abi::HostMemCtx, s: *const c_char) -> Result<*mut c_c
     Ok(dst.cast())
 }
 fn ids_hash(ids: *const CSiftPartColIdentity, n: usize) -> Result<u32, SiftError> {
-    let mut io = CSiftF2PgIo {
-        cp0: ids.cast(),
-        u0: (n * size_of::<CSiftPartColIdentity>()) as u64,
-        ..Default::default()
-    };
+    let mut io =
+        CSiftF2PgIo { cp0: ids.cast(), u0: (n * size_of::<CSiftPartColIdentity>()) as u64, ..Default::default() };
     c_op(31, &mut io)?;
     Ok(io.a)
 }
@@ -82,8 +81,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         let mut plc = 0;
         sift_rs_tbl_f2_path_leaf_count(rel, st_p.cast(), decl_paths, &mut plc)?;
         let cap = (natts + plc).max(1) as usize;
-        st.att_first =
-            alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
+        st.att_first = alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
         st.leaf_attno = alloc_cx(cx.cast(), cap * size_of::<i16>(), false)?.cast();
         st.kinds = alloc_cx(cx.cast(), cap * size_of::<c_int>(), false)?.cast();
         st.hints = alloc_cx(cx.cast(), cap, true)?.cast();
@@ -91,10 +89,8 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         if !st.paths.is_null() {
             st.parent = alloc_cx(cx.cast(), cap * size_of::<i16>(), false)?.cast();
             st.path_def = alloc_cx(cx.cast(), cap * size_of::<CSiftColDef>(), true)?.cast();
-            st.path_first =
-                alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
-            sift_pg_base::guard::opt_slice_mut(st.parent.cast::<u8>(), cap * size_of::<i16>())
-                .fill(0xFF);
+            st.path_first = alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
+            sift_pg_base::guard::opt_slice_mut(st.parent.cast::<u8>(), cap * size_of::<i16>()).fill(0xFF);
             sift_pg_base::guard::opt_slice_mut(
                 st.path_first.cast::<u8>(),
                 (natts.max(0) as usize + 1) * size_of::<c_int>(),
@@ -116,11 +112,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         let mut n = 0i32;
         for a in 1..=natts {
             opt_slice_mut(st.att_first, natts as usize + 1)[a as usize] = -1;
-            let mut io = CSiftF2PgIo {
-                p0: rel.cast(),
-                a: a as u32,
-                ..Default::default()
-            };
+            let mut io = CSiftF2PgIo { p0: rel.cast(), a: a as u32, ..Default::default() };
             c_op(32, &mut io)?;
             if (io.u0 & 1) == 0 {
                 continue;
@@ -157,10 +149,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         for c in 0..nu_total {
             if leaf_is_path(st, c) {
                 let pdefs = opt_slice(st.path_def, nu_total);
-                let mut mio = CSiftF2PgIo {
-                    cp0: (&raw const pdefs[c]).cast(),
-                    ..Default::default()
-                };
+                let mut mio = CSiftF2PgIo { cp0: (&raw const pdefs[c]).cast(), ..Default::default() };
                 c_op(44, &mut mio)?;
                 if mio.b0 {
                     if mk.is_null() {
@@ -176,11 +165,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         st.spec.sort_cols = st.key_cols.as_mut_ptr();
         st.spec.hints = st.hints;
         st.spec.scales = st.scales;
-        st.spec.parent = if st.has_groups {
-            st.parent
-        } else {
-            ptr::null_mut()
-        };
+        st.spec.parent = if st.has_groups { st.parent } else { ptr::null_mut() };
         st.spec.map_key = mk;
         let att_first = opt_slice(st.att_first, natts as usize + 1);
         let mut t = 0usize;
@@ -188,11 +173,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
             if t >= SIFT_MANIFEST_TIME_COLS {
                 break;
             }
-            let mut io = CSiftF2PgIo {
-                p0: rel.cast(),
-                a: a as u32,
-                ..Default::default()
-            };
+            let mut io = CSiftF2PgIo { p0: rel.cast(), a: a as u32, ..Default::default() };
             c_op(32, &mut io)?;
             if (io.u0 & 1) != 0 && sift_rs_f2_ddl_is_time(io.c) {
                 st.spec.time_cols[t] = att_first[a as usize] + 1;
@@ -204,82 +185,40 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
         if !st.opts.scope.is_null() {
             let sc = cstr_str(st.opts.scope);
             if !sc.is_empty() && sc != "off" {
-                c_op(
-                    42,
-                    &mut CSiftF2PgIo {
-                        p0: rel.cast(),
-                        p1: st_p.cast(),
-                        a: 0,
-                        ..Default::default()
-                    },
-                )?;
+                c_op(42, &mut CSiftF2PgIo { p0: rel.cast(), p1: st_p.cast(), a: 0, ..Default::default() })?;
             }
         }
-        c_op(
-            42,
-            &mut CSiftF2PgIo {
-                p0: rel.cast(),
-                p1: st_p.cast(),
-                a: 1,
-                ..Default::default()
-            },
-        )?;
+        c_op(42, &mut CSiftF2PgIo { p0: rel.cast(), p1: st_p.cast(), a: 1, ..Default::default() })?;
         st.spec.nsort = st.nkey;
-        let ids = alloc_cx(
-            cx.cast(),
-            nu_total.max(1) * size_of::<CSiftPartColIdentity>(),
-            false,
-        )?
-        .cast::<CSiftPartColIdentity>();
+        let ids = alloc_cx(cx.cast(), nu_total.max(1) * size_of::<CSiftPartColIdentity>(), false)?
+            .cast::<CSiftPartColIdentity>();
         let st_kinds = opt_slice(st.kinds, nu_total);
         let st_hints = opt_slice(st.hints, nu_total);
         let st_scales = opt_slice(st.scales, nu_total);
         let ids_slice = opt_slice_mut(ids, nu_total);
         for (c, &attno) in opt_slice(st.leaf_attno, nu_total).iter().enumerate() {
-            let mut io = CSiftF2PgIo {
-                p0: rel.cast(),
-                a: attno as u32,
-                ..Default::default()
-            };
+            let mut io = CSiftF2PgIo { p0: rel.cast(), a: attno as u32, ..Default::default() };
             c_op(32, &mut io)?;
             let mut cid = CSiftPartColIdentity {
                 attnum: attno,
                 phys_kind: st_kinds[c] as u8,
                 phys_hint: st_hints[c],
                 phys_scale: st_scales[c],
-                flags: if st.headerless && (io.u0 & 4) != 0 {
-                    SIFT_COLID_HEADERLESS
-                } else {
-                    0
-                },
+                flags: if st.headerless && (io.u0 & 4) != 0 { SIFT_COLID_HEADERLESS } else { 0 },
                 path_hash16: 0,
             };
             if leaf_is_path(st, c) {
-                sift_rs_tbl_f2_path_identity(
-                    st_p.cast(),
-                    c as i32,
-                    &mut cid.flags,
-                    &mut cid.path_hash16,
-                );
+                sift_rs_tbl_f2_path_identity(st_p.cast(), c as i32, &mut cid.flags, &mut cid.path_hash16);
             }
             ids_slice[c] = cid;
         }
         st.spec.col_ids = ids.cast();
         st.spec.ncol_ids = n;
         st.schema_hash = ids_hash(ids, n as usize)?;
-        c_op(
-            42,
-            &mut CSiftF2PgIo {
-                p0: rel.cast(),
-                p1: st_p.cast(),
-                a: 2,
-                ..Default::default()
-            },
-        )?;
+        c_op(42, &mut CSiftF2PgIo { p0: rel.cast(), p1: st_p.cast(), a: 2, ..Default::default() })?;
         let pd = alloc_cx(cx.cast(), 1024, true)?;
         let mut off = false;
-        let bad =
-            sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off);
+        let bad = sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off);
         if !bad.is_null() {
             let (rname, bmsg) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad));
             return Err(raise_pg_err(
@@ -290,21 +229,10 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
             ));
         }
         st.spec.preagg = !off;
-        st.spec.preagg_decl = if sift_preagg_decl_any(pd.cast()) {
-            pd.cast()
-        } else {
-            ptr::null_mut()
-        };
+        st.spec.preagg_decl = if sift_preagg_decl_any(pd.cast()) { pd.cast() } else { ptr::null_mut() };
         sift_rs_tbl_f2_defaults_attach(rel, st_p.cast())?;
         sift_part_spec_stamp(ptr::from_mut(&mut st.spec).cast());
-        c_op(
-            33,
-            &mut CSiftF2PgIo {
-                p0: rel.cast(),
-                p1: st_p.cast(),
-                ..Default::default()
-            },
-        )?;
+        c_op(33, &mut CSiftF2PgIo { p0: rel.cast(), p1: st_p.cast(), ..Default::default() })?;
         Ok(())
     }
 }
@@ -317,26 +245,15 @@ pub unsafe fn ddl_define_leaves_try(
         let rid = crate::leaf::rel_id(rel);
         ddl_define_from(rel, store.cast(), rid)?;
     } else {
-        let mut io = CSiftF2PgIo {
-            a: fr,
-            ..Default::default()
-        };
+        let mut io = CSiftF2PgIo { a: fr, ..Default::default() };
         c_op(34, &mut io)?;
         let o = io.p1;
         let res = (|| -> Result<(), SiftError> {
             let s_o = store_open_impl(o.cast())?;
-            unsafe {
-                crate::leaf::ddl::ddl_adopt_layout_try(rel.cast(), store.cast(), s_o.cast())
-            }?;
+            unsafe { crate::leaf::ddl::ddl_adopt_layout_try(rel.cast(), store.cast(), s_o.cast()) }?;
             Ok(())
         })();
-        let _ = c_op(
-            35,
-            &mut CSiftF2PgIo {
-                p1: o,
-                ..Default::default()
-            },
-        );
+        let _ = c_op(35, &mut CSiftF2PgIo { p1: o, ..Default::default() });
         res?;
     }
     Ok(())
@@ -422,12 +339,7 @@ pub unsafe fn ddl_build_col_map_try(
                 _pad2: 0,
             };
             if ip {
-                sift_rs_tbl_f2_path_identity(
-                    s_p.cast(),
-                    c as i32,
-                    &mut cs[c].path_flags,
-                    &mut cs[c].path_hash16,
-                );
+                sift_rs_tbl_f2_path_identity(s_p.cast(), c as i32, &mut cs[c].path_flags, &mut cs[c].path_hash16);
             }
         }
         let m_raw = alloc_cx(cx, size_of::<CSiftF2ColMap>(), true)?;
@@ -487,14 +399,7 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
     let (mr, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
         (Vec::new(), 0)
     } else {
-        collect_range_inner(
-            rel,
-            meta.partdir_root_blk,
-            meta.partdir_level as u16,
-            None,
-            None,
-            false,
-        )?
+        collect_range_inner(rel, meta.partdir_root_blk, meta.partdir_level as u16, None, None, false)?
     };
     let mut store: *mut CSiftF2Store = ptr::null_mut();
     for e in &mr {
@@ -531,10 +436,7 @@ impl Default for DdlBeforeErr {
         }
     }
 }
-pub unsafe fn ddl_before_try(
-    rel: *mut HostRel,
-    stmt: *mut c_void,
-) -> Result<DdlBeforeErr, sift_host::SiftError> {
+pub unsafe fn ddl_before_try(rel: *mut HostRel, stmt: *mut c_void) -> Result<DdlBeforeErr, sift_host::SiftError> {
     unsafe {
         let s = &*store_open_impl(rel)?;
         let rid = crate::leaf::rel_id(rel);
@@ -551,12 +453,7 @@ pub unsafe fn ddl_before_try(
         let (mut fence, mut fold, mut drp) = (false, false, false);
         let mut idx = 0u32;
         loop {
-            let mut cio = CSiftF2PgIo {
-                p0: rel.cast(),
-                p1: stmt,
-                a: idx,
-                ..Default::default()
-            };
+            let mut cio = CSiftF2PgIo { p0: rel.cast(), p1: stmt, a: idx, ..Default::default() };
             c_op(37, &mut cio)?;
             if !cio.b0 {
                 break;
@@ -576,11 +473,7 @@ pub unsafe fn ddl_before_try(
                 }
             } else if sub == DDL_AT_REMOVE_CONSTRAINT {
                 if sift_ttl_policy_of(rel, &mut ttl) {
-                    let mut nio = CSiftF2PgIo {
-                        p0: rel.cast(),
-                        cp0: ttl.col.cast(),
-                        ..Default::default()
-                    };
+                    let mut nio = CSiftF2PgIo { p0: rel.cast(), cp0: ttl.col.cast(), ..Default::default() };
                     c_op(38, &mut nio)?;
                     if !nio.cp1.is_null() && cstr_str(nio.cp1.cast()) == cstr_str(cname) {
                         let dup = strdup_cx(crate::host::sift_r3_mcxt_current(), ttl.col)?;
@@ -613,12 +506,7 @@ pub unsafe fn ddl_before_try(
                 }
                 fence = true;
             } else if sub == AT_ALTER_COLUMN_TYPE {
-                let mut tio = CSiftF2PgIo {
-                    p0: rel.cast(),
-                    p1: cio.p2,
-                    cp0: cname.cast(),
-                    ..Default::default()
-                };
+                let mut tio = CSiftF2PgIo { p0: rel.cast(), p1: cio.p2, cp0: cname.cast(), ..Default::default() };
                 c_op(39, &mut tio)?;
                 if !sift_rs_f2_ddl_is_time(tio.u0 as u32)
                     && sift_ttl_policy_of(rel, &mut ttl)
@@ -656,30 +544,17 @@ pub unsafe fn ddl_before_try(
                 fold = true;
                 fence = true;
             } else if sub == AT_SET_ACCESS_METHOD {
-                let am_name = if !cname.is_null() {
-                    cname
-                } else {
-                    cio.cp1.cast()
-                };
+                let am_name = if !cname.is_null() { cname } else { cio.cp1.cast() };
                 if cstr_str(am_name) != "sift_table" {
                     drp = true;
                 }
-            } else if sub == AT_ADD_COLUMN
-                || sub == AT_SET_TABLESPACE
-                || sub == AT_SET_LOGGED
-                || sub == AT_SET_UNLOGGED
+            } else if sub == AT_ADD_COLUMN || sub == AT_SET_TABLESPACE || sub == AT_SET_LOGGED || sub == AT_SET_UNLOGGED
             {
                 fence = true;
             }
         }
         if drp {
-            c_op(
-                40,
-                &mut CSiftF2PgIo {
-                    p0: rel.cast(),
-                    ..Default::default()
-                },
-            )?;
+            c_op(40, &mut CSiftF2PgIo { p0: rel.cast(), ..Default::default() })?;
         }
         if fold {
             fold_col_deltas_res(rel, c"change the type of a column of".as_ptr())?;
@@ -690,15 +565,8 @@ pub unsafe fn ddl_before_try(
         Ok(DdlBeforeErr::default())
     }
 }
-pub unsafe fn ddl_after_try(
-    rel: *mut HostRel,
-    pt: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        p1: pt,
-        ..Default::default()
-    };
+pub unsafe fn ddl_after_try(rel: *mut HostRel, pt: *mut c_void) -> Result<(), sift_host::SiftError> {
+    let mut io = CSiftF2PgIo { p0: rel.cast(), p1: pt, ..Default::default() };
     c_op(41, &mut io)?;
     if !io.b0 {
         let rid = crate::leaf::rel_id(rel);

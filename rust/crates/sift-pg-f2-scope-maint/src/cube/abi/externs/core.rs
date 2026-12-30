@@ -14,10 +14,7 @@ pub unsafe fn sift_f2a_bytes_read(
     unsafe {
         let s = &*sec;
         if off > s.len || len > s.len - off {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptIndex,
-                "corrupt scope object: bytes lie outside section",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: bytes lie outside section"));
         }
         if len == 0 {
             return Ok(());
@@ -42,10 +39,7 @@ pub unsafe fn sift_f2a_bytes_view(
     unsafe {
         let s = &*sec;
         if off > s.len || len > s.len - off {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptIndex,
-                "corrupt scope object: bytes lie outside section",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: bytes lie outside section"));
         }
         *owned = ptr::null_mut();
         if !s.p.is_null() {
@@ -74,8 +68,7 @@ pub unsafe fn sift_f2a_scope_write(
     unsafe {
         let writer = &*out;
         if len != 0 {
-            let f: unsafe extern "C" fn(*mut u8, *const u8, u64) =
-                crate::cast_fn_ptr(writer.append);
+            let f: unsafe extern "C" fn(*mut u8, *const u8, u64) = crate::cast_fn_ptr(writer.append);
             sift_pg_base::pg::pg_try_call(|| f(writer.arg.cast(), src, len))?;
         }
         (&mut *out).len += len;
@@ -88,11 +81,7 @@ pub unsafe fn sift_f2a_scope_write_pad(
 ) -> Result<(), sift_host::SiftError> {
     let zero = 0u64;
     unsafe {
-        sift_f2a_scope_write(
-            out,
-            (&raw const zero).cast(),
-            (8 - (crate::cube::abi::sift_f2a_write_len(out) & 7)) & 7,
-        )
+        sift_f2a_scope_write(out, (&raw const zero).cast(), (8 - (crate::cube::abi::sift_f2a_write_len(out) & 7)) & 7)
     }
 }
 #[inline]
@@ -181,19 +170,14 @@ pub unsafe fn sift_f2a_probe_ordinal_at(
     use super::super::probe_trampolines::try_call_infallible_ordinal_at as fast;
     unsafe {
         let pr = &*probe.cast::<SiftScopePairProbeC>();
-        if let Some(value) = probe_dispatch_at(pr, |p| p.ordinal_at, fast, |f, a, p| f(a, p), pos)?
-        {
+        if let Some(value) = probe_dispatch_at(pr, |p| p.ordinal_at, fast, |f, a, p| f(a, p), pos)? {
             *out = value;
         }
         Ok(())
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_key_at(
-    probe: *const c_void,
-    pos: u32,
-    out: *mut i64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2a_probe_key_at(probe: *const c_void, pos: u32, out: *mut i64) -> Result<(), sift_host::SiftError> {
     use super::super::probe_trampolines::try_call_infallible_key_at as fast;
     unsafe {
         let pr = &*probe.cast::<SiftScopePairProbeC>();
@@ -229,11 +213,7 @@ pub unsafe fn sift_f2a_probe_lookup_member(
     let (mut start, mut limit) = (0u64, 0u64);
     let found = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            if let Some(f) = pr.lookup_member {
-                f(pr.arg, member, &raw mut start, &raw mut limit)
-            } else {
-                false
-            }
+            if let Some(f) = pr.lookup_member { f(pr.arg, member, &raw mut start, &raw mut limit) } else { false }
         })
     }?;
     unsafe { (*first, *end, *found_out) = (start, limit, found) };
@@ -248,13 +228,8 @@ pub unsafe fn sift_f2a_probe_range_hits(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*probe.cast::<SiftScopePairProbeC>();
-        let hit = sift_pg_base::pg::pg_try_call(|| {
-            if let Some(f) = pr.range_hits {
-                f(pr.arg, lo, hi)
-            } else {
-                false
-            }
-        })?;
+        let hit =
+            sift_pg_base::pg::pg_try_call(|| if let Some(f) = pr.range_hits { f(pr.arg, lo, hi) } else { false })?;
         *hit_out = hit;
         Ok(())
     }
@@ -263,11 +238,7 @@ pub unsafe fn sift_f2a_probe_range_hits(
 pub unsafe fn sift_f2a_probe_close(probe: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*probe.cast::<SiftScopePairProbeC>();
-        if let Some(f) = pr.close {
-            sift_pg_base::pg::pg_try_call(|| f(pr.arg))
-        } else {
-            Ok(())
-        }
+        if let Some(f) = pr.close { sift_pg_base::pg::pg_try_call(|| f(pr.arg)) } else { Ok(()) }
     }
 }
 #[inline]
@@ -278,11 +249,7 @@ pub unsafe fn sift_f2a_opt_dir_read_footer(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         Ok(sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::root::scope_api::sift_opt_dir_read_footer(
-                opt_dir,
-                expect_magic,
-                ft.cast(),
-            )
+            sift_pg_f2_storage::storage::root::scope_api::sift_opt_dir_read_footer(opt_dir, expect_magic, ft.cast())
         })?)
     }
 }
@@ -376,36 +343,25 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
         *pcontrib_sec_out = (&raw const em.part_contrib);
         if !em.source.is_null() {
             let cap = hdr.nparts.max(1);
-            let parts = palloc(
-                (cap as usize) * core::mem::size_of::<SiftScopePartMapEntryC>(),
-                false,
-            )
-            .cast::<SiftScopePartMapEntryC>();
+            let parts = palloc((cap as usize) * core::mem::size_of::<SiftScopePartMapEntryC>(), false)
+                .cast::<SiftScopePartMapEntryC>();
             let owners = palloc((cap as usize) * core::mem::size_of::<u64>(), false).cast::<u64>();
             if parts.is_null() || owners.is_null() {
                 return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
             }
             #[allow(unused_assignments)]
-            let mut col = V3ColCtx {
-                parts,
-                owners,
-                nparts: 0,
-                cap,
-                collecting_owners: false,
-            };
+            let mut col = V3ColCtx { parts, owners, nparts: 0, cap, collecting_owners: false };
             let col_ptr = &raw mut col;
             let mut cw = crate::f2::cube::empty_write();
             cw.append = (v3_collect_append as *const ()).cast();
             cw.arg = col_ptr.cast();
             let ps = &*em.source.cast::<SiftScopePartSourceC>();
-            let wf: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) =
-                crate::cast_fn_ptr(ps.write);
+            let wf: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) = crate::cast_fn_ptr(ps.write);
             sift_pg_base::pg::pg_try_call(|| wf(ps.arg.cast(), &raw mut cw))?;
             let col_ptr = &mut *col_ptr;
             col_ptr.nparts = 0;
             col_ptr.collecting_owners = true;
-            let of: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) =
-                crate::cast_fn_ptr(ps.write_owners);
+            let of: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) = crate::cast_fn_ptr(ps.write_owners);
             sift_pg_base::pg::pg_try_call(|| of(ps.arg.cast(), &raw mut cw))?;
             *parts_out = parts.cast_const();
             *owners_out = owners.cast_const();
@@ -423,10 +379,7 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
 #[inline]
 pub unsafe fn sift_f2a_scope_index_check(i: u32, n: u32) -> Result<(), sift_host::SiftError> {
     if i >= n {
-        return Err(crate::err_of(
-            SiftStatus::ErrCorruptIndex,
-            "corrupt scope object: entry index out of range",
-        ));
+        return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: entry index out of range"));
     }
     Ok(())
 }
@@ -460,8 +413,7 @@ pub unsafe fn sift_f2a_gran_source_head(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let src = &*src;
-        let f: unsafe extern "C" fn(*mut u8, u32, *mut SiftScopeGranHeadC) =
-            crate::cast_fn_ptr(src.head);
+        let f: unsafe extern "C" fn(*mut u8, u32, *mut SiftScopeGranHeadC) = crate::cast_fn_ptr(src.head);
         sift_pg_base::pg::pg_try_call(|| f(src.arg.cast(), g, out))
     }
 }
@@ -473,9 +425,7 @@ pub unsafe fn sift_f2a_allocset_create(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::compact::runner::adopt_api::sift_mem_allocset_create(
-                parent, name,
-            )
+            sift_pg_f2_storage::storage::compact::runner::adopt_api::sift_mem_allocset_create(parent, name)
         })?;
         Ok(())
     }
@@ -515,12 +465,7 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_temp_file_limit() -> u64 => i64::from(temp_file_limit) as u64;
 }
 #[inline]
-pub fn sift_f2a_derived_classify_leaf(
-    l1_ok: bool,
-    has_delta: bool,
-    has_dv: bool,
-    has_rel: bool,
-) -> u32 {
+pub fn sift_f2a_derived_classify_leaf(l1_ok: bool, has_delta: bool, has_dv: bool, has_rel: bool) -> u32 {
     let inp = crate::f2::preagg::common::CSiftDerivedLeafInput {
         pruned: false,
         has_derived: l1_ok,
@@ -639,9 +584,7 @@ pub unsafe fn sift_f2a_ent_old_owns(
         && let Some(f) = unsafe { (&*ent).old_owns }
     {
         let mut owns = false;
-        let ans = unsafe {
-            sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, member, key, &raw mut owns))
-        }?;
+        let ans = unsafe { sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, member, key, &raw mut owns)) }?;
         *answered = ans;
         owns_result = owns;
     }
@@ -656,13 +599,8 @@ pub unsafe fn sift_f2a_ent_owns(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ent = &*e.cast::<SiftScopeEntityC>();
-        *owns_out = sift_pg_base::pg::pg_try_call(|| {
-            if let Some(f) = ent.owns {
-                f(ent.arg, member, key)
-            } else {
-                false
-            }
-        })?;
+        *owns_out =
+            sift_pg_base::pg::pg_try_call(|| if let Some(f) = ent.owns { f(ent.arg, member, key) } else { false })?;
         Ok(())
     }
 }

@@ -17,8 +17,7 @@ use sift_pg_base::host_result;
 use std::collections::HashMap;
 pub const SIFT_CONN_STAMP_CLEAN: u32 = 2;
 pub use sift_pg_col::host::types::{
-    SIFT_PJ_TAG_WORDS, SIFT_TOMB_TAG_MAX, SiftConnGenC, SiftConnSpecC, SiftConnSpecsC,
-    SiftConnTagsC,
+    SIFT_PJ_TAG_WORDS, SIFT_TOMB_TAG_MAX, SiftConnGenC, SiftConnSpecC, SiftConnSpecsC, SiftConnTagsC,
 };
 pub const CONN_TAGS_MAX_KEYS: u32 = 2048;
 pub const CONN_AGE_MAX: u32 = 1u32 << 30;
@@ -46,14 +45,12 @@ const _: () = assert!(size_of::<SiftConnSpecC>() == 32);
 const _: () = assert!(size_of::<SiftConnSpecsC>() == 72);
 use crate::common::{xid_is_normal, xid_precedes};
 pub(crate) use crate::conn::pg::walk::{
-    sift_r3_conn_gen_of, sift_r3_conn_journal_info, sift_r3_conn_keymap_hashes,
-    sift_r3_conn_tags_fill_cb, sift_r3_conn_walk_begin, sift_r3_conn_walk_end,
-    sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
+    sift_r3_conn_gen_of, sift_r3_conn_journal_info, sift_r3_conn_keymap_hashes, sift_r3_conn_tags_fill_cb,
+    sift_r3_conn_walk_begin, sift_r3_conn_walk_end, sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
 };
 #[inline]
 pub(crate) fn conn_key_tag(key: i64) -> u16 {
-    (1 + (((key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15u64) >> 50)
-        % u64::from(SIFT_TOMB_TAG_MAX))) as u16
+    (1 + (((key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15u64) >> 50) % u64::from(SIFT_TOMB_TAG_MAX))) as u16
 }
 #[inline]
 fn journal_tag_set(page_tags: &mut [u64; SIFT_PJ_TAG_WORDS], tag: u16) {
@@ -74,15 +71,8 @@ unsafe fn read_conn_journal_info(
     index: *mut HostRel,
     snap: *mut HostSnap,
 ) -> Result<ConnJournalInfo, SiftError> {
-    let mut info = ConnJournalInfo {
-        why: 0,
-        lineage: 0,
-        trim: 0,
-        tagatt: 0,
-        snap_xmin: 0,
-        next_xid: 0,
-        log: ptr::null_mut(),
-    };
+    let mut info =
+        ConnJournalInfo { why: 0, lineage: 0, trim: 0, tagatt: 0, snap_xmin: 0, next_xid: 0, log: ptr::null_mut() };
     unsafe {
         sift_r3_conn_journal_info(
             heap,
@@ -105,15 +95,8 @@ pub(crate) unsafe fn conn_vouch_impl(
     stamp: &SiftConnStampC,
     snap: *mut HostSnap,
 ) -> Result<(c_int, *mut c_void, i16), SiftError> {
-    let ConnJournalInfo {
-        why,
-        lineage,
-        trim,
-        tagatt,
-        snap_xmin,
-        next_xid,
-        log,
-    } = unsafe { read_conn_journal_info(heap, index, snap)? };
+    let ConnJournalInfo { why, lineage, trim, tagatt, snap_xmin, next_xid, log } =
+        unsafe { read_conn_journal_info(heap, index, snap)? };
     if why != SIFT_CONN_OK {
         return Ok((why, ptr::null_mut(), 0));
     }
@@ -223,8 +206,7 @@ pub(crate) unsafe fn conn_changed_impl(
         }
         let nk = map.len();
         if nk > 0 {
-            let mut items: Vec<(i64, bool, bool)> =
-                map.into_iter().map(|(k, (kp, ad))| (k, kp, ad)).collect();
+            let mut items: Vec<(i64, bool, bool)> = map.into_iter().map(|(k, (kp, ad))| (k, kp, ad)).collect();
             sift_host::sort::sort_unstable_by_key(&mut items[..], |&(k, _, _)| k);
             let cur = sift_r3_mcxt_current();
             let kbuf: *mut i64 = host_alloc(cur, nk * size_of::<i64>(), 8, false).cast();
@@ -235,14 +217,7 @@ pub(crate) unsafe fn conn_changed_impl(
                 *kpbuf.add(i) = kp;
                 *adbuf.add(i) = ad;
             }
-            *out = SiftConnKeysC {
-                keys: kbuf,
-                kept: kpbuf,
-                added: adbuf,
-                n: nk as u32,
-                cap: nk as u32,
-                nkept,
-            };
+            *out = SiftConnKeysC { keys: kbuf, kept: kpbuf, added: adbuf, n: nk as u32, cap: nk as u32, nkept };
         } else {
             (*out).nkept = nkept;
         }
@@ -263,11 +238,7 @@ pub fn sift_conn_why_name(why: c_int) -> *const c_char {
         c"stamp aged",
         c"too many changed keys",
     ];
-    CONNECTION_REASON_NAMES
-        .get(why as usize)
-        .copied()
-        .unwrap_or(c"ok")
-        .as_ptr()
+    CONNECTION_REASON_NAMES.get(why as usize).copied().unwrap_or(c"ok").as_ptr()
 }
 pub unsafe fn sift_conn_has(k: *const SiftConnKeysC, key: i64) -> bool {
     let kr = unsafe { &*k };
@@ -352,15 +323,8 @@ pub unsafe fn sift_rs_conn_take(
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ConnJournalInfo {
-            why,
-            lineage,
-            trim,
-            tagatt: _,
-            snap_xmin,
-            next_xid: _,
-            log: _,
-        } = read_conn_journal_info(heap, index, resolve)?;
+        let ConnJournalInfo { why, lineage, trim, tagatt: _, snap_xmin, next_xid: _, log: _ } =
+            read_conn_journal_info(heap, index, resolve)?;
         if why != SIFT_CONN_OK {
             *out = why;
             return Ok(());
@@ -369,11 +333,7 @@ pub unsafe fn sift_rs_conn_take(
             *out = ConnWhy::Trimmed as i32;
             return Ok(());
         }
-        *stamp = SiftConnStampC {
-            lineage,
-            xmin: snap_xmin,
-            reserved: 0,
-        };
+        *stamp = SiftConnStampC { lineage, xmin: snap_xmin, reserved: 0 };
         if !gen_out.is_null() {
             let mut ok = false;
             sift_r3_conn_gen_of(index, gen_out, &mut ok)?;
@@ -414,18 +374,7 @@ pub struct SiftRsConnChangedArgs {
     pub out: *mut c_int,
 }
 pub unsafe fn sift_rs_conn_changed(
-    SiftRsConnChangedArgs {
-        heap,
-        index,
-        stamp,
-        snap,
-        cap,
-        adds,
-        mode,
-        tags,
-        keys_out,
-        out,
-    }: SiftRsConnChangedArgs,
+    SiftRsConnChangedArgs { heap, index, stamp, snap, cap, adds, mode, tags, keys_out, out }: SiftRsConnChangedArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let why = conn_changed_impl(heap, index, &*stamp, snap, cap, adds, mode, tags, keys_out)?;

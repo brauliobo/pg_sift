@@ -58,10 +58,7 @@ pub struct ColCardStats {
 impl ColCardStats {
     #[inline]
     pub(crate) fn n_hist(&self) -> usize {
-        self.hist_bounds
-            .len()
-            .saturating_sub(1)
-            .min(CARD_HIST_BUCKETS)
+        self.hist_bounds.len().saturating_sub(1).min(CARD_HIST_BUCKETS)
     }
 
     #[inline]
@@ -96,10 +93,7 @@ pub trait ColCardStatsSource {
 
     #[inline]
     fn n_hist(&self) -> usize {
-        self.hist_fences()
-            .len()
-            .saturating_sub(1)
-            .min(CARD_HIST_BUCKETS)
+        self.hist_fences().len().saturating_sub(1).min(CARD_HIST_BUCKETS)
     }
 }
 
@@ -167,11 +161,7 @@ impl ColCardStatsSource for ColCardStats {
     #[inline]
     fn hist_fences(&self) -> &[i64] {
         let nh = ColCardStats::n_hist(self);
-        if nh > 0 {
-            &self.hist_bounds[..=nh]
-        } else {
-            &[]
-        }
+        if nh > 0 { &self.hist_bounds[..=nh] } else { &[] }
     }
     #[inline]
     fn n_mcv(&self) -> usize {
@@ -192,12 +182,7 @@ pub struct CardZone {
 }
 
 impl CardZone {
-    pub const UNBOUNDED: Self = Self {
-        min: i64::MIN,
-        max: i64::MAX,
-        nnull: 0,
-        flags: 0,
-    };
+    pub const UNBOUNDED: Self = Self { min: i64::MIN, max: i64::MAX, nnull: 0, flags: 0 };
 }
 
 #[derive(Copy, Clone, Default, PartialEq, Debug)]
@@ -259,10 +244,7 @@ impl CardStatsView {
     pub(crate) fn zone(&self, col: usize, g: usize) -> CardZone {
         let n_sample = self.sample.len();
         let idx = col.saturating_mul(n_sample).saturating_add(g);
-        self.sample_zones
-            .get(idx)
-            .copied()
-            .unwrap_or(CardZone::UNBOUNDED)
+        self.sample_zones.get(idx).copied().unwrap_or(CardZone::UNBOUNDED)
     }
 }
 
@@ -635,11 +617,7 @@ pub(crate) fn clamp01(x: f64) -> f64 {
 
 #[inline]
 pub(crate) fn frac_of(part: u64, whole: u64) -> f64 {
-    if whole > 0 {
-        clamp01((part as f64) / (whole as f64))
-    } else {
-        0.0
-    }
+    if whole > 0 { clamp01((part as f64) / (whole as f64)) } else { 0.0 }
 }
 
 #[inline]
@@ -669,9 +647,7 @@ pub fn card_mean<C: ColCardStatsSource>(cs: &C) -> Option<f64> {
     if (flags & CSTAT_HAS_HIST) == 0 || n_hist == 0 {
         return Some(((cs.min_i64() as f64) + (cs.max_i64() as f64)) / 2.0);
     }
-    let sum: f64 = (0..n_hist)
-        .map(|b| ((fences[b] as f64) + (fences[b + 1] as f64)) / 2.0)
-        .sum();
+    let sum: f64 = (0..n_hist).map(|b| ((fences[b] as f64) + (fences[b + 1] as f64)) / 2.0).sum();
     let rest_mean = sum / (n_hist as f64);
     if (flags & CSTAT_HIST_REST) == 0 {
         return Some(rest_mean);

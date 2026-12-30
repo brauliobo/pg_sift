@@ -2,8 +2,7 @@
 
 use core::ffi::c_int;
 use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
-    TIMESTAMPTZOID,
+    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use std::collections::HashMap;
 
@@ -127,19 +126,11 @@ impl PickSim {
             return false;
         }
         let idx = if let Some(f) = self.free.pop() {
-            self.nodes[f] = LruNode {
-                blk,
-                prev: None,
-                next: None,
-            };
+            self.nodes[f] = LruNode { blk, prev: None, next: None };
             f
         } else {
             let i = self.nodes.len();
-            self.nodes.push(LruNode {
-                blk,
-                prev: None,
-                next: None,
-            });
+            self.nodes.push(LruNode { blk, prev: None, next: None });
             i
         };
         self.map.insert(blk, idx);
@@ -180,34 +171,18 @@ impl PickSim {
     pub fn mem_bytes(&self) -> usize {
         core::mem::size_of::<Self>()
             + self.nodes.capacity() * core::mem::size_of::<LruNode>()
-            + self.map.capacity()
-                * (core::mem::size_of::<u32>() + core::mem::size_of::<usize>() + 1)
+            + self.map.capacity() * (core::mem::size_of::<u32>() + core::mem::size_of::<usize>() + 1)
             + self.free.capacity() * core::mem::size_of::<usize>()
     }
 
-    pub fn finish(
-        self,
-        bt_blocks: u32,
-        degree: f64,
-        seq_us: f64,
-        random_us: f64,
-    ) -> PickSimSummary {
+    pub fn finish(self, bt_blocks: u32, degree: f64, seq_us: f64, random_us: f64) -> PickSimSummary {
         let scale = f64::from(self.mask) + 1.0;
         let random_reads = (self.rand_miss as f64) * scale;
         let reads = random_reads + (self.seq_miss as f64) * scale;
         let seq_blocks = reads - random_reads + f64::from(bt_blocks);
-        let btree_us = (random_reads * random_us
-            + seq_blocks * seq_us
-            + (self.entries as f64) * COLB_BTREE_ROW_US)
-            / degree;
-        PickSimSummary {
-            entries: self.entries,
-            blocks: self.blocks,
-            random_reads,
-            reads,
-            seq_blocks,
-            btree_us,
-        }
+        let btree_us =
+            (random_reads * random_us + seq_blocks * seq_us + (self.entries as f64) * COLB_BTREE_ROW_US) / degree;
+        PickSimSummary { entries: self.entries, blocks: self.blocks, random_reads, reads, seq_blocks, btree_us }
     }
 }
 
@@ -222,12 +197,9 @@ pub fn price_files(
     seq_us: f64,
 ) -> (f64, f64, f64) {
     let spool_mb = (entries as f64) * row_bytes / 1_048_576.0;
-    let spool_us =
-        heap_blocks * seq_us + 2.0 * spool_mb * TEMP_MB_US + (entries as f64) * COLB_HEAP_ROW_US;
+    let spool_us = heap_blocks * seq_us + 2.0 * spool_mb * TEMP_MB_US + (entries as f64) * COLB_HEAP_ROW_US;
     let break_even = if random_reads > 0.0 {
-        ((spool_us * degree - seq_blocks * seq_us - (entries as f64) * COLB_BTREE_ROW_US)
-            / random_reads)
-            .min(1e6)
+        ((spool_us * degree - seq_blocks * seq_us - (entries as f64) * COLB_BTREE_ROW_US) / random_reads).min(1e6)
     } else {
         1e6
     };
@@ -241,15 +213,7 @@ pub fn clamp_us(us: f64) -> f64 {
 pub fn key_type_ordered(typid: u32) -> bool {
     matches!(
         typid,
-        INT2OID
-            | INT4OID
-            | INT8OID
-            | DATEOID
-            | TIMESTAMPOID
-            | TIMESTAMPTZOID
-            | NUMERICOID
-            | FLOAT4OID
-            | FLOAT8OID
+        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | NUMERICOID | FLOAT4OID | FLOAT8OID
     )
 }
 
@@ -271,11 +235,7 @@ pub fn choose_source(
     if has_btree && force_btree {
         return COLB_BTREE;
     }
-    let mut heap_us = if no_room && mutant_id != MUTANT_ROOM_IGNORED {
-        f64::MAX
-    } else {
-        heap_us_in
-    };
+    let mut heap_us = if no_room && mutant_id != MUTANT_ROOM_IGNORED { f64::MAX } else { heap_us_in };
     let mut btree_us = if has_btree { btree_us_in } else { f64::MAX };
     let mut old_us = if old_serves { old_us_in } else { f64::MAX };
     if mutant_id == MUTANT_DEARER {

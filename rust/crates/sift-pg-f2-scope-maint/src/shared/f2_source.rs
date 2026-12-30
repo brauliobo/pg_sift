@@ -1,7 +1,6 @@
 use super::*;
 pub use sift_pg_agg_plan::plan::abi::unnest::{
-    CPgInterval as CInterval, CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, CSiftTwoExtPlan,
-    CSiftTwoKeyPlan,
+    CPgInterval as CInterval, CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, CSiftTwoExtPlan, CSiftTwoKeyPlan,
 };
 pub use sift_pg_f2_storage::host::{
     CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullGroup, CSiftF2PullMask,

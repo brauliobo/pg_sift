@@ -47,9 +47,7 @@ impl FstHeader {
         Self {
             magic: u32::from_le_bytes([src[0], src[1], src[2], src[3]]),
             version: u32::from_le_bytes([src[4], src[5], src[6], src[7]]),
-            fst_bytes: u64::from_le_bytes([
-                src[8], src[9], src[10], src[11], src[12], src[13], src[14], src[15],
-            ]),
+            fst_bytes: u64::from_le_bytes([src[8], src[9], src[10], src[11], src[12], src[13], src[14], src[15]]),
         }
     }
 }
@@ -147,8 +145,8 @@ impl FstBuilder {
         let mut canon = Vec::with_capacity(16 + self.frontier[depth].arcs.len() * 24);
         {
             let nd = &self.frontier[depth];
-            let flags = (if nd.is_final { FST_FLAG_FINAL } else { 0 })
-                | (if nd.final_out != 0 { FST_FLAG_FOUT } else { 0 });
+            let flags =
+                (if nd.is_final { FST_FLAG_FINAL } else { 0 }) | (if nd.final_out != 0 { FST_FLAG_FOUT } else { 0 });
             canon.push(flags);
             if nd.final_out != 0 {
                 put_varint(&mut canon, nd.final_out);
@@ -191,24 +189,14 @@ impl FstBuilder {
             }
             let canon_off = self.reg_buf.len();
             self.reg_buf.extend_from_slice(&canon);
-            self.reg[slot_idx] = RegSlot {
-                hash: h,
-                off,
-                canon_off,
-                canon_len: canon.len(),
-                epoch: self.reg_epoch,
-            };
+            self.reg[slot_idx] = RegSlot { hash: h, off, canon_off, canon_len: canon.len(), epoch: self.reg_epoch };
         }
 
         {
             let nd = &self.frontier[depth];
             let flags = (if nd.is_final { FST_FLAG_FINAL } else { 0 })
                 | (if nd.final_out != 0 { FST_FLAG_FOUT } else { 0 })
-                | (if nd.arcs.len() == 1 {
-                    FST_FLAG_ONE_ARC
-                } else {
-                    0
-                });
+                | (if nd.arcs.len() == 1 { FST_FLAG_ONE_ARC } else { 0 });
             self.payload.push(flags);
             if nd.final_out != 0 {
                 put_varint(&mut self.payload, nd.final_out);
@@ -219,8 +207,7 @@ impl FstBuilder {
             for arc in &nd.arcs {
                 let delta = off - arc.target;
                 self.payload.push(arc.label);
-                self.payload
-                    .push(if arc.out != 0 { FST_ARC_OUT } else { 0 });
+                self.payload.push(if arc.out != 0 { FST_ARC_OUT } else { 0 });
                 put_varint(&mut self.payload, delta);
                 if arc.out != 0 {
                     put_varint(&mut self.payload, arc.out);
@@ -244,24 +231,14 @@ impl FstBuilder {
         hash_fn: Option<&F>,
     ) -> Result<(), SiftError> {
         if term.is_empty() || term.len() > SIFT_MAX_TERM_BYTES {
-            return Err(SiftError::invalid(format!(
-                "FST term length {} out of bounds",
-                term.len()
-            )));
+            return Err(SiftError::invalid(format!("FST term length {} out of bounds", term.len())));
         }
         let mut lcp = 0usize;
         if self.has_terms {
             if term <= self.prev.as_slice() {
-                return Err(SiftError::invariant(
-                    "FST terms must arrive in strictly ascending byte order",
-                ));
+                return Err(SiftError::invariant("FST terms must arrive in strictly ascending byte order"));
             }
-            lcp = self
-                .prev
-                .iter()
-                .zip(term)
-                .take_while(|&(&a, &b)| a == b)
-                .count();
+            lcp = self.prev.iter().zip(term).take_while(|&(&a, &b)| a == b).count();
             for i in (lcp + 1..=self.prev.len()).rev() {
                 let addr = self.compile_node(i, hash_fn);
                 if let Some(last) = self.frontier[i - 1].arcs.last_mut() {
@@ -271,11 +248,7 @@ impl FstBuilder {
         }
         for (i, &b) in term.iter().enumerate().skip(lcp) {
             self.frontier[i + 1].reset();
-            self.frontier[i].arcs.push(BuildArc {
-                label: b,
-                target: 0,
-                out: 0,
-            });
+            self.frontier[i].arcs.push(BuildArc { label: b, target: 0, out: 0 });
         }
         self.frontier[term.len()].is_final = true;
 
@@ -337,11 +310,7 @@ impl FstBuilder {
     /// Seals the FST and returns `(FstHeader, payload)`.
     pub fn finish(self) -> (FstHeader, Vec<u8>) {
         let payload = self.finish_payload();
-        let hdr = FstHeader {
-            magic: SIFT_FST_MAGIC,
-            version: SIFT_FST_VERSION,
-            fst_bytes: payload.len() as u64,
-        };
+        let hdr = FstHeader { magic: SIFT_FST_MAGIC, version: SIFT_FST_VERSION, fst_bytes: payload.len() as u64 };
         (hdr, payload)
     }
 }
@@ -365,10 +334,7 @@ impl<'a> FstView<'a> {
     /// Opens and validates an FST from raw payload bytes (including trailing 8-byte `root_off`).
     pub fn open_slice(data: &'a [u8]) -> Result<Self, SiftError> {
         if data.len() < 8 {
-            return Err(SiftError::corrupt_index(format!(
-                "sift FST payload is truncated ({} bytes)",
-                data.len()
-            )));
+            return Err(SiftError::corrupt_index(format!("sift FST payload is truncated ({} bytes)", data.len())));
         }
         let body_len = data.len() - 8;
         let root_off = u64::from_le_bytes([
@@ -386,10 +352,7 @@ impl<'a> FstView<'a> {
                 "sift FST root offset {root_off} exceeds payload {body_len}"
             )));
         }
-        Ok(Self {
-            body: &data[..body_len],
-            root_off,
-        })
+        Ok(Self { body: &data[..body_len], root_off })
     }
 
     /// Constructs a view from already-validated `(body, root_off)` components.
@@ -434,12 +397,7 @@ impl<'a> FstView<'a> {
             pos += used;
             v as u32
         };
-        Some(StateHdr {
-            is_final,
-            final_out,
-            narcs,
-            arcs_off: pos,
-        })
+        Some(StateHdr { is_final, final_out, narcs, arcs_off: pos })
     }
 
     fn next_arc(&self, state_off: u64, pos: usize) -> Option<(u8, u64, u64, usize)> {
@@ -608,17 +566,7 @@ impl<'a> FstView<'a> {
             *slot = j.min(usize::from(max_edits) + 1) as u8;
         }
         let mut em = FstEmit::new(cb);
-        self.dfs_lev(
-            off,
-            acc,
-            &row[..=tail.len()],
-            tail,
-            max_edits,
-            0,
-            0,
-            0,
-            &mut em,
-        );
+        self.dfs_lev(off, acc, &row[..=tail.len()], tail, max_edits, 0, 0, 0, &mut em);
         true
     }
 
@@ -676,10 +624,7 @@ impl<'a> FstView<'a> {
             let mut best = row[0];
             for j in 1..=qw.len() {
                 let cost = u8::from(ch != qw[j - 1]);
-                let v = (prev_row[j - 1] + cost)
-                    .min(prev_row[j] + 1)
-                    .min(row[j - 1] + 1)
-                    .min(big);
+                let v = (prev_row[j - 1] + cost).min(prev_row[j] + 1).min(row[j - 1] + 1).min(big);
                 row[j] = v;
                 if v < best {
                     best = v;
@@ -692,12 +637,7 @@ impl<'a> FstView<'a> {
     }
 
     /// Visits distinct block IDs matching a wildcard pattern (`*`, `?`, `\c`).
-    pub fn scan_wildcard(
-        &self,
-        pat: &[u8],
-        field: Option<u8>,
-        cb: &mut dyn FnMut(u64) -> bool,
-    ) -> bool {
+    pub fn scan_wildcard(&self, pat: &[u8], field: Option<u8>, cb: &mut dyn FnMut(u64) -> bool) -> bool {
         let Some(nfa) = Nfa::compile_wildcard(pat) else {
             return false;
         };
@@ -707,12 +647,7 @@ impl<'a> FstView<'a> {
     /// Visits distinct block IDs matching a regex pattern using the 256-state Thompson NFA.
     /// Returns `false` if the regex uses features outside the NFA subset so the caller
     /// can fall back to a dictionary scan.
-    pub fn scan_regex(
-        &self,
-        pat: &[u8],
-        field: Option<u8>,
-        cb: &mut dyn FnMut(u64) -> bool,
-    ) -> bool {
+    pub fn scan_regex(&self, pat: &[u8], field: Option<u8>, cb: &mut dyn FnMut(u64) -> bool) -> bool {
         let Some(nfa) = Nfa::compile_regex(pat) else {
             return false;
         };
@@ -740,15 +675,7 @@ impl<'a> FstView<'a> {
         true
     }
 
-    fn dfs_nfa(
-        &self,
-        off: u64,
-        acc: u64,
-        nfa: &Nfa,
-        cur: &NfaBits,
-        skip_ctrl: bool,
-        em: &mut FstEmit<'_>,
-    ) {
+    fn dfs_nfa(&self, off: u64, acc: u64, nfa: &Nfa, cur: &NfaBits, skip_ctrl: bool, em: &mut FstEmit<'_>) {
         if em.stop || cur.is_empty() {
             return;
         }
@@ -779,11 +706,7 @@ struct FstEmit<'a> {
 
 impl<'a> FstEmit<'a> {
     fn new(cb: &'a mut dyn FnMut(u64) -> bool) -> Self {
-        Self {
-            cb,
-            last_blk: u64::MAX,
-            stop: false,
-        }
+        Self { cb, last_blk: u64::MAX, stop: false }
     }
 
     fn emit(&mut self, blk: u64) {
@@ -817,11 +740,7 @@ fn utf8_decode_u32(buf: &[u8]) -> u32 {
     match buf.len() {
         1 => u32::from(buf[0]),
         2 => (u32::from(buf[0] & 0x1F) << 6) | u32::from(buf[1] & 0x3F),
-        3 => {
-            (u32::from(buf[0] & 0x0F) << 12)
-                | (u32::from(buf[1] & 0x3F) << 6)
-                | u32::from(buf[2] & 0x3F)
-        }
+        3 => (u32::from(buf[0] & 0x0F) << 12) | (u32::from(buf[1] & 0x3F) << 6) | u32::from(buf[2] & 0x3F),
         4 => {
             (u32::from(buf[0] & 0x07) << 18)
                 | (u32::from(buf[1] & 0x3F) << 12)

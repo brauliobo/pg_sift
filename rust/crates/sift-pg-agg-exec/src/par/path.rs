@@ -1,25 +1,22 @@
 use crate::abi::par::{SIFT_PAR_ITEMS_MIN, SIFT_PAR_WORD_AGGS, SIFT_ROWS_MORSELS};
 use crate::abi::pg_leaves::{
-    agg_exact_float, bms_add_member, c_try, debug_parallel_query, list_concat_copy, list_iter_ptr,
-    list_len, node_fields, parallel_setup_cost, parallel_tuple_cost, plan_rte, pull_var_clause,
-    pwt_pg_entry, pwt_statistic, sift_agg_elem_ord_slot, sift_card_col, sift_f2_granule_rows,
-    sift_plan_price, sift_pwt_index_att, u64_p,
+    agg_exact_float, bms_add_member, c_try, debug_parallel_query, list_concat_copy, list_iter_ptr, list_len,
+    node_fields, parallel_setup_cost, parallel_tuple_cost, plan_rte, pull_var_clause, pwt_pg_entry, pwt_statistic,
+    sift_agg_elem_ord_slot, sift_card_col, sift_f2_granule_rows, sift_plan_price, sift_pwt_index_att, u64_p,
 };
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::CSiftAggAggPrice;
 use crate::c::sift_host_limit_get;
 use crate::consts::{SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use crate::host::{
-    sift_agg_clause_prune, sift_agg_key_generic, sift_agg_rel_card_view, sift_agg_table_lead,
-    sift_agg_table_prune, sift_card_mean, sift_par_pool_threads, sift_rs_par_granule_worker_budget,
-    sift_rs_par_pick_workers, sift_rs_par_threads_share, sift_store_ops_for_oid,
+    sift_agg_clause_prune, sift_agg_key_generic, sift_agg_rel_card_view, sift_agg_table_lead, sift_agg_table_prune,
+    sift_card_mean, sift_par_pool_threads, sift_rs_par_granule_worker_budget, sift_rs_par_pick_workers,
+    sift_rs_par_threads_share, sift_store_ops_for_oid,
 };
 use crate::par::exec_bridges::{sift_rs_par_scan_ms, sift_rs_par_unnest_threads_ok};
 use crate::par::pin_workers::sift_agg_pin_wanted;
 use crate::par::threads_run::sift_agg_par_wanted;
-use crate::pg::externs::{
-    bms_is_member, max_parallel_workers_per_gather, parallel_leader_participation,
-};
+use crate::pg::externs::{bms_is_member, max_parallel_workers_per_gather, parallel_leader_participation};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -41,9 +38,7 @@ pub fn clamp_row_est(nrows: f64) -> f64 {
 pub fn is_distinct_kind(kind: u32) -> bool {
     matches!(
         kind,
-        sift_abi::agg::SAGG_COUNT_DISTINCT
-            | sift_abi::agg::SAGG_SUM_DISTINCT
-            | sift_abi::agg::SAGG_AVG_DISTINCT
+        sift_abi::agg::SAGG_COUNT_DISTINCT | sift_abi::agg::SAGG_SUM_DISTINCT | sift_abi::agg::SAGG_AVG_DISTINCT
     )
 }
 #[derive(Debug)]
@@ -62,11 +57,7 @@ pub struct CostPick {
 fn col_ns(sp: &CSiftAggSpec, c: &CSiftAggCol, tns: f64, nns: f64) -> f64 {
     {
         let d = c.derive;
-        let t = if d > 0 {
-            sp.derive[(d - 1) as usize].src.typid
-        } else {
-            c.typid
-        };
+        let t = if d > 0 { sp.derive[(d - 1) as usize].src.typid } else { c.typid };
         sift_agg_exec::par::exec::par_col_ns(
             d > 0,
             c.attno > 0 && crate::common::agg_class_of_oid(t) == SAGG_C_TEXT,
@@ -225,11 +216,7 @@ pub unsafe fn unnest_rows(sp: *const CSiftAggSpec, fr: f64) -> f64 {
         let has_un = x.is_some_and(|x| x.unnest);
         let semi = x.is_some_and(|x| x.elem.semi);
         let left = x.is_some_and(|x| x.elem.left);
-        let v = if has_un && !semi {
-            sift_agg_rel_card_view(sp.relid, sp.is_table)
-        } else {
-            ptr::null()
-        };
+        let v = if has_un && !semi { sift_agg_rel_card_view(sp.relid, sp.is_table) } else { ptr::null() };
         let cs = if let Some(x) = x
             && x.elem.group_leaf >= 0
             && !v.is_null()
@@ -245,11 +232,7 @@ pub unsafe fn unnest_rows(sp: *const CSiftAggSpec, fr: f64) -> f64 {
             semi,
             left,
             cs_ref.is_some(),
-            if cs_ref.is_some() {
-                sift_card_mean(cs.cast())
-            } else {
-                0.0
-            },
+            if cs_ref.is_some() { sift_card_mean(cs.cast()) } else { 0.0 },
             cs_ref.map_or(0, |c| c.null_rows),
             cs_ref.map_or(0, |c| c.total_rows),
         )
@@ -276,22 +259,14 @@ pub unsafe fn scan_ms_of(
             let varno = vf[0] as u32;
             let varattno = vf[1] as i64 as i16;
             let vartype = vf[3] as u32;
-            let a = if varno == index_var {
-                spec_hatt(sp_r, i32::from(varattno))?
-            } else {
-                varattno
-            };
+            let a = if varno == index_var { spec_hatt(sp_r, i32::from(varattno))? } else { varattno };
             if crate::common::agg_class_of_oid(vartype) == SAGG_C_TEXT
                 && !c_try(|| bms_is_member(i32::from(a), cols.cast()))?
             {
                 if a > 0 {
                     cols = c_try(|| bms_add_member(cols.cast(), i32::from(a)))?.cast();
                 }
-                tq += if groups <= DICT_MAX && is_key_col(sp_r, a)? {
-                    5.0
-                } else {
-                    30.0
-                };
+                tq += if groups <= DICT_MAX && is_key_col(sp_r, a)? { 5.0 } else { 30.0 };
             }
         }
         for k in opt_slice(sp_r.key, sp_r.nkeys.max(0) as usize) {
@@ -302,16 +277,8 @@ pub unsafe fn scan_ms_of(
         }
         for a in opt_slice(sp_r.agg, sp_r.naggs.max(0) as usize) {
             let d = is_distinct_kind(a.kind);
-            ns += col_ns(
-                sp_r,
-                &a.arg,
-                if d { 4.0 } else { 80.0 },
-                if sp_r.nkeys == 0 { 2.0 } else { 8.0 },
-            ) + if d {
-                if sp_r.nkeys == 0 { 12.0 } else { 8.0 }
-            } else {
-                0.0
-            };
+            ns += col_ns(sp_r, &a.arg, if d { 4.0 } else { 80.0 }, if sp_r.nkeys == 0 { 2.0 } else { 8.0 })
+                + if d { if sp_r.nkeys == 0 { 12.0 } else { 8.0 } } else { 0.0 };
         }
         if let Some(x) = sp_r.ext.as_ref() {
             if x.unnest && !x.elem.semi {
@@ -330,11 +297,7 @@ pub unsafe fn scan_ms_of(
                     if let Some(v) = v.as_ref() {
                         let vcols = opt_slice(v.cols, v.ncols as usize);
                         for c in -1..x.elem.ncols {
-                            let lf = if c < 0 {
-                                x.elem.group_leaf
-                            } else {
-                                x.elem.col_leaf[c as usize]
-                            };
+                            let lf = if c < 0 { x.elem.group_leaf } else { x.elem.col_leaf[c as usize] };
                             if lf >= 0 && (lf as usize) < vcols.len() {
                                 rr = rr.max(vcols[lf as usize].unheld_rows as f64);
                             }
@@ -344,18 +307,7 @@ pub unsafe fn scan_ms_of(
                 }
             }
         }
-        Ok(sift_rs_par_scan_ms(
-            tups,
-            tq,
-            pr,
-            ns,
-            ens,
-            rr,
-            rscale,
-            groups,
-            0.0,
-            ptr::null_mut(),
-        ))
+        Ok(sift_rs_par_scan_ms(tups, tq, pr, ns, ens, rr, rscale, groups, 0.0, ptr::null_mut()))
     }
 }
 pub unsafe extern "C" fn pick_workers_cb(arg: *mut c_void, mg: c_int) -> c_int {
@@ -408,34 +360,22 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
         let mut db = [false; SIFT_STAR_MAX_DIMS];
         for d in 0..(x.ndims as usize) {
             dm[d] = x.dim[d].mode;
-            db[d] =
-                !x.on[d].is_null() || x.dim[d].first_row || x.dim[d].probed || x.dim[d].kx[0] > 0;
+            db[d] = !x.on[d].is_null() || x.dim[d].first_row || x.dim[d].probed || x.dim[d].kx[0] > 0;
         }
         let mut kc = [0u32; SIFT_AGG_MAX_KEYS];
         let mut kb = [false; SIFT_AGG_MAX_KEYS];
-        for (i, k) in opt_slice(sp_r.key, sp_r.nkeys.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, k) in opt_slice(sp_r.key, sp_r.nkeys.max(0) as usize).iter().enumerate() {
             let c = crate::common::agg_class_of_oid(k.typid);
-            kc[i] = u32::from(matches!(
-                c,
-                SAGG_C_TEXT | SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL
-            ));
+            kc[i] = u32::from(matches!(c, SAGG_C_TEXT | SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL));
             kb[i] = sift_agg_key_generic(sp, k) || k.derive > 0;
         }
         let mut ak = [0u32; SIFT_PAR_WORD_AGGS];
         let mut at = [0u32; SIFT_PAR_WORD_AGGS];
         let mut ab = [false; SIFT_PAR_WORD_AGGS];
-        for (j, a) in opt_slice(sp_r.agg, sp_r.naggs.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (j, a) in opt_slice(sp_r.agg, sp_r.naggs.max(0) as usize).iter().enumerate() {
             ak[j] = a.kind;
             at[j] = a.arg.typid;
-            ab[j] = a.fclause != 0
-                || a.nxcols != 0
-                || (a.kind != sift_abi::agg::SAGG_COUNT_STAR && a.arg.derive > 0);
+            ab[j] = a.fclause != 0 || a.nxcols != 0 || (a.kind != sift_abi::agg::SAGG_COUNT_STAR && a.arg.derive > 0);
         }
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), 4) as i32;
         sift_rs_par_unnest_threads_ok(
@@ -466,15 +406,12 @@ pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
     unsafe {
         let sp_r = &*sp;
         let ops = if sp_r.nparts == 0 {
-            sift_store_ops_for_oid(sp_r.relid, sp_r.is_table)
-                .cast::<crate::abi::win_topn::CSiftStoreOps>()
+            sift_store_ops_for_oid(sp_r.relid, sp_r.is_table).cast::<crate::abi::win_topn::CSiftStoreOps>()
         } else {
             ptr::null()
         };
-        let has_morsels = ops
-            .as_ref()
-            .and_then(|o| o.order.as_ref())
-            .is_some_and(|ord| (ord.rows_serves & SIFT_ROWS_MORSELS) != 0);
+        let has_morsels =
+            ops.as_ref().and_then(|o| o.order.as_ref()).is_some_and(|ord| (ord.rows_serves & SIFT_ROWS_MORSELS) != 0);
         sift_agg_exec::par::exec::par_threads_take(
             sp_r.derived_preagg != 0,
             has_morsels,
@@ -511,18 +448,10 @@ pub unsafe extern "C" fn sift_agg_threads_price(
             }
             let rf = node_fields(17, rel.cast())?;
             let rel_rows = f64::from_bits(rf[5]);
-            let er = if ans > 0.0 {
-                rel_rows.min(gr)
-            } else {
-                rel_rows
-            };
+            let er = if ans > 0.0 { rel_rows.min(gr) } else { rel_rows };
             let sm = scan_ms_of(sp, gr, er, groups, 1.0 - ans)?;
-            let ser = sm
-                + if groups >= COLD_GROUPS {
-                    unnest_rows(sp, er) * cold_ns(root, rel, sp)? / 1e6
-                } else {
-                    0.0
-                };
+            let ser =
+                sm + if groups >= COLD_GROUPS { unnest_rows(sp, er) * cold_ns(root, rel, sp)? / 1e6 } else { 0.0 };
             let sh = sift_rs_par_threads_share(sm, ser, sift_par_pool_threads());
             let pf = node_fields(15, path.cast())?;
             let old_st = f64::from_bits(pf[6]);

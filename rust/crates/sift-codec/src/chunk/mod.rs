@@ -18,8 +18,8 @@ use sift_host::{Host, SiftError};
 
 use crate::kernels::{bit_words, clear_tail, count_range, set_ones, set_zeros};
 use crate::{
-    CC_HDRLEN, CC_MAGIC, CC_MAXROWS, CC_NHDR, CC_TRAILER, CC_UPGRADE_HINT, CC_VERSION, CCF_OFF32,
-    corrupt, read_u32_le, term_hash,
+    CC_HDRLEN, CC_MAGIC, CC_MAXROWS, CC_NHDR, CC_TRAILER, CC_UPGRADE_HINT, CC_VERSION, CCF_OFF32, corrupt, read_u32_le,
+    term_hash,
 };
 
 pub(crate) use cold::{wrap_choose, wrap_choose_scan};
@@ -164,34 +164,20 @@ pub(super) struct ByteRange<'a> {
 
 impl<'a> ByteRange<'a> {
     pub(super) fn from_slice(s: &'a [u8]) -> Self {
-        Self {
-            backing: Backing::Borrowed(s),
-            start: 0,
-            len: s.len(),
-        }
+        Self { backing: Backing::Borrowed(s), start: 0, len: s.len() }
     }
 
     pub(super) fn from_owned(buf: Vec<u8>) -> Self {
         let len = buf.len();
-        Self {
-            backing: Backing::Owned(Arc::new(buf)),
-            start: 0,
-            len,
-        }
+        Self { backing: Backing::Owned(Arc::new(buf)), start: 0, len }
     }
 
     pub(super) fn sub(&self, off: usize, len: usize) -> Result<Self, SiftError> {
-        let end = off
-            .checked_add(len)
-            .ok_or_else(|| corrupt("node slice overflow"))?;
+        let end = off.checked_add(len).ok_or_else(|| corrupt("node slice overflow"))?;
         if end > self.len {
             return Err(corrupt("node is truncated"));
         }
-        Ok(Self {
-            backing: self.backing.clone(),
-            start: self.start + off,
-            len,
-        })
+        Ok(Self { backing: self.backing.clone(), start: self.start + off, len })
     }
 
     #[inline]
@@ -271,40 +257,27 @@ impl<'a> CcNode<'a> {
 
     #[inline]
     pub(super) fn words_slice(&self) -> Result<&[u8], SiftError> {
-        self.words
-            .as_ref()
-            .map(ByteRange::as_slice)
-            .ok_or_else(|| corrupt("missing words buffer"))
+        self.words.as_ref().map(ByteRange::as_slice).ok_or_else(|| corrupt("missing words buffer"))
     }
 
     #[inline]
     pub(super) fn chk_slice(&self) -> Result<&[u8], SiftError> {
-        self.chk
-            .as_ref()
-            .map(ByteRange::as_slice)
-            .ok_or_else(|| corrupt("missing checkpoint buffer"))
+        self.chk.as_ref().map(ByteRange::as_slice).ok_or_else(|| corrupt("missing checkpoint buffer"))
     }
 
     #[inline]
     pub(super) fn ekeys_slice(&self) -> Result<&[u8], SiftError> {
-        self.ekeys
-            .as_ref()
-            .map(ByteRange::as_slice)
-            .ok_or_else(|| corrupt("missing exception keys buffer"))
+        self.ekeys.as_ref().map(ByteRange::as_slice).ok_or_else(|| corrupt("missing exception keys buffer"))
     }
 
     #[inline]
     pub(super) fn child_a(&self) -> Result<&Self, SiftError> {
-        self.a
-            .as_deref()
-            .ok_or_else(|| corrupt("missing primary child node"))
+        self.a.as_deref().ok_or_else(|| corrupt("missing primary child node"))
     }
 
     #[inline]
     pub(super) fn child_b(&self) -> Result<&Self, SiftError> {
-        self.b_child
-            .as_deref()
-            .ok_or_else(|| corrupt("missing secondary child node"))
+        self.b_child.as_deref().ok_or_else(|| corrupt("missing secondary child node"))
     }
 }
 
@@ -328,10 +301,7 @@ impl<'a> CcChunk<'a> {
         }
         if blob[1] != CC_VERSION {
             return Err(SiftError::unsupported(
-                format!(
-                    "column chunk has format version {}, this build reads {}",
-                    blob[1], CC_VERSION
-                ),
+                format!("column chunk has format version {}, this build reads {}", blob[1], CC_VERSION),
                 CC_UPGRADE_HINT,
             ));
         }
@@ -363,30 +333,16 @@ impl<'a> CcChunk<'a> {
         if used != body_len {
             return Err(corrupt("trailing bytes after the root node"));
         }
-        Ok(Self {
-            kind,
-            n,
-            min,
-            max,
-            flags,
-            root,
-        })
+        Ok(Self { kind, n, min, max, flags, root })
     }
 
     /// Opens a `0xC5` chunk verifying its declared row count before parsing
     /// (`sift_cc_open_rows`).
-    pub fn open_rows<H: Host>(
-        blob: &'a [u8],
-        verify: bool,
-        nrows: u32,
-        host: &H,
-    ) -> Result<Self, SiftError> {
+    pub fn open_rows<H: Host>(blob: &'a [u8], verify: bool, nrows: u32, host: &H) -> Result<Self, SiftError> {
         if blob.len() >= CC_HDRLEN {
             let declared = read_u32_le(blob, 4)?;
             if declared != nrows {
-                return Err(corrupt(format!(
-                    "the blob has {declared} values, the chunk {nrows}"
-                )));
+                return Err(corrupt(format!("the blob has {declared} values, the chunk {nrows}")));
             }
         }
         Self::open(blob, verify, host)
@@ -525,11 +481,7 @@ impl<'a> CcChunk<'a> {
             self.check_row(idx[m - 1])?;
             return decode::cc_node_range(&self.root, idx[0], &mut dst[..m]);
         }
-        let factor = if decode::nd_has_delta(&self.root) {
-            256u64
-        } else {
-            8u64
-        };
+        let factor = if decode::nd_has_delta(&self.root) { 256u64 } else { 8u64 };
         if (m as u64).saturating_mul(factor) > u64::from(self.n) {
             let mut all = vec![0i64; self.n as usize];
             decode::nd_i64(&self.root, &mut all)?;
@@ -576,10 +528,7 @@ impl<'a> CcChunk<'a> {
     #[inline]
     fn check_row(&self, row: u32) -> Result<(), SiftError> {
         if row >= self.n {
-            return Err(corrupt(format!(
-                "row {row} is past the end of a chunk of {} rows",
-                self.n
-            )));
+            return Err(corrupt(format!("row {row} is past the end of a chunk of {} rows", self.n)));
         }
         Ok(())
     }
@@ -594,12 +543,7 @@ impl<'a> CcChunk<'a> {
         }
     }
 
-    fn check_filter_bitmaps(
-        &self,
-        live: Option<&[u64]>,
-        bits: &[u64],
-        prefix: &str,
-    ) -> Result<usize, SiftError> {
+    fn check_filter_bitmaps(&self, live: Option<&[u64]>, bits: &[u64], prefix: &str) -> Result<usize, SiftError> {
         let nw = bit_words(self.n);
         if bits.len() < nw {
             return Err(corrupt(format!("{prefix} output bitmap too small")));
@@ -613,13 +557,7 @@ impl<'a> CcChunk<'a> {
     }
 
     /// Compressed range filter `[lo, hi]` with optional live-row bitmask (`sift_cc_filter_live`).
-    pub fn filter_live(
-        &self,
-        lo: i64,
-        hi: i64,
-        live: Option<&[u64]>,
-        bits: &mut [u64],
-    ) -> Result<(), SiftError> {
+    pub fn filter_live(&self, lo: i64, hi: i64, live: Option<&[u64]>, bits: &mut [u64]) -> Result<(), SiftError> {
         let nw = self.check_filter_bitmaps(live, bits, "filter")?;
         if self.n == 0 {
             return Ok(());
@@ -631,15 +569,7 @@ impl<'a> CcChunk<'a> {
             set_ones(bits, self.n);
             Ok(())
         } else {
-            filter::nd_filter(
-                &self.root,
-                lo,
-                hi,
-                self.min,
-                self.is_off32(),
-                live,
-                &mut bits[..nw],
-            )
+            filter::nd_filter(&self.root, lo, hi, self.min, self.is_off32(), live, &mut bits[..nw])
         }
     }
 
@@ -673,22 +603,13 @@ impl<'a> CcChunk<'a> {
     }
 
     /// Compressed IN-list filter for arbitrary signed 64-bit targets.
-    pub fn filter_in_live(
-        &self,
-        targets: &[i64],
-        live: Option<&[u64]>,
-        bits: &mut [u64],
-    ) -> Result<(), SiftError> {
+    pub fn filter_in_live(&self, targets: &[i64], live: Option<&[u64]>, bits: &mut [u64]) -> Result<(), SiftError> {
         let nw = self.check_filter_bitmaps(live, bits, "filter_in")?;
         if self.n == 0 {
             return Ok(());
         }
         set_zeros(bits, self.n);
-        let mut sorted: Vec<i64> = targets
-            .iter()
-            .copied()
-            .filter(|&v| v >= self.min && v <= self.max)
-            .collect();
+        let mut sorted: Vec<i64> = targets.iter().copied().filter(|&v| v >= self.min && v <= self.max).collect();
         if sorted.is_empty() {
             return Ok(());
         }

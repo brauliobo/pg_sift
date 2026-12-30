@@ -22,11 +22,7 @@ pub struct ShrinkStep {
 /// Returns `(steps, final_order)` where each step merges `inputs` into slot `dst`,
 /// and `final_order` lists the `target` surviving slot indices in ascending doc-count order.
 #[must_use]
-pub fn plan_shrink_runs(
-    docs: &[u64],
-    target: usize,
-    fanin: usize,
-) -> (Vec<ShrinkStep>, Vec<usize>) {
+pub fn plan_shrink_runs(docs: &[u64], target: usize, fanin: usize) -> (Vec<ShrinkStep>, Vec<usize>) {
     let nruns = docs.len();
     if nruns <= target || target == 0 || fanin < 2 {
         return (Vec::new(), (0..nruns).collect());
@@ -102,11 +98,7 @@ impl Eq for HeapSample {}
 
 impl Ord for HeapSample {
     fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .head
-            .term
-            .cmp(&self.head.term)
-            .then_with(|| other.run_idx.cmp(&self.run_idx))
+        other.head.term.cmp(&self.head.term).then_with(|| other.run_idx.cmp(&self.run_idx))
     }
 }
 
@@ -137,9 +129,7 @@ pub fn compute_runs_cuts<H: SampleStreamHost>(
         samples = samples.saturating_add(left);
         if let Some(head) = first {
             if head.term.is_empty() || head.term.len() > SIFT_MAX_TERM_BYTES {
-                return Err(SiftError::invariant(
-                    "sift: invalid build run sample length",
-                ));
+                return Err(SiftError::invariant("sift: invalid build run sample length"));
             }
             total = total.saturating_add(end.saturating_sub(head.logical));
             starts[i] = head.physical;
@@ -150,12 +140,7 @@ pub fn compute_runs_cuts<H: SampleStreamHost>(
 
     let cap_by_bytes = total / min_bytes.max(1);
     let target = (target_in as u64).min(cap_by_bytes).min(samples) as usize;
-    let mut res = CutsPlanResult {
-        cuts: Vec::new(),
-        total_samples: samples,
-        comparisons: 0,
-        live_cursors,
-    };
+    let mut res = CutsPlanResult { cuts: Vec::new(), total_samples: samples, comparisons: 0, live_cursors };
 
     if target <= 1 {
         return Ok(res);
@@ -168,8 +153,7 @@ pub fn compute_runs_cuts<H: SampleStreamHost>(
     while let Some(top) = heap.pop() {
         let term = top.head.term.clone();
         let ncuts = res.cuts.len();
-        let cut = ncuts + 1 < target
-            && u128::from(acc) * (target as u128) >= u128::from(total) * ((ncuts + 1) as u128);
+        let cut = ncuts + 1 < target && u128::from(acc) * (target as u128) >= u128::from(total) * ((ncuts + 1) as u128);
 
         let mut cur = top;
         loop {
@@ -178,15 +162,10 @@ pub fn compute_runs_cuts<H: SampleStreamHost>(
             starts[ri] = cur.head.physical;
             if let Some(nxt) = host.next_sample(ri)? {
                 if nxt.term.is_empty() || nxt.term.len() > SIFT_MAX_TERM_BYTES {
-                    return Err(SiftError::invariant(
-                        "sift: invalid build run sample length",
-                    ));
+                    return Err(SiftError::invariant("sift: invalid build run sample length"));
                 }
                 acc = acc.saturating_add(nxt.logical.saturating_sub(at));
-                heap.push(HeapSample {
-                    run_idx: ri,
-                    head: nxt,
-                });
+                heap.push(HeapSample { run_idx: ri, head: nxt });
             } else {
                 acc = acc.saturating_add(ends[ri].saturating_sub(at));
             }
@@ -216,14 +195,7 @@ pub fn compute_runs_cuts<H: SampleStreamHost>(
 }
 
 /// Encodes a batch of documents into run-dump delta-varint bytes (`dump_docs`).
-pub fn encode_dump_docs(
-    prev_key: &mut u64,
-    keys: &[u64],
-    dl: &[u16],
-    fdl: &[u16],
-    nf: usize,
-    out: &mut Vec<u8>,
-) {
+pub fn encode_dump_docs(prev_key: &mut u64, keys: &[u64], dl: &[u16], fdl: &[u16], nf: usize, out: &mut Vec<u8>) {
     for i in 0..keys.len() {
         put_varint(out, keys[i] - *prev_key);
         put_varint(out, u64::from(dl[i]));

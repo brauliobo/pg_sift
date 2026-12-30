@@ -5,8 +5,8 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::list_cube::{
-    ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup,
-    SiftScopeListCubeHdr, merge_list_cubes,
+    ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup, SiftScopeListCubeHdr,
+    merge_list_cubes,
 };
 use sift_f2_cube::list_cube_dim::{SiftScopeListCubeDimElemCell, SiftScopeListCubeDimPfKey};
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfKey;
@@ -129,15 +129,8 @@ pub fn sift_rs_slc_builder_new(groups: &[CListCubeGroup], ngroups: u16) -> *mut 
     if groups.is_empty() || ngroups == 0 {
         return ptr::null_mut();
     }
-    let gs: Vec<SiftScopeListCubeGroup> = groups
-        .iter()
-        .copied()
-        .map(SiftScopeListCubeGroup::from)
-        .collect();
-    Box::into_raw(Box::new(RsListCubeBuilder {
-        inner: Some(ListCubeBuilder::new(&gs)),
-    }))
-    .cast()
+    let gs: Vec<SiftScopeListCubeGroup> = groups.iter().copied().map(SiftScopeListCubeGroup::from).collect();
+    Box::into_raw(Box::new(RsListCubeBuilder { inner: Some(ListCubeBuilder::new(&gs)) })).cast()
 }
 pub unsafe fn sift_rs_slc_builder_drop(b: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(b.cast::<RsListCubeBuilder>()) };
@@ -158,12 +151,7 @@ pub unsafe fn sift_rs_slc_builder_set_day_bucketed(b: *mut c_void, yes: bool) {
         bld.set_day_bucketed(yes);
     }
 }
-pub unsafe fn sift_rs_slc_builder_set_group_bins(
-    b: *mut c_void,
-    group_idx: u8,
-    val_idx: usize,
-    cuts: [f64; 2],
-) {
+pub unsafe fn sift_rs_slc_builder_set_group_bins(b: *mut c_void, group_idx: u8, val_idx: usize, cuts: [f64; 2]) {
     if b.is_null() {
         return;
     }
@@ -327,27 +315,14 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
         let n = dict.len();
         let total_bytes: usize = dict.iter().map(|s| s.len()).sum();
         let mut eb = SiftErrBuf::default();
-        let offs_p = sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            (n + 1) * core::mem::size_of::<u32>(),
-            4,
-            false,
-            &mut eb,
-        )
-        .cast::<u32>();
+        let offs_p =
+            sift_host_alloc(ptr::null_mut(), ptr::null_mut(), (n + 1) * core::mem::size_of::<u32>(), 4, false, &mut eb)
+                .cast::<u32>();
         if offs_p.is_null() {
             return false;
         }
-        let data_p = sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            total_bytes.max(1),
-            1,
-            false,
-            &mut eb,
-        )
-        .cast::<u8>();
+        let data_p =
+            sift_host_alloc(ptr::null_mut(), ptr::null_mut(), total_bytes.max(1), 1, false, &mut eb).cast::<u8>();
         if data_p.is_null() {
             sift_host_free(offs_p);
             return false;

@@ -4,8 +4,7 @@
 use sift_f2_wire::caps::{SIFT_F2_FMT_2_4, SIFT_F24_FSM_STRUCT_HEAD};
 use sift_f2_wire::page::{SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO};
 use sift_host::{
-    BlockNo, BlockOwnerKind, ExtentRange, Host, SiftError, SiftPageValidator, XlogGuard,
-    check_interrupts,
+    BlockNo, BlockOwnerKind, ExtentRange, Host, SiftError, SiftPageValidator, XlogGuard, check_interrupts,
 };
 
 use crate::coalesce::MergeSplitPlan;
@@ -14,23 +13,16 @@ use crate::lifecycle::BlockLifecycleHooks;
 use crate::pages::{FsmListPage, FsmMetaBlock0, FsmRootPage};
 use crate::quarantine::{FsmHorizons, QueueForest, quarantine_lag, quarantine_note, xid_matured};
 use crate::slab_reclaim::{slabs_drop, slabs_idle};
-use crate::struct_queue::{
-    StructQueueDrainDecision, evaluate_struct_head_drain, record_replay_fence,
-};
+use crate::struct_queue::{StructQueueDrainDecision, evaluate_struct_head_drain, record_replay_fence};
 use crate::wire::{
-    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_NCLASSES,
-    SIFT_FSM_PAGE_CAP, SIFT_FSM_PAGE_DEFERRED, SIFT_FSM_QUEUE_CAP, SIFT_FSM_ROOT_SLABS,
-    SiftFsmExtent, SiftFsmRootV2, class_blocks,
+    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP,
+    SIFT_FSM_PAGE_DEFERRED, SIFT_FSM_QUEUE_CAP, SIFT_FSM_ROOT_SLABS, SiftFsmExtent, SiftFsmRootV2, class_blocks,
 };
 
 impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
     /// Reclaims up to `max_pages` matured structural pages, honoring structural
     /// reader epochs, standby replay fences, and bit-51 (`SIFT_F24_FSM_STRUCT_HEAD`).
-    pub(crate) fn reclaim_struct_batch(
-        &self,
-        horizons: &FsmHorizons,
-        max_pages: u32,
-    ) -> Result<u64, SiftError> {
+    pub(crate) fn reclaim_struct_batch(&self, horizons: &FsmHorizons, max_pages: u32) -> Result<u64, SiftError> {
         if horizons.struct_epoch_floor == 0 || max_pages == 0 {
             return Ok(0);
         }
@@ -71,19 +63,9 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             match decision {
                 StructQueueDrainDecision::Empty
                 | StructQueueDrainDecision::BlockedByReader { .. }
-                | StructQueueDrainDecision::BlockedByReplay {
-                    freshly_fenced: false,
-                    ..
-                } => break,
-                StructQueueDrainDecision::BlockedByReplay {
-                    freshly_fenced: true,
-                    ..
-                } => {
-                    self.commit_struct_replay_fence(
-                        head_blk,
-                        root_lsn,
-                        horizons.standby_replay_lsn,
-                    )?;
+                | StructQueueDrainDecision::BlockedByReplay { freshly_fenced: false, .. } => break,
+                StructQueueDrainDecision::BlockedByReplay { freshly_fenced: true, .. } => {
+                    self.commit_struct_replay_fence(head_blk, root_lsn, horizons.standby_replay_lsn)?;
                     break;
                 }
                 StructQueueDrainDecision::NeedHeadCapBit51 { .. } => {
@@ -91,11 +73,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                     continue;
                 }
                 StructQueueDrainDecision::Drain {
-                    reclaimable,
-                    unlink_head,
-                    advance_head_pad,
-                    freshly_fenced,
-                    ..
+                    reclaimable, unlink_head, advance_head_pad, freshly_fenced, ..
                 } => {
                     let step = self.apply_struct_head_drain(
                         head_blk,
@@ -129,30 +107,16 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         Ok(())
     }
 
-    fn commit_struct_replay_fence(
-        &self,
-        head_blk: BlockNo,
-        root_lsn: u64,
-        replayed_lsn: u64,
-    ) -> Result<(), SiftError> {
+    fn commit_struct_replay_fence(&self, head_blk: BlockNo, root_lsn: u64, replayed_lsn: u64) -> Result<(), SiftError> {
         let head_page = self.read_list_page(head_blk, SIFT_FSM_CLASS_STRUCT_Q)?;
         let mut tx = XlogGuard::start(self.host, self.rel)?;
         let s1 = tx.register_delta(BlockNo::new(SIFT_FSM_BLKNO))?;
         let mut root = FsmRootPage::decode(tx.page(s1))?;
         if root.slabs.len() > SIFT_FSM_ROOT_SLABS {
             tx.abort();
-            return Err(SiftError::prereq(
-                "root slab table full before replay fence",
-                "Spill a root slab first.",
-            ));
+            return Err(SiftError::prereq("root slab table full before replay fence", "Spill a root slab first."));
         }
-        if record_replay_fence(
-            &mut root,
-            &head_page,
-            root_lsn,
-            head_page.page_lsn,
-            replayed_lsn,
-        ) {
+        if record_replay_fence(&mut root, &head_page, root_lsn, head_page.page_lsn, replayed_lsn) {
             root.encode_into(tx.page_mut(s1), false)?;
             let _proof = tx.commit(&SiftPageValidator)?;
         } else {
@@ -200,8 +164,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                         .find(&root, blk)
                         .ok_or_else(|| SiftError::invariant("slab vanished during struct drain"))?;
                     let owner = dir.owner_blk(k);
-                    let new_chain =
-                        owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chains.contains(&owner);
+                    let new_chain = owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chains.contains(&owner);
                     if new_chain && (2 + touched_chains.len()) >= 4 {
                         break;
                     }
@@ -221,14 +184,10 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         let mut unlinked = false;
         if can_unlink {
             let k = dir.find(&root, head_blk).ok_or_else(|| {
-                SiftError::corrupt_index(format!(
-                    "structural head block {} outside slabs",
-                    head_blk.as_u32()
-                ))
+                SiftError::corrupt_index(format!("structural head block {} outside slabs", head_blk.as_u32()))
             })?;
             let owner = dir.owner_blk(k);
-            let new_chain =
-                owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chains.contains(&owner);
+            let new_chain = owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chains.contains(&owner);
             if !new_chain || (2 + touched_chains.len()) < 4 {
                 root.struct_queue.head = hp.next_blk;
                 if !BlockNo::new(root.struct_queue.head).is_valid() {
@@ -281,8 +240,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
 
     /// Reclaims matured structural and MVCC quarantine extents (`sift_fsm_reclaim`).
     pub(crate) fn reclaim(&self, horizons: &FsmHorizons) -> Result<u64, SiftError> {
-        self.reclaim_inner(horizons, false, false, false, None)
-            .map(|(freed, _)| freed)
+        self.reclaim_inner(horizons, false, false, false, None).map(|(freed, _)| freed)
     }
 
     pub(crate) fn reclaim_inner(
@@ -314,17 +272,10 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                 }
             }
         };
-        let lag = quarantine_lag(
-            nblocks,
-            root.meta.quarantine_blocks,
-            horizons.standby_lag_xid,
-        );
+        let lag = quarantine_lag(nblocks, root.meta.quarantine_blocks, horizons.standby_lag_xid);
 
-        let (q_entries, old_q_pages) = self.walk_list(
-            BlockNo::new(root.meta.quarantine_head),
-            SIFT_FSM_CLASS_QUEUE,
-            max_p,
-        )?;
+        let (q_entries, old_q_pages) =
+            self.walk_list(BlockNo::new(root.meta.quarantine_head), SIFT_FSM_CLASS_QUEUE, max_p)?;
 
         let mut pending: Vec<SiftFsmExtent> = Vec::new();
         let mut pending_blocks = 0u64;
@@ -333,14 +284,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         let mut matured_meta: Vec<BlockNo> = Vec::new();
 
         for q in q_entries {
-            if xid_matured(
-                exclusive,
-                standby_h,
-                horizons.horizon_xid,
-                lag,
-                horizons.vacuum_reading,
-                q.fence,
-            ) {
+            if xid_matured(exclusive, standby_h, horizons.horizon_xid, lag, horizons.vacuum_reading, q.fence) {
                 let range = ExtentRange::new(BlockNo::new(q.start), q.nblocks)?;
                 if dir.find(&root, range.start).is_some() {
                     matured_meta.extend(range.blocks());
@@ -361,11 +305,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             Vec::new()
         };
 
-        if matured_data.is_empty()
-            && matured_meta.is_empty()
-            && idle_slabs.is_empty()
-            && cut_hw.is_none()
-        {
+        if matured_data.is_empty() && matured_meta.is_empty() && idle_slabs.is_empty() && cut_hw.is_none() {
             if !keep_empty {
                 let _ = self.recycle_empty_slabs(usize::MAX, false)?;
                 let _ = self.trim_slab_suffixes(usize::MAX)?;
@@ -376,8 +316,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         let mut listed: Vec<ExtentRange> = Vec::new();
         let mut old_list_pages: Vec<BlockNo> = Vec::new();
         for k in 0..SIFT_FSM_NCLASSES {
-            let (entries, pages) =
-                self.walk_list(BlockNo::new(root.meta.class_head[k]), k as u16, max_p)?;
+            let (entries, pages) = self.walk_list(BlockNo::new(root.meta.class_head[k]), k as u16, max_p)?;
             old_list_pages.extend(pages);
             for e in entries {
                 listed.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
@@ -392,11 +331,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         let mut plan = MergeSplitPlan::merge(&listed, &added)?;
         let cut_blk = if let Some((hw, _)) = cut_hw {
             let start = plan.tail_start(BlockNo::new(hw), None);
-            if start.as_u32() < hw {
-                Some(start)
-            } else {
-                None
-            }
+            if start.as_u32() < hw { Some(start) } else { None }
         } else {
             None
         };
@@ -412,9 +347,9 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
 
         let mut new_page_blks = Vec::with_capacity(need_pages);
         for _ in 0..need_pages {
-            let blk = self.take_meta_block_tx()?.ok_or_else(|| {
-                SiftError::corrupt_index("failed to allocate replacement list page during reclaim")
-            })?;
+            let blk = self
+                .take_meta_block_tx()?
+                .ok_or_else(|| SiftError::corrupt_index("failed to allocate replacement list page during reclaim"))?;
             new_page_blks.push(blk);
         }
 
@@ -433,27 +368,17 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                 let first = p * SIFT_FSM_PAGE_CAP;
                 let cnt = (starts.len() - first).min(SIFT_FSM_PAGE_CAP);
                 let blk = page_slice[p];
-                let next = if p > 0 {
-                    page_slice[p - 1].as_u32()
-                } else {
-                    BlockNo::INVALID.as_u32()
-                };
+                let next = if p > 0 { page_slice[p - 1].as_u32() } else { BlockNo::INVALID.as_u32() };
                 let ext = self.lifecycle.on_alloc_blocks(ExtentRange::single(blk)?)?;
                 let mut tx = XlogGuard::start(self.host, self.rel)?;
                 let slot = tx.register_full(blk)?;
                 let mut lp = FsmListPage::new(k as u16, 0, next);
                 for j in (0..cnt).rev() {
-                    lp.entries.push(SiftFsmExtent::new(
-                        starts[first + j].as_u32(),
-                        class_blocks(k),
-                        0,
-                    ));
+                    lp.entries.push(SiftFsmExtent::new(starts[first + j].as_u32(), class_blocks(k), 0));
                 }
                 lp.encode_into(tx.page_mut(slot), true)?;
                 let proof = tx.commit(&SiftPageValidator)?;
-                let _ = self
-                    .lifecycle
-                    .on_promote_live(ext, &proof, BlockOwnerKind::FsmPage, 0);
+                let _ = self.lifecycle.on_promote_live(ext, &proof, BlockOwnerKind::FsmPage, 0);
             }
         }
 
@@ -469,11 +394,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                 let first = p * SIFT_FSM_QUEUE_CAP;
                 let cnt = (pending.len() - first).min(SIFT_FSM_QUEUE_CAP);
                 let blk = q_slice[p];
-                let next = forest
-                    .trees
-                    .last()
-                    .map(|t| t.blk.as_u32())
-                    .unwrap_or(BlockNo::INVALID.as_u32());
+                let next = forest.trees.last().map(|t| t.blk.as_u32()).unwrap_or(BlockNo::INVALID.as_u32());
                 let ext = self.lifecycle.on_alloc_blocks(ExtentRange::single(blk)?)?;
                 let mut tx = XlogGuard::start(self.host, self.rel)?;
                 let slot = tx.register_full(blk)?;
@@ -482,20 +403,14 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                 forest.push(blk, &mut qp)?;
                 qp.encode_into(tx.page_mut(slot), true)?;
                 let proof = tx.commit(&SiftPageValidator)?;
-                let _ = self
-                    .lifecycle
-                    .on_promote_live(ext, &proof, BlockOwnerKind::FsmPage, 0);
+                let _ = self.lifecycle.on_promote_live(ext, &proof, BlockOwnerKind::FsmPage, 0);
             }
         }
 
         let final_hw = cut_blk.map(BlockNo::as_u32).unwrap_or(meta.high_water);
         {
             let mut tx = XlogGuard::start(self.host, self.rel)?;
-            let s0 = if cut_blk.is_some() {
-                Some(tx.register_delta(BlockNo::new(SIFT_METAPAGE_BLKNO))?)
-            } else {
-                None
-            };
+            let s0 = if cut_blk.is_some() { Some(tx.register_delta(BlockNo::new(SIFT_METAPAGE_BLKNO))?) } else { None };
             let s1 = tx.register_delta(BlockNo::new(SIFT_FSM_BLKNO))?;
             let mut wroot = FsmRootPage::decode(tx.page(s1))?;
             slabs_drop(&mut wroot, &idle_slabs);

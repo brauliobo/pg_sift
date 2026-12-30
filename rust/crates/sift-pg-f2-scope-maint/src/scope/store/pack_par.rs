@@ -3,9 +3,7 @@ use crate::c::{sift_host_colz_bound, sift_host_interrupt_pending, sift_host_zstd
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
 use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
 use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_meta;
-use crate::scope::store::chunk::tree_types::{
-    CScopeChunkReader, CScopeSubChunk, CScopeSubIndexPatch,
-};
+use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeSubChunk, CScopeSubIndexPatch};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -19,23 +17,16 @@ use sift_pg_base::guard::opt_slice;
 pub(crate) const SIFT_SCOPE_PACK_WINDOW_MAX: usize = 64 << 20;
 pub(crate) use super::pg_leaf::{
     sift_f2b_hook_log_pub_live, sift_pg_pack_budget as sift_f2b_hook_pack_budget,
-    sift_pg_pack_threads as sift_f2b_hook_pack_threads,
-    sift_pg_par_pool_run as sift_f2b_hook_par_pool_run,
+    sift_pg_pack_threads as sift_f2b_hook_pack_threads, sift_pg_par_pool_run as sift_f2b_hook_par_pool_run,
 };
 #[inline]
-pub(crate) fn par_raw_read(
-    s: *const CSiftScopeSection,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
+pub(crate) fn par_raw_read(s: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     if dst.is_empty() {
         return Ok(());
     }
     let sec = unsafe { &*s };
     if !sec.p.is_null() {
-        unsafe {
-            sift_pg_base::guard::copy_opt(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len())
-        };
+        unsafe { sift_pg_base::guard::copy_opt(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len()) };
         return Ok(());
     }
     unsafe { super::read_section_into(s, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
@@ -49,13 +40,7 @@ pub(crate) struct PackedSub {
     pub(crate) reused: bool,
 }
 impl PackedSub {
-    pub(crate) fn payload<'a>(
-        &self,
-        i: usize,
-        slots: &'a [u8],
-        cap: usize,
-        raw: &'a [u8],
-    ) -> &'a [u8] {
+    pub(crate) fn payload<'a>(&self, i: usize, slots: &'a [u8], cap: usize, raw: &'a [u8]) -> &'a [u8] {
         if self.clen != 0 {
             &slots[i * cap..][..self.clen as usize]
         } else {
@@ -70,11 +55,7 @@ pub(crate) struct PackQueue {
 }
 impl PackQueue {
     pub(crate) fn new() -> Self {
-        Self {
-            next: AtomicU32::new(0),
-            stop: AtomicBool::new(false),
-            check_irq: AtomicBool::new(true),
-        }
+        Self { next: AtomicU32::new(0), stop: AtomicBool::new(false), check_irq: AtomicBool::new(true) }
     }
     #[inline]
     pub(crate) fn stop(&self) {
@@ -85,10 +66,7 @@ impl PackQueue {
         if self.stop.load(Ordering::Relaxed) {
             return None;
         }
-        if thread == 0
-            && self.check_irq.load(Ordering::Relaxed)
-            && unsafe { sift_host_interrupt_pending() }
-        {
+        if thread == 0 && self.check_irq.load(Ordering::Relaxed) && unsafe { sift_host_interrupt_pending() } {
             self.stop.store(true, Ordering::Relaxed);
             return None;
         }
@@ -99,12 +77,7 @@ impl PackQueue {
     /// Non-fatal PostgreSQL interrupts (e.g. sinval catchup from concurrent DDL)
     /// set `InterruptPending` without failing `check_interrupts()`; resuming from
     /// `next` guarantees no sub-chunk is emitted unpacked with zeroed CRC/metadata.
-    pub(crate) unsafe fn run<F: Fn(i32, u32)>(
-        &self,
-        total: u32,
-        nthreads: i32,
-        work: F,
-    ) -> Result<(), SiftError> {
+    pub(crate) unsafe fn run<F: Fn(i32, u32)>(&self, total: u32, nthreads: i32, work: F) -> Result<(), SiftError> {
         struct PackQueueRunCtx<'a, F> {
             queue: &'a PackQueue,
             total: u32,
@@ -120,11 +93,7 @@ impl PackQueue {
                 (ctx.work)(thread, i);
             }
         }
-        let ctx = PackQueueRunCtx {
-            queue: self,
-            total,
-            work: &work,
-        };
+        let ctx = PackQueueRunCtx { queue: self, total, work: &work };
         let arg = core::ptr::from_ref(&ctx) as *mut core::ffi::c_void;
         self.next.store(0, Ordering::Relaxed);
         self.check_irq.store(true, Ordering::Relaxed);
@@ -195,22 +164,13 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
                     && oent.off <= w.old_blob_len
                     && u64::from(old_packed) <= w.old_blob_len - oent.off
                 {
-                    *w.subs.add(i as usize) = PackedSub {
-                        len,
-                        clen: old_packed,
-                        crc,
-                        planes: false,
-                        reused: true,
-                    };
+                    *w.subs.add(i as usize) = PackedSub { len, clen: old_packed, crc, planes: false, reused: true };
                     return;
                 }
             }
         }
-        let planes_ptr = if w.planes.is_null() {
-            ptr::null_mut()
-        } else {
-            w.planes.add((thread as usize) * SIFT_SCOPE_CHUNK_BYTES)
-        };
+        let planes_ptr =
+            if w.planes.is_null() { ptr::null_mut() } else { w.planes.add((thread as usize) * SIFT_SCOPE_CHUNK_BYTES) };
         let transposed = w.nspans > 0 && {
             sift_scope_chunk_planes(
                 planes_ptr,
@@ -222,11 +182,7 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
                 true,
             )
         };
-        let src_ptr = if transposed {
-            planes_ptr.cast_const()
-        } else {
-            raw_ptr
-        };
+        let src_ptr = if transposed { planes_ptr.cast_const() } else { raw_ptr };
         let mut clen = 0usize;
         let mut eb = SiftErrBuf::default();
         let zst = sift_host_zstd_compress(
@@ -238,18 +194,8 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
             &mut clen,
             &mut eb,
         );
-        let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < len as usize {
-            clen as u32
-        } else {
-            0
-        };
-        *w.subs.add(i as usize) = PackedSub {
-            len,
-            clen: out_clen,
-            crc,
-            planes: transposed,
-            reused: false,
-        };
+        let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < len as usize { clen as u32 } else { 0 };
+        *w.subs.add(i as usize) = PackedSub { len, clen: out_clen, crc, planes: transposed, reused: false };
     }
 }
 pub(crate) fn pack_slots(count: u32, cap: usize, planes: bool) -> u32 {
@@ -258,10 +204,7 @@ pub(crate) fn pack_slots(count: u32, cap: usize, planes: bool) -> u32 {
     (count as usize).min((budget / slot).max(1)) as u32
 }
 pub(crate) fn run_pack_window(w: &PackWindow, nthreads: i32) -> Result<(), SiftError> {
-    unsafe {
-        w.queue
-            .run(w.nsub, nthreads, |thread, i| pack_one(w, thread, i))
-    }
+    unsafe { w.queue.run(w.nsub, nthreads, |thread, i| pack_one(w, thread, i)) }
 }
 pub(crate) fn emit_sub(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -276,24 +219,14 @@ pub(crate) fn emit_sub(
 ) -> Result<CScopeSubChunk, SiftError> {
     let (mut sub_abs_off, mut has_mark, mut has_mark_reused, mut _rr) = (0u64, false, false, false);
     unsafe {
-        sift_f2b_hook_write_meta(
-            out,
-            &mut sub_abs_off,
-            &mut has_mark,
-            &mut has_mark_reused,
-            &mut _rr,
-        );
+        sift_f2b_hook_write_meta(out, &mut sub_abs_off, &mut has_mark, &mut has_mark_reused, &mut _rr);
     }
     if !old_ctree.is_null()
         && has_mark_reused
         && take > 0
         && super::scope_write_try_mark_reused(out, old_off, u64::from(take), SEC_SCOPE_COW_CHUNK)?
     {
-        return Ok(CScopeSubChunk {
-            off: sub_abs_off - base_off,
-            len: take | flags,
-            crc,
-        });
+        return Ok(CScopeSubChunk { off: sub_abs_off - base_off, len: take | flags, crc });
     }
     let mut write_src = src;
     if write_src.is_null() && !old_ctree.is_null() && take > 0 {
@@ -310,16 +243,10 @@ pub(crate) fn emit_sub(
     if take > 0 {
         unsafe { super::write_scope_data(out, write_src.cast(), u64::from(take)) }?;
         if has_mark {
-            unsafe {
-                sift_f2b_hook_write_mark(out, sub_abs_off, u64::from(take), SEC_SCOPE_COW_CHUNK)
-            }?;
+            unsafe { sift_f2b_hook_write_mark(out, sub_abs_off, u64::from(take), SEC_SCOPE_COW_CHUNK) }?;
         }
     }
-    Ok(CScopeSubChunk {
-        off: sub_abs_off - base_off,
-        len: take | flags,
-        crc,
-    })
+    Ok(CScopeSubChunk { off: sub_abs_off - base_off, len: take | flags, crc })
 }
 #[derive(Default)]
 pub(crate) struct PackScratch {
@@ -361,11 +288,7 @@ pub(crate) fn pack_subs_core_with_scratch(
 ) -> Result<u64, SiftError> {
     unsafe {
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
-        let nsub64 = if raw_len == 0 {
-            0
-        } else {
-            raw_len.div_ceil(chunk_b)
-        };
+        let nsub64 = if raw_len == 0 { 0 } else { raw_len.div_ceil(chunk_b) };
         if nsub64 > (MAX_ALLOC_SIZE / size_of::<CScopeSubChunk>()) as u64 {
             return Err(SiftError::limit(
                 "scope summary packed section exceeds sub-chunk limit",
@@ -373,18 +296,13 @@ pub(crate) fn pack_subs_core_with_scratch(
             ));
         }
         let nsub = nsub64 as u32;
-        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES)
-            .max(SIFT_SCOPE_CHUNK_BYTES);
+        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES).max(SIFT_SCOPE_CHUNK_BYTES);
         let wsubs = pack_slots(nsub.max(1), cap, nspans > 0);
         let nthreads = sift_f2b_hook_pack_threads(wsubs);
         let idx_bytes = (nsub.max(1) as usize) * size_of::<CScopeSubChunk>();
         let index_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
         let index = sift_pg_base::guard::opt_slice_mut(index_ptr, nsub.max(1) as usize);
-        let planes_bytes = if nspans > 0 {
-            (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES
-        } else {
-            0
-        };
+        let planes_bytes = if nspans > 0 { (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES } else { 0 };
         scratch.ensure(wsubs as usize, cap, planes_bytes);
         let want_full_crc = !raw_crc_out.is_null() && nsub > 1;
         let mut crc_state = !0u32;
@@ -419,11 +337,7 @@ pub(crate) fn pack_subs_core_with_scratch(
             idx_off = 4;
             si_len = init_bytes;
         }
-        let planes_ptr = if nspans > 0 {
-            scratch.planes.as_mut_ptr()
-        } else {
-            ptr::null_mut()
-        };
+        let planes_ptr = if nspans > 0 { scratch.planes.as_mut_ptr() } else { ptr::null_mut() };
         for first in (0..nsub).step_by(wsubs as usize) {
             crate::pg::check_interrupts()?;
             let off = u64::from(first) * chunk_b;
@@ -464,12 +378,7 @@ pub(crate) fn pack_subs_core_with_scratch(
                 };
                 index[(first as usize) + i] = CScopeSubChunk {
                     off: sub_off,
-                    len: take
-                        | if sub.clen != 0 && sub.planes {
-                            SIFT_SCOPE_SUB_PLANES
-                        } else {
-                            0
-                        },
+                    len: take | if sub.clen != 0 && sub.planes { SIFT_SCOPE_SUB_PLANES } else { 0 },
                     crc: sub.crc,
                 };
                 if !wr_out.is_null() {
@@ -501,12 +410,7 @@ pub(crate) fn pack_subs_core_with_scratch(
         sift_f2b_hook_log_pub_live();
         if !wr_out.is_null() {
             if nsub > 0 {
-                *patch = CScopeSubIndexPatch {
-                    idx_off,
-                    nsub,
-                    pad: 0,
-                    index: index_ptr,
-                };
+                *patch = CScopeSubIndexPatch { idx_off, nsub, pad: 0, index: index_ptr };
             } else {
                 *patch = CScopeSubIndexPatch::default();
                 super::host_pfree(index_ptr);
@@ -638,8 +542,7 @@ pub(crate) struct OptPackBatch {
 
 impl OptPackBatch {
     pub(crate) fn new(total_ents: u32, max_block_bytes: usize) -> Self {
-        let cap =
-            unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_block_bytes) }.max(max_block_bytes);
+        let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_block_bytes) }.max(max_block_bytes);
         let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
         let meta = size_of::<PackedOptSub>() + size_of::<OptPackItem>();
         let wsubs = sift_f2_scope_store::chunk_wire::opt_pack_window_slots(
@@ -680,25 +583,12 @@ impl OptPackBatch {
     ) -> Result<(), SiftError> {
         let raw_off = self.raw.len();
         self.raw.resize(raw_off + raw_len as usize, 0);
-        par_raw_read(
-            raw_obj,
-            abs_off,
-            &mut self.raw[raw_off..raw_off + raw_len as usize],
-        )?;
-        self.items.push(OptPackItem {
-            ent_idx,
-            raw_off,
-            raw_len,
-        });
+        par_raw_read(raw_obj, abs_off, &mut self.raw[raw_off..raw_off + raw_len as usize])?;
+        self.items.push(OptPackItem { ent_idx, raw_off, raw_len });
         Ok(())
     }
 
-    pub(crate) fn flush<S, E>(
-        &mut self,
-        level: i32,
-        skip_compress: S,
-        mut emit: E,
-    ) -> Result<(), SiftError>
+    pub(crate) fn flush<S, E>(&mut self, level: i32, skip_compress: S, mut emit: E) -> Result<(), SiftError>
     where
         S: Fn(usize, u32, u32) -> bool + Sync,
         E: FnMut(usize, &[u8], Option<&[u8]>, PackedOptSub) -> Result<(), SiftError>,
@@ -729,42 +619,21 @@ impl OptPackBatch {
                 let rptr = raw_ptr.add(item.raw_off);
                 let crc = crc32c(opt_slice(rptr, rlen));
                 if skip_compress(item.ent_idx, item.raw_len, crc) {
-                    *subs_ptr.add(ku) = PackedOptSub {
-                        crc,
-                        clen: 0,
-                        compressed: false,
-                    };
+                    *subs_ptr.add(ku) = PackedOptSub { crc, clen: 0, compressed: false };
                     return;
                 }
                 let mut clen = 0usize;
                 let mut eb = SiftErrBuf::default();
-                let zst = sift_host_zstd_compress(
-                    rptr,
-                    rlen,
-                    level,
-                    slots_ptr.add(ku * cap),
-                    cap,
-                    &mut clen,
-                    &mut eb,
-                );
-                let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < rlen {
-                    clen as u32
-                } else {
-                    0
-                };
-                *subs_ptr.add(ku) = PackedOptSub {
-                    crc,
-                    clen: out_clen,
-                    compressed: true,
-                };
+                let zst = sift_host_zstd_compress(rptr, rlen, level, slots_ptr.add(ku * cap), cap, &mut clen, &mut eb);
+                let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < rlen { clen as u32 } else { 0 };
+                *subs_ptr.add(ku) = PackedOptSub { crc, clen: out_clen, compressed: true };
             })?;
         }
         for k in 0..n {
             let item = self.items[k];
             let sub = self.subs[k];
             let raw_sl = &self.raw[item.raw_off..item.raw_off + item.raw_len as usize];
-            let comp_sl = (sub.compressed && sub.clen > 0)
-                .then(|| &self.slots[k * cap..k * cap + sub.clen as usize]);
+            let comp_sl = (sub.compressed && sub.clen > 0).then(|| &self.slots[k * cap..k * cap + sub.clen as usize]);
             emit(item.ent_idx, raw_sl, comp_sl, sub)?;
         }
         self.items.clear();
@@ -773,27 +642,14 @@ impl OptPackBatch {
     }
 }
 
-pub(crate) fn compress_opt_block_zstd<'a>(
-    raw: &[u8],
-    level: i32,
-    buf: &'a mut Vec<u8>,
-) -> Option<&'a [u8]> {
+pub(crate) fn compress_opt_block_zstd<'a>(raw: &[u8], level: i32, buf: &'a mut Vec<u8>) -> Option<&'a [u8]> {
     let bound = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, raw.len()) }.max(raw.len());
     if buf.len() < bound {
         buf.resize(bound, 0);
     }
     let mut clen = 0usize;
     let mut eb = SiftErrBuf::default();
-    let zst = unsafe {
-        sift_host_zstd_compress(
-            raw.as_ptr(),
-            raw.len(),
-            level,
-            buf.as_mut_ptr(),
-            bound,
-            &mut clen,
-            &mut eb,
-        )
-    };
+    let zst =
+        unsafe { sift_host_zstd_compress(raw.as_ptr(), raw.len(), level, buf.as_mut_ptr(), bound, &mut clen, &mut eb) };
     (zst == SiftStatus::Ok && clen > 0 && clen < raw.len()).then_some(&buf[..clen])
 }

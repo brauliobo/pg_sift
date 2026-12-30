@@ -3,8 +3,8 @@ pub use crate::f2::manifest::col_delta::{sift_col_delta_decode_col, sift_col_del
 use core::mem::size_of;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_f2_manifest::col_delta::{
-    SiftColDeltaEntryHdr, decode_varint_u32, decode_varint_u64, put_varint_u64, unzigzag_u64,
-    varint_len_u64, zigzag_i64,
+    SiftColDeltaEntryHdr, decode_varint_u32, decode_varint_u64, put_varint_u64, unzigzag_u64, varint_len_u64,
+    zigzag_i64,
 };
 pub(crate) const SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR: usize = 13;
 pub(crate) const SIFT_COL_DELTA_MAX_PAYLOAD: usize = 3840;
@@ -33,8 +33,8 @@ pub(crate) const STR_NULL: u64 = 3;
 pub use crate::abi::sift_types::{CSiftCell, CSiftColDeltaPatch};
 pub use crate::f2::manifest::fm_entry::sift_col_delta_stage_book;
 pub use sift_pg_table::types::{
-    CSiftColDeltaBatch, CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaRecs, CSiftColDeltaRun,
-    CSiftColDeltaStage, CSiftColDeltaTarget, CSiftStageColDelta,
+    CSiftColDeltaBatch, CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaRecs, CSiftColDeltaRun, CSiftColDeltaStage,
+    CSiftColDeltaTarget, CSiftStageColDelta,
 };
 #[inline]
 pub const fn col_kind(flags: u8) -> u32 {
@@ -89,9 +89,5 @@ pub(crate) unsafe fn get_varint32_n(p: *const u8, end: *const u8) -> Option<(*co
 pub use sift_abi::align::align8;
 #[inline]
 pub(crate) const fn batch_cflags(cflags: u8) -> u8 {
-    if col_kind(cflags) == SIFT_CELL_STR {
-        cflags & !SIFT_CDCOL_IS_NULL
-    } else {
-        cflags
-    }
+    if col_kind(cflags) == SIFT_CELL_STR { cflags & !SIFT_CDCOL_IS_NULL } else { cflags }
 }

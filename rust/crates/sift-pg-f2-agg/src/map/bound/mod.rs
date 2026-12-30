@@ -1,26 +1,19 @@
 pub(crate) use crate::leaf::ops::{
-    sift_pg_map_dead_baked, sift_pg_map_derived_list_gran_ok,
-    sift_pg_map_derived_list_granule_current, sift_pg_map_gran_read_view,
-    sift_pg_map_live_subtract, sift_pg_map_note_elem_hit, sift_pg_map_rows_known,
+    sift_pg_map_dead_baked, sift_pg_map_derived_list_gran_ok, sift_pg_map_derived_list_granule_current,
+    sift_pg_map_gran_read_view, sift_pg_map_live_subtract, sift_pg_map_note_elem_hit, sift_pg_map_rows_known,
     sift_pg_map_span_ref, sift_pg_map_span_unref, sift_pg_map_vqual_absence,
 };
 pub(crate) mod cd;
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
 use crate::consts::{SIFT_GVIS_PER_ROW, SIFT_PREAGG_DEAD_MAX};
-use crate::map::abi::{
-    CMapCellPlan, CMapCombineSpan, CMapPreagg, CMapPreaggPart, CMapPreaggStored, budget_release,
-};
-use crate::map::contract::{
-    map_dense_rejects_rs, map_live_budget_rejects_rs, map_read_soa_gran_rs,
-};
+use crate::map::abi::{CMapCellPlan, CMapCombineSpan, CMapPreagg, CMapPreaggPart, CMapPreaggStored, budget_release};
+use crate::map::contract::{map_dense_rejects_rs, map_live_budget_rejects_rs, map_read_soa_gran_rs};
 use crate::map::dim::{map_dim_gran_ok_rs, map_dim_verify_shift_rs};
 use crate::map::emit::part::{sift_pg_map_gran_live_dirty, sift_pg_map_mcxt_reset};
 use crate::map::fold::{SPILL_MEMORY_CLASS, map_build_cell_plan_rs, sift_agg_map_dist_gran_ok};
 use crate::map::kmap::map_dim_kmap_gran_injective_rs;
 use crate::map_helpers::map_stored_slot;
-use crate::preagg::dist::verify::{
-    sift_agg_preagg_elem_post_vis_ok, sift_agg_preagg_elem_verify_cells,
-};
+use crate::preagg::dist::verify::{sift_agg_preagg_elem_post_vis_ok, sift_agg_preagg_elem_verify_cells};
 use crate::preagg::elem::preds::sift_agg_preagg_preds_pass_dims;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live::CLiveGran;
@@ -42,12 +35,7 @@ const SLUG_SCOPE_UNSCALABLE: &[u8] = b"scope_weight_unscalable\0";
 const SLUG_DIST_OVERFLOW: &[u8] = b"dist_overflow\0";
 const SLUG_GRAN_SKIPPED: &[u8] = b"granule_skipped\0";
 #[inline]
-unsafe fn set_miss(
-    reason_out: *mut *const c_char,
-    fixable_out: *mut bool,
-    slug: &'static [u8],
-    fixable: bool,
-) {
+unsafe fn set_miss(reason_out: *mut *const c_char, fixable_out: *mut bool, slug: &'static [u8], fixable: bool) {
     unsafe {
         if !reason_out.is_null() {
             *reason_out = slug.as_ptr().cast::<c_char>();
@@ -61,10 +49,7 @@ fn sum_gran_elements(cd: &CSiftPreaggCubeDesc, gran: &CLiveGran) -> u64 {
         let csize = cd.cell_size();
         let mut n = 0u64;
         for c in 0..gran.ncells {
-            let grp = gran
-                .cells
-                .add((c as usize) * csize)
-                .cast::<CSiftPreaggGroupHdr>();
+            let grp = gran.cells.add((c as usize) * csize).cast::<CSiftPreaggGroupHdr>();
             n += (*grp).row_count;
         }
         n
@@ -95,11 +80,7 @@ pub(crate) unsafe fn sift_agg_map_release_bound(m: *mut CMapPreagg, sp: *mut CMa
                 spr.gran.span = ptr::null_mut();
             }
             if spr.has_plan {
-                budget_release(
-                    ((*(*m).u).budget).cast(),
-                    SPILL_MEMORY_CLASS as usize,
-                    spr.plan.reserved,
-                );
+                budget_release(((*(*m).u).budget).cast(), SPILL_MEMORY_CLASS as usize, spr.plan.reserved);
                 spr.has_plan = false;
             }
         }
@@ -164,11 +145,7 @@ unsafe fn pre_checks_rs(
         }
         let rk = crate::common::or_err(
             err,
-            sift_pg_map_rows_known(
-                ptr::addr_of_mut!((*mr.u).vet_heap).cast(),
-                (*mr.u).vis.as_mut_ptr().cast(),
-                o,
-            ),
+            sift_pg_map_rows_known(ptr::addr_of_mut!((*mr.u).vet_heap).cast(), (*mr.u).vis.as_mut_ptr().cast(), o),
             false,
         );
         return_on_error!(err, 0);
@@ -182,52 +159,30 @@ unsafe fn pre_checks_rs(
             let st = &*pb.stored.cast::<CMapPreaggStored>();
             if st.granularity == SIFT_PREAGG_GRANULE
                 || (st.granularity == crate::preagg::core::abi::SIFT_PREAGG_PART
-                    && offer_view
-                        .and_then(|v| v.desc())
-                        .is_some_and(|d| d.ngranules == 1))
+                    && offer_view.and_then(|v| v.desc()).is_some_and(|d| d.ngranules == 1))
             {
                 false
             } else {
-                let baked = crate::common::or_err(
-                    err,
-                    sift_pg_map_dead_baked(pb.stored, pb.record, o),
-                    false,
-                );
+                let baked = crate::common::or_err(err, sift_pg_map_dead_baked(pb.stored, pb.record, o), false);
                 return_on_error!(err, 0);
                 !baked
             }
         };
         if check_dead {
             let mut dead = [0u16; SIFT_PREAGG_DEAD_MAX];
-            if sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows(
-                o.cast(),
-                dead.as_mut_ptr(),
-            ) != 0
-            {
+            if sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows(o.cast(), dead.as_mut_ptr()) != 0 {
                 return 5;
             }
         }
-        let absence = crate::common::or_err(
-            err,
-            sift_pg_map_vqual_absence(pb.eb.vq.cast(), o),
-            ZoneVerdict::ZMaybe,
-        );
+        let absence = crate::common::or_err(err, sift_pg_map_vqual_absence(pb.eb.vq.cast(), o), ZoneVerdict::ZMaybe);
         return_on_error!(err, 0);
         let mut pruned = absence == ZoneVerdict::ZNone;
         let mut rc = 0;
         if absence == ZoneVerdict::ZMaybe {
             rc = 3;
         } else if !pruned {
-            let rdim = if mr.range_dim >= 0 {
-                (*(*mr.u).pipe).dim[mr.range_dim as usize]
-            } else {
-                ptr::null()
-            };
-            let rpay = if mr.has_count_rows {
-                mr.dist_rpay.as_ptr()
-            } else {
-                mr.rpay.as_ptr()
-            };
+            let rdim = if mr.range_dim >= 0 { (*(*mr.u).pipe).dim[mr.range_dim as usize] } else { ptr::null() };
+            let rpay = if mr.has_count_rows { mr.dist_rpay.as_ptr() } else { mr.rpay.as_ptr() };
             let post_ok = sift_agg_preagg_elem_post_vis_ok(
                 o,
                 mr.bcx,
@@ -318,20 +273,10 @@ unsafe fn read_gran_rs(
                     return if err_failed(err) { 0 } else { 1 };
                 }
             }
-            let rel = if !pb.stored.is_null() {
-                (*pb.stored.cast::<CMapPreaggStored>()).index
-            } else {
-                (*o).rel
-            };
+            let rel = if !pb.stored.is_null() { (*pb.stored.cast::<CMapPreaggStored>()).index } else { (*o).rel };
             crate::common::or_err(
                 err,
-                sift_pg_map_gran_read_view(
-                    rel,
-                    pb.pp.cast(),
-                    pb.cube,
-                    map_stored_slot(pb.record, (*o).g),
-                    gran_out,
-                ),
+                sift_pg_map_gran_read_view(rel, pb.pp.cast(), pb.cube, map_stored_slot(pb.record, (*o).g), gran_out),
                 (),
             );
             if err_failed(err) {
@@ -385,11 +330,7 @@ unsafe fn verify_and_plan_rs(
         }
         mr.has_period_row = false;
         let planned = crate::common::or_err(err, map_build_cell_plan_rs(m, o, cd, &*gran, &mut *plan_out), false);
-        if planned || err_failed(err) {
-            0
-        } else {
-            3
-        }
+        if planned || err_failed(err) { 0 } else { 3 }
     }
 }
 unsafe fn fold_with_ctx_rs(
@@ -458,11 +399,7 @@ pub(crate) unsafe fn map_apply_bound_rs(
                     let mr = &mut *m;
                     let spr = &mut *sp;
                     mr.pb = spr.pb;
-                    mr.pb.record = if spr.has_record {
-                        ptr::addr_of!(spr.record)
-                    } else {
-                        ptr::null()
-                    };
+                    mr.pb.record = if spr.has_record { ptr::addr_of!(spr.record) } else { ptr::null() };
                     mr.use_vq_cells = spr.use_vq_cells;
                     mr.use_month_cells = spr.use_month_cells;
                     mr.has_const_month = spr.has_const_month;
@@ -470,22 +407,13 @@ pub(crate) unsafe fn map_apply_bound_rs(
                     if spr.pruned {
                         return Ok(());
                     }
-                    let cd = mr
-                        .pb
-                        .pp
-                        .add(40)
-                        .cast::<CSiftPreaggCubeDesc>()
-                        .add(mr.pb.cube as usize);
+                    let cd = mr.pb.pp.add(40).cast::<CSiftPreaggCubeDesc>().add(mr.pb.cube as usize);
                     if (spr.need_live || spr.whole) && !spr.gran.pruned_all {
                         mr.members_read += sum_gran_elements(&*cd, &spr.gran);
                         mr.member_rows_read += (*o).nrows();
                     }
                     if !spr.gran.pruned_all && spr.gran.ncells > 0 {
-                        let rows = if !spr.match_rows.is_null() {
-                            spr.match_rows
-                        } else {
-                            mr.match_rows
-                        };
+                        let rows = if !spr.match_rows.is_null() { spr.match_rows } else { mr.match_rows };
                         fold_with_ctx_rs(
                             m,
                             o,
@@ -528,27 +456,16 @@ pub(crate) unsafe fn map_try_bound_rs(
                     let mr = &mut *m;
                     let offer = crate::views::OfferView::from_ref(&*o);
                     if !sp.is_null() {
-                        sift_pg_base::guard::opt_slice_mut(
-                            sp.cast::<u8>(),
-                            size_of::<CMapCombineSpan>(),
-                        )
-                        .fill(0);
+                        sift_pg_base::guard::opt_slice_mut(sp.cast::<u8>(), size_of::<CMapCombineSpan>()).fill(0);
                     }
                     if offer.has_patch() && mr.pb.stored.is_null() {
                         set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, false);
                         return Ok(());
                     }
-                    if !mr.pb.usable
-                        || (!mr.pb.stored.is_null() && offer.vis() == SIFT_GVIS_PER_ROW as u32)
-                    {
+                    if !mr.pb.usable || (!mr.pb.stored.is_null() && offer.vis() == SIFT_GVIS_PER_ROW as u32) {
                         return Ok(());
                     }
-                    let cd = mr
-                        .pb
-                        .pp
-                        .add(40)
-                        .cast::<CSiftPreaggCubeDesc>()
-                        .add(mr.pb.cube as usize);
+                    let cd = mr.pb.pp.add(40).cast::<CSiftPreaggCubeDesc>().add(mr.pb.cube as usize);
                     let (mut pruned, mut nmatch) = (false, 1u32);
                     let pre_rc = pre_checks_rs(m, o, cd, &mut pruned, &mut nmatch, err);
                     return_on_error!(err, Ok(()));
@@ -581,29 +498,15 @@ pub(crate) unsafe fn map_try_bound_rs(
                             save_span_flags(mr, spr);
                             spr.pruned = true;
                         } else {
-                            sift_pg_map_note_elem_hit(
-                                mr.pb.stored,
-                                o,
-                                mr.pb.cube,
-                                (*mr.u).stats.cast(),
-                            );
+                            sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.u).stats.cast());
                         }
                         done = true;
                         return Ok(());
                     }
                     let mut gran = CLiveGran::default();
                     let (mut need_live, mut whole, mut old_cx) = (false, false, None);
-                    let read_rc = read_gran_rs(
-                        m,
-                        o,
-                        cd,
-                        !sp.is_null(),
-                        &mut gran,
-                        &mut need_live,
-                        &mut whole,
-                        &mut old_cx,
-                        err,
-                    );
+                    let read_rc =
+                        read_gran_rs(m, o, cd, !sp.is_null(), &mut gran, &mut need_live, &mut whole, &mut old_cx, err);
                     return_on_error!(err, Ok(()));
                     if read_rc == 1 {
                         set_miss(miss_reason, miss_fixable, SLUG_COST_EXCEEDS, false);
@@ -673,43 +576,26 @@ pub(crate) unsafe fn map_try_bound_rs(
                             3 => set_miss(miss_reason, miss_fixable, SLUG_SCOPE_UNSCALABLE, false),
                             0 => {
                                 if mr.pb.has_dist
-                                    && !sift_agg_map_dist_gran_ok(
-                                        m,
-                                        o,
-                                        cd,
-                                        &gran,
-                                        plan.cells,
-                                        plan.ncells,
-                                    )
+                                    && !sift_agg_map_dist_gran_ok(m, o, cd, &gran, plan.cells, plan.ncells)
                                 {
                                     set_miss(miss_reason, miss_fixable, SLUG_DIST_OVERFLOW, false);
                                 } else if !sp.is_null() {
-                                    let match_rows =
-                                        if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
-                                            let p = host_alloc_in(
-                                                mr.gcx.cast(),
-                                                (nmatch as usize) * 4,
-                                                4,
-                                                false,
-                                            )
-                                            .cast::<u32>();
-                                            if p.is_null() {
-                                                budget_release(
-                                                    ((*mr.u).budget).cast(),
-                                                    SPILL_MEMORY_CLASS as usize,
-                                                    plan.reserved,
-                                                );
-                                                return Ok(());
-                                            }
-                                            sift_pg_base::guard::copy_opt(
-                                                mr.match_rows,
-                                                p,
-                                                nmatch as usize,
+                                    let match_rows = if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
+                                        let p =
+                                            host_alloc_in(mr.gcx.cast(), (nmatch as usize) * 4, 4, false).cast::<u32>();
+                                        if p.is_null() {
+                                            budget_release(
+                                                ((*mr.u).budget).cast(),
+                                                SPILL_MEMORY_CLASS as usize,
+                                                plan.reserved,
                                             );
-                                            p
-                                        } else {
-                                            ptr::null_mut()
-                                        };
+                                            return Ok(());
+                                        }
+                                        sift_pg_base::guard::copy_opt(mr.match_rows, p, nmatch as usize);
+                                        p
+                                    } else {
+                                        ptr::null_mut()
+                                    };
                                     let spr = &mut *sp;
                                     save_span_flags(mr, spr);
                                     spr.gran = gran;
@@ -724,28 +610,14 @@ pub(crate) unsafe fn map_try_bound_rs(
                                     }
                                     done = true;
                                 } else {
-                                    fold_with_ctx_rs(
-                                        m,
-                                        o,
-                                        cd,
-                                        &gran,
-                                        &plan,
-                                        mr.match_rows,
-                                        nmatch,
-                                        false,
-                                        err,
-                                    );
+                                    fold_with_ctx_rs(m, o, cd, &gran, &plan, mr.match_rows, nmatch, false, err);
                                     if err_failed(err) {
                                         return Ok(());
                                     }
                                     done = true;
                                 }
                                 if sp.is_null() || !done {
-                                    budget_release(
-                                        ((*mr.u).budget).cast(),
-                                        SPILL_MEMORY_CLASS as usize,
-                                        plan.reserved,
-                                    );
+                                    budget_release(((*mr.u).budget).cast(), SPILL_MEMORY_CLASS as usize, plan.reserved);
                                 }
                             }
                             _ => {}
@@ -755,12 +627,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                     }
                     drop(old_cx);
                     if done && sp.is_null() {
-                        sift_pg_map_note_elem_hit(
-                            mr.pb.stored,
-                            o,
-                            mr.pb.cube,
-                            (*mr.u).stats.cast(),
-                        );
+                        sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.u).stats.cast());
                     }
                 }
                 Ok(())

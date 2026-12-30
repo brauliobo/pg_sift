@@ -8,12 +8,7 @@ pub(crate) const KP_EXT_ARRAY_SAOP: u32 = 2;
 
 pub(crate) const BMS_SINGLETON: u64 = 1;
 
-fn inner_items<H: PlanTailHost>(
-    h: &H,
-    n: u64,
-    rtis: &mut Vec<u32>,
-    quals: &mut Vec<u64>,
-) -> Result<(), H::Error> {
+fn inner_items<H: PlanTailHost>(h: &H, n: u64, rtis: &mut Vec<u32>, quals: &mut Vec<u64>) -> Result<(), H::Error> {
     match h.tag(n)? {
         PT_TAG_RTREF => {
             rtis.push(h.read_rtref(n)?[0] as u32);
@@ -62,9 +57,7 @@ fn window_sub_quiet<H: PlanTailHost>(h: &H, sub: u64) -> Result<bool, H::Error> 
     if h.is_volatile(qi.target_list)? || h.is_volatile(hav)? {
         return Ok(false);
     }
-    if qi.jointree != 0
-        && (h.is_volatile(qi.jointree)? || h.expr_query_raises(sub, qi.jointree)?[0] != 0)
-    {
+    if qi.jointree != 0 && (h.is_volatile(qi.jointree)? || h.expr_query_raises(sub, qi.jointree)?[0] != 0) {
         return Ok(false);
     }
     if h.expr_query_raises(sub, 0)?[2] != 0
@@ -102,8 +95,7 @@ fn group_key_of<H: PlanTailHost>(h: &H, sub: u64, attno: i32) -> Result<u64, H::
         let sref = h.read_sgc(sgc)?[0] as u32;
         if sref == ti.ressortgroupref {
             if (qi.flags & PT_QF_HAS_WINFUNCS) != 0
-                && (h.expr_win_isolates_key(sub, sref as u64, e)? == 0
-                    || !window_sub_quiet(h, sub)?)
+                && (h.expr_win_isolates_key(sub, sref as u64, e)? == 0 || !window_sub_quiet(h, sub)?)
             {
                 return Ok(0);
             }
@@ -113,12 +105,7 @@ fn group_key_of<H: PlanTailHost>(h: &H, sub: u64, attno: i32) -> Result<u64, H::
     Ok(0)
 }
 
-fn join_equality<H: PlanTailHost>(
-    h: &H,
-    c: u64,
-    d: u32,
-    a: u32,
-) -> Result<Option<(u64, u64)>, H::Error> {
+fn join_equality<H: PlanTailHost>(h: &H, c: u64, d: u32, a: u32) -> Result<Option<(u64, u64)>, H::Error> {
     if h.tag(c)? != PT_TAG_OP {
         return Ok(None);
     }
@@ -199,10 +186,8 @@ fn picks_rows<H: PlanTailHost>(h: &H, mut c: u64) -> Result<bool, H::Error> {
     let Some((a0, a1)) = h.list_pair(args)? else {
         return Ok(false);
     };
-    Ok(
-        (h.strip_relabel(a0, 4)?.0 == PT_TAG_VAR && fixed_operand(h, a1)?)
-            || (h.strip_relabel(a1, 4)?.0 == PT_TAG_VAR && fixed_operand(h, a0)?),
-    )
+    Ok((h.strip_relabel(a0, 4)?.0 == PT_TAG_VAR && fixed_operand(h, a1)?)
+        || (h.strip_relabel(a1, 4)?.0 == PT_TAG_VAR && fixed_operand(h, a0)?))
 }
 
 fn alone_conds<H: PlanTailHost>(h: &H, quals: &[u64], d: u32, join: u64) -> Result<u64, H::Error> {
@@ -230,14 +215,7 @@ fn key_coll_ok<H: PlanTailHost>(h: &H, key: u64, op_coll: u64) -> Result<bool, H
     Ok(h.expr_coll_det(kc)? != 0 && op_coll != PT_OID_INVALID)
 }
 
-fn keys_of<H: PlanTailHost>(
-    h: &H,
-    q: u64,
-    rtable: u64,
-    quals: &[u64],
-    a: u32,
-    d: u32,
-) -> Result<u64, H::Error> {
+fn keys_of<H: PlanTailHost>(h: &H, q: u64, rtable: u64, quals: &[u64], a: u32, d: u32) -> Result<u64, H::Error> {
     if d == a {
         return Ok(0);
     }
@@ -292,15 +270,7 @@ fn keys_of<H: PlanTailHost>(
                 &[],
             )?[0]);
         }
-        return Ok(h.ext(
-            KP_EXT_KEY_SUBLINK,
-            q,
-            drte,
-            d as u64,
-            0,
-            &[dv, key, c, dconds],
-            &[],
-        )?[0]);
+        return Ok(h.ext(KP_EXT_KEY_SUBLINK, q, drte, d as u64, 0, &[dv, key, c, dconds], &[])?[0]);
     }
     Ok(0)
 }
@@ -430,11 +400,7 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
                     if lt == PT_TAG_VAR && rt == PT_TAG_VAR {
                         let lv = h.var_info(l)?;
                         let rv = h.var_info(r)?;
-                        if lv.varno == 1
-                            && lv.varlevelsup == 0
-                            && rv.varno == a
-                            && rv.varlevelsup == 1
-                        {
+                        if lv.varno == 1 && lv.varlevelsup == 0 && rv.varno == a && rv.varlevelsup == 1 {
                             dv = l;
                             av = r;
                             eq = c;
@@ -442,11 +408,7 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
                             opno = h.expr_op_meta(op.opno)?[1];
                             continue;
                         }
-                        if rv.varno == 1
-                            && rv.varlevelsup == 0
-                            && lv.varno == a
-                            && lv.varlevelsup == 1
-                        {
+                        if rv.varno == 1 && rv.varlevelsup == 0 && lv.varno == a && lv.varlevelsup == 1 {
                             dv = r;
                             av = l;
                             eq = c;
@@ -488,15 +450,7 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
     if h.expr_query_raises(sq, dconds)?[0] != 0 {
         return Ok(0);
     }
-    Ok(h.ext(
-        KP_EXT_ARRAY_SAOP,
-        sq,
-        drte,
-        1,
-        1,
-        &[dv, key, opno, eq_coll, dconds],
-        &[],
-    )?[0])
+    Ok(h.ext(KP_EXT_ARRAY_SAOP, sq, drte, 1, 1, &[dv, key, opno, eq_coll, dconds], &[])?[0])
 }
 
 fn attach_pred<H: PlanTailHost>(h: &H, sub: u64, pred: u64) -> Result<(), H::Error> {

@@ -2,13 +2,11 @@ use crate::eval_abi::{CSiftPlan, sum_ub_slack};
 use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
 use crate::rank_abi::{
-    BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, rank_cur_rewind_list, rank_offmask_and,
-    rank_offmask_or, rank_post_block_tf, sum_margin, term_blk_bounds,
+    BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, rank_cur_rewind_list, rank_offmask_and, rank_offmask_or,
+    rank_post_block_tf, sum_margin, term_blk_bounds,
 };
 use crate::rank_bounds::term_bound_find_rs;
-use crate::seg_abi::{
-    CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64, seg_post_group_tf,
-};
+use crate::seg_abi::{CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64, seg_post_group_tf};
 use crate::segment::seg_nfields_rs;
 use core::ffi::c_int;
 use core::ptr;
@@ -23,12 +21,7 @@ pub(crate) fn seg_rewind_rs(rs: &mut RankSeg) {
     unsafe { rank_cur_rewind_list(rs.cs.posting) };
     rs.epoch = rs.epoch.wrapping_add(1);
 }
-pub(crate) unsafe fn term_locate_bound(
-    seg: *mut CSiftSegment,
-    has_live_bounds: bool,
-    t: &mut RkTerm,
-    gid: u32,
-) {
+pub(crate) unsafe fn term_locate_bound(seg: *mut CSiftSegment, has_live_bounds: bool, t: &mut RkTerm, gid: u32) {
     unsafe {
         t.bb = term_bound_find_rs(t, gid);
         t.located = true;
@@ -103,9 +96,7 @@ pub(super) fn kids_skip(
     }
     for i in 0..rs.ug.len() {
         let kl = rs.kidleaf[i];
-        rs.kidskip[i] = m < n
-            && kl >= 0
-            && !(rs.ordpos[kl as usize] >= 0 && (rs.ordpos[kl as usize] as usize) < m);
+        rs.kidskip[i] = m < n && kl >= 0 && !(rs.ordpos[kl as usize] >= 0 && (rs.ordpos[kl as usize] as usize) < m);
     }
     for &lf in ord.iter().take(n) {
         rs.ordpos[lf as usize] = -1;
@@ -286,10 +277,7 @@ pub(crate) unsafe fn block_terms_rs(
 pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -> u32 {
     let mut pub_arr = [0.0f32; SIFT_BLK_PAGES];
     unsafe {
-        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize).iter().enumerate() {
             if !l.scoring {
                 continue;
             }
@@ -344,11 +332,7 @@ pub(super) fn zero_rows(buf: &mut [f32; crate::rank_abi::BLK_SLOTS], mask: &Bloc
         }
     }
 }
-fn add_rows(
-    dst: &mut [f32; crate::rank_abi::BLK_SLOTS],
-    src: &[f32; crate::rank_abi::BLK_SLOTS],
-    mask: &BlockMask,
-) {
+fn add_rows(dst: &mut [f32; crate::rank_abi::BLK_SLOTS], src: &[f32; crate::rank_abi::BLK_SLOTS], mask: &BlockMask) {
     for (pg, row) in mask.iter().enumerate() {
         for (k, &word) in row.iter().enumerate() {
             let mut m = word;
@@ -378,22 +362,13 @@ pub(super) unsafe fn leaf_accum(
         let l = &*p.leaves.add(leaf);
         let nt = *l.nterms.add(rs.s) as usize;
         let first = rs.first[leaf];
-        let knorm = if l.field != 0 {
-            wk.lknorm[usize::from(l.field - 1)]
-        } else {
-            wk.knorm.as_ptr()
-        };
+        let knorm = if l.field != 0 { wk.lknorm[usize::from(l.field - 1)] } else { wk.knorm.as_ptr() };
         let cand_ptr = if !rs.phrase_group.is_empty() && l.optional >= 0 {
             let g_ptr = rs.phrase_group[l.optional as usize];
             if g_ptr.is_null() || !term_mask(&*g_ptr, b, &mut wk.flt) {
                 return Ok(());
             }
-            rank_offmask_and(
-                wk.flt[0].as_mut_ptr(),
-                wk.flt[0].as_ptr(),
-                (*cand_in)[0].as_ptr(),
-                SIFT_BLK_PAGES as i32,
-            );
+            rank_offmask_and(wk.flt[0].as_mut_ptr(), wk.flt[0].as_ptr(), (*cand_in)[0].as_ptr(), SIFT_BLK_PAGES as i32);
             &raw const wk.flt
         } else {
             cand_in
@@ -444,12 +419,7 @@ pub(super) unsafe fn leaf_accum(
                 continue;
             }
             term_mask(&*t.g, b, &mut wk.tm);
-            rank_offmask_and(
-                wk.tmc[0].as_mut_ptr(),
-                wk.tm[0].as_ptr(),
-                (*cand_ptr)[0].as_ptr(),
-                SIFT_BLK_PAGES as i32,
-            );
+            rank_offmask_and(wk.tmc[0].as_mut_ptr(), wk.tm[0].as_ptr(), (*cand_ptr)[0].as_ptr(), SIFT_BLK_PAGES as i32);
             if !mask_any(&wk.tmc) {
                 continue;
             }
@@ -472,21 +442,12 @@ pub(super) unsafe fn leaf_accum(
                 t.w,
             );
             if !is_first {
-                (kern.max_merge)(
-                    wk.leafbuf.as_mut_ptr(),
-                    wk.tmp.as_ptr(),
-                    wk.tmc[0].as_ptr(),
-                    SIFT_BLK_PAGES as i32,
-                );
+                (kern.max_merge)(wk.leafbuf.as_mut_ptr(), wk.tmp.as_ptr(), wk.tmc[0].as_ptr(), SIFT_BLK_PAGES as i32);
             }
             is_first = false;
         }
         if np > 1 {
-            add_rows(
-                &mut *dst.cast::<[f32; crate::rank_abi::BLK_SLOTS]>(),
-                &wk.leafbuf,
-                &wk.lu,
-            );
+            add_rows(&mut *dst.cast::<[f32; crate::rank_abi::BLK_SLOTS]>(), &wk.leafbuf, &wk.lu);
         }
     }
     Ok(())

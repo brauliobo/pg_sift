@@ -3,9 +3,7 @@ mod dist_direct;
 mod dist_plan;
 mod jexpr_memo;
 use crate::common::err_failed;
-pub(crate) use crate::consts::{
-    DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SIFT_PAG_NBINS,
-};
+pub(crate) use crate::consts::{DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SIFT_PAG_NBINS};
 use crate::consts::{MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY};
 use crate::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS, make_str_view};
 pub(crate) use crate::map::contract::sift_agg_map_enum_hash_count;
@@ -28,12 +26,10 @@ use core::ffi::c_int;
 use core::ptr;
 pub(crate) use dist_plan::*;
 use sift_abi::SiftErrBuf;
-use sift_host::SiftError;
 pub(crate) use sift_abi::agg::{SAGG_C_I32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
-use sift_f2_agg::map_preagg::fold_cover::{
-    map_bin_direct_counts, map_bin_mask_sum, map_rows_count_tag,
-};
+use sift_f2_agg::map_preagg::fold_cover::{map_bin_direct_counts, map_bin_mask_sum, map_rows_count_tag};
 use sift_f2_agg::map_preagg::kmap::pag_enum_hash;
+use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_scale_acc;
 pub(crate) use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_spec_scalable;
@@ -44,8 +40,8 @@ pub(crate) const SIFT_PAG_DIST_PACKED_MAX: u32 = 8192;
 pub(crate) use crate::consts::{SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PSCOPE_NONE};
 pub(crate) const SPILL_MEMORY_CLASS: u32 = 5;
 use batch::{
-    dist_read_one_rs, dist_values_buf_rs, emit_group_rs, sift_pg_map_dist_batch_read,
-    sift_pg_map_float_overflow, sift_pg_map_my_pid,
+    dist_read_one_rs, dist_values_buf_rs, emit_group_rs, sift_pg_map_dist_batch_read, sift_pg_map_float_overflow,
+    sift_pg_map_my_pid,
 };
 pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
     m: *mut CMapPreagg,
@@ -71,11 +67,7 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
             mr.pb.dist_mode,
             mr.pb.dist,
             mr.pb.dist_str,
-            if mr.pb.bin_direct {
-                mr.pb.bin_mask
-            } else {
-                ptr::null()
-            },
+            if mr.pb.bin_direct { mr.pb.bin_mask } else { ptr::null() },
             ptr::addr_of!(mr.pb.pbind).cast(),
             mr.pb.dist_zones,
             mr.pb.dist_zones_done,
@@ -140,12 +132,7 @@ unsafe fn map_cell_weight(
         let weight = if mr.pb.scope.mode == SIFT_PSCOPE_NONE {
             1
         } else {
-            sift_agg_preagg_scope_cell_mult(
-                ptr::addr_of!(mr.pb.scope),
-                cd,
-                mr.pb.dict.as_ptr(),
-                grp,
-            )
+            sift_agg_preagg_scope_cell_mult(ptr::addr_of!(mr.pb.scope), cd, mr.pb.dict.as_ptr(), grp)
         };
         if weight != 0
             && elem_cell_passes_inner(
@@ -210,12 +197,7 @@ unsafe fn cell_acc_impl(
         let spec = &*mr.spec;
         let meas = *mr.pb.meas.add(j);
         let ar = &mut *out;
-        *ar = CAggAcc {
-            n: 0,
-            v0: 0,
-            v1: 0,
-            aux: 0,
-        };
+        *ar = CAggAcc { n: 0, v0: 0, v1: 0, aux: 0 };
         if meas == MAP_DIST_ONLY {
             return;
         }
@@ -238,11 +220,7 @@ unsafe fn cell_acc_impl(
             ar.n = nv as i64;
         } else if meas < MAP_ROWS_ONLY {
             let dim = (-2 - meas) as u32;
-            ar.n = if ((gr.dim_null_mask >> dim) & 1) != 0 {
-                0
-            } else {
-                n as i64
-            };
+            ar.n = if ((gr.dim_null_mask >> dim) & 1) != 0 { 0 } else { n as i64 };
         } else if whole {
             let pm = pag_measure(grp, meas);
             let a = spec.agg.add(j).cast::<u8>();
@@ -258,12 +236,7 @@ unsafe fn cell_acc_impl(
         let _ = cd;
     }
 }
-pub(crate) unsafe fn emit_cells_impl(
-    m: *mut CMapPreagg,
-    ndist: c_int,
-    n: u32,
-    err: *mut SiftErrBuf,
-) {
+pub(crate) unsafe fn emit_cells_impl(m: *mut CMapPreagg, ndist: c_int, n: u32, err: *mut SiftErrBuf) {
     unsafe {
         prep_batch_rs(m, n, true, err);
         if err_failed(err) {
@@ -303,11 +276,7 @@ unsafe fn push_bins_impl(
         let naggs = (*(*m).spec).naggs.max(0) as usize;
         let acc = (*m).acc;
         for b in 0..=SIFT_PAG_NBINS {
-            let cnt = if b < SIFT_PAG_NBINS {
-                u64::from(bins[b])
-            } else {
-                left
-            };
+            let cnt = if b < SIFT_PAG_NBINS { u64::from(bins[b]) } else { left };
             if b < SIFT_PAG_NBINS {
                 left = left.wrapping_sub(cnt);
             }
@@ -321,17 +290,7 @@ unsafe fn push_bins_impl(
             crate::map_helpers::map_bin_value_rs(m, cd, b as i32, n);
             for j in 0..naggs {
                 let dst = acc.add((n as usize) * naggs + j);
-                cell_acc_impl(
-                    m,
-                    cd,
-                    grp,
-                    j,
-                    cnt,
-                    if b < SIFT_PAG_NBINS { cnt } else { 0 },
-                    whole,
-                    dst,
-                    err,
-                );
+                cell_acc_impl(m, cd, grp, j, cnt, if b < SIFT_PAG_NBINS { cnt } else { 0 }, whole, dst, err);
                 if err_failed(err) {
                     return n;
                 }
@@ -387,11 +346,7 @@ unsafe fn fold_cell_enum_group(
         let enum_off = cdr.fact_offset() + 8 + (cdr.nmeasures as usize) * 48 + cdr.bins_size();
         let hashes = &*base.add(enum_off).cast::<[u64; 4]>();
         let cnts = &*base.add(enum_off + 32).cast::<[u32; 4]>();
-        let nn = if mr.pb.enum_nn {
-            Some(&*base.add(enum_off + 48).cast::<[u32; 4]>())
-        } else {
-            None
-        };
+        let nn = if mr.pb.enum_nn { Some(&*base.add(enum_off + 48).cast::<[u32; 4]>()) } else { None };
         let pd = &*mr.pb.enum_dict.cast::<CLivePartDict>();
         let (ec, nd) = (mr.pb.enum_group_col as usize, pd.n as usize);
         let ev_data = mr.ev[ec].data.cast::<CSiftStrView>();
@@ -482,8 +437,7 @@ pub(crate) unsafe fn fold_cell_one_impl(
             }
             if pb_bcol >= 0 && pb_bin_direct {
                 let bins = &*pag_measure(grp, c_int::from((*cd).nmeasures)).cast::<[u32; 5]>();
-                let Some((bcnt, wcnt)) = map_bin_direct_counts(bins, gr.row_count, pb_where_bm)
-                else {
+                let Some((bcnt, wcnt)) = map_bin_direct_counts(bins, gr.row_count, pb_where_bm) else {
                     continue;
                 };
                 for (j, agg) in aggs.iter().enumerate() {
@@ -514,12 +468,7 @@ pub(crate) unsafe fn fold_cell_one_impl(
                 for (j, agg) in aggs.iter().enumerate() {
                     let fc = agg.fclause;
                     let cnt = if pb_enum_direct {
-                        crate::map::contract::map_enum_count_rs(
-                            &(*m).pb,
-                            cd,
-                            grp,
-                            if fc > 0 { j as i32 } else { -1 },
-                        )
+                        crate::map::contract::map_enum_count_rs(&(*m).pb, cd, grp, if fc > 0 { j as i32 } else { -1 })
                     } else {
                         gr.row_count
                     };

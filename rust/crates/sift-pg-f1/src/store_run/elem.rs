@@ -1,10 +1,9 @@
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
-    ARRAY_ELEMENT_VALUE, ARRAY_ITER_END, ARRAY_ITER_NULL, SCL_ARRAY, SCL_OBJECT, SCL_SCALAR,
-    SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_ARR_TEXT, SIFT_F1_MAX_ELEM_COLS, SIFT_SRC_DICT_ENTRY,
-    SIFT_SRC_JT_NONE, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_F64, SVEC_I64, SVEC_STRVIEW,
-    SiftAggBatchC, SiftArrayLayoutC, SiftF1ElemBatchC, SiftF1ElemSpecC, SiftSrcDictC, SiftSrcUnitC,
-    SiftSrcVecC, SiftStrViewC, col_nwords, rd_filter_types_try,
+    ARRAY_ELEMENT_VALUE, ARRAY_ITER_END, ARRAY_ITER_NULL, SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64,
+    SCV_I32, SCV_I64, SIFT_ARR_TEXT, SIFT_F1_MAX_ELEM_COLS, SIFT_SRC_DICT_ENTRY, SIFT_SRC_JT_NONE, SIFT_VEC_ALIGN,
+    SIFT_VEC_PAD, SVEC_F64, SVEC_I64, SVEC_STRVIEW, SiftAggBatchC, SiftArrayLayoutC, SiftF1ElemBatchC, SiftF1ElemSpecC,
+    SiftSrcDictC, SiftSrcUnitC, SiftSrcVecC, SiftStrViewC, col_nwords, rd_filter_types_try,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
@@ -48,11 +47,7 @@ pub unsafe fn f1_strview_impl(
     let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
     let (p_raw, len) = crate::store_run::batch::srcdict_lookup(dict, code, &mut buf)?;
     let p = p_raw as *const u8;
-    *sv = SiftStrViewC {
-        len,
-        prefix: [0; 4],
-        u: [0; 8],
-    };
+    *sv = SiftStrViewC { len, prefix: [0; 4], u: [0; 8] };
     let l = len as usize;
     let pfx = l.min(4);
     unsafe {
@@ -70,13 +65,7 @@ pub unsafe fn f1_strview_impl(
     Ok(())
 }
 fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {
-    if l.kind != SCL_SCALAR
-        || l.wide
-        || l.scale != 0
-        || l.typid == NUMERICOID
-        || l.arrhead
-        || l.arrlen != 0
-    {
+    if l.kind != SCL_SCALAR || l.wide || l.scale != 0 || l.typid == NUMERICOID || l.arrhead || l.arrlen != 0 {
         return false;
     }
     if kind {
@@ -99,11 +88,7 @@ pub unsafe fn sift_f1_elem_spec(
     out: &mut SiftF1ElemSpecC,
 ) -> bool {
     unsafe {
-        if group_leaf < 0
-            || group_leaf >= lay_ref.nleaves
-            || nchild < 1
-            || nchild as usize > SIFT_F1_MAX_ELEM_COLS
-        {
+        if group_leaf < 0 || group_leaf >= lay_ref.nleaves || nchild < 1 || nchild as usize > SIFT_F1_MAX_ELEM_COLS {
             return false;
         }
         let leaves = opt_slice(lay_ref.leaf, lay_ref.nleaves as usize);
@@ -148,17 +133,8 @@ pub unsafe fn sift_f1_image_spec(
             return false;
         }
         let l = &opt_slice(lay_ref.leaf, lay_ref.nleaves as usize)[leaf as usize];
-        let want_type = if kind == SIFT_ARR_TEXT {
-            SVEC_STRVIEW
-        } else {
-            SVEC_I64
-        };
-        if l.kind != SCL_SCALAR
-            || l.parent >= 0
-            || l.vtype != SCV_CODE
-            || l.noimage
-            || (typ as u32) != want_type
-        {
+        let want_type = if kind == SIFT_ARR_TEXT { SVEC_STRVIEW } else { SVEC_I64 };
+        if l.kind != SCL_SCALAR || l.parent >= 0 || l.vtype != SCV_CODE || l.noimage || (typ as u32) != want_type {
             return false;
         }
         sift_pg_base::zero::zero_slice(out, 1);
@@ -216,15 +192,7 @@ pub(crate) unsafe fn f1_elems_unit_impl(
         let absent = pg_alloc(cx, bytes, 8, false)? as *mut u64;
         sift_pg_base::guard::copy_opt(live, absent, nw);
         let mut known = false;
-        rd_filter_types_try(
-            rd,
-            src,
-            unit,
-            e.group_id,
-            SIFT_SRC_JT_NONE,
-            absent,
-            &mut known,
-        )?;
+        rd_filter_types_try(rd, src, unit, e.group_id, SIFT_SRC_JT_NONE, absent, &mut known)?;
         e.absent = if known { absent } else { ptr::null() };
         Ok(())
     }
@@ -245,10 +213,7 @@ unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
     false
 }
 unsafe fn range_has_null(isnull: *const u8, from: u32, to: u32) -> bool {
-    !isnull.is_null()
-        && unsafe { opt_slice(isnull, to as usize) }[from as usize..to as usize]
-            .iter()
-            .any(|&b| b != 0)
+    !isnull.is_null() && unsafe { opt_slice(isnull, to as usize) }[from as usize..to as usize].iter().any(|&b| b != 0)
 }
 fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     if bits == 0 {
@@ -266,12 +231,7 @@ fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     }
     false
 }
-unsafe fn row_held(
-    e: &SiftF1ElemsC,
-    group: &SiftSrcVecC,
-    child: &[*const SiftSrcVecC],
-    o: u32,
-) -> bool {
+unsafe fn row_held(e: &SiftF1ElemsC, group: &SiftSrcVecC, child: &[*const SiftSrcVecC], o: u32) -> bool {
     unsafe {
         let oi = o as usize;
         if !group.isnull.is_null() && opt_slice(group.isnull, oi + 1)[oi] != 0 {
@@ -285,8 +245,7 @@ unsafe fn row_held(
         for (c, &cptr) in child.iter().enumerate().take(e.spec.nchild as usize) {
             let cv = &*cptr;
             if range_overflows(cv.ovf, e0, e1)
-                || ((e.spec.child_kind[c] || e.spec.child_null_raises[c])
-                    && range_has_null(cv.isnull, e0, e1))
+                || ((e.spec.child_kind[c] || e.spec.child_null_raises[c]) && range_has_null(cv.isnull, e0, e1))
                 || range_int_inexact(cv, e.spec.child_int_bits[c], e0, e1)
             {
                 return false;
@@ -308,11 +267,7 @@ unsafe fn row_held(
 }
 #[inline]
 const fn cell_size(typ: c_int) -> usize {
-    if (typ as u32) == SVEC_STRVIEW {
-        size_of::<SiftStrViewC>()
-    } else {
-        size_of::<i64>()
-    }
+    if (typ as u32) == SVEC_STRVIEW { size_of::<SiftStrViewC>() } else { size_of::<i64>() }
 }
 unsafe fn put_value(
     e: &SiftF1ElemsC,
@@ -347,10 +302,7 @@ unsafe fn put_value(
                 f1_strview_impl(cx, sv, &*v.dict, code)?;
             }
             _ => {
-                ptr::write_unaligned(
-                    data.cast::<i64>().add(dst as usize),
-                    src_int(v.data, e.vtype[c], src as usize),
-                );
+                ptr::write_unaligned(data.cast::<i64>().add(dst as usize), src_int(v.data, e.vtype[c], src as usize));
             }
         }
         Ok(())
@@ -364,10 +316,7 @@ fn image_open(
     buf: &mut [c_char; SIFT_SRC_DICT_ENTRY],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (code, dict) = (
-            ptr::read_unaligned(head.data.cast::<u32>().add(o as usize)),
-            &*head.dict,
-        );
+        let (code, dict) = (ptr::read_unaligned(head.data.cast::<u32>().add(o as usize)), &*head.dict);
         let (p_raw, len) = crate::store_run::batch::srcdict_lookup(dict, code, buf)?;
         let p = p_raw as *const u8;
         let not_ovf = head.ovf.is_null() || !bit_at(head.ovf, o);
@@ -387,8 +336,7 @@ unsafe fn put_image(
             let mut ep = ptr::null();
             let mut elen: u32 = 0;
             let mut v: i64 = 0;
-            let step =
-                crate::table::col::api::sift_arr_img_next(a, &mut ep, &mut elen, &mut v) as i32;
+            let step = crate::table::col::api::sift_arr_img_next(a, &mut ep, &mut elen, &mut v) as i32;
             if step <= ARRAY_ITER_END {
                 return Ok(step == ARRAY_ITER_END);
             }
@@ -398,11 +346,7 @@ unsafe fn put_image(
                     ptr::write_unaligned(data.cast::<i64>().add(at as usize), v);
                 } else {
                     let l = elen as usize;
-                    let mut sv = SiftStrViewC {
-                        len: elen,
-                        prefix: [0; 4],
-                        u: [0; 8],
-                    };
+                    let mut sv = SiftStrViewC { len: elen, prefix: [0; 4], u: [0; 8] };
                     let pfx = l.min(4);
                     if pfx > 0 {
                         sift_pg_base::guard::copy_opt(ep, sv.prefix.as_mut_ptr(), pfx);
@@ -457,8 +401,7 @@ unsafe fn elems_batch(
                 total += a.nitems;
             }
             e.offsets[n] = total;
-            let data_bytes =
-                (total.max(1) as usize) * cell_size(e.spec.child_type[0]) + SIFT_VEC_PAD;
+            let data_bytes = (total.max(1) as usize) * cell_size(e.spec.child_type[0]) + SIFT_VEC_PAD;
             let valid_bytes = ((total as usize).div_ceil(64) + 1) * size_of::<u64>();
             let data = pg_alloc(cx, data_bytes, SIFT_VEC_ALIGN, true)?;
             let valid = pg_alloc(cx, valid_bytes, 8, true)? as *mut u64;
@@ -545,10 +488,7 @@ unsafe fn elems_batch(
         Ok(&e.out as *const SiftF1ElemBatchC)
     }
 }
-pub(crate) unsafe fn f1_src_fill_elems_impl(
-    s: *mut SiftF1SrcC,
-    b: &SiftAggBatchC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_src_fill_elems_impl(s: *mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError> {
     unsafe {
         let sp = &mut *s;
         let (nelem, batch_cx) = (sp.nelem as usize, sp.batch_cx);

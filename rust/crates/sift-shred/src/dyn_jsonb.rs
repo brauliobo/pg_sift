@@ -7,17 +7,15 @@ use std::collections::HashMap;
 use sift_host::SiftError;
 
 pub(crate) use crate::dyn_types::{
-    DYN_VARIANT_WIRE_SIZE, DYN_WIRE_HDR_SIZE, DYN_ZONE_WIRE_SIZE, SIFT_DYN_BLOB_THRESHOLD,
-    SIFT_DYN_COMPRESS_MIN, SIFT_DYN_DEFAULT_GRAN_ROWS, SIFT_DYN_MAGIC, SIFT_DYN_SC_INT8,
-    SIFT_DYN_SC_INT32, SIFT_DYN_SC_SLEN_U8, SIFT_DYN_SC_SLEN_U16, SIFT_DYN_SC_SOFF_U16,
-    SIFT_DYN_SC_SOFF_U32, SIFT_DYN_SC_UNIFORM_TAG, SIFT_DYN_SUBCOL_DEFAULT, SIFT_DYN_VERSION,
-    SIFT_DYN_WIRE_COMPACT_BOOL, SIFT_DYN_WIRE_COMPACT_RES, SIFT_DYN_WIRE_LZ4,
-    SIFT_DYN_WIRE_ZONES_ONLY, SIFT_DYN_WIRE_ZSTD, SIFT_DYN_Z_HAS_BLOB, SIFT_DYN_Z_HAS_FLOAT,
-    SIFT_DYN_Z_HAS_MIXED,
+    DYN_VARIANT_WIRE_SIZE, DYN_WIRE_HDR_SIZE, DYN_ZONE_WIRE_SIZE, SIFT_DYN_BLOB_THRESHOLD, SIFT_DYN_COMPRESS_MIN,
+    SIFT_DYN_DEFAULT_GRAN_ROWS, SIFT_DYN_MAGIC, SIFT_DYN_SC_INT8, SIFT_DYN_SC_INT32, SIFT_DYN_SC_SLEN_U8,
+    SIFT_DYN_SC_SLEN_U16, SIFT_DYN_SC_SOFF_U16, SIFT_DYN_SC_SOFF_U32, SIFT_DYN_SC_UNIFORM_TAG, SIFT_DYN_SUBCOL_DEFAULT,
+    SIFT_DYN_VERSION, SIFT_DYN_WIRE_COMPACT_BOOL, SIFT_DYN_WIRE_COMPACT_RES, SIFT_DYN_WIRE_LZ4,
+    SIFT_DYN_WIRE_ZONES_ONLY, SIFT_DYN_WIRE_ZSTD, SIFT_DYN_Z_HAS_BLOB, SIFT_DYN_Z_HAS_FLOAT, SIFT_DYN_Z_HAS_MIXED,
 };
 pub use crate::dyn_types::{
-    DynConfig, DynStats, DynTypeTag, DynValue, DynZone, SIFT_DYN_Z_HAS_INT, SIFT_DYN_Z_HAS_STR,
-    dyn_bloom_i64, dyn_bloom_str,
+    DynConfig, DynStats, DynTypeTag, DynValue, DynZone, SIFT_DYN_Z_HAS_INT, SIFT_DYN_Z_HAS_STR, dyn_bloom_i64,
+    dyn_bloom_str,
 };
 
 pub(crate) use crate::dyn_types::{DynResEntry, DynSubcol, DynVariantSlot};
@@ -120,9 +118,7 @@ fn append_arena_dedup(buf: &mut Vec<u8>, src: &[u8], dedup: Option<&mut Vec<Dedu
             }
             if ds.hash == h
                 && ds.len == len
-                && buf
-                    .get(ds.off as usize..ds.off as usize + src.len())
-                    .is_some_and(|slice| slice == src)
+                && buf.get(ds.off as usize..ds.off as usize + src.len()).is_some_and(|slice| slice == src)
             {
                 return ds.off;
             }
@@ -253,11 +249,7 @@ impl DynBuilder {
 
     pub fn put_str(&mut self, key: &[u8], s: &[u8]) {
         let off = append_arena_dedup(&mut self.arena, s, Some(&mut self.arena_dedup));
-        let tag = if s.len() as u32 > self.cfg.blob_threshold {
-            DynTypeTag::Blob
-        } else {
-            DynTypeTag::String
-        };
+        let tag = if s.len() as u32 > self.cfg.blob_threshold { DynTypeTag::Blob } else { DynTypeTag::String };
         let len = s.len() as u32;
         self.push_cell(key, DynCellVal::Slice { tag, off, len }, len);
     }
@@ -283,11 +275,7 @@ impl DynBuilder {
                 }
             }
             JsonbValueRef::Container(c) => {
-                let tag = if c.is_array() {
-                    DynTypeTag::Array
-                } else {
-                    DynTypeTag::Object
-                };
+                let tag = if c.is_array() { DynTypeTag::Array } else { DynTypeTag::Object };
                 self.put_raw_json(key, tag, c.as_bytes());
             }
         }
@@ -331,9 +319,7 @@ impl DynBuilder {
             }
         }
         sift_host::sort::sort_by(&mut cands[..], &mut |a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| b.2.cmp(&a.2))
-                .then_with(|| a.0.cmp(&b.0))
+            b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| a.0.cmp(&b.0))
         });
         let npromo = cands.len().min(self.cfg.max_subcols as usize);
 
@@ -426,38 +412,15 @@ impl DynBuilder {
                         z.flags |= SIFT_DYN_Z_HAS_MIXED;
                     }
                     if tag == sc.dominant_tag {
-                        store_dominant(
-                            sc,
-                            r as usize,
-                            c.val,
-                            &self.arena,
-                            &mut str_arena,
-                            &mut str_dedup,
-                        );
+                        store_dominant(sc, r as usize, c.val, &self.arena, &mut str_arena, &mut str_dedup);
                     } else {
-                        let (val_u64, val_len) = pack_cell_payload(
-                            c.val,
-                            &self.arena,
-                            &mut str_arena,
-                            &mut blob_arena,
-                            &mut str_dedup,
-                        );
-                        sc.variants.push(DynVariantSlot {
-                            row: r,
-                            tag,
-                            b: c.val.bool_byte(),
-                            val_u64,
-                            val_len,
-                        });
+                        let (val_u64, val_len) =
+                            pack_cell_payload(c.val, &self.arena, &mut str_arena, &mut blob_arena, &mut str_dedup);
+                        sc.variants.push(DynVariantSlot { row: r, tag, b: c.val.bool_byte(), val_u64, val_len });
                     }
                 } else {
-                    let (val_u64, val_len) = pack_cell_payload(
-                        c.val,
-                        &self.arena,
-                        &mut str_arena,
-                        &mut blob_arena,
-                        &mut str_dedup,
-                    );
+                    let (val_u64, val_len) =
+                        pack_cell_payload(c.val, &self.arena, &mut str_arena, &mut blob_arena, &mut str_dedup);
                     let slen = c.val.slice_len();
                     if tag == DynTypeTag::Blob {
                         blob_values += 1;
@@ -471,8 +434,7 @@ impl DynBuilder {
                         val_u64,
                         val_len,
                     });
-                    residual_bytes +=
-                        u64::from(ks.name_len) + if tag.is_varlen() { u64::from(slen) } else { 8 };
+                    residual_bytes += u64::from(ks.name_len) + if tag.is_varlen() { u64::from(slen) } else { 8 };
                 }
             }
         }
@@ -512,13 +474,7 @@ impl DynBuilder {
     }
 }
 
-fn update_zone(
-    z: &mut DynZone,
-    val: DynCellVal,
-    arena: &[u8],
-    blob_values: &mut u32,
-    blob_bytes: &mut u64,
-) {
+fn update_zone(z: &mut DynZone, val: DynCellVal, arena: &[u8], blob_values: &mut u32, blob_bytes: &mut u64) {
     match val {
         DynCellVal::Int64(i) => {
             z.n_int += 1;
@@ -539,22 +495,14 @@ fn update_zone(
                 }
             }
         }
-        DynCellVal::Slice {
-            tag: DynTypeTag::String,
-            off,
-            len,
-        } => {
+        DynCellVal::Slice { tag: DynTypeTag::String, off, len } => {
             z.n_str += 1;
             z.flags |= SIFT_DYN_Z_HAS_STR;
             z.str_min_len = z.str_min_len.min(len);
             z.str_max_len = z.str_max_len.max(len);
             z.bloom |= dyn_bloom_str(&arena[off as usize..off as usize + len as usize]);
         }
-        DynCellVal::Slice {
-            tag: DynTypeTag::Blob,
-            len,
-            ..
-        } => {
+        DynCellVal::Slice { tag: DynTypeTag::Blob, len, .. } => {
             z.n_blob += 1;
             z.flags |= SIFT_DYN_Z_HAS_BLOB;
             *blob_values += 1;
@@ -576,11 +524,7 @@ fn store_dominant(
         DynCellVal::Int64(i) => sc.iv[r] = i,
         DynCellVal::Bool(b) => sc.iv[r] = i64::from(b),
         DynCellVal::Float64(f) => sc.fv[r] = f,
-        DynCellVal::Slice {
-            tag: DynTypeTag::String | DynTypeTag::Array | DynTypeTag::Object,
-            off,
-            len,
-        } => {
+        DynCellVal::Slice { tag: DynTypeTag::String | DynTypeTag::Array | DynTypeTag::Object, off, len } => {
             let src = &arena[off as usize..off as usize + len as usize];
             sc.soff[r] = append_arena_dedup(str_arena, src, Some(str_dedup));
             sc.slen[r] = len;
@@ -599,11 +543,7 @@ fn pack_cell_payload(
     match val {
         DynCellVal::Int64(i) => (i as u64, 0),
         DynCellVal::Float64(f) => (f.to_bits(), 0),
-        DynCellVal::Slice {
-            tag: DynTypeTag::Blob,
-            off,
-            len,
-        } => {
+        DynCellVal::Slice { tag: DynTypeTag::Blob, off, len } => {
             let src = &arena[off as usize..off as usize + len as usize];
             (append_arena_dedup(blob_arena, src, None), len)
         }
@@ -664,9 +604,7 @@ impl DynPart {
 
     pub fn find_subcol(&self, key: &[u8]) -> Option<usize> {
         self.subcols
-            .binary_search_by(|sc| {
-                self.key_names[sc.name_off as usize..(sc.name_off + sc.name_len) as usize].cmp(key)
-            })
+            .binary_search_by(|sc| self.key_names[sc.name_off as usize..(sc.name_off + sc.name_len) as usize].cmp(key))
             .ok()
     }
 
@@ -677,9 +615,7 @@ impl DynPart {
 
     #[inline]
     pub fn subcol_zone(&self, subcol: usize, granule: u32) -> Option<&DynZone> {
-        self.subcols
-            .get(subcol)
-            .and_then(|sc| sc.zones.get(granule as usize))
+        self.subcols.get(subcol).and_then(|sc| sc.zones.get(granule as usize))
     }
 
     fn subcol_read_row(&self, sc: &DynSubcol, row: u32) -> Option<DynValue<'_>> {
@@ -716,13 +652,7 @@ impl DynPart {
         Some(self.decode_tagged_payload(tag, vs.b, vs.val_u64, vs.val_len))
     }
 
-    fn decode_tagged_payload(
-        &self,
-        tag: DynTypeTag,
-        b: u8,
-        val_u64: u64,
-        val_len: u32,
-    ) -> DynValue<'_> {
+    fn decode_tagged_payload(&self, tag: DynTypeTag, b: u8, val_u64: u64, val_len: u32) -> DynValue<'_> {
         let range = val_u64 as usize..val_u64 as usize + val_len as usize;
         match tag {
             DynTypeTag::Null | DynTypeTag::Absent => DynValue::Null,
@@ -761,18 +691,14 @@ impl DynPart {
         let mut pairs: Vec<(String, JsonbOwned)> = Vec::new();
         for sc in &self.subcols {
             if let Some(v) = self.subcol_read_row(sc, row) {
-                let k = &self.key_names
-                    [sc.name_off as usize..sc.name_off as usize + sc.name_len as usize];
+                let k = &self.key_names[sc.name_off as usize..sc.name_off as usize + sc.name_len as usize];
                 pairs.push((String::from_utf8_lossy(k).into_owned(), dyn_val_to_owned(v)));
             }
         }
-        if let (Some(&start), Some(&end)) = (
-            self.res_row_off.get(row as usize),
-            self.res_row_off.get(row as usize + 1),
-        ) {
+        if let (Some(&start), Some(&end)) = (self.res_row_off.get(row as usize), self.res_row_off.get(row as usize + 1))
+        {
             for re in &self.res_entries[start as usize..end as usize] {
-                let k =
-                    &self.key_names[re.key_off as usize..re.key_off as usize + re.key_len as usize];
+                let k = &self.key_names[re.key_off as usize..re.key_off as usize + re.key_len as usize];
                 let v = self.decode_tagged_payload(re.tag, re.b, re.val_u64, re.val_len);
                 pairs.push((String::from_utf8_lossy(k).into_owned(), dyn_val_to_owned(v)));
             }
@@ -787,9 +713,7 @@ fn dyn_val_to_owned(val: DynValue<'_>) -> JsonbOwned {
         DynValue::Bool(b) => JsonbOwned::Bool(b),
         DynValue::Int64(i) => JsonbOwned::Int64(i),
         DynValue::Float64(f) => JsonbOwned::Float64(f),
-        DynValue::String(s) | DynValue::Blob(s) => {
-            JsonbOwned::String(String::from_utf8_lossy(s).into_owned())
-        }
+        DynValue::String(s) | DynValue::Blob(s) => JsonbOwned::String(String::from_utf8_lossy(s).into_owned()),
         DynValue::Array(raw) | DynValue::Object(raw) => JsonbOwned::RawContainer(raw.to_vec()),
     }
 }

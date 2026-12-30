@@ -1,8 +1,7 @@
 use core::ffi::{CStr, c_char, c_int};
 use sift_agg_exec::bounds::{
-    date_apply_strat, date_or_ts_safe, date_pli_window, extract_date_field, int_narrow_by,
-    int_op_parse, int_op_range, int_type_range, interval_day_bounds, parse_iso_date,
-    trunc_unit_back_days, ts_apply_strat,
+    date_apply_strat, date_or_ts_safe, date_pli_window, extract_date_field, int_narrow_by, int_op_parse, int_op_range,
+    int_type_range, interval_day_bounds, parse_iso_date, trunc_unit_back_days, ts_apply_strat,
 };
 pub unsafe fn sift_rs_int_op_parse(name: *const c_char, op_out: &mut c_int) -> i64 {
     unsafe {
@@ -29,16 +28,7 @@ pub struct SiftRsIntOpRangeArgs {
     pub hi_out: *mut i64,
 }
 pub unsafe fn sift_rs_int_op_range(
-    SiftRsIntOpRangeArgs {
-        op,
-        a_lo,
-        a_hi,
-        b_lo,
-        b_hi,
-        same_nonvolatile,
-        lo_out,
-        hi_out,
-    }: SiftRsIntOpRangeArgs,
+    SiftRsIntOpRangeArgs { op, a_lo, a_hi, b_lo, b_hi, same_nonvolatile, lo_out, hi_out }: SiftRsIntOpRangeArgs,
 ) -> bool {
     let Some((lo, hi)) = int_op_range(op, a_lo, a_hi, b_lo, b_hi, same_nonvolatile) else {
         return false;
@@ -59,14 +49,7 @@ pub fn sift_rs_int_type_range(oid: u32, lo_out: &mut i64, hi_out: &mut i64) -> b
 
     true
 }
-pub unsafe fn sift_rs_int_narrow_by(
-    op: c_int,
-    right: bool,
-    b_lo: i64,
-    b_hi: i64,
-    r_lo: *mut i64,
-    r_hi: *mut i64,
-) {
+pub unsafe fn sift_rs_int_narrow_by(op: c_int, right: bool, b_lo: i64, b_hi: i64, r_lo: *mut i64, r_hi: *mut i64) {
     let (lo, hi) = unsafe { (&mut *r_lo, &mut *r_hi) };
     int_narrow_by(op, right, b_lo, b_hi, lo, hi);
 }
@@ -104,13 +87,7 @@ pub unsafe fn sift_rs_trunc_unit_back_days(name: *const c_char) -> c_int {
     let s = unsafe { sift_pg_base::guard::cstr_or_empty(name) };
     trunc_unit_back_days(s)
 }
-pub fn sift_rs_interval_day_bounds(
-    month: i32,
-    day: i32,
-    time_us: i64,
-    min_out: &mut i64,
-    max_out: &mut i64,
-) -> bool {
+pub fn sift_rs_interval_day_bounds(month: i32, day: i32, time_us: i64, min_out: &mut i64, max_out: &mut i64) -> bool {
     let Some((lo, hi)) = interval_day_bounds(month, day, time_us) else {
         return false;
     };
@@ -162,12 +139,7 @@ pub fn sift_rs_ts_apply_strat(
     let (nl, nh, lo, hi) = (&mut *no_lo_inf, &mut *no_hi_inf, &mut *vlo, &mut *vhi);
     ts_apply_strat(strat, ts, nl, nh, lo, hi);
 }
-pub fn sift_rs_date_pli_window(
-    is_mii: bool,
-    delta_i32: i32,
-    lo_out: &mut i32,
-    hi_out: &mut i32,
-) -> bool {
+pub fn sift_rs_date_pli_window(is_mii: bool, delta_i32: i32, lo_out: &mut i32, hi_out: &mut i32) -> bool {
     let Some((lo, hi)) = date_pli_window(is_mii, delta_i32) else {
         return false;
     };

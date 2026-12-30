@@ -7,13 +7,10 @@ pub(crate) use crate::leaf::ops::{
     sift_pg_map_two_finish_dead_lookup,
 };
 use crate::map::abi::{
-    CMapBindLayout, CMapLazyStored, CMapPreagg, CMapPreaggStored, CMapTwoExtPlan, CMapUnRun,
-    SIFT_AGG_MAX_KEYS,
+    CMapBindLayout, CMapLazyStored, CMapPreagg, CMapPreaggStored, CMapTwoExtPlan, CMapUnRun, SIFT_AGG_MAX_KEYS,
 };
 use crate::map::contract::{map_layout_req_dims_ok_rs, sift_pg_map_elem_filter_only};
-use crate::map::dim::init::{
-    sift_pg_map_cells_month_key_ok, sift_pg_map_host_schema,
-};
+use crate::map::dim::init::{sift_pg_map_cells_month_key_ok, sift_pg_map_host_schema};
 use crate::map::emit::part::{
     map_plan_layout_preds_ok_rs, map_sort_stored_rs, sift_pg_map_bms_free, sift_pg_map_list_len,
 };
@@ -27,9 +24,7 @@ use core::ptr;
 use sift_abi::agg::SAGG_COUNT;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::{
-    sift_agg_cells_agg_ok, sift_agg_cells_range_dim,
-};
+use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::{sift_agg_cells_agg_ok, sift_agg_cells_range_dim};
 use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_agg_elem_int_bits;
 use sift_pg_agg_exec::consts::SIFT_AGG_ORD_LEAF;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
@@ -60,13 +55,9 @@ pub(super) unsafe fn lookup_elem_slot(ext: *const CMapTwoExtPlan, arg: &CSiftAgg
 }
 #[inline]
 unsafe fn sift_agg_elem_null_cast_raises(el: *const c_void, kind: c_int) -> bool {
-    unsafe {
-        sift_pg_agg_plan::plan::unnest::elements::sift_agg_elem_null_cast_raises(el.cast(), kind)
-    }
+    unsafe { sift_pg_agg_plan::plan::unnest::elements::sift_agg_elem_null_cast_raises(el.cast(), kind) }
 }
-use sift_pg_agg_plan::plan::unnest::cells::vqual::{
-    sift_agg_cells_may_raise, sift_agg_cells_vqual_ok,
-};
+use sift_pg_agg_plan::plan::unnest::cells::vqual::{sift_agg_cells_may_raise, sift_agg_cells_vqual_ok};
 #[inline]
 unsafe fn sift_agg_two_dead_jexpr_elem(
     x: *const c_void,
@@ -97,26 +88,16 @@ unsafe fn open_and_append_stored<H, B, S>(
     unsafe {
         let opened = crate::common::or_err(
             err,
-            sift_pg_map_stored_open(
-                st.cast(),
-                heap.cast(),
-                base.cast(),
-                oid,
-                (&*mr.spec).fact_quals,
-                group_leaf,
-            ),
+            sift_pg_map_stored_open(st.cast(), heap.cast(), base.cast(), oid, (&*mr.spec).fact_quals, group_leaf),
             false,
         );
         if err_failed(err) {
             return false;
         }
         if opened {
-            mr.stored = crate::common::or_err(
-                err,
-                sift_pg_map_list_append(mr.stored.cast(), st.cast()),
-                mr.stored.cast(),
-            )
-            .cast();
+            mr.stored =
+                crate::common::or_err(err, sift_pg_map_list_append(mr.stored.cast(), st.cast()), mr.stored.cast())
+                    .cast();
             !err_failed(err)
         } else {
             crate::common::host_free_ptr(st);
@@ -135,9 +116,7 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
         let base = (*mr.u).host;
         let mut added = false;
         let pgen = (*(*o).desc).part_gen;
-        for cand_ptr in
-            sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast())
-        {
+        for cand_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast()) {
             let cand = &mut *cand_ptr;
             if cand.opened || cand.rej_part_gen == pgen {
                 continue;
@@ -147,24 +126,11 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
                 continue;
             }
             cand.opened = true;
-            let st = host_alloc_in(
-                ptr::null_mut::<HostMemCtx>(),
-                size_of::<CMapPreaggStored>(),
-                8,
-                true,
-            );
+            let st = host_alloc_in(ptr::null_mut::<HostMemCtx>(), size_of::<CMapPreaggStored>(), 8, true);
             if st.is_null() {
                 return;
             }
-            if open_and_append_stored(
-                mr,
-                st,
-                heap,
-                base,
-                cand.oid,
-                (&*(&*mr.u).x).elem.group_leaf,
-                err,
-            ) {
+            if open_and_append_stored(mr, st, heap, base, cand.oid, (&*(&*mr.u).x).elem.group_leaf, err) {
                 added = true;
             }
             return_on_error!(err);
@@ -195,15 +161,7 @@ unsafe fn cached_map_preagg_spec_rs(
         let mut cid = 0u32;
         sift_pg_map_spec_probe_meta(base.cast(), &mut base_oid, &mut inval, &mut cid);
         let mut gran_u = SIFT_PREAGG_PART;
-        let hit = spec_ring_get_rs(
-            oid,
-            base_oid,
-            inval,
-            cid,
-            group_leaf_out,
-            &mut gran_u,
-            layout_out.cast::<u8>(),
-        );
+        let hit = spec_ring_get_rs(oid, base_oid, inval, cid, group_leaf_out, &mut gran_u, layout_out.cast::<u8>());
         if hit != 0 {
             if hit > 0 {
                 *gran_out = gran_u;
@@ -239,16 +197,7 @@ unsafe fn cached_map_preagg_spec_rs(
             return false;
         }
         if !has_pred {
-            spec_ring_put_rs(
-                oid,
-                base_oid,
-                inval,
-                cid,
-                ok,
-                group_leaf,
-                gran_u,
-                ptr::addr_of!(layout).cast::<u8>(),
-            );
+            spec_ring_put_rs(oid, base_oid, inval, cid, ok, group_leaf, gran_u, ptr::addr_of!(layout).cast::<u8>());
         }
         if !ok {
             return false;
@@ -300,11 +249,8 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
         let base = u.host;
         let group_leaf = (*u.x).elem.group_leaf;
         let mut first_dummy = ptr::null();
-        let schema = crate::common::or_err(
-            err,
-            sift_pg_map_host_schema(base, u.table, false, &mut first_dummy),
-            ptr::null(),
-        );
+        let schema =
+            crate::common::or_err(err, sift_pg_map_host_schema(base, u.table, false, &mut first_dummy), ptr::null());
         return_on_error!(err);
         let mut oids = [0u32; 256];
         let noids = crate::common::or_err(
@@ -354,13 +300,8 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                 continue;
             }
             if gran == SIFT_PREAGG_GRANULE {
-                let cand = host_alloc_in(
-                    ptr::null_mut::<HostMemCtx>(),
-                    size_of::<CMapLazyStored>(),
-                    8,
-                    true,
-                )
-                .cast::<CMapLazyStored>();
+                let cand = host_alloc_in(ptr::null_mut::<HostMemCtx>(), size_of::<CMapLazyStored>(), 8, true)
+                    .cast::<CMapLazyStored>();
                 if cand.is_null() {
                     sift_pg_map_bms_free(implied);
                     return;
@@ -403,13 +344,8 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             } else {
                 sift_pg_map_bms_free(implied);
             }
-            let st = host_alloc_in(
-                ptr::null_mut::<HostMemCtx>(),
-                size_of::<CMapPreaggStored>(),
-                8,
-                true,
-            )
-            .cast::<CMapPreaggStored>();
+            let st = host_alloc_in(ptr::null_mut::<HostMemCtx>(), size_of::<CMapPreaggStored>(), 8, true)
+                .cast::<CMapPreaggStored>();
             if st.is_null() {
                 return;
             }
@@ -488,13 +424,8 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             return false;
         }
         let (mut lookup_dims, mut dead_left, mut mapped_rcol) = (0u32, -1, -1);
-        if !sift_pg_map_two_filter_dims_ok(
-            spec,
-            &mut ext,
-            &mut lookup_dims,
-            &mut dead_left,
-            &mut mapped_rcol,
-        ) || err_failed(err)
+        if !sift_pg_map_two_filter_dims_ok(spec, &mut ext, &mut lookup_dims, &mut dead_left, &mut mapped_rcol)
+            || err_failed(err)
             || dead_left < 0
             || mapped_rcol < 0
         {
@@ -505,22 +436,16 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         if ext.mapped_raw_leaf < 0 {
             return false;
         }
-        let mut dims = if !eev.is_null() {
-            sift_agg_elem_eval_cols(eev)
-        } else {
-            0
-        };
+        let mut dims = if !eev.is_null() { sift_agg_elem_eval_cols(eev) } else { 0 };
         if ext.njexpr > 0 {
-            let slots = host_alloc_in(ptr::null_mut::<HostMemCtx>(), ext.njexpr as usize, 1, false)
-                .cast::<i8>();
+            let slots = host_alloc_in(ptr::null_mut::<HostMemCtx>(), ext.njexpr as usize, 1, false).cast::<i8>();
             if slots.is_null() {
                 return false;
             }
             sift_pg_base::guard::opt_slice_mut(slots, ext.njexpr as usize).fill(-1);
             ext.jexpr_elem_slot = slots;
-            for (ji, je) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(xr.jexpr.cast())
-                .take(ext.njexpr as usize)
-                .enumerate()
+            for (ji, je) in
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(xr.jexpr.cast()).take(ext.njexpr as usize).enumerate()
             {
                 let mut eslot = -1;
                 if sift_agg_two_dead_jexpr_elem(x.cast(), mapped_rcol, je.cast(), &mut eslot) {
@@ -531,19 +456,14 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         }
         for j in 0..(sr.naggs.max(0) as usize) {
             let a = &*sr.agg.add(j);
-            let eslot = if a.kind == SAGG_COUNT {
-                lookup_elem_slot(&ext, &a.arg)
-            } else {
-                -1
-            };
+            let eslot = if a.kind == SAGG_COUNT { lookup_elem_slot(&ext, &a.arg) } else { -1 };
             if a.nxcols == 0 && eslot >= 0 && a.arg.src == SAGG_SRC_DIM {
                 dims |= 1u64 << (eslot as u32);
             } else if !sift_agg_cells_agg_ok(spec, a, true) {
                 return false;
             }
         }
-        dims |=
-            ext.mapped_notnull_elem_mask | ext.mapped_null_elem_mask | ext.mapped_elem_where_cols;
+        dims |= ext.mapped_notnull_elem_mask | ext.mapped_null_elem_mask | ext.mapped_elem_where_cols;
         let (mut key_lookup_dims, mut has_month) = (0u32, false);
         for i in 0..(sr.nkeys.max(0) as usize) {
             let k = &*sr.key.add(i);

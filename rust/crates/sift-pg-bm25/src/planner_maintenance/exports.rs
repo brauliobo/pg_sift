@@ -22,18 +22,11 @@ unsafe fn page_data_used(page: *mut PgPageHeader) -> (*mut u8, usize) {
     }
 }
 #[inline]
-pub(super) unsafe fn call_void(
-    rel: *mut sift_abi::HostRel,
-    f: impl FnOnce() -> Result<(), SiftError>,
-) {
+pub(super) unsafe fn call_void(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<(), SiftError>) {
     unsafe { pg_rs_call(rel, |eb| run_ffi(eb, f)) };
 }
 #[inline]
-pub(super) unsafe fn call_val<T>(
-    rel: *mut sift_abi::HostRel,
-    init: T,
-    f: impl FnOnce() -> Result<T, SiftError>,
-) -> T {
+pub(super) unsafe fn call_val<T>(rel: *mut sift_abi::HostRel, init: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
         pg_rs_call_out(rel, init, |out, eb| {
             run_ffi(eb, || {
@@ -58,11 +51,7 @@ pub(crate) unsafe fn sift_wbuf_close(r: *mut RsPgWbufReader) {
     unsafe { wread::wbuf_close(r) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_totals(
-    r: *const RsPgWbufReader,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-) {
+pub unsafe extern "C" fn sift_wbuf_totals(r: *const RsPgWbufReader, ndocs: *mut u64, sum_dl: *mut u64) {
     unsafe {
         let (nd, dl) = wread::wbuf_totals(&*r);
         *ndocs = nd;
@@ -70,11 +59,7 @@ pub unsafe extern "C" fn sift_wbuf_totals(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_skipped_fields(
-    r: *const RsPgWbufReader,
-    ndocs: *mut u64,
-    sum: *mut u64,
-) {
+pub unsafe extern "C" fn sift_wbuf_skipped_fields(r: *const RsPgWbufReader, ndocs: *mut u64, sum: *mut u64) {
     unsafe { wread::wbuf_skipped_fields(&*r, ndocs, sum) };
 }
 /* ---- Wbuf PG callback adapters ---- */
@@ -100,13 +85,7 @@ pub unsafe extern "C" fn bm25_wbuf_collect_docs_cb(
         let rel = (*arg.cast::<RsPgWbufReader>()).st.index;
         call_val(rel, 0, || {
             let (data, used) = page_data_used(page.cast());
-            wread::collect_docs_cb(
-                arg.cast(),
-                data.cast(),
-                offs.cast(),
-                tids.cast(),
-                used as u64,
-            )
+            wread::collect_docs_cb(arg.cast(), data.cast(), offs.cast(), tids.cast(), used as u64)
         })
     }
 }
@@ -119,11 +98,7 @@ pub unsafe extern "C" fn bm25_wbuf_flag_doc_cb(page: *mut c_void, off: usize) {
         *page_flags |= SIFT_WBUFPAGE_DELETED;
     }
 }
-pub(crate) unsafe extern "C" fn bm25_wbuf_verify_page_cb(
-    arg: *mut c_void,
-    page: *mut c_void,
-    blk: u32,
-) {
+pub(crate) unsafe extern "C" fn bm25_wbuf_verify_page_cb(arg: *mut c_void, page: *mut c_void, blk: u32) {
     unsafe {
         let va = &mut *arg.cast::<VerifyLane>();
         let rel = (*va.reader.cast::<RsPgWbufReader>()).st.index;
@@ -154,12 +129,11 @@ unsafe extern "C" fn bm25_flush_stages() {
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_planner_maintenance_exports: sift_pg_base::FnTable<3> =
-    sift_pg_base::FnTable([
-        sift_bm25_report_exhaustion as *const (),
-        sift_wbuf_bulkdelete as *const (),
-        unclaim as *const (),
-    ]);
+pub static sift_vtbl_bm25_planner_maintenance_exports: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
+    sift_bm25_report_exhaustion as *const (),
+    sift_wbuf_bulkdelete as *const (),
+    unclaim as *const (),
+]);
 macro_rules! bm25_exports {
     ($($(#[$m:meta])* $v:vis unsafe extern "C" fn $n:ident($($a:ident: $t:ty),* $(,)?) => void($rel:expr, $b:expr);)*) => {
         $($(#[$m])* $v unsafe extern "C" fn $n($($a: $t),*) { unsafe { call_void($rel, || $b) } })*

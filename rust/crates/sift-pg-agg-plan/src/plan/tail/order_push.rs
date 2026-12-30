@@ -1,13 +1,11 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::abi::rewrite::{
-    F_COUNT_STAR, F_FLOAT8_FLOAT4, F_FLOAT8_NUMERIC, F_NUMERIC_INT4, TAG_SETOP,
-};
+use crate::plan::abi::rewrite::{F_COUNT_STAR, F_FLOAT8_FLOAT4, F_FLOAT8_NUMERIC, F_NUMERIC_INT4, TAG_SETOP};
 use crate::plan::bridge::ast_helpers::make_simple_agg;
 use crate::plan::bridge::pg::{
-    copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_first,
-    list_len, list_make1, list_nth, list_nth_int, list_nth_oid, list_ptrs, make_alias, make_const,
-    make_from_expr, make_int4_const, make_int8_const, make_null_const, make_opclause, make_rtr,
-    make_tlist_entry, make_var, pstrdup_bytes, rt_fetch, tag_of,
+    copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_first, list_len, list_make1,
+    list_nth, list_nth_int, list_nth_oid, list_ptrs, make_alias, make_const, make_from_expr, make_int4_const,
+    make_int8_const, make_null_const, make_opclause, make_rtr, make_tlist_entry, make_var, pstrdup_bytes, rt_fetch,
+    tag_of,
 };
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
@@ -31,11 +29,7 @@ fn mul_by_copies(val: u64, val_type: u32, copies_var: u64) -> Result<u64, SiftEr
     let mut rhs = copy_object(crate::pg::node_ptr(copies_var))?;
     let cast_fn = copies_cast_func_oid(val_type);
     if cast_fn != 0 {
-        rhs = throwing::make_func(
-            u64::from(cast_fn),
-            u64::from(val_type),
-            list_make1(crate::pg::node_ptr(rhs))?,
-        )?;
+        rhs = throwing::make_func(u64::from(cast_fn), u64::from(val_type), list_make1(crate::pg::node_ptr(rhs))?)?;
     }
     let rt = expr_type_mod_coll(crate::pg::node_ptr(rhs))?.0;
     crate::plan::bridge::pg::make_named_binop(false, b"*\0", val_type, rt, val_type, val, rhs)
@@ -45,10 +39,7 @@ fn sum_of_expr(e: u64) -> Result<u64, SiftError> {
     let sumfn = catalog::lookup_function(b"sum\0".as_ptr().cast(), u64::from(t))? as u32;
     make_simple_agg(sumfn, t, e, 0, false)
 }
-fn update_setop_cols(
-    n: *mut sift_abi::PgNode,
-    cols: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+fn update_setop_cols(n: *mut sift_abi::PgNode, cols: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if tag_of(n) != TAG_SETOP {
         return Ok(());
     }
@@ -74,11 +65,7 @@ pub(crate) fn shared_reduce_build_impl(
     in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
-    let (ap, bp, cp) = (
-        crate::pg::node_ptr(a),
-        crate::pg::node_ptr(b),
-        crate::pg::node_ptr(c),
-    );
+    let (ap, bp, cp) = (crate::pg::node_ptr(a), crate::pg::node_ptr(b), crate::pg::node_ptr(c));
     match d {
         1 => {
             let sq = crate::plan::host::pg::make_or_copy(1, ptr::null_mut())?;
@@ -90,22 +77,15 @@ pub(crate) fn shared_reduce_build_impl(
             set::cte_reference(rte, 1, 0);
             set::alias(rte, make_alias(b"_f", ptr::null_mut())?);
             set::eref(rte, make_alias(b"_f", ptr::null_mut())?);
-            let (mut cn, mut ct, mut ctm, mut cc) = (
-                ptr::null_mut::<sift_abi::PgNode>(),
-                0u64,
-                ptr::null_mut::<sift_abi::PgNode>(),
-                0u64,
-            );
+            let (mut cn, mut ct, mut ctm, mut cc) =
+                (ptr::null_mut::<sift_abi::PgNode>(), 0u64, ptr::null_mut::<sift_abi::PgNode>(), 0u64);
             for te in list_ptrs(read::query_target_list(crate::pg::node_ptr(ct0[1])).cast()) {
                 let t = nodes::target_entry(u64_p(te));
                 if (t[2] >> 32) != 0 {
                     continue;
                 }
-                let nm = if t[3] != 0 {
-                    crate::plan::host::pg::duplicate(t[3] as *mut _)?
-                } else {
-                    pstrdup_bytes(b"c\0")?
-                };
+                let nm =
+                    if t[3] != 0 { crate::plan::host::pg::duplicate(t[3] as *mut _)? } else { pstrdup_bytes(b"c\0")? };
                 cn = lappend(cn.cast(), throwing::make_string(nm)?)?.cast();
                 let (et, etm, ec) = expr_type_mod_coll(crate::pg::node_ptr(t[0]))?;
                 ct = lappend_oid(ct, et)?;
@@ -117,15 +97,9 @@ pub(crate) fn shared_reduce_build_impl(
             set::column_values(rte, cc, ptr::null_mut());
             set::rte_flags(rte, 0, 1);
             set::rtable(sq, list_make1(rte)?);
-            set::jointree(
-                sq,
-                make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?,
-            );
-            let (mut tl, mut gc, mut resno) = (
-                ptr::null_mut::<sift_abi::PgNode>(),
-                ptr::null_mut::<sift_abi::PgNode>(),
-                0i16,
-            );
+            set::jointree(sq, make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?);
+            let (mut tl, mut gc, mut resno) =
+                (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>(), 0i16);
             for &fatt in in_i32 {
                 let typid = list_nth_oid(ct, fatt - 1)?;
                 let v = make_var(
@@ -137,12 +111,7 @@ pub(crate) fn shared_reduce_build_impl(
                     0,
                 )?;
                 resno += 1;
-                let te = make_tlist_entry(
-                    v,
-                    resno,
-                    pstrdup_bytes(format!("_g{resno}").as_bytes())?,
-                    false,
-                )?;
+                let te = make_tlist_entry(v, resno, pstrdup_bytes(format!("_g{resno}").as_bytes())?, false)?;
                 let sgc = make_sgc(resno as u32, typid)?;
                 if sgc == 0 {
                     return Ok(out);
@@ -165,9 +134,7 @@ pub(crate) fn shared_reduce_build_impl(
             set::permissions(dq, copy_object((read::query_rteperminfos(ap)).cast())?);
             for frte in list_ptrs(rt.cast()) {
                 if (nodes::rte(frte)[0] & 0xFF) == 4 {
-                    for rtf in list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(
-                        nodes::rte_join(frte)[1],
-                    )) {
+                    for rtf in list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(nodes::rte_join(frte)[1])) {
                         let fe = nodes::range_function(rtf)[0];
                         let nf = invoke::ptr_ptr_ptr(
                             sift_shared_flatten_join_vars as *mut sift_abi::PgNode,
@@ -191,18 +158,9 @@ pub(crate) fn shared_reduce_build_impl(
                     }
                 }
             }
-            set::jointree(
-                dq,
-                make_from_expr(
-                    list_make1(crate::plan::bridge::pg::copy_node(bp)?)?,
-                    copy_object(cp)?,
-                )?,
-            );
-            let (mut tl, mut gc, mut resno) = (
-                ptr::null_mut::<sift_abi::PgNode>(),
-                ptr::null_mut::<sift_abi::PgNode>(),
-                1i16,
-            );
+            set::jointree(dq, make_from_expr(list_make1(crate::plan::bridge::pg::copy_node(bp)?)?, copy_object(cp)?)?);
+            let (mut tl, mut gc, mut resno) =
+                (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>(), 1i16);
             let in0 = crate::pg::node_ptr(in_u64[0]);
             let te0 = make_tlist_entry(copy_object(in0)?, resno, pstrdup_bytes(b"_k\0")?, false)?;
             let sgc0 = make_sgc(resno as u32, expr_type_mod_coll(in0)?.0)?;
@@ -216,12 +174,7 @@ pub(crate) fn shared_reduce_build_impl(
             for &dg in &in_i32[1..] {
                 let e = crate::plan::bridge::pg::copy_node(list_nth(in1, dg - 1)?.cast())?;
                 resno += 1;
-                let te = make_tlist_entry(
-                    u64_p(e),
-                    resno,
-                    pstrdup_bytes(format!("_d{resno}").as_bytes())?,
-                    false,
-                )?;
+                let te = make_tlist_entry(u64_p(e), resno, pstrdup_bytes(format!("_d{resno}").as_bytes())?, false)?;
                 let sgc = make_sgc(resno as u32, expr_type_mod_coll(e)?.0)?;
                 if sgc == 0 {
                     return Ok(out);
@@ -232,11 +185,7 @@ pub(crate) fn shared_reduce_build_impl(
             }
             resno += 1;
             let cnt = make_simple_agg(F_COUNT_STAR, 0, 0, 0, true)?;
-            tl = lappend(
-                tl.cast(),
-                make_tlist_entry(cnt, resno, pstrdup_bytes(b"_copies\0")?, false)?,
-            )?
-            .cast();
+            tl = lappend(tl.cast(), make_tlist_entry(cnt, resno, pstrdup_bytes(b"_copies\0")?, false)?)?.cast();
             set::target_list(dq, tl.cast());
             set::group_clause(dq, gc.cast());
             out[0] = dq as usize as u64;
@@ -250,20 +199,13 @@ pub(crate) fn shared_reduce_build_impl(
             set::cte_reference(srte, 2, 0);
             set::alias(srte, make_alias(b"_s", ptr::null_mut())?);
             set::eref(srte, make_alias(b"_s", ptr::null_mut())?);
-            let (mut cn, mut ct, mut ctm, mut cc) = (
-                ptr::null_mut::<sift_abi::PgNode>(),
-                0u64,
-                ptr::null_mut::<sift_abi::PgNode>(),
-                0u64,
-            );
+            let (mut cn, mut ct, mut ctm, mut cc) =
+                (ptr::null_mut::<sift_abi::PgNode>(), 0u64, ptr::null_mut::<sift_abi::PgNode>(), 0u64);
             let stl = read::query_target_list(ap).cast::<c_void>();
             for te in list_ptrs(stl.cast()) {
                 let t = nodes::target_entry(u64_p(te));
-                cn = (lappend(
-                    cn.cast(),
-                    throwing::make_string(crate::plan::host::pg::duplicate(t[3] as *mut _)?)?,
-                )?)
-                .cast();
+                cn = (lappend(cn.cast(), throwing::make_string(crate::plan::host::pg::duplicate(t[3] as *mut _)?)?)?)
+                    .cast();
                 let (et, etm, ec) = expr_type_mod_coll(crate::pg::node_ptr(t[0]))?;
                 ct = lappend_oid(ct, et)?;
                 ctm = lappend_int(ctm.cast(), etm)?.cast();
@@ -276,8 +218,7 @@ pub(crate) fn shared_reduce_build_impl(
             let mut rt = list_make1(srte)?;
             let (mut tl, mut resno) = (ptr::null_mut::<sift_abi::PgNode>(), 0i16);
             if !bp.is_null() {
-                let drte =
-                    crate::plan::host::pg::make_or_copy(2, ptr::null_mut::<sift_abi::PgNode>())?;
+                let drte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut::<sift_abi::PgNode>())?;
                 set::rte_kind(drte, 2);
                 set::subquery(drte, bp);
                 set::alias(drte, make_alias(b"_d", ptr::null_mut())?);
@@ -291,21 +232,13 @@ pub(crate) fn shared_reduce_build_impl(
                 set::alias_columns(drte, dcn.cast(), 0);
                 set::rte_flags(drte, 0, 1);
                 rt = lappend(rt, drte as usize as u64)?;
-                let dk_e =
-                    read::tle_expr(list_first(dtl.cast())?.cast::<c_void>()).cast::<c_void>();
+                let dk_e = read::tle_expr(list_first(dtl.cast())?.cast::<c_void>()).cast::<c_void>();
                 let (dkt, dktm, dkc) = expr_type_mod_coll(dk_e.cast())?;
                 let kcoll = list_nth_oid(cc, 0)?;
                 let eq = make_opclause(
                     c as u32,
                     BOOLOID,
-                    make_var(
-                        1,
-                        1,
-                        list_nth_oid(ct, 0)?,
-                        list_nth_int(ctm.cast(), 0)?,
-                        kcoll,
-                        0,
-                    )?,
+                    make_var(1, 1, list_nth_oid(ct, 0)?, list_nth_int(ctm.cast(), 0)?, kcoll, 0)?,
                     make_var(2, 1, dkt, dktm, dkc, 0)?,
                     kcoll,
                 )?;
@@ -315,42 +248,28 @@ pub(crate) fn shared_reduce_build_impl(
                 set::join_args(j, make_rtr(1)?, make_rtr(2)?);
                 set::join_quals(j, eq);
                 set::jointree(aq, make_from_expr(list_make1(j)?, 0)?);
-                for (di, dte) in
-                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(dtl.cast()) }
-                        .skip(1)
-                        .take(in_i32.len())
-                        .enumerate()
+                for (di, dte) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(dtl.cast()) }
+                    .skip(1)
+                    .take(in_i32.len())
+                    .enumerate()
                 {
                     let (et, etm, ec) = expr_type_mod_coll((read::tle_expr(dte)).cast())?;
                     resno += 1;
                     let v = make_var(2, (di + 2) as i16, et, etm, ec, 0)?;
                     tl = lappend(
                         tl.cast(),
-                        make_tlist_entry(
-                            v,
-                            resno,
-                            pstrdup_bytes(format!("c{resno}").as_bytes())?,
-                            false,
-                        )?,
+                        make_tlist_entry(v, resno, pstrdup_bytes(format!("c{resno}").as_bytes())?, false)?,
                     )?
                     .cast();
                 }
             } else {
-                set::jointree(
-                    aq,
-                    make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?,
-                );
+                set::jointree(aq, make_from_expr(list_make1(crate::pg::node_ptr(make_rtr(1)?))?, 0)?);
                 for &dg in in_i32 {
                     resno += 1;
                     let e = copy_object(list_nth(crate::pg::node_ptr(in_u64[0]), dg - 1)?.cast())?;
                     tl = lappend(
                         tl.cast(),
-                        make_tlist_entry(
-                            e,
-                            resno,
-                            pstrdup_bytes(format!("c{resno}").as_bytes())?,
-                            false,
-                        )?,
+                        make_tlist_entry(e, resno, pstrdup_bytes(format!("c{resno}").as_bytes())?, false)?,
                     )?
                     .cast();
                 }
@@ -359,9 +278,7 @@ pub(crate) fn shared_reduce_build_impl(
             for (idx, ((col_t, col_tm), col_c)) in unsafe {
                 sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const(ct))
                     .zip(sift_pg_base::pg::ast::list_iter_int(ctm.cast()))
-                    .zip(sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const(
-                        cc,
-                    )))
+                    .zip(sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const(cc)))
             }
             .take(list_len(stl.cast()) as usize)
             .enumerate()
@@ -370,58 +287,33 @@ pub(crate) fn shared_reduce_build_impl(
                 resno += 1;
                 tl = lappend(
                     tl.cast(),
-                    make_tlist_entry(
-                        v,
-                        resno,
-                        pstrdup_bytes(format!("c{resno}").as_bytes())?,
-                        false,
-                    )?,
+                    make_tlist_entry(v, resno, pstrdup_bytes(format!("c{resno}").as_bytes())?, false)?,
                 )?
                 .cast();
             }
             resno += 1;
-            let cp_e = if b != 0 {
-                make_var(2, (in_i32.len() + 2) as i16, INT8OID, -1, 0, 0)?
-            } else {
-                make_int8_const(1)?
-            };
-            tl = lappend(
-                tl.cast(),
-                make_tlist_entry(cp_e, resno, pstrdup_bytes(b"_copies\0")?, false)?,
-            )?
-            .cast();
+            let cp_e =
+                if b != 0 { make_var(2, (in_i32.len() + 2) as i16, INT8OID, -1, 0, 0)? } else { make_int8_const(1)? };
+            tl = lappend(tl.cast(), make_tlist_entry(cp_e, resno, pstrdup_bytes(b"_copies\0")?, false)?)?.cast();
             set::target_list(aq, tl.cast());
             out[0] = u64_p(aq);
         }
         4 => out[0] = mul_by_copies(a, b as u32, c)?,
         5 => {
             let (st, out_t) = ((c & 0xFFFF_FFFF) as u32, (c >> 32) as u32);
-            let num_agg = sum_of_expr(mul_by_copies(
-                make_var(a as u32, in_i32[0] as i16, st, -1, 0, 0)?,
-                st,
-                b,
-            )?)?;
-            let den_agg = sum_of_expr(mul_by_copies(
-                make_var(a as u32, in_i32[1] as i16, INT8OID, -1, 0, 0)?,
-                INT8OID,
-                b,
-            )?)?;
+            let num_agg = sum_of_expr(mul_by_copies(make_var(a as u32, in_i32[0] as i16, st, -1, 0, 0)?, st, b)?)?;
+            let den_agg =
+                sum_of_expr(mul_by_copies(make_var(a as u32, in_i32[1] as i16, INT8OID, -1, 0, 0)?, INT8OID, b)?)?;
             let num_agg_p = crate::pg::node_ptr(num_agg);
             let nat = (nodes::aggregate(num_agg_p)[0] >> 32) as u32;
             let plan = plan_avg_outer_coercion(nat, out_t);
             let num_e = match plan.num_cast {
-                AvgNumCast::Float4ToFloat8 => throwing::make_func(
-                    u64::from(F_FLOAT8_FLOAT4),
-                    u64::from(FLOAT8OID),
-                    list_make1(num_agg_p)?,
-                )?,
-                AvgNumCast::CoerceToNumeric => throwing::coerce(
-                    num_agg,
-                    u64::from(nat),
-                    u64::from(NUMERICOID),
-                    (-1i64) as u64,
-                    1,
-                )?,
+                AvgNumCast::Float4ToFloat8 => {
+                    throwing::make_func(u64::from(F_FLOAT8_FLOAT4), u64::from(FLOAT8OID), list_make1(num_agg_p)?)?
+                }
+                AvgNumCast::CoerceToNumeric => {
+                    throwing::coerce(num_agg, u64::from(nat), u64::from(NUMERICOID), (-1i64) as u64, 1)?
+                }
                 AvgNumCast::None => num_agg,
             };
             let den_e = if plan.den_to_float8 {
@@ -435,9 +327,7 @@ pub(crate) fn shared_reduce_build_impl(
             };
             let den_p = crate::pg::node_ptr(den_e);
             let dt = expr_type_mod_coll(den_p)?.0;
-            let eq_op =
-                catalog::lookup_operator(0, b"=\0".as_ptr().cast(), u64::from(dt), u64::from(dt))?
-                    as u32;
+            let eq_op = catalog::lookup_operator(0, b"=\0".as_ptr().cast(), u64::from(dt), u64::from(dt))? as u32;
             let zero = if plan.zero_is_float8 {
                 make_const(FLOAT8OID, -1, 0, 8, 0.0f64.to_bits(), false, true)?
             } else {
@@ -449,16 +339,9 @@ pub(crate) fn shared_reduce_build_impl(
             };
             let eq0 = make_opclause(eq_op, BOOLOID, copy_object(den_p)?, zero, 0)?;
             set::operator_function(eq0, catalog::operator_info(u64::from(eq_op))?[0]);
-            let div_e = crate::plan::bridge::pg::make_named_binop(
-                false, b"/\0", out_t, out_t, out_t, num_e, den_e,
-            )?;
-            let ce = crate::plan::bridge::pg::make_case_when_node(
-                eq0,
-                make_null_const(out_t, -1, 0)?,
-                div_e,
-                out_t,
-                0,
-            )?;
+            let div_e = crate::plan::bridge::pg::make_named_binop(false, b"/\0", out_t, out_t, out_t, num_e, den_e)?;
+            let ce =
+                crate::plan::bridge::pg::make_case_when_node(eq0, make_null_const(out_t, -1, 0)?, div_e, out_t, 0)?;
             out[0] = ce;
         }
         6 => {
@@ -480,8 +363,7 @@ pub(crate) fn shared_reduce_build_impl(
                 let nm = crate::plan::host::pg::duplicate((read::tle_resname(te)).cast())?;
                 names = lappend(names.cast(), throwing::make_string(nm)?)?.cast();
             }
-            let setop_rte =
-                rt_fetch(in_i32[1] as u32, read::query_rtable(ap).cast())?.cast::<c_void>();
+            let setop_rte = rt_fetch(in_i32[1] as u32, read::query_rtable(ap).cast())?.cast::<c_void>();
             let setop_q = crate::pg::node_ptr(nodes::rte_source(setop_rte.cast())[0]);
             let srt = read::query_rtable(setop_q).cast::<c_void>();
             for (i, &arm_q) in in_u64.iter().enumerate() {

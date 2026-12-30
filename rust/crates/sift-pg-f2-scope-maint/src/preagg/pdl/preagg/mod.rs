@@ -54,11 +54,7 @@ pub(super) fn fold64(h: u64, v: u64) -> u64 {
 }
 pub(crate) fn preagg_index_granularity_rs(index: *const sift_abi::HostRel) -> c_int {
     let opt = rel_options(index).cast::<CPdlPreaggIndexOptions>();
-    if opt.is_null() {
-        PDL_PREAGG_PART
-    } else {
-        unsafe { (*opt).granularity }
-    }
+    if opt.is_null() { PDL_PREAGG_PART } else { unsafe { (*opt).granularity } }
 }
 pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftError> {
     f2c_phase_visit(168);
@@ -82,11 +78,7 @@ pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftE
                 && !list_lookup_option_ptr(index.cast()).is_null()
                 && derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC
             {
-                crate::host::sift_maint_rel_obs_note_trigger(
-                    db,
-                    edge.rel,
-                    PDL_DTRIG_LOOKUP_JOURNAL,
-                );
+                crate::host::sift_maint_rel_obs_note_trigger(db, edge.rel, PDL_DTRIG_LOOKUP_JOURNAL);
 
                 derived_request_delayed_rs(index.cast())?;
             }
@@ -108,9 +100,7 @@ pub(super) struct CondParseCtx {
 pub(super) fn raw_col_name(node: *const sift_abi::PgNode) -> *const c_char {
     raw_col_name_node(node)
 }
-pub(super) fn strip_relabel_const(
-    node: *const sift_abi::PgNode,
-) -> Result<*const sift_abi::PgNode, SiftError> {
+pub(super) fn strip_relabel_const(node: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
     Ok(sift_pdl_pg_strip_relabel_const(node))
 }
 pub(super) fn resolve_cond_leaf(
@@ -126,11 +116,7 @@ pub(super) fn resolve_cond_leaf(
         }
         let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(rel_oid(ctx.heap.cast())))?;
         let att = an as i16;
-        let leaf = if att > 0 {
-            i32::from(unsafe { *ctx.att_leaf.add(att as usize) })
-        } else {
-            -1
-        };
+        let leaf = if att > 0 { i32::from(unsafe { *ctx.att_leaf.add(att as usize) }) } else { -1 };
         if leaf < 0 || leaf >= ncols {
             return Ok(-1);
         }
@@ -169,19 +155,11 @@ pub(super) fn parse_cond_binop(
         let nl = ao[1] as *const u8;
         let opn = if ao[0] != 0 && list_len(nl.cast()) == 1 {
             let n0 = list_nth_ptr(nl.cast(), 0);
-            if sift_pdl_node_tag(n0.cast()) == 19 {
-                sift_pdl_string(n0.cast())
-            } else {
-                ptr::null()
-            }
+            if sift_pdl_node_tag(n0.cast()) == 19 { sift_pdl_string(n0.cast()) } else { ptr::null() }
         } else {
             ptr::null()
         };
-        (
-            opn,
-            (ao[2] as *const u8).cast(),
-            (ao[3] as *const u8).cast(),
-        )
+        (opn, (ao[2] as *const u8).cast(), (ao[3] as *const u8).cast())
     } else {
         let mut oo = [0u64; 4];
         sift_pdl_operator(node.cast(), oo.as_mut_ptr().cast());
@@ -190,11 +168,7 @@ pub(super) fn parse_cond_binop(
             return Ok(false);
         }
         let on = sift_pdl_pg_get_opname(oo[0])?;
-        (
-            on,
-            list_nth_ptr(args.cast(), 0),
-            list_nth_ptr(args.cast(), 1),
-        )
+        (on, list_nth_ptr(args.cast(), 0), list_nth_ptr(args.cast(), 1))
     };
     if unsafe { sift_preagg_cond_op(opname, false) } == 0 || lhs.is_null() || rhs.is_null() {
         return Ok(false);
@@ -203,20 +177,12 @@ pub(super) fn parse_cond_binop(
     let mut swapped = false;
     let mut leaf = resolve_cond_leaf(lhs.cast(), ctx, &mut sleaf)?;
     let cnode = if leaf >= 0 {
-        if ctx.is_raw {
-            rhs.cast()
-        } else {
-            strip_relabel_const(rhs.cast())?
-        }
+        if ctx.is_raw { rhs.cast() } else { strip_relabel_const(rhs.cast())? }
     } else {
         leaf = resolve_cond_leaf(rhs.cast(), ctx, &mut sleaf)?;
         if leaf >= 0 {
             swapped = true;
-            if ctx.is_raw {
-                lhs.cast()
-            } else {
-                strip_relabel_const(lhs.cast())?
-            }
+            if ctx.is_raw { lhs.cast() } else { strip_relabel_const(lhs.cast())? }
         } else {
             return Ok(false);
         }
@@ -288,22 +254,14 @@ pub(super) fn parse_cond_node(
     if tag == 6 {
         let mut no = [0u64; 3];
         sift_pdl_null_test(node.cast(), no.as_mut_ptr().cast());
-        let l = resolve_cond_leaf(
-            core::ptr::with_exposed_provenance_mut(no[0] as usize),
-            ctx,
-            &mut sleaf,
-        )?;
+        let l = resolve_cond_leaf(core::ptr::with_exposed_provenance_mut(no[0] as usize), ctx, &mut sleaf)?;
         if no[1] != 0 || l < 0 {
             return Ok(false);
         }
         let idx = out.nterms as usize;
         let mut tm = <SiftPreaggCondTermC as sift_pg_base::zero::FromZeros>::new_zeroed();
         tm.leaf = l as u16;
-        tm.op = if no[2] == 0 {
-            SIFT_PCOND_ISNULL
-        } else {
-            SIFT_PCOND_NOTNULL
-        };
+        tm.op = if no[2] == 0 { SIFT_PCOND_ISNULL } else { SIFT_PCOND_NOTNULL };
         tm.val_kind = SIFT_PCOND_VAL_NONE;
         out.terms[idx] = tm;
         out.nterms += 1;
@@ -315,15 +273,8 @@ pub(super) fn parse_cond_node(
         if bo[1] != 1 && bo[1] != 2 {
             return Ok(false);
         }
-        let l = resolve_cond_leaf(
-            core::ptr::with_exposed_provenance_mut(bo[0] as usize),
-            ctx,
-            &mut sleaf,
-        )?;
-        if l < 0
-            || unsafe { (*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize)).col_type }
-                != 1
-        {
+        let l = resolve_cond_leaf(core::ptr::with_exposed_provenance_mut(bo[0] as usize), ctx, &mut sleaf)?;
+        if l < 0 || unsafe { (*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize)).col_type } != 1 {
             return Ok(false);
         }
         let idx = out.nterms as usize;
@@ -349,14 +300,7 @@ pub(crate) fn preagg_cond_parse_raw_rs(
     out: &mut SiftPreaggCondPredC,
 ) -> Result<bool, SiftError> {
     *out = <SiftPreaggCondPredC as sift_pg_base::zero::FromZeros>::new_zeroed();
-    let ctx = CondParseCtx {
-        is_raw: true,
-        heap,
-        att_leaf,
-        schema,
-        first: ptr::null(),
-        phys_map: ptr::null(),
-    };
+    let ctx = CondParseCtx { is_raw: true, heap, att_leaf, schema, first: ptr::null(), phys_map: ptr::null() };
     if !parse_cond_node(raw_expr.cast(), &ctx, out)? || out.nterms == 0 {
         return Ok(false);
     }
@@ -387,11 +331,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(
                 if only_if_set && off <= 0 {
                     continue;
                 }
-                let val = if off > 0 {
-                    unsafe { cstr_to_str(opt_str_at(opts.cast(), off)) }
-                } else {
-                    ""
-                };
+                let val = if off > 0 { unsafe { cstr_to_str(opt_str_at(opts.cast(), off)) } } else { "" };
                 use core::fmt::Write;
                 let _ = write!(s, " {}:{val}", val.len());
             }
@@ -401,9 +341,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_preagg_col_delta_bloom(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> u64 {
+pub unsafe extern "C" fn sift_rs_pdl_preagg_col_delta_bloom(spec: *const sift_abi::handles::SiftAggSpec) -> u64 {
     unsafe { (*spec.cast::<CPreaggIndexSpec>()).att_bloom }
 }
 pub unsafe extern "C" fn sift_preagg_index_granularity(index: *mut sift_abi::HostRel) -> c_int {
@@ -545,14 +483,7 @@ pub unsafe extern "C" fn sift_preagg_cond_parse_expr(
         if quals.is_null() {
             return Ok(false);
         }
-        let ctx = CondParseCtx {
-            is_raw: false,
-            heap: ptr::null_mut(),
-            att_leaf: ptr::null(),
-            schema,
-            first,
-            phys_map,
-        };
+        let ctx = CondParseCtx { is_raw: false, heap: ptr::null_mut(), att_leaf: ptr::null(), schema, first, phys_map };
         for qual in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) } {
             if !parse_cond_node(qual.cast(), &ctx, ov)? {
                 return Ok(false);

@@ -1,11 +1,7 @@
 use crate::storage::build::stream::*;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
-fn stream_skip_finish_impl(
-    w: &CStreamWriterPtr,
-    aux: *const c_void,
-    out: &mut CPartBuf,
-) -> Result<bool, SiftError> {
+fn stream_skip_finish_impl(w: &CStreamWriterPtr, aux: *const c_void, out: &mut CPartBuf) -> Result<bool, SiftError> {
     unsafe {
         let budget = sift_r3_saux_skip_budget(aux);
         let nstreams = *w.nskip_streams();
@@ -17,8 +13,7 @@ fn stream_skip_finish_impl(
         let mut exp_cap = 0u64;
         sift_r3_saux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
         let streams_ptr = *w.skip_streams();
-        let mut list: Vec<*mut CSkipStreamCol> =
-            (0..nstreams as usize).map(|i| streams_ptr.add(i)).collect();
+        let mut list: Vec<*mut CSkipStreamCol> = (0..nstreams as usize).map(|i| streams_ptr.add(i)).collect();
         sift_host::sort::sort_by(&mut list[..], &mut |&a, &b| {
             let (xa, xb) = (&*a, &*b);
             xa.col.cmp(&xb.col).then_with(|| xa.kind.cmp(&xb.kind))
@@ -62,11 +57,7 @@ fn stream_skip_finish_impl(
             desc[kept] = CSkipColDesc {
                 col: s.col,
                 kind: s.kind,
-                flags: if s.is_explicit {
-                    SIFT_SKIP_DESC_EXPLICIT
-                } else {
-                    0
-                },
+                flags: if s.is_explicit { SIFT_SKIP_DESC_EXPLICIT } else { 0 },
                 param: s.param,
                 _pad: 0,
                 meta_off: (at + body.len) as u32,
@@ -90,11 +81,7 @@ fn stream_skip_finish_impl(
                 return Err(invalid_err("sift: stream skip payload offset sum mismatch"));
             }
             let st1 = sift_r3_part_buf_append(&mut body, s.flags.cast(), ng as u64, &mut eb);
-            let st2 = if st1 == SiftStatus::Ok {
-                sift_f2d_gran_part_buf_pad8(&mut body, &mut eb)
-            } else {
-                st1
-            };
+            let st2 = if st1 == SiftStatus::Ok { sift_f2d_gran_part_buf_pad8(&mut body, &mut eb) } else { st1 };
             if st2 != SiftStatus::Ok || body.len != entry_start + meta {
                 sift_r3_saux_part_buf_free(&mut body);
                 return Err(if st2 != SiftStatus::Ok {
@@ -133,8 +120,7 @@ fn point_stream_free_col(w: &CStreamWriterPtr, pc: &mut CPointStreamCol) {
 }
 fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
     unsafe {
-        let max_pt_cols =
-            sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as i32;
+        let max_pt_cols = sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as i32;
         *w.point_inited() = true;
         if !w.want_point() {
             return;
@@ -200,12 +186,7 @@ fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
         }
     }
 }
-fn stream_point_add_impl(
-    w: &CStreamWriterPtr,
-    g: u32,
-    gcols: *const CColIn,
-    cnt: c_int,
-) -> Result<(), SiftError> {
+fn stream_point_add_impl(w: &CStreamWriterPtr, g: u32, gcols: *const CColIn, cnt: c_int) -> Result<(), SiftError> {
     unsafe {
         if !*w.point_inited() {
             point_stream_init(w, gcols);
@@ -294,8 +275,7 @@ fn stream_point_finish_impl(
         {
             return Ok(false);
         }
-        let max_cols =
-            sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as usize;
+        let max_cols = sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as usize;
         let npt = (*w.npt_cols()) as usize;
         let mut kept = [ptr::null_mut::<CPointStreamCol>(); SIFT_POINT_MAX_COLS];
         let mut nkeep = 0usize;
@@ -319,11 +299,7 @@ fn stream_point_finish_impl(
         if nkeep == 0 {
             return Ok(false);
         }
-        let hdr = CPointHdr {
-            magic: SIFT_POINT_MAGIC,
-            version: SIFT_POINT_VERSION,
-            ncols: nkeep as u16,
-        };
+        let hdr = CPointHdr { magic: SIFT_POINT_MAGIC, version: SIFT_POINT_VERSION, ncols: nkeep as u16 };
         let hsz = core::mem::size_of::<CPointHdr>();
         let csz = core::mem::size_of::<CPointCol>();
         sb_append_raw(out, (&raw const hdr).cast::<u8>(), hsz)?;
@@ -337,11 +313,7 @@ fn stream_point_finish_impl(
             cols[k].leaves[0] = pc.col;
             sift_r3_saux_point_col_put(pc.hashes, pc.refs, pc.n, out, &mut cols[k])?;
         }
-        sift_pg_base::guard::copy_opt(
-            cols.as_ptr().cast::<u8>(),
-            out.data.cast::<u8>().add(hsz),
-            nkeep * csz,
-        );
+        sift_pg_base::guard::copy_opt(cols.as_ptr().cast::<u8>(), out.data.cast::<u8>().add(hsz), nkeep * csz);
         Ok(true)
     }
 }

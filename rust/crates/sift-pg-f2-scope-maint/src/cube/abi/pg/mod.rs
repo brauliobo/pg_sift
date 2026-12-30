@@ -1,12 +1,11 @@
 pub(crate) mod cube;
 pub(crate) mod cube_reads;
 use crate::cube::abi::{
-    KeyAccC, NodeRecC, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_TOPK_RINGS_CAP,
-    SiftBuildSpecSnapC, SiftBuildViewC, SiftCubeKeyPlanC, SiftEntityMonthAccC, SiftHomeSetC,
-    SiftMaxHeapC, SiftMpostAccC, SiftPartContribWriterC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
-    SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeGranMaskC, SiftScopePairMapC,
-    SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
-    SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, SiftScopeWriteC, StringInfoDataC,
+    KeyAccC, NodeRecC, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SiftBuildSpecSnapC,
+    SiftBuildViewC, SiftCubeKeyPlanC, SiftEntityMonthAccC, SiftHomeSetC, SiftMaxHeapC, SiftMpostAccC,
+    SiftPartContribWriterC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeAbsorbedC, SiftScopeDimDescC,
+    SiftScopeGranMaskC, SiftScopePairMapC, SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC,
+    SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, SiftScopeWriteC, StringInfoDataC,
 };
 use crate::f2::cube::palloc;
 use crate::host::sift_mem_budget_bytes;
@@ -47,8 +46,7 @@ pub struct SiftScopePairProbeC {
     #[cfg(feature = "testing")]
     pub quiet: bool,
     pub lower_bound: Option<unsafe extern "C" fn(*mut u8, i64) -> u32>,
-    pub member_at:
-        Option<unsafe extern "C" fn(*mut u8, u32) -> crate::cube::abi::SiftScopeMemberSpanC>,
+    pub member_at: Option<unsafe extern "C" fn(*mut u8, u32) -> crate::cube::abi::SiftScopeMemberSpanC>,
     pub key_at: Option<unsafe extern "C" fn(*mut u8, u32) -> i64>,
     pub ordinal_at: Option<unsafe extern "C" fn(*mut u8, u64) -> u32>,
     pub close: Option<unsafe extern "C" fn(*mut u8)>,
@@ -56,9 +54,7 @@ pub struct SiftScopePairProbeC {
     pub range_hits: Option<unsafe extern "C" fn(*mut u8, i64, i64) -> bool>,
     pub write_pck2: Option<unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC)>,
     pub materialize: Option<unsafe extern "C" fn(*mut u8) -> *mut SiftScopePairMapC>,
-    pub scan_range: Option<
-        unsafe extern "C" fn(*mut u8, i64, i64, unsafe extern "C" fn(*mut u8, i64, i64), *mut u8),
-    >,
+    pub scan_range: Option<unsafe extern "C" fn(*mut u8, i64, i64, unsafe extern "C" fn(*mut u8, i64, i64), *mut u8)>,
     pub nsingle: u32,
     pub repeat: bool,
     pub has_multi: bool,
@@ -72,19 +68,9 @@ pub struct SiftScopePairProbeC {
 pub struct SiftScopeEntityC {
     pub arg: *mut u8,
     pub live: Option<unsafe extern "C" fn(*mut u8, u32, u32) -> bool>,
-    pub strides: Option<
-        unsafe extern "C" fn(*mut u8, u32, *mut *const crate::cube::abi::SiftTimeStrideC) -> u32,
-    >,
-    pub scan_stride: Option<
-        unsafe extern "C" fn(
-            *mut u8,
-            u32,
-            u32,
-            bool,
-            i64,
-            *mut crate::cube::abi::SiftScopeNewestC,
-        ) -> u32,
-    >,
+    pub strides: Option<unsafe extern "C" fn(*mut u8, u32, *mut *const crate::cube::abi::SiftTimeStrideC) -> u32>,
+    pub scan_stride:
+        Option<unsafe extern "C" fn(*mut u8, u32, u32, bool, i64, *mut crate::cube::abi::SiftScopeNewestC) -> u32>,
     pub member_cube: Option<
         unsafe extern "C" fn(
             *mut u8,
@@ -124,16 +110,7 @@ pub struct SiftScopeEntityC {
     pub owns: Option<unsafe extern "C" fn(*mut u8, i64, i64) -> bool>,
     pub ring_zone: Option<unsafe extern "C" fn(*mut u8, u32, u32, *mut i64, *mut i64) -> bool>,
     pub scan_ring: Option<
-        unsafe extern "C" fn(
-            *mut u8,
-            u32,
-            u32,
-            bool,
-            i64,
-            i64,
-            i64,
-            *mut crate::cube::abi::SiftScopeNewestC,
-        ) -> u32,
+        unsafe extern "C" fn(*mut u8, u32, u32, bool, i64, i64, i64, *mut crate::cube::abi::SiftScopeNewestC) -> u32,
     >,
     pub added_cube: Option<
         unsafe extern "C" fn(
@@ -144,9 +121,7 @@ pub struct SiftScopeEntityC {
         ) -> bool,
     >,
     pub added_months: Option<unsafe extern "C" fn(*mut u8, i64, *mut *const i32) -> u32>,
-    pub gone_cube: Option<
-        unsafe extern "C" fn(*mut u8, i64, i32, *mut crate::cube::abi::SiftScopeCubeAccC) -> u32,
-    >,
+    pub gone_cube: Option<unsafe extern "C" fn(*mut u8, i64, i32, *mut crate::cube::abi::SiftScopeCubeAccC) -> u32>,
     pub owns_count: *const u8,
     pub members_cubes: Option<
         unsafe extern "C" fn(
@@ -168,8 +143,7 @@ const _: () = {
 #[cfg(feature = "testing")]
 pub use crate::pg::externs::hash_bytes_extended;
 pub use crate::pg::externs::{
-    BufFileClose, MemoryContextMemAllocated, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init,
-    sift_cf2_rt_spin_release,
+    BufFileClose, MemoryContextMemAllocated, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
 };
 #[inline]
 pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut sift_abi::HostBufFile) {
@@ -352,11 +326,7 @@ pub struct KeyIdxTab {
     pub len: u32,
 }
 impl KeyIdxTab {
-    pub unsafe fn init(
-        &mut self,
-        cx: *mut HostMemCtx,
-        init_cap: u32,
-    ) -> Result<(), sift_host::SiftError> {
+    pub unsafe fn init(&mut self, cx: *mut HostMemCtx, init_cap: u32) -> Result<(), sift_host::SiftError> {
         let cap = init_cap.next_power_of_two().max(64);
         let bytes = (cap as usize) * size_of::<KeyIdxSlot>();
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
@@ -394,8 +364,7 @@ impl KeyIdxTab {
                     let mut p = Self::hash_u32(s.ord) & mask;
                     loop {
                         let dst = unsafe {
-                            &mut sift_pg_base::guard::opt_slice_mut(self.slots, (self.cap) as usize)
-                                [p as usize]
+                            &mut sift_pg_base::guard::opt_slice_mut(self.slots, (self.cap) as usize)[p as usize]
                         };
                         if !dst.used {
                             *dst = s;
@@ -413,9 +382,7 @@ impl KeyIdxTab {
         let mask = self.cap - 1;
         let mut p = Self::hash_u32(ord) & mask;
         loop {
-            let slot = unsafe {
-                &mut sift_pg_base::guard::opt_slice_mut(self.slots, (self.cap) as usize)[p as usize]
-            };
+            let slot = unsafe { &mut sift_pg_base::guard::opt_slice_mut(self.slots, (self.cap) as usize)[p as usize] };
             if !slot.used {
                 slot.used = true;
                 slot.ord = ord;
@@ -580,14 +547,7 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
         (0, 0)
     } else {
         let lm = unsafe { &*sp.list_meas };
-        (
-            u32::from(lm.n),
-            if lm.n > 0 {
-                u32::from(lm.entry0_avg_slot)
-            } else {
-                0
-            },
-        )
+        (u32::from(lm.n), if lm.n > 0 { u32::from(lm.entry0_avg_slot) } else { 0 })
     };
     let (src_grans, src_wo, src_multi) = if sp.source.is_null() {
         (0, false, false)
@@ -597,11 +557,7 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
     };
     let mut stamps = [0u64; 9];
     unsafe {
-        sift_pg_base::guard::copy_opt(
-            sp.stamps_u32.as_ptr().cast::<u8>(),
-            stamps.as_mut_ptr().cast::<u8>(),
-            72,
-        );
+        sift_pg_base::guard::copy_opt(sp.stamps_u32.as_ptr().cast::<u8>(), stamps.as_mut_ptr().cast::<u8>(), 72);
     }
     *out = SiftBuildSpecSnapC {
         shape: sp.shape,
@@ -659,11 +615,7 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
 pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRefreshSpecInfoC) {
     let mut stamps = [0u64; 9];
     unsafe {
-        sift_pg_base::guard::copy_opt(
-            sp.stamps_u32.as_ptr().cast::<u8>(),
-            stamps.as_mut_ptr().cast::<u8>(),
-            72,
-        );
+        sift_pg_base::guard::copy_opt(sp.stamps_u32.as_ptr().cast::<u8>(), stamps.as_mut_ptr().cast::<u8>(), 72);
     }
     let em_budget = if sp.mem_budget > 0 {
         (sp.mem_budget as usize) / 4

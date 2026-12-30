@@ -1,9 +1,8 @@
 use crate::build::BtCostsC;
 use core::ffi::{c_char, c_int};
 pub use sift_f1_col::build_choose::{
-    PickSim as PickSimRs, clamp_us as sift_rs_bld_clamp_us,
-    heap_floor_us as sift_rs_bld_heap_floor_us, key_type_ordered as sift_rs_bld_key_type_ordered,
-    old_us as sift_rs_bld_old_us,
+    PickSim as PickSimRs, clamp_us as sift_rs_bld_clamp_us, heap_floor_us as sift_rs_bld_heap_floor_us,
+    key_type_ordered as sift_rs_bld_key_type_ordered, old_us as sift_rs_bld_old_us,
 };
 
 #[repr(C)]
@@ -116,11 +115,7 @@ pub fn sift_rs_bld_choose_source(
     )
 }
 
-pub fn sift_rs_bld_new_layout_refusal(
-    format_minor: c_int,
-    nscope: c_int,
-    nconn: c_int,
-) -> *const c_char {
+pub fn sift_rs_bld_new_layout_refusal(format_minor: c_int, nscope: c_int, nconn: c_int) -> *const c_char {
     if format_minor != crate::root::am::SIFT_COL_FORMAT_MINOR {
         return c"another column format minor is asked for".as_ptr();
     }

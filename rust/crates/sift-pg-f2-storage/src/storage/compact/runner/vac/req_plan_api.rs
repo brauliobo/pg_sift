@@ -1,31 +1,22 @@
-use crate::f2::storage::abi::base::{
-    CRelFileLocator, pg_alloc, pg_free, sift_f2d_mcxt_reset, sift_f2d_rel_locator,
-};
-use crate::f2::storage::abi::structs::{
-    CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::base::{CRelFileLocator, pg_alloc, pg_free, sift_f2d_mcxt_reset, sift_f2d_rel_locator};
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::compact::core::{sift_compact_group_l0, sift_compact_pressure_target};
 use crate::f2::storage::compact::runner::{sift_compact_ranges_begin, sift_compact_ranges_end};
 use crate::f2::storage::compact::vac_req_seal::{
-    sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain,
-    sift_rs_vac_req_push,
+    sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain, sift_rs_vac_req_push,
 };
 use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
 use crate::f2::storage::tier::vac::sift_rs_vac_defer_l2_tiered;
 pub(crate) use crate::host::sift_cache_create_context;
 use crate::host::{
-    sift_maint_enqueue_here, sift_maint_here_available, sift_maint_last_run,
-    sift_maint_note_tail_deferred, sift_maint_standby_blocks_tail, sift_maint_worker_budget_bytes,
-    sift_worker_paced, sift_xact_callback, sift_xact_touch,
+    sift_maint_enqueue_here, sift_maint_here_available, sift_maint_last_run, sift_maint_note_tail_deferred,
+    sift_maint_standby_blocks_tail, sift_maint_worker_budget_bytes, sift_worker_paced, sift_xact_callback,
+    sift_xact_touch,
 };
-use crate::storage::compact::runner::pg_try::{
-    CSiftCompactChain, CSiftCompactGroup, pg_try_void, run_pg_call,
-};
+use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup, pg_try_void, run_pg_call};
 use crate::storage::compact::runner::plan_api::sift_compact_plan_chained_cut;
 use crate::storage::compact::runner::vac::maint_api::{sift_f2_compact_policy, sift_f2_l0_crowded};
-use crate::storage::compact::runner::vac::run_types::{
-    sift_f2_fold_due_raw, sift_f2_vac_output_budget,
-};
+use crate::storage::compact::runner::vac::run_types::{sift_f2_fold_due_raw, sift_f2_vac_output_budget};
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -47,9 +38,7 @@ use crate::f2::storage::abi::consts::{
 const SIFT_COMPACT_FOLD_DELTA: u8 = 1 << 0;
 const SIFT_COMPACT_REWRITE_DEAD: u8 = 1 << 1;
 const SIFT_COMPACT_SETTLE_L0: u8 = 1 << 2;
-use crate::f2::storage::abi::consts::{
-    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA,
-};
+use crate::f2::storage::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA};
 const MAINT_REQUEST_STAT: c_int = 12;
 const REQUEST_QUEUED: c_int = 0;
 const REQUEST_UPGRADED: c_int = 2;
@@ -99,15 +88,12 @@ sift_pg_base::pg_backend_local! {
     static PRESSURE_CACHE: RefCell<PressureCache> = RefCell::new(PressureCache::default());
 }
 use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_l0_max, sift_f2v_index_delta_fold, sift_f2v_is_autovac, sift_f2v_my_db_rel,
-    sift_f2v_naptime_ms, sift_f2v_now_us, sift_f2v_rel_is_index, sift_f2v_req_check,
-    sift_f2v_stat_add, sift_f2v_top_xid,
+    sift_f2c_l0_max, sift_f2v_index_delta_fold, sift_f2v_is_autovac, sift_f2v_my_db_rel, sift_f2v_naptime_ms,
+    sift_f2v_now_us, sift_f2v_rel_is_index, sift_f2v_req_check, sift_f2v_stat_add, sift_f2v_top_xid,
 };
 use crate::f2::storage::compact::runner::vac::maint_api::sift_manifest_read_parts;
 use crate::storage::compact::runner::rust_deps::sift_plan_cache_directory;
-use crate::storage::compact::runner::vac::pg_leaves::{
-    sift_f2v_meta_version, sift_f2v_read_col_delta_anchor,
-};
+use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_meta_version, sift_f2v_read_col_delta_anchor};
 pub(crate) unsafe fn vac_maint_enq_one_try(
     req_p: *mut CVacuumMaintRequest,
     kind: c_int,
@@ -191,11 +177,7 @@ unsafe fn maint_request_opts(rel: *mut HostRel, req: CVacuumMaintRequest) -> boo
         });
         if inserted {
             let dst = pg_alloc(cx, size_of::<CVacuumMaintRequest>(), false);
-            sift_pg_base::guard::copy_opt(
-                (&raw const req).cast::<u8>(),
-                dst,
-                size_of::<CVacuumMaintRequest>(),
-            );
+            sift_pg_base::guard::copy_opt((&raw const req).cast::<u8>(), dst, size_of::<CVacuumMaintRequest>());
         }
         true
     }
@@ -234,13 +216,7 @@ pub unsafe fn sift_f2_vac_request_parts(
     horizon: u64,
 ) -> bool {
     unsafe {
-        let mut req = init_maint_req(
-            rel,
-            kind,
-            tier,
-            part_id,
-            if part_id != 0 { key_lo } else { ptr::null() },
-        );
+        let mut req = init_maint_req(rel, kind, tier, part_id, if part_id != 0 { key_lo } else { ptr::null() });
         req.urgency = urgency;
         req.wake_backoff = wake_backoff;
         req.horizon = horizon;
@@ -273,33 +249,15 @@ unsafe fn queue_refresh_inner(
         let _ = maint_request_opts(index, req);
     }
 }
-pub unsafe extern "C" fn sift_f2_queue_refresh(
-    index: *mut HostRel,
-    base: u32,
-    policy: CSiftRefreshPolicy,
-) {
+pub unsafe extern "C" fn sift_f2_queue_refresh(index: *mut HostRel, base: u32, policy: CSiftRefreshPolicy) {
     unsafe { queue_refresh_inner(index, base, policy, 0, false) };
 }
-pub unsafe extern "C" fn sift_f2_queue_refresh_wake(
-    index: *mut HostRel,
-    base: u32,
-    policy: CSiftRefreshPolicy,
-) {
+pub unsafe extern "C" fn sift_f2_queue_refresh_wake(index: *mut HostRel, base: u32, policy: CSiftRefreshPolicy) {
     unsafe { queue_refresh_inner(index, base, policy, 1000, true) };
 }
-pub unsafe extern "C" fn sift_f2_maint_request_settle(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-) {
+pub unsafe extern "C" fn sift_f2_maint_request_settle(rel: *mut HostRel, part_id: u64, key_lo: *const u8) {
     unsafe {
-        let mut req = init_maint_req(
-            rel,
-            SIFT_MK_L0_SETTLE,
-            SIFT_MAINT_TIER_DEFAULT,
-            part_id,
-            key_lo,
-        );
+        let mut req = init_maint_req(rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, key_lo);
         req.not_before = sift_f2v_now_us() + i64::from(sift_f2v_naptime_ms()) * 1000;
         let _ = maint_request_opts(rel, req);
     }
@@ -319,43 +277,14 @@ pub unsafe extern "C" fn sift_f2_maint_request(
     part_id: u64,
     key_lo: *const u8,
 ) -> bool {
-    unsafe {
-        sift_f2_vac_request_parts(
-            rel,
-            kind,
-            SIFT_MAINT_TIER_DEFAULT,
-            0,
-            part_id,
-            key_lo,
-            false,
-            0,
-        )
-    }
+    unsafe { sift_f2_vac_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, key_lo, false, 0) }
 }
-pub unsafe extern "C" fn sift_f2_maint_wake(
-    rel: *mut HostRel,
-    kind: c_int,
-    part_id: u64,
-    key_lo: *const u8,
-) -> bool {
-    unsafe {
-        sift_f2_vac_request_parts(
-            rel,
-            kind,
-            SIFT_MAINT_TIER_DEFAULT,
-            1000,
-            part_id,
-            key_lo,
-            true,
-            0,
-        )
-    }
+pub unsafe extern "C" fn sift_f2_maint_wake(rel: *mut HostRel, kind: c_int, part_id: u64, key_lo: *const u8) -> bool {
+    unsafe { sift_f2_vac_request_parts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, key_lo, true, 0) }
 }
 /* ---- vacuum/plan.c ---- */
 pub fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
-    (sift_maint_worker_budget_bytes(4, 1) as u64)
-        .min(budget)
-        .min(sift_f2_vac_output_budget())
+    (sift_maint_worker_budget_bytes(4, 1) as u64).min(budget).min(sift_f2_vac_output_budget())
 }
 unsafe fn pressure_target(rel: *mut HostRel, e: &CSiftPartitionEntry, selected: bool) -> bool {
     unsafe {
@@ -465,14 +394,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
             let now = sift_f2v_now_us();
             let built = sift_maint_last_run(relid, BUILD_REQUEST_KIND as u32);
             let defer = pg_result_out(rel, false, |d_out| {
-                sift_rs_vac_defer_l2_tiered(
-                    (*e).total_bytes,
-                    (*e).total_rows,
-                    (*e).total_dead,
-                    now,
-                    built,
-                    d_out,
-                )
+                sift_rs_vac_defer_l2_tiered((*e).total_bytes, (*e).total_rows, (*e).total_dead, now, built, d_out)
             });
             chain.defer_l2_tiered = defer;
         }
@@ -523,50 +445,19 @@ pub unsafe fn sift_f2_vac_plan_partition(
         });
         let groups = if applied {
             chain.l0_crowded |= settled_crowded;
-            let g1 = plan_with_ranges(
-                rel,
-                (*e).part_id,
-                spec,
-                filtered,
-                nfiltered,
-                budget,
-                &cut,
-                &mut chain,
-                ngroups,
-            );
+            let g1 = plan_with_ranges(rel, (*e).part_id, spec, filtered, nfiltered, budget, &cut, &mut chain, ngroups);
             pg_free(filtered);
             if *ngroups == 0 {
                 pg_free(g1);
                 chain.l0_crowded = orig_crowded;
-                plan_with_ranges(
-                    rel,
-                    (*e).part_id,
-                    spec,
-                    parts,
-                    np,
-                    budget,
-                    &cut,
-                    &mut chain,
-                    ngroups,
-                )
+                plan_with_ranges(rel, (*e).part_id, spec, parts, np, budget, &cut, &mut chain, ngroups)
             } else {
                 g1
             }
         } else {
-            plan_with_ranges(
-                rel,
-                (*e).part_id,
-                spec,
-                parts,
-                np,
-                budget,
-                &cut,
-                &mut chain,
-                ngroups,
-            )
+            plan_with_ranges(rel, (*e).part_id, spec, parts, np, budget, &cut, &mut chain, ngroups)
         };
-        if mode == SIFT_COMPACT_LIGHT && (compact & SIFT_COMPACT_REWRITE_DEAD) == 0 && *ngroups > 0
-        {
+        if mode == SIFT_COMPACT_LIGHT && (compact & SIFT_COMPACT_REWRITE_DEAD) == 0 && *ngroups > 0 {
             for i in 0..np.max(0) as usize {
                 if (*parts.add(i)).level != 0 {
                     *settled.add(i) = part_settled(rel, &*(parts.add(i)), horizon);

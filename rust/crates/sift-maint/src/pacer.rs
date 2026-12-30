@@ -76,22 +76,13 @@ pub fn decide(load: PaceLoad) -> PaceDecision {
 
     if heavy >= 0.75 || spike >= 2.5 || load.lock_yields > 0 {
         let share = ((heavy - 0.75) / 0.75).max((spike - 2.5) / 2.5);
-        return PaceDecision {
-            mode: PacerMode::Throttled,
-            share_pm: share_pm_of(share),
-        };
+        return PaceDecision { mode: PacerMode::Throttled, share_pm: share_pm_of(share) };
     }
     if busy >= 0.25 || spike >= 1.5 {
         let share = ((busy - 0.25) / 0.5).max(spike - 1.5);
-        return PaceDecision {
-            mode: PacerMode::Moderate,
-            share_pm: share_pm_of(share),
-        };
+        return PaceDecision { mode: PacerMode::Moderate, share_pm: share_pm_of(share) };
     }
-    PaceDecision {
-        mode: PacerMode::Full,
-        share_pm: 0,
-    }
+    PaceDecision { mode: PacerMode::Full, share_pm: 0 }
 }
 
 /// Sleep duration in milliseconds per 16 pages (128 KiB) for `tier` under `decision`.

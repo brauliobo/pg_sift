@@ -96,11 +96,7 @@ pub trait PgAstHost {
 /// Convenience wrappers over [`PgAstHost`].
 pub(crate) trait PgAstExt: PgAstHost {
     fn tag(&self, n: u64) -> Result<u64, Self::Error> {
-        Ok(if n == 0 {
-            TAG_NULL
-        } else {
-            self.ast().node_info(n, false)?[0]
-        })
+        Ok(if n == 0 { TAG_NULL } else { self.ast().node_info(n, false)?[0] })
     }
 
     fn unwrap_relabel(&self, n: u64) -> Result<(u64, u64), Self::Error> {
@@ -153,19 +149,11 @@ pub(crate) trait PgAstExt: PgAstHost {
     }
 
     fn qinfo(&self, q: u64) -> Result<[u64; 4], Self::Error> {
-        if q == 0 {
-            Ok([0; 4])
-        } else {
-            self.ast().query_head(q)
-        }
+        if q == 0 { Ok([0; 4]) } else { self.ast().query_head(q) }
     }
 
     fn qinfo2(&self, q: u64) -> Result<[u64; 4], Self::Error> {
-        if q == 0 {
-            Ok([0; 4])
-        } else {
-            self.ast().query_tail(q)
-        }
+        if q == 0 { Ok([0; 4]) } else { self.ast().query_tail(q) }
     }
 
     fn rt_fetch(&self, q: u64, rti: i32) -> Result<Option<[u64; 4]>, Self::Error> {

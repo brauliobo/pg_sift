@@ -58,20 +58,15 @@ impl SiftDvRec {
     fn for_each_row(&self, mut f: impl FnMut(u32)) -> Result<(), SiftError> {
         if self.bitmap {
             for i in 0..self.desc.span {
-                let byte = *self
-                    .data
-                    .get((i / 8) as usize)
-                    .ok_or_else(|| corrupt_data("DVEC bitmap truncated"))?;
+                let byte = *self.data.get((i / 8) as usize).ok_or_else(|| corrupt_data("DVEC bitmap truncated"))?;
                 if ((byte >> (i % 8)) & 1) != 0 {
                     f(self.desc.row_lo + i);
                 }
             }
         } else {
             for i in 0..self.desc.count as usize {
-                let off_bytes = self
-                    .data
-                    .get(i * 2..i * 2 + 2)
-                    .ok_or_else(|| corrupt_data("DVEC position list truncated"))?;
+                let off_bytes =
+                    self.data.get(i * 2..i * 2 + 2).ok_or_else(|| corrupt_data("DVEC position list truncated"))?;
                 let off = u16::from_le_bytes([off_bytes[0], off_bytes[1]]);
                 f(self.desc.row_lo + u32::from(off));
             }
@@ -120,13 +115,8 @@ pub fn dv_count_slots(mut rows: &[u32]) -> usize {
     while !rows.is_empty() {
         let take = dv_record_take(rows);
         let span = (rows[take - 1] - rows[0] + 1) as usize;
-        let use_bitmap =
-            span.div_ceil(8) < take * 2 || (rows[take - 1] - rows[0]) > u32::from(u16::MAX);
-        let bytes = if use_bitmap {
-            span.div_ceil(8)
-        } else {
-            take * 2
-        };
+        let use_bitmap = span.div_ceil(8) < take * 2 || (rows[take - 1] - rows[0]) > u32::from(u16::MAX);
+        let bytes = if use_bitmap { span.div_ceil(8) } else { take * 2 };
         slots += 2 + dv_data_slots(bytes);
         rows = &rows[take..];
     }
@@ -135,18 +125,10 @@ pub fn dv_count_slots(mut rows: &[u32]) -> usize {
 
 /// Encodes strictly ascending deleted row positions into `SIFT_TOMB_DVEC` + `SIFT_TOMB_DVEC_BODY`
 /// slots (`sift_dv_encode`).
-pub fn dv_encode(
-    generation: u64,
-    part: u32,
-    xid: u32,
-    cid: u32,
-    mut rows: &[u32],
-) -> Result<Vec<SiftTomb>, SiftError> {
+pub fn dv_encode(generation: u64, part: u32, xid: u32, cid: u32, mut rows: &[u32]) -> Result<Vec<SiftTomb>, SiftError> {
     for w in rows.windows(2) {
         if w[1] <= w[0] {
-            return Err(SiftError::invalid(
-                "dv_encode requires strictly ascending row positions",
-            ));
+            return Err(SiftError::invalid("dv_encode requires strictly ascending row positions"));
         }
     }
     let mut out = Vec::with_capacity(dv_count_slots(rows));
@@ -154,13 +136,8 @@ pub fn dv_encode(
         let take = dv_record_take(rows);
         let chunk = &rows[..take];
         let span = chunk[take - 1] - chunk[0] + 1;
-        let use_bitmap = (span as usize).div_ceil(8) < take * 2
-            || (chunk[take - 1] - chunk[0]) > u32::from(u16::MAX);
-        let bytes = if use_bitmap {
-            (span as usize).div_ceil(8)
-        } else {
-            take * 2
-        };
+        let use_bitmap = (span as usize).div_ceil(8) < take * 2 || (chunk[take - 1] - chunk[0]) > u32::from(u16::MAX);
+        let bytes = if use_bitmap { (span as usize).div_ceil(8) } else { take * 2 };
         let dslots = dv_data_slots(bytes);
         let mut data = vec![0u8; dslots * SIFT_DV_SLOT_BYTES];
         for (i, &r) in chunk.iter().enumerate() {
@@ -183,28 +160,14 @@ pub fn dv_encode(
             flags: if use_bitmap { SIFT_DV_BITMAP } else { 0 },
             seq: 0,
         });
-        let desc = SiftDvDesc {
-            part,
-            row_lo: chunk[0],
-            count: take as u32,
-            span,
-        };
-        let mut desc_slot = SiftTomb {
-            key,
-            kind: SiftTombKind::DvecBody as u16,
-            flags: 1,
-            ..SiftTomb::default()
-        };
+        let desc = SiftDvDesc { part, row_lo: chunk[0], count: take as u32, span };
+        let mut desc_slot = SiftTomb { key, kind: SiftTombKind::DvecBody as u16, flags: 1, ..SiftTomb::default() };
         desc_slot.set_body_payload(&desc.to_bytes());
         out.push(desc_slot);
 
         for s in 0..dslots {
-            let mut body = SiftTomb {
-                key,
-                kind: SiftTombKind::DvecBody as u16,
-                flags: (s + 2) as u16,
-                ..SiftTomb::default()
-            };
+            let mut body =
+                SiftTomb { key, kind: SiftTombKind::DvecBody as u16, flags: (s + 2) as u16, ..SiftTomb::default() };
             let mut chunk16 = [0u8; SIFT_DV_SLOT_BYTES];
             chunk16.copy_from_slice(&data[s * SIFT_DV_SLOT_BYTES..(s + 1) * SIFT_DV_SLOT_BYTES]);
             body.set_body_payload(&chunk16);
@@ -217,28 +180,17 @@ pub fn dv_encode(
 
 /// Returns total slot count of the `DVEC` record starting at `slots[0]`, or `None` if invalid.
 pub fn dv_slots_of(slots: &[SiftTomb]) -> Option<usize> {
-    if slots.len() < 2
-        || slots[0].kind != SiftTombKind::Dvec as u16
-        || slots[1].kind != SiftTombKind::DvecBody as u16
-    {
+    if slots.len() < 2 || slots[0].kind != SiftTombKind::Dvec as u16 || slots[1].kind != SiftTombKind::DvecBody as u16 {
         return None;
     }
     let desc = SiftDvDesc::from_bytes(&slots[1].body_payload());
     let bitmap = (slots[0].flags & SIFT_DV_BITMAP) != 0;
-    let bytes = if bitmap {
-        (desc.span as u64).div_ceil(8)
-    } else {
-        u64::from(desc.count) * 2
-    };
+    let bytes = if bitmap { (desc.span as u64).div_ceil(8) } else { u64::from(desc.count) * 2 };
     if desc.count == 0 || desc.span == 0 || bytes > SIFT_DV_DATA_MAX as u64 {
         return None;
     }
     let total = 2 + dv_data_slots(bytes as usize);
-    if total <= slots.len() {
-        Some(total)
-    } else {
-        None
-    }
+    if total <= slots.len() { Some(total) } else { None }
 }
 
 /// Decodes a `DVEC` record from `slots`.
@@ -246,8 +198,7 @@ pub fn dv_decode(slots: &[SiftTomb]) -> Result<SiftDvRec, SiftError> {
     let nslots = dv_slots_of(slots).ok_or_else(|| corrupt_data("malformed DVEC slot sequence"))?;
     let key = slots[0].key;
     for (i, s) in slots[1..nslots].iter().enumerate() {
-        if s.kind != SiftTombKind::DvecBody as u16 || s.key != key || usize::from(s.flags) != i + 1
-        {
+        if s.kind != SiftTombKind::DvecBody as u16 || s.key != key || usize::from(s.flags) != i + 1 {
             return Err(corrupt_data("corrupt DVEC_BODY slot header"));
         }
     }
@@ -267,11 +218,7 @@ pub fn dv_decode(slots: &[SiftTomb]) -> Result<SiftDvRec, SiftError> {
 }
 
 /// Rekeys a `DVEC` record's slots to `(new_gen, new_part)` (`sift_dv_rekey_slots`).
-pub fn dv_rekey_slots(
-    slots: &mut [SiftTomb],
-    new_gen: u64,
-    new_part: u32,
-) -> Result<(), SiftError> {
+pub fn dv_rekey_slots(slots: &mut [SiftTomb], new_gen: u64, new_part: u32) -> Result<(), SiftError> {
     let n = dv_slots_of(slots).ok_or_else(|| corrupt_data("cannot rekey malformed DVEC slots"))?;
     let mut desc = SiftDvDesc::from_bytes(&slots[1].body_payload());
     desc.part = new_part;

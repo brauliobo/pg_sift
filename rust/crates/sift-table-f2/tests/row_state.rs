@@ -1,30 +1,18 @@
 use sift_table_f2::row::state::{
-    PG_TM_BEING_MODIFIED, PG_TM_DELETED, PG_TM_INVISIBLE, PG_TM_OK, PG_TM_SELF_MODIFIED,
-    PG_TM_UPDATED, SIFT_MOVED_PARTITIONS_TID, SiftRowStateC, SiftRsRowStateJudgeArgs,
-    SiftRsRowSysattrFinalizeArgs, sift_rs_row_state_judge, sift_rs_row_succ_followable,
-    sift_rs_row_sysattr_finalize, sift_rs_row_version_apply,
+    PG_TM_BEING_MODIFIED, PG_TM_DELETED, PG_TM_INVISIBLE, PG_TM_OK, PG_TM_SELF_MODIFIED, PG_TM_UPDATED,
+    SIFT_MOVED_PARTITIONS_TID, SiftRowStateC, SiftRsRowStateJudgeArgs, SiftRsRowSysattrFinalizeArgs,
+    sift_rs_row_state_judge, sift_rs_row_succ_followable, sift_rs_row_sysattr_finalize, sift_rs_row_version_apply,
 };
 
 #[test]
 fn judge_covers_all_visibility_outcomes() {
-    let base = SiftRowStateC {
-        found: true,
-        xmin: 100,
-        cmin: 2,
-        xmax: 0,
-        cmax: 0,
-        has_succ: false,
-        succ: 0,
-        part_id: 1,
-    };
+    let base =
+        SiftRowStateC { found: true, xmin: 100, cmin: 2, xmax: 0, cmax: 0, has_succ: false, succ: 0, part_id: 1 };
 
     let (mut xmax, mut cmax, mut ctid) = (0, 0, 0);
 
     // Missing row -> deleted
-    let missing = SiftRowStateC {
-        found: false,
-        ..base
-    };
+    let missing = SiftRowStateC { found: false, ..base };
     assert_eq!(
         sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
             rs: &missing,
@@ -79,11 +67,7 @@ fn judge_covers_all_visibility_outcomes() {
     );
 
     // Self-modified when xmax_is_cur and cmax >= cid
-    let self_mod = SiftRowStateC {
-        xmax: 200,
-        cmax: 5,
-        ..base
-    };
+    let self_mod = SiftRowStateC { xmax: 200, cmax: 5, ..base };
     assert_eq!(
         sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
             rs: &self_mod,
@@ -121,11 +105,7 @@ fn judge_covers_all_visibility_outcomes() {
     );
 
     // Committed xmax with successor -> updated with succ tid
-    let updated = SiftRowStateC {
-        has_succ: true,
-        succ: 999,
-        ..self_mod
-    };
+    let updated = SiftRowStateC { has_succ: true, succ: 999, ..self_mod };
     assert_eq!(
         sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
             rs: &updated,
@@ -180,8 +160,5 @@ fn sysattr_finalize_version_apply_and_succ_followable() {
 
     assert!(sift_rs_row_succ_followable(true, 123));
     assert!(!sift_rs_row_succ_followable(false, 123));
-    assert!(!sift_rs_row_succ_followable(
-        true,
-        SIFT_MOVED_PARTITIONS_TID
-    ));
+    assert!(!sift_rs_row_succ_followable(true, SIFT_MOVED_PARTITIONS_TID));
 }

@@ -3,8 +3,8 @@ use crate::f2::consts::{
 };
 use core::ptr;
 const OPT_DIR_HDR_SIZE: usize = 72;
-pub use sift_f2_cube::cube_opt_v2_wire_types::{COptDirHdr, COptStreamFooter};
 use crate::f2::storage::common::{read_u32_le, read_u64_le};
+pub use sift_f2_cube::cube_opt_v2_wire_types::{COptDirHdr, COptStreamFooter};
 #[inline]
 pub fn read_u16_le(b: &[u8], off: usize) -> u16 {
     u16::from_le_bytes([b[off], b[off + 1]])
@@ -57,13 +57,7 @@ pub unsafe extern "C" fn sift_rs_opt_plan_dir(
     unsafe {
         ptr::write(
             dh_out,
-            COptDirHdr {
-                magic: SIFT_OPT_DIR_MAGIC,
-                version: SIFT_OPT_STREAM_VER_V2,
-                flags: 0,
-                dset,
-                group,
-            },
+            COptDirHdr { magic: SIFT_OPT_DIR_MAGIC, version: SIFT_OPT_STREAM_VER_V2, flags: 0, dset, group },
         );
     }
 }
@@ -75,10 +69,7 @@ pub(crate) unsafe fn sift_rs_opt_dir_read_footer(
     ft_out: *mut COptStreamFooter,
 ) -> bool {
     unsafe {
-        if hdr_bytes.is_null()
-            || hdr_len < OPT_DIR_HDR_SIZE
-            || dir_total_len < OPT_DIR_HDR_SIZE as u64
-        {
+        if hdr_bytes.is_null() || hdr_len < OPT_DIR_HDR_SIZE || dir_total_len < OPT_DIR_HDR_SIZE as u64 {
             return false;
         }
         let raw = sift_pg_base::guard::opt_slice(hdr_bytes, hdr_len);
@@ -88,16 +79,9 @@ pub(crate) unsafe fn sift_rs_opt_dir_read_footer(
         if magic != SIFT_OPT_DIR_MAGIC || version != SIFT_OPT_STREAM_VER_V2 || flags != 0 {
             return false;
         }
-        let src = if expect_magic == SIFT_OPT_STREAM_MAGIC_DSET {
-            decode_footer(raw, 8)
-        } else {
-            decode_footer(raw, 40)
-        };
-        if src.magic != expect_magic
-            || src.version != SIFT_OPT_STREAM_VER_V2
-            || src.flags != 0
-            || src.nframes == 0
-        {
+        let src =
+            if expect_magic == SIFT_OPT_STREAM_MAGIC_DSET { decode_footer(raw, 8) } else { decode_footer(raw, 40) };
+        if src.magic != expect_magic || src.version != SIFT_OPT_STREAM_VER_V2 || src.flags != 0 || src.nframes == 0 {
             return false;
         }
         let expect_restarts = src.nframes.div_ceil(SIFT_OPT_STREAM_RESTART);

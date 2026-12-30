@@ -7,9 +7,7 @@ use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
 use crate::f2::storage::compact::dict::CPartDict;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::runner::hybrid::dict_api::hyb_adopt_codecs_try;
-use crate::f2::storage::compact::runner::hybrid::point_api::{
-    hyb_point_col_collect_try, hyb_point_col_put_try,
-};
+use crate::f2::storage::compact::runner::hybrid::point_api::{hyb_point_col_collect_try, hyb_point_col_put_try};
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::part::point_dir::{CPointCol, CPointDir};
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
@@ -21,9 +19,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::hybrid_codecs::{UnionDictOutcome, build_union_str_dict};
 use sift_f2_compact::hybrid_emit::{ExcRaw, point_leaf_has_exception};
 use sift_f2_compact::hybrid_ops::{assemble_point_dir_wire, cubes_read_str_codes};
-use sift_f2_part::point_dir::{
-    SIFT_POINT_MAX_COLS, SIFT_POINT_MAX_COMP, SIFT_POINT_MIN_ROWS, SIFT_POINT_ROW_BITS,
-};
+use sift_f2_part::point_dir::{SIFT_POINT_MAX_COLS, SIFT_POINT_MAX_COMP, SIFT_POINT_MIN_ROWS, SIFT_POINT_ROW_BITS};
 use sift_f2_preagg::wire::{SIFT_PCUBE_ELEM_ENUM, SIFT_PREAGG_MAX_SKETCHES};
 use sift_host::SiftError;
 /// C-ABI mirror of `SiftHybEpochInfo` (`epoch.h`, 24 bytes).
@@ -68,9 +64,7 @@ pub struct CSiftHybridDictPlan {
 const _: () = assert!(core::mem::size_of::<CSiftHybEpochInfo>() == 24);
 const _: () = assert!(core::mem::size_of::<CSiftHybEpochs>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftHybridDictPlan>() == 88);
-use crate::f2::storage::build::delta_hooks::{
-    sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values,
-};
+use crate::f2::storage::build::delta_hooks::{sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values};
 use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
 
 fn build_col_dict_inner(
@@ -129,36 +123,17 @@ fn build_col_dict_inner(
             }
         }
         let dmax = sift_f2d_part_dict_max(est_nn.max(1).min(u64::from(u32::MAX)) as u32);
-        match build_union_str_dict(
-            &part_slices,
-            &rew_strs,
-            php,
-            dmax as usize,
-            need_pass_dict,
-            need_codes,
-        ) {
-            Err(_) => Err(corrupt_err(
-                "The strings of a dictionary are not in ascending order.",
-            )),
+        match build_union_str_dict(&part_slices, &rew_strs, php, dmax as usize, need_pass_dict, need_codes) {
+            Err(_) => Err(corrupt_err("The strings of a dictionary are not in ascending order.")),
             Ok(UnionDictOutcome::Reject) => Ok(false),
             Ok(UnionDictOutcome::Skip) => Ok(true),
-            Ok(UnionDictOutcome::Built {
-                arena: built_arena,
-                offsets,
-                lens,
-                part_maps,
-            }) => {
+            Ok(UnionDictOutcome::Built { arena: built_arena, offsets, lens, part_maps }) => {
                 let nd = offsets.len();
                 let arena = pg_dup_slice(&built_arena)?;
-                let ptrs_buf = pg_alloc(
-                    ptr::null_mut(),
-                    nd.max(1) * core::mem::size_of::<*const c_char>(),
-                    false,
-                )
-                .cast::<*const c_char>();
+                let ptrs_buf = pg_alloc(ptr::null_mut(), nd.max(1) * core::mem::size_of::<*const c_char>(), false)
+                    .cast::<*const c_char>();
                 let lens_buf = pg_dup_slice(&lens)?;
-                let enc_p = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictEnc>(), true)
-                    .cast::<CDictEnc>();
+                let enc_p = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictEnc>(), true).cast::<CDictEnc>();
                 if ptrs_buf.is_null() || enc_p.is_null() {
                     return Err(oom_err());
                 }
@@ -246,34 +221,19 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
             let sp = &*spec;
             let nc = sp.ncols.max(0) as usize;
             let np = ngens.max(0) as usize;
-            let (kinds, cins, php, epochs) = (
-                opt_slice(sp.kinds, nc),
-                opt_slice(in_parts, np),
-                opt_slice(part_has_pass, np),
-                &*he,
-            );
+            let (kinds, cins, php, epochs) =
+                (opt_slice(sp.kinds, nc), opt_slice(in_parts, np), opt_slice(part_has_pass, np), &*he);
             let eitems = opt_slice(epochs.items, epochs.nbuckets.max(0) as usize);
             let nc1 = nc.max(1);
             let npnc = (np * nc).max(1);
             {
                 let dplan = &mut *dp;
-                dplan.dicts = pg_alloc(
-                    ptr::null_mut(),
-                    nc1 * core::mem::size_of::<*mut CDictEnc>(),
-                    true,
-                )
-                .cast();
-                dplan.code_map = pg_alloc(
-                    ptr::null_mut(),
-                    npnc * core::mem::size_of::<*mut u32>(),
-                    true,
-                )
-                .cast();
+                dplan.dicts = pg_alloc(ptr::null_mut(), nc1 * core::mem::size_of::<*mut CDictEnc>(), true).cast();
+                dplan.code_map = pg_alloc(ptr::null_mut(), npnc * core::mem::size_of::<*mut u32>(), true).cast();
                 dplan.map_n = pg_alloc(ptr::null_mut(), npnc * 4, true).cast();
                 dplan.map_identity = pg_alloc(ptr::null_mut(), npnc, true).cast();
                 dplan.col_remap_needed = pg_alloc(ptr::null_mut(), nc1, true).cast();
-                dplan.fsst_raw =
-                    pg_alloc(ptr::null_mut(), nc1 * core::mem::size_of::<usize>(), true).cast();
+                dplan.fsst_raw = pg_alloc(ptr::null_mut(), nc1 * core::mem::size_of::<usize>(), true).cast();
                 dplan.fsst_rawlen = pg_alloc(ptr::null_mut(), nc1 * 4, true).cast();
                 dplan.is_zstd = pg_alloc(ptr::null_mut(), nc1, true).cast();
                 if dplan.dicts.is_null()
@@ -291,11 +251,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
             let dom = { (*dp).dominant } as usize;
             let total_rows: u64 = cins.iter().map(|h| h.d.nrows).sum();
             let any_part_has_pass = dom_has_pass || php.iter().any(|&b| b);
-            let pa_nc = if has_preagg {
-                pa_ncubes.max(0) as usize
-            } else {
-                0
-            };
+            let pa_nc = if has_preagg { pa_ncubes.max(0) as usize } else { 0 };
             let der_nc = der_ncubes.max(0) as usize;
             for (c, &kind) in kinds.iter().enumerate() {
                 if kind != (SIFT_CELL_STR as i32) {
@@ -308,7 +264,8 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                     rel,
                     cins[dom].part,
                     c as c_int,
-                    &mut dom_d))?;
+                    &mut dom_d
+                ))?;
                 if dom_d.is_null() && any_part_has_pass {
                     if need_codes {
                         return Ok(());
@@ -323,8 +280,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                         continue;
                     }
                     let mut pd = ptr::null();
-                    sift_pg_base::host_result!(sift_f2d_part_dict_load_str_try(
-                        rel, hin.part, c as c_int, &mut pd))?;
+                    sift_pg_base::host_result!(sift_f2d_part_dict_load_str_try(rel, hin.part, c as c_int, &mut pd))?;
                     if !pd.is_null() {
                         loaded_dicts[p] = Some(*pd);
                         if php[p] {
@@ -332,16 +288,8 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                         }
                     }
                 }
-                if !build_col_dict_inner(
-                    &loaded_dicts,
-                    dp,
-                    c as c_int,
-                    eitems,
-                    total_rows,
-                    need_pass,
-                    need_codes,
-                    php,
-                )? {
+                if !build_col_dict_inner(&loaded_dicts, dp, c as c_int, eitems, total_rows, need_pass, need_codes, php)?
+                {
                     return Ok(());
                 }
             }
@@ -357,8 +305,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 }
             }
             let dom_rows = cins[dom].d.nrows;
-            if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass
-            {
+            if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass {
                 hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as c_int)?;
             }
             *ok_out = true;
@@ -399,16 +346,9 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
         }
         let sp = &*spec;
         let nc = sp.ncols.max(0) as usize;
-        let (kinds, pdr, cins, cgrs) = (
-            opt_slice(sp.kinds, nc),
-            &*pd,
-            opt_slice(in_parts, ngens.max(0) as usize),
-            opt_slice(grans, ng as usize),
-        );
-        let in_excs: Vec<&[ExcRaw]> = cins
-            .iter()
-            .map(|h| opt_slice(h.excs, h.nexcs.max(0) as usize))
-            .collect();
+        let (kinds, pdr, cins, cgrs) =
+            (opt_slice(sp.kinds, nc), &*pd, opt_slice(in_parts, ngens.max(0) as usize), opt_slice(grans, ng as usize));
+        let in_excs: Vec<&[ExcRaw]> = cins.iter().map(|h| opt_slice(h.excs, h.nexcs.max(0) as usize)).collect();
         let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> = cgrs
             .iter()
             .map(|og| {
@@ -438,8 +378,7 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
             let valid = (0..nl).all(|i| {
                 let leaf = usize::from(src.leaves[i]);
                 leaf < nc
-                    && (kinds[leaf] == (SIFT_CELL_INT as i32)
-                        || kinds[leaf] == (SIFT_CELL_STR as i32))
+                    && (kinds[leaf] == (SIFT_CELL_INT as i32) || kinds[leaf] == (SIFT_CELL_STR as i32))
                     && !point_leaf_has_exception(&in_excs, &out_excs, leaf as u16)
             });
             if !valid {
@@ -478,11 +417,7 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
                 )?;
                 if col_kept {
                     let mut raw_col = [0u8; 32];
-                    sift_pg_base::guard::copy_opt(
-                        ptr::from_ref(&col_out).cast::<u8>(),
-                        raw_col.as_mut_ptr(),
-                        32,
-                    );
+                    sift_pg_base::guard::copy_opt(ptr::from_ref(&col_out).cast::<u8>(), raw_col.as_mut_ptr(), 32);
                     kept.push(raw_col);
                 }
             }

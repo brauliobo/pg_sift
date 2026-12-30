@@ -1,6 +1,6 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_f2scan_zones, sift_f2e_pg_pin_range_zone, sift_f2e_pg_pin_zones,
-    sift_f2e_pg_scan_set_dyn_preds, sift_f2e_pg_scan_set_zones,
+    sift_f2e_pg_f2scan_zones, sift_f2e_pg_pin_range_zone, sift_f2e_pg_pin_zones, sift_f2e_pg_scan_set_dyn_preds,
+    sift_f2e_pg_scan_set_zones,
 };
 pub(crate) mod agg_zones;
 pub(crate) mod batch;
@@ -13,9 +13,8 @@ use core::mem::size_of;
 use core::ptr;
 pub use ext_preds::*;
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COL_CMP_NOTNULL, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLT_INT8, SIFT_COLT_VARLENA,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL,
+    SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INT8, SIFT_COLT_VARLENA,
 };
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -91,19 +90,11 @@ pub(crate) unsafe fn scan_set_zones_impl(
 ) {
     unsafe { sift_f2e_pg_scan_set_zones(scan, zones, nzones) };
 }
-pub unsafe fn sift_f2_scan_set_dyn_preds(
-    scan: *mut sift_abi::HostIndexScan,
-    preds: *const c_void,
-    npreds: c_int,
-) {
+pub unsafe fn sift_f2_scan_set_dyn_preds(scan: *mut sift_abi::HostIndexScan, preds: *const c_void, npreds: c_int) {
     unsafe { sift_f2e_pg_scan_set_dyn_preds(scan, preds, npreds) };
 }
 unsafe fn physical_leaf(phys: *const i16, col: c_int) -> c_int {
-    if phys.is_null() {
-        col
-    } else {
-        i32::from(unsafe { *phys.add(col as usize) })
-    }
+    if phys.is_null() { col } else { i32::from(unsafe { *phys.add(col as usize) }) }
 }
 unsafe fn table_range_admits(
     rel: *mut HostRel,
@@ -177,9 +168,7 @@ unsafe fn table_range_admits(
                 g,
                 leaf,
             );
-            if sift_f2_zone_verdict(&d, pk.cast(), &zone, nrows, has_exc, ptr::null_mut())
-                == ZoneVerdict::ZNone
-            {
+            if sift_f2_zone_verdict(&d, pk.cast(), &zone, nrows, has_exc, ptr::null_mut()) == ZoneVerdict::ZNone {
                 return false;
             }
         }
@@ -337,9 +326,7 @@ unsafe fn zone_admits(
                         continue;
                     }
                 }
-                if sift_f2_zone_verdict(def, p.cast(), &zv, nrows, has_exc, ptr::null_mut())
-                    == ZoneVerdict::ZNone
-                {
+                if sift_f2_zone_verdict(def, p.cast(), &zv, nrows, has_exc, ptr::null_mut()) == ZoneVerdict::ZNone {
                     return false;
                 }
             }
@@ -365,17 +352,7 @@ pub struct SiftF2ZoneAdmitsArgs {
     pub phys: *const i16,
 }
 pub unsafe fn sift_f2_zone_admits(
-    SiftF2ZoneAdmitsArgs {
-        rel,
-        schema,
-        pin,
-        z,
-        g,
-        nrows,
-        exc,
-        nexc,
-        phys,
-    }: SiftF2ZoneAdmitsArgs,
+    SiftF2ZoneAdmitsArgs { rel, schema, pin, z, g, nrows, exc, nexc, phys }: SiftF2ZoneAdmitsArgs,
 ) -> bool {
     if z.is_null() {
         return true;
@@ -454,16 +431,7 @@ pub struct SiftF2ZonesExcludeArgs {
     pub nexc: c_int,
 }
 pub unsafe fn sift_f2_zones_exclude(
-    SiftF2ZonesExcludeArgs {
-        rel,
-        s,
-        schema,
-        pin,
-        g,
-        nrows,
-        exc,
-        nexc,
-    }: SiftF2ZonesExcludeArgs,
+    SiftF2ZonesExcludeArgs { rel, s, schema, pin, g, nrows, exc, nexc }: SiftF2ZonesExcludeArgs,
 ) -> bool {
     if s.is_null() {
         return false;
@@ -475,11 +443,5 @@ pub unsafe fn sift_f2_zones_exclude(
     unsafe { any_zone_excludes(&src, schema, zones, nzones, g, nrows, exc, nexc) }
 }
 fn zone_src_pinned<T>(rel: *mut HostRel, pin: *mut T) -> ZoneSrc {
-    ZoneSrc {
-        rel,
-        pin: pin.cast(),
-        part: ptr::null(),
-        zs: ptr::null(),
-        zone_by_leaf: ptr::null(),
-    }
+    ZoneSrc { rel, pin: pin.cast(), part: ptr::null(), zs: ptr::null(), zone_by_leaf: ptr::null() }
 }

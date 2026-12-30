@@ -79,27 +79,15 @@ pub const fn effective_frame(
     if fn_rows_frame {
         return FrameDesc {
             mode: FRAME_ROWS,
-            start_kind: if fn_frame_start < 0 {
-                BND_OFFSET_PRECEDING
-            } else {
-                BND_OFFSET_FOLLOWING
-            },
-            end_kind: if fn_frame_end < 0 {
-                BND_OFFSET_PRECEDING
-            } else {
-                BND_OFFSET_FOLLOWING
-            },
+            start_kind: if fn_frame_start < 0 { BND_OFFSET_PRECEDING } else { BND_OFFSET_FOLLOWING },
+            end_kind: if fn_frame_end < 0 { BND_OFFSET_PRECEDING } else { BND_OFFSET_FOLLOWING },
             exclude: EXCL_NONE,
             start_off: (fn_frame_start as i64).abs(),
             end_off: (fn_frame_end as i64).abs(),
         };
     }
     FrameDesc {
-        mode: if fn_range_frame {
-            FRAME_RANGE
-        } else {
-            FRAME_ROWS
-        },
+        mode: if fn_range_frame { FRAME_RANGE } else { FRAME_ROWS },
         start_kind: BND_UNBOUNDED_PRECEDING,
         end_kind: BND_CURRENT_ROW,
         exclude: EXCL_NONE,
@@ -110,12 +98,7 @@ pub const fn effective_frame(
 
 /// Returns whether a window spec requires the partition-buffered frame evaluator.
 #[must_use]
-pub fn needs_frame_buf(
-    mode: u32,
-    has_frame: bool,
-    func_kinds: &[u32],
-    arg_is_fast_scalar: &[bool],
-) -> bool {
+pub fn needs_frame_buf(mode: u32, has_frame: bool, func_kinds: &[u32], arg_is_fast_scalar: &[bool]) -> bool {
     if mode != MODE_WINDOW {
         return false;
     }
@@ -123,17 +106,10 @@ pub fn needs_frame_buf(
         return true;
     }
     for (&kind, &fast_scalar) in func_kinds.iter().zip(arg_is_fast_scalar.iter()) {
-        if matches!(
-            kind,
-            FUNC_LAST_VALUE | FUNC_NTH_VALUE | FUNC_NTILE | FUNC_PERCENT_RANK | FUNC_CUME_DIST
-        ) {
+        if matches!(kind, FUNC_LAST_VALUE | FUNC_NTH_VALUE | FUNC_NTILE | FUNC_PERCENT_RANK | FUNC_CUME_DIST) {
             return true;
         }
-        if !matches!(
-            kind,
-            FUNC_ROW_NUMBER | FUNC_RANK | FUNC_DENSE_RANK | FUNC_COUNT_STAR
-        ) && !fast_scalar
-        {
+        if !matches!(kind, FUNC_ROW_NUMBER | FUNC_RANK | FUNC_DENSE_RANK | FUNC_COUNT_STAR) && !fast_scalar {
             return true;
         }
     }
@@ -197,11 +173,7 @@ pub(crate) fn resolve_frame_bound(
                 i128::from(r) + i128::from(off)
             } else {
                 let tg = i128::from(g) + i128::from(off);
-                if tg >= ng {
-                    if is_end { p - 1 } else { p }
-                } else {
-                    peer_val(tg as usize)
-                }
+                if tg >= ng { if is_end { p - 1 } else { p } } else { peer_val(tg as usize) }
             }
         }
         _ => {
@@ -218,19 +190,8 @@ pub(crate) fn resolve_frame_bound(
 #[must_use]
 pub fn frame_bounds(nrows: u64, peers: &[PeerRange], fr: FrameDesc, r: u64, g: u64) -> (i64, i64) {
     let p = i128::from(nrows);
-    let s = resolve_frame_bound(
-        nrows,
-        peers,
-        fr.mode,
-        fr.start_kind,
-        fr.start_off,
-        r,
-        g,
-        false,
-    )
-    .clamp(0, p);
-    let e = resolve_frame_bound(nrows, peers, fr.mode, fr.end_kind, fr.end_off, r, g, true)
-        .clamp(-1, p - 1);
+    let s = resolve_frame_bound(nrows, peers, fr.mode, fr.start_kind, fr.start_off, r, g, false).clamp(0, p);
+    let e = resolve_frame_bound(nrows, peers, fr.mode, fr.end_kind, fr.end_off, r, g, true).clamp(-1, p - 1);
     (s as i64, e as i64)
 }
 
@@ -253,29 +214,13 @@ pub const fn kth_included(ex: u32, peer: PeerRange, s: i64, e: i64, r: u64, k: u
         return -1;
     }
     if ex == EXCL_NONE {
-        return if k <= (e - s) as u64 {
-            s + (k as i64)
-        } else {
-            -1
-        };
+        return if k <= (e - s) as u64 { s + (k as i64) } else { -1 };
     }
     if ex == EXCL_CURRENT_ROW || ex == EXCL_GROUP {
-        let ex_lo = if ex == EXCL_CURRENT_ROW {
-            r as i64
-        } else {
-            peer.start as i64
-        };
-        let ex_hi = if ex == EXCL_CURRENT_ROW {
-            r as i64
-        } else {
-            peer.end as i64
-        };
+        let ex_lo = if ex == EXCL_CURRENT_ROW { r as i64 } else { peer.start as i64 };
+        let ex_hi = if ex == EXCL_CURRENT_ROW { r as i64 } else { peer.end as i64 };
         if ex_hi < s || ex_lo > e {
-            return if k <= (e - s) as u64 {
-                s + (k as i64)
-            } else {
-                -1
-            };
+            return if k <= (e - s) as u64 { s + (k as i64) } else { -1 };
         }
         let c_lo = if s > ex_lo { s } else { ex_lo };
         let c_hi = if e < ex_hi { e } else { ex_hi };
@@ -290,16 +235,8 @@ pub const fn kth_included(ex: u32, peer: PeerRange, s: i64, e: i64, r: u64, k: u
         return -1;
     }
     // EXCL_TIES
-    let ps = if s > peer.start as i64 {
-        s
-    } else {
-        peer.start as i64
-    };
-    let pe = if e < peer.end as i64 {
-        e
-    } else {
-        peer.end as i64
-    };
+    let ps = if s > peer.start as i64 { s } else { peer.start as i64 };
+    let pe = if e < peer.end as i64 { e } else { peer.end as i64 };
     let mut rem = k;
     let ri = r as i64;
     if ps > pe || ri < ps || ri > pe {
@@ -310,17 +247,9 @@ pub const fn kth_included(ex: u32, peer: PeerRange, s: i64, e: i64, r: u64, k: u
                 return s + (rem as i64);
             }
             rem -= before;
-            return if rem < after {
-                pe + 1 + (rem as i64)
-            } else {
-                -1
-            };
+            return if rem < after { pe + 1 + (rem as i64) } else { -1 };
         }
-        return if rem <= (e - s) as u64 {
-            s + (rem as i64)
-        } else {
-            -1
-        };
+        return if rem <= (e - s) as u64 { s + (rem as i64) } else { -1 };
     }
     if ps > s {
         let before = (ps - s) as u64;
@@ -353,20 +282,12 @@ pub const fn last_included(ex: u32, peer: PeerRange, s: i64, e: i64, r: u64) -> 
     }
     let ri = r as i64;
     if ex == EXCL_CURRENT_ROW {
-        return if e == ri {
-            if e > s { e - 1 } else { -1 }
-        } else {
-            e
-        };
+        return if e == ri { if e > s { e - 1 } else { -1 } } else { e };
     }
     let gs = peer.start as i64;
     let ge = peer.end as i64;
     if ex == EXCL_GROUP {
-        return if e >= gs && e <= ge {
-            if gs > s { gs - 1 } else { -1 }
-        } else {
-            e
-        };
+        return if e >= gs && e <= ge { if gs > s { gs - 1 } else { -1 } } else { e };
     }
     if e > ri && e <= ge {
         return if ri >= s {
@@ -390,11 +311,7 @@ pub const fn ntile_bucket(p: u64, nb: u64, k: u64) -> i64 {
     let q = p / nb;
     let rem = p % nb;
     let cutoff = if q == 0 { rem } else { rem * (q + 1) };
-    let bkt = if k < cutoff {
-        1 + k / (q + 1)
-    } else {
-        1 + rem + (k - cutoff) / q
-    };
+    let bkt = if k < cutoff { 1 + k / (q + 1) } else { 1 + rem + (k - cutoff) / q };
     bkt as i64
 }
 
@@ -402,11 +319,7 @@ pub const fn ntile_bucket(p: u64, nb: u64, k: u64) -> i64 {
 #[inline]
 #[must_use]
 pub fn percent_rank(p: u64, peer_start: u64) -> f64 {
-    if p <= 1 {
-        0.0
-    } else {
-        (peer_start as f64) / ((p - 1) as f64)
-    }
+    if p <= 1 { 0.0 } else { (peer_start as f64) / ((p - 1) as f64) }
 }
 
 /// Computes `CUME_DIST()` for a peer group ending at `peer_end` (inclusive) in a `p`-row partition.
@@ -469,18 +382,15 @@ pub const fn win_func_result_oid(kind: u32, arg_oid: u32) -> u32 {
 #[inline]
 #[must_use]
 pub const fn win_func_is_value_kind(kind: u32) -> bool {
-    matches!(
-        kind,
-        FUNC_FIRST_VALUE | FUNC_LAST_VALUE | FUNC_NTH_VALUE | FUNC_LAG | FUNC_LEAD | FUNC_COUNT
-    )
+    matches!(kind, FUNC_FIRST_VALUE | FUNC_LAST_VALUE | FUNC_NTH_VALUE | FUNC_LAG | FUNC_LEAD | FUNC_COUNT)
 }
 
 /// Validates PostgreSQL argument type OID for a window function kind (`arg_type_ok`).
 #[must_use]
 pub const fn win_func_arg_type_ok(kind: u32, typid: u32) -> bool {
     use sift_abi::pg::{
-        BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
-        TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
+        BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
+        TIMESTAMPTZOID, UUIDOID, VARCHAROID,
     };
 
     if kind == FUNC_NTILE {
@@ -510,18 +420,10 @@ pub(crate) const fn win_frame_order_free(has_frame: bool, fr: FrameDesc) -> bool
 /// Returns whether every function in a window spec is invariant to intra-peer row order
 /// (`sift_agg_win_order_free`).
 #[must_use]
-pub fn win_spec_order_free(
-    has_frame: bool,
-    fr: FrameDesc,
-    func_kinds: &[u32],
-    func_range_frames: &[bool],
-) -> bool {
+pub fn win_spec_order_free(has_frame: bool, fr: FrameDesc, func_kinds: &[u32], func_range_frames: &[bool]) -> bool {
     let f_free = win_frame_order_free(has_frame, fr);
     for (&k, &range_frame) in func_kinds.iter().zip(func_range_frames.iter()) {
-        if matches!(
-            k,
-            FUNC_RANK | FUNC_DENSE_RANK | FUNC_PERCENT_RANK | FUNC_CUME_DIST
-        ) {
+        if matches!(k, FUNC_RANK | FUNC_DENSE_RANK | FUNC_PERCENT_RANK | FUNC_CUME_DIST) {
             continue;
         }
         if k >= FUNC_COUNT_STAR && if has_frame { f_free } else { range_frame } {
@@ -545,16 +447,8 @@ pub const fn validate_rolling_frame(fr: FrameDesc, limit: i32) -> Option<(i32, i
     {
         return None;
     }
-    let start = if fr.start_kind == BND_OFFSET_PRECEDING {
-        -(fr.start_off as i32)
-    } else {
-        fr.start_off as i32
-    };
-    let end = if fr.end_kind == BND_OFFSET_PRECEDING {
-        -(fr.end_off as i32)
-    } else {
-        fr.end_off as i32
-    };
+    let start = if fr.start_kind == BND_OFFSET_PRECEDING { -(fr.start_off as i32) } else { fr.start_off as i32 };
+    let end = if fr.end_kind == BND_OFFSET_PRECEDING { -(fr.end_off as i32) } else { fr.end_off as i32 };
     Some((start, end))
 }
 
@@ -578,22 +472,14 @@ pub const fn spill_state_code(desc: bool, nulls_first: bool, state: u8) -> i16 {
 #[must_use]
 pub const fn rolling_ring_cap(frame_start: i32, frame_end: i32, unbounded_sentinel: i32) -> u32 {
     let need = if frame_start == unbounded_sentinel {
-        let end_back = if frame_end < 0 {
-            (-frame_end) as u32
-        } else {
-            0
-        };
+        let end_back = if frame_end < 0 { (-frame_end) as u32 } else { 0 };
         end_back + 4
     } else {
         let end_pos = if frame_end > 0 { frame_end } else { 0 };
         let span = end_pos - frame_start;
         (if span > 0 { span as u32 } else { 0 }) + 4
     };
-    if need <= 8 {
-        8
-    } else {
-        need.next_power_of_two()
-    }
+    if need <= 8 { 8 } else { need.next_power_of_two() }
 }
 
 /// Computes memory bytes needed for a rolling window state (`rolling_bytes`).
@@ -616,14 +502,7 @@ pub const fn rolling_ring_bytes(
 
 /// Compares two fixed-key spilled window rows encoded as `(i64 code, i64/f64 val)` pairs.
 #[must_use]
-pub fn spill_compare_fixed_rows(
-    a: &[u8],
-    ak0: u64,
-    b: &[u8],
-    bk0: u64,
-    is_float: &[bool],
-    desc: &[bool],
-) -> i32 {
+pub fn spill_compare_fixed_rows(a: &[u8], ak0: u64, b: &[u8], bk0: u64, is_float: &[bool], desc: &[bool]) -> i32 {
     for k in 0..is_float.len() {
         let off = k * 16;
         if off + 16 > a.len() || off + 16 > b.len() {
@@ -657,26 +536,8 @@ pub fn spill_compare_fixed_rows(
         if ac != val_code {
             continue;
         }
-        let ab = [
-            a[off + 8],
-            a[off + 9],
-            a[off + 10],
-            a[off + 11],
-            a[off + 12],
-            a[off + 13],
-            a[off + 14],
-            a[off + 15],
-        ];
-        let bb = [
-            b[off + 8],
-            b[off + 9],
-            b[off + 10],
-            b[off + 11],
-            b[off + 12],
-            b[off + 13],
-            b[off + 14],
-            b[off + 15],
-        ];
+        let ab = [a[off + 8], a[off + 9], a[off + 10], a[off + 11], a[off + 12], a[off + 13], a[off + 14], a[off + 15]];
+        let bb = [b[off + 8], b[off + 9], b[off + 10], b[off + 11], b[off + 12], b[off + 13], b[off + 14], b[off + 15]];
         let cmp = if is_float[k] {
             f8_cmp(f64::from_ne_bytes(ab), f64::from_ne_bytes(bb))
         } else {

@@ -1,9 +1,9 @@
 use super::*;
 pub use sift_f2_cube::abi_types_refresh::{
     SiftHandoffLenC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC, SiftScopeAbsorbedDeltasHdrC,
-    SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, SiftScopeExclFooterC, SiftScopeExclMonthCellC,
-    SiftScopeMemberKeyC, SiftScopeMonthCellC, SiftScopeNewPartC, SiftScopeOptStreamStatsC,
-    SiftScopeParMergeItemC, SiftScopeTopKEntryC, SiftScopeTopKEntryWideC, SiftScopeYearCellC,
+    SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, SiftScopeExclFooterC, SiftScopeExclMonthCellC, SiftScopeMemberKeyC,
+    SiftScopeMonthCellC, SiftScopeNewPartC, SiftScopeOptStreamStatsC, SiftScopeParMergeItemC, SiftScopeTopKEntryC,
+    SiftScopeTopKEntryWideC, SiftScopeYearCellC,
 };
 /// C-ABI mirror of `SiftScopeMergeSrc` (32 bytes).
 #[repr(C)]
@@ -378,13 +378,7 @@ pub struct SiftScopeDirtyC {
     pub rows_only: bool,
 }
 pub use sift_pg_f2_storage::host::SiftScopePairMapC;
-pub type SiftGroupFnC =
-    unsafe fn(a: *const SiftScopeCubeAccC, dst: *mut c_char, src: *const c_char, nk: u32);
+pub type SiftGroupFnC = unsafe fn(a: *const SiftScopeCubeAccC, dst: *mut c_char, src: *const c_char, nk: u32);
 pub type SiftKeepPartFnC = unsafe fn(arg: *mut c_void, part_gen: u64) -> bool;
 
-sift_pg_base::from_zeros!(
-    SiftScopeParMergePlanC,
-    SiftOptStreamWriterC,
-    SiftScopeDictC,
-    SiftScopeAbsorbedC
-);
+sift_pg_base::from_zeros!(SiftScopeParMergePlanC, SiftOptStreamWriterC, SiftScopeDictC, SiftScopeAbsorbedC);

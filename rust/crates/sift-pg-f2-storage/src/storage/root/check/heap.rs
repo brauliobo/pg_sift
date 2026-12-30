@@ -3,9 +3,7 @@ use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::root::entry::{sift_rs_f2_check_l0, sift_rs_f2_check_objects};
-use crate::f2::storage::root::pg_prims::{
-    mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try,
-};
+use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try};
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::{sift_mem_budget_bytes, sift_mem_trim_os};
 use core::ffi::{c_char, c_int, c_void};
@@ -37,14 +35,7 @@ unsafe fn run_key_units_impl(
                 if u.l0 {
                     sift_rs_f2_check_l0(rel, spec_ptr, (&raw const u.entry).cast())?;
                 } else {
-                    check_part_impl(
-                        rel,
-                        &*spec_ptr,
-                        &u.entry,
-                        &u.desc,
-                        &mut counts.granules,
-                        &mut counts.rows,
-                    )?;
+                    check_part_impl(rel, &*spec_ptr, &u.entry, &u.desc, &mut counts.granules, &mut counts.rows)?;
                     counts.parts += 1;
                 }
                 Ok(())
@@ -104,7 +95,8 @@ unsafe fn check_key_batch(
                     size_of::<KeyCheckUnit>(),
                     nworkers,
                     core::ptr::from_mut(counts).cast(),
-                    &mut ran))?;
+                    &mut ran
+                ))?;
             }
             if !ran {
                 let next = AtomicU32::new(0);
@@ -146,25 +138,11 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
                 let pres = (|| -> Result<(), SiftError> {
                     for p in 0..=npu {
                         let is_l0 = p == npu;
-                        let desc = if is_l0 {
-                            FromZeros::new_zeroed()
-                        } else {
-                            *parts_ptr.cast::<CSiftPartDesc>().add(p)
-                        };
-                        units.push(KeyCheckUnit {
-                            entry: *ent,
-                            desc,
-                            l0: is_l0,
-                        });
+                        let desc =
+                            if is_l0 { FromZeros::new_zeroed() } else { *parts_ptr.cast::<CSiftPartDesc>().add(p) };
+                        units.push(KeyCheckUnit { entry: *ent, desc, l0: is_l0 });
                         if units.len() == cap {
-                            check_key_batch(
-                                rel,
-                                &units,
-                                parallel,
-                                max_workers,
-                                batch_cx.0.cast(),
-                                &mut counts,
-                            )?;
+                            check_key_batch(rel, &units, parallel, max_workers, batch_cx.0.cast(), &mut counts)?;
                             units.clear();
                         }
                     }
@@ -175,14 +153,7 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
                 }
                 pres?;
             }
-            check_key_batch(
-                rel,
-                &units,
-                parallel,
-                max_workers,
-                batch_cx.0.cast(),
-                &mut counts,
-            )?;
+            check_key_batch(rel, &units, parallel, max_workers, batch_cx.0.cast(), &mut counts)?;
             Ok(())
         })();
         drop(batch_cx);
@@ -193,10 +164,7 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
         run_res?;
         sift_rs_f2_check_objects(rel)?;
         sift_mem_trim_os();
-        let text = format!(
-            "parts={} granules={} rows={} exact\0",
-            counts.parts, counts.granules, counts.rows
-        );
+        let text = format!("parts={} granules={} rows={} exact\0", counts.parts, counts.granules, counts.rows);
         let out = pg_alloc_cur(text.len(), false)?;
         sift_pg_base::guard::write_slice(out, text.as_ref());
         Ok(out.cast::<c_char>())
@@ -222,13 +190,8 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
     sift_pg_base::ffi_catch_or!((), {
         let len = usize::try_from(n).unwrap_or(0);
         let words = len.div_ceil(64);
-        let (tr, ts, lb) = unsafe {
-            (
-                &mut *tracker.cast::<HeapTidTracker>(),
-                opt_slice(tids, len),
-                opt_slice(live, words),
-            )
-        };
+        let (tr, ts, lb) =
+            unsafe { (&mut *tracker.cast::<HeapTidTracker>(), opt_slice(tids, len), opt_slice(live, words)) };
         tr.mark_live_batch(ts, lb);
     });
 }
@@ -262,11 +225,7 @@ unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
         let (mut heap, mut snap, mut cap) = (ptr::null_mut(), ptr::null_mut(), 0i64);
         let mut moves = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_heap_open_try(index, &mut heap, &mut snap, &mut cap, &mut moves))?;
-        let _close = HeapCloseGuard {
-            heap: heap.cast(),
-            snap,
-            moves: moves.cast(),
-        };
+        let _close = HeapCloseGuard { heap: heap.cast(), snap, moves: moves.cast() };
         let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
         let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
         let tr_ptr = (&raw mut tracker).cast();

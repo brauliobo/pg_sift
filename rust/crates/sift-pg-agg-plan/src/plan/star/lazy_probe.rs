@@ -1,6 +1,5 @@
 use crate::plan::abi::star::{
-    CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR,
-    star_hash_bytes64, star_mix64,
+    CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR, star_hash_bytes64, star_mix64,
 };
 use crate::plan::bridge::support::{bit_at, host_alloc_in, host_free_ptr, host_realloc_ptr};
 use crate::plan::star::exec::{sift_rs_star_dim_free_buffers, sift_star_dim_init};
@@ -14,9 +13,7 @@ use sift_abi::agg::{SVEC_DICT32, SVEC_I32, SVEC_I64};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-use sift_planner::runtime_layout::{
-    lazy_grow_exceeds_budget, lazy_range_can_extend, lazy_should_reset_budget,
-};
+use sift_planner::runtime_layout::{lazy_grow_exceeds_budget, lazy_range_can_extend, lazy_should_reset_budget};
 pub const LAZY_MEMO_INIT: u32 = 64;
 pub use sift_abi::ffi::CItemPointerData;
 /// C-ABI mirror of `LazyMemoKey` (`src/agg/star/ffi.h`).
@@ -159,12 +156,8 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
         (*d).finished = true;
         (*d).lazy = v.lz_raw;
         if *v.memo_cap > LAZY_MEMO_INIT {
-            let nm = host_alloc_in(
-                v.cx,
-                LAZY_MEMO_INIT as usize * size_of::<CLazyMemoEntry>(),
-                true,
-            )
-            .cast::<CLazyMemoEntry>();
+            let nm = host_alloc_in(v.cx, LAZY_MEMO_INIT as usize * size_of::<CLazyMemoEntry>(), true)
+                .cast::<CLazyMemoEntry>();
             host_free_ptr(*v.memo);
             *v.memo_cap = LAZY_MEMO_INIT;
             *v.memo = nm;
@@ -228,8 +221,7 @@ unsafe fn lazy_key_eq(
                 }
                 let len = mk.slen[k] as usize;
                 if len > 0 {
-                    let a =
-                        crate::guard::opt_slice(arena.add(mk.soff[k] as usize).cast::<u8>(), len);
+                    let a = crate::guard::opt_slice(arena.add(mk.soff[k] as usize).cast::<u8>(), len);
                     let b = svals[k].as_bytes();
                     if a != b {
                         return false;
@@ -293,11 +285,7 @@ fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
     unsafe {
         let (ka, kb, arena) = {
             let memo = *v.memo;
-            (
-                &(*memo.add(a as usize)).key,
-                &(*memo.add(b as usize)).key,
-                *v.memo_arena,
-            )
+            (&(*memo.add(a as usize)).key, &(*memo.add(b as usize)).key, *v.memo_arena)
         };
         let arena_slice = |off: u32, len: u32| -> &[u8] {
             let n = len as usize;
@@ -310,8 +298,7 @@ fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
         for c in 0..v.nkeys as usize {
             let k = v.col_to_key[c] as usize;
             if u32::from(v.key_cls[k]) == SSC_STR {
-                let ord =
-                    arena_slice(ka.soff[k], ka.slen[k]).cmp(arena_slice(kb.soff[k], kb.slen[k]));
+                let ord = arena_slice(ka.soff[k], ka.slen[k]).cmp(arena_slice(kb.soff[k], kb.slen[k]));
                 if ord != Ordering::Equal {
                     return ord;
                 }
@@ -464,12 +451,7 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
         hits
     }
 }
-pub unsafe fn sift_rs_lazy_extract_slot_keys(
-    v: &CLazyProbeView,
-    slot: u32,
-    ivals: *mut i64,
-    svals: *mut CSiftStrView,
-) {
+pub unsafe fn sift_rs_lazy_extract_slot_keys(v: &CLazyProbeView, slot: u32, ivals: *mut i64, svals: *mut CSiftStrView) {
     unsafe {
         let view = &*v;
         let ent = &*(*view.memo).add(slot as usize);
@@ -477,11 +459,7 @@ pub unsafe fn sift_rs_lazy_extract_slot_keys(
         for k in 0..view.nkeys as usize {
             if u32::from(view.key_cls[k]) == SSC_STR {
                 let len = ent.key.slen[k];
-                let ptr_b = if len > 0 {
-                    arena.add(ent.key.soff[k] as usize)
-                } else {
-                    c"".as_ptr()
-                };
+                let ptr_b = if len > 0 { arena.add(ent.key.soff[k] as usize) } else { c"".as_ptr() };
                 *svals.add(k) = strview_make(ptr_b, len);
             } else {
                 *ivals.add(k) = ent.key.ival[k];
@@ -502,24 +480,15 @@ pub unsafe fn sift_rs_lazy_shared_probe(
             return 0;
         }
         let nkeys = view.nkeys as usize;
-        let (iv, sv) = (
-            &*ivals.cast::<[i64; SIFT_STAR_MAX_KEYS]>(),
-            &*svals.cast::<[CSiftStrView; SIFT_STAR_MAX_KEYS]>(),
-        );
+        let (iv, sv) =
+            (&*ivals.cast::<[i64; SIFT_STAR_MAX_KEYS]>(), &*svals.cast::<[CSiftStrView; SIFT_STAR_MAX_KEYS]>());
         let cap = *view.sh_cap;
         let mask = cap - 1;
         let (ht, arena) = (*view.sh_ht, *view.sh_arena);
         let mut at = (hash as u32) & mask;
         while (*ht.add(at as usize)).used
             && ((*ht.add(at as usize)).hash != hash
-                || !lazy_key_eq(
-                    nkeys,
-                    &view.key_cls,
-                    arena,
-                    &(*ht.add(at as usize)).key,
-                    iv,
-                    sv,
-                ))
+                || !lazy_key_eq(nkeys, &view.key_cls, arena, &(*ht.add(at as usize)).key, iv, sv))
         {
             at = (at + 1) & mask;
         }
@@ -553,11 +522,8 @@ pub unsafe fn sift_rs_lazy_shared_probe(
                 continue;
             }
             if u32::from(view.pay_cls[p]) == SSC_STR {
-                row.pay_p[p] = if (*ent).pay_len[sp] > 0 {
-                    arena.add((*ent).pay_off[sp] as usize)
-                } else {
-                    c"".as_ptr()
-                };
+                row.pay_p[p] =
+                    if (*ent).pay_len[sp] > 0 { arena.add((*ent).pay_off[sp] as usize) } else { c"".as_ptr() };
                 row.pay_len[p] = (*ent).pay_len[sp];
             } else {
                 row.pay_i[p] = (*ent).pay_i[sp];
@@ -597,11 +563,7 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
                 continue;
             }
             if u32::from(view.pay_cls[p]) == SSC_STR {
-                row.pay_p[p] = if e.pay_len[sp] > 0 {
-                    arena.add(e.pay_off[sp] as usize)
-                } else {
-                    c"".as_ptr()
-                };
+                row.pay_p[p] = if e.pay_len[sp] > 0 { arena.add(e.pay_off[sp] as usize) } else { c"".as_ptr() };
                 row.pay_len[p] = e.pay_len[sp];
             } else {
                 row.pay_i[p] = e.pay_i[sp];
@@ -609,12 +571,7 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
         }
     }
 }
-pub unsafe fn sift_rs_lazy_shared_put_pay(
-    view: &CLazyProbeView,
-    e: &mut CLazySharedEnt,
-    p: c_int,
-    row: &CSiftStarRow,
-) {
+pub unsafe fn sift_rs_lazy_shared_put_pay(view: &CLazyProbeView, e: &mut CLazySharedEnt, p: c_int, row: &CSiftStarRow) {
     unsafe {
         let (r, pi) = (row, p as usize);
         let sp = view.shared_pay_map[pi] as usize;
@@ -652,19 +609,14 @@ pub unsafe fn sift_rs_lazy_shared_store(
             return;
         }
         let nkeys = view.nkeys as usize;
-        let (iv, sv) = (
-            &*ivals.cast::<[i64; SIFT_STAR_MAX_KEYS]>(),
-            &*svals.cast::<[CSiftStrView; SIFT_STAR_MAX_KEYS]>(),
-        );
-        let cap_bytes =
-            *view.sh_arena_cap + u64::from(*view.sh_cap) * size_of::<CLazySharedEnt>() as u64;
+        let (iv, sv) =
+            (&*ivals.cast::<[i64; SIFT_STAR_MAX_KEYS]>(), &*svals.cast::<[CSiftStrView; SIFT_STAR_MAX_KEYS]>());
+        let cap_bytes = *view.sh_arena_cap + u64::from(*view.sh_cap) * size_of::<CLazySharedEnt>() as u64;
         if cap_bytes >= view.sh_budget {
             return;
         }
         if *view.sh_used * 10 >= *view.sh_cap * 7 {
-            if *view.sh_arena_cap + u64::from(*view.sh_cap) * 2 * size_of::<CLazySharedEnt>() as u64
-                > view.sh_budget
-            {
+            if *view.sh_arena_cap + u64::from(*view.sh_cap) * 2 * size_of::<CLazySharedEnt>() as u64 > view.sh_budget {
                 return;
             }
             shared_grow(view);
@@ -690,16 +642,7 @@ pub unsafe fn sift_rs_lazy_shared_store(
             ent.found = found;
             ent.pay_valid = 0;
             ent.tid = CItemPointerData::INVALID;
-            fill_memo_key(
-                view,
-                view.sh_cx,
-                view.sh_arena,
-                view.sh_arena_used,
-                view.sh_arena_cap,
-                &mut ent.key,
-                iv,
-                sv,
-            );
+            fill_memo_key(view, view.sh_cx, view.sh_arena, view.sh_arena_used, view.sh_arena_cap, &mut ent.key, iv, sv);
             *view.sh_used += 1;
         }
         if found {
@@ -715,12 +658,7 @@ pub unsafe fn sift_rs_lazy_shared_store(
         }
     }
 }
-pub unsafe fn sift_rs_lazy_range_end(
-    view: &CLazyProbeView,
-    uncached: *const u32,
-    nuncached: u32,
-    u: u32,
-) -> u32 {
+pub unsafe fn sift_rs_lazy_range_end(view: &CLazyProbeView, uncached: *const u32, nuncached: u32, u: u32) -> u32 {
     if !view.can_range || u + 1 >= nuncached {
         return u + 1;
     }
@@ -743,14 +681,8 @@ pub unsafe fn sift_rs_lazy_range_end(
                     }
                     let len = k0.slen[k] as usize;
                     if len > 0 {
-                        let a = crate::guard::opt_slice(
-                            arena.add(k0.soff[k] as usize).cast::<u8>(),
-                            len,
-                        );
-                        let b = crate::guard::opt_slice(
-                            arena.add(kn.soff[k] as usize).cast::<u8>(),
-                            len,
-                        );
+                        let a = crate::guard::opt_slice(arena.add(k0.soff[k] as usize).cast::<u8>(), len);
+                        let b = crate::guard::opt_slice(arena.add(kn.soff[k] as usize).cast::<u8>(), len);
                         if a != b {
                             prefix_eq = false;
                             break;

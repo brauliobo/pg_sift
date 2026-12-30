@@ -24,11 +24,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         }
         let raw = pag_sec.cast::<u8>();
         let mut hdr = SiftPreaggSecHdr::default();
-        sift_pg_base::guard::copy_opt(
-            raw,
-            (&raw mut hdr).cast::<u8>(),
-            size_of::<SiftPreaggSecHdr>(),
-        );
+        sift_pg_base::guard::copy_opt(raw, (&raw mut hdr).cast::<u8>(), size_of::<SiftPreaggSecHdr>());
         if hdr.magic != SIFT_PREAGG_MAGIC
             || hdr.version < 5
             || hdr.version > 9
@@ -39,13 +35,11 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         }
         let ncubes = hdr.ncubes as usize;
         let layout = sift_preagg_wire_layout_buf(pag_sec.cast(), pag_len);
-        let mut cubes: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] =
-            sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut cubes: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] = sift_pg_base::zero::FromZeros::new_zeroed();
         for k in 0..ncubes {
             sift_preagg_cube_desc_unpack(
                 hdr.version,
-                raw.add(hdr.cubes_off as usize + k * size_of::<SiftPreaggCubeDesc>())
-                    .cast(),
+                raw.add(hdr.cubes_off as usize + k * size_of::<SiftPreaggCubeDesc>()).cast(),
                 &mut cubes[k],
             );
         }
@@ -61,8 +55,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             *want.add(lf as usize) = true;
         }
         let phys_want = sift_preagg_physical_columns(input, want);
-        let cols = host_alloc_bytes((ncols.max(1) as usize) * size_of::<SiftColIn>(), true)
-            .cast::<SiftColIn>();
+        let cols = host_alloc_bytes((ncols.max(1) as usize) * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let gran_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cond build".as_ptr());
         for slot in 0..ng {
@@ -77,11 +70,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             let mut nrows: c_int = 0;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.cast());
             for k in 0..ncubes {
-                let mut kcells = SiftPartBuf {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    cap: 0,
-                };
+                let mut kcells = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
                 let mut nc = 0u32;
                 if sift_preagg_sec_gran_cells(SiftPreaggSecGranCellsArgs {
                     sec: pag_sec.cast(),
@@ -155,19 +144,14 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
     max_sections: c_int,
 ) {
     unsafe {
-        if pag_sec.data.is_null()
-            || pag_sec.tag != sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16
-        {
+        if pag_sec.data.is_null() || pag_sec.tag != sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16 {
             return;
         }
         if sift_format_write_ceiling < c_int::from(SIFT_F2_FMT_2_4) {
             return;
         }
         let cspec = &*spec;
-        if sift_format_version < c_int::from(SIFT_F2_FMT_2_4)
-            && cspec.plan.ncubes <= 1
-            && cspec.ncond_streams == 0
-        {
+        if sift_format_version < c_int::from(SIFT_F2_FMT_2_4) && cspec.plan.ncubes <= 1 && cspec.ncond_streams == 0 {
             return;
         }
         let mut dict_domains = 0u16;
@@ -203,11 +187,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
             };
             *nsections += 1;
         }
-        if cspec.ncond_streams > 0
-            && !input.is_null()
-            && !dir.is_null()
-            && *nsections < max_sections
-        {
+        if cspec.ncond_streams > 0 && !input.is_null() && !dir.is_null() && *nsections < max_sections {
             let mut cs_len = 0u64;
             let cs_data = sift_preagg_cond_build_from_sec(
                 spec,
@@ -273,20 +253,12 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
         let raw_u8 = raw.cast::<u8>();
         if hdr.nstreams > 0 {
             let st = host_alloc_bytes(s_bytes, false).cast::<SiftPreaggCondStreamDesc>();
-            sift_pg_base::guard::copy_opt(
-                raw_u8.add(size_of::<SiftPreaggCondSecHdr>()),
-                st.cast(),
-                s_bytes,
-            );
+            sift_pg_base::guard::copy_opt(raw_u8.add(size_of::<SiftPreaggCondSecHdr>()), st.cast(), s_bytes);
             cp_ref.streams = st;
         }
         if hdr.nentries > 0 {
             let en = host_alloc_bytes(e_bytes, false).cast::<SiftPreaggCondEntry>();
-            sift_pg_base::guard::copy_opt(
-                raw_u8.add(size_of::<SiftPreaggCondSecHdr>() + s_bytes),
-                en.cast(),
-                e_bytes,
-            );
+            sift_pg_base::guard::copy_opt(raw_u8.add(size_of::<SiftPreaggCondSecHdr>() + s_bytes), en.cast(), e_bytes);
             cp_ref.entries = en;
         }
         sift_host_free(raw);

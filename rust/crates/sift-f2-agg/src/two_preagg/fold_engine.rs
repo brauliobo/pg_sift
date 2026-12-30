@@ -6,9 +6,7 @@
 //! through the safe [`TwoFoldHost`] trait.
 
 pub(crate) use crate::map_preagg::emit_cost::DIST_SRC_LIST;
-use crate::two_preagg::par_reduce::{
-    filter_bin_aggs, group_dist_aggs, scale_f64_acc, scale_i128_parts,
-};
+use crate::two_preagg::par_reduce::{filter_bin_aggs, group_dist_aggs, scale_f64_acc, scale_i128_parts};
 
 pub(crate) const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
 
@@ -81,15 +79,7 @@ pub trait TwoFoldHost {
     fn dist_zone_const(&mut self, agg_j: usize) -> Option<i64>;
     fn dist_prepare_list(&mut self, agg_j: usize) -> u32;
     /// Prepares single dim/zone value for cell `c`; returns `false` if cell is skipped.
-    fn dist_prep_scalar_cell(
-        &mut self,
-        c: u32,
-        mode: u8,
-        d: i32,
-        has_bin: bool,
-        bin_mask: u8,
-        zval: i64,
-    ) -> bool;
+    fn dist_prep_scalar_cell(&mut self, c: u32, mode: u8, d: i32, has_bin: bool, bin_mask: u8, zval: i64) -> bool;
     /// Prepares list values for `(cell c, dim d, bin b, cap)`; returns count of decoded values (0 = skip).
     fn dist_prep_list_cell(&mut self, c: u32, d: i32, bin: i32, is_str: bool, cap: u32) -> u32;
 }
@@ -148,11 +138,7 @@ fn expand_cell_matches<H: TwoFoldHost>(
         }
         return n;
     }
-    let pre_cached = if !spine_depends_expand {
-        host.spine_probe_cached(c)
-    } else {
-        None
-    };
+    let pre_cached = if !spine_depends_expand { host.spine_probe_cached(c) } else { None };
     if let Some(0) = pre_cached {
         return n;
     }
@@ -206,30 +192,22 @@ pub fn run_fold_cells<H: TwoFoldHost>(host: &mut H, sel: &[u32], has_period: boo
         let Some(cmatch) = host.match_cell(c) else {
             continue;
         };
-        n = expand_cell_matches(
-            host,
-            has_spine,
-            spine_depends_expand,
-            c,
-            cmatch,
-            n,
-            |h, sp_idx, mut cur_n| {
-                h.push_cell_row(c, sp_idx, cur_n);
+        n = expand_cell_matches(host, has_spine, spine_depends_expand, c, cmatch, n, |h, sp_idx, mut cur_n| {
+            h.push_cell_row(c, sp_idx, cur_n);
+            if h.has_err() {
+                return cur_n;
+            }
+            cur_n += 1;
+            if cur_n == VEC_LEN {
+                h.emit_cells(cur_n);
                 if h.has_err() {
-                    return cur_n;
+                    return 0;
                 }
-                cur_n += 1;
-                if cur_n == VEC_LEN {
-                    h.emit_cells(cur_n);
-                    if h.has_err() {
-                        return 0;
-                    }
-                    h.batch_reset();
-                    cur_n = 0;
-                }
-                cur_n
-            },
-        );
+                h.batch_reset();
+                cur_n = 0;
+            }
+            cur_n
+        });
     }
     if n > 0 && !host.has_err() {
         host.emit_cells(n);
@@ -239,14 +217,7 @@ pub fn run_fold_cells<H: TwoFoldHost>(host: &mut H, sel: &[u32], has_period: boo
     }
 }
 
-fn push_dist_values<H: TwoFoldHost>(
-    host: &mut H,
-    c: u32,
-    sp_idx: u32,
-    aggs: &[i32],
-    nv: u32,
-    mut n: u32,
-) -> u32 {
+fn push_dist_values<H: TwoFoldHost>(host: &mut H, c: u32, sp_idx: u32, aggs: &[i32], nv: u32, mut n: u32) -> u32 {
     let mut off = 0u32;
     let mut rem = nv;
     while rem > 0 && !host.has_err() {
@@ -335,15 +306,9 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 if !host.dist_prep_scalar_cell(c, mode, d, has_bins[j], bin_mask[j], zval) {
                     continue;
                 }
-                n = expand_cell_matches(
-                    host,
-                    has_spine,
-                    spine_depends_expand,
-                    c,
-                    cmatch,
-                    n,
-                    |h, sp_idx, cur_n| push_dist_values(h, c, sp_idx, &grp_aggs[..ngrp], 1, cur_n),
-                );
+                n = expand_cell_matches(host, has_spine, spine_depends_expand, c, cmatch, n, |h, sp_idx, cur_n| {
+                    push_dist_values(h, c, sp_idx, &grp_aggs[..ngrp], 1, cur_n)
+                });
             }
             if n > 0 && !host.has_err() {
                 host.emit_dist_batch(&grp_aggs[..ngrp], n);
@@ -372,15 +337,9 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 if host.has_err() || nv == 0 {
                     continue;
                 }
-                n = expand_cell_matches(
-                    host,
-                    has_spine,
-                    spine_depends_expand,
-                    c,
-                    cmatch,
-                    n,
-                    |h, sp_idx, cur_n| push_dist_values(h, c, sp_idx, &bin_aggs[..nbin], nv, cur_n),
-                );
+                n = expand_cell_matches(host, has_spine, spine_depends_expand, c, cmatch, n, |h, sp_idx, cur_n| {
+                    push_dist_values(h, c, sp_idx, &bin_aggs[..nbin], nv, cur_n)
+                });
             }
             if n > 0 && !host.has_err() {
                 host.emit_dist_batch(&bin_aggs[..nbin], n);
@@ -394,12 +353,7 @@ pub fn run_fold_dist<H: TwoFoldHost>(
 
 /// Scales a slice of `TwoAcc` accumulators by lookup multiplicity `mult` (`two_preagg_scale_accs`).
 /// Returns `false` if a float sum overflowed.
-pub fn scale_two_accs(
-    descs: &[TwoAggDesc],
-    accs: &mut [TwoAcc],
-    exact_float: bool,
-    mult: u64,
-) -> bool {
+pub fn scale_two_accs(descs: &[TwoAggDesc], accs: &mut [TwoAcc], exact_float: bool, mult: u64) -> bool {
     use crate::two_preagg::comp_exec::{
         STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG,
     };
@@ -415,11 +369,7 @@ pub fn scale_two_accs(
                 }
                 if d.arg_cls == SAGG_C_F64 {
                     let v0 = f64::from_bits(acc.v0);
-                    let v1 = if exact_float {
-                        0.0
-                    } else {
-                        f64::from_bits(acc.v1 as u64)
-                    };
+                    let v1 = if exact_float { 0.0 } else { f64::from_bits(acc.v1 as u64) };
                     let Some((nv0, nv1)) = scale_f64_acc(v0, v1, exact_float, mult) else {
                         return false;
                     };

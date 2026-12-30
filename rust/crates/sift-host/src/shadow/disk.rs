@@ -7,13 +7,10 @@ use sift_abi::SIFT_RS_BLCKSZ;
 use sift_alloc::{BudgetClass, MemPressure};
 
 use crate::page_guard::{
-    AllocatedExtent, BlockNo, CommitProof, ExtentRange, ExtentReleaser, LeasedPage,
-    SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, XlogHandle, XlogImageMode, page_pd_lower,
-    page_pd_special, page_pd_upper,
+    AllocatedExtent, BlockNo, CommitProof, ExtentRange, ExtentReleaser, LeasedPage, SIFT_PAGE_DATA_OFFSET,
+    SIFT_PAGE_SPECIAL_OFFSET, XlogHandle, XlogImageMode, page_pd_lower, page_pd_special, page_pd_upper,
 };
-use crate::{
-    Host, MemHost, RelHandle, SiftError, TrackerHandle, mem_hash_bytes, scaled_budget_bytes,
-};
+use crate::{Host, MemHost, RelHandle, SiftError, TrackerHandle, mem_hash_bytes, scaled_budget_bytes};
 
 use super::{BlockOwnerKind, BlockState, ShadowInner, StagedPage};
 
@@ -39,10 +36,7 @@ impl ShadowDisk {
 
     /// Creates a shadow disk pre-sized to `nblocks` blocks in `Unallocated` state.
     pub fn with_unallocated(nblocks: u32) -> Self {
-        Self::from_inner(ShadowInner::new_with_state(
-            nblocks,
-            BlockState::Unallocated,
-        ))
+        Self::from_inner(ShadowInner::new_with_state(nblocks, BlockState::Unallocated))
     }
 
     fn from_inner(inner: ShadowInner) -> Self {
@@ -141,13 +135,7 @@ impl ShadowDisk {
                 blk.as_u32(),
                 st
             );
-            inner.set_state(
-                blk,
-                BlockState::Live {
-                    owner_kind,
-                    generation,
-                },
-            );
+            inner.set_state(blk, BlockState::Live { owner_kind, generation });
         }
         if proof.lsn() == inner.current_lsn {
             inner.record_snapshot();
@@ -207,11 +195,7 @@ impl Host for ShadowDisk {
     }
 
     fn check_interrupts_slow(&self) -> Result<(), SiftError> {
-        if self.canceled.load(Ordering::Acquire) {
-            Err(SiftError::canceled())
-        } else {
-            Ok(())
-        }
+        if self.canceled.load(Ordering::Acquire) { Err(SiftError::canceled()) } else { Ok(()) }
     }
 
     fn mem_pressure(&self, _tracker: Option<TrackerHandle>, _exact: bool) -> MemPressure {
@@ -224,12 +208,7 @@ impl Host for ShadowDisk {
 
     fn pin_heap(&self) {}
 
-    fn read_page(
-        &self,
-        _rel: RelHandle,
-        blkno: u32,
-        dst: &mut [u8; SIFT_RS_BLCKSZ],
-    ) -> Result<(), SiftError> {
+    fn read_page(&self, _rel: RelHandle, blkno: u32, dst: &mut [u8; SIFT_RS_BLCKSZ]) -> Result<(), SiftError> {
         let inner = self.lock_inner();
         // Always enforce on-disk UAF first so reads of Free/Unallocated blocks panic immediately.
         inner.check_readable(BlockNo::new(blkno));
@@ -322,15 +301,10 @@ impl Host for ShadowDisk {
             BlockState::Unallocated => Some("Unallocated"),
             BlockState::Free => Some("Free"),
             BlockState::Quarantined { .. } => Some("Quarantined"),
-            BlockState::AllocatedUncommitted
-            | BlockState::Live { .. }
-            | BlockState::Leased { .. } => None,
+            BlockState::AllocatedUncommitted | BlockState::Live { .. } | BlockState::Leased { .. } => None,
         };
         if let Some(label) = bad {
-            panic!(
-                "WAL violation: attempted to write {label} block {}",
-                blkno.as_u32()
-            );
+            panic!("WAL violation: attempted to write {label} block {}", blkno.as_u32());
         }
 
         if let Some(staged) = inner.active_xlogs.get_mut(&xlog.0) {
@@ -342,10 +316,7 @@ impl Host for ShadowDisk {
     fn xlog_finish(&self, xlog: XlogHandle) -> Result<u64, SiftError> {
         let mut inner = self.lock_inner();
         let Some(staged) = inner.active_xlogs.remove(&xlog.0) else {
-            panic!(
-                "WAL violation: xlog_finish called without an active XlogTx (handle={})",
-                xlog.0
-            );
+            panic!("WAL violation: xlog_finish called without an active XlogTx (handle={})", xlog.0);
         };
 
         let zero_hole = inner.replay_zero_hole;

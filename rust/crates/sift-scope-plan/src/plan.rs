@@ -4,9 +4,8 @@
 
 use sift_cost::{SIFT_OPEN_OPS, SIFT_SCOPE_PAGE_OPS};
 use sift_plan_ir::{
-    CustomPathSpec, PathCost, PlanAction, QueryFlags, QueryIr, RefusalRecord, RefusalSlug,
-    ScopeCubeDecision, ScopeReadiness, ScopeScanDecision, ScopeTopKDecision, StoreCatalogSnapshot,
-    UnionSemiProbeSpec,
+    CustomPathSpec, PathCost, PlanAction, QueryFlags, QueryIr, RefusalRecord, RefusalSlug, ScopeCubeDecision,
+    ScopeReadiness, ScopeScanDecision, ScopeTopKDecision, StoreCatalogSnapshot, UnionSemiProbeSpec,
 };
 
 use crate::cube_match::{CubeMatchResult, match_scope_cube};
@@ -18,10 +17,7 @@ use crate::spec::ScopeRouteBinding;
 #[derive(Clone, PartialEq, Debug)]
 pub enum ScopePlanChoice {
     Cube(ScopeCubeDecision),
-    ScopeScan {
-        scan: ScopeScanDecision,
-        route: ScopeRouteBinding,
-    },
+    ScopeScan { scan: ScopeScanDecision, route: ScopeRouteBinding },
     ScopeTopK(ScopeTopKDecision),
     UnionSemiProbe(UnionSemiProbeSpec),
     Fallback(RefusalRecord),
@@ -32,9 +28,7 @@ impl ScopePlanChoice {
     pub fn into_action(self) -> Result<PlanAction, Box<RefusalRecord>> {
         match self {
             Self::Cube(c) => Ok(PlanAction::AddCustomPath(CustomPathSpec::ScopeCube(c))),
-            Self::ScopeScan { scan, .. } => {
-                Ok(PlanAction::AddCustomPath(CustomPathSpec::ScopeScan(scan)))
-            }
+            Self::ScopeScan { scan, .. } => Ok(PlanAction::AddCustomPath(CustomPathSpec::ScopeScan(scan))),
             Self::ScopeTopK(t) => Ok(PlanAction::AddCustomPath(CustomPathSpec::ScopeTopK(t))),
             Self::UnionSemiProbe(u) => Ok(PlanAction::AddUnionSemiProbe(u)),
             Self::Fallback(r) => Err(Box::new(r)),
@@ -93,10 +87,7 @@ pub fn plan_scope(ir: &QueryIr, catalog: &StoreCatalogSnapshot) -> ScopePlanChoi
         return ScopePlanChoice::Fallback(RefusalRecord::new(
             "scope",
             slug,
-            format!(
-                "scope summary '{}' is {:?}",
-                layout.key_name, layout.readiness
-            ),
+            format!("scope summary '{}' is {:?}", layout.key_name, layout.readiness),
         ));
     }
 
@@ -106,8 +97,7 @@ pub fn plan_scope(ir: &QueryIr, catalog: &StoreCatalogSnapshot) -> ScopePlanChoi
         && ir.group_clause.is_empty()
     {
         let est_rows = estimate_scope_rows(ir, &m);
-        let probe_cost = (SIFT_OPEN_OPS + SIFT_SCOPE_PAGE_OPS * 4.0)
-            * ir.cost_params.cpu_operator_cost
+        let probe_cost = (SIFT_OPEN_OPS + SIFT_SCOPE_PAGE_OPS * 4.0) * ir.cost_params.cpu_operator_cost
             + est_rows * ir.cost_params.cpu_tuple_cost;
         return ScopePlanChoice::UnionSemiProbe(UnionSemiProbeSpec {
             fact_rel: m.fact_rel,
@@ -126,15 +116,14 @@ pub fn plan_scope(ir: &QueryIr, catalog: &StoreCatalogSnapshot) -> ScopePlanChoi
     match match_scope_cube(ir, &m, layout) {
         CubeMatchResult::TopK(spec) => {
             let nkeys = spec.bound_keys.len().max(1) as f64;
-            let cost_val = (SIFT_SCOPE_PAGE_OPS * nkeys + f64::from(spec.limit) * 2.0)
-                * ir.cost_params.cpu_operator_cost;
+            let cost_val =
+                (SIFT_SCOPE_PAGE_OPS * nkeys + f64::from(spec.limit) * 2.0) * ir.cost_params.cpu_operator_cost;
             if let Some(nc) = normal_cost
                 && !force_agg
                 && cost_val > nc
             {
                 return ScopePlanChoice::Fallback(
-                    RefusalRecord::new("scope_topk", RefusalSlug::Cost, "normal plan cheaper")
-                        .with_costs(cost_val, nc),
+                    RefusalRecord::new("scope_topk", RefusalSlug::Cost, "normal plan cheaper").with_costs(cost_val, nc),
                 );
             }
             ScopePlanChoice::ScopeTopK(ScopeTopKDecision {
@@ -153,8 +142,8 @@ pub fn plan_scope(ir: &QueryIr, catalog: &StoreCatalogSnapshot) -> ScopePlanChoi
             let nkeys = spec.bound_keys.len().max(1) as f64;
             let periods = spec.periods.len().max(1) as f64;
             let pages = (nkeys * periods).max(1.0);
-            let cube_cost = pages * SIFT_SCOPE_PAGE_OPS * ir.cost_params.cpu_operator_cost
-                + nkeys * ir.cost_params.cpu_tuple_cost;
+            let cube_cost =
+                pages * SIFT_SCOPE_PAGE_OPS * ir.cost_params.cpu_operator_cost + nkeys * ir.cost_params.cpu_tuple_cost;
             if let Some(nc) = normal_cost
                 && !force_agg
                 && cube_cost > nc
@@ -220,9 +209,7 @@ fn plan_routed_scan(
     let nkeys = m.bound_keys.len().max(1);
     let est_rows = estimate_scope_rows(ir, m);
     let route_share = (est_rows / live_rows.max(1.0)).clamp(0.001, 1.0);
-    let units = ((total_granules.max(1) as f64) * route_share)
-        .ceil()
-        .max(1.0) as u64;
+    let units = ((total_granules.max(1) as f64) * route_share).ceil().max(1.0) as u64;
 
     let counts = ScopeCounts {
         nkeys: nkeys as u32,
@@ -237,8 +224,8 @@ fn plan_routed_scan(
     };
     let scope_instr = scope_units_price(&counts);
     let entity_instr = scope_entity_price(&counts);
-    let scan_cost = SIFT_OPEN_OPS * ir.cost_params.cpu_operator_cost
-        + (scope_instr / 400.0) * ir.cost_params.cpu_operator_cost;
+    let scan_cost =
+        SIFT_OPEN_OPS * ir.cost_params.cpu_operator_cost + (scope_instr / 400.0) * ir.cost_params.cpu_operator_cost;
 
     if !force_agg && scope_instr > entity_instr {
         return ScopePlanChoice::Fallback(

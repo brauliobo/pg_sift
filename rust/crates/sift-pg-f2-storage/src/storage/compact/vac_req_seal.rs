@@ -6,9 +6,8 @@ use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_settle_due, sift_r3_dv_settle_part};
 use crate::f2::storage::part::vis::{sift_part_seal_due, sift_rs_part_try_seal};
 use crate::f2::storage::root::pg_prims::{
-    PartChangeLockGuard, VacReadGuard, meta_manifest_version, mf_find_entry, mf_read_parts,
-    mf_read_range, pace_pay, sift_f2_pg_maint_step_budget_spent, sift_f2_pg_mf_commit_update_try,
-    vac_delay_point,
+    PartChangeLockGuard, VacReadGuard, meta_manifest_version, mf_find_entry, mf_read_parts, mf_read_range, pace_pay,
+    sift_f2_pg_maint_step_budget_spent, sift_f2_pg_mf_commit_update_try, vac_delay_point,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::sift_xid_horizon_init;
@@ -17,8 +16,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_compact::vac::request::{
-    AskedKey, MaintReqQueue, SealPartSummary, VacSealHost, apply_settle_or_seal_parts,
-    find_hopeless_light_groups, scan_unsealed_parts, select_settled_l0_indices,
+    AskedKey, MaintReqQueue, SealPartSummary, VacSealHost, apply_settle_or_seal_parts, find_hopeless_light_groups,
+    scan_unsealed_parts, select_settled_l0_indices,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
@@ -55,10 +54,9 @@ pub(crate) unsafe fn sift_rs_vac_req_push(
         let slice = opt_slice(req_bytes, req_size);
         let key = AskedKey { rel, kind, part_id };
         let inserted = REQ_QUEUE.with(|q| {
-            q.borrow_mut()
-                .insert_or_merge(key, db, slice.to_vec(), |prev, incoming| {
-                    sift_maint_req_merge(prev.as_mut_ptr().cast(), incoming.as_ptr().cast());
-                })
+            q.borrow_mut().insert_or_merge(key, db, slice.to_vec(), |prev, incoming| {
+                sift_maint_req_merge(prev.as_mut_ptr().cast(), incoming.as_ptr().cast());
+            })
         });
         sift_pg_base::guard::write_opt(inserted_out, inserted);
         Ok(())
@@ -73,12 +71,7 @@ pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     let is_prepare = mode == 2;
     for mut item in items {
         unsafe {
-            vac_maint_enq_one_try(
-                item.raw.as_mut_ptr().cast(),
-                item.key.kind,
-                item.db,
-                is_prepare,
-            )?;
+            vac_maint_enq_one_try(item.raw.as_mut_ptr().cast(), item.key.kind, item.db, is_prepare)?;
         }
     }
     Ok(())
@@ -115,15 +108,7 @@ impl Drop for RustSealHost<'_> {
 impl VacSealHost for RustSealHost<'_> {
     fn try_seal_part(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut out = false;
-        unsafe {
-            sift_rs_part_try_seal(
-                self.rel,
-                self.part_id,
-                &mut self.work[part_idx],
-                self.hc,
-                &mut out,
-            )
-        }?;
+        unsafe { sift_rs_part_try_seal(self.rel, self.part_id, &mut self.work[part_idx], self.hc, &mut out) }?;
         Ok(out)
     }
     fn dv_refresh_and_settle_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
@@ -163,12 +148,7 @@ impl VacSealHost for RustSealHost<'_> {
 fn summarize_parts(parts: &[CPartDesc]) -> Vec<SealPartSummary> {
     parts
         .iter()
-        .map(|p| SealPartSummary {
-            part_gen: p.part_gen,
-            header_blk: p.header_blk,
-            dv_blk: p.dv_blk,
-            flags: p.flags,
-        })
+        .map(|p| SealPartSummary { part_gen: p.part_gen, header_blk: p.header_blk, dv_blk: p.dv_blk, flags: p.flags })
         .collect()
 }
 
@@ -206,15 +186,7 @@ fn settle_or_seal_parts_impl(
             release: ptr::null_mut(),
             nrelease: 0,
         };
-        let nupd = apply_settle_or_seal_parts(
-            &mut host,
-            &sums,
-            all,
-            gens,
-            settle_dv,
-            !seal_hc.is_null(),
-            prechecked,
-        )?;
+        let nupd = apply_settle_or_seal_parts(&mut host, &sums, all, gens, settle_dv, !seal_hc.is_null(), prechecked)?;
         if nupd > 0 {
             sift_pg_base::host_result!(sift_f2_pg_mf_commit_update_try(
                 rel,
@@ -258,16 +230,7 @@ fn seal_one_partition(
         drop(host);
         drop(_parts_guard);
         if scan.needs_commit {
-            settle_or_seal_parts_impl(
-                rel,
-                entry,
-                true,
-                &[],
-                true,
-                horizon,
-                ptr::null_mut(),
-                &scan.sealable,
-            )?;
+            settle_or_seal_parts_impl(rel, entry, true, &[], true, horizon, ptr::null_mut(), &scan.sealable)?;
         }
         pace_pay()?;
         Ok(scan.all_settled)
@@ -285,17 +248,7 @@ fn settle_or_seal_parts_entry(
     seal_hc: *mut c_void,
     prechecked: &[CSiftVacSealable],
 ) -> Result<(), SiftError> {
-    let (c, gs, pcs) = unsafe {
-        (
-            cand,
-            if all {
-                &[]
-            } else {
-                opt_slice(gens, ngens.max(0) as usize)
-            },
-            prechecked,
-        )
-    };
+    let (c, gs, pcs) = unsafe { (cand, if all { &[] } else { opt_slice(gens, ngens.max(0) as usize) }, prechecked) };
     let pre_pairs: Vec<(u64, u32)> = pcs.iter().map(|s| (s.part_gen, s.header_blk)).collect();
     settle_or_seal_parts_impl(rel, c, all, gs, settle_dv, dv_horizon, seal_hc, &pre_pairs)
 }
@@ -325,10 +278,7 @@ fn seal_parts_entry(
                 }
                 all_settled &= seal_one_partition(rel, entry, horizon, hc_ptr)?;
             }
-            if all_settled
-                && !settled_version.is_null()
-                && meta_manifest_version(rel)? == mr.version
-            {
+            if all_settled && !settled_version.is_null() && meta_manifest_version(rel)? == mr.version {
                 *settled_version = mr.version;
             }
         } else if !sift_f2_pg_maint_step_budget_spent() {
@@ -391,9 +341,7 @@ pub unsafe fn sift_f2_vac_seal_parts(
 ) {
     unsafe {
         sift_pg_base::guard::write_opt(settled_version, 0);
-        pg_result(rel, || {
-            seal_parts_entry(rel, horizon, target, settled_version)
-        });
+        pg_result(rel, || seal_parts_entry(rel, horizon, target, settled_version));
     }
 }
 /* ---- 3. vacuum/plan.c ---- */
@@ -409,15 +357,9 @@ pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
     applied_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (f_out, nf_out, cr_out, ap_out) = (
-            filtered_out.as_mut(),
-            nfiltered_out.as_mut(),
-            crowded_out.as_mut(),
-            applied_out.as_mut(),
-        );
-        let (Some(f_out), Some(nf_out), Some(cr_out), Some(ap_out)) =
-            (f_out, nf_out, cr_out, ap_out)
-        else {
+        let (f_out, nf_out, cr_out, ap_out) =
+            (filtered_out.as_mut(), nfiltered_out.as_mut(), crowded_out.as_mut(), applied_out.as_mut());
+        let (Some(f_out), Some(nf_out), Some(cr_out), Some(ap_out)) = (f_out, nf_out, cr_out, ap_out) else {
             return Err(invalid_err("null filter_settled_l0 arg"));
         };
         let n = np.max(0) as usize;
@@ -455,19 +397,11 @@ pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
         let g_sums: Vec<(bool, usize, u64)> = gs
             .iter()
             .map(|g| {
-                let gen0 = if g.n > 0 && !g.gens.is_null() {
-                    *g.gens
-                } else {
-                    0
-                };
+                let gen0 = if g.n > 0 && !g.gens.is_null() { *g.gens } else { 0 };
                 (g.join, g.n.max(0) as usize, gen0)
             })
             .collect();
-        let p_settled: Vec<(u64, bool)> = ps
-            .iter()
-            .zip(ss.iter())
-            .map(|(p, &s)| (p.part_gen, s))
-            .collect();
+        let p_settled: Vec<(u64, bool)> = ps.iter().zip(ss.iter()).map(|(p, &s)| (p.part_gen, s)).collect();
         let keep = find_hopeless_light_groups(mode, compact_flags, &g_sums, &p_settled);
         let mut out_idx = 0usize;
         for k in 0..ng {

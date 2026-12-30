@@ -38,10 +38,7 @@ impl ChunkTrailer {
     pub const WIRE_SIZE: usize = 8;
 
     pub fn new(payload: &[u8]) -> Self {
-        Self {
-            crc32c: crc32c_extend(0, payload),
-            magic: CHUNK_MAGIC,
-        }
+        Self { crc32c: crc32c_extend(0, payload), magic: CHUNK_MAGIC }
     }
 
     pub fn encode(&self) -> [u8; Self::WIRE_SIZE] {
@@ -55,10 +52,7 @@ impl ChunkTrailer {
         if src.len() < Self::WIRE_SIZE {
             return Err(TierError::corrupt("ChunkTrailer truncated"));
         }
-        Ok(Self {
-            crc32c: le::u32_at(src, 0),
-            magic: le::u32_at(src, 4),
-        })
+        Ok(Self { crc32c: le::u32_at(src, 0), magic: le::u32_at(src, 4) })
     }
 }
 
@@ -138,8 +132,7 @@ impl NvmeSegHeader {
         entries: &[NvmeSegEntry],
     ) -> (Vec<u8>, NvmeSegFooter) {
         let (raw_entries, index_crc32c) = encode_entries(entries);
-        self.data_end =
-            u64::from(rec_off) + u64::from(payload_bytes) + ChunkTrailer::WIRE_SIZE as u64;
+        self.data_end = u64::from(rec_off) + u64::from(payload_bytes) + ChunkTrailer::WIRE_SIZE as u64;
         self.index_off = self.data_end;
         self.index_count = entries.len() as u32;
         self.index_crc32c = index_crc32c;
@@ -296,9 +289,7 @@ impl NvmeSegCache {
     /// Opens or recovers a persistent NVMe segment cache in `dir`.
     pub fn open(dir: impl AsRef<Path>, budget_bytes: u64) -> TierResult<Self> {
         if budget_bytes < u64::from(NVME_SEG_UNIT) {
-            return Err(TierError::arg(
-                "NVMe segment cache budget must be at least 64 KiB",
-            ));
+            return Err(TierError::arg("NVMe segment cache budget must be at least 64 KiB"));
         }
         let dir_path = dir.as_ref().to_path_buf();
         fs::create_dir_all(&dir_path)?;
@@ -319,8 +310,7 @@ impl NvmeSegCache {
 
     pub fn default_target_bytes(budget: u64) -> u32 {
         let raw = budget / 64;
-        let clamped =
-            raw.clamp(u64::from(NVME_SEG_MIN_BYTES), u64::from(NVME_SEG_MAX_BYTES)) as u32;
+        let clamped = raw.clamp(u64::from(NVME_SEG_MIN_BYTES), u64::from(NVME_SEG_MAX_BYTES)) as u32;
         (clamped / NVME_SEG_UNIT) * NVME_SEG_UNIT
     }
 
@@ -345,10 +335,7 @@ impl NvmeSegCache {
         (id > 0).then_some(id)
     }
 
-    pub fn load_seg_index(
-        path: &Path,
-        expect_seg_id: u32,
-    ) -> Option<(NvmeSegHeader, Vec<NvmeSegEntry>, u64)> {
+    pub fn load_seg_index(path: &Path, expect_seg_id: u32) -> Option<(NvmeSegHeader, Vec<NvmeSegEntry>, u64)> {
         let mut file = File::open(path).ok()?;
         let file_len = file.metadata().ok()?.len();
         if file_len < (NvmeSegHeader::WIRE_SIZE + NvmeSegFooter::WIRE_SIZE) as u64 {
@@ -372,15 +359,11 @@ impl NvmeSegCache {
             return None;
         }
         let idx_bytes = hdr.index_count as usize * NvmeSegEntry::WIRE_SIZE;
-        let needed = hdr
-            .index_off
-            .checked_add(idx_bytes as u64)?
-            .checked_add(NvmeSegFooter::WIRE_SIZE as u64)?;
+        let needed = hdr.index_off.checked_add(idx_bytes as u64)?.checked_add(NvmeSegFooter::WIRE_SIZE as u64)?;
         if file_len < needed {
             return None;
         }
-        file.seek(SeekFrom::Start(hdr.index_off + idx_bytes as u64))
-            .ok()?;
+        file.seek(SeekFrom::Start(hdr.index_off + idx_bytes as u64)).ok()?;
         let mut ftr_buf = [0u8; NvmeSegFooter::WIRE_SIZE];
         file.read_exact(&mut ftr_buf).ok()?;
         let ftr = NvmeSegFooter::decode(&ftr_buf).ok()?;
@@ -441,26 +424,12 @@ impl NvmeSegCache {
             let mut keys = Vec::with_capacity(entries.len());
             for e in entries {
                 let k = (e.hash_hi, e.hash_lo, e.idx);
-                self.chunks.insert(
-                    k,
-                    NvmeChunkLoc {
-                        bytes: e.bytes,
-                        seg_id,
-                        seg_off: e.off,
-                        payload_crc: e.payload_crc32c,
-                    },
-                );
+                self.chunks
+                    .insert(k, NvmeChunkLoc { bytes: e.bytes, seg_id, seg_off: e.off, payload_crc: e.payload_crc32c });
                 keys.push(k);
                 self.stats.recovered_chunks += 1;
             }
-            self.segments.insert(
-                seg_id,
-                SegMeta {
-                    file_bytes,
-                    last_used: self.clock,
-                    keys,
-                },
-            );
+            self.segments.insert(seg_id, SegMeta { file_bytes, last_used: self.clock, keys });
             self.stats.recovered_segments += 1;
         }
         self.next_seg = max_seg + 1;
@@ -515,11 +484,7 @@ pub fn encode_entries(entries: &[NvmeSegEntry]) -> (Vec<u8>, u32) {
         let off = i * NvmeSegEntry::WIRE_SIZE;
         e.encode(&mut raw[off..off + NvmeSegEntry::WIRE_SIZE]);
     }
-    let crc = if raw.is_empty() {
-        0
-    } else {
-        crc32c_extend(0, &raw)
-    };
+    let crc = if raw.is_empty() { 0 } else { crc32c_extend(0, &raw) };
     (raw, crc)
 }
 
@@ -527,9 +492,6 @@ pub fn encode_entries(entries: &[NvmeSegEntry]) -> (Vec<u8>, u32) {
 pub fn parse_tmp_pid(name: &str) -> Option<i64> {
     let at = name.find(".tmp.")?;
     let tail = &name[(at + 5)..];
-    let digits_len = tail
-        .bytes()
-        .take_while(|b| b.is_ascii_digit() || *b == b'-')
-        .count();
+    let digits_len = tail.bytes().take_while(|b| b.is_ascii_digit() || *b == b'-').count();
     Some(tail[..digits_len].parse().unwrap_or(0))
 }

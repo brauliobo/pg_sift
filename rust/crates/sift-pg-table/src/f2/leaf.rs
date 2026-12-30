@@ -1,11 +1,10 @@
 pub use crate::host::{
-    sift_am_oid_is_derived, sift_cache_discard_all, sift_index_retirement_begin,
-    sift_maint_here_available,
+    sift_am_oid_is_derived, sift_cache_discard_all, sift_index_retirement_begin, sift_maint_here_available,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_pg_base::pg::externs::{
-    GetTopTransactionIdIfAny, TransactionIdDidAbort, TransactionIdDidCommit,
-    TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, pfree,
+    GetTopTransactionIdIfAny, TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
+    TransactionIdIsInProgress, pfree,
 };
 unsafe extern "C" {
     pub fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
@@ -15,10 +14,7 @@ pub use sift_pg_base::pg::externs::list_free;
 pub use sift_pg_base::pg::externs::sift_tbl_is_table;
 #[inline]
 pub fn sift_db_has_extension() -> bool {
-    crate::f2::pg::has_extension()
-        .map(|value| value as u64)
-        .unwrap_or(0)
-        != 0
+    crate::f2::pg::has_extension().map(|value| value as u64).unwrap_or(0) != 0
 }
 #[inline]
 pub fn tbl_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
@@ -84,8 +80,8 @@ pub const F1_OPT_META: [(c_int, usize, c_int, u32); 17] = [
 ];
 /* ---- Common non-throwing query codes (1..199) ---- */
 pub use sift_table_f2::f2_leaf_wire_types::{
-    Q_OPT_F1_STR_GUC, Q_OPT_F2_GUCS, Q_OPT_IS_BIN_UPGRADE, Q_REL_NAME, Q_REL_NS, Q_REL_OID,
-    Q_ROW_SCAN_REL, Q_ROW_SCAN_SNAP, Q_UTIL_ALTER_SET_CMDS, Q_UTIL_GET_VAC_WK, Q_UTIL_LIST_LEN,
-    Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG, Q_UTIL_REINDEX_CB,
-    Q_UTIL_SET_VAC_WK, Q_UTIL_VAL_NOTE, Q_WAL_NEWLEN, Q_WAL_OLDLEN,
+    Q_OPT_F1_STR_GUC, Q_OPT_F2_GUCS, Q_OPT_IS_BIN_UPGRADE, Q_REL_NAME, Q_REL_NS, Q_REL_OID, Q_ROW_SCAN_REL,
+    Q_ROW_SCAN_SNAP, Q_UTIL_ALTER_SET_CMDS, Q_UTIL_GET_VAC_WK, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID,
+    Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG, Q_UTIL_REINDEX_CB, Q_UTIL_SET_VAC_WK, Q_UTIL_VAL_NOTE, Q_WAL_NEWLEN,
+    Q_WAL_OLDLEN,
 };

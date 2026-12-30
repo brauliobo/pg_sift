@@ -13,20 +13,14 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         node: u64,
         f: &mut dyn FnMut(u64) -> Result<Option<u64>, SiftError>,
     ) -> Result<u64, SiftError> {
-        tree::mutate_expr(crate::pg::node_ptr(node), &mut |x| {
-            Ok(f(u64_p(x))?.map(|v| crate::pg::node_ptr(v)))
-        })
-        .map(|p| u64_p(p))
+        tree::mutate_expr(crate::pg::node_ptr(node), &mut |x| Ok(f(u64_p(x))?.map(|v| crate::pg::node_ptr(v))))
+            .map(|p| u64_p(p))
     }
     fn inspect_tag(&self, a: u64, b: u64) -> Result<(u64, u64), Self::Error> {
         let mut n = crate::pg::node_ptr(a);
         if b == 1 || b == 4 {
             let (raw_tag, _, _, _, stripped) = node_tags(n, true);
-            let code = if stripped.is_null() {
-                0
-            } else {
-                sift_pg_sys::pg_rewrite_tag_code(raw_tag as usize)
-            };
+            let code = if stripped.is_null() { 0 } else { sift_pg_sys::pg_rewrite_tag_code(raw_tag as usize) };
             return Ok((code, u64_p(stripped)));
         }
         if b == 2 || b == 3 {
@@ -49,32 +43,13 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         }
         Ok((tag_of(n), n as usize as u64))
     }
-    fn walk_children(
-        &self,
-        a: u64,
-        d: i32,
-        b: u64,
-    ) -> Result<impl ExactSizeIterator<Item = u64>, Self::Error> {
+    fn walk_children(&self, a: u64, d: i32, b: u64) -> Result<impl ExactSizeIterator<Item = u64>, Self::Error> {
         let ptr = crate::pg::node_ptr(a);
-        let skip = d != 2
-            && b != 0
-            && a != 0
-            && node_tags(ptr, false).1 == 46
-            && throwing::is_const_list(ptr);
+        let skip = d != 2 && b != 0 && a != 0 && node_tags(ptr, false).1 == 46 && throwing::is_const_list(ptr);
 
-        let flags = if b & 1 != 0 { 0x10 } else { 0 }
-            | if b & 2 != 0 {
-                QTW_IGNORE_JOINALIASES
-            } else {
-                0
-            };
-        tree::tree_children(
-            if skip { ptr::null_mut() } else { ptr },
-            d == 2,
-            d == 1,
-            flags as u64,
-        )
-        .map(|it| it.map(|p| u64_p(p)))
+        let flags = if b & 1 != 0 { 0x10 } else { 0 } | if b & 2 != 0 { QTW_IGNORE_JOINALIASES } else { 0 };
+        tree::tree_children(if skip { ptr::null_mut() } else { ptr }, d == 2, d == 1, flags as u64)
+            .map(|it| it.map(|p| u64_p(p)))
     }
     fn visit_children(
         &self,
@@ -91,10 +66,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             return Ok(false);
         }
         if d == 0 {
-            if let Some(hit) =
-                crate::plan::host::client::try_visit_expr_children(ptr, false, |c| {
-                    f(c as usize as u64)
-                })?
+            if let Some(hit) = crate::plan::host::client::try_visit_expr_children(ptr, false, |c| f(c as usize as u64))?
             {
                 return Ok(hit);
             }
@@ -153,11 +125,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn build_tle(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok({
-            let nm = if c == 1 {
-                pstrdup_bytes(format!("_a{}", b as i32).as_bytes())?
-            } else {
-                ptr::null_mut()
-            };
+            let nm = if c == 1 { pstrdup_bytes(format!("_a{}", b as i32).as_bytes())? } else { ptr::null_mut() };
             make_tlist_entry(a, b as i16, nm, false)?
         })
     }
@@ -211,9 +179,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
                     0
                 } else {
                     // SAFETY: `get_func_name` returns a valid C string.
-                    pt_func_name_code(unsafe {
-                        sift_pg_base::cstr::cstr_bytes(nm.cast::<c_char>())
-                    })
+                    pt_func_name_code(unsafe { sift_pg_base::cstr::cstr_bytes(nm.cast::<c_char>()) })
                 };
                 out[1] = fi.1;
                 if !nm.is_null() {
@@ -284,8 +250,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             {
-                out[0] =
-                    catalog::family_member(a, b, c & 0xFFFF_FFFF, (c >> 32) as i16 as i64 as u64)?
+                out[0] = catalog::family_member(a, b, c & 0xFFFF_FFFF, (c >> 32) as i16 as i64 as u64)?
             }
             out
         })
@@ -325,8 +290,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             {
-                let fl =
-                    PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS;
+                let fl = PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS;
                 out[0] = u64_p(throwing::var_clause(crate::pg::node_ptr(a), fl as u64)?);
             }
             out
@@ -336,14 +300,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             if b != 0 {
-                out[0] = u64::from(safety_pred::query_qual_may_raise_impl(
-                    a as *mut _,
-                    b as *mut _,
-                )?);
-                out[1] = u64::from(safety_pred::query_expr_may_raise_impl(
-                    a as *mut _,
-                    b as *mut _,
-                )?);
+                out[0] = u64::from(safety_pred::query_qual_may_raise_impl(a as *mut _, b as *mut _)?);
+                out[1] = u64::from(safety_pred::query_expr_may_raise_impl(a as *mut _, b as *mut _)?);
             }
             out[2] = u64::from(safety::query_sorts_raise_impl(u2p(a))?);
             out
@@ -399,11 +357,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn expr_win_isolates_key(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok(unsafe {
-            sift_agg_window_isolates_key(
-                crate::pg::node_ptr(a).cast(),
-                (b) as u32,
-                crate::pg::node_ptr(c).cast(),
-            )
+            sift_agg_window_isolates_key(crate::pg::node_ptr(a).cast(), (b) as u32, crate::pg::node_ptr(c).cast())
         }
         .map(u64::from)?)
     }
@@ -432,11 +386,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn set_join_quals(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok(if c == 1 {
-            set::from_quals(crate::pg::node_ptr(a), b)
-        } else {
-            set::join_quals(crate::pg::node_ptr(a), b)
-        })
+        Ok(if c == 1 { set::from_quals(crate::pg::node_ptr(a), b) } else { set::join_quals(crate::pg::node_ptr(a), b) })
     }
     fn set_q_flags(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok(if b == 2 {
@@ -473,16 +423,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             }
         })
     }
-    fn ext(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: u64,
-        d: i32,
-        u: &[u64],
-        i: &[i32],
-    ) -> Result<[u64; 4], SiftError> {
+    fn ext(&self, op: u32, a: u64, b: u64, c: u64, d: i32, u: &[u64], i: &[i32]) -> Result<[u64; 4], SiftError> {
         (self.ext_fn)(op, a, b, c, d, u, i)
     }
     fn mutate_children(&self, node: u64, kids: &[u64]) -> Result<u64, SiftError> {
@@ -525,11 +466,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(make_int4_const(a as i32)?)
     }
     fn build_const_null(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(make_null_const(
-            (a & 0xFFFF_FFFF) as u32,
-            (a >> 32) as i32,
-            b as u32,
-        )?)
+        Ok(make_null_const((a & 0xFFFF_FFFF) as u32, (a >> 32) as i32, b as u32)?)
     }
     fn build_nulltest(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(make_null_test(b, a != 0, -1)?)
@@ -557,10 +494,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(make_ands_implicit(crate::pg::node_ptr(a))?))
     }
     fn expr_and_qual(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(make_and_qual(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-        )?)
+        Ok(make_and_qual(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?)
     }
     fn bitmap_empty(&self, a: u64) -> Result<bool, Self::Error> {
         Ok(a == 0)
@@ -611,25 +545,16 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(pt_date_op_kind(a as u32))
     }
     fn expr_equal(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(pg_equal(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-        )?))
+        Ok(u64::from(pg_equal(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?))
     }
     fn expr_eq_compat(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(catalog::compatible_equality(a, b)?)
     }
     fn expr_eval_const(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(throwing::eval_const(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-        )?))
+        Ok(u64_p(throwing::eval_const(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?))
     }
     fn expr_has_outer_vars(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(has_outer_vars_impl(
-            crate::pg::node_ptr(a),
-            b as i32,
-        )?))
+        Ok(u64::from(has_outer_vars_impl(crate::pg::node_ptr(a), b as i32)?))
     }
     fn expr_has_sublink(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(throwing::sublink(crate::pg::node_ptr(a))?)
@@ -644,11 +569,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64::from(is_pg_count_agg_impl(crate::pg::node_ptr(a))?))
     }
     fn expr_is_simple_arm(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(query_is_simple_arm_impl(
-            crate::pg::node_ptr(a),
-            b != 0,
-            c != 0,
-        )))
+        Ok(u64::from(query_is_simple_arm_impl(crate::pg::node_ptr(a), b != 0, c != 0)))
     }
     fn expr_may_raise(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64::from(safety_pred::node_may_raise_impl(a as *mut _)?))
@@ -666,11 +587,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(make_orclause(crate::pg::node_ptr(a))?))
     }
     fn expr_pull_varnos(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(throwing::varnos(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-            c,
-        )?))
+        Ok(u64_p(throwing::varnos(crate::pg::node_ptr(a), crate::pg::node_ptr(b), c)?))
     }
     fn expr_ret_set(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(throwing::returns_set(crate::pg::node_ptr(a))?)
@@ -679,10 +596,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(throwing::sort_expression(a, crate::pg::node_ptr(b))?))
     }
     fn expr_str_eq(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(cstr_eq(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-        )))
+        Ok(u64::from(cstr_eq(crate::pg::node_ptr(a), crate::pg::node_ptr(b))))
     }
     fn expr_tle_by_resno(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(throwing::tle_by_resno(crate::pg::node_ptr(a), b)?))
@@ -691,10 +605,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(throwing::target_member(a, crate::pg::node_ptr(b))?))
     }
     fn expr_ungroup(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(ungroup_expr_impl(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-        )?)
+        Ok(ungroup_expr_impl(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?)
     }
     fn expr_vars_lvl(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(throwing::vars_at_level(crate::pg::node_ptr(a), b)?)
@@ -740,9 +651,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(crate::plan::host::client::contains_ptr(u2p(a), u2p(b)))
     }
     fn list_collect(&self, list: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
-        Ok(sift_host::StackVec::from_slice(
-            crate::plan::host::client::ptr_list_slice(u2p(list)),
-        ))
+        Ok(sift_host::StackVec::from_slice(crate::plan::host::client::ptr_list_slice(u2p(list))))
     }
     fn pg_list_nth(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(crate::plan::host::client::list_ptr(u2p(a), b as i64)))
@@ -874,10 +783,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(set::placeholder(crate::pg::node_ptr(a), 0, 0))
     }
     fn set_q_fromlist(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::from_list(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-        ))
+        Ok(set::from_list(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))
     }
     fn set_q_having(&self, a: u64, b: u64) -> Result<(), Self::Error> {
         Ok(set::having(a, b))
@@ -892,19 +798,13 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(set::set_operations(crate::pg::node_ptr(a), b))
     }
     fn set_q_tlist(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::target_list(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-        ))
+        Ok(set::target_list(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))
     }
     fn set_rte_groupexprs(&self, a: u64, b: u64) -> Result<(), Self::Error> {
         Ok(set::group_exprs(crate::pg::node_ptr(a), b))
     }
     fn set_rte_subq(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::subquery(
-            crate::pg::node_ptr(a),
-            crate::pg::node_ptr(b),
-        ))
+        Ok(set::subquery(crate::pg::node_ptr(a), crate::pg::node_ptr(b)))
     }
     fn set_var_no_att(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok(set::var_source(a, b, c))

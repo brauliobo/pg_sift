@@ -91,14 +91,6 @@ pub struct CScopeKeyGroup {
 
 impl From<&CScopeDimFilter> for crate::dim::DimFilterPack {
     fn from(f: &CScopeDimFilter) -> Self {
-        Self {
-            dim: f.dim,
-            op: f.op,
-            neg: f.neg,
-            str_idx: f.str_idx,
-            ival: f.ival,
-            funcid: f.funcid,
-            collid: f.collid,
-        }
+        Self { dim: f.dim, op: f.op, neg: f.neg, str_idx: f.str_idx, ival: f.ival, funcid: f.funcid, collid: f.collid }
     }
 }

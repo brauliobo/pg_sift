@@ -43,29 +43,20 @@ pub struct CSiftGTopK {
 type TopKValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64;
 type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 use crate::leaf::{
-    sift_r3_gtopk_call_compare, sift_r3_gtopk_call_value_cmp, sift_r3_gtopk_cmp_item,
-    sift_r3_gtopk_init_pg, sift_r3_gtopk_pack_row, sift_r3_gtopk_row_bytes,
-    sift_r3_gtopk_sort_begin, sift_r3_gtopk_sort_end, sift_r3_gtopk_sort_next,
-    sift_r3_gtopk_sort_put, sift_r3_gtopk_ssup_at, sift_r3_gtopk_work_budget,
+    sift_r3_gtopk_call_compare, sift_r3_gtopk_call_value_cmp, sift_r3_gtopk_cmp_item, sift_r3_gtopk_init_pg,
+    sift_r3_gtopk_pack_row, sift_r3_gtopk_row_bytes, sift_r3_gtopk_sort_begin, sift_r3_gtopk_sort_end,
+    sift_r3_gtopk_sort_next, sift_r3_gtopk_sort_put, sift_r3_gtopk_ssup_at, sift_r3_gtopk_work_budget,
 };
 #[inline]
 const fn slot_cap(total: u64) -> u32 {
-    let p2 = if total <= 64 {
-        64u64
-    } else {
-        total.next_power_of_two()
-    };
+    let p2 = if total <= 64 { 64u64 } else { total.next_power_of_two() };
     let max_a = PG_MAX_ALLOC_SIZE as u64;
     if p2 > max_a { max_a as u32 } else { p2 as u32 }
 }
 pub fn sift_gtopk_row_bytes(ncols: i32, copied: usize) -> usize {
     size_of::<TopRow>()
         + (ncols as usize) * (size_of::<u64>() + size_of::<bool>())
-        + if copied > 0 {
-            slot_cap(copied as u64) as usize
-        } else {
-            0
-        }
+        + if copied > 0 { slot_cap(copied as u64) as usize } else { 0 }
 }
 #[inline]
 fn tie_bytes(t: &CSiftGTopK) -> usize {
@@ -74,11 +65,7 @@ fn tie_bytes(t: &CSiftGTopK) -> usize {
 #[inline]
 fn worst_row(t: &CSiftGTopK) -> Option<&TopRow> {
     if !t.sort.is_null() {
-        if !t.bar.values.is_null() {
-            Some(&t.bar)
-        } else {
-            None
-        }
+        if !t.bar.values.is_null() { Some(&t.bar) } else { None }
     } else if t.n == t.k {
         Some(unsafe { &*t.rows })
     } else {
@@ -111,13 +98,7 @@ pub unsafe fn grow_pg_array<T>(
     new_cap: u32,
 ) -> Result<(), SiftError> {
     let bytes = (new_cap as usize) * size_of::<T>();
-    let p = unsafe {
-        if ptr.is_null() {
-            allocate(cx, bytes, 8, false)?
-        } else {
-            resize((*ptr).cast(), bytes)?
-        }
-    };
+    let p = unsafe { if ptr.is_null() { allocate(cx, bytes, 8, false)? } else { resize((*ptr).cast(), bytes)? } };
     *ptr = p.cast();
     *cap = new_cap;
     Ok(())
@@ -239,12 +220,7 @@ fn tie_add(t: &mut CSiftGTopK, r: TopRow) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn ties_put(
-    t: &mut CSiftGTopK,
-    values: *const u64,
-    isnull: *const bool,
-    total: u64,
-) -> Result<(), SiftError> {
+unsafe fn ties_put(t: &mut CSiftGTopK, values: *const u64, isnull: *const bool, total: u64) -> Result<(), SiftError> {
     unsafe {
         let (mut fresh, old) = (TopRow::default(), *t.rows);
         fill_row(t, &mut fresh, values, isnull, total)?;
@@ -275,8 +251,7 @@ unsafe fn ties_put(
 }
 fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
     unsafe {
-        let (s, ins, outs) =
-            sift_r3_gtopk_sort_begin(t.cx, t.desc.cast(), t.nitems, t.items.as_ptr(), t.k, t.ties)?;
+        let (s, ins, outs) = sift_r3_gtopk_sort_begin(t.cx, t.desc.cast(), t.nitems, t.items.as_ptr(), t.k, t.ties)?;
         (t.sort, t.in_slot, t.out_slot) = (s, ins.cast(), outs.cast());
         let put_to_sort = |t: &mut CSiftGTopK, r: TopRow| -> Result<(), SiftError> {
             check_interrupts()?;
@@ -288,10 +263,7 @@ fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
             put_to_sort(t, *t.tie.add(i))?;
         }
         ties_clear(t);
-        for (i, &r) in sift_pg_base::guard::opt_slice(t.rows, t.n as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &r) in sift_pg_base::guard::opt_slice(t.rows, t.n as usize).iter().enumerate() {
             put_to_sort(t, r)?;
             if i == 0 && t.n == t.k {
                 t.bar = r;
@@ -315,9 +287,7 @@ pub unsafe fn sift_rs_gtopk_new(
     ties: bool,
 ) -> Result<*mut CSiftGTopK, SiftError> {
     if k == 0 {
-        return Err(SiftError::invariant(
-            "a heap of the best groups keeps no group",
-        ));
+        return Err(SiftError::invariant("a heap of the best groups keeps no group"));
     }
     unsafe {
         let t_ptr = allocate(cx, size_of::<CSiftGTopK>(), 8, true)?.cast::<CSiftGTopK>();
@@ -347,14 +317,7 @@ pub(crate) fn wants_candidate(
         let pos = t.items[i as usize].pos as usize;
         let (v, null) = value(pos)?;
         let cmp = unsafe {
-            sift_r3_gtopk_cmp_item(
-                t.ssup.cast(),
-                i,
-                v,
-                null,
-                *worst.values.add(pos),
-                *worst.isnull.add(pos),
-            )?
+            sift_r3_gtopk_cmp_item(t.ssup.cast(), i, v, null, *worst.values.add(pos), *worst.isnull.add(pos))?
         };
         if cmp != 0 {
             return Ok(cmp < 0);
@@ -405,28 +368,16 @@ pub unsafe fn sift_rs_gtopk_wants(
         })
     }
 }
-pub unsafe fn sift_rs_gtopk_put(
-    t: &mut CSiftGTopK,
-    values: *const u64,
-    isnull: *const bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_gtopk_put(t: &mut CSiftGTopK, values: *const u64, isnull: *const bool) -> Result<(), SiftError> {
     unsafe {
         let total = sift_r3_gtopk_row_bytes(t.desc, values, isnull)?;
-        let vcap = if t.sort.is_null() && t.n == t.k && !t.ties {
-            (*t.rows).vcap
-        } else {
-            0
-        };
+        let vcap = if t.sort.is_null() && t.n == t.k && !t.ties { (*t.rows).vcap } else { 0 };
         let new_row = t.n < t.k || t.ties;
-        let extra = if total > u64::from(vcap) {
-            u64::from(slot_cap(total) - vcap)
-        } else {
-            0
-        } + if new_row { tie_bytes(t) as u64 } else { 0 };
+        let extra = if total > u64::from(vcap) { u64::from(slot_cap(total) - vcap) } else { 0 }
+            + if new_row { tie_bytes(t) as u64 } else { 0 };
         let max_rows = (PG_MAX_ALLOC_SIZE / size_of::<TopRow>()) as u32;
         if t.sort.is_null()
-            && ((t.vbytes as u64) + u64::from(t.n) * (tie_bytes(t) as u64) + extra
-                > sift_r3_gtopk_work_budget()
+            && ((t.vbytes as u64) + u64::from(t.n) * (tie_bytes(t) as u64) + extra > sift_r3_gtopk_work_budget()
                 || t.n >= max_rows
                 || t.ntie >= max_rows)
         {
@@ -476,12 +427,7 @@ pub unsafe fn sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> 
     }
     Ok(())
 }
-pub unsafe fn sift_gtopk_worst(
-    t: &CSiftGTopK,
-    item: i32,
-    value: &mut u64,
-    isnull: &mut bool,
-) -> bool {
+pub unsafe fn sift_gtopk_worst(t: &CSiftGTopK, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
     unsafe {
         let Some(worst) = worst_row(t) else {
             return false;
@@ -495,19 +441,13 @@ pub unsafe fn sift_gtopk_worst(
 pub unsafe extern "C" fn sift_gtopk_count(t_ptr: *const CSiftGTopK) -> u32 {
     let t = unsafe { &*t_ptr };
     if !t.sort.is_null() {
-        let cap = if t.ties {
-            u64::from(u32::MAX)
-        } else {
-            u64::from(t.k)
-        };
+        let cap = if t.ties { u64::from(u32::MAX) } else { u64::from(t.k) };
         t.sorted.min(cap) as u32
     } else {
         t.n + t.ntie
     }
 }
-pub unsafe fn sift_rs_gtopk_next(
-    t_ptr: *mut CSiftGTopK,
-) -> Result<Option<(*const u64, *const bool)>, SiftError> {
+pub unsafe fn sift_rs_gtopk_next(t_ptr: *mut CSiftGTopK) -> Result<Option<(*const u64, *const bool)>, SiftError> {
     unsafe {
         let t = &mut *t_ptr;
         if t.at >= sift_gtopk_count(t_ptr) {
@@ -515,11 +455,8 @@ pub unsafe fn sift_rs_gtopk_next(
         }
         t.at += 1;
         if t.sort.is_null() {
-            let r = if t.at <= t.n {
-                &*t.rows.add((t.at - 1) as usize)
-            } else {
-                &*t.tie.add((t.at - 1 - t.n) as usize)
-            };
+            let r =
+                if t.at <= t.n { &*t.rows.add((t.at - 1) as usize) } else { &*t.tie.add((t.at - 1 - t.n) as usize) };
             return Ok(Some((r.values, r.isnull)));
         }
         let (vals, nulls) = sift_r3_gtopk_sort_next(t.sort, t.out_slot.cast())?;
@@ -529,12 +466,7 @@ pub unsafe fn sift_rs_gtopk_next(
             fill_row(t, &mut bar, vals, nulls, total)?;
             t.bar = bar;
         } else if t.ties && t.at > t.k {
-            let probe = TopRow {
-                values: vals.cast_mut(),
-                isnull: nulls.cast_mut(),
-                vbuf: ptr::null_mut(),
-                vcap: 0,
-            };
+            let probe = TopRow { values: vals.cast_mut(), isnull: nulls.cast_mut(), vbuf: ptr::null_mut(), vcap: 0 };
             let bar = t.bar;
             if rows_cmp(t, &probe, &bar)? > 0 {
                 t.sorted = u64::from(t.at - 1);

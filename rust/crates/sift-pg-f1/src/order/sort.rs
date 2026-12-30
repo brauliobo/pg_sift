@@ -1,6 +1,5 @@
 use crate::abi::bm::{
-    SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
-    sift_r3_si_init,
+    SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_si_init,
 };
 use crate::common::{host_out, zero_si};
 use crate::core::SiftColBatchC;
@@ -58,9 +57,8 @@ pub struct SiftColSorterRust {
 }
 use crate::leaf::segment_callbacks::{
     sift_r3_sort_pg_begin, sift_r3_sort_pg_drop, sift_r3_sort_pg_next, sift_r3_sort_pg_pack_len,
-    sift_r3_sort_pg_perform, sift_r3_sort_pg_put_tuple, sift_r3_sort_pg_ts_begin,
-    sift_r3_sort_pg_ts_end, sift_r3_sort_read_keys, sift_r3_sort_row_init,
-    sift_r3_sort_row_scope_patch, sift_r3_sort_spill_gate,
+    sift_r3_sort_pg_perform, sift_r3_sort_pg_put_tuple, sift_r3_sort_pg_ts_begin, sift_r3_sort_pg_ts_end,
+    sift_r3_sort_read_keys, sift_r3_sort_row_init, sift_r3_sort_row_scope_patch, sift_r3_sort_spill_gate,
 };
 use crate::root::rowfile::order_rowfile_create as sift_r3_rowfile_create;
 use crate::root::rowfile::order_rowfile_get as sift_r3_rowfile_get;
@@ -100,16 +98,8 @@ unsafe fn build_row(
 ) -> SortKeysC {
     unsafe {
         let (br, mut k) = (&*b, SortKeysC::default());
-        k.ver[0] = if br.hasver {
-            *br.xmin.add(r as usize)
-        } else {
-            0
-        };
-        k.ver[1] = if br.hasver {
-            *br.cmin.add(r as usize)
-        } else {
-            0
-        };
+        k.ver[0] = if br.hasver { *br.xmin.add(r as usize) } else { 0 };
+        k.ver[1] = if br.hasver { *br.cmin.add(r as usize) } else { 0 };
         for i in 0..s.nleaf {
             let lf = s.leaf[i];
             let v = &*br.col.add(lf as usize);
@@ -117,19 +107,14 @@ unsafe fn build_row(
                 false
             } else {
                 (!kept.is_null() && !*kept.add(lf as usize))
-                    || (!v.nulls.is_null()
-                        && (*v.nulls.add((r / 64) as usize) >> (r % 64)) & 1 != 0)
+                    || (!v.nulls.is_null() && (*v.nulls.add((r / 64) as usize) >> (r % 64)) & 1 != 0)
             };
             k.isnull[i] = is_null;
             k.key[i] = if is_null {
                 0
             } else {
                 let def = &*(*s.schema).cols.add(lf as usize);
-                let raw = if lf == scope_leaf {
-                    key
-                } else {
-                    *v.key.add(r as usize)
-                };
+                let raw = if lf == scope_leaf { key } else { *v.key.add(r as usize) };
                 crun_key(def, raw)
             };
         }
@@ -158,12 +143,7 @@ pub(crate) unsafe fn colsort_begin_impl(
         })?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut c_void, SiftError> {
-            sift_pg_base::host_result!(sift_r3_mcxt_create(
-                cx,
-                c"sift_col merge sort row".as_ptr(),
-                true,
-                &mut rcx
-            ))?;
+            sift_pg_base::host_result!(sift_r3_mcxt_create(cx, c"sift_col merge sort row".as_ptr(), true, &mut rcx))?;
             pg_ts = sift_r3_sort_pg_begin(cx, nleaf, work_kb)?;
             let mut buf = zero_si();
             sift_r3_si_init(cx, &mut buf)?;
@@ -228,16 +208,7 @@ pub(crate) unsafe fn colsort_put_impl(
     b: *const SiftColBatchC,
     r: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        put_row(
-            &mut *ptr.cast::<SiftColSorterRust>(),
-            b,
-            r,
-            -1,
-            0,
-            ptr::null(),
-        )
-    }
+    unsafe { put_row(&mut *ptr.cast::<SiftColSorterRust>(), b, r, -1, 0, ptr::null()) }
 }
 pub unsafe fn colsort_done_impl(ptr: *mut SiftColSorterRust) -> Result<(), SiftError> {
     unsafe {
@@ -265,20 +236,10 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
         for _ in 0..nrows {
             let mut k = SortKeysC::default();
             let more = host_out(false, |more, eb| {
-                sift_r3_rowfile_get(
-                    rf,
-                    s.rcx,
-                    &mut s.in_row,
-                    &mut k.ver[0],
-                    &mut k.ver[1],
-                    more,
-                    eb,
-                )
+                sift_r3_rowfile_get(rf, s.rcx, &mut s.in_row, &mut k.ver[0], &mut k.ver[1], more, eb)
             })?;
             if !more {
-                return Err(SiftError::corrupt_data(
-                    "sift_col sort: the file of a key range ends before its rows",
-                ));
+                return Err(SiftError::corrupt_data("sift_col sort: the file of a key range ends before its rows"));
             }
             sift_r3_sort_read_keys(s.schema, s.leaf.as_ptr(), s.nleaf as i32, &s.in_row, &mut k);
             sift_r3_sort_pg_put_tuple(s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf)?;
@@ -295,10 +256,7 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
         sift_r3_sort_pg_perform(s.pg_ts.cast(), 0)
     }
 }
-pub(crate) unsafe fn colsort_next_impl(
-    ptr: *mut SiftColSorterRust,
-    b: *mut SiftColBatchC,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn colsort_next_impl(ptr: *mut SiftColSorterRust, b: *mut SiftColBatchC) -> Result<bool, SiftError> {
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         loop {
@@ -356,16 +314,7 @@ pub(crate) unsafe fn sift_rs_colsort_put_scoped(
     key: i64,
     kept: *const bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        put_row(
-            &mut *s.cast::<SiftColSorterRust>(),
-            b,
-            r,
-            scope_leaf,
-            key,
-            kept,
-        )
-    }
+    unsafe { put_row(&mut *s.cast::<SiftColSorterRust>(), b, r, scope_leaf, key, kept) }
 }
 pub unsafe fn sift_rs_colsort_sample_put_scoped(
     ptr: *mut SiftColSorterRust,
@@ -388,27 +337,22 @@ pub unsafe fn sift_rs_colsort_sample_put_scoped(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_colsort_sample_end(
-    ptr: *mut SiftColSorterRust,
-    entries: u64,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_colsort_sample_end(ptr: *mut SiftColSorterRust, entries: u64) -> Result<(), SiftError> {
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         if s.sampled > 0 {
             let work = f64::from(s.work_kb) * 1024.0;
             let need = (entries as f64) * ((s.sample_bytes as f64) / (s.sampled as f64));
             if need * RANGE_SLACK > work {
-                let cap_nr = RANGE_MAX
-                    .min(work / ((BLCKSZ as f64) + 2.0 * (SIFT_ROWFILE_BLOCK_MIN as f64)))
-                    / 2.0;
+                let cap_nr = RANGE_MAX.min(work / ((BLCKSZ as f64) + 2.0 * (SIFT_ROWFILE_BLOCK_MIN as f64))) / 2.0;
                 let nr = (RANGE_SLACK * need / work).ceil().min(cap_nr.max(2.0)) as usize;
                 if s.sample.len() >= nr * 8 {
                     s.sample.sort_unstable();
                     let bounds = cut_ranges(&s.sample, nr);
                     let n_ranges = bounds.len() + 1;
                     if n_ranges >= 2 {
-                        let block = ((work as usize) / (n_ranges * 2))
-                            .clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
+                        let block =
+                            ((work as usize) / (n_ranges * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
                         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
                         let mut scratch = Box::new(zero_si());
                         let mut files = Vec::with_capacity(n_ranges);
@@ -416,14 +360,7 @@ pub unsafe fn sift_rs_colsort_sample_end(
                             sift_r3_si_init(s.cx, scratch.as_mut())?;
                             for _ in 0..n_ranges {
                                 let rf: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-                                    sift_r3_rowfile_create(
-                                        s.cx,
-                                        s.schema,
-                                        scratch.as_mut(),
-                                        block,
-                                        output,
-                                        err,
-                                    )
+                                    sift_r3_rowfile_create(s.cx, s.schema, scratch.as_mut(), block, output, err)
                                 })?;
                                 files.push(rf);
                             }
@@ -432,13 +369,8 @@ pub unsafe fn sift_rs_colsort_sample_end(
                         drop(_old_mcxt);
                         mk_res?;
                         sift_r3_sort_pg_ts_end(s.pg_ts, false)?;
-                        s.ranges = Some(SortRanges {
-                            bounds,
-                            files,
-                            rows: vec![0u64; n_ranges],
-                            next: 0,
-                            _scratch: scratch,
-                        });
+                        s.ranges =
+                            Some(SortRanges { bounds, files, rows: vec![0u64; n_ranges], next: 0, _scratch: scratch });
                     }
                 }
             }

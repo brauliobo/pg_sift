@@ -42,11 +42,7 @@ pub(crate) fn sift_rs_f1_relcache_lookup(
     has_amcache: bool,
     tick: u64,
 ) -> Option<*mut HostTableState> {
-    F1_REL_CACHE.with(|c| {
-        c.borrow_mut()
-            .cache
-            .lookup_or_retire(relid, relnumber, has_amcache, tick)
-    })
+    F1_REL_CACHE.with(|c| c.borrow_mut().cache.lookup_or_retire(relid, relnumber, has_amcache, tick))
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_install(
@@ -57,9 +53,7 @@ pub(crate) fn sift_rs_f1_relcache_install(
     cxt: *mut HostMemCtx,
 ) {
     F1_REL_CACHE.with(|c| {
-        c.borrow_mut()
-            .cache
-            .install(relid, relnumber, tick, st, cxt);
+        c.borrow_mut().cache.install(relid, relnumber, tick, st, cxt);
     });
 }
 #[cfg(feature = "host-pg")]
@@ -96,19 +90,11 @@ pub(crate) fn sift_rs_f1_relcache_pop_keep() -> Option<*mut HostTableState> {
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_oldest() -> u64 {
-    F1_REL_CACHE.with(|c| {
-        c.borrow()
-            .cache
-            .oldest_evictable_tick(|t| crate::host::sift_cache_used_in_xact(t))
-    })
+    F1_REL_CACHE.with(|c| c.borrow().cache.oldest_evictable_tick(|t| crate::host::sift_cache_used_in_xact(t)))
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_evict() -> Option<*mut HostMemCtx> {
-    F1_REL_CACHE.with(|c| {
-        c.borrow_mut()
-            .cache
-            .evict_oldest(|t| crate::host::sift_cache_used_in_xact(t))
-    })
+    F1_REL_CACHE.with(|c| c.borrow_mut().cache.evict_oldest(|t| crate::host::sift_cache_used_in_xact(t)))
 }
 pub unsafe fn sift_rs_f1_tbl_page_rec(
     page: *const u8,
@@ -120,9 +106,7 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
     unsafe {
         let _f = || {
             if rec_out.is_null() {
-                return Err(SiftError::invalid(
-                    "sift_rs_f1_tbl_page_rec: rec_out must not be null",
-                ));
+                return Err(SiftError::invalid("sift_rs_f1_tbl_page_rec: rec_out must not be null"));
             }
             *rec_out = ptr::null();
             if page.is_null() {
@@ -137,12 +121,7 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_f1_vers_rowver(
-    vp: *const CSiftTblVerPage,
-    off: u32,
-    xmin_out: &mut u32,
-    cmin_out: &mut u32,
-) {
+pub unsafe fn sift_rs_f1_vers_rowver(vp: *const CSiftTblVerPage, off: u32, xmin_out: &mut u32, cmin_out: &mut u32) {
     unsafe {
         *xmin_out = 0;
         *cmin_out = 0;

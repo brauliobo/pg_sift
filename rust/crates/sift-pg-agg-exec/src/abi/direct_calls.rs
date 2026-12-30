@@ -21,6 +21,6 @@ pub(crate) use crate::spill::group::{group_keys_put, group_keys_take};
 pub(crate) use crate::spill::group_ops::native_group_spill_if_over as group_spill_if_over;
 pub(crate) use crate::topn::topk_run::sift_rs_topk_run_offer_groups as sift_agg_topk_run_offer_groups;
 pub(crate) use crate::topn::topk_run::{
-    sift_rs_topk_run_finish as sift_agg_topk_run_finish,
-    sift_rs_topk_run_new as sift_agg_topk_run_new, sift_rs_topk_run_next as sift_agg_topk_run_next,
+    sift_rs_topk_run_finish as sift_agg_topk_run_finish, sift_rs_topk_run_new as sift_agg_topk_run_new,
+    sift_rs_topk_run_next as sift_agg_topk_run_next,
 };

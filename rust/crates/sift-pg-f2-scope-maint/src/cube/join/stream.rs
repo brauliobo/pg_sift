@@ -25,11 +25,7 @@ unsafe fn coalesce_run(
         let mut cbloom: *mut c_char = ptr::null_mut();
         let (mut cbloom_len, mut cbloom_members, mut sum_members) = (0u32, 0u64, 0u64);
         let l1_meas = (spec_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-        let l1_sh = if l1_meas {
-            meas_only_shape(spec_shape)
-        } else {
-            spec_shape
-        };
+        let l1_sh = if l1_meas { meas_only_shape(spec_shape) } else { spec_shape };
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut c_all = SiftScopeCubeAccC::default();
         scube_init_inner(&raw mut c_all, l1_sh)?;
@@ -85,11 +81,7 @@ unsafe fn coalesce_run(
                 if l1_meas { ptr::null_mut() } else { all },
                 if l1_meas { ptr::null_mut() } else { months },
                 if l1_meas { ptr::null_mut() } else { l2_days },
-                if l1_meas {
-                    ptr::null_mut()
-                } else {
-                    &mut rec.excl
-                },
+                if l1_meas { ptr::null_mut() } else { &mut rec.excl },
                 l1_sh,
                 &raw mut c_all,
                 &raw mut c_months,
@@ -106,28 +98,15 @@ unsafe fn coalesce_run(
                 continue;
             }
             if k + 1 < ns.len() && ns[k].part_id == ns[k + 1].part_id {
-                let amem = if mode == SIFT_COAL_MEM_EXACT {
-                    u64::from(ncmembers)
-                } else {
-                    cbloom_members
-                };
-                let meta_ok =
-                    sift_join_coalescible_state(mode, nrefs, cbloom_len, amem, &ns[k + 1].nd);
-                let bloom_chk = !meta_ok
-                    && sift_join_bloom_pair_candidate(mode, nrefs, cbloom_len, &ns[k + 1].nd);
+                let amem = if mode == SIFT_COAL_MEM_EXACT { u64::from(ncmembers) } else { cbloom_members };
+                let meta_ok = sift_join_coalescible_state(mode, nrefs, cbloom_len, amem, &ns[k + 1].nd);
+                let bloom_chk = !meta_ok && sift_join_bloom_pair_candidate(mode, nrefs, cbloom_len, &ns[k + 1].nd);
                 if meta_ok || bloom_chk {
-                    status = load_node(
-                        next,
-                        &ns[k + 1],
-                        &src[ns[k + 1].origin as usize],
-                        true,
-                        remap,
-                    );
+                    status = load_node(next, &ns[k + 1], &src[ns[k + 1].origin as usize], true, remap);
                     if !status.is_ok() {
                         break;
                     }
-                    let mut fits = refs[(nrefs - 1) as usize].global_granule_idx
-                        < next.refs[0].global_granule_idx;
+                    let mut fits = refs[(nrefs - 1) as usize].global_granule_idx < next.refs[0].global_granule_idx;
                     if fits && !meta_ok {
                         let mut bfits = false;
                         status = sift_rs_f2a_join_bloom_union_fits(
@@ -161,11 +140,7 @@ unsafe fn coalesce_run(
                 {
                     let ex = &*c_excl;
                     (
-                        if ex.all.row_count > 0 {
-                            ptr::from_ref(&ex.all)
-                        } else {
-                            ptr::null()
-                        },
+                        if ex.all.row_count > 0 { ptr::from_ref(&ex.all) } else { ptr::null() },
                         ptr::from_ref(&ex.months),
                         ptr::from_ref(&ex.days),
                     )
@@ -244,11 +219,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             &mut spec_legacy_f2,
         );
         let l1_meas = (spec_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-        let src = if nsrc == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(src_ptr, nsrc as usize)
-        };
+        let src = if nsrc == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(src_ptr, nsrc as usize) };
         let mut cap = 1usize;
         for s in src {
             if !s.root.is_null() {
@@ -271,35 +242,23 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 let mut stored = SiftScopeL1NodeC::default();
                 sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut stored)?;
                 let nd = if !s.patched_nodes.is_null() {
-                    let pn =
-                        &sift_pg_base::guard::opt_slice(s.patched_nodes, (rr.l1_count) as usize)
-                            [i as usize];
+                    let pn = &sift_pg_base::guard::opt_slice(s.patched_nodes, (rr.l1_count) as usize)[i as usize];
                     if !pn.block.is_null() { pn.node } else { stored }
                 } else {
                     stored
                 };
                 let mut pid = 0u64;
                 sift_rs_f2a_scope_node_part_id(s.meta, &stored, &mut pid)?;
-                ns.push(NodeSrc {
-                    meta: s.meta,
-                    nd,
-                    origin: si as u32,
-                    idx: i,
-                    part_id: pid,
-                });
+                ns.push(NodeSrc { meta: s.meta, nd, origin: si as u32, idx: i, part_id: pid });
             }
         }
         if ns.is_empty() {
             return Ok(());
         }
         sift_host::sort::sort_unstable_by(&mut ns[..], &mut |a, b| {
-            a.nd.member_lo
-                .cmp(&b.nd.member_lo)
-                .then_with(|| a.origin.cmp(&b.origin))
-                .then_with(|| a.idx.cmp(&b.idx))
+            a.nd.member_lo.cmp(&b.nd.member_lo).then_with(|| a.origin.cmp(&b.origin)).then_with(|| a.idx.cmp(&b.idx))
         });
-        let src0_part_aligned =
-            !src[0].meta.is_null() && ((*src[0].meta).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0;
+        let src0_part_aligned = !src[0].meta.is_null() && ((*src[0].meta).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0;
         let part_local = sift_f2_cube::part_local::compute_part_local(
             allow_part_local,
             l1_meas,
@@ -309,9 +268,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         );
         let clean_part_local_meta = if part_local
             && (spec_flags & SIFT_SMETA_DUAL_EXCL) == 0
-            && src
-                .iter()
-                .all(|s| s.root.is_null() || (s.dirty_node.is_null() && s.kept_cube.is_null()))
+            && src.iter().all(|s| s.root.is_null() || (s.dirty_node.is_null() && s.kept_cube.is_null()))
         {
             sift_f2_cube::part_local::fold_part_local_roots(
                 src.iter().filter(|s| !s.root.is_null()).map(|s| {
@@ -341,8 +298,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut rec: SiftKeyRecC = FromZeros::new_zeroed();
         let rec = &mut rec;
         if spec_time_leaf >= 0 && !part_local {
-            rec.l2_days =
-                palloc(size_of::<SiftScopeDayTableC>(), true).cast::<SiftScopeDayTableC>();
+            rec.l2_days = palloc(size_of::<SiftScopeDayTableC>(), true).cast::<SiftScopeDayTableC>();
             sift_sday_init(rec.l2_days);
         }
         let mut status: Result<(), sift_host::SiftError> = Ok(());
@@ -372,8 +328,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             }
             let s = &src[ns[i].origin as usize];
             let patched = !s.patched_nodes.is_null() && {
-                !sift_pg_base::guard::opt_slice(s.patched_nodes, (&*s.root).l1_count as usize)
-                    [ns[i].idx as usize]
+                !sift_pg_base::guard::opt_slice(s.patched_nodes, (&*s.root).l1_count as usize)[ns[i].idx as usize]
                     .block
                     .is_null()
             };
@@ -409,18 +364,11 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 if !status.is_ok() {
                     break;
                 }
-                status = load_node(
-                    &mut next,
-                    &ns[i + 1],
-                    &src[ns[i + 1].origin as usize],
-                    true,
-                    remap,
-                );
+                status = load_node(&mut next, &ns[i + 1], &src[ns[i + 1].origin as usize], true, remap);
                 if !status.is_ok() {
                     break;
                 }
-                let ord_ok = cur.refs[(cur.nrefs - 1) as usize].global_granule_idx
-                    < next.refs[0].global_granule_idx;
+                let ord_ok = cur.refs[(cur.nrefs - 1) as usize].global_granule_idx < next.refs[0].global_granule_idx;
                 if ord_ok && !can_coal {
                     let mut bfit = false;
                     status = sift_rs_f2a_join_bloom_nodes_fit(
@@ -507,11 +455,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             members += u64::from(nr.node.member_count);
         }
         if status.is_ok() && !rec.excl.is_null() {
-            status = sift_rs_f2a_syear_from_months(
-                &mut (&mut *rec.excl).years,
-                spec_shape,
-                &(&*rec.excl).months,
-            );
+            status = sift_rs_f2a_syear_from_months(&mut (&mut *rec.excl).years, spec_shape, &(&*rec.excl).months);
         }
         if status.is_ok() {
             let (all_r, mo_r) = ((&all), &months);
@@ -523,12 +467,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 rec.root.time_min = if meta.has_time { meta.time_min } else { 0 };
                 rec.root.time_max = if meta.has_time { meta.time_max } else { 0 };
                 if spec_time_leaf >= 0 {
-                    rec.root.flags |= SIFT_L2_NULL_TIME_KNOWN
-                        | if meta.has_null_time {
-                            SIFT_L2_HAS_NULL_TIME
-                        } else {
-                            0
-                        };
+                    rec.root.flags |=
+                        SIFT_L2_NULL_TIME_KNOWN | if meta.has_null_time { SIFT_L2_HAS_NULL_TIME } else { 0 };
                 }
             } else {
                 rec.root.row_count = all_r.row_count;
@@ -536,8 +476,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 rec.root.time_max = if all_r.has_time { all_r.time_max } else { 0 };
                 if spec_time_leaf >= 0 {
                     let covers = sift_scope_months_cover(&*mo_r, all_r.row_count);
-                    rec.root.flags |=
-                        SIFT_L2_NULL_TIME_KNOWN | if covers { 0 } else { SIFT_L2_HAS_NULL_TIME };
+                    rec.root.flags |= SIFT_L2_NULL_TIME_KNOWN | if covers { 0 } else { SIFT_L2_HAS_NULL_TIME };
                 }
             }
             if out_nnodes == 1 {
@@ -553,21 +492,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             } else {
                 let top2_min = ext_top2_key_min(all_r.row_count);
                 let data = palloc(1024, false).cast::<c_char>();
-                let mut l2 = StringInfoDataC {
-                    data,
-                    len: 0,
-                    maxlen: 1024,
-                    cursor: 0,
-                };
+                let mut l2 = StringInfoDataC { data, len: 0, maxlen: 1024, cursor: 0 };
                 let opt = sift_emit_stream_opt(st);
-                status = sift_rs_f2a_l2_block_ex(
-                    &mut l2,
-                    &mut rec.root,
-                    &raw const all,
-                    &raw const months,
-                    opt,
-                    top2_min,
-                );
+                status =
+                    sift_rs_f2a_l2_block_ex(&mut l2, &mut rec.root, &raw const all, &raw const months, opt, top2_min);
                 if status.is_ok() {
                     rec.l2block = l2.data;
                     rec.l2block_len = l2.len as u32;
@@ -586,8 +514,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 status = join_monthmap(src, &ns, mo_r.n, rec);
             }
             if status.is_ok() && !part_local && mo_r.n > 1 {
-                rec.l2_years =
-                    palloc(size_of::<SiftScopeYearTableC>(), true).cast::<SiftScopeYearTableC>();
+                rec.l2_years = palloc(size_of::<SiftScopeYearTableC>(), true).cast::<SiftScopeYearTableC>();
                 status = sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, &raw const months);
             }
             if status.is_ok() {

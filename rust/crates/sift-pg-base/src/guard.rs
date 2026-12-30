@@ -87,9 +87,7 @@ where
 {
     unsafe fn invoke<F: FnOnce() -> Result<(), SiftError>>(data: *mut u8) -> Result<(), SiftError> {
         // SAFETY: `data` points to an initialized, aligned `ManuallyDrop<F>` invoked at most once.
-        let func = unsafe {
-            core::mem::ManuallyDrop::take(&mut *data.cast::<core::mem::ManuallyDrop<F>>())
-        };
+        let func = unsafe { core::mem::ManuallyDrop::take(&mut *data.cast::<core::mem::ManuallyDrop<F>>()) };
         func()
     }
     let mut f = core::mem::ManuallyDrop::new(f);
@@ -98,11 +96,7 @@ where
 }
 
 /// C function that calls `tramp(arg)` inside a `PG_TRY()` frame and stores a PostgreSQL error in `err`.
-pub type TryEntry = unsafe extern "C" fn(
-    tramp: HostCallback,
-    arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+pub type TryEntry = unsafe extern "C" fn(tramp: HostCallback, arg: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 
 /// Runs `f` through the C try frame `enter`. A panic in `f` unwinds and drops its values below the
 /// `extern "C"` boundary, `enter` returns normally, and the panic becomes [`SiftStatus::ErrPanic`] in `err`.
@@ -123,17 +117,11 @@ pub unsafe fn try_in_frame<T, F: FnOnce() -> T>(
         // SAFETY: `arg` is the `Call<T, F>` on the stack of `try_in_frame`, which outlives `enter`.
         unsafe {
             Callback::<Call<T, F>>::invoke(arg, |call| {
-                call.out = call
-                    .func
-                    .take()
-                    .map(|func| panic::catch_unwind(AssertUnwindSafe(func)));
+                call.out = call.func.take().map(|func| panic::catch_unwind(AssertUnwindSafe(func)));
             });
         }
     }
-    let mut call = Call {
-        func: Some(f),
-        out: None,
-    };
+    let mut call = Call { func: Some(f), out: None };
     // SAFETY: `tramp::<T, F>` matches `call`, and the caller upholds the contracts of `enter` and `err`.
     unsafe {
         let st = enter(tramp::<T, F>, Callback::new(&mut call).as_arg(), err);
@@ -317,10 +305,7 @@ pub fn check_status(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
 /// # Safety
 /// `err_out` must be null or a valid, writable, properly aligned `*mut SiftErrBuf`.
 #[inline]
-pub unsafe fn result_to_status(
-    err_out: *mut SiftErrBuf,
-    res: Result<(), SiftError>,
-) -> SiftStatus {
+pub unsafe fn result_to_status(err_out: *mut SiftErrBuf, res: Result<(), SiftError>) -> SiftStatus {
     match res {
         Ok(()) => SiftStatus::Ok,
         // SAFETY: caller upholds `err_out` contract.
@@ -335,11 +320,7 @@ pub unsafe fn result_to_status(
 /// - `out` must be null or a valid, aligned, writable pointer to `T`.
 /// - `err_out` must be null or a valid, writable, properly aligned `*mut SiftErrBuf`.
 #[inline]
-pub unsafe fn status_out<T>(
-    res: Result<T, SiftError>,
-    out: *mut T,
-    err_out: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn status_out<T>(res: Result<T, SiftError>, out: *mut T, err_out: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: caller upholds `out` and `err_out` contracts; `write_opt` checks null & alignment.
     unsafe {
         match res {
@@ -358,10 +339,7 @@ pub use crate::pg::error::check_interrupts;
 /// `err_out` must be null or a valid, writable `SiftErrBuf`.
 #[cold]
 #[inline(never)]
-pub(crate) unsafe fn report_panic(
-    err_out: *mut SiftErrBuf,
-    _payload: Box<dyn Any + Send>,
-) -> SiftStatus {
+pub(crate) unsafe fn report_panic(err_out: *mut SiftErrBuf, _payload: Box<dyn Any + Send>) -> SiftStatus {
     LAST_PANIC.with(|cell| {
         let borrow = cell.try_borrow().ok();
         let text = match borrow.as_deref() {
@@ -381,10 +359,9 @@ pub(crate) unsafe fn report_panic(
 #[inline(never)]
 pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     match st {
-        SiftStatus::ErrArenaFull => SiftError::new(sift_host::SiftErrorKind::ArenaFull {
-            requested: eb.arg0,
-            remaining: eb.arg1,
-        }),
+        SiftStatus::ErrArenaFull => {
+            SiftError::new(sift_host::SiftErrorKind::ArenaFull { requested: eb.arg0, remaining: eb.arg1 })
+        }
         _ => SiftError::from_err_buf(st, eb),
     }
 }
@@ -431,10 +408,7 @@ struct HostErrPool {
 
 impl HostErrPool {
     const fn new() -> Self {
-        Self {
-            depth: Cell::new(0),
-            bufs: [const { UnsafeCell::new(SiftErrBuf::zero()) }; HOST_ERR_POOL_DEPTH],
-        }
+        Self { depth: Cell::new(0), bufs: [const { UnsafeCell::new(SiftErrBuf::zero()) }; HOST_ERR_POOL_DEPTH] }
     }
 }
 
@@ -460,20 +434,14 @@ fn alloc_overflow_err_buf() -> Box<SiftErrBuf> {
 
 /// For pointer outputs, assign through `*out = ptr` to update the slot.
 #[inline]
-pub fn result_out<T>(
-    mut out: T,
-    f: impl FnOnce(&mut T) -> Result<(), SiftError>,
-) -> Result<T, SiftError> {
+pub fn result_out<T>(mut out: T, f: impl FnOnce(&mut T) -> Result<(), SiftError>) -> Result<T, SiftError> {
     f(&mut out)?;
     Ok(out)
 }
 
 /// For pointer outputs, pass `out` directly to a `*mut *mut T` parameter.
 #[inline]
-pub fn host_out<T>(
-    mut output: T,
-    call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
-) -> Result<T, SiftError> {
+pub fn host_out<T>(mut output: T, call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus) -> Result<T, SiftError> {
     call_host(|err| call(&mut output, err))?;
     Ok(output)
 }
@@ -604,11 +572,7 @@ fn host_try_err_and_clear(st: SiftStatus, eb: &mut SiftErrBuf) -> SiftError {
 unsafe fn release_overflow_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
     // SAFETY: `eb` was allocated via `Box::into_raw(alloc_overflow_err_buf())`.
     let eb = unsafe { Box::from_raw(eb) };
-    if st.is_ok() {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, &eb))
-    }
+    if st.is_ok() { Ok(()) } else { Err(err_from_buf(st, &eb)) }
 }
 
 impl HostErrPool {
@@ -674,10 +638,7 @@ impl HostErrPool {
 /// `err_out` must be null or a valid, writable `SiftErrBuf`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn run_host_try(
-    err_out: *mut SiftErrBuf,
-    f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
-) -> SiftStatus {
+pub unsafe fn run_host_try(err_out: *mut SiftErrBuf, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> SiftStatus {
     // SAFETY: caller upholds `err_out` contract.
     unsafe { run_ffi(err_out, || call_host(f)) }
 }
@@ -700,10 +661,7 @@ fn missing_cb_err(name: &'static str) -> SiftError {
 #[inline(never)]
 pub fn diverge_abort(context: &'static str) -> ! {
     use std::io::Write;
-    let _ = writeln!(
-        std::io::stderr(),
-        "sift fatal: diverging call `{context}` returned unexpectedly"
-    );
+    let _ = writeln!(std::io::stderr(), "sift fatal: diverging call `{context}` returned unexpectedly");
     std::process::abort()
 }
 
@@ -775,8 +733,7 @@ pub unsafe fn write_cstr(dst: *mut u8, src: &[u8]) {
     }
     // SAFETY: `dst` is non-null, `total <= isize::MAX`, and the caller supplies
     // storage for both the bytes and terminator.
-    let slots =
-        unsafe { core::slice::from_raw_parts_mut(dst.cast::<core::mem::MaybeUninit<u8>>(), total) };
+    let slots = unsafe { core::slice::from_raw_parts_mut(dst.cast::<core::mem::MaybeUninit<u8>>(), total) };
     for (slot, byte) in slots.iter_mut().zip(src.iter().copied().chain([0])) {
         slot.write(byte);
     }
@@ -844,12 +801,7 @@ pub unsafe fn cstr_or_empty<'a>(ptr: *const c_char) -> &'a str {
 /// # Safety
 /// `out_ptr`, `out_len`, and `out_cap` must be valid writable pointers.
 #[inline]
-pub unsafe fn export_vec_parts(
-    mut buf: Vec<u8>,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
-) {
+pub unsafe fn export_vec_parts(mut buf: Vec<u8>, out_ptr: *mut *mut u8, out_len: *mut usize, out_cap: *mut usize) {
     let mut ptr = core::ptr::null_mut();
     let mut len = 0usize;
     let mut cap = 0usize;
@@ -902,12 +854,7 @@ pub fn read_le_u64(b: &[u8], off: usize) -> u64 {
 }
 
 /// Rate-limits per-relation warnings in a small fixed LRU slot table.
-pub fn warn_due_in_slots(
-    slots: &mut [(u32, i64)],
-    relid: u32,
-    now_us: i64,
-    interval_us: i64,
-) -> bool {
+pub fn warn_due_in_slots(slots: &mut [(u32, i64)], relid: u32, now_us: i64, interval_us: i64) -> bool {
     if slots.is_empty() {
         return true;
     }
@@ -973,10 +920,7 @@ macro_rules! ffi_guard {
 /// `$fallback` if a panic occurs so unwinding never crosses `extern "C"`.
 #[macro_export]
 macro_rules! ffi_catch_or {
-    ($fallback:expr, $body:expr) => {{
-        ::std::panic::catch_unwind(::core::panic::AssertUnwindSafe(|| $body))
-            .unwrap_or_else(|_| $fallback)
-    }};
+    ($fallback:expr, $body:expr) => {{ ::std::panic::catch_unwind(::core::panic::AssertUnwindSafe(|| $body)).unwrap_or_else(|_| $fallback) }};
 }
 
 /// Stably compact a host buffer and return the length of its retained prefix.

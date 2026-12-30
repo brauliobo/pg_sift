@@ -1,12 +1,11 @@
 use super::*;
 use core::ffi::c_void;
 pub(crate) use sift_plan_ir::pg_ext_types::{
-    ApAggregate, ApAttrType, ApClass, ApColumnStats, ApConstant, ApConstraint, ApDisabled,
-    ApDouble, ApEqualityOperator, ApEvalValue, ApExpressionInfo, ApHashOperators, ApIndex,
-    ApInteger, ApIntervalBounds, ApJoinSupport, ApJsonSizes, ApNumericKey, ApPageCosts, ApPathArgs,
-    ApPathNext, ApPathPrefix, ApProcedure, ApQualCost, ApRangeBounds, ApRangeDates, ApRecordValue,
-    ApRestrictionStats, ApSortCost, ApSortOperators, ApTimestampBounds, ApTransaction,
-    ApTypeLayout, ApVariableRange,
+    ApAggregate, ApAttrType, ApClass, ApColumnStats, ApConstant, ApConstraint, ApDisabled, ApDouble,
+    ApEqualityOperator, ApEvalValue, ApExpressionInfo, ApHashOperators, ApIndex, ApInteger, ApIntervalBounds,
+    ApJoinSupport, ApJsonSizes, ApNumericKey, ApPageCosts, ApPathArgs, ApPathNext, ApPathPrefix, ApProcedure,
+    ApQualCost, ApRangeBounds, ApRangeDates, ApRecordValue, ApRestrictionStats, ApSortCost, ApSortOperators,
+    ApTimestampBounds, ApTransaction, ApTypeLayout, ApVariableRange,
 };
 pg_call!(expression_info, sift_ap_expression_info, (node: Ptr), ApExpressionInfo);
 pg_call!(type_layout, sift_ap_type_layout, (oid:u32), ApTypeLayout);
@@ -296,16 +295,11 @@ pub(crate) fn planner_rte(root: *mut c_void, index: u64) -> Result<*mut c_void, 
     if root.is_null() || index == 0 {
         return Ok(core::ptr::null_mut());
     }
-    let rtes =
-        fd_ptr(root.cast_const().cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY).cast::<*mut c_void>();
+    let rtes = fd_ptr(root.cast_const().cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY).cast::<*mut c_void>();
     if !rtes.is_null() {
         // SAFETY: `root` is a live `PlannerInfo`; bounds-checked against `simple_rel_array_size`.
         let sz = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) }.max(0) as u64;
-        return Ok(if index < sz {
-            unsafe { *rtes.add(index as usize) }
-        } else {
-            core::ptr::null_mut()
-        });
+        return Ok(if index < sz { unsafe { *rtes.add(index as usize) } } else { core::ptr::null_mut() });
     }
     let rtable = read::query_rtable(read::planner_parse(root));
     Ok(list_node(rtable, (index as i64) - 1).cast())
@@ -483,17 +477,11 @@ pub fn float8(value: f64) -> Result<u64, SiftError> {
     Ok(value.to_bits())
 }
 pub(crate) fn outer_first(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        crate::plan::host::inlines::sift_agg_join_hash_outer_first(path),
-    ))
+    Ok(u64::from(crate::plan::host::inlines::sift_agg_join_hash_outer_first(path)))
 }
 pub(crate) fn sorts_outer(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(path)?,
-    ))
+    Ok(u64::from(crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(path)?))
 }
 pub(crate) fn is_aggregate(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::pb::misc_plan::sift_is_agg_path(
-        path.cast(),
-    )))
+    Ok(u64::from(crate::plan::pb::misc_plan::sift_is_agg_path(path.cast())))
 }

@@ -5,9 +5,9 @@ use crate::common::{pg_alloc_in, pg_run_void};
 use crate::group::cube_approx::sift_agg_path_avg_needs_check;
 use crate::host::sift_agg_text_close;
 use crate::scan::direct::{
-    advance_partition, enter_sources, finish_group, finish_star, open_star, open_text_search,
-    parallel_scan_step, prepare_group, probe_path_averages, run_state, scan_context_create,
-    scan_context_delete, scan_source, shutdown_run, source_info, sweep_distinct,
+    advance_partition, enter_sources, finish_group, finish_star, open_star, open_text_search, parallel_scan_step,
+    prepare_group, probe_path_averages, run_state, scan_context_create, scan_context_delete, scan_source, shutdown_run,
+    source_info, sweep_distinct,
 };
 use crate::unnest::leaf::sift_agg_two_dim_deferred;
 use crate::unnest::plan::{
@@ -30,10 +30,7 @@ pub use crate::consts::SSO_SCAN;
 pub unsafe extern "C" fn exec_text_begin(st: *const c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: st.cast_mut(),
-            ..SiftCoreBArgs::default()
-        };
+        let mut a = SiftCoreBArgs { p0: st.cast_mut(), ..SiftCoreBArgs::default() };
         open_text_search(&mut a)?;
         out = a.p1;
         Ok(())
@@ -46,10 +43,7 @@ pub unsafe extern "C" fn exec_text_end(text: *mut c_void) {
     }
 }
 unsafe fn exec_star_finish_inner(st: *mut c_void) -> Result<(), SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: st,
-        ..SiftCoreBArgs::default()
-    };
+    let mut a = SiftCoreBArgs { p0: st, ..SiftCoreBArgs::default() };
     finish_star(&mut a)
 }
 pub unsafe extern "C" fn exec_star_finish(st: *mut c_void) {
@@ -65,10 +59,7 @@ unsafe fn rewrite_count_rows_spec(
         let aggs = pg_alloc_in::<CSiftAggCall>(cx, naggs, 0, false)?;
         *copy = *src;
         sift_pg_base::guard::copy_opt(src.agg, aggs, naggs);
-        sift_rs_exec_rewrite_count_rows(
-            opt_slice_mut(aggs, (*copy).naggs.max(0) as usize),
-            (*copy).naggs,
-        );
+        sift_rs_exec_rewrite_count_rows(opt_slice_mut(aggs, (*copy).naggs.max(0) as usize), (*copy).naggs);
         (*copy).agg = aggs;
         Ok(copy)
     }
@@ -80,11 +71,7 @@ unsafe fn agg_scan_source_inner(
     count_distinct: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut si = SiftCoreBArgs {
-            p0: st,
-            i0: i64::from(src_idx),
-            ..SiftCoreBArgs::default()
-        };
+        let mut si = SiftCoreBArgs { p0: st, i0: i64::from(src_idx), ..SiftCoreBArgs::default() };
         source_info(&mut si)?;
         let src_spec = si.p0.cast::<CSiftAggSpec>();
         let cpu_rows = si.p1;
@@ -100,8 +87,7 @@ unsafe fn agg_scan_source_inner(
         let scan_res: Result<(), SiftError> = (|| {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut eff_spec = src_spec;
-            let needs_rw =
-                !cpu_rows.is_null() || (count_distinct && sift_rs_exec_has_count_rows(src_spec));
+            let needs_rw = !cpu_rows.is_null() || (count_distinct && sift_rs_exec_has_count_rows(src_spec));
             if needs_rw {
                 let copy = if count_distinct {
                     rewrite_count_rows_spec(&*(src_spec), cx.cast())?
@@ -116,15 +102,7 @@ unsafe fn agg_scan_source_inner(
                 eff_spec = copy;
             }
             if !unnest && zone_is_null {
-                open_scan_run_inner(
-                    eff_spec,
-                    group,
-                    ops,
-                    estate,
-                    heap.cast(),
-                    index.cast(),
-                    stats,
-                )
+                open_scan_run_inner(eff_spec, group, ops, estate, heap.cast(), index.cast(), stats)
             } else {
                 let mut sa = SiftCoreBArgs {
                     p0: st,
@@ -142,15 +120,9 @@ unsafe fn agg_scan_source_inner(
         cleanup_res
     }
 }
-unsafe fn exec_agg_path_avgs_ok_inner(
-    st: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<bool, SiftError> {
+unsafe fn exec_agg_path_avgs_ok_inner(st: *mut c_void, snap: *mut sift_abi::HostSnap) -> Result<bool, SiftError> {
     unsafe {
-        let mut info = SiftCoreBArgs {
-            p0: st,
-            ..SiftCoreBArgs::default()
-        };
+        let mut info = SiftCoreBArgs { p0: st, ..SiftCoreBArgs::default() };
         run_state(&mut info)?;
         if info.b0 {
             return Ok(!info.b1);
@@ -162,11 +134,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
             if !safe {
                 break;
             }
-            let mut si = SiftCoreBArgs {
-                p0: st,
-                i0: i64::from(k),
-                ..SiftCoreBArgs::default()
-            };
+            let mut si = SiftCoreBArgs { p0: st, i0: i64::from(k), ..SiftCoreBArgs::default() };
             source_info(&mut si)?;
             let src_spec = si.p0.cast::<CSiftAggSpec>();
             let sp = &*src_spec;
@@ -194,8 +162,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
                 continue;
             }
             let mut probe: CSiftAggSpec = FromZeros::new_zeroed();
-            let mut aggs =
-                vec![<CSiftAggCall as FromZeros>::new_zeroed(); (2 * path_avgs.max(1)) as usize];
+            let mut aggs = vec![<CSiftAggCall as FromZeros>::new_zeroed(); (2 * path_avgs.max(1)) as usize];
             let n = sift_rs_exec_init_path_avg_probe(src_spec, &mut probe, aggs.as_mut_ptr());
             let nu = n.max(0) as usize;
             let mut nulls = vec![false; nu.max(1)];
@@ -218,20 +185,12 @@ unsafe fn exec_agg_path_avgs_ok_inner(
                 opt_slice(fvals.as_ptr(), n.max(0) as usize),
             );
         }
-        let mut set_a = SiftCoreBArgs {
-            p0: st,
-            b0: true,
-            b1: !safe,
-            ..SiftCoreBArgs::default()
-        };
+        let mut set_a = SiftCoreBArgs { p0: st, b0: true, b1: !safe, ..SiftCoreBArgs::default() };
         run_state(&mut set_a)?;
         Ok(safe)
     }
 }
-pub unsafe extern "C" fn exec_agg_path_avgs_ok(
-    st: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-) -> bool {
+pub unsafe extern "C" fn exec_agg_path_avgs_ok(st: *mut c_void, snap: *mut sift_abi::HostSnap) -> bool {
     let mut ok = false;
     pg_run_void(|| unsafe {
         ok = exec_agg_path_avgs_ok_inner(st, snap)?;
@@ -244,10 +203,7 @@ pub unsafe extern "C" fn exec_agg_use_postgres(st: *mut sift_abi::handles::SiftA
 }
 pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::HostSnap) {
     pg_run_void(|| unsafe {
-        let mut info = SiftCoreBArgs {
-            p0: st,
-            ..SiftCoreBArgs::default()
-        };
+        let mut info = SiftCoreBArgs { p0: st, ..SiftCoreBArgs::default() };
         run_state(&mut info)?;
         let orig_spec = info.p0.cast::<CSiftAggSpec>();
         let mut eff_spec = orig_spec;
@@ -258,27 +214,16 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
         let mut pass0 = SSO_DONE;
         let sp = &*orig_spec;
         if !sp.ext.is_null() && has_star {
-            let defer =
-                sift_agg_two_dim_deferred(orig_spec, if sources_nonnull { nsources } else { 0 });
-            let mut p0 = SiftCoreBArgs {
-                p0: st,
-                p1: snap.cast(),
-                i0: i64::from(defer),
-                b0: false,
-                ..SiftCoreBArgs::default()
-            };
+            let defer = sift_agg_two_dim_deferred(orig_spec, if sources_nonnull { nsources } else { 0 });
+            let mut p0 =
+                SiftCoreBArgs { p0: st, p1: snap.cast(), i0: i64::from(defer), b0: false, ..SiftCoreBArgs::default() };
             open_star(&mut p0)?;
             pass0 = p0.i0;
             if p0.b0 && sift_rs_exec_has_count_rows(orig_spec) {
                 eff_spec = rewrite_count_rows_spec(&*(orig_spec), gcx.cast())?;
             }
         }
-        let mut prep = SiftCoreBArgs {
-            p0: st,
-            p1: eff_spec.cast(),
-            p2: snap.cast(),
-            ..SiftCoreBArgs::default()
-        };
+        let mut prep = SiftCoreBArgs { p0: st, p1: eff_spec.cast(), p2: snap.cast(), ..SiftCoreBArgs::default() };
         prepare_group(&mut prep)?;
         let gpu_partial = prep.b0;
         if !sp.ext.is_null() {
@@ -296,12 +241,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
                             agg_scan_source_inner(st, k, snap, count_distinct)?;
                         }
                     }
-                    let mut nx = SiftCoreBArgs {
-                        p0: st,
-                        u0: pass,
-                        b0: true,
-                        ..SiftCoreBArgs::default()
-                    };
+                    let mut nx = SiftCoreBArgs { p0: st, u0: pass, b0: true, ..SiftCoreBArgs::default() };
                     open_star(&mut nx)?;
                     open = nx.i0;
                     pass += 1;
@@ -311,47 +251,30 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
         } else {
             let mut swept = false;
             if !sp.part_finish && !gpu_partial {
-                let mut sw = SiftCoreBArgs {
-                    p0: st,
-                    p1: snap.cast(),
-                    ..SiftCoreBArgs::default()
-                };
+                let mut sw = SiftCoreBArgs { p0: st, p1: snap.cast(), ..SiftCoreBArgs::default() };
                 sweep_distinct(&mut sw)?;
                 swept = sw.b0;
             }
             if !swept {
-                let limit = if sp.part_finish {
-                    nsources.min(1)
-                } else {
-                    nsources
-                };
+                let limit = if sp.part_finish { nsources.min(1) } else { nsources };
                 for k in 0..limit {
                     agg_scan_source_inner(st, k, snap, false)?;
                 }
             }
         }
-        let mut gf = SiftCoreBArgs {
-            p0: st,
-            ..SiftCoreBArgs::default()
-        };
+        let mut gf = SiftCoreBArgs { p0: st, ..SiftCoreBArgs::default() };
         finish_group(&mut gf)
     });
 }
 pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
     let mut ok = false;
     pg_run_void(|| unsafe {
-        let mut step = SiftCoreBArgs {
-            p0: st,
-            ..SiftCoreBArgs::default()
-        };
+        let mut step = SiftCoreBArgs { p0: st, ..SiftCoreBArgs::default() };
         let Some(_part_mcxt) = advance_partition(&mut step)? else {
             return Ok(());
         };
         let scan_res = agg_scan_source_inner(st, step.i0 as i32, step.p1.cast(), false);
-        let mut fin = SiftCoreBArgs {
-            p0: st,
-            ..SiftCoreBArgs::default()
-        };
+        let mut fin = SiftCoreBArgs { p0: st, ..SiftCoreBArgs::default() };
         let fin_res = finish_group(&mut fin);
         drop(_part_mcxt);
         scan_res?;
@@ -361,17 +284,9 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
     });
     ok
 }
-pub unsafe extern "C" fn exec_agg_enter_sources(
-    st: *mut c_void,
-    estate: *mut sift_abi::PgExecutorState,
-) {
+pub unsafe extern "C" fn exec_agg_enter_sources(st: *mut c_void, estate: *mut sift_abi::PgExecutorState) {
     pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: st,
-            p1: estate.cast(),
-            u0: 1,
-            ..SiftCoreBArgs::default()
-        };
+        let mut a = SiftCoreBArgs { p0: st, p1: estate.cast(), u0: 1, ..SiftCoreBArgs::default() };
         enter_sources(&mut a)
     });
 }
@@ -392,30 +307,15 @@ unsafe fn exec_agg_par_dispatch(
 ) {
     pg_run_void(|| unsafe {
         if kind == 2 {
-            let mut pre = SiftCoreBArgs {
-                p0: node.cast(),
-                u0: 4,
-                ..SiftCoreBArgs::default()
-            };
+            let mut pre = SiftCoreBArgs { p0: node.cast(), u0: 4, ..SiftCoreBArgs::default() };
             parallel_scan_step(&mut pre)?;
             if pre.b0 {
                 let ok = exec_agg_path_avgs_ok_inner(node.cast(), pre.p1.cast())?;
-                let mut set = SiftCoreBArgs {
-                    p0: node.cast(),
-                    u0: 5,
-                    b0: !ok,
-                    ..SiftCoreBArgs::default()
-                };
+                let mut set = SiftCoreBArgs { p0: node.cast(), u0: 5, b0: !ok, ..SiftCoreBArgs::default() };
                 parallel_scan_step(&mut set)?;
             }
         }
-        let mut a = SiftCoreBArgs {
-            p0: node.cast(),
-            p1: arg1,
-            p2: coordinate,
-            u0: kind,
-            ..SiftCoreBArgs::default()
-        };
+        let mut a = SiftCoreBArgs { p0: node.cast(), p1: arg1, p2: coordinate, u0: kind, ..SiftCoreBArgs::default() };
         parallel_scan_step(&mut a)
     });
 }
@@ -442,11 +342,7 @@ pub unsafe extern "C" fn exec_agg_par_worker(
 }
 pub unsafe extern "C" fn exec_agg_shutdown(node: *mut sift_abi::PgCustomScanState) {
     pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: node.cast(),
-            u0: 3,
-            ..SiftCoreBArgs::default()
-        };
+        let mut a = SiftCoreBArgs { p0: node.cast(), u0: 3, ..SiftCoreBArgs::default() };
         shutdown_run(&mut a)
     });
 }

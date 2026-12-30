@@ -13,9 +13,7 @@ pub const SIFT_MAGIC: u32 = 0x5349_4654;
 /// Format major version 2.
 pub const SIFT_FORMAT2_MAJOR: u16 = 2;
 /// Format minor constants (`2.0..2.5`).
-pub use sift_abi::format::{
-    SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
-};
+pub use sift_abi::format::{SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 /// Highest Format major 2 minor supported by this build.
 pub const SIFT_FORMAT2_MINOR: u16 = SIFT_F2_FMT_2_5;
 
@@ -326,9 +324,7 @@ pub(crate) fn sift_f2_check_caps_with_masks(
             "sift relation needs features this pg_sift does not have",
             "Install the pg_sift release that wrote the index.",
         )
-        .with_detail(format!(
-            "Required feature bits 0x{unknown_compat:x} are unknown."
-        )));
+        .with_detail(format!("Required feature bits 0x{unknown_compat:x} are unknown.")));
     }
     if for_write {
         let unknown_ro = ro_compat_flags & !known_ro_compat;
@@ -337,9 +333,7 @@ pub(crate) fn sift_f2_check_caps_with_masks(
                 "sift relation can be read but not written by this pg_sift",
                 "Install the pg_sift release that wrote the index.",
             )
-            .with_detail(format!(
-                "Write-protected feature bits 0x{unknown_ro:x} are unknown."
-            )));
+            .with_detail(format!("Write-protected feature bits 0x{unknown_ro:x} are unknown.")));
         }
     }
     Ok(())
@@ -406,13 +400,8 @@ pub fn validate_meta_common(
     }
     let computed = crc32c(&payload[SIFT_META_CRC_FROM..struct_size]);
     if hdr.crc32c != computed {
-        return Err(
-            SiftError::corrupt_index("The metapage checksum does not match its bytes.")
-                .with_detail(format!(
-                    "stored 0x{:08x}, computed 0x{computed:08x}",
-                    hdr.crc32c
-                )),
-        );
+        return Err(SiftError::corrupt_index("The metapage checksum does not match its bytes.")
+            .with_detail(format!("stored 0x{:08x}, computed 0x{computed:08x}", hdr.crc32c)));
     }
     if struct_size < min_size {
         return Err(SiftError::prereq(
@@ -423,13 +412,7 @@ pub fn validate_meta_common(
             format!("Rebuild the relation in format major {SIFT_FORMAT2_MAJOR}."),
         ));
     }
-    sift_f2_check_caps(
-        hdr.format_major,
-        hdr.format_minor,
-        hdr.compat_flags,
-        hdr.ro_compat_flags,
-        for_write,
-    )?;
+    sift_f2_check_caps(hdr.format_major, hdr.format_minor, hdr.compat_flags, hdr.ro_compat_flags, for_write)?;
     Ok(hdr)
 }
 

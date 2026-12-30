@@ -1,18 +1,12 @@
 use sift_scope_plan::route_plan::{
-    ROUTE_SHARE_MAX, RouteMemoCaches, RouteMemoKey, RouteShareMemoEntry, RouteWhyCode,
-    card_route_share, rank_and_combine_routes, route_cand_better,
+    ROUTE_SHARE_MAX, RouteMemoCaches, RouteMemoKey, RouteShareMemoEntry, RouteWhyCode, card_route_share,
+    rank_and_combine_routes, route_cand_better,
 };
 
 #[test]
 fn card_route_share_yao_and_refusals() {
-    assert_eq!(
-        card_route_share(false, 100, 100_000, 0.2, 0.05),
-        (1.0, RouteWhyCode::NoCardStats)
-    );
-    assert_eq!(
-        card_route_share(true, 100, 100_000, 0.2, 1.0),
-        (1.0, RouteWhyCode::EstShareGeOne)
-    );
+    assert_eq!(card_route_share(false, 100, 100_000, 0.2, 0.05), (1.0, RouteWhyCode::NoCardStats));
+    assert_eq!(card_route_share(true, 100, 100_000, 0.2, 1.0), (1.0, RouteWhyCode::EstShareGeOne));
     // Low overlap (sorted) with small row_share should route well below 0.60.
     let (sh_sorted, why_sorted) = card_route_share(true, 100, 100_000, 0.01, 0.05);
     assert_eq!(why_sorted, RouteWhyCode::None);
@@ -28,13 +22,7 @@ fn card_route_share_yao_and_refusals() {
 #[test]
 fn route_memo_caches_invalidation_and_ranking() {
     let mut caches = RouteMemoCaches::new();
-    let k1 = RouteMemoKey {
-        relid: 10,
-        summary_oid: 20,
-        ord: 0,
-        member_col: 2,
-        keys: vec![1, 2, 3],
-    };
+    let k1 = RouteMemoKey { relid: 10, summary_oid: 20, ord: 0, member_col: 2, keys: vec![1, 2, 3] };
     let e1 = RouteShareMemoEntry {
         inval: 7,
         cid: 3,
@@ -44,10 +32,7 @@ fn route_memo_caches_invalidation_and_ranking() {
         why: RouteWhyCode::None,
     };
     caches.put_share(1, 64, k1.clone(), e1);
-    assert_eq!(
-        caches.get_share(1, 64, 7, 3, &k1, 500).map(|e| e.share),
-        Some(0.12)
-    );
+    assert_eq!(caches.get_share(1, 64, 7, 3, &k1, 500).map(|e| e.share), Some(0.12));
     // Different join_share_bp misses when used_join_share is true.
     assert!(caches.get_share(1, 64, 7, 3, &k1, 600).is_none());
     // Different inval or epoch misses.

@@ -1,8 +1,8 @@
 use crate::common::CSiftTouched;
 use crate::host_helpers::host_limit;
 use crate::leaf::{
-    lock_spill_append, lock_spill_close, lock_spill_create_write, lock_spill_read,
-    lock_spill_reset_host, lock_spill_rewind,
+    lock_spill_append, lock_spill_close, lock_spill_create_write, lock_spill_read, lock_spill_reset_host,
+    lock_spill_rewind,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -11,30 +11,18 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::SIFT_ROWLOCK_ESCALATE_AT;
-use sift_table_f2::lock::spill::{
-    self, SIFT_SPILL_BATCH, SIFT_SPILL_MAX_RUNS, SIFT_SPILL_READ_BUF, TouchedSpillRec,
-};
+use sift_table_f2::lock::spill::{self, SIFT_SPILL_BATCH, SIFT_SPILL_MAX_RUNS, SIFT_SPILL_READ_BUF, TouchedSpillRec};
 
 impl From<CSiftTouched> for TouchedSpillRec {
     #[inline]
     fn from(r: CSiftTouched) -> Self {
-        Self {
-            key: r.key,
-            part_id: r.part_id,
-            xid: r.xid,
-            subxid: r.subxid,
-        }
+        Self { key: r.key, part_id: r.part_id, xid: r.xid, subxid: r.subxid }
     }
 }
 impl From<TouchedSpillRec> for CSiftTouched {
     #[inline]
     fn from(r: TouchedSpillRec) -> Self {
-        Self {
-            key: r.key,
-            part_id: r.part_id,
-            xid: r.xid,
-            subxid: r.subxid,
-        }
+        Self { key: r.key, part_id: r.part_id, xid: r.xid, subxid: r.subxid }
     }
 }
 #[derive(Copy, Clone, Debug)]
@@ -73,36 +61,21 @@ pub fn sift_rowlock_spill_can_write() -> bool {
 pub fn sift_rowlock_spill_has_runs() -> bool {
     SPILL.with(|cell| !cell.borrow().runs.is_empty())
 }
-pub unsafe fn sift_rs_rowlock_spill_write_run(
-    recs: *const CSiftTouched,
-    n: u32,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_rowlock_spill_write_run(recs: *const CSiftTouched, n: u32) -> Result<(), SiftError> {
     unsafe {
         if n == 0 || recs.is_null() || !sift_rowlock_spill_can_write() {
             return Ok(());
         }
-        let mut sorted: Vec<TouchedSpillRec> = opt_slice(recs, n as usize)
-            .iter()
-            .copied()
-            .map(TouchedSpillRec::from)
-            .collect();
+        let mut sorted: Vec<TouchedSpillRec> =
+            opt_slice(recs, n as usize).iter().copied().map(TouchedSpillRec::from).collect();
         let uniq = spill::sort_dedup_spill_recs(&mut sorted);
-        let c_sorted: Vec<CSiftTouched> = sorted
-            .into_iter()
-            .take(uniq)
-            .map(CSiftTouched::from)
-            .collect();
-        let bf = lock_spill_create_write(
-            c_sorted.as_ptr().cast(),
-            (c_sorted.len() * size_of::<CSiftTouched>()) as u64,
-        )?;
+        let c_sorted: Vec<CSiftTouched> = sorted.into_iter().take(uniq).map(CSiftTouched::from).collect();
+        let bf =
+            lock_spill_create_write(c_sorted.as_ptr().cast(), (c_sorted.len() * size_of::<CSiftTouched>()) as u64)?;
         let stored = SPILL.with(|cell| {
             let mut st = cell.borrow_mut();
             if st.runs.len() < SIFT_SPILL_MAX_RUNS {
-                st.runs.push(SpillRun {
-                    file: bf,
-                    nrecs: c_sorted.len() as u32,
-                });
+                st.runs.push(SpillRun { file: bf, nrecs: c_sorted.len() as u32 });
                 true
             } else {
                 false
@@ -215,9 +188,7 @@ fn dispatch_batch(
     if batch.is_empty() {
         return Ok(true);
     }
-    let res = unsafe {
-        sift_pg_base::pg::pg_try_call(|| fn_ptr(batch.as_ptr(), batch.len() as u32, arg))
-    };
+    let res = unsafe { sift_pg_base::pg::pg_try_call(|| fn_ptr(batch.as_ptr(), batch.len() as u32, arg)) };
     batch.clear();
     match res {
         Ok(()) => Ok(true),
@@ -234,11 +205,7 @@ fn append_keep(
     if keep_buf.is_empty() {
         return Ok(());
     }
-    lock_spill_append(
-        keep_bf,
-        keep_buf.as_ptr().cast(),
-        (keep_buf.len() * size_of::<CSiftTouched>()) as u64,
-    )?;
+    lock_spill_append(keep_bf, keep_buf.as_ptr().cast(), (keep_buf.len() * size_of::<CSiftTouched>()) as u64)?;
     *keep_nrecs += keep_buf.len() as u32;
     keep_buf.clear();
     Ok(())
@@ -337,10 +304,7 @@ pub unsafe fn sift_rs_rowlock_spill_consume_batches(
             SPILL.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.runs.clear();
-                st.runs.push(SpillRun {
-                    file: keep_bf,
-                    nrecs: keep_nrecs,
-                });
+                st.runs.push(SpillRun { file: keep_bf, nrecs: keep_nrecs });
             });
         }
         Ok(())

@@ -49,11 +49,7 @@ pub trait TierPartitions {
 
 /// Moves the eligible parts of one partition while `budget` lasts; false when
 /// the store failed.
-fn tier_partition(
-    host: &mut impl TierPartitions,
-    partition: usize,
-    budget: &mut usize,
-) -> Result<bool, SiftError> {
+fn tier_partition(host: &mut impl TierPartitions, partition: usize, budget: &mut usize) -> Result<bool, SiftError> {
     let Some(nparts) = host.enter(partition, *budget)? else {
         return Ok(true);
     };

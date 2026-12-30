@@ -40,20 +40,13 @@ pub(crate) fn scope_doubles(name: &str) -> bool {
 /// Fixed per-scope overhead bytes added to test budget assertions.
 #[inline]
 pub(crate) fn scope_fixed_bytes(name: &str) -> u64 {
-    SCOPE_FIXED
-        .iter()
-        .find_map(|&(n, b)| (n == name).then_some(b))
-        .unwrap_or(0)
+    SCOPE_FIXED.iter().find_map(|&(n, b)| (n == name).then_some(b)).unwrap_or(0)
 }
 
 /// Computes the test-build assertion ceiling for `scope`.
 #[inline]
 pub fn assert_limit_bytes(name: &str, budget: u64, scale: f64) -> u64 {
-    let pct = if scope_doubles(name) {
-        200.0
-    } else {
-        ASSERT_PCT as f64
-    };
+    let pct = if scope_doubles(name) { 200.0 } else { ASSERT_PCT as f64 };
     (((budget as f64) / 100.0 * pct + (scope_fixed_bytes(name) as f64)) * scale) as u64
 }
 
@@ -77,11 +70,7 @@ impl MemKinds {
             return;
         }
         if self.entries.len() < MEM_KINDS {
-            self.entries.push(KindEntry {
-                name: name.to_owned(),
-                bytes,
-                count: 1,
-            });
+            self.entries.push(KindEntry { name: name.to_owned(), bytes, count: 1 });
         }
     }
 
@@ -116,11 +105,7 @@ pub struct MemTrace {
 
 impl Default for MemTrace {
     fn default() -> Self {
-        Self {
-            seen: 0,
-            stride: 1,
-            samples: Vec::new(),
-        }
+        Self { seen: 0, stride: 1, samples: Vec::new() }
     }
 }
 
@@ -132,9 +117,7 @@ impl MemTrace {
             return;
         }
         if self.samples.len() == TRACE_SAMPLES {
-            let next: Vec<_> = (0..(TRACE_SAMPLES / 2))
-                .map(|i| self.samples[2 * i].clone())
-                .collect();
+            let next: Vec<_> = (0..(TRACE_SAMPLES / 2)).map(|i| self.samples[2 * i].clone()).collect();
             self.samples = next;
             self.stride *= 2;
             if !seq.is_multiple_of(self.stride) {
@@ -144,16 +127,8 @@ impl MemTrace {
         let total: u64 = kinds.entries.iter().map(|e| e.bytes).sum();
         let mut top: Vec<&KindEntry> = kinds.entries.iter().filter(|e| e.count > 0).collect();
         sift_host::sort::sort_by_key(&mut top[..], |e| core::cmp::Reverse(e.bytes));
-        let kept = top
-            .into_iter()
-            .take(TRACE_KINDS)
-            .map(|e| (e.name.clone(), e.bytes))
-            .collect();
-        self.samples.push(MemSample {
-            seq,
-            total,
-            kinds: kept,
-        });
+        let kept = top.into_iter().take(TRACE_KINDS).map(|e| (e.name.clone(), e.bytes)).collect();
+        self.samples.push(MemSample { seq, total, kinds: kept });
     }
 
     pub fn reset(&mut self) {
@@ -187,10 +162,7 @@ impl MemTelemetry {
         if let Some(pos) = self.marks.iter().position(|m| m.name == name) {
             return pos;
         }
-        self.marks.push(MemMark {
-            name: name.to_owned(),
-            ..MemMark::default()
-        });
+        self.marks.push(MemMark { name: name.to_owned(), ..MemMark::default() });
         self.marks.len() - 1
     }
 
@@ -244,9 +216,7 @@ impl MemTelemetry {
             m.tree_kinds = Some(kinds_snap.clone());
         }
         if record_trace {
-            m.trace
-                .get_or_insert_with(MemTrace::default)
-                .record(kinds_snap);
+            m.trace.get_or_insert_with(MemTrace::default).record(kinds_snap);
         }
     }
 
@@ -270,10 +240,7 @@ pub fn parse_rss_anon_kb(buf: &[u8]) -> i64 {
         return 0;
     };
     let rest = &buf[pos + NEEDLE.len()..];
-    let skip = rest
-        .iter()
-        .take_while(|&&b| b == b' ' || b == b'\t')
-        .count();
+    let skip = rest.iter().take_while(|&&b| b == b' ' || b == b'\t').count();
     let mut kb = 0i64;
     for &b in rest[skip..].iter().take_while(|b| b.is_ascii_digit()) {
         kb = kb.wrapping_mul(10).wrapping_add(i64::from(b - b'0'));

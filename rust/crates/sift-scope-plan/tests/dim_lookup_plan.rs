@@ -25,8 +25,8 @@ use sift_scope_plan::dim::make_dim_fclause;
 use sift_scope_plan::dim::pack_dims;
 use sift_scope_plan::dim::unpack_dims;
 use sift_scope_plan::join_graph::{
-    JT_INNER, JT_LEFT, JT_SEMI, RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_pairs_sjs,
-    classify_rel_left_join, facts_joininfo_ok, map_each_fact_joininfo_ok, rel_sjs_isolated,
+    JT_INNER, JT_LEFT, JT_SEMI, RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_pairs_sjs, classify_rel_left_join,
+    facts_joininfo_ok, map_each_fact_joininfo_ok, rel_sjs_isolated,
 };
 use sift_scope_plan::lookup::LKEY_DIM_DICT;
 use sift_scope_plan::lookup::LKEY_DIM_INT;
@@ -48,14 +48,13 @@ use sift_scope_plan::map_each::map_leaf_cast_ok;
 use sift_scope_plan::map_each::map_val_type_ok;
 use sift_scope_plan::map_each::prepare_map_slots;
 use sift_scope_plan::match_core::{
-    WHY_ARMS_DIFF_KEYS, WHY_NOT_PLAIN_ARM, WHY_UNION_ALL_TWICE, check_scope_matches_shape,
-    check_union_arms_why, check_union_header_why, classify_arm_roles, classify_refuse_form,
-    decide_union_arms, key_equality_ok, key_operand_ok, plain_select_flags_ok,
+    WHY_ARMS_DIFF_KEYS, WHY_NOT_PLAIN_ARM, WHY_UNION_ALL_TWICE, check_scope_matches_shape, check_union_arms_why,
+    check_union_header_why, classify_arm_roles, classify_refuse_form, decide_union_arms, key_equality_ok,
+    key_operand_ok, plain_select_flags_ok,
 };
 use sift_scope_plan::plan_core::{
-    compile_agg_arg_ok, encode_dim_join_filter, measure_json_retry_cast, measure_json_store_ok,
-    order_like_target_perm, rows_counted_ok, summary_shape_ok, topk_refusal_why, topk_shape_ok,
-    validate_summary_target, validate_topk_tie,
+    compile_agg_arg_ok, encode_dim_join_filter, measure_json_retry_cast, measure_json_store_ok, order_like_target_perm,
+    rows_counted_ok, summary_shape_ok, topk_refusal_why, topk_shape_ok, validate_summary_target, validate_topk_tie,
 };
 use sift_scope_plan::scope_drivers::{
     MultiRelTryHost, ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation,
@@ -74,17 +73,8 @@ fn join_graph_validators() {
         min_rh: RtiSpan { off: 1, len: 1 },
         syn_rh: RtiSpan { off: 1, len: 1 },
     };
-    assert!(facts_joininfo_ok(
-        &pool,
-        1,
-        &[3],
-        &[RtiSpan { off: 2, len: 2 }],
-        &[sj_left]
-    ));
-    assert_eq!(
-        classify_rel_left_join(&pool, 3, 1, true, &[sj_left]),
-        RelLeftJoin::Left(10)
-    );
+    assert!(facts_joininfo_ok(&pool, 1, &[3], &[RtiSpan { off: 2, len: 2 }], &[sj_left]));
+    assert_eq!(classify_rel_left_join(&pool, 3, 1, true, &[sj_left]), RelLeftJoin::Left(10));
     assert!(!rel_sjs_isolated(&pool, 3, &[sj_left]));
     assert!(rel_sjs_isolated(&pool, 1, &[sj_left]));
 
@@ -96,72 +86,30 @@ fn join_graph_validators() {
         min_rh: RtiSpan { off: 4, len: 1 },
         syn_rh: RtiSpan { off: 4, len: 1 },
     };
-    assert_eq!(
-        classify_pairs_sjs(&pool, 1, 2, 0, &[sj_semi]),
-        (true, false)
-    );
-    assert!(map_each_fact_joininfo_ok(
-        &pool,
-        1,
-        2,
-        3,
-        &[RtiSpan { off: 2, len: 2 }]
-    ));
+    assert_eq!(classify_pairs_sjs(&pool, 1, 2, 0, &[sj_semi]), (true, false));
+    assert!(map_each_fact_joininfo_ok(&pool, 1, 2, 3, &[RtiSpan { off: 2, len: 2 }]));
     assert!(!map_each_fact_joininfo_ok(&pool, 1, 2, 3, &[]));
     let _ = JT_INNER;
 }
 
 #[test]
 fn dim_map_lookup_cores() {
-    let dims = [
-        LayoutDimDesc {
-            col: 3,
-            path: 0,
-            kind: SLDIM_INT,
-        },
-        LayoutDimDesc {
-            col: 4,
-            path: 2,
-            kind: SLDIM_DICT,
-        },
-    ];
+    let dims =
+        [LayoutDimDesc { col: 3, path: 0, kind: SLDIM_INT }, LayoutDimDesc { col: 4, path: 2, kind: SLDIM_DICT }];
     assert_eq!(find_layout_dim(&dims, 3, 0, SLDIM_INT), 0);
     assert!(is_dim_col(&dims, 3) && !is_dim_col(&dims, 4));
-    assert!(arr_flag_path_matches(
-        Some("doc.tags[]"),
-        "doc.tags[].code",
-        Some("tags"),
-        "code"
-    ));
-    assert!(!arr_flag_path_matches(
-        Some("doc.tags[]"),
-        "doc.tags[].code",
-        None,
-        "code"
-    ));
+    assert!(arr_flag_path_matches(Some("doc.tags[]"), "doc.tags[].code", Some("tags"), "code"));
+    assert!(!arr_flag_path_matches(Some("doc.tags[]"), "doc.tags[].code", None, "code"));
 
     let f_out = compile_dim_filter_pred(DimPredKind::CmpInt, 1, true, 7, None).unwrap();
     assert_eq!(f_out.dim_bit, 2);
     assert_eq!(f_out.need_str.as_deref(), Some("7"));
     let q_out = compile_dim_qual_pred(DimPredKind::ArrFlag, 2, false, 0, 3).unwrap();
     assert_eq!((q_out.op, q_out.ival), (SDFLT_ARR_FLAG_HAS, 8));
-    assert_eq!(
-        compile_dim_qual_pred(DimPredKind::NullTest, 0, false, 0, 0)
-            .unwrap()
-            .op,
-        SDFLT_IS_NULL
-    );
-    assert_eq!(
-        compile_dim_qual_pred(DimPredKind::BoolVar, 0, false, 0, 0)
-            .unwrap()
-            .op,
-        SDFLT_EQ_INT
-    );
+    assert_eq!(compile_dim_qual_pred(DimPredKind::NullTest, 0, false, 0, 0).unwrap().op, SDFLT_IS_NULL);
+    assert_eq!(compile_dim_qual_pred(DimPredKind::BoolVar, 0, false, 0, 0).unwrap().op, SDFLT_EQ_INT);
     assert_eq!(make_arr_fclause(1, true, 2), 0x1000 | 16 | 8 | 2);
-    assert_eq!(
-        make_dim_fclause(0x2000, 1, 1, 5),
-        0x2000 | 1 | 8 | (5 << 16)
-    );
+    assert_eq!(make_dim_fclause(0x2000, 1, 1, 5), 0x2000 | 1 | 8 | (5 << 16));
 
     let fin = finalize_dims(
         0b11,
@@ -172,11 +120,7 @@ fn dim_map_lookup_cores() {
         false,
         0,
         [0, 0],
-        &[DimAggCheck {
-            kind: 0,
-            attno: 0,
-            fclause: 0,
-        }],
+        &[DimAggCheck { kind: 0, attno: 0, fclause: 0 }],
         &[LayoutRollupDesc { dim_mask: 0b111 }],
     );
     assert_eq!(fin, Some((true, 0)));
@@ -194,29 +138,9 @@ fn dim_map_lookup_cores() {
         ngroup_dims: 1,
         ngroup_key_dims: 1,
     };
-    let fs = [DimFilterPack {
-        dim: 0,
-        op: 0,
-        neg: 1,
-        str_idx: 0,
-        ival: -42,
-        funcid: 1,
-        collid: 2,
-    }];
-    let gs = [DimGroupPack {
-        dim: 0,
-        ty: 23,
-        coll: 0,
-        join: -1,
-        attr: 0,
-    }];
-    let js = [DimJoinPack {
-        dim: 0,
-        nout: 2,
-        nfilters: 1,
-        left: true,
-        check_dup: false,
-    }];
+    let fs = [DimFilterPack { dim: 0, op: 0, neg: 1, str_idx: 0, ival: -42, funcid: 1, collid: 2 }];
+    let gs = [DimGroupPack { dim: 0, ty: 23, coll: 0, join: -1, attr: 0 }];
+    let js = [DimJoinPack { dim: 0, nout: 2, nfilters: 1, left: true, check_dup: false }];
     let wire = pack_dims(&hdr, &fs, &gs, &js);
     let (uh, ufs, ugs, ujs) = unpack_dims(&wire).unwrap();
     assert_eq!(
@@ -228,14 +152,8 @@ fn dim_map_lookup_cores() {
     // map_each_core
     assert!(map_leaf_cast_ok(4, 1700, true) && !map_leaf_cast_ok(4, 1700, false));
     assert!(map_val_type_ok(false, 20, 2, true) && !map_val_type_ok(true, 701, 2, true));
-    assert_eq!(
-        const_to_double_exact(20, false, 1i64 << 53, 0.0),
-        Some((1i64 << 53) as f64)
-    );
-    assert_eq!(
-        const_to_double_exact(20, false, (1i64 << 53) + 1, 0.0),
-        None
-    );
+    assert_eq!(const_to_double_exact(20, false, 1i64 << 53, 0.0), Some((1i64 << 53) as f64));
+    assert_eq!(const_to_double_exact(20, false, (1i64 << 53) + 1, 0.0), None);
     assert_eq!(map_bin_cmp_mask(3.0, 3.0, 7.0, 3, false), Some(0x02));
     assert_eq!(map_bin_cmp_mask(7.0, 3.0, 7.0, 5, true), Some(0x07)); // swapped > becomes <
 
@@ -263,45 +181,16 @@ fn dim_map_lookup_cores() {
     ])
     .unwrap();
     assert_eq!((prep.slots, prep.has_cuts), (vec![2, 3], true));
-    assert_eq!(
-        finalize_map_each(
-            2, false, true, false, false, true, 2, 2, 2, true, true, false, true
-        ),
-        Some(true)
-    );
-    assert_eq!(
-        finalize_map_each(
-            2, false, true, false, false, true, 2, 2, 2, true, true, false, false
-        ),
-        None
-    );
+    assert_eq!(finalize_map_each(2, false, true, false, false, true, 2, 2, 2, true, true, false, true), Some(true));
+    assert_eq!(finalize_map_each(2, false, true, false, false, true, 2, 2, 2, true, true, false, false), None);
     // Partial month + has_dim_usage + count(distinct member_id): allowed with em_day_masks, rejected without.
-    assert_eq!(
-        finalize_map_each(
-            2, true, true, false, true, true, 2, 2, 2, false, false, false, false
-        ),
-        Some(false)
-    );
-    assert_eq!(
-        finalize_map_each(
-            2, true, true, false, true, false, 2, 2, 2, false, false, false, false
-        ),
-        None
-    );
+    assert_eq!(finalize_map_each(2, true, true, false, true, true, 2, 2, 2, false, false, false, false), Some(false));
+    assert_eq!(finalize_map_each(2, true, true, false, true, false, 2, 2, 2, false, false, false, false), None);
 
     // lookup_core
-    assert_eq!(
-        op_matches_key_types(true, true, 23, 20, true, false, false),
-        Some(false)
-    );
-    assert_eq!(
-        op_matches_key_types(true, true, 25, 1043, false, false, true),
-        Some(true)
-    );
-    assert_eq!(
-        classify_new_lookup_key(&[1], 2, 1, true, true),
-        Some(LKEY_MAP_KEY)
-    );
+    assert_eq!(op_matches_key_types(true, true, 23, 20, true, false, false), Some(false));
+    assert_eq!(op_matches_key_types(true, true, 25, 1043, false, false, true), Some(true));
+    assert_eq!(classify_new_lookup_key(&[1], 2, 1, true, true), Some(LKEY_MAP_KEY));
     assert_eq!(classify_new_lookup_key(&[1], 1, 1, false, false), None);
 
     let mut dmask = 0u32;
@@ -313,22 +202,13 @@ fn dim_map_lookup_cores() {
         true,
         &dims,
         &[
-            LookupKeyCompileIn {
-                kind: LKEY_DIM_INT,
-                fact_idx_col: 1
-            },
-            LookupKeyCompileIn {
-                kind: LKEY_DIM_INT,
-                fact_idx_col: 3
-            },
+            LookupKeyCompileIn { kind: LKEY_DIM_INT, fact_idx_col: 1 },
+            LookupKeyCompileIn { kind: LKEY_DIM_INT, fact_idx_col: 3 },
         ],
         &mut dmask,
         &mut kout
     ));
-    assert_eq!(
-        (kout[0].kind, kout[1].kind, kout[1].dim, dmask),
-        (LKEY_MEMBER, LKEY_DIM_INT, 0, 1)
-    );
+    assert_eq!((kout[0].kind, kout[1].kind, kout[1].dim, dmask), (LKEY_MEMBER, LKEY_DIM_INT, 0, 1));
     assert!(finalize_lookups(
         1,
         false,
@@ -420,10 +300,7 @@ fn plan_match_and_driver_state_machines() {
 
     let mut perm = [0i32; 3];
     let mut cols = [0i32; 3];
-    assert_eq!(
-        order_like_target_perm(&[2, 0], &[10, 20, 30], &mut perm, &mut cols),
-        3
-    );
+    assert_eq!(order_like_target_perm(&[2, 0], &[10, 20, 30], &mut perm, &mut cols), 3);
     assert_eq!((perm, cols), ([2, 0, 1], [30, 10, 20]));
 
     assert_eq!(
@@ -455,13 +332,10 @@ fn plan_match_and_driver_state_machines() {
         ),
         Some(0b100)
     );
-    assert!(summary_shape_ok(
-        true, false, true, false, 0, false, false, 2
-    ));
+    assert!(summary_shape_ok(true, false, true, false, 0, false, false, 2));
     assert_eq!(
         topk_shape_ok(
-            true, false, true, true, false, 0, true, 2, 1, true, 1, 10.0, false, true, 10, true,
-            false, false, false, 0
+            true, false, true, true, false, 0, true, 2, 1, true, 1, 10.0, false, true, 10, true, false, false, false, 0
         ),
         Some((10, 0))
     );
@@ -469,40 +343,22 @@ fn plan_match_and_driver_state_machines() {
     assert!(topk_refusal_why(2).contains("ORDER BY"));
     assert_eq!(measure_json_retry_cast(true, 1700, 0), Some((701, 0)));
     assert_eq!(measure_json_store_ok(701, 3), Some(true));
-    assert_eq!(
-        encode_dim_join_filter(&[0], &[1], 0, 1, 2),
-        (0, false, 0xA000 | 2)
-    );
+    assert_eq!(encode_dim_join_filter(&[0], &[1], 0, 1, 2), (0, false, 0xA000 | 2));
 
     assert!(plain_select_flags_ok(
-        true, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false
+        true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+        false, false
     ));
     assert!(key_operand_ok(23, 20, true, false, false));
     assert!(key_equality_ok(true, true, true, true, 3));
-    assert_eq!(
-        classify_arm_roles(2, true, false, false, false, true, false),
-        2
-    );
+    assert_eq!(classify_arm_roles(2, true, false, false, false, true, false), 2);
     let ua = decide_union_arms(true, true, false, true, true, false);
     assert!(ua.ok && ua.swapped && !ua.nested);
-    assert_eq!(
-        decide_union_arms(false, false, false, false, false, false).why,
-        Some(WHY_NOT_PLAIN_ARM)
-    );
-    assert_eq!(
-        check_union_header_why(true, true, true, true, false),
-        Some(WHY_UNION_ALL_TWICE)
-    );
-    assert_eq!(
-        check_union_arms_why(2, 2, true, true, false),
-        Some(WHY_ARMS_DIFF_KEYS)
-    );
+    assert_eq!(decide_union_arms(false, false, false, false, false, false).why, Some(WHY_NOT_PLAIN_ARM));
+    assert_eq!(check_union_header_why(true, true, true, true, false), Some(WHY_UNION_ALL_TWICE));
+    assert_eq!(check_union_arms_why(2, 2, true, true, false), Some(WHY_ARMS_DIFF_KEYS));
     assert_eq!(classify_refuse_form(false, 2, true, false, false), 1);
-    assert_eq!(
-        check_scope_matches_shape(1, false, false, false, true, false, 0, false),
-        (true, false, false)
-    );
+    assert_eq!(check_scope_matches_shape(1, false, false, false, true, false, 0, false), (true, false, false));
 
     // Mock driver verification: drive_compile_relation picks cheapest index.
     struct MockCand {
@@ -566,11 +422,7 @@ fn plan_match_and_driver_state_machines() {
             self.committed = self.best_idx;
         }
     }
-    let mut mc = MockCand {
-        best_idx: -1,
-        cur_idx: -1,
-        committed: -1,
-    };
+    let mut mc = MockCand { best_idx: -1, cur_idx: -1, committed: -1 };
     assert!(drive_compile_relation(&mut mc, ScopeCompileMode::Either));
     assert_eq!(mc.committed, 1);
 

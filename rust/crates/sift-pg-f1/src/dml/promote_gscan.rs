@@ -3,8 +3,8 @@ use core::ptr;
 pub use sift_f1_store::dml_promote_gscan_wire_types::{CF1DirSegMeta, CF1RecMeta};
 use sift_host::SiftError;
 use sift_table_f1::promote_gscan_engine::{
-    F1AuxHost, F1DirSegMeta, F1GScanNav, F1GScanNavHost, SealedPageRecs, plan_bulk_copy_segments,
-    plan_verify_segments, run_promote_sealed,
+    F1AuxHost, F1DirSegMeta, F1GScanNav, F1GScanNavHost, SealedPageRecs, plan_bulk_copy_segments, plan_verify_segments,
+    run_promote_sealed,
 };
 #[derive(Copy, Clone, Debug)]
 pub struct CF1AuxIo {
@@ -20,17 +20,7 @@ pub struct CF1AuxIo {
 }
 impl Default for CF1AuxIo {
     fn default() -> Self {
-        Self {
-            i0: 0,
-            u0: 0,
-            u1: 0,
-            u2: 0,
-            u3: 0,
-            b0: false,
-            b1: false,
-            _pad: [0; 2],
-            p0: ptr::null_mut(),
-        }
+        Self { i0: 0, u0: 0, u1: 0, u2: 0, u3: 0, b0: false, b1: false, _pad: [0; 2], p0: ptr::null_mut() }
     }
 }
 use crate::dml::aux_bulk::aux_io_impl;
@@ -62,62 +52,26 @@ impl PgAuxHost {
 impl F1AuxHost for PgAuxHost {
     type Err = SiftError;
     fn flag_and_load_sealed(&mut self, seg_idx: usize) -> Result<u32, Self::Err> {
-        Ok(self
-            .call(
-                AM_ACT_FLAG_LOAD,
-                CF1AuxIo {
-                    i0: seg_idx as i32,
-                    ..Default::default()
-                },
-            )?
-            .u0)
+        Ok(self.call(AM_ACT_FLAG_LOAD, CF1AuxIo { i0: seg_idx as i32, ..Default::default() })?.u0)
     }
-    fn read_sealed_page_recs(
-        &mut self,
-        seg_idx: usize,
-        page_idx: u32,
-    ) -> Result<Option<SealedPageRecs>, Self::Err> {
+    fn read_sealed_page_recs(&mut self, seg_idx: usize, page_idx: u32) -> Result<Option<SealedPageRecs>, Self::Err> {
         let mut recs = [CF1RecMeta::default(); 291];
         let r = self.call(
             AM_ACT_READ_PAGE,
-            CF1AuxIo {
-                i0: seg_idx as i32,
-                u0: page_idx,
-                p0: recs.as_mut_ptr().cast(),
-                ..Default::default()
-            },
+            CF1AuxIo { i0: seg_idx as i32, u0: page_idx, p0: recs.as_mut_ptr().cast(), ..Default::default() },
         )?;
         if !r.b0 {
             return Ok(None);
         }
         let n = (r.u2 as usize).min(recs.len());
-        Ok(Some((
-            r.u1,
-            recs[..n]
-                .iter()
-                .map(|m| (m.off, m.flags, m.xmin, m.cmin))
-                .collect(),
-        )))
+        Ok(Some((r.u1, recs[..n].iter().map(|m| (m.off, m.flags, m.xmin, m.cmin)).collect())))
     }
     fn xid_aborted(&mut self, xid: u32) -> bool {
         sift_tbl_xid_aborted(xid)
     }
-    fn promote_begin_seg(
-        &mut self,
-        seg_idx: usize,
-        npages: u32,
-        unfrozen: bool,
-    ) -> Result<(), Self::Err> {
-        self.call(
-            AM_ACT_BEGIN_SEG,
-            CF1AuxIo {
-                i0: seg_idx as i32,
-                u0: npages,
-                b0: unfrozen,
-                ..Default::default()
-            },
-        )
-        .map(|_| ())
+    fn promote_begin_seg(&mut self, seg_idx: usize, npages: u32, unfrozen: bool) -> Result<(), Self::Err> {
+        self.call(AM_ACT_BEGIN_SEG, CF1AuxIo { i0: seg_idx as i32, u0: npages, b0: unfrozen, ..Default::default() })
+            .map(|_| ())
     }
     fn promote_emit_row(
         &mut self,
@@ -146,14 +100,7 @@ impl F1AuxHost for PgAuxHost {
         .map(|_| ())
     }
     fn promote_finish_seg(&mut self, seg_idx: usize) -> Result<(), Self::Err> {
-        self.call(
-            AM_ACT_FINISH_SEG,
-            CF1AuxIo {
-                i0: seg_idx as i32,
-                ..Default::default()
-            },
-        )
-        .map(|_| ())
+        self.call(AM_ACT_FINISH_SEG, CF1AuxIo { i0: seg_idx as i32, ..Default::default() }).map(|_| ())
     }
     fn check_interrupts(&mut self) -> Result<(), Self::Err> {
         crate::pg::check_interrupts()
@@ -223,8 +170,7 @@ impl PgGScanNavHost {
 impl F1GScanNavHost for PgGScanNavHost {
     type Err = SiftError;
     fn col_begin(&mut self, src: i32, sb_lo: u32, sb_hi: u32) -> Result<(), Self::Err> {
-        self.call(PromoteGscanOp::GopColBegin as i32, src, sb_lo, sb_hi)
-            .map(|_| ())
+        self.call(PromoteGscanOp::GopColBegin as i32, src, sb_lo, sb_hi).map(|_| ())
     }
     fn col_next(&mut self, src: i32) -> Result<Option<u32>, Self::Err> {
         let (sb, ok) = self.call(PromoteGscanOp::GopColNext as i32, src, 0, 0)?;
@@ -240,8 +186,7 @@ impl F1GScanNavHost for PgGScanNavHost {
         }
     }
     fn read_rowver(&mut self, idx: u32) -> Result<(), Self::Err> {
-        self.call(PromoteGscanOp::GopRowver as i32, 0, idx, 0)
-            .map(|_| ())
+        self.call(PromoteGscanOp::GopRowver as i32, 0, idx, 0).map(|_| ())
     }
 }
 pub(crate) fn sift_rs_f1_gnav_new(nsrc: c_int) -> *mut c_void {

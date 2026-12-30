@@ -1,9 +1,7 @@
 //! Safe Rust batch-qual pipeline orchestration, binary-search machine-compile prefix split,
 //! optional-parameter indexqual promotion, and source qual splitting (`src/agg/qual/pg_hooks.c`).
 
-use crate::pg::{
-    OR_EXPR, TAG_BOOLEXPR, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
-};
+use crate::pg::{OR_EXPR, TAG_BOOLEXPR, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR};
 use sift_host::SiftError;
 
 const PARAM_EXTERN: u8 = 0;
@@ -39,11 +37,7 @@ pub trait QualPipeHost {
     fn bq_finish_open(&self, pg: &[u64], needs_exec: &[u64]) -> Result<(), SiftError>;
     fn eval_const_nulltest(&self, nt: u64) -> Result<Option<bool>, SiftError>;
     /// Finds `varattno` in `index`'s key attributes; returns `Some((1-based att, col_base_type, strat, amsearcharray))`.
-    fn bq_index_lookup(
-        &self,
-        varattno: i16,
-        opno: u32,
-    ) -> Result<Option<(i16, u32, i32, bool)>, SiftError>;
+    fn bq_index_lookup(&self, varattno: i16, opno: u32) -> Result<Option<(i16, u32, i32, bool)>, SiftError>;
     fn promote_op_ok(&self, strat: i32, ct: u32, cls: i32, teq: bool) -> bool;
     fn promote_saop_ok(
         &self,
@@ -55,19 +49,11 @@ pub trait QualPipeHost {
         strat: i32,
         teq: bool,
     ) -> bool;
-    fn build_promoted_op(
-        &self,
-        op: u64,
-        opno: u32,
-        var: u64,
-        att: i16,
-        rhs: u64,
-    ) -> Result<u64, SiftError>;
+    fn build_promoted_op(&self, op: u64, opno: u32, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError>;
     fn build_promoted_saop(&self, sa: u64, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError>;
     fn try_spec_install_iq(&self, iq: u64) -> Result<bool, SiftError>;
     fn split_check_clause(&self, clause: u64) -> Result<i32, SiftError>;
-    fn split_add_text_and_compile(&self, machine: &[u64], texts: &[u64])
-    -> Result<bool, SiftError>;
+    fn split_add_text_and_compile(&self, machine: &[u64], texts: &[u64]) -> Result<bool, SiftError>;
 }
 
 const SIFT_AGG_BQ_RELID: u16 = 1;
@@ -200,11 +186,7 @@ fn bq_index_match(
     host.bq_index_lookup(attno, opno)
 }
 
-fn promote_bq_to_indexqual(
-    host: &impl QualPipeHost,
-    other: u64,
-    allow_param: bool,
-) -> Result<u64, SiftError> {
+fn promote_bq_to_indexqual(host: &impl QualPipeHost, other: u64, allow_param: bool) -> Result<u64, SiftError> {
     if other == 0 {
         return Ok(0);
     }
@@ -240,8 +222,7 @@ fn promote_bq_to_indexqual(
         }
         let l = host.peel(host.list_nth(args, 0)?)?;
         let r = host.peel(host.list_nth(args, 1)?)?;
-        let Some((att, ct, strat, amsearcharray)) = bq_index_match(host, l, r, opno, allow_param)?
-        else {
+        let Some((att, ct, strat, amsearcharray)) = bq_index_match(host, l, r, opno, allow_param)? else {
             return Ok(0);
         };
         let r_base = host.base_type(host.expr_type(r)?)?;

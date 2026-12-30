@@ -4,17 +4,16 @@
 //! LIST restart coding, and spool-end layout planning.
 
 use crate::bitmap::{
-    BlobKind, ContainerType, EncodeOpts, ListEncoder, SIFT_GROUP_PAGES, SIFT_LIST_BLOCK,
-    encode_blob, encode_blob_size, tid_blk, tid_gid, tid_off,
+    BlobKind, ContainerType, EncodeOpts, ListEncoder, SIFT_GROUP_PAGES, SIFT_LIST_BLOCK, encode_blob, encode_blob_size,
+    tid_blk, tid_gid, tid_off,
 };
 use crate::dict::{
-    SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_FMT11, SIFT_TERM_POS, SIFT_TERM_POS2,
-    SIFT_TERM_POS64, SIFT_TERM_SPARSE,
+    SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_FMT11, SIFT_TERM_POS, SIFT_TERM_POS2, SIFT_TERM_POS64,
+    SIFT_TERM_SPARSE,
 };
 use crate::posting::{
-    SIFT_BLKBOUND_MIN, SIFT_BMW128_SIZE, SIFT_GROUPED_MIN_DF, SIFT_GS_ALL_TF1, SIFT_GS_BLKBOUND,
-    SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_BLOCKS, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW,
-    SIFT_TF_CKPT_MIN, bound_u8, list_restart_count,
+    SIFT_BLKBOUND_MIN, SIFT_BMW128_SIZE, SIFT_GROUPED_MIN_DF, SIFT_GS_ALL_TF1, SIFT_GS_BLKBOUND, SIFT_GS_TF_CKPT,
+    SIFT_LIST_RESTART_BLOCKS, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW, SIFT_TF_CKPT_MIN, bound_u8, list_restart_count,
 };
 use crate::rank::tf_encode_slice;
 use crate::varint::align4;
@@ -99,11 +98,7 @@ pub(crate) struct PostwSpoolPlan {
 
 #[inline]
 const fn put_u24(v: u32) -> [u8; 3] {
-    [
-        (v & 0xff) as u8,
-        ((v >> 8) & 0xff) as u8,
-        ((v >> 16) & 0xff) as u8,
-    ]
+    [(v & 0xff) as u8, ((v >> 8) & 0xff) as u8, ((v >> 16) & 0xff) as u8]
 }
 
 #[inline]
@@ -163,11 +158,7 @@ pub fn bmw_add_batch(
     for (&t, &raw_dl) in tf.iter().zip(dl.iter()) {
         let d = if field_length_unknown { 0 } else { raw_dl };
         if *cur_in == 0 {
-            *cur = CBmw128 {
-                max_tf: t,
-                flags: 0,
-                min_dl: d,
-            };
+            *cur = CBmw128 { max_tf: t, flags: 0, min_dl: d };
         } else {
             if t > cur.max_tf {
                 cur.max_tf = t;
@@ -245,10 +236,7 @@ pub(crate) fn group_score(
         let mut nr = 0u32;
         let mut er = 0u32;
         let mut ci = 0usize;
-        let mut ck = CTfCkpt {
-            group_idx: gidx,
-            ..CTfCkpt::default()
-        };
+        let mut ck = CTfCkpt { group_idx: gidx, ..CTfCkpt::default() };
         flags |= SIFT_GS_TF_CKPT;
         for m in 0..r[2] {
             let t = tf[i + m];
@@ -274,13 +262,7 @@ pub(crate) fn group_score(
     };
     GroupScoreOut {
         next: k,
-        gs: CGroupScore {
-            nib_base,
-            esc_base,
-            bound: max_bound,
-            flags,
-            blk_mask: if fmt11 { blk_mask } else { 0 },
-        },
+        gs: CGroupScore { nib_base, esc_base, bound: max_bound, flags, blk_mask: if fmt11 { blk_mask } else { 0 } },
         row,
         ckpt,
     }
@@ -374,21 +356,12 @@ pub(crate) fn fill_groups(
     if let Some(wd) = windir_out
         && win_in > 0
     {
-        wd[nwin] = CWinDirEnt {
-            last_gid: put_u24(win_last_gid),
-            max_bound: win_max_bound,
-            row_prefix: win_row_prefix,
-        };
+        wd[nwin] = CWinDirEnt { last_gid: put_u24(win_last_gid), max_bound: win_max_bound, row_prefix: win_row_prefix };
     }
 }
 
 /// Encodes a LIST codec blob and Format 11 `CListRestart` records into caller buffers.
-pub(crate) fn encode_list_restarts(
-    keys: &[u64],
-    tf: &[u8],
-    out: &mut [u8],
-    restarts: &mut [u8],
-) -> u64 {
+pub(crate) fn encode_list_restarts(keys: &[u64], tf: &[u8], out: &mut [u8], restarts: &mut [u8]) -> u64 {
     let n = keys.len() as u32;
     let mut maxoff = 1u32;
     for &k in keys {
@@ -403,11 +376,7 @@ pub(crate) fn encode_list_restarts(
     let mut nib = 0u32;
     let mut esc = 0u32;
     let mut ri = 0usize;
-    for (b, (kchunk, tchunk)) in keys
-        .chunks(SIFT_LIST_BLOCK)
-        .zip(tf.chunks(SIFT_LIST_BLOCK))
-        .enumerate()
-    {
+    for (b, (kchunk, tchunk)) in keys.chunks(SIFT_LIST_BLOCK).zip(tf.chunks(SIFT_LIST_BLOCK)).enumerate() {
         if b > 0 && b.is_multiple_of(SIFT_LIST_RESTART_BLOCKS) {
             let rec_off = ri * 24;
             restarts[rec_off..rec_off + 8].copy_from_slice(&off.to_le_bytes());
@@ -430,34 +399,16 @@ pub(crate) fn encode_list_restarts(
 
 /// Decides whether GROUPED is within 10% of LIST (sidecar included) and returns `(pays, ng, nrows, ntf_ckpts)`.
 #[must_use]
-pub(crate) fn grouped_pays(
-    keys: &[u64],
-    tf: &[u8],
-    fmt11: bool,
-    ctype: ContainerType,
-) -> (bool, u32, u32, u32) {
+pub(crate) fn grouped_pays(keys: &[u64], tf: &[u8], fmt11: bool, ctype: ContainerType) -> (bool, u32, u32, u32) {
     let (ng, nrows, ntf) = count_groups(keys, tf, fmt11);
     let n = keys.len();
     if n < SIFT_GROUPED_MIN_DF {
         return (true, ng, nrows, ntf);
     }
-    let gopts = EncodeOpts {
-        kind: Some(BlobKind::Grouped),
-        ctype,
-        bias: 0.0,
-        store_tf: false,
-        poff64: false,
-    };
-    let lopts = EncodeOpts {
-        kind: Some(BlobKind::List),
-        ctype,
-        bias: 0.0,
-        store_tf: false,
-        poff64: false,
-    };
-    let mut gbytes = encode_blob_size(keys, None, &gopts) as u64
-        + u64::from(ng) * 12
-        + u64::from(nrows) * (SIFT_BLKS_PER_SB as u64);
+    let gopts = EncodeOpts { kind: Some(BlobKind::Grouped), ctype, bias: 0.0, store_tf: false, poff64: false };
+    let lopts = EncodeOpts { kind: Some(BlobKind::List), ctype, bias: 0.0, store_tf: false, poff64: false };
+    let mut gbytes =
+        encode_blob_size(keys, None, &gopts) as u64 + u64::from(ng) * 12 + u64::from(nrows) * (SIFT_BLKS_PER_SB as u64);
     let mut lbytes = encode_blob_size(keys, None, &lopts) as u64;
     if fmt11 {
         let nwin = (ng as u64).div_ceil(SIFT_POST_WINDOW as u64);
@@ -504,11 +455,7 @@ pub fn plan_encode(
         flags |= SIFT_TERM_SPARSE;
     }
     let mut opts = EncodeOpts {
-        kind: Some(if is_list {
-            BlobKind::List
-        } else {
-            BlobKind::Grouped
-        }),
+        kind: Some(if is_list { BlobKind::List } else { BlobKind::Grouped }),
         ctype,
         bias: 0.0,
         store_tf: false,
@@ -527,37 +474,13 @@ pub fn plan_encode(
     if fmt11 {
         flags |= SIFT_TERM_FMT11;
     }
-    let nbmw = if (flags & SIFT_TERM_BMW128) != 0 {
-        u64::from(n).div_ceil(SIFT_BMW128_SIZE as u64)
-    } else {
-        0
-    };
+    let nbmw = if (flags & SIFT_TERM_BMW128) != 0 { u64::from(n).div_ceil(SIFT_BMW128_SIZE as u64) } else { 0 };
     let ckpt_sz: u64 = if fmt64 { 8 } else { 4 };
-    let nwin = if fmt11 && ng > 0 {
-        u64::from(ng).div_ceil(SIFT_POST_WINDOW as u64)
-    } else {
-        0
-    };
-    let nlr = if fmt11 && is_list {
-        list_restart_count(n) as u64
-    } else {
-        0
-    };
-    let fmt11_side = if ng > 0 && fmt11 {
-        8 + nwin * 8 + u64::from(ntf_ckpts) * 24
-    } else {
-        nlr * 24
-    };
-    let tf_side = if nnib > 0 {
-        u64::from(n).div_ceil(8) + u64::from(nnib).div_ceil(2) + u64::from(nesc)
-    } else {
-        0
-    };
-    let side = fmt11_side
-        + u64::from(ng) * 12
-        + u64::from(nrows) * (SIFT_BLKS_PER_SB as u64)
-        + nbmw * 4
-        + tf_side;
+    let nwin = if fmt11 && ng > 0 { u64::from(ng).div_ceil(SIFT_POST_WINDOW as u64) } else { 0 };
+    let nlr = if fmt11 && is_list { list_restart_count(n) as u64 } else { 0 };
+    let fmt11_side = if ng > 0 && fmt11 { 8 + nwin * 8 + u64::from(ntf_ckpts) * 24 } else { nlr * 24 };
+    let tf_side = if nnib > 0 { u64::from(n).div_ceil(8) + u64::from(nnib).div_ceil(2) + u64::from(nesc) } else { 0 };
+    let side = fmt11_side + u64::from(ng) * 12 + u64::from(nrows) * (SIFT_BLKS_PER_SB as u64) + nbmw * 4 + tf_side;
     let mut total = if side > 0 { align4(clen) + side } else { clen };
     let mut posoff = 0u64;
     let mut nck = 0u64;
@@ -565,25 +488,9 @@ pub fn plan_encode(
         posoff = total;
         nck = u64::from(n).div_ceil(SIFT_POS_EVERY) * ckpt_sz;
         total += nck + poslen;
-        flags |= SIFT_TERM_POS
-            | if posblk { SIFT_TERM_POS2 } else { 0 }
-            | if fmt64 { SIFT_TERM_POS64 } else { 0 };
+        flags |= SIFT_TERM_POS | if posblk { SIFT_TERM_POS2 } else { 0 } | if fmt64 { SIFT_TERM_POS64 } else { 0 };
     }
-    PostwEncodePlan {
-        ng,
-        nrows,
-        ntf_ckpts,
-        nlr,
-        nbmw,
-        nck,
-        clen,
-        side,
-        total,
-        posoff,
-        flags,
-        is_list,
-        poff64,
-    }
+    PostwEncodePlan { ng, nrows, ntf_ckpts, nlr, nbmw, nck, clen, side, total, posoff, flags, is_list, poff64 }
 }
 
 /// Encodes the complete in-memory posting blob into zeroed `out[..plan.total]`.
@@ -616,11 +523,7 @@ pub fn encode_blob_into(
         }
     } else {
         let opts = EncodeOpts {
-            kind: Some(if plan.is_list {
-                BlobKind::List
-            } else {
-                BlobKind::Grouped
-            }),
+            kind: Some(if plan.is_list { BlobKind::List } else { BlobKind::Grouped }),
             ctype,
             bias: 0.0,
             store_tf: false,
@@ -639,11 +542,7 @@ pub fn encode_blob_into(
             let ng = plan.ng as usize;
             let nrows = plan.nrows as usize;
             let ntf = plan.ntf_ckpts as usize;
-            let nwin = if fmt11 {
-                ng.div_ceil(SIFT_POST_WINDOW)
-            } else {
-                0
-            };
+            let nwin = if fmt11 { ng.div_ceil(SIFT_POST_WINDOW) } else { 0 };
             let mut gs_vec = vec![CGroupScore::default(); ng];
             let mut rows_vec = vec![0u8; nrows * SIFT_BLKS_PER_SB];
             let mut wd_vec = vec![CWinDirEnt::default(); nwin];
@@ -656,11 +555,7 @@ pub fn encode_blob_into(
                 &mut gs_vec,
                 &mut rows_vec,
                 if fmt11 { Some(&mut wd_vec) } else { None },
-                if fmt11 && ntf > 0 {
-                    Some(&mut ck_vec)
-                } else {
-                    None
-                },
+                if fmt11 && ntf > 0 { Some(&mut ck_vec) } else { None },
             );
             if fmt11 {
                 out[p..p + 4].copy_from_slice(&plan.nrows.to_le_bytes());
@@ -749,23 +644,8 @@ pub(crate) fn plan_spool_end(
     npayload: u64,
     lbytes: u64,
 ) -> PostwSpoolPlan {
-    let super::postw_driver::TermSpoolState {
-        nstaged: n,
-        ng,
-        nrows,
-        ntf_ckpts,
-        nnib,
-        nesc,
-        ..
-    } = *spool;
-    let super::postw_driver::PostwDriver {
-        grouped_min,
-        fmt64,
-        fmt11,
-        haspos,
-        posblk,
-        ..
-    } = *writer;
+    let super::postw_driver::TermSpoolState { nstaged: n, ng, nrows, ntf_ckpts, nnib, nesc, .. } = *spool;
+    let super::postw_driver::PostwDriver { grouped_min, fmt64, fmt11, haspos, posblk, .. } = *writer;
     let poslen = writer.poslen as u64;
     let mut flags = if nnib == 0 { SIFT_TERM_ALL_TF1 } else { 0 };
     let nbmw = if fmt64 && n >= SIFT_BMW128_SIZE as u64 {
@@ -777,23 +657,14 @@ pub(crate) fn plan_spool_end(
     if fmt11 {
         flags |= SIFT_TERM_FMT11;
     }
-    let mut side = nbmw * 4
-        + if nnib > 0 {
-            n.div_ceil(8) + u64::from(nnib).div_ceil(2) + u64::from(nesc)
-        } else {
-            0
-        };
+    let mut side = nbmw * 4 + if nnib > 0 { n.div_ceil(8) + u64::from(nnib).div_ceil(2) + u64::from(nesc) } else { 0 };
     let mut gbytes = u64::from(ng) * 12 + u64::from(nrows) * (SIFT_BLKS_PER_SB as u64);
     if fmt11 && ng > 0 {
         let nwin = u64::from(ng).div_ceil(SIFT_POST_WINDOW as u64);
         gbytes += 8 + nwin * 8 + u64::from(ntf_ckpts) * 24;
     }
     let list = if n >= u64::from(grouped_min) {
-        let lside = if fmt11 {
-            (list_restart_count(n as u32) as u64) * 24
-        } else {
-            0
-        };
+        let lside = if fmt11 { (list_restart_count(n as u32) as u64) * 24 } else { 0 };
         lbytes != 0
             && !grouped_pays_ratio(
                 crate::bitmap::grouped_table_bytes(ng, false) as u64 + npayload + gbytes,
@@ -806,45 +677,20 @@ pub(crate) fn plan_spool_end(
     if list {
         flags |= SIFT_TERM_SPARSE;
     }
-    let nlr = if list && fmt11 {
-        list_restart_count(n as u32) as u64
-    } else {
-        0
-    };
-    let clen = if list {
-        lbytes
-    } else {
-        crate::bitmap::grouped_table_bytes(ng, poff64) as u64 + npayload
-    };
+    let nlr = if list && fmt11 { list_restart_count(n as u32) as u64 } else { 0 };
+    let clen = if list { lbytes } else { crate::bitmap::grouped_table_bytes(ng, poff64) as u64 + npayload };
     if nlr > 0 {
         side += nlr * 24;
     }
-    let mut total = if list {
-        if side > 0 { align4(clen) + side } else { clen }
-    } else {
-        align4(clen) + gbytes + side
-    };
+    let mut total = if list { if side > 0 { align4(clen) + side } else { clen } } else { align4(clen) + gbytes + side };
     let posoff = total;
     if haspos {
         let ckpt_sz: u64 = if fmt64 { 8 } else { 4 };
         let nck = n.div_ceil(SIFT_POS_EVERY);
         total += nck * ckpt_sz + poslen;
-        flags |= SIFT_TERM_POS
-            | if posblk { SIFT_TERM_POS2 } else { 0 }
-            | if fmt64 { SIFT_TERM_POS64 } else { 0 };
+        flags |= SIFT_TERM_POS | if posblk { SIFT_TERM_POS2 } else { 0 } | if fmt64 { SIFT_TERM_POS64 } else { 0 };
     }
-    PostwSpoolPlan {
-        clen,
-        side,
-        gbytes,
-        total,
-        posoff,
-        nbmw,
-        nlr,
-        flags,
-        is_list: list,
-        poff64,
-    }
+    PostwSpoolPlan { clen, side, gbytes, total, posoff, nbmw, nlr, flags, is_list: list, poff64 }
 }
 
 /// Scans `tf[..upto]` at base rank `nstaged`, appending `(nib, esc)` pairs at each

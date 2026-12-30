@@ -1,7 +1,7 @@
 use super::{MAX_ALLOC_SIZE, host_pfree};
 use crate::c::{
-    sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp,
-    sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_realloc,
+    sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
+    sift_host_buffile_write, sift_host_realloc,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -16,9 +16,8 @@ pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
 const _: () = assert!(size_of::<CSiftScopeMemberKey>() == 16);
 use super::dj_rt::sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed;
 use super::pg_leaf::{
-    sift_f2b_hook_log_pair_sort, sift_f2b_hook_mem_info,
-    sift_pg_mem_sort_kb as sift_f2b_hook_mem_sort_kb, sift_pg_mem_used as sift_f2b_hook_mem_used,
-    sift_pg_spool_new_file as sift_f2b_hook_spool_new_file,
+    sift_f2b_hook_log_pair_sort, sift_f2b_hook_mem_info, sift_pg_mem_sort_kb as sift_f2b_hook_mem_sort_kb,
+    sift_pg_mem_used as sift_f2b_hook_mem_used, sift_pg_spool_new_file as sift_f2b_hook_spool_new_file,
 };
 use super::twohop_rt::sift_f2s_join_via_step;
 #[derive(Debug)]
@@ -55,12 +54,7 @@ fn seek_row(file: *mut HostBufFile, row: u64) -> Result<(), SiftError> {
     let offset = (byte_off % (1u64 << 30)) as i64;
     unsafe { sift_pg_base::c::buffile_seek(file, fileno, offset, 0) }
 }
-fn rw_rows(
-    file: *mut HostBufFile,
-    ptr: *mut u8,
-    bytes: usize,
-    write: bool,
-) -> Result<(), SiftError> {
+fn rw_rows(file: *mut HostBufFile, ptr: *mut u8, bytes: usize, write: bool) -> Result<(), SiftError> {
     unsafe {
         if bytes == 0 {
             return Ok(());
@@ -75,20 +69,10 @@ fn rw_rows(
     }
 }
 fn write_rows(file: *mut HostBufFile, rows: &[CSiftScopeMemberKey]) -> Result<(), SiftError> {
-    rw_rows(
-        file,
-        rows.as_ptr().cast::<u8>().cast_mut(),
-        core::mem::size_of_val(rows),
-        true,
-    )
+    rw_rows(file, rows.as_ptr().cast::<u8>().cast_mut(), core::mem::size_of_val(rows), true)
 }
 fn read_rows(file: *mut HostBufFile, dst: &mut [CSiftScopeMemberKey]) -> Result<(), SiftError> {
-    rw_rows(
-        file,
-        dst.as_mut_ptr().cast::<u8>(),
-        core::mem::size_of_val(dst),
-        false,
-    )
+    rw_rows(file, dst.as_mut_ptr().cast::<u8>(), core::mem::size_of_val(dst), false)
 }
 fn write_run(s: &mut ScopeSpool, rows: &mut [CSiftScopeMemberKey]) -> Result<(), SiftError> {
     if s.file.is_null() {
@@ -110,10 +94,7 @@ fn spill(s: &mut ScopeSpool) -> Result<(), SiftError> {
     write_run(s, rows)?;
     if let Some(ref mut keys) = s.keys {
         for r in rows.iter_mut() {
-            *r = CSiftScopeMemberKey {
-                member: r.key,
-                key: 0,
-            };
+            *r = CSiftScopeMemberKey { member: r.key, key: 0 };
         }
         write_run(keys, rows)?;
         keys.total += n as u64;
@@ -144,11 +125,7 @@ fn merge_runs(
     width: u64,
 ) -> Result<(), SiftError> {
     let mut n = 0usize;
-    for (idx, i) in (start..s.total)
-        .step_by(width as usize)
-        .take(FAN_IN)
-        .enumerate()
-    {
+    for (idx, i) in (start..s.total).step_by(width as usize).take(FAN_IN).enumerate() {
         runs[idx].at = i;
         runs[idx].end = (i + width).min(s.total);
         load_page(s, &mut runs[idx])?;
@@ -188,12 +165,7 @@ fn merge_passes(s: &mut ScopeSpool, run_rows: u32) -> Result<(), SiftError> {
         let page_rows = (bytes / FAN_IN / size_of::<CSiftScopeMemberKey>()).max(1);
         s.page_rows = page_rows as u32;
         let mut runs: Vec<MergeRun> = (0..FAN_IN)
-            .map(|_| MergeRun {
-                at: 0,
-                end: 0,
-                pos: 0,
-                page: vec![CSiftScopeMemberKey::default(); page_rows],
-            })
+            .map(|_| MergeRun { at: 0, end: 0, pos: 0, page: vec![CSiftScopeMemberKey::default(); page_rows] })
             .collect();
         let (start_w, total) = (u64::from(run_rows), s.total);
         for width in core::iter::successors((start_w < total).then_some(start_w), |&w| {
@@ -215,10 +187,7 @@ fn merge_passes(s: &mut ScopeSpool, run_rows: u32) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_spool_new(
-    mem: *mut u8,
-    kind: i32,
-) -> Result<*mut ScopeSpool, sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_f2b_spool_new(mem: *mut u8, kind: i32) -> Result<*mut ScopeSpool, sift_host::SiftError> {
     unsafe {
         let (mut root_cx, mut budget) = (ptr::null_mut(), 0usize);
         sift_f2b_hook_mem_info(mem.cast(), &mut root_cx, &mut budget);
@@ -286,18 +255,13 @@ pub(crate) fn sift_scope_spool_rows(s: &ScopeSpool, n: &mut u32) -> *mut CSiftSc
     *n = s.n;
     s.rows
 }
-pub(crate) unsafe fn sift_rs_f2b_spool_put(
-    s_ptr: *mut ScopeSpool,
-    a: i64,
-    b: i64,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_f2b_spool_put(s_ptr: *mut ScopeSpool, a: i64, b: i64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *s_ptr;
         if s.n == s.run_rows {
             let bytes = (s.run_rows as usize).saturating_mul(2 * size_of::<CSiftScopeMemberKey>());
-            let can_grow = s.file.is_null()
-                && bytes <= s.run_limit
-                && !sift_f2b_hook_mem_would_exceed(s.mem.cast(), bytes);
+            let can_grow =
+                s.file.is_null() && bytes <= s.run_limit && !sift_f2b_hook_mem_would_exceed(s.mem.cast(), bytes);
             if can_grow {
                 let mut eb = SiftErrBuf::default();
                 let new_p = sift_host_realloc(s.rows.cast(), ptr::null_mut(), bytes, &mut eb);
@@ -353,10 +317,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_sort(
         Ok(())
     }
 }
-pub(crate) fn sift_rs_f2b_spool_seek(
-    s_ptr: &mut ScopeSpool,
-    row: u64,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_f2b_spool_seek(s_ptr: &mut ScopeSpool, row: u64) -> Result<(), sift_host::SiftError> {
     let s = &mut *s_ptr;
     if !s.file.is_null() {
         seek_row(s.file, row)?;
@@ -387,14 +348,7 @@ pub(crate) unsafe fn sift_scope_spool_free(s_ptr: *mut ScopeSpool) {
             return;
         }
         let s = &mut *s_ptr;
-        sift_f2b_hook_log_pair_sort(
-            s.total,
-            s.passes,
-            s.reads,
-            s.writes,
-            s.comparisons,
-            s.keys.is_some(),
-        );
+        sift_f2b_hook_log_pair_sort(s.total, s.passes, s.reads, s.writes, s.comparisons, s.keys.is_some());
         if let Some(mut k) = s.keys.take() {
             sift_f2b_hook_log_pair_sort(k.total, k.passes, k.reads, k.writes, k.comparisons, false);
             if !k.file.is_null() {
@@ -456,11 +410,7 @@ pub(crate) fn sift_rs_f2b_spool_join_via(
 }
 #[inline]
 unsafe fn remap_raw_code(codes: *const u32, code: i64) -> i64 {
-    if !codes.is_null() && code < 0 {
-        i64::from(unsafe { *codes.add((-1 - code) as usize) })
-    } else {
-        code
-    }
+    if !codes.is_null() && code < 0 { i64::from(unsafe { *codes.add((-1 - code) as usize) }) } else { code }
 }
 pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
     pairs_io: &mut *mut ScopeSpool,
@@ -478,10 +428,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
             src.sort()?;
             while let Some((a, b)) = src.next_pair()? {
                 crate::pg::check_interrupts()?;
-                let (ra, rb) = (
-                    remap_raw_code(member_codes, a),
-                    remap_raw_code(key_codes, b),
-                );
+                let (ra, rb) = (remap_raw_code(member_codes, a), remap_raw_code(key_codes, b));
                 dst.put_pair(ra, rb)?;
             }
             sift_scope_spool_free(pairs);

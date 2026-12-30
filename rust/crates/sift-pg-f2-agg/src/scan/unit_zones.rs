@@ -5,17 +5,12 @@ pub use sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone;
 use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
 use sift_pg_f2_storage::consts::SIFT_CDCOL_KEY_ABSENT;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-pub(crate) unsafe fn sift_rs_unit_zone_from_granule(
-    z: *const SiftZone,
-    rows: u32,
-    exc: bool,
-) -> CSiftUnitZone {
+pub(crate) unsafe fn sift_rs_unit_zone_from_granule(z: *const SiftZone, rows: u32, exc: bool) -> CSiftUnitZone {
     unit_zone(unsafe { z.as_ref() }, rows, exc)
 }
 fn unit_zone(zone: Option<&SiftZone>, rows: u32, exc: bool) -> CSiftUnitZone {
     let nnull = zone.map_or(0, |z| z.nnull.min(rows));
-    let exact = !exc
-        && zone.is_some_and(|z| z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT) == 0 || nnull == rows);
+    let exact = !exc && zone.is_some_and(|z| z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT) == 0 || nnull == rows);
     let values = zone.filter(|_| exact && nnull < rows);
     CSiftUnitZone {
         min: values.map_or(0, |z| z.min_bits as i64),
@@ -44,16 +39,8 @@ fn apply_patch(ur: &mut CSiftUnitZone, flags: u8, val_i: i64) {
     }
     let kind = (flags >> 1) & 0x07;
     ur.exact = u32::from(kind) == SIFT_CELL_INT && (flags & SIFT_CDCOL_KEY_ABSENT) == 0;
-    ur.lmin = if ur.loose > 0 {
-        ur.lmin.min(val_i)
-    } else {
-        val_i
-    };
-    ur.lmax = if ur.loose > 0 {
-        ur.lmax.max(val_i)
-    } else {
-        val_i
-    };
+    ur.lmin = if ur.loose > 0 { ur.lmin.min(val_i) } else { val_i };
+    ur.lmax = if ur.loose > 0 { ur.lmax.max(val_i) } else { val_i };
     ur.loose = (ur.loose + 1).min(ur.rows);
     ur.nnull = ur.nnull.min(ur.rows.saturating_sub(ur.loose));
 }

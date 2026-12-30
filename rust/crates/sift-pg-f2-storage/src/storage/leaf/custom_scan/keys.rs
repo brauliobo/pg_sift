@@ -1,7 +1,5 @@
 use core::ffi::c_void;
-use sift_abi::handles::{
-    SiftAggGenKeys, SiftAggSpec, SiftAggState, SiftBatchIter, SiftBatchSel, UnRun,
-};
+use sift_abi::handles::{SiftAggGenKeys, SiftAggSpec, SiftAggState, SiftBatchIter, SiftBatchSel, UnRun};
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_agg_genkeys_new(p_0: *mut *mut sift_abi::HostMemCtx, p_1: *mut SiftAggSpec);

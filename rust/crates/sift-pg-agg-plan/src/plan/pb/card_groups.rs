@@ -5,12 +5,12 @@ use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats
 use super::cost_share::stat_int_span_rs;
 use super::qual_fuse::calendar_values_rs;
 use super::{
-    bms_is_member, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut,
-    pg_lappend, pg_list_free, pg_list_make1,
+    bms_is_member, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend,
+    pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{
-    SCP_EQ, SCP_IN, SCP_RANGE, SIFT_CSTAT_HAS_MSTATS, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE,
-    TAG_CONST, TAG_OPEXPR, TAG_VAR,
+    SCP_EQ, SCP_IN, SCP_RANGE, SIFT_CSTAT_HAS_MSTATS, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE, TAG_CONST, TAG_OPEXPR,
+    TAG_VAR,
 };
 use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
 use crate::plan::host::pg;
@@ -58,16 +58,8 @@ fn leaf_values(cq: &CardQueryBuf, cs: &SiftColCardStats, leaf: i32) -> f64 {
         if (p.kind == SCP_EQ || p.kind == SCP_IN) && !p.unknown_len {
             nd = nd.min(cq.val_offsets[i][1] as f64);
         } else if p.kind == SCP_RANGE && (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0 {
-            let lo = if p.has_lo {
-                (p.lo as f64).max(cs.min_i64 as f64)
-            } else {
-                cs.min_i64 as f64
-            };
-            let hi = if p.has_hi {
-                (p.hi as f64).min(cs.max_i64 as f64)
-            } else {
-                cs.max_i64 as f64
-            };
+            let lo = if p.has_lo { (p.lo as f64).max(cs.min_i64 as f64) } else { cs.min_i64 as f64 };
+            let hi = if p.has_hi { (p.hi as f64).min(cs.max_i64 as f64) } else { cs.max_i64 as f64 };
             nd *= (hi - lo + 1.0).max(0.0) / span;
         }
     }
@@ -84,10 +76,7 @@ fn span_groups(
     ndv: f64,
 ) -> Result<f64, SiftError> {
     let inf = if v_type == DATEOID {
-        lo == i32::MIN as i64
-            || lo == i32::MAX as i64
-            || hi == i32::MIN as i64
-            || hi == i32::MAX as i64
+        lo == i32::MIN as i64 || lo == i32::MAX as i64 || hi == i32::MIN as i64 || hi == i32::MAX as i64
     } else {
         lo == i64::MIN || lo == i64::MAX || hi == i64::MIN || hi == i64::MAX
     };
@@ -95,11 +84,7 @@ fn span_groups(
         return Ok(-1.0);
     }
     let span = (hi as f64) - (lo as f64);
-    let base_us = if v_type == DATEOID {
-        (span + 1.0) * (USECS_PER_DAY as f64)
-    } else {
-        span
-    };
+    let base_us = if v_type == DATEOID { (span + 1.0) * (USECS_PER_DAY as f64) } else { span };
     let n = calendar_values_rs(e, base_us * own_quals_sel(root, rel, v_attno)?)?;
     if n <= 0.0 {
         return Ok(-1.0);
@@ -123,15 +108,9 @@ fn strip_other_vars(
         if vi.varno as u32 == relid {
             return pg_copy_object(node.cast_const().cast());
         }
-        return Ok(crate::plan::host::pg::null_const(
-            vi.typid,
-            vi.typmod,
-            vi.collation,
-        )?);
+        return Ok(crate::plan::host::pg::null_const(vi.typid, vi.typmod, vi.collation)?);
     }
-    pg_expr_mut(node.cast(), &mut |child| {
-        strip_other_vars(child.cast(), relid, ok)
-    })
+    pg_expr_mut(node.cast(), &mut |child| strip_other_vars(child.cast(), relid, ok))
 }
 fn calendar_groups(
     root: *mut sift_abi::HostPlannerInfo,
@@ -217,24 +196,11 @@ fn calendar_groups(
             cal_e.cast(),
             cs.min_i64,
             cs.max_i64,
-            if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
-                cs.ndv_est
-            } else {
-                -1.0
-            },
+            if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 { cs.ndv_est } else { -1.0 },
         )?,
         _ => {
             if let Some((lo, hi, ndv, isdef)) = stat_int_span_rs(root, v, false)? {
-                span_groups(
-                    root,
-                    rel,
-                    vtype,
-                    vattno,
-                    cal_e.cast(),
-                    lo,
-                    hi,
-                    if isdef { -1.0 } else { ndv },
-                )?
+                span_groups(root, rel, vtype, vattno, cal_e.cast(), lo, hi, if isdef { -1.0 } else { ndv })?
             } else {
                 -1.0
             }
@@ -281,13 +247,7 @@ fn modulo_groups(
     } else {
         -1.0
     };
-    Ok(card_modulo_groups(
-        values,
-        rows,
-        (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0,
-        cs.min_i64,
-        m,
-    ))
+    Ok(card_modulo_groups(values, rows, (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0, cs.min_i64, m))
 }
 fn key_groups(
     root: *mut sift_abi::HostPlannerInfo,
@@ -301,11 +261,7 @@ fn key_groups(
 ) -> Result<f64, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
-    let leaf = if !view.is_null() {
-        leaf_of(ix, relid, e)?
-    } else {
-        -1
-    };
+    let leaf = if !view.is_null() { leaf_of(ix, relid, e)? } else { -1 };
     if leaf >= 0 {
         let sv = unsafe { &*view };
         if let Some(cs) = leaf_stats(sv, leaf)?
@@ -313,11 +269,7 @@ fn key_groups(
         {
             let vi = query::var_info(e.cast());
             let sel = own_quals_sel(root, rel, vi.attno as i16)?;
-            return Ok(card_ndv(
-                leaf_values(cq, cs, leaf),
-                ((sv.total_live_rows as f64) * sel).max(1.0),
-                rows,
-            ));
+            return Ok(card_ndv(leaf_values(cq, cs, leaf), ((sv.total_live_rows as f64) * sel).max(1.0), rows));
         }
         return Ok(-1.0);
     }
@@ -325,11 +277,7 @@ fn key_groups(
     if g > 0.0 {
         return Ok(g.min(rows));
     }
-    if !view.is_null() {
-        modulo_groups(rel, ix, view, e.cast(), rows)
-    } else {
-        Ok(-1.0)
-    }
+    if !view.is_null() { modulo_groups(rel, ix, view, e.cast(), rows) } else { Ok(-1.0) }
 }
 fn mstats_pg_fresh(
     root: *mut sift_abi::HostPlannerInfo,
@@ -362,12 +310,7 @@ fn mstats_pg_fresh(
         let eg = res?;
         pg_est.push(eg);
     }
-    Ok(card_mstats_pg_fresh(
-        ri.tuples,
-        sv.total_live_rows,
-        d,
-        &pg_est,
-    ))
+    Ok(card_mstats_pg_fresh(ri.tuples, sv.total_live_rows, d, &pg_est))
 }
 pub fn card_groups_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -405,18 +348,11 @@ pub fn card_groups_rs(
         let _ = pg_list_free(vars.cast());
     }
     let rli = query::rel_lists(rel.cast());
-    let cq = if !view.is_null() {
-        build_card_query(rli.restrictions, relid, ix)?
-    } else {
-        CardQueryBuf::new(1)
-    };
+    let cq = if !view.is_null() { build_card_query(rli.restrictions, relid, ix)? } else { CardQueryBuf::new(1) };
     let mut d = vec![-1.0f64; nge];
     let mut known = 0usize;
     let res = (|| -> Result<(), SiftError> {
-        for (slot, expr) in d
-            .iter_mut()
-            .zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) })
-        {
+        for (slot, expr) in d.iter_mut().zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }) {
             let stripped = strip_relabel(expr.cast())?;
             *slot = key_groups(root, rel, ix, view, &cq, stripped, rows, dim_key_rels)?;
             if *slot >= 0.0 {
@@ -443,9 +379,5 @@ pub fn card_groups_rs(
         let eg = pg::estimate_groups(root.cast(), group_exprs as *mut sift_abi::PgNode, rows)?;
         return Ok(card_ndv_multi(&d, rows, 0.0).min(eg));
     }
-    Ok(if nge == 0 {
-        1.0
-    } else {
-        card_ndv_multi(&d, rows, 0.0)
-    })
+    Ok(if nge == 0 { 1.0 } else { card_ndv_multi(&d, rows, 0.0) })
 }

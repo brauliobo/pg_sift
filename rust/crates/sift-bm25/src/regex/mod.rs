@@ -203,20 +203,12 @@ pub(crate) struct Inst {
 
 #[inline]
 pub(crate) const fn lowc(c: u32) -> u32 {
-    if c.wrapping_sub(b'A' as u32) < 26 {
-        c + 32
-    } else {
-        c
-    }
+    if c.wrapping_sub(b'A' as u32) < 26 { c + 32 } else { c }
 }
 
 #[inline]
 pub(crate) const fn flip(c: u32) -> u32 {
-    if (c | 32).wrapping_sub(b'a' as u32) < 26 {
-        c ^ 32
-    } else {
-        c
-    }
+    if (c | 32).wrapping_sub(b'a' as u32) < 26 { c ^ 32 } else { c }
 }
 
 pub(crate) struct Compiler<'a> {
@@ -322,11 +314,7 @@ impl<'a> Compiler<'a> {
         while k >= 0 {
             let next = self.nodes[k as usize].next;
             let last = next < 0;
-            let split = if last {
-                None
-            } else {
-                Some(self.emit(Op::Split, (self.prog.len() + 1) as i32, -1)?)
-            };
+            let split = if last { None } else { Some(self.emit(Op::Split, (self.prog.len() + 1) as i32, -1)?) };
             self.emit_node(k as usize)?;
             if last {
                 break;
@@ -360,11 +348,7 @@ impl<'a> Compiler<'a> {
             let mut chain: i32 = -1;
             for _ in nd.min..nd.max {
                 let next_pc = (self.prog.len() + 1) as i32;
-                let (x, y) = if nd.lazy {
-                    (chain, next_pc)
-                } else {
-                    (next_pc, chain)
-                };
+                let (x, y) = if nd.lazy { (chain, next_pc) } else { (next_pc, chain) };
                 chain = self.emit(Op::Split, x, y)? as i32;
                 self.emit_node(kid)?;
             }
@@ -381,11 +365,7 @@ impl<'a> Compiler<'a> {
             self.emit(Op::Mark, reg, 0)?;
         }
         self.emit_node(kid)?;
-        let chk = if mark {
-            Some(self.emit(Op::Chk, reg, 0)?)
-        } else {
-            None
-        };
+        let chk = if mark { Some(self.emit(Op::Chk, reg, 0)?) } else { None };
         self.emit(Op::Jmp, loop_pc as i32, 0)?;
         let end = self.prog.len() as i32;
         if let Some(c_pc) = chk {
@@ -402,11 +382,7 @@ impl<'a> Compiler<'a> {
         match nd.kind {
             NodeKind::Empty => {}
             NodeKind::Chr => {
-                let (op, ch) = if self.icase {
-                    (Op::CharI, lowc(nd.a))
-                } else {
-                    (Op::Char, nd.a)
-                };
+                let (op, ch) = if self.icase { (Op::CharI, lowc(nd.a)) } else { (Op::Char, nd.a) };
                 self.emit(op, ch as i32, 0)?;
             }
             NodeKind::Any => {
@@ -465,11 +441,7 @@ impl<'a> Compiler<'a> {
             }
             NodeKind::Group => self.pfx(nd.kid as usize),
             NodeKind::Rep => {
-                let w = if nd.min > 0 {
-                    self.pfx(nd.kid as usize).0
-                } else {
-                    Vec::new()
-                };
+                let w = if nd.min > 0 { self.pfx(nd.kid as usize).0 } else { Vec::new() };
                 (w, false)
             }
             NodeKind::Cat => {
@@ -504,11 +476,7 @@ impl<'a> Compiler<'a> {
         let nd = self.nodes[n];
         match nd.kind {
             NodeKind::Assert => {
-                let target = if end {
-                    AssertKind::Eol as u32
-                } else {
-                    AssertKind::Bol as u32
-                };
+                let target = if end { AssertKind::Eol as u32 } else { AssertKind::Bol as u32 };
                 nd.a == target
             }
             NodeKind::Group => self.anchored(nd.kid as usize, end),
@@ -575,11 +543,7 @@ impl Regex {
         c.emit(Op::Match, 0, 0)?;
 
         let start_anchored = !c.nlanch && c.anchored(root, false);
-        let (pfx, whole) = if start_anchored {
-            c.pfx(root)
-        } else {
-            (Vec::new(), false)
-        };
+        let (pfx, whole) = if start_anchored { c.pfx(root) } else { (Vec::new(), false) };
         let exact = whole && c.anchored(root, true);
         let nslots = 2 * (c.ncap + 1) + c.nregs;
 
@@ -618,14 +582,7 @@ impl Regex {
 
     /// Returns the mandatory literal prefix (or exact match) if one exists.
     pub fn prefix(&self) -> Option<Prefix<'_>> {
-        if self.pfx.is_empty() {
-            None
-        } else {
-            Some(Prefix {
-                chars: &self.pfx,
-                exact: self.exact,
-            })
-        }
+        if self.pfx.is_empty() { None } else { Some(Prefix { chars: &self.pfx, exact: self.exact }) }
     }
 
     /// Convenience helper: returns `Ok(true)` on match, `Ok(false)` on no match,

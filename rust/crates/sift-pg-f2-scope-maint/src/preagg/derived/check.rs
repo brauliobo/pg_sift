@@ -5,8 +5,8 @@ use crate::shared::{SiftDropResult, SiftPartDesc};
 use core::ffi::{c_char, c_int};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_f2_derived::check::{
-    Linked, PlanDvCheckExtentArgs, Recorded, collect_packed_dv_src_gens, granules_agree,
-    ledger_totals, plan_dv_check_extent, totals_agree,
+    Linked, PlanDvCheckExtentArgs, Recorded, collect_packed_dv_src_gens, granules_agree, ledger_totals,
+    plan_dv_check_extent, totals_agree,
 };
 use sift_f2_derived::retention::{PartAge, newest_xid, positions, vblock_span};
 use sift_pg_core::sys::root::col::abi::{SiftColValUnion, SiftColValue};
@@ -28,12 +28,7 @@ pub(crate) unsafe fn sift_derived_source_extent(
     *granules = spans;
     *rows = held;
 }
-pub(crate) fn sift_derived_granules_agree(
-    base: u32,
-    packed: u32,
-    gen_: u64,
-    l: &SiftDerivedLedger,
-) -> bool {
+pub(crate) fn sift_derived_granules_agree(base: u32, packed: u32, gen_: u64, l: &SiftDerivedLedger) -> bool {
     let resumed = (l.resume.src_gen == gen_).then_some(l.resume.granule);
     granules_agree(base, packed, l.header.synced_base_manifest_version, resumed)
 }
@@ -96,12 +91,7 @@ unsafe fn listed<'a>(
     gens: *const u64,
     ngens: c_int,
 ) -> (&'a [SiftPartDesc], Vec<usize>) {
-    let (parts, gens) = unsafe {
-        (
-            opt_slice(parts, np.max(0) as usize),
-            opt_slice(gens, ngens.max(0) as usize),
-        )
-    };
+    let (parts, gens) = unsafe { (opt_slice(parts, np.max(0) as usize), opt_slice(gens, ngens.max(0) as usize)) };
     (parts, positions(parts.iter().map(|p| p.part_gen), gens))
 }
 pub unsafe fn sift_drop_flag_parts(
@@ -118,20 +108,11 @@ pub unsafe fn sift_drop_flag_parts(
         let mark = sift_abi::format::SIFT_PART_EXT_EXPIRED;
         for (dst, i) in out.iter_mut().zip(at) {
             *dst = parts[i];
-            dst.ext_flags = if expired {
-                dst.ext_flags | mark
-            } else {
-                dst.ext_flags & !mark
-            };
+            dst.ext_flags = if expired { dst.ext_flags | mark } else { dst.ext_flags & !mark };
         }
     }
 }
-pub unsafe fn sift_drop_newest_xid(
-    parts: *const SiftPartDesc,
-    np: c_int,
-    gens: *const u64,
-    ngens: c_int,
-) -> u64 {
+pub unsafe fn sift_drop_newest_xid(parts: *const SiftPartDesc, np: c_int, gens: *const u64, ngens: c_int) -> u64 {
     let (parts, at) = unsafe { listed(parts, np, gens, ngens) };
     newest_xid(at.into_iter().map(|i| age(&parts[i])))
 }
@@ -183,10 +164,7 @@ pub struct SiftCell {
     pub xp: *const c_char,
     pub xplen: u32,
 }
-pub unsafe extern "C" fn sift_derived_cell_value(
-    cell: *const SiftCell,
-    kind: c_int,
-) -> SiftColValue {
+pub unsafe extern "C" fn sift_derived_cell_value(cell: *const SiftCell, kind: c_int) -> SiftColValue {
     let cell = unsafe { &*cell };
     let mut value = SiftColValue::zero();
     value.isnull = cell.isnull;
@@ -207,10 +185,8 @@ pub(crate) unsafe fn sift_derived_packed_dv_src_gens(
     unsafe {
         let _nu = n.max(0) as usize;
         let recs = records;
-        let tuples: Vec<(u64, u64, u32, u32)> = recs
-            .iter()
-            .map(|r| (r.link.src_gen, r.link.derived_gen, r.granule, r.link.flags))
-            .collect();
+        let tuples: Vec<(u64, u64, u32, u32)> =
+            recs.iter().map(|r| (r.link.src_gen, r.link.derived_gen, r.granule, r.link.flags)).collect();
         let gens = collect_packed_dv_src_gens(&tuples);
         if !gens.is_empty() {
             opt_slice_mut(out_gens, gens.len()).copy_from_slice(&gens);

@@ -1,8 +1,6 @@
 use crate::crt::host::pg;
 use crate::crt::host::pg_err;
-use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, RELATION_RELATION_ID, index_close, sift_catalog, table_close,
-};
+use crate::crt::host::pg_syms::{ACCESS_SHARE_LOCK, RELATION_RELATION_ID, index_close, sift_catalog, table_close};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -14,9 +12,7 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, is_derived: *mut bool) -> Resul
             return Ok(());
         }
         if sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark(rel.cast()) {
-            use crate::shm::maint::types::{
-                CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK,
-            };
+            use crate::shm::maint::types::{CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK};
             crate::maint::runtime::sift_maint_enqueue_here(&CMaintReq {
                 db: crate::maint::my_db_id(),
                 rel: relid,
@@ -27,9 +23,10 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, is_derived: *mut bool) -> Resul
             crate::crt::host::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);
             return Ok(());
         }
-        if crate::crt::host::pg_syms::sift_am_oid_is_derived(
-            crate::crt::host::leaf::q_sql::sql_rel_am(rel.cast_const().cast()) as u32,
-        ) {
+        if crate::crt::host::pg_syms::sift_am_oid_is_derived(crate::crt::host::leaf::q_sql::sql_rel_am(
+            rel.cast_const().cast(),
+        ) as u32)
+        {
             sift_pg_base::guard::write_opt(is_derived, true);
             let mut restart = false;
             let res = pg::sift_crt_pg_derived_wants_restart(rel.cast(), &mut restart);
@@ -62,14 +59,7 @@ unsafe fn verify_read_checked_page(
 ) -> Result<usize, SiftError> {
     let mut used = 0u32;
     unsafe {
-        pg::sift_crt_pg_read_page(
-            rel,
-            buf.as_mut_ptr(),
-            seg.header_blk,
-            seg.gen_id,
-            ptype,
-            &mut used,
-        )?;
+        pg::sift_crt_pg_read_page(rel, buf.as_mut_ptr(), seg.header_blk, seg.gen_id, ptype, &mut used)?;
     }
     Ok(used as usize)
 }
@@ -105,9 +95,7 @@ pub(crate) unsafe fn palloc(a_u0: u64) -> Result<*mut u8, SiftError> {
 pub(crate) unsafe fn palloc0(a_u0: u64) -> Result<*mut u8, SiftError> {
     unsafe { pg::sift_crt_pg_alloc_zero(ptr::null_mut(), a_u0) }
 }
-pub(crate) unsafe fn mcxt_create_slab(
-    a_u0: u64,
-) -> Result<(*mut sift_abi::HostMemCtx, u64), SiftError> {
+pub(crate) unsafe fn mcxt_create_slab(a_u0: u64) -> Result<(*mut sift_abi::HostMemCtx, u64), SiftError> {
     let mut u1 = 0u64;
     let ret = unsafe { pg::sift_crt_pg_create_slab(a_u0, &mut u1)? };
     Ok((ret, u1))
@@ -121,11 +109,7 @@ pub(crate) unsafe fn prog_phase_inputs(a_p0: *mut u8, a_p1: *mut u8) -> Result<(
         Ok(())
     }
 }
-pub(crate) unsafe fn prog_res_bound(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    a_i0: i64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn prog_res_bound(a_p0: *mut u8, a_p1: *mut u8, a_i0: i64) -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_resource_bound(a_p0.cast(), a_p1.cast(), a_i0) }
 }
 pub(crate) unsafe fn explain_index_stats(a_p0: *mut u8, a_u0: u64) -> Result<bool, SiftError> {
@@ -168,20 +152,12 @@ pub(crate) unsafe fn verify_seg_ext(
         if n > 1000 || used < need {
             return Err(pg_err(
                 crate::crt::host::pg_sqlstate(b"XX002"),
-                &std::format!(
-                    "Segment header block {} lists {} extents in {} bytes.",
-                    seg.header_blk,
-                    n,
-                    used
-                ),
+                &std::format!("Segment header block {} lists {} extents in {} bytes.", seg.header_blk, n, used),
                 None,
                 None,
             ));
         }
-        let ext = crate::crt::host::palloc_copy_bytes(
-            page_buf.as_ptr().add(132),
-            (n.max(1) as usize) * 8,
-        )?;
+        let ext = crate::crt::host::palloc_copy_bytes(page_buf.as_ptr().add(132), (n.max(1) as usize) * 8)?;
         Ok((ext, u64::from(n), u64::from(lf), u64::from(ln)))
     }
 }
@@ -207,30 +183,15 @@ pub(crate) unsafe fn verify_wbuf_lanes(
             sift_pg_base::guard::opt_slice_mut(ptr, 8)
         };
         for (l, h) in heads.iter_mut().enumerate() {
-            *h = page_buf
-                .as_ptr()
-                .add(8 + l * 12)
-                .cast::<u32>()
-                .read_unaligned();
+            *h = page_buf.as_ptr().add(8 + l * 12).cast::<u32>().read_unaligned();
         }
         Ok(())
     }
 }
-pub(crate) unsafe fn verify_wbuf_next(
-    a_p0: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-) -> Result<u64, SiftError> {
+pub(crate) unsafe fn verify_wbuf_next(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<u64, SiftError> {
     unsafe {
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        pg::sift_crt_pg_read_page(
-            a_p0.cast(),
-            page_buf.as_mut_ptr(),
-            a_u0 as u32,
-            a_u1,
-            7,
-            &mut 0,
-        )?;
+        pg::sift_crt_pg_read_page(a_p0.cast(), page_buf.as_mut_ptr(), a_u0 as u32, a_u1, 7, &mut 0)?;
         Ok(u64::from(page_buf.as_ptr().cast::<u32>().read_unaligned()))
     }
 }
@@ -248,8 +209,7 @@ pub(crate) unsafe fn meta_peek_blk0(
             };
             return Ok(());
         }
-        let held =
-            sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_meta(rel.cast());
+        let held = sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_meta(rel.cast());
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         let (mut is_new, mut valid, mut kind, mut used) = (false, false, 0, 0);
         pg::sift_crt_pg_peek_meta(
@@ -261,28 +221,14 @@ pub(crate) unsafe fn meta_peek_blk0(
             &mut kind,
             &mut used,
         )?;
-        let peek = crate::crt::meta_peek::sift_rs_r3_meta_peek_page(
-            is_new,
-            valid,
-            kind,
-            used,
-            page_buf.as_ptr(),
-        );
+        let peek = crate::crt::meta_peek::sift_rs_r3_meta_peek_page(is_new, valid, kind, used, page_buf.as_ptr());
         *out_peek = peek;
         if held == 0 {
             let mut o = [0u32; 5];
             pg::sift_crt_pg_locator(rel.cast(), o.as_mut_ptr().cast());
-            let loc = sift_abi::ffi::CRelFileLocator {
-                spc_oid: o[1],
-                db_oid: o[2],
-                rel_number: o[3],
-            };
-            let plan_peek: sift_pg_f2_storage::storage::meta::plan::CMetaPeek =
-                ptr::read(&raw const peek);
-            sift_pg_f2_storage::storage::meta::plan::sift_col_meta_plan_cache_put_peek(
-                &raw const loc,
-                plan_peek,
-            );
+            let loc = sift_abi::ffi::CRelFileLocator { spc_oid: o[1], db_oid: o[2], rel_number: o[3] };
+            let plan_peek: sift_pg_f2_storage::storage::meta::plan::CMetaPeek = ptr::read(&raw const peek);
+            sift_pg_f2_storage::storage::meta::plan::sift_col_meta_plan_cache_put_peek(&raw const loc, plan_peek);
         }
         Ok(())
     }
@@ -295,13 +241,9 @@ pub(crate) unsafe fn rescan_begin_scan() -> Result<(*mut u8, u64), SiftError> {
         scan_pg_class(|row_buf| {
             let oid = row_buf.as_ptr().cast::<u32>().read_unaligned();
             let relam = row_buf.as_ptr().add(84).cast::<u32>().read_unaligned();
-            let rk = *row_buf
-                .as_ptr()
-                .add(sift_pg_base::sys::pg_layout().class_relkind);
+            let rk = *row_buf.as_ptr().add(sift_pg_base::sys::pg_layout().class_relkind);
             if (rk == b'i'
-                && (relam == cat.col_am
-                    || relam == cat.am
-                    || crate::crt::host::pg_syms::sift_am_oid_is_derived(relam)))
+                && (relam == cat.col_am || relam == cat.am || crate::crt::host::pg_syms::sift_am_oid_is_derived(relam)))
                 || ((rk == b'r' || rk == b'm') && relam == cat.tbl_am)
             {
                 oids.push(oid);

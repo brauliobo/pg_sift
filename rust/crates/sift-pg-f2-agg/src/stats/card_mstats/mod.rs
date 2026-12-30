@@ -8,22 +8,17 @@ use core::ffi::{c_int, c_void};
 use sift_pg_agg_plan::plan::cost::model::{sift_card_ndv, sift_card_ndv_multi};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::meta::mstats::{
-    SIFT_MCOL_IS_HASH, SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_MCV_MAX,
-    SiftMStatsC, SiftMStatsHistSrc, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get,
-    sift_mstats_col_hist, sift_mstats_col_mcvs, sift_mstats_col_ndv, sift_mstats_hist_src,
-    sift_mstats_joint_get, sift_mstats_joint_ndv, sift_mstats_merge_hists,
+    SIFT_MCOL_IS_HASH, SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_MCV_MAX, SiftMStatsC, SiftMStatsHistSrc,
+    SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get, sift_mstats_col_hist, sift_mstats_col_mcvs, sift_mstats_col_ndv,
+    sift_mstats_hist_src, sift_mstats_joint_get, sift_mstats_joint_ndv, sift_mstats_merge_hists,
     sift_mstats_ndv_estimate, sift_mstats_ndv_merge,
 };
-use sift_pg_f2_storage::storage::meta::stats::{
-    SiftColStatsC, sift_col_stats_get, sift_col_stats_nulls,
-};
+use sift_pg_f2_storage::storage::meta::stats::{SiftColStatsC, sift_col_stats_get, sift_col_stats_nulls};
 pub const CARD_MCV_CAPACITY: usize = 16;
 pub use crate::consts::CARD_HIST_BUCKETS;
 pub const SIFT_CARD_JOINT_MAX: usize = 8;
 pub use crate::consts::SIFT_CARD_MAX_PREDS;
-use crate::consts::{
-    SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HIST_REST,
-};
+use crate::consts::{SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HIST_REST};
 use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_MSTATS;
 const SIFT_MCV_IS_HASH: u32 = 1;
 /// C-ABI mirror of `SiftCardMcv` (`src/agg/ext.h`).
@@ -88,11 +83,7 @@ struct MvAcc {
 }
 #[inline]
 fn src_col(s: &CF2CardMStatsSrc, leaf: i32) -> i32 {
-    if s.phys.is_null() {
-        leaf
-    } else {
-        i32::from(unsafe { *s.phys.add(leaf as usize) })
-    }
+    if s.phys.is_null() { leaf } else { i32::from(unsafe { *s.phys.add(leaf as usize) }) }
 }
 #[inline]
 fn col_to_leaf(s: &CF2CardMStatsSrc, ncols: i32, col: i32) -> i32 {
@@ -119,11 +110,7 @@ fn sort_mv_desc(a: &mut [MvAcc]) {
 }
 #[inline]
 fn f2_ndv_union(max_part: f64, sum_parts: f64, read_rows: f64, total_rows: f64) -> f64 {
-    let scale = if read_rows > 0.0 {
-        (total_rows / read_rows).max(1.0)
-    } else {
-        1.0
-    };
+    let scale = if read_rows > 0.0 { (total_rows / read_rows).max(1.0) } else { 1.0 };
     let mut est = max_part + 0.5 * (sum_parts - max_part) * scale;
     est = est.min(sum_parts * scale).min(total_rows);
     est.max(max_part.min(total_rows))
@@ -186,24 +173,14 @@ fn fold_mstats_col(
                     }
                 }
                 if !found && n_mv < mvs.len() {
-                    mvs[n_mv] = MvAcc {
-                        val: item.val_or_hash,
-                        count: wcnt,
-                    };
+                    mvs[n_mv] = MvAcc { val: item.val_or_hash, count: wcnt };
                     n_mv += 1;
                 }
             }
             if nh < hs.len() {
                 let nb = sift_mstats_col_hist(&s.ms, col, hf_buf[nh].as_mut_ptr());
                 if nb > 0 && mc.nonnull_rows > 0 {
-                    hs[nh] = sift_mstats_hist_src(
-                        &mc,
-                        hf_buf[nh].as_ptr(),
-                        nb,
-                        pm_buf[nh].as_ptr(),
-                        nm,
-                        s.weight,
-                    );
+                    hs[nh] = sift_mstats_hist_src(&mc, hf_buf[nh].as_ptr(), nb, pm_buf[nh].as_ptr(), nm, s.weight);
                     nh += 1;
                 }
             }
@@ -247,11 +224,7 @@ fn fold_mstats_col(
             }
         }
         let mut kept = [0u64; CARD_MCV_CAPACITY];
-        for (slot, mcv) in kept
-            .iter_mut()
-            .zip(cs.mcvs.iter())
-            .take(usize::from(cs.n_mcv))
-        {
+        for (slot, mcv) in kept.iter_mut().zip(cs.mcvs.iter()).take(usize::from(cs.n_mcv)) {
             *slot = mcv.val_or_hash;
         }
         let mut rest = false;
@@ -282,15 +255,7 @@ pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
     total_rows: u64,
 ) {
     unsafe {
-        card_fill_col_stats_impl(
-            cs,
-            srcs,
-            nparts,
-            leaf,
-            read_rows,
-            represented_rows,
-            total_rows,
-        );
+        card_fill_col_stats_impl(cs, srcs, nparts, leaf, read_rows, represented_rows, total_rows);
     }
 }
 pub(crate) unsafe fn card_fill_col_stats_impl(
@@ -307,11 +272,8 @@ pub(crate) unsafe fn card_fill_col_stats_impl(
             return;
         }
         let csr = &mut *cs;
-        let src_slice = if nparts <= 0 || srcs.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(srcs, nparts as usize)
-        };
+        let src_slice =
+            if nparts <= 0 || srcs.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(srcs, nparts as usize) };
         let used_ms = fold_mstats_col(csr, src_slice, leaf, read_rows, total_rows);
         let (mut max_ndv, mut sum_ndv, mut bytes, mut nulls) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let mut all_cs = true;
@@ -338,11 +300,7 @@ pub(crate) unsafe fn card_fill_col_stats_impl(
             csr.flags |= SIFT_CSTAT_HAS_NDV;
             csr.ndv_est = f2_ndv_union(max_ndv, sum_ndv, read_rows as f64, total_rows as f64);
         }
-        csr.avg_comp_bytes_row = if represented_rows > 0 {
-            bytes / (represented_rows as f64)
-        } else {
-            0.0
-        };
+        csr.avg_comp_bytes_row = if represented_rows > 0 { bytes / (represented_rows as f64) } else { 0.0 };
         let scaled_nulls = nulls * (total_rows as f64) / (represented_rows.max(1) as f64);
         csr.null_rows = scaled_nulls.min(total_rows as f64) as u64;
     }
@@ -359,11 +317,8 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
         if out.is_null() {
             return 0;
         }
-        let src_slice = if nparts <= 0 || srcs.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(srcs, nparts as usize)
-        };
+        let src_slice =
+            if nparts <= 0 || srcs.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(srcs, nparts as usize) };
         let out_slice = sift_pg_base::guard::opt_slice_mut(out, SIFT_CARD_JOINT_MAX);
         let mut jndvs = [SiftMStatsNdv::default(); SIFT_CARD_JOINT_MAX];
         let mut nj = 0usize;
@@ -400,12 +355,7 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
                         }
                         let i = nj;
                         nj += 1;
-                        out_slice[i] = CSiftCardJoint {
-                            col_a: la as u16,
-                            col_b: lb as u16,
-                            pad: 0,
-                            ndv_est: 0.0,
-                        };
+                        out_slice[i] = CSiftCardJoint { col_a: la as u16, col_b: lb as u16, pad: 0, ndv_est: 0.0 };
                         i
                     }
                 };
@@ -415,8 +365,7 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
         for i in 0..nj {
             let mut est = (sift_mstats_ndv_estimate(&jndvs[i])) as f64;
             if read_rows > 0 && total_rows > read_rows && est > 0.0 {
-                est = (total_rows as f64)
-                    .min(est * ((total_rows as f64) / (read_rows as f64)).powf(0.25));
+                est = (total_rows as f64).min(est * ((total_rows as f64) / (read_rows as f64)).powf(0.25));
             }
             out_slice[i].ndv_est = est.max(1.0);
         }
@@ -468,12 +417,8 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
                 }
             }
         }
-        let multi = sift_card_ndv_multi(
-            opt_slice(d.as_ptr(), (nk_usize as c_int) as usize),
-            nk_usize as c_int,
-            g_rows,
-            0.0,
-        );
+        let multi =
+            sift_card_ndv_multi(opt_slice(d.as_ptr(), (nk_usize as c_int) as usize), nk_usize as c_int, g_rows, 0.0);
         multi.min(g_rows).max(1.0)
     }
 }

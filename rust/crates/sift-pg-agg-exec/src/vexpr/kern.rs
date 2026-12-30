@@ -1,6 +1,4 @@
-use sift_agg_vexpr::{
-    FailTracker, VecOpCode, VexprErrKind, arith_f32, arith_f64, arith_i16, arith_i32, arith_i64,
-};
+use sift_agg_vexpr::{FailTracker, VecOpCode, VexprErrKind, arith_f32, arith_f64, arith_i16, arith_i32, arith_i64};
 use sift_vec::{BitMask2048, VEC_LEN, VEC_WORDS};
 /// C-ABI mirror of `Fail` in `src/agg/vec.h`.
 #[repr(C)]
@@ -27,9 +25,7 @@ fn err_kind_to_c(k: &VexprErrKind) -> u8 {
         VexprErrKind::TimestampOutOfRange => 7,
         VexprErrKind::DateOutOfRange => 8,
         VexprErrKind::NegativeSubstrLen => 9,
-        VexprErrKind::Host(_)
-        | VexprErrKind::InvalidParameterValue(_)
-        | VexprErrKind::NumericNanUnsupported => 10,
+        VexprErrKind::Host(_) | VexprErrKind::InvalidParameterValue(_) | VexprErrKind::NumericNanUnsupported => 10,
     }
 }
 #[inline]
@@ -99,28 +95,12 @@ unsafe fn run_bin<T, F>(
             Some(crate::guard::opt_slice(b, len))
         };
         let out = crate::guard::opt_slice_mut(d, len);
-        kernel(
-            op,
-            a_slice,
-            b_slice,
-            bc,
-            &mask,
-            len as u16,
-            out,
-            &mut tracker,
-        );
+        kernel(op, a_slice, b_slice, bc, &mask, len as u16, out, &mut tracker);
         merge_fail(f, &tracker);
     }
 }
-unsafe fn run_un<T, F>(
-    op: VecOpCode,
-    d: *mut T,
-    a: *const T,
-    chk: *const u64,
-    n: u16,
-    f: *mut CVexprFail,
-    kernel: F,
-) where
+unsafe fn run_un<T, F>(op: VecOpCode, d: *mut T, a: *const T, chk: *const u64, n: u16, f: *mut CVexprFail, kernel: F)
+where
     T: Copy + Default,
     F: FnOnce(VecOpCode, &[T], Option<&[T]>, T, &BitMask2048, u16, &mut [T], &mut FailTracker),
 {
@@ -139,16 +119,7 @@ unsafe fn run_un<T, F>(
             crate::guard::opt_slice(a, len)
         };
         let out = crate::guard::opt_slice_mut(d, len);
-        kernel(
-            op,
-            a_slice,
-            None,
-            T::default(),
-            &mask,
-            len as u16,
-            out,
-            &mut tracker,
-        );
+        kernel(op, a_slice, None, T::default(), &mask, len as u16, out, &mut tracker);
         merge_fail(f, &tracker);
     }
 }
@@ -172,13 +143,7 @@ macro_rules! export_vx_bin {
 macro_rules! export_vx_un {
     ($name:ident, $ty:ty, $op:expr, $kern:ident) => {
         #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(
-            d: *mut $ty,
-            a: *const $ty,
-            chk: *const u64,
-            n: u16,
-            f: *mut CVexprFail,
-        ) {
+        pub unsafe extern "C" fn $name(d: *mut $ty, a: *const $ty, chk: *const u64, n: u16, f: *mut CVexprFail) {
             unsafe { run_un($op, d, a, chk, n, f, $kern) };
         }
     };

@@ -1,30 +1,27 @@
 pub(super) use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
-use crate::abi::consts::{
-    SIFT_TBL_VER_ALL, SIFT_TOMB_UPDATE, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE,
-};
+use crate::abi::consts::{SIFT_TBL_VER_ALL, SIFT_TOMB_UPDATE, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use crate::c::sift_host_limit_get;
 pub(super) use crate::consts::SIFT_TOMB_LOCK;
 use crate::dml::core_gscan::{sift_rs_f1_chain_end_step, sift_rs_f1_tomb_claim_eval};
 use crate::dml::gcache::CSiftColVerSum as GcColVerSum;
 use crate::dml::gcache::{
-    sift_rs_f1_gcache_vg_copy, sift_rs_f1_gcache_vg_get, sift_rs_f1_gcache_vg_put,
-    sift_rs_f1_gcache_vg_retain,
+    sift_rs_f1_gcache_vg_copy, sift_rs_f1_gcache_vg_get, sift_rs_f1_gcache_vg_put, sift_rs_f1_gcache_vg_retain,
 };
 use crate::dml::mvcc::{
-    CSiftColVerSum, CSiftTblDel, CSiftTblRowVer, sift_rs_f1_tbl_vers_bsearch, sift_tbl_del_state,
-    sift_tbl_ver_state, sift_tbl_visible,
+    CSiftColVerSum, CSiftTblDel, CSiftTblRowVer, sift_rs_f1_tbl_vers_bsearch, sift_tbl_del_state, sift_tbl_ver_state,
+    sift_tbl_visible,
 };
 use crate::dml::table::{
-    CSiftTblVerPage, sift_rs_f1_relcache_evict, sift_rs_f1_relcache_exit_begin,
-    sift_rs_f1_relcache_install, sift_rs_f1_relcache_lookup, sift_rs_f1_relcache_mark_invalid,
-    sift_rs_f1_relcache_oldest, sift_rs_f1_relcache_pop_delete, sift_rs_f1_relcache_pop_keep,
-    sift_rs_f1_relcache_xact_begin, sift_rs_f1_tbl_page_rec,
+    CSiftTblVerPage, sift_rs_f1_relcache_evict, sift_rs_f1_relcache_exit_begin, sift_rs_f1_relcache_install,
+    sift_rs_f1_relcache_lookup, sift_rs_f1_relcache_mark_invalid, sift_rs_f1_relcache_oldest,
+    sift_rs_f1_relcache_pop_delete, sift_rs_f1_relcache_pop_keep, sift_rs_f1_relcache_xact_begin,
+    sift_rs_f1_tbl_page_rec,
 };
 use crate::host::{sift_cache_delete_context, sift_cache_tick};
 use crate::pg::externs::{sift_r3_host_rel_name, sift_r3_host_rel_oid};
 use crate::table::common::{
-    LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK, TABLE_ERR_FEATURE_NOT_SUPPORTED,
-    TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err, rs_out, tbl_pg_val, tbl_pg_void,
+    LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str,
+    raise_pg_err, rs_out, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 pub(super) use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
@@ -60,11 +57,7 @@ pub struct CF1CoreOp {
 }
 impl CF1CoreOp {
     fn relation(rel: *mut HostRel, st: *mut sift_abi::HostTableState) -> Self {
-        Self {
-            p0: rel.cast(),
-            p1: st.cast(),
-            ..Self::default()
-        }
+        Self { p0: rel.cast(), p1: st.cast(), ..Self::default() }
     }
 }
 #[inline]
@@ -86,10 +79,7 @@ pub(super) use crate::dml::core_dml::core_op_impl as core_op;
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 fn drain_f1_delete_queue() {
     while let Some(p) = sift_rs_f1_relcache_pop_delete() {
-        let mut io = CF1CoreOp {
-            p0: p.cast(),
-            ..Default::default()
-        };
+        let mut io = CF1CoreOp { p0: p.cast(), ..Default::default() };
         let _ = core_op(1, &mut io);
     }
 }
@@ -100,10 +90,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut 
     sift_rs_f1_relcache_xact_begin();
     drain_f1_delete_queue();
     while let Some(p) = sift_rs_f1_relcache_pop_keep() {
-        let mut io = CF1CoreOp {
-            p0: p.cast(),
-            ..Default::default()
-        };
+        let mut io = CF1CoreOp { p0: p.cast(), ..Default::default() };
         let _ = core_op(2, &mut io);
     }
 }
@@ -124,16 +111,9 @@ pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
     true
 }
 /* ---- Direct C-ABI page/record helpers ---- */
-pub unsafe extern "C" fn sift_tbl_page_rec(
-    page: *const u8,
-    gen_id: u64,
-    off: u32,
-) -> *const c_void {
+pub unsafe extern "C" fn sift_tbl_page_rec(page: *const u8, gen_id: u64, off: u32) -> *const c_void {
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null::<u8>(), |out, eb| {
-            sift_rs_f1_tbl_page_rec(page, gen_id, off, out, eb)
-        })
-        .cast()
+        rs_out(ptr::null_mut(), ptr::null::<u8>(), |out, eb| sift_rs_f1_tbl_page_rec(page, gen_id, off, out, eb)).cast()
     }
 }
 /* ---- Relcache & relation lifecycle ---- */
@@ -141,10 +121,7 @@ pub unsafe fn sift_tbl_rel_invalidate(rel: *mut HostRel) {
     unsafe {
         tbl_pg_void(rel, || {
             let st = tbl_rel_impl(rel)?;
-            let mut io = CF1CoreOp {
-                p0: st,
-                ..Default::default()
-            };
+            let mut io = CF1CoreOp { p0: st, ..Default::default() };
             core_op(3, &mut io)?;
             sift_rs_f1_relcache_mark_invalid(sift_r3_host_rel_oid(rel));
             Ok(())
@@ -153,10 +130,7 @@ pub unsafe fn sift_tbl_rel_invalidate(rel: *mut HostRel) {
 }
 pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut io = CF1CoreOp {
-            p0: rel.cast(),
-            ..Default::default()
-        };
+        let mut io = CF1CoreOp { p0: rel.cast(), ..Default::default() };
         core_op(4, &mut io)?;
         if !io.b0 {
             let rname = cstr_str(sift_r3_host_rel_name(rel));
@@ -179,20 +153,9 @@ pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> 
         if let Some(st) = sift_rs_f1_relcache_lookup(relid, relnumber, io.b1, tick) {
             return Ok(st.cast());
         }
-        let mut alloc_io = CF1CoreOp {
-            p0: rel.cast(),
-            u32_0: relid,
-            u32_1: relnumber,
-            ..Default::default()
-        };
+        let mut alloc_io = CF1CoreOp { p0: rel.cast(), u32_0: relid, u32_1: relnumber, ..Default::default() };
         core_op(6, &mut alloc_io)?;
-        sift_rs_f1_relcache_install(
-            relid,
-            relnumber,
-            tick,
-            alloc_io.p1.cast(),
-            alloc_io.p2.cast(),
-        );
+        sift_rs_f1_relcache_install(relid, relnumber, tick, alloc_io.p1.cast(), alloc_io.p2.cast());
         Ok(alloc_io.p1)
     }
 }
@@ -220,12 +183,8 @@ pub unsafe extern "C" fn sift_tbl_f1_chain_end(
             let max_tries = sift_host_limit_get(c"chain_tries".as_ptr(), 1_048_576).max(1) as u64;
             for _ in 0..max_tries {
                 let mut rv = zero_row_ver();
-                let mut fio = CF1CoreOp {
-                    p2: (&raw mut rv).cast(),
-                    u64_0: key,
-                    b0: true,
-                    ..CF1CoreOp::relation(rel, st.cast())
-                };
+                let mut fio =
+                    CF1CoreOp { p2: (&raw mut rv).cast(), u64_0: key, b0: true, ..CF1CoreOp::relation(rel, st.cast()) };
                 core_op(8, &mut fio)?;
                 if !fio.b1 {
                     return Ok(have);
@@ -235,26 +194,16 @@ pub unsafe extern "C" fn sift_tbl_f1_chain_end(
                     *cmin = rv.cmin;
                     have = true;
                 }
-                let mut free_io = CF1CoreOp {
-                    p0: (&raw mut rv).cast(),
-                    ..Default::default()
-                };
+                let mut free_io = CF1CoreOp { p0: (&raw mut rv).cast(), ..Default::default() };
                 core_op(9, &mut free_io)?;
                 let mut del = CSiftTblDel::default();
                 sift_tbl_del_state(st.cast(), key, &mut del);
-                if sift_rs_f1_chain_end_step(
-                    del.state, del.hot, del.xid, del.cid, del.succ, &mut key, xmax, cmax,
-                ) {
+                if sift_rs_f1_chain_end_step(del.state, del.hot, del.xid, del.cid, del.succ, &mut key, xmax, cmax) {
                     continue;
                 }
                 return Ok(true);
             }
-            Err(raise_pg_err(
-                0,
-                "sift_tbl_f1_chain_end retry limit exceeded",
-                None,
-                None,
-            ))
+            Err(raise_pg_err(0, "sift_tbl_f1_chain_end retry limit exceeded", None, None))
         })
     }
 }
@@ -292,11 +241,7 @@ pub unsafe fn sift_tbl_vers_build(
 ) -> *mut c_void {
     unsafe {
         tbl_pg_val(rel, || {
-            let mut io = CF1CoreOp {
-                p2: dir.cast_mut(),
-                p3: cxt.cast(),
-                ..CF1CoreOp::relation(rel, st)
-            };
+            let mut io = CF1CoreOp { p2: dir.cast_mut(), p3: cxt.cast(), ..CF1CoreOp::relation(rel, st) };
             core_op(10, &mut io)?;
             let n_unfrozen = io.i0.max(0) as usize;
             let entries_buf = io.p0;
@@ -308,14 +253,9 @@ pub unsafe fn sift_tbl_vers_build(
             for i in 0..n_unfrozen {
                 let gen_id = *gens_ptr.add(i);
                 let mut nsb = 0u32;
-                if !sift_rs_f1_gcache_vg_get(st, gen_id, &mut nsb, ptr::null_mut(), ptr::null_mut())
-                {
-                    let mut load_io = CF1CoreOp {
-                        p0: rel.cast(),
-                        p1: entries_buf,
-                        i0: i as c_int,
-                        ..Default::default()
-                    };
+                if !sift_rs_f1_gcache_vg_get(st, gen_id, &mut nsb, ptr::null_mut(), ptr::null_mut()) {
+                    let mut load_io =
+                        CF1CoreOp { p0: rel.cast(), p1: entries_buf, i0: i as c_int, ..Default::default() };
                     core_op(11, &mut load_io)?;
                     nsb = load_io.u32_0;
                     let sbs_p = load_io.p2.cast::<u32>();
@@ -330,8 +270,7 @@ pub unsafe fn sift_tbl_vers_build(
                 }
                 let mut sbs = vec![0u32; (nsb as usize).max(1)];
                 let mut sums = vec![CSiftColVerSum::default(); (nsb as usize).max(1)];
-                let _ =
-                    sift_rs_f1_gcache_vg_copy(st, gen_id, sbs.as_mut_ptr(), sums.as_mut_ptr(), nsb);
+                let _ = sift_rs_f1_gcache_vg_copy(st, gen_id, sbs.as_mut_ptr(), sums.as_mut_ptr(), nsb);
                 sbs.truncate(nsb as usize);
                 sums.truncate(nsb as usize);
                 groups.push(F1VerGroup { sbs, sums });
@@ -419,11 +358,7 @@ pub unsafe fn sift_tbl_vers_page(vers: *mut F1TblVersRs, vblock: u32, vp: *mut C
                     v.seg = open_io.p1.cast();
                     v.seg_g = g_i32;
                 }
-                let mut nrow_io = CF1CoreOp {
-                    p0: v.seg.cast(),
-                    u32_0: u,
-                    ..Default::default()
-                };
+                let mut nrow_io = CF1CoreOp { p0: v.seg.cast(), u32_0: u, ..Default::default() };
                 core_op(13, &mut nrow_io)?;
                 let nrows = nrow_io.u32_1 as usize;
                 if v.xm.len() < nrows {
@@ -441,13 +376,8 @@ pub unsafe fn sift_tbl_vers_page(vers: *mut F1TblVersRs, vblock: u32, vp: *mut C
                 v.cu_g = g_i32;
                 v.cu_u = u;
             }
-            let mut pg_io = CF1CoreOp {
-                p0: v.seg.cast(),
-                p1: vp.cast(),
-                u32_0: u,
-                u32_1: vblock,
-                ..Default::default()
-            };
+            let mut pg_io =
+                CF1CoreOp { p0: v.seg.cast(), p1: vp.cast(), u32_0: u, u32_1: vblock, ..Default::default() };
             core_op(15, &mut pg_io)?;
             if pg_io.b0 {
                 (*vp).xmin = v.xm.as_ptr();
@@ -497,11 +427,7 @@ pub(super) fn tomb_claim_rs(
                 let (rname, t) = (cstr_str(sift_r3_host_rel_name(rel)), *tid);
                 return Err(raise_pg_err(
                     0,
-                    &format!(
-                        "attempted to modify invisible tuple ({},{}) of \"{rname}\"",
-                        t.block(),
-                        t.ip_posid
-                    ),
+                    &format!("attempted to modify invisible tuple ({},{}) of \"{rname}\"", t.block(), t.ip_posid),
                     None,
                     None,
                 ));
@@ -544,11 +470,7 @@ pub(super) fn tomb_claim_rs(
                 return Ok(tm);
             }
             if act == 2 {
-                let mut sio = CF1CoreOp {
-                    p0: tmfd,
-                    u64_0: succ,
-                    ..Default::default()
-                };
+                let mut sio = CF1CoreOp { p0: tmfd, u64_0: succ, ..Default::default() };
                 core_op(20, &mut sio)?;
                 return Ok(TM_UPDATED);
             }
@@ -565,9 +487,7 @@ pub(super) fn tomb_claim_rs(
                 let rname = cstr_str(sift_r3_host_rel_name(rel));
                 return Err(raise_pg_err(
                     0,
-                    &format!(
-                        "attempted to modify a tuple deleted by an earlier command of \"{rname}\""
-                    ),
+                    &format!("attempted to modify a tuple deleted by an earlier command of \"{rname}\""),
                     None,
                     None,
                 ));
@@ -593,25 +513,11 @@ fn prepare_modify_claim(
     tmfd: *mut c_void,
 ) -> Result<(*mut sift_abi::HostTableState, bool, c_int, CSiftTblRowVer), SiftError> {
     let st = tbl_rel_impl(rel)?;
-    let mut pio = CF1CoreOp {
-        p0: rel.cast(),
-        ..Default::default()
-    };
+    let mut pio = CF1CoreOp { p0: rel.cast(), ..Default::default() };
     core_op(30, &mut pio)?;
     let mut del = CSiftTblDel::default();
     let mut rv = zero_row_ver();
-    let mut res = tomb_claim_rs(
-        rel,
-        st.cast(),
-        tid,
-        cid,
-        wait,
-        LOCK_WAIT_BLOCK,
-        false,
-        tmfd,
-        &mut del,
-        &mut rv,
-    )?;
+    let mut res = tomb_claim_rs(rel, st.cast(), tid, cid, wait, LOCK_WAIT_BLOCK, false, tmfd, &mut del, &mut rv)?;
     if res == TM_OK && !cc.is_null() {
         if !unsafe { sift_tbl_visible(rel, st.cast(), cc, &rv) } {
             let mut uio = CF1CoreOp {
@@ -649,11 +555,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
                 p2: tid.cast::<core::ffi::c_void>().cast_mut(),
                 p3: (&raw mut rv).cast(),
                 u32_0: cid,
-                i0: if cp {
-                    i32::from(SIFT_TOMB_UPDATE)
-                } else {
-                    SIFT_TOMB_DELETE
-                },
+                i0: if cp { i32::from(SIFT_TOMB_UPDATE) } else { SIFT_TOMB_DELETE },
                 i1: SIFT_TBL_ACT_DELETE as i32,
                 b0: cp,
                 b1: log,

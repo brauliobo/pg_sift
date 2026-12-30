@@ -5,11 +5,10 @@ use core::ffi::{CStr, c_int};
 use sift_abi::HostPlannerInfo;
 use sift_host::SiftError;
 use sift_ht::fuse_safety::{
-    FS_AGG_AVG, FS_AGG_AVG_DISTINCT, FS_AGG_STDDEV_POP, FS_AGG_SUM, FS_AGG_SUM_DISTINCT,
-    FS_AGG_VAR_SAMP, FS_OID_FLOAT4, FS_OID_FLOAT8, FS_SDB_OK, FS_SVD_ARITH, FS_SVD_NUM_EXPR,
-    FS_SVD_PG_EXPR, FuseAggIr, FuseColIr, FuseElemIr, FuseSafetyHost, FuseSourceBoundsOut,
-    FuseSpecSummary, fuse_cursor_exec_check, fuse_run_arm_ok, fuse_run_const_params,
-    fuse_run_plan_paths, fuse_run_probe_spec_may_raise, fuse_run_spec_may_raise,
+    FS_AGG_AVG, FS_AGG_AVG_DISTINCT, FS_AGG_STDDEV_POP, FS_AGG_SUM, FS_AGG_SUM_DISTINCT, FS_AGG_VAR_SAMP,
+    FS_OID_FLOAT4, FS_OID_FLOAT8, FS_SDB_OK, FS_SVD_ARITH, FS_SVD_NUM_EXPR, FS_SVD_PG_EXPR, FuseAggIr, FuseColIr,
+    FuseElemIr, FuseSafetyHost, FuseSourceBoundsOut, FuseSpecSummary, fuse_cursor_exec_check, fuse_run_arm_ok,
+    fuse_run_const_params, fuse_run_plan_paths, fuse_run_probe_spec_may_raise, fuse_run_spec_may_raise,
 };
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -52,10 +51,9 @@ const fn agg_from_c(a: &CSiftAggCall) -> FuseAggIr {
         FS_AGG_AVG_DISTINCT => FS_AGG_AVG,
         k => k,
     };
-    let folds_ovf = (base == FS_AGG_SUM
-        || base == FS_AGG_AVG
-        || (a.kind >= FS_AGG_STDDEV_POP && a.kind <= FS_AGG_VAR_SAMP))
-        && (a.arg.typid == FS_OID_FLOAT4 || a.arg.typid == FS_OID_FLOAT8);
+    let folds_ovf =
+        (base == FS_AGG_SUM || base == FS_AGG_AVG || (a.kind >= FS_AGG_STDDEV_POP && a.kind <= FS_AGG_VAR_SAMP))
+            && (a.arg.typid == FS_OID_FLOAT4 || a.arg.typid == FS_OID_FLOAT8);
     FuseAggIr {
         folds_overflow: folds_ovf,
         arg_src: a.arg.src as u8,
@@ -183,11 +181,7 @@ impl PgFuseHost {
         let keys = unsafe { opt_slice(s.key, s.nkeys.max(0) as usize) };
         for i in 0..s.nord.clamp(0, 12) as usize {
             let pos = s.ord[i].pos;
-            let key_typid = if pos >= 0 && (pos as usize) < keys.len() {
-                keys[pos as usize].typid
-            } else {
-                0
-            };
+            let key_typid = if pos >= 0 && (pos as usize) < keys.len() { keys[pos as usize].typid } else { 0 };
             let mut operators = [s.ord[i].sortop, key_typid, 0];
             let mut user_compared = false;
             unsafe {
@@ -209,11 +203,7 @@ impl PgFuseHost {
 impl FuseSafetyHost for PgFuseHost {
     fn spec_summary(&mut self, check_arm: bool) -> Result<FuseSpecSummary, SiftError> {
         let s = unsafe { &*self.spec };
-        let (plan_ok, plan_dr) = if check_arm {
-            (true, false)
-        } else {
-            self.plan_ok(core::ptr::null())?
-        };
+        let (plan_ok, plan_dr) = if check_arm { (true, false) } else { self.plan_ok(core::ptr::null())? };
         let group_order_bad = self.group_order_raises()?;
         let has_ext = !s.ext.is_null();
         let (unnest, ext_probe_bad, late_probe_raises) = if has_ext {
@@ -232,11 +222,7 @@ impl FuseSafetyHost for PgFuseHost {
         let mut flags = [check_arm, has_ext, false, false];
         let mut cursor = 0;
         unsafe {
-            sift_pg_base::host_result!(api::sift_fuse_arm(
-                self.ctx,
-                flags.as_mut_ptr(),
-                &mut cursor,
-            ))?;
+            sift_pg_base::host_result!(api::sift_fuse_arm(self.ctx, flags.as_mut_ptr(), &mut cursor,))?;
         }
         let [has_ops, session_dependent, custom_plans_raise, has_planned] = flags;
         let arm_early_bad = check_arm
@@ -360,28 +346,14 @@ impl FuseSafetyHost for PgFuseHost {
             sift_pg_base::host_result!(api::sift_fuse_paths(
                 self.ctx,
                 [f8_leaves.as_ptr().cast(), exact_leaves.as_ptr().cast()].as_mut_ptr(),
-                [
-                    i64::from(src_idx),
-                    f8_leaves.len() as i64,
-                    exact_leaves.len() as i64,
-                ]
-                .as_mut_ptr(),
+                [i64::from(src_idx), f8_leaves.len() as i64, exact_leaves.len() as i64,].as_mut_ptr(),
                 flags.as_mut_ptr(),
             ))?;
         }
         let [plan_not_cheap, has_f8_hook, f8_ok, exact_ok] = flags;
-        Ok(FuseSourceBoundsOut {
-            plan_not_cheap,
-            has_f8_hook,
-            f8_ok,
-            exact_ok,
-        })
+        Ok(FuseSourceBoundsOut { plan_not_cheap, has_f8_hook, f8_ok, exact_ok })
     }
-    fn exec_unconditional(
-        &mut self,
-        raise_mask: u8,
-        check_siblings: bool,
-    ) -> Result<bool, SiftError> {
+    fn exec_unconditional(&mut self, raise_mask: u8, check_siblings: bool) -> Result<bool, SiftError> {
         let mut unconditional = check_siblings;
         unsafe {
             sift_pg_base::host_result!(api::sift_fuse_unconditional(
@@ -436,33 +408,32 @@ impl FuseSafetyHost for PgFuseHost {
         call_host(|_| unsafe { api::sift_fuse_root(self.ctx, roots.as_mut_ptr()) })?;
         let [root_plan, ext] = roots;
         let mut buf = [0u32; 64];
-        let mut read_bms =
-            |bms_ptr: *const sift_abi::PgNode, is_list: bool| -> Result<Vec<u32>, SiftError> {
-                if bms_ptr.is_null() {
-                    return Ok(Vec::new());
+        let mut read_bms = |bms_ptr: *const sift_abi::PgNode, is_list: bool| -> Result<Vec<u32>, SiftError> {
+            if bms_ptr.is_null() {
+                return Ok(Vec::new());
+            }
+            let mut out = Vec::new();
+            let mut off = 0i64;
+            loop {
+                let mut range = [off, 64];
+                let mut more = is_list;
+                call_host(|_| unsafe {
+                    api::sift_fuse_params(
+                        [bms_ptr, buf.as_mut_ptr().cast()].as_mut_ptr().cast(),
+                        range.as_mut_ptr(),
+                        &mut more,
+                    )
+                })?;
+                let [count, _] = range;
+                let got = count.clamp(0, 64) as usize;
+                out.extend_from_slice(&buf[..got]);
+                if !more {
+                    break;
                 }
-                let mut out = Vec::new();
-                let mut off = 0i64;
-                loop {
-                    let mut range = [off, 64];
-                    let mut more = is_list;
-                    call_host(|_| unsafe {
-                        api::sift_fuse_params(
-                            [bms_ptr, buf.as_mut_ptr().cast()].as_mut_ptr().cast(),
-                            range.as_mut_ptr(),
-                            &mut more,
-                        )
-                    })?;
-                    let [count, _] = range;
-                    let got = count.clamp(0, 64) as usize;
-                    out.extend_from_slice(&buf[..got]);
-                    if !more {
-                        break;
-                    }
-                    off += got as i64;
-                }
-                Ok(out)
-            };
+                off += got as i64;
+            }
+            Ok(out)
+        };
         arm_ext.extend(read_bms(ext.cast(), false)?);
         let mut stack = vec![root_plan];
         while let Some(p) = stack.pop() {
@@ -471,9 +442,7 @@ impl FuseSafetyHost for PgFuseHost {
             }
             let mut children = [p, core::ptr::null(), core::ptr::null(), core::ptr::null()];
             let mut counts = [0; 2];
-            call_host(|_| unsafe {
-                api::sift_fuse_children(children.as_mut_ptr(), counts.as_mut_ptr())
-            })?;
+            call_host(|_| unsafe { api::sift_fuse_children(children.as_mut_ptr(), counts.as_mut_ptr()) })?;
             let [left, right, kids_list, inits_list] = children;
             let [inits, kids] = counts;
             let n_inits = inits.max(0) as usize;
@@ -486,9 +455,7 @@ impl FuseSafetyHost for PgFuseHost {
             }
             for ki in 0..n_kids {
                 let mut child = kids_list;
-                call_host(|_| unsafe {
-                    api::sift_fuse_item((&raw mut child).cast(), &mut (ki as i64))
-                })?;
+                call_host(|_| unsafe { api::sift_fuse_item((&raw mut child).cast(), &mut (ki as i64)) })?;
                 if !child.is_null() {
                     stack.push(child);
                 }
@@ -497,12 +464,7 @@ impl FuseSafetyHost for PgFuseHost {
                 let mut params = [inits_list, core::ptr::null()];
                 let mut found = true;
                 call_host(|_| unsafe {
-                    api::sift_fuse_subplan(
-                        self.ctx,
-                        params.as_mut_ptr().cast(),
-                        &mut (ii as i64),
-                        &mut found,
-                    )
+                    api::sift_fuse_subplan(self.ctx, params.as_mut_ptr().cast(), &mut (ii as i64), &mut found)
                 })?;
                 let [external, set] = params;
                 if found {
@@ -544,12 +506,7 @@ pub(super) unsafe fn fuse_run_op(
             }
             return Ok(());
         }
-        let mut host = PgFuseHost {
-            ctx,
-            spec,
-            root,
-            fact_spec,
-        };
+        let mut host = PgFuseHost { ctx, spec, root, fact_spec };
         match mode {
             0 => {
                 let (raises, skip_kids) = fuse_run_spec_may_raise(&mut host, arg0 as u8, b0)?;

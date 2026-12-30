@@ -147,14 +147,7 @@ pub struct FuseBoundsState {
 
 impl FuseBoundsState {
     pub const fn fresh(ok: bool, col_f8: bool, unnest_raise: bool) -> Self {
-        Self {
-            ok,
-            col_f8,
-            f8_bounded: true,
-            exact_ok: true,
-            unnest_raise,
-            other_raise: false,
-        }
+        Self { ok, col_f8, f8_bounded: true, exact_ok: true, unnest_raise, other_raise: false }
     }
 
     pub(crate) const fn from_flags(flags: u8, other_raise_in: bool) -> Self {
@@ -240,11 +233,7 @@ pub trait FuseSafetyHost {
         exact_leaves: &[i32],
         has_unnest: bool,
     ) -> Result<FuseSourceBoundsOut, SiftError>;
-    fn exec_unconditional(
-        &mut self,
-        raise_mask: u8,
-        check_siblings: bool,
-    ) -> Result<bool, SiftError>;
+    fn exec_unconditional(&mut self, raise_mask: u8, check_siblings: bool) -> Result<bool, SiftError>;
     fn probe_recordset_pair(&mut self) -> Result<Option<(FuseElemIr, FuseElemIr)>, SiftError>;
     fn probe_recordset_exact(&mut self, leaves: &[i32]) -> Result<bool, SiftError>;
     fn const_param_sets(&mut self) -> Result<(Vec<u32>, Vec<Vec<u32>>, Vec<Vec<u32>>), SiftError>;
@@ -311,11 +300,7 @@ pub fn fuse_scan_casts(cols: &[FuseColIr], elems: &[FuseElemIr]) -> FuseCastScan
                 break;
             }
             let nc = el.ncols.clamp(0, 16) as usize;
-            let vleaf = if el.fn_kind == FS_E_EACH && nc > 1 {
-                el.col_leaf[1]
-            } else {
-                el.group_leaf
-            };
+            let vleaf = if el.fn_kind == FS_E_EACH && nc > 1 { el.col_leaf[1] } else { el.group_leaf };
             if el.vread >= FS_V_CAST && el.vread != FS_V_NUMBER {
                 if el.vread == FS_V_CAST && vleaf >= 0 {
                     f8.insert(vleaf);
@@ -332,8 +317,7 @@ pub fn fuse_scan_casts(cols: &[FuseColIr], elems: &[FuseElemIr]) -> FuseCastScan
                         && el.col_type[c] != FS_OID_JSONB
                     {
                         exact.insert(el.col_leaf[c]);
-                        if (el.fn_kind == FS_E_RECORDSET
-                            || (el.fn_kind == FS_E_EACH && el.vread == FS_V_TEXT))
+                        if (el.fn_kind == FS_E_RECORDSET || (el.fn_kind == FS_E_EACH && el.vread == FS_V_TEXT))
                             && el.col_type[c] == FS_OID_FLOAT8
                         {
                             f8.insert(el.col_leaf[c]);
@@ -377,21 +361,14 @@ fn agg_bounded_f8(a: &FuseAggIr, unnest_elem: Option<&FuseElemIr>, f8_leaves: &[
         };
         let mode_ok = el.fn_kind == FS_E_RECORDSET
             || el.vread == FS_V_CAST
-            || (el.fn_kind == FS_E_EACH
-                && el.vread == FS_V_TEXT
-                && nc > 1
-                && el.col_type[1] == FS_OID_FLOAT8);
+            || (el.fn_kind == FS_E_EACH && el.vread == FS_V_TEXT && nc > 1 && el.col_type[1] == FS_OID_FLOAT8);
         return vleaf >= 0 && mode_ok && f8_leaves.binary_search(&vleaf).is_ok();
     }
     false
 }
 
 /// Checks structural compatibility for `probe_recordset_safe` and returns deduplicated leaves.
-pub fn fuse_probe_recordset_leaves(
-    basic_match: bool,
-    el: &FuseElemIr,
-    covered: &FuseElemIr,
-) -> Option<Vec<i32>> {
+pub fn fuse_probe_recordset_leaves(basic_match: bool, el: &FuseElemIr, covered: &FuseElemIr) -> Option<Vec<i32>> {
     if !basic_match
         || el.fn_kind != FS_E_RECORDSET
         || covered.fn_kind != FS_E_RECORDSET
@@ -443,11 +420,7 @@ pub fn fuse_run_spec_may_raise<H: FuseSafetyHost>(
         return Ok((true, skip_kids));
     }
     let aggs = h.spec_aggs()?;
-    let mut mask = if s.date_range_raises || s.plan_date_raises {
-        FS_RAISE_DATE
-    } else {
-        0
-    };
+    let mut mask = if s.date_range_raises || s.plan_date_raises { FS_RAISE_DATE } else { 0 };
     if aggs.iter().any(agg_ovf) {
         mask |= FS_RAISE_OVF;
     }
@@ -455,10 +428,7 @@ pub fn fuse_run_spec_may_raise<H: FuseSafetyHost>(
 }
 
 /// Full `sift_agg_fuse_probe_spec_may_raise` orchestration.
-pub fn fuse_run_probe_spec_may_raise<H: FuseSafetyHost>(
-    h: &mut H,
-    has_fact: bool,
-) -> Result<bool, SiftError> {
+pub fn fuse_run_probe_spec_may_raise<H: FuseSafetyHost>(h: &mut H, has_fact: bool) -> Result<bool, SiftError> {
     let (raises, _) = fuse_run_spec_may_raise(h, 0, has_fact)?;
     if raises {
         return Ok(true);
@@ -501,20 +471,11 @@ pub fn fuse_run_plan_paths<H: FuseSafetyHost>(h: &mut H) -> Result<u8, SiftError
         return Ok(0);
     }
     let cols = h.spec_cols(false)?;
-    let elems = if s.has_ext && s.unnest {
-        h.spec_elems()?
-    } else {
-        Vec::new()
-    };
+    let elems = if s.has_ext && s.unnest { h.spec_elems()? } else { Vec::new() };
     let scan = fuse_scan_casts(&cols, &elems);
     let mut st = FuseBoundsState::fresh(scan.ok, scan.col_f8, scan.unnest_raise);
     if st.ok && (!scan.f8_leaves.is_empty() || !scan.exact_leaves.is_empty()) {
-        let b = h.check_source_bounds(
-            -1,
-            &scan.f8_leaves,
-            &scan.exact_leaves,
-            s.has_ext && s.unnest,
-        )?;
+        let b = h.check_source_bounds(-1, &scan.f8_leaves, &scan.exact_leaves, s.has_ext && s.unnest)?;
         if b.plan_not_cheap {
             return Ok(0);
         }
@@ -531,10 +492,7 @@ pub fn fuse_run_plan_paths<H: FuseSafetyHost>(h: &mut H) -> Result<u8, SiftError
 }
 
 /// Full `sift_agg_fuse_arm_ok` orchestration (returns `(ok, raise_mask)`).
-pub fn fuse_run_arm_ok<H: FuseSafetyHost>(
-    h: &mut H,
-    nsources: i32,
-) -> Result<(bool, u8), SiftError> {
+pub fn fuse_run_arm_ok<H: FuseSafetyHost>(h: &mut H, nsources: i32) -> Result<(bool, u8), SiftError> {
     let s = h.spec_summary(true)?;
     if s.arm_early_bad {
         return Ok((false, 0));
@@ -548,11 +506,7 @@ pub fn fuse_run_arm_ok<H: FuseSafetyHost>(
         let need_f8 = st.ok && st.f8_bounded && st.exact_ok && aggs.iter().any(agg_ovf);
         if need_f8 {
             let cols = h.spec_cols(false)?;
-            let elems = if has_unnest {
-                h.spec_elems()?
-            } else {
-                Vec::new()
-            };
+            let elems = if has_unnest { h.spec_elems()? } else { Vec::new() };
             let scan = fuse_scan_casts(&cols, &elems);
             (st, scan.f8_leaves, elems)
         } else {
@@ -560,11 +514,7 @@ pub fn fuse_run_arm_ok<H: FuseSafetyHost>(
         }
     } else {
         let cols = h.spec_cols(false)?;
-        let elems = if has_unnest {
-            h.spec_elems()?
-        } else {
-            Vec::new()
-        };
+        let elems = if has_unnest { h.spec_elems()? } else { Vec::new() };
         let scan = fuse_scan_casts(&cols, &elems);
         let mut st = FuseBoundsState::fresh(scan.ok, scan.col_f8, scan.unnest_raise);
         st.other_raise = other_init;
@@ -585,24 +535,15 @@ pub fn fuse_run_arm_ok<H: FuseSafetyHost>(
         (st, scan.f8_leaves, elems)
     };
     let unnest_elem = if has_unnest { elems.first() } else { None };
-    let mut mask = if s.date_range_raises {
-        FS_RAISE_DATE
-    } else {
-        0
-    };
+    let mut mask = if s.date_range_raises { FS_RAISE_DATE } else { 0 };
     if st.ok {
         for a in &aggs {
-            if agg_ovf(a)
-                && !(st.f8_bounded && st.exact_ok && agg_bounded_f8(a, unnest_elem, &f8_leaves))
-            {
+            if agg_ovf(a) && !(st.f8_bounded && st.exact_ok && agg_bounded_f8(a, unnest_elem, &f8_leaves)) {
                 mask |= FS_RAISE_OVF;
             }
         }
     }
-    if has_unnest
-        && s.late_probe_raises
-        && (!st.exact_ok || !st.f8_bounded || st.unnest_raise || st.other_raise)
-    {
+    if has_unnest && s.late_probe_raises && (!st.exact_ok || !st.f8_bounded || st.unnest_raise || st.other_raise) {
         st.unnest_raise = true;
     }
     if st.unnest_raise {
@@ -665,7 +606,5 @@ pub const fn fuse_cursor_exec_check(
 ) -> bool {
     eflags_rescan
         || top_rescan
-        || (portal_valid
-            && estate_matches
-            && (is_declare_cursor || has_portal_name || has_cursor_opts))
+        || (portal_valid && estate_matches && (is_declare_cursor || has_portal_name || has_cursor_opts))
 }

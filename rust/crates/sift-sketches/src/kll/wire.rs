@@ -4,8 +4,8 @@ use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_host::SiftError;
 
 use super::{
-    KLL_K_MAX, KLL_K_MIN, KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, align8,
-    corrupt, crc32c_with_hole, invalid_param, total_cap,
+    KLL_K_MAX, KLL_K_MIN, KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, align8, corrupt,
+    crc32c_with_hole, invalid_param, total_cap,
 };
 
 const NEG_ZERO_BITS: u64 = 0x8000_0000_0000_0000;
@@ -28,9 +28,7 @@ impl Kll {
     pub fn encode_into(&self, out: &mut [u8]) -> Result<usize, SiftError> {
         let len = self.wire_size();
         if out.len() < len {
-            return Err(invalid_param(
-                "output buffer too small for KLL wire encoding",
-            ));
+            return Err(invalid_param("output buffer too small for KLL wire encoding"));
         }
         let buf = &mut out[..len];
         buf.fill(0);
@@ -174,23 +172,15 @@ fn parse_wire(blob: &[u8]) -> Result<WireHdr, SiftError> {
     let mut weight = 0u64;
     for l in 0..nlevels {
         let c = u16_at(cnt_bytes, 2 * l);
-        sum = sum
-            .checked_add(u32::from(c))
-            .ok_or_else(|| corrupt("KLL level item count overflow"))?;
-        let lvl_w = u64::from(c)
-            .checked_shl(l as u32)
-            .ok_or_else(|| corrupt("KLL level weight shift overflow"))?;
-        weight = weight
-            .checked_add(lvl_w)
-            .ok_or_else(|| corrupt("KLL total weight overflow"))?;
+        sum = sum.checked_add(u32::from(c)).ok_or_else(|| corrupt("KLL level item count overflow"))?;
+        let lvl_w = u64::from(c).checked_shl(l as u32).ok_or_else(|| corrupt("KLL level weight shift overflow"))?;
+        weight = weight.checked_add(lvl_w).ok_or_else(|| corrupt("KLL total weight overflow"))?;
     }
     if cnt_bytes[2 * nlevels..].iter().any(|&b| b != 0) {
         return Err(corrupt("KLL level count padding bytes must be zero"));
     }
     if sum != nitems || weight != n || (n == 0) != (nitems == 0) || (n == 0 && nlevels != 1) {
-        return Err(corrupt(
-            "KLL blob level counts/weights inconsistent with header",
-        ));
+        return Err(corrupt("KLL blob level counts/weights inconsistent with header"));
     }
     if !sane_double(min_bits) || !sane_double(max_bits) {
         return Err(corrupt("KLL blob min/max contains NaN or -0.0"));
@@ -223,14 +213,5 @@ fn parse_wire(blob: &[u8]) -> Result<WireHdr, SiftError> {
         }
     }
 
-    Ok(WireHdr {
-        k,
-        nlevels,
-        n,
-        min,
-        max,
-        rng,
-        parity_bits,
-        items_off: pre,
-    })
+    Ok(WireHdr { k, nlevels, n, min, max, rng, parity_bits, items_off: pre })
 }

@@ -1,7 +1,7 @@
 use super::col_delta_idx::{CSiftCdRemapCursor, CSiftCdRemapMap};
 use super::{
-    INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree,
-    sift_tid_block_bit, try_alloc, try_realloc,
+    INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree, sift_tid_block_bit, try_alloc,
+    try_realloc,
 };
 use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_idx::remap::{
@@ -12,20 +12,23 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostRel;
+pub use sift_f2_manifest::manifest_col_vac_sparse_records::CSiftTidHashHdr;
+use sift_f2_manifest::manifest_col_vac_sparse_records::{
+    CSiftTidHashSlotV2, CSiftTidHashSlotV3, SIFT_SPARSE_DENSITY_WARMUP, SIFT_SPARSE_DIRTY_SHARE,
+    SIFT_SPARSE_HASH_BATCH, SIFT_SPARSE_SLOT_WINDOW, SIFT_SPARSE_VACUUM_BLOCKS,
+};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
-use sift_f2_manifest::manifest_col_vac_sparse_records::{CSiftTidHashSlotV2, CSiftTidHashSlotV3, SIFT_SPARSE_DENSITY_WARMUP, SIFT_SPARSE_DIRTY_SHARE, SIFT_SPARSE_HASH_BATCH, SIFT_SPARSE_SLOT_WINDOW, SIFT_SPARSE_VACUUM_BLOCKS};
-pub use sift_f2_manifest::manifest_col_vac_sparse_records::{CSiftTidHashHdr};
 const SIFT_TID_HASH_VER_V3: u16 = 3;
 use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
 use crate::f2::manifest::common::MAX_ALLOC_SIZE;
 static SPARSE_REMAP_CHECKS: AtomicU64 = AtomicU64::new(0);
 static SPARSE_REMAP_DV_READS: AtomicU64 = AtomicU64::new(0);
 pub use crate::f2::storage::abi::structs::CSiftByteRange;
-pub use sift_abi::ffi::CSiftTidIndexEntry;
 pub use sift_abi::ffi::CSiftGranuleDesc;
+pub use sift_abi::ffi::CSiftTidIndexEntry;
 const _: () = assert!(size_of::<CSiftTidIndexEntry>() == 24);
 const _: () = assert!(size_of::<CSiftByteRange>() == 16);
 const _: () = assert!(size_of::<CSiftTidHashHdr>() == 16);
@@ -70,9 +73,7 @@ unsafe fn sift_r3_vac_dv_mask_has(masks: *const c_void, granule_id: u32, row: u1
         if masks.is_null() {
             return false;
         }
-        let m = &*masks
-            .cast::<crate::f2::storage::l0::delvec::CDvMask>()
-            .add(granule_id as usize);
+        let m = &*masks.cast::<crate::f2::storage::l0::delvec::CDvMask>().add(granule_id as usize);
         !m.bits.is_null() && (*m.bits.add((row >> 6) as usize) & (1u64 << (row & 63))) != 0
     }
 }
@@ -95,13 +96,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
         let p = &*part;
         (*out_se_off, *out_se_flags, *out_inline_payload) =
             ((*se).off, u32::from((*se).flags), p.inline_payload.cast());
-        crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(
-            rel,
-            part,
-            se,
-            nrows,
-            out_hdr.cast(),
-        )
+        crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(rel, part, se, nrows, out_hdr.cast())
     }
 }
 unsafe fn sift_r3_vac_part_read_ranges_try(
@@ -112,22 +107,13 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
-            rel,
-            part,
-            ranges.cast(),
-            n,
-            dst.cast(),
-            1,
-            err,
-        )
+        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(rel, part, ranges.cast(), n, dst.cast(), 1, err)
     })
 }
 use crate::f2::storage::root::stor::{sift_r3_vac_record_tid_try, sift_r3_vac_scan_block_cb_try};
 #[inline]
 const fn sparse_too_dense(ndead: usize, scanned: usize, ndirty: usize, max_dead: usize) -> bool {
-    scanned >= SIFT_SPARSE_DENSITY_WARMUP
-        && (ndead as u128) * (ndirty as u128) > (max_dead as u128) * (scanned as u128)
+    scanned >= SIFT_SPARSE_DENSITY_WARMUP && (ndead as u128) * (ndirty as u128) > (max_dead as u128) * (scanned as u128)
 }
 #[inline]
 fn tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
@@ -137,14 +123,7 @@ fn tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
 fn tid_hash_fp(tid: u64) -> u16 {
     (sift_fmix64(tid) & 0xFFFF) as u16
 }
-pub(crate) fn sift_vac_sparse_range(
-    tids: &[u64],
-    _ntids: c_int,
-    lo: u64,
-    hi: u64,
-    from: &mut c_int,
-    to: &mut c_int,
-) {
+pub(crate) fn sift_vac_sparse_range(tids: &[u64], _ntids: c_int, lo: u64, hi: u64, from: &mut c_int, to: &mut c_int) {
     let s = tids;
     let a = s.partition_point(|&v| v < lo);
     let b = a + s[a..].partition_point(|&v| v <= hi);
@@ -219,10 +198,8 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
             return Ok(());
         }
         let dirty_budget = sift_r3_vac_maint_budget(8);
-        let max_dirty = SIFT_SPARSE_VACUUM_BLOCKS.min(
-            ((nheap as usize) / SIFT_SPARSE_DIRTY_SHARE)
-                .min((dirty_budget / size_of::<u32>()).max(64)),
-        );
+        let max_dirty = SIFT_SPARSE_VACUUM_BLOCKS
+            .min(((nheap as usize) / SIFT_SPARSE_DIRTY_SHARE).min((dirty_budget / size_of::<u32>()).max(64)));
         let mut dirty_blks = vec![0u32; max_dirty.max(1)];
         let ndirty_i = crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_collect(
             vm.cast(),
@@ -240,9 +217,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         }
         let ndirty = ndirty_i as usize;
         let dead_budget = sift_r3_vac_maint_budget(4);
-        let max_dead = (dead_budget / size_of::<u64>())
-            .min(MAX_ALLOC_SIZE / size_of::<u64>())
-            .max(64);
+        let max_dead = (dead_budget / size_of::<u64>()).min(MAX_ALLOC_SIZE / size_of::<u64>()).max(64);
         let mut cap = (ndirty * 4).max(64).min(max_dead);
         let cx = sift_r3_current_mcxt();
         let mut dead_tids: *mut u64 = try_alloc(cx, cap * size_of::<u64>(), false, false)?.cast();
@@ -352,11 +327,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
             return Ok(());
         }
         let (part_gen, dv_blk, _) = vac_part_desc_info(d);
-        let mut cur = CSiftCdRemapCursor {
-            rm: ptr::null(),
-            pos: 0,
-            end: 0,
-        };
+        let mut cur = CSiftCdRemapCursor { rm: ptr::null(), pos: 0, end: 0 };
         sift_cd_remap_part_cursor_init(&mut cur, rm, part_gen);
         let tids_slice = sift_pg_base::guard::opt_slice(sparse_tids, sparse_ntids.max(0) as usize);
         for i in cur.pos as usize..cur.end as usize {
@@ -373,12 +344,8 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
                 } else {
                     (**part_p).hdr.ngranules
                 };
-                if m.granule_id >= ngranules
-                    || m.row >= (*(*dir_p).add(m.granule_id as usize)).nrows
-                {
-                    return Err(corrupt_err(
-                        "sift: a column delta names a row outside its part",
-                    ));
+                if m.granule_id >= ngranules || m.row >= (*(*dir_p).add(m.granule_id as usize)).nrows {
+                    return Err(corrupt_err("sift: a column delta names a row outside its part"));
                 }
                 if sift_r3_vac_dv_mask_has(*masks_p, m.granule_id, m.row) {
                     continue;
@@ -404,19 +371,7 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
 ) {
     unsafe {
         pg_result(rel, || {
-            sift_rs_vac_sparse_probe_hash(
-                rel,
-                part,
-                d,
-                dir,
-                masks.cast(),
-                rm,
-                tids,
-                ntids,
-                record,
-                arg,
-                probes_done,
-            )
+            sift_rs_vac_sparse_probe_hash(rel, part, d, dir, masks.cast(), rm, tids, ntids, record, arg, probes_done)
         });
     }
 }
@@ -437,30 +392,16 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
     unsafe {
         let (part_gen, _, nrows) = vac_part_desc_info(d);
         let (mut se_off, mut se_flags, mut inline_payload) = (0u64, 0u32, ptr::null());
-        let mut hdr = CSiftTidHashHdr {
-            magic: 0,
-            version: 0,
-            flags: 0,
-            log2_buckets: 0,
-            nrows: 0,
-        };
-        sift_r3_vac_tid_hash_setup_try(
-            rel,
-            part,
-            nrows,
-            &mut se_off,
-            &mut se_flags,
-            &mut inline_payload,
-            &mut hdr,
-        )?;
+        let mut hdr = CSiftTidHashHdr { magic: 0, version: 0, flags: 0, log2_buckets: 0, nrows: 0 };
+        sift_r3_vac_tid_hash_setup_try(rel, part, nrows, &mut se_off, &mut se_flags, &mut inline_payload, &mut hdr)?;
         let ngranules = (*part).hdr.ngranules;
         let slot_bytes: u64 = if hdr.version == SIFT_TID_HASH_VER_V3 {
             size_of::<CSiftTidHashSlotV3>() as u64
         } else {
             size_of::<CSiftTidHashSlotV2>() as u64
         };
-        let entries_at = size_of::<CSiftTidHashHdr>() as u64
-            + ((1u64 << hdr.log2_buckets) + 1) * size_of::<u32>() as u64;
+        let entries_at =
+            size_of::<CSiftTidHashHdr>() as u64 + ((1u64 << hdr.log2_buckets) + 1) * size_of::<u32>() as u64;
         let is_inline = (se_flags & SIFT_SEC_FLAG_INLINE as u32) != 0;
         let read_ranges = |ranges: &[CSiftByteRange], dst: &mut [u8]| -> Result<(), SiftError> {
             if ranges.is_empty() {
@@ -476,13 +417,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                 }
                 return Ok(());
             }
-            sift_r3_vac_part_read_ranges_try(
-                rel,
-                part,
-                ranges.as_ptr(),
-                ranges.len() as i32,
-                dst.as_mut_ptr(),
-            )?;
+            sift_r3_vac_part_read_ranges_try(rel, part, ranges.as_ptr(), ranges.len() as i32, dst.as_mut_ptr())?;
             Ok(())
         };
         let ntids_u = ntids.max(0) as usize;
@@ -491,15 +426,9 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             let mut cands: Vec<(u32, u64, u16)> = Vec::with_capacity(wn);
             for i in 0..wn {
                 let tid = *tids.add(w0 + i);
-                cands.push((
-                    tid_hash_bucket(tid, hdr.log2_buckets),
-                    tid,
-                    tid_hash_fp(tid),
-                ));
+                cands.push((tid_hash_bucket(tid, hdr.log2_buckets), tid, tid_hash_fp(tid)));
             }
-            sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| {
-                a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
-            });
+            sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
             if !probes_done.is_null() {
                 *probes_done += wn as u64;
             }
@@ -539,9 +468,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                     let s0 = spans[2 * u];
                     let s1 = spans[2 * u + 1];
                     if s0 > s1 || u64::from(s1) > nrows {
-                        return Err(corrupt_err(
-                            "sift: an address hash directory has a bucket past its entries",
-                        ));
+                        return Err(corrupt_err("sift: an address hash directory has a bucket past its entries"));
                     }
                     let bytes = (s1 - s0) as usize * slot_bytes as usize;
                     if nnon > 0 && total_slot_bytes + bytes > SIFT_SPARSE_SLOT_WINDOW {
@@ -589,21 +516,13 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                     for &(_, tid, fp) in &cands[c_from..c_to] {
                         for k in 0..cnt {
                             let (g, row_idx) = if hdr.version == SIFT_TID_HASH_VER_V3 {
-                                let sl = braw
-                                    .as_ptr()
-                                    .cast::<CSiftTidHashSlotV3>()
-                                    .add(k)
-                                    .read_unaligned();
+                                let sl = braw.as_ptr().cast::<CSiftTidHashSlotV3>().add(k).read_unaligned();
                                 if sl.fp16 != fp {
                                     continue;
                                 }
                                 (sl.granule_id, sl.row_idx)
                             } else {
-                                let sl = braw
-                                    .as_ptr()
-                                    .cast::<CSiftTidHashSlotV2>()
-                                    .add(k)
-                                    .read_unaligned();
+                                let sl = braw.as_ptr().cast::<CSiftTidHashSlotV2>().add(k).read_unaligned();
                                 if sl.fp16 != fp {
                                     continue;
                                 }
@@ -617,17 +536,13 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                             let gd = &*dir.add(g as usize);
                             let row = u64::from(row_idx).wrapping_sub(gd.row_base);
                             if row >= u64::from(gd.nrows) {
-                                return Err(corrupt_err(
-                                    "sift: an address hash entry names a row outside its granule",
-                                ));
+                                return Err(corrupt_err("sift: an address hash entry names a row outside its granule"));
                             }
                             let row16 = row as u16;
                             if !masks.is_null() && sift_r3_vac_dv_mask_has(masks, g, row16) {
                                 continue;
                             }
-                            if !rm.is_null()
-                                && sift_cd_remap_supersedes(rm, part_gen, g, row16, tid)
-                            {
+                            if !rm.is_null() && sift_cd_remap_supersedes(rm, part_gen, g, row16, tid) {
                                 continue;
                             }
                             vfy.push((g, row as u32, tid));
@@ -672,10 +587,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_vac_remap_stats_take(
-    checks_out: *mut u64,
-    dv_reads_out: *mut u64,
-) {
+pub unsafe extern "C" fn sift_rs_vac_remap_stats_take(checks_out: *mut u64, dv_reads_out: *mut u64) {
     unsafe {
         *checks_out = SPARSE_REMAP_CHECKS.swap(0, Ordering::Relaxed);
         *dv_reads_out = SPARSE_REMAP_DV_READS.swap(0, Ordering::Relaxed);

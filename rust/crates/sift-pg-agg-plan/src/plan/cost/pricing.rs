@@ -1,18 +1,14 @@
 use crate::plan::abi::ir::SiftRsPgCostParams;
 use sift_cost::{
-    agg_scan_cost_exact, block_share_exact, card_modulo_groups, card_mstats_pg_fresh,
-    card_real_pred_bound, card_rel_should_apply, card_shape_prune_factor, clause_share_exact,
-    dim_size_exceeds_fact, group_spill_cost_exact, in_test_ops_exact, key_pg_ndv, key_skew,
-    key_top_excess, lookup_keys_guess, lookups_guess, parts_open_cost_exact, preagg_scale_exact,
-    tid_share_exact, two_shared_savings,
+    agg_scan_cost_exact, block_share_exact, card_modulo_groups, card_mstats_pg_fresh, card_real_pred_bound,
+    card_rel_should_apply, card_shape_prune_factor, clause_share_exact, dim_size_exceeds_fact, group_spill_cost_exact,
+    in_test_ops_exact, key_pg_ndv, key_skew, key_top_excess, lookup_keys_guess, lookups_guess, parts_open_cost_exact,
+    preagg_scale_exact, tid_share_exact, two_shared_savings,
 };
 use sift_plan_ir::{PgColStatIr, PgCostParams};
 #[inline]
 unsafe fn read_params(p: *const SiftRsPgCostParams) -> PgCostParams {
-    unsafe { p.as_ref() }
-        .copied()
-        .map(PgCostParams::from)
-        .unwrap_or_default()
+    unsafe { p.as_ref() }.copied().map(PgCostParams::from).unwrap_or_default()
 }
 #[derive(Debug)]
 pub struct SiftRsF6GroupSpillCostArgs {
@@ -41,16 +37,8 @@ pub unsafe fn sift_rs_f6_group_spill_cost(
 ) -> f64 {
     unsafe {
         let p = read_params(params);
-        let (cost, need) = group_spill_cost_exact(
-            nkeys,
-            naggs,
-            slot64_bytes,
-            acc_bytes,
-            eff_groups,
-            rows,
-            budget_bytes,
-            &p,
-        );
+        let (cost, need) =
+            group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff_groups, rows, budget_bytes, &p);
         if let Some(out) = need_bytes_out.as_mut() {
             *out = need;
         }
@@ -95,8 +83,7 @@ pub unsafe fn sift_rs_f6_agg_scan_cost(
     unsafe {
         let p = read_params(params);
         let pair = agg_scan_cost_exact(
-            open, qual_row, tuples, rows, pages, f_prune, row_frac, groups, f_join, ncols_read,
-            natts, &p,
+            open, qual_row, tuples, rows, pages, f_prune, row_frac, groups, f_join, ncols_read, natts, &p,
         );
         if let Some(s) = startup_out.as_mut() {
             *s = pair.startup;
@@ -122,37 +109,18 @@ pub fn sift_rs_f6_lookup_keys_guess(
     has_corr_cap: bool,
     corr_cap: f64,
 ) -> f64 {
-    let stat = if has_stat {
-        Some(PgColStatIr {
-            is_default,
-            ndistinct,
-            ..PgColStatIr::default()
-        })
-    } else {
-        None
-    };
+    let stat = if has_stat { Some(PgColStatIr { is_default, ndistinct, ..PgColStatIr::default() }) } else { None };
     let cap = if has_corr_cap { Some(corr_cap) } else { None };
     lookup_keys_guess(stat.as_ref(), lookup_rows, lookup_counted, cap)
 }
-pub fn sift_rs_f6_lookups_guess(
-    atts: &[i16],
-    per_dim: &[f64],
-    n: u32,
-    fact_rows: f64,
-    input_rows: f64,
-) -> f64 {
+pub fn sift_rs_f6_lookups_guess(atts: &[i16], per_dim: &[f64], n: u32, fact_rows: f64, input_rows: f64) -> f64 {
     if atts.is_empty() || per_dim.is_empty() || n == 0 {
         return 1.0;
     }
     let (a, g) = (atts, per_dim);
     lookups_guess(a, g, fact_rows, input_rows)
 }
-pub unsafe fn sift_rs_f6_key_skew(
-    ndistinct: f64,
-    null_frac: f64,
-    mcv_freqs: *const f32,
-    n_mcv: u32,
-) -> f64 {
+pub unsafe fn sift_rs_f6_key_skew(ndistinct: f64, null_frac: f64, mcv_freqs: *const f32, n_mcv: u32) -> f64 {
     if mcv_freqs.is_null() || n_mcv == 0 {
         return 1.0;
     }
@@ -237,13 +205,7 @@ pub fn sift_rs_f6_key_pg_ndv(stadistinct: f64, rows: f64) -> f64 {
 pub fn sift_rs_f6_clause_share(sel: f64, corr: f64, granule_rows: f64) -> f64 {
     clause_share_exact(sel, corr, granule_rows)
 }
-pub fn sift_rs_f6_block_share(
-    nblocks: f64,
-    lo: u64,
-    hi: u64,
-    has_lead_att: bool,
-    granule_rows: f64,
-) -> f64 {
+pub fn sift_rs_f6_block_share(nblocks: f64, lo: u64, hi: u64, has_lead_att: bool, granule_rows: f64) -> f64 {
     block_share_exact(nblocks, lo, hi, has_lead_att, granule_rows)
 }
 pub fn sift_rs_f6_in_test_ops(
@@ -254,14 +216,7 @@ pub fn sift_rs_f6_in_test_ops(
     zone_overlap_ratio: f64,
     total_granules: f64,
 ) -> f64 {
-    in_test_ops_exact(
-        n,
-        has_col,
-        min_i64,
-        max_i64,
-        zone_overlap_ratio,
-        total_granules,
-    )
+    in_test_ops_exact(n, has_col, min_i64, max_i64, zone_overlap_ratio, total_granules)
 }
 pub fn sift_rs_f6_parts_open_cost(
     base: f64,
@@ -282,13 +237,7 @@ pub fn sift_rs_f6_dim_size_exceeds_fact(
     fact_tuples: f64,
     rel_scannable: bool,
 ) -> bool {
-    dim_size_exceeds_fact(
-        rel_pages,
-        rel_tuples,
-        fact_pages,
-        fact_tuples,
-        rel_scannable,
-    )
+    dim_size_exceeds_fact(rel_pages, rel_tuples, fact_pages, fact_tuples, rel_scannable)
 }
 pub fn sift_rs_f6_card_rel_should_apply(
     confidence: f64,
@@ -298,23 +247,11 @@ pub fn sift_rs_f6_card_rel_should_apply(
     rel_rows: f64,
     est_rows: f64,
 ) -> bool {
-    card_rel_should_apply(
-        confidence, exact_zero, rel_tuples, npreds, rel_rows, est_rows,
-    )
+    card_rel_should_apply(confidence, exact_zero, rel_tuples, npreds, rel_rows, est_rows)
 }
-pub fn sift_rs_f6_card_shape_prune_factor(
-    sel: f64,
-    zone_overlap_ratio: f64,
-    total_granules: f64,
-) -> f64 {
+pub fn sift_rs_f6_card_shape_prune_factor(sel: f64, zone_overlap_ratio: f64, total_granules: f64) -> f64 {
     card_shape_prune_factor(sel, zone_overlap_ratio, total_granules)
 }
-pub fn sift_rs_f6_card_modulo_groups(
-    values: f64,
-    rows: f64,
-    has_range: bool,
-    min_i64: i64,
-    divisor: i64,
-) -> f64 {
+pub fn sift_rs_f6_card_modulo_groups(values: f64, rows: f64, has_range: bool, min_i64: i64, divisor: i64) -> f64 {
     card_modulo_groups(values, rows, has_range, min_i64, divisor)
 }

@@ -5,9 +5,9 @@
 use std::collections::BTreeSet;
 
 use super::{
-    BR_WALK_COLLECT, NT_CONST, NT_FROM, NT_JOIN, NT_OP, NT_REF, NT_VAR, PlanHost, PlanHostOps,
-    QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SUBLINKS, QF_SELECT, RTE_F_HAS_SEC, RTE_F_LATERAL,
-    RTE_F_SEC_BARRIER, RTE_F_SELF_REF, RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY,
+    BR_WALK_COLLECT, NT_CONST, NT_FROM, NT_JOIN, NT_OP, NT_REF, NT_VAR, PlanHost, PlanHostOps, QF_HAS_ROWMARKS,
+    QF_HAS_SETOPS, QF_HAS_SUBLINKS, QF_SELECT, RTE_F_HAS_SEC, RTE_F_LATERAL, RTE_F_SEC_BARRIER, RTE_F_SELF_REF,
+    RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY,
 };
 
 /// Module-local extension opcodes handled by `src/agg/plan/pk_strip.c`.
@@ -80,10 +80,7 @@ fn collect_clusters<H: PlanHost>(
                 }
             } else if jh.kind == 1 {
                 // JOIN_LEFT
-                let mut sub = InnerCluster {
-                    rtis: BTreeSet::new(),
-                    quals: Vec::new(),
-                };
+                let mut sub = InnerCluster { rtis: BTreeSet::new(), quals: Vec::new() };
                 collect_clusters(host, jh.larg, &mut sub, clusters)?;
                 if !sub.rtis.is_empty() {
                     clusters.push(sub);
@@ -173,15 +170,7 @@ fn remove_from_jointree<H: PlanHost>(
             let mut newquals = Vec::new();
             for i in 0..n {
                 let child = host.nth_ptr(fl, i)?;
-                let kept = remove_from_jointree(
-                    host,
-                    child,
-                    e_rti,
-                    join_eq,
-                    &mut newquals,
-                    removed,
-                    collapsed_jrti,
-                )?;
+                let kept = remove_from_jointree(host, child, e_rti, join_eq, &mut newquals, removed, collapsed_jrti)?;
                 if kept != 0 {
                     newlist.push(kept);
                 }
@@ -200,15 +189,7 @@ fn remove_from_jointree<H: PlanHost>(
             let mut payload = Vec::with_capacity(newlist.len() + newquals.len());
             payload.extend_from_slice(&newlist);
             payload.extend_from_slice(&newquals);
-            let _ = host.ext(
-                PK_SET_FROM,
-                jt,
-                newlist.len() as u64,
-                newquals.len() as i32,
-                &payload,
-                &[],
-                &mut [],
-            )?;
+            let _ = host.ext(PK_SET_FROM, jt, newlist.len() as u64, newquals.len() as i32, &payload, &[], &mut [])?;
             Ok(jt)
         }
         NT_JOIN => {
@@ -261,15 +242,7 @@ fn remove_from_jointree<H: PlanHost>(
                 }
                 Ok(jt)
             } else if jh.kind == 1 {
-                let nl = remove_from_jointree(
-                    host,
-                    jh.larg,
-                    e_rti,
-                    join_eq,
-                    lifted,
-                    removed,
-                    collapsed_jrti,
-                )?;
+                let nl = remove_from_jointree(host, jh.larg, e_rti, join_eq, lifted, removed, collapsed_jrti)?;
                 let _ = host.ext0(PK_SET_JOIN, jt, nl, 2)?;
                 Ok(jt)
             } else {
@@ -280,12 +253,7 @@ fn remove_from_jointree<H: PlanHost>(
     }
 }
 
-fn fetch_rel_oid<H: PlanHost>(
-    host: &H,
-    rtable: u64,
-    rti: u32,
-    is_anchor: bool,
-) -> Result<Option<u32>, H::Error> {
+fn fetch_rel_oid<H: PlanHost>(host: &H, rtable: u64, rti: u32, is_anchor: bool) -> Result<Option<u32>, H::Error> {
     let Some((rte, head)) = host.fetch_rte(rtable, rti)? else {
         return Ok(None);
     };
@@ -298,10 +266,7 @@ fn fetch_rel_oid<H: PlanHost>(
 
 fn strip_one_in_query<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     let qh = host.query_head(q)?;
-    let mut top = InnerCluster {
-        rtis: BTreeSet::new(),
-        quals: Vec::new(),
-    };
+    let mut top = InnerCluster { rtis: BTreeSet::new(), quals: Vec::new() };
     let mut clusters = Vec::new();
     collect_clusters(host, qh.jointree, &mut top, &mut clusters)?;
     if !top.rtis.is_empty() {
@@ -375,12 +340,7 @@ fn strip_one_in_query<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
                     q,
                     new_jt,
                     i32::from(need_notnull),
-                    &[
-                        u64::from(r),
-                        e_att as u64,
-                        u64::from(collapsed_jrti),
-                        eq.anchor_var,
-                    ],
+                    &[u64::from(r), e_att as u64, u64::from(collapsed_jrti), eq.anchor_var],
                     &[],
                     &mut [],
                 )?;
@@ -412,12 +372,7 @@ fn contains_dml<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     Ok(bad)
 }
 
-fn pg_inlines<H: PlanHost>(
-    host: &H,
-    cte: u64,
-    qstack: &[u64],
-    base: usize,
-) -> Result<bool, H::Error> {
+fn pg_inlines<H: PlanHost>(host: &H, cte: u64, qstack: &[u64], base: usize) -> Result<bool, H::Error> {
     let m = host.ext0(PK_CTE_INLINES_META, cte, 0, 0)?;
     if m[0] == 0 {
         return Ok(false);

@@ -1,16 +1,13 @@
 use crate::eval_abi::{
-    CEvalNode, CSiftFilter, CSiftPlan, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOT, EN_OR,
-    eval_leaf_ub_weight,
+    CEvalNode, CSiftFilter, CSiftPlan, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOT, EN_OR, eval_leaf_ub_weight,
 };
 use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
 use crate::rank_abi::{
-    CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound,
-    rank_par_units_grow, rank_post_bounds, rank_post_window_seek, term_blk_bounds,
+    CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound, rank_par_units_grow,
+    rank_post_bounds, rank_post_window_seek, term_blk_bounds,
 };
-use crate::seg_abi::{
-    SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release,
-};
+use crate::seg_abi::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release};
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
@@ -25,10 +22,7 @@ struct MinGid {
 }
 impl Ord for MinGid {
     fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .gid
-            .cmp(&self.gid)
-            .then_with(|| other.idx.cmp(&self.idx))
+        other.gid.cmp(&self.gid).then_with(|| other.idx.cmp(&self.idx))
     }
 }
 impl PartialOrd for MinGid {
@@ -38,11 +32,7 @@ impl PartialOrd for MinGid {
 }
 pub(crate) fn unit_cmp_rs(a: &CUnit, b: &CUnit) -> Ordering {
     if a.maxub != b.maxub {
-        return if a.maxub > b.maxub {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if a.maxub > b.maxub { Ordering::Less } else { Ordering::Greater };
     }
     a.gid.cmp(&b.gid).then_with(|| a.seg.cmp(&b.seg))
 }
@@ -58,12 +48,7 @@ fn bridge_first_sb(br: &CSiftTidBridge, sb: u32) -> u32 {
     let sbs = unsafe { opt_slice(br.sbs, br.nsbs as usize) };
     lower_bound_u32(sbs.len(), sb, |i| sbs[i].sb) as u32
 }
-pub(crate) unsafe fn cand_sb_count_rs(
-    f: *const CSiftFilter,
-    br: *const CSiftTidBridge,
-    sb_lo: u32,
-    sb_hi: u32,
-) -> u64 {
+pub(crate) unsafe fn cand_sb_count_rs(f: *const CSiftFilter, br: *const CSiftTidBridge, sb_lo: u32, sb_hi: u32) -> u64 {
     if sb_lo > sb_hi {
         return 0;
     }
@@ -72,21 +57,13 @@ pub(crate) unsafe fn cand_sb_count_rs(
         if !f.is_null() {
             let fr = &*f;
             let lo = filter_first_sb(fr, sb_lo);
-            let hi = if sb_hi == u32::MAX {
-                fr.nsb
-            } else {
-                filter_first_sb(fr, sb_hi + 1)
-            };
+            let hi = if sb_hi == u32::MAX { fr.nsb } else { filter_first_sb(fr, sb_hi + 1) };
             n = n.min((hi - lo).max(0) as u64);
         }
         if !br.is_null() {
             let b = &*br;
             let lo = bridge_first_sb(b, sb_lo);
-            let hi = if sb_hi == u32::MAX {
-                b.nsbs
-            } else {
-                bridge_first_sb(b, sb_hi + 1)
-            };
+            let hi = if sb_hi == u32::MAX { b.nsbs } else { bridge_first_sb(b, sb_hi + 1) };
             n = n.min(u64::from(hi.saturating_sub(lo)));
         }
     }
@@ -102,16 +79,8 @@ pub(crate) unsafe fn cand_iter_init_rs(
         let mut it = CandIter {
             flt: f,
             br,
-            fi: if !f.is_null() {
-                filter_first_sb(&*f, sb_lo)
-            } else {
-                0
-            },
-            bi: if !br.is_null() {
-                bridge_first_sb(&*br, sb_lo)
-            } else {
-                0
-            },
+            fi: if !f.is_null() { filter_first_sb(&*f, sb_lo) } else { 0 },
+            bi: if !br.is_null() { bridge_first_sb(&*br, sb_lo) } else { 0 },
             sb_hi: if sb_lo > sb_hi { 0 } else { sb_hi },
         };
         if sb_lo > sb_hi {
@@ -151,17 +120,16 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
             }
             return u32::MAX;
         }
-        let next_single =
-            |idx: &mut usize, len: usize, sb_hi: u32, sb_at: &dyn Fn(usize) -> u32| -> u32 {
-                if *idx < len {
-                    let sb = sb_at(*idx);
-                    if sb <= sb_hi {
-                        *idx += 1;
-                        return sb;
-                    }
+        let next_single = |idx: &mut usize, len: usize, sb_hi: u32, sb_at: &dyn Fn(usize) -> u32| -> u32 {
+            if *idx < len {
+                let sb = sb_at(*idx);
+                if sb <= sb_hi {
+                    *idx += 1;
+                    return sb;
                 }
-                u32::MAX
-            };
+            }
+            u32::MAX
+        };
         if !it.flt.is_null() {
             let (f, mut idx) = (&*it.flt, it.fi as usize);
             let fsbs = opt_slice(f.sb, f.nsb.max(0) as usize);
@@ -190,19 +158,11 @@ pub(crate) unsafe fn term_bound_find_rs(t: &RkTerm, gid: u32) -> *const CSiftGro
             return ptr::null();
         }
         let b = rank_group_bound(t, lo);
-        if !b.is_null() && (&*b).gid == gid {
-            b
-        } else {
-            ptr::null()
-        }
+        if !b.is_null() && (&*b).gid == gid { b } else { ptr::null() }
     }
 }
 #[inline]
-pub(crate) fn ub_accum_max(
-    ub: &mut [f32; SIFT_BLKS_PER_SB],
-    bb: &[u8; SIFT_BLKS_PER_SB],
-    ubw: f32,
-) {
+pub(crate) fn ub_accum_max(ub: &mut [f32; SIFT_BLKS_PER_SB], bb: &[u8; SIFT_BLKS_PER_SB], ubw: f32) {
     unsafe {
         let ub_accum = (&*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         let mut v = [0.0f32; SIFT_BLKS_PER_SB];
@@ -241,11 +201,7 @@ pub(crate) unsafe fn leaf_bound_at_rs(
         any
     }
 }
-unsafe fn tree_present(
-    p: &CSiftPlan,
-    node: &CEvalNode,
-    ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>],
-) -> bool {
+unsafe fn tree_present(p: &CSiftPlan, node: &CEvalNode, ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>]) -> bool {
     unsafe {
         match node.kind {
             EN_LEAF => {
@@ -286,8 +242,7 @@ pub(crate) fn unit_make_rs(
             ptr::null()
         };
         let bsb: *const crate::eval_abi::CSiftTidBridgeSB = if !p.bridge.is_null() {
-            sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(p.bridge.cast(), gid)
-                .cast()
+            sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(p.bridge.cast(), gid).cast()
         } else {
             ptr::null()
         };
@@ -304,13 +259,7 @@ pub(crate) fn unit_make_rs(
         {
             return None;
         }
-        let mut u = CUnit {
-            seg: s as i32,
-            gid,
-            maxub: 0.0,
-            nblk: 0,
-            ub: [0.0; SIFT_BLKS_PER_SB],
-        };
+        let mut u = CUnit { seg: s as i32, gid, maxub: 0.0, nblk: 0, ub: [0.0; SIFT_BLKS_PER_SB] };
         for arr in ubp.iter().take(p.nleaves as usize).flatten() {
             for (dst, &val) in u.ub.iter_mut().zip(arr.iter()) {
                 *dst += val;
@@ -321,9 +270,7 @@ pub(crate) fn unit_make_rs(
             let no_fs = fs_ref.is_some_and(|fr| ((fr.pages[k / 4] >> shift) & 0xffff) == 0);
             let no_bsb = bsb_ref.is_some_and(|br| ((br.page_mask[k / 4] >> shift) & 0xffff) == 0);
             let no_both = match (fs_ref, bsb_ref) {
-                (Some(fr), Some(br)) => {
-                    (((fr.pages[k / 4] & br.page_mask[k / 4]) >> shift) & 0xffff) == 0
-                }
+                (Some(fr), Some(br)) => (((fr.pages[k / 4] & br.page_mask[k / 4]) >> shift) & 0xffff) == 0,
                 _ => false,
             };
             if no_fs || no_bsb || no_both {
@@ -358,11 +305,8 @@ unsafe fn leaf_bounds_list(
             let mut n = 0;
             let g = rank_post_bounds(pcs[0], &raw mut n);
             let wt = eval_leaf_ub_weight(p, l, rs.s as i32, terms[0].w);
-            let post_off = if (terms[0].info.flags & SIFT_TERM_INLINE) != 0 {
-                u64::MAX
-            } else {
-                terms[0].info.post_off
-            };
+            let post_off =
+                if (terms[0].info.flags & SIFT_TERM_INLINE) != 0 { u64::MAX } else { terms[0].info.post_off };
             let g_sl = opt_slice(g, n.max(0) as usize);
             let mut out = Vec::with_capacity(g_sl.len());
             for (j, gb) in g_sl.iter().enumerate() {
@@ -386,10 +330,7 @@ unsafe fn leaf_bounds_list(
             let sl = opt_slice(g, n.max(0) as usize);
             ws[i] = eval_leaf_ub_weight(p, l, rs.s as i32, terms[i].w);
             if !sl.is_empty() {
-                heap.push(MinGid {
-                    gid: sl[0].gid,
-                    idx: i,
-                });
+                heap.push(MinGid { gid: sl[0].gid, idx: i });
             }
             gbs.push(sl);
         }
@@ -410,11 +351,7 @@ unsafe fn leaf_bounds_list(
                 let i = cur.idx;
                 hit.push(i);
                 let t = &terms[i];
-                let post_off = if (t.info.flags & SIFT_TERM_INLINE) != 0 {
-                    u64::MAX
-                } else {
-                    t.info.post_off
-                };
+                let post_off = if (t.info.flags & SIFT_TERM_INLINE) != 0 { u64::MAX } else { t.info.post_off };
                 let gb = &gbs[i][pos[i]];
                 let bb = term_blk_bounds(seg, rs.has_live_bounds, post_off, gid, &gb.blk_bound);
                 let mut v = [0.0f32; SIFT_BLKS_PER_SB];
@@ -429,10 +366,7 @@ unsafe fn leaf_bounds_list(
             for &i in &hit {
                 pos[i] += 1;
                 if pos[i] < gbs[i].len() {
-                    heap.push(MinGid {
-                        gid: gbs[i][pos[i]].gid,
-                        idx: i,
-                    });
+                    heap.push(MinGid { gid: gbs[i][pos[i]].gid, idx: i });
                 }
             }
         }
@@ -467,11 +401,7 @@ pub(crate) unsafe fn rank_materialize_units_rs(r: &mut Ranker) -> Result<(), Sif
                     for (l, slot) in ubp.iter_mut().enumerate() {
                         if (*p.leaves.add(l)).scoring {
                             let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
-                            *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf) {
-                                Some(buf)
-                            } else {
-                                None
-                            };
+                            *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf) { Some(buf) } else { None };
                         } else {
                             *slot = None;
                         }
@@ -494,10 +424,7 @@ pub(crate) unsafe fn rank_materialize_units_rs(r: &mut Ranker) -> Result<(), Sif
                 let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nl);
                 for (l, list) in lubs.iter().enumerate() {
                     if !list.is_empty() {
-                        heap.push(MinGid {
-                            gid: list[0].0,
-                            idx: l,
-                        });
+                        heap.push(MinGid { gid: list[0].0, idx: l });
                     }
                 }
                 let mut hit = Vec::with_capacity(nl);
@@ -525,10 +452,7 @@ pub(crate) unsafe fn rank_materialize_units_rs(r: &mut Ranker) -> Result<(), Sif
                         ubp[l] = None;
                         pos[l] += 1;
                         if pos[l] < lubs[l].len() {
-                            heap.push(MinGid {
-                                gid: lubs[l][pos[l]].0,
-                                idx: l,
-                            });
+                            heap.push(MinGid { gid: lubs[l][pos[l]].0, idx: l });
                         }
                     }
                 }

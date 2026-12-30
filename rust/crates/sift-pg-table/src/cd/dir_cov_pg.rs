@@ -1,15 +1,14 @@
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain};
 pub use crate::cd::dir_cov::{
-    sift_cddir_cov_extract_page, sift_cddir_cov_extract_records, sift_cddir_cov_page_hdr,
-    sift_cddir_cov_page_items, sift_cddir_cov_sort_merge, sift_cddir_page_is_v2,
+    sift_cddir_cov_extract_page, sift_cddir_cov_extract_records, sift_cddir_cov_page_hdr, sift_cddir_cov_page_items,
+    sift_cddir_cov_sort_merge, sift_cddir_page_is_v2,
 };
 use crate::cd::dir_cov::{sift_cddir_cov_mark_pages, sift_cddir_cov_page_check};
 pub use crate::cd::exec::sift_rs_decode_cd_page_prev_xids;
 pub use crate::col_delta_abi::CSiftCdCoverage;
 use crate::common::SIFT_PT_COL_DELTA_DIR;
 use crate::common::{
-    INVALID_BLOCK_NUMBER, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER,
-    SIFT_CDPG_LEAVES, pg_alloc_in,
+    INVALID_BLOCK_NUMBER, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_CDPG_LEAVES, pg_alloc_in,
 };
 pub use crate::host::{sift_col_delta_check_link, sift_col_delta_page_check};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -59,13 +58,10 @@ pub struct CSiftColDeltaPageReader {
     pub ctx: *mut c_void,
 }
 pub use crate::leaf::cd_disk::{
-    cdd_extract_blk_try as sift_r3_cdd_extract_blk_try,
-    cdd_inc_v2_neg_hits as sift_r3_cdd_inc_v2_neg_hits,
+    cdd_extract_blk_try as sift_r3_cdd_extract_blk_try, cdd_inc_v2_neg_hits as sift_r3_cdd_inc_v2_neg_hits,
     cdd_page_data_mut as sift_r3_cdd_page_data_mut, cdd_page_init as sift_r3_cdd_page_init,
-    cdd_page_layout_info as sift_r3_cdd_page_layout_info,
-    cdd_page_payload_cap as sift_r3_cdd_page_payload_cap,
-    cdd_page_set_used_and_seal as sift_r3_cdd_page_set_used_and_seal,
-    cdd_read_page_try as sift_r3_cdd_read_page_try,
+    cdd_page_layout_info as sift_r3_cdd_page_layout_info, cdd_page_payload_cap as sift_r3_cdd_page_payload_cap,
+    cdd_page_set_used_and_seal as sift_r3_cdd_page_set_used_and_seal, cdd_read_page_try as sift_r3_cdd_read_page_try,
 };
 pub use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
@@ -75,33 +71,21 @@ const fn cd_chain_mask(bloom: u64) -> u32 {
 }
 #[inline]
 const fn cddir_prefix(h: &CSiftColDeltaDirHdr) -> u32 {
-    if (h.flags & SIFT_CDDIR_CHAIN_MASK) != 0 {
-        h.chain_mask
-    } else {
-        u32::MAX
-    }
+    if (h.flags & SIFT_CDDIR_CHAIN_MASK) != 0 { h.chain_mask } else { u32::MAX }
 }
 #[inline]
 fn entry_of_batch(blk: u32, b: &CSiftColDeltaBatch) -> CSiftColDeltaDirEntry {
     CSiftColDeltaDirEntry {
         blkno: blk,
         nrecs: b.nentries,
-        flags: b.dir_flags
-            | if (b.page_flags & SIFT_CDPG_LEAVES) == 0 {
-                SIFT_CDD_FLAG_TID_ONLY
-            } else {
-                0
-            },
+        flags: b.dir_flags | if (b.page_flags & SIFT_CDPG_LEAVES) == 0 { SIFT_CDD_FLAG_TID_ONLY } else { 0 },
         part_gen: b.part_gen,
         granule_lo: b.granule_lo,
         granule_hi: b.granule_hi,
         attnum_bloom: b.attnum_bloom,
     }
 }
-pub unsafe fn sift_cddir_entry_wanted(
-    e: *const CSiftColDeltaDirEntry,
-    prune: *const CSiftColDeltaPrune,
-) -> bool {
+pub unsafe fn sift_cddir_entry_wanted(e: *const CSiftColDeltaDirEntry, prune: *const CSiftColDeltaPrune) -> bool {
     if prune.is_null() {
         return true;
     }
@@ -169,8 +153,7 @@ unsafe fn upgrade_dir_mask(page: *mut c_char) {
         if (h.flags & SIFT_CDDIR_CHAIN_MASK) == 0 {
             let mut mask = if h.next_dir_blk == INVALID_BLOCK_NUMBER {
                 let ents = {
-                    let ptr: *const CSiftColDeltaDirEntry =
-                        data.add(size_of::<CSiftColDeltaDirHdr>()).cast();
+                    let ptr: *const CSiftColDeltaDirEntry = data.add(size_of::<CSiftColDeltaDirHdr>()).cast();
                     opt_slice(ptr, h.nentries as usize)
                 };
                 let mut m = 0u32;
@@ -216,24 +199,17 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
             h.chain_mask |= cd_chain_mask(e.attnum_bloom);
         }
         let dst = data
-            .add(
-                size_of::<CSiftColDeltaDirHdr>()
-                    + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>(),
-            )
+            .add(size_of::<CSiftColDeltaDirHdr>() + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>())
             .cast::<CSiftColDeltaDirEntry>();
         sift_pg_base::guard::copy_opt(ents, dst, slice.len());
         h.nentries += slice.len() as u32;
         h.total_delta_pages += slice.len() as u32;
         widen_xids(h, min_xid, max_xid);
-        let used = size_of::<CSiftColDeltaDirHdr>()
-            + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
+        let used = size_of::<CSiftColDeltaDirHdr>() + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
         sift_r3_cdd_page_set_used_and_seal(page, used as u32);
     }
 }
-pub unsafe extern "C" fn sift_cddir_page_widen_last(
-    page: *mut c_char,
-    b_ptr: *const CSiftColDeltaBatch,
-) {
+pub unsafe extern "C" fn sift_cddir_page_widen_last(page: *mut c_char, b_ptr: *const CSiftColDeltaBatch) {
     unsafe {
         crate::leaf::cd_fold::cd_phase_visit(29);
         let b = &*b_ptr;
@@ -241,10 +217,8 @@ pub unsafe extern "C" fn sift_cddir_page_widen_last(
         let data = sift_r3_cdd_page_data_mut(page);
         let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
         h.chain_mask |= cd_chain_mask(b.attnum_bloom);
-        let last_ptr = data
-            .add(size_of::<CSiftColDeltaDirHdr>())
-            .cast::<CSiftColDeltaDirEntry>()
-            .add((h.nentries - 1) as usize);
+        let last_ptr =
+            data.add(size_of::<CSiftColDeltaDirHdr>()).cast::<CSiftColDeltaDirEntry>().add((h.nentries - 1) as usize);
         let last = &mut *last_ptr;
         if last.part_gen != b.part_gen {
             last.part_gen = 0;
@@ -253,11 +227,7 @@ pub unsafe extern "C" fn sift_cddir_page_widen_last(
         last.granule_hi = last.granule_hi.max(b.granule_hi);
         last.attnum_bloom |= b.attnum_bloom;
         last.nrecs = last.nrecs.wrapping_add(b.nentries);
-        let clear_tid_only = if (b.page_flags & SIFT_CDPG_LEAVES) != 0 {
-            SIFT_CDD_FLAG_TID_ONLY
-        } else {
-            0
-        };
+        let clear_tid_only = if (b.page_flags & SIFT_CDPG_LEAVES) != 0 { SIFT_CDD_FLAG_TID_ONLY } else { 0 };
         last.flags = (last.flags | b.dir_flags) & !clear_tid_only;
         if b.nentries > 0 {
             widen_xids(h, b.min_xid, b.max_xid);
@@ -288,8 +258,7 @@ const ERR_LAYOUT: &CStr = c"a page of the directory is not laid out as a page of
 const ERR_TYPE: &CStr = c"a page of the directory is not a column delta directory page";
 const ERR_CSUM: &CStr = c"a page of the directory does not match its checksum";
 const ERR_HDR: &CStr = c"a page of the directory has a header this format does not have";
-const ERR_ROOM: &CStr =
-    c"a page of the directory holds a count of entries it does not have room for";
+const ERR_ROOM: &CStr = c"a page of the directory holds a count of entries it does not have room for";
 const ERR_DEPTH: &CStr = c"a page of the directory is not as deep as its links say";
 const ERR_MASK: &CStr = c"the column delta directory mask misses an entry";
 const ERR_ENT: &CStr = c"an entry of the directory is not one of this format";
@@ -300,15 +269,7 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
     unsafe {
         let (mut layout_ok, mut ptype, mut pflags, mut used) = (false, 0u8, 0u8, 0u32);
         let (mut sum_ok, mut dp) = (false, ptr::null());
-        sift_r3_cdd_page_layout_info(
-            page,
-            &mut layout_ok,
-            &mut ptype,
-            &mut pflags,
-            &mut used,
-            &mut sum_ok,
-            &mut dp,
-        );
+        sift_r3_cdd_page_layout_info(page, &mut layout_ok, &mut ptype, &mut pflags, &mut used, &mut sum_ok, &mut dp);
         if !layout_ok {
             return ERR_LAYOUT.as_ptr();
         }
@@ -329,8 +290,7 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
         {
             return ERR_HDR.as_ptr();
         }
-        let expect_used = size_of::<CSiftColDeltaDirHdr>()
-            + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
+        let expect_used = size_of::<CSiftColDeltaDirHdr>() + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
         if h.nentries < 1
             || h.nentries > SIFT_CDDIR_MAX_ENTRIES
             || h.nentries > h.total_delta_pages
@@ -356,9 +316,7 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
             if (cd_chain_mask(e.attnum_bloom) & !prefix) != 0 {
                 return ERR_MASK.as_ptr();
             }
-            if e.blkno == INVALID_BLOCK_NUMBER
-                || (e.flags & !SIFT_CDD_FLAGS_KNOWN) != 0
-                || e.granule_lo > e.granule_hi
+            if e.blkno == INVALID_BLOCK_NUMBER || (e.flags & !SIFT_CDD_FLAGS_KNOWN) != 0 || e.granule_lo > e.granule_hi
             {
                 return ERR_ENT.as_ptr();
             }
@@ -396,18 +354,10 @@ pub unsafe extern "C" fn sift_cddir_page_span(
         let dp = cdd_page_data_ptr(page);
         let h = &*dp.cast::<CSiftColDeltaDirHdr>();
         let l = (h.total_delta_pages as i32) - (h.nentries as i32);
-        let r = if newest {
-            npages
-        } else {
-            h.total_delta_pages as i32
-        };
+        let r = if newest { npages } else { h.total_delta_pages as i32 };
         *lo = l;
         *hi = r;
-        let bad_total = if newest {
-            (h.total_delta_pages as i32) < npages
-        } else {
-            (h.total_delta_pages as i32) != r
-        };
+        let bad_total = if newest { (h.total_delta_pages as i32) < npages } else { (h.total_delta_pages as i32) != r };
         if bad_total || l >= r || l < 0 {
             return ERR_SPAN.as_ptr();
         }
@@ -437,20 +387,13 @@ pub unsafe fn sift_rs_cddir_read_selected(
                 continue;
             }
             sift_pg_base::pg::check_interrupts()?;
-            let (dst, e_cur) = (
-                chain.arena.add((chain.npages as usize) * BLCKSZ),
-                &*ent.add(i as usize),
-            );
+            let (dst, e_cur) = (chain.arena.add((chain.npages as usize) * BLCKSZ), &*ent.add(i as usize));
             why = sift_r3_cdd_read_page_try(rdr.read, rdr.ctx, e_cur.blkno, dst.cast())?;
             if why.is_null() {
                 why = sift_col_delta_page_check(dst);
             }
             if why.is_null() {
-                let prev = if i == 0 {
-                    INVALID_BLOCK_NUMBER
-                } else {
-                    (*ent.add((i - 1) as usize)).blkno
-                };
+                let prev = if i == 0 { INVALID_BLOCK_NUMBER } else { (*ent.add((i - 1) as usize)).blkno };
                 why = sift_col_delta_check_link(dst, i + 1, prev);
             }
             *chain.blks.add(chain.npages as usize) = e_cur.blkno;
@@ -483,9 +426,7 @@ pub unsafe fn sift_rs_cddir_read_entries(
                 keep += 1;
             }
         }
-        crate::guard::run_ffi(err, || {
-            sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out)
-        })
+        crate::guard::run_ffi(err, || sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out))
     }
 }
 pub unsafe fn sift_rs_cddir_read_entries_cov(
@@ -533,9 +474,7 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
             *why_out = ptr::null();
             return SiftStatus::Ok;
         }
-        crate::guard::run_ffi(err, || {
-            sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out)
-        })
+        crate::guard::run_ffi(err, || sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out))
     }
 }
 pub unsafe fn sift_rs_col_delta_chain_extents(
@@ -545,30 +484,13 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let total = (c.npages + c.ndir).max(0) as usize;
-        let x = pg_alloc_in(
-            ptr::null_mut(),
-            total.max(1) * size_of::<CSiftExtent>(),
-            false,
-        )?
-        .cast::<CSiftExtent>();
-        for (i, &blk) in opt_slice(c.blks, c.npages.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            x.add(i).write(CSiftExtent {
-                start: blk,
-                nblocks: 1,
-            });
+        let x = pg_alloc_in(ptr::null_mut(), total.max(1) * size_of::<CSiftExtent>(), false)?.cast::<CSiftExtent>();
+        for (i, &blk) in opt_slice(c.blks, c.npages.max(0) as usize).iter().enumerate() {
+            x.add(i).write(CSiftExtent { start: blk, nblocks: 1 });
         }
         let base = c.npages.max(0) as usize;
-        for (i, &blk) in opt_slice(c.dir_blks, c.ndir.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            x.add(base + i).write(CSiftExtent {
-                start: blk,
-                nblocks: 1,
-            });
+        for (i, &blk) in opt_slice(c.dir_blks, c.ndir.max(0) as usize).iter().enumerate() {
+            x.add(base + i).write(CSiftExtent { start: blk, nblocks: 1 });
         }
         *n_out = total as i32;
         *ext_out = x;

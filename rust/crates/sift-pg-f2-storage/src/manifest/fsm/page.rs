@@ -1,12 +1,10 @@
 use crate::manifest::{CSiftExtent, in_slice, page_mut, page_ref};
 use sift_f2_fsm::ops::{
     append_mvcc_release_in_buf, apply_promoted_to_root, build_slab_dir_index, check_root_page_buf,
-    compact_queue_page_buf, find_slab_in_sorted, fits_bounded_repack, init_chain_page_buf,
-    init_list_page_buf, pop_list_head_in_buf, seal_chain_page_buf, seal_root_page_buf,
+    compact_queue_page_buf, find_slab_in_sorted, fits_bounded_repack, init_chain_page_buf, init_list_page_buf,
+    pop_list_head_in_buf, seal_chain_page_buf, seal_root_page_buf,
 };
-use sift_f2_fsm::wire::{
-    SiftFsmExtent, SiftFsmMetaPageData, SiftFsmRootV2, SiftFsmSlab, high_water_check,
-};
+use sift_f2_fsm::wire::{SiftFsmExtent, SiftFsmMetaPageData, SiftFsmRootV2, SiftFsmSlab, high_water_check};
 use sift_host::{BlockNo, ExtentRange};
 pub(crate) unsafe fn sift_fsm_root_seal(page: *mut u8) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_fsm_root_seal") } {
@@ -18,20 +16,11 @@ pub(crate) unsafe fn sift_fsm_slab_page_seal(page: *mut u8) {
         seal_chain_page_buf(buf);
     }
 }
-pub unsafe fn sift_rs_fsm_init_chain_page(
-    page: *mut u8,
-    start: u32,
-    nblocks: u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_fsm_init_chain_page(page: *mut u8, start: u32, nblocks: u32) -> Result<(), sift_host::SiftError> {
     let buf = unsafe { page_mut(page, "sift_rs_fsm_init_chain_page") }?;
     init_chain_page_buf(buf, BlockNo::new(start), nblocks)
 }
-pub unsafe fn sift_rs_fsm_init_list_page(
-    page: *mut u8,
-    size_class: u16,
-    flags: u16,
-    next_blk: u32,
-) {
+pub unsafe fn sift_rs_fsm_init_list_page(page: *mut u8, size_class: u16, flags: u16, next_blk: u32) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_rs_fsm_init_list_page") } {
         init_list_page_buf(buf, size_class, flags, next_blk);
     }
@@ -73,10 +62,7 @@ pub unsafe fn sift_rs_fsm_compact_queue(
     out_more: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let (buf, elig) = unsafe {
-        (
-            page_mut(page, "sift_rs_fsm_compact_queue")?,
-            sift_pg_base::guard::opt_slice_mut(eligible, eligible_len),
-        )
+        (page_mut(page, "sift_rs_fsm_compact_queue")?, sift_pg_base::guard::opt_slice_mut(eligible, eligible_len))
     };
     let more = compact_queue_page_buf(buf, elig)?;
     *out_more = more;
@@ -142,9 +128,8 @@ pub unsafe fn sift_rs_fsm_index_slabs(
         let slab_ptrs = sift_pg_base::guard::opt_slice_mut(slabs, n as usize);
         let on_s = sift_pg_base::guard::opt_slice_mut(on, n as usize);
         let host_s = chain_hosts;
-        let input: Vec<(SiftFsmSlab, i32, bool)> = (0..n as usize)
-            .map(|i| (*slab_ptrs[i], on_s[i], host_s[i]))
-            .collect();
+        let input: Vec<(SiftFsmSlab, i32, bool)> =
+            (0..n as usize).map(|i| (*slab_ptrs[i], on_s[i], host_s[i])).collect();
         let (order, free_b, part_b, low_f, low_p) = build_slab_dir_index(&input);
         let orig_ptrs = slab_ptrs.to_vec();
         let orig_on = on_s.to_vec();
@@ -163,11 +148,6 @@ pub unsafe fn sift_rs_fsm_dir_find(slab_ptrs: &[*const SiftFsmSlab], n: u32, blk
     if slab_ptrs.is_empty() || n == 0 {
         return -1;
     }
-    let ranges: Vec<(u32, u32)> = unsafe {
-        slab_ptrs
-            .iter()
-            .map(|&p| ((*p).start, (*p).nblocks))
-            .collect()
-    };
+    let ranges: Vec<(u32, u32)> = unsafe { slab_ptrs.iter().map(|&p| ((*p).start, (*p).nblocks)).collect() };
     find_slab_in_sorted(&ranges, blk).map_or(-1, |idx| idx as i32)
 }

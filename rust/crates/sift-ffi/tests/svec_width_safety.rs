@@ -5,9 +5,7 @@ use sift_pg_agg_exec::abi::vec::CSiftBatchSel;
 use sift_pg_agg_exec::win::datebin::sift_datebin_batch;
 use sift_pg_agg_exec::win::tseries::CSiftDateBin;
 use sift_pg_agg_exec::{CSiftVec, SVEC_BOOL, SVEC_I32, SVEC_NUM256};
-use sift_pg_agg_plan::plan::join::lookup_found::{
-    CSiftAggFound, CSiftConnKeys, sift_agg_found_apply,
-};
+use sift_pg_agg_plan::plan::join::lookup_found::{CSiftAggFound, CSiftConnKeys, sift_agg_found_apply};
 use sift_pg_agg_plan::plan::par::window::{sift_rs_par_win_elem_size, sift_rs_par_win_vec_cell};
 use sift_pg_base::zero::FromZeros;
 
@@ -50,13 +48,8 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
     bs.n_active = 4;
     bs.all_active = true;
     bs.mask[0] = 0b1111;
-    let bin = CSiftDateBin {
-        stride_us: 86_400_000_000,
-        origin: 0,
-        date_source: true,
-        out_date: true,
-        stride_status: 0,
-    };
+    let bin =
+        CSiftDateBin { stride_us: 86_400_000_000, origin: 0, date_source: true, out_date: true, stride_status: 0 };
     let mut out = [0i64; 4];
     let mut err_row = 0u32;
     // SAFETY: `date_vec` has 4 i32 lanes and `out` has 4 i64 slots.
@@ -75,24 +68,13 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
         ..CSiftVec::default()
     };
     let mut present_keys = [30i64];
-    let empty_keys = CSiftConnKeys {
-        keys: ptr::null_mut(),
-        kept: ptr::null_mut(),
-        added: ptr::null_mut(),
-        n: 0,
-        cap: 0,
-        nkept: 0,
-    };
+    let empty_keys =
+        CSiftConnKeys { keys: ptr::null_mut(), kept: ptr::null_mut(), added: ptr::null_mut(), n: 0, cap: 0, nkept: 0 };
     let found = CSiftAggFound {
         conn: 0,
         mode: 0,
         changed: empty_keys,
-        present: CSiftConnKeys {
-            keys: present_keys.as_mut_ptr(),
-            n: 1,
-            cap: 1,
-            ..empty_keys
-        },
+        present: CSiftConnKeys { keys: present_keys.as_mut_ptr(), n: 1, cap: 1, ..empty_keys },
     };
     // SAFETY: `bool_vec`, `key_vec`, `found`, and `bs` cover 4 rows.
     unsafe { sift_agg_found_apply(&found, &bool_vec, &key_vec, &mut bs) };
@@ -150,18 +132,10 @@ fn preagg_dict_str_vec_rejects_layouts_it_cannot_write() {
 
     let mut words = [0u64; 4];
     let base = words.as_mut_ptr().cast::<u8>();
-    for (data, tag) in [
-        (base, u32::MAX),
-        (base, SVEC_NUM256),
-        (ptr::null_mut(), SVEC_I32),
-        (base.wrapping_add(1), SVEC_I32),
-    ] {
-        let mut v = CSiftVec {
-            data,
-            len: 1,
-            r#type: tag,
-            ..CSiftVec::default()
-        };
+    for (data, tag) in
+        [(base, u32::MAX), (base, SVEC_NUM256), (ptr::null_mut(), SVEC_I32), (base.wrapping_add(1), SVEC_I32)]
+    {
+        let mut v = CSiftVec { data, len: 1, r#type: tag, ..CSiftVec::default() };
         // SAFETY: every layout is rejected before the vector storage is touched.
         assert!(unsafe { sift_agg_preagg_dict_str_vec(&mut v, ptr::null(), 7, 0) }.is_err());
     }

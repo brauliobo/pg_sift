@@ -2,9 +2,8 @@ use crate::abi::F1SchemaView;
 use crate::core::{bit_test, f1_limit};
 use crate::pagg::build::{group_rows, measure_int_groups};
 use crate::pagg::types::{
-    PAGG_MEASLEN, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_ROLLUP_MIN,
-    SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SiftCPaggRollupC,
-    col_usable, has_ovf, put_zz, put_zz128,
+    PAGG_MEASLEN, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_ROLLUP_MIN, SIFT_PAGG_ROLLUP_TUPLES,
+    SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SiftCPaggRollupC, col_usable, has_ovf, put_zz, put_zz128,
 };
 use crate::table::col::runs::SiftCPaggColC;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
@@ -62,10 +61,9 @@ pub(crate) fn build_rollup_vec(
         if (!rows && !col_usable(&cols[ru.list as usize], nrows)) || (limited && room == 0) {
             return None;
         }
-        let max_tuples =
-            f1_limit(c"rollup_tuples", i64::from(SIFT_PAGG_ROLLUP_TUPLES)).max(1) as u32;
-        let max_meas = f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64)
-            .clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize;
+        let max_tuples = f1_limit(c"rollup_tuples", i64::from(SIFT_PAGG_ROLLUP_TUPLES)).max(1) as u32;
+        let max_meas =
+            f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64).clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize;
         let mut cand = Vec::with_capacity(ru.ndims as usize);
         let mut n = 0u32;
         for j in 0..(ru.ndims as usize) {
@@ -86,10 +84,8 @@ pub(crate) fn build_rollup_vec(
         } else {
             max_tuples.min(SIFT_PAGG_ROLLUP_MIN.max(n / 32))
         };
-        let mut dist: Vec<u32> = cand
-            .iter()
-            .map(|&ci| ru_distinct(&cols[ru.dim[ci] as usize], n as usize, cap))
-            .collect();
+        let mut dist: Vec<u32> =
+            cand.iter().map(|&ci| ru_distinct(&cols[ru.dim[ci] as usize], n as usize, cap)).collect();
         let (mut mleaf, mut mfl) = (Vec::new(), Vec::new());
         for m in 0..(ru.nmeas as usize) {
             if mleaf.len() >= max_meas {
@@ -271,9 +267,7 @@ pub(crate) fn build_rollup_vec(
                             }
                             nn[g] += 1;
                         }
-                    } else if !measure_int_groups(
-                        mc, &perm, &gstart, nt, n, &mut si, &mut nn, &mut mn, &mut mx, true,
-                    ) {
+                    } else if !measure_int_groups(mc, &perm, &gstart, nt, n, &mut si, &mut nn, &mut mn, &mut mx, true) {
                         nn.copy_from_slice(&cnt);
                     }
                     for &t in &ord {

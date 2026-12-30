@@ -1,6 +1,6 @@
 use crate::types::{
-    CDHashLocal, CSubXactCb, CXactCb, CXidCache, CXidHorizonCache, InvalidateDbFn, InvalidateRelFn,
-    MatchFn, MutateFn, PgOnExitCb, VisitFn,
+    CDHashLocal, CSubXactCb, CXactCb, CXidCache, CXidHorizonCache, InvalidateDbFn, InvalidateRelFn, MatchFn, MutateFn,
+    PgOnExitCb, VisitFn,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;

@@ -4,28 +4,22 @@ use crate::f2::manifest::{CSiftExtent, sift_r3_pfree};
 use crate::manifest::fsm::core::sift_fsm_slab_used;
 use crate::manifest::fsm::page::sift_fsm_root_seal;
 use crate::manifest::fsm::rt::{
-    CtxGuard, ctx_lock_inner, ctx_open_exclusive_inner, fsm_meta_mut, fsm_v2_mut, list_page_mut,
-    read_list_page_inner, read_root_inner, sift_fsm_init_list_page, sift_fsm_list_seal,
+    CtxGuard, ctx_lock_inner, ctx_open_exclusive_inner, fsm_meta_mut, fsm_v2_mut, list_page_mut, read_list_page_inner,
+    read_root_inner, sift_fsm_init_list_page, sift_fsm_list_seal,
 };
 use crate::manifest::fsm::rt_chain::{
-    dir_put_inner, dir_read_inner, dir_take_inner, sift_fsm_dir_find, sift_fsm_dir_fits,
-    sift_fsm_dir_free,
+    dir_put_inner, dir_read_inner, dir_take_inner, sift_fsm_dir_find, sift_fsm_dir_fits, sift_fsm_dir_free,
 };
 use crate::manifest::fsm::rt_lists::{note_shrink_inner, slab_mark_inner, walk_list_inner};
 use crate::manifest::fsm::rt_reclaim::{reclaim_locked_inner, repack_lists_inner};
 use crate::manifest::fsm::rt_release::{meta_pool_drain_inner, release_inner};
 use crate::manifest::fsm::rt_slab::adopt_slabs_inner;
-use crate::manifest::fsm::rt_struct::{
-    fsm_fence_mut, page_lsn, root_has_replay_fence, walk_struct_queue_inner,
-};
-use crate::manifest::fsm::rt_sweep::{
-    sift_fsm_note_orphans, sift_fsm_sweep_due, sweep_orphans_inner,
-};
+use crate::manifest::fsm::rt_struct::{fsm_fence_mut, page_lsn, root_has_replay_fence, walk_struct_queue_inner};
+use crate::manifest::fsm::rt_sweep::{sift_fsm_note_orphans, sift_fsm_sweep_due, sweep_orphans_inner};
 use crate::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftFsmPageHdr, GENERIC_XLOG_FULL_IMAGE,
-    PgBuf, PgXlog, sift_f2_pg_col_meta_read_try, sift_f2_pg_newlog_write_try,
-    sift_f2_pg_phase_visit, sift_f2_pg_rel_is_index, sift_f2_pg_rel_is_new_file,
-    sift_f2_pg_rel_locator, sift_f2_pg_rel_needs_wal, sift_f2_pg_standby_replay_floor,
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftFsmPageHdr, GENERIC_XLOG_FULL_IMAGE, PgBuf, PgXlog,
+    sift_f2_pg_col_meta_read_try, sift_f2_pg_newlog_write_try, sift_f2_pg_phase_visit, sift_f2_pg_rel_is_index,
+    sift_f2_pg_rel_is_new_file, sift_f2_pg_rel_locator, sift_f2_pg_rel_needs_wal, sift_f2_pg_standby_replay_floor,
     sift_f2_pg_struct_epoch_attach, sift_f2_pg_struct_epoch_floor,
 };
 use core::ffi::c_int;
@@ -33,9 +27,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::{
-    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP,
-    SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_STRUCT_OFF, SIFT_FSM_VERSION, SIFT_FSM_WINDOW_CLASSES,
-    SiftFsmExtent, SiftFsmStructQueue, SiftQueueDirectory,
+    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP, SIFT_FSM_PAGE_DIRECTORY,
+    SIFT_FSM_STRUCT_OFF, SIFT_FSM_VERSION, SIFT_FSM_WINDOW_CLASSES, SiftFsmExtent, SiftFsmStructQueue,
+    SiftQueueDirectory,
 };
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
@@ -53,10 +47,7 @@ unsafe fn window_forget(root: *mut u8, cls: c_int) {
 }
 #[inline]
 unsafe fn list_ext_ptr(page: *mut u8) -> *mut SiftFsmExtent {
-    unsafe {
-        page.add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftFsmPageHdr>())
-            .cast::<SiftFsmExtent>()
-    }
+    unsafe { page.add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftFsmPageHdr>()).cast::<SiftFsmExtent>() }
 }
 #[inline]
 unsafe fn list_dir_ptr(page: *mut u8) -> *mut SiftQueueDirectory {
@@ -83,30 +74,20 @@ pub(crate) fn read_list_page_copy(
     out_page.copy_from_slice(unsafe { buf.bytes() });
     Ok(())
 }
-pub(crate) fn root_snapshot_copy(
-    rel: *mut sift_abi::HostRel,
-    out_root: &mut [u8; BLCKSZ],
-) -> Result<(), SiftError> {
+pub(crate) fn root_snapshot_copy(rel: *mut sift_abi::HostRel, out_root: &mut [u8; BLCKSZ]) -> Result<(), SiftError> {
     let buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
     out_root.copy_from_slice(unsafe { buf.bytes() });
     Ok(())
 }
 pub(crate) fn read_meta_hw(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
-    let meta =
-        sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
-            sift_f2_pg_col_meta_read_try(rel, output, eb)
-        })?;
+    let meta = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
+        sift_f2_pg_col_meta_read_try(rel, output, eb)
+    })?;
     Ok(meta.high_water)
 }
 pub(crate) fn high_water_locked(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
-    let hw = unsafe {
-        (*buf
-            .page
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftColMetaPageData>())
-        .high_water
-    };
+    let hw = unsafe { (*buf.page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).high_water };
     Ok(hw)
 }
 pub(crate) fn write_tree(
@@ -121,8 +102,7 @@ pub(crate) fn write_tree(
         let b1 = read_list_page_inner(rel, blk, SIFT_FSM_CLASS_QUEUE, BUFFER_LOCK_EXCLUSIVE)?;
         let page = x.register_owned(b1, 0)?;
         if target != INVALID_BLOCK_NUMBER {
-            let b2 =
-                read_list_page_inner(rel, target, SIFT_FSM_CLASS_QUEUE, BUFFER_LOCK_EXCLUSIVE)?;
+            let b2 = read_list_page_inner(rel, target, SIFT_FSM_CLASS_QUEUE, BUFFER_LOCK_EXCLUSIVE)?;
             let other = x.register_owned(b2, 0)?;
             {
                 let p = list_page_mut(page);
@@ -131,11 +111,7 @@ pub(crate) fn write_tree(
                 let (n, qn) = (p.nentries, q.nentries);
                 let pe = list_ext_ptr(page);
                 let qe = list_ext_ptr(other);
-                let zero = SiftFsmExtent {
-                    start: 0,
-                    nblocks: 0,
-                    fence: 0,
-                };
+                let zero = SiftFsmExtent { start: 0, nblocks: 0, fence: 0 };
                 for i in 0..n.max(qn) as usize {
                     let e = if (i as u32) < n { *pe.add(i) } else { zero };
                     *pe.add(i) = if (i as u32) < qn { *qe.add(i) } else { zero };
@@ -156,19 +132,11 @@ pub(crate) use sift_f2_manifest::manifest_fsm_tree_records::{RootPeek, StructHea
 pub(crate) fn peek_root(rel: *mut sift_abi::HostRel) -> Result<RootPeek, SiftError> {
     let buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
     let root = buf.page;
-    let mut out = RootPeek {
-        qhead: INVALID_BLOCK_NUMBER,
-        struct_head: INVALID_BLOCK_NUMBER,
-        ..RootPeek::default()
-    };
+    let mut out = RootPeek { qhead: INVALID_BLOCK_NUMBER, struct_head: INVALID_BLOCK_NUMBER, ..RootPeek::default() };
     unsafe {
         let m = fsm_meta_mut(root);
         out.qblocks = m.quarantine_blocks;
-        out.min_xid = if m.version >= 2 {
-            fsm_v2_mut(root).quarantine_min_safexid
-        } else {
-            0
-        };
+        out.min_xid = if m.version >= 2 { fsm_v2_mut(root).quarantine_min_safexid } else { 0 };
         out.qhead = m.quarantine_head;
         if m.version == SIFT_FSM_VERSION {
             let sq = fsm_struct_ref(root);
@@ -185,15 +153,9 @@ pub(crate) fn peek_root(rel: *mut sift_abi::HostRel) -> Result<RootPeek, SiftErr
     }
     Ok(out)
 }
-pub(crate) fn peek_struct_head(
-    rel: *mut sift_abi::HostRel,
-    struct_head: u32,
-) -> Result<StructHeadPeek, SiftError> {
+pub(crate) fn peek_struct_head(rel: *mut sift_abi::HostRel, struct_head: u32) -> Result<StructHeadPeek, SiftError> {
     unsafe {
-        let mut out = StructHeadPeek {
-            replayed: u64::MAX,
-            ..StructHeadPeek::default()
-        };
+        let mut out = StructHeadPeek { replayed: u64::MAX, ..StructHeadPeek::default() };
         {
             let _ = sift_f2_pg_struct_epoch_attach();
             out.floor = sift_f2_pg_struct_epoch_floor(rel);
@@ -223,24 +185,14 @@ pub(crate) unsafe fn collect_held(
     out_held: &mut CFsmExtVec,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut pages = CFsmExtVec {
-            v: ptr::null_mut(),
-            n: 0,
-            max: 0,
-        };
+        let mut pages = CFsmExtVec { v: ptr::null_mut(), n: 0, max: 0 };
         let root_mut = root.cast_mut();
         let res = (|| -> Result<(), SiftError> {
             let m = fsm_meta_mut(root_mut);
             for k in 0..SIFT_FSM_NCLASSES {
                 let _ = walk_list_inner(rel, m.class_head[k], k as u16, out_held, &mut pages)?;
             }
-            let _ = walk_list_inner(
-                rel,
-                m.quarantine_head,
-                SIFT_FSM_CLASS_QUEUE,
-                out_held,
-                &mut pages,
-            )?;
+            let _ = walk_list_inner(rel, m.quarantine_head, SIFT_FSM_CLASS_QUEUE, out_held, &mut pages)?;
             walk_struct_queue_inner(rel, root_mut, out_held, &mut pages)?;
             Ok(())
         })();
@@ -272,20 +224,12 @@ pub(crate) unsafe fn adopt_below(
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<(), SiftError> {
-    let mut c = CFsmCtx {
-        rel,
-        ..CFsmCtx::default()
-    };
+    let mut c = CFsmCtx { rel, ..CFsmCtx::default() };
     ctx_lock_inner(&mut c)?;
     let mut cg = CtxGuard(c);
     unsafe { adopt_slabs_inner(&mut cg.0, opt_slice(ext, n.max(0) as usize), n) }
 }
-pub(crate) fn rehome_list_page(
-    c: &mut CFsmCtx,
-    cls: c_int,
-    prev: u32,
-    blk: u32,
-) -> Result<u32, SiftError> {
+pub(crate) fn rehome_list_page(c: &mut CFsmCtx, cls: c_int, prev: u32, blk: u32) -> Result<u32, SiftError> {
     let rel = c.rel;
     let mut res = blk;
     let mut freed = false;
@@ -330,9 +274,7 @@ pub(crate) fn rehome_list_page(
                     m.class_head[cls as usize] = to;
                 }
                 unsafe { window_forget(root, cls) };
-                if cls == i32::from(SIFT_FSM_CLASS_STRUCT_Q)
-                    && unsafe { fsm_struct_mut(root).tail == blk }
-                {
+                if cls == i32::from(SIFT_FSM_CLASS_STRUCT_Q) && unsafe { fsm_struct_mut(root).tail == blk } {
                     unsafe { fsm_struct_mut(root).tail = to };
                 }
                 if cls == i32::from(SIFT_FSM_CLASS_QUEUE) && m.quarantine_tail == blk {
@@ -360,11 +302,7 @@ pub(crate) fn list_head(rel: *mut sift_abi::HostRel, cls: c_int) -> Result<u32, 
         let root = buf.page;
         let m = fsm_meta_mut(root);
         let head = if cls == i32::from(SIFT_FSM_CLASS_STRUCT_Q) {
-            if m.version == SIFT_FSM_VERSION {
-                fsm_struct_ref(root).head
-            } else {
-                INVALID_BLOCK_NUMBER
-            }
+            if m.version == SIFT_FSM_VERSION { fsm_struct_ref(root).head } else { INVALID_BLOCK_NUMBER }
         } else if cls == i32::from(SIFT_FSM_CLASS_QUEUE) {
             m.quarantine_head
         } else {
@@ -373,11 +311,7 @@ pub(crate) fn list_head(rel: *mut sift_abi::HostRel, cls: c_int) -> Result<u32, 
         Ok(head)
     }
 }
-pub(crate) fn list_next(
-    rel: *mut sift_abi::HostRel,
-    cls: c_int,
-    blk: u32,
-) -> Result<u32, SiftError> {
+pub(crate) fn list_next(rel: *mut sift_abi::HostRel, cls: c_int, blk: u32) -> Result<u32, SiftError> {
     let buf = read_list_page_inner(rel, blk, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
     Ok(unsafe { list_page_mut(buf.page).next_blk })
 }
@@ -402,12 +336,7 @@ pub(crate) unsafe fn dir_take_n(
         res
     }
 }
-pub(crate) unsafe fn format_list_page(
-    img: *mut u8,
-    cls: c_int,
-    next_blk: u32,
-    exts: &[SiftFsmExtent],
-) {
+pub(crate) unsafe fn format_list_page(img: *mut u8, cls: c_int, next_blk: u32, exts: &[SiftFsmExtent]) {
     unsafe {
         sift_fsm_init_list_page(img, cls as u16, 0, next_blk);
         if !exts.is_empty() {
@@ -436,12 +365,7 @@ pub(crate) fn coalesce_commit(
         let res: Result<(), SiftError> = (|| {
             if merge {
                 slab_mark_inner(rel, newpages.as_ptr(), newpages.len() as i32, false)?;
-                (sift_f2_pg_newlog_write_try(
-                    rel,
-                    newpages.as_ptr(),
-                    new_imgs.as_ptr(),
-                    newpages.len() as i32,
-                ))?;
+                (sift_f2_pg_newlog_write_try(rel, newpages.as_ptr(), new_imgs.as_ptr(), newpages.len() as i32))?;
             }
             let mut x = PgXlog::start(rel, c.buf0)?;
             let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
@@ -454,8 +378,7 @@ pub(crate) fn coalesce_commit(
                     if sw.prev == INVALID_BLOCK_NUMBER {
                         m.class_head[k] = sw.replacement;
                     } else {
-                        let pb =
-                            read_list_page_inner(rel, sw.prev, k as u16, BUFFER_LOCK_EXCLUSIVE)?;
+                        let pb = read_list_page_inner(rel, sw.prev, k as u16, BUFFER_LOCK_EXCLUSIVE)?;
                         let prev = x.register_owned(pb, 0)?;
                         list_page_mut(prev).next_blk = sw.replacement;
                         sift_fsm_list_seal(prev);
@@ -516,29 +439,12 @@ pub(crate) fn pending_meta_info(
             }
         }
         sift_fsm_dir_free(&mut d);
-        Ok((
-            pool_blocks,
-            found_end,
-            slab_nblocks,
-            slab_used,
-            meta_free,
-            nslabs,
-        ))
+        Ok((pool_blocks, found_end, slab_nblocks, slab_used, meta_free, nslabs))
     }
 }
-pub(crate) fn note_shrink_rel(
-    rel: *mut sift_abi::HostRel,
-    blocked: u16,
-    cut: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn note_shrink_rel(rel: *mut sift_abi::HostRel, blocked: u16, cut: bool) -> Result<(), SiftError> {
     let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?;
-    let cur = unsafe {
-        (*buf
-            .page
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftColMetaPageData>())
-        .shrink_blocked
-    };
+    let cur = unsafe { (*buf.page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).shrink_blocked };
     if !cut && cur == blocked {
         return Ok(());
     }

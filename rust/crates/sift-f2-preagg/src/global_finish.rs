@@ -13,11 +13,7 @@ pub const fn keep_root(missing: bool, invalidated: bool, repacked: i32, deltas: 
 /// Whether a partial step carries this synthetic record over.
 #[must_use]
 pub const fn carried_by_partial_step(src_gen: u64, flags: u32, keep_root: bool) -> bool {
-    if src_gen == GLOBAL_GEN {
-        keep_root
-    } else {
-        flags & SIFT_DERIVED_CONTRIB_NODE != 0
-    }
+    if src_gen == GLOBAL_GEN { keep_root } else { flags & SIFT_DERIVED_CONTRIB_NODE != 0 }
 }
 
 /// Totals of the mergeable records of the refreshed ledger.

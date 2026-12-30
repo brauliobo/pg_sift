@@ -33,13 +33,7 @@ pub(crate) fn put_uint(out: &mut Vec<u8>, v: u32, w: usize) {
     }
 }
 
-pub(crate) fn put_u32_tag(
-    out: &mut Vec<u8>,
-    same: bool,
-    first: u32,
-    max_v: u32,
-    n: usize,
-) -> usize {
+pub(crate) fn put_u32_tag(out: &mut Vec<u8>, same: bool, first: u32, max_v: u32, n: usize) -> usize {
     if same {
         out.push(STAGE_ENC_CONST);
         out.extend_from_slice(&first.to_ne_bytes());
@@ -160,11 +154,8 @@ pub fn write_compact_ints(
     } else if w > 0 {
         for k in lo..hi {
             let idx = row_at(perm, k);
-            let d = if isnull.is_some_and(|nu| nu[idx]) {
-                0
-            } else {
-                (vals[idx] as u64).wrapping_sub(min_v as u64) as u32
-            };
+            let d =
+                if isnull.is_some_and(|nu| nu[idx]) { 0 } else { (vals[idx] as u64).wrapping_sub(min_v as u64) as u32 };
             put_uint(out, d, w);
         }
     }
@@ -227,11 +218,7 @@ pub fn scan_top_col_flags(
     hi: usize,
     empty_group: bool,
 ) -> (u8, bool, bool, bool, bool) {
-    let mut flags = if empty_group {
-        STAGE_COL_EMPTY_GROUP
-    } else {
-        0
-    };
+    let mut flags = if empty_group { STAGE_COL_EMPTY_GROUP } else { 0 };
     let mut all_null = true;
     let mut all_valid = true;
     let mut has_tag = false;
@@ -401,13 +388,7 @@ pub fn scan_child_col_stats(
 }
 
 #[inline]
-fn for_each_child_span(
-    estart: &[u32],
-    perm: &[i32],
-    lo: usize,
-    hi: usize,
-    mut f: impl FnMut(usize, usize),
-) {
+fn for_each_child_span(estart: &[u32], perm: &[i32], lo: usize, hi: usize, mut f: impl FnMut(usize, usize)) {
     for &row_i32 in &perm[lo..hi] {
         let r = row_i32 as usize;
         f(estart[r] as usize, estart[r + 1] as usize);
@@ -487,17 +468,7 @@ pub fn write_child_str_lens(
             }
         });
     } else if w > 0 {
-        write_child_packed_uints(
-            estart,
-            perm,
-            lo,
-            hi,
-            isnull,
-            st.all_valid,
-            w,
-            |j| slens[j],
-            out,
-        );
+        write_child_packed_uints(estart, perm, lo, hi, isnull, st.all_valid, w, |j| slens[j], out);
     }
 }
 
@@ -521,14 +492,7 @@ pub fn all_rows_frozen(
 }
 
 /// Writes `xmin` and `cmin` arrays for rows `[lo, hi)` when not all frozen.
-pub fn write_xmin_cmin(
-    xmin: &[u32],
-    cmin: &[u32],
-    perm: Option<&[i32]>,
-    lo: usize,
-    hi: usize,
-    out: &mut Vec<u8>,
-) {
+pub fn write_xmin_cmin(xmin: &[u32], cmin: &[u32], perm: Option<&[i32]>, lo: usize, hi: usize, out: &mut Vec<u8>) {
     let nrows = hi.saturating_sub(lo);
     out.reserve(nrows * 8);
     match perm {
@@ -568,13 +532,7 @@ pub fn is_group_empty(estart: &[u32], perm: Option<&[i32]>, lo: usize, hi: usize
 }
 
 /// Encodes per-row element counts of a non-empty array group into `out`.
-pub fn write_group_counts(
-    estart: &[u32],
-    perm: Option<&[i32]>,
-    lo: usize,
-    hi: usize,
-    out: &mut Vec<u8>,
-) {
+pub fn write_group_counts(estart: &[u32], perm: Option<&[i32]>, lo: usize, hi: usize, out: &mut Vec<u8>) {
     let nrows = hi.saturating_sub(lo);
     let mut first_c = 0u32;
     let mut max_c = 0u32;
@@ -634,12 +592,7 @@ pub fn stage_del_hash_fill(slots: &mut [u32], nended: usize, tid_at: impl Fn(usi
 
 /// Probes open-addressing stage-delete hash table and returns the `0`-based index
 /// of the matching record if found.
-pub fn stage_del_hash_probe(
-    slots: &[u32],
-    mask: usize,
-    tid: u64,
-    tid_at: impl Fn(usize) -> u64,
-) -> Option<usize> {
+pub fn stage_del_hash_probe(slots: &[u32], mask: usize, tid: u64, tid_at: impl Fn(usize) -> u64) -> Option<usize> {
     if slots.is_empty() {
         return None;
     }

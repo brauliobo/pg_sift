@@ -7,9 +7,7 @@ use core::ptr;
 use sift_abi::HostRel;
 
 use crate::bm25::SiftSegEntry;
-use crate::build::{
-    PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE, SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE,
-};
+use crate::build::{PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE, SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
 
 use crate::build::pg::ops::sift_r3_bld_segs_bound;
 
@@ -46,9 +44,7 @@ pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
         }
     }
     // SAFETY: calls canonical maintenance memory budget helper.
-    unsafe {
-        crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, nslots, 2)
-    }
+    unsafe { crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, nslots, 2) }
 }
 
 /// # Safety
@@ -78,10 +74,7 @@ pub unsafe fn sift_rs_colb_compact_pick(
         if nsegs_u < 2 || segs.is_null() || lvl.is_null() {
             return 0;
         }
-        let (seg_s, lvl_s) = (
-            crate::guard::opt_slice(segs, nsegs_u),
-            crate::guard::opt_slice(lvl, nsegs_u),
-        );
+        let (seg_s, lvl_s) = (crate::guard::opt_slice(segs, nsegs_u), crate::guard::opt_slice(lvl, nsegs_u));
         let fan = ((maxruns - 1) / 4).clamp(2, 32) as usize;
 
         let mut count = [0usize; 16];
@@ -119,9 +112,7 @@ pub unsafe fn sift_rs_colb_compact_pick(
             for k in 0..2 {
                 let mut low: i32 = -1;
                 for i in 0..nsegs_u {
-                    if (k == 0 || i as i32 != pick[0])
-                        && (low < 0 || lvl_s[i] < lvl_s[low as usize])
-                    {
+                    if (k == 0 || i as i32 != pick[0]) && (low < 0 || lvl_s[i] < lvl_s[low as usize]) {
                         low = i as i32;
                     }
                 }
@@ -147,11 +138,7 @@ pub unsafe fn sift_rs_colb_compact_pick(
 ///
 /// # Safety
 /// `cx_ptrs`, `bytes` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_colb_open_victim(
-    cx_ptrs: *const *mut c_void,
-    bytes: &[usize],
-    n: c_int,
-) -> c_int {
+pub unsafe fn sift_rs_colb_open_victim(cx_ptrs: *const *mut c_void, bytes: &[usize], n: c_int) -> c_int {
     let nu = n.max(0) as usize;
     if nu == 0 || cx_ptrs.is_null() || bytes.is_empty() {
         return -1;

@@ -57,12 +57,7 @@ pub(crate) const fn qual_xtime_pair(t1: u32, t2: u32) -> bool {
 
 /// Validates whether an `OpExpr` batch qual can be promoted to an index qual.
 #[inline]
-pub const fn qual_promote_op_ok(
-    strat: i32,
-    coltype: u32,
-    agg_class: u32,
-    text_bytes_eq: bool,
-) -> bool {
+pub const fn qual_promote_op_ok(strat: i32, coltype: u32, agg_class: u32, text_bytes_eq: bool) -> bool {
     if strat < BT_LESS || strat > BT_GREATER || coltype == OID_NUMERIC {
         return false;
     }
@@ -94,23 +89,13 @@ pub const fn qual_promote_saop_ok(
 
 /// Classifies a batch qual clause into a `SiftBqStage` at plan time (`-1` if unsupported).
 #[inline]
-pub const fn bq_plan_stage(
-    has_text: bool,
-    has_pgx: bool,
-    pg_ok: bool,
-    step_pos: bool,
-    machine_ok: bool,
-) -> i32 {
+pub const fn bq_plan_stage(has_text: bool, has_pgx: bool, pg_ok: bool, step_pos: bool, machine_ok: bool) -> i32 {
     if has_text {
         SIFT_BQ_TEXT
     } else if has_pgx {
         if pg_ok { SIFT_BQ_PGX } else { -1 }
     } else if step_pos {
-        if machine_ok || pg_ok {
-            SIFT_BQ_STEP
-        } else {
-            -1
-        }
+        if machine_ok || pg_ok { SIFT_BQ_STEP } else { -1 }
     } else if machine_ok {
         SIFT_BQ_VX
     } else if pg_ok {
@@ -122,12 +107,7 @@ pub const fn bq_plan_stage(
 
 /// Classifies a batch qual clause into a `SiftBqStage` without re-checking PG plan eligibility.
 #[inline]
-pub const fn bq_clause_stage(
-    has_text: bool,
-    step_pos: bool,
-    has_pgx: bool,
-    machine_ok: bool,
-) -> i32 {
+pub const fn bq_clause_stage(has_text: bool, step_pos: bool, has_pgx: bool, machine_ok: bool) -> i32 {
     if has_text {
         SIFT_BQ_TEXT
     } else if step_pos {
@@ -145,11 +125,7 @@ pub const fn bq_clause_stage(
 #[inline]
 pub fn bq_input_pos(is_table: bool, nkeys: i32, keys: &[i16], attno: i16) -> i32 {
     if is_table {
-        return if attno > 0 && i32::from(attno) <= nkeys {
-            i32::from(attno) - 1
-        } else {
-            -1
-        };
+        return if attno > 0 && i32::from(attno) <= nkeys { i32::from(attno) - 1 } else { -1 };
     }
     if attno <= 0 {
         return -1;

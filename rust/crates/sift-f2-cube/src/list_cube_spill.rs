@@ -17,13 +17,10 @@ use sift_host::{Host, SiftError};
 
 use crate::le;
 use crate::list_cube::{
-    SIFT_SLC_MAX_VAL, SLC_CELL_SIZE, SiftScopeListCubeCell, SiftScopeListCubeGroup,
-    SiftScopeListCubeKeyEntry, SlcCellAcc, SlcCellKey, append_key_payload, encode_slc_key_cells,
-    fold_slc_cell, remap_str_ids,
+    SIFT_SLC_MAX_VAL, SLC_CELL_SIZE, SiftScopeListCubeCell, SiftScopeListCubeGroup, SiftScopeListCubeKeyEntry,
+    SlcCellAcc, SlcCellKey, append_key_payload, encode_slc_key_cells, fold_slc_cell, remap_str_ids,
 };
-use crate::list_cube_pf::{
-    SiftScopeListCubePfCell, SlcPfCellAcc, SlcPfCellKey, encode_pf_key_cells, fold_pf_cell,
-};
+use crate::list_cube_pf::{SiftScopeListCubePfCell, SlcPfCellAcc, SlcPfCellKey, encode_pf_key_cells, fold_pf_cell};
 
 static SPILL_SEQ: AtomicU64 = AtomicU64::new(0);
 const SPILL_BUF_BYTES: usize = 64 * 1024;
@@ -36,14 +33,8 @@ fn drain_sorted_kept<K, V>(
 where
     K: Copy + Eq + Hash + Ord,
 {
-    let mut kept: Vec<(K, V)> = cells
-        .drain()
-        .filter(|(k, _)| {
-            groups
-                .get(usize::from(group_of(k)))
-                .is_some_and(|g| g.is_complete())
-        })
-        .collect();
+    let mut kept: Vec<(K, V)> =
+        cells.drain().filter(|(k, _)| groups.get(usize::from(group_of(k))).is_some_and(|g| g.is_complete())).collect();
     cells.shrink_to_fit();
     sift_host::sort::sort_by_key(&mut kept[..], |a| a.0);
     kept
@@ -59,10 +50,8 @@ pub(crate) fn kway_merge_runs<K, V>(
 where
     K: Copy + Eq + Hash + Ord,
 {
-    let mut cursors: Vec<SpillCursor<'_>> = runs
-        .iter()
-        .map(|&(s, e)| SpillCursor::open(file, s, e))
-        .collect::<Result<_, _>>()?;
+    let mut cursors: Vec<SpillCursor<'_>> =
+        runs.iter().map(|&(s, e)| SpillCursor::open(file, s, e)).collect::<Result<_, _>>()?;
     let mut kdir = Vec::new();
     let mut payload = Vec::new();
     let mut key_cells: HashMap<K, V> = HashMap::new();
@@ -84,13 +73,7 @@ where
             sift_host::sort::sort_by_key(&mut entries[..], |a| a.0);
             raw.clear();
             encode_key(&entries, &mut raw);
-            kdir.push(append_key_payload(
-                &raw,
-                min_sk,
-                entries.len() as u32,
-                host,
-                &mut payload,
-            ));
+            kdir.push(append_key_payload(&raw, min_sk, entries.len() as u32, host, &mut payload));
         }
     }
     Ok((kdir, payload))
@@ -111,20 +94,10 @@ impl SlcSpillState {
         for _ in 0..64 {
             let seq = SPILL_SEQ.fetch_add(1, Ordering::Relaxed);
             let path = dir.join(format!("sift_slc_spill_{pid}_{seq}.tmp"));
-            match OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
+            match OpenOptions::new().read(true).write(true).create_new(true).open(&path) {
                 Ok(file) => {
                     let _ = std::fs::remove_file(&path);
-                    return Ok(Self {
-                        file,
-                        write_pos: 0,
-                        slc_runs: Vec::new(),
-                        pf_runs: Vec::new(),
-                    });
+                    return Ok(Self { file, write_pos: 0, slc_runs: Vec::new(), pf_runs: Vec::new() });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(_) => break,
@@ -138,9 +111,7 @@ impl SlcSpillState {
             self.flush_buf(buf)?;
         }
         if data.len() >= SPILL_BUF_BYTES {
-            self.file
-                .write_all(data)
-                .map_err(|_| SiftError::invariant("SLC1 spill write failed"))?;
+            self.file.write_all(data).map_err(|_| SiftError::invariant("SLC1 spill write failed"))?;
             self.write_pos += data.len() as u64;
         } else {
             buf.extend_from_slice(data);
@@ -150,9 +121,7 @@ impl SlcSpillState {
 
     fn flush_buf(&mut self, buf: &mut Vec<u8>) -> Result<(), SiftError> {
         if !buf.is_empty() {
-            self.file
-                .write_all(buf)
-                .map_err(|_| SiftError::invariant("SLC1 spill write failed"))?;
+            self.file.write_all(buf).map_err(|_| SiftError::invariant("SLC1 spill write failed"))?;
             self.write_pos += buf.len() as u64;
             buf.clear();
         }
@@ -235,12 +204,8 @@ impl SlcSpillState {
                     let Some(mapped) = remap_str_ids(&cell.str_id, &group_smap[gi]) else {
                         continue;
                     };
-                    let key = SlcCellKey {
-                        scope_key: min_sk,
-                        group_idx: cell.group_idx,
-                        month: cell.month,
-                        str_id: mapped,
-                    };
+                    let key =
+                        SlcCellKey { scope_key: min_sk, group_idx: cell.group_idx, month: cell.month, str_id: mapped };
                     let nval = usize::from(groups[gi].nval).min(SIFT_SLC_MAX_VAL);
                     fold_slc_cell(key_cells.entry(key).or_default(), nval, &cell);
                 }
@@ -275,9 +240,7 @@ impl SlcSpillState {
                 if mem_end > blob.len() {
                     return Err(SiftError::corrupt_data("truncated SLPF spill members"));
                 }
-                let members: Vec<i64> = (0..nmembers)
-                    .map(|idx| le::i64_at(&blob, off + idx * 8))
-                    .collect();
+                let members: Vec<i64> = (0..nmembers).map(|idx| le::i64_at(&blob, off + idx * 8)).collect();
                 off = mem_end;
                 for _ in 0..nc {
                     let cell = SiftScopeListCubePfCell::decode(&blob, &mut off)?;
@@ -317,15 +280,7 @@ pub(crate) struct SpillCursor<'a> {
 
 impl<'a> SpillCursor<'a> {
     fn open(file: &'a File, start: u64, end: u64) -> Result<Self, SiftError> {
-        let mut c = Self {
-            file,
-            pos: start,
-            end,
-            buf: vec![0u8; SPILL_BUF_BYTES],
-            bpos: 0,
-            blen: 0,
-            cur_key: None,
-        };
+        let mut c = Self { file, pos: start, end, buf: vec![0u8; SPILL_BUF_BYTES], bpos: 0, blen: 0, cur_key: None };
         c.advance_key()?;
         Ok(c)
     }

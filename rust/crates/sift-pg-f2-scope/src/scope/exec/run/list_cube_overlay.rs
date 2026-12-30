@@ -169,17 +169,8 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
                 )?;
                 emitted += 1;
             }
-            if emitted == 0
-                && !sp.by_key
-                && !sp.by_month
-                && sp.lc_ngroup_strs == 0
-                && !sp.grouped_const
-            {
-                let gk = LcGroupKeyC {
-                    scope_key: 0,
-                    bucket: 0,
-                    str_id: [-1; SCOPE_LAYOUT_LC_STR],
-                };
+            if emitted == 0 && !sp.by_key && !sp.by_month && sp.lc_ngroup_strs == 0 && !sp.grouped_const {
+                let gk = LcGroupKeyC { scope_key: 0, bucket: 0, str_id: [-1; SCOPE_LAYOUT_LC_STR] };
                 let zeros = vec![LcAggAccC::default(); stride];
                 super::summary_read::lc_emit_group(st_ptr, &gk, &zeros, 0, true, &dict, None)?;
             }

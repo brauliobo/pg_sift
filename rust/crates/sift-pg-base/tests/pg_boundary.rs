@@ -43,10 +43,7 @@ fn host_error_reads_only_initialized_prefixes() {
     }
     let mut expected = SiftErrBuf::zero();
     expected.set(status, "x", "y", "z");
-    assert_eq!(
-        guard::err_from_buf(status, &expected).kind(),
-        guard::err_from_buf(status, &out).kind()
-    );
+    assert_eq!(guard::err_from_buf(status, &expected).kind(), guard::err_from_buf(status, &out).kind());
 }
 
 #[test]
@@ -83,9 +80,6 @@ fn host_try_forwards_errors_and_catches_unwinds() {
         });
         assert_eq!(status, SiftStatus::ErrArenaFull);
         assert_eq!((out.arg0, out.arg1), (5, 3));
-        assert_eq!(
-            run_host_try(&mut out, |_| panic!("callback")),
-            SiftStatus::ErrPanic
-        );
+        assert_eq!(run_host_try(&mut out, |_| panic!("callback")), SiftStatus::ErrPanic);
     }
 }

@@ -10,8 +10,8 @@ use crate::index_access::requests::Request;
 use crate::runs::entry::CRunHome as ApiRunHome;
 use crate::runs::entry::{run_new_home, runs_run_note_term, sift_run_file};
 use crate::runs::{
-    CRunHome, CRunIO, CSiftRun, CSiftSpoolRef, io_put_attrs_rs, io_put_rs, io_varint_rs,
-    sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_run_sample,
+    CRunHome, CRunIO, CSiftRun, CSiftSpoolRef, io_put_attrs_rs, io_put_rs, io_varint_rs, sift_rs_r3_io_init_write,
+    sift_rs_r3_run_finish, sift_rs_r3_run_sample,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -161,11 +161,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
                     let fdl = run.add(1).cast::<u64>();
                     sift_pg_base::guard::copy_opt(fdl, m.sum_fdl.as_mut_ptr(), nf);
                 }
-                unwrap_or_raise(spool_write(
-                    mf,
-                    (&raw const m).cast(),
-                    size_of::<CBuildRun>(),
-                ));
+                unwrap_or_raise(spool_write(mf, (&raw const m).cast(), size_of::<CBuildRun>()));
             }
             let href = unwrap_or_raise(spool_export(mf.cast()));
             *part = CBuildPart { nruns, runs: href };
@@ -180,11 +176,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let a = requests::AdoptRuns {
-                leader: ldr.cast(),
-                ..Default::default()
-            }
-            .invoke_checked();
+            let a = requests::AdoptRuns { leader: ldr.cast(), ..Default::default() }.invoke_checked();
             let sh = a.home;
             let parts = a.runs.cast::<CBuildPart>();
             let nw = a.workers as c_int;
@@ -220,11 +212,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                         nfields: m.nfields,
                     };
                     if nf > 0 {
-                        sift_pg_base::guard::copy_opt(
-                            m.sum_fdl.as_ptr(),
-                            r.add(1).cast::<u64>(),
-                            nf,
-                        );
+                        sift_pg_base::guard::copy_opt(m.sum_fdl.as_ptr(), r.add(1).cast::<u64>(), nf);
                     }
                     emit(emit_ctx, r.cast());
                 }
@@ -256,17 +244,8 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
                 drop(_old_mcxt);
                 *spool_slot = unwrap_or_raise(res);
             }
-            let row = KeyRow {
-                key,
-                blk,
-                off,
-                _pad: 0,
-            };
-            unwrap_or_raise(spool_write(
-                *spool_slot,
-                (&raw const row).cast(),
-                size_of::<KeyRow>(),
-            ));
+            let row = KeyRow { key, blk, off, _pad: 0 };
+            unwrap_or_raise(spool_write(*spool_slot, (&raw const row).cast(), size_of::<KeyRow>()));
         })
     }
 }
@@ -308,12 +287,7 @@ pub(crate) unsafe fn build_unique_part_read_rs(
         let nm = fmt_ufile(&mut name, source, part);
         let sp = unwrap_or_raise(spool_open(arena, fs, nm, href));
         for _ in (0..href.len).step_by(size_of::<KeyRow>()) {
-            let mut row = KeyRow {
-                key: 0,
-                blk: 0,
-                off: 0,
-                _pad: 0,
-            };
+            let mut row = KeyRow { key: 0, blk: 0, off: 0, _pad: 0 };
             unwrap_or_raise(spool_read(sp, (&raw mut row).cast(), size_of::<KeyRow>()));
             let _ = cb(cb_ctx, row.key, row.blk, row.off);
         }
@@ -348,12 +322,7 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
     unsafe {
         guarded_call(|| {
             if op == 0 {
-                let io_raw = unwrap_or_raise(pg_alloc_res::<CRunIO>(
-                    ptr::null_mut(),
-                    size_of::<CRunIO>(),
-                    true,
-                    false,
-                ));
+                let io_raw = unwrap_or_raise(pg_alloc_res::<CRunIO>(ptr::null_mut(), size_of::<CRunIO>(), true, false));
                 let io = &mut *io_raw;
                 let run = run_new_home(cxt, home, fields);
                 unwrap_or_raise((|| -> Result<(), SiftError> {
@@ -393,12 +362,7 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
                         while left > 0 {
                             let n = (left as usize).min(BLCKSZ);
                             crate::host::check_interrupts_err()?;
-                            extract_buffile_read_at_rs(
-                                pos_file,
-                                off,
-                                buf.as_mut_ptr(),
-                                n as c_int,
-                            )?;
+                            extract_buffile_read_at_rs(pos_file, off, buf.as_mut_ptr(), n as c_int)?;
                             io_put_rs(io, buf.as_ptr(), n)?;
                             off += n as i64;
                             left -= n as u64;

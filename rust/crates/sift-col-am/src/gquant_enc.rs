@@ -21,11 +21,7 @@ pub fn encode_gq_sh_to_vec(out: &mut Vec<u8>, keys: &[i64], sh: u32) -> u32 {
         let mut mx = 0u32;
         for (i, di) in d.iter_mut().enumerate() {
             let at = j * SIFT_GQ_MB + i;
-            let qi = if at < m_us {
-                (keys[at] as u64).wrapping_sub(first) >> sh
-            } else {
-                qprev
-            };
+            let qi = if at < m_us { (keys[at] as u64).wrapping_sub(first) >> sh } else { qprev };
             let diff = (qi.wrapping_sub(qprev)) as u32;
             *di = diff;
             qprev = qi;
@@ -40,12 +36,7 @@ pub fn encode_gq_sh_to_vec(out: &mut Vec<u8>, keys: &[i64], sh: u32) -> u32 {
         let mut over = SIFT_GQ_MB as u32;
         for c in 0..=mx {
             over -= cnt[c as usize];
-            let cost = 8 * (4 * c)
-                + if over > 0 {
-                    8 * (2 + over) + over * (mx - c)
-                } else {
-                    0
-                };
+            let cost = 8 * (4 * c) + if over > 0 { 8 * (2 + over) + over * (mx - c) } else { 0 };
             if cost < best {
                 best = cost;
                 w = c;
@@ -112,9 +103,5 @@ pub fn gq_mb(b: &[u8], p: usize) -> Option<(u32, usize)> {
         }
         used += 2 + n + (n * e).div_ceil(8);
     }
-    if used <= b.len() - p {
-        Some((w, used))
-    } else {
-        None
-    }
+    if used <= b.len() - p { Some((w, used)) } else { None }
 }

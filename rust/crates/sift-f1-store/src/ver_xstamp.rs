@@ -80,9 +80,7 @@ pub fn cver_decode(raw: &[u8], dst: &mut [u32]) -> bool {
         return false;
     }
     dst[0] = u32::from_le_bytes([raw[1], raw[2], raw[3], raw[4]]);
-    let mind = i64::from_le_bytes([
-        raw[5], raw[6], raw[7], raw[8], raw[9], raw[10], raw[11], raw[12],
-    ]);
+    let mind = i64::from_le_bytes([raw[5], raw[6], raw[7], raw[8], raw[9], raw[10], raw[11], raw[12]]);
     let bits = u32::from(raw[13]);
     let mut pos = 14usize;
     let expect = pos + (((dst.len() as u64 - 1) * u64::from(bits)).div_ceil(8)) as usize;
@@ -101,9 +99,7 @@ pub fn cver_decode(raw: &[u8], dst: &mut [u32]) -> bool {
             }
             pos += need;
         }
-        let x = i64::from(dst[i - 1])
-            .wrapping_add(mind)
-            .wrapping_add((acc & mask) as i64);
+        let x = i64::from(dst[i - 1]).wrapping_add(mind).wrapping_add((acc & mask) as i64);
         if x < 0 || x > i64::from(u32::MAX) {
             return false;
         }
@@ -125,11 +121,7 @@ pub struct XStamp {
 #[inline]
 const fn xid_advance(mut x: u32) -> u32 {
     x = x.wrapping_add(1);
-    if x < FIRST_NORMAL_XID {
-        FIRST_NORMAL_XID
-    } else {
-        x
-    }
+    if x < FIRST_NORMAL_XID { FIRST_NORMAL_XID } else { x }
 }
 
 fn xid_gap(hi: u32, mut lo: u32) -> Option<u32> {
@@ -173,11 +165,7 @@ pub fn xwait_note(xids: &mut [u32; SIFT_XSTAMP_OPEN_MAX], n: &mut usize, x: u32)
 /// Packs `(top, open_xids)` into an [`XStamp`] (`sift_xstamp_pack`).
 #[must_use]
 pub fn xstamp_pack(top: u32, xs: &[u32]) -> XStamp {
-    let empty = XStamp {
-        next: INVALID_XID,
-        base: INVALID_XID,
-        open: 0,
-    };
+    let empty = XStamp { next: INVALID_XID, base: INVALID_XID, open: 0 };
     if !xid_is_normal(top) {
         return empty;
     }
@@ -194,11 +182,7 @@ pub fn xstamp_pack(top: u32, xs: &[u32]) -> XStamp {
         };
         open |= 1u64 << d;
     }
-    XStamp {
-        next: xid_advance(top),
-        base,
-        open,
-    }
+    XStamp { next: xid_advance(top), base, open }
 }
 
 /// Unions `b` into `a` in place (`sift_xstamp_union`).

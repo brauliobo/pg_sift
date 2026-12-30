@@ -1,13 +1,9 @@
 use crate::fst::{
     RsFstBuilder, sift_rs_fst_builder_add, sift_rs_fst_builder_buffered, sift_rs_fst_builder_bytes,
-    sift_rs_fst_builder_drop, sift_rs_fst_builder_new, sift_rs_fst_builder_seal,
-    sift_rs_fst_builder_take_chunk, sift_rs_fst_builder_written, sift_rs_fst_open_mem,
-    sift_rs_fst_scan_collect,
+    sift_rs_fst_builder_drop, sift_rs_fst_builder_new, sift_rs_fst_builder_seal, sift_rs_fst_builder_take_chunk,
+    sift_rs_fst_builder_written, sift_rs_fst_open_mem, sift_rs_fst_scan_collect,
 };
-use crate::host::{
-    host_alloc_zero_checked, pg_mcxt_current, pg_pfree, pg_spool_close, spool_write,
-    unwrap_or_raise,
-};
+use crate::host::{host_alloc_zero_checked, pg_mcxt_current, pg_pfree, pg_spool_close, spool_write, unwrap_or_raise};
 use crate::posblk::sift_rs_vec_u8_free;
 use crate::query_api::check_bm25;
 use crate::{SiftFst, SiftQNode};
@@ -54,16 +50,10 @@ pub(crate) unsafe fn fst_flush_chunk(b: *mut CSiftFstBuilder) -> Result<(), Sift
         res
     }
 }
-pub unsafe fn sift_fst_builder_stream(
-    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-) -> *mut CSiftFstBuilder {
+pub unsafe fn sift_fst_builder_stream(sw: *mut sift_pg_base::abi::engine::CStreamWriter) -> *mut CSiftFstBuilder {
     unsafe {
         let b = host_alloc_zero_checked::<CSiftFstBuilder>(pg_mcxt_current());
-        b.write(CSiftFstBuilder {
-            rs: sift_rs_fst_builder_new(),
-            sw,
-            spool: ptr::null_mut(),
-        });
+        b.write(CSiftFstBuilder { rs: sift_rs_fst_builder_new(), sw, spool: ptr::null_mut() });
         b
     }
 }
@@ -82,12 +72,7 @@ pub(crate) unsafe fn fst_builder_add(
         Ok(())
     }
 }
-pub unsafe fn sift_fst_builder_add(
-    b: *mut CSiftFstBuilder,
-    term: *const c_char,
-    len: c_int,
-    val: u64,
-) {
+pub unsafe fn sift_fst_builder_add(b: *mut CSiftFstBuilder, term: *const c_char, len: c_int, val: u64) {
     unwrap_or_raise(unsafe { fst_builder_add(b, term, len, val) });
 }
 pub unsafe fn sift_fst_builder_bytes(b: &CSiftFstBuilder) -> u64 {
@@ -125,17 +110,10 @@ pub unsafe fn sift_fst_open_mem(data: *const u8, len: u64, mcxt: *mut HostMemCtx
         fst
     }
 }
-pub(crate) unsafe fn sift_fst_open_stream(
-    sr: *mut c_void,
-    off: u64,
-    len: u64,
-    mcxt: *mut HostMemCtx,
-) -> *mut SiftFst {
+pub(crate) unsafe fn sift_fst_open_stream(sr: *mut c_void, off: u64, len: u64, mcxt: *mut HostMemCtx) -> *mut SiftFst {
     unsafe {
         let alloc_len = (len as usize).max(1);
-        let buf = crate::host::unwrap_or_raise(crate::host::pg_alloc_res::<u8>(
-            mcxt, alloc_len, false, true,
-        ));
+        let buf = crate::host::unwrap_or_raise(crate::host::pg_alloc_res::<u8>(mcxt, alloc_len, false, true));
         crate::host::unwrap_or_raise(pos_sr_read_try(sr, off, buf, len as usize));
         sift_fst_open_mem(buf, len, mcxt)
     }
@@ -150,15 +128,7 @@ pub unsafe fn sift_fst_scan_blocks(
     unsafe {
         let (mut blocks, mut count, mut handled) = (ptr::null_mut(), 0usize, false);
         let mut eb = SiftErrBuf::default();
-        let st = sift_rs_fst_scan_collect(
-            fst,
-            leaf,
-            field,
-            &mut blocks,
-            &mut count,
-            &mut handled,
-            &mut eb,
-        );
+        let st = sift_rs_fst_scan_collect(fst, leaf, field, &mut blocks, &mut count, &mut handled, &mut eb);
         check_bm25(st, &eb);
         if !handled {
             return false;

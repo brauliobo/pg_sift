@@ -48,12 +48,7 @@ struct NfaState {
 
 impl Default for NfaState {
     fn default() -> Self {
-        Self {
-            kind: NfaKind::Eps,
-            out1: -1,
-            out2: -1,
-            bm: [0u8; 32],
-        }
+        Self { kind: NfaKind::Eps, out1: -1, out2: -1, bm: [0u8; 32] }
     }
 }
 
@@ -78,11 +73,7 @@ pub struct Nfa {
 
 impl Nfa {
     fn new() -> Self {
-        Self {
-            st: Vec::with_capacity(32),
-            start: 0,
-            accept: 0,
-        }
+        Self { st: Vec::with_capacity(32), start: 0, accept: 0 }
     }
 
     fn add(&mut self, kind: NfaKind, out1: i16, out2: i16) -> Option<usize> {
@@ -90,12 +81,7 @@ impl Nfa {
             return None;
         }
         let id = self.st.len();
-        self.st.push(NfaState {
-            kind,
-            out1,
-            out2,
-            bm: [0u8; 32],
-        });
+        self.st.push(NfaState { kind, out1, out2, bm: [0u8; 32] });
         Some(id)
     }
 
@@ -117,12 +103,7 @@ impl Nfa {
         self.add(NfaKind::Eps, e1 as i16, e2 as i16)
     }
 
-    fn add_utf8_chain(
-        &mut self,
-        lead: std::ops::RangeInclusive<u8>,
-        conts: usize,
-        mut next: i16,
-    ) -> Option<usize> {
+    fn add_utf8_chain(&mut self, lead: std::ops::RangeInclusive<u8>, conts: usize, mut next: i16) -> Option<usize> {
         for _ in 0..conts {
             let st = self.add(NfaKind::Byte, next, -1)?;
             for c in 0x80u8..=0xBF {
@@ -278,12 +259,7 @@ impl Nfa {
         }
         let mut nfa = Self::new();
         nfa.accept = nfa.add(NfaKind::Accept, -1, -1)?;
-        let mut rp = ReParser {
-            pat,
-            pos: 0,
-            nfa: &mut nfa,
-            ok: true,
-        };
+        let mut rp = ReParser { pat, pos: 0, nfa: &mut nfa, ok: true };
         let frag = rp.parse_alt();
         if !rp.ok || rp.pos != rp.pat.len() || frag.start < 0 {
             return None;
@@ -400,10 +376,7 @@ fn bm_add_escape(bm: &mut [u8; 32], c: u8, non_ascii: &mut bool, ok: &mut bool) 
 impl ReParser<'_> {
     fn make_empty(&mut self) -> ReFrag {
         match self.nfa.add(NfaKind::Eps, -1, -1) {
-            Some(s) => ReFrag {
-                start: s as i16,
-                end: s as i16,
-            },
+            Some(s) => ReFrag { start: s as i16, end: s as i16 },
             None => {
                 self.ok = false;
                 ReFrag { start: -1, end: -1 }
@@ -421,10 +394,7 @@ impl ReParser<'_> {
             return ReFrag { start: -1, end: -1 };
         };
         self.nfa.st[s].bm = *bm;
-        ReFrag {
-            start: s as i16,
-            end: e as i16,
-        }
+        ReFrag { start: s as i16, end: e as i16 }
     }
 
     fn make_utf8_class(&mut self, ascii_bm: Option<&[u8; 32]>) -> ReFrag {
@@ -436,10 +406,7 @@ impl ReParser<'_> {
             self.ok = false;
             return ReFrag { start: -1, end: -1 };
         };
-        ReFrag {
-            start: s as i16,
-            end: e as i16,
-        }
+        ReFrag { start: s as i16, end: e as i16 }
     }
 
     fn make_utf8_literal(&mut self, bytes: &[u8]) -> ReFrag {
@@ -456,10 +423,7 @@ impl ReParser<'_> {
             bm_set(&mut self.nfa.st[s].bm, b);
             cur = s;
         }
-        ReFrag {
-            start: cur as i16,
-            end: e as i16,
-        }
+        ReFrag { start: cur as i16, end: e as i16 }
     }
 
     fn parse_class(&mut self) -> ReFrag {
@@ -476,9 +440,7 @@ impl ReParser<'_> {
         }
         while self.pos < self.pat.len() && self.pat[self.pos] != b']' {
             let cur = self.pat[self.pos];
-            if (cur == b'['
-                && self.pos + 1 < self.pat.len()
-                && matches!(self.pat[self.pos + 1], b':' | b'.' | b'='))
+            if (cur == b'[' && self.pos + 1 < self.pat.len() && matches!(self.pat[self.pos + 1], b':' | b'.' | b'='))
                 || cur >= 0x80
             {
                 self.ok = false;
@@ -507,10 +469,7 @@ impl ReParser<'_> {
                 self.pos += 1;
                 cur
             };
-            if self.pos + 1 < self.pat.len()
-                && self.pat[self.pos] == b'-'
-                && self.pat[self.pos + 1] != b']'
-            {
+            if self.pos + 1 < self.pat.len() && self.pat[self.pos] == b'-' && self.pat[self.pos + 1] != b']' {
                 self.pos += 1;
                 let hi = if self.pat[self.pos] == b'\\' {
                     if self.pos + 1 >= self.pat.len() {
@@ -555,11 +514,7 @@ impl ReParser<'_> {
             }
             has_non_ascii = !has_non_ascii;
         }
-        if has_non_ascii {
-            self.make_utf8_class(Some(&bm))
-        } else {
-            self.make_byte_bm(&bm)
-        }
+        if has_non_ascii { self.make_utf8_class(Some(&bm)) } else { self.make_byte_bm(&bm) }
     }
 
     fn parse_atom(&mut self) -> ReFrag {
@@ -622,11 +577,7 @@ impl ReParser<'_> {
                 if !self.ok {
                     return ReFrag { start: -1, end: -1 };
                 }
-                if non_ascii {
-                    self.make_utf8_class(Some(&bm))
-                } else {
-                    self.make_byte_bm(&bm)
-                }
+                if non_ascii { self.make_utf8_class(Some(&bm)) } else { self.make_byte_bm(&bm) }
             }
             c if c >= 0x80 => {
                 let mlen = utf8_seq_len(&self.pat[self.pos..]);
@@ -668,23 +619,14 @@ impl ReParser<'_> {
             };
             if q == b'*' {
                 self.nfa.st[f.end as usize].out1 = s as i16;
-                return ReFrag {
-                    start: s as i16,
-                    end: e as i16,
-                };
+                return ReFrag { start: s as i16, end: e as i16 };
             }
             if q == b'+' {
                 self.nfa.st[f.end as usize].out1 = s as i16;
-                return ReFrag {
-                    start: f.start,
-                    end: e as i16,
-                };
+                return ReFrag { start: f.start, end: e as i16 };
             }
             self.nfa.st[f.end as usize].out1 = e as i16;
-            return ReFrag {
-                start: s as i16,
-                end: e as i16,
-            };
+            return ReFrag { start: s as i16, end: e as i16 };
         }
         if q == b'{' {
             self.ok = false;
@@ -703,10 +645,7 @@ impl ReParser<'_> {
                 None => part,
                 Some(prev) => {
                     self.nfa.st[prev.end as usize].out1 = part.start;
-                    ReFrag {
-                        start: prev.start,
-                        end: part.end,
-                    }
+                    ReFrag { start: prev.start, end: part.end }
                 }
             });
         }
@@ -731,10 +670,7 @@ impl ReParser<'_> {
             };
             self.nfa.st[acc.end as usize].out1 = e as i16;
             self.nfa.st[rhs.end as usize].out1 = e as i16;
-            acc = ReFrag {
-                start: s as i16,
-                end: e as i16,
-            };
+            acc = ReFrag { start: s as i16, end: e as i16 };
         }
         acc
     }

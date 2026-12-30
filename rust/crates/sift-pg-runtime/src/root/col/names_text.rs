@@ -1,7 +1,6 @@
 use crate::col::names::{
     sift_flip7_names_connect_text, sift_flip7_names_list_lookup_text, sift_flip7_names_pairs_text,
-    sift_flip7_names_renamed_options_walk, sift_flip7_names_scope_text,
-    sift_flip7_quote_identifier,
+    sift_flip7_names_renamed_options_walk, sift_flip7_names_scope_text, sift_flip7_quote_identifier,
 };
 use core::ffi::{CStr, c_char};
 use core::ptr;
@@ -59,11 +58,7 @@ pub unsafe fn sift_rs_names_rewrite_option_for_am(
         }
         let (opt, am, ch) = (
             sift_pg_base::guard::cstr_or_empty(option),
-            if amname.is_null() {
-                None
-            } else {
-                CStr::from_ptr(amname).to_str().ok()
-            },
+            if amname.is_null() { None } else { CStr::from_ptr(amname).to_str().ok() },
             &*c,
         );
         let Some(r) = find_option_ref(opt, am) else {
@@ -75,11 +70,7 @@ pub unsafe fn sift_rs_names_rewrite_option_for_am(
             NamesMode::Pairs => sift_flip7_names_pairs_text(text, host, c),
             NamesMode::ListLookup => sift_flip7_names_list_lookup_text(text, host, c),
             _ => {
-                if ch.kind == SiftNameKind::Column
-                    && host == ch.relid
-                    && !ch.from.is_null()
-                    && !ch.to.is_null()
-                {
+                if ch.kind == SiftNameKind::Column && host == ch.relid && !ch.from.is_null() && !ch.to.is_null() {
                     let (txt, f, t) = (
                         sift_pg_base::cstr::cstr_bytes(text),
                         sift_pg_base::cstr::cstr_bytes(ch.from),

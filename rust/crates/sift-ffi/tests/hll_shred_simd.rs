@@ -6,20 +6,15 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_bm25::bm25_kern::{SiftBm25, sift_kernels_avx2, sift_kernels_avx2_nopdep};
 use sift_pg_core::codec_policy::{
-    SiftCcPolicy, sift_cc_policy_default, sift_cc_policy_for_column, sift_cc_policy_name,
-    sift_cc_policy_parse, sift_cc_policy_validate_list,
+    SiftCcPolicy, sift_cc_policy_default, sift_cc_policy_for_column, sift_cc_policy_name, sift_cc_policy_parse,
+    sift_cc_policy_validate_list,
 };
-use sift_pg_core::shred_dec::{
-    SiftShredDec, sift_shred_dec_float, sift_shred_dec_integral, sift_shred_dec_parse,
-};
+use sift_pg_core::shred_dec::{SiftShredDec, sift_shred_dec_float, sift_shred_dec_integral, sift_shred_dec_parse};
 use sift_pg_core::sys::hll::{
-    SiftHll, sift_hll_add, sift_hll_check, sift_hll_encode_buf, sift_hll_estimate,
-    sift_hll_hash_bytes, sift_hll_hash_i32, sift_hll_hash_i64, sift_hll_init, sift_hll_merge,
-    sift_hll_merge_blob, sift_hll_simd_init,
+    SiftHll, sift_hll_add, sift_hll_check, sift_hll_encode_buf, sift_hll_estimate, sift_hll_hash_bytes,
+    sift_hll_hash_i32, sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob, sift_hll_simd_init,
 };
-use sift_pg_runtime::simd::agg_kern::{
-    SiftI128, sift_aggkern_avx2, sift_aggkern_avx512, sift_aggkern_avx512_conflict,
-};
+use sift_pg_runtime::simd::agg_kern::{SiftI128, sift_aggkern_avx2, sift_aggkern_avx512, sift_aggkern_avx512_conflict};
 use sift_pg_runtime::simd::cfilt_kern::sift_cf_range_w8_avx2;
 use sift_pg_runtime::simd::codec_kern::{sift_cc_kernels_avx2, sift_cc_kernels_avx512};
 use sift_pg_runtime::simd::col_kern::sift_col_kernels_avx2;
@@ -44,13 +39,7 @@ pub unsafe extern "C" fn sift_host_alloc(
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
     // SAFETY: `total >= a >= 16`.
-    let raw = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let raw = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     if raw.is_null() {
         return ptr::null_mut();
     }
@@ -176,43 +165,26 @@ fn policy_and_shred_dec_ffi_roundtrip() {
         let p = pol.assume_init();
         let name_ptr = sift_cc_policy_name(&p);
         assert!(!name_ptr.is_null());
-        assert_eq!(
-            CStr::from_ptr(name_ptr).to_str().unwrap(),
-            "delta+rle+zstd:5"
-        );
+        assert_eq!(CStr::from_ptr(name_ptr).to_str().unwrap(), "delta+rle+zstd:5");
         sift_host_free(name_ptr.cast());
 
         assert!(sift_cc_policy_validate_list(c"auto; price=alp+lz4:3".as_ptr()).is_null());
         let mut col_pol = MaybeUninit::<SiftCcPolicy>::uninit();
         assert!(
-            sift_cc_policy_for_column(
-                c"auto; price=alp+lz4:3".as_ptr(),
-                c"price".as_ptr(),
-                col_pol.as_mut_ptr(),
-            )
-            .is_null()
+            sift_cc_policy_for_column(c"auto; price=alp+lz4:3".as_ptr(), c"price".as_ptr(), col_pol.as_mut_ptr(),)
+                .is_null()
         );
         let cp = col_pol.assume_init();
         assert_eq!(cp.level, 3);
 
         let txt = b"-42.5";
         let mut dec = MaybeUninit::<SiftShredDec>::uninit();
-        assert!(sift_shred_dec_parse(
-            txt.as_ptr().cast::<c_char>(),
-            txt.len() as i32,
-            dec.as_mut_ptr(),
-        ));
+        assert!(sift_shred_dec_parse(txt.as_ptr().cast::<c_char>(), txt.len() as i32, dec.as_mut_ptr(),));
         let d = dec.assume_init();
         let mut mag = 0u64;
         assert!(!sift_shred_dec_integral(&d, &mut mag));
         let mut fv = 0.0f64;
-        assert!(sift_shred_dec_float(
-            &d,
-            txt.as_ptr().cast(),
-            txt.len() as i32,
-            false,
-            &mut fv
-        ));
+        assert!(sift_shred_dec_float(&d, txt.as_ptr().cast(), txt.len() as i32, false, &mut fv));
         assert_eq!(fv, -42.5);
     }
 }
@@ -225,13 +197,7 @@ fn simd_ffi_kernel_tables_parity() {
     }
     // SAFETY: CPU supports AVX2; all stack arrays are properly sized and aligned.
     unsafe {
-        let bm = SiftBm25 {
-            k1: 1.2,
-            b: 0.75,
-            avgdl: 100.0,
-            c0: 0.3,
-            c1: 0.009,
-        };
+        let bm = SiftBm25 { k1: 1.2, b: 0.75, avgdl: 100.0, c0: 0.3, c1: 0.009 };
         let mut ub = [0.0f32; 16];
         let bounds = [1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
         (sift_kernels_avx2.ub_accum)(ub.as_mut_ptr(), bounds.as_ptr(), 2.0, 16);
@@ -255,18 +221,11 @@ fn simd_ffi_kernel_tables_parity() {
 
         let a = [0xFFFFu64; 4];
         let b = [0x0F0Fu64; 4];
-        assert_eq!(
-            (sift_col_kernels_avx2.bits_and_count)(a.as_ptr(), b.as_ptr(), 4),
-            32
-        );
+        assert_eq!((sift_col_kernels_avx2.bits_and_count)(a.as_ptr(), b.as_ptr(), 4), 32);
 
         let xs = [1i64, 2, 3, 4, 5, 6, 7, 8];
-        let sum =
-            (sift_aggkern_avx2.sum_i64_to_i128)(xs.as_ptr(), ptr::null(), 8, SiftI128::default());
+        let sum = (sift_aggkern_avx2.sum_i64_to_i128)(xs.as_ptr(), ptr::null(), 8, SiftI128::default());
         assert_eq!(sum, SiftI128 { lo: 36, hi: 0 });
-        assert_ne!(
-            sift_aggkern_avx512.count_gid as usize,
-            sift_aggkern_avx512_conflict.count_gid as usize
-        );
+        assert_ne!(sift_aggkern_avx512.count_gid as usize, sift_aggkern_avx512_conflict.count_gid as usize);
     }
 }

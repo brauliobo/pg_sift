@@ -12,11 +12,7 @@ fn rows_held(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
     }
     let func_idx = spec.win.topk.func as usize;
     let kind = unsafe { (*spec.win.funcs.add(func_idx)).kind };
-    if kind == SWIN_ROW_NUMBER {
-        rows.min(2.0 * (spec.win.topk.k as f64) + 2.0)
-    } else {
-        rows
-    }
+    if kind == SWIN_ROW_NUMBER { rows.min(2.0 * (spec.win.topk.k as f64) + 2.0) } else { rows }
 }
 pub unsafe fn sift_agg_window_whole_fits(
     spec_raw: *const CSiftAggWindowSpec,
@@ -24,10 +20,7 @@ pub unsafe fn sift_agg_window_whole_fits(
     rows: f64,
 ) -> bool {
     unsafe {
-        let (spec, inp) = (
-            &*spec_raw.cast::<CSiftAggWindowSpec>(),
-            &*in_raw.cast::<CSiftAggInput>(),
-        );
+        let (spec, inp) = (&*spec_raw.cast::<CSiftAggWindowSpec>(), &*in_raw.cast::<CSiftAggInput>());
         let mut row_bytes = size_of::<u64>() as f64;
         for c in 0..inp.ncols.max(0) as usize {
             let ty = inp.col[c].r#type;

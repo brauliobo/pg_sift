@@ -1,11 +1,7 @@
 use sift_f1_store::seg_net_records::NetAggC;
 
 fn with_sum(sum_f: f64) -> NetAggC {
-    NetAggC {
-        nvals: 9,
-        sum_f,
-        ..NetAggC::default()
-    }
+    NetAggC { nvals: 9, sum_f, ..NetAggC::default() }
 }
 
 #[test]

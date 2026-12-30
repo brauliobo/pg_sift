@@ -1,23 +1,19 @@
 use super::{CGrpArgs, exact_float, nan_mask, raise_fold_err, to_acc, write_acc};
 use crate::guard::opt_slice;
 use crate::hooks::{
-    aggk, group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain,
-    sift_rs_group_dist_plain, vec_int_at,
+    aggk, group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain, sift_rs_group_dist_plain, vec_int_at,
 };
 use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
 use crate::plan::bridge::support::initialized_slot;
 use crate::plan::group::node::host_gen_plain;
 use core::ptr;
-use sift_abi::agg::{
-    SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW,
-};
+use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW};
 use sift_agg_vexpr::agg_root::group_sum_f64_exact_batch;
 use sift_agg_vexpr::group::{
-    Acc, FoldErr, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING,
-    SAGG_MAX, SAGG_MIN, SAGG_SUM, acc_add_i128, acc_f64, acc_f64_row, acc_set_f64,
-    acc_wide_add_i64, acc_wide_add_i128, acc_wide_add_i256, agg_nan_op_index, agg_takes_nan,
-    argacc_offer, count_nan_rows, f8_add_checked, f8_takes, fold_nan, fsum_add, is_ext_call,
-    is_gen_kind, is_sum_wide, kind_distinct, ord_u64_of_f64, ord_u64_of_i64, row_is_valid,
+    Acc, FoldErr, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN,
+    SAGG_SUM, acc_add_i128, acc_f64, acc_f64_row, acc_set_f64, acc_wide_add_i64, acc_wide_add_i128, acc_wide_add_i256,
+    agg_nan_op_index, agg_takes_nan, argacc_offer, count_nan_rows, f8_add_checked, f8_takes, fold_nan, fsum_add,
+    is_ext_call, is_gen_kind, is_sum_wide, kind_distinct, ord_u64_of_f64, ord_u64_of_i64, row_is_valid,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CAggAcc;
@@ -46,9 +42,7 @@ fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
 fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
     unsafe {
         match cmp.r#type {
-            SVEC_BOOL => {
-                ord_u64_of_i64(i64::from(*initialized_slot(cmp.data.cast::<u8>(), r) != 0))
-            }
+            SVEC_BOOL => ord_u64_of_i64(i64::from(*initialized_slot(cmp.data.cast::<u8>(), r) != 0)),
             SVEC_I32 => {
                 let v = core::ptr::read_unaligned(cmp.data.cast::<i32>().add(r));
                 ord_u64_of_i64(i64::from(v))
@@ -106,12 +100,7 @@ fn for_each_set_row(
     }
     Ok(())
 }
-unsafe fn wide_batch_inner(
-    acc: &mut Acc,
-    v: &CSiftVec,
-    mk: *const u64,
-    n_raw: u16,
-) -> Result<(), SiftError> {
+unsafe fn wide_batch_inner(acc: &mut Acc, v: &CSiftVec, mk: *const u64, n_raw: u16) -> Result<(), SiftError> {
     unsafe {
         if v.r#type == SVEC_NUM64 {
             let sum = (aggk().sum_i64_to_i128)(
@@ -184,11 +173,7 @@ pub unsafe fn fold_row_inner(
             let (v, v2) = (&*v_p, &*v2_p);
             if vec_valid_at(v2, r_u) {
                 let mut acc = to_acc(acc_c);
-                let (ck, val, vnull) = (
-                    argext_cmp_key(v2, r_u),
-                    vec_int_at(v, r_u),
-                    !vec_valid_at(v, r_u),
-                );
+                let (ck, val, vnull) = (argext_cmp_key(v2, r_u), vec_int_at(v, r_u), !vec_valid_at(v, r_u));
                 argacc_offer(&mut acc, call.kind == SAGG_ARG_MAX, ck, val, vnull);
                 write_acc(acc_c, acc);
             }
@@ -207,13 +192,7 @@ pub unsafe fn fold_row_inner(
             return Ok(());
         }
         if is_ext_call(call.kind, call.arg.typid) {
-            return sift_pg_base::host_result!(sift_rs_group_ext_fold_row(
-                g.cast(),
-                a.cast(),
-                acc_p,
-                v_p,
-                r
-            ));
+            return sift_pg_base::host_result!(sift_rs_group_ext_fold_row(g.cast(), a.cast(), acc_p, v_p, r));
         }
         let mut acc = to_acc(acc_c);
         match call.kind {
@@ -248,11 +227,7 @@ pub unsafe fn fold_row_inner(
                     }
                 } else {
                     let x = vec_int_at(v, r_u);
-                    let better = if is_min {
-                        x < (acc.v0 as i64)
-                    } else {
-                        x > (acc.v0 as i64)
-                    };
+                    let better = if is_min { x < (acc.v0 as i64) } else { x > (acc.v0 as i64) };
                     if acc.n == 0 || better {
                         acc.v0 = x as u64;
                     }
@@ -278,11 +253,7 @@ pub unsafe fn plain_batch_inner(
         let n_raw = bsel.n_raw;
         let nw = (n_raw as usize).div_ceil(64);
         for j in 0..naggs {
-            let (a_ptr, v_ptr, acc_ptr) = (
-                spec.agg.add(j),
-                opt_slice(argvec, naggs)[j],
-                st.plain.add(j),
-            );
+            let (a_ptr, v_ptr, acc_ptr) = (spec.agg.add(j), opt_slice(argvec, naggs)[j], st.plain.add(j));
             let a = &*a_ptr;
             let mut cnt = 0u16;
             let mut mk = group_filter_take(g.cast(), a_ptr.cast(), bs, &mut cnt);
@@ -309,9 +280,7 @@ pub unsafe fn plain_batch_inner(
             }
             if a.kind == SAGG_ARG_MAX || a.kind == SAGG_ARG_MIN {
                 let (v2_ptr, mks) = (opt_slice(argvec, naggs * 2)[naggs + j], opt_slice(mk, nw));
-                for_each_set_row(mks, n_raw, |r| {
-                    fold_row_inner(g, a_ptr, acc_ptr, v_ptr, v2_ptr, r as u16)
-                })?;
+                for_each_set_row(mks, n_raw, |r| fold_row_inner(g, a_ptr, acc_ptr, v_ptr, v2_ptr, r as u16))?;
                 continue;
             }
             let v = &*v_ptr;
@@ -319,42 +288,24 @@ pub unsafe fn plain_batch_inner(
                 let (ns, ms) = (opt_slice(v.nan, nw), opt_slice(mk, nw));
                 let nan_rows = count_nan_rows(ns, ms, n_raw);
                 let mut acc = to_acc(&*acc_ptr);
-                fold_nan(
-                    &mut acc,
-                    is_sum_wide(a.kind, a.arg.derive, a.arg.typid),
-                    nan_rows,
-                );
+                fold_nan(&mut acc, is_sum_wide(a.kind, a.arg.derive, a.arg.typid), nan_rows);
                 write_acc(&mut *acc_ptr, acc);
             }
             if kind_distinct(a.kind) {
                 let slot = opt_slice(grp.dslot, naggs)[j] as usize;
-                let fused_idx = if group_dist_tiers(grp) {
-                    opt_slice(grp.dfused, grp.ndist as usize)[slot]
-                } else {
-                    -1
-                };
+                let fused_idx =
+                    if group_dist_tiers(grp) { opt_slice(grp.dfused, grp.ndist as usize)[slot] } else { -1 };
                 if fused_idx >= 0 {
                     if opt_slice(grp.dfused_arm, grp.ndist as usize)[slot] == 0 {
-                        sift_pg_base::host_result!(sift_rs_group_dist_fused_plain(
-                            g, set, fused_idx, bs, argvec
-                        ))?;
+                        sift_pg_base::host_result!(sift_rs_group_dist_fused_plain(g, set, fused_idx, bs, argvec))?;
                     }
                 } else {
-                    sift_pg_base::host_result!(sift_rs_group_dist_plain(
-                        g, set, j as i32, n_raw, mk, argvec
-                    ))?;
+                    sift_pg_base::host_result!(sift_rs_group_dist_plain(g, set, j as i32, n_raw, mk, argvec))?;
                 }
                 continue;
             }
             if is_ext_call(a.kind, a.arg.typid) {
-                sift_pg_base::host_result!(sift_rs_group_ext_plain(
-                    g.cast(),
-                    a_ptr.cast(),
-                    acc_ptr,
-                    v_ptr,
-                    mk,
-                    n_raw
-                ))?;
+                sift_pg_base::host_result!(sift_rs_group_ext_plain(g.cast(), a_ptr.cast(), acc_ptr, v_ptr, mk, n_raw))?;
                 continue;
             }
             if v.r#type == SVEC_STRVIEW {
@@ -401,10 +352,7 @@ pub unsafe fn plain_batch_inner(
                             v.data.cast::<i64>(),
                             mk,
                             n_raw,
-                            sift_pg_core::sys::simd::agg_kern::SiftI128 {
-                                lo: acc_c.v0,
-                                hi: acc_c.v1,
-                            },
+                            sift_pg_core::sys::simd::agg_kern::SiftI128 { lo: acc_c.v0, hi: acc_c.v1 },
                         );
                         acc_c.v0 = s.lo;
                         acc_c.v1 = s.hi;
@@ -415,24 +363,16 @@ pub unsafe fn plain_batch_inner(
                     let is_min = a.kind == SAGG_MIN;
                     if v.r#type == SVEC_F64 {
                         let (mut flo, mut fhi) = (0.0f64, 0.0f64);
-                        let got = (aggk().minmax_f64)(
-                            &mut flo,
-                            &mut fhi,
-                            v.data.cast::<f64>(),
-                            mk,
-                            n_raw,
-                        );
+                        let got = (aggk().minmax_f64)(&mut flo, &mut fhi, v.data.cast::<f64>(), mk, n_raw);
                         let cand = if is_min { flo } else { fhi };
-                        if got && (acc_c.n == 0 || f8_takes(cand, f64::from_bits(acc_c.v0), is_min))
-                        {
+                        if got && (acc_c.n == 0 || f8_takes(cand, f64::from_bits(acc_c.v0), is_min)) {
                             acc_c.v0 = cand.to_bits();
                         }
                     } else {
                         let (mut lo, mut hi) = (0i64, 0i64);
                         let got = if v.r#type == SVEC_I32 {
                             let (mut lo32, mut hi32) = (0i32, 0i32);
-                            let g =
-                                (aggk().minmax_i32)(&mut lo32, &mut hi32, v.data.cast(), mk, n_raw);
+                            let g = (aggk().minmax_i32)(&mut lo32, &mut hi32, v.data.cast(), mk, n_raw);
                             lo = i64::from(lo32);
                             hi = i64::from(hi32);
                             g
@@ -440,11 +380,7 @@ pub unsafe fn plain_batch_inner(
                             (aggk().minmax_i64)(&mut lo, &mut hi, v.data.cast(), mk, n_raw)
                         };
                         let cand = if is_min { lo } else { hi };
-                        let better = if is_min {
-                            cand < (acc_c.v0 as i64)
-                        } else {
-                            cand > (acc_c.v0 as i64)
-                        };
+                        let better = if is_min { cand < (acc_c.v0 as i64) } else { cand > (acc_c.v0 as i64) };
                         if got && (acc_c.n == 0 || better) {
                             acc_c.v0 = cand as u64;
                         }

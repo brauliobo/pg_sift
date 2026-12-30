@@ -1,27 +1,21 @@
-use crate::runtime::maint::sched::{
-    CMaintLive, CMaintSlot, SIFT_MAINT_REL_HOLDS, sift_maint_rel_bucket,
-};
-use crate::shm::maint::db::{
-    db_dir_find_view, sift_maint_db_clear_rescan, sift_maint_rel_hold_wakes,
-};
+use crate::runtime::maint::sched::{CMaintLive, CMaintSlot, SIFT_MAINT_REL_HOLDS, sift_maint_rel_bucket};
+use crate::shm::maint::db::{db_dir_find_view, sift_maint_db_clear_rescan, sift_maint_rel_hold_wakes};
 use crate::shm::maint::jobs::{sift_maint_kind_backoff_us, sift_maint_score};
 use crate::shm::maint::sched::{
-    find_slot, key_hash, sift_maint_dequeue, sift_maint_requeue, sift_maint_requeue_refused,
-    sift_maint_slot_free, sift_maint_unclaim,
+    find_slot, key_hash, sift_maint_dequeue, sift_maint_requeue, sift_maint_requeue_refused, sift_maint_slot_free,
+    sift_maint_unclaim,
 };
 use crate::shm::maint::snapshot::{sift_maint_debounce, sift_maint_recent, sift_maint_tally_end};
 use crate::shm::maint::types::{
-    CMaintClaim, CMaintDeferDbs, CMaintFullView, CMaintHost, CMaintJobErr, CMaintRecent, CMaintReq,
-    PICK_BEST, PICK_FAIR, SIFT_MAINT_BUSY_US, SIFT_MAINT_DEFER_US, SIFT_MAINT_DERIVED_INCR_BYTES,
-    SIFT_MAINT_FAIR_EVERY, SIFT_MAINT_JOB_ERRS, SIFT_MAINT_PACER_RECHECK_US, SIFT_MAINT_REFUSED,
-    SIFT_MK_COMPACT_PART, SIFT_MK_DERIVED_REFRESH, SIFT_MK_MERGE_PART, SIFT_MK_QUARANTINE_MARK,
-    SIFT_MK_SCOPE_REFRESH, SIFT_MK_TAIL_SHRINK, SIFT_MPOOL_FAST, SIFT_MPOOL_HEAVY, SIFT_MSTEP_BUSY,
-    SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE,
-    SIFT_PHASE_SCAN, SIFT_PHASE_SCOPE_REFRESH, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE,
-    SIFT_SKIP_PACER_OLTP, SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_CLAIMED, SIFT_SLOT_QUEUED,
-    SIFT_TIER_P1, SIFT_TIER_P2, building_flag, defer_add, defer_starved, fast_reserve,
-    fetch_full_view, load_u32, pool_of_tier, refresh_claimed, sift_maint_begin, sift_maint_end,
-    sift_maint_has_due_p0, sift_maint_host_lock, sift_maint_host_lock_shared,
+    CMaintClaim, CMaintDeferDbs, CMaintFullView, CMaintHost, CMaintJobErr, CMaintRecent, CMaintReq, PICK_BEST,
+    PICK_FAIR, SIFT_MAINT_BUSY_US, SIFT_MAINT_DEFER_US, SIFT_MAINT_DERIVED_INCR_BYTES, SIFT_MAINT_FAIR_EVERY,
+    SIFT_MAINT_JOB_ERRS, SIFT_MAINT_PACER_RECHECK_US, SIFT_MAINT_REFUSED, SIFT_MK_COMPACT_PART,
+    SIFT_MK_DERIVED_REFRESH, SIFT_MK_MERGE_PART, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SCOPE_REFRESH, SIFT_MK_TAIL_SHRINK,
+    SIFT_MPOOL_FAST, SIFT_MPOOL_HEAVY, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED,
+    SIFT_MSTEP_GONE, SIFT_MSTEP_MORE, SIFT_PHASE_SCAN, SIFT_PHASE_SCOPE_REFRESH, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE,
+    SIFT_SKIP_PACER_OLTP, SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_CLAIMED, SIFT_SLOT_QUEUED, SIFT_TIER_P1, SIFT_TIER_P2,
+    building_flag, defer_add, defer_starved, fast_reserve, fetch_full_view, load_u32, pool_of_tier, refresh_claimed,
+    sift_maint_begin, sift_maint_end, sift_maint_has_due_p0, sift_maint_host_lock, sift_maint_host_lock_shared,
     sift_maint_host_max_derived_workers, sift_maint_host_u64set_has, sift_maint_host_unlock,
     sift_maint_host_watch_attempt, sift_maint_pick, skip_is_transient, slot_is_building_fast,
 };
@@ -74,11 +68,7 @@ pub(crate) fn pool_has_slot(v: &CMaintFullView, limit: i32, pool: u8) -> bool {
     }
     heavy < limit - fast_reserve(limit)
 }
-pub(crate) unsafe fn can_borrow_fast(
-    m: *const sift_abi::HostMaintTable,
-    limit: i32,
-    now: i64,
-) -> bool {
+pub(crate) unsafe fn can_borrow_fast(m: *const sift_abi::HostMaintTable, limit: i32, now: i64) -> bool {
     limit >= 2 && fast_reserve(limit) > 0 && !unsafe { sift_maint_has_due_p0(m, 0, now) }
 }
 pub(crate) fn slot_is_derived_incr(v: &CMaintFullView, s: &CMaintSlot) -> bool {
@@ -122,10 +112,7 @@ pub(crate) fn cold_claims(v: &CMaintFullView) -> u32 {
         let nc = *v.nclaimed as usize;
         let claimed = sift_pg_base::guard::opt_slice(v.claimed, MAINT_SLOTS);
         let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
-        claimed[..nc]
-            .iter()
-            .filter(|&&si| u32::from(slots[usize::from(si)].tier) > SIFT_TIER_P1)
-            .count() as u32
+        claimed[..nc].iter().filter(|&&si| u32::from(slots[usize::from(si)].tier) > SIFT_TIER_P1).count() as u32
     }
 }
 
@@ -146,26 +133,14 @@ pub(crate) unsafe fn pick_paced(
         let pick_once = |defer_p: *mut CMaintDeferDbs| -> i32 {
             let maxw = load_u32(v.max_workers) as i32;
             let reserve = fast_reserve(maxw);
-            let cold_cap_hit =
-                check_cold_cap && maxw >= 2 && cold_claims(v) >= (maxw - reserve) as u32;
+            let cold_cap_hit = check_cold_cap && maxw >= 2 && cold_claims(v) >= (maxw - reserve) as u32;
             let cold = allow_cold && !cold_cap_hit;
             let borrow_incr = allow_cold
                 && cold_cap_hit
                 && sift_maint_host_max_derived_workers() > 0
                 && can_borrow_fast(m, maxw, now);
-            let fair = claim
-                && (*v.claim_seq)
-                    .wrapping_add(1)
-                    .is_multiple_of(SIFT_MAINT_FAIR_EVERY);
-            sift_maint_pick(
-                m,
-                db,
-                cold,
-                borrow_incr,
-                now,
-                if fair { PICK_FAIR } else { mode },
-                defer_p,
-            )
+            let fair = claim && (*v.claim_seq).wrapping_add(1).is_multiple_of(SIFT_MAINT_FAIR_EVERY);
+            sift_maint_pick(m, db, cold, borrow_incr, now, if fair { PICK_FAIR } else { mode }, defer_p)
         };
         loop {
             let i = pick_once(defer);
@@ -217,14 +192,8 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
             sift_maint_host_unlock(m);
             return false;
         }
-        let defer_ptr = if pace {
-            &mut defer as *mut CMaintDeferDbs
-        } else {
-            core::ptr::null_mut()
-        };
-        let i = pick_paced(
-            m, &v, host, db, allow_cold, now, PICK_BEST, false, true, defer_ptr, true,
-        );
+        let defer_ptr = if pace { &mut defer as *mut CMaintDeferDbs } else { core::ptr::null_mut() };
+        let i = pick_paced(m, &v, host, db, allow_cold, now, PICK_BEST, false, true, defer_ptr, true);
         if i < 0 {
             sift_maint_host_unlock(m);
             return false;
@@ -250,18 +219,8 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
         let nc = *v.nclaimed;
         s.active_pos = nc as u16;
         let maxw_now = load_u32(v.max_workers) as i32;
-        let pool = kick_pool(
-            m,
-            &v,
-            u32::from(s.tier),
-            slot_is_derived_incr(&v, s),
-            maxw_now,
-            now,
-        );
-        *v.live.add(nc as usize) = CMaintLive {
-            pool,
-            ..CMaintLive::default()
-        };
+        let pool = kick_pool(m, &v, u32::from(s.tier), slot_is_derived_incr(&v, s), maxw_now, now);
+        *v.live.add(nc as usize) = CMaintLive { pool, ..CMaintLive::default() };
         *v.claimed.add(nc as usize) = i as u16;
         *v.nclaimed = nc + 1;
         *v.claim_seq = (*v.claim_seq).wrapping_add(1);
@@ -334,26 +293,14 @@ pub unsafe extern "C" fn sift_maint_complete(
         let wal_bytes = lv.wal_bytes;
         if result == SIFT_MSTEP_DONE || result == SIFT_MSTEP_MORE {
             let cum_done = s.done.saturating_add(lv.done);
-            let cum_total = if lv.total > 0 {
-                s.total.max(s.done.saturating_add(lv.total))
-            } else {
-                s.total
-            };
+            let cum_total = if lv.total > 0 { s.total.max(s.done.saturating_add(lv.total)) } else { s.total };
             s.done = cum_done;
-            s.total = if cum_total > 0 {
-                cum_total.max(s.done)
-            } else {
-                0
-            };
+            s.total = if cum_total > 0 { cum_total.max(s.done) } else { 0 };
             s.bytes_written = s.bytes_written.saturating_add(lv.bytes_written);
         }
         sift_maint_unclaim(m, s);
         if result == SIFT_MSTEP_FAILED && skip_is_transient(u32::from(s.last_skip)) {
-            result = if u32::from(s.last_skip) == SIFT_SKIP_LOCK_BUSY {
-                SIFT_MSTEP_BUSY
-            } else {
-                SIFT_MSTEP_DEFERRED
-            };
+            result = if u32::from(s.last_skip) == SIFT_SKIP_LOCK_BUSY { SIFT_MSTEP_BUSY } else { SIFT_MSTEP_DEFERRED };
         }
         s.backed_off = result == SIFT_MSTEP_BUSY || result == SIFT_MSTEP_DEFERRED;
         sift_maint_tally_end(m, c.slot, result as i32, wal_bytes);
@@ -364,19 +311,11 @@ pub unsafe extern "C" fn sift_maint_complete(
                 if result == SIFT_MSTEP_DONE
                     && matches!(
                         kind,
-                        SIFT_MK_MERGE_PART
-                            | SIFT_MK_SCOPE_REFRESH
-                            | SIFT_MK_TAIL_SHRINK
-                            | SIFT_MK_DERIVED_REFRESH
+                        SIFT_MK_MERGE_PART | SIFT_MK_SCOPE_REFRESH | SIFT_MK_TAIL_SHRINK | SIFT_MK_DERIVED_REFRESH
                     )
                 {
-                    *sift_maint_recent(m, s.db, s.rel, kind) = CMaintRecent {
-                        db: s.db,
-                        rel: s.rel,
-                        at: now,
-                        kind,
-                        skip: u32::from(s.last_skip),
-                    };
+                    *sift_maint_recent(m, s.db, s.rel, kind) =
+                        CMaintRecent { db: s.db, rel: s.rel, at: now, kind, skip: u32::from(s.last_skip) };
                 }
                 (*v.stats).completed += 1;
                 s.crashes = 0;
@@ -392,14 +331,10 @@ pub unsafe extern "C" fn sift_maint_complete(
                         s.quanta = 0;
                     }
                 } else {
-                    s.quanta = if result == SIFT_MSTEP_MORE {
-                        s.quanta.saturating_add(1)
-                    } else {
-                        0
-                    };
+                    s.quanta = if result == SIFT_MSTEP_MORE { s.quanta.saturating_add(1) } else { 0 };
                 }
-                requeue = result == SIFT_MSTEP_MORE
-                    || (s.rerun != 0 && u32::from(s.last_skip) != SIFT_SKIP_STANDBY_STREAM);
+                requeue =
+                    result == SIFT_MSTEP_MORE || (s.rerun != 0 && u32::from(s.last_skip) != SIFT_SKIP_STANDBY_STREAM);
                 if result == SIFT_MSTEP_DONE && requeue {
                     (*v.tally.add(su)).reruns += 1;
                     s.done = 0;
@@ -412,11 +347,7 @@ pub unsafe extern "C" fn sift_maint_complete(
                         (*v.part_key.add(su)).set_refresh(rf);
                     }
                 }
-                not_before = if result == SIFT_MSTEP_DONE {
-                    sift_maint_debounce(m, s, now)
-                } else {
-                    0
-                };
+                not_before = if result == SIFT_MSTEP_DONE { sift_maint_debounce(m, s, now) } else { 0 };
             }
             SIFT_MSTEP_BUSY => not_before = now.wrapping_add(SIFT_MAINT_BUSY_US),
             SIFT_MSTEP_DEFERRED => {
@@ -429,8 +360,7 @@ pub unsafe extern "C" fn sift_maint_complete(
             }
             SIFT_MSTEP_FAILED => {
                 s.failures += 1;
-                not_before =
-                    now.wrapping_add(sift_maint_kind_backoff_us(m, u32::from(s.kind), s.failures));
+                not_before = now.wrapping_add(sift_maint_kind_backoff_us(m, u32::from(s.kind), s.failures));
             }
             SIFT_MSTEP_GONE => {
                 (*v.stats).completed += 1;
@@ -472,28 +402,16 @@ pub(crate) unsafe fn sift_rs_maint_other_db_waits(
         let v = fetch_full_view(m);
         let mut defer = CMaintDeferDbs::default();
         sift_maint_host_lock(m);
-        let waits = pick_paced(
-            m, &v, host, db, true, now, mode, false, false, &mut defer, false,
-        ) >= 0;
+        let waits = pick_paced(m, &v, host, db, true, now, mode, false, false, &mut defer, false) >= 0;
         sift_maint_host_unlock(m);
         waits
     }
 }
-pub unsafe fn sift_maint_note_derived_building(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-    is_scope: bool,
-) {
+pub unsafe fn sift_maint_note_derived_building(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32, is_scope: bool) {
     if m.is_null() {
         return;
     }
-    let r = CMaintReq {
-        db,
-        rel,
-        kind: SIFT_MK_DERIVED_REFRESH,
-        ..CMaintReq::default()
-    };
+    let r = CMaintReq { db, rel, kind: SIFT_MK_DERIVED_REFRESH, ..CMaintReq::default() };
     let flag = building_flag(is_scope);
     unsafe {
         let v = fetch_full_view(m);
@@ -503,16 +421,12 @@ pub unsafe fn sift_maint_note_derived_building(
             let iu = i as usize;
             let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
             let pkeys = sift_pg_base::guard::opt_slice(v.part_key, MAINT_SLOTS);
-            let was_fast =
-                slots[iu].state == SIFT_SLOT_QUEUED && slot_is_building_fast(slots, pkeys, iu);
+            let was_fast = slots[iu].state == SIFT_SLOT_QUEUED && slot_is_building_fast(slots, pkeys, iu);
             let mut rf = (*v.part_key.add(iu)).refresh();
             rf.flags |= flag;
             (*v.part_key.add(iu)).set_refresh(rf);
             let pkeys2 = sift_pg_base::guard::opt_slice(v.part_key, MAINT_SLOTS);
-            if slots[iu].state == SIFT_SLOT_QUEUED
-                && !was_fast
-                && slot_is_building_fast(slots, pkeys2, iu)
-            {
+            if slots[iu].state == SIFT_SLOT_QUEUED && !was_fast && slot_is_building_fast(slots, pkeys2, iu) {
                 *v.nqueued_building_fast += 1;
             }
         }
@@ -541,13 +455,7 @@ fn vacuum_covers(
     }
     sift_maint_host_u64set_has(parts, part)
 }
-unsafe fn purge_impl(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-    settled_seq: u64,
-    parts: *const c_void,
-) {
+unsafe fn purge_impl(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32, settled_seq: u64, parts: *const c_void) {
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_begin(m);
@@ -576,11 +484,7 @@ unsafe fn purge_impl(
             }
         } else if *v.db_dir_overflow == 0 {
             let d = db_dir_find_view(&v, db);
-            let mut i = if d >= 0 {
-                (*v.db_dir.add(d as usize)).head
-            } else {
-                -1
-            };
+            let mut i = if d >= 0 { (*v.db_dir.add(d as usize)).head } else { -1 };
             while i >= 0 {
                 let iu = i as usize;
                 let next = (*v.slot.add(iu)).db_next;
@@ -607,14 +511,7 @@ unsafe fn purge_impl(
             let drop_it = f.db == db
                 && (rel == 0
                     || (f.rel == rel
-                        && vacuum_covers(
-                            u32::from(f.kind),
-                            f.part_id,
-                            f.req_seq,
-                            f.prepared_xid,
-                            settled_seq,
-                            parts,
-                        )));
+                        && vacuum_covers(u32::from(f.kind), f.part_id, f.req_seq, f.prepared_xid, settled_seq, parts)));
             if !drop_it {
                 refused[kept] = f;
                 kept += 1;

@@ -4,12 +4,11 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::pg_ast::{
-    CTE_MAX_COPIES, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
-    PG_NODE_SETOP, PG_NODE_SUBLINK, PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_GROUP_CLAUSE,
-    PG_Q_HAS_GSETS, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROW_SEC,
-    PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_SELECT, PG_RTE_CTE,
-    PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_OTHER, PG_RTE_RELATION,
-    PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
+    CTE_MAX_COPIES, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP,
+    PG_NODE_SUBLINK, PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_LIMIT,
+    PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS,
+    PG_Q_HAS_SUBLINKS, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_OTHER,
+    PG_RTE_RELATION, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
     find_cte_by_name, list_ptrs, rte_at,
 };
 
@@ -47,25 +46,10 @@ pub struct TuplestoreSubplanCostInput {
 pub trait CteScanHost: PgAstRead {
     fn rel_scannable_memo(&mut self, memo: PgPtr, relid: u32) -> Result<bool, Self::Error>;
     fn register_ctes(&mut self, memo: PgPtr, q: PgPtr) -> Result<(), Self::Error>;
-    fn cte_memo_enter(
-        &mut self,
-        memo: PgPtr,
-        owner: PgPtr,
-        cte: PgPtr,
-    ) -> Result<(PgPtr, bool), Self::Error>;
+    fn cte_memo_enter(&mut self, memo: PgPtr, owner: PgPtr, cte: PgPtr) -> Result<(PgPtr, bool), Self::Error>;
     fn cte_memo_read_snap(&self, read: PgPtr) -> ScanCteReadSnap;
-    fn cte_memo_lookup(
-        &self,
-        memo: PgPtr,
-        owner: PgPtr,
-        name: &str,
-    ) -> Option<(PgPtr, bool, PgPtr)>;
-    fn add_cte_copies(
-        &mut self,
-        body_read: PgPtr,
-        target_read: PgPtr,
-        copies: i32,
-    ) -> Result<(), Self::Error>;
+    fn cte_memo_lookup(&self, memo: PgPtr, owner: PgPtr, name: &str) -> Option<(PgPtr, bool, PgPtr)>;
+    fn add_cte_copies(&mut self, body_read: PgPtr, target_read: PgPtr, copies: i32) -> Result<(), Self::Error>;
     fn add_body_copies(&mut self, body_read: PgPtr, src_read: PgPtr) -> Result<(), Self::Error>;
     fn cte_hoist_quals(&mut self, owner: PgPtr, cte: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn cte_finish_and_mark(
@@ -81,12 +65,7 @@ pub trait CteScanHost: PgAstRead {
         raises_below: bool,
         deps: &[PgPtr],
     ) -> Result<(), Self::Error>;
-    fn collect_sublinks(
-        &mut self,
-        node: PgPtr,
-        is_query: bool,
-        is_rte: bool,
-    ) -> Result<Vec<PgPtr>, Self::Error>;
+    fn collect_sublinks(&mut self, node: PgPtr, is_query: bool, is_rte: bool) -> Result<Vec<PgPtr>, Self::Error>;
     fn sublink_parts(&self, sl: PgPtr) -> (PgPtr, PgPtr);
     fn query_has_recursive(&self, q: PgPtr) -> bool;
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, Self::Error>;
@@ -125,9 +104,7 @@ pub fn run_discover_scans<H: CteScanHost>(
                 return Ok(true);
             }
         }
-        if ri.kind == PG_RTE_SUBQUERY
-            && run_discover_scans(h, ri.subquery, memo, has_cte, scannable)?
-        {
+        if ri.kind == PG_RTE_SUBQUERY && run_discover_scans(h, ri.subquery, memo, has_cte, scannable)? {
             return Ok(true);
         }
         for sl in h.collect_sublinks(rte, false, true)? {
@@ -242,11 +219,7 @@ fn scan_cte_read<H: CteScanHost>(
     Ok(h.cte_memo_read_snap(read_ptr))
 }
 
-fn scan_cte_reference<H: CteScanHost>(
-    h: &mut H,
-    w: &mut ScanState,
-    rte: PgPtr,
-) -> Result<(), H::Error> {
+fn scan_cte_reference<H: CteScanHost>(h: &mut H, w: &mut ScanState, rte: PgPtr) -> Result<(), H::Error> {
     let ri = h.rte_info(rte);
     let at = w.outer.len() as isize - 1 - (ri.ctelevelsup as isize);
     if at < 0 || (ri.flags & PG_RTE_SELF_REF) != 0 {
@@ -285,11 +258,7 @@ fn scan_cte_reference<H: CteScanHost>(
     Ok(())
 }
 
-fn scan_walk_sublink<H: CteScanHost>(
-    h: &mut H,
-    sl: PgPtr,
-    w: &mut ScanState,
-) -> Result<(), H::Error> {
+fn scan_walk_sublink<H: CteScanHost>(h: &mut H, sl: PgPtr, w: &mut ScanState) -> Result<(), H::Error> {
     let (sub, test) = h.sublink_parts(sl);
     for nested in h.collect_sublinks(test, false, false)? {
         scan_walk_sublink(h, nested, w)?;
@@ -369,12 +338,7 @@ pub fn run_reads_scannable_walk<H: CteScanHost>(
         skip_copies: false,
     };
     scan_walk_node(h, root, &mut state)?;
-    Ok((
-        state.scannable,
-        state.mat_agg_producer,
-        state.copies,
-        state.raises,
-    ))
+    Ok((state.scannable, state.mat_agg_producer, state.copies, state.raises))
 }
 
 fn collect_readers_walk<H: CteScanHost>(
@@ -459,9 +423,7 @@ pub fn run_move_readers<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<(), H::Er
     let mut kept = Vec::new();
     for &cte in &ctes {
         let ci = h.cte_info(cte);
-        let moved = readers
-            .get(ci.name.as_str())
-            .is_some_and(|&(_, refs)| refs == 1);
+        let moved = readers.get(ci.name.as_str()).is_some_and(|&(_, refs)| refs == 1);
         if !moved {
             kept.push(cte);
         }
@@ -589,11 +551,8 @@ fn uncond_whole_setop<H: CteScanHost>(
         if ji.jtype != 1 {
             return Ok(false);
         }
-        return Ok(uncond_whole_setop(
-            h, ji.a, q, owner, cte_name, outer, visited, steps, max_steps,
-        )? || uncond_whole_setop(
-            h, ji.b, q, owner, cte_name, outer, visited, steps, max_steps,
-        )?);
+        return Ok(uncond_whole_setop(h, ji.a, q, owner, cte_name, outer, visited, steps, max_steps)?
+            || uncond_whole_setop(h, ji.b, q, owner, cte_name, outer, visited, steps, max_steps)?);
     }
     if ji.kind == PG_NODE_RANGE_TBL_REF
         && ji.rti > 0
@@ -601,16 +560,7 @@ fn uncond_whole_setop<H: CteScanHost>(
     {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_SUBQUERY && (ri.flags & (PG_RTE_SEC_BARRIER | PG_RTE_SEC_QUALS)) == 0 {
-            return uncond_whole_reader(
-                h,
-                ri.subquery,
-                owner,
-                cte_name,
-                outer,
-                visited,
-                steps,
-                max_steps,
-            );
+            return uncond_whole_reader(h, ri.subquery, owner, cte_name, outer, visited, steps, max_steps);
         }
     }
     Ok(false)
@@ -631,25 +581,16 @@ fn uncond_whole_reader<H: CteScanHost>(
         return Ok(false);
     }
     let qi = h.query_info(q);
-    if (qi.flags & PG_Q_SELECT) == 0
-        || (qi.flags & (PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET)) != 0
-        || !visited.insert(q)
-    {
+    if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & (PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET)) != 0 || !visited.insert(q) {
         return Ok(false);
     }
     *steps += 1;
     outer.push(q);
     let mut found = false;
-    let jt_quals = if qi.jointree.is_none() {
-        PgPtr::default()
-    } else {
-        h.join_info(qi.jointree).quals
-    };
+    let jt_quals = if qi.jointree.is_none() { PgPtr::default() } else { h.join_info(qi.jointree).quals };
     if qi.setops.is_some() {
         if jt_quals.is_none() {
-            found = uncond_whole_setop(
-                h, qi.setops, q, owner, cte_name, outer, visited, steps, max_steps,
-            )?;
+            found = uncond_whole_setop(h, qi.setops, q, owner, cte_name, outer, visited, steps, max_steps)?;
         }
     } else if qi.jointree.is_some() && jt_quals.is_none() {
         let jinfo = h.join_info(qi.jointree);
@@ -668,8 +609,7 @@ fn uncond_whole_reader<H: CteScanHost>(
                             let ref_owner = outer[atu];
                             if ref_owner == owner && ri.ctename == cte_name {
                                 found = true;
-                            } else if let Some((_, rci)) =
-                                find_cte_by_name(h, ref_owner, &ri.ctename)
+                            } else if let Some((_, rci)) = find_cte_by_name(h, ref_owner, &ri.ctename)
                                 && !rci.recursive
                                 && h.node_kind(rci.ctequery) == PG_NODE_QUERY
                             {
@@ -687,16 +627,7 @@ fn uncond_whole_reader<H: CteScanHost>(
                             }
                         }
                     } else if ri.kind == PG_RTE_SUBQUERY {
-                        found = uncond_whole_reader(
-                            h,
-                            ri.subquery,
-                            owner,
-                            cte_name,
-                            outer,
-                            visited,
-                            steps,
-                            max_steps,
-                        )?;
+                        found = uncond_whole_reader(h, ri.subquery, owner, cte_name, outer, visited, steps, max_steps)?;
                     }
                 }
             }
@@ -716,11 +647,7 @@ pub fn run_lateral_share_eligible<H: CteScanHost>(
     raises_below: bool,
 ) -> Result<bool, H::Error> {
     let ci = h.cte_info(cte);
-    if ci.recursive
-        || ci.mat != PG_CTE_MAT_NEVER
-        || ci.refcount <= 1
-        || h.node_kind(ci.ctequery) != PG_NODE_QUERY
-    {
+    if ci.recursive || ci.mat != PG_CTE_MAT_NEVER || ci.refcount <= 1 || h.node_kind(ci.ctequery) != PG_NODE_QUERY {
         return Ok(false);
     }
     let body = ci.ctequery;
@@ -739,16 +666,7 @@ pub fn run_lateral_share_eligible<H: CteScanHost>(
         let mut visited = HashSet::new();
         let mut steps = 0u64;
         let max_steps = h.cte_read_max_steps();
-        if !uncond_whole_reader(
-            h,
-            top,
-            owner,
-            &ci.name,
-            &mut outer,
-            &mut visited,
-            &mut steps,
-            max_steps,
-        )? {
+        if !uncond_whole_reader(h, top, owner, &ci.name, &mut outer, &mut visited, &mut steps, max_steps)? {
             return Ok(false);
         }
     }

@@ -34,25 +34,13 @@ pub fn iprefix_test(s: &[u8], pat: &[u8], exact_eq: bool, has_ik: bool) -> u32 {
         return SIFT_LIKE_NO;
     }
     if exact_eq && s.len() > pat.len() {
-        return if has_ik && has_high_byte(s) {
-            SIFT_LIKE_MAYBE
-        } else {
-            SIFT_LIKE_NO
-        };
+        return if has_ik && has_high_byte(s) { SIFT_LIKE_MAYBE } else { SIFT_LIKE_NO };
     }
     for (&raw, &p) in s.iter().zip(pat.iter()) {
-        let folded = if raw.is_ascii_uppercase() {
-            raw | 0x20
-        } else {
-            raw
-        };
+        let folded = if raw.is_ascii_uppercase() { raw | 0x20 } else { raw };
         if folded != p {
             let check_len = s.len().min(pat.len().saturating_mul(3));
-            return if has_ik && has_high_byte(&s[..check_len]) {
-                SIFT_LIKE_MAYBE
-            } else {
-                SIFT_LIKE_NO
-            };
+            return if has_ik && has_high_byte(&s[..check_len]) { SIFT_LIKE_MAYBE } else { SIFT_LIKE_NO };
         }
     }
     SIFT_LIKE_YES
@@ -66,21 +54,11 @@ pub fn has_ascii_upper(bytes: &[u8]) -> bool {
 
 /// Returns `true` if `len` passes the compiled length filter of an IIN set.
 #[inline]
-pub const fn iin_len_ok(
-    min_len: u32,
-    max_len: u32,
-    len_mask: u64,
-    has_long: bool,
-    len: u32,
-) -> bool {
+pub const fn iin_len_ok(min_len: u32, max_len: u32, len_mask: u64, has_long: bool, len: u32) -> bool {
     if len < min_len || len > max_len {
         return false;
     }
-    if len < 64 {
-        ((len_mask >> len) & 1) != 0
-    } else {
-        has_long
-    }
+    if len < 64 { ((len_mask >> len) & 1) != 0 } else { has_long }
 }
 
 /// Computes the power-of-two slot table size for `nvals` IIN entries (`0` if linear).
@@ -135,11 +113,7 @@ pub fn iin_hash_insert(slots: &mut [u32], key: &[u8], one_based_idx: u32) {
 
 /// Folds ASCII `s` into lowercase using `scratch` (or heap fallback) and tests membership.
 #[inline]
-pub fn iin_fold_match_slice(
-    s: &[u8],
-    scratch: &mut [u8],
-    set_has: &impl Fn(&[u8]) -> bool,
-) -> bool {
+pub fn iin_fold_match_slice(s: &[u8], scratch: &mut [u8], set_has: &impl Fn(&[u8]) -> bool) -> bool {
     if s.is_empty() {
         return set_has(&[]);
     }
@@ -219,16 +193,10 @@ pub fn iin_dict_eval(
         }
         let end = c
             + 1
-            + offs[c + 2..=n as usize]
-                .iter()
-                .take_while(|&&o| ((o as usize) - start_off) <= fold_buf.len())
-                .count();
+            + offs[c + 2..=n as usize].iter().take_while(|&&o| ((o as usize) - start_off) <= fold_buf.len()).count();
         let span = (offs[end] as usize) - start_off;
         if span > 0 {
-            let _ = fold_ascii(
-                &total_bytes[start_off..start_off + span],
-                &mut fold_buf[..span],
-            );
+            let _ = fold_ascii(&total_bytes[start_off..start_off + span], &mut fold_buf[..span]);
         }
         for k in c..end {
             let elen = offs[k + 1] - offs[k];
@@ -302,16 +270,8 @@ pub const fn arr_query_grow_plan(
     remaining: usize,
     max_alloc: usize,
 ) -> Option<ArrQueryGrowPlan> {
-    let cap = if n != 0 {
-        n.saturating_mul(2)
-    } else {
-        SIFT_ARRQ_LINEAR
-    };
-    let slots = if cap > SIFT_ARRQ_LINEAR {
-        cap.saturating_mul(2)
-    } else {
-        0
-    };
+    let cap = if n != 0 { n.saturating_mul(2) } else { SIFT_ARRQ_LINEAR };
+    let slots = if cap > SIFT_ARRQ_LINEAR { cap.saturating_mul(2) } else { 0 };
     let width = if kind == SIFT_ARR_TEXT {
         core::mem::size_of::<usize>() + core::mem::size_of::<u32>()
     } else {
@@ -327,11 +287,7 @@ pub const fn arr_query_grow_plan(
     let old_bytes = (n as usize)
         .saturating_mul(elem_stride)
         .saturating_add((nslots as usize).saturating_mul(core::mem::size_of::<i32>()));
-    Some(ArrQueryGrowPlan {
-        cap,
-        slots,
-        new_remaining: remaining.saturating_sub(need.saturating_sub(old_bytes)),
-    })
+    Some(ArrQueryGrowPlan { cap, slots, new_remaining: remaining.saturating_sub(need.saturating_sub(old_bytes)) })
 }
 
 /// Advances `gen_id` for a new `arr_match` call, resetting `seen` on 32-bit wraparound.
@@ -348,13 +304,7 @@ pub fn arr_match_next_gen(gen_id: &mut u32, seen: &mut [u32]) -> u32 {
 /// Records a containment match at `hit` in `seen`, returning `true` when all `target_n`
 /// distinct query elements have been seen.
 #[inline]
-pub fn arr_match_mark_seen(
-    seen: &mut [u32],
-    gen_id: u32,
-    hit: usize,
-    hits: &mut u32,
-    target_n: u32,
-) -> bool {
+pub fn arr_match_mark_seen(seen: &mut [u32], gen_id: u32, hit: usize, hits: &mut u32, target_n: u32) -> bool {
     if seen[hit] != gen_id {
         seen[hit] = gen_id;
         *hits += 1;

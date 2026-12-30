@@ -165,11 +165,7 @@ impl RouteSource for RoutePartCur<'_> {
     }
 }
 impl RoutePartCur<'_> {
-    fn init_section(
-        &mut self,
-        ret_sorted: &[u64],
-        fallback_gen: u64,
-    ) -> Result<(), sift_host::SiftError> {
+    fn init_section(&mut self, ret_sorted: &[u64], fallback_gen: u64) -> Result<(), sift_host::SiftError> {
         unsafe {
             let sec = self.section;
             let ok = ent_route_view_open_inner(sec, &mut self.v)?;
@@ -205,11 +201,7 @@ impl RoutePartCur<'_> {
                     )?;
                 }
                 if !ret_sorted.is_empty() && ph.nparts > 0 {
-                    self.is_ret = self
-                        .pgens
-                        .iter()
-                        .map(|g| ret_sorted.binary_search(g).is_ok())
-                        .collect();
+                    self.is_ret = self.pgens.iter().map(|g| ret_sorted.binary_search(g).is_ok()).collect();
                 }
             } else {
                 self.home_buf = vec![0i64; 16];

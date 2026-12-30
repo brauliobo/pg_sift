@@ -47,14 +47,12 @@ pub unsafe fn sift_apc_rank_cxt_alloc(
 }
 pub use crate::hooks::{
     mcxt_delete as sift_apc_bsort_ctx_delete, mcxt_delete as sift_apc_rank_cxt_delete,
-    mcxt_pfree as sift_apc_bsort_pfree, mcxt_pfree as sift_apc_rank_pfree,
-    mcxt_reset as sift_apc_rank_cxt_reset, ord_buffile_tell as sift_apc_bsort_buffile_tell,
-    ord_phase_visit as sift_apc_bsort_phase_visit,
+    mcxt_pfree as sift_apc_bsort_pfree, mcxt_pfree as sift_apc_rank_pfree, mcxt_reset as sift_apc_rank_cxt_reset,
+    ord_buffile_tell as sift_apc_bsort_buffile_tell, ord_phase_visit as sift_apc_bsort_phase_visit,
     ord_work_mem_bytes as sift_apc_rank_work_mem_bytes,
 };
 pub use sift_pg_agg_abi::externs::{
-    sift_tgv_clear_slot as sift_apc_bsort_clear_slot,
-    sift_tgv_clear_slot as sift_apc_rank_clear_slot,
+    sift_tgv_clear_slot as sift_apc_bsort_clear_slot, sift_tgv_clear_slot as sift_apc_rank_clear_slot,
     sift_tgv_store_min_tuple as sift_apc_bsort_store_slot,
 };
 pub unsafe fn sift_apc_bsort_ctx_mem(cx: *mut sift_abi::HostMemCtx) -> u64 {
@@ -79,18 +77,7 @@ pub unsafe fn sift_apc_bsort_put_slot_extract(
     len_out: *mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        sift_tgv_bsort_put_slot_extract(
-            tuple_ctx,
-            cx.cast(),
-            slot,
-            k0_out,
-            flags_out,
-            mt_out,
-            len_out,
-            err,
-        )
-    }
+    unsafe { sift_tgv_bsort_put_slot_extract(tuple_ctx, cx.cast(), slot, k0_out, flags_out, mt_out, len_out, err) }
 }
 pub unsafe fn sift_apc_bsort_buffile_create(
     cx: *mut sift_abi::HostMemCtx,

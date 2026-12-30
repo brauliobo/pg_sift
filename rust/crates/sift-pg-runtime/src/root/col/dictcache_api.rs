@@ -1,14 +1,13 @@
 use crate::col::types::sift_flip7_dc_retire_ring_slot;
 use crate::root::col::dictcache::{
-    AskEnt, DictKey, RELATIONS_CHANGED, RelLoc, dict_cached_built_cb, drop_rel_unpinned,
-    ensure_init, find_and_pin, insert_entry, obj_keep, sift_cache_budget_explicit,
-    sift_cache_commit, sift_cache_delete_context, sift_cache_limit_bytes,
-    sift_cache_resync_context, sift_cache_retire_context, sift_cache_room,
+    AskEnt, DictKey, RELATIONS_CHANGED, RelLoc, dict_cached_built_cb, drop_rel_unpinned, ensure_init, find_and_pin,
+    insert_entry, obj_keep, sift_cache_budget_explicit, sift_cache_commit, sift_cache_delete_context,
+    sift_cache_limit_bytes, sift_cache_resync_context, sift_cache_retire_context, sift_cache_room,
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
-    sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built,
-    sift_flip7_dc_entry_key, sift_flip7_dc_head_matches, sift_flip7_dc_index_loc,
-    sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit, sift_flip7_dc_rel_exists,
-    sift_flip7_dc_seg_key, sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info, state, vacate_key,
+    sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built, sift_flip7_dc_entry_key,
+    sift_flip7_dc_head_matches, sift_flip7_dc_index_loc, sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit,
+    sift_flip7_dc_rel_exists, sift_flip7_dc_seg_key, sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info, state,
+    vacate_key,
 };
 #[cfg(feature = "testing")]
 use crate::root::col::dictcache::{sift_cdict_cache_stats, sift_stream_dict_stats};
@@ -35,17 +34,11 @@ const SLOTS_UNIT: u32 = u32::MAX - 6;
 #[cfg(feature = "testing")]
 pub fn sift_stream_dict_count(delta: c_int) {
     if delta > 0 {
-        sift_stream_dict_stats
-            .parsed
-            .fetch_add(1, Ordering::Relaxed);
+        sift_stream_dict_stats.parsed.fetch_add(1, Ordering::Relaxed);
     }
-    let prev = sift_stream_dict_stats
-        .live
-        .fetch_add(delta as i64 as u64, Ordering::Relaxed);
+    let prev = sift_stream_dict_stats.live.fetch_add(delta as i64 as u64, Ordering::Relaxed);
     let live = prev.wrapping_add_signed(delta as i64);
-    sift_stream_dict_stats
-        .peak
-        .fetch_max(live, Ordering::Relaxed);
+    sift_stream_dict_stats.peak.fetch_max(live, Ordering::Relaxed);
 }
 #[cfg(feature = "testing")]
 pub fn sift_cdict_cache_bytes() -> usize {
@@ -61,9 +54,8 @@ pub unsafe extern "C" fn sift_cdict_retire(
             return;
         }
         if RELATIONS_CHANGED.swap(false, Ordering::AcqRel) {
-            let rels: Vec<RelLoc> = state()
-                .lock()
-                .map_or_else(|_| Vec::new(), |st| st.by_rel.keys().copied().collect());
+            let rels: Vec<RelLoc> =
+                state().lock().map_or_else(|_| Vec::new(), |st| st.by_rel.keys().copied().collect());
             for r in rels {
                 if !sift_flip7_dc_rel_exists(r.spc_oid, r.rel_number) {
                     for cx in drop_rel_unpinned(r, None) {
@@ -74,11 +66,7 @@ pub unsafe extern "C" fn sift_cdict_retire(
         }
         let (mut spc, mut db, mut relnum) = (0u32, 0u32, 0u32);
         sift_flip7_dc_index_loc(index, &mut spc, &mut db, &mut relnum);
-        let loc = RelLoc {
-            spc_oid: spc,
-            db_oid: db,
-            rel_number: relnum,
-        };
+        let loc = RelLoc { spc_oid: spc, db_oid: db, rel_number: relnum };
         let (mut version, mut nsegs) = (0u32, 0i32);
         sift_flip7_dc_snap_info(snap, &mut version, &mut nsegs);
         let should_scan = {
@@ -92,17 +80,7 @@ pub unsafe extern "C" fn sift_cdict_retire(
                 slot.1 = version;
             } else {
                 if st.retire_memo.len() < RETIRE_MEMO {
-                    st.retire_memo.resize(
-                        RETIRE_MEMO,
-                        (
-                            RelLoc {
-                                spc_oid: 0,
-                                db_oid: 0,
-                                rel_number: 0,
-                            },
-                            0,
-                        ),
-                    );
+                    st.retire_memo.resize(RETIRE_MEMO, (RelLoc { spc_oid: 0, db_oid: 0, rel_number: 0 }, 0));
                 }
                 let idx = (sift_flip7_dc_retire_ring_slot() as usize) % RETIRE_MEMO;
                 st.retire_ring = st.retire_ring.wrapping_add(1);
@@ -141,10 +119,7 @@ pub unsafe extern "C" fn sift_cseg_head_find(
             let Ok(st) = state().lock() else {
                 return ptr::null();
             };
-            st.entries
-                .get(&k)
-                .and_then(|id| st.by_id.get(id))
-                .map(|e| e.obj as *const u8)
+            st.entries.get(&k).and_then(|id| st.by_id.get(id)).map(|e| e.obj as *const u8)
         };
         let Some(hd) = matched else {
             sift_flip7_dc_note_hit(false);
@@ -158,9 +133,7 @@ pub unsafe extern "C" fn sift_cseg_head_find(
             return ptr::null();
         };
         #[cfg(feature = "testing")]
-        sift_cdict_cache_stats
-            .head_hits
-            .fetch_add(1, Ordering::Relaxed);
+        sift_cdict_cache_stats.head_hits.fetch_add(1, Ordering::Relaxed);
         pinned.cast()
     }
 }
@@ -173,9 +146,7 @@ pub unsafe extern "C" fn sift_cseg_head_keep(
     mcxt: *mut HostMemCtx,
 ) {
     #[cfg(feature = "testing")]
-    sift_cdict_cache_stats
-        .head_loads
-        .fetch_add(1, Ordering::Relaxed);
+    sift_cdict_cache_stats.head_loads.fetch_add(1, Ordering::Relaxed);
     let mut k = DictKey::default();
     unsafe { sift_flip7_dc_entry_key(index, entry.cast(), HEAD_COL, u32::MAX, &mut k) };
     obj_keep(k, cx, hd.cast(), mcxt);
@@ -189,13 +160,7 @@ unsafe fn leaf_find(seg: *const c_void, col: c_int, unit: u32) -> *mut c_void {
     unsafe { sift_flip7_dc_seg_key(seg.cast(), col, unit, &mut k, &mut mcxt) };
     find_and_pin(&k, mcxt).unwrap_or(ptr::null_mut())
 }
-unsafe fn leaf_keep(
-    seg: *const c_void,
-    col: c_int,
-    unit: u32,
-    cx: *mut HostMemCtx,
-    obj: *mut c_void,
-) {
+unsafe fn leaf_keep(seg: *const c_void, col: c_int, unit: u32, cx: *mut HostMemCtx, obj: *mut c_void) {
     let mut k = DictKey::default();
     let mut mcxt = ptr::null_mut();
     unsafe { sift_flip7_dc_seg_key(seg.cast(), col, unit, &mut k, &mut mcxt) };
@@ -209,9 +174,7 @@ pub unsafe extern "C" fn sift_cseg_zones_find(
     let z = unsafe { leaf_find(seg.cast(), col, ZONES_UNIT) };
     #[cfg(feature = "testing")]
     if !z.is_null() {
-        sift_cdict_cache_stats
-            .zone_hits
-            .fetch_add(1, Ordering::Relaxed);
+        sift_cdict_cache_stats.zone_hits.fetch_add(1, Ordering::Relaxed);
     }
     z.cast()
 }
@@ -223,15 +186,11 @@ pub unsafe extern "C" fn sift_cseg_zones_keep(
     z: *mut sift_abi::handles::ZoneArrays,
 ) {
     #[cfg(feature = "testing")]
-    sift_cdict_cache_stats
-        .zone_loads
-        .fetch_add(1, Ordering::Relaxed);
+    sift_cdict_cache_stats.zone_loads.fetch_add(1, Ordering::Relaxed);
     unsafe { leaf_keep(seg.cast(), col, ZONES_UNIT, cx, z.cast()) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_pts_find(
-    seg: *const SiftColSegment,
-) -> *mut sift_abi::handles::SegPts {
+pub unsafe extern "C" fn sift_cseg_pts_find(seg: *const SiftColSegment) -> *mut sift_abi::handles::SegPts {
     unsafe { leaf_find(seg.cast(), HEAD_COL, PTS_UNIT).cast() }
 }
 #[unsafe(no_mangle)]
@@ -243,10 +202,7 @@ pub unsafe extern "C" fn sift_cseg_pts_keep(
     unsafe { leaf_keep(seg.cast(), HEAD_COL, PTS_UNIT, cx, p.cast()) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_gordh_find(
-    seg: *const SiftColSegment,
-    col: c_int,
-) -> *mut SegGOrdHead {
+pub unsafe extern "C" fn sift_cseg_gordh_find(seg: *const SiftColSegment, col: c_int) -> *mut SegGOrdHead {
     unsafe { leaf_find(seg.cast(), col, GORDH_UNIT).cast() }
 }
 #[unsafe(no_mangle)]
@@ -259,11 +215,7 @@ pub unsafe extern "C" fn sift_cseg_gordh_keep(
     unsafe { leaf_keep(seg.cast(), col, GORDH_UNIT, cx, h.cast()) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_gordh_grew(
-    seg: *const SiftColSegment,
-    col: c_int,
-    bytes: usize,
-) {
+pub unsafe extern "C" fn sift_cseg_gordh_grew(seg: *const SiftColSegment, col: c_int, bytes: usize) {
     let mut k = DictKey::default();
     let mut mcxt = ptr::null_mut();
     unsafe { sift_flip7_dc_seg_key(seg, col, GORDH_UNIT, &mut k, &mut mcxt) };
@@ -291,9 +243,7 @@ pub unsafe extern "C" fn sift_cseg_gordh_grew(
     };
     unsafe { sift_cache_resync_context(cx as *mut HostMemCtx) };
     if sz > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_commit() } {
-        let (det_cx, do_del) = state()
-            .lock()
-            .map_or((0, false), |mut st| st.detach_by_id(id, true));
+        let (det_cx, do_del) = state().lock().map_or((0, false), |mut st| st.detach_by_id(id, true));
         if det_cx != 0 {
             if do_del {
                 unsafe { sift_cache_delete_context(det_cx as *mut HostMemCtx) };
@@ -304,10 +254,7 @@ pub unsafe extern "C" fn sift_cseg_gordh_grew(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_sets_find(
-    seg: *const SiftColSegment,
-    col: c_int,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_cseg_sets_find(seg: *const SiftColSegment, col: c_int) -> *mut c_void {
     unsafe { leaf_find(seg.cast(), col, SETS_UNIT) }
 }
 #[unsafe(no_mangle)]
@@ -341,11 +288,7 @@ pub unsafe extern "C" fn sift_cseg_dict_asked(seg: *const SiftColSegment, col: c
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_dict_spent(
-    seg: *const SiftColSegment,
-    col: c_int,
-    add: u64,
-) -> u64 {
+pub unsafe extern "C" fn sift_cseg_dict_spent(seg: *const SiftColSegment, col: c_int, add: u64) -> u64 {
     unsafe {
         with_ask_ent(seg.cast(), col, |e| {
             e.spent = e.spent.wrapping_add(add);
@@ -362,11 +305,7 @@ pub extern "C" fn sift_cdict_cache_budget() -> usize {
     let limit = sift_cache_limit_bytes();
     let explicit = sift_cache_budget_explicit();
     let cache_kb = unsafe { sift_flip7_dc_backend_cache_kb() };
-    if !explicit && cache_kb > 0 {
-        limit.max(CDICT_DEFAULT_BUDGET_BYTES)
-    } else {
-        limit
-    }
+    if !explicit && cache_kb > 0 { limit.max(CDICT_DEFAULT_BUDGET_BYTES) } else { limit }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cdict_parsed_bytes(nbytes: usize, n: u32) -> usize {
@@ -419,11 +358,7 @@ pub unsafe fn sift_rs_cseg_dict_keep(
     let (id, stale) = insert_entry(k, cx, d, size, seg_mcxt);
     if !stale && needs_built_cb {
         unsafe {
-            sift_flip7_dc_dict_set_built(
-                d,
-                dict_cached_built_cb,
-                core::ptr::with_exposed_provenance_mut(id as usize),
-            )
+            sift_flip7_dc_dict_set_built(d, dict_cached_built_cb, core::ptr::with_exposed_provenance_mut(id as usize))
         };
     }
     d
@@ -467,10 +402,7 @@ pub unsafe extern "C" fn sift_cseg_bisect_slots(
         if !existing.is_null() {
             return existing.cast();
         }
-        let slots = (n / 4)
-            .checked_next_power_of_two()
-            .unwrap_or(BISECT_SLOTS_MAX)
-            .clamp(256, BISECT_SLOTS_MAX);
+        let slots = (n / 4).checked_next_power_of_two().unwrap_or(BISECT_SLOTS_MAX).clamp(256, BISECT_SLOTS_MAX);
         let mut k = DictKey::default();
         let mut seg_mcxt = ptr::null_mut();
         sift_flip7_dc_seg_key(seg, col, SLOTS_UNIT, &mut k, &mut seg_mcxt);

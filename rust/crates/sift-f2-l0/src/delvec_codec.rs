@@ -9,10 +9,7 @@ use crate::wire::read_u64;
 
 /// Validates v2 coverage header & bitmap CRC32C (`sift_dv_cov_check_stream`).
 /// Returns `(entries_off, optional_coverage_bitmap_words)`.
-pub fn check_v2_coverage(
-    bytes: &[u8],
-    base_len: usize,
-) -> Result<(usize, Option<Vec<u64>>), SiftError> {
+pub fn check_v2_coverage(bytes: &[u8], base_len: usize) -> Result<(usize, Option<Vec<u64>>), SiftError> {
     let hdr = DvHeader::decode(bytes)?;
     if !hdr.is_v2() {
         return Ok((SIFT_DV_HDR_SIZE, None));
@@ -24,18 +21,11 @@ pub fn check_v2_coverage(
     let expect_nwords = hdr.ngranules.div_ceil(64);
     let bitmap_bytes = (expect_nwords as usize) * 8;
     let expect_off = SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE + bitmap_bytes;
-    if cov.coverage_flags != 0
-        || cov.nwords != expect_nwords
-        || cov.entries_off as usize != expect_off
-    {
-        return Err(corrupt(
-            "v2 deletion vector coverage header does not match granule count",
-        ));
+    if cov.coverage_flags != 0 || cov.nwords != expect_nwords || cov.entries_off as usize != expect_off {
+        return Err(corrupt("v2 deletion vector coverage header does not match granule count"));
     }
     if expect_off > base_len {
-        return Err(corrupt(
-            "v2 deletion vector coverage bitmap lies outside base stream",
-        ));
+        return Err(corrupt("v2 deletion vector coverage bitmap lies outside base stream"));
     }
     let bm_start = SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE;
     let bm_slice = &bytes[bm_start..expect_off];
@@ -43,9 +33,7 @@ pub fn check_v2_coverage(
     if crc != cov.bitmap_crc {
         return Err(corrupt("v2 deletion vector coverage bitmap CRC mismatch"));
     }
-    let words: Vec<_> = (0..cov.nwords as usize)
-        .map(|w| read_u64(bm_slice, w * 8))
-        .collect::<Result<_, _>>()?;
+    let words: Vec<_> = (0..cov.nwords as usize).map(|w| read_u64(bm_slice, w * 8)).collect::<Result<_, _>>()?;
     Ok((expect_off, Some(words)))
 }
 

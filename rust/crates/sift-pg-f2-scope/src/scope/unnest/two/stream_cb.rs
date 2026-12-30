@@ -1,8 +1,7 @@
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two::outer::{
-    SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, sift_rs_two_stream_outer_emit,
-    sift_rs_two_stream_outer_plan, sift_two_stream_outer_free, sift_two_stream_outer_new,
-    sift_two_stream_outer_size,
+    SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, sift_rs_two_stream_outer_emit, sift_rs_two_stream_outer_plan,
+    sift_two_stream_outer_free, sift_two_stream_outer_new, sift_two_stream_outer_size,
 };
 use crate::f2::scope::unnest::two::par::{
     sift_rs_two_stream_par_batch, sift_rs_two_stream_par_flush, sift_rs_two_stream_par_new,
@@ -12,8 +11,8 @@ use crate::f2::scope::unnest::two::par_fold::{
     CStreamParPlanInfo, SIFT_VEC_WORDS, pg_two_par_fold_partials, two_par_plan_info,
 };
 use crate::f2::scope::unnest::two::stream::{
-    STREAM_INIT_CELLS, StreamArmCells, StreamCell, StreamFoldState, t_pg_explain, ts_can_add_inner,
-    ts_cov_inner, ts_first_row_id, ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
+    STREAM_INIT_CELLS, StreamArmCells, StreamCell, StreamFoldState, t_pg_explain, ts_can_add_inner, ts_cov_inner,
+    ts_first_row_id, ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
 };
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
@@ -34,15 +33,7 @@ unsafe fn ts_par_emit_cb(
     agg_valid: u32,
 ) {
     unsafe {
-        (*arg.cast::<StreamFoldState>()).emit_par_row(
-            a,
-            row,
-            keys,
-            ptr::null(),
-            valid,
-            agg,
-            agg_valid,
-        );
+        (*arg.cast::<StreamFoldState>()).emit_par_row(a, row, keys, ptr::null(), valid, agg, agg_valid);
     }
 }
 unsafe fn ts_par_emit_words_cb(
@@ -54,15 +45,7 @@ unsafe fn ts_par_emit_words_cb(
     agg_valid: u32,
 ) {
     unsafe {
-        (*arg.cast::<StreamFoldState>()).emit_par_row(
-            a,
-            0,
-            ptr::null(),
-            words,
-            valid,
-            agg,
-            agg_valid,
-        );
+        (*arg.cast::<StreamFoldState>()).emit_par_row(a, 0, ptr::null(), words, valid, agg, agg_valid);
     }
 }
 fn ts_serial_one_row(
@@ -164,15 +147,7 @@ unsafe extern "C" fn ts_batch_cb(
         if !f.par.is_null() {
             if f.have_fact {
                 let (mut has_row, mut id_valid, mut row_id) = (false, false, 0usize);
-                ts_first_row_id(
-                    f.plan.cast(),
-                    bs.cast(),
-                    keys,
-                    f.coded,
-                    &mut has_row,
-                    &mut id_valid,
-                    &mut row_id,
-                );
+                ts_first_row_id(f.plan.cast(), bs.cast(), keys, f.coded, &mut has_row, &mut id_valid, &mut row_id);
                 if has_row {
                     if f.id_valid == id_valid && f.id == row_id {
                         ts_serial_cb(arg, bs, keys, args, ptr::null());
@@ -185,8 +160,7 @@ unsafe extern "C" fn ts_batch_cb(
                 }
             }
             let mut handled = false;
-            if let Err(e) = sift_rs_two_stream_par_batch(f.par.cast(), bs, keys, args, &mut handled)
-            {
+            if let Err(e) = sift_rs_two_stream_par_batch(f.par.cast(), bs, keys, args, &mut handled) {
                 f.cb_err = Some(e);
                 return;
             }
@@ -217,8 +191,7 @@ unsafe fn ts_setup_par_cb(
         if !f.fold.is_null() {
             if let Err(e) = sift_rs_two_stream_outer_plan(
                 &mut f.outer_plan,
-                &*f.plan
-                    .cast::<crate::f2::scope::unnest::two_plan::StreamPlan>(),
+                &*f.plan.cast::<crate::f2::scope::unnest::two_plan::StreamPlan>(),
                 f.inputs,
                 f.fold,
                 f.spine,
@@ -294,13 +267,9 @@ unsafe fn ts_finish_scan_cb(arg: *mut c_void) {
         }
         if f.cb_err.is_none() && !f.outer.is_null() && !f.rejected {
             let mut ok = false;
-            if let Err(e) = sift_rs_two_stream_outer_emit(
-                &mut f.outer_scratch,
-                f.fold,
-                f.outer.cast(),
-                f.codes,
-                &mut ok,
-            ) {
+            if let Err(e) =
+                sift_rs_two_stream_outer_emit(&mut f.outer_scratch, f.fold, f.outer.cast(), f.codes, &mut ok)
+            {
                 f.cb_err = Some(e);
             }
         }
@@ -336,11 +305,7 @@ unsafe fn stream_scan_entry(
         if init_bytes > info.hash_mem_bytes {
             return Ok(false);
         }
-        let active_arms = if narms == 32 {
-            u32::MAX
-        } else {
-            (1u32 << narms) - 1
-        };
+        let active_arms = if narms == 32 { u32::MAX } else { (1u32 << narms) - 1 };
         let mut state = Box::new(StreamFoldState {
             plan,
             info,
@@ -403,9 +368,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_can_add(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe { ts_can_add_inner(arms, id_attnos, cand.cast(), cand_id, cx, ok_out) }
-    })
+    sift_pg_base::ffi_guard!(err, { unsafe { ts_can_add_inner(arms, id_attnos, cand.cast(), cand_id, cx, ok_out) } })
 }
 pub unsafe extern "C" fn sift_rs_two_stream_cov(
     spec: *const SiftAggSpec,

@@ -10,10 +10,9 @@ use sift_col_api::ident_take;
 use sift_pg_base::host_result;
 use sift_pg_col::am::index_options::{
     sift_r3_opt_alias_notice_try, sift_r3_opt_apply_aliases, sift_r3_opt_build_reloptions_try,
-    sift_r3_opt_check_alter_gate_try, sift_r3_opt_check_syntax_try,
-    sift_r3_opt_expand_key_order_try, sift_r3_opt_is_build_fresh_try,
-    sift_r3_opt_key_order_parse_try, sift_r3_opt_read_fields, sift_r3_opt_register_one_try,
-    sift_r3_opt_rel_stored_relopts_try, sift_r3_opt_removed_notice_try,
+    sift_r3_opt_check_alter_gate_try, sift_r3_opt_check_syntax_try, sift_r3_opt_expand_key_order_try,
+    sift_r3_opt_is_build_fresh_try, sift_r3_opt_key_order_parse_try, sift_r3_opt_read_fields,
+    sift_r3_opt_register_one_try, sift_r3_opt_rel_stored_relopts_try, sift_r3_opt_removed_notice_try,
     sift_r3_opt_return_col_check_try, sift_r3_opt_super_fan_max, sift_r3_opt_untransform_try,
 };
 pub use sift_pg_col::host::types::CDefPair;
@@ -28,14 +27,10 @@ fn projection_syntax_check(value: &str) -> Option<&'static str> {
         }
         let n = rest
             .iter()
-            .position(|&b| {
-                !(b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'$')
-            })
+            .position(|&b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'$'))
             .unwrap_or(rest.len());
         if n == 0 || rest[0].is_ascii_digit() || (n < rest.len() && rest[n] != b',') {
-            return Some(
-                "a list of projection names (lower case letters, digits, _ and $) separated by commas",
-            );
+            return Some("a list of projection names (lower case letters, digits, _ and $) separated by commas");
         }
         rest = &rest[n..];
         if let Some(after) = rest.strip_prefix(b",") {
@@ -46,11 +41,7 @@ fn projection_syntax_check(value: &str) -> Option<&'static str> {
 }
 fn row_key_syntax_check(value: &str) -> Result<Option<&'static str>, sift_host::SiftError> {
     let (_, rest) = ident_take(value, ",;")?;
-    Ok(if rest.is_empty() {
-        None
-    } else {
-        Some("a single column: a composite key is not supported")
-    })
+    Ok(if rest.is_empty() { None } else { Some("a single column: a composite key is not supported") })
 }
 fn return_walk_impl(
     opt: &str,
@@ -69,15 +60,12 @@ fn return_walk_impl(
         }
         if !r.is_null() {
             let c_name = CString::new(name_str.as_bytes()).unwrap_or_default();
-            let status =
-                unsafe { sift_r3_opt_return_col_check_try(r.cast(), desc, c_name.as_ptr()) }?;
+            let status = unsafe { sift_r3_opt_return_col_check_try(r.cast(), desc, c_name.as_ptr()) }?;
             if status == 1 {
                 return Ok(Some(format!("\"{name_str}\" is not a column of the index")));
             }
             if status == 2 {
-                return Ok(Some(
-                    "not a text, varchar, uuid or opaque-type column".to_owned(),
-                ));
+                return Ok(Some("not a text, varchar, uuid or opaque-type column".to_owned()));
             }
         }
         if rest.is_empty() {
@@ -116,20 +104,12 @@ pub unsafe fn sift_rs_col_option_error(
     unsafe {
         let _f = || {
             let (opt, val, why) = (cstr_str(option), cstr_str(value), cstr_str(reason));
-            Err(raise_pg_err(
-                TABLE_ERR_INVALID_PARAM,
-                &format!("invalid {opt} option \"{val}\": {why}"),
-                None,
-                None,
-            ))
+            Err(raise_pg_err(TABLE_ERR_INVALID_PARAM, &format!("invalid {opt} option \"{val}\": {why}"), None, None))
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_col_validate_opt(
-    validator_id: c_int,
-    value: *const c_char,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_validate_opt(validator_id: c_int, value: *const c_char) -> Result<(), sift_host::SiftError> {
     unsafe {
         let opt_name = match validator_id {
             1 => "compression",
@@ -215,9 +195,7 @@ pub unsafe fn sift_rs_col_validate_opt(
                 return Ok(());
             }
         }
-        if validator_id == 22
-            && (val_str.is_empty() || val_str == "off" || val_str == "auto" || val_str == "auto:")
-        {
+        if validator_id == 22 && (val_str.is_empty() || val_str == "off" || val_str == "auto" || val_str == "auto:") {
             return Ok(());
         }
         if validator_id == 23 && (val_str.is_empty() || val_str == "off") {
@@ -229,31 +207,15 @@ pub unsafe fn sift_rs_col_validate_opt(
 }
 fn parse_key_order_sub(
     sub: &str,
-) -> Result<
-    (
-        [CSiftKeyOrderItem; SIFT_KEY_ORDER_MAX],
-        c_int,
-        *const c_char,
-    ),
-    sift_host::SiftError,
-> {
+) -> Result<([CSiftKeyOrderItem; SIFT_KEY_ORDER_MAX], c_int, *const c_char), sift_host::SiftError> {
     let c_sub = CString::new(sub).unwrap_or_default();
-    let mut items = [CSiftKeyOrderItem {
-        name: ptr::null_mut(),
-        flags: 0,
-    }; SIFT_KEY_ORDER_MAX];
+    let mut items = [CSiftKeyOrderItem { name: ptr::null_mut(), flags: 0 }; SIFT_KEY_ORDER_MAX];
     let mut n: c_int = 0;
     let mut syn_err = ptr::null();
-    unsafe {
-        sift_r3_opt_key_order_parse_try(c_sub.as_ptr(), items.as_mut_ptr(), &mut n, &mut syn_err)
-    }?;
+    unsafe { sift_r3_opt_key_order_parse_try(c_sub.as_ptr(), items.as_mut_ptr(), &mut n, &mut syn_err) }?;
     Ok((items, n, syn_err))
 }
-fn check_opt_syntax_err(
-    syn_err: *const c_char,
-    opt_name: &str,
-    val_str: &str,
-) -> Result<(), sift_host::SiftError> {
+fn check_opt_syntax_err(syn_err: *const c_char, opt_name: &str, val_str: &str) -> Result<(), sift_host::SiftError> {
     if !syn_err.is_null() {
         let why = unsafe { cstr_str(syn_err) };
         let msg = if why.starts_with("invalid list of column names:") {
@@ -349,14 +311,7 @@ pub unsafe fn sift_rs_col_amoptions(
         let mut ko_str = ptr::null();
         let mut track_str = ptr::null_mut();
         if !o.is_null() {
-            sift_r3_opt_read_fields(
-                o,
-                &mut compact_l0,
-                &mut dead_sf,
-                &mut superunit,
-                &mut ko_str,
-                &mut track_str,
-            );
+            sift_r3_opt_read_fields(o, &mut compact_l0, &mut dead_sf, &mut superunit, &mut ko_str, &mut track_str);
         }
         if validate && !o.is_null() && compact_l0 != -1 && compact_l0 < 2 {
             return Err(raise_pg_err(
@@ -382,16 +337,10 @@ pub unsafe fn sift_rs_col_amoptions(
             for (name, _) in untransform_pairs(reloptions)? {
                 match name.as_str() {
                     "rollup" => {
-                        sift_r3_opt_alias_notice_try(
-                            c"rollup".as_ptr(),
-                            c"rollup_leaves".as_ptr(),
-                        )?;
+                        sift_r3_opt_alias_notice_try(c"rollup".as_ptr(), c"rollup_leaves".as_ptr())?;
                     }
                     "rollup_dims" => {
-                        sift_r3_opt_alias_notice_try(
-                            c"rollup_dims".as_ptr(),
-                            c"rollup_columns".as_ptr(),
-                        )?;
+                        sift_r3_opt_alias_notice_try(c"rollup_dims".as_ptr(), c"rollup_columns".as_ptr())?;
                     }
                     "key_cut_rows" | "point_columns" | "order_columns" => {
                         let c_name = CString::new(name).unwrap_or_default();
@@ -405,10 +354,7 @@ pub unsafe fn sift_rs_col_amoptions(
         if validate && !o.is_null() && (superunit == 1 || i64::from(superunit) > fan_max) {
             return Err(raise_pg_err(
                 TABLE_ERR_INVALID_PARAM,
-                &format!(
-                    "superunit must be 0 or between {SIFT_SUPER_MIN_FAN} and {}",
-                    fan_max as i32
-                ),
+                &format!("superunit must be 0 or between {SIFT_SUPER_MIN_FAN} and {}", fan_max as i32),
                 None,
                 None,
             ));
@@ -435,14 +381,7 @@ pub unsafe fn sift_rs_col_amoptions(
                     n,
                     autochosen
                 ))?;
-                sift_r3_opt_read_fields(
-                    o,
-                    &mut compact_l0,
-                    &mut dead_sf,
-                    &mut superunit,
-                    &mut ko_str,
-                    &mut track_str,
-                );
+                sift_r3_opt_read_fields(o, &mut compact_l0, &mut dead_sf, &mut superunit, &mut ko_str, &mut track_str);
             }
         }
         if !o.is_null() && !track_str.is_null() {

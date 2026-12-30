@@ -1,41 +1,34 @@
 #[cfg(feature = "testing")]
 use super::super::derived_ledger_api::record_granule_span;
 use super::super::derived_ledger_api::{
-    derived_finish_source, derived_retain_superseded, sift_derived_append_carried,
-    sift_derived_record,
+    derived_finish_source, derived_retain_superseded, sift_derived_append_carried, sift_derived_record,
 };
 use super::{
-    CDerivedDirtyPlan, CPlanSpecMeta, CRefreshTelemetry, MemoryContextDelete, SIFT_AM_PREAGG,
-    SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_LINEAGE, SIFT_DPART_REBUILD,
-    SIFT_DPART_UNSETTLED_CARRY, SIFT_DSCAN_ABORT, SIFT_DSCAN_KEEP, SIFT_DSCAN_SPLIT_ADD,
-    SIFT_DSCAN_SPLIT_DIRTY, SIFT_DSCAN_WHOLE, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
-    derived_part_needs_repack, sift_bsort_next_raw, sift_derived_dirty_plan_build,
-    sift_derived_guard_in_parallel, sift_derived_ops, sift_derived_parallel_build,
-    sift_derived_refresh_max_workers, sift_host_derived_base_rel,
-    sift_host_derived_launch_dirty_ranges, sift_host_derived_ops_kind,
-    sift_host_derived_ops_merge_or_build, sift_host_derived_preagg_spec_meta,
-    sift_host_derived_repalloc_sources, sift_maint_stage, sift_maint_step_lock_waiter,
-    sift_spool_close,
+    CDerivedDirtyPlan, CPlanSpecMeta, CRefreshTelemetry, MemoryContextDelete, SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET,
+    SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_LINEAGE,
+    SIFT_DPART_REBUILD, SIFT_DPART_UNSETTLED_CARRY, SIFT_DSCAN_ABORT, SIFT_DSCAN_KEEP, SIFT_DSCAN_SPLIT_ADD,
+    SIFT_DSCAN_SPLIT_DIRTY, SIFT_DSCAN_WHOLE, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, derived_part_needs_repack,
+    sift_bsort_next_raw, sift_derived_dirty_plan_build, sift_derived_guard_in_parallel, sift_derived_ops,
+    sift_derived_parallel_build, sift_derived_refresh_max_workers, sift_host_derived_base_rel,
+    sift_host_derived_launch_dirty_ranges, sift_host_derived_ops_kind, sift_host_derived_ops_merge_or_build,
+    sift_host_derived_preagg_spec_meta, sift_host_derived_repalloc_sources, sift_maint_stage,
+    sift_maint_step_lock_waiter, sift_spool_close,
 };
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
 #[cfg(feature = "testing")]
 use crate::f2::preagg::sift_preagg_refresh_stats;
 use crate::host::{
-    SiftRsDerivedApplyCarriedDispArgs, host_alloc_bytes, sift_bsort_end,
-    sift_progress_build_refresh, sift_rs_derived_apply_carried_disp,
-    sift_rs_derived_split_add_part, sift_rs_derived_split_dirty_part,
+    SiftRsDerivedApplyCarriedDispArgs, host_alloc_bytes, sift_bsort_end, sift_progress_build_refresh,
+    sift_rs_derived_apply_carried_disp, sift_rs_derived_split_add_part, sift_rs_derived_split_dirty_part,
 };
 use crate::preagg::derived::abi::{
-    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
-    SiftDerivedSourcePart,
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::preagg::derived::dirty::{sift_derived_range_has_dirty, sift_derived_split_bisect};
 use crate::preagg::derived::par::{
-    sift_derived_order_ledger, sift_derived_par_outcome, sift_derived_par_scan_part,
-    sift_derived_par_splits_ranges,
+    sift_derived_order_ledger, sift_derived_par_outcome, sift_derived_par_scan_part, sift_derived_par_splits_ranges,
 };
 use crate::preagg::derived::sched_tail::sift_derived_clamp_telemetry;
 use crate::shared::{CDerivedListBuildView, CPreaggSplitOut};
@@ -75,11 +68,7 @@ pub(crate) unsafe fn derived_plan_from_sorted(
                 cap = (cap * 2).max(16).min(max_cap);
                 raw = sift_host_derived_repalloc_sources(raw, cap);
             }
-            sift_pg_base::guard::copy_opt(
-                data,
-                raw.add(n as usize).cast::<u8>(),
-                size_of::<SiftDerivedSourcePart>(),
-            );
+            sift_pg_base::guard::copy_opt(data, raw.add(n as usize).cast::<u8>(), size_of::<SiftDerivedSourcePart>());
             n += 1;
         }
         sift_bsort_end(sorted.cast());
@@ -169,8 +158,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
         if !preagg.is_null() {
             sift_host_derived_preagg_spec_meta(preagg, &mut sm);
         }
-        let by_granule =
-            !preagg.is_null() && (sm.granularity == SIFT_PREAGG_GRANULE as i32 || sm.has_lookup);
+        let by_granule = !preagg.is_null() && (sm.granularity == SIFT_PREAGG_GRANULE as i32 || sm.has_lookup);
         let n = dplan.nparts;
         let max_workers = sift_derived_refresh_max_workers(heap, index);
         let lv = (*build).lookup_view.cast::<CDerivedListBuildView>();
@@ -199,11 +187,8 @@ pub(crate) unsafe fn derived_parallel_refresh(
             ..SiftDerivedRefreshScan::default()
         };
         let can_range_split = by_granule || part_preagg;
-        let dirty_parts = if can_range_split {
-            ptr::null_mut()
-        } else {
-            host_alloc_array::<SiftDerivedSourcePart>(nu, false)
-        };
+        let dirty_parts =
+            if can_range_split { ptr::null_mut() } else { host_alloc_array::<SiftDerivedSourcePart>(nu, false) };
         let base_rel = sift_host_derived_base_rel(base.cast());
         let mut ok = true;
         for i in 0..n {
@@ -212,8 +197,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             }
             let pp = &sift_pg_base::guard::opt_slice(dplan.parts, nu)[i as usize];
             parts.add(i as usize).write(pp.source);
-            let act =
-                sift_derived_par_scan_part(&mut scan, pp, state.add(i as usize), defer_reasons);
+            let act = sift_derived_par_scan_part(&mut scan, pp, state.add(i as usize), defer_reasons);
             if act == SIFT_DSCAN_KEEP {
             } else if act == SIFT_DSCAN_SPLIT_DIRTY {
                 let start_gran = if dplan.cursor.granule > 0
@@ -260,17 +244,10 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 }
             } else if act == SIFT_DSCAN_SPLIT_ADD {
                 pg_global::result(|| {
-                    sift_rs_derived_split_add_part(
-                        ptr::from_ref(pp).cast(),
-                        i,
-                        previous.cast(),
-                        &mut split,
-                    )
+                    sift_rs_derived_split_add_part(ptr::from_ref(pp).cast(), i, previous.cast(), &mut split)
                 });
             } else if act == SIFT_DSCAN_WHOLE {
-                dirty_parts
-                    .add((scan.ndirty_parts - 1) as usize)
-                    .write(pp.source);
+                dirty_parts.add((scan.ndirty_parts - 1) as usize).write(pp.source);
             } else if act == SIFT_DSCAN_ABORT {
                 ok = false;
             }
@@ -297,8 +274,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     build.cast(),
                 );
             } else if split.ndirty == 1 {
-                let single_part =
-                    &sift_pg_base::guard::opt_slice(parts, nu)[(*split.dirty).part_idx as usize];
+                let single_part = &sift_pg_base::guard::opt_slice(parts, nu)[(*split.dirty).part_idx as usize];
                 if single_part_preagg_by_range_ok(
                     by_granule,
                     part_preagg,
@@ -311,16 +287,8 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     single_part.part.ngranules,
                 ) {
                     sift_maint_stage(phase, 0, scan.total_dirty as u64);
-                    ran = sift_derived_parallel_build(
-                        heap,
-                        index,
-                        base,
-                        ptr::null(),
-                        single_part,
-                        1,
-                        spec,
-                        build.cast(),
-                    );
+                    ran =
+                        sift_derived_parallel_build(heap, index, base, ptr::null(), single_part, 1, spec, build.cast());
                 }
             }
         } else if ok && !can_range_split && scan.ndirty_parts >= 2 {
@@ -344,11 +312,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             let mut lineage_more = false;
             let mut lineage_deferred = false;
             let gran_links = l.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
-            (*build).rebuilt_batches += if can_range_split {
-                l.n as u64
-            } else {
-                scan.ndirty_parts as u64
-            };
+            (*build).rebuilt_batches += if can_range_split { l.n as u64 } else { scan.ndirty_parts as u64 };
             (*build).written_bytes += (*build).source_written_bytes;
             (*build).source_written_bytes = 0;
             let parts_s = sift_pg_base::guard::opt_slice(dplan.parts, (n) as usize);
@@ -405,9 +369,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                         continue;
                     }
                     if !old.is_null()
-                        && ((*old).link.flags
-                            & crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER)
-                            != 0
+                        && ((*old).link.flags & crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER) != 0
                     {
                         (*build).global_member_invalidated = true;
                     }
@@ -450,8 +412,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 sift_derived_progress_carried(build, (*rec).part.nrows);
                 #[cfg(feature = "testing")]
                 {
-                    sift_preagg_refresh_stats.summary_granules_reused +=
-                        i64::from(record_granule_span(&*rec));
+                    sift_preagg_refresh_stats.summary_granules_reused += i64::from(record_granule_span(&*rec));
                 }
             }
             if !pending.is_null() {

@@ -1,20 +1,18 @@
 use crate::hooks::{
-    caches_sift_cache_delete_context as sift_cache_delete_context,
-    caches_sift_cache_tick as sift_cache_tick,
+    caches_sift_cache_delete_context as sift_cache_delete_context, caches_sift_cache_tick as sift_cache_tick,
 };
 use crate::hooks::{pg_children_iter, pg_fields};
 use crate::hooks::{sift_cache_register, sift_syscache_register};
 use crate::plan::dim::keyed::{shm_bump_expr, shm_bump_type};
 use crate::plan::dim::registry::{
-    bump_expr_epoch, bump_type_epoch, dimcache_evict_one_inner, dimcache_expr_changed_inner,
-    dimcache_inval_inner, dimcache_oldest_inner, dimcache_pin_inner, dimcache_unpin_inner,
-    expr_epoch, type_epoch,
+    bump_expr_epoch, bump_type_epoch, dimcache_evict_one_inner, dimcache_expr_changed_inner, dimcache_inval_inner,
+    dimcache_oldest_inner, dimcache_pin_inner, dimcache_unpin_inner, expr_epoch, type_epoch,
 };
 use crate::plan::node::ca;
 use crate::plan::node::snapshot;
 use crate::plan::node::{
-    FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free,
-    pg_list_nth, pg_mcxt_create, pg_mcxt_register, rs_out,
+    FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free, pg_list_nth,
+    pg_mcxt_create, pg_mcxt_register, rs_out,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -130,9 +128,7 @@ impl SiftDimTry {
 }
 impl core::fmt::Debug for SiftDimTry {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftDimTry")
-            .field("key", &self.key)
-            .finish()
+        f.debug_struct("SiftDimTry").field("key", &self.key).finish()
     }
 }
 #[repr(C)]
@@ -203,8 +199,7 @@ pub unsafe extern "C" fn dimcache_pin_release_cb(arg: *mut c_void) {
 }
 pub fn dimcache_ent_pin(e: *mut DimEnt, mcx: *mut HostMemCtx) -> Result<*mut DimPin, SiftError> {
     unsafe {
-        let pin =
-            pg_alloc_cx(mcx, size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
+        let pin = pg_alloc_cx(mcx, size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
         let tick = sift_cache_tick();
         (*e).pins = dimcache_pin_inner(e.cast(), tick);
         (*e).used = tick;
@@ -248,10 +243,7 @@ fn syscache_ids() -> Result<[i32; 5], SiftError> {
         let ([i0, i1, i2, i3], _, o4) = ca::catalogs(8)?;
         let ids = [i0, i1, i2, i3, o4 as i32];
         let boxed = Box::into_raw(Box::new(ids));
-        if SYSCACHE_IDS_CACHE
-            .compare_exchange(ptr::null_mut(), boxed, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
+        if SYSCACHE_IDS_CACHE.compare_exchange(ptr::null_mut(), boxed, Ordering::AcqRel, Ordering::Acquire).is_err() {
             sift_pg_base::guard::drop_raw_box(boxed);
         }
         Ok(ids)
@@ -347,13 +339,7 @@ pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
 }
 pub fn index_loc_and_hash(ioid: u32) -> Result<(CRelFileLocator, u32), SiftError> {
     let mut loc = CRelFileLocator::default();
-    let (_, hash) = ca::locator(
-        3,
-        ioid,
-        (&raw mut loc).cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
+    let (_, hash) = ca::locator(3, ioid, (&raw mut loc).cast(), ptr::null_mut(), ptr::null_mut())?;
     Ok((loc, hash))
 }
 pub(crate) fn dim_locator(
@@ -363,14 +349,7 @@ pub(crate) fn dim_locator(
     stamp: *const CSiftConnStamp,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
-    Ok(ca::locator(
-        op,
-        index,
-        heap.cast(),
-        stamp as *mut sift_abi::PgNode,
-        snap.cast(),
-    )?
-    .0)
+    Ok(ca::locator(op, index, heap.cast(), stamp as *mut sift_abi::PgNode, snap.cast())?.0)
 }
 pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
     dim_locator(4, t.index, t.heap, stamp, t.snap)
@@ -427,12 +406,7 @@ pub fn plain_scan(mut ps: *mut sift_abi::PgNode) -> Result<Option<PlainScan>, Si
             return Ok(None);
         }
         let p1 = snapshot::plan_details(a.plan)?;
-        return Ok(Some(PlainScan {
-            heap: a.relation.cast(),
-            scan: ps,
-            indexid: p1.index_id,
-            filters: a.quals,
-        }));
+        return Ok(Some(PlainScan { heap: a.relation.cast(), scan: ps, indexid: p1.index_id, filters: a.quals }));
     }
 }
 pub fn scan_expr(ps: *mut sift_abi::PgNode, col: i16) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -456,37 +430,18 @@ pub fn scan_expr(ps: *mut sift_abi::PgNode, col: i16) -> Result<*mut sift_abi::P
     }
     Ok(expr.cast())
 }
-pub fn node_to_string(
-    n: *mut sift_abi::PgNode,
-    renumber_scanrelid: Option<u32>,
-) -> Result<String, SiftError> {
+pub fn node_to_string(n: *mut sift_abi::PgNode, renumber_scanrelid: Option<u32>) -> Result<String, SiftError> {
     let (f1, o2) = match renumber_scanrelid {
         Some(relid) => (true, relid),
         None => (false, 0),
     };
-    let out = ca::rewrite(
-        false,
-        f1,
-        false,
-        true,
-        n,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        0,
-        o2,
-    )?;
+    let out = ca::rewrite(false, f1, false, true, n, ptr::null_mut(), ptr::null_mut(), 0, o2)?;
     if out.is_null() {
         return Ok(String::new());
     }
-    Ok(unsafe { CStr::from_ptr(out.cast::<c_char>()) }
-        .to_string_lossy()
-        .into_owned())
+    Ok(unsafe { CStr::from_ptr(out.cast::<c_char>()) }.to_string_lossy().into_owned())
 }
-pub unsafe extern "C" fn sift_dimcache_whole_table(
-    ps: *mut c_void,
-    col: c_int,
-    att: *mut i16,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_dimcache_whole_table(ps: *mut c_void, col: c_int, att: *mut i16) -> *mut c_void {
     (rs_out(|| {
         let Some(s) = plain_scan(ps.cast())? else {
             return Ok(ptr::null_mut());

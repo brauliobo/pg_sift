@@ -7,8 +7,8 @@ use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::pages::{FsmChainPage, FsmRootPage};
 use crate::slab::{
-    SlabDirectory, meta_reserve, slab_all_free, slab_first_free, slab_flip_checked,
-    slab_table_find, slab_used_count, slab_used_prefix,
+    SlabDirectory, meta_reserve, slab_all_free, slab_first_free, slab_flip_checked, slab_table_find, slab_used_count,
+    slab_used_prefix,
 };
 use crate::slab_reclaim::{
     EmptySlabVictim, HostMovePlan, SuffixTrimVictim, build_relocated_chain_page, plan_empty_slabs,
@@ -60,13 +60,7 @@ fn load_victim_owner(
         return Ok(None);
     };
     let slab = slabs[at];
-    Ok(Some(VictimOwner {
-        root,
-        owner_is_root,
-        owner_chain,
-        at,
-        slab,
-    }))
+    Ok(Some(VictimOwner { root, owner_is_root, owner_chain, at, slab }))
 }
 
 /// Validates and applies one planned empty-slab drop directly to `root_buf` and optional
@@ -79,42 +73,22 @@ pub fn apply_empty_victim_on_pages(
     hw: u32,
     truncating: bool,
 ) -> Result<EmptyDropMutation, SiftError> {
-    let Some(vo) = load_victim_owner(
-        root_buf,
-        owner_buf.as_deref(),
-        victim.owner_blk,
-        victim.start,
-    )?
-    else {
+    let Some(vo) = load_victim_owner(root_buf, owner_buf.as_deref(), victim.owner_blk, victim.start)? else {
         return Ok(EmptyDropMutation::default());
     };
     let (mut root, owner_is_root, mut owner_chain, at, slab) =
         (vo.root, vo.owner_is_root, vo.owner_chain, vo.at, vo.slab);
-    let nslabs = owner_chain
-        .as_ref()
-        .map_or(root.slabs.len(), |cp| cp.slabs.len());
+    let nslabs = owner_chain.as_ref().map_or(root.slabs.len(), |cp| cp.slabs.len());
     if slab.nblocks != victim.nblocks {
         return Ok(EmptyDropMutation::default());
     }
 
     let lone = !owner_is_root && nslabs == 1 && slab_used_count(&slab) == 1;
-    let loss = if lone {
-        victim.nblocks.saturating_sub(1)
-    } else {
-        victim.nblocks
-    };
+    let loss = if lone { victim.nblocks.saturating_sub(1) } else { victim.nblocks };
     let at_end = victim.start.as_u32().saturating_add(victim.nblocks) == hw;
-    let need = if at_end {
-        0
-    } else {
-        victim.nblocks.count_ones()
-    };
+    let need = if at_end { 0 } else { victim.nblocks.count_ones() };
     let reserve = if truncating {
-        if !owner_is_root && at_end {
-            0
-        } else {
-            SIFT_FSM_REHOME_SLACK
-        }
+        if !owner_is_root && at_end { 0 } else { SIFT_FSM_REHOME_SLACK }
     } else {
         meta_reserve(victim.nslabs_after)
     };
@@ -186,13 +160,7 @@ pub fn apply_suffix_victim_on_pages(
     victim: &SuffixTrimVictim,
     hw: u32,
 ) -> Result<SuffixTrimMutation, SiftError> {
-    let Some(mut vo) = load_victim_owner(
-        root_buf,
-        owner_buf.as_deref(),
-        victim.owner_blk,
-        victim.start,
-    )?
-    else {
+    let Some(mut vo) = load_victim_owner(root_buf, owner_buf.as_deref(), victim.owner_blk, victim.start)? else {
         return Ok(SuffixTrimMutation::default());
     };
     let s = vo.slab;
@@ -228,13 +196,7 @@ pub fn apply_suffix_victim_on_pages(
     vo.root.meta.meta_free_count = vo.root.meta.meta_free_count.saturating_sub(trim);
     vo.root.encode_into(root_buf, false)?;
     let trim_start = victim.start.as_u32().saturating_add(victim.keep);
-    Ok(SuffixTrimMutation {
-        accepted: true,
-        at_end,
-        new_hw: trim_start,
-        trim_start,
-        trim_nblocks: trim,
-    })
+    Ok(SuffixTrimMutation { accepted: true, at_end, new_hw: trim_start, trim_start, trim_nblocks: trim })
 }
 
 /// Checks whether a host-move plan is still valid on `owner_buf`, returning `(target_idx, new_blk)`.
@@ -246,11 +208,7 @@ pub fn validate_host_move_target(
     let Some(at) = slab_table_find(&cp.slabs, plan.target_start) else {
         return Ok(None);
     };
-    if cp.slabs.len() <= 1
-        || slab_used_count(&cp.slabs[0]) != 1
-        || at == 0
-        || cp.slabs[at].start >= cp.slabs[0].start
-    {
+    if cp.slabs.len() <= 1 || slab_used_count(&cp.slabs[0]) != 1 || at == 0 || cp.slabs[at].start >= cp.slabs[0].start {
         return Ok(None);
     }
     let Some(new_blk) = slab_first_free(&cp.slabs[at]) else {
@@ -286,8 +244,7 @@ pub fn apply_host_move_on_pages(
     } else {
         return Ok(false);
     }
-    let new_cp =
-        build_relocated_chain_page(&cp.slabs, cp.chain, plan.owner_blk, target_idx, new_blk)?;
+    let new_cp = build_relocated_chain_page(&cp.slabs, cp.chain, plan.owner_blk, target_idx, new_blk)?;
     new_cp.encode_into(new_page_buf, true)?;
     root.chain_stamp = root.chain_stamp.wrapping_add(1);
     root.encode_into(root_buf, false)?;
@@ -342,11 +299,7 @@ impl SparseCursorCache {
     pub const fn new() -> Self {
         Self {
             slots: [SparseScanCursor {
-                locator: RelLocator {
-                    spc_oid: 0,
-                    db_oid: 0,
-                    rel_number: 0,
-                },
+                locator: RelLocator { spc_oid: 0, db_oid: 0, rel_number: 0 },
                 root_lsn: 0,
                 floor: INVALID_BLK,
                 cls: 0,
@@ -448,11 +401,7 @@ pub fn rehome_sparse_lists<H: SparseRehomeHost>(
         }
         while blk != INVALID_BLK && moved < max_pages && visited < scan_max {
             let next = host.list_next(cur.cls, blk)?;
-            let at = if blk >= from {
-                host.rehome_list_page(cur.cls, prev, blk)?
-            } else {
-                blk
-            };
+            let at = if blk >= from { host.rehome_list_page(cur.cls, prev, blk)? } else { blk };
             visited += 1;
             cur.skip += 1;
             if at != blk {
@@ -493,11 +442,7 @@ pub fn sparse_list_head_from_root(root_buf: &[u8; BLCKSZ], cls: i32) -> Result<u
     let head = if cls == i32::from(SIFT_FSM_CLASS_STRUCT_Q) {
         root.struct_queue.head
     } else if cls == i32::from(SIFT_FSM_CLASS_QUEUE) {
-        if root.meta.quarantine_head == root.meta.quarantine_tail {
-            root.meta.quarantine_head
-        } else {
-            INVALID_BLK
-        }
+        if root.meta.quarantine_head == root.meta.quarantine_tail { root.meta.quarantine_head } else { INVALID_BLK }
     } else if cls >= 0 && (cls as usize) < root.meta.class_head.len() {
         root.meta.class_head[cls as usize]
     } else {
@@ -532,9 +477,8 @@ pub fn eval_meta_batch_take(
 
 /// Expands a taken pool `(lo, mask)` window into block numbers (`meta_batch_record` in `slab.c`).
 pub fn expand_pool_window(lo: u32, mask: u32, pool_span: u32) -> Vec<u32> {
-    let out: Vec<_> = (0..pool_span)
-        .filter_map(|i| ((mask & (1u32 << i)) != 0).then(|| lo.saturating_add(i)))
-        .collect();
+    let out: Vec<_> =
+        (0..pool_span).filter_map(|i| ((mask & (1u32 << i)) != 0).then(|| lo.saturating_add(i))).collect();
     out
 }
 
@@ -551,18 +495,14 @@ pub fn slab_set_in_page(
     free: bool,
 ) -> Result<(), SiftError> {
     use crate::wire::{
-        SIFT_FSM_SLAB_ARRAY_OFF, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SLABS_OFF, SiftFsmSlab, le_u32,
-        put_le_u32,
+        SIFT_FSM_SLAB_ARRAY_OFF, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SLABS_OFF, SiftFsmSlab, le_u32, put_le_u32,
     };
     use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 
     if let Some(cbuf) = owner_chain_buf {
         let mut cp = FsmChainPage::decode(owner_blk, cbuf)?;
         let Some(at) = slab_table_find(&cp.slabs, blk) else {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {} is outside its metadata slab.",
-                blk.as_u32()
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {} is outside its metadata slab.", blk.as_u32())));
         };
         slab_flip_checked(&mut cp.slabs[at], blk, free)?;
         cp.encode_into(cbuf, false)?;
@@ -572,29 +512,19 @@ pub fn slab_set_in_page(
         let mut slabs = Vec::with_capacity(nslabs);
         for i in 0..nslabs {
             let off = SIFT_FSM_SLAB_ARRAY_OFF + i * SIFT_FSM_SLAB_SIZE;
-            slabs.push(SiftFsmSlab::decode(
-                &payload[off..off + SIFT_FSM_SLAB_SIZE],
-            )?);
+            slabs.push(SiftFsmSlab::decode(&payload[off..off + SIFT_FSM_SLAB_SIZE])?);
         }
         let Some(at) = slab_table_find(&slabs, blk) else {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {} is outside its metadata slab.",
-                blk.as_u32()
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {} is outside its metadata slab.", blk.as_u32())));
         };
         slab_flip_checked(&mut slabs[at], blk, free)?;
         let off = SIFT_FSM_SLAB_ARRAY_OFF + at * SIFT_FSM_SLAB_SIZE;
         slabs[at].encode(&mut payload[off..off + SIFT_FSM_SLAB_SIZE])?;
     }
     let payload = &mut root_buf[SIFT_PAGE_DATA_OFFSET..];
-    const META_FREE_COUNT_OFF: usize =
-        core::mem::offset_of!(crate::wire::SiftFsmMetaPageData, meta_free_count);
+    const META_FREE_COUNT_OFF: usize = core::mem::offset_of!(crate::wire::SiftFsmMetaPageData, meta_free_count);
     let cur = le_u32(payload, META_FREE_COUNT_OFF);
-    let next = if free {
-        cur.saturating_add(1)
-    } else {
-        cur.saturating_sub(1)
-    };
+    let next = if free { cur.saturating_add(1) } else { cur.saturating_sub(1) };
     put_le_u32(payload, META_FREE_COUNT_OFF, next);
     Ok(())
 }
@@ -624,9 +554,7 @@ pub struct SlabMemoCache {
 
 impl SlabMemoCache {
     pub const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+        Self { entries: Vec::new() }
     }
 
     pub fn forget(&mut self, loc: RelLocator) {
@@ -641,11 +569,7 @@ impl SlabMemoCache {
     }
 
     pub fn set_with_free(&mut self, loc: RelLocator, head: u32, stamp: u64, blk: u32) {
-        if let Some(e) = self
-            .entries
-            .iter_mut()
-            .find(|e| e.locator == loc && e.head == head && e.stamp == stamp)
-        {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.locator == loc && e.head == head && e.stamp == stamp) {
             e.with_free = blk;
         }
     }
@@ -661,13 +585,7 @@ impl SlabMemoCache {
         if self.entries.len() >= 64 {
             self.entries.remove(0);
         }
-        self.entries.push(SlabMemoEntry {
-            locator: loc,
-            head,
-            stamp,
-            with_free: 0,
-            addrs,
-        });
+        self.entries.push(SlabMemoEntry { locator: loc, head, stamp, with_free: 0, addrs });
     }
 }
 
@@ -703,10 +621,8 @@ pub fn stamp_detached_release_page(
     let mut lp = crate::pages::FsmListPage::decode(page, cls)?;
     let n = lp.entries.len();
     if n == 0 || (n as i32) > left {
-        return Err(SiftError::corrupt_index(format!(
-            "Invalid detached release page at block {blk}."
-        ))
-        .with_detail(format!("nentries={n} left={left}")));
+        return Err(SiftError::corrupt_index(format!("Invalid detached release page at block {blk}."))
+            .with_detail(format!("nentries={n} left={left}")));
     }
     for e in &mut lp.entries {
         e.fence = fence;
@@ -714,10 +630,8 @@ pub fn stamp_detached_release_page(
     let rem = left - (n as i32);
     let at_end = blk == batch_tail && lp.next_blk == INVALID_BLK;
     if (rem == 0) != at_end {
-        return Err(SiftError::corrupt_index(format!(
-            "Invalid detached release tail at block {blk}."
-        ))
-        .with_detail(format!("rem={rem} tail={batch_tail} next={}", lp.next_blk)));
+        return Err(SiftError::corrupt_index(format!("Invalid detached release tail at block {blk}."))
+            .with_detail(format!("rem={rem} tail={batch_tail} next={}", lp.next_blk)));
     }
     let old_next = lp.next_blk;
     if is_queue {
@@ -729,18 +643,12 @@ pub fn stamp_detached_release_page(
 
 /// Applies the post-reclaim compaction/bit-51 head-advance step to a structural queue page
 /// (`reclaim_head` in `struct_queue.c`).
-pub fn advance_struct_head_page(
-    page: &mut [u8; BLCKSZ],
-    drained: u32,
-    allow_head: bool,
-) -> Result<(), SiftError> {
+pub fn advance_struct_head_page(page: &mut [u8; BLCKSZ], drained: u32, allow_head: bool) -> Result<(), SiftError> {
     let mut lp = crate::pages::FsmListPage::decode(page, SIFT_FSM_CLASS_STRUCT_Q)?;
     let n = drained as usize;
     if n > lp.entries.len() {
-        return Err(
-            SiftError::corrupt_index("Structural queue head drained past nentries.")
-                .with_detail(format!("drained={n} len={}", lp.entries.len())),
-        );
+        return Err(SiftError::corrupt_index("Structural queue head drained past nentries.")
+            .with_detail(format!("drained={n} len={}", lp.entries.len())));
     }
     lp.entries.drain(..n);
     if lp.entries.is_empty() {
@@ -776,15 +684,8 @@ impl Default for MetaPoolDryTable {
 impl MetaPoolDryTable {
     pub const fn new() -> Self {
         Self {
-            slots: [DryPoolSlot {
-                locator: RelLocator {
-                    spc_oid: 0,
-                    db_oid: 0,
-                    rel_number: 0,
-                },
-                misses: 0,
-                dry: false,
-            }; 128],
+            slots: [DryPoolSlot { locator: RelLocator { spc_oid: 0, db_oid: 0, rel_number: 0 }, misses: 0, dry: false };
+                128],
         }
     }
 
@@ -797,11 +698,7 @@ impl MetaPoolDryTable {
         let idx = Self::slot_idx(loc);
         let slot = &mut self.slots[idx];
         if slot.locator != loc {
-            *slot = DryPoolSlot {
-                locator: loc,
-                misses: 0,
-                dry: false,
-            };
+            *slot = DryPoolSlot { locator: loc, misses: 0, dry: false };
         }
         slot
     }
@@ -854,11 +751,7 @@ impl OnlineReclaimNegativeCache {
     pub const fn new() -> Self {
         Self {
             slots: [OnlineReclaimNegativeSlot {
-                locator: RelLocator {
-                    spc_oid: 0,
-                    db_oid: 0,
-                    rel_number: 0,
-                },
+                locator: RelLocator { spc_oid: 0, db_oid: 0, rel_number: 0 },
                 root_lsn: 0,
                 hw: 0,
                 valid: false,
@@ -871,9 +764,7 @@ impl OnlineReclaimNegativeCache {
         if root_lsn == 0 {
             return false;
         }
-        self.slots
-            .iter()
-            .any(|s| s.valid && s.locator == loc && s.root_lsn == root_lsn && s.hw == hw)
+        self.slots.iter().any(|s| s.valid && s.locator == loc && s.root_lsn == root_lsn && s.hw == hw)
     }
 
     pub fn record_clean(&mut self, loc: RelLocator, root_lsn: u64, hw: u32) {
@@ -889,12 +780,7 @@ impl OnlineReclaimNegativeCache {
         }
         let idx = self.clock % self.slots.len();
         self.clock = self.clock.wrapping_add(1);
-        self.slots[idx] = OnlineReclaimNegativeSlot {
-            locator: loc,
-            root_lsn,
-            hw,
-            valid: true,
-        };
+        self.slots[idx] = OnlineReclaimNegativeSlot { locator: loc, root_lsn, hw, valid: true };
     }
 
     pub fn forget(&mut self, loc: RelLocator) {
@@ -951,23 +837,13 @@ pub fn plan_online_reclaim_coalesced<H: Host>(
     };
     let suffix = if suffix_cap > 0
         && (root.chain != 0 || root_nslabs > 1)
-        && u64::from(root.meta.meta_free_count)
-            >= u64::from(meta_reserve(root_nslabs)) + SIFT_TAIL_SHRINK_MIN_BLOCKS
+        && u64::from(root.meta.meta_free_count) >= u64::from(meta_reserve(root_nslabs)) + SIFT_TAIL_SHRINK_MIN_BLOCKS
     {
         plan_suffix_trims(&dir, root, BlockNo::new(hw), suffix_cap)
     } else {
         Vec::new()
     };
-    let sparse_floor = if root.chain != 0 || root_nslabs > SIFT_FSM_KEEP_SLABS {
-        plan_sparse_repack_floor(&dir, root)
-    } else {
-        None
-    };
-    Ok(OnlineReclaimPlan {
-        empty,
-        suffix,
-        sparse_floor,
-        root_lsn,
-        scanned: true,
-    })
+    let sparse_floor =
+        if root.chain != 0 || root_nslabs > SIFT_FSM_KEEP_SLABS { plan_sparse_repack_floor(&dir, root) } else { None };
+    Ok(OnlineReclaimPlan { empty, suffix, sparse_floor, root_lsn, scanned: true })
 }

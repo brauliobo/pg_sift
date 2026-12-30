@@ -9,9 +9,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sift_plan_ir::{
-    BoolOpKind, ConstVal, ExprId, ExprIr, ExprKind, ExprProps, JsonbQualKind, QueryIr,
-    RefusalRecord, RefusalSlug, StoreIndexSnapshot, match_jsonb_extract, normalize_quals, pg_oid,
-    strip_relabel,
+    BoolOpKind, ConstVal, ExprId, ExprIr, ExprKind, ExprProps, JsonbQualKind, QueryIr, RefusalRecord, RefusalSlug,
+    StoreIndexSnapshot, match_jsonb_extract, normalize_quals, pg_oid, strip_relabel,
 };
 
 /// Outcome of JSONB safety analysis.
@@ -33,11 +32,7 @@ struct JsonbCastRef {
 
 /// Verifies JSONB cast raise-ordering safety across `WHERE`, `GROUP BY`,
 /// `HAVING`, and target expressions.
-pub(crate) fn check_jsonb_safety(
-    ir: &QueryIr,
-    fact_rti: u32,
-    store: &StoreIndexSnapshot,
-) -> JsonbSafetyVerdict {
+pub(crate) fn check_jsonb_safety(ir: &QueryIr, fact_rti: u32, store: &StoreIndexSnapshot) -> JsonbSafetyVerdict {
     let norm = normalize_quals(ir);
 
     // Collect keys guarded by `jsonb_typeof(doc -> 'k') = '<type>'` or `doc ? 'k'` in WHERE.
@@ -69,9 +64,7 @@ pub(crate) fn check_jsonb_safety(
             (i, cost, q.position)
         })
         .collect();
-    sift_host::sort::sort_by(&mut ordered_quals[..], &mut |a, b| {
-        a.1.total_cmp(&b.1).then_with(|| a.2.cmp(&b.2))
-    });
+    sift_host::sort::sort_by(&mut ordered_quals[..], &mut |a, b| a.1.total_cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
 
     let mut non_raising_where_seen = false;
     let mut where_always_casts: BTreeSet<JsonbCastRef> = BTreeSet::new();
@@ -93,10 +86,9 @@ pub(crate) fn check_jsonb_safety(
             if c.rti != fact_rti {
                 continue;
             }
-            let guarded_by_type =
-                is_type_guarded(c, &typeof_guards, ir.pg_caps.json_null_cast_raises);
-            let guarded_by_presence = presence_guards.contains(&(c.rti, c.attno, c.key.clone()))
-                && !ir.pg_caps.json_null_cast_raises;
+            let guarded_by_type = is_type_guarded(c, &typeof_guards, ir.pg_caps.json_null_cast_raises);
+            let guarded_by_presence =
+                presence_guards.contains(&(c.rti, c.attno, c.key.clone())) && !ir.pg_caps.json_null_cast_raises;
 
             if guarded_by_type {
                 continue;
@@ -109,10 +101,7 @@ pub(crate) fn check_jsonb_safety(
                 return JsonbSafetyVerdict::Unsafe(Box::new(RefusalRecord::new(
                     "single",
                     RefusalSlug::JsonOrder,
-                    format!(
-                        "JSONB cast on key '{}' sits behind a short-circuiting expression",
-                        c.key
-                    ),
+                    format!("JSONB cast on key '{}' sits behind a short-circuiting expression", c.key),
                 )));
             }
 
@@ -122,10 +111,7 @@ pub(crate) fn check_jsonb_safety(
                 return JsonbSafetyVerdict::Unsafe(Box::new(RefusalRecord::new(
                     "single",
                     RefusalSlug::JsonOrder,
-                    format!(
-                        "JSONB cast on key '{}' would run before a cheaper WHERE qual",
-                        c.key
-                    ),
+                    format!("JSONB cast on key '{}' would run before a cheaper WHERE qual", c.key),
                 )));
             }
 
@@ -134,10 +120,7 @@ pub(crate) fn check_jsonb_safety(
                 return JsonbSafetyVerdict::Unsafe(Box::new(RefusalRecord::new(
                     "single",
                     RefusalSlug::JsonOrder,
-                    format!(
-                        "PG 17 JSON null cast on key '{}' may raise without a jsonb_typeof guard",
-                        c.key
-                    ),
+                    format!("PG 17 JSON null cast on key '{}' may raise without a jsonb_typeof guard", c.key),
                 )));
             }
         }
@@ -176,25 +159,16 @@ pub(crate) fn check_jsonb_safety(
             return JsonbSafetyVerdict::Unsafe(Box::new(RefusalRecord::new(
                 "single",
                 RefusalSlug::JsonOrder,
-                format!(
-                    "PG 17 direct JSONB cast on key '{}' can raise on JSON null; guard with jsonb_typeof",
-                    c.key
-                ),
+                format!("PG 17 direct JSONB cast on key '{}' can raise on JSON null; guard with jsonb_typeof", c.key),
             )));
         }
         // If there are WHERE predicates dropping rows and the cast is not already guaranteed
         // to run in WHERE and the store doesn't defer raising past batch quals, refuse.
-        if !ir.quals.is_empty()
-            && !where_always_casts.contains(c)
-            && !store.caps.jsonb_raise_after_quals
-        {
+        if !ir.quals.is_empty() && !where_always_casts.contains(c) && !store.caps.jsonb_raise_after_quals {
             return JsonbSafetyVerdict::Unsafe(Box::new(RefusalRecord::new(
                 "single",
                 RefusalSlug::JsonOrder,
-                format!(
-                    "JSONB cast on key '{}' in target/GROUP BY could raise on rows dropped by WHERE",
-                    c.key
-                ),
+                format!("JSONB cast on key '{}' in target/GROUP BY could raise on rows dropped by WHERE", c.key),
             )));
         }
     }
@@ -207,9 +181,7 @@ pub(crate) fn check_jsonb_safety(
                 guarded_keys.insert(k.as_ref());
             }
             for c in &upper_casts {
-                if !guarded_keys.contains(c.key.as_str())
-                    && store.schema.has_shredded_key(c.attno, &c.key)
-                {
+                if !guarded_keys.contains(c.key.as_str()) && store.schema.has_shredded_key(c.attno, &c.key) {
                     return JsonbSafetyVerdict::Unsafe(Box::new(RefusalRecord::new(
                         "single",
                         RefusalSlug::Jsonb,
@@ -232,12 +204,7 @@ fn is_type_guarded(
     json_null_cast_raises: bool,
 ) -> bool {
     let expected = match c.target_typid {
-        pg_oid::INT2
-        | pg_oid::INT4
-        | pg_oid::INT8
-        | pg_oid::FLOAT4
-        | pg_oid::FLOAT8
-        | pg_oid::NUMERIC => "number",
+        pg_oid::INT2 | pg_oid::INT4 | pg_oid::INT8 | pg_oid::FLOAT4 | pg_oid::FLOAT8 | pg_oid::NUMERIC => "number",
         pg_oid::BOOL => "boolean",
         _ => return !json_null_cast_raises,
     };
@@ -265,23 +232,14 @@ fn is_raising_cast_target(typid: u32) -> bool {
 
 fn extract_cast_ref(exprs: &[ExprIr], id: ExprId) -> Option<JsonbCastRef> {
     let e = exprs.get(strip_relabel(exprs, id).0 as usize)?;
-    let ExprKind::Cast {
-        arg, target_typid, ..
-    } = e.kind
-    else {
+    let ExprKind::Cast { arg, target_typid, .. } = e.kind else {
         return None;
     };
     if !is_raising_cast_target(target_typid) && !e.props.contains(ExprProps::MAY_RAISE) {
         return None;
     }
     let (rti, attno, key, is_text) = match_jsonb_extract(exprs, arg)?;
-    Some(JsonbCastRef {
-        rti,
-        attno,
-        key: key.to_string(),
-        target_typid,
-        is_jsonb_direct_cast: !is_text,
-    })
+    Some(JsonbCastRef { rti, attno, key: key.to_string(), target_typid, is_jsonb_direct_cast: !is_text })
 }
 
 fn collect_jsonb_casts(exprs: &[ExprIr], root: ExprId, out: &mut Vec<JsonbCastRef>) {
@@ -319,9 +277,7 @@ fn collect_always_evaluated_casts(exprs: &[ExprIr], root: ExprId, out: &mut Vec<
     };
     let short_circuits = e.props.contains(ExprProps::SHORT_CIRCUITS);
     match &e.kind {
-        ExprKind::BoolOp { op, args }
-            if short_circuits || matches!(op, BoolOpKind::And | BoolOpKind::Or) =>
-        {
+        ExprKind::BoolOp { op, args } if short_circuits || matches!(op, BoolOpKind::And | BoolOpKind::Or) => {
             if let Some(&first) = args.first() {
                 collect_always_evaluated_casts(exprs, first, out);
             }
@@ -369,13 +325,7 @@ fn expr_reads_jsonb_typeof(exprs: &[ExprIr], root: ExprId) -> bool {
         let Some(e) = exprs.get(id.0 as usize) else {
             continue;
         };
-        if matches!(
-            e.kind,
-            ExprKind::Func {
-                builtin: sift_plan_ir::BuiltinFunc::JsonbTypeof,
-                ..
-            }
-        ) {
+        if matches!(e.kind, ExprKind::Func { builtin: sift_plan_ir::BuiltinFunc::JsonbTypeof, .. }) {
             return true;
         }
         push_children(&e.kind, &mut stack);
@@ -404,11 +354,7 @@ pub(crate) fn push_children(kind: &ExprKind, stack: &mut Vec<ExprId>) {
             stack.extend_from_slice(args);
             push_opt(filter, stack);
         }
-        ExprKind::Case {
-            arg,
-            whens,
-            default,
-        } => {
+        ExprKind::Case { arg, whens, default } => {
             push_opt(arg, stack);
             for &(w, r) in whens {
                 stack.extend_from_slice(&[w, r]);
@@ -420,9 +366,6 @@ pub(crate) fn push_children(kind: &ExprKind, stack: &mut Vec<ExprId>) {
             stack.extend_from_slice(rargs);
         }
         ExprKind::SubLink { testexpr, .. } => push_opt(testexpr, stack),
-        ExprKind::Var { .. }
-        | ExprKind::Const(_)
-        | ExprKind::Param { .. }
-        | ExprKind::Opaque { .. } => {}
+        ExprKind::Var { .. } | ExprKind::Const(_) | ExprKind::Param { .. } | ExprKind::Opaque { .. } => {}
     }
 }

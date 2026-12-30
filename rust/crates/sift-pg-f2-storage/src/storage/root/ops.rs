@@ -49,35 +49,28 @@ pub struct CSiftColFormatOps {
     pub check: *const c_void,
 }
 unsafe impl Sync for CSiftColFormatOps {}
-use crate::f2::storage::root::dml::track::{
-    sift_f2_deletes_heard, sift_f2_track_reconcile, sift_f2_track_trigger,
-};
-use crate::f2::storage::root::dml::write::{
-    sift_f2_ambulkdelete, sift_f2_aminsert, sift_f2_amvacuumcleanup,
-};
+use crate::f2::storage::root::dml::track::{sift_f2_deletes_heard, sift_f2_track_reconcile, sift_f2_track_trigger};
+use crate::f2::storage::root::dml::write::{sift_f2_ambulkdelete, sift_f2_aminsert, sift_f2_amvacuumcleanup};
 use crate::f2::storage::root::journal::sift_f2_journal_flush;
 use crate::f2::storage::root::maint::maint::{sift_col_v2_sql, sift_f2_check};
 use crate::f2::storage::root::plan::cost::sift_f2_amcostestimate;
 use crate::f2::storage::root::rel::ops::{
-    sift_f2_alter_check, sift_f2_init_rel, sift_f2_max_leaves, sift_f2_rekey_layout,
-    sift_f2_stored_layout, sift_f2_take_leaves,
+    sift_f2_alter_check, sift_f2_init_rel, sift_f2_max_leaves, sift_f2_rekey_layout, sift_f2_stored_layout,
+    sift_f2_take_leaves,
 };
 unsafe extern "C" fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     info: *mut sift_abi::PgIndexInfo,
 ) -> *mut sift_abi::handles::IndexBuildResult {
-    unsafe {
-        crate::f2::storage::build::core::build::exports::sift_f2_ambuild(heap, index, info.cast())
-            .cast()
-    }
+    unsafe { crate::f2::storage::build::core::build::exports::sift_f2_ambuild(heap, index, info.cast()).cast() }
 }
 unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
     unsafe { crate::f2::storage::build::core::build::exports::sift_f2_ambuildempty(index) };
 }
 use crate::host::{
-    sift_f2_ambeginscan, sift_f2_amcanreturn, sift_f2_amendscan, sift_f2_amgetbitmap,
-    sift_f2_amrescan, sift_f2_ord_gettuple, sift_f2_ord_markpos, sift_f2_ord_restrpos,
+    sift_f2_ambeginscan, sift_f2_amcanreturn, sift_f2_amendscan, sift_f2_amgetbitmap, sift_f2_amrescan,
+    sift_f2_ord_gettuple, sift_f2_ord_markpos, sift_f2_ord_restrpos,
 };
 unsafe extern "C" {
     fn sift_f2_index_choices(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
@@ -90,13 +83,7 @@ unsafe extern "C" fn f2_flush_held() {
     }
 }
 unsafe extern "C" fn f2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        if fn_id == SIFT_SQL_CHOICES {
-            sift_f2_index_choices(fcinfo)
-        } else {
-            sift_col_v2_sql(fn_id, fcinfo)
-        }
-    }
+    unsafe { if fn_id == SIFT_SQL_CHOICES { sift_f2_index_choices(fcinfo) } else { sift_col_v2_sql(fn_id, fcinfo) } }
 }
 #[unsafe(no_mangle)]
 pub static sift_col_v2_ops: CSiftColFormatOps = CSiftColFormatOps {

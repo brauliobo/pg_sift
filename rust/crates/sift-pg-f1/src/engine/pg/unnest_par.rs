@@ -1,9 +1,7 @@
 use crate::abi::pg_req::ParallelJson;
 use crate::abi::ws::SiftF1RangeC;
 use crate::engine::pg::unnest::{UnRun, new_unrun_zeroed};
-use crate::engine::unnest_exec::{
-    sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl,
-};
+use crate::engine::unnest_exec::{sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl};
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_delete, mcxt_reset};
 use core::ffi::{c_int, c_void};
@@ -59,9 +57,7 @@ pub unsafe extern "C" fn sift_f1_unnest_run_arms(
     alone: *mut bool,
 ) {
     unsafe {
-        pg_global::result(|| {
-            sift_rs_f1_unnest_arms(cohort.cast(), arms.cast(), heap, index, snap, alone)
-        });
+        pg_global::result(|| sift_rs_f1_unnest_arms(cohort.cast(), arms.cast(), heap, index, snap, alone));
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -83,29 +79,14 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     unsafe {
         pg_global::result(|| {
             if index.is_null() {
-                return Err(SiftError::invariant(
-                    "a parallel unnest reads a sift_col index",
-                ));
+                return Err(SiftError::invariant("a parallel unnest reads a sift_col index"));
             }
-            let cx = crate::root::pg_callbacks::mcxt_create_mem(
-                cur_mcxt(),
-                c"sift f1 unnest parallel scan",
-            )?;
+            let cx = crate::root::pg_callbacks::mcxt_create_mem(cur_mcxt(), c"sift f1 unnest parallel scan")?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res = (|| -> Result<*mut F1UnPar, SiftError> {
-                let morsel_cx = crate::root::pg_callbacks::mcxt_create_mem(
-                    cx,
-                    c"sift f1 unnest parallel morsel",
-                )?;
-                let mut p = Box::new(F1UnPar {
-                    u: new_unrun_zeroed(),
-                    heap,
-                    index,
-                    snap,
-                    view: ptr::null(),
-                    cx,
-                    morsel_cx,
-                });
+                let morsel_cx = crate::root::pg_callbacks::mcxt_create_mem(cx, c"sift f1 unnest parallel morsel")?;
+                let mut p =
+                    Box::new(F1UnPar { u: new_unrun_zeroed(), heap, index, snap, view: ptr::null(), cx, morsel_cx });
                 unnest_open_impl(
                     &mut p.u,
                     spec.cast(),
@@ -152,22 +133,11 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
     unsafe {
         pg_global::result(|| {
             let p = &mut *scan.cast::<F1UnPar>();
-            let range = SiftF1RangeC {
-                view: p.view,
-                sb_lo: first,
-                sb_hi: first + n,
-            };
+            let range = SiftF1RangeC { view: p.view, sb_lo: first, sb_hi: first + n };
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.morsel_cx);
             (*p.u.pipe.cast::<CSiftAggPipe>()).group = into.cast();
-            let result = unnest_read_impl(
-                &mut p.u,
-                p.heap,
-                p.index,
-                ptr::null_mut(),
-                0,
-                p.snap,
-                ptr::from_ref(&range).cast(),
-            );
+            let result =
+                unnest_read_impl(&mut p.u, p.heap, p.index, ptr::null_mut(), 0, p.snap, ptr::from_ref(&range).cast());
             drop(_old_mcxt);
             mcxt_reset(p.morsel_cx);
             result

@@ -1,17 +1,17 @@
 use super::pace_crash::sift_maint_sync_standby_lag;
 use super::runtime::sift_maint_active_workers;
 use super::{
-    CBackendActivity, SIFT_MEM_MIN_MAINT_BYTES, SIFT_PACE_DEFERRED, SIFT_PACE_FULL,
-    SIFT_PACE_MODERATE, SIFT_PACE_THROTTLED, fetch_shmem_ptrs, maint_opts, maintenance_reads,
-    my_db_id, now_ts, pg_call, rel_id, sift_am_oid_is_derived,
+    CBackendActivity, SIFT_MEM_MIN_MAINT_BYTES, SIFT_PACE_DEFERRED, SIFT_PACE_FULL, SIFT_PACE_MODERATE,
+    SIFT_PACE_THROTTLED, fetch_shmem_ptrs, maint_opts, maintenance_reads, my_db_id, now_ts, pg_call, rel_id,
+    sift_am_oid_is_derived,
 };
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
 use crate::runtime::pacer::{
     CPaceDecision, sift_pacer_delay_ms, sift_rs_pacer_apply_sample, sift_rs_pacer_cold_turn,
-    sift_rs_pacer_db_slot_start, sift_rs_pacer_defer_log_due, sift_rs_pacer_feed_fg,
-    sift_rs_pacer_rel_wal_boost_pct, sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps,
-    sift_rs_pacer_wal_rel_slot, sift_rs_pacer_worker_budget_bytes, sift_rs_pacer_yield_slot,
+    sift_rs_pacer_db_slot_start, sift_rs_pacer_defer_log_due, sift_rs_pacer_feed_fg, sift_rs_pacer_rel_wal_boost_pct,
+    sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps, sift_rs_pacer_wal_rel_slot,
+    sift_rs_pacer_worker_budget_bytes, sift_rs_pacer_yield_slot,
 };
 use crate::shm::maint::types::{SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2};
 #[cfg(feature = "testing")]
@@ -22,8 +22,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 pub use sift_maint::pacer_telemetry::CPacerSnapshot;
 use sift_maint::pacer_telemetry::{
-    PacerDbSlot, PacerFg, PacerTelemetry, PacerWorker, SIFT_TIERS_COUNT as SIFT_TIERS,
-    find_or_alloc_db_slot, slot_counters_init, spin_lock, spin_unlock, telemetry_counters_init,
+    PacerDbSlot, PacerFg, PacerTelemetry, PacerWorker, SIFT_TIERS_COUNT as SIFT_TIERS, find_or_alloc_db_slot,
+    slot_counters_init, spin_lock, spin_unlock, telemetry_counters_init,
 };
 const SAMPLE_US: i64 = 20_000;
 const LOCK_YIELD_US: i64 = 2_000_000;
@@ -77,11 +77,7 @@ fn telemetry() -> &'static PacerTelemetry {
         }
         let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
         pg_call(|| {
-            let raw = pg::dsm_try(
-                c"sift_pacer_2".as_ptr(),
-                size_of::<PacerTelemetry>() + 64,
-                0,
-            )? as usize;
+            let raw = pg::dsm_try(c"sift_pacer_2".as_ptr(), size_of::<PacerTelemetry>() + 64, 0)? as usize;
             if raw != 0 {
                 ptr_out = ((raw + 63) & !63) as *mut PacerTelemetry;
             }
@@ -108,9 +104,7 @@ fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c
     let mut n: c_int = 0;
     for i in 0..max_be {
         let mut act = CBackendActivity::default();
-        if unsafe { maintenance_reads::pgstat_begin_read_activity(i, (&raw mut act).cast()) } != 0
-            && pred(&act)
-        {
+        if unsafe { maintenance_reads::pgstat_begin_read_activity(i, (&raw mut act).cast()) } != 0 && pred(&act) {
             n += 1;
         }
     }
@@ -142,17 +136,12 @@ fn slot_ptrs(t: &PacerTelemetry, db: u32, create: bool) -> Option<(&PacerFg, &Pa
 fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision {
     let now = now_ts();
     let Some((fg, w)) = slot_ptrs(t, db, true) else {
-        return CPaceDecision {
-            mode: SIFT_PACE_FULL,
-            share_pm: 0,
-        };
+        return CPaceDecision { mode: SIFT_PACE_FULL, share_pm: 0 };
     };
     let last = w.last_sample_ts.load(Ordering::Relaxed);
     if maintenance_reads::my_beentry() != 0
         && now - (last as i64) >= SAMPLE_US
-        && w.last_sample_ts
-            .compare_exchange(last, now as u64, Ordering::AcqRel, Ordering::Relaxed)
-            .is_ok()
+        && w.last_sample_ts.compare_exchange(last, now as u64, Ordering::AcqRel, Ordering::Relaxed).is_ok()
     {
         let since = now - SAMPLE_US;
         let running = count_backends_matching(|s| {
@@ -181,21 +170,14 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
             );
         }
     }
-    CPaceDecision {
-        mode: w.pacer_mode.load(Ordering::Relaxed),
-        share_pm: w.share_pm.load(Ordering::Relaxed) as i32,
-    }
+    CPaceDecision { mode: w.pacer_mode.load(Ordering::Relaxed), share_pm: w.share_pm.load(Ordering::Relaxed) as i32 }
 }
 pub unsafe extern "C" fn sift_pacer_snapshot(out: *mut CPacerSnapshot) {
     unsafe {
         let t = telemetry();
         let db = my_db_id();
         let Some((_, w)) = slot_ptrs(t, db, false) else {
-            *out = CPacerSnapshot {
-                active_oltp: 0,
-                mode: SIFT_PACE_FULL,
-                delay_ms: 0,
-            };
+            *out = CPacerSnapshot { active_oltp: 0, mode: SIFT_PACE_FULL, delay_ms: 0 };
             return;
         };
         let last = w.last_sample_ts.load(Ordering::Relaxed);
@@ -311,10 +293,7 @@ fn rel_wal_boost_pct(t: &PacerTelemetry, rel: u32) -> i32 {
         && rw.rel.load(Ordering::Relaxed) == rel
         && now - (rw.window_start.load(Ordering::Relaxed) as i64) < WAL_REL_WINDOW_US
     {
-        (
-            rw.bytes.load(Ordering::Relaxed),
-            now - (rw.window_start.load(Ordering::Relaxed) as i64),
-        )
+        (rw.bytes.load(Ordering::Relaxed), now - (rw.window_start.load(Ordering::Relaxed) as i64))
     } else {
         (0, 0)
     };
@@ -364,9 +343,7 @@ fn pacer_cached_throttled(t: &PacerTelemetry, db: u32, now: i64) -> bool {
         return false;
     };
     let last = w.last_sample_ts.load(Ordering::Relaxed);
-    last != 0
-        && now - (last as i64) < FG_IDLE_US
-        && w.pacer_mode.load(Ordering::Relaxed) >= SIFT_PACE_THROTTLED
+    last != 0 && now - (last as i64) < FG_IDLE_US && w.pacer_mode.load(Ordering::Relaxed) >= SIFT_PACE_THROTTLED
 }
 fn cold_turn<'a>(t: &'a PacerTelemetry, db: u32, rel: u32, now: i64) -> (u8, &'a PacerWorker, u64) {
     let throttled = if maintenance_reads::my_beentry() != 0 {
@@ -402,23 +379,14 @@ pub fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
     }
     if turn == 1
         && w.defer_until
-            .compare_exchange(
-                pass,
-                (now + DEFER_CAP_US) as u64,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            )
+            .compare_exchange(pass, (now + DEFER_CAP_US) as u64, Ordering::AcqRel, Ordering::Relaxed)
             .is_ok()
     {
         return false;
     }
     w.pacer_mode.store(SIFT_PACE_DEFERRED, Ordering::Relaxed);
     let log_due = unsafe {
-        sift_rs_pacer_defer_log_due(
-            w.deferred_since.as_ptr().cast(),
-            w.defer_logged_at.as_ptr().cast(),
-            now,
-        )
+        sift_rs_pacer_defer_log_due(w.deferred_since.as_ptr().cast(), w.defer_logged_at.as_ptr().cast(), now)
     };
     pg_call(|| unsafe {
         pg::damage_or_log(
@@ -463,12 +431,7 @@ pub fn sift_pacer_rel_wal_bucket(m: *mut sift_abi::HostMaintTable, rel: u32) -> 
     }
     fetch_shmem_ptrs(m)[74]
 }
-pub fn sift_pacer_get_worker_state(
-    delay: &mut c_int,
-    rate: &mut c_int,
-    bucket_rel: &mut u32,
-    qrel: &mut u32,
-) {
+pub fn sift_pacer_get_worker_state(delay: &mut c_int, rate: &mut c_int, bucket_rel: &mut u32, qrel: &mut u32) {
     PACER_LOC.with(|l| {
         let loc = l.borrow();
         *delay = loc.worker_delay;
@@ -497,16 +460,10 @@ pub fn sift_pacer_set_worker_state(delay: c_int, rate: c_int, bucket_rel: u32, q
 pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool {
     unsafe {
         let opts = *maint_opts(rel.cast());
-        let brel = if opts.wal_rate < 0 {
-            0
-        } else {
-            rel_id(rel.cast())
-        };
+        let brel = if opts.wal_rate < 0 { 0 } else { rel_id(rel.cast()) };
         let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
         sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
-        if opts.enabled
-            && sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32)
-        {
+        if opts.enabled && sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32) {
             let wr = sift_pacer_wal_rate_kbps();
             pg_call(|| pg::am_oid_is_derived(rel, i64::from(opts.delay), i64::from(wr)));
         }
@@ -525,21 +482,11 @@ pub fn sift_pacer_reset_options() {
 fn worker_opt_and_qrel(is_rate: bool) -> (c_int, u32) {
     let (val, qrel) = PACER_LOC.with(|l| {
         let loc = l.borrow();
-        (
-            if is_rate {
-                loc.worker_rate
-            } else {
-                loc.worker_delay
-            },
-            loc.queue_rel,
-        )
+        (if is_rate { loc.worker_rate } else { loc.worker_delay }, loc.queue_rel)
     });
     let eff = if val < 0 {
-        (if is_rate {
-            maintenance_reads::maintenance_wal_rate()
-        } else {
-            maintenance_reads::maintenance_cost_delay()
-        }) as i64 as i32
+        (if is_rate { maintenance_reads::maintenance_wal_rate() } else { maintenance_reads::maintenance_cost_delay() })
+            as i64 as i32
     } else {
         val
     };
@@ -551,13 +498,8 @@ pub fn sift_pacer_pause_ms(tier: u32, rel: u32) -> c_int {
         let t = telemetry();
         let db = my_db_id();
         let mut d = current_for_db(t, db, false);
-        if d.mode < SIFT_PACE_THROTTLED
-            && relation_yielded(t, db, if rel != 0 { rel } else { qrel }, now_ts())
-        {
-            d = CPaceDecision {
-                mode: SIFT_PACE_THROTTLED,
-                share_pm: 0,
-            };
+        if d.mode < SIFT_PACE_THROTTLED && relation_yielded(t, db, if rel != 0 { rel } else { qrel }, now_ts()) {
+            d = CPaceDecision { mode: SIFT_PACE_THROTTLED, share_pm: 0 };
         }
         let mut ms = sift_pacer_delay_ms(&d, tier, delay);
         if ms < 0 {
@@ -578,11 +520,7 @@ pub extern "C" fn sift_pacer_wal_rate_kbps() -> c_int {
     let t = telemetry();
     let d = current_for_db(t, my_db_id(), false);
     let p0 = rate <= 0 && sift_worker_paced() && sift_worker_tier() as u32 == SIFT_TIER_P0;
-    let boost = if p0 && d.mode == SIFT_PACE_MODERATE {
-        rel_wal_boost_pct(t, qrel)
-    } else {
-        100
-    };
+    let boost = if p0 && d.mode == SIFT_PACE_MODERATE { rel_wal_boost_pct(t, qrel) } else { 100 };
     let mut lag = 0u64;
     let has_sync = unsafe { sift_maint_sync_standby_lag(&mut lag) };
     sift_rs_pacer_wal_rate_kbps(rate, d.mode, p0, boost, has_sync, lag)
@@ -591,18 +529,10 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
     let mut out = 0usize;
     pg_call(|| {
         let paced = sift_worker_paced();
-        let (np, no) = if paced {
-            (1, 1)
-        } else {
-            (nparticipants, noperators)
-        };
+        let (np, no) = if paced { (1, 1) } else { (nparticipants, noperators) };
         let raw = unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::crt::memtrack::sift_mem_budget_bytes(
-                    sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM,
-                    np,
-                    no,
-                )
+                crate::crt::memtrack::sift_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM, np, no)
             })
         }?;
         out = if !paced {

@@ -44,11 +44,7 @@ pub struct SiftHybridCosts {
 impl From<SiftHybridEst> for crate::hybrid_cost::HybridEst {
     fn from(e: SiftHybridEst) -> Self {
         Self {
-            host: if e.host == 1 {
-                crate::hybrid_cost::HybridHost::Table
-            } else {
-                crate::hybrid_cost::HybridHost::Col
-            },
+            host: if e.host == 1 { crate::hybrid_cost::HybridHost::Table } else { crate::hybrid_cost::HybridHost::Col },
             rows: e.rows,
             granules: e.granules,
             col_granules: e.col_granules,

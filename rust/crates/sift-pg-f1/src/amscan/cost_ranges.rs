@@ -1,18 +1,15 @@
 use crate::amscan::scan_init_pg;
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 use crate::core::store_card::SiftColZonesC;
-use crate::scan::{
-    SIFT_CORDER_MAX_KEYS, SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MIN_KEYS,
-};
+use crate::scan::{SIFT_CORDER_MAX_KEYS, SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MIN_KEYS};
 use crate::seg::SiftColLeafStatsC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostPlannerInfo;
 pub use sift_f1_col::scan_cost::{
-    COL_SCAN_EMIT, COL_SCAN_EMIT_IOS, COL_SCAN_EMIT_IOS_COL, COL_SCAN_EMIT_IOS_VAR, COL_SCAN_FETCH,
-    COL_SCAN_FETCH_ROW, COL_SCAN_FIXED, COL_SCAN_FIXED_TID, COL_SCAN_IOS_PROBE, COL_SCAN_KEY,
-    COL_SCAN_KEY_UNITS, COL_SCAN_PROBE, COL_SCAN_UNIT, COL_SCAN_UNIT_PAGES, COL_SCAN_UNIT_RESCAN,
-    COL_SCAN_WALK, COL_SCAN_WORD,
+    COL_SCAN_EMIT, COL_SCAN_EMIT_IOS, COL_SCAN_EMIT_IOS_COL, COL_SCAN_EMIT_IOS_VAR, COL_SCAN_FETCH, COL_SCAN_FETCH_ROW,
+    COL_SCAN_FIXED, COL_SCAN_FIXED_TID, COL_SCAN_IOS_PROBE, COL_SCAN_KEY, COL_SCAN_KEY_UNITS, COL_SCAN_PROBE,
+    COL_SCAN_UNIT, COL_SCAN_UNIT_PAGES, COL_SCAN_UNIT_RESCAN, COL_SCAN_WALK, COL_SCAN_WORD,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -119,14 +116,7 @@ pub fn sift_rs_col_cost_combine(
     *startup_out = startup;
     *total_out = total;
 }
-pub unsafe fn sift_rs_range_meets_i64(
-    lo: i64,
-    hi: i64,
-    set: *const i64,
-    nset: c_int,
-    zlo: i64,
-    zhi: i64,
-) -> bool {
+pub unsafe fn sift_rs_range_meets_i64(lo: i64, hi: i64, set: *const i64, nset: c_int, zlo: i64, zhi: i64) -> bool {
     let set_slice = if set.is_null() {
         None
     } else if nset <= 0 {
@@ -153,11 +143,7 @@ fn param_zones_kept(z: &SiftColZonesC, leaf: usize) -> f64 {
             hi = hi.max(zhi);
             width += zhi as f64 - zlo as f64 + 1.0;
         }
-        if lo > hi {
-            1.0
-        } else {
-            (width / (hi as f64 - lo as f64 + 1.0) / (n as f64)).min(1.0)
-        }
+        if lo > hi { 1.0 } else { (width / (hi as f64 - lo as f64 + 1.0) / (n as f64)).min(1.0) }
     }
 }
 fn compute_zones_kept(z_ptr: *const SiftColZonesC, quals: &[CostQualC]) -> f64 {
@@ -248,11 +234,7 @@ fn compute_point_kept(
             let cover = (l.point_units / l.nunits).min(1.0);
             let rows = q.sel * inp.rel_tuples;
             let nkeys = if q.strategy != BT_EQUAL {
-                let ratio = if l.point_rows > 0.0 {
-                    l.point_keys / l.point_rows
-                } else {
-                    1.0
-                };
+                let ratio = if l.point_rows > 0.0 { l.point_keys / l.point_rows } else { 1.0 };
                 (rows * ratio).ceil().max(1.0)
             } else if q.is_sao {
                 q.arr_len
@@ -269,11 +251,7 @@ fn compute_point_kept(
             if cand < kept || (cand <= kept && (nprobes == 0 || nkeys < f64::from(nprobes))) {
                 kept = cand;
                 nprobes = nkeys.ceil() as c_int;
-                tid = if inp.is_index_only {
-                    0.0
-                } else {
-                    l.point_tid_units / l.point_units
-                };
+                tid = if inp.is_index_only { 0.0 } else { l.point_tid_units / l.point_units };
             }
         }
         let nk = inp.nkeycolumns.max(0) as usize;
@@ -293,10 +271,7 @@ fn compute_point_kept(
                 if q.is_op && q.strategy >= BT_LESS && q.strategy <= BT_GREATER {
                     ranges.push(q.ri_ptr);
                     eqonly &= q.strategy == BT_EQUAL;
-                } else if q.is_sao
-                    && q.use_or
-                    && q.strategy == BT_EQUAL
-                    && q.arr_len <= f64::from(SIFT_CORDER_MAX_KEYS)
+                } else if q.is_sao && q.use_or && q.strategy == BT_EQUAL && q.arr_len <= f64::from(SIFT_CORDER_MAX_KEYS)
                 {
                     ranges.push(q.ri_ptr);
                     keys += q.arr_len;
@@ -310,32 +285,14 @@ fn compute_point_kept(
                     gcover = gcover.max((lj.gord_grp_rows / inp.rel_tuples.max(1.0)).min(1.0));
                 }
             }
-            if !ranges.is_empty()
-                && !other
-                && l.nunits > 0.0
-                && (l.gord_rows > l.gord_grp_rows || gcover > 0.0)
-            {
+            if !ranges.is_empty() && !other && l.nunits > 0.0 && (l.gord_rows > l.gord_grp_rows || gcover > 0.0) {
                 let mut rsel = 1.0f64;
-                (sift_cpg_amcost_range_sel(
-                    root,
-                    path,
-                    ranges.as_ptr(),
-                    ranges.len() as c_int,
-                    &mut rsel,
-                ))?;
+                (sift_cpg_amcost_range_sel(root, path, ranges.as_ptr(), ranges.len() as c_int, &mut rsel))?;
                 let rows = rsel * inp.rel_tuples;
-                let cover = ((l.gord_rows - l.gord_grp_rows) / inp.rel_tuples.max(1.0))
-                    .min(1.0)
-                    .max(gcover);
+                let cover = ((l.gord_rows - l.gord_grp_rows) / inp.rel_tuples.max(1.0)).min(1.0).max(gcover);
                 let share = 1.0 - (-rows / units).exp();
                 let cand = 1.0 - cover + cover * share;
-                if rows <= f64::from(SIFT_CORDER_MAX_ROWS)
-                    && (if nprobes == 0 {
-                        cand <= kept
-                    } else {
-                        cand < kept
-                    })
-                {
+                if rows <= f64::from(SIFT_CORDER_MAX_ROWS) && (if nprobes == 0 { cand <= kept } else { cand < kept }) {
                     kept = cand;
                     nprobes = 1;
                     tid = if inp.is_index_only { 0.0 } else { cover };
@@ -404,11 +361,7 @@ pub unsafe fn sift_rs_col_amcostestimate(
             let walk = inp.num_index_tuples * inp.scale;
             *startup = inp.scale * 24.0 + if inp.ordered_whole { 0.0 } else { walk * 0.042 };
             *total = inp.scale * 24.0
-                + if inp.ordered_whole {
-                    walk * 0.045
-                } else {
-                    walk * 0.042
-                }
+                + if inp.ordered_whole { walk * 0.045 } else { walk * 0.042 }
                 + inp.ordered_groups * inp.scale * 0.6
                 + inp.num_index_tuples * inp.cpu_index_tuple_cost;
             *sel = inp.index_selectivity;

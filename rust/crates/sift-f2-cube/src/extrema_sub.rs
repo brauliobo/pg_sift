@@ -1,9 +1,7 @@
 //! Pure-Rust extrema subtraction (top-2 runner-up promotion), time-range
 //! subtraction, and sorted distinct-set (`DSet`) lookup/normalization algorithms.
 
-use crate::shape::{
-    SIFT_EXT_TOP2_CNT_SAT, ext_pack_cnt, ext_pack_delta, ext_pack_make, f8_cmp, time_merge,
-};
+use crate::shape::{SIFT_EXT_TOP2_CNT_SAT, ext_pack_cnt, ext_pack_delta, ext_pack_make, f8_cmp, time_merge};
 
 #[inline]
 fn cmp3_i64(a: i64, b: i64) -> i32 {
@@ -128,11 +126,7 @@ pub fn ext_sub_side2_raw(
     if *dc1 > 0 && sc1 > 0 && *dc1 == sc1 && dc2 > 0 {
         if dir * cmp3_i64(s_other, d2v) > 0 {
             *d1 = d2v;
-            *dc1 = if dc2 == SIFT_EXT_TOP2_CNT_SAT {
-                0
-            } else {
-                u32::from(dc2)
-            };
+            *dc1 = if dc2 == SIFT_EXT_TOP2_CNT_SAT { 0 } else { u32::from(dc2) };
             *dp2 = 0;
             return false;
         }
@@ -140,21 +134,13 @@ pub fn ext_sub_side2_raw(
             let c2 = dir * cmp3_i64(s2v, d2v);
             if c2 < 0 {
                 *d1 = d2v;
-                *dc1 = if dc2 == SIFT_EXT_TOP2_CNT_SAT {
-                    0
-                } else {
-                    u32::from(dc2)
-                };
+                *dc1 = if dc2 == SIFT_EXT_TOP2_CNT_SAT { 0 } else { u32::from(dc2) };
                 *dp2 = 0;
                 return false;
             }
             if c2 == 0 && dc2 > sc2 {
                 *d1 = d2v;
-                *dc1 = if dc2 == SIFT_EXT_TOP2_CNT_SAT {
-                    0
-                } else {
-                    u32::from(dc2 - sc2)
-                };
+                *dc1 = if dc2 == SIFT_EXT_TOP2_CNT_SAT { 0 } else { u32::from(dc2 - sc2) };
                 *dp2 = 0;
                 return false;
             }
@@ -195,12 +181,8 @@ pub fn ext_sub2_raw(
         *dmax2_p = 0;
         return false;
     }
-    let l1 = ext_sub_side2_raw(
-        is_flt, -1, dmin, dmin_c, dmin2_p, smin, smin_c, smin2_p, smax,
-    );
-    let l2 = ext_sub_side2_raw(
-        is_flt, 1, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p, smin,
-    );
+    let l1 = ext_sub_side2_raw(is_flt, -1, dmin, dmin_c, dmin2_p, smin, smin_c, smin2_p, smax);
+    let l2 = ext_sub_side2_raw(is_flt, 1, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p, smin);
     l1 || l2
 }
 
@@ -213,9 +195,7 @@ pub fn time_add_one(
     tmax_c: &mut u64,
     t: i64,
 ) {
-    time_merge(
-        has_time, tmin, tmax, tnn, tmin_c, tmax_c, true, t, t, 1, 1, 1,
-    );
+    time_merge(has_time, tmin, tmax, tnn, tmin_c, tmax_c, true, t, t, 1, 1, 1);
 }
 
 #[allow(clippy::too_many_arguments)]

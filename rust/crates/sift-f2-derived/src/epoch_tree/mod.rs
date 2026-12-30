@@ -13,9 +13,5 @@ use crate::record::INVALID_BLOCK_NUMBER;
 /// Byte size of inline epochs inside a directory root page (0 if stored out-of-line).
 #[inline]
 pub(crate) const fn inline_epoch_bytes(mark: &SiftDerivedWatermark) -> usize {
-    if mark.head != INVALID_BLOCK_NUMBER {
-        0
-    } else {
-        (mark.count as usize) * SiftDerivedEpoch::WIRE_SIZE
-    }
+    if mark.head != INVALID_BLOCK_NUMBER { 0 } else { (mark.count as usize) * SiftDerivedEpoch::WIRE_SIZE }
 }

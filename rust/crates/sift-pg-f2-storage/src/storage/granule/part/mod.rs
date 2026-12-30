@@ -9,15 +9,13 @@ pub mod write_stream;
 pub use crate::f2::consts::{SEC_ZONES, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::base::CGranuleDesc;
 pub use crate::f2::storage::abi::consts::{
-    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS,
-    SEC_VARIANT_EXC, SEC_VERS, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
+    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
+    SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
 };
 use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::vers_codec::{sift_vers_v2_decode_slice, sift_vers_v2_validate_hdr};
-use crate::f2::storage::part::base::read::{
-    sift_r3_part_read_ranges, sift_r3_part_read_section_kept,
-};
+use crate::f2::storage::part::base::read::{sift_r3_part_read_ranges, sift_r3_part_read_section_kept};
 use core::ffi::{c_char, c_int, c_void};
 pub use join::*;
 pub use read::*;
@@ -25,14 +23,12 @@ pub(crate) use read_exports::*;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub use write::*;
 pub use write_stream::*;
-pub const MIN_ZSTD_DICTIONARY_BYTES: u64 =
-    sift_pg_base::abi::consts_shared::SIFT_ZSTD_DICT_MIN_BYTES as u64;
+pub const MIN_ZSTD_DICTIONARY_BYTES: u64 = sift_pg_base::abi::consts_shared::SIFT_ZSTD_DICT_MIN_BYTES as u64;
 pub use crate::f2::consts::GRANULE_FRAME_ROWS;
 pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
 pub use crate::f2::storage::abi::base::CRowVer;
 pub use crate::f2::storage::abi::consts::{
-    SIFT_ENC_FRAMED, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_IOS_SELECTIVE,
-    SIFT_PART_F24_COMPACT_VERS,
+    SIFT_ENC_FRAMED, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_IOS_SELECTIVE, SIFT_PART_F24_COMPACT_VERS,
 };
 pub use crate::f2::storage::codec::p1::CDictsEntry;
 pub use sift_pg_col::host::types::part::{CLazyGranule, CPartDict, CPartDicts, SIFT_IOS_FULL_SEQ};
@@ -118,9 +114,7 @@ pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *const
     unsafe { &*p }.wide.cast_const()
 }
 #[inline]
-pub(crate) fn part_dicts_slot(
-    p: *const sift_pg_col::host::types::CSiftPart,
-) -> *mut *mut CPartDicts {
+pub(crate) fn part_dicts_slot(p: *const sift_pg_col::host::types::CSiftPart) -> *mut *mut CPartDicts {
     unsafe { (&raw mut (*p.cast_mut()).dicts).cast() }
 }
 #[inline]
@@ -172,11 +166,7 @@ pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut total = 0u32;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_cc_strs_bytes(blob, blen as usize, nstr, &mut total)
-        })
-    };
+    let st = unsafe { crate::guard::run_ffi(err, || sift_rs_cc_strs_bytes(blob, blen as usize, nstr, &mut total)) };
     if st == SiftStatus::Ok {
         *out = total as usize;
     }
@@ -194,15 +184,7 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            sift_rs_cc_decode_strs_into(
-                blob,
-                blen as usize,
-                nstr,
-                core::ptr::null(),
-                off,
-                bytes,
-                cap,
-            )
+            sift_rs_cc_decode_strs_into(blob, blen as usize, nstr, core::ptr::null(), off, bytes, cap)
         })
     }
 }
@@ -254,20 +236,10 @@ pub(crate) unsafe fn sift_r3_gp_vers_v2_decode_slice(
     nrows: u16,
     out: *mut CRowVer,
 ) -> bool {
-    unsafe {
-        sift_vers_v2_decode_slice(
-            pal.cast(),
-            pal_n,
-            bw,
-            packed,
-            bit_off,
-            u32::from(nrows),
-            out.cast(),
-        )
-    }
+    unsafe { sift_vers_v2_decode_slice(pal.cast(), pal_n, bw, packed, bit_off, u32::from(nrows), out.cast()) }
 }
 pub use crate::host::{
-    sift_r3_gp_cache_stats_dict, sift_r3_gp_chunk_context, sift_r3_gp_count_gdir_load,
-    sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit, sift_r3_gp_visit_read_ranges_try,
-    sift_r3_gp_visit_tids_cb_try, sift_r3_gp_zstd_create_ddict_try,
+    sift_r3_gp_cache_stats_dict, sift_r3_gp_chunk_context, sift_r3_gp_count_gdir_load, sift_r3_gp_fsst_read_table,
+    sift_r3_gp_phase_visit, sift_r3_gp_visit_read_ranges_try, sift_r3_gp_visit_tids_cb_try,
+    sift_r3_gp_zstd_create_ddict_try,
 };

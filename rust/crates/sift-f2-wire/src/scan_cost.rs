@@ -59,34 +59,18 @@ pub fn scattered_in_hit(sel: f64) -> f64 {
 /// The share of the granules left by the window and the key marks, never below one.
 pub fn prune_share(rows_surv: f64, total_rows: f64, f_mark: f64, total_granules: f64) -> f64 {
     let floor = 1.0 / total_granules.max(1.0);
-    let window = if total_rows > 0.0 {
-        rows_surv / total_rows
-    } else {
-        1.0
-    };
+    let window = if total_rows > 0.0 { rows_surv / total_rows } else { 1.0 };
     window.min(f_mark).max(floor).min(1.0)
 }
 
 pub fn scan_cost(c: &ScanCostIn) -> ScanCost {
-    let per_granule = if c.total_granules > 0.0 {
-        c.total_bytes / c.total_granules
-    } else {
-        0.0
-    };
+    let per_granule = if c.total_granules > 0.0 { c.total_bytes / c.total_granules } else { 0.0 };
     let n_rest = f64::from(c.n_rest);
-    let rest = if c.n_rest > 0 {
-        c.sel_lead * c.rest_share
-    } else {
-        0.0
-    };
+    let rest = if c.n_rest > 0 { c.sel_lead * c.rest_share } else { 0.0 };
     let floor = c.total_bytes.min(c.parts_surv.max(1.0) * per_granule) * c.filt_share;
     let bytes = (c.total_bytes * c.f_prune * (c.filt_share + rest)).max(floor);
     let rows = c.total_rows * c.f_prune;
-    let open = if c.index_only {
-        IOS_OPEN_OPS
-    } else {
-        TID_OPEN_OPS
-    };
+    let open = if c.index_only { IOS_OPEN_OPS } else { TID_OPEN_OPS };
     let pages = (bytes / c.block_size) * c.io_reuse;
     let rpc = c.random_page_cost.max(c.seq_page_cost);
     let io = if c.shared_buffers > 0.0 && pages > c.shared_buffers {
@@ -94,8 +78,7 @@ pub fn scan_cost(c: &ScanCostIn) -> ScanCost {
     } else {
         pages * c.seq_page_cost
     };
-    let startup = c.cpu_operator_cost
-        * ((if c.rescan { 0.0 } else { open }) + OPEN_OPS * c.parts_surv.max(1.0));
+    let startup = c.cpu_operator_cost * ((if c.rescan { 0.0 } else { open }) + OPEN_OPS * c.parts_surv.max(1.0));
     ScanCost {
         startup,
         total: startup

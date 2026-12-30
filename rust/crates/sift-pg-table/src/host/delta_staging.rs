@@ -1,8 +1,7 @@
 use crate::types::{
-    CSiftColDeltaBatch, CSiftColDeltaCollector, CSiftColDeltaPartMap, CSiftColDeltaStage,
-    CSiftF2Counts, CSiftFsmStats, CSiftManifestEdit, CSiftManifestWalk, CSiftPartTailView,
-    CSiftSourceCursor, CSiftSourcePage, CSiftStructRead, CSiftTailShrinkResult, CSiftXlPartTailSet,
-    CSiftXlog, SiftF2PartitionFn,
+    CSiftColDeltaBatch, CSiftColDeltaCollector, CSiftColDeltaPartMap, CSiftColDeltaStage, CSiftF2Counts, CSiftFsmStats,
+    CSiftManifestEdit, CSiftManifestWalk, CSiftPartTailView, CSiftSourceCursor, CSiftSourcePage, CSiftStructRead,
+    CSiftTailShrinkResult, CSiftXlPartTailSet, CSiftXlog, SiftF2PartitionFn,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};

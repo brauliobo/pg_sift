@@ -23,11 +23,7 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
                 let part = &*part_at(mr, mid, &mut entry)?;
                 Ok(part.base_granule_idx + part.ngranules <= gidx)
             })?;
-            if lo == mv.hdr().nparts {
-                None
-            } else {
-                Some(*part_at(mr, lo, &mut entry)?)
-            }
+            if lo == mv.hdr().nparts { None } else { Some(*part_at(mr, lo, &mut entry)?) }
         };
         let Some(part) = part_entry else {
             *found_out = false;
@@ -53,8 +49,7 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
         let (mr, nr) = (&*m, &*n);
         let mut ref_off = 0u64;
         sift_rs_f2a_scope_l1_base(m, n, &mut ref_off)?;
-        let (owned, view) =
-            crate::f2::cube::bytes_view(ptr::from_ref(&mr.l1), ref_off, u64::from(nr.ref_len))?;
+        let (owned, view) = crate::f2::cube::bytes_view(ptr::from_ref(&mr.l1), ref_off, u64::from(nr.ref_len))?;
         let mut c = WireCurC::from_raw(view, nr.ref_len as usize);
         let mut prev = 0i64;
         let out_s = sift_pg_base::guard::opt_slice_mut(out, (u32::from(nr.nrefs)) as usize);
@@ -72,10 +67,7 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
             if prev < 0 || prev > i64::from(u32::MAX) {
                 c.bad = true;
             }
-            out_s[i as usize] = SiftScopeGranRefC {
-                global_granule_idx: prev as u32,
-                slice_id: slice,
-            };
+            out_s[i as usize] = SiftScopeGranRefC { global_granule_idx: prev as u32, slice_id: slice };
         }
         pfree(owned);
         if c.bad {
@@ -117,15 +109,7 @@ unsafe fn read_month_cube_from(
             return Ok(None);
         }
         crate::cube::read_init_opt(|out, ok| {
-            sift_rs_f2a_scube_read_ext(
-                m,
-                sec,
-                cbase + u64::from(c.cube_off),
-                c.cube_len,
-                need,
-                out,
-                ok,
-            )
+            sift_rs_f2a_scube_read_ext(m, sec, cbase + u64::from(c.cube_off), c.cube_len, need, out, ok)
         })
     }
 }
@@ -179,39 +163,20 @@ pub unsafe fn sift_bloom_add(bits: *mut c_char, nblocks: u32, member: i64) {
 }
 fn bloom_block_has(block: &[u8; 32], h: u64) -> bool {
     for (i, &salt) in BLOOM_SALT.iter().enumerate() {
-        let word = u32::from_ne_bytes([
-            block[i * 4],
-            block[i * 4 + 1],
-            block[i * 4 + 2],
-            block[i * 4 + 3],
-        ]);
+        let word = u32::from_ne_bytes([block[i * 4], block[i * 4 + 1], block[i * 4 + 2], block[i * 4 + 3]]);
         if (word & (1u32 << (((h as u32).wrapping_mul(salt)) >> 27))) == 0 {
             return false;
         }
     }
     true
 }
-unsafe fn sorted_list_has(
-    s: &SiftScopeSectionC,
-    off: u64,
-    n: u32,
-    member: i64,
-) -> Result<bool, sift_host::SiftError> {
-    Ok(
-        sift_host::sort::try_binary_search_u64(0, u64::from(n), |mid| {
-            let mut v = 0i64;
-            unsafe {
-                sift_f2a_bytes_read(
-                    ptr::from_ref(s),
-                    off + mid * 8,
-                    8,
-                    ptr::from_mut(&mut v).cast(),
-                )
-            }?;
-            Ok(v.cmp(&member))
-        })?
-        .is_ok(),
-    )
+unsafe fn sorted_list_has(s: &SiftScopeSectionC, off: u64, n: u32, member: i64) -> Result<bool, sift_host::SiftError> {
+    Ok(sift_host::sort::try_binary_search_u64(0, u64::from(n), |mid| {
+        let mut v = 0i64;
+        unsafe { sift_f2a_bytes_read(ptr::from_ref(s), off + mid * 8, 8, ptr::from_mut(&mut v).cast()) }?;
+        Ok(v.cmp(&member))
+    })?
+    .is_ok())
 }
 pub unsafe fn sift_rs_f2a_scope_node_has_member(
     m: *const SiftScopeMetaC,
@@ -246,12 +211,7 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
             let h = sift_f2a_member_hash(member);
             let blk_idx = (h >> 32) % u64::from(nr.bloom_len / 32);
             let mut bits = [0u8; 32];
-            sift_f2a_bytes_read(
-                ptr::from_ref(&mr.l1),
-                boff + blk_idx * 32,
-                32,
-                bits.as_mut_ptr().cast(),
-            )?;
+            sift_f2a_bytes_read(ptr::from_ref(&mr.l1), boff + blk_idx * 32, 32, bits.as_mut_ptr().cast())?;
             *has_out = bloom_block_has(&bits, h);
             return Ok(());
         }
@@ -301,20 +261,18 @@ unsafe fn month_cell(
     month: i32,
     cell: &mut SiftScopeMonthCellC,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(
-        sift_host::sort::try_binary_search_u64(0, u64::from(nmonths), |mid| {
-            unsafe {
-                sift_f2a_bytes_read(
-                    ptr::from_ref(s),
-                    off + mid * (size_of::<SiftScopeMonthCellC>() as u64),
-                    size_of::<SiftScopeMonthCellC>() as u64,
-                    ptr::from_mut(cell).cast(),
-                )
-            }?;
-            Ok(cell.month_id.cmp(&month))
-        })?
-        .is_ok(),
-    )
+    Ok(sift_host::sort::try_binary_search_u64(0, u64::from(nmonths), |mid| {
+        unsafe {
+            sift_f2a_bytes_read(
+                ptr::from_ref(s),
+                off + mid * (size_of::<SiftScopeMonthCellC>() as u64),
+                size_of::<SiftScopeMonthCellC>() as u64,
+                ptr::from_mut(cell).cast(),
+            )
+        }?;
+        Ok(cell.month_id.cmp(&month))
+    })?
+    .is_ok())
 }
 pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     m: *const SiftScopeMetaC,
@@ -328,53 +286,18 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
         let (mr, rr) = (&*m, &*r);
         let mut dr = SiftScopeL2RootC::default();
         if let Some(ov) = find_overlay_root(mr, rr.scope_key, &mut dr)? {
-            return sift_rs_f2a_scope_key_cube_mask_stored(
-                mr.delta_overlay,
-                ov,
-                month,
-                need,
-                out,
-                ok_out,
-            );
+            return sift_rs_f2a_scope_key_cube_mask_stored(mr.delta_overlay, ov, month, need, out, ok_out);
         }
         if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
             let mut ord = u32::MAX;
             sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord)?;
-            return sift_f2a_v3_key_cube_needs(
-                m,
-                ord,
-                month,
-                need.distinct,
-                need.dim_bins,
-                out,
-                ok_out,
-            );
+            return sift_f2a_v3_key_cube_needs(m, ord, month, need.distinct, need.dim_bins, out, ok_out);
         }
-        let base = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
-            l2_base(rr)
-        } else {
-            0
-        };
-        let cbase = if (rr.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 {
-            l2_base(rr)
-        } else {
-            0
-        };
+        let base = if (rr.flags & SIFT_L2_REL_OFF) != 0 { l2_base(rr) } else { 0 };
+        let cbase = if (rr.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 { l2_base(rr) } else { 0 };
         if month == SIFT_SCOPE_NO_MONTH {
-            let off = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
-                base
-            } else {
-                u64::from(rr.all_cube_off)
-            };
-            return sift_rs_f2a_scube_read_ext(
-                m,
-                ptr::from_ref(&mr.l2),
-                off,
-                rr.all_cube_len,
-                need,
-                out,
-                ok_out,
-            );
+            let off = if (rr.flags & SIFT_L2_REL_OFF) != 0 { base } else { u64::from(rr.all_cube_off) };
+            return sift_rs_f2a_scube_read_ext(m, ptr::from_ref(&mr.l2), off, rr.all_cube_len, need, out, ok_out);
         }
         let cube = read_month_cube_from(
             m,
@@ -416,16 +339,8 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
         if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
             sift_rs_f2a_scope_l1_base(m, n, &mut l1b)?;
         }
-        let base = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
-            l1b
-        } else {
-            0
-        };
-        let cbase = if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
-            l1b
-        } else {
-            0
-        };
+        let base = if (nr.flags & SIFT_L1_REL_OFF) != 0 { l1b } else { 0 };
+        let cbase = if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { l1b } else { 0 };
         if month == SIFT_SCOPE_NO_MONTH {
             return sift_rs_f2a_scube_read_ext(
                 m,
@@ -438,9 +353,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             );
         }
         if (nr.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
-            if nr.day_len == 0
-                || !bytes_fit(&mr.l1, base + u64::from(nr.day_off), u64::from(nr.day_len))
-            {
+            if nr.day_len == 0 || !bytes_fit(&mr.l1, base + u64::from(nr.day_off), u64::from(nr.day_len)) {
                 *ok_out = false;
                 return Ok(());
             }

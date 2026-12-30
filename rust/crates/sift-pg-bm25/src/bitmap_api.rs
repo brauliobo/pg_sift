@@ -1,14 +1,12 @@
 use super::blob::sift_rs_blob_n;
 use super::chunk::{sift_rs_chunk_grp, sift_rs_keylist_decode};
 use super::cursor_list::{
-    sift_rs_cur_blob_init, sift_rs_cur_gid_span, sift_rs_cur_gids, sift_rs_cur_tids_init,
-    sift_rs_ls_seek,
+    sift_rs_cur_blob_init, sift_rs_cur_gid_span, sift_rs_cur_gids, sift_rs_cur_tids_init, sift_rs_ls_seek,
 };
 use super::cursor_ops::{
-    SiftCurHostOps, sift_rs_cur_and_seek, sift_rs_cur_andnot_seek, sift_rs_cur_count,
-    sift_rs_cur_gr_seek, sift_rs_cur_init_and, sift_rs_cur_init_andnot, sift_rs_cur_init_or,
-    sift_rs_cur_init_window, sift_rs_cur_or_seek, sift_rs_cur_peek_gid, sift_rs_cur_peek_pages,
-    sift_rs_cur_seek_eq, sift_rs_cur_tids,
+    SiftCurHostOps, sift_rs_cur_and_seek, sift_rs_cur_andnot_seek, sift_rs_cur_count, sift_rs_cur_gr_seek,
+    sift_rs_cur_init_and, sift_rs_cur_init_andnot, sift_rs_cur_init_or, sift_rs_cur_init_window, sift_rs_cur_or_seek,
+    sift_rs_cur_peek_gid, sift_rs_cur_peek_pages, sift_rs_cur_seek_eq, sift_rs_cur_tids,
 };
 use super::{SiftCur, sift_k};
 use crate::host::{pg_raise_err, sift_codec_corrupt};
@@ -25,9 +23,7 @@ const SIFT_ISA_SCALAR: c_int = 0;
 use sift_pg_core::sys::runtime::cpu_api::SIFT_SIMD_MAX_C;
 static CUR_ISA: AtomicI32 = AtomicI32::new(SIFT_ISA_SCALAR);
 static REGISTERED: AtomicBool = AtomicBool::new(false);
-use crate::dispatch::io::{
-    cur_group_peek_try, cur_group_read_try, cur_locate_try, cur_seek_ext_try,
-};
+use crate::dispatch::io::{cur_group_peek_try, cur_group_read_try, cur_locate_try, cur_seek_ext_try};
 #[inline]
 fn kern_for_isa(isa: c_int) -> *const SiftKernels {
     #[cfg(target_arch = "aarch64")]
@@ -82,11 +78,7 @@ pub extern "C" fn sift_isa() -> c_int {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_isa_name(isa: c_int) -> *const c_char {
-    if (0..=SIFT_SIMD_MAX_C).contains(&isa) {
-        sift_simd_level_name(isa)
-    } else {
-        c"?".as_ptr()
-    }
+    if (0..=SIFT_SIMD_MAX_C).contains(&isa) { sift_simd_level_name(isa) } else { c"?".as_ptr() }
 }
 #[inline]
 fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
@@ -217,30 +209,19 @@ pub unsafe extern "C" fn sift_cur_blob(c: *mut SiftCur, blob: *const u8, len: us
 pub unsafe fn sift_cur_peek_gid(c: *mut SiftCur, target: u32) -> u32 {
     unsafe {
         let mut gid = u32::MAX;
-        cur_call(|eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_cur_peek_gid(&CUR_HOST_OPS, c, target, &mut gid)
-            })
-        });
+        cur_call(|eb| crate::guard::run_ffi(eb, || sift_rs_cur_peek_gid(&CUR_HOST_OPS, c, target, &mut gid)));
         gid
     }
 }
 pub(crate) unsafe fn sift_cur_peek_pages(c: *const SiftCur, pages_out: *mut u64) -> c_int {
     unsafe {
         let mut ok = 0;
-        cur_call(|eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_cur_peek_pages(&CUR_HOST_OPS, c, pages_out, &mut ok)
-            })
-        });
+        cur_call(|eb| crate::guard::run_ffi(eb, || sift_rs_cur_peek_pages(&CUR_HOST_OPS, c, pages_out, &mut ok)));
         ok
     }
 }
 pub(crate) unsafe fn sift_cur_or_kids(c: &SiftCur) -> (*mut *mut SiftCur, usize) {
-    if !c
-        .seek
-        .is_some_and(|f| core::ptr::fn_addr_eq(f, or_seek as unsafe extern "C" fn(_, _) -> _))
-    {
+    if !c.seek.is_some_and(|f| core::ptr::fn_addr_eq(f, or_seek as unsafe extern "C" fn(_, _) -> _)) {
         return (ptr::null_mut(), 0);
     }
     unsafe { (c.u.op.kid, c.u.op.k.max(0) as usize) }
@@ -248,11 +229,7 @@ pub(crate) unsafe fn sift_cur_or_kids(c: &SiftCur) -> (*mut *mut SiftCur, usize)
 #[inline]
 pub(crate) unsafe fn cur_next(c: *mut SiftCur) -> *const SiftGrp {
     unsafe {
-        let target = if (*c).state != 0 {
-            (*c).g.gid.wrapping_add(1)
-        } else {
-            0
-        };
+        let target = if (*c).state != 0 { (*c).g.gid.wrapping_add(1) } else { 0 };
         match (*c).seek {
             Some(f) => f(c, target),
             None => ptr::null(),
@@ -275,21 +252,11 @@ pub unsafe extern "C" fn sift_seek_eq(c: *mut SiftCur, gid: u32) -> *const SiftG
     g
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_and(
-    c: *mut SiftCur,
-    kid: *mut *mut SiftCur,
-    k: c_int,
-    buf: *mut u8,
-) {
+pub unsafe extern "C" fn sift_cur_and(c: *mut SiftCur, kid: *mut *mut SiftCur, k: c_int, buf: *mut u8) {
     unsafe { sift_rs_cur_init_and(&CUR_HOST_OPS, c, kid, k, buf) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_or(
-    c: *mut SiftCur,
-    kid: *mut *mut SiftCur,
-    k: c_int,
-    buf: *mut u8,
-) {
+pub unsafe extern "C" fn sift_cur_or(c: *mut SiftCur, kid: *mut *mut SiftCur, k: c_int, buf: *mut u8) {
     unsafe { sift_rs_cur_init_or(&CUR_HOST_OPS, c, kid, k, buf) };
 }
 #[unsafe(no_mangle)]
@@ -304,9 +271,7 @@ pub unsafe extern "C" fn sift_cur_andnot(c: *mut SiftCur, kid: *mut *mut SiftCur
 pub unsafe extern "C" fn sift_cur_count(c: *mut SiftCur) -> u64 {
     unsafe {
         let mut total = 0u64;
-        cur_call(|eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cur_count(&CUR_HOST_OPS, c, &mut total))
-        });
+        cur_call(|eb| crate::guard::run_ffi(eb, || sift_rs_cur_count(&CUR_HOST_OPS, c, &mut total)));
         total
     }
 }
@@ -314,9 +279,7 @@ pub unsafe extern "C" fn sift_cur_count(c: *mut SiftCur) -> u64 {
 pub unsafe extern "C" fn sift_tids(c: *mut SiftCur, out: *mut u64) -> usize {
     unsafe {
         let mut n = 0usize;
-        cur_call(|eb| {
-            crate::guard::run_ffi(eb, || sift_rs_cur_tids(&CUR_HOST_OPS, c, out, &mut n))
-        });
+        cur_call(|eb| crate::guard::run_ffi(eb, || sift_rs_cur_tids(&CUR_HOST_OPS, c, out, &mut n)));
         n
     }
 }

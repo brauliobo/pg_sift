@@ -1,9 +1,8 @@
 use super::string_lowering::{CSiftAggVexprFull, finish_vexpr_out, host_alloc_in, str_const_datum};
 use super::{
-    CSiftAggInCol, CSiftAggInMask, CSiftAggInput, PG_BOOLOID, PG_JSONBOID, PG_NUMERICOID,
-    PG_TEXTOID, PG_VARCHAROID, SIFT_AGG_MAX_MASKS, VxInspect, cstr_opt, input_add_inner,
-    vx_case_when_nth, vx_input_holds, vx_inspect, vx_list_nth, vx_numeric_copy, vx_numeric_scale,
-    vx_param_eval, vx_qual_prepass, vx_text_const,
+    CSiftAggInCol, CSiftAggInMask, CSiftAggInput, PG_BOOLOID, PG_JSONBOID, PG_NUMERICOID, PG_TEXTOID, PG_VARCHAROID,
+    SIFT_AGG_MAX_MASKS, VxInspect, cstr_opt, input_add_inner, vx_case_when_nth, vx_input_holds, vx_inspect,
+    vx_list_nth, vx_numeric_copy, vx_numeric_scale, vx_param_eval, vx_qual_prepass, vx_text_const,
 };
 use crate::c::sift_host_limit_get;
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
@@ -14,16 +13,15 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_NONE, SAGG_C_TEXT, SIFT_AGG_SCALE_DATUM, SVEC_BOOL,
-    SVEC_DATUM, SVEC_I64, SVEC_STRVIEW, agg_class_of, decode_const_datum, domain_of, input_col,
-    plan_value_vec, pow10_for_scale,
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_NONE, SAGG_C_TEXT, SIFT_AGG_SCALE_DATUM, SVEC_BOOL, SVEC_DATUM, SVEC_I64,
+    SVEC_STRVIEW, agg_class_of, decode_const_datum, domain_of, input_col, plan_value_vec, pow10_for_scale,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, SIFT_VEXPR_MAX_ARGS};
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_agg_exec::consts::{
-    SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_COALESCE, SVX_COL, SVX_IS_NOT_NULL, SVX_IS_NULL,
-    SVX_MASK_IN, SVX_NOT, SVX_OR,
+    SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_COALESCE, SVX_COL, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN, SVX_NOT,
+    SVX_OR,
 };
 const VX_TAG_RESTRICTINFO: c_int = 1;
 const VX_TAG_VAR: c_int = 2;
@@ -53,16 +51,14 @@ pub struct ConvCtx {
 }
 impl ConvCtx {
     pub fn alloc_node(&mut self, kind: u32, vtype: u32) -> Result<*mut CSiftVexprNode, SiftError> {
-        let n =
-            host_alloc_in(self.cxt, size_of::<CSiftVexprNode>(), 0, true)?.cast::<CSiftVexprNode>();
+        let n = host_alloc_in(self.cxt, size_of::<CSiftVexprNode>(), 0, true)?.cast::<CSiftVexprNode>();
         let nr = unsafe { &mut *n };
         nr.kind = kind;
         nr.r#type = vtype;
         Ok(n)
     }
     fn limit_args(&mut self) -> Result<usize, SiftError> {
-        let lim =
-            unsafe { sift_host_limit_get(c"vexpr_args".as_ptr(), SIFT_VEXPR_MAX_ARGS as i64) };
+        let lim = unsafe { sift_host_limit_get(c"vexpr_args".as_ptr(), SIFT_VEXPR_MAX_ARGS as i64) };
         Ok((lim.max(0) as usize).min(SIFT_VEXPR_MAX_ARGS))
     }
     pub fn node_args(
@@ -105,22 +101,14 @@ impl ConvCtx {
     ) -> Result<*const sift_abi::PgNode, SiftError> {
         vx_list_nth(list, idx)
     }
-    fn mask_node(
-        &mut self,
-        attno: i16,
-        key: *const c_char,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn mask_node(&mut self, attno: i16, key: *const c_char) -> Result<*mut CSiftVexprNode, SiftError> {
         unsafe {
             let inp = &mut *self.input;
             let i = input_col(inp.is_table, inp.nkeys, &inp.keys, attno);
             if i < 0 {
                 return Ok(ptr::null_mut());
             }
-            let cls = if key.is_null() {
-                SAGG_C_BOOL
-            } else {
-                SAGG_C_NONE
-            };
+            let cls = if key.is_null() { SAGG_C_BOOL } else { SAGG_C_NONE };
             if !vx_input_holds(self.input.cast(), i + 1, cls)? {
                 return Ok(ptr::null_mut());
             }
@@ -145,10 +133,7 @@ impl ConvCtx {
                     sift_pg_base::guard::copy_opt(key, dst, klen);
                     dst
                 };
-                inp.mask[m] = CSiftAggInMask {
-                    attno: (i + 1) as i16,
-                    key: dup,
-                };
+                inp.mask[m] = CSiftAggInMask { attno: (i + 1) as i16, key: dup };
                 inp.nmasks += 1;
             }
             let n = self.alloc_node(SVX_MASK_IN, SVEC_BOOL)?;
@@ -156,11 +141,7 @@ impl ConvCtx {
             Ok(n)
         }
     }
-    pub fn numeric_datum(
-        &mut self,
-        value: u64,
-        isnull: bool,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
+    pub fn numeric_datum(&mut self, value: u64, isnull: bool) -> Result<*mut CSiftVexprNode, SiftError> {
         let n = self.alloc_node(if isnull { SVX_NULL } else { SVX_CONST }, SVEC_DATUM)?;
         if !isnull {
             let copied = vx_numeric_copy(self.keep, value)?;
@@ -168,12 +149,7 @@ impl ConvCtx {
         }
         Ok(n)
     }
-    fn numeric_const(
-        &mut self,
-        value: u64,
-        isnull: bool,
-        typmod: i32,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn numeric_const(&mut self, value: u64, isnull: bool, typmod: i32) -> Result<*mut CSiftVexprNode, SiftError> {
         if isnull {
             let Some((vtype, _, scale)) = agg_vec_type_decode(PG_NUMERICOID, typmod) else {
                 return self.numeric_datum(value, true);
@@ -243,14 +219,8 @@ impl ConvCtx {
             Ok(n)
         }
     }
-    fn param_node(
-        &mut self,
-        p: *const sift_abi::PgNode,
-        info: &VxInspect,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
-        let (found, isnull, val) = vx_param_eval(p, self.params.cast(), unsafe {
-            (*self.input).estate.cast()
-        })?;
+    fn param_node(&mut self, p: *const sift_abi::PgNode, info: &VxInspect) -> Result<*mut CSiftVexprNode, SiftError> {
+        let (found, isnull, val) = vx_param_eval(p, self.params.cast(), unsafe { (*self.input).estate.cast() })?;
         if !found {
             return Ok(ptr::null_mut());
         }
@@ -276,13 +246,7 @@ impl ConvCtx {
             input_add_inner(
                 self.input,
                 varattno,
-                CSiftAggInCol {
-                    typid: base_oid,
-                    r#type: vtype,
-                    prec: prec as u8,
-                    scale,
-                    ..CSiftAggInCol::default()
-                },
+                CSiftAggInCol { typid: base_oid, r#type: vtype, prec: prec as u8, scale, ..CSiftAggInCol::default() },
                 agg_class_of(base_oid),
             )?
         } else {
@@ -292,11 +256,7 @@ impl ConvCtx {
             slot = input_add_inner(
                 self.input,
                 varattno,
-                CSiftAggInCol {
-                    typid: base_oid,
-                    r#type: SVEC_STRVIEW,
-                    ..CSiftAggInCol::default()
-                },
+                CSiftAggInCol { typid: base_oid, r#type: SVEC_STRVIEW, ..CSiftAggInCol::default() },
                 SAGG_C_TEXT,
             )?;
         }
@@ -388,10 +348,8 @@ impl ConvCtx {
             VX_TAG_FUNC => self.func_node(e, &info),
             VX_TAG_BOOL => {
                 let mut acc: *mut CSiftVexprNode = ptr::null_mut();
-                for arg in unsafe {
-                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(info.args.cast())
-                }
-                .take(info.detail.max(0) as usize)
+                for arg in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(info.args.cast()) }
+                    .take(info.detail.max(0) as usize)
                 {
                     let x = self.conv(arg.cast_const())?;
                     if !Self::is_bool(x) {
@@ -403,12 +361,7 @@ impl ConvCtx {
                     acc = if acc.is_null() {
                         x
                     } else {
-                        self.node_args2(
-                            if info.typid == 0 { SVX_AND } else { SVX_OR },
-                            SVEC_BOOL,
-                            acc,
-                            x,
-                        )?
+                        self.node_args2(if info.typid == 0 { SVX_AND } else { SVX_OR }, SVEC_BOOL, acc, x)?
                     };
                     if acc.is_null() {
                         return Ok(ptr::null_mut());
@@ -424,24 +377,12 @@ impl ConvCtx {
                 if a.is_null() {
                     return Ok(ptr::null_mut());
                 }
-                self.node_args(
-                    if info.catalog {
-                        SVX_IS_NULL
-                    } else {
-                        SVX_IS_NOT_NULL
-                    },
-                    SVEC_BOOL,
-                    &[a],
-                )
+                self.node_args(if info.catalog { SVX_IS_NULL } else { SVX_IS_NOT_NULL }, SVEC_BOOL, &[a])
             }
             VX_TAG_CASE => {
                 let nwhens = info.detail;
                 let max_args = self.limit_args()?;
-                let arg = if info.arg.is_null() {
-                    ptr::null_mut()
-                } else {
-                    self.conv(info.arg.cast_const().cast())?
-                };
+                let arg = if info.arg.is_null() { ptr::null_mut() } else { self.conv(info.arg.cast_const().cast())? };
                 if (!info.arg.is_null() && arg.is_null()) || (2 * nwhens + 1) as usize > max_args {
                     return Ok(ptr::null_mut());
                 }
@@ -462,11 +403,7 @@ impl ConvCtx {
                 if !info.fallback.is_null() {
                     args.push(self.conv(info.fallback.cast_const().cast())?);
                 }
-                let rty = if args.len() > 1 && !args[1].is_null() {
-                    unsafe { (*args[1]).r#type }
-                } else {
-                    SVEC_I64
-                };
+                let rty = if args.len() > 1 && !args[1].is_null() { unsafe { (*args[1]).r#type } } else { SVEC_I64 };
                 let r = self.node_args(SVX_CASE, rty, &args)?;
                 if !r.is_null() {
                     let rr = unsafe { &mut *r };
@@ -481,31 +418,19 @@ impl ConvCtx {
                     return Ok(ptr::null_mut());
                 }
                 let mut args = Vec::with_capacity(n as usize);
-                for a in unsafe {
-                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(info.args.cast())
-                }
-                .take(n as usize)
+                for a in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(info.args.cast()) }
+                    .take(n as usize)
                 {
                     args.push(self.conv(a.cast_const())?);
                 }
-                let rty = if !args[0].is_null() {
-                    unsafe { (*args[0]).r#type }
-                } else {
-                    SVEC_I64
-                };
+                let rty = if !args[0].is_null() { unsafe { (*args[0]).r#type } } else { SVEC_I64 };
                 self.node_args(SVX_COALESCE, rty, &args)
             }
             _ => Ok(ptr::null_mut()),
         }
     }
     fn finish(self, root: *mut CSiftVexprNode, require_bool: bool) -> Result<bool, SiftError> {
-        let ok = finish_vexpr_out(
-            self.out.cast(),
-            root.cast_const(),
-            self.zone,
-            self.has_insets,
-            require_bool,
-        );
+        let ok = finish_vexpr_out(self.out.cast(), root.cast_const(), self.zone, self.has_insets, require_bool);
         unsafe { sift_r3_mcxt_delete(self.cxt) };
         Ok(ok)
     }
@@ -518,18 +443,9 @@ fn start_ctx(
     out: *mut CSiftAggVexprFull,
 ) -> Result<ConvCtx, SiftError> {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(
-            out.cast::<u8>(),
-            core::mem::size_of::<CSiftAggVexprFull>(),
-        )
-        .fill(0);
+        sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), core::mem::size_of::<CSiftAggVexprFull>()).fill(0);
         let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_host_pg_mcxt_create_small(
-                ptr::null_mut(),
-                c"sift agg vexpr nodes".as_ptr(),
-                output,
-                eb,
-            )
+            sift_host_pg_mcxt_create_small(ptr::null_mut(), c"sift agg vexpr nodes".as_ptr(), output, eb)
         })?;
         Ok(ConvCtx {
             cxt,
@@ -575,17 +491,11 @@ pub fn compile_quals(
         let mut ctx = start_ctx(keep, relid, params, input, out.cast())?;
         let mut root: *mut CSiftVexprNode = ptr::null_mut();
         let loop_res = (|| -> Result<Option<bool>, SiftError> {
-            for clause in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(clauses.cast())
-                .take(nclauses.max(0) as usize)
+            for clause in
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(clauses.cast()).take(nclauses.max(0) as usize)
             {
-                if vx_qual_prepass(
-                    keep.cast(),
-                    clause.cast(),
-                    params.cast(),
-                    out.cast(),
-                    relid,
-                    input as usize as u64,
-                )? {
+                if vx_qual_prepass(keep.cast(), clause.cast(), params.cast(), out.cast(), relid, input as usize as u64)?
+                {
                     ctx.has_insets = true;
                     continue;
                 }

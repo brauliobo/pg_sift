@@ -1,16 +1,6 @@
 use super::*;
 request!(
-    Paths {
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        arg3: Ptr,
-        arg4: Ptr,
-        arg5: Ptr,
-        arg6: Ptr,
-        arg7: Ptr,
-        index0: i32
-    } | a,
+    Paths { arg0: Ptr, arg1: Ptr, arg2: Ptr, arg3: Ptr, arg4: Ptr, arg5: Ptr, arg6: Ptr, arg7: Ptr, index0: i32 } | a,
     _err | sift_ca_paths(
         (&raw mut a.arg0).cast(),
         (&raw mut a.arg1).cast(),
@@ -26,13 +16,7 @@ request!(
 pub fn ownership(root: Ptr, idx: i32) -> Result<bool, SiftError> {
     let (mut f0, mut f1) = (false, false);
     unsafe {
-        sift_pg_base::host_result!(sift_ca_ownership(
-            &raw mut f0,
-            &raw mut f1,
-            root.cast(),
-            idx,
-            idx
-        ))?;
+        sift_pg_base::host_result!(sift_ca_ownership(&raw mut f0, &raw mut f1, root.cast(), idx, idx))?;
     }
     Ok(f1)
 }
@@ -109,15 +93,7 @@ pub fn first_plan(best: Ptr, tlist: Ptr, cplans: Ptr) -> Result<Ptr, SiftError> 
     Ok(out)
 }
 pub fn sortref(index0: i32, arg0: Ptr, arg1: Ptr, arg2: Ptr) -> Result<Sortref, SiftError> {
-    Sortref {
-        oid0: 3,
-        index0,
-        arg0,
-        arg1,
-        arg2,
-        ..Default::default()
-    }
-    .run()
+    Sortref { oid0: 3, index0, arg0, arg1, arg2, ..Default::default() }.run()
 }
 request!(
     Sortref {
@@ -162,12 +138,7 @@ pub fn gather(flag0: bool, mut rows: f64, root: Ptr, rel: Ptr, sub: Ptr) -> Resu
     }
     Ok(out)
 }
-pub fn slot_meta(
-    mut a0: Ptr,
-    mut a1: Ptr,
-    mut a2: Ptr,
-    mut a3: Ptr,
-) -> Result<(Ptr, Ptr, Ptr), SiftError> {
+pub fn slot_meta(mut a0: Ptr, mut a1: Ptr, mut a2: Ptr, mut a3: Ptr) -> Result<(Ptr, Ptr, Ptr), SiftError> {
     let (mut a4, mut a5, mut a6) = (NULL, NULL, NULL);
     let (in1, in2, in3) = (a1, a2, a3);
     sift_pg_base::guard::call_host(|_| unsafe {
@@ -189,23 +160,11 @@ pub fn slot_meta(
 pub fn scan_slot(flag0: bool, arg0: Ptr, index0: i32) -> Result<Ptr, SiftError> {
     let mut out = NULL;
     unsafe {
-        sift_pg_base::host_result!(sift_ca_scan(
-            flag0,
-            arg0.cast(),
-            (&raw mut out).cast(),
-            index0
-        ))?;
+        sift_pg_base::host_result!(sift_ca_scan(flag0, arg0.cast(), (&raw mut out).cast(), index0))?;
     }
     Ok(out)
 }
-pub fn rescan_op(
-    num0: i64,
-    a0: Ptr,
-    a1: Ptr,
-    a2: Ptr,
-    idx0: i32,
-    val0: u64,
-) -> Result<Ptr, SiftError> {
+pub fn rescan_op(num0: i64, a0: Ptr, a1: Ptr, a2: Ptr, idx0: i32, val0: u64) -> Result<Ptr, SiftError> {
     let (mut f0, mut a3) = (false, NULL);
     unsafe {
         sift_pg_base::host_result!(sift_ca_rescan(
@@ -226,14 +185,7 @@ pub fn query_limit(q: Ptr) -> Result<u64, SiftError> {
     unsafe { sift_pg_base::host_result!(sift_ca_limit(q.cast(), &raw mut v))? };
     Ok(v)
 }
-pub fn window_clause(
-    f0: bool,
-    f1: bool,
-    a0: Ptr,
-    a1: Ptr,
-    oid1: u32,
-    oid3: u32,
-) -> Result<(Ptr, u32), SiftError> {
+pub fn window_clause(f0: bool, f1: bool, a0: Ptr, a1: Ptr, oid1: u32, oid3: u32) -> Result<(Ptr, u32), SiftError> {
     let (mut a2, mut oid2) = (NULL, 0u32);
     unsafe {
         sift_pg_base::host_result!(sift_ca_window_clause(
@@ -260,15 +212,7 @@ pub fn int_const(val: i32) -> Result<Ptr, SiftError> {
     Ok(out)
 }
 pub fn subquery(drop_bounds: bool, q: Ptr, rte: Ptr, sub: Ptr, keep: Ptr) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_subquery(
-            drop_bounds,
-            q.cast(),
-            rte.cast(),
-            sub.cast(),
-            keep.cast()
-        ))
-    }
+    unsafe { sift_pg_base::host_result!(sift_ca_subquery(drop_bounds, q.cast(), rte.cast(), sub.cast(), keep.cast())) }
 }
 pub fn set_distinct(q: Ptr, sort: Ptr, npart: i32) -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(sift_ca_distinct(q.cast(), sort.cast(), npart)) }
@@ -281,14 +225,7 @@ pub fn row_expr(args: Ptr) -> Result<Ptr, SiftError> {
 pub fn subscript(expr: Ptr, cut_n: i32, arr_t: u32, et: u32, ec: u32) -> Result<Ptr, SiftError> {
     let mut out = NULL;
     unsafe {
-        sift_pg_base::host_result!(sift_ca_subscript(
-            expr.cast(),
-            (&raw mut out).cast(),
-            cut_n,
-            arr_t,
-            et,
-            ec
-        ))?;
+        sift_pg_base::host_result!(sift_ca_subscript(expr.cast(), (&raw mut out).cast(), cut_n, arr_t, et, ec))?;
     }
     Ok(out)
 }
@@ -327,12 +264,7 @@ pub fn entry_op(
     }
     Ok(a3)
 }
-pub fn build_group_subquery(
-    sub: Ptr,
-    gtlist: Ptr,
-    arr_col: Ptr,
-    part: Ptr,
-) -> Result<Ptr, SiftError> {
+pub fn build_group_subquery(sub: Ptr, gtlist: Ptr, arr_col: Ptr, part: Ptr) -> Result<Ptr, SiftError> {
     let mut out = NULL;
     unsafe {
         sift_pg_base::host_result!(sift_ca_build_group_subquery(
@@ -402,28 +334,12 @@ pub fn unwrap_te(te: Ptr) -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(sift_ca_unwrap(te.cast())) }
 }
 pub fn fold(g: Ptr, a1: Ptr, a2: Ptr, a3: Ptr, idx: i32, oid1: u32) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_fold(
-            g.cast(),
-            a1.cast(),
-            a2.cast(),
-            a3.cast(),
-            idx,
-            oid1
-        ))
-    }
+    unsafe { sift_pg_base::host_result!(sift_ca_fold(g.cast(), a1.cast(), a2.cast(), a3.cast(), idx, oid1)) }
 }
 pub fn overflow(f0: bool, f2: bool, g: Ptr, set: Ptr, ht: Ptr) -> Result<bool, SiftError> {
     let mut f1 = false;
     unsafe {
-        sift_pg_base::host_result!(sift_ca_overflow(
-            f0,
-            &raw mut f1,
-            f2,
-            g.cast(),
-            set.cast(),
-            ht
-        ))?;
+        sift_pg_base::host_result!(sift_ca_overflow(f0, &raw mut f1, f2, g.cast(), set.cast(), ht))?;
     }
     Ok(f1)
 }

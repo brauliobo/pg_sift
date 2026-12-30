@@ -3,10 +3,9 @@ use crate::core::wide::SiftW128C;
 use crate::pagg::build::{build_cube_vecs, build_excepts_vecs};
 use crate::pagg::read::{decode_cube_owned, need_meas_idx, read_dir};
 use crate::pagg::types::{
-    PAGG_MAX_TUPLES, PAGG_MEASLEN, Rd, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS,
-    SIFT_PAGG_KEYGROUP_CAL_GROUPS, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS,
-    SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SiftCHistDimC, SiftCPaggRollupC, SiftCPaggSpecC,
-    SiftCRollupC, SiftCRollupNeedC,
+    PAGG_MAX_TUPLES, PAGG_MEASLEN, Rd, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_KEYGROUP_CAL_GROUPS,
+    SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS, SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS,
+    SiftCHistDimC, SiftCPaggRollupC, SiftCPaggSpecC, SiftCRollupC, SiftCRollupNeedC,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
@@ -43,12 +42,7 @@ fn read_rollup_head(s: F1SchemaView<'_>, rd: &mut Rd<'_>) -> Option<OwnedRollupH
     rd.measlen = measlen;
     let nmeas = usize::from(raw_nm & !PAGG_MEASLEN);
     let nt = rd.get_u() as u32;
-    if ndims == 0
-        || ndims > SIFT_PAGG_MAX_RDIMS
-        || nmeas > SIFT_PAGG_MAX_MEAS
-        || nt == 0
-        || nt > PAGG_MAX_TUPLES
-    {
+    if ndims == 0 || ndims > SIFT_PAGG_MAX_RDIMS || nmeas > SIFT_PAGG_MAX_MEAS || nt == 0 || nt > PAGG_MAX_TUPLES {
         return None;
     }
     let mut dims = Vec::with_capacity(ndims);
@@ -65,11 +59,7 @@ fn read_rollup_head(s: F1SchemaView<'_>, rd: &mut Rd<'_>) -> Option<OwnedRollupH
         list = parent;
         dims.push(l as i16);
     }
-    let max_nt = if list < 0 {
-        SIFT_PAGG_ROWS_CELLS
-    } else {
-        SIFT_PAGG_ROLLUP_TUPLES
-    };
+    let max_nt = if list < 0 { SIFT_PAGG_ROWS_CELLS } else { SIFT_PAGG_ROLLUP_TUPLES };
     if nt > max_nt {
         return None;
     }
@@ -85,13 +75,7 @@ fn read_rollup_head(s: F1SchemaView<'_>, rd: &mut Rd<'_>) -> Option<OwnedRollupH
         }
         meas.push(l as i16);
     }
-    Some(OwnedRollupHead {
-        list,
-        nt,
-        measlen,
-        dims,
-        meas,
-    })
+    Some(OwnedRollupHead { list, nt, measlen, dims, meas })
 }
 fn validate_rollup_owned(s: F1SchemaView<'_>, blob: &[u8]) -> Option<OwnedRollupHead> {
     let mut rd = Rd::new(blob);
@@ -228,8 +212,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         let Some(head) = read_rollup_head(sv, &mut rd) else {
             return false;
         };
-        let (list, nt_u32, measlen, dims, meas) =
-            (head.list, head.nt, head.measlen, head.dims, head.meas);
+        let (list, nt_u32, measlen, dims, meas) = (head.list, head.nt, head.measlen, head.dims, head.meas);
         let nt = nt_u32 as usize;
         rr.list = list;
         rr.ntuples = nt_u32;
@@ -357,18 +340,13 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                         return false;
                     }
                     rr.sumf[m] = sf_ptr;
-                    sift_pg_base::guard::copy_opt(
-                        rd.data.as_ptr().add(rd.pos),
-                        sf_ptr.cast::<u8>(),
-                        nt * 8,
-                    );
+                    sift_pg_base::guard::copy_opt(rd.data.as_ptr().add(rd.pos), sf_ptr.cast::<u8>(), nt * 8);
                 }
                 rd.pos += nt * 8;
             } else if !want_sums {
                 rd.skip_u(nt_u32);
             } else {
-                let sptr =
-                    host_alloc(mcxt, nt * size_of::<SiftW128C>(), 8, false).cast::<SiftW128C>();
+                let sptr = host_alloc(mcxt, nt * size_of::<SiftW128C>(), 8, false).cast::<SiftW128C>();
                 if sptr.is_null() {
                     return false;
                 }
@@ -401,8 +379,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 rr.minf[m] = mn;
                 rr.maxf[m] = mx;
             } else {
-                let Some((mn, mx)) =
-                    read_minmax_pair::<i64, _>(&mut rd, mcxt, rr.nn[m], nt, |r| Some(r.get_zz()))
+                let Some((mn, mx)) = read_minmax_pair::<i64, _>(&mut rd, mcxt, rr.nn[m], nt, |r| Some(r.get_zz()))
                 else {
                     return false;
                 };
@@ -452,9 +429,7 @@ pub unsafe fn sift_cpagg_rollup_decode(
     mcxt: *mut HostMemCtx,
     r: *mut SiftCRollupC,
 ) -> bool {
-    unsafe {
-        sift_cpagg_rollup_decode_need(s, opt_slice(blob, len as usize), len, mcxt, ptr::null(), r)
-    }
+    unsafe { sift_cpagg_rollup_decode_need(s, opt_slice(blob, len as usize), len, mcxt, ptr::null(), r) }
 }
 pub unsafe fn sift_cpagg_rollup_dim(
     _s: *const SiftColSchema,
@@ -499,8 +474,7 @@ pub unsafe fn sift_cpagg_rollup_dim(
             o.meas[m] = rr.meas[m];
             o.nn[m] = host_alloc(mcxt, nt * size_of::<u32>(), 4, true).cast::<u32>();
             if !rr.sum[m].is_null() {
-                o.sum[m] =
-                    host_alloc(mcxt, nt * size_of::<SiftW128C>(), 8, true).cast::<SiftW128C>();
+                o.sum[m] = host_alloc(mcxt, nt * size_of::<SiftW128C>(), 8, true).cast::<SiftW128C>();
             } else {
                 o.sumf[m] = host_alloc(mcxt, nt * size_of::<f64>(), 8, true).cast::<f64>();
             }
@@ -544,12 +518,7 @@ pub unsafe fn sift_cpagg_rollup_dim(
         true
     }
 }
-pub(crate) fn leaves_inner(
-    s: F1SchemaView<'_>,
-    blob: &[u8],
-    eblob: &[u8],
-    need: &mut [bool],
-) -> bool {
+pub(crate) fn leaves_inner(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], need: &mut [bool]) -> bool {
     if !blob.is_empty() {
         let Some(dims) = decode_cube_owned(s, blob) else {
             return false;
@@ -586,14 +555,7 @@ pub(crate) fn leaves_inner(
     }
     true
 }
-pub unsafe fn sift_cpagg_leaves(
-    s: *const SiftColSchema,
-    blob: &[u8],
-
-    eblob: &[u8],
-
-    need: *mut bool,
-) -> bool {
+pub unsafe fn sift_cpagg_leaves(s: *const SiftColSchema, blob: &[u8], eblob: &[u8], need: *mut bool) -> bool {
     unsafe {
         if s.is_null() || need.is_null() {
             return false;
@@ -606,12 +568,7 @@ pub unsafe fn sift_cpagg_leaves(
         leaves_inner(sv, cb, eb, ns)
     }
 }
-fn spec_of_blobs(
-    s: F1SchemaView<'_>,
-    blob: &[u8],
-    eblob: &[u8],
-    format: i32,
-) -> Option<SiftCPaggSpecC> {
+fn spec_of_blobs(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], format: i32) -> Option<SiftCPaggSpecC> {
     let mut spec: SiftCPaggSpecC = sift_pg_base::zero::FromZeros::new_zeroed();
     spec.fixed = true;
     spec.rfixed = true;
@@ -682,10 +639,8 @@ where
     F: FnMut(&mut Rd<'_>) -> Option<T>,
 {
     unsafe {
-        let mn_ptr =
-            host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
-        let mx_ptr =
-            host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
+        let mn_ptr = host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
+        let mx_ptr = host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
         if mn_ptr.is_null() || mx_ptr.is_null() {
             return None;
         }
@@ -703,13 +658,7 @@ where
         Some((mn_ptr, mx_ptr))
     }
 }
-type CheckCtx<'a> = (
-    F1SchemaView<'a>,
-    &'a [SiftCPaggColC],
-    &'a [u8],
-    &'a [u8],
-    SiftCPaggSpecC,
-);
+type CheckCtx<'a> = (F1SchemaView<'a>, &'a [SiftCPaggColC], &'a [u8], &'a [u8], SiftCPaggSpecC);
 unsafe fn open_check_ctx<'a>(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
@@ -725,10 +674,7 @@ unsafe fn open_check_ctx<'a>(
             return None;
         }
         let cslice = crate::guard::opt_slice(cols, sv.ncols());
-        let (cb, eb) = (
-            crate::guard::opt_slice(blob, len as usize),
-            crate::guard::opt_slice(eblob, elen as usize),
-        );
+        let (cb, eb) = (crate::guard::opt_slice(blob, len as usize), crate::guard::opt_slice(eblob, elen as usize));
         let spec = spec_of_blobs(sv, cb, eb, format)?;
         Some((sv, cslice, cb, eb, spec))
     }
@@ -750,13 +696,10 @@ pub unsafe fn sift_cpagg_cube_like(
         if s.is_null() || cols.is_null() || out.is_null() {
             return false;
         }
-        let Some((sr, cslice, cb, eb, spec)) =
-            open_check_ctx(s, cols, blob, len, eblob, elen, format)
-        else {
+        let Some((sr, cslice, cb, eb, spec)) = open_check_ctx(s, cols, blob, len, eblob, elen, format) else {
             return false;
         };
-        let (again, eagain) =
-            build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0 && !eout.is_null());
+        let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0 && !eout.is_null());
         if !again.is_empty() {
             let _ = si_append(out.cast(), &again);
         }
@@ -778,9 +721,7 @@ pub unsafe fn sift_cpagg_check(
     elen: u32,
     format: c_int,
 ) -> bool {
-    let Some((sr, cslice, cb, eb, spec)) =
-        (unsafe { open_check_ctx(s, cols, blob, len, eblob, elen, format) })
-    else {
+    let Some((sr, cslice, cb, eb, spec)) = (unsafe { open_check_ctx(s, cols, blob, len, eblob, elen, format) }) else {
         return false;
     };
     let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0);
@@ -809,15 +750,11 @@ pub unsafe fn sift_cpagg_check_excepts(
         if xblob.is_null() {
             return false;
         }
-        let Some((sr, cslice, cb, eb, spec)) =
-            open_check_ctx(s, cols, blob, len, eblob, elen, format)
-        else {
+        let Some((sr, cslice, cb, eb, spec)) = open_check_ctx(s, cols, blob, len, eblob, elen, format) else {
             return false;
         };
-        let (xb, xeb) = (
-            crate::guard::opt_slice(xblob, xlen as usize),
-            crate::guard::opt_slice(xeblob, xelen as usize),
-        );
+        let (xb, xeb) =
+            (crate::guard::opt_slice(xblob, xlen as usize), crate::guard::opt_slice(xeblob, xelen as usize));
         let mut rd = Rd::new(xb);
         let leaf = rd.get_u();
         if rd.bad || leaf >= (sr.ncols() as u64) {

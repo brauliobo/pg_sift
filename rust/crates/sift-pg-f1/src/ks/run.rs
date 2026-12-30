@@ -2,9 +2,7 @@ use crate::common::host_out;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_other_err, err_from_buf, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::ks::view::{
-    KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop,
-};
+use crate::ks::view::{KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop};
 use crate::store::types::CSiftSegEntry;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -12,22 +10,15 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::VRunHead;
 use sift_keystore::run_ops::{
-    build_word_slots, collect_epoch_runs, find_run_for_code, probe_word_slots, vrun_head_matches,
-    word_slot_capacity,
+    build_word_slots, collect_epoch_runs, find_run_for_code, probe_word_slots, vrun_head_matches, word_slot_capacity,
 };
 use sift_keystore::view::RunKey;
 use sift_pg_base::host_result;
-pub(crate) use sift_pg_col::host::types::{
-    CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE,
-};
+pub(crate) use sift_pg_col::host::types::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE};
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
 use crate::host::sift_member_hash_bytes;
 #[inline]
-pub unsafe fn sift_cdict_str(
-    dict: *const sift_abi::handles::SiftCDict,
-    code: u32,
-    len_out: *mut u32,
-) -> *const c_char {
+pub unsafe fn sift_cdict_str(dict: *const sift_abi::handles::SiftCDict, code: u32, len_out: *mut u32) -> *const c_char {
     unsafe { crate::table::col::dict_order::sift_cdict_str(dict.cast(), code, len_out) }
 }
 #[inline]
@@ -41,9 +32,9 @@ fn sift_cache_room(bytes: usize) -> bool {
     st == SiftStatus::Ok && ok
 }
 use crate::col::ks::{
-    sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try,
-    sift_ks_member_hash_bits, sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try,
-    sift_ks_rel_info, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
+    sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try, sift_ks_member_hash_bits,
+    sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try, sift_ks_rel_info, sift_ks_rel_uninitialized_try,
+    sift_ks_repalloc_try,
 };
 pub(crate) use crate::col::ks::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
 use crate::pg::externs::sift_host_pg_mcxt_delete;
@@ -62,12 +53,7 @@ fn rel_key(rel: *mut HostRel, epoch: u64, generation: u64) -> RunKey {
     let (mut oid, mut file) = (0u32, 0u32);
     let mut buf = [0u8; 1];
     unsafe { sift_ks_rel_info(rel, &mut oid, &mut file, buf.as_mut_ptr(), 0) };
-    RunKey {
-        epoch,
-        generation,
-        store_oid: oid,
-        rel_file: file,
-    }
+    RunKey { epoch, generation, store_oid: oid, rel_file: file }
 }
 pub(crate) fn ks_corrupt(rel: *mut HostRel, what: &str) -> sift_host::SiftError {
     corrupt_other_err(format!("scope key store \"{}\": {what}", rel_name(rel)))
@@ -83,19 +69,12 @@ pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftE
     if ks.total != 0 {
         return Ok(false);
     }
-    host_out(false, |output, err| unsafe {
-        sift_ks_rel_uninitialized_try(ks.rel, output, err)
-    })
+    host_out(false, |output, err| unsafe { sift_ks_rel_uninitialized_try(ks.rel, output, err) })
 }
 pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_host::SiftError> {
     unsafe {
         let empty = is_uninitialized(ks)?;
-        let mut snap = CDirSnapView {
-            snap: ptr::null_mut(),
-            segs: ptr::null(),
-            nsegs: 0,
-            version: 0,
-        };
+        let mut snap = CDirSnapView { snap: ptr::null_mut(), segs: ptr::null(), nsegs: 0, version: 0 };
         host_result!(sift_ks_dir_read_try(ks.rel, empty, &mut snap))?;
         if !ks.has_runs || ks.version != snap.version {
             let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
@@ -115,10 +94,7 @@ pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_hos
         Ok(snap)
     }
 }
-pub(crate) fn load_run(
-    ks: &mut RsKeyStore,
-    e: &CSiftSegEntry,
-) -> Result<*mut c_void, sift_host::SiftError> {
+pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         let key = rel_key(ks.rel, ks.epoch, e.generation);
         let cached = ks.get_cached(key);
@@ -131,12 +107,7 @@ pub(crate) fn load_run(
         let mut vhead_bytes = [0u8; VRUN_HEAD_SIZE];
         let mut cdict_hdr = [0u32; CDICT_HEADER_U32S];
         let mut dict = ptr::null_mut();
-        let mut info = CDictInfo {
-            mcxt: ptr::null_mut(),
-            n: 0,
-            stored_order: false,
-            nbytes: 0,
-        };
+        let mut info = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
         let admitted = host_out(false, |output, err| {
             sift_ks_read_run_try(
                 ks.rel,
@@ -156,10 +127,7 @@ pub(crate) fn load_run(
             if !info.mcxt.is_null() {
                 sift_ks_mcxt_delete(info.mcxt);
             }
-            return Err(ks_corrupt(
-                ks.rel,
-                "a run does not match its directory entry",
-            ));
+            return Err(ks_corrupt(ks.rel, "a run does not match its directory entry"));
         }
         if dict.is_null() || info.n != head.n || !info.stored_order {
             if !info.mcxt.is_null() {
@@ -201,9 +169,8 @@ pub unsafe fn sift_rs_ks_open_epoch(
     unsafe {
         let _f = || {
             let mut rel = ptr::null_mut();
-            let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                sift_ks_open_rel_try(store, lock, &mut rel, output, err)
-            })?;
+            let view_cx: *mut HostMemCtx =
+                host_out(ptr::null_mut(), |output, err| sift_ks_open_rel_try(store, lock, &mut rel, output, err))?;
             let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast();
             let mut eb2 = SiftErrBuf::default();
             let st2 = sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2);
@@ -328,12 +295,7 @@ pub unsafe fn sift_rs_ks_word_codes(
                 }
                 let e = ks.runs[i];
                 let d = load_run(ks, &e)?;
-                let mut info = CDictInfo {
-                    mcxt: ptr::null_mut(),
-                    n: 0,
-                    stored_order: false,
-                    nbytes: 0,
-                };
+                let mut info = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
                 sift_ks_cdict_info(d.cast(), &mut info);
                 let cap_slots = word_slot_capacity(info.n);
                 let bytes = cap_slots * size_of::<u32>();
@@ -409,18 +371,10 @@ pub unsafe fn sift_rs_ks_word_codes(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub extern "C" fn sift_rs_ks_run_cache_bytes(
-    cdict_struct_bytes: usize,
-    n_codes: u32,
-    str_bytes: u32,
-) -> usize {
+pub extern "C" fn sift_rs_ks_run_cache_bytes(cdict_struct_bytes: usize, n_codes: u32, str_bytes: u32) -> usize {
     sift_keystore::run_ops::run_cache_estimate_bytes(cdict_struct_bytes, n_codes, str_bytes)
 }
-pub extern "C" fn sift_rs_ks_is_store_rel(
-    relkind: core::ffi::c_char,
-    relam: u32,
-    ks_am: u32,
-) -> bool {
+pub extern "C" fn sift_rs_ks_is_store_rel(relkind: core::ffi::c_char, relam: u32, ks_am: u32) -> bool {
     sift_keystore::run_ops::is_keystore_rel(relkind as u8, relam, ks_am)
 }
 pub unsafe fn sift_rs_ks_name_matches(
@@ -432,11 +386,6 @@ pub unsafe fn sift_rs_ks_name_matches(
     if cand.is_null() || cur_name.is_null() {
         return false;
     }
-    let (a, b) = unsafe {
-        (
-            sift_pg_base::guard::cstr_or_empty(cand),
-            sift_pg_base::guard::cstr_or_empty(cur_name),
-        )
-    };
+    let (a, b) = unsafe { (sift_pg_base::guard::cstr_or_empty(cand), sift_pg_base::guard::cstr_or_empty(cur_name)) };
     sift_keystore::run_ops::store_name_already_matches(was_nsp, target_nsp, a, b)
 }

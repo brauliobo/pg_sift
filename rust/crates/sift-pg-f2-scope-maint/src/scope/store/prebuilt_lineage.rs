@@ -12,16 +12,11 @@ const SIFT_LINEAGE_MAX_EVENTS: u16 = 64;
 const SIFT_LINEAGE_MAX_FOLDED: u32 = 4096;
 use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 const SIFT_LINEAGE_ROW_DELTA: u16 = 2;
-use crate::f2::consts::{
-    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_OVERFLOW,
-};
+use crate::f2::consts::{SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_OVERFLOW};
 use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
 #[cfg(feature = "testing")]
-static FAST_FLIP_STATS: [core::sync::atomic::AtomicI64; 3] =
-    [const { core::sync::atomic::AtomicI64::new(0) }; 3];
-pub use crate::shared::{
-    CSiftLineageEventHdr, CSiftLineageFoldedRow, CSiftLineageLogHdr, CSiftLineagePartRef,
-};
+static FAST_FLIP_STATS: [core::sync::atomic::AtomicI64; 3] = [const { core::sync::atomic::AtomicI64::new(0) }; 3];
+pub use crate::shared::{CSiftLineageEventHdr, CSiftLineageFoldedRow, CSiftLineageLogHdr, CSiftLineagePartRef};
 pub use sift_pg_f2_storage::host::{CSiftLineageEvent, CSiftLineageFoldBuf, CSiftLineageLog};
 const _: () = assert!(size_of::<CSiftLineageLogHdr>() == 16);
 const _: () = assert!(size_of::<CSiftLineageEventHdr>() == 40);
@@ -31,9 +26,8 @@ const _: () = assert!(size_of::<CSiftLineageEvent>() == 96);
 const _: () = assert!(size_of::<CSiftLineageLog>() == 40);
 const _: () = assert!(size_of::<CSiftLineageFoldBuf>() == 40);
 use crate::scope::store::lineage::rt::{
-    sift_f2b_hook_fold_buf_grow, sift_f2b_hook_lineage_abort_run,
-    sift_f2b_hook_lineage_has_folded_run, sift_f2b_hook_lineage_prune_run,
-    sift_f2b_hook_lineage_read_run, sift_f2b_hook_lineage_retired_lossless_run,
+    sift_f2b_hook_fold_buf_grow, sift_f2b_hook_lineage_abort_run, sift_f2b_hook_lineage_has_folded_run,
+    sift_f2b_hook_lineage_prune_run, sift_f2b_hook_lineage_read_run, sift_f2b_hook_lineage_retired_lossless_run,
 };
 /* ---- 1. prebuilt.c ---- */
 #[inline]
@@ -99,17 +93,9 @@ pub(crate) fn sift_rs_f2b_fast_flip_note(spans: i64, bytes: i64) {
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: *mut i64) {
     use core::sync::atomic::Ordering::Relaxed;
     let vals = if reset {
-        [
-            FAST_FLIP_STATS[0].swap(0, Relaxed),
-            FAST_FLIP_STATS[1].swap(0, Relaxed),
-            FAST_FLIP_STATS[2].swap(0, Relaxed),
-        ]
+        [FAST_FLIP_STATS[0].swap(0, Relaxed), FAST_FLIP_STATS[1].swap(0, Relaxed), FAST_FLIP_STATS[2].swap(0, Relaxed)]
     } else {
-        [
-            FAST_FLIP_STATS[0].load(Relaxed),
-            FAST_FLIP_STATS[1].load(Relaxed),
-            FAST_FLIP_STATS[2].load(Relaxed),
-        ]
+        [FAST_FLIP_STATS[0].load(Relaxed), FAST_FLIP_STATS[1].load(Relaxed), FAST_FLIP_STATS[2].load(Relaxed)]
     };
     unsafe {
         *out = vals[0];
@@ -159,13 +145,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
             b.rows = new_rows;
             b.cap = cap;
         }
-        *b.rows.add(b.n as usize) = CSiftLineageFoldedRow {
-            old_gen,
-            tid,
-            old_granule,
-            old_row,
-            flags,
-        };
+        *b.rows.add(b.n as usize) = CSiftLineageFoldedRow { old_gen, tid, old_granule, old_row, flags };
         b.n += 1;
         Ok(())
     }
@@ -202,8 +182,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             return Ok(());
         }
         let nev = usize::from(hdr.nevents);
-        let events =
-            host_palloc(nev * size_of::<CSiftLineageEvent>(), true)? as *mut CSiftLineageEvent;
+        let events = host_palloc(nev * size_of::<CSiftLineageEvent>(), true)? as *mut CSiftLineageEvent;
         let valid_ev_flags = SIFT_LINEAGE_F_PURE
             | SIFT_LINEAGE_F_GRANULE_MAP
             | SIFT_LINEAGE_F_FOLDED_DEL
@@ -219,11 +198,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
                 break;
             }
             let mut eh = CSiftLineageEventHdr::default();
-            sift_pg_base::guard::copy_opt(
-                raw.add(off as usize),
-                &raw mut eh as *mut u8,
-                ev_hdr_sz as usize,
-            );
+            sift_pg_base::guard::copy_opt(raw.add(off as usize), &raw mut eh as *mut u8, ev_hdr_sz as usize);
             off += ev_hdr_sz;
             let nfolded = u32::from(eh.nfolded_del) + u32::from(eh.nfolded_upd);
             if (eh.flags & !valid_ev_flags) != 0
@@ -234,9 +209,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
                 || nfolded > SIFT_LINEAGE_MAX_FOLDED
                 || ((eh.flags & SIFT_LINEAGE_F_PURE) != 0
                     && ((eh.flags
-                        & (SIFT_LINEAGE_F_FOLDED_DEL
-                            | SIFT_LINEAGE_F_FOLDED_DELTA
-                            | SIFT_LINEAGE_F_OVERFLOW))
+                        & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW))
                         != 0
                         || nfolded != 0))
                 || (((eh.flags & SIFT_LINEAGE_F_GRANULE_MAP) != 0) != (eh.nmap != 0))
@@ -258,23 +231,14 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             }
             let old_parts = raw.add(off as usize) as *mut CSiftLineagePartRef;
             off += old_bytes;
-            let new_parts = if eh.nnew > 0 {
-                raw.add(off as usize) as *mut CSiftLineagePartRef
-            } else {
-                ptr::null_mut()
-            };
+            let new_parts =
+                if eh.nnew > 0 { raw.add(off as usize) as *mut CSiftLineagePartRef } else { ptr::null_mut() };
             off += new_bytes;
-            let gran_map = if eh.nmap > 0 {
-                raw.add(off as usize) as *mut CSiftLineageGranMap
-            } else {
-                ptr::null_mut()
-            };
+            let gran_map =
+                if eh.nmap > 0 { raw.add(off as usize) as *mut CSiftLineageGranMap } else { ptr::null_mut() };
             off += map_bytes;
-            let folded = if nfolded > 0 {
-                raw.add(off as usize) as *mut CSiftLineageFoldedRow
-            } else {
-                ptr::null_mut()
-            };
+            let folded =
+                if nfolded > 0 { raw.add(off as usize) as *mut CSiftLineageFoldedRow } else { ptr::null_mut() };
             off += fold_bytes;
             let check_refs = |ptr: *const CSiftLineagePartRef, cnt: u16| -> bool {
                 (0..usize::from(cnt)).all(|j| ptr::read_unaligned(ptr.add(j)).pad == 0)
@@ -305,10 +269,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
                     break;
                 }
             }
-            if !valid
-                || seen_del != u32::from(eh.nfolded_del)
-                || seen_upd != u32::from(eh.nfolded_upd)
-            {
+            if !valid || seen_del != u32::from(eh.nfolded_del) || seen_upd != u32::from(eh.nfolded_upd) {
                 valid = false;
                 break;
             }
@@ -374,9 +335,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
         *folded_out = false;
         return Ok(());
     }
-    unsafe {
-        sift_f2b_hook_lineage_has_folded_run(rel, retired, nretired, deltas_only, rows, folded_out)
-    }
+    unsafe { sift_f2b_hook_lineage_has_folded_run(rel, retired, nretired, deltas_only, rows, folded_out) }
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
     rel: *mut HostRel,
@@ -402,8 +361,6 @@ pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_foreach_summary_run as sift_rs_f2b_foreach_summary,
     sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents,
 };
-pub(crate) unsafe fn sift_rs_f2b_lineage_prune(
-    rel: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_f2b_lineage_prune(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2b_hook_lineage_prune_run(rel) }
 }

@@ -17,15 +17,7 @@ pub unsafe fn sift_r3_pg_live_elem_pag_cell_size(cd: *const CSiftPreaggCubeDesc)
 }
 pub unsafe fn sift_r3_pg_live_elem_walk_group(
     p: *const c_void,
-    cb: unsafe extern "C" fn(
-        u16,
-        u32,
-        bool,
-        u32,
-        u32,
-        *const sift_pg_agg_exec::f2_proj::CSiftCell,
-        *mut c_void,
-    ),
+    cb: unsafe extern "C" fn(u16, u32, bool, u32, u32, *const sift_pg_agg_exec::f2_proj::CSiftCell, *mut c_void),
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
@@ -42,15 +34,7 @@ pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     row: u16,
-    cb: unsafe extern "C" fn(
-        u16,
-        u32,
-        bool,
-        u32,
-        u32,
-        *const sift_pg_agg_exec::f2_proj::CSiftCell,
-        *mut c_void,
-    ),
+    cb: unsafe extern "C" fn(u16, u32, bool, u32, u32, *const sift_pg_agg_exec::f2_proj::CSiftCell, *mut c_void),
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
@@ -74,13 +58,7 @@ pub unsafe fn sift_r3_pg_live_elem_point_str(
     err: *mut SiftErrBuf,
 ) {
     let _ = unsafe {
-        scan::sift_pg_f2scan_granule_point_strs(
-            crate::common::host_arg(v),
-            out.cast(),
-            u32::from(row),
-            leaf,
-            err,
-        )
+        scan::sift_pg_f2scan_granule_point_strs(crate::common::host_arg(v), out.cast(), u32::from(row), leaf, err)
     };
 }
 pub unsafe fn sift_r3_pg_live_elem_point_int(
@@ -140,30 +118,18 @@ unsafe fn live_note_bin(
 }
 fn pag_fact_add_f8_rs(sum: &mut f64, comp: &mut f64, flags: &mut u32, n: u32, v: f64, is_f4: bool) {
     if v.is_nan() {
-        *sum = if (*flags & SIFT_PM_HAS_NAN) != 0 {
-            nan_fold(nan_next_table(), true, is_f4, *sum, v)
-        } else {
-            v
-        };
+        *sum = if (*flags & SIFT_PM_HAS_NAN) != 0 { nan_fold(nan_next_table(), true, is_f4, *sum, v) } else { v };
         *flags |= SIFT_PM_HAS_NAN;
     } else if (*flags & SIFT_PM_HAS_NAN) != 0 {
         return;
     } else if v.is_infinite() {
-        *flags |= if v > 0.0 {
-            SIFT_PM_HAS_PINF
-        } else {
-            SIFT_PM_HAS_NINF
-        };
+        *flags |= if v > 0.0 { SIFT_PM_HAS_PINF } else { SIFT_PM_HAS_NINF };
     } else if (*flags & SIFT_PM_SUM_OVERFLOW) != 0 {
         *sum += v / f64::from(n) - *sum / f64::from(n);
     } else {
         let t = *sum + v;
         if t.is_finite() {
-            *comp += if sum.abs() >= v.abs() {
-                (*sum - t) + v
-            } else {
-                (v - t) + *sum
-            };
+            *comp += if sum.abs() >= v.abs() { (*sum - t) + v } else { (v - t) + *sum };
             *sum = t;
         } else {
             let n1 = f64::from(n - 1);
@@ -207,14 +173,7 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
         if let Some(facts) = facts {
             let i = m as usize;
             facts.count[i] += 1;
-            pag_fact_add_f8_rs(
-                &mut facts.sum[i],
-                &mut facts.comp[i],
-                &mut facts.flags[i],
-                facts.count[i],
-                fv,
-                is_f4,
-            );
+            pag_fact_add_f8_rs(&mut facts.sum[i], &mut facts.comp[i], &mut facts.flags[i], facts.count[i], fv, is_f4);
         }
     }
 }
@@ -269,11 +228,7 @@ pub unsafe fn sift_r3_pg_live_elem_finish_facts(
                 } else if (fl & SIFT_PM_HAS_PINF) != 0 && (fl & SIFT_PM_HAS_NINF) != 0 {
                     f64::INFINITY - f64::INFINITY
                 } else if (fl & (SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF)) != 0 {
-                    if (fl & SIFT_PM_HAS_PINF) != 0 {
-                        f64::INFINITY
-                    } else {
-                        f64::NEG_INFINITY
-                    }
+                    if (fl & SIFT_PM_HAS_PINF) != 0 { f64::INFINITY } else { f64::NEG_INFINITY }
                 } else if (fl & SIFT_PM_SUM_OVERFLOW) != 0 {
                     sum
                 } else {
@@ -282,9 +237,7 @@ pub unsafe fn sift_r3_pg_live_elem_finish_facts(
             } else {
                 facts.integer[m] as f64 / f64::from(cnt)
             };
-            let fpm = &mut *pag_fact_meas(cdr, grp, m as c_int)
-                .cast_mut()
-                .cast::<PreaggMeasure>();
+            let fpm = &mut *pag_fact_meas(cdr, grp, m as c_int).cast_mut().cast::<PreaggMeasure>();
             measure_add_f8_exact(fpm, favg, mk == 3, nan_next_table());
             if usize::from(cdr.bin_meas) == m + 1 {
                 let b = pag_bin_f8(cdr.bin_cut, favg);

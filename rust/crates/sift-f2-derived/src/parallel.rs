@@ -33,12 +33,7 @@ pub struct SiftDerivedDirtyLayout {
 }
 
 #[must_use]
-pub const fn dirty_layout(
-    n: u32,
-    record_cap: u32,
-    ndirty: u32,
-    npriors: u32,
-) -> SiftDerivedDirtyLayout {
+pub const fn dirty_layout(n: u32, record_cap: u32, ndirty: u32, npriors: u32) -> SiftDerivedDirtyLayout {
     let records_off = maxalign(n as u64 * SOURCE_PART_BYTES);
     let ranges_off = records_off + maxalign(record_cap as u64 * RECORD_BYTES);
     let priors_off = ranges_off + maxalign(ndirty as u64 * DIRTY_RANGE_BYTES);
@@ -53,9 +48,7 @@ pub const fn dirty_layout(
 /// Ledger records a dirty-range refresh may emit, when they fit one allocation.
 #[must_use]
 pub fn dirty_record_cap(spans: impl Iterator<Item = (u32, u32)>) -> Option<u32> {
-    let cap: u64 = spans
-        .map(|(first, end)| u64::from(end.saturating_sub(first).max(1)))
-        .sum();
+    let cap: u64 = spans.map(|(first, end)| u64::from(end.saturating_sub(first).max(1))).sum();
     (cap <= MAX_RECORDS).then_some(cap as u32)
 }
 
@@ -95,11 +88,7 @@ pub fn build_shape(
     let batched = spec.preagg && spec.granular && !spec.lookup;
     let independent = spec.preagg && !spec.lookup && !spec.dict_leaves;
     let by_range = independent && n == 1 && first.ngranules >= 2 && first.splittable;
-    let nworkers = requested.min(if by_range {
-        (first.ngranules / 2) as i32
-    } else {
-        n - 1
-    });
+    let nworkers = requested.min(if by_range { (first.ngranules / 2) as i32 } else { n - 1 });
     if nworkers < 1 {
         return None;
     }
@@ -161,11 +150,7 @@ pub struct PartPlanFlags {
 /// Disposition of a source part and the deferral reason it adds.
 #[must_use]
 pub const fn part_disp(p: PartPlanFlags, budget_defer: bool) -> (PartDisp, u16) {
-    let deferred = if p.has_old && p.covered {
-        PartDisp::DeferredCarry
-    } else {
-        PartDisp::DeferredPending
-    };
+    let deferred = if p.has_old && p.covered { PartDisp::DeferredCarry } else { PartDisp::DeferredPending };
     if p.reuse {
         (PartDisp::CleanCarry, 0)
     } else if p.unsettled_carry {
@@ -282,8 +267,7 @@ impl SiftDerivedRefreshScan {
         lineage_left: bool,
         target_gen: u64,
     ) -> (bool, Option<SiftDerivedResumeCursor>) {
-        let more =
-            self.deferred_before || self.deferred_after || self.deferred_target || lineage_left;
+        let more = self.deferred_before || self.deferred_after || self.deferred_target || lineage_left;
         let next = if lineage_left {
             Some((lineage.src_gen, lineage.granule))
         } else if self.deferred_after {
@@ -291,8 +275,7 @@ impl SiftDerivedRefreshScan {
         } else {
             None
         };
-        let cursor =
-            next.map(|(gen_, g)| SiftDerivedResumeCursor::with_target(gen_, g, target_gen));
+        let cursor = next.map(|(gen_, g)| SiftDerivedResumeCursor::with_target(gen_, g, target_gen));
         (more, cursor)
     }
 }
@@ -313,23 +296,12 @@ pub const fn parallel_resume_allowed(by_granule: bool, cursor_granule: u32) -> b
 /// Carried prefix `[0, start)` and active dirty range `[start, ngranules)` for a
 /// mid-part resume, or `None` when serial fallback is required.
 #[must_use]
-pub const fn plan_resume_split(
-    by_granule: bool,
-    cursor_granule: u32,
-    ngranules: u32,
-) -> Option<ResumeSplit> {
+pub const fn plan_resume_split(by_granule: bool, cursor_granule: u32, ngranules: u32) -> Option<ResumeSplit> {
     if !parallel_resume_allowed(by_granule, cursor_granule) {
         return None;
     }
-    let start = if cursor_granule < ngranules {
-        cursor_granule
-    } else {
-        0
-    };
-    Some(ResumeSplit {
-        carried_prefix: (0, start),
-        dirty_range: (start, ngranules),
-    })
+    let start = if cursor_granule < ngranules { cursor_granule } else { 0 };
+    Some(ResumeSplit { carried_prefix: (0, start), dirty_range: (start, ngranules) })
 }
 
 /// Whether a single dirty `part_preagg` (`!by_granule`) part can dispatch via

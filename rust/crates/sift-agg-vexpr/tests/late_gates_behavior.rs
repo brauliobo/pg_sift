@@ -13,11 +13,7 @@ struct Tree(HashMap<PgPtr, (GateKind, Vec<PgPtr>)>);
 
 impl Tree {
     fn holds(&self, n: PgPtr, leaf: PgPtr) -> bool {
-        n == leaf
-            || self
-                .0
-                .get(&n)
-                .is_some_and(|(_, k)| k.iter().any(|&c| self.holds(c, leaf)))
+        n == leaf || self.0.get(&n).is_some_and(|(_, k)| k.iter().any(|&c| self.holds(c, leaf)))
     }
 }
 
@@ -25,11 +21,7 @@ impl LateGateHost for Tree {
     type Err = Infallible;
 
     fn node(&mut self, n: PgPtr) -> Result<GateNode, Infallible> {
-        let (kind, kids) = self
-            .0
-            .get(&n)
-            .cloned()
-            .unwrap_or((GateKind::Other, Vec::new()));
+        let (kind, kids) = self.0.get(&n).cloned().unwrap_or((GateKind::Other, Vec::new()));
         Ok(GateNode { kind, kids })
     }
 
@@ -72,10 +64,8 @@ fn late_reads_refuse_only_behind_a_gate() {
 
 #[test]
 fn a_gate_holds_for_everything_under_it() {
-    let mut tree = Tree(HashMap::from([
-        (1, (GateKind::FirstAlways, vec![HELD, 2])),
-        (2, (GateKind::Other, vec![LATE])),
-    ]));
+    let mut tree =
+        Tree(HashMap::from([(1, (GateKind::FirstAlways, vec![HELD, 2])), (2, (GateKind::Other, vec![LATE]))]));
     let Ok(got) = gates_late(&mut tree, 1);
     assert!(got);
 }

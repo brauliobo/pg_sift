@@ -8,9 +8,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::consts::{SIFT_SBBF_BLOCK_BYTES, SIFT_SIP_HDR_BYTES};
 const MAXALIGN: usize = 8;
 use crate::filter::sip::{CSiftSipProbeState, CSiftSipStats};
-use sift_abi::pg::{
-    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
-};
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 /// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -46,9 +44,7 @@ const _: () = {
     assert!(core::mem::size_of::<CSiftAggBatch>() == 48);
     assert!(core::mem::size_of::<CSiftAggSource>() == 48);
 };
-use crate::filter::sip::{
-    sift_sip_create, sift_sip_finalize, sift_sip_insert_i64, sift_sip_probe_vec_adapt,
-};
+use crate::filter::sip::{sift_sip_create, sift_sip_finalize, sift_sip_insert_i64, sift_sip_probe_vec_adapt};
 pub unsafe fn sift_agg_sip_start(
     cxt: *mut sift_abi::HostMemCtx,
     key_type: u32,
@@ -102,25 +98,14 @@ unsafe extern "C" fn wrap_next(s: *mut CSiftAggSource, out: *mut CSiftAggBatch) 
     unsafe {
         let w = &mut *s.cast::<CSipSource>();
         while ((*w.inner).next)(w.inner, out) {
-            if sift_rs_sip_filter_batch(
-                w.sip,
-                &mut w.ps,
-                out,
-                w.key_slot,
-                w.mask.as_mut_ptr(),
-                w.stats,
-            ) {
+            if sift_rs_sip_filter_batch(w.sip, &mut w.ps, out, w.key_slot, w.mask.as_mut_ptr(), w.stats) {
                 return true;
             }
         }
         false
     }
 }
-unsafe extern "C" fn wrap_skip(
-    s: *mut CSiftAggSource,
-    part_key: *const i64,
-    part_nulls: *const bool,
-) {
+unsafe extern "C" fn wrap_skip(s: *mut CSiftAggSource, part_key: *const i64, part_nulls: *const bool) {
     unsafe {
         let inner = (*s.cast::<CSipSource>()).inner;
         if let Some(f) = (*inner).skip {
@@ -158,14 +143,7 @@ pub unsafe fn sift_rs_agg_sip_wrap(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let raw = sift_host_alloc(
-            cxt,
-            ptr::null_mut(),
-            core::mem::size_of::<CSipSource>(),
-            8,
-            true,
-            err,
-        );
+        let raw = sift_host_alloc(cxt, ptr::null_mut(), core::mem::size_of::<CSipSource>(), 8, true, err);
         if raw.is_null() {
             return SiftStatus::ErrOom;
         }
@@ -278,8 +256,7 @@ pub unsafe fn sift_rs_sip_load_totals(dsm_counters: *const u64, out: *mut CSiftS
 pub fn sift_rs_sip_same_domain(a: u32, b: u32, bytes_eq: bool) -> bool {
     let ints = matches!(a, INT2OID | INT4OID | INT8OID) && matches!(b, INT2OID | INT4OID | INT8OID);
     let texts = matches!(a, TEXTOID | VARCHAROID) && matches!(b, TEXTOID | VARCHAROID);
-    ints || (texts && bytes_eq)
-        || (a == b && matches!(a, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | UUIDOID))
+    ints || (texts && bytes_eq) || (a == b && matches!(a, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | UUIDOID))
 }
 pub unsafe fn sift_rs_sip_kept_share(
     dim_tuples: f64,
@@ -294,11 +271,7 @@ pub unsafe fn sift_rs_sip_kept_share(
     if has_others && osel > 0.0 && dim_tuples > 0.0 {
         osel = osel.max(1.0 / dim_tuples.max(1.0));
     }
-    let share = if osel >= 1.0 {
-        1.0
-    } else {
-        -(per_key * (-osel).ln_1p()).exp_m1()
-    };
+    let share = if osel >= 1.0 { 1.0 } else { -(per_key * (-osel).ln_1p()).exp_m1() };
     unsafe { sift_pg_base::guard::write_opt(top_excess_out, share) };
     kept * share
 }

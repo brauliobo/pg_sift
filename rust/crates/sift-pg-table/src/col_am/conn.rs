@@ -1,7 +1,7 @@
 use crate::common::SIFT_CONN_OK;
 use crate::common::{
-    INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_UNDEFINED_COLUMN,
-    TABLE_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err,
+    INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_UNDEFINED_COLUMN, TABLE_ERR_UNDEFINED_OBJECT, cstr_str,
+    raise_pg_err,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -9,27 +9,23 @@ pub use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::{FormatMajor, SIFT_FORMAT1_MAJOR};
 use sift_col_am::route::{
-    JrnlCoverInfo, ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid,
-    scope_journal_read_stamp, select_serving_index, xid_precedes,
+    JrnlCoverInfo, ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid, scope_journal_read_stamp,
+    select_serving_index, xid_precedes,
 };
 use sift_col_api::{ConnStamp, HostAttrNum, HostRelId};
 use sift_pg_base::host_result;
-pub use sift_pg_col::host::types::{
-    CJrnlCoversInfo, CServingCandInfo, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs,
-};
+pub use sift_pg_col::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs};
 #[inline]
 unsafe fn sift_conn_specs_free(specs: *mut CSiftConnSpecs) {
     unsafe { crate::host::sift_conn_specs_free(specs.cast()) }
 }
 use sift_pg_col::am::connection_journal::{
-    sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try,
-    sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
-    sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,
+    sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try, sift_r3_conn_journal_alter_try,
+    sift_r3_conn_jrnl_changed_try, sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,
     sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try, sift_r3_conn_jrnl_unchanged_try,
     sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try, sift_r3_conn_rel_is_f1_index_try,
-    sift_r3_conn_rel_name_try, sift_r3_conn_resolve_parent_rel_try,
-    sift_r3_conn_route_format1_precheck_try, sift_r3_conn_snap_xmin, sift_r3_conn_specs_try,
-    sift_r3_conn_table_close_nolock_try,
+    sift_r3_conn_rel_name_try, sift_r3_conn_resolve_parent_rel_try, sift_r3_conn_route_format1_precheck_try,
+    sift_r3_conn_snap_xmin, sift_r3_conn_specs_try, sift_r3_conn_table_close_nolock_try,
 };
 pub unsafe fn sift_col_repack_index_oid(name: *const c_char) -> u32 {
     if name.is_null() {
@@ -45,14 +41,9 @@ fn read_stamp(stamp: CSiftConnStamp, snap_xmin: u32) -> CSiftConnStamp {
     }
     from
 }
-pub unsafe fn sift_rs_jrnl_on(
-    index: *mut HostRel,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_jrnl_on(index: *mut HostRel, out: *mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let on = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_conn_jrnl_on_try(index, output, eb)
-        })?;
+        let on = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_conn_jrnl_on_try(index, output, eb))?;
         *out = on;
         Ok(())
     }
@@ -122,23 +113,11 @@ pub unsafe fn sift_rs_scope_journal_read_stamp(
         let xmin = sift_r3_conn_snap_xmin(snap);
         let res = scope_journal_read_stamp(
             is_f1_index,
-            if is_f1_index {
-                FormatMajor::F1
-            } else {
-                FormatMajor::F2
-            },
-            ConnStamp {
-                lineage: s.lineage,
-                xmin: s.xmin,
-                reserved: s.reserved,
-            },
+            if is_f1_index { FormatMajor::F1 } else { FormatMajor::F2 },
+            ConnStamp { lineage: s.lineage, xmin: s.xmin, reserved: s.reserved },
             xmin,
         );
-        *out = CSiftConnStamp {
-            lineage: res.lineage,
-            xmin: res.xmin,
-            reserved: res.reserved,
-        };
+        *out = CSiftConnStamp { lineage: res.lineage, xmin: res.xmin, reserved: res.reserved };
         Ok(())
     }
 }
@@ -152,13 +131,7 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
     unsafe {
         let from = read_stamp(*stamp, sift_r3_conn_snap_xmin(snap));
         let rows = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_r3_conn_jrnl_inserted_rows_try(
-                heap,
-                index,
-                core::ptr::from_ref(&from).cast(),
-                output,
-                eb,
-            )
+            sift_r3_conn_jrnl_inserted_rows_try(heap, index, core::ptr::from_ref(&from).cast(), output, eb)
         })?;
         *out_rows = rows;
         Ok(())
@@ -176,27 +149,10 @@ pub struct SiftRsJrnlChangedArgs {
     pub out_why: *mut c_int,
 }
 pub unsafe fn sift_rs_jrnl_changed(
-    SiftRsJrnlChangedArgs {
-        heap,
-        index,
-        stamp,
-        snap,
-        cap,
-        heap_rows,
-        out_keys,
-        out_why,
-    }: SiftRsJrnlChangedArgs,
+    SiftRsJrnlChangedArgs { heap, index, stamp, snap, cap, heap_rows, out_keys, out_why }: SiftRsJrnlChangedArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let why = sift_r3_conn_jrnl_changed_try(
-            heap,
-            index,
-            stamp.cast(),
-            snap,
-            cap,
-            heap_rows,
-            out_keys,
-        )?;
+        let why = sift_r3_conn_jrnl_changed_try(heap, index, stamp.cast(), snap, cap, heap_rows, out_keys)?;
         *out_why = why;
         Ok(())
     }
@@ -217,11 +173,7 @@ pub unsafe fn sift_rs_jrnl_unchanged(
         Ok(())
     }
 }
-fn serving_index_impl(
-    parent: *mut c_void,
-    key: i16,
-    want_major: u16,
-) -> Result<u32, sift_host::SiftError> {
+fn serving_index_impl(parent: *mut c_void, key: i16, want_major: u16) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let (raw, n) = sift_r3_conn_collect_serving_cands_try(parent.cast(), key)?;
         let mut cands: Vec<ParentIndexCandidate> = Vec::new();
@@ -234,11 +186,7 @@ fn serving_index_impl(
                 let rk = cstr_str(c.track_changes).to_owned();
                 let auto_or_off = rk == "auto" || rk == "ctid" || rk == "off";
                 let f2_ok = if fmt == FormatMajor::F2 {
-                    if auto_or_off {
-                        c.f2_jid_uninspected_ok && c.f2_jid_inspected_ok
-                    } else {
-                        c.f2_jid_inspected_ok
-                    }
+                    if auto_or_off { c.f2_jid_uninspected_ok && c.f2_jid_inspected_ok } else { c.f2_jid_inspected_ok }
                 } else if auto_or_off {
                     c.f2_jid_uninspected_ok
                 } else {
@@ -255,11 +203,7 @@ fn serving_index_impl(
                     is_valid: c.is_valid,
                     is_quarantined: c.is_quarantined,
                     track_changes: rk,
-                    tracked_heap_attno: if c.tracks_key {
-                        Some(HostAttrNum(key))
-                    } else {
-                        None
-                    },
+                    tracked_heap_attno: if c.tracks_key { Some(HostAttrNum(key)) } else { None },
                     covers_key_column: c.covers_key_col,
                     parent_track_deaf: c.parent_track_deaf,
                     f2_journal_id_ok: f2_ok,
@@ -268,13 +212,8 @@ fn serving_index_impl(
             }
             sift_cpg_pfree(raw.cast());
         }
-        let want = if want_major == 0 {
-            None
-        } else {
-            FormatMajor::from_u16(want_major).ok()
-        };
-        Ok(select_serving_index(&cands, HostAttrNum(key), want)
-            .map_or(INVALID_OID, |(oid, _)| oid.0))
+        let want = if want_major == 0 { None } else { FormatMajor::from_u16(want_major).ok() };
+        Ok(select_serving_index(&cands, HostAttrNum(key), want).map_or(INVALID_OID, |(oid, _)| oid.0))
     }
 }
 pub unsafe fn sift_rs_conn_serving_index(
@@ -302,14 +241,9 @@ fn serving_parent_impl(
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let err_kind =
-            sift_r3_conn_resolve_parent_rel_try(heap, index, &*spec, parent_out.cast(), key_out)?;
+        let err_kind = sift_r3_conn_resolve_parent_rel_try(heap, index, &*spec, parent_out.cast(), key_out)?;
         let s = &*spec;
-        let (fk, ptable, pkey) = (
-            cstr_str(s.fk),
-            cstr_str(s.parent_table),
-            cstr_str(s.parent_key),
-        );
+        let (fk, ptable, pkey) = (cstr_str(s.fk), cstr_str(s.parent_table), cstr_str(s.parent_key));
         match err_kind {
             1 => {
                 return Err(raise_pg_err(
@@ -388,9 +322,7 @@ fn route_parent_impl(
                         "connect: index \"{pname}\" is in format major {maj}, and the index that connects to it is built in format major {want_major}"
                     ),
                     None,
-                    Some(
-                        "REINDEX the parent index, then this one: a connection joins two indexes of one format.",
-                    ),
+                    Some("REINDEX the parent index, then this one: a connection joins two indexes of one format."),
                 ));
             }
         }
@@ -428,16 +360,10 @@ pub unsafe fn sift_rs_conn_parents(
             let table_oid = sift_cpg_rel_oid(parent.cast());
             sift_r3_conn_table_close_nolock_try(parent.cast());
             if !refs.iter().any(|r| r.index == pidx) {
-                refs.push(CSiftConnParent {
-                    table: table_oid,
-                    index: pidx,
-                    spec: *spec_ptr,
-                });
+                refs.push(CSiftConnParent { table: table_oid, index: pidx, spec: *spec_ptr });
             }
         }
-        sift_host::sort::sort_by(&mut refs[..], &mut |a, b| {
-            a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index))
-        });
+        sift_host::sort::sort_by(&mut refs[..], &mut |a, b| a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index)));
         for (i, item) in refs.iter().enumerate() {
             out.add(i).write(*item);
         }
@@ -467,9 +393,8 @@ fn any_parent_check(
     check_f1: bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let specs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_conn_specs_try(index, output, eb)
-        })?;
+        let specs =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| sift_r3_conn_specs_try(index, output, eb))?;
         if specs.is_null() {
             return Ok(false);
         }
@@ -520,11 +445,7 @@ pub unsafe fn sift_rs_conn_route_check_parents(
     let _ = any_parent_check(heap, index, major, false)?;
     Ok(())
 }
-pub unsafe fn sift_rs_conn_route_alter(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_conn_route_alter(heap: *mut HostRel, index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let major = sift_r3_conn_format_major_try(index)?;

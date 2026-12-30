@@ -82,20 +82,11 @@ fn order_correlation(p: &mut [Probe]) -> Option<f64> {
         sxx += x * x;
         syy += y * y;
     }
-    if syy == 0.0 {
-        None
-    } else {
-        Some(sxy / (sxx * syy).sqrt())
-    }
+    if syy == 0.0 { None } else { Some(sxy / (sxx * syy).sqrt()) }
 }
 
 /// Computes zone clustering metrics over `zones` (sorted in place by `.order`) plus `nbad` unzoned units.
-pub fn compute_leaf_clustering(
-    zones: &mut [SiftClusterZone],
-    n: i64,
-    nbad: i64,
-    width: f64,
-) -> LeafClusterSummary {
+pub fn compute_leaf_clustering(zones: &mut [SiftClusterZone], n: i64, nbad: i64, width: f64) -> LeafClusterSummary {
     let mut out = LeafClusterSummary {
         n: 0,
         useful_pct: f64::NAN,
@@ -122,11 +113,7 @@ pub fn compute_leaf_clustering(
     for (i, z) in zones.iter().enumerate() {
         lo.push(z.lo);
         hi.push(z.hi);
-        pr.push(Probe {
-            mid: (z.lo + z.hi) / 2.0,
-            pos: i as i64,
-            rank: 0.0,
-        });
+        pr.push(Probe { mid: (z.lo + z.hi) / 2.0, pos: i as i64, rank: 0.0 });
         if z.lo < gmin {
             gmin = z.lo;
         }
@@ -156,10 +143,8 @@ pub fn compute_leaf_clustering(
         let mut range = 0.0f64;
         let mut depth = 0.0f64;
         for i in 0..zones.len() {
-            point +=
-                (count_below(&slo, pr[i].mid, true) - count_below(&shi, pr[i].mid, false)) as f64;
-            range += (count_below(&slo, pr[i].mid + half, true)
-                - count_below(&shi, pr[i].mid - half, false)) as f64;
+            point += (count_below(&slo, pr[i].mid, true) - count_below(&shi, pr[i].mid, false)) as f64;
+            range += (count_below(&slo, pr[i].mid + half, true) - count_below(&shi, pr[i].mid - half, false)) as f64;
             let d = (count_below(&slo, lo[i], true) - count_below(&shi, lo[i], false)) as f64;
             if d > depth {
                 depth = d;

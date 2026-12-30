@@ -1,30 +1,25 @@
-use crate::host_helpers::{
-    cstr_bytes, host_alloc, host_limit, host_strdup_bytes, si_append, write_err,
-};
+use crate::host_helpers::{cstr_bytes, host_alloc, host_limit, host_strdup_bytes, si_append, write_err};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::align::align8_u64;
 use sift_abi::bytes::u32_at;
 use sift_abi::col::SIFT_COLT_BYTEA;
 pub use sift_abi::col::{
-    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLS_VAR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
+    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
+    SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
 };
 use sift_abi::col::{
-    SIFT_COLT_ENUM, SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY,
-    SIFT_COLT_TIME,
+    SIFT_COLT_ENUM, SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY, SIFT_COLT_TIME,
 };
-pub use sift_abi::col::{
-    SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
-};
+pub use sift_abi::col::{SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
 use sift_abi::col::{SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::varint::align4;
 use sift_col_api::format::{SIFT_COL_MAX_LANES, SIFT_COL_MAX_SCALE, SIFT_CONN_MAX_CONNECTIONS};
 use sift_col_api::ident::ident_take;
 use sift_col_api::schema::{
-    SCHEMA_MAGIC, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE, SIFT_COLD_CODED, SIFT_COLD_DERIVED,
-    SIFT_COLD_FOUND, SIFT_COLD_NET, SIFT_COLD_SCOPE, SIFT_COLD_SHAPE,
+    SCHEMA_MAGIC, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE, SIFT_COLD_CODED, SIFT_COLD_DERIVED, SIFT_COLD_FOUND,
+    SIFT_COLD_NET, SIFT_COLD_SCOPE, SIFT_COLD_SHAPE,
 };
 pub use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::c::sift_host_hash_bytes;
@@ -69,9 +64,7 @@ pub unsafe extern "C" fn sift_rs_ident_take(
             return ptr::null_mut();
         }
         let (raw, stop_bytes) = (cstr_bytes(start_ptr), cstr_bytes(stops));
-        if let (Ok(input_str), Ok(stops_str)) =
-            (core::str::from_utf8(raw), core::str::from_utf8(stop_bytes))
-        {
+        if let (Ok(input_str), Ok(stops_str)) = (core::str::from_utf8(raw), core::str::from_utf8(stop_bytes)) {
             match ident_take(input_str, stops_str) {
                 Ok((name, rest)) => {
                     let consumed = input_str.len() - rest.len();
@@ -85,10 +78,7 @@ pub unsafe extern "C" fn sift_rs_ident_take(
                 }
             }
         }
-        let mut pos = raw
-            .iter()
-            .position(|b| !b.is_ascii_whitespace())
-            .unwrap_or(raw.len());
+        let mut pos = raw.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(raw.len());
         let mut out = Vec::new();
         if pos < raw.len() && raw[pos] == b'"' {
             let open = pos;
@@ -110,16 +100,11 @@ pub unsafe extern "C" fn sift_rs_ident_take(
             }
             if !closed {
                 let s = String::from_utf8_lossy(&raw[open..]);
-                let msg = format!(
-                    "invalid list of column names: the quote that opens at \"{s}\" is not closed"
-                );
+                let msg = format!("invalid list of column names: the quote that opens at \"{s}\" is not closed");
                 write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
                 return ptr::null_mut();
             }
-            pos += raw[pos..]
-                .iter()
-                .position(|b| !b.is_ascii_whitespace())
-                .unwrap_or(raw.len() - pos);
+            pos += raw[pos..].iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(raw.len() - pos);
             if pos < raw.len() && !stop_bytes.contains(&raw[pos]) {
                 let s = String::from_utf8_lossy(&raw[pos..]);
                 let msg = format!("invalid list of column names: \"{s}\" follows a quoted name");
@@ -127,11 +112,7 @@ pub unsafe extern "C" fn sift_rs_ident_take(
                 return ptr::null_mut();
             }
         } else {
-            let end = pos
-                + raw[pos..]
-                    .iter()
-                    .position(|b| stop_bytes.contains(b))
-                    .unwrap_or(raw.len() - pos);
+            let end = pos + raw[pos..].iter().position(|b| stop_bytes.contains(b)).unwrap_or(raw.len() - pos);
             let trimmed = raw[pos..end].trim_ascii_end();
             out.extend_from_slice(trimmed);
             pos = end;
@@ -146,10 +127,7 @@ pub unsafe fn def_has_path(d: &SiftColDef) -> bool {
 }
 #[inline]
 pub unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
-    d.store != SIFT_COLS_VAR
-        && unsafe { def_has_path(d) }
-        && d.lane == 0
-        && (d.flags & SIFT_COLD_DERIVED) == 0
+    d.store != SIFT_COLS_VAR && unsafe { def_has_path(d) } && d.lane == 0 && (d.flags & SIFT_COLD_DERIVED) == 0
 }
 #[inline]
 pub fn def_is_image(d: &SiftColDef) -> bool {
@@ -157,8 +135,7 @@ pub fn def_is_image(d: &SiftColDef) -> bool {
         || d.col_type == SIFT_COLT_MACADDR
         || d.col_type == SIFT_COLT_MACADDR8
         || d.col_type == SIFT_COLT_TIMETZ
-        || (d.store == SIFT_COLS_STR
-            && (d.col_type == SIFT_COLT_UUID || d.col_type == SIFT_COLT_BYTEA))
+        || (d.store == SIFT_COLS_STR && (d.col_type == SIFT_COLT_UUID || d.col_type == SIFT_COLT_BYTEA))
 }
 #[inline]
 pub fn def_needs_wide(d: &SiftColDef) -> bool {
@@ -223,15 +200,9 @@ fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
         if path_len > usize::from(u16::MAX) {
             return Some("leaf path too long");
         }
-        let scale_lim = if d.lanes > 1 || d.lane > 0 {
-            max_wide
-        } else {
-            max_int
-        };
+        let scale_lim = if d.lanes > 1 || d.lane > 0 { max_wide } else { max_int };
         if i64::from(d.scale) > scale_lim || (d.scale > 0 && d.store != SIFT_COLS_INT) {
-            return Some(
-                "a scale belongs to an integer leaf and is at most 18 (38 for a wide one)",
-            );
+            return Some("a scale belongs to an integer leaf and is at most 18 (38 for a wide one)");
         }
         if d.lanes > SIFT_COL_MAX_LANES
             || d.lanes == 1
@@ -245,9 +216,7 @@ fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
                 || d.store == SIFT_COLS_VAR
                 || (d.lane > 0 && d.store != SIFT_COLS_INT)
             {
-                return Some(
-                    "a wide leaf is a top level scalar of storage class INT or STR, its other lanes INT",
-                );
+                return Some("a wide leaf is a top level scalar of storage class INT or STR, its other lanes INT");
             }
             for k in 1..usize::from(d.lanes) {
                 if defs[i + k].lane != k as u8 {
@@ -308,8 +277,7 @@ fn schema_hash_c(defs: &[SiftColDef]) -> u32 {
 unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut SiftColSchema {
     unsafe {
         let n = defs.len();
-        let s = host_alloc(mcxt, core::mem::size_of::<SiftColSchema>(), 8, true)
-            .cast::<SiftColSchema>();
+        let s = host_alloc(mcxt, core::mem::size_of::<SiftColSchema>(), 8, true).cast::<SiftColSchema>();
         if s.is_null() {
             return ptr::null_mut();
         }
@@ -323,11 +291,7 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
         for (i, d) in defs.iter().enumerate() {
             let mut copy = *d;
             copy.path = host_strdup_bytes(mcxt, cstr_bytes(d.path));
-            copy.name = if d.name.is_null() {
-                ptr::null()
-            } else {
-                host_strdup_bytes(mcxt, cstr_bytes(d.name))
-            };
+            copy.name = if d.name.is_null() { ptr::null() } else { host_strdup_bytes(mcxt, cstr_bytes(d.name)) };
             cols.add(i).write(copy);
             if d.kind == SIFT_COLK_GROUP {
                 sr.ngroups += 1;
@@ -362,10 +326,8 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
                     children[pos] = i as i16;
                 }
             }
-            let c_off =
-                host_alloc(mcxt, (n + 1) * core::mem::size_of::<i16>(), 2, false).cast::<i16>();
-            let c_ch = host_alloc(mcxt, children.len() * core::mem::size_of::<i16>(), 2, false)
-                .cast::<i16>();
+            let c_off = host_alloc(mcxt, (n + 1) * core::mem::size_of::<i16>(), 2, false).cast::<i16>();
+            let c_ch = host_alloc(mcxt, children.len() * core::mem::size_of::<i16>(), 2, false).cast::<i16>();
             if !c_off.is_null() && !c_ch.is_null() {
                 sift_pg_base::guard::copy_opt(child_off.as_ptr(), c_off, n + 1);
                 sift_pg_base::guard::write_slice(c_ch, children.as_ref());
@@ -433,10 +395,7 @@ pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
         buf
     }
 }
-pub unsafe extern "C" fn sift_cschema_serialize(
-    s: *const SiftColSchema,
-    out: *mut sift_abi::ffi::CStringInfoData,
-) {
+pub unsafe extern "C" fn sift_cschema_serialize(s: *const SiftColSchema, out: *mut sift_abi::ffi::CStringInfoData) {
     if s.is_null() || out.is_null() {
         return;
     }
@@ -446,11 +405,7 @@ pub unsafe extern "C" fn sift_cschema_serialize(
     }
     let _ = unsafe { si_append(out.cast(), &buf) };
 }
-pub unsafe extern "C" fn sift_cschema_parse(
-    mcxt: *mut HostMemCtx,
-    data: *const u8,
-    len: usize,
-) -> *mut SiftColSchema {
+pub unsafe extern "C" fn sift_cschema_parse(mcxt: *mut HostMemCtx, data: *const u8, len: usize) -> *mut SiftColSchema {
     unsafe {
         if data.is_null() || len < 12 {
             return ptr::null_mut();
@@ -532,18 +487,9 @@ fn elem_type_ok(kind: u32, oid: u32) -> bool {
         oid == ARR_OID_INT8
     }
 }
-pub unsafe fn sift_arr_img_open(
-    a: *mut SiftArrImg,
-    kind: u32,
-    img: *const u8,
-    img_len: u32,
-) -> bool {
+pub unsafe fn sift_arr_img_open(a: *mut SiftArrImg, kind: u32, img: *const u8, img_len: u32) -> bool {
     unsafe {
-        if cfg!(target_endian = "big")
-            || a.is_null()
-            || img.is_null()
-            || u64::from(img_len) < ARR_HDR
-        {
+        if cfg!(target_endian = "big") || a.is_null() || img.is_null() || u64::from(img_len) < ARR_HDR {
             return false;
         }
         let bytes = opt_slice(img, img_len as usize);
@@ -561,15 +507,7 @@ pub unsafe fn sift_arr_img_open(
             return false;
         }
         let out = &mut *a;
-        *out = SiftArrImg {
-            p: img,
-            len: vl,
-            pos: 0,
-            idx: 0,
-            nitems: 0,
-            nullmap: ptr::null(),
-            kind,
-        };
+        *out = SiftArrImg { p: img, len: vl, pos: 0, idx: 0, nitems: 0, nullmap: ptr::null(), kind };
         if ndim == 0 {
             return true;
         }
@@ -604,12 +542,7 @@ pub unsafe fn sift_arr_img_open(
         true
     }
 }
-pub unsafe fn sift_arr_img_next(
-    a: *mut SiftArrImg,
-    p: *mut *const u8,
-    len: *mut u32,
-    v: &mut i64,
-) -> SiftArrStep {
+pub unsafe fn sift_arr_img_next(a: *mut SiftArrImg, p: *mut *const u8, len: *mut u32, v: &mut i64) -> SiftArrStep {
     unsafe {
         if a.is_null() {
             return SiftArrStep::Bad;
@@ -670,12 +603,7 @@ pub unsafe fn sift_arr_img_next(
         }
         let pos = st.pos as usize;
         let val = if st.kind == SIFT_ARR_INT4 {
-            i64::from(i32::from_le_bytes([
-                bytes[pos],
-                bytes[pos + 1],
-                bytes[pos + 2],
-                bytes[pos + 3],
-            ]))
+            i64::from(i32::from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]))
         } else {
             i64::from_le_bytes([
                 bytes[pos],

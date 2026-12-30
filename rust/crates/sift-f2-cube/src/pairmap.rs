@@ -47,16 +47,12 @@ pub struct BuiltCsrPairMap {
 
 #[inline]
 pub(crate) fn pair_cmp<P: PairLike>(a: &P, b: &P) -> Ordering {
-    a.member()
-        .cmp(&b.member())
-        .then_with(|| a.key().cmp(&b.key()))
+    a.member().cmp(&b.member()).then_with(|| a.key().cmp(&b.key()))
 }
 
 #[inline]
 pub(crate) fn pair_by_key<P: PairLike>(a: &P, b: &P) -> Ordering {
-    a.key()
-        .cmp(&b.key())
-        .then_with(|| a.member().cmp(&b.member()))
+    a.key().cmp(&b.key()).then_with(|| a.member().cmp(&b.member()))
 }
 
 /// Sorts `pairs` in place by `(member, key)`, optionally deduplicates exact pairs,
@@ -97,18 +93,11 @@ pub fn build_csr<P: PairLike>(pairs: &mut [P], multiset: bool) -> BuiltCsrPairMa
             member_ids.push(p.member());
             offsets.push(i as u64);
         }
-        let ord = scope_keys
-            .binary_search(&p.key())
-            .map_or(u32::MAX, |v| v as u32);
+        let ord = scope_keys.binary_search(&p.key()).map_or(u32::MAX, |v| v as u32);
         key_ordinals.push(ord);
     }
     offsets.push(live.len() as u64);
-    BuiltCsrPairMap {
-        scope_keys,
-        member_ids,
-        offsets,
-        key_ordinals,
-    }
+    BuiltCsrPairMap { scope_keys, member_ids, offsets, key_ordinals }
 }
 
 /// Deduplicates and sorts `keys` in place, returning the unique count.
@@ -130,11 +119,7 @@ impl<'a> CsrPairMapView<'a> {
     #[inline]
     pub fn member_at(&self, pos: u32) -> MemberSpan {
         let i = pos as usize;
-        MemberSpan {
-            id: self.member_ids[i],
-            first: self.offsets[i],
-            end: self.offsets[i + 1],
-        }
+        MemberSpan { id: self.member_ids[i], first: self.offsets[i], end: self.offsets[i + 1] }
     }
 
     #[inline]
@@ -190,26 +175,13 @@ impl<'a> CsrPairMapView<'a> {
 /// Computes cluster flags from single-key percentage, repeat status, and multi-owner presence.
 #[inline]
 pub(crate) const fn cluster_flags_from_multi(has_multi: bool) -> u32 {
-    if has_multi {
-        SMETA_CLUSTERED_PP
-    } else {
-        SMETA_CLUSTERED_11
-    }
+    if has_multi { SMETA_CLUSTERED_PP } else { SMETA_CLUSTERED_11 }
 }
 
 /// Computes automatic clustering flags for a pair map.
 #[inline]
-pub const fn cluster_auto_flags(
-    nmembers: u32,
-    single_pct: u32,
-    has_repeat: bool,
-    has_multi: bool,
-) -> u32 {
-    if nmembers > 0 && single_pct >= SCOPE_PP_AUTO_PCT && !has_repeat {
-        cluster_flags_from_multi(has_multi)
-    } else {
-        0
-    }
+pub const fn cluster_auto_flags(nmembers: u32, single_pct: u32, has_repeat: bool, has_multi: bool) -> u32 {
+    if nmembers > 0 && single_pct >= SCOPE_PP_AUTO_PCT && !has_repeat { cluster_flags_from_multi(has_multi) } else { 0 }
 }
 
 /// Generic fallible pair-map reader used by safe two-way diffing (works for both
@@ -242,12 +214,7 @@ impl PairMapSource for CsrPairMapView<'_> {
     }
 }
 
-fn count_key_run<S: PairMapSource>(
-    src: &S,
-    pos: &mut u64,
-    end: u64,
-    key: i64,
-) -> Result<u32, S::Error> {
+fn count_key_run<S: PairMapSource>(src: &S, pos: &mut u64, end: u64, key: i64) -> Result<u32, S::Error> {
     let mut cnt = 0u32;
     while *pos < end {
         let cur = src.raw_key_at(*pos)?;
@@ -279,11 +246,7 @@ fn diff_member_pair<S: PairMapSource>(
     while pa != ea || pb != eb {
         let ka = if pa < ea { a.raw_key_at(pa)? } else { 0 };
         let kb = if pb < eb { b.raw_key_at(pb)? } else { 0 };
-        let key = if pb >= eb || (pa < ea && ka <= kb) {
-            ka
-        } else {
-            kb
-        };
+        let key = if pb >= eb || (pa < ea && ka <= kb) { ka } else { kb };
         let ca = count_key_run(a, &mut pa, ea, key)?;
         let cb = count_key_run(b, &mut pb, eb, key)?;
         if ca != cb {

@@ -15,15 +15,13 @@ use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::{sift_col_hf_asked, sift_col_hf_taken};
 pub(crate) use crate::scan::{
-    COL_DV_ROW_PRICE, COL_DV_UNIT_PRICE, SIFT_COL_META_FLAG, SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF,
-    SIFT_COLO_SNAP_HELD,
+    COL_DV_ROW_PRICE, COL_DV_UNIT_PRICE, SIFT_COL_META_FLAG, SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_SNAP_HELD,
 };
 use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC, SiftColRangeC, SiftColVisibilityC};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::seg::gorder::scan::{
-    sift_rs_cseg_gorder_count, sift_rs_cseg_gorder_each, sift_rs_cseg_gorder_strkeys,
-    sift_rs_cseg_gorder_tids,
+    sift_rs_cseg_gorder_count, sift_rs_cseg_gorder_each, sift_rs_cseg_gorder_strkeys, sift_rs_cseg_gorder_tids,
 };
 pub(crate) use crate::store::eng::SIFT_SEG_XSTAMP;
 use crate::store::ops::CSiftDirSnapshot;
@@ -134,10 +132,7 @@ pub(crate) fn gkept_stat_bump(idx: usize) {
     let _ = idx;
 }
 #[inline]
-pub(crate) unsafe fn rel_locator_from_src(
-    src: *const crate::abi::src::SiftColSourceC,
-    loc: *mut CRelFileLocator,
-) {
+pub(crate) unsafe fn rel_locator_from_src(src: *const crate::abi::src::SiftColSourceC, loc: *mut CRelFileLocator) {
     unsafe { pg::reader_rd_locator(loc.cast(), src) };
 }
 #[inline]
@@ -192,27 +187,18 @@ pub(crate) unsafe fn cseg_keyed(entry: *const SiftSegEntryC) -> bool {
     (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED
 }
 #[inline]
-pub(crate) unsafe fn cseg_unit_sb(
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
-    u: u32,
-) -> u32 {
+pub(crate) unsafe fn cseg_unit_sb(seg: *const sift_pg_col::host::types::SiftColSegmentC, u: u32) -> u32 {
     unsafe {
         let s = &*seg;
         (*s.sbdir.add(u as usize)).id
     }
 }
 #[inline]
-pub(crate) unsafe fn cseg_unit_of_block(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    blk: u32,
-) -> u32 {
+pub(crate) unsafe fn cseg_unit_of_block(seg: *mut sift_pg_col::host::types::SiftColSegmentC, blk: u32) -> u32 {
     unsafe { sift_cseg_unit_of_sb(seg, crate::wbuf::block_sb(blk)) }
 }
 #[inline]
-pub(crate) unsafe fn sr_ahead_attach(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    c: *mut ColCursorC,
-) {
+pub(crate) unsafe fn sr_ahead_attach(seg: *mut sift_pg_col::host::types::SiftColSegmentC, c: *mut ColCursorC) {
     unsafe { pg::sr_ahead(seg, c.cast()) };
 }
 #[inline]
@@ -247,11 +233,7 @@ pub(crate) unsafe fn dir_read_try(
         }
     }
 }
-pub(crate) unsafe fn dir_read_segs_try(
-    index: *mut HostRel,
-    out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn dir_read_segs_try(index: *mut HostRel, out: &mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let st = unsafe {
         crate::guard::run_ffi(err, || {
             *out = crate::store::abi::dir_read_segs_rs(index)?.cast();
@@ -271,18 +253,7 @@ pub(crate) unsafe fn tomb_deleted_offsets_try(
     memo: *mut c_void,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f1_tomb_deleted_offsets(
-            index,
-            log.cast(),
-            snap,
-            blk,
-            max as u32,
-            gone,
-            memo.cast(),
-            out,
-        )
-    }
+    unsafe { sift_rs_f1_tomb_deleted_offsets(index, log.cast(), snap, blk, max as u32, gone, memo.cast(), out) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_tids_try(
@@ -296,11 +267,7 @@ pub(crate) unsafe fn cseg_gorder_tids_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_cseg_gorder_tids(seg, col, false, lo, hi, limit, tids, n, out)
-        })
-    }
+    unsafe { crate::guard::run_ffi(err, || sift_rs_cseg_gorder_tids(seg, col, false, lo, hi, limit, tids, n, out)) }
 }
 pub(crate) unsafe fn cseg_gorder_count_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -311,11 +278,7 @@ pub(crate) unsafe fn cseg_gorder_count_try(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_cseg_gorder_count(seg, col, is_str, false, lo, hi, out)
-        })
-    }
+    unsafe { crate::guard::run_ffi(err, || sift_rs_cseg_gorder_count(seg, col, is_str, false, lo, hi, out)) }
 }
 pub(crate) unsafe fn cchunk_istr_codes_try(
     c: *const SiftCChunkC,
@@ -329,10 +292,7 @@ pub(crate) unsafe fn cchunk_istr_codes_try(
     let mut hit = false;
     unsafe { sift_rs_cchunk_istr_codes(c, arena, idx, m, dict, out_chunk, &mut hit, err) }
 }
-pub(crate) unsafe fn hf_open_pg_try(
-    src_p: *mut SiftColSourceC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn hf_open_pg_try(src_p: *mut SiftColSourceC, err: *mut SiftErrBuf) -> SiftStatus {
     let src = unsafe { &mut *src_p };
     src.hflog = ptr::null_mut();
     src.hf = 0;
@@ -346,10 +306,7 @@ pub(crate) unsafe fn hf_open_pg_try(
     let sq = unsafe { pg::reader_xmin(src.snap) };
     let xmin = sq.0 as u32;
     let snap_type = sq.1;
-    if snap_type == i64::from(SNAPSHOT_MVCC)
-        && xid_is_normal(xmin)
-        && unsafe { sift_col_track_on(src.index) }
-    {
+    if snap_type == i64::from(SNAPSHOT_MVCC) && xid_is_normal(xmin) && unsafe { sift_col_track_on(src.index) } {
         let (st, log) = unsafe { pg::raw::col_log(src.index.cast(), err) };
         if st != SiftStatus::Ok {
             return st;
@@ -449,10 +406,7 @@ pub(crate) unsafe fn hf_on_pg_try(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn hf_stamped_pg(
-    src_p: *const crate::abi::src::SiftColSourceC,
-    stamp: u32,
-) -> bool {
+pub(crate) unsafe fn hf_stamped_pg(src_p: *const crate::abi::src::SiftColSourceC, stamp: u32) -> bool {
     unsafe {
         let src = &*src_p;
         if src.hflog.is_null() {
@@ -509,10 +463,7 @@ pub(crate) unsafe fn vis_blocks_av_try(
         sift_rs_vis_blocks_allvisible(vis, blocks, n, bits, err)
     }
 }
-pub(crate) unsafe fn cunit_keyed_load_try(
-    v: *const SiftCUnitViewC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn cunit_keyed_load_try(v: *const SiftCUnitViewC, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_rs_cunit_keyed_load(v.cast_mut(), err) }
 }
 pub(crate) unsafe fn cseg_gorder_strkeys_try(
@@ -598,9 +549,7 @@ pub(crate) unsafe fn bms_add_member_try(
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::bitmap_insert(cx.cast(), (*bms).cast(), i64::from(m), err);
-        cpg_out(call, bms, |c| {
-            core::ptr::with_exposed_provenance_mut::<sift_abi::PgBitmapset>(c as usize)
-        })
+        cpg_out(call, bms, |c| core::ptr::with_exposed_provenance_mut::<sift_abi::PgBitmapset>(c as usize))
     }
 }
 pub(crate) unsafe fn read_fail_hook_try(col: c_int, err: *mut SiftErrBuf) -> SiftStatus {

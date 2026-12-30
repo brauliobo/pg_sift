@@ -28,11 +28,7 @@ pub fn wild_match(pat: &[u8], term: &[u8]) -> bool {
             continue;
         }
         if p < pat.len() {
-            let lit = if pat[p] == b'\\' && p + 1 < pat.len() {
-                p + 1
-            } else {
-                p
-            };
+            let lit = if pat[p] == b'\\' && p + 1 < pat.len() { p + 1 } else { p };
             let l = char_len(&pat[lit..]);
             if l <= term.len() - t && pat[lit..lit + l] == term[t..t + l] {
                 p = lit + l;
@@ -71,10 +67,7 @@ pub fn lev_within_u32(a: &[u32], b: &[u32], k: usize) -> bool {
         let mut best = row[lo - 1];
         for j in lo..=hi {
             let cost = usize::from(a[i - 1] != b[j - 1]);
-            let v = (prev[j - 1] + cost)
-                .min(prev[j] + 1)
-                .min(row[j - 1] + 1)
-                .min(big);
+            let v = (prev[j - 1] + cost).min(prev[j] + 1).min(row[j - 1] + 1).min(big);
             row[j] = v;
             if v < best {
                 best = v;
@@ -159,8 +152,6 @@ pub fn prefix_of_hashed_bytes(prefix: &[u8], term: &[u8]) -> bool {
     head + 4 >= SIFT_TERM_HEAD
         && head < prefix.len()
         && &term[head..head + 3] == b"\xEF\xBF\xBF"
-        && term[head + 3..]
-            .iter()
-            .all(|&b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && term[head + 3..].iter().all(|&b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         && term[..head] == prefix[..head]
 }

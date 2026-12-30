@@ -6,13 +6,12 @@ use sift_host::{BlockNo, SiftError};
 
 use crate::le;
 use crate::owners::{
-    OWNER_FANOUT, OWNER_LEAVES, OWNER_MAGIC, OWNER_NODE_HDR_SIZE, OWNER_REF_SIZE,
-    OWNER_ROOT_FANOUT, OwnerEdit, OwnerRef, owner_node_size, owner_prefix_of,
-    trimmed_owner_node_used, validate_owner_node_buf,
+    OWNER_FANOUT, OWNER_LEAVES, OWNER_MAGIC, OWNER_NODE_HDR_SIZE, OWNER_REF_SIZE, OWNER_ROOT_FANOUT, OwnerEdit,
+    OwnerRef, owner_node_size, owner_prefix_of, trimmed_owner_node_used, validate_owner_node_buf,
 };
 use crate::wire::{
-    SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_PACKED_MAX_SLOTS, SIFT_PART_FLAG_PACKED_SLOT,
-    SiftOwnerRoot, SiftPartDesc, part_pack_slot,
+    SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_PACKED_MAX_SLOTS, SIFT_PART_FLAG_PACKED_SLOT, SiftOwnerRoot,
+    SiftPartDesc, part_pack_slot,
 };
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
@@ -54,12 +53,7 @@ impl OwnerEditSet {
     }
 
     pub fn push(&mut self, blk: u32, slot: u16, add: bool, generation: u64) {
-        self.edits.push(OwnerEdit {
-            blk: BlockNo::new(blk),
-            slot,
-            add,
-            generation,
-        });
+        self.edits.push(OwnerEdit { blk: BlockNo::new(blk), slot, add, generation });
     }
 
     /// Records the ownership diff between `before` and optional `after` (`sift_mf_owner_change`).
@@ -76,12 +70,7 @@ impl OwnerEditSet {
             return;
         }
         if was {
-            self.push(
-                before.header_blk,
-                part_pack_slot(before.flags),
-                false,
-                before.part_gen,
-            );
+            self.push(before.header_blk, part_pack_slot(before.flags), false, before.part_gen);
         }
         if now && let Some(a) = after {
             self.push(a.header_blk, part_pack_slot(a.flags), true, a.part_gen);
@@ -93,11 +82,7 @@ impl OwnerEditSet {
 pub trait OwnerRewriteHost {
     fn read_owner_page(&self, blk: u32, generation: u64) -> Result<[u8; BLCKSZ], SiftError>;
     fn read_packed_page(&self, blk: u32) -> Result<[u8; BLCKSZ], SiftError>;
-    fn alloc_and_write_owner_node(
-        &self,
-        img: &[u8; BLCKSZ],
-        generation: u64,
-    ) -> Result<u32, SiftError>;
+    fn alloc_and_write_owner_node(&self, img: &[u8; BLCKSZ], generation: u64) -> Result<u32, SiftError>;
     fn new_gen(&self) -> Result<u64, SiftError>;
     fn retire_block(&self, blk: u32, structural: bool) -> Result<(), SiftError>;
 }
@@ -143,10 +128,7 @@ fn close_runs<S: OwnerSpillHost>(spill: &mut S, runs: &mut [Option<S::Run>; 2]) 
     }
 }
 
-fn read_spilled_edit<S: OwnerSpillHost>(
-    spill: &mut S,
-    run: &mut S::Run,
-) -> Result<OwnerEdit, SiftError> {
+fn read_spilled_edit<S: OwnerSpillHost>(spill: &mut S, run: &mut S::Run) -> Result<OwnerEdit, SiftError> {
     let mut raw = [0u8; OWNER_EDIT_BYTES];
     spill.read_run(run, &mut raw)?;
     Ok(decode_edit(&raw))
@@ -162,18 +144,8 @@ fn merge_pair_runs<S: OwnerSpillHost>(
 ) -> Result<(), SiftError> {
     let mut rem = [left, right];
     let mut head = [
-        OwnerEdit {
-            blk: BlockNo::INVALID,
-            slot: 0,
-            add: false,
-            generation: 0,
-        },
-        OwnerEdit {
-            blk: BlockNo::INVALID,
-            slot: 0,
-            add: false,
-            generation: 0,
-        },
+        OwnerEdit { blk: BlockNo::INVALID, slot: 0, add: false, generation: 0 },
+        OwnerEdit { blk: BlockNo::INVALID, slot: 0, add: false, generation: 0 },
     ];
     let bytes = ((left + right) * OWNER_EDIT_BYTES) as u64;
     stats.spill_read += bytes;
@@ -181,9 +153,8 @@ fn merge_pair_runs<S: OwnerSpillHost>(
 
     for i in 0..2 {
         if rem[i] > 0 {
-            let r = in_runs[i]
-                .as_mut()
-                .ok_or_else(|| SiftError::invariant("missing packed ownership merge input run"))?;
+            let r =
+                in_runs[i].as_mut().ok_or_else(|| SiftError::invariant("missing packed ownership merge input run"))?;
             head[i] = read_spilled_edit(spill, r)?;
         }
     }
@@ -193,9 +164,8 @@ fn merge_pair_runs<S: OwnerSpillHost>(
         spill.write_run(out, &enc)?;
         rem[i] -= 1;
         if rem[i] > 0 {
-            let r = in_runs[i]
-                .as_mut()
-                .ok_or_else(|| SiftError::invariant("missing packed ownership merge input run"))?;
+            let r =
+                in_runs[i].as_mut().ok_or_else(|| SiftError::invariant("missing packed ownership merge input run"))?;
             head[i] = read_spilled_edit(spill, r)?;
         }
     }
@@ -283,16 +253,8 @@ fn sort_or_spill_edits<S: OwnerSpillHost>(
 }
 
 enum CursorSource<'a, S: OwnerSpillHost> {
-    Mem {
-        edits: &'a [OwnerEdit],
-        pos: usize,
-    },
-    Spilled {
-        spill: &'a mut S,
-        run: Option<S::Run>,
-        rem: usize,
-        cur: Option<OwnerEdit>,
-    },
+    Mem { edits: &'a [OwnerEdit], pos: usize },
+    Spilled { spill: &'a mut S, run: Option<S::Run>, rem: usize, cur: Option<OwnerEdit> },
 }
 
 struct RewriteCursor<'a, S: OwnerSpillHost> {
@@ -302,10 +264,7 @@ struct RewriteCursor<'a, S: OwnerSpillHost> {
 
 impl<'a, S: OwnerSpillHost> RewriteCursor<'a, S> {
     fn from_mem(edits: &'a [OwnerEdit], rehome: bool) -> Self {
-        Self {
-            src: CursorSource::Mem { edits, pos: 0 },
-            rehome,
-        }
+        Self { src: CursorSource::Mem { edits, pos: 0 }, rehome }
     }
 
     fn from_spilled(
@@ -315,15 +274,7 @@ impl<'a, S: OwnerSpillHost> RewriteCursor<'a, S> {
         rehome: bool,
         stats: &mut OwnerPassStats,
     ) -> Result<Self, SiftError> {
-        let mut cursor = Self {
-            src: CursorSource::Spilled {
-                spill,
-                run: Some(run),
-                rem: total,
-                cur: None,
-            },
-            rehome,
-        };
+        let mut cursor = Self { src: CursorSource::Spilled { spill, run: Some(run), rem: total, cur: None }, rehome };
         if let Err(e) = cursor.advance(stats) {
             cursor.close();
             return Err(e);
@@ -346,19 +297,12 @@ impl<'a, S: OwnerSpillHost> RewriteCursor<'a, S> {
                 }
                 Ok(())
             }
-            CursorSource::Spilled {
-                spill,
-                run,
-                rem,
-                cur,
-            } => {
+            CursorSource::Spilled { spill, run, rem, cur } => {
                 if *rem == 0 {
                     *cur = None;
                     return Ok(());
                 }
-                let r = run
-                    .as_mut()
-                    .ok_or_else(|| SiftError::invariant("missing packed ownership spill stream"))?;
+                let r = run.as_mut().ok_or_else(|| SiftError::invariant("missing packed ownership spill stream"))?;
                 *cur = Some(read_spilled_edit(*spill, r)?);
                 stats.spill_read += OWNER_EDIT_BYTES as u64;
                 *rem -= 1;
@@ -376,20 +320,8 @@ impl<'a, S: OwnerSpillHost> RewriteCursor<'a, S> {
     }
 }
 
-fn decode_owner_node_bytes(
-    page: &[u8; BLCKSZ],
-    oref: OwnerRef,
-    level: u8,
-    prefix: u32,
-) -> Result<Vec<u8>, SiftError> {
-    let used = validate_owner_node_buf(
-        page,
-        BlockNo::new(oref.blk),
-        oref.generation,
-        oref.reserved,
-        level,
-        prefix,
-    )?;
+fn decode_owner_node_bytes(page: &[u8; BLCKSZ], oref: OwnerRef, level: u8, prefix: u32) -> Result<Vec<u8>, SiftError> {
+    let used = validate_owner_node_buf(page, BlockNo::new(oref.blk), oref.generation, oref.reserved, level, prefix)?;
     let full = owner_node_size(level);
     let mut node = vec![0u8; full];
     let reader = PageReader::open(page)?;
@@ -426,9 +358,7 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
 
     stats.probes += 1;
     if used < SIFT_PACKED_PAGE_HDR_SIZE {
-        return Err(SiftError::corrupt_index(format!(
-            "Invalid packed page at block {blk}."
-        )));
+        return Err(SiftError::corrupt_index(format!("Invalid packed page at block {blk}.")));
     }
     let version = le::u16_at(payload, 4);
     let nslots = le::u16_at(payload, 6) as usize;
@@ -440,9 +370,7 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
         || used_end != used
         || reserved != 0
     {
-        return Err(SiftError::corrupt_index(format!(
-            "Invalid packed page at block {blk}."
-        )));
+        return Err(SiftError::corrupt_index(format!("Invalid packed page at block {blk}.")));
     }
 
     let mut live = false;
@@ -459,14 +387,10 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
                 || (p_off & 7) != 0
                 || p_off.saturating_add(p_len) > used_end)
         {
-            return Err(SiftError::corrupt_index(format!(
-                "Invalid descriptor of packed block {blk} slot {i}."
-            )));
+            return Err(SiftError::corrupt_index(format!("Invalid descriptor of packed block {blk} slot {i}.")));
         }
         if *slot_gen != 0 && (adding || i >= nslots || *slot_gen != p_gen) {
-            return Err(SiftError::corrupt_index(format!(
-                "Unexpected owner of packed block {blk} slot {i}."
-            )));
+            return Err(SiftError::corrupt_index(format!("Unexpected owner of packed block {blk} slot {i}.")));
         }
         if let Some(next) = cur.peek()
             && next.blk.as_u32() == blk
@@ -478,9 +402,7 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
                 || next.generation == 0
                 || (!adding && *slot_gen != next.generation)
             {
-                return Err(SiftError::corrupt_index(format!(
-                    "Wrong generation for packed block {blk} slot {i}."
-                )));
+                return Err(SiftError::corrupt_index(format!("Wrong generation for packed block {blk} slot {i}.")));
             }
             *slot_gen = if adding { next.generation } else { 0 };
             cur.advance(stats)?;
@@ -489,9 +411,7 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
     }
 
     if cur.peek().is_some_and(|e| e.blk.as_u32() == blk) {
-        return Err(SiftError::corrupt_index(format!(
-            "Invalid or duplicate slot change for packed block {blk}."
-        )));
+        return Err(SiftError::corrupt_index(format!("Invalid or duplicate slot change for packed block {blk}.")));
     }
     if !live {
         stats.packed_retired += 1;
@@ -508,11 +428,8 @@ fn rewrite_node_rec<H: OwnerRewriteHost, S: OwnerSpillHost>(
     stats: &mut OwnerPassStats,
 ) -> Result<OwnerRef, SiftError> {
     stats.visit_rewrite_node += 1;
-    let first_blk = cur
-        .peek()
-        .ok_or_else(|| SiftError::invariant("rewrite_node_rec called with empty edit stream"))?
-        .blk
-        .as_u32();
+    let first_blk =
+        cur.peek().ok_or_else(|| SiftError::invariant("rewrite_node_rec called with empty edit stream"))?.blk.as_u32();
     let prefix = owner_prefix_of(first_blk, level);
 
     let mut node = if old.blk != 0 && old.blk != INVALID_BLK {
@@ -566,11 +483,7 @@ fn rewrite_node_rec<H: OwnerRewriteHost, S: OwnerSpillHost>(
 
     let used = trimmed_owner_node_used(&node, level);
     if used == OWNER_NODE_HDR_SIZE {
-        return Ok(OwnerRef {
-            blk: 0,
-            reserved: 0,
-            generation: 0,
-        });
+        return Ok(OwnerRef { blk: 0, reserved: 0, generation: 0 });
     }
 
     let generation = host.new_gen()?;
@@ -581,11 +494,7 @@ fn rewrite_node_rec<H: OwnerRewriteHost, S: OwnerSpillHost>(
     pw.seal()?;
     let blk = host.alloc_and_write_owner_node(&img, generation)?;
     stats.writes += 1;
-    Ok(OwnerRef {
-        blk,
-        reserved: 0,
-        generation,
-    })
+    Ok(OwnerRef { blk, reserved: 0, generation })
 }
 
 /// Executes the full CoW `PackOwners` rewrite (`prepare_owners` in `owners.c`),
@@ -597,10 +506,7 @@ pub fn rewrite_owner_tree_spilled<H: OwnerRewriteHost, S: OwnerSpillHost>(
     edits: &mut OwnerEditSet,
     run_size: usize,
 ) -> Result<(SiftOwnerRoot, OwnerPassStats), SiftError> {
-    let mut stats = OwnerPassStats {
-        peak: OWNER_SCRATCH_BYTES,
-        ..OwnerPassStats::default()
-    };
+    let mut stats = OwnerPassStats { peak: OWNER_SCRATCH_BYTES, ..OwnerPassStats::default() };
     if edits.edits.is_empty() {
         return Ok((old_root, stats));
     }
@@ -611,11 +517,7 @@ pub fn rewrite_owner_tree_spilled<H: OwnerRewriteHost, S: OwnerSpillHost>(
         None => RewriteCursor::from_mem(&edits.edits, edits.rehome),
     };
     let old_ref = OwnerRef {
-        blk: if old_root.blk == INVALID_BLK {
-            0
-        } else {
-            old_root.blk
-        },
+        blk: if old_root.blk == INVALID_BLK { 0 } else { old_root.blk },
         reserved: 0,
         generation: old_root.generation,
     };
@@ -623,11 +525,7 @@ pub fn rewrite_owner_tree_spilled<H: OwnerRewriteHost, S: OwnerSpillHost>(
     cur.close();
     let new_ref = res?;
     let mut new_root = old_root;
-    new_root.blk = if new_ref.blk != 0 {
-        new_ref.blk
-    } else {
-        INVALID_BLK
-    };
+    new_root.blk = if new_ref.blk != 0 { new_ref.blk } else { INVALID_BLK };
     new_root.generation = new_ref.generation;
     Ok((new_root, stats))
 }
@@ -657,11 +555,7 @@ pub fn walk_owner_tree_ops(
         return Ok(OwnerRehomeTarget::default());
     }
     let mut out = OwnerRehomeTarget::default();
-    let rref = OwnerRef {
-        blk: root.blk,
-        reserved: 0,
-        generation: root.generation,
-    };
+    let rref = OwnerRef { blk: root.blk, reserved: 0, generation: root.generation };
 
     fn walk_rec(
         oref: OwnerRef,
@@ -690,11 +584,7 @@ pub fn walk_owner_tree_ops(
         }
 
         let shift = 5 + 8 * u32::from(level - 1);
-        let n = if level >= SIFT_OWNER_HEIGHT {
-            OWNER_ROOT_FANOUT
-        } else {
-            OWNER_FANOUT
-        };
+        let n = if level >= SIFT_OWNER_HEIGHT { OWNER_ROOT_FANOUT } else { OWNER_FANOUT };
         for i in 0..n {
             let off = OWNER_NODE_HDR_SIZE + i * OWNER_REF_SIZE;
             let cblk = le::u32_at(&node, off);
@@ -705,23 +595,9 @@ pub fn walk_owner_tree_ops(
             if u64::from(key) + (1u64 << shift) <= seek {
                 continue;
             }
-            let cref = OwnerRef {
-                blk: cblk,
-                reserved: le::u32_at(&node, off + 4),
-                generation: le::u64_at(&node, off + 8),
-            };
-            if walk_rec(
-                cref,
-                level - 1,
-                key,
-                seek,
-                cut,
-                visit_all,
-                read_page,
-                check_interrupts,
-                on_block,
-                out,
-            )? {
+            let cref =
+                OwnerRef { blk: cblk, reserved: le::u32_at(&node, off + 4), generation: le::u64_at(&node, off + 8) };
+            if walk_rec(cref, level - 1, key, seek, cut, visit_all, read_page, check_interrupts, on_block, out)? {
                 out.moved_nodes += i32::from(oref.blk >= cut);
                 return Ok(true);
             }

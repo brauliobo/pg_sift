@@ -8,15 +8,13 @@ use sift_codec::{P10_F4, P10_F8};
 pub use sift_pg_base::abi::engine::CSiftCpu;
 use sift_pg_base::cpu::sift_cpu_register;
 use sift_pg_core::sys::simd::codec_kern::{
-    SiftCcKernels, cc_alp_f4_sc, cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc,
-    cc_alprd_decode_f8_sc, cc_bss_decode_f8_sc, cc_bss_encode_f8_sc, cc_bytes_to_bits_sc,
-    cc_count_nonzero_u8_sc, cc_delta_u32_sc, cc_f8_from_keys_sc, cc_for_i64_u8_sc,
-    cc_for_i64_u16_sc, cc_for_i64_u32_sc, cc_for_i64_u64_sc, cc_for_sel_u8_sc, cc_for_sel_u16_sc,
-    cc_for_sel_u32_sc, cc_for_sel_u64_sc, cc_gather_u32_sc, cc_i64_stats_delta_sc, cc_max32_sc,
-    cc_pack32_sc, cc_prefix32_sc, cc_prefix64_sc, cc_range_u8_sc, cc_range_u16_sc, cc_range_u32_sc,
-    cc_range_u64_sc, cc_rle_expand32_sc, cc_scale32_sc, cc_scale64_sc, cc_sub_base_u32_sc,
-    cc_unpack_range32_sc, cc_unpack32_sc, sift_cc_kernels_avx2, sift_cc_kernels_avx512,
-    sift_cc_kernels_neon,
+    SiftCcKernels, cc_alp_f4_sc, cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc, cc_alprd_decode_f8_sc,
+    cc_bss_decode_f8_sc, cc_bss_encode_f8_sc, cc_bytes_to_bits_sc, cc_count_nonzero_u8_sc, cc_delta_u32_sc,
+    cc_f8_from_keys_sc, cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_i64_u32_sc, cc_for_i64_u64_sc, cc_for_sel_u8_sc,
+    cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc, cc_gather_u32_sc, cc_i64_stats_delta_sc, cc_max32_sc,
+    cc_pack32_sc, cc_prefix32_sc, cc_prefix64_sc, cc_range_u8_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc,
+    cc_rle_expand32_sc, cc_scale32_sc, cc_scale64_sc, cc_sub_base_u32_sc, cc_unpack_range32_sc, cc_unpack32_sc,
+    sift_cc_kernels_avx2, sift_cc_kernels_avx512, sift_cc_kernels_neon,
 };
 unsafe extern "C" {
     static sift_cpu: CSiftCpu;
@@ -43,24 +41,9 @@ pub static sift_cc_kernels_scalar: SiftCcKernels = SiftCcKernels {
     scale64: cc_scale64_sc,
     alp_f8: cc_alp_f8_sc,
     alp_f4: cc_alp_f4_sc,
-    range: [
-        cc_range_u8_sc,
-        cc_range_u16_sc,
-        cc_range_u32_sc,
-        cc_range_u64_sc,
-    ],
-    for_i64: [
-        cc_for_i64_u8_sc,
-        cc_for_i64_u16_sc,
-        cc_for_i64_u32_sc,
-        cc_for_i64_u64_sc,
-    ],
-    for_i64_sel: [
-        cc_for_sel_u8_sc,
-        cc_for_sel_u16_sc,
-        cc_for_sel_u32_sc,
-        cc_for_sel_u64_sc,
-    ],
+    range: [cc_range_u8_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc],
+    for_i64: [cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_i64_u32_sc, cc_for_i64_u64_sc],
+    for_i64_sel: [cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc],
     gather_u32: cc_gather_u32_sc,
     f8_from_keys: cc_f8_from_keys_sc,
     bss_decode_f8: cc_bss_decode_f8_sc,
@@ -70,8 +53,7 @@ pub static sift_cc_kernels_scalar: SiftCcKernels = SiftCcKernels {
     alprd_decode_f8: cc_alprd_decode_f8_sc,
 };
 #[unsafe(no_mangle)]
-pub static sift_cck: AtomicPtr<SiftCcKernels> =
-    AtomicPtr::new((&raw const sift_cc_kernels_scalar).cast_mut());
+pub static sift_cck: AtomicPtr<SiftCcKernels> = AtomicPtr::new((&raw const sift_cc_kernels_scalar).cast_mut());
 pub extern "C" fn sift_cc_kernels_for(level: i32) -> *const SiftCcKernels {
     let detected = unsafe { sift_cpu.detected };
     #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
@@ -91,11 +73,7 @@ pub extern "C" fn sift_cc_kernels_for(level: i32) -> *const SiftCcKernels {
         }
     }
     let _ = (level, detected);
-    let _ = (
-        &raw const sift_cc_kernels_avx2,
-        &raw const sift_cc_kernels_avx512,
-        &raw const sift_cc_kernels_neon,
-    );
+    let _ = (&raw const sift_cc_kernels_avx2, &raw const sift_cc_kernels_avx512, &raw const sift_cc_kernels_neon);
     &raw const sift_cc_kernels_scalar
 }
 unsafe extern "C" fn cc_rebind(cpu: *const sift_pg_base::abi::engine::CSiftCpu) {

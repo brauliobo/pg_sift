@@ -2,18 +2,16 @@ use core::ffi::c_void;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_simd::bits::{bytes_to_bits_scalar, count_nonzero_u8_scalar};
 use sift_simd::codec::{
-    I64StatsDelta, alp_f8_from_keys_scalar, alprd_decode_f8_scalar, bss_decode_f8_scalar,
-    bss_encode_f8_scalar, delta_u32_scalar, f8_to_key, for_i64_u8_scalar, for_i64_u16_scalar,
-    for_i64_u32_scalar, for_i64_u64_scalar, i64_stats_delta_scalar, max32_scalar, pack_stride,
-    pack32_scalar, packed_u32_len, prefix32_scalar, prefix64_scalar, range_u8_scalar,
-    range_u16_scalar, range_u32_scalar, range_u64_scalar, sub_base_u32_scalar, unpack32_scalar,
+    I64StatsDelta, alp_f8_from_keys_scalar, alprd_decode_f8_scalar, bss_decode_f8_scalar, bss_encode_f8_scalar,
+    delta_u32_scalar, f8_to_key, for_i64_u8_scalar, for_i64_u16_scalar, for_i64_u32_scalar, for_i64_u64_scalar,
+    i64_stats_delta_scalar, max32_scalar, pack_stride, pack32_scalar, packed_u32_len, prefix32_scalar, prefix64_scalar,
+    range_u8_scalar, range_u16_scalar, range_u32_scalar, range_u64_scalar, sub_base_u32_scalar, unpack32_scalar,
 };
 /// C-ABI mirror of `SiftCcKernels` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCcKernels {
-    pub unpack32:
-        unsafe extern "C" fn(src: *const u32, w: u32, rows: u32, base: u32, dst: *mut u32),
+    pub unpack32: unsafe extern "C" fn(src: *const u32, w: u32, rows: u32, base: u32, dst: *mut u32),
     pub pack32: unsafe extern "C" fn(src: *const u32, w: u32, rows: u32, dst: *mut u32),
     pub i64_stats_delta: unsafe extern "C" fn(
         v: *const i64,
@@ -26,37 +24,23 @@ pub struct SiftCcKernels {
     ),
     pub sub_base_u32: unsafe extern "C" fn(v: *const i64, n: u32, base: i64, dst: *mut u32),
     pub delta_u32: unsafe extern "C" fn(v: *const i64, n: u32, dmin: i64, dst: *mut u32),
-    pub unpack_range32: unsafe extern "C" fn(
-        src: *const u32,
-        w: u32,
-        rows: u32,
-        lo: u32,
-        span: u32,
-        bits: *mut u64,
-    ),
+    pub unpack_range32: unsafe extern "C" fn(src: *const u32, w: u32, rows: u32, lo: u32, span: u32, bits: *mut u64),
     pub prefix32: unsafe extern "C" fn(a: *const u32, n: u32, dst: *mut u32, first: u32, add: u32),
     pub prefix64: unsafe extern "C" fn(a: *const u32, n: u32, dst: *mut i64, first: i64, add: i64),
     pub max32: unsafe extern "C" fn(a: *const u32, n: u32) -> u32,
-    pub alp_keys_f8:
-        unsafe extern "C" fn(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f64),
-    pub alp_keys_f4:
-        unsafe extern "C" fn(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f32),
-    pub rle_expand32:
-        unsafe extern "C" fn(vals: *const u32, lens: *const u32, nruns: u32, dst: *mut u32),
+    pub alp_keys_f8: unsafe extern "C" fn(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f64),
+    pub alp_keys_f4: unsafe extern "C" fn(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f32),
+    pub rle_expand32: unsafe extern "C" fn(vals: *const u32, lens: *const u32, nruns: u32, dst: *mut u32),
     pub scale32: unsafe extern "C" fn(a: *mut u32, n: u32, base: u32, mul: u32),
     pub scale64: unsafe extern "C" fn(a: *mut i64, n: u32, base: i64, mul: i64),
     pub alp_f8: unsafe extern "C" fn(dst: *mut f64, u: *const u32, n: u32, dbase: i64, div: f64),
     pub alp_f4: unsafe extern "C" fn(dst: *mut f64, u: *const u32, n: u32, dbase: i64, div: f32),
-    pub range:
-        [unsafe extern "C" fn(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64); 4],
+    pub range: [unsafe extern "C" fn(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64); 4],
     pub for_i64: [unsafe extern "C" fn(a: *const c_void, n: u32, base: i64, dst: *mut i64); 4],
-    pub for_i64_sel:
-        [unsafe extern "C" fn(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64);
-            4],
+    pub for_i64_sel: [unsafe extern "C" fn(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64); 4],
     pub gather_u32: unsafe extern "C" fn(a: *const u32, idx: *const u32, n: u32, dst: *mut u32),
     pub f8_from_keys: unsafe extern "C" fn(a: *mut i64, n: u32),
-    pub bss_decode_f8:
-        unsafe extern "C" fn(planes: *const u8, nvals: u32, k0: u32, n: u32, out: *mut f64),
+    pub bss_decode_f8: unsafe extern "C" fn(planes: *const u8, nvals: u32, k0: u32, n: u32, out: *mut f64),
     pub bss_encode_f8: unsafe extern "C" fn(vals: *const f64, n: u32, planes: *mut u8),
     pub bytes_to_bits: unsafe extern "C" fn(flags: *const u8, n: u32, invert: bool, out: *mut u8),
     pub count_nonzero_u8: unsafe extern "C" fn(a: *const u8, n: u32) -> u32,
@@ -100,18 +84,8 @@ pub(crate) unsafe fn call_unpack32(
             return;
         }
         let slen = packed_u32_len(rows, w);
-        let src_s = if slen == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(src, slen)
-        };
-        f(
-            src_s,
-            w,
-            rows,
-            base,
-            sift_pg_base::guard::opt_slice_mut(dst, (rows as usize) * 32),
-        );
+        let src_s = if slen == 0 { &[] } else { sift_pg_base::guard::opt_slice(src, slen) };
+        f(src_s, w, rows, base, sift_pg_base::guard::opt_slice_mut(dst, (rows as usize) * 32));
     }
 }
 #[inline(always)]
@@ -146,11 +120,7 @@ pub(crate) unsafe fn call_stats_delta(
     f: impl FnOnce(&[i64]) -> I64StatsDelta,
 ) {
     unsafe {
-        let s = if n == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(v, n as usize)
-        };
+        let s = if n == 0 { &[] } else { sift_pg_base::guard::opt_slice(v, n as usize) };
         let st = f(s);
         *mn = st.min;
         *mx = st.max;
@@ -160,12 +130,7 @@ pub(crate) unsafe fn call_stats_delta(
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn call_range_u<T>(
-    a: *const c_void,
-    n: u32,
-    bits: *mut u64,
-    f: impl FnOnce(&[T], &mut [u64]),
-) {
+pub(crate) unsafe fn call_range_u<T>(a: *const c_void, n: u32, bits: *mut u64, f: impl FnOnce(&[T], &mut [u64])) {
     unsafe {
         if n > 0 {
             f(
@@ -197,11 +162,7 @@ pub(crate) unsafe fn unpack_range32_rows(
             out[rows as usize] = 0;
         }
         if w == 0 {
-            let fill = if 0u32.wrapping_sub(lo) <= span {
-                u32::MAX
-            } else {
-                0
-            };
+            let fill = if 0u32.wrapping_sub(lo) <= span { u32::MAX } else { 0 };
             out[..rows as usize].fill(fill);
             return;
         }
@@ -282,25 +243,10 @@ pub(crate) unsafe fn call_alprd_f8(
         }
         let cs = codes;
         let rs = rights;
-        f(
-            cs,
-            rs,
-            &d,
-            nd,
-            rb,
-            tz,
-            k0 as usize,
-            sift_pg_base::guard::opt_slice_mut(out, n as usize),
-        )
+        f(cs, rs, &d, nd, rb, tz, k0 as usize, sift_pg_base::guard::opt_slice_mut(out, n as usize))
     }
 }
-pub unsafe extern "C" fn cc_unpack32_sc(
-    src: *const u32,
-    w: u32,
-    rows: u32,
-    base: u32,
-    dst: *mut u32,
-) {
+pub unsafe extern "C" fn cc_unpack32_sc(src: *const u32, w: u32, rows: u32, base: u32, dst: *mut u32) {
     unsafe { call_unpack32(src, w, rows, base, dst, unpack32_scalar) };
 }
 pub unsafe extern "C" fn cc_pack32_sc(src: *const u32, w: u32, rows: u32, dst: *mut u32) {
@@ -361,11 +307,7 @@ pub unsafe extern "C" fn cc_unpack_range32_sc(
                 let (s, mut m) = (bp & 31, 0u32);
                 let a = src.add(((bp >> 5) as usize) * 32);
                 for l in 0..32usize {
-                    let mut x = if w != 0 {
-                        core::ptr::read_unaligned(a.add(l)) >> s
-                    } else {
-                        0
-                    };
+                    let mut x = if w != 0 { core::ptr::read_unaligned(a.add(l)) >> s } else { 0 };
                     if w != 0 && s + w > 32 {
                         x |= core::ptr::read_unaligned(a.add(32 + l)) << (32 - s);
                     }
@@ -380,13 +322,7 @@ pub unsafe extern "C" fn cc_unpack_range32_sc(
         }
     }
 }
-pub unsafe extern "C" fn cc_prefix32_sc(
-    a: *const u32,
-    n: u32,
-    dst: *mut u32,
-    first: u32,
-    add: u32,
-) {
+pub unsafe extern "C" fn cc_prefix32_sc(a: *const u32, n: u32, dst: *mut u32, first: u32, add: u32) {
     if n == 0 {
         return;
     }
@@ -399,13 +335,7 @@ pub unsafe extern "C" fn cc_prefix32_sc(
         );
     }
 }
-pub unsafe extern "C" fn cc_prefix64_sc(
-    a: *const u32,
-    n: u32,
-    dst: *mut i64,
-    first: i64,
-    add: i64,
-) {
+pub unsafe extern "C" fn cc_prefix64_sc(a: *const u32, n: u32, dst: *mut i64, first: i64, add: i64) {
     if n == 0 {
         return;
     }
@@ -424,13 +354,7 @@ pub unsafe extern "C" fn cc_max32_sc(a: *const u32, n: u32) -> u32 {
     }
     max32_scalar(unsafe { sift_pg_base::guard::opt_slice(a, n as usize) })
 }
-pub unsafe extern "C" fn cc_alp_keys_f8_sc(
-    dst: *mut i64,
-    u: *const u32,
-    n: u32,
-    dbase: i64,
-    div: f64,
-) {
+pub unsafe extern "C" fn cc_alp_keys_f8_sc(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f64) {
     unsafe {
         let out = opt_slice_mut(dst, n as usize);
         let src = opt_slice(u, n as usize);
@@ -440,13 +364,7 @@ pub unsafe extern "C" fn cc_alp_keys_f8_sc(
         }
     }
 }
-pub unsafe extern "C" fn cc_alp_keys_f4_sc(
-    dst: *mut i64,
-    u: *const u32,
-    n: u32,
-    dbase: i64,
-    div: f32,
-) {
+pub unsafe extern "C" fn cc_alp_keys_f4_sc(dst: *mut i64, u: *const u32, n: u32, dbase: i64, div: f32) {
     unsafe {
         let out = opt_slice_mut(dst, n as usize);
         let src = opt_slice(u, n as usize);
@@ -475,12 +393,7 @@ pub unsafe extern "C" fn cc_alp_f4_sc(dst: *mut f64, u: *const u32, n: u32, dbas
         }
     }
 }
-pub unsafe extern "C" fn cc_rle_expand32_sc(
-    vals: *const u32,
-    lens: *const u32,
-    nruns: u32,
-    mut dst: *mut u32,
-) {
+pub unsafe extern "C" fn cc_rle_expand32_sc(vals: *const u32, lens: *const u32, nruns: u32, mut dst: *mut u32) {
     unsafe {
         let vs = opt_slice(vals, nruns as usize);
         let ls = opt_slice(lens, nruns as usize);
@@ -501,52 +414,24 @@ pub unsafe extern "C" fn cc_scale64_sc(a: *mut i64, n: u32, base: i64, mul: i64)
         *v = (base as u64).wrapping_add((mul as u64).wrapping_mul(*v as u64)) as i64;
     }
 }
-pub unsafe extern "C" fn cc_range_u8_sc(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
-    unsafe {
-        call_range_u::<u8>(a, n, bits, |s, b| {
-            range_u8_scalar(s, lo as u8, span as u8, b)
-        })
-    };
+pub unsafe extern "C" fn cc_range_u8_sc(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
+    unsafe { call_range_u::<u8>(a, n, bits, |s, b| range_u8_scalar(s, lo as u8, span as u8, b)) };
 }
-pub unsafe extern "C" fn cc_range_u16_sc(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
+pub unsafe extern "C" fn cc_range_u16_sc(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
     unsafe {
         call_range_u::<u16>(a, n, bits, |s, b| {
             range_u16_scalar(s, lo as u16, span as u16, b);
         });
     }
 }
-pub unsafe extern "C" fn cc_range_u32_sc(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
+pub unsafe extern "C" fn cc_range_u32_sc(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
     unsafe {
         call_range_u::<u32>(a, n, bits, |s, b| {
             range_u32_scalar(s, lo as u32, span as u32, b);
         });
     }
 }
-pub unsafe extern "C" fn cc_range_u64_sc(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
+pub unsafe extern "C" fn cc_range_u64_sc(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
     unsafe { call_range_u::<u64>(a, n, bits, |s, b| range_u64_scalar(s, lo, span, b)) };
 }
 pub unsafe extern "C" fn cc_for_i64_u8_sc(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
@@ -562,13 +447,7 @@ pub unsafe extern "C" fn cc_for_i64_u64_sc(a: *const c_void, n: u32, base: i64, 
     unsafe { call_for_i64_u::<u64>(a, n, base, dst, for_i64_u64_scalar) };
 }
 #[inline(always)]
-unsafe fn for_sel_sc<T: Copy + Into<u64>>(
-    a: *const c_void,
-    idx: *const u32,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+unsafe fn for_sel_sc<T: Copy + Into<u64>>(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64) {
     let p = a.cast::<T>();
     unsafe {
         let out = opt_slice_mut(dst, n as usize);
@@ -578,40 +457,16 @@ unsafe fn for_sel_sc<T: Copy + Into<u64>>(
         }
     }
 }
-pub unsafe extern "C" fn cc_for_sel_u8_sc(
-    a: *const c_void,
-    idx: *const u32,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+pub unsafe extern "C" fn cc_for_sel_u8_sc(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64) {
     unsafe { for_sel_sc::<u8>(a, idx, n, base, dst) };
 }
-pub unsafe extern "C" fn cc_for_sel_u16_sc(
-    a: *const c_void,
-    idx: *const u32,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+pub unsafe extern "C" fn cc_for_sel_u16_sc(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64) {
     unsafe { for_sel_sc::<u16>(a, idx, n, base, dst) };
 }
-pub unsafe extern "C" fn cc_for_sel_u32_sc(
-    a: *const c_void,
-    idx: *const u32,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+pub unsafe extern "C" fn cc_for_sel_u32_sc(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64) {
     unsafe { for_sel_sc::<u32>(a, idx, n, base, dst) };
 }
-pub unsafe extern "C" fn cc_for_sel_u64_sc(
-    a: *const c_void,
-    idx: *const u32,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+pub unsafe extern "C" fn cc_for_sel_u64_sc(a: *const c_void, idx: *const u32, n: u32, base: i64, dst: *mut i64) {
     unsafe { for_sel_sc::<u64>(a, idx, n, base, dst) };
 }
 pub unsafe extern "C" fn cc_gather_u32_sc(a: *const u32, idx: *const u32, n: u32, dst: *mut u32) {
@@ -629,13 +484,7 @@ pub unsafe extern "C" fn cc_f8_from_keys_sc(a: *mut i64, n: u32) {
     }
     alp_f8_from_keys_scalar(unsafe { sift_pg_base::guard::opt_slice_mut(a, n as usize) });
 }
-pub unsafe extern "C" fn cc_bss_decode_f8_sc(
-    planes: *const u8,
-    nvals: u32,
-    k0: u32,
-    n: u32,
-    out: *mut f64,
-) {
+pub unsafe extern "C" fn cc_bss_decode_f8_sc(planes: *const u8, nvals: u32, k0: u32, n: u32, out: *mut f64) {
     if n == 0 {
         return;
     }
@@ -722,24 +571,9 @@ const CC_SCALAR_TABLE: SiftCcKernels = SiftCcKernels {
     scale64: cc_scale64_sc,
     alp_f8: cc_alp_f8_sc,
     alp_f4: cc_alp_f4_sc,
-    range: [
-        cc_range_u8_sc,
-        cc_range_u16_sc,
-        cc_range_u32_sc,
-        cc_range_u64_sc,
-    ],
-    for_i64: [
-        cc_for_i64_u8_sc,
-        cc_for_i64_u16_sc,
-        cc_for_i64_u32_sc,
-        cc_for_i64_u64_sc,
-    ],
-    for_i64_sel: [
-        cc_for_sel_u8_sc,
-        cc_for_sel_u16_sc,
-        cc_for_sel_u32_sc,
-        cc_for_sel_u64_sc,
-    ],
+    range: [cc_range_u8_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc],
+    for_i64: [cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_i64_u32_sc, cc_for_i64_u64_sc],
+    for_i64_sel: [cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc],
     gather_u32: cc_gather_u32_sc,
     f8_from_keys: cc_f8_from_keys_sc,
     bss_decode_f8: cc_bss_decode_f8_sc,

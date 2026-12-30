@@ -2,30 +2,27 @@
 //! `union_partial`, `lateral_union`, `left_partials`, `pk_strip`, `rewrite`,
 //! `rewrite_derive`, `part`, `cols`, and `qual`.
 
-use sift_abi::pg::{
-    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID,
-};
+use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID};
 use std::collections::HashMap;
 
 use sift_planner::plan_rewrites::{
-    BR_CATALOG, BR_NODE_META, BR_READ_NODE, ConstHead, DATEOID, FN_AVG_FLOAT4, FN_AVG_FLOAT8,
-    FN_COUNT_ANY, FN_COUNT_STAR, FN_FLOAT8_FLOAT4, FN_INT2_NUMERIC, FN_INT4_INT2, FN_INT4_NUMERIC,
-    FN_INT8_INT2, FN_INT8_INT4, FN_INT8_NUMERIC, JoinHead, NT_CONST, NT_OP, NT_VAR, PlanHost,
-    QueryHead, QueryTail, RteHead, TIMESTAMPOID, TleHead, VarHead,
+    BR_CATALOG, BR_NODE_META, BR_READ_NODE, ConstHead, DATEOID, FN_AVG_FLOAT4, FN_AVG_FLOAT8, FN_COUNT_ANY,
+    FN_COUNT_STAR, FN_FLOAT8_FLOAT4, FN_INT2_NUMERIC, FN_INT4_INT2, FN_INT4_NUMERIC, FN_INT8_INT2, FN_INT8_INT4,
+    FN_INT8_NUMERIC, JoinHead, NT_CONST, NT_OP, NT_VAR, PlanHost, QueryHead, QueryTail, RteHead, TIMESTAMPOID, TleHead,
+    VarHead,
     cols::{
-        SAGG_J_LEFT_EQUI, SAGG_J_RANGE_LEFT, SIFT_COLS_F4, SIFT_COLS_F8, piped_dims_keep_fact,
-        unnest_member_allowed, unnest_member_type_ok,
+        SAGG_J_LEFT_EQUI, SAGG_J_RANGE_LEFT, SIFT_COLS_F4, SIFT_COLS_F8, piped_dims_keep_fact, unnest_member_allowed,
+        unnest_member_type_ok,
     },
     left_partials::{LeftAggMeta, LeftPartKind, classify_left_agg},
     part::{PartSigCache, leaf_visit_index},
     qual::SAGG_C_TEXT,
     rewrite::{
-        SIFT_AGG_ELSE_BYTES, SVD_CASE_STR, SVD_URL_HOST, affine_range, is_widen_cast,
-        offset_sum_delta_valid, run_affine_of,
+        SIFT_AGG_ELSE_BYTES, SVD_CASE_STR, SVD_URL_HOST, affine_range, is_widen_cast, offset_sum_delta_valid,
+        run_affine_of,
     },
     rewrite_derive::{
-        DeriveCol, DeriveEntry, DerivePackSpec, SortItemSpec, decode_derive_spec,
-        encode_derive_spec, run_derive_of,
+        DeriveCol, DeriveEntry, DerivePackSpec, SortItemSpec, decode_derive_spec, encode_derive_spec, run_derive_of,
     },
     union_partial::{AggMeta, PartialKind, classify_partial_agg, is_const_key_scalar},
 };
@@ -42,146 +39,42 @@ fn union_partial_classifier_matrix() {
         has_filter: false,
     };
     assert_eq!(classify_partial_agg(false, false, base), PartialKind::Sum);
+    assert_eq!(classify_partial_agg(false, false, AggMeta { name: "min", ..base }), PartialKind::Same);
+    assert_eq!(classify_partial_agg(false, false, AggMeta { name: "max", ..base }), PartialKind::Same);
     assert_eq!(
-        classify_partial_agg(
-            false,
-            false,
-            AggMeta {
-                name: "min",
-                ..base
-            }
-        ),
-        PartialKind::Same
-    );
-    assert_eq!(
-        classify_partial_agg(
-            false,
-            false,
-            AggMeta {
-                name: "max",
-                ..base
-            }
-        ),
-        PartialKind::Same
-    );
-    assert_eq!(
-        classify_partial_agg(
-            false,
-            false,
-            AggMeta {
-                name: "sum",
-                arg_type: NUMERICOID,
-                ..base
-            }
-        ),
+        classify_partial_agg(false, false, AggMeta { name: "sum", arg_type: NUMERICOID, ..base }),
         PartialKind::Sum
     );
     assert_eq!(
-        classify_partial_agg(
-            false,
-            false,
-            AggMeta {
-                name: "sum",
-                arg_type: FLOAT8OID,
-                ..base
-            }
-        ),
+        classify_partial_agg(false, false, AggMeta { name: "sum", arg_type: FLOAT8OID, ..base }),
         PartialKind::None
     );
     assert_eq!(
-        classify_partial_agg(
-            true,
-            false,
-            AggMeta {
-                name: "sum",
-                arg_type: FLOAT8OID,
-                ..base
-            }
-        ),
+        classify_partial_agg(true, false, AggMeta { name: "sum", arg_type: FLOAT8OID, ..base }),
         PartialKind::Sum
     );
     assert_eq!(
-        classify_partial_agg(
-            false,
-            false,
-            AggMeta {
-                name: "avg",
-                arg_type: INT8OID,
-                ..base
-            }
-        ),
+        classify_partial_agg(false, false, AggMeta { name: "avg", arg_type: INT8OID, ..base }),
         PartialKind::Avg
     );
     assert_eq!(
-        classify_partial_agg(
-            true,
-            false,
-            AggMeta {
-                name: "avg",
-                arg_type: FLOAT8OID,
-                ..base
-            }
-        ),
+        classify_partial_agg(true, false, AggMeta { name: "avg", arg_type: FLOAT8OID, ..base }),
         PartialKind::Same
     );
     assert_eq!(
-        classify_partial_agg(
-            true,
-            true,
-            AggMeta {
-                name: "avg",
-                arg_type: FLOAT8OID,
-                ..base
-            }
-        ),
+        classify_partial_agg(true, true, AggMeta { name: "avg", arg_type: FLOAT8OID, ..base }),
+        PartialKind::None
+    );
+    assert_eq!(classify_partial_agg(false, false, AggMeta { n_distinct: 1, ..base }), PartialKind::Distinct);
+    assert_eq!(
+        classify_partial_agg(false, false, AggMeta { n_distinct: 1, has_filter: true, ..base }),
         PartialKind::None
     );
     assert_eq!(
-        classify_partial_agg(
-            false,
-            false,
-            AggMeta {
-                n_distinct: 1,
-                ..base
-            }
-        ),
-        PartialKind::Distinct
-    );
-    assert_eq!(
-        classify_partial_agg(
-            false,
-            false,
-            AggMeta {
-                n_distinct: 1,
-                has_filter: true,
-                ..base
-            }
-        ),
-        PartialKind::None
-    );
-    assert_eq!(
-        classify_partial_agg(
-            true,
-            false,
-            AggMeta {
-                n_distinct: 1,
-                has_filter: true,
-                ..base
-            }
-        ),
+        classify_partial_agg(true, false, AggMeta { n_distinct: 1, has_filter: true, ..base }),
         PartialKind::Sum
     );
-    assert_eq!(
-        classify_partial_agg(
-            true,
-            false,
-            AggMeta {
-                normal_catalog_ok: false,
-                ..base
-            }
-        ),
-        PartialKind::None
-    );
+    assert_eq!(classify_partial_agg(true, false, AggMeta { normal_catalog_ok: false, ..base }), PartialKind::None);
 
     assert!(is_const_key_scalar(INT2OID));
     assert!(is_const_key_scalar(INT4OID));
@@ -203,68 +96,27 @@ fn left_partials_agg_classifier() {
         has_distinct: false,
         normal_catalog_ok: true,
     };
+    assert_eq!(classify_left_agg(base), Some((LeftPartKind::Rows, false, false)));
+    assert_eq!(classify_left_agg(LeftAggMeta { has_filter: true, ..base }), Some((LeftPartKind::Add, false, false)));
     assert_eq!(
-        classify_left_agg(base),
-        Some((LeftPartKind::Rows, false, false))
-    );
-    assert_eq!(
-        classify_left_agg(LeftAggMeta {
-            has_filter: true,
-            ..base
-        }),
-        Some((LeftPartKind::Add, false, false))
-    );
-    assert_eq!(
-        classify_left_agg(LeftAggMeta {
-            fnoid: FN_COUNT_ANY,
-            has_distinct: true,
-            ..base
-        }),
+        classify_left_agg(LeftAggMeta { fnoid: FN_COUNT_ANY, has_distinct: true, ..base }),
         Some((LeftPartKind::Distinct, false, false))
     );
     assert_eq!(
-        classify_left_agg(LeftAggMeta {
-            fnoid: 99,
-            name: "min",
-            arg_type: TEXTOID,
-            ..base
-        }),
+        classify_left_agg(LeftAggMeta { fnoid: 99, name: "min", arg_type: TEXTOID, ..base }),
         Some((LeftPartKind::One, false, false))
     );
     assert_eq!(
-        classify_left_agg(LeftAggMeta {
-            fnoid: 99,
-            name: "sum",
-            arg_type: INT4OID,
-            ..base
-        }),
+        classify_left_agg(LeftAggMeta { fnoid: 99, name: "sum", arg_type: INT4OID, ..base }),
         Some((LeftPartKind::Add, false, false))
     );
+    assert_eq!(classify_left_agg(LeftAggMeta { fnoid: 99, name: "sum", arg_type: FLOAT8OID, ..base }), None);
     assert_eq!(
-        classify_left_agg(LeftAggMeta {
-            fnoid: 99,
-            name: "sum",
-            arg_type: FLOAT8OID,
-            ..base
-        }),
-        None
-    );
-    assert_eq!(
-        classify_left_agg(LeftAggMeta {
-            fnoid: 99,
-            name: "avg",
-            arg_type: NUMERICOID,
-            ..base
-        }),
+        classify_left_agg(LeftAggMeta { fnoid: 99, name: "avg", arg_type: NUMERICOID, ..base }),
         Some((LeftPartKind::Avg, false, false))
     );
     assert_eq!(
-        classify_left_agg(LeftAggMeta {
-            fnoid: FN_AVG_FLOAT8,
-            name: "avg",
-            arg_type: FLOAT8OID,
-            ..base
-        }),
+        classify_left_agg(LeftAggMeta { fnoid: FN_AVG_FLOAT8, name: "avg", arg_type: FLOAT8OID, ..base }),
         Some((LeftPartKind::Mean, true, true))
     );
     assert_eq!(
@@ -277,50 +129,25 @@ fn left_partials_agg_classifier() {
         }),
         Some((LeftPartKind::Mean, true, false))
     );
-    assert_eq!(
-        classify_left_agg(LeftAggMeta {
-            normal_catalog_ok: false,
-            ..base
-        }),
-        None
-    );
+    assert_eq!(classify_left_agg(LeftAggMeta { normal_catalog_ok: false, ..base }), None);
 }
 
 #[test]
 fn rewrite_affine_widen_and_pack_roundtrip() {
-    assert_eq!(
-        affine_range(INT4OID, 10, -100, i64::from(i32::MAX)),
-        (-100, i64::from(i32::MAX) - 10)
-    );
-    assert_eq!(
-        affine_range(INT4OID, -25, i64::from(i32::MIN), 50),
-        (i64::from(i32::MIN) + 25, 50)
-    );
-    assert_eq!(
-        affine_range(INT8OID, 100, -5, i64::MAX),
-        (-5, i64::MAX - 100)
-    );
+    assert_eq!(affine_range(INT4OID, 10, -100, i64::from(i32::MAX)), (-100, i64::from(i32::MAX) - 10));
+    assert_eq!(affine_range(INT4OID, -25, i64::from(i32::MIN), 50), (i64::from(i32::MIN) + 25, 50));
+    assert_eq!(affine_range(INT8OID, 100, -5, i64::MAX), (-5, i64::MAX - 100));
     assert_eq!(affine_range(INT8OID, 0, -5, 5), (-5, 5));
 
     assert!(offset_sum_delta_valid(0));
-    assert!(offset_sum_delta_valid(
-        i64::from(i32::MAX) - i64::from(i16::MAX)
-    ));
+    assert!(offset_sum_delta_valid(i64::from(i32::MAX) - i64::from(i16::MAX)));
     assert!(!offset_sum_delta_valid(i64::from(i32::MAX)));
-    assert!(offset_sum_delta_valid(
-        i64::from(i32::MIN) - i64::from(i16::MIN)
-    ));
+    assert!(offset_sum_delta_valid(i64::from(i32::MIN) - i64::from(i16::MIN)));
     assert!(!offset_sum_delta_valid(i64::from(i32::MIN)));
 
-    for f in [
-        FN_INT4_INT2,
-        FN_INT8_INT2,
-        FN_INT8_INT4,
-        FN_INT2_NUMERIC,
-        FN_INT4_NUMERIC,
-        FN_INT8_NUMERIC,
-        FN_FLOAT8_FLOAT4,
-    ] {
+    for f in
+        [FN_INT4_INT2, FN_INT8_INT2, FN_INT8_INT4, FN_INT2_NUMERIC, FN_INT4_NUMERIC, FN_INT8_NUMERIC, FN_FLOAT8_FLOAT4]
+    {
         assert!(is_widen_cast(f));
     }
     assert!(!is_widen_cast(FN_COUNT_STAR));
@@ -329,15 +156,7 @@ fn rewrite_affine_widen_and_pack_roundtrip() {
         derives: vec![
             DeriveEntry {
                 kind: SVD_URL_HOST,
-                src: DeriveCol {
-                    attno: 3,
-                    typid: TEXTOID,
-                    src: 0,
-                    slot: 1,
-                    scale: 0,
-                    jleaf: 5,
-                    jflags: 0b1011,
-                },
+                src: DeriveCol { attno: 3, typid: TEXTOID, src: 0, slot: 1, scale: 0, jleaf: 5, jflags: 0b1011 },
                 ncond: 0,
                 else_len: 0,
                 utf8: 1,
@@ -348,38 +167,14 @@ fn rewrite_affine_widen_and_pack_roundtrip() {
             },
             DeriveEntry {
                 kind: SVD_CASE_STR,
-                src: DeriveCol {
-                    attno: 4,
-                    typid: TEXTOID,
-                    src: 1,
-                    slot: 2,
-                    scale: 0,
-                    jleaf: 0,
-                    jflags: 0,
-                },
+                src: DeriveCol { attno: 4, typid: TEXTOID, src: 1, slot: 2, scale: 0, jleaf: 0, jflags: 0 },
                 ncond: 2,
                 else_len: 5,
                 utf8: 0,
                 aux: 12345,
                 cond: vec![
-                    DeriveCol {
-                        attno: 1,
-                        typid: INT4OID,
-                        src: 0,
-                        slot: 0,
-                        scale: 0,
-                        jleaf: 0,
-                        jflags: 1,
-                    },
-                    DeriveCol {
-                        attno: 2,
-                        typid: INT2OID,
-                        src: 0,
-                        slot: 1,
-                        scale: 0,
-                        jleaf: 3,
-                        jflags: 4,
-                    },
+                    DeriveCol { attno: 1, typid: INT4OID, src: 0, slot: 0, scale: 0, jleaf: 0, jflags: 1 },
+                    DeriveCol { attno: 2, typid: INT2OID, src: 0, slot: 1, scale: 0, jleaf: 3, jflags: 4 },
                 ],
                 cval: vec![7, -9_876_543_210],
                 else_bytes: *b"other\0\0\0\0\0\0\0",
@@ -397,62 +192,27 @@ fn rewrite_affine_widen_and_pack_roundtrip() {
         topk: 25,
         topk_ties: 1,
         rows_unbounded: 0,
-        topk_items: vec![SortItemSpec {
-            pos: 2,
-            sortop: 97,
-            collid: 100,
-            nulls_first: 1,
-        }],
+        topk_items: vec![SortItemSpec { pos: 2, sortop: 97, collid: 100, nulls_first: 1 }],
         outs: vec![(1, 0), (2, 3)],
         lock_k: 64,
         having: 1,
-        ord_items: vec![SortItemSpec {
-            pos: 1,
-            sortop: 664,
-            collid: 950,
-            nulls_first: 0,
-        }],
+        ord_items: vec![SortItemSpec { pos: 1, sortop: 664, collid: 950, nulls_first: 0 }],
     };
     let encoded = encode_derive_spec(&spec);
-    let decoded = decode_derive_spec(
-        &encoded,
-        0,
-        spec.key_derives.len(),
-        spec.agg_derives.len(),
-        spec.fcol_derives.len(),
-    );
+    let decoded =
+        decode_derive_spec(&encoded, 0, spec.key_derives.len(), spec.agg_derives.len(), spec.fcol_derives.len());
     assert_eq!(decoded, spec);
 }
 
 #[test]
 fn part_sig_cache_and_miss_first_order() {
     let mut cache = PartSigCache::new();
-    assert_eq!(
-        cache
-            .lookup(b"sigA", 10, 20, |a, b| Ok::<_, ()>(a == b))
-            .unwrap(),
-        None
-    );
+    assert_eq!(cache.lookup(b"sigA", 10, 20, |a, b| Ok::<_, ()>(a == b)).unwrap(), None);
     cache.insert(b"sigA".to_vec(), 10, 20, true);
     cache.insert(b"sigA".to_vec(), 10, 99, false);
-    assert_eq!(
-        cache
-            .lookup(b"sigA", 10, 20, |a, b| Ok::<_, ()>(a == b))
-            .unwrap(),
-        Some(true)
-    );
-    assert_eq!(
-        cache
-            .lookup(b"sigA", 10, 99, |a, b| Ok::<_, ()>(a == b))
-            .unwrap(),
-        Some(false)
-    );
-    assert_eq!(
-        cache
-            .lookup(b"", 10, 20, |a, b| Ok::<_, ()>(a == b))
-            .unwrap(),
-        None
-    );
+    assert_eq!(cache.lookup(b"sigA", 10, 20, |a, b| Ok::<_, ()>(a == b)).unwrap(), Some(true));
+    assert_eq!(cache.lookup(b"sigA", 10, 99, |a, b| Ok::<_, ()>(a == b)).unwrap(), Some(false));
+    assert_eq!(cache.lookup(b"", 10, 20, |a, b| Ok::<_, ()>(a == b)).unwrap(), None);
 
     let order: Vec<usize> = (0..5).map(|s| leaf_visit_index(3, s)).collect();
     assert_eq!(order, vec![3, 0, 1, 2, 4]);
@@ -468,56 +228,21 @@ fn cols_unnest_member_and_piped_rules() {
     assert!(!unnest_member_type_ok(BOOLOID));
 
     // Non-unnest always allowed.
-    assert!(unnest_member_allowed(
-        false, false, false, false, false, TEXTOID, 0, 99
-    ));
+    assert!(unnest_member_allowed(false, false, false, false, false, TEXTOID, 0, 99));
     // Unnest map leaf with non-float store rejected.
-    assert!(!unnest_member_allowed(
-        true, true, false, false, false, FLOAT8OID, 0, 1
-    ));
+    assert!(!unnest_member_allowed(true, true, false, false, false, FLOAT8OID, 0, 1));
     // Unnest map leaf with F8 store and INT4 allowed when unnest_keys enabled.
-    assert!(unnest_member_allowed(
-        true,
-        true,
-        false,
-        false,
-        false,
-        INT4OID,
-        0,
-        u64::from(SIFT_COLS_F8)
-    ));
+    assert!(unnest_member_allowed(true, true, false, false, false, INT4OID, 0, u64::from(SIFT_COLS_F8)));
     // Unnest map leaf with F4 store and INT4 rejected (requires F8 for non-f8).
-    assert!(!unnest_member_allowed(
-        true,
-        true,
-        false,
-        false,
-        false,
-        INT4OID,
-        0,
-        u64::from(SIFT_COLS_F4)
-    ));
+    assert!(!unnest_member_allowed(true, true, false, false, false, INT4OID, 0, u64::from(SIFT_COLS_F4)));
     // Unnest without unnest_keys rejects plain int/bool scalar reads.
-    assert!(!unnest_member_allowed(
-        true, false, false, false, false, INT8OID, -1, 0
-    ));
+    assert!(!unnest_member_allowed(true, false, false, false, false, INT8OID, -1, 0));
 
-    assert!(piped_dims_keep_fact(&[
-        (SAGG_J_LEFT_EQUI, false, false, false),
-        (SAGG_J_RANGE_LEFT, false, false, false),
-    ]));
-    assert!(!piped_dims_keep_fact(&[(
-        SAGG_J_LEFT_EQUI,
-        true,
-        false,
-        false
-    )]));
-    assert!(!piped_dims_keep_fact(&[(
-        SAGG_J_LEFT_EQUI,
-        false,
-        true,
-        false
-    )]));
+    assert!(piped_dims_keep_fact(
+        &[(SAGG_J_LEFT_EQUI, false, false, false), (SAGG_J_RANGE_LEFT, false, false, false),]
+    ));
+    assert!(!piped_dims_keep_fact(&[(SAGG_J_LEFT_EQUI, true, false, false)]));
+    assert!(!piped_dims_keep_fact(&[(SAGG_J_LEFT_EQUI, false, true, false)]));
     assert!(!piped_dims_keep_fact(&[(1, false, false, false)]));
 }
 
@@ -544,12 +269,7 @@ impl PlanHost for MockHost {
         Ok(self.lists.get(&list).map_or(0, Vec::len))
     }
     fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error> {
-        Ok(self
-            .lists
-            .get(&list)
-            .and_then(|l| l.get(idx))
-            .copied()
-            .unwrap_or_default())
+        Ok(self.lists.get(&list).and_then(|l| l.get(idx)).copied().unwrap_or_default())
     }
     fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error> {
         Ok(self.nth_ptr(list, idx)? as u32)
@@ -591,20 +311,11 @@ impl PlanHost for MockHost {
         Ok(Default::default())
     }
     fn var_head(&self, _node: u64) -> Result<VarHead, Self::Error> {
-        Ok(VarHead {
-            varno: 1,
-            attno: 2,
-            ..Default::default()
-        })
+        Ok(VarHead { varno: 1, attno: 2, ..Default::default() })
     }
     fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
         let (is_null, typid, datum) = self.consts.get(&node).copied().unwrap_or((true, 0, 0));
-        Ok(ConstHead {
-            is_null,
-            typid,
-            datum,
-            is_true: false,
-        })
+        Ok(ConstHead { is_null, typid, datum, is_true: false })
     }
     fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
         let (args, opno) = self.op_args.get(&node).copied().unwrap_or_default();
@@ -671,12 +382,7 @@ impl PlanHost for MockHost {
         match (op, b) {
             (BR_NODE_META, 0) => Ok([u64::from(*self.types.get(&a).unwrap_or(&0)), 0, 0, 0]),
             (BR_CATALOG, 1) => Ok([a, 1, 0, 0]),
-            (BR_CATALOG, 6) => Ok([
-                0,
-                0,
-                u64::from(a == u64::from(TEXTOID)) * u64::from(SAGG_C_TEXT),
-                0,
-            ]),
+            (BR_CATALOG, 6) => Ok([0, 0, u64::from(a == u64::from(TEXTOID)) * u64::from(SAGG_C_TEXT), 0]),
             (BR_READ_NODE, 1) => Ok([1, 0, 30, 31]),
             (BR_READ_NODE, 6) => panic!("read a non-text constant as text"),
             (BR_CATALOG, 0) => {
@@ -714,10 +420,7 @@ fn mock_host_affine_of_int4_sub_and_overflow_guard() {
         op_args: HashMap::from([(10, (20, 514)), (14, (21, 514))]),
         fn_names: HashMap::from([(514, "int4mi")]),
         types: HashMap::from([(11, INT4OID)]),
-        consts: HashMap::from([
-            (12, (false, INT4OID, 7)),
-            (13, (false, INT4OID, i32::MIN as u32 as u64)),
-        ]),
+        consts: HashMap::from([(12, (false, INT4OID, 7)), (13, (false, INT4OID, i32::MIN as u32 as u64))]),
     };
     h.tags.insert(14, NT_OP);
     assert_eq!(run_affine_of(&h, 10).unwrap(), Some((11, -7, INT4OID)));

@@ -33,14 +33,9 @@ pub struct ProbeSlotRunC {
 
 /// Sorts `hits` by `(part_slot, rec.tid)`, copies their `PendDelRecC` records
 /// into `recs_out`, and returns contiguous per-partition runs (`apply_probe_dead`).
-pub fn sort_and_group_probe_hits(
-    hits: &mut [ProbeDeadHitC],
-    recs_dst: &mut [PendDelRecC],
-) -> Vec<ProbeSlotRunC> {
+pub fn sort_and_group_probe_hits(hits: &mut [ProbeDeadHitC], recs_dst: &mut [PendDelRecC]) -> Vec<ProbeSlotRunC> {
     sift_host::sort::sort_unstable_by(&mut hits[..], &mut |a, b| {
-        a.part_slot
-            .cmp(&b.part_slot)
-            .then(a.rec.tid.cmp(&b.rec.tid))
+        a.part_slot.cmp(&b.part_slot).then(a.rec.tid.cmp(&b.rec.tid))
     });
     let n = hits.len().min(recs_dst.len());
     let mut runs = Vec::new();
@@ -49,12 +44,7 @@ pub fn sort_and_group_probe_hits(
         for (off, hit) in grp.iter().enumerate() {
             recs_dst[s0 + off] = hit.rec;
         }
-        runs.push(ProbeSlotRunC {
-            part_slot: grp[0].part_slot,
-            pad: 0,
-            start: s0 as u32,
-            count: grp.len() as u32,
-        });
+        runs.push(ProbeSlotRunC { part_slot: grp[0].part_slot, pad: 0, start: s0 as u32, count: grp.len() as u32 });
         s0 += grp.len();
     }
     runs
@@ -68,12 +58,7 @@ pub fn probe_stream_next_span(entries: &[ProbeEntryC], pos: usize) -> Option<(u3
     }
     let blk = (entries[pos].tid >> 16) as u32;
     let start = pos;
-    let end = start
-        + 1
-        + entries[start + 1..]
-            .iter()
-            .take_while(|e| ((e.tid >> 16) as u32) == blk)
-            .count();
+    let end = start + 1 + entries[start + 1..].iter().take_while(|e| ((e.tid >> 16) as u32) == blk).count();
     Some((blk, start, end - start))
 }
 
@@ -85,10 +70,7 @@ pub fn probe_same_tid_end(entries: &[ProbeEntryC], start: usize, limit: usize) -
     }
     let tid = entries[start].tid;
     let mut next = start + 1;
-    next += entries[next..lim]
-        .iter()
-        .take_while(|v| v.tid == tid)
-        .count();
+    next += entries[next..lim].iter().take_while(|v| v.tid == tid).count();
     next
 }
 
@@ -113,10 +95,7 @@ pub fn plan_granule_scan_runs(skip: &[bool], batch_granules: u32) -> (Vec<Granul
             continue;
         }
         for chunk in grp.chunks(max_run) {
-            runs.push(GranuleScanRunC {
-                g0: g as u32,
-                count: chunk.len() as u32,
-            });
+            runs.push(GranuleScanRunC { g0: g as u32, count: chunk.len() as u32 });
             g += chunk.len();
         }
     }
@@ -140,6 +119,5 @@ pub const fn should_probe_part(
     built_flag: u16,
     max_part_level: u8,
 ) -> bool {
-    has_probe
-        && (probe_all || (level > 0 && ((flags & built_flag) != 0 || level >= max_part_level)))
+    has_probe && (probe_all || (level > 0 && ((flags & built_flag) != 0 || level >= max_part_level)))
 }

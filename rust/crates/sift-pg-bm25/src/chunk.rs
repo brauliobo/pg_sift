@@ -1,13 +1,11 @@
-use super::{
-    SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_GRP_BYTES, SIFT_MAX_W, active_kernels, ld32,
-};
+use super::{SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_GRP_BYTES, SIFT_MAX_W, active_kernels, ld32};
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::bitmap::{
-    ContainerType, chunk_check_cstr, chunk_count, chunk_decode_array_into, chunk_encode_with_scan,
-    chunk_offsets, chunk_pagemask, chunk_width, decode_keylist_cstr, pages_count,
+    ContainerType, chunk_check_cstr, chunk_count, chunk_decode_array_into, chunk_encode_with_scan, chunk_offsets,
+    chunk_pagemask, chunk_width, decode_keylist_cstr, pages_count,
 };
 use sift_pg_core::bm25::simd::{SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, SiftGrp};
 const SIFT_VEC_PRED_ANDNOT: c_int = 2;
@@ -27,11 +25,7 @@ pub(crate) unsafe fn sift_popcount(p: *const u8, n: usize) -> u64 {
 pub unsafe extern "C" fn sift_grp_count(g: *const SiftGrp) -> u64 {
     unsafe {
         let gr = &*g;
-        if gr.n != 0 {
-            u64::from(gr.n)
-        } else {
-            (active_kernels().count_mask)(g, ptr::null())
-        }
+        if gr.n != 0 { u64::from(gr.n) } else { (active_kernels().count_mask)(g, ptr::null()) }
     }
 }
 #[unsafe(no_mangle)]
@@ -47,11 +41,7 @@ pub unsafe extern "C" fn sift_grp_and_count(a: *const SiftGrp, b: *const SiftGrp
     unsafe { (active_kernels().and_count)(a, b) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_grp_ranks(
-    src: *const SiftGrp,
-    sub: *const SiftGrp,
-    rank: *mut u32,
-) -> u32 {
+pub unsafe extern "C" fn sift_grp_ranks(src: *const SiftGrp, sub: *const SiftGrp, rank: *mut u32) -> u32 {
     unsafe { (active_kernels().ranks)(src, sub, rank) }
 }
 #[unsafe(no_mangle)]
@@ -90,12 +80,7 @@ pub unsafe extern "C" fn sift_chunk_check(chunk: *const u8, len: u32) -> *const 
     chunk_check_cstr(data).map_or(ptr::null(), |m| m.as_ptr())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_chunk_encode(
-    pm: *const u64,
-    om: *const u64,
-    ctype: c_int,
-    out: *mut u8,
-) -> usize {
+pub unsafe extern "C" fn sift_chunk_encode(pm: *const u64, om: *const u64, ctype: c_int, out: *mut u8) -> usize {
     unsafe {
         let pm_arr: [u64; 4] = [*pm, *pm.add(1), *pm.add(2), *pm.add(3)];
         let np = pages_count(&pm_arr);
@@ -120,11 +105,7 @@ pub(crate) unsafe fn read_array_entry(p: *const u8, w: u32, k: u32) -> (u32, u32
             ld32(p.add(4 * k as usize))
         }
     };
-    if w <= 32 {
-        (e >> 8, e & 0xff)
-    } else {
-        (e >> 16, e & 0xffff)
-    }
+    if w <= 32 { (e >> 8, e & 0xff) } else { (e >> 16, e & 0xffff) }
 }
 #[inline]
 unsafe fn checked_chunk_bytes(chunk: *const u8) -> usize {
@@ -155,34 +136,17 @@ pub unsafe fn sift_rs_chunk_grp(
         let n = h >> 8;
         if (h & 0x80) == 0 {
             let pages = chunk_pagemask(opt_slice(chunk, 36));
-            *g = SiftGrp {
-                gid,
-                w,
-                base: 0,
-                n,
-                pages,
-                off: chunk.add(36),
-            };
+            *g = SiftGrp { gid, w, base: 0, n, pages, off: chunk.add(36) };
             return;
         }
         let es = if w <= 32 { 2usize } else { 4usize };
-        let (entries, dst_buf) = (
-            opt_slice(chunk.add(4), (n as usize) * es),
-            opt_slice_mut(buf, SIFT_GRP_BYTES),
-        );
+        let (entries, dst_buf) = (opt_slice(chunk.add(4), (n as usize) * es), opt_slice_mut(buf, SIFT_GRP_BYTES));
         let mut pages = [0u64; 4];
         if let Err(msg) = chunk_decode_array_into(entries, n, w as usize, &mut pages, dst_buf) {
             *err_out = msg.as_ptr();
             return;
         }
-        *g = SiftGrp {
-            gid,
-            w,
-            base: 0,
-            n,
-            pages,
-            off: buf,
-        };
+        *g = SiftGrp { gid, w, base: 0, n, pages, off: buf };
     }
 }
 #[unsafe(no_mangle)]
@@ -197,25 +161,15 @@ pub unsafe extern "C" fn sift_chunk_pagemask(chunk: *const u8, pm: *mut u64) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_chunk_offsets(
-    chunk: *const u8,
-    sel: *const u64,
-    om: *mut u64,
-) -> u32 {
+pub unsafe extern "C" fn sift_chunk_offsets(chunk: *const u8, sel: *const u64, om: *mut u64) -> u32 {
     unsafe {
         if chunk.is_null() || sel.is_null() || om.is_null() {
             return 0;
         }
-        let (data, sel_arr) = (
-            opt_slice(chunk, checked_chunk_bytes(chunk)),
-            [*sel, *sel.add(1), *sel.add(2), *sel.add(3)],
-        );
+        let (data, sel_arr) =
+            (opt_slice(chunk, checked_chunk_bytes(chunk)), [*sel, *sel.add(1), *sel.add(2), *sel.add(3)]);
         let pm = chunk_pagemask(data);
-        let max_np: usize = pm
-            .iter()
-            .zip(sel_arr.iter())
-            .map(|(&p, &s)| (p & s).count_ones() as usize)
-            .sum();
+        let max_np: usize = pm.iter().zip(sel_arr.iter()).map(|(&p, &s)| (p & s).count_ones() as usize).sum();
         if max_np == 0 {
             return 0;
         }
@@ -223,12 +177,7 @@ pub unsafe extern "C" fn sift_chunk_offsets(
         chunk_offsets(data, &sel_arr, om_slice) as u32
     }
 }
-pub unsafe fn sift_rs_keylist_decode(
-    blob: &[u8],
-
-    out: *mut u64,
-    err_out: &mut *const c_char,
-) -> u32 {
+pub unsafe fn sift_rs_keylist_decode(blob: &[u8], out: *mut u64, err_out: &mut *const c_char) -> u32 {
     unsafe {
         *err_out = ptr::null();
         let data = blob;

@@ -75,11 +75,7 @@ pub fn plan_distinct_nparts(budget: u64, max_parts: u32) -> u32 {
     if max_parts < 2 {
         return max_parts;
     }
-    let mut n = if budget <= 64 * 1024 || max_parts < 4 {
-        2
-    } else {
-        4
-    };
+    let mut n = if budget <= 64 * 1024 || max_parts < 4 { 2 } else { 4 };
     let usable = budget - budget.div_ceil(4);
     while n <= max_parts / 2 {
         let next = u64::from(n) * 2;

@@ -218,9 +218,7 @@ pub struct CStrOwn {
 }
 impl Default for CStrOwn {
     fn default() -> Self {
-        Self {
-            a: [core::ptr::null_mut(); 3],
-        }
+        Self { a: [core::ptr::null_mut(); 3] }
     }
 }
 /// C-ABI mirror of `SiftVariantExcStream` (32 bytes).

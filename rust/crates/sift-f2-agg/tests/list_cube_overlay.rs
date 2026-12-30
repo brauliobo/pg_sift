@@ -2,21 +2,14 @@ use std::collections::{HashMap, HashSet};
 
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MIN, SAGG_SUM};
 use sift_f2_agg::scope::exec::{
-    GRAIN_MONTH, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER,
-    LC_ATT_PF_FACT_COUNT, LC_ATT_PF_VAL_BASE, LcAggDescC, LcFilterDescC, SLC_FLT_EQ,
-    SLC_FLT_IS_NULL,
+    GRAIN_MONTH, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT,
+    LC_ATT_PF_VAL_BASE, LcAggDescC, LcFilterDescC, SLC_FLT_EQ, SLC_FLT_IS_NULL,
 };
-use sift_f2_agg::scope::list_cube_overlay::{
-    OverlayFoldParams, OverlayLcTable, OverlayMemberMask, extend_dict,
-};
+use sift_f2_agg::scope::list_cube_overlay::{OverlayFoldParams, OverlayLcTable, OverlayMemberMask, extend_dict};
 use sift_f2_cube::list_cube::SiftScopeListCubeCell;
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfCell;
 
-fn empty_mask() -> (
-    HashMap<i64, Vec<i64>>,
-    HashSet<(i64, i64, i32)>,
-    HashSet<(i64, i64, i32)>,
-) {
+fn empty_mask() -> (HashMap<i64, Vec<i64>>, HashSet<(i64, i64, i32)>, HashSet<(i64, i64, i32)>) {
     (HashMap::new(), HashSet::new(), HashSet::new())
 }
 
@@ -26,42 +19,17 @@ fn extend_dict_reuses_existing_and_appends_new() {
     let extra: Vec<&[u8]> = vec![b"beta", b"gamma", b"alpha", b"delta"];
     let remap = extend_dict(&mut unified, &extra);
     assert_eq!(remap, vec![1, 2, 0, 3]);
-    assert_eq!(
-        unified,
-        vec![
-            b"alpha".as_slice(),
-            b"beta".as_slice(),
-            b"gamma".as_slice(),
-            b"delta".as_slice()
-        ]
-    );
+    assert_eq!(unified, vec![b"alpha".as_slice(), b"beta".as_slice(), b"gamma".as_slice(), b"delta".as_slice()]);
 }
 
 #[test]
 fn elem_overlay_add_sub_remap_and_filter() {
     let aggs = [
-        LcAggDescC {
-            kind: SAGG_COUNT_STAR,
-            attno: -1,
-            fclause: 0,
-        },
-        LcAggDescC {
-            kind: SAGG_SUM,
-            attno: 0,
-            fclause: 0,
-        },
-        LcAggDescC {
-            kind: SAGG_COUNT,
-            attno: LC_ATT_ELEM_VAL_NN_BASE,
-            fclause: 0,
-        },
+        LcAggDescC { kind: SAGG_COUNT_STAR, attno: -1, fclause: 0 },
+        LcAggDescC { kind: SAGG_SUM, attno: 0, fclause: 0 },
+        LcAggDescC { kind: SAGG_COUNT, attno: LC_ATT_ELEM_VAL_NN_BASE, fclause: 0 },
     ];
-    let filters = [LcFilterDescC {
-        str_idx: 0,
-        op: SLC_FLT_EQ,
-        is_where: true,
-        target_id: 1,
-    }];
+    let filters = [LcFilterDescC { str_idx: 0, op: SLC_FLT_EQ, is_where: true, target_id: 1 }];
     let params = OverlayFoldParams {
         lc_group_idx: 0,
         need_elem: true,
@@ -156,11 +124,7 @@ fn elem_overlay_add_sub_remap_and_filter() {
 
 #[test]
 fn elem_overlay_rejects_subtract_with_minmax_or_underflow() {
-    let min_aggs = [LcAggDescC {
-        kind: SAGG_MIN,
-        attno: 0,
-        fclause: 0,
-    }];
+    let min_aggs = [LcAggDescC { kind: SAGG_MIN, attno: 0, fclause: 0 }];
     let params = OverlayFoldParams {
         lc_group_idx: 0,
         need_elem: true,
@@ -201,33 +165,16 @@ fn elem_overlay_rejects_subtract_with_minmax_or_underflow() {
 #[test]
 fn pf_overlay_tracks_bins_and_distinct_members() {
     let aggs = [
-        LcAggDescC {
-            kind: SAGG_COUNT_STAR,
-            attno: LC_ATT_PF_FACT_COUNT,
-            fclause: 0,
-        },
-        LcAggDescC {
-            kind: SAGG_SUM,
-            attno: LC_ATT_PF_VAL_BASE,
-            fclause: 0,
-        },
+        LcAggDescC { kind: SAGG_COUNT_STAR, attno: LC_ATT_PF_FACT_COUNT, fclause: 0 },
+        LcAggDescC { kind: SAGG_SUM, attno: LC_ATT_PF_VAL_BASE, fclause: 0 },
         LcAggDescC {
             kind: SAGG_COUNT,
             attno: LC_ATT_PF_BIN_BASE + 0b00101, // bins 0 and 2 for val 0
             fclause: 0,
         },
-        LcAggDescC {
-            kind: SAGG_COUNT,
-            attno: LC_ATT_PF_DISTINCT_MEMBER,
-            fclause: 0,
-        },
+        LcAggDescC { kind: SAGG_COUNT, attno: LC_ATT_PF_DISTINCT_MEMBER, fclause: 0 },
     ];
-    let filters = [LcFilterDescC {
-        str_idx: 0,
-        op: SLC_FLT_IS_NULL,
-        is_where: true,
-        target_id: -1,
-    }];
+    let filters = [LcFilterDescC { str_idx: 0, op: SLC_FLT_IS_NULL, is_where: true, target_id: -1 }];
     let params = OverlayFoldParams {
         lc_group_idx: 0,
         need_elem: false,
@@ -275,37 +222,11 @@ fn pf_overlay_tracks_bins_and_distinct_members() {
     let (mut removed, dead, mut dirty) = empty_mask();
     removed.insert(7, vec![100]); // member 100 removed from scope key 7
     dirty.insert((7, 200, 100)); // member 200 dirty on day 100, re-confirmed by add_pf
-    let mask = OverlayMemberMask {
-        removed_members: &removed,
-        dead_member_days: &dead,
-        dirty_member_days: &dirty,
-    };
+    let mask = OverlayMemberMask { removed_members: &removed, dead_member_days: &dead, dirty_member_days: &dirty };
 
     let mut tab = OverlayLcTable::new(aggs.len());
-    assert!(tab.fold_pf_cells(
-        7,
-        &[100, 200, 300],
-        &base_pf,
-        0,
-        &params,
-        None,
-        false,
-        true,
-        false,
-        &mask,
-    ));
-    assert!(tab.fold_pf_cells(
-        7,
-        &[200],
-        &add_pf,
-        0,
-        &params,
-        None,
-        false,
-        false,
-        false,
-        &mask,
-    ));
+    assert!(tab.fold_pf_cells(7, &[100, 200, 300], &base_pf, 0, &params, None, false, true, false, &mask,));
+    assert!(tab.fold_pf_cells(7, &[200], &add_pf, 0, &params, None, false, false, false, &mask,));
     let res = tab.finish(true).expect("dirty member was re-confirmed");
     assert_eq!(res.aggs[0].cnt, 4); // 3 + 1
     assert!(((res.aggs[1].sum + res.aggs[1].comp) - 35.0).abs() < 1e-9);
@@ -314,18 +235,7 @@ fn pf_overlay_tracks_bins_and_distinct_members() {
 
     // If a dirty member is NOT re-confirmed, finish(true) returns None (inexact).
     let mut tab_unc = OverlayLcTable::new(aggs.len());
-    assert!(tab_unc.fold_pf_cells(
-        7,
-        &[100, 200, 300],
-        &base_pf,
-        0,
-        &params,
-        None,
-        false,
-        true,
-        false,
-        &mask,
-    ));
+    assert!(tab_unc.fold_pf_cells(7, &[100, 200, 300], &base_pf, 0, &params, None, false, true, false, &mask,));
     assert!(tab_unc.finish(true).is_none());
 }
 
@@ -346,22 +256,10 @@ fn fold_pf_cells_val_nn_vidx_exact_and_fallback() {
         val_fact_bins: [[0, 1, 1, 1, 1], [0; 5]],
         member_ords: vec![0, 1],
     };
-    let cell_partial = SiftScopeListCubePfCell {
-        fact_count: 4,
-        val_fact_count: [3, 0],
-        ..cell_exact.clone()
-    };
+    let cell_partial = SiftScopeListCubePfCell { fact_count: 4, val_fact_count: [3, 0], ..cell_exact.clone() };
     let aggs_with_dm = [
-        LcAggDescC {
-            kind: SAGG_COUNT_STAR,
-            attno: LC_ATT_PF_FACT_COUNT,
-            fclause: 0,
-        },
-        LcAggDescC {
-            kind: SAGG_COUNT,
-            attno: LC_ATT_PF_DISTINCT_MEMBER,
-            fclause: 0,
-        },
+        LcAggDescC { kind: SAGG_COUNT_STAR, attno: LC_ATT_PF_FACT_COUNT, fclause: 0 },
+        LcAggDescC { kind: SAGG_COUNT, attno: LC_ATT_PF_DISTINCT_MEMBER, fclause: 0 },
     ];
     let aggs_no_dm = [aggs_with_dm[0]];
 

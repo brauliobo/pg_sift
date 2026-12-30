@@ -5,8 +5,7 @@ use core::ptr;
 use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_f2_scope_store::build_scope_alg::ScopeOpenMasks;
 use sift_f2_scope_store::scope_open::{
-    MaskInputs, NamedParts, Need, OpenRequest, Opened, ScopeOpenHost, Stale, SummaryDsets,
-    open_scope,
+    MaskInputs, NamedParts, Need, OpenRequest, Opened, ScopeOpenHost, Stale, SummaryDsets, open_scope,
 };
 use sift_host::SiftError;
 const ROLLUPS_CAP: usize = 4;
@@ -83,14 +82,12 @@ const _: () = assert!(size_of::<COpenMaskInputs>() == 128);
 const _: () = assert!(size_of::<COpenNeed>() == 96);
 use super::open_rt::{
     F2bScopeOpen, sift_f2b_open_apply_masks, sift_f2b_open_configure, sift_f2b_open_dirty_keys,
-    sift_f2b_open_drop_edits, sift_f2b_open_dset_meas, sift_f2b_open_finish,
-    sift_f2b_open_has_reference, sift_f2b_open_incomplete_maps, sift_f2b_open_key_bins,
-    sift_f2b_open_key_unmoved, sift_f2b_open_manifest_moved, sift_f2b_open_maps_match,
-    sift_f2b_open_mask_inputs, sift_f2b_open_measures, sift_f2b_open_named,
-    sift_f2b_open_null_filter, sift_f2b_open_object_pairs, sift_f2b_open_overlay,
-    sift_f2b_open_pair_edits, sift_f2b_open_parts, sift_f2b_open_probe_pairs,
-    sift_f2b_open_request_refresh, sift_f2b_open_set_dsets, sift_f2b_open_stamp,
-    sift_f2b_open_summary, sift_f2b_open_summary_keys, sift_f2b_open_take_edits,
+    sift_f2b_open_drop_edits, sift_f2b_open_dset_meas, sift_f2b_open_finish, sift_f2b_open_has_reference,
+    sift_f2b_open_incomplete_maps, sift_f2b_open_key_bins, sift_f2b_open_key_unmoved, sift_f2b_open_manifest_moved,
+    sift_f2b_open_maps_match, sift_f2b_open_mask_inputs, sift_f2b_open_measures, sift_f2b_open_named,
+    sift_f2b_open_null_filter, sift_f2b_open_object_pairs, sift_f2b_open_overlay, sift_f2b_open_pair_edits,
+    sift_f2b_open_parts, sift_f2b_open_probe_pairs, sift_f2b_open_request_refresh, sift_f2b_open_set_dsets,
+    sift_f2b_open_stamp, sift_f2b_open_summary, sift_f2b_open_summary_keys, sift_f2b_open_take_edits,
     sift_f2b_open_translate_stored, sift_f2b_open_translate_transient,
 };
 struct Host(*mut F2bScopeOpen);
@@ -115,11 +112,7 @@ impl ScopeOpenHost for Host {
     }
     fn configure(&mut self) -> Result<SummaryDsets, SiftError> {
         let d: COpenDsets = self.ask(sift_f2b_open_configure)?;
-        Ok(SummaryDsets {
-            present: d.present,
-            declared: d.declared,
-            filtered: d.filtered,
-        })
+        Ok(SummaryDsets { present: d.present, declared: d.declared, filtered: d.filtered })
     }
     fn measures(&mut self) -> Result<Option<u32>, SiftError> {
         Ok(u32::try_from(self.ask::<i32>(sift_f2b_open_measures)?).ok())
@@ -270,11 +263,7 @@ pub(super) fn sift_rs_f2b_scope_open(
         nkeys: r.nkeys,
         retried: r.retried,
     };
-    let mut result = COpenResult {
-        why: ptr::null(),
-        missing: 0,
-        state: SERVED,
-    };
+    let mut result = COpenResult { why: ptr::null(), missing: 0, state: SERVED };
     match open_scope(&mut Host(open), &request)? {
         Opened::Served => {}
         Opened::Refused(why) => {

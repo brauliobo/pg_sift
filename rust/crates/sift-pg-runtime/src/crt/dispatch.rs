@@ -47,28 +47,16 @@ struct DispatchState {
 impl DispatchState {
     const fn new() -> Self {
         Self {
-            listeners: [Listener {
-                xact: None,
-                sub: None,
-                arg: core::ptr::null_mut(),
-            }; SIFT_XACT_LISTENERS],
+            listeners: [Listener { xact: None, sub: None, arg: core::ptr::null_mut() }; SIFT_XACT_LISTENERS],
             nlisteners: 0,
             xact_mask: 0,
             subxact_mask: 0,
             dirty_xact_mask: 0,
             statement_xact_mask: 0,
             statement_start: 0,
-            syscache_listeners: [SyscacheListener {
-                cacheid: 0,
-                cb: None,
-                arg: 0,
-            }; SIFT_SYSCACHE_LISTENERS],
+            syscache_listeners: [SyscacheListener { cacheid: 0, cb: None, arg: 0 }; SIFT_SYSCACHE_LISTENERS],
             nsyscache_listeners: 0,
-            plain_rels: [PlainRelSlot {
-                relid: 0,
-                gen_id: 0,
-                plain: false,
-            }; PLAIN_CACHE_SIZE],
+            plain_rels: [PlainRelSlot { relid: 0, gen_id: 0, plain: false }; PLAIN_CACHE_SIZE],
             plain_rel_gen: 1,
             dispatches: 0,
         }
@@ -117,19 +105,11 @@ fn register_listener(l: Listener) -> i32 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_xact_callback(fn_ptr: CXactCb, arg: *mut c_void) -> i32 {
-    register_listener(Listener {
-        xact: fn_ptr,
-        sub: None,
-        arg,
-    })
+    register_listener(Listener { xact: fn_ptr, sub: None, arg })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void) {
-    let _ = register_listener(Listener {
-        xact: None,
-        sub: fn_ptr,
-        arg,
-    });
+    let _ = register_listener(Listener { xact: None, sub: fn_ptr, arg });
 }
 pub extern "C" fn sift_xact_keep_for_statement(fn_ptr: CXactCb) {
     let Some(target) = fn_ptr else { return };
@@ -218,11 +198,7 @@ pub extern "C" fn sift_syscache_register(cacheid: i32, fn_ptr: CSyscacheCb, arg:
         let Some(slot) = s.syscache_listeners.get_mut(idx) else {
             return None;
         };
-        *slot = SyscacheListener {
-            cacheid,
-            cb: Some(target),
-            arg,
-        };
+        *slot = SyscacheListener { cacheid, cb: Some(target), arg };
         s.nsyscache_listeners = idx + 1;
         Some(!have_cacheid)
     });
@@ -268,11 +244,7 @@ pub(crate) fn sift_rs_r3_dispatch_rel_is_plain(relid: u32) -> bool {
     DISPATCH.with(|c| {
         let mut s = c.borrow_mut();
         if s.plain_rel_gen == gen_before {
-            s.plain_rels[idx] = PlainRelSlot {
-                relid,
-                gen_id: gen_before,
-                plain,
-            };
+            s.plain_rels[idx] = PlainRelSlot { relid, gen_id: gen_before, plain };
         }
     });
     plain

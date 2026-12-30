@@ -1,18 +1,15 @@
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::ops::slab_flush::hot_widen_bounds_impl;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_COMB_HOT_STREAK, SIFT_L0_COLD, SIFT_L0_GC_STALE,
-    SIFT_L0_HOT, SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED,
-    SIFT_PT_L0_SLAB, sift_l0_hot_claim, sift_l0_hot_find, sift_l0_hot_unpin,
-    sift_r3_l0_fsm_note_orphans, sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try,
-    sift_r3_l0_hot_is_dir_try, sift_r3_l0_hot_my_shard, sift_r3_l0_hot_page_info,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_COMB_HOT_STREAK, SIFT_L0_COLD, SIFT_L0_GC_STALE, SIFT_L0_HOT,
+    SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, SIFT_PT_L0_SLAB, sift_l0_hot_claim,
+    sift_l0_hot_find, sift_l0_hot_unpin, sift_r3_l0_fsm_note_orphans, sift_r3_l0_hot_flush_body_try,
+    sift_r3_l0_hot_flush_post_try, sift_r3_l0_hot_is_dir_try, sift_r3_l0_hot_my_shard, sift_r3_l0_hot_page_info,
     sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try, sift_r3_l0_hot_scan_dir_try,
     sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
-    sift_r3_l0_hot_test_draining_try, sift_r3_l0_hot_test_fatal_try,
-    sift_r3_l0_hot_write_batches_try, sift_r3_l0_hot_write_refs_try,
-    sift_r3_l0_manifest_route_check_try, sift_r3_l0_part_lock_acquire_try,
-    sift_r3_l0_part_lock_release, sift_r3_l0_shm_active, sift_r3_l0_shm_dir_blk,
-    sift_r3_l0_shm_heapref,
+    sift_r3_l0_hot_test_draining_try, sift_r3_l0_hot_test_fatal_try, sift_r3_l0_hot_write_batches_try,
+    sift_r3_l0_hot_write_refs_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_part_lock_acquire_try,
+    sift_r3_l0_part_lock_release, sift_r3_l0_shm_active, sift_r3_l0_shm_dir_blk, sift_r3_l0_shm_heapref,
 };
 use crate::f2::storage::l0::uniq::{
     CChainStamp, CL0HeapRef, pe_key_hi, pe_key_lo, pe_part_id, sift_r3_uniq_rel_locator,
@@ -91,11 +88,7 @@ fn hot_entry(
 ) -> Result<(Option<*mut c_void>, u32, u32), SiftError> {
     unsafe {
         let shm = find_held(t, rel, part_id)?;
-        let dir = if !shm.is_null() {
-            sift_r3_l0_shm_dir_blk(shm.cast_const().cast())
-        } else {
-            INVALID_BLOCK_NUMBER
-        };
+        let dir = if !shm.is_null() { sift_r3_l0_shm_dir_blk(shm.cast_const().cast()) } else { INVALID_BLOCK_NUMBER };
         fence(Ordering::Acquire);
         let miss = if dir == INVALID_BLOCK_NUMBER {
             SIFT_L0_NOT_HOT
@@ -103,19 +96,14 @@ fn hot_entry(
             SIFT_L0_OTHER_KIND
         } else {
             let mut entry = [0u64; 24];
-            let matches = match sift_r3_l0_manifest_route_check_try(
-                rel,
-                part_id,
-                key_lo,
-                key_hi,
-                entry.as_mut_ptr().cast(),
-            ) {
-                Ok(v) => v,
-                Err(e) => {
-                    unhold(shm);
-                    return Err(e);
-                }
-            };
+            let matches =
+                match sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast()) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        unhold(shm);
+                        return Err(e);
+                    }
+                };
             if matches {
                 return Ok((Some(shm), dir, 0));
             }
@@ -183,24 +171,11 @@ pub(crate) fn hot_flush_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let t = sift_r3_l0_hot_table_try_c();
-        let shm = if !t.is_null() {
-            claim_held(t, rel, part_id)?
-        } else {
-            ptr::null_mut()
-        };
+        let shm = if !t.is_null() { claim_held(t, rel, part_id)? } else { ptr::null_mut() };
         if shm.is_null() && !started.is_null() && !t.is_null() {
             return Ok(false);
         }
-        let res = sift_r3_l0_hot_flush_body_try(
-            t,
-            shm.cast(),
-            rel,
-            part_id,
-            key_lo,
-            spec,
-            anchor,
-            started,
-        );
+        let res = sift_r3_l0_hot_flush_body_try(t, shm.cast(), rel, part_id, key_lo, spec, anchor, started);
         if !shm.is_null() {
             unhold(shm);
         }
@@ -248,9 +223,7 @@ unsafe fn scan_dir_with_cb<T: Default>(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
 ) -> Result<T, SiftError> {
     let mut acc = T::default();
-    unsafe {
-        sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, Some(cb), None, (&raw mut acc).cast())
-    }?;
+    unsafe { sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, Some(cb), None, (&raw mut acc).cast()) }?;
     Ok(acc)
 }
 pub unsafe fn sift_r3_l0_dir_rows(
@@ -308,11 +281,7 @@ pub unsafe fn sift_r3_l0_settle(
         }
         let shm = claim_held(t, rel, part_id)?;
         if shm.is_null() {
-            return Ok(if is_dir {
-                SIFT_L0_REFUSED
-            } else {
-                SIFT_L0_COLD
-            });
+            return Ok(if is_dir { SIFT_L0_REFUSED } else { SIFT_L0_COLD });
         }
         let result = sift_r3_l0_hot_settle_body_try(
             rel,
@@ -399,21 +368,9 @@ pub unsafe fn sift_r3_l0_hot_refs(
     out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        hot_write_guarded(
-            rel,
-            part_id,
-            key_lo,
-            key_hi,
-            true,
-            bounds,
-            applied,
-            out,
-            |t, shm, shard, dir| {
-                sift_r3_l0_hot_write_refs_try(
-                    t, shm, rel, part_id, key_lo, shard, dir, refs, n, applied,
-                )
-            },
-        )
+        hot_write_guarded(rel, part_id, key_lo, key_hi, true, bounds, applied, out, |t, shm, shard, dir| {
+            sift_r3_l0_hot_write_refs_try(t, shm, rel, part_id, key_lo, shard, dir, refs, n, applied)
+        })
     }
 }
 
@@ -430,28 +387,12 @@ pub unsafe fn sift_r3_l0_hot_batches(
     out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        hot_write_guarded(
-            rel,
-            part_id,
-            key_lo,
-            key_hi,
-            false,
-            bounds,
-            applied,
-            out,
-            |t, shm, shard, dir| {
-                sift_r3_l0_hot_write_batches_try(
-                    t, shm, rel, part_id, key_lo, shard, dir, recs, nrecs, applied, committed,
-                )
-            },
-        )
+        hot_write_guarded(rel, part_id, key_lo, key_hi, false, bounds, applied, out, |t, shm, shard, dir| {
+            sift_r3_l0_hot_write_batches_try(t, shm, rel, part_id, key_lo, shard, dir, recs, nrecs, applied, committed)
+        })
     }
 }
-pub unsafe fn sift_r3_l0_lock_busy(
-    rel: *mut HostRel,
-    part_id: u64,
-    out: &mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_l0_lock_busy(rel: *mut HostRel, part_id: u64, out: &mut bool) -> Result<(), SiftError> {
     unsafe {
         let got = sift_r3_l0_part_lock_acquire_try(rel, part_id, PART_LOCK_CHANGE, true)?;
         if got {
@@ -472,21 +413,12 @@ pub unsafe fn sift_r3_l0_lock_range(
     unsafe { *out = lock_range_impl(rel, part_id, key_lo, key_hi, entry_out)? };
     Ok(())
 }
-pub unsafe fn sift_r3_l0_hot_test_hold_fatal(
-    rel: *mut HostRel,
-    part_id: u64,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_l0_hot_test_hold_fatal(rel: *mut HostRel, part_id: u64) -> Result<(), SiftError> {
     unsafe {
         let t = sift_r3_l0_hot_table_try_c();
-        let shm = if !t.is_null() {
-            claim_held(t, rel, part_id)?
-        } else {
-            ptr::null_mut()
-        };
+        let shm = if !t.is_null() { claim_held(t, rel, part_id)? } else { ptr::null_mut() };
         if shm.is_null() {
-            return Err(SiftError::invalid(format!(
-                "sift: no entry of the hot partitions for partition {part_id}"
-            )));
+            return Err(SiftError::invalid(format!("sift: no entry of the hot partitions for partition {part_id}")));
         }
         sift_r3_l0_hot_test_fatal_try(part_id)?;
         Ok(())
@@ -510,13 +442,7 @@ pub unsafe fn sift_r3_l0_hot_test_promote(
     unsafe {
         let pid = pe_part_id(part.cast());
         let mut e = [0u64; 24];
-        if !lock_range_impl(
-            rel,
-            pid,
-            pe_key_lo(part.cast()),
-            pe_key_hi(part.cast()),
-            e.as_mut_ptr().cast(),
-        )? {
+        if !lock_range_impl(rel, pid, pe_key_lo(part.cast()), pe_key_hi(part.cast()), e.as_mut_ptr().cast())? {
             *out = false;
             return Ok(());
         }
@@ -527,8 +453,7 @@ pub unsafe fn sift_r3_l0_hot_test_promote(
             if route == SIFT_L0_HOT {
                 break;
             }
-            route = match sift_r3_l0_settle(rel, epid, pe_key_lo(ep), e.as_ptr().cast(), href, true)
-            {
+            route = match sift_r3_l0_settle(rel, epid, pe_key_lo(ep), e.as_ptr().cast(), href, true) {
                 Ok(v) => v,
                 Err(err) => {
                     sift_r3_l0_part_lock_release(rel, epid, PART_LOCK_CHANGE);
@@ -558,8 +483,7 @@ pub unsafe fn sift_l0_hot_test_holders(rel: *mut HostRel, part_id: u64) -> u32 {
 
 #[inline]
 unsafe fn read_hot_page_info(pg: *const c_char) -> (u64, u16, u16, bool, u32, u16, u64) {
-    let (mut lsn, mut lower, mut ptype, mut is_dir, mut prows, mut nrecs, mut max_xid) =
-        (0, 0, 0, false, 0, 0, 0);
+    let (mut lsn, mut lower, mut ptype, mut is_dir, mut prows, mut nrecs, mut max_xid) = (0, 0, 0, false, 0, 0, 0);
     unsafe {
         sift_r3_l0_hot_page_info(
             pg,

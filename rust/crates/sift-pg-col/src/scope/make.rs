@@ -40,30 +40,20 @@ fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let gen_val = super::journal::catmemo_begin(2)?;
-    if let Some(m) = MANAGED_MEMO.with(|s| {
-        s.borrow()
-            .entries
-            .iter()
-            .find(|e| e.index == index && e.gen_val == gen_val)
-            .map(|e| e.managed)
-    }) {
+    if let Some(m) = MANAGED_MEMO
+        .with(|s| s.borrow().entries.iter().find(|e| e.index == index && e.gen_val == gen_val).map(|e| e.managed))
+    {
         return Ok(m);
     }
-    let cc_comment: *mut c_char =
-        sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-            super::ffi::sift_sc_comment(index, output, eb)
-        })?;
+    let cc_comment: *mut c_char = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+        super::ffi::sift_sc_comment(index, output, eb)
+    })?;
     let managed = unsafe { sift_rs_f2b_managed_journal_comment(cc_comment) };
     if unsafe { super::ffi::sift_sc_memo_valid(2, gen_val) } {
         MANAGED_MEMO.with(|s| {
             let mut st = s.borrow_mut();
-            let slot =
-                crate::datum_cache::memo_slot(&mut st.slot, MANAGED_MEMO_N, c"managed_memo_ring");
-            st.entries[slot] = ManagedMemoEntry {
-                index,
-                gen_val,
-                managed,
-            };
+            let slot = crate::datum_cache::memo_slot(&mut st.slot, MANAGED_MEMO_N, c"managed_memo_ring");
+            st.entries[slot] = ManagedMemoEntry { index, gen_val, managed };
         });
     }
     Ok(managed)
@@ -72,26 +62,14 @@ pub unsafe fn sift_rs_scope_journal_managed(index: u32, out: *mut bool) -> Resul
     unsafe { *out = journal_managed_inner(index)? };
     Ok(())
 }
-fn journal_cand_rank(
-    ioid: u32,
-    open_idx: *mut sift_abi::HostRel,
-    scope_key: i16,
-) -> Result<c_int, SiftError> {
+fn journal_cand_rank(ioid: u32, open_idx: *mut sift_abi::HostRel, scope_key: i16) -> Result<c_int, SiftError> {
     if unsafe { crate::ks::sift_ks_binary_upgrade() } {
         return Ok(if journal_managed_inner(ioid)? { 2 } else { 0 });
     }
     let c_att = unsafe { super::host_b2::journal_cand_rank(u64::from(ioid), open_idx) }?;
-    Ok(sift_scope_plan::scan_routing::journal_rank_score(
-        c_att as i16,
-        scope_key,
-    ))
+    Ok(sift_scope_plan::scan_routing::journal_rank_score(c_att as i16, scope_key))
 }
-fn journal_index_inner(
-    rel: *mut HostRel,
-    member: i16,
-    scope_key: i16,
-    pair_btree: u32,
-) -> Result<u32, SiftError> {
+fn journal_index_inner(rel: *mut HostRel, member: i16, scope_key: i16, pair_btree: u32) -> Result<u32, SiftError> {
     let (oids_ptr, lc_count) = unsafe { super::host_b2::journal_rel_index_list(rel) }?;
     let n = lc_count as usize;
     let oids: Vec<u32> = if n > 0 && !oids_ptr.is_null() {
@@ -185,19 +163,8 @@ pub unsafe fn sift_rs_scope_journal_make(
     btree: u32,
     make: c_int,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        super::host_b2::journal_make_lock_check(
-            spec.cast(),
-            rel.cast(),
-            i64::from(member),
-            i64::from(key),
-        )
-    }?;
-    let (a, b) = if hop == 2 {
-        (key, member)
-    } else {
-        (member, key)
-    };
+    unsafe { super::host_b2::journal_make_lock_check(spec.cast(), rel.cast(), i64::from(member), i64::from(key)) }?;
+    let (a, b) = if hop == 2 { (key, member) } else { (member, key) };
     let existing = {
         let mut m = 0i16;
         let mut k = 0i16;
@@ -224,11 +191,8 @@ pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
     })?;
     let ptr = sc_journals;
     let n = sc_count as usize;
-    let made: Vec<u32> = if n > 0 && !ptr.is_null() {
-        unsafe { sift_pg_base::guard::opt_slice(ptr, n) }.to_vec()
-    } else {
-        Vec::new()
-    };
+    let made: Vec<u32> =
+        if n > 0 && !ptr.is_null() { unsafe { sift_pg_base::guard::opt_slice(ptr, n) }.to_vec() } else { Vec::new() };
     if !ptr.is_null() {
         unsafe { sift_cpg_pfree(ptr.cast()) };
     }
@@ -274,11 +238,7 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
                 (e - s) as i32
             ))?;
         }
-        sift_pg_base::host_result!(super::ffi::sift_sc_validate_finish(
-            limit,
-            sorted.as_ptr(),
-            sorted.len() as i32
-        ))?;
+        sift_pg_base::host_result!(super::ffi::sift_sc_validate_finish(limit, sorted.as_ptr(), sorted.len() as i32))?;
         sift_rs_f2b_pending_journal_clear();
         Ok(())
     }

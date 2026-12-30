@@ -2,23 +2,12 @@ use super::*;
 use sift_pg_base::zero::FromZeros;
 unsafe fn spec_row_delta_info(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-) -> (
-    SiftScopeShapeC,
-    *const [f64; 2],
-    *const crate::cube::abi::SiftScopeGranSourceC,
-    bool,
-) {
+) -> (SiftScopeShapeC, *const [f64; 2], *const crate::cube::abi::SiftScopeGranSourceC, bool) {
     let mut spec_shape = SiftScopeShapeC::default();
     let mut bin_cut: *const [f64; 2] = ptr::null();
     let (mut taken_src, mut moves) = (ptr::null(), false);
     unsafe {
-        sift_f2a_spec_row_delta_info(
-            spec,
-            &mut spec_shape,
-            &mut bin_cut,
-            &mut taken_src,
-            &mut moves,
-        );
+        sift_f2a_spec_row_delta_info(spec, &mut spec_shape, &mut bin_cut, &mut taken_src, &mut moves);
     }
     (spec_shape, bin_cut, taken_src, moves)
 }
@@ -116,8 +105,7 @@ unsafe fn finish_patch_plan(
             pr.ntaken = 0;
         }
         if !dl.slices.is_empty() {
-            let slices_p = palloc(dl.slices.len() * size_of::<SiftSliceSwapC>(), false)
-                .cast::<SiftSliceSwapC>();
+            let slices_p = palloc(dl.slices.len() * size_of::<SiftSliceSwapC>(), false).cast::<SiftSliceSwapC>();
             sift_pg_base::guard::copy_opt(dl.slices.as_ptr(), slices_p, dl.slices.len());
             pr.slices = slices_p.cast();
             pr.nslices = dl.slices.len() as u32;
@@ -154,9 +142,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         if !dr.rows_only
             || taken_src.is_null()
             || pr.old.is_null()
-            || (oldr.hdr.flags
-                & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_ENTITY_MONTH))
-                != 0
+            || (oldr.hdr.flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_ENTITY_MONTH)) != 0
         {
             return Ok(());
         }
@@ -186,11 +172,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
             }
             let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
             let raw_u32_slice = |p: *const u32, n: u32| -> &[u32] {
-                if n > 0 && !p.is_null() {
-                    sift_pg_base::guard::opt_slice(p, n as usize)
-                } else {
-                    &[]
-                }
+                if n > 0 && !p.is_null() { sift_pg_base::guard::opt_slice(p, n as usize) } else { &[] }
             };
             let taken_s = raw_u32_slice(taken, ntaken);
             let live_s = raw_u32_slice(live, nlive);
@@ -206,9 +188,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                 ntaken,
                 None,
                 |dl, nd, pat, found, loss, time_lost| {
-                    take_node(
-                        dl, old, nd, src, taken_s, live_s, l2, psub, pat, found, loss, time_lost,
-                    )
+                    take_node(dl, old, nd, src, taken_s, live_s, l2, psub, pat, found, loss, time_lost)
                 },
             )?;
             Ok(())
@@ -236,11 +216,7 @@ unsafe fn run_l1_patch_loop(
     ) -> Result<bool, sift_host::SiftError>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let patched = palloc(
-            (l1_count as usize).max(1) * size_of::<SiftKeyNodeRecC>(),
-            true,
-        )
-        .cast::<SiftKeyNodeRecC>();
+        let patched = palloc((l1_count as usize).max(1) * size_of::<SiftKeyNodeRecC>(), true).cast::<SiftKeyNodeRecC>();
         let mut loss = [SiftScopeSubLossC::default(); 4];
         let mut time_lost = [false; 4];
         let (mut found, mut ok) = (0u32, true);
@@ -263,10 +239,7 @@ unsafe fn run_l1_patch_loop(
                 }
             }
         }
-        let gone = gone_fn.unwrap_or_else(|| SiftDsetGoneC {
-            fn_ptr: delta_gone_cb,
-            arg: ptr::from_ref(dl).cast(),
-        });
+        let gone = gone_fn.unwrap_or_else(|| SiftDsetGoneC { fn_ptr: delta_gone_cb, arg: ptr::from_ref(dl).cast() });
         if let Err(e) = step_err {
             let _ = finish_patch_plan(
                 job,
@@ -355,11 +328,7 @@ unsafe fn patch_mem_node(
             }
             let caller_cx = sift_host_current_mcxt();
             let mut gran_cx = ptr::null_mut();
-            status = sift_f2a_allocset_exact_create(
-                caller_cx,
-                c"scope mem patch granule".as_ptr(),
-                &mut gran_cx,
-            );
+            status = sift_f2a_allocset_exact_create(caller_cx, c"scope mem patch granule".as_ptr(), &mut gran_cx);
             if status.is_err() {
                 sift_scube_free(&raw mut slice);
                 sift_scope_sub_state_free(&mut g_st);
@@ -382,14 +351,10 @@ unsafe fn patch_mem_node(
             let (mut live_rows, mut rem_rows) = (0u32, 0u32);
             for r in 0..rb.n {
                 let ri = r as usize;
-                if !rb.excluded.is_null()
-                    && sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0
-                {
+                if !rb.excluded.is_null() && sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0 {
                     continue;
                 }
-                if !rb.member_null.is_null()
-                    && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0
-                {
+                if !rb.member_null.is_null() && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0 {
                     continue;
                 }
                 let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
@@ -492,9 +457,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
             || dr.nmembers == 0
             || pr.old.is_null()
             || !has_rows_cb
-            || (oldr.hdr.flags
-                & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_MULTISET))
-                != 0
+            || (oldr.hdr.flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_MULTISET)) != 0
         {
             return Ok(());
         }
@@ -558,12 +521,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                     )
                 },
             )? {
-                sift_f2a_refresh_job_row_delta_update(
-                    &mut *job,
-                    0,
-                    true,
-                    next_new_sid - oldr.hdr.nl0_slices,
-                );
+                sift_f2a_refresh_job_row_delta_update(&mut *job, 0, true, next_new_sid - oldr.hdr.nl0_slices);
                 *ok_out = true;
             }
             Ok(())
@@ -590,11 +548,8 @@ pub unsafe fn sift_scope_slice_swaps(
 ) -> *mut *const SiftSliceSwapC {
     unsafe {
         sift_f2a_phase_visit_row_delta(10);
-        let swap = palloc(
-            (nl0 as usize).max(1) * size_of::<*const SiftSliceSwapC>(),
-            true,
-        )
-        .cast::<*const SiftSliceSwapC>();
+        let swap =
+            palloc((nl0 as usize).max(1) * size_of::<*const SiftSliceSwapC>(), true).cast::<*const SiftSliceSwapC>();
         for pl in sift_pg_base::guard::opt_slice(plans, nplans as usize) {
             let slices = pl.slices.cast::<SiftSliceSwapC>();
             for i in 0..(pl.nslices as usize) {

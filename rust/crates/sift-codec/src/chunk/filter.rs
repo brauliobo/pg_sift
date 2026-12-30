@@ -4,9 +4,8 @@
 use sift_host::SiftError;
 
 use crate::kernels::{
-    bit_words, clear_tail, range_i64, range_u8, range_u16_bytes, range_u32, range_u32_bytes,
-    range_u64_bytes, rows_for, set_ones, set_range, set_zeros, unpack_delta_range_i64,
-    unpack_range32_bytes,
+    bit_words, clear_tail, range_i64, range_u8, range_u16_bytes, range_u32, range_u32_bytes, range_u64_bytes, rows_for,
+    set_ones, set_range, set_zeros, unpack_delta_range_i64, unpack_range32_bytes,
 };
 use crate::{corrupt, read_i64_le};
 
@@ -32,11 +31,7 @@ fn off_range(base: i64, maxoff: u64, lo: i64, hi: i64) -> Option<(u64, u64)> {
     if hi < base {
         return None;
     }
-    let l = if lo <= base {
-        0
-    } else {
-        (lo as u64).wrapping_sub(base as u64)
-    };
+    let l = if lo <= base { 0 } else { (lo as u64).wrapping_sub(base as u64) };
     let mut h = (hi as u64).wrapping_sub(base as u64);
     if l > maxoff {
         return None;
@@ -51,11 +46,9 @@ fn partition_point_i64(lo: i64, hi: i64, mut pred: impl FnMut(i64) -> bool) -> i
     if lo >= hi {
         return lo;
     }
-    lo.wrapping_add_unsigned(sift_host::sort::partition_point_u64(
-        0,
-        hi.abs_diff(lo),
-        |d| pred(lo.wrapping_add_unsigned(d)),
-    ))
+    lo.wrapping_add_unsigned(sift_host::sort::partition_point_u64(0, hi.abs_diff(lo), |d| {
+        pred(lo.wrapping_add_unsigned(d))
+    }))
 }
 
 fn alp_digit_range(nd: &CcNode<'_>, lo: i64, hi: i64) -> (i64, i64) {
@@ -73,11 +66,7 @@ fn emit_runs(nd: &CcNode<'_>, rb: &[u64], bits: &mut [u64]) {
     for (w_idx, &raw) in rb[..bit_words(nd.nruns)].iter().enumerate() {
         let base = w_idx * 64;
         let cnt = (nruns - base).min(64);
-        let word = if cnt == 64 {
-            raw
-        } else {
-            raw & ((1u64 << cnt) - 1)
-        };
+        let word = if cnt == 64 { raw } else { raw & ((1u64 << cnt) - 1) };
         if word == 0 {
             if open {
                 set_range(bits, start, rstart[base]);
@@ -151,11 +140,7 @@ fn filter_forbit_ranges(
     live: Option<&[u64]>,
     bits: &mut [u64],
 ) -> Result<(), SiftError> {
-    let maxoff = if nd.w >= 32 {
-        u64::from(u32::MAX)
-    } else {
-        (1u64 << nd.w) - 1
-    };
+    let maxoff = if nd.w >= 32 { u64::from(u32::MAX) } else { (1u64 << nd.w) - 1 };
     let mut offs = [(0u32, 0u32); 2];
     let mut noff = 0usize;
     for &(lo, hi) in ranges {
@@ -170,14 +155,7 @@ fn filter_forbit_ranges(
     }
     let words = nd.words_slice()?;
     if live.is_none() && noff == 1 {
-        unpack_range32_bytes(
-            words,
-            u32::from(nd.w),
-            rows_for(nd.n),
-            offs[0].0,
-            offs[0].1,
-            bits,
-        );
+        unpack_range32_bytes(words, u32::from(nd.w), rows_for(nd.n), offs[0].0, offs[0].1, bits);
         clear_tail(bits, nd.n);
         return Ok(());
     }
@@ -187,14 +165,7 @@ fn filter_forbit_ranges(
         let rows = rows_for(cnt);
         unpack_range32_bytes(slice, u32::from(nd.w), rows, offs[0].0, offs[0].1, dst);
         if noff == 2 {
-            unpack_range32_bytes(
-                slice,
-                u32::from(nd.w),
-                rows,
-                offs[1].0,
-                offs[1].1,
-                &mut tmp[..dst.len()],
-            );
+            unpack_range32_bytes(slice, u32::from(nd.w), rows, offs[1].0, offs[1].1, &mut tmp[..dst.len()]);
             or_words(dst, &tmp[..dst.len()]);
         }
     });
@@ -211,11 +182,7 @@ fn filter_forbyte_ranges(
     if !matches!(nd.b, 1 | 2 | 4 | 8) {
         return Ok(false);
     }
-    let maxoff = if nd.b == 8 {
-        u64::MAX
-    } else {
-        (1u64 << (8 * u32::from(nd.b))) - 1
-    };
+    let maxoff = if nd.b == 8 { u64::MAX } else { (1u64 << (8 * u32::from(nd.b))) - 1 };
     let mut offs = [(0u64, 0u64); 2];
     let mut noff = 0usize;
     for &(lo, hi) in ranges {
@@ -304,11 +271,7 @@ fn filter_delta_ranges(
         let bounded = end >= i128::from(i64::MIN) && end <= i128::from(i64::MAX);
         let (bmin, bmax) = if bounded {
             let bound_hi = if last { end as i64 } else { next_first };
-            if asc {
-                (cur_first, bound_hi)
-            } else {
-                (bound_hi, cur_first)
-            }
+            if asc { (cur_first, bound_hi) } else { (bound_hi, cur_first) }
         } else {
             (0, 0)
         };
@@ -321,11 +284,7 @@ fn filter_delta_ranges(
                 if bounded && (hi < bmin || lo > bmax) {
                     continue;
                 }
-                let dst = if wrote {
-                    &mut tmp[..nw]
-                } else {
-                    &mut bits[w0..w0 + nw]
-                };
+                let dst = if wrote { &mut tmp[..nw] } else { &mut bits[w0..w0 + nw] };
                 unpack_delta_range_i64(src_bytes, w_u32, cnt, cur_first, nd.mind, (lo, hi), dst);
                 if wrote {
                     or_words(&mut bits[w0..w0 + nw], &tmp[..nw]);
@@ -377,14 +336,7 @@ impl DbyteInt for u64 {
     }
 }
 
-fn filter_dbyte_w<const B: usize, T: DbyteInt>(
-    words: &[u8],
-    bits: &mut [u64],
-    run: T,
-    add: T,
-    lo: T,
-    span: T,
-) {
+fn filter_dbyte_w<const B: usize, T: DbyteInt>(words: &[u8], bits: &mut [u64], run: T, add: T, lo: T, span: T) {
     let (chunks, _) = words.as_chunks::<B>();
     let total = chunks.len();
     if total == 0 || bits.is_empty() {
@@ -438,15 +390,7 @@ fn filter_dbyte_w<const B: usize, T: DbyteInt>(
     }
 }
 
-fn filter_dbyte<T: DbyteInt>(
-    words: &[u8],
-    b: u8,
-    bits: &mut [u64],
-    run: T,
-    add: T,
-    lo: T,
-    span: T,
-) {
+fn filter_dbyte<T: DbyteInt>(words: &[u8], b: u8, bits: &mut [u64], run: T, add: T, lo: T, span: T) {
     match b {
         1 => filter_dbyte_w::<1, T>(words, bits, run, add, lo, span),
         2 => filter_dbyte_w::<2, T>(words, bits, run, add, lo, span),
@@ -456,12 +400,7 @@ fn filter_dbyte<T: DbyteInt>(
 }
 
 #[inline]
-fn filter_scratch<'a, T: Copy>(
-    stack: &'a mut [T; 1024],
-    heap: &'a mut Vec<T>,
-    n: usize,
-    zero: T,
-) -> &'a mut [T] {
+fn filter_scratch<'a, T: Copy>(stack: &'a mut [T; 1024], heap: &'a mut Vec<T>, n: usize, zero: T) -> &'a mut [T] {
     if n <= stack.len() {
         &mut stack[..n]
     } else {
@@ -470,14 +409,7 @@ fn filter_scratch<'a, T: Copy>(
     }
 }
 
-fn filter_decoded(
-    nd: &CcNode<'_>,
-    lo: i64,
-    hi: i64,
-    sub: i64,
-    off32: bool,
-    bits: &mut [u64],
-) -> Result<(), SiftError> {
+fn filter_decoded(nd: &CcNode<'_>, lo: i64, hi: i64, sub: i64, off32: bool, bits: &mut [u64]) -> Result<(), SiftError> {
     let n = nd.n as usize;
     if off32 {
         let Some((l, span)) = off_range(sub, u64::from(u32::MAX), lo, hi) else {
@@ -488,15 +420,7 @@ fn filter_decoded(
             let width = usize::from(nd.b);
             let words = &nd.words_slice()?[..n * width];
             let run = nd.base.wrapping_sub(sub) as u32;
-            filter_dbyte(
-                words,
-                nd.b,
-                bits,
-                run,
-                nd.mind as u32,
-                l as u32,
-                span as u32,
-            );
+            filter_dbyte(words, nd.b, bits, run, nd.mind as u32, l as u32, span as u32);
             return Ok(());
         }
         let (mut st, mut hv) = ([0u32; 1024], Vec::new());
@@ -513,15 +437,7 @@ fn filter_decoded(
             }
             let lo_u = lo as u64;
             let span_u = (hi as u64).wrapping_sub(lo_u);
-            filter_dbyte(
-                words,
-                nd.b,
-                bits,
-                nd.base as u64,
-                nd.mind as u64,
-                lo_u,
-                span_u,
-            );
+            filter_dbyte(words, nd.b, bits, nd.base as u64, nd.mind as u64, lo_u, span_u);
             return Ok(());
         }
         let (mut st, mut hv) = ([0i64; 1024], Vec::new());
@@ -574,15 +490,7 @@ pub(super) fn nd_filter(
                 set_zeros(bits, nd.n);
                 Ok(())
             } else {
-                nd_filter(
-                    nd.child_b()?,
-                    cl as i64,
-                    (ch - 1) as i64,
-                    0,
-                    true,
-                    live,
-                    bits,
-                )
+                nd_filter(nd.child_b()?, cl as i64, (ch - 1) as i64, 0, true, live, bits)
             }
         }
         CcTag::Alp => {
@@ -615,11 +523,7 @@ pub(super) fn nd_filter(
             let (wlo, whi) = if hi < nd.base {
                 (1u64, 0u64)
             } else {
-                let d = if lo <= nd.base {
-                    0
-                } else {
-                    (lo as u64).wrapping_sub(nd.base as u64)
-                };
+                let d = if lo <= nd.base { 0 } else { (lo as u64).wrapping_sub(nd.base as u64) };
                 let wlo = d / g + u64::from(d % g != 0);
                 let whi = (hi as u64).wrapping_sub(nd.base as u64) / g;
                 (wlo, whi)
@@ -629,15 +533,7 @@ pub(super) fn nd_filter(
                 Ok(())
             } else {
                 let whi_clamped = whi.min(i64::MAX as u64);
-                nd_filter(
-                    nd.child_a()?,
-                    wlo as i64,
-                    whi_clamped as i64,
-                    0,
-                    off32,
-                    live,
-                    bits,
-                )
+                nd_filter(nd.child_a()?, wlo as i64, whi_clamped as i64, 0, off32, live, bits)
             }
         }
         CcTag::Wrap => nd_filter(nd.child_a()?, lo, hi, sub, off32, live, bits),
@@ -738,18 +634,10 @@ fn scale_range(base: i64, g: u64, lo: i64, hi: i64) -> Option<(i64, i64)> {
     if hi < base {
         return None;
     }
-    let d = if lo <= base {
-        0
-    } else {
-        (lo as u64).wrapping_sub(base as u64)
-    };
+    let d = if lo <= base { 0 } else { (lo as u64).wrapping_sub(base as u64) };
     let wlo = d / g + u64::from(d % g != 0);
     let whi = (hi as u64).wrapping_sub(base as u64) / g;
-    if wlo > whi || wlo > (i64::MAX as u64) {
-        None
-    } else {
-        Some((wlo as i64, whi.min(i64::MAX as u64) as i64))
-    }
+    if wlo > whi || wlo > (i64::MAX as u64) { None } else { Some((wlo as i64, whi.min(i64::MAX as u64) as i64)) }
 }
 
 fn filter_decoded_two(
@@ -826,37 +714,15 @@ fn nd_filter_two(
             Ok(())
         }
         CcTag::Dict => {
-            let (cl1, ch1) = (
-                nd.dict.partition_point(|&v| v < lo1),
-                nd.dict.partition_point(|&v| v <= hi1),
-            );
-            let (cl2, ch2) = (
-                nd.dict.partition_point(|&v| v < lo2),
-                nd.dict.partition_point(|&v| v <= hi2),
-            );
+            let (cl1, ch1) = (nd.dict.partition_point(|&v| v < lo1), nd.dict.partition_point(|&v| v <= hi1));
+            let (cl2, ch2) = (nd.dict.partition_point(|&v| v < lo2), nd.dict.partition_point(|&v| v <= hi2));
             match (cl1 < ch1, cl2 < ch2) {
                 (false, false) => {
                     set_zeros(bits, nd.n);
                     Ok(())
                 }
-                (true, false) => nd_filter(
-                    nd.child_b()?,
-                    cl1 as i64,
-                    (ch1 - 1) as i64,
-                    0,
-                    true,
-                    live,
-                    bits,
-                ),
-                (false, true) => nd_filter(
-                    nd.child_b()?,
-                    cl2 as i64,
-                    (ch2 - 1) as i64,
-                    0,
-                    true,
-                    live,
-                    bits,
-                ),
+                (true, false) => nd_filter(nd.child_b()?, cl1 as i64, (ch1 - 1) as i64, 0, true, live, bits),
+                (false, true) => nd_filter(nd.child_b()?, cl2 as i64, (ch2 - 1) as i64, 0, true, live, bits),
                 (true, true) => nd_filter_two(
                     nd.child_b()?,
                     cl1 as i64,
@@ -877,17 +743,7 @@ fn nd_filter_two(
                 (false, false) => set_zeros(bits, nd.n),
                 (true, false) => nd_filter(nd.child_a()?, dlo1, dhi1, nd.dmin, true, live, bits)?,
                 (false, true) => nd_filter(nd.child_a()?, dlo2, dhi2, nd.dmin, true, live, bits)?,
-                (true, true) => nd_filter_two(
-                    nd.child_a()?,
-                    dlo1,
-                    dhi1,
-                    dlo2,
-                    dhi2,
-                    nd.dmin,
-                    true,
-                    live,
-                    bits,
-                )?,
+                (true, true) => nd_filter_two(nd.child_a()?, dlo1, dhi1, dlo2, dhi2, nd.dmin, true, live, bits)?,
             }
             let ekeys = nd.ekeys_slice()?;
             for (k, &p) in nd.pos.iter().enumerate() {
@@ -909,26 +765,17 @@ fn nd_filter_two(
         }
         CcTag::Scale => {
             let g = nd.mind as u64;
-            match (
-                scale_range(nd.base, g, lo1, hi1),
-                scale_range(nd.base, g, lo2, hi2),
-            ) {
+            match (scale_range(nd.base, g, lo1, hi1), scale_range(nd.base, g, lo2, hi2)) {
                 (None, None) => {
                     set_zeros(bits, nd.n);
                     Ok(())
                 }
-                (Some((l, h)), None) | (None, Some((l, h))) => {
-                    nd_filter(nd.child_a()?, l, h, 0, off32, live, bits)
-                }
-                (Some((l1, h1)), Some((l2, h2))) => {
-                    nd_filter_two(nd.child_a()?, l1, h1, l2, h2, 0, off32, live, bits)
-                }
+                (Some((l, h)), None) | (None, Some((l, h))) => nd_filter(nd.child_a()?, l, h, 0, off32, live, bits),
+                (Some((l1, h1)), Some((l2, h2))) => nd_filter_two(nd.child_a()?, l1, h1, l2, h2, 0, off32, live, bits),
             }
         }
         CcTag::Wrap => nd_filter_two(nd.child_a()?, lo1, hi1, lo2, hi2, sub, off32, live, bits),
-        CcTag::DeltaByte | CcTag::Bss => {
-            filter_decoded_two(nd, lo1, hi1, lo2, hi2, sub, off32, bits)
-        }
+        CcTag::DeltaByte | CcTag::Bss => filter_decoded_two(nd, lo1, hi1, lo2, hi2, sub, off32, bits),
     }
 }
 
@@ -962,25 +809,11 @@ impl super::CcChunk<'_> {
                     set_ones(bits, self.n);
                     return Ok(());
                 }
-                let ((a0, a1), (b0, b1)) = if lo1 <= lo2 {
-                    ((lo1, hi1), (lo2, hi2))
-                } else {
-                    ((lo2, hi2), (lo1, hi1))
-                };
+                let ((a0, a1), (b0, b1)) = if lo1 <= lo2 { ((lo1, hi1), (lo2, hi2)) } else { ((lo2, hi2), (lo1, hi1)) };
                 if a1 >= b0 || a1.saturating_add(1) >= b0 {
                     return self.filter_live(a0, a1.max(b1), live, bits);
                 }
-                nd_filter_two(
-                    &self.root,
-                    a0,
-                    a1,
-                    b0,
-                    b1,
-                    self.min,
-                    self.is_off32(),
-                    live,
-                    &mut bits[..nw],
-                )
+                nd_filter_two(&self.root, a0, a1, b0, b1, self.min, self.is_off32(), live, &mut bits[..nw])
             }
         }
     }

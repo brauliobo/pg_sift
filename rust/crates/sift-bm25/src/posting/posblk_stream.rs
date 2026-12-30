@@ -18,11 +18,7 @@ pub struct PosStreamBits {
 impl PosStreamBits {
     #[must_use]
     pub fn with_capacity(cap: usize) -> Self {
-        Self {
-            acc: 0,
-            bits: 0,
-            buf: Vec::with_capacity(cap),
-        }
+        Self { acc: 0, bits: 0, buf: Vec::with_capacity(cap) }
     }
 
     #[inline]
@@ -90,11 +86,7 @@ pub fn posblk_stream_plan(
             multi |= 1u32 << i;
         }
     }
-    let width = if largest == 0 {
-        0
-    } else {
-        32 - largest.leading_zeros()
-    };
+    let width = if largest == 0 { 0 } else { 32 - largest.leading_zeros() };
     let mut bits = (k as u64) * u64::from(width);
     let mut kr = 0u32;
     if multi != 0 {
@@ -112,21 +104,11 @@ pub fn posblk_stream_plan(
         return None;
     }
     let header = (width as u8) | if multi != 0 { BLK_MULTI } else { 0 };
-    Some(PosblkStreamPlan {
-        header,
-        width,
-        multi,
-        kr,
-    })
+    Some(PosblkStreamPlan { header, width, multi, kr })
 }
 
 /// Writes the header, multi mask, first positions, Rice `kr`, and gamma-coded gap counts into `w`.
-pub fn posblk_stream_write_preamble(
-    w: &mut PosStreamBits,
-    plan: PosblkStreamPlan,
-    first: &[u32],
-    count: &[u32],
-) {
+pub fn posblk_stream_write_preamble(w: &mut PosStreamBits, plan: PosblkStreamPlan, first: &[u32], count: &[u32]) {
     let k = first.len() as u32;
     if plan.multi != 0 {
         w.put_bits(plan.multi, k);

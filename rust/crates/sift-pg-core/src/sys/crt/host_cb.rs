@@ -46,9 +46,7 @@ sift_pg_base::pg_status! {
 }
 
 #[inline]
-fn ast_result(
-    call: impl FnOnce(*mut u64, &mut SiftErrBuf) -> SiftStatus,
-) -> Result<u64, SiftError> {
+fn ast_result(call: impl FnOnce(*mut u64, &mut SiftErrBuf) -> SiftStatus) -> Result<u64, SiftError> {
     let mut out = 0;
     call_host(|eb| call(&mut out, eb))?;
     Ok(out)
@@ -118,9 +116,7 @@ pub fn explicit(list: *const PgList) -> Result<u64, SiftError> {
 }
 #[inline]
 pub fn conjunction(node: *const PgNode, other: *const PgNode) -> Result<u64, SiftError> {
-    ast_result(|out, eb| unsafe {
-        sift_ast_conjunction(node.cast_mut(), other.cast_mut(), out, eb)
-    })
+    ast_result(|out, eb| unsafe { sift_ast_conjunction(node.cast_mut(), other.cast_mut(), out, eb) })
 }
 #[inline]
 pub fn sort_expr(node: *const PgNode, list: *const PgList) -> Result<u64, SiftError> {
@@ -169,9 +165,7 @@ ast_id2_try! {
 
 #[inline]
 pub fn pg_node_list(nodes: &[u64], conjunction: bool) -> Result<u64, SiftError> {
-    ast_result(|out, eb| unsafe {
-        sift_agg_node_list(nodes.as_ptr(), nodes.len() as i32, conjunction, out, eb)
-    })
+    ast_result(|out, eb| unsafe { sift_agg_node_list(nodes.as_ptr(), nodes.len() as i32, conjunction, out, eb) })
 }
 
 #[derive(Debug)]
@@ -188,11 +182,7 @@ impl Iterator for PgChildrenIter {
         if self.idx >= self.len {
             return None;
         }
-        let item = if self.heap.is_empty() {
-            self.stack[self.idx]
-        } else {
-            self.heap[self.idx]
-        };
+        let item = if self.heap.is_empty() { self.stack[self.idx] } else { self.heap[self.idx] };
         self.idx += 1;
         Some(item)
     }
@@ -205,20 +195,10 @@ impl Iterator for PgChildrenIter {
 impl ExactSizeIterator for PgChildrenIter {}
 
 #[inline]
-pub fn pg_children_iter(
-    node: u64,
-    kind: i32,
-    flags: i32,
-    skip_const_list: bool,
-) -> Result<PgChildrenIter, SiftError> {
+pub fn pg_children_iter(node: u64, kind: i32, flags: i32, skip_const_list: bool) -> Result<PgChildrenIter, SiftError> {
     let mut stack = [0u64; 16];
     if node == 0 {
-        return Ok(PgChildrenIter {
-            stack,
-            heap: Vec::new(),
-            len: 0,
-            idx: 0,
-        });
+        return Ok(PgChildrenIter { stack, heap: Vec::new(), len: 0, idx: 0 });
     }
     let total = pg_children_into(node, kind, flags, skip_const_list, &mut stack)?;
     let mut heap = Vec::new();
@@ -226,22 +206,10 @@ pub fn pg_children_iter(
         heap.resize(total, 0);
         pg_children_into(node, kind, flags, skip_const_list, &mut heap)?;
     }
-    Ok(PgChildrenIter {
-        stack,
-        heap,
-        len: total,
-        idx: 0,
-    })
+    Ok(PgChildrenIter { stack, heap, len: total, idx: 0 })
 }
-pub fn pg_children(
-    node: u64,
-    kind: i32,
-    flags: i32,
-    skip_const_list: bool,
-) -> Result<Vec<u64>, SiftError> {
-    with_pg_children(node, kind, flags, skip_const_list, |items| {
-        Ok(items.to_vec())
-    })
+pub fn pg_children(node: u64, kind: i32, flags: i32, skip_const_list: bool) -> Result<Vec<u64>, SiftError> {
+    with_pg_children(node, kind, flags, skip_const_list, |items| Ok(items.to_vec()))
 }
 pub fn with_pg_children<T>(
     node: u64,
@@ -271,16 +239,7 @@ pub fn pg_children_into(
 ) -> Result<usize, SiftError> {
     let mut n = 0;
     call_host(|eb| unsafe {
-        sift_agg_pg_children(
-            node,
-            kind,
-            flags,
-            skip_const_list,
-            buf.as_mut_ptr(),
-            buf.len() as i32,
-            &mut n,
-            eb,
-        )
+        sift_agg_pg_children(node, kind, flags, skip_const_list, buf.as_mut_ptr(), buf.len() as i32, &mut n, eb)
     })?;
     Ok(n as usize)
 }

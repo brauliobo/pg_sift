@@ -1,15 +1,13 @@
 use crate::abi::par::{
-    CSiftParCoord, CSiftRadixPart, PG_O_RDONLY, PG_O_RDWR, PG_SEEK_END, PG_SHM_MQ_DETACHED,
-    PG_SHM_MQ_SUCCESS, PG_WL_EXIT_ON_PM_DEATH, PG_WL_LATCH_SET, SIFT_MAX_RADIX_PARTS,
-    SIFT_PAR_LOCAL_DIST_MAX, SIFT_RADIX_MAX_WORKERS, SIFT_RADIX_NO_CHUNK, SIFT_RADIX_PAYLOAD,
-    SiftRadixBlockFn, SiftRadixConsumeFn,
+    CSiftParCoord, CSiftRadixPart, PG_O_RDONLY, PG_O_RDWR, PG_SEEK_END, PG_SHM_MQ_DETACHED, PG_SHM_MQ_SUCCESS,
+    PG_WL_EXIT_ON_PM_DEATH, PG_WL_LATCH_SET, SIFT_MAX_RADIX_PARTS, SIFT_PAR_LOCAL_DIST_MAX, SIFT_RADIX_MAX_WORKERS,
+    SIFT_RADIX_NO_CHUNK, SIFT_RADIX_PAYLOAD, SiftRadixBlockFn, SiftRadixConsumeFn,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    BufFileCreateFileSet, BufFileOpenFileSet, BufFileRead, BufFileReadExact, BufFileSeek,
-    BufFileWrite, MyLatch, ResetLatch, WaitLatch, c_try, check_interrupts, ereport_err,
-    fast_barrier, fast_lock_acquire, fast_lock_release, invariant_check, mcxt_alloc,
-    mcxt_alloc_huge, mcxt_create_small, mcxt_cur, palloc0, par_worker_num, pwt_pg_entry,
+    BufFileCreateFileSet, BufFileOpenFileSet, BufFileRead, BufFileReadExact, BufFileSeek, BufFileWrite, MyLatch,
+    ResetLatch, WaitLatch, c_try, check_interrupts, ereport_err, fast_barrier, fast_lock_acquire, fast_lock_release,
+    invariant_check, mcxt_alloc, mcxt_alloc_huge, mcxt_create_small, mcxt_cur, palloc0, par_worker_num, pwt_pg_entry,
     repalloc_huge_try, shm_mq_receive, shm_mq_send, sift_ht_ext, sift_rec_table_init,
 };
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
@@ -20,9 +18,7 @@ use crate::hash::table::{sift_ht_clear, sift_ht_destroy};
 use crate::host::{sift_rs_radix_reserve_fast, sift_rs_radix_take_chunk};
 use crate::par::radix::*;
 use crate::pg::externs::{BufFileClose, pfree, sift_rs_owned_drop};
-use crate::vexpr::host::{
-    sift_dist_add, sift_dist_new, sift_ht_upsert, sift_ht_upsert_wide, sift_rec_flush_ht,
-};
+use crate::vexpr::host::{sift_dist_add, sift_dist_new, sift_ht_upsert, sift_ht_upsert_wide, sift_rec_flush_ht};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -64,29 +60,20 @@ unsafe fn local_alloc(
             c_try(|| sift_rec_table_init(&raw mut l_r.ht, c_r.local_cap, &*sh))?;
         }
         let cx = mcxt_cur();
-        let (stage, stage_own) = sift_pg_base::pg::mcxt::pg_own_box(
-            cx,
-            RadixStageBuf::new(c_r.n_parts, c_r.radix_bits, c_r.stage_cap),
-        )?;
+        let (stage, stage_own) =
+            sift_pg_base::pg::mcxt::pg_own_box(cx, RadixStageBuf::new(c_r.n_parts, c_r.radix_bits, c_r.stage_cap))?;
         l_r.stage = stage;
         l_r.stage_own = stage_own.cast();
     }
     Ok(l)
 }
-pub unsafe fn sift_radix_local_new(
-    c: *mut CSiftParCoord,
-    sh: *const CSiftRadixShape,
-) -> *mut CSiftRadixLocal {
+pub unsafe fn sift_radix_local_new(c: *mut CSiftParCoord, sh: *const CSiftRadixShape) -> *mut CSiftRadixLocal {
     unsafe { pwt_pg_entry(|| local_alloc(c, sh, true)) }
 }
 pub unsafe fn sift_radix_local_new_raw(c: *mut CSiftParCoord) -> *mut CSiftRadixLocal {
     unsafe { pwt_pg_entry(|| local_alloc(c, ptr::null(), false)) }
 }
-unsafe fn reserve_chunk(
-    l: &mut CSiftRadixLocal,
-    part: &mut CSiftRadixPart,
-    len: u32,
-) -> Option<(u32, u32)> {
+unsafe fn reserve_chunk(l: &mut CSiftRadixLocal, part: &mut CSiftRadixPart, len: u32) -> Option<(u32, u32)> {
     unsafe {
         let c = l.coord;
         let c_r = &*c;
@@ -167,15 +154,11 @@ unsafe fn append_block(l: &mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<()
                 w >= 0 && (w as u32) < c_r.n_participants,
                 "parallel radix participant index fits the coordinator",
             )?;
-            let name = std::ffi::CString::new(format!("g{}_w{}_p{}", c_r.rescan_gen, w as u32, p))
-                .unwrap_or_default();
+            let name = std::ffi::CString::new(format!("g{}_w{}_p{}", c_r.rescan_gen, w as u32, p)).unwrap_or_default();
             let scx = mcxt_create_small(mcxt_cur(), c"sift radix spill")?;
             l.spill_cx = scx;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-            let fs = c_r
-                .spill_files
-                .as_mut_ptr()
-                .cast::<sift_abi::handles::FileSet>();
+            let fs = c_r.spill_files.as_mut_ptr().cast::<sift_abi::handles::FileSet>();
             let bf_res = if !l.spill_created[p as usize] {
                 let r = c_try(|| BufFileCreateFileSet(fs, name.as_ptr()));
                 if r.is_ok() {
@@ -204,40 +187,25 @@ unsafe fn append_block(l: &mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<()
     }
     Ok(())
 }
-pub unsafe fn radix_put_inner(
-    l: *mut CSiftRadixLocal,
-    hash: u64,
-    rec: &[u8],
-) -> Result<(), SiftError> {
+pub unsafe fn radix_put_inner(l: *mut CSiftRadixLocal, hash: u64, rec: &[u8]) -> Result<(), SiftError> {
     unsafe {
         let l = &mut *l;
         let stage = &mut *l.stage;
         stage.put_rec(hash, rec, |part, blk, _n_items| append_block(l, part, blk))
     }
 }
-pub unsafe fn radix_stage_slot_inner(
-    l: *mut CSiftRadixLocal,
-    hash: u64,
-    len: u32,
-) -> Result<*mut u8, SiftError> {
+pub unsafe fn radix_stage_slot_inner(l: *mut CSiftRadixLocal, hash: u64, len: u32) -> Result<*mut u8, SiftError> {
     unsafe {
         let l = &mut *l;
         let stage = &mut *l.stage;
-        match stage.reserve_slot(hash, len as usize, |part, blk, _n_items| {
-            append_block(l, part, blk)
-        })? {
+        match stage.reserve_slot(hash, len as usize, |part, blk, _n_items| append_block(l, part, blk))? {
             Some((off, n)) => Ok(stage.slot_mut(off, n).as_mut_ptr()),
             None => Ok(ptr::null_mut()),
         }
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_put(
-    l: *mut CSiftRadixLocal,
-    hash: u64,
-    rec: *const c_void,
-    len: u32,
-) {
+pub unsafe extern "C" fn sift_radix_put(l: *mut CSiftRadixLocal, hash: u64, rec: *const c_void, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
             let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);
@@ -273,8 +241,7 @@ unsafe fn local_room(l: *mut CSiftRadixLocal, kl: u32) -> Result<(), SiftError> 
         if count >= grow_at
             || (*l).dist_elems >= SIFT_PAR_LOCAL_DIST_MAX
             || (arena_used > 0
-                && (arena_used as usize) + (kl as usize)
-                    > (local_cap as usize) * size_of::<CSiftAggSlot64>())
+                && (arena_used as usize) + (kl as usize) > (local_cap as usize) * size_of::<CSiftAggSlot64>())
         {
             local_flush(l)?;
         }
@@ -328,11 +295,7 @@ unsafe fn call_shape_init(l: &CSiftRadixLocal, s: *mut CSiftAggSlot64) -> Result
     unsafe {
         let view = &*l.shape.cast::<ShapeInitView>();
         if let Some(init_fn) = view.init {
-            let ext = if l.ht.ext_stride != 0 {
-                sift_ht_ext(&raw const l.ht, s)
-            } else {
-                ptr::null_mut()
-            };
+            let ext = if l.ht.ext_stride != 0 { sift_ht_ext(&raw const l.ht, s) } else { ptr::null_mut() };
             c_try(|| init_fn(l.shape, s, ext))?;
         }
     }
@@ -385,12 +348,7 @@ pub unsafe fn sift_radix_local_finish(l: *mut CSiftRadixLocal) {
                 let stage = &mut *l_r.stage;
                 stage.flush_all(|part, blk, _n_items| append_block(l_r, part, blk))?;
                 let c = &*l_r.coord;
-                for (p, &cnt) in stage
-                    .part_items()
-                    .iter()
-                    .enumerate()
-                    .take(c.n_parts as usize)
-                {
+                for (p, &cnt) in stage.part_items().iter().enumerate().take(c.n_parts as usize) {
                     if cnt != 0 {
                         c.parts[p].est_rows.fetch_add(cnt, Ordering::Relaxed);
                     }
@@ -457,13 +415,8 @@ pub unsafe fn radix_scan_part_inner(
             i = (*ch).next_chunk;
         }
         if pt.spilled.load(Ordering::Acquire) != 0 {
-            let mut loc = CSiftRadixSpillReader {
-                cx: mcxt_cur(),
-                rescan_gen: 0,
-                n_parts: 0,
-                cap: 0,
-                buf: ptr::null_mut(),
-            };
+            let mut loc =
+                CSiftRadixSpillReader { cx: mcxt_cur(), rescan_gen: 0, n_parts: 0, cap: 0, buf: ptr::null_mut() };
             let pooled = !sr_in.is_null();
             let sr = if pooled { &mut *sr_in } else { &mut loc };
             if pooled && (sr.rescan_gen != c_r.rescan_gen || sr.n_parts != c_r.n_parts) {
@@ -476,13 +429,9 @@ pub unsafe fn radix_scan_part_inner(
             }
             fast_barrier();
             let nw = c_r.n_participants.min(SIFT_RADIX_MAX_WORKERS as u32);
-            let fs = c_r
-                .spill_files
-                .as_mut_ptr()
-                .cast::<sift_abi::handles::FileSet>();
+            let fs = c_r.spill_files.as_mut_ptr().cast::<sift_abi::handles::FileSet>();
             for w in 0..nw {
-                let name = std::ffi::CString::new(format!("g{}_w{}_p{}", c_r.rescan_gen, w, part))
-                    .unwrap_or_default();
+                let name = std::ffi::CString::new(format!("g{}_w{}_p{}", c_r.rescan_gen, w, part)).unwrap_or_default();
                 let f = c_try(|| BufFileOpenFileSet(fs, name.as_ptr(), PG_O_RDONLY, true))?;
                 if f.is_null() {
                     continue;
@@ -496,12 +445,7 @@ pub unsafe fn radix_scan_part_inner(
                     }
                     if n != size_of::<u32>() {
                         let _ = c_try(|| BufFileClose(f));
-                        return Err(ereport_err(
-                            1,
-                            "could not read parallel spill block header",
-                            None,
-                            None,
-                        ));
+                        return Err(ereport_err(1, "could not read parallel spill block header", None, None));
                     }
                     if len > sr.cap {
                         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.cx);
@@ -558,12 +502,7 @@ pub struct CSiftRadixSink {
 unsafe fn sink_send(mqh: *mut sift_abi::handles::ShmMqHandle, d: &[u8]) -> Result<(), SiftError> {
     let res = unsafe { c_try(|| shm_mq_send(mqh, d.len(), d.as_ptr().cast(), false, true)) }?;
     if res == PG_SHM_MQ_DETACHED {
-        return Err(ereport_err(
-            2,
-            "lost connection to the parallel aggregate leader",
-            None,
-            None,
-        ));
+        return Err(ereport_err(2, "lost connection to the parallel aggregate leader", None, None));
     }
     Ok(())
 }
@@ -580,10 +519,7 @@ pub unsafe extern "C" fn sift_radix_sink_new(
             s.arg = arg;
             if !mqh.is_null() {
                 let cx = mcxt_cur();
-                let (rs, own) = sift_pg_base::pg::mcxt::pg_own_box(
-                    cx,
-                    RadixSinkBuf::new(SIFT_RADIX_PAYLOAD as usize),
-                )?;
+                let (rs, own) = sift_pg_base::pg::mcxt::pg_own_box(cx, RadixSinkBuf::new(SIFT_RADIX_PAYLOAD as usize))?;
                 s.rs = rs;
                 s.own = own.cast();
             }

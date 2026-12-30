@@ -15,9 +15,8 @@ use crate::SiftTermInfo;
 use crate::analyze::{sift_analyzer_nfields, sift_analyzer_reset, sift_analyzer_set_positions};
 use crate::analyze_api::{sift_analyze_doc, sift_analyzer_create, sift_field_dl};
 use crate::bm25::{
-    sift_index_quarantined, sift_lane_init_page, sift_lane_link, sift_lane_lock_tail,
-    sift_lane_refresh, sift_lane_seal_ex, sift_lane_verify, sift_quarantine_stopped,
-    sift_store_meta_has_flag, sift_xact_touch,
+    sift_index_quarantined, sift_lane_init_page, sift_lane_link, sift_lane_lock_tail, sift_lane_refresh,
+    sift_lane_seal_ex, sift_lane_verify, sift_quarantine_stopped, sift_store_meta_has_flag, sift_xact_touch,
 };
 #[cfg(feature = "testing")]
 use crate::chunk::sift_grp_count;
@@ -32,32 +31,25 @@ use crate::entry::doc_api::sift_bm25_unique_terms;
 use crate::host::pg_mcxt_current;
 #[cfg(feature = "testing")]
 use crate::host::{check_interrupts_err, pg_alloc, pg_alloc_aligned, unwrap_or_raise};
-use crate::index_access::doc::{
-    sift_bm25_assemble_doc, sift_bm25_doc_keys, sift_bm25_keys_doc, sift_bm25_keys_unique,
-};
+use crate::index_access::doc::{sift_bm25_assemble_doc, sift_bm25_doc_keys, sift_bm25_keys_doc, sift_bm25_keys_unique};
 #[cfg(feature = "testing")]
 use crate::index_access::ranges_exec::check_st;
-use crate::index_access::unique::{
-    sift_bm25_unique_check, sift_bm25_unique_probe, sift_bm25_unique_release,
-};
+use crate::index_access::unique::{sift_bm25_unique_check, sift_bm25_unique_probe, sift_bm25_unique_release};
 use crate::pg::server::sift_page_edit_end;
 use crate::planner_maintenance::exports::{
     bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb, bm25_wbuf_verify_page_cb, sift_wbuf_has_docs,
 };
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, ConditionalLockPage, EXCLUSIVE_LOCK, GetCurrentSubTransactionId,
-    ROW_EXCLUSIVE_LOCK, SIFT_MAINT_LOCK_BLKNO, UnlockPage, UnlockReleaseBuffer, index_close,
-    memory_context_alloc_zero, pg_try, relation_close, sift_maint_after_seal, sift_maint_make_room,
-    sift_maint_self_promote, try_relation_open,
+    ACCESS_SHARE_LOCK, ConditionalLockPage, EXCLUSIVE_LOCK, GetCurrentSubTransactionId, ROW_EXCLUSIVE_LOCK,
+    SIFT_MAINT_LOCK_BLKNO, UnlockPage, UnlockReleaseBuffer, index_close, memory_context_alloc_zero, pg_try,
+    relation_close, sift_maint_after_seal, sift_maint_make_room, sift_maint_self_promote, try_relation_open,
 };
 #[cfg(feature = "testing")]
 use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 #[cfg(feature = "testing")]
 use crate::posting_tf_api::sift_post_group_tf;
 use sift_bm25::planner_maintenance_write_buffer_records::RsWbufHint;
-pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{
-    LinkLane, LockTail, OpenLane,
-};
+pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{LinkLane, LockTail, OpenLane};
 use sift_pg_base::abi::consts::{SIFT_LANES, SIFT_META_BM25_64BIT};
 use sift_pg_base::abi::engine::{UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_NO};
 #[repr(C)]
@@ -137,28 +129,14 @@ pub(super) fn open_lane(
             &mut rf,
             options.cast(),
         );
-        OpenLane {
-            generation: g,
-            header: u64::from(h),
-            format: u64::from(rf),
-        }
+        OpenLane { generation: g, header: u64::from(h), format: u64::from(rf) }
     })
 }
-pub(super) fn lock_tail(
-    index: *mut HostRel,
-    entry: *mut c_void,
-    generation: u64,
-) -> Result<LockTail, SiftError> {
+pub(super) fn lock_tail(index: *mut HostRel, entry: *mut c_void, generation: u64) -> Result<LockTail, SiftError> {
     pg_try(|| unsafe {
         let mut lane: c_int = 0;
         LockTail {
-            buffer: i64::from(sift_lane_lock_tail(
-                index,
-                generation,
-                entry.cast(),
-                SIFT_LANES as c_int,
-                &mut lane,
-            )),
+            buffer: i64::from(sift_lane_lock_tail(index, generation, entry.cast(), SIFT_LANES as c_int, &mut lane)),
             lane: i64::from(lane),
         }
     })
@@ -261,8 +239,7 @@ pub(super) fn prepare_insert(
         if amcache == oos_ptr || sift_index_quarantined(index) {
             result.done = true;
             result.keyed = !indisunique
-                && sift_bm25_assemble_doc(index, values.cast(), isnull.cast(), pg_mcxt_current())
-                    .is_null();
+                && sift_bm25_assemble_doc(index, values.cast(), isnull.cast(), pg_mcxt_current()).is_null();
             if !result.keyed {
                 host::set_insert_cache(ii, oos_ptr);
                 sift_quarantine_stopped(index, 0 /* SIFT_SKIP_WRITE */);
@@ -295,12 +272,7 @@ pub(super) fn prepare_insert(
             amcache.cast()
         };
         let st = &mut *st_ptr;
-        let t = sift_bm25_keys_doc(
-            st.keys.cast(),
-            values.cast(),
-            isnull.cast(),
-            pg_mcxt_current(),
-        );
+        let t = sift_bm25_keys_doc(st.keys.cast(), values.cast(), isnull.cast(), pg_mcxt_current());
         if t.is_null() {
             result.done = true;
             result.keyed = true;
@@ -309,21 +281,12 @@ pub(super) fn prepare_insert(
         let use_pos = st.pos_eligible && !narrow_or_no_pos;
         sift_analyzer_set_positions(st.analyzer.cast(), use_pos);
         let mut key = 0u64;
-        let keyed =
-            indisunique && sift_bm25_keys_unique(st.keys, values.cast(), isnull.cast(), &mut key);
+        let keyed = indisunique && sift_bm25_keys_unique(st.keys, values.cast(), isnull.cast(), &mut key);
         if keyed && cu != UNIQUE_CHECK_NO && st.prober.is_null() {
             st.prober = sift_bm25_unique_probe(heap, index, ii_cxt);
         }
         if keyed && cu == UNIQUE_CHECK_EXISTING {
-            let ok = sift_bm25_unique_check(
-                st.prober.cast(),
-                values.cast(),
-                isnull.cast(),
-                htid,
-                cu,
-                key,
-                st.layout,
-            );
+            let ok = sift_bm25_unique_check(st.prober.cast(), values.cast(), isnull.cast(), htid, cu, key, st.layout);
             result.done = true;
             result.keyed = ok;
             return;
@@ -340,23 +303,11 @@ pub(super) fn prepare_insert(
         let nf = sift_analyzer_nfields(st.analyzer.cast());
         sift_field_dl(terms, n, nf, st.fdl.as_mut_ptr());
         let unique = if keyed && cu != UNIQUE_CHECK_NO {
-            sift_bm25_unique_check(
-                st.prober.cast(),
-                values.cast(),
-                isnull.cast(),
-                htid,
-                cu,
-                key,
-                st.layout,
-            )
+            sift_bm25_unique_check(st.prober.cast(), values.cast(), isnull.cast(), htid, cu, key, st.layout)
         } else {
             true
         };
-        let stage_ok = if speculating {
-            host::heap_committed(heap, htid)
-        } else {
-            true
-        };
+        let stage_ok = if speculating { host::heap_committed(heap, htid) } else { true };
         st.stmt_docs += 1;
         result.terms = terms.cast();
         result.lengths = st.fdl.as_mut_ptr().cast();
@@ -402,14 +353,7 @@ pub(super) fn set_deferred(info: *mut sift_abi::PgIndexInfo, count: u64) -> Resu
 }
 pub(super) fn close_index(index: *mut HostRel, exclusive: bool) -> Result<(), SiftError> {
     pg_try(|| unsafe {
-        index_close(
-            index,
-            if exclusive {
-                ROW_EXCLUSIVE_LOCK
-            } else {
-                ACCESS_SHARE_LOCK
-            },
-        );
+        index_close(index, if exclusive { ROW_EXCLUSIVE_LOCK } else { ACCESS_SHARE_LOCK });
     })
 }
 pub(super) fn maintenance_busy(index: *mut HostRel) -> Result<bool, SiftError> {
@@ -446,28 +390,8 @@ pub(super) fn blob_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<BlobStat
             let mcxt = pg_mcxt_current();
             let mut eb = SiftErrBuf::default();
             let (mut blob_raw, mut tf_raw) = (ptr::null_mut(), ptr::null_mut());
-            check_st(
-                pg_alloc_aligned(
-                    mcxt,
-                    len + SIFT_KERN_PAD,
-                    SIFT_SIMD_ALIGN,
-                    true,
-                    &mut blob_raw,
-                    &mut eb,
-                ),
-                &eb,
-            );
-            check_st(
-                pg_alloc(
-                    mcxt,
-                    SIFT_GRP_MAXTIDS + SIFT_KERN_PAD,
-                    false,
-                    false,
-                    &mut tf_raw,
-                    &mut eb,
-                ),
-                &eb,
-            );
+            check_st(pg_alloc_aligned(mcxt, len + SIFT_KERN_PAD, SIFT_SIMD_ALIGN, true, &mut blob_raw, &mut eb), &eb);
+            check_st(pg_alloc(mcxt, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false, &mut tf_raw, &mut eb), &eb);
             if len > 0 {
                 sift_pg_base::guard::copy_opt(raw_ptr, blob_raw.cast::<u8>(), len);
             }
@@ -477,11 +401,7 @@ pub(super) fn blob_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<BlobStat
             let (mut posts, mut tfsum, mut grps) = (0u64, 0u64, 0u64);
             let limit = u64::from(info.df).min(1u64 << 24);
             while let Some(seek_fn) = (*cur).seek {
-                let target = if (*cur).state != 0 {
-                    (*cur).g.gid + 1
-                } else {
-                    0
-                };
+                let target = if (*cur).state != 0 { (*cur).g.gid + 1 } else { 0 };
                 let g = seek_fn(cur, target);
                 if g.is_null() {
                     break;

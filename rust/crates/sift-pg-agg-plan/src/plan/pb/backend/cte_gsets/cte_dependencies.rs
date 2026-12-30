@@ -38,13 +38,8 @@ pub(crate) fn deferred_hit(
     query: *mut sift_abi::PgNode,
     count: i32,
 ) -> Result<(*mut sift_abi::PgNode, i32), sift_host::SiftError> {
-    let h = unsafe { sift_cte_hit_deferred_fences(query.cast(), count) }
-        .map(|p| p.cast::<sift_abi::PgNode>())?;
-    let n = if h.is_null() {
-        0
-    } else {
-        crate::plan::host::client::bitmap(h.cast()).count() as i32
-    };
+    let h = unsafe { sift_cte_hit_deferred_fences(query.cast(), count) }.map(|p| p.cast::<sift_abi::PgNode>())?;
+    let n = if h.is_null() { 0 } else { crate::plan::host::client::bitmap(h.cast()).count() as i32 };
     Ok((h, n))
 }
 pub(crate) fn deferred_wrap(
@@ -81,16 +76,10 @@ pub(crate) fn deferred_fences(
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), sift_host::SiftError> {
     let df = fd_ptr(walk, FD_CTEWALK_DEFERRED_FENCE_RTES);
     let fn_ = unsafe {
-        pg_try_call(|| {
-            (sift_cte_collect_deferred_fences(query.cast(), df.cast())).cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| (sift_cte_collect_deferred_fences(query.cast(), df.cast())).cast::<sift_abi::PgNode>())
     }?;
     let _ = pg::free_list(df)?;
-    fd_set_ptr(
-        walk,
-        FD_CTEWALK_DEFERRED_FENCE_RTES,
-        core::ptr::null_mut::<sift_abi::PgNode>(),
-    );
+    fd_set_ptr(walk, FD_CTEWALK_DEFERRED_FENCE_RTES, core::ptr::null_mut::<sift_abi::PgNode>());
     let q = if !fn_.is_null() {
         unsafe {
             pg_try_call(|| {
@@ -115,15 +104,7 @@ pub(crate) fn join_order(
     right: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
     let origins = fd_ptr(right, FD_CTEWALK_JOIN_ORIGINS);
-    Ok(unsafe {
-        pg_try_call(|| {
-            u64::from(sift_cte_same_join_order(
-                root.cast(),
-                left.cast(),
-                origins.cast(),
-            ))
-        })
-    }? != 0)
+    Ok(unsafe { pg_try_call(|| u64::from(sift_cte_same_join_order(root.cast(), left.cast(), origins.cast()))) }? != 0)
 }
 pub(crate) fn join_shape(
     root: *mut sift_abi::PgNode,
@@ -131,21 +112,10 @@ pub(crate) fn join_shape(
     right: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
     let origins = fd_ptr(right, FD_CTEWALK_JOIN_ORIGINS);
-    Ok(unsafe {
-        pg_try_call(|| {
-            u64::from(sift_cte_swapped_join_order(
-                root.cast(),
-                left.cast(),
-                origins.cast(),
-            ))
-        })
-    }? != 0)
+    Ok(unsafe { pg_try_call(|| u64::from(sift_cte_swapped_join_order(root.cast(), left.cast(), origins.cast()))) }?
+        != 0)
 }
-pub(crate) fn union_safe(
-    query: *mut sift_abi::PgNode,
-    walk: *mut sift_abi::PgNode,
-    plain: bool,
-) -> bool {
+pub(crate) fn union_safe(query: *mut sift_abi::PgNode, walk: *mut sift_abi::PgNode, plain: bool) -> bool {
     unsafe {
         crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(
             query.cast(),
@@ -193,13 +163,7 @@ pub(crate) fn values_rows(
 ) -> Option<*mut sift_abi::PgNode> {
     let mut vl = ptr::null_mut::<sift_abi::PgNode>();
     let ok = unsafe {
-        crate::plan::cte::exports::sift_cte_resolve_rte_values_rows(
-            root,
-            relation,
-            values,
-            0,
-            (&raw mut vl).cast(),
-        )
+        crate::plan::cte::exports::sift_cte_resolve_rte_values_rows(root, relation, values, 0, (&raw mut vl).cast())
     };
     (ok && !vl.is_null()).then_some(vl)
 }
@@ -221,11 +185,7 @@ pub(crate) fn values_relation(
     ] {
         fd_set_ptr(vr, fd, pg::ast_copy(fd_ptr(rt, fd))?);
     }
-    fd_set(
-        vr,
-        FD_RANGETBLENTRY_INFROMCL,
-        fd_get(rt, FD_RANGETBLENTRY_INFROMCL),
-    );
+    fd_set(vr, FD_RANGETBLENTRY_INFROMCL, fd_get(rt, FD_RANGETBLENTRY_INFROMCL));
     crate::plan::host::client::list_replace(read::query_rtable(copy).cast(), index, vr);
     Ok(())
 }
@@ -281,16 +241,9 @@ pub(crate) fn store_cost(
     query: *mut sift_abi::PgNode,
     walk: *mut sift_abi::PgNode,
 ) -> Result<f64, sift_host::SiftError> {
-    unsafe {
-        sift_cte_tuplestore_cost(
-            query.cast(),
-            fd_ptr(walk, FD_CTEWALK_SHARED_LATERAL_NAMES).cast(),
-        )
-    }
+    unsafe { sift_cte_tuplestore_cost(query.cast(), fd_ptr(walk, FD_CTEWALK_SHARED_LATERAL_NAMES).cast()) }
 }
-pub(crate) fn union_budget(
-    query: *mut sift_abi::PgNode,
-) -> Result<(bool, i32), sift_host::SiftError> {
+pub(crate) fn union_budget(query: *mut sift_abi::PgNode) -> Result<(bool, i32), sift_host::SiftError> {
     let mut ma: c_int = 0;
     let allowed = crate::plan::host::invoke::bool_ptr_ptr(
         sift_agg_union_buckets_rewrite as *mut sift_abi::PgNode,
@@ -315,10 +268,7 @@ pub(crate) fn prepare_proof(
         ..Default::default()
     };
     if op_d(3, 4, ap)?.action == 0
-        || crate::plan::host::client::contains_ptr(
-            field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(),
-            cte,
-        ) != 0
+        || crate::plan::host::client::contains_ptr(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(), cte) != 0
     {
         return Ok(false);
     }
@@ -344,11 +294,7 @@ pub(crate) fn prepare_proof(
             fd_set(wk, FD_CTEWALK_PLAIN_DIMENSION, 1);
         }
         fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 2);
-        fd_set(
-            wk,
-            FD_CTEWALK_FOUND,
-            (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64,
-        );
+        fd_set(wk, FD_CTEWALK_FOUND, (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64);
     }
     Ok(true)
 }
@@ -365,28 +311,12 @@ pub(crate) fn end_proof(
     if !pcx.is_null() {
         let _ = pg::delete_context(pcx)?;
     }
-    fd_set_ptr(
-        w,
-        FD_CTEWALK_PROOF_CX,
-        core::ptr::null_mut::<sift_abi::PgNode>(),
-    );
-    fd_set_ptr(
-        w,
-        FD_CTEWALK_FOLDED_CACHE,
-        core::ptr::null_mut::<sift_abi::PgNode>(),
-    );
-    fd_set_ptr(
-        w,
-        FD_CTEWALK_KEEP_MATERIALIZED,
-        core::ptr::null_mut::<sift_abi::PgNode>(),
-    );
+    fd_set_ptr(w, FD_CTEWALK_PROOF_CX, core::ptr::null_mut::<sift_abi::PgNode>());
+    fd_set_ptr(w, FD_CTEWALK_FOLDED_CACHE, core::ptr::null_mut::<sift_abi::PgNode>());
+    fd_set_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED, core::ptr::null_mut::<sift_abi::PgNode>());
     let wq = fd_ptr(mm, FD_SCANMEMO_WITH_QUERIES);
     let _ = pg::free_list(wq)?;
-    fd_set_ptr(
-        mm,
-        FD_SCANMEMO_WITH_QUERIES,
-        core::ptr::null_mut::<sift_abi::PgNode>(),
-    );
+    fd_set_ptr(mm, FD_SCANMEMO_WITH_QUERIES, core::ptr::null_mut::<sift_abi::PgNode>());
     let _ = pg::free_list(km)?;
     if !scope_only {
         let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as i32;
@@ -408,31 +338,18 @@ pub(crate) fn end_proof(
         }
         fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);
         let _ = pg::free_list(hr)?;
-        fd_set_ptr(
-            w,
-            FD_CTEWALK_HOIST_READS,
-            core::ptr::null_mut::<sift_abi::PgNode>(),
-        );
+        fd_set_ptr(w, FD_CTEWALK_HOIST_READS, core::ptr::null_mut::<sift_abi::PgNode>());
         for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fr.cast()) } {
             unsafe { sift_cte_wrap_rte_offset_zero(item.cast()) }?;
         }
         let _ = pg::free_list(fr)?;
-        fd_set_ptr(
-            w,
-            FD_CTEWALK_FENCE_RTES,
-            core::ptr::null_mut::<sift_abi::PgNode>(),
-        );
+        fd_set_ptr(w, FD_CTEWALK_FENCE_RTES, core::ptr::null_mut::<sift_abi::PgNode>());
     }
-    let ap = crate::plan::host::operations::ApPlanHooks {
-        query: w.cast(),
-        ..Default::default()
-    };
+    let ap = crate::plan::host::operations::ApPlanHooks { query: w.cast(), ..Default::default() };
     let _ = op_d(3, 5, ap)?;
     Ok(())
 }
-pub(crate) fn new_walk(
-    walk: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub(crate) fn new_walk(walk: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let aw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
     fd_set_ptr(aw, FD_CTEWALK_MEMO, fd_ptr(walk, FD_CTEWALK_MEMO));
     Ok(aw)

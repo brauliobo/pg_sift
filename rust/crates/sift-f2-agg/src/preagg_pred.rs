@@ -11,13 +11,13 @@ pub const Z_NONE: u32 = 1;
 pub const Z_ALL: u32 = 2;
 
 pub use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
-    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN,
 };
 
 pub use sift_abi::format::{
-    SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT,
-    SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE, SIFT_ZONE_PROMO, SIFT_ZONE_PROMO_EXC,
+    SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_KEY_EXACT,
+    SIFT_ZONE_NONE, SIFT_ZONE_PROMO, SIFT_ZONE_PROMO_EXC,
 };
 
 pub const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;
@@ -27,8 +27,7 @@ pub const SIFT_PAG_MONTH_DAY_MAX: i64 = 106_751_000;
 /// for every row in the granule (`preagg_pred.c:zone_all` float branch).
 #[inline]
 pub fn zone_all_float(op: u32, c: f64, fmin: f64, fmax: f64, flags: u32, nnull: u32) -> bool {
-    const DISALLOW: u32 =
-        SIFT_ZONE_NONE | SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_HAS_NAN;
+    const DISALLOW: u32 = SIFT_ZONE_NONE | SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_HAS_NAN;
     if nnull != 0 || (flags & SIFT_ZONE_FLOAT) == 0 || (flags & DISALLOW) != 0 || c.is_nan() {
         return false;
     }
@@ -46,11 +45,7 @@ pub fn zone_all_float(op: u32, c: f64, fmin: f64, fmax: f64, flags: u32, nnull: 
 /// Evaluates whether an integer zone `[zmin, zmax]` proves predicate `op` with `vals` true
 /// for every row in the granule (`preagg_pred.c:zone_all` integer branch).
 pub fn zone_all_int(op: u32, vals: &[i64], zmin: i64, zmax: i64, flags: u32, nnull: u32) -> bool {
-    const DISALLOW: u32 = SIFT_ZONE_NONE
-        | SIFT_ZONE_PROMO
-        | SIFT_ZONE_PROMO_EXC
-        | SIFT_ZONE_FLOAT
-        | SIFT_ZONE_HAS_NAN;
+    const DISALLOW: u32 = SIFT_ZONE_NONE | SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN;
     if nnull != 0 || (flags & DISALLOW) != 0 || vals.is_empty() {
         return false;
     }
@@ -246,8 +241,7 @@ pub fn vq_eval_zone(
     z_nnull: u32,
     has_int_range: bool,
 ) -> u32 {
-    const DISALLOW: u32 =
-        SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN;
+    const DISALLOW: u32 = SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN;
     if always_true {
         return Z_ALL;
     }

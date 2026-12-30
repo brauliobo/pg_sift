@@ -3,9 +3,9 @@
 use sift_host::SiftError;
 
 use crate::compact::{
-    SIFT_WCELL_DIST_OVER, SIFT_WCELL_HAS_BINS, SIFT_WCELL_HAS_DIST, SIFT_WCELL_HAS_FACT,
-    SIFT_WCELL_HAS_MEAS, SIFT_WCELL_HAS_NULL, SIFT_WCELL_HAS_SKETCH, SIFT_WCELL_SENTINEL,
-    SIFT_WFACT_HAS_BINS, SIFT_WFACT_HAS_ENUM, SIFT_WFACT_HAS_MEAS, unpack_bins, unpack_measure,
+    SIFT_WCELL_DIST_OVER, SIFT_WCELL_HAS_BINS, SIFT_WCELL_HAS_DIST, SIFT_WCELL_HAS_FACT, SIFT_WCELL_HAS_MEAS,
+    SIFT_WCELL_HAS_NULL, SIFT_WCELL_HAS_SKETCH, SIFT_WCELL_SENTINEL, SIFT_WFACT_HAS_BINS, SIFT_WFACT_HAS_ENUM,
+    SIFT_WFACT_HAS_MEAS, unpack_bins, unpack_measure,
 };
 use crate::soa::codec::SIFT_SOA_CODEC_BINS_ELIDE;
 use crate::soa::codec::SIFT_SOA_CODEC_RAW;
@@ -16,15 +16,14 @@ use crate::soa::prune::SoaBlockMeta;
 use crate::soa::prune::filter_blocks;
 use crate::soa::prune::parse_block_dir;
 use crate::soa_read::aos::{
-    AosCellLayout, put_u16_le, put_u32_le, put_u64_le, write_bins_at, write_dist_at,
-    write_measure_at,
+    AosCellLayout, put_u16_le, put_u32_le, put_u64_le, write_bins_at, write_dist_at, write_measure_at,
 };
 use crate::soa_read::{DecodedStreamEntry, PreaggReadSpec, SoaDecodeStats, resolve_stream_fast};
 use crate::wire::{
-    DimKind, MeasKind, PreaggCubeDesc, PreaggDistRef, PreaggMeasure, PreaggSketchRef,
-    SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA_C,
-    SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK,
-    SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW, SIFT_PM_IS_FLOAT, Span, corrupt, unzigzag,
+    DimKind, MeasKind, PreaggCubeDesc, PreaggDistRef, PreaggMeasure, PreaggSketchRef, SIFT_PAG_ENUM_SLOTS,
+    SIFT_PAG_NBINS, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64,
+    SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW, SIFT_PM_IS_FLOAT, Span,
+    corrupt, unzigzag,
 };
 
 pub(crate) fn parse_bins_elide_codec(sp: &mut Span<'_>, codec: u8) -> Option<Option<usize>> {
@@ -79,14 +78,7 @@ pub(crate) fn decode_u64_stream_sparse_or_zero(
 ) -> Result<(), SiftError> {
     match resolve_stream_fast(entries, id_to_idx, payload, sid, verified, stats)? {
         Some(se) => {
-            if !decode_u64_sparse(
-                se.codec,
-                &payload[se.off..se.off + se.len],
-                n,
-                false,
-                sel,
-                out,
-            ) {
+            if !decode_u64_sparse(se.codec, &payload[se.off..se.off + se.len], n, false, sel, out) {
                 return Err(corrupt(err_msg));
             }
         }
@@ -120,15 +112,10 @@ pub(crate) fn unpack_present_stream_records(
 }
 
 pub(crate) fn row_slice_exceeds_budget(spec: Option<&PreaggReadSpec>, remaining: usize) -> bool {
-    spec.is_some_and(|s| {
-        s.max_stored_work > 0.0
-            && remaining >= 4096
-            && (remaining as f64) / 64.0 >= s.max_stored_work
-    })
+    spec.is_some_and(|s| s.max_stored_work > 0.0 && remaining >= 4096 && (remaining as f64) / 64.0 >= s.max_stored_work)
 }
 
-pub(crate) type BlockSliceSelection<'a> =
-    (Vec<SoaBlockMeta>, Vec<bool>, &'a [u8], usize, usize, bool);
+pub(crate) type BlockSliceSelection<'a> = (Vec<SoaBlockMeta>, Vec<bool>, &'a [u8], usize, usize, bool);
 
 pub(crate) fn block_slice_select<'a>(
     cd: &PreaggCubeDesc,
@@ -137,8 +124,7 @@ pub(crate) fn block_slice_select<'a>(
     spec: Option<&PreaggReadSpec>,
     stats: &mut SoaDecodeStats,
 ) -> Result<BlockSliceSelection<'a>, SiftError> {
-    let (nblocks, _total_cells, dir_buf, payload) =
-        crate::soa::prune::split_soa_block_slice(slice_kind, sp, "soa")?;
+    let (nblocks, _total_cells, dir_buf, payload) = crate::soa::prune::split_soa_block_slice(slice_kind, sp, "soa")?;
     let metas = parse_block_dir(cd, dir_buf, slice_kind, nblocks, payload.len() as u32)?;
     let keep = filter_blocks(cd, &metas, Some(dir_buf), spec);
 
@@ -158,18 +144,9 @@ pub(crate) fn block_slice_select<'a>(
     stats.blocks_pruned = nblocks - kept_blocks;
 
     let budget_exceeded = spec.is_some_and(|s| {
-        kept_cells >= 64
-            && s.max_stored_work > 0.0
-            && (kept_cells as f64) * s.cell_work >= s.max_stored_work
+        kept_cells >= 64 && s.max_stored_work > 0.0 && (kept_cells as f64) * s.cell_work >= s.max_stored_work
     });
-    Ok((
-        metas,
-        keep,
-        payload,
-        kept_cells,
-        max_blk_cells,
-        budget_exceeded,
-    ))
+    Ok((metas, keep, payload, kept_cells, max_blk_cells, budget_exceeded))
 }
 
 pub(crate) fn resolve_stream_slice<'a>(
@@ -180,18 +157,11 @@ pub(crate) fn resolve_stream_slice<'a>(
     verified: &mut [bool],
     stats: &mut SoaDecodeStats,
 ) -> Result<Option<(u8, &'a [u8])>, SiftError> {
-    Ok(
-        resolve_stream_fast(entries, id_to_idx, payload, sid, verified, stats)?
-            .map(|se| (se.codec, &payload[se.off..se.off + se.len])),
-    )
+    Ok(resolve_stream_fast(entries, id_to_idx, payload, sid, verified, stats)?
+        .map(|se| (se.codec, &payload[se.off..se.off + se.len])))
 }
 
-fn unpack_bins_into_aos(
-    sp: &mut Span<'_>,
-    has_bins: bool,
-    off: usize,
-    cell: &mut [u8],
-) -> Option<()> {
+fn unpack_bins_into_aos(sp: &mut Span<'_>, has_bins: bool, off: usize, cell: &mut [u8]) -> Option<()> {
     if !has_bins {
         return None;
     }
@@ -300,11 +270,7 @@ pub(crate) fn unpack_compact_cell_into_aos(
     }
     if layout.per_fact {
         for m in 0..layout.nmeas {
-            put_u32_le(
-                cell,
-                layout.fact_meas_off + m * PreaggMeasure::WIRE_SIZE + 8,
-                SIFT_PM_IS_FLOAT,
-            );
+            put_u32_le(cell, layout.fact_meas_off + m * PreaggMeasure::WIRE_SIZE + 8, SIFT_PM_IS_FLOAT);
         }
     }
 
@@ -382,24 +348,14 @@ pub(crate) fn unpack_compact_cell_into_aos(
                 let off = sp.read_varint32()?;
                 let len32 = sp.read_varint32()?;
                 let len = u16::try_from(len32).ok()?;
-                let count = if matches!(
-                    mode,
-                    SIFT_PDIST_I64_LIST | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED
-                ) {
+                let count = if matches!(mode, SIFT_PDIST_I64_LIST | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED) {
                     sp.read_u8()?
                 } else {
                     0u8
                 };
                 (off, len, count)
             };
-            write_dist_at(
-                cell,
-                layout.dists_off + d * PreaggDistRef::WIRE_SIZE,
-                off,
-                len,
-                mode,
-                count,
-            );
+            write_dist_at(cell, layout.dists_off + d * PreaggDistRef::WIRE_SIZE, off, len, mode, count);
         }
     }
     Some(())
@@ -411,9 +367,7 @@ pub fn soa_gran_lead_keys(cd: &PreaggCubeDesc, wire: &[u8]) -> Result<(u64, u64)
         return Ok((0, 0));
     }
     let mut sp = Span::new(wire);
-    let slice_kind = sp
-        .read_u8()
-        .ok_or_else(|| corrupt("lead_keys slice kind"))?;
+    let slice_kind = sp.read_u8().ok_or_else(|| corrupt("lead_keys slice kind"))?;
     if slice_kind == crate::soa::pack::SIFT_SOA_SLICE_ROW {
         let cells = crate::compact::unpack_granule(cd, sp.rest())?;
         let mut runs = u64::from(!cells.is_empty());
@@ -458,24 +412,10 @@ pub fn soa_gran_lead_keys(cd: &PreaggCubeDesc, wire: &[u8]) -> Result<(u64, u64)
                 for i in 1..n {
                     let cur_i = base + i;
                     let prev_i = cur_i - 1;
-                    let n0 = soa
-                        .dim_null_mask
-                        .as_ref()
-                        .is_some_and(|m| (m[cur_i] & 1) != 0);
-                    let p0 = soa
-                        .dim_null_mask
-                        .as_ref()
-                        .is_some_and(|m| (m[prev_i] & 1) != 0);
-                    let cur_k = if is_dict {
-                        i64::from(soa.dim_u32[0][cur_i])
-                    } else {
-                        soa.dim_i64[0][cur_i]
-                    };
-                    let prev_k = if is_dict {
-                        i64::from(soa.dim_u32[0][prev_i])
-                    } else {
-                        soa.dim_i64[0][prev_i]
-                    };
+                    let n0 = soa.dim_null_mask.as_ref().is_some_and(|m| (m[cur_i] & 1) != 0);
+                    let p0 = soa.dim_null_mask.as_ref().is_some_and(|m| (m[prev_i] & 1) != 0);
+                    let cur_k = if is_dict { i64::from(soa.dim_u32[0][cur_i]) } else { soa.dim_i64[0][cur_i] };
+                    let prev_k = if is_dict { i64::from(soa.dim_u32[0][prev_i]) } else { soa.dim_i64[0][prev_i] };
                     if n0 != p0 || (!n0 && cur_k != prev_k) {
                         keys += 1;
                     }

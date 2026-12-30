@@ -65,11 +65,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             (g, &mut *set_raw, &*g.spec)
         };
         let fclause = (*spec.agg.add(j as usize)).fclause;
-        let fbits = if fclause > 0 && g.filters_active {
-            sift_fmasks_bits(g.fmasks, fclause - 1)
-        } else {
-            ptr::null()
-        };
+        let fbits = if fclause > 0 && g.filters_active { sift_fmasks_bits(g.fmasks, fclause - 1) } else { ptr::null() };
         let v = &*(*argvec.add(j as usize));
         let codes = v.data.cast::<u32>();
         let kd = &*v.dict.cast::<CSiftKeyDict>();
@@ -101,10 +97,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             pairs.ht_gen = ht_gen;
         }
         let (sel, gslots, mut nm) = (g.sel.as_ptr(), g.slots.as_ptr(), 0usize);
-        for (k, &r) in sift_pg_base::guard::opt_slice(sel, usize::from(n))
-            .iter()
-            .enumerate()
-        {
+        for (k, &r) in sift_pg_base::guard::opt_slice(sel, usize::from(n)).iter().enumerate() {
             let ru = usize::from(r);
             if !fbits.is_null() && (((*fbits.add(ru >> 6)) >> (ru & 63)) & 1) == 0 {
                 continue;

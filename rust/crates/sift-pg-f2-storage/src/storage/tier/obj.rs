@@ -1,21 +1,17 @@
 use crate::f2::storage::common::{host_palloc, host_palloc_slice, host_pfree};
-use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
-};
+use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err};
 use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend};
 pub use sift_f2_tier::wire::{
-    RemoteIdxEntry as SiftRemoteIdxEntryC, RemotePartHeader as SiftRemotePartHeaderC,
-    RemoteRange as SiftRemoteRangeC, RemoteRootMeta as SiftRemoteRootMetaC,
+    RemoteIdxEntry as SiftRemoteIdxEntryC, RemotePartHeader as SiftRemotePartHeaderC, RemoteRange as SiftRemoteRangeC,
+    RemoteRootMeta as SiftRemoteRootMetaC,
 };
-use sift_f2_tier::wire::{
-    RemotePartHeader, SIFT_TIER_OBJ_V2, TierPartRef, TierRefTail, TierRefV2, object_key,
-};
+use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2, TierPartRef, TierRefTail, TierRefV2, object_key};
 use sift_f2_tier::writer::{
-    INVALID_PART, feed_ranges, hash_stream, initialize_buffers, plan_object, tail_size,
-    valid_shape, write_base_tail, write_v2_tail,
+    INVALID_PART, feed_ranges, hash_stream, initialize_buffers, plan_object, tail_size, valid_shape, write_base_tail,
+    write_v2_tail,
 };
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 /// C-ABI mirror of `SiftTierPartRef` (96 bytes).
@@ -179,21 +175,10 @@ unsafe extern "C" fn obj_read(arg: *mut c_void, mut off: u64, n: u64, dst: *mut 
         let ranges = opt_slice_mut(o.work_ranges, part.nranges as usize);
         let image = opt_slice(part.image.cast::<u8>(), part.image_len as usize);
         let tail = opt_slice_mut(o.tail, o.tail_len as usize);
-        let image_at = if o.is_v2 {
-            0
-        } else {
-            RemotePartHeader::WIRE_SIZE as u64
-        };
-        let stream_at = if o.is_v2 {
-            0
-        } else {
-            image_at + u64::from(o.hdr.header_len)
-        };
+        let image_at = if o.is_v2 { 0 } else { RemotePartHeader::WIRE_SIZE as u64 };
+        let stream_at = if o.is_v2 { 0 } else { image_at + u64::from(o.hdr.header_len) };
         let tail_at = stream_at + part.stream_len;
-        let mut out = opt_slice_mut(
-            dst.cast::<MaybeUninit<u8>>(),
-            n.min(o.hdr.total_len.saturating_sub(off)) as usize,
-        );
+        let mut out = opt_slice_mut(dst.cast::<MaybeUninit<u8>>(), n.min(o.hdr.total_len.saturating_sub(off)) as usize);
         while !out.is_empty() {
             let end = if off < image_at {
                 image_at
@@ -231,12 +216,7 @@ unsafe extern "C" fn obj_read(arg: *mut c_void, mut off: u64, n: u64, dst: *mut 
         }
     }
 }
-unsafe fn build_object(
-    obj: *mut SiftTierObjC,
-    part: *const SiftTierPartSrcC,
-    v2: bool,
-    err: *mut SiftTierErrC,
-) -> i32 {
+unsafe fn build_object(obj: *mut SiftTierObjC, part: *const SiftTierPartSrcC, v2: bool, err: *mut SiftTierErrC) -> i32 {
     unsafe {
         if obj.is_null() || part.is_null() {
             return write_tier_err(err, SIFT_TIER_E_ARG, "null tier object or part");
@@ -258,11 +238,9 @@ unsafe fn build_object(
         let tail_len = tail_size(&hdr);
         let tail = host_palloc(tail_len as usize, true);
         let work_ranges = host_palloc_slice(ranges);
-        if let Err(e) = initialize_buffers(
-            &hdr,
-            opt_slice_mut(work_ranges, ranges.len()),
-            opt_slice_mut(tail, tail_len as usize),
-        ) {
+        if let Err(e) =
+            initialize_buffers(&hdr, opt_slice_mut(work_ranges, ranges.len()), opt_slice_mut(tail, tail_len as usize))
+        {
             host_pfree(work_ranges);
             host_pfree(tail);
             return write_tier_err(err, map_tier_status(e.status), &e.msg);
@@ -272,22 +250,14 @@ unsafe fn build_object(
             part,
             tail,
             tail_len,
-            src: SiftTierSrcC {
-                len: hdr.total_len,
-                read: Some(obj_read),
-                arg: obj.cast(),
-            },
+            src: SiftTierSrcC { len: hdr.total_len, read: Some(obj_read), arg: obj.cast() },
             is_v2: v2,
             tail_ready: false,
             work_ranges,
             stream_hashed: 0,
             range_cursor: 0,
             root_off: if v2 { hdr.footer_off } else { 0 },
-            root_len: if v2 {
-                (hdr.total_len - hdr.footer_off) as u32
-            } else {
-                0
-            },
+            root_len: if v2 { (hdr.total_len - hdr.footer_off) as u32 } else { 0 },
             root_crc32c: 0,
             root_digest: 0,
         });

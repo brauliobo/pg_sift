@@ -57,11 +57,7 @@ pub fn rmask_want_span(m_n: u32, words: &[u64], first: u32, n: u32) -> bool {
     while rem > 0 {
         let off = g & 63;
         let bits = rem.min(64 - off);
-        let mask = if bits == 64 {
-            u64::MAX
-        } else {
-            (1u64 << bits) - 1
-        };
+        let mask = if bits == 64 { u64::MAX } else { (1u64 << bits) - 1 };
         if ((words[(g >> 6) as usize] >> off) & mask) != 0 {
             return true;
         }
@@ -72,10 +68,7 @@ pub fn rmask_want_span(m_n: u32, words: &[u64], first: u32, n: u32) -> bool {
 }
 
 pub fn router_part_ngranules(parts: &[SiftScopeRoutePart], part_gen: u64) -> u32 {
-    route_part_runs(parts, part_gen)
-        .iter()
-        .map(|p| p.ngranules)
-        .sum()
+    route_part_runs(parts, part_gen).iter().map(|p| p.ngranules).sum()
 }
 
 pub fn router_wants_part(parts: &[SiftScopeRoutePart], part_gen: u64) -> bool {
@@ -105,13 +98,7 @@ pub fn router_wants_granule(
     true
 }
 
-pub fn router_wants_any(
-    m_n: u32,
-    words: &[u64],
-    runs: &[SiftScopeRoutePart],
-    lo: u32,
-    hi: u32,
-) -> bool {
+pub fn router_wants_any(m_n: u32, words: &[u64], runs: &[SiftScopeRoutePart], lo: u32, hi: u32) -> bool {
     let mut cur = lo;
     for p in runs {
         if cur >= hi {
@@ -193,11 +180,7 @@ pub fn router_part_granules(
             let pos = p.base + g;
             let offset = pos & 63;
             let bits = (take - g).min(64 - offset);
-            let mask = if bits == 64 {
-                u64::MAX
-            } else {
-                (1u64 << bits) - 1
-            };
+            let mask = if bits == 64 { u64::MAX } else { (1u64 << bits) - 1 };
             let word = (words[(pos >> 6) as usize] >> offset) & mask;
             if !extract_words(&[word], cur + g, out_s, &mut n) {
                 return max + 1;
@@ -224,12 +207,7 @@ pub fn router_part_granules(
     n as u32
 }
 
-pub fn router_sparse(
-    words: &[u64],
-    parts: &[SiftScopeRoutePart],
-    part_gen: u64,
-    ngranules: u32,
-) -> bool {
+pub fn router_sparse(words: &[u64], parts: &[SiftScopeRoutePart], part_gen: u64, ngranules: u32) -> bool {
     let runs = route_part_runs(parts, part_gen);
     if runs.is_empty() || !route_runs_cover(runs, ngranules) {
         return ngranules <= 8;
@@ -255,15 +233,10 @@ pub fn router_sparse(
 }
 
 pub fn wanted_named_parts(parts: &[SiftScopeRoutePart]) -> u32 {
-    parts
-        .chunk_by(|a, b| a.part_gen == b.part_gen)
-        .filter(|run| run.iter().any(|p| p.wanted))
-        .count() as u32
+    parts.chunk_by(|a, b| a.part_gen == b.part_gen).filter(|run| run.iter().any(|p| p.wanted)).count() as u32
 }
 
-fn split_part_gen_run(
-    parts: &[SiftScopeRoutePart],
-) -> (&[SiftScopeRoutePart], &[SiftScopeRoutePart]) {
+fn split_part_gen_run(parts: &[SiftScopeRoutePart]) -> (&[SiftScopeRoutePart], &[SiftScopeRoutePart]) {
     let pgen = parts[0].part_gen;
     let end = parts.iter().take_while(|p| p.part_gen == pgen).count();
     parts.split_at(end)
@@ -304,13 +277,8 @@ fn intersect_seg_bits(
         let pos = dst_base + g;
         let dst_off = pos & 63;
         let take = (len - g).min(64 - dst_off);
-        let mask = if take == 64 {
-            u64::MAX
-        } else {
-            (1u64 << take) - 1
-        };
-        let w =
-            rmask_load_word(ma, a_base + g, take) & rmask_load_word(mb, b_base + g, take) & mask;
+        let mask = if take == 64 { u64::MAX } else { (1u64 << take) - 1 };
+        let w = rmask_load_word(ma, a_base + g, take) & rmask_load_word(mb, b_base + g, take) & mask;
         if w != 0 {
             dst[(pos >> 6) as usize] |= w << dst_off;
             kept += u64::from(w.count_ones());
@@ -350,13 +318,8 @@ fn intersect_seg_bits(
     for g in (g..len).step_by(64) {
         let pos = dst_base + g;
         let take = (len - g).min(64);
-        let mask = if take == 64 {
-            u64::MAX
-        } else {
-            (1u64 << take) - 1
-        };
-        let w =
-            rmask_load_word(ma, a_base + g, take) & rmask_load_word(mb, b_base + g, take) & mask;
+        let mask = if take == 64 { u64::MAX } else { (1u64 << take) - 1 };
+        let w = rmask_load_word(ma, a_base + g, take) & rmask_load_word(mb, b_base + g, take) & mask;
         if w != 0 {
             dst[(pos >> 6) as usize] |= w;
             kept += u64::from(w.count_ones());
@@ -378,15 +341,9 @@ fn intersect_part_runs(
 ) {
     let (mut pa, mut pb, mut cur) = (pa, pb, 0u32);
     loop {
-        let skip_a = pa
-            .iter()
-            .take_while(|p| p.phys_first + p.ngranules <= cur)
-            .count();
+        let skip_a = pa.iter().take_while(|p| p.phys_first + p.ngranules <= cur).count();
         pa = &pa[skip_a..];
-        let skip_b = pb
-            .iter()
-            .take_while(|p| p.phys_first + p.ngranules <= cur)
-            .count();
+        let skip_b = pb.iter().take_while(|p| p.phys_first + p.ngranules <= cur).count();
         pb = &pb[skip_b..];
         if pa.is_empty() && pb.is_empty() {
             break;
@@ -421,26 +378,13 @@ fn intersect_part_runs(
                 dst_words,
                 base,
                 if in_a { ma } else { None },
-                if in_a {
-                    pa[0].base + (cur - pa[0].phys_first)
-                } else {
-                    0
-                },
+                if in_a { pa[0].base + (cur - pa[0].phys_first) } else { 0 },
                 if in_b { mb } else { None },
-                if in_b {
-                    pb[0].base + (cur - pb[0].phys_first)
-                } else {
-                    0
-                },
+                if in_b { pb[0].base + (cur - pb[0].phys_first) } else { 0 },
                 len,
             );
-            dst_parts[*nruns] = SiftScopeRoutePart {
-                part_gen: pgen,
-                base,
-                phys_first: cur,
-                ngranules: len,
-                wanted: kept > 0,
-            };
+            dst_parts[*nruns] =
+                SiftScopeRoutePart { part_gen: pgen, base, phys_first: cur, ngranules: len, wanted: kept > 0 };
             **dst_kept += kept;
         }
         *nruns += 1;
@@ -463,43 +407,16 @@ pub fn intersect_pass(
         let reborrow = out.as_mut().map(|(w, p, k)| (&mut **w, &mut **p, &mut **k));
         if !pa.is_empty() && (pb.is_empty() || gen_a < gen_b) {
             let (run_a, rest_a) = split_part_gen_run(pa);
-            intersect_part_runs(
-                gen_a,
-                Some(ma),
-                run_a,
-                None,
-                &[],
-                reborrow,
-                &mut nruns,
-                &mut ngrans,
-            );
+            intersect_part_runs(gen_a, Some(ma), run_a, None, &[], reborrow, &mut nruns, &mut ngrans);
             pa = rest_a;
         } else if !pb.is_empty() && (pa.is_empty() || gen_b < gen_a) {
             let (run_b, rest_b) = split_part_gen_run(pb);
-            intersect_part_runs(
-                gen_b,
-                None,
-                &[],
-                Some(mb),
-                run_b,
-                reborrow,
-                &mut nruns,
-                &mut ngrans,
-            );
+            intersect_part_runs(gen_b, None, &[], Some(mb), run_b, reborrow, &mut nruns, &mut ngrans);
             pb = rest_b;
         } else {
             let (run_a, rest_a) = split_part_gen_run(pa);
             let (run_b, rest_b) = split_part_gen_run(pb);
-            intersect_part_runs(
-                gen_a,
-                Some(ma),
-                run_a,
-                Some(mb),
-                run_b,
-                reborrow,
-                &mut nruns,
-                &mut ngrans,
-            );
+            intersect_part_runs(gen_a, Some(ma), run_a, Some(mb), run_b, reborrow, &mut nruns, &mut ngrans);
             pa = rest_a;
             pb = rest_b;
         }

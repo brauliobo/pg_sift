@@ -1,22 +1,18 @@
 use crate::gpu::vk::abi::{
-    Buf, CTL_CAP, DEC_WGS, DJ_MAX, K_DEVICE, K_HOST, K_READBACK, K_REBAR, NSLOT, PL_FIXED, PL_N,
-    RES_MIN_WORDS, SIFT_VK_DEC_SCR_BYTES, SIFT_VK_DJ_WORDS, SIFT_VK_RES_DEC_CAP, SLACK, SiftVk,
-    UNW_CAP, UP_CAP, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-    VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_NULL, VK_QUERY_TYPE_TIMESTAMP,
-    VK_SHADER_STAGE_COMPUTE_BIT, VK_STYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-    VK_STYPE_COMPUTE_PIPELINE_CREATE_INFO, VK_STYPE_DESCRIPTOR_POOL_CREATE_INFO,
-    VK_STYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-    VK_STYPE_FENCE_CREATE_INFO, VK_STYPE_PIPELINE_CACHE_CREATE_INFO,
-    VK_STYPE_PIPELINE_LAYOUT_CREATE_INFO, VK_STYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-    VK_STYPE_QUERY_POOL_CREATE_INFO, VK_STYPE_SEMAPHORE_CREATE_INFO,
-    VK_STYPE_SHADER_MODULE_CREATE_INFO, VK_STYPE_WRITE_DESCRIPTOR_SET, VK_SUCCESS, VK_WHOLE_SIZE,
-    VkCommandBufferAllocateInfo, VkComputePipelineCreateInfo, VkDescriptorBufferInfo,
-    VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSetAllocateInfo,
-    VkDescriptorSetLayoutBinding, VkDescriptorSetLayoutCreateInfo, VkFenceCreateInfo, VkHandle,
-    VkPipelineCacheCreateInfo, VkPipelineLayoutCreateInfo, VkPipelineShaderStageCreateInfo,
-    VkPushConstantRange, VkQueryPoolCreateInfo, VkSemaphoreCreateInfo, VkShaderModuleCreateInfo,
-    VkSpecializationInfo, VkWriteDescriptorSet, sift_vk_spv_shader,
+    Buf, CTL_CAP, DEC_WGS, DJ_MAX, K_DEVICE, K_HOST, K_READBACK, K_REBAR, NSLOT, PL_FIXED, PL_N, RES_MIN_WORDS,
+    SIFT_VK_DEC_SCR_BYTES, SIFT_VK_DJ_WORDS, SIFT_VK_RES_DEC_CAP, SLACK, SiftVk, UNW_CAP, UP_CAP,
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+    VK_COMMAND_BUFFER_LEVEL_PRIMARY, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_NULL, VK_QUERY_TYPE_TIMESTAMP,
+    VK_SHADER_STAGE_COMPUTE_BIT, VK_STYPE_COMMAND_BUFFER_ALLOCATE_INFO, VK_STYPE_COMPUTE_PIPELINE_CREATE_INFO,
+    VK_STYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+    VK_STYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, VK_STYPE_FENCE_CREATE_INFO, VK_STYPE_PIPELINE_CACHE_CREATE_INFO,
+    VK_STYPE_PIPELINE_LAYOUT_CREATE_INFO, VK_STYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, VK_STYPE_QUERY_POOL_CREATE_INFO,
+    VK_STYPE_SEMAPHORE_CREATE_INFO, VK_STYPE_SHADER_MODULE_CREATE_INFO, VK_STYPE_WRITE_DESCRIPTOR_SET, VK_SUCCESS,
+    VK_WHOLE_SIZE, VkCommandBufferAllocateInfo, VkComputePipelineCreateInfo, VkDescriptorBufferInfo,
+    VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSetAllocateInfo, VkDescriptorSetLayoutBinding,
+    VkDescriptorSetLayoutCreateInfo, VkFenceCreateInfo, VkHandle, VkPipelineCacheCreateInfo,
+    VkPipelineLayoutCreateInfo, VkPipelineShaderStageCreateInfo, VkPushConstantRange, VkQueryPoolCreateInfo,
+    VkSemaphoreCreateInfo, VkShaderModuleCreateInfo, VkSpecializationInfo, VkWriteDescriptorSet, sift_vk_spv_shader,
 };
 use crate::gpu::vk::fast::free_fast;
 use crate::gpu::vk::mem::{account_job_host, buf_free, buf_new, fail};
@@ -41,15 +37,9 @@ pub fn make_pipelines(vk: &mut SiftVk) -> bool {
         binding_count: NBIND as u32,
         p_bindings: bind.as_ptr(),
     };
-    let pcr = VkPushConstantRange {
-        stage_flags: VK_SHADER_STAGE_COMPUTE_BIT,
-        offset: 0,
-        size: 16,
-    };
-    let ps = VkDescriptorPoolSize {
-        r#type: VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-        descriptor_count: (NBIND * NSLOT) as u32,
-    };
+    let pcr = VkPushConstantRange { stage_flags: VK_SHADER_STAGE_COMPUTE_BIT, offset: 0, size: 16 };
+    let ps =
+        VkDescriptorPoolSize { r#type: VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptor_count: (NBIND * NSLOT) as u32 };
     let dpi = VkDescriptorPoolCreateInfo {
         s_type: VK_STYPE_DESCRIPTOR_POOL_CREATE_INFO,
         p_next: ptr::null(),
@@ -117,14 +107,7 @@ pub fn make_pipelines(vk: &mut SiftVk) -> bool {
             }
             if i < PL_FIXED {
                 let cpi = compute_pipeline_ci(vk.shader_mod[i], vk.pl, ptr::null());
-                let r = mk_cp(
-                    vk.dev,
-                    vk.pipeline_cache,
-                    1,
-                    &cpi,
-                    ptr::null(),
-                    &mut vk.pipe[i],
-                );
+                let r = mk_cp(vk.dev, vk.pipeline_cache, 1, &cpi, ptr::null(), &mut vk.pipe[i]);
                 if r != VK_SUCCESS {
                     return fail(vk, "vkCreateComputePipelines", r);
                 }
@@ -198,18 +181,14 @@ pub fn bind_buffers(vk: &mut SiftVk) -> bool {
             continue;
         }
         let src = [
-            vk.arena.b, vk.arena.b, vk.arena.b, vk.arena.b, s.work.b, s.work.b, s.work.b, s.dj.b,
-            s.ctl.b, vk.res.b, vk.ht.b, vk.out.b,
+            vk.arena.b, vk.arena.b, vk.arena.b, vk.arena.b, s.work.b, s.work.b, s.work.b, s.dj.b, s.ctl.b, vk.res.b,
+            vk.ht.b, vk.out.b,
         ];
         if src.iter().any(|h| h.is_null()) {
             vk.unbound = true;
             continue;
         }
-        let mut bi = [VkDescriptorBufferInfo {
-            buffer: VK_NULL,
-            offset: 0,
-            range: VK_WHOLE_SIZE,
-        }; NBIND];
+        let mut bi = [VkDescriptorBufferInfo { buffer: VK_NULL, offset: 0, range: VK_WHOLE_SIZE }; NBIND];
         for i in 0..NBIND {
             bi[i].buffer = src[i];
         }
@@ -239,13 +218,7 @@ pub fn ensure_work(vk: &mut SiftVk, slot_idx: usize) -> bool {
     }
     let work = UP_CAP + UNW_CAP + u64::from(DEC_WGS) * SIFT_VK_DEC_SCR_BYTES + SLACK;
     let mut b = Buf::default();
-    if !buf_new(
-        vk,
-        &mut b,
-        work,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        K_DEVICE,
-    ) {
+    if !buf_new(vk, &mut b, work, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, K_DEVICE) {
         return false;
     }
     vk.slot[slot_idx].work = b;
@@ -283,13 +256,7 @@ pub fn ensure_res(vk: &mut SiftVk, mut words: u64) -> bool {
     vk.res_words = words;
     bind_buffers(vk)
 }
-fn alloc_buf_if_null(
-    vk: &mut SiftVk,
-    is_null: bool,
-    bytes: u64,
-    usage: u32,
-    kind: i32,
-) -> Option<Option<Buf>> {
+fn alloc_buf_if_null(vk: &mut SiftVk, is_null: bool, bytes: u64, usage: u32, kind: i32) -> Option<Option<Buf>> {
     if !is_null {
         return Some(None);
     }
@@ -329,18 +296,8 @@ pub fn slots_alloc(vk: &mut SiftVk) -> bool {
         let specs = [
             (vk.slot[k].stage.b.is_null(), UP_CAP + SLACK, tsrc, K_HOST),
             (vk.slot[k].ctl.b.is_null(), CTL_CAP, st | tdst, K_REBAR),
-            (
-                vk.slot[k].dj.b.is_null(),
-                u64::from(DJ_MAX) * u64::from(SIFT_VK_DJ_WORDS) * 4,
-                st,
-                K_REBAR,
-            ),
-            (
-                vk.slot[k].rstat.b.is_null(),
-                u64::from(SIFT_VK_RES_DEC_CAP) * 8,
-                tdst,
-                K_READBACK,
-            ),
+            (vk.slot[k].dj.b.is_null(), u64::from(DJ_MAX) * u64::from(SIFT_VK_DJ_WORDS) * 4, st, K_REBAR),
+            (vk.slot[k].rstat.b.is_null(), u64::from(SIFT_VK_RES_DEC_CAP) * 8, tdst, K_READBACK),
         ];
         for (idx, (need, bytes, usage, kind)) in specs.into_iter().enumerate() {
             let Some(b) = alloc_buf_if_null(vk, need, bytes, usage, kind) else {
@@ -389,16 +346,8 @@ pub fn slots_release(vk: &mut SiftVk) {
     vk.res_words = 0;
 }
 pub fn make_slots(vk: &mut SiftVk) -> bool {
-    let fi = VkFenceCreateInfo {
-        s_type: VK_STYPE_FENCE_CREATE_INFO,
-        p_next: ptr::null(),
-        flags: 0,
-    };
-    let si = VkSemaphoreCreateInfo {
-        s_type: VK_STYPE_SEMAPHORE_CREATE_INFO,
-        p_next: ptr::null(),
-        flags: 0,
-    };
+    let fi = VkFenceCreateInfo { s_type: VK_STYPE_FENCE_CREATE_INFO, p_next: ptr::null(), flags: 0 };
+    let si = VkSemaphoreCreateInfo { s_type: VK_STYPE_SEMAPHORE_CREATE_INFO, p_next: ptr::null(), flags: 0 };
     let qci = VkQueryPoolCreateInfo {
         s_type: VK_STYPE_QUERY_POOL_CREATE_INFO,
         p_next: ptr::null(),
@@ -414,13 +363,9 @@ pub fn make_slots(vk: &mut SiftVk) -> bool {
         descriptor_set_count: 1,
         p_set_layouts: &vk.dsl,
     };
-    let (Some(alloc_cb), Some(mk_f), Some(mk_s), Some(mk_q), Some(alloc_ds)) = (
-        vk.fns.alloc_cbs,
-        vk.fns.create_fence,
-        vk.fns.create_sem,
-        vk.fns.create_qp,
-        vk.fns.alloc_ds,
-    ) else {
+    let (Some(alloc_cb), Some(mk_f), Some(mk_s), Some(mk_q), Some(alloc_ds)) =
+        (vk.fns.alloc_cbs, vk.fns.create_fence, vk.fns.create_sem, vk.fns.create_qp, vk.fns.alloc_ds)
+    else {
         return false;
     };
     for k in 0..NSLOT {
@@ -431,10 +376,7 @@ pub fn make_slots(vk: &mut SiftVk) -> bool {
             level: VK_COMMAND_BUFFER_LEVEL_PRIMARY,
             command_buffer_count: 1,
         };
-        let ai_t = VkCommandBufferAllocateInfo {
-            command_pool: vk.tpool,
-            ..ai_c
-        };
+        let ai_t = VkCommandBufferAllocateInfo { command_pool: vk.tpool, ..ai_c };
         let check = |vk: &mut SiftVk, op: &str, r: i32| r == VK_SUCCESS || fail(vk, op, r);
         unsafe {
             let r = alloc_cb(vk.dev, &ai_c, &mut vk.slot[k].ccb);

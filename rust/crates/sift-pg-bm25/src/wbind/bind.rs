@@ -1,9 +1,8 @@
 use crate::eval_abi::{
-    CEvalLeaf, CEvalNode, CPhraseCheck, CSharedBind, CSharedHit, CSiftPlan, CSiftWbufDoc, CWbufHit,
-    CWbufTermEnt, CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, SIFT_TIDPROBE_NO, eval_dir_seg,
-    eval_matcher_match, eval_mtab_inc, eval_tidbridge_probe_tid, eval_wbuf_bloom_has,
-    eval_wbuf_finish, eval_wbuf_has_field_totals, eval_wbuf_next, eval_wbuf_open,
-    sift_key_from_tid,
+    CEvalLeaf, CEvalNode, CPhraseCheck, CSharedBind, CSharedHit, CSiftPlan, CSiftWbufDoc, CWbufHit, CWbufTermEnt,
+    CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, SIFT_TIDPROBE_NO, eval_dir_seg, eval_matcher_match,
+    eval_mtab_inc, eval_tidbridge_probe_tid, eval_wbuf_bloom_has, eval_wbuf_finish, eval_wbuf_has_field_totals,
+    eval_wbuf_next, eval_wbuf_open, sift_key_from_tid,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::seg_abi::SIFT_MAX_TERM_BYTES;
@@ -19,17 +18,9 @@ const SIFT_MAX_TF: u32 = 255;
 fn bind_stats(p: &mut CSiftPlan, wbuf_ndocs: u64, wbuf_sum_dl: u64) {
     let sum = (p.seg_sum_dl + wbuf_sum_dl) as f64;
     p.stats.ndocs = (p.seg_ndocs + wbuf_ndocs) as f64;
-    p.stats.avgdl = if p.stats.ndocs > 0.0 {
-        sum / p.stats.ndocs
-    } else {
-        0.0
-    };
+    p.stats.avgdl = if p.stats.ndocs > 0.0 { sum / p.stats.ndocs } else { 0.0 };
 }
-fn eval_bool_children(
-    node: EvalNodeView<'_>,
-    is_and: bool,
-    mut pred: impl FnMut(*const CEvalNode) -> bool,
-) -> bool {
+fn eval_bool_children(node: EvalNodeView<'_>, is_and: bool, mut pred: impl FnMut(*const CEvalNode) -> bool) -> bool {
     for &ch in node.children {
         if is_and {
             if !pred(ch) {
@@ -41,12 +32,7 @@ fn eval_bool_children(
     }
     is_and
 }
-unsafe fn node_may_match(
-    p: &CSiftPlan,
-    node: &CEvalNode,
-    bloom: *const u64,
-    nwords: c_int,
-) -> bool {
+unsafe fn node_may_match(p: &CSiftPlan, node: &CEvalNode, bloom: *const u64, nwords: c_int) -> bool {
     // SAFETY: caller guarantees plan/node/bloom pointers are valid.
     unsafe {
         let pv = Bm25PlanView::from_ref(p);
@@ -57,9 +43,9 @@ unsafe fn node_may_match(
                 !l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash)
             }
             EN_NOT | EN_ALL => true,
-            EN_AND => eval_bool_children(nv, true, |ch| {
-                (&*ch).kind == EN_NOT || node_may_match(p, &*ch, bloom, nwords)
-            }),
+            EN_AND => {
+                eval_bool_children(nv, true, |ch| (&*ch).kind == EN_NOT || node_may_match(p, &*ch, bloom, nwords))
+            }
             EN_OR => eval_bool_children(nv, false, |ch| node_may_match(p, &*ch, bloom, nwords)),
             _ => false,
         }
@@ -90,8 +76,7 @@ unsafe extern "C" fn wbuf_scored_ok_cb(arg: *mut c_void, bloom: *const u64, nwor
     unsafe {
         let p = &*arg.cast::<CSiftPlan>();
         for l in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize) {
-            if l.scoring && (!l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash))
-            {
+            if l.scoring && (!l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash)) {
                 return true;
             }
         }
@@ -112,8 +97,7 @@ fn leaf_has_term(l: &CEvalLeaf, hash: u32, t: &[u8]) -> bool {
     }
     unsafe {
         let n = &*l.node;
-        n.textlen as usize == t.len()
-            && sift_pg_base::guard::opt_slice(n.text.cast::<u8>(), n.textlen as usize) == t
+        n.textlen as usize == t.len() && sift_pg_base::guard::opt_slice(n.text.cast::<u8>(), n.textlen as usize) == t
     }
 }
 fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
@@ -152,21 +136,10 @@ fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
             }
             s = (s + 1) & mask;
         }
-        *next_slot = if head[s as usize] != 0 {
-            head[s as usize] - 1
-        } else {
-            -1
-        };
+        *next_slot = if head[s as usize] != 0 { head[s as usize] - 1 } else { -1 };
         head[s as usize] = (i + 1) as i32;
     }
-    WbufTab {
-        head,
-        next,
-        mask,
-        wild,
-        gram,
-        nexact,
-    }
+    WbufTab { head, next, mask, wild, gram, nexact }
 }
 fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
     // SAFETY: `p.leaves` is valid for `p.nleaves`.
@@ -301,19 +274,14 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
         let mut pos_lens: Vec<u16> = vec![0u16; nl];
         let nphr = p.nphr.max(0) as usize;
         let mut ph_ok = vec![false; nphr];
-        let max_pterms = opt_slice(p.phr, nphr)
-            .iter()
-            .fold(0usize, |m, ph| m.max(ph.nterms as usize));
+        let max_pterms = opt_slice(p.phr, nphr).iter().fold(0usize, |m, ph| m.max(ph.nterms as usize));
         let mut pbs: Vec<Vec<u32>> = (0..max_pterms).map(|_| Vec::new()).collect();
         let mut hits: Vec<CWbufHit> = Vec::new();
         let (mut ndocs, mut sum_dl, mut dead_docs, mut dead_dl) = (0u64, 0u64, 0u64, 0u64);
         let (dir, index) = ((&*p.st).dir, (&*p.st).index);
         let fields = p.scoring && p.fmask != 0;
-        let filter_cb: unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool = if p.scoring {
-            wbuf_scored_ok_cb
-        } else {
-            wbuf_page_ok_cb
-        };
+        let filter_cb: unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool =
+            if p.scoring { wbuf_scored_ok_cb } else { wbuf_page_ok_cb };
         let nwbuf = p.nwbuf.max(0) as usize;
         for wi in 0..nwbuf {
             if p.capped {
@@ -347,17 +315,14 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                     }
                     if fields && !doc.field_dl.is_null() {
                         p.wbuf_fdocs += 1;
-                        for (dst, &fdl) in p
-                            .wbuf_fsum
-                            .iter_mut()
-                            .zip(opt_slice(doc.field_dl, doc.nfields as usize).iter())
+                        for (dst, &fdl) in
+                            p.wbuf_fsum.iter_mut().zip(opt_slice(doc.field_dl, doc.nfields as usize).iter())
                         {
                             *dst += u64::from(fdl);
                         }
                     }
                     let key = sift_key_from_tid(doc.tid);
-                    let cand = p.bridge.is_null()
-                        || eval_tidbridge_probe_tid(p.bridge, key) != SIFT_TIDPROBE_NO;
+                    let cand = p.bridge.is_null() || eval_tidbridge_probe_tid(p.bridge, key) != SIFT_TIDPROBE_NO;
                     if cand || p.scoring {
                         hit.fill(false);
                         if p.nphr > 0 {
@@ -372,11 +337,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                         let doc_lens = opt_slice(doc.len, doc_nt);
                         let doc_tfs = opt_slice(doc.tf, doc_nt);
                         let doc_hashes = opt_slice(doc.hash, doc_nt);
-                        let doc_poslens = if doc.has_pos {
-                            opt_slice(doc.poslen, doc_nt)
-                        } else {
-                            &[]
-                        };
+                        let doc_poslens = if doc.has_pos { opt_slice(doc.poslen, doc_nt) } else { &[] };
                         let leaves = opt_slice_mut(p.leaves, nl);
                         for j in 0..doc_nt {
                             if (j & 1023) == 1023 {
@@ -420,13 +381,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                                 if counts {
                                     let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
                                     kbuf[..tlen].copy_from_slice(tslice);
-                                    let _ = eval_mtab_inc(
-                                        &raw mut lf.mtab,
-                                        p.mcxt,
-                                        kbuf.as_ptr(),
-                                        1,
-                                        false,
-                                    );
+                                    let _ = eval_mtab_inc(&raw mut lf.mtab, p.mcxt, kbuf.as_ptr(), 1, false);
                                     if best[wi_l] == 0 {
                                         touched.push(wi_l as i32);
                                     }
@@ -438,10 +393,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                                 let counts = lf.scoring && p.scoring;
                                 let skip = usize::from(lf.field != 0);
                                 let node_ref = &*lf.node;
-                                let ntext = opt_slice(
-                                    node_ref.text.cast::<u8>(),
-                                    node_ref.textlen as usize,
-                                );
+                                let ntext = opt_slice(node_ref.text.cast::<u8>(), node_ref.textlen as usize);
                                 let plen = ntext.len().saturating_sub(skip + 1);
                                 if (!counts && hit[gi]) || tlen <= skip || tlen < skip + plen {
                                     continue;
@@ -449,8 +401,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                                 if skip != 0 && tslice[0] != ntext[0] {
                                     continue;
                                 }
-                                if tslice[skip] == 0x1E
-                                    || tslice[skip..skip + plen] != ntext[skip + 1..skip + 1 + plen]
+                                if tslice[skip] == 0x1E || tslice[skip..skip + plen] != ntext[skip + 1..skip + 1 + plen]
                                 {
                                     continue;
                                 }
@@ -464,9 +415,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                                     if best[gi] == 0 {
                                         touched.push(gi as i32);
                                     }
-                                    best[gi] = (u32::from(best[gi]) + u32::from(tf))
-                                        .min(SIFT_MAX_TF)
-                                        as u8;
+                                    best[gi] = (u32::from(best[gi]) + u32::from(tf)).min(SIFT_MAX_TF) as u8;
                                 }
                             }
                             tptr = tptr.add(tlen);
@@ -485,10 +434,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                         for (ph, ok_slot) in phrases.iter().zip(ph_ok.iter_mut()) {
                             *ok_slot = wbuf_phrase_holds(ph, &hit, &pos_ptrs, &pos_lens, &mut pbs);
                         }
-                        let req_ok = phrases
-                            .iter()
-                            .zip(ph_ok.iter())
-                            .all(|(ph, &ok)| !ph.required || ok);
+                        let req_ok = phrases.iter().zip(ph_ok.iter()).all(|(ph, &ok)| !ph.required || ok);
                         if !req_ok || !doc_matches(p, &*p.root, &hit, Some(&ph_ok)) {
                             continue;
                         }
@@ -497,15 +443,9 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                         p.wbuf_heap = true;
                     }
                     let tfs_ptr = if p.scoring {
-                        let nf = if !doc.field_dl.is_null() {
-                            usize::from(doc.nfields)
-                        } else {
-                            0
-                        };
+                        let nf = if !doc.field_dl.is_null() { usize::from(doc.nfields) } else { 0 };
                         let nt = touched.len();
-                        let sz = size_of::<CWbufTfs>()
-                            + nf * size_of::<u16>()
-                            + nt * (size_of::<i32>() + 1);
+                        let sz = size_of::<CWbufTfs>() + nf * size_of::<u16>() + nt * (size_of::<i32>() + 1);
                         let r = pg_alloc_res::<CWbufTfs>(p.mcxt, sz, false, false)?;
                         let leaf_dst = r.add(1).cast::<i32>();
                         let fdl_dst = leaf_dst.add(nt).cast::<u16>();
@@ -532,12 +472,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                     } else {
                         ptr::null_mut()
                     };
-                    hits.push(CWbufHit {
-                        key,
-                        score: 0.0,
-                        needs_heap: p.nphr > 0 && !decided,
-                        tfs: tfs_ptr,
-                    });
+                    hits.push(CWbufHit { key, score: 0.0, needs_heap: p.nphr > 0 && !decided, tfs: tfs_ptr });
                 }
                 Ok(())
             })();
@@ -586,9 +521,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
 }
 pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), SiftError> {
     if h.nleaves != p.nleaves {
-        return Err(SiftError::invariant(
-            "sift: parallel participants bound different queries",
-        ));
+        return Err(SiftError::invariant("sift: parallel participants bound different queries"));
     }
     unsafe {
         let mut at = (h as *const CSharedBind).add(1).cast::<u8>().add(h.dir_len);
@@ -601,12 +534,7 @@ pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), S
         for slot in opt_slice_mut(p.mhit, h.nmhit.max(0) as usize) {
             let sh = ptr::read_unaligned(at.cast::<CSharedHit>());
             at = at.add(size_of::<CSharedHit>());
-            *slot = CWbufHit {
-                key: sh.key,
-                score: sh.score,
-                needs_heap: sh.needs_heap,
-                tfs: ptr::null_mut(),
-            };
+            *slot = CWbufHit { key: sh.key, score: sh.score, needs_heap: sh.needs_heap, tfs: ptr::null_mut() };
             p.wbuf_heap |= sh.needs_heap;
         }
         for lf in opt_slice_mut(p.leaves, p.nleaves.max(0) as usize) {

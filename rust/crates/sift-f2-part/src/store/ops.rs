@@ -36,12 +36,7 @@ struct CacheNode {
 pub enum StoreCacheProbe {
     Miss,
     Hit(usize),
-    NeedsVerify {
-        need_att: bool,
-        need_idx: bool,
-        att_sig: u64,
-        idx_sig: u64,
-    },
+    NeedsVerify { need_att: bool, need_idx: bool, att_sig: u64, idx_sig: u64 },
 }
 
 /// O(1) HashMap + ascending-tick LRU session cache (`store_cache` + `store_lru` in `store.c`).
@@ -87,9 +82,7 @@ impl StoreCacheTable {
     }
 
     pub fn cached_handle(&self, relid: u32) -> usize {
-        self.map
-            .get(&relid)
-            .map_or(0, |&idx| self.nodes[idx].slot.handle)
+        self.map.get(&relid).map_or(0, |&idx| self.nodes[idx].slot.handle)
     }
 
     pub fn probe(&self, relid: u32, att_gen: u64, idx_gen: u64) -> StoreCacheProbe {
@@ -100,12 +93,7 @@ impl StoreCacheTable {
         let need_att = s.att_gen != att_gen;
         let need_idx = !s.is_index && s.idx_gen != idx_gen;
         if need_att || need_idx {
-            StoreCacheProbe::NeedsVerify {
-                need_att,
-                need_idx,
-                att_sig: s.att_sig,
-                idx_sig: s.idx_sig,
-            }
+            StoreCacheProbe::NeedsVerify { need_att, need_idx, att_sig: s.att_sig, idx_sig: s.idx_sig }
         } else {
             StoreCacheProbe::Hit(s.handle)
         }
@@ -150,11 +138,7 @@ impl StoreCacheTable {
             }
             return;
         }
-        let idx = self.alloc_slot(CacheNode {
-            slot,
-            prev: None,
-            next: None,
-        });
+        let idx = self.alloc_slot(CacheNode { slot, prev: None, next: None });
         self.map.insert(slot.relid, idx);
         self.push_tail(idx);
     }
@@ -168,11 +152,7 @@ impl StoreCacheTable {
     }
 
     /// Removes `relid` only if its stored handle matches `expected_handle`.
-    pub fn remove_if_handle(
-        &mut self,
-        relid: u32,
-        expected_handle: usize,
-    ) -> Option<StoreCacheSlot> {
+    pub fn remove_if_handle(&mut self, relid: u32, expected_handle: usize) -> Option<StoreCacheSlot> {
         let &idx = self.map.get(&relid)?;
         if self.nodes[idx].slot.handle != expected_handle {
             return None;
@@ -191,9 +171,7 @@ impl StoreCacheTable {
         let doomed: Vec<u32> = self
             .map
             .iter()
-            .filter_map(|(&relid, &idx)| {
-                inval_hits(self.nodes[idx].slot.relhash, hashvalue).then_some(relid)
-            })
+            .filter_map(|(&relid, &idx)| inval_hits(self.nodes[idx].slot.relhash, hashvalue).then_some(relid))
             .collect();
         let mut removed = Vec::with_capacity(doomed.len());
         for relid in doomed {
@@ -237,11 +215,7 @@ pub fn classify_pack_kind(
         return StorePackKind::Num64;
     }
     if headerless && is_bare_bytes {
-        return if atttypid == NAMEOID {
-            StorePackKind::BareName
-        } else {
-            StorePackKind::BareVarlena
-        };
+        return if atttypid == NAMEOID { StorePackKind::BareName } else { StorePackKind::BareVarlena };
     }
     if attbyval {
         return match (atttypid, attlen) {
@@ -306,13 +280,7 @@ impl ScopePlanMemo {
         Self::default()
     }
 
-    pub fn lookup_rows(
-        &mut self,
-        epoch: u64,
-        key: &ScopeMemoKey,
-        inval: u64,
-        cid: u32,
-    ) -> Option<(bool, u64)> {
+    pub fn lookup_rows(&mut self, epoch: u64, key: &ScopeMemoKey, inval: u64, cid: u32) -> Option<(bool, u64)> {
         if self.rows_epoch != epoch {
             self.rows_map.clear();
             self.rows_epoch = epoch;
@@ -322,37 +290,15 @@ impl ScopePlanMemo {
         (v.inval == inval && v.cid == cid).then_some((v.ok, v.rows))
     }
 
-    pub fn store_rows(
-        &mut self,
-        epoch: u64,
-        key: ScopeMemoKey,
-        inval: u64,
-        cid: u32,
-        ok: bool,
-        rows: u64,
-    ) {
+    pub fn store_rows(&mut self, epoch: u64, key: ScopeMemoKey, inval: u64, cid: u32, ok: bool, rows: u64) {
         if self.rows_epoch != epoch {
             self.rows_map.clear();
             self.rows_epoch = epoch;
         }
-        self.rows_map.insert(
-            key,
-            ScopeKeyRowsVal {
-                inval,
-                cid,
-                ok,
-                rows,
-            },
-        );
+        self.rows_map.insert(key, ScopeKeyRowsVal { inval, cid, ok, rows });
     }
 
-    pub fn lookup_state(
-        &mut self,
-        epoch: u64,
-        key: &ScopeMemoKey,
-        inval: u64,
-        cid: u32,
-    ) -> Option<ScopeKeyStateVal> {
+    pub fn lookup_state(&mut self, epoch: u64, key: &ScopeMemoKey, inval: u64, cid: u32) -> Option<ScopeKeyStateVal> {
         if self.state_epoch != epoch {
             self.state_map.clear();
             self.state_epoch = epoch;
@@ -377,17 +323,7 @@ impl ScopePlanMemo {
             self.state_map.clear();
             self.state_epoch = epoch;
         }
-        self.state_map.insert(
-            key,
-            ScopeKeyStateVal {
-                inval,
-                cid,
-                ok,
-                published,
-                dirty_members,
-                dirty_lookup_pages,
-            },
-        );
+        self.state_map.insert(key, ScopeKeyStateVal { inval, cid, ok, published, dirty_members, dirty_lookup_pages });
     }
 }
 
@@ -400,11 +336,7 @@ pub fn twohop_dirty_lookup_pages_cost(
     dirty_members: i32,
 ) -> f64 {
     let journal_and_ckpt = sum_pages.max(1.0) + 16.0;
-    let fanout = if via_tuples > 0.0 {
-        (joined_tuples / (via_tuples / 32.0).max(1.0)).max(1.0)
-    } else {
-        1.0
-    };
+    let fanout = if via_tuples > 0.0 { (joined_tuples / (via_tuples / 32.0).max(1.0)).max(1.0) } else { 1.0 };
     let reverse_probes = f64::from(dirty_members) * (6.0 + (fanout * 0.25).min(32.0));
     journal_and_ckpt + pair_pages + reverse_probes.min(pair_pages * 2.0)
 }
@@ -484,11 +416,7 @@ pub fn preagg_part_clean_fraction(nrows: u64, ndead: u64, is_unnest: bool, gran_
         return 0.0;
     }
     if is_unnest {
-        if ndead == 0 {
-            1.0
-        } else {
-            (1.0 - (ndead as f64) * (gran_rows as f64) / (nrows as f64).max(1.0)).max(0.0)
-        }
+        if ndead == 0 { 1.0 } else { (1.0 - (ndead as f64) * (gran_rows as f64) / (nrows as f64).max(1.0)).max(0.0) }
     } else if ndead.saturating_mul(20) <= nrows {
         1.0
     } else {
@@ -547,17 +475,11 @@ pub fn cube_matches_row_spec(
         return false;
     }
     let find_in = |sl: &[u16], leaf: i32| -> Option<usize> {
-        (leaf >= 0)
-            .then(|| sl.iter().position(|&l| i32::from(l) == leaf))
-            .flatten()
+        (leaf >= 0).then(|| sl.iter().position(|&l| i32::from(l) == leaf)).flatten()
     };
 
     for &(leaf, is_text) in key_leaves.iter().chain(fcol_leaves.iter()) {
-        let want = if is_text {
-            SIFT_PDIM_DICT32
-        } else {
-            SIFT_PDIM_INT64
-        };
+        let want = if is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
         let Some(d) = find_in(dim_leaves, leaf) else {
             return false;
         };
@@ -574,11 +496,7 @@ pub fn cube_matches_row_spec(
             return false;
         }
         if a.kind == SAGG_KIND_COUNT_DISTINCT {
-            let want = if a.is_text {
-                SIFT_PDIM_DICT32
-            } else {
-                SIFT_PDIM_INT64
-            };
+            let want = if a.is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
             if find_in(dist_leaves, a.phys_leaf).is_none()
                 && find_in(dim_leaves, a.phys_leaf).is_none_or(|d| dim_kinds[d] != want)
             {

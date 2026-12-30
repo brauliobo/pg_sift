@@ -2,8 +2,7 @@
 //! mirroring `src/col/scope/keys.c`.
 
 use sift_abi::pg::{
-    BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID,
-    VARCHAROID,
+    BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 
 /// True for integer types (`int2`, `int4`, `int8`).
@@ -21,10 +20,7 @@ pub const fn keymap_type(typid: u32) -> bool {
 /// True for scope key types whose values are their own 64-bit integer codes.
 #[inline]
 pub const fn scope_word_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-    )
+    matches!(typid, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 
 /// True when two scope columns belong to the same equality kind:
@@ -53,9 +49,7 @@ pub const fn keymap_column_refusal(
         );
     }
     if is_domain {
-        return Some(
-            "is a domain: declare the column with its base type, an integer, text, varchar or uuid",
-        );
+        return Some("is a domain: declare the column with its base type, an integer, text, varchar or uuid");
     }
     if !keymap_type(typid) {
         return Some(if is_citext {

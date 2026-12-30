@@ -1,14 +1,10 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::abi::vec::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
-};
+use crate::abi::vec::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
 use crate::views::VecView;
 use crate::win::dict::{sift_win_dict_extra_bytes, sift_win_dict_reset};
-use crate::win::stream_abi::{
-    CSiftWinBatch, CSiftWinFuncSpec, CSiftWinVal, CSiftWindowSpec, SWIN_NTH_VALUE,
-};
+use crate::win::stream_abi::{CSiftWinBatch, CSiftWinFuncSpec, CSiftWinVal, CSiftWindowSpec, SWIN_NTH_VALUE};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::VARHDRSZ;
@@ -82,8 +78,8 @@ pub struct CSiftWinFrameBuf {
 pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::sift_r3_win_var_read;
 use crate::leaf::{
-    create_allocset, sift_r3_cstring_to_text_in, sift_r3_datum_copy_in, sift_r3_datum_size,
-    sift_r3_get_typlenbyval, sift_r3_win_dict_intern, sift_r3_win_var_write,
+    create_allocset, sift_r3_cstring_to_text_in, sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_get_typlenbyval,
+    sift_r3_win_dict_intern, sift_r3_win_var_write,
 };
 #[inline]
 pub unsafe fn frame_row_tag(row: *const u8) -> u64 {
@@ -157,8 +153,7 @@ pub unsafe fn sift_rs_win_frame_create(
 ) -> Result<*mut CSiftWinFrameBuf, SiftError> {
     unsafe {
         let sp = &*spec;
-        let fb_ptr = pg_alloc_bytes(cxt, size_of::<CSiftWinFrameBuf>(), 16, true)?
-            .cast::<CSiftWinFrameBuf>();
+        let fb_ptr = pg_alloc_bytes(cxt, size_of::<CSiftWinFrameBuf>(), 16, true)?.cast::<CSiftWinFrameBuf>();
         let fb = &mut *fb_ptr;
         fb.spec = *sp;
         fb.cxt = cxt;
@@ -170,16 +165,12 @@ pub unsafe fn sift_rs_win_frame_create(
         fb.func = pg_alloc_bytes(cxt, nf * size_of::<FrameFunc>(), 16, true)?.cast();
         fb.cur = pg_alloc_bytes(cxt, fb.row_size, 16, false)?.cast();
         fb.scratch = pg_alloc_bytes(cxt, fb.row_size, 16, false)?.cast();
-        for (f, fn_spec) in sift_pg_base::guard::opt_slice(sp.funcs, nf)
-            .iter()
-            .enumerate()
-        {
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(sp.funcs, nf).iter().enumerate() {
             let ff = &mut *fb.func.add(f);
             if fn_spec.arg_type == SVEC_DATUM && fn_spec.arg_typid != 0 {
                 (ff.typlen, ff.typbyval) = sift_r3_get_typlenbyval(fn_spec.arg_typid)?;
             }
-            ff.is_varlena = fn_spec.arg_type == SVEC_STRVIEW
-                || (fn_spec.arg_type == SVEC_DATUM && !ff.typbyval);
+            ff.is_varlena = fn_spec.arg_type == SVEC_STRVIEW || (fn_spec.arg_type == SVEC_DATUM && !ff.typbyval);
             ff.use_dict = fn_spec.arg_type == SVEC_STRVIEW;
         }
         Ok(fb_ptr)
@@ -217,11 +208,7 @@ pub unsafe fn sift_win_frame_reset(fb_ptr: *mut CSiftWinFrameBuf) {
         sift_r3_mcxt_reset(fb.part_cx);
     }
 }
-pub unsafe fn sift_win_frame_dict_stats(
-    fb_ptr: *const CSiftWinFrameBuf,
-    hits: *mut u64,
-    entries: *mut u64,
-) {
+pub unsafe fn sift_win_frame_dict_stats(fb_ptr: *const CSiftWinFrameBuf, hits: *mut u64, entries: *mut u64) {
     unsafe {
         let fb = &*fb_ptr;
         let (mut h, mut e) = (0u64, 0u64);
@@ -259,8 +246,8 @@ pub unsafe fn sift_win_frame_draining(fb_ptr: *const CSiftWinFrameBuf) -> bool {
 unsafe fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
     let nf = fb.spec.n_funcs as usize;
     unsafe {
-        let dlocs = pg_alloc_bytes(fb.cxt, nf * size_of::<*mut CSiftWinVarLoc>(), 8, true)?
-            .cast::<*mut CSiftWinVarLoc>();
+        let dlocs =
+            pg_alloc_bytes(fb.cxt, nf * size_of::<*mut CSiftWinVarLoc>(), 8, true)?.cast::<*mut CSiftWinVarLoc>();
         let res = (|| -> Result<(), SiftError> {
             fb.row_spill = crate::leaf::direct::buffile_create_temp(false)?;
             for f in 0..nf {
@@ -269,12 +256,8 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                     if fb.var_spill.is_null() {
                         fb.var_spill = crate::leaf::direct::buffile_create_temp(false)?;
                     }
-                    *dlocs.add(f) = crate::win::dict::sift_rs_win_dict_spill(
-                        &ff.dict,
-                        fb.part_cx,
-                        fb.var_spill,
-                        &mut fb.var_off,
-                    )?;
+                    *dlocs.add(f) =
+                        crate::win::dict::sift_rs_win_dict_spill(&ff.dict, fb.part_cx, fb.var_spill, &mut fb.var_off)?;
                 }
             }
             for i in 0..fb.nrows {
@@ -367,8 +350,7 @@ unsafe fn read_arg_cell(
                 let p = sv.as_ptr();
                 let ff = &mut *fb.func.add(f);
                 if !fb.spilled && ff.use_dict {
-                    let (added, code) =
-                        sift_r3_win_dict_intern(&mut ff.dict, fb.part_cx, p, sv.len)?;
+                    let (added, code) = sift_r3_win_dict_intern(&mut ff.dict, fb.part_cx, p, sv.len)?;
                     cell.arg = CSiftWinVal::from_i64(i64::from(code));
                     fb.mem_bytes += added;
                 } else {
@@ -395,12 +377,7 @@ unsafe fn read_arg_cell(
     }
     Ok(())
 }
-unsafe fn arg_cell_bytes(
-    fb: &CSiftWinFrameBuf,
-    f: usize,
-    b: &CSiftWinBatch,
-    r: usize,
-) -> Result<u64, SiftError> {
+unsafe fn arg_cell_bytes(fb: &CSiftWinFrameBuf, f: usize, b: &CSiftWinBatch, r: usize) -> Result<u64, SiftError> {
     unsafe {
         let vp = *b.arg.add(f);
         if vp.is_null() {
@@ -445,10 +422,7 @@ pub unsafe fn sift_rs_win_frame_push(
                 crate::group::topk::grow_pg_array(fb.cxt, &mut fb.peers, &mut cap32, cap as u32)?;
                 fb.peer_cap = u64::from(cap32);
             }
-            *fb.peers.add(fb.npeers as usize) = PeerSpan {
-                start: fb.nrows,
-                end: fb.nrows,
-            };
+            *fb.peers.add(fb.npeers as usize) = PeerSpan { start: fb.nrows, end: fb.nrows };
             fb.npeers += 1;
         } else {
             (*fb.peers.add((fb.npeers - 1) as usize)).end = fb.nrows;
@@ -463,19 +437,10 @@ pub unsafe fn sift_rs_win_frame_push(
             let next_mem = fb.mem_bytes + row_bytes;
             let peer_bytes = fb.npeers * (size_of::<PeerSpan>() as u64);
             let next_bytes = next_mem + (fb.nrows + 1) * (fb.row_size as u64) + peer_bytes;
-            if next_mem + fb.nrows * (fb.row_size as u64) + peer_bytes > fb.max_bytes
-                || fb.nrows == fb.cap
-            {
-                let new_cap = if fb.nrows < fb.cap {
-                    fb.cap
-                } else {
-                    (fb.cap * 2).max(128)
-                };
+            if next_mem + fb.nrows * (fb.row_size as u64) + peer_bytes > fb.max_bytes || fb.nrows == fb.cap {
+                let new_cap = if fb.nrows < fb.cap { fb.cap } else { (fb.cap * 2).max(128) };
                 let cap_bytes = new_cap * (fb.row_size as u64);
-                if cap_bytes > fb.max_bytes
-                    || next_bytes > fb.max_bytes
-                    || cap_bytes > PG_MAX_ALLOC_SIZE as u64
-                {
+                if cap_bytes > fb.max_bytes || next_bytes > fb.max_bytes || cap_bytes > PG_MAX_ALLOC_SIZE as u64 {
                     spill_start(fb)?;
                 } else if fb.nrows == fb.cap {
                     let ptr = if fb.rows.is_null() {
@@ -488,10 +453,7 @@ pub unsafe fn sift_rs_win_frame_push(
                 }
             }
         }
-        for (f, fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
-            .iter()
-            .enumerate()
-        {
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf).iter().enumerate() {
             if !(*b.arg.add(f)).is_null() {
                 read_arg_cell(fb, f, b, r, fr)?;
             }
@@ -506,10 +468,7 @@ pub unsafe fn sift_rs_win_frame_push(
             }
         }
         if fb.spilled {
-            for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf)
-                .iter()
-                .enumerate()
-            {
+            for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf).iter().enumerate() {
                 let cell = &mut *frame_row_cell_ptr_mut(fr, f);
                 if ff.is_varlena && !(cell.null || cell.nan) {
                     let loc = sift_r3_win_var_write(
@@ -534,11 +493,7 @@ pub unsafe fn sift_rs_win_frame_push(
             sift_r3_mcxt_reset(fb.emit_cx);
             res?;
         } else {
-            sift_pg_base::guard::copy_opt(
-                fr,
-                fb.rows.add((fb.nrows as usize) * fb.row_size),
-                fb.row_size,
-            );
+            sift_pg_base::guard::copy_opt(fr, fb.rows.add((fb.nrows as usize) * fb.row_size), fb.row_size);
         }
         fb.nrows += 1;
         if (fb.nrows & 1023) == 0 {
@@ -547,18 +502,10 @@ pub unsafe fn sift_rs_win_frame_push(
     }
     Ok(())
 }
-pub unsafe fn load_row_meta(
-    fb: &mut CSiftWinFrameBuf,
-    idx: u64,
-    out: *mut u8,
-) -> Result<(), SiftError> {
+pub unsafe fn load_row_meta(fb: &mut CSiftWinFrameBuf, idx: u64, out: *mut u8) -> Result<(), SiftError> {
     unsafe {
         if !fb.spilled {
-            sift_pg_base::guard::copy_opt(
-                fb.rows.add((idx as usize) * fb.row_size),
-                out,
-                fb.row_size,
-            );
+            sift_pg_base::guard::copy_opt(fb.rows.add((idx as usize) * fb.row_size), out, fb.row_size);
             return Ok(());
         }
         crate::leaf::direct::buffile_seek(fb.row_spill, 0, (idx as i64) * (fb.row_size as i64), 0)
@@ -576,10 +523,7 @@ pub unsafe fn load_row(
         load_row_meta(fb, idx, out)?;
         let nf = fb.spec.n_funcs as usize;
         if !fb.spilled {
-            for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf)
-                .iter()
-                .enumerate()
-            {
+            for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf).iter().enumerate() {
                 let cell = &mut *frame_row_cell_ptr_mut(out, f);
                 if ff.use_dict && !(cell.null || cell.nan) {
                     let code = cell.arg.as_i64() as u32 as usize;
@@ -589,10 +533,7 @@ pub unsafe fn load_row(
             }
             return Ok(());
         }
-        for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf)
-            .iter()
-            .enumerate()
-        {
+        for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf).iter().enumerate() {
             let cell = &mut *frame_row_cell_ptr_mut(out, f);
             if !ff.is_varlena || cell.null || cell.nan {
                 continue;
@@ -603,12 +544,7 @@ pub unsafe fn load_row(
                 (&raw mut loc).cast::<u8>(),
                 size_of::<CSiftWinVarLoc>(),
             );
-            let d = sift_r3_win_var_read(
-                fb.var_spill,
-                &loc,
-                (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
-                tmp_cx,
-            )?;
+            let d = sift_r3_win_var_read(fb.var_spill, &loc, (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW, tmp_cx)?;
             cell.arg = CSiftWinVal::from_i64(d as i64);
         }
     }

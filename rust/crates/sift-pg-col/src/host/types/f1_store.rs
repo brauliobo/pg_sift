@@ -1,9 +1,9 @@
 use super::agg::SiftSegEntry;
 use super::{
-    DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX,
-    SIFT_COL_DICT_MAX_ENTRY, SIFT_CONN_MAX_CONNECTIONS, SetsLeafC, SiftCDictC, SiftCDictLookC,
-    SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCHistDimC, SiftCPackParC, SiftCStrPosC, SiftColPredC,
-    SiftColSBRefC, SiftColSchema, SiftSegHeaderDataC, VersUnitC, ZoneArraysC,
+    DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_COL_DICT_MAX_ENTRY,
+    SIFT_CONN_MAX_CONNECTIONS, SetsLeafC, SiftCDictC, SiftCDictLookC, SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCHistDimC,
+    SiftCPackParC, SiftCStrPosC, SiftColPredC, SiftColSBRefC, SiftColSchema, SiftSegHeaderDataC, VersUnitC,
+    ZoneArraysC,
 };
 #[cfg(feature = "testing")]
 use super::{SiftColDictC, SiftColValueC, SiftSegEntryC};
@@ -17,8 +17,7 @@ use sift_abi::{HostMemCtx, HostRel};
 #[cfg(feature = "testing")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_col_api::f1_store_abi_types::{
-    DictLookHeadC, SiftCBisectHeadC, SiftCBisectSlotsC, SiftColCountersFullC, SiftStreamReaderC,
-    SiftWbufSetStatsC,
+    DictLookHeadC, SiftCBisectHeadC, SiftCBisectSlotsC, SiftColCountersFullC, SiftStreamReaderC, SiftWbufSetStatsC,
 };
 use sift_keystore::VRunHead;
 pub use sift_pg_base::abi::engine::CSiftSegEntry;
@@ -157,19 +156,11 @@ pub struct QueryTestCbs {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct WbufTestCbs {
-    pub lock_busy: unsafe extern "C" fn(
-        index: *mut HostRel,
-        hint: *mut SiftCWbufHintC,
-        rnd: u64,
-        bufs: *mut c_int,
-    ) -> c_int,
+    pub lock_busy:
+        unsafe extern "C" fn(index: *mut HostRel, hint: *mut SiftCWbufHintC, rnd: u64, bufs: *mut c_int) -> c_int,
     pub unlock_busy: unsafe extern "C" fn(bufs: *const c_int, n: c_int),
     pub set_fail_grow: unsafe extern "C" fn(n: c_int),
-    pub lane_blocks: unsafe extern "C" fn(
-        index: *mut HostRel,
-        e: *const SiftSegEntryC,
-        nb: *mut c_int,
-    ) -> *mut u32,
+    pub lane_blocks: unsafe extern "C" fn(index: *mut HostRel, e: *const SiftSegEntryC, nb: *mut c_int) -> *mut u32,
     pub page_head: unsafe extern "C" fn(
         index: *mut HostRel,
         blk: u32,

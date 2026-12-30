@@ -61,9 +61,8 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             }
             sift_pg_base::pg::check_interrupts()?;
             let part_id = cdf_item_part_id(cd.cast_const().cast(), ord, lo);
-            let hi = (lo..nlive)
-                .find(|&i| cdf_item_part_id(cd.cast_const().cast(), ord, i) != part_id)
-                .unwrap_or(nlive);
+            let hi =
+                (lo..nlive).find(|&i| cdf_item_part_id(cd.cast_const().cast(), ord, i) != part_id).unwrap_or(nlive);
             let mut moved = 0;
             let mut reenc = 0u64;
             let mut preads = 0u64;

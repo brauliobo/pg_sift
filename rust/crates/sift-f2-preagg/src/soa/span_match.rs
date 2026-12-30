@@ -11,11 +11,7 @@ const MAX_CACHED_SPANS: usize = 4096;
 
 #[inline(always)]
 pub(crate) const fn ord_key(key: i64, uns: bool) -> i64 {
-    if uns {
-        ((key as u64) ^ (1u64 << 63)) as i64
-    } else {
-        key
-    }
+    if uns { ((key as u64) ^ (1u64 << 63)) as i64 } else { key }
 }
 
 #[inline(always)]
@@ -31,13 +27,7 @@ const fn ord_span_to_uw(lo_ord: i64, hi_ord: i64, uns: bool) -> (u64, u64) {
 }
 
 #[inline(always)]
-pub(crate) fn point_hash_contains(
-    slots: &[u64],
-    shift: u32,
-    mask: usize,
-    sentinel: u64,
-    key: u64,
-) -> bool {
+pub(crate) fn point_hash_contains(slots: &[u64], shift: u32, mask: usize, sentinel: u64, key: u64) -> bool {
     if key == sentinel {
         return false;
     }
@@ -100,16 +90,8 @@ impl SpanMatcher {
     }
 
     fn from_bound_inner(b: &DimBound, uns: bool, build_hash: bool) -> Self {
-        let bound_lo = if b.has_lo {
-            ord_key(b.lo, uns)
-        } else {
-            i64::MIN
-        };
-        let bound_hi = if b.has_hi {
-            ord_key(b.hi, uns)
-        } else {
-            i64::MAX
-        };
+        let bound_lo = if b.has_lo { ord_key(b.lo, uns) } else { i64::MIN };
+        let bound_hi = if b.has_hi { ord_key(b.hi, uns) } else { i64::MAX };
         if bound_lo > bound_hi {
             return Self::Empty;
         }
@@ -118,13 +100,7 @@ impl SpanMatcher {
                 return Self::All;
             }
             let (lo_u, span) = ord_span_to_uw(bound_lo, bound_hi, uns);
-            return Self::Range {
-                lo_u,
-                span,
-                lo_ord: bound_lo,
-                hi_ord: bound_hi,
-                uns,
-            };
+            return Self::Range { lo_u, span, lo_ord: bound_lo, hi_ord: bound_hi, uns };
         }
 
         let mut norm: Vec<(i64, i64)> = Vec::with_capacity(b.spans.len());
@@ -167,47 +143,24 @@ impl SpanMatcher {
         match norm.as_slice() {
             [(lo_ord, hi_ord)] => {
                 let (lo_u, span) = ord_span_to_uw(*lo_ord, *hi_ord, uns);
-                Self::Range {
-                    lo_u,
-                    span,
-                    lo_ord: *lo_ord,
-                    hi_ord: *hi_ord,
-                    uns,
-                }
+                Self::Range { lo_u, span, lo_ord: *lo_ord, hi_ord: *hi_ord, uns }
             }
             [s0, s1] => {
                 let (lo0, w0) = ord_span_to_uw(s0.0, s0.1, uns);
                 let (lo1, w1) = ord_span_to_uw(s1.0, s1.1, uns);
-                Self::TwoSpans {
-                    lo0,
-                    w0,
-                    lo1,
-                    w1,
-                    s0: *s0,
-                    s1: *s1,
-                    uns,
-                }
+                Self::TwoSpans { lo0, w0, lo1, w1, s0: *s0, s1: *s1, uns }
             }
-            _ if build_hash
-                && norm.len() >= POINT_HASH_MIN_LEN
-                && norm.iter().all(|&(a, c)| a == c) =>
-            {
+            _ if build_hash && norm.len() >= POINT_HASH_MIN_LEN && norm.iter().all(|&(a, c)| a == c) => {
                 let sorted_ord: Vec<i64> = norm.iter().map(|&(a, _)| a).collect();
                 build_point_hash(sorted_ord, uns)
             }
             _ => {
                 let spans_uw = if build_hash {
-                    norm.iter()
-                        .map(|&(a, c)| ord_span_to_uw(a, c, uns))
-                        .collect()
+                    norm.iter().map(|&(a, c)| ord_span_to_uw(a, c, uns)).collect()
                 } else {
                     Vec::new()
                 };
-                Self::SortedSpans {
-                    spans_ord: norm,
-                    spans_uw,
-                    uns,
-                }
+                Self::SortedSpans { spans_ord: norm, spans_uw, uns }
             }
         }
     }
@@ -221,9 +174,7 @@ impl SpanMatcher {
             Self::PointHash { sorted_ord, .. } => (2, sorted_ord.len() as u64),
             Self::TwoSpans { w0, w1, .. } => (3, w0.saturating_add(*w1).saturating_add(2)),
             Self::SortedSpans { spans_uw, .. } => {
-                let total = spans_uw
-                    .iter()
-                    .fold(0u64, |acc, &(_, w)| acc.saturating_add(w).saturating_add(1));
+                let total = spans_uw.iter().fold(0u64, |acc, &(_, w)| acc.saturating_add(w).saturating_add(1));
                 (4, total)
             }
             Self::Range { span, .. } => (5, *span),
@@ -238,21 +189,11 @@ impl SpanMatcher {
             Self::All => true,
             Self::Empty => false,
             Self::Range { lo_u, span, .. } => ku.wrapping_sub(*lo_u) <= *span,
-            Self::TwoSpans {
-                lo0, w0, lo1, w1, ..
-            } => ku.wrapping_sub(*lo0) <= *w0 || ku.wrapping_sub(*lo1) <= *w1,
-            Self::PointHash {
-                slots,
-                shift,
-                mask,
-                sentinel,
-                ..
-            } => point_hash_contains(slots, *shift, *mask, *sentinel, ku),
-            Self::SortedSpans {
-                spans_ord,
-                spans_uw,
-                uns,
-            } => {
+            Self::TwoSpans { lo0, w0, lo1, w1, .. } => ku.wrapping_sub(*lo0) <= *w0 || ku.wrapping_sub(*lo1) <= *w1,
+            Self::PointHash { slots, shift, mask, sentinel, .. } => {
+                point_hash_contains(slots, *shift, *mask, *sentinel, ku)
+            }
+            Self::SortedSpans { spans_ord, spans_uw, uns } => {
                 if !spans_uw.is_empty() && spans_uw.len() <= 4 {
                     for &(lo_u, w) in spans_uw {
                         if ku.wrapping_sub(lo_u) <= w {
@@ -269,22 +210,11 @@ impl SpanMatcher {
         }
     }
 
-    pub(crate) fn matches_block(
-        &self,
-        min_key: i64,
-        max_key: i64,
-        check_bloom: bool,
-        lead_bloom: u64,
-    ) -> bool {
+    pub(crate) fn matches_block(&self, min_key: i64, max_key: i64, check_bloom: bool, lead_bloom: u64) -> bool {
         match self {
             Self::All => true,
             Self::Empty => false,
-            Self::Range {
-                lo_ord,
-                hi_ord,
-                uns,
-                ..
-            } => {
+            Self::Range { lo_ord, hi_ord, uns, .. } => {
                 let mn = ord_key(min_key, *uns);
                 let mx = ord_key(max_key, *uns);
                 if mx < *lo_ord || mn > *hi_ord {
@@ -312,9 +242,7 @@ impl SpanMatcher {
                 }
                 false
             }
-            Self::PointHash {
-                sorted_ord, uns, ..
-            } => {
+            Self::PointHash { sorted_ord, uns, .. } => {
                 let mn = ord_key(min_key, *uns);
                 let mx = ord_key(max_key, *uns);
                 let Some(&last) = sorted_ord.last() else {
@@ -375,10 +303,7 @@ fn build_point_hash(sorted_ord: Vec<i64>, uns: bool) -> SpanMatcher {
     let mask = cap - 1;
 
     let mut sentinel = FIB_MUL;
-    while sorted_ord
-        .binary_search(&ord_key(sentinel as i64, uns))
-        .is_ok()
-    {
+    while sorted_ord.binary_search(&ord_key(sentinel as i64, uns)).is_ok() {
         sentinel = sentinel.wrapping_add(SENTINEL_STEP);
     }
 
@@ -392,14 +317,7 @@ fn build_point_hash(sorted_ord: Vec<i64>, uns: bool) -> SpanMatcher {
         slots[idx] = key;
     }
 
-    SpanMatcher::PointHash {
-        slots,
-        shift,
-        mask,
-        sentinel,
-        sorted_ord,
-        uns,
-    }
+    SpanMatcher::PointHash { slots, shift, mask, sentinel, sorted_ord, uns }
 }
 
 /// Reusable per-dimension compiled [`SpanMatcher`] cached across granules.

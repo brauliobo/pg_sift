@@ -9,9 +9,7 @@ use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart};
 use crate::f2::storage::common::{corrupt_err, pg_rs_call_out};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::hybrid::dict::{
-    CSiftHybridDictPlan, sift_rs_hyb_build_dict_plan_full,
-};
+use crate::f2::storage::compact::hybrid::dict::{CSiftHybridDictPlan, sift_rs_hyb_build_dict_plan_full};
 use crate::f2::storage::compact::hybrid::exec::sift_rs_hyb_remap_pass_full;
 use crate::f2::storage::compact::hybrid::ops::CSiftChunkRef;
 use crate::f2::storage::compact::hybrid::splice::sift_rs_hyb_encode_col_dcodes;
@@ -82,10 +80,7 @@ const _: () = assert!(size_of::<CSiftPartDicts>() == 24);
 const _: () = assert!(size_of::<CSiftPartCodecs>() == 48);
 const _: () = assert!(size_of::<CSiftChunk>() == 88);
 #[inline]
-unsafe fn sift_part_codec_dicts(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-) -> *const CSiftPartDicts {
+unsafe fn sift_part_codec_dicts(rel: *mut HostRel, part: *const CSiftPart) -> *const CSiftPartDicts {
     (unsafe { crate::host::sift_part_codec_dicts(rel.cast(), part.cast()) }).cast()
 }
 #[inline]
@@ -105,19 +100,10 @@ unsafe fn sift_chunk_open(v: *const SiftGranuleView, col_idx: c_int, ch: *mut CS
     unsafe { crate::host::sift_chunk_open(v, col_idx, ch.cast()) };
 }
 #[inline]
-unsafe fn sift_cc_blob_ints(
-    body: *const c_char,
-    body_len: u32,
-    nnonnull: u32,
-    from: c_int,
-    n: c_int,
-    dst: *mut i64,
-) {
+unsafe fn sift_cc_blob_ints(body: *const c_char, body_len: u32, nnonnull: u32, from: c_int, n: c_int, dst: *mut i64) {
     unsafe { crate::host::sift_cc_blob_ints(body, body_len, nnonnull, from, n, dst) };
 }
-use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_derived_cubes_fields, sift_f2c_hyb_put_cc_ints,
-};
+use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_derived_cubes_fields, sift_f2c_hyb_put_cc_ints};
 use crate::storage::compact::runner::pg_leaves::sift_f2c_hyb_cdict_register;
 pub(crate) unsafe fn hyb_adopt_codecs_try(
     rel: *mut HostRel,
@@ -134,20 +120,15 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
             let dsr = &*ds;
             let dpr = &mut *dp;
             let nc_u = nc.max(1) as usize;
-            let pc = pg_alloc(ptr::null_mut(), size_of::<CSiftPartCodecs>(), true)
-                .cast::<CSiftPartCodecs>();
-            (*pc).cx =
-                sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift hybrid codecs".as_ptr());
+            let pc = pg_alloc(ptr::null_mut(), size_of::<CSiftPartCodecs>(), true).cast::<CSiftPartCodecs>();
+            (*pc).cx = sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift hybrid codecs".as_ptr());
             (*pc).ncols = nc;
             (*pc).fsst = pg_alloc(ptr::null_mut(), nc_u * size_of::<usize>(), true).cast();
             (*pc).cdict = pg_alloc(ptr::null_mut(), nc_u * size_of::<usize>(), true).cast();
             (*pc).raw = pg_alloc(ptr::null_mut(), nc_u * size_of::<*mut u8>(), true).cast();
             (*pc).rawlen = pg_alloc(ptr::null_mut(), nc_u * size_of::<u32>(), true).cast();
             let sec = sift_f2d_part_section(dom_part, SEC_DICTS);
-            for (i, e) in sift_pg_base::guard::opt_slice(dsr.dir, dsr.n.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, e) in sift_pg_base::guard::opt_slice(dsr.dir, dsr.n.max(0) as usize).iter().enumerate() {
                 let col = c_int::from(e.col);
                 if col < 0 || col >= nc {
                     return col;
@@ -155,8 +136,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                 let cu = col as usize;
                 let di = &*dsr.d.add(i);
                 if !(*dpr.dicts.add(cu)).is_null()
-                    || (di.kind != SIFT_DICT_KIND_FSST as u8
-                        && di.kind != SIFT_DICT_KIND_ZSTD as u8)
+                    || (di.kind != SIFT_DICT_KIND_FSST as u8 && di.kind != SIFT_DICT_KIND_ZSTD as u8)
                 {
                     continue;
                 }
@@ -187,9 +167,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
             -1
         })?;
         if bad_col >= 0 {
-            return Err(corrupt_err(format!(
-                "A dictionary names column {bad_col} of {nc}."
-            )));
+            return Err(corrupt_err(format!("A dictionary names column {bad_col} of {nc}.")));
         }
         Ok(())
     }
@@ -245,12 +223,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
             let mut ch: CSiftChunk = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_chunk_open((&raw const v).cast(), k, &mut ch);
             let nn = ch.nnonnull;
-            let codes = pg_alloc(
-                ptr::null_mut(),
-                (nn.max(1) as usize) * size_of::<i64>(),
-                false,
-            )
-            .cast::<i64>();
+            let codes = pg_alloc(ptr::null_mut(), (nn.max(1) as usize) * size_of::<i64>(), false).cast::<i64>();
             sift_cc_blob_ints(ch.body, ch.body_len, nn, 0, nn as c_int, codes);
             for r in 0..nn as usize {
                 let c = *codes.add(r) as u64;
@@ -259,8 +232,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
             *head_out = ch.raw.cast();
             *head_len_out = (ch.body as usize - ch.raw as usize) as u64;
             let mut clen = 0u64;
-            let cdata =
-                sift_f2c_hyb_put_cc_ints(codes, nn as c_int, (*hx.spec).compress_alg, &mut clen);
+            let cdata = sift_f2c_hyb_put_cc_ints(codes, nn as c_int, (*hx.spec).compress_alg, &mut clen);
             pg_free(codes);
             *codes_out = cdata;
             *codes_len_out = clen;
@@ -276,29 +248,21 @@ pub unsafe fn sift_hybrid_encode_col_dcodes(
     sl: *const CColIn,
     nv: c_int,
 ) -> *mut u32 {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |dc| {
-            sift_rs_hyb_encode_col_dcodes(d, sl, nv, dc)
-        })
-    }
+    unsafe { pg_global::result_out(ptr::null_mut(), |dc| sift_rs_hyb_encode_col_dcodes(d, sl, nv, dc)) }
 }
 pub unsafe fn sift_hybrid_union_code(h: &CSiftHybridCtx, p: c_int, c: c_int, code: u64) -> u32 {
     unsafe {
         let nc = (*h.spec).ncols;
         if c < 0 || c >= nc {
             run_pg_call_out(h.rel, 0u32, || {
-                Err(SiftError::invalid(format!(
-                    "column {c} of a hybrid compaction is past its {nc} columns"
-                )))
+                Err(SiftError::invalid(format!("column {c} of a hybrid compaction is past its {nc} columns")))
             });
         }
         let k = (p * nc + c) as usize;
         let map_n = *h.dp.map_n.add(k);
         if code >= u64::from(map_n) {
             return run_pg_call_out(h.rel, 0u32, || {
-                Err(corrupt_err(format!(
-                    "A dictionary code {code} is past the {map_n} strings of its dictionary."
-                )))
+                Err(corrupt_err(format!("A dictionary code {code} is past the {map_n} strings of its dictionary.")))
             });
         }
         *(*h.dp.code_map.add(k)).add(code as usize)
@@ -314,12 +278,7 @@ pub unsafe fn sift_hybrid_build_dict_plan(
         let h = &mut *hx;
         let (mut der_cubes, mut der_sketches, mut der_ncubes) = (ptr::null(), ptr::null(), 0);
         if !h.derived_cubes.is_null() {
-            sift_f2c_derived_cubes_fields(
-                h.derived_cubes.cast(),
-                &mut der_cubes,
-                &mut der_sketches,
-                &mut der_ncubes,
-            );
+            sift_f2c_derived_cubes_fields(h.derived_cubes.cast(), &mut der_cubes, &mut der_sketches, &mut der_ncubes);
         }
         pg_rs_call_out(h.rel, false, |ok, eb| {
             sift_rs_hyb_build_dict_plan_full(

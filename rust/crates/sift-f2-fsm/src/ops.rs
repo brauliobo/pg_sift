@@ -9,21 +9,16 @@ use crate::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use crate::quarantine::quarantine_note;
 use crate::slab::{slab_has_free, slab_init, slab_is_partial, slab_mark_allocated};
 use crate::wire::{
-    SIFT_FSM_CHAIN_HDR_SIZE, SIFT_FSM_CHAIN_SLAB_ARRAY_OFF, SIFT_FSM_CLASS_QUEUE,
-    SIFT_FSM_EXTENT_SIZE, SIFT_FSM_MAGIC, SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES,
-    SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_QUEUE_CAP, SIFT_FSM_REUSE_PIECES,
-    SIFT_FSM_SLAB_SIZE, SIFT_FSM_SMALL_CLASS, SIFT_FSM_SMALL_PIECES, SIFT_FSM_STRUCT_OFF,
-    SIFT_QUEUE_DIRECTORY_SIZE, SiftFsmExtent, SiftFsmMetaPageData, SiftFsmPageHeader,
-    SiftFsmRootV2, SiftFsmSlab, SiftQueueDirectory, class_blocks, class_ceil, class_floor,
+    SIFT_FSM_CHAIN_HDR_SIZE, SIFT_FSM_CHAIN_SLAB_ARRAY_OFF, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_EXTENT_SIZE, SIFT_FSM_MAGIC,
+    SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_QUEUE_CAP,
+    SIFT_FSM_REUSE_PIECES, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SMALL_CLASS, SIFT_FSM_SMALL_PIECES, SIFT_FSM_STRUCT_OFF,
+    SIFT_QUEUE_DIRECTORY_SIZE, SiftFsmExtent, SiftFsmMetaPageData, SiftFsmPageHeader, SiftFsmRootV2, SiftFsmSlab,
+    SiftQueueDirectory, class_blocks, class_ceil, class_floor,
 };
 
 /// Chooses the best free-list class `>= want_cls` from per-class lowest-extent starts
 /// (`fsm.c:lowest_class`). `lowest_starts[k]` is `BlockNo::INVALID` when class `k` is empty.
-pub fn choose_lowest_class(
-    want_cls: usize,
-    best_fit: bool,
-    lowest_starts: &[u32; SIFT_FSM_NCLASSES],
-) -> usize {
+pub fn choose_lowest_class(want_cls: usize, best_fit: bool, lowest_starts: &[u32; SIFT_FSM_NCLASSES]) -> usize {
     let mut best_id = SIFT_FSM_NCLASSES;
     let mut best_start = BlockNo::INVALID.as_u32();
     for (k, &start) in lowest_starts.iter().enumerate().skip(want_cls) {
@@ -101,14 +96,8 @@ pub fn choose_reuse_class(
             break;
         }
         let from = choose_lowest_class(j, best_fit, lowest_starts);
-        let pieces = if j < SIFT_FSM_SMALL_CLASS {
-            SIFT_FSM_SMALL_PIECES
-        } else {
-            SIFT_FSM_REUSE_PIECES
-        };
-        if from < SIFT_FSM_NCLASSES
-            && (reusable >= nblocks || nblocks <= u64::from(pieces) * u64::from(j_blks))
-        {
+        let pieces = if j < SIFT_FSM_SMALL_CLASS { SIFT_FSM_SMALL_PIECES } else { SIFT_FSM_REUSE_PIECES };
+        if from < SIFT_FSM_NCLASSES && (reusable >= nblocks || nblocks <= u64::from(pieces) * u64::from(j_blks)) {
             return Some((j, from));
         }
     }
@@ -117,21 +106,12 @@ pub fn choose_reuse_class(
 
 /// Pops the last extent from a list head page buffer, zeroing its vacated slot,
 /// sealing the page, and returning `(popped_extent, emptied_next_blk)` (`fsm.c:sift_fsm_pop_class_in`).
-pub fn pop_list_head_in_buf(
-    page: &mut [u8; BLCKSZ],
-    cls: u16,
-) -> Result<(SiftFsmExtent, Option<u32>), SiftError> {
+pub fn pop_list_head_in_buf(page: &mut [u8; BLCKSZ], cls: u16) -> Result<(SiftFsmExtent, Option<u32>), SiftError> {
     let mut lp = FsmListPage::decode(page, cls)?;
     let Some(ext) = lp.entries.pop() else {
-        return Err(SiftError::corrupt_index(format!(
-            "The allocator has no free extent of class {cls}."
-        )));
+        return Err(SiftError::corrupt_index(format!("The allocator has no free extent of class {cls}.")));
     };
-    let emptied_next = if lp.entries.is_empty() {
-        Some(lp.next_blk)
-    } else {
-        None
-    };
+    let emptied_next = if lp.entries.is_empty() { Some(lp.next_blk) } else { None };
     lp.encode_into(page, false)?;
     Ok((ext, emptied_next))
 }
@@ -139,17 +119,8 @@ pub fn pop_list_head_in_buf(
 /// Initializes a blank FSM list page buffer (`fsm.c:sift_fsm_init_list_page`).
 pub fn init_list_page_buf(page: &mut [u8; BLCKSZ], size_class: u16, flags: u16, next_blk: u32) {
     let _ = PageWriter::init(page, SiftPageType::FsmPage, 0, 0);
-    let hdr = SiftFsmPageHeader {
-        magic: SIFT_FSM_MAGIC,
-        flags,
-        size_class,
-        crc32c: 0,
-        nentries: 0,
-        next_blk,
-        pad: 0,
-    };
-    let _ = hdr
-        .encode(&mut page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + SIFT_FSM_PAGE_HDR_SIZE]);
+    let hdr = SiftFsmPageHeader { magic: SIFT_FSM_MAGIC, flags, size_class, crc32c: 0, nentries: 0, next_blk, pad: 0 };
+    let _ = hdr.encode(&mut page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + SIFT_FSM_PAGE_HDR_SIZE]);
 }
 
 /// Seals Block 1 FSM root page in-place (`fsm.c:sift_fsm_root_seal`).
@@ -187,17 +158,10 @@ pub fn seal_chain_page_buf(page: &mut [u8; BLCKSZ]) {
 }
 
 /// Formats and seals a brand-new `FSLB` chain page at `start` (`chain.c:chain_page_new`).
-pub fn init_chain_page_buf(
-    page: &mut [u8; BLCKSZ],
-    start: BlockNo,
-    nblocks: u32,
-) -> Result<(), SiftError> {
+pub fn init_chain_page_buf(page: &mut [u8; BLCKSZ], start: BlockNo, nblocks: u32) -> Result<(), SiftError> {
     let mut slab = slab_init(start, nblocks)?;
     slab_mark_allocated(&mut slab, start)?;
-    let cp = FsmChainPage {
-        chain: 0,
-        slabs: vec![slab],
-    };
+    let cp = FsmChainPage { chain: 0, slabs: vec![slab] };
     let _ = cp.encode_into(page, true)?;
     Ok(())
 }
@@ -212,14 +176,7 @@ pub fn fsm_xid_matured(
     horizon: u64,
     lag: u64,
 ) -> bool {
-    crate::quarantine::xid_matured(
-        exclusive,
-        standby_horizon,
-        horizon,
-        lag,
-        vacuum_reading,
-        safexid,
-    )
+    crate::quarantine::xid_matured(exclusive, standby_horizon, horizon, lag, vacuum_reading, safexid)
 }
 
 /// Total extents across all free classes and quarantine (`reclaim.c:list_extents`).
@@ -241,10 +198,7 @@ pub fn fits_bounded_repack(m: &SiftFsmMetaPageData) -> bool {
 /// Compacts surviving non-zero entries on a quarantine page in-place, preserving its
 /// trailing `SiftQueueDirectory` (`reclaim.c:compact_queue`). Returns `true` if any
 /// eligible entry remains or the page is now empty.
-pub fn compact_queue_page_buf(
-    page: &mut [u8; BLCKSZ],
-    eligible: &mut [bool],
-) -> Result<bool, SiftError> {
+pub fn compact_queue_page_buf(page: &mut [u8; BLCKSZ], eligible: &mut [bool]) -> Result<bool, SiftError> {
     let hdr = SiftFsmPageHeader::decode(&page[SIFT_PAGE_DATA_OFFSET..])?;
     let old_n = hdr.nentries as usize;
     let dir_off = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_PAGE_HDR_SIZE + old_n * SIFT_FSM_EXTENT_SIZE;
@@ -305,9 +259,7 @@ pub fn append_mvcc_release_in_buf(
     let mut entries = Vec::with_capacity(old_n + extents.len());
     for i in 0..old_n {
         let off = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_PAGE_HDR_SIZE + i * SIFT_FSM_EXTENT_SIZE;
-        entries.push(SiftFsmExtent::decode(
-            &head_buf[off..off + SIFT_FSM_EXTENT_SIZE],
-        )?);
+        entries.push(SiftFsmExtent::decode(&head_buf[off..off + SIFT_FSM_EXTENT_SIZE])?);
     }
     let mut added_blocks = 0u64;
     for &e in extents {
@@ -331,10 +283,7 @@ pub fn append_mvcc_release_in_buf(
     )?;
     meta.quarantine_blocks += added_blocks;
     meta.quarantine_extents += extents.len() as u32;
-    meta.encode(
-        &mut root_buf
-            [SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_META_SIZE],
-    )?;
+    meta.encode(&mut root_buf[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_META_SIZE])?;
     if meta.version == crate::wire::SIFT_FSM_VERSION {
         let v2_lo = SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_ROOT_V2_OFF;
         let v2_hi = SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_STAMP_OFF;
@@ -350,16 +299,10 @@ pub fn append_mvcc_release_in_buf(
 
 /// Builds sorted permutation indices and O(1) free/partial slab bitmaps for
 /// `SiftFsmSlabDir` (`chain.c:index_slabs`).
-pub fn build_slab_dir_index(
-    slabs: &[(SiftFsmSlab, i32, bool)],
-) -> (Vec<usize>, Vec<u64>, Vec<u64>, i32, i32) {
+pub fn build_slab_dir_index(slabs: &[(SiftFsmSlab, i32, bool)]) -> (Vec<usize>, Vec<u64>, Vec<u64>, i32, i32) {
     let n = slabs.len();
     let mut order: Vec<usize> = (0..n).collect();
-    if n > 1
-        && !order
-            .windows(2)
-            .all(|w| slabs[w[0]].0.start <= slabs[w[1]].0.start)
-    {
+    if n > 1 && !order.windows(2).all(|w| slabs[w[0]].0.start <= slabs[w[1]].0.start) {
         sift_host::sort::sort_by_key(&mut order[..], |&i| slabs[i].0.start);
     }
     let words = n.div_ceil(64).max(1);
@@ -382,13 +325,7 @@ pub fn build_slab_dir_index(
             }
         }
     }
-    (
-        order,
-        has_free_bits,
-        has_partial_bits,
-        lowest_free,
-        lowest_partial,
-    )
+    (order, has_free_bits, has_partial_bits, lowest_free, lowest_partial)
 }
 
 /// Binary searches sorted `(start, nblocks)` slab ranges for `blk` (`chain.c:sift_fsm_dir_find`).

@@ -30,20 +30,13 @@ pub fn bits_dead(words: Option<&[u64]>, row: u16) -> bool {
 
 /// Returns all row indices `[0..nrows)` whose bit is set in `words`.
 pub fn collect_set_bit_rows(words: &[u64], nrows: u16) -> Vec<u16> {
-    let rows: Vec<_> = (0..nrows)
-        .filter_map(|r| (bits_dead(Some(words), r)).then(|| r))
-        .collect();
+    let rows: Vec<_> = (0..nrows).filter_map(|r| (bits_dead(Some(words), r)).then(|| r)).collect();
     rows
 }
 
 /// Evaluates whether a DV entry should be collected as a meanwhile delete (`dead_meanwhile`).
 #[inline]
-pub fn keep_meanwhile_entry(
-    committed_words: Option<&[u64]>,
-    row: u16,
-    xmax: u32,
-    xid_status: i32,
-) -> bool {
+pub fn keep_meanwhile_entry(committed_words: Option<&[u64]>, row: u16, xmax: u32, xid_status: i32) -> bool {
     !bits_dead(committed_words, row) && !(xmax >= 3 && xid_status == SIFT_H_ABORTED)
 }
 
@@ -56,10 +49,7 @@ pub fn keep_unsettled_entry(
     xmax: u32,
     xid_status: i32,
 ) -> bool {
-    bits_dead(all_words, row)
-        && !bits_dead(settled_words, row)
-        && xmax != 0
-        && xid_status != SIFT_H_ABORTED
+    bits_dead(all_words, row) && !bits_dead(settled_words, row) && xmax != 0 && xid_status != SIFT_H_ABORTED
 }
 
 /// Evaluates `sift_compact_adopt_deletes` ambiguity check and executes per-output DV merge.
@@ -110,15 +100,13 @@ pub fn plan_par_compaction(
     if blocked || workers_req < 2 || max_par_workers < 1 {
         return None;
     }
-    let lim = (workers_req as u64)
-        .min((max_par_maint.max(0) as u64) + 1)
-        .min(total_granules / SIFT_COMPACT_PAR_MIN_GRANULES);
+    let lim =
+        (workers_req as u64).min((max_par_maint.max(0) as u64) + 1).min(total_granules / SIFT_COMPACT_PAR_MIN_GRANULES);
     if lim < 2 {
         return None;
     }
     let n = lim as u32;
-    let nshares = ((SIFT_COMPACT_PAR_SHARES * u64::from(n))
-        .min(total_granules / SIFT_COMPACT_PAR_MIN_GRANULES)) as u32;
+    let nshares = ((SIFT_COMPACT_PAR_SHARES * u64::from(n)).min(total_granules / SIFT_COMPACT_PAR_MIN_GRANULES)) as u32;
     if nshares == 0 {
         return None;
     }
@@ -143,11 +131,7 @@ pub fn plan_par_compaction(
 
 /// Groups parallel share output indices into epoch buckets that exceed `SIFT_L2_TARGET_PARTS`
 /// (`join_share_outputs` in `par.c`).
-pub fn group_par_join_buckets(
-    nrows: &[u64],
-    epochs: &[Option<i64>],
-    by_epoch: bool,
-) -> Vec<Vec<usize>> {
+pub fn group_par_join_buckets(nrows: &[u64], epochs: &[Option<i64>], by_epoch: bool) -> Vec<Vec<usize>> {
     let n = nrows.len().min(epochs.len());
     let mut used = vec![false; n];
     let mut groups = Vec::new();
@@ -190,17 +174,9 @@ pub enum FilterRowOutcome {
 
 /// Classifies one row in `sift_compact_filter_row`.
 #[inline]
-pub fn classify_filter_row(
-    keep_dead: bool,
-    is_dead: bool,
-    xmin: u32,
-    xid_status: i32,
-) -> FilterRowOutcome {
+pub fn classify_filter_row(keep_dead: bool, is_dead: bool, xmin: u32, xid_status: i32) -> FilterRowOutcome {
     if !keep_dead && is_dead {
-        return FilterRowOutcome::Drop {
-            dead: true,
-            aborted: false,
-        };
+        return FilterRowOutcome::Drop { dead: true, aborted: false };
     }
     if xmin < 3 {
         return FilterRowOutcome::KeepAsIs;
@@ -208,21 +184,12 @@ pub fn classify_filter_row(
     match xid_status {
         SIFT_H_ABORTED => {
             if !keep_dead {
-                FilterRowOutcome::Drop {
-                    dead: false,
-                    aborted: true,
-                }
+                FilterRowOutcome::Drop { dead: false, aborted: true }
             } else {
-                FilterRowOutcome::KeepFreeze {
-                    mark_settled: true,
-                    strip_xid: false,
-                }
+                FilterRowOutcome::KeepFreeze { mark_settled: true, strip_xid: false }
             }
         }
-        SIFT_H_COMMITTED_OLD => FilterRowOutcome::KeepFreeze {
-            mark_settled: false,
-            strip_xid: true,
-        },
+        SIFT_H_COMMITTED_OLD => FilterRowOutcome::KeepFreeze { mark_settled: false, strip_xid: true },
         _ => FilterRowOutcome::KeepAsIs,
     }
 }
@@ -289,11 +256,7 @@ pub fn plan_write_outputs(
             }
         }
     }
-    let out_level = if keep_level {
-        max_level
-    } else {
-        (max_level + 1).min(u16::from(SIFT_MAX_PART_LEVEL))
-    };
+    let out_level = if keep_level { max_level } else { (max_level + 1).min(u16::from(SIFT_MAX_PART_LEVEL)) };
     WriteOutputsPlan {
         max_level,
         out_level,
@@ -342,13 +305,7 @@ pub fn compute_final_flush_levels(
     }
     let single_out = sink_nout == 0 && live_b == 1;
     let levels: Vec<u16> = (0..nb)
-        .map(|b| {
-            if promote_closed && bucket_epochs[b] < max_ep {
-                u16::from(SIFT_MAX_PART_LEVEL)
-            } else {
-                out_level
-            }
-        })
+        .map(|b| if promote_closed && bucket_epochs[b] < max_ep { u16::from(SIFT_MAX_PART_LEVEL) } else { out_level })
         .collect();
     (single_out, levels)
 }

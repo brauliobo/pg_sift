@@ -31,10 +31,9 @@ pub struct DvCutInitC {
     pub cut_def_ptr: *const c_void,
 }
 use super::transaction_hooks::{
-    sift_r3_dv_addr_idx_make, sift_r3_dv_append_many, sift_r3_dv_dir_free, sift_r3_dv_dir_read,
-    sift_r3_dv_encode_into, sift_r3_dv_init, sift_r3_dv_lock_tomb, sift_r3_dv_mem_begin,
-    sift_r3_dv_mem_check, sift_r3_dv_slot_cut_val, sift_r3_dv_stamp_format,
-    sift_r3_dv_test_phase_wait,
+    sift_r3_dv_addr_idx_make, sift_r3_dv_append_many, sift_r3_dv_dir_free, sift_r3_dv_dir_read, sift_r3_dv_encode_into,
+    sift_r3_dv_init, sift_r3_dv_lock_tomb, sift_r3_dv_mem_begin, sift_r3_dv_mem_check, sift_r3_dv_slot_cut_val,
+    sift_r3_dv_stamp_format, sift_r3_dv_test_phase_wait,
 };
 #[derive(Debug)]
 pub struct SiftColDeadRs {
@@ -72,21 +71,14 @@ struct FoundState<'a> {
 fn u64_lower_bound_from(keys: &[u64], lo: usize, target: u64) -> usize {
     lo + keys[lo..].partition_point(|&k| k < target)
 }
-unsafe extern "C" fn found_unit_cb(
-    u: u32,
-    rows: *const u32,
-    at: *const u64,
-    nrows: u32,
-    arg: *mut c_void,
-) {
+unsafe extern "C" fn found_unit_cb(u: u32, rows: *const u32, at: *const u64, nrows: u32, arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
         unsafe {
             let f = &mut *(arg as *mut FoundState<'_>);
             if f.err.is_some() || nrows == 0 {
                 return;
             }
-            let dv_slots =
-                crate::dml::tomb_dv::sift_dv_count(opt_slice(rows, nrows as usize), nrows);
+            let dv_slots = crate::dml::tomb_dv::sift_dv_count(opt_slice(rows, nrows as usize), nrows);
             if dv_slots >= nrows {
                 return;
             }
@@ -115,22 +107,11 @@ unsafe extern "C" fn found_unit_cb(
 }
 impl SiftColDeadRs {
     fn keys_slice(&self) -> &[u64] {
-        if self.n == 0 || self.keys.is_null() {
-            &[]
-        } else {
-            unsafe { crate::guard::opt_slice(self.keys, self.n) }
-        }
+        if self.n == 0 || self.keys.is_null() { &[] } else { unsafe { crate::guard::opt_slice(self.keys, self.n) } }
     }
     fn dir_read(&self) -> Result<(*mut c_void, bool, *mut TrackSegInfoC, usize), SiftError> {
         unsafe {
-            sift_r3_dv_dir_read(
-                self.index,
-                self.cut_leaf,
-                self.cut_value,
-                self.cut_null,
-                self.cut_lo,
-                self.cut_hi,
-            )
+            sift_r3_dv_dir_read(self.index, self.cut_leaf, self.cut_value, self.cut_null, self.cut_lo, self.cut_hi)
         }
     }
     fn append_marks(&self, keys: &[u64]) -> Result<(), SiftError> {
@@ -151,9 +132,7 @@ impl SiftColDeadRs {
                     seq: 0,
                 };
             }
-            unsafe {
-                sift_r3_dv_append_many(self.index, self.log, buf.as_ptr(), chunk.len() as i32)
-            }?;
+            unsafe { sift_r3_dv_append_many(self.index, self.log, buf.as_ptr(), chunk.len() as i32) }?;
         }
         Ok(())
     }
@@ -177,13 +156,7 @@ impl SiftColDeadRs {
     }
     fn write_records(&self) -> Result<Option<Vec<u64>>, SiftError> {
         let tmp_mcxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-            crate::abi::bm::sift_r3_mcxt_create(
-                self.cxt,
-                c"sift dead addresses lookup".as_ptr(),
-                false,
-                output,
-                err,
-            )
+            crate::abi::bm::sift_r3_mcxt_create(self.cxt, c"sift dead addresses lookup".as_ptr(), false, output, err)
         })?;
         let mut locked = false;
         let mut snap_out: *mut sift_abi::HostSnap = ptr::null_mut();
@@ -194,14 +167,8 @@ impl SiftColDeadRs {
             let (snap, _partial, segs, nsegs) = self.dir_read()?;
             snap_out = snap.cast();
             segs_out = segs;
-            let seg_slice = if segs.is_null() {
-                &[][..]
-            } else {
-                unsafe { crate::guard::opt_slice(segs, nsegs) }
-            };
-            let has_scope = seg_slice
-                .iter()
-                .any(|s| s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) != 0);
+            let seg_slice = if segs.is_null() { &[][..] } else { unsafe { crate::guard::opt_slice(segs, nsegs) } };
+            let has_scope = seg_slice.iter().any(|s| s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) != 0);
             let keys = self.keys_slice();
             let nwords = keys.len().div_ceil(64);
             let mut found = FoundState {
@@ -217,16 +184,13 @@ impl SiftColDeadRs {
                 err: None,
             };
             if !has_scope {
-                let addr_idx = unsafe {
-                    sift_r3_dv_addr_idx_make(keys.as_ptr(), keys.len() as u32, tmp_mcxt)
-                }?;
+                let addr_idx = unsafe { sift_r3_dv_addr_idx_make(keys.as_ptr(), keys.len() as u32, tmp_mcxt) }?;
                 for s in seg_slice {
                     if s.kind != SIFT_SEG_IMMUTABLE {
                         continue;
                     }
-                    let seg: *mut SiftColSegmentC = unsafe {
-                        cseg_open_impl(self.index, s.entry_ptr.cast::<SiftSegEntry>(), tmp_mcxt)?
-                    };
+                    let seg: *mut SiftColSegmentC =
+                        unsafe { cseg_open_impl(self.index, s.entry_ptr.cast::<SiftSegEntry>(), tmp_mcxt)? };
                     SIFT_COL_DEAD_SEGMENTS.fetch_add(1, Ordering::Relaxed);
                     found.seg_gen = s.seg_gen;
                     let mut eb_fl = SiftErrBuf::default();
@@ -316,13 +280,7 @@ pub unsafe fn sift_rs_col_dead_begin(
         let init = sift_r3_dv_init(index, old_rel)?;
         let cxt = host_out(ptr::null_mut(), |output, heb| {
             let cur = sift_pg_agg_exec::sift_host_current_mcxt();
-            crate::abi::bm::sift_r3_mcxt_create(
-                cur,
-                c"sift dead addresses".as_ptr(),
-                false,
-                output,
-                heb,
-            )
+            crate::abi::bm::sift_r3_mcxt_create(cur, c"sift dead addresses".as_ptr(), false, output, heb)
         })?;
         let state = Box::new(SiftColDeadRs {
             index,
@@ -348,11 +306,7 @@ pub unsafe fn sift_rs_col_dead_begin(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_dead_note_row(
-    d: *mut SiftColDeadRs,
-    old: *mut c_void,
-    upto: i16,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_dead_note_row(d: *mut SiftColDeadRs, old: *mut c_void, upto: i16) -> Result<(), SiftError> {
     unsafe {
         if d.is_null() {
             return Ok(());
@@ -361,9 +315,7 @@ pub unsafe fn sift_rs_col_dead_note_row(
         if st.cut_leaf < 0 {
             return Ok(());
         }
-        if let Some(val) =
-            sift_r3_dv_slot_cut_val(old.cast(), upto, st.cut_att, st.cut_def_ptr, st.cut_name)?
-        {
+        if let Some(val) = sift_r3_dv_slot_cut_val(old.cast(), upto, st.cut_att, st.cut_def_ptr, st.cut_name)? {
             if st.cut_value {
                 st.cut_lo = st.cut_lo.min(val);
                 st.cut_hi = st.cut_hi.max(val);

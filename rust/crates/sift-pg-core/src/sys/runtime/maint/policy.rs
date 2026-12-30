@@ -3,18 +3,12 @@ use core::ffi::{CStr, c_char, c_int};
 use core::sync::atomic::AtomicU64;
 use sift_maint::crash::CRASH_LIMIT;
 pub use sift_maint::crash_fs::CCrashReapEvent;
-use sift_maint::crash_fs::{
-    CRASH_SUBDIR, ensure_crash_dir, read_crash_count, unlink_ignore_enoent, write_atomic,
-};
+use sift_maint::crash_fs::{CRASH_SUBDIR, ensure_crash_dir, read_crash_count, unlink_ignore_enoent, write_atomic};
 use sift_maint::horizon::wraparound_urgent;
-pub use sift_maint::horizon_ring::{
-    CHorizonSample, CStandbyHorizon, CStandbyResult, CWalSenderSample,
-};
+pub use sift_maint::horizon_ring::{CHorizonSample, CStandbyHorizon, CStandbyResult, CWalSenderSample};
 use sift_maint::horizon_ring::{evaluate_standby_c, horizon_ring_lagged, horizon_ring_record};
 use sift_maint::step_fsm::kind_backoff_us;
-use sift_maint::vacuum_policy::{
-    VacuumPolicyAction, VacuumRewritePolicy, rewrite_budget, rewrite_cap,
-};
+use sift_maint::vacuum_policy::{VacuumPolicyAction, VacuumRewritePolicy, rewrite_budget, rewrite_cap};
 use sift_maint::wal_budget::{WalRateBucket, f2_step_budget, pace_deadline_us, pace_units};
 use std::fs;
 use std::path::PathBuf;
@@ -37,11 +31,7 @@ pub unsafe fn sift_rs_horizon_ring_lagged(r: *const CStandbyHorizon, now: i64, r
     }
     horizon_ring_lagged(unsafe { &*r }, now, raw)
 }
-pub fn sift_rs_horizon_wraparound_urgent(
-    next_xid: u32,
-    oldest_xid: u32,
-    freeze_max_age: i32,
-) -> bool {
+pub fn sift_rs_horizon_wraparound_urgent(next_xid: u32, oldest_xid: u32, freeze_max_age: i32) -> bool {
     wraparound_urgent(next_xid, oldest_xid, freeze_max_age.max(0) as u32)
 }
 pub fn sift_f2_pace_deadline_us(now_us: u64, wal_due_us: u64, units: u32, delay_ms: c_int) -> u64 {
@@ -107,16 +97,7 @@ pub struct SiftRsCrashBeginArgs {
     pub err_cap: usize,
 }
 pub fn sift_rs_crash_begin(
-    SiftRsCrashBeginArgs {
-        data_dir,
-        worker,
-        db,
-        rel,
-        kind,
-        pid,
-        err_buf,
-        err_cap,
-    }: SiftRsCrashBeginArgs,
+    SiftRsCrashBeginArgs { data_dir, worker, db, rel, kind, pid, err_buf, err_cap }: SiftRsCrashBeginArgs,
 ) -> i32 {
     let Some(base) = cstr_path(data_dir) else {
         return 1;
@@ -136,12 +117,7 @@ pub fn sift_rs_crash_begin(
     }
     0
 }
-pub fn sift_rs_crash_end(
-    data_dir: *const c_char,
-    worker: i32,
-    err_buf: *mut c_char,
-    err_cap: usize,
-) -> i32 {
+pub fn sift_rs_crash_end(data_dir: *const c_char, worker: i32, err_buf: *mut c_char, err_cap: usize) -> i32 {
     let Some(base) = cstr_path(data_dir) else {
         return 1;
     };
@@ -163,9 +139,7 @@ pub fn sift_rs_crash_count_delete(
     let Some(base) = cstr_path(data_dir) else {
         return 1;
     };
-    let path = base
-        .join(CRASH_SUBDIR)
-        .join(format!("cnt_{db}_{rel}_{kind}"));
+    let path = base.join(CRASH_SUBDIR).join(format!("cnt_{db}_{rel}_{kind}"));
     if let Err(msg) = unlink_ignore_enoent(&path) {
         write_err_msg(err_buf, err_cap, &msg);
         return 1;
@@ -185,11 +159,7 @@ fn open_crash_dir(
         Ok(rd) => Ok(Some((dir, rd))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => {
-            write_err_msg(
-                err_buf,
-                err_cap,
-                &format!("sift: could not open directory \"{}\": {e}", dir.display()),
-            );
+            write_err_msg(err_buf, err_cap, &format!("sift: could not open directory \"{}\": {e}", dir.display()));
             Err(())
         }
     }
@@ -243,10 +213,7 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
                 write_err_msg(
                     err_buf,
                     err_cap,
-                    &format!(
-                        "sift: could not open crash marker \"{}\": {e}",
-                        fpath.display()
-                    ),
+                    &format!("sift: could not open crash marker \"{}\": {e}", fpath.display()),
                 );
                 return 1;
             }
@@ -263,11 +230,7 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
             Some((db, rel, kind))
         })();
         let Some((db, rel, kind)) = parsed else {
-            write_err_msg(
-                err_buf,
-                err_cap,
-                &format!("sift: malformed crash marker \"{}\"", fpath.display()),
-            );
+            write_err_msg(err_buf, err_cap, &format!("sift: malformed crash marker \"{}\"", fpath.display()));
             return 2;
         };
         let prev = match read_crash_count(&dir, db, rel, kind) {
@@ -285,21 +248,10 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
         }
         let escalate = crashes >= CRASH_LIMIT;
         let mk = maint_kind_from_u8(kind);
-        let backoff_us = if escalate {
-            0
-        } else {
-            kind_backoff_us(mk, crashes, naptime_ms)
-        };
+        let backoff_us = if escalate { 0 } else { kind_backoff_us(mk, crashes, naptime_ms) };
         if !events_out.is_null() && emitted < max_events {
             unsafe {
-                *events_out.add(emitted as usize) = CCrashReapEvent {
-                    db,
-                    rel,
-                    kind,
-                    escalate,
-                    crashes,
-                    backoff_us,
-                };
+                *events_out.add(emitted as usize) = CCrashReapEvent { db, rel, kind, escalate, crashes, backoff_us };
             }
             emitted += 1;
         }
@@ -364,11 +316,7 @@ pub fn sift_rs_crash_walk_rel(
         }
     }
     if !clear && max_crashes >= CRASH_LIMIT {
-        write_err_msg(
-            reason_buf,
-            reason_cap,
-            &format!("maintenance crashed the server {max_crashes} times"),
-        );
+        write_err_msg(reason_buf, reason_cap, &format!("maintenance crashed the server {max_crashes} times"));
         return 1;
     }
     0

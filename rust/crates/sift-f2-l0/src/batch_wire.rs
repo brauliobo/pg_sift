@@ -40,16 +40,12 @@ pub fn get_varint(data: &[u8], pos: &mut usize) -> Result<u64, SiftError> {
             return Ok(v);
         }
     }
-    Err(SiftError::corrupt_index(
-        "sift: a compact slab batch ends inside a number",
-    ))
+    Err(SiftError::corrupt_index("sift: a compact slab batch ends inside a number"))
 }
 
 pub fn take_slice<'a>(data: &'a [u8], pos: &mut usize, n: usize) -> Result<&'a [u8], SiftError> {
     if n > data.len() - *pos {
-        return Err(SiftError::corrupt_index(
-            "sift: a compact slab batch ends inside a value",
-        ));
+        return Err(SiftError::corrupt_index("sift: a compact slab batch ends inside a value"));
     }
     let s = &data[*pos..*pos + n];
     *pos += n;
@@ -86,9 +82,7 @@ pub fn skip_cell_wire(
     state: u8,
 ) -> Result<(), SiftError> {
     if state > CELL_VALUE_TAGGED {
-        return Err(SiftError::corrupt_index(format!(
-            "sift: a compact slab batch holds a cell of state {state}"
-        )));
+        return Err(SiftError::corrupt_index(format!("sift: a compact slab batch holds a cell of state {state}")));
     }
     if state == CELL_TAGGED || state == CELL_VALUE_TAGGED {
         let _ = take_slice(data, pos, 1)?;

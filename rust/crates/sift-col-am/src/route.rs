@@ -127,13 +127,7 @@ pub struct JrnlCoverInfo {
 }
 /// Checks whether a parent index journal covers every heap row change (`sift_jrnl_covers_rows`).
 pub const fn jrnl_covers_rows(info: JrnlCoverInfo) -> bool {
-    if !info.is_sift_col
-        || !info.is_ready
-        || !info.is_valid
-        || !info.is_live
-        || info.is_partial
-        || !info.journal_on
-    {
+    if !info.is_sift_col || !info.is_ready || !info.is_valid || !info.is_live || info.is_partial || !info.journal_on {
         return false;
     }
     info.major.tracks_addresses() || info.tracks_ctid || info.key_att_not_null_validated

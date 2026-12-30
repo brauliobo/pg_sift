@@ -39,13 +39,7 @@ fn bump_arena_full_reports_exact_sizes() {
     let mut arena = BumpArena::new(&mut backing);
     let _ = arena.alloc_bytes(20, 1).unwrap();
     let err = arena.alloc_bytes(16, 1).unwrap_err();
-    assert_eq!(
-        err,
-        ArenaFull {
-            requested: 16,
-            remaining: 12,
-        }
-    );
+    assert_eq!(err, ArenaFull { requested: 16, remaining: 12 });
     assert_eq!(arena.used(), 20);
 }
 

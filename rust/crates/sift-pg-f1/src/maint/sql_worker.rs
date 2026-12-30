@@ -1,25 +1,23 @@
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    sift_cpg_arg_bool, sift_cpg_arg_oid, sift_cpg_cstr_to_text, sift_cpg_mcxt_current,
-    sift_cpg_pfree, sift_cpg_srf_init, sift_cpg_tuple_form_datum,
+    sift_cpg_arg_bool, sift_cpg_arg_oid, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_pfree,
+    sift_cpg_srf_init, sift_cpg_tuple_form_datum,
 };
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::maint::inspect_orch::{
-    SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan,
-    sift_rs_maint_leaves_emit, sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan,
-    sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
+    SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan, sift_rs_maint_leaves_emit,
+    sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan, sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
 };
 use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_set_unordered};
 use crate::maint::ops::{
-    sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb,
-    sift_cpg_mnt_repair_gate_cb,
+    sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb, sift_cpg_mnt_repair_gate_cb,
 };
 use crate::maint::{
-    maint_after_build, maint_merge_workers, sift_rs_maint_overlay_rows,
-    sift_rs_maint_reindex_wanted, sift_rs_maint_unit_floor_applies,
+    maint_after_build, maint_merge_workers, sift_rs_maint_overlay_rows, sift_rs_maint_reindex_wanted,
+    sift_rs_maint_unit_floor_applies,
 };
 use crate::order::sift_rs_colk_write;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -31,8 +29,8 @@ use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_keyed, sift_rs_colw_se
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::SIFT_SEG_WBUF_SEALED;
 use crate::wbuf::stream::{
-    SiftCWbufStreamC, sift_cwbuf_stream_batches, sift_cwbuf_stream_kinds_exact,
-    sift_cwbuf_stream_rows, sift_rs_cwbuf_stream_collect, sift_rs_cwbuf_stream_next,
+    SiftCWbufStreamC, sift_cwbuf_stream_batches, sift_cwbuf_stream_kinds_exact, sift_cwbuf_stream_rows,
+    sift_rs_cwbuf_stream_collect, sift_rs_cwbuf_stream_next,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -50,34 +48,22 @@ use crate::consts::{SIFT_SEG_ROOTS, SIFT_SEG_XPENDING, SIFT_STEP_IDLE};
 #[inline]
 fn cstr_datum(s: *const c_char) -> Result<usize, SiftError> {
     unsafe {
-        let bytes = if s.is_null() {
-            b"" as &[u8]
-        } else {
-            CStr::from_ptr(s).to_bytes()
-        };
-        host_out(0, |output, err| {
-            sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, err)
-        })
+        let bytes = if s.is_null() { b"" as &[u8] } else { CStr::from_ptr(s).to_bytes() };
+        host_out(0, |output, err| sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, err))
     }
 }
 #[inline]
 fn str_datum(s: &str) -> Result<usize, SiftError> {
-    host_out(0, |output, err| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, err)
-    })
+    host_out(0, |output, err| unsafe { sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, err) })
 }
 #[inline]
 fn form_row(fcinfo: *mut HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
-    host_out(0, |output, err| unsafe {
-        sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), output, err)
-    })
+    host_out(0, |output, err| unsafe { sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), output, err) })
 }
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
 fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut sift_abi::handles::ReturnSetInfo, SiftError> {
-    host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_cpg_srf_init(fcinfo, output, err)
-    })
+    host_out(ptr::null_mut(), |output, err| unsafe { sift_cpg_srf_init(fcinfo, output, err) })
 }
 fn open_inspect(relid: u32, usage: *const c_char) -> Result<*mut HostRel, SiftError> {
     unsafe { worker::open_inspect(relid, usage) }
@@ -127,22 +113,14 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         ))?);
                     }
                     let arr = crate::leaf::pg::run(|eb| {
-                        crate::leaf::pg::raw::construct_array(
-                            bl.as_ptr().cast(),
-                            bl.len() as i64,
-                            eb,
-                        )
+                        crate::leaf::pg::raw::construct_array(bl.as_ptr().cast(), bl.len() as i64, eb)
                     })?;
                     let vals: [usize; 7] = [
                         s.heap_oid as usize,
                         s.last_vac as usize,
                         s.ch as usize,
                         s.th as usize,
-                        if s.why.is_null() {
-                            0
-                        } else {
-                            cstr_datum(s.why)?
-                        },
+                        if s.why.is_null() { 0 } else { cstr_datum(s.why)? },
                         s.maint_req_at as usize,
                         arr as usize,
                     ];
@@ -160,9 +138,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 worker::close_inspection(index);
                 res
             }
-            2 => Ok(usize::from(
-                crate::maint::worker_dispatch::sql_maintain_run(relid)?,
-            )),
+            2 => Ok(usize::from(crate::maint::worker_dispatch::sql_maintain_run(relid)?)),
             3 => {
                 let dry = sift_cpg_arg_bool(fcinfo, 1);
                 let mut rsi = ptr::null_mut();
@@ -188,11 +164,9 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 let index = open_inspect(relid, c"index_info".as_ptr())?;
                 let res = (|| -> Result<usize, SiftError> {
                     let dc = dir_read(index, true)?;
-                    let (segs, nsegs, nblocks, high_water) =
-                        (dc.segments, dc.nsegs, dc.nblocks, dc.high_water);
+                    let (segs, nsegs, nblocks, high_water) = (dc.segments, dc.nsegs, dc.nblocks, dc.high_water);
                     let ic = crate::maint::worker_dispatch::sql_info_aux_begin(index, nsegs)?;
-                    let (mut rows, mut bytes, mut units, mut pb, mut pu) =
-                        (0i64, 0i64, 0i64, 0i64, 0i64);
+                    let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
                     let mut nwbuf: c_int = 0;
                     let mcxt = sift_cpg_mcxt_current();
                     sift_rs_maint_index_info_scan(
@@ -258,11 +232,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         t.pending as usize,
                         t.extents as usize,
                         t.largest as usize,
-                        if t.tail_what.is_null() {
-                            str_datum("none")?
-                        } else {
-                            cstr_datum(t.tail_what)?
-                        },
+                        if t.tail_what.is_null() { str_datum("none")? } else { cstr_datum(t.tail_what)? },
                         t.tail_gen as usize,
                         t.tail_end as usize,
                         to_blk as usize,
@@ -282,8 +252,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     let (blocked_name, blocked_code) = (dc.blocked_name, dc.blocked_code);
                     let last_shrink = dc.last_shrink;
                     let vals: [usize; 2] = [cstr_datum(blocked_name)?, last_shrink as usize];
-                    let nulls: [bool; 2] =
-                        [blocked_code == SIFT_SHRINK_OPEN as i64, last_shrink == 0];
+                    let nulls: [bool; 2] = [blocked_code == SIFT_SHRINK_OPEN as i64, last_shrink == 0];
                     form_row(fcinfo, &vals, &nulls)
                 })();
                 worker::close_inspection(index);
@@ -332,9 +301,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         dn.as_mut_ptr(),
                         db.as_mut_ptr(),
                     )?;
-                    crate::maint::worker_dispatch::sql_leaves_names(
-                        index, sc, &mut paths, &mut types,
-                    )?;
+                    crate::maint::worker_dispatch::sql_leaves_names(index, sc, &mut paths, &mut types)?;
                     sift_rs_maint_leaves_emit(
                         rsi.cast(),
                         sc,
@@ -353,10 +320,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
         }
     }
 }
-pub(crate) fn col_stats_impl(
-    index: *mut HostRel,
-    st: *mut SiftIndexStatsC,
-) -> Result<(), SiftError> {
+pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut SiftIndexStatsC) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
     let mcxt = unsafe { sift_cpg_mcxt_current() };
     unsafe {
@@ -486,12 +450,7 @@ fn promote_write_impl(
         }
         sift_colw_set_index_rows(w, idx_rows);
         if p.is_index {
-            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(
-                index,
-                imm.as_ptr(),
-                imm.len() as c_int,
-                p.pagg
-            ))?;
+            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(index, imm.as_ptr(), imm.len() as c_int, p.pagg))?;
         }
         (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
         let ovr = sift_rs_maint_overlay_rows(
@@ -502,14 +461,10 @@ fn promote_write_impl(
         );
         sift_rs_maint_set_unordered(&mut *p.pagg, &*p.schema, nbr + ovr, idx_rows);
         sift_rs_colw_set_preagg(w, p.pagg)?;
-        let use_floor =
-            !p.key_cut && sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64);
+        let use_floor = !p.key_cut && sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64);
         if p.key_cut || use_floor {
-            let (c_ptr, c_n, u_rows) = if p.key_cut {
-                (p.cut, p.ncut, sift_colk_unit_rows(p.aim))
-            } else {
-                (ptr::null(), 0, p.unit_floor)
-            };
+            let (c_ptr, c_n, u_rows) =
+                if p.key_cut { (p.cut, p.ncut, sift_colk_unit_rows(p.aim)) } else { (ptr::null(), 0, p.unit_floor) };
             sift_rs_colw_set_keyed(w, p.aim, c_ptr, c_n)?;
             let mut bs = ptr::null_mut();
             sift_rs_cwbuf_stream_collect(&mut *p.st, p.cx, &mut bs)?;
@@ -518,9 +473,8 @@ fn promote_write_impl(
             })?;
         } else {
             loop {
-                let got = sift_pg_base::guard::result_out(false, |output| {
-                    sift_rs_cwbuf_stream_next(p.st, p.ba, output)
-                })?;
+                let got =
+                    sift_pg_base::guard::result_out(false, |output| sift_rs_cwbuf_stream_next(p.st, p.ba, output))?;
                 if !got {
                     break;
                 }
@@ -533,12 +487,7 @@ fn promote_write_impl(
         Ok((rows, fmt, idx_rows))
     }
 }
-pub(crate) fn build_merge_impl(
-    index: *mut HostRel,
-    gap: u32,
-    gapn: u32,
-    workers: c_int,
-) -> Result<(), SiftError> {
+pub(crate) fn build_merge_impl(index: *mut HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
     let res = unsafe { worker::build_merge(index, gap, gapn, workers) };
     maint_merge_workers.store(0, Ordering::Relaxed);
     maint_after_build.store(false, Ordering::Relaxed);
@@ -552,11 +501,7 @@ pub(crate) fn worker_main_impl(main_arg: usize, kind: c_int) -> Result<(), SiftE
 }
 pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftError> {
     let r = unsafe {
-        crate::maint::worker_dispatch::worker_step_tx(
-            indexoid,
-            last,
-            WORKER_WORKED.load(Ordering::Relaxed),
-        )?
+        crate::maint::worker_dispatch::worker_step_tx(indexoid, last, WORKER_WORKED.load(Ordering::Relaxed))?
     };
     if r == SIFT_STEP_DONE {
         WORKER_WORKED.store(true, Ordering::Relaxed);

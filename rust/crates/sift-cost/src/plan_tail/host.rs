@@ -205,10 +205,7 @@ pub trait PlanTailHost {
             return Ok(repl);
         }
         let kids: Vec<u64> = self.walk_children(node, 1, 0)?.collect();
-        let out: Vec<_> = (kids)
-            .into_iter()
-            .map(|k| self.mutate_expr(k, f))
-            .collect::<Result<_, _>>()?;
+        let out: Vec<_> = (kids).into_iter().map(|k| self.mutate_expr(k, f)).collect::<Result<_, _>>()?;
         self.mutate_children(node, &out)
     }
     fn visit_children(
@@ -584,23 +581,13 @@ pub(crate) trait PlanTailExt: PlanTailHost {
     #[inline]
     fn query_info(&self, q: u64) -> Result<QueryInfo, Self::Error> {
         let r = self.read_query(q)?;
-        Ok(QueryInfo {
-            flags: r[0],
-            rtable: r[1],
-            jointree: r[2],
-            target_list: r[3],
-        })
+        Ok(QueryInfo { flags: r[0], rtable: r[1], jointree: r[2], target_list: r[3] })
     }
 
     #[inline]
     fn rte_info(&self, rte: u64) -> Result<RteInfo, Self::Error> {
         let r = self.read_rte(rte)?;
-        Ok(RteInfo {
-            raw: r[0],
-            relid: r[1],
-            ctelevelsup: r[2] as u32,
-            perminfoindex: r[3] as u32,
-        })
+        Ok(RteInfo { raw: r[0], relid: r[1], ctelevelsup: r[2] as u32, perminfoindex: r[3] as u32 })
     }
 
     #[inline]
@@ -638,13 +625,7 @@ pub(crate) trait PlanTailExt: PlanTailHost {
     #[inline]
     fn op_info(&self, op: u64) -> Result<OpInfo, Self::Error> {
         let r = self.read_op(op)?;
-        Ok(OpInfo {
-            opno: r[0],
-            opfuncid: r[1],
-            resulttype: r[2] & 0xFFFF_FFFF,
-            inputcollid: r[2] >> 32,
-            args: r[3],
-        })
+        Ok(OpInfo { opno: r[0], opfuncid: r[1], resulttype: r[2] & 0xFFFF_FFFF, inputcollid: r[2] >> 32, args: r[3] })
     }
 
     #[inline]
@@ -716,19 +697,8 @@ pub(crate) trait PlanTailExt: PlanTailHost {
     }
 
     #[inline]
-    fn make_var(
-        &self,
-        varno: u32,
-        attno: i32,
-        typ: u64,
-        typmod: i32,
-        coll: u64,
-    ) -> Result<u64, Self::Error> {
-        Ok(self.build_var(
-            (varno as u64) | ((attno as u64) << 32),
-            typ | (u64::from(typmod as u32) << 32),
-            coll,
-        )?)
+    fn make_var(&self, varno: u32, attno: i32, typ: u64, typmod: i32, coll: u64) -> Result<u64, Self::Error> {
+        Ok(self.build_var((varno as u64) | ((attno as u64) << 32), typ | (u64::from(typmod as u32) << 32), coll)?)
     }
 
     #[inline]

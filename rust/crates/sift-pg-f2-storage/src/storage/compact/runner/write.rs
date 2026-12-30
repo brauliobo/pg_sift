@@ -50,30 +50,15 @@ impl WriteHost for PgCompact<'_> {
                 nb.push((*d_ptr).nbytes);
                 nr.push((*d_ptr).nrows);
                 nd.push((*d_ptr).ndead);
-                if !self.job.fold.is_null()
-                    && sift_f2c_fold_folds_part(self.job.fold, (*d_ptr).part_gen)
-                {
+                if !self.job.fold.is_null() && sift_f2c_fold_folds_part(self.job.fold, (*d_ptr).part_gen) {
                     self.job.folding = true;
                 }
             }
-            let pl = plan_write_outputs(
-                &lvls,
-                &nb,
-                &nr,
-                &nd,
-                &remaps,
-                &unset,
-                self.job.action,
-                self.job.keep_level,
-            );
+            let pl = plan_write_outputs(&lvls, &nb, &nr, &nd, &remaps, &unset, self.job.action, self.job.keep_level);
             (*self.job.res).nparts_in = self.job.ngens;
             self.job.did_fold = self.job.folding;
             self.job.dominant = pl.dominant;
-            self.job.total_rows = if !self.job.slice && !pl.mapped && !self.job.folding {
-                pl.total_rows
-            } else {
-                0
-            };
+            self.job.total_rows = if !self.job.slice && !pl.mapped && !self.job.folding { pl.total_rows } else { 0 };
             self.job.input_bytes = pl.input_bytes;
             self.job.out_level = pl.out_level;
             self.job.mapped = pl.mapped;
@@ -116,8 +101,7 @@ impl WriteHost for PgCompact<'_> {
                 ) {
                     return false;
                 }
-                let p = pg_alloc(ptr::null_mut(), size_of::<CSiftPartDesc>(), false)
-                    .cast::<CSiftPartDesc>();
+                let p = pg_alloc(ptr::null_mut(), size_of::<CSiftPartDesc>(), false).cast::<CSiftPartDesc>();
                 *p = joined;
                 *s.out = p;
                 *s.nout = 1;
@@ -145,16 +129,8 @@ impl WriteHost for PgCompact<'_> {
             let hc = self.job.hc;
             let slack = self.job.slack;
             let mem = self.job.mem;
-            let fold = if self.job.folding {
-                self.job.fold
-            } else {
-                ptr::null_mut()
-            };
-            let derived = if self.job.derived_has_snap() {
-                self.job.derived
-            } else {
-                ptr::null_mut()
-            };
+            let fold = if self.job.folding { self.job.fold } else { ptr::null_mut() };
+            let derived = if self.job.derived_has_snap() { self.job.derived } else { ptr::null_mut() };
             let copy_only = self.job.action == SIFT_COMPACT_JOIN_ONLY;
             let draft = self.job.draft;
             let res = self.job.res;
@@ -267,11 +243,7 @@ impl WriteHost for PgCompact<'_> {
             let slack = self.job.slack;
             let es_ptr = &raw mut self.job.es;
             let (dm, mut mspec, cx, merge, granule_cx) = pg_try(move || {
-                let keep_str = if !fold.is_null() {
-                    sift_f2c_fold_leaves(fold)
-                } else {
-                    ptr::null()
-                };
+                let keep_str = if !fold.is_null() { sift_f2c_fold_leaves(fold) } else { ptr::null() };
                 let dm = sift_dict_merge_plan_from(
                     rel,
                     part_id,
@@ -336,8 +308,7 @@ impl WriteHost for PgCompact<'_> {
             Ok(InputSpan {
                 g_lo: (*c).g_lo,
                 g_hi: (*c).g_hi,
-                marks_settled: self.job.keep_dead
-                    && ((*c).d.flags & SIFT_PART_FLAG_UNFROZEN as u16) != 0,
+                marks_settled: self.job.keep_dead && ((*c).d.flags & SIFT_PART_FLAG_UNFROZEN as u16) != 0,
             })
         }
     }

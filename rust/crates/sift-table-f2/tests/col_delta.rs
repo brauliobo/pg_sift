@@ -22,40 +22,34 @@ use sift_table_f2::col_delta::chain::SIFT_XL_CDDIR_LEAVES;
 use sift_table_f2::col_delta::chain::TidRemapMap;
 use sift_table_f2::col_delta::chain::TrailPageMeta;
 use sift_table_f2::col_delta::dir_cov::{
-    self, COL_DELTA_PAGE_HDR_SIZE, COV_HDR_SIZE, CdCoverage, CovHdr, DIR_ENTRY_SIZE, DIR_HDR_SIZE,
-    DirHdr, ENTRY_HDR_SIZE, PAGE_DATA_OFF, SIFT_CDCOV_MAGIC, SIFT_CDDIR_HAS_COV, SIFT_CDDIR_VER_V2,
-    SIFT_PAR_CDVIEW_MAGIC,
+    self, COL_DELTA_PAGE_HDR_SIZE, COV_HDR_SIZE, CdCoverage, CovHdr, DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr,
+    ENTRY_HDR_SIZE, PAGE_DATA_OFF, SIFT_CDCOV_MAGIC, SIFT_CDDIR_HAS_COV, SIFT_CDDIR_VER_V2, SIFT_PAR_CDVIEW_MAGIC,
 };
 use sift_table_f2::col_delta::{
-    EpqAckLast, EpqState, FoldIdxState, FoldWinProbe, ForeignEntryHdr, ForeignKey, ForeignRun,
-    WatchEntryAction, WatchEntryMeta, WatchFields, finalize_gran_col_digests, lru_remove,
-    lru_touch, merge_runs_tail, retain_runs_in_place, scan_matching_runs,
-    walk_reverse_check_data_blk, watch_compute_head_seen, watch_decide_entry, watch_matches_fields,
-    watch_same_page_bytes,
+    EpqAckLast, EpqState, FoldIdxState, FoldWinProbe, ForeignEntryHdr, ForeignKey, ForeignRun, WatchEntryAction,
+    WatchEntryMeta, WatchFields, finalize_gran_col_digests, lru_remove, lru_touch, merge_runs_tail,
+    retain_runs_in_place, scan_matching_runs, walk_reverse_check_data_blk, watch_compute_head_seen, watch_decide_entry,
+    watch_matches_fields, watch_same_page_bytes,
 };
 use sift_table_f2::lock::mxid::{
-    self, HoldAddOutcome, MX_STATUS_FOR_KEY_SHARE, MX_STATUS_FOR_NO_KEY_UPDATE,
-    MX_STATUS_FOR_UPDATE, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PgMxMember,
-    XID_COMMITTED, XID_RUNNING, XidAskBuf,
+    self, HoldAddOutcome, MX_STATUS_FOR_KEY_SHARE, MX_STATUS_FOR_NO_KEY_UPDATE, MX_STATUS_FOR_UPDATE,
+    PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PgMxMember, XID_COMMITTED, XID_RUNNING, XidAskBuf,
 };
 use sift_table_f2::lock::spill::{
-    self, SIFT_ROWLOCK_SPILL_CAP, TouchedSpillRec, esc_allow_rel_whole, esc_eff_caps,
-    pick_min_spill_cursor, sort_dedup_spill_recs,
+    self, SIFT_ROWLOCK_SPILL_CAP, TouchedSpillRec, esc_allow_rel_whole, esc_eff_caps, pick_min_spill_cursor,
+    sort_dedup_spill_recs,
 };
 use sift_table_f2::lock::touched::{TouchedCore, VecTouchedStorage};
 use sift_table_f2::lock::{
-    LockTupleMode, RowLockEntry, RowLockKey, SIFT_ESC_PART_ALL, SIFT_ROWLOCK_COL_DELTA,
-    SIFT_ROWLOCK_DELETED, SIFT_ROWLOCK_SPECULATIVE, SIFT_ROWLOCK_STAGED_INSERT,
-    rowlock_dirty_probe_entry, rowlock_peek_entry, rowlock_range_bounds, rowlock_stage_range,
+    LockTupleMode, RowLockEntry, RowLockKey, SIFT_ESC_PART_ALL, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_DELETED,
+    SIFT_ROWLOCK_SPECULATIVE, SIFT_ROWLOCK_STAGED_INSERT, rowlock_dirty_probe_entry, rowlock_peek_entry,
+    rowlock_range_bounds, rowlock_stage_range,
 };
 use sift_table_f2::scan::tbl_f2_fetch_cost;
 use sift_table_f2::vacuum::tbl_vacuum_tid_limit;
-use sift_table_f2::vm::recycle::{
-    ActiveResvTracker, ShmVblkRelPool, vm_recycle_compute_gaps, vm_recycle_hash64,
-};
+use sift_table_f2::vm::recycle::{ActiveResvTracker, ShmVblkRelPool, vm_recycle_compute_gaps, vm_recycle_hash64};
 use sift_table_f2::vm::state::{
-    VmClearRange, VmClearTracker, VmDesiredMeta, VmStoredMeta, vm_counts_stored, vm_merge_ranges,
-    vm_orphan_hash,
+    VmClearRange, VmClearTracker, VmDesiredMeta, VmStoredMeta, vm_counts_stored, vm_merge_ranges, vm_orphan_hash,
 };
 
 fn make_raw_delta_rec(part_gen: u64, granule_id: u32, rec_bytes: u16) -> Vec<u8> {
@@ -82,15 +76,8 @@ fn make_v2_dir_page() -> Vec<u8> {
         max_xid: 0,
     };
     hdr.encode_le(&mut page[PAGE_DATA_OFF..PAGE_DATA_OFF + DIR_HDR_SIZE]);
-    let ch = CovHdr {
-        magic: SIFT_CDCOV_MAGIC,
-        ncov: 0,
-        cov_crc: 0,
-        flags: 0,
-    };
-    ch.encode_le(
-        &mut page[PAGE_DATA_OFF + DIR_HDR_SIZE..PAGE_DATA_OFF + DIR_HDR_SIZE + COV_HDR_SIZE],
-    );
+    let ch = CovHdr { magic: SIFT_CDCOV_MAGIC, ncov: 0, cov_crc: 0, flags: 0 };
+    ch.encode_le(&mut page[PAGE_DATA_OFF + DIR_HDR_SIZE..PAGE_DATA_OFF + DIR_HDR_SIZE + COV_HDR_SIZE]);
     dir_cov::page_set_used(&mut page, DIR_HDR_SIZE + COV_HDR_SIZE);
     page
 }
@@ -104,26 +91,12 @@ fn dir_cov_v2_page_lifecycle_and_pruning() {
 
     let ent = vec![0u8; DIR_ENTRY_SIZE];
     let mut cov_bytes = vec![0u8; 2 * 24];
-    CdCoverage {
-        part_gen: 10,
-        word_no: 0,
-        page_ordinal: 0,
-        flags: 0,
-        granules: (1u64 << 3) | (1u64 << 5),
-    }
-    .encode_le(&mut cov_bytes[0..24]);
-    CdCoverage {
-        part_gen: 10,
-        word_no: 0,
-        page_ordinal: 0,
-        flags: 0,
-        granules: 1u64 << 7,
-    }
-    .encode_le(&mut cov_bytes[24..48]);
+    CdCoverage { part_gen: 10, word_no: 0, page_ordinal: 0, flags: 0, granules: (1u64 << 3) | (1u64 << 5) }
+        .encode_le(&mut cov_bytes[0..24]);
+    CdCoverage { part_gen: 10, word_no: 0, page_ordinal: 0, flags: 0, granules: 1u64 << 7 }
+        .encode_le(&mut cov_bytes[24..48]);
 
-    assert!(dir_cov::cov_page_append(
-        &mut page, &ent, 1, &cov_bytes, 2, 100, 120
-    ));
+    assert!(dir_cov::cov_page_append(&mut page, &ent, 1, &cov_bytes, 2, 100, 120));
     assert!(dir_cov::cov_page_check(&page).is_ok());
 
     // Widen last entry with two raw records (granule 65 -> word 1, granule 4 -> word 0).
@@ -172,11 +145,7 @@ fn dir_cov_v2_page_lifecycle_and_pruning() {
 fn epq_watch_fold_idx_and_foreign_algorithms() {
     let loc = RelFileLocator::new(1663, 1, 100);
     let mut epq = EpqState::new();
-    let seen = EpqAckLast {
-        found: true,
-        xid: 50,
-        cid: 2,
-    };
+    let seen = EpqAckLast { found: true, xid: 50, cid: 2 };
     assert!(epq.record(loc, 99, 1, seen));
     assert!(epq.matches(loc, 99, 1, seen));
     let s1 = epq.alloc_scope();
@@ -205,32 +174,15 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
     pg[d_off + 65] ^= 1;
     assert!(!watch_same_page_bytes(&head, &pg));
     assert!(watch_matches_fields(
-        WatchFields {
-            npages: 3,
-            manifest_blk: 1,
-            manifest_gen: 2,
-            tail_blk: 4,
-            delta_head_blkno: 5,
-        },
-        WatchFields {
-            npages: 3,
-            manifest_blk: 1,
-            manifest_gen: 2,
-            tail_blk: 4,
-            delta_head_blkno: 5,
-        },
+        WatchFields { npages: 3, manifest_blk: 1, manifest_gen: 2, tail_blk: 4, delta_head_blkno: 5 },
+        WatchFields { npages: 3, manifest_blk: 1, manifest_gen: 2, tail_blk: 4, delta_head_blkno: 5 },
     ));
     assert_eq!(
         watch_decide_entry(
             0,
             (1, 10),
             3,
-            WatchEntryMeta {
-                blkno: 10,
-                part_gen: 5,
-                attnum_bloom: 0xFF,
-                wanted: false,
-            },
+            WatchEntryMeta { blkno: 10, part_gen: 5, attnum_bloom: 0xFF, wanted: false },
             Some(5),
             u32::MAX,
         ),
@@ -241,37 +193,22 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
             1,
             (1, 10),
             3,
-            WatchEntryMeta {
-                blkno: 11,
-                part_gen: 5,
-                attnum_bloom: 0xAB,
-                wanted: false,
-            },
+            WatchEntryMeta { blkno: 11, part_gen: 5, attnum_bloom: 0xAB, wanted: false },
             Some(5),
             10,
         ),
-        WatchEntryAction::Skip {
-            add_skipped_bloom: 0xAB
-        }
+        WatchEntryAction::Skip { add_skipped_bloom: 0xAB }
     );
     assert_eq!(
         watch_decide_entry(
             2,
             (1, 10),
             3,
-            WatchEntryMeta {
-                blkno: 12,
-                part_gen: 5,
-                attnum_bloom: 0xAB,
-                wanted: false,
-            },
+            WatchEntryMeta { blkno: 12, part_gen: 5, attnum_bloom: 0xAB, wanted: false },
             Some(5),
             11,
         ),
-        WatchEntryAction::ReadNew {
-            expected_depth: 3,
-            expected_prev: 11
-        }
+        WatchEntryAction::ReadNew { expected_depth: 3, expected_prev: 11 }
     );
     assert!(walk_reverse_check_data_blk(true, 12, 12));
     assert!(!walk_reverse_check_data_blk(true, 12, 13));
@@ -283,10 +220,7 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
     assert!(!fidx.has_part(1));
     assert!(fidx.bit_test(65));
     assert!(fidx.page_hits(0, 1, 2, 4));
-    assert_eq!(
-        fidx.win_probe(0, 3, false, true),
-        FoldWinProbe::Miss { win_hi: 4 }
-    );
+    assert_eq!(fidx.win_probe(0, 3, false, true), FoldWinProbe::Miss { win_hi: 4 });
     fidx.win_set(true, 0, 3, 4, false);
     assert_eq!(fidx.win_probe(0, 3, false, false), FoldWinProbe::Hit);
 
@@ -315,22 +249,12 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
         cid: 1,
         ..ForeignEntryHdr::default()
     };
-    let h2 = ForeignEntryHdr {
-        tid_off: 2,
-        row_ordinal: 1,
-        ..h1
-    };
+    let h2 = ForeignEntryHdr { tid_off: 2, row_ordinal: 1, ..h1 };
     let mut r1 = ForeignRun::new_single(&h1, 0);
     assert!(r1.continues(&h2, 1));
     let span = r1.extend_with(&h2);
     assert_eq!(span, 2);
-    let h3 = ForeignEntryHdr {
-        tid_off: 2,
-        row_ordinal: 1,
-        xmin: 70,
-        cid: 2,
-        ..h1
-    };
+    let h3 = ForeignEntryHdr { tid_off: 2, row_ordinal: 1, xmin: 70, cid: 2, ..h1 };
     let mut runs = vec![r1, ForeignRun::new_single(&h3, 2)];
     merge_runs_tail(&mut runs, 1);
     let scanned = scan_matching_runs(&runs, span, h2.tid());
@@ -340,12 +264,7 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
     let kept = retain_runs_in_place(&mut runs, |r| r.xmin >= 70);
     assert_eq!(kept, 1);
 
-    let fk1 = ForeignKey {
-        part_id: 1,
-        part_gen: 1,
-        loc,
-        granule: 0,
-    };
+    let fk1 = ForeignKey { part_id: 1, part_gen: 1, loc, granule: 0 };
     let fk2 = ForeignKey { granule: 1, ..fk1 };
     let mut lru = Vec::new();
     lru_touch(&mut lru, fk1);
@@ -359,12 +278,7 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
 #[test]
 fn pinned_index_delta_chain_uses_one_eighth_of_partition_pages() {
     let page = SIFT_RS_BLCKSZ as u64;
-    for (pages, limit, expected) in [
-        (0, 512, 32),
-        (1151, 512, 143),
-        (1152, 512, 144),
-        (4096, 64, 64),
-    ] {
+    for (pages, limit, expected) in [(0, 512, 32), (1151, 512, 143), (1152, 512, 144), (4096, 64, 64)] {
         assert_eq!(chain::index_max_pages(pages * page, limit), expected);
     }
 }
@@ -372,11 +286,7 @@ fn pinned_index_delta_chain_uses_one_eighth_of_partition_pages() {
 #[test]
 fn chain_ops_trail_placement_and_trackers() {
     let upd = chain::cddir_apply_tail_anchor(
-        chain::AnchorXidState {
-            flags: SIFT_CDLA_TID_ONLY,
-            min_xid: 500,
-            max_xid: 600,
-        },
+        chain::AnchorXidState { flags: SIFT_CDLA_TID_ONLY, min_xid: 500, max_xid: 600 },
         42,
         12,
         chain::AnchorXidState {
@@ -387,55 +297,27 @@ fn chain_ops_trail_placement_and_trackers() {
     );
     assert_eq!(upd.delta_head_blkno, 42);
     assert_eq!(upd.npages, 12);
-    assert_eq!(
-        upd.flags,
-        SIFT_CDLA_INDEXED_DIR | SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_SCOPE
-    );
+    assert_eq!(upd.flags, SIFT_CDLA_INDEXED_DIR | SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_SCOPE);
     assert_eq!((upd.min_xid, upd.max_xid), (400, 700));
     assert_eq!(chain::cddir_entry_flags_of_batch(0, 0), 1);
     assert_eq!(chain::cddir_entry_flags_of_batch(0, SIFT_CDPG_LEAVES), 0);
-    assert_eq!(
-        chain::cddir_plan_add_mode(true, false, 10),
-        DirAddMode::UnpublishedInPlace
-    );
-    assert_eq!(
-        chain::cddir_plan_add_mode(false, false, 10),
-        DirAddMode::PublishedTailInPlace
-    );
-    assert_eq!(
-        chain::cddir_plan_add_mode(false, true, 10),
-        DirAddMode::PublishedCow
-    );
+    assert_eq!(chain::cddir_plan_add_mode(true, false, 10), DirAddMode::UnpublishedInPlace);
+    assert_eq!(chain::cddir_plan_add_mode(false, false, 10), DirAddMode::PublishedTailInPlace);
+    assert_eq!(chain::cddir_plan_add_mode(false, true, 10), DirAddMode::PublishedCow);
     assert_eq!(chain::cddir_cow_xid_bounds(20, 90, 30, 50), (20, 90));
     assert_eq!(chain::cd_page_append_room(SIFT_CDPG_SEALED, 100), 0);
     assert!(chain::cd_page_append_room(0, 100) > 0);
     assert!(chain::disk_new_page_use_data_alloc(true, 1024, 5, false));
     assert!(!chain::disk_new_page_use_data_alloc(false, 1024, 99, false));
-    assert_eq!(
-        chain::view_tail_find_index(&[10, 20, 30], Some(1), 20),
-        Some(1)
-    );
-    assert_eq!(
-        chain::view_tail_find_index(&[10, 20, 30], Some(0), 30),
-        Some(2)
-    );
+    assert_eq!(chain::view_tail_find_index(&[10, 20, 30], Some(1), 20), Some(1));
+    assert_eq!(chain::view_tail_find_index(&[10, 20, 30], Some(0), 30), Some(2));
 
     let mut blks = [5u32, 2, 5, 1, 2];
     let n = chain::sort_dedup_u32(&mut blks);
     assert_eq!(&blks[..n], &[1, 2, 5]);
 
-    let pre = [
-        TrailPageMeta {
-            blk: 10,
-            first_seq: 0,
-            nrecords: 4,
-        },
-        TrailPageMeta {
-            blk: 11,
-            first_seq: 4,
-            nrecords: 3,
-        },
-    ];
+    let pre =
+        [TrailPageMeta { blk: 10, first_seq: 0, nrecords: 4 }, TrailPageMeta { blk: 11, first_seq: 4, nrecords: 3 }];
     assert!(chain::trail_prefix_blocks_match(&[10, 11, 12], &pre));
     assert!(!chain::trail_prefix_blocks_match(&[10, 99, 12], &pre));
     assert!(chain::trail_prefix_head_matches(77, 3, 77, 5));
@@ -447,18 +329,8 @@ fn chain_ops_trail_placement_and_trackers() {
 
     let want = [10u64, 20, 30];
     let mut placed = [
-        PlacedRow {
-            tid: 30,
-            part_gen: 2,
-            granule_id: 1,
-            row: 5,
-        },
-        PlacedRow {
-            tid: 10,
-            part_gen: 1,
-            granule_id: 0,
-            row: 2,
-        },
+        PlacedRow { tid: 30, part_gen: 2, granule_id: 1, row: 5 },
+        PlacedRow { tid: 10, part_gen: 1, granule_id: 0, row: 2 },
     ];
     let (dup, resolved) = chain::resolve_placed_rows(&want, &mut placed);
     assert!(!dup);
@@ -477,10 +349,7 @@ fn chain_ops_trail_placement_and_trackers() {
     remap.record(100, 200);
     assert_eq!(remap.resolve(100), 200);
     assert_eq!(chain::fallback_split_point(0, 4, 2, |i| i != 2), 1);
-    assert_eq!(
-        chain::stage_plan_record_flags(0, 2, 0),
-        SIFT_CDENT_FLAG_SUBXID | SIFT_CDENT_FLAG_NOOP
-    );
+    assert_eq!(chain::stage_plan_record_flags(0, 2, 0), SIFT_CDENT_FLAG_SUBXID | SIFT_CDENT_FLAG_NOOP);
     assert!(chain::partition_gens_cover_all(&[1, 2, 3], &[2, 3]));
     assert!(!chain::partition_gens_cover_all(&[1, 2], &[2, 3]));
 
@@ -511,14 +380,8 @@ fn lock_mxid_spill_touched_and_vm_core() {
     assert!(!ask.ask_running(200, |x| x == 100));
 
     let members = [
-        PgMxMember {
-            xid: 100,
-            status: MX_STATUS_FOR_KEY_SHARE,
-        },
-        PgMxMember {
-            xid: 300,
-            status: MX_STATUS_FOR_UPDATE,
-        },
+        PgMxMember { xid: 100, status: MX_STATUS_FOR_KEY_SHARE },
+        PgMxMember { xid: 300, status: MX_STATUS_FOR_UPDATE },
     ];
     assert!(mxid::mx_live(&members, &[true, false], false, |x| x == 100));
     assert!(!mxid::mx_live(&members, &[true, false], true, |x| x == 100));
@@ -528,37 +391,20 @@ fn lock_mxid_spill_touched_and_vm_core() {
     assert!(above);
     assert_eq!(wn, 2);
 
-    assert_eq!(
-        mxid::hold_add(&mut entry, 1, 100, 1, &mut ask, &[], 0, 0, 0, |x| x == 100),
-        HoldAddOutcome::Added
-    );
+    assert_eq!(mxid::hold_add(&mut entry, 1, 100, 1, &mut ask, &[], 0, 0, 0, |x| x == 100), HoldAddOutcome::Added);
     assert_eq!(mxid::hold_held_mode(&entry, |x| x == 100), 1);
     ask.xid[1] = 201;
     ask.state[1] = XID_RUNNING;
     ask.n = 2;
-    assert_eq!(
-        mxid::hold_add(&mut entry, 1, 201, 1, &mut ask, &[], 0, 0, 0, |x| x == 100),
-        HoldAddOutcome::Added
-    );
-    assert_eq!(
-        mxid::hold_conflict(&mut entry, 3, &[], &[], Some(&mut ask), |x| x == 100),
-        201
-    );
+    assert_eq!(mxid::hold_add(&mut entry, 1, 201, 1, &mut ask, &[], 0, 0, 0, |x| x == 100), HoldAddOutcome::Added);
+    assert_eq!(mxid::hold_conflict(&mut entry, 3, &[], &[], Some(&mut ask), |x| x == 100), 201);
 
     // Tier1 spec/peek/dirty helpers.
     let mut e2 = RowLockEntry::for_key(key);
-    assert!(rowlock_stage_range(
-        &mut e2,
-        100,
-        rowlock_range_bounds(1, 3)
-    ));
+    assert!(rowlock_stage_range(&mut e2, 100, rowlock_range_bounds(1, 3)));
     e2.flags |= SIFT_ROWLOCK_STAGED_INSERT;
     e2.updater_fxid = 100;
-    assert!(rowlock_stage_range(
-        &mut e2,
-        100,
-        rowlock_range_bounds(4, 6)
-    ));
+    assert!(rowlock_stage_range(&mut e2, 100, rowlock_range_bounds(4, 6)));
     assert_eq!(e2.updated_tid, rowlock_range_bounds(1, 6));
     e2.flags = SIFT_ROWLOCK_COL_DELTA;
     e2.updater_fxid = 88;
@@ -570,37 +416,16 @@ fn lock_mxid_spill_touched_and_vm_core() {
     assert_eq!(rowlock_dirty_probe_entry(&e2), (17, 88));
 
     // Spill helpers.
-    assert_eq!(
-        esc_eff_caps(32_768, 32_768, 1, 16_384, -1),
-        (SIFT_ROWLOCK_SPILL_CAP, SIFT_ROWLOCK_SPILL_CAP)
-    );
+    assert_eq!(esc_eff_caps(32_768, 32_768, 1, 16_384, -1), (SIFT_ROWLOCK_SPILL_CAP, SIFT_ROWLOCK_SPILL_CAP));
     assert!(esc_allow_rel_whole(100, 1, false, false));
     let mut recs = [
-        TouchedSpillRec {
-            key: RowLockKey::new(loc, 9),
-            part_id: 1,
-            xid: 10,
-            subxid: 1,
-        },
-        TouchedSpillRec {
-            key: RowLockKey::new(loc, 5),
-            part_id: 1,
-            xid: 10,
-            subxid: 1,
-        },
-        TouchedSpillRec {
-            key: RowLockKey::new(loc, 9),
-            part_id: 1,
-            xid: 10,
-            subxid: 2,
-        },
+        TouchedSpillRec { key: RowLockKey::new(loc, 9), part_id: 1, xid: 10, subxid: 1 },
+        TouchedSpillRec { key: RowLockKey::new(loc, 5), part_id: 1, xid: 10, subxid: 1 },
+        TouchedSpillRec { key: RowLockKey::new(loc, 9), part_id: 1, xid: 10, subxid: 2 },
     ];
     let uniq = sort_dedup_spill_recs(&mut recs);
     assert_eq!(uniq, 2);
-    assert_eq!(
-        pick_min_spill_cursor(&recs[..uniq], |_| false, |r| r),
-        Some(0)
-    );
+    assert_eq!(pick_min_spill_cursor(&recs[..uniq], |_| false, |r| r), Some(0));
     assert!(spill::spill_rec_matches(&recs[0], Some(loc), 1, 1));
 
     // TouchedCore past TOUCHED_INDEXED_AT (32) triggers hash index + swap-delete + subxact promote.
@@ -630,11 +455,7 @@ fn lock_mxid_spill_touched_and_vm_core() {
     assert_eq!(tc.ntouched, 0);
 
     // VM state, recycle pool, vacuum, and scan fetch cost.
-    let mut ranges = [
-        VmClearRange::new(10, 12),
-        VmClearRange::new(1, 4),
-        VmClearRange::new(5, 8),
-    ];
+    let mut ranges = [VmClearRange::new(10, 12), VmClearRange::new(1, 4), VmClearRange::new(5, 8)];
     assert_eq!(vm_merge_ranges(&mut ranges), 2);
     assert_eq!(ranges[0], VmClearRange::new(1, 8));
     let mut vct = VmClearTracker::default();
@@ -646,14 +467,7 @@ fn lock_mxid_spill_touched_and_vm_core() {
     assert_eq!(vct.take_release_snapshot(true).len(), 1);
     assert_ne!(vm_orphan_hash(2, 55), 0);
     assert!(vm_counts_stored(
-        VmStoredMeta {
-            ro_compat_flags: 1,
-            rocompat_table_vm: 1,
-            state_flags: 3,
-            all_vis: 5,
-            all_frz: 2,
-            total: 10,
-        },
+        VmStoredMeta { ro_compat_flags: 1, rocompat_table_vm: 1, state_flags: 3, all_vis: 5, all_frz: 2, total: 10 },
         VmDesiredMeta {
             enable_vm: true,
             counts: true,
@@ -715,12 +529,7 @@ fn fold_btree_spill_trail_disk_ops_page_ops_and_fold_engine() {
         let (keys, next) = tree.leaf_keys(leaf).unwrap();
         let mut placed: Vec<PlacedRow> = keys
             .iter()
-            .map(|&t| PlacedRow {
-                tid: t,
-                part_gen: 7,
-                granule_id: (t / 100) as u32,
-                row: (t % 100) as u16,
-            })
+            .map(|&t| PlacedRow { tid: t, part_gen: 7, granule_id: (t / 100) as u32, row: (t % 100) as u16 })
             .collect();
         assert!(!tree.leaf_apply_placed(leaf, &mut placed).unwrap());
         total_seen += keys.len();
@@ -741,11 +550,7 @@ fn fold_btree_spill_trail_disk_ops_page_ops_and_fold_engine() {
         fn check_interrupts(&mut self) -> Result<(), SiftError> {
             Ok(())
         }
-        fn read_and_check_page(
-            &mut self,
-            blk: u32,
-            dst: &mut [u8],
-        ) -> Result<Option<&'static CStr>, SiftError> {
+        fn read_and_check_page(&mut self, blk: u32, dst: &mut [u8]) -> Result<Option<&'static CStr>, SiftError> {
             if let Some((_, p)) = self.pages.iter().find(|(b, _)| *b == blk) {
                 dst.copy_from_slice(p);
                 Ok(None)
@@ -767,34 +572,15 @@ fn fold_btree_spill_trail_disk_ops_page_ops_and_fold_engine() {
         p[d + 24..d + 32].copy_from_slice(&min_xid.to_le_bytes());
         p
     };
-    let mut th = MockTrailHost {
-        pages: vec![
-            (10, make_cd_pg(100, u32::MAX, 4, 500)),
-            (11, make_cd_pg(101, 10, 6, 450)),
-        ],
-    };
-    let anc = WalkAnchor {
-        magic: 0x4344_4C41,
-        version: 1,
-        npages: 2,
-        delta_head_blkno: 11,
-        flags: 0,
-        pad: 0,
-    };
+    let mut th =
+        MockTrailHost { pages: vec![(10, make_cd_pg(100, u32::MAX, 4, 500)), (11, make_cd_pg(101, 10, 6, 450))] };
+    let anc = WalkAnchor { magic: 0x4344_4C41, version: 1, npages: 2, delta_head_blkno: 11, flags: 0, pad: 0 };
     let mut t1 = TrailState::new(1);
-    assert!(
-        t1.finish_open(&mut th, anc, None, Vec::new(), None)
-            .unwrap()
-            .is_none()
-    );
+    assert!(t1.finish_open(&mut th, anc, None, Vec::new(), None).unwrap().is_none());
     assert_eq!(t1.nrecords, 10);
     assert_eq!(t1.min_xid, 450);
     let mut t2 = TrailState::new(1);
-    assert!(
-        t2.finish_open(&mut th, anc, None, Vec::new(), Some(&t1))
-            .unwrap()
-            .is_none()
-    );
+    assert!(t2.finish_open(&mut th, anc, None, Vec::new(), Some(&t1)).unwrap().is_none());
     assert!(t2.prefix_held);
     assert_eq!(t2.nrecords, 10);
 
@@ -810,26 +596,11 @@ fn fold_btree_spill_trail_disk_ops_page_ops_and_fold_engine() {
     assert_eq!(page::staged_pages_from_bytes(9000, 8000), 2);
     assert!(page::point_tail_cache_hit(
         true,
-        page::PointTailKey {
-            ver: 1,
-            gen_id: 2,
-            part_id: 3,
-            appends: 4,
-            tail_blk: 5,
-        },
-        page::PointTailKey {
-            ver: 1,
-            gen_id: 2,
-            part_id: 3,
-            appends: 4,
-            tail_blk: 5,
-        },
+        page::PointTailKey { ver: 1, gen_id: 2, part_id: 3, appends: 4, tail_blk: 5 },
+        page::PointTailKey { ver: 1, gen_id: 2, part_id: 3, appends: 4, tail_blk: 5 },
     ));
     assert_ne!(cd_cell_digest(1, 2, 3, 0, 999), 0);
-    assert_eq!(
-        cd_record_cut(&th.pages[0].1, SIFT_PAGE_DATA_OFFSET as usize + 64 + 32),
-        (100u64 << 16) | 4
-    );
+    assert_eq!(cd_record_cut(&th.pages[0].1, SIFT_PAGE_DATA_OFFSET as usize + 64 + 32), (100u64 << 16) | 4);
 
     let (live, mut rank) = fold_engine::init_fold_density(&[(20, 4096, false), (10, 8192, true)]);
     fold_engine::record_fold_density(&live, &mut rank, 20, false, 128);
@@ -884,10 +655,7 @@ fn fold_btree_spill_trail_disk_ops_page_ops_and_fold_engine() {
             self.pages_written
         }
     }
-    let mut mh = MockGcHost {
-        pages_written: 10,
-        dropped: false,
-    };
+    let mut mh = MockGcHost { pages_written: 10, dropped: false };
     let (gone, bytes) = run_gc_pass(&mut mh).unwrap();
     assert!(gone && mh.dropped);
     assert_eq!(bytes, 2 * SIFT_RS_BLCKSZ as u64);

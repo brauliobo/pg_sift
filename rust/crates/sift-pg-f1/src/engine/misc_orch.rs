@@ -61,12 +61,7 @@ pub(crate) unsafe fn sift_rs_eng_filter_key_loop(
         opt_slice(bits, words).iter().any(|&w| w != 0)
     }
 }
-pub(crate) unsafe fn sift_rs_eng_lut_to_pass(
-    ndict: u32,
-    lut: *const u64,
-    negate: bool,
-    pass: *mut bool,
-) {
+pub(crate) unsafe fn sift_rs_eng_lut_to_pass(ndict: u32, lut: *const u64, negate: bool, pass: *mut bool) {
     unsafe {
         let n = ndict as usize;
         let lut_sl = opt_slice(lut, n.div_ceil(64));
@@ -101,9 +96,8 @@ pub(crate) unsafe fn sift_rs_eng_text_pass_rows(
             }
             let is_ovf = !ovf_sl.is_empty() && ((ovf_sl[w] >> b) & 1) != 0;
             let code = codes_sl[r] as usize;
-            let drop_row = !is_ovf
-                && ((!isnull_sl.is_empty() && isnull_sl[r] != 0)
-                    || !opt_slice(pass, code + 1)[code]);
+            let drop_row =
+                !is_ovf && ((!isnull_sl.is_empty() && isnull_sl[r] != 0) || !opt_slice(pass, code + 1)[code]);
             if drop_row {
                 bits_sl[w] &= !(1u64 << b);
             } else {

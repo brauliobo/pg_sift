@@ -1,21 +1,19 @@
 use crate::plan::abi::unnest::{
-    JBV_BINARY, JBV_NUMERIC, JBV_STRING, SAGG_E_ELEMS_INT, SAGG_E_ELEMS_TEXT, SAGG_E_PATH,
-    SIFT_AGG_XPARTS, UN_JPI_ANY_ARRAY, UN_JPI_KEY, UN_JPI_ROOT, WJB_ELEM, WJB_END_OBJECT, WJB_KEY,
-    WJB_VALUE,
+    JBV_BINARY, JBV_NUMERIC, JBV_STRING, SAGG_E_ELEMS_INT, SAGG_E_ELEMS_TEXT, SAGG_E_PATH, SIFT_AGG_XPARTS,
+    UN_JPI_ANY_ARRAY, UN_JPI_KEY, UN_JPI_ROOT, WJB_ELEM, WJB_END_OBJECT, WJB_KEY, WJB_VALUE,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{
-    DEFAULT_COLLATION_OID, F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EXISTS, F_JSONB_EXISTS_ALL,
-    F_JSONB_EXISTS_ANY, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, SAGG_E_UNNEST,
+    DEFAULT_COLLATION_OID, F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EXISTS, F_JSONB_EXISTS_ALL, F_JSONB_EXISTS_ANY,
+    F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, SAGG_E_UNNEST,
 };
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner};
 use crate::plan::unnest::host::{
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, requests,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR, requests,
 };
 use crate::plan::unnest::host::{
-    func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend, list_first,
-    list_nth, make_const, make_opclause, node_inspect, pg_copy, strip_relabel,
+    func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend, list_first, list_nth, make_const,
+    make_opclause, node_inspect, pg_copy, strip_relabel,
 };
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
 use core::ffi::c_char;
@@ -36,9 +34,7 @@ pub fn call_func(e: *const sift_abi::PgNode) -> Result<u32, SiftError> {
         Ok(0)
     }
 }
-pub fn pattern_array(
-    e: *const sift_abi::PgNode,
-) -> Result<Option<(*mut sift_abi::PgNode, i32)>, SiftError> {
+pub fn pattern_array(e: *const sift_abi::PgNode) -> Result<Option<(*mut sift_abi::PgNode, i32)>, SiftError> {
     let args = func_args(e.cast())?;
     let fid = call_func(e.cast())?;
     let rhs = strip_relabel(list_nth(args.cast(), i32::from(fid != F_JSONB_CONTAINED))?.cast())?;
@@ -71,16 +67,9 @@ pub fn numeric_int(num: *mut sift_abi::PgNode) -> Result<Option<i64>, SiftError>
     r.i32s[0] = 2;
     r.arg0 = num;
     let out = r.execute()?;
-    if out.u64s[0] != 0 {
-        Ok(Some(out.i64s[0]))
-    } else {
-        Ok(None)
-    }
+    if out.u64s[0] != 0 { Ok(Some(out.i64s[0])) } else { Ok(None) }
 }
-pub fn pattern_scalars(
-    e: *const sift_abi::PgNode,
-    want_type: i32,
-) -> Result<*mut sift_abi::PgList, SiftError> {
+pub fn pattern_scalars(e: *const sift_abi::PgNode, want_type: i32) -> Result<*mut sift_abi::PgList, SiftError> {
     if !contains_call(call_func(e.cast())?) {
         return Ok(ptr::null_mut());
     }
@@ -105,9 +94,7 @@ pub fn pattern_scalars(
             return Ok(ptr::null_mut());
         }
         if want_type == JBV_STRING {
-            let sl = unsafe {
-                sift_pg_base::guard::opt_slice(step.arg1.cast::<u8>(), step.i32s[2].max(0) as usize)
-            };
+            let sl = unsafe { sift_pg_base::guard::opt_slice(step.arg1.cast::<u8>(), step.i32s[2].max(0) as usize) };
             if seen_str.iter().any(|s| s.as_slice() == sl) {
                 continue;
             }
@@ -138,22 +125,14 @@ pub fn unnest_path_fn_inner(e: *const sift_abi::PgNode) -> Result<u32, SiftError
     if exists_call(call_func(e.cast())?) || !pattern_scalars(e.cast(), JBV_STRING)?.is_null() {
         return Ok(SAGG_E_ELEMS_TEXT);
     }
-    if !pattern_scalars(e.cast(), JBV_NUMERIC)?.is_null() {
-        Ok(SAGG_E_ELEMS_INT)
-    } else {
-        Ok(SAGG_E_PATH)
-    }
+    if !pattern_scalars(e.cast(), JBV_NUMERIC)?.is_null() { Ok(SAGG_E_ELEMS_INT) } else { Ok(SAGG_E_PATH) }
 }
 pub fn jpi_size() -> Result<usize, SiftError> {
     let mut r = requests::JsonPath::default();
     r.i32s[0] = 11;
     Ok(r.execute()?.u64s[0] as usize)
 }
-pub fn path_head(
-    jp: *mut sift_abi::PgNode,
-    any_buf: &mut [u8],
-    key_out: &mut *mut c_char,
-) -> Result<bool, SiftError> {
+pub fn path_head(jp: *mut sift_abi::PgNode, any_buf: &mut [u8], key_out: &mut *mut c_char) -> Result<bool, SiftError> {
     let mut root_buf = vec![0u8; any_buf.len()];
     let mut r1 = requests::JsonPath::default();
     r1.i32s[0] = 1;
@@ -196,9 +175,7 @@ pub fn path_head(
     }
     Ok(cur_t == UN_JPI_ANY_ARRAY)
 }
-pub fn call_path(
-    e: *const sift_abi::PgNode,
-) -> Result<Option<(*mut sift_abi::PgNode, u32)>, SiftError> {
+pub fn call_path(e: *const sift_abi::PgNode) -> Result<Option<(*mut sift_abi::PgNode, u32)>, SiftError> {
     let args = func_args(e.cast())?;
     let p = strip_relabel(list_nth(args.cast(), 1)?.cast())?;
     let pn = node_inspect(p.cast())?;
@@ -233,31 +210,10 @@ fn json_field(
         1,
         c"->".as_ptr() as *mut sift_abi::PgNode,
     )? as u32;
-    let kc = make_const(
-        TEXTOID,
-        -1,
-        DEFAULT_COLLATION_OID,
-        -1,
-        (key_text) as usize as u64,
-        false,
-        false,
-    )?;
-    make_opclause(
-        opno,
-        JSONBOID,
-        false,
-        pg_copy(doc.cast())?,
-        kc,
-        0,
-        DEFAULT_COLLATION_OID,
-        true,
-    )
-    .map(|p| p.cast())
+    let kc = make_const(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, (key_text) as usize as u64, false, false)?;
+    make_opclause(opno, JSONBOID, false, pg_copy(doc.cast())?, kc, 0, DEFAULT_COLLATION_OID, true).map(|p| p.cast())
 }
-pub fn unnest_path_array_inner(
-    e: *const sift_abi::PgNode,
-    table: bool,
-) -> Result<*const sift_abi::PgNode, SiftError> {
+pub fn unnest_path_array_inner(e: *const sift_abi::PgNode, table: bool) -> Result<*const sift_abi::PgNode, SiftError> {
     if !unnest_path_call_inner(e, table)? {
         return Ok(ptr::null());
     }
@@ -267,10 +223,7 @@ pub fn unnest_path_array_inner(
     let args = func_args(e.cast())?;
     let fid = call_func(e.cast())?;
     if contains_call(fid) || exists_call(fid) {
-        return Ok(strip_relabel(
-            list_nth(args.cast(), i32::from(fid == F_JSONB_CONTAINED))?.cast(),
-        )?
-        .cast());
+        return Ok(strip_relabel(list_nth(args.cast(), i32::from(fid == F_JSONB_CONTAINED))?.cast())?.cast());
     }
     let Some((jp, _)) = call_path(e.cast())? else {
         return Ok(ptr::null());
@@ -303,11 +256,7 @@ fn object_pattern(
     }
     let args = cn.ptrs[0];
     let doc = strip_relabel(list_nth(args.cast(), i32::from(fid != F_JSONB_CONTAINS))?.cast())?;
-    let opno = if fid == F_JSONB_CONTAINS {
-        cn.u32s[0]
-    } else {
-        get_commutator(cn.u32s[0])?
-    };
+    let opno = if fid == F_JSONB_CONTAINS { cn.u32s[0] } else { get_commutator(cn.u32s[0])? };
     let pat = strip_relabel(list_nth(args.cast(), i32::from(fid == F_JSONB_CONTAINS))?.cast())?;
     let pn = node_inspect(pat.cast())?;
     if pn.tag != TAG_CONST || pn.i32s[2] != 0 {
@@ -317,18 +266,10 @@ fn object_pattern(
     jr.i32s[0] = 0;
     jr.u64s[0] = pn.u64s[0];
     let ji = jr.execute()?;
-    if (ji.u32s[0] & 2) != 0 {
-        Ok(Some((ji.arg0, doc.cast(), opno)))
-    } else {
-        Ok(None)
-    }
+    if (ji.u32s[0] & 2) != 0 { Ok(Some((ji.arg0, doc.cast(), opno))) } else { Ok(None) }
 }
-pub unsafe extern "C" fn sift_agg_unnest_path_doc(
-    clause: *const sift_abi::PgNode,
-) -> *const sift_abi::handles::Expr {
-    pg_call_ret(ptr::null(), || {
-        Ok(object_pattern(clause.cast())?.map_or(ptr::null(), |(_, doc, _)| doc.cast()))
-    })
+pub unsafe extern "C" fn sift_agg_unnest_path_doc(clause: *const sift_abi::PgNode) -> *const sift_abi::handles::Expr {
+    pg_call_ret(ptr::null(), || Ok(object_pattern(clause.cast())?.map_or(ptr::null(), |(_, doc, _)| doc.cast())))
 }
 fn member_contains(
     doc: *const sift_abi::PgNode,
@@ -347,16 +288,7 @@ fn member_contains(
     vr.arg0 = val_jbv;
     let jb_d = vr.execute()?.u64s[0];
     let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
-    make_opclause(
-        opno,
-        BOOLOID,
-        false,
-        json_field(doc.cast(), kt.cast())?.cast(),
-        rhs,
-        0,
-        0,
-        true,
-    )
+    make_opclause(opno, BOOLOID, false, json_field(doc.cast(), kt.cast())?.cast(), rhs, 0, 0, true)
 }
 pub fn unnest_path_members_inner(
     clause: *const sift_abi::PgNode,
@@ -443,9 +375,7 @@ pub unsafe extern "C" fn sift_agg_unnest_path_members(
     clause: *const sift_abi::PgNode,
     rest: *mut *mut sift_abi::handles::Expr,
 ) -> *mut sift_abi::PgList {
-    pg_call_ret(ptr::null_mut(), || {
-        unnest_path_members_inner(clause.cast(), rest.cast()).map(|p| p.cast())
-    })
+    pg_call_ret(ptr::null_mut(), || unnest_path_members_inner(clause.cast(), rest.cast()).map(|p| p.cast()))
 }
 pub fn exists_call(fid: u32) -> bool {
     fid == F_JSONB_EXISTS || fid == F_JSONB_EXISTS_ANY || fid == F_JSONB_EXISTS_ALL

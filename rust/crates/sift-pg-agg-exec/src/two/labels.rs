@@ -1,13 +1,13 @@
 use crate::abi::par::{
-    PG_RTE_FUNCTION, PG_RTE_RELATION, PWT_TAG_AGGREF, PWT_TAG_CASEEXPR, PWT_TAG_CONST,
-    PWT_TAG_FUNCEXPR, PWT_TAG_PHV, PWT_TAG_RELABEL, PWT_TAG_VAR,
+    PG_RTE_FUNCTION, PG_RTE_RELATION, PWT_TAG_AGGREF, PWT_TAG_CASEEXPR, PWT_TAG_CONST, PWT_TAG_FUNCEXPR, PWT_TAG_PHV,
+    PWT_TAG_RELABEL, PWT_TAG_VAR,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    alloc_null_safe_cstr, c_try, contain_volatile_functions, cstr_from_ptr, equal, exprCollation,
-    exprType, fast_string, get_attname, get_sortgroupclause_expr, get_sortgroupclause_tle,
-    getBaseType, lappend, lappend_int, list_iter_ptr, list_len, list_member, list_nth_ptr,
-    makeString, node_fields, node_tag, plan_rte, quote_identifier, u64_p,
+    alloc_null_safe_cstr, c_try, contain_volatile_functions, cstr_from_ptr, equal, exprCollation, exprType,
+    fast_string, get_attname, get_sortgroupclause_expr, get_sortgroupclause_tle, getBaseType, lappend, lappend_int,
+    list_iter_ptr, list_len, list_member, list_nth_ptr, makeString, node_fields, node_tag, plan_rte, quote_identifier,
+    u64_p,
 };
 use crate::abi::win_topn::{CTwoArm, CTwoPlan};
 use crate::consts::INT8OID;
@@ -29,18 +29,10 @@ unsafe fn elem_label(sub: *mut u8, vno: u64, vatt: i16) -> Result<String, SiftEr
         let alias = cstr_from_ptr(u64_p(rte[2]));
         let colname = cstr_from_ptr(u64_p(rte[4]));
         let funcs: *mut sift_abi::PgList = u64_p(rte[5]);
-        let f = if list_len(funcs) == 1 {
-            list_nth_ptr(funcs, 0)
-        } else {
-            ptr::null_mut()
-        };
+        let f = if list_len(funcs) == 1 { list_nth_ptr(funcs, 0) } else { ptr::null_mut() };
         let fe: *mut u8 = if !f.is_null() {
             let fx = u64_p(node_fields(22, f)?[0]);
-            if node_tag(fx) == PWT_TAG_FUNCEXPR {
-                fx.cast()
-            } else {
-                ptr::null_mut()
-            }
+            if node_tag(fx) == PWT_TAG_FUNCEXPR { fx.cast() } else { ptr::null_mut() }
         } else {
             ptr::null_mut()
         };
@@ -75,11 +67,7 @@ unsafe fn expr_label(sub: *mut u8, e_in: *mut u8) -> Result<String, SiftError> {
         let e = stripped(e_in)?;
         if node_tag(e.cast()) == PWT_TAG_CONST {
             let cf = node_fields(1, e)?;
-            return Ok(if cf[1] != 0 {
-                "NULL".to_owned()
-            } else {
-                "(constant)".to_owned()
-            });
+            return Ok(if cf[1] != 0 { "NULL".to_owned() } else { "(constant)".to_owned() });
         }
         if node_tag(e.cast()) != PWT_TAG_VAR {
             return Ok("(expression)".to_owned());
@@ -98,11 +86,7 @@ unsafe fn expr_label(sub: *mut u8, e_in: *mut u8) -> Result<String, SiftError> {
         if rte[1] == PG_RTE_FUNCTION {
             return elem_label(sub, vno, vatt);
         }
-        Ok(format!(
-            "{}.{}",
-            cstr_from_ptr(u64_p(rte[2])),
-            cstr_from_ptr(u64_p(rte[4]))
-        ))
+        Ok(format!("{}.{}", cstr_from_ptr(u64_p(rte[2])), cstr_from_ptr(u64_p(rte[4]))))
     }
 }
 fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const u8) -> Result<*mut u8, SiftError> {
@@ -137,9 +121,7 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut u8, SiftError> {
         for te in list_iter_ptr::<u8>(t.scan_tlist.cast()).take(nk as usize) {
             let e = stripped(u64_p(node_fields(8, te)?[0]))?;
             let c = arm_col(&*(t), &*(t.arm), e)?;
-            let label = if node_tag(e.cast()) == PWT_TAG_VAR
-                && dim_var_in_plan(&*(t), node_fields(0, e)?[0] as i32)?
-            {
+            let label = if node_tag(e.cast()) == PWT_TAG_VAR && dim_var_in_plan(&*(t), node_fields(0, e)?[0] as i32)? {
                 let vf = node_fields(0, e)?;
                 let rte = plan_rte(t.root.cast(), ptr::null_mut(), vf[0] as u32, vf[1] as i32)?;
                 let qa = cstr_from_ptr(c_try(|| quote_identifier(u64_p(rte[2])))?).to_owned();
@@ -214,11 +196,7 @@ unsafe fn cells_label(t: *const CTwoPlan) -> Result<*mut c_char, SiftError> {
 }
 unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut u8) -> Result<u8, SiftError> {
     unsafe {
-        let arg = if !arg_in.is_null() {
-            stripped(arg_in)?
-        } else {
-            ptr::null_mut()
-        };
+        let arg = if !arg_in.is_null() { stripped(arg_in)? } else { ptr::null_mut() };
         if arg.is_null() || node_tag(arg.cast()) != PWT_TAG_VAR {
             return Ok(3);
         }
@@ -254,10 +232,7 @@ unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut u8) -> Result<u8, SiftError
                         let tlist: *mut u8 = u64_p(sub_q[2]);
                         let mut grouped = false;
                         for sgc in list_iter_ptr::<u8>(gc.cast()) {
-                            let ge = stripped(
-                                c_try(|| get_sortgroupclause_expr(sgc.cast(), tlist.cast()))?
-                                    .cast(),
-                            )?;
+                            let ge = stripped(c_try(|| get_sortgroupclause_expr(sgc.cast(), tlist.cast()))?.cast())?;
                             grouped |= c_try(|| equal(ge.cast(), c.cast()))?;
                         }
                         *st = if grouped { 4 } else { 5 };
@@ -265,9 +240,7 @@ unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut u8) -> Result<u8, SiftError
                 }
             }
         }
-        Ok(sift_rs_two_reduce_cell_read(
-            &states[..t.narms.max(0) as usize],
-        ))
+        Ok(sift_rs_two_reduce_cell_read(&states[..t.narms.max(0) as usize]))
     }
 }
 unsafe fn agg_label(t: *const CTwoPlan, n: *mut u8) -> Result<*mut c_char, SiftError> {
@@ -287,35 +260,16 @@ unsafe fn agg_label(t: *const CTwoPlan, n: *mut u8) -> Result<*mut c_char, SiftE
         } else {
             (false, false, 0, ptr::null_mut())
         };
-        let cr = if !arg.is_null() {
-            cell_read(t, arg)?
-        } else {
-            0
-        };
+        let cr = if !arg.is_null() { cell_read(t, arg)? } else { 0 };
         let is_i8 = !arg.is_null() && c_try(|| exprType(arg.cast()))? == INT8OID;
-        let fname = if is_agg && !aggstar {
-            c_try(|| get_func_name(fnoid))?
-        } else {
-            ptr::null_mut()
-        };
+        let fname = if is_agg && !aggstar { c_try(|| get_func_name(fnoid))? } else { ptr::null_mut() };
         let mut buf: [c_char; 160] = [0; 160];
-        sift_rs_two_format_agg_label(
-            is_agg,
-            aggstar,
-            has_dist,
-            cr,
-            is_i8,
-            fname,
-            buf.as_mut_ptr(),
-            buf.len(),
-        );
+        sift_rs_two_format_agg_label(is_agg, aggstar, has_dist, cr, is_i8, fname, buf.as_mut_ptr(), buf.len());
         let s = CStr::from_ptr(buf.as_ptr()).to_str().unwrap_or("");
         alloc_null_safe_cstr(s)
     }
 }
-pub(super) unsafe fn sift_two_labels(
-    t: *const CTwoPlan,
-) -> Result<*mut sift_abi::PgList, SiftError> {
+pub(super) unsafe fn sift_two_labels(t: *const CTwoPlan) -> Result<*mut sift_abi::PgList, SiftError> {
     unsafe {
         let kl = keys_label(t)?;
         let cl_s = cells_label(t)?;
@@ -330,12 +284,7 @@ pub(super) unsafe fn sift_two_labels(
             let sn = c_try(|| makeString(lbl))?;
             al = c_try(|| lappend(al.cast(), sn.cast()))?.cast();
         }
-        c_try(|| {
-            lappend(
-                lappend(lappend(ptr::null_mut(), kl.cast()), cl.cast()),
-                al.cast(),
-            )
-        })
+        c_try(|| lappend(lappend(lappend(ptr::null_mut(), kl.cast()), cl.cast()), al.cast()))
     }
 }
 pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftError> {
@@ -344,11 +293,7 @@ pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftErro
         let rt_f = node_fields(19, t.root.cast())?;
         let rt_e = node_fields(21, t.root.cast())?;
         let qf = node_fields(20, u64_p(rt_f[0]))?;
-        t.sort_clauses = if t.sorted {
-            u64_p(rt_e[0])
-        } else {
-            ptr::null_mut()
-        };
+        t.sort_clauses = if t.sorted { u64_p(rt_e[0]) } else { ptr::null_mut() };
         let sc: *mut u8 = u64_p(qf[3]);
         if (qf[1] & 32) != 0 || sc.is_null() {
             return Ok(());
@@ -387,10 +332,7 @@ pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftErro
             let coll = c_try(|| exprCollation(mexpr.cast()))?;
             let klist = c_try(|| {
                 lappend_int(
-                    lappend_int(
-                        lappend_int(lappend_int(ptr::null_mut(), resno), sortop as i32),
-                        coll as i32,
-                    ),
+                    lappend_int(lappend_int(lappend_int(ptr::null_mut(), resno), sortop as i32), coll as i32),
                     i32::from(nf),
                 )
             })?;
@@ -416,11 +358,7 @@ pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftErro
         Ok(())
     }
 }
-pub(super) unsafe fn sift_two_dist_fuse_key(
-    t: *mut CTwoPlan,
-    a: *const u8,
-    typid: u32,
-) -> Result<i16, SiftError> {
+pub(super) unsafe fn sift_two_dist_fuse_key(t: *mut CTwoPlan, a: *const u8, typid: u32) -> Result<i16, SiftError> {
     unsafe {
         if !sift_agg_two::plan_cost::dist_fuse_class_ok(crate::common::agg_class_of_oid(typid)) {
             return Ok(0);
@@ -432,8 +370,8 @@ pub(super) unsafe fn sift_two_dist_fuse_key(
             let cf = node_fields(7, base)?;
             let cargs: *mut u8 = u64_p(cf[1]);
             let defres: *mut u8 = u64_p(cf[2]);
-            let def_ok = defres.is_null()
-                || (node_tag(defres.cast()) == PWT_TAG_CONST && node_fields(1, defres)?[1] != 0);
+            let def_ok =
+                defres.is_null() || (node_tag(defres.cast()) == PWT_TAG_CONST && node_fields(1, defres)?[1] != 0);
             if cf[0] == 0 && list_len(cargs.cast()) == 1 && def_ok {
                 let cw = list_nth_ptr(cargs.cast(), 0);
                 base = stripped(u64_p(node_fields(22, cw)?[0]))?;

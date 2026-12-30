@@ -1,7 +1,5 @@
 use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
-use crate::f2::pend_probe::{
-    sift_rs_f2_orphan_batch_free, sift_rs_f2_orphan_batch_new, sift_rs_f2_orphan_batch_take,
-};
+use crate::f2::pend_probe::{sift_rs_f2_orphan_batch_free, sift_rs_f2_orphan_batch_new, sift_rs_f2_orphan_batch_take};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -32,13 +30,7 @@ pub fn sift_rs_tbl_f2_fetch_cost(
     nattrs: c_int,
     bounded_key_follows_storage: bool,
 ) -> f64 {
-    tbl_f2_fetch_cost(
-        is_index_only,
-        nrows,
-        nattrs,
-        bounded_key_follows_storage,
-        SIFT_TBL_COST_UNIT_US,
-    )
+    tbl_f2_fetch_cost(is_index_only, nrows, nattrs, bounded_key_follows_storage, SIFT_TBL_COST_UNIT_US)
 }
 pub extern "C" fn sift_tbl_f2_fetch_cost_eval(
     is_index_only: bool,
@@ -56,11 +48,7 @@ pub fn sift_tbl_vacuum_tid_limit(cap: u64, nindexes: c_int) -> u64 {
 pub fn sift_tbl_vacuum_orphan_batch_init(batch: &mut CSiftVacOrphanBatch, limit: u64) {
     batch.limit = limit;
     batch.deferred = false;
-    batch.rs = if limit != u64::MAX {
-        sift_rs_f2_orphan_batch_new(limit)
-    } else {
-        ptr::null_mut()
-    };
+    batch.rs = if limit != u64::MAX { sift_rs_f2_orphan_batch_new(limit) } else { ptr::null_mut() };
 }
 pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_take(
     batch: *mut CSiftVacOrphanBatch,
@@ -98,28 +86,18 @@ pub unsafe fn fold_col_deltas_res(
             let msg = if remote {
                 format!("cannot {op} \"{name}\" while a part in object storage has column updates")
             } else {
-                format!(
-                    "cannot {op} \"{name}\" while a transaction may still read its column updates"
-                )
+                format!("cannot {op} \"{name}\" while a transaction may still read its column updates")
             };
             let hint = if remote {
                 "A part leaves object storage when it expires or when the table is rewritten; sift.tier_status lists them."
             } else {
                 "Retry once the transactions that updated or read the table have ended."
             };
-            return Err(raise_pg_err(
-                TABLE_ERR_OBJ_NOT_PREREQ,
-                &msg,
-                None,
-                Some(hint),
-            ));
+            return Err(raise_pg_err(TABLE_ERR_OBJ_NOT_PREREQ, &msg, None, Some(hint)));
         }
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(
-    rel: *mut sift_abi::HostRel,
-    operation: *const c_char,
-) {
+pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(rel: *mut sift_abi::HostRel, operation: *const c_char) {
     unsafe { tbl_pg_void(rel, || fold_col_deltas_res(rel, operation)) };
 }

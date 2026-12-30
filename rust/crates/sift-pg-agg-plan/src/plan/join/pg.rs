@@ -21,16 +21,15 @@ pub const OID_INT4RANGE: u32 = 3904;
 pub use crate::plan::consts::{OID_DATERANGE, OID_TSRANGE, OID_TSTZRANGE};
 pub const OID_INT8RANGE: u32 = 3926;
 pub use crate::abi::consts::C_COLLATION_OID;
+pub use crate::abi::consts::F_JSONB_BUILD_ARRAY_ANY;
+pub use crate::abi::consts::SVD_PG_EXPR;
+pub use crate::plan::consts::{
+    AGG_REFUSE_JOIN as SIFT_AGG_REFUSE_JOIN, F_JSONB_EQ, INDEX_VAR, INNER_VAR, OUTER_VAR, SIFT_AGG_ARM_SINGLE,
+    SIFT_AGG_PGX_RELID, SIFT_AGG_REFUSE_JSON_ORDER, SIFT_AGG_XFLAG_VATT_ATTNO as SIFT_AGG_XFLAG_VATT,
+};
+pub use crate::plan::consts::{SVD_ARITH, SVD_NUM_EXPR};
 pub use sift_abi::pg::FIRST_NORMAL_OID;
 pub use sift_plan_ir::join_pg_wire_types::{CSiftLookupReads, PgCostGucs, SAGG_RCAT_EVAL_ORDER, TEXT_EQUAL_OP};
-pub use crate::abi::consts::F_JSONB_BUILD_ARRAY_ANY;
-pub use crate::plan::consts::{
-    AGG_REFUSE_JOIN as SIFT_AGG_REFUSE_JOIN, F_JSONB_EQ, INDEX_VAR, INNER_VAR, OUTER_VAR,
-    SIFT_AGG_ARM_SINGLE, SIFT_AGG_PGX_RELID, SIFT_AGG_REFUSE_JSON_ORDER,
-    SIFT_AGG_XFLAG_VATT_ATTNO as SIFT_AGG_XFLAG_VATT,
-};
-pub use crate::abi::consts::SVD_PG_EXPR;
-pub use crate::plan::consts::{SVD_ARITH, SVD_NUM_EXPR};
 /// C-ABI mirror of `SiftAggGuardDim` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -70,14 +69,10 @@ pub struct CSiftAggFoundStats {
     pub why: *const c_char,
 }
 pub use crate::abi::sift_types::CSiftAggKey;
-pub fn mcxt_create_small(
-    parent: *mut sift_abi::HostMemCtx,
-    name: &CStr,
-) -> Result<*mut PgNode, SiftError> {
-    let out: *mut sift_abi::HostMemCtx =
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_host_pg_mcxt_create_small(parent, name.as_ptr(), ptr::from_mut(output), eb)
-        })?;
+pub fn mcxt_create_small(parent: *mut sift_abi::HostMemCtx, name: &CStr) -> Result<*mut PgNode, SiftError> {
+    let out: *mut sift_abi::HostMemCtx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_host_pg_mcxt_create_small(parent, name.as_ptr(), ptr::from_mut(output), eb)
+    })?;
     Ok(out.cast())
 }
 pub fn mcxt_reset(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
@@ -113,11 +108,7 @@ where
             if !ps1[1].is_null() && join_host::eval_qual(ps1[1], ecxt)? == 0 {
                 continue;
             }
-            let proj = if !ps1[2].is_null() {
-                join_host::project(ps1[2])?
-            } else {
-                slot
-            };
+            let proj = if !ps1[2].is_null() { join_host::project(ps1[2])? } else { slot };
             batch_pipe::pipe_batch_append_slot(out, proj)?;
         }
         if out.nrows == 0 {
@@ -151,9 +142,9 @@ pub use crate::pg::u64_const as pc_u64;
 pub use crate::pg::u64_ptr as p_u64;
 use crate::plan::host::client;
 pub use crate::plan::scope::pg::{
-    bms_add, bms_copy, bms_del, bms_equal, bms_free, bms_intersect, bms_is_subset, bms_overlap,
-    bms_union, lappend as list_append, lappend_int as list_append_int, list_concat,
-    list_concat_copy, list_copy, list_free, list_member, list_member_oid, list_member_ptr,
+    bms_add, bms_copy, bms_del, bms_equal, bms_free, bms_intersect, bms_is_subset, bms_overlap, bms_union,
+    lappend as list_append, lappend_int as list_append_int, list_concat, list_concat_copy, list_copy, list_free,
+    list_member, list_member_oid, list_member_ptr,
 };
 pub use join_host::{bms_singleton, list_append_unique_ptr, list_concat_unique_ptr};
 pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
@@ -161,9 +152,7 @@ pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
 }
 pub fn bms_members(bms: *mut PgNode) -> Result<Vec<u32>, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::ast::bms_iter(bms.cast()) }
-        .map(|m| m as u32)
-        .collect())
+    Ok(unsafe { sift_pg_base::pg::ast::bms_iter(bms.cast()) }.map(|m| m as u32).collect())
 }
 pub fn bms_from_u32s(ids: &[u32]) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
@@ -189,9 +178,7 @@ pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
     if p.is_null() {
         return Ok(String::new());
     }
-    let s = unsafe { CStr::from_ptr(p.cast::<c_char>()) }
-        .to_string_lossy()
-        .into_owned();
+    let s = unsafe { CStr::from_ptr(p.cast::<c_char>()) }.to_string_lossy().into_owned();
     join_host::free(p)?;
     Ok(s)
 }
@@ -291,14 +278,7 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 _ => None,
             };
             let plan = match f {
-                Some(f) => f(
-                    r.cast(),
-                    rl.cast(),
-                    b.cast(),
-                    tl.cast(),
-                    cl.cast(),
-                    cp.cast(),
-                )?,
+                Some(f) => f(r.cast(), rl.cast(), b.cast(), tl.cast(), cl.cast(), cp.cast())?,
                 None => ptr::null_mut(),
             };
             if !out.is_null() {
@@ -325,18 +305,12 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
                 return Err(SiftError::invariant(format!("unknown join scan step {op}")));
             };
             let val = match JoinScan::from_raw(kind) {
-                Some(JoinScan::Hash) => {
-                    hash_exec::join_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?
-                }
-                Some(JoinScan::Asof) => {
-                    asof_exec::exec::asof_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?
-                }
+                Some(JoinScan::Hash) => hash_exec::join_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?,
+                Some(JoinScan::Asof) => asof_exec::exec::asof_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?,
                 Some(JoinScan::Aggregate) => {
                     batch_agg::exec::bagg_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?
                 }
-                Some(JoinScan::Push) => {
-                    push::exec::push_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?
-                }
+                Some(JoinScan::Push) => push::exec::push_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?,
                 _ => ptr::null_mut(),
             };
             sift_pg_base::guard::write_opt(out, val.cast());
@@ -365,26 +339,18 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     hash_exec::cb_jpar_build(ctx.cast(), !a.is_null(), b.cast())?;
                     0
                 }
-                Some(JoinCallback::NextAsofBatch) => {
-                    asof_exec::exec::cb_dim_next(ctx.cast(), a.cast())?
-                }
+                Some(JoinCallback::NextAsofBatch) => asof_exec::exec::cb_dim_next(ctx.cast(), a.cast())?,
                 Some(JoinCallback::RetainAsofRow) => {
                     asof_exec::exec::cb_dim_retain(ctx.cast(), u64_p(a))?;
                     0
                 }
-                Some(JoinCallback::NextPushedRow) => {
-                    push::exec::cb_push_group_next(ctx.cast(), a.cast())?
-                }
-                Some(JoinCallback::NextJoinBatch) => {
-                    hash_exec::cb_join_batch_next(ctx.cast(), a.cast())?
-                }
+                Some(JoinCallback::NextPushedRow) => push::exec::cb_push_group_next(ctx.cast(), a.cast())?,
+                Some(JoinCallback::NextJoinBatch) => hash_exec::cb_join_batch_next(ctx.cast(), a.cast())?,
                 Some(JoinCallback::ResetJoinBatch) => {
                     hash_exec::cb_join_batch_reset(ctx.cast())?;
                     0
                 }
-                Some(JoinCallback::NextAggregateBatch) => {
-                    batch_agg::exec::cb_bagg_batch_next(ctx.cast(), a.cast())?
-                }
+                Some(JoinCallback::NextAggregateBatch) => batch_agg::exec::cb_bagg_batch_next(ctx.cast(), a.cast())?,
                 Some(JoinCallback::ResetAggregateBatch) => {
                     batch_agg::exec::cb_bagg_batch_reset(ctx.cast())?;
                     0
@@ -403,9 +369,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                 }
                 Some(JoinCallback::MutateExpression) => expr_step(ctx.cast(), u64_pm(a))?,
                 Some(JoinCallback::WalkExpression) => expr_step(ctx.cast(), u64_pm(a))?,
-                Some(JoinCallback::WalkLookupReads) => {
-                    lookup_found::cb_lookup_reads_walk(ctx.cast(), a.cast())?
-                }
+                Some(JoinCallback::WalkLookupReads) => lookup_found::cb_lookup_reads_walk(ctx.cast(), a.cast())?,
                 _ => 0,
             };
             sift_pg_base::guard::write_opt(out, val);
@@ -431,10 +395,7 @@ pub fn pg_strip_relabel(n: u64) -> Result<u64, SiftError> {
 pub fn list_len(l: *mut sift_abi::PgList) -> Result<usize, SiftError> {
     Ok(client::list_length(l.cast_const()) as usize)
 }
-pub fn list_nth(
-    l: *mut sift_abi::PgList,
-    idx: usize,
-) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
+pub fn list_nth(l: *mut sift_abi::PgList, idx: usize) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
     Ok((client::list_ptr(l.cast_const(), idx as i64)).cast())
 }
 #[inline]

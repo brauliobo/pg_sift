@@ -1,7 +1,5 @@
 use core::ffi::c_int;
-use sift_f1_store::ver_xstamp::{
-    SIFT_XSTAMP_OPEN_MAX, XStamp, xstamp_pack, xstamp_union, xwait_note,
-};
+use sift_f1_store::ver_xstamp::{SIFT_XSTAMP_OPEN_MAX, XStamp, xstamp_pack, xstamp_union, xwait_note};
 /// C-ABI mirror of `SiftXStamp` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -32,27 +30,15 @@ pub unsafe fn sift_xwait_note(w: *mut SiftXWaitC, x: u32) -> bool {
 pub unsafe extern "C" fn sift_xstamp_pack(top: u32, xid: *const u32, n: c_int) -> SiftXStampC {
     let xs = unsafe { crate::guard::opt_slice(xid, n.max(0) as usize) };
     let s = xstamp_pack(top, xs);
-    SiftXStampC {
-        next: s.next,
-        base: s.base,
-        open: s.open,
-    }
+    SiftXStampC { next: s.next, base: s.base, open: s.open }
 }
 pub unsafe extern "C" fn sift_xstamp_union(a: *mut SiftXStampC, b: *const SiftXStampC) -> bool {
     if a.is_null() || b.is_null() {
         return false;
     }
     let (ar, br) = unsafe { (&mut *a, &*b) };
-    let mut xa = XStamp {
-        next: ar.next,
-        base: ar.base,
-        open: ar.open,
-    };
-    let xb = XStamp {
-        next: br.next,
-        base: br.base,
-        open: br.open,
-    };
+    let mut xa = XStamp { next: ar.next, base: ar.base, open: ar.open };
+    let xb = XStamp { next: br.next, base: br.base, open: br.open };
     let ok = xstamp_union(&mut xa, xb);
     ar.next = xa.next;
     ar.base = xa.base;

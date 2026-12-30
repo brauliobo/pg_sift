@@ -1,16 +1,14 @@
 //! Recursive-descent parser for POSIX Advanced Regular Expressions (AREs).
 
-use super::{
-    AssertKind, CharClass, CharSet, Compiler, NCC, Node, NodeKind, RegexError, exec::ccis, lowc,
-};
+use super::{AssertKind, CharClass, CharSet, Compiler, NCC, Node, NodeKind, RegexError, exec::ccis, lowc};
 
 const CHR_MAX: u64 = 0x7fff_fffe;
 const DUPMAX: i32 = 255;
 const MAXDEPTH: usize = 100;
 
 const CC_NAMES: [&str; NCC] = [
-    "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct",
-    "space", "upper", "xdigit", "word",
+    "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space", "upper",
+    "xdigit", "word",
 ];
 
 enum EscapeVal {
@@ -31,23 +29,15 @@ fn is_alpha(ch: Option<u32>) -> bool {
 }
 
 fn class_id(w: &[u32]) -> Option<usize> {
-    CC_NAMES.iter().position(|name| {
-        name.len() == w.len() && w.iter().zip(name.bytes()).all(|(&c, b)| c == u32::from(b))
-    })
+    CC_NAMES
+        .iter()
+        .position(|name| name.len() == w.len() && w.iter().zip(name.bytes()).all(|(&c, b)| c == u32::from(b)))
 }
 
 impl Compiler<'_> {
     fn mk(&mut self, kind: NodeKind, a: u32, kid: i32) -> usize {
         let idx = self.nodes.len();
-        self.nodes.push(Node {
-            kind,
-            a,
-            min: 0,
-            max: 0,
-            kid,
-            next: -1,
-            lazy: false,
-        });
+        self.nodes.push(Node { kind, a, min: 0, max: 0, kid, next: -1, lazy: false });
         idx
     }
 
@@ -175,10 +165,7 @@ impl Compiler<'_> {
 
     fn new_set(&mut self) -> usize {
         let idx = self.sets.len();
-        self.sets.push(CharSet {
-            r0: self.rng.len() / 2,
-            ..CharSet::default()
-        });
+        self.sets.push(CharSet { r0: self.rng.len() / 2, ..CharSet::default() });
         idx
     }
 
@@ -214,9 +201,7 @@ impl Compiler<'_> {
             if kind == u32::from(b':') || kind == u32::from(b'.') || kind == u32::from(b'=') {
                 let name_start = self.pos + 2;
                 let mut p = name_start;
-                while p + 1 < self.s.len()
-                    && !(self.s[p] == kind && self.s[p + 1] == u32::from(b']'))
-                {
+                while p + 1 < self.s.len() && !(self.s[p] == kind && self.s[p + 1] == u32::from(b']')) {
                     p += 1;
                 }
                 if p + 1 >= self.s.len() {
@@ -282,10 +267,7 @@ impl Compiler<'_> {
                 self.pos += 1;
                 return Ok(self.mk(NodeKind::Set, si as u32, -1));
             }
-            if ch == u32::from(b'-')
-                && !first
-                && self.pos + 1 < self.s.len()
-                && self.s[self.pos + 1] != u32::from(b']')
+            if ch == u32::from(b'-') && !first && self.pos + 1 < self.s.len() && self.s[self.pos + 1] != u32::from(b']')
             {
                 return Err(RegexError::ERange);
             }
@@ -477,11 +459,7 @@ impl Compiler<'_> {
             max = min;
             if self.cur() == Some(u32::from(b',')) {
                 self.pos += 1;
-                max = if is_digit(self.cur()) {
-                    self.number()?
-                } else {
-                    -1
-                };
+                max = if is_digit(self.cur()) { self.number()? } else { -1 };
                 if max >= 0 && max < min {
                     return Err(RegexError::BadBr);
                 }

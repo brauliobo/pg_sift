@@ -15,24 +15,12 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-pub(crate) unsafe fn bm25a_fcinfo_inspect(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut Bm25aFuncArgs,
-) {
-    let mut a = requests::FunctionArgs {
-        call: fcinfo.cast(),
-        args: out.cast(),
-    };
+pub(crate) unsafe fn bm25a_fcinfo_inspect(fcinfo: *mut sift_abi::HostCallInfo, out: *mut Bm25aFuncArgs) {
+    let mut a = requests::FunctionArgs { call: fcinfo.cast(), args: out.cast() };
     let _ = unsafe { a.call(ptr::null_mut()) };
 }
-pub(crate) unsafe fn bm25a_fcinfo_set_extra(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    extra: *mut c_void,
-) {
-    let mut a = requests::FunctionExtra {
-        call: fcinfo.cast(),
-        extra: extra.cast(),
-    };
+pub(crate) unsafe fn bm25a_fcinfo_set_extra(fcinfo: *mut sift_abi::HostCallInfo, extra: *mut c_void) {
+    let mut a = requests::FunctionExtra { call: fcinfo.cast(), extra: extra.cast() };
     let _ = unsafe { a.call(ptr::null_mut()) };
 }
 pub(crate) unsafe fn bm25a_query_parse_analyze_try(
@@ -47,9 +35,7 @@ pub(crate) unsafe fn bm25a_query_parse_analyze_try(
         })
     }
 }
-pub(crate) unsafe fn bm25a_query_deparse_try(
-    q: *const SiftQuery,
-) -> Result<*mut c_char, SiftError> {
+pub(crate) unsafe fn bm25a_query_deparse_try(q: *const SiftQuery) -> Result<*mut c_char, SiftError> {
     guarded_call(|| unsafe { crate::query_api::sift_query_deparse(q) })
 }
 pub(crate) unsafe fn bm25a_query_weigh_try(
@@ -93,12 +79,7 @@ pub(crate) unsafe fn bm25a_analyze_tokens_try(
         })
     }
 }
-pub(crate) unsafe fn bm25a_key_equal_try(
-    typid: u32,
-    collation: u32,
-    va: u64,
-    vb: u64,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb: u64) -> Result<bool, SiftError> {
     let a = unsafe {
         requests::KeyEqual {
             type_id: typid.into(),
@@ -131,65 +112,23 @@ pub(crate) unsafe fn bm25a_matchsel_extract_try(
         }
         .invoke()
     }?;
-    let requests::Restriction {
-        rel,
-        expr,
-        query,
-        vardata,
-        ..
-    } = a;
-    Ok(a.valid.then_some(MatchStats {
-        rel: rel.cast(),
-        expr: expr.cast(),
-        query: query.cast(),
-        vardata,
-    }))
+    let requests::Restriction { rel, expr, query, vardata, .. } = a;
+    Ok(a.valid.then_some(MatchStats { rel: rel.cast(), expr: expr.cast(), query: query.cast(), vardata }))
 }
 pub(crate) unsafe fn bm25a_release_varstats(vardata: *mut c_void) {
-    let mut a = requests::ReleaseStats {
-        stats: vardata.cast(),
-    };
+    let mut a = requests::ReleaseStats { stats: vardata.cast() };
     let _ = unsafe { a.call(ptr::null_mut()) };
 }
-pub(crate) unsafe fn bm25a_support_inspect_try(
-    req: *mut c_void,
-    out: *mut Bm25aSupportInfo,
-) -> Result<(), SiftError> {
-    unsafe {
-        requests::InspectSupport {
-            request: req.cast(),
-            info: out.cast(),
-        }
-        .invoke()
-    }?;
+pub(crate) unsafe fn bm25a_support_inspect_try(req: *mut c_void, out: *mut Bm25aSupportInfo) -> Result<(), SiftError> {
+    unsafe { requests::InspectSupport { request: req.cast(), info: out.cast() }.invoke() }?;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_support_sel_try(req: *mut c_void) -> Result<MatchStats, SiftError> {
-    let a = unsafe {
-        requests::SupportStats {
-            request: req.cast(),
-            ..Default::default()
-        }
-        .invoke()
-    }?;
-    let requests::SupportStats {
-        rel,
-        expr,
-        query,
-        vardata,
-        ..
-    } = a;
-    Ok(MatchStats {
-        rel: rel.cast(),
-        expr: expr.cast(),
-        query: query.cast(),
-        vardata,
-    })
+    let a = unsafe { requests::SupportStats { request: req.cast(), ..Default::default() }.invoke() }?;
+    let requests::SupportStats { rel, expr, query, vardata, .. } = a;
+    Ok(MatchStats { rel: rel.cast(), expr: expr.cast(), query: query.cast(), vardata })
 }
 pub(crate) unsafe fn bm25a_support_set_sel(req: *mut c_void, sel: f64) {
-    let mut a = requests::SetSelectivity {
-        selectivity: sel,
-        request: req.cast(),
-    };
+    let mut a = requests::SetSelectivity { selectivity: sel, request: req.cast() };
     let _ = unsafe { a.call(ptr::null_mut()) };
 }

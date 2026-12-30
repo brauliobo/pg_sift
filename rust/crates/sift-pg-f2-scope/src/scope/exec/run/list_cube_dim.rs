@@ -11,18 +11,15 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID};
 use sift_f2_agg::scope::exec::{
-    FoldCellsArgs, FoldPfCellsArgs, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE,
-    LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT, LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC,
-    LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, SLC_FLT_IS_NOT_NULL,
-    SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL, lc_passes_where,
+    FoldCellsArgs, FoldPfCellsArgs, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER,
+    LC_ATT_PF_FACT_COUNT, LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC,
+    ListCubeExecTable, SLC_FLT_IS_NOT_NULL, SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL, lc_passes_where,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::list_cube::{ListCubeReader, SiftScopeListCubeCell};
 use sift_f2_cube::list_cube_dim::{SLCD_DIM_INT_NULL, SLCD_KIND_INT};
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfCell;
-use sift_f2_cube::shape::{
-    scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first,
-};
+use sift_f2_cube::shape::{scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first};
 use sift_host::SiftError;
 use sift_pg_f2_storage::storage::cube::list::{slc_read_dim_elem_key, slc_read_dim_pf_key};
 use std::collections::HashMap;
@@ -43,17 +40,8 @@ pub(super) struct LcRunSetup {
 }
 
 #[inline]
-pub(super) fn next_lc_scope_key(
-    reader: &ListCubeReader<'_>,
-    bound: bool,
-    keys: &[i64],
-    ki: usize,
-) -> Option<i64> {
-    if bound {
-        Some(keys[ki])
-    } else {
-        reader.key_entry(ki as u32).ok().map(|ke| ke.scope_key)
-    }
+pub(super) fn next_lc_scope_key(reader: &ListCubeReader<'_>, bound: bool, keys: &[i64], ki: usize) -> Option<i64> {
+    if bound { Some(keys[ki]) } else { reader.key_entry(ki as u32).ok().map(|ke| ke.scope_key) }
 }
 
 pub(super) fn emit_empty_lc_if_needed(
@@ -67,11 +55,7 @@ pub(super) fn emit_empty_lc_if_needed(
         && (sp.lc_ngroup_strs == 0 || arms.iter().any(|&(_, m, _)| m == 0))
         && !sp.grouped_const
     {
-        let gk = LcGroupKeyC {
-            scope_key: 0,
-            bucket: 0,
-            str_id: [-1; SCOPE_LAYOUT_LC_STR],
-        };
+        let gk = LcGroupKeyC { scope_key: 0, bucket: 0, str_id: [-1; SCOPE_LAYOUT_LC_STR] };
         let zeros = vec![LcAggAccC::default(); stride];
         emit(&gk, &zeros)?;
     }
@@ -104,18 +88,12 @@ pub(super) fn build_lc_arm_plans(
 ) -> (Vec<(u8, u8, u8)>, bool, bool, Vec<LcArmPlan>) {
     let spec_v = SpecView::new(sp);
     let group_strs = spec_v.lc_group_strs();
-    let arms: Vec<(u8, u8, u8)> = if rollup_arms.is_empty() {
-        vec![(sp.lc_group_idx, pf_str_mask, 0)]
-    } else {
-        rollup_arms.to_vec()
-    };
+    let arms: Vec<(u8, u8, u8)> =
+        if rollup_arms.is_empty() { vec![(sp.lc_group_idx, pf_str_mask, 0)] } else { rollup_arms.to_vec() };
     let has_001_arm = arms.iter().any(|&(_, m, _)| m == 0b001);
-    let has_unfiltered_011_arm = arms
-        .iter()
-        .any(|&(_, m, nn)| m == 0b011 && (nn & (1u8 << 1)) == 0);
-    let has_dist_bin_agg = aggs.iter().any(|a| {
-        a.attno >= LC_ATT_PF_BIN_BASE && a.attno < LC_ATT_ELEM_VAL_NN_BASE && a.fclause != 0
-    });
+    let has_unfiltered_011_arm = arms.iter().any(|&(_, m, nn)| m == 0b011 && (nn & (1u8 << 1)) == 0);
+    let has_dist_bin_agg =
+        aggs.iter().any(|a| a.attno >= LC_ATT_PF_BIN_BASE && a.attno < LC_ATT_ELEM_VAL_NN_BASE && a.fclause != 0);
     let check_sub_overlap = has_001_arm && has_unfiltered_011_arm && has_dist_bin_agg;
     let skip_null_sub_dist_fact_base = has_001_arm && has_unfiltered_011_arm;
     let arm_plans = arms
@@ -124,10 +102,7 @@ pub(super) fn build_lc_arm_plans(
             let gstrs: Vec<u8> = if rollup_arms.is_empty() {
                 group_strs.to_vec()
             } else {
-                group_strs
-                    .iter()
-                    .map(|&gs| if gs < 3 && (amask & (1u8 << gs)) != 0 { gs } else { 255 })
-                    .collect()
+                group_strs.iter().map(|&gs| if gs < 3 && (amask & (1u8 << gs)) != 0 { gs } else { 255 }).collect()
             };
             let mut aflts: Vec<LcFilterDescC> = if agi == sp.lc_group_idx {
                 flts.to_vec()
@@ -136,14 +111,9 @@ pub(super) fn build_lc_arm_plans(
                 flts.iter()
                     .map(|f| {
                         let mut c = *f;
-                        if f.op != SLC_FLT_VAL_NOT_NULL
-                            && usize::from(f.str_idx) < usize::from(pg.nstr)
-                        {
+                        if f.op != SLC_FLT_VAL_NOT_NULL && usize::from(f.str_idx) < usize::from(pg.nstr) {
                             let leaf = pg.str_leaf[usize::from(f.str_idx)];
-                            if let Some(pos) = ag.str_leaf[..usize::from(ag.nstr)]
-                                .iter()
-                                .position(|&l| l == leaf)
-                            {
+                            if let Some(pos) = ag.str_leaf[..usize::from(ag.nstr)].iter().position(|&l| l == leaf) {
                                 c.str_idx = pos as u8;
                             }
                         }
@@ -153,12 +123,7 @@ pub(super) fn build_lc_arm_plans(
             };
             for sidx in 0..3u8 {
                 if (ann_mask & (1u8 << sidx)) != 0 {
-                    aflts.push(LcFilterDescC {
-                        str_idx: sidx,
-                        op: SLC_FLT_IS_NOT_NULL,
-                        is_where: true,
-                        target_id: -1,
-                    });
+                    aflts.push(LcFilterDescC { str_idx: sidx, op: SLC_FLT_IS_NOT_NULL, is_where: true, target_id: -1 });
                 }
             }
             (agi, amask, ann_mask, gstrs, aflts)
@@ -185,8 +150,7 @@ pub(super) fn prepare_lc_run(
     if gi >= reader.groups.len()
         || !reader.groups[gi].is_complete()
         || rollup_arms.iter().any(|&(agi, _, _)| {
-            usize::from(agi) >= reader.groups.len()
-                || !reader.groups[usize::from(agi)].is_complete()
+            usize::from(agi) >= reader.groups.len() || !reader.groups[usize::from(agi)].is_complete()
         })
     {
         *inexact = true;
@@ -198,18 +162,14 @@ pub(super) fn prepare_lc_run(
         if is_day {
             let d_lo = if w.has_lo { scope_day_of(w.lo) } else { i32::MIN };
             let d_hi = if !w.hi_max { scope_day_of(w.hi - 1) } else { i32::MAX };
-            if (w.has_lo && scope_day_start(d_lo) != w.lo)
-                || (!w.hi_max && scope_day_end(d_hi) != w.hi)
-            {
+            if (w.has_lo && scope_day_start(d_lo) != w.lo) || (!w.hi_max && scope_day_end(d_hi) != w.hi) {
                 *inexact = true;
                 *fallback = c"list cube time window is not day aligned".as_ptr();
                 return None;
             }
             (d_lo, d_hi)
         } else {
-            if (w.has_lo && scope_month_first(w.first) != w.lo)
-                || (!w.hi_max && scope_month_end(w.last) != w.hi)
-            {
+            if (w.has_lo && scope_month_first(w.first) != w.lo) || (!w.hi_max && scope_month_end(w.last) != w.hi) {
                 *inexact = true;
                 *fallback = c"list cube time window is not calendar-month aligned".as_ptr();
                 return None;
@@ -228,11 +188,7 @@ pub(super) fn prepare_lc_run(
         } else {
             need_elem = true;
         }
-        aggs.push(LcAggDescC {
-            kind: a.kind,
-            attno: a.arg.attno,
-            fclause: a.fclause,
-        });
+        aggs.push(LcAggDescC { kind: a.kind, attno: a.arg.attno, fclause: a.fclause });
     }
     if !need_pf && !need_elem {
         need_elem = true;
@@ -264,9 +220,7 @@ pub(super) fn prepare_lc_run(
                 let any_null = if rollup_arms.is_empty() {
                     pf_groups[gi].val_has_null[vidx] != 0
                 } else {
-                    rollup_arms
-                        .iter()
-                        .any(|&(agi, _, _)| pf_groups[usize::from(agi)].val_has_null[vidx] != 0)
+                    rollup_arms.iter().any(|&(agi, _, _)| pf_groups[usize::from(agi)].val_has_null[vidx] != 0)
                 };
                 if any_null {
                     val_nn_null_mask |= 1u8 << vidx;
@@ -276,16 +230,12 @@ pub(super) fn prepare_lc_run(
             }
         }
         if val_nn_null_mask != 0 {
-            let single_v = if val_nn_null_mask.count_ones() == 1 {
-                Some(val_nn_null_mask.trailing_zeros() as i32)
-            } else {
-                None
-            };
+            let single_v =
+                if val_nn_null_mask.count_ones() == 1 { Some(val_nn_null_mask.trailing_zeros() as i32) } else { None };
             let all_exact = single_v.is_some_and(|v| {
                 aggs.iter().all(|a| {
                     a.attno == LC_ATT_PF_VAL_BASE + v
-                        || (a.attno >= LC_ATT_PF_BIN_BASE + v * 32
-                            && a.attno < LC_ATT_PF_BIN_BASE + (v + 1) * 32)
+                        || (a.attno >= LC_ATT_PF_BIN_BASE + v * 32 && a.attno < LC_ATT_PF_BIN_BASE + (v + 1) * 32)
                         || a.attno == LC_ATT_ELEM_VAL_NN_BASE + v
                         || a.attno == LC_ATT_PF_FACT_COUNT
                         || a.attno == LC_ATT_PF_DISTINCT_MEMBER
@@ -315,9 +265,7 @@ pub(super) fn prepare_lc_run(
                     && if rollup_arms.is_empty() {
                         pf_groups[gi].has_bins[vidx] != 0
                     } else {
-                        rollup_arms
-                            .iter()
-                            .all(|&(agi, _, _)| pf_groups[usize::from(agi)].has_bins[vidx] != 0)
+                        rollup_arms.iter().all(|&(agi, _, _)| pf_groups[usize::from(agi)].has_bins[vidx] != 0)
                     };
                 if !bins_ok {
                     *inexact = true;
@@ -327,18 +275,7 @@ pub(super) fn prepare_lc_run(
             }
         }
     }
-    Some(LcRunSetup {
-        gi,
-        is_day,
-        t_lo,
-        t_hi,
-        rollup_arms,
-        aggs,
-        need_pf,
-        need_elem,
-        pf_str_mask,
-        val_nn_vidx,
-    })
+    Some(LcRunSetup { gi, is_day, t_lo, t_hi, rollup_arms, aggs, need_pf, need_elem, pf_str_mask, val_nn_vidx })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -579,10 +516,8 @@ pub(super) fn list_cube_dim_run(
             st.fallback = c"list cube dim join is unsupported".as_ptr();
             return Ok(false);
         }
-        let Some(dim_desc) = reader
-            .dim_descs()
-            .and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim))
-            .copied()
+        let Some(dim_desc) =
+            reader.dim_descs().and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim)).copied()
         else {
             st.inexact = true;
             st.fallback = c"list cube dim descriptor is missing".as_ptr();
@@ -594,16 +529,7 @@ pub(super) fn list_cube_dim_run(
             return Ok(false);
         }
         let Some(LcRunSetup {
-            gi,
-            t_lo,
-            t_hi,
-            rollup_arms,
-            aggs,
-            need_pf,
-            need_elem,
-            pf_str_mask,
-            val_nn_vidx,
-            ..
+            gi, t_lo, t_hi, rollup_arms, aggs, need_pf, need_elem, pf_str_mask, val_nn_vidx, ..
         }) = prepare_lc_run(sp, reader, w, &mut st.inexact, &mut st.fallback)
         else {
             return Ok(false);
@@ -651,13 +577,8 @@ pub(super) fn list_cube_dim_run(
                         let (dd, grp) = (&*st.dim_ext.derived, &*st.dim_ext.groups);
                         two_slot_op(dd.slot.cast(), -1, 0, 0)?;
                         for &inp in crate::guard::opt_slice(dd.inputs, dd.ninputs.max(0) as usize) {
-                            let (val, n) = raw_dim_to_datum(
-                                dim_desc.dim_kind,
-                                rv,
-                                inp.in_type,
-                                &dim_dict,
-                                &mut to_text,
-                            )?;
+                            let (val, n) =
+                                raw_dim_to_datum(dim_desc.dim_kind, rv, inp.in_type, &dim_dict, &mut to_text)?;
                             if !n {
                                 two_slot_op(dd.slot.cast(), inp.dim, 0, val as i64)?;
                             }
@@ -727,8 +648,7 @@ pub(super) fn list_cube_dim_run(
                             return Ok(false);
                         };
                         if let Some(pk) = pf_opt {
-                            let mut by_eval: HashMap<usize, Vec<SiftScopeListCubePfCell>> =
-                                HashMap::new();
+                            let mut by_eval: HashMap<usize, Vec<SiftScopeListCubePfCell>> = HashMap::new();
                             for dc in pk.cells {
                                 if dc.dim_idx == target_dim_idx {
                                     let eval_id = map_dim_val(&mut mapper, dc.dim_val)?;

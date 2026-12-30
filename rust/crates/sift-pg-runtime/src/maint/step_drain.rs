@@ -1,24 +1,17 @@
 use super::pace_crash::{
-    sift_maint_crash_clear_count, sift_maint_crash_quarantine_reason,
-    sift_maint_standby_blocks_tail, sift_maint_sync_standby_lag,
+    sift_maint_crash_clear_count, sift_maint_crash_quarantine_reason, sift_maint_standby_blocks_tail,
+    sift_maint_sync_standby_lag,
 };
-use super::pacer::{
-    sift_maint_worker_options, sift_pacer_cold_ready, sift_pacer_defer_db,
-    sift_pacer_note_lock_yield,
-};
-use super::runtime::{
-    RT, sift_maint_note_tail_deferred, sift_maint_skip, sift_maint_step_active, sift_maint_table,
-};
+use super::pacer::{sift_maint_worker_options, sift_pacer_cold_ready, sift_pacer_defer_db, sift_pacer_note_lock_yield};
+use super::runtime::{RT, sift_maint_note_tail_deferred, sift_maint_skip, sift_maint_step_active, sift_maint_table};
 use super::sched::{
-    host_lock_shared, host_max_derived_workers, host_unlock, sift_maint_release_pid,
-    sift_maint_step_interrupted,
+    host_lock_shared, host_max_derived_workers, host_unlock, sift_maint_release_pid, sift_maint_step_interrupted,
 };
 use super::{
-    B_BG_WORKER, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR,
-    SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP,
-    SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
-    SIFT_STANDBY_DEFER_LAG, fetch_shmem_ptrs, maintenance_reads, my_db_id, now_ts, pg_call,
-    sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
+    B_BG_WORKER, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR, SIFT_SKIP_CAP_REACHED,
+    SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED,
+    SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM, SIFT_STANDBY_DEFER_LAG, fetch_shmem_ptrs, maintenance_reads,
+    my_db_id, now_ts, pg_call, sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
 };
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_tier};
@@ -27,9 +20,9 @@ use crate::shm::maint::claim::sift_maint_complete;
 use crate::shm::maint::db::sift_maint_rel_held_locked;
 use crate::shm::maint::snapshot::{sift_maint_note_job_err, sift_maint_note_skip};
 use crate::shm::maint::types::{
-    CMaintClaim, CMaintHost, CMaintSlot, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH,
-    SIFT_MK_QUARANTINE_MARK, SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
-    SIFT_MSTEP_DONE, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE, SIFT_TIER_P0, SIFT_TIER_P2,
+    CMaintClaim, CMaintHost, CMaintSlot, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH, SIFT_MK_QUARANTINE_MARK,
+    SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE,
+    SIFT_TIER_P0, SIFT_TIER_P2,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -37,15 +30,14 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_maint::types::MAINT_SLOTS;
 use sift_pg_agg_plan_cold::plan::maint::entry::{
-    sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash,
-    sift_quarantine_mark,
+    sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash, sift_quarantine_mark,
 };
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_async_enabled;
 use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_maint_step_cap_yielded, sift_maint_step_lock_yielded, sift_rs_maint_classify_pg_error,
-    sift_rs_maint_step_cold_paced, sift_rs_maint_step_set_cap_yielded,
-    sift_rs_maint_step_set_cold_admitted, sift_rs_maint_step_set_lock_yielded,
-    sift_rs_maint_step_uses_row_excl, sift_rs_maint_step_watch_add, sift_rs_maint_step_watch_list,
+    sift_rs_maint_step_cold_paced, sift_rs_maint_step_set_cap_yielded, sift_rs_maint_step_set_cold_admitted,
+    sift_rs_maint_step_set_lock_yielded, sift_rs_maint_step_uses_row_excl, sift_rs_maint_step_watch_add,
+    sift_rs_maint_step_watch_list,
 };
 use sift_pg_base::guard;
 sift_pg_base::pg_backend_local! {
@@ -74,8 +66,7 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
         if sift_maint_step_lock_yielded() {
             return true;
         }
-        if maintenance_reads::config_reload_pending() != 0
-            && maintenance_reads::my_backend_type() as i64 == B_BG_WORKER
+        if maintenance_reads::config_reload_pending() != 0 && maintenance_reads::my_backend_type() as i64 == B_BG_WORKER
         {
             if maintenance_reads::is_in_parallel_mode() {
                 sift_maint_skip(SIFT_SKIP_PAUSED);
@@ -164,17 +155,7 @@ pub fn sift_maint_step_cap_yield() -> bool {
     };
     if waits {
         pg_call(|| unsafe {
-            pg::damage_or_log(
-                c"sift maint step yields to due P0 work".as_ptr(),
-                ptr::null(),
-                7,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            )
+            pg::damage_or_log(c"sift maint step yields to due P0 work".as_ptr(), ptr::null(), 7, 0, 0, 0, 0, 0, 0)
         });
         if !sift_maint_step_lock_yielded() {
             sift_maint_skip(SIFT_SKIP_CAP_REACHED);
@@ -191,10 +172,7 @@ pub fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int {
         SHARE_UPDATE_EXCLUSIVE_LOCK
     }
 }
-pub unsafe extern "C" fn sift_maint_relation_step(
-    rel: *mut sift_abi::HostRel,
-    claim: *const CMaintClaim,
-) -> u32 {
+pub unsafe extern "C" fn sift_maint_relation_step(rel: *mut sift_abi::HostRel, claim: *const CMaintClaim) -> u32 {
     unsafe {
         let c = *claim;
         if c.kind == SIFT_MK_QUARANTINE_MARK {
@@ -230,29 +208,23 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                     is_ok = pg::is_index(ops.cast(), rel)?;
                 }
                 if !is_ok {
-                    return Err(super::err_wrong_index(
-                        rel.cast(),
-                        "is not an index that is merged in the background",
-                    ));
+                    return Err(super::err_wrong_index(rel.cast(), "is not an index that is merged in the background"));
                 }
                 // SAFETY: `rel` is a valid open `Relation`; runs inside `PG_TRY`.
-                let major = sift_pg_base::pg::pg_try_call(|| {
-                    crate::crt::host::io_meta::sift_meta_peek_format(rel).major
-                })?;
+                let major =
+                    sift_pg_base::pg::pg_try_call(|| crate::crt::host::io_meta::sift_meta_peek_format(rel).major)?;
                 if u32::from(major) == SIFT_FORMAT_MAJOR {
                     out = sift_mops_f1_step(ops.cast(), rel);
                 }
                 return Ok(());
             }
-            let derived =
-                sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32);
+            let derived = sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32);
             out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
                 pg::derived_reclaim(rel.cast(), crate::ffi_ptr(claim))? as u32
             } else {
                 // SAFETY: `rel` and `claim` are valid; runs inside `PG_TRY`.
-                sift_pg_base::pg::pg_try_call(|| {
-                    crate::crt::host::io_meta::sift_maint_storage_step(rel, claim.cast())
-                })? as u32
+                sift_pg_base::pg::pg_try_call(|| crate::crt::host::io_meta::sift_maint_storage_step(rel, claim.cast()))?
+                    as u32
             };
             Ok(())
         });
@@ -260,8 +232,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
     }
 }
 fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
-    let (ok, heap) =
-        pg::index_get_relation(i64::from(sift_maint_step_lock(c.kind, c.part_id)), c.rel)?;
+    let (ok, heap) = pg::index_get_relation(i64::from(sift_maint_step_lock(c.kind, c.part_id)), c.rel)?;
     if ok {
         sift_maint_step_watch_rel(heap);
         sift_maint_step_watch_rel(c.rel);
@@ -308,11 +279,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                 let wal0 = wal_bytes_now();
                 step = pg::derived_step(c.rel)? as u32;
                 let yielded = sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded();
-                pg::elog_2_5_2(
-                    i64::from(yielded),
-                    u64::from(c.rel),
-                    wal_bytes_now().saturating_sub(wal0),
-                )?;
+                pg::elog_2_5_2(i64::from(yielded), u64::from(c.rel), wal_bytes_now().saturating_sub(wal0))?;
                 pg::pop_active_snapshot()?;
                 pg::commit_transaction()?;
                 return Ok(());
@@ -329,9 +296,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                 return Ok(());
             }
             // SAFETY: `try_relation_open` may throw on syscache error; wrapped in `pg_try_call`.
-            let rel = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_base::pg::externs::try_relation_open(c.rel, 0)
-            })?;
+            let rel = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::try_relation_open(c.rel, 0))?;
             if !rel.is_null() {
                 let pushed = c.kind != SIFT_MK_QUARANTINE_MARK;
                 if pushed {
@@ -345,10 +310,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                     pg::pop_active_snapshot()?;
                 }
                 // SAFETY: `rel` was opened above with `NoLock` (0).
-                sift_pg_base::pg::externs::relation_close(
-                    rel,
-                    sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
-                );
+                sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
             }
             pg::commit_transaction()
         });
@@ -358,11 +320,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
         step
     }
 }
-pub unsafe fn sift_maint_classify_error(
-    err: *const c_void,
-    skip_out: *mut u32,
-    step_out: *mut u32,
-) -> bool {
+pub unsafe fn sift_maint_classify_error(err: *const c_void, skip_out: *mut u32, step_out: *mut u32) -> bool {
     unsafe {
         if err.is_null() {
             return false;
@@ -394,11 +352,7 @@ pub unsafe fn sift_maint_handle_step_error(
         }
         if was_stepping {
             let (sqlstate, msg, det) = maintenance_reads::sqlerrcode(err);
-            let detail = if !det.is_null() && *det != 0 {
-                det
-            } else {
-                msg
-            };
+            let detail = if !det.is_null() && *det != 0 { det } else { msg };
             let c = &*claim;
             sift_maint_note_skip(m, claim, pid, SIFT_SKIP_ERROR, sqlstate);
             sift_maint_note_job_err(m, c.db, c.rel, c.kind, sqlstate, detail);
@@ -419,11 +373,8 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
         pg::start_xact_cmd()?;
         if lock_claim_relations(&c)? {
             // SAFETY: `try_relation_open` may throw on syscache error; wrapped in `pg_try_call`.
-            let rel = unsafe {
-                sift_pg_base::pg::pg_try_call(|| {
-                    sift_pg_base::pg::externs::try_relation_open(c.rel, 0)
-                })
-            }?;
+            let rel =
+                unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::try_relation_open(c.rel, 0)) }?;
             if !rel.is_null() {
                 // SAFETY: `rel` and `err` are valid; runs inside `PG_TRY`.
                 unsafe {
@@ -432,12 +383,7 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
                     })
                 }?;
                 // SAFETY: `rel` was opened above with `NoLock` (0).
-                unsafe {
-                    sift_pg_base::pg::externs::relation_close(
-                        rel,
-                        sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
-                    )
-                };
+                unsafe { sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()) };
             }
         }
         unsafe { pg::commit_transaction() }

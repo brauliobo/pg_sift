@@ -1,23 +1,16 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes_ext};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::consts::{
-    F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, SVD_ARITH, SVD_NUM_EXPR,
-};
+use crate::plan::consts::{F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, SVD_ARITH, SVD_NUM_EXPR};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_SUM};
 use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_SUM_DISTINCT};
-use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
-};
+use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::ext::{
-    murmurhash64, scatter_masked_slice, val_cache_must_freeze, val_cache_should_disable,
-};
+use sift_agg_vexpr::ext::{murmurhash64, scatter_masked_slice, val_cache_must_freeze, val_cache_should_disable};
 use sift_agg_vexpr::{
-    VAL_CACHE_INIT_CAP, VAL_CACHE_MAX_BYTES, VAL_CACHE_MAX_CAP, VAL_CACHE_MAX_ENTRIES,
-    VAL_CACHE_MAX_KEY_LEN,
+    VAL_CACHE_INIT_CAP, VAL_CACHE_MAX_BYTES, VAL_CACHE_MAX_CAP, VAL_CACHE_MAX_ENTRIES, VAL_CACHE_MAX_KEY_LEN,
 };
 use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
 pub use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
@@ -29,18 +22,13 @@ use sift_pg_agg_exec::consts::{
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const SIFT_VAL_CACHE_MAX_CAP: u32 = VAL_CACHE_MAX_CAP as u32;
 pub fn sift_agg_jsonb_number_cast(funcid: u32) -> bool {
-    matches!(
-        funcid,
-        F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB | F_FLOAT8_JSONB
-    )
+    matches!(funcid, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB | F_FLOAT8_JSONB)
 }
 pub unsafe extern "C" fn sift_agg_derive_vec_typed(d: *const CSiftAggDerive) -> bool {
     let kind = unsafe { (*d).kind };
     kind != SVD_NUM_EXPR && kind != SVD_ARITH
 }
-pub unsafe fn sift_rs_has_float_sum_avg_native(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> bool {
+pub unsafe fn sift_rs_has_float_sum_avg_native(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
     unsafe {
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr) = (
@@ -63,9 +51,7 @@ pub unsafe fn sift_rs_has_float_sum_avg_native(
                 SAGG_AVG_DISTINCT => SAGG_AVG,
                 k => k,
             };
-            if (base_kind == SAGG_SUM || base_kind == SAGG_AVG)
-                && (typid == FLOAT4OID || typid == FLOAT8OID)
-            {
+            if (base_kind == SAGG_SUM || base_kind == SAGG_AVG) && (typid == FLOAT4OID || typid == FLOAT8OID) {
                 return true;
             }
         }
@@ -77,10 +63,7 @@ pub fn sift_rs_coal_can_put_vec(res_native: bool, restype: u32, v: &CSiftVec) ->
         return false;
     }
     if res_native {
-        matches!(
-            v.r#type,
-            SVEC_STRVIEW | SVEC_DICT32 | SVEC_F64 | SVEC_I64 | SVEC_I32 | SVEC_BOOL | SVEC_DATUM
-        )
+        matches!(v.r#type, SVEC_STRVIEW | SVEC_DICT32 | SVEC_F64 | SVEC_I64 | SVEC_I32 | SVEC_BOOL | SVEC_DATUM)
     } else {
         v.r#type == SVEC_DATUM && v.typid == restype
     }
@@ -108,12 +91,7 @@ unsafe fn scatter_vec<S: Copy, D>(
     };
     scatter_masked_slice(s, d, base_r, take, conv);
 }
-pub unsafe fn sift_rs_coal_put_vec_native(
-    sv: *const CSiftVec,
-    take: u64,
-    w: u16,
-    out_data: *mut sift_abi::PgNode,
-) {
+pub unsafe fn sift_rs_coal_put_vec_native(sv: *const CSiftVec, take: u64, w: u16, out_data: *mut sift_abi::PgNode) {
     if take == 0 {
         return;
     }
@@ -125,9 +103,7 @@ pub unsafe fn sift_rs_coal_put_vec_native(
             SVEC_STRVIEW => scatter_vec::<CSiftStrView, _>(v, out_data, base_r, need, take, |x| x),
             SVEC_DICT32 => {
                 let d = &*v.dict.cast::<CSiftGranuleDict>();
-                scatter_vec::<u32, CSiftStrView>(v, out_data, base_r, need, take, |code| {
-                    make_strview(d.value(code))
-                });
+                scatter_vec::<u32, CSiftStrView>(v, out_data, base_r, need, take, |code| make_strview(d.value(code)));
             }
             SVEC_F64 => scatter_vec::<f64, f64>(v, out_data, base_r, need, take, |x| x),
             SVEC_I32 => scatter_vec::<i32, i64>(v, out_data, base_r, need, take, i64::from),
@@ -203,11 +179,7 @@ pub unsafe fn sift_rs_val_cache_extract_text(
         };
         *ptr_out = bytes.as_ptr();
         *len_out = bytes.len() as u32;
-        if bytes.len() <= VAL_CACHE_MAX_KEY_LEN {
-            2
-        } else {
-            1
-        }
+        if bytes.len() <= VAL_CACHE_MAX_KEY_LEN { 2 } else { 1 }
     }
 }
 pub unsafe fn sift_rs_val_cache_lookup(
@@ -223,11 +195,7 @@ pub unsafe fn sift_rs_val_cache_lookup(
         let (c, slots, key_bytes) = {
             let c = &mut *vc;
             let sl = opt_slice(c.slots, c.cap as usize);
-            let kb = if c.is_text {
-                opt_slice(sptr, slen as usize)
-            } else {
-                &[]
-            };
+            let kb = if c.is_text { opt_slice(sptr, slen as usize) } else { &[] };
             (c, sl, kb)
         };
         let mask = slots.len() - 1;
@@ -281,10 +249,8 @@ pub unsafe fn sift_rs_val_cache_prepare_insert(
                 return SiftStatus::ErrOom;
             }
             let new_slots_ptr = raw.cast::<CSiftValSlot>();
-            let (old_slots, new_slots) = (
-                opt_slice(c.slots, c.cap as usize),
-                opt_slice_mut(new_slots_ptr, new_cap as usize),
-            );
+            let (old_slots, new_slots) =
+                (opt_slice(c.slots, c.cap as usize), opt_slice_mut(new_slots_ptr, new_cap as usize));
             let mask = new_slots.len() - 1;
             for &old in old_slots {
                 if old.hash == 0 {
@@ -305,15 +271,11 @@ pub unsafe fn sift_rs_val_cache_prepare_insert(
         let mut extra = 0usize;
         if c.is_text {
             let alloc_len = slen as usize + 1;
-            let copy =
-                sift_host_alloc(c.cache_cx, ptr::null_mut(), alloc_len, 1, false, err).cast::<u8>();
+            let copy = sift_host_alloc(c.cache_cx, ptr::null_mut(), alloc_len, 1, false, err).cast::<u8>();
             if copy.is_null() {
                 return SiftStatus::ErrOom;
             }
-            let (src_b, dst_b) = (
-                opt_slice(sptr, slen as usize),
-                opt_slice_mut(copy, alloc_len),
-            );
+            let (src_b, dst_b) = (opt_slice(sptr, slen as usize), opt_slice_mut(copy, alloc_len));
             dst_b[..src_b.len()].copy_from_slice(src_b);
             dst_b[src_b.len()] = 0;
             kcopy = copy.cast_const();
@@ -337,16 +299,7 @@ pub struct SiftRsValCacheFinishInsertArgs {
     pub extra: usize,
 }
 pub unsafe fn sift_rs_val_cache_finish_insert(
-    SiftRsValCacheFinishInsertArgs {
-        vc,
-        hash,
-        ikey,
-        kcopy,
-        slen,
-        val,
-        isnull,
-        extra,
-    }: SiftRsValCacheFinishInsertArgs,
+    SiftRsValCacheFinishInsertArgs { vc, hash, ikey, kcopy, slen, val, isnull, extra }: SiftRsValCacheFinishInsertArgs,
 ) {
     let (c, slots) = unsafe {
         let c = &mut *vc;
@@ -358,29 +311,17 @@ pub unsafe fn sift_rs_val_cache_finish_insert(
     while slots[idx].hash != 0 {
         idx = (idx + 1) & mask;
     }
-    slots[idx] = CSiftValSlot {
-        hash,
-        ikey,
-        sptr: kcopy,
-        slen,
-        isnull,
-        val,
-    };
+    slots[idx] = CSiftValSlot { hash, ikey, sptr: kcopy, slen, isnull, val };
     c.n_entries += 1;
     c.mem_bytes += extra;
-    c.frozen =
-        (c.n_entries as usize) >= VAL_CACHE_MAX_ENTRIES || c.mem_bytes >= VAL_CACHE_MAX_BYTES;
+    c.frozen = (c.n_entries as usize) >= VAL_CACHE_MAX_ENTRIES || c.mem_bytes >= VAL_CACHE_MAX_BYTES;
 }
 pub fn sift_rs_val_cache_note_frozen_miss(c: &mut CSiftValCache) {
     if val_cache_should_disable(c.probes, c.hits) {
         c.disabled = true;
     }
 }
-pub unsafe fn sift_rs_val_cache_init_fields(
-    c: &mut CSiftValCache,
-    slots: *mut CSiftValSlot,
-    is_text: bool,
-) {
+pub unsafe fn sift_rs_val_cache_init_fields(c: &mut CSiftValCache, slots: *mut CSiftValSlot, is_text: bool) {
     c.slots = slots;
     c.cap = VAL_CACHE_INIT_CAP as u32;
     c.n_entries = 0;

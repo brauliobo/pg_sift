@@ -21,15 +21,14 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 
 use crate::hooks::{sift_agg_join_has_custom_path, sift_explain_index};
 use crate::plan::abi::rewrite::{
-    AGG_HASHED, AGG_PLAIN, AGG_SORTED, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO,
-    PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS,
-    REWRITE_TAG_AGG_PATH as TAG_AGG_PATH, REWRITE_TAG_AGGREF as TAG_AGGREF,
-    REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
+    AGG_HASHED, AGG_PLAIN, AGG_SORTED, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO, PVC_INCLUDE_AGGREGATES,
+    PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS, REWRITE_TAG_AGG_PATH as TAG_AGG_PATH,
+    REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
     REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR, TAG_GROUP_PATH, TAG_GSETS_PATH,
 };
 use crate::plan::bridge::pg::{
-    bms_add_member, bms_is_empty, bms_is_member, copy_object, expr_kids, lappend, lappend_oid,
-    list_first, list_nth, pg_equal, run_pg, tag_of, tlist_add,
+    bms_add_member, bms_is_empty, bms_is_member, copy_object, expr_kids, lappend, lappend_oid, list_first, list_nth,
+    pg_equal, run_pg, tag_of, tlist_add,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
@@ -59,15 +58,7 @@ pub fn make_path_impl(
     Ok(cp)
 }
 
-fn path_build_ext(
-    _op: u32,
-    a: u64,
-    b: u64,
-    c: u64,
-    d: i32,
-    in_u64: &[u64],
-    _i: &[i32],
-) -> Result<[u64; 4], SiftError> {
+fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: &[i32]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let a_p = crate::pg::node_ptr(a);
     let b_p = crate::pg::node_ptr(b);
@@ -94,13 +85,8 @@ fn path_build_ext(
         }
         2 => out[0] = catalog::compare_total(a_p, b_p)?,
         3 => {
-            out[0] = (catalog::sort_path(
-                a_p,
-                b_p,
-                c_p,
-                crate::pg::node_ptr(in_u64[0]),
-                (-1.0f64).to_bits(),
-            )?) as usize as u64
+            out[0] = (catalog::sort_path(a_p, b_p, c_p, crate::pg::node_ptr(in_u64[0]), (-1.0f64).to_bits())?) as usize
+                as u64
         }
         4 => {
             let g2 = nodes::path_children(c_p.cast());
@@ -116,17 +102,10 @@ fn path_build_ext(
             let target = crate::pg::node_ptr(in_u64[3]);
             let out_tgt = crate::pg::node_ptr(nodes::relation_target(b_p)[0]);
             if pp != 0 {
-                set::path_parent(
-                    fresh,
-                    b_p,
-                    crate::plan::host::client::fd_get(c_p, fields::FD_PATH_PATHTARGET),
-                );
+                set::path_parent(fresh, b_p, crate::plan::host::client::fd_get(c_p, fields::FD_PATH_PATHTARGET));
                 out[0] = catalog::project_path(a_p, b, fresh, target)?;
             } else if target != out_tgt
-                && !pg_equal(
-                    (read::target_exprs(target)).cast(),
-                    (read::target_exprs(out_tgt)).cast(),
-                )?
+                && !pg_equal((read::target_exprs(target)).cast(), (read::target_exprs(out_tgt)).cast())?
             {
                 out[0] = catalog::project_path(a_p, b, fresh, target)?;
             } else {
@@ -154,10 +133,7 @@ fn path_build_ext(
     Ok(out)
 }
 
-pub fn collect_params_impl(
-    n: *mut sift_abi::PgNode,
-    out: &mut *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn collect_params_impl(n: *mut sift_abi::PgNode, out: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if n.is_null() || tag_of(n) == TAG_SUBPLAN {
         return Ok(());
     }
@@ -171,20 +147,10 @@ pub fn collect_params_impl(
     Ok(())
 }
 
-pub fn spec_collect_params_impl(
-    spec: *const CSiftAggSpec,
-    out: &mut *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn spec_collect_params_impl(spec: *const CSiftAggSpec, out: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
     // SAFETY: `spec` is valid.
     let sp = unsafe { &*spec };
-    for n in [
-        sp.indexqual,
-        sp.vqual,
-        sp.filter,
-        sp.topk_count,
-        sp.prune_array,
-        sp.skip,
-    ] {
+    for n in [sp.indexqual, sp.vqual, sp.filter, sp.topk_count, sp.prune_array, sp.skip] {
         collect_params_impl(n.cast(), out)?;
     }
     let mut r = sp.route;
@@ -193,9 +159,7 @@ pub fn spec_collect_params_impl(
         collect_params_impl(crate::pg::node_ptr(ri[1]), out)?;
         r = crate::pg::node_ptr(ri[0]).cast();
     }
-    for item in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sp.pgexpr.cast()) }
-    {
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sp.pgexpr.cast()) } {
         collect_params_impl(list_first(item)?.cast(), out)?;
     }
     if sp.ext.is_null() {
@@ -206,22 +170,15 @@ pub fn spec_collect_params_impl(
     for n in [x.r#where, x.heap_where, x.jexpr] {
         collect_params_impl(n.cast(), out)?;
     }
-    for tq in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(x.test_quals.cast()) }
-    {
-        for q in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tq.cast()) }.take(4)
-        {
+    for tq in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(x.test_quals.cast()) } {
+        for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tq.cast()) }.take(4) {
             collect_params_impl(q, out)?;
         }
     }
     Ok(())
 }
 
-fn renumber_aggs_walk(
-    n: *mut sift_abi::PgNode,
-    seen: &mut Vec<*mut sift_abi::PgNode>,
-) -> Result<(), SiftError> {
+fn renumber_aggs_walk(n: *mut sift_abi::PgNode, seen: &mut Vec<*mut sift_abi::PgNode>) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
@@ -263,9 +220,7 @@ pub fn postgres_path_for(
     let p4 = nodes::planner_global(root.cast());
     let parse = crate::pg::node_ptr(p0[0]);
     let q1 = nodes::grouping(parse);
-    let hashed = p0[2] != 0
-        && (p4[0] >> 32) as i32 == 0
-        && catalog::group_hashable(crate::pg::node_ptr(p0[2]))? != 0;
+    let hashed = p0[2] != 0 && (p4[0] >> 32) as i32 == 0 && catalog::group_hashable(crate::pg::node_ptr(p0[2]))? != 0;
     let strategy = if hashed {
         AGG_HASHED
     } else if q1[0] != 0 {
@@ -294,12 +249,7 @@ pub fn postgres_path_for(
     let mut in_p = if serial_only {
         let host = PtRestHost::new(&path_build_ext);
         let mut res = [0u64; 2];
-        run_plan_tail_entry(
-            32,
-            &host,
-            &[ir1[3] as usize as u64, ir1[2] as usize as u64],
-            &mut res,
-        )?;
+        run_plan_tail_entry(32, &host, &[ir1[3] as usize as u64, ir1[2] as usize as u64], &mut res)?;
         crate::pg::node_ptr(res[0])
     } else {
         ir1[3]
@@ -315,9 +265,7 @@ pub fn postgres_path_for(
     renumber_aggs_walk(crate::pg::node_ptr(tex), &mut seen)?;
     renumber_aggs_walk(agg_having, &mut seen)?;
     let gpks = read::planner_group_keys(root).cast::<c_void>();
-    if !hashed
-        && catalog::pathkeys_contained((gpks) as usize as u64, read::path_keys(in_p).cast())? == 0
-    {
+    if !hashed && catalog::pathkeys_contained((gpks) as usize as u64, read::path_keys(in_p).cast())? == 0 {
         in_p = catalog::sort_path(root, input_rel, in_p, gpks.cast(), (-1.0f64).to_bits())?;
     }
     let _ = catalog::cost_target(root, agg_target)?;
@@ -343,10 +291,7 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<*mut sift_abi::PgNode
     if tf != 0.0
         || q2[2] != 0
         || q2[3] != 0
-        || invoke::bool_ptr(
-            sift_cte_join_needs_deferred_fence as *mut sift_abi::PgNode,
-            root.cast(),
-        )? != 0
+        || invoke::bool_ptr(sift_cte_join_needs_deferred_fence as *mut sift_abi::PgNode, root.cast())? != 0
     {
         return Ok(ptr::null_mut());
     }
@@ -381,22 +326,14 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<*mut sift_abi::PgNode
     Ok(crate::plan::host::pg::make_or_copy(k, best.cast())?)
 }
 
-pub fn price_distinct_sorts_impl(
-    root: *mut sift_abi::PgNode,
-    out_rel: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn price_distinct_sorts_impl(root: *mut sift_abi::PgNode, out_rel: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if (nodes::planner_global(root.cast())[0] >> 32) as i32 == 0 {
         return Ok(());
     }
     let pl = read::relopt_pathlist(out_rel).cast::<c_void>();
     let host = PtRestHost::new(&path_build_ext);
     let mut out = [0u64; 2];
-    run_plan_tail_entry(
-        34,
-        &host,
-        &[(root) as usize as u64, (pl) as usize as u64],
-        &mut out,
-    )?;
+    run_plan_tail_entry(34, &host, &[(root) as usize as u64, (pl) as usize as u64], &mut out)?;
     if out[0] != 0 {
         let _ = crate::plan::host::pg::sort_paths(pl.cast())?;
     }
@@ -405,43 +342,26 @@ pub fn price_distinct_sorts_impl(
 
 // ---- Exported C-ABI entrypoints ----
 
-pub unsafe extern "C" fn sift_agg_explain_index(
-    es: *mut sift_abi::PgExplainState,
-    relid: u32,
-    is_table: bool,
-) {
+pub unsafe extern "C" fn sift_agg_explain_index(es: *mut sift_abi::PgExplainState, relid: u32, is_table: bool) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
-            let lbl = if is_table {
-                b"Table\0".as_slice()
-            } else {
-                b"Index\0".as_slice()
-            };
+            let lbl = if is_table { b"Table\0".as_slice() } else { b"Index\0".as_slice() };
             let rnm = crate::pg::node_ptr(catalog::relation_name(u64::from(relid))?.0);
             let _ = catalog::explain_text(lbl.as_ptr() as *mut sift_abi::PgNode, rnm, es.cast())?;
             if !is_table {
-                let _ = invoke::void_ptr_u32(
-                    sift_explain_index as *mut sift_abi::PgNode,
-                    es.cast(),
-                    u64::from(relid),
-                )?;
+                let _ = invoke::void_ptr_u32(sift_explain_index as *mut sift_abi::PgNode, es.cast(), u64::from(relid))?;
             }
             Ok(())
         });
     }
 }
 
-pub unsafe extern "C" fn sift_agg_explain_count(
-    es: *mut sift_abi::PgExplainState,
-    label: *const c_char,
-    value: i64,
-) {
+pub unsafe extern "C" fn sift_agg_explain_count(es: *mut sift_abi::PgExplainState, label: *const c_char, value: i64) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
-            let _ =
-                catalog::explain_integer(label as *mut sift_abi::PgNode, value as u64, es.cast())?;
+            let _ = catalog::explain_integer(label as *mut sift_abi::PgNode, value as u64, es.cast())?;
             Ok(())
         });
     }
@@ -555,10 +475,7 @@ pub unsafe extern "C" fn sift_agg_collect_params(n: *mut c_void, out: *mut *mut 
     }
 }
 
-pub unsafe extern "C" fn sift_agg_spec_collect_params(
-    spec: *const CSiftAggSpec,
-    out: *mut *mut c_void,
-) {
+pub unsafe extern "C" fn sift_agg_spec_collect_params(spec: *const CSiftAggSpec, out: *mut *mut c_void) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
@@ -586,11 +503,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
             let b2 = nodes::path_children(best.cast());
             set::plan_output(cs, tlist.cast(), ptr::null_mut());
             set::scan_flags(cs, b2[3], (b0[0] >> 17) & 1);
-            set::scan_output(
-                cs,
-                list_nth(crate::pg::node_ptr(b2[2]), 1)? as usize as u64,
-                b2[2],
-            );
+            set::scan_output(cs, list_nth(crate::pg::node_ptr(b2[2]), 1)? as usize as u64, b2[2]);
             let mut ce = ptr::null_mut::<sift_abi::PgNode>();
             collect_params_impl((exprs.cast_mut()).cast(), &mut *(&raw mut ce).cast())?;
             set::scan_exprs(cs, ce.cast());
@@ -602,36 +515,22 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
     }
 }
 
-pub unsafe extern "C" fn sift_agg_scan_tlist(
-    exprs: *const PgList,
-    relid: u32,
-    extra: c_int,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, extra: c_int) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
             let fl = PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS;
             let vs = throwing::var_clause(exprs as *mut sift_abi::PgNode, fl as u64)?;
-            let (mut tlist, mut seen_vars) = (
-                ptr::null_mut::<PgList>(),
-                ptr::null_mut::<sift_abi::PgNode>(),
-            );
+            let (mut tlist, mut seen_vars) = (ptr::null_mut::<PgList>(), ptr::null_mut::<sift_abi::PgNode>());
             for &n in leaf::p_list_slice(vs) {
                 let t = tag_of(n);
                 let is_var = t == TAG_VAR && {
                     let v0 = nodes::var(n);
                     (v0[0] as u32) == relid && (v0[2] as u32) == 0
                 };
-                let plain_var = is_var
-                    && bms_is_empty(crate::plan::host::client::fd_get(
-                        n,
-                        fields::FD_VAR_VARNULLINGRELS,
-                    ));
-                let bit = if plain_var {
-                    (read::var_attno(n) as i64 as i32) - FIRST_LOW_INVALID_HEAP_ATTNO
-                } else {
-                    0
-                };
+                let plain_var =
+                    is_var && bms_is_empty(crate::plan::host::client::fd_get(n, fields::FD_VAR_VARNULLINGRELS));
+                let bit = if plain_var { (read::var_attno(n) as i64 as i32) - FIRST_LOW_INVALID_HEAP_ATTNO } else { 0 };
                 if !is_var && (extra == 0 || sift_pg_sys::pg_node_tag(n.cast()) != extra) {
                     return Ok(ptr::null_mut());
                 }
@@ -661,16 +560,8 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
-            (postgres_path_for(
-                root.cast(),
-                input_rel.cast(),
-                out.cast(),
-                target.cast(),
-                having.cast(),
-                groups,
-                false,
-            ))
-            .map(|p| p.cast())
+            (postgres_path_for(root.cast(), input_rel.cast(), out.cast(), target.cast(), having.cast(), groups, false))
+                .map(|p| p.cast())
         })
     }
 }
@@ -685,24 +576,11 @@ pub unsafe fn sift_agg_postgres_serial_path(
 ) -> *mut sift_abi::PgNode {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
-        run_pg(ptr::null_mut(), || {
-            postgres_path_for(
-                root.cast(),
-                input_rel.cast(),
-                out,
-                target,
-                having,
-                groups,
-                true,
-            )
-        })
+        run_pg(ptr::null_mut(), || postgres_path_for(root.cast(), input_rel.cast(), out, target, having, groups, true))
     }
 }
 
-pub unsafe fn sift_agg_price_distinct_sorts(
-    root: *mut sift_abi::HostPlannerInfo,
-    out: *mut sift_abi::PgNode,
-) {
+pub unsafe fn sift_agg_price_distinct_sorts(root: *mut sift_abi::HostPlannerInfo, out: *mut sift_abi::PgNode) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || price_distinct_sorts_impl(root.cast(), out)) };
 }

@@ -43,21 +43,14 @@ impl WalSenderSample {
     pub(crate) const fn is_active_physical(&self) -> bool {
         self.pid != 0
             && matches!(self.kind, ReplicationKind::Physical)
-            && matches!(
-                self.state,
-                WalSenderState::Catchup | WalSenderState::Streaming
-            )
+            && matches!(self.state, WalSenderState::Catchup | WalSenderState::Streaming)
     }
 
     /// True if this sender actually replays WAL rather than being a receive-only
     /// `pg_receivewal` stream (`apply == 0 && max(write, flush) != 0`).
     #[inline]
     pub(crate) const fn replays_wal(&self) -> bool {
-        let received = if self.write_lsn > self.flush_lsn {
-            self.write_lsn
-        } else {
-            self.flush_lsn
-        };
+        let received = if self.write_lsn > self.flush_lsn { self.write_lsn } else { self.flush_lsn };
         !(self.apply_lsn == 0 && received != 0)
     }
 }
@@ -73,11 +66,7 @@ pub struct StandbyStatus {
 }
 
 /// Evaluate physical standby senders against primary `insert_lsn` (`standby_scan`).
-pub fn evaluate_senders(
-    insert_lsn: u64,
-    senders: &[WalSenderSample],
-    sync_only: bool,
-) -> StandbyStatus {
+pub fn evaluate_senders(insert_lsn: u64, senders: &[WalSenderSample], sync_only: bool) -> StandbyStatus {
     let mut active_replaying = 0usize;
     let mut max_lag_bytes = 0u64;
     let mut replay_floor_lsn = u64::MAX;

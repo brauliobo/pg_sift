@@ -17,17 +17,14 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::test::srf_put;
     pub(crate) use crate::crt::test::tuple_row;
     pub(crate) use crate::crt::verify::{sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans};
-    pub(crate) use crate::f1::consts::{
-        SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD,
-    };
+    pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::f1::lane::ops::{lane_hdr_ptr, lane_read_locked_rs};
     pub(crate) use crate::f1::store::freelist_ops::{sift_rs_f1_alloc_extent, sift_rs_f1_recycle};
     pub(crate) use crate::f1::store::host::{
-        CSiftXlog, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
-        PG_ROW_EXCLUSIVE_LOCK, ReadBufOpArgs, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO,
-        SIFT_PT_DATA, SIFT_PT_SEGHEADER, UnlockReleaseBuffer, bms_free, check_page_rs, lock_page,
-        page_init_img, page_set_used, raise_damage_index, read_buf_op, rel_name_string,
-        rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
+        CSiftXlog, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK,
+        ReadBufOpArgs, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, UnlockReleaseBuffer,
+        bms_free, check_page_rs, lock_page, page_init_img, page_set_used, raise_damage_index, read_buf_op,
+        rel_name_string, rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
         CSiftDirChange, dir_read_rs, dir_update_rs, sift_dir_free, sift_store_space_exclusive,
@@ -44,9 +41,7 @@ pub(super) mod prelude {
     pub(crate) use core::sync::atomic::Ordering;
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
-    pub(crate) use sift_f1_store::dir_substrate::wire::{
-        SIFT_FORMAT_MAJOR, SIFT_MAGIC, SiftSegKind,
-    };
+    pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SIFT_MAGIC, SiftSegKind};
     pub(crate) use std::ffi::CString;
 }
 pub(super) use crate::abi::consts::{
@@ -54,9 +49,7 @@ pub(super) use crate::abi::consts::{
 };
 use crate::crt::test::TestRelation;
 use crate::crt::test::f1_store::prelude::*;
-pub(crate) use crate::crt::test::f1_store_ops::{
-    alloc_many_rs, dispatch, seg_drop_rs, seg_write_rs, sweep_rs,
-};
+pub(crate) use crate::crt::test::f1_store_ops::{alloc_many_rs, dispatch, seg_drop_rs, seg_write_rs, sweep_rs};
 use sift_pg_base::pg_leaf;
 pub(super) const MAX_RANDOM_PIECE: usize = 3 * SIFT_PAGE_PAYLOAD;
 pub(super) use crate::abi::consts::SIFT_WRITE_SHARED;
@@ -107,25 +100,16 @@ pub(crate) fn read_buf_mode_ct(
     })
 }
 pub(crate) fn wt_open_ct(rel: *mut sift_abi::HostRel, mode: u32) -> CtResult<*mut c_void> {
-    let a = unsafe {
-        pg_leaf!(crate::f1::store::host::StoreLock; n0: 11, n1: mode, p0: rel).try_run()?
-    };
+    let a = unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 11, n1: mode, p0: rel).try_run()? };
     Ok(a.p1)
 }
 pub(crate) fn wt_finish_ct(wt: *mut c_void) -> CtResult<()> {
     unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 9, p0: wt).try_call() }
 }
-fn open_checked(
-    relid: u32,
-    mode: i64,
-    want: Option<&str>,
-    allow_table: bool,
-) -> CtResult<*mut c_void> {
+fn open_checked(relid: u32, mode: i64, want: Option<&str>, allow_table: bool) -> CtResult<*mut c_void> {
     let cw = want.map(|s| CString::new(s).unwrap_or_default());
     let mut a = pg_leaf!(TestRelation; n1: relid, n0: 0, i0: mode, b0: true);
-    a.p1 = cw
-        .as_ref()
-        .map_or(ptr::null_mut(), |c| crate::ffi_ptr(c.as_ptr()));
+    a.p1 = cw.as_ref().map_or(ptr::null_mut(), |c| crate::ffi_ptr(c.as_ptr()));
     unsafe { a.try_call()? };
     let ok = a.n2 == RELKIND_INDEX || (allow_table && a.n2 == RELKIND_RELATION);
     if !ok {
@@ -155,11 +139,7 @@ pub unsafe extern "C" fn sift_test_open_index_am(
     want: *const c_char,
 ) -> *mut sift_abi::HostRel {
     unsafe {
-        let w = if want.is_null() {
-            None
-        } else {
-            Some(CStr::from_ptr(want).to_string_lossy().into_owned())
-        };
+        let w = if want.is_null() { None } else { Some(CStr::from_ptr(want).to_string_lossy().into_owned()) };
         pg_global::result_out(ptr::null_mut(), |out| {
             *out = open_index(relid, i64::from(mode), w.as_deref())?.cast();
             Ok(())
@@ -192,12 +172,7 @@ pub(super) fn next_piece(rng: &mut u64, piece: u32, left: u64) -> u32 {
     let len = if piece > 0 {
         u64::from(piece)
     } else {
-        1 + (r >> 8)
-            % if (r & 3) == 0 {
-                MAX_RANDOM_PIECE as u64
-            } else {
-                300
-            }
+        1 + (r >> 8) % if (r & 3) == 0 { MAX_RANDOM_PIECE as u64 } else { 300 }
     };
     len.min(left) as u32
 }
@@ -238,19 +213,13 @@ pub(crate) fn write_test_segment_rs(
             unsafe { pg_leaf!(TestRelation; n1: align, n0: 6, p0: sw).try_call()? };
             unsafe { ta.try_call()? };
             if ta.u0 != want {
-                return Err(ct_err(&format!(
-                    "alignment to {align} put the stream at {}, expected {want}",
-                    ta.u0
-                )));
+                return Err(ct_err(&format!("alignment to {align} put the stream at {}, expected {want}", ta.u0)));
             }
         }
         if seed != 0 {
             fill_pattern(seed, k, &mut buf[..len as usize]);
         }
-        unsafe {
-            pg_leaf!(TestRelation; n0: 7, p1: buf.as_mut_ptr(), p0: sw, u0: u64::from(len))
-                .try_call()?
-        };
+        unsafe { pg_leaf!(TestRelation; n0: 7, p1: buf.as_mut_ptr(), p0: sw, u0: u64::from(len)).try_call()? };
         k += u64::from(len);
     }
     let fa = unsafe { pg_leaf!(TestRelation; n0: 8, p0: sw).try_run()? };
@@ -273,10 +242,7 @@ pub(crate) fn write_test_segment_rs(
             sift_pg_base::guard::copy_opt(ext, h.add(132).cast::<CSiftExtent>(), n);
         }
     }
-    page_set_used(
-        page.as_mut_ptr(),
-        (132 + n * size_of::<CSiftExtent>()) as u32,
-    );
+    page_set_used(page.as_mut_ptr(), (132 + n * size_of::<CSiftExtent>()) as u32);
     let pa = unsafe { pg_leaf!(TestRelation; n0: 9, p1: page.as_mut_ptr(), p0: wt).try_run()? };
     *entry = CSiftSegEntry {
         generation,
@@ -288,32 +254,23 @@ pub(crate) fn write_test_segment_rs(
     };
     Ok(())
 }
-pub(crate) fn find_segment_rs(
-    index: *mut sift_abi::HostRel,
-    generation: u64,
-) -> CtResult<Option<TestSegRs>> {
+pub(crate) fn find_segment_rs(index: *mut sift_abi::HostRel, generation: u64) -> CtResult<Option<TestSegRs>> {
     unsafe {
         let mut snap = ptr::null_mut();
         sift_pg_base::host_result!(dir_read_rs(index, true, ptr::null(), &mut snap))?;
-        let hit = ((*snap).segs_slice())
-            .iter()
-            .copied()
-            .find(|s| s.generation == generation);
+        let hit = ((*snap).segs_slice()).iter().copied().find(|s| s.generation == generation);
         sift_dir_free(snap);
         let Some(s) = hit else {
             return Ok(None);
         };
         let (buf, p) = read_buf_mode_ct(index, s.header_blk, 0, PG_BUF_SHARE)?;
-        if let Err(e) =
-            sift_pg_base::host_result!(check_page_rs(index, buf, SIFT_PT_SEGHEADER, generation))
-        {
+        if let Err(e) = sift_pg_base::host_result!(check_page_rs(index, buf, SIFT_PT_SEGHEADER, generation)) {
             UnlockReleaseBuffer(buf);
             return Err(e);
         }
         let seg = {
             let h = p.add(SIFT_PAGE_DATA_OFFSET);
-            let nextents =
-                (ptr::read_unaligned(h.add(128).cast::<u32>()) as usize).min(SIFT_MAX_EXTENTS);
+            let nextents = (ptr::read_unaligned(h.add(128).cast::<u32>()) as usize).min(SIFT_MAX_EXTENTS);
             let exts: Vec<CSiftExtent> = sift_pg_base::guard::opt_slice(
                 h.add(132).cast::<u8>(),
                 nextents.saturating_mul(size_of::<CSiftExtent>()),
@@ -339,16 +296,9 @@ pub(crate) fn find_segment_rs(
         Ok(Some(seg))
     }
 }
-pub(super) fn mismatch_err(
-    index: *mut sift_abi::HostRel,
-    seg: &TestSegRs,
-    off: u64,
-) -> sift_host::SiftError {
+pub(super) fn mismatch_err(index: *mut sift_abi::HostRel, seg: &TestSegRs, off: u64) -> sift_host::SiftError {
     let rname = rel_name_string(index);
-    let msg = format!(
-        "sift test segment {} of \"{rname}\" differs at offset {off}",
-        seg.generation
-    );
+    let msg = format!("sift test segment {} of \"{rname}\" differs at offset {off}", seg.generation);
     match sift_pg_base::guard::call_host(|eb| raise_damage_index(index, &msg, None, None, eb)) {
         Err(e) => e,
         Ok(()) => sift_host::SiftError::corrupt_index(msg),
@@ -366,26 +316,18 @@ pub(crate) fn ahead_next_cb(arg: *mut AheadPieces, off: *mut u64, len: *mut u64)
     p.next += 1;
     true
 }
-pub(crate) fn read_segment_rs(
-    index: *mut sift_abi::HostRel,
-    seg: &TestSegRs,
-    mode: i32,
-) -> CtResult<u64> {
+pub(crate) fn read_segment_rs(index: *mut sift_abi::HostRel, seg: &TestSegRs, mode: i32) -> CtResult<u64> {
     let mut sr_buf = [0u8; 256];
     let sr = sr_buf.as_mut_ptr().cast::<u8>();
     unsafe {
         pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut(), p1: index, p0: sr, i0: seg.extents.len() as i64, u0: seg.generation).try_call()?
     };
     let sr_get = |off: u64, len: usize, scratch: *mut u8| -> CtResult<*const u8> {
-        let ga = unsafe {
-            pg_leaf!(TestRelation; n0: 14, p1: scratch, p0: sr, u1: len as u64, u0: off)
-                .try_run()?
-        };
+        let ga = unsafe { pg_leaf!(TestRelation; n0: 14, p1: scratch, p0: sr, u1: len as u64, u0: off).try_run()? };
         Ok(ga.p2.cast())
     };
-    let sr_prefetch = || -> CtResult<()> {
-        unsafe { pg_leaf!(TestRelation; n0: 13, p0: sr, u1: seg.size, u0: 0).try_call() }
-    };
+    let sr_prefetch =
+        || -> CtResult<()> { unsafe { pg_leaf!(TestRelation; n0: 13, p0: sr, u1: seg.size, u0: 0).try_call() } };
     let res: CtResult<u64> = (|| match mode {
         5 => {
             if seg.size < 32 {
@@ -405,10 +347,8 @@ pub(crate) fn read_segment_rs(
             let max = (seg.piece as usize).max(MAX_RANDOM_PIECE);
             let mut want = vec![0u8; max];
             let mut eb = SiftErrBuf::default();
-            let scr = unsafe {
-                sift_host_alloc(ptr::null_mut(), ptr::null_mut(), max, 64, false, &mut eb)
-            }
-            .cast::<u8>();
+            let scr =
+                unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), max, 64, false, &mut eb) }.cast::<u8>();
             if scr.is_null() {
                 return Err(sift_host::SiftError::oom("out of memory", ""));
             }
@@ -432,14 +372,8 @@ pub(crate) fn read_segment_rs(
                     pos = to;
                 }
                 let got = sr_get(pos, len, scr)?;
-                if seg.align != 0
-                    && got != scr.cast_const()
-                    && (got as usize) % (seg.align as usize) != 0
-                {
-                    return Err(ct_err(&format!(
-                        "direct pointer for offset {pos} is not {}-aligned",
-                        seg.align
-                    )));
+                if seg.align != 0 && got != scr.cast_const() && (got as usize) % (seg.align as usize) != 0 {
+                    return Err(ct_err(&format!("direct pointer for offset {pos} is not {}-aligned", seg.align)));
                 }
                 fill_pattern(seg.seed, k, &mut want[..len]);
                 if unsafe { sift_pg_base::guard::opt_slice(got, len) } != &want[..len] {
@@ -489,11 +423,7 @@ pub(crate) fn read_segment_rs(
             }
             let mut want = vec![0u8; MAX_RANDOM_PIECE];
             let mut scr = vec![0u8; MAX_RANDOM_PIECE];
-            let mut ap = AheadPieces {
-                next: 0,
-                off: [0; AHEAD_PIECES],
-                len: [0; AHEAD_PIECES],
-            };
+            let mut ap = AheadPieces { next: 0, off: [0; AHEAD_PIECES], len: [0; AHEAD_PIECES] };
             let mut rng = seg.seed ^ 0xa4ead;
             for s in &mut ap.off {
                 *s = sift_mix64(rng) % seg.size;
@@ -503,10 +433,7 @@ pub(crate) fn read_segment_rs(
             for i in 0..AHEAD_PIECES {
                 ap.len[i] = next_piece(&mut rng, 0, seg.size - ap.off[i]);
             }
-            unsafe {
-                pg_leaf!(TestRelation; n0: 15, p1: ptr::from_mut(&mut ap), p0: sr, u0: seg.size)
-                    .try_call()?
-            };
+            unsafe { pg_leaf!(TestRelation; n0: 15, p1: ptr::from_mut(&mut ap), p0: sr, u0: seg.size).try_call()? };
             unsafe { pg_leaf!(TestRelation; n0: 28, p0: sr).try_call()? };
             let mut total = 0u64;
             for i in 0..AHEAD_PIECES {
@@ -521,21 +448,9 @@ pub(crate) fn read_segment_rs(
             Ok(total)
         }
         _ => {
-            let chunk = if mode == 2 {
-                SIFT_PAGE_PAYLOAD
-            } else {
-                1024 * 1024
-            };
-            let mut scr = if chunk > SIFT_PAGE_PAYLOAD {
-                vec![0u8; chunk]
-            } else {
-                Vec::new()
-            };
-            let scr_ptr = if scr.is_empty() {
-                ptr::null_mut()
-            } else {
-                scr.as_mut_ptr()
-            };
+            let chunk = if mode == 2 { SIFT_PAGE_PAYLOAD } else { 1024 * 1024 };
+            let mut scr = if chunk > SIFT_PAGE_PAYLOAD { vec![0u8; chunk] } else { Vec::new() };
+            let scr_ptr = if scr.is_empty() { ptr::null_mut() } else { scr.as_mut_ptr() };
             sr_prefetch()?;
             let mut sum = 0u64;
             for off in (0..seg.size).step_by(chunk) {

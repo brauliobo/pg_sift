@@ -39,12 +39,7 @@ pub struct SiftCompactRowFilterC {
     keep_dead: bool,
 }
 #[inline]
-unsafe fn sift_compact_drop_row_wide(
-    rel: *mut sift_abi::HostRel,
-    one: *mut CSiftRowBuf,
-    r: c_int,
-    wide: *mut c_void,
-) {
+unsafe fn sift_compact_drop_row_wide(rel: *mut sift_abi::HostRel, one: *mut CSiftRowBuf, r: c_int, wide: *mut c_void) {
     unsafe {
         crate::f2::storage::compact::runner::sift_compact_drop_row_wide(rel, one.cast(), r, wide);
     }
@@ -58,11 +53,7 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     (epoch << 32) | u64::from(xid)
 }
-pub unsafe fn sift_compact_filter_row(
-    one: *mut CSiftRowBuf,
-    r: c_int,
-    arg: *mut SiftCompactRowFilterC,
-) -> bool {
+pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut SiftCompactRowFilterC) -> bool {
     unsafe {
         let f = &mut *arg;
         let ru = r as usize;

@@ -68,21 +68,13 @@ pub struct AsofCursor {
 }
 
 /// Begins probing one fact row against `cur`.
-pub fn asof_probe_begin(
-    cur: &mut AsofCursor,
-    key: i64,
-    key_null: bool,
-    ts: i64,
-    ts_null: bool,
-) -> (i32, CSiftAsofHit) {
+pub fn asof_probe_begin(cur: &mut AsofCursor, key: i64, key_null: bool, ts: i64, ts_null: bool) -> (i32, CSiftAsofHit) {
     let hit = CSiftAsofHit::default();
     cur.st.fact_rows += 1;
     if key_null || ts_null {
         return (SIFT_ASOF_ACT_DONE, hit);
     }
-    if cur.have_prev_fact
-        && asof_cmp2(cur.prev_fact_key, cur.prev_fact_ts, key, ts) == Ordering::Greater
-    {
+    if cur.have_prev_fact && asof_cmp2(cur.prev_fact_key, cur.prev_fact_ts, key, ts) == Ordering::Greater {
         return (SIFT_ASOF_ACT_ERR_FACT_ORDER, hit);
     }
     cur.prev_fact_key = key;
@@ -119,9 +111,7 @@ pub fn asof_probe_step(
             }
             let dk = dim_keys[i as usize];
             let dt = dim_ts[i as usize];
-            if cur.have_prev_dim
-                && asof_cmp2(cur.prev_dim_key, cur.prev_dim_ts, dk, dt) == Ordering::Greater
-            {
+            if cur.have_prev_dim && asof_cmp2(cur.prev_dim_key, cur.prev_dim_ts, dk, dt) == Ordering::Greater {
                 return (SIFT_ASOF_ACT_ERR_DIM_ORDER, CSiftAsofHit::default(), 0);
             }
             break;
@@ -131,11 +121,7 @@ pub fn asof_probe_step(
             if cur.cand_in_batch {
                 cur.cand_in_batch = false;
                 if cur.have_cand && cur.has_retain {
-                    return (
-                        SIFT_ASOF_ACT_NEED_RETAIN,
-                        CSiftAsofHit::default(),
-                        cur.cand_tag,
-                    );
+                    return (SIFT_ASOF_ACT_NEED_RETAIN, CSiftAsofHit::default(), cur.cand_tag);
                 }
             }
             if !cur.eof {
@@ -265,15 +251,7 @@ pub struct CSiftSeriesCursor {
 }
 
 #[inline]
-fn put_series_row(
-    row: &mut [u32],
-    val: &mut [i64],
-    valid: &mut [u64],
-    k: usize,
-    r: u32,
-    v: i64,
-    isvalid: bool,
-) {
+fn put_series_row(row: &mut [u32], val: &mut [i64], valid: &mut [u64], k: usize, r: u32, v: i64, isvalid: bool) {
     row[k] = r;
     val[k] = v;
     let bit = 1u64 << (k & 63);
@@ -352,17 +330,9 @@ const fn maxalign8(len: u64) -> u64 {
 /// Computes per-worker hash budget given total `sift_hash_budget()` and participant count.
 #[inline]
 pub const fn jpar_worker_budget(total_budget: u64, nparticipants: u32) -> u64 {
-    let denom = if nparticipants == 0 {
-        1
-    } else {
-        nparticipants as u64
-    };
+    let denom = if nparticipants == 0 { 1 } else { nparticipants as u64 };
     let q = total_budget / denom;
-    if q < SIFT_JPAR_MIN_WORKER_MEM {
-        SIFT_JPAR_MIN_WORKER_MEM
-    } else {
-        q
-    }
+    if q < SIFT_JPAR_MIN_WORKER_MEM { SIFT_JPAR_MIN_WORKER_MEM } else { q }
 }
 
 /// Computes DSM shared build-buffer capacity.
@@ -427,14 +397,6 @@ pub fn jpar_next_rec(buf: &[u8], off_io: &mut u64) -> Option<JparDecodedRec> {
     let key_null = buf[off + 8] != 0;
     let key_off = off + JPAR_HDR_BYTES;
     let pay_off = key_off + (klen as usize);
-    *off_io = (*off_io).saturating_add(maxalign8(
-        (JPAR_HDR_BYTES as u64) + u64::from(klen) + u64::from(plen),
-    ));
-    Some(JparDecodedRec {
-        key_off,
-        klen,
-        key_null,
-        pay_off,
-        plen,
-    })
+    *off_io = (*off_io).saturating_add(maxalign8((JPAR_HDR_BYTES as u64) + u64::from(klen) + u64::from(plen)));
+    Some(JparDecodedRec { key_off, klen, key_null, pay_off, plen })
 }

@@ -3,12 +3,10 @@ use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::mcxt_reset_raw;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
-use crate::f2::storage::preagg::types::{
-    SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
-};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::preagg::v2_stage::{
-    CPreaggBudget, CPreaggBuild, build_cube_bytes, build_granule_cells_impl, build_seal_impl,
-    sift_preagg_build_fits, stage_run_impl,
+    CPreaggBudget, CPreaggBuild, build_cube_bytes, build_granule_cells_impl, build_seal_impl, sift_preagg_build_fits,
+    stage_run_impl,
 };
 use crate::f2::storage::preagg::v2_wire::align8;
 use crate::host::sift_f2c_limit_preagg_off_max;
@@ -18,9 +16,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
-use sift_f2_preagg::wire::{
-    SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW,
-};
+use sift_f2_preagg::wire::{SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW};
 use sift_host::SiftError;
 const SIFT_PAG_BUDGET_PERCENT: u64 = 4;
 const SIFT_PAG_EXPLICIT_PCT: u64 = 50;
@@ -37,19 +33,13 @@ pub(crate) fn budget_add_granule(b: &mut CPreaggBudget, bytes: u64, nrows: u32, 
 }
 #[inline]
 pub(crate) fn budget_fits(b: &CPreaggBudget, elements: bool, bytes: u64) -> bool {
-    let data = if elements {
-        b.data.max(b.elem_data)
-    } else {
-        b.data
-    };
+    let data = if elements { b.data.max(b.elem_data) } else { b.data };
     b.used[usize::from(elements)] + bytes <= data / 100 * SIFT_PAG_BUDGET_PERCENT + b.slack
         && b.used[0] + b.used[1] + b.used_exempt + bytes <= SIFT_PAG_AGG_CAP
 }
 #[inline]
 pub(crate) fn budget_exempt_fits(b: &CPreaggBudget, add_bytes: u64) -> bool {
-    let mut cap = SIFT_PAG_EXPLICIT_SLACK
-        .max(b.data / 100 * SIFT_PAG_EXPLICIT_PCT)
-        .min(SIFT_PAG_AGG_CAP);
+    let mut cap = SIFT_PAG_EXPLICIT_SLACK.max(b.data / 100 * SIFT_PAG_EXPLICIT_PCT).min(SIFT_PAG_AGG_CAP);
     if b.cap != 0 {
         cap = cap.min(b.cap);
     }
@@ -64,20 +54,12 @@ pub(crate) fn budget_use(b: &mut CPreaggBudget, exempt: bool, elements: bool, by
     }
 }
 #[inline]
-pub(crate) fn sketch_ref_ptr(
-    cd: &SiftPreaggCubeDesc,
-    grp: *mut u8,
-    j: usize,
-) -> *mut SiftPreaggSketchRef {
+pub(crate) fn sketch_ref_ptr(cd: &SiftPreaggCubeDesc, grp: *mut u8, j: usize) -> *mut SiftPreaggSketchRef {
     let sk_off = cd.refs_offset();
     unsafe { grp.add(sk_off).cast::<SiftPreaggSketchRef>().add(j) }
 }
 #[inline]
-pub(crate) fn dist_ref_ptr(
-    cd: &SiftPreaggCubeDesc,
-    grp: *mut u8,
-    slot: usize,
-) -> *mut SiftPreaggDistRef {
+pub(crate) fn dist_ref_ptr(cd: &SiftPreaggCubeDesc, grp: *mut u8, slot: usize) -> *mut SiftPreaggDistRef {
     unsafe { grp.add(cd.dist_offset(slot)).cast() }
 }
 fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
@@ -125,16 +107,10 @@ pub unsafe extern "C" fn sift_preagg_v2_finish(b: *mut CPreaggBuild, len: *mut u
     unsafe { sift_preagg_v2_finish_ng(b, (*b).ng, len) }
 }
 /* ---- SIFT_RS_CALL Entrypoints ---- */
-pub unsafe fn sift_rs_preagg_v2_grow(
-    b: *mut CPreaggBuild,
-    new_ng: u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) -> Result<(), sift_host::SiftError> {
     grow_impl(unsafe { &mut *b }, new_ng)
 }
-pub unsafe fn sift_rs_preagg_v2_skip_granule(
-    bld: &mut CPreaggBuild,
-    g: u32,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_preagg_v2_skip_granule(bld: &mut CPreaggBuild, g: u32) -> Result<(), SiftError> {
     unsafe {
         grow_impl(bld, g + 1)?;
         let nc = bld.plan.ncubes.max(0) as usize;
@@ -177,12 +153,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
         build_seal_impl(bld, g)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.gcx);
         let res = (|| -> Result<(), SiftError> {
-            budget_add_granule(
-                &mut *bld.budget,
-                granule_bytes,
-                nrows.max(0) as u32,
-                bld.plan.ncols,
-            );
+            budget_add_granule(&mut *bld.budget, granule_bytes, nrows.max(0) as u32, bld.plan.ncols);
             if selected.is_null() {
                 bld.member_rows += nrows.max(0) as u64;
             } else {
@@ -221,10 +192,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                     }
                 }
             }
-            let mut _hoist_guard = HoistedBorrowGuard {
-                plan: (&raw const bld.plan).cast(),
-                active: false,
-            };
+            let mut _hoist_guard = HoistedBorrowGuard { plan: (&raw const bld.plan).cast(), active: false };
             if nc > 1 {
                 _hoist_guard.active = pg_try_call(|| {
                     sift_preagg_v2_cube_granule(
@@ -245,30 +213,15 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 })?;
             }
             for k in 0..nc {
-                let mut cells = SiftPartBuf {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    cap: 0,
-                };
-                let mut dist = SiftPartBuf {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    cap: 0,
-                };
+                let mut cells = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
+                let mut dist = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
                 let (mut ncells, mut cflags) = (0u32, 0u8);
                 let elements = (bld.plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
                 let exempt = ((bld.plan.exempt >> k) & 1) != 0;
-                let min_bytes = if nrows > 0 {
-                    bld.plan.cube[k].cell_size() as u64
-                } else {
-                    0
-                };
+                let min_bytes = if nrows > 0 { bld.plan.cube[k].cell_size() as u64 } else { 0 };
                 let b_ref = &*bld.budget;
-                let mut ok = if exempt {
-                    budget_exempt_fits(b_ref, min_bytes)
-                } else {
-                    budget_fits(b_ref, elements, min_bytes)
-                };
+                let mut ok =
+                    if exempt { budget_exempt_fits(b_ref, min_bytes) } else { budget_fits(b_ref, elements, min_bytes) };
                 if ok {
                     let gran_ok = pg_try_call(|| {
                         sift_preagg_v2_cube_granule(
@@ -303,17 +256,12 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                     for j in 0..(nc.saturating_sub(1)) {
                         dir_off += dir_bytes
                             + u64::from(bld.plan.cube[j].nsketches) * 8
-                            + if j == k {
-                                cells.len
-                            } else {
-                                build_cube_bytes(bld, j)
-                            };
+                            + if j == k { cells.len } else { build_cube_bytes(bld, j) };
                     }
                     if k + 1 < nc {
                         dir_off += build_cube_bytes(bld, k);
                     }
-                    ok = dir_off <= off_max
-                        && used_all + cells.len + dist.len <= u64::from(u32::MAX);
+                    ok = dir_off <= off_max && used_all + cells.len + dist.len <= u64::from(u32::MAX);
                 }
                 bld.first[k].add(g as usize).write(bld.ncells[k]);
                 if ok {
@@ -385,11 +333,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
 ) -> Result<(), SiftError> {
     unsafe {
         let nc = bld.plan.ncubes.max(0) as usize;
-        let mut dist = SiftPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
+        let mut dist = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let (mut budget, mut cells_bytes) = (*bld.budget, 0u64);
         for k in 0..nc {
             cells_bytes += build_cube_bytes(bld, k);
@@ -404,16 +348,8 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
             let cd = bld.plan.cube[k];
             let csize = cd.cell_size();
             let nd_slots = cd.cell_ndist();
-            let mut staged = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
-            let mut scratch = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
+            let mut staged = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
+            let mut scratch = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             let at = if bld.sealed > 0 {
                 pg_alloc_cur(((bld.ng as usize) + 1) * size_of::<u64>(), true)?.cast::<u64>()
             } else {
@@ -429,16 +365,13 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                         if grp.row_count != 0 {
                             for d in 0..usize::from(cd.ndims) {
                                 let leaf = usize::from(cd.dim_leaf[d]);
-                                let is_dict = cd.dim_kind[d] == SIFT_PDIM_DICT32
-                                    || cd.dim_kind[d] == SIFT_PDIM_IMAGE32;
-                                if is_dict && leaf < nd_u && (grp.dim_null_mask & (1u16 << d)) == 0
-                                {
+                                let is_dict = cd.dim_kind[d] == SIFT_PDIM_DICT32 || cd.dim_kind[d] == SIFT_PDIM_IMAGE32;
+                                if is_dict && leaf < nd_u && (grp.dim_null_mask & (1u16 << d)) == 0 {
                                     let dict_opt = (*dicts.add(leaf)).as_ref();
                                     if let Some(dict) = dict_opt
                                         && !dict.row_codes.is_null()
                                     {
-                                        grp.keys[d] =
-                                            i64::from(*dict.row_codes.add(grp.keys[d] as usize));
+                                        grp.keys[d] = i64::from(*dict.row_codes.add(grp.keys[d] as usize));
                                     }
                                 }
                             }
@@ -446,10 +379,8 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                         for s in 0..usize::from(cd.nsketches) {
                             let r = &mut *sketch_ref_ptr(&cd, grp_ptr, s);
                             if r.len > 0 {
-                                let slice_b = sift_pg_base::guard::opt_slice(
-                                    bld.dist.data.add(r.off as usize),
-                                    r.len as usize,
-                                );
+                                let slice_b =
+                                    sift_pg_base::guard::opt_slice(bld.dist.data.add(r.off as usize), r.len as usize);
                                 let _ = part_buf_append(&mut dist, slice_b);
                                 r.off = (dist.len - u64::from(r.len)) as u32;
                             }
@@ -457,11 +388,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                         for slot in 0..nd_slots {
                             let d_idx = if cd.bin_meas != 0 { slot / 6 } else { slot };
                             let leaf = usize::from(cd.dist_leaf[d_idx]);
-                            let dp = if leaf < nd_u {
-                                *dicts.add(leaf)
-                            } else {
-                                ptr::null()
-                            };
+                            let dp = if leaf < nd_u { *dicts.add(leaf) } else { ptr::null() };
                             let r = &mut *dist_ref_ptr(&cd, grp_ptr, slot);
                             let bytes_ptr = if bld.dist.data.is_null() {
                                 ptr::null()

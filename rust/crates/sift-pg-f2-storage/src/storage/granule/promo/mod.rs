@@ -1,16 +1,13 @@
 use crate::f2::storage::abi::base::{
-    CColIn, CDictEnc, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL,
-    SIFT_CHINT_NUM64,
+    CColIn, CDictEnc, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_NUM64,
 };
 use crate::f2::storage::abi::granule::{
-    CChunk, CChunkOpts, CChunkRef, CPromoPrefix, CPromoSpec, CStringInfoData, CZone,
-    SIFT_CENC_STR_PROMO, SIFT_CHUNK_ALL_VALID, SIFT_ENC_MASK, SIFT_PROMO_BOOL, SIFT_PROMO_FLOAT64,
-    SIFT_PROMO_NUM64, SIFT_PROMO_PREFIX_INT, SIFT_ZONE_NONE, SIFT_ZONE_PROMO, SIFT_ZONE_PROMO_EXC,
-    maxalign64, sift_f2d_gran_chunk_ints_try, sift_f2d_gran_chunk_put_int_try,
-    sift_f2d_gran_double_shortest, sift_f2d_gran_prefix_get_head_try,
-    sift_f2d_gran_prefix_put_head_try, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
-    sift_f2d_gran_sb_pad8, sift_f2d_scope_free, sift_prefix_derive, sift_prefix_format,
-    sift_prefix_typed, sift_promo_prefix_infer,
+    CChunk, CChunkOpts, CChunkRef, CPromoPrefix, CPromoSpec, CStringInfoData, CZone, SIFT_CENC_STR_PROMO,
+    SIFT_CHUNK_ALL_VALID, SIFT_ENC_MASK, SIFT_PROMO_BOOL, SIFT_PROMO_FLOAT64, SIFT_PROMO_NUM64, SIFT_PROMO_PREFIX_INT,
+    SIFT_ZONE_NONE, SIFT_ZONE_PROMO, SIFT_ZONE_PROMO_EXC, maxalign64, sift_f2d_gran_chunk_ints_try,
+    sift_f2d_gran_chunk_put_int_try, sift_f2d_gran_double_shortest, sift_f2d_gran_prefix_get_head_try,
+    sift_f2d_gran_prefix_put_head_try, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8,
+    sift_f2d_scope_free, sift_prefix_derive, sift_prefix_format, sift_prefix_typed, sift_promo_prefix_infer,
 };
 use crate::f2::storage::common::corrupt_data;
 use core::ffi::{c_char, c_int};
@@ -18,30 +15,17 @@ use core::ptr;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::promo_codec::{
-    PromoShape, SIFT_PROMO_ARENA_ROW, SIFT_PROMO_FMT_MAX, SIFT_PROMO_GRANULE_PERCENT,
-    SIFT_PROMO_MIN_ROWS, SIFT_PROMO_NSLOTS, SIFT_PROMO_PART_PERMILLE, SIFT_PROMO_SAMPLE,
-    format_non_float_value, key_f64, pick_slot, promo_valid as promo_shape_valid,
-    promo_value as promo_shape_value, slot_promo_shape, tag_is_text,
+    PromoShape, SIFT_PROMO_ARENA_ROW, SIFT_PROMO_FMT_MAX, SIFT_PROMO_GRANULE_PERCENT, SIFT_PROMO_MIN_ROWS,
+    SIFT_PROMO_NSLOTS, SIFT_PROMO_PART_PERMILLE, SIFT_PROMO_SAMPLE, format_non_float_value, key_f64, pick_slot,
+    promo_valid as promo_shape_valid, promo_value as promo_shape_value, slot_promo_shape, tag_is_text,
 };
 #[inline]
 const fn to_shape(pm: CPromoSpec) -> PromoShape {
-    PromoShape {
-        kind: pm.kind,
-        flags: pm.flags,
-        param: pm.param,
-        orig_tag: pm.orig_tag,
-    }
+    PromoShape { kind: pm.kind, flags: pm.flags, param: pm.param, orig_tag: pm.orig_tag }
 }
 #[inline]
 const fn from_shape(sh: PromoShape) -> CPromoSpec {
-    CPromoSpec {
-        col: 0,
-        kind: sh.kind,
-        flags: sh.flags,
-        param: sh.param,
-        orig_tag: sh.orig_tag,
-        _pad: 0,
-    }
+    CPromoSpec { col: 0, kind: sh.kind, flags: sh.flags, param: sh.param, orig_tag: sh.orig_tag, _pad: 0 }
 }
 #[inline]
 fn promo_value(pm: CPromoSpec, s: &[u8]) -> Option<i64> {
@@ -57,8 +41,7 @@ const fn slot_promo(slot: usize) -> CPromoSpec {
 }
 fn format_value(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Result<usize, sift_host::SiftError> {
     if pm.kind == SIFT_PROMO_FLOAT64 {
-        let n =
-            unsafe { sift_f2d_gran_double_shortest(key_f64(v), out.as_mut_ptr().cast::<c_char>()) };
+        let n = unsafe { sift_f2d_gran_double_shortest(key_f64(v), out.as_mut_ptr().cast::<c_char>()) };
         return Ok(n.max(0) as usize);
     }
     format_non_float_value(to_shape(pm), v, out)
@@ -84,11 +67,7 @@ fn col_str_bytes(col: &CColIn, i: usize) -> &[u8] {
     unsafe {
         let p = *col.s.add(i);
         let len = (*col.slen.add(i)) as usize;
-        if len == 0 || p.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(p.cast::<u8>(), len)
-        }
+        if len == 0 || p.is_null() { &[] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len) }
     }
 }
 #[unsafe(no_mangle)]
@@ -160,17 +139,11 @@ pub unsafe extern "C" fn sift_promo_infer(
                 conforming += 1;
             }
         }
-        conforming * 1000 >= (nn as i64) * SIFT_PROMO_PART_PERMILLE
-            || sift_promo_prefix_infer(col, n, ptr::null(), out)
+        conforming * 1000 >= (nn as i64) * SIFT_PROMO_PART_PERMILLE || sift_promo_prefix_infer(col, n, ptr::null(), out)
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_promo_zone(
-    pm: *const CPromoSpec,
-    col: *const CColIn,
-    n: c_int,
-    z: *mut CZone,
-) {
+pub unsafe extern "C" fn sift_promo_zone(pm: *const CPromoSpec, col: *const CColIn, n: c_int, z: *mut CZone) {
     unsafe {
         let (pmr, cr, zr) = (&*pm, &*col, &mut *z);
         let mut any = false;
@@ -200,18 +173,11 @@ pub unsafe extern "C" fn sift_promo_zone(
         if any {
             zr.flags &= !SIFT_ZONE_NONE;
         }
-        zr.flags |= SIFT_ZONE_PROMO
-            | (u32::from(pmr.kind) << 8)
-            | (u32::from(pmr.param) << 12)
-            | (u32::from(pmr.flags) << 16);
+        zr.flags |=
+            SIFT_ZONE_PROMO | (u32::from(pmr.kind) << 8) | (u32::from(pmr.param) << 12) | (u32::from(pmr.flags) << 16);
     }
 }
-pub unsafe fn sift_rs_promo_literal(
-    zone_flags: u32,
-    s: *const c_char,
-    len: u32,
-    v: *mut i64,
-) -> bool {
+pub unsafe fn sift_rs_promo_literal(zone_flags: u32, s: *const c_char, len: u32, v: *mut i64) -> bool {
     unsafe {
         let l = len as usize;
         if l == 0 || l >= SIFT_PROMO_FMT_MAX || s.is_null() || v.is_null() {

@@ -1,14 +1,13 @@
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::base::{
-    CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create,
-    sift_f2d_mcxt_delete, sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
+    CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create, sift_f2d_mcxt_delete,
+    sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
 };
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::xform::root_cache::{
-    CSiftManifestScopeRef, CSiftTransformRoot, CSiftTransformRootView, sift_rs_rcache_bytes,
-    sift_rs_rcache_est_bytes, sift_rs_rcache_evict_one, sift_rs_rcache_install,
-    sift_rs_rcache_lookup_fast, sift_rs_rcache_lookup_ref, sift_rs_rcache_oldest,
-    sift_rs_rcache_pin_release, sift_rs_rcache_repoint, sift_transform_root_cache_invalidate,
+    CSiftManifestScopeRef, CSiftTransformRoot, CSiftTransformRootView, sift_rs_rcache_bytes, sift_rs_rcache_est_bytes,
+    sift_rs_rcache_evict_one, sift_rs_rcache_install, sift_rs_rcache_lookup_fast, sift_rs_rcache_lookup_ref,
+    sift_rs_rcache_oldest, sift_rs_rcache_pin_release, sift_rs_rcache_repoint, sift_transform_root_cache_invalidate,
 };
 use crate::f2::storage::compact::xform::sift_rs_xform_parse_root;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
@@ -40,9 +39,7 @@ static XFORM_FULL_SORTS: AtomicU64 = AtomicU64::new(0);
 thread_local! {
     static RCACHE_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
-use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_xform_pg_cache_counted, sift_xform_pg_cache_register,
-};
+use crate::f2::storage::compact::runner::f2cv_op::{sift_xform_pg_cache_counted, sift_xform_pg_cache_register};
 use crate::storage::compact::runner::pg_leaves::{
     sift_xform_pg_attach_pin, sift_xform_pg_meta_dir_fields, sift_xform_pg_take_pin_id,
 };
@@ -53,22 +50,10 @@ unsafe fn sift_transform_find_lineage_ref(
     meta: *const sift_abi::handles::SiftColMetaPageData,
     out: *mut CSiftManifestScopeRef,
 ) -> bool {
-    unsafe {
-        crate::storage::compact::runner::pg_leaves::sift_transform_find_lineage_ref(
-            rel,
-            meta.cast(),
-            out,
-        )
-    }
+    unsafe { crate::storage::compact::runner::pg_leaves::sift_transform_find_lineage_ref(rel, meta.cast(), out) }
 }
 #[cfg(feature = "testing")]
-pub fn sift_xform_test_stats_take(
-    reset: bool,
-    reads: &mut u64,
-    hits: &mut u64,
-    writes: &mut u64,
-    sorts: &mut u64,
-) {
+pub fn sift_xform_test_stats_take(reset: bool, reads: &mut u64, hits: &mut u64, writes: &mut u64, sorts: &mut u64) {
     *reads = XFORM_ROOT_READS.load(Ordering::Relaxed);
     *hits = XFORM_ROOT_HITS.load(Ordering::Relaxed);
     *writes = XFORM_ROOT_WRITES.load(Ordering::Relaxed);
@@ -112,9 +97,7 @@ pub(crate) fn open_part_try(
     part_gen: u64,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     let mut part = ptr::null_mut();
-    unsafe {
-        sift_pg_base::host_result!(sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part))
-    }?;
+    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part)) }?;
     Ok(part)
 }
 pub(crate) fn part_blocks_raw_try(
@@ -130,11 +113,7 @@ pub(crate) fn read_sec_raw_try(
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
     let (mut len, mut raw) = (0u64, ptr::null_mut());
-    unsafe {
-        sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
-            rel, part, tag, &mut len, &mut raw
-        ))
-    }?;
+    unsafe { sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, tag, &mut len, &mut raw)) }?;
     Ok((raw, len))
 }
 pub(crate) fn read_meta_dir_try(
@@ -240,9 +219,7 @@ fn ensure_root_cache() {
 }
 fn root_parse_err(rc: c_int, ver: u16) -> SiftError {
     if rc == 2 {
-        corrupt_err(format!(
-            "The transformation log root has unsupported version {ver}."
-        ))
+        corrupt_err(format!("The transformation log root has unsupported version {ver}."))
     } else if rc == 3 {
         corrupt_err("The transformation log root is truncated.")
     } else {
@@ -290,10 +267,7 @@ unsafe fn rcache_lookup_ref_inner(
     }
     Ok(hit)
 }
-pub(crate) unsafe fn parse_root_bytes_try(
-    raw: *mut u8,
-    len: u64,
-) -> Result<Option<CSiftTransformRootView>, SiftError> {
+pub(crate) unsafe fn parse_root_bytes_try(raw: *mut u8, len: u64) -> Result<Option<CSiftTransformRootView>, SiftError> {
     match unsafe { sift_rs_xform_parse_root(raw, len) } {
         Ok(view) => Ok(Some(view)),
         Err(error) => {
@@ -449,10 +423,7 @@ pub(crate) unsafe fn rcache_install_try(
         Ok(true)
     }
 }
-pub(crate) unsafe fn read_root_try(
-    rel: *mut HostRel,
-    out: *mut CSiftTransformRootView,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn read_root_try(rel: *mut HostRel, out: *mut CSiftTransformRootView) -> Result<bool, SiftError> {
     unsafe {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut meta_buf = [0u8; 512];
@@ -481,17 +452,7 @@ pub(crate) unsafe fn read_root_try(
             let (ext, next) = part_blocks_raw_try(part)?;
             let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
             note_root_read();
-            rcache_install_try(
-                rel,
-                dir_gen,
-                dir_blk,
-                &sref,
-                raw.cast(),
-                len,
-                ext,
-                next,
-                out,
-            )
+            rcache_install_try(rel, dir_gen, dir_blk, &sref, raw.cast(), len, ext, next, out)
         })
     }
 }
@@ -516,10 +477,7 @@ pub unsafe fn sift_transform_root_cache_repoint(
         pg_result(rel, || sift_rs_rcache_repoint(&loc, old_ref, new_ref));
     }
 }
-pub unsafe extern "C" fn sift_transform_read_root(
-    rel: *mut HostRel,
-    out: *mut CSiftTransformRootView,
-) -> bool {
+pub unsafe extern "C" fn sift_transform_read_root(rel: *mut HostRel, out: *mut CSiftTransformRootView) -> bool {
     unsafe {
         pg_result_out(rel, false, |ok| {
             *ok = read_root_try(rel, out)?;

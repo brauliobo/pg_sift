@@ -29,11 +29,7 @@ pub struct DeclLimits {
 
 impl Default for DeclLimits {
     fn default() -> Self {
-        Self {
-            max_dims: SIFT_PREAGG_MAX_DIMS,
-            max_meas: SIFT_PREAGG_MAX_MEAS,
-            max_rleaves: SIFT_PREAGG_MAX_RLEAVES,
-        }
+        Self { max_dims: SIFT_PREAGG_MAX_DIMS, max_meas: SIFT_PREAGG_MAX_MEAS, max_rleaves: SIFT_PREAGG_MAX_RLEAVES }
     }
 }
 
@@ -137,22 +133,15 @@ pub fn decl_disabled(opt: &[u8]) -> bool {
 
 fn find_scalar_leaf(s: &ColSchema, name: &str) -> Option<i32> {
     s.cols.iter().enumerate().find_map(|(i, d)| {
-        (d.parent.is_none()
-            && d.lane == 0
-            && d.kind == ColKind::Scalar
-            && !d.has_path()
-            && d.name == name)
+        (d.parent.is_none() && d.lane == 0 && d.kind == ColKind::Scalar && !d.has_path() && d.name == name)
             .then_some(i as i32)
     })
 }
 
 fn find_elem_leaf(s: &ColSchema, name: &str) -> Option<i32> {
     s.cols.iter().enumerate().find_map(|(i, d)| {
-        (d.parent.is_some()
-            && d.lane == 0
-            && d.kind == ColKind::Scalar
-            && d.path.as_deref() == Some(name))
-        .then_some(i as i32)
+        (d.parent.is_some() && d.lane == 0 && d.kind == ColKind::Scalar && d.path.as_deref() == Some(name))
+            .then_some(i as i32)
     })
 }
 
@@ -182,22 +171,12 @@ fn add_leaf(
     let Some(s) = schema else {
         return Ok(());
     };
-    let mut leaf = if elem {
-        find_elem_leaf(s, name)
-    } else {
-        find_scalar_leaf(s, name)
-    };
+    let mut leaf = if elem { find_elem_leaf(s, name) } else { find_scalar_leaf(s, name) };
     if !elem && leaf.is_none() {
         leaf = find_path_leaf(s, name);
     }
     let Some(leaf_idx) = leaf else {
-        return if strict {
-            Err(format!(
-                "cube {what} \"{name}\" is not a column of the relation"
-            ))
-        } else {
-            Ok(())
-        };
+        return if strict { Err(format!("cube {what} \"{name}\" is not a column of the relation")) } else { Ok(()) };
     };
     if dst.contains(&leaf_idx) {
         return Ok(());
@@ -217,24 +196,12 @@ fn distinct_clause(
 ) -> Result<(), String> {
     loop {
         let name = c.take_name().map_err(str::to_owned)?;
-        add_leaf(
-            schema,
-            strict,
-            false,
-            &name,
-            &mut decl.dist,
-            SIFT_PREAGG_MAX_DIST,
-            "distinct column",
-        )?;
+        add_leaf(schema, strict, false, &name, &mut decl.dist, SIFT_PREAGG_MAX_DIST, "distinct column")?;
         if !c.eat(b',') {
             break;
         }
     }
-    if c.eat(b')') {
-        Ok(())
-    } else {
-        Err("expected ) at the end of distinct(...)".to_owned())
-    }
+    if c.eat(b')') { Ok(()) } else { Err("expected ) at the end of distinct(...)".to_owned()) }
 }
 
 fn cube_clause(
@@ -256,29 +223,13 @@ fn cube_clause(
             continue;
         }
         let dim = c.take_name().map_err(str::to_owned)?;
-        add_leaf(
-            schema,
-            strict,
-            false,
-            &dim,
-            &mut decl.dims,
-            limits.max_dims,
-            "dimension",
-        )?;
+        add_leaf(schema, strict, false, &dim, &mut decl.dims, limits.max_dims, "dimension")?;
         let mut measures = false;
         let mut again = c.eat(b':');
         while again {
             let m = c.take_name().map_err(str::to_owned)?;
             measures = true;
-            add_leaf(
-                schema,
-                strict,
-                false,
-                &m,
-                &mut decl.meas,
-                limits.max_meas,
-                "measure",
-            )?;
+            add_leaf(schema, strict, false, &m, &mut decl.meas, limits.max_meas, "measure")?;
             again = c.eat(b',');
         }
         let more = c.eat(b';') || (!measures && c.eat(b','));
@@ -286,11 +237,7 @@ fn cube_clause(
             break;
         }
     }
-    if c.eat(b')') {
-        Ok(())
-    } else {
-        Err("expected ) at the end of cube(...)".to_owned())
-    }
+    if c.eat(b')') { Ok(()) } else { Err("expected ) at the end of cube(...)".to_owned()) }
 }
 
 fn rollup_clause(
@@ -302,15 +249,7 @@ fn rollup_clause(
     loop {
         loop {
             let dim = c.take_name().map_err(str::to_owned)?;
-            add_leaf(
-                schema,
-                false,
-                true,
-                &dim,
-                &mut decl.rdims,
-                limits.max_rleaves,
-                "dimension",
-            )?;
+            add_leaf(schema, false, true, &dim, &mut decl.rdims, limits.max_rleaves, "dimension")?;
             if !c.eat(b',') {
                 break;
             }
@@ -318,26 +257,14 @@ fn rollup_clause(
         let mut again = c.eat(b':');
         while again {
             let m = c.take_name().map_err(str::to_owned)?;
-            add_leaf(
-                schema,
-                false,
-                true,
-                &m,
-                &mut decl.rmeas,
-                limits.max_rleaves,
-                "measure",
-            )?;
+            add_leaf(schema, false, true, &m, &mut decl.rmeas, limits.max_rleaves, "measure")?;
             again = c.eat(b',');
         }
         if !c.eat(b';') {
             break;
         }
     }
-    if c.eat(b')') {
-        Ok(())
-    } else {
-        Err("expected ) at the end of rollup(...)".to_owned())
-    }
+    if c.eat(b')') { Ok(()) } else { Err("expected ) at the end of rollup(...)".to_owned()) }
 }
 
 fn skip_clause(c: &mut Cur<'_>, what: &str) -> Result<(), String> {
@@ -426,11 +353,7 @@ pub fn parse_cuts(bytes: &[u8], pos: &mut usize) -> Result<[f64; 2], &'static st
     if !eat(pos, b']') {
         return Err(syntax_err);
     }
-    if cuts[0] < cuts[1] {
-        Ok(cuts)
-    } else {
-        Err("the first cut must be below the second")
-    }
+    if cuts[0] < cuts[1] { Ok(cuts) } else { Err("the first cut must be below the second") }
 }
 
 /// Parses a `preagg` reloption declaration string (`sift_preagg_decl_parse`).
@@ -468,9 +391,7 @@ pub fn parse_decl(
             skip_clause(&mut c, "calendar")?;
         } else {
             let tail = String::from_utf8_lossy(c.rest());
-            return Err(format!(
-                "expected basic, off, cube(...), rollup(...) or calendar(...), got \"{tail}\""
-            ));
+            return Err(format!("expected basic, off, cube(...), rollup(...) or calendar(...), got \"{tail}\""));
         }
         if !c.eat(b',') {
             let _ = c.eat(b';');
@@ -505,15 +426,11 @@ pub fn parse_buckets(
         let cuts = parse_cuts(opt, &mut c.pos).map_err(str::to_owned)?;
         let mut leaf = None;
         if let Some(s) = schema {
-            leaf = find_elem_leaf(s, &name)
-                .or_else(|| find_scalar_leaf(s, &name))
-                .or_else(|| find_path_leaf(s, &name));
+            leaf = find_elem_leaf(s, &name).or_else(|| find_scalar_leaf(s, &name)).or_else(|| find_path_leaf(s, &name));
             if let Some(idx) = leaf {
                 bucket_check(&s.cols[idx as usize], &name, cuts).map_err(|e| e.to_string())?;
             } else if strict {
-                return Err(format!(
-                    "bucket leaf \"{name}\" is not a leaf of the elements of a map or a list"
-                ));
+                return Err(format!("bucket leaf \"{name}\" is not a leaf of the elements of a map or a list"));
             }
         }
         if let Some(idx) = leaf {

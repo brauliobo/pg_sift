@@ -57,11 +57,7 @@ pub(crate) fn sift_rs_maint_part_kb_for(
             return tkb;
         }
     }
-    let mut kb: c_int = if bytes > vac_cap {
-        vac_limit_mb.min(c_int::MAX / 1024) * 1024
-    } else {
-        0
-    };
+    let mut kb: c_int = if bytes > vac_cap { vac_limit_mb.min(c_int::MAX / 1024) * 1024 } else { 0 };
     let mem_kb = (((maint_mem_bytes * 2 / 5 / 1024) as f64) / MAINT_MEM_RATIO) as u64;
     if bytes / 1024 > mem_kb && (kb == 0 || mem_kb < kb as u64) {
         kb = mem_kb.min(c_int::MAX as u64) as i32;
@@ -72,12 +68,7 @@ pub(crate) unsafe fn sift_rs_maint_is_partition(e: *const SiftSegEntry) -> bool 
     let kb = MAINT_PART_KB.load(Ordering::Relaxed);
     kb > 0 && unsafe { (*e).bytes } >= (kb as u64) * 512
 }
-pub fn sift_rs_maint_overlay_rows(
-    seg: &[SiftSegEntry],
-    _n: c_int,
-    skip: &[SiftSegEntry],
-    _nskip: c_int,
-) -> u64 {
+pub fn sift_rs_maint_overlay_rows(seg: &[SiftSegEntry], _n: c_int, skip: &[SiftSegEntry], _nskip: c_int) -> u64 {
     let segs = seg;
     let skips = skip;
     let mut largest = 0u64;
@@ -108,17 +99,8 @@ pub(crate) fn sift_rs_maint_part_count(live_bytes: u64, part_bytes: u64, key_cut
         live_bytes.saturating_add(part_bytes / 2) / part_bytes
     }
 }
-pub(crate) fn sift_rs_maint_merge_parts(
-    live_bytes: u64,
-    live_rows: u64,
-    part_bytes: u64,
-    key_cut: bool,
-) -> c_int {
-    let base = if part_bytes > 0 {
-        sift_rs_maint_part_count(live_bytes, part_bytes, key_cut).max(1) as i32
-    } else {
-        1
-    };
+pub(crate) fn sift_rs_maint_merge_parts(live_bytes: u64, live_rows: u64, part_bytes: u64, key_cut: bool) -> c_int {
+    let base = if part_bytes > 0 { sift_rs_maint_part_count(live_bytes, part_bytes, key_cut).max(1) as i32 } else { 1 };
     let by_rows = live_rows
         .saturating_add(SIFT_CPOINT_BUILD_ROWS - 1)
         .wrapping_div(SIFT_CPOINT_BUILD_ROWS)
@@ -174,9 +156,7 @@ pub(crate) fn sift_rs_maint_overlay_worth(
     }
     let spared = (sum - cover) / cover.max(1.0);
     let unit = UNIT_PRICE + UNIT_ROW_PRICE * (rows as f64) / (units.max(1) as f64);
-    spared > 0.0
-        && scans * (spared * unit + f64::from(n - 1) * SEG_PRICE)
-            >= MAINT_HALF * ROW_PRICE * (rows as f64)
+    spared > 0.0 && scans * (spared * unit + f64::from(n - 1) * SEG_PRICE) >= MAINT_HALF * ROW_PRICE * (rows as f64)
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
@@ -204,12 +184,10 @@ pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<21> = sift_pg_base::FnTable
 ]);
 
 pub use sift_pg_col::settings::{
-    SIFT_COL_AUTO_MERGE_BUFFER_PCT, SIFT_COL_AUTO_MERGE_FRAGMENTATION, SIFT_COL_AUTO_MERGE_WAL_PCT,
-    SIFT_COL_UNIT_FLOOR,
+    SIFT_COL_AUTO_MERGE_BUFFER_PCT, SIFT_COL_AUTO_MERGE_FRAGMENTATION, SIFT_COL_AUTO_MERGE_WAL_PCT, SIFT_COL_UNIT_FLOOR,
 };
 #[cfg(feature = "testing")]
 pub use sift_pg_col::test::gucs::{
-    SIFT_TEST_COL_FLOOR_SBS, SIFT_TEST_COL_PARTITION_KB, SIFT_TEST_COL_PASS_KB,
-    SIFT_TEST_COL_SCOPE_MERGE_LIMIT, SIFT_TEST_COL_SCOPE_MERGES, sift_test_col_merge_error,
-    sift_test_col_merge_panic, sift_test_col_record_partitions,
+    SIFT_TEST_COL_FLOOR_SBS, SIFT_TEST_COL_PARTITION_KB, SIFT_TEST_COL_PASS_KB, SIFT_TEST_COL_SCOPE_MERGE_LIMIT,
+    SIFT_TEST_COL_SCOPE_MERGES, sift_test_col_merge_error, sift_test_col_merge_panic, sift_test_col_record_partitions,
 };

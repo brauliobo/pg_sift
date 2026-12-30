@@ -90,28 +90,12 @@ pub fn plan_map_gran_assembly(
         {
             continue;
         }
-        if !validate_preagg_group(
-            grp,
-            has_time,
-            time_dim,
-            time_unit,
-            dim_map,
-            dim_kinds,
-            dim_dict_lens,
-        ) {
+        if !validate_preagg_group(grp, has_time, time_dim, time_unit, dim_map, dim_kinds, dim_dict_lens) {
             return None;
         }
         let rnull = grp.dim_null_mask & row_mask;
         let h = row_group_hash(&grp.keys[..key_dim], rnull);
-        let norm_keys: Vec<i64> = (0..key_dim)
-            .map(|d| {
-                if ((rnull >> d) & 1) != 0 {
-                    0
-                } else {
-                    grp.keys[d]
-                }
-            })
-            .collect();
+        let norm_keys: Vec<i64> = (0..key_dim).map(|d| if ((rnull >> d) & 1) != 0 { 0 } else { grp.keys[d] }).collect();
         let out_idx = sentinel_cells.len();
         if index.insert((h, rnull, norm_keys), out_idx).is_some() {
             return None;
@@ -120,10 +104,7 @@ pub fn plan_map_gran_assembly(
     }
 
     if sentinel_cells.is_empty() {
-        return Some(MapGranAssemblyPlan {
-            sentinel_cells,
-            elem_fills: Vec::new(),
-        });
+        return Some(MapGranAssemblyPlan { sentinel_cells, elem_fills: Vec::new() });
     }
 
     let mut filled = vec![SiftMeasMask::ZERO; sentinel_cells.len()];
@@ -146,15 +127,7 @@ pub fn plan_map_gran_assembly(
         }
         let rnull = grp.dim_null_mask & row_mask;
         let h = row_group_hash(&grp.keys[..key_dim], rnull);
-        let norm_keys: Vec<i64> = (0..key_dim)
-            .map(|d| {
-                if ((rnull >> d) & 1) != 0 {
-                    0
-                } else {
-                    grp.keys[d]
-                }
-            })
-            .collect();
+        let norm_keys: Vec<i64> = (0..key_dim).map(|d| if ((rnull >> d) & 1) != 0 { 0 } else { grp.keys[d] }).collect();
         let &out_idx = index.get(&(h, rnull, norm_keys))?;
         if filled[out_idx].test(mslot as u32) {
             return None;
@@ -167,10 +140,7 @@ pub fn plan_map_gran_assembly(
         elem_fills.push((out_idx, c, mslot as u16));
     }
 
-    Some(MapGranAssemblyPlan {
-        sentinel_cells,
-        elem_fills,
-    })
+    Some(MapGranAssemblyPlan { sentinel_cells, elem_fills })
 }
 
 /// Validates and steps one derived granule-link record inside `[phys_lo, phys_hi)`.
@@ -194,11 +164,7 @@ pub const fn step_preagg_gran_record(
     }
     let end = if rec_end < phys_hi { rec_end } else { phys_hi };
     let take = end - g;
-    let denom = if rec_part_ngranules > 0 {
-        rec_part_ngranules as u64
-    } else {
-        1
-    };
+    let denom = if rec_part_ngranules > 0 { rec_part_ngranules as u64 } else { 1 };
     let bytes = rec_nbytes.saturating_mul(take as u64) / denom;
     Some((take, bytes))
 }
@@ -310,12 +276,7 @@ pub fn decode_preagg_group_measures(
             return None;
         }
         let flt = float_meas.test(m as u32);
-        out.push(decode_preagg_measure_leaf(
-            &grp_bytes[off..off + PREAGG_MEAS_BYTES],
-            row_count,
-            flt,
-            extra_zflags,
-        )?);
+        out.push(decode_preagg_measure_leaf(&grp_bytes[off..off + PREAGG_MEAS_BYTES], row_count, flt, extra_zflags)?);
     }
     Some(out)
 }
@@ -351,14 +312,7 @@ fn decode_group_input(cell: &[u8], cfg: &PreaggGranWireCfg) -> Option<PreaggGrou
     } else {
         (0, false)
     };
-    Some(PreaggGroupInput {
-        row_count,
-        dim_null_mask,
-        keys,
-        meas_bad,
-        map_meas_nonnull,
-        map_meas_bad,
-    })
+    Some(PreaggGroupInput { row_count, dim_null_mask, keys, meas_bad, map_meas_nonnull, map_meas_bad })
 }
 
 fn fill_row_cell_from_bytes(
@@ -373,11 +327,7 @@ fn fill_row_cell_from_bytes(
         let pd = cfg.dim_map[d] as usize;
         let is_null = ((grp.dim_null_mask >> pd) & 1) != 0;
         dim[d] = if cfg.dim_kinds[d] == SDIM_DICT {
-            if is_null {
-                SCOPE_DIM_DICT_NULL
-            } else {
-                dim_codes[d][grp.keys[pd] as usize]
-            }
+            if is_null { SCOPE_DIM_DICT_NULL } else { dim_codes[d][grp.keys[pd] as usize] }
         } else if is_null {
             SCOPE_DIM_NULL
         } else {
@@ -385,11 +335,7 @@ fn fill_row_cell_from_bytes(
         };
     }
     let has_time = cfg.has_time && ((grp.dim_null_mask >> cfg.time_dim) & 1) == 0;
-    let time = if has_time {
-        scale_time(grp.keys[cfg.time_dim], cfg.time_unit)
-    } else {
-        0
-    };
+    let time = if has_time { scale_time(grp.keys[cfg.time_dim], cfg.time_unit) } else { 0 };
     let mut leaves = Vec::with_capacity(cfg.scope_nmeas);
     for m in 0..cfg.scope_nmeas {
         let flt = cfg.float_meas.test(m as u32);
@@ -434,14 +380,7 @@ fn fill_row_cell_from_bytes(
             }
         }
     }
-    Some(DecodedPreaggCell {
-        member: grp.keys[cfg.member_dim],
-        time,
-        has_time,
-        row_count: grp.row_count,
-        dim,
-        leaves,
-    })
+    Some(DecodedPreaggCell { member: grp.keys[cfg.member_dim], time, has_time, row_count: grp.row_count, dim, leaves })
 }
 
 /// Validates and decodes a complete sibling preagg granule (`gran->cells`) for
@@ -462,14 +401,8 @@ pub fn decode_preagg_gran_cells(
     let groups: Vec<_> = (0..ncells)
         .map(|c| decode_group_input(&raw_cells[c * cfg.cell_size..(c + 1) * cfg.cell_size], cfg))
         .collect::<Option<_>>()?;
-    let dmap_usize: Vec<usize> = cfg.dim_map[..cfg.scope_ndims]
-        .iter()
-        .map(|&v| v.max(0) as usize)
-        .collect();
-    let dlens: Vec<u32> = dim_codes[..cfg.scope_ndims]
-        .iter()
-        .map(|s| s.len() as u32)
-        .collect();
+    let dmap_usize: Vec<usize> = cfg.dim_map[..cfg.scope_ndims].iter().map(|&v| v.max(0) as usize).collect();
+    let dlens: Vec<u32> = dim_codes[..cfg.scope_ndims].iter().map(|s| s.len() as u32).collect();
 
     if !cfg.has_maps {
         for grp in &groups {
@@ -494,13 +427,7 @@ pub fn decode_preagg_gran_cells(
                 continue;
             }
             let cell = &raw_cells[c * cfg.cell_size..(c + 1) * cfg.cell_size];
-            out.push(fill_row_cell_from_bytes(
-                cell,
-                grp,
-                cfg,
-                dim_codes,
-                SiftMeasMask::ZERO,
-            )?);
+            out.push(fill_row_cell_from_bytes(cell, grp, cfg, dim_codes, SiftMeasMask::ZERO)?);
         }
         return Some(out);
     }
@@ -520,13 +447,7 @@ pub fn decode_preagg_gran_cells(
     let mut out = Vec::with_capacity(plan.sentinel_cells.len());
     for &c in &plan.sentinel_cells {
         let cell = &raw_cells[c * cfg.cell_size..(c + 1) * cfg.cell_size];
-        out.push(fill_row_cell_from_bytes(
-            cell,
-            &groups[c],
-            cfg,
-            dim_codes,
-            cfg.map_slot_mask,
-        )?);
+        out.push(fill_row_cell_from_bytes(cell, &groups[c], cfg, dim_codes, cfg.map_slot_mask)?);
     }
     let map_mo = PREAGG_GRP_HDR_BYTES + (cfg.map_meas_idx as usize) * PREAGG_MEAS_BYTES;
     let bins_off = PREAGG_GRP_HDR_BYTES + cfg.cd_nmeasures * PREAGG_MEAS_BYTES;
@@ -535,12 +456,8 @@ pub fn decode_preagg_gran_cells(
         let flt = cfg.float_meas.test(u32::from(mslot));
         let has_bins = cfg.bin_meas.test(u32::from(mslot));
         let extra = SIFT_SLA_SUMSQ_OVF | if has_bins { SIFT_SLA_BINS } else { 0 };
-        let mut la = decode_preagg_measure_leaf(
-            &cell[map_mo..map_mo + PREAGG_MEAS_BYTES],
-            out[sent_idx].row_count,
-            flt,
-            extra,
-        )?;
+        let mut la =
+            decode_preagg_measure_leaf(&cell[map_mo..map_mo + PREAGG_MEAS_BYTES], out[sent_idx].row_count, flt, extra)?;
         if has_bins {
             if bins_off + PREAGG_BINS_BYTES > cell.len() {
                 return None;
@@ -610,11 +527,5 @@ pub fn sibling_scope_eligible(
             return None;
         }
     }
-    Some((
-        has_maps,
-        map_group_leaf,
-        map_key_leaf,
-        map_val_leaf,
-        map_slot_mask,
-    ))
+    Some((has_maps, map_group_leaf, map_key_leaf, map_val_leaf, map_slot_mask))
 }

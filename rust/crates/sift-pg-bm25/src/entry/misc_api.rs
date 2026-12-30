@@ -1,20 +1,17 @@
 use crate::analyze_api::{
-    sift_analyze_validate_fields, sift_analyzer_config_set_synthetic,
-    sift_analyzer_config_with_fields, sift_analyzer_create,
+    sift_analyze_validate_fields, sift_analyzer_config_set_synthetic, sift_analyzer_config_with_fields,
+    sift_analyzer_create,
 };
 use crate::entry::build_plan::{sift_rs_bm25_count_fields, sift_rs_bm25_derive_key_fields};
 use crate::entry::helpers::{
-    sift_rs_est_cache_bytes, sift_rs_est_cache_drop_prefix, sift_rs_est_cache_evict_all,
-    sift_rs_est_cache_evict_one, sift_rs_est_cache_find, sift_rs_est_cache_oldest,
-    sift_rs_est_cache_store,
+    sift_rs_est_cache_bytes, sift_rs_est_cache_drop_prefix, sift_rs_est_cache_evict_all, sift_rs_est_cache_evict_one,
+    sift_rs_est_cache_find, sift_rs_est_cache_oldest, sift_rs_est_cache_store,
 };
 use crate::eval_abi::{CSiftIndexState, eval_max_expansions};
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree};
 use crate::index_access::requests::Request;
-use crate::query_api::{
-    check_r3, checked_call, copy_c_field, sift_query_analyze, sift_query_parse,
-};
+use crate::query_api::{check_r3, checked_call, copy_c_field, sift_query_analyze, sift_query_parse};
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -81,11 +78,7 @@ unsafe fn pg_index_key_info(
  * 1. Estimate LRU Cache (`bm25/estimate.c`)
  * ========================================================================= */
 static EST_REG: AtomicBool = AtomicBool::new(false);
-fn build_estimate_key(
-    index: *mut HostRel,
-    srcs: *const CSiftQuerySrc,
-    nqueries: c_int,
-) -> Option<Vec<u8>> {
+fn build_estimate_key(index: *mut HostRel, srcs: *const CSiftQuerySrc, nqueries: c_int) -> Option<Vec<u8>> {
     unsafe {
         let head = EstimateKeyHead {
             locator: *pg_rel_locator(index),
@@ -93,10 +86,7 @@ fn build_estimate_key(
             max_expansions: eval_max_expansions(),
         };
         let mut buf = Vec::with_capacity(128);
-        let hbytes = sift_pg_base::guard::opt_slice(
-            (&raw const head).cast::<u8>(),
-            size_of::<EstimateKeyHead>(),
-        );
+        let hbytes = sift_pg_base::guard::opt_slice((&raw const head).cast::<u8>(), size_of::<EstimateKeyHead>());
         if buf.len() + hbytes.len() > ESTIMATE_MEMO_MAX_KEY {
             return None;
         }
@@ -105,10 +95,7 @@ fn build_estimate_key(
             let src = &*srcs.add(i);
             if src.any {
                 let marker: [c_int; 2] = [-1, src.ntexts];
-                let mbytes = sift_pg_base::guard::opt_slice(
-                    marker.as_ptr().cast::<u8>(),
-                    size_of::<[c_int; 2]>(),
-                );
+                let mbytes = sift_pg_base::guard::opt_slice(marker.as_ptr().cast::<u8>(), size_of::<[c_int; 2]>());
                 if buf.len() + mbytes.len() > ESTIMATE_MEMO_MAX_KEY {
                     return None;
                 }
@@ -125,10 +112,7 @@ fn build_estimate_key(
                 }
                 buf.extend_from_slice(&nbytes);
                 if tlen > 0 {
-                    buf.extend_from_slice(sift_pg_base::guard::opt_slice(
-                        tptr.cast::<u8>(),
-                        tlen.max(0) as usize,
-                    ));
+                    buf.extend_from_slice(sift_pg_base::guard::opt_slice(tptr.cast::<u8>(), tlen.max(0) as usize));
                 }
             }
         }
@@ -142,11 +126,7 @@ pub unsafe fn sift_estimate_cached(
     est: &mut CSiftEstimate,
 ) {
     unsafe {
-        let mut srcs = [CSiftQuerySrc {
-            texts: ptr::null_mut(),
-            ntexts: 1,
-            any: false,
-        }; 16];
+        let mut srcs = [CSiftQuerySrc { texts: ptr::null_mut(), ntexts: 1, any: false }; 16];
         let n = nqueries.max(0) as usize;
         if n <= srcs.len() {
             for (i, slot) in srcs.iter_mut().take(n).enumerate() {
@@ -159,24 +139,11 @@ pub unsafe fn sift_estimate_cached(
         }
         let mut raw = ptr::null_mut();
 
-        checked_call(|eb| {
-            pg_alloc(
-                pg_mcxt_current(),
-                n * size_of::<CSiftQuerySrc>(),
-                false,
-                false,
-                &mut raw,
-                eb,
-            )
-        });
+        checked_call(|eb| pg_alloc(pg_mcxt_current(), n * size_of::<CSiftQuerySrc>(), false, false, &mut raw, eb));
         let ptr_s = raw.cast::<CSiftQuerySrc>();
 
         for i in 0..n {
-            *ptr_s.add(i) = CSiftQuerySrc {
-                texts: queries.add(i),
-                ntexts: 1,
-                any: false,
-            };
+            *ptr_s.add(i) = CSiftQuerySrc { texts: queries.add(i), ntexts: 1, any: false };
         }
         sift_estimate_cached_src(index, ptr_s, nqueries, est);
         pg_pfree(raw);
@@ -190,11 +157,8 @@ pub unsafe fn sift_estimate_cached_src(
 ) {
     unsafe {
         let key_opt = build_estimate_key(index, srcs, nqueries);
-        let hit = if let Some(ref k) = key_opt {
-            sift_rs_est_cache_find(&k, pg_cache_tick(), est.cast())
-        } else {
-            false
-        };
+        let hit =
+            if let Some(ref k) = key_opt { sift_rs_est_cache_find(&k, pg_cache_tick(), est.cast()) } else { false };
         if hit {
             return;
         }
@@ -203,16 +167,7 @@ pub unsafe fn sift_estimate_cached_src(
         if let Some(k) = key_opt {
             let mut raw = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
-            let st = {
-                pg_alloc(
-                    pg_mcxt_current(),
-                    key_len.max(1),
-                    false,
-                    false,
-                    &mut raw,
-                    &mut eb,
-                )
-            };
+            let st = { pg_alloc(pg_mcxt_current(), key_len.max(1), false, false, &mut raw, &mut eb) };
             if st == SiftStatus::Ok {
                 key_copy = raw.cast::<u8>();
 
@@ -249,18 +204,13 @@ pub unsafe fn sift_estimate_cached_src(
     }
 }
 pub unsafe fn sift_estimate_drop_file(loc: *const CRelFileLocator) {
-    unsafe {
-        sift_rs_est_cache_drop_prefix(opt_slice(loc.cast::<u8>(), size_of::<CRelFileLocator>()))
-    };
+    unsafe { sift_rs_est_cache_drop_prefix(opt_slice(loc.cast::<u8>(), size_of::<CRelFileLocator>())) };
 }
 /* =========================================================================
  * 2. Analyzer Config from PG Index (`bm25/analyze/index.c`)
  * ========================================================================= */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_config_from_index(
-    index: *mut HostRel,
-    cfg: *mut SiftAnalyzerConfig,
-) {
+pub unsafe extern "C" fn sift_analyzer_config_from_index(index: *mut HostRel, cfg: *mut SiftAnalyzerConfig) {
     let (mut opts, mut explicit_fields, mut relname) = (ptr::null(), ptr::null(), ptr::null());
     let mut attnames = [ptr::null::<c_char>(); 32];
     unsafe {
@@ -283,9 +233,8 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
                 let mut eb = SiftErrBuf::default();
                 eb.status = SiftStatus::ErrHostPropagate as u32;
                 eb.arg0 = 0x0308_0082; // ERRCODE_INVALID_PARAMETER_VALUE (22023)
-                let msg = format!(
-                    "sift index \"{rname}\": fields names {nnamed} sections, the index has {nkey} key columns"
-                );
+                let msg =
+                    format!("sift index \"{rname}\": fields names {nnamed} sections, the index has {nkey} key columns");
                 copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
                 copy_c_field(
                     &mut eb.hint,
@@ -345,10 +294,6 @@ pub(crate) unsafe fn sift_am_column_query(
         let parsed = sift_query_parse(q, len);
         let a = sift_analyzer_create(&cfg, pg_mcxt_current());
         let query = sift_query_analyze(parsed, a);
-        if scope_to_field((*query).root, attno as u8) {
-            query
-        } else {
-            ptr::null_mut()
-        }
+        if scope_to_field((*query).root, attno as u8) { query } else { ptr::null_mut() }
     }
 }

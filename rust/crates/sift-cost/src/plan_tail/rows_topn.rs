@@ -42,8 +42,7 @@ pub const fn window_is_whole_set(
     frame_options: u64,
 ) -> bool {
     let to_end = (frame_options & PT_FRAME_END_UNBOUNDED_FOLLOWING) != 0
-        || ((frame_options & PT_FRAME_RANGE) != 0
-            && (frame_options & PT_FRAME_END_CURRENT_ROW) != 0);
+        || ((frame_options & PT_FRAME_RANGE) != 0 && (frame_options & PT_FRAME_END_CURRENT_ROW) != 0);
     !has_partition
         && !has_order
         && !has_start_off
@@ -157,10 +156,7 @@ pub(crate) fn run_rows_window_aggs<H: PlanTailHost>(h: &H, n: u64) -> Result<u64
         return Ok(h.ext1(RT_EXT_OP, n, RowsTopnOp::WindowAggref as i32)?);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids)
-        .into_iter()
-        .map(|k| Ok(run_rows_window_aggs(h, k)?))
-        .collect::<Result<_, _>>()?;
+    let out: Vec<_> = (kids).into_iter().map(|k| Ok(run_rows_window_aggs(h, k)?)).collect::<Result<_, _>>()?;
     h.mutate_children(n, &out)
 }
 
@@ -170,15 +166,7 @@ pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error>
     let (exprs, relid, rows_from_store, q) = (meta[0], meta[1] as u32, meta[2] != 0, meta[3]);
     let mut vars = Vec::new();
     collect_outs(h, exprs, &mut vars)?;
-    let _ = h.ext(
-        RT_EXT_OP,
-        vars.len() as u64,
-        0,
-        0,
-        RowsTopnOp::PushOut as i32,
-        &[],
-        &[0],
-    )?;
+    let _ = h.ext(RT_EXT_OP, vars.len() as u64, 0, 0, RowsTopnOp::PushOut as i32, &[], &[0])?;
     let wcs = h.list_collect(h.read_dependencies(q)?[1])?;
     let mut scan_tlist = 0u64;
     for n in vars {
@@ -204,13 +192,7 @@ pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error>
                         break;
                     }
                 }
-                h.ext3(
-                    RT_EXT_OP,
-                    n,
-                    u64::from(whole),
-                    entry,
-                    RowsTopnOp::TotalOut as i32,
-                )? != 0
+                h.ext3(RT_EXT_OP, n, u64::from(whole), entry, RowsTopnOp::TotalOut as i32)? != 0
             }
             _ => {
                 if h.ext2(RT_EXT_OP, n, entry, RowsTopnOp::ScoreOut as i32)? != 0 {
@@ -230,16 +212,7 @@ pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error>
                     } else if h.ext2(RT_EXT_OP, n, entry, RowsTopnOp::SortKeyOut as i32)? != 0 {
                         true
                     } else {
-                        h.ext(
-                            RT_EXT_OP,
-                            entry,
-                            0,
-                            0,
-                            RowsTopnOp::PushOut as i32,
-                            &[],
-                            &[1],
-                        )?[0]
-                            != 0
+                        h.ext(RT_EXT_OP, entry, 0, 0, RowsTopnOp::PushOut as i32, &[], &[1])?[0] != 0
                     }
                 }
             }
@@ -252,17 +225,9 @@ pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error>
     Ok(scan_tlist != 0)
 }
 
-fn strip_score_null<H: PlanTailHost>(
-    h: &H,
-    n: u64,
-    relid: u32,
-    scored: bool,
-) -> Result<Option<u64>, H::Error> {
+fn strip_score_null<H: PlanTailHost>(h: &H, n: u64, relid: u32, scored: bool) -> Result<Option<u64>, H::Error> {
     if scored && h.ext3(RT_EXT_OP, n, relid as u64, 1, RowsTopnOp::IsScore as i32)? != 0 {
-        return Ok(Some(h.build_const_null(
-            PT_OID_FLOAT4 | (u64::from((-1i32) as u32) << 32),
-            PT_OID_INVALID,
-        )?));
+        return Ok(Some(h.build_const_null(PT_OID_FLOAT4 | (u64::from((-1i32) as u32) << 32), PT_OID_INVALID)?));
     }
     Ok(None)
 }
@@ -304,26 +269,15 @@ fn row_part<H: PlanTailHost>(h: &H, n: u64, relid: u32, scored: bool) -> Result<
         return Ok(null);
     }
     if tag == PT_TAG_WINFUNC
-        || (!matches!(tag, PT_TAG_LIST | PT_TAG_TLE | PT_TAG_CONST)
-            && h.expr_misc_contains(n)?[2] == 0)
+        || (!matches!(tag, PT_TAG_LIST | PT_TAG_TLE | PT_TAG_CONST) && h.expr_misc_contains(n)?[2] == 0)
     {
         return h.make_null_like(n);
     }
     mutate_kids(h, n, 0, |k| row_part(h, k, relid, scored))
 }
 
-fn row_raises<H: PlanTailHost>(
-    h: &H,
-    n: u64,
-    relid: u32,
-    scored: bool,
-    has_offset: bool,
-) -> Result<bool, H::Error> {
-    let e = if has_offset {
-        no_windows(h, n, relid, scored)?
-    } else {
-        row_part(h, n, relid, scored)?
-    };
+fn row_raises<H: PlanTailHost>(h: &H, n: u64, relid: u32, scored: bool, has_offset: bool) -> Result<bool, H::Error> {
+    let e = if has_offset { no_windows(h, n, relid, scored)? } else { row_part(h, n, relid, scored)? };
     let stripped = h.ext1(RT_EXT_OP, e, RowsTopnOp::StripJsonCasts as i32)?;
     Ok(h.ext1(RT_EXT_OP, stripped, RowsTopnOp::PlannedRaise as i32)? != 0)
 }
@@ -348,14 +302,12 @@ pub(crate) fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::
             clauses = h.lappend(clauses, s)?;
         }
     }
-    let rinfos_raise =
-        clauses != 0 && h.ext2(RT_EXT_OP, clauses, 1, RowsTopnOp::PlannedRaise as i32)? != 0;
+    let rinfos_raise = clauses != 0 && h.ext2(RT_EXT_OP, clauses, 1, RowsTopnOp::PlannedRaise as i32)? != 0;
     let unbounded = rinfos_raise || row_raises(h, sorted_exprs, relid, scored, has_offset)?;
     let bounded = !unbounded && lead_simple;
     let sort_clause = h.read_ordering(q)?[1];
     let tied = h.list_copy_tail(sort_clause, ntopk)?;
-    let mut raises =
-        (unbounded && h.ext1(RT_EXT_OP, 0, RowsTopnOp::ReadsInOrder as i32)? != 0) || jexpr_row;
+    let mut raises = (unbounded && h.ext1(RT_EXT_OP, 0, RowsTopnOp::ReadsInOrder as i32)? != 0) || jexpr_row;
     let sc_list = h.list_collect(sort_clause)?;
     for te in h.list_collect(qi.target_list)? {
         let ti = h.tle_info(te)?;
@@ -377,9 +329,7 @@ pub(crate) fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::
         let check_row = if key_sgc != 0 {
             bounded || h.list_member_ptr(tied, key_sgc)?
         } else {
-            has_offset
-                || with_ties
-                || h.ext1(RT_EXT_OP, ti.expr, RowsTopnOp::OutputLate as i32)? == 0
+            has_offset || with_ties || h.ext1(RT_EXT_OP, ti.expr, RowsTopnOp::OutputLate as i32)? == 0
         };
         if check_row && row_raises(h, ti.expr, relid, scored, has_offset)? {
             raises = true;

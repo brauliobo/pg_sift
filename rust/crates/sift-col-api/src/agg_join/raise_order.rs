@@ -84,8 +84,7 @@ fn unordered_join_eq_safe<H: JoinHost>(
         || h.ext_u64(RO_EXT_UNORDERED_EQ_OK, root, ri, 0, &[clause])?[0] == 0
         || h.rinfos_raise(root, fact_bri)?
         || post_join_may_raise(h, plan, root)?
-        || h.pg_op(AggJoinOp::EmptyReads, root, out, hdr.fact_relid as i32)?[0] as u32
-            == EMPTY_UNKNOWN
+        || h.pg_op(AggJoinOp::EmptyReads, root, out, hdr.fact_relid as i32)?[0] as u32 == EMPTY_UNKNOWN
         || h.pg_op(AggJoinOp::DimQualsRaise, root, jd.rels_bms, 0)?[0] != 0
         || h.pg_op(AggJoinOp::DimNonEmpty, root, jd.rels_bms, 0)?[0] == 0
     {
@@ -104,8 +103,7 @@ fn unordered_join_eq_safe<H: JoinHost>(
     } else {
         return Ok(false);
     };
-    Ok(!h.expr_raises(root, dim_arg)?
-        && h.ext_u64(RO_EXT_UNORDERED_EQ_OK, root, dim_arg, 1, &[jd.rels_bms])?[0] != 0)
+    Ok(!h.expr_raises(root, dim_arg)? && h.ext_u64(RO_EXT_UNORDERED_EQ_OK, root, dim_arg, 1, &[jd.rels_bms])?[0] != 0)
 }
 
 fn raising_unordered<H: JoinHost>(
@@ -124,8 +122,7 @@ fn raising_unordered<H: JoinHost>(
         let cl = h.rinfo_clause(ri)?;
         if h.pg_op(AggJoinOp::QualRaises, root, cl, 0)?[0] != 0
             && (index_comparison(h, root, param_rels, cl)?
-                || (join_key_equality(h, ri)?
-                    && !unordered_join_eq_safe(h, plan, root, out, sh, cut, dim_idx, ri)?))
+                || (join_key_equality(h, ri)? && !unordered_join_eq_safe(h, plan, root, out, sh, cut, dim_idx, ri)?))
         {
             raises = true;
         }
@@ -142,12 +139,7 @@ fn drops_beside(dim_modes: &[u32], dim_rels: &[RelSet], reads: &RelSet) -> bool 
     false
 }
 
-fn post_lateral_rels<H: JoinHost>(
-    h: &H,
-    root: u64,
-    sh: u64,
-    dim_rels: &[RelSet],
-) -> Result<RelSet, H::Error> {
+fn post_lateral_rels<H: JoinHost>(h: &H, root: u64, sh: u64, dim_rels: &[RelSet]) -> Result<RelSet, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let nest_bms = h.ext0(RO_EXT_FINAL_META, sh, 0, 0)?[0];
     let mut after = h.bms_read(nest_bms)?;
@@ -163,8 +155,7 @@ fn post_lateral_rels<H: JoinHost>(
         for (d, dr) in dim_rels.iter().enumerate().take(hdr.nd) {
             let jd = h.shape_dim(sh, d)?;
             let mut dep = dr.overlaps(&after)
-                || (star_preserves_dim(jd.mode)
-                    && h.bms_read(jd.under_bms)?.contains(hdr.elem_relid));
+                || (star_preserves_dim(jd.mode) && h.bms_read(jd.under_bms)?.contains(hdr.elem_relid));
             if !dep && (jd.lateral || (jd.mode != JM_INNER_EQUI && jd.mode != JM_RANGE_SMALL)) {
                 for k in 0..jd.nkeys {
                     if dep {
@@ -205,9 +196,7 @@ fn lateral_drops_raising<H: JoinHost>(
     let mut raises = false;
     for ri in h.list_ptrs(hdr.resid_list)? {
         let r = h.rinfo_info(ri)?;
-        if !h.bms_read(r[2])?.overlaps(&after)
-            && h.pg_op(AggJoinOp::QualRaises, root, r[0], 0)?[0] != 0
-        {
+        if !h.bms_read(r[2])?.overlaps(&after) && h.pg_op(AggJoinOp::QualRaises, root, r[0], 0)?[0] != 0 {
             raises = true;
         }
     }
@@ -221,9 +210,7 @@ fn lateral_drops_raising<H: JoinHost>(
         let jd = h.shape_dim(sh, d)?;
         for ri in h.list_ptrs(jd.on_list)? {
             let r = h.rinfo_info(ri)?;
-            if !h.bms_read(r[2])?.overlaps(&after)
-                && h.pg_op(AggJoinOp::QualRaises, root, r[0], 0)?[0] != 0
-            {
+            if !h.bms_read(r[2])?.overlaps(&after) && h.pg_op(AggJoinOp::QualRaises, root, r[0], 0)?[0] != 0 {
                 raises = true;
             }
         }
@@ -338,21 +325,14 @@ fn fact_probed_raises<H: JoinHost>(
     }
     let _ = h.ext0(RO_EXT_FACT_PROBED_COMMIT, plan, 0, 0)?;
     if hdr.preserved_exists {
-        let r = h.ext_u64(
-            RO_EXT_FACT_PROBED_META,
-            plan,
-            sh,
-            1,
-            &[if nontest || tests { 1 } else { 0 }],
-        )?;
+        let r = h.ext_u64(RO_EXT_FACT_PROBED_META, plan, sh, 1, &[if nontest || tests { 1 } else { 0 }])?;
         return Ok(r[0] != 0);
     }
     let elem_pres_raises = if hdr.elem_ptr != 0 && d_last >= 0 {
         let mode = h.shape_dim(sh, d_last as usize)?.mode;
         if star_preserves_only_dim(mode) {
             let elem_bri = h.pg_op(AggJoinOp::RelInfo, hdr.elem_ptr, 0, 0)?[2];
-            h.rinfos_raise(root, elem_bri)?
-                || (d_last == 0 && element_function_may_raise(h, root, sh)?)
+            h.rinfos_raise(root, elem_bri)? || (d_last == 0 && element_function_may_raise(h, root, sh)?)
         } else {
             false
         }
@@ -360,25 +340,13 @@ fn fact_probed_raises<H: JoinHost>(
         false
     };
     if !nontest && !tests && !elem_pres_raises {
-        let _ = h.ext_u64(
-            RO_EXT_FACT_PROBED_COMMIT,
-            plan,
-            0,
-            1,
-            &[0, EMPTY_NONE as u64, 0, 0],
-        )?;
+        let _ = h.ext_u64(RO_EXT_FACT_PROBED_COMMIT, plan, 0, 1, &[0, EMPTY_NONE as u64, 0, 0])?;
         return Ok(false);
     }
     if !dim_null_skip_ok {
         return Ok(true);
     }
-    let er = h.ext_u64(
-        RO_EXT_FACT_PROBED_META,
-        root,
-        out,
-        100,
-        &[hdr.fact_relid as u64, elem_rels_bms],
-    )?;
+    let er = h.ext_u64(RO_EXT_FACT_PROBED_META, root, out, 100, &[hdr.fact_relid as u64, elem_rels_bms])?;
     let mut reads = er[0] as u32;
     let mut none_rels_bms = er[1];
     let mut quals_first = false;
@@ -389,13 +357,9 @@ fn fact_probed_raises<H: JoinHost>(
             && (!nontest || indexqual_ok)
             && let Some(sf_rels) = star_filter_covers_cut(h, plan, sh)?
             && cut_param_rels_match(h, root, out, sh, &sf_rels)?
-            && (reads == EMPTY_NONE
-                || reads == EMPTY_ALL
-                || !has_uncovered_emptying_dim(h, root, plan, sh, &sf_rels)?)
+            && (reads == EMPTY_NONE || reads == EMPTY_ALL || !has_uncovered_emptying_dim(h, root, plan, sh, &sf_rels)?)
         {
-            let eff_reads = if reads == EMPTY_NONE
-                || !has_uncovered_emptying_dim(h, root, plan, sh, &sf_rels)?
-            {
+            let eff_reads = if reads == EMPTY_NONE || !has_uncovered_emptying_dim(h, root, plan, sh, &sf_rels)? {
                 EMPTY_NONE
             } else {
                 EMPTY_ALL
@@ -411,20 +375,11 @@ fn fact_probed_raises<H: JoinHost>(
         quals_first = true;
     }
 
-    let dm = h.ext_u64(
-        RO_EXT_FACT_PROBED_META,
-        root,
-        sh,
-        101,
-        &[none_rels_bms, hdr.fact_ptr, reads as u64],
-    )?;
+    let dm = h.ext_u64(RO_EXT_FACT_PROBED_META, root, sh, 101, &[none_rels_bms, hdr.fact_ptr, reads as u64])?;
     let dim_none_ok = dm[0] != 0;
     let dim_none = dm[1];
     let first_quals = dm[2];
-    if reads == EMPTY_UNKNOWN
-        || !dim_none_ok
-        || (reads == EMPTY_FIRST && alternative_subplan(h, first_quals)?)
-    {
+    if reads == EMPTY_UNKNOWN || !dim_none_ok || (reads == EMPTY_FIRST && alternative_subplan(h, first_quals)?) {
         return Ok(true);
     }
     let _ = h.ext_u64(
@@ -432,12 +387,7 @@ fn fact_probed_raises<H: JoinHost>(
         plan,
         first_quals,
         3,
-        &[
-            if quals_first { 1 } else { 0 },
-            reads as u64,
-            dim_none,
-            hdr.fact_ptr,
-        ],
+        &[if quals_first { 1 } else { 0 }, reads as u64, dim_none, hdr.fact_ptr],
     )?;
     Ok(false)
 }
@@ -478,23 +428,12 @@ pub fn fact_empty_reads<H: JoinHost>(
         let eff = first_reads_or_unknown(h, root, fact_ptr, reads)?;
         return Ok((eff, nr_bms, false));
     }
-    let er = h.ext_u64(
-        RO_EXT_FACT_PROBED_META,
-        root,
-        out,
-        100,
-        &[fact_relid as u64, 0],
-    )?;
+    let er = h.ext_u64(RO_EXT_FACT_PROBED_META, root, out, 100, &[fact_relid as u64, 0])?;
     let eff = first_reads_or_unknown(h, root, fact_ptr, er[0] as u32)?;
     Ok((eff, er[1], false))
 }
 
-fn first_reads_or_unknown<H: JoinHost>(
-    h: &H,
-    root: u64,
-    fact_ptr: u64,
-    reads: u32,
-) -> Result<u32, H::Error> {
+fn first_reads_or_unknown<H: JoinHost>(h: &H, root: u64, fact_ptr: u64, reads: u32) -> Result<u32, H::Error> {
     if reads == EMPTY_FIRST {
         let fq = h.ext0(RO_EXT_FACT_PROBED_META, root, fact_ptr, 103)?[0];
         if alternative_subplan(h, fq)? {
@@ -528,13 +467,7 @@ fn dim_quals_raise_unsafe<H: JoinHost>(
         if rel == 0 {
             continue;
         }
-        let check = h.ext_u64(
-            RO_EXT_DIM_GUARD_META,
-            root,
-            out,
-            -2,
-            &[rel, jd.rels_bms, jd.path_ptr, r as u64],
-        )?;
+        let check = h.ext_u64(RO_EXT_DIM_GUARD_META, root, out, -2, &[rel, jd.rels_bms, jd.path_ptr, r as u64])?;
         if check[0] != 0 {
             return Ok(true);
         }
@@ -582,11 +515,7 @@ fn probe_raises_unsafe<H: JoinHost>(
             if h.ext_u64(RO_EXT_FINAL_META, root, dk.probe, 1, &[pquals])?[0] != 0 {
                 key_raises += 1;
                 raise_dim = d as i32;
-                has_other = hdr.nd > 1
-                    || jd.nkeys > 1
-                    || jd.on_list != 0
-                    || hdr.resid_list != 0
-                    || dk.null_safe;
+                has_other = hdr.nd > 1 || jd.nkeys > 1 || jd.on_list != 0 || hdr.resid_list != 0 || dk.null_safe;
             }
         }
     }
@@ -596,25 +525,14 @@ fn probe_raises_unsafe<H: JoinHost>(
     let lat_arm_safe = ((pm[0] >> 2) & 1) != 0;
     let elem_rels_bms = pm[1];
 
-    if has_pseudo
-        && (key_raises > 0
-            || filter_raises
-            || post_join_may_raise(h, plan, root)?
-            || fact_bri_raises)
-    {
+    if has_pseudo && (key_raises > 0 || filter_raises || post_join_may_raise(h, plan, root)? || fact_bri_raises) {
         return Ok(true);
     }
     if key_raises == 0 && !filter_raises {
         return Ok(false);
     }
     if key_raises == 0 {
-        let pe = h.ext_u64(
-            RO_EXT_PROBE_META,
-            root,
-            out,
-            1,
-            &[hdr.fact_relid as u64, elem_rels_bms, 0],
-        )?[0] as u32;
+        let pe = h.ext_u64(RO_EXT_PROBE_META, root, out, 1, &[hdr.fact_relid as u64, elem_rels_bms, 0])?[0] as u32;
         return Ok(fact_bri_raises
             || (post_join_may_raise(h, plan, root)? && !lat_arm_safe)
             || cut.contains(hdr.fact_relid)
@@ -622,24 +540,11 @@ fn probe_raises_unsafe<H: JoinHost>(
     }
     let key_first_ok = if has_other {
         let dr = h.shape_dim(sh, raise_dim as usize)?.rels_bms;
-        h.ext_u64(
-            RO_EXT_PROBE_META,
-            root,
-            out,
-            2,
-            &[hdr.fact_relid as u64, dr],
-        )?[0]
-            != 0
+        h.ext_u64(RO_EXT_PROBE_META, root, out, 2, &[hdr.fact_relid as u64, dr])?[0] != 0
     } else {
         true
     };
-    let pe = h.ext_u64(
-        RO_EXT_PROBE_META,
-        root,
-        out,
-        1,
-        &[hdr.fact_relid as u64, elem_rels_bms, 1],
-    )?[0] as u32;
+    let pe = h.ext_u64(RO_EXT_PROBE_META, root, out, 1, &[hdr.fact_relid as u64, elem_rels_bms, 1])?[0] as u32;
     Ok(key_raises > 1
         || (has_other && !key_first_ok)
         || filter_raises
@@ -653,12 +558,7 @@ fn post_join_may_raise<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<bool,
     Ok(h.ext0(RO_EXT_POST_DERIVE_META, plan, root, 0)?[0] != 0)
 }
 
-fn piped_derive_order_unsafe<H: JoinHost>(
-    h: &H,
-    plan: u64,
-    sh: u64,
-    pquals: u64,
-) -> Result<bool, H::Error> {
+fn piped_derive_order_unsafe<H: JoinHost>(h: &H, plan: u64, sh: u64, pquals: u64) -> Result<bool, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let pm = h.ext_u64(RO_EXT_PIPED_META, plan, sh, 0, &[pquals])?;
     let piped = (pm[0] & 1) != 0;
@@ -729,17 +629,7 @@ pub fn raise_order_ok<H: JoinHost>(
     let mut raises = probe_empty_unk
         || memoize_raises
         || (paths_unknown && mem_params_raise)
-        || raising_unordered(
-            h,
-            plan,
-            root,
-            out,
-            sh,
-            &cut,
-            &param_rels,
-            -1,
-            hdr.resid_list,
-        )?
+        || raising_unordered(h, plan, root, out, sh, &cut, &param_rels, -1, hdr.resid_list)?
         || raising_reordered(h, root, sh, pquals, &dim_modes, &dim_rels)?
         || fact_probed_raises(h, plan, root, out, sh, &cut)?
         || td_reordered
@@ -749,22 +639,10 @@ pub fn raise_order_ok<H: JoinHost>(
 
     for d in 0..hdr.nd {
         let jd = h.shape_dim(sh, d)?;
-        raises |= raising_unordered(
-            h,
-            plan,
-            root,
-            out,
-            sh,
-            &cut,
-            &param_rels,
-            d as i32,
-            jd.on_list,
-        )? || (!star_preserves_dim(jd.mode)
-            && dim_quals_raise_unsafe(h, plan, root, out, sh, d)?)
+        raises |= raising_unordered(h, plan, root, out, sh, &cut, &param_rels, d as i32, jd.on_list)?
+            || (!star_preserves_dim(jd.mode) && dim_quals_raise_unsafe(h, plan, root, out, sh, d)?)
             || (star_filters(jd.mode) && h.rinfos_raise(root, jd.on_list)?);
-        if !star_preserves_dim(jd.mode)
-            && h.pg_op(AggJoinOp::DimRaises, root, sh, d as i32)?[0] != 0
-        {
+        if !star_preserves_dim(jd.mode) && h.pg_op(AggJoinOp::DimRaises, root, sh, d as i32)?[0] != 0 {
             for (j, &jm) in dim_modes.iter().enumerate() {
                 if j != d && star_preserves_dim(jm) {
                     raises = true;

@@ -5,8 +5,8 @@ use crate::crt::CRelFileLocator;
 use crate::crt::dispatch::{sift_rs_r3_dispatch_count, sift_rs_r3_dispatch_rel_is_plain};
 use crate::crt::ops_inspect::{sift_rs_r3_ops_subxact_files, sift_rs_r3_ops_xact_files_end};
 use crate::crt::parbuild::{
-    CParMember, sift_rs_r3_par_barrier_arrive, sift_rs_r3_par_barrier_await,
-    sift_rs_r3_par_barrier_lead, sift_rs_r3_par_launch,
+    CParMember, sift_rs_r3_par_barrier_arrive, sift_rs_r3_par_barrier_await, sift_rs_r3_par_barrier_lead,
+    sift_rs_r3_par_launch,
 };
 use crate::crt::worker::sift_rs_r3_worker_register;
 use core::ffi::{c_char, c_int, c_void};
@@ -38,11 +38,7 @@ pub(crate) unsafe fn sift_r3_host_worker_log_refused(
         unsafe {
             let name = super::super::cstr_or_empty(job_name);
             let subject = super::super::cstr_or_empty(subject);
-            let target = if for_index {
-                format!("index \"{subject}\"")
-            } else {
-                subject.to_owned()
-            };
+            let target = if for_index { format!("index \"{subject}\"") } else { subject.to_owned() };
             let msg = format!("sift: no background worker for {name} of {target}\0");
             let detail = format!(
                 "sift.max_maint_workers is {max_w} and {running} are running; max_worker_processes is {max_p}.\0"
@@ -78,11 +74,7 @@ pub unsafe extern "C" fn sift_worker_subject_db() -> *mut c_char {
         })
     }
 }
-pub unsafe extern "C" fn sift_worker_register(
-    kind: c_int,
-    subject: *const c_char,
-    main_arg: usize,
-) -> bool {
+pub unsafe extern "C" fn sift_worker_register(kind: c_int, subject: *const c_char, main_arg: usize) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             *out = sift_rs_r3_worker_register(kind, subject, main_arg)?;
@@ -176,9 +168,7 @@ pub unsafe extern "C" fn sift_par_launch(
     unsafe {
         pg_result_out(index, false, |out| {
             if !phase.is_null() && !(*phase).joined {
-                return Err(SiftError::invariant(
-                    "parallel build: leader must join the barrier before launch",
-                ));
+                return Err(SiftError::invariant("parallel build: leader must join the barrier before launch"));
             }
             *out = sift_rs_r3_par_launch(ldr, what, index, nworkers, phase)?;
             Ok(())
@@ -201,10 +191,7 @@ pub unsafe fn sift_par_stop(ldr: *mut HostParallelLeader) {
 pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
     unsafe { crate::crt::host::leaf::op_par::par_end(ldr) };
 }
-pub unsafe extern "C" fn sift_par_worker_begin(
-    w: *mut sift_abi::handles::SiftParWorker,
-    toc: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_par_worker_begin(w: *mut sift_abi::handles::SiftParWorker, toc: *mut c_void) {
     let w: *mut u8 = w.cast();
     unsafe {
         crate::crt::host::misc::sift_parallel_check_build();

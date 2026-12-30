@@ -29,19 +29,14 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
         *nrecs_out = 0;
         *ok_out = false;
         let n = crate::f2::storage::l0::ops::rb_n(rows).max(0) as usize;
-        let sbufs = crate::f2::storage::abi::base::pg_alloc(
-            ptr::null_mut(),
-            (n + 1) * core::mem::size_of::<usize>(),
-            true,
-        )
-        .cast::<*mut c_void>();
+        let sbufs =
+            crate::f2::storage::abi::base::pg_alloc(ptr::null_mut(), (n + 1) * core::mem::size_of::<usize>(), true)
+                .cast::<*mut c_void>();
         if sbufs.is_null() {
             return Err(sift_host::SiftError::oom("out of memory", ""));
         }
         let (mut nrecs, mut ok) = (0, false);
-        crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(
-            rows, sbufs, &mut nrecs, &mut ok,
-        )?;
+        crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(rows, sbufs, &mut nrecs, &mut ok)?;
         *sbufs_out = sbufs.cast();
         *nrecs_out = nrecs;
         *ok_out = ok;
@@ -53,14 +48,12 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
                 false,
             )
             .cast::<*const c_char>();
-            let lp = crate::f2::storage::abi::base::pg_alloc(ptr::null_mut(), nr * 4, false)
-                .cast::<u32>();
+            let lp = crate::f2::storage::abi::base::pg_alloc(ptr::null_mut(), nr * 4, false).cast::<u32>();
             if rp.is_null() || lp.is_null() {
                 return Err(sift_host::SiftError::oom("out of memory", ""));
             }
             for i in 0..nr {
-                let si =
-                    &*(*sbufs.add(i)).cast::<crate::f2::storage::abi::granule::CStringInfoData>();
+                let si = &*(*sbufs.add(i)).cast::<crate::f2::storage::abi::granule::CStringInfoData>();
                 *rp.add(i) = si.data;
                 *lp.add(i) = si.len as u32;
             }
@@ -106,17 +99,9 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
         let adm = CPartAdmission {
             before_write: None,
             arg: ptr::null_mut(),
-            started: if !started.is_null() {
-                *started as i64
-            } else {
-                0
-            },
+            started: if !started.is_null() { *started as i64 } else { 0 },
         };
-        let adm_p = if !started.is_null() {
-            &adm as *const CPartAdmission
-        } else {
-            ptr::null()
-        };
+        let adm_p = if !started.is_null() { &adm as *const CPartAdmission } else { ptr::null() };
         let mut admitted = false;
         let st = crate::guard::run_ffi(err, || {
             sift_r3_l0_slab_write_part(rel, part_id, spec, rb.cast(), &mut d, adm_p, &mut admitted)
@@ -128,12 +113,8 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
         }
         if admitted {
             let np = npages.max(0) as usize;
-            let exts: Vec<crate::f2::storage::abi::base::CExtent> = (0..np)
-                .map(|i| crate::f2::storage::abi::base::CExtent {
-                    start: *pages.add(i),
-                    nblocks: 1,
-                })
-                .collect();
+            let exts: Vec<crate::f2::storage::abi::base::CExtent> =
+                (0..np).map(|i| crate::f2::storage::abi::base::CExtent { start: *pages.add(i), nblocks: 1 }).collect();
             let has_part = d.header_blk != INVALID_BLOCK_NUMBER;
             let key_sig = crate::f2::storage::root::entry::sift_f2_spec_key_sig(spec);
             let (mut committed, mut is_table) = (false, false);

@@ -3,19 +3,17 @@ use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{limit_err, maxalign};
 use crate::f2::storage::l0::delvec::{
-    CDv, CDvCoverage, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps, CDvQPage, CDvStream,
-    CDvWriteFn, CDvXmaxEntry, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_MAX_XID_OFF,
-    DESC_DV_NBLOCKS_OFF, DESC_FLAGS_OFF, DESC_NDEAD_OFF, DESC_SEC_FLAGS_OFF,
-    MAX_GENERIC_XLOG_PAGES, SIFT_DV_ALL_DEAD, SIFT_DV_ARRAY16, SIFT_DV_BITMAP,
+    CDv, CDvCoverage, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps, CDvQPage, CDvStream, CDvWriteFn, CDvXmaxEntry,
+    DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_MAX_XID_OFF, DESC_DV_NBLOCKS_OFF, DESC_FLAGS_OFF, DESC_NDEAD_OFF,
+    DESC_SEC_FLAGS_OFF, MAX_GENERIC_XLOG_PAGES, SIFT_DV_ALL_DEAD, SIFT_DV_ARRAY16, SIFT_DV_BITMAP,
     SIFT_DV_BITMAP_BYTES, SIFT_DV_FLAG_ALL_SETTLED, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_FLAG_HAS_COV,
-    SIFT_DV_FLAG_HAS_XMAX, SIFT_DV_FLAG_RLE_XMAX, SIFT_DV_FLAG_SINGLE_XMAX, SIFT_DV_MAGIC,
-    SIFT_DV_MAX_EXTENTS, SIFT_DV_VERSION_V2, SIFT_DVG_KIND_MASK, SIFT_DVG_RLE_MAX_UNIQ,
-    SIFT_DVG_RLE_XMAX, SIFT_DVG_SINGLE_XMAX, SIFT_FSM_MAX_EXTENT, SIFT_PAGE_PAYLOAD,
-    SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL, SIFT_PART_FLAG_DV_SETTLED,
-    desc_u16_mut, desc_u32_mut, desc_u64_mut, payload_bytes, payload_pages, sift_r3_dv_fsm_alloc,
-    sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_extents,
-    sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid,
-    sift_r3_dv_set_meta_try, sift_r3_dv_test_fail_replace, sift_r3_dv_write_fn_try,
+    SIFT_DV_FLAG_HAS_XMAX, SIFT_DV_FLAG_RLE_XMAX, SIFT_DV_FLAG_SINGLE_XMAX, SIFT_DV_MAGIC, SIFT_DV_MAX_EXTENTS,
+    SIFT_DV_VERSION_V2, SIFT_DVG_KIND_MASK, SIFT_DVG_RLE_MAX_UNIQ, SIFT_DVG_RLE_XMAX, SIFT_DVG_SINGLE_XMAX,
+    SIFT_FSM_MAX_EXTENT, SIFT_PAGE_PAYLOAD, SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
+    SIFT_PART_FLAG_DV_SETTLED, desc_u16_mut, desc_u32_mut, desc_u64_mut, payload_bytes, payload_pages,
+    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_extents,
+    sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid, sift_r3_dv_set_meta_try,
+    sift_r3_dv_test_fail_replace, sift_r3_dv_write_fn_try,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
@@ -35,16 +33,7 @@ unsafe fn make_dv_qpage(
     gen_id: u64,
     part_id: u32,
 ) -> CDvQPage {
-    CDvQPage {
-        blk,
-        _pad0: 0,
-        bytes: unsafe { bytes.add(from) },
-        n: chunk,
-        _pad1: 0,
-        gen_id,
-        part_id,
-        _pad2: 0,
-    }
+    CDvQPage { blk, _pad0: 0, bytes: unsafe { bytes.add(from) }, n: chunk, _pad1: 0, gen_id, part_id, _pad2: 0 }
 }
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum XmaxForm {
@@ -69,10 +58,7 @@ pub struct CDvBuilder {
 fn check_stream_limit(total: u64) -> Result<(), SiftError> {
     if total > u32::MAX as u64 {
         return Err(limit_err(
-            format!(
-                "sift: deletion vector size {total} exceeds maximum {} bytes",
-                u32::MAX
-            ),
+            format!("sift: deletion vector size {total} exceeds maximum {} bytes", u32::MAX),
             "Compact or vacuum the table to reduce the number of deleted rows in one part.",
         ));
     }
@@ -83,11 +69,7 @@ fn kind_of(g: &CDvGran) -> u16 {
         return SIFT_DV_ALL_DEAD;
     }
     let max_arr = unsafe { crate::c::sift_host_limit_get(c"dv_array_max".as_ptr(), 512) } as u32;
-    if (g.ndead as u32) > max_arr {
-        SIFT_DV_BITMAP
-    } else {
-        SIFT_DV_ARRAY16
-    }
+    if (g.ndead as u32) > max_arr { SIFT_DV_BITMAP } else { SIFT_DV_ARRAY16 }
 }
 fn palette_of(g: &CDvGran, uniq: &mut [CDvXmaxEntry; SIFT_DVG_RLE_MAX_UNIQ + 2]) -> usize {
     let mut u = 0usize;
@@ -117,9 +99,7 @@ fn form_of(g: &CDvGran) -> (XmaxForm, usize) {
     if u == 1 && all {
         return (XmaxForm::Single, 0);
     }
-    if (2..=SIFT_DVG_RLE_MAX_UNIQ).contains(&u)
-        && 4 + u * 8 + (g.ndead as usize) < (g.ndead as usize) * 8
-    {
+    if (2..=SIFT_DVG_RLE_MAX_UNIQ).contains(&u) && 4 + u * 8 + (g.ndead as usize) < (g.ndead as usize) * 8 {
         return (XmaxForm::Rle, u);
     }
     (XmaxForm::Rows, 0)
@@ -142,23 +122,11 @@ fn ent_take(b: &mut CDvBuilder, gid: u32, kind: u16, ndead: u16) -> Result<usize
     let hdr_sz = core::mem::size_of::<CDvHeaderData>() as u64;
     let ent_sz = core::mem::size_of::<CDvGranuleEntry>() as u64;
     check_stream_limit(hdr_sz + (b.ent.len() as u64 + 1) * ent_sz)?;
-    b.ent.push(CDvGranuleEntry {
-        granule_id: gid,
-        kind,
-        ndead,
-        payload_off: 0,
-        xmax_off: 0,
-        xid_max: 0,
-    });
+    b.ent.push(CDvGranuleEntry { granule_id: gid, kind, ndead, payload_off: 0, xmax_off: 0, xid_max: 0 });
     b.ndead += ndead as u64;
     Ok(b.ent.len() - 1)
 }
-fn note_deleters(
-    b: &mut CDvBuilder,
-    ent_idx: usize,
-    recs: *const u8,
-    n: usize,
-) -> Result<(), SiftError> {
+fn note_deleters(b: &mut CDvBuilder, ent_idx: usize, recs: *const u8, n: usize) -> Result<(), SiftError> {
     unsafe {
         let mut lo = 0u64;
         for i in 0..n {
@@ -183,16 +151,8 @@ fn note_deleters(
         }
         let ek = b.ent[ent_idx].kind;
         b.flags |= SIFT_DV_FLAG_HAS_XMAX
-            | if (ek & SIFT_DVG_SINGLE_XMAX) != 0 {
-                SIFT_DV_FLAG_SINGLE_XMAX
-            } else {
-                0
-            }
-            | if (ek & SIFT_DVG_RLE_XMAX) != 0 {
-                SIFT_DV_FLAG_RLE_XMAX
-            } else {
-                0
-            };
+            | if (ek & SIFT_DVG_SINGLE_XMAX) != 0 { SIFT_DV_FLAG_SINGLE_XMAX } else { 0 }
+            | if (ek & SIFT_DVG_RLE_XMAX) != 0 { SIFT_DV_FLAG_RLE_XMAX } else { 0 };
         if lo != 0 && (b.xmin == 0 || lo < b.xmin) {
             b.xmin = lo;
         }
@@ -213,11 +173,7 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
             let off = pay_take(b, maxalign(nd * 2))? as usize;
             b.ent[idx].payload_off = off as u32;
             if nd > 0 {
-                sift_pg_base::guard::copy_opt(
-                    g.rows.cast::<u8>(),
-                    b.pay.as_mut_ptr().add(off),
-                    nd * 2,
-                );
+                sift_pg_base::guard::copy_opt(g.rows.cast::<u8>(), b.pay.as_mut_ptr().add(off), nd * 2);
             }
         } else if kind == SIFT_DV_BITMAP {
             let off = pay_take(b, SIFT_DV_BITMAP_BYTES)? as usize;
@@ -240,11 +196,7 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
             }
             XmaxForm::Rows => {
                 if nd > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        g.xmax.cast::<u8>(),
-                        b.pay.as_mut_ptr().add(xoff),
-                        nd * 8,
-                    );
+                    sift_pg_base::guard::copy_opt(g.xmax.cast::<u8>(), b.pay.as_mut_ptr().add(xoff), nd * 8);
                 }
             }
             XmaxForm::Rle => {
@@ -252,16 +204,9 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
                 let _ = palette_of(g, &mut uniq);
                 let n16 = nuniq as u16;
                 b.pay[xoff..xoff + 2].copy_from_slice(&n16.to_ne_bytes());
-                sift_pg_base::guard::copy_opt(
-                    uniq.as_ptr().cast::<u8>(),
-                    b.pay.as_mut_ptr().add(xoff + 4),
-                    nuniq * 8,
-                );
+                sift_pg_base::guard::copy_opt(uniq.as_ptr().cast::<u8>(), b.pay.as_mut_ptr().add(xoff + 4), nuniq * 8);
                 let idx_base = xoff + 4 + nuniq * 8;
-                for (r, &xr) in sift_pg_base::guard::opt_slice(g.xmax, nd)
-                    .iter()
-                    .enumerate()
-                {
+                for (r, &xr) in sift_pg_base::guard::opt_slice(g.xmax, nd).iter().enumerate() {
                     let mut k = 0;
                     while uniq[k] != xr {
                         k += 1;
@@ -275,11 +220,7 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
         note_deleters(b, idx, g.xmax.cast::<u8>(), nd)
     }
 }
-pub(crate) fn dvb_raw_impl(
-    b: &mut CDvBuilder,
-    src: &CDvGranuleEntry,
-    bytes: *const c_char,
-) -> Result<(), SiftError> {
+pub(crate) fn dvb_raw_impl(b: &mut CDvBuilder, src: &CDvGranuleEntry, bytes: *const c_char) -> Result<(), SiftError> {
     unsafe {
         let idx = ent_take(b, src.granule_id, src.kind, src.ndead)?;
         let (kind, nd) = (src.kind & SIFT_DVG_KIND_MASK, src.ndead as usize);
@@ -331,31 +272,21 @@ pub(crate) fn dvb_raw_impl(
         note_deleters(b, idx, x, nrec)
     }
 }
-pub(crate) fn dvb_finish_impl(
-    b: &mut CDvBuilder,
-    dir: *const CGranuleDesc,
-) -> Result<(*mut c_char, u32), SiftError> {
+pub(crate) fn dvb_finish_impl(b: &mut CDvBuilder, dir: *const CGranuleDesc) -> Result<(*mut c_char, u32), SiftError> {
     unsafe {
         let nwords = (b.ngranules as u64).div_ceil(64) as u32;
         let hdr_sz = core::mem::size_of::<CDvHeaderData>() as u64;
         let cov_sz = core::mem::size_of::<CDvCoverage>() as u64;
         let cov_bytes = cov_sz + (nwords as u64) * 8;
         let entries_off = hdr_sz + cov_bytes;
-        let base =
-            entries_off + (b.ent.len() as u64) * (core::mem::size_of::<CDvGranuleEntry>() as u64);
+        let base = entries_off + (b.ent.len() as u64) * (core::mem::size_of::<CDvGranuleEntry>() as u64);
         let pay_body = (b.pay.len() - PAY_LEAD) as u64;
         let total = base + pay_body;
-        let size = total
-            + if !dir.is_null() {
-                (b.ngranules as u64) * 2
-            } else {
-                0
-            };
+        let size = total + if !dir.is_null() { (b.ngranules as u64) * 2 } else { 0 };
         check_stream_limit(size)?;
         let cx = sift_r3_mcxt_current();
         let buf = sift_r3_rb_alloc(cx, size as usize, false, true)?.cast::<u8>();
-        sift_pg_base::guard::opt_slice_mut(buf, total as usize)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        sift_pg_base::guard::opt_slice_mut(buf, total as usize).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let dirty = buf.add((hdr_sz + cov_sz) as usize).cast::<u64>();
         let adj = (base - PAY_LEAD as u64) as u32;
         for e in &mut b.ent {
@@ -371,22 +302,10 @@ pub(crate) fn dvb_finish_impl(
                 e.xmax_off += adj;
             }
         }
-        let bitmap_crc = if nwords > 0 {
-            sift_f2d_gran_part_desc_crc(dirty.cast::<u8>(), (nwords as usize) * 8)
-        } else {
-            0
-        };
-        let cov = CDvCoverage {
-            nwords,
-            bitmap_crc,
-            entries_off: entries_off as u32,
-            coverage_flags: 0,
-        };
-        sift_pg_base::guard::copy_opt(
-            (&raw const cov).cast::<u8>(),
-            buf.add(hdr_sz as usize),
-            cov_sz as usize,
-        );
+        let bitmap_crc =
+            if nwords > 0 { sift_f2d_gran_part_desc_crc(dirty.cast::<u8>(), (nwords as usize) * 8) } else { 0 };
+        let cov = CDvCoverage { nwords, bitmap_crc, entries_off: entries_off as u32, coverage_flags: 0 };
+        sift_pg_base::guard::copy_opt((&raw const cov).cast::<u8>(), buf.add(hdr_sz as usize), cov_sz as usize);
         let mut h = CDvHeaderData {
             magic: SIFT_DV_MAGIC,
             version: SIFT_DV_VERSION_V2,
@@ -412,22 +331,14 @@ pub(crate) fn dvb_finish_impl(
             );
         }
         if pay_body > 0 {
-            sift_pg_base::guard::copy_opt(
-                b.pay.as_ptr().add(PAY_LEAD),
-                buf.add(base as usize),
-                pay_body as usize,
-            );
+            sift_pg_base::guard::copy_opt(b.pay.as_ptr().add(PAY_LEAD), buf.add(base as usize), pay_body as usize);
         }
         h.crc32c = sift_f2d_gran_part_desc_crc(buf.add(12), (total - 12) as usize);
         sift_pg_base::guard::copy_opt(h.crc32c.to_ne_bytes().as_ptr(), buf.add(8), 4);
         if !dir.is_null() {
             for g in 0..b.ngranules as usize {
                 let nr = (*dir.add(g)).nrows;
-                sift_pg_base::guard::copy_opt(
-                    nr.to_ne_bytes().as_ptr(),
-                    buf.add(total as usize + g * 2),
-                    2,
-                );
+                sift_pg_base::guard::copy_opt(nr.to_ne_bytes().as_ptr(), buf.add(total as usize + g * 2), 2);
             }
         }
         Ok((buf.cast::<c_char>(), size as u32))
@@ -468,16 +379,8 @@ pub(crate) fn dv_write_streams_body_impl(
         if n > 0 {
             sift_r3_dv_meta_upgrade_v2(rel)?;
         }
-        let mut q = [CDvQPage {
-            blk: 0,
-            _pad0: 0,
-            bytes: ptr::null(),
-            n: 0,
-            _pad1: 0,
-            gen_id: 0,
-            part_id: 0,
-            _pad2: 0,
-        }; MAX_GENERIC_XLOG_PAGES];
+        let mut q = [CDvQPage { blk: 0, _pad0: 0, bytes: ptr::null(), n: 0, _pad1: 0, gen_id: 0, part_id: 0, _pad2: 0 };
+            MAX_GENERIC_XLOG_PAGES];
         let mut nq = 0usize;
         let flush_q = |q: &[CDvQPage], nq: &mut usize| -> Result<(), SiftError> {
             if *nq > 0 {
@@ -487,10 +390,7 @@ pub(crate) fn dv_write_streams_body_impl(
             }
             Ok(())
         };
-        for (i, s) in sift_pg_base::guard::opt_slice(streams, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, s) in sift_pg_base::guard::opt_slice(streams, n.max(0) as usize).iter().enumerate() {
             let desc = *descs.add(i);
             let bytes = s.bytes;
             let len = s.len;
@@ -500,27 +400,11 @@ pub(crate) fn dv_write_streams_body_impl(
             let fail = sift_r3_dv_test_fail_replace(old_dv_blk);
             let page = |blk, from, chunk| make_dv_qpage(blk, bytes, from, chunk, s.dv_gen, part_id);
             if npages > SIFT_FSM_MAX_EXTENT as u32 {
-                let mut exts = vec![
-                    CExtent {
-                        start: 0,
-                        nblocks: 0
-                    };
-                    SIFT_DV_MAX_EXTENTS
-                ];
-                let dir_blk = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                    sift_r3_dv_fsm_alloc_meta(rel, output, eb)
-                })?;
-                crate::f2::manifest::fsm::release_guard::sift_rs_uncommitted_guard_track_blocks(
-                    g.cast(),
-                    &dir_blk,
-                    1,
-                )?;
-                let next = sift_r3_dv_fsm_alloc_stream(
-                    rel,
-                    npages,
-                    exts.as_mut_ptr(),
-                    SIFT_DV_MAX_EXTENTS as i32,
-                )?;
+                let mut exts = vec![CExtent { start: 0, nblocks: 0 }; SIFT_DV_MAX_EXTENTS];
+                let dir_blk =
+                    sift_pg_base::guard::host_out(0u32, |output, eb| sift_r3_dv_fsm_alloc_meta(rel, output, eb))?;
+                crate::f2::manifest::fsm::release_guard::sift_rs_uncommitted_guard_track_blocks(g.cast(), &dir_blk, 1)?;
+                let next = sift_r3_dv_fsm_alloc_stream(rel, npages, exts.as_mut_ptr(), SIFT_DV_MAX_EXTENTS as i32)?;
                 sift_r3_dv_guard_track_extents(g, exts.as_ptr(), next)?;
                 flush_q(&q, &mut nq)?;
                 let mut hdir = *h;
@@ -529,16 +413,8 @@ pub(crate) fn dv_write_streams_body_impl(
                 let hsz = core::mem::size_of::<CDvHeaderData>();
                 let esz = (next as usize) * core::mem::size_of::<CExtent>();
                 let mut dir_pay = vec![0u8; hsz + esz];
-                sift_pg_base::guard::copy_opt(
-                    (&raw const hdir).cast::<u8>(),
-                    dir_pay.as_mut_ptr(),
-                    hsz,
-                );
-                sift_pg_base::guard::copy_opt(
-                    exts.as_ptr().cast::<u8>(),
-                    dir_pay.as_mut_ptr().add(hsz),
-                    esz,
-                );
+                sift_pg_base::guard::copy_opt((&raw const hdir).cast::<u8>(), dir_pay.as_mut_ptr(), hsz);
+                sift_pg_base::guard::copy_opt(exts.as_ptr().cast::<u8>(), dir_pay.as_mut_ptr().add(hsz), esz);
                 q[0] = CDvQPage {
                     blk: dir_blk,
                     _pad0: 0,
@@ -572,8 +448,7 @@ pub(crate) fn dv_write_streams_body_impl(
                 *desc_u32_mut(desc, DESC_DV_BLK_OFF) = dir_blk;
                 *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF) = total_blocks;
             } else {
-                let capacity =
-                    npages + u32::from(npages > 1 && npages < SIFT_FSM_MAX_EXTENT as u32);
+                let capacity = npages + u32::from(npages > 1 && npages < SIFT_FSM_MAX_EXTENT as u32);
                 let ext = if capacity == 1 {
                     let mut start = 0u32;
                     host_result!(sift_r3_dv_fsm_alloc_meta(rel, &mut start))?;
@@ -599,32 +474,21 @@ pub(crate) fn dv_write_streams_body_impl(
             *desc_u64_mut(desc, DESC_NDEAD_OFF) = h.ndead_total;
             let fl = desc_u16_mut(desc, DESC_FLAGS_OFF);
             *fl = (*fl & !(SIFT_PART_FLAG_DV_SETTLED as u16))
-                | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
-                    SIFT_PART_FLAG_DV_SETTLED as u16
-                } else {
-                    0
-                };
+                | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 { SIFT_PART_FLAG_DV_SETTLED as u16 } else { 0 };
             let sfl = desc_u32_mut(desc, DESC_SEC_FLAGS_OFF);
-            *sfl = (*sfl & !SIFT_PART_DESC_HAS_DELTA_TAIL as u32)
-                | SIFT_PART_DESC_DV_TAIL_KNOWN as u32;
+            *sfl = (*sfl & !SIFT_PART_DESC_HAS_DELTA_TAIL as u32) | SIFT_PART_DESC_DV_TAIL_KNOWN as u32;
             sift_r3_dv_set_meta_try(rel, part_id, h, desc)?;
             if fail {
                 use crate::f2::storage::root::stor::sift_r3_raise_disk_full_try;
                 sift_r3_raise_disk_full_try(
-                    c"sift test: replacement deletion vector write failed (dv_replace_write)"
-                        .as_ptr(),
+                    c"sift test: replacement deletion vector write failed (dv_replace_write)".as_ptr(),
                 )?;
             }
         }
         flush_q(&q, &mut nq)
     }
 }
-pub extern "C" fn sift_dvb_new(
-    ops: *const CDvOps,
-    ngranules: u32,
-    part_gen: u64,
-    dv_gen: u64,
-) -> *mut CDvBuilder {
+pub extern "C" fn sift_dvb_new(ops: *const CDvOps, ngranules: u32, part_gen: u64, dv_gen: u64) -> *mut CDvBuilder {
     Box::into_raw(Box::new(CDvBuilder {
         ops,
         ngranules,
@@ -644,19 +508,11 @@ pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder, p_1: *const CDvGran
 pub fn sift_r3_dvb_gran(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftError> {
     dvb_gran_impl(b, g)
 }
-pub fn sift_r3_dvb_raw(
-    b: &mut CDvBuilder,
-    src: &CDvGranuleEntry,
-    bytes: *const c_char,
-) -> Result<(), SiftError> {
+pub fn sift_r3_dvb_raw(b: &mut CDvBuilder, src: &CDvGranuleEntry, bytes: *const c_char) -> Result<(), SiftError> {
     dvb_raw_impl(b, src, bytes)
 }
 pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder, p_1: *mut u32) -> *mut c_char {
-    unsafe {
-        pg_global::result_out(core::ptr::null_mut(), |out| {
-            sift_r3_dvb_finish(p_0, p_1, out)
-        })
-    }
+    unsafe { pg_global::result_out(core::ptr::null_mut(), |out| sift_r3_dvb_finish(p_0, p_1, out)) }
 }
 pub unsafe fn sift_r3_dvb_finish(
     b: *mut CDvBuilder,
@@ -679,11 +535,7 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
     p_2: *const CDvOps,
     p_3: *mut u64,
 ) -> *mut c_char {
-    unsafe {
-        pg_global::result_out(core::ptr::null_mut(), |out| {
-            sift_r3_dvd_serialize(&*p_0, p_1, p_2, p_3, out)
-        })
-    }
+    unsafe { pg_global::result_out(core::ptr::null_mut(), |out| sift_r3_dvd_serialize(&*p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_r3_dvd_serialize(
     dv: &CDv,
@@ -710,9 +562,7 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
 ) {
     unsafe {
         pg_result(p_0, || {
-            crate::storage::l0::delvec::write::dv_write_streams_body_impl(
-                p_0, p_1, p_2, p_3, p_4, p_5, p_6,
-            )
+            crate::storage::l0::delvec::write::dv_write_streams_body_impl(p_0, p_1, p_2, p_3, p_4, p_5, p_6)
         })
     };
 }

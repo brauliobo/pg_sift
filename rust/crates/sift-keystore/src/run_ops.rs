@@ -16,17 +16,11 @@ pub fn collect_epoch_runs<T: KsSegMeta>(segs: &[T], epoch: u64) -> Result<Vec<T>
     let mut runs: Vec<T> = segs
         .iter()
         .copied()
-        .filter(|e| {
-            e.ks_kind() == SiftSegKind::ValRun as u8 && e.ks_epoch() == epoch && e.ks_ndocs() > 0
-        })
+        .filter(|e| e.ks_kind() == SiftSegKind::ValRun as u8 && e.ks_epoch() == epoch && e.ks_ndocs() > 0)
         .collect();
     sift_host::sort::sort_by_key(&mut runs[..], T::ks_base);
     for i in 0..runs.len() {
-        let expected = if i == 0 {
-            0
-        } else {
-            runs[i - 1].ks_base() + runs[i - 1].ks_ndocs()
-        };
+        let expected = if i == 0 { 0 } else { runs[i - 1].ks_base() + runs[i - 1].ks_ndocs() };
         if runs[i].ks_base() != expected {
             return Err("the runs are not contiguous in the codes");
         }
@@ -36,17 +30,13 @@ pub fn collect_epoch_runs<T: KsSegMeta>(segs: &[T], epoch: u64) -> Result<Vec<T>
 
 /// Binary searches sorted contiguous `runs` for the run containing `code`.
 pub fn find_run_for_code<T: KsSegMeta>(runs: &[T], code: u64) -> usize {
-    runs.partition_point(|r| r.ks_base() <= code)
-        .saturating_sub(1)
+    runs.partition_point(|r| r.ks_base() <= code).saturating_sub(1)
 }
 
 /// Validates a decoded `VRunHead` against `(epoch, seg_base, seg_ndocs)`.
 #[inline]
 pub const fn vrun_head_matches(head: &VRunHead, epoch: u64, seg_base: u64, seg_ndocs: u64) -> bool {
-    head.magic == VRUN_MAGIC
-        && head.epoch == epoch
-        && head.base == seg_base
-        && (head.n as u64) == seg_ndocs
+    head.magic == VRUN_MAGIC && head.epoch == epoch && head.base == seg_base && (head.n as u64) == seg_ndocs
 }
 
 /// Computes open-addressed word-hash table slot count for `n` dictionary entries.
@@ -105,15 +95,9 @@ pub fn probe_word_slots<E>(
 
 /// Estimates cache admission footprint in bytes for a parsed `SiftCDict` run.
 #[inline]
-pub const fn run_cache_estimate_bytes(
-    cdict_struct_bytes: usize,
-    n_codes: u32,
-    str_bytes: u32,
-) -> usize {
+pub const fn run_cache_estimate_bytes(cdict_struct_bytes: usize, n_codes: u32, str_bytes: u32) -> usize {
     cdict_struct_bytes
-        .saturating_add(
-            (2usize.saturating_mul(n_codes as usize).saturating_add(1)).saturating_mul(4),
-        )
+        .saturating_add((2usize.saturating_mul(n_codes as usize).saturating_add(1)).saturating_mul(4))
         .saturating_add(str_bytes as usize)
 }
 
@@ -125,12 +109,7 @@ pub const fn is_keystore_rel(relkind: u8, relam: u32, ks_am_oid: u32) -> bool {
 
 /// Decides whether a key store already has its desired name in the target namespace.
 #[inline]
-pub fn store_name_already_matches(
-    was_nsp: u32,
-    target_nsp: u32,
-    cand: &str,
-    cur_name: &str,
-) -> bool {
+pub fn store_name_already_matches(was_nsp: u32, target_nsp: u32, cand: &str, cur_name: &str) -> bool {
     was_nsp == target_nsp && cand == cur_name
 }
 

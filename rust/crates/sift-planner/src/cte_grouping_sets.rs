@@ -20,11 +20,7 @@ pub fn arith_const_bound(v: f64) -> Option<ArithBound> {
         return None;
     }
     let a = v.abs();
-    Some(ArithBound {
-        max_abs: a,
-        min_nz: a,
-        nonzero: v != 0.0,
-    })
+    Some(ArithBound { max_abs: a, min_nz: a, nonzero: v != 0.0 })
 }
 
 /// Exact max absolute value for PostgreSQL integer widths (16, 32, 64 bits).
@@ -45,11 +41,7 @@ pub fn arith_add_sub(a: ArithBound, b: ArithBound) -> Option<ArithBound> {
     if m > GSET_ARITH_MAX_ABS {
         return None;
     }
-    Some(ArithBound {
-        max_abs: m,
-        min_nz: 0.0,
-        nonzero: false,
-    })
+    Some(ArithBound { max_abs: m, min_nz: 0.0, nonzero: false })
 }
 
 /// Propagates `ArithBound` across `*` (`src/agg/plan/gsets_safe.c`).
@@ -70,11 +62,7 @@ pub fn arith_mul(a: ArithBound, b: ArithBound, is_f8: bool) -> Option<ArithBound
     }
     Some(ArithBound {
         max_abs: m,
-        min_nz: if a.min_nz > 0.0 && b.min_nz > 0.0 {
-            a.min_nz * b.min_nz
-        } else {
-            0.0
-        },
+        min_nz: if a.min_nz > 0.0 && b.min_nz > 0.0 { a.min_nz * b.min_nz } else { 0.0 },
         nonzero: a.nonzero && b.nonzero,
     })
 }
@@ -90,11 +78,7 @@ pub fn arith_div(a: ArithBound, b: ArithBound, is_f8: bool) -> Option<ArithBound
     }
     Some(ArithBound {
         max_abs: a.max_abs / b.min_nz,
-        min_nz: if a.min_nz > 0.0 && b.max_abs > 0.0 {
-            a.min_nz / b.max_abs
-        } else {
-            0.0
-        },
+        min_nz: if a.min_nz > 0.0 && b.max_abs > 0.0 { a.min_nz / b.max_abs } else { 0.0 },
         nonzero: a.nonzero,
     })
 }
@@ -141,27 +125,13 @@ pub fn cte_alt_agg_ok(
     trial_has_family: bool,
     plain_has_family: bool,
 ) -> bool {
-    (trial_has_agg && union_scans_safe)
-        || (!union_collapsed && left_partials && trial_has_family && !plain_has_family)
+    (trial_has_agg && union_scans_safe) || (!union_collapsed && left_partials && trial_has_family && !plain_has_family)
 }
 
 /// Whether lateral CTE sharing beats the current best plan (`cte_plan_lateral_share_alternative`).
 #[inline]
-pub fn cte_lateral_beats(
-    order_ok: bool,
-    ds: i32,
-    db: i32,
-    cs: f64,
-    extra: f64,
-    cb: f64,
-    fuzz: f64,
-) -> bool {
-    order_ok
-        && if ds != db {
-            ds < db
-        } else {
-            (cs + extra) * fuzz < cb
-        }
+pub fn cte_lateral_beats(order_ok: bool, ds: i32, db: i32, cs: f64, extra: f64, cb: f64, fuzz: f64) -> bool {
+    order_ok && if ds != db { ds < db } else { (cs + extra) * fuzz < cb }
 }
 
 /// Whether `sift_agg_members_again` should retry compiling without map members (`src/agg/plan/hybrid.c`).
@@ -175,10 +145,7 @@ pub fn agg_members_again(
     members_raise: bool,
     has_post_filter: bool,
 ) -> bool {
-    members
-        && (reads_map_members || (!ok && int_casts))
-        && !exact_values
-        && (!ok || (members_raise && has_post_filter))
+    members && (reads_map_members || (!ok && int_casts)) && !exact_values && (!ok || (members_raise && has_post_filter))
 }
 
 /// Clamps star-join integer push keys to `[tlo, thi]` (`fit_int_push` in `src/agg/star/keys.c`).
@@ -186,17 +153,9 @@ pub fn star_fit_int_keys(src: &[i64], tlo: i64, thi: i64, dst: &mut [i64]) -> us
     star_write_int_keys(src.iter().copied(), tlo, thi, dst)
 }
 
-pub fn star_write_int_keys(
-    values: impl IntoIterator<Item = i64>,
-    tlo: i64,
-    thi: i64,
-    dst: &mut [i64],
-) -> usize {
+pub fn star_write_int_keys(values: impl IntoIterator<Item = i64>, tlo: i64, thi: i64, dst: &mut [i64]) -> usize {
     let mut n = 0;
-    for (slot, value) in dst
-        .iter_mut()
-        .zip(values.into_iter().filter(|v| (tlo..=thi).contains(v)))
-    {
+    for (slot, value) in dst.iter_mut().zip(values.into_iter().filter(|v| (tlo..=thi).contains(v))) {
         *slot = value;
         n += 1;
     }

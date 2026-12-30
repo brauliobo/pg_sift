@@ -13,15 +13,7 @@ pub fn index(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let hy = fd_get(p, FD_INDEXOPTINFO_HYPOTHETICAL);
     let pd = fd_get(p, FD_INDEXOPTINFO_INDPRED);
     let ts = fd_get(p, FD_INDEXOPTINFO_RELTABLESPACE);
-    Ok([
-        oid,
-        am,
-        (nkc & 0xFFFF)
-            | ((nc & 0xFFFF) << 16)
-            | (u64::from(hy != 0) << 32)
-            | (u64::from(pd != 0) << 33),
-        ts,
-    ])
+    Ok([oid, am, (nkc & 0xFFFF) | ((nc & 0xFFFF) << 16) | (u64::from(hy != 0) << 32) | (u64::from(pd != 0) << 33), ts])
 }
 pub fn index_size(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -29,16 +21,7 @@ pub fn index_size(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftErro
     let tp = fd_get(p, FD_INDEXOPTINFO_TUPLES);
     let nc = fd_get(p, FD_INDEXOPTINFO_NCOLUMNS);
     let ik = fd_ptr(p, FD_INDEXOPTINFO_INDEXKEYS);
-    Ok([
-        pg,
-        tp,
-        if b < nc {
-            ap_host::arr_rw(ik, 4, b, false, 1)
-        } else {
-            0
-        },
-        0,
-    ])
+    Ok([pg, tp, if b < nc { ap_host::arr_rw(ik, 4, b, false, 1) } else { 0 }, 0])
 }
 pub fn special_join(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -71,11 +54,7 @@ pub fn path_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let ptg = fd_get(p, FD_PATH_PATHTARGET);
     let pk = fd_get(p, FD_PATH_PATHKEYS);
-    let [ex, w] = if ptg != 0 {
-        fd_batch(u2p(ptg), [FD_PATHTARGET_EXPRS, FD_PATHTARGET_WIDTH])
-    } else {
-        [0; 2]
-    };
+    let [ex, w] = if ptg != 0 { fd_batch(u2p(ptg), [FD_PATHTARGET_EXPRS, FD_PATHTARGET_WIDTH]) } else { [0; 2] };
     Ok([ptg, ex, w, pk])
 }
 pub fn join_path(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
@@ -86,12 +65,7 @@ pub fn join_path(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let ojp = fd_get(p, FD_JOINPATH_OUTERJOINPATH);
     let ijp = fd_get(p, FD_JOINPATH_INNERJOINPATH);
     let ap = pg::join_type(jt)?;
-    Ok([
-        (ap & 0xFFFF_FFFF) | (u64::from(iu != 0) << 32),
-        jri,
-        ojp,
-        ijp,
-    ])
+    Ok([(ap & 0xFFFF_FFFF) | (u64::from(iu != 0) << 32), jri, ojp, ijp])
 }
 pub fn hash_path(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -110,11 +84,7 @@ pub fn memo_path(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     let pe = fd_get(p, FD_MEMOIZEPATH_PARAM_EXPRS);
     let sp = fd_get(p, FD_MEMOIZEPATH_SUBPATH);
-    let par = if sp != 0 {
-        read::path_parent(crate::pg::node_ptr(sp))
-    } else {
-        ptr::null_mut()
-    };
+    let par = if sp != 0 { read::path_parent(crate::pg::node_ptr(sp)) } else { ptr::null_mut() };
     let rids = fd_get(par.cast_const().cast(), FD_RELOPTINFO_RELIDS);
     Ok([pe, sp, rids, 0])
 }
@@ -135,11 +105,7 @@ pub fn costs() -> Result<[u64; 4], SiftError> {
 }
 pub fn settings() -> Result<[u64; 4], SiftError> {
     let settings = snapshot::planner_settings();
-    let (fl, wm, mpw) = (
-        settings.flags,
-        settings.work_mem as u64,
-        settings.max_workers as u64,
-    );
+    let (fl, wm, mpw) = (settings.flags, settings.work_mem as u64, settings.max_workers as u64);
     let blksz = settings.block_size & 0xFFFF_FFFF;
     let g6 = snapshot::path_settings();
     let flags = (g6.flags & 1)
@@ -149,12 +115,7 @@ pub fn settings() -> Result<[u64; 4], SiftError> {
         | ((fl & 1) << 4)
         | (((fl >> 6) & 1) << 5)
         | ((mpw & 0xFFFF_FFFF) << 16);
-    Ok([
-        g6.disable_cost.to_bits(),
-        wm,
-        flags,
-        blksz | (g6.flags & 0xFFFF_FFFF_0000_0000),
-    ])
+    Ok([g6.disable_cost.to_bits(), wm, flags, blksz | (g6.flags & 0xFFFF_FFFF_0000_0000)])
 }
 pub fn disabled(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -170,27 +131,14 @@ pub fn join_extra(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
 }
 pub fn plan(
     a: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        u64,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(u64, *mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let p = a;
     let (raw, _, pt, _, _) = node_tags(p, false);
     let pa = fd_get(p, FD_PLAN_PARALLEL_AWARE);
     let tl = fd_ptr(p, FD_PLAN_TARGETLIST);
     let ql = fd_ptr(p, FD_PLAN_QUAL);
     let lt = fd_ptr(p, FD_PLAN_LEFTTREE);
-    Ok((
-        jpg_plan_tag_code(pt) | (u64::from(pa != 0) << 16) | (u64::from(raw) << 32),
-        tl,
-        ql,
-        lt,
-    ))
+    Ok((jpg_plan_tag_code(pt) | (u64::from(pa != 0) << 16) | (u64::from(raw) << 32), tl, ql, lt))
 }
 pub fn plan_children(a: *mut sift_abi::PgNode) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let p = a;
@@ -203,15 +151,7 @@ pub fn plan_children(a: *mut sift_abi::PgNode) -> Result<[*mut sift_abi::PgNode;
 }
 pub fn scan(
     a: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        *mut sift_abi::PgNode,
-        u64,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_abi::PgNode, u64, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let p = a;
     let (_, _, pt, _, _) = node_tags(p, false);
     let aprm = fd_ptr(p, FD_PLAN_ALLPARAM);
@@ -222,31 +162,17 @@ pub fn scan(
         22 => fd_ptr(p, FD_MERGEAPPEND_MERGEPLANS),
         _ => ptr::null_mut(),
     };
-    let cp = if pt == 20 {
-        fd_ptr(p, FD_CUSTOMSCAN_CUSTOM_PRIVATE)
-    } else {
-        ptr::null_mut()
-    };
+    let cp = if pt == 20 { fd_ptr(p, FD_CUSTOMSCAN_CUSTOM_PRIVATE) } else { ptr::null_mut() };
     Ok((aprm, rid, ch, cp))
 }
-pub fn custom_scan(
-    a: *mut sift_abi::PgNode,
-) -> Result<(u64, u64, u64, *mut sift_abi::PgNode), SiftError> {
+pub fn custom_scan(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, *mut sift_abi::PgNode), SiftError> {
     let p = a;
     let (_, _, pt, _, _) = node_tags(p, false);
     let is_cs = pt == 20;
-    let [fl, meth] = if is_cs {
-        fd_batch(p, [FD_CUSTOMSCAN_FLAGS, FD_CUSTOMSCAN_METHODS])
-    } else {
-        [0; 2]
-    };
+    let [fl, meth] = if is_cs { fd_batch(p, [FD_CUSTOMSCAN_FLAGS, FD_CUSTOMSCAN_METHODS]) } else { [0; 2] };
     let g5 = snapshot::plan_methods();
     let is_agg_m = is_cs && crate::pg::node_ptr(meth) == g5.scan.cast();
-    let is_fam = if is_cs {
-        (inspect::scan_flags(p) >> 4) & 1
-    } else {
-        0
-    };
+    let is_fam = if is_cs { (inspect::scan_flags(p) >> 4) & 1 } else { 0 };
     let o3 = match pt {
         7 => fd_ptr(p, FD_SUBQUERYSCAN_SUBPLAN),
         32 => fd_ptr(p, FD_VALUESSCAN_VALUES_LISTS),
@@ -257,15 +183,7 @@ pub fn custom_scan(
 }
 pub fn plan_state(
     a: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        u64,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(u64, *mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let p = a;
     let (raw, _, pt, _, _) = node_tags(p, false);
     let pl = fd_ptr(p, FD_PLANSTATE_PLAN);
@@ -282,10 +200,7 @@ pub fn plan_state(
         ec,
     ))
 }
-pub fn state_exprs(
-    a: *mut sift_abi::PgNode,
-    b: u64,
-) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
+pub fn state_exprs(a: *mut sift_abi::PgNode, b: u64) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let p = a;
     let sp = fd_ptr(p, FD_PLANSTATE_SUBPLAN);
     let ql = fd_ptr(p, FD_PLANSTATE_QUAL);
@@ -299,16 +214,8 @@ pub fn state_children(a: *mut sift_abi::PgNode) -> Result<[*mut sift_abi::PgNode
     let (_, _, pt, _, _) = node_tags(p, false);
     let lt = fd_ptr(p, FD_PLANSTATE_LEFTTREE);
     let rt = fd_ptr(p, FD_PLANSTATE_RIGHTTREE);
-    let sq = if pt == 34 {
-        fd_ptr(p, FD_SUBQUERYSCANSTATE_SUBPLAN)
-    } else {
-        ptr::null_mut()
-    };
-    let cs = if pt == 46 {
-        fd_ptr(p, FD_CTESCANSTATE_CTEPLANSTATE)
-    } else {
-        ptr::null_mut()
-    };
+    let sq = if pt == 34 { fd_ptr(p, FD_SUBQUERYSCANSTATE_SUBPLAN) } else { ptr::null_mut() };
+    let cs = if pt == 46 { fd_ptr(p, FD_CTESCANSTATE_CTEPLANSTATE) } else { ptr::null_mut() };
     Ok([lt, rt, sq, cs])
 }
 pub fn append_state(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
@@ -318,15 +225,7 @@ pub fn append_state(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
 pub fn executor(
     a: *mut sift_abi::PgNode,
     b: u64,
-) -> Result<
-    (
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        u64,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
     let p = a;
     let qc = fd_ptr(p, FD_ESTATE_ES_QUERY_CXT);
@@ -375,15 +274,7 @@ pub struct ElementPlan {
 }
 pub fn aggregate_ops(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
-    Ok(fd_batch(
-        p,
-        [
-            FD_AGGPLAN_TEST_DIMS,
-            FD_AGGPLAN_OPS,
-            FD_AGGPLAN_RELID,
-            FD_AGGPLAN_INDEX,
-        ],
-    ))
+    Ok(fd_batch(p, [FD_AGGPLAN_TEST_DIMS, FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_INDEX]))
 }
 pub fn aggregate_flags(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -450,16 +341,8 @@ pub fn join_plan_info(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), 
     let jt = fd_get(p, FD_JOIN_JOINTYPE);
     let iu = fd_get(p, FD_JOIN_INNER_UNIQUE);
     let jq = fd_get(p, FD_JOIN_JOINQUAL);
-    let o2 = if pt == 3 {
-        fd_get(p, FD_NL_NESTPARAMS)
-    } else {
-        fd_get(p, FD_HASHJOIN_HASHOPERATORS)
-    };
-    let o3 = if pt == 1 {
-        fd_get(p, FD_HASHJOIN_HASHCOLLATIONS)
-    } else {
-        0
-    };
+    let o2 = if pt == 3 { fd_get(p, FD_NL_NESTPARAMS) } else { fd_get(p, FD_HASHJOIN_HASHOPERATORS) };
+    let o3 = if pt == 1 { fd_get(p, FD_HASHJOIN_HASHCOLLATIONS) } else { 0 };
     let jt = pg::join_type(jt)?;
     Ok((jt | (u64::from(iu != 0) << 32), jq, o2, o3))
 }
@@ -516,14 +399,9 @@ pub fn aggpath_subpath_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64), Si
     let p = a;
     let sp = fd_ptr(p, FD_AGGPATH_SUBPATH);
     let st = fd_get(p, FD_AGGPATH_AGGSTRATEGY);
-    Ok((
-        fd_get(sp, FD_PATH_PATHTARGET),
-        u64::from(st == 2 || st == 0),
-    ))
+    Ok((fd_get(sp, FD_PATH_PATHTARGET), u64::from(st == 2 || st == 0)))
 }
-pub fn limitpath_limitoffset_fields(
-    a: *mut sift_abi::PgNode,
-) -> Result<(u64, u64, u64), SiftError> {
+pub fn limitpath_limitoffset_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
     let p = a;
     let lo = fd_get(p, FD_LIMITPATH_LIMITOFFSET);
     let lc = fd_get(p, FD_LIMITPATH_LIMITCOUNT);
@@ -536,19 +414,10 @@ pub fn set_path_costs(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u
     fd_set(p, FD_PATH_TOTAL_COST, value0);
     Ok(0)
 }
-pub fn aggplan_pair_src(
-    a: *mut sift_abi::PgNode,
-    b: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn aggplan_pair_src(a: *mut sift_abi::PgNode, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let p = a;
 
-    Ok(crate::pg::node_ptr(ap_host::arr_rw(
-        fd_addr(p, FD_AGGPLAN_PAIR_SRC),
-        8,
-        b,
-        false,
-        0,
-    )))
+    Ok(crate::pg::node_ptr(ap_host::arr_rw(fd_addr(p, FD_AGGPLAN_PAIR_SRC), 8, b, false, 0)))
 }
 pub fn pair_source_aggplan_pair_src(
     a: *mut sift_abi::PgNode,
@@ -556,52 +425,28 @@ pub fn pair_source_aggplan_pair_src(
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     let p = a;
-    ap_host::arr_rw(
-        fd_addr(p, FD_AGGPLAN_PAIR_SRC),
-        8,
-        b,
-        true,
-        value0 as usize as u64,
-    );
+    ap_host::arr_rw(fd_addr(p, FD_AGGPLAN_PAIR_SRC), 8, b, true, value0 as usize as u64);
     Ok(0)
 }
-pub fn set_aggplan_test_dims(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn set_aggplan_test_dims(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let p = a;
     fd_set_ptr(p, FD_AGGPLAN_TEST_DIMS, b);
     Ok(0)
 }
-pub fn set_aggplan_spec_ext_fields(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn set_aggplan_spec_ext_fields(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let p = a;
     fd_set_ptr(p, FD_AGGPLAN_SPEC_EXT, b);
     fd_set_ptr(p, FD_AGGPLAN_XSEED, b);
     Ok(0)
 }
-pub fn set_aggplan_dim_rels(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn set_aggplan_dim_rels(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let p = a;
     fd_set_ptr(p, FD_AGGPLAN_DIM_RELS, b);
     Ok(0)
 }
-const APPEND_STATE_FIELDS: [u16; 4] = [
-    FD_APPENDSTATE_AS_NPLANS,
-    FD_APPENDSTATE_AS_SYNCDONE,
-    FD_APPENDSTATE_AS_PSTATE,
-    FD_APPENDSTATE_APPENDPLANS,
-];
-const AGG_PLAN_FIELDS: [u16; 4] = [
-    FD_AGGPLAN_ROOT,
-    FD_AGGPLAN_REL,
-    FD_AGGPLAN_OUT,
-    FD_AGGPLAN_XSEED,
-];
+const APPEND_STATE_FIELDS: [u16; 4] =
+    [FD_APPENDSTATE_AS_NPLANS, FD_APPENDSTATE_AS_SYNCDONE, FD_APPENDSTATE_AS_PSTATE, FD_APPENDSTATE_APPENDPLANS];
+const AGG_PLAN_FIELDS: [u16; 4] = [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL, FD_AGGPLAN_OUT, FD_AGGPLAN_XSEED];
 pub fn element_plan(plan: *mut sift_abi::PgNode) -> ElementPlan {
     ElementPlan {
         spec: fd_addr(plan, FD_AGGPLAN_SPEC),

@@ -1,6 +1,5 @@
 use crate::abi::consts::{
-    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
-    XACT_EVENT_PREPARE,
+    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
 use crate::abi::pg_req::{RootCallbacks, RootFormat, RootQuery, RootWriteBuffer};
 use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, list_free, list_member_oid, xid_op};
@@ -187,15 +186,7 @@ pub(super) unsafe fn stmt_note_impl(
         };
         let _r_cb = pg_leaf!(RootCallbacks; i32s_0: 4, p0: estate, u64s_0: id).try_run()?;
         let (prev_cid, prev_set) = (b.cid, b.cid_set);
-        b.open.push(StmtEntry {
-            id,
-            what,
-            prev_cid,
-            prev_set,
-            estate,
-            rels,
-            roots,
-        });
+        b.open.push(StmtEntry { id, what, prev_cid, prev_set, estate, rels, roots });
         if writing {
             b.cid = xid_op(0)?;
             b.cid_set = true;
@@ -267,18 +258,8 @@ unsafe fn aminsert_impl(
             b.inserting = true;
             b.blind_wrote |= b.blind;
         }
-        let did = aminsert_exec_rs(
-            index,
-            values,
-            isnull,
-            heap_tid.cast(),
-            heap,
-            seen,
-            stmts,
-            updates,
-            blind,
-            blind_copy,
-        )?;
+        let did =
+            aminsert_exec_rs(index, values, isnull, heap_tid.cast(), heap, seen, stmts, updates, blind, blind_copy)?;
         let b = &mut *BATCH.0.get();
         if did {
             b.seen = true;

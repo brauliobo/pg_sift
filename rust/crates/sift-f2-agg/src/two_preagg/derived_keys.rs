@@ -93,11 +93,8 @@ pub fn plan_entity_key_match(
     if key_src != SAGG_SRC_DIM || !(0..32).contains(&key_dim) {
         return EntityKeyPlan::Reject;
     }
-    let entity_dims = if (0..32).contains(&mapping_entity_dim) {
-        1u32 << (mapping_entity_dim as u32)
-    } else {
-        lookup_dims
-    };
+    let entity_dims =
+        if (0..32).contains(&mapping_entity_dim) { 1u32 << (mapping_entity_dim as u32) } else { lookup_dims };
     if ((entity_dims >> (key_dim as u32)) & 1) == 0 {
         return EntityKeyPlan::Reject;
     }

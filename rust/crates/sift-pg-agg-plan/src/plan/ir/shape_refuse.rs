@@ -1,15 +1,13 @@
 use crate::plan::common::write_opt;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::{
-    SiftDateBin, SiftDateBinShape, SiftInterval16,
-};
+pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::{SiftDateBin, SiftDateBinShape, SiftInterval16};
 use sift_plan_ir::expr::Interval16;
 use sift_plan_ir::refusal::RefusalSlug;
 use sift_plan_ir::shape::{
-    AsofCmp, AsofDir, AsofShape, DateBinShape, FilterReg, GraceJoinType, JoinShape, ShapeVerdict,
-    WinArgType, WinShape, WinShapeFunc, WinxKind, check_asof_shape, check_datebin_shape,
-    check_join_shape, check_winx_shape, shape_build_bytes,
+    AsofCmp, AsofDir, AsofShape, DateBinShape, FilterReg, GraceJoinType, JoinShape, ShapeVerdict, WinArgType, WinShape,
+    WinShapeFunc, WinxKind, check_asof_shape, check_datebin_shape, check_join_shape, check_winx_shape,
+    shape_build_bytes,
 };
 use sift_plan_ir::types::JoinType;
 #[derive(Debug)]
@@ -19,11 +17,7 @@ pub struct SiftRsFilterReg {
 pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut SiftRsFilterReg) {
     unsafe { sift_pg_base::guard::drop_raw_box(r) };
 }
-pub unsafe fn sift_rs_freg_add(
-    r: *mut SiftRsFilterReg,
-    canon: *const sift_abi::PgNode,
-    len: u32,
-) -> c_int {
+pub unsafe fn sift_rs_freg_add(r: *mut SiftRsFilterReg, canon: *const sift_abi::PgNode, len: u32) -> c_int {
     unsafe {
         let Some(reg) = r.as_mut() else {
             return -1;
@@ -206,11 +200,7 @@ pub unsafe fn sift_shape_datebin(s: *const SiftDateBinShape, out: *mut SiftDateB
             origin_const: sh.origin_const,
             origin_null: sh.origin_null,
             source_ok: sh.source_ok,
-            stride: Interval16 {
-                time_us: sh.stride.time,
-                days: sh.stride.day,
-                months: sh.stride.month,
-            },
+            stride: Interval16 { time_us: sh.stride.time, days: sh.stride.day, months: sh.stride.month },
             origin: sh.origin,
         };
         match check_datebin_shape(&ir) {
@@ -252,11 +242,7 @@ pub unsafe fn sift_shape_winx(s: *const SiftWinShape) -> c_int {
             return verdict_to_c(ShapeVerdict::WinFrame);
         };
         let n = sh.nfuncs.max(0) as usize;
-        let c_funcs = if n > 0 && !sh.func.is_null() {
-            crate::guard::opt_slice(sh.func, n)
-        } else {
-            &[][..]
-        };
+        let c_funcs = if n > 0 && !sh.func.is_null() { crate::guard::opt_slice(sh.func, n) } else { &[][..] };
         let funcs: Vec<WinShapeFunc> = c_funcs
             .iter()
             .map(|f| {
@@ -282,20 +268,10 @@ pub unsafe fn sift_shape_winx(s: *const SiftWinShape) -> c_int {
                     5 => WinArgType::Num128,
                     _ => WinArgType::Other,
                 };
-                WinShapeFunc {
-                    kind,
-                    arg_type,
-                    has_filter: f.has_filter,
-                    known: f.known,
-                }
+                WinShapeFunc { kind, arg_type, has_filter: f.has_filter, known: f.known }
             })
             .collect();
-        let ir = WinShape {
-            funcs,
-            frame_from_start: sh.frame_from_start,
-            window_mode: sh.window_mode,
-            topk: sh.topk,
-        };
+        let ir = WinShape { funcs, frame_from_start: sh.frame_from_start, window_mode: sh.window_mode, topk: sh.topk };
         verdict_to_c(check_winx_shape(&ir))
     }
 }
@@ -502,9 +478,7 @@ pub unsafe fn sift_rs_refuse_candidate_label(arm: *const c_char) -> *const c_cha
     }
 }
 pub fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg {
-    Box::into_raw(Box::new(SiftRsFilterReg {
-        inner: FilterReg::with_limit(max_filters as usize),
-    }))
+    Box::into_raw(Box::new(SiftRsFilterReg { inner: FilterReg::with_limit(max_filters as usize) }))
 }
 pub fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
     shape_build_bytes(rows, width)

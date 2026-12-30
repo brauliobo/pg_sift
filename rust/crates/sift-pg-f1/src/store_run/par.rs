@@ -1,8 +1,7 @@
 use crate::abi::ws::{
-    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att,
-    f1_idx_reader_ptr, f1_tbl_reader_ptr, par_end_try, par_morsel_begin_try, par_morsel_try,
-    par_unmatched_try, rd_begin_try, rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try,
-    rd_open_try, rd_view_size, rd_zone_try,
+    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att, f1_idx_reader_ptr,
+    f1_tbl_reader_ptr, par_end_try, par_morsel_begin_try, par_morsel_try, par_unmatched_try, rd_begin_try,
+    rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try, rd_open_try, rd_view_size, rd_zone_try,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -96,16 +95,11 @@ pub(crate) unsafe fn f1_par_plan_impl(
     out: &mut SiftParPlanC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rd = if index.is_null() {
-            f1_tbl_reader_ptr()
-        } else {
-            f1_idx_reader_ptr()
-        };
+        let rd = if index.is_null() { f1_tbl_reader_ptr() } else { f1_idx_reader_ptr() };
         let src = rd_open_try(rd, heap, index, snap, cx, ptr::null())?;
         let nsb = rd_nsb_try(rd, src.cast())?;
         let bytes = rd_view_size(rd.cast(), src.cast());
-        let rref = pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)?
-            as *mut CSiftParPartHdr;
+        let rref = pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)? as *mut CSiftParPartHdr;
         (*rref).ngranules = nsb;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.refs = rref.cast();
@@ -117,12 +111,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
         }
         let nstaged = bytes.div_ceil(size_of::<u64>()) as u32;
         out.nstaged = nstaged;
-        out.staged_dead = pg_alloc(
-            ptr::null_mut(),
-            (nstaged.max(1) as usize) * size_of::<u64>(),
-            8,
-            true,
-        )? as *mut u64;
+        out.staged_dead = pg_alloc(ptr::null_mut(), (nstaged.max(1) as usize) * size_of::<u64>(), 8, true)? as *mut u64;
         if bytes > 0 {
             crate::leaf::pg::reader_view_export(rd.cast(), src, out.staged_dead.cast())?;
         }
@@ -138,10 +127,7 @@ pub(crate) unsafe fn sift_rs_f1_par_plan(
 ) -> Result<(), SiftError> {
     unsafe { f1_par_plan_impl(heap, index, snap, cx, out) }
 }
-pub(crate) unsafe fn sift_rs_f1_par_plan_cb(
-    scan: *mut F1ParScanC,
-    out: *mut SiftParPlanC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_par_plan_cb(scan: *mut F1ParScanC, out: *mut SiftParPlanC) -> Result<(), SiftError> {
     unsafe {
         let s = &*(scan as *const F1ParScanC);
         f1_par_plan_impl(s.heap, s.index, s.snap, s.cx, &mut *out)
@@ -173,31 +159,15 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
 ) -> Result<(), SiftError> {
     unsafe {
         let (s, pl) = (&*(scan as *const F1ParScanC), &*plan);
-        let rd = if s.index.is_null() {
-            f1_tbl_reader_ptr()
-        } else {
-            f1_idx_reader_ptr()
-        };
-        let leaf = if s.index.is_null() {
-            -1
-        } else {
-            col_rel_first_att(s.index, attno)
-        };
+        let rd = if s.index.is_null() { f1_tbl_reader_ptr() } else { f1_idx_reader_ptr() };
+        let leaf = if s.index.is_null() { -1 } else { col_rel_first_att(s.index, attno) };
         if !rd_has_zone(rd.cast()) || leaf < 0 {
             *ok_out = false;
             return Ok(());
         }
-        let view = if pl.nstaged > 0 {
-            pl.staged_dead.cast()
-        } else {
-            ptr::null()
-        };
+        let view = if pl.nstaged > 0 { pl.staged_dead.cast() } else { ptr::null() };
         let src = rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view)?;
-        let ngran = if pl.nrefs > 0 {
-            (*(pl.refs as *const CSiftParPartHdr)).ngranules
-        } else {
-            0
-        };
+        let ngran = if pl.nrefs > 0 { (*(pl.refs as *const CSiftParPartHdr)).ngranules } else { 0 };
         for sb in 0..ngran {
             let uz = &mut *out.add(sb as usize);
             *uz = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -237,9 +207,6 @@ pub(crate) unsafe fn sift_rs_f1_par_unmatched(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || par_unmatched_try(scan.cast())) }
 }
-pub(crate) unsafe fn sift_rs_f1_par_end(
-    scan: *mut sift_abi::handles::SiftAggScan,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_f1_par_end(scan: *mut sift_abi::handles::SiftAggScan, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || par_end_try(scan.cast())) }
 }

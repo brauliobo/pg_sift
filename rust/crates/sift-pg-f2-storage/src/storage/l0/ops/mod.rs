@@ -24,8 +24,8 @@ pub use hot::*;
 pub use href::*;
 pub use href_fetch::*;
 pub use shard_dir::*;
-pub use sift_abi::range::SIFT_BOUND_TID_MAX;
 use sift_abi::HostRel;
+pub use sift_abi::range::SIFT_BOUND_TID_MAX;
 use sift_host::SiftError;
 pub use slab::*;
 pub use slab_flush::*;
@@ -120,9 +120,7 @@ const _: () = {
     assert!(core::mem::offset_of!(CStageLayout, row_source) == 600);
 };
 #[inline]
-pub fn st_spec(
-    st: *const sift_abi::HostTransactionStage,
-) -> *const sift_pg_base::abi::CSiftPartSpec {
+pub fn st_spec(st: *const sift_abi::HostTransactionStage) -> *const sift_pg_base::abi::CSiftPartSpec {
     unsafe { &raw const (*st.cast::<CStageLayout>()).spec }
 }
 #[inline]
@@ -179,10 +177,7 @@ pub unsafe fn sift_r3_l0_rowbuf_free(rb: *mut crate::f2::storage::l0::rowbuf_sor
     unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
 }
 #[inline]
-pub unsafe fn sift_r3_l0_rowbuf_drop_at_try(
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    idx: c_int,
-) {
+pub unsafe fn sift_r3_l0_rowbuf_drop_at_try(rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, idx: c_int) {
     unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_at(rb, idx) };
 }
 #[inline]
@@ -198,24 +193,14 @@ pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_m
 pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut HostRel, part_id: u64, kind: c_int) {
     let plk = if kind == 0 { 20986 } else { 20987 };
     unsafe {
-        crate::host::sift_part_lock_release(
-            rel,
-            part_id as u32,
-            plk,
-            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
-        )
+        crate::host::sift_part_lock_release(rel, part_id as u32, plk, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw())
     };
 }
 #[inline]
 pub unsafe fn sift_r3_l0_part_lock_held(rel: *mut HostRel, part_id: u64, kind: c_int) -> bool {
     let plk = if kind == 0 { 20986 } else { 20987 };
     unsafe {
-        crate::host::sift_part_lock_mode_held(
-            rel,
-            part_id as u32,
-            plk,
-            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
-        )
+        crate::host::sift_part_lock_mode_held(rel, part_id as u32, plk, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw())
     }
 }
 #[inline]
@@ -224,29 +209,20 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     key_lo: *const u8,
     entry_buf: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
-            rel,
-            key_lo,
-            entry_buf.cast(),
-        )
-    }
+    unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(rel, key_lo, entry_buf.cast()) }
 }
 pub use crate::f2::storage::l0::ops::pg::l0::{
-    sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member, sift_r3_l0_bms_free,
-    sift_r3_l0_bms_is_member, sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try,
-    sift_r3_l0_hot_flush_post_try, sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot,
-    sift_r3_l0_hot_peek_head_try, sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_settle_body_try,
-    sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c, sift_r3_l0_hot_test_fatal_try,
-    sift_r3_l0_hot_write_batches_try, sift_r3_l0_hot_write_refs_try,
-    sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try,
-    sift_r3_l0_manifest_route_try, sift_r3_l0_note_slab_flush,
-    sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_tail_read_try,
+    sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member, sift_r3_l0_bms_free, sift_r3_l0_bms_is_member,
+    sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try,
+    sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
+    sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
+    sift_r3_l0_hot_test_fatal_try, sift_r3_l0_hot_write_batches_try, sift_r3_l0_hot_write_refs_try,
+    sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_manifest_route_try,
+    sift_r3_l0_note_slab_flush, sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_tail_read_try,
     sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_phase_visit, sift_r3_l0_post_flush_try,
-    sift_r3_l0_rowbuf_new_try, sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close,
-    sift_r3_l0_spool_pool_try, sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try,
-    sift_r3_l0_spool_write_top_try, sift_r3_l0_stage_row_source_try, sift_r3_l0_xlog_append_try,
-    sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
+    sift_r3_l0_rowbuf_new_try, sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try,
+    sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try,
+    sift_r3_l0_stage_row_source_try, sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
 };
 #[inline]
 pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {
@@ -294,16 +270,8 @@ pub(crate) unsafe fn sift_r3_l0_hot_page_info(
         *lower_out = lower;
         *ptype_out = ptype;
         *is_dir_out = is_dir;
-        *page_rows_out = if slab_non_dir {
-            u32::from(u16::from_le_bytes([page[24 + 16], page[24 + 17]]))
-        } else {
-            0
-        };
-        *nrecs_out = if ptype == SIFT_PT_PEND_DEL {
-            u16::from_le_bytes([page[24 + 6], page[24 + 7]])
-        } else {
-            0
-        };
+        *page_rows_out = if slab_non_dir { u32::from(u16::from_le_bytes([page[24 + 16], page[24 + 17]])) } else { 0 };
+        *nrecs_out = if ptype == SIFT_PT_PEND_DEL { u16::from_le_bytes([page[24 + 6], page[24 + 7]]) } else { 0 };
         *max_xid_out = if slab_non_dir {
             u64::from_le_bytes([
                 page[24 + 32],
@@ -357,11 +325,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let res = (|| -> Result<bool, SiftError> {
             let mut rb = core::ptr::null_mut();
-            sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
-                spec.cast(),
-                c"sift rowbuf".as_ptr(),
-                &mut rb
-            ))?;
+            sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb))?;
             let inner = (|| -> Result<bool, SiftError> {
                 let mut pages = core::ptr::null_mut();
                 let mut npages: c_int = 0;
@@ -385,9 +349,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
                     )
                 })?;
                 let mut out = false;
-                slab::sift_r3_l0_slab_publish(
-                    rel, part_id, key_lo, spec, rb.cast(), pages, npages, started, &mut out,
-                )?;
+                slab::sift_r3_l0_slab_publish(rel, part_id, key_lo, spec, rb.cast(), pages, npages, started, &mut out)?;
                 Ok(out)
             })();
             sift_r3_l0_rowbuf_free(rb.cast());
@@ -446,16 +408,15 @@ sift_pg_base::ptr_field_accessors! { val;
     pub fn st_row_source(st: *const sift_abi::HostTransactionStage) -> c_int = @600;
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<10> =
-    sift_pg_base::FnTable([
-        l0_api::sift_l0_scan as *const (),
-        l0_api::sift_l0_slab_flush as *const (),
-        l0_api::sift_l0_xlog_desc as *const (),
-        l0_api::sift_l0_xlog_redo as *const (),
-        stage::api::sift_stage_dead as *const (),
-        stage::api::sift_stage_delete as *const (),
-        stage::api::sift_stage_flush as *const (),
-        stage::api::sift_stage_get as *const (),
-        stage::flush::sift_r3_sf_layout_on_subxact as *const (),
-        stage::flush::sift_r3_sf_layout_on_xact_end as *const (),
-    ]);
+pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<10> = sift_pg_base::FnTable([
+    l0_api::sift_l0_scan as *const (),
+    l0_api::sift_l0_slab_flush as *const (),
+    l0_api::sift_l0_xlog_desc as *const (),
+    l0_api::sift_l0_xlog_redo as *const (),
+    stage::api::sift_stage_dead as *const (),
+    stage::api::sift_stage_delete as *const (),
+    stage::api::sift_stage_flush as *const (),
+    stage::api::sift_stage_get as *const (),
+    stage::flush::sift_r3_sf_layout_on_subxact as *const (),
+    stage::flush::sift_r3_sf_layout_on_xact_end as *const (),
+]);

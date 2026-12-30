@@ -1,12 +1,9 @@
 use crate::cd::compact::{
-    CSiftColDeltaHorizon, sift_col_delta_pass_begin, sift_col_delta_pass_class,
-    sift_col_delta_pass_end,
+    CSiftColDeltaHorizon, sift_col_delta_pass_begin, sift_col_delta_pass_class, sift_col_delta_pass_end,
 };
 use crate::cd::fold::CFoldDensity;
 use crate::cd::fold_idx::{SiftRsFoldIdx, sift_rs_fold_idx_add};
-use crate::cd::trail::{
-    TrailReadBlkTryFn, sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_read_page,
-};
+use crate::cd::trail::{TrailReadBlkTryFn, sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_read_page};
 use crate::common::SIFT_CDC_FOLD;
 use crate::common::{host_err, init_page_recs};
 use crate::host::{sift_col_delta_decode_col, sift_col_delta_recs_next};
@@ -42,14 +39,7 @@ unsafe fn walk_folded_trail_recs(
     read_ctx: *mut c_void,
     why_out: &mut *const c_char,
     mut on_page: impl FnMut() -> Result<(), SiftError>,
-    mut on_fold: impl FnMut(
-        c_int,
-        u32,
-        &[u8],
-        *const u8,
-        *const u8,
-        &SiftColDeltaEntryHdr,
-    ) -> Result<(), SiftError>,
+    mut on_fold: impl FnMut(c_int, u32, &[u8], *const u8, *const u8, &SiftColDeltaEntryHdr) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
         let pass = sift_col_delta_pass_begin(gens, ngens, live, nlive, hz, u32::MAX);
@@ -68,8 +58,7 @@ unsafe fn walk_folded_trail_recs(
                 while left > 0 && sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h) {
                     left -= 1;
                     let (mut strip, mut fx) = (false, 0u64);
-                    let cls =
-                        sift_col_delta_pass_class(&mut *pass, rec_ptr, seq, &mut strip, &mut fx);
+                    let cls = sift_col_delta_pass_class(&mut *pass, rec_ptr, seq, &mut strip, &mut fx);
                     if cls == SIFT_CDC_FOLD {
                         on_fold(i, seq, page_bytes, pg.cast::<u8>(), rec_ptr, &h)?;
                     }
@@ -91,10 +80,7 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
 ) -> Result<(*mut CFoldDensity, c_int, *const c_char), SiftError> {
     unsafe {
         let np = parts.len();
-        let part_in: Vec<(u64, u64, bool)> = parts
-            .iter()
-            .map(|p| (p.part_gen, p.nbytes, p.is_remote))
-            .collect();
+        let part_in: Vec<(u64, u64, bool)> = parts.iter().map(|p| (p.part_gen, p.nbytes, p.is_remote)).collect();
         let (live, mut rank) = fold_engine::init_fold_density(&part_in);
         let npages = sift_rs_trail_info(trail.cast_const().cast()).npages;
         let mut why = ptr::null();
@@ -112,39 +98,19 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
             || Ok(()),
             |_i, _seq, _pg, _base, _rec, h| {
                 let is_remap = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 && h.ncols == 1;
-                fold_engine::record_fold_density(
-                    &live,
-                    &mut rank,
-                    h.part_gen,
-                    is_remap,
-                    u64::from(h.rec_bytes),
-                );
+                fold_engine::record_fold_density(&live, &mut rank, h.part_gen, is_remap, u64::from(h.rec_bytes));
                 Ok(())
             },
         )?;
         if !why.is_null() {
             return Ok((ptr::null_mut(), 0, why));
         }
-        let buf = host_alloc(
-            ptr::null_mut(),
-            np.max(1) * size_of::<CFoldDensity>(),
-            8,
-            true,
-        )
-        .cast::<CFoldDensity>();
+        let buf = host_alloc(ptr::null_mut(), np.max(1) * size_of::<CFoldDensity>(), 8, true).cast::<CFoldDensity>();
         if buf.is_null() {
-            return Err(SiftError::oom(
-                "out of memory allocating fold density array",
-                String::new(),
-            ));
+            return Err(SiftError::oom("out of memory allocating fold density array", String::new()));
         }
         for (d, s) in opt_slice_mut(buf, np).iter_mut().zip(rank.iter().take(np)) {
-            *d = CFoldDensity {
-                part_gen: s.part_gen,
-                bytes: s.bytes,
-                patches: s.patches,
-                remaps: s.remaps,
-            };
+            *d = CFoldDensity { part_gen: s.part_gen, bytes: s.bytes, patches: s.patches, remaps: s.remaps };
         }
         Ok((buf, np as i32, ptr::null()))
     }
@@ -201,10 +167,7 @@ pub unsafe fn sift_rs_fold_open_scan(
     unsafe {
         let (gen_slice, leaf_slice) = {
             *why_out = ptr::null();
-            (
-                opt_slice(gens, ngens.max(0) as usize),
-                opt_slice_mut(folded_leaf, ncols.max(0) as usize),
-            )
+            (opt_slice(gens, ngens.max(0) as usize), opt_slice_mut(folded_leaf, ncols.max(0) as usize))
         };
         let mut sess = FoldSession::new(gen_slice, leaf_slice.len());
         let ti = sift_rs_trail_info(trail.cast_const().cast());
@@ -225,11 +188,7 @@ pub unsafe fn sift_rs_fold_open_scan(
                     let mut dummy_leaf: c_int = -1;
                     let mut eb = SiftErrBuf::default();
                     let st = hook_fn(hook_ctx, true, ptr::null(), 0, &mut dummy_leaf, &mut eb);
-                    if st != SiftStatus::Ok {
-                        Err(host_err(st, &eb))
-                    } else {
-                        Ok(())
-                    }
+                    if st != SiftStatus::Ok { Err(host_err(st, &eb)) } else { Ok(()) }
                 },
                 |i, seq, page_bytes, base, rec_ptr, h| {
                     let end = rec_ptr.add(usize::from(h.rec_bytes));
@@ -286,8 +245,7 @@ pub struct CGcOpArg {
     pub i32_a: c_int,
     pub i32_b: c_int,
 }
-pub type GcOpFn =
-    unsafe fn(ctx: *mut c_void, op: c_int, arg: *mut CGcOpArg, err: *mut SiftErrBuf) -> SiftStatus;
+pub type GcOpFn = unsafe fn(ctx: *mut c_void, op: c_int, arg: *mut CGcOpArg, err: *mut SiftErrBuf) -> SiftStatus;
 struct PgGcHost {
     ctx: *mut c_void,
     op_fn: GcOpFn,
@@ -297,11 +255,7 @@ impl PgGcHost {
     fn call(&self, op: c_int, arg: &mut CGcOpArg) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::default();
         let st = unsafe { (self.op_fn)(self.ctx, op, arg, &mut eb) };
-        if st == SiftStatus::Ok {
-            Ok(())
-        } else {
-            Err(host_err(st, &eb))
-        }
+        if st == SiftStatus::Ok { Ok(()) } else { Err(host_err(st, &eb)) }
     }
 }
 impl GcPassHost for PgGcHost {
@@ -341,11 +295,7 @@ impl GcPassHost for PgGcHost {
     fn prepare_shrink_segment(&mut self) -> Result<Option<(i32, i32)>, SiftError> {
         let mut a = CGcOpArg::default();
         self.call(10, &mut a)?;
-        Ok(if a.flag {
-            Some((a.i32_a, a.i32_b))
-        } else {
-            None
-        })
+        Ok(if a.flag { Some((a.i32_a, a.i32_b)) } else { None })
     }
     fn replace_shrunk(&mut self) -> Result<(), SiftError> {
         self.call(11, &mut CGcOpArg::default())

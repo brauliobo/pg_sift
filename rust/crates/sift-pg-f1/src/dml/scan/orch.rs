@@ -1,8 +1,7 @@
 use crate::dml::fetch::{sift_rs_f1_latest_tid, sift_rs_f1_scan_analyze_tup};
 use crate::dml::promote_gscan::sift_rs_f1_gnav_step;
 use crate::dml::scan::{
-    sift_rs_f1_scan_getnextslot, sift_rs_f1_scan_sample_blk, sift_rs_f1_scan_sample_tup,
-    sift_rs_f1_scan_set_tidrange,
+    sift_rs_f1_scan_getnextslot, sift_rs_f1_scan_sample_blk, sift_rs_f1_scan_sample_tup, sift_rs_f1_scan_set_tidrange,
 };
 use crate::table::common::{rs_out, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
@@ -23,15 +22,7 @@ pub struct CF1ScanHostOp {
 }
 impl Default for CF1ScanHostOp {
     fn default() -> Self {
-        Self {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            u64_0: 0,
-            i0: 0,
-            b0: false,
-            _pad: [0; 3],
-        }
+        Self { p0: ptr::null_mut(), p1: ptr::null_mut(), p2: ptr::null_mut(), u64_0: 0, i0: 0, b0: false, _pad: [0; 3] }
     }
 }
 use crate::dml::gscan_exec::{GscanState, gscan_rel_nav_rs};
@@ -40,10 +31,7 @@ use crate::dml::scan::io::scan_host_op_impl;
 use crate::table::f2::leaf::tbl_q_ptr;
 #[inline]
 fn scan_rel_rs(scan: *mut sift_abi::HostIndexScan) -> (*mut c_void, *mut c_void) {
-    (
-        tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 7),
-        tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 4),
-    )
+    (tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 7), tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 4))
 }
 use self::scan_host_op_impl as scan_host_op;
 /* ---- SiftTblGroupScan navigation ---- */
@@ -51,26 +39,20 @@ pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(&mut *g);
         let _ = rs_out(rel, false, |out, eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_f1_gnav_step(nav.cast(), g, 0, ptr::null_mut(), out)
-            })
+            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 0, ptr::null_mut(), out))
         });
     }
 }
 pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) -> bool {
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(&mut *g);
-        rs_out(rel, false, |out, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 1, rv, out))
-        })
+        rs_out(rel, false, |out, eb| crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 1, rv, out)))
     }
 }
 pub(crate) unsafe fn sift_tbl_gscan_prev(g: *mut GscanState, rv: *mut c_void) -> bool {
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(&mut *g);
-        rs_out(rel, false, |out, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 2, rv, out))
-        })
+        rs_out(rel, false, |out, eb| crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 2, rv, out)))
     }
 }
 /* ---- F1 TableScanDesc entrypoints ---- */
@@ -82,11 +64,7 @@ pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
 ) {
     unsafe {
         let (_rel, rs) = scan_rel_rs(scan.cast());
-        sift_rs_f1_scan_set_tidrange(
-            rs.cast(),
-            item_ptr_bound_pack(*mintid),
-            item_ptr_bound_pack(*maxtid),
-        );
+        sift_rs_f1_scan_set_tidrange(rs.cast(), item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid));
     }
 }
 #[unsafe(no_mangle)]
@@ -98,24 +76,11 @@ pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
     unsafe {
         let (rel, rs) = scan_rel_rs(scan.cast());
         tbl_pg_val(rel.cast(), || {
-            let mut io = CF1ScanHostOp {
-                p0: scan.cast(),
-                p1: slot.cast(),
-                ..Default::default()
-            };
+            let mut io = CF1ScanHostOp { p0: scan.cast(), p1: slot.cast(), ..Default::default() };
             scan_host_op(1, &mut io)?;
             let mut found = false;
-            let res = sift_rs_f1_scan_getnextslot(
-                rs.cast(),
-                scan.cast(),
-                slot,
-                direction > 0,
-                &mut found,
-            );
-            let mut pop = CF1ScanHostOp {
-                p0: io.p2,
-                ..Default::default()
-            };
+            let res = sift_rs_f1_scan_getnextslot(rs.cast(), scan.cast(), slot, direction > 0, &mut found);
+            let mut pop = CF1ScanHostOp { p0: io.p2, ..Default::default() };
             let _ = scan_host_op(2, &mut pop);
             res?;
             Ok(found)
@@ -132,10 +97,7 @@ unsafe fn run_with_scan_ctx(
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);
         tbl_pg_val(rel.cast(), || {
-            let mut io = CF1ScanHostOp {
-                p0: scan.cast(),
-                ..Default::default()
-            };
+            let mut io = CF1ScanHostOp { p0: scan.cast(), ..Default::default() };
             scan_host_op(enter_op, &mut io)?;
             let _mcxt = restore_cxt.then(|| sift_pg_base::pg::PgMcxtGuard::switch(io.p1.cast()));
             let mut found = false;
@@ -159,9 +121,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
 ) -> bool {
     unsafe {
         run_with_scan_ctx(scan.cast(), 3, 4, true, |rs, found, eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_f1_scan_sample_blk(rs.cast(), scan.cast(), scanstate.cast(), found)
-            })
+            crate::guard::run_ffi(eb, || sift_rs_f1_scan_sample_blk(rs.cast(), scan.cast(), scanstate.cast(), found))
         })
     }
 }
@@ -202,20 +162,11 @@ pub unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(
     unsafe {
         let (rel, _rs) = scan_rel_rs(scan.cast());
         tbl_pg_void(rel.cast(), || {
-            let mut io = CF1ScanHostOp {
-                p0: scan.cast(),
-                u64_0: item_ptr_bound_pack(*tid),
-                ..Default::default()
-            };
+            let mut io = CF1ScanHostOp { p0: scan.cast(), u64_0: item_ptr_bound_pack(*tid), ..Default::default() };
             scan_host_op(6, &mut io)?;
             let mut out = io.u64_0;
             sift_rs_f1_latest_tid(io.p1, out, &mut out)?;
-            let mut set_io = CF1ScanHostOp {
-                p0: tid.cast(),
-                p1: io.p1,
-                u64_0: out,
-                ..Default::default()
-            };
+            let mut set_io = CF1ScanHostOp { p0: tid.cast(), p1: io.p1, u64_0: out, ..Default::default() };
             scan_host_op(7, &mut set_io)?;
             Ok(())
         });

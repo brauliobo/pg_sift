@@ -14,9 +14,7 @@ impl ReadAhead {
     pub(crate) fn window(&self, page: u32, pages: u32, limit: u32) -> Option<Range<u32>> {
         let gap = page.checked_sub(self.last_miss?)?;
         let step = self.step.saturating_mul(2).min(limit).max(MIN_STEP);
-        (1..=MAX_GAP)
-            .contains(&gap)
-            .then(|| page..page.saturating_add(step).min(pages))
+        (1..=MAX_GAP).contains(&gap).then(|| page..page.saturating_add(step).min(pages))
     }
 
     pub(crate) fn missed(&mut self, page: u32, window: Option<Range<u32>>) {

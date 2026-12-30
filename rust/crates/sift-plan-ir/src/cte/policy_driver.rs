@@ -3,11 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::pg_ast::{
-    CTE_MAX_COPIES, PG_CTE_MAT_DEFAULT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY,
-    PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING,
-    PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS,
-    PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL,
-    PG_RTE_RELATION, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
+    CTE_MAX_COPIES, PG_CTE_MAT_DEFAULT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
+    PG_Q_HAS_AGGS, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET,
+    PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FUNCTION,
+    PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_RELATION, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
     direct_sub_and_cte_queries, find_cte_by_name, list_ptrs, rte_at,
 };
 
@@ -40,10 +39,7 @@ impl DimCteUse {
         if !src.has_target {
             return;
         }
-        self.copies = self
-            .copies
-            .saturating_add(src.copies)
-            .min(CTE_MAX_COPIES + 1);
+        self.copies = self.copies.saturating_add(src.copies).min(CTE_MAX_COPIES + 1);
         self.has_target = true;
         self.has_other_scan |= src.has_other_scan;
         self.has_lateral |= src.has_lateral;
@@ -62,11 +58,7 @@ struct DimCteWalk<'a> {
     seen: HashMap<PgPtr, DimCteUse>,
 }
 
-fn dim_cte_query_use<H: CtePolicyHost>(
-    h: &mut H,
-    q: PgPtr,
-    w: &mut DimCteWalk<'_>,
-) -> Result<DimCteUse, H::Error> {
+fn dim_cte_query_use<H: CtePolicyHost>(h: &mut H, q: PgPtr, w: &mut DimCteWalk<'_>) -> Result<DimCteUse, H::Error> {
     let mut u = DimCteUse::default();
     if q.is_none() {
         return Ok(u);
@@ -182,12 +174,7 @@ pub fn run_keep_shared_non_scope_dim<H: CtePolicyHost>(
     if nrels < 2 {
         return Ok(false);
     }
-    let mut walk = DimCteWalk {
-        target: cte,
-        target_relids: &relids,
-        stack: Vec::new(),
-        seen: HashMap::new(),
-    };
+    let mut walk = DimCteWalk { target: cte, target_relids: &relids, stack: Vec::new(), seen: HashMap::new() };
     let u = dim_cte_query_use(h, top, &mut walk)?;
     Ok(u.keep_shared())
 }
@@ -270,11 +257,7 @@ fn walk_fact_quals_query<H: CtePolicyHost>(
 }
 
 /// Public entry for `sift_cte_fact_has_competing_index`.
-pub fn run_fact_has_competing_index<H: CtePolicyHost>(
-    h: &mut H,
-    stmt: PgPtr,
-    parse: PgPtr,
-) -> Result<bool, H::Error> {
+pub fn run_fact_has_competing_index<H: CtePolicyHost>(h: &mut H, stmt: PgPtr, parse: PgPtr) -> Result<bool, H::Error> {
     let oids = h.collect_agg_fact_oids(stmt)?;
     if oids.is_empty() {
         return Ok(true);

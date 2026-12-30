@@ -267,9 +267,7 @@ pub fn node_tags(mut n: *const PgNode, strip_relabel: bool) -> (u32, u8, u8, u8,
     (0, 0, 0, 0, ptr::null_mut())
 }
 #[inline]
-pub(crate) fn list_ptrs(
-    l: *const sift_abi::PgNode,
-) -> sift_pg_base::pg::ast::PgListPtrIter<sift_abi::PgNode> {
+pub(crate) fn list_ptrs(l: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgListPtrIter<sift_abi::PgNode> {
     // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
     unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
 }
@@ -331,10 +329,7 @@ fn emit_list<E>(
     }
     Ok(false)
 }
-pub(crate) fn extra_expr_children(
-    node: *const PgNode,
-    ast: u8,
-) -> Option<([*mut PgNode; 2], [*mut PgNode; 2])> {
+pub(crate) fn extra_expr_children(node: *const PgNode, ast: u8) -> Option<([*mut PgNode; 2], [*mut PgNode; 2])> {
     use crate::plan::host::fields::{
         FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_RANGETBLFUNCTION_FUNCEXPR, FD_SETOPERATIONSTMT_LARG,
         FD_SETOPERATIONSTMT_RARG, FD_SUBPLAN_ARGS, FD_SUBPLAN_TESTEXPR, FD_WINDOWCLAUSE_ENDOFFSET,
@@ -342,28 +337,13 @@ pub(crate) fn extra_expr_children(
     };
     let n = ptr::null_mut();
     Some(match ast {
-        5 => (
-            [n, n],
-            [
-                fd_ptr(node, FD_SETOPERATIONSTMT_LARG),
-                fd_ptr(node, FD_SETOPERATIONSTMT_RARG),
-            ],
-        ),
+        5 => ([n, n], [fd_ptr(node, FD_SETOPERATIONSTMT_LARG), fd_ptr(node, FD_SETOPERATIONSTMT_RARG)]),
         26 => ([n, n], [fd_ptr(node, FD_RANGETBLFUNCTION_FUNCEXPR), n]),
-        27 => (
-            [fd_ptr(node, FD_SUBPLAN_ARGS), n],
-            [fd_ptr(node, FD_SUBPLAN_TESTEXPR), n],
-        ),
+        27 => ([fd_ptr(node, FD_SUBPLAN_ARGS), n], [fd_ptr(node, FD_SUBPLAN_TESTEXPR), n]),
         28 => ([fd_ptr(node, FD_ALTERNATIVESUBPLAN_SUBPLANS), n], [n, n]),
         63 => (
-            [
-                fd_ptr(node, FD_WINDOWCLAUSE_PARTITIONCLAUSE),
-                fd_ptr(node, FD_WINDOWCLAUSE_ORDERCLAUSE),
-            ],
-            [
-                fd_ptr(node, FD_WINDOWCLAUSE_STARTOFFSET),
-                fd_ptr(node, FD_WINDOWCLAUSE_ENDOFFSET),
-            ],
+            [fd_ptr(node, FD_WINDOWCLAUSE_PARTITIONCLAUSE), fd_ptr(node, FD_WINDOWCLAUSE_ORDERCLAUSE)],
+            [fd_ptr(node, FD_WINDOWCLAUSE_STARTOFFSET), fd_ptr(node, FD_WINDOWCLAUSE_ENDOFFSET)],
         ),
         _ => return None,
     })
@@ -380,9 +360,7 @@ pub(crate) fn try_visit_expr_children<E>(
     let ast = unsafe { pg::pg_ap_tags(pg::pg_node_tag(node.cast()))[0] };
     let l = pg::pg_layout();
     // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
-    let ptr_at = |off: usize| unsafe {
-        core::ptr::read_unaligned(node.cast::<u8>().add(off).cast::<*mut PgNode>())
-    };
+    let ptr_at = |off: usize| unsafe { core::ptr::read_unaligned(node.cast::<u8>().add(off).cast::<*mut PgNode>()) };
     let stopped = match ast {
         2 | 6 | 7 | 8 | 32 | 41 | 43 | 52 | 53 | 54 | 55 | 56 | 57 | 60 | 61 | 62 | 64 => false,
         20 => {
@@ -435,11 +413,7 @@ pub(crate) fn try_visit_expr_children<E>(
             emit_node(ptr_at(off), mutate, &mut visit)?
         }
         25 | 42 if !mutate => {
-            let off = if ast == 25 {
-                l.cte_query
-            } else {
-                l.rinfo_clause
-            };
+            let off = if ast == 25 { l.cte_query } else { l.rinfo_clause };
             emit_node(ptr_at(off), false, &mut visit)?
         }
         29 if !mutate => {
@@ -476,11 +450,7 @@ pub(crate) fn try_visit_expr_children<E>(
     Ok(Some(stopped))
 }
 #[inline]
-pub fn try_expr_children_ptrs(
-    node: *mut PgNode,
-    mutate: bool,
-    out: &mut sift_host::StackVec<*mut PgNode, 16>,
-) -> bool {
+pub fn try_expr_children_ptrs(node: *mut PgNode, mutate: bool, out: &mut sift_host::StackVec<*mut PgNode, 16>) -> bool {
     matches!(
         try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
             out.push(val);
@@ -490,11 +460,7 @@ pub fn try_expr_children_ptrs(
     )
 }
 #[inline]
-pub fn try_expr_children_fast(
-    node: *mut PgNode,
-    mutate: bool,
-    out: &mut sift_host::StackVec<u64, 16>,
-) -> bool {
+pub fn try_expr_children_fast(node: *mut PgNode, mutate: bool, out: &mut sift_host::StackVec<u64, 16>) -> bool {
     matches!(
         try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
             out.push(u64_p(val));
@@ -518,37 +484,24 @@ impl Bitmap {
         self.words() == other.words()
     }
     pub(crate) fn count(&self) -> u64 {
-        self.words()
-            .iter()
-            .map(|word| u64::from(word.count_ones()))
-            .sum()
+        self.words().iter().map(|word| u64::from(word.count_ones())).sum()
     }
     pub(crate) fn membership(&self) -> u64 {
         let Some((last, rest)) = self.words().split_last() else {
             return 0;
         };
-        if last.is_power_of_two() && rest.iter().all(|word| *word == 0) {
-            1
-        } else {
-            2
-        }
+        if last.is_power_of_two() && rest.iter().all(|word| *word == 0) { 1 } else { 2 }
     }
     pub(crate) fn member(&self, index: i32) -> bool {
         let bit = index as usize;
-        self.words()
-            .get(bit / usize::BITS as usize)
-            .is_some_and(|w| w & (1usize << (bit % usize::BITS as usize)) != 0)
+        self.words().get(bit / usize::BITS as usize).is_some_and(|w| w & (1usize << (bit % usize::BITS as usize)) != 0)
     }
     pub(crate) fn next(&self, prev: i32) -> i32 {
         let start = (prev + 1) as usize;
         let width = usize::BITS as usize;
         let first = start / width;
         for (i, &word) in self.words().iter().enumerate().skip(first) {
-            let bits = if i == first {
-                word & (usize::MAX << (start % width))
-            } else {
-                word
-            };
+            let bits = if i == first { word & (usize::MAX << (start % width)) } else { word };
             if bits != 0 {
                 return (i * width) as i32 + bits.trailing_zeros() as i32;
             }
@@ -556,18 +509,10 @@ impl Bitmap {
         -2
     }
     pub(crate) fn subset(&self, other: Self) -> bool {
-        self.words().len() <= other.words().len()
-            && self
-                .words()
-                .iter()
-                .zip(other.words())
-                .all(|(a, b)| a & !b == 0)
+        self.words().len() <= other.words().len() && self.words().iter().zip(other.words()).all(|(a, b)| a & !b == 0)
     }
     pub(crate) fn overlaps(&self, other: Self) -> bool {
-        self.words()
-            .iter()
-            .zip(other.words())
-            .any(|(a, b)| a & b != 0)
+        self.words().iter().zip(other.words()).any(|(a, b)| a & b != 0)
     }
     pub(crate) fn window(&self, start: i32) -> [u64; 4] {
         let mut out = [0; 4];
@@ -604,9 +549,7 @@ pub fn fd_get(p: *const PgNode, id: u16) -> u64 {
     unsafe { pg::pg_ap_field(id).read(p.cast()) }
 }
 fn list_cell(l: *const sift_abi::PgList, idx: i64) -> Option<*mut sift_pg_sys::ListCell> {
-    usize::try_from(idx)
-        .ok()
-        .and_then(|i| unsafe { pg::pg_list_nth_cell(l.cast(), i) })
+    usize::try_from(idx).ok().and_then(|i| unsafe { pg::pg_list_nth_cell(l.cast(), i) })
 }
 pub(crate) fn list_int(l: *const sift_abi::PgList, idx: i64) -> u64 {
     list_cell(l, idx).map_or(0, |c| unsafe { pg::pg_cell_int(c) as u64 })
@@ -615,9 +558,7 @@ pub(crate) fn list_oid(l: *const sift_abi::PgList, idx: i64) -> u64 {
     list_cell(l, idx).map_or(0, |c| unsafe { pg::pg_cell_oid(c) as u64 })
 }
 pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> *mut PgNode {
-    list_cell(l, idx).map_or(core::ptr::null_mut(), |c| unsafe {
-        c.byte_add(pg::pg_layout().cell_ptr).cast()
-    })
+    list_cell(l, idx).map_or(core::ptr::null_mut(), |c| unsafe { c.byte_add(pg::pg_layout().cell_ptr).cast() })
 }
 pub(crate) fn list_length(l: *const sift_abi::PgList) -> u64 {
     unsafe { pg::pg_list_len(l.cast()) as u64 }
@@ -629,8 +570,7 @@ pub(crate) fn list_node(l: *const sift_abi::PgList, idx: i64) -> *mut PgNode {
         .map_or(core::ptr::null_mut(), |p| p.cast())
 }
 pub(crate) fn slot_has_row(slot: *const sift_abi::HostSlot) -> bool {
-    !slot.is_null()
-        && unsafe { pg::pg_slot_flags(slot.cast()) } & pg::pg_layout().tts_flag_empty as u16 == 0
+    !slot.is_null() && unsafe { pg::pg_slot_flags(slot.cast()) } & pg::pg_layout().tts_flag_empty as u16 == 0
 }
 pub fn fd_set(p: *mut PgNode, id: u16, val: u64) {
     unsafe { pg::pg_ap_field(id).write(p.cast(), val) }

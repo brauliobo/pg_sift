@@ -1,18 +1,14 @@
-pub use sift_pg_agg_exec::abi::agg::{
-    CSiftAggCall as ExecCSiftAggCall, CSiftAggSpec as ExecCSiftAggSpec,
-};
+pub use sift_pg_agg_exec::abi::agg::{CSiftAggCall as ExecCSiftAggCall, CSiftAggSpec as ExecCSiftAggSpec};
 pub use sift_pg_agg_exec::abi::bridges::CSiftTwoGranCov;
 pub use sift_pg_agg_exec::abi::handles::CSiftAggGSink;
 pub use sift_pg_agg_exec::abi::spec::{
-    CSiftAggBin, CSiftAggCall, CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggScanStats,
-    CSiftAggSpec, CSiftAggXDim, CSiftAggXElem, CSiftAggXTest,
+    CSiftAggBin, CSiftAggCall, CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggScanStats, CSiftAggSpec,
+    CSiftAggXDim, CSiftAggXElem, CSiftAggXTest,
 };
 pub use sift_pg_agg_exec::abi::vec::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
 pub use sift_pg_agg_exec::abi::win_topn::CSiftSpoolRef;
 pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
-pub use sift_pg_agg_exec::filter::eval::{
-    CSiftClause, CSiftInSet, CSiftPred, CSiftPredStr, CSiftPredValue,
-};
+pub use sift_pg_agg_exec::filter::eval::{CSiftClause, CSiftInSet, CSiftPred, CSiftPredStr, CSiftPredValue};
 pub use sift_pg_agg_exec::group::abi::{CSiftAggGroup, CSiftMemTracker};
 pub use sift_pg_agg_exec::group::cmp::CSiftArena;
 pub use sift_pg_agg_exec::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
@@ -22,9 +18,7 @@ pub use sift_pg_agg_exec::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec};
 pub use sift_pg_agg_exec::par::pin::CSiftParUnnest;
 pub use sift_pg_agg_exec::par::pin_workers::CSiftUnSlot;
 pub use sift_pg_agg_exec::par::rows::CSiftParOps;
-pub use sift_pg_agg_exec::par::tseries::{
-    CSiftErr, CSiftParGroupBatch as SeriesCSiftParGroupBatch,
-};
+pub use sift_pg_agg_exec::par::tseries::{CSiftErr, CSiftParGroupBatch as SeriesCSiftParGroupBatch};
 pub use sift_pg_agg_exec::par::wordsink::CSiftParWordShape;
 pub use sift_pg_agg_exec::scan::vet::CSiftAggVet;
 pub use sift_pg_agg_exec::shared::exec::CSiftAggBudget;
@@ -46,22 +40,20 @@ pub use sift_pg_agg_exec::vexpr::eval::CSiftVexprMaskIn;
 pub use sift_pg_agg_exec::vexpr::expr_str::CSiftAggDerive;
 pub use sift_pg_col::host::types::part::CPartDict;
 pub use sift_pg_col::host::types::{
-    CArrayLayout, CCacheKind, CColIn, CColKeys, CColPred, CColPromo, CDictEnc, CDv, CDvGran,
-    CGranuleDesc, CGranuleHeader, CGranulePartDict, CGranuleView, CPartAdmission, CPartBuf,
-    CPartCodecs, CPartDesc, CPartHeaderData, CR3DictEnc, CSecDirEntry, CSecInput, CSiftPart,
-    CSiftVec as GranuleCSiftVec, CVariantExcSummary, CZone, SiftCDictC, SiftColPred, SiftColSchema,
-    StringInfoDataC,
+    CArrayLayout, CCacheKind, CColIn, CColKeys, CColPred, CColPromo, CDictEnc, CDv, CDvGran, CGranuleDesc,
+    CGranuleHeader, CGranulePartDict, CGranuleView, CPartAdmission, CPartBuf, CPartCodecs, CPartDesc, CPartHeaderData,
+    CR3DictEnc, CSecDirEntry, CSecInput, CSiftPart, CSiftVec as GranuleCSiftVec, CVariantExcSummary, CZone, SiftCDictC,
+    SiftColPred, SiftColSchema, StringInfoDataC,
 };
 pub use sift_pg_col::scope::journal::SiftConnKeysC;
 pub use sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune;
 pub use sift_pg_table::types::{
-    CChainStamp, CColDef, CColView, CF2KeySet, CF2TimeWin, CPlanSnapshot, CRowBuf,
-    CSiftColDeltaChain, CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter,
-    CSiftColRemap, CSiftColSchema, CSiftCompactGroup, CSiftCompactResult, CSiftF2Store,
-    CSiftManifestEdit, CSiftManifestPublish, CSiftManifestWalk, CSiftPartTailView,
-    CSiftPartitionEntry, CSiftPendDelIndex, CSiftPlanSnapshot, CSiftPredSet, CSiftRowBuf,
-    CSiftSourceCursor, CSiftSourcePage, CSiftTailShrinkResult, CSiftTransformDraft,
-    CSiftTransformPrepared, CSiftXlog, CSiftZone, CXidCache, CXidHorizonCache, SiftCdGroupCellFn,
+    CChainStamp, CColDef, CColView, CF2KeySet, CF2TimeWin, CPlanSnapshot, CRowBuf, CSiftColDeltaChain,
+    CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter, CSiftColRemap, CSiftColSchema,
+    CSiftCompactGroup, CSiftCompactResult, CSiftF2Store, CSiftManifestEdit, CSiftManifestPublish, CSiftManifestWalk,
+    CSiftPartTailView, CSiftPartitionEntry, CSiftPendDelIndex, CSiftPlanSnapshot, CSiftPredSet, CSiftRowBuf,
+    CSiftSourceCursor, CSiftSourcePage, CSiftTailShrinkResult, CSiftTransformDraft, CSiftTransformPrepared, CSiftXlog,
+    CSiftZone, CXidCache, CXidHorizonCache, SiftCdGroupCellFn,
 };
 #[inline]
 pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
@@ -71,9 +63,7 @@ pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
         return sv;
     }
     unsafe {
-        let dst = (&raw mut sv)
-            .cast::<u8>()
-            .add(core::mem::offset_of!(CSiftStrView, prefix));
+        let dst = (&raw mut sv).cast::<u8>().add(core::mem::offset_of!(CSiftStrView, prefix));
         let n = len as usize;
         match n {
             1 => *dst = *p,

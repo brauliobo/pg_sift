@@ -1,7 +1,6 @@
 use sift_pg_f2_storage::host::AggHost;
 pub(super) const AGG_HOST: AggHost = AggHost {
-    sift_f2_bridge_granule_excluded:
-        sift_pg_agg_exec::f2::bridge_stream::sift_f2_bridge_granule_excluded,
+    sift_f2_bridge_granule_excluded: sift_pg_agg_exec::f2::bridge_stream::sift_f2_bridge_granule_excluded,
     sift_f2_tid_range_excludes: sift_pg_agg_exec::f2::bridge_stream::sift_f2_tid_range_excludes,
     sift_rs_card_estimate: sift_pg_agg_plan::plan::cost::model::sift_rs_card_estimate,
     sift_agg_spec_count_only: sift_pg_agg_plan::plan::group::driver::sift_agg_spec_count_only,
@@ -31,18 +30,8 @@ pub(super) const AGG_HOST: AggHost = AggHost {
             },
         )
     },
-    sift_agg_scope_upper_paths:
-        sift_pg_agg_plan::plan::scope::plan_driver::sift_agg_scope_upper_paths,
-    sift_agg_scope_route_key: |scope,
-                               root,
-                               fact,
-                               pairs,
-                               ix,
-                               fact_att,
-                               pairs_att,
-                               ord,
-                               keys,
-                               summary| unsafe {
+    sift_agg_scope_upper_paths: sift_pg_agg_plan::plan::scope::plan_driver::sift_agg_scope_upper_paths,
+    sift_agg_scope_route_key: |scope, root, fact, pairs, ix, fact_att, pairs_att, ord, keys, summary| unsafe {
         sift_pg_agg_plan::plan::scope::topk_route::sift_agg_scope_route_key(
             sift_pg_agg_plan::plan::scope::topk_route::SiftAggScopeRouteKeyArgs {
                 scope,
@@ -59,10 +48,8 @@ pub(super) const AGG_HOST: AggHost = AggHost {
         )
     },
     sift_agg_scope_topk_paths: sift_pg_agg_plan::plan::scope::topk_route::sift_agg_scope_topk_paths,
-    sift_agg_elem_cells_ok_f2:
-        sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_cells_ok_f2,
-    sift_agg_elem_filter_only:
-        sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only,
+    sift_agg_elem_cells_ok_f2: sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_cells_ok_f2,
+    sift_agg_elem_filter_only: sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only,
     sift_unnest_any: sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_any,
     sift_unnest_count_codes: |code0, valid0, code1, valid1, ncodes1, sel, lo, hi, cells| unsafe {
         sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_count_codes(
@@ -98,21 +85,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_ord_markpos: crate::f2::agg::leaf::trampolines::sift_f2_ord_markpos,
     sift_f2_ord_restrpos: crate::f2::agg::leaf::trampolines::sift_f2_ord_restrpos,
     sift_f2_part_dicts_answer: crate::f2::agg::leaf::trampolines_ext::sift_f2_part_dicts_answer,
-    sift_f2_prefetch_window: |rel,
-                              s,
-                              pin,
-                              pp,
-                              schema,
-                              dir,
-                              zones,
-                              bz,
-                              g0,
-                              w,
-                              tix,
-                              snap,
-                              oz,
-                              oe,
-                              px| unsafe {
+    sift_f2_prefetch_window: |rel, s, pin, pp, schema, dir, zones, bz, g0, w, tix, snap, oz, oe, px| unsafe {
         crate::f2::agg::leaf::trampolines_ext::sift_f2_prefetch_window(
             crate::f2::agg::leaf::trampolines_ext::SiftF2PrefetchWindowArgs {
                 rel,
@@ -172,8 +145,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_store_prefetch_close: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_close,
     sift_store_prefetch_morsel: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_morsel,
     sift_store_prefetch_window: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_window,
-    sift_agg_derived_preagg_share:
-        crate::f2::agg::preagg::core::cost_memo::sift_agg_derived_preagg_share,
+    sift_agg_derived_preagg_share: crate::f2::agg::preagg::core::cost_memo::sift_agg_derived_preagg_share,
     sift_agg_preagg_compile_qual: crate::f2::agg::preagg::core::pred::sift_agg_preagg_compile_qual,
     sift_agg_preagg_row_dim: crate::f2::agg::preagg::core::sift_agg_preagg_row_dim,
     sift_agg_preagg_find_cal_dim: crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim,
@@ -188,8 +160,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_call_part_sink: crate::f2::agg::proj::ord_ops_ext::sift_f2_call_part_sink,
     sift_f2_call_sink: crate::f2::agg::proj::ord_ops_ext::sift_f2_call_sink,
     sift_f2_agg_range_prune: crate::f2::agg::proj::qual::sift_f2_agg_range_prune,
-    sift_f2_scan_bridge_granule_miss:
-        crate::f2::agg::scan::bridge::sift_f2_scan_bridge_granule_miss,
+    sift_f2_scan_bridge_granule_miss: crate::f2::agg::scan::bridge::sift_f2_scan_bridge_granule_miss,
     sift_f2_scan_bridge_part_skip: crate::f2::agg::scan::bridge::sift_f2_scan_bridge_part_skip,
     sift_f2_scan_bridge_probe: |rel,
                                 s,
@@ -243,10 +214,8 @@ pub(super) const AGG_HOST: AggHost = AggHost {
             },
         )
     },
-    sift_f2_colview_decoded_bytes:
-        crate::f2::agg::scan::chunk_filter::sift_f2_colview_decoded_bytes,
-    sift_f2_scan_decode_payload_views:
-        crate::f2::agg::scan::chunk_filter::sift_f2_scan_decode_payload_views,
+    sift_f2_colview_decoded_bytes: crate::f2::agg::scan::chunk_filter::sift_f2_colview_decoded_bytes,
+    sift_f2_scan_decode_payload_views: crate::f2::agg::scan::chunk_filter::sift_f2_scan_decode_payload_views,
     sift_f2_scan_decode_pred_views: |s, schema, v, decided, n, rows, nrows, views| unsafe {
         crate::f2::agg::scan::chunk_filter::sift_f2_scan_decode_pred_views(
             crate::f2::agg::scan::chunk_filter::SiftF2ScanDecodePredViewsArgs {
@@ -271,17 +240,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_scan_rows_to: crate::f2::agg::scan::verdict::sift_f2_scan_rows_to,
     sift_f2_scan_window: crate::f2::agg::scan::verdict::sift_f2_scan_window,
     sift_f2_entry_meets_keys: crate::f2::agg::scan::zones::sift_f2_entry_meets_keys,
-    sift_f2_prune_exclude_part: |rel,
-                                 zones,
-                                 nzones,
-                                 schema,
-                                 part,
-                                 zs,
-                                 zone_by_leaf,
-                                 g,
-                                 nrows,
-                                 exc,
-                                 nexc| unsafe {
+    sift_f2_prune_exclude_part: |rel, zones, nzones, schema, part, zs, zone_by_leaf, g, nrows, exc, nexc| unsafe {
         crate::f2::agg::scan::zones::sift_f2_prune_exclude_part(
             crate::f2::agg::scan::zones::SiftF2PruneExcludePartArgs {
                 rel,
@@ -299,16 +258,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
         )
     },
     sift_f2_prune_preload_zones: crate::f2::agg::scan::zones::sift_f2_prune_preload_zones,
-    sift_f2_sparse_preload_zones: |rel,
-                                   part,
-                                   zs,
-                                   schema,
-                                   preds,
-                                   npreds,
-                                   gids,
-                                   ng,
-                                   pred_z,
-                                   has_pred_z| unsafe {
+    sift_f2_sparse_preload_zones: |rel, part, zs, schema, preds, npreds, gids, ng, pred_z, has_pred_z| unsafe {
         crate::f2::agg::scan::zones::sift_f2_sparse_preload_zones(
             crate::f2::agg::scan::zones::SiftF2SparsePreloadZonesArgs {
                 rel,
@@ -340,17 +290,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
             },
         )
     },
-    sift_f2_zones_filter_batch: |rel,
-                                 s,
-                                 schema,
-                                 part,
-                                 zs,
-                                 zone_by_leaf,
-                                 gids,
-                                 gds,
-                                 ng,
-                                 exc,
-                                 nexc| unsafe {
+    sift_f2_zones_filter_batch: |rel, s, schema, part, zs, zone_by_leaf, gids, gds, ng, exc, nexc| unsafe {
         crate::f2::agg::scan::zones::sift_f2_zones_filter_batch(
             crate::f2::agg::scan::zones::SiftF2ZonesFilterBatchArgs {
                 rel,
@@ -369,33 +309,29 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     },
     sift_f2_prune_leaves: crate::f2::agg::scan::zones::sift_f2_prune_leaves,
     sift_f2_zone_admits: |rel, schema, pin, z, g, nrows, exc, nexc, phys| unsafe {
-        crate::f2::agg::scan::zones::sift_f2_zone_admits(
-            crate::f2::agg::scan::zones::SiftF2ZoneAdmitsArgs {
-                rel,
-                schema,
-                pin,
-                z,
-                g,
-                nrows,
-                exc,
-                nexc,
-                phys,
-            },
-        )
+        crate::f2::agg::scan::zones::sift_f2_zone_admits(crate::f2::agg::scan::zones::SiftF2ZoneAdmitsArgs {
+            rel,
+            schema,
+            pin,
+            z,
+            g,
+            nrows,
+            exc,
+            nexc,
+            phys,
+        })
     },
     sift_f2_zones_exclude: |rel, s, schema, pin, g, nrows, exc, nexc| unsafe {
-        crate::f2::agg::scan::zones::sift_f2_zones_exclude(
-            crate::f2::agg::scan::zones::SiftF2ZonesExcludeArgs {
-                rel,
-                s,
-                schema,
-                pin,
-                g,
-                nrows,
-                exc,
-                nexc,
-            },
-        )
+        crate::f2::agg::scan::zones::sift_f2_zones_exclude(crate::f2::agg::scan::zones::SiftF2ZonesExcludeArgs {
+            rel,
+            s,
+            schema,
+            pin,
+            g,
+            nrows,
+            exc,
+            nexc,
+        })
     },
     sift_f2_zones_leaves: crate::f2::agg::scan::zones::sift_f2_zones_leaves,
     sift_f2_pull_stats: crate::f2::agg::sink::core::sift_f2_pull_stats,
@@ -409,15 +345,12 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_undecided: crate::f2::agg::source::pred::eval::sift_f2_undecided,
     sift_f2_pred_i64_set: crate::f2::agg::source::pred::sift_f2_pred_i64_set,
     sift_f2_pred_sets_new: crate::f2::agg::source::pred::set::sift_f2_pred_sets_new,
-    sift_store_prefetch_was_offered:
-        crate::f2::agg::source::store_ops_prefetch::sift_store_prefetch_was_offered,
+    sift_store_prefetch_was_offered: crate::f2::agg::source::store_ops_prefetch::sift_store_prefetch_was_offered,
     sift_store_gen_skipped: crate::f2::agg::source::store_prune::sift_store_gen_skipped,
     sift_store_time_may_hold: crate::f2::agg::source::store_prune::sift_store_time_may_hold,
     sift_r3_rs_num64_datum: crate::f2::agg::source::store_schema::sift_r3_rs_num64_datum,
-    sift_col_plan_synopsis_has_preagg:
-        crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg,
-    sift_col_plan_synopsis_has_preagg_meta:
-        crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg_meta,
+    sift_col_plan_synopsis_has_preagg: crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg,
+    sift_col_plan_synopsis_has_preagg_meta: crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg_meta,
     sift_col_plan_synopsis_refresh: crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_refresh,
     fmix64: crate::f2::agg::two::core::spine::fmix64,
 };

@@ -1,12 +1,11 @@
 pub(crate) use crate::dispatch::io::{
-    pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_close,
-    spool_budget, spool_export, spool_open, spool_pool, spool_read, spool_rewind, spool_seek,
-    spool_shared, spool_shared_named, spool_write,
+    pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_close, spool_budget, spool_export,
+    spool_open, spool_pool, spool_read, spool_rewind, spool_seek, spool_shared, spool_shared_named, spool_write,
 };
 pub(crate) use crate::dispatch::{
-    bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create,
-    pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mem_sample, pg_pfree, pg_raise_err,
-    rs_register_drop, sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
+    bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create, pg_mcxt_current,
+    pg_mcxt_delete, pg_mcxt_reset, pg_mem_sample, pg_pfree, pg_raise_err, rs_register_drop,
+    sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -35,10 +34,7 @@ pub(crate) unsafe fn pg_alloc_res<T>(
     zero: bool,
     huge: bool,
 ) -> Result<*mut T, SiftError> {
-    host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        pg_alloc(cx, bytes, zero, huge, out, eb)
-    })
-    .map(|p| p.cast())
+    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc(cx, bytes, zero, huge, out, eb) }).map(|p| p.cast())
 }
 #[inline]
 pub(crate) unsafe fn alloc_typed<T>(
@@ -57,21 +53,13 @@ pub(crate) unsafe fn alloc_aligned<T>(
     zero: bool,
 ) -> Result<*mut T, SiftError> {
     let bytes = count * core::mem::size_of::<T>();
-    host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        pg_alloc_aligned(cx, bytes, align, zero, out, eb)
-    })
-    .map(|p| p.cast())
+    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc_aligned(cx, bytes, align, zero, out, eb) })
+        .map(|p| p.cast())
 }
 #[inline]
-pub(crate) unsafe fn repalloc_res<T>(
-    ptr: *mut T,
-    bytes: usize,
-    huge: bool,
-) -> Result<*mut T, SiftError> {
-    host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        pg_repalloc(ptr.cast(), bytes, huge, out, eb)
-    })
-    .map(|p| p.cast())
+pub(crate) unsafe fn repalloc_res<T>(ptr: *mut T, bytes: usize, huge: bool) -> Result<*mut T, SiftError> {
+    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_repalloc(ptr.cast(), bytes, huge, out, eb) })
+        .map(|p| p.cast())
 }
 #[inline]
 pub(crate) unsafe fn mcxt_create(
@@ -79,9 +67,7 @@ pub(crate) unsafe fn mcxt_create(
     name: &'static core::ffi::CStr,
     small: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        pg_mcxt_create(parent, name.as_ptr(), small, out, eb)
-    })
+    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_mcxt_create(parent, name.as_ptr(), small, out, eb) })
 }
 #[inline]
 pub(crate) unsafe fn alloc_cur_pair<T>(
@@ -103,11 +89,7 @@ pub(crate) unsafe fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErr
     }
 }
 #[inline]
-pub(crate) unsafe fn res_out_to_status<T>(
-    res: Result<T, SiftError>,
-    out: *mut T,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn res_out_to_status<T>(res: Result<T, SiftError>, out: *mut T, err: *mut SiftErrBuf) -> SiftStatus {
     match res {
         Ok(v) => {
             unsafe { *out = v };
@@ -137,28 +119,14 @@ pub(crate) unsafe fn host_grow_typed<T>(
     min_cap: c_int,
     huge: bool,
 ) -> Result<(), SiftError> {
-    let Some(ncap) = (*cap)
-        .checked_mul(2)
-        .map(|v| v.max(min_cap))
-        .filter(|&v| v > 0)
-    else {
-        return Err(SiftError::oom(
-            "host_grow_typed capacity overflow",
-            "reduce array size",
-        ));
+    let Some(ncap) = (*cap).checked_mul(2).map(|v| v.max(min_cap)).filter(|&v| v > 0) else {
+        return Err(SiftError::oom("host_grow_typed capacity overflow", "reduce array size"));
     };
     let Some(bytes) = (ncap as usize).checked_mul(core::mem::size_of::<T>()) else {
-        return Err(SiftError::oom(
-            "host_grow_typed byte size overflow",
-            "reduce array size",
-        ));
+        return Err(SiftError::oom("host_grow_typed byte size overflow", "reduce array size"));
     };
     let nb = unsafe {
-        if ptr.is_null() {
-            pg_alloc_res::<T>(cx, bytes, false, huge)?
-        } else {
-            repalloc_res(*ptr, bytes, huge)?
-        }
+        if ptr.is_null() { pg_alloc_res::<T>(cx, bytes, false, huge)? } else { repalloc_res(*ptr, bytes, huge)? }
     };
     *ptr = nb;
     *cap = ncap;
@@ -196,12 +164,7 @@ pub(crate) unsafe fn host_mcxt_create_checked(
     unwrap_or_raise(unsafe { mcxt_create(parent, name, small) })
 }
 #[inline]
-pub(crate) unsafe fn host_alloc_arr_checked<T>(
-    mcxt: *mut HostMemCtx,
-    count: usize,
-    zero: bool,
-    huge: bool,
-) -> *mut T {
+pub(crate) unsafe fn host_alloc_arr_checked<T>(mcxt: *mut HostMemCtx, count: usize, zero: bool, huge: bool) -> *mut T {
     unwrap_or_raise(unsafe { alloc_typed::<T>(mcxt, count.max(1), zero, huge) })
 }
 #[inline]

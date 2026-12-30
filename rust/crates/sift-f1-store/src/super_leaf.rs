@@ -40,9 +40,7 @@ pub fn rollup_super_leaf(units: &[UnitAggSample], sums: bool) -> Option<SuperLea
     let (mut mn, mut mx, mut any, mut cst) = (0i64, 0i64, false, true);
     let mut sq_ovf = false;
     for a in units {
-        if (sums && !a.has_sums)
-            || (a.zflags & (SUPER_LEAF_COLZ_OVERFLOW | SUPER_LEAF_COLZ_INLINE)) != 0
-        {
+        if (sums && !a.has_sums) || (a.zflags & (SUPER_LEAF_COLZ_OVERFLOW | SUPER_LEAF_COLZ_INLINE)) != 0 {
             return None;
         }
         nvals += u64::from(a.nvals);
@@ -75,11 +73,7 @@ pub fn rollup_super_leaf(units: &[UnitAggSample], sums: bool) -> Option<SuperLea
     if nvals > u64::from(u32::MAX) {
         return None;
     }
-    let (sumsq_lo, sumsq_hi) = if sq_ovf {
-        (0, 0)
-    } else {
-        (sumsq as u64, (sumsq >> 64) as u64)
-    };
+    let (sumsq_lo, sumsq_hi) = if sq_ovf { (0, 0) } else { (sumsq as u64, (sumsq >> 64) as u64) };
     Some(SuperLeafSummary {
         min: mn,
         max: mx,

@@ -7,9 +7,8 @@ use crate::f2::storage::build::core::build::{
 };
 use crate::f2::storage::build::core::par::{
     CParLeader, CParWorker, sift_r3_par_common_init, sift_r3_par_cv_cancel_sleep, sift_r3_par_end,
-    sift_r3_par_enter_try, sift_r3_par_spin_acquire, sift_r3_par_spin_init,
-    sift_r3_par_spin_release, sift_r3_par_wait_try, sift_r3_par_worker_begin_try,
-    sift_r3_par_worker_end, sift_r3_par_worker_number,
+    sift_r3_par_enter_try, sift_r3_par_spin_acquire, sift_r3_par_spin_init, sift_r3_par_spin_release,
+    sift_r3_par_wait_try, sift_r3_par_worker_begin_try, sift_r3_par_worker_end, sift_r3_par_worker_number,
 };
 use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
 use crate::f2::storage::common::{maxalign, scope_alloc, scope_free};
@@ -53,30 +52,22 @@ fn window_size(plan: &CValidationPlan, start: u32) -> u32 {
 }
 #[inline]
 unsafe fn plan_words(plan: *mut CValidationPlan) -> *mut u64 {
-    unsafe {
-        plan.byte_add(core::mem::size_of::<CValidationPlan>())
-            .cast::<u64>()
-    }
+    unsafe { plan.byte_add(core::mem::size_of::<CValidationPlan>()).cast::<u64>() }
 }
 use crate::f2::storage::abi::base::sift_f2d_rel_nblocks as sift_r3_val_rel_nblocks;
 pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_val_cands_begin_try, sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try,
-    sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast,
-    sift_r3_val_cv_init, sift_r3_val_cv_sleep_try, sift_r3_val_debug_query_len,
-    sift_r3_val_est_snap_space, sift_r3_val_file_close, sift_r3_val_file_read_try,
-    sift_r3_val_file_write_try, sift_r3_val_fill_vm_window_try, sift_r3_val_heap_blocks,
-    sift_r3_val_ins_begin_try, sift_r3_val_ins_end, sift_r3_val_launch_workers_try,
-    sift_r3_val_log_done, sift_r3_val_mq_create_receivers_try, sift_r3_val_mq_detach,
-    sift_r3_val_open_temp_try, sift_r3_val_progress_finish_try, sift_r3_val_progress_incr_blocks,
-    sift_r3_val_progress_start_try, sift_r3_val_release_vm_buf, sift_r3_val_restore_snap_try,
-    sift_r3_val_scan_ctx_begin_try, sift_r3_val_scan_ctx_end, sift_r3_val_scan_tidrange_try,
-    sift_r3_val_setup_par_try, sift_r3_val_snapshot_usage, sift_r3_val_worker_mq_attach_try,
-    sift_r3_val_workers_try,
+    sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast, sift_r3_val_cv_init,
+    sift_r3_val_cv_sleep_try, sift_r3_val_debug_query_len, sift_r3_val_est_snap_space, sift_r3_val_file_close,
+    sift_r3_val_file_read_try, sift_r3_val_file_write_try, sift_r3_val_fill_vm_window_try, sift_r3_val_heap_blocks,
+    sift_r3_val_ins_begin_try, sift_r3_val_ins_end, sift_r3_val_launch_workers_try, sift_r3_val_log_done,
+    sift_r3_val_mq_create_receivers_try, sift_r3_val_mq_detach, sift_r3_val_open_temp_try,
+    sift_r3_val_progress_finish_try, sift_r3_val_progress_incr_blocks, sift_r3_val_progress_start_try,
+    sift_r3_val_release_vm_buf, sift_r3_val_restore_snap_try, sift_r3_val_scan_ctx_begin_try, sift_r3_val_scan_ctx_end,
+    sift_r3_val_scan_tidrange_try, sift_r3_val_setup_par_try, sift_r3_val_snapshot_usage,
+    sift_r3_val_worker_mq_attach_try, sift_r3_val_workers_try,
 };
-unsafe fn plan_validation(
-    heap: *mut HostRel,
-    spill: &mut c_int,
-) -> Result<*mut CValidationPlan, SiftError> {
+unsafe fn plan_validation(heap: *mut HostRel, spill: &mut c_int) -> Result<*mut CValidationPlan, SiftError> {
     unsafe {
         let nblocks = sift_r3_val_rel_nblocks(heap);
         let nwords = (nblocks as u64).div_ceil(64) as u32;
@@ -96,21 +87,10 @@ unsafe fn plan_validation(
                 let count = window_size(plan, start);
                 let bytes = (count as usize) * 8;
                 sift_pg_base::pg::check_interrupts()?;
-                plan.selected += sift_r3_val_fill_vm_window_try(
-                    heap,
-                    &mut vm_buf,
-                    nblocks,
-                    start,
-                    count,
-                    plan_words(plan_ptr),
-                )?;
+                plan.selected +=
+                    sift_r3_val_fill_vm_window_try(heap, &mut vm_buf, nblocks, start, count, plan_words(plan_ptr))?;
                 if *spill >= 0 {
-                    sift_r3_val_file_write_try(
-                        *spill,
-                        plan_words(plan_ptr).cast(),
-                        bytes,
-                        (start as i64) * 8,
-                    )?;
+                    sift_r3_val_file_write_try(*spill, plan_words(plan_ptr).cast(), bytes, (start as i64) * 8)?;
                 }
             }
             Ok(())
@@ -151,12 +131,7 @@ unsafe fn claim_word(
                 } else {
                     let count = window_size(plan, pos);
                     let bytes = (count as usize) * 8;
-                    sift_r3_val_file_read_try(
-                        spill,
-                        plan_words(plan_ptr).cast(),
-                        bytes,
-                        (pos as i64) * 8,
-                    )?;
+                    sift_r3_val_file_read_try(spill, plan_words(plan_ptr).cast(), bytes, (pos as i64) * 8)?;
                     sift_r3_par_spin_acquire(&mut plan.lock);
                     plan.end += count;
                     plan.windows += 1;
@@ -197,11 +172,7 @@ unsafe fn scan_candidates(
                 while bits != 0 {
                     let first = bits.trailing_zeros();
                     let rest = !(bits >> first);
-                    let count = if rest != 0 {
-                        rest.trailing_zeros()
-                    } else {
-                        VALIDATE_BLOCKS_PER_WORD
-                    };
+                    let count = if rest != 0 { rest.trailing_zeros() } else { VALIDATE_BLOCKS_PER_WORD };
                     let end = first + count;
                     if !sift_r3_val_scan_tidrange_try(
                         heap,
@@ -219,11 +190,7 @@ unsafe fn scan_candidates(
                     )? {
                         return Ok(());
                     }
-                    bits = if end < VALIDATE_BLOCKS_PER_WORD {
-                        bits & (u64::MAX << end)
-                    } else {
-                        0
-                    };
+                    bits = if end < VALIDATE_BLOCKS_PER_WORD { bits & (u64::MAX << end) } else { 0 };
                 }
                 completed += progress;
                 sift_r3_bld_progress_build_count(completed as c_int, (*plan_ptr).selected as c_int);
@@ -241,19 +208,11 @@ unsafe fn scan_candidates(
         res
     }
 }
-fn validation_bytes(
-    plan: &CValidationPlan,
-    build: usize,
-    reference: usize,
-    workers: c_int,
-) -> usize {
+fn validation_bytes(plan: &CValidationPlan, build: usize, reference: usize, workers: c_int) -> usize {
     let w = workers as usize;
     let local = VALIDATE_PARTICIPANT_KB * 1024 + build + SNAPSHOT_DATA_SIZE;
-    let mut bytes = core::mem::size_of::<CBuildSnapshot>()
-        + build
-        + reference
-        + plan_size(plan.capacity)
-        + (w + 1) * local;
+    let mut bytes =
+        core::mem::size_of::<CBuildSnapshot>() + build + reference + plan_size(plan.capacity) + (w + 1) * local;
     if w > 0 {
         let qlen = unsafe { sift_r3_val_debug_query_len() };
         bytes += VALIDATE_STORE_KB * 1024
@@ -297,14 +256,10 @@ unsafe fn validate_parallel(
         (*sh_ptr).plan_offset = offset;
         (*sh_ptr).scanned.store(0, Ordering::Relaxed);
         (*sh_ptr).blocks.store(0, Ordering::Relaxed);
-        let build_raw = build
-            .cast::<u8>()
-            .add(core::mem::size_of::<CBuildSnapshot>());
+        let build_raw = build.cast::<u8>().add(core::mem::size_of::<CBuildSnapshot>());
         sift_pg_base::guard::copy_opt(
             build_raw,
-            sh_ptr
-                .cast::<u8>()
-                .add(core::mem::size_of::<CValidationShared>()),
+            sh_ptr.cast::<u8>().add(core::mem::size_of::<CValidationShared>()),
             (*build).bytes,
         );
         sift_pg_base::guard::copy_opt(
@@ -318,12 +273,7 @@ unsafe fn validate_parallel(
             sift_r3_par_end(ldr);
             return Ok(0);
         }
-        let mut c = CCandidateRows {
-            cx: ptr::null_mut(),
-            peak: 0,
-            rows: ptr::null_mut(),
-            desc: ptr::null_mut(),
-        };
+        let mut c = CCandidateRows { cx: ptr::null_mut(), peak: 0, rows: ptr::null_mut(), desc: ptr::null_mut() };
         let par_res = (|| -> Result<(), SiftError> {
             let claims = sh_ptr.byte_add(offset).cast::<CValidationPlan>();
             let cur_cx = sift_r3_mcxt_current();
@@ -395,48 +345,24 @@ pub unsafe fn sift_r3_f2_validation_capture(
     }
 }
 pub use crate::f2::storage::build::core::pg::par_val::sift_r3_val_heap_blocks as sift_f2_validation_heap_blocks;
-pub unsafe extern "C" fn sift_rs_f2_validate_worker(
-    p_0: *mut sift_abi::handles::DsmSegment,
-    p_1: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut sift_abi::handles::DsmSegment, p_1: *mut c_void) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || {
-            sift_r3_f2_validate_worker(p_0.cast(), p_1)
-        })
+        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || sift_r3_f2_validate_worker(p_0.cast(), p_1))
     };
 }
-pub unsafe fn sift_r3_f2_validate_worker(
-    seg: *mut c_void,
-    toc: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_f2_validate_worker(seg: *mut c_void, toc: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut w = CParWorker::default();
         sift_r3_par_worker_begin_try(&mut w, toc)?;
         let sh_ptr = w.shared.cast::<CValidationShared>();
         let handle = sift_r3_val_worker_mq_attach_try(w.parts, sift_r3_par_worker_number(), seg)?;
         let blocks = sift_r3_val_heap_blocks(w.heap);
-        let plan = sh_ptr
-            .byte_add((*sh_ptr).plan_offset)
-            .cast::<CValidationPlan>();
-        let build_raw = sh_ptr
-            .cast::<u8>()
-            .add(core::mem::size_of::<CValidationShared>());
+        let plan = sh_ptr.byte_add((*sh_ptr).plan_offset).cast::<CValidationPlan>();
+        let build_raw = sh_ptr.cast::<u8>().add(core::mem::size_of::<CValidationShared>());
         let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
-        let sres = scan_candidates(
-            w.heap,
-            w.index,
-            w.snapshot,
-            plan,
-            build_snap,
-            1,
-            handle,
-            -1,
-            &(*sh_ptr).scanned,
-        );
+        let sres = scan_candidates(w.heap, w.index, w.snapshot, plan, build_snap, 1, handle, -1, &(*sh_ptr).scanned);
         let after = sift_r3_val_heap_blocks(w.heap);
-        (*sh_ptr)
-            .blocks
-            .fetch_add(after.saturating_sub(blocks), Ordering::SeqCst);
+        (*sh_ptr).blocks.fetch_add(after.saturating_sub(blocks), Ordering::SeqCst);
         sift_r3_val_mq_detach(handle);
         sift_r3_par_worker_end(&mut w);
         sres
@@ -477,11 +403,8 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
             let blocks_before = sift_r3_val_heap_blocks(heap);
             sift_r3_val_progress_start_try(index, (*plan_ptr).selected)?;
             let ins = sift_r3_val_ins_begin_try(heap, index, info.cast(), state)?;
-            let mut workers = if (*plan_ptr).selected == 0 {
-                0
-            } else {
-                sift_r3_val_workers_try(heap, (*plan_ptr).selected)?
-            };
+            let mut workers =
+                if (*plan_ptr).selected == 0 { 0 } else { sift_r3_val_workers_try(heap, (*plan_ptr).selected)? };
             let mut reserved = validation_bytes(&*plan_ptr, (*build).bytes, reference, workers);
             while reserved > budget && workers > 0 {
                 workers -= 1;
@@ -494,13 +417,13 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 scope_free(plan_ptr);
                 sift_r3_val_ins_end(ins, info.cast());
                 return Err(SiftError::limit(
-                "sift: concurrent validation snapshots exceed the maintenance budget".to_owned(),
-                "Increase maintenance_work_mem for this build.",
-            )
-            .with_detail(format!(
-                "Serial validation requires {} bytes, but maintenance_work_mem allows {} bytes.",
-                reserved, budget
-            )));
+                    "sift: concurrent validation snapshots exceed the maintenance budget".to_owned(),
+                    "Increase maintenance_work_mem for this build.",
+                )
+                .with_detail(format!(
+                    "Serial validation requires {} bytes, but maintenance_work_mem allows {} bytes.",
+                    reserved, budget
+                )));
             }
             let mut worker_blocks = 0u64;
             if workers > 0 {
@@ -519,13 +442,9 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
             }
             if (*plan_ptr).selected != 0 && workers == 0 {
                 let scanned = AtomicU64::new(0);
-                let build_raw = build
-                    .cast::<u8>()
-                    .add(core::mem::size_of::<CBuildSnapshot>());
+                let build_raw = build.cast::<u8>().add(core::mem::size_of::<CBuildSnapshot>());
                 let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
-                scan_candidates(
-                    heap, index, snapshot, plan_ptr, build_snap, 0, ins, spill, &scanned,
-                )?;
+                scan_candidates(heap, index, snapshot, plan_ptr, build_snap, 0, ins, spill, &scanned)?;
                 (*state).htups = scanned.load(Ordering::Relaxed) as f64;
             }
             sift_r3_val_progress_finish_try((*plan_ptr).completed)?;

@@ -1,9 +1,8 @@
 use super::preds::trunc_boundary_aligned;
 use super::*;
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX,
-    SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_INT64, pag_date_month, pag_floor_div,
-    pag_month_first_day,
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
+    SIFT_PDIM_DATE_MONTH, SIFT_PDIM_INT64, pag_date_month, pag_floor_div, pag_month_first_day,
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::c_int;
@@ -132,18 +131,7 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
 ) -> bool {
     let m_lo = i64::from(pag_month_first_day(month_id));
     let m_hi = i64::from(pag_month_first_day(month_id + 1)) - 1;
-    unsafe {
-        span_cell_matches(
-            dim,
-            m_lo,
-            m_hi,
-            distinct_pay,
-            rpay,
-            nkeys,
-            match_rows,
-            &mut *(nmatch),
-        )
-    }
+    unsafe { span_cell_matches(dim, m_lo, m_hi, distinct_pay, rpay, nkeys, match_rows, &mut *(nmatch)) }
 }
 pub unsafe fn sift_agg_preagg_cell_range_matches(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
@@ -167,24 +155,11 @@ pub unsafe fn sift_agg_preagg_cell_range_matches(
             let day = if cdr.dim_kind[rd] == SIFT_PDIM_INT64 {
                 i64::from(key as i32)
             } else if !ts_finite(key) {
-                if key < 0 {
-                    i64::from(i32::MIN)
-                } else {
-                    i64::from(i32::MAX)
-                }
+                if key < 0 { i64::from(i32::MIN) } else { i64::from(i32::MAX) }
             } else {
                 i64::from(pag_floor_div(key, SIFT_DATEBIN_DAY) as i32)
             };
-            return span_cell_matches(
-                dim,
-                day,
-                day,
-                distinct_pay,
-                rpay,
-                nkeys,
-                match_rows,
-                &mut *(nmatch),
-            );
+            return span_cell_matches(dim, day, day, distinct_pay, rpay, nkeys, match_rows, &mut *(nmatch));
         }
         let mid = sift_agg_preagg_cell_month(&*cd, &*grp, range_dim);
         sift_agg_preagg_month_cell_matches(dim, mid, distinct_pay, rpay, nkeys, match_rows, nmatch)
@@ -296,17 +271,13 @@ unsafe fn range_day_pairs_distinct_ok(
             }
             for b in (a + 1)..nrng {
                 let (mut lo_b, mut hi_b) = (0i64, 0i64);
-                if !sift_star_dim_range(dim, b, &mut lo_b, &mut hi_b) || zmax < lo_b || zmin > hi_b
-                {
+                if !sift_star_dim_range(dim, b, &mut lo_b, &mut hi_b) || zmax < lo_b || zmin > hi_b {
                     continue;
                 }
                 if lo_a.max(lo_b).max(zmin) > hi_a.min(hi_b).min(zmax) {
                     continue;
                 }
-                let pair = [
-                    crate::abi_readers::rdim_ord(dim, a),
-                    crate::abi_readers::rdim_ord(dim, b),
-                ];
+                let pair = [crate::abi_readers::rdim_ord(dim, a), crate::abi_readers::rdim_ord(dim, b)];
                 if !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, pair.as_ptr(), 2) {
                     return false;
                 }
@@ -341,12 +312,7 @@ pub unsafe fn sift_agg_preagg_range_match_month(
         let phys = or.offer_leaf(range_leaf);
         let schema = &*or.schema;
         let def = &opt_slice(schema.cols, (range_leaf as usize) + 1)[range_leaf as usize];
-        if phys < 0
-            || def.lanes > 1
-            || def.parent >= 0
-            || def.lane != 0
-            || def.store != SIFT_COLS_INT
-        {
+        if phys < 0 || def.lanes > 1 || def.parent >= 0 || def.lane != 0 || def.store != SIFT_COLS_INT {
             return false;
         }
         if def_has_kinds(def) {
@@ -417,14 +383,10 @@ pub unsafe fn sift_agg_preagg_range_match_month(
                 if !sift_star_dim_range(dim, r, &mut lo, &mut hi) || max_day < lo || min_day > hi {
                     continue;
                 }
-                if lo > min_day
-                    && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_GE, lo)
-                {
+                if lo > min_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_GE, lo) {
                     return false;
                 }
-                if hi < max_day
-                    && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_LE, hi)
-                {
+                if hi < max_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_LE, hi) {
                     return false;
                 }
             }
@@ -433,8 +395,7 @@ pub unsafe fn sift_agg_preagg_range_match_month(
                     return false;
                 }
                 for m in z_mlo..=z_mhi {
-                    if !sift_agg_preagg_month_cell_matches(dim, m, true, rpay, nkeys, mrows, nmatch)
-                    {
+                    if !sift_agg_preagg_month_cell_matches(dim, m, true, rpay, nkeys, mrows, nmatch) {
                         return false;
                     }
                 }

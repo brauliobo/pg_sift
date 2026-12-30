@@ -10,9 +10,7 @@ use crate::f2::storage::tier::remote::{
     range_verified_resident, remote_read_impl, sift_r3_pf_read_try, sift_tier_cache_slot_gen,
     sift_tier_cache_stage_abort, sift_tier_cache_stage_commit, sift_tier_ranges_cover,
 };
-use crate::f2::storage::tier::upload::{
-    CByteRange, CTierReadReq, CTierReadStage, CTierRemote, cstr_str, stream_base,
-};
+use crate::f2::storage::tier::upload::{CByteRange, CTierReadReq, CTierReadStage, CTierRemote, cstr_str, stream_base};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_f2_tier::crypto::crc32c_extend;
@@ -32,20 +30,12 @@ fn verify_batch(
         let nranges = r.hdr.nranges as usize;
         let ranges = opt_slice(r.ranges, nranges);
         let mut bufs: Vec<Vec<u8>> = Vec::with_capacity(spans.len());
-        let mut reads = [CTierReadReq {
-            off: 0,
-            len: 0,
-            dst: ptr::null_mut(),
-        }; SIFT_TIER_FETCH_BATCH];
+        let mut reads = [CTierReadReq { off: 0, len: 0, dst: ptr::null_mut() }; SIFT_TIER_FETCH_BATCH];
         for (i, &(f, l)) in spans.iter().enumerate() {
             let (rf, rl) = (ranges[f as usize], ranges[l as usize]);
             let len = rl.off + u64::from(rl.len) - rf.off;
             bufs.push(vec![0u8; len as usize]);
-            reads[i] = CTierReadReq {
-                off: base + rf.off,
-                len,
-                dst: bufs[i].as_mut_ptr().cast(),
-            };
+            reads[i] = CTierReadReq { off: base + rf.off, len, dst: bufs[i].as_mut_ptr().cast() };
         }
         let mut stage = CTierReadStage::default();
         let mut rc = sift_r3_cache_read_batch_staged_try(
@@ -106,13 +96,7 @@ fn verify_batch(
                 }
             }
         } else {
-            sift_tier_cache_stage_abort(
-                via.cache.cast(),
-                (&raw const r.ref_data),
-                &mut stage,
-                0,
-                0,
-            );
+            sift_tier_cache_stage_abort(via.cache.cast(), (&raw const r.ref_data), &mut stage, 0, 0);
             for rd in reads.iter().take(spans.len()) {
                 sift_tier_cache_forget(via.cache.cast(), (&raw const r.ref_data), rd.off, rd.len);
             }
@@ -138,14 +122,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
         let dst_u8 = dst.cast::<u8>();
         if all_reqs.len() == 1 {
             let q = all_reqs[0];
-            let rc = remote_read_impl(
-                v,
-                rem,
-                q.off,
-                u64::from(q.len),
-                dst_u8.byte_add(q.dst_off as usize),
-                tier_err,
-            )?;
+            let rc = remote_read_impl(v, rem, q.off, u64::from(q.len), dst_u8.byte_add(q.dst_off as usize), tier_err)?;
             rc_out.write(rc);
             return Ok(());
         }
@@ -195,14 +172,8 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
         }
         if rem.index_levels > 0 {
             for q in all_reqs {
-                let rc = remote_read_impl(
-                    v,
-                    rem,
-                    q.off,
-                    u64::from(q.len),
-                    dst_u8.byte_add(q.dst_off as usize),
-                    tier_err,
-                )?;
+                let rc =
+                    remote_read_impl(v, rem, q.off, u64::from(q.len), dst_u8.byte_add(q.dst_off as usize), tier_err)?;
                 if rc != SIFT_TIER_OK {
                     rc_out.write(rc);
                     return Ok(());

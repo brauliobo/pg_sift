@@ -107,8 +107,7 @@ pub fn cold_share(pages: f64, params: &PgCostParams) -> f64 {
 #[inline]
 pub fn cache_miss_factor(table_bytes: f64) -> f64 {
     let clamped = table_bytes.max(SIFT_L2_EST_BYTES);
-    let ramp =
-        (clamped / SIFT_L2_EST_BYTES).log2() / (SIFT_LLC_EST_BYTES / SIFT_L2_EST_BYTES).log2();
+    let ramp = (clamped / SIFT_L2_EST_BYTES).log2() / (SIFT_LLC_EST_BYTES / SIFT_L2_EST_BYTES).log2();
     1.0 + (SIFT_LLC_MISS_FACTOR - 1.0) * ramp.min(1.0)
 }
 
@@ -156,12 +155,7 @@ pub fn estimate_cost(
     }
 
     let total = fixed_cost + work + emit;
-    let startup = fixed_cost
-        + if is_streaming {
-            work / inputs.n_groups.max(1.0)
-        } else {
-            work
-        };
+    let startup = fixed_cost + if is_streaming { work / inputs.n_groups.max(1.0) } else { work };
     CostPair { startup, total }
 }
 
@@ -180,15 +174,7 @@ pub fn choose_workers(
 ) -> WorkerChoice {
     let serial = estimate_cost(inputs, params, selectivity, is_preagg, is_streaming, 0.0, 0);
     if max_workers > 0 {
-        let par = estimate_cost(
-            inputs,
-            params,
-            selectivity,
-            is_preagg,
-            is_streaming,
-            0.0,
-            max_workers,
-        );
+        let par = estimate_cost(inputs, params, selectivity, is_preagg, is_streaming, 0.0, max_workers);
         if par.total < serial.total * (1.0 - SIFT_PAR_MIN_GAIN) {
             return WorkerChoice {
                 workers: max_workers,
@@ -197,9 +183,5 @@ pub fn choose_workers(
             };
         }
     }
-    WorkerChoice {
-        workers: 0,
-        startup: serial.startup + fixed_cost,
-        total: serial.total + fixed_cost,
-    }
+    WorkerChoice { workers: 0, startup: serial.startup + fixed_cost, total: serial.total + fixed_cost }
 }

@@ -5,23 +5,11 @@ use sift_f2_derived::ledger_ops::{
 use sift_f2_wire::epoch_wire::SiftDerivedEpoch as WireEpoch;
 #[inline]
 pub(crate) fn to_wire_epoch(e: &SiftDerivedEpoch) -> WireEpoch {
-    WireEpoch {
-        src_gen: e.src_gen,
-        dv_gen: e.dv_gen,
-        ndead: e.ndead,
-        part_id: e.part_id,
-        settled: e.settled,
-    }
+    WireEpoch { src_gen: e.src_gen, dv_gen: e.dv_gen, ndead: e.ndead, part_id: e.part_id, settled: e.settled }
 }
 #[inline]
 pub(crate) fn from_wire_epoch(e: WireEpoch) -> SiftDerivedEpoch {
-    SiftDerivedEpoch {
-        src_gen: e.src_gen,
-        dv_gen: e.dv_gen,
-        ndead: e.ndead,
-        part_id: e.part_id,
-        settled: e.settled,
-    }
+    SiftDerivedEpoch { src_gen: e.src_gen, dv_gen: e.dv_gen, ndead: e.ndead, part_id: e.part_id, settled: e.settled }
 }
 pub(crate) fn sift_rs_derived_check_legacy_link_header(
     page_used: usize,
@@ -63,11 +51,7 @@ pub(crate) fn sift_rs_derived_ledger_publish_meta(
     f25_write_allowed: bool,
     f24_write_allowed: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (cf, rcf, fm) = (
-        &mut *compat_flags,
-        &mut *ro_compat_flags,
-        &mut *format_minor,
-    );
+    let (cf, rcf, fm) = (&mut *compat_flags, &mut *ro_compat_flags, &mut *format_minor);
     let res = compute_ledger_publish_meta(ComputeLedgerPublishMetaArgs {
         compat_flags: *cf,
         ro_compat_flags: *rcf,

@@ -5,21 +5,13 @@ use sift_abi::varint::varint_len;
 use sift_host::SiftError;
 
 use crate::bitmap::{
-    BlobKind, ContainerType, EncodeOpts, SIFT_BLOB_GROUPED, SIFT_BLOB_LIST, SIFT_F_POFF64,
-    SIFT_F_TF, SIFT_GROUP_PAGES, SIFT_LIST_BLOCK, SiftTid, ef_highs, ef_l, ef_lows,
-    grouped_table_bytes, key_of, ld_upto8, nbits64, packed_bytes, packed_type, sift_tid, tf_quant,
-    tid_blk, tid_gid, tid_off, w_for,
+    BlobKind, ContainerType, EncodeOpts, SIFT_BLOB_GROUPED, SIFT_BLOB_LIST, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES,
+    SIFT_LIST_BLOCK, SiftTid, ef_highs, ef_l, ef_lows, grouped_table_bytes, key_of, ld_upto8, nbits64, packed_bytes,
+    packed_type, sift_tid, tf_quant, tid_blk, tid_gid, tid_off, w_for,
 };
 
 /// Packs one Elias-Fano block (`ef_pack` in `kern.h`).
-pub(crate) fn ef_pack(
-    tids: &[SiftTid],
-    ob: u32,
-    x0: u64,
-    l: u32,
-    lows: &mut [u8],
-    highs: &mut [u8],
-) {
+pub(crate) fn ef_pack(tids: &[SiftTid], ob: u32, x0: u64, l: u32, lows: &mut [u8], highs: &mut [u8]) {
     let cnt = tids.len();
     let mask = if l == 64 { u64::MAX } else { (1u64 << l) - 1 };
     let mut lo_buf = [0u64; SIFT_LIST_BLOCK];
@@ -83,11 +75,7 @@ pub(crate) fn ef_decode(
         while w != 0 && k < cnt {
             let bit = (wi as u64) * 64 + u64::from(w.trailing_zeros());
             let lp = u64::from(k) * u64::from(l);
-            let low = if l == 0 {
-                0
-            } else {
-                (ld_upto8(&lows[(lp >> 3) as usize..]) >> (lp & 7)) & mask
-            };
+            let low = if l == 0 { 0 } else { (ld_upto8(&lows[(lp >> 3) as usize..]) >> (lp & 7)) & mask };
             let x = x0 + (((bit - u64::from(k)) << l) | low);
             out.push(sift_tid((x >> ob) as u32, ((x & omask) + 1) as u16));
             w &= w - 1;
@@ -95,9 +83,7 @@ pub(crate) fn ef_decode(
         }
     }
     if k != cnt {
-        return Err(SiftError::corrupt_data(
-            "LIST block high bits do not count its postings",
-        ));
+        return Err(SiftError::corrupt_data("LIST block high bits do not count its postings"));
     }
     Ok(())
 }
@@ -194,22 +180,14 @@ fn grp_scan(tids: &[SiftTid], start: usize, ctype: ContainerType) -> GrpInfo {
     let cnt = (j - start) as u32;
     let bm = 32 + (npages as usize) * w;
     let ar = (cnt as usize) * if w <= 32 { 2 } else { 4 };
-    let mut array = ctype == ContainerType::Array
-        || (matches!(ctype, ContainerType::Auto | ContainerType::Packed) && ar < bm);
+    let mut array =
+        ctype == ContainerType::Array || (matches!(ctype, ContainerType::Auto | ContainerType::Packed) && ar < bm);
     let mut packed = false;
     if ctype == ContainerType::Packed && packed_bytes(cnt, ob) < (if array { ar } else { bm }) {
         array = false;
         packed = true;
     }
-    GrpInfo {
-        i: start,
-        j,
-        npages,
-        w,
-        ob,
-        array,
-        packed,
-    }
+    GrpInfo { i: start, j, npages, w, ob, array, packed }
 }
 
 fn grp_bytes(g: &GrpInfo) -> usize {
@@ -264,8 +242,8 @@ fn write_packed(tids: &[SiftTid], g: &GrpInfo, out: &mut Vec<u8>) {
                 out[base + 33 + (bit >> 3) as usize] |= 1u8 << (bit & 7);
             }
         }
-        let next_diff = k + 1 == n as usize
-            || ((tid_blk(tids[g.i + k + 1]) & ((SIFT_GROUP_PAGES as u32) - 1)) as usize) != pg;
+        let next_diff =
+            k + 1 == n as usize || ((tid_blk(tids[g.i + k + 1]) & ((SIFT_GROUP_PAGES as u32) - 1)) as usize) != pg;
         if next_diff {
             out[base + 33 + offs_len + (k >> 3)] |= 1u8 << (k & 7);
         }
@@ -315,27 +293,11 @@ fn write_group(tids: &[SiftTid], g: &GrpInfo, out: &mut Vec<u8>) {
     }
 }
 
-fn choose_blob_plan(
-    tids: &[SiftTid],
-    tf: Option<&[u8]>,
-    opts: &EncodeOpts,
-) -> (BlobKind, usize, u32, usize, bool) {
-    let (gs, ng) = if opts.kind == Some(BlobKind::List) {
-        (0, 0)
-    } else {
-        grouped_size(tids, opts.ctype, opts.poff64)
-    };
-    let ls = if opts.kind == Some(BlobKind::Grouped) {
-        0
-    } else {
-        list_size(tids)
-    };
+fn choose_blob_plan(tids: &[SiftTid], tf: Option<&[u8]>, opts: &EncodeOpts) -> (BlobKind, usize, u32, usize, bool) {
+    let (gs, ng) = if opts.kind == Some(BlobKind::List) { (0, 0) } else { grouped_size(tids, opts.ctype, opts.poff64) };
+    let ls = if opts.kind == Some(BlobKind::Grouped) { 0 } else { list_size(tids) };
     let bias = if opts.bias > 0.0 { opts.bias } else { 1.0 };
-    let kind = opts.kind.unwrap_or(if (gs as f64) <= bias * (ls as f64) {
-        BlobKind::Grouped
-    } else {
-        BlobKind::List
-    });
+    let kind = opts.kind.unwrap_or(if (gs as f64) <= bias * (ls as f64) { BlobKind::Grouped } else { BlobKind::List });
     let wtf = opts.store_tf && tf.is_some();
     (kind, gs, ng, ls, wtf)
 }
@@ -360,12 +322,7 @@ pub fn encode_blob_size(tids: &[SiftTid], tf: Option<&[u8]>, opts: &EncodeOpts) 
 }
 
 /// Encodes sorted, unique `tids` into a `LIST` or `GROUPED` blob (`sift_encode`).
-pub fn encode_blob(
-    tids: &[SiftTid],
-    tf: Option<&[u8]>,
-    ub: Option<&[u8]>,
-    opts: &EncodeOpts,
-) -> Vec<u8> {
+pub fn encode_blob(tids: &[SiftTid], tf: Option<&[u8]>, ub: Option<&[u8]>, opts: &EncodeOpts) -> Vec<u8> {
     let n = tids.len() as u32;
     let (kind, _gs, ng, _ls, wtf) = choose_blob_plan(tids, tf, opts);
     let mut out = Vec::with_capacity(encode_blob_size(tids, tf, opts));
@@ -377,9 +334,7 @@ pub fn encode_blob(
             enc.write_head(n, maxoff, &mut out);
             if wtf {
                 out[0] |= SIFT_F_TF << 4;
-                let max_ub = ub
-                    .map(|u| u.iter().copied().max().unwrap_or(0))
-                    .unwrap_or(255);
+                let max_ub = ub.map(|u| u.iter().copied().max().unwrap_or(0)).unwrap_or(255);
                 out.push(max_ub);
             }
             for chunk in tids.chunks(SIFT_LIST_BLOCK) {
@@ -401,24 +356,16 @@ pub fn encode_blob(
             let mut i = 0usize;
             while i != tids.len() {
                 let g = grp_scan(tids, i, opts.ctype);
-                let ctype_byte = if g.packed {
-                    packed_type(g.w)
-                } else {
-                    (g.w as u8) | if g.array { 0x80 } else { 0 }
-                };
+                let ctype_byte = if g.packed { packed_type(g.w) } else { (g.w as u8) | if g.array { 0x80 } else { 0 } };
                 let key_word = (tid_gid(tids[i]) << 8) | u32::from(ctype_byte);
-                out[key_off + 4 * gi..key_off + 4 * (gi + 1)]
-                    .copy_from_slice(&key_word.to_le_bytes());
+                out[key_off + 4 * gi..key_off + 4 * (gi + 1)].copy_from_slice(&key_word.to_le_bytes());
                 let rel_poff = (out.len() - payload_start) as u64;
                 if p64 {
-                    out[poff_off + 8 * gi..poff_off + 8 * (gi + 1)]
-                        .copy_from_slice(&rel_poff.to_le_bytes());
+                    out[poff_off + 8 * gi..poff_off + 8 * (gi + 1)].copy_from_slice(&rel_poff.to_le_bytes());
                 } else {
-                    out[poff_off + 4 * gi..poff_off + 4 * (gi + 1)]
-                        .copy_from_slice(&(rel_poff as u32).to_le_bytes());
+                    out[poff_off + 4 * gi..poff_off + 4 * (gi + 1)].copy_from_slice(&(rel_poff as u32).to_le_bytes());
                 }
-                out[base_off + 4 * gi..base_off + 4 * (gi + 1)]
-                    .copy_from_slice(&(i as u32).to_le_bytes());
+                out[base_off + 4 * gi..base_off + 4 * (gi + 1)].copy_from_slice(&(i as u32).to_le_bytes());
                 write_group(tids, &g, &mut out);
                 i = g.j;
                 gi += 1;
@@ -431,8 +378,7 @@ pub fn encode_blob(
                 out[poff_off + 4 * (ng as usize)..poff_off + 4 * (ng as usize + 1)]
                     .copy_from_slice(&(total_plen as u32).to_le_bytes());
             }
-            out[base_off + 4 * (ng as usize)..base_off + 4 * (ng as usize + 1)]
-                .copy_from_slice(&n.to_le_bytes());
+            out[base_off + 4 * (ng as usize)..base_off + 4 * (ng as usize + 1)].copy_from_slice(&n.to_le_bytes());
 
             if wtf {
                 let mut ub_arr = Vec::with_capacity(ng as usize);
@@ -453,12 +399,8 @@ pub fn encode_blob(
                     }
                     ub_arr.push(m as u8);
                     for pair in bm.chunks_exact(2) {
-                        let q0 = (15 * pair[0])
-                            .checked_div(m)
-                            .map_or(0, |_| (15 * pair[0]).div_ceil(m));
-                        let q1 = (15 * pair[1])
-                            .checked_div(m)
-                            .map_or(0, |_| (15 * pair[1]).div_ceil(m));
+                        let q0 = (15 * pair[0]).checked_div(m).map_or(0, |_| (15 * pair[0]).div_ceil(m));
+                        let q1 = (15 * pair[1]).checked_div(m).map_or(0, |_| (15 * pair[1]).div_ceil(m));
                         blk_arr.push((q0 as u8) | ((q1 as u8) << 4));
                     }
                     idx += grp.len();
@@ -472,11 +414,7 @@ pub fn encode_blob(
     if wtf && let Some(tf_slice) = tf {
         for chunk in tf_slice.chunks(2) {
             let lo = tf_quant(chunk[0]);
-            let hi = if chunk.len() > 1 {
-                tf_quant(chunk[1]) << 4
-            } else {
-                0
-            };
+            let hi = if chunk.len() > 1 { tf_quant(chunk[1]) << 4 } else { 0 };
             out.push(lo | hi);
         }
     }

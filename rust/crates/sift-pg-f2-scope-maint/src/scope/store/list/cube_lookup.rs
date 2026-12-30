@@ -2,19 +2,14 @@ use crate::f2::preagg::api::abi::{CColSchema, CListLookupSource};
 use crate::f2::preagg::common::ACCESS_SHARE_LOCK;
 use crate::f2::preagg::lookup::cache::{sift_derived_cache_close, sift_derived_cache_entity};
 use crate::f2::preagg::pdl::lookup::sift_derived_cache_open;
-use crate::f2::preagg::pdl::lookup_ddl::{
-    sift_list_lookup_option, sift_list_lookup_parse, sift_list_lookup_source,
-};
+use crate::f2::preagg::pdl::lookup_ddl::{sift_list_lookup_option, sift_list_lookup_parse, sift_list_lookup_source};
 use crate::f2::preagg::pdl::lookup_probe::sift_derived_cache_probe;
 use crate::preagg::lookup::orch::CDerivedListCache;
 use crate::preagg::pdl::abi::CPdlDerivedOptions;
-use sift_pg_sys::pg_relation_options;
 use crate::scope::store::cfg::structs::{
     CF2Store, CGranuleView, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_slot_phys_direct,
 };
-use crate::scope::store::list::cube::{
-    CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR,
-};
+use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR};
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::structs::CScopeParts;
 use crate::shared::{CDerivedLookupEntry, CDerivedLookupKey, DerivedStrHdr};
@@ -22,6 +17,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_sys::pg_relation_options;
 
 pub(crate) const SLC_GRP_LIST_LOOKUP: u8 = 2;
 
@@ -38,10 +34,7 @@ struct CScopeReloptions {
 }
 const _: () = assert!(core::mem::offset_of!(CScopeReloptions, list_lookup) == 68);
 
-unsafe fn scope_list_lookup_opt(
-    scope_rel: *mut sift_abi::HostRel,
-    base_rel: *mut sift_abi::HostRel,
-) -> *const c_char {
+unsafe fn scope_list_lookup_opt(scope_rel: *mut sift_abi::HostRel, base_rel: *mut sift_abi::HostRel) -> *const c_char {
     if scope_rel.is_null() || scope_rel == base_rel {
         return ptr::null();
     }
@@ -80,10 +73,7 @@ impl SlcLookupState {
         ng: &mut u16,
     ) -> Option<Self> {
         unsafe {
-            if base_rel.is_null()
-                || store.is_null()
-                || usize::from(*ng) >= SIFT_SLC_MAX_GROUPS
-            {
+            if base_rel.is_null() || store.is_null() || usize::from(*ng) >= SIFT_SLC_MAX_GROUPS {
                 return None;
             }
             let st = &*store.cast::<CF2Store>();
@@ -108,26 +98,12 @@ impl SlcLookupState {
             if source.decl.is_null() {
                 return None;
             }
-            let mut cache = sift_derived_cache_open(
-                &source,
-                st.ncols,
-                ptr::null(),
-                snap,
-                cx,
-                ptr::null_mut(),
-            );
+            let mut cache = sift_derived_cache_open(&source, st.ncols, ptr::null(), snap, cx, ptr::null_mut());
             if cache.is_null() && from_scope {
                 // Enable and bind lookup journals on first build when list_lookup
                 // is declared directly on sift_scope (bypassing base sift_col DDL).
                 crate::preagg::pdl::lookup::sift_list_lookup_ddl(&source);
-                cache = sift_derived_cache_open(
-                    &source,
-                    st.ncols,
-                    ptr::null(),
-                    snap,
-                    cx,
-                    ptr::null_mut(),
-                );
+                cache = sift_derived_cache_open(&source, st.ncols, ptr::null(), snap, cx, ptr::null_mut());
             }
             if cache.is_null() {
                 return None;
@@ -188,8 +164,7 @@ impl SlcLookupState {
                 };
                 for j in 0..usize::from(raw_grp.nstr) {
                     let lf = raw_grp.str_leaf[j];
-                    let is_lk_key = lf == r.raw[0] as u16
-                        || (n_out >= 2 && r.raw[1] >= 0 && lf == r.raw[1] as u16);
+                    let is_lk_key = lf == r.raw[0] as u16 || (n_out >= 2 && r.raw[1] >= 0 && lf == r.raw[1] as u16);
                     if !is_lk_key && usize::from(raw_compact.nstr) < SIFT_SLC_MAX_STR {
                         raw_compact.str_leaf[usize::from(raw_compact.nstr)] = lf;
                         raw_compact.nstr += 1;
@@ -244,8 +219,7 @@ impl SlcLookupState {
                 if bp < 0 {
                     return Ok(None);
                 }
-                let mut cells: Vec<CSiftStrCell> =
-                    vec![sift_pg_base::zero::FromZeros::new_zeroed(); nr];
+                let mut cells: Vec<CSiftStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nr];
                 sift_pg_granule_strs(v, bp, cells.as_mut_ptr())?;
                 for r in 0..nr {
                     bypass[r] = !cells[r].isnull;
@@ -294,12 +268,8 @@ impl SlcLookupState {
             let attr_p = attr.add(1).cast::<c_char>();
             let attr_len = (*attr).len;
             // Collect mapped output bytes first into `arena` so slices stay valid.
-            let mut pending: Vec<(
-                Option<usize>,
-                Option<usize>,
-                Option<&'a [u8]>,
-                [Option<f64>; 2],
-            )> = Vec::with_capacity(raw_strs.len());
+            let mut pending: Vec<(Option<usize>, Option<usize>, Option<&'a [u8]>, [Option<f64>; 2])> =
+                Vec::with_capacity(raw_strs.len());
             arena.clear();
             for (sr, vr) in raw_strs.iter().zip(raw_vals.iter()) {
                 let Some(k0) = sr[0] else {
@@ -320,12 +290,9 @@ impl SlcLookupState {
                     key.lengths[1] = k1.len() as u32;
                 }
                 let mut scratch = CDerivedLookupEntry::default();
-                let entry = sift_derived_cache_probe(
-                    self.cache.cast(),
-                    (&raw const key).cast(),
-                    (&raw mut scratch).cast(),
-                )
-                .cast::<CDerivedLookupEntry>();
+                let entry =
+                    sift_derived_cache_probe(self.cache.cast(), (&raw const key).cast(), (&raw mut scratch).cast())
+                        .cast::<CDerivedLookupEntry>();
                 if entry.is_null() {
                     continue;
                 }

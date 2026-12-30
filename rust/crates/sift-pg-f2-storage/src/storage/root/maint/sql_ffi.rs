@@ -1,11 +1,7 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe extern "C" {
-    pub(crate) fn f2e_close(
-        rel: *mut sift_abi::HostRel,
-        is_index: bool,
-        ctx: *mut sift_abi::handles::SiftErrCtx,
-    );
+    pub(crate) fn f2e_close(rel: *mut sift_abi::HostRel, is_index: bool, ctx: *mut sift_abi::handles::SiftErrCtx);
     pub(crate) fn f2e_set_null(fcinfo: *mut sift_abi::HostCallInfo);
     pub(crate) fn f2e_job_name(job: i32, name: *mut *const core::ffi::c_char);
     pub(crate) fn f2e_shrink_name(reason: i32, name: *mut *const core::ffi::c_char);

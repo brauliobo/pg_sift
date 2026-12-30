@@ -155,11 +155,7 @@ pub(crate) unsafe fn emit_grand_total(
                 unsafe { bin_band_emit_total_row(st_ptr, sp, leaf_opt, acc.members.len() as u64) }?;
             }
         } else if sp.nperiods > 0 {
-            let cube = if acc.has_cube {
-                &acc.cube
-            } else {
-                unsafe { &*scube_none() }
-            };
+            let cube = if acc.has_cube { &acc.cube } else { unsafe { &*scube_none() } };
             unsafe { emit_row(st_ptr, 0, 0, cube) }?;
         }
         Ok(())
@@ -198,9 +194,7 @@ pub(crate) unsafe fn read_bin_band_distinct(
                 return Ok(());
             }
             let ml = unsafe { &*c.leaf.add(meas_idx) };
-            if (ml.zflags & SIFT_SLA_SKIP) != 0
-                || ((ml.zflags & SIFT_SLA_BINS) == 0 && ml.nnull < c.row_count)
-            {
+            if (ml.zflags & SIFT_SLA_SKIP) != 0 || ((ml.zflags & SIFT_SLA_BINS) == 0 && ml.nnull < c.row_count) {
                 inexact_local = true;
                 return Ok(());
             }

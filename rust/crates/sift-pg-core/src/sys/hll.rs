@@ -2,16 +2,14 @@ use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLD_DERIVED, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
-    SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT,
-    SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
+    SIFT_COLD_DERIVED, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_DATE, SIFT_COLT_INT2,
+    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
 };
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_simd::hll::{hll_count_zeros, hll_merge_max, hll_merge_packed6, hll_pack_6bit};
 use sift_sketches::hll::{
-    HLL_DENSE_BLOB_LEN, HLL_DENSE_PAYLOAD_LEN, HLL_FORM_DENSE, HLL_FORM_LIST, HLL_HDR_LEN, HLL_M,
-    HLL_MAX_RANK, HLL_P, HLL_SPARSE_LIMIT, Hll, estimate_from_rank_counts, hash_bytes, hash_i32,
-    hash_i64,
+    HLL_DENSE_BLOB_LEN, HLL_DENSE_PAYLOAD_LEN, HLL_FORM_DENSE, HLL_FORM_LIST, HLL_HDR_LEN, HLL_M, HLL_MAX_RANK, HLL_P,
+    HLL_SPARSE_LIMIT, Hll, estimate_from_rank_counts, hash_bytes, hash_i32, hash_i64,
 };
 const LINEAR_CUTOVER: f64 = 3.5;
 /// C-ABI mirror of `SiftHll` in `src/col/hll.h`.
@@ -132,11 +130,7 @@ fn put(h: &mut SiftHll, reg: u32, rank: u32) {
                 return;
             }
             if h.n >= h.cap / 2 {
-                let new_cap = if h.cap != 0 {
-                    (h.cap * 2).min((2 * HLL_SPARSE_LIMIT) as u32)
-                } else {
-                    32
-                };
+                let new_cap = if h.cap != 0 { (h.cap * 2).min((2 * HLL_SPARSE_LIMIT) as u32) } else { 32 };
                 let bytes = (new_cap as usize) * core::mem::size_of::<u32>();
                 let new_e = hll_alloc_in(h.cxt, bytes, 8, false).cast::<u32>();
                 if new_e.is_null() {
@@ -164,16 +158,7 @@ pub unsafe extern "C" fn sift_hll_init(h: *mut SiftHll, cxt: *mut HostMemCtx) {
         return;
     }
     unsafe {
-        ptr::write(
-            h,
-            SiftHll {
-                cxt,
-                n: 0,
-                cap: 0,
-                e: ptr::null_mut(),
-                r: ptr::null_mut(),
-            },
-        );
+        ptr::write(h, SiftHll { cxt, n: 0, cap: 0, e: ptr::null_mut(), r: ptr::null_mut() });
     }
 }
 pub unsafe extern "C" fn sift_hll_add(h: *mut SiftHll, hash: u64) {
@@ -182,11 +167,7 @@ pub unsafe extern "C" fn sift_hll_add(h: *mut SiftHll, hash: u64) {
     }
     let reg = (hash >> (64 - u32::from(HLL_P))) as u32;
     let w = hash << HLL_P;
-    let rank = if w != 0 {
-        w.leading_zeros() + 1
-    } else {
-        u32::from(HLL_MAX_RANK)
-    };
+    let rank = if w != 0 { w.leading_zeros() + 1 } else { u32::from(HLL_MAX_RANK) };
     unsafe { put(&mut *h, reg, rank) };
 }
 pub unsafe extern "C" fn sift_hll_merge(h: *mut SiftHll, o: *const SiftHll) {
@@ -223,9 +204,8 @@ pub unsafe extern "C" fn sift_hll_merge_blob(h: *mut SiftHll, blob: *const u8) {
             let payload = sift_pg_base::guard::opt_slice(blob.add(HLL_HDR_LEN), n * 3);
             for i in 0..n {
                 let off = 3 * i;
-                let ent = u32::from(payload[off])
-                    | (u32::from(payload[off + 1]) << 8)
-                    | (u32::from(payload[off + 2]) << 16);
+                let ent =
+                    u32::from(payload[off]) | (u32::from(payload[off + 1]) << 8) | (u32::from(payload[off + 2]) << 16);
                 put(dst, ent >> 6, ent & 63);
             }
             return;
@@ -233,8 +213,7 @@ pub unsafe extern "C" fn sift_hll_merge_blob(h: *mut SiftHll, blob: *const u8) {
         densify(dst);
         if !dst.r.is_null() {
             let dst_regs = sift_pg_base::guard::opt_slice_mut(dst.r, HLL_M);
-            let payload =
-                sift_pg_base::guard::opt_slice(blob.add(HLL_HDR_LEN), HLL_DENSE_PAYLOAD_LEN);
+            let payload = sift_pg_base::guard::opt_slice(blob.add(HLL_HDR_LEN), HLL_DENSE_PAYLOAD_LEN);
             hll_merge_packed6(dst_regs, payload);
         }
     }
@@ -303,20 +282,12 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
             return 0;
         }
         let is_list = (n as usize) <= HLL_SPARSE_LIMIT;
-        let total = if is_list {
-            HLL_HDR_LEN + 3 * (n as usize)
-        } else {
-            HLL_DENSE_BLOB_LEN
-        };
+        let total = if is_list { HLL_HDR_LEN + 3 * (n as usize) } else { HLL_DENSE_BLOB_LEN };
         if (cap as usize) < total {
             return 0;
         }
         let dst = sift_pg_base::guard::opt_slice_mut(out, total);
-        dst[0] = if is_list {
-            HLL_FORM_LIST
-        } else {
-            HLL_FORM_DENSE
-        };
+        dst[0] = if is_list { HLL_FORM_LIST } else { HLL_FORM_DENSE };
         dst[1] = HLL_P;
         dst[2] = 0;
         dst[3] = 0;
@@ -370,10 +341,7 @@ pub unsafe fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
     let bytes = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len.max(0) as usize) };
     hash_bytes(&CAbiHost, bytes)
 }
-pub unsafe extern "C" fn sift_hll_leaf_ok(
-    _s: *const sift_abi::handles::SiftColSchema,
-    d: *const SiftColDef,
-) -> bool {
+pub unsafe extern "C" fn sift_hll_leaf_ok(_s: *const sift_abi::handles::SiftColSchema, d: *const SiftColDef) -> bool {
     unsafe {
         if d.is_null() {
             return false;
@@ -383,10 +351,7 @@ pub unsafe extern "C" fn sift_hll_leaf_ok(
             return false;
         }
         let has_path = !def.path.is_null() && { *def.path != 0 };
-        let has_kinds = def.store != SIFT_COLS_VAR
-            && has_path
-            && def.lane == 0
-            && (def.flags & SIFT_COLD_DERIVED) == 0;
+        let has_kinds = def.store != SIFT_COLS_VAR && has_path && def.lane == 0 && (def.flags & SIFT_COLD_DERIVED) == 0;
         match def.col_type {
             SIFT_COLT_INT2
             | SIFT_COLT_INT4
@@ -431,10 +396,7 @@ pub unsafe fn sift_hll_build_buf(
         if !col.ready || bits_any(col.ovf, col.n) {
             return 0;
         }
-        let wide = matches!(
-            def_ref.col_type,
-            SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ
-        );
+        let wide = matches!(def_ref.col_type, SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ);
         let mut hll = Hll::new();
         let n = col.n as usize;
         if n > 0 && !col.key.is_null() {
@@ -462,11 +424,7 @@ pub unsafe fn sift_hll_build_buf(
                     if bit_test(col.nulls, i as u32) {
                         continue;
                     }
-                    let hash = if wide {
-                        hash_i64(&CAbiHost, k)
-                    } else {
-                        hash_i32(&CAbiHost, k as i32)
-                    };
+                    let hash = if wide { hash_i64(&CAbiHost, k) } else { hash_i32(&CAbiHost, k as i32) };
                     hll.add_hash(hash);
                 }
             }

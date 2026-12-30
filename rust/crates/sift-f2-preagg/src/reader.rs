@@ -15,13 +15,12 @@ use crate::soa::prune::SoaDecodeStats;
 use crate::soa::prune::soa_try_skip;
 use crate::soa_read::{PreaggSoaGran, soa_gran_unpack_projected};
 use crate::wire::{
-    DimKind, PreaggCell, PreaggCubeDesc, PreaggGranNulls, PreaggSecHdr, PreaggSketchSpec,
-    SIFT_DERIVED_LEAF_BASE, SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
-    SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES,
-    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES,
-    SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_DIST, SIFT_PREAGG_V2_MAX_MEAS,
-    SIFT_PREAGG_V2_MAX_SKETCHES, WireLayout, corrupt, detect_wire_layout, version_has_sketches,
-    version_ok,
+    DimKind, PreaggCell, PreaggCubeDesc, PreaggGranNulls, PreaggSecHdr, PreaggSketchSpec, SIFT_DERIVED_LEAF_BASE,
+    SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
+    SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
+    SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_DIST,
+    SIFT_PREAGG_V2_MAX_MEAS, SIFT_PREAGG_V2_MAX_SKETCHES, WireLayout, corrupt, detect_wire_layout,
+    version_has_sketches, version_ok,
 };
 
 /// Shared immutable slab of decoded preagg cells (and optional raw AoS bytes).
@@ -34,10 +33,7 @@ pub(crate) struct PreaggCellSlab {
 
 impl PreaggCellSlab {
     pub(crate) fn from_cells(cells: Vec<PreaggCell>) -> Arc<Self> {
-        Arc::new(Self {
-            cells: Arc::from(cells),
-            raw_bytes: Arc::from([]),
-        })
+        Arc::new(Self { cells: Arc::from(cells), raw_bytes: Arc::from([]) })
     }
 
     #[inline]
@@ -52,10 +48,7 @@ impl PreaggCellSlab {
 pub(crate) enum PreaggGranCells {
     Empty,
     Owned(Vec<PreaggCell>),
-    Shared {
-        slab: Arc<PreaggCellSlab>,
-        range: Range<usize>,
-    },
+    Shared { slab: Arc<PreaggCellSlab>, range: Range<usize> },
     Soa,
 }
 
@@ -108,13 +101,8 @@ impl PreaggPartSource for BytesPartSource {
 
     fn read_at(&self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         let start = usize::try_from(off).map_err(|_| corrupt("read offset overflow"))?;
-        let end = start
-            .checked_add(dst.len())
-            .ok_or_else(|| corrupt("read length overflow"))?;
-        let src = self
-            .data
-            .get(start..end)
-            .ok_or_else(|| corrupt("read past PAG2 section end"))?;
+        let end = start.checked_add(dst.len()).ok_or_else(|| corrupt("read length overflow"))?;
+        let src = self.data.get(start..end).ok_or_else(|| corrupt("read past PAG2 section end"))?;
         dst.copy_from_slice(src);
         Ok(())
     }
@@ -127,12 +115,8 @@ impl PreaggPartSource for [u8] {
 
     fn read_at(&self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         let start = usize::try_from(off).map_err(|_| corrupt("read offset overflow"))?;
-        let end = start
-            .checked_add(dst.len())
-            .ok_or_else(|| corrupt("read length overflow"))?;
-        let src = self
-            .get(start..end)
-            .ok_or_else(|| corrupt("read past PAG2 section end"))?;
+        let end = start.checked_add(dst.len()).ok_or_else(|| corrupt("read length overflow"))?;
+        let src = self.get(start..end).ok_or_else(|| corrupt("read past PAG2 section end"))?;
         dst.copy_from_slice(src);
         Ok(())
     }
@@ -196,26 +180,10 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
         }
 
         let narrow = layout == WireLayout::LegacyV2;
-        let max_dims = if narrow {
-            SIFT_PREAGG_V2_MAX_DIMS
-        } else {
-            SIFT_PREAGG_MAX_DIMS
-        };
-        let max_meas = if narrow {
-            SIFT_PREAGG_V2_MAX_MEAS
-        } else {
-            SIFT_PREAGG_MAX_MEAS
-        };
-        let max_dist = if narrow {
-            SIFT_PREAGG_V2_MAX_DIST
-        } else {
-            SIFT_PREAGG_MAX_DIST
-        };
-        let max_sketches = if narrow {
-            SIFT_PREAGG_V2_MAX_SKETCHES
-        } else {
-            SIFT_PREAGG_MAX_SKETCHES
-        };
+        let max_dims = if narrow { SIFT_PREAGG_V2_MAX_DIMS } else { SIFT_PREAGG_MAX_DIMS };
+        let max_meas = if narrow { SIFT_PREAGG_V2_MAX_MEAS } else { SIFT_PREAGG_MAX_MEAS };
+        let max_dist = if narrow { SIFT_PREAGG_V2_MAX_DIST } else { SIFT_PREAGG_MAX_DIST };
+        let max_sketches = if narrow { SIFT_PREAGG_V2_MAX_SKETCHES } else { SIFT_PREAGG_MAX_SKETCHES };
 
         let mut cubes = Vec::with_capacity(ncubes);
         let mut sketches = Vec::with_capacity(ncubes);
@@ -243,23 +211,16 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
                 return Err(corrupt("cube sketch offset"));
             }
             if cd.bin_meas != 0
-                && (!cd.bin_cut[0].is_finite()
-                    || !cd.bin_cut[1].is_finite()
-                    || cd.bin_cut[0] >= cd.bin_cut[1])
+                && (!cd.bin_cut[0].is_finite() || !cd.bin_cut[1].is_finite() || cd.bin_cut[0] >= cd.bin_cut[1])
             {
                 return Err(corrupt("cube bucket cuts"));
             }
             for d in 0..usize::from(cd.ndims) {
-                let kind = cd
-                    .dim_kind_at(d)
-                    .ok_or_else(|| corrupt("a dimension kind of a cube"))?;
+                let kind = cd.dim_kind_at(d).ok_or_else(|| corrupt("a dimension kind of a cube"))?;
                 let leaf = usize::from(cd.dim_leaf[d]);
                 if leaf >= ncols {
                     let v_end = usize::from(SIFT_DERIVED_LEAF_BASE) + nvirtual;
-                    if leaf < usize::from(SIFT_DERIVED_LEAF_BASE)
-                        || leaf >= v_end
-                        || kind != DimKind::Dict32
-                    {
+                    if leaf < usize::from(SIFT_DERIVED_LEAF_BASE) || leaf >= v_end || kind != DimKind::Dict32 {
                         return Err(corrupt("a dimension of a cube"));
                     }
                 }
@@ -279,13 +240,11 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
             let mut sk_list = Vec::with_capacity(usize::from(cd.nsketches));
             if cd.nsketches != 0 {
                 let sk_bytes = usize::from(cd.nsketches) * PreaggSketchSpec::WIRE_SIZE;
-                let sk_start = (cd.cells_off as usize)
-                    .checked_sub(sk_bytes)
-                    .ok_or_else(|| corrupt("sketch table underflow"))?;
+                let sk_start =
+                    (cd.cells_off as usize).checked_sub(sk_bytes).ok_or_else(|| corrupt("sketch table underflow"))?;
                 for s in 0..usize::from(cd.nsketches) {
                     let p = sk_start + s * PreaggSketchSpec::WIRE_SIZE;
-                    let sk =
-                        PreaggSketchSpec::decode(&raw_all[p..p + PreaggSketchSpec::WIRE_SIZE])?;
+                    let sk = PreaggSketchSpec::decode(&raw_all[p..p + PreaggSketchSpec::WIRE_SIZE])?;
                     if !sk.is_valid(ncols) {
                         return Err(corrupt("a sketch column of a cube"));
                     }
@@ -298,21 +257,13 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
 
         if (hdr.flags & SIFT_PAG_HAS_DIM_NULLS) != 0 {
             let nulls_off = hdr.cubes_off + (ncubes as u64) * (PreaggCubeDesc::WIRE_SIZE as u64);
-            let nulls_len =
-                (ncubes as u64) * u64::from(hdr.ngranules) * (PreaggGranNulls::WIRE_SIZE as u64);
+            let nulls_len = (ncubes as u64) * u64::from(hdr.ngranules) * (PreaggGranNulls::WIRE_SIZE as u64);
             if layout == WireLayout::LegacyV2 || nulls_off + nulls_len > slen {
                 return Err(corrupt("the NULL dimensions of its cubes"));
             }
         }
 
-        Ok(Self {
-            source,
-            hdr,
-            layout,
-            cubes,
-            _sketches: sketches,
-            state: vec![CubeReadState::default(); ncubes],
-        })
+        Ok(Self { source, hdr, layout, cubes, _sketches: sketches, state: vec![CubeReadState::default(); ncubes] })
     }
 
     #[inline]
@@ -350,8 +301,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
                 let end = if self.layout.is_byte_dir() {
                     cd.cells_off.checked_add(u64::from(dir[g + 1]))
                 } else {
-                    cd.cells_off
-                        .checked_add(u64::from(dir[g + 1]).saturating_mul(wsize))
+                    cd.cells_off.checked_add(u64::from(dir[g + 1]).saturating_mul(wsize))
                 };
                 if end.is_none_or(|e| e > slen) {
                     return Err(corrupt("the cells of a granule"));
@@ -373,18 +323,10 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
         let d0 = dir[g_idx];
         let d1 = dir[g_idx + 1];
         if layout.is_byte_dir() {
-            Ok((
-                cd.cells_off + u64::from(d0),
-                cd.cells_off + u64::from(d1),
-                0,
-            ))
+            Ok((cd.cells_off + u64::from(d0), cd.cells_off + u64::from(d1), 0))
         } else {
             let wsize = cd.wire_cell_size(layout) as u64;
-            Ok((
-                cd.cells_off + u64::from(d0) * wsize,
-                cd.cells_off + u64::from(d1) * wsize,
-                d1 - d0,
-            ))
+            Ok((cd.cells_off + u64::from(d0) * wsize, cd.cells_off + u64::from(d1) * wsize, d1 - d0))
         }
     }
 
@@ -393,16 +335,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
         cube: usize,
         g: u32,
         spec: Option<&PreaggReadSpec>,
-    ) -> Result<
-        (
-            Vec<PreaggCell>,
-            Option<PreaggSoaGran>,
-            bool,
-            bool,
-            SoaDecodeStats,
-        ),
-        SiftError,
-    > {
+    ) -> Result<(Vec<PreaggCell>, Option<PreaggSoaGran>, bool, bool, SoaDecodeStats), SiftError> {
         let cd = self.cubes[cube];
         let (from, to, legacy_ncells) = self.gran_wire_range(cube, g)?;
         let wlen = to - from;
@@ -431,13 +364,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
                     blocks_pruned: verdict.blocks_pruned,
                     stream_bytes_decoded: 0,
                 };
-                return Ok((
-                    Vec::new(),
-                    None,
-                    verdict.pruned_all,
-                    verdict.budget_exceeded,
-                    stats,
-                ));
+                return Ok((Vec::new(), None, verdict.pruned_all, verdict.budget_exceeded, stats));
             }
         }
 
@@ -450,11 +377,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
                 let mut cells = Vec::with_capacity(legacy_ncells as usize);
                 for i in 0..legacy_ncells as usize {
                     let off = i * wsize;
-                    cells.push(PreaggCell::decode_aos(
-                        &cd,
-                        self.layout,
-                        &raw[off..off + wsize],
-                    )?);
+                    cells.push(PreaggCell::decode_aos(&cd, self.layout, &raw[off..off + wsize])?);
                 }
                 Ok((cells, None, false, false, SoaDecodeStats::default()))
             }
@@ -464,13 +387,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
             }
             WireLayout::Soa => {
                 let res = soa_gran_unpack_projected(&cd, &raw, spec)?;
-                Ok((
-                    res.cells,
-                    res.soa,
-                    res.pruned_all,
-                    res.budget_exceeded,
-                    res.stats,
-                ))
+                Ok((res.cells, res.soa, res.pruned_all, res.budget_exceeded, res.stats))
             }
         }
     }
@@ -498,11 +415,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
                 (Vec::new(), None, false, false, st_stats)
             } else {
                 let (full, _, _, _, _) = self.read_stored_raw(0, g, None)?;
-                let filled = if full.is_empty() {
-                    stored
-                } else {
-                    rollup_fill(&self.cubes[cube], &full, &stored)?
-                };
+                let filled = if full.is_empty() { stored } else { rollup_fill(&self.cubes[cube], &full, &stored)? };
                 (filled, None, false, false, st_stats)
             }
         } else {
@@ -541,14 +454,8 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
         if self.hdr.dist_off == 0 {
             return Err(corrupt("distinct ref without dist stream"));
         }
-        let abs_off = self
-            .hdr
-            .dist_off
-            .checked_add(off)
-            .ok_or_else(|| corrupt("dist offset overflow"))?;
-        let end = abs_off
-            .checked_add(len)
-            .ok_or_else(|| corrupt("dist length overflow"))?;
+        let abs_off = self.hdr.dist_off.checked_add(off).ok_or_else(|| corrupt("dist offset overflow"))?;
+        let end = abs_off.checked_add(len).ok_or_else(|| corrupt("dist length overflow"))?;
         if end > self.source.len() {
             return Err(corrupt("a set of distinct values"));
         }
@@ -559,9 +466,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
 }
 
 fn check_cube_enum_flags(cd: &PreaggCubeDesc, ncols: usize) -> Result<(), SiftError> {
-    if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
-        && ((cd.flags & SIFT_PCUBE_ELEM_ENUM) == 0 || cd.bin_meas == 0)
-    {
+    if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 && ((cd.flags & SIFT_PCUBE_ELEM_ENUM) == 0 || cd.bin_meas == 0) {
         return Err(corrupt("non-null enum counts without a bucketed enum cube"));
     }
     if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0

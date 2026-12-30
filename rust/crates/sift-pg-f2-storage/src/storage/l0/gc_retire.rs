@@ -23,9 +23,7 @@ use crate::f2::storage::build::granule_hooks::{
     sift_f2d_l0_dir_release_try, sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try,
     sift_f2d_uniq_filter_finish,
 };
-use crate::f2::storage::build::hooks::{
-    sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe,
-};
+use crate::f2::storage::build::hooks::{sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe};
 use crate::f2::storage::root::stor::{
     sift_f2d_l0_gc_submit_try, sift_f2d_l0_io_release_one_try, sift_f2d_l0_pd_prev_try,
     sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
@@ -34,12 +32,7 @@ use crate::f2::storage::root::stor::{
 pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut SiftL0GroupCommit) {
     unsafe { sift_f2d_l0_gc_init(gc.cast()) };
 }
-pub unsafe fn sift_l0_gc_submit(
-    p_0: *mut c_void,
-    p_1: *const c_void,
-    p_2: *const c_void,
-    p_3: *mut c_void,
-) -> u32 {
+pub unsafe fn sift_l0_gc_submit(p_0: *mut c_void, p_1: *const c_void, p_2: *const c_void, p_3: *mut c_void) -> u32 {
     unsafe { pg_global::result_out(0, |out| sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_rs_l0_gc_submit(
@@ -121,9 +114,7 @@ pub unsafe fn sift_l0_dir_totals(
     follow_draining: bool,
 ) -> CL0Totals {
     unsafe {
-        pg_global::result_out(CL0Totals::default(), |t| {
-            sift_rs_l0_dir_totals(io, anchor, &dir, follow_draining, t)
-        })
+        pg_global::result_out(CL0Totals::default(), |t| sift_rs_l0_dir_totals(io, anchor, &dir, follow_draining, t))
     }
 }
 pub unsafe fn sift_rs_l0_dir_totals(
@@ -141,16 +132,13 @@ pub unsafe fn sift_rs_l0_dir_totals(
             totals.pages += 1;
             let raw = (&raw const dir).cast::<u8>();
             let nshards = usize::from(ptr::read_unaligned(raw.add(4).cast::<u16>()));
-            let (dir_flags, draining) = (
-                ptr::read_unaligned(raw.add(6).cast::<u16>()),
-                ptr::read_unaligned(raw.add(16).cast::<u32>()),
-            );
+            let (dir_flags, draining) =
+                (ptr::read_unaligned(raw.add(6).cast::<u16>()), ptr::read_unaligned(raw.add(16).cast::<u32>()));
             for s in 0..nshards {
                 let stail = ptr::read_unaligned(raw.add(24 + s * 4).cast::<u32>());
                 let spages = u32::from(ptr::read_unaligned(raw.add(56 + s * 2).cast::<u16>()));
                 let ptail = ptr::read_unaligned(raw.add(104 + s * 4).cast::<u32>());
-                let mut pd_pages =
-                    u32::from(ptr::read_unaligned(raw.add(136 + s * 2).cast::<u16>()));
+                let mut pd_pages = u32::from(ptr::read_unaligned(raw.add(136 + s * 2).cast::<u16>()));
                 if (dir_flags & SIFT_L0_DIR_PD_PAGES) == 0 && pd_pages > SIFT_PEND_DEL_PAGES_MAX {
                     let mut pages = 0u32;
                     let mut blk = ptail;

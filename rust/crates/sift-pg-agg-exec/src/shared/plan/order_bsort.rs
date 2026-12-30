@@ -20,11 +20,7 @@ pub struct BsTape {
 }
 impl Default for BsTape {
     fn default() -> Self {
-        Self {
-            data: ptr::null_mut(),
-            headers: ptr::null_mut(),
-            nruns: 0,
-        }
+        Self { data: ptr::null_mut(), headers: ptr::null_mut(), nruns: 0 }
     }
 }
 #[repr(C)]

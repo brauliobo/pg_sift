@@ -47,11 +47,7 @@ fn elem_parent_of(rb: &CSiftRowBuf, leaf_idx: usize) -> Option<usize> {
 }
 unsafe fn copy_bytes_in_cx(cx: *mut HostMemCtx, src: &[u8], nul_terminate: bool) -> *const c_char {
     unsafe {
-        let alloc_len = if nul_terminate {
-            src.len() + 1
-        } else {
-            src.len().max(1)
-        };
+        let alloc_len = if nul_terminate { src.len() + 1 } else { src.len().max(1) };
         let dst = host_alloc_in(cx, alloc_len, 8, false).cast::<u8>();
         if dst.is_null() {
             return ptr::null();
@@ -64,12 +60,7 @@ unsafe fn copy_bytes_in_cx(cx: *mut HostMemCtx, src: &[u8], nul_terminate: bool)
         dst.cast()
     }
 }
-unsafe fn read_scalar_col<T: Copy + Default>(
-    cols: *mut *mut T,
-    ncols: usize,
-    c: usize,
-    total: usize,
-) -> Vec<T> {
+unsafe fn read_scalar_col<T: Copy + Default>(cols: *mut *mut T, ncols: usize, c: usize, total: usize) -> Vec<T> {
     unsafe {
         if let Some(&p) = sift_pg_base::guard::opt_slice(cols, ncols).get(c)
             && !p.is_null()
@@ -79,12 +70,7 @@ unsafe fn read_scalar_col<T: Copy + Default>(
         vec![T::default(); total]
     }
 }
-unsafe fn ensure_elem_buf<T>(
-    cx: *mut HostMemCtx,
-    slot: &mut *mut T,
-    old_cap: usize,
-    new_cap: usize,
-) -> *mut T {
+unsafe fn ensure_elem_buf<T>(cx: *mut HostMemCtx, slot: &mut *mut T, old_cap: usize, new_cap: usize) -> *mut T {
     unsafe {
         let old = *slot;
         if !old.is_null() && new_cap <= old_cap {
@@ -123,14 +109,7 @@ unsafe fn write_scalar_col<T: Copy>(
         sift_pg_base::guard::write_slice(dst, vals);
     }
 }
-unsafe fn write_scalar_cell<T: Copy>(
-    cols: *mut *mut T,
-    ncols: usize,
-    leaf: usize,
-    nrows: usize,
-    r: usize,
-    val: T,
-) {
+unsafe fn write_scalar_cell<T: Copy>(cols: *mut *mut T, ncols: usize, leaf: usize, nrows: usize, r: usize, val: T) {
     unsafe {
         if let Some(&p) = sift_pg_base::guard::opt_slice(cols, ncols).get(leaf)
             && let Some(cell) = sift_pg_base::guard::opt_slice_mut(p, nrows).get_mut(r)
@@ -143,10 +122,7 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
     let ncols = usize::try_from(rb.ncols).unwrap_or(0);
     unsafe {
         let kind = c_kind_to_col_kind(sift_pg_base::guard::opt_slice(rb.kinds, ncols)[c]);
-        let isnull_p = sift_pg_base::guard::opt_slice(rb.isnull, ncols)
-            .get(c)
-            .copied()
-            .unwrap_or(ptr::null_mut());
+        let isnull_p = sift_pg_base::guard::opt_slice(rb.isnull, ncols).get(c).copied().unwrap_or(ptr::null_mut());
         if total == 0 || isnull_p.is_null() {
             return empty_leaf(kind, total);
         }
@@ -159,11 +135,7 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
         let xpay = sift_pg_base::guard::opt_slice(rb.xpay, ncols)
             .get(c)
             .copied()
-            .zip(
-                sift_pg_base::guard::opt_slice(rb.xplen, ncols)
-                    .get(c)
-                    .copied(),
-            )
+            .zip(sift_pg_base::guard::opt_slice(rb.xplen, ncols).get(c).copied())
             .filter(|(xp, xl)| !xp.is_null() && !xl.is_null())
             .map(|(xp_arr, xl_arr)| {
                 let ptrs = sift_pg_base::guard::opt_slice(xp_arr, total);
@@ -171,41 +143,23 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
                 ptrs.iter()
                     .zip(lens)
                     .map(|(&p, &len)| {
-                        (!p.is_null()).then(|| {
-                            Box::from(sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize))
-                        })
+                        (!p.is_null()).then(|| Box::from(sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize)))
                     })
                     .collect()
             });
         match kind {
             CellKind::Int => {
                 let vals = read_scalar_col(rb.i, ncols, c, total);
-                LeafStorage::Int {
-                    vals,
-                    nulls,
-                    tags,
-                    xpay,
-                }
+                LeafStorage::Int { vals, nulls, tags, xpay }
             }
             CellKind::F8 => {
                 let vals = read_scalar_col(rb.f, ncols, c, total);
-                LeafStorage::Float {
-                    vals,
-                    nulls,
-                    tags,
-                    xpay,
-                }
+                LeafStorage::Float { vals, nulls, tags, xpay }
             }
             CellKind::Str => {
                 let mut vals: Vec<Option<Box<[u8]>>> = Vec::with_capacity(total);
-                let sp = sift_pg_base::guard::opt_slice(rb.s, ncols)
-                    .get(c)
-                    .copied()
-                    .unwrap_or(ptr::null_mut());
-                let lp = sift_pg_base::guard::opt_slice(rb.slen, ncols)
-                    .get(c)
-                    .copied()
-                    .unwrap_or(ptr::null_mut());
+                let sp = sift_pg_base::guard::opt_slice(rb.s, ncols).get(c).copied().unwrap_or(ptr::null_mut());
+                let lp = sift_pg_base::guard::opt_slice(rb.slen, ncols).get(c).copied().unwrap_or(ptr::null_mut());
                 let s_slice = sift_pg_base::guard::opt_slice(sp, total);
                 let l_slice = sift_pg_base::guard::opt_slice(lp, total);
                 for (k, &is_null) in nulls.iter().enumerate() {
@@ -233,8 +187,7 @@ fn ensure_xpay_root(rb: &mut CSiftRowBuf) -> bool {
             return true;
         }
         let ncols = rb.ncols.max(1) as usize;
-        let xp = host_alloc_in(rb.cx, ncols * size_of::<*mut *const c_char>(), 8, true)
-            .cast::<*mut *const c_char>();
+        let xp = host_alloc_in(rb.cx, ncols * size_of::<*mut *const c_char>(), 8, true).cast::<*mut *const c_char>();
         let xl = host_alloc_in(rb.cx, ncols * size_of::<*mut u32>(), 8, true).cast::<*mut u32>();
         if xp.is_null() || xl.is_null() {
             return false;
@@ -302,9 +255,7 @@ fn write_child_leaf(
     let ncols = usize::try_from(rb.ncols).unwrap_or(0);
     unsafe {
         let total = leaf.len();
-        let old_cap = sift_pg_base::guard::opt_slice(rb.ecap, ncols)
-            .get(c)
-            .map_or(0, |&v| v as usize);
+        let old_cap = sift_pg_base::guard::opt_slice(rb.ecap, ncols).get(c).map_or(0, |&v| v as usize);
         let new_cap = if total <= old_cap && old_cap > 0 {
             old_cap
         } else {
@@ -381,9 +332,7 @@ fn write_child_leaf(
                 }
             }
         }
-        let had_xpay = sift_pg_base::guard::opt_slice(rb.xpay, ncols)
-            .get(c)
-            .is_some_and(|p| !p.is_null());
+        let had_xpay = sift_pg_base::guard::opt_slice(rb.xpay, ncols).get(c).is_some_and(|p| !p.is_null());
         if (xpay_opt.is_some() || had_xpay) && ensure_xpay_root(rb) {
             let xp_slots = sift_pg_base::guard::opt_slice_mut(rb.xpay, ncols);
             let xl_slots = sift_pg_base::guard::opt_slice_mut(rb.xplen, ncols);
@@ -465,15 +414,11 @@ fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell: &Typed
             if ensure_xpay_root(rb) {
                 let xp_slots = sift_pg_base::guard::opt_slice_mut(rb.xpay, ncols);
                 let xl_slots = sift_pg_base::guard::opt_slice_mut(rb.xplen, ncols);
-                if let (Some(xp_slot), Some(xl_slot)) =
-                    (xp_slots.get_mut(leaf), xl_slots.get_mut(leaf))
-                {
+                if let (Some(xp_slot), Some(xl_slot)) = (xp_slots.get_mut(leaf), xl_slots.get_mut(leaf)) {
                     if xp_slot.is_null() {
                         let xp_col =
-                            host_alloc_in(rb.cx, nrows * size_of::<*const c_char>(), 8, true)
-                                .cast::<*const c_char>();
-                        let xl_col =
-                            host_alloc_in(rb.cx, nrows * size_of::<u32>(), 8, true).cast::<u32>();
+                            host_alloc_in(rb.cx, nrows * size_of::<*const c_char>(), 8, true).cast::<*const c_char>();
+                        let xl_col = host_alloc_in(rb.cx, nrows * size_of::<u32>(), 8, true).cast::<u32>();
                         if !xp_col.is_null() && !xl_col.is_null() {
                             *xp_slot = xp_col;
                             *xl_slot = xl_col;
@@ -502,10 +447,7 @@ fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell: &Typed
 }
 pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CSiftColDeltaPatch) {
     unsafe {
-        let (Some(rb_ref), Some(patch)) = (
-            sift_pg_base::view::opt_mut(rb),
-            sift_pg_base::view::opt_ref(p),
-        ) else {
+        let (Some(rb_ref), Some(patch)) = (sift_pg_base::view::opt_mut(rb), sift_pg_base::view::opt_ref(p)) else {
             return;
         };
         if rb_ref.n <= 0 || rb_ref.ncols <= 0 || (patch.row_ordinal as i32) >= rb_ref.n {
@@ -520,8 +462,7 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
         let (row, nrows) = (usize::from(patch.row_ordinal), rb_ref.n as usize);
         let ncols = rb_ref.ncols as usize;
         for (pcol, (new_cnt, writes)) in decoded.elem_groups {
-            let Some(&es_ptr) = sift_pg_base::guard::opt_slice(rb_ref.estart, ncols).get(pcol)
-            else {
+            let Some(&es_ptr) = sift_pg_base::guard::opt_slice(rb_ref.estart, ncols).get(pcol) else {
                 continue;
             };
             if es_ptr.is_null() || rb_ref.parent.is_null() {
@@ -536,10 +477,7 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
             for (c, &parent_col) in parents.iter().enumerate() {
                 if parent_col == pcol as i16 {
                     let storage = read_child_leaf(rb_ref, c, old_total);
-                    children.push(ElemChildCol {
-                        leaf_idx: c as u16,
-                        storage,
-                    });
+                    children.push(ElemChildCol { leaf_idx: c as u16, storage });
                 }
             }
             let Ok(mut group) = ElemGroup::from_parts(pcol, estart, children) else {
@@ -549,8 +487,7 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
                 continue;
             }
             sift_pg_base::guard::copy_opt(group.estart.as_ptr(), es_ptr, nrows + 1);
-            if let Some(ne) = sift_pg_base::guard::opt_slice_mut(rb_ref.nelem, ncols).get_mut(pcol)
-            {
+            if let Some(ne) = sift_pg_base::guard::opt_slice_mut(rb_ref.nelem, ncols).get_mut(pcol) {
                 *ne = group.total_elems() as u32;
             }
             for child in &group.children {

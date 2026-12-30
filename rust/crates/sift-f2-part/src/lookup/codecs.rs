@@ -5,9 +5,7 @@
 //! - `SEC_LOOKUP_DEPS` string-pool serialization, varint ref encoding, and slot offset relocation.
 
 use crate::le;
-use crate::lookup::{
-    SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF, SIFT_PGRP_MASK_OFF, SIFT_PREAGG_MAX_DIMS, group_dims,
-};
+use crate::lookup::{SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF, SIFT_PGRP_MASK_OFF, SIFT_PREAGG_MAX_DIMS, group_dims};
 
 pub const SIFT_LOOKUP_RAW_MAGIC: u32 = 0x4357_4152;
 pub const SIFT_LOOKUP_RAW_VERSION: u16 = 1;
@@ -116,11 +114,7 @@ pub fn lookup_raw_decode_validate(sec: &[u8]) -> Result<DecodedRawCube, RawCubeD
     let preagg_off = u32_le(sec, 32);
     let preagg_len = u32_le(sec, 36);
 
-    if magic != SIFT_LOOKUP_RAW_MAGIC
-        || version != SIFT_LOOKUP_RAW_VERSION
-        || flags != 0
-        || !(1..=2).contains(&n_raw)
-    {
+    if magic != SIFT_LOOKUP_RAW_MAGIC || version != SIFT_LOOKUP_RAW_VERSION || flags != 0 || !(1..=2).contains(&n_raw) {
         return Err(RawCubeDecodeErr::InvalidHeader);
     }
     let len_u64 = sec.len() as u64;
@@ -146,11 +140,7 @@ pub fn lookup_raw_decode_validate(sec: &[u8]) -> Result<DecodedRawCube, RawCubeD
         let Some((n, off_rel, str_rel)) = lookup_dict_decode_validate(slice, false) else {
             return Err(RawCubeDecodeErr::InvalidDict);
         };
-        dicts[i] = DecodedRawDict {
-            n,
-            off_pos: (doff as usize) + off_rel,
-            bytes_pos: (doff as usize) + str_rel,
-        };
+        dicts[i] = DecodedRawDict { n, off_pos: (doff as usize) + off_rel, bytes_pos: (doff as usize) + str_rel };
         end = doff + dlen;
     }
     Ok(DecodedRawCube { n_raw, dicts })
@@ -170,11 +160,7 @@ pub fn order_copied_dims_cells(
         return;
     }
     let nd = usize::from(ndims).min(SIFT_PREAGG_MAX_DIMS);
-    for cell in cells
-        .chunks_exact_mut(csize)
-        .take(last as usize)
-        .skip(first as usize)
-    {
+    for cell in cells.chunks_exact_mut(csize).take(last as usize).skip(first as usize) {
         let (old_mask, old_keys) = group_dims(cell);
         let mut new_mask = 0u16;
         for (d, &from) in dim_from.iter().enumerate().take(nd) {

@@ -1,8 +1,8 @@
+use crate::f2::storage::abi::OFF_PART_HDR_NGRANULES;
 use crate::f2::storage::abi::base::{CGranuleDesc, SEC_GRANULES, sift_f2d_part_section};
+use crate::f2::storage::abi::consts::OFF_PART_REMOTE;
 use crate::f2::storage::tier::cache_api::{sift_tier_cache_has_range, sift_tier_cache_slot_gen};
-use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
-};
+use crate::f2::storage::tier::core::{SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
 use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
 use crate::f2::storage::tier::obj_parse::sift_tier_ranges_cover;
 use core::ffi::{c_char, c_int, c_void};
@@ -11,18 +11,16 @@ use core::ptr;
 use sift_abi::handles::SiftTierRemote;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{
-    PrefetchConfig, PrefetchPlan, RawRange, SIFT_TIER_PF_MAX_CONCURRENT,
-    SIFT_TIER_PF_MAX_OUTSTANDING, SIFT_TIER_PF_WINDOW_GRANULES,
+    PrefetchConfig, PrefetchPlan, RawRange, SIFT_TIER_PF_MAX_CONCURRENT, SIFT_TIER_PF_MAX_OUTSTANDING,
+    SIFT_TIER_PF_WINDOW_GRANULES,
+};
+use sift_f2_tier::tier_prefetch_records::{
+    OFF_HDR_HEADER_LEN, OFF_HDR_NRANGES, OFF_HDR_STREAM_LEN, OFF_PIN_GDIR, OFF_PIN_PART, OFF_REF_FLAGS, OFF_REMOTE_HDR,
+    OFF_REMOTE_INDEX_LEVELS, OFF_REMOTE_KEY, OFF_REMOTE_PF, OFF_REMOTE_RANGES, OFF_REMOTE_REF, OFF_REMOTE_VERIFIED_GEN,
+    PfBuf, PfQueued,
 };
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
-use sift_f2_tier::tier_prefetch_records::{
-    OFF_HDR_HEADER_LEN, OFF_HDR_NRANGES, OFF_HDR_STREAM_LEN, OFF_PIN_GDIR, OFF_PIN_PART,
-    OFF_REF_FLAGS, OFF_REMOTE_HDR, OFF_REMOTE_INDEX_LEVELS, OFF_REMOTE_KEY, OFF_REMOTE_PF,
-    OFF_REMOTE_RANGES, OFF_REMOTE_REF, OFF_REMOTE_VERIFIED_GEN, PfBuf, PfQueued,
-};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use crate::f2::storage::abi::OFF_PART_HDR_NGRANULES;
-use crate::f2::storage::abi::consts::OFF_PART_REMOTE;
 /// C-ABI mirror of `SiftTierVia` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -56,11 +54,7 @@ type AsyncStepFn = unsafe extern "C" fn(
     inflight: *mut c_int,
     err: *mut SiftTierErrC,
 ) -> c_int;
-type AsyncPopFn = unsafe extern "C" fn(
-    be: *mut CTierBackend,
-    owner: *mut c_void,
-    done: *mut CTierAsyncDone,
-) -> bool;
+type AsyncPopFn = unsafe extern "C" fn(be: *mut CTierBackend, owner: *mut c_void, done: *mut CTierAsyncDone) -> bool;
 type AsyncCancelFn = unsafe extern "C" fn(be: *mut CTierBackend, req: *mut c_void);
 #[repr(C)]
 struct CTierBackendOpsPartial {
@@ -70,9 +64,7 @@ struct CTierBackendOpsPartial {
     async_pop: Option<AsyncPopFn>,
     async_cancel: Option<AsyncCancelFn>,
 }
-use crate::f2::storage::tier::policy::op_dispatch::{
-    sift_r3_tier_host_pf_open_try, sift_r3_tier_pf_register_cb,
-};
+use crate::f2::storage::tier::policy::op_dispatch::{sift_r3_tier_host_pf_open_try, sift_r3_tier_pf_register_cb};
 #[derive(Debug)]
 struct PfSlot {
     active: bool,
@@ -117,44 +109,26 @@ pub struct RustTierPrefetch {
 #[inline]
 unsafe fn remote_stream_base(r: *const c_void) -> u64 {
     unsafe {
-        let flags = r
-            .byte_add(OFF_REMOTE_REF + OFF_REF_FLAGS)
-            .cast::<u32>()
-            .read();
+        let flags = r.byte_add(OFF_REMOTE_REF + OFF_REF_FLAGS).cast::<u32>().read();
         if (flags & SIFT_TIER_OBJ_V2) != 0 {
             0
         } else {
-            let header_len = r
-                .byte_add(OFF_REMOTE_HDR + OFF_HDR_HEADER_LEN)
-                .cast::<u32>()
-                .read();
+            let header_len = r.byte_add(OFF_REMOTE_HDR + OFF_HDR_HEADER_LEN).cast::<u32>().read();
             (size_of::<RemotePartHeader>() as u64) + u64::from(header_len)
         }
     }
 }
 #[inline]
 unsafe fn remote_nranges(r: *const c_void) -> u32 {
-    unsafe {
-        r.byte_add(OFF_REMOTE_HDR + OFF_HDR_NRANGES)
-            .cast::<u32>()
-            .read()
-    }
+    unsafe { r.byte_add(OFF_REMOTE_HDR + OFF_HDR_NRANGES).cast::<u32>().read() }
 }
 #[inline]
 unsafe fn remote_stream_len(r: *const c_void) -> u64 {
-    unsafe {
-        r.byte_add(OFF_REMOTE_HDR + OFF_HDR_STREAM_LEN)
-            .cast::<u64>()
-            .read()
-    }
+    unsafe { r.byte_add(OFF_REMOTE_HDR + OFF_HDR_STREAM_LEN).cast::<u64>().read() }
 }
 #[inline]
 unsafe fn remote_ranges(r: *const c_void) -> *const CRemoteRange {
-    unsafe {
-        r.byte_add(OFF_REMOTE_RANGES)
-            .cast::<*const CRemoteRange>()
-            .read()
-    }
+    unsafe { r.byte_add(OFF_REMOTE_RANGES).cast::<*const CRemoteRange>().read() }
 }
 #[inline]
 unsafe fn remote_key_ptr(r: *const c_void) -> *const c_char {
@@ -180,34 +154,19 @@ impl RustTierPrefetch {
     fn range_covered(&self, off: u64, len: u64) -> bool {
         unsafe {
             let end = off + len;
-            if self
-                .ready
-                .iter()
-                .any(|b| b.stream_off <= off && b.stream_off + (b.data.len() as u64) >= end)
-            {
+            if self.ready.iter().any(|b| b.stream_off <= off && b.stream_off + (b.data.len() as u64) >= end) {
                 return true;
             }
-            if self
-                .slots
-                .iter()
-                .any(|s| s.active && s.stream_off <= off && s.stream_off + s.len >= end)
-            {
+            if self.slots.iter().any(|s| s.active && s.stream_off <= off && s.stream_off + s.len >= end) {
                 return true;
             }
-            if self.queue[self.qhead..]
-                .iter()
-                .any(|q| q.stream_off <= off && q.stream_off + q.len >= end)
-            {
+            if self.queue[self.qhead..].iter().any(|q| q.stream_off <= off && q.stream_off + q.len >= end) {
                 return true;
             }
             if !self.via.cache.is_null() {
                 let base = remote_stream_base(self.remote);
-                if sift_tier_cache_has_range(
-                    self.via.cache.cast(),
-                    remote_ref_ptr(self.remote).cast(),
-                    base + off,
-                    len,
-                ) {
+                if sift_tier_cache_has_range(self.via.cache.cast(), remote_ref_ptr(self.remote).cast(), base + off, len)
+                {
                     return true;
                 }
             }
@@ -254,12 +213,8 @@ impl RustTierPrefetch {
                 slot.len = q_len;
                 slot.first_range = q_first;
                 slot.last_range = q_last;
-                let get = CTierRangeGet {
-                    key: key_ptr,
-                    off: base + q_off,
-                    len: q_len,
-                    dst: slot.buf.as_mut_ptr().cast(),
-                };
+                let get =
+                    CTierRangeGet { key: key_ptr, off: base + q_off, len: q_len, dst: slot.buf.as_mut_ptr().cast() };
                 let mut req = ptr::null_mut();
                 let mut err = SiftTierErrC::default();
                 let ud = (slot_idx + 1) as *mut u8;
@@ -304,11 +259,8 @@ impl RustTierPrefetch {
             }
             let nranges = remote_nranges(self.remote);
             let ranges = opt_slice(remote_ranges(self.remote), nranges as usize);
-            for (j, g) in ranges
-                .iter()
-                .enumerate()
-                .skip(first_r as usize)
-                .take((last_r.saturating_sub(first_r) + 1) as usize)
+            for (j, g) in
+                ranges.iter().enumerate().skip(first_r as usize).take((last_r.saturating_sub(first_r) + 1) as usize)
             {
                 let g_len = u64::from(g.len);
                 if g.off < s_off || g.off + g_len > s_off + s_len {
@@ -327,38 +279,23 @@ impl RustTierPrefetch {
                     return;
                 }
             }
-            let vgen = self
-                .remote
-                .byte_add(OFF_REMOTE_VERIFIED_GEN)
-                .cast::<*mut u64>()
-                .read();
+            let vgen = self.remote.byte_add(OFF_REMOTE_VERIFIED_GEN).cast::<*mut u64>().read();
             if !vgen.is_null() {
                 let vgen_s = opt_slice_mut(vgen, nranges as usize);
                 let base = remote_stream_base(self.remote);
                 let rref = remote_ref_ptr(self.remote);
-                for (j, g) in ranges
-                    .iter()
-                    .enumerate()
-                    .skip(first_r as usize)
-                    .take((last_r.saturating_sub(first_r) + 1) as usize)
+                for (j, g) in
+                    ranges.iter().enumerate().skip(first_r as usize).take((last_r.saturating_sub(first_r) + 1) as usize)
                 {
                     let g_len = u64::from(g.len);
                     if g.off >= s_off && g.off + g_len <= s_off + s_len {
-                        let sg = sift_tier_cache_slot_gen(
-                            self.via.cache.cast(),
-                            rref.cast(),
-                            base + g.off,
-                            g_len,
-                        );
+                        let sg = sift_tier_cache_slot_gen(self.via.cache.cast(), rref.cast(), base + g.off, g_len);
                         vgen_s[j] = sg;
                     }
                 }
             }
             self.ready_bytes += s_len;
-            self.ready.push(PfBuf {
-                stream_off: s_off,
-                data,
-            });
+            self.ready.push(PfBuf { stream_off: s_off, data });
         }
     }
     fn poll(&mut self, owner_ptr: *mut c_void, wait_ms: c_int) {
@@ -373,11 +310,8 @@ impl RustTierPrefetch {
                 let _ = step(self.via.be, owner_ptr, wait_ms, &mut inflight, &mut err);
             }
             if let Some(pop) = pop_fn {
-                let mut done = CTierAsyncDone {
-                    ud: ptr::null_mut(),
-                    status: SIFT_TIER_OK,
-                    err: SiftTierErrC::default(),
-                };
+                let mut done =
+                    CTierAsyncDone { ud: ptr::null_mut(), status: SIFT_TIER_OK, err: SiftTierErrC::default() };
                 while pop(self.via.be, owner_ptr, &mut done) {
                     let slot_idx = (done.ud as usize).wrapping_sub(1);
                     self.verify_and_publish(slot_idx, done.status, &done.err);
@@ -387,18 +321,11 @@ impl RustTierPrefetch {
         }
     }
     fn pending_covers(&self, at: u64) -> bool {
-        self.slots
-            .iter()
-            .any(|s| s.active && s.stream_off <= at && at < s.stream_off + s.len)
-            || self.queue[self.qhead..]
-                .iter()
-                .any(|q| q.stream_off <= at && at < q.stream_off + q.len)
+        self.slots.iter().any(|s| s.active && s.stream_off <= at && at < s.stream_off + s.len)
+            || self.queue[self.qhead..].iter().any(|q| q.stream_off <= at && at < q.stream_off + q.len)
     }
 }
-pub unsafe extern "C" fn sift_tier_pf_open(
-    via: *const CTierVia,
-    r: *mut SiftTierRemote,
-) -> *mut RustTierPrefetch {
+pub unsafe extern "C" fn sift_tier_pf_open(via: *const CTierVia, r: *mut SiftTierRemote) -> *mut RustTierPrefetch {
     unsafe {
         if via.is_null() || r.is_null() {
             return ptr::null_mut();
@@ -414,9 +341,7 @@ pub unsafe extern "C" fn sift_tier_pf_open(
         }
         let (existing_pf, idx_levels, ranges) = (
             r.byte_add(OFF_REMOTE_PF).cast::<*mut c_void>().read(),
-            r.byte_add(OFF_REMOTE_INDEX_LEVELS)
-                .cast::<u16>()
-                .read_unaligned(),
+            r.byte_add(OFF_REMOTE_INDEX_LEVELS).cast::<u16>().read_unaligned(),
             r.byte_add(OFF_REMOTE_RANGES).cast::<*const c_void>().read(),
         );
         if !existing_pf.is_null() || idx_levels > 0 || ranges.is_null() {
@@ -439,9 +364,7 @@ pub unsafe extern "C" fn sift_tier_pf_open(
             err_status: SIFT_TIER_OK,
             err_detail: SiftTierErrC::default(),
         }));
-        r.byte_add(OFF_REMOTE_PF)
-            .cast::<*mut RustTierPrefetch>()
-            .write(pf);
+        r.byte_add(OFF_REMOTE_PF).cast::<*mut RustTierPrefetch>().write(pf);
         pf
     }
 }
@@ -451,10 +374,7 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
             return;
         };
         if !state.remote.is_null() {
-            let slot = state
-                .remote
-                .byte_add(OFF_REMOTE_PF)
-                .cast::<*mut RustTierPrefetch>();
+            let slot = state.remote.byte_add(OFF_REMOTE_PF).cast::<*mut RustTierPrefetch>();
             if slot.read() == pf {
                 slot.write(ptr::null_mut());
             }
@@ -471,11 +391,7 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
         }
     });
 }
-pub unsafe extern "C" fn sift_tier_pf_enqueue(
-    pf: *mut RustTierPrefetch,
-    raw: *const CTierRawRange,
-    nraw: c_int,
-) {
+pub unsafe extern "C" fn sift_tier_pf_enqueue(pf: *mut RustTierPrefetch, raw: *const CTierRawRange, nraw: c_int) {
     unsafe {
         if pf.is_null() || nraw <= 0 || raw.is_null() {
             return;
@@ -505,10 +421,7 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
             );
             for g in &ranges[(first as usize)..((first + nr) as usize)] {
                 if !state.range_covered(g.off, u64::from(g.len)) {
-                    desired.push(RawRange {
-                        off: g.off,
-                        len: u64::from(g.len),
-                    });
+                    desired.push(RawRange { off: g.off, len: u64::from(g.len) });
                 }
             }
         }
@@ -577,18 +490,15 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
             if at >= end {
                 break;
             }
-            if let Some(b) = state
-                .ready
-                .iter()
-                .find(|b| b.stream_off <= at && at < b.stream_off + (b.data.len() as u64))
+            if let Some(b) =
+                state.ready.iter().find(|b| b.stream_off <= at && at < b.stream_off + (b.data.len() as u64))
             {
                 let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
                 let src_off = (at - b.stream_off) as usize;
                 let dst_off = (at - off) as usize;
                 let take_n = take as usize;
                 if dst_s.len() >= dst_off + take_n {
-                    dst_s[dst_off..dst_off + take_n]
-                        .copy_from_slice(&b.data[src_off..src_off + take_n]);
+                    dst_s[dst_off..dst_off + take_n].copy_from_slice(&b.data[src_off..src_off + take_n]);
                 }
                 at += take;
                 continue;
@@ -629,12 +539,8 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
             return Ok(());
         }
         let (part, gdir) = (
-            pin.byte_add(OFF_PIN_PART)
-                .cast::<*const sift_pg_col::host::types::CSiftPart>()
-                .read(),
-            pin.byte_add(OFF_PIN_GDIR)
-                .cast::<*const CGranuleDesc>()
-                .read(),
+            pin.byte_add(OFF_PIN_PART).cast::<*const sift_pg_col::host::types::CSiftPart>().read(),
+            pin.byte_add(OFF_PIN_GDIR).cast::<*const CGranuleDesc>().read(),
         );
         if part.is_null() || gdir.is_null() {
             return Ok(());
@@ -647,10 +553,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
         if gs.is_null() {
             return Ok(());
         }
-        let ng = part
-            .byte_add(OFF_PART_HDR_NGRANULES)
-            .cast::<u32>()
-            .read_unaligned();
+        let ng = part.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read_unaligned();
         if g >= ng {
             return Ok(());
         }
@@ -672,18 +575,10 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
             let hi = ng.min(g.saturating_add(SIFT_TIER_PF_WINDOW_GRANULES as u32));
             let mut raw = [CTierRawRange { off: 0, len: 0 }; SIFT_TIER_PF_WINDOW_GRANULES];
             let mut nraw = 0usize;
-            for (k, &dk) in gdir_s
-                .iter()
-                .enumerate()
-                .skip(g as usize)
-                .take((hi - g) as usize)
-            {
+            for (k, &dk) in gdir_s.iter().enumerate().skip(g as usize).take((hi - g) as usize) {
                 let k_u32 = k as u32;
                 if dk.data_len > 0 && (k_u32 == g || wanted.is_none_or(|f| f(wanted_arg, k_u32))) {
-                    raw[nraw] = CTierRawRange {
-                        off: gs_off + dk.data_off,
-                        len: u64::from(dk.data_len),
-                    };
+                    raw[nraw] = CTierRawRange { off: gs_off + dk.data_off, len: u64::from(dk.data_len) };
                     nraw += 1;
                 }
             }

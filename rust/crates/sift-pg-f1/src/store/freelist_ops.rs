@@ -1,10 +1,9 @@
 use crate::common::invariant_err;
 use crate::store::freelist::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFreePlan, CUT_ONLINE, alloc_blocks_below_rs,
-    alloc_blocks_rs, coalesce_exts, extend_rel, free_own_pages, free_tail, is_space_exclusive,
-    prepare_free_rs, read_chain_rs, reuse_blocks, rewrite_chain, sift_f1c_apply_free_page,
-    sift_f1c_init_new_pages_try, sift_f1c_lock_meta_try, sift_f1c_rel_nblocks_try,
-    sift_f1c_rel_truncate_inval_try, sift_f1c_unlock_release_buf, sift_in_vacuum,
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFreePlan, CUT_ONLINE, alloc_blocks_below_rs, alloc_blocks_rs,
+    coalesce_exts, extend_rel, free_own_pages, free_tail, is_space_exclusive, prepare_free_rs, read_chain_rs,
+    reuse_blocks, rewrite_chain, sift_f1c_apply_free_page, sift_f1c_init_new_pages_try, sift_f1c_lock_meta_try,
+    sift_f1c_rel_nblocks_try, sift_f1c_rel_truncate_inval_try, sift_f1c_unlock_release_buf, sift_in_vacuum,
 };
 use crate::store::types::CSiftExtent;
 use core::cell::Cell;
@@ -16,11 +15,7 @@ fn cut_horizon() -> u64 {
     if CUT_ONLINE.with(Cell::get) {
         return 0;
     }
-    if unsafe { sift_in_vacuum() } {
-        u64::MAX
-    } else {
-        0
-    }
+    if unsafe { sift_in_vacuum() } { u64::MAX } else { 0 }
 }
 pub fn sift_store_cut_online(on: bool) {
     CUT_ONLINE.with(|c| c.set(on));
@@ -81,9 +76,7 @@ pub unsafe fn sift_rs_f1_alloc_extent(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if nblocks == 0 || (!bufs.is_null() && nblocks > MAX_LOCKED_ALLOCATION_BLOCKS) {
-            return Err(invariant_err(format!(
-                "sift: cannot allocate {nblocks} locked blocks"
-            )));
+            return Err(invariant_err(format!("sift: cannot allocate {nblocks} locked blocks")));
         }
         let first = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
             let mut got = 0u32;
@@ -142,10 +135,7 @@ pub(crate) unsafe fn sift_rs_f1_prepare_free(
     let (rel_slice, p) = unsafe { (release, &mut *plan) };
     prepare_free_rs(index, metabuf, rel_slice, safexid, p)
 }
-pub unsafe fn sift_rs_f1_recycle(
-    index: *mut HostRel,
-    cleared_out: *mut i32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f1_recycle(index: *mut HostRel, cleared_out: *mut i32) -> Result<(), sift_host::SiftError> {
     let cleared = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
         let mut c = read_chain_rs(index, metabuf, 0)?;
         let raw = c.ext.len();
@@ -184,11 +174,7 @@ pub(crate) unsafe fn sift_rs_f1_store_truncate(
 ) -> Result<(), sift_host::SiftError> {
     let (hwm, mut newhwm) = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, hwm, _| {
         let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
-        let nh = if !c.pages.is_empty() {
-            rewrite_chain(index, metabuf, &mut c, true)?
-        } else {
-            INVALID_BLOCK_NUMBER
-        };
+        let nh = if !c.pages.is_empty() { rewrite_chain(index, metabuf, &mut c, true)? } else { INVALID_BLOCK_NUMBER };
         Ok((hwm, nh))
     })?;
     if newhwm == INVALID_BLOCK_NUMBER {

@@ -1,17 +1,14 @@
 use super::progress::{
-    CBoundValue, CProgressHandle, CProgressRow, Frame, IO_PAGES, IO_REQUESTS, PROG, PROGRESS_CELLS,
-    PROGRESS_PAGES, PROGRESS_PARTICIPANTS, PROGRESS_RUNNING, PROGRESS_SPILLING, PROGRESS_TRUNCATED,
-    PROGRESS_WAITING, PublishMode, SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_PROGRESS_UNITS,
-    add_usage_on, get_table, pause_active, publish_frame, push_frame, release_frame, resume_active,
-    same_operation, sift_r3_host_my_pid, sift_r3_host_prog_phase_count,
-    sift_r3_host_prog_resource_count, sift_r3_host_spin_lock, sift_r3_host_spin_unlock,
-    start_frame, transition_active,
+    CBoundValue, CProgressHandle, CProgressRow, Frame, IO_PAGES, IO_REQUESTS, PROG, PROGRESS_CELLS, PROGRESS_PAGES,
+    PROGRESS_PARTICIPANTS, PROGRESS_RUNNING, PROGRESS_SPILLING, PROGRESS_TRUNCATED, PROGRESS_WAITING, PublishMode,
+    SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_PROGRESS_UNITS, add_usage_on, get_table, pause_active, publish_frame,
+    push_frame, release_frame, resume_active, same_operation, sift_r3_host_my_pid, sift_r3_host_prog_phase_count,
+    sift_r3_host_prog_resource_count, sift_r3_host_spin_lock, sift_r3_host_spin_unlock, start_frame, transition_active,
 };
 use super::{PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_phase_visit};
 pub(crate) use crate::crt::host::cache_prog::{
-    sift_r3_host_prog_copy_row, sift_r3_host_prog_gate_check_build,
-    sift_r3_host_prog_gate_check_maint, sift_r3_host_prog_mutant1,
-    sift_r3_host_prog_phase_total_for, sift_r3_host_prog_rel_name_am,
+    sift_r3_host_prog_copy_row, sift_r3_host_prog_gate_check_build, sift_r3_host_prog_gate_check_maint,
+    sift_r3_host_prog_mutant1, sift_r3_host_prog_phase_total_for, sift_r3_host_prog_rel_name_am,
     sift_r3_host_prog_resource_bound, sift_r3_host_prog_resource_phase,
 };
 use core::ffi::c_char;
@@ -143,11 +140,7 @@ pub fn sift_progress_wait(event: u32) {
         };
         let f = &mut st.frames[idx];
         let samp = &mut f.row.participants[f.ordinal];
-        samp.state = if event != 0 {
-            PROGRESS_WAITING
-        } else {
-            PROGRESS_RUNNING
-        };
+        samp.state = if event != 0 { PROGRESS_WAITING } else { PROGRESS_RUNNING };
         samp.wait_event = event;
         true
     });
@@ -161,8 +154,7 @@ pub fn sift_progress_spill(spilling: bool) {
 pub unsafe extern "C" fn sift_progress_phase(index: *mut sift_abi::HostRel, phase: *const c_char) {
     let ok = PROG.with(|c| {
         let st = c.borrow();
-        st.active_idx()
-            .is_some_and(|idx| st.frames[idx].row.job != SIFT_JOB_NONE)
+        st.active_idx().is_some_and(|idx| st.frames[idx].row.job != SIFT_JOB_NONE)
     });
     if !ok {
         return;
@@ -171,36 +163,23 @@ pub unsafe extern "C" fn sift_progress_phase(index: *mut sift_abi::HostRel, phas
     transition_active(phase, goal);
     let seq = PROG.with(|c| {
         let st = c.borrow();
-        st.active_idx()
-            .map(|idx| st.frames[idx].row.phase_seq)
-            .unwrap_or(0)
+        st.active_idx().map(|idx| st.frames[idx].row.phase_seq).unwrap_or(0)
     });
     sift_r3_host_prog_gate_check_maint(seq);
 }
-pub unsafe fn sift_progress_phase_total(
-    _index: *mut sift_abi::HostRel,
-    phase: *const c_char,
-    total: u64,
-) {
+pub unsafe fn sift_progress_phase_total(_index: *mut sift_abi::HostRel, phase: *const c_char, total: u64) {
     let ok = PROG.with(|c| {
         let st = c.borrow();
-        st.active_idx()
-            .is_some_and(|idx| st.frames[idx].row.job != SIFT_JOB_NONE)
+        st.active_idx().is_some_and(|idx| st.frames[idx].row.job != SIFT_JOB_NONE)
     });
     if !ok {
         return;
     }
-    let goal = if total != 0 {
-        CBoundValue::known(total)
-    } else {
-        CBoundValue::unknown()
-    };
+    let goal = if total != 0 { CBoundValue::known(total) } else { CBoundValue::unknown() };
     transition_active(phase, goal);
     let seq = PROG.with(|c| {
         let st = c.borrow();
-        st.active_idx()
-            .map(|idx| st.frames[idx].row.phase_seq)
-            .unwrap_or(0)
+        st.active_idx().map(|idx| st.frames[idx].row.phase_seq).unwrap_or(0)
     });
     sift_r3_host_prog_gate_check_maint(seq);
 }
@@ -502,11 +481,7 @@ pub unsafe extern "C" fn sift_progress_build_phase(phase: *const c_char, total: 
         if let Some(k) = gate_key {
             sift_r3_host_prog_gate_check_build(k);
         }
-        let goal = if total != 0 {
-            CBoundValue::known(total)
-        } else {
-            CBoundValue::unknown()
-        };
+        let goal = if total != 0 { CBoundValue::known(total) } else { CBoundValue::unknown() };
         transition_active(phase, goal);
         if phase_str == "scan" {
             sift_r3_host_prog_gate_check_build(30);
@@ -548,11 +523,7 @@ pub extern "C" fn sift_progress_build_end() {
 }
 pub fn sift_progress_plan(workers: i32) -> CProgressHandle {
     if !sift_progress_in_build() {
-        return CProgressHandle {
-            generation: 0,
-            epoch: 0,
-            slot: -1,
-        };
+        return CProgressHandle { generation: 0, epoch: 0, slot: -1 };
     }
     let handle = PROG.with(|cell| {
         let mut st = cell.borrow_mut();

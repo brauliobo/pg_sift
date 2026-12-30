@@ -21,17 +21,11 @@ pub fn drop_index(node: *mut sift_abi::PgNode) -> Result<DropIndex, SiftError> {
         let rtype: c_int = rd_at(n, pg_layout().drop_type);
         let behav: c_int = rd_at(n, pg_layout().drop_behavior);
         let conc: bool = rd_at(n, pg_layout().drop_concurrent);
-        let len = if objects.is_null() {
-            0
-        } else {
-            rd_at::<c_int>(objects, pg_layout().list_length)
-        };
+        let len = if objects.is_null() { 0 } else { rd_at::<c_int>(objects, pg_layout().list_length) };
         output.concurrent = u64::from(conc);
         output.objects = objects;
-        output.eligible = u64::from(
-            rtype == pg_layout().object_index
-                && (!conc || (behav == pg_layout().drop_restrict && len == 1)),
-        );
+        output.eligible =
+            u64::from(rtype == pg_layout().object_index && (!conc || (behav == pg_layout().drop_restrict && len == 1)));
         Ok(output)
     }
 }
@@ -53,20 +47,12 @@ pub fn alter_command(node: *mut sift_abi::PgNode) -> Result<AlterCommand, SiftEr
         let st: c_int = rd_at(n, pg_layout().cmd_type);
         let nm: *const c_char = rd_at(n, pg_layout().cmd_name);
         let def: *mut sift_abi::PgList = rd_at(n, pg_layout().cmd_def);
-        let eff = if !nm.is_null() {
-            nm
-        } else {
-            default_table_access_method
-        };
-        output.is_sift =
-            u64::from(st == pg_layout().at_setaccessmethod && cstr_str(eff) == "sift_table");
+        let eff = if !nm.is_null() { nm } else { default_table_access_method };
+        output.is_sift = u64::from(st == pg_layout().at_setaccessmethod && cstr_str(eff) == "sift_table");
         output.definition = def;
         output.name = nm as *mut _;
-        output.partition = if st == pg_layout().at_attachpartition {
-            rd_at(def, pg_layout().partition_name)
-        } else {
-            ptr::null_mut()
-        };
+        output.partition =
+            if st == pg_layout().at_attachpartition { rd_at(def, pg_layout().partition_name) } else { ptr::null_mut() };
         let layout = pg_layout();
         output.kind = [
             layout.at_addcolumn,
@@ -161,8 +147,7 @@ pub fn schema_stmt(node: *mut sift_abi::PgNode) -> Result<SchemaStmt, SiftError>
         let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().schema_relation);
         output.inherit = u64::from(!rel.is_null() && rd_at::<bool>(rel, pg_layout().range_inh));
         output.relation = rel.cast();
-        output.is_table =
-            u64::from(rd_at::<c_int>(n, pg_layout().schema_type) == pg_layout().object_table);
+        output.is_table = u64::from(rd_at::<c_int>(n, pg_layout().schema_type) == pg_layout().object_table);
         Ok(output)
     }
 }
@@ -176,9 +161,7 @@ pub fn reindex_stmt(node: *mut sift_abi::PgNode) -> Result<ReindexStmt, SiftErro
         let mut output: ReindexStmt = Default::default();
         let n = node;
         output.params = rd_at(n, pg_layout().reindex_params);
-        output.other = u64::from(
-            rd_at::<c_int>(n, pg_layout().reindex_kind) != pg_layout().reindex_object_index,
-        );
+        output.other = u64::from(rd_at::<c_int>(n, pg_layout().reindex_kind) != pg_layout().reindex_object_index);
         Ok(output)
     }
 }
@@ -193,8 +176,7 @@ pub fn drop_stmt(node: *mut sift_abi::PgNode) -> Result<DropStmt, SiftError> {
         let n = node;
         let conc: bool = rd_at(n, pg_layout().drop_concurrent);
         output.immediate = u64::from(!conc);
-        output.is_index =
-            u64::from(conc && rd_at::<c_int>(n, pg_layout().drop_type) == pg_layout().object_index);
+        output.is_index = u64::from(conc && rd_at::<c_int>(n, pg_layout().drop_type) == pg_layout().object_index);
         Ok(output)
     }
 }
@@ -202,20 +184,12 @@ pub fn vacuum_options(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().vacuum_options) as u64) }
 }
 pub fn discard_all(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe {
-        Ok(u64::from(
-            rd_at::<c_int>(node, pg_layout().discard_target) == pg_layout().discard_all,
-        ))
-    }
+    unsafe { Ok(u64::from(rd_at::<c_int>(node, pg_layout().discard_target) == pg_layout().discard_all)) }
 }
 pub fn create_partition(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe {
         let pb: *mut c_void = rd_at(node, pg_layout().create_bound);
-        Ok(if pb.is_null() {
-            0
-        } else {
-            rd_at::<usize>(node, pg_layout().create_relation) as u64
-        })
+        Ok(if pb.is_null() { 0 } else { rd_at::<usize>(node, pg_layout().create_relation) as u64 })
     }
 }
 pub fn def_name(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -234,11 +208,9 @@ pub fn rename_index(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
                 return Ok(output);
             }
             let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().rename_relation);
-            crate::f2::pg::range_oid(rel.cast())
-                .map(|value| value as u64)
-                .map(|v| {
-                    output = v;
-                })
+            crate::f2::pg::range_oid(rel.cast()).map(|value| value as u64).map(|v| {
+                output = v;
+            })
         }?;
         Ok(output)
     }
@@ -257,12 +229,10 @@ pub fn index_flags(node: *mut sift_abi::PgNode) -> Result<IndexFlags, SiftError>
             let am: *mut c_void = rd_at(n, pg_layout().index_method);
             let conc = rd_at::<bool>(n, pg_layout().index_stmt_concurrent);
             let inh = rd_at::<bool>(rel, pg_layout().range_inh);
-            crate::f2::pg::index_am_oid(am.cast())
-                .map(|value| value as u64)
-                .map(|oid| {
-                    output.am = oid;
-                    output.flags = (if conc { 4 } else { 0 }) | (if inh { 8 } else { 0 });
-                })
+            crate::f2::pg::index_am_oid(am.cast()).map(|value| value as u64).map(|oid| {
+                output.am = oid;
+                output.flags = (if conc { 4 } else { 0 }) | (if inh { 8 } else { 0 });
+            })
         }?;
         Ok(output)
     }

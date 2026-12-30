@@ -1,13 +1,13 @@
 use crate::common::{sift_agg_json_text_unambiguous, sift_f2_agg_strip_relabel_node};
 use crate::consts::{
-    RELKIND_INDEX, RELKIND_RELATION, SIFT_AGG_JMEMBER_VATT, SIFT_DYNP_I64_EQ, SIFT_DYNP_I64_RANGE,
-    SIFT_DYNP_STR_EQ, TEXT_EQ_OP,
+    RELKIND_INDEX, RELKIND_RELATION, SIFT_AGG_JMEMBER_VATT, SIFT_DYNP_I64_EQ, SIFT_DYNP_I64_RANGE, SIFT_DYNP_STR_EQ,
+    TEXT_EQ_OP,
 };
 use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
-    expr, f2_attr_info, f2_op_strat, f2_palloc_in, f2_pstrdup, f2_type_oid, sift_f2as_comparable,
-    sift_f2as_detoast, sift_f2as_eval_const, sift_f2as_json_member, sift_f2as_member_col,
-    sift_f2as_node_info, sift_f2as_string_value, sift_f2as_type_oid,
+    expr, f2_attr_info, f2_op_strat, f2_palloc_in, f2_pstrdup, f2_type_oid, sift_f2as_comparable, sift_f2as_detoast,
+    sift_f2as_eval_const, sift_f2as_json_member, sift_f2as_member_col, sift_f2as_node_info, sift_f2as_string_value,
+    sift_f2as_type_oid,
 };
 use crate::source::qual_dim::sift_r3_rs_dyn_int_range;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -23,10 +23,7 @@ unsafe fn init_dyn_pred(dst: &mut CSiftDynPred, attno: i16, key: *const c_char) 
     dst.klen = unsafe { sift_pg_base::cstr::cstr_bytes(key) }.len() as u32;
 }
 #[inline]
-unsafe fn read_node_const(
-    node: *const sift_abi::PgNode,
-    err: &mut SiftErrBuf,
-) -> (SiftStatus, expr::F2AsNodeInfo) {
+unsafe fn read_node_const(node: *const sift_abi::PgNode, err: &mut SiftErrBuf) -> (SiftStatus, expr::F2AsNodeInfo) {
     unsafe { expr::read_node_info(node.cast_mut(), err) }
 }
 unsafe fn f2as_dyn_typeof_num(
@@ -69,10 +66,7 @@ unsafe fn f2as_dyn_typeof_num(
         if status != SiftStatus::Ok || ccr.kind != 4 || ccr.is_null || ccr.identifier != TEXTOID {
             return false;
         }
-        let mut dr = expr::F2AsDetoast {
-            datum: ccr.datum,
-            ..Default::default()
-        };
+        let mut dr = expr::F2AsDetoast { datum: ccr.datum, ..Default::default() };
         if sift_f2as_detoast(&mut dr, err) != SiftStatus::Ok || dr.length != 6 {
             return false;
         }
@@ -105,11 +99,7 @@ unsafe fn f2as_dyn_host_att(
 ) -> i16 {
     unsafe {
         let (status, vr) = read_node_const(doc.cast(), err);
-        if status != SiftStatus::Ok
-            || vr.identifier != SIFT_AGG_BQ_RELID
-            || vr.metadata != 0
-            || vr.attribute <= 0
-        {
+        if status != SiftStatus::Ok || vr.identifier != SIFT_AGG_BQ_RELID || vr.metadata != 0 || vr.attribute <= 0 {
             return 0;
         }
         let td = host_rf.descriptor;
@@ -121,11 +111,7 @@ unsafe fn f2as_dyn_host_att(
             for (i, &key) in indkeys.iter().enumerate() {
                 if i32::from(key) == vr.attribute {
                     let (_, ar) = f2_attr_info(td.cast(), i as c_int, err);
-                    return if !ar.dropped && ar.type_id == JSONBOID {
-                        (i + 1) as i16
-                    } else {
-                        0
-                    };
+                    return if !ar.dropped && ar.type_id == JSONBOID { (i + 1) as i16 } else { 0 };
                 }
             }
             return 0;
@@ -134,11 +120,7 @@ unsafe fn f2as_dyn_host_att(
             return 0;
         }
         let (_, ar) = f2_attr_info(td.cast(), vr.attribute - 1, err);
-        if !ar.dropped && ar.type_id == JSONBOID {
-            vr.attribute as i16
-        } else {
-            0
-        }
+        if !ar.dropped && ar.type_id == JSONBOID { vr.attribute as i16 } else { 0 }
     }
 }
 unsafe fn f2as_dyn_member_var(
@@ -165,11 +147,8 @@ unsafe fn f2as_dyn_member_var(
         {
             return false;
         }
-        let mut mr = expr::F2AsMemberCol {
-            column: vr.attribute,
-            spec: crate::common::host_arg(spec),
-            ..Default::default()
-        };
+        let mut mr =
+            expr::F2AsMemberCol { column: vr.attribute, spec: crate::common::host_arg(spec), ..Default::default() };
         if sift_f2as_member_col(&mut mr, err) != SiftStatus::Ok
             || sift_r3_pg_list_len(mr.path.cast()) != 1
             || mr.attribute <= 0
@@ -192,10 +171,8 @@ unsafe fn f2as_dyn_member_var(
         } else if !matches!(typid, INT8OID | INT4OID | INT2OID) {
             return false;
         }
-        let mut sv = expr::F2AsStringValue {
-            node: (sift_r3_pg_list_nth(mr.path.cast(), 0)).cast(),
-            ..Default::default()
-        };
+        let mut sv =
+            expr::F2AsStringValue { node: (sift_r3_pg_list_nth(mr.path.cast(), 0)).cast(), ..Default::default() };
         let _ = sift_f2as_string_value(&mut sv, err);
 
         *aout = mr.attribute as i16;
@@ -245,18 +222,8 @@ unsafe fn f2as_dyn_extract_int(
         if e.is_null() {
             return false;
         }
-        if f2as_dyn_member_var(
-            spec,
-            host_rf.descriptor.cast(),
-            e.cast(),
-            false,
-            aout,
-            kout,
-            lout,
-            err,
-        ) {
-            return gk.is_null()
-                || (CStr::from_ptr(gk).to_bytes() == sift_pg_base::cstr::cstr_bytes(*kout));
+        if f2as_dyn_member_var(spec, host_rf.descriptor.cast(), e.cast(), false, aout, kout, lout, err) {
+            return gk.is_null() || (CStr::from_ptr(gk).to_bytes() == sift_pg_base::cstr::cstr_bytes(*kout));
         }
         let (status, er) = read_node_const(e.cast(), err);
         if status != SiftStatus::Ok {
@@ -266,19 +233,14 @@ unsafe fn f2as_dyn_extract_int(
             if !matches!(er.identifier, INT8OID | INT4OID | INT2OID) {
                 return false;
             }
-            let mut jr = expr::F2AsJsonMember {
-                text_output: true,
-                expression: er.arguments.cast(),
-                ..Default::default()
-            };
+            let mut jr =
+                expr::F2AsJsonMember { text_output: true, expression: er.arguments.cast(), ..Default::default() };
             if sift_f2as_json_member(&mut jr, err) != SiftStatus::Ok || !jr.valid {
                 return false;
             }
             (er.identifier, jr.document, jr.key.cast())
         } else if er.kind == 2 {
-            if sift_r3_pg_list_len(er.arguments.cast()) != 1
-                || !matches!(er.metadata, INT8OID | INT4OID | INT2OID)
-            {
+            if sift_r3_pg_list_len(er.arguments.cast()) != 1 || !matches!(er.metadata, INT8OID | INT4OID | INT2OID) {
                 return false;
             }
             let mut jr = expr::F2AsJsonMember {
@@ -322,23 +284,10 @@ unsafe fn dyn_member_side(
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        if f2as_dyn_member_var(
-            spec,
-            td,
-            node.cast(),
-            true,
-            attno,
-            key,
-            ptr::null_mut(),
-            err,
-        ) {
+        if f2as_dyn_member_var(spec, td, node.cast(), true, attno, key, ptr::null_mut(), err) {
             return true;
         }
-        let mut jr = expr::F2AsJsonMember {
-            text_output: true,
-            expression: node.cast(),
-            ..Default::default()
-        };
+        let mut jr = expr::F2AsJsonMember { text_output: true, expression: node.cast(), ..Default::default() };
         if sift_f2as_json_member(&mut jr, err) == SiftStatus::Ok && jr.valid {
             *attno = f2as_dyn_host_att(hrf, jr.document, err);
             *key = jr.key.cast();
@@ -385,28 +334,19 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
         }
         let nq = sift_r3_pg_list_len(vqual.cast());
         let prune_n: c_int = (*agg_spec).vqual_prune_n;
-        let out = f2_palloc_in(
-            ptr::null_mut(),
-            nq.max(1) as usize * size_of::<CSiftDynPred>(),
-            true,
-            err,
-        )
-        .cast::<CSiftDynPred>();
+        let out = f2_palloc_in(ptr::null_mut(), nq.max(1) as usize * size_of::<CSiftDynPred>(), true, err)
+            .cast::<CSiftDynPred>();
         if crate::common::err_failed(err) {
             return ptr::null();
         }
         let mut nout = 0;
-        for (idx_u, cl) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).enumerate()
-        {
+        for (idx_u, cl) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).enumerate() {
             let idx = idx_u as c_int;
             if idx > prune_n {
                 break;
             }
             let (status, or) = expr::read_node_info(cl.cast(), err);
-            if status != SiftStatus::Ok
-                || or.kind != 1
-                || sift_r3_pg_list_len(or.arguments.cast()) != 2
-            {
+            if status != SiftStatus::Ok || or.kind != 1 || sift_r3_pg_list_len(or.arguments.cast()) != 2 {
                 continue;
             }
             let mut opno = or.identifier;
@@ -419,34 +359,14 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             let mut ltype = 0u32;
             let mut cg = false;
             if idx < prune_n && opno == TEXT_EQ_OP {
-                let mut tbr = expr::F2AsComparable {
-                    text: true,
-                    left: collid,
-                    ..Default::default()
-                };
+                let mut tbr = expr::F2AsComparable { text: true, left: collid, ..Default::default() };
                 let _ = sift_f2as_comparable(&mut tbr, err);
                 if tbr.valid {
                     let mut cnode = rhs;
-                    let mut m = dyn_member_side(
-                        spec,
-                        td.cast(),
-                        &hrf,
-                        lhs.cast(),
-                        &mut attno,
-                        &mut key,
-                        err,
-                    );
+                    let mut m = dyn_member_side(spec, td.cast(), &hrf, lhs.cast(), &mut attno, &mut key, err);
                     if !m {
                         cnode = lhs;
-                        m = dyn_member_side(
-                            spec,
-                            td.cast(),
-                            &hrf,
-                            rhs.cast(),
-                            &mut attno,
-                            &mut key,
-                            err,
-                        );
+                        m = dyn_member_side(spec, td.cast(), &hrf, rhs.cast(), &mut attno, &mut key, err);
                     }
                     if m {
                         let expr_type = f2_type_oid(1, 0, cnode, err);
@@ -460,28 +380,19 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                             && ev.valid
                             && !ev.is_null
                         {
-                            let mut dr = expr::F2AsDetoast {
-                                datum: ev.datum,
-                                ..Default::default()
-                            };
+                            let mut dr = expr::F2AsDetoast { datum: ev.datum, ..Default::default() };
                             if sift_f2as_detoast(&mut dr, err) != SiftStatus::Ok {
                                 return ptr::null();
                             }
                             let sl = dr.length;
-                            let cp = f2_palloc_in(ptr::null_mut(), sl as usize + 1, false, err)
-                                .cast::<u8>();
-                            let kdup_p =
-                                f2_pstrdup(ptr::null_mut(), crate::common::host_arg(key), err);
+                            let cp = f2_palloc_in(ptr::null_mut(), sl as usize + 1, false, err).cast::<u8>();
+                            let kdup_p = f2_pstrdup(ptr::null_mut(), crate::common::host_arg(key), err);
                             if crate::common::err_failed(err) {
                                 return ptr::null();
                             }
                             {
                                 if sl > 0 {
-                                    sift_pg_base::guard::copy_opt(
-                                        dr.bytes.cast::<u8>(),
-                                        cp,
-                                        sl as usize,
-                                    );
+                                    sift_pg_base::guard::copy_opt(dr.bytes.cast::<u8>(), cp, sl as usize);
                                 }
                                 *cp.add(sl as usize) = 0;
                                 let dst = &mut *out.add(nout as usize);
@@ -497,19 +408,11 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     }
                 }
             }
-            if !{
-                f2as_dyn_extract_int(
-                    spec, &hrf, lhs, &mut attno, &mut key, &mut ltype, &mut cg, err,
-                )
-            } {
+            if !{ f2as_dyn_extract_int(spec, &hrf, lhs, &mut attno, &mut key, &mut ltype, &mut cg, err) } {
                 let cm_oid = f2_type_oid(2, opno, ptr::null_mut(), err);
                 opno = cm_oid;
                 if opno == 0
-                    || !{
-                        f2as_dyn_extract_int(
-                            spec, &hrf, rhs, &mut attno, &mut key, &mut ltype, &mut cg, err,
-                        )
-                    }
+                    || !{ f2as_dyn_extract_int(spec, &hrf, rhs, &mut attno, &mut key, &mut ltype, &mut cg, err) }
                 {
                     continue;
                 }
@@ -517,28 +420,15 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             }
             let expr_type = f2_type_oid(1, 0, rhs, err);
             let rt = expr_type;
-            let mut ipr = expr::F2AsComparable {
-                text: false,
-                left: ltype,
-                right: rt,
-                ..Default::default()
-            };
+            let mut ipr = expr::F2AsComparable { text: false, left: ltype, right: rt, ..Default::default() };
             let _ = sift_f2as_comparable(&mut ipr, err);
             let mut ev = expr::F2AsEvalConst {
                 spec: crate::common::host_arg(spec),
                 expression: rhs.cast(),
                 ..Default::default()
             };
-            if ipr.valid
-                && sift_f2as_eval_const(&mut ev, err) == SiftStatus::Ok
-                && ev.valid
-                && !ev.is_null
-            {
-                let mut ocr = expr::F2AsTypeOid {
-                    kind: 7,
-                    oid: ltype,
-                    ..Default::default()
-                };
+            if ipr.valid && sift_f2as_eval_const(&mut ev, err) == SiftStatus::Ok && ev.valid && !ev.is_null {
+                let mut ocr = expr::F2AsTypeOid { kind: 7, oid: ltype, ..Default::default() };
                 let _ = sift_f2as_type_oid(&mut ocr, err);
                 ocr.kind = 5; // get_opclass_family
                 ocr.oid = ocr.result;
@@ -558,8 +448,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     for gc in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()) {
                         let mut gk = ptr::null();
                         if f2as_dyn_typeof_num(gc.cast(), attno, &mut gk, err)
-                            && (sift_pg_base::cstr::cstr_bytes(gk)
-                                == sift_pg_base::cstr::cstr_bytes(key))
+                            && (sift_pg_base::cstr::cstr_bytes(gk) == sift_pg_base::cstr::cstr_bytes(key))
                         {
                             guarded = true;
                             break;
@@ -574,11 +463,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     let dst = &mut *out.add(nout as usize);
                     init_dyn_pred(dst, attno, kdup_p.cast());
                     dst.guarded_num = guarded;
-                    dst.kind = if is_eq {
-                        SIFT_DYNP_I64_EQ
-                    } else {
-                        SIFT_DYNP_I64_RANGE
-                    };
+                    dst.kind = if is_eq { SIFT_DYNP_I64_EQ } else { SIFT_DYNP_I64_RANGE };
                     dst.lo = lo;
                     dst.hi = hi;
                 }

@@ -1,10 +1,8 @@
 use crate::hooks::{
     host_check_interrupts_try as sift_maint_host_check_interrupts_try,
-    host_claim_wait_try as sift_maint_host_claim_wait_try,
-    host_merge_next_try as sift_maint_host_merge_next_try, host_now_us as sift_maint_host_now_us,
-    host_schedule_f1_retry_try as sift_maint_host_schedule_f1_retry_try,
-    host_vac_budget_try as sift_maint_host_vac_budget_try,
-    host_vac_ops_flags as sift_maint_host_vac_ops_flags,
+    host_claim_wait_try as sift_maint_host_claim_wait_try, host_merge_next_try as sift_maint_host_merge_next_try,
+    host_now_us as sift_maint_host_now_us, host_schedule_f1_retry_try as sift_maint_host_schedule_f1_retry_try,
+    host_vac_budget_try as sift_maint_host_vac_budget_try, host_vac_ops_flags as sift_maint_host_vac_ops_flags,
     host_vac_say_deferred_try as sift_maint_host_vac_say_deferred_try,
     host_worker_ok_try as sift_maint_host_worker_ok_try,
 };
@@ -20,9 +18,8 @@ use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_abi::engine::SIFT_GOAL_VACUUM;
 use sift_maint::orch::{
-    EvalLauncherRoundArgs, LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction,
-    count_sealed_kinds, eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer,
-    room_segments_threshold,
+    EvalLauncherRoundArgs, LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds,
+    eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer, room_segments_threshold,
 };
 use sift_maint::types::MaintMode;
 use sift_pg_base::abi::engine::CSiftSegEntry;
@@ -39,11 +36,7 @@ pub unsafe fn sift_rs_mops_f1_step(
     unsafe {
         let began = sift_maint_host_now_us();
         let snap = read_dir_snap_info(index)?;
-        let backoff_active = if snap.nsealed > 0 {
-            snap.in_p0
-        } else {
-            snap.in_bo
-        };
+        let backoff_active = if snap.nsealed > 0 { snap.in_p0 } else { snap.in_bo };
         if f1_step_should_defer(snap.flags, backoff_active) {
             host_result!(sift_maint_host_schedule_f1_retry_try(index, snap.retry_at))?;
             if let Some(o) = out.as_mut() {
@@ -54,11 +47,7 @@ pub unsafe fn sift_rs_mops_f1_step(
         let mut promoted = 0;
         sift_rs_mops_promote(ops, index, false, 1, errctx_buf, &mut promoted)?;
         if promoted > 0 {
-            sift_pg_base::host_result!(sift_maint_host_worker_ok_try(
-                index,
-                SIFT_JOB_PROMOTE,
-                began
-            ))?;
+            sift_pg_base::host_result!(sift_maint_host_worker_ok_try(index, SIFT_JOB_PROMOTE, began))?;
             if let Some(o) = out.as_mut() {
                 *o = SIFT_MSTEP_MORE;
             }
@@ -87,25 +76,14 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let start = maint_written_bytes();
-        let limit = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_maint_host_vac_budget_try(output, eb)
-        })?;
+        let limit = sift_pg_base::guard::host_out(0u64, |output, eb| sift_maint_host_vac_budget_try(output, eb))?;
         let (mut to_fixed, mut has_budget) = (false, false);
         sift_maint_host_vac_ops_flags(ops, &mut to_fixed, &mut has_budget);
         let mut deferred = false;
         loop {
             let mut busy = 0u64;
             let r = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
-                sift_maint_host_merge_next_try(
-                    ops,
-                    index,
-                    false,
-                    SIFT_GOAL_VACUUM,
-                    false,
-                    &mut busy,
-                    output,
-                    eb,
-                )
+                sift_maint_host_merge_next_try(ops, index, false, SIFT_GOAL_VACUUM, false, &mut busy, output, eb)
             })?;
             host_result!(sift_maint_host_check_interrupts_try())?;
             let written = maint_written_bytes().saturating_sub(start);
@@ -163,8 +141,7 @@ pub fn sift_rs_sched_effective_cap(
     other_bgworkers: c_int,
     legacy_workers: c_int,
 ) -> c_int {
-    let cap =
-        crate::hooks::sift_maint_effective_max(configured, max_worker_processes, other_bgworkers);
+    let cap = crate::hooks::sift_maint_effective_max(configured, max_worker_processes, other_bgworkers);
     MaintServerCfg::clamp_legacy_cap(cap, configured, legacy_workers)
 }
 #[derive(Debug)]
@@ -222,11 +199,7 @@ pub unsafe fn sift_rs_sched_launcher_action(
         }
     }
 }
-pub fn sift_rs_sched_should_dispatch_enq(
-    mode: c_int,
-    coalesced: bool,
-    session_bumped: bool,
-) -> bool {
+pub fn sift_rs_sched_should_dispatch_enq(mode: c_int, coalesced: bool, session_bumped: bool) -> bool {
     let m = match mode {
         1 => MaintMode::Local,
         2 => MaintMode::Dynamic,

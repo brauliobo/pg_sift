@@ -2,8 +2,8 @@ use super::bind::{cal_value_inner, vqual_cell_verdict};
 use super::*;
 use crate::common::{host_alloc_in, host_realloc_ptr};
 use crate::preagg::elem::{
-    CSiftPreaggGranPrefix, CSiftPreaggPredBind, cell_preds_pass_inner, dim_passes_inner,
-    sift_agg_preagg_find_dim, sift_agg_preagg_range_match_month,
+    CSiftPreaggGranPrefix, CSiftPreaggPredBind, cell_preds_pass_inner, dim_passes_inner, sift_agg_preagg_find_dim,
+    sift_agg_preagg_range_match_month,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
@@ -13,12 +13,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
-fn vq_pred_col_ok(
-    o: &CSiftF2GranOffer,
-    pbind: &CSiftPreaggPredBind,
-    dim: c_int,
-    col: c_int,
-) -> bool {
+fn vq_pred_col_ok(o: &CSiftF2GranOffer, pbind: &CSiftPreaggPredBind, dim: c_int, col: c_int) -> bool {
     unsafe {
         let phys = o.offer_leaf(col);
         if dim < 0 || phys < 0 {
@@ -36,11 +31,7 @@ fn vq_pred_col_ok(
         true
     }
 }
-fn vq_preds_ok(
-    o: &CSiftF2GranOffer,
-    pbind: &CSiftPreaggPredBind,
-    eb: &CSiftPreaggElemBind,
-) -> bool {
+fn vq_preds_ok(o: &CSiftF2GranOffer, pbind: &CSiftPreaggPredBind, eb: &CSiftPreaggElemBind) -> bool {
     unsafe {
         if eb.vq.is_null() {
             return true;
@@ -111,11 +102,7 @@ pub unsafe fn sift_agg_preagg_elem_post_vis_ok(
                         ebr.vq_zones = sift_agg_preagg_read_zones(o, pcx, vqr.leaf);
                         ebr.vq_zones_done = true;
                     }
-                    let zp = if ebr.vq_zones.is_null() {
-                        ptr::null()
-                    } else {
-                        ebr.vq_zones.add(or.g as usize)
-                    };
+                    let zp = if ebr.vq_zones.is_null() { ptr::null() } else { ebr.vq_zones.add(or.g as usize) };
                     let nrows = crate::abi_readers::gd_nrows(or.gd.cast()) as u16;
                     let zv = sift_agg_preagg_vqual_zone(ebr.vq, zp, nrows, exc);
                     if zv == ZoneVerdict::ZNone {
@@ -134,8 +121,7 @@ pub unsafe fn sift_agg_preagg_elem_post_vis_ok(
         if !vq_preds_ok(or, pbr, ebr) {
             return false;
         }
-        if !sift_agg_preagg_elem_cal_ok(o, pcx, month_leaf, pbind, eb, has_const_month, const_month)
-        {
+        if !sift_agg_preagg_elem_cal_ok(o, pcx, month_leaf, pbind, eb, has_const_month, const_month) {
             return false;
         }
         if !rdim.is_null() {
@@ -187,11 +173,7 @@ pub unsafe fn sift_agg_preagg_add_filter_dim(
         true
     }
 }
-pub unsafe fn sift_agg_preagg_dim_keys_ok(
-    dim: *const c_void,
-    fslots: *const c_int,
-    slot: c_int,
-) -> bool {
+pub unsafe fn sift_agg_preagg_dim_keys_ok(dim: *const c_void, fslots: *const c_int, slot: c_int) -> bool {
     if dim.is_null() || fslots.is_null() {
         return false;
     }
@@ -215,9 +197,7 @@ pub unsafe fn sift_agg_preagg_dim_filter_ok(
         for k in 0..npred.max(0) as usize {
             let pk = preds.add(k);
             let pr = &*pk;
-            if pr.col == raw_leaf
-                && (pr.op == SIFT_COL_CMP_IN || (allow_eq && pr.op == SIFT_COL_CMP_EQ))
-            {
+            if pr.col == raw_leaf && (pr.op == SIFT_COL_CMP_IN || (allow_eq && pr.op == SIFT_COL_CMP_EQ)) {
                 if sift_f2_unnest_in_dim_keys(pk.cast(), dim) {
                     return true;
                 }
@@ -243,11 +223,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_fdims(
         for i in 0..nfdims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize {
             let raw_leaf = (*fdims.add(i)).raw_leaf;
             let phys = or.offer_leaf(raw_leaf);
-            let fd = if phys >= 0 {
-                sift_agg_preagg_find_dim(cd, phys)
-            } else {
-                -1
-            };
+            let fd = if phys >= 0 { sift_agg_preagg_find_dim(cd, phys) } else { -1 };
             if fd < 0 {
                 return false;
             }
@@ -272,11 +248,7 @@ unsafe fn elem_cell_vq_passes(
             for k in 0..(nexcl as usize).min(SIFT_PREAGG_VQUAL_MAX_SPANS) {
                 let d = ebr.excl_dim[k];
                 if d >= 0 {
-                    let ps = if ebr.excl_psets.is_null() {
-                        ptr::null_mut()
-                    } else {
-                        ebr.excl_psets.add(k)
-                    };
+                    let ps = if ebr.excl_psets.is_null() { ptr::null_mut() } else { ebr.excl_psets.add(k) };
                     if !dim_passes_inner(cd, dicts, grp, d, &vqr.excl[k], ps) {
                         return false;
                     }
@@ -287,13 +259,8 @@ unsafe fn elem_cell_vq_passes(
         if ndpred > 0 {
             let mut_eb = &mut *eb.cast_mut();
             if mut_eb.dpred_masks.is_null() {
-                mut_eb.dpred_masks = host_alloc_in(
-                    ptr::null_mut(),
-                    ndpred * size_of::<CSiftPreaggDictMask>(),
-                    8,
-                    true,
-                )
-                .cast::<CSiftPreaggDictMask>();
+                mut_eb.dpred_masks = host_alloc_in(ptr::null_mut(), ndpred * size_of::<CSiftPreaggDictMask>(), 8, true)
+                    .cast::<CSiftPreaggDictMask>();
                 if mut_eb.dpred_masks.is_null() {
                     return false;
                 }
@@ -379,15 +346,12 @@ pub(crate) unsafe fn elem_cell_passes_inner(
                     return false;
                 }
                 let fdim = (*ebr.fdims.add(i)).dim;
-                if fdim.is_null()
-                    || !crate::abi_readers::star_dim_has(fdim.cast(), gr.keys[fd as usize])
-                {
+                if fdim.is_null() || !crate::abi_readers::star_dim_has(fdim.cast(), gr.keys[fd as usize]) {
                     return false;
                 }
             }
         }
-        if npred > 0 && !cell_preds_pass_inner(o, preds, npred, cd, dicts, grp, ebr.pred_dim, psets)
-        {
+        if npred > 0 && !cell_preds_pass_inner(o, preds, npred, cd, dicts, grp, ebr.pred_dim, psets) {
             return false;
         }
         if !ebr.vq.is_null() {
@@ -446,9 +410,7 @@ pub unsafe fn sift_agg_preagg_elem_verify_cells(
             }
             let gr = &*grp;
             if use_vq_cells && !ebr.vq.is_null() {
-                if ebr.vq_month_dim < 0
-                    || ((gr.dim_null_mask >> (ebr.vq_month_dim as u32)) & 1) != 0
-                {
+                if ebr.vq_month_dim < 0 || ((gr.dim_null_mask >> (ebr.vq_month_dim as u32)) & 1) != 0 {
                     continue;
                 }
                 let mv = vqual_cell_verdict(&*ebr.vq, cdr, gr, ebr.vq_month_dim);
@@ -459,18 +421,11 @@ pub unsafe fn sift_agg_preagg_elem_verify_cells(
                     continue;
                 }
             }
-            if check_month_tz
-                && ebr.month_key_dim >= 0
-                && ((gr.dim_null_mask >> (ebr.month_key_dim as u32)) & 1) == 0
-            {
+            if check_month_tz && ebr.month_key_dim >= 0 && ((gr.dim_null_mask >> (ebr.month_key_dim as u32)) & 1) == 0 {
                 let cal_key = gr.keys[ebr.month_key_dim as usize];
                 if last_ok_cal_key != Some(cal_key) {
                     let mut dummy = 0i64;
-                    let date_src = if ebr.cal_stride != 0 {
-                        ebr.cal_date_source
-                    } else {
-                        true
-                    };
+                    let date_src = if ebr.cal_stride != 0 { ebr.cal_date_source } else { true };
                     if !cal_value_inner(
                         cd,
                         grp,
@@ -490,12 +445,7 @@ pub unsafe fn sift_agg_preagg_elem_verify_cells(
         true
     }
 }
-pub unsafe fn sift_agg_preagg_dist_dvals_grow(
-    cx: *mut HostMemCtx,
-    dvals: *mut *mut i64,
-    cap: *mut u32,
-    need: u32,
-) {
+pub unsafe fn sift_agg_preagg_dist_dvals_grow(cx: *mut HostMemCtx, dvals: *mut *mut i64, cap: *mut u32, need: u32) {
     unsafe {
         if dvals.is_null() || cap.is_null() {
             return;
@@ -535,25 +485,11 @@ pub unsafe fn sift_agg_preagg_month_vec_put(
                 return;
             }
             let (ebr, gr) = (&*eb, &*grp);
-            if ebr.month_key_dim < 0 || ((gr.dim_null_mask >> (ebr.month_key_dim as u32)) & 1) != 0
-            {
+            if ebr.month_key_dim < 0 || ((gr.dim_null_mask >> (ebr.month_key_dim as u32)) & 1) != 0 {
                 return;
             }
-            let date_src = if ebr.cal_stride != 0 {
-                ebr.cal_date_source
-            } else {
-                true
-            };
-            if !cal_value_inner(
-                cd,
-                grp,
-                ebr.month_key_dim,
-                ebr.cal_stride,
-                ebr.cal_typid,
-                date_src,
-                false,
-                &mut val,
-            ) {
+            let date_src = if ebr.cal_stride != 0 { ebr.cal_date_source } else { true };
+            if !cal_value_inner(cd, grp, ebr.month_key_dim, ebr.cal_stride, ebr.cal_typid, date_src, false, &mut val) {
                 return;
             }
         }
@@ -566,24 +502,18 @@ pub unsafe fn sift_agg_preagg_month_vec_put(
         *valid.add(idx >> 6) |= 1u64 << (idx & 63);
     }
 }
-pub unsafe fn sift_agg_preagg_pred_bind_alloc(
-    pbind: *mut CSiftPreaggPredBind,
-    npred: c_int,
-    zones: bool,
-) {
+pub unsafe fn sift_agg_preagg_pred_bind_alloc(pbind: *mut CSiftPreaggPredBind, npred: c_int, zones: bool) {
     unsafe {
         if pbind.is_null() {
             return;
         }
         let pbr = &mut *pbind;
         let n = npred.max(1) as usize;
-        pbr.pred_nf_dim =
-            host_alloc_in(ptr::null_mut(), n * size_of::<c_int>(), 4, false).cast::<c_int>();
+        pbr.pred_nf_dim = host_alloc_in(ptr::null_mut(), n * size_of::<c_int>(), 4, false).cast::<c_int>();
         pbr.pred_nf_want = host_alloc_in(ptr::null_mut(), n, 1, false).cast::<u8>();
         if zones {
             pbr.pred_zones =
-                host_alloc_in(ptr::null_mut(), n * size_of::<*const SiftZone>(), 8, true)
-                    .cast::<*const SiftZone>();
+                host_alloc_in(ptr::null_mut(), n * size_of::<*const SiftZone>(), 8, true).cast::<*const SiftZone>();
             pbr.pred_zones_done = host_alloc_in(ptr::null_mut(), n, 1, true).cast::<bool>();
         }
     }

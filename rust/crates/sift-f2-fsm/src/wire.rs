@@ -94,21 +94,16 @@ pub const SIFT_FSM_STAMP_OFF: usize = SIFT_PAGE_PAYLOAD - 8;
 pub const SIFT_FSM_ROOT_V2_OFF: usize = SIFT_FSM_STAMP_OFF - SIFT_FSM_ROOT_V2_SIZE;
 pub const SIFT_FSM_STRUCT_OFF: usize = SIFT_FSM_ROOT_V2_OFF - SIFT_FSM_STRUCT_QUEUE_SIZE;
 pub const SIFT_FSM_STRUCT_FENCE_OFF: usize = SIFT_FSM_STRUCT_OFF - SIFT_FSM_STRUCT_FENCE_BYTES;
-pub const SIFT_FSM_ROOT_SLABS_V3: usize =
-    (SIFT_FSM_STRUCT_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / SIFT_FSM_SLAB_SIZE;
-pub const SIFT_FSM_ROOT_SLABS: usize =
-    (SIFT_FSM_STRUCT_FENCE_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / SIFT_FSM_SLAB_SIZE;
+pub const SIFT_FSM_ROOT_SLABS_V3: usize = (SIFT_FSM_STRUCT_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / SIFT_FSM_SLAB_SIZE;
+pub const SIFT_FSM_ROOT_SLABS: usize = (SIFT_FSM_STRUCT_FENCE_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / SIFT_FSM_SLAB_SIZE;
 
 pub(crate) const SIFT_FSM_CHAIN_HDR_SIZE: usize = 16;
-pub(crate) const SIFT_FSM_CHAIN_SLAB_ARRAY_OFF: usize =
-    SIFT_FSM_CHAIN_HDR_SIZE + SIFT_FSM_SLAB_TABLE_HDR_SIZE;
-pub const SIFT_FSM_CHAIN_SLABS: usize =
-    (SIFT_PAGE_PAYLOAD - SIFT_FSM_CHAIN_SLAB_ARRAY_OFF) / SIFT_FSM_SLAB_SIZE;
+pub(crate) const SIFT_FSM_CHAIN_SLAB_ARRAY_OFF: usize = SIFT_FSM_CHAIN_HDR_SIZE + SIFT_FSM_SLAB_TABLE_HDR_SIZE;
+pub const SIFT_FSM_CHAIN_SLABS: usize = (SIFT_PAGE_PAYLOAD - SIFT_FSM_CHAIN_SLAB_ARRAY_OFF) / SIFT_FSM_SLAB_SIZE;
 
 pub(crate) const SIFT_FSM_EXTENT_SIZE: usize = 16;
 pub(crate) const SIFT_FSM_PAGE_HDR_SIZE: usize = 24;
-pub const SIFT_FSM_PAGE_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - SIFT_FSM_PAGE_HDR_SIZE) / SIFT_FSM_EXTENT_SIZE;
+pub const SIFT_FSM_PAGE_CAP: usize = (SIFT_PAGE_PAYLOAD - SIFT_FSM_PAGE_HDR_SIZE) / SIFT_FSM_EXTENT_SIZE;
 pub const SIFT_FSM_QUEUE_CAP: usize = SIFT_FSM_PAGE_CAP - 3;
 pub(crate) const SIFT_QUEUE_DIRECTORY_SIZE: usize = 40;
 
@@ -143,9 +138,7 @@ pub const fn class_floor(nblocks: u64) -> usize {
 /// Smallest size class `c` whose block count `>= nblocks`, or `Err(Limit)`.
 pub(crate) fn class_ceil(nblocks: u32) -> Result<usize, SiftError> {
     if nblocks == 0 {
-        return Err(SiftError::invalid(
-            "extent allocation size must be non-zero",
-        ));
+        return Err(SiftError::invalid("extent allocation size must be non-zero"));
     }
     for c in 0..SIFT_FSM_NCLASSES {
         if nblocks <= class_blocks(c) {
@@ -153,9 +146,7 @@ pub(crate) fn class_ceil(nblocks: u32) -> Result<usize, SiftError> {
         }
     }
     Err(SiftError::limit(
-        format!(
-            "sift: an extent of {nblocks} blocks is more than the {SIFT_FSM_MAX_EXTENT} of the largest size class"
-        ),
+        format!("sift: an extent of {nblocks} blocks is more than the {SIFT_FSM_MAX_EXTENT} of the largest size class"),
         "Ask for several extents (alloc_stream).",
     ))
 }
@@ -403,11 +394,7 @@ pub struct SiftFsmExtent {
 impl SiftFsmExtent {
     #[inline]
     pub const fn new(start: u32, nblocks: u32, fence: u64) -> Self {
-        Self {
-            start,
-            nblocks,
-            fence,
-        }
+        Self { start, nblocks, fence }
     }
 }
 
@@ -494,20 +481,12 @@ sift_f2_wire::impl_seq_wire_codec!(
 impl SiftFsmPageHeader {
     #[inline]
     pub(crate) const fn struct_head(&self) -> u32 {
-        if self.size_class == SIFT_FSM_CLASS_STRUCT_Q {
-            self.pad
-        } else {
-            0
-        }
+        if self.size_class == SIFT_FSM_CLASS_STRUCT_Q { self.pad } else { 0 }
     }
 
     #[inline]
     pub(crate) const fn list_bytes(&self) -> usize {
-        let dir_bytes = if (self.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 {
-            SIFT_QUEUE_DIRECTORY_SIZE
-        } else {
-            0
-        };
+        let dir_bytes = if (self.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 { SIFT_QUEUE_DIRECTORY_SIZE } else { 0 };
         SIFT_FSM_PAGE_HDR_SIZE
             + ((self.struct_head() as usize) + (self.nentries as usize)) * SIFT_FSM_EXTENT_SIZE
             + dir_bytes
@@ -537,10 +516,8 @@ sift_f2_wire::impl_seq_wire_codec!(
 pub(crate) fn validate_slab_bounds(slab: &SiftFsmSlab) -> Result<(), SiftError> {
     let end = u64::from(slab.start) + u64::from(slab.nblocks);
     if slab.nblocks == 0 || slab.nblocks > SIFT_FSM_META_SLAB || end > u64::from(u32::MAX) {
-        return Err(
-            SiftError::corrupt_index("Metadata slab descriptor has invalid bounds.")
-                .with_detail(format!("start={} nblocks={}", slab.start, slab.nblocks)),
-        );
+        return Err(SiftError::corrupt_index("Metadata slab descriptor has invalid bounds.")
+            .with_detail(format!("start={} nblocks={}", slab.start, slab.nblocks)));
     }
     Ok(())
 }

@@ -1,8 +1,8 @@
 use super::hooks_exec::{sift_rs_f2b_mm_key_append, sift_rs_f2b_mm_raw_add_granule};
 use super::map_cells::{CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_rt::{
-    finalize_pick, for_each_map_granule, map_phys_of, phys_direct_triple, put_key_to_sink,
-    scan_map_granules, sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort,
+    finalize_pick, for_each_map_granule, map_phys_of, phys_direct_triple, put_key_to_sink, scan_map_granules,
+    sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort,
 };
 use super::scan_rt::sift_f2b_hook_cursor_part_run;
 use crate::c::sift_host_free;
@@ -10,10 +10,9 @@ use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_map_selected;
 use crate::scope::store::cfg::structs::{
-    CBuildSharedCodecs, CF2Store, CGranuleView, CScopeMapMeasures, sift_pg_granule_ints,
-    sift_pg_granule_read_open, sift_pg_granule_str_codes, sift_pg_granule_strs,
-    sift_pg_mm_sort_finish_all, sift_pg_part_dict_load, sift_pg_preagg_part_open,
-    sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
+    CBuildSharedCodecs, CF2Store, CGranuleView, CScopeMapMeasures, sift_pg_granule_ints, sift_pg_granule_read_open,
+    sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_mm_sort_finish_all, sift_pg_part_dict_load,
+    sift_pg_preagg_part_open, sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
 };
 use crate::scope::store::delta::api::sift_f2s_map_accum_cells;
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
@@ -74,13 +73,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     let mut mc = [0u64; SIFT_SCOPE_MEAS_CAP];
                     let mut mn = 0u32;
                     ok = scan_map_granules(p_ptr, s_ptr, part_ptr, ppp, k, |ks| {
-                        sift_rs_f2b_mm_raw_add_granule(
-                            mk.as_mut_ptr(),
-                            ml.as_mut_ptr(),
-                            mc.as_mut_ptr(),
-                            &mut mn,
-                            &ks,
-                        )
+                        sift_rs_f2b_mm_raw_add_granule(mk.as_mut_ptr(), ml.as_mut_ptr(), mc.as_mut_ptr(), &mut mn, &ks)
                     })?;
                     for i in 0..(mn as usize) {
                         if !ok {
@@ -119,14 +112,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 }
             }
             let mut cov = if cb >= 0 {
-                sift_f2s_map_accum_cells(
-                    p.rel,
-                    pp_ptr.cast(),
-                    cb,
-                    d.n,
-                    cnts.as_mut_ptr(),
-                    &mut inex,
-                )
+                sift_f2s_map_accum_cells(p.rel, pp_ptr.cast(), cb, d.n, cnts.as_mut_ptr(), &mut inex)
             } else {
                 false
             };
@@ -144,14 +130,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     |g, want| {
                         let mut gd = CSiftGranuleDesc::default();
                         let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-                        sift_pg_granule_read_open(
-                            p.rel,
-                            part_ptr,
-                            g,
-                            want.as_ptr(),
-                            &mut gd,
-                            &mut gv,
-                        )?;
+                        sift_pg_granule_read_open(p.rel, part_ptr, g, want.as_ptr(), &mut gd, &mut gv)?;
                         let nr = usize::from(gd.nrows);
                         let mut ln = vec![0i64; nr.max(1)];
                         let mut lnl = vec![false; nr.max(1)];
@@ -160,15 +139,9 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                         if ne > 0 {
                             let mut cds = vec![0u32; ne as usize];
                             let mut kn = vec![false; ne as usize];
-                            let mut gdct: CSiftGranuleDict =
-                                sift_pg_base::zero::FromZeros::new_zeroed();
-                            let got_codes = sift_pg_granule_str_codes(
-                                &gv,
-                                k,
-                                cds.as_mut_ptr(),
-                                kn.as_mut_ptr(),
-                                &mut gdct,
-                            )?;
+                            let mut gdct: CSiftGranuleDict = sift_pg_base::zero::FromZeros::new_zeroed();
+                            let got_codes =
+                                sift_pg_granule_str_codes(&gv, k, cds.as_mut_ptr(), kn.as_mut_ptr(), &mut gdct)?;
                             if !got_codes || !gdct.part {
                                 return Ok(false);
                             }
@@ -218,16 +191,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_pick(
     let mut n = 0u32;
     unsafe { sift_pg_mm_sort_finish_all(sort, &mut im, &mut ic, &mut n) }?;
     unsafe {
-        finalize_pick(
-            im,
-            ic,
-            n,
-            ptr::null(),
-            0,
-            st_ptr,
-            c_ptr.cast(),
-            ms_ptr.cast(),
-        );
+        finalize_pick(im, ic, n, ptr::null(), 0, st_ptr, c_ptr.cast(), ms_ptr.cast());
         sift_host_free(ic);
         sift_host_free(im);
     }
@@ -281,29 +245,19 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
             if (*cd.dicts.add(key as usize)).is_null() {
                 continue;
             }
-            for (x, &freq) in opt_slice(kc.dict_freq, kc.dict_n as usize)
-                .iter()
-                .enumerate()
-            {
+            for (x, &freq) in opt_slice(kc.dict_freq, kc.dict_n as usize).iter().enumerate() {
                 if freq == 0 {
                     continue;
                 }
                 let (dlen, dstr) = (*kc.dict_len.add(x), *kc.dict_str.add(x));
-                if dlen == 0
-                    || (dlen as usize) >= SIFT_SCOPE_MAP_KEY_BYTES
-                    || !sift_pg_utf8_valid(dstr, dlen)
-                {
+                if dlen == 0 || (dlen as usize) >= SIFT_SCOPE_MAP_KEY_BYTES || !sift_pg_utf8_valid(dstr, dlen) {
                     pre.push(v as u16);
                     continue;
                 }
                 let mut ent: CSiftScopeMapMeasure = sift_pg_base::zero::FromZeros::new_zeroed();
                 ent.val_leaf = v as u16;
                 ent.key_leaf = key as u16;
-                sift_pg_base::guard::copy_opt(
-                    dstr.cast::<u8>(),
-                    ent.key.as_mut_ptr(),
-                    dlen as usize,
-                );
+                sift_pg_base::guard::copy_opt(dstr.cast::<u8>(), ent.key.as_mut_ptr(), dlen as usize);
                 im.push(ent);
                 ic.push(freq);
             }
@@ -342,12 +296,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
         let s_ptr = unsafe { (*p_ptr).s }.cast();
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) };
         let rs = unsafe {
-            sift_f2b_hook_mm_count(
-                p_ptr,
-                s_ptr,
-                Some(crate::scope::store::cfg::api::sift_f2s_maps_sort_put),
-                sort,
-            )
+            sift_f2b_hook_mm_count(p_ptr, s_ptr, Some(crate::scope::store::cfg::api::sift_f2s_maps_sort_put), sort)
         };
         drop(_mcxt);
         rs?;
@@ -533,10 +482,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
                     if !p.map_meas.test(u32::from(m.slot)) {
                         continue;
                     }
-                    let first = (0..i).all(|j| {
-                        !p.map_meas.test(u32::from(ms.entry[j].slot))
-                            || ms.entry[j].val_leaf != m.val_leaf
-                    });
+                    let first = (0..i)
+                        .all(|j| !p.map_meas.test(u32::from(ms.entry[j].slot)) || ms.entry[j].val_leaf != m.val_leaf);
                     if first {
                         if m.complete == 0 {
                             ok = false;
@@ -559,11 +506,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_append(
     unsafe {
         let p = &*p_ptr;
         let meta = &*p.meta;
-        let ap = if (meta.list_meas[0] as u16) == 0 {
-            ms_ptr
-        } else {
-            ptr::null_mut()
-        };
+        let ap = if (meta.list_meas[0] as u16) == 0 { ms_ptr } else { ptr::null_mut() };
         let ms = &*ms_ptr;
         Phase::MapsAppend.visit();
         let (mut ok, mut s_i) = (true, p.n - 1);

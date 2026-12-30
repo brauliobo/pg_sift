@@ -6,10 +6,7 @@ use sift_pg_sys as sys;
 #[inline]
 fn bms_to_u64(bms: *const sys::Bitmapset) -> u64 {
     // SAFETY: `bms` is null or a live PostgreSQL `Bitmapset`.
-    unsafe { sys::pg_bitmap_words(bms) }
-        .first()
-        .copied()
-        .unwrap_or(0) as u64
+    unsafe { sys::pg_bitmap_words(bms) }.first().copied().unwrap_or(0) as u64
 }
 
 unsafe extern "C" {
@@ -172,11 +169,7 @@ pub(crate) fn target_entry_fields(p0: *const sift_abi::PgNode, p1: *const sift_a
             i64::from(sys::pg_tle_resno(tle)) as u64,
             u64::from(sys::pg_tle_resjunk(tle)),
             u64::from(sys::pg_tle_sortgroupref(tle)),
-            if name.is_null() {
-                u64_p(c"".as_ptr())
-            } else {
-                u64_p(name)
-            },
+            if name.is_null() { u64_p(c"".as_ptr()) } else { u64_p(name) },
         ];
         sift_pg_base::guard::copy_opt(out.as_ptr(), p1 as *mut u64, 5);
     }
@@ -214,17 +207,11 @@ pub(crate) fn path_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNo
     // SAFETY: `p0` is a live `Path` and `p1` points to `[u64; 6]`.
     unsafe { sift_pg_plan_read_pg_path_disabled_nodes(p0.cast(), p1.cast()) }
 }
-pub(crate) fn set_list_item(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-    i0: i64,
-) -> u64 {
+pub(crate) fn set_list_item(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode, i0: i64) -> u64 {
     // SAFETY: `p0` is a live pointer `List` and `i0 - 10` is a valid element index.
     unsafe {
         if let Some(cell) = sys::pg_list_nth_cell(p0.cast(), (i0 - 10) as usize) {
-            cell.byte_add(sys::pg_layout().cell_ptr)
-                .cast::<*mut PgNode>()
-                .write(p1.cast_mut());
+            cell.byte_add(sys::pg_layout().cell_ptr).cast::<*mut PgNode>().write(p1.cast_mut());
         }
     }
     1
@@ -249,16 +236,10 @@ pub(crate) fn arm_has_marker(p0: *const sift_abi::PgNode) -> u64 {
 pub(crate) fn rte_inherits(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_planner_rt_fetch(p0.cast(), p1.cast()) }
 }
-pub(crate) fn column_has_array_length(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-) -> u64 {
+pub(crate) fn column_has_array_length(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_col_def_arrlen_head(p0.cast(), p1.cast()) }
 }
-pub(crate) fn column_is_keymap_type(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-) -> u64 {
+pub(crate) fn column_is_keymap_type(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_keymap_type(p0.cast(), p1.cast()) }
 }
 pub(crate) fn join_dsm_bytes() -> u64 {
@@ -351,10 +332,7 @@ pub(crate) fn cte_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNod
 pub(crate) fn set_subquery_plan(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_subplan(p0.cast(), p1.cast()) }
 }
-pub(crate) fn planned_statement_fields(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-) -> u64 {
+pub(crate) fn planned_statement_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_plan_tree(p0.cast(), p1.cast()) }
 }
 pub(crate) fn set_plan_tree(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
@@ -372,10 +350,7 @@ pub(crate) fn bin_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNod
 pub(crate) fn agg_plan_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_f64_u64_6_0(p0.cast(), p1.cast()) }
 }
-pub(crate) fn agg_plan_seed_fields(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-) -> u64 {
+pub(crate) fn agg_plan_seed_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_min(p0.cast(), p1.cast()) }
 }
 pub(crate) fn allow_batches(p0: *const sift_abi::PgNode) -> u64 {
@@ -384,10 +359,7 @@ pub(crate) fn allow_batches(p0: *const sift_abi::PgNode) -> u64 {
 pub(crate) fn two_input_states(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_agg_two_input_states(p0.cast(), p1.cast()) }
 }
-pub(crate) fn bind_relation_leaves(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-) -> u64 {
+pub(crate) fn bind_relation_leaves(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_table(p0.cast(), p1.cast()) }
 }
 pub(crate) fn scope_show_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
@@ -399,17 +371,9 @@ pub(crate) fn prunes_partitions_at_start(p0: *const sift_abi::PgNode) -> u64 {
 pub(crate) fn heap_vet_stats(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_heap_vet_rows(p0.cast(), p1.cast()) }
 }
-pub(crate) fn spec_part_source(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-    i0: i64,
-) -> u64 {
+pub(crate) fn spec_part_source(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode, i0: i64) -> u64 {
     unsafe { sift_pg_plan_read_agg_spec_part_oid(p0.cast(), p1.cast(), i0) }
 }
-pub(crate) fn index_key_at(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-    i0: i64,
-) -> u64 {
+pub(crate) fn index_key_at(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode, i0: i64) -> u64 {
     unsafe { sift_pg_plan_read_foreach_ptr(p0.cast(), p1.cast(), i0) }
 }

@@ -2,9 +2,8 @@ pub use crate::f2::scope::unnest::run::host::*;
 pub(crate) use crate::shared::CSiftAggPgItem;
 pub use crate::shared::CSiftColPrune;
 use crate::shared::{
-    CPreaggKeyDict, CSiftAggExt, CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,
-    CSiftBatchSel, CSiftClause, CSiftColSchema, CSiftF2PullSpec, CSiftStrView, CSiftTwoGranCov,
-    CSiftUnEmit, CSiftVec,
+    CPreaggKeyDict, CSiftAggExt, CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, CSiftBatchSel,
+    CSiftClause, CSiftColSchema, CSiftF2PullSpec, CSiftStrView, CSiftTwoGranCov, CSiftUnEmit, CSiftVec,
 };
 pub use crate::shared::{CSiftAggCol, CSiftAggDerive};
 use core::ffi::{c_char, c_int, c_void};
@@ -449,10 +448,7 @@ pub const fn vatt_leaf(att: c_int) -> c_int {
 }
 #[inline]
 pub const fn col_is_flag(c: &CSiftAggCol) -> bool {
-    c.src == UN_SRC_ATTR
-        && c.derive == 0
-        && c.attno >= UN_VATT_XFLAG
-        && c.attno < UN_VATT_XFLAG + UN_XTESTS as i32
+    c.src == UN_SRC_ATTR && c.derive == 0 && c.attno >= UN_VATT_XFLAG && c.attno < UN_VATT_XFLAG + UN_XTESTS as i32
 }
 #[inline]
 pub fn xdim_key_is_col(xd: &crate::shared::CSiftAggXDim, k: usize) -> bool {
@@ -515,17 +511,12 @@ pub fn f8_exact_int(f: f64) -> bool {
 pub use crate::shared::make_str_view;
 impl fmt::Debug for CUnRun {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CUnRun")
-            .field("ncols", &self.ncols)
-            .field("nst", &self.nst)
-            .finish()
+        f.debug_struct("CUnRun").field("ncols", &self.ncols).field("nst", &self.nst).finish()
     }
 }
 impl fmt::Debug for CSiftAggState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CSiftAggState")
-            .field("nsources", &self.nsources)
-            .finish()
+        f.debug_struct("CSiftAggState").field("nsources", &self.nsources).finish()
     }
 }
 #[inline]
@@ -580,9 +571,8 @@ pub unsafe fn pg_alloc_slice<T>(
     count: usize,
     zero: bool,
 ) -> Result<*mut T, sift_host::SiftError> {
-    let bytes = count
-        .checked_mul(size_of::<T>())
-        .ok_or_else(|| sift_host::SiftError::oom("allocation size overflow", ""))?;
+    let bytes =
+        count.checked_mul(size_of::<T>()).ok_or_else(|| sift_host::SiftError::oom("allocation size overflow", ""))?;
     unsafe { pg_alloc_rs(cx, core::ptr::null_mut(), 0, bytes, 0, zero) }.map(|p| p.cast())
 }
 #[inline]
@@ -591,31 +581,18 @@ pub unsafe fn pg_rel_meta_query(
     store: *const sift_pg_table::types::CSiftF2Store,
     open_store: bool,
 ) -> Result<
-    (
-        *const sift_pg_table::types::CSiftF2Store,
-        *mut sift_pg_table::types::CSiftF2Store,
-        bool,
-        c_int,
-    ),
+    (*const sift_pg_table::types::CSiftF2Store, *mut sift_pg_table::types::CSiftF2Store, bool, c_int),
     sift_host::SiftError,
 > {
     unsafe { u_pg_rel_meta(host.cast(), store, open_store) }
 }
 #[inline]
 pub fn opt_ptr<T>(s: &[T]) -> *const T {
-    if s.is_empty() {
-        core::ptr::null()
-    } else {
-        s.as_ptr()
-    }
+    if s.is_empty() { core::ptr::null() } else { s.as_ptr() }
 }
 #[inline]
 pub fn opt_mut_ptr<T>(s: &mut [T]) -> *mut T {
-    if s.is_empty() {
-        core::ptr::null_mut()
-    } else {
-        s.as_mut_ptr()
-    }
+    if s.is_empty() { core::ptr::null_mut() } else { s.as_mut_ptr() }
 }
 #[inline]
 pub unsafe fn un_rmt_root_cx(u: &CUnRun) -> *mut sift_abi::HostMemCtx {

@@ -17,9 +17,7 @@ impl RunMergeHeap {
     }
 
     pub fn with_capacity(cap: usize) -> Self {
-        Self {
-            data: Vec::with_capacity(cap),
-        }
+        Self { data: Vec::with_capacity(cap) }
     }
 
     #[inline]

@@ -1,11 +1,10 @@
 use crate::cube::abi::*;
 pub use sift_f2_cube::abi_types_core::{
-    ScopeGenerationRunV3C, ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopePartitionV3C,
-    ScopeStreamV3C, SiftArrivalRangeC, SiftEntHomeC, SiftEntRouteHeaderC, SiftEntRoutePartRecC,
-    SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC, SiftScopeL2ExtraTopKC,
-    SiftScopeMonthMapHeaderC, SiftScopePartContribBlobHdrC, SiftScopePartContribBoundsC,
-    SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopeRingCandC, SiftScopeTailC,
-    SiftScopeTopKDescC, SiftScopeZoneC,
+    ScopeGenerationRunV3C, ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopePartitionV3C, ScopeStreamV3C,
+    SiftArrivalRangeC, SiftEntHomeC, SiftEntRouteHeaderC, SiftEntRoutePartRecC, SiftEntRoutePartTripleC,
+    SiftEntRoutePartsHdrC, SiftScopeL2ExtraTopKC, SiftScopeMonthMapHeaderC, SiftScopePartContribBlobHdrC,
+    SiftScopePartContribBoundsC, SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopeRingCandC,
+    SiftScopeTailC, SiftScopeTopKDescC, SiftScopeZoneC,
 };
 /// C-ABI mirror of `SiftMemberFold` (1704 bytes).
 #[repr(C)]
@@ -296,15 +295,7 @@ pub struct SiftRouteViewC {
 }
 impl Default for SiftRouteViewC {
     fn default() -> Self {
-        Self {
-            h: SiftEntRouteHeaderC::default(),
-            s: core::ptr::null(),
-            keys: 0,
-            fences: 0,
-            ids: 0,
-            refs: 0,
-            over: 0,
-        }
+        Self { h: SiftEntRouteHeaderC::default(), s: core::ptr::null(), keys: 0, fences: 0, ids: 0, refs: 0, over: 0 }
     }
 }
 /// C-ABI mirror of `SiftScopeEdit`.

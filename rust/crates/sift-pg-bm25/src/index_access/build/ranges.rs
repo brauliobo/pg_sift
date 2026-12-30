@@ -4,8 +4,7 @@ use crate::index_access::build::runs::progress_segment_cb;
 use crate::index_access::build::{BuildCtx, build_unique_partition};
 use crate::index_access::host::build::{
     Bm25aRangesInfo, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_shared_info, bm25a_ranges_info,
-    bm25a_ranges_publish_leaf, bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op,
-    bm25a_ranges_wait_try,
+    bm25a_ranges_publish_leaf, bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op, bm25a_ranges_wait_try,
 };
 use crate::index_access::host::system::{bm25a_phase_visit, bm25a_testing_knob};
 use crate::index_access::ranges_exec::{
@@ -121,20 +120,9 @@ pub(crate) fn ranges_stitch_impl(
         bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);
         bm25a_ranges_info(shared, &mut rinfo);
         let is_seg_merge = rinfo.nsegs > 0;
-        let plan_fits = if is_seg_merge {
-            ranges_stitch_plan_fits_rs(shared)
-        } else {
-            true
-        };
-        let force_full =
-            bm25a_testing_knob(KNOB_FAIL_MERGE) > 0 && bm25a_testing_knob(KNOB_FAIL_WHO) == 1;
-        let budget = stitch_leader_budget(
-            sinfo.budget,
-            is_seg_merge,
-            SIFT_MEM_MIN_MAINT_BYTES,
-            plan_fits,
-            force_full,
-        );
+        let plan_fits = if is_seg_merge { ranges_stitch_plan_fits_rs(shared) } else { true };
+        let force_full = bm25a_testing_knob(KNOB_FAIL_MERGE) > 0 && bm25a_testing_knob(KNOB_FAIL_WHO) == 1;
+        let budget = stitch_leader_budget(sinfo.budget, is_seg_merge, SIFT_MEM_MIN_MAINT_BYTES, plan_fits, force_full);
         if rinfo.external_fst {
             bm25a_ranges_segw_ext_fst(sw);
         }
@@ -186,13 +174,8 @@ pub(crate) fn ranges_write(
         }
         let segfmt = bm25a_testing_knob(KNOB_SEGFMT);
         let skip_fields = segfmt > 0 && segfmt < i64::from(SIFT_SEGFMT_FIELDLIVE);
-        let (avgdl, avgdl_ref) = runs_score_ref_avgdl(
-            &ndocs[..nruns],
-            &sum_dl[..nruns],
-            &sum_fdl[..nruns],
-            &nfields[..nruns],
-            skip_fields,
-        );
+        let (avgdl, avgdl_ref) =
+            runs_score_ref_avgdl(&ndocs[..nruns], &sum_dl[..nruns], &sum_fdl[..nruns], &nfields[..nruns], skip_fields);
         let mut sref = bs.sref;
         sref.avgdl = avgdl;
         if !skip_fields {
@@ -216,12 +199,8 @@ pub(crate) fn ranges_write(
         if !splittable {
             return Ok(false);
         }
-        let (writer_mem, writers) = admit_range_writers(
-            bs.nworkers_launched,
-            bs.shared_budget,
-            reader_mem,
-            &blobs[..nruns],
-        );
+        let (writer_mem, writers) =
+            admit_range_writers(bs.nworkers_launched, bs.shared_budget, reader_mem, &blobs[..nruns]);
         if writers <= 0 {
             return Ok(false);
         }

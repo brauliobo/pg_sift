@@ -1,17 +1,15 @@
 use crate::planner_maintenance::plan::ast::{
-    NT_OPEXPR, SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_PRIV_GATE,
-    SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, list_iter, list_len,
-    list_ptr_at, make_float8_const, make_int4_const, make_int8_const, make_oid_const, node_inspect,
-    planner_globals, root_info,
+    NT_OPEXPR, SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_PRIV_GATE, SIFT_PRIV_GATE_TO, SIFT_PRIV_K,
+    bms_is_singleton, list_append, list_iter, list_len, list_ptr_at, make_float8_const, make_int4_const,
+    make_int8_const, make_oid_const, node_inspect, planner_globals, root_info,
 };
 use crate::planner_maintenance::plan::attr::{FilterEst, filter_estimate};
 use crate::planner_maintenance::plan_match::{KeyedOrder, is_partition, rel_secured, scan_limit};
 use crate::planner_maintenance::{hook_dispatch, host, planner, planner_costs};
 use core::ptr;
 use sift_bm25::planner_cost::{
-    ScanPathCostIn, bounds_tie, compute_count_path_costs, compute_keyed_path_costs,
-    compute_push_window, compute_scan_path_costs, generic_query_sel as rs_generic_query_sel,
-    scan_cost_docs_math, scan_workers_admit,
+    ScanPathCostIn, bounds_tie, compute_count_path_costs, compute_keyed_path_costs, compute_push_window,
+    compute_scan_path_costs, generic_query_sel as rs_generic_query_sel, scan_cost_docs_math, scan_workers_admit,
 };
 use sift_bm25::planner_math::compute_bm25_index_work;
 use sift_host::SiftError;
@@ -84,11 +82,7 @@ impl Default for ScanCand {
         }
     }
 }
-fn index_work(
-    indexoid: u32,
-    tablespace: u32,
-    queries: *mut sift_abi::PgList,
-) -> Result<IndexWork, SiftError> {
+fn index_work(indexoid: u32, tablespace: u32, queries: *mut sift_abi::PgList) -> Result<IndexWork, SiftError> {
     if queries.is_null() {
         return Ok(IndexWork::default());
     }
@@ -156,35 +150,20 @@ pub(crate) fn amcostestimate(
     let idx = crate::planner_maintenance::plan::ast::idx_info(ii.cast());
     let pre = planner_costs::amcost_est(root, path, ii.cast(), loop_count)?;
     if pre.quarantine {
-        return Ok([
-            pre.startup,
-            pre.total,
-            pre.selectivity,
-            pre.correlation,
-            f64::from_bits(pre.pages),
-        ]);
+        return Ok([pre.startup, pre.total, pre.selectivity, pre.correlation, f64::from_bits(pre.pages)]);
     }
     if pre.other {
         return Ok([1e30, 1e30, 1.0, 0.0, idx.pages.max(1) as f64]);
     }
-    let queries = if idx.nkeys > 1 {
-        ptr::null_mut()
-    } else {
-        qual_query_exprs(path)?
-    };
+    let queries = if idx.nkeys > 1 { ptr::null_mut() } else { qual_query_exprs(path)? };
     let w = index_work(idx.oid as u32, idx.tablespace as u32, queries)?;
-    let (startup, total, pages) = if w.known {
-        (w.cost, w.cost, w.pages)
-    } else {
-        (pre.startup, pre.total, f64::from_bits(pre.pages))
-    };
+    let (startup, total, pages) =
+        if w.known { (w.cost, w.cost, w.pages) } else { (pre.startup, pre.total, f64::from_bits(pre.pages)) };
     Ok([startup, total, pre.selectivity, 0.0, pages])
 }
 fn generic_query_sel(indexoid: u32, nqueries: i32) -> Result<f64, SiftError> {
     let r = planner::corpus_stats(u64::from(indexoid))?;
-    Ok(rs_generic_query_sel(
-        r.valid, r.docs, r.length, r.bytes, nqueries,
-    ))
+    Ok(rs_generic_query_sel(r.valid, r.docs, r.length, r.bytes, nqueries))
 }
 fn scan_cost_docs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -226,22 +205,11 @@ fn scan_cost(
     sc.qual = meta.per_tuple;
     let rel_tuples = meta.tuples;
     let rel_rows = meta.rows;
-    let fallback_sel = if secured {
-        UNKNOWN_QUERY_SEL
-    } else {
-        generic_query_sel(idx.oid as u32, list_len(cand.queries) as i32)?
-    };
-    let docs_in = if sc.idx.known {
-        sc.idx.est_docs
-    } else {
-        rel_tuples * fallback_sel
-    };
+    let fallback_sel =
+        if secured { UNKNOWN_QUERY_SEL } else { generic_query_sel(idx.oid as u32, list_len(cand.queries) as i32)? };
+    let docs_in = if sc.idx.known { sc.idx.est_docs } else { rel_tuples * fallback_sel };
     scan_cost_docs(root, rel, cand, docs_in, &mut sc)?;
-    sc.pass = if sc.idx.known {
-        (rel_rows / sc.docs).min(1.0)
-    } else {
-        meta.selectivity
-    };
+    sc.pass = if sc.idx.known { (rel_rows / sc.docs).min(1.0) } else { meta.selectivity };
     if ranked && (!cand.attr.is_null() || !cand.semi.is_null()) && cand.attr_sel < 1.0 {
         sc.pass = (sc.pass / cand.attr_sel.max(1e-9)).min(1.0);
     }
@@ -257,11 +225,7 @@ pub(crate) fn any_list_too_long(
         return Ok(false);
     }
     let k = scan_limit(root, false)?;
-    let rows = if k > 0 {
-        sc.docs.min(k as f64)
-    } else {
-        sc.docs
-    };
+    let rows = if k > 0 { sc.docs.min(k as f64) } else { sc.docs };
     let g = planner_globals();
     let lim = host::any_rows() as f64;
     Ok(rows > (f64::from(g.work_mem) / 4096.0).max(1.0) * lim)
@@ -281,18 +245,11 @@ fn make_path(
     let mut priv_l = ptr::null_mut();
     priv_l = list_append(priv_l, make_oid_const(idx.oid as u32)?)?;
     priv_l = list_append(priv_l, make_int4_const(mode)?)?;
-    priv_l = list_append(
-        priv_l,
-        make_int8_const(if cand.late_k > 0 { cand.late_k } else { k })?,
-    )?;
+    priv_l = list_append(priv_l, make_int8_const(if cand.late_k > 0 { cand.late_k } else { k })?)?;
     priv_l = list_append(priv_l, make_oid_const(heapoid)?)?;
     priv_l = list_append(priv_l, make_float8_const(0.0)?)?;
     priv_l = list_append(priv_l, make_float8_const(f64::INFINITY)?)?;
-    let late_i = if ko.is_some() || cand.late_k <= 0 {
-        0
-    } else {
-        cand.late_rows.min(i64::from(i32::MAX)) as i32
-    };
+    let late_i = if ko.is_some() || cand.late_k <= 0 { 0 } else { cand.late_rows.min(i64::from(i32::MAX)) as i32 };
     priv_l = list_append(priv_l, make_int4_const(late_i)?)?;
     priv_l = list_append(priv_l, ko.map_or(ptr::null_mut(), |x| x.keyops.cast()))?;
     priv_l = list_append(priv_l, cand.attr.cast())?;
@@ -302,12 +259,7 @@ fn make_path(
     priv_l = list_append(priv_l, cand.queries.cast())?;
     priv_l = list_append(priv_l, ko.map_or(ptr::null_mut(), |x| x.exprs.cast()))?;
     priv_l = list_append(priv_l, cand.attr_params.cast())?;
-    Ok(host::custom_path(
-        parent.cast(),
-        priv_l,
-        u64::from(flags),
-        is_count,
-    )?)
+    Ok(host::custom_path(parent.cast(), priv_l, u64::from(flags), is_count)?)
 }
 pub(crate) fn late_quals(
     root: *mut sift_abi::HostPlannerInfo,
@@ -316,12 +268,7 @@ pub(crate) fn late_quals(
     sc: &ScanCost,
     k: i64,
 ) -> Result<bool, SiftError> {
-    if k <= 0
-        || cand.residual.is_null()
-        || cand.attr_all
-        || !sc.idx.known
-        || rel_secured(root, rel)?
-    {
+    if k <= 0 || cand.residual.is_null() || cand.attr_all || !sc.idx.known || rel_secured(root, rel)? {
         return Ok(false);
     }
     let pages = host::rel_stats(rel).pages as f64;
@@ -371,12 +318,7 @@ pub(crate) fn scan_est(
     let fe = if mode == SIFT_MODE_RANKED && !filter.is_null() {
         filter_estimate(root, rel, filter)?
     } else {
-        FilterEst {
-            cost: 0.0,
-            sel: 1.0,
-            start: 0.0,
-            span: 1.0,
-        }
+        FilterEst { cost: 0.0, sel: 1.0, start: 0.0, span: 1.0 }
     };
     Ok(ScanEst { sc, fe })
 }
@@ -433,16 +375,7 @@ fn scan_path(
     push: bool,
     nworkers: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ScanPaths {
-        root,
-        rel,
-        cand,
-        mode,
-        k,
-        pathkeys,
-        filter,
-        ..
-    } = *paths;
+    let ScanPaths { root, rel, cand, mode, k, pathkeys, filter, .. } = *paths;
     let mut plain = *cand;
     if push || nworkers > 0 {
         plain.late_k = 0;
@@ -459,28 +392,11 @@ fn scan_path(
         && ri.parallel
         && filter_psafe
         && !(mode == SIFT_MODE_RANKED && (is_partition(rel)? || !bms_is_singleton(all_baserels)?));
-    let cpaths = if mode == SIFT_MODE_RANKED && push {
-        list_append(ptr::null_mut(), filter)?
-    } else {
-        ptr::null_mut()
-    };
-    host::set_path_cost(
-        cp,
-        pathkeys,
-        cpaths,
-        i64::from(nworkers),
-        rows,
-        startup,
-        total,
-        psafe,
-        nworkers > 0,
-    );
+    let cpaths = if mode == SIFT_MODE_RANKED && push { list_append(ptr::null_mut(), filter)? } else { ptr::null_mut() };
+    host::set_path_cost(cp, pathkeys, cpaths, i64::from(nworkers), rows, startup, total, psafe, nworkers > 0);
     Ok(cp)
 }
-pub(crate) fn cheaper(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub(crate) fn cheaper(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if b.is_null() {
         return Ok(true);
     }
@@ -489,11 +405,7 @@ pub(crate) fn cheaper(
         let pi = node_inspect(p);
         let k_c = node_inspect(list_ptr_at(pi.detail.cast(), SIFT_PRIV_K as usize));
         let hinted = (k_c.value as i64) > 0;
-        Ok(if hinted && pi.number == 0 {
-            pi.startup + pi.rows * g.cpu_tuple_cost
-        } else {
-            pi.total
-        })
+        Ok(if hinted && pi.number == 0 { pi.startup + pi.rows * g.cpu_tuple_cost } else { pi.total })
     };
     Ok(cost_of(a)? < cost_of(b)?)
 }
@@ -504,17 +416,7 @@ pub(super) fn add_scan_paths(
     best: &mut *mut sift_abi::PgNode,
     best_partial: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let ScanPaths {
-        root,
-        rel,
-        cand,
-        mode,
-        k,
-        filter,
-        parallel,
-        only_best,
-        ..
-    } = *paths;
+    let ScanPaths { root, rel, cand, mode, k, filter, parallel, only_best, .. } = *paths;
     let cp = scan_path(paths, est, push, 0)?;
     if cheaper(cp, *best)? {
         *best = cp;
@@ -532,14 +434,9 @@ pub(super) fn add_scan_paths(
     };
     let g = planner_globals();
     let rel_tuples = host::rel_stats(rel).tuples;
-    let fits =
-        shared_hits.min(rel_tuples.max(1.0)) * SIFT_PAR_HIT_SIZE <= f64::from(g.work_mem) * 512.0;
+    let fits = shared_hits.min(rel_tuples.max(1.0)) * SIFT_PAR_HIT_SIZE <= f64::from(g.work_mem) * 512.0;
     let filter_psafe = !push || node_inspect(filter).parallel_safe;
-    let nworkers = if parallel && fits && filter_psafe {
-        scan_workers(rel, cand, &est.sc, mode, k)?
-    } else {
-        0
-    };
+    let nworkers = if parallel && fits && filter_psafe { scan_workers(rel, cand, &est.sc, mode, k)? } else { 0 };
     if nworkers > 0 {
         let pcp = scan_path(paths, est, push, nworkers)?;
         if cheaper(pcp, *best_partial)? {
@@ -577,27 +474,8 @@ pub(crate) fn keyed_path(
         return Ok(ptr::null_mut());
     };
     let heapoid = host::relation_oid(root, rel) as u32;
-    let cp = make_path(
-        heapoid,
-        rel.cast(),
-        cand,
-        SIFT_MODE_RANKED,
-        k,
-        4,
-        false,
-        Some(ko),
-    )?;
-    host::set_path_cost(
-        cp,
-        ko.pathkeys,
-        ptr::null_mut(),
-        0,
-        ri.rows,
-        startup,
-        total,
-        false,
-        false,
-    );
+    let cp = make_path(heapoid, rel.cast(), cand, SIFT_MODE_RANKED, k, 4, false, Some(ko))?;
+    host::set_path_cost(cp, ko.pathkeys, ptr::null_mut(), 0, ri.rows, startup, total, false, false);
     Ok(cp)
 }
 pub(super) fn unknown_query_path(
@@ -606,22 +484,10 @@ pub(super) fn unknown_query_path(
     best: &mut *mut sift_abi::PgNode,
     best_partial: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let ScanPaths {
-        root,
-        rel,
-        cand,
-        k,
-        filter,
-        ..
-    } = *paths;
+    let ScanPaths { root, rel, cand, k, filter, .. } = *paths;
     let def = ScanEst {
         sc: scan_cost(root, rel, cand, false)?,
-        fe: FilterEst {
-            cost: 0.0,
-            sel: 1.0,
-            start: 0.0,
-            span: 1.0,
-        },
+        fe: FilterEst { cost: 0.0, sel: 1.0, start: 0.0, span: 1.0 },
     };
     let rel_tuples = host::rel_stats(rel).tuples;
     let base = path_cost_in(rel, cand, est, SIFT_MODE_RANKED, k, false, 0)?;
@@ -685,16 +551,7 @@ pub(crate) fn count_path(
             glist = list_append(glist, make_oid_const(cand.group_type[i])?)?;
         }
     }
-    let cp = make_path(
-        heapoid,
-        output_rel.cast(),
-        cand,
-        SIFT_MODE_COUNT,
-        0,
-        0,
-        true,
-        None,
-    )?;
+    let cp = make_path(heapoid, output_rel.cast(), cand, SIFT_MODE_COUNT, 0, 0, true, None)?;
     let actual_res = planner::actual_clauses(cand.residual)?;
     let mut priv_l = node_inspect(cp).detail;
     priv_l = list_append(priv_l.cast(), actual_res.cast())?.cast();

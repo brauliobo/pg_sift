@@ -2,17 +2,13 @@
 //! (`#![forbid(unsafe_code)]`).
 
 use crate::map_preagg::contract_emit::{
-    SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING,
-    SIFT_PCUBE_ELEMENTS, SIFT_PDIM_INT64, SIFT_PMEAS_F4, agg_class_for_oid,
+    SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SIFT_PCUBE_ELEMENTS, SIFT_PDIM_INT64,
+    SIFT_PMEAS_F4, agg_class_for_oid,
 };
 
-pub use sift_abi::col::{
-    SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
-};
+pub use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 
-pub use sift_abi::col::{
-    SIFT_COLT_BOOL, SIFT_COLT_INT2, SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_TEXT,
-};
+pub use sift_abi::col::{SIFT_COLT_BOOL, SIFT_COLT_INT2, SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_TEXT};
 
 pub use sift_abi::col::{SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLD_LOSSY};
 
@@ -20,9 +16,7 @@ pub use sift_abi::format::SIFT_PDIM_NULLFLAG;
 pub const SIFT_PMEAS_NUM64: u8 = 2;
 pub(crate) const SIFT_PSK_KLL: u8 = 4;
 
-pub use sift_abi::agg::{
-    SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-};
+pub use sift_abi::agg::{SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 
 pub const ASRC_ROWS: u32 = 0;
 pub const ASRC_MEAS: u32 = 1;
@@ -32,9 +26,7 @@ pub const ASRC_HLL: u32 = 4;
 pub const ASRC_DIM_DIST: u32 = 5;
 pub const ASRC_NONE: u32 = 8;
 
-pub use sift_abi::pg::{
-    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
-};
+pub use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 
 pub use crate::preagg_pred::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT};
 
@@ -60,26 +52,17 @@ impl ColDefInfo {
 
     #[inline]
     pub(crate) const fn has_kinds(self) -> bool {
-        self.store != SIFT_COLS_VAR
-            && self.has_path
-            && self.lane == 0
-            && (self.flags & SIFT_COLD_DERIVED) == 0
+        self.store != SIFT_COLS_VAR && self.has_path && self.lane == 0 && (self.flags & SIFT_COLD_DERIVED) == 0
     }
 
     #[inline]
     pub(crate) const fn is_plain(self) -> bool {
-        self.parent < 0
-            && self.lane == 0
-            && !self.is_wide()
-            && (self.flags & SIFT_COLD_LOSSY) == 0
-            && !self.has_path
+        self.parent < 0 && self.lane == 0 && !self.is_wide() && (self.flags & SIFT_COLD_LOSSY) == 0 && !self.has_path
     }
 
     #[inline]
     pub(crate) const fn is_path_scalar(self) -> bool {
-        self.kind == SIFT_COLK_SCALAR
-            && self.has_kinds()
-            && (self.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) == 0
+        self.kind == SIFT_COLK_SCALAR && self.has_kinds() && (self.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) == 0
     }
 
     #[inline]
@@ -101,17 +84,10 @@ pub const fn preagg_row_dim(d: ColDefInfo) -> bool {
 
 /// Pure Rust equivalent of `sift_agg_preagg_path_count` (`preagg.c`).
 #[inline]
-pub const fn preagg_path_count(
-    typid: u32,
-    jtype: bool,
-    jsonb_cast: bool,
-    jint: bool,
-    d: ColDefInfo,
-) -> bool {
+pub const fn preagg_path_count(typid: u32, jtype: bool, jsonb_cast: bool, jint: bool, d: ColDefInfo) -> bool {
     if d.parent >= 0
         || jtype
-        || (!d.is_path_scalar()
-            && !(d.is_path_astext_scalar() && typid == TEXTOID && !jsonb_cast && !jint))
+        || (!d.is_path_scalar() && !(d.is_path_astext_scalar() && typid == TEXTOID && !jsonb_cast && !jint))
     {
         return false;
     }
@@ -121,10 +97,7 @@ pub const fn preagg_path_count(
     if typid == BOOLOID {
         return d.col_type == SIFT_COLT_BOOL;
     }
-    (jint || jsonb_cast)
-        && d.store == SIFT_COLS_INT
-        && d.col_type >= SIFT_COLT_INT2
-        && d.col_type <= SIFT_COLT_INT8
+    (jint || jsonb_cast) && d.store == SIFT_COLS_INT && d.col_type >= SIFT_COLT_INT2 && d.col_type <= SIFT_COLT_INT8
 }
 
 /// Pure Rust equivalent of `path_measure` (`preagg.c`).
@@ -142,10 +115,7 @@ pub const fn preagg_path_measure(typid: u32, scale: i32, jtype: bool, d: ColDefI
     d.store == SIFT_COLS_INT
         && d.col_type >= SIFT_COLT_INT2
         && d.col_type <= SIFT_COLT_INT8
-        && (typid == INT2OID
-            || typid == INT4OID
-            || typid == INT8OID
-            || (typid == NUMERICOID && scale == 0))
+        && (typid == INT2OID || typid == INT4OID || typid == INT8OID || (typid == NUMERICOID && scale == 0))
 }
 
 /// Finds a cube dimension matching `(leaf, kind)` (`preagg.c:find_dim`).
@@ -165,13 +135,7 @@ pub fn find_cube_dim(dim_leaf: &[u16], dim_kind: &[u8], leaf: i32, kind: u8) -> 
 
 /// Finds a cube measure matching `(leaf, is_float, scaled)` (`preagg.c:find_meas`).
 #[inline]
-pub fn find_cube_meas(
-    meas_leaf: &[u16],
-    meas_kind: &[u8],
-    leaf: i32,
-    is_float: bool,
-    scaled: bool,
-) -> i32 {
+pub fn find_cube_meas(meas_leaf: &[u16], meas_kind: &[u8], leaf: i32, is_float: bool, scaled: bool) -> i32 {
     if leaf < 0 {
         return -1;
     }
@@ -197,13 +161,7 @@ pub struct PreaggAggBindDecision {
 impl PreaggAggBindDecision {
     #[inline]
     const fn simple(src: u32, idx: i32, leaf: i32) -> Self {
-        Self {
-            src,
-            idx,
-            leaf,
-            dist_kind: 0,
-            check_linear: false,
-        }
+        Self { src, idx, leaf, dist_kind: 0, check_linear: false }
     }
 }
 
@@ -242,10 +200,7 @@ pub fn bind_preagg_agg_core(inp: &PreaggBindAggInput<'_>) -> Option<PreaggAggBin
     }
     let d = inp.col_def?;
     let elements = (inp.cube_flags & SIFT_PCUBE_ELEMENTS) != 0;
-    let is_count_like = matches!(
-        inp.agg_kind,
-        SAGG_COUNT | SAGG_COUNT_DISTINCT | SAGG_BOOL_OR | SAGG_BOOL_AND
-    );
+    let is_count_like = matches!(inp.agg_kind, SAGG_COUNT | SAGG_COUNT_DISTINCT | SAGG_BOOL_OR | SAGG_BOOL_AND);
     if inp.phys_leaf < 0 {
         return None;
     }
@@ -254,14 +209,8 @@ pub fn bind_preagg_agg_core(inp: &PreaggBindAggInput<'_>) -> Option<PreaggAggBin
             return None;
         }
         let ok_m = preagg_path_measure(inp.arg_typid, inp.arg_scale, inp.arg_jtype, d);
-        let ok_c = is_count_like
-            && preagg_path_count(
-                inp.arg_typid,
-                inp.arg_jtype,
-                inp.arg_jsonb_cast,
-                inp.arg_jint,
-                d,
-            );
+        let ok_c =
+            is_count_like && preagg_path_count(inp.arg_typid, inp.arg_jtype, inp.arg_jsonb_cast, inp.arg_jint, d);
         if !ok_m && !ok_c {
             return None;
         }
@@ -271,18 +220,9 @@ pub fn bind_preagg_agg_core(inp: &PreaggBindAggInput<'_>) -> Option<PreaggAggBin
 
     if inp.agg_kind == SAGG_GEN_PG {
         let target = inp.phys_leaf as u16;
-        for (k, (&sl, &sk)) in inp
-            .sketch_leaves
-            .iter()
-            .zip(inp.sketch_kinds.iter())
-            .enumerate()
-        {
+        for (k, (&sl, &sk)) in inp.sketch_leaves.iter().zip(inp.sketch_kinds.iter()).enumerate() {
             if sl == target && sk < SIFT_PSK_KLL {
-                return Some(PreaggAggBindDecision::simple(
-                    ASRC_HLL,
-                    k as i32,
-                    inp.phys_leaf,
-                ));
+                return Some(PreaggAggBindDecision::simple(ASRC_HLL, k as i32, inp.phys_leaf));
             }
         }
         return None;
@@ -295,18 +235,11 @@ pub fn bind_preagg_agg_core(inp: &PreaggBindAggInput<'_>) -> Option<PreaggAggBin
     if inp.agg_kind == SAGG_COUNT_DISTINCT {
         let dk = inp.dim_kind_for_col;
         let dim = find_cube_dim(inp.dim_leaf, inp.dim_kind, inp.phys_leaf, dk);
-        if dk == 0
-            || (numeric && i32::from(d.scale) != inp.arg_scale)
-            || (inp.dist_idx < 0 && dim < 0)
-        {
+        if dk == 0 || (numeric && i32::from(d.scale) != inp.arg_scale) || (inp.dist_idx < 0 && dim < 0) {
             return None;
         }
         return Some(PreaggAggBindDecision {
-            src: if inp.dist_idx >= 0 {
-                ASRC_DIST
-            } else {
-                ASRC_DIM_DIST
-            },
+            src: if inp.dist_idx >= 0 { ASRC_DIST } else { ASRC_DIM_DIST },
             idx: if inp.dist_idx >= 0 { inp.dist_idx } else { dim },
             leaf: inp.phys_leaf,
             dist_kind: dk,
@@ -330,18 +263,9 @@ pub fn bind_preagg_agg_core(inp: &PreaggBindAggInput<'_>) -> Option<PreaggAggBin
         return None;
     }
 
-    let m = find_cube_meas(
-        inp.meas_leaf,
-        inp.meas_kind,
-        inp.phys_leaf,
-        is_float,
-        numeric && inp.arg_jleaf == 0,
-    );
+    let m = find_cube_meas(inp.meas_leaf, inp.meas_kind, inp.phys_leaf, is_float, numeric && inp.arg_jleaf == 0);
     if m >= 0 {
-        if numeric
-            && inp.meas_kind[m as usize] == SIFT_PMEAS_NUM64
-            && i32::from(d.scale) != inp.arg_scale
-        {
+        if numeric && inp.meas_kind[m as usize] == SIFT_PMEAS_NUM64 && i32::from(d.scale) != inp.arg_scale {
             return None;
         }
         return Some(PreaggAggBindDecision {
@@ -354,21 +278,11 @@ pub fn bind_preagg_agg_core(inp: &PreaggBindAggInput<'_>) -> Option<PreaggAggBin
     }
 
     if inp.agg_kind == SAGG_COUNT {
-        let dim = find_cube_dim(
-            inp.dim_leaf,
-            inp.dim_kind,
-            inp.phys_leaf,
-            inp.dim_kind_for_col,
-        );
+        let dim = find_cube_dim(inp.dim_leaf, inp.dim_kind, inp.phys_leaf, inp.dim_kind_for_col);
         if dim >= 0 {
             return Some(PreaggAggBindDecision::simple(ASRC_DIM, dim, inp.phys_leaf));
         }
-        let nf = find_cube_dim(
-            inp.dim_leaf,
-            inp.dim_kind,
-            inp.phys_leaf,
-            SIFT_PDIM_NULLFLAG,
-        );
+        let nf = find_cube_dim(inp.dim_leaf, inp.dim_kind, inp.phys_leaf, SIFT_PDIM_NULLFLAG);
         if nf >= 0 {
             return Some(PreaggAggBindDecision::simple(ASRC_DIM, nf, inp.phys_leaf));
         }
@@ -398,10 +312,7 @@ pub fn hybrid_range_pred_ok(
     val_f64: f64,
     d: ColDefInfo,
 ) -> bool {
-    if !matches!(
-        op,
-        SIFT_COL_CMP_GE | SIFT_COL_CMP_GT | SIFT_COL_CMP_LE | SIFT_COL_CMP_LT
-    ) {
+    if !matches!(op, SIFT_COL_CMP_GE | SIFT_COL_CMP_GT | SIFT_COL_CMP_LE | SIFT_COL_CMP_LT) {
         return false;
     }
     if nvals != 1 || val_isnull || val_overflow {
@@ -419,11 +330,7 @@ pub fn hybrid_range_pred_ok(
 /// Pure Rust equivalent of `sift_agg_dict_gen` (`preagg.c`).
 #[inline]
 pub const fn preagg_dict_gen(relid: u32, part_gen: u64) -> u64 {
-    if part_gen == 0 {
-        0
-    } else {
-        ((relid as u64) << 32) ^ part_gen
-    }
+    if part_gen == 0 { 0 } else { ((relid as u64) << 32) ^ part_gen }
 }
 
 /// Chooses the miss slug for `sift_agg_preagg_finish` (`preagg.c`).

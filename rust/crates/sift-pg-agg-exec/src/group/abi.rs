@@ -2,9 +2,7 @@ use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::common::agg_col_class;
-use crate::consts::{
-    SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT, SIFT_AGG_MAX_DERIVE,
-};
+use crate::consts::{SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT, SIFT_AGG_MAX_DERIVE};
 use crate::filter::pivot::CSiftFilterMasks;
 use crate::group::fast::{CSiftInlineKey16, CSiftWideBatch};
 use crate::group::lock::{CSiftLockSet, CSiftPackSpec};
@@ -16,8 +14,7 @@ pub const SIFT_FUSED_MAX_ARMS: usize = 64;
 pub const SIFT_AGG_MAX_FILTERS: usize = 64;
 pub use sift_pg_base::abi::agg_types::SIFT_SEL_SLACK;
 pub type SiftAggDistPutFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, u32);
-pub type SiftAggDistFusedPutFn =
-    unsafe extern "C" fn(*mut c_void, u32, u32, *const CSiftAggSlot64, u64, u64);
+pub type SiftAggDistFusedPutFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const CSiftAggSlot64, u64, u64);
 pub use crate::abi::vec::CSiftRadixShape;
 /// C-ABI mirror of `SiftMemTracker` (`src/core/memtrack.h`).
 #[repr(C)]
@@ -220,7 +217,5 @@ pub const fn group_dist_tiers(g: &CSiftAggGroup) -> bool {
 #[inline]
 pub fn call_fusable(a: &CSiftAggCall) -> bool {
     let cls = agg_col_class(a.arg.typid, a.arg.scale);
-    a.kind == SAGG_COUNT_DISTINCT
-        && a.nxcols == 0
-        && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL)
+    a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL)
 }

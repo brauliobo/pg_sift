@@ -4,17 +4,12 @@
 use super::read_walk::{BeginLevelArgs, NoteCteChildArgs, NoteRtableChildArgs};
 use std::collections::BTreeSet;
 
-use crate::cte_plan::pg::{
-    CteRead, PgAstExt, PgAstHost, RF_LATERAL, RK_CTE, RK_SUBQUERY, TAG_JOIN, TAG_REF,
-};
+use crate::cte_plan::pg::{CteRead, PgAstExt, PgAstHost, RF_LATERAL, RK_CTE, RK_SUBQUERY, TAG_JOIN, TAG_REF};
 use crate::cte_plan::read_walk::{
-    BEGIN_ABORTED, BEGIN_CACHED, CteReadSession, OWN_BRANCH_ONLY_HOIST, OWN_BRANCH_POSTAGG_MAT,
-    OWN_BRANCH_QUIET_OWN, READER_QUIET, READER_RAISES, RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W,
-    RT_WHOLE,
+    BEGIN_ABORTED, BEGIN_CACHED, CteReadSession, OWN_BRANCH_ONLY_HOIST, OWN_BRANCH_POSTAGG_MAT, OWN_BRANCH_QUIET_OWN,
+    READER_QUIET, READER_RAISES, RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W, RT_WHOLE,
 };
-use crate::cte_plan::{
-    JOIN_KIND_FULL, QF_FROM_ONE_REF, QF_LIMIT, QF_OFFSET, QF_ROWMARKS, QF_TARGET_SRFS,
-};
+use crate::cte_plan::{JOIN_KIND_FULL, QF_FROM_ONE_REF, QF_LIMIT, QF_OFFSET, QF_ROWMARKS, QF_TARGET_SRFS};
 
 /// Module-local extension ops for `cte_read.c` (`op >= 200`).
 pub(crate) const REXT_FOLDED_Q: u32 = 200;
@@ -168,23 +163,13 @@ impl ReadEngine {
         let fi2 = h.qinfo2(f)?;
         let nrtable = h.list_len(qi[1])? as usize;
         let mut rt_flags = vec![0u8; nrtable + 1];
-        let rconds = if fi[2] != 0 {
-            h.ext1(REXT_READER_CONDS, f)?
-        } else {
-            0
-        };
+        let rconds = if fi[2] != 0 { h.ext1(REXT_READER_CONDS, f)? } else { 0 };
         let grouped_bounds = h.ext1(REXT_GROUPED_BOUNDS, q)? != 0;
         let no_where_conds = fi[2] != 0 && rconds == 0 && !h.ast().replaces(fi2[2])?;
         let has_lo = (qi[0] & (QF_LIMIT | QF_OFFSET)) != 0;
         let is_union_all = qi2[0] != 0 && !has_lo && h.ext1(REXT_UNION_ALL, qi2[0])? != 0;
         let tlist_rep = h.ast().replaces(qi[3])?;
-        let q_flags = self.sess.init_frame(
-            qi[0],
-            no_where_conds,
-            grouped_bounds,
-            is_union_all,
-            tlist_rep,
-        );
+        let q_flags = self.sess.init_frame(qi[0], no_where_conds, grouped_bounds, is_union_all, tlist_rep);
 
         self.stack.insert(0, q);
         let mut full_join = 0u64;
@@ -192,20 +177,8 @@ impl ReadEngine {
         let mut post_join_filter = false;
         if qi2[0] != 0 {
             let sflags = (if whole { RT_WHOLE } else { 0 })
-                | (if !has_lo {
-                    (if uncond { RT_UNCOND } else { 0 }) | RT_LOCAL_UNCOND_W
-                } else {
-                    0
-                });
-            let _ = h.ext(
-                REXT_SET_COMBINE_PROPS,
-                qi2[0],
-                0,
-                sflags as i32,
-                &[],
-                &[nrtable as i32],
-                &mut rt_flags,
-            )?;
+                | (if !has_lo { (if uncond { RT_UNCOND } else { 0 }) | RT_LOCAL_UNCOND_W } else { 0 });
+            let _ = h.ext(REXT_SET_COMBINE_PROPS, qi2[0], 0, sflags as i32, &[], &[nrtable as i32], &mut rt_flags)?;
         } else if fi[2] != 0 {
             let ff = h.ast().from_fields(fi[2])?;
             if let Some(f0) = h.list_single(ff[0])?
@@ -237,11 +210,7 @@ impl ReadEngine {
                     {
                         let mflags = RT_UNCOND
                             | (if whole { RT_WHOLE } else { 0 })
-                            | (if !tlist_rep {
-                                RT_UNCOND_W | RT_LOCAL_UNCOND_W
-                            } else {
-                                0
-                            });
+                            | (if !tlist_rep { RT_UNCOND_W | RT_LOCAL_UNCOND_W } else { 0 });
                         self.walk_from_props(h, f, full_join, mflags, &mut rt_flags)?;
                     }
                     let _ = h.ext(
@@ -282,21 +251,13 @@ impl ReadEngine {
                     f,
                     outputs.guaranteed.bms_ptr,
                     rti,
-                    &[
-                        u64::from(self.sess.evaluate_all),
-                        u64::from(outputs.guaranteed.all),
-                        u64::from(whole),
-                    ],
+                    &[u64::from(self.sess.evaluate_all), u64::from(outputs.guaranteed.all), u64::from(whole)],
                     &[],
                     &mut [],
                 )?[0];
                 let cols = bms_to_vec(h, cols_bms)?;
                 h.bms_free(cols_bms)?;
-                let f_fl = if fi[2] != 0 {
-                    h.ast().from_fields(fi[2])?[0]
-                } else {
-                    0
-                };
+                let f_fl = if fi[2] != 0 { h.ast().from_fields(fi[2])?[0] } else { 0 };
                 let from_single_self = matches!(
                     h.list_single(f_fl)?,
                     Some(f0) if h.tag(f0)? == TAG_REF && h.ast().range_ref(f0)? == rti
@@ -306,12 +267,9 @@ impl ReadEngine {
                     && rconds == 0
                     && (!has_lo || grouped_bounds)
                     && from_single_self;
-                let psrf = whole_reader
-                    || self.post_srf_whole_reader(h, q, f, rti, whole, grouped_bounds, rconds)?;
+                let psrf = whole_reader || self.post_srf_whole_reader(h, q, f, rti, whole, grouped_bounds, rconds)?;
                 direct = rti;
-                let (is_new, uncovered, readers) =
-                    self.sess
-                        .note_direct_cte(rti, rte, rtf, whole_reader, psrf, &cols);
+                let (is_new, uncovered, readers) = self.sess.note_direct_cte(rti, rte, rtf, whole_reader, psrf, &cols);
                 if is_new {
                     let er = h.ext(
                         REXT_NOTE_EXACT,
@@ -356,24 +314,12 @@ impl ReadEngine {
                 continue;
             }
 
-            let mcte = if rkind != RK_SUBQUERY {
-                self.cte_target(h, rte)?
-            } else {
-                0
-            };
-            let mcte_info = if mcte != 0 {
-                h.ast().cte_fields(mcte, 0)?
-            } else {
-                [0; 4]
-            };
+            let mcte = if rkind != RK_SUBQUERY { self.cte_target(h, rte)? } else { 0 };
+            let mcte_info = if mcte != 0 { h.ast().cte_fields(mcte, 0)? } else { [0; 4] };
             let mcte_inlined = mcte != 0 && h.cte_inlined(mcte)?;
             if rkind == RK_SUBQUERY || mcte_inlined {
                 let setop = rkind == RK_SUBQUERY && qi2[0] != 0;
-                let mut child = if setop {
-                    outputs.clone()
-                } else {
-                    self.child_outputs(h, f, rti, outputs)?
-                };
+                let mut child = if setop { outputs.clone() } else { self.child_outputs(h, f, rti, outputs)? };
                 if setop && h.ext1(REXT_UNION_ALL, qi2[0])? == 0 {
                     child.guaranteed.all = true;
                     child.possible.all = true;
@@ -387,13 +333,8 @@ impl ReadEngine {
                     None
                 };
                 let child_q = if mcte != 0 { mcte_info[1] } else { ri[1] };
-                let (cunc, cr, crd, cb, cqb, cur, cdeps) = self.walk_level(
-                    h,
-                    child_q,
-                    &child,
-                    (rtf & RT_WHOLE) != 0,
-                    (rtf & RT_UNCOND) != 0,
-                )?;
+                let (cunc, cr, crd, cb, cqb, cur, cdeps) =
+                    self.walk_level(h, child_q, &child, (rtf & RT_WHOLE) != 0, (rtf & RT_UNCOND) != 0)?;
                 if let Some(old) = saved_stack {
                     self.stack = old;
                 }
@@ -466,33 +407,18 @@ impl ReadEngine {
             if refcnt > 0 && !is_self && !h.cte_inlined(cte)? {
                 let cte_u = (cinfo[0] & 1) != 0 && self.sess.uncond_ctes.contains(&cte);
                 let all_out = ReaderOutputs {
-                    guaranteed: ReaderCols {
-                        cols: Vec::new(),
-                        bms_ptr: 0,
-                        all: true,
-                    },
-                    possible: ReaderCols {
-                        cols: Vec::new(),
-                        bms_ptr: 0,
-                        all: true,
-                    },
+                    guaranteed: ReaderCols { cols: Vec::new(), bms_ptr: 0, all: true },
+                    possible: ReaderCols { cols: Vec::new(), bms_ptr: 0, all: true },
                 };
-                let (cunc, cr, crd, cb, cqb, cur, cdeps) =
-                    self.walk_level(h, cinfo[1], &all_out, true, cte_u)?;
+                let (cunc, cr, crd, cb, cqb, cur, cdeps) = self.walk_level(h, cinfo[1], &all_out, true, cte_u)?;
                 let mut ref_in = false;
                 if cr == READER_RAISES && !crd && is_union_all {
                     let (rrtis, rctes) = self
                         .sess
                         .active_frame()
-                        .map(|fr| {
-                            (
-                                fr.read_rtis.iter().copied().collect::<Vec<_>>(),
-                                fr.read_ctes.clone(),
-                            )
-                        })
+                        .map(|fr| (fr.read_rtis.iter().copied().collect::<Vec<_>>(), fr.read_ctes.clone()))
                         .unwrap_or_default();
-                    ref_in =
-                        h.ext(REXT_REF_IN_READING, q, cte, 0, &rctes, &rrtis, &mut [])?[0] != 0;
+                    ref_in = h.ext(REXT_REF_IN_READING, q, cte, 0, &rctes, &rrtis, &mut [])?[0] != 0;
                 }
                 self.sess.note_cte_child(NoteCteChildArgs {
                     cte_id: cte,
@@ -513,11 +439,7 @@ impl ReadEngine {
             }
         }
 
-        if qi2[0] == 0
-            && fi[2] != 0
-            && (q_flags & RT_LOCAL_UNCOND_W) != 0
-            && !child_uncond_rtis.is_empty()
-        {
+        if qi2[0] == 0 && fi[2] != 0 && (q_flags & RT_LOCAL_UNCOND_W) != 0 && !child_uncond_rtis.is_empty() {
             let cbms = vec_to_bms(h, &child_uncond_rtis)?;
             let cov = h.ext2(REXT_FROM_COVERS_UNCOND, fi[2], cbms)? != 0;
             h.bms_free(cbms)?;
@@ -527,32 +449,14 @@ impl ReadEngine {
         }
 
         if !self.sess.aborted {
-            let lat_rtis = self
-                .sess
-                .active_frame()
-                .map(|fr| fr.lat_raising_rtis.clone())
-                .unwrap_or_default();
+            let lat_rtis = self.sess.active_frame().map(|fr| fr.lat_raising_rtis.clone()).unwrap_or_default();
             let mut lat_fail = false;
             if !lat_rtis.is_empty() {
-                let reach_bms = vec_to_bms(
-                    h,
-                    if self.sess.only_hoist_where {
-                        &uncond_reach_rtis
-                    } else {
-                        &read_reach_rtis
-                    },
-                )?;
+                let reach_bms =
+                    vec_to_bms(h, if self.sess.only_hoist_where { &uncond_reach_rtis } else { &read_reach_rtis })?;
                 let all_bms = vec_to_bms(h, &all_read_rtis)?;
                 for lrti in lat_rtis {
-                    let lr = h.ext(
-                        REXT_LAT_SUBQ_OK,
-                        f,
-                        reach_bms,
-                        lrti,
-                        &self.stack,
-                        &[],
-                        &mut [],
-                    )?;
+                    let lr = h.ext(REXT_LAT_SUBQ_OK, f, reach_bms, lrti, &self.stack, &[], &mut [])?;
                     if lr[0] == 0 {
                         lat_fail = true;
                         break;
@@ -572,16 +476,8 @@ impl ReadEngine {
                 let sub_q = pair[0];
                 let keep = pair[1] != 0;
                 let sout = ReaderOutputs {
-                    guaranteed: ReaderCols {
-                        cols: Vec::new(),
-                        bms_ptr: 0,
-                        all: keep,
-                    },
-                    possible: ReaderCols {
-                        cols: Vec::new(),
-                        bms_ptr: 0,
-                        all: keep,
-                    },
+                    guaranteed: ReaderCols { cols: Vec::new(), bms_ptr: 0, all: keep },
+                    possible: ReaderCols { cols: Vec::new(), bms_ptr: 0, all: keep },
                 };
                 let (cu, cr, crd, _, _, _, _) = self.walk_level(h, sub_q, &sout, false, false)?;
                 sw_unc |= cu;
@@ -591,19 +487,9 @@ impl ReadEngine {
             h.list_free(sl_list)?;
 
             let is_safe_q = h.ext1(REXT_CHECK_SAFE, q)? != 0;
-            let (check_mbar, skip_own_tlist, rest_cov, need_own) = self.sess.note_post_sublinks(
-                sw_unc,
-                sw_raises,
-                sw_reads,
-                is_safe_q,
-                post_join_filter,
-                lat_fail,
-            );
-            let mbar = if check_mbar {
-                h.ext(REXT_QUERY_MAT_BAR, q, f, 0, &self.stack, &[], &mut [])?[0]
-            } else {
-                0
-            };
+            let (check_mbar, skip_own_tlist, rest_cov, need_own) =
+                self.sess.note_post_sublinks(sw_unc, sw_raises, sw_reads, is_safe_q, post_join_filter, lat_fail);
+            let mbar = if check_mbar { h.ext(REXT_QUERY_MAT_BAR, q, f, 0, &self.stack, &[], &mut [])?[0] } else { 0 };
             if self.sess.note_mat_barrier(mbar) {
                 let _ = h.ext0(REXT_RW_MUT, mbar, 0, 3)?;
             }
@@ -623,47 +509,21 @@ impl ReadEngine {
                 pre_scan_raises = or[1] != 0;
             }
             if skip_own_tlist && !own_raises {
-                let mbars = self
-                    .sess
-                    .active_frame()
-                    .map(|fr| fr.mat_bar_ctes.clone())
-                    .unwrap_or_default();
+                let mbars = self.sess.active_frame().map(|fr| fr.mat_bar_ctes.clone()).unwrap_or_default();
                 for m in mbars {
                     let _ = h.ext0(REXT_RW_MUT, m, 0, 3)?;
                 }
             }
             if own_raises {
-                let outer = if self.stack.len() > 1 {
-                    &self.stack[1..]
-                } else {
-                    &[]
-                };
+                let outer = if self.stack.len() > 1 { &self.stack[1..] } else { &[] };
                 let q_reads = self.sess.active_frame().is_some_and(|fr| fr.reads);
-                if h.ext(
-                    REXT_VALUES_OR_SERIES,
-                    f,
-                    0,
-                    i32::from(!q_reads && !sw_reads),
-                    outer,
-                    &[],
-                    &mut [],
-                )?[0]
-                    != 0
-                {
+                if h.ext(REXT_VALUES_OR_SERIES, f, 0, i32::from(!q_reads && !sw_reads), outer, &[], &mut [])?[0] != 0 {
                     own_raises = false;
                 }
             }
             if own_raises {
-                let f_fl = if fi[2] != 0 {
-                    h.ast().from_fields(fi[2])?[0]
-                } else {
-                    0
-                };
-                let f_jt_q = if fi[2] != 0 {
-                    h.ast().from_fields(fi[2])?[1]
-                } else {
-                    0
-                };
+                let f_fl = if fi[2] != 0 { h.ast().from_fields(fi[2])?[0] } else { 0 };
+                let f_jt_q = if fi[2] != 0 { h.ast().from_fields(fi[2])?[1] } else { 0 };
                 let fref = (fi[0] & QF_FROM_ONE_REF) != 0;
                 let (mut br, ef, pm, mut nu) = self.sess.eval_frame_own_raises(
                     h.ast().sorts_raise(f)?,
@@ -681,47 +541,26 @@ impl ReadEngine {
                     st2.push(rr_bms);
                     st2.push(ar_bms);
                     st2.extend_from_slice(&self.stack);
-                    let qr = h.ext(
-                        REXT_QUIET_OWN_OK,
-                        q,
-                        f,
-                        i32::from(uncond) | (i32::from(ef) << 1),
-                        &st2,
-                        &[],
-                        &mut [],
-                    )?;
+                    let qr =
+                        h.ext(REXT_QUIET_OWN_OK, q, f, i32::from(uncond) | (i32::from(ef) << 1), &st2, &[], &mut [])?;
                     h.bms_free(rr_bms)?;
                     h.bms_free(ar_bms)?;
                     if qr[0] != 0 {
                         self.sess.record_quiet_own_result(ef, qr[1] != 0, pm);
                         br = 0;
                     } else {
-                        let (nbr, _, _, nnu) =
-                            self.sess
-                                .eval_frame_own_fallback(fref, pre_scan_raises, false);
+                        let (nbr, _, _, nnu) = self.sess.eval_frame_own_fallback(fref, pre_scan_raises, false);
                         br = nbr;
                         nu = nnu;
                     }
                 }
                 if br == OWN_BRANCH_ONLY_HOIST && nu {
-                    let deps = self
-                        .sess
-                        .active_frame()
-                        .map(|fr| fr.local_mat_deps.clone())
-                        .unwrap_or_default();
+                    let deps = self.sess.active_frame().map(|fr| fr.local_mat_deps.clone()).unwrap_or_default();
                     let _ = h.ext(REXT_RW_MUT, 0, 0, 4, &deps, &[], &mut [])?;
                 } else if br == OWN_BRANCH_POSTAGG_MAT {
                     let drti = h.ast().range_ref(h.list_nth(f_fl, 0)?)?;
-                    let mcte = if let Some(ri) = h.rt_fetch(f, drti)? {
-                        self.cte_target(h, ri[3])?
-                    } else {
-                        0
-                    };
-                    let mci = if mcte != 0 {
-                        h.ast().cte_fields(mcte, 0)?
-                    } else {
-                        [0; 4]
-                    };
+                    let mcte = if let Some(ri) = h.rt_fetch(f, drti)? { self.cte_target(h, ri[3])? } else { 0 };
+                    let mci = if mcte != 0 { h.ast().cte_fields(mcte, 0)? } else { [0; 4] };
                     if mcte != 0
                         && (mci[0] & 1) != 0
                         && !h.cte_inlined(mcte)?
@@ -739,11 +578,7 @@ impl ReadEngine {
             && (fj_vec[0] as usize) < rt_flags.len()
             && (rt_flags[fj_vec[0] as usize] & (RT_WHOLE | RT_UNCOND)) == (RT_WHOLE | RT_UNCOND);
         let has_fj = full_join != 0 || (fi[2] != 0 && h.ext1(REXT_HAS_FJ, fi[2])? != 0);
-        let rrs = self
-            .sess
-            .active_frame()
-            .map(|fr| fr.raising_readers.clone())
-            .unwrap_or_default();
+        let rrs = self.sess.active_frame().map(|fr| fr.raising_readers.clone()).unwrap_or_default();
         let (out, deps) = self.sess.finish_frame(has_fj, &fj_vec, fj_wu);
         if !self.sess.aborted && !self.sess.full_join_order_needed && rrs.len() > 1 {
             let rbms = vec_to_bms(h, &rrs)?;
@@ -755,15 +590,7 @@ impl ReadEngine {
         h.bms_free(fj_leaves_bms)?;
         h.list_free(rconds)?;
         self.stack.remove(0);
-        Ok((
-            out.uncovered,
-            out.raises,
-            out.reads,
-            out.bar,
-            out.qbar,
-            out.uncond_reaches,
-            deps,
-        ))
+        Ok((out.uncovered, out.raises, out.reads, out.bar, out.qbar, out.uncond_reaches, deps))
     }
 
     /// Runs `try_readers` from `top` and returns `(ok, copies, serial_append, fj_order, keep_mat, fold_inputs)`.
@@ -774,28 +601,12 @@ impl ReadEngine {
         has_full_join_out: bool,
     ) -> Result<(bool, i32, bool, bool, bool, Vec<u64>), H::Error> {
         let init = ReaderOutputs {
-            guaranteed: ReaderCols {
-                cols: Vec::new(),
-                bms_ptr: 0,
-                all: true,
-            },
-            possible: ReaderCols {
-                cols: Vec::new(),
-                bms_ptr: 0,
-                all: true,
-            },
+            guaranteed: ReaderCols { cols: Vec::new(), bms_ptr: 0, all: true },
+            possible: ReaderCols { cols: Vec::new(), bms_ptr: 0, all: true },
         };
         let _ = self.walk_level(h, top, &init, true, true)?;
         let resolved = self.sess.quiet_body || h.ext1(REXT_RESOLVE_UNCOND, 0)? != 0;
-        let (ok, copies, serial_append, fj_order, keep_mat) =
-            self.sess.finalize(has_full_join_out, resolved);
-        Ok((
-            ok,
-            copies,
-            serial_append,
-            fj_order,
-            keep_mat,
-            self.sess.fold_inputs.clone(),
-        ))
+        let (ok, copies, serial_append, fj_order, keep_mat) = self.sess.finalize(has_full_join_out, resolved);
+        Ok((ok, copies, serial_append, fj_order, keep_mat, self.sess.fold_inputs.clone()))
     }
 }

@@ -1,16 +1,13 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use super::codec_kern::{
-    cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc,
-    cc_for_sel_u64_sc, cc_gather_u32_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc,
+    cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc,
+    cc_gather_u32_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc,
 };
-use super::codec_kern_neon::{
-    cc_f8_from_keys_neon, cc_for_i64_u32_neon, cc_for_i64_u64_neon, cc_range_u8_neon,
-};
+use super::codec_kern_neon::{cc_f8_from_keys_neon, cc_for_i64_u32_neon, cc_for_i64_u64_neon, cc_range_u8_neon};
 use super::col_kern::{
-    SiftColKernels, call_bits_to_flags, colk_anc_match_sc, colk_anc_match32_sc,
-    colk_expand_parents_sc, colk_gather_stats_sc, colk_int_stats_sc, colk_lut_u8_sc,
-    colk_lut_u16_sc, colk_lut_u32_sc, colk_str_contains_sc, colk_unpack_sc, colk_zone_notnull_sc,
-    colk_zone_range_sc, colk_zone_set_sc,
+    SiftColKernels, call_bits_to_flags, colk_anc_match_sc, colk_anc_match32_sc, colk_expand_parents_sc,
+    colk_gather_stats_sc, colk_int_stats_sc, colk_lut_u8_sc, colk_lut_u16_sc, colk_lut_u32_sc, colk_str_contains_sc,
+    colk_unpack_sc, colk_zone_notnull_sc, colk_zone_range_sc, colk_zone_set_sc,
 };
 use core::ffi::{c_char, c_void};
 use sift_simd::bits::{bits_and_count_neon, bits_count_neon, bits_to_flags_neon, bits_to_idx_neon};
@@ -90,12 +87,7 @@ unsafe extern "C" fn colk_bits_and_count_neon(a: *const u64, b: *const u64, nwor
     }
 }
 #[inline(never)]
-unsafe extern "C" fn colk_bits_to_idx_neon(
-    bits: *const u64,
-    nwords: u32,
-    base: u32,
-    idx: *mut u32,
-) -> u32 {
+unsafe extern "C" fn colk_bits_to_idx_neon(bits: *const u64, nwords: u32, base: u32, idx: *mut u32) -> u32 {
     if nwords == 0 {
         return 0;
     }
@@ -112,12 +104,7 @@ unsafe extern "C" fn colk_bits_to_flags_neon(bits: *const u64, n: u32, flags: *m
     unsafe { call_bits_to_flags(bits, n, flags, |b, n, fl| bits_to_flags_neon(b, n, fl)) };
 }
 pub(crate) const COL_TABLE_NEON: SiftColKernels = SiftColKernels {
-    range: [
-        cc_range_u8_neon,
-        colk_range_u16_neon,
-        colk_range_u32_neon,
-        colk_range_u64_neon,
-    ],
+    range: [cc_range_u8_neon, colk_range_u16_neon, colk_range_u32_neon, colk_range_u64_neon],
     lut: [colk_lut_u8_neon, colk_lut_u16_sc, colk_lut_u32_sc],
     bits_and: colk_bits_and_neon,
     bits_or: colk_bits_or_neon,
@@ -129,18 +116,8 @@ pub(crate) const COL_TABLE_NEON: SiftColKernels = SiftColKernels {
     zone_set: colk_zone_set_neon,
     zone_notnull: colk_zone_notnull_neon,
     unpack: colk_unpack_neon,
-    for_i64: [
-        colk_for_i64_u8_neon,
-        colk_for_i64_u16_neon,
-        cc_for_i64_u32_neon,
-        cc_for_i64_u64_neon,
-    ],
-    for_i64_sel: [
-        colk_for_sel_u8_neon,
-        colk_for_sel_u16_neon,
-        colk_for_sel_u32_neon,
-        colk_for_sel_u64_neon,
-    ],
+    for_i64: [colk_for_i64_u8_neon, colk_for_i64_u16_neon, cc_for_i64_u32_neon, cc_for_i64_u64_neon],
+    for_i64_sel: [colk_for_sel_u8_neon, colk_for_sel_u16_neon, colk_for_sel_u32_neon, colk_for_sel_u64_neon],
     gather_u32: colk_gather_u32_neon,
     int_stats: colk_int_stats_neon,
     gather_stats: colk_gather_stats_neon,

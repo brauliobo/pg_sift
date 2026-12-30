@@ -1,38 +1,35 @@
 use super::bridge::{
-    CF2AggGran, F2ScanQuals, eval_entry_meets_keys, eval_new_impl, eval_part_meets_keys,
-    eval_ruled_out, eval_slab_wanted,
+    CF2AggGran, F2ScanQuals, eval_entry_meets_keys, eval_new_impl, eval_part_meets_keys, eval_ruled_out,
+    eval_slab_wanted,
 };
 pub(super) use super::topn_abi::{
-    CSiftAggTopNDevice, CSiftGpuCand, CSiftTopNSchedTok, CSiftTournOps, CSiftTournStats,
-    SIFT_TOURN_MAX_KEYS, TopPart, TopSrc,
+    CSiftAggTopNDevice, CSiftGpuCand, CSiftTopNSchedTok, CSiftTournOps, CSiftTournStats, SIFT_TOURN_MAX_KEYS, TopPart,
+    TopSrc,
 };
 pub use super::topn_abi::{CSiftAggTopNSource, CSiftAggTopNSpec};
-use super::topn_scan::{
-    top_close_cb, top_expand_cb, top_fetch_cb, top_frontier_next_cb, top_scan_cb,
-};
+use super::topn_scan::{top_close_cb, top_expand_cb, top_fetch_cb, top_frontier_next_cb, top_scan_cb};
 use crate::common::{call_eb, host_alloc_in, result_to_status};
 use crate::scan::fill::pg_scan::{
-    mcxt_allocated, pg_estate_info, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset, sift_pg_topn_phase_and_cap,
+    mcxt_allocated, pg_estate_info, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+    sift_pg_topn_phase_and_cap,
 };
 use crate::source::store_prune::sift_store_gen_skipped;
 use crate::source::table_arms::{
-    sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
-    sift_r3_rs_f2agg_granule, sift_r3_rs_f2agg_part_close, sift_r3_rs_f2agg_part_meets_time,
-    sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_time_window,
-    sift_r3_rs_f2agg_zones,
+    sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time, sift_r3_rs_f2agg_granule,
+    sift_r3_rs_f2agg_part_close, sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open,
+    sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_time_window, sift_r3_rs_f2agg_zones,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT};
 use sift_abi::format::{
-    SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
-    SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE,
+    SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_FLOAT,
+    SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE,
 };
 use sift_f2_agg::agg_topn::{
-    TopNDevPart, TopNPartOrd, find_dev_part, part_ord_key, sort_dev_parts, sort_dev_row_order,
-    sort_part_ord, topn_frontier_pages,
+    TopNDevPart, TopNPartOrd, find_dev_part, part_ord_key, sort_dev_parts, sort_dev_row_order, sort_part_ord,
+    topn_frontier_pages,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{CSiftTopNWinRow, CSiftTournBound};
@@ -56,27 +53,13 @@ pub(super) const STOK_KEY_FRONTIER: c_int = 4;
 pub(super) const SF2_ORDER_NONE: u32 = 0;
 const SF2_ORDER_EXACT: u32 = 1;
 pub(super) const SF2_ORDER_REVERSE: u32 = 2;
-pub(super) static TOP_OPS: CSiftTournOps = CSiftTournOps {
-    expand: Some(top_expand_cb),
-    frontier_next: Some(top_frontier_next_cb),
-    scan: Some(top_scan_cb),
-};
-const UNKNOWN_BOUND: CSiftTournBound = CSiftTournBound {
-    known: false,
-    has_null: false,
-    all_null: false,
-    min: 0,
-    max: 0,
-};
+pub(super) static TOP_OPS: CSiftTournOps =
+    CSiftTournOps { expand: Some(top_expand_cb), frontier_next: Some(top_frontier_next_cb), scan: Some(top_scan_cb) };
+const UNKNOWN_BOUND: CSiftTournBound =
+    CSiftTournBound { known: false, has_null: false, all_null: false, min: 0, max: 0 };
 #[inline]
 const fn range_bound(min: i64, max: i64, has_null: bool, all_null: bool) -> CSiftTournBound {
-    CSiftTournBound {
-        known: true,
-        has_null: has_null || all_null,
-        all_null,
-        min,
-        max,
-    }
+    CSiftTournBound { known: true, has_null: has_null || all_null, all_null, min, max }
 }
 #[inline]
 pub(super) fn f64_order_i64(d: f64) -> i64 {
@@ -99,10 +82,7 @@ fn zone_bound(z: Option<&SiftZone>, nrows: u32) -> CSiftTournBound {
         if (zr.flags & SIFT_ZONE_HAS_NAN) != 0 {
             return UNKNOWN_BOUND;
         }
-        (
-            f64_order_i64(f64::from_bits(zr.min_bits)),
-            f64_order_i64(f64::from_bits(zr.max_bits)),
-        )
+        (f64_order_i64(f64::from_bits(zr.min_bits)), f64_order_i64(f64::from_bits(zr.max_bits)))
     } else {
         (zr.min_bits as i64, zr.max_bits as i64)
     };
@@ -119,47 +99,20 @@ const fn order_match(p_desc: bool, p_nf: bool, w_desc: bool, w_nf: bool) -> u32 
     }
 }
 unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry) -> Result<u32, SiftError> {
-    let both = sift_pg_table::types::CF2TimeWin {
-        ruse: [true, true],
-        _pad: [0; 6],
-        lo: [0; 2],
-        hi: [0; 2],
-    };
+    let both = sift_pg_table::types::CF2TimeWin { ruse: [true, true], _pad: [0; 6], lo: [0; 2], hi: [0; 2] };
     let clean = unsafe { sift_r3_rs_f2agg_time_window(&*s.c, e, &both)? };
-    Ok((if clean.ruse[0] {
-        SIFT_PART_FLAG_HAS_TIME0
-    } else {
-        0
-    }) | (if clean.ruse[1] {
-        SIFT_PART_FLAG_HAS_TIME1
-    } else {
-        0
-    }))
+    Ok((if clean.ruse[0] { SIFT_PART_FLAG_HAS_TIME0 } else { 0 })
+        | (if clean.ruse[1] { SIFT_PART_FLAG_HAS_TIME1 } else { 0 }))
 }
 #[inline]
-fn time_bound(
-    s: &TopSrc,
-    key: usize,
-    flags: u32,
-    tmin: &[i64; 2],
-    tmax: &[i64; 2],
-) -> CSiftTournBound {
+fn time_bound(s: &TopSrc, key: usize, flags: u32, tmin: &[i64; 2], tmax: &[i64; 2]) -> CSiftTournBound {
     let slot = s.time_slot[key];
-    let has = if slot == 0 {
-        SIFT_PART_FLAG_HAS_TIME0
-    } else {
-        SIFT_PART_FLAG_HAS_TIME1
-    };
+    let has = if slot == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
     if slot < 0 || (flags & has) == 0 {
         return UNKNOWN_BOUND;
     }
     let su = slot as usize;
-    range_bound(
-        tmin[su],
-        tmax[su],
-        !s.time_not_null[key],
-        tmin[su] > tmax[su],
-    )
+    range_bound(tmin[su], tmax[su], !s.time_not_null[key], tmin[su] > tmax[su])
 }
 #[inline]
 fn lead_bound(s: &TopSrc, key: usize, lo: &[u8; 40], hi: &[u8; 40]) -> CSiftTournBound {
@@ -167,17 +120,13 @@ fn lead_bound(s: &TopSrc, key: usize, lo: &[u8; 40], hi: &[u8; 40]) -> CSiftTour
         return UNKNOWN_BOUND;
     }
     let (mut min, mut max) = (0i64, 0i64);
-    if unsafe { sift_f2_agg_lead_range(lo.as_ptr(), hi.as_ptr(), s.lead_flags, &mut min, &mut max) }
-    {
+    if unsafe { sift_f2_agg_lead_range(lo.as_ptr(), hi.as_ptr(), s.lead_flags, &mut min, &mut max) } {
         range_bound(min, max, false, false)
     } else {
         UNKNOWN_BOUND
     }
 }
-pub(super) unsafe fn pending(
-    s: &TopSrc,
-    pi: usize,
-) -> Result<*const sift_abi::HostPendingIndex, SiftError> {
+pub(super) unsafe fn pending(s: &TopSrc, pi: usize) -> Result<*const sift_abi::HostPendingIndex, SiftError> {
     unsafe {
         let c = &*s.c;
         let Some(plan) = crate::views::PlanView::from_raw(c.plan) else {
@@ -186,9 +135,7 @@ pub(super) unsafe fn pending(
         let Some(part_entry) = plan.partition(pi) else {
             return Ok(ptr::null());
         };
-        let pd_head = plan
-            .tail(pi)
-            .map_or(sift_abi::pg::INVALID_BLOCK_NUMBER, |t| t.pd_head);
+        let pd_head = plan.tail(pi).map_or(sift_abi::pg::INVALID_BLOCK_NUMBER, |t| t.pd_head);
         let px = sift_r3_rs_f2agg_pending(&*s.c, part_entry.part_id, pd_head)?;
         Ok(px)
     }
@@ -207,17 +154,13 @@ pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<*mut To
             return Ok(&raw mut s.current);
         };
         let _old_mcxt = PgMcxtGuard::switch(s.pcx);
-        s.current.part =
-            sift_r3_rs_f2agg_part_open(s.c, ptr::from_ref(part_e), ptr::from_ref(part_d), s.px)?;
+        s.current.part = sift_r3_rs_f2agg_part_open(s.c, ptr::from_ref(part_e), ptr::from_ref(part_d), s.px)?;
         for k in 0..(s.spec.nkeys.min(2).max(0) as usize) {
             let zout = sift_r3_rs_f2agg_zones(&*s.c, &*s.current.part, s.key_leaf[k])?;
             s.current.keyz[k] = zout.cast();
         }
         let ev = &*s.ev;
-        for (b, &leaf) in ev.bound_leaf[..ev.quals.nbounds.max(0) as usize]
-            .iter()
-            .enumerate()
-        {
+        for (b, &leaf) in ev.bound_leaf[..ev.quals.nbounds.max(0) as usize].iter().enumerate() {
             let zout = sift_r3_rs_f2agg_zones(&*s.c, &*s.current.part, leaf)?;
             s.current.boundz[b] = zout.cast();
         }
@@ -237,10 +180,7 @@ pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<*mut To
         Ok(&raw mut s.current)
     }
 }
-pub(super) unsafe fn part_close(
-    s: &mut TopSrc,
-    stats: *mut CSiftTournStats,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn part_close(s: &mut TopSrc, stats: *mut CSiftTournStats) -> Result<(), SiftError> {
     unsafe {
         let pcx_sz = mcxt_allocated(s.pcx);
         let cx_sz = mcxt_allocated(s.cx);
@@ -256,12 +196,7 @@ pub(super) unsafe fn part_close(
 unsafe fn tourn_run(t: *mut c_void, src: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::pg::error::pg_try(|eb| {
-            leaf::preaggregate::tourn_run(
-                t,
-                crate::common::host_arg(ptr::addr_of!(TOP_OPS)),
-                src,
-                eb,
-            )
+            leaf::preaggregate::tourn_run(t, crate::common::host_arg(ptr::addr_of!(TOP_OPS)), src, eb)
         })
     }
 }
@@ -303,11 +238,7 @@ pub(super) unsafe fn push_granule(
         let gu = g as usize;
         let nrows = opt_slice((&*p.part).dir, gu + 1).last().map_or(0, |d| d.nrows as u32);
         let k0 = zone_bound(opt_slice(p.keyz[0], gu + 1).last(), nrows);
-        let k1 = if s.spec.nkeys > 1 {
-            zone_bound(opt_slice(p.keyz[1], gu + 1).last(), nrows)
-        } else {
-            UNKNOWN_BOUND
-        };
+        let k1 = if s.spec.nkeys > 1 { zone_bound(opt_slice(p.keyz[1], gu + 1).last(), nrows) } else { UNKNOWN_BOUND };
         if eval_ruled_out(s.ev, p.boundz.as_ptr().cast(), g, nrows) {
             (&mut *s.ev).skips.granules += 1;
             return Ok(());
@@ -379,12 +310,7 @@ unsafe fn offer_device(s: &mut TopSrc, t: *mut c_void) -> Result<(), SiftError> 
             };
             let mut offered = false;
             pg_try(|eb| {
-                leaf::preaggregate::tourn_offer(
-                    t,
-                    crate::common::host_arg((&raw const row)),
-                    &mut offered,
-                    eb,
-                )
+                leaf::preaggregate::tourn_offer(t, crate::common::host_arg((&raw const row)), &mut offered, eb)
             })?;
         }
         pg_try(|eb| sift_host_pg_mcxt_reset(s.pcx, eb))?;
@@ -485,18 +411,13 @@ fn part_k0(s: &TopSrc, d: &CSiftPartDesc, clean: u32) -> CSiftTournBound {
     }
     k0
 }
-pub(super) unsafe fn expand_partition(
-    s: &mut TopSrc,
-    t: *mut c_void,
-    pi: u32,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn expand_partition(s: &mut TopSrc, t: *mut c_void, pi: u32) -> Result<(), SiftError> {
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(2);
         let Some(plan) = crate::views::PlanView::from_raw((&*s.c).plan) else {
             return Ok(());
         };
-        let (Some(list), Some(part_e)) = (plan.partlist(pi as usize), plan.partition(pi as usize))
-        else {
+        let (Some(list), Some(part_e)) = (plan.partlist(pi as usize), plan.partition(pi as usize)) else {
             return Ok(());
         };
         let e = ptr::from_ref(part_e);
@@ -515,12 +436,7 @@ pub(super) unsafe fn expand_partition(
             let j = ju as u32;
             let mut meets_t = false;
             if !sift_store_gen_skipped(s.dev.skip, s.dev.nskip, d.part_gen) {
-                meets_t = sift_r3_rs_f2agg_part_meets_time(
-                    &*s.c,
-                    e,
-                    ptr::from_ref(d).cast_mut(),
-                    ev_win.cast(),
-                )?;
+                meets_t = sift_r3_rs_f2agg_part_meets_time(&*s.c, e, ptr::from_ref(d).cast_mut(), ev_win.cast())?;
             }
             if !meets_t || !eval_part_meets_keys(s.ev, ptr::from_ref(d)) {
                 (&mut *s.ev).skips.parts += 1;
@@ -585,12 +501,8 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                     s.spec = *spec_r;
                     s.c = sift_r3_rs_f2agg_begin(cx, snap, spec_r.indexoid)?;
                     s.metadata = mcxt_allocated(cx);
-                    s.gcx = call_eb(|e| {
-                        sift_f2agg_mcxt_create(cx, c"sift f2 agg topn granule".as_ptr(), e)
-                    })?;
-                    s.pcx = call_eb(|e| {
-                        sift_f2agg_mcxt_create(cx, c"sift f2 agg topn partition".as_ptr(), e)
-                    })?;
+                    s.gcx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift f2 agg topn granule".as_ptr(), e))?;
+                    s.pcx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift f2 agg topn partition".as_ptr(), e))?;
                     s.ev = eval_new_impl(cx, s.c, in_p, quals, false)?;
                     let c = &*s.c;
                     let rel = &*c.rel;
@@ -603,23 +515,16 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                     s.leaves[..n].copy_from_slice(&ev.leaves[..n]);
                     let f = &*c.f;
                     for k in 0..(spec_r.nkeys.max(0) as usize) {
-                        let lf = opt_slice(rel.first, (spec_r.key[k].attno as usize) + 1)
-                            .last()
-                            .copied()
-                            .unwrap_or(0);
+                        let lf = opt_slice(rel.first, (spec_r.key[k].attno as usize) + 1).last().copied().unwrap_or(0);
                         let Some(d) = defs.get(lf as usize) else {
                             continue;
                         };
                         if d.lanes > 1
-                            || (d.store != SIFT_COLS_INT
-                                && d.store != SIFT_COLS_F4
-                                && d.store != SIFT_COLS_F8)
+                            || (d.store != SIFT_COLS_INT && d.store != SIFT_COLS_F4 && d.store != SIFT_COLS_F8)
                         {
                             call_eb(|e| sift_r3_rs_f2agg_end(s.c.cast(), &mut *e))?;
                             drop(_old_mcxt);
-                            let _ = sift_pg_base::pg::error::pg_try(|e| {
-                                sift_host_pg_mcxt_delete(cx, e)
-                            });
+                            let _ = sift_pg_base::pg::error::pg_try(|e| sift_host_pg_mcxt_delete(cx, e));
                             return Ok(());
                         }
                         let did = c_int::from(d.id);
@@ -638,18 +543,14 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                             let hatt = sift_agg_input_attno(in_p, spec_r.key[k].attno);
                             let mut nn = false;
                             sift_pg_base::pg::error::pg_try(|e| {
-                                leaf::primitives::tuple_desc_attr_42_1(
-                                    c.heap, c.snap, hatt, &mut nn, e,
-                                )
+                                leaf::primitives::tuple_desc_attr_42_1(c.heap, c.snap, hatt, &mut nn, e)
                             })?;
                             s.time_not_null[k] = nn;
                         }
                     }
                     s.lead_key = f.nkey > 0
                         && s.key_leaf[0] == c_int::from(f.key_cols[0])
-                        && defs
-                            .get(s.key_leaf[0] as usize)
-                            .is_some_and(|d| d.store == SIFT_COLS_INT);
+                        && defs.get(s.key_leaf[0] as usize).is_some_and(|d| d.store == SIFT_COLS_INT);
                     s.lead_flags = u32::from(f.spec.sort_flags[0]);
                     s_ptr
                 };

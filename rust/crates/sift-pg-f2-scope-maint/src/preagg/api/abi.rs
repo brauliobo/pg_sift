@@ -7,8 +7,8 @@ use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::shared::CSiftCompactLineageGran;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-pub use sift_pg_agg_exec::shared::f2::preagg_api::CPart;
 pub use sift_f2_preagg::api_abi_types::{CColDeltaGranMap, CGranuleStateSec, CPreaggStreamCaps};
+pub use sift_pg_agg_exec::shared::f2::preagg_api::CPart;
 pub use sift_pg_f2_storage::host::CListLookupSource;
 const _: () = assert!(size_of::<CListLookupSource>() == 32);
 /// C-ABI mirror of `SiftPreaggIndexSpec` (`src/col/f2/journal.h`, 19152 bytes).
@@ -234,8 +234,7 @@ pub struct CDerivedOps {
     pub parallel: bool,
     pub _pad1: [u8; 5],
     pub base_error: *const c_void,
-    pub allow_parallel:
-        Option<unsafe extern "C" fn(*const crate::preagg::api::abi::CPreaggIndexSpec) -> bool>,
+    pub allow_parallel: Option<unsafe extern "C" fn(*const crate::preagg::api::abi::CPreaggIndexSpec) -> bool>,
     pub covers: *const c_void,
     pub validate: *const c_void,
     pub prepare_build: *const c_void,
@@ -258,21 +257,10 @@ pub struct CDerivedOps {
             *mut SiftDerivedBuildPrefix,
         ),
     >,
-    pub reuse_part: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const SiftDerivedSourcePart,
-            *const SiftDerivedRecord,
-        ) -> bool,
-    >,
-    pub check_source: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const CDerivedBase,
-            *const SiftDerivedRecord,
-            *mut c_void,
-        ) -> bool,
-    >,
+    pub reuse_part:
+        Option<unsafe extern "C" fn(*mut c_void, *const SiftDerivedSourcePart, *const SiftDerivedRecord) -> bool>,
+    pub check_source:
+        Option<unsafe extern "C" fn(*mut c_void, *const CDerivedBase, *const SiftDerivedRecord, *mut c_void) -> bool>,
     pub merge_part: Option<
         unsafe extern "C" fn(
             *mut c_void,
@@ -292,9 +280,7 @@ pub struct CDerivedOps {
             *mut SiftDerivedBuildPrefix,
         ),
     >,
-    pub refresh_needed: Option<
-        unsafe extern "C" fn(*mut c_void, *mut c_void, *const SiftDerivedLedger, bool) -> bool,
-    >,
+    pub refresh_needed: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const SiftDerivedLedger, bool) -> bool>,
     pub build: Option<
         unsafe extern "C" fn(
             *mut c_void,
@@ -308,11 +294,8 @@ pub struct CDerivedOps {
         ) -> c_int,
     >,
     pub hash_options: *const c_void,
-    pub col_delta_bloom:
-        Option<unsafe extern "C" fn(*const crate::preagg::api::abi::CPreaggIndexSpec) -> u64>,
-    pub relocate_tail: Option<
-        unsafe extern "C" fn(*mut c_void, *const SiftDerivedLedger, *mut c_void, u64) -> bool,
-    >,
+    pub col_delta_bloom: Option<unsafe extern "C" fn(*const crate::preagg::api::abi::CPreaggIndexSpec) -> u64>,
+    pub relocate_tail: Option<unsafe extern "C" fn(*mut c_void, *const SiftDerivedLedger, *mut c_void, u64) -> bool>,
 }
 const _: () = assert!(size_of::<CDerivedOps>() == 160);
 #[repr(C)]
@@ -334,9 +317,7 @@ const _: () = {
     assert!(offset_of!(CDerivedBuildGuard, armed) == 1392);
 };
 #[inline]
-pub(crate) unsafe fn derived_build_guard_ptr(
-    build: *mut SiftDerivedBuildPrefix,
-) -> *mut sift_abi::HostBuildGuard {
+pub(crate) unsafe fn derived_build_guard_ptr(build: *mut SiftDerivedBuildPrefix) -> *mut sift_abi::HostBuildGuard {
     unsafe { (&raw mut (*build.cast::<CDerivedBuildLayout>()).guard).cast() }
 }
 #[inline]
@@ -344,9 +325,7 @@ pub(crate) unsafe fn derived_build_guard_armed(build: *const SiftDerivedBuildPre
     unsafe { (*build.cast::<CDerivedBuildLayout>()).guard.armed }
 }
 #[inline]
-pub(crate) unsafe fn derived_build_guard_cx(
-    build: *const SiftDerivedBuildPrefix,
-) -> *mut sift_abi::HostMemCtx {
+pub(crate) unsafe fn derived_build_guard_cx(build: *const SiftDerivedBuildPrefix) -> *mut sift_abi::HostMemCtx {
     unsafe { (*build.cast::<CDerivedBuildLayout>()).guard.cx }
 }
 #[inline]
@@ -417,9 +396,7 @@ const _: () = assert!(offset_of!(CColMetaPageData, inline_len) == 238);
 pub(crate) use sift_pg_f2_storage::host::DerivedPayloadRange;
 #[inline]
 pub(crate) fn record_same_payload(a: &SiftDerivedRecord, b: &SiftDerivedRecord) -> bool {
-    a.link.derived_gen != 0
-        && a.link.derived_gen == b.link.derived_gen
-        && a.part.header_blk == b.part.header_blk
+    a.link.derived_gen != 0 && a.link.derived_gen == b.link.derived_gen && a.part.header_blk == b.part.header_blk
 }
 #[inline]
 pub fn record_payload_range(rec: &SiftDerivedRecord) -> DerivedPayloadRange {
@@ -463,11 +440,7 @@ pub(crate) struct DerivedRepackSet {
 }
 impl Default for DerivedRepackSet {
     fn default() -> Self {
-        Self {
-            pids: [0; 64],
-            n: 0,
-            all: false,
-        }
+        Self { pids: [0; 64], n: 0, all: false }
     }
 }
 #[inline]
@@ -500,9 +473,7 @@ pub(crate) unsafe fn part_repack_payloads(
         let (mut nseen, mut nrecs) = (0usize, 0usize);
         let mut pos = super::super::derived_ledger_api::sift_derived_lower(previous, part_gen);
         let mut rec = SiftDerivedRecord::default();
-        while super::super::derived_ledger_api::sift_derived_next_record(
-            previous, part_gen, &mut pos, &mut rec,
-        ) {
+        while super::super::derived_ledger_api::sift_derived_next_record(previous, part_gen, &mut pos, &mut rec) {
             let range = record_payload_range(&rec);
             let (pid, rec_total) = (range.payload_id, u64::from(rec.part.ngranules));
             let rec_live = u64::from(range.len);

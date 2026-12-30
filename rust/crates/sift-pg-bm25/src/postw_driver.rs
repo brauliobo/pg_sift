@@ -43,14 +43,7 @@ pub unsafe fn sift_rs_pw_new(
         let s = unsafe { opt_slice(avgdl_ref, SIFT_MAX_FIELDS) };
         refs.copy_from_slice(s);
     }
-    Box::into_raw(Box::new(RsPostw(PostwDriver::new(
-        has_sw,
-        k1,
-        b,
-        avgdl,
-        refs,
-        grouped_min,
-    ))))
+    Box::into_raw(Box::new(RsPostw(PostwDriver::new(has_sw, k1, b, avgdl, refs, grouped_min))))
 }
 
 pub unsafe fn sift_rs_pw_drop(w: *mut RsPostw) {
@@ -117,11 +110,8 @@ pub unsafe fn sift_rs_pw_end_term(
     info_out: *mut SiftTermInfo,
 ) -> Result<(), SiftError> {
     let meta = w.0.end_term(host)?;
-    let inl_pos = if (meta.flags & 0x08) != 0 && (meta.flags & 0x02) != 0 {
-        w.0.inline_pos_buf.as_ptr()
-    } else {
-        ptr::null()
-    };
+    let inl_pos =
+        if (meta.flags & 0x08) != 0 && (meta.flags & 0x02) != 0 { w.0.inline_pos_buf.as_ptr() } else { ptr::null() };
     if !info_out.is_null() {
         // SAFETY: caller provides valid `info_out`.
         unsafe { *info_out = meta_to_c(&meta, inl_pos) };
@@ -146,11 +136,7 @@ pub unsafe fn sift_rs_pw_end_term_mem(
         dst_slice.copy_from_slice(&w.0.out[..len]);
         blob_ptr = dst;
     }
-    let inl_pos = if !has_blob && (meta.flags & 0x08) != 0 {
-        w.0.inline_pos_buf.as_ptr()
-    } else {
-        ptr::null()
-    };
+    let inl_pos = if !has_blob && (meta.flags & 0x08) != 0 { w.0.inline_pos_buf.as_ptr() } else { ptr::null() };
     // SAFETY: caller provides valid `info_out` and `blob_out`.
     unsafe {
         *info_out = meta_to_c(&meta, inl_pos);

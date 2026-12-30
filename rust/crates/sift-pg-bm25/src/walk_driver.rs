@@ -1,8 +1,8 @@
 use crate::guard::opt_slice_mut;
 use core::ffi::c_int;
 use sift_bm25::walk_driver::{
-    DirtySb, FieldDlHost, LiveBoundsHost, collect_dirty_sbs, compute_dead_field_sums,
-    tighten_term_bounds, verify_segment_fields,
+    DirtySb, FieldDlHost, LiveBoundsHost, collect_dirty_sbs, compute_dead_field_sums, tighten_term_bounds,
+    verify_segment_fields,
 };
 use sift_bm25::walk_verify::{BoundHeap, CLive2BoundEntry};
 use sift_host::SiftError;
@@ -22,10 +22,7 @@ pub fn sift_rs_lb_collect(
 ) -> Result<(*mut RsBoundSession, u32), SiftError> {
     let dirty = collect_dirty_sbs(host, nsb_dm, sb_lo, total_dirty_bytes)?;
     let nd = dirty.len() as u32;
-    let sess = RsBoundSession {
-        dirty,
-        heap: BoundHeap::new(max_cand as usize),
-    };
+    let sess = RsBoundSession { dirty, heap: BoundHeap::new(max_cand as usize) };
     Ok((Box::into_raw(Box::new(sess)), nd))
 }
 
@@ -80,13 +77,5 @@ pub fn sift_rs_fdl_verify(
     stored: &[u64],
     stored_nz: &[u64],
 ) -> Result<(), SiftError> {
-    verify_segment_fields(
-        host,
-        nf.max(0) as usize,
-        sb_lo,
-        sb_hi,
-        want,
-        stored,
-        stored_nz,
-    )
+    verify_segment_fields(host, nf.max(0) as usize, sb_lo, sb_hi, want, stored, stored_nz)
 }

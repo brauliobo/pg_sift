@@ -52,11 +52,7 @@ unsafe extern "C" {
 
 #[inline]
 unsafe fn or_cur(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    if cx.is_null() {
-        unsafe { externs::CurrentMemoryContext }
-    } else {
-        cx
-    }
+    if cx.is_null() { unsafe { externs::CurrentMemoryContext } } else { cx }
 }
 
 sift_pg_base::pg_try_status_fns! {

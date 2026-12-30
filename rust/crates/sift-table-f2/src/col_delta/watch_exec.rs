@@ -14,8 +14,8 @@ use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, SiftError};
 use crate::col_delta::chain::SIFT_CDLA_INDEXED_DIR;
 use crate::col_delta::dir_cov::{DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF};
 use crate::col_delta::{
-    WatchEntryAction, WatchEntryMeta, WatchFields, WatchHeadSeenRaw, walk_reverse_check_data_blk,
-    watch_decide_entry, watch_matches_fields, watch_same_page_bytes,
+    WatchEntryAction, WatchEntryMeta, WatchFields, WatchHeadSeenRaw, walk_reverse_check_data_blk, watch_decide_entry,
+    watch_matches_fields, watch_same_page_bytes,
 };
 
 const OPAQUE_GEN_OFF: usize = SIFT_PAGE_SPECIAL_OFFSET as usize + 8;
@@ -77,11 +77,7 @@ impl WalkAnchor {
             && self.version == VER
             && self.pad == 0
             && (self.flags & !KNOWN) == 0
-            && if self.has_chain() {
-                self.npages >= 1
-            } else {
-                self.npages == 0
-            }
+            && if self.has_chain() { self.npages >= 1 } else { self.npages == 0 }
     }
 }
 
@@ -113,8 +109,7 @@ pub trait WatchReadHost {
     fn current_page(&self) -> &[u8];
     fn visit_current(&mut self, blk: u32, from_used: u32) -> Result<bool, SiftError>;
     fn entry_of_current_page(&self, blk: u32) -> WatchDirEntry;
-    fn read_indexed_entries(&mut self, start: i32)
-    -> Result<Option<Vec<WatchDirEntry>>, SiftError>;
+    fn read_indexed_entries(&mut self, start: i32) -> Result<Option<Vec<WatchDirEntry>>, SiftError>;
 }
 
 /// Outcome of [`run_watch_read`].
@@ -145,11 +140,7 @@ pub fn run_watch_read<H: WatchReadHost>(
         return Ok(WatchReadOutcome::default());
     }
 
-    let mut out = WatchReadOutcome {
-        ok: true,
-        last_blk: 0,
-        skipped_bloom: 0,
-    };
+    let mut out = WatchReadOutcome { ok: true, last_blk: 0, skipped_bloom: 0 };
 
     if watch_matches_fields(
         WatchFields {
@@ -187,17 +178,7 @@ pub fn run_watch_read<H: WatchReadHost>(
             owned = loaded;
             &owned
         };
-        walk_entries_slice(
-            host,
-            start,
-            watch,
-            npages,
-            entries,
-            prune_present,
-            prune_part_gen,
-            &mut prev,
-            &mut out,
-        )?;
+        walk_entries_slice(host, start, watch, npages, entries, prune_present, prune_part_gen, &mut prev, &mut out)?;
     } else {
         let count = (npages - start) as usize;
         let mut flat = vec![WatchDirEntry::default(); count];
@@ -209,24 +190,11 @@ pub fn run_watch_read<H: WatchReadHost>(
             }
             flat[rev] = host.entry_of_current_page(blk);
             let page = host.current_page();
-            blk = if page.len() >= PAGE_DATA_OFF + 16 {
-                u32_at(page, PAGE_DATA_OFF + 12)
-            } else {
-                INVALID_BLOCK_NUMBER
-            };
+            blk =
+                if page.len() >= PAGE_DATA_OFF + 16 { u32_at(page, PAGE_DATA_OFF + 12) } else { INVALID_BLOCK_NUMBER };
         }
         if out.ok {
-            walk_entries_slice(
-                host,
-                start,
-                watch,
-                npages,
-                &flat,
-                prune_present,
-                prune_part_gen,
-                &mut prev,
-                &mut out,
-            )?;
+            walk_entries_slice(host, start, watch, npages, &flat, prune_present, prune_part_gen, &mut prev, &mut out)?;
         }
     }
 
@@ -246,17 +214,7 @@ fn walk_entries_slice<H: WatchReadHost>(
 ) -> Result<(), SiftError> {
     for (offset, e) in entries.iter().enumerate() {
         let i = start + offset as i32;
-        if !walk_entry_step(
-            host,
-            i,
-            watch,
-            npages,
-            e,
-            prune_present,
-            prune_part_gen,
-            prev,
-            out,
-        )? {
+        if !walk_entry_step(host, i, watch, npages, e, prune_present, prune_part_gen, prev, out)? {
             out.ok = false;
             break;
         }
@@ -296,12 +254,7 @@ fn walk_entry_step<H: WatchReadHost>(
         i,
         (watch.npages, watch.blk),
         anchor_npages,
-        WatchEntryMeta {
-            blkno: e.blkno,
-            part_gen: e.part_gen,
-            attnum_bloom: e.attnum_bloom,
-            wanted: e.wanted,
-        },
+        WatchEntryMeta { blkno: e.blkno, part_gen: e.part_gen, attnum_bloom: e.attnum_bloom, wanted: e.wanted },
         prune_present.then_some(prune_part_gen),
         old_prev,
     ) {
@@ -310,10 +263,7 @@ fn walk_entry_step<H: WatchReadHost>(
             out.skipped_bloom |= add_skipped_bloom;
             Ok(true)
         }
-        WatchEntryAction::ReadNew {
-            expected_depth,
-            expected_prev,
-        } => {
+        WatchEntryAction::ReadNew { expected_depth, expected_prev } => {
             if !host.read_and_check_page(e.blkno)? {
                 return Ok(false);
             }
@@ -364,19 +314,14 @@ pub fn run_walk_reverse<H: WalkReverseHost>(
         let mut dir_entry_blks: Vec<u32> = Vec::new();
         if indexed {
             if head == INVALID_BLOCK_NUMBER {
-                return Ok(Some(
-                    c"the directory of a chain is shorter than its anchor says",
-                ));
+                return Ok(Some(c"the directory of a chain is shorter than its anchor says"));
             }
-            let (span_lo, span_hi) =
-                match host.read_dir_page(head, total, depth == total, &mut dir_buf)? {
-                    Ok(v) => v,
-                    Err(why) => return Ok(Some(why)),
-                };
+            let (span_lo, span_hi) = match host.read_dir_page(head, total, depth == total, &mut dir_buf)? {
+                Ok(v) => v,
+                Err(why) => return Ok(Some(why)),
+            };
             if span_hi != depth {
-                return Ok(Some(
-                    c"a page of the directory does not hold the pages its anchor counts",
-                ));
+                return Ok(Some(c"a page of the directory does not hold the pages its anchor counts"));
             }
             lo = span_lo;
             let count = (span_hi - span_lo).max(0) as usize;
@@ -394,10 +339,7 @@ pub fn run_walk_reverse<H: WalkReverseHost>(
         while depth > lo {
             host.check_interrupts()?;
             let expected_blk = if indexed {
-                dir_entry_blks
-                    .get((depth - lo - 1) as usize)
-                    .copied()
-                    .unwrap_or(INVALID_BLOCK_NUMBER)
+                dir_entry_blks.get((depth - lo - 1) as usize).copied().unwrap_or(INVALID_BLOCK_NUMBER)
             } else {
                 INVALID_BLOCK_NUMBER
             };
@@ -414,9 +356,7 @@ pub fn run_walk_reverse<H: WalkReverseHost>(
     }
 
     if indexed && head != INVALID_BLOCK_NUMBER {
-        Ok(Some(
-            c"the directory of a chain is longer than its anchor says",
-        ))
+        Ok(Some(c"the directory of a chain is longer than its anchor says"))
     } else {
         Ok(None)
     }

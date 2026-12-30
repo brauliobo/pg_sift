@@ -128,8 +128,8 @@ fn plan_reads_cte<H: PlanTailHost>(h: &H, p: u64, cte_plan_id: i32) -> Result<bo
             let sub = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?[3];
             plan_reads_cte(h, sub, cte_plan_id)
         }
-        PT_TAG_RESULT | PT_TAG_SORT | PT_TAG_UNIQUE | PT_TAG_AGG | PT_TAG_HASH
-        | PT_TAG_MATERIAL | PT_TAG_LIMIT | PT_TAG_MEMOIZE => {
+        PT_TAG_RESULT | PT_TAG_SORT | PT_TAG_UNIQUE | PT_TAG_AGG | PT_TAG_HASH | PT_TAG_MATERIAL | PT_TAG_LIMIT
+        | PT_TAG_MEMOIZE => {
             let lt = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?[1];
             plan_reads_cte(h, lt, cte_plan_id)
         }
@@ -250,12 +250,8 @@ fn find_probe_cte_candidate<H: PlanTailHost>(
     let pq = h.query_info(plain_q)?;
     let aq = h.query_info(alt_q)?;
     let need = PT_QF_SELECT | PT_QF_HAS_CTES;
-    let forbid = PT_QF_HAS_SETOP
-        | PT_QF_HAS_ROWMARKS
-        | PT_QF_HAS_MOD_CTE
-        | PT_QF_HAS_RLS
-        | PT_QF_HAS_WINFUNCS
-        | PT_QF_HAS_SRFS;
+    let forbid =
+        PT_QF_HAS_SETOP | PT_QF_HAS_ROWMARKS | PT_QF_HAS_MOD_CTE | PT_QF_HAS_RLS | PT_QF_HAS_WINFUNCS | PT_QF_HAS_SRFS;
     if (pq.flags & need) != need
         || (aq.flags & need) != need
         || (pq.flags & forbid) != 0
@@ -280,10 +276,7 @@ fn find_probe_cte_candidate<H: PlanTailHost>(
         }
         if !has_agg && ri.kind() == PT_RK_SUBQUERY {
             let sq = h.read_rte_source(rte)?[0];
-            if sq != 0
-                && (h.query_info(sq)?.flags & (PT_QF_HAS_AGGS | PT_QF_HAS_GROUP | PT_QF_HAS_GSETS))
-                    != 0
-            {
+            if sq != 0 && (h.query_info(sq)?.flags & (PT_QF_HAS_AGGS | PT_QF_HAS_GROUP | PT_QF_HAS_GSETS)) != 0 {
                 has_agg = true;
             }
         }
@@ -408,22 +401,12 @@ pub fn run_try_adaptive_key_plan<H: PlanTailHost>(
         compute_forced_scan_work(fcost, acost, ccost, inside)
     };
     let plain_cost = f64::from_bits(h.ext1(AK_EXT_PLAN_NODE_INFO, plain_root, 2)?);
-    let Some(threshold) = compute_adaptive_threshold(
-        plain_cost,
-        cand.cte_cost,
-        cand.est_keys,
-        cand.per_key_cost,
-        scan_work,
-    ) else {
+    let Some(threshold) =
+        compute_adaptive_threshold(plain_cost, cand.cte_cost, cand.est_keys, cand.per_key_cost, scan_work)
+    else {
         return Ok(0);
     };
-    let adaptive = h.ext3(
-        AK_EXT_BUILD_ADAPTIVE,
-        parse,
-        alt_snap,
-        threshold as u64,
-        cand.cte_idx,
-    )?;
+    let adaptive = h.ext3(AK_EXT_BUILD_ADAPTIVE, parse, alt_snap, threshold as u64, cand.cte_idx)?;
     if adaptive == 0 {
         return Ok(0);
     }
@@ -432,9 +415,5 @@ pub fn run_try_adaptive_key_plan<H: PlanTailHost>(
         return Ok(0);
     }
     let rroot = h.ext1(AK_EXT_STMT_INFO, routed, 0)?;
-    if routed_arms_valid(h, rroot)? {
-        Ok(routed)
-    } else {
-        Ok(0)
-    }
+    if routed_arms_valid(h, rroot)? { Ok(routed) } else { Ok(0) }
 }

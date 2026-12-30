@@ -1,24 +1,21 @@
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN,
-    SAGG_SUM,
+    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::pg::{FLOAT8OID, INT8OID, TEXTOID};
 use sift_f2_agg::map_preagg::contract_emit::{
-    SAGG_SRC_ELEM, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell,
-    elem_cube_per_cell_masked, elem_work_est, elem_work_est_masked, map_key_eq_dict_bound,
-    single_key_map_bridge_eligible, single_key_map_indexqual_to_where,
+    SAGG_SRC_ELEM, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell, elem_cube_per_cell_masked, elem_work_est,
+    elem_work_est_masked, map_key_eq_dict_bound, single_key_map_bridge_eligible, single_key_map_indexqual_to_where,
     single_key_map_resolve_val_type, single_key_map_vread_for_typid,
 };
 use sift_f2_agg::preagg::source_rank::{
     SingleKeyMapAgg, SingleKeyMapRef, classify_single_key_map_query, preagg_cand_matches_query,
 };
 use sift_f2_agg::two_preagg::cohort::{
-    cohort_star_sel_with_route_share, cohort_worth_stored_decision, eval_stored_arm_cubes,
-    match_pair_rollup_dims, stream_cov_prefer_lazy_star,
+    cohort_star_sel_with_route_share, cohort_worth_stored_decision, eval_stored_arm_cubes, match_pair_rollup_dims,
+    stream_cov_prefer_lazy_star,
 };
 use sift_f2_agg::two_preagg::comp_exec::{
-    NullSubBinAction, NullSubBinVerifyArgs, null_sub_review_in_a_minus_b, two_bin_count_sum,
-    verify_null_sub_bin_action,
+    NullSubBinAction, NullSubBinVerifyArgs, null_sub_review_in_a_minus_b, two_bin_count_sum, verify_null_sub_bin_action,
 };
 use sift_f2_agg::two_preagg::shared_coord::{SharedStepAction, decide_whole_part_step};
 use sift_f2_preagg::soa::pack::soa_gran_pack;
@@ -80,52 +77,19 @@ fn elem_work_est_masked_accepts_8dim_attrs_cube_when_unmasked_rejects() {
         SIFT_PDIM_DICT32,
     ];
     let mask_4dim: u16 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
-    let (unmasked_work, unmasked_over) = elem_work_est(
-        8,
-        &dim_kind,
-        10_000,
-        0.5,
-        5.0,
-        12_000.0,
-        Some(6_000.0),
-        true,
-    );
-    let (masked_work, masked_over) = elem_work_est_masked(
-        8,
-        &dim_kind,
-        10_000,
-        0.5,
-        5.0,
-        12_000.0,
-        Some(6_000.0),
-        true,
-        mask_4dim,
-    );
-    assert!(
-        unmasked_over,
-        "unmasked 8-dim work {unmasked_work} should exceed raw budget"
-    );
-    assert!(
-        !masked_over,
-        "masked 4-dim work {masked_work} should stay under raw budget"
-    );
+    let (unmasked_work, unmasked_over) = elem_work_est(8, &dim_kind, 10_000, 0.5, 5.0, 12_000.0, Some(6_000.0), true);
+    let (masked_work, masked_over) =
+        elem_work_est_masked(8, &dim_kind, 10_000, 0.5, 5.0, 12_000.0, Some(6_000.0), true, mask_4dim);
+    assert!(unmasked_over, "unmasked 8-dim work {unmasked_work} should exceed raw budget");
+    assert!(!masked_over, "masked 4-dim work {masked_work} should stay under raw budget");
     assert!(masked_work < unmasked_work);
 }
 
 #[test]
 fn single_key_map_bridge_helpers_handle_q09_mixed_notnull_and_float8() {
-    assert_eq!(
-        single_key_map_resolve_val_type(&[FLOAT8OID, FLOAT8OID, TEXTOID, FLOAT8OID], TEXTOID),
-        Some(FLOAT8OID)
-    );
-    assert_eq!(
-        single_key_map_resolve_val_type(&[TEXTOID, TEXTOID], TEXTOID),
-        Some(TEXTOID)
-    );
-    assert_eq!(
-        single_key_map_resolve_val_type(&[FLOAT8OID, INT8OID], TEXTOID),
-        None
-    );
+    assert_eq!(single_key_map_resolve_val_type(&[FLOAT8OID, FLOAT8OID, TEXTOID, FLOAT8OID], TEXTOID), Some(FLOAT8OID));
+    assert_eq!(single_key_map_resolve_val_type(&[TEXTOID, TEXTOID], TEXTOID), Some(TEXTOID));
+    assert_eq!(single_key_map_resolve_val_type(&[FLOAT8OID, INT8OID], TEXTOID), None);
     assert_eq!(single_key_map_resolve_val_type(&[], TEXTOID), None);
     assert_eq!(single_key_map_vread_for_typid(TEXTOID, TEXTOID, 2, 4), 2);
     assert_eq!(single_key_map_vread_for_typid(FLOAT8OID, TEXTOID, 2, 4), 4);
@@ -136,12 +100,7 @@ fn single_key_map_bridge_helpers_handle_q09_mixed_notnull_and_float8() {
         (false, 0, false, false),
         (false, 12345, true, false),
     ] {
-        assert_eq!(
-            single_key_map_bridge_eligible(
-                unnest, derived, true, text_idx, false, true, true, false
-            ),
-            expect
-        );
+        assert_eq!(single_key_map_bridge_eligible(unnest, derived, true, text_idx, false, true, true, false), expect);
     }
 }
 
@@ -155,10 +114,7 @@ fn single_key_map_indexqual_to_where_handles_q09_deleted_at_and_guards_elem_refs
         (true, false, true, &[SAGG_SRC_ATTR, SAGG_SRC_ELEM], Err(())),
     ];
     for &(has_iq, has_where, bound_ok, srcs, expected) in cases {
-        assert_eq!(
-            single_key_map_indexqual_to_where(has_iq, has_where, bound_ok, srcs, SAGG_SRC_ATTR),
-            expected
-        );
+        assert_eq!(single_key_map_indexqual_to_where(has_iq, has_where, bound_ok, srcs, SAGG_SRC_ATTR), expected);
     }
 }
 
@@ -167,63 +123,18 @@ fn map_key_eq_dict_bound_populates_key_dim_and_prunes_absent_granule() {
     let dim_kind = [SIFT_PDIM_INT64, SIFT_PDIM_INT64, SIFT_PDIM_DICT32];
     let key_dim: i32 = 2;
 
-    let (offs_present, bytes_present) =
-        build_test_dict(&["cleanliness", "location", "overall", "service", "value"]);
-    let (offs_absent, bytes_absent) =
-        build_test_dict(&["cleanliness", "location", "service", "value"]);
+    let (offs_present, bytes_present) = build_test_dict(&["cleanliness", "location", "overall", "service", "value"]);
+    let (offs_absent, bytes_absent) = build_test_dict(&["cleanliness", "location", "service", "value"]);
 
     assert_eq!(
-        map_key_eq_dict_bound(
-            key_dim,
-            &dim_kind,
-            true,
-            &offs_present,
-            &bytes_present,
-            b"overall"
-        ),
+        map_key_eq_dict_bound(key_dim, &dim_kind, true, &offs_present, &bytes_present, b"overall"),
         Some((2, 2))
     );
-    assert_eq!(
-        map_key_eq_dict_bound(
-            key_dim,
-            &dim_kind,
-            true,
-            &offs_absent,
-            &bytes_absent,
-            b"overall"
-        ),
-        Some((1, 0))
-    );
-    assert_eq!(
-        map_key_eq_dict_bound(key_dim, &dim_kind, false, &[], &[], b"overall"),
-        None
-    );
-    assert_eq!(
-        map_key_eq_dict_bound(key_dim, &dim_kind, true, &[], &[], b"overall"),
-        Some((1, 0))
-    );
-    assert_eq!(
-        map_key_eq_dict_bound(
-            0,
-            &dim_kind,
-            true,
-            &offs_present,
-            &bytes_present,
-            b"overall"
-        ),
-        None
-    );
-    assert_eq!(
-        map_key_eq_dict_bound(
-            -1,
-            &dim_kind,
-            true,
-            &offs_present,
-            &bytes_present,
-            b"overall"
-        ),
-        None
-    );
+    assert_eq!(map_key_eq_dict_bound(key_dim, &dim_kind, true, &offs_absent, &bytes_absent, b"overall"), Some((1, 0)));
+    assert_eq!(map_key_eq_dict_bound(key_dim, &dim_kind, false, &[], &[], b"overall"), None);
+    assert_eq!(map_key_eq_dict_bound(key_dim, &dim_kind, true, &[], &[], b"overall"), Some((1, 0)));
+    assert_eq!(map_key_eq_dict_bound(0, &dim_kind, true, &offs_present, &bytes_present, b"overall"), None);
+    assert_eq!(map_key_eq_dict_bound(-1, &dim_kind, true, &offs_present, &bytes_present, b"overall"), None);
 
     let mut cd = PreaggCubeDesc::default();
     cd.ndims = 3;
@@ -244,10 +155,7 @@ fn map_key_eq_dict_bound_populates_key_dim_and_prunes_absent_granule() {
                 c.hdr.keys[1] = day;
                 c.hdr.keys[2] = code;
                 c.hdr.row_count = 1;
-                c.measures.push(PreaggMeasure {
-                    count_nonnull: 1,
-                    ..PreaggMeasure::default()
-                });
+                c.measures.push(PreaggMeasure { count_nonnull: 1, ..PreaggMeasure::default() });
                 cells.push(c);
             }
         }
@@ -256,8 +164,7 @@ fn map_key_eq_dict_bound_populates_key_dim_and_prunes_absent_granule() {
     soa_gran_pack(&cd, &cells, true, &mut wire);
 
     let check_skip = |offs: &[u32], bytes: &[u8], expect_pruned_all: bool| {
-        let (lo, hi) = map_key_eq_dict_bound(key_dim, &dim_kind, true, offs, bytes, b"overall")
-            .expect("bound");
+        let (lo, hi) = map_key_eq_dict_bound(key_dim, &dim_kind, true, offs, bytes, b"overall").expect("bound");
         let mut spec = PreaggReadSpec::default();
         spec.bound_mask = 1u16 << (key_dim as u32);
         spec.dim_bound[key_dim as usize] = DimBound::range(lo, hi);
@@ -275,22 +182,10 @@ fn map_key_eq_dict_bound_populates_key_dim_and_prunes_absent_granule() {
 
 #[test]
 fn q09_single_key_ratings_overall_matches_map_unnest_preagg() {
-    let r = SingleKeyMapRef {
-        parent_group_leaf: 10,
-        value_leaf: 12,
-        member_key: b"overall",
-    };
+    let r = SingleKeyMapRef { parent_group_leaf: 10, value_leaf: 12, member_key: b"overall" };
     let refs = [r, r];
-    let val_agg = |kind| SingleKeyMapAgg {
-        kind,
-        uses_extracted_val: true,
-        filter_implies_val_notnull: false,
-    };
-    let filt_agg = |kind| SingleKeyMapAgg {
-        kind,
-        uses_extracted_val: false,
-        filter_implies_val_notnull: true,
-    };
+    let val_agg = |kind| SingleKeyMapAgg { kind, uses_extracted_val: true, filter_implies_val_notnull: false };
+    let filt_agg = |kind| SingleKeyMapAgg { kind, uses_extracted_val: false, filter_implies_val_notnull: true };
     let aggs = [
         val_agg(SAGG_AVG),
         val_agg(SAGG_COUNT),
@@ -313,41 +208,21 @@ fn q09_single_key_ratings_overall_matches_map_unnest_preagg() {
         (false, false, -1, matched.group_leaf, true),
         (false, true, 10, -1, false),
     ] {
-        assert_eq!(
-            preagg_cand_matches_query(is_list, has_unnest, cand_gl, false, q_gl),
-            expect
-        );
+        assert_eq!(preagg_cand_matches_query(is_list, has_unnest, cand_gl, false, q_gl), expect);
     }
 }
 
 #[test]
 fn unguarded_count_star_and_fact_aggs_rejected_without_notnull_where() {
-    let refs = [SingleKeyMapRef {
-        parent_group_leaf: 10,
-        value_leaf: 12,
-        member_key: b"overall",
-    }];
-    for (label, kind) in [
-        ("count(*)", SAGG_COUNT_STAR),
-        ("count(id)", SAGG_COUNT),
-        ("count(distinct property_id)", SAGG_COUNT_DISTINCT),
-    ] {
+    let refs = [SingleKeyMapRef { parent_group_leaf: 10, value_leaf: 12, member_key: b"overall" }];
+    for (label, kind) in
+        [("count(*)", SAGG_COUNT_STAR), ("count(id)", SAGG_COUNT), ("count(distinct property_id)", SAGG_COUNT_DISTINCT)]
+    {
         let aggs = [
-            SingleKeyMapAgg {
-                kind: SAGG_AVG,
-                uses_extracted_val: true,
-                filter_implies_val_notnull: false,
-            },
-            SingleKeyMapAgg {
-                kind,
-                uses_extracted_val: false,
-                filter_implies_val_notnull: false,
-            },
+            SingleKeyMapAgg { kind: SAGG_AVG, uses_extracted_val: true, filter_implies_val_notnull: false },
+            SingleKeyMapAgg { kind, uses_extracted_val: false, filter_implies_val_notnull: false },
         ];
-        assert!(
-            classify_single_key_map_query(&refs, &aggs, false).is_none(),
-            "expected rejection for {label}"
-        );
+        assert!(classify_single_key_map_query(&refs, &aggs, false).is_none(), "expected rejection for {label}");
         assert!(
             classify_single_key_map_query(&refs, &aggs, true).is_some(),
             "expected acceptance with WHERE IS NOT NULL for {label}"
@@ -358,68 +233,31 @@ fn unguarded_count_star_and_fact_aggs_rejected_without_notnull_where() {
 #[test]
 fn multiple_distinct_keys_and_invalid_refs_rejected() {
     let aggs = [SAGG_AVG, SAGG_SUM, SAGG_MIN, SAGG_MAX]
-        .map(|kind| SingleKeyMapAgg {
-            kind,
-            uses_extracted_val: true,
-            filter_implies_val_notnull: false,
-        })
+        .map(|kind| SingleKeyMapAgg { kind, uses_extracted_val: true, filter_implies_val_notnull: false })
         .into_iter()
-        .chain([SingleKeyMapAgg {
-            kind: SAGG_GROUPING,
-            uses_extracted_val: false,
-            filter_implies_val_notnull: false,
-        }])
+        .chain([SingleKeyMapAgg { kind: SAGG_GROUPING, uses_extracted_val: false, filter_implies_val_notnull: false }])
         .collect::<Vec<_>>();
 
     let bad_ref_sets: &[&[SingleKeyMapRef<'_>]] = &[
         &[
-            SingleKeyMapRef {
-                parent_group_leaf: 10,
-                value_leaf: 12,
-                member_key: b"a",
-            },
-            SingleKeyMapRef {
-                parent_group_leaf: 10,
-                value_leaf: 12,
-                member_key: b"b",
-            },
+            SingleKeyMapRef { parent_group_leaf: 10, value_leaf: 12, member_key: b"a" },
+            SingleKeyMapRef { parent_group_leaf: 10, value_leaf: 12, member_key: b"b" },
         ],
         &[
-            SingleKeyMapRef {
-                parent_group_leaf: 10,
-                value_leaf: 12,
-                member_key: b"overall",
-            },
-            SingleKeyMapRef {
-                parent_group_leaf: 20,
-                value_leaf: 22,
-                member_key: b"overall",
-            },
+            SingleKeyMapRef { parent_group_leaf: 10, value_leaf: 12, member_key: b"overall" },
+            SingleKeyMapRef { parent_group_leaf: 20, value_leaf: 22, member_key: b"overall" },
         ],
         &[],
-        &[SingleKeyMapRef {
-            parent_group_leaf: 10,
-            value_leaf: 12,
-            member_key: b"",
-        }],
+        &[SingleKeyMapRef { parent_group_leaf: 10, value_leaf: 12, member_key: b"" }],
     ];
     for refs in bad_ref_sets {
         assert!(classify_single_key_map_query(refs, &aggs, true).is_none());
     }
-    let valid_ref = [SingleKeyMapRef {
-        parent_group_leaf: 10,
-        value_leaf: 12,
-        member_key: b"overall",
-    }];
+    let valid_ref = [SingleKeyMapRef { parent_group_leaf: 10, value_leaf: 12, member_key: b"overall" }];
     assert!(classify_single_key_map_query(&valid_ref, &[], true).is_none());
 }
 
-fn eval_stored_granule_case(
-    meta_slab_end: f64,
-    star_sel: f64,
-    range_share: f64,
-    cube_cells: f64,
-) -> (f64, f64) {
+fn eval_stored_granule_case(meta_slab_end: f64, star_sel: f64, range_share: f64, cube_cells: f64) -> (f64, f64) {
     let (mut arm_best, mut arm_work, mut arm_pages) = (-1.0, 0.0, 0.0);
     assert!(eval_stored_arm_cubes(
         64_000_000.0,
@@ -577,11 +415,7 @@ fn projected_rollup_star_spec_matches_arm1_spec_key() {
         spans: Vec::new(),
     };
 
-    let cases: [(&[u16], usize); 3] = [
-        (&[100, 200, 300], 2),
-        (&[100, 300, 200], 1),
-        (&[300, 100, 200], 0),
-    ];
+    let cases: [(&[u16], usize); 3] = [(&[100, 200, 300], 2), (&[100, 300, 200], 1), (&[300, 100, 200], 0)];
     let rcd_leaves = [100u16, 200u16];
     let rcd_kinds = [1u8, 12u8];
     let mut arm1_bounds: [TestBound; 16] = core::array::from_fn(|_| TestBound::default());
@@ -639,12 +473,9 @@ fn projected_rollup_star_spec_matches_arm1_spec_key() {
         assert_eq!(hash_spec(2, rspec_mask, &rspec_bounds), arm1_key);
     }
 
-    for (has_cov, any_covered, expect) in [
-        (false, false, false),
-        (false, true, false),
-        (true, false, false),
-        (true, true, true),
-    ] {
+    for (has_cov, any_covered, expect) in
+        [(false, false, false), (false, true, false), (true, false, false), (true, true, true)]
+    {
         assert_eq!(stream_cov_prefer_lazy_star(has_cov, any_covered), expect);
     }
 }
@@ -810,16 +641,8 @@ fn null_sub_bin_verify_cases_and_randomized_soundness() {
         seed ^= seed << 17;
         seed
     };
-    let score_choices: [Option<f64>; 8] = [
-        Some(1.0),
-        Some(4.5),
-        Some(6.0),
-        Some(7.0),
-        Some(8.0),
-        Some(9.5),
-        Some(10.0),
-        None,
-    ];
+    let score_choices: [Option<f64>; 8] =
+        [Some(1.0), Some(4.5), Some(6.0), Some(7.0), Some(8.0), Some(9.5), Some(10.0), None];
     let (mut proven_zero, mut proven_keep) = (0u64, 0u64);
     for _ in 0..5_000 {
         let n_reviews = (next_u64() % 5) as usize + 1;
@@ -868,10 +691,7 @@ fn null_sub_bin_verify_cases_and_randomized_soundness() {
         let n1 = n_reviews as u64;
         for mask in 0u8..64u8 {
             let truth = (0..n_reviews)
-                .filter(|&r| {
-                    r_bin0[r].is_some_and(|b| ((mask >> b) & 1) != 0)
-                        || ((mask >> r_bin1[r]) & 1) != 0
-                })
+                .filter(|&r| r_bin0[r].is_some_and(|b| ((mask >> b) & 1) != 0) || ((mask >> r_bin1[r]) & 1) != 0)
                 .count() as u64;
             let a = two_bin_count_sum(&bins0, mask, fcnt0);
             let b = two_bin_count_sum(&bins1, mask, n1);
@@ -911,34 +731,31 @@ fn null_sub_bin_verify_cases_and_randomized_soundness() {
 
 #[test]
 fn whole_part_step_partial_cov_does_not_bail_paired_arms() {
-    let run = |deferred_stream: bool,
-               first_ok_in: i32,
-               ok_mask_in: u64,
-               data_rejected: &[bool],
-               arm_whole_done: &[bool]| {
-        let mut act = [true, true, true];
-        let mut bld = [false, false, false];
-        let out = decide_whole_part_step(
-            deferred_stream,
-            true,
-            false,
-            true,
-            false,
-            true,
-            false,
-            true,
-            first_ok_in,
-            ok_mask_in,
-            0,
-            &mut act,
-            &mut bld,
-            data_rejected,
-            arm_whole_done,
-            &[1, 1, 0],
-            &[0, 1, 0],
-        );
-        (act, bld, out)
-    };
+    let run =
+        |deferred_stream: bool, first_ok_in: i32, ok_mask_in: u64, data_rejected: &[bool], arm_whole_done: &[bool]| {
+            let mut act = [true, true, true];
+            let mut bld = [false, false, false];
+            let out = decide_whole_part_step(
+                deferred_stream,
+                true,
+                false,
+                true,
+                false,
+                true,
+                false,
+                true,
+                first_ok_in,
+                ok_mask_in,
+                0,
+                &mut act,
+                &mut bld,
+                data_rejected,
+                arm_whole_done,
+                &[1, 1, 0],
+                &[0, 1, 0],
+            );
+            (act, bld, out)
+        };
 
     let (act, bld, out) = run(true, 1, 0b110, &[true, false, false], &[false, true, true]);
     assert_eq!(act, [true, true, true]);
@@ -952,8 +769,7 @@ fn whole_part_step_partial_cov_does_not_bail_paired_arms() {
     assert_eq!(out_all.action, SharedStepAction::ReturnNormal);
     assert!(!out_all.new_lead_ok);
 
-    let (act_ctrl, bld_ctrl, out_ctrl) =
-        run(false, 1, 0b110, &[true, false, false], &[false, true, true]);
+    let (act_ctrl, bld_ctrl, out_ctrl) = run(false, 1, 0b110, &[true, false, false], &[false, true, true]);
     assert_eq!(act_ctrl, [false, false, true]);
     assert_eq!(bld_ctrl, [true, true, false]);
     assert_eq!(out_ctrl.new_lead_idx, 2);

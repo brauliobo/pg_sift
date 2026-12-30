@@ -176,19 +176,8 @@ pub fn pack_col(c: &SpecCol, out: &mut Vec<i32>) {
 
 #[inline]
 pub fn unpack_col(inp: &[i32], at: &mut usize) -> SpecCol {
-    let [
-        attno,
-        typid,
-        scale,
-        jleaf,
-        jmember,
-        flags,
-        src,
-        dim,
-        slot,
-        collid,
-        derive,
-    ] = std::array::from_fn(|i| inp[*at + i]);
+    let [attno, typid, scale, jleaf, jmember, flags, src, dim, slot, collid, derive] =
+        std::array::from_fn(|i| inp[*at + i]);
     *at += 11;
     SpecCol {
         attno,
@@ -256,12 +245,7 @@ fn take_i64(inp: &[i32], at: &mut usize) -> i64 {
 }
 
 /// Reads a count-prefixed run of records into `out`, returning the stored count.
-fn take_run<T>(
-    inp: &[i32],
-    at: &mut usize,
-    out: &mut [T],
-    unpack: impl Fn(&[i32], &mut usize) -> T,
-) -> i32 {
+fn take_run<T>(inp: &[i32], at: &mut usize, out: &mut [T], unpack: impl Fn(&[i32], &mut usize) -> T) -> i32 {
     let n = inp[*at];
     *at += 1;
     for slot in out.iter_mut().take(n.max(0) as usize) {
@@ -329,11 +313,7 @@ pub fn pack_ext_ints(
     let mut out = Vec::with_capacity(128);
     out.push(dims.len() as i32);
     for xd in dims {
-        let plan_rows = if xd.plan_rows > 0.0 {
-            xd.plan_rows.min(f64::from(u32::MAX)) as u32 as i32
-        } else {
-            0
-        };
+        let plan_rows = if xd.plan_rows > 0.0 { xd.plan_rows.min(f64::from(u32::MAX)) as u32 as i32 } else { 0 };
         out.extend_from_slice(&[
             xd.mode,
             i32::from(xd.first_row),
@@ -365,12 +345,7 @@ pub fn pack_ext_ints(
         }
         out.push(xd.npay);
         for c in 0..xd.npay.max(0) as usize {
-            out.extend_from_slice(&[
-                i32::from(xd.pcol[c]),
-                xd.ptype[c] as i32,
-                xd.pvarno[c] as i32,
-                xd.pres[c],
-            ]);
+            out.extend_from_slice(&[i32::from(xd.pcol[c]), xd.ptype[c] as i32, xd.pvarno[c] as i32, xd.pres[c]]);
         }
     }
     out.push(rcols.len() as i32);
@@ -401,13 +376,7 @@ pub fn pack_ext_ints(
         ]);
         for c in 0..xt.ncmps.max(0) as usize {
             let cmp = &xt.cmp[c];
-            out.extend_from_slice(&[
-                cmp.op,
-                cmp.elem,
-                cmp.outer,
-                cmp.outer_type as i32,
-                cmp.group,
-            ]);
+            out.extend_from_slice(&[cmp.op, cmp.elem, cmp.outer, cmp.outer_type as i32, cmp.group]);
         }
     }
     out
@@ -563,12 +532,7 @@ pub fn pack_spec_core_ints(
     }: PackSpecCoreIntsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Vec<i32> {
     let mut out = Vec::with_capacity(128);
-    out.extend_from_slice(&[
-        relid as i32,
-        keys.len() as i32,
-        aggs.len() as i32,
-        i32::from(is_table),
-    ]);
+    out.extend_from_slice(&[relid as i32, keys.len() as i32, aggs.len() as i32, i32::from(is_table)]);
     for k in keys {
         pack_col(k, &mut out);
     }
@@ -639,23 +603,7 @@ pub fn spec_unpack_counts(inp: &[i32]) -> (i32, i32, i32, i32, i32) {
 }
 
 #[derive(Debug)]
-pub struct UnpackSpecCoreIntsArgs<
-    'a0,
-    'a1,
-    'a2,
-    'a3,
-    'a4,
-    'a5,
-    'a6,
-    'a7,
-    'a8,
-    'a9,
-    'a10,
-    'a11,
-    'a12,
-    'a13,
-    'a14,
-> {
+pub struct UnpackSpecCoreIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10, 'a11, 'a12, 'a13, 'a14> {
     pub inp: &'a0 [i32],
     pub keys: &'a1 mut [SpecCol],
     pub aggs: &'a2 mut [SpecCall],

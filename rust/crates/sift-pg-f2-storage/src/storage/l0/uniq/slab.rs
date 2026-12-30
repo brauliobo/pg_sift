@@ -1,16 +1,14 @@
 use crate::f2::storage::common::scope_free;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
-    CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData, CRelFileLocator, CUniqSlabKeyFn,
-    INVALID_BLOCK_NUMBER, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIZEOF_PART_TAIL_VIEW,
-    SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT, pe_key_hi, pe_key_lo, pe_l0_slab_blk_mut,
-    pe_part_id, plan_npartitions, plan_partitions, plan_partitions_mut, plan_tails, plan_tails_mut,
-    sift_fmix64, sift_r3_uniq_cache_room, sift_r3_uniq_chain_stamp_try,
-    sift_r3_uniq_first_reaching, sift_r3_uniq_fold_tids_try, sift_r3_uniq_manifest_overlaps,
-    sift_r3_uniq_phase_visit, sift_r3_uniq_plan_hydrated_get_try, sift_r3_uniq_read_href_page_try,
-    sift_r3_uniq_refresh_batches_try, sift_r3_uniq_rel_locator, sift_r3_uniq_slab_lru_enter_try,
-    sift_r3_uniq_slab_lru_find, sift_r3_uniq_slab_lru_forget, sift_r3_uniq_walk_init,
-    sift_r3_uniq_walk_on_try, tv_l0_head, tv_l0_head_mut,
+    CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData, CRelFileLocator, CUniqSlabKeyFn, INVALID_BLOCK_NUMBER,
+    SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT,
+    pe_key_hi, pe_key_lo, pe_l0_slab_blk_mut, pe_part_id, plan_npartitions, plan_partitions, plan_partitions_mut,
+    plan_tails, plan_tails_mut, sift_fmix64, sift_r3_uniq_cache_room, sift_r3_uniq_chain_stamp_try,
+    sift_r3_uniq_first_reaching, sift_r3_uniq_fold_tids_try, sift_r3_uniq_manifest_overlaps, sift_r3_uniq_phase_visit,
+    sift_r3_uniq_plan_hydrated_get_try, sift_r3_uniq_read_href_page_try, sift_r3_uniq_refresh_batches_try,
+    sift_r3_uniq_rel_locator, sift_r3_uniq_slab_lru_enter_try, sift_r3_uniq_slab_lru_find,
+    sift_r3_uniq_slab_lru_forget, sift_r3_uniq_walk_init, sift_r3_uniq_walk_on_try, tv_l0_head, tv_l0_head_mut,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -78,9 +76,7 @@ fn bloom_has_fp(f: &SlabFilter, fp: u64) -> bool {
     unsafe {
         let h1 = sift_fmix64(fp);
         let h2 = sift_fmix64(h1);
-        let block = f
-            .bloom
-            .add(((h1 as usize) & (f.bblocks as usize - 1)) * SLAB_BLOOM_WORDS);
+        let block = f.bloom.add(((h1 as usize) & (f.bblocks as usize - 1)) * SLAB_BLOOM_WORDS);
         for j in 0..SLAB_BLOOM_PROBES {
             let b = ((h2 >> (9 * j)) & 511) as usize;
             if ((*block.add(b >> 6)) & (1u64 << (b & 63))) == 0 {
@@ -105,12 +101,7 @@ fn tab_to_bloom(f: &mut SlabFilter) {
             f.full = true;
             return;
         }
-        let Ok(bloom) = sift_r3_rb_alloc(
-            f.cx,
-            (bblocks as usize) * SLAB_BLOOM_WORDS * 8,
-            true,
-            false,
-        ) else {
+        let Ok(bloom) = sift_r3_rb_alloc(f.cx, (bblocks as usize) * SLAB_BLOOM_WORDS * 8, true, false) else {
             f.full = true;
             return;
         };
@@ -201,8 +192,7 @@ fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
             if !f.tab.is_null() {
                 scope_free(f.tab);
             }
-            let tab = sift_r3_rb_alloc(f.cx, (SLAB_SLOTS_MIN as usize) * 8, true, false)?
-                .cast::<u64>();
+            let tab = sift_r3_rb_alloc(f.cx, (SLAB_SLOTS_MIN as usize) * 8, true, false)?.cast::<u64>();
             f.tab = tab;
             f.nslots = SLAB_SLOTS_MIN;
         } else {
@@ -237,13 +227,9 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
         if !sift_r3_uniq_cache_room(8192) {
             return Ok(ptr::null_mut());
         }
-        let (cx, f) =
-            super::parts::uniq_cache_alloc_ctx::<SlabFilter>(c"sift cache unique slab hashes")?;
-        let tab: *mut u64 = crate::f2::storage::l0::ops::stage::rb_alloc_typed(
-            cx.cast(),
-            SLAB_SLOTS_MIN as usize,
-            true,
-        )?;
+        let (cx, f) = super::parts::uniq_cache_alloc_ctx::<SlabFilter>(c"sift cache unique slab hashes")?;
+        let tab: *mut u64 =
+            crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx.cast(), SLAB_SLOTS_MIN as usize, true)?;
         (*f).cx = cx.cast();
         (*f).nslots = SLAB_SLOTS_MIN;
         (*f).tab = tab;
@@ -295,16 +281,8 @@ fn refresh_refs(
         let mut tail_last = CL0HeapRef::default();
         let mut matched = false;
         let mut walk = [0u64; 8];
-        sift_r3_uniq_walk_init(
-            walk.as_mut_ptr().cast(),
-            index,
-            c"the reference chain of an L0 slab".as_ptr(),
-        );
-        let s_snap = if s_idx.0 {
-            f.draining_shard[s_idx.1]
-        } else {
-            f.shard[s_idx.1]
-        };
+        sift_r3_uniq_walk_init(walk.as_mut_ptr().cast(), index, c"the reference chain of an L0 slab".as_ptr());
+        let s_snap = if s_idx.0 { f.draining_shard[s_idx.1] } else { f.shard[s_idx.1] };
         let mut blk = tail;
         while sift_r3_uniq_walk_on_try(walk.as_mut_ptr().cast(), blk)? {
             let mut pgen = 0u64;
@@ -363,11 +341,7 @@ fn refresh_refs(
 }
 #[inline]
 fn shard_tail_mut(f: &mut SlabFilter, s_idx: (bool, usize)) -> &mut SlabTail {
-    if s_idx.0 {
-        &mut f.draining_shard[s_idx.1]
-    } else {
-        &mut f.shard[s_idx.1]
-    }
+    if s_idx.0 { &mut f.draining_shard[s_idx.1] } else { &mut f.shard[s_idx.1] }
 }
 fn read_dir_chain_stamp(
     index: *mut HostRel,
@@ -378,19 +352,7 @@ fn read_dir_chain_stamp(
     sealed: *mut bool,
     stamp: &mut CChainStamp,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_uniq_chain_stamp_try(
-            index,
-            part_id,
-            blk,
-            href,
-            ptr::null_mut(),
-            dir,
-            true,
-            sealed,
-            stamp,
-        )
-    }
+    unsafe { sift_r3_uniq_chain_stamp_try(index, part_id, blk, href, ptr::null_mut(), dir, true, sealed, stamp) }
 }
 
 fn refresh_shard(
@@ -418,11 +380,7 @@ fn refresh_shard(
             ptr::null_mut(),
             &mut stamp,
         )?;
-        let s_snap = if s_idx.0 {
-            f.draining_shard[s_idx.1]
-        } else {
-            f.shard[s_idx.1]
-        };
+        let s_snap = if s_idx.0 { f.draining_shard[s_idx.1] } else { f.shard[s_idx.1] };
         if s_snap.stamped && s_snap.blk == tail && (href || rev) && s_snap.stamp == stamp {
             return Ok(());
         }
@@ -430,17 +388,7 @@ fn refresh_shard(
             return Ok(());
         }
         if href {
-            refresh_refs(
-                f,
-                s_idx,
-                index,
-                heap,
-                tail,
-                stamp,
-                reset_on_miss,
-                key_fp,
-                arg,
-            )
+            refresh_refs(f, s_idx, index, heap, tail, stamp, reset_on_miss, key_fp, arg)
         } else {
             let mut out_blk = s_snap.blk;
             let mut out_pgen = s_snap.page_gen;
@@ -515,15 +463,7 @@ fn refresh_draining(
     let mut sealed = false;
     let mut ddir = CL0ShardDirData::default();
     let mut stamp = CChainStamp::default();
-    read_dir_chain_stamp(
-        index,
-        f.part_id,
-        draining_blk,
-        &mut href,
-        &mut ddir,
-        &mut sealed,
-        &mut stamp,
-    )?;
+    read_dir_chain_stamp(index, f.part_id, draining_blk, &mut href, &mut ddir, &mut sealed, &mut stamp)?;
     if ddir.nshards == 0 {
         refresh_shard(f, (true, 0), index, heap, draining_blk, false, key_fp, arg)?;
     } else {
@@ -531,16 +471,7 @@ fn refresh_draining(
             if f.full {
                 break;
             }
-            refresh_shard(
-                f,
-                (true, i),
-                index,
-                heap,
-                ddir.slab_tail[i],
-                false,
-                key_fp,
-                arg,
-            )?;
+            refresh_shard(f, (true, i), index, heap, ddir.slab_tail[i], false, key_fp, arg)?;
         }
     }
     if sealed {
@@ -559,15 +490,7 @@ fn filter_refresh(
     let mut href = false;
     let mut dir = CL0ShardDirData::default();
     let mut stamp = CChainStamp::default();
-    read_dir_chain_stamp(
-        index,
-        f.part_id,
-        tail,
-        &mut href,
-        &mut dir,
-        ptr::null_mut(),
-        &mut stamp,
-    )?;
+    read_dir_chain_stamp(index, f.part_id, tail, &mut href, &mut dir, ptr::null_mut(), &mut stamp)?;
     if dir.nshards == 0 {
         if f.stamped && f.is_dir {
             filter_reset(f)?;
@@ -594,9 +517,7 @@ fn filter_refresh(
             f.draining_blk = dir.draining_slab_blk;
             f.draining_sealed = false;
             f.shard = [SlabTail::default(); SIFT_L0_SHARD_ABS_MAX];
-        } else if dir.draining_slab_blk == INVALID_BLOCK_NUMBER
-            && f.draining_blk != INVALID_BLOCK_NUMBER
-        {
+        } else if dir.draining_slab_blk == INVALID_BLOCK_NUMBER && f.draining_blk != INVALID_BLOCK_NUMBER {
             let mut active_rows = 0u64;
             f.draining_blk = INVALID_BLOCK_NUMBER;
             f.draining_sealed = false;
@@ -623,16 +544,7 @@ fn filter_refresh(
         if f.full {
             break;
         }
-        refresh_shard(
-            f,
-            (false, i),
-            index,
-            heap,
-            dir.slab_tail[i],
-            i == 0 && check_promoted_miss,
-            key_fp,
-            arg,
-        )?;
+        refresh_shard(f, (false, i), index, heap, dir.slab_tail[i], i == 0 && check_promoted_miss, key_fp, arg)?;
     }
     Ok(())
 }
@@ -664,8 +576,7 @@ pub unsafe fn sift_r3_uniq_slab_prune(
             if !sift_r3_uniq_manifest_overlaps(pe_key_lo(pe), pe_key_hi(pe), ptr::null(), hi) {
                 break;
             }
-            let l0_head =
-                tv_l0_head(plan_tails(plan.cast()).add((i as usize) * SIZEOF_PART_TAIL_VIEW));
+            let l0_head = tv_l0_head(plan_tails(plan.cast()).add((i as usize) * SIZEOF_PART_TAIL_VIEW));
             if l0_head == INVALID_BLOCK_NUMBER {
                 continue;
             }
@@ -680,12 +591,8 @@ pub unsafe fn sift_r3_uniq_slab_prune(
             }
             if pruned.is_null() {
                 let (p, parts, tails) = (
-                    crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
-                        cx,
-                        SIZEOF_PLAN_SNAPSHOT,
-                        false,
-                    )?
-                    .cast::<u8>(),
+                    crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(cx, SIZEOF_PLAN_SNAPSHOT, false)?
+                        .cast::<u8>(),
                     crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
                         cx,
                         (npart.max(1) as usize) * SIZEOF_PARTITION_ENTRY,
@@ -697,11 +604,7 @@ pub unsafe fn sift_r3_uniq_slab_prune(
                         false,
                     )?,
                 );
-                sift_pg_base::guard::copy_opt(
-                    plan.cast::<u8>(),
-                    p.cast::<u8>(),
-                    SIZEOF_PLAN_SNAPSHOT,
-                );
+                sift_pg_base::guard::copy_opt(plan.cast::<u8>(), p.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
                 sift_pg_base::guard::copy_opt(
                     plan_partitions(plan.cast()),
                     parts,
@@ -721,11 +624,7 @@ pub unsafe fn sift_r3_uniq_slab_prune(
             *pe_l0_slab_blk_mut(pe_m) = INVALID_BLOCK_NUMBER;
             *tv_l0_head_mut(tv_m) = INVALID_BLOCK_NUMBER;
         }
-        *out = if !pruned.is_null() {
-            pruned.cast_const()
-        } else {
-            plan.cast()
-        };
+        *out = if !pruned.is_null() { pruned.cast_const() } else { plan.cast() };
         Ok(())
     }
 }

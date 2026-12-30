@@ -1,7 +1,5 @@
 use sift_host::{SiftError, SiftErrorKind};
-use sift_pg_base::{
-    BorrowedView, opt_mut, opt_ref, require_mut, require_ref, slice_i32, slice_i32_mut,
-};
+use sift_pg_base::{BorrowedView, opt_mut, opt_ref, require_mut, require_ref, slice_i32, slice_i32_mut};
 
 #[test]
 fn opt_ref_and_opt_mut_handle_null_and_non_null() {
@@ -102,14 +100,8 @@ fn borrowed_view_trait_parses_raw_c_struct_once() {
     }
 
     let elems = [5u32, 6, 7];
-    let raw = RawReq {
-        items: elems.as_ptr(),
-        nitems: 3,
-    };
-    let raw_neg = RawReq {
-        items: elems.as_ptr(),
-        nitems: -4,
-    };
+    let raw = RawReq { items: elems.as_ptr(), nitems: 3 };
+    let raw_neg = RawReq { items: elems.as_ptr(), nitems: -4 };
     // SAFETY: stack structs and backing slice are live for this test.
     unsafe {
         assert!(ReqView::from_raw(core::ptr::null()).is_err());

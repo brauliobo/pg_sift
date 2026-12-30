@@ -93,18 +93,8 @@ fn tomb_sync_budget_and_merge_plan() {
 #[test]
 fn tomb_batch_scan_and_followed_dup() {
     let batch = [
-        FakeTomb {
-            key: (5u64 << 16) | 1,
-            xid: 20,
-            kind: SIFT_TOMB_DVEC,
-            ..Default::default()
-        },
-        FakeTomb {
-            key: (5u64 << 16) | 2,
-            xid: 10,
-            kind: SIFT_TOMB_DVEC,
-            ..Default::default()
-        },
+        FakeTomb { key: (5u64 << 16) | 1, xid: 20, kind: SIFT_TOMB_DVEC, ..Default::default() },
+        FakeTomb { key: (5u64 << 16) | 2, xid: 10, kind: SIFT_TOMB_DVEC, ..Default::default() },
         FakeTomb {
             key: (5u64 << 16) | 3,
             xid: 15,
@@ -120,30 +110,14 @@ fn tomb_batch_scan_and_followed_dup() {
     assert_eq!(oldest, 10);
     assert_eq!(links, vec![((5u64 << 16) | 4, (5u64 << 16) | 3)]);
     assert!(tomb_followed_dup(&batch, &batch[2]));
-    assert!(!tomb_followed_dup(
-        &batch,
-        &FakeTomb {
-            xid: 99,
-            ..batch[2]
-        }
-    ));
+    assert!(!tomb_followed_dup(&batch, &FakeTomb { xid: 99, ..batch[2] }));
 }
 
 #[test]
 fn journal_summary_pruning_and_pjdir_validation() {
     let entries = [
-        FakeTomb {
-            xid: 100,
-            kind: SIFT_TOMB_KEYCHG,
-            flags: 5u16 << 2,
-            ..Default::default()
-        },
-        FakeTomb {
-            xid: 120,
-            kind: SIFT_TOMB_KEYADD,
-            flags: 12u16 << 2,
-            ..Default::default()
-        },
+        FakeTomb { xid: 100, kind: SIFT_TOMB_KEYCHG, flags: 5u16 << 2, ..Default::default() },
+        FakeTomb { xid: 120, kind: SIFT_TOMB_KEYADD, flags: 12u16 << 2, ..Default::default() },
     ];
     let sum = build_journal_summary(42, 43, &entries);
     assert_eq!(sum.jcount, 2);
@@ -187,25 +161,11 @@ fn journal_summary_pruning_and_pjdir_validation() {
         Err(PjdirError::BadChecksum)
     );
     assert_eq!(
-        validate_pjdir_header(
-            16,
-            SIFT_WBUFPAGE_PJDIR,
-            SIFT_PJDIR_MAGIC,
-            SIFT_PJDIR_VERSION,
-            0,
-            true
-        ),
+        validate_pjdir_header(16, SIFT_WBUFPAGE_PJDIR, SIFT_PJDIR_MAGIC, SIFT_PJDIR_VERSION, 0, true),
         Ok(false)
     );
     assert_eq!(
-        validate_pjdir_header(
-            8,
-            SIFT_WBUFPAGE_PJDIR,
-            SIFT_PJDIR_MAGIC,
-            SIFT_PJDIR_VERSION,
-            0,
-            true
-        ),
+        validate_pjdir_header(8, SIFT_WBUFPAGE_PJDIR, SIFT_PJDIR_MAGIC, SIFT_PJDIR_VERSION, 0, true),
         Err(PjdirError::Damaged)
     );
 }

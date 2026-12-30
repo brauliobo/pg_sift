@@ -14,9 +14,7 @@ fn plan_decision(
     let ir = ir.ok_or_else(|| SiftError::invalid(format!("{name}: ir is null")))?;
     let catalog = catalog.ok_or_else(|| SiftError::invalid(format!("{name}: catalog is null")))?;
     let slot = slot.ok_or_else(|| SiftError::invalid(format!("{name}: out is null")))?;
-    *slot = Box::into_raw(Box::new(SiftRsPlanDecision {
-        inner: build(ir, catalog),
-    }));
+    *slot = Box::into_raw(Box::new(SiftRsPlanDecision { inner: build(ir, catalog) }));
     Ok(())
 }
 pub unsafe fn sift_rs_plan_query(
@@ -28,19 +26,10 @@ pub unsafe fn sift_rs_plan_query(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            plan_decision(
-                "sift_rs_plan_query",
-                ir.as_ref(),
-                catalog.as_ref(),
-                out.as_mut(),
-                |ir_ref, cat_ref| {
-                    let pcfg = cfg
-                        .as_ref()
-                        .copied()
-                        .map_or_else(PlannerConfig::default, PlannerConfig::from);
-                    plan_query(&ir_ref.inner, &cat_ref.inner, &pcfg)
-                },
-            )
+            plan_decision("sift_rs_plan_query", ir.as_ref(), catalog.as_ref(), out.as_mut(), |ir_ref, cat_ref| {
+                let pcfg = cfg.as_ref().copied().map_or_else(PlannerConfig::default, PlannerConfig::from);
+                plan_query(&ir_ref.inner, &cat_ref.inner, &pcfg)
+            })
         })
     }
 }
@@ -52,24 +41,18 @@ pub unsafe fn sift_rs_plan_scope(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            plan_decision(
-                "sift_rs_plan_scope",
-                ir.as_ref(),
-                catalog.as_ref(),
-                out.as_mut(),
-                |ir_ref, cat_ref| {
-                    let mut decision = PlanDecision::empty();
-                    decision.diagnostics.scope_checks = 1;
-                    match plan_scope(&ir_ref.inner, &cat_ref.inner) {
-                        ScopePlanChoice::Fallback(r) => decision.refusals.push(r),
-                        choice => match choice.into_action() {
-                            Ok(act) => decision.push_action(act),
-                            Err(r) => decision.refusals.push(*r),
-                        },
-                    }
-                    decision
-                },
-            )
+            plan_decision("sift_rs_plan_scope", ir.as_ref(), catalog.as_ref(), out.as_mut(), |ir_ref, cat_ref| {
+                let mut decision = PlanDecision::empty();
+                decision.diagnostics.scope_checks = 1;
+                match plan_scope(&ir_ref.inner, &cat_ref.inner) {
+                    ScopePlanChoice::Fallback(r) => decision.refusals.push(r),
+                    choice => match choice.into_action() {
+                        Ok(act) => decision.push_action(act),
+                        Err(r) => decision.refusals.push(*r),
+                    },
+                }
+                decision
+            })
         })
     }
 }

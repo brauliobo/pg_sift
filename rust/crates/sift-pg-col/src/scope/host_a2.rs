@@ -1,8 +1,8 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum,
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid,
-    sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_rel_name_try,
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_index_close,
+    sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close,
+    sift_cpg_table_open, sift_r3_lock_rel_name_try,
 };
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
@@ -48,12 +48,7 @@ pub(super) unsafe fn check_readable_notice(
                 "scope \"{kn}\": \"{rname}\" has row-level security enabled"
             ));
             let det = c"A statement of a role the policies apply to reads its join to the relation as written.";
-            return host_result!(crate::pg_prim::sift_cpg_ereport_msg(
-                18,
-                msg.as_ptr(),
-                det.as_ptr(),
-                ptr::null()
-            ));
+            return host_result!(crate::pg_prim::sift_cpg_ereport_msg(18, msg.as_ptr(), det.as_ptr(), ptr::null()));
         }
         Ok(())
     }
@@ -87,9 +82,7 @@ pub(super) unsafe fn pair_btree_cands(
         };
 
         for (i, &ioid) in sift_pg_base::guard::opt_slice(oids, n).iter().enumerate() {
-            let idx = match host_out(ptr::null_mut(), |out, eb| {
-                sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, out, eb)
-            }) {
+            let idx = match host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, out, eb)) {
                 Ok(v) => v,
                 Err(e) => {
                     sift_cpg_pfree(oids.cast());
@@ -103,22 +96,12 @@ pub(super) unsafe fn pair_btree_cands(
                 && sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(idx))
                     == core::ffi::CStr::from_ptr(sv.index_name).to_bytes();
             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-            arr.add(i).write(PairBtreeCand {
-                oid: ioid,
-                ok: pair,
-                named,
-                has_pred: pq_b0,
-                is_unique,
-            });
+            arr.add(i).write(PairBtreeCand { oid: ioid, ok: pair, named, has_pred: pq_b0, is_unique });
         }
         if !oids.is_null() {
             sift_cpg_pfree(oids.cast());
         }
-        Ok(PairBtreeCands {
-            candidates: arr,
-            count: n as u64,
-            named: !sv.index_name.is_null(),
-        })
+        Ok(PairBtreeCands { candidates: arr, count: n as u64, named: !sv.index_name.is_null() })
     }
 }
 pub(super) unsafe fn pair_btree_err(
@@ -138,9 +121,7 @@ pub(super) unsafe fn pair_btree_err(
         match arg_reason {
             1 => raise_err(
                 2,
-                &format!(
-                    "scope \"{kn}\": index \"{iname}\" is not a valid immediate btree on exactly ({ra}, {rb})"
-                ),
+                &format!("scope \"{kn}\": index \"{iname}\" is not a valid immediate btree on exactly ({ra}, {rb})"),
                 None,
                 Some(&format!(
                     "Name a btree of {rn} on its member and scope key columns, in either order; it may be unique or not, and partial."
@@ -185,9 +166,7 @@ pub(super) unsafe fn find_recorded_btree(
             if ffi::sift_sc_index_heap(edge, true).ok() != Some(roid) {
                 continue;
             }
-            let idx = host_out(ptr::null_mut(), |out, eb| {
-                sift_cpg_index_open(edge, ACCESS_SHARE_LOCK, out, eb)
-            })?;
+            let idx = host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(edge, ACCESS_SHARE_LOCK, out, eb))?;
             let mut is_unique = false;
             let pair = ffi::sift_sc_pair(idx, arg_member as i16, arg_key as i16, &mut is_unique);
             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
@@ -205,13 +184,10 @@ pub(super) unsafe fn table_pairs_btree(
     unsafe {
         let foid = sift_cpg_rel_oid(arg_fact.cast());
         let sv = read_spec(arg_spec.cast(), 0);
-        let roid =
-            crate::common::resolve_scope_rel(foid, sv.schema, sv.name, ACCESS_SHARE_LOCK, true)?;
+        let roid = crate::common::resolve_scope_rel(foid, sv.schema, sv.name, ACCESS_SHARE_LOCK, true)?;
         let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
         if roid != 0 && roid != foid {
-            rel = host_out(ptr::null_mut(), |out, eb| {
-                sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, out, eb)
-            })?;
+            rel = host_out(ptr::null_mut(), |out, eb| sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, out, eb))?;
             a = sift_cpg_get_attnum(roid, sv.a);
             b = sift_cpg_get_attnum(roid, sv.b);
             let rinfo = cm_rel_info(rel);
@@ -273,9 +249,7 @@ pub(super) unsafe fn no_recorded_err(
 ) -> Result<(), SiftError> {
     unsafe {
         let sv = read_spec(arg_spec.cast(), arg_hop);
-        let index_ref = host_out(ptr::null(), |out, eb| {
-            ffi::sift_sc_index_ref(arg_index.cast(), out, eb)
-        })?;
+        let index_ref = host_out(ptr::null(), |out, eb| ffi::sift_sc_index_ref(arg_index.cast(), out, eb))?;
         let (kn, iname, ra, rb) = (
             cstr_lossy(sv.key_name),
             cstr_lossy(sift_cpg_rel_name(arg_index.cast())),
@@ -285,9 +259,7 @@ pub(super) unsafe fn no_recorded_err(
         let (rn, iref) = (cstr_lossy(sv.name), cstr_lossy(index_ref));
         raise_err(
             6,
-            &format!(
-                "scope \"{kn}\": index \"{iname}\" has no recorded btree on ({ra}, {rb}) of \"{rn}\""
-            ),
+            &format!("scope \"{kn}\": index \"{iname}\" has no recorded btree on ({ra}, {rb}) of \"{rn}\""),
             None,
             Some(&format!("REINDEX INDEX {iref} records it again.")),
         )
@@ -334,22 +306,15 @@ pub(super) unsafe fn choose_err_or_notice(
         } else {
             let what = ["direct pairs", "joined pairs", "via relation"][(arg_hop as usize).min(2)];
             let bt = arg_btree as u32;
-            let text = host_out(ptr::null_mut(), |out, eb| {
-                ffi::sift_sc_predicate_text(bt, arg_rel.cast(), out, eb)
-            })?;
+            let text = host_out(ptr::null_mut(), |out, eb| ffi::sift_sc_predicate_text(bt, arg_rel.cast(), out, eb))?;
             let bn = sift_r3_lock_rel_name_try(bt)?;
             let bns = cstr_lossy(bn);
-            let idx = host_out(ptr::null_mut(), |out, eb| {
-                sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, out, eb)
-            })?;
+            let idx = host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, out, eb))?;
             let mut is_unique = false;
             ffi::sift_sc_pair(idx, 0, 0, &mut is_unique);
             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-            let pred_txt = if text.is_null() {
-                std::string::String::new()
-            } else {
-                format!(" that satisfy {}", cstr_lossy(text))
-            };
+            let pred_txt =
+                if text.is_null() { std::string::String::new() } else { format!(" that satisfy {}", cstr_lossy(text)) };
             if !is_unique {
                 let label = if !sv.has_joined { "pairs" } else { what };
                 notice_err(
@@ -386,20 +351,9 @@ pub(super) unsafe fn check_join_types(
     rels: &[*mut sift_abi::HostRel; 3],
     atts: &[[i16; 2]; 3],
 ) -> Result<(), SiftError> {
-    for (label, left, latt, right, ratt) in [
-        ("via", 1, 0, 2, 0),
-        ("member", 0, 0, 2, 1),
-        ("scope key", 0, 1, 1, 1),
-    ] {
+    for (label, left, latt, right, ratt) in [("via", 1, 0, 2, 0), ("member", 0, 0, 2, 1), ("scope key", 0, 1, 1, 1)] {
         unsafe {
-            check_same_type(
-                spec,
-                label,
-                rels[left],
-                atts[left][latt],
-                rels[right],
-                atts[right][ratt],
-            )?;
+            check_same_type(spec, label, rels[left], atts[left][latt], rels[right], atts[right][ratt])?;
         }
     }
     Ok(())
@@ -410,9 +364,7 @@ pub(super) unsafe fn check_predicate(
     arg_btree: u32,
 ) -> Result<(), SiftError> {
     let mut attrs = [0i16; 32];
-    let n = host_out(0, |out, eb| unsafe {
-        ffi::sift_sc_predicate_attrs(arg_btree, attrs.as_mut_ptr(), out, eb)
-    })?;
+    let n = host_out(0, |out, eb| unsafe { ffi::sift_sc_predicate_attrs(arg_btree, attrs.as_mut_ptr(), out, eb) })?;
     for &att in &attrs[..n as usize] {
         unsafe { check_select(arg_spec.cast(), arg_direct.cast(), att)? };
     }

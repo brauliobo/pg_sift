@@ -52,18 +52,10 @@ fn par_pick_workers_and_total_cost() {
     assert!((forced - (900.0 * 0.78 + 100.0)).abs() < 1e-6);
     assert!(sift_rs_par_threads_share(80.0, 100.0, 4) < 1.0);
     assert!(
-        (sift_rs_par_granule_worker_budget_with_min(
-            4, 1000.0, 100.0, 8192.0, 10_000.0, 1000.0, true, 2.0
-        ) - 4.0)
-            .abs()
+        (sift_rs_par_granule_worker_budget_with_min(4, 1000.0, 100.0, 8192.0, 10_000.0, 1000.0, true, 2.0) - 4.0).abs()
             < 1e-9
     );
-    let ci: CostInputs = SiftCostInputs {
-        g_eff: 10.0,
-        n_groups: 42.0,
-        ..SiftCostInputs::default()
-    }
-    .into();
+    let ci: CostInputs = SiftCostInputs { g_eff: 10.0, n_groups: 42.0, ..SiftCostInputs::default() }.into();
     assert!((ci.g_eff - 10.0).abs() < 1e-9);
     assert!((ci.n_groups - 42.0).abs() < 1e-9);
 }

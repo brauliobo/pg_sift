@@ -21,18 +21,15 @@ fn walk_pos_record(
     checked_add: bool,
 ) -> Result<(usize, u32, u32), SiftError> {
     let mut p = 0usize;
-    let (v, u) = get_varint_u32(src)
-        .ok_or_else(|| SiftError::corrupt_index("truncated position record header"))?;
+    let (v, u) = get_varint_u32(src).ok_or_else(|| SiftError::corrupt_index("truncated position record header"))?;
     p += u;
     let mut pos = v >> 1;
     let cnt = if (v & 1) != 0 {
-        let (n2, u2) = get_varint_u32(&src[p..])
-            .ok_or_else(|| SiftError::corrupt_index("truncated position record count"))?;
+        let (n2, u2) =
+            get_varint_u32(&src[p..]).ok_or_else(|| SiftError::corrupt_index("truncated position record count"))?;
         p += u2;
         if u64::from(n2) + 1 > (src.len() - p) as u64 {
-            return Err(SiftError::corrupt_index(
-                "position record count exceeds remaining bytes",
-            ));
+            return Err(SiftError::corrupt_index("position record count exceeds remaining bytes"));
         }
         n2 + 2
     } else {
@@ -43,12 +40,10 @@ fn walk_pos_record(
         vec.push(pos);
     }
     for _ in 1..cnt {
-        let (g, ug) = get_varint_u32(&src[p..])
-            .ok_or_else(|| SiftError::corrupt_index("truncated position gap"))?;
+        let (g, ug) = get_varint_u32(&src[p..]).ok_or_else(|| SiftError::corrupt_index("truncated position gap"))?;
         p += ug;
         pos = if checked_add {
-            pos.checked_add(g + 1)
-                .ok_or_else(|| SiftError::corrupt_index("position overflow"))?
+            pos.checked_add(g + 1).ok_or_else(|| SiftError::corrupt_index("position overflow"))?
         } else {
             pos.wrapping_add(g + 1)
         };
@@ -119,9 +114,7 @@ const fn leftmost_one_pos64(v: u64) -> u32 {
 
 pub(crate) fn rice_param(n: u32, sum: u64) -> (usize, u64) {
     let mean_plus_1 = sum / u64::from(n) + 1;
-    let lo = (leftmost_one_pos64(mean_plus_1) as usize)
-        .saturating_sub(1)
-        .min(RICE_MAX);
+    let lo = (leftmost_one_pos64(mean_plus_1) as usize).saturating_sub(1).min(RICE_MAX);
     let mut best = lo;
     let mut best_bits = u64::MAX;
     for kr in lo..=(lo + 2).min(RICE_MAX) {
@@ -147,34 +140,30 @@ pub fn posblk_put(raw: &[u8], k: usize, out: &mut Vec<u8>) -> Result<(), SiftErr
     let mut p = 0usize;
 
     for i in 0..k {
-        let (v, u) = get_varint_u32(&raw[p..])
-            .ok_or_else(|| SiftError::corrupt_data("truncated raw position record"))?;
+        let (v, u) =
+            get_varint_u32(&raw[p..]).ok_or_else(|| SiftError::corrupt_data("truncated raw position record"))?;
         p += u;
         first[i] = v >> 1;
         maxfirst |= first[i];
         cnt[i] = 1;
         if (v & 1) != 0 {
-            let (n2, u2) = get_varint_u32(&raw[p..])
-                .ok_or_else(|| SiftError::corrupt_data("truncated raw position count"))?;
+            let (n2, u2) =
+                get_varint_u32(&raw[p..]).ok_or_else(|| SiftError::corrupt_data("truncated raw position count"))?;
             p += u2;
             cnt[i] = n2 + 2;
             multi |= 1u32 << i;
             gap_starts[i] = p;
             ngap += cnt[i] - 1;
             for _ in 1..cnt[i] {
-                let (g, ug) = get_varint_u32(&raw[p..])
-                    .ok_or_else(|| SiftError::corrupt_data("truncated raw position gap"))?;
+                let (g, ug) =
+                    get_varint_u32(&raw[p..]).ok_or_else(|| SiftError::corrupt_data("truncated raw position gap"))?;
                 p += ug;
                 gsum += u64::from(g);
             }
         }
     }
 
-    let wf = if maxfirst != 0 {
-        (leftmost_one_pos32(maxfirst) + 1) as usize
-    } else {
-        0
-    };
+    let wf = if maxfirst != 0 { (leftmost_one_pos32(maxfirst) + 1) as usize } else { 0 };
     let mut bits = (k as u64) * (wf as u64);
     let mut kr = 0usize;
     if multi != 0 {
@@ -468,11 +457,7 @@ impl PosBlk {
             let (positions, _) = pos_decode_record(&self.data[start..end])?;
             return Ok(positions);
         }
-        let mut pos = br_get(
-            &self.data,
-            self.first_bp + (i as u64) * (self.wf as u64),
-            self.wf,
-        ) as u32;
+        let mut pos = br_get(&self.data, self.first_bp + (i as u64) * (self.wf as u64), self.wf) as u32;
         let mut out = Vec::with_capacity(n);
         out.push(pos);
         if n == 1 {
@@ -500,10 +485,7 @@ impl PosBlk {
         }
         let positions = self.get(i)?;
         let mut out = Vec::new();
-        put_varint(
-            &mut out,
-            (u64::from(positions[0]) << 1) | u64::from(positions.len() > 1),
-        );
+        put_varint(&mut out, (u64::from(positions[0]) << 1) | u64::from(positions.len() > 1));
         if positions.len() > 1 {
             put_varint(&mut out, (positions.len() - 2) as u64);
             let mut prev = positions[0];

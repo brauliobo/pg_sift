@@ -1,6 +1,6 @@
 use crate::abi::bm::{
-    SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, sift_r3_mcxt_create,
-    sift_r3_mem_init_sub, sift_r3_mem_rebase, sift_r3_sw_begin,
+    SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, sift_r3_mcxt_create, sift_r3_mem_init_sub,
+    sift_r3_mem_rebase, sift_r3_sw_begin,
 };
 use crate::c::sift_host_pin_heap;
 use crate::common::host_out;
@@ -36,13 +36,7 @@ pub unsafe fn sift_rs_colw_begin(
             return Err(invalid_err("sift_colw_begin: null argument"));
         }
         let mcxt = host_out(ptr::null_mut(), |output, err| {
-            sift_r3_mcxt_create(
-                parent,
-                c"sift col segment writer".as_ptr(),
-                true,
-                output,
-                err,
-            )
+            sift_r3_mcxt_create(parent, c"sift col segment writer".as_ptr(), true, output, err)
         })?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut ColSegWriter, SiftError> {
@@ -62,9 +56,7 @@ pub unsafe fn sift_rs_colw_begin(
             ] {
                 host_result!(sift_r3_mcxt_create(mcxt, name.as_ptr(), true, dst))?;
             }
-            let sw = host_out(ptr::null_mut(), |output, err| {
-                sift_r3_sw_begin(wt, seg_gen, output, err)
-            })?;
+            let sw = host_out(ptr::null_mut(), |output, err| sift_r3_sw_begin(wt, seg_gen, output, err))?;
             let (
                 found,
                 dict,
@@ -84,10 +76,8 @@ pub unsafe fn sift_rs_colw_begin(
                 let found = sift_cfound_create(mcxt, schema);
                 let dict: *mut *mut SiftCDictC =
                     host_alloc(mcxt, ncols.max(1) * size_of::<*mut SiftCDictC>(), 8, true).cast();
-                let dictmap: *mut *mut u32 =
-                    host_alloc(mcxt, ncols.max(1) * size_of::<*mut u32>(), 8, true).cast();
-                let inl: *mut bool =
-                    host_alloc(mcxt, ncols.max(1) * size_of::<bool>(), 1, true).cast();
+                let dictmap: *mut *mut u32 = host_alloc(mcxt, ncols.max(1) * size_of::<*mut u32>(), 8, true).cast();
+                let inl: *mut bool = host_alloc(mcxt, ncols.max(1) * size_of::<bool>(), 1, true).cast();
                 for c in 0..ncols {
                     if (*s.cols.add(c)).store == SIFT_COLS_STR {
                         *dict.add(c) = sift_cdict_create(dcxt);
@@ -95,32 +85,20 @@ pub unsafe fn sift_rs_colw_begin(
                 }
                 let capsb = 64u32;
                 let cap = capsb as usize;
-                let vunit: *mut VersUnitC =
-                    host_alloc(mcxt, cap * size_of::<VersUnitC>(), 8, true).cast();
+                let vunit: *mut VersUnitC = host_alloc(mcxt, cap * size_of::<VersUnitC>(), 8, true).cast();
                 let zones: *mut SiftCZoneC =
                     host_alloc(mcxt, cap * ncols.max(1) * size_of::<SiftCZoneC>(), 8, false).cast();
-                let lagg: *mut SiftCLeafAggC = host_alloc(
-                    mcxt,
-                    cap * ncols.max(1) * size_of::<SiftCLeafAggC>(),
-                    8,
-                    false,
-                )
-                .cast();
-                let cubeoff: *mut u64 =
-                    host_alloc(mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
-                let ecubeoff: *mut u64 =
-                    host_alloc(mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
-                let xcubeoff: *mut u64 =
-                    host_alloc(mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
-                let xecubeoff: *mut u64 =
-                    host_alloc(mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
-                let pmask: *mut u64 =
-                    host_alloc(mcxt, cap * SIFT_PAGEMASK_WORDS * size_of::<u64>(), 8, false).cast();
-                let sbdir: *mut SiftColSBRefC =
-                    host_alloc(mcxt, cap * size_of::<SiftColSBRefC>(), 8, false).cast();
+                let lagg: *mut SiftCLeafAggC =
+                    host_alloc(mcxt, cap * ncols.max(1) * size_of::<SiftCLeafAggC>(), 8, false).cast();
+                let cubeoff: *mut u64 = host_alloc(mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
+                let ecubeoff: *mut u64 = host_alloc(mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
+                let xcubeoff: *mut u64 = host_alloc(mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
+                let xecubeoff: *mut u64 = host_alloc(mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
+                let pmask: *mut u64 = host_alloc(mcxt, cap * SIFT_PAGEMASK_WORDS * size_of::<u64>(), 8, false).cast();
+                let sbdir: *mut SiftColSBRefC = host_alloc(mcxt, cap * size_of::<SiftColSBRefC>(), 8, false).cast();
                 (
-                    found, dict, dictmap, inl, capsb, vunit, zones, lagg, cubeoff, ecubeoff,
-                    xcubeoff, xecubeoff, pmask, sbdir,
+                    found, dict, dictmap, inl, capsb, vunit, zones, lagg, cubeoff, ecubeoff, xcubeoff, xecubeoff,
+                    pmask, sbdir,
                 )
             };
             let mut sis = [zero_si(); 6];

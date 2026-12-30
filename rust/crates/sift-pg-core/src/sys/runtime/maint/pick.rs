@@ -1,21 +1,19 @@
 use crate::abi::consts::{PICK_BEST, PICK_FAIR, PICK_STARVED, PICK_UNSERVED};
 use crate::sys::runtime::maint::sched::{
     CMaintShmemView, CMaintSlot, SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DBSTATE,
-    SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_HOLDS, SIFT_REFRESH_BUILDING_FAST,
-    SIFT_REFRESH_BUILDING_SCOPE, heap_cmp_slots, sift_maint_rel_bucket, slot_part_parallel,
+    SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_HOLDS, SIFT_REFRESH_BUILDING_FAST, SIFT_REFRESH_BUILDING_SCOPE,
+    heap_cmp_slots, sift_maint_rel_bucket, slot_part_parallel,
 };
 pub use sift_maint::pick_alg::{CAdmission, CDeferDbs, defer_starved};
 use sift_maint::pick_alg::{
-    CLAIM_HEAVY_BIT as CLAIM_HEAVY, CLAIM_INDEX_MASK, CLAIM_RELATION_BIT as CLAIM_RELATION,
-    HeapFrontierCore, claim_hash_start,
+    CLAIM_HEAVY_BIT as CLAIM_HEAVY, CLAIM_INDEX_MASK, CLAIM_RELATION_BIT as CLAIM_RELATION, HeapFrontierCore,
+    claim_hash_start,
 };
-pub(crate) use sift_maint::pick_alg::{
-    PICK_CLAIM_SLOTS as CLAIM_SLOTS, PICK_DB_SLOTS as DB_SLOTS, db_index,
-};
+pub(crate) use sift_maint::pick_alg::{PICK_CLAIM_SLOTS as CLAIM_SLOTS, PICK_DB_SLOTS as DB_SLOTS, db_index};
 use sift_maint::sched::heaps::HeapKind;
 use sift_maint::types::{
-    MAINT_DERIVED_INCR_BYTES, MAINT_SLOTS, MAX_WORKERS, MaintKind, MaintPhase, MaintPool,
-    PacerTier, STARVED_NAPS, SlotState, pool_of_tier,
+    MAINT_DERIVED_INCR_BYTES, MAINT_SLOTS, MAX_WORKERS, MaintKind, MaintPhase, MaintPool, PacerTier, STARVED_NAPS,
+    SlotState, pool_of_tier,
 };
 use sift_shm::fmix32;
 #[inline]
@@ -27,11 +25,7 @@ pub(crate) fn slot_runnable(s: &CMaintSlot, db: u32, allow_cold: bool, now: i64)
 }
 #[inline]
 fn part_key(s: &CMaintSlot) -> u64 {
-    if slot_part_parallel(s.kind, s.part_id) {
-        s.part_id
-    } else {
-        0
-    }
+    if slot_part_parallel(s.kind, s.part_id) { s.part_id } else { 0 }
 }
 #[inline]
 fn tier_from_u8(t: u8) -> PacerTier {
@@ -104,17 +98,12 @@ pub(crate) fn rel_held_raw(v: &CMaintShmemView, db: u32, rel: u32) -> bool {
             return false;
         }
         let holds = sift_pg_base::guard::opt_slice(v.rel_holds, SIFT_MAINT_REL_HOLDS);
-        holds
-            .iter()
-            .any(|h| h.count > 0 && h.db == db && h.rel == rel)
+        holds.iter().any(|h| h.count > 0 && h.db == db && h.rel == rel)
     }
 }
 pub(crate) fn db_worker_count_raw(v: &CMaintShmemView, db: u32) -> i32 {
     let workers = unsafe { sift_pg_base::guard::opt_slice(v.worker, MAX_WORKERS) };
-    workers
-        .iter()
-        .filter(|w| w.state != 0 && w.db == db)
-        .count() as i32
+    workers.iter().filter(|w| w.state != 0 && w.db == db).count() as i32
 }
 #[derive(Debug)]
 pub(crate) struct HeapFrontier<'a> {
@@ -125,12 +114,7 @@ pub(crate) struct HeapFrontier<'a> {
 }
 impl<'a> HeapFrontier<'a> {
     pub fn new(slots: &'a [CMaintSlot], h: &'a [u16], kind: HeapKind) -> Self {
-        Self {
-            slots,
-            kind,
-            core: HeapFrontierCore::new(h),
-            overflowed: false,
-        }
+        Self { slots, kind, core: HeapFrontierCore::new(h), overflowed: false }
     }
     pub fn pop(&mut self) -> Option<usize> {
         let slots = self.slots;
@@ -140,22 +124,12 @@ impl<'a> HeapFrontier<'a> {
         res
     }
 }
-fn claim_index(
-    slots: &[CMaintSlot],
-    claims: &[u32],
-    mask: usize,
-    s: &CMaintSlot,
-    part: u64,
-    flags: u32,
-) -> usize {
+fn claim_index(slots: &[CMaintSlot], claims: &[u32], mask: usize, s: &CMaintSlot, part: u64, flags: u32) -> usize {
     let mut i = claim_hash_start(s.db, s.rel, part, flags, mask);
     while claims[i] != 0 {
         let entry = claims[i];
         let c = &slots[((entry & CLAIM_INDEX_MASK) - 1) as usize];
-        if c.db == s.db
-            && c.rel == s.rel
-            && (entry & !CLAIM_INDEX_MASK) == flags
-            && (flags != 0 || part_key(c) == part)
+        if c.db == s.db && c.rel == s.rel && (entry & !CLAIM_INDEX_MASK) == flags && (flags != 0 || part_key(c) == part)
         {
             break;
         }
@@ -217,8 +191,7 @@ pub fn stepped(slots: &[CMaintSlot], claims: &[u32], mask: u32, s: &CMaintSlot) 
     if part == 0 {
         return claims[claim_index(slots, claims, m, s, 0, CLAIM_RELATION)] != 0;
     }
-    claims[claim_index(slots, claims, m, s, 0, 0)] != 0
-        || claims[claim_index(slots, claims, m, s, part, 0)] != 0
+    claims[claim_index(slots, claims, m, s, 0, 0)] != 0 || claims[claim_index(slots, claims, m, s, part, 0)] != 0
 }
 pub(crate) fn index_databases(v: &CMaintShmemView, dbs: &mut [u32; DB_SLOTS], now: i64) {
     dbs.fill(0);
@@ -269,9 +242,7 @@ fn serves_before(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize, best: i32)
     if a_p0 && a.score != slots[best as usize].score {
         return a.score > slots[best as usize].score;
     }
-    if a.kind == MaintKind::DerivedRefresh as u8
-        && slots[best as usize].kind == MaintKind::DerivedRefresh as u8
-    {
+    if a.kind == MaintKind::DerivedRefresh as u8 && slots[best as usize].kind == MaintKind::DerivedRefresh as u8 {
         let ra = derived_rebuild_rank(v, slots, i);
         let rb = derived_rebuild_rank(v, slots, best as usize);
         if ra != rb {
@@ -366,21 +337,8 @@ impl PickCtx<'_> {
         if is_derived && !self.allow_derived {
             return false;
         }
-        let target_db = if self.mode == PICK_STARVED {
-            0
-        } else {
-            self.db
-        };
-        if !slot_free(
-            self.v,
-            self.slots,
-            self.claims,
-            self.mask,
-            i,
-            target_db,
-            allow_cold,
-            self.ready_by,
-        ) {
+        let target_db = if self.mode == PICK_STARVED { 0 } else { self.db };
+        if !slot_free(self.v, self.slots, self.claims, self.mask, i, target_db, allow_cold, self.ready_by) {
             return false;
         }
         if s.tier > PacerTier::P1 as u8
@@ -430,29 +388,18 @@ impl PickCtx<'_> {
             !f.overflowed
         }
     }
-    unsafe fn bucket_oldest(
-        &self,
-        b: usize,
-        min_age: i64,
-        by_rank: bool,
-        oldest: &mut i32,
-    ) -> bool {
+    unsafe fn bucket_oldest(&self, b: usize, min_age: i64, by_rank: bool, oldest: &mut i32) -> bool {
         unsafe {
             let n = *self.v.nready_age.add(b) as usize;
             if n == 0 {
                 return true;
             }
-            let ptr = if b == 0 {
-                self.v.ready_age_hot
-            } else {
-                self.v.ready_age_cold
-            };
+            let ptr = if b == 0 { self.v.ready_age_hot } else { self.v.ready_age_cold };
             let h = sift_pg_base::guard::opt_slice(ptr, n);
             let mut f = HeapFrontier::new(self.slots, h, HeapKind::ReadyAge);
             while let Some(i) = f.pop() {
                 if !by_rank
-                    && (self.now.saturating_sub(self.slots[i].enqueued_at) < min_age
-                        || !older(self.slots, i, *oldest))
+                    && (self.now.saturating_sub(self.slots[i].enqueued_at) < min_age || !older(self.slots, i, *oldest))
                 {
                     break;
                 }
@@ -485,11 +432,7 @@ impl PickCtx<'_> {
     unsafe fn bucket_best(&self, b: usize, best: &mut i32) -> bool {
         unsafe {
             let n = *self.v.nready_max.add(b) as usize;
-            let ptr = if b == 0 {
-                self.v.ready_max_hot
-            } else {
-                self.v.ready_max_cold
-            };
+            let ptr = if b == 0 { self.v.ready_max_hot } else { self.v.ready_max_cold };
             if n > 0 && self.slots[*ptr as usize].tier == PacerTier::P0 as u8 {
                 let h = sift_pg_base::guard::opt_slice(ptr, n);
                 let mut f = HeapFrontier::new(self.slots, h, HeapKind::ReadyMax);
@@ -569,15 +512,10 @@ pub unsafe fn sift_rs_maint_pick(
             let mut has_starved = false;
             if *view.db_dir_overflow == 0 {
                 let d = db_dir_find_raw(view, db);
-                let mut cur = if d >= 0 {
-                    (*view.db_dir.add(d as usize)).head
-                } else {
-                    -1
-                };
+                let mut cur = if d >= 0 { (*view.db_dir.add(d as usize)).head } else { -1 };
                 while cur >= 0 && !has_starved {
                     let i = cur as usize;
-                    has_starved =
-                        slots[i].tier > PacerTier::P1 as u8 && defer_starved(first_due[i], now);
+                    has_starved = slots[i].tier > PacerTier::P1 as u8 && defer_starved(first_due[i], now);
                     cur = slots[i].db_next;
                 }
             } else {
@@ -605,14 +543,8 @@ pub unsafe fn sift_rs_maint_pick(
         if spawn {
             index_databases(view, &mut dbs, now);
         }
-        let ready_by = defer_ref
-            .filter(|d| d.ready_by != 0)
-            .map_or(now, |d| d.ready_by);
-        let min_age = if spawn {
-            i64::from(STARVED_NAPS) * i64::from(view.naptime_ms) * 1000
-        } else {
-            0
-        };
+        let ready_by = defer_ref.filter(|d| d.ready_by != 0).map_or(now, |d| d.ready_by);
+        let min_age = if spawn { i64::from(STARVED_NAPS) * i64::from(view.naptime_ms) * 1000 } else { 0 };
         let ctx = PickCtx {
             v: view,
             slots,

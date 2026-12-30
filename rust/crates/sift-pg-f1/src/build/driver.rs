@@ -1,20 +1,18 @@
 use crate::build::btree_reuse;
-use crate::build::choose::{
-    sift_rs_bld_choose_source, sift_rs_bld_heap_floor_us, sift_rs_bld_old_us,
-};
+use crate::build::choose::{sift_rs_bld_choose_source, sift_rs_bld_heap_floor_us, sift_rs_bld_old_us};
 use crate::build::orch::sift_rs_colb_format_choose_detail;
 use crate::build::pg::entry;
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::{
-    COLB_BTREE, COLB_HEAP, COLB_OLD, SIFT_BUILD_SOURCE_HEAP, SIFT_CHOICE_ADVICE, SIFT_CHOICE_AUTO,
-    SIFT_CHOICE_CAP, sift_col_build_source,
+    COLB_BTREE, COLB_HEAP, COLB_OLD, SIFT_BUILD_SOURCE_HEAP, SIFT_CHOICE_ADVICE, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP,
+    sift_col_build_source,
 };
 #[cfg(feature = "testing")]
 use crate::build::{
     SIFT_TEST_COL_FROM_INDEX_USED, sift_test_col_btree_blocks, sift_test_col_btree_entries,
     sift_test_col_btree_visible, sift_test_col_build_btree, sift_test_col_build_source_used,
-    sift_test_col_build_spill_said, sift_test_col_pick_blocks, sift_test_col_pick_entries,
-    sift_test_col_pick_random, sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
+    sift_test_col_build_spill_said, sift_test_col_pick_blocks, sift_test_col_pick_entries, sift_test_col_pick_random,
+    sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -55,8 +53,7 @@ fn choose_plan(
             heap,
             index,
             info,
-            sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed)
-                == SIFT_BUILD_SOURCE_HEAP,
+            sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP,
         )?
     };
     let (plan_cx, caller, guard, bp, hblks, rows, sp_leaves, early_ret, key_cut) = (
@@ -88,8 +85,7 @@ fn choose_plan(
     let mut old_blocks = 0u32;
     let mut old_refusal: *const c_char = ptr::null();
     if !heap_only
-        && let Some((old, o_rows, o_blocks, o_why, seq_us)) =
-            unsafe { btree_reuse::open_old_index(heap, index, info)? }
+        && let Some((old, o_rows, o_blocks, o_why, seq_us)) = unsafe { btree_reuse::open_old_index(heap, index, info)? }
     {
         plan.old = old;
         old_rows = o_rows;
@@ -109,8 +105,7 @@ fn choose_plan(
     let mut btree: *mut c_void = ptr::null_mut();
     let mut btrees: *const c_char = ptr::null();
     let mut bt_name: *const c_char = ptr::null();
-    let (mut bt_reads, mut bt_rand_reads, mut bt_rand_us, mut bt_us, mut bt_be_us) =
-        (0.0, 0.0, 0.0, f64::MAX, 0.0);
+    let (mut bt_reads, mut bt_rand_reads, mut bt_rand_us, mut bt_us, mut bt_be_us) = (0.0, 0.0, 0.0, f64::MAX, 0.0);
     let (mut bt_measured, mut heap_priced, mut ranges, mut no_room) = (false, false, false, false);
     let (mut heap_us, mut heap_mb, mut room_mb) = (0.0, 0.0, 0.0);
     if key_cut && !bt_ban {
@@ -155,13 +150,8 @@ fn choose_plan(
             heap_us = sift_rs_bld_heap_floor_us(hblks, old_seq_us, rows);
             ranges = key_cut;
         }
-        plan.source =
-            sift_rs_bld_choose_source(os, old_us, !btree.is_null(), bt_us, heap_us, no_room);
-        plan.btree = if plan.source == COLB_BTREE {
-            btree
-        } else {
-            ptr::null_mut()
-        };
+        plan.source = sift_rs_bld_choose_source(os, old_us, !btree.is_null(), bt_us, heap_us, no_room);
+        plan.btree = if plan.source == COLB_BTREE { btree } else { ptr::null_mut() };
         plan.participants = if plan.source == COLB_BTREE { bp } else { 1 };
         #[cfg(feature = "testing")]
         sift_test_col_build_spill_said.store(i32::from(sp_leaves > 0), Ordering::Relaxed);
@@ -193,15 +183,7 @@ fn choose_plan(
             )
         };
         unsafe {
-            btree_reuse::say_build_source(
-                index,
-                det_s,
-                bt_name,
-                plan.source,
-                no_room,
-                heap_mb,
-                room_mb,
-            )?;
+            btree_reuse::say_build_source(index, det_s, bt_name, plan.source, no_room, heap_mb, room_mb)?;
         }
     }
     unsafe { btree_reuse::finish_choose_mem(guard, plan_cx)? };
@@ -226,29 +208,18 @@ pub(crate) fn ambuild_impl(
         if plan.source == COLB_OLD {
             res = unsafe { btree_reuse::build_from_old(heap, index, plan.old)? };
         } else if plan.source == COLB_BTREE && plan.participants > 1 {
-            res = unsafe {
-                btree_reuse::build_from_btree(heap, index, info, plan.btree, plan.participants - 1)?
-            };
+            res = unsafe { btree_reuse::build_from_btree(heap, index, info, plan.btree, plan.participants - 1)? };
         } else if plan.source == COLB_HEAP && build.parallel_workers > 0 && !build.journal_empty {
-            res =
-                unsafe { crate::build::pg::choices_par::sift_colp_build_impl(heap, index, info)? };
+            res = unsafe { crate::build::pg::choices_par::sift_colp_build_impl(heap, index, info)? };
         }
         if res.is_null() {
-            res = unsafe {
-                crate::build::pg::run::serial_build(heap, index, info, plan.btree.cast())?
-            };
+            res = unsafe { crate::build::pg::run::serial_build(heap, index, info, plan.btree.cast())? };
         }
         Ok(())
     })();
     let cl = close_plan(&plan);
     run_res?;
     cl?;
-    unsafe {
-        build.finish(
-            heap,
-            index,
-            SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP,
-        )
-    }?;
+    unsafe { build.finish(heap, index, SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP) }?;
     Ok(res)
 }

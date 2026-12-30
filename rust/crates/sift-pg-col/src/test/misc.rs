@@ -2,41 +2,31 @@ use crate::host::f1::{sift_rs_col_read_lanes, sift_rs_test_parse_query};
 pub(super) use crate::host::sys::sift_shred_spec_parse;
 use crate::host::types::{SiftColGroupPredC, SiftColPredC};
 use crate::leaves::testing;
-use crate::settings::{
-    SIFT_CATALOG_MEMO_HITS, SIFT_COL_DEAD_SEGMENTS, SIFT_COL_FOLD_COUNTS, SIFT_COL_HF_BLOCK_HITS,
-};
+use crate::settings::{SIFT_CATALOG_MEMO_HITS, SIFT_COL_DEAD_SEGMENTS, SIFT_COL_FOLD_COUNTS, SIFT_COL_HF_BLOCK_HITS};
 pub use crate::test::store::dispatch_extra_test;
 use crate::{
-    host::f1::sift_col_counters, host::f1::sift_col_def, host::f1::sift_col_ncols,
-    host::f1::sift_rs_col_begin_zones, host::f1::sift_rs_col_close, host::f1::sift_rs_col_next,
-    host::f1::sift_rs_col_open, host::f1::sift_rs_col_sel_all,
+    host::f1::sift_col_counters, host::f1::sift_col_def, host::f1::sift_col_ncols, host::f1::sift_rs_col_begin_zones,
+    host::f1::sift_rs_col_close, host::f1::sift_rs_col_next, host::f1::sift_rs_col_open, host::f1::sift_rs_col_sel_all,
 };
-use crate::{
-    host::f1::sift_rs_col_filter_group, host::f1::sift_rs_col_filter_points,
-    host::f1::sift_rs_col_vet,
-};
+use crate::{host::f1::sift_rs_col_filter_group, host::f1::sift_rs_col_filter_points, host::f1::sift_rs_col_vet};
 use crate::{host::f1::sift_rs_col_read, host::f1::sift_rs_col_tids};
 use crate::{host::types::SiftColSelC, host::types::SiftColUnitC};
 use crate::{
-    pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_i32,
-    pg_prim::sift_cpg_arg_oid, pg_prim::sift_cpg_col_open_index, pg_prim::sift_cpg_cstr_to_text,
-    pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_mcxt_current,
-    pg_prim::sift_cpg_rel_indrelid, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_init,
-    pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
-    pg_prim::sift_cpg_tid_datum,
+    pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_i32, pg_prim::sift_cpg_arg_oid,
+    pg_prim::sift_cpg_col_open_index, pg_prim::sift_cpg_cstr_to_text, pg_prim::sift_cpg_index_close,
+    pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_rel_indrelid,
+    pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_init, pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close,
+    pg_prim::sift_cpg_table_open, pg_prim::sift_cpg_tid_datum,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{
-    SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
-    SIFT_COLS_STR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT4, SIFT_COLT_INT8,
-    SIFT_COLT_TEXT, SIFT_COLT_VARLENA,
+    SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_VARLENA,
 };
 use sift_abi::ffi::CItemPointerData;
-use sift_col_api::source::{
-    SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS,
-};
+use sift_col_api::source::{SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS};
 pub(super) use sift_col_api::test_records::{CdictCacheStatsC, ParticipantC, StreamDictStatsC};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
@@ -93,70 +83,16 @@ pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
         return Ok((cur as *mut u8).cast());
     }
     let leaves: [(&CStr, i16, u8, u8, u8); 10] = [
-        (
-            c"order_id",
-            -1,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_INT,
-            SIFT_COLT_INT8,
-        ),
-        (
-            c"tenant_id",
-            -1,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_INT,
-            SIFT_COLT_INT4,
-        ),
-        (
-            c"status",
-            -1,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_STR,
-            SIFT_COLT_TEXT,
-        ),
-        (
-            c"total",
-            -1,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_F8,
-            SIFT_COLT_FLOAT8,
-        ),
-        (
-            c"weight",
-            -1,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_F4,
-            SIFT_COLT_FLOAT4,
-        ),
+        (c"order_id", -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT8),
+        (c"tenant_id", -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4),
+        (c"status", -1, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
+        (c"total", -1, SIFT_COLK_SCALAR, SIFT_COLS_F8, SIFT_COLT_FLOAT8),
+        (c"weight", -1, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLT_FLOAT4),
         (c"items", -1, SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLT_INT4),
-        (
-            c"items[].category",
-            5,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_STR,
-            SIFT_COLT_TEXT,
-        ),
-        (
-            c"items[].sku",
-            5,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_STR,
-            SIFT_COLT_TEXT,
-        ),
-        (
-            c"items[].qty",
-            5,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_INT,
-            SIFT_COLT_INT4,
-        ),
-        (
-            c"items[].price",
-            5,
-            SIFT_COLK_SCALAR,
-            SIFT_COLS_F8,
-            SIFT_COLT_FLOAT8,
-        ),
+        (c"items[].category", 5, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
+        (c"items[].sku", 5, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
+        (c"items[].qty", 5, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4),
+        (c"items[].price", 5, SIFT_COLK_SCALAR, SIFT_COLS_F8, SIFT_COLT_FLOAT8),
     ];
     let mut defs = [SiftColDef {
         id: 0,
@@ -190,52 +126,29 @@ pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
             &mut eb,
         );
         if p.is_null() {
-            return Err(SiftError::from_err_buf(
-                sift_abi::SiftStatus::ErrInvalidParam,
-                &eb,
-            ));
+            return Err(SiftError::from_err_buf(sift_abi::SiftStatus::ErrInvalidParam, &eb));
         }
         p.cast()
     };
     WBUF_SCHEMA_CACHE.store(c_res as usize, Ordering::Relaxed);
     Ok(c_res)
 }
-pub(super) fn cstr_arg(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    i: c_int,
-) -> Result<*mut c_char, SiftError> {
+pub(super) fn cstr_arg(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> Result<*mut c_char, SiftError> {
     let mut p = ptr::null_mut();
     unsafe { host_result!(sift_cpg_arg_cstr(fcinfo, i, &mut p)) }?;
     Ok(p)
 }
 pub(super) fn text_datum_bytes(b: &[u8]) -> Result<usize, SiftError> {
     let mut d = 0usize;
-    unsafe {
-        host_result!(sift_cpg_cstr_to_text(
-            b.as_ptr().cast(),
-            b.len() as i32,
-            &mut d
-        ))
-    }?;
+    unsafe { host_result!(sift_cpg_cstr_to_text(b.as_ptr().cast(), b.len() as i32, &mut d)) }?;
     Ok(d)
 }
 pub(super) fn text_datum_cstr(p: *const c_char) -> Result<usize, SiftError> {
     text_datum_bytes(unsafe { sift_pg_base::cstr::cstr_bytes(p) })
 }
-pub(super) fn res_row(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    vals: &[usize],
-    nulls: &[bool],
-) -> Result<usize, SiftError> {
+pub(super) fn res_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
     let mut out = 0usize;
-    unsafe {
-        host_result!(sift_cpg_result_row(
-            fcinfo,
-            vals.as_ptr(),
-            nulls.as_ptr(),
-            &mut out
-        ))
-    }?;
+    unsafe { host_result!(sift_cpg_result_row(fcinfo, vals.as_ptr(), nulls.as_ptr(), &mut out)) }?;
     Ok(out)
 }
 pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
@@ -247,11 +160,7 @@ pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
             _ => None,
         };
         if let Some(counter) = counter {
-            return if reset {
-                counter.swap(0, Ordering::Relaxed)
-            } else {
-                counter.load(Ordering::Relaxed)
-            };
+            return if reset { counter.swap(0, Ordering::Relaxed) } else { counter.load(Ordering::Relaxed) };
         }
         let ptr: *mut i64 = match id {
             1 => &raw mut sift_col_vet_offsets,
@@ -283,17 +192,7 @@ pub(super) fn open_test_scan(
     preds: *const c_char,
     flags: c_int,
     want_cx: bool,
-) -> Result<
-    (
-        Box<TestScanRs>,
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
-        i64,
-    ),
-    SiftError,
-> {
+) -> Result<(Box<TestScanRs>, *mut c_void, *mut c_void, *mut c_void, *mut c_void, i64), SiftError> {
     unsafe {
         let mut idx = ptr::null_mut();
         host_result!(sift_cpg_col_open_index(oid, ACCESS_SHARE, &mut idx))?;
@@ -326,23 +225,10 @@ pub(super) fn open_test_scan(
         )?;
         let mut snap = ptr::null_mut();
         host_result!(sift_cpg_active_snap(&mut snap))?;
-        let oflags = (if (flags & 1) != 0 {
-            SIFT_COLO_NOWBUF
-        } else {
-            0
-        }) | (if (flags & 8) != 0 {
-            SIFT_COLO_POINTS
-        } else {
-            0
-        }) | (if (flags & 16) != 0 {
-            SIFT_COLO_POINT_TIDS
-        } else {
-            0
-        }) | (if (flags & 32) != 0 {
-            SIFT_COLO_POINT_LAZY
-        } else {
-            0
-        });
+        let oflags = (if (flags & 1) != 0 { SIFT_COLO_NOWBUF } else { 0 })
+            | (if (flags & 8) != 0 { SIFT_COLO_POINTS } else { 0 })
+            | (if (flags & 16) != 0 { SIFT_COLO_POINT_TIDS } else { 0 })
+            | (if (flags & 32) != 0 { SIFT_COLO_POINT_LAZY } else { 0 });
         let mut keys_buf = [0u8; 256];
         let mut keys_ptr = ptr::null();
         if (flags & 64) != 0 {
@@ -361,39 +247,16 @@ pub(super) fn open_test_scan(
             }
         }
         let mut src = ptr::null_mut();
-        sift_rs_col_open(
-            heap,
-            idx,
-            snap.cast(),
-            mcxt,
-            oflags,
-            ptr::null(),
-            keys_ptr,
-            &mut src,
-        )?;
+        sift_rs_col_open(heap, idx, snap.cast(), mcxt, oflags, ptr::null(), keys_ptr, &mut src)?;
         sift_rs_col_begin_zones(src, top, ntop, ptr::null(), 0, 0, u32::MAX)?;
         if (flags & 4) != 0 {
             host_result!(testing::sift_cm_test_wait_scan())?;
         }
         let mut unitcx = ptr::null_mut::<HostMemCtx>();
         if want_cx {
-            host_result!(sift_cpg_mcxt_create(
-                mcxt,
-                c"sift test unitcx".as_ptr(),
-                false,
-                &mut unitcx
-            ))?;
+            host_result!(sift_cpg_mcxt_create(mcxt, c"sift test unitcx".as_ptr(), false, &mut unitcx))?;
         }
-        let ts = Box::new(TestScanRs {
-            index: idx,
-            heap,
-            src,
-            top,
-            ntop,
-            grp,
-            ngrp,
-            sb_shift,
-        });
+        let ts = Box::new(TestScanRs { index: idx, heap, src, top, ntop, grp, ngrp, sb_shift });
         Ok((ts, schema, pagg, unitcx.cast(), qtcbs, ncols))
     }
 }
@@ -425,12 +288,7 @@ pub(super) fn select_unit(
         }
         for g in 0..ts.ngrp {
             let mut gok = false;
-            (host_result!(sift_rs_col_filter_group(
-                unit,
-                ts.grp.add(g as usize),
-                sel,
-                &mut gok
-            )))?;
+            (host_result!(sift_rs_col_filter_group(unit, ts.grp.add(g as usize), sel, &mut gok)))?;
             if !gok {
                 return Ok(false);
             }
@@ -453,8 +311,7 @@ fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), Sif
         } else if vec.store == i32::from(SIFT_COLS_INT) {
             out.extend_from_slice((*vec.i.add(k)).to_string().as_bytes());
         } else if vec.store == i32::from(SIFT_COLS_F4) || vec.store == i32::from(SIFT_COLS_F8) {
-            let c_res =
-                sift_pg_base::pg::pg_try_call(|| testing::float8out_internal(*vec.f.add(k)))?;
+            let c_res = sift_pg_base::pg::pg_try_call(|| testing::float8out_internal(*vec.f.add(k)))?;
             out.extend_from_slice(sift_pg_base::cstr::cstr_bytes(c_res));
         } else {
             let code = (*vec.codes.add(k)) as usize;
@@ -476,11 +333,7 @@ pub(super) fn run_col_read_or_counters(
         let (leaf, preds, flags) = if is_counters {
             (0, cstr_arg(fcinfo, 1)?, sift_cpg_arg_i32(fcinfo, 2))
         } else {
-            (
-                sift_cpg_arg_i32(fcinfo, 1),
-                cstr_arg(fcinfo, 2)?,
-                sift_cpg_arg_i32(fcinfo, 3),
-            )
+            (sift_cpg_arg_i32(fcinfo, 1), cstr_arg(fcinfo, 2)?, sift_cpg_arg_i32(fcinfo, 3))
         };
         let mut rsi = ptr::null_mut();
         if !is_counters {
@@ -502,14 +355,7 @@ pub(super) fn run_col_read_or_counters(
                     continue;
                 }
                 let cnt = sref.count as usize;
-                let mut tids = vec![
-                    CItemPointerData {
-                        bi_hi: 0,
-                        bi_lo: 0,
-                        ip_posid: 0
-                    };
-                    cnt.max(1)
-                ];
+                let mut tids = vec![CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; cnt.max(1)];
                 host_result!(sift_rs_col_tids(uref, sref, tids.as_mut_ptr()))?;
                 let ncols = sift_col_ncols(ts.src);
                 let mut vec: SiftColVecC = FromZeros::new_zeroed();
@@ -535,9 +381,8 @@ pub(super) fn run_col_read_or_counters(
                 let def = sift_col_def(ts.src, leaf);
                 let vlanes = {
                     let d = &*def;
-                    let arrlen_head = d.col_type == SIFT_COLT_VARLENA
-                        && d.lanes == 3
-                        && (d.flags & SIFT_COLD_SHAPE) == 0;
+                    let arrlen_head =
+                        d.col_type == SIFT_COLT_VARLENA && d.lanes == 3 && (d.flags & SIFT_COLD_SHAPE) == 0;
                     if arrlen_head || (d.flags & SIFT_COLD_SHAPE) != 0 || d.lanes < 2 {
                         1
                     } else {
@@ -642,14 +487,8 @@ pub(super) fn open_arg_relation(
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
     unsafe {
         let oid = host_out(Default::default(), |oid, eb| {
-            crate::pg_prim::sift_cpg_rel_must_exist(
-                crate::pg_prim::sift_cpg_arg_oid(fcinfo, 0),
-                oid,
-                eb,
-            )
+            crate::pg_prim::sift_cpg_rel_must_exist(crate::pg_prim::sift_cpg_arg_oid(fcinfo, 0), oid, eb)
         })?;
-        host_out(Default::default(), |rel, eb| {
-            crate::pg_prim::sift_cpg_rel_open(oid, lock, rel, eb)
-        })
+        host_out(Default::default(), |rel, eb| crate::pg_prim::sift_cpg_rel_open(oid, lock, rel, eb))
     }
 }

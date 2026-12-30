@@ -1,9 +1,9 @@
 //! x86_64 AVX2 and AVX-512 vertical bit-unpack and bit-pack kernels.
 
 use core::arch::x86_64::{
-    _mm_cvtsi32_si128, _mm256_add_epi32, _mm256_and_si256, _mm256_or_si256, _mm256_set1_epi32,
-    _mm256_sll_epi32, _mm256_srl_epi32, _mm512_add_epi32, _mm512_and_si512, _mm512_or_si512,
-    _mm512_set1_epi32, _mm512_sll_epi32, _mm512_srl_epi32,
+    _mm_cvtsi32_si128, _mm256_add_epi32, _mm256_and_si256, _mm256_or_si256, _mm256_set1_epi32, _mm256_sll_epi32,
+    _mm256_srl_epi32, _mm512_add_epi32, _mm512_and_si512, _mm512_or_si512, _mm512_set1_epi32, _mm512_sll_epi32,
+    _mm512_srl_epi32,
 };
 
 use super::{for_packed_rows, packed_u32_len, width_mask};
@@ -30,10 +30,7 @@ macro_rules! unpack_kernel {
             assert!(src.len() >= packed_u32_len(rows, width) && dst.len() >= rows as usize * 32);
             let (src, dst) = (src.as_ptr(), dst.as_mut_ptr());
             for_packed_rows(width, rows, |at, out, shift, cross| {
-                let (vs, vrsh) = (
-                    _mm_cvtsi32_si128(shift as i32),
-                    _mm_cvtsi32_si128((32 - shift) as i32),
-                );
+                let (vs, vrsh) = (_mm_cvtsi32_si128(shift as i32), _mm_cvtsi32_si128((32 - shift) as i32));
                 for q in (0..32).step_by($lanes) {
                     let group = |from: usize| {
                         // SAFETY: the assert covers every group the walker visits, the next one too when a row crosses.
@@ -68,10 +65,7 @@ macro_rules! pack_kernel {
             let vmask = $set1(width_mask(width) as i32);
             let (src, dst) = (src.as_ptr(), dst.as_mut_ptr());
             for_packed_rows(width, rows, |at, from, shift, cross| {
-                let (vs, vrsh) = (
-                    _mm_cvtsi32_si128(shift as i32),
-                    _mm_cvtsi32_si128((32 - shift) as i32),
-                );
+                let (vs, vrsh) = (_mm_cvtsi32_si128(shift as i32), _mm_cvtsi32_si128((32 - shift) as i32));
                 for q in (0..32).step_by($lanes) {
                     // SAFETY: the assert covers the `rows * 32` unpacked lanes.
                     let raw = unsafe { &*src.add(from + q).cast::<[u32; $lanes]>() };

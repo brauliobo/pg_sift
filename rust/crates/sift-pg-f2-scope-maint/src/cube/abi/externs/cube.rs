@@ -48,9 +48,7 @@ pub unsafe fn sift_f2a_ent_ring_zone(
             && let Some(f) = (&*ent).ring_zone
         {
             let (mut lo, mut hi) = (0i64, 0i64);
-            let ok = sift_pg_base::pg::pg_try_call(|| {
-                f((&*ent).arg, gidx, ring, &raw mut lo, &raw mut hi)
-            })?;
+            let ok = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, ring, &raw mut lo, &raw mut hi))?;
             ok_result = ok;
             if ok {
                 *zmin = lo;
@@ -77,9 +75,7 @@ pub unsafe fn sift_f2a_ent_scan_ring(
         if !ent.is_null()
             && let Some(f) = (&*ent).scan_ring
         {
-            n = sift_pg_base::pg::pg_try_call(|| {
-                f((&*ent).arg, gidx, ring, impure, key, lo, hi, out)
-            })?;
+            n = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, ring, impure, key, lo, hi, out))?;
         }
         Ok(n)
     }
@@ -136,11 +132,7 @@ pub fn sift_f2a_monthmap_offset(meta: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> 
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_rings_info(
-    spec: *const SiftScopeBuildSpecC,
-    member_leaf: &mut i16,
-    time_leaf: &mut i16,
-) {
+pub unsafe fn sift_f2a_spec_rings_info(spec: *const SiftScopeBuildSpecC, member_leaf: &mut i16, time_leaf: &mut i16) {
     unsafe {
         let sp = &*spec;
         *member_leaf = sp.member_leaf;
@@ -148,11 +140,7 @@ pub unsafe fn sift_f2a_spec_rings_info(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_rings_set(
-    spec: *mut SiftScopeBuildSpecC,
-    nrings: u8,
-    extra: *const i16,
-) {
+pub unsafe fn sift_f2a_spec_rings_set(spec: *mut SiftScopeBuildSpecC, nrings: u8, extra: *const i16) {
     unsafe {
         let sp = &mut *spec;
         sp.ntopk_rings = nrings;
@@ -160,11 +148,7 @@ pub unsafe fn sift_f2a_spec_rings_set(
     }
 }
 #[inline]
-pub fn sift_f2a_spec_pool_info(
-    spec: &SiftScopeBuildSpecC,
-    pool_limit: &mut u64,
-    pool_budget: &mut *mut c_void,
-) {
+pub fn sift_f2a_spec_pool_info(spec: &SiftScopeBuildSpecC, pool_limit: &mut u64, pool_budget: &mut *mut c_void) {
     let sp = spec;
     *pool_limit = sp.pool_limit;
     *pool_budget = sp.pool_budget.cast();
@@ -173,10 +157,7 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_member_hash(member: i64) -> u64 => hash_bytes_uint32_extended(member as u32, (member >> 32) as u64);
 }
 #[inline]
-pub unsafe fn sift_f2a_call_void_cb(
-    cb: *const c_void,
-    arg: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2a_call_void_cb(cb: *const c_void, arg: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let f: unsafe extern "C" fn(*mut u8) = crate::cast_fn_ptr(cb);
         sift_pg_base::pg::pg_try_call(|| f(arg.cast()))
@@ -189,10 +170,7 @@ pub unsafe fn sift_f2a_map_meas_read(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         Ok(sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_map_meas_read(
-                map_meas.cast(),
-                sec.cast(),
-            )
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_map_meas_read(map_meas.cast(), sec.cast())
         })?)
     }
 }
@@ -206,9 +184,7 @@ pub unsafe fn sift_f2a_base_bins_read(
         Ok(sift_pg_base::pg::pg_try_call(|| {
             sift_pg_f2_storage::storage::root::scope_api::sift_scope_base_bins_read(
                 base_bins.cast(),
-                map_meas
-                    .cast::<sift_pg_f2_storage::storage::cube::meas::CMapMeasures>()
-                    .cast_mut(),
+                map_meas.cast::<sift_pg_f2_storage::storage::cube::meas::CMapMeasures>().cast_mut(),
                 sec.cast(),
             )
         })?)
@@ -221,10 +197,7 @@ pub unsafe fn sift_f2a_list_meas_read(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         Ok(sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_read(
-                meta.cast(),
-                sec.cast(),
-            )
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_read(meta.cast(), sec.cast())
         })?)
     }
 }
@@ -241,9 +214,8 @@ pub unsafe fn sift_f2a_scope_key_cube_mask(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let st = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube_mask_stored(
-            meta, r, month, need, out, ok_out,
-        );
+        let st =
+            crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube_mask_stored(meta, r, month, need, out, ok_out);
         f2a_fit_cube_if_ok(meta, out, ok_out, st)
     }
 }
@@ -425,12 +397,7 @@ pub unsafe fn sift_f2a_ent_added_months(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *months_out = ptr::null();
-        super::core::ent_call_opt_u32(
-            e,
-            |ent| ent.added_months,
-            |f, a| f(a, key, months_out),
-            n_out,
-        )
+        super::core::ent_call_opt_u32(e, |ent| ent.added_months, |f, a| f(a, key, months_out), n_out)
     }
 }
 #[inline]
@@ -440,18 +407,12 @@ pub unsafe fn sift_f2a_allocset_exact_create(
     out: &mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *out = sift_pg_base::pg::pg_try_call(|| {
-            crate::host::sift_mem_allocset_exact_create(parent, name)
-        })?;
+        *out = sift_pg_base::pg::pg_try_call(|| crate::host::sift_mem_allocset_exact_create(parent, name))?;
         Ok(())
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_gran_source_caps(
-    src: *const SiftScopeGranSourceC,
-    has_rows: &mut bool,
-    has_cube: &mut bool,
-) {
+pub unsafe fn sift_f2a_gran_source_caps(src: *const SiftScopeGranSourceC, has_rows: &mut bool, has_cube: &mut bool) {
     unsafe {
         if src.is_null() {
             *has_rows = false;
@@ -472,8 +433,7 @@ pub unsafe fn sift_f2a_gran_source_cube(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let src = &*src;
-        let f: unsafe extern "C" fn(*mut u8, u32, *mut SiftScopeGranCubeC) =
-            crate::cast_fn_ptr(src.cube);
+        let f: unsafe extern "C" fn(*mut u8, u32, *mut SiftScopeGranCubeC) = crate::cast_fn_ptr(src.cube);
         super::build::gran_src_in_ctx(gran_cx, || f(src.arg.cast(), gidx, gc))
     }
 }
@@ -487,12 +447,8 @@ pub unsafe fn sift_f2a_gran_source_rows(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let src = &*src;
-        let f: unsafe extern "C" fn(
-            *mut c_void,
-            u32,
-            *mut SiftScopeRowsFullC,
-            *mut *const SiftScopeDictMapC,
-        ) = crate::cast_fn_ptr(src.rows);
+        let f: unsafe extern "C" fn(*mut c_void, u32, *mut SiftScopeRowsFullC, *mut *const SiftScopeDictMapC) =
+            crate::cast_fn_ptr(src.rows);
         super::build::gran_src_in_ctx(gran_cx, || f(src.arg, gidx, rows, map_out))
     }
 }

@@ -1,17 +1,14 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use super::codec_kern::{
-    SiftCcKernels, cc_alp_f4_sc, cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc,
-    cc_alprd_decode_f8_sc, cc_bss_decode_f8_sc, cc_bss_encode_f8_sc, cc_delta_u32_sc,
-    cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc,
-    cc_for_sel_u64_sc, cc_gather_u32_sc, cc_i64_stats_delta_sc, cc_pack32_sc, cc_prefix32_sc,
-    cc_prefix64_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc, cc_rle_expand32_sc,
+    SiftCcKernels, cc_alp_f4_sc, cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc, cc_alprd_decode_f8_sc,
+    cc_bss_decode_f8_sc, cc_bss_encode_f8_sc, cc_delta_u32_sc, cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_sel_u8_sc,
+    cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc, cc_gather_u32_sc, cc_i64_stats_delta_sc, cc_pack32_sc,
+    cc_prefix32_sc, cc_prefix64_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc, cc_rle_expand32_sc,
     cc_scale32_sc, cc_scale64_sc, cc_sub_base_u32_sc, cc_unpack_range32_sc, cc_unpack32_sc,
 };
 use core::ffi::c_void;
 use sift_simd::bits::{bytes_to_bits_neon, count_nonzero_u8_neon};
-use sift_simd::codec::{
-    alp_f8_from_keys_neon, for_i64_u32_neon, for_i64_u64_neon, max32_neon, range_u8_neon,
-};
+use sift_simd::codec::{alp_f8_from_keys_neon, for_i64_u32_neon, for_i64_u64_neon, max32_neon, range_u8_neon};
 #[inline(never)]
 unsafe extern "C" fn cc_max32_neon(a: *const u32, n: u32) -> u32 {
     if n == 0 {
@@ -20,44 +17,16 @@ unsafe extern "C" fn cc_max32_neon(a: *const u32, n: u32) -> u32 {
     unsafe { max32_neon(sift_pg_base::guard::opt_slice(a, n as usize)) }
 }
 #[inline(never)]
-pub(crate) unsafe extern "C" fn cc_range_u8_neon(
-    a: *const c_void,
-    n: u32,
-    lo: u64,
-    span: u64,
-    bits: *mut u64,
-) {
-    unsafe {
-        super::codec_kern::call_range_u::<u8>(a, n, bits, |s, b| {
-            range_u8_neon(s, lo as u8, span as u8, b)
-        })
-    };
+pub(crate) unsafe extern "C" fn cc_range_u8_neon(a: *const c_void, n: u32, lo: u64, span: u64, bits: *mut u64) {
+    unsafe { super::codec_kern::call_range_u::<u8>(a, n, bits, |s, b| range_u8_neon(s, lo as u8, span as u8, b)) };
 }
 #[inline(never)]
-pub(crate) unsafe extern "C" fn cc_for_i64_u32_neon(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
-    unsafe {
-        super::codec_kern::call_for_i64_u::<u32>(a, n, base, dst, |s, b, d| {
-            for_i64_u32_neon(s, b, d)
-        })
-    };
+pub(crate) unsafe extern "C" fn cc_for_i64_u32_neon(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
+    unsafe { super::codec_kern::call_for_i64_u::<u32>(a, n, base, dst, |s, b, d| for_i64_u32_neon(s, b, d)) };
 }
 #[inline(never)]
-pub(crate) unsafe extern "C" fn cc_for_i64_u64_neon(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
-    unsafe {
-        super::codec_kern::call_for_i64_u::<u64>(a, n, base, dst, |s, b, d| {
-            for_i64_u64_neon(s, b, d)
-        })
-    };
+pub(crate) unsafe extern "C" fn cc_for_i64_u64_neon(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
+    unsafe { super::codec_kern::call_for_i64_u::<u64>(a, n, base, dst, |s, b, d| for_i64_u64_neon(s, b, d)) };
 }
 #[inline(never)]
 pub(crate) unsafe extern "C" fn cc_f8_from_keys_neon(a: *mut i64, n: u32) {
@@ -103,24 +72,9 @@ pub(crate) const CODEC_TABLE_NEON: SiftCcKernels = SiftCcKernels {
     scale64: cc_scale64_sc,
     alp_f8: cc_alp_f8_sc,
     alp_f4: cc_alp_f4_sc,
-    range: [
-        cc_range_u8_neon,
-        cc_range_u16_sc,
-        cc_range_u32_sc,
-        cc_range_u64_sc,
-    ],
-    for_i64: [
-        cc_for_i64_u8_sc,
-        cc_for_i64_u16_sc,
-        cc_for_i64_u32_neon,
-        cc_for_i64_u64_neon,
-    ],
-    for_i64_sel: [
-        cc_for_sel_u8_sc,
-        cc_for_sel_u16_sc,
-        cc_for_sel_u32_sc,
-        cc_for_sel_u64_sc,
-    ],
+    range: [cc_range_u8_neon, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc],
+    for_i64: [cc_for_i64_u8_sc, cc_for_i64_u16_sc, cc_for_i64_u32_neon, cc_for_i64_u64_neon],
+    for_i64_sel: [cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_for_sel_u64_sc],
     gather_u32: cc_gather_u32_sc,
     f8_from_keys: cc_f8_from_keys_neon,
     bss_decode_f8: cc_bss_decode_f8_sc,

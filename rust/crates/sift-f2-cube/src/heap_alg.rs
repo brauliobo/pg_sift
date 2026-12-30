@@ -193,14 +193,7 @@ pub const fn topk_truncated(invalid: bool, dropped: bool, depth: u32) -> bool {
 
 /// Returns whether a row at `time` might enter the heap and updates `dropped`.
 #[inline]
-pub fn topk_wants(
-    invalid: bool,
-    n: u32,
-    depth: u32,
-    root_time: Option<i64>,
-    dropped: &mut bool,
-    time: i64,
-) -> bool {
+pub fn topk_wants(invalid: bool, n: u32, depth: u32, root_time: Option<i64>, dropped: &mut bool, time: i64) -> bool {
     if invalid {
         return false;
     }
@@ -300,11 +293,7 @@ pub fn topk_offer_full<E: TopKEntry>(
 }
 
 /// Computes the sorted-descending exclusion bitmask over `entries`.
-pub fn topk_excl_mask<E: TopKEntry>(
-    entries: &[E],
-    excl_bits: u64,
-    order: Option<TopKOrderView<'_>>,
-) -> u64 {
+pub fn topk_excl_mask<E: TopKEntry>(entries: &[E], excl_bits: u64, order: Option<TopKOrderView<'_>>) -> u64 {
     if excl_bits == 0 || entries.is_empty() {
         return 0;
     }

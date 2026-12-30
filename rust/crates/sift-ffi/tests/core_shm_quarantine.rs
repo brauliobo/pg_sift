@@ -10,41 +10,35 @@ use std::ffi::CString;
 use sift_pg_runtime::runtime::maint::pick::{CAdmission, CDeferDbs};
 use sift_pg_runtime::runtime::maint::policy::CStandbyHorizon;
 use sift_pg_runtime::runtime::maint::sched::{
-    CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold,
-    CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor,
+    CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold, CMaintSlot, CMaintTailSlot,
+    CMaintWorkerSlot, CTailCursor,
 };
 use sift_pg_runtime::runtime::pacer::{CPaceDecision, CPaceLoad};
 use sift_pg_runtime::runtime::qset::{
-    sift_rs_qset_hash_add, sift_rs_qset_hash_rebuild, sift_rs_qset_hash_remove,
-    sift_rs_qset_inline_find, sift_rs_qset_mirror_count, sift_rs_qset_mirror_gen,
-    sift_rs_qset_mirror_has, sift_rs_qset_mirror_replace,
+    sift_rs_qset_hash_add, sift_rs_qset_hash_rebuild, sift_rs_qset_hash_remove, sift_rs_qset_inline_find,
+    sift_rs_qset_mirror_count, sift_rs_qset_mirror_gen, sift_rs_qset_mirror_has, sift_rs_qset_mirror_replace,
 };
 use sift_pg_runtime::runtime::quarantine::{
-    CQuarEntry, CQuarKey, CQuarShmView, sift_rs_quar_ask_due, sift_rs_quar_cache_gen,
-    sift_rs_quar_cache_has, sift_rs_quar_cache_refresh, sift_rs_quar_find,
-    sift_rs_quar_guard_decision, sift_rs_quar_mark_persisted, sift_rs_quar_mark_unflaggable,
-    sift_rs_quar_needs_mark, sift_rs_quar_publish, sift_rs_quar_reap, sift_rs_quar_record_local,
-    sift_rs_quar_spill_has, sift_rs_quar_warn_due,
+    CQuarEntry, CQuarKey, CQuarShmView, sift_rs_quar_ask_due, sift_rs_quar_cache_gen, sift_rs_quar_cache_has,
+    sift_rs_quar_cache_refresh, sift_rs_quar_find, sift_rs_quar_guard_decision, sift_rs_quar_mark_persisted,
+    sift_rs_quar_mark_unflaggable, sift_rs_quar_needs_mark, sift_rs_quar_publish, sift_rs_quar_reap,
+    sift_rs_quar_record_local, sift_rs_quar_spill_has, sift_rs_quar_warn_due,
 };
 use sift_pg_runtime::runtime::shm_budget::{
-    sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat,
-    sift_rs_admit_take_bytes,
+    sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat, sift_rs_admit_take_bytes,
 };
 use sift_pg_runtime::runtime::shm_morsel::{
-    CMorsel, CMorselLane, CMorselQueue, sift_morsel_claim, sift_morsel_drain,
-    sift_morsel_theta_load, sift_morsel_theta_raise, sift_rs_morsel_init_weighted,
+    CMorsel, CMorselLane, CMorselQueue, sift_morsel_claim, sift_morsel_drain, sift_morsel_theta_load,
+    sift_morsel_theta_raise, sift_rs_morsel_init_weighted,
 };
 use sift_pg_runtime::runtime::shm_par::{
-    CAtomicBound, CParTopK, CRadixLine, CRadixMark, CRadixOut, CShmArena, CShmErr, CShmErrLatch,
-    sift_bound_f32, sift_bound_i64, sift_bound_init, sift_bound_key_f32, sift_bound_key_i64,
-    sift_bound_load, sift_bound_raise, sift_err_fill, sift_errlatch_get, sift_errlatch_init,
-    sift_errlatch_peek, sift_errlatch_post, sift_par_topk_init, sift_par_topk_merge,
-    sift_par_topk_offer, sift_radix_init, sift_radix_mark, sift_radix_publish,
+    CAtomicBound, CParTopK, CRadixLine, CRadixMark, CRadixOut, CShmArena, CShmErr, CShmErrLatch, sift_bound_f32,
+    sift_bound_i64, sift_bound_init, sift_bound_key_f32, sift_bound_key_i64, sift_bound_load, sift_bound_raise,
+    sift_err_fill, sift_errlatch_get, sift_errlatch_init, sift_errlatch_peek, sift_errlatch_post, sift_par_topk_init,
+    sift_par_topk_merge, sift_par_topk_offer, sift_radix_init, sift_radix_mark, sift_radix_publish,
     sift_radix_reserve_flush, sift_radix_rewind, sift_radix_scan, sift_radix_simd_init,
 };
-use sift_quarantine::types::{
-    QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL,
-};
+use sift_quarantine::types::{QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL};
 use sift_shm::RelFileLocator;
 
 #[unsafe(no_mangle)]
@@ -53,11 +47,7 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
 #[test]
 fn abi_struct_sizes_and_offsets_match_c_headers() {
     assert_eq!(
-        (
-            size_of::<CQuarEntry>(),
-            offset_of!(CQuarEntry, reason),
-            offset_of!(CQuarEntry, refused_scans)
-        ),
+        (size_of::<CQuarEntry>(), offset_of!(CQuarEntry, reason), offset_of!(CQuarEntry, refused_scans)),
         (264, 44, 256)
     );
     assert_eq!(
@@ -79,21 +69,11 @@ fn abi_struct_sizes_and_offsets_match_c_headers() {
         (128, 127, 24, 32)
     );
     assert_eq!(
-        (
-            size_of::<CMaintDbState>(),
-            size_of::<CMaintRelHold>(),
-            size_of::<CMaintLive>(),
-            size_of::<CDeferDbs>()
-        ),
+        (size_of::<CMaintDbState>(), size_of::<CMaintRelHold>(), size_of::<CMaintLive>(), size_of::<CDeferDbs>()),
         (24, 24, 48, 352)
     );
     assert_eq!(
-        (
-            size_of::<CAdmission>(),
-            size_of::<CMaintPartKey>(),
-            size_of::<CTailCursor>(),
-            size_of::<CMaintTailSlot>()
-        ),
+        (size_of::<CAdmission>(), size_of::<CMaintPartKey>(), size_of::<CTailCursor>(), size_of::<CMaintTailSlot>()),
         (4112, 40, 48, 56)
     );
     assert_eq!(
@@ -107,11 +87,7 @@ fn abi_struct_sizes_and_offsets_match_c_headers() {
     );
 }
 
-unsafe extern "C" fn i64_desc_better(
-    a: *const c_void,
-    b: *const c_void,
-    _ctx: *const c_void,
-) -> bool {
+unsafe extern "C" fn i64_desc_better(a: *const c_void, b: *const c_void, _ctx: *const c_void) -> bool {
     // SAFETY: test passes valid `*const i64` pointers.
     unsafe { *a.cast::<i64>() > *b.cast::<i64>() }
 }
@@ -130,13 +106,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     // 1. ErrLatch + err_fill
     let mut latch = CShmErrLatch {
         state: AtomicU32::new(99),
-        first: CShmErr {
-            code: 0,
-            arg0: 0,
-            arg1: 0,
-            hint: ptr::null(),
-            msg: [0; 96],
-        },
+        first: CShmErr { code: 0, arg0: 0, arg1: 0, hint: ptr::null(), msg: [0; 96] },
     };
     let mut err1 = latch.first;
     let mut err2 = latch.first;
@@ -160,9 +130,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     }
 
     // 2. AtomicBound + key codecs
-    let bound = CAtomicBound {
-        key: AtomicU64::new(0),
-    };
+    let bound = CAtomicBound { key: AtomicU64::new(0) };
     // SAFETY: valid stack `CAtomicBound`.
     unsafe {
         sift_bound_init(&bound as *const _ as *mut _, 10);
@@ -172,10 +140,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
         sift_bound_raise(&bound as *const _ as *mut _, 42);
         assert_eq!(sift_bound_load(&bound), 42);
     }
-    assert_eq!(
-        sift_bound_i64(sift_bound_key_i64(-12345, true), true),
-        -12345
-    );
+    assert_eq!(sift_bound_i64(sift_bound_key_i64(-12345, true), true), -12345);
     assert_eq!(sift_bound_i64(sift_bound_key_i64(999, false), false), 999);
     assert!(sift_bound_key_f32(-1.5) < sift_bound_key_f32(2.25));
     assert_eq!(sift_bound_f32(sift_bound_key_f32(-3.5)), -3.5);
@@ -184,12 +149,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     #[repr(C, align(64))]
     struct Slab([u8; 65536]);
     let mut slab = Slab([0u8; 65536]);
-    let mut arena = CShmArena {
-        base: slab.0.as_mut_ptr(),
-        cap: slab.0.len(),
-        used: 0,
-        high_water: 0,
-    };
+    let mut arena = CShmArena { base: slab.0.as_mut_ptr(), cap: slab.0.len(), used: 0, high_water: 0 };
     let mut tk1 = CParTopK {
         slot: ptr::null_mut(),
         elem_size: 0,
@@ -232,13 +192,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
         let heaps = [&mut tk1 as *mut CParTopK, &mut tk2 as *mut CParTopK];
         let mut sorted: *const *const c_void = ptr::null();
         let mut n = 0u32;
-        assert!(sift_par_topk_merge(
-            heaps.as_ptr(),
-            2,
-            &mut arena,
-            &mut sorted,
-            &mut n
-        ));
+        assert!(sift_par_topk_merge(heaps.as_ptr(), 2, &mut arena, &mut sorted, &mut n));
         assert_eq!(n, 3);
         let top: Vec<i64> = (0..3).map(|i| *(*sorted.add(i)).cast::<i64>()).collect();
         assert_eq!(top, vec![95, 80, 70]);
@@ -246,20 +200,12 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
 
     // 4. Radix output + mark/rewind
     let mut r_slab = Slab([0u8; 65536]);
-    let mut r_arena = CShmArena {
-        base: r_slab.0.as_mut_ptr(),
-        cap: r_slab.0.len(),
-        used: 0,
-        high_water: 0,
-    };
+    let mut r_arena = CShmArena { base: r_slab.0.as_mut_ptr(), cap: r_slab.0.len(), used: 0, high_water: 0 };
     let mut rout = CRadixOut {
         arena: ptr::null_mut(),
         block_max: 0,
-        st: [sift_pg_runtime::runtime::shm_par::CRadixStream {
-            head: ptr::null_mut(),
-            tail: ptr::null_mut(),
-            nrec: 0,
-        }; 64],
+        st: [sift_pg_runtime::runtime::shm_par::CRadixStream { head: ptr::null_mut(), tail: ptr::null_mut(), nrec: 0 };
+            64],
         fill: [0; 64],
         line: [CRadixLine([0; 64]); 64],
     };
@@ -285,12 +231,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
         sift_radix_rewind(&mut rout, &rmark);
         sift_radix_publish();
         let mut collected = Vec::<u8>::new();
-        assert!(sift_radix_scan(
-            &rout,
-            3,
-            Some(collect_radix_bytes),
-            (&mut collected as *mut Vec<u8>).cast()
-        ));
+        assert!(sift_radix_scan(&rout, 3, Some(collect_radix_bytes), (&mut collected as *mut Vec<u8>).cast()));
         assert_eq!(collected.len(), 64);
         assert!(collected.iter().all(|&b| b == 0xAA));
     }
@@ -304,22 +245,11 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     let work = [100u64, 60, 40];
     // SAFETY: `qbuf` is 256-byte aligned and larger than `4360 + 4 * 4`.
     unsafe {
-        assert!(sift_rs_morsel_init_weighted(
-            q,
-            3,
-            granules.as_ptr(),
-            work.as_ptr(),
-            4
-        ));
+        assert!(sift_rs_morsel_init_weighted(q, 3, granules.as_ptr(), work.as_ptr(), 4));
         sift_morsel_theta_raise(q, 77);
         assert_eq!(sift_morsel_theta_load(q), 77);
         let mut total_claimed = 0u32;
-        let mut m = CMorsel {
-            part: 0,
-            first: 0,
-            n: 0,
-            stolen: false,
-        };
+        let mut m = CMorsel { part: 0, first: 0, n: 0, stolen: false };
         for p in 0..4u32 {
             if sift_morsel_claim(q, p, &mut m) {
                 total_claimed += m.n;
@@ -339,24 +269,10 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     let mut denials = 0u64;
     // SAFETY: valid aligned stack u64s.
     unsafe {
-        assert!(sift_rs_admit_take_bytes(
-            &mut committed,
-            &mut spills,
-            &mut denials,
-            850,
-            1000,
-            true
-        ));
+        assert!(sift_rs_admit_take_bytes(&mut committed, &mut spills, &mut denials, 850, 1000, true));
         assert_eq!(committed, 850);
         assert_eq!(spills, 1);
-        assert!(!sift_rs_admit_take_bytes(
-            &mut committed,
-            &mut spills,
-            &mut denials,
-            200,
-            1000,
-            true
-        ));
+        assert!(!sift_rs_admit_take_bytes(&mut committed, &mut spills, &mut denials, 200, 1000, true));
         assert_eq!(denials, 1);
         sift_rs_admit_sub_sat(&mut committed, 9999);
         assert_eq!(committed, 0);
@@ -387,48 +303,18 @@ fn quarantine_registry_spill_fsm_and_qset_cutover() {
         max_entries: 2,
     };
 
-    let k1 = CQuarKey {
-        db: 5,
-        spc: 1663,
-        rel: 1001,
-    };
-    let k2 = CQuarKey {
-        db: 5,
-        spc: 1663,
-        rel: 1002,
-    };
-    let k3 = CQuarKey {
-        db: 5,
-        spc: 1663,
-        rel: 1003,
-    };
+    let k1 = CQuarKey { db: 5, spc: 1663, rel: 1001 };
+    let k2 = CQuarKey { db: 5, spc: 1663, rel: 1002 };
+    let k3 = CQuarKey { db: 5, spc: 1663, rel: 1003 };
 
     // SAFETY: all slices and pointers are owned by this test and live for its duration.
     unsafe {
-        let mut r1 = CQuarEntry {
-            used: true,
-            file: k1,
-            indexoid: 101,
-            detected_at: 10,
-            detections: 1,
-            ..CQuarEntry::default()
-        };
-        let mut r2 = CQuarEntry {
-            used: true,
-            file: k2,
-            indexoid: 102,
-            detected_at: 20,
-            detections: 1,
-            ..CQuarEntry::default()
-        };
-        let mut r3 = CQuarEntry {
-            used: true,
-            file: k3,
-            indexoid: 103,
-            detected_at: 30,
-            detections: 1,
-            ..CQuarEntry::default()
-        };
+        let mut r1 =
+            CQuarEntry { used: true, file: k1, indexoid: 101, detected_at: 10, detections: 1, ..CQuarEntry::default() };
+        let mut r2 =
+            CQuarEntry { used: true, file: k2, indexoid: 102, detected_at: 20, detections: 1, ..CQuarEntry::default() };
+        let mut r3 =
+            CQuarEntry { used: true, file: k3, indexoid: 103, detected_at: 30, detections: 1, ..CQuarEntry::default() };
 
         // Standby transient read does not confirm!
         let mut r_standby = r1;
@@ -448,16 +334,8 @@ fn quarantine_registry_spill_fsm_and_qset_cutover() {
         // Ask-due retry FSM (10s window) & needs_mark
         assert!(sift_rs_quar_needs_mark(&view, &k1));
         assert!(sift_rs_quar_ask_due(&view, &k1, 1_000_000));
-        assert!(!sift_rs_quar_ask_due(
-            &view,
-            &k1,
-            1_000_000 + QUAR_ASK_RETRY_US - 1
-        ));
-        assert!(sift_rs_quar_ask_due(
-            &view,
-            &k1,
-            1_000_000 + QUAR_ASK_RETRY_US
-        ));
+        assert!(!sift_rs_quar_ask_due(&view, &k1, 1_000_000 + QUAR_ASK_RETRY_US - 1));
+        assert!(sift_rs_quar_ask_due(&view, &k1, 1_000_000 + QUAR_ASK_RETRY_US));
 
         // Confirmed backend cache refresh & lookup
         sift_rs_quar_cache_refresh(&view);
@@ -475,11 +353,7 @@ fn quarantine_registry_spill_fsm_and_qset_cutover() {
         assert!(sift_rs_quar_find(&view, &k3) >= 0);
 
         // Reap k2
-        let gone = [CQuarEntry {
-            file: k2,
-            indexoid: 102,
-            ..CQuarEntry::default()
-        }];
+        let gone = [CQuarEntry { file: k2, indexoid: 102, ..CQuarEntry::default() }];
         sift_rs_quar_reap(&view, local.as_mut_ptr(), opt_slice(gone.as_ptr(), 1), 1);
         assert_eq!(sift_rs_quar_find(&view, &k2), -1);
     }
@@ -500,42 +374,15 @@ fn quarantine_registry_spill_fsm_and_qset_cutover() {
     // SAFETY: valid test slices.
     unsafe {
         sift_rs_qset_hash_rebuild(opt_slice(rel.as_ptr(), 0), 0, at.as_mut_ptr(), 16);
-        assert!(sift_rs_qset_hash_add(
-            rel.as_mut_ptr(),
-            at.as_mut_ptr(),
-            &mut n,
-            16,
-            &l1
-        ));
-        assert!(!sift_rs_qset_hash_add(
-            rel.as_mut_ptr(),
-            at.as_mut_ptr(),
-            &mut n,
-            16,
-            &l1
-        ));
-        assert!(sift_rs_qset_hash_add(
-            rel.as_mut_ptr(),
-            at.as_mut_ptr(),
-            &mut n,
-            16,
-            &l2
-        ));
-        assert_eq!(
-            sift_rs_qset_inline_find(opt_slice(rel.as_ptr(), n as usize), n, &l2),
-            1
-        );
+        assert!(sift_rs_qset_hash_add(rel.as_mut_ptr(), at.as_mut_ptr(), &mut n, 16, &l1));
+        assert!(!sift_rs_qset_hash_add(rel.as_mut_ptr(), at.as_mut_ptr(), &mut n, 16, &l1));
+        assert!(sift_rs_qset_hash_add(rel.as_mut_ptr(), at.as_mut_ptr(), &mut n, 16, &l2));
+        assert_eq!(sift_rs_qset_inline_find(opt_slice(rel.as_ptr(), n as usize), n, &l2), 1);
         sift_rs_qset_mirror_replace(9, opt_slice(rel.as_ptr(), n as usize));
         assert_eq!(sift_rs_qset_mirror_gen(), 9);
         assert_eq!(sift_rs_qset_mirror_count(), 2);
         assert!(sift_rs_qset_mirror_has(&l1));
-        assert!(sift_rs_qset_hash_remove(
-            rel.as_mut_ptr(),
-            at.as_mut_ptr(),
-            &mut n,
-            16,
-            &l1
-        ));
+        assert!(sift_rs_qset_hash_remove(rel.as_mut_ptr(), at.as_mut_ptr(), &mut n, 16, &l1));
         assert_eq!(n, 1);
     }
 }

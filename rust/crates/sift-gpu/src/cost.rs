@@ -110,9 +110,7 @@ fn pair_words(input: &GpuCostInput) -> f64 {
 /// Estimated CPU scan wall time in milliseconds (`sift_gpu_cost_cpu_ms`).
 pub fn gpu_cost_cpu_ms(input: &GpuCostInput) -> f64 {
     let extra_ops = input.nops.saturating_sub(input.ncols);
-    let mut ns = CPU_NS_ROW_BASE
-        + CPU_NS_ROW_COL * f64::from(input.ncols)
-        + CPU_NS_ROW_OP * f64::from(extra_ops);
+    let mut ns = CPU_NS_ROW_BASE + CPU_NS_ROW_COL * f64::from(input.ncols) + CPU_NS_ROW_OP * f64::from(extra_ops);
     let par = CPU_PAR_MAX.min(f64::from(input.parallel_workers) + 1.0);
     let sw = slot_words(input);
     let pw = pair_words(input);
@@ -129,9 +127,7 @@ fn kernel_ns(input: &GpuCostInput) -> f64 {
     }
     let extra_ops = input.nops.saturating_sub(input.ncols);
     let mut ns = if !input.fast {
-        GPU_VM_NS_ROW_BASE
-            + GPU_VM_NS_ROW_COL * f64::from(input.ncols)
-            + GPU_VM_NS_ROW_OP * f64::from(extra_ops)
+        GPU_VM_NS_ROW_BASE + GPU_VM_NS_ROW_COL * f64::from(input.ncols) + GPU_VM_NS_ROW_OP * f64::from(extra_ops)
     } else {
         GPU_FAST_NS_ROW_BASE + GPU_FAST_NS_ROW_COL * f64::from(input.ncols)
     };
@@ -141,8 +137,7 @@ fn kernel_ns(input: &GpuCostInput) -> f64 {
         let sw = slot_words(input);
         ns += if input.fast {
             GPU_FAST_NS_ROW_HASH_100
-                + GPU_FAST_NS_ROW_HASH_1M
-                    * miss_share(input.groups * sw * 8.0, GPU_CACHE_BYTES, GPU_MISS_BYTES)
+                + GPU_FAST_NS_ROW_HASH_1M * miss_share(input.groups * sw * 8.0, GPU_CACHE_BYTES, GPU_MISS_BYTES)
         } else {
             GPU_VM_NS_ROW_HASH_1M * share
         };
@@ -152,18 +147,9 @@ fn kernel_ns(input: &GpuCostInput) -> f64 {
 
 /// Estimated Vulkan device scan wall time in milliseconds (`sift_gpu_cost_gpu_ms`).
 pub fn gpu_cost_gpu_ms(input: &GpuCostInput) -> f64 {
-    let pcie = if input.pcie_gbps > 0.0 {
-        input.pcie_gbps
-    } else {
-        SIFT_GPU_PCIE_DEFAULT_GBPS
-    };
+    let pcie = if input.pcie_gbps > 0.0 { input.pcie_gbps } else { SIFT_GPU_PCIE_DEFAULT_GBPS };
     let cold = input.enc_bytes * input.cold_share.clamp(0.0, 1.0);
-    let ns = kernel_ns(input)
-        + if matches!(input.mode, VkMode::TopN) {
-            0.0
-        } else {
-            GPU_NS_ROW_HOST
-        };
+    let ns = kernel_ns(input) + if matches!(input.mode, VkMode::TopN) { 0.0 } else { GPU_NS_ROW_HOST };
     let jobs = f64::from(input.njobs.max(1));
     let mut ms = GPU_FIXED_MS * jobs + input.rows * ns / 1e6;
 
@@ -182,7 +168,5 @@ pub fn gpu_cost_gpu_ms(input: &GpuCostInput) -> f64 {
         ms += read * GPU_NS_GROUP / 1e6 + input.table_words * GPU_NS_TABLE_WORD / 1e6;
     }
 
-    ms + (readback + cold) / (pcie * 1e6)
-        + cold / (GPU_STAGE_GBPS * 1e6)
-        + cold / (GPU_DECODE_GBPS * 1e6)
+    ms + (readback + cold) / (pcie * 1e6) + cold / (GPU_STAGE_GBPS * 1e6) + cold / (GPU_DECODE_GBPS * 1e6)
 }

@@ -2,13 +2,10 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::granule::core::sift_rs_granule_tids_head;
-use crate::f2::storage::granule::part::read::{
-    part_tid_ends_impl, sift_part_granule_fits, sift_part_granule_head_ok,
-};
+use crate::f2::storage::granule::part::read::{part_tid_ends_impl, sift_part_granule_fits, sift_part_granule_head_ok};
 use crate::f2::storage::granule::part::{
-    SEC_GRANULES, SIFT_GRANULE_ROWS, gd_data_len, gd_data_off, gd_nrows, part_granule_hdrlen,
-    sec_off, sift_r3_gp_part_read_bytes_try, sift_r3_gp_visit_read_ranges_try,
-    sift_r3_gp_visit_tids_cb_try,
+    SEC_GRANULES, SIFT_GRANULE_ROWS, gd_data_len, gd_data_off, gd_nrows, part_granule_hdrlen, sec_off,
+    sift_r3_gp_part_read_bytes_try, sift_r3_gp_visit_read_ranges_try, sift_r3_gp_visit_tids_cb_try,
 };
 use crate::f2::storage::l0::del::delete::sift_r3_del_part_section;
 use crate::f2::storage::l0::gbuf::CByteRange;
@@ -32,14 +29,10 @@ fn tid_span(
     end: u32,
 ) -> Result<u32, SiftError> {
     if !sift_part_granule_fits(part, gs.cast(), gd) {
-        return Err(corrupt_err(format!(
-            "Granule {g} of the part is outside its section."
-        )));
+        return Err(corrupt_err(format!("Granule {g} of the part is outside its section.")));
     }
     if end > gd_data_len(gd) || end < part_granule_hdrlen(part) {
-        return Err(corrupt_err(format!(
-            "The _tid chunk of granule {g} lies outside it."
-        )));
+        return Err(corrupt_err(format!("The _tid chunk of granule {g} lies outside it.")));
     }
     Ok(end)
 }
@@ -52,17 +45,13 @@ fn tid_view(
 ) -> Result<CGranuleView, SiftError> {
     unsafe {
         if !sift_part_granule_head_ok(part, rec, gd) {
-            return Err(corrupt_err(format!(
-                "The row count of granule {g} is invalid."
-            )));
+            return Err(corrupt_err(format!("The row count of granule {g} is invalid.")));
         }
         let hdrlen = part_granule_hdrlen(part);
         let chunks = rec.add(16).cast::<CChunkRef>();
         let tid_ref = &*chunks;
         if tid_ref.off < hdrlen || (tid_ref.off as u64) + (tid_ref.len as u64) != end as u64 {
-            return Err(corrupt_err(format!(
-                "The _tid offset of granule {g} does not match its header."
-            )));
+            return Err(corrupt_err(format!("The _tid offset of granule {g} does not match its header.")));
         }
         let mut v = <CGranuleView as FromZeros>::new_zeroed();
         v.rec = rec;
@@ -141,11 +130,7 @@ pub unsafe fn sift_r3_part_visit_tids(
             for i in 0..wn {
                 let g = g0 + w0 + i;
                 let (gd, end) = (dir.add(g as usize), ends[g as usize]);
-                ranges.push(CByteRange {
-                    off: sec_off(gs) + gd_data_off(gd),
-                    len: end,
-                    dst_off: off_acc as u32,
-                });
+                ranges.push(CByteRange { off: sec_off(gs) + gd_data_off(gd), len: end, dst_off: off_acc as u32 });
                 off_acc += align8(end);
             }
             host_result!(sift_r3_gp_visit_read_ranges_try(
@@ -159,20 +144,11 @@ pub unsafe fn sift_r3_part_visit_tids(
             for i in 0..wn {
                 let g = g0 + w0 + i;
                 let (gd, end) = (dir.add(g as usize), ends[g as usize]);
-                let rec = buf
-                    .as_mut_ptr()
-                    .add(ranges[i as usize].dst_off as usize)
-                    .cast::<c_char>();
+                let rec = buf.as_mut_ptr().add(ranges[i as usize].dst_off as usize).cast::<c_char>();
                 let v = tid_view(part, gd, g, rec, end)?;
                 let nr = gd_nrows(gd);
                 sift_rs_granule_tids_head(&v, i32::from(nr), tids.as_mut_ptr())?;
-                sift_pg_base::host_result!(sift_r3_gp_visit_tids_cb_try(
-                    visit,
-                    arg,
-                    g,
-                    tids.as_ptr(),
-                    nr
-                ))?;
+                sift_pg_base::host_result!(sift_r3_gp_visit_tids_cb_try(visit, arg, g, tids.as_ptr(), nr))?;
             }
             w0 += wn;
         }

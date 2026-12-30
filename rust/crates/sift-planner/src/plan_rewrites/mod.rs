@@ -335,12 +335,7 @@ fn dispatch_cols_qual<H: PlanHost>(entry: u32, host: &H, args: &[u64]) -> Result
 }
 
 /// Dispatches a `sift_rs_plan_rewrite_run` entry point.
-pub fn dispatch_entry<H: PlanHost>(
-    entry: u32,
-    host: &H,
-    args: &[u64],
-    out: &mut [u64],
-) -> Result<(), H::Error> {
+pub fn dispatch_entry<H: PlanHost>(entry: u32, host: &H, args: &[u64], out: &mut [u64]) -> Result<(), H::Error> {
     let g = |i: usize| args.get(i).copied().unwrap_or(0);
     let mut set0 = |v: u64| {
         if let Some(s) = out.first_mut() {
@@ -350,29 +345,13 @@ pub fn dispatch_entry<H: PlanHost>(
     match entry {
         ENT_UNION_PARTIALS => set0(u64::from(union_partial::run_union_partials(host, g(0))?)),
         ENT_LATERAL_UNION => set0(u64::from(lateral_union::run_lateral_union(host, g(0))?)),
-        ENT_LATERAL_ARM_CASE => set0(u64::from(lateral_union::run_is_lateral_arm_case(
-            host,
-            g(0),
-            g(1),
-        )?)),
-        ENT_SHORT_MUTATOR => set0(lateral_union::run_short_mutator(
-            host,
-            g(0),
-            g(1),
-            g(2) as i32,
-        )?),
-        ENT_LEFT_PARTIALS => set0(u64::from(left_partials::run_left_join_partials(
-            host,
-            g(0),
-        )?)),
+        ENT_LATERAL_ARM_CASE => set0(u64::from(lateral_union::run_is_lateral_arm_case(host, g(0), g(1))?)),
+        ENT_SHORT_MUTATOR => set0(lateral_union::run_short_mutator(host, g(0), g(1), g(2) as i32)?),
+        ENT_LEFT_PARTIALS => set0(u64::from(left_partials::run_left_join_partials(host, g(0))?)),
         ENT_PK_STRIP => set0(u64::from(pk_strip::run_pk_strip(host, g(0))?)),
         ENT_COLLAPSE_OFFSETS => set0(rewrite::run_collapse_offset_sums(host, g(0))?),
         ENT_COUNT_ROWS => set0(u64::from(rewrite::run_count_counts_rows(host, g(0), g(1))?)),
-        ENT_DISTINCT_KEY_ROW => set0(u64::from(rewrite::run_distinct_key_of_row(
-            host,
-            g(0),
-            g(1),
-        )?)),
+        ENT_DISTINCT_KEY_ROW => set0(u64::from(rewrite::run_distinct_key_of_row(host, g(0), g(1))?)),
         ENT_COUNT_PRESENT_VARS => set0(rewrite::run_count_present_vars(host, g(0), g(1))?),
         ENT_AFFINE_OF => {
             if let Some((var_ptr, delta, typid)) = rewrite::run_affine_of(host, g(0))?
@@ -400,36 +379,15 @@ pub fn dispatch_entry<H: PlanHost>(
                 out[1] = u64::from(restype);
             }
         }
-        ENT_PART_ROOT_ATTNO => {
-            set0(part::run_top_attno_of(host, g(0), g(1), g(2) as u32, g(3) as i16)? as u16 as u64)
-        }
-        ENT_PART_LEAF_ATTNO => {
-            set0(part::run_leaf_attno_of(host, g(0), g(1), g(2) as u32, g(3) as i16)? as u16 as u64)
-        }
-        ENT_PART_INDEX_AS_PARENT => set0(part::run_index_as_parent(
-            host,
-            g(0),
-            g(1),
-            g(2) as u32,
-            g(3),
-        )?),
+        ENT_PART_ROOT_ATTNO => set0(part::run_top_attno_of(host, g(0), g(1), g(2) as u32, g(3) as i16)? as u16 as u64),
+        ENT_PART_LEAF_ATTNO => set0(part::run_leaf_attno_of(host, g(0), g(1), g(2) as u32, g(3) as i16)? as u16 as u64),
+        ENT_PART_INDEX_AS_PARENT => set0(part::run_index_as_parent(host, g(0), g(1), g(2) as u32, g(3))?),
         ENT_PART_TABLE_ATTNOS => set0(part::run_table_attnos(host, g(0), g(1), g(2))?),
         ENT_PART_LIVE_LEAVES => set0(part::run_live_leaves(host, g(0), g(1))?),
-        ENT_PART_COMPILE_ALL => set0(u64::from(part::run_compile_partitions(
-            host,
-            g(0),
-            g(1),
-            g(2),
-            g(3),
-        )?)),
+        ENT_PART_COMPILE_ALL => set0(u64::from(part::run_compile_partitions(host, g(0), g(1), g(2), g(3))?)),
         ENT_PART_REL_OK => set0(u64::from(part::run_partitioned_rel_ok(host, g(0), g(1))?)),
         ENT_PART_FACT_PATHS => part::run_fact_paths(host, g(0), g(1), g(2))?,
-        ENT_PART_GROUPS_END => set0(u64::from(part::run_groups_end_with_partition(
-            host,
-            g(0),
-            g(1),
-            g(2),
-        )?)),
+        ENT_PART_GROUPS_END => set0(u64::from(part::run_groups_end_with_partition(host, g(0), g(1), g(2))?)),
         ENT_COLS_COLUMN..=ENT_QUAL_COMPILE => set0(dispatch_cols_qual(entry, host, args)?),
         _ => {}
     }

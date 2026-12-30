@@ -87,12 +87,7 @@ pub fn fuse_elem_cast_check(
     col_leaf: &[i32],
     col_type: &[u32],
 ) -> FuseElemCastPlan {
-    let mut plan = FuseElemCastPlan {
-        ok: true,
-        needs_uncond: false,
-        exact_leaves: Vec::new(),
-        f8_leaves: Vec::new(),
-    };
+    let mut plan = FuseElemCastPlan { ok: true, needs_uncond: false, exact_leaves: Vec::new(), f8_leaves: Vec::new() };
     if fn_kind == SAGG_E_UNNEST || fn_kind == SAGG_E_PATH || fn_kind == SAGG_E_ELEMS_INT {
         return plan;
     }
@@ -101,11 +96,7 @@ pub fn fuse_elem_cast_check(
         return plan;
     }
     let ncols = col_leaf.len().min(col_kind.len()).min(col_type.len());
-    let vleaf = if fn_kind == SAGG_E_EACH && ncols > 1 {
-        col_leaf[1]
-    } else {
-        group_leaf
-    };
+    let vleaf = if fn_kind == SAGG_E_EACH && ncols > 1 { col_leaf[1] } else { group_leaf };
     if vread >= SAGG_V_CAST && vread != SAGG_V_NUMBER {
         if vread == SAGG_V_CAST && vleaf >= 0 {
             plan.f8_leaves.push(vleaf);
@@ -116,11 +107,7 @@ pub fn fuse_elem_cast_check(
     plan.exact_leaves.push(group_leaf);
     if fn_kind == SAGG_E_RECORDSET || fn_kind == SAGG_E_MEMBERS || fn_kind == SAGG_E_EACH {
         for c in 0..ncols {
-            if col_kind[c] == 0
-                && col_leaf[c] >= 0
-                && col_type[c] != OID_TEXT
-                && col_type[c] != OID_JSONB
-            {
+            if col_kind[c] == 0 && col_leaf[c] >= 0 && col_type[c] != OID_TEXT && col_type[c] != OID_JSONB {
                 plan.exact_leaves.push(col_leaf[c]);
                 if (fn_kind == SAGG_E_RECORDSET || (fn_kind == SAGG_E_EACH && vread == SAGG_V_TEXT))
                     && col_type[c] == OID_FLOAT8
@@ -135,17 +122,10 @@ pub fn fuse_elem_cast_check(
 
 /// Checks whether an aggregate call has floating-point or numeric overflow risk.
 #[inline]
-pub const fn fuse_agg_overflow_risk(
-    folds_overflow: bool,
-    typid: u32,
-    base_kind: u32,
-    kind: u32,
-) -> bool {
+pub const fn fuse_agg_overflow_risk(folds_overflow: bool, typid: u32, base_kind: u32, kind: u32) -> bool {
     folds_overflow
         || (typid == OID_NUMERIC
-            && (base_kind == SAGG_SUM
-                || base_kind == SAGG_AVG
-                || (kind >= SAGG_STDDEV_POP && kind <= SAGG_VAR_SAMP)))
+            && (base_kind == SAGG_SUM || base_kind == SAGG_AVG || (kind >= SAGG_STDDEV_POP && kind <= SAGG_VAR_SAMP)))
 }
 
 /// Packs plan-time fuse path safety proof flags into `SiftAggSpec.fuse_paths_flags`.
@@ -187,12 +167,7 @@ pub const fn fuse_probe_flags_safe(flags: u8) -> bool {
 /// Checks whether an ordering operator and type are built-in and non-user-compared.
 #[inline]
 pub const fn fuse_sort_op_safe(op: u32, fn_oid: u32, typid: u32, user_compared: bool) -> bool {
-    op != 0
-        && op < FIRST_NORMAL_OID
-        && fn_oid != 0
-        && fn_oid < FIRST_NORMAL_OID
-        && typid != 0
-        && !user_compared
+    op != 0 && op < FIRST_NORMAL_OID && fn_oid != 0 && fn_oid < FIRST_NORMAL_OID && typid != 0 && !user_compared
 }
 
 /// Fixed-point solver for `sift_agg_fuse_const_params`: determines whether every
@@ -236,15 +211,8 @@ pub const fn jsonb_col_raising_read(
     member_read_id: i32,
 ) -> i32 {
     if jmember > 0 {
-        if typid != OID_TEXT && typid != OID_JSONB && (typid != OID_BOOL || jsonb_cast) {
-            member_read_id
-        } else {
-            -1
-        }
-    } else if jleaf > 0
-        && !jtype
-        && (typid == OID_FLOAT8 || typid == FLOAT4OID || typid == OID_BOOL || jint)
-    {
+        if typid != OID_TEXT && typid != OID_JSONB && (typid != OID_BOOL || jsonb_cast) { member_read_id } else { -1 }
+    } else if jleaf > 0 && !jtype && (typid == OID_FLOAT8 || typid == FLOAT4OID || typid == OID_BOOL || jint) {
         jleaf - 1
     } else {
         -1

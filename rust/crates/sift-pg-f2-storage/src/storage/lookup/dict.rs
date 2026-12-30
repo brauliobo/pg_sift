@@ -1,8 +1,7 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
 use sift_f2_part::lookup::dict::{
-    BtreePrefixScore, btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask,
-    score_lookup_btree,
+    BtreePrefixScore, btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask, score_lookup_btree,
 };
 #[derive(Debug)]
 pub struct SiftRsLookupCollectPrefetchFksArgs {
@@ -63,13 +62,6 @@ pub fn sift_rs_lookup_btree_score(
     *out = res;
     res.ok
 }
-pub fn sift_rs_lookup_hdr_attrs_mask(
-    lk_attr: i16,
-    key0: i16,
-    key1: i16,
-    n_out: u16,
-    out0: i16,
-    out1: i16,
-) -> u64 {
+pub fn sift_rs_lookup_hdr_attrs_mask(lk_attr: i16, key0: i16, key1: i16, n_out: u16, out0: i16, out1: i16) -> u64 {
     lookup_hdr_attrs_mask(lk_attr, key0, key1, n_out, out0, out1)
 }

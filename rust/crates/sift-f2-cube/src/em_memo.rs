@@ -60,14 +60,7 @@ impl EmDayPresenceMemo {
 
     /// Creates an empty memo without allocating until the first insert.
     pub const fn new() -> Self {
-        Self {
-            scope: None,
-            epoch: 1,
-            len: 0,
-            hits: 0,
-            misses: 0,
-            slots: Vec::new(),
-        }
+        Self { scope: None, epoch: 1, len: 0, hits: 0, misses: 0, slots: Vec::new() }
     }
 
     #[inline]

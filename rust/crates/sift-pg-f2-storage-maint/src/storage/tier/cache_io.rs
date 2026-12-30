@@ -1,14 +1,11 @@
 use crate::f2::storage::tier::cache::{
-    AcquireExternalFD, CSiftTierCache, ReleaseExternalFD, TierCacheHost, adopt_peer, c_dir_str,
-    check_interrupts, drop_entry, evict_down_to, evict_for_quota, fc_shm_unpin_unlink, host_mut,
-    publish_entry, record_fetched, sift_fc_shm_pin_loc, sift_fc_shm_remove,
-    sift_tier_cache_quota_add, sync_stats,
+    AcquireExternalFD, CSiftTierCache, ReleaseExternalFD, TierCacheHost, adopt_peer, c_dir_str, check_interrupts,
+    drop_entry, evict_down_to, evict_for_quota, fc_shm_unpin_unlink, host_mut, publish_entry, record_fetched,
+    sift_fc_shm_pin_loc, sift_fc_shm_remove, sift_tier_cache_quota_add, sync_stats,
 };
 use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
 use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
-use crate::f2::storage::tier::nvmeseg::{
-    CFcLoc, nvme_read_chunk_rs, nvme_store_chunk_rs, pread_exact,
-};
+use crate::f2::storage::tier::nvmeseg::{CFcLoc, nvme_read_chunk_rs, nvme_store_chunk_rs, pread_exact};
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::upload::CTierReadStage;
 use crate::guard::opt_slice_mut;
@@ -44,9 +41,7 @@ impl Drop for ShmPinGuard {
     }
 }
 fn now_unix_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 pub(crate) fn ensure_chunk_fd(
     c: &CSiftTierCache,
@@ -124,18 +119,9 @@ pub(crate) fn serve_hit(
             return Ok(false);
         };
         if c.persistent && e.seg_id > 0 {
-            let mut loc = CFcLoc {
-                bytes: e.bytes,
-                seg_id: e.seg_id,
-                seg_off: e.seg_off,
-                payload_crc: e.payload_crc,
-            };
-            let pinned =
-                c.use_shm && sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, &mut loc);
-            let _guard = pinned.then_some(ShmPinGuard {
-                dir_hash: c.dir_hash,
-                key,
-            });
+            let mut loc = CFcLoc { bytes: e.bytes, seg_id: e.seg_id, seg_off: e.seg_off, payload_crc: e.payload_crc };
+            let pinned = c.use_shm && sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, &mut loc);
+            let _guard = pinned.then_some(ShmPinGuard { dir_hash: c.dir_hash, key });
             if pinned {
                 check_interrupts()?;
             }
@@ -148,21 +134,15 @@ pub(crate) fn serve_hit(
             sync_stats(c, &host.engine);
             return Ok(true);
         }
-        let pinned =
-            c.use_shm && sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, ptr::null_mut());
-        let _guard = pinned.then_some(ShmPinGuard {
-            dir_hash: c.dir_hash,
-            key,
-        });
+        let pinned = c.use_shm && sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, ptr::null_mut());
+        let _guard = pinned.then_some(ShmPinGuard { dir_hash: c.dir_hash, key });
         if pinned {
             check_interrupts()?;
         }
         let Some(slot_idx) = ensure_chunk_fd(c, host, key, scratch) else {
             return Ok(false);
         };
-        let ok = host.files[slot_idx]
-            .as_ref()
-            .is_some_and(|f| pread_exact(f, dst, u64::from(from)));
+        let ok = host.files[slot_idx].as_ref().is_some_and(|f| pread_exact(f, dst, u64::from(from)));
         if !ok {
             return Ok(false);
         }
@@ -232,8 +212,7 @@ pub(crate) fn store_chunk(
     let dir = c_dir_str(&c.dir);
     let sh = chunk_shard(key.0, key.1, key.2);
     let sdir = format!("{dir}/{sh:02x}");
-    if DirBuilder::new().mode(0o700).create(&sdir).is_err() && !std::path::Path::new(&sdir).exists()
-    {
+    if DirBuilder::new().mode(0o700).create(&sdir).is_err() && !std::path::Path::new(&sdir).exists() {
         host.engine.store_errors = host.engine.store_errors.wrapping_add(1);
         return Ok(false);
     }
@@ -284,10 +263,7 @@ pub(crate) fn lookup_chunk(
         let mut loc = CFcLoc::default();
         if unsafe { sift_fc_shm_pin_loc(c.dir_hash, hi, lo, idx, &mut loc) } {
             let adopted = {
-                let _guard = ShmPinGuard {
-                    dir_hash: c.dir_hash,
-                    key,
-                };
+                let _guard = ShmPinGuard { dir_hash: c.dir_hash, key };
                 check_interrupts()?;
                 if c.persistent && loc.seg_id > 0 {
                     let e = host.engine.add(key, loc.bytes);
@@ -346,16 +322,7 @@ pub(crate) fn be_get(
     dst: &mut [u8],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        sift_r3_be_get_try(
-            be,
-            key,
-            off,
-            dst.len() as u64,
-            dst.as_mut_ptr().cast(),
-            tier_err,
-        )
-    }
+    unsafe { sift_r3_be_get_try(be, key, off, dst.len() as u64, dst.as_mut_ptr().cast(), tier_err) }
 }
 pub(crate) fn be_get_batch(
     be: *mut CTierBackend,
@@ -371,9 +338,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_forget(
     len: u64,
 ) -> Result<(), SiftError> {
     let (host, cache, r) = unsafe { (host_mut(c), &mut *c, ref_p) };
-    let keys = host
-        .engine
-        .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
+    let keys = host.engine.forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
     for k in keys {
         drop_entry(cache, host, k);
     }
@@ -416,9 +381,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_stage_abort(
         if len > 0 {
             let host = host_mut(c);
             let (cache, r) = (&mut *c, &*ref_p);
-            let keys = host
-                .engine
-                .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
+            let keys = host.engine.forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
             for k in keys {
                 drop_entry(cache, host, k);
             }
@@ -433,13 +396,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_slot_gen(
     len: u64,
 ) -> u64 {
     let host = unsafe { host_mut(core::ptr::from_ref(c)) };
-    host.engine.slot_gen(
-        ref_p.obj_hash[0],
-        ref_p.obj_hash[1],
-        ref_p.byte_len,
-        off,
-        len,
-    )
+    host.engine.slot_gen(ref_p.obj_hash[0], ref_p.obj_hash[1], ref_p.byte_len, off, len)
 }
 pub(crate) unsafe fn sift_rs_tier_cache_has_range(
     c: *mut CSiftTierCache,
@@ -463,14 +420,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_has_range(
         let first = off / cb;
         let count = (end - 1) / cb - first + 1;
         for k in 0..count {
-            if !lookup_chunk(
-                cache,
-                host,
-                r.obj_hash[0],
-                r.obj_hash[1],
-                r.byte_len,
-                (first + k) as u32,
-            )? {
+            if !lookup_chunk(cache, host, r.obj_hash[0], r.obj_hash[1], r.byte_len, (first + k) as u32)? {
                 return Ok(false);
             }
         }
@@ -504,10 +454,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_read(
                     let _ = write_tier_err(
                         tier_err,
                         SIFT_TIER_E_ARG,
-                        &format!(
-                            "the range [{off}, +{len}) is outside the object of {} bytes",
-                            r.byte_len
-                        ),
+                        &format!("the range [{off}, +{len}) is outside the object of {} bytes", r.byte_len),
                     );
                     rc_out.write(SIFT_TIER_E_ARG);
                 }
@@ -551,16 +498,14 @@ pub(crate) unsafe fn sift_rs_tier_cache_read(
                 end = cand;
             }
             let run_from = u64::from(i) * cb64;
-            let run_bytes = u64::from(end - i) * cb64
-                + u64::from(chunk_bytes_of(cache.chunk_bytes, r.byte_len, end));
+            let run_bytes = u64::from(end - i) * cb64 + u64::from(chunk_bytes_of(cache.chunk_bytes, r.byte_len, end));
             run.resize(run_bytes as usize, 0);
             rc = be_get(be, key, run_from, &mut run, tier_err)?;
             if rc != SIFT_TIER_OK {
                 break;
             }
             host.engine.stats.fetches = host.engine.stats.fetches.wrapping_add(1);
-            host.engine.stats.fetched_bytes =
-                host.engine.stats.fetched_bytes.wrapping_add(run_bytes);
+            host.engine.stats.fetched_bytes = host.engine.stats.fetched_bytes.wrapping_add(run_bytes);
             for j in i..=end {
                 let pos = ((j - i) as usize) * (cache.chunk_bytes as usize);
                 let cb = chunk_bytes_of(cache.chunk_bytes, r.byte_len, j) as usize;

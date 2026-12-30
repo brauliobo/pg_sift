@@ -61,10 +61,7 @@ pub fn check_int(id: i32, value: i32, min: i32, max: i32) -> Result<(), String> 
         return Err(format!("Valid values are between {min} and {max}."));
     }
     if id == F1OptId::Backpressure as i32 && (1..=50).contains(&value) {
-        return Err(
-            "The value is 0 (off) or a percent above 50, where the directory is already filling."
-                .into(),
-        );
+        return Err("The value is 0 (off) or a percent above 50, where the directory is already filling.".into());
     }
     Ok(())
 }

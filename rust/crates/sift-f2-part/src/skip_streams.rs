@@ -3,8 +3,8 @@
 //! (`#![forbid(unsafe_code)]`).
 
 use sift_granule::skip::{
-    SKIP_DICT_MAX, SKIP_EXACT_MAX, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_NKINDS,
-    SKIP_SATURATED_PCT, SKIP_SPAN, SkipIntBitset64, SkipKind,
+    SKIP_DICT_MAX, SKIP_EXACT_MAX, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_NKINDS, SKIP_SATURATED_PCT, SKIP_SPAN,
+    SkipIntBitset64, SkipKind,
 };
 
 pub const SKIP_HASH_TAB_N: usize = 16384;
@@ -44,9 +44,8 @@ impl SkipStream {
     pub fn put_unsaturated(&mut self, g: usize, blocks: &[u8]) {
         let mut set = 0u64;
         for chunk in blocks.chunks_exact(8) {
-            let w = u64::from_le_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]);
+            let w =
+                u64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]);
             set += u64::from(w.count_ones());
         }
         if set * 100 < (blocks.len() as u64) * 8 * SKIP_SATURATED_PCT {
@@ -72,8 +71,7 @@ impl SkipBuilderCore {
         let slot = col * (SKIP_NKINDS + 1) + (kind as usize);
         if self.sidx[slot] < 0 {
             let idx = self.streams.len();
-            self.streams
-                .push(SkipStream::new(self.ng, col as u16, kind as u8, param));
+            self.streams.push(SkipStream::new(self.ng, col as u16, kind as u8, param));
             self.sidx[slot] = idx as i32;
         }
         self.sidx[slot] as usize
@@ -136,10 +134,7 @@ pub enum IntGranuleSkip {
     NeedsBloom,
 }
 
-pub fn build_int_granule_skip(
-    n: usize,
-    mut value_at: impl FnMut(usize) -> Option<i64>,
-) -> IntGranuleSkip {
+pub fn build_int_granule_skip(n: usize, mut value_at: impl FnMut(usize) -> Option<i64>) -> IntGranuleSkip {
     let mut min = i64::MAX;
     let mut max = i64::MIN;
     let mut nn = 0usize;

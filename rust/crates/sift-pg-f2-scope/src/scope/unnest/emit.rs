@@ -2,8 +2,8 @@ use crate::f2::scope::unnest::dict_map::emit::dict_emit_pairs_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{json_raise_col, member_heap_col};
 use crate::host::{
-    sift_agg_gate_reads, sift_f2_pull_stats, sift_gather_width, sift_mem_used,
-    sift_un_derive_clear, sift_un_emit_derive_ins, sift_un_fn_late,
+    sift_agg_gate_reads, sift_f2_pull_stats, sift_gather_width, sift_mem_used, sift_un_derive_clear,
+    sift_un_emit_derive_ins, sift_un_fn_late,
 };
 use crate::shared::{CSiftVec, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
@@ -50,10 +50,7 @@ pub(crate) unsafe fn emit_pairs_inner(
         u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0)
     }
 }
-pub(crate) unsafe fn heap_flush_inner(
-    u: &mut CUnRun,
-    fact: *const CSiftVec,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn heap_flush_inner(u: &mut CUnRun, fact: *const CSiftVec) -> Result<(), sift_host::SiftError> {
     let mut dummy = 0u32;
     unsafe {
         u_pg_pair_buf_op(
@@ -71,11 +68,7 @@ pub(crate) unsafe fn heap_flush_inner(
         )
     }
 }
-unsafe fn heap_row_kept(
-    u: &mut CUnRun,
-    tid: u64,
-    kept_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut found = false;
         crate::call_host_ptr(|err| sift_f2agg_unnest_qual(u, tid, &mut found, kept_out, err))?;
@@ -88,12 +81,7 @@ unsafe fn heap_row_kept(
         Ok(())
     }
 }
-unsafe extern "C" fn heap_read_trampoline(
-    u: *mut CUnRun,
-    p: c_int,
-    row: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe extern "C" fn heap_read_trampoline(u: *mut CUnRun, p: c_int, row: u32, err: *mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
         unsafe {
             let ur = &mut *u;
@@ -146,22 +134,8 @@ unsafe fn heap_next_chunk(
         let st = &*h.st;
         if st.rec.is_null() {
             let w = sift_gather_width(st.etype[0]);
-            let dp = pg_alloc_rs(
-                u.ccx,
-                ptr::null_mut(),
-                0,
-                VEC_LEN * w + UN_VEC_PAD,
-                UN_VEC_ALIGN,
-                true,
-            )?;
-            let vp = pg_alloc_rs(
-                u.ccx,
-                ptr::null_mut(),
-                0,
-                (VEC_WORDS + 1) * size_of::<u64>(),
-                0,
-                true,
-            )?;
+            let dp = pg_alloc_rs(u.ccx, ptr::null_mut(), 0, VEC_LEN * w + UN_VEC_PAD, UN_VEC_ALIGN, true)?;
+            let vp = pg_alloc_rs(u.ccx, ptr::null_mut(), 0, (VEC_WORDS + 1) * size_of::<u64>(), 0, true)?;
             ev[0] = FromZeros::new_zeroed();
             ev[0].r#type = st.etype[0];
             ev[0].data = dp.cast();
@@ -189,12 +163,7 @@ unsafe fn heap_chunks(
             ev[c].r#type = u.st[0].etype[c];
         }
         let catch_err = !u.stream_rejected.is_null() || { sift_un_fn_late(u.x) };
-        let mut h = CUHeapIter {
-            st: ptr::null(),
-            it: ptr::null_mut(),
-            done: true,
-            _pad: [0; 7],
-        };
+        let mut h = CUHeapIter { st: ptr::null(), it: ptr::null_mut(), done: true, _pad: [0; 7] };
         let mut ferr = ptr::null_mut();
         u_pg_heap_open(u, 0, &mut h, catch_err, &mut ferr)?;
         if !ferr.is_null() {
@@ -207,11 +176,7 @@ unsafe fn heap_chunks(
                 return Ok(());
             }
             heap_flush_inner(u, fact)?;
-            let kind = if (*u.x).elem.semi {
-                UN_FN_EXISTS
-            } else {
-                UN_FN_JOIN
-            };
+            let kind = if (*u.x).elem.semi { UN_FN_EXISTS } else { UN_FN_JOIN };
             u_pg_emit_late(u, fact, ev.as_ptr(), row, read, ferr, kind, -2)?;
             *ok_out = false;
             return Ok(());
@@ -267,11 +232,7 @@ unsafe fn heap_chunks(
     }
 }
 #[inline]
-unsafe fn pair_buf_push_none(
-    u: &mut CUnRun,
-    fact: *const CSiftVec,
-    row: u32,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn pair_buf_push_none(u: &mut CUnRun, fact: *const CSiftVec, row: u32) -> Result<(), sift_host::SiftError> {
     let mut dummy = 0u32;
     unsafe {
         u_pg_pair_buf_op(
@@ -289,24 +250,11 @@ unsafe fn pair_buf_push_none(
         )
     }
 }
-unsafe fn heap_emit(
-    u: &mut CUnRun,
-    fact: *const CSiftVec,
-    row: u32,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn heap_emit(u: &mut CUnRun, fact: *const CSiftVec, row: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
         let (mut kept, mut ok) = (0u32, false);
-        heap_chunks(
-            u,
-            fact,
-            row,
-            ptr::null(),
-            false,
-            &mut ev,
-            &mut kept,
-            &mut ok,
-        )?;
+        heap_chunks(u, fact, row, ptr::null(), false, &mut ev, &mut kept, &mut ok)?;
         if ok && (*u.x).elem.left && kept == 0 {
             pair_buf_push_none(u, fact, row)?;
         }
@@ -376,15 +324,8 @@ unsafe fn heap_pairs(
                 ptr::null()
             };
             let mut lje = false;
-            let mut g =
-                sift_un_late_row_gate(u.pipe, &di, read, lazy_ptr, gon.as_mut_ptr(), &mut lje);
-            let mut hr = HeapRowCb {
-                u: u as *mut CUnRun,
-                fact,
-                row,
-                whole,
-                st: SiftStatus::Ok,
-            };
+            let mut g = sift_un_late_row_gate(u.pipe, &di, read, lazy_ptr, gon.as_mut_ptr(), &mut lje);
+            let mut hr = HeapRowCb { u: u as *mut CUnRun, fact, row, whole, st: SiftStatus::Ok };
             if lje || sift_agg_gate_reads(&g) {
                 u_pg_pipe_gated(u, &mut g, read, lje, heap_row_run_cb, (&raw mut hr).cast())?;
                 if !hr.st.is_ok() {
@@ -395,14 +336,7 @@ unsafe fn heap_pairs(
             if !g.raise_groups {
                 let mut g2: crate::shared::CSiftAggPipeGate = FromZeros::new_zeroed();
                 g2.derive_on = on.as_ptr();
-                u_pg_pipe_gated(
-                    u,
-                    &mut g2,
-                    ptr::null(),
-                    false,
-                    heap_row_run_cb,
-                    (&raw mut hr).cast(),
-                )?;
+                u_pg_pipe_gated(u, &mut g2, ptr::null(), false, heap_row_run_cb, (&raw mut hr).cast())?;
                 if !hr.st.is_ok() {
                     return Err(crate::err_of(hr.st, "unnest heap row failed"));
                 }
@@ -528,19 +462,12 @@ unsafe fn heap_flags(
                 )?;
                 valid[k][c] = u64::from(ok_v);
                 let mut ov = CSiftVec::default();
-                ov.data = if t == UN_OID_FLOAT8 {
-                    (&raw mut cell_f[k][c]).cast()
-                } else {
-                    (&raw mut cell_i[k][c]).cast()
-                };
+                ov.data =
+                    if t == UN_OID_FLOAT8 { (&raw mut cell_f[k][c]).cast() } else { (&raw mut cell_i[k][c]).cast() };
                 ov.valid = &raw mut valid[k][c];
                 ov.len = 1;
                 ov.dense = true;
-                ov.r#type = if t == UN_OID_FLOAT8 {
-                    SVEC_F64
-                } else {
-                    SVEC_I64
-                };
+                ov.r#type = if t == UN_OID_FLOAT8 { SVEC_F64 } else { SVEC_I64 };
                 outer[k][c] = ov;
             }
         }
@@ -555,12 +482,7 @@ unsafe fn heap_flags(
                 }
             }
             let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
-            let mut h = CUHeapIter {
-                st: ptr::null(),
-                it: ptr::null_mut(),
-                done: true,
-                _pad: [0; 7],
-            };
+            let mut h = CUHeapIter { st: ptr::null(), it: ptr::null_mut(), done: true, _pad: [0; 7] };
             let catch = !is_where || joined;
             u_pg_heap_open(u, s as i32, &mut h, catch, ferr)?;
             while ferr.is_null() {
@@ -569,15 +491,9 @@ unsafe fn heap_flags(
                     break;
                 }
                 let late = if !u.st[s].rec.is_null() {
-                    let lp = pg_alloc_rs(
-                        u.ccx,
-                        ptr::null_mut(),
-                        0,
-                        (nel as usize) * size_of::<*mut c_void>(),
-                        0,
-                        true,
-                    )?
-                    .cast::<*mut c_void>();
+                    let lp =
+                        pg_alloc_rs(u.ccx, ptr::null_mut(), 0, (nel as usize) * size_of::<*mut c_void>(), 0, true)?
+                            .cast::<*mut c_void>();
                     u_pg_recfn_values(u.st[s].rec, u.ccx, ev.as_mut_ptr(), nel, lp)?;
                     lp
                 } else {
@@ -608,11 +524,7 @@ unsafe fn heap_flags(
                 let mut stg = -1i32;
                 for k in 0..nt {
                     if elems[k] && x.test[k].stream == s as i32 {
-                        let sv = if x.test[k].stage >= 0 {
-                            x.test[k].stage
-                        } else {
-                            x.td_after
-                        };
+                        let sv = if x.test[k].stage >= 0 { x.test[k].stage } else { x.td_after };
                         if stg < 0 || sv < stg {
                             stg = sv;
                         }
@@ -623,10 +535,7 @@ unsafe fn heap_flags(
             }
             if is_where {
                 for k in 0..nt {
-                    if x.test[k].need != 0
-                        && x.test[k].stream == s as i32
-                        && !need_met(&x.test[k], yes[k], known[k])
-                    {
+                    if x.test[k].need != 0 && x.test[k].stream == s as i32 && !need_met(&x.test[k], yes[k], known[k]) {
                         return Ok(false);
                     }
                 }
@@ -635,11 +544,7 @@ unsafe fn heap_flags(
         Ok(false)
     }
 }
-pub(crate) unsafe fn emit_test_heap_row_inner(
-    u: &mut CUnRun,
-    tid: u64,
-    row: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn emit_test_heap_row_inner(u: &mut CUnRun, tid: u64, row: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rmt_root = un_rmt_root_cx(u);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rmt_root);
@@ -670,11 +575,7 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
         if st.is_ok() && kept {
             st = held_row_reads(u, row, &mut reads, &mut any_read);
         }
-        let read_p = if any_read {
-            reads.as_ptr()
-        } else {
-            ptr::null()
-        };
+        let read_p = if any_read { reads.as_ptr() } else { ptr::null() };
         if st.is_ok() && kept && !ferr.is_null() {
             let mut none: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
             let el0 = &*u.st[0].el;
@@ -683,12 +584,7 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
                 if none[c].r#type == SVEC_DATUM {
                     none[c].typid = el0.col_type[c];
                     let mut al: core::ffi::c_char = 0;
-                    st = u_pg_type_meta(
-                        none[c].typid,
-                        &mut none[c].typlen,
-                        &mut none[c].typbyval,
-                        &mut al,
-                    );
+                    st = u_pg_type_meta(none[c].typid, &mut none[c].typlen, &mut none[c].typbyval, &mut al);
                     if st.is_err() {
                         break;
                     }

@@ -3,104 +3,65 @@
 use sift_abi::agg::{SAGG_ARG_MAX, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_SUM};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_agg_two::exec_plan::{
-    ARM_RUN_DISJOINT, ARM_RUN_OVERLAP, ARM_RUN_PAIR, ARM_RUN_SKIP, DisjointCell,
-    STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT, STWO_KEY_CONST, STWO_KEY_ELEM, arms_scan_meta_compat,
-    build_preagg_arm_order, compute_dim_offsets, find_per_gran_pair, key_in_all_sets,
-    need_combined_dim_slot, pair_rollup_agg_ok, pair_rollup_meta_ok, preagg_arm_state_ok,
-    preagg_dims_supported, select_preagg_arm_mode, solve_disjoint_arms, stream_fallback_eligible,
-    two_arm_stored_cells,
+    ARM_RUN_DISJOINT, ARM_RUN_OVERLAP, ARM_RUN_PAIR, ARM_RUN_SKIP, DisjointCell, STWO_AGG_BIN_COUNT,
+    STWO_AGG_FACT_COUNT, STWO_KEY_CONST, STWO_KEY_ELEM, arms_scan_meta_compat, build_preagg_arm_order,
+    compute_dim_offsets, find_per_gran_pair, key_in_all_sets, need_combined_dim_slot, pair_rollup_agg_ok,
+    pair_rollup_meta_ok, preagg_arm_state_ok, preagg_dims_supported, select_preagg_arm_mode, solve_disjoint_arms,
+    stream_fallback_eligible, two_arm_stored_cells,
 };
 use sift_agg_two::plan_cost::{
-    AGG_ACT_GEN, AGG_ACT_NATIVE, AGG_ACT_NATIVE_FUSE_DIST, AGG_ACT_REJECT, ARM_SHAPE_NOT_AGG,
-    ARM_SHAPE_OFFSET_FENCE, ARM_SHAPE_OK, ARM_SHAPE_UNORDERED_LIMIT, DIM_KIND_INNER, DIM_KIND_LEFT,
-    DIM_KIND_SPINE_LEFT, build_grouping_set_mask, check_arm_query_shape, classify_two_agg_arg,
-    is_numeric_gen_agg, two_agg_kind_shape_ok,
+    AGG_ACT_GEN, AGG_ACT_NATIVE, AGG_ACT_NATIVE_FUSE_DIST, AGG_ACT_REJECT, ARM_SHAPE_NOT_AGG, ARM_SHAPE_OFFSET_FENCE,
+    ARM_SHAPE_OK, ARM_SHAPE_UNORDERED_LIMIT, DIM_KIND_INNER, DIM_KIND_LEFT, DIM_KIND_SPINE_LEFT,
+    build_grouping_set_mask, check_arm_query_shape, classify_two_agg_arg, is_numeric_gen_agg, two_agg_kind_shape_ok,
 };
 
 #[test]
 fn arm_query_shape_and_agg_classification() {
     assert_eq!(
-        check_arm_query_shape(
-            true, false, false, false, false, false, false, false, false, false
-        ),
+        check_arm_query_shape(true, false, false, false, false, false, false, false, false, false),
         ARM_SHAPE_OK
     );
     assert_eq!(
-        check_arm_query_shape(
-            false, false, false, false, false, false, false, false, false, false
-        ),
+        check_arm_query_shape(false, false, false, false, false, false, false, false, false, false),
         ARM_SHAPE_NOT_AGG
     );
     assert_eq!(
-        check_arm_query_shape(
-            true, true, false, false, false, false, false, false, true, false
-        ),
+        check_arm_query_shape(true, true, false, false, false, false, false, false, true, false),
         ARM_SHAPE_OFFSET_FENCE
     );
     assert_eq!(
-        check_arm_query_shape(
-            true, true, false, false, false, false, false, true, false, false
-        ),
+        check_arm_query_shape(true, true, false, false, false, false, false, true, false, false),
         ARM_SHAPE_UNORDERED_LIMIT
     );
-    assert_eq!(
-        check_arm_query_shape(
-            true, true, false, false, false, false, false, true, false, true
-        ),
-        ARM_SHAPE_OK
-    );
+    assert_eq!(check_arm_query_shape(true, true, false, false, false, false, false, true, false, true), ARM_SHAPE_OK);
 
     assert_eq!(build_grouping_set_mask(&[0, 2, 5]), Some(0b100101));
     assert_eq!(build_grouping_set_mask(&[0, -1]), None);
     assert_eq!(build_grouping_set_mask(&[32]), None);
 
-    assert!(is_numeric_gen_agg(
-        true, b"stddev", false, true, false, 1, false, false
-    ));
-    assert!(is_numeric_gen_agg(
-        true, b"min", false, true, false, 1, false, true
-    ));
-    assert!(!is_numeric_gen_agg(
-        true, b"min", false, true, false, 1, false, false
-    ));
-    assert!(!is_numeric_gen_agg(
-        false, b"stddev", false, true, false, 1, false, false
-    ));
+    assert!(is_numeric_gen_agg(true, b"stddev", false, true, false, 1, false, false));
+    assert!(is_numeric_gen_agg(true, b"min", false, true, false, 1, false, true));
+    assert!(!is_numeric_gen_agg(true, b"min", false, true, false, 1, false, false));
+    assert!(!is_numeric_gen_agg(false, b"stddev", false, true, false, 1, false, false));
 
     assert!(two_agg_kind_shape_ok(SAGG_COUNT_STAR, 0, false));
     assert!(!two_agg_kind_shape_ok(SAGG_ARG_MAX, 1, false));
     assert!(!two_agg_kind_shape_ok(SAGG_SUM, 1, true));
 
-    assert_eq!(
-        classify_two_agg_arg(true, SAGG_SUM, NUMERICOID, true, true, false),
-        AGG_ACT_GEN
-    );
-    assert_eq!(
-        classify_two_agg_arg(true, SAGG_SUM, TEXTOID, true, true, false),
-        AGG_ACT_REJECT
-    );
-    assert_eq!(
-        classify_two_agg_arg(false, SAGG_SUM, NUMERICOID, true, true, false),
-        AGG_ACT_GEN
-    );
+    assert_eq!(classify_two_agg_arg(true, SAGG_SUM, NUMERICOID, true, true, false), AGG_ACT_GEN);
+    assert_eq!(classify_two_agg_arg(true, SAGG_SUM, TEXTOID, true, true, false), AGG_ACT_REJECT);
+    assert_eq!(classify_two_agg_arg(false, SAGG_SUM, NUMERICOID, true, true, false), AGG_ACT_GEN);
     assert_eq!(
         classify_two_agg_arg(false, SAGG_COUNT_DISTINCT, NUMERICOID, true, true, false),
         AGG_ACT_NATIVE_FUSE_DIST
     );
-    assert_eq!(
-        classify_two_agg_arg(false, SAGG_SUM, INT4OID, true, true, true),
-        AGG_ACT_NATIVE
-    );
+    assert_eq!(classify_two_agg_arg(false, SAGG_SUM, INT4OID, true, true, true), AGG_ACT_NATIVE);
 }
 
 #[test]
 fn disjoint_solver_pair_finder_and_exec_plan() {
     // 3 arms, 1 key: arm 0 = "alpha", arm 1 = "beta", arm 2 = NULL
-    let cells = [
-        DisjointCell::TextConst(b"alpha"),
-        DisjointCell::TextConst(b"beta"),
-        DisjointCell::NullConst,
-    ];
+    let cells = [DisjointCell::TextConst(b"alpha"), DisjointCell::TextConst(b"beta"), DisjointCell::NullConst];
     let types = [TEXTOID, TEXTOID, TEXTOID];
     let mut out = [false; 3];
     solve_disjoint_arms(3, 1, true, &cells, &types, &[true], &mut out);
@@ -124,15 +85,7 @@ fn disjoint_solver_pair_finder_and_exec_plan() {
     ];
     let ib_types = [INT8OID, BOOLOID, INT8OID, BOOLOID];
     let mut ib_out = [false; 2];
-    solve_disjoint_arms(
-        2,
-        2,
-        true,
-        &ib_cells,
-        &ib_types,
-        &[false, false],
-        &mut ib_out,
-    );
+    solve_disjoint_arms(2, 2, true, &ib_cells, &ib_types, &[false, false], &mut ib_out);
     assert_eq!(ib_out, [true, true]);
 
     // find_per_gran_pair
@@ -167,12 +120,8 @@ fn disjoint_solver_pair_finder_and_exec_plan() {
     assert!(stream_fallback_eligible(1, DIM_KIND_INNER, false));
     assert!(!stream_fallback_eligible(1, DIM_KIND_LEFT, false));
 
-    assert!(preagg_arm_state_ok(
-        1, false, false, false, true, true, true, 0, false, false, 0, 1
-    ));
-    assert!(!preagg_arm_state_ok(
-        -1, false, false, false, true, true, true, 0, false, false, 0, 1
-    ));
+    assert!(preagg_arm_state_ok(1, false, false, false, true, true, true, 0, false, false, 0, 1));
+    assert!(!preagg_arm_state_ok(-1, false, false, false, true, true, true, 0, false, false, 0, 1));
 
     let mut ord = [0i32; 4];
     assert_eq!(build_preagg_arm_order(4, true, 2, 0, &mut ord), 4);
@@ -194,46 +143,19 @@ fn disjoint_solver_pair_finder_and_exec_plan() {
     assert!(!key_in_all_sets(0, &[0b111, 0b010]));
 
     assert!(pair_rollup_meta_ok(
-        2, -1, -1, -1, -1, -1, -1, 0, 0, &[0; 4], &[0; 4], 0b0011, 1, 1, false, false, false,
-        false, 0, 0, -1, -1, -1, -1
+        2, -1, -1, -1, -1, -1, -1, 0, 0, &[0; 4], &[0; 4], 0b0011, 1, 1, false, false, false, false, 0, 0, -1, -1, -1,
+        -1
     ));
     assert!(!pair_rollup_meta_ok(
-        1, -1, -1, -1, -1, -1, -1, 0, 0, &[0; 4], &[0; 4], 0b0011, 1, 1, false, false, false,
-        false, 0, 0, -1, -1, -1, -1
+        1, -1, -1, -1, -1, -1, -1, 0, 0, &[0; 4], &[0; 4], 0b0011, 1, 1, false, false, false, false, 0, 0, -1, -1, -1,
+        -1
     ));
-    assert!(pair_rollup_agg_ok(
-        STWO_AGG_FACT_COUNT,
-        STWO_AGG_FACT_COUNT,
-        false,
-        false,
-        0,
-        0,
-        false,
-        &[0, 1]
-    ));
-    assert!(pair_rollup_agg_ok(
-        STWO_AGG_BIN_COUNT,
-        STWO_AGG_BIN_COUNT,
-        true,
-        true,
-        0,
-        2,
-        true,
-        &[2, 1]
-    ));
-    assert!(!pair_rollup_agg_ok(
-        STWO_AGG_BIN_COUNT,
-        STWO_AGG_BIN_COUNT,
-        true,
-        true,
-        0,
-        1,
-        true,
-        &[2, 1]
-    ));
+    assert!(pair_rollup_agg_ok(STWO_AGG_FACT_COUNT, STWO_AGG_FACT_COUNT, false, false, 0, 0, false, &[0, 1]));
+    assert!(pair_rollup_agg_ok(STWO_AGG_BIN_COUNT, STWO_AGG_BIN_COUNT, true, true, 0, 2, true, &[2, 1]));
+    assert!(!pair_rollup_agg_ok(STWO_AGG_BIN_COUNT, STWO_AGG_BIN_COUNT, true, true, 0, 1, true, &[2, 1]));
 
     assert!(arms_scan_meta_compat(
-        1, 1, false, false, false, false, false, false, true, true, true, false, false, 0, 0, 0, 0,
-        false, false, true, false, false, true, true, 100, 100, 200, 200, 3, 3, 1, 1
+        1, 1, false, false, false, false, false, false, true, true, true, false, false, 0, 0, 0, 0, false, false, true,
+        false, false, true, true, 100, 100, 200, 200, 3, 3, 1, 1
     ));
 }

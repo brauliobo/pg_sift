@@ -1,6 +1,6 @@
 pub(crate) use crate::leaf::ops::{
-    sift_pg_map_exceeds_budget, sift_pg_map_filter_eq_str, sift_pg_map_load_part_dict,
-    sift_pg_map_read_projected, sift_pg_map_where_eq_str,
+    sift_pg_map_exceeds_budget, sift_pg_map_filter_eq_str, sift_pg_map_load_part_dict, sift_pg_map_read_projected,
+    sift_pg_map_where_eq_str,
 };
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod plan;
@@ -22,11 +22,10 @@ use core::ptr;
 pub(crate) use plan::*;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::{
-    AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_NO_MATCHING_CUBE, PlanMapAgg, SAGG_COUNT_ROWS,
-    SAGG_COUNT_STAR, SAGG_GROUPING, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND,
-    elem_cube_beats_raw_masked, elem_live_probe_work, enum_cube_ready, plan_cube_matches_map_core,
-    select_best_plan_cube, single_key_map_indexqual_to_where, single_key_map_resolve_val_type,
-    single_key_map_vread_for_typid,
+    AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_NO_MATCHING_CUBE, PlanMapAgg, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING,
+    SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, elem_cube_beats_raw_masked, elem_live_probe_work, enum_cube_ready,
+    plan_cube_matches_map_core, select_best_plan_cube, single_key_map_indexqual_to_where,
+    single_key_map_resolve_val_type, single_key_map_vread_for_typid,
 };
 use sift_f2_agg::map_preagg::kmap::{
     enum_aggs_count_only, enum_dict_all_collision_free, enum_hash_collision_free, enum_hash_count,
@@ -66,17 +65,10 @@ unsafe fn load_enum_dict<'a>(
     err: *mut SiftErrBuf,
 ) -> Option<(&'a [u32], &'a [u8], *const c_void)> {
     unsafe {
-        let mut dict = CMapPartDict {
-            n: 0,
-            off: ptr::null(),
-            bytes: ptr::null(),
-        };
+        let mut dict = CMapPartDict { n: 0, off: ptr::null(), bytes: ptr::null() };
         let mut raw_pd = ptr::null();
-        if !crate::common::or_err(
-            err,
-            sift_pg_map_load_part_dict(o, enum_leaf, &mut dict, &mut raw_pd),
-            false,
-        ) || err_failed(err)
+        if !crate::common::or_err(err, sift_pg_map_load_part_dict(o, enum_leaf, &mut dict, &mut raw_pd), false)
+            || err_failed(err)
         {
             return None;
         }
@@ -124,15 +116,7 @@ unsafe fn map_plan_match_cubes_rs(
                 continue;
             }
             refuses[k] = AGG_REFUSE_NO_MATCHING_CUBE;
-            if !plan_cube_matches_map_core(
-                &cube_info(cd),
-                want_kind,
-                eleaves,
-                dims,
-                fonly,
-                nn_col,
-                plan_aggs,
-            ) {
+            if !plan_cube_matches_map_core(&cube_info(cd), want_kind, eleaves, dims, fonly, nn_col, plan_aggs) {
                 continue;
             }
             matched[k] = true;
@@ -145,11 +129,7 @@ unsafe fn map_plan_match_cubes_rs(
             Ok(best) => {
                 sift_pg_base::guard::write_opt(matched_cube, best as i32);
                 if !cov_out.is_null() {
-                    *cov_out = CMapCubeCoverage {
-                        dim_direct: dim_directs[best],
-                        cal_aligned: true,
-                        refuse: 0,
-                    };
+                    *cov_out = CMapCubeCoverage { dim_direct: dim_directs[best], cal_aligned: true, refuse: 0 };
                 }
                 true
             }
@@ -173,27 +153,14 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         let mr = &mut *m;
         let or = &*o;
         let (pb, ce) = (&mr.pb, mr.cur_cache);
-        let rel = if !pb.stored.is_null() {
-            (*pb.stored.cast::<CMapPreaggStored>()).index
-        } else {
-            or.rel
-        };
+        let rel = if !pb.stored.is_null() { (*pb.stored.cast::<CMapPreaggStored>()).index } else { or.rel };
         let slot = map_stored_slot(pb.record, or.g);
         let part_nbytes = pb.record.as_ref().map_or(0, |r| r.part.nbytes);
         let mut rspec: CSiftPreaggReadSpec = FromZeros::new_zeroed();
         let _ = map_build_read_spec_rs(m, o, cd, &mut rspec, err);
         return_on_error!(err, false);
         let mut dir_rej = false;
-        let _ = map_budget_dir_rejects_rs(
-            ce,
-            rel,
-            pb.pp.cast(),
-            pb.cube,
-            slot,
-            &rspec,
-            &mut dir_rej,
-            err,
-        );
+        let _ = map_budget_dir_rejects_rs(ce, rel, pb.pp.cast(), pb.cube, slot, &rspec, &mut dir_rej, err);
         if err_failed(err) || dir_rej {
             return false;
         }
@@ -203,22 +170,10 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         rspec.slice_wlen = &mut wlen;
         rspec.budget_work = &mut work;
         rspec.budget_all_blocks = &mut all_blocks;
-        crate::common::or_err(
-            err,
-            sift_pg_map_read_projected(rel, pb.pp.cast(), pb.cube, slot, &rspec, gran),
-            (),
-        );
+        crate::common::or_err(err, sift_pg_map_read_projected(rel, pb.pp.cast(), pb.cube, slot, &rspec, gran), ());
         return_on_error!(err, false);
         if budget_exceeded {
-            sift_agg_map_budget_note_reject(
-                ce,
-                part_nbytes,
-                wlen,
-                work,
-                rspec.bound_mask,
-                all_blocks,
-                pb.has_dist,
-            );
+            sift_agg_map_budget_note_reject(ce, part_nbytes, wlen, work, rspec.bound_mask, all_blocks, pb.has_dist);
             return false;
         }
         true
@@ -252,23 +207,15 @@ pub(crate) unsafe fn map_dense_rejects_rs(
         if ce.counts.is_null() {
             let st = &*pb.stored.cast::<CMapPreaggStored>();
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ce.cx.cast());
-            let cnts = crate::common::or_err(
-                err,
-                sift_pg_map_cell_counts_read(st.index, pp.part.cast()),
-                ptr::null_mut(),
-            );
+            let cnts =
+                crate::common::or_err(err, sift_pg_map_cell_counts_read(st.index, pp.part.cast()), ptr::null_mut());
             drop(_old_mcxt);
             return_on_error!(err, false);
             ce.counts = cnts;
         }
         let or = &*o;
-        let mut gc = CPreaggGranCount {
-            ncells: 0,
-            min_block_cells: 0,
-            prunable_dim_mask: 0,
-        };
-        if !sift_pg_map_cell_count_get(ce.counts, pb.cube, map_stored_slot(pb.record, or.g), &mut gc)
-        {
+        let mut gc = CPreaggGranCount { ncells: 0, min_block_cells: 0, prunable_dim_mask: 0 };
+        if !sift_pg_map_cell_count_get(ce.counts, pb.cube, map_stored_slot(pb.record, or.g), &mut gc) {
             return false;
         }
         let row_elems = map_row_elems_rs(&*m, err);
@@ -304,23 +251,10 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
             return false;
         }
         let or = &*o;
-        let rel = if !pb.stored.is_null() {
-            (*pb.stored.cast::<CMapPreaggStored>()).index
-        } else {
-            or.rel
-        };
+        let rel = if !pb.stored.is_null() { (*pb.stored.cast::<CMapPreaggStored>()).index } else { or.rel };
         let slot = map_stored_slot(pb.record, or.g);
         let mut dir_rej = false;
-        let _ = map_budget_dir_rejects_rs(
-            mr.cur_cache,
-            rel,
-            pb.pp.cast(),
-            pb.cube,
-            slot,
-            &rspec,
-            &mut dir_rej,
-            err,
-        );
+        let _ = map_budget_dir_rejects_rs(mr.cur_cache, rel, pb.pp.cast(), pb.cube, slot, &rspec, &mut dir_rej, err);
         return_on_error!(err, false);
         if dir_rej {
             return true;
@@ -334,25 +268,14 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         lspec.slice_wlen = &mut wlen;
         lspec.budget_work = &mut work;
         lspec.budget_all_blocks = &mut all_blocks;
-        if !crate::common::or_err(
-            err,
-            sift_pg_map_exceeds_budget(rel, pb.pp.cast(), pb.cube, slot, &lspec),
-            false,
-        ) || err_failed(err)
+        if !crate::common::or_err(err, sift_pg_map_exceeds_budget(rel, pb.pp.cast(), pb.cube, slot, &lspec), false)
+            || err_failed(err)
         {
             return false;
         }
         if work >= rspec.max_stored_work && rspec.bound_mask == 0 {
             let part_nbytes = pb.record.as_ref().map_or(0, |r| r.part.nbytes);
-            sift_agg_map_budget_note_reject(
-                mr.cur_cache,
-                part_nbytes,
-                wlen,
-                work,
-                0,
-                true,
-                pb.has_dist,
-            );
+            sift_agg_map_budget_note_reject(mr.cur_cache, part_nbytes, wlen, work, 0, true, pb.has_dist);
         }
         true
     }
@@ -381,8 +304,7 @@ unsafe fn set_pb_enum(
             && !hs.is_empty()
         {
             if pbr.enum_hash.is_null() {
-                pbr.enum_hash = host_alloc_in(ptr::null_mut::<HostMemCtx>(), hs.len() * 8, 8, true)
-                    .cast::<u64>();
+                pbr.enum_hash = host_alloc_in(ptr::null_mut::<HostMemCtx>(), hs.len() * 8, 8, true).cast::<u64>();
             }
             if !pbr.enum_hash.is_null() {
                 sift_pg_base::guard::write_slice(pbr.enum_hash, hs.as_ref());
@@ -424,22 +346,11 @@ pub(crate) unsafe fn map_enum_bind_rs(
                     return false;
                 };
                 let mut clause_hash = [0u64; 64];
-                for (f, slot) in clause_hash
-                    .iter_mut()
-                    .enumerate()
-                    .take(ec.nfilters as usize)
-                {
+                for (f, slot) in clause_hash.iter_mut().enumerate().take(ec.nfilters as usize) {
                     let (mut sp, mut slen) = (ptr::null(), 0u32);
                     if !crate::common::or_err(
                         err,
-                        sift_pg_map_filter_eq_str(
-                            mr.spec.cast(),
-                            o,
-                            f as i32,
-                            enum_leaf,
-                            &mut sp,
-                            &mut slen,
-                        ),
+                        sift_pg_map_filter_eq_str(mr.spec.cast(), o, f as i32, enum_leaf, &mut sp, &mut slen),
                         false,
                     ) || err_failed(err)
                     {
@@ -462,9 +373,7 @@ pub(crate) unsafe fn map_enum_bind_rs(
                 true
             }
             1 => {
-                if col < 0
-                    || !enum_aggs_count_only(kinds, SAGG_COUNT_STAR, SAGG_COUNT_ROWS, SAGG_GROUPING)
-                {
+                if col < 0 || !enum_aggs_count_only(kinds, SAGG_COUNT_STAR, SAGG_COUNT_ROWS, SAGG_GROUPING) {
                     return false;
                 }
                 let raw_leaf = *ec.elem_col_leaf.add(col as usize);
@@ -472,11 +381,8 @@ pub(crate) unsafe fn map_enum_bind_rs(
                     return false;
                 }
                 let (mut sp, mut slen) = (ptr::null(), 0u32);
-                if !crate::common::or_err(
-                    err,
-                    sift_pg_map_where_eq_str(mr.eev, col, &mut sp, &mut slen),
-                    false,
-                ) || err_failed(err)
+                if !crate::common::or_err(err, sift_pg_map_where_eq_str(mr.eev, col, &mut sp, &mut slen), false)
+                    || err_failed(err)
                 {
                     return false;
                 }
@@ -532,11 +438,7 @@ pub(crate) unsafe fn sift_agg_map_enum_hash_count(
         let enum_off = cdr.fact_offset() + 8 + (cdr.nmeasures as usize) * 48 + cdr.bins_size();
         let hashes = &*base.add(enum_off).cast::<[u64; 4]>();
         let cnts = &*base.add(enum_off + 32).cast::<[u32; 4]>();
-        let nn = if enum_nn {
-            Some(&*base.add(enum_off + 48).cast::<[u32; 4]>())
-        } else {
-            None
-        };
+        let nn = if enum_nn { Some(&*base.add(enum_off + 48).cast::<[u32; 4]>()) } else { None };
         enum_hash_count(hashes, cnts, nn, th)
     }
 }
@@ -573,11 +475,7 @@ struct SingleKeyFilterMutCtx {
 }
 
 #[inline]
-fn col_is_single_key_val(
-    c: &sift_pg_agg_exec::expr_str::CSiftAggCol,
-    val_jleaf: c_int,
-    target_jmember: c_int,
-) -> bool {
+fn col_is_single_key_val(c: &sift_pg_agg_exec::expr_str::CSiftAggCol, val_jleaf: c_int, target_jmember: c_int) -> bool {
     c.src == sift_pg_base::abi::SAGG_SRC_ATTR
         && c.derive == 0
         && !c.jtype
@@ -590,11 +488,7 @@ fn elem_val_col(typid: u32) -> sift_pg_agg_exec::expr_str::CSiftAggCol {
     sift_pg_agg_exec::expr_str::CSiftAggCol {
         attno: sift_pg_base::abi::consts::SIFT_AGG_ELEM_VATT + 1,
         typid,
-        scale: if typid == sift_abi::pg::NUMERICOID {
-            sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM
-        } else {
-            0
-        },
+        scale: if typid == sift_abi::pg::NUMERICOID { sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM } else { 0 },
         collid: 0,
         src: crate::consts::SAGG_SRC_ELEM,
         dim: 0,
@@ -616,11 +510,9 @@ unsafe fn single_key_member_bytes(
         return None;
     }
     unsafe {
-        let mp = sift_pg_f2_storage::storage::leaf::preaggregate::AggMemberPath::new(
-            jmember,
-            crate::common::host_arg(spec),
-        )
-        .query();
+        let mp =
+            sift_pg_f2_storage::storage::leaf::preaggregate::AggMemberPath::new(jmember, crate::common::host_arg(spec))
+                .query();
         let path = mp.arg0;
         if path.is_null() {
             return None;
@@ -628,8 +520,7 @@ unsafe fn single_key_member_bytes(
         let plen = crate::map::emit::part::sift_pg_map_list_len(path.cast());
         let out = if plen == 1 {
             let elem = crate::map::dim::init::sift_pg_map_list_nth(path.cast(), 0);
-            let sv =
-                sift_pg_f2_storage::storage::leaf::primitives::StrVal::new(elem.cast()).query();
+            let sv = sift_pg_f2_storage::storage::leaf::primitives::StrVal::new(elem.cast()).query();
             if sv.arg0.is_null() {
                 None
             } else {
@@ -680,11 +571,7 @@ unsafe extern "C" fn single_key_filter_mut_cb(
                     }
                     return Ok(n);
                 }
-                mutator_recurse(
-                    n.cast(),
-                    (single_key_filter_mut_cb as *mut u8).cast(),
-                    ctx.cast(),
-                )
+                mutator_recurse(n.cast(), (single_key_filter_mut_cb as *mut u8).cast(), ctx.cast())
             })();
             cb_finish(res, n.cast(), st, err)
         }
@@ -715,22 +602,14 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
     }
     unsafe {
         let sr = &*spec;
-        if sr.derived_preagg == 0
-            || sr.jmembers.is_null()
-            || (!sr.ext.is_null() && (*sr.ext).unnest)
-        {
+        if sr.derived_preagg == 0 || sr.jmembers.is_null() || (!sr.ext.is_null() && (*sr.ext).unnest) {
             return ptr::null();
         }
         let mut err = SiftErrBuf::zero();
         let mut first = ptr::null();
         let schema = crate::common::or_err(
             &mut err,
-            crate::map::dim::init::sift_pg_map_host_schema(
-                index.cast(),
-                false,
-                false,
-                &mut first,
-            ),
+            crate::map::dim::init::sift_pg_map_host_schema(index.cast(), false, false, &mut first),
             ptr::null(),
         );
         if err_failed(&err) || schema.is_null() {
@@ -815,20 +694,10 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             return ptr::null();
         }
 
-        let new_ext = host_alloc_in(
-            ptr::null_mut::<HostMemCtx>(),
-            size_of::<CSiftAggExt>(),
-            8,
-            true,
-        )
-        .cast::<CSiftAggExt>();
-        let new_spec = host_alloc_in(
-            ptr::null_mut::<HostMemCtx>(),
-            size_of::<CSiftAggSpec>(),
-            8,
-            true,
-        )
-        .cast::<CSiftAggSpec>();
+        let new_ext =
+            host_alloc_in(ptr::null_mut::<HostMemCtx>(), size_of::<CSiftAggExt>(), 8, true).cast::<CSiftAggExt>();
+        let new_spec =
+            host_alloc_in(ptr::null_mut::<HostMemCtx>(), size_of::<CSiftAggSpec>(), 8, true).cast::<CSiftAggSpec>();
         if new_ext.is_null() || new_spec.is_null() {
             return ptr::null();
         }
@@ -847,8 +716,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         ne.elem.col_leaf[1] = sk.value_leaf;
         ne.elem.col_type[0] = TEXTOID;
         ne.elem.col_type[1] = val_typid;
-        ne.elem.vread =
-            single_key_map_vread_for_typid(val_typid, TEXTOID, SAGG_V_RAW, SAGG_V_TEXT);
+        ne.elem.vread = single_key_map_vread_for_typid(val_typid, TEXTOID, SAGG_V_RAW, SAGG_V_TEXT);
         ne.elem_where = elem_where.cast();
 
         *ns = *sr;
@@ -856,13 +724,8 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         ns.jmembers = ptr::null_mut();
 
         if naggs > 0 {
-            let new_aggs = host_alloc_in(
-                ptr::null_mut::<HostMemCtx>(),
-                naggs * size_of::<CSiftAggCall>(),
-                8,
-                false,
-            )
-            .cast::<CSiftAggCall>();
+            let new_aggs = host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs * size_of::<CSiftAggCall>(), 8, false)
+                .cast::<CSiftAggCall>();
             if new_aggs.is_null() {
                 return ptr::null();
             }
@@ -875,13 +738,8 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             ns.agg = new_aggs;
         }
         if nkeys > 0 {
-            let new_keys = host_alloc_in(
-                ptr::null_mut::<HostMemCtx>(),
-                nkeys * size_of::<CSiftAggCol>(),
-                8,
-                false,
-            )
-            .cast::<CSiftAggCol>();
+            let new_keys = host_alloc_in(ptr::null_mut::<HostMemCtx>(), nkeys * size_of::<CSiftAggCol>(), 8, false)
+                .cast::<CSiftAggCol>();
             if new_keys.is_null() {
                 return ptr::null();
             }
@@ -900,9 +758,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         }
         if !ns.indexqual.is_null() {
             let mut cl: sift_pg_agg_exec::filter_eval::CSiftClause = FromZeros::new_zeroed();
-            let cx = sift_pg_agg_plan::plan::unnest::host::mcxt_current()
-                .map(|p| p.cast())
-                .unwrap_or(ptr::null_mut());
+            let cx = sift_pg_agg_plan::plan::unnest::host::mcxt_current().map(|p| p.cast()).unwrap_or(ptr::null_mut());
             let clause_bound = sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_make(
                 cx,
                 ns.indexqual.cast(),
@@ -939,30 +795,18 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             }
         }
         if sr.nfilters > 0 && !sr.filter.is_null() {
-            let mut mctx = SingleKeyFilterMutCtx {
-                orig_spec: spec,
-                val_jleaf,
-                target_jmember: sk.jmember,
-            };
+            let mut mctx = SingleKeyFilterMutCtx { orig_spec: spec, val_jleaf, target_jmember: sk.jmember };
             let mut mst = sift_abi::SiftStatus::Ok;
             let mut merr = SiftErrBuf::zero();
-            let new_filter = single_key_filter_mut_cb(
-                sr.filter.cast(),
-                ptr::addr_of_mut!(mctx).cast(),
-                &mut mst,
-                &mut merr,
-            );
+            let new_filter =
+                single_key_filter_mut_cb(sr.filter.cast(), ptr::addr_of_mut!(mctx).cast(), &mut mst, &mut merr);
             if mst != sift_abi::SiftStatus::Ok || err_failed(&merr) || new_filter.is_null() {
                 return ptr::null();
             }
             ns.filter = new_filter.cast();
         }
 
-        let eev = crate::common::or_err(
-            &mut err,
-            sift_pg_map_elem_eval_open(ne.elem_where.cast()),
-            ptr::null_mut(),
-        );
+        let eev = crate::common::or_err(&mut err, sift_pg_map_elem_eval_open(ne.elem_where.cast()), ptr::null_mut());
         if err_failed(&err) || eev.is_null() {
             return ptr::null();
         }

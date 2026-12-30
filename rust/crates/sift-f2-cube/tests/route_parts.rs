@@ -18,11 +18,7 @@ impl RouteSource for Run {
     fn read(&mut self) -> Result<Option<Record>, Self::Error> {
         Ok(self.rows.get(self.pos).map(|&(entity_id, home, part_gen)| {
             self.pos += 1;
-            Record {
-                entity_id,
-                home,
-                part_gen,
-            }
+            Record { entity_id, home, part_gen }
         }))
     }
 }
@@ -50,11 +46,7 @@ fn both_passes_match_sorted_union_and_distinct_homes() {
             keys.insert(home);
             gens.insert(part);
         }
-        let words: usize = homes
-            .values()
-            .filter(|h| h.len() > 1)
-            .map(|h| 1 + h.len())
-            .sum();
+        let words: usize = homes.values().filter(|h| h.len() > 1).map(|h| 1 + h.len()).sum();
         let mut merge = RouteMerge::new(runs).unwrap();
         for _ in 0..2 {
             let mut stats = RouteStats::default();

@@ -1,15 +1,13 @@
 use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_free};
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, CStageBy, CStagePart, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_STAGE_HEAP_REFS,
-    rb_mem_bytes, rb_n, rb_tid, sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member,
-    sift_r3_l0_bms_free, sift_r3_l0_bms_is_member, sift_r3_l0_cdi_restore_updates_try,
-    sift_r3_l0_manifest_route_try, sift_r3_l0_mem_release_os, sift_r3_l0_phase_visit,
-    sift_r3_l0_rowbuf_drop_at_try, sift_r3_l0_rowbuf_drop_if_try, sift_r3_l0_rowbuf_free,
-    sift_r3_l0_rowbuf_new_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try,
-    sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try,
-    sift_stage_part_changed, sift_stage_tid_invalidate, st_cap_parts_mut, st_cx, st_dels,
-    st_ndels_mut, st_ndropped_mut, st_nparts_mut, st_part_htab_mask_mut, st_part_htab_slot,
-    st_parts_slot, st_routing_mut, st_row_source, st_spec, st_sub_max_mut, st_updates_slot,
+    CL0Bounds, CStageBy, CStagePart, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_STAGE_HEAP_REFS, rb_mem_bytes, rb_n,
+    rb_tid, sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member, sift_r3_l0_bms_free, sift_r3_l0_bms_is_member,
+    sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_manifest_route_try, sift_r3_l0_mem_release_os,
+    sift_r3_l0_phase_visit, sift_r3_l0_rowbuf_drop_at_try, sift_r3_l0_rowbuf_drop_if_try, sift_r3_l0_rowbuf_free,
+    sift_r3_l0_rowbuf_new_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try, sift_r3_l0_spool_read_try,
+    sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try, sift_stage_part_changed, sift_stage_tid_invalidate,
+    st_cap_parts_mut, st_cx, st_dels, st_ndels_mut, st_ndropped_mut, st_nparts_mut, st_part_htab_mask_mut,
+    st_part_htab_slot, st_parts_slot, st_routing_mut, st_row_source, st_spec, st_sub_max_mut, st_updates_slot,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_int, c_void};
@@ -80,22 +78,14 @@ fn stage_part_find(
         }
     }
 }
-unsafe fn prefix_row_cb(
-    _rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    r: c_int,
-    arg: *mut c_void,
-) -> bool {
+unsafe fn prefix_row_cb(_rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
     r < unsafe { *arg.cast::<c_int>() }
 }
 struct CancelCtx {
     dead: Vec<u64>,
     hit: Vec<bool>,
 }
-unsafe fn cancel_row_cb(
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    r: c_int,
-    arg: *mut c_void,
-) -> bool {
+unsafe fn cancel_row_cb(rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
     let (ctx, tid) = unsafe { (&mut *arg.cast::<CancelCtx>(), *rb_tid(&*rb).add(r as usize)) };
     if let Ok(idx) = ctx.dead.binary_search(&tid) {
         ctx.hit[idx] = true;
@@ -116,11 +106,7 @@ fn drop_updates(head: *mut *mut UpdateQueue) {
         scope_free(q);
     }
 }
-fn take_update(
-    head: *mut *mut UpdateQueue,
-    tid: &mut u64,
-    by: &mut CStageBy,
-) -> Result<bool, SiftError> {
+fn take_update(head: *mut *mut UpdateQueue, tid: &mut u64, by: &mut CStageBy) -> Result<bool, SiftError> {
     unsafe {
         sift_r3_l0_phase_visit(4);
         let Some(q) = (*head).as_mut() else {
@@ -175,11 +161,8 @@ pub unsafe fn sift_r3_stage_part_get(
             let parts_slot = st_parts_slot(st);
             if nparts == (*cap_p) as usize {
                 let ncap = if *cap_p > 0 { (*cap_p) * 2 } else { 8 };
-                let np: *mut CStagePart = crate::storage::l0::ops::stage::rb_alloc_typed(
-                    st_cx(st),
-                    ncap as usize,
-                    false,
-                )?;
+                let np: *mut CStagePart =
+                    crate::storage::l0::ops::stage::rb_alloc_typed(st_cx(st), ncap as usize, false)?;
                 if !(*parts_slot).is_null() && nparts > 0 {
                     sift_pg_base::guard::copy_opt(*parts_slot, np, nparts);
                     scope_free(*parts_slot);
@@ -189,8 +172,7 @@ pub unsafe fn sift_r3_stage_part_get(
             }
             let rb = new_rowbuf(st)?;
             let p = (*parts_slot).add(nparts);
-            sift_pg_base::guard::opt_slice_mut(p.cast::<u8>(), core::mem::size_of::<CStagePart>())
-                .fill(0);
+            sift_pg_base::guard::opt_slice_mut(p.cast::<u8>(), core::mem::size_of::<CStagePart>()).fill(0);
             let part = &mut *p;
             part.part_id = part_id;
             part.key_lo = key_lo;
@@ -216,15 +198,9 @@ pub unsafe fn sift_r3_stage_part_get(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_stage_part_trim_tail(
-    st: *mut HostTransactionStage,
-    p: &mut CStagePart,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_part_trim_tail(st: *mut HostTransactionStage, p: &mut CStagePart) -> Result<(), SiftError> {
     unsafe {
-        while rb_n(p.rb) > 0
-            && p.ndropped > 0
-            && sift_r3_l0_bms_is_member(p.dropped, rb_n(p.rb) - 1)
-        {
+        while rb_n(p.rb) > 0 && p.ndropped > 0 && sift_r3_l0_bms_is_member(p.dropped, rb_n(p.rb) - 1) {
             let last = rb_n(p.rb) - 1;
             p.dropped = sift_r3_l0_bms_del_member(p.dropped, last).cast();
             p.ndropped -= 1;
@@ -290,9 +266,7 @@ pub unsafe fn sift_r3_stage_forget_prefix(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_stage_cancel_staged(
-    st: *mut HostTransactionStage,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_cancel_staged(st: *mut HostTransactionStage) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ndels = (*st_ndels_mut(st)) as usize;
         if ndels == 0 {
@@ -301,17 +275,13 @@ pub unsafe fn sift_r3_stage_cancel_staged(
         let dels = st_dels(st);
         let mut dead: Vec<u64> = raw_slice(dels, ndels).iter().map(|d| d.tid).collect();
         dead.sort_unstable();
-        let mut ctx = CancelCtx {
-            dead,
-            hit: vec![false; ndels],
-        };
+        let mut ctx = CancelCtx { dead, hit: vec![false; ndels] };
         let nparts = (*st_nparts_mut(st)) as usize;
         let parts = *st_parts_slot(st);
         let mut cancelled: c_int = 0;
         for i in 0..nparts {
             let p = parts.add(i);
-            cancelled +=
-                sift_r3_l0_rowbuf_drop_if_try((*p).rb, cancel_row_cb, (&raw mut ctx).cast());
+            cancelled += sift_r3_l0_rowbuf_drop_if_try((*p).rb, cancel_row_cb, (&raw mut ctx).cast());
             sift_stage_part_changed(st, p);
         }
         if cancelled == 0 {
@@ -326,11 +296,7 @@ pub unsafe fn sift_r3_stage_cancel_staged(
                 continue;
             }
             if d.is_update {
-                let succ_hit = ctx
-                    .dead
-                    .binary_search(&d.succ_tid)
-                    .ok()
-                    .is_some_and(|idx| ctx.hit[idx]);
+                let succ_hit = ctx.dead.binary_search(&d.succ_tid).ok().is_some_and(|idx| ctx.hit[idx]);
                 d.is_update = !succ_hit;
             }
             *dels.add(kept) = d;
@@ -364,8 +330,7 @@ pub unsafe fn sift_r3_stage_queue_update(
             sift_r3_l0_spool_write_top_try(q.rows.cast(), (&raw const tid).cast(), 8)?;
             q
         } else {
-            let nq: *mut UpdateQueue =
-                crate::storage::l0::ops::stage::rb_alloc_typed(st_cx(st), 1, true)?;
+            let nq: *mut UpdateQueue = crate::storage::l0::ops::stage::rb_alloc_typed(st_cx(st), 1, true)?;
             let q = &mut *nq;
             q.next = *head;
             q.first = tid;

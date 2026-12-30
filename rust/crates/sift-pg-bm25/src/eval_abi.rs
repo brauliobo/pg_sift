@@ -9,8 +9,7 @@ use crate::bm25_kern::SiftBm25;
 use sift_pg_core::bm25::simd::SiftGrp;
 
 use super::seg_abi::{
-    CItemPointerData, CSiftAttrTest, CSiftSegment, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES,
-    SIFT_PAGEMASK_WORDS,
+    CItemPointerData, CSiftAttrTest, CSiftSegment, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS,
 };
 
 pub(crate) use sift_pg_base::abi::consts_shared::{SQ_PHRASE, SQ_PREFIX, SQ_TERM};
@@ -25,9 +24,7 @@ pub(crate) const EN_OR: c_int = 3;
 pub(crate) const EN_NOT: c_int = 4;
 pub(crate) const EN_ALL: c_int = 5;
 
-pub(crate) use crate::consts::{
-    SIFT_BIND_CAPPED, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SIFT_PREFIX_SEP,
-};
+pub(crate) use crate::consts::{SIFT_BIND_CAPPED, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SIFT_PREFIX_SEP};
 pub(crate) const SIFT_BIND_NO_READS: c_int = 0x04;
 pub(crate) use sift_pg_base::abi::consts::SIFT_TIDPROBE_NO;
 pub(crate) const WIDE_MAX_MAX: c_int = 64;
@@ -196,9 +193,7 @@ pub struct CSiftFilter {
     pub caprow: i64,
 }
 
-pub use sift_pg_base::abi::shared_types::{
-    CSiftPageMatch, CSiftTidBridge, CSiftTidBridgeMap, CSiftTidBridgeSB,
-};
+pub use sift_pg_base::abi::shared_types::{CSiftPageMatch, CSiftTidBridge, CSiftTidBridgeMap, CSiftTidBridgeSB};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -257,7 +252,6 @@ pub struct CSiftPlan {
     pub bmf: [SiftBm25; SIFT_MAX_FIELDS],
     pub stats: CSiftPlanStats,
 }
-
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -468,10 +462,6 @@ pub unsafe fn eval_tidbridge_block_mask(
 pub unsafe fn eval_tidbridge_probe_tid(br: *const CSiftTidBridge, key: u64) -> c_int {
     // SAFETY: caller upholds `sift_tidbridge_probe_tid` contract.
     unsafe {
-        sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(
-            br.cast(),
-            key,
-            core::ptr::null_mut(),
-        ) as i32
+        sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(br.cast(), key, core::ptr::null_mut()) as i32
     }
 }

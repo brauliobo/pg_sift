@@ -9,49 +9,29 @@
 fn delta_exec_newly_dead_and_corr_apply_synopsis() {
     use sift_f2_preagg::corr_apply::synopsis_cube_wire_size;
     use sift_f2_preagg::delta_exec::{
-        DeltaRowVals, SubtractReads, dv_granule_newly_dead, map_physical_columns,
-        mark_subtract_cols, repatch_granule_cells,
+        DeltaRowVals, SubtractReads, dv_granule_newly_dead, map_physical_columns, mark_subtract_cols,
+        repatch_granule_cells,
     };
     use sift_f2_preagg::wire::{
-        DimKind, MeasKind, PreaggCell, PreaggCubeDesc, PreaggMeasure, SIFT_PREAGG_MAX_DIMS,
-        SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
+        DimKind, MeasKind, PreaggCell, PreaggCubeDesc, PreaggMeasure, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
+        SIFT_PREAGG_MAX_MEAS,
     };
 
-    assert_eq!(
-        dv_granule_newly_dead(&[1, 5], &[1, 3, 5, 7], 100, 32, 15),
-        Some(vec![3, 7])
-    );
+    assert_eq!(dv_granule_newly_dead(&[1, 5], &[1, 3, 5, 7], 100, 32, 15), Some(vec![3, 7]));
     assert_eq!(dv_granule_newly_dead(&[1, 5], &[1], 100, 32, 15), None);
-    assert_eq!(
-        map_physical_columns(&[true, false, true], Some(&[2, 1, 0]), 4),
-        vec![true, false, true, false]
-    );
-    assert_eq!(
-        synopsis_cube_wire_size(3, 2, 104 + 128, 104, 40, 48, 64),
-        64
-    );
+    assert_eq!(map_physical_columns(&[true, false, true], Some(&[2, 1, 0]), 4), vec![true, false, true, false]);
+    assert_eq!(synopsis_cube_wire_size(3, 2, 104 + 128, 104, 40, 48, 64), 64);
     assert_eq!(synopsis_cube_wire_size(1, 2, 104 + 80, 104, 40, 48, 64), 40);
     assert_eq!(synopsis_cube_wire_size(3, 2, 104 + 10, 104, 40, 48, 64), 0);
 
-    let mut cd = PreaggCubeDesc {
-        ndims: 1,
-        nmeasures: 1,
-        ..PreaggCubeDesc::default()
-    };
+    let mut cd = PreaggCubeDesc { ndims: 1, nmeasures: 1, ..PreaggCubeDesc::default() };
     cd.dim_leaf[0] = 0;
     cd.dim_kind[0] = DimKind::Int64 as u8;
     cd.meas_leaf[0] = 1;
     cd.meas_kind[0] = MeasKind::Int64 as u8;
 
     let mut want = [false; 4];
-    mark_subtract_cols(
-        &cd,
-        &SubtractReads {
-            meas: 1,
-            ..SubtractReads::default()
-        },
-        &mut want,
-    );
+    mark_subtract_cols(&cd, &SubtractReads { meas: 1, ..SubtractReads::default() }, &mut want);
     assert_eq!(want, [true, true, false, false]);
 
     let mut c = PreaggCell::empty_for_cube(&cd);
@@ -82,13 +62,6 @@ fn delta_exec_newly_dead_and_corr_apply_synopsis() {
     rv.dim_null[0] = Some(&dim_n);
     rv.meas_i64[0] = Some(&old_m);
     rv.meas_null[0] = Some(&old_mn);
-    assert!(repatch_granule_cells(
-        &cd,
-        &mut cells,
-        &rv,
-        0,
-        &[35],
-        &[false]
-    ));
+    assert!(repatch_granule_cells(&cd, &mut cells, &rv, 0, &[35], &[false]));
     assert_eq!(cells[0].measures[0].words[0], 55);
 }

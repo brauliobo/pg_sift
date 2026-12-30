@@ -19,21 +19,9 @@ pub unsafe fn sift_rs_win_carry_create(spec: &CSiftWinCarrySpec) -> *mut c_void 
     let (col_slot, typid, max_bytes) = unsafe {
         let s = spec;
         let nvars = s.nvars as usize;
-        let slots = if nvars == 0 {
-            &[]
-        } else {
-            crate::guard::opt_slice(s.slot, nvars)
-        };
-        let tids = if nvars == 0 {
-            &[]
-        } else {
-            crate::guard::opt_slice(s.typid, nvars)
-        };
-        (
-            slots.iter().map(|&v| v as usize).collect(),
-            tids.to_vec(),
-            s.max_bytes,
-        )
+        let slots = if nvars == 0 { &[] } else { crate::guard::opt_slice(s.slot, nvars) };
+        let tids = if nvars == 0 { &[] } else { crate::guard::opt_slice(s.typid, nvars) };
+        (slots.iter().map(|&v| v as usize).collect(), tids.to_vec(), s.max_bytes)
     };
     Box::into_raw(Box::new(WinCarryTable::new(col_slot, typid, max_bytes))).cast()
 }
@@ -57,26 +45,14 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBat
             let n_rows = usize::from(batch.n);
             let words = n_rows.div_ceil(64);
             let mask = (!batch.mask.is_null()).then(|| crate::guard::opt_slice(batch.mask, words));
-            let tags = if n_rows == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(batch.tag, n_rows)
-            };
+            let tags = if n_rows == 0 { &[] } else { crate::guard::opt_slice(batch.tag, n_rows) };
             (c, n_rows, mask, tags, batch.col)
         };
         let nvars = c.nvars();
         let mut row_vals = [0usize; 64];
         let mut row_nulls = [false; 64];
-        let mut spill_vals = if nvars > 64 {
-            vec![0usize; nvars]
-        } else {
-            Vec::new()
-        };
-        let mut spill_nulls = if nvars > 64 {
-            vec![false; nvars]
-        } else {
-            Vec::new()
-        };
+        let mut spill_vals = if nvars > 64 { vec![0usize; nvars] } else { Vec::new() };
+        let mut spill_nulls = if nvars > 64 { vec![false; nvars] } else { Vec::new() };
         for r in 0..n_rows {
             if let Some(m) = mask
                 && ((m[r >> 6] >> (r & 63)) & 1) == 0
@@ -95,33 +71,20 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBat
                 let v = VecView::with_len(&*col_ptr.add(c.col_slots()[i]), n_rows);
                 let valid = v.is_valid(r);
                 nulls_s[i] = !valid;
-                vals_s[i] = if valid {
-                    datum_at(c.typids()[i], &v, r)
-                } else {
-                    0
-                };
+                vals_s[i] = if valid { datum_at(c.typids()[i], &v, r) } else { 0 };
             }
             c.insert_slot(tags[r], vals_s, nulls_s);
         }
     }
 }
-pub unsafe fn sift_rs_win_carry_take(
-    p: *mut WinCarryTable,
-    tag: u64,
-    values: *mut usize,
-    isnull: *mut bool,
-) -> bool {
+pub unsafe fn sift_rs_win_carry_take(p: *mut WinCarryTable, tag: u64, values: *mut usize, isnull: *mut bool) -> bool {
     if p.is_null() {
         return false;
     }
     let (c, vals, nulls) = unsafe {
         let c = &mut *p.cast::<WinCarryTable>();
         let nvars = c.nvars();
-        (
-            c,
-            crate::guard::opt_slice_mut(values, nvars),
-            crate::guard::opt_slice_mut(isnull, nvars),
-        )
+        (c, crate::guard::opt_slice_mut(values, nvars), crate::guard::opt_slice_mut(isnull, nvars))
     };
     c.take(tag, vals, nulls)
 }

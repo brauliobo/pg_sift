@@ -91,9 +91,7 @@ pub unsafe fn sift_rs_dv_settle_new(
 }
 pub unsafe fn sift_rs_dv_settle_free(st: *mut DvSettleRs, err: &mut SiftErrBuf) -> SiftStatus {
     let _f = || {
-        if let Some(mut boxed) =
-            unsafe { sift_pg_base::guard::take_raw_box(st.cast::<DvSettleRs>()) }
-        {
+        if let Some(mut boxed) = unsafe { sift_pg_base::guard::take_raw_box(st.cast::<DvSettleRs>()) } {
             boxed.close_seg()?;
         }
         Ok(())
@@ -134,10 +132,7 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
         st.mask[..nw].fill(0);
         or_bits_cb(rec, st.mask.as_mut_ptr());
         cseg_live_impl(seg, part, st.live.as_mut_ptr())?;
-        let any = st.mask[..nw]
-            .iter()
-            .zip(st.live[..nw].iter())
-            .any(|(&m, &l)| (m & l) != 0);
+        let any = st.mask[..nw].iter().zip(st.live[..nw].iter()).any(|(&m, &l)| (m & l) != 0);
         *live_out = any;
         Ok(())
     }
@@ -248,17 +243,11 @@ pub unsafe fn sift_rs_net_split_extents(
             let n = ex.nblocks.min(left);
             left -= n;
             if n > 0 {
-                *list_out.add(nlist) = CSiftExtent {
-                    start: ex.start,
-                    nblocks: n,
-                };
+                *list_out.add(nlist) = CSiftExtent { start: ex.start, nblocks: n };
                 nlist += 1;
             }
             if n < ex.nblocks {
-                *rel_out.add(nrel) = CSiftExtent {
-                    start: ex.start + n,
-                    nblocks: ex.nblocks - n,
-                };
+                *rel_out.add(nrel) = CSiftExtent { start: ex.start + n, nblocks: ex.nblocks - n };
                 nrel += 1;
             }
         }
@@ -295,10 +284,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             }
         }
         for e in segs {
-            if e.kind != SIFT_SEG_IMMUTABLE
-                || (e.flags & SIFT_SEG_DIRTY) == 0
-                || e.ndocs.saturating_mul(2) < largest
-            {
+            if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_DIRTY) == 0 || e.ndocs.saturating_mul(2) < largest {
                 continue;
             }
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
@@ -342,13 +328,7 @@ pub(crate) unsafe fn sift_rs_dv_rekey_plan(
         if ng.binary_search(&seg_gen).is_err() {
             return 0;
         }
-        if sift_rs_dv_rekey_target(
-            opt_slice(moves, nmoves.max(0) as usize),
-            seg_gen,
-            part,
-            gen2_out,
-            unit2_out,
-        ) {
+        if sift_rs_dv_rekey_target(opt_slice(moves, nmoves.max(0) as usize), seg_gen, part, gen2_out, unit2_out) {
             2
         } else {
             1

@@ -3,9 +3,7 @@
 //! Pure Format 1 analytical engine helpers drained from
 //! `src/col/f1_engine/{pg_preagg_a.c,pg_preagg_b.c,pg_misc_a.c}`.
 
-use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-};
+use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT};
 
 /// Calendar cell grain flags (`SIFT_AGG_CELL_*` in `src/agg/expr/pg.h`).
 pub use sift_abi::agg::CELL_DAY as SIFT_AGG_CELL_DAY;
@@ -34,11 +32,7 @@ pub const fn cal_bin_cells(status: i32, stride_us: i64, origin: i64) -> i32 {
     if stride_us == SIFT_DATEBIN_WEEK {
         return SIFT_AGG_CELL_DAY;
     }
-    if stride_us % USECS_PER_DAY == 0 && origin % USECS_PER_DAY == 0 {
-        SIFT_AGG_CELL_DAY
-    } else {
-        0
-    }
+    if stride_us % USECS_PER_DAY == 0 && origin % USECS_PER_DAY == 0 { SIFT_AGG_CELL_DAY } else { 0 }
 }
 
 /// Maps SQL operator name bytes (`<`, `<=`, `=`, `>=`, `>`, `<>`) to `SiftF1CmpOp` (`1..=6`, or `0`).
@@ -66,11 +60,7 @@ pub fn dict_count_cmp_op(name: &[u8], is_c_collate: bool) -> i32 {
         b">=" => SIFT_COL_CMP_GE,
         _ => 0,
     };
-    if op == SIFT_COL_CMP_EQ || is_c_collate {
-        op as i32
-    } else {
-        0
-    }
+    if op == SIFT_COL_CMP_EQ || is_c_collate { op as i32 } else { 0 }
 }
 
 /// Checks if `needle` is a contiguous substring of `haystack` (`pg_preagg_b.c:dc_bind` implication).
@@ -84,12 +74,7 @@ pub(crate) fn bytes_contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
 
 /// Filters `bits` by keeping rows whose `tags[r]` satisfy `test_mask[tags[r]] & types != 0`
 /// (`pg_misc_a.c:sift_f1_src_filter_types`), returning whether any bit remains set.
-pub fn filter_json_type_bits(
-    bits: &mut [u64],
-    tags: &[u8],
-    test_masks: &[u32],
-    types: u32,
-) -> bool {
+pub fn filter_json_type_bits(bits: &mut [u64], tags: &[u8], test_masks: &[u32], types: u32) -> bool {
     let mut left = false;
     for (r, &tag) in tags.iter().enumerate() {
         let w = r >> 6;

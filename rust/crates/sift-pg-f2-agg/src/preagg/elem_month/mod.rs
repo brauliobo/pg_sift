@@ -4,15 +4,13 @@ pub(crate) use crate::leaf::ops::{
 pub mod plan;
 use crate::preagg::dist::bind::sift_agg_preagg_month_pred_verdict;
 use crate::preagg::elem::range::{
-    sift_agg_preagg_load_range_zone, sift_agg_preagg_range_month_aligned,
-    sift_agg_preagg_range_rows_distinct_ok,
+    sift_agg_preagg_load_range_zone, sift_agg_preagg_range_month_aligned, sift_agg_preagg_range_rows_distinct_ok,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 pub use plan::*;
 use sift_abi::col::{
-    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COLS_INT,
-    SIFT_COLT_DATE,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COLS_INT, SIFT_COLT_DATE,
 };
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
@@ -24,12 +22,10 @@ pub const SIFT_TS_END_VALID: i64 = 9_223_371_331_200_000_000;
 use crate::consts::SIFT_PPRED_UNRESOLVED;
 pub use crate::consts::SIFT_PREAGG_MAX_DIST;
 pub use crate::consts::{
-    SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_WEEK,
-    SIFT_DATEBIN_YEAR,
+    SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_WEEK, SIFT_DATEBIN_YEAR,
 };
 pub use crate::consts::{
-    SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_MONTH,
-    SIFT_PDIM_TS_MONTH,
+    SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_MONTH, SIFT_PDIM_TS_MONTH,
 };
 use crate::consts::{SSC_F64, SSC_STR};
 pub use sift_pg_f2_storage::host::{CSiftF2GranOffer, CSiftPartDescHead};
@@ -82,11 +78,7 @@ pub(crate) const fn pag_floor_div(a: i64, b: i64) -> i64 {
         a.div_euclid(b)
     } else {
         let q = a / b;
-        if (a % b != 0) && ((a < 0) != (b < 0)) {
-            q - 1
-        } else {
-            q
-        }
+        if (a % b != 0) && ((a < 0) != (b < 0)) { q - 1 } else { q }
     }
 }
 #[inline(always)]
@@ -121,9 +113,7 @@ pub(crate) const fn calendar_date_timestamp(day: i64) -> Option<i64> {
         Some(i64::MIN)
     } else if day == (i32::MAX as i64) {
         Some(i64::MAX)
-    } else if day < SIFT_TS_MIN_VALID / SIFT_DATEBIN_DAY
-        || day >= SIFT_TS_END_VALID / SIFT_DATEBIN_DAY
-    {
+    } else if day < SIFT_TS_MIN_VALID / SIFT_DATEBIN_DAY || day >= SIFT_TS_END_VALID / SIFT_DATEBIN_DAY {
         None
     } else {
         Some(day * SIFT_DATEBIN_DAY)
@@ -150,20 +140,13 @@ pub(crate) const fn day_is_month_end(day: i64) -> bool {
 use crate::map::month_day::pred_is_bound;
 use crate::preagg::dist::zone_has_int_range;
 use crate::preagg::elem::def_has_kinds;
-pub(crate) unsafe fn sift_agg_preagg_split_month_day(
-    lo: i32,
-    hi: i32,
-    out: *mut CSiftPreaggMonthDaySplit,
-) -> bool {
+pub(crate) unsafe fn sift_agg_preagg_split_month_day(lo: i32, hi: i32, out: *mut CSiftPreaggMonthDaySplit) -> bool {
     unsafe {
         if out.is_null() {
             return false;
         }
         let mut res = CSiftPreaggMonthDaySplit::default();
-        if lo > hi
-            || i64::from(lo) < SIFT_PAG_MONTH_DAY_MIN
-            || i64::from(hi) > SIFT_PAG_MONTH_DAY_MAX
-        {
+        if lo > hi || i64::from(lo) < SIFT_PAG_MONTH_DAY_MIN || i64::from(hi) > SIFT_PAG_MONTH_DAY_MAX {
             *out = res;
             return false;
         }
@@ -181,18 +164,12 @@ pub(crate) unsafe fn sift_agg_preagg_split_month_day(
             res.interior_hi = pag_month_first_day(last_full + 1) - 1;
             if lo < res.interior_lo {
                 let idx = res.nboundary as usize;
-                res.boundary[idx] = CSiftPreaggDateSpan {
-                    lo,
-                    hi: res.interior_lo - 1,
-                };
+                res.boundary[idx] = CSiftPreaggDateSpan { lo, hi: res.interior_lo - 1 };
                 res.nboundary += 1;
             }
             if hi > res.interior_hi {
                 let idx = res.nboundary as usize;
-                res.boundary[idx] = CSiftPreaggDateSpan {
-                    lo: res.interior_hi + 1,
-                    hi,
-                };
+                res.boundary[idx] = CSiftPreaggDateSpan { lo: res.interior_hi + 1, hi };
                 res.nboundary += 1;
             }
         } else {
@@ -216,10 +193,7 @@ pub unsafe fn sift_agg_preagg_find_date_span(
         if preds.is_null() || npred < 2 || schema.is_null() {
             return false;
         }
-        let (ps, cols) = (
-            sift_pg_base::guard::opt_slice(preds, npred as usize),
-            (*schema).cols,
-        );
+        let (ps, cols) = (sift_pg_base::guard::opt_slice(preds, npred as usize), (*schema).cols);
         let mut lo_idx = -1i32;
         let mut hi_idx = -1i32;
         let mut date_leaf = -1i32;
@@ -303,11 +277,7 @@ pub(crate) fn sift_agg_preagg_full_month_days(lo: i64, hi: i64) -> i64 {
     if i64::from(pag_month_first_day(last + 1)) - 1 > hi {
         last -= 1;
     }
-    if last < first {
-        0
-    } else {
-        i64::from(pag_month_first_day(last + 1)) - i64::from(pag_month_first_day(first))
-    }
+    if last < first { 0 } else { i64::from(pag_month_first_day(last + 1)) - i64::from(pag_month_first_day(first)) }
 }
 pub fn sift_agg_preagg_cube_has_month_dim(cdr: &CSiftPreaggCubeDesc) -> bool {
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
@@ -340,9 +310,7 @@ pub unsafe fn sift_agg_preagg_date_bounds_month_viable(
             for r in 0..nrng {
                 let mut lo = 0i64;
                 let mut hi = 0i64;
-                if sift_star_dim_range(rdim, r, &mut lo, &mut hi)
-                    && sift_agg_preagg_full_month_days(lo, hi) > 0
-                {
+                if sift_star_dim_range(rdim, r, &mut lo, &mut hi) && sift_agg_preagg_full_month_days(lo, hi) > 0 {
                     return true;
                 }
             }

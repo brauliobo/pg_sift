@@ -2,14 +2,13 @@ use crate::eval_abi::CSiftPlan;
 use crate::host::pg_alloc;
 use crate::query_api::{check_r3, checked_call};
 use crate::rank::{
-    sift_rs_r3_rank_drop, sift_rs_r3_rank_end, sift_rs_r3_rank_group_floor, sift_rs_r3_rank_tied,
-    sift_rs_r3_rank_ties,
+    sift_rs_r3_rank_drop, sift_rs_r3_rank_end, sift_rs_r3_rank_group_floor, sift_rs_r3_rank_tied, sift_rs_r3_rank_ties,
 };
 use crate::rank_abi::Ranker;
 use crate::rank_bounds::{sift_rs_r3_rank_begin, sift_rs_r3_rank_parallel};
 use crate::rank_search::{
-    sift_rs_r3_rank_dead_tid, sift_rs_r3_rank_feedback, sift_rs_r3_rank_max_score,
-    sift_rs_r3_rank_next, sift_rs_r3_rank_reopen,
+    sift_rs_r3_rank_dead_tid, sift_rs_r3_rank_feedback, sift_rs_r3_rank_max_score, sift_rs_r3_rank_next,
+    sift_rs_r3_rank_reopen,
 };
 use crate::seg_abi::CItemPointerData;
 use core::ffi::c_void;
@@ -31,12 +30,7 @@ pub unsafe extern "C" fn sift_rank_begin(
     plan: *mut CSiftPlan,
     k: i64,
     verify: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *mut CItemPointerData,
-            bool,
-            *mut *mut sift_abi::handles::Varlena,
-        ) -> bool,
+        unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut sift_abi::handles::Varlena) -> bool,
     >,
     arg: *mut c_void,
 ) -> *mut RankHandle {
@@ -46,14 +40,7 @@ pub unsafe extern "C" fn sift_rank_begin(
         let st = sift_rs_r3_rank_begin(plan, k, verify, arg, &mut rs, &mut eb);
         check_r3(st, &eb);
         let mut raw = ptr::null_mut();
-        let st2 = pg_alloc(
-            (*plan).mcxt,
-            core::mem::size_of::<RankHandle>(),
-            true,
-            false,
-            &mut raw,
-            &mut eb,
-        );
+        let st2 = pg_alloc((*plan).mcxt, core::mem::size_of::<RankHandle>(), true, false, &mut raw, &mut eb);
         if st2 != SiftStatus::Ok {
             sift_rs_r3_rank_drop(rs);
             check_r3(st2, &eb);
@@ -97,11 +84,7 @@ pub unsafe extern "C" fn sift_rank_dead_tid(r: *mut RankHandle, tid: *mut CItemP
     unsafe { checked_call(|eb| sift_rs_r3_rank_dead_tid((*r).rs, tid, eb)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rank_next(
-    r: *mut RankHandle,
-    tid: *mut CItemPointerData,
-    score: *mut f32,
-) -> bool {
+pub unsafe extern "C" fn sift_rank_next(r: *mut RankHandle, tid: *mut CItemPointerData, score: *mut f32) -> bool {
     let mut ok = false;
     unsafe { checked_call(|eb| sift_rs_r3_rank_next((*r).rs, tid, score, &mut ok, eb)) };
     ok

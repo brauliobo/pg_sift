@@ -11,9 +11,7 @@ pub(crate) const SIFT_TIER_BATCH_MIN: usize = 8;
 pub(crate) const SIFT_TIER_BATCH_MAX: usize = 256;
 
 /// Part flags mirrored from `src/col/f2/meta.h` for pure-Rust eligibility checks.
-pub use sift_abi::format::{
-    SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_UNFROZEN,
-};
+pub use sift_abi::format::{SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_UNFROZEN};
 
 /// Part extended flags mirrored from `src/core/f2/meta.h`.
 pub use sift_abi::format::{SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE};
@@ -38,23 +36,17 @@ pub fn validate_tier_cache_dir(dir: &str, data_dir: Option<&str>) -> TierResult<
         return Ok(());
     }
     if !dir.starts_with('/') || dir.len() >= 400 {
-        return Err(TierError::arg(
-            "sift.tier_cache_dir must be empty or an absolute path shorter than 400 bytes",
-        ));
+        return Err(TierError::arg("sift.tier_cache_dir must be empty or an absolute path shorter than 400 bytes"));
     }
     if dir.contains("/..") || dir.ends_with("/..") {
-        return Err(TierError::arg(
-            "sift.tier_cache_dir must not contain \"..\" path components",
-        ));
+        return Err(TierError::arg("sift.tier_cache_dir must not contain \"..\" path components"));
     }
     if let Some(dd) = data_dir
         && !dd.is_empty()
     {
         let base = dd.trim_end_matches('/');
         if dir == base || (dir.starts_with(base) && dir.as_bytes().get(base.len()) == Some(&b'/')) {
-            return Err(TierError::arg(
-                "sift.tier_cache_dir must be outside the PostgreSQL data directory",
-            ));
+            return Err(TierError::arg("sift.tier_cache_dir must be outside the PostgreSQL data directory"));
         }
     }
     Ok(())

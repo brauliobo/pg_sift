@@ -1,21 +1,16 @@
 use super::dir::{
-    CDerivedMetaInfo, CERT_BRANCH_CAP, CERT_ROOT_LEAF_CAP, DERIVED_DIR_V3_MAGIC,
-    DERIVED_ROOT_V3_SIZE, MemoryContextDelete, MemoryContextReset, SIFT_F24_SCOPE_ABSORBED,
-    SIFT_FSM_QUEUE_CAP, SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SiftDerivedPgIoCtxC, entry_count, shape_of,
-    sift_bsort_finish, sift_bsort_next_raw, sift_derived_dir_read, sift_derived_io_host_make,
-    sift_derived_read_root_branches_raw, sift_f2c_current_mem_ctx, sift_fsm_release,
-    sift_host_derived_bsort_begin, sift_host_derived_chain_read_first,
-    sift_host_derived_chain_read_full, sift_host_derived_corrupt,
-    sift_host_derived_ledger_write_below_pg, sift_host_derived_maint_budget_div,
-    sift_host_derived_meta_info, sift_host_derived_part_blocks,
-    sift_host_derived_part_extents_cost, sift_host_derived_preagg_verdict,
-    sift_host_derived_preagg_verdict_certify, sift_maint_page_write_cost, sift_mem_allocset_create,
-    sift_spool_budget,
+    CDerivedMetaInfo, CERT_BRANCH_CAP, CERT_ROOT_LEAF_CAP, DERIVED_DIR_V3_MAGIC, DERIVED_ROOT_V3_SIZE,
+    MemoryContextDelete, MemoryContextReset, SIFT_F24_SCOPE_ABSORBED, SIFT_FSM_QUEUE_CAP,
+    SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SiftDerivedPgIoCtxC, entry_count, shape_of, sift_bsort_finish, sift_bsort_next_raw,
+    sift_derived_dir_read, sift_derived_io_host_make, sift_derived_read_root_branches_raw, sift_f2c_current_mem_ctx,
+    sift_fsm_release, sift_host_derived_bsort_begin, sift_host_derived_chain_read_first,
+    sift_host_derived_chain_read_full, sift_host_derived_corrupt, sift_host_derived_ledger_write_below_pg,
+    sift_host_derived_maint_budget_div, sift_host_derived_meta_info, sift_host_derived_part_blocks,
+    sift_host_derived_part_extents_cost, sift_host_derived_preagg_verdict, sift_host_derived_preagg_verdict_certify,
+    sift_maint_page_write_cost, sift_mem_allocset_create, sift_spool_budget,
 };
 #[cfg(feature = "testing")]
-use super::dir::{
-    sift_host_derived_test_track_retired, sift_link_reused, sift_test_epoch_pages_read,
-};
+use super::dir::{sift_host_derived_test_track_retired, sift_link_reused, sift_test_epoch_pages_read};
 use super::{CDerivedOutput, CU64SetPrefix, derived_retire_push};
 use crate::f2::preagg::common::host_alloc_array;
 use crate::host::sift_bsort_end;
@@ -24,12 +19,10 @@ use crate::preagg::derived::abi::{
 };
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
 use crate::preagg::derived::io::{
-    sift_rs_derived_dir_touched_pages, sift_rs_derived_read_epoch_tree_io,
-    sift_rs_derived_read_epochs_io, sift_rs_derived_v2_v3_dir_write,
+    sift_rs_derived_dir_touched_pages, sift_rs_derived_read_epoch_tree_io, sift_rs_derived_read_epochs_io,
+    sift_rs_derived_v2_v3_dir_write,
 };
-use crate::preagg::derived::io_read::{
-    sift_rs_derived_ledgers_equal_io, sift_rs_derived_retirement_diff_io,
-};
+use crate::preagg::derived::io_read::{sift_rs_derived_ledgers_equal_io, sift_rs_derived_retirement_diff_io};
 use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
 use crate::preagg::derived::v4_api::sift_derived_v4_dir_write;
@@ -37,8 +30,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::{
-    SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PART_FLAG_PACKED_SLOT,
-    SIFT_PART_FLAG_SCOPE,
+    SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_SCOPE,
 };
 use sift_abi::handles::SiftColMetaPageData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -87,16 +79,7 @@ pub(crate) unsafe fn derived_read_epoch_tree(
 ) -> bool {
     unsafe {
         read_epochs(index, |host, same, pages_read| {
-            sift_rs_derived_read_epoch_tree_io(
-                &*host,
-                mark,
-                levels,
-                expected_pages,
-                check,
-                ledger,
-                same,
-                pages_read,
-            )
+            sift_rs_derived_read_epoch_tree_io(&*host, mark, levels, expected_pages, check, ledger, same, pages_read)
         })
     }
 }
@@ -115,25 +98,12 @@ pub(crate) unsafe fn derived_epochs_current(
         }
         if !pr.epochs.is_null() {
             let n = pr.validated.count as usize;
-            let a = sift_pg_base::guard::opt_slice(
-                pr.epochs.cast::<u8>(),
-                n * size_of::<SiftDerivedEpoch>(),
-            );
-            let b = sift_pg_base::guard::opt_slice(
-                cr.epochs.cast::<u8>(),
-                n * size_of::<SiftDerivedEpoch>(),
-            );
+            let a = sift_pg_base::guard::opt_slice(pr.epochs.cast::<u8>(), n * size_of::<SiftDerivedEpoch>());
+            let b = sift_pg_base::guard::opt_slice(cr.epochs.cast::<u8>(), n * size_of::<SiftDerivedEpoch>());
             return a == b;
         }
         if pr.epoch_levels != 0 {
-            derived_read_epoch_tree(
-                index,
-                &pr.validated,
-                pr.epoch_levels,
-                pr.epoch_pages,
-                cr.epochs,
-                ptr::null_mut(),
-            )
+            derived_read_epoch_tree(index, &pr.validated, pr.epoch_levels, pr.epoch_pages, cr.epochs, ptr::null_mut())
         } else {
             derived_read_epochs(index, &pr.validated, cr.epochs, ptr::null_mut())
         }
@@ -177,10 +147,7 @@ pub(crate) unsafe fn sift_derived_scope_root(
             || rr.link.derived_gen != rr.part.part_gen
             || (rr.part.flags & (SIFT_PART_FLAG_SCOPE as u16)) == 0
         {
-            sift_host_derived_corrupt(
-                index,
-                c"The derived scope ledger has an invalid summary root.".as_ptr(),
-            );
+            sift_host_derived_corrupt(index, c"The derived scope ledger has an invalid summary root.".as_ptr());
         }
         true
     }
@@ -215,8 +182,7 @@ unsafe fn read_ledger(
             return;
         }
         if header_only && !mi.has_dir {
-            let _ =
-                sift_derived_ledger_first(index, meta, &raw mut ledger_ref.header, ptr::null_mut());
+            let _ = sift_derived_ledger_first(index, meta, &raw mut ledger_ref.header, ptr::null_mut());
             return;
         }
         let spool_budget = sift_host_derived_maint_budget_div(2);
@@ -369,10 +335,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
                     }
                     let nsg = next_rec.link.src_gen;
                     let ndg = next_rec.link.derived_gen;
-                    if nsg == old_sg
-                        && ndg == old_dg
-                        && (link_mode == 0 || next_rec.granule == old.granule)
-                    {
+                    if nsg == old_sg && ndg == old_dg && (link_mode == 0 || next_rec.granule == old.granule) {
                         if record_live(ndg) {
                             return Ok(());
                         }
@@ -464,14 +427,8 @@ pub unsafe fn sift_rs_derived_retire_records(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETIRE_RECORDS);
     unsafe {
         let previous = &*previous;
-        let part_cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx(),
-            c"sift derived retirement".as_ptr(),
-        );
-        let mut batch = [SiftExtentC {
-            start: 0,
-            nblocks: 0,
-        }; SIFT_FSM_QUEUE_CAP];
+        let part_cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived retirement".as_ptr());
+        let mut batch = [SiftExtentC { start: 0, nblocks: 0 }; SIFT_FSM_QUEUE_CAP];
         let mut nbatch: c_int = 0;
         let mut seen = 0u64;
         #[cfg(feature = "testing")]
@@ -484,11 +441,7 @@ pub unsafe fn sift_rs_derived_retire_records(
                 continue;
             }
             let mut desc: crate::shared::SiftPartDesc = FromZeros::new_zeroed();
-            sift_pg_base::guard::copy_opt(
-                data,
-                (&raw mut desc).cast::<u8>(),
-                size_of::<crate::shared::SiftPartDesc>(),
-            );
+            sift_pg_base::guard::copy_opt(data, (&raw mut desc).cast::<u8>(), size_of::<crate::shared::SiftPartDesc>());
             if desc.part_gen == seen {
                 continue;
             }
@@ -497,10 +450,7 @@ pub unsafe fn sift_rs_derived_retire_records(
                 && (desc.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) == 0
                 && (desc.ext_flags & SIFT_PART_EXT_REMOTE) == 0
             {
-                let one = SiftExtentC {
-                    start: desc.header_blk,
-                    nblocks: 1,
-                };
+                let one = SiftExtentC { start: desc.header_blk, nblocks: 1 };
                 derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, &one, 1, horizon);
                 continue;
             }
@@ -530,10 +480,7 @@ pub unsafe fn sift_rs_derived_retire_records(
         for i in 0..(previous.nblocks as usize) {
             let blk = blocks_s[i];
             if sorted_blks.binary_search(&blk).is_err() {
-                let one = SiftExtentC {
-                    start: blk,
-                    nblocks: 1,
-                };
+                let one = SiftExtentC { start: blk, nblocks: 1 };
                 derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, &one, 1, horizon);
             }
         }
@@ -579,9 +526,7 @@ pub(crate) unsafe fn sift_derived_ledger_write_below(
             && ledger_ref.header.total_linked_rows == (*previous).header.total_linked_rows
             && ledger_ref.header.total_derived_bytes == (*previous).header.total_derived_bytes
         {
-            pg_global::result(|| {
-                sift_rs_derived_ledgers_equal_io(ledger, previous, true, &mut reuse_syn)
-            });
+            pg_global::result(|| sift_rs_derived_ledgers_equal_io(ledger, previous, true, &mut reuse_syn));
         }
         sift_host_derived_ledger_write_below_pg(index, ledger, previous, parts, below, reuse_syn);
     }
@@ -592,9 +537,7 @@ pub unsafe extern "C" fn sift_derived_ledger_write(
     previous: *const SiftDerivedLedger,
     parts: *mut sift_abi::HostBuildGuard,
 ) {
-    unsafe {
-        sift_derived_ledger_write_below(index, ledger, previous, parts, INVALID_BLOCK_NUMBER)
-    };
+    unsafe { sift_derived_ledger_write_below(index, ledger, previous, parts, INVALID_BLOCK_NUMBER) };
 }
 pub(crate) unsafe fn derived_dir_touched_pages(
     previous: *const SiftDerivedLedger,
@@ -618,9 +561,7 @@ pub(crate) unsafe fn derived_dir_touched_pages(
             }
         }
         let mut touched = 1u32;
-        pg_global::result(|| {
-            sift_rs_derived_dir_touched_pages(previous, records, gens, nmoved, below, &mut touched)
-        });
+        pg_global::result(|| sift_rs_derived_dir_touched_pages(previous, records, gens, nmoved, below, &mut touched));
         sift_pg_base::guard::free_opt(gens);
         touched
     }
@@ -641,8 +582,7 @@ pub(crate) unsafe fn sift_derived_dir_write(
     unsafe {
         let mut ledger_adj = *ledger;
         let orig_out_p = ledger_adj.output.cast::<CDerivedOutput>();
-        if !orig_out_p.is_null() && (*orig_out_p).records.is_null() && (*orig_out_p).sort.is_null()
-        {
+        if !orig_out_p.is_null() && (*orig_out_p).records.is_null() && (*orig_out_p).sort.is_null() {
             // Fast-current watermark updates attach CDerivedOutput only for flag metadata;
             // when previous records are in RAM, clear output so writers read `records` directly.
             ledger_adj.output = ptr::null_mut();
@@ -652,23 +592,16 @@ pub(crate) unsafe fn sift_derived_dir_write(
         #[cfg(feature = "testing")]
         let (v4, v3, legacy_21) = {
             let leg = (*ledger).legacy;
-            (
-                leg == 25 || (leg == 0 && want_v4),
-                leg == 0 || leg == 23 || leg == 25,
-                leg == 21,
-            )
+            (leg == 25 || (leg == 0 && want_v4), leg == 0 || leg == 23 || leg == 25, leg == 21)
         };
         #[cfg(not(feature = "testing"))]
         let (v4, v3, legacy_21) = (want_v4, true, false);
         if v4 {
-            return sift_derived_v4_dir_write(
-                index, ledger, previous, pgen, guard, blocks, nblocks, below,
-            );
+            return sift_derived_v4_dir_write(index, ledger, previous, pgen, guard, blocks, nblocks, below);
         }
         let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
         let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard.cast());
-        let has_old =
-            !previous.is_null() && (*previous).keyed && !(*previous).v4 && (*previous).nleaves > 0;
+        let has_old = !previous.is_null() && (*previous).keyed && !(*previous).v4 && (*previous).nleaves > 0;
         let old = if has_old {
             let previous_ref = &*previous;
             shape_of(
@@ -693,23 +626,15 @@ pub(crate) unsafe fn sift_derived_dir_write(
             && (v3
                 || (((*ledger).lookup_certified == (*previous).lookup_certified
                     || (*previous).nleaves <= (CERT_BRANCH_CAP as i32))
-                    && !((*ledger).lookup_certified
-                        && old.levels == 1
-                        && (*ledger).n > CERT_ROOT_LEAF_CAP)));
+                    && !((*ledger).lookup_certified && old.levels == 1 && (*ledger).n > CERT_ROOT_LEAF_CAP)));
         let mut root_branches: *mut DerivedBranchEntry = ptr::null_mut();
         let mut nroot: c_int = 0;
         let out_p = (*ledger).output.cast::<CDerivedOutput>();
-        let stream_ctx = if !out_p.is_null() && (*out_p).records.is_null() {
-            (*out_p).sort
-        } else {
-            ptr::null_mut()
-        };
+        let stream_ctx = if !out_p.is_null() && (*out_p).records.is_null() { (*out_p).sort } else { ptr::null_mut() };
         if validate && v3 && old.levels > 1 {
             nroot = entry_count(&old, old.levels - 1, 0);
             root_branches = host_alloc_array::<DerivedBranchEntry>(nroot as usize, false);
-            crate::f2::preagg::common::f2c_phase_visit(
-                crate::f2::consts::F2C_PV_V3_READ_ROOT_BRANCHES,
-            );
+            crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_V3_READ_ROOT_BRANCHES);
             sift_derived_read_root_branches_raw(
                 index,
                 (*previous).root_blk,

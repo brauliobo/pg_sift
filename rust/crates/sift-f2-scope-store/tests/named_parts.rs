@@ -42,13 +42,7 @@ impl NamedPartsHost for Host {
         Ok(false)
     }
 
-    fn mark_unnamed(
-        &mut self,
-        handle: u32,
-        old: u32,
-        _: u64,
-        _: Option<u32>,
-    ) -> Result<(), Infallible> {
+    fn mark_unnamed(&mut self, handle: u32, old: u32, _: u64, _: Option<u32>) -> Result<(), Infallible> {
         self.unnamed.push((handle, old));
         Ok(())
     }
@@ -65,24 +59,14 @@ impl NamedPartsHost for Host {
         Ok(self.skippable)
     }
 
-    fn add(
-        &mut self,
-        entry: u32,
-        source: PartSource,
-        _: u64,
-        _: Option<u32>,
-    ) -> Result<(), Infallible> {
+    fn add(&mut self, entry: u32, source: PartSource, _: u64, _: Option<u32>) -> Result<(), Infallible> {
         self.added.push((entry, source));
         Ok(())
     }
 }
 
 fn resolve(host: &mut Host, live: &[u64], named: &[u64]) -> NamedPartsResult {
-    let partitions = [PlanPartition {
-        part_id: 7,
-        nparts: live.len() as u32,
-        has_col_delta: false,
-    }];
+    let partitions = [PlanPartition { part_id: 7, nparts: live.len() as u32, has_col_delta: false }];
     resolve_named_parts(host, &partitions, live, named).unwrap()
 }
 
@@ -91,19 +75,13 @@ fn live_parts_need_no_bridge() {
     let mut host = Host::default();
     let out = resolve(&mut host, &[1, 2], &[2, 0, 1]);
     assert_eq!(out, NamedPartsResult::default());
-    let source = |index| PartSource::Live {
-        partition: 0,
-        index,
-    };
+    let source = |index| PartSource::Live { partition: 0, index };
     assert_eq!(host.added, [(0, source(1)), (2, source(0))]);
 }
 
 #[test]
 fn retired_part_is_bridged_and_its_unnamed_inputs_marked() {
-    let mut host = Host {
-        bridge: vec![(1, vec![1, 2], vec![3])],
-        ..Host::default()
-    };
+    let mut host = Host { bridge: vec![(1, vec![1, 2], vec![3])], ..Host::default() };
     let out = resolve(&mut host, &[3], &[1]);
     assert!(out.bridged && out.missing == 0);
     assert_eq!(host.added, [(0, PartSource::Retired(0))]);
@@ -113,17 +91,10 @@ fn retired_part_is_bridged_and_its_unnamed_inputs_marked() {
 #[test]
 fn unresolved_part_is_skipped_or_missing() {
     let chain = |n: u64| (1..=n).map(|g| (g, vec![g], vec![g + 1])).collect();
-    for (hops, skippable, missing, skipped) in [
-        (0, false, 1, false),
-        (0, true, 0, true),
-        (4, false, 0, false),
-        (5, false, 1, false),
-    ] {
-        let mut host = Host {
-            bridge: chain(hops),
-            skippable,
-            ..Host::default()
-        };
+    for (hops, skippable, missing, skipped) in
+        [(0, false, 1, false), (0, true, 0, true), (4, false, 0, false), (5, false, 1, false)]
+    {
+        let mut host = Host { bridge: chain(hops), skippable, ..Host::default() };
         let out = resolve(&mut host, &[hops.max(1) + 1], &[1]);
         assert_eq!((out.missing, out.skipped), (missing, skipped));
     }

@@ -2,10 +2,9 @@ pub use sift_bm25::seg_abi_consts::*;
 mod host_externs;
 mod types;
 pub(crate) use crate::consts::{
-    SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_BLK_SHIFT, SIFT_BLKS_PER_SB, SIFT_FIELD_BASE,
-    SIFT_KERN_PAD, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_MAX_TERM_BYTES, SIFT_SB_SHIFT,
-    SIFT_SEC_DICT, SIFT_SEG_DIRTY, SIFT_SEG_POSITIONS, SIFT_SIMD_ALIGN, SIFT_TERM_INLINE,
-    SIFT_TERM_POS,
+    SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_BLK_SHIFT, SIFT_BLKS_PER_SB, SIFT_FIELD_BASE, SIFT_KERN_PAD,
+    SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_MAX_TERM_BYTES, SIFT_SB_SHIFT, SIFT_SEC_DICT, SIFT_SEG_DIRTY,
+    SIFT_SEG_POSITIONS, SIFT_SIMD_ALIGN, SIFT_TERM_INLINE, SIFT_TERM_POS,
 };
 pub(crate) use host_externs::*;
 pub(crate) use sift_pg_base::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
@@ -78,8 +77,4 @@ pub(crate) fn seg_live_of(seg: &CSiftSegment) -> CSiftLive {
 }
 pub(crate) use sift_simd::popcount_u64 as pc64;
 pub const SIFT_BM25_SEGFMT_MAX: u8 = SIFT_SEGFMT_FMT11;
-pub const SIFT_WRITE_SEGFMT: u8 = if cfg!(feature = "host-embed") {
-    SIFT_SEGFMT_RANKBITS
-} else {
-    SIFT_SEGFMT_POSBLK
-};
+pub const SIFT_WRITE_SEGFMT: u8 = if cfg!(feature = "host-embed") { SIFT_SEGFMT_RANKBITS } else { SIFT_SEGFMT_POSBLK };

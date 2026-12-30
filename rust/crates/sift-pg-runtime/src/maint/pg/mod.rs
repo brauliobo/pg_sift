@@ -1,6 +1,4 @@
-use crate::abi::consts::{
-    ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM,
-};
+use crate::abi::consts::{ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
 use crate::maint::core::{CDirectoryHead, CMaintSwitch, CMetaPageHead};
 use crate::maint::vacuum::{CIndexVacuumInfo, sift_mops_reclaim_space, sift_vacuum_owes};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -18,11 +16,7 @@ use sift_pg_f1::store::ops::CSiftDirChange;
 unsafe extern "C" {
     pub(crate) fn guc_malloc(elevel: c_int, size: usize) -> *mut u8;
     fn GetLatestSnapshot() -> *mut HostSnap;
-    fn BackgroundWorkerInitializeConnection(
-        dbname: *const c_char,
-        username: *const c_char,
-        flags: u32,
-    );
+    fn BackgroundWorkerInitializeConnection(dbname: *const c_char, username: *const c_char, flags: u32);
     fn GetConfigOptionResetString(name: *const c_char) -> *const c_char;
 }
 
@@ -54,18 +48,8 @@ unsafe extern "C" {
         u2: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_pg_maint_cast_node(
-        p0: *mut u8,
-        u1: *mut u64,
-        u2: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_pg_maint_derived_reclaim(
-        p0: *mut u8,
-        p1: *mut u8,
-        u1: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    fn sift_pg_maint_cast_node(p0: *mut u8, u1: *mut u64, u2: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_pg_maint_derived_reclaim(p0: *mut u8, p1: *mut u8, u1: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_derived_step(u1: *mut u64, u2: u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_dsm_code_id(
         p0: *const c_char,
@@ -77,12 +61,7 @@ unsafe extern "C" {
         u2: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_pg_maint_dsm_try(
-        p1: *const c_char,
-        u0: *mut u64,
-        u1: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    fn sift_pg_maint_dsm_try(p1: *const c_char, u0: *mut u64, u1: u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_index_get_relation(
         i1: i64,
         u1: u64,
@@ -117,13 +96,7 @@ unsafe extern "C" {
         u1: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_pg_maint_maint_run(
-        p0: *mut u8,
-        p1: *mut u8,
-        i1: *mut i64,
-        u1: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    fn sift_pg_maint_maint_run(p0: *mut u8, p1: *mut u8, i1: *mut i64, u1: u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_merge_locked(
         p0: *mut u8,
         p1: *mut HostRel,
@@ -178,28 +151,11 @@ unsafe extern "C" {
         u0: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_seal(
-        p0: *mut u8,
-        p1: *mut HostRel,
-        u0: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_pg_maint_set_locktag_advisory(
-        i1: i64,
-        u0: u64,
-        u1: u64,
-        u2: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub(super) fn sift_pg_maint_seal(p0: *mut u8, p1: *mut HostRel, u0: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_pg_maint_set_locktag_advisory(i1: i64, u0: u64, u1: u64, u2: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_u64from_full_transaction_id(u0: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_pg_maint_vacuum_truncate(
-        p0: *mut u8,
-        p2: *mut HostRel,
-        u1: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_pg_maint_wait_event(i1: i64, u0: u64, u1: *mut u64, err: *mut SiftErrBuf)
-    -> SiftStatus;
+    fn sift_pg_maint_vacuum_truncate(p0: *mut u8, p2: *mut HostRel, u1: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_pg_maint_wait_event(i1: i64, u0: u64, u1: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 maint_c_safe! {
@@ -276,11 +232,7 @@ pub(super) fn test_phase_wait(scope: bool) -> Result<(), SiftError> {
     unsafe { test_phase_wait_raw(u64::from(scope)) }
 }
 #[inline]
-pub(super) unsafe fn vac_update_relstats(
-    heap: *mut HostRel,
-    idx: *mut HostRel,
-    update: bool,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn vac_update_relstats(heap: *mut HostRel, idx: *mut HostRel, update: bool) -> Result<(), SiftError> {
     unsafe { vac_update_relstats_raw(heap, idx, u64::from(update)) }
 }
 #[inline]
@@ -299,8 +251,7 @@ pub(super) fn xact_callback(which: i32) -> Result<(), SiftError> {
 
 unsafe extern "C" fn stamp_req_cb(meta: *mut c_void, arg: *mut c_void) -> bool {
     unsafe {
-        (*meta.cast::<CMetaPageHead>()).maint_requested_at =
-            core::ptr::read_unaligned(arg.cast::<i64>());
+        (*meta.cast::<CMetaPageHead>()).maint_requested_at = core::ptr::read_unaligned(arg.cast::<i64>());
     }
     true
 }
@@ -496,11 +447,7 @@ pub(super) unsafe fn dsm_code_id(
     Ok(out != 0)
 }
 #[inline]
-pub(super) unsafe fn dsm_try(
-    name: *const c_char,
-    size: usize,
-    which: u64,
-) -> Result<*mut u8, SiftError> {
+pub(super) unsafe fn dsm_try(name: *const c_char, size: usize, which: u64) -> Result<*mut u8, SiftError> {
     let mut out = size as u64;
     unsafe { host_result!(sift_pg_maint_dsm_try(name, &mut out, which))? };
     Ok(core::ptr::with_exposed_provenance_mut(out as usize))
@@ -508,22 +455,11 @@ pub(super) unsafe fn dsm_try(
 #[inline]
 pub(super) fn index_get_relation(mode: i64, oid: u32) -> Result<(bool, u32), SiftError> {
     let (mut ok, mut heap) = (0u64, 0u64);
-    unsafe {
-        host_result!(sift_pg_maint_index_get_relation(
-            mode,
-            u64::from(oid),
-            &mut ok,
-            &mut heap
-        ))?
-    };
+    unsafe { host_result!(sift_pg_maint_index_get_relation(mode, u64::from(oid), &mut ok, &mut heap))? };
     Ok((ok != 0, heap as u32))
 }
 #[inline]
-pub(super) unsafe fn index_known_out(
-    bd: *mut u8,
-    snap: *mut u8,
-    idx: i64,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn index_known_out(bd: *mut u8, snap: *mut u8, idx: i64) -> Result<bool, SiftError> {
     let mut out = 0u64;
     unsafe { host_result!(sift_pg_maint_index_known_out(bd, snap, idx, &mut out))? };
     Ok(out != 0)
@@ -535,20 +471,9 @@ pub(super) unsafe fn is_index(ops: *const u8, rel: *mut HostRel) -> Result<bool,
     Ok(out != 0)
 }
 #[inline]
-pub(super) unsafe fn lock_page(
-    rel: *mut HostRel,
-    mode: i32,
-    wait: bool,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn lock_page(rel: *mut HostRel, mode: i32, wait: bool) -> Result<bool, SiftError> {
     let mut got = 0u64;
-    unsafe {
-        host_result!(sift_pg_maint_lock_page(
-            rel,
-            i64::from(mode),
-            u64::from(wait),
-            &mut got
-        ))?
-    };
+    unsafe { host_result!(sift_pg_maint_lock_page(rel, i64::from(mode), u64::from(wait), &mut got))? };
     Ok(got != 0)
 }
 #[inline]
@@ -558,14 +483,7 @@ pub(super) unsafe fn maint_buffer_above_shrink(
     elevel: i64,
 ) -> Result<u64, SiftError> {
     let mut out = 0u64;
-    unsafe {
-        host_result!(sift_pg_maint_maint_buffer_above_shrink(
-            ops.cast_mut(),
-            rel,
-            elevel,
-            &mut out
-        ))?
-    };
+    unsafe { host_result!(sift_pg_maint_maint_buffer_above_shrink(ops.cast_mut(), rel, elevel, &mut out))? };
     Ok(out)
 }
 #[inline]
@@ -575,37 +493,15 @@ pub(super) unsafe fn maint_run(m: *mut u8, arg: *mut u8, db: u32) -> Result<i64,
     Ok(n)
 }
 #[inline]
-pub(super) unsafe fn merge_locked(
-    ops: *const u8,
-    rel: *mut HostRel,
-    force: bool,
-) -> Result<i32, SiftError> {
+pub(super) unsafe fn merge_locked(ops: *const u8, rel: *mut HostRel, force: bool) -> Result<i32, SiftError> {
     let mut out = 0u64;
-    unsafe {
-        host_result!(sift_pg_maint_merge_locked(
-            ops.cast_mut(),
-            rel,
-            &mut out,
-            u64::from(force)
-        ))?
-    };
+    unsafe { host_result!(sift_pg_maint_merge_locked(ops.cast_mut(), rel, &mut out, u64::from(force)))? };
     Ok(out as i32)
 }
 #[inline]
-pub(super) unsafe fn quarantine_run(
-    index: *mut HostRel,
-    ctx: *mut u8,
-    which: i32,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn quarantine_run(index: *mut HostRel, ctx: *mut u8, which: i32) -> Result<bool, SiftError> {
     let mut out = 0u64;
-    unsafe {
-        host_result!(sift_pg_maint_quarantine_run(
-            index,
-            ctx,
-            i64::from(which),
-            &mut out
-        ))?
-    };
+    unsafe { host_result!(sift_pg_maint_quarantine_run(index, ctx, i64::from(which), &mut out))? };
     Ok(out != 0)
 }
 #[inline]
@@ -629,32 +525,15 @@ pub(super) unsafe fn rel_missing(
     Ok((rel, retry != 0))
 }
 #[inline]
-pub(super) unsafe fn relation_get_relid(
-    rel: *mut HostRel,
-) -> Result<(bool, u32, u32, i32), SiftError> {
+pub(super) unsafe fn relation_get_relid(rel: *mut HostRel) -> Result<(bool, u32, u32, i32), SiftError> {
     let (mut age, mut ok, mut next, mut frozen) = (0i64, 0u64, 0u64, 0u64);
-    unsafe {
-        host_result!(sift_pg_maint_relation_get_relid(
-            rel,
-            &mut age,
-            &mut ok,
-            &mut next,
-            &mut frozen
-        ))?
-    };
+    unsafe { host_result!(sift_pg_maint_relation_get_relid(rel, &mut age, &mut ok, &mut next, &mut frozen))? };
     Ok((ok != 0, next as u32, frozen as u32, age as i32))
 }
 #[inline]
 pub(super) fn set_locktag_advisory(kind: i64, oid: u32, op: u64) -> Result<bool, SiftError> {
     let mut out = 0u64;
-    unsafe {
-        host_result!(sift_pg_maint_set_locktag_advisory(
-            kind,
-            u64::from(oid),
-            op,
-            &mut out
-        ))?
-    };
+    unsafe { host_result!(sift_pg_maint_set_locktag_advisory(kind, u64::from(oid), op, &mut out))? };
     Ok(out != 0)
 }
 #[inline]
@@ -672,12 +551,6 @@ pub(super) unsafe fn vacuum_truncate(ops: *const u8, rel: *mut HostRel) -> Resul
 #[inline]
 pub(super) fn wait_event(ms: i64, reset: bool) -> Result<bool, SiftError> {
     let mut timed_out = 0u64;
-    unsafe {
-        host_result!(sift_pg_maint_wait_event(
-            ms,
-            u64::from(reset),
-            &mut timed_out
-        ))?
-    };
+    unsafe { host_result!(sift_pg_maint_wait_event(ms, u64::from(reset), &mut timed_out))? };
     Ok(timed_out != 0)
 }

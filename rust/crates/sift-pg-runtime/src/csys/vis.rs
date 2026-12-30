@@ -8,8 +8,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
 use sift_pg_base::host_result;
 use sift_shm::vis::{
-    VIS_RANGE_MAP_PAGES, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask,
-    vm_slice_allvisible,
+    VIS_RANGE_MAP_PAGES, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask, vm_slice_allvisible,
 };
 pub const VM_MAPSIZE: usize = 8192 - 24;
 pub const VM_MAP_WORDS: usize = VM_MAPSIZE / 8;
@@ -30,16 +29,7 @@ struct VmMemo {
 }
 impl VmMemo {
     const fn new() -> Self {
-        Self {
-            entries: [VmMemoEntry {
-                relid: 0,
-                nblocks: 0,
-                visible: 0,
-                clean: 0,
-            }; VM_MEMO_MAX],
-            len: 0,
-            on: false,
-        }
+        Self { entries: [VmMemoEntry { relid: 0, nblocks: 0, visible: 0, clean: 0 }; VM_MEMO_MAX], len: 0, on: false }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -50,19 +40,15 @@ pub type SiftTidTestFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::crt::host::pg_syms::sift_tbl_is_table;
 use crate::crt::vis_dsm::{
-    sift_vis_host_begin, sift_vis_host_buf_block_num, sift_vis_host_buf_contents,
-    sift_vis_host_call_next, sift_vis_host_dir_check, sift_vis_host_fetch_tuple,
-    sift_vis_host_heap_filter_page, sift_vis_host_nblocks, sift_vis_host_read_vm_buf,
-    sift_vis_host_relid, sift_vis_host_stream_begin, sift_vis_host_stream_next_buf,
+    sift_vis_host_begin, sift_vis_host_buf_block_num, sift_vis_host_buf_contents, sift_vis_host_call_next,
+    sift_vis_host_dir_check, sift_vis_host_fetch_tuple, sift_vis_host_heap_filter_page, sift_vis_host_nblocks,
+    sift_vis_host_read_vm_buf, sift_vis_host_relid, sift_vis_host_stream_begin, sift_vis_host_stream_next_buf,
     sift_vis_host_table_filter_page, sift_vis_host_tid_test, sift_vis_host_vm_nblocks,
 };
 use crate::crt::vis_dsm::{
-    vis_host_fetch_end as sift_vis_host_fetch_end,
-    vis_host_fetch_reset as sift_vis_host_fetch_reset,
-    vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled,
-    vis_host_release_buf as sift_vis_host_release_buf,
-    vis_host_stream_end as sift_vis_host_stream_end,
-    vis_host_test_pause as sift_vis_host_test_pause,
+    vis_host_fetch_end as sift_vis_host_fetch_end, vis_host_fetch_reset as sift_vis_host_fetch_reset,
+    vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled, vis_host_release_buf as sift_vis_host_release_buf,
+    vis_host_stream_end as sift_vis_host_stream_end, vis_host_test_pause as sift_vis_host_test_pause,
 };
 pub use sift_pg_base::abi::engine::CSiftVis;
 pub extern "C" fn sift_vis_scope(on: bool) {
@@ -111,8 +97,7 @@ pub unsafe fn sift_rs_vis_count(
             let (mut buf, mut raw_ptr) = (INVALID_BUFFER, ptr::null());
             let n = step.min(nw - gw) as usize;
             if (mapblk as u32) < vm_nblocks {
-                let st =
-                    sift_vis_host_read_vm_buf(heap, mapblk as u32, &mut buf, &mut raw_ptr, err);
+                let st = sift_vis_host_read_vm_buf(heap, mapblk as u32, &mut buf, &mut raw_ptr, err);
                 if !st.is_ok() {
                     return st;
                 }
@@ -143,12 +128,7 @@ pub unsafe fn sift_rs_vis_count(
             let mut m = c.borrow_mut();
             if m.on && m.len < VM_MEMO_MAX {
                 let idx = m.len;
-                m.entries[idx] = VmMemoEntry {
-                    relid,
-                    nblocks,
-                    visible: pass.visible,
-                    clean: pass.clean,
-                };
+                m.entries[idx] = VmMemoEntry { relid, nblocks, visible: pass.visible, clean: pass.clean };
                 m.len += 1;
             }
         });
@@ -236,12 +216,7 @@ fn vm_map_slice<'a>(v: &mut CSiftVis, mapblk: u32) -> Result<Option<&'a [u8]>, S
                 v.vmbuf = INVALID_BUFFER;
             }
             let (mut buf, mut contents) = (INVALID_BUFFER, ptr::null());
-            host_result!(sift_vis_host_read_vm_buf(
-                v.heap,
-                mapblk,
-                &mut buf,
-                &mut contents,
-            ))?;
+            host_result!(sift_vis_host_read_vm_buf(v.heap, mapblk, &mut buf, &mut contents,))?;
             v.vmbuf = buf;
             return Ok(Some(sift_pg_base::guard::opt_slice(contents, VM_MAPSIZE)));
         }
@@ -253,28 +228,15 @@ fn dir_current(v: &mut CSiftVis) -> Result<bool, SiftError> {
     if !v.index.is_null() && !v.dir_moved {
         let mut moved = false;
         unsafe {
-            host_result!(sift_vis_host_dir_check(
-                v.index,
-                &mut v.dirbuf,
-                v.dir_version,
-                &mut moved,
-            ))?;
+            host_result!(sift_vis_host_dir_check(v.index, &mut v.dirbuf, v.dir_version, &mut moved,))?;
         }
         v.dir_moved = moved;
     }
     Ok(!v.dir_moved)
 }
-pub unsafe fn sift_rs_vis_sb_mask(
-    v: &mut CSiftVis,
-    sb: u32,
-    pagemask: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_vis_sb_mask(v: &mut CSiftVis, sb: u32, pagemask: *mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     let res: Result<(), SiftError> = (|| unsafe {
-        let (vis, out) = (
-            v,
-            sift_pg_base::guard::opt_slice_mut(pagemask, SIFT_PAGEMASK_WORDS),
-        );
+        let (vis, out) = (v, sift_pg_base::guard::opt_slice_mut(pagemask, SIFT_PAGEMASK_WORDS));
         if !vis.use_vm {
             out.fill(0);
             return Ok(());
@@ -335,11 +297,7 @@ pub unsafe fn sift_rs_vis_range_allvisible(
             let Some(map) = vm_map_slice(vis, mapblk as u32)? else {
                 return Ok(());
             };
-            if !vm_slice_allvisible(
-                map,
-                seg_from - mapblk * pages_per_map,
-                seg_to - mapblk * pages_per_map,
-            ) {
+            if !vm_slice_allvisible(map, seg_from - mapblk * pages_per_map, seg_to - mapblk * pages_per_map) {
                 return Ok(());
             }
         }
@@ -521,8 +479,7 @@ pub unsafe extern "C" fn sift_vis_stream_end(v: *mut CSiftVis) {
 fn ensure_page_cache(v: &mut CSiftVis) -> Result<&mut VisPageCache, SiftError> {
     unsafe {
         if v.pagevis.is_null() {
-            let (raw, _owned) =
-                sift_pg_base::pg::mcxt::pg_own_box(v.mcxt, VisPageCache::default())?;
+            let (raw, _owned) = sift_pg_base::pg::mcxt::pg_own_box(v.mcxt, VisPageCache::default())?;
             v.pagevis = raw.cast();
         }
         Ok(&mut *(v.pagevis as *mut VisPageCache))
@@ -534,11 +491,7 @@ fn stream_take(v: &mut CSiftVis) -> Result<i32, SiftError> {
         let mut buf = INVALID_BUFFER;
         let mut seq = 0u64;
         unsafe {
-            host_result!(sift_vis_host_stream_next_buf(
-                v.stream.cast(),
-                &mut buf,
-                &mut seq,
-            ))?;
+            host_result!(sift_vis_host_stream_next_buf(v.stream.cast(), &mut buf, &mut seq,))?;
         }
         v.stream_buffer = buf;
         v.stream_eof = buf == INVALID_BUFFER;
@@ -561,10 +514,7 @@ pub unsafe fn sift_rs_vis_filter_page(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (vis, words) = (
-            &mut *v,
-            sift_pg_base::guard::opt_slice_mut(offmask, SIFT_OFFMASK_WORDS),
-        );
+        let (vis, words) = (&mut *v, sift_pg_base::guard::opt_slice_mut(offmask, SIFT_OFFMASK_WORDS));
         let mut buf = INVALID_BUFFER;
         if !vis.stream.is_null() {
             match stream_take(vis) {
@@ -589,14 +539,7 @@ pub unsafe fn sift_rs_vis_filter_page(
             return SiftStatus::Ok;
         }
         if sift_tbl_is_table(vis.heap) {
-            return sift_vis_host_table_filter_page(
-                vis.fetch.cast(),
-                vis.snapshot,
-                blk,
-                offmask,
-                out_left,
-                err,
-            );
+            return sift_vis_host_table_filter_page(vis.fetch.cast(), vis.snapshot, blk, offmask, out_left, err);
         }
         let mut cache_slot: Option<u32> = None;
         let mut full = false;
@@ -635,16 +578,8 @@ pub unsafe fn sift_rs_vis_filter_page(
         }
         let mut full_vis_words = [0u64; SIFT_OFFMASK_WORDS];
         let mut left: c_int = 0;
-        let st = sift_vis_host_heap_filter_page(
-            v,
-            blk,
-            buf,
-            full,
-            full_vis_words.as_mut_ptr(),
-            offmask,
-            &mut left,
-            err,
-        );
+        let st =
+            sift_vis_host_heap_filter_page(v, blk, buf, full, full_vis_words.as_mut_ptr(), offmask, &mut left, err);
         if !st.is_ok() {
             return st;
         }

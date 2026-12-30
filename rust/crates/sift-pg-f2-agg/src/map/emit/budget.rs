@@ -12,9 +12,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::contract_emit::{
-    PlanCubeInfo, SAGG_COUNT_DISTINCT, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32,
-    SIFT_PDIM_INT64, budget_dominated_eval, elem_cube_per_cell_masked, elem_live_probe_work,
-    elem_raw_budget, elem_work_est_masked, preopen_estimate_cube_pruned, preopen_mem_zone_eval,
+    PlanCubeInfo, SAGG_COUNT_DISTINCT, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
+    budget_dominated_eval, elem_cube_per_cell_masked, elem_live_probe_work, elem_raw_budget, elem_work_est_masked,
+    preopen_estimate_cube_pruned, preopen_mem_zone_eval,
 };
 use sift_f2_agg::map_preagg::emit_cost::{map_budget_dir_rejects, map_budget_rec_rejects};
 use sift_pg_base::guard::opt_slice;
@@ -22,10 +22,7 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_vec::VEC_LEN;
 const STACK_PCOLS_CAP: usize = 64;
-pub unsafe fn sift_agg_map_budget_dominated(
-    m: *const CMapPreagg,
-    stored: *const CMapPreaggStored,
-) -> bool {
+pub unsafe fn sift_agg_map_budget_dominated(m: *const CMapPreagg, stored: *const CMapPreaggStored) -> bool {
     let mut res = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         if m.is_null() || stored.is_null() {
@@ -43,25 +40,15 @@ pub unsafe fn sift_agg_map_budget_dominated(
                 return Ok(());
             }
             let sup_ptr = st.plan_layout.cube.as_ptr();
-            let sup_infos: Vec<PlanCubeInfo<'_>> = opt_slice(sup_ptr, nsup as usize)
-                .iter()
-                .map(cube_info)
-                .collect();
+            let sup_infos: Vec<PlanCubeInfo<'_>> = opt_slice(sup_ptr, nsup as usize).iter().map(cube_info).collect();
             let mut sub_infos: Vec<PlanCubeInfo<'_>> = Vec::new();
             for i in 0..(mr.part_cache_n.max(0) as usize) {
                 let ce = &*mr.part_cache.add(i);
-                if !ce.has_budget_rej
-                    || !ce.rej_all_blocks
-                    || ce.stored == crate::common::host_arg(stored)
-                {
+                if !ce.has_budget_rej || !ce.rej_all_blocks || ce.stored == crate::common::host_arg(stored) {
                     continue;
                 }
                 let sub = if !ce.pb.pp.is_null() {
-                    ce.pb
-                        .pp
-                        .add(40)
-                        .cast::<CSiftPreaggCubeDesc>()
-                        .add(ce.pb.cube as usize)
+                    ce.pb.pp.add(40).cast::<CSiftPreaggCubeDesc>().add(ce.pb.cube as usize)
                 } else if !ce.stored.is_null() && ce.rej_cube >= 0 {
                     let cst = &*ce.stored.cast::<CMapPreaggStored>();
                     if ce.rej_cube < cst.plan_layout.ncubes {
@@ -135,20 +122,14 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         return Ok(());
                     }
                     let naggs = (*mr.spec).naggs.max(0) as usize;
-                    let has_dist =
-                        (0..naggs).any(|j| (*(*mr.spec).agg.add(j)).kind == SAGG_COUNT_DISTINCT);
+                    let has_dist = (0..naggs).any(|j| (*(*mr.spec).agg.add(j)).kind == SAGG_COUNT_DISTINCT);
                     let base_rows = or.nrows();
-                    let vpb = if !mr.pb.eb.vq.is_null() {
-                        ptr::addr_of!(mr.pb)
-                    } else {
-                        ptr::null()
-                    };
+                    let vpb = if !mr.pb.eb.vq.is_null() { ptr::addr_of!(mr.pb) } else { ptr::null() };
                     let (time_frac, time_covers_gran) = map_time_frac_impl(m, vpb, or, true, err);
                     return_on_error!(err, Ok(()));
                     let match_frac = map_match_frac_impl(m, vpb, or, err);
                     return_on_error!(err, Ok(()));
-                    let row_elems =
-                        crate::map::contract::map_row_elems_for_cache_rs(m, ce, -1, err);
+                    let row_elems = crate::map::contract::map_row_elems_for_cache_rs(m, ce, -1, err);
                     return_on_error!(err, Ok(()));
                     let budget = elem_raw_budget(base_rows, match_frac, row_elems);
                     if budget <= 0.0 {
@@ -178,10 +159,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         None
                     };
                     let mut key_eq_leaf = -1i32;
-                    if want_kind == SIFT_PCUBE_ELEMENTS
-                        && !mr.eev.is_null()
-                        && (*(*mr.spec).ext).elem.ncols > 0
-                    {
+                    if want_kind == SIFT_PCUBE_ELEMENTS && !mr.eev.is_null() && (*(*mr.spec).ext).elem.ncols > 0 {
                         let eq_str = super::map_where_eq_str(mr.eev, err);
                         return_on_error!(err, Ok(()));
                         if eq_str.is_some() {
@@ -197,14 +175,8 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         if (cd.flags & SIFT_PCUBE_KIND) != want_kind {
                             continue;
                         }
-                        let mut gc = CPreaggGranCount {
-                            ncells: 0,
-                            min_block_cells: 0,
-                            prunable_dim_mask: 0,
-                        };
-                        if !sift_pg_map_cell_count_get(cer.counts, k as i32, slot, &mut gc)
-                            || gc.ncells == 0
-                        {
+                        let mut gc = CPreaggGranCount { ncells: 0, min_block_cells: 0, prunable_dim_mask: 0 };
+                        if !sift_pg_map_cell_count_get(cer.counts, k as i32, slot, &mut gc) || gc.ncells == 0 {
                             continue;
                         }
                         let info = cube_info(cd);
@@ -228,8 +200,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         }
                         if key_eq_leaf >= 0 {
                             let kd = info.find_dim(or.offer_leaf(key_eq_leaf));
-                            if (0..16).contains(&kd) && cd.dim_kind[kd as usize] == SIFT_PDIM_DICT32
-                            {
+                            if (0..16).contains(&kd) && cd.dim_kind[kd as usize] == SIFT_PDIM_DICT32 {
                                 bmask |= 1u16 << (kd as u32);
                             }
                         }
@@ -248,8 +219,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         if mr.dim_ctx.mem_leaf >= 0 {
                             let lphys = or.offer_leaf(mr.dim_ctx.mem_leaf);
                             ld = info.find_dim(lphys);
-                            if (0..16).contains(&ld) && cd.dim_kind[ld as usize] == SIFT_PDIM_INT64
-                            {
+                            if (0..16).contains(&ld) && cd.dim_kind[ld as usize] == SIFT_PDIM_INT64 {
                                 bmask |= 1u16 << (ld as u32);
                                 let mut z = SiftZone::default();
                                 if mr.dim_ctx.mem_has_bounds
@@ -263,14 +233,10 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 {
                                     return_on_error!(err, Ok(()));
                                     let mut in_ov = None;
-                                    if exact_opt.is_none() && ld == 0 && mr.dim_ctx.mem_in_pred >= 0
-                                    {
+                                    if exact_opt.is_none() && ld == 0 && mr.dim_ctx.mem_in_pred >= 0 {
                                         let (mut ilo, mut ihi) = (0i64, 0i64);
                                         if crate::map::dim::sift_agg_map_in_zone_bounds(
-                                            (*(*(m)).u)
-                                                .ps
-                                                .pred
-                                                .add((mr.dim_ctx.mem_in_pred) as usize),
+                                            (*(*(m)).u).ps.pred.add((mr.dim_ctx.mem_in_pred) as usize),
                                             &z,
                                             &mut ilo,
                                             &mut ihi,
@@ -311,11 +277,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                             && ((eff_pre & 1u16) == 0 || (ld == 0 && hull_frac > 0.0))
                         {
                             let mut z0 = SiftZone::default();
-                            let est_blocks = gc
-                                .ncells
-                                .checked_div(u32::from(gc.min_block_cells))
-                                .unwrap_or(1)
-                                .max(1);
+                            let est_blocks = gc.ncells.checked_div(u32::from(gc.min_block_cells)).unwrap_or(1).max(1);
                             if crate::map_helpers::map_offer_int_zone_at(
                                 m,
                                 o,
@@ -326,21 +288,13 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 return_on_error!(err, Ok(()));
                                 let (z0_min, z0_max) = (z0.min_bits as i64, z0.max_bits as i64);
                                 d0_zone = Some((z0_min, z0_max));
-                                if (z0_max.wrapping_sub(z0_min) as u64)
-                                    >= u64::from((est_blocks / 2).max(1))
-                                {
-                                    d0_ov = crate::map_helpers::map_offer_dim_overlap(
-                                        m,
-                                        o,
-                                        c_int::from(cd.dim_leaf[0]),
-                                    );
+                                if (z0_max.wrapping_sub(z0_min) as u64) >= u64::from((est_blocks / 2).max(1)) {
+                                    d0_ov =
+                                        crate::map_helpers::map_offer_dim_overlap(m, o, c_int::from(cd.dim_leaf[0]));
                                     return_on_error!(err, Ok(()));
                                     if !d0_ov {
-                                        for (d, ov_s) in dim_ov
-                                            .iter_mut()
-                                            .enumerate()
-                                            .take((cd.ndims as usize).min(16))
-                                            .skip(1)
+                                        for (d, ov_s) in
+                                            dim_ov.iter_mut().enumerate().take((cd.ndims as usize).min(16)).skip(1)
                                         {
                                             if d as i32 != rd && ((eff_pre >> d) & 1) != 0 {
                                                 *ov_s = crate::map_helpers::map_offer_dim_overlap(
@@ -412,23 +366,14 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                             match_frac,
                             row_elems,
                             est_cells,
-                            if filtered {
-                                Some(f64::from(gc.ncells) * match_frac)
-                            } else {
-                                None
-                            },
+                            if filtered { Some(f64::from(gc.ncells) * match_frac) } else { None },
                             has_dist,
                             proj_mask,
                         );
                         let mut over = exceeds_raw;
                         if !over && need_live && gc.ncells >= 64 {
                             let live_work = f64::from(gc.ncells)
-                                * elem_cube_per_cell_masked(
-                                    cd.ndims as usize,
-                                    &cd.dim_kind,
-                                    proj_mask,
-                                    has_dist,
-                                )
+                                * elem_cube_per_cell_masked(cd.ndims as usize, &cd.dim_kind, proj_mask, has_dist)
                                 + live_probe;
                             over = live_work >= budget;
                         }
@@ -484,15 +429,7 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
                 }
                 {
                     let (mr, or, rr) = (&*m, &*o, &*rec);
-                    let (
-                        has_rej,
-                        rej_part_nbytes,
-                        rej_work,
-                        rej_all_blocks,
-                        rej_time_frac,
-                        rej_cube,
-                        derived_gen,
-                    ) = {
+                    let (has_rej, rej_part_nbytes, rej_work, rej_all_blocks, rej_time_frac, rej_cube, derived_gen) = {
                         let cer = &*ce;
                         (
                             cer.has_budget_rej,
@@ -522,12 +459,7 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
                     let base_rows = or.nrows();
                     let mf = map_match_frac_impl(m.cast_mut(), ptr::addr_of!((*ce).pb), or, err);
                     return_on_error!(err, Ok(()));
-                    let row_elems = crate::map::contract::map_row_elems_for_cache_rs(
-                        m,
-                        ce.cast_mut(),
-                        rej_cube,
-                        err,
-                    );
+                    let row_elems = crate::map::contract::map_row_elems_for_cache_rs(m, ce.cast_mut(), rej_cube, err);
                     return_on_error!(err, Ok(()));
                     let budget = elem_raw_budget(base_rows, mf, row_elems);
                     rej = map_budget_rec_rejects(

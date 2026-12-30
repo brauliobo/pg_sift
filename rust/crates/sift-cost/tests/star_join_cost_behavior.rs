@@ -10,11 +10,10 @@ use sift_abi::pg::INT8OID;
 use sift_abi::pg::TEXTOID;
 use sift_abi::pg::TIMESTAMPOID;
 use sift_cost::dim_guard::{
-    BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, ConstRangeNonEmptyArgs, MODE_INNER_EQUI,
-    MODE_LEFT_EQUI, MODE_RANGE_SMALL, PG_DATERANGEOID, PG_F_DATE_TIMESTAMP,
-    PG_F_JSONB_BUILD_ARRAY_ANY, PG_FIRST_NORMAL_OID, PG_INT4RANGEOID, PG_TSRANGEOID,
-    bounds_row_non_empty, classify_bound_strat, const_range_non_empty, dim_expr_func_non_null_kind,
-    eq_builtin_oids_ok, guard_effective_fraction, guard_keep_sorted, is_date_ts_cast_func,
+    BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, ConstRangeNonEmptyArgs, MODE_INNER_EQUI, MODE_LEFT_EQUI,
+    MODE_RANGE_SMALL, PG_DATERANGEOID, PG_F_DATE_TIMESTAMP, PG_F_JSONB_BUILD_ARRAY_ANY, PG_FIRST_NORMAL_OID,
+    PG_INT4RANGEOID, PG_TSRANGEOID, bounds_row_non_empty, classify_bound_strat, const_range_non_empty,
+    dim_expr_func_non_null_kind, eq_builtin_oids_ok, guard_effective_fraction, guard_keep_sorted, is_date_ts_cast_func,
     nest_bounds_non_empty, range_ctor_of, strict_clauses_cover, values_query_header_ok,
 };
 use sift_cost::star::dim_cost::STAR_MAX_KEYS;
@@ -108,62 +107,23 @@ fn dim_guard_ranges_bounds_and_clauses() {
 
     assert_eq!(classify_bound_strat(BT_LESS, false), Some((true, false)));
     assert_eq!(classify_bound_strat(BT_LESS, true), Some((false, false)));
-    assert_eq!(
-        classify_bound_strat(BT_GREATER_EQUAL, false),
-        Some((false, true))
-    );
-    assert_eq!(
-        classify_bound_strat(BT_GREATER_EQUAL, true),
-        Some((true, true))
-    );
-    assert_eq!(
-        classify_bound_strat(BT_LESS_EQUAL, false),
-        Some((true, true))
-    );
-    assert_eq!(
-        classify_bound_strat(BT_GREATER, false),
-        Some((false, false))
-    );
+    assert_eq!(classify_bound_strat(BT_GREATER_EQUAL, false), Some((false, true)));
+    assert_eq!(classify_bound_strat(BT_GREATER_EQUAL, true), Some((true, true)));
+    assert_eq!(classify_bound_strat(BT_LESS_EQUAL, false), Some((true, true)));
+    assert_eq!(classify_bound_strat(BT_GREATER, false), Some((false, false)));
     assert_eq!(classify_bound_strat(99, false), None);
 
-    assert!(nest_bounds_non_empty(
-        &[0, 0],
-        &[INT4OID, INT4OID],
-        &[5, 10],
-        &[0b10, 0b11],
-    ));
-    assert!(!nest_bounds_non_empty(
-        &[0, 0],
-        &[INT4OID, INT4OID],
-        &[5, 6],
-        &[0b00, 0b01],
-    ));
+    assert!(nest_bounds_non_empty(&[0, 0], &[INT4OID, INT4OID], &[5, 10], &[0b10, 0b11],));
+    assert!(!nest_bounds_non_empty(&[0, 0], &[INT4OID, INT4OID], &[5, 6], &[0b00, 0b01],));
 
-    assert_eq!(
-        dim_expr_func_non_null_kind(PG_F_DATE_TIMESTAMP, false, 1, 0),
-        2
-    );
-    assert_eq!(
-        dim_expr_func_non_null_kind(PG_F_JSONB_BUILD_ARRAY_ANY, false, 2, 0),
-        1
-    );
-    assert_eq!(
-        dim_expr_func_non_null_kind(PG_F_JSONB_BUILD_ARRAY_ANY, true, 1, 0),
-        0
-    );
+    assert_eq!(dim_expr_func_non_null_kind(PG_F_DATE_TIMESTAMP, false, 1, 0), 2);
+    assert_eq!(dim_expr_func_non_null_kind(PG_F_JSONB_BUILD_ARRAY_ANY, false, 2, 0), 1);
+    assert_eq!(dim_expr_func_non_null_kind(PG_F_JSONB_BUILD_ARRAY_ANY, true, 1, 0), 0);
     assert!(is_date_ts_cast_func(PG_F_DATE_TIMESTAMP, 1));
     assert!(!is_date_ts_cast_func(PG_F_DATE_TIMESTAMP, 2));
 
     assert!(eq_builtin_oids_ok(96, 65, 96, 65, 450, 450, true));
-    assert!(!eq_builtin_oids_ok(
-        PG_FIRST_NORMAL_OID,
-        65,
-        0,
-        0,
-        0,
-        0,
-        false
-    ));
+    assert!(!eq_builtin_oids_ok(PG_FIRST_NORMAL_OID, 65, 0, 0, 0, 0, false));
     assert!(!eq_builtin_oids_ok(96, 65, 96, 65, 450, 450, false));
 
     assert!(strict_clauses_cover(MODE_INNER_EQUI, 2, 0, &[0b01, 0b10]));
@@ -198,18 +158,7 @@ fn star_lazy_chains_tiebreak_and_shared_merge() {
         &[true, true],
         false
     ));
-    assert!(!lazy_try_eligible(
-        MODE_INNER_EQUI,
-        0,
-        1,
-        false,
-        0,
-        0,
-        0,
-        &[STAR_SSC_INT],
-        &[true],
-        false
-    ));
+    assert!(!lazy_try_eligible(MODE_INNER_EQUI, 0, 1, false, 0, 0, 0, &[STAR_SSC_INT], &[true], false));
 
     assert!(lazy_heap_size_ok(1500.0, 4));
     assert!(!lazy_heap_size_ok(100.0, 4));
@@ -217,71 +166,29 @@ fn star_lazy_chains_tiebreak_and_shared_merge() {
     assert!(!lazy_fact_ratio_ok(300.0, 1000.0));
 
     let probed = [
-        LazyChainNode {
-            tag: LPN_NEST_LOOP,
-            flags: LPF_NL_INNER_NO_JQUAL,
-        },
-        LazyChainNode {
-            tag: LPN_MEMOIZE,
-            flags: 0,
-        },
-        LazyChainNode {
-            tag: LPN_LIMIT,
-            flags: LPF_LIMIT_ONE,
-        },
-        LazyChainNode {
-            tag: LPN_SORT,
-            flags: 0,
-        },
-        LazyChainNode {
-            tag: LPN_INDEX_ONLY_SCAN,
-            flags: 0,
-        },
+        LazyChainNode { tag: LPN_NEST_LOOP, flags: LPF_NL_INNER_NO_JQUAL },
+        LazyChainNode { tag: LPN_MEMOIZE, flags: 0 },
+        LazyChainNode { tag: LPN_LIMIT, flags: LPF_LIMIT_ONE },
+        LazyChainNode { tag: LPN_SORT, flags: 0 },
+        LazyChainNode { tag: LPN_INDEX_ONLY_SCAN, flags: 0 },
     ];
     let pp = classify_probed_chain(&probed).expect("valid probed chain");
-    assert_eq!(
-        (pp.join_idx, pp.limit_idx, pp.sort_idx, pp.scan_idx),
-        (0, 2, 3, 4)
-    );
+    assert_eq!((pp.join_idx, pp.limit_idx, pp.sort_idx, pp.scan_idx), (0, 2, 3, 4));
 
     let bad_probed = [
-        LazyChainNode {
-            tag: LPN_NEST_LOOP,
-            flags: LPF_HAS_QUAL | LPF_NL_INNER_NO_JQUAL,
-        },
-        LazyChainNode {
-            tag: LPN_INDEX_SCAN,
-            flags: 0,
-        },
+        LazyChainNode { tag: LPN_NEST_LOOP, flags: LPF_HAS_QUAL | LPF_NL_INNER_NO_JQUAL },
+        LazyChainNode { tag: LPN_INDEX_SCAN, flags: 0 },
     ];
     assert!(classify_probed_chain(&bad_probed).is_none());
 
     let unprobed = [
-        LazyChainNode {
-            tag: LPN_UNIQUE,
-            flags: 0,
-        },
-        LazyChainNode {
-            tag: LPN_RESULT,
-            flags: 0,
-        },
-        LazyChainNode {
-            tag: LPN_SEQ_SCAN,
-            flags: 0,
-        },
+        LazyChainNode { tag: LPN_UNIQUE, flags: 0 },
+        LazyChainNode { tag: LPN_RESULT, flags: 0 },
+        LazyChainNode { tag: LPN_SEQ_SCAN, flags: 0 },
     ];
     let up = classify_unprobed_chain(&unprobed, false).expect("valid unprobed chain");
     assert_eq!((up.uniq_idx, up.sort_idx, up.scan_idx), (0, -1, 2));
-    assert!(
-        classify_unprobed_chain(
-            &[LazyChainNode {
-                tag: LPN_RESULT,
-                flags: LPF_RES_CONST_QUAL
-            }],
-            true
-        )
-        .is_none()
-    );
+    assert!(classify_unprobed_chain(&[LazyChainNode { tag: LPN_RESULT, flags: LPF_RES_CONST_QUAL }], true).is_none());
 
     assert_eq!(
         index_matches_tiebreak(
@@ -300,19 +207,7 @@ fn star_lazy_chains_tiebreak_and_shared_merge() {
         SCAN_DIR_FORWARD
     );
     assert_eq!(
-        index_matches_tiebreak(
-            2,
-            0,
-            1,
-            1,
-            &[4],
-            &[0],
-            &[0],
-            &[BT_GREATER],
-            &[4],
-            &[0],
-            &[true]
-        ),
+        index_matches_tiebreak(2, 0, 1, 1, &[4], &[0], &[0], &[BT_GREATER], &[4], &[0], &[true]),
         SCAN_DIR_BACKWARD
     );
 
@@ -321,15 +216,7 @@ fn star_lazy_chains_tiebreak_and_shared_merge() {
 
     let mut c2k = [0u8; STAR_MAX_KEYS];
     assert_eq!(
-        lazy_col_to_key_and_range_ok(
-            SCAN_DIR_FORWARD,
-            1,
-            2,
-            &[3, 2],
-            &[STAR_SSC_INT, STAR_SSC_STR],
-            0,
-            &mut c2k
-        ),
+        lazy_col_to_key_and_range_ok(SCAN_DIR_FORWARD, 1, 2, &[3, 2], &[STAR_SSC_INT, STAR_SSC_STR], 0, &mut c2k),
         (true, 0)
     );
     assert_eq!((c2k[0], c2k[1]), (1, 0));
@@ -349,22 +236,12 @@ fn star_lazy_chains_tiebreak_and_shared_merge() {
     assert!(!lazy_spec_equal(&spec_a, &spec_b, true, true));
     assert!(lazy_same_pay(2, 1, 7, 3, 2, 7));
 
-    let merged =
-        lazy_shared_merge_pay(&[4, 5], &[0, 2], &[5, 9, 9], &[2, 0, 0]).expect("payload merge");
+    let merged = lazy_shared_merge_pay(&[4, 5], &[0, 2], &[5, 9, 9], &[2, 0, 0]).expect("payload merge");
     assert_eq!(merged.new_npay, 3);
     assert_eq!(merged.nadd, 1);
-    assert_eq!(
-        (merged.pay_map[0], merged.pay_map[1], merged.pay_map[2]),
-        (1, 2, 2)
-    );
+    assert_eq!((merged.pay_map[0], merged.pay_map[1], merged.pay_map[2]), (1, 2, 2));
     assert_eq!(merged.pay_mask, 0b110);
     assert_eq!(lazy_shared_init_meta(3, 1024), (0b111, 65_536));
-    assert_eq!(
-        lazy_pick_fallback_decision(true, true, SCAN_DIR_BACKWARD),
-        (true, true, true, SCAN_DIR_BACKWARD)
-    );
-    assert_eq!(
-        lazy_pick_fallback_decision(true, true, SCAN_DIR_NONE),
-        (false, false, false, SCAN_DIR_NONE)
-    );
+    assert_eq!(lazy_pick_fallback_decision(true, true, SCAN_DIR_BACKWARD), (true, true, true, SCAN_DIR_BACKWARD));
+    assert_eq!(lazy_pick_fallback_decision(true, true, SCAN_DIR_NONE), (false, false, false, SCAN_DIR_NONE));
 }

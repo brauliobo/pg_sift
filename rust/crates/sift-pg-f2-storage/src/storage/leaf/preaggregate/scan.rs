@@ -1,11 +1,10 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    F2Scan, GranuleFilter, KeyBatch, PartBind, PartPreds, SiftAggPreagg, SiftAggSpec,
-    SiftAggStarRun, SiftColDeltaGranMap, SiftColPred, SiftColPrune, SiftColSchema, SiftColValue,
-    SiftDynPred, SiftF2GranOffer, SiftF2Pull, SiftF2RowWin, SiftGranuleHeader, SiftGranuleView,
-    SiftLazyGranule, SiftPart, SiftPinReplayGranule, SiftPreaggCubeDesc, SiftPreaggFcols,
-    SiftPreaggGran, SiftPreaggGroupHdr, SiftPreaggMeasure, SiftPreaggQual, SiftPreaggSoaGran,
-    SiftPred, SiftPredSet, SiftTwoExtPlan, SiftVariantExcSummary, SiftVec, TwoPreaggCtx, TwoStarIn,
+    F2Scan, GranuleFilter, KeyBatch, PartBind, PartPreds, SiftAggPreagg, SiftAggSpec, SiftAggStarRun,
+    SiftColDeltaGranMap, SiftColPred, SiftColPrune, SiftColSchema, SiftColValue, SiftDynPred, SiftF2GranOffer,
+    SiftF2Pull, SiftF2RowWin, SiftGranuleHeader, SiftGranuleView, SiftLazyGranule, SiftPart, SiftPinReplayGranule,
+    SiftPreaggCubeDesc, SiftPreaggFcols, SiftPreaggGran, SiftPreaggGroupHdr, SiftPreaggMeasure, SiftPreaggQual,
+    SiftPreaggSoaGran, SiftPred, SiftPredSet, SiftTwoExtPlan, SiftVariantExcSummary, SiftVec, TwoPreaggCtx, TwoStarIn,
     UnRun,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};

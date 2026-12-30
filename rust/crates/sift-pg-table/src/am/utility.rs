@@ -1,11 +1,11 @@
 use crate::am::util::{
-    rebind_one_leaf, rebind_read_leaf, refresh_deferred_one_leaf, reindex_xid_ready_leaf,
-    val_alloc_leaf, val_arm_leaf, val_run_scan_leaf, wake_built_index_leaf,
+    rebind_one_leaf, rebind_read_leaf, refresh_deferred_one_leaf, reindex_xid_ready_leaf, val_alloc_leaf, val_arm_leaf,
+    val_run_scan_leaf, wake_built_index_leaf,
 };
 use crate::common::{XACT_EVENT_PRE_COMMIT, loc_eq, tbl_pg_val, tbl_pg_void};
 use crate::f2::leaf::{
-    GetTopTransactionIdIfAny, Q_UTIL_REINDEX_CB, Q_UTIL_VAL_NOTE, sift_db_has_extension,
-    sift_maint_here_available, tbl_q,
+    GetTopTransactionIdIfAny, Q_UTIL_REINDEX_CB, Q_UTIL_VAL_NOTE, sift_db_has_extension, sift_maint_here_available,
+    tbl_q,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -116,14 +116,7 @@ pub unsafe fn sift_rs_util_defer_end(dst: *mut u32, cap: c_int) -> c_int {
     })
 }
 pub fn defer_derived_drain() -> Vec<u32> {
-    UTIL.with(|cell| {
-        cell.borrow_mut()
-            .deferred
-            .finish()
-            .into_iter()
-            .map(|id| id.0)
-            .collect()
-    })
+    UTIL.with(|cell| cell.borrow_mut().deferred.finish().into_iter().map(|id| id.0).collect())
 }
 /* ---- Concurrent validation build registry ---- */
 pub unsafe fn sift_rs_util_val_remember(
@@ -213,25 +206,14 @@ pub fn refresh_deferred_derived(indexes: &[u32]) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe extern "C" fn rebind_push_cb(
-    arg: *mut c_void,
-    relid: u32,
-    table: u32,
-    nsp: u32,
-    name: *const u8,
-) {
+unsafe extern "C" fn rebind_push_cb(arg: *mut c_void, relid: u32, table: u32, nsp: u32, name: *const u8) {
     unsafe {
         let mut nm = [0u8; 64];
         if !name.is_null() {
             sift_pg_base::guard::copy_opt(name, nm.as_mut_ptr(), 64);
         }
         let out = &mut *(arg.cast::<Vec<RebuiltIndex>>());
-        out.push(RebuiltIndex {
-            relid,
-            table,
-            nsp,
-            name: nm,
-        });
+        out.push(RebuiltIndex { relid, table, nsp, name: nm });
     }
 }
 pub fn rebind_read(concurrent: bool) -> Result<Vec<RebuiltIndex>, SiftError> {
@@ -282,17 +264,11 @@ pub unsafe extern "C" fn sift_tbl_wake_reindexed_cb(event: c_int) {
     };
 }
 type ValKey = (*mut c_void, u32, u32, RelFileLocator, RelFileLocator);
-unsafe fn fetch_val_key(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-) -> Option<ValKey> {
+unsafe fn fetch_val_key(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) -> Option<ValKey> {
     let (key, valid) = unsafe { validation_key(heap, index) };
     valid.then_some(key)
 }
-unsafe fn validation_key(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-) -> (ValKey, bool) {
+unsafe fn validation_key(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) -> (ValKey, bool) {
     use crate::types::rd_at;
     use sift_pg_base::sys::pg_layout;
     unsafe extern "C" {
@@ -308,13 +284,7 @@ unsafe fn validation_key(
         };
         let am: *const c_void = rd_at(heap, l.relation_am);
         (
-            (
-                ActivePortal,
-                rd_at(heap, l.relation_id),
-                rd_at(index, l.relation_id),
-                locator(heap),
-                locator(index),
-            ),
+            (ActivePortal, rd_at(heap, l.relation_id), rd_at(index, l.relation_id), locator(heap), locator(index)),
             !ActivePortal.is_null() && am == GetHeapamTableAmRoutine(),
         )
     }

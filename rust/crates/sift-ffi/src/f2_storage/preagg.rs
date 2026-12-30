@@ -45,8 +45,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_preagg_cube_declared: crate::f2::preagg::decl::sift_preagg_cube_declared,
     sift_preagg_decl_dim: crate::f2::preagg::decl::sift_preagg_decl_dim,
     sift_preagg_decl_distinct: crate::f2::preagg::decl::sift_preagg_decl_distinct,
-    sift_derived_progress_carried:
-        crate::f2::preagg::derived::budget::sift_derived_progress_carried,
+    sift_derived_progress_carried: crate::f2::preagg::derived::budget::sift_derived_progress_carried,
     sift_drop_add_tally: crate::f2::preagg::derived::check::sift_drop_add_tally,
     sift_drop_flag_parts: crate::f2::preagg::derived::check::sift_drop_flag_parts,
     sift_drop_newest_xid: crate::f2::preagg::derived::check::sift_drop_newest_xid,
@@ -65,83 +64,64 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_preagg_distinct_unpack: crate::f2::preagg::distinct::sift_preagg_distinct_unpack,
     sift_preagg_distinct_remap: crate::f2::preagg::distinct_write::sift_preagg_distinct_remap,
     sift_pag_plan_derived: |rows, dicts, plan, fk, month, nout, raw, row_card| unsafe {
-        crate::f2::preagg::elem_map::sift_pag_plan_derived(
-            crate::f2::preagg::elem_map::SiftPagPlanDerivedArgs {
-                rows,
-                dicts,
-                plan,
-                fk,
-                month,
-                nout,
-                raw,
-                row_card,
-            },
-        )
+        crate::f2::preagg::elem_map::sift_pag_plan_derived(crate::f2::preagg::elem_map::SiftPagPlanDerivedArgs {
+            rows,
+            dicts,
+            plan,
+            fk,
+            month,
+            nout,
+            raw,
+            row_card,
+        })
     },
     pg_memctx_switch: crate::f2::preagg::part::pg_memctx_switch,
     sift_derived_cache_close: crate::f2::preagg::lookup::cache::sift_derived_cache_close,
     sift_derived_cache_entity: crate::f2::preagg::lookup::cache::sift_derived_cache_entity,
-    sift_derived_cache_prefetch_entities:
-        crate::f2::preagg::lookup::cache::sift_derived_cache_prefetch_entities,
+    sift_derived_cache_prefetch_entities: crate::f2::preagg::lookup::cache::sift_derived_cache_prefetch_entities,
     sift_gran_deps_add_fk: crate::f2::preagg::lookup::deps::sift_gran_deps_add_fk,
     sift_gran_deps_add_map: crate::f2::preagg::lookup::deps::sift_gran_deps_add_map,
     sift_gran_deps_finish: crate::f2::preagg::lookup::deps::sift_gran_deps_finish,
     sift_lookup_spec_sig: crate::f2::preagg::lookup::deps::sift_lookup_spec_sig,
     sift_map_key_hash: crate::f2::preagg::lookup::deps::sift_map_key_hash,
-    sift_deps_sec_validate_header:
-        crate::f2::preagg::lookup::deps_sec::sift_deps_sec_validate_header,
+    sift_deps_sec_validate_header: crate::f2::preagg::lookup::deps_sec::sift_deps_sec_validate_header,
     sift_derived_list_dirty_view: crate::f2::preagg::lookup::orch::sift_derived_list_dirty_view,
     sift_derived_list_mvcc_ok: crate::f2::preagg::lookup::orch::sift_derived_list_mvcc_ok,
     sift_derived_list_prepare: crate::f2::preagg::lookup::orch::sift_derived_list_prepare,
     sift_derived_list_unlock: crate::f2::preagg::lookup::orch::sift_derived_list_unlock,
     sift_derived_list_view_end: crate::f2::preagg::lookup::orch::sift_derived_list_view_end,
-    sift_host_lookup_base_part_pruned:
-        crate::f2::preagg::lookup::orch::sift_host_lookup_base_part_pruned,
+    sift_host_lookup_base_part_pruned: crate::f2::preagg::lookup::orch::sift_host_lookup_base_part_pruned,
     sift_host_lookup_begin_open: crate::f2::preagg::lookup::orch::sift_host_lookup_begin_open,
     sift_host_lookup_cache_meta: crate::f2::preagg::lookup::orch::sift_host_lookup_cache_meta,
-    sift_host_lookup_cache_reset_scratch:
-        crate::f2::preagg::lookup::orch::sift_host_lookup_cache_reset_scratch,
-    sift_host_lookup_schema_date_col:
-        crate::f2::preagg::lookup::orch::sift_host_lookup_schema_date_col,
+    sift_host_lookup_cache_reset_scratch: crate::f2::preagg::lookup::orch::sift_host_lookup_cache_reset_scratch,
+    sift_host_lookup_schema_date_col: crate::f2::preagg::lookup::orch::sift_host_lookup_schema_date_col,
     sift_host_lookup_spec_cache: crate::f2::preagg::lookup::orch::sift_host_lookup_spec_cache,
-    sift_host_lookup_spec_dirty_view:
-        crate::f2::preagg::lookup::orch::sift_host_lookup_spec_dirty_view,
+    sift_host_lookup_spec_dirty_view: crate::f2::preagg::lookup::orch::sift_host_lookup_spec_dirty_view,
     sift_lookup_deps_note_written: crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written,
-    sift_lookup_granule_current_rdep:
-        crate::f2::preagg::lookup::rdep::sift_lookup_granule_current_rdep,
-    sift_lookup_rdep_dirty_granules:
-        crate::f2::preagg::lookup::rdep::sift_lookup_rdep_dirty_granules,
+    sift_lookup_granule_current_rdep: crate::f2::preagg::lookup::rdep::sift_lookup_granule_current_rdep,
+    sift_lookup_rdep_dirty_granules: crate::f2::preagg::lookup::rdep::sift_lookup_rdep_dirty_granules,
     sift_derived_list_close: crate::f2::preagg::lookup::read_api::sift_derived_list_close,
-    sift_derived_list_granule_dependent:
-        crate::f2::preagg::lookup::read_api::sift_derived_list_granule_dependent,
+    sift_derived_list_granule_dependent: crate::f2::preagg::lookup::read_api::sift_derived_list_granule_dependent,
     sift_derived_list_load_deps: crate::f2::preagg::lookup::read_api::sift_derived_list_load_deps,
-    sift_derived_list_matches_view:
-        crate::f2::preagg::lookup::read_api::sift_derived_list_matches_view,
+    sift_derived_list_matches_view: crate::f2::preagg::lookup::read_api::sift_derived_list_matches_view,
     sift_derived_list_open: crate::f2::preagg::lookup::read_api::sift_derived_list_open,
     sift_derived_list_open_plan: crate::f2::preagg::lookup::read_api::sift_derived_list_open_plan,
     sift_derived_list_raw_cube: crate::f2::preagg::lookup::read_api::sift_derived_list_raw_cube,
     sift_derived_list_refs_match: crate::f2::preagg::lookup::read_api::sift_derived_list_refs_match,
-    sift_lookup_route_validate_header:
-        crate::f2::preagg::lookup::route::sift_lookup_route_validate_header,
+    sift_lookup_route_validate_header: crate::f2::preagg::lookup::route::sift_lookup_route_validate_header,
     sift_plan_budget_charge: crate::f2::preagg::lookup::route::sift_plan_budget_charge,
     sift_derived_base_has_derived: |a0| unsafe {
         crate::f2::preagg::pdl::derived_am::sift_derived_base_has_derived(a0.cast())
     },
-    sift_derived_request_for_base:
-        crate::f2::preagg::pdl::derived_am::sift_derived_request_for_base,
+    sift_derived_request_for_base: crate::f2::preagg::pdl::derived_am::sift_derived_request_for_base,
     sift_derived_base_oid: crate::f2::preagg::pdl::derived_bind::sift_derived_base_oid,
-    sift_derived_has_preagg: |a0| unsafe {
-        crate::f2::preagg::pdl::derived_bind::sift_derived_has_preagg(a0.cast())
-    },
+    sift_derived_has_preagg: |a0| unsafe { crate::f2::preagg::pdl::derived_bind::sift_derived_has_preagg(a0.cast()) },
     sift_host_derived_corrupt: crate::f2::preagg::pdl::lookup::sift_host_lookup_corrupt,
-    sift_host_derived_seg_corrupt:
-        crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt,
+    sift_host_derived_seg_corrupt: crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt,
     sift_derived_list_decode: crate::f2::preagg::pdl::lookup::sift_derived_list_decode,
     sift_host_lookup_seg_corrupt: crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt,
-    sift_host_lookup_unavailable_cache:
-        crate::f2::preagg::pdl::lookup::sift_host_lookup_unavailable_cache,
-    sift_derived_cache_prefetch_fks:
-        crate::f2::preagg::pdl::lookup::sift_derived_cache_prefetch_fks,
+    sift_host_lookup_unavailable_cache: crate::f2::preagg::pdl::lookup::sift_host_lookup_unavailable_cache,
+    sift_derived_cache_prefetch_fks: crate::f2::preagg::pdl::lookup::sift_derived_cache_prefetch_fks,
     sift_derived_str_hash: crate::f2::preagg::pdl::lookup::sift_derived_str_hash,
     sift_host_lookup_begin_for_index: |index,
                                        ncols,
@@ -175,12 +155,10 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_r3_chunk_ctx: crate::f2::preagg::pdl::preagg::sift_r3_chunk_ctx,
     sift_r3_memctx_delete: crate::f2::preagg::pdl::preagg::sift_r3_memctx_delete,
     sift_r3_memctx_switch: crate::f2::preagg::pdl::preagg::sift_r3_memctx_switch,
-    sift_derived_list_stamps_current:
-        crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current,
+    sift_derived_list_stamps_current: crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current,
     sift_preagg_index_granularity: crate::f2::preagg::pdl::preagg::sift_preagg_index_granularity,
     #[cfg(feature = "testing")]
-    sift_test_lookup_reverse_cubes:
-        crate::f2::preagg::pdl::test_sql::sift_test_lookup_reverse_cubes,
+    sift_test_lookup_reverse_cubes: crate::f2::preagg::pdl::test_sql::sift_test_lookup_reverse_cubes,
     sift_preagg_basic_plan: crate::f2::preagg::plan::sift_preagg_basic_plan,
     sift_preagg_v2_plan: crate::f2::preagg::plan::sift_preagg_v2_plan,
     sift_proj_columns_of_store: crate::f2::preagg::proj_build::sift_proj_columns_of_store,
@@ -190,17 +168,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_preagg_soa_gran_pack: crate::f2::preagg::soa_pack::sift_preagg_soa_gran_pack,
     sift_preagg_soa_should_use: crate::f2::preagg::soa_pack::sift_preagg_soa_should_use,
     sift_preagg_v2_assemble: crate::f2::preagg::soa_pack::sift_preagg_v2_assemble,
-    sift_preagg_v2_assemble_packed: |ncubes,
-                                     cube,
-                                     sketches,
-                                     ng,
-                                     flags,
-                                     use_soa,
-                                     wdir,
-                                     packed,
-                                     nulls,
-                                     dist,
-                                     len| unsafe {
+    sift_preagg_v2_assemble_packed: |ncubes, cube, sketches, ng, flags, use_soa, wdir, packed, nulls, dist, len| unsafe {
         crate::f2::preagg::soa_pack::sift_preagg_v2_assemble_packed(
             crate::f2::preagg::soa_pack::SiftPreaggV2AssemblePackedArgs {
                 ncubes,
@@ -222,8 +190,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     #[cfg(feature = "testing")]
     record_soa_decode_phase: crate::f2::preagg::soa_read::record_soa_decode_phase,
     sift_preagg_soa_gran_unpack_into: crate::f2::preagg::soa_read::sift_preagg_soa_gran_unpack_into,
-    sift_preagg_soa_gran_unpack_projected:
-        crate::f2::preagg::soa_read::sift_preagg_soa_gran_unpack_projected,
+    sift_preagg_soa_gran_unpack_projected: crate::f2::preagg::soa_read::sift_preagg_soa_gran_unpack_projected,
     sift_preagg_copy_sketches: crate::f2::preagg::v2_join::sift_preagg_copy_sketches,
     sift_preagg_same_cube: crate::f2::preagg::v2_join::sift_preagg_same_cube,
     sift_preagg_v2_bytes_fit: crate::f2::preagg::v2_join::sift_preagg_v2_bytes_fit,

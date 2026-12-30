@@ -1,10 +1,9 @@
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
 pub(crate) use crate::crt::host::par::{
-    sift_par_host_aux_workers, sift_par_host_check_interrupts, sift_par_host_colz_fini,
-    sift_par_host_colz_init, sift_par_host_lease_clear, sift_par_host_lease_get,
-    sift_par_host_max_parallel_workers, sift_par_host_max_per_gather, sift_par_host_my_procno,
-    sift_par_host_parallel_scan_on, sift_par_host_register_exit, sift_par_host_should_cancel,
-    sift_par_host_sigmask_pop, sift_par_host_sigmask_push, sift_par_host_usable,
+    sift_par_host_aux_workers, sift_par_host_check_interrupts, sift_par_host_colz_fini, sift_par_host_colz_init,
+    sift_par_host_lease_clear, sift_par_host_lease_get, sift_par_host_max_parallel_workers,
+    sift_par_host_max_per_gather, sift_par_host_my_procno, sift_par_host_parallel_scan_on, sift_par_host_register_exit,
+    sift_par_host_should_cancel, sift_par_host_sigmask_pop, sift_par_host_sigmask_push, sift_par_host_usable,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -55,11 +54,7 @@ struct PoolInner {
 impl PoolInner {
     const fn new() -> Self {
         Self {
-            workers: [WorkerSlot {
-                spawned: false,
-                retiring: false,
-                counted_live: false,
-            }; SIFT_PAR_MAX_THREADS - 1],
+            workers: [WorkerSlot { spawned: false, retiring: false, counted_live: false }; SIFT_PAR_MAX_THREADS - 1],
             live: 0,
             leased: 0,
             lease_shard: 0,
@@ -108,8 +103,7 @@ fn pool() -> &'static PoolState {
             return &*p;
         }
         let fresh = Box::into_raw(Box::new(PoolState::new()));
-        match POOL_PTR.compare_exchange(ptr::null_mut(), fresh, Ordering::AcqRel, Ordering::Acquire)
-        {
+        match POOL_PTR.compare_exchange(ptr::null_mut(), fresh, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => &*fresh,
             Err(existing) => {
                 sift_pg_base::guard::drop_raw_box(fresh);
@@ -165,9 +159,7 @@ fn lease_take(want: i32) -> (i32, i32) {
         let busy_after = lease_total_busy(&*l);
         if busy_after as i32 > mpw {
             let excess = got.min(busy_after as i32 - mpw);
-            lease.shard[sh]
-                .busy
-                .fetch_sub(excess as u32, Ordering::SeqCst);
+            lease.shard[sh].busy.fetch_sub(excess as u32, Ordering::SeqCst);
             got -= excess;
         }
         (got, sh as i32)
@@ -177,9 +169,7 @@ fn lease_give(sh: i32, n: i32) {
     let l = pool().lease_ptr.load(Ordering::Acquire);
     if n > 0 && !l.is_null() {
         let idx = ((sh as u32) & ((PAR_LEASE_SHARDS as u32) - 1)) as usize;
-        unsafe { &*l }.shard[idx]
-            .busy
-            .fetch_sub(n as u32, Ordering::SeqCst);
+        unsafe { &*l }.shard[idx].busy.fetch_sub(n as u32, Ordering::SeqCst);
     }
 }
 fn live_thread_reserve() -> bool {
@@ -195,12 +185,7 @@ fn live_thread_reserve() -> bool {
             lease.reap_epoch.fetch_add(1, Ordering::AcqRel);
             return false;
         }
-        match lease.live_threads.compare_exchange_weak(
-            cur,
-            cur + 1,
-            Ordering::AcqRel,
-            Ordering::Relaxed,
-        ) {
+        match lease.live_threads.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Relaxed) {
             Ok(_) => return true,
             Err(actual) => cur = actual,
         }
@@ -235,18 +220,12 @@ fn worker_main(slot_idx: usize) {
         let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             let l = p.lease_ptr.load(Ordering::Acquire);
-            let reap_seen = if !l.is_null() {
-                (&*l).reap_epoch.load(Ordering::Relaxed)
-            } else {
-                0
-            };
+            let reap_seen = if !l.is_null() { (&*l).reap_epoch.load(Ordering::Relaxed) } else { 0 };
             let wait_sec = effective_idle_seconds(guard.idle_seconds);
             let deadline = Instant::now() + Duration::from_secs(wait_sec.max(0) as u64);
             let mut timed_out = false;
             while !guard.shutdown
-                && !(p.busy_flag.load(Ordering::Acquire)
-                    && guard.epoch != seen
-                    && id < guard.active_n)
+                && !(p.busy_flag.load(Ordering::Acquire) && guard.epoch != seen && id < guard.active_n)
                 && !timed_out
             {
                 let cur_l = p.lease_ptr.load(Ordering::Acquire);
@@ -260,19 +239,13 @@ fn worker_main(slot_idx: usize) {
                     break;
                 }
                 let rem = deadline.saturating_duration_since(now);
-                let (g, wait_res) = p.cv_work[slot_idx]
-                    .wait_timeout(guard, rem)
-                    .unwrap_or_else(|e| e.into_inner());
+                let (g, wait_res) = p.cv_work[slot_idx].wait_timeout(guard, rem).unwrap_or_else(|e| e.into_inner());
                 guard = g;
                 if wait_res.timed_out() {
                     timed_out = true;
                 }
             }
-            if guard.shutdown
-                || !(p.busy_flag.load(Ordering::Acquire)
-                    && guard.epoch != seen
-                    && id < guard.active_n)
-            {
+            if guard.shutdown || !(p.busy_flag.load(Ordering::Acquire) && guard.epoch != seen && id < guard.active_n) {
                 break;
             }
             seen = guard.epoch;
@@ -306,10 +279,7 @@ fn worker_main(slot_idx: usize) {
 fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
     unsafe {
         let target = (helpers.max(0) as usize).min(SIFT_PAR_MAX_THREADS - 1);
-        let mut n = guard.workers[..target]
-            .iter()
-            .take_while(|w| w.spawned && !w.retiring)
-            .count();
+        let mut n = guard.workers[..target].iter().take_while(|w| w.spawned && !w.retiring).count();
         if n == target || guard.workers[n].retiring {
             return n as i32;
         }
@@ -330,9 +300,7 @@ fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
                     break;
                 }
                 guard.workers[idx].counted_live = true;
-                let res = std::thread::Builder::new()
-                    .stack_size(POOL_STACK_BYTES)
-                    .spawn(move || worker_main(idx));
+                let res = std::thread::Builder::new().stack_size(POOL_STACK_BYTES).spawn(move || worker_main(idx));
                 if res.is_err() {
                     guard.workers[idx].counted_live = false;
                     live_thread_release();
@@ -425,10 +393,7 @@ pub extern "C" fn sift_par_pool_usable() -> bool {
 pub extern "C" fn sift_par_pool_threads() -> c_int {
     let p = pool();
     {
-        if !sift_par_pool_usable()
-            || p.busy_flag.load(Ordering::Acquire)
-            || !sift_par_host_parallel_scan_on()
-        {
+        if !sift_par_pool_usable() || p.busy_flag.load(Ordering::Acquire) || !sift_par_host_parallel_scan_on() {
             return 1;
         }
         let mpw = sift_par_host_max_parallel_workers();
@@ -461,11 +426,7 @@ pub unsafe extern "C" fn sift_par_pool_start(
     }
     let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
     guard.lease_shard = sh;
-    let leased = if helpers > 0 {
-        pool_create_locked(&mut guard, helpers)
-    } else {
-        0
-    };
+    let leased = if helpers > 0 { pool_create_locked(&mut guard, helpers) } else { 0 };
     guard.leased = leased;
     lease_give(sh, helpers - leased);
     guard.fn_ptr = Some(fn_ptr);
@@ -531,12 +492,7 @@ pub(crate) fn sift_rs_test_par_pool_idle() -> bool {
             break;
         }
         unsafe {
-            sift_par_pool_start(
-                2,
-                idle_job,
-                idle_stop,
-                ((&jobs as *const AtomicU32) as *mut u8).cast(),
-            );
+            sift_par_pool_start(2, idle_job, idle_stop, ((&jobs as *const AtomicU32) as *mut u8).cast());
         }
         let _ = pool_wait_impl(false, ptr::null_mut());
         let deadline = Instant::now() + Duration::from_secs(1);
@@ -547,10 +503,7 @@ pub(crate) fn sift_rs_test_par_pool_idle() -> bool {
                 break;
             }
             let rem = deadline.saturating_duration_since(now);
-            let (g, res) = p
-                .cv_done
-                .wait_timeout(guard, rem)
-                .unwrap_or_else(|e| e.into_inner());
+            let (g, res) = p.cv_done.wait_timeout(guard, rem).unwrap_or_else(|e| e.into_inner());
             guard = g;
             if res.timed_out() {
                 break;

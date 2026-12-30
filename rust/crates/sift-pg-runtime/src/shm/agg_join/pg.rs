@@ -6,9 +6,7 @@ use sift_host::SiftError;
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
 use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::{
-    bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64,
-};
+use sift_pg_agg_plan::plan::join::pg::{bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64};
 use sift_pg_agg_plan::plan::join::push;
 use sift_planner::join::order_plan::join_side_whole;
 fn bt_commute(s: i32) -> i32 {
@@ -38,11 +36,8 @@ fn image_key_type(t: u32) -> Result<bool, SiftError> {
         let len = info.0 as i64 as i16;
         let byval = info.1 != 0;
         let coll = info.3 as u32;
-        let ok = if len <= 0 || byval || coll != 0 {
-            false
-        } else {
-            join_host::complex::equal_image(u64::from(t))? != 0
-        };
+        let ok =
+            if len <= 0 || byval || coll != 0 { false } else { join_host::complex::equal_image(u64::from(t))? != 0 };
         IMAGE_KEY_CACHE.with_borrow_mut(|tbl| tbl[slot] = (t, if ok { 2 } else { 1 }));
         return Ok(ok);
     }
@@ -69,10 +64,8 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             1 => return join_host::complex::window(p_u64(a), c as u64),
             3 => out[0] = sift_pg_sys::pg_list_len(a as *const _) as u64,
             4 => {
-                out[0] = u64_p(
-                    sift_pg_sys::pg_list_nth_ptr::<c_void>(a as *const _, c as usize)
-                        .unwrap_or(ptr::null_mut()),
-                )
+                out[0] =
+                    u64_p(sift_pg_sys::pg_list_nth_ptr::<c_void>(a as *const _, c as usize).unwrap_or(ptr::null_mut()))
             }
             5 => {
                 out[0] = sift_pg_sys::pg_list_nth_cell(a as *const _, c as usize)
@@ -161,9 +154,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                         | (u64::from(!sh.test_dims.is_null()) << 7)
                         | (u64::from(pe) << 8)
                         | (u64::from(elem_id) << 32);
-                    out[1] = u64::from(sh.nd as u16)
-                        | (u64::from(sh.nmain as u16) << 16)
-                        | (u64::from(fact_id) << 32);
+                    out[1] = u64::from(sh.nd as u16) | (u64::from(sh.nmain as u16) << 16) | (u64::from(fact_id) << 32);
                     out[2] = u64_p(sh.fact);
                     out[3] = u64_p(sh.elem);
                 } else {
@@ -210,16 +201,11 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 }
             }
             33 => {
-                out[0] = sift_pg_agg_plan::plan::join::plan::join_role(p_u64(a), p_u64(b))? as i64
-                    as u64;
+                out[0] = sift_pg_agg_plan::plan::join::plan::join_role(p_u64(a), p_u64(b))? as i64 as u64;
             }
             34 => {
                 out[0] = if a != 0 {
-                    join_host::ext::planned_expr_may_raise_after(
-                        p_u64(a),
-                        p_u64(b),
-                        ptr::null_mut(),
-                    )?
+                    join_host::ext::planned_expr_may_raise_after(p_u64(a), p_u64(b), ptr::null_mut())?
                 } else {
                     join_host::ext::node_may_raise(p_u64(b))?
                 };
@@ -268,11 +254,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             51 => {
                 let pq = join_host::ext::tail::join_fact_probe_quals(a, b)?;
                 let dim_ptr = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
-                out[0] = join_host::ext::tail::join_dim_raises(
-                    a,
-                    crate::ffi_ptr(ptr::from_ref(dim_ptr)),
-                    pq,
-                )?;
+                out[0] = join_host::ext::tail::join_dim_raises(a, crate::ffi_ptr(ptr::from_ref(dim_ptr)), pq)?;
             }
             53 => out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 0, &[])?[0],
             54 => {
@@ -328,11 +310,9 @@ pub(crate) fn handle_shared_ext(
             let ec = join_host::structs::equivalence(a.cast())?;
             if b.is_null() {
                 let mut n = 0u64;
-                for em in unsafe {
-                    sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
-                        p_u64::<sift_abi::PgList>(ec[1]).cast(),
-                    )
-                } {
+                for em in
+                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(p_u64::<sift_abi::PgList>(ec[1]).cast()) }
+                {
                     if join_host::structs::member(em.cast())?[1] == 0 {
                         n += 1;
                     }
@@ -345,9 +325,7 @@ pub(crate) fn handle_shared_ext(
         }
         101 => match ctx {
             JoinExtCtx::ForClauseC { fn_ptr, arg } => {
-                out[0] = u64_p(
-                    join_host::ext::tail::callback(p_u64(fn_ptr), a.cast(), 0, &[p_u64(arg)])?[0],
-                );
+                out[0] = u64_p(join_host::ext::tail::callback(p_u64(fn_ptr), a.cast(), 0, &[p_u64(arg)])?[0]);
             }
             JoinExtCtx::ForClauseRs { fn_ptr, arg } => {
                 out[0] = u64::from(fn_ptr(u64_p(a), arg)?);
@@ -407,9 +385,7 @@ pub(crate) fn handle_shared_ext(
                         let ti = join_host::structs::target(te)?;
                         if ti[2] == 0 {
                             let next = join_host::ext::is_plain_var(p_u64(ti[0]))?[0];
-                            if next != 0
-                                && (join_host::structs::variable(p_u64(next))?[1] as u32) == vartype
-                            {
+                            if next != 0 && (join_host::structs::variable(p_u64(next))?[1] as u32) == vartype {
                                 out[0] = 2;
                                 out[1] = u64_p(sub);
                                 out[2] = next;
@@ -441,12 +417,7 @@ pub(crate) fn handle_shared_ext(
         108 => {
             let relid = (join_host::structs::relation(p_u64(in_u64[0]))?[0] >> 32) as usize;
             let charged = unsafe { &mut *p_u64::<f64>(in_u64[3]).add(relid) };
-            push::charge_probes(
-                p_u64(in_u64[0]),
-                f64::from_bits(in_u64[2]),
-                charged,
-                p_u64(in_u64[1]),
-            )?;
+            push::charge_probes(p_u64(in_u64[0]), f64::from_bits(in_u64[2]), charged, p_u64(in_u64[1]))?;
         }
         120 => {
             let pcxt = p_u64::<u8>(join_host::structs::planner_costs(a.cast())?[2]);
@@ -457,12 +428,7 @@ pub(crate) fn handle_shared_ext(
         142 => {
             let parent = p_u64::<u8>(join_host::complex::tail::path_info(b.cast())?[2]);
             let top = join_host::structs::relation_partitions(parent.cast(), 0)?[1];
-            out[0] = u64_p(join_host::adjust_appendrel(
-                a.cast(),
-                p_u64(in_u64[0]),
-                parent.cast(),
-                top,
-            )?);
+            out[0] = u64_p(join_host::adjust_appendrel(a.cast(), p_u64(in_u64[0]), parent.cast(), top)?);
         }
         143 => {
             out[0] = join_host::structs::restriction_relids(a.cast(), 0)?[3];

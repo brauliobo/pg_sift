@@ -26,11 +26,7 @@ const fn intalign(v: i32) -> i32 {
 #[inline]
 const fn jbe_advance(cur: i32, je: u32) -> i32 {
     let v = (je & JENTRY_OFFLENMASK) as i32;
-    if (je & JENTRY_HAS_OFF) != 0 {
-        v
-    } else {
-        cur + v
-    }
+    if (je & JENTRY_HAS_OFF) != 0 { v } else { cur + v }
 }
 
 /// Host I/O callbacks for `walk_jsonb_slices` (`src/bm25/build/jsonb.c`).
@@ -95,16 +91,7 @@ fn begin_frame<H: JsonbWalkHost>(host: &mut H, base: i32) -> Result<JsonFrame, S
     if !scalar {
         host.write_text(if object { b"{" } else { b"[" })?;
     }
-    Ok(JsonFrame {
-        entries,
-        data,
-        count,
-        next: 0,
-        keys: 0,
-        values,
-        object,
-        scalar,
-    })
+    Ok(JsonFrame { entries, data, count, next: 0, keys: 0, values, object, scalar })
 }
 
 /// Walks a sliced (possibly TOASTed) PostgreSQL JSONB binary container and emits
@@ -134,10 +121,7 @@ pub fn walk_jsonb_slices<H: JsonbWalkHost>(host: &mut H) -> Result<(), SiftError
             emit_escaped_slice(host, f.data + off, f.keys - off)?;
             host.write_text(b": ")?;
         }
-        let e = read_u32(
-            host,
-            f.entries + (f.next + if f.object { f.count } else { 0 }) * 4,
-        )?;
+        let e = read_u32(host, f.entries + (f.next + if f.object { f.count } else { 0 }) * 4)?;
         f.next += 1;
         let off = f.values;
         f.values = jbe_advance(f.values, e);

@@ -10,12 +10,8 @@ use sift_vec::par_compute::decode_lead_int_range;
 #[inline]
 fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering {
     if kind == SIFT_CELL_STR {
-        let (sa, sb) = unsafe {
-            (
-                opt_slice(a.s.cast::<u8>(), a.len as usize),
-                opt_slice(b.s.cast::<u8>(), b.len as usize),
-            )
-        };
+        let (sa, sb) =
+            unsafe { (opt_slice(a.s.cast::<u8>(), a.len as usize), opt_slice(b.s.cast::<u8>(), b.len as usize)) };
         return sa.cmp(sb);
     }
     if kind == SIFT_CELL_F8 {
@@ -27,10 +23,7 @@ fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering
     }
     a.i.cmp(&b.i)
 }
-pub unsafe fn sift_agg_in_seek_values(
-    in_pred: *const CSiftProjPred,
-    out: *mut CSiftProjConst,
-) -> c_int {
+pub unsafe fn sift_agg_in_seek_values(in_pred: *const CSiftProjPred, out: *mut CSiftProjConst) -> c_int {
     unsafe {
         if in_pred.is_null() || out.is_null() {
             return 0;
@@ -40,10 +33,7 @@ pub unsafe fn sift_agg_in_seek_values(
             return 0;
         }
         let nvals = p.nvals as usize;
-        let (src, dst) = (
-            crate::guard::opt_slice(p.vals, nvals),
-            crate::guard::opt_slice_mut(out, nvals),
-        );
+        let (src, dst) = (crate::guard::opt_slice(p.vals, nvals), crate::guard::opt_slice_mut(out, nvals));
         dst.copy_from_slice(src);
         let kind = p.kind;
         dst.sort_by(|a, b| cmp_proj_const(kind, a, b));
@@ -68,12 +58,7 @@ pub unsafe fn sift_agg_in_seek_preds(
         return;
     }
     let len = n as usize;
-    let (src, dst) = unsafe {
-        (
-            crate::guard::opt_slice(preds, len),
-            crate::guard::opt_slice_mut(out, len),
-        )
-    };
+    let (src, dst) = unsafe { (crate::guard::opt_slice(preds, len), crate::guard::opt_slice_mut(out, len)) };
     dst.copy_from_slice(src);
     if in_idx >= 0 && (in_idx as usize) < len {
         let idx = in_idx as usize;
@@ -96,10 +81,7 @@ pub unsafe fn sift_agg_in_seek_pred_index(
         if !u.in_merge || u.in_key_idx < 0 || (u.in_key_idx as usize) >= SIFT_PROJ_MAX_COLS {
             return -1;
         }
-        let (leaf, ps) = (
-            (*order).key[u.in_key_idx as usize].leaf,
-            crate::guard::opt_slice(preds, n.max(0) as usize),
-        );
+        let (leaf, ps) = ((*order).key[u.in_key_idx as usize].leaf, crate::guard::opt_slice(preds, n.max(0) as usize));
         for (i, p) in ps.iter().enumerate() {
             if p.op == SPO_IN && p.leaf == leaf {
                 return i as i32;
@@ -131,12 +113,8 @@ fn compare_cell(p: &CSiftProjPred, c: &CSiftCell, k: &CSiftProjConst) -> i32 {
     if p.kind == SIFT_CELL_F8 {
         return f8_cmp(c.f, k.f);
     }
-    let (sc, sk) = unsafe {
-        (
-            opt_slice(c.s.cast::<u8>(), c.slen as usize),
-            opt_slice(k.s.cast::<u8>(), k.len as usize),
-        )
-    };
+    let (sc, sk) =
+        unsafe { (opt_slice(c.s.cast::<u8>(), c.slen as usize), opt_slice(k.s.cast::<u8>(), k.len as usize)) };
     match sc.cmp(sk) {
         Ordering::Less => -1,
         Ordering::Equal => 0,
@@ -177,11 +155,7 @@ pub unsafe fn sift_proj_pred_pass(p: *const CSiftProjPred, row: *const CSiftCell
         false
     }
 }
-pub unsafe fn sift_proj_preds_pass(
-    p: *const CSiftProjPred,
-    n: c_int,
-    row: *const CSiftCell,
-) -> bool {
+pub unsafe fn sift_proj_preds_pass(p: *const CSiftProjPred, n: c_int, row: *const CSiftCell) -> bool {
     if n <= 0 {
         return true;
     }
@@ -195,11 +169,7 @@ pub unsafe fn sift_proj_preds_pass(
     }
     true
 }
-pub unsafe fn sift_proj_preds_decidable(
-    p: *const CSiftProjPred,
-    n: c_int,
-    row: *const CSiftCell,
-) -> bool {
+pub unsafe fn sift_proj_preds_decidable(p: *const CSiftProjPred, n: c_int, row: *const CSiftCell) -> bool {
     unsafe {
         if n <= 0 {
             return true;
@@ -217,12 +187,7 @@ pub unsafe fn sift_proj_preds_decidable(
         true
     }
 }
-unsafe fn pred_past_end(
-    first: &CSiftProjKey,
-    p: *const CSiftProjPred,
-    n: c_int,
-    row: *const CSiftCell,
-) -> bool {
+unsafe fn pred_past_end(first: &CSiftProjKey, p: *const CSiftProjPred, n: c_int, row: *const CSiftCell) -> bool {
     unsafe {
         if first.desc || first.nulls_first || n <= 0 || p.is_null() {
             return false;
@@ -269,11 +234,7 @@ pub unsafe fn sift_proj_row_verdict(
                 return SRV_END;
             }
         }
-        if sift_proj_preds_pass(p, n, row) || !sift_proj_preds_decidable(p, n, row) {
-            SRV_TAKE
-        } else {
-            SRV_SKIP
-        }
+        if sift_proj_preds_pass(p, n, row) || !sift_proj_preds_decidable(p, n, row) { SRV_TAKE } else { SRV_SKIP }
     }
 }
 #[inline]
@@ -326,11 +287,8 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
             return 0;
         }
         let (pps_ref, spec_ref) = (&*pps, &*spec);
-        let mut ks = CSiftKeySpec {
-            ncols: 0,
-            key_bytes: SIFT_KEY_BYTES_MAX,
-            cols: [CSiftKeyCol::default(); SIFT_KEY_COLS_MAX],
-        };
+        let mut ks =
+            CSiftKeySpec { ncols: 0, key_bytes: SIFT_KEY_BYTES_MAX, cols: [CSiftKeyCol::default(); SIFT_KEY_COLS_MAX] };
         let nkeys = spec_ref.nkeys.clamp(0, SIFT_KEY_COLS_MAX as i32) as usize;
         for k in 0..nkeys {
             ks.cols[k] = CSiftKeyCol {
@@ -345,8 +303,7 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
             return 0;
         }
         let count = n.max(1) as usize;
-        let kp = host_alloc_in(ptr::null_mut(), count * size_of::<CSiftKeyPred>(), 8, true)
-            .cast::<CSiftKeyPred>();
+        let kp = host_alloc_in(ptr::null_mut(), count * size_of::<CSiftKeyPred>(), 8, true).cast::<CSiftKeyPred>();
         if kp.is_null() {
             *kp_out = ptr::null_mut();
             return 0;
@@ -361,8 +318,7 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
                 continue;
             };
             let nv = pred.nvals.max(1) as usize;
-            let vals = host_alloc_in(ptr::null_mut(), nv * size_of::<CSiftKeyVal>(), 8, true)
-                .cast::<CSiftKeyVal>();
+            let vals = host_alloc_in(ptr::null_mut(), nv * size_of::<CSiftKeyVal>(), 8, true).cast::<CSiftKeyVal>();
             if vals.is_null() {
                 break;
             }
@@ -373,39 +329,15 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
                 );
                 for (dst, src) in dst_vals.iter_mut().zip(src_vals.iter()) {
                     *dst = if pred.kind == SIFT_CELL_STR {
-                        CSiftKeyVal {
-                            isnull: false,
-                            i: 0,
-                            f: 0.0,
-                            p: src.s.cast::<u8>(),
-                            len: src.len,
-                        }
+                        CSiftKeyVal { isnull: false, i: 0, f: 0.0, p: src.s.cast::<u8>(), len: src.len }
                     } else if pred.kind == SIFT_CELL_F8 {
-                        CSiftKeyVal {
-                            isnull: false,
-                            i: 0,
-                            f: src.f,
-                            p: ptr::null(),
-                            len: 0,
-                        }
+                        CSiftKeyVal { isnull: false, i: 0, f: src.f, p: ptr::null(), len: 0 }
                     } else {
-                        CSiftKeyVal {
-                            isnull: false,
-                            i: src.i,
-                            f: 0.0,
-                            p: ptr::null(),
-                            len: 0,
-                        }
+                        CSiftKeyVal { isnull: false, i: src.i, f: 0.0, p: ptr::null(), len: 0 }
                     };
                 }
             }
-            *kp.add(nkp) = CSiftKeyPred {
-                col,
-                op,
-                nan: false,
-                nvals: pred.nvals,
-                vals,
-            };
+            *kp.add(nkp) = CSiftKeyPred { col, op, nan: false, nvals: pred.nvals, vals };
             nkp += 1;
         }
         *kp_out = kp;
@@ -423,10 +355,7 @@ pub unsafe fn sift_f2_agg_lead_range(
         if lo.is_null() || hi.is_null() {
             return false;
         }
-        let (lo_arr, hi_arr) = (
-            &*lo.cast::<[u8; SIFT_BOUND_BYTES]>(),
-            &*hi.cast::<[u8; SIFT_BOUND_BYTES]>(),
-        );
+        let (lo_arr, hi_arr) = (&*lo.cast::<[u8; SIFT_BOUND_BYTES]>(), &*hi.cast::<[u8; SIFT_BOUND_BYTES]>());
         let Some((lo_v, hi_v)) = decode_lead_int_range(lo_arr, hi_arr, flags) else {
             return false;
         };

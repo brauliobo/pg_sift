@@ -3,24 +3,19 @@ use crate::f2::scope::unnest::two::outer::SIFT_AGG_MAX_KEYS;
 use crate::f2::scope::unnest::two_plan::bind::two_stream_bind_inner;
 use crate::f2::scope::unnest::two_plan::{
     STREAM_MAX_AGGS, StreamArm, StreamPlan, new_probe, sift_agg_fuse_detach, sift_agg_group_free,
-    sift_agg_scope_routers_equal, sift_agg_star_close, stream_rank, t_pg_fold_direct_inputs,
-    t_pg_fold_new, t_pg_node_natts, t_pg_spine_rescan, t_pg_star_open_route, two_stream_arm_inner,
-    two_stream_match_inner,
+    sift_agg_scope_routers_equal, sift_agg_star_close, stream_rank, t_pg_fold_direct_inputs, t_pg_fold_new,
+    t_pg_node_natts, t_pg_spine_rescan, t_pg_star_open_route, two_stream_arm_inner, two_stream_match_inner,
 };
 use crate::host::{
-    sift_rs_two_fold_arm, sift_rs_two_fold_values, sift_rs_two_hash_new,
-    sift_two_fold_group as sift_rs_two_fold_group, sift_two_hash_close, sift_two_hash_left,
-    sift_two_hash_spilled, sift_two_hash_unmatched,
+    sift_rs_two_fold_arm, sift_rs_two_fold_values, sift_rs_two_hash_new, sift_two_fold_group as sift_rs_two_fold_group,
+    sift_two_hash_close, sift_two_hash_left, sift_two_hash_spilled, sift_two_hash_unmatched,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExprContext, PgList};
 unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_void) -> bool {
     unsafe {
-        let (keys, ops) = (
-            sift_r3_pg_list_nth(dim.cast(), 1),
-            sift_r3_pg_list_nth(dim.cast(), 3),
-        );
+        let (keys, ops) = (sift_r3_pg_list_nth(dim.cast(), 1), sift_r3_pg_list_nth(dim.cast(), 3));
         *keys_out = keys;
         if !sift_r3_pg_list_nth(ops.cast(), 3).is_null() {
             return false;
@@ -50,20 +45,10 @@ pub(crate) unsafe fn ts_can_add_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        let n = if arms.is_null() {
-            0
-        } else {
-            sift_r3_pg_list_len(arms)
-        };
+        let n = if arms.is_null() { 0 } else { sift_r3_pg_list_len(arms) };
         let (mut wm, mut hm, mut exact_f) = (0, 0, false);
         u_pg_globals(&mut wm, &mut hm, &mut exact_f);
-        if n < 1
-            || n >= 32
-            || sift_r3_pg_list_len(id_attnos) != n
-            || cand.is_null()
-            || cand_id <= 0
-            || exact_f
-        {
+        if n < 1 || n >= 32 || sift_r3_pg_list_len(id_attnos) != n || cand.is_null() || cand_id <= 0 || exact_f {
             return Ok(());
         }
         let a0 = sift_r3_pg_list_nth(arms, 0);
@@ -94,13 +79,7 @@ pub(crate) unsafe fn ts_can_add_inner(
                 }
             }
             let mut cok = false;
-            two_stream_arm_inner(
-                &mut plan.arms[n as usize],
-                cand.cast(),
-                cand_id,
-                natts,
-                &mut cok,
-            )?;
+            two_stream_arm_inner(&mut plan.arms[n as usize], cand.cast(), cand_id, natts, &mut cok)?;
             if !cok {
                 return Ok(false);
             }
@@ -147,11 +126,7 @@ pub(crate) unsafe fn ts_cov_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *fold_out = ptr::null_mut();
-        let n = if arms.is_null() {
-            0
-        } else {
-            sift_r3_pg_list_len(arms)
-        };
+        let n = if arms.is_null() { 0 } else { sift_r3_pg_list_len(arms) };
         let min_arms = if !cov.is_null() { 1 } else { 2 };
         let (mut wm, mut hm, mut exact_f) = (0, 0, false);
         u_pg_globals(&mut wm, &mut hm, &mut exact_f);
@@ -242,15 +217,7 @@ pub(crate) unsafe fn ts_cov_inner(
             }
             if hash.is_null() && !spine.is_null() {
                 hash = crate::scope::leaf::call_host_init(ptr::null_mut(), |h_out, err| {
-                    sift_rs_two_hash_new(
-                        dim.cast(),
-                        spine.cast(),
-                        hash_cx,
-                        pcx,
-                        true,
-                        h_out,
-                        &mut *err,
-                    )
+                    sift_rs_two_hash_new(dim.cast(), spine.cast(), hash_cx, pcx, true, h_out, &mut *err)
                 })?
                 .cast();
             }
@@ -283,12 +250,8 @@ pub(crate) unsafe fn ts_cov_inner(
                 let st = &mut *arm.state;
                 sift_agg_fuse_detach(st.arm.as_mut_ptr().cast());
             }
-            for node in
-                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast()).skip(plan.arms.len())
-            {
-                crate::call_host_ptr(|err| {
-                    sift_rs_two_fold_arm(fold.cast(), node, hash, &mut *err)
-                })?;
+            for node in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast()).skip(plan.arms.len()) {
+                crate::call_host_ptr(|err| sift_rs_two_fold_arm(fold.cast(), node, hash, &mut *err))?;
             }
             if shared_hash.is_null() && !hash.is_null() && sift_two_hash_left(hash.cast()) {
                 loop {
@@ -297,14 +260,7 @@ pub(crate) unsafe fn ts_cov_inner(
                         break;
                     }
                     crate::call_host_ptr(|err| {
-                        sift_rs_two_fold_values(
-                            fold.cast(),
-                            d_inputs.cast(),
-                            ptr::null(),
-                            ptr::null(),
-                            sp.cast(),
-                            err,
-                        )
+                        sift_rs_two_fold_values(fold.cast(), d_inputs.cast(), ptr::null(), ptr::null(), sp.cast(), err)
                     })?;
                 }
             }
@@ -315,10 +271,7 @@ pub(crate) unsafe fn ts_cov_inner(
             sift_two_hash_close(hash.cast());
         }
         if !probe.is_null() {
-            sift_pg_f2_storage::storage::leaf::custom_scan::ExecDropSingleTupleTableSlot::new(
-                probe.cast(),
-            )
-            .query();
+            sift_pg_f2_storage::storage::leaf::custom_scan::ExecDropSingleTupleTableSlot::new(probe.cast()).query();
         }
         close_stars(&mut opened);
         if !ok && existing_fold.is_null() && !fold.is_null() {

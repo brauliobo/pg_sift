@@ -1,8 +1,7 @@
 use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::{SEC_DELVEC, SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
 use crate::f2::storage::abi::base::{
-    CSecDirEntry, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
-    SIFT_SEC_FLAG_REQUIRED, pg_free,
+    CSecDirEntry, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED, pg_free,
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
@@ -14,8 +13,8 @@ use crate::f2::storage::l0::delvec::CDvHeaderData;
 use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
 use crate::f2::storage::part::base::read::sift_part_page_block;
 use crate::f2::storage::test_sql::common::{
-    col_meta_read, manifest_new_gen, part_l0_head_rs, part_open_desc_rs, part_open_rs,
-    part_read_granule_rs, part_section_rs, part_write_rs, read_all_partitions, read_parts_vec,
+    col_meta_read, manifest_new_gen, part_l0_head_rs, part_open_desc_rs, part_open_rs, part_read_granule_rs,
+    part_section_rs, part_write_rs, read_all_partitions, read_parts_vec,
 };
 use crate::f2::storage::test_sql::core::read_scope_refs;
 use crate::f2::storage::test_sql::host::{
@@ -29,23 +28,20 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_tier::test_sql_check_records::{
+    CDvGranEntry, CPackedPageHead, CTblBlobRefHead, F2T_DV_ARRAY16, F2T_DVG_KIND_MASK, F2T_L0_DIR_HEAPREF,
+    F2T_L0_SLAB_HEAPREF, F2T_SCOPEREF_HELD,
+};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-use sift_f2_tier::test_sql_check_records::{CDvGranEntry, CPackedPageHead, CTblBlobRefHead, F2T_DVG_KIND_MASK, F2T_DV_ARRAY16, F2T_L0_DIR_HEAPREF, F2T_L0_SLAB_HEAPREF, F2T_SCOPEREF_HELD};
 pub(super) fn am_is_derived(am: u16) -> bool {
     matches!(am, 4 | 5 | 6)
 }
 pub(super) fn derived_part_id(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let c = requests::DerivedPart {
-        relation: (rel).cast(),
-        ..Default::default()
-    }
-    .run()?;
+    let c = requests::DerivedPart { relation: (rel).cast(), ..Default::default() }.run()?;
     Ok(c.part_id as u32)
 }
-pub(super) fn first_part(
-    rel: *mut HostRel,
-) -> Result<(CSiftPartitionEntry, CSiftPartDesc, *mut CSiftPart), SiftError> {
+pub(super) fn first_part(rel: *mut HostRel) -> Result<(CSiftPartitionEntry, CSiftPartDesc, *mut CSiftPart), SiftError> {
     let (_, entries) = read_all_partitions(rel)?;
     for e in entries {
         let parts = read_parts_vec(rel, &e)?;
@@ -56,17 +52,11 @@ pub(super) fn first_part(
     }
     Err(err_msg("the relation has no part"))
 }
-fn corrupt_stream_byte(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    off: u64,
-) -> Result<(), SiftError> {
+fn corrupt_stream_byte(rel: *mut HostRel, part: *const CSiftPart, off: u64) -> Result<(), SiftError> {
     unsafe {
         let part_ref = &*part;
         if part_ref.is_packed || (part_ref.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
-            return Err(err_msg(
-                "the part keeps its stream in its header page: give the table more rows",
-            ));
+            return Err(err_msg("the part keeps its stream in its header page: give the table more rows"));
         }
         let page_no = off / (SIFT_PAGE_PAYLOAD as u64);
         let page_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
@@ -77,19 +67,12 @@ fn corrupt_stream_byte(
         pin.finish(true, false, None, false)
     }
 }
-fn corrupt_chunk_byte(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    col: i32,
-    off: u32,
-) -> Result<String, SiftError> {
+fn corrupt_chunk_byte(rel: *mut HostRel, part: *const CSiftPart, col: i32, off: u32) -> Result<String, SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
         let cref = ptr::read_unaligned(
-            rec.byte_add(
-                size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>(),
-            )
-            .cast::<CChunkRef>(),
+            rec.byte_add(size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>())
+                .cast::<CChunkRef>(),
         );
         pg_free(rec);
         if off >= cref.len {
@@ -98,11 +81,7 @@ fn corrupt_chunk_byte(
         let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
             return Err(err_msg("missing SEC_GRANULES"));
         };
-        corrupt_stream_byte(
-            rel,
-            part,
-            gs.off + gd.data_off + u64::from(cref.off) + u64::from(off),
-        )?;
+        corrupt_stream_byte(rel, part, gs.off + gd.data_off + u64::from(cref.off) + u64::from(off))?;
         Ok(format!("encoding {}", cref.enc & SIFT_ENC_MASK))
     }
 }
@@ -152,11 +131,7 @@ fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSift
             return Ok(part);
         }
     }
-    Err(err_msg(if want_delvec {
-        "the relation has no deletion vector"
-    } else {
-        "the relation has no derived part"
-    }))
+    Err(err_msg(if want_delvec { "the relation has no deletion vector" } else { "the relation has no derived part" }))
 }
 fn first_scope_part(rel: *mut HostRel) -> Result<*mut CSiftPart, SiftError> {
     let meta = col_meta_read(rel)?;
@@ -205,13 +180,7 @@ fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, Si
             arg: (&raw mut blk).cast(),
             stopped_out: &mut stopped,
         })?;
-        if stopped {
-            Ok(blk)
-        } else {
-            Err(err_msg(
-                "the first granule holds no wide value in an extent",
-            ))
-        }
+        if stopped { Ok(blk) } else { Err(err_msg("the first granule holds no wide value in an extent")) }
     }
 }
 pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -271,10 +240,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             part_ref.hdr.secdir_off as usize,
         );
         let secdir_s = sift_pg_base::guard::opt_slice(secdir, nsec);
-        let sec_idx = secdir_s
-            .iter()
-            .position(|s| s.tag == SEC_DELVEC)
-            .ok_or_else(|| err_msg("missing SEC_DELVEC"))?;
+        let sec_idx = secdir_s.iter().position(|s| s.tag == SEC_DELVEC).ok_or_else(|| err_msg("missing SEC_DELVEC"))?;
         let sec = secdir_s[sec_idx];
         if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
             return Err(err_msg("the test requires an uncompressed deletion vector"));
@@ -288,10 +254,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             }
             d
         };
-        let sec_entries = sift_pg_base::guard::opt_slice_mut(
-            image.byte_add(secdir_off).cast::<CSecDirEntry>(),
-            nsec,
-        );
+        let sec_entries = sift_pg_base::guard::opt_slice_mut(image.byte_add(secdir_off).cast::<CSecDirEntry>(), nsec);
         let entry = &mut sec_entries[sec_idx];
         let (dpin, base): (Option<BufPin>, *mut u8) = if (entry.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             (None, image.byte_add(entry.off as usize))
@@ -308,16 +271,12 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         {
             let hdr = &mut *base.cast::<CDvHeaderData>();
             let entries_off = if hdr.version == 2 && (hdr.flags & (1 << 5)) != 0 {
-                ptr::read_unaligned(base.byte_add(size_of::<CDvHeaderData>() + 8).cast::<u32>())
-                    as usize
+                ptr::read_unaligned(base.byte_add(size_of::<CDvHeaderData>() + 8).cast::<u32>()) as usize
             } else {
                 size_of::<CDvHeaderData>()
             };
             let gran = &*base.byte_add(entries_off).cast::<CDvGranEntry>();
-            if hdr.ndirty_granules != 1
-                || (gran.kind & F2T_DVG_KIND_MASK) != F2T_DV_ARRAY16
-                || gran.ndead != 2
-            {
+            if hdr.ndirty_granules != 1 || (gran.kind & F2T_DVG_KIND_MASK) != F2T_DV_ARRAY16 || gran.ndead != 2 {
                 return Err(err_msg(format!(
                     "the test requires one granule with two dead rows (granules {} kind {} ndead {} len {} stream {})",
                     hdr.ndirty_granules, gran.kind, gran.ndead, entry.len, hdr.stream_len

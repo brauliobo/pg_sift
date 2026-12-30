@@ -11,9 +11,7 @@ pub(crate) use sift_abi::bytes::{try_u16_at as read_u16_le, try_u32_at as read_u
 ///
 /// Rejects compressed and external TOAST pointers cleanly.
 pub(crate) fn unwrap_varlena(bytes: &[u8]) -> Result<&[u8], SiftError> {
-    let first = *bytes
-        .first()
-        .ok_or_else(|| SiftError::corrupt_data("empty PostgreSQL varlena"))?;
+    let first = *bytes.first().ok_or_else(|| SiftError::corrupt_data("empty PostgreSQL varlena"))?;
 
     if (first & 0x01) != 0 {
         if first == 0x01 {
@@ -36,8 +34,7 @@ pub(crate) fn unwrap_varlena(bytes: &[u8]) -> Result<&[u8], SiftError> {
             "Decompress/detoast the datum before passing it to sift-shred.",
         ))
     } else {
-        let hdr = read_u32_le(bytes, 0)
-            .ok_or_else(|| SiftError::corrupt_data("truncated 4-byte varlena header"))?;
+        let hdr = read_u32_le(bytes, 0).ok_or_else(|| SiftError::corrupt_data("truncated 4-byte varlena header"))?;
         let total = (hdr >> 2) as usize;
         if total < 4 || total > bytes.len() || total > PG_MAX_ALLOC_SIZE {
             return Err(SiftError::corrupt_data(format!(
@@ -76,19 +73,15 @@ impl<'a> PgNumeric<'a> {
 
     /// Parses the inner payload of a PostgreSQL `Numeric` (without varlena header).
     pub(crate) fn parse_payload(payload: &'a [u8]) -> Result<Self, SiftError> {
-        let hdr = read_u16_le(payload, 0)
-            .ok_or_else(|| SiftError::corrupt_data("truncated PostgreSQL numeric header"))?;
+        let hdr =
+            read_u16_le(payload, 0).ok_or_else(|| SiftError::corrupt_data("truncated PostgreSQL numeric header"))?;
 
         let sign_bits = hdr & 0xC000;
         let (neg, weight, dscale, special, digits_raw) = if sign_bits == 0x8000 {
             let neg = (hdr & 0x2000) != 0;
             let dscale = (hdr & 0x1F80) >> 7;
             let raw_w = (hdr & 0x003F) as i16;
-            let weight = if (hdr & 0x0040) != 0 {
-                raw_w - 0x0040
-            } else {
-                raw_w
-            };
+            let weight = if (hdr & 0x0040) != 0 { raw_w - 0x0040 } else { raw_w };
             (neg, weight, dscale, None, &payload[2..])
         } else if sign_bits == 0xC000 {
             let sp = match hdr & 0xF000 {
@@ -105,16 +98,13 @@ impl<'a> PgNumeric<'a> {
         } else {
             let neg = sign_bits == 0x4000;
             let dscale = hdr & 0x3FFF;
-            let w_u16 = read_u16_le(payload, 2).ok_or_else(|| {
-                SiftError::corrupt_data("truncated PostgreSQL long numeric header")
-            })?;
+            let w_u16 = read_u16_le(payload, 2)
+                .ok_or_else(|| SiftError::corrupt_data("truncated PostgreSQL long numeric header"))?;
             (neg, w_u16 as i16, dscale, None, &payload[4..])
         };
 
         if !digits_raw.len().is_multiple_of(2) {
-            return Err(SiftError::corrupt_data(
-                "odd byte length in PostgreSQL numeric digits",
-            ));
+            return Err(SiftError::corrupt_data("odd byte length in PostgreSQL numeric digits"));
         }
         for pair in digits_raw.chunks_exact(2) {
             let dig = u16::from_le_bytes([pair[0], pair[1]]);
@@ -125,13 +115,7 @@ impl<'a> PgNumeric<'a> {
             }
         }
 
-        Ok(Self {
-            neg,
-            weight,
-            dscale,
-            special,
-            digits_raw,
-        })
+        Ok(Self { neg, weight, dscale, special, digits_raw })
     }
 
     #[inline]
@@ -185,11 +169,7 @@ impl<'a> PgNumeric<'a> {
         }
         let mut mag = 0u128;
         for i in first_nz..=w {
-            let d = if i < nd {
-                u128::from(self.digit(i)?)
-            } else {
-                0
-            };
+            let d = if i < nd { u128::from(self.digit(i)?) } else { 0 };
             mag = mag.checked_mul(10_000)?.checked_add(d)?;
             if mag > (i64::MAX as u128) + 1 {
                 return None;
@@ -231,11 +211,7 @@ impl<'a> PgNumeric<'a> {
             let w = self.weight as usize;
             let mut started = false;
             for i in 0..=w {
-                let dig = if i < nd {
-                    self.digit(i).unwrap_or(0)
-                } else {
-                    0
-                };
+                let dig = if i < nd { self.digit(i).unwrap_or(0) } else { 0 };
                 use core::fmt::Write as _;
                 if !started {
                     if dig != 0 || i == w {
@@ -254,11 +230,7 @@ impl<'a> PgNumeric<'a> {
             let mut group = 0i32;
             while rem > 0 {
                 let idx = i32::from(self.weight) + 1 + group;
-                let dig = if idx >= 0 && (idx as usize) < nd {
-                    self.digit(idx as usize).unwrap_or(0)
-                } else {
-                    0
-                };
+                let dig = if idx >= 0 && (idx as usize) < nd { self.digit(idx as usize).unwrap_or(0) } else { 0 };
                 let chars = [
                     b'0' + (dig / 1000) as u8,
                     b'0' + ((dig / 100) % 10) as u8,
@@ -287,11 +259,7 @@ impl<'a> PgNumeric<'a> {
             };
         }
         let s = self.to_decimal_string();
-        let v = s.parse::<f64>().unwrap_or(if self.neg {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        });
+        let v = s.parse::<f64>().unwrap_or(if self.neg { f64::NEG_INFINITY } else { f64::INFINITY });
         if v == 0.0 { 0.0 } else { v }
     }
 }
@@ -317,11 +285,7 @@ pub(crate) fn encode_pg_numeric_i64(v: i64) -> Vec<u8> {
         return pack_pg_numeric(false, 0, 0, &[]);
     }
     let neg = v < 0;
-    let mut mag: u128 = if neg {
-        u128::from(v.unsigned_abs())
-    } else {
-        v as u128
-    };
+    let mut mag: u128 = if neg { u128::from(v.unsigned_abs()) } else { v as u128 };
     let mut rev_digits = Vec::new();
     while mag > 0 {
         rev_digits.push((mag % 10_000) as u16);
@@ -341,9 +305,7 @@ pub(crate) fn encode_pg_numeric_str(s: &str) -> Result<Vec<u8>, SiftError> {
         .ok_or_else(|| SiftError::invalid(format!("invalid decimal number: {s:?}")))?;
 
     if !dec.has_nonzero_digit() {
-        let frac_scale = (dec.frac_digits.len() as i64)
-            .saturating_sub(dec.exp)
-            .max(0);
+        let frac_scale = (dec.frac_digits.len() as i64).saturating_sub(dec.exp).max(0);
         let dscale = u16::try_from(frac_scale.clamp(0, 0x3FFF)).unwrap_or(0);
         return Ok(pack_pg_numeric(false, 0, dscale, &[]));
     }
@@ -352,10 +314,7 @@ pub(crate) fn encode_pg_numeric_str(s: &str) -> Result<Vec<u8>, SiftError> {
     digits.extend_from_slice(dec.int_digits);
     digits.extend_from_slice(dec.frac_digits);
 
-    let first_nz = digits
-        .iter()
-        .position(|&b| b != b'0')
-        .unwrap_or(digits.len());
+    let first_nz = digits.iter().position(|&b| b != b'0').unwrap_or(digits.len());
     let last_nz_inc = digits.iter().rposition(|&b| b != b'0').unwrap_or(0);
     let sig = &digits[first_nz..=last_nz_inc];
 
@@ -364,15 +323,13 @@ pub(crate) fn encode_pg_numeric_str(s: &str) -> Result<Vec<u8>, SiftError> {
 
     let raw_dscale = (dec.frac_digits.len() as i64) - dec.exp;
     let dscale_i64 = raw_dscale.max(-bot_p10).max(0);
-    let dscale = u16::try_from(dscale_i64)
-        .map_err(|_| SiftError::range("numeric scale exceeds PostgreSQL limit"))?;
+    let dscale = u16::try_from(dscale_i64).map_err(|_| SiftError::range("numeric scale exceeds PostgreSQL limit"))?;
     if dscale > 0x3FFF {
         return Err(SiftError::range("numeric scale exceeds PostgreSQL limit"));
     }
 
     let weight_i64 = top_p10.div_euclid(4);
-    let weight = i16::try_from(weight_i64)
-        .map_err(|_| SiftError::range("numeric weight exceeds PostgreSQL limit"))?;
+    let weight = i16::try_from(weight_i64).map_err(|_| SiftError::range("numeric weight exceeds PostgreSQL limit"))?;
     let low_group = bot_p10.div_euclid(4);
     let ngroups = usize::try_from(weight_i64 - low_group + 1)
         .map_err(|_| SiftError::range("numeric digit count exceeds limit"))?;

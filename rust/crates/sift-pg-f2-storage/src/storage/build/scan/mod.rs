@@ -14,11 +14,11 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::build::scan::types::{
-    COL_CMP_EQ, COL_CMP_IN, COL_CMP_PREFIX, CPartPreds, CScanBatchView, CScanOp, CScanPgInfo,
-    CSiftCfiltPred, CSiftLazyGranule, FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED,
-    GSTAT_DIRTY, SIFT_CFILT_WORDS, SIFT_COL_CMP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX,
-    STAT_EXACT, STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask,
-    sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat,
+    COL_CMP_EQ, COL_CMP_IN, COL_CMP_PREFIX, CPartPreds, CScanBatchView, CScanOp, CScanPgInfo, CSiftCfiltPred,
+    CSiftLazyGranule, FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED, GSTAT_DIRTY, SIFT_CFILT_WORDS,
+    SIFT_COL_CMP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, STAT_EXACT, STAT_RECHECK, V_MAYBE,
+    load_chunks_and_stat, load_dead_mask, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_set,
+    sift_scan_pg_stat,
 };
 use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, run_pg, run_pg_out, sift_cd_pg_mcxt_op};
 use crate::f2::storage::common::pg_alloc_cur;
@@ -27,16 +27,15 @@ use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::part::prune::{CF2TimeWin, sift_f2_part_overlaps};
 use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 use crate::host::{
-    sift_f2_entry_meets_keys, sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip,
-    sift_f2_undecided,
+    sift_f2_entry_meets_keys, sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip, sift_f2_undecided,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_l0::scan_algo::{
-    TopNBound, active_rows_sparse, apply_dead_to_live, bound_excludes, build_col_has_exc,
-    collect_payload_chunks, collect_pred_chunks, first_reaching_partition,
-    last_overlapping_partition, part_skipped_bsearch, scan_bitmap_answers,
+    TopNBound, active_rows_sparse, apply_dead_to_live, bound_excludes, build_col_has_exc, collect_payload_chunks,
+    collect_pred_chunks, first_reaching_partition, last_overlapping_partition, part_skipped_bsearch,
+    scan_bitmap_answers,
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
@@ -60,11 +59,7 @@ pub(crate) unsafe fn scan_emit_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_bound_excludes(
-    b: *const CF2Bound,
-    z: *const SiftZone,
-    exceptions: bool,
-) -> bool {
+pub unsafe fn sift_f2_bound_excludes(b: *const CF2Bound, z: *const SiftZone, exceptions: bool) -> bool {
     match unsafe { (b.as_ref(), z.as_ref()) } {
         (Some(br), Some(zr)) => {
             let bound = TopNBound {
@@ -75,32 +70,16 @@ pub unsafe fn sift_f2_bound_excludes(
                 worst_null: br.worst_null,
                 value: br.value,
             };
-            bound_excludes(
-                &bound,
-                zr.min_bits,
-                zr.max_bits,
-                zr.nnull,
-                zr.flags,
-                exceptions,
-            )
+            bound_excludes(&bound, zr.min_bits, zr.max_bits, zr.nnull, zr.flags, exceptions)
         }
         _ => false,
     }
 }
-pub unsafe fn sift_f2_scan_active_rows(
-    active: *const u64,
-    live: u32,
-    n: c_int,
-    rows: *mut u16,
-) -> c_int {
+pub unsafe fn sift_f2_scan_active_rows(active: *const u64, live: u32, n: c_int, rows: *mut u16) -> c_int {
     let nr = n.max(0) as usize;
     let nw = nr.div_ceil(64);
-    let (act, dst) = unsafe {
-        (
-            crate::guard::opt_slice(active, nw),
-            crate::guard::opt_slice_mut(rows, SIFT_POINT_ROWS_MAX),
-        )
-    };
+    let (act, dst) =
+        unsafe { (crate::guard::opt_slice(active, nw), crate::guard::opt_slice_mut(rows, SIFT_POINT_ROWS_MAX)) };
     active_rows_sparse(act, live, nr, dst) as i32
 }
 pub unsafe fn sift_f2_scan_bitmap_answers(
@@ -159,10 +138,7 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
         op_dispatch_ops::scan_call_sink(s, &raw mut batch)
     }
 }
-pub unsafe extern "C" fn compile_preds(
-    s: *mut sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
-) {
+pub unsafe extern "C" fn compile_preds(s: *mut sift_abi::HostF2Scan, schema: *const CSiftColSchema) {
     run_pg(ptr::null_mut(), || filters::compile(s, schema));
 }
 
@@ -199,15 +175,9 @@ pub(crate) unsafe fn part_cfilt_impl(
             };
             let is_ext = p.op >= SIFT_COL_CMP_EXT_BASE;
             let is_str = (is_ext || (ok_k && cfk.str))
-                && !{
-                    sift_f2_undecided(
-                        core::ptr::from_ref(col_def).cast(),
-                        core::ptr::from_ref(p).cast(),
-                    )
-                };
+                && !{ sift_f2_undecided(core::ptr::from_ref(col_def).cast(), core::ptr::from_ref(p).cast()) };
             if is_str {
-                let (loaded, count) =
-                    op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, false)?;
+                let (loaded, count) = op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, false)?;
                 if loaded {
                     if count == 0 {
                         let blocked = if let Some(ref flags) = col_has_exc {
@@ -237,10 +207,7 @@ pub(crate) unsafe fn part_cfilt_impl(
                     continue;
                 }
             }
-            if ok_k
-                && cfk.str
-                && (p.op == COL_CMP_EQ || p.op == COL_CMP_IN || p.op == COL_CMP_PREFIX)
-            {
+            if ok_k && cfk.str && (p.op == COL_CMP_EQ || p.op == COL_CMP_IN || p.op == COL_CMP_PREFIX) {
                 let _ = op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, true)?;
             }
         }
@@ -258,9 +225,7 @@ pub unsafe extern "C" fn sift_f2_part_cfilt(
     cf_ok: *const bool,
     cf: *mut CSiftCfiltPred,
 ) -> bool {
-    run_pg_out(rel, false, || unsafe {
-        part_cfilt_impl(rel, part, schema, exc, nexc, preds, npreds, cf_ok, cf)
-    })
+    run_pg_out(rel, false, || unsafe { part_cfilt_impl(rel, part, schema, exc, nexc, preds, npreds, cf_ok, cf) })
 }
 pub(crate) unsafe fn scan_part_preds_impl(
     rel: *mut sift_abi::HostRel,
@@ -284,25 +249,12 @@ pub(crate) unsafe fn scan_part_preds_impl(
         ppr.sq = pg_alloc_cur(np * size_of::<usize>(), true)?.cast();
         ppr.cf = pg_alloc_cur(np * size_of::<CSiftCfiltPred>(), false)?.cast();
         sift_pg_base::guard::copy_opt(info.cf, ppr.cf, np);
-        if !part_cfilt_impl(
-            rel,
-            part,
-            schema,
-            exc,
-            nexc,
-            info.preds,
-            info.npreds,
-            info.cf_ok,
-            ppr.cf,
-        )? {
+        if !part_cfilt_impl(rel, part, schema, exc, nexc, info.preds, info.npreds, info.cf_ok, ppr.cf)? {
             return Ok(false);
         }
         ppr.skip = op_dispatch_ops::scan_skip_open(rel, part)?.cast();
         if !ppr.skip.is_null() {
-            for (k, p) in sift_pg_base::guard::opt_slice(info.preds, np)
-                .iter()
-                .enumerate()
-            {
+            for (k, p) in sift_pg_base::guard::opt_slice(info.preds, np).iter().enumerate() {
                 *ppr.sq.add(k) = op_dispatch_ops::scan_skip_query(
                     s.cast_mut(),
                     schema,
@@ -332,20 +284,13 @@ pub(crate) unsafe fn load_pred_chunks_impl(
         let mut pnleaves = Vec::with_capacity(np);
         for p in sift_pg_base::guard::opt_slice(info.preds, np) {
             pcols.push(p.col);
-            let mut mop = CScanOp {
-                schema,
-                k: p.col,
-                p0: crate::host::input_ptr(core::ptr::from_ref(p)),
-                ..Default::default()
-            };
+            let mut mop =
+                CScanOp { schema, k: p.col, p0: crate::host::input_ptr(core::ptr::from_ref(p)), ..Default::default() };
             sift_scan_pg_misc_cb(5, &mut mop);
             pnleaves.push(mop.n);
         }
         let nloaded = ({ (*schema).ncols }.max(0) as usize) + 1;
-        let (dec, ld) = (
-            crate::guard::opt_slice(decided, np),
-            crate::guard::opt_slice((*lg).loaded, nloaded),
-        );
+        let (dec, ld) = (crate::guard::opt_slice(decided, np), crate::guard::opt_slice((*lg).loaded, nloaded));
         let chunks = collect_pred_chunks(&pcols, &pnleaves, dec, ld);
         load_chunks_and_stat(rel, s, lg, &chunks)?;
         Ok(())
@@ -383,35 +328,21 @@ pub unsafe extern "C" fn load_rest(
         load_payload_chunks_impl(rel, s, lg, need_tids)
     });
 }
-fn partition_search_plan(
-    plan: *const CPlanSnapshotPrefix,
-    from: c_int,
-    bound: *const u8,
-    find_last: bool,
-) -> c_int {
+fn partition_search_plan(plan: *const CPlanSnapshotPrefix, from: c_int, bound: *const u8, find_last: bool) -> c_int {
     let (n, parts, bnd) = unsafe {
         let p = &*plan;
         let n = p.npartitions.max(0) as usize;
         let parts = crate::guard::opt_slice(p.partitions, n);
-        let bnd = if bound.is_null() {
-            None
-        } else {
-            Some(&*bound.cast::<[u8; SIFT_BOUND_BYTES]>())
-        };
+        let bnd = if bound.is_null() { None } else { Some(&*bound.cast::<[u8; SIFT_BOUND_BYTES]>()) };
         (n, parts, bnd)
     };
     if find_last {
-        last_overlapping_partition(n, from.max(0) as usize, bnd, |i| {
-            (&parts[i].key_lo, &parts[i].key_hi)
-        })
+        last_overlapping_partition(n, from.max(0) as usize, bnd, |i| (&parts[i].key_lo, &parts[i].key_hi))
     } else {
         first_reaching_partition(n, bnd, |i| (&parts[i].key_lo, &parts[i].key_hi)) as i32
     }
 }
-pub unsafe extern "C" fn sift_f2_first_reaching(
-    plan: *const CPlanSnapshotPrefix,
-    lo: *const u8,
-) -> c_int {
+pub unsafe extern "C" fn sift_f2_first_reaching(plan: *const CPlanSnapshotPrefix, lo: *const u8) -> c_int {
     partition_search_plan(plan, 0, lo, false)
 }
 pub unsafe extern "C" fn sift_f2_last_overlapping(
@@ -445,11 +376,7 @@ pub unsafe extern "C" fn sift_f2_select_entry(
     win: *mut CF2TimeWin,
 ) -> bool {
     unsafe {
-        let flags = if (*tv).has_col_delta {
-            crate::f2::storage::col_delta::cd_anchor_of(&*tv).flags
-        } else {
-            0
-        };
+        let flags = if (*tv).has_col_delta { crate::f2::storage::col_delta::cd_anchor_of(&*tv).flags } else { 0 };
         *win = sift_f2_time_window_clean_flags(flags, time);
         sift_f2_entry_meets_keys(e.cast(), keys.cast())
     }
@@ -461,16 +388,13 @@ pub unsafe extern "C" fn sift_f2_scan_plan_get(
     rel: *mut sift_abi::HostRel,
     s: *const sift_abi::HostF2Scan,
 ) -> *const CPlanSnapshotPrefix {
-    run_pg_out(rel, ptr::null(), || {
-        op_dispatch_ops::scan_plan_hydrated_get_matching(rel, s)
-    })
+    run_pg_out(rel, ptr::null(), || op_dispatch_ops::scan_plan_hydrated_get_matching(rel, s))
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_build_scan: sift_pg_base::FnTable<5> =
-    sift_pg_base::FnTable([
-        exec_gran::part_open as *const (),
-        exec_gran::part_open_slot as *const (),
-        exec_gran::scan_span as *const (),
-        exec_walk::scan_slab as *const (),
-        exec_walk::sift_f2_scan_collect as *const (),
-    ]);
+pub static sift_vtbl_f2_storage_storage_build_scan: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
+    exec_gran::part_open as *const (),
+    exec_gran::part_open_slot as *const (),
+    exec_gran::scan_span as *const (),
+    exec_walk::scan_slab as *const (),
+    exec_walk::sift_f2_scan_collect as *const (),
+]);

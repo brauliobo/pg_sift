@@ -7,18 +7,17 @@ use crate::wbuf::core_wbuf::{wbuf_cursor_init, wbuf_cursor_set, wbuf_rec_at_impl
 use crate::wbuf::pending::wbuf_flush_for_read_impl;
 use crate::wbuf::ref_fetch::wbuf_ref_values_impl;
 use crate::wbuf::{
-    COLV_NULL, COLV_OVERFLOW, COLV_TAG_SHIFT, INVALID_XID, PageCursorC, RawRecC,
-    SIFT_COL_FORMAT_KINDS, SIFT_COL_FORMAT_WBUFKEY, SIFT_COL_MAX_VALUE, SIFT_COLR_CONT,
-    SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SIFT_WBUFPAGE_SPANS,
-    SiftCWbufKeysC, SiftCWbufReaderC, SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC,
-    SiftSegEntryC, WbufLaneC, col_tag_valid, def_has_kinds, get_varint64_n, key_from_tid,
-    page_data, unzigzag, wbuf_hs, wbuf_page_misses,
+    COLV_NULL, COLV_OVERFLOW, COLV_TAG_SHIFT, INVALID_XID, PageCursorC, RawRecC, SIFT_COL_FORMAT_KINDS,
+    SIFT_COL_FORMAT_WBUFKEY, SIFT_COL_MAX_VALUE, SIFT_COLR_CONT, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN,
+    SIFT_LANES, SIFT_WBUFPAGE_SPANS, SiftCWbufKeysC, SiftCWbufReaderC, SiftColPageHeadC, SiftColRecHeadC,
+    SiftLanePageHeadC, SiftSegEntryC, WbufLaneC, col_tag_valid, def_has_kinds, get_varint64_n, key_from_tid, page_data,
+    unzigzag, wbuf_hs, wbuf_page_misses,
 };
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLTAG_MAX, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
+    SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_MAX,
+    SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
 };
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostMemCtx, HostRel};
@@ -146,12 +145,7 @@ pub(crate) fn wbuf_keys_plan_impl(r: &mut SiftCWbufReaderC) -> Result<(), SiftEr
 }
 fn next_lane_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
     sift_pg_base::guard::result_out(false, |output| unsafe {
-        crate::tomb::journal::sift_rs_f1_lane_iter_next(
-            (&raw mut r.it).cast(),
-            r.page,
-            r.hs,
-            output,
-        )
+        crate::tomb::journal::sift_rs_f1_lane_iter_next((&raw mut r.it).cast(), r.page, r.hs, output)
     })
 }
 fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
@@ -185,13 +179,7 @@ pub(crate) unsafe fn wbuf_page_dead_list_impl(
     cap: u32,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let mut c = PageCursorC {
-            index,
-            page: ptr::null_mut(),
-            hs,
-            pos: 0,
-            used: 0,
-        };
+        let mut c = PageCursorC { index, page: ptr::null_mut(), hs, pos: 0, used: 0 };
         wbuf_cursor_set(&mut c, page);
         c.pos = from;
         let mut n = 0u32;
@@ -210,11 +198,7 @@ pub(crate) unsafe fn wbuf_page_dead_list_impl(
         Ok(n)
     }
 }
-unsafe fn join_append(
-    r: &mut SiftCWbufReaderC,
-    payload: *const u8,
-    len: usize,
-) -> Result<(), SiftError> {
+unsafe fn join_append(r: &mut SiftCWbufReaderC, payload: *const u8, len: usize) -> Result<(), SiftError> {
     unsafe {
         if r.joinedlen + len > r.joinedcap {
             let new_cap = (2 * r.joinedcap).max(r.joinedlen + len);
@@ -242,10 +226,9 @@ fn join_pieces(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
     unsafe {
         while r.cur.pos >= r.cur.used && (r.pflags & SIFT_WBUFPAGE_SPANS) != 0 {
             if r.it.nextblk == INVALID_BLOCK_NUMBER {
-                return Err(r.damage(format!(
-                    "A page of write buffer {} spans past the end of its lane.",
-                    r.entry.r#gen
-                )));
+                return Err(
+                    r.damage(format!("A page of write buffer {} spans past the end of its lane.", r.entry.r#gen))
+                );
             }
             let _ = advance_page(r)?;
             if r.cur.pos >= r.cur.used {
@@ -275,10 +258,7 @@ fn next_rec(r: &mut SiftCWbufReaderC, rec: &mut RawRecC) -> Result<bool, SiftErr
             let (pos, mut sz) = (r.cur.pos, 0usize);
             let h = &*wbuf_rec_at_impl(&r.cur, &mut sz)?;
             if (h.flags & SIFT_COLR_CONT) != 0 {
-                return Err(r.damage(format!(
-                    "A continuation record of segment {} has no first piece.",
-                    r.entry.r#gen
-                )));
+                return Err(r.damage(format!("A continuation record of segment {} has no first piece.", r.entry.r#gen)));
             }
             r.cur.pos += sz;
             rec.tid = h.tid;
@@ -326,10 +306,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
 ) -> Result<*const u8, SiftError> {
     unsafe {
         if p >= end {
-            return Err(r.damage(format!(
-                "A record of write buffer {} ends inside a value.",
-                r.entry.r#gen
-            )));
+            return Err(r.damage(format!("A record of write buffer {} ends inside a value.", r.entry.r#gen)));
         }
         let flag = *p;
         let mut cur = p.add(1);
@@ -338,10 +315,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
         v.overflow = (flag & COLV_OVERFLOW) != 0;
         v.tag = flag >> COLV_TAG_SHIFT;
         if v.tag > SIFT_COLTAG_MAX || !col_tag_valid(v) {
-            return Err(r.damage(format!(
-                "A record of write buffer {} has the flag byte 0x{flag:02x}.",
-                r.entry.r#gen
-            )));
+            return Err(r.damage(format!("A record of write buffer {} has the flag byte 0x{flag:02x}.", r.entry.r#gen)));
         }
         if u16::from(r.entry.format) < SIFT_COL_FORMAT_KINDS
             && def_has_kinds(def)
@@ -356,10 +330,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
         }
         if def.kind == SIFT_COLK_GROUP {
             let Some((next, x)) = get_varint64_n(cur, end) else {
-                return Err(r.damage(format!(
-                    "A record of write buffer {} ends inside a varint.",
-                    r.entry.r#gen
-                )));
+                return Err(r.damage(format!("A record of write buffer {} ends inside a varint.", r.entry.r#gen)));
             };
             v.v = x as usize;
             return Ok(next);
@@ -367,25 +338,15 @@ pub(crate) unsafe fn wbuf_get_value_impl(
         match def.store {
             SIFT_COLS_INT => {
                 let Some((next, x)) = get_varint64_n(cur, end) else {
-                    return Err(r.damage(format!(
-                        "A record of write buffer {} ends inside a varint.",
-                        r.entry.r#gen
-                    )));
+                    return Err(r.damage(format!("A record of write buffer {} ends inside a varint.", r.entry.r#gen)));
                 };
                 v.v = unzigzag(x) as usize;
                 cur = next;
             }
             SIFT_COLS_F4 | SIFT_COLS_F8 => {
-                let need = if def.store == SIFT_COLS_F4 {
-                    size_of::<f32>()
-                } else {
-                    size_of::<f64>()
-                };
+                let need = if def.store == SIFT_COLS_F4 { size_of::<f32>() } else { size_of::<f64>() };
                 if (end as usize) - (cur as usize) < need {
-                    return Err(r.damage(format!(
-                        "A record of write buffer {} ends inside a value.",
-                        r.entry.r#gen
-                    )));
+                    return Err(r.damage(format!("A record of write buffer {} ends inside a value.", r.entry.r#gen)));
                 }
                 let f = if def.store == SIFT_COLS_F4 {
                     f64::from(ptr::read_unaligned(cur as *const f32))
@@ -397,23 +358,16 @@ pub(crate) unsafe fn wbuf_get_value_impl(
             }
             SIFT_COLS_STR => {
                 let Some((next, x)) = get_varint64_n(cur, end) else {
-                    return Err(r.damage(format!(
-                        "A record of write buffer {} ends inside a varint.",
-                        r.entry.r#gen
-                    )));
+                    return Err(r.damage(format!("A record of write buffer {} ends inside a varint.", r.entry.r#gen)));
                 };
                 if x > SIFT_COL_MAX_VALUE {
-                    return Err(r.damage(format!(
-                        "A record of write buffer {} holds a string of {x} bytes.",
-                        r.entry.r#gen
-                    )));
+                    return Err(
+                        r.damage(format!("A record of write buffer {} holds a string of {x} bytes.", r.entry.r#gen))
+                    );
                 }
                 let (slen, rem) = (x as usize, (end as usize) - (next as usize));
                 if rem < slen {
-                    return Err(r.damage(format!(
-                        "A record of write buffer {} ends inside a value.",
-                        r.entry.r#gen
-                    )));
+                    return Err(r.damage(format!("A record of write buffer {} ends inside a value.", r.entry.r#gen)));
                 }
                 v.len = x as u32;
                 v.v = next as usize;
@@ -472,10 +426,7 @@ pub(crate) fn wbuf_decode_row_impl(
             };
         }
         let mut off = 0usize;
-        for (id, def) in sift_pg_base::guard::opt_slice(s.cols, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (id, def) in sift_pg_base::guard::opt_slice(s.cols, ncols).iter().enumerate() {
             if def.parent >= 0 {
                 let pv = &*r.val.add(def.parent as usize);
                 let n = if pv.isnull { 0usize } else { pv.v };
@@ -533,16 +484,8 @@ pub(crate) fn wbuf_read_lane_impl<F>(
 where
     F: FnMut(&mut SiftCWbufReaderC, &RawRecC) -> Result<(), SiftError>,
 {
-    let startblk = if l.blk != INVALID_BLOCK_NUMBER {
-        l.blk
-    } else {
-        head
-    };
-    let startpos = if l.blk != INVALID_BLOCK_NUMBER {
-        l.pos
-    } else {
-        0
-    };
+    let startblk = if l.blk != INVALID_BLOCK_NUMBER { l.blk } else { head };
+    let startpos = if l.blk != INVALID_BLOCK_NUMBER { l.pos } else { 0 };
     let wblk;
     let wpos;
     let mut first = true;

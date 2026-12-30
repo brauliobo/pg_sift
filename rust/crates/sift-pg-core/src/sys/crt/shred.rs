@@ -1,7 +1,5 @@
 use core::ffi::{c_char, c_int};
-use sift_shred::host::{
-    array_elem_is_int, array_elem_meta, recheck_input_fn_oid, recheck_save_sqlstate,
-};
+use sift_shred::host::{array_elem_is_int, array_elem_meta, recheck_input_fn_oid, recheck_save_sqlstate};
 pub unsafe extern "C" fn sift_rs_shred_arr_elem_meta(
     elem_oid: u32,
     float8_byval: bool,

@@ -32,19 +32,17 @@ use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 use crate::plan::bridge::pg_ast::pg_equal;
 
 use crate::plan::cte::leaf::{
-    FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_ORDER, FD_AP_COLREL,
-    FD_AP_DERIVE_RAISES, FD_AP_ELEM_REL, FD_AP_GEN, FD_AP_GEN_LOADED, FD_AP_INDEX, FD_AP_IS_TABLE,
-    FD_AP_MEMBERS, FD_AP_PG_DERIVE, FD_AP_REL, FD_AP_RELID, FD_AP_ROOT, FD_AP_SCH, FD_AP_SPEC,
-    FD_AP_TAB_ATT, FD_AP_UNMATCHED_NULL, FD_AP_WHY, FD_AP_WHY_AT, FD_AP_XSEED, FD_COL_ATTNO,
-    FD_COL_JLEAF, FD_COL_JMEMBER, FD_COL_JSONB_CAST, FD_COL_TYPID, FD_COLREL_JSON, FD_EXT_DIM,
-    FD_EXT_ELEM_FN, FD_EXT_JEXPR, FD_EXT_KEXPR, FD_EXT_NDIMS, FD_EXT_ON, FD_EXT_RESID,
-    FD_EXT_SERIES_LO, FD_EXT_UNNEST, FD_IDXOPT_KEYS, FD_IDXOPT_NCOLS, FD_IDXOPT_PRS, FD_NTEST_ARG,
-    FD_NTEST_ISROW, FD_REL_MAXATT, FD_REL_RELID, FD_REL_RELIDS, FD_SCH_NATTS, FD_SPEC_GEN_WRITTEN,
-    FD_SPEC_GENREF, FD_SPEC_JMEMBERS, FD_XDIM_FIRST_ROW, FD_XDIM_MODE, FD_XDIM_PROBED, NK_CONST,
-    NK_FUNC, NK_NULLTEST, NK_OP, NK_VAR, PG_AGGKIND_NORMAL, PL_IXPR_VATT, PL_JMEMBER_VATT,
-    PL_JVIRT_VATT, PL_MAX_JMEMBERS, PL_SAGG_E_EACH, PL_SCALE_DATUM, PL_SVD_NUM_EXPR, arr_get,
-    arr_set, fd_addr, fd_get, fd_set, node_tags, p_bms_members, p_lappend, p_list_len,
-    p_list_make2, p_list_make3, p_list_nth, with_cstr,
+    FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_ORDER, FD_AP_COLREL, FD_AP_DERIVE_RAISES,
+    FD_AP_ELEM_REL, FD_AP_GEN, FD_AP_GEN_LOADED, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_MEMBERS, FD_AP_PG_DERIVE,
+    FD_AP_REL, FD_AP_RELID, FD_AP_ROOT, FD_AP_SCH, FD_AP_SPEC, FD_AP_TAB_ATT, FD_AP_UNMATCHED_NULL, FD_AP_WHY,
+    FD_AP_WHY_AT, FD_AP_XSEED, FD_COL_ATTNO, FD_COL_JLEAF, FD_COL_JMEMBER, FD_COL_JSONB_CAST, FD_COL_TYPID,
+    FD_COLREL_JSON, FD_EXT_DIM, FD_EXT_ELEM_FN, FD_EXT_JEXPR, FD_EXT_KEXPR, FD_EXT_NDIMS, FD_EXT_ON, FD_EXT_RESID,
+    FD_EXT_SERIES_LO, FD_EXT_UNNEST, FD_IDXOPT_KEYS, FD_IDXOPT_NCOLS, FD_IDXOPT_PRS, FD_NTEST_ARG, FD_NTEST_ISROW,
+    FD_REL_MAXATT, FD_REL_RELID, FD_REL_RELIDS, FD_SCH_NATTS, FD_SPEC_GEN_WRITTEN, FD_SPEC_GENREF, FD_SPEC_JMEMBERS,
+    FD_XDIM_FIRST_ROW, FD_XDIM_MODE, FD_XDIM_PROBED, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_VAR, PG_AGGKIND_NORMAL,
+    PL_IXPR_VATT, PL_JMEMBER_VATT, PL_JVIRT_VATT, PL_MAX_JMEMBERS, PL_SAGG_E_EACH, PL_SCALE_DATUM, PL_SVD_NUM_EXPR,
+    arr_get, arr_set, fd_addr, fd_get, fd_set, node_tags, p_bms_members, p_lappend, p_list_len, p_list_make2,
+    p_list_make3, p_list_nth, with_cstr,
 };
 use crate::plan::cte::tree::{WalkCtrl, make_var, mutate_expr, walk_expr};
 
@@ -63,21 +61,13 @@ fn zero_derive() -> CSiftAggDerive {
 #[inline]
 pub fn store_att(p: *mut sift_abi::PgNode, att: i32) -> i32 {
     let tab_att = fd_ptr(p, FD_AP_TAB_ATT);
-    if !tab_att.is_null() && att > 0 {
-        arr_get(tab_att, 2, (att - 1) as u64, true) as i32
-    } else {
-        att
-    }
+    if !tab_att.is_null() && att > 0 { arr_get(tab_att, 2, (att - 1) as u64, true) as i32 } else { att }
 }
 
 pub fn host_att(p: *mut sift_abi::PgNode, attno: i16) -> i32 {
     if fd_get(p, FD_AP_IS_TABLE) != 0 {
         let natts = fd_get(fd_addr(p, FD_AP_SCH), FD_SCH_NATTS) as i32;
-        return if attno > 0 && i32::from(attno) <= natts {
-            i32::from(attno)
-        } else {
-            0
-        };
+        return if attno > 0 && i32::from(attno) <= natts { i32::from(attno) } else { 0 };
     }
     let idx = fd_ptr(p, FD_AP_INDEX);
     if idx.is_null() || attno <= 0 {
@@ -102,10 +92,7 @@ fn unmatched_ns(p: *mut PgNode, e: *mut PgNode) -> Result<bool, SiftError> {
     let dim_base = fd_addr(x, FD_EXT_DIM);
     let dim_sz = (expressions::store_sizes()? >> 16) & 0xffff;
     for d in 0..ndims {
-        let mode = fd_get(
-            dim_base.wrapping_byte_add(d * dim_sz as usize),
-            FD_XDIM_MODE,
-        );
+        let mode = fd_get(dim_base.wrapping_byte_add(d * dim_sz as usize), FD_XDIM_MODE);
         if run::native_kind(mode)? != 0 {
             let above = checks::placeholder_above(u64_p(e))?;
             return Ok(checks::nonstrict(PgPtr::new(above))? != 0);
@@ -119,9 +106,7 @@ pub fn col_mut_rs(p: *mut PgNode, node: *mut PgNode, mode: i32) -> Result<*mut P
         return Ok(ptr::null_mut());
     }
     if mode == 3 {
-        return Ok(crate::pg::node_ptr(
-            cte::columns(&[6, u64_p(p), u64_p(node), 0, 0, 0, 0, 0])?[0],
-        ));
+        return Ok(crate::pg::node_ptr(cte::columns(&[6, u64_p(p), u64_p(node), 0, 0, 0, 0, 0])?[0]));
     }
     mutate_expr(node, &mut |n| {
         let (_, k, _) = node_tags(n);
@@ -144,14 +129,7 @@ pub fn col_mut_rs(p: *mut PgNode, node: *mut PgNode, mode: i32) -> Result<*mut P
                         && !unmatched_ns(p, n)?
                     {
                         let relid = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_RELID) as u32;
-                        let v = make_var(
-                            relid,
-                            (PL_IXPR_VATT + (i as i32) + 1) as i16,
-                            JSONBOID,
-                            -1,
-                            0,
-                            0,
-                        )?;
+                        let v = make_var(relid, (PL_IXPR_VATT + (i as i32) + 1) as i16, JSONBOID, -1, 0, 0)?;
                         return Ok(Some(crate::pg::node_ptr(v)));
                     }
                 }
@@ -175,9 +153,7 @@ pub fn col_mut_rs(p: *mut PgNode, node: *mut PgNode, mode: i32) -> Result<*mut P
                 }
             }
         } else if mode == 2 && k == NK_NULLTEST && fd_get(n, FD_NTEST_ISROW) == 0 {
-            let pr = crate::pg::node_ptr(
-                cte::columns(&[4, u64_p(p), 0, fd_get(n, FD_NTEST_ARG), 9, 0, 0, 0])?[0],
-            );
+            let pr = crate::pg::node_ptr(cte::columns(&[4, u64_p(p), 0, fd_get(n, FD_NTEST_ARG), 9, 0, 0, 0])?[0]);
             if !pr.is_null() {
                 let nt = expressions::copy_node(PgPtr::new(n))?.raw;
                 fd_set_ptr(nt, FD_NTEST_ARG, pr);
@@ -206,23 +182,10 @@ fn doc_check_rs(p: *mut PgNode, node: *mut PgNode, mode: i32) -> Result<bool, Si
             }
             let col = vatt - PL_IXPR_VATT;
             let idx = fd_ptr(p, FD_AP_INDEX);
-            let ncols = if !idx.is_null() {
-                fd_get(idx, FD_IDXOPT_NCOLS) as i32
-            } else {
-                0
-            };
-            let da = if !is_tab && col > 0 && col <= ncols {
-                col
-            } else {
-                host_att(p, vatt as i16)
-            };
-            let decl = !path.is_null()
-                && run::path_declared(p, store_att(p, da) as i64 as u64, path)? != 0;
-            return Ok(if !decl {
-                WalkCtrl::Stop
-            } else {
-                WalkCtrl::Skip
-            });
+            let ncols = if !idx.is_null() { fd_get(idx, FD_IDXOPT_NCOLS) as i32 } else { 0 };
+            let da = if !is_tab && col > 0 && col <= ncols { col } else { host_att(p, vatt as i16) };
+            let decl = !path.is_null() && run::path_declared(p, store_att(p, da) as i64 as u64, path)? != 0;
+            return Ok(if !decl { WalkCtrl::Stop } else { WalkCtrl::Skip });
         }
         if node_tags(n).1 == NK_FUNC {
             let args = read::func_args(n).cast::<PgNode>();
@@ -254,12 +217,7 @@ pub fn load_generated_cols_rs(p: *mut PgNode) -> Result<*mut PgNode, SiftError> 
         let attnums = run::attr_numbers(mp)?;
         let tab_att = fd_ptr(p, FD_AP_TAB_ATT);
         for i in 1..=natts {
-            arr_set(
-                attnums,
-                2,
-                (i - 1) as u64,
-                if !tab_att.is_null() { 0 } else { i as u64 },
-            )?;
+            arr_set(attnums, 2, (i - 1) as u64, if !tab_att.is_null() { 0 } else { i as u64 })?;
         }
         let prel = fd_ptr(p, FD_AP_REL);
         if !tab_att.is_null() {
@@ -298,14 +256,8 @@ pub fn load_generated_cols_rs(p: *mut PgNode) -> Result<*mut PgNode, SiftError> 
             }
             let me = pg::ast_map_attnos(ex, mp, 0, 1, 0)?;
             pg::ast_change_vars(me, 1, u64::from(rti), 0)?;
-            let v = crate::pg::node_ptr(make_var(
-                rti,
-                mapped_att,
-                ai.ty as u32,
-                ai.typmod as i32,
-                ai.collation as u32,
-                0,
-            )?);
+            let v =
+                crate::pg::node_ptr(make_var(rti, mapped_att, ai.ty as u32, ai.typmod as i32, ai.collation as u32, 0)?);
             gen_list = p_lappend(gen_list, p_list_make2(me, v)?)?;
         }
         fd_set_ptr(p, FD_AP_GEN, gen_list);
@@ -343,24 +295,11 @@ fn commit_derive_col(
     }
     // SAFETY: `co` points to a valid caller-provided `CSiftAggCol`.
     let dst = unsafe { &mut *co.cast::<CSiftAggCol>() };
-    *dst = CSiftAggCol {
-        attno: d.src.attno,
-        typid: rt,
-        scale,
-        derive: at,
-        collid,
-        ..zero_col()
-    };
+    *dst = CSiftAggCol { attno: d.src.attno, typid: rt, scale, derive: at, collid, ..zero_col() };
     Ok(true)
 }
 
-fn cols_ext(
-    co: *mut sift_abi::PgNode,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: i32,
-) -> Result<[u64; 4], SiftError> {
+fn cols_ext(co: *mut sift_abi::PgNode, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let p = crate::pg::node_ptr(a);
 
@@ -374,11 +313,7 @@ fn cols_ext(
                 | (u64::from(!x.is_null() && expressions::ext_piped(x)? != 0) << 3)
                 | (u64::from(fd_get(p, FD_AP_PG_DERIVE) != 0) << 4);
             let er = fd_ptr(p, FD_AP_ELEM_REL);
-            out[2] = if !er.is_null() {
-                fd_get(er, FD_REL_RELID)
-            } else {
-                0
-            };
+            out[2] = if !er.is_null() { fd_get(er, FD_REL_RELID) } else { 0 };
         }
         801 => {
             if c < 0 {
@@ -387,11 +322,7 @@ fn cols_ext(
                 out[0] = host_att(p, b as i16) as u32 as u64;
                 if c > 0 {
                     let satt = store_att(p, b as i32);
-                    out[1] = u64::from(
-                        (b as i32) > 0
-                            && satt > 0
-                            && run::leaf_holds(p, satt as u64, c as u64)? != 0,
-                    );
+                    out[1] = u64::from((b as i32) > 0 && satt > 0 && run::leaf_holds(p, satt as u64, c as u64)? != 0);
                 }
             }
         }
@@ -399,56 +330,29 @@ fn cols_ext(
             if !co.is_null() {
                 // SAFETY: `co` points to a valid `CSiftAggCol` provided by the caller.
                 let dst = unsafe { &mut *co.cast::<CSiftAggCol>() };
-                *dst = CSiftAggCol {
-                    attno: a as i32,
-                    typid: b as u32,
-                    scale: c,
-                    ..zero_col()
-                };
+                *dst = CSiftAggCol { attno: a as i32, typid: b as u32, scale: c, ..zero_col() };
             }
         }
         803 => {
             if c == 0 {
                 let vatt = read::var_attno(crate::pg::node_ptr(b)) as i32;
                 if vatt >= PL_JMEMBER_VATT {
-                    cte::columns(&[
-                        3,
-                        (p) as usize as u64,
-                        (co) as usize as u64,
-                        vatt as u64,
-                        0,
-                        0,
-                        0,
-                        0,
-                    ])?;
+                    cte::columns(&[3, (p) as usize as u64, (co) as usize as u64, vatt as u64, 0, 0, 0, 0])?;
                     out[0] = 1;
                     out[1] = 1;
                 } else if vatt >= PL_JVIRT_VATT {
                     out[0] = 1;
-                    out[1] = cte::columns(&[
-                        4,
-                        (p) as usize as u64,
-                        (co) as usize as u64,
-                        b,
-                        0,
-                        0,
-                        0,
-                        0,
-                    ])?[0];
+                    out[1] = cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, b, 0, 0, 0, 0])?[0];
                 }
             } else if c == 1 {
-                out[0] =
-                    cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, b, 1, 0, 0, 0])?
-                        [0];
+                out[0] = cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, b, 1, 0, 0, 0])?[0];
             } else {
                 let ex = if fd_ptr(p, FD_AP_COLREL).is_null() {
                     b
                 } else {
                     u64_p(col_mut_rs(p, crate::pg::node_ptr(b), 0)?)
                 };
-                out[0] =
-                    cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, ex, 2, 0, 0, 0])?
-                        [0];
+                out[0] = cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, ex, 2, 0, 0, 0])?[0];
             }
         }
         804 => {
@@ -464,24 +368,10 @@ fn cols_ext(
             } else {
                 let mut d = zero_derive();
                 let dp = ptr::from_mut(&mut d).cast::<c_void>();
-                let r = cte::columns(&[
-                    5,
-                    (p) as usize as u64,
-                    (dp) as usize as u64,
-                    b,
-                    0,
-                    u64::from(c != 0),
-                    0,
-                    0,
-                ])?;
+                let r = cte::columns(&[5, (p) as usize as u64, (dp) as usize as u64, b, 0, u64::from(c != 0), 0, 0])?;
                 if r[0] != 0 {
-                    let scale = if u64::from(d.kind) == PL_SVD_NUM_EXPR {
-                        d.aux as i32
-                    } else {
-                        0
-                    };
-                    if commit_derive_col(p, crate::pg::node_ptr(b), &d, r[1] as u32, scale, 0, co)?
-                    {
+                    let scale = if u64::from(d.kind) == PL_SVD_NUM_EXPR { d.aux as i32 } else { 0 };
+                    if commit_derive_col(p, crate::pg::node_ptr(b), &d, r[1] as u32, scale, 0, co)? {
                         out[0] = 1;
                     }
                 }
@@ -501,10 +391,7 @@ fn cols_ext(
                 let spec = fd_addr(p, FD_AP_SPEC);
                 let jmembers = fd_ptr(spec, FD_SPEC_JMEMBERS);
                 let mut found = false;
-                for (idx, &kn) in crate::plan::cte::leaf::p_list_slice(jmembers)
-                    .iter()
-                    .enumerate()
-                {
+                for (idx, &kn) in crate::plan::cte::leaf::p_list_slice(jmembers).iter().enumerate() {
                     if pg_equal(PgPtr::new(kn), PgPtr::new(mem))? {
                         fd_set(co, FD_COL_JMEMBER, (idx + 1) as u64);
                         out[0] = 1;
@@ -523,84 +410,38 @@ fn cols_ext(
                 let mut path = ptr::null_mut::<sift_abi::PgNode>();
                 let mut len = false;
                 if c == 1 && (jfl & 4) != 0 {
-                    let a0 = p_list_nth(read::func_args(crate::pg::node_ptr(b)).cast(), 0)
-                        .cast::<c_void>();
-                    let dc = cte::columns(&[
-                        4,
-                        (p) as usize as u64,
-                        0,
-                        (a0) as usize as u64,
-                        8,
-                        0,
-                        0,
-                        0,
-                    ])?;
+                    let a0 = p_list_nth(read::func_args(crate::pg::node_ptr(b)).cast(), 0).cast::<c_void>();
+                    let dc = cte::columns(&[4, (p) as usize as u64, 0, (a0) as usize as u64, 8, 0, 0, 0])?;
                     let doc = dc[0];
                     path = crate::pg::node_ptr(dc[1]).cast();
                     if doc != 0 && p_list_len(path.cast()) <= 1 {
-                        let s0 = if !path.is_null() {
-                            p_list_nth(path.cast(), 0).cast::<c_void>()
-                        } else {
-                            ptr::null_mut()
-                        };
-                        let dg = cte::columns(&[
-                            4,
-                            (p) as usize as u64,
-                            0,
-                            doc,
-                            5,
-                            (s0) as usize as u64,
-                            0,
-                            0,
-                        ])?;
+                        let s0 =
+                            if !path.is_null() { p_list_nth(path.cast(), 0).cast::<c_void>() } else { ptr::null_mut() };
+                        let dg = cte::columns(&[4, (p) as usize as u64, 0, doc, 5, (s0) as usize as u64, 0, 0])?;
                         let grp = dg[2] as i64 as i32;
                         if dg[0] != 0 && grp >= 0 {
                             // SAFETY: `co` points to a valid caller-provided `CSiftAggCol`.
                             let dst = unsafe { &mut *co.cast::<CSiftAggCol>() };
-                            *dst = CSiftAggCol {
-                                attno: dg[1] as i32,
-                                typid: INT4OID,
-                                jleaf: grp + 1,
-                                ..zero_col()
-                            };
+                            *dst = CSiftAggCol { attno: dg[1] as i32, typid: INT4OID, jleaf: grp + 1, ..zero_col() };
                             len = true;
                         }
                     }
                 }
                 let matched = len
                     || ((fd_get(p, FD_AP_MEMBERS) != 0 || (jfl & 2) != 0) && {
-                        let mm = cte::columns(&[
-                            4,
-                            (p) as usize as u64,
-                            (co) as usize as u64,
-                            b,
-                            4,
-                            0,
-                            0,
-                            0,
-                        ])?;
+                        let mm = cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, b, 4, 0, 0, 0])?;
                         path = crate::pg::node_ptr(mm[1]).cast();
                         mm[0] != 0
                     });
                 if matched {
                     let (lp, sk) = if !len {
-                        let li = cte::columns(&[
-                            4,
-                            (p) as usize as u64,
-                            (co) as usize as u64,
-                            0,
-                            6,
-                            0,
-                            0,
-                            0,
-                        ])?;
+                        let li = cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, 0, 6, 0, 0, 0])?;
                         (li[0] as u32, li[1])
                     } else {
                         ((-1i32) as u32, 0u64)
                     };
                     let plen = p_list_len(path.cast());
-                    let last_const = plen > 0
-                        && node_tags(p_list_nth(path.cast(), plen - 1).cast()).1 == NK_CONST;
+                    let last_const = plen > 0 && node_tags(p_list_nth(path.cast(), plen - 1).cast()).1 == NK_CONST;
                     let ty = fd_get(co, FD_COL_TYPID);
                     let jc = fd_get(co, FD_COL_JSONB_CAST) != 0;
                     out[0] = 1;
@@ -655,8 +496,7 @@ fn cols_ext(
                 || checks::may_raise(PgPtr::new(dargs))? != 0
                 || checks::may_raise(PgPtr::new(fd_ptr(p, FD_AGG_FILTER)))? != 0
                 || checks::sort_raises(PgPtr::new(fd_ptr(p, FD_AGG_ORDER)), PgPtr::new(args))? != 0
-                || checks::sort_raises(PgPtr::new(fd_ptr(p, FD_AGG_DISTINCT)), PgPtr::new(args))?
-                    != 0
+                || checks::sort_raises(PgPtr::new(fd_ptr(p, FD_AGG_DISTINCT)), PgPtr::new(args))? != 0
                 || (fd_get(p, FD_AGG_KIND) != PG_AGGKIND_NORMAL && !dargs.is_null())
                 || checks::transition_raises(p)? != 0;
             out[0] = u64::from(raises);
@@ -677,8 +517,7 @@ fn cols_ext(
             }
             if expressions::planner_enabled()? == 0 || !doc_check_rs(p, e, 1)? {
                 let sp = checks::tests_split(p, e)?;
-                let jv =
-                    crate::pg::node_ptr(cte::columns(&[4, u64_p(p), 0, u64_p(sp), 7, 1, 0, 0])?[0]);
+                let jv = crate::pg::node_ptr(cte::columns(&[4, u64_p(p), 0, u64_p(sp), 7, 1, 0, 0])?[0]);
                 let ev = checks::elem_reads(p, jv)?;
                 e = col_mut_rs(p, ev, 2)?;
                 out[0] = u64::from(!doc_check_rs(p, e, 0)?);
@@ -689,16 +528,7 @@ fn cols_ext(
             if c >= 2 {
                 let ok = fd_get(p, FD_AP_UNMATCHED_NULL) == 0
                     && checks::placeholder_below(crate::pg::node_ptr(b))? == 0
-                    && cte::columns(&[
-                        4,
-                        (p) as usize as u64,
-                        (co) as usize as u64,
-                        b,
-                        3,
-                        u64::from(c == 3),
-                        0,
-                        0,
-                    ])?[0]
+                    && cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, b, 3, u64::from(c == 3), 0, 0])?[0]
                         != 0;
                 out[0] = u64::from(ok);
             } else {
@@ -777,23 +607,14 @@ fn cols_ext(
             if !x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0 && !plan_unnest_keys_rs(p)? {
                 out[0] = u64_p(e);
             } else {
-                let ex = if (!x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0)
-                    || fd_ptr(p, FD_AP_COLREL).is_null()
-                {
+                let ex = if (!x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0) || fd_ptr(p, FD_AP_COLREL).is_null() {
                     e
                 } else {
                     col_mut_rs(p, e, 0)?
                 };
-                out[0] = cte::columns(&[
-                    4,
-                    u64_p(p),
-                    0,
-                    u64_p(ex),
-                    7,
-                    u64::from((c & 1) != 0),
-                    u64::from((c & 2) != 0),
-                    0,
-                ])?[0];
+                out[0] =
+                    cte::columns(&[4, u64_p(p), 0, u64_p(ex), 7, u64::from((c & 1) != 0), u64::from((c & 2) != 0), 0])?
+                        [0];
             }
         }
         812 => {
@@ -822,9 +643,7 @@ fn cols_ext(
             } else if c == 1 && fd_get(p, FD_AP_IS_TABLE) != 0 && node_tags(b_ptr).1 != NK_VAR {
                 let gens = load_generated_cols_rs(p)?;
                 for &pair in crate::plan::cte::leaf::p_list_slice(gens) {
-                    if pg_equal(PgPtr::new(b_ptr), PgPtr::new(p_list_nth(pair, 0)))?
-                        && !unmatched_ns(p, b_ptr)?
-                    {
+                    if pg_equal(PgPtr::new(b_ptr), PgPtr::new(p_list_nth(pair, 0)))? && !unmatched_ns(p, b_ptr)? {
                         out[0] = 1;
                         out[1] = u64_p(p_list_nth(pair, 1));
                         break;

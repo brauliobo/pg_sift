@@ -1,26 +1,20 @@
 use crate::f2::storage::abi::base::{
-    CExtent, CGranuleDesc, CRelFileLocator, PG_MAX_ALLOC_SIZE, pg_alloc, pg_free,
-    sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_rel_locator,
+    CExtent, CGranuleDesc, CRelFileLocator, PG_MAX_ALLOC_SIZE, pg_alloc, pg_free, sift_f2d_current_mcxt,
+    sift_f2d_mcxt_delete, sift_f2d_rel_locator,
 };
 use crate::f2::storage::abi::consts::{
     SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_F2_HOST_INDEX,
 };
-use crate::f2::storage::abi::structs::{
-    CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc, CSiftPartSpec,
-};
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::epoch::{sift_epoch_cut_splits, sift_epoch_of_part};
-use crate::f2::storage::compact::exec::{
-    CSiftCompactResult, sift_rs_par_collect_slot_outputs, sift_rs_par_res_add,
-};
+use crate::f2::storage::compact::exec::{CSiftCompactResult, sift_rs_par_collect_slot_outputs, sift_rs_par_res_add};
 use crate::f2::storage::compact::runner::part_io::{
-    sift_compact_drop_dead_outputs, sift_compact_open_input, sift_compact_release_outputs,
-    sift_compact_release_part,
+    sift_compact_drop_dead_outputs, sift_compact_open_input, sift_compact_release_outputs, sift_compact_release_part,
 };
 use crate::guard::opt_slice;
 use crate::host::sift_worker_paced;
 pub(crate) use crate::host::{
-    sift_par_end, sift_par_enter, sift_par_launch_workers, sift_par_setup, sift_par_terminate,
-    sift_par_wait,
+    sift_par_end, sift_par_enter, sift_par_launch_workers, sift_par_setup, sift_par_terminate, sift_par_wait,
 };
 use crate::storage::compact::runner::compact_api::sift_compact_write_slice;
 use crate::storage::compact::runner::pg_try::{
@@ -108,16 +102,12 @@ unsafe fn slot_out_parts(slot: *mut CompactSlotHdr) -> *mut CSiftPartDesc {
 use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_err_is_space, sift_f2c_par_dsm_fail, sift_f2c_par_env, sift_f2c_par_fileset_init,
-    sift_f2c_par_finish_workers, sift_f2c_par_read_wide, sift_f2c_par_wait_attach,
-    sift_f2c_par_write_wide,
+    sift_f2c_par_finish_workers, sift_f2c_par_read_wide, sift_f2c_par_wait_attach, sift_f2c_par_write_wide,
 };
 use crate::storage::compact::runner::rust_deps::{
     sift_compact_join_outputs, sift_f2_store_open, sift_fsm_note_orphans,
 };
-unsafe fn share_directories(
-    rel: *mut sift_abi::HostRel,
-    sh: *mut CompactParShared,
-) -> Result<(), SiftError> {
+unsafe fn share_directories(rel: *mut sift_abi::HostRel, sh: *mut CompactParShared) -> Result<(), SiftError> {
     unsafe {
         sift_f2c_compact_visit(40);
         let mut dst = directories_of(sh);
@@ -130,17 +120,14 @@ unsafe fn share_directories(
             let d = ins.add(i);
             let (dir, cx, ng) = pg_try(move || {
                 let mut cx_raw = ptr::null_mut();
-                let part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw)
-                    .cast::<CSiftPart>();
+                let part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw).cast::<CSiftPart>();
                 let dir = sift_part_granule_dir(rel, part);
                 (dir, cx_raw, (*part).hdr.ngranules)
             })?;
             if count != ng {
                 pg_free(dir);
                 sift_f2d_mcxt_delete(cx);
-                return Err(SiftError::corrupt_data(
-                    "sift: compaction input granule count changed",
-                ));
+                return Err(SiftError::corrupt_data("sift: compaction input granule count changed"));
             }
             sift_pg_base::guard::copy_opt(dir, dst, count as usize);
             for granule in opt_slice(dir, count as usize) {
@@ -154,24 +141,15 @@ unsafe fn share_directories(
         Ok(())
     }
 }
-unsafe fn run_share(
-    rel: *mut sift_abi::HostRel,
-    sh: *mut CompactParShared,
-    slots: *mut c_void,
-    s: u32,
-) {
+unsafe fn run_share(rel: *mut sift_abi::HostRel, sh: *mut CompactParShared, slots: *mut c_void, s: u32) {
     unsafe {
         sift_f2c_compact_visit(42);
         let shared = &*sh;
         let slot = slot_at(slots, shared.slot_cap, s);
         let nin = shared.nin.max(0) as usize;
         sift_f2c_compact_visit(41);
-        let sub = pg_alloc(
-            ptr::null_mut(),
-            nin.max(1) * size_of::<CSiftCompactSlice>(),
-            false,
-        )
-        .cast::<CSiftCompactSlice>();
+        let sub =
+            pg_alloc(ptr::null_mut(), nin.max(1) * size_of::<CSiftCompactSlice>(), false).cast::<CSiftCompactSlice>();
         let dir = directories_of(sh);
         let rows = dir.add(shared.total as usize).cast::<u16>();
         let ins = inputs_of(sh);
@@ -190,11 +168,7 @@ unsafe fn run_share(
             });
         }
         let mut nout: c_int = 0;
-        let mut wide = SiftExtVec {
-            ext: ptr::null_mut(),
-            n: 0,
-            cap: 0,
-        };
+        let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
         let store = sift_f2_store_open(rel);
         let result = sift_compact_write_slice(
             rel,
@@ -213,9 +187,7 @@ unsafe fn run_share(
             &mut nout,
         );
         if result != SIFT_COMPACT_PAR_DONE {
-            (*sh)
-                .stopped
-                .fetch_or(1u32 << (result as u32), Ordering::AcqRel);
+            (*sh).stopped.fetch_or(1u32 << (result as u32), Ordering::AcqRel);
         }
         if wide.n > 0 {
             if let Err(e) = sift_pg_base::host_result!(sift_f2c_par_write_wide(
@@ -295,12 +267,7 @@ unsafe fn join_share_outputs(
             for p in parts {
                 if p.nrows > 0 {
                     let mut ep = 0i64;
-                    let has = sift_epoch_of_part(
-                        ptr::from_ref(p).cast(),
-                        cut.cast(),
-                        bounds_hold,
-                        &mut ep,
-                    );
+                    let has = sift_epoch_of_part(ptr::from_ref(p).cast(), cut.cast(), bounds_hold, &mut ep);
                     v.push(has.then_some(ep));
                 } else {
                     v.push(None);
@@ -315,18 +282,7 @@ unsafe fn join_share_outputs(
             let slots_ptr = slots.as_ptr();
             let cnt = slots.len() as i32;
             pg_try_void(move || {
-                sift_compact_join_outputs(
-                    rel,
-                    part_id,
-                    out,
-                    slots_ptr,
-                    cnt,
-                    sp,
-                    cut,
-                    bounds_hold,
-                    horizon,
-                    res,
-                );
+                sift_compact_join_outputs(rel, part_id, out, slots_ptr, cnt, sp, cut, bounds_hold, horizon, res);
             })?;
         }
         let mut es: CSiftEpochSink = FromZeros::new_zeroed();
@@ -353,20 +309,9 @@ pub unsafe fn sift_compact_par_write(
     unsafe {
         run_pg_call_out(rel, SIFT_COMPACT_PAR_OFF, || {
             let nin_u = nin.max(0) as usize;
-            let total: u64 = opt_slice(granules, nin_u)
-                .iter()
-                .map(|&g| u64::from(g))
-                .sum();
-            let (mut workers, mut max_maint, mut max_par, mut blocked, mut relid) =
-                (0, 0, 0, false, 0u32);
-            sift_f2c_par_env(
-                rel,
-                &mut workers,
-                &mut max_maint,
-                &mut max_par,
-                &mut blocked,
-                &mut relid,
-            );
+            let total: u64 = opt_slice(granules, nin_u).iter().map(|&g| u64::from(g)).sum();
+            let (mut workers, mut max_maint, mut max_par, mut blocked, mut relid) = (0, 0, 0, false, 0u32);
+            sift_f2c_par_env(rel, &mut workers, &mut max_maint, &mut max_par, &mut blocked, &mut relid);
             blocked |= sift_worker_paced();
             let store = pg_try(move || sift_f2_store_open(rel))?;
             let sp = &(*store).spec as *const CSiftPartSpec;
@@ -386,8 +331,7 @@ pub unsafe fn sift_compact_par_write(
                 return Ok(SIFT_COMPACT_PAR_OFF);
             };
             let cx = sift_f2d_current_mcxt();
-            let sh_sz = directory_offset(nin_u)
-                + (total as usize) * (size_of::<CGranuleDesc>() + size_of::<u16>());
+            let sh_sz = directory_offset(nin_u) + (total as usize) * (size_of::<CGranuleDesc>() + size_of::<u16>());
             let sl_sz = slot_size(cap) * (nshares as usize);
             let ldr = pg_try(move || {
                 let l = sift_par_enter(false).cast::<CSiftParLeader>();
@@ -445,8 +389,8 @@ pub unsafe fn sift_compact_par_write(
                 let _ = pg_try_void(move || sift_par_terminate(ldr.cast()));
                 let wspace = sift_f2c_par_finish_workers((*ldr).pcxt.cast(), cx);
                 let space = wspace || sift_f2c_err_is_space();
-                let (ab_out, ab_nout) = collect_slot_outputs_try((*ldr).parts, cap, nshares)
-                    .unwrap_or((ptr::null_mut(), 0));
+                let (ab_out, ab_nout) =
+                    collect_slot_outputs_try((*ldr).parts, cap, nshares).unwrap_or((ptr::null_mut(), 0));
                 let _ = pg_try_void(move || sift_par_end(ldr.cast()));
                 let mut loc = CRelFileLocator::default();
                 sift_f2d_rel_locator(rel, &mut loc);
@@ -477,16 +421,10 @@ pub unsafe fn sift_compact_par_write(
                 let _ = sift_rs_par_res_add(res, &(*slot).res);
                 if stopped == 0 && (*slot).nwide > 0 {
                     let nw = (*slot).nwide;
-                    let buf =
-                        pg_alloc(ptr::null_mut(), (nw as usize) * size_of::<CExtent>(), false)
-                            .cast::<CExtent>();
+                    let buf = pg_alloc(ptr::null_mut(), (nw as usize) * size_of::<CExtent>(), false).cast::<CExtent>();
                     let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
                     sift_pg_base::host_result!(sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
-                    let mut v = SiftExtVec {
-                        ext: buf.cast(),
-                        n: nw as i32,
-                        cap: nw as i32,
-                    };
+                    let mut v = SiftExtVec { ext: buf.cast(), n: nw as i32, cap: nw as i32 };
                     sift_ext_vec_drain(&mut v, rel_ext.cast(), nrel);
                     pg_free(buf);
                 }
@@ -505,11 +443,7 @@ pub unsafe fn sift_compact_par_write(
                 sift_fsm_note_orphans(&loc);
                 return Err(err);
             }
-            Ok(if stopped != 0 {
-                SIFT_COMPACT_PAR_UNSETTLED
-            } else {
-                SIFT_COMPACT_PAR_DONE
-            })
+            Ok(if stopped != 0 { SIFT_COMPACT_PAR_UNSETTLED } else { SIFT_COMPACT_PAR_DONE })
         })
     }
 }
@@ -553,8 +487,7 @@ pub unsafe fn sift_compact_par_run(
         if par == SIFT_COMPACT_PAR_DONE {
             for i in 0..ngens.max(0) as usize {
                 let mut icx = ptr::null_mut();
-                let part =
-                    sift_compact_open_input(rel, descs.add(i).cast(), part_id as u32, &mut icx);
+                let part = sift_compact_open_input(rel, descs.add(i).cast(), part_id as u32, &mut icx);
                 sift_compact_release_part(part, rel_ext, nrel);
                 sift_f2d_mcxt_delete(icx);
             }

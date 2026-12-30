@@ -1,6 +1,4 @@
-use super::bridge::{
-    CF2AggCtx, CF2AggPart, CF2Src, F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS,
-};
+use super::bridge::{CF2AggCtx, CF2AggPart, CF2Src, F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS};
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use sift_abi::HostMemCtx;
@@ -68,6 +66,5 @@ pub(super) struct TopSrc {
     pub granules: u32,
     pub n_eval_leaves: c_int,
     pub nleaves: c_int,
-    pub leaves: [c_int;
-        SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + 2 * SIFT_KEY_ORDER_MAX + SIFT_TOURN_MAX_KEYS],
+    pub leaves: [c_int; SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + 2 * SIFT_KEY_ORDER_MAX + SIFT_TOURN_MAX_KEYS],
 }

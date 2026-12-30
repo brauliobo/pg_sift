@@ -1,16 +1,13 @@
 use crate::shared::*;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::AggVisMap;
-use sift_abi::{
-    HostMaintTable, HostMemCtx, HostParallelLeader, HostRel, HostSnap, PgList, SiftErrBuf,
-    SiftStatus,
-};
+use sift_abi::{HostMaintTable, HostMemCtx, HostParallelLeader, HostRel, HostSnap, PgList, SiftErrBuf, SiftStatus};
 pub use sift_pg_f2_storage::manifest::col_delta::cd_att_bit;
 pub use sift_pg_f2_storage::manifest::col_delta::chain::sift_col_delta_chain_free;
 pub use sift_pg_f2_storage::manifest::col_delta_idx::patch_next;
 pub use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
-    sift_col_delta_find_row, sift_col_delta_gran_map, sift_col_delta_patches_all,
-    sift_col_delta_patches_of, sift_rs_col_delta_part_map_free,
+    sift_col_delta_find_row, sift_col_delta_gran_map, sift_col_delta_patches_all, sift_col_delta_patches_of,
+    sift_rs_col_delta_part_map_free,
 };
 pub use sift_pg_f2_storage::manifest::col_delta_types::col_kind;
 pub use sift_pg_f2_storage::manifest::core_f2::sift_manifest_publish_unlock;
@@ -20,37 +17,30 @@ pub use sift_pg_f2_storage::manifest::fm_entry::{
     sift_cdi_patch_granule, sift_cdi_resize_elem_arr, sift_cdi_schema_parent, sift_cdi_walk_group,
 };
 pub use sift_pg_f2_storage::manifest::fsm::entry::{
-    sift_fsm_effective_high_water, sift_fsm_is_meta_block, sift_fsm_meta_short_below,
-    sift_fsm_meta_used_from, sift_fsm_move_meta_below, sift_fsm_rehome_lists,
-    sift_fsm_reusable_blocks, sift_fsm_shrink_block, sift_fsm_slab_rehome_start,
-    sift_fsm_slab_room_below, sift_fsm_tail_coarse, sift_fsm_tail_shrink,
-    sift_uncommitted_guard_alloc_meta, sift_uncommitted_guard_track_extents,
-    sift_uncommitted_guard_transfer,
+    sift_fsm_effective_high_water, sift_fsm_is_meta_block, sift_fsm_meta_short_below, sift_fsm_meta_used_from,
+    sift_fsm_move_meta_below, sift_fsm_rehome_lists, sift_fsm_reusable_blocks, sift_fsm_shrink_block,
+    sift_fsm_slab_rehome_start, sift_fsm_slab_room_below, sift_fsm_tail_coarse, sift_fsm_tail_shrink,
+    sift_uncommitted_guard_alloc_meta, sift_uncommitted_guard_track_extents, sift_uncommitted_guard_transfer,
 };
 pub use sift_pg_f2_storage::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
 pub use sift_pg_f2_storage::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_fsm_release_part_quiet, sift_rs_uncommitted_guard_track_part,
-    sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm,
-    sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
+    sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm, sift_uncommitted_guard_finish,
+    sift_uncommitted_guard_init,
 };
 pub use sift_pg_f2_storage::manifest::fsm::rt::{page_set_used, sift_fsm_alloc_below};
 pub use sift_pg_f2_storage::manifest::fsm::rt_reclaim::sift_fsm_reclaim_maintenance;
 pub use sift_pg_f2_storage::manifest::fsm::rt_release::{
-    sift_fsm_meta_pool_drain, sift_fsm_quarantine_backpressure_min, sift_fsm_reclaim,
-    sift_fsm_reclaim_exclusive, sift_fsm_rehome_cut, sift_fsm_release,
+    sift_fsm_meta_pool_drain, sift_fsm_quarantine_backpressure_min, sift_fsm_reclaim, sift_fsm_reclaim_exclusive,
+    sift_fsm_rehome_cut, sift_fsm_release,
 };
-pub use sift_pg_f2_storage::manifest::fsm::rt_sweep::{
-    sift_fsm_mark_clean_init, sift_fsm_note_orphans,
-};
+pub use sift_pg_f2_storage::manifest::fsm::rt_sweep::{sift_fsm_mark_clean_init, sift_fsm_note_orphans};
 pub use sift_pg_f2_storage::manifest::mf::rt_parts::{
     sift_manifest_read_scopes, sift_source_begin, sift_source_close, sift_source_next,
 };
-pub use sift_pg_f2_storage::manifest::mf::rt_read::{
-    sift_manifest_any_partition, sift_manifest_walk_partitions,
-};
+pub use sift_pg_f2_storage::manifest::mf::rt_read::{sift_manifest_any_partition, sift_manifest_walk_partitions};
 pub use sift_pg_f2_storage::manifest::mf::rt_tail::{
-    sift_part_tail_read, sift_plan_ensure_hydrated, sift_plan_ensure_inputs, sift_plan_has_l0,
-    sift_plan_hydrated_get,
+    sift_part_tail_read, sift_plan_ensure_hydrated, sift_plan_ensure_inputs, sift_plan_has_l0, sift_plan_hydrated_get,
 };
 pub use sift_pg_f2_storage::manifest::mf::rt_write::sift_manifest_commit_directory;
 pub use sift_pg_f2_storage::manifest::prog_vm_rt::{
@@ -58,9 +48,7 @@ pub use sift_pg_f2_storage::manifest::prog_vm_rt::{
 };
 pub use sift_pg_f2_storage::manifest::rt::bulk::{sift_f2_chain_read, sift_f2_chain_write};
 pub use sift_pg_f2_storage::manifest::rt::inspect::sift_f2_inspect_free;
-pub use sift_pg_f2_storage::manifest::rt::io_meta::{
-    sift_f2_track_metadata, sift_page_init_part, sift_xlog_done,
-};
+pub use sift_pg_f2_storage::manifest::rt::io_meta::{sift_f2_track_metadata, sift_page_init_part, sift_xlog_done};
 pub use sift_pg_f2_storage::manifest::sift_r3_current_mcxt;
 pub use sift_pg_f2_storage::storage::abi::granule::maxalign64;
 pub use sift_pg_f2_storage::storage::build::delta_hooks::sift_f2d_f24_ext_write_allowed;
@@ -83,75 +71,60 @@ pub use sift_pg_f2_storage::storage::compact::runner::vac::req_plan_api::{
     sift_f2_maint_request, sift_f2_maint_request_tier,
 };
 pub use sift_pg_f2_storage::storage::compact::runner::xform_lineage_api::{
-    SiftTransformDraftCaptureGenericArgs, sift_compact_lineage_dict_map,
-    sift_compact_lineage_read_desc, sift_compact_lineage_source_gens,
-    sift_transform_collect_inline_inputs, sift_transform_draft_add_folds,
+    SiftTransformDraftCaptureGenericArgs, sift_compact_lineage_dict_map, sift_compact_lineage_read_desc,
+    sift_compact_lineage_source_gens, sift_transform_collect_inline_inputs, sift_transform_draft_add_folds,
     sift_transform_draft_capture_generic,
 };
 pub use sift_pg_f2_storage::storage::compact::runner::xform_log_api::{
-    sift_transform_abort, sift_transform_max_seq_at_version, sift_transform_part_blocks,
-    sift_transform_prepare_batch, sift_transform_prune, sift_transform_read_part_event,
+    sift_transform_abort, sift_transform_max_seq_at_version, sift_transform_part_blocks, sift_transform_prepare_batch,
+    sift_transform_prune, sift_transform_read_part_event,
 };
 pub use sift_pg_f2_storage::storage::compact::runner::xform_rcache_api::{
     sift_transform_read_root, sift_transform_root_cache_repoint, sift_transform_root_free,
 };
-pub use sift_pg_f2_storage::storage::compact::xform::batch::{
-    sift_transform_draft_free, sift_transform_event_free,
-};
+pub use sift_pg_f2_storage::storage::compact::xform::batch::{sift_transform_draft_free, sift_transform_event_free};
 pub use sift_pg_f2_storage::storage::compact::xform::resolve::{
     sift_transform_has_folded, sift_transform_preagg_corrs_free, sift_transform_read_preagg_corrs,
     sift_transform_to_scope_log,
 };
 pub use sift_pg_f2_storage::storage::cube::core::{
-    sift_dset_filter_cube_row, sift_dset_filter_pick, sift_scube_align_leaves,
-    sift_sday_null_leaves, sift_sday_widen,
+    sift_dset_filter_cube_row, sift_dset_filter_pick, sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen,
 };
 #[cfg(feature = "testing")]
 pub use sift_pg_f2_storage::storage::cube::fit::sift_scope_key_dayrange_cube;
 pub use sift_pg_f2_storage::storage::cube::fit::{sift_scope_key_cube_mask, sift_tstride_build};
 pub use sift_pg_f2_storage::storage::cube::list::{
-    sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish,
-    sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new, sift_rs_slc_builder_set_day_bucketed,
-    sift_rs_slc_builder_set_group_bins, sift_rs_slc_read_header,
+    sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate,
+    sift_rs_slc_builder_new, sift_rs_slc_builder_set_day_bucketed, sift_rs_slc_builder_set_group_bins,
+    sift_rs_slc_read_header,
 };
 pub use sift_pg_f2_storage::storage::cube::meas::sift_scope_base_bins_of;
 pub use sift_pg_f2_storage::storage::cube::opt_v2::read_u16_le;
-pub use sift_pg_f2_storage::storage::cube::scope::{
-    sift_scope_router_wants_part, sift_scope_spans_valid,
-};
+pub use sift_pg_f2_storage::storage::cube::scope::{sift_scope_router_wants_part, sift_scope_spans_valid};
 pub use sift_pg_f2_storage::storage::derived::apply::{
     SiftRsDerivedApplyCarriedDispArgs, sift_rs_derived_apply_carried_disp,
 };
 pub use sift_pg_f2_storage::storage::derived::core::{
-    sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_deps_ref_iter_init,
-    sift_deps_ref_iter_next,
+    sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
 };
 pub use sift_pg_f2_storage::storage::derived::split::{
     sift_rs_derived_split_add_part, sift_rs_derived_split_dirty_part,
 };
 pub use sift_pg_f2_storage::storage::granule::codes::sift_granule_part_dict;
-pub use sift_pg_f2_storage::storage::granule::part::read::{
-    sift_part_granule_fits, sift_part_granule_head_ok,
-};
+pub use sift_pg_f2_storage::storage::granule::part::read::{sift_part_granule_fits, sift_part_granule_head_ok};
 pub use sift_pg_f2_storage::storage::granule::vec::layout::{
     sift_granule_dict_materialize_range, sift_r3_granule_dict_views,
 };
 pub use sift_pg_f2_storage::storage::l0::batch_codec::unzigzag;
-pub use sift_pg_f2_storage::storage::l0::del::pend::stamp::{
-    sift_pdel_idx_build, sift_pdel_idx_chain,
-};
+pub use sift_pg_f2_storage::storage::l0::del::pend::stamp::{sift_pdel_idx_build, sift_pdel_idx_chain};
 pub use sift_pg_f2_storage::storage::l0::del::sift_pend_del_stamp;
 pub use sift_pg_f2_storage::storage::l0::delvec::api::{
-    sift_dv_dirty_granules, sift_dv_extents, sift_dv_mask64, sift_dv_read, sift_dv_read_stream,
-    sift_dv_refresh_desc, sift_dv_stamp, sift_dv_stream_len, sift_dv_visible_rows,
+    sift_dv_dirty_granules, sift_dv_extents, sift_dv_mask64, sift_dv_read, sift_dv_read_stream, sift_dv_refresh_desc,
+    sift_dv_stamp, sift_dv_stream_len, sift_dv_visible_rows,
 };
-pub use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{
-    sift_dv_granule, sift_dv_granule_equal,
-};
+pub use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_dv_granule_equal};
 pub use sift_pg_f2_storage::storage::l0::delvec::fxid_precedes;
-pub use sift_pg_f2_storage::storage::l0::delvec_wire::{
-    sift_dv_cov_check_stream, sift_dvd_check_stream,
-};
+pub use sift_pg_f2_storage::storage::l0::delvec_wire::{sift_dv_cov_check_stream, sift_dvd_check_stream};
 pub use sift_pg_f2_storage::storage::l0::ops::l0_api::sift_href_rows;
 pub use sift_pg_f2_storage::storage::l0::ops::slab::{sift_l0_slab_read, sift_l0_slab_stamp};
 pub use sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_has_pending;
@@ -159,55 +132,46 @@ pub use sift_pg_f2_storage::storage::l0::rdep::{
     sift_rdep_add_i64, sift_rdep_builder_finish, sift_rdep_builder_free, sift_rdep_builder_init,
 };
 pub use sift_pg_f2_storage::storage::l0::rdep_read::{
-    SiftRdepLookupHashArgs, sift_rdep_lookup_hash, sift_rdep_lookup_i64, sift_rdep_mark_bm,
-    sift_rdep_validate, sift_rdep_validate_header,
+    SiftRdepLookupHashArgs, sift_rdep_lookup_hash, sift_rdep_lookup_i64, sift_rdep_mark_bm, sift_rdep_validate,
+    sift_rdep_validate_header,
 };
-pub use sift_pg_f2_storage::storage::l0::rowbuf::api::{
-    sift_rowbuf_add_granule_cols, sift_rowbuf_new,
-};
-pub use sift_pg_f2_storage::storage::l0::rowbuf::buf_granule::{
-    sift_rowbuf_free, sift_rowbuf_rows,
-};
+pub use sift_pg_f2_storage::storage::l0::rowbuf::api::{sift_rowbuf_add_granule_cols, sift_rowbuf_new};
+pub use sift_pg_f2_storage::storage::l0::rowbuf::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
 pub use sift_pg_f2_storage::storage::l0::rowbuf::sift_r3_rb_granule_rows;
 pub use sift_pg_f2_storage::storage::l0::uniq::sift_r3_uniq_cache_limit_bytes;
 pub use sift_pg_f2_storage::storage::l0::zone_verdict::{set_meets_i64, sift_f2_zone_verdict};
 pub use sift_pg_f2_storage::storage::leaf::{
-    pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent,
-    pg_mcxt_switch, pg_pfree, pg_repalloc0, pg_slot_getattr,
+    pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent, pg_mcxt_switch,
+    pg_pfree, pg_repalloc0, pg_slot_getattr,
 };
 pub use sift_pg_f2_storage::storage::lookup::build_read::finish::{
-    sift_derived_list_abort, sift_derived_list_add, sift_derived_list_finish,
-    sift_derived_list_set_deps_out,
+    sift_derived_list_abort, sift_derived_list_add, sift_derived_list_finish, sift_derived_list_set_deps_out,
 };
 pub use sift_pg_f2_storage::storage::lookup::build_read::{
-    sift_derived_list_begin_on_view, sift_derived_list_build_granule_current,
-    sift_derived_list_copy_granule_remap, sift_derived_list_remap_granule,
-    sift_derived_list_skip_granule, sift_derived_list_used, sift_rs_lookup_bloom_union,
+    sift_derived_list_begin_on_view, sift_derived_list_build_granule_current, sift_derived_list_copy_granule_remap,
+    sift_derived_list_remap_granule, sift_derived_list_skip_granule, sift_derived_list_used,
+    sift_rs_lookup_bloom_union,
 };
-pub use sift_pg_f2_storage::storage::lookup::codecs::{
-    sift_lookup_raw_open, sift_rs_lookup_raw_decode_api,
-};
+pub use sift_pg_f2_storage::storage::lookup::codecs::{sift_lookup_raw_open, sift_rs_lookup_raw_decode_api};
 pub use sift_pg_f2_storage::storage::lookup::decl_cache::{
-    SiftRsLookupLruFindArgs, SiftRsLookupLruInsertArgs, sift_rs_deps_base_zones_pruned,
-    sift_rs_dirty_view_insert, sift_rs_dirty_view_probe, sift_rs_entity_cache_erase,
-    sift_rs_entity_cache_find, sift_rs_entity_cache_put, sift_rs_entity_filter_missing_fks,
-    sift_rs_lookup_cache_free, sift_rs_lookup_cache_new, sift_rs_lookup_decl_parse,
-    sift_rs_lookup_is_bypass_suffix, sift_rs_lookup_lru_evict, sift_rs_lookup_lru_find,
-    sift_rs_lookup_lru_insert, sift_rs_lookup_lru_stats, sift_rs_lookup_match_leaf,
-    sift_rs_lookup_stage_name, sift_rs_str_pool_find, sift_rs_str_pool_insert,
+    SiftRsLookupLruFindArgs, SiftRsLookupLruInsertArgs, sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert,
+    sift_rs_dirty_view_probe, sift_rs_entity_cache_erase, sift_rs_entity_cache_find, sift_rs_entity_cache_put,
+    sift_rs_entity_filter_missing_fks, sift_rs_lookup_cache_free, sift_rs_lookup_cache_new, sift_rs_lookup_decl_parse,
+    sift_rs_lookup_is_bypass_suffix, sift_rs_lookup_lru_evict, sift_rs_lookup_lru_find, sift_rs_lookup_lru_insert,
+    sift_rs_lookup_lru_stats, sift_rs_lookup_match_leaf, sift_rs_lookup_stage_name, sift_rs_str_pool_find,
+    sift_rs_str_pool_insert,
 };
 pub use sift_pg_f2_storage::storage::lookup::deps_writer::{
-    SiftDepsWriterCopySlotArgs, sift_deps_writer_begin, sift_deps_writer_close,
-    sift_deps_writer_copy_slot, sift_deps_writer_finish, sift_deps_writer_has_rdep,
+    SiftDepsWriterCopySlotArgs, sift_deps_writer_begin, sift_deps_writer_close, sift_deps_writer_copy_slot,
+    sift_deps_writer_finish, sift_deps_writer_has_rdep,
 };
 pub use sift_pg_f2_storage::storage::lookup::dict::{
     SiftRsLookupCollectPrefetchFksArgs, sift_rs_lookup_btree_last_key, sift_rs_lookup_btree_score,
     sift_rs_lookup_collect_prefetch_fks, sift_rs_lookup_hdr_attrs_mask,
 };
 pub use sift_pg_f2_storage::storage::lookup::impact::{
-    SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_derived_list_stamps_current,
-    sift_lookup_impact_label, sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init,
-    sift_lookup_plan_part,
+    SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_derived_list_stamps_current, sift_lookup_impact_label,
+    sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init, sift_lookup_plan_part,
 };
 pub use sift_pg_f2_storage::storage::lookup::raw_map::{
     sift_derived_list_matches_plan, sift_rs_derived_list_validate_hdr,
@@ -217,14 +181,11 @@ pub use sift_pg_f2_storage::storage::meta::plan::{
     sift_col_meta_read_tail, sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr,
 };
 pub use sift_pg_f2_storage::storage::part::base::api::{
-    sift_part_blocks, sift_part_in_memory, sift_part_move_tail, sift_part_move_tail_guarded,
-    sift_part_open_desc, sift_part_read_section, sift_part_read_section_bytes,
-    sift_part_read_section_prefix, sift_part_section_length, sift_part_view_section,
-    sift_part_write,
+    sift_part_blocks, sift_part_in_memory, sift_part_move_tail, sift_part_move_tail_guarded, sift_part_open_desc,
+    sift_part_read_section, sift_part_read_section_bytes, sift_part_read_section_prefix, sift_part_section_length,
+    sift_part_view_section, sift_part_write,
 };
-pub use sift_pg_f2_storage::storage::part::base::format_exports::{
-    sift_part_write_cost, sift_r3_part_write,
-};
+pub use sift_pg_f2_storage::storage::part::base::format_exports::{sift_part_write_cost, sift_r3_part_write};
 pub use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 pub use sift_pg_f2_storage::storage::part::base::sift_part_open;
 pub use sift_pg_f2_storage::storage::part::granule_state::cd_att_bit as granule_cd_att_bit;
@@ -234,17 +195,15 @@ pub use sift_pg_f2_storage::storage::part::granule_state::{
 };
 pub use sift_pg_f2_storage::storage::part::marks::sift_f2_key_plan;
 pub use sift_pg_f2_storage::storage::part::prune::{
-    sift_f2_entry_overlaps, sift_f2_granule_spans, sift_f2_key_set, sift_f2_part_meets_time,
-    sift_f2_part_overlaps,
+    sift_f2_entry_overlaps, sift_f2_granule_spans, sift_f2_key_set, sift_f2_part_meets_time, sift_f2_part_overlaps,
 };
 pub use sift_pg_f2_storage::storage::part::vis::{
-    sift_vis_granule_inserts_settled, sift_vis_inserted_cached, sift_vis_part_inserts_settled,
-    sift_vis_snap_xmin,
+    sift_vis_granule_inserts_settled, sift_vis_inserted_cached, sift_vis_part_inserts_settled, sift_vis_snap_xmin,
 };
 pub use sift_pg_f2_storage::storage::preagg::engine::sift_rs_preagg_gran_exceeds_budget;
 pub use sift_pg_f2_storage::storage::preagg::rollup::{
-    SiftPreaggRollupElideArgs, SiftPreaggSecGranCellsArgs, sift_preagg_rollup_elidable,
-    sift_preagg_rollup_elide, sift_preagg_sec_gran_cells,
+    SiftPreaggRollupElideArgs, SiftPreaggSecGranCellsArgs, sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
+    sift_preagg_sec_gran_cells,
 };
 pub use sift_pg_f2_storage::storage::preagg::types::read_spec_to_rust;
 pub use sift_pg_f2_storage::storage::preagg::v2_add::{
@@ -256,33 +215,23 @@ pub use sift_pg_f2_storage::storage::preagg::v2_join::{
     SiftRsPreaggV2CopyGranuleArgs, sift_rs_preagg_v2_copy_granule, sift_rs_preagg_v2_join,
 };
 pub use sift_pg_f2_storage::storage::preagg::v2_read::entry::{
-    sift_rs_preagg_cube_skipped_grans, sift_rs_preagg_dist_span_read,
-    sift_rs_preagg_gran_dist_batch_read, sift_rs_preagg_gran_nulls_read, sift_rs_preagg_gran_read,
-    sift_rs_preagg_gran_wire_len,
+    sift_rs_preagg_cube_skipped_grans, sift_rs_preagg_dist_span_read, sift_rs_preagg_gran_dist_batch_read,
+    sift_rs_preagg_gran_nulls_read, sift_rs_preagg_gran_read, sift_rs_preagg_gran_wire_len,
 };
 pub use sift_pg_f2_storage::storage::preagg::v2_stage::{
-    build_cube_bytes, sift_preagg_build_fits, sift_preagg_v2_stage_granules,
-    sift_rs_preagg_v2_finish_ng,
+    build_cube_bytes, sift_preagg_build_fits, sift_preagg_v2_stage_granules, sift_rs_preagg_v2_finish_ng,
 };
-pub use sift_pg_f2_storage::storage::preagg::v2_wire::{
-    sift_rs_preagg_part_open_embedded, wire_layout_buf,
-};
+pub use sift_pg_f2_storage::storage::preagg::v2_wire::{sift_rs_preagg_part_open_embedded, wire_layout_buf};
 pub use sift_pg_f2_storage::storage::root::cache::views::{
     SiftPlanScopeMapPutArgs, sift_plan_scope_map_get, sift_plan_scope_map_put,
 };
 pub use sift_pg_f2_storage::storage::root::cache::{sift_plan_cache_get, sift_plan_cache_get_plan};
 pub use sift_pg_f2_storage::storage::root::check::sift_f2_check_part;
-pub use sift_pg_f2_storage::storage::root::dml::write::{
-    sift_f2_settled_manifest, sift_f2_try_settled_manifest,
-};
-pub use sift_pg_f2_storage::storage::root::entry::{
-    sift_f2_pending_dead_head, sift_f2_staged_index,
-};
+pub use sift_pg_f2_storage::storage::root::dml::write::{sift_f2_settled_manifest, sift_f2_try_settled_manifest};
+pub use sift_pg_f2_storage::storage::root::entry::{sift_f2_pending_dead_head, sift_f2_staged_index};
 pub use sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_flush;
 pub use sift_pg_f2_storage::storage::root::rel::meta::sift_col_meta_upgrade_minor;
-pub use sift_pg_f2_storage::storage::root::rel::meta_ops::{
-    sift_col_meta_note_ok, sift_col_meta_read,
-};
+pub use sift_pg_f2_storage::storage::root::rel::meta_ops::{sift_col_meta_note_ok, sift_col_meta_read};
 pub use sift_pg_f2_storage::storage::root::rel::rel::{sift_f2_def_map_key, sift_f2_def_top_key};
 pub use sift_pg_f2_storage::storage::root::stor::{
     sift_derived_proj_spec, sift_proj_host_fill_col, sift_proj_host_store_ncols,
@@ -290,20 +239,18 @@ pub use sift_pg_f2_storage::storage::root::stor::{
 pub use sift_pg_f2_storage::storage::root::tail::rehome::sift_f2_reclaimable_blocks;
 pub use sift_pg_f2_storage::storage::root::tail::sift_tail_write_below_cut;
 pub use sift_pg_f2_storage::storage::root::trampolines::{
-    sift_granule_state_ensure_compat, sift_granule_state_read, sift_granule_state_serialize,
-    sift_part_decoded_size, sift_skip_open, sift_skip_probe, sift_skip_query, sift_tid_hash_find,
+    sift_granule_state_ensure_compat, sift_granule_state_read, sift_granule_state_serialize, sift_part_decoded_size,
+    sift_skip_open, sift_skip_probe, sift_skip_query, sift_tid_hash_find,
 };
-pub use sift_pg_f2_storage::storage::root::view::{
-    sift_f2_decode_keyp, sift_f2_decode_view, sift_f2_rowbuf_view,
-};
+pub use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_keyp, sift_f2_decode_view, sift_f2_rowbuf_view};
 pub use sift_pg_f2_storage::storage::store::jsonb::sift_f2_path_granule_exact;
 pub use sift_pg_f2_storage::storage::store::sift_f2_store_open;
 #[cfg(feature = "testing")]
 pub use sift_pg_f2_storage_maint::storage::test_sql::{
     common_capi::f2t_dir_rows,
     stats::{
-        sift_f2_build_add_derived_temp, sift_f2_build_set_derived_parts,
-        sift_f2_build_set_derived_workers, sift_f2_build_stats_reset,
+        sift_f2_build_add_derived_temp, sift_f2_build_set_derived_parts, sift_f2_build_set_derived_workers,
+        sift_f2_build_stats_reset,
     },
 };
 use std::sync::OnceLock;
@@ -349,42 +296,34 @@ pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_set_stream_parallel_batche
 pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_values;
 pub use sift_pg_agg_exec::two::fold::{SiftRsTwoFoldMergeVecsArgs, sift_rs_two_fold_merge_vecs};
 pub use sift_pg_agg_exec::two::hash::{
-    sift_rs_two_hash_new, sift_rs_two_hash_next, sift_rs_two_hash_probe, sift_two_hash_close,
-    sift_two_hash_collid, sift_two_hash_has_match, sift_two_hash_left, sift_two_hash_mark_matched,
-    sift_two_hash_nkeys, sift_two_hash_nrows, sift_two_hash_null_safe, sift_two_hash_row_at,
-    sift_two_hash_spilled, sift_two_hash_spine_typid, sift_two_hash_unique_keys,
-    sift_two_hash_unmatched,
+    sift_rs_two_hash_new, sift_rs_two_hash_next, sift_rs_two_hash_probe, sift_two_hash_close, sift_two_hash_collid,
+    sift_two_hash_has_match, sift_two_hash_left, sift_two_hash_mark_matched, sift_two_hash_nkeys, sift_two_hash_nrows,
+    sift_two_hash_null_safe, sift_two_hash_row_at, sift_two_hash_spilled, sift_two_hash_spine_typid,
+    sift_two_hash_unique_keys, sift_two_hash_unmatched,
 };
 pub use sift_pg_agg_exec::unnest::cells::sift_agg_two_fact_probe;
 pub use sift_pg_agg_exec::unnest::leaf::sift_agg_unnest_cardinality;
 pub use sift_pg_agg_exec::unnest::path::sift_rs_un_path_recheck_rows;
 pub use sift_pg_agg_exec::unnest::plan::{
-    sift_agg_elem_int_bits, sift_agg_elem_read_type, sift_un_derive_clear,
-    sift_un_emit_row_numbers, sift_un_fn_late,
+    sift_agg_elem_int_bits, sift_agg_elem_read_type, sift_un_derive_clear, sift_un_emit_row_numbers, sift_un_fn_late,
 };
 pub use sift_pg_agg_exec::unnest::tail::sift_un_emit_derive_ins;
 pub use sift_pg_agg_exec::vexpr::expr_str::sift_vx_strview;
 pub use sift_pg_agg_exec::vexpr::host::sift_text_bytes_equal;
-pub use sift_pg_agg_exec::{
-    sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge, write_err_buf,
-};
+pub use sift_pg_agg_exec::{sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge, write_err_buf};
 pub use sift_pg_agg_plan::plan::cte::leaf::{
-    p_bms_add, p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth, p_list_nth_int,
-    p_list_nth_oid,
+    p_bms_add, p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid,
 };
 pub use sift_pg_agg_plan::plan::fuse::scope::sift_agg_fuse_detach;
-pub use sift_pg_agg_plan::plan::group::genkeys::{
-    sift_agg_genkeys_bytes, sift_agg_genkeys_datum, sift_agg_genkeys_is,
-};
+pub use sift_pg_agg_plan::plan::group::genkeys::{sift_agg_genkeys_bytes, sift_agg_genkeys_datum, sift_agg_genkeys_is};
 pub use sift_pg_agg_plan::plan::group::node::sift_agg_group_free;
 pub use sift_pg_agg_plan::plan::group::root::sift_rs_mask_has_nan;
 pub use sift_pg_agg_plan::plan::node::datum::{
-    native_datum_res, sift_agg_key_generic, sift_agg_native_datum, sift_agg_result_vec_type,
-    sift_agg_type_native,
+    native_datum_res, sift_agg_key_generic, sift_agg_native_datum, sift_agg_result_vec_type, sift_agg_type_native,
 };
 pub use sift_pg_agg_plan::plan::node::pipe::exports::{
-    sift_agg_pipe_semi_reset, sift_agg_vec_col, sift_rs_pipe_finish, sift_rs_pipe_is_pure,
-    sift_rs_pipe_run_pg, sift_rs_pipe_run_pure,
+    sift_agg_pipe_semi_reset, sift_agg_vec_col, sift_rs_pipe_finish, sift_rs_pipe_is_pure, sift_rs_pipe_run_pg,
+    sift_rs_pipe_run_pure,
 };
 pub use sift_pg_agg_plan::plan::order::bsort::{
     sift_bsort_bytes_cmp, sift_bsort_end, sift_bsort_spilled, sift_bsort_spilled_bytes,
@@ -395,17 +334,14 @@ pub use sift_pg_agg_plan::plan::order::bsort_cursor::{
 pub use sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_vec_type;
 pub use sift_pg_agg_plan::plan::scope::col_keys::sift_member_hash_bytes;
 pub use sift_pg_agg_plan::plan::scope::keymap::{
-    sift_keymap_bytes, sift_keymap_collect_begin, sift_keymap_collect_end, sift_keymap_hold,
-    sift_keymap_open, sift_keymap_release,
+    sift_keymap_bytes, sift_keymap_collect_begin, sift_keymap_collect_end, sift_keymap_hold, sift_keymap_open,
+    sift_keymap_release,
 };
-pub use sift_pg_agg_plan::plan::scope::route_plan::{
-    sift_agg_scope_router, sift_agg_scope_routers_equal,
-};
+pub use sift_pg_agg_plan::plan::scope::route_plan::{sift_agg_scope_router, sift_agg_scope_routers_equal};
 pub use sift_pg_agg_plan::plan::scope::scan_shell::sift_keymap_transient_n;
 pub use sift_pg_agg_plan::plan::scope::union_probe::{
-    sift_agg_scope_union_probe_close, sift_agg_scope_union_probe_covers_sorted,
-    sift_agg_scope_union_probe_has_member, sift_agg_scope_union_probe_has_via_key,
-    sift_agg_scope_union_probe_open,
+    sift_agg_scope_union_probe_close, sift_agg_scope_union_probe_covers_sorted, sift_agg_scope_union_probe_has_member,
+    sift_agg_scope_union_probe_has_via_key, sift_agg_scope_union_probe_open,
 };
 pub use sift_pg_agg_plan::plan::star::dense::sift_star_dense_next;
 pub use sift_pg_agg_plan::plan::star::host::key_filters::sift_agg_star_add_key_filters;
@@ -423,39 +359,31 @@ pub use sift_pg_agg_plan::plan::unnest::elements::sift_agg_elem_null_cast_raises
 pub use sift_pg_agg_plan::plan::unnest::pairs::sift_un_late_row_gate;
 pub use sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_pair_buf_free;
 pub use sift_pg_agg_plan::plan::unnest::path_filter::sift_agg_unnest_path_bounds;
-pub use sift_pg_agg_plan::plan::unnest::test_eval::{
-    sift_agg_elem_eval_cols, sift_agg_elem_eval_pg,
-};
+pub use sift_pg_agg_plan::plan::unnest::test_eval::{sift_agg_elem_eval_cols, sift_agg_elem_eval_pg};
 pub use sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined;
 pub use sift_pg_agg_plan_cold::plan::maint::inspect::{
     SiftMaintHistoryNoteStepArgs, sift_maint_history_note_step, sift_maint_rel_obs_note_run,
     sift_maint_rel_obs_note_synced, sift_maint_rel_obs_note_trigger, sift_maint_rel_obs_synced_ver,
 };
 pub use sift_pg_agg_plan_cold::plan::maint::scheduler::sift_maint_workers_disabled;
-pub use sift_pg_agg_plan_cold::plan::quarantine::orch::{
-    sift_index_known_out, sift_quarantine_planned,
-};
+pub use sift_pg_agg_plan_cold::plan::quarantine::orch::{sift_index_known_out, sift_quarantine_planned};
 pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
 pub use sift_pg_col::am::tramps_c::{sift_col_options_preagg, sift_ixscan_end};
 pub use sift_pg_col::compress::{
     sift_colz_available, sift_colz_cctx_release, sift_colz_compress, sift_colz_decompress,
 };
 pub use sift_pg_col::gran::tramps_b::{
-    sift_granule_array_layout, sift_granule_chunk_len, sift_granule_f8, sift_granule_ints,
-    sift_granule_nonnull_rows, sift_granule_open_part, sift_granule_point_f8,
-    sift_granule_point_ints, sift_granule_point_strs, sift_granule_str_codes, sift_granule_strs,
-    sift_granule_strs_range, sift_granule_tags, sift_part_dict_load, sift_part_dicts_verify,
-    sift_part_granule_dir, sift_part_read_granule, sift_part_read_granule_into,
+    sift_granule_array_layout, sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_granule_nonnull_rows,
+    sift_granule_open_part, sift_granule_point_f8, sift_granule_point_ints, sift_granule_point_strs,
+    sift_granule_str_codes, sift_granule_strs, sift_granule_strs_range, sift_granule_tags, sift_part_dict_load,
+    sift_part_dicts_verify, sift_part_granule_dir, sift_part_read_granule, sift_part_read_granule_into,
     sift_part_read_nonnull_rows, sift_part_read_tstride,
 };
 pub use sift_pg_col::scope::tramps::{
-    sift_scope_hop_journal, sift_scope_journal_index, sift_scope_pairs_multiset,
-    sift_scope_time_leaf,
+    sift_scope_hop_journal, sift_scope_journal_index, sift_scope_pairs_multiset, sift_scope_time_leaf,
 };
 pub use sift_pg_col::shred::host_b::sift_shred_held_int;
-pub use sift_pg_table::cd::api_io::{
-    sift_col_delta_part_att_bloom, sift_col_delta_read_captured_chain,
-};
+pub use sift_pg_table::cd::api_io::{sift_col_delta_part_att_bloom, sift_col_delta_read_captured_chain};
 pub use sift_pg_table::col::dict::{sift_cdict_create, sift_cdict_find};
 pub use sift_pg_table::col_am::preds::{sift_col_preds_keep, sift_rs_col_key_preds};
 pub use sift_pg_table::f2::api_cache::sift_tbl_f2_vis_begin;

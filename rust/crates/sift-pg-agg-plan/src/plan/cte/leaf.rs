@@ -107,10 +107,7 @@ pub fn cstr_string(p: *const PgNode) -> String {
 }
 
 /// Runs a closure with a temporary NUL-terminated C string pointer.
-pub fn with_cstr<T>(
-    s: &str,
-    f: impl FnOnce(*mut PgNode) -> Result<T, SiftError>,
-) -> Result<T, SiftError> {
+pub fn with_cstr<T>(s: &str, f: impl FnOnce(*mut PgNode) -> Result<T, SiftError>) -> Result<T, SiftError> {
     let bytes = s.as_bytes();
     if bytes.len() < 128 && !bytes.contains(&0) {
         let mut buf = [0u8; 128];
@@ -147,10 +144,7 @@ pub struct FoldedCache {
     pub entries: HashMap<PgPtr, FoldedEntry>,
 }
 
-pub fn with_folded_cache_mut<R>(
-    cache_ptr: PgPtr,
-    f: impl FnOnce(&mut FoldedCache) -> R,
-) -> Option<R> {
+pub fn with_folded_cache_mut<R>(cache_ptr: PgPtr, f: impl FnOnce(&mut FoldedCache) -> R) -> Option<R> {
     // SAFETY: `cache_ptr` was created by `folded_cache_new` in the active PG memory context.
     unsafe { cache_ptr.raw.cast::<FoldedCache>().as_mut() }.map(f)
 }
@@ -249,20 +243,17 @@ pub use crate::plan::consts::PG_LIMIT_COUNT_WORD as PG_LIMIT_COUNT;
 pub use sift_pg_agg_exec::abi::par::PG_AGGKIND_NORMAL;
 
 pub use crate::plan::consts::{
-    QTW_EXAMINE_RTES_BEFORE_WORD as QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, QTW_IGNORE_RT_SUBQUERIES,
+    QTW_EXAMINE_RTES_BEFORE_WORD as QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
+    QTW_IGNORE_RANGE_TABLE, QTW_IGNORE_RT_SUBQUERIES,
 };
 
 // PG fmgroids constants (verified against PG utils/fmgroids.h)
-pub use crate::abi::consts::{
-    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
-};
+pub use crate::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE};
 pub use crate::abi::consts::{F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ};
 pub use crate::plan::consts::F_DATE_PL_INTERVAL;
 pub use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 pub use crate::plan::consts::{
-    F_INTERVAL_PL_DATE, F_INTERVAL_PL_TIMESTAMPTZ, F_TIMESTAMPTZ_MI_INTERVAL,
-    F_TIMESTAMPTZ_PL_INTERVAL,
+    F_INTERVAL_PL_DATE, F_INTERVAL_PL_TIMESTAMPTZ, F_TIMESTAMPTZ_MI_INTERVAL, F_TIMESTAMPTZ_PL_INTERVAL,
 };
 
 // Sift agg virtual attribute / derive constants
@@ -287,9 +278,7 @@ pub fn p_list_slice<'a>(l: *const PgNode) -> &'a [*mut PgNode] {
 }
 
 pub fn child(node: PgPtr, field: u16) -> PgPtr {
-    PgPtr {
-        raw: ap_host::field_pointer(node.raw, field),
-    }
+    PgPtr { raw: ap_host::field_pointer(node.raw, field) }
 }
 pub fn is_adaptive_routing_active() -> bool {
     ADAPTIVE_ROUTING_ACTIVE.load(Ordering::Relaxed)
@@ -301,23 +290,16 @@ pub fn join_origins_new() -> Result<PgPtr, SiftError> {
     own_in_pg_mcxt(JoinOriginsRs::default())
 }
 pub fn deferred_fence_new(rtes: PgPtr, fes: PgPtr, locs: PgPtr) -> Result<PgPtr, SiftError> {
-    own_in_pg_mcxt(DeferredFenceRs {
-        fence_rtes: rtes,
-        func_exprs: fes,
-        orig_locs: locs,
-    })
+    own_in_pg_mcxt(DeferredFenceRs { fence_rtes: rtes, func_exprs: fes, orig_locs: locs })
 }
 pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     expressions::append(PgPtr::new(l), PgPtr::new(v)).map(|p| p.raw)
 }
 pub fn p_ptrs_to_list(ptrs: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
-    ptrs.iter()
-        .try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, elem))
+    ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, elem))
 }
 pub fn p_u64s_to_list(ptrs: &[u64]) -> Result<*mut PgNode, SiftError> {
-    ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| {
-        p_lappend(list, crate::pg::node_ptr(elem))
-    })
+    ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, crate::pg::node_ptr(elem)))
 }
 pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000
@@ -326,12 +308,7 @@ pub use ap_host::fd_addr;
 pub fn arr_get(base: *mut sift_abi::PgNode, elem_sz: u64, idx: u64, signed: bool) -> u64 {
     ap_host::arr_rw(base, elem_sz, idx, false, u64::from(signed))
 }
-pub fn arr_set(
-    base: *mut sift_abi::PgNode,
-    elem_sz: u64,
-    idx: u64,
-    val: u64,
-) -> Result<(), SiftError> {
+pub fn arr_set(base: *mut sift_abi::PgNode, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftError> {
     ap_host::arr_rw(base, elem_sz, idx, true, val);
     Ok(())
 }
@@ -371,19 +348,10 @@ pub fn p_list_vec(l: *const PgNode) -> Vec<*mut PgNode> {
 pub fn p_list_make2(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     p_ptrs_to_list(&[a, b])
 }
-pub fn p_list_make3(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    c: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
+pub fn p_list_make3(a: *mut PgNode, b: *mut PgNode, c: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     p_ptrs_to_list(&[a, b, c])
 }
-pub fn p_list_make4(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    c: *mut PgNode,
-    d: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
+pub fn p_list_make4(a: *mut PgNode, b: *mut PgNode, c: *mut PgNode, d: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     p_ptrs_to_list(&[a, b, c, d])
 }
 pub fn p_list_make5(

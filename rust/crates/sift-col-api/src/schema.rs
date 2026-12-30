@@ -13,8 +13,8 @@ pub const SCHEMA_MAGIC: u32 = 0x534C_4F43;
 
 /// Leaf definition flags (`SIFT_COLD_*` in `src/col/api/leaf.h`).
 pub use sift_abi::col::{
-    SIFT_COLD_CODED, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_NET,
-    SIFT_COLD_NOIMAGE, SIFT_COLD_SCOPE, SIFT_COLD_SHAPE,
+    SIFT_COLD_CODED, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_NOIMAGE,
+    SIFT_COLD_SCOPE, SIFT_COLD_SHAPE,
 };
 
 /// Shape head kinds (`SIFT_COL_SHAPE_*`).
@@ -172,38 +172,26 @@ impl ColDef {
 
     #[inline]
     pub(crate) fn has_kinds(&self) -> bool {
-        self.store != ColStore::Var
-            && self.has_path()
-            && self.lane == 0
-            && (self.flags & SIFT_COLD_DERIVED) == 0
+        self.store != ColStore::Var && self.has_path() && self.lane == 0 && (self.flags & SIFT_COLD_DERIVED) == 0
     }
 
     #[inline]
     pub(crate) const fn is_image(&self) -> bool {
-        matches!(
-            self.col_type,
-            ColType::Varlena | ColType::Macaddr | ColType::Macaddr8 | ColType::Timetz
-        ) || (matches!(self.store, ColStore::Str)
-            && matches!(self.col_type, ColType::Uuid | ColType::Bytea))
+        matches!(self.col_type, ColType::Varlena | ColType::Macaddr | ColType::Macaddr8 | ColType::Timetz)
+            || (matches!(self.store, ColStore::Str) && matches!(self.col_type, ColType::Uuid | ColType::Bytea))
     }
 
     #[inline]
     pub(crate) const fn needs_wide(&self) -> bool {
         self.lanes > 0
             || self.lane > 0
-            || matches!(
-                self.col_type,
-                ColType::Money | ColType::Interval | ColType::Time | ColType::Enum
-            )
+            || matches!(self.col_type, ColType::Money | ColType::Interval | ColType::Time | ColType::Enum)
             || self.is_image()
     }
 
     #[inline]
     pub(crate) const fn shape_kind(&self) -> u8 {
-        if self.lane != 0
-            || !matches!(self.col_type, ColType::Varlena)
-            || (self.flags & SIFT_COLD_SHAPE) == 0
-        {
+        if self.lane != 0 || !matches!(self.col_type, ColType::Varlena) || (self.flags & SIFT_COLD_SHAPE) == 0 {
             return 0;
         }
         if (self.flags & SIFT_COLD_NET) != 0 {
@@ -239,9 +227,7 @@ impl ColSchema {
     pub fn create(defs: Vec<ColDef>) -> Result<Self, SiftError> {
         let n = defs.len();
         if n == 0 || n > SIFT_COL_MAX_COLS {
-            return Err(SiftError::invalid(format!(
-                "schema must have 1..={SIFT_COL_MAX_COLS} leaves, got {n}"
-            )));
+            return Err(SiftError::invalid(format!("schema must have 1..={SIFT_COL_MAX_COLS} leaves, got {n}")));
         }
         let mut ngroups = 0usize;
         let mut child_counts = vec![0usize; n];
@@ -254,36 +240,24 @@ impl ColSchema {
 
         for (i, d) in defs.iter().enumerate() {
             if d.id != i as i16 {
-                return Err(SiftError::invalid(format!(
-                    "leaf {i} has non-sequential id {}",
-                    d.id
-                )));
+                return Err(SiftError::invalid(format!("leaf {i} has non-sequential id {}", d.id)));
             }
             if d.lanes > SIFT_COL_MAX_LANES || d.lane >= SIFT_COL_MAX_LANES {
-                return Err(SiftError::invalid(format!(
-                    "leaf {i} lane metadata out of range"
-                )));
+                return Err(SiftError::invalid(format!("leaf {i} lane metadata out of range")));
             }
             if d.kind == ColKind::Group {
                 if d.parent != -1 {
-                    return Err(SiftError::invalid(format!(
-                        "group leaf {i} must be top-level (parent == -1)"
-                    )));
+                    return Err(SiftError::invalid(format!("group leaf {i} must be top-level (parent == -1)")));
                 }
                 ngroups += 1;
             } else if d.parent >= 0 {
                 let p = d.parent as usize;
                 if p >= i || defs[p].kind != ColKind::Group {
-                    return Err(SiftError::invalid(format!(
-                        "child leaf {i} parent {p} is not an earlier GROUP leaf"
-                    )));
+                    return Err(SiftError::invalid(format!("child leaf {i} parent {p} is not an earlier GROUP leaf")));
                 }
                 child_counts[p] += 1;
             } else if d.parent != -1 {
-                return Err(SiftError::invalid(format!(
-                    "leaf {i} has invalid parent {}",
-                    d.parent
-                )));
+                return Err(SiftError::invalid(format!("leaf {i} has invalid parent {}", d.parent)));
             }
             contain |= d.shape_kind() != 0;
             wide |= d.needs_wide();
@@ -307,19 +281,7 @@ impl ColSchema {
             }
         }
         let hash = compute_schema_hash(&defs);
-        Ok(Self {
-            cols: defs,
-            ngroups,
-            contain,
-            wide,
-            kinds,
-            connected,
-            coded,
-            scoped,
-            child_off,
-            children,
-            hash,
-        })
+        Ok(Self { cols: defs, ngroups, contain, wide, kinds, connected, coded, scoped, child_off, children, hash })
     }
 
     #[inline]
@@ -337,34 +299,24 @@ impl ColSchema {
         let ncols = u32_at(data, 4) as usize;
         let stored_hash = u32_at(data, 8);
         if magic != SCHEMA_MAGIC || ncols == 0 || ncols > SIFT_COL_MAX_COLS {
-            return Err(bad(format!(
-                "invalid COLS header (magic=0x{magic:08x}, ncols={ncols})"
-            )));
+            return Err(bad(format!("invalid COLS header (magic=0x{magic:08x}, ncols={ncols})")));
         }
         let mut pos = 12usize;
         let mut defs = Vec::with_capacity(ncols);
         for _ in 0..ncols {
-            let chunk = data
-                .get(pos..pos + 16)
-                .ok_or_else(|| bad("COLS leaf entry truncated".to_owned()))?;
+            let chunk = data.get(pos..pos + 16).ok_or_else(|| bad("COLS leaf entry truncated".to_owned()))?;
             let id = i16_at(chunk, 0);
             let parent = i16_at(chunk, 2);
-            let kind = ColKind::from_u8(chunk[4])
-                .ok_or_else(|| bad(format!("invalid ColKind {}", chunk[4])))?;
-            let store = ColStore::from_u8(chunk[5])
-                .ok_or_else(|| bad(format!("invalid ColStore {}", chunk[5])))?;
+            let kind = ColKind::from_u8(chunk[4]).ok_or_else(|| bad(format!("invalid ColKind {}", chunk[4])))?;
+            let store = ColStore::from_u8(chunk[5]).ok_or_else(|| bad(format!("invalid ColStore {}", chunk[5])))?;
             let flags = u16_at(chunk, 6);
             let attno = i16_at(chunk, 8);
-            let col_type = ColType::from_u8(chunk[10])
-                .ok_or_else(|| bad(format!("invalid ColType {}", chunk[10])))?;
+            let col_type = ColType::from_u8(chunk[10]).ok_or_else(|| bad(format!("invalid ColType {}", chunk[10])))?;
             let plen = u16_at(chunk, 14) as usize;
             pos += 16;
-            let pslice = data
-                .get(pos..pos + plen)
-                .ok_or_else(|| bad("COLS leaf path truncated".to_owned()))?;
-            let path = std::str::from_utf8(pslice)
-                .map_err(|_| bad("COLS leaf path invalid UTF-8".to_owned()))?
-                .to_owned();
+            let pslice = data.get(pos..pos + plen).ok_or_else(|| bad("COLS leaf path truncated".to_owned()))?;
+            let path =
+                std::str::from_utf8(pslice).map_err(|_| bad("COLS leaf path invalid UTF-8".to_owned()))?.to_owned();
             pos += plen;
             defs.push(ColDef {
                 id,
@@ -403,14 +355,7 @@ fn compute_schema_hash(defs: &[ColDef]) -> u32 {
     for d in defs {
         mix(&d.id.to_le_bytes());
         mix(&d.parent.to_le_bytes());
-        mix(&[
-            d.kind as u8,
-            d.store as u8,
-            d.col_type as u8,
-            d.scale,
-            d.lanes,
-            d.lane,
-        ]);
+        mix(&[d.kind as u8, d.store as u8, d.col_type as u8, d.scale, d.lanes, d.lane]);
         mix(&d.attno.to_le_bytes());
         mix(d.path.as_bytes());
         mix(&[0]);

@@ -4,10 +4,7 @@ use sift_host::SiftError;
 
 use super::*;
 
-pub fn run_iso_date_cast_bounds(
-    host: &impl BoundsHost,
-    c: u64,
-) -> Result<Option<(i32, i32, bool)>, SiftError> {
+pub fn run_iso_date_cast_bounds(host: &impl BoundsHost, c: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {
     let Some(arg) = host.is_coerce_via_io_date(c)? else {
         return Ok(None);
     };
@@ -117,8 +114,7 @@ pub fn date_in_range_depth(
                 return Ok(false);
             }
         }
-        return Ok(defres == 0
-            || date_in_range_depth(host, defres, lo, hi, allow_inf, quals, rtable, depth + 1)?);
+        return Ok(defres == 0 || date_in_range_depth(host, defres, lo, hi, allow_inf, quals, rtable, depth + 1)?);
     }
     if depth < 4
         && let Some((clo, chi, hd)) = run_iso_date_cast_bounds(host, n)?
@@ -131,15 +127,12 @@ pub fn date_in_range_depth(
             let tr = host.list_nth(fargs, 0)?;
             if host.node_tag(tr)? == TAG_FUNCEXPR {
                 let (tfid, targs) = host.func_info(tr)?;
-                if host.list_len(targs)? == 2 && matches!(tfid, F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TS)
-                {
+                if host.list_len(targs)? == 2 && matches!(tfid, F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TS) {
                     let back = host.trunc_unit_back_days(host.list_nth(targs, 0)?)?;
                     let ts_arg = host.peel(host.list_nth(targs, 1)?)?;
                     if back >= 0 && ts_arg != 0 && host.node_tag(ts_arg)? == TAG_FUNCEXPR {
                         let (afid, aargs) = host.func_info(ts_arg)?;
-                        if host.list_len(aargs)? == 1
-                            && matches!(afid, F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE)
-                        {
+                        if host.list_len(aargs)? == 1 && matches!(afid, F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE) {
                             let m = i64::from(afid == F_TIMESTAMPTZ_DATE);
                             let nlo = (i64::from(lo) + i64::from(back)).max(i64::from(min_d) + m);
                             let nhi = i64::from(hi).min(i64::from(max_ts_d) - m);
@@ -167,16 +160,10 @@ pub fn date_in_range_depth(
         if isnull {
             return Ok(true);
         }
-        return Ok(if is_nb || is_ne {
-            allow_inf
-        } else {
-            d >= lo && d <= hi
-        });
+        return Ok(if is_nb || is_ne { allow_inf } else { d >= lo && d <= hi });
     }
     if let Some(today) = host.current_date_if_svf(n)? {
-        return Ok(
-            i64::from(today) - 3650 >= i64::from(lo) && i64::from(today) + 3650 <= i64::from(hi)
-        );
+        return Ok(i64::from(today) - 3650 >= i64::from(lo) && i64::from(today) + 3650 <= i64::from(hi));
     }
     if tag != TAG_VAR || host.expr_type(n)? != DATEOID {
         return Ok(false);
@@ -215,17 +202,7 @@ pub fn date_in_range_depth(
         if let Some((strat, other)) = host.cmp_bound_other(c, n, DATEOID)?
             && let Some((blo, bhi, nb, ne)) = host.date_operand_bounds(other, rtable)?
         {
-            host.date_apply_strat(
-                strat,
-                blo,
-                bhi,
-                nb,
-                ne,
-                &mut no_lo_inf,
-                &mut no_hi_inf,
-                &mut dlo,
-                &mut dhi,
-            );
+            host.date_apply_strat(strat, blo, bhi, nb, ne, &mut no_lo_inf, &mut no_hi_inf, &mut dlo, &mut dhi);
         }
     }
     Ok((allow_inf || (no_lo_inf && no_hi_inf)) && dlo <= dhi && dlo >= lo && dhi <= hi)
@@ -280,23 +257,11 @@ pub fn run_time_in_range(
                     )?);
             }
             if matches!(fid, F_DATE_TIMESTAMP | F_DATE_TIMESTAMPTZ) {
-                let m = if fid == F_DATE_TIMESTAMPTZ {
-                    USECS_PER_DAY
-                } else {
-                    0
-                };
+                let m = if fid == F_DATE_TIMESTAMPTZ { USECS_PER_DAY } else { 0 };
                 let nlo = lo_us.max(MIN_TIMESTAMP) + m;
                 let nhi = hi_us.min(END_TIMESTAMP - 1) - m;
                 return Ok(nlo <= nhi
-                    && run_time_in_range(
-                        host,
-                        host.list_nth(fargs, 0)?,
-                        nlo,
-                        nhi,
-                        allow_inf,
-                        quals,
-                        rtable,
-                    )?);
+                    && run_time_in_range(host, host.list_nth(fargs, 0)?, nlo, nhi, allow_inf, quals, rtable)?);
             }
         }
     }
@@ -307,11 +272,7 @@ pub fn run_time_in_range(
         if isnull {
             return Ok(true);
         }
-        return Ok(if nf {
-            allow_inf
-        } else {
-            ts >= lo_us && ts <= hi_us
-        });
+        return Ok(if nf { allow_inf } else { ts >= lo_us && ts <= hi_us });
     }
     if tag != TAG_VAR || !matches!(t, TIMESTAMPOID | TIMESTAMPTZOID) || quals == 0 {
         return Ok(false);
@@ -356,10 +317,7 @@ pub(crate) fn run_date_arg_bounds(
     if tag == TAG_FUNCEXPR {
         let (fid, fargs) = host.func_info(e)?;
         if host.list_len(fargs)? != 1
-            || !matches!(
-                fid,
-                F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE
-            )
+            || !matches!(fid, F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE)
         {
             return Ok(None);
         }
@@ -367,10 +325,7 @@ pub(crate) fn run_date_arg_bounds(
         let mut lo_pad = 1i64;
         if host.node_tag(arg)? == TAG_FUNCEXPR {
             let (afid, aargs) = host.func_info(arg)?;
-            if matches!(
-                afid,
-                F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ_TZ
-            ) && host.list_len(aargs)? >= 2
+            if matches!(afid, F_DATE_TRUNC_TSTZ | F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ_TZ) && host.list_len(aargs)? >= 2
             {
                 arg = host.list_nth(aargs, 1)?;
                 lo_pad = 366_002;

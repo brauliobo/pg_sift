@@ -11,8 +11,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostMemCtx, HostRel, PgList};
 pub use sift_agg_exec::win_topn_abi_types::{
-    CSiftAggPinCol, CSiftAggSkipStats, CSiftColCardStats, CSiftParCfg, CSiftScopeMemberWeight,
-    CSiftTextSlot, CSiftTournKey, CSiftTournStats, CSiftWinFrameSpec, CSiftWinShapeFunc,
+    CSiftAggPinCol, CSiftAggSkipStats, CSiftColCardStats, CSiftParCfg, CSiftScopeMemberWeight, CSiftTextSlot,
+    CSiftTournKey, CSiftTournStats, CSiftWinFrameSpec, CSiftWinShapeFunc,
 };
 /// C-ABI mirror of `SiftAggScanSrc` (`src/agg/ffi.h`, size 112).
 #[repr(C)]
@@ -99,8 +99,7 @@ pub struct CSiftPreaggOps {
     pub answered: *const c_void,
     pub stored_share: *const c_void,
     pub stored_read_cost: *const c_void,
-    pub cohort_worth_stored:
-        Option<unsafe extern "C" fn(*const *const CSiftAggSpec, c_int, f64, f64) -> bool>,
+    pub cohort_worth_stored: Option<unsafe extern "C" fn(*const *const CSiftAggSpec, c_int, f64, f64) -> bool>,
 }
 /// C-ABI mirror of `SiftZoneOps` (`src/core/store/ops.h`, size 64).
 #[repr(C)]
@@ -113,21 +112,15 @@ pub struct CSiftZoneOps {
     pub batch_cols: c_int,
     pub in_keys_max: u32,
     _pad2: u32,
-    pub compile_quals: Option<
-        unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void,
-    >,
+    pub compile_quals:
+        Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void>,
     pub bind_quals: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>,
     pub quals_keys: *const c_void,
     pub scan_table: *const c_void,
     pub scan_run: *const c_void,
     pub scan_arms: *const c_void,
 }
-pub type ScanEmit = unsafe extern "C" fn(
-    *mut c_void,
-    *const CSiftBatchSel,
-    *const *mut CSiftVec,
-    *const *mut CSiftVec,
-);
+pub type ScanEmit = unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut CSiftVec, *const *mut CSiftVec);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftStoreParOps {
@@ -154,16 +147,9 @@ pub struct CSiftStoreParOps {
             *mut CSiftParPlan,
         ),
     >,
-    pub morsel_begin:
-        Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, *const u64, u32)>,
+    pub morsel_begin: Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, *const u64, u32)>,
     pub morsel: Option<
-        unsafe extern "C" fn(
-            *mut sift_abi::handles::SiftAggScan,
-            *mut CSiftAggGroup,
-            *const CSiftParPartHdr,
-            u32,
-            u32,
-        ),
+        unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, *mut CSiftAggGroup, *const CSiftParPartHdr, u32, u32),
     >,
     pub unmatched: Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan)>,
     pub end: Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan)>,
@@ -207,8 +193,7 @@ pub struct CSiftStoreParOps {
         ),
     >,
 }
-const _: () =
-    assert!(core::mem::size_of::<CSiftStoreParOps>() == 12 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<CSiftStoreParOps>() == 12 * core::mem::size_of::<usize>());
 /// C-ABI mirror of `SiftJsonbOps` (`src/core/store/ops.h`, size 160).
 #[repr(C)]
 #[derive(Debug)]
@@ -360,14 +345,7 @@ pub struct CSiftAggTopNSource {
     pub device: Option<unsafe extern "C" fn(*mut c_void, *const CSiftAggTopNDevice)>,
     pub seed: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
     pub fetch: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const CSiftTopNWinRow,
-            *const i16,
-            c_int,
-            *mut u64,
-            *mut bool,
-        ) -> bool,
+        unsafe extern "C" fn(*mut c_void, *const CSiftTopNWinRow, *const i16, c_int, *mut u64, *mut bool) -> bool,
     >,
     pub close: Option<unsafe extern "C" fn(*mut c_void)>,
     pub fetches: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
@@ -466,7 +444,4 @@ pub use crate::generic::eval::CAggGen;
 pub use crate::two::abi::{CTwoDim, CTwoPlan};
 
 // SAFETY: all fields accept all-zero bytes.
-unsafe impl<Col: sift_pg_base::zero::FromZeros> sift_pg_base::zero::FromZeros
-    for CSiftScopeWeights<Col>
-{
-}
+unsafe impl<Col: sift_pg_base::zero::FromZeros> sift_pg_base::zero::FromZeros for CSiftScopeWeights<Col> {}

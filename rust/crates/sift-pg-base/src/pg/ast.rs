@@ -5,10 +5,9 @@ use core::marker::PhantomData;
 use core::ptr;
 
 use sift_pg_sys::{
-    Bitmapset, Expr, List, Node, RelabelType, Var, pg_bitmap_words, pg_cell_int, pg_layout,
-    pg_list_len, pg_list_nth_cell, pg_list_nth_ptr, pg_node_tag, pg_relabel_arg, pg_var_attno,
-    pg_var_collid, pg_var_levelsup, pg_var_location, pg_var_no, pg_var_nosyn, pg_var_type,
-    pg_var_typmod,
+    Bitmapset, Expr, List, Node, RelabelType, Var, pg_bitmap_words, pg_cell_int, pg_layout, pg_list_len,
+    pg_list_nth_cell, pg_list_nth_ptr, pg_node_tag, pg_relabel_arg, pg_var_attno, pg_var_collid, pg_var_levelsup,
+    pg_var_location, pg_var_no, pg_var_nosyn, pg_var_type, pg_var_typmod,
 };
 
 use super::externs;
@@ -142,12 +141,7 @@ impl<T> ExactSizeIterator for PgListPtrIter<T> {}
 pub unsafe fn list_iter_ptr<T>(list: *const List) -> PgListPtrIter<T> {
     // SAFETY: Caller guarantees `list` is null or a live `List`.
     let len = unsafe { pg_list_len(list) };
-    PgListPtrIter {
-        list,
-        index: 0,
-        len,
-        _marker: PhantomData,
-    }
+    PgListPtrIter { list, index: 0, len, _marker: PhantomData }
 }
 
 /// Zero-allocation iterator over a PostgreSQL `IntList`.
@@ -189,11 +183,7 @@ impl ExactSizeIterator for PgListIntIter {}
 pub unsafe fn list_iter_int(list: *const List) -> PgListIntIter {
     // SAFETY: Caller guarantees `list` is null or a live `IntList`.
     let len = unsafe { pg_list_len(list) };
-    PgListIntIter {
-        list,
-        index: 0,
-        len,
-    }
+    PgListIntIter { list, index: 0, len }
 }
 
 pub use crate::pg::list::{PgListOidIter, list_oids};
@@ -262,11 +252,7 @@ pub unsafe fn bms_iter<'a>(bms: *const Bitmapset) -> PgBmsIter<'a> {
     // SAFETY: Caller guarantees `bms` is null or live for `'a`.
     let words = unsafe { pg_bitmap_words(bms) };
     let cur_word = words.first().copied().unwrap_or(0);
-    PgBmsIter {
-        words,
-        word_idx: 0,
-        cur_word,
-    }
+    PgBmsIter { words, word_idx: 0, cur_word }
 }
 
 /// Returns the PostgreSQL type OID of `expr` via `exprType()`.

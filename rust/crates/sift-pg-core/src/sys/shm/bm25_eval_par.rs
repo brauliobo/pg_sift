@@ -39,12 +39,7 @@ pub unsafe fn sift_rs_par_next_range(
 pub unsafe fn sift_rs_par_cas_claim(state: *const AtomicU32) -> bool {
     unsafe {
         (*state)
-            .compare_exchange(
-                SIFT_PAR_FILTER_NONE,
-                SIFT_PAR_FILTER_BUILDING,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            )
+            .compare_exchange(SIFT_PAR_FILTER_NONE, SIFT_PAR_FILTER_BUILDING, Ordering::AcqRel, Ordering::Relaxed)
             .is_ok()
     }
 }
@@ -146,11 +141,7 @@ pub unsafe fn sift_rs_eval_field_avgs(
     let nf = nfields.max(0) as usize;
     unsafe {
         for f in 0..nf {
-            let avg = if fscored {
-                ((*seg_fsum.add(f) as f64) + (*wbuf_fsum.add(f) as f64)) / docs
-            } else {
-                0.0
-            };
+            let avg = if fscored { ((*seg_fsum.add(f) as f64) + (*wbuf_fsum.add(f) as f64)) / docs } else { 0.0 };
             *out_avg.add(f) = if avg > 0.0 { avg as f32 } else { 1.0f32 };
         }
     }

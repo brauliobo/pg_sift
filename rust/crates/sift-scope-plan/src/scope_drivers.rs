@@ -20,21 +20,11 @@ pub enum ScopeCompileMode {
 /// Host abstraction for top-level scope summary/scan/partition/Top-N planning (`plan.c`).
 pub trait ScopePlanHost {
     fn upper_precheck(&mut self) -> bool;
-    fn resolve_semi(
-        &mut self,
-    ) -> (
-        i32,  /* njoin_info */
-        i32,  /* nrels */
-        bool, /* has_folded */
-    );
+    fn resolve_semi(&mut self) -> (i32 /* njoin_info */, i32 /* nrels */, bool /* has_folded */);
     fn try_multi_rel_strategies(&mut self) -> bool;
     fn refuse_shape(&mut self);
     fn upper_rel_pair(&mut self) -> (i32, i32);
-    fn setup_pair_plan(
-        &mut self,
-        fact_rti: i32,
-        pairs_rti: i32,
-    ) -> (bool /* ok */, bool /* partitioned */);
+    fn setup_pair_plan(&mut self, fact_rti: i32, pairs_rti: i32) -> (bool /* ok */, bool /* partitioned */);
     fn compile_partitioned(&mut self, mode: ScopeCompileMode) -> bool;
     fn compile_single(&mut self, mode: ScopeCompileMode) -> bool;
     fn emit_single_path(&mut self);
@@ -62,9 +52,7 @@ pub fn drive_upper_paths<H: ScopePlanHost>(host: &mut H) {
             continue;
         }
         if partitioned {
-            if host.compile_partitioned(ScopeCompileMode::Summary)
-                || host.compile_partitioned(ScopeCompileMode::Scan)
-            {
+            if host.compile_partitioned(ScopeCompileMode::Summary) || host.compile_partitioned(ScopeCompileMode::Scan) {
                 return;
             }
             continue;
@@ -111,10 +99,7 @@ pub trait ScopeCandidateHost {
 }
 
 /// Runs `compile_on` across all scope ordinals of one candidate source (`plan.c::compile_on`).
-pub(crate) fn drive_compile_on<H: ScopeCandidateHost>(
-    host: &mut H,
-    mode: ScopeCompileMode,
-) -> bool {
+pub(crate) fn drive_compile_on<H: ScopeCandidateHost>(host: &mut H, mode: ScopeCompileMode) -> bool {
     let mut ok = false;
     host.open_cand();
     let count = host.cand_scope_count();
@@ -126,16 +111,9 @@ pub(crate) fn drive_compile_on<H: ScopeCandidateHost>(
         if !host.scope_matches(ord) || !host.pairs_groups_ok() {
             continue;
         }
-        if mode != ScopeCompileMode::Scan
-            && host.has_exec()
-            && host.compile_target_and_semi()
-            && host.check_alike()
-        {
+        if mode != ScopeCompileMode::Scan && host.has_exec() && host.compile_target_and_semi() && host.check_alike() {
             ok = true;
-        } else if mode != ScopeCompileMode::Summary
-            && !host.has_summary()
-            && !host.has_member_cover_or_rel()
-        {
+        } else if mode != ScopeCompileMode::Summary && !host.has_summary() && !host.has_member_cover_or_rel() {
             host.reset_spec(ord);
             ok = host.compile_scan_and_semi() && host.check_alike();
         }
@@ -148,10 +126,7 @@ pub(crate) fn drive_compile_on<H: ScopeCandidateHost>(
 }
 
 /// Runs `compile_relation_mode` over table + all indexes, keeping lowest candidate cost (`plan.c`).
-pub(crate) fn drive_compile_relation_mode<H: ScopeCandidateHost>(
-    host: &mut H,
-    mode: ScopeCompileMode,
-) -> bool {
+pub(crate) fn drive_compile_relation_mode<H: ScopeCandidateHost>(host: &mut H, mode: ScopeCompileMode) -> bool {
     let mut best_cost = f64::MAX;
     let mut found = false;
 
@@ -196,14 +171,7 @@ pub fn drive_compile_relation<H: ScopeCandidateHost>(host: &mut H, mode: ScopeCo
 
 /// Host abstraction for Top-N scope planning (`plan.c::sift_agg_scope_topk_paths`, `compile_topk`, `try_topk_path`).
 pub trait ScopeTopkHost {
-    fn topk_precheck(
-        &mut self,
-    ) -> (
-        bool, /* ok */
-        i32,  /* nr */
-        i32,  /* limit */
-        i32,  /* offset */
-    );
+    fn topk_precheck(&mut self) -> (bool /* ok */, i32 /* nr */, i32 /* limit */, i32 /* offset */);
     fn setup_pair(&mut self, fi: i32, pi: i32, nr: i32) -> bool;
     fn n_fact_indexes(&self) -> i32;
     fn try_table_usable(&mut self) -> bool;
@@ -257,19 +225,13 @@ pub fn drive_topk_paths<H: ScopeTopkHost>(host: &mut H) {
             if fi == pi || !host.setup_pair(fi, pi, nr) {
                 continue;
             }
-            if host.try_table_usable()
-                && drive_compile_topk(host, limit, offset)
-                && host.emit_topk_path()
-            {
+            if host.try_table_usable() && drive_compile_topk(host, limit, offset) && host.emit_topk_path() {
                 return;
             }
             host.clear_table_opfamily();
             let nix = host.n_fact_indexes();
             for idx in 0..nix {
-                if host.try_fact_index_cand(idx)
-                    && drive_compile_topk(host, limit, offset)
-                    && host.emit_topk_path()
-                {
+                if host.try_fact_index_cand(idx) && drive_compile_topk(host, limit, offset) && host.emit_topk_path() {
                     return;
                 }
             }
@@ -281,14 +243,7 @@ pub fn drive_topk_paths<H: ScopeTopkHost>(host: &mut H) {
 
 /// Host abstraction for `match.c::sift_agg_scope_matches`.
 pub trait ScopeMatchHost {
-    fn load_legs_and_reset(
-        &mut self,
-        ord: i32,
-    ) -> (
-        i32,  /* nlegs */
-        bool, /* has_raw */
-        bool, /* written_once */
-    );
+    fn load_legs_and_reset(&mut self, ord: i32) -> (i32 /* nlegs */, bool /* has_raw */, bool /* written_once */);
     fn try_match_raw(&mut self, nlegs: i32);
     fn shape_inputs(
         &self,
@@ -303,11 +258,7 @@ pub trait ScopeMatchHost {
     fn set_outer_refusal(&mut self);
     fn refuse_form_inputs(
         &self,
-    ) -> (
-        bool, /* pairs_rel_eq_leg0 */
-        bool, /* only_inh_or_sample */
-        bool, /* raw_reads_rel */
-    );
+    ) -> (bool /* pairs_rel_eq_leg0 */, bool /* only_inh_or_sample */, bool /* raw_reads_rel */);
     fn set_refuse_form(&mut self, code: u8);
     fn check_layout_and_key_codes(&mut self, ord: i32) -> bool;
     fn check_joined_and_cover(&mut self) -> bool;

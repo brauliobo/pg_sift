@@ -68,8 +68,7 @@ impl PartSigCache {
         let h = Self::hash_bytes(sig);
         if let Some(entries) = self.buckets.get(&h) {
             for e in entries {
-                if e.sig == sig && eq_nodes(e.indexprs, indexprs)? && eq_nodes(e.indpred, indpred)?
-                {
+                if e.sig == sig && eq_nodes(e.indexprs, indexprs)? && eq_nodes(e.indpred, indpred)? {
                     return Ok(Some(e.alike));
                 }
             }
@@ -83,12 +82,7 @@ impl PartSigCache {
             return;
         }
         let h = Self::hash_bytes(&sig);
-        self.buckets.entry(h).or_default().push(SigEntry {
-            sig,
-            indexprs,
-            indpred,
-            alike,
-        });
+        self.buckets.entry(h).or_default().push(SigEntry { sig, indexprs, indpred, alike });
     }
 }
 
@@ -122,11 +116,7 @@ pub(crate) fn run_top_attno_of<H: PlanHost>(
             break;
         }
     }
-    if mapped == 0 || parent_relid == top {
-        Ok(mapped)
-    } else {
-        run_top_attno_of(host, root, parent_rel, top, mapped)
-    }
+    if mapped == 0 || parent_relid == top { Ok(mapped) } else { run_top_attno_of(host, root, parent_rel, top, mapped) }
 }
 
 /// Maps a top partitioned table attribute down to a leaf (`sift_agg_leaf_attno_of`).
@@ -146,11 +136,7 @@ pub(crate) fn run_leaf_attno_of<H: PlanHost>(
         return Ok(0);
     }
     let v = host.nth_ptr(tvars, (attno - 1) as usize)?;
-    if v == 0 {
-        Ok(0)
-    } else {
-        Ok(host.var_head(v)?.attno)
-    }
+    if v == 0 { Ok(0) } else { Ok(host.var_head(v)?.attno) }
 }
 
 /// Rewrites a leaf index's keys/expressions/predicates to parent attributes (`sift_agg_index_as_parent`).
@@ -161,15 +147,7 @@ pub(crate) fn run_index_as_parent<H: PlanHost>(
     top: u32,
     ix: u64,
 ) -> Result<u64, H::Error> {
-    let info = host.ext(
-        PT_INDEX_AS_PARENT,
-        root,
-        leaf,
-        1,
-        &[u64::from(top), ix],
-        &[],
-        &mut [],
-    )?;
+    let info = host.ext(PT_INDEX_AS_PARENT, root, leaf, 1, &[u64::from(top), ix], &[], &mut [])?;
     if info[0] == 0 {
         return Ok(0);
     }
@@ -189,12 +167,7 @@ pub(crate) fn run_index_as_parent<H: PlanHost>(
 }
 
 /// Builds the parent-to-leaf attribute map for a `sift_table` partition (`sift_agg_table_attnos`).
-pub(crate) fn run_table_attnos<H: PlanHost>(
-    host: &H,
-    root: u64,
-    leaf: u64,
-    top: u64,
-) -> Result<u64, H::Error> {
+pub(crate) fn run_table_attnos<H: PlanHost>(host: &H, root: u64, leaf: u64, top: u64) -> Result<u64, H::Error> {
     let info = host.ext0(PT_ALLOC_ATTNOS, top, 0, 0)?;
     let (top_relid, max_attr) = (info[0] as u32, info[1] as i16);
     let mut atts = Vec::with_capacity(max_attr.max(0) as usize);
@@ -210,12 +183,7 @@ pub(crate) fn run_table_attnos<H: PlanHost>(
     Ok(host.ext(PT_ALLOC_ATTNOS, 0, 0, 1, &[], &atts, &mut [])?[0])
 }
 
-fn add_leaves<H: PlanHost>(
-    host: &H,
-    root: u64,
-    parent: u64,
-    out: &mut Vec<u64>,
-) -> Result<bool, H::Error> {
+fn add_leaves<H: PlanHost>(host: &H, root: u64, parent: u64, out: &mut Vec<u64>) -> Result<bool, H::Error> {
     let info = host.ext0(PT_LIVE_PARTS, root, parent, 0)?;
     if info[0] == 0 {
         return Ok(false);
@@ -245,11 +213,7 @@ fn add_leaves<H: PlanHost>(
 }
 
 /// Collects all eligible live leaf partitions (`sift_agg_live_leaves`).
-pub(crate) fn run_live_leaves<H: PlanHost>(
-    host: &H,
-    root: u64,
-    parent: u64,
-) -> Result<u64, H::Error> {
+pub(crate) fn run_live_leaves<H: PlanHost>(host: &H, root: u64, parent: u64) -> Result<u64, H::Error> {
     let mut leaves = Vec::new();
     if !add_leaves(host, root, parent, &mut leaves)? {
         return Ok(0);
@@ -270,15 +234,7 @@ fn read_sig_bytes<H: PlanHost>(
     pg_derive: bool,
 ) -> Result<SigReadResult, H::Error> {
     let mut buf = vec![0u8; 4096];
-    let r = host.ext(
-        PT_BIND_SIG,
-        src_ptr,
-        plan_ptr,
-        i32::from(pg_derive),
-        &[],
-        &[],
-        &mut buf,
-    )?;
+    let r = host.ext(PT_BIND_SIG, src_ptr, plan_ptr, i32::from(pg_derive), &[], &[], &mut buf)?;
     if r[0] == 0 {
         return Ok(None);
     }
@@ -307,9 +263,7 @@ fn compiles_alike<H: PlanHost>(
     let old_cx = host.ext_u64(PT_CTX_OP, scratch_cx, 0, 1)?;
     let mut ok = false;
     if let Some((sig, indexprs, indpred)) = read_sig_bytes(host, src_ptr, 0, pg_derive)? {
-        if let Some(cached) =
-            cache.lookup(&sig, indexprs, indpred, |a, b| host.nodes_equal(a, b))?
-        {
+        if let Some(cached) = cache.lookup(&sig, indexprs, indpred, |a, b| host.nodes_equal(a, b))? {
             ok = cached;
         } else {
             let cr = host.ext0(PT_COMPILE_LAYOUT, src_ptr, 0, 0)?;
@@ -335,8 +289,7 @@ fn source_alike<H: PlanHost>(
     for pass in 0..2 {
         for &s in leaf_srcs {
             let same = host.ext2(PT_SAME_DEF, template, s)? != 0;
-            if same == (pass == 0) && compiles_alike(host, cache, s, layout, pg_derive, scratch_cx)?
-            {
+            if same == (pass == 0) && compiles_alike(host, cache, s, layout, pg_derive, scratch_cx)? {
                 return Ok(Some(s));
             }
         }
@@ -377,13 +330,7 @@ pub(crate) fn run_compile_partitions<H: PlanHost>(
                 let _ = host.ext0(PT_LEAF_SOURCES, sptr, patt, 2)?;
                 kept.push(sptr);
             } else if sr[3] != 0 {
-                let pix = run_index_as_parent(
-                    host,
-                    root,
-                    leaf,
-                    host.ext1(PT_ALLOC_ATTNOS, parent)? as u32,
-                    ix,
-                )?;
+                let pix = run_index_as_parent(host, root, leaf, host.ext1(PT_ALLOC_ATTNOS, parent)? as u32, ix)?;
                 if pix != 0 {
                     let _ = host.ext0(PT_LEAF_SOURCES, sptr, pix, 3)?;
                     kept.push(sptr);
@@ -422,15 +369,7 @@ pub(crate) fn run_compile_partitions<H: PlanHost>(
                         let chosen = if k == 0 {
                             Some(tmpl)
                         } else {
-                            source_alike(
-                                host,
-                                &mut cache,
-                                &leaf_srcs[k],
-                                layout,
-                                tmpl,
-                                pg,
-                                scratch_cx,
-                            )?
+                            source_alike(host, &mut cache, &leaf_srcs[k], layout, tmpl, pg, scratch_cx)?
                         };
                         if let Some(s) = chosen {
                             matched_srcs[k] = s;
@@ -448,9 +387,7 @@ pub(crate) fn run_compile_partitions<H: PlanHost>(
                 let mut part_attnos = Vec::with_capacity(nleaves * (max_attr.max(0) as usize));
                 for &leaf in &leaf_rels {
                     for a in 1..=max_attr {
-                        part_attnos.push(i32::from(run_leaf_attno_of(
-                            host, root, leaf, top_relid, a,
-                        )?));
+                        part_attnos.push(i32::from(run_leaf_attno_of(host, root, leaf, top_relid, a)?));
                     }
                 }
                 let _ = host.ext(
@@ -477,34 +414,17 @@ pub(crate) fn run_compile_partitions<H: PlanHost>(
         let _ = host.ext0(PT_CTX_OP, ls_cx, 0, 3)?;
         return Ok(false);
     }
-    let _ = host.ext(
-        PT_FINALIZE_PART,
-        first_plan,
-        ls_cx,
-        -1,
-        &[leaves_list],
-        &[],
-        &mut [],
-    )?;
+    let _ = host.ext(PT_FINALIZE_PART, first_plan, ls_cx, -1, &[leaves_list], &[], &mut [])?;
     Ok(true)
 }
 
 /// Checks whether a relation is an eligible partitioned parent (`sift_agg_partitioned_rel_ok`).
-pub(crate) fn run_partitioned_rel_ok<H: PlanHost>(
-    host: &H,
-    root: u64,
-    rel: u64,
-) -> Result<bool, H::Error> {
+pub(crate) fn run_partitioned_rel_ok<H: PlanHost>(host: &H, root: u64, rel: u64) -> Result<bool, H::Error> {
     Ok(host.ext2(PT_REL_OK, root, rel)? != 0)
 }
 
 /// Runs plain or partitioned fact-path emission (`sift_agg_fact_paths`).
-pub(crate) fn run_fact_paths<H: PlanHost>(
-    host: &H,
-    root: u64,
-    fact: u64,
-    out: u64,
-) -> Result<(), H::Error> {
+pub(crate) fn run_fact_paths<H: PlanHost>(host: &H, root: u64, fact: u64, out: u64) -> Result<(), H::Error> {
     if run_partitioned_rel_ok(host, root, fact)? {
         let leaves = run_live_leaves(host, root, fact)?;
         let first_plan = host.ext_u64(PT_FACT_PLAIN, root, fact, 1)?;
@@ -543,9 +463,7 @@ pub(crate) fn run_groups_end_with_partition<H: PlanHost>(
             let sgc = host.nth_ptr(proc_gc, j)?;
             let gr = host.ext0(PT_GROUPS_END_INFO, sgc, proc_tlist, 3)?;
             let (g_expr, eqop) = (gr[0], gr[1] as u32);
-            if host.nodes_equal(g_expr, key_expr)?
-                && host.br0(BR_CATALOG, u64::from(eqop), 2, opf as i32)?[1] != 0
-            {
+            if host.nodes_equal(g_expr, key_expr)? && host.br0(BR_CATALOG, u64::from(eqop), 2, opf as i32)?[1] != 0 {
                 let gcoll = host.br0(BR_NODE_META, g_expr, 0, 0)?[2] as u32;
                 if gcoll == pcoll || host.br0(BR_CATALOG, u64::from(gcoll), 4, 0)?[1] != 0 {
                     matched = true;

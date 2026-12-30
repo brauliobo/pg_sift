@@ -8,10 +8,9 @@ use crate::agg_root::{PG_FLOAT4OID, PG_FLOAT8OID, PG_NUMERICOID, PG_TEXTOID, PG_
 use sift_vec::{f8_is_signaling, f8_quiet};
 
 pub use sift_abi::agg::{
-    SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR,
-    SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING,
-    SAGG_MAX, SAGG_MIN, SAGG_OSA, SAGG_STDDEV_POP, SAGG_STDDEV_SAMP, SAGG_STRING_AGG, SAGG_SUM,
-    SAGG_SUM_DISTINCT, SAGG_VAR_POP, SAGG_VAR_SAMP,
+    SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_COUNT,
+    SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_OSA,
+    SAGG_STDDEV_POP, SAGG_STDDEV_SAMP, SAGG_STRING_AGG, SAGG_SUM, SAGG_SUM_DISTINCT, SAGG_VAR_POP, SAGG_VAR_SAMP,
 };
 
 pub(crate) const PG_BPCHAROID: u32 = 1042;
@@ -75,10 +74,7 @@ pub(crate) const fn kind_base(kind: u32) -> u32 {
 
 #[inline]
 pub const fn kind_distinct(kind: u32) -> bool {
-    matches!(
-        kind,
-        SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-    )
+    matches!(kind, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT)
 }
 
 #[inline]
@@ -116,16 +112,8 @@ pub const fn is_sum_wide(kind: u32, arg_derive: i32, arg_typid: u32) -> bool {
 
 #[inline]
 pub const fn agg_takes_nan(kind: u32, nxcols: i32) -> bool {
-    matches!(
-        kind,
-        SAGG_COUNT
-            | SAGG_SUM
-            | SAGG_AVG
-            | SAGG_MIN
-            | SAGG_MAX
-            | SAGG_SUM_DISTINCT
-            | SAGG_AVG_DISTINCT
-    ) || (kind == SAGG_COUNT_DISTINCT && nxcols == 0)
+    matches!(kind, SAGG_COUNT | SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT)
+        || (kind == SAGG_COUNT_DISTINCT && nxcols == 0)
 }
 
 /// Computes `SiftNanOp` index matching `sift_agg_nan_op`.
@@ -140,20 +128,13 @@ pub const fn agg_nan_op_index(kind: u32, arg_typid: u32) -> usize {
 #[inline]
 pub const fn merge_may_raise(kind: u32, arg_typid: u32, exact_float: bool) -> bool {
     let base = kind_base(kind);
-    let folds_ovf = (base == SAGG_SUM
-        || base == SAGG_AVG
-        || (kind >= SAGG_STDDEV_POP && kind <= SAGG_VAR_SAMP))
+    let folds_ovf = (base == SAGG_SUM || base == SAGG_AVG || (kind >= SAGG_STDDEV_POP && kind <= SAGG_VAR_SAMP))
         && is_f64_oid(arg_typid);
     is_gen_kind(kind) || (folds_ovf && (kind_valued(kind) || exact_float))
 }
 
 /// Classifies `AggAccOp` for `group_merge_acc`.
-pub const fn classify_acc_op(
-    kind: u32,
-    arg_typid: u32,
-    arg_derive: i32,
-    exact_float: bool,
-) -> AccOp {
+pub const fn classify_acc_op(kind: u32, arg_typid: u32, arg_derive: i32, exact_float: bool) -> AccOp {
     let f64_arg = is_f64_oid(arg_typid);
     let sum = if !f64_arg {
         AccOp::SumInt
@@ -320,11 +301,7 @@ fn fsum_set_top(a: &mut Acc, top: i32) {
 fn fsum_shift(c: &mut [i64; 3], delta: i32) {
     for k in (0..3).rev() {
         let ki = k as i32;
-        c[k] = if ki >= delta {
-            c[(ki - delta) as usize]
-        } else {
-            0
-        };
+        c[k] = if ki >= delta { c[(ki - delta) as usize] } else { 0 };
     }
 }
 
@@ -394,11 +371,7 @@ fn fsum_set_nan(a: &mut Acc, nan: f64) {
 #[inline]
 fn fsum_nan_sum(a: &Acc) -> f64 {
     let nan = f64::from_bits(a.v0);
-    if fsum_count(a) == 1 {
-        nan
-    } else {
-        f8_quiet(nan)
-    }
+    if fsum_count(a) == 1 { nan } else { f8_quiet(nan) }
 }
 
 #[inline]
@@ -468,21 +441,13 @@ pub fn ord_u64_of_f64(v: f64) -> u64 {
     } else {
         v.to_bits()
     };
-    if (bits & ORD_SIGN64) != 0 {
-        !bits
-    } else {
-        bits | ORD_SIGN64
-    }
+    if (bits & ORD_SIGN64) != 0 { !bits } else { bits | ORD_SIGN64 }
 }
 
 /// Offers one row to an `arg_max`/`arg_min` accumulator (`sift_argacc_offer`).
 #[inline]
 pub fn argacc_offer(acc: &mut Acc, is_max: bool, cmp_key: u64, val: i64, val_null: bool) {
-    let better = if is_max {
-        cmp_key > acc.v0
-    } else {
-        cmp_key < acc.v0
-    };
+    let better = if is_max { cmp_key > acc.v0 } else { cmp_key < acc.v0 };
     if acc.n == 0 || better {
         acc.v0 = cmp_key;
         acc.v1 = val;
@@ -547,11 +512,8 @@ pub fn acc_combine(op: AccOp, nan_next_mask: u8, d: &mut Acc, s: &Acc) -> Result
         AccOp::MinInt | AccOp::MaxInt => {
             d.aux += s.aux;
             if s.n != 0 {
-                let takes = if op == AccOp::MinInt {
-                    (s.v0 as i64) < (d.v0 as i64)
-                } else {
-                    (s.v0 as i64) > (d.v0 as i64)
-                };
+                let takes =
+                    if op == AccOp::MinInt { (s.v0 as i64) < (d.v0 as i64) } else { (s.v0 as i64) > (d.v0 as i64) };
                 if d.n == 0 || takes {
                     d.v0 = s.v0;
                 }
@@ -575,19 +537,11 @@ pub fn acc_combine(op: AccOp, nan_next_mask: u8, d: &mut Acc, s: &Acc) -> Result
 }
 
 /// Returns `true` if a spec has no keys/sets/bins/filters and only unfiltered `COUNT(*)`.
-pub fn spec_count_only(
-    nkeys: i32,
-    nsets: i32,
-    nbins: i32,
-    nfilters: i32,
-    calls: &[(u32, i32)],
-) -> bool {
+pub fn spec_count_only(nkeys: i32, nsets: i32, nbins: i32, nfilters: i32, calls: &[(u32, i32)]) -> bool {
     if nkeys != 0 || nsets != 0 || nbins != 0 || nfilters != 0 {
         return false;
     }
-    calls
-        .iter()
-        .all(|&(kind, fclause)| kind == SAGG_COUNT_STAR && fclause == 0)
+    calls.iter().all(|&(kind, fclause)| kind == SAGG_COUNT_STAR && fclause == 0)
 }
 
 /// Computes available non-distinct group budget (`g->budget - g->dist_budget`).
@@ -609,17 +563,9 @@ pub fn presize_target(groups_est: u32, nsets: i32, filtered: bool, room: u64, nk
     if nk <= 0 || nsets <= 0 {
         return 0;
     }
-    let max_presize = if filtered {
-        SET_FILTERED_PRESIZE_MAX
-    } else {
-        SET_PRESIZE_MAX
-    };
+    let max_presize = if filtered { SET_FILTERED_PRESIZE_MAX } else { SET_PRESIZE_MAX };
     let est = (u64::from(groups_est) / (nsets as u64)).min(max_presize);
-    if est >= 4 * VEC_LEN && room > u64::from(SET_INIT_SLOTS) {
-        est.min(room) as u32
-    } else {
-        0
-    }
+    if est >= 4 * VEC_LEN && room > u64::from(SET_INIT_SLOTS) { est.min(room) as u32 } else { 0 }
 }
 
 /// Computes next dictionary code-slot capacity & epoch (`code_epoch_next`).
@@ -633,11 +579,7 @@ pub fn plan_code_epoch(ncodes: u32, cur_cap: u32, cur_epoch: u32) -> (u32, bool,
         (cur_cap, false)
     };
     let next = cur_epoch.wrapping_add(1);
-    if next == 0 {
-        (new_cap, need_grow, 1, true)
-    } else {
-        (new_cap, need_grow, next, false)
-    }
+    if next == 0 { (new_cap, need_grow, 1, true) } else { (new_cap, need_grow, next, false) }
 }
 
 /// Selects how many rows fit in the next wide-row chunk (`grouped_batch`).

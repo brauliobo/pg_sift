@@ -1,8 +1,8 @@
 use super::host;
 use crate::SiftSegEntry;
 use crate::consts::{
-    SIFT_SEG_WBUF_OPEN, SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_POS, SIFT_WBUF_FORMAT_WIDE,
-    SIFT_WBUFPAGE_DELETED, SIFT_WBUFPAGE_SPANS, SIFT_WBUFPAGE_WIDE,
+    SIFT_SEG_WBUF_OPEN, SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_POS, SIFT_WBUF_FORMAT_WIDE, SIFT_WBUFPAGE_DELETED,
+    SIFT_WBUFPAGE_SPANS, SIFT_WBUFPAGE_WIDE,
 };
 use crate::dispatch::{pg_alloc, pg_check_interrupts, pg_mcxt_current, pg_pfree};
 use crate::eval_abi::CSiftWbufDoc;
@@ -16,8 +16,8 @@ use sift_abi::pg::BLCKSZ;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
 use sift_bm25::wbuf_read::{
-    SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS,
-    wbuf_collect_page_docs, wbuf_verify_page,
+    SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS, wbuf_collect_page_docs,
+    wbuf_verify_page,
 };
 use sift_host::SiftError;
 #[repr(C)]
@@ -117,16 +117,10 @@ impl core::fmt::Debug for RsPgWbufReader {
 sift_pg_base::pg_backend_local! {
     static TEST_WBUF_WALKS: Cell<u64> = const { Cell::new(0) };
 }
-pub(crate) fn page_ruled_out_cb(
-    reader: *mut RsPgWbufReader,
-    data: *mut u8,
-) -> Result<bool, SiftError> {
+pub(crate) fn page_ruled_out_cb(reader: *mut RsPgWbufReader, data: *mut u8) -> Result<bool, SiftError> {
     let r = unsafe { &(*reader).st };
     let ph = unsafe { &*data.cast::<WbufPageHeader>() };
-    if r.force
-        || r.filter.is_none()
-        || (ph.flags & (SIFT_WBUFPAGE_SPANS | SIFT_WBUFPAGE_DELETED)) != 0
-    {
+    if r.force || r.filter.is_none() || (ph.flags & (SIFT_WBUFPAGE_SPANS | SIFT_WBUFPAGE_DELETED)) != 0 {
         return Ok(false);
     }
     let Some(f) = r.filter else {
@@ -138,12 +132,8 @@ pub(crate) fn page_ruled_out_cb(
     } else {
         (ph.bloom.as_ptr(), 4)
     };
-    let res = host::filter_page(
-        (f as *mut u8).cast(),
-        r.filter_arg,
-        crate::host::ffi_input(bloom_ptr),
-        i64::from(nwords),
-    )?;
+    let res =
+        host::filter_page((f as *mut u8).cast(), r.filter_arg, crate::host::ffi_input(bloom_ptr), i64::from(nwords))?;
     Ok(!res)
 }
 impl WbufPageHost for WbufPageState {
@@ -163,32 +153,14 @@ impl WbufPageHost for WbufPageState {
             let ph = unsafe { &*pdata.cast::<WbufPageHeader>() };
             let pflags = ph.flags;
             if !skipped {
-                self.noted.push((
-                    u64::from(ph.ndocs),
-                    u64::from(ph.sum_dl),
-                    false,
-                    0,
-                    [0; SIFT_MAX_FIELDS],
-                ));
+                self.noted.push((u64::from(ph.ndocs), u64::from(ph.sum_dl), false, 0, [0; SIFT_MAX_FIELDS]));
                 return Ok(Some((self.used, pflags, has_next)));
             }
             if u16::from(self.entry.format) >= SIFT_WBUF_FORMAT_FIELDS {
                 let fh = unsafe { &*pdata.cast::<WbufFieldHeader>() };
-                self.noted.push((
-                    u64::from(ph.ndocs),
-                    u64::from(ph.sum_dl),
-                    true,
-                    u64::from(fh.nfdocs),
-                    fh.sum_fdl,
-                ));
+                self.noted.push((u64::from(ph.ndocs), u64::from(ph.sum_dl), true, u64::from(fh.nfdocs), fh.sum_fdl));
             } else {
-                self.noted.push((
-                    u64::from(ph.ndocs),
-                    u64::from(ph.sum_dl),
-                    true,
-                    0,
-                    [0; SIFT_MAX_FIELDS],
-                ));
+                self.noted.push((u64::from(ph.ndocs), u64::from(ph.sum_dl), true, 0, [0; SIFT_MAX_FIELDS]));
             }
             unsafe { host_status!(pg_check_interrupts) }?;
         }
@@ -247,12 +219,7 @@ pub(crate) fn wbuf_open_ex(
                 return Err(e);
             }
         };
-        let init = host::lane_iter(
-            mcxt,
-            index,
-            crate::host::ffi_input(core::ptr::from_ref(entry)),
-            r_ptr.cast(),
-        );
+        let init = host::lane_iter(mcxt, index, crate::host::ffi_input(core::ptr::from_ref(entry)), r_ptr.cast());
         let init = match init {
             Ok(v) => v,
             Err(e) => {
@@ -300,11 +267,7 @@ pub(crate) fn wbuf_next(r: &mut RsPgWbufReader, doc: &mut CSiftWbufDoc) -> Resul
                 tid,
                 dl: d.dl,
                 nfields: d.nfields,
-                field_dl: if d.nfields > 0 {
-                    r.drv.afdl.as_ptr()
-                } else {
-                    ptr::null()
-                },
+                field_dl: if d.nfields > 0 { r.drv.afdl.as_ptr() } else { ptr::null() },
                 nterms: d.nterms,
                 deleted: d.deleted,
                 has_pos: d.has_pos,
@@ -312,16 +275,8 @@ pub(crate) fn wbuf_next(r: &mut RsPgWbufReader, doc: &mut CSiftWbufDoc) -> Resul
                 tf: r.drv.atf.as_ptr(),
                 len: r.drv.alen.as_ptr(),
                 terms: r.drv.aterms.as_ptr(),
-                poslen: if d.has_pos {
-                    r.drv.aposlen.as_ptr()
-                } else {
-                    ptr::null()
-                },
-                pos: if d.has_pos {
-                    r.drv.apos.as_ptr()
-                } else {
-                    ptr::null()
-                },
+                poslen: if d.has_pos { r.drv.aposlen.as_ptr() } else { ptr::null() },
+                pos: if d.has_pos { r.drv.apos.as_ptr() } else { ptr::null() },
             };
         } else {
             let base = r.st.page_data.add(r.st.hs);
@@ -329,11 +284,7 @@ pub(crate) fn wbuf_next(r: &mut RsPgWbufReader, doc: &mut CSiftWbufDoc) -> Resul
                 tid,
                 dl: d.dl,
                 nfields: d.nfields,
-                field_dl: if d.nfields > 0 {
-                    base.add(d.fdl_off).cast::<u16>()
-                } else {
-                    ptr::null()
-                },
+                field_dl: if d.nfields > 0 { base.add(d.fdl_off).cast::<u16>() } else { ptr::null() },
                 nterms: d.nterms,
                 deleted: d.deleted,
                 has_pos: d.has_pos,
@@ -341,16 +292,8 @@ pub(crate) fn wbuf_next(r: &mut RsPgWbufReader, doc: &mut CSiftWbufDoc) -> Resul
                 tf: base.add(d.tf_off),
                 len: base.add(d.len_off),
                 terms: base.add(d.terms_off),
-                poslen: if d.has_pos {
-                    r.drv.aposlen.as_ptr()
-                } else {
-                    ptr::null()
-                },
-                pos: if d.has_pos {
-                    base.add(d.pos_off)
-                } else {
-                    ptr::null()
-                },
+                poslen: if d.has_pos { r.drv.aposlen.as_ptr() } else { ptr::null() },
+                pos: if d.has_pos { base.add(d.pos_off) } else { ptr::null() },
             };
         }
         Ok(true)
@@ -358,12 +301,7 @@ pub(crate) fn wbuf_next(r: &mut RsPgWbufReader, doc: &mut CSiftWbufDoc) -> Resul
 }
 pub(crate) fn wbuf_note_walked(r: &RsPgWbufReader) -> Result<(), SiftError> {
     if r.st.entry.kind == SIFT_SEG_WBUF_OPEN {
-        super::maint::maint_wbuf_walked(
-            r.st.index,
-            r.st.entry.seg_gen,
-            r.drv.nwalked,
-            r.drv.ndocs,
-        )?;
+        super::maint::maint_wbuf_walked(r.st.index, r.st.entry.seg_gen, r.drv.nwalked, r.drv.ndocs)?;
     }
     Ok(())
 }
@@ -400,8 +338,7 @@ pub(crate) fn collect_docs_cb(
         let r = &(*reader.cast::<RsPgWbufReader>()).st;
         let used = (size as usize).saturating_sub(r.hs);
         let rslice = opt_slice(data.cast::<u8>().add(r.hs), used);
-        let docs =
-            wbuf_collect_page_docs(rslice, r.hs).map_err(|msg| SiftError::corrupt_index(msg))?;
+        let docs = wbuf_collect_page_docs(rslice, r.hs).map_err(|msg| SiftError::corrupt_index(msg))?;
         if !docs.is_empty() && !offsets.is_null() && !tids.is_null() {
             let odst = {
                 let ptr: *mut usize = offsets.cast();
@@ -465,34 +402,21 @@ pub(crate) fn verify_page_cb(
 pub(crate) fn wbuf_verify(index: *mut HostRel, entry: &SiftSegEntry) -> Result<u64, SiftError> {
     let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
-    let res = write_buffer::verify_lane(
-        index,
-        crate::host::ffi_input(core::ptr::from_ref(entry)),
-        r.cast(),
-        unsafe { (*r).st.hs as u64 },
-    );
+    let res = write_buffer::verify_lane(index, crate::host::ffi_input(core::ptr::from_ref(entry)), r.cast(), unsafe {
+        (*r).st.hs as u64
+    });
     unsafe { wbuf_close(r) };
     res
 }
 unsafe extern "C" fn no_page_filter(_arg: *mut c_void, _bloom: *const u64, _nwords: c_int) -> bool {
     false
 }
-pub(crate) fn wbuf_walk_totals(
-    index: *mut HostRel,
-    entry: &SiftSegEntry,
-) -> Result<(u64, u64), SiftError> {
+pub(crate) fn wbuf_walk_totals(index: *mut HostRel, entry: &SiftSegEntry) -> Result<(u64, u64), SiftError> {
     unsafe {
         #[cfg(feature = "testing")]
         TEST_WBUF_WALKS.with(|c| c.set(c.get() + 1));
         let mcxt = pg_mcxt_current();
-        let r = wbuf_open_ex(
-            index,
-            entry,
-            mcxt,
-            Some(no_page_filter),
-            ptr::null_mut(),
-            false,
-        )?;
+        let r = wbuf_open_ex(index, entry, mcxt, Some(no_page_filter), ptr::null_mut(), false)?;
         let mut doc = CSiftWbufDoc::zero();
         let res = (|| -> Result<(u64, u64), SiftError> {
             let rr = &mut *r;
@@ -503,10 +427,7 @@ pub(crate) fn wbuf_walk_totals(
         res
     }
 }
-pub(crate) fn sql_test_wbuf_walk_calls(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sql_test_wbuf_walk_calls(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
     let c = host::bool_arg(fcinfo);
     let val = TEST_WBUF_WALKS.with(|w| {
         let v = w.get();

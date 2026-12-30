@@ -1,6 +1,5 @@
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COL_CMP_NE,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE,
 };
 
 pub use crate::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -70,11 +69,8 @@ pub const fn net_node(is_v4: bool, t: u64, depth: i32) -> (i64, i64, i64) {
     let off: i64 = if is_v4 { 0 } else { i64::MIN };
     let lo = ((2u64.wrapping_mul(first).wrapping_add(1)) as i64).wrapping_add(off);
     let span = (1u64 << h).wrapping_sub(1);
-    let hi = ((2u64
-        .wrapping_mul(first)
-        .wrapping_add(2u64.wrapping_mul(span))
-        .wrapping_add(1)) as i64)
-        .wrapping_add(off);
+    let hi =
+        ((2u64.wrapping_mul(first).wrapping_add(2u64.wrapping_mul(span)).wrapping_add(1)) as i64).wrapping_add(off);
     let node = ((2u64.wrapping_mul(first).wrapping_add(1u64 << h)) as i64).wrapping_add(off);
     (node, lo, hi)
 }
@@ -185,10 +181,7 @@ impl ShapePlan {
             let (node, _, _) = net_node(is_v4, prefix, d);
             self.anc.push(node);
         }
-        self.alts[alt].push(ShapePredSpec::Ancestors {
-            col: lane,
-            count: (n + 1) as usize,
-        });
+        self.alts[alt].push(ShapePredSpec::Ancestors { col: lane, count: (n + 1) as usize });
     }
 }
 
@@ -199,10 +192,8 @@ pub fn build_unary_plan(col: i32, elem_oid: u32, op: i32) -> ShapePlan {
     let e = col + 2;
     let continuous = elem_oid != INT4OID && elem_oid != INT8OID && elem_oid != DATEOID;
     p.unary = true;
-    p.negate = matches!(
-        op,
-        COLW_R_NONEMPTY | COLW_R_LOWER_FIN | COLW_R_UPPER_FIN | COLW_R_LOWER_EXC | COLW_R_UPPER_EXC
-    );
+    p.negate =
+        matches!(op, COLW_R_NONEMPTY | COLW_R_LOWER_FIN | COLW_R_UPPER_FIN | COLW_R_LOWER_EXC | COLW_R_UPPER_EXC);
     match op {
         COLW_R_EMPTY => p.push(0, s, COL_CMP_EQ, SPAN_NONE),
         COLW_R_NONEMPTY => p.push(0, s, COL_CMP_LT, SPAN_NONE),
@@ -224,14 +215,7 @@ pub fn build_unary_plan(col: i32, elem_oid: u32, op: i32) -> ShapePlan {
             } else {
                 p.nalt = 2;
                 if elem_oid == DATEOID {
-                    p.push_pair(
-                        s,
-                        COL_CMP_LE,
-                        2 * DATEVAL_NOBEGIN + 1,
-                        s,
-                        COL_CMP_NE,
-                        2 * DATEVAL_NOBEGIN,
-                    );
+                    p.push_pair(s, COL_CMP_LE, 2 * DATEVAL_NOBEGIN + 1, s, COL_CMP_NE, 2 * DATEVAL_NOBEGIN);
                 } else {
                     p.push(0, s, COL_CMP_EQ, i64::MIN);
                 }

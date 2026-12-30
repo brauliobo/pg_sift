@@ -1,7 +1,7 @@
 use sift_host::{BlockNo, SiftError};
 use sift_page::{
-    ByteSink, ByteSource, Extent, Fork, Lent, MemPages, PageAt, PageEdit, PageEditor, PageId,
-    PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter, prefetch_ranges,
+    ByteSink, ByteSource, Extent, Fork, Lent, MemPages, PageAt, PageEdit, PageEditor, PageId, PageSource, PinnedPage,
+    SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter, prefetch_ranges,
 };
 
 const ID: PageId = PageId::new(5, 77);
@@ -40,20 +40,10 @@ fn reads_any_range_across_pages_and_extents() {
     assert!(extents.len() > 10);
     let mut reader = open(&pages, &extents).unwrap();
     for off in [0, 1, PAGE - 1, PAGE, 3 * PAGE - 5, 17 * PAGE + 9] {
-        for len in [
-            0,
-            1,
-            7,
-            SIFT_PAGE_PAYLOAD,
-            SIFT_PAGE_PAYLOAD + 1,
-            9 * SIFT_PAGE_PAYLOAD + 3,
-        ] {
+        for len in [0, 1, 7, SIFT_PAGE_PAYLOAD, SIFT_PAGE_PAYLOAD + 1, 9 * SIFT_PAGE_PAYLOAD + 3] {
             let mut out = vec![0; len];
             reader.read(off, &mut out).unwrap();
-            assert!(
-                out == data[off as usize..][..len],
-                "offset {off} length {len}"
-            );
+            assert!(out == data[off as usize..][..len], "offset {off} length {len}");
         }
     }
     let mut whole = vec![0; data.len()];
@@ -79,11 +69,7 @@ fn a_long_read_fails_past_the_used_bytes() {
     let pages = MemPages::new();
     let extents = stored(&pages, &sample(SIFT_PAGE_PAYLOAD * 6 + 10), ID).unwrap();
     let mut reader = open(&pages, &extents).unwrap();
-    let error = text(
-        &reader
-            .read(0, &mut vec![0; SIFT_PAGE_PAYLOAD * 6 + 11])
-            .unwrap_err(),
-    );
+    let error = text(&reader.read(0, &mut vec![0; SIFT_PAGE_PAYLOAD * 6 + 11]).unwrap_err());
     assert!(error.contains("past the 10 written bytes"), "{error}");
 }
 
@@ -95,12 +81,7 @@ fn a_page_of_another_stream_is_refused() {
         let mut reader = StreamReader::open(pages.clone(), extents.clone(), id).unwrap();
         assert!(reader.read(0, &mut [0; 4]).is_err(), "{id:?}");
         let mut page = [0; SIFT_PAGE_PAYLOAD];
-        assert!(
-            pages
-                .copy_page(PageAt::main(extents[0].start), id, &mut page)
-                .is_err(),
-            "{id:?}"
-        );
+        assert!(pages.copy_page(PageAt::main(extents[0].start), id, &mut page).is_err(), "{id:?}");
     }
 }
 
@@ -111,13 +92,7 @@ fn a_damaged_page_is_refused() {
         let pages = MemPages::new();
         let extents = stored(&pages, &sample(100), ID).unwrap();
         poke(&pages, extents[0].start, at, value).unwrap();
-        assert!(
-            open(&pages, &extents)
-                .unwrap()
-                .read(0, &mut [0; 4])
-                .is_err(),
-            "byte {at}"
-        );
+        assert!(open(&pages, &extents).unwrap().read(0, &mut [0; 4]).is_err(), "byte {at}");
     }
 }
 
@@ -125,10 +100,7 @@ fn a_damaged_page_is_refused() {
 fn bad_extents_are_refused_on_open() {
     for (start, nblocks) in [(100, 0), (0, 1), (u32::MAX - 4, 10)] {
         let opened = StreamReader::open(MemPages::new(), vec![Extent { start, nblocks }], ID);
-        assert!(
-            text(&opened.unwrap_err()).contains("invalid extent"),
-            "{start}+{nblocks}"
-        );
+        assert!(text(&opened.unwrap_err()).contains("invalid extent"), "{start}+{nblocks}");
     }
 }
 
@@ -171,13 +143,7 @@ fn bytes_on_one_page_are_lent_in_place() {
     let lent = reader.lend(PAGE + 5, 20, &mut scratch).unwrap();
     assert!(matches!(lent, Lent::Page(..)));
     assert_eq!(*lent, data[SIFT_PAGE_PAYLOAD + 5..][..20]);
-    assert!(
-        pages
-            .edit()
-            .unwrap()
-            .change(PageAt::main(extents[0].start + 1))
-            .is_err()
-    );
+    assert!(pages.edit().unwrap().change(PageAt::main(extents[0].start + 1)).is_err());
     drop(lent);
     let lent = reader.lend(PAGE - 5, 20, &mut scratch).unwrap();
     assert!(matches!(lent, Lent::Copied(_)));
@@ -192,17 +158,9 @@ fn one_page_is_copied_while_others_stay_locked() {
     let held = pages.pin(PageAt::main(first)).unwrap();
     let locked = held.read().unwrap();
     let mut page = [0; SIFT_PAGE_PAYLOAD];
-    assert_eq!(
-        pages
-            .copy_page(PageAt::main(first + 1), ID, &mut page)
-            .unwrap(),
-        10
-    );
+    assert_eq!(pages.copy_page(PageAt::main(first + 1), ID, &mut page).unwrap(), 10);
     assert_eq!(page[..10], data[SIFT_PAGE_PAYLOAD..]);
-    assert_eq!(
-        pages.copy_page(PageAt::main(first), ID, &mut page).unwrap(),
-        SIFT_PAGE_PAYLOAD
-    );
+    assert_eq!(pages.copy_page(PageAt::main(first), ID, &mut page).unwrap(), SIFT_PAGE_PAYLOAD);
     drop(locked);
 }
 
@@ -212,12 +170,7 @@ fn prefetched_pages_are_counted_once_and_do_not_miss_again() {
     let [one, two] = [6, 4].map(|n| stored(&pages, &sample(SIFT_PAGE_PAYLOAD * n), ID).unwrap());
     let (mut one, two) = (open(&pages, &one).unwrap(), open(&pages, &two).unwrap());
     pages.evict();
-    let ranges = [
-        (&one, 0..3 * PAGE),
-        (&two, PAGE..PAGE + 1),
-        (&one, 2 * PAGE..4 * PAGE),
-        (&two, 5..5),
-    ];
+    let ranges = [(&one, 0..3 * PAGE), (&two, PAGE..PAGE + 1), (&one, 2 * PAGE..4 * PAGE), (&two, 5..5)];
     assert_eq!(prefetch_ranges(&pages, &ranges).unwrap(), 5);
     assert_eq!(pages.pinned(), 0);
     one.read(0, &mut vec![0; SIFT_PAGE_PAYLOAD * 4]).unwrap();
@@ -270,13 +223,7 @@ fn a_source_can_replace_the_error_of_a_wrong_page() {
     let errors = [
         reader.read(0, &mut [0; 8]).unwrap_err(),
         reader.lend(0, 8, &mut scratch).unwrap_err(),
-        source
-            .copy_page(
-                PageAt::main(extents[0].start),
-                PageId::new(5, 78),
-                &mut page,
-            )
-            .unwrap_err(),
+        source.copy_page(PageAt::main(extents[0].start), PageId::new(5, 78), &mut page).unwrap_err(),
     ];
     for error in errors {
         assert!(text(&error).contains("recycled, retry"));

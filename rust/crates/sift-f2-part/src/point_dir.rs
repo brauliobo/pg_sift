@@ -46,12 +46,7 @@ pub fn point_hash_bytes(bytes: &[u8]) -> u64 {
 #[inline]
 pub const fn point_hash_combine(h: u64, x: u64) -> u64 {
     let fib = fib64(1);
-    fmix64(
-        h ^ x
-            .wrapping_add(fib)
-            .wrapping_add(h << 6)
-            .wrapping_add(h >> 2),
-    )
+    fmix64(h ^ x.wrapping_add(fib).wrapping_add(h << 6).wrapping_add(h >> 2))
 }
 
 /// Bucket index for `hash` in a table of `1 << log2_buckets` (`sift_point_bucket`).
@@ -87,11 +82,7 @@ impl PointHdr {
         if b.len() < Self::WIRE_SIZE {
             return Err(corrupt_data("SEC_POINT header truncated"));
         }
-        Ok(Self {
-            magic: le::u32_at(b, 0),
-            version: le::u16_at(b, 4),
-            ncols: le::u16_at(b, 6),
-        })
+        Ok(Self { magic: le::u32_at(b, 0), version: le::u16_at(b, 4), ncols: le::u16_at(b, 6) })
     }
 
     pub fn encode(&self, dst: &mut [u8]) {
@@ -126,12 +117,7 @@ impl PointCol {
             return Err(corrupt_data("SiftPointCol truncated"));
         }
         Ok(Self {
-            leaves: [
-                le::u16_at(b, 0),
-                le::u16_at(b, 2),
-                le::u16_at(b, 4),
-                le::u16_at(b, 6),
-            ],
+            leaves: [le::u16_at(b, 0), le::u16_at(b, 2), le::u16_at(b, 4), le::u16_at(b, 6)],
             key_kind: b[8],
             nleaves: b[9],
             flags: le::u16_at(b, 10),
@@ -160,11 +146,7 @@ impl PointCol {
 
 /// Scatters `(hashes, refs)` into `1 << log2_buckets` buckets and determines whether
 /// all buckets contain unique hashes (`<= 64` per bucket with no duplicates).
-pub fn scatter_point_buckets(
-    hashes: &[u64],
-    refs: &[u32],
-    log2_buckets: u32,
-) -> (Vec<u32>, Vec<u32>, Vec<u64>, bool) {
+pub fn scatter_point_buckets(hashes: &[u64], refs: &[u32], log2_buckets: u32) -> (Vec<u32>, Vec<u32>, Vec<u64>, bool) {
     let n = hashes.len();
     let nb = 1usize << log2_buckets;
     let mut starts = vec![0u32; nb + 1];

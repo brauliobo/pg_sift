@@ -3,9 +3,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::VARHDRSZ;
 use sift_abi::{HostBufFile, HostMemCtx};
-use sift_agg_exec::win::carry::{
-    pg_varlena_header, win_dict_insert_slot, win_dict_probe, win_dict_rehash,
-};
+use sift_agg_exec::win::carry::{pg_varlena_header, win_dict_insert_slot, win_dict_probe, win_dict_rehash};
 use sift_ht::hash::hash_bytes;
 /// C-ABI mirror of `SiftWinDict` (`src/agg/win/dict.h`, size 72).
 #[repr(C)]
@@ -70,18 +68,12 @@ fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
 }
 pub unsafe fn sift_win_dict_extra_bytes(d: &CSiftWinDict, p: *const u8, len: u32) -> u64 {
     unsafe {
-        let bytes = if len > 0 {
-            crate::guard::opt_slice(p, len as usize)
-        } else {
-            &[]
-        };
+        let bytes = if len > 0 { crate::guard::opt_slice(p, len as usize) } else { &[] };
         let h = hash_bytes(bytes);
         if (dict_find(d, bytes, h)).is_some() {
             0
         } else {
-            (VARHDRSZ as u64)
-                + u64::from(len)
-                + (size_of::<usize>() + size_of::<u32>() + size_of::<u64>()) as u64
+            (VARHDRSZ as u64) + u64::from(len) + (size_of::<usize>() + size_of::<u32>() + size_of::<u64>()) as u64
         }
     }
 }
@@ -93,11 +85,7 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
 ) -> Result<(u32, u64, bool), sift_host::SiftError> {
     unsafe {
         let (d, bytes) = {
-            let bytes = if len > 0 {
-                crate::guard::opt_slice(p, len as usize)
-            } else {
-                &[]
-            };
+            let bytes = if len > 0 { crate::guard::opt_slice(p, len as usize) } else { &[] };
             (d_ptr, bytes)
         };
         let h = hash_bytes(bytes);
@@ -133,13 +121,8 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
         }
         if u64::from(d.n + 1) * 10 >= u64::from(d.ht_cap) * 7 {
             let nht_cap = if d.ht_cap != 0 { d.ht_cap * 2 } else { 64 };
-            let nht =
-                crate::common::pg_alloc_bytes(cx, (nht_cap as usize) * 4, 8, true)?.cast::<u32>();
-            let hashes = if d.n == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(d.hashes, d.n as usize)
-            };
+            let nht = crate::common::pg_alloc_bytes(cx, (nht_cap as usize) * 4, 8, true)?.cast::<u32>();
+            let hashes = if d.n == 0 { &[] } else { crate::guard::opt_slice(d.hashes, d.n as usize) };
             win_dict_rehash(hashes, crate::guard::opt_slice_mut(nht, nht_cap as usize));
             if !d.ht.is_null() {
                 sift_host_free(d.ht);
@@ -152,11 +135,7 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
         d.n += 1;
         *d.len.add(code as usize) = len;
         *d.hashes.add(code as usize) = h;
-        win_dict_insert_slot(
-            crate::guard::opt_slice_mut(d.ht, d.ht_cap as usize),
-            h,
-            code,
-        );
+        win_dict_insert_slot(crate::guard::opt_slice_mut(d.ht, d.ht_cap as usize), h, code);
         inc += (VARHDRSZ as u64) + u64::from(len);
         d.bytes += inc;
         d.entries += 1;
@@ -172,23 +151,15 @@ pub unsafe fn sift_rs_win_dict_spill(
     unsafe {
         let n = d.n as usize;
         let locs_ptr =
-            crate::common::pg_alloc_bytes(cx, n * size_of::<CSiftWinVarLoc>(), 8, false)?
-                .cast::<CSiftWinVarLoc>();
-        let vals = if n == 0 {
-            &[]
-        } else {
-            crate::guard::opt_slice(d.vals, n)
-        };
+            crate::common::pg_alloc_bytes(cx, n * size_of::<CSiftWinVarLoc>(), 8, false)?.cast::<CSiftWinVarLoc>();
+        let vals = if n == 0 { &[] } else { crate::guard::opt_slice(d.vals, n) };
         let locs = crate::guard::opt_slice_mut(locs_ptr, n);
         let mut off = *var_off;
         for c in 0..n {
             let t = vals[c];
             let (_, sz) = varlena_meta(t);
             crate::leaf::direct::buffile_write(var_spill, t, sz)?;
-            locs[c] = CSiftWinVarLoc {
-                off,
-                len: sz as u32,
-            };
+            locs[c] = CSiftWinVarLoc { off, len: sz as u32 };
             off += sz as i64;
         }
         *var_off = off;

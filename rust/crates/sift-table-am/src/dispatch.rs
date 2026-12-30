@@ -50,10 +50,7 @@ impl TableFormatMajor {
 /// - When rewriting an F1 table with `requested == F2`, upgrades cleanly to `F2`.
 /// - When rewriting an F2 table with `requested == F1`, **NEVER downgrades** to `F1`!
 #[inline]
-pub const fn new_file_major(
-    requested: TableFormatMajor,
-    old: Option<TableFormatMajor>,
-) -> TableFormatMajor {
+pub const fn new_file_major(requested: TableFormatMajor, old: Option<TableFormatMajor>) -> TableFormatMajor {
     match old {
         None => requested,
         Some(prev) => {
@@ -78,11 +75,8 @@ pub enum CatalogForgetTarget {
 /// Returns the catalog tables to clean up for a dropped `sift_table`
 /// (`sift_tbl_forget_catalogs` in `src/table/am.c`).
 pub fn catalog_forget_targets(include_tier: bool) -> Vec<CatalogForgetTarget> {
-    let mut out = vec![
-        CatalogForgetTarget::TableOptionValues,
-        CatalogForgetTarget::TablePaths,
-        CatalogForgetTarget::TtlPolicies,
-    ];
+    let mut out =
+        vec![CatalogForgetTarget::TableOptionValues, CatalogForgetTarget::TablePaths, CatalogForgetTarget::TtlPolicies];
     if include_tier {
         out.push(CatalogForgetTarget::TierPolicies);
     }
@@ -97,10 +91,7 @@ pub fn catalog_forget_targets(include_tier: bool) -> Vec<CatalogForgetTarget> {
 #[inline]
 #[must_use]
 pub const fn pg_hash_combine(a: u32, b: u32) -> u32 {
-    a ^ b
-        .wrapping_add(0x9e37_79b9)
-        .wrapping_add(a << 6)
-        .wrapping_add(a >> 2)
+    a ^ b.wrapping_add(0x9e37_79b9).wrapping_add(a << 6).wrapping_add(a >> 2)
 }
 
 /// Extracts explicit path declarations from a `paths` option value, stripping
@@ -144,10 +135,7 @@ pub fn path_identity_parts<'a>(
     use sift_abi::col::SIFT_COLT_INT8;
 
     let below = path.strip_prefix(col_name).unwrap_or(path);
-    let mut tag: u32 = (u32::from(kind) << 24)
-        | (u32::from(store) << 16)
-        | (u32::from(col_type) << 8)
-        | (flags & 0xFF);
+    let mut tag: u32 = (u32::from(kind) << 24) | (u32::from(store) << 16) | (u32::from(col_type) << 8) | (flags & 0xFF);
     if kind == SIFT_COLK_SCALAR
         && parent >= 0
         && store == SIFT_COLS_INT

@@ -1,11 +1,10 @@
 pub use sift_abi::format::{
-    SIFT_DV_MASK_WORDS, SIFT_F2_FMT_2_3, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD,
-    SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_HAS_TIME0,
+    SIFT_DV_MASK_WORDS, SIFT_F2_FMT_2_3, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD, SIFT_PART_EXT_REMOTE,
+    SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_HAS_TIME0,
 };
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub use sift_f2_l0::delvec_abi_types::{
-    CDvAppend, CDvCoverage, CDvDeltaChunkHdr, CDvDeltaChunkHdr32, CDvGranuleEntry, CDvHeaderData,
-    CDvMark, CXidCacheBuf,
+    CDvAppend, CDvCoverage, CDvDeltaChunkHdr, CDvDeltaChunkHdr32, CDvGranuleEntry, CDvHeaderData, CDvMark, CXidCacheBuf,
 };
 pub mod api;
 pub mod consolidate;
@@ -21,12 +20,11 @@ pub use crate::abi::consts::SIFT_DV_MAGIC;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::storage::l0::delvec::dv::*;
 pub use crate::storage::l0::delvec::pg::{
-    dv_horizon_open, sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try,
-    sift_r3_dv_count_image_walk, sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta,
-    sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_extents, sift_r3_dv_meta_upgrade_v2,
-    sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid, sift_r3_dv_phase_visit,
-    sift_r3_dv_settle_aux_try, sift_r3_dv_test_fail_replace, sift_r3_dv_write_delta_try,
-    sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
+    dv_horizon_open, sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try, sift_r3_dv_count_image_walk,
+    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_extents,
+    sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid, sift_r3_dv_phase_visit,
+    sift_r3_dv_settle_aux_try, sift_r3_dv_test_fail_replace, sift_r3_dv_write_delta_try, sift_r3_dv_write_fn_try,
+    sift_r3_dv_write_streams_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub use dv_delta_exports::*;
@@ -56,9 +54,7 @@ pub const SIFT_DV_DELTA_MAX_MARKS: usize = 2048;
 pub const SIFT_DV_DELTA_SETTLED: u16 = 1;
 pub use crate::f2::storage::abi::consts::SIFT_FSM_MAX_EXTENT;
 pub const SIFT_DV_MAX_EXTENTS: usize = 1010;
-pub use crate::f2::consts::{
-    SIFT_PART_DESC_DV_META, SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
-};
+pub use crate::f2::consts::{SIFT_PART_DESC_DV_META, SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL};
 pub use crate::f2::storage::abi::consts::MAX_GENERIC_XLOG_PAGES;
 pub const SIFT_F23_DV_V2: u64 = 134_217_728;
 #[inline]
@@ -67,11 +63,7 @@ pub(crate) fn payload_page(off: u64) -> u64 {
 }
 #[inline]
 pub(crate) fn payload_pages(len: u64) -> u32 {
-    if len == 0 {
-        1
-    } else {
-        len.div_ceil(SIFT_PAGE_PAYLOAD as u64) as u32
-    }
+    if len == 0 { 1 } else { len.div_ceil(SIFT_PAGE_PAYLOAD as u64) as u32 }
 }
 #[inline]
 pub(crate) fn payload_bytes(pages: u64) -> u64 {
@@ -90,9 +82,7 @@ pub(crate) fn dv_entries_off(bytes: *const u8) -> u32 {
     unsafe {
         let h = &*bytes.cast::<CDvHeaderData>();
         if dv_hdr_is_v2(h) {
-            let cov = &*bytes
-                .add(core::mem::size_of::<CDvHeaderData>())
-                .cast::<CDvCoverage>();
+            let cov = &*bytes.add(core::mem::size_of::<CDvHeaderData>()).cast::<CDvCoverage>();
             cov.entries_off
         } else {
             core::mem::size_of::<CDvHeaderData>() as u32
@@ -164,9 +154,7 @@ pub const DESC_NDEAD_OFF: usize = 64;
 pub const DESC_NGRANULES_OFF: usize = 224;
 pub const DESC_SEC_FLAGS_OFF: usize = 228;
 pub use crate::abi::consts::SIFT_H_RUNNING;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SNAPSHOT_ANY,
-};
+pub use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SNAPSHOT_ANY};
 /// C-ABI mirror of `SiftDvWalk` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -262,10 +250,7 @@ pub unsafe fn sift_r3_dv_horizon_init_try(
     horizon: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::host::sift_xid_horizon_init(
-            hc.cast(),
-            sift_pg_core::sys::common::CFullTransactionId { value: horizon },
-        );
+        crate::host::sift_xid_horizon_init(hc.cast(), sift_pg_core::sys::common::CFullTransactionId { value: horizon });
     }
     Ok(())
 }
@@ -282,12 +267,7 @@ pub unsafe fn sift_r3_dv_horizon_status_try(hc: *mut CXidHorizonCacheBuf, xid: u
 }
 pub use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_dv_fsm_release_try;
 #[inline]
-pub unsafe fn sift_r3_dv_ext_append_try(
-    v: *mut *mut CExtent,
-    n: *mut c_int,
-    exts: *const CExtent,
-    ne: c_int,
-) {
+pub unsafe fn sift_r3_dv_ext_append_try(v: *mut *mut CExtent, n: *mut c_int, exts: *const CExtent, ne: c_int) {
     unsafe { sift_pg_core::sys::root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne) };
 }
 #[inline]
@@ -302,8 +282,7 @@ pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
 pub use crate::f2::storage::l0::ops::href::{
-    sift_r3_l0h_next_fxid as sift_r3_dv_next_fxid,
-    sift_r3_l0h_xid_fxid_at as sift_r3_dv_xid_fxid_at,
+    sift_r3_l0h_next_fxid as sift_r3_dv_next_fxid, sift_r3_l0h_xid_fxid_at as sift_r3_dv_xid_fxid_at,
 };
 pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     rel: *mut HostRel,
@@ -315,19 +294,11 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut buf = sift_abi::HostBuf::INVALID;
-        sift_pg_base::host_result!(crate::c::sift_host_buf_read(
-            rel,
-            blk,
-            sift_abi::SIFT_BUF_LOCK_SHARE,
-            &mut buf))?;
+        sift_pg_base::host_result!(crate::c::sift_host_buf_read(rel, blk, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf))?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
             let pr = sift_f2_wire::page::PageReader::open(page)?;
-            pr.check_header(
-                sift_f2_wire::page::SiftPageType::Delvec,
-                dv_gen,
-                sift_f2_wire::page::SIFT_PART_ID_ANY,
-            )?;
+            pr.check_header(sift_f2_wire::page::SiftPageType::Delvec, dv_gen, sift_f2_wire::page::SIFT_PART_ID_ANY)?;
             let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
             let used = pr.payload().len() as u32;
             sift_pg_base::guard::copy_opt(page.as_ptr().add(24), out_data, 8152);

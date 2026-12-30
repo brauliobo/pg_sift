@@ -11,12 +11,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
-fn out_begin_term_rs(
-    mo: &mut CMergeOut,
-    bt: &mut CBatch,
-    term: &[u8],
-    df: u64,
-) -> Result<(), SiftError> {
+fn out_begin_term_rs(mo: &mut CMergeOut, bt: &mut CBatch, term: &[u8], df: u64) -> Result<(), SiftError> {
     bt.n = 0;
     bt.termpos = 0;
     unsafe {
@@ -135,11 +130,7 @@ unsafe fn merge_postings_rs(
             let mut limit = if next < n { (*cur[next]).klo } else { u64::MAX };
             if live > 1 {
                 let c1 = (*act[1]).pkey;
-                let child_min = if live == 2 {
-                    c1
-                } else {
-                    c1.min((*act[2]).pkey)
-                };
+                let child_min = if live == 2 { c1 } else { c1.min((*act[2]).pkey) };
                 limit = limit.min(child_min);
             }
             loop {
@@ -181,10 +172,7 @@ impl PartialEq for TermHeapItem {
 impl Eq for TermHeapItem {}
 impl Ord for TermHeapItem {
     fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .term_bytes()
-            .cmp(self.term_bytes())
-            .then_with(|| other.idx().cmp(&self.idx()))
+        other.term_bytes().cmp(self.term_bytes()).then_with(|| other.idx().cmp(&self.idx()))
     }
 }
 impl PartialOrd for TermHeapItem {
@@ -206,11 +194,7 @@ unsafe fn runs_merge_terms_rs(
         let mut heap: BinaryHeap<TermHeapItem> = BinaryHeap::with_capacity(nr);
         let mut bt = Box::new(<CBatch as FromZeros>::new_zeroed());
         let mut nterms = 0u32;
-        bt.run = if mo.sw.is_null() {
-            &raw mut mo.io
-        } else {
-            ptr::null_mut()
-        };
+        bt.run = if mo.sw.is_null() { &raw mut mo.io } else { ptr::null_mut() };
         bt.pos_limit = batch_pos_limit(mo.budget);
         let hi_slice: Option<&[u8]> = if hi.is_null() {
             None

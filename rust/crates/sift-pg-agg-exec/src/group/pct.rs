@@ -11,14 +11,7 @@ pub unsafe extern "C" fn sift_agg_pct_positions(fraction: f64, n: i64, lo: *mut 
 pub fn sift_agg_pct_disc_pos(fraction: f64, n: i64) -> i64 {
     pct_disc_position(fraction, n.max(1) as usize) as i64
 }
-pub fn sift_agg_pct_interpolate(
-    fraction: f64,
-    n: i64,
-    lo: i64,
-    hi: i64,
-    first: f64,
-    second: f64,
-) -> f64 {
+pub fn sift_agg_pct_interpolate(fraction: f64, n: i64, lo: i64, hi: i64, first: f64, second: f64) -> f64 {
     if lo == hi {
         return first;
     }

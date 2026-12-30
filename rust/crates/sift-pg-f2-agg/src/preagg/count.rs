@@ -35,24 +35,15 @@ pub(crate) unsafe fn sift_agg_preagg_count(
         if let Some(pred0) = offer.preds().first() {
             let decided0 = offer.decided().first().copied().unwrap_or(false);
             if !decided0 {
-                let (Some(&zone), Some(&exc0)) =
-                    (offer.zones().first(), offer.exceptions().first())
-                else {
+                let (Some(&zone), Some(&exc0)) = (offer.zones().first(), offer.exceptions().first()) else {
                     return false;
                 };
                 let op = pred0.op;
-                if zone.is_null()
-                    || exc0
-                    || (op != SIFT_COL_CMP_ISNULL && op != SIFT_COL_CMP_NOTNULL)
-                {
+                if zone.is_null() || exc0 || (op != SIFT_COL_CMP_ISNULL && op != SIFT_COL_CMP_NOTNULL) {
                     return false;
                 }
                 let nnull = (*zone).nnull;
-                count = if op == SIFT_COL_CMP_ISNULL {
-                    nnull
-                } else {
-                    total.saturating_sub(nnull)
-                };
+                count = if op == SIFT_COL_CMP_ISNULL { nnull } else { total.saturating_sub(nnull) };
             }
         }
         if count > 0 || !constant_groups {

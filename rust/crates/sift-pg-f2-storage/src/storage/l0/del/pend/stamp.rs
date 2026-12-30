@@ -45,20 +45,13 @@ pub unsafe fn sift_pdel_idx_free(px: *mut CPendDelIndex) {
         scope_free(px);
     }
 }
-pub unsafe extern "C" fn sift_pdel_idx_release(
-    px: *mut CPendDelIndex,
-    parent: *const CPendDelIndex,
-) {
+pub unsafe extern "C" fn sift_pdel_idx_release(px: *mut CPendDelIndex, parent: *const CPendDelIndex) {
     if !core::ptr::eq(px.cast_const(), parent) {
         unsafe { sift_pdel_idx_free(px) };
     }
 }
 pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
-    unsafe {
-        pg_global::result_out(core::ptr::null_mut(), |out| {
-            sift_r3_pdel_idx_build(p_0, p_1, out)
-        })
-    }
+    unsafe { pg_global::result_out(core::ptr::null_mut(), |out| sift_r3_pdel_idx_build(p_0, p_1, out)) }
 }
 pub unsafe fn sift_r3_pdel_idx_build(
     tids: *const u64,
@@ -69,16 +62,8 @@ pub unsafe fn sift_r3_pdel_idx_build(
     unsafe { *out = px };
     Ok(())
 }
-pub unsafe fn sift_pdel_idx_chain(
-    p_0: *const u64,
-    p_1: c_int,
-    p_2: *const CPendDelIndex,
-) -> *mut CPendDelIndex {
-    unsafe {
-        pg_global::result_out(core::ptr::null_mut(), |out| {
-            sift_r3_pdel_idx_chain(p_0, p_1, p_2, out)
-        })
-    }
+pub unsafe fn sift_pdel_idx_chain(p_0: *const u64, p_1: c_int, p_2: *const CPendDelIndex) -> *mut CPendDelIndex {
+    unsafe { pg_global::result_out(core::ptr::null_mut(), |out| sift_r3_pdel_idx_chain(p_0, p_1, p_2, out)) }
 }
 pub unsafe fn sift_r3_pdel_idx_chain(
     disk: *const u64,
@@ -119,11 +104,8 @@ pub unsafe fn sift_r3_pend_del_unpair(
                 nk += 2;
             }
         }
-        let kbuf = alloc_huge(
-            (nk + spare.max(0) as usize).max(1) * core::mem::size_of::<CPendDelRec>(),
-            false,
-        )?
-        .cast::<CPendDelRec>();
+        let kbuf = alloc_huge((nk + spare.max(0) as usize).max(1) * core::mem::size_of::<CPendDelRec>(), false)?
+            .cast::<CPendDelRec>();
         let (mut kpos, mut out) = (0usize, 0usize);
         for i in 0..nu {
             let r = *recs.add(i);
@@ -135,11 +117,7 @@ pub unsafe fn sift_r3_pend_del_unpair(
                 *kbuf.add(kpos + 1) = *recs.add(i + 1);
                 kpos += 2;
             }
-            *recs.add(out) = CPendDelRec {
-                tid: r.tid & SIFT_PD_TID_MASK,
-                xmax: r.xmax,
-                cmax: r.cmax,
-            };
+            *recs.add(out) = CPendDelRec { tid: r.tid & SIFT_PD_TID_MASK, xmax: r.xmax, cmax: r.cmax };
             out += 1;
         }
         *keep = kbuf;
@@ -195,21 +173,11 @@ pub unsafe fn sift_r3_pend_del_read_chain(
     settled: *mut u32,
     n_out: *mut c_int,
     pages_out: *mut *mut u32,
-    SiftR3PendDelReadChainArgs {
-        npages_out,
-        snap,
-        do_trim,
-        released,
-        nreleased,
-        out,
-        err,
-    }: SiftR3PendDelReadChainArgs,
+    SiftR3PendDelReadChainArgs { npages_out, snap, do_trim, released, nreleased, out, err }: SiftR3PendDelReadChainArgs,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let recs = read_chain_impl(
-                rel, part_id, head, settled, n_out, pages_out, npages_out, snap, false,
-            )?;
+            let recs = read_chain_impl(rel, part_id, head, settled, n_out, pages_out, npages_out, snap, false)?;
             if do_trim && !settled.is_null() && *settled != INVALID_BLOCK_NUMBER {
                 let new_s = trim_settled_impl(rel, part_id as u32, *settled, released, nreleased)?;
                 *settled = new_s;
@@ -295,10 +263,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
         if s.tail_nrecs > 0 {
             let tn = s.tail_nrecs as usize;
             let p_off = (nprefix as usize) - tn;
-            let a = sift_pg_base::guard::opt_slice(
-                tmp.cast::<u8>(),
-                tn * core::mem::size_of::<CPendDelRec>(),
-            );
+            let a = sift_pg_base::guard::opt_slice(tmp.cast::<u8>(), tn * core::mem::size_of::<CPendDelRec>());
             let b = sift_pg_base::guard::opt_slice(
                 prefix.add(p_off).cast::<u8>(),
                 tn * core::mem::size_of::<CPendDelRec>(),
@@ -348,10 +313,8 @@ pub unsafe fn sift_r3_pend_del_settleable(
             let pd = &*page_ptr.add(24).cast::<CPendDelPageData>();
             let held = pd_held(page_ptr);
             let recs = page_ptr.add(24 + hdr_sz).cast::<CPendDelRec>();
-            let all_kept = (0..held)
-                .all(|i| ((*recs.add(i)).tid & SIFT_PD_TID_SUCC) != 0 || pair_kept(recs, i, held));
-            let ok = (pd.flags & (SIFT_PEND_DEL_REV | SIFT_PEND_DEL_WAIT_MASK))
-                == SIFT_PEND_DEL_REV
+            let all_kept = (0..held).all(|i| ((*recs.add(i)).tid & SIFT_PD_TID_SUCC) != 0 || pair_kept(recs, i, held));
+            let ok = (pd.flags & (SIFT_PEND_DEL_REV | SIFT_PEND_DEL_WAIT_MASK)) == SIFT_PEND_DEL_REV
                 && nrecs + (pd.nrecs as i32) < nsettle
                 && all_kept;
             if !ok {

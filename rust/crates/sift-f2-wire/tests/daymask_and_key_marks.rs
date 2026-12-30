@@ -20,15 +20,7 @@ fn key_encoding_preserves_order_across_types() {
 
     // Float8: -inf < -1.0 < -0.0 == +0.0 < 1.0 < +inf < NaN
     let col_f8 = SiftKeyCol::new(SiftKeyKind::Float8, false, false);
-    let fvals = [
-        f64::NEG_INFINITY,
-        -1.5,
-        -0.0,
-        0.0,
-        1.5,
-        f64::INFINITY,
-        f64::NAN,
-    ];
+    let fvals = [f64::NEG_INFINITY, -1.5, -0.0, 0.0, 1.5, f64::INFINITY, f64::NAN];
     let encs: Vec<[u8; 9]> = fvals
         .iter()
         .map(|&v| {
@@ -46,16 +38,7 @@ fn key_encoding_preserves_order_across_types() {
 
     // Numeric: -Infinity < -100 < -0.5 < 0 < 0.05 < 10 < Infinity < NaN
     let col_num = SiftKeyCol::new(SiftKeyKind::Numeric, false, false);
-    let nums: &[&[u8]] = &[
-        b"-Infinity",
-        b"-100",
-        b"-0.50",
-        b"0.00",
-        b"0.05",
-        b"10",
-        b"Infinity",
-        b"NaN",
-    ];
+    let nums: &[&[u8]] = &[b"-Infinity", b"-100", b"-0.50", b"0.00", b"0.05", b"10", b"Infinity", b"NaN"];
     let nencs: Vec<Vec<u8>> = nums
         .iter()
         .map(|&s| {
@@ -75,11 +58,7 @@ fn key_encoding_preserves_order_across_types() {
 fn sub_frame_mask_filters_keys_and_time_windows() {
     use sift_f2_wire::key_marks::*;
 
-    let mut spec = SiftKeySpec {
-        ncols: 1,
-        key_bytes: 16,
-        cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX],
-    };
+    let mut spec = SiftKeySpec { ncols: 1, key_bytes: 16, cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX] };
     spec.cols[0] = SiftKeyCol::new(SiftKeyKind::Int8, false, false);
 
     let enc = |v: i64| -> [u8; 16] {
@@ -87,12 +66,8 @@ fn sub_frame_mask_filters_keys_and_time_windows() {
         let _ = encode_key_tuple(&spec, &[SiftKeyVal::Int(v)], &mut b);
         b
     };
-    let frames: [(i64, i64, i64, i64); 4] = [
-        (1, 10, 100, 150),
-        (10, 20, 200, 250),
-        (20, 30, i64::MAX, i64::MIN),
-        (30, 40, 500, 550),
-    ];
+    let frames: [(i64, i64, i64, i64); 4] =
+        [(1, 10, 100, 150), (10, 20, 200, 250), (20, 30, i64::MAX, i64::MIN), (30, 40, 500, 550)];
     let base_len = key_marks_base_size(1, 16, true) as usize;
     let off_len = key_marks_sub_off_bytes(1) as usize;
     let stride = key_marks_sub_stride(16, 2) as usize;
@@ -110,13 +85,9 @@ fn sub_frame_mask_filters_keys_and_time_windows() {
     .unwrap();
     blob[16..32].copy_from_slice(&enc(1));
     blob[32..48].copy_from_slice(&enc(40));
-    SiftKeySubMarksHdr {
-        total_sub: 4,
-        frame_rows: SIFT_KEY_SUBGRAN_ROWS,
-        time_col: 2,
-    }
-    .encode(&mut blob[base_len..])
-    .unwrap();
+    SiftKeySubMarksHdr { total_sub: 4, frame_rows: SIFT_KEY_SUBGRAN_ROWS, time_col: 2 }
+        .encode(&mut blob[base_len..])
+        .unwrap();
     let off_at = base_len + SiftKeySubMarksHdr::WIRE_SIZE;
     blob[off_at..off_at + 4].copy_from_slice(&0u32.to_le_bytes());
     blob[off_at + 4..off_at + 8].copy_from_slice(&4u32.to_le_bytes());
@@ -135,16 +106,12 @@ fn sub_frame_mask_filters_keys_and_time_windows() {
 
     let mut fmask = [0u64; 4];
     let wins = [(140, 160), (520, 560)];
-    let (nf, live) = km
-        .sub_frame_mask(0, Some(&wins), |_, _| true, &mut fmask)
-        .unwrap();
+    let (nf, live) = km.sub_frame_mask(0, Some(&wins), |_, _| true, &mut fmask).unwrap();
     assert_eq!((nf, live), (4, 2));
     assert_eq!(fmask[0], 0b1001);
 
     let k25 = enc(25);
-    let (nf, live) = km
-        .sub_frame_mask(0, Some(&wins), |lo, _| lo <= &k25[..], &mut fmask)
-        .unwrap();
+    let (nf, live) = km.sub_frame_mask(0, Some(&wins), |lo, _| lo <= &k25[..], &mut fmask).unwrap();
     assert_eq!((nf, live), (4, 1));
     assert_eq!(fmask[0], 0b0001);
 }

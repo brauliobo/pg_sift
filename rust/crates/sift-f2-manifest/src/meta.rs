@@ -6,21 +6,21 @@
 pub mod edit;
 
 use sift_f2_wire::caps::{
-    SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS,
-    SIFT_F21_DERIVED_INDEX, SIFT_FORMAT2_MAJOR, SIFT_MAGIC, SIFT_ROCOMPAT_META_INLINE, SiftAmKind,
-    SiftMetaCommon, sift_f2_check_caps, validate_meta_common,
+    SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS, SIFT_F21_DERIVED_INDEX,
+    SIFT_FORMAT2_MAJOR, SIFT_MAGIC, SIFT_ROCOMPAT_META_INLINE, SiftAmKind, SiftMetaCommon, sift_f2_check_caps,
+    validate_meta_common,
 };
 use sift_f2_wire::page::{
-    BLCKSZ, PageReader, PageWriter, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PAGE_DATA_OFFSET,
-    SIFT_PAGE_PAYLOAD, SiftPageType,
+    BLCKSZ, PageReader, PageWriter, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD,
+    SiftPageType,
 };
 use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::wire::{
     SIFT_COL_META_SIZE, SIFT_FIRST_SLAB_BLKNO, SIFT_META_INLINE_HDR_SIZE, SIFT_META_INLINE_MAGIC,
-    SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT,
-    SIFT_OWNER_ROOT_SIZE, SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_SIZE, SiftColMetaPageData,
-    SiftMetaInlineHeader, SiftOwnerRoot, SiftPartitionEntry,
+    SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_OWNER_ROOT_SIZE,
+    SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_SIZE, SiftColMetaPageData, SiftMetaInlineHeader, SiftOwnerRoot,
+    SiftPartitionEntry,
 };
 
 /// Decoded Block 0 metapage including optional `SiftOwnerRoot`, `MINL` inline
@@ -52,11 +52,7 @@ impl MetaPage {
         let ro_compat = ro_compat_flags | SIFT_ROCOMPAT_META_INLINE;
         sift_f2_check_caps(SIFT_FORMAT2_MAJOR, format_minor, compat, ro_compat, true)?;
 
-        let owner_root = if (compat & SIFT_COMPAT_PACK_OWNERS) != 0 {
-            Some(SiftOwnerRoot::empty())
-        } else {
-            None
-        };
+        let owner_root = if (compat & SIFT_COMPAT_PACK_OWNERS) != 0 { Some(SiftOwnerRoot::empty()) } else { None };
         let mut data = SiftColMetaPageData {
             common: SiftMetaCommon {
                 magic: SIFT_MAGIC,
@@ -80,13 +76,7 @@ impl MetaPage {
         data.next_gen = 1;
         data.manifest_version = 1;
 
-        let mut meta = Self {
-            data,
-            owner_root,
-            inline_entries: None,
-            tail_synopsis: Vec::new(),
-            page_lsn: 0,
-        };
+        let mut meta = Self { data, owner_root, inline_entries: None, tail_synopsis: Vec::new(), page_lsn: 0 };
         meta.set_inline_entries(Some(vec![initial_entry]))?;
         Ok(meta)
     }
@@ -104,11 +94,7 @@ impl MetaPage {
     }
 
     /// Decodes and validates a full 8 KiB Block 0 page image matching `sift_col_meta_validate`.
-    pub fn decode(
-        page: &[u8; BLCKSZ],
-        expected_am: Option<SiftAmKind>,
-        for_write: bool,
-    ) -> Result<Self, SiftError> {
+    pub fn decode(page: &[u8; BLCKSZ], expected_am: Option<SiftAmKind>, for_write: bool) -> Result<Self, SiftError> {
         let reader = PageReader::open(page)?;
         reader.expect(SiftPageType::Meta, 0, 0)?;
         let payload = reader.payload();
@@ -121,9 +107,8 @@ impl MetaPage {
                         .with_detail(format!("payload length {} is truncated", payload.len())));
                 }
                 let raw_am = crate::le::u16_at(payload, 8);
-                SiftAmKind::from_u16(raw_am).ok_or_else(|| {
-                    SiftError::corrupt_index(format!("unknown SiftAmKind {raw_am} on Block 0"))
-                })?
+                SiftAmKind::from_u16(raw_am)
+                    .ok_or_else(|| SiftError::corrupt_index(format!("unknown SiftAmKind {raw_am} on Block 0")))?
             }
         };
 
@@ -135,31 +120,20 @@ impl MetaPage {
         let owner_root = if (data.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
             let base_end = data.base_size();
             if struct_size < base_end {
-                return Err(
-                    SiftError::corrupt_index("The packed ownership root is invalid.")
-                        .with_detail(format!("struct_size={struct_size}, base_end={base_end}")),
-                );
+                return Err(SiftError::corrupt_index("The packed ownership root is invalid.")
+                    .with_detail(format!("struct_size={struct_size}, base_end={base_end}")));
             }
-            let root =
-                SiftOwnerRoot::decode(&payload[SIFT_COL_META_SIZE..SIFT_COL_META_SIZE + 16])?;
+            let root = SiftOwnerRoot::decode(&payload[SIFT_COL_META_SIZE..SIFT_COL_META_SIZE + 16])?;
             let root_blk_invalid = root.blk == 0 || root.blk == BlockNo::INVALID.as_u32();
             if root.layout != SIFT_OWNER_LAYOUT
                 || root.height != SIFT_OWNER_HEIGHT
                 || root.reserved != 0
                 || (root_blk_invalid && root.generation != 0)
                 || (!root_blk_invalid
-                    && (root.generation == 0
-                        || root.blk < SIFT_FIRST_SLAB_BLKNO
-                        || root.blk >= data.high_water))
+                    && (root.generation == 0 || root.blk < SIFT_FIRST_SLAB_BLKNO || root.blk >= data.high_water))
             {
-                return Err(
-                    SiftError::corrupt_index("The packed ownership root is invalid.").with_detail(
-                        format!(
-                            "blk={} gen={} height={}",
-                            root.blk, root.generation, root.height
-                        ),
-                    ),
-                );
+                return Err(SiftError::corrupt_index("The packed ownership root is invalid.")
+                    .with_detail(format!("blk={} gen={} height={}", root.blk, root.generation, root.height)));
             }
             Some(root)
         } else {
@@ -169,10 +143,8 @@ impl MetaPage {
         // Optional inline partition summary (MINL).
         let inline_entries = if data.inline_len == 0 {
             if data.inline_off != 0 {
-                return Err(SiftError::corrupt_index(
-                    "The absent inline summary has a nonzero offset.",
-                )
-                .with_detail(format!("inline_off={}", data.inline_off)));
+                return Err(SiftError::corrupt_index("The absent inline summary has a nonzero offset.")
+                    .with_detail(format!("inline_off={}", data.inline_off)));
             }
             None
         } else {
@@ -185,12 +157,8 @@ impl MetaPage {
                 || struct_size < end
                 || len < SIFT_META_INLINE_HDR_SIZE
             {
-                return Err(SiftError::corrupt_index(
-                    "The inline summary offset or length is invalid.",
-                )
-                .with_detail(format!(
-                    "off={off} len={len} fixed={fixed} struct_size={struct_size}"
-                )));
+                return Err(SiftError::corrupt_index("The inline summary offset or length is invalid.")
+                    .with_detail(format!("off={off} len={len} fixed={fixed} struct_size={struct_size}")));
             }
             let hdr = SiftMetaInlineHeader::decode(&payload[off..off + SIFT_META_INLINE_HDR_SIZE])?;
             let n = usize::from(hdr.n_inline_parts);
@@ -211,9 +179,7 @@ impl MetaPage {
             let base = off + SIFT_META_INLINE_HDR_SIZE;
             for i in 0..n {
                 let start = base + i * SIFT_PARTENTRY_SIZE;
-                entries.push(SiftPartitionEntry::decode(
-                    &payload[start..start + SIFT_PARTENTRY_SIZE],
-                )?);
+                entries.push(SiftPartitionEntry::decode(&payload[start..start + SIFT_PARTENTRY_SIZE])?);
             }
             Some(entries)
         };
@@ -239,9 +205,7 @@ impl MetaPage {
                     data.derived_link_blk >= data.high_water || data.derived_link_gen == 0
                 };
             if bad {
-                return Err(SiftError::corrupt_index(
-                    "The derived link ledger anchor is invalid.",
-                ));
+                return Err(SiftError::corrupt_index("The derived link ledger anchor is invalid."));
             }
         } else if data.derived_link_blk != BlockNo::INVALID.as_u32()
             || data.nderived_links != 0
@@ -261,27 +225,14 @@ impl MetaPage {
 
         // Optional trailing planner synopsis or preserved legacy tail bytes.
         let base_end = data.base_size();
-        let tail_synopsis = if struct_size > base_end {
-            payload[base_end..struct_size].to_vec()
-        } else {
-            Vec::new()
-        };
+        let tail_synopsis = if struct_size > base_end { payload[base_end..struct_size].to_vec() } else { Vec::new() };
 
-        Ok(Self {
-            data,
-            owner_root,
-            inline_entries,
-            tail_synopsis,
-            page_lsn: reader.lsn(),
-        })
+        Ok(Self { data, owner_root, inline_entries, tail_synopsis, page_lsn: reader.lsn() })
     }
 
     /// Sets or clears the Block 0 `MINL` inline summary (`sift_col_meta_set_inline`).
     /// Automatically clears the inline summary if `entries.len() > 16`.
-    pub(crate) fn set_inline_entries(
-        &mut self,
-        entries: Option<Vec<SiftPartitionEntry>>,
-    ) -> Result<(), SiftError> {
+    pub(crate) fn set_inline_entries(&mut self, entries: Option<Vec<SiftPartitionEntry>>) -> Result<(), SiftError> {
         let fixed = self.data.fixed_size();
         match entries {
             Some(ents) if !ents.is_empty() && ents.len() <= SIFT_META_INLINE_MAX_PARTS => {
@@ -323,16 +274,11 @@ impl MetaPage {
         };
         let struct_size = fixed + inline_len + self.tail_synopsis.len();
         if struct_size > SIFT_PAGE_PAYLOAD {
-            return Err(SiftError::invalid(format!(
-                "MetaPage struct_size {struct_size} exceeds {SIFT_PAGE_PAYLOAD}"
-            )));
+            return Err(SiftError::invalid(format!("MetaPage struct_size {struct_size} exceeds {SIFT_PAGE_PAYLOAD}")));
         }
 
-        let mut pw = if full_init {
-            PageWriter::init(page, SiftPageType::Meta, 0, 0)
-        } else {
-            PageWriter::from_existing(page)?
-        };
+        let mut pw =
+            if full_init { PageWriter::init(page, SiftPageType::Meta, 0, 0) } else { PageWriter::from_existing(page)? };
         let prev_used = usize::from(pw.header().pd_lower) - SIFT_PAGE_DATA_OFFSET;
         pw.set_used(struct_size)?;
         if prev_used > struct_size {
@@ -354,9 +300,7 @@ impl MetaPage {
             let area = pw.payload_area_mut();
             meta_copy.encode(&mut area[..SIFT_COL_META_SIZE])?;
             if let Some(root) = &self.owner_root {
-                root.encode(
-                    &mut area[SIFT_COL_META_SIZE..SIFT_COL_META_SIZE + SIFT_OWNER_ROOT_SIZE],
-                )?;
+                root.encode(&mut area[SIFT_COL_META_SIZE..SIFT_COL_META_SIZE + SIFT_OWNER_ROOT_SIZE])?;
             }
             if let Some(ents) = &self.inline_entries {
                 let hdr = SiftMetaInlineHeader::for_parts(ents.len() as u16);
@@ -423,9 +367,7 @@ pub fn meta_seal_buf(page: &mut [u8; BLCKSZ], struct_size: usize) {
     page[12..14].copy_from_slice(&lower.to_ne_bytes());
     let ss_off = SIFT_PAGE_DATA_OFFSET + offset_of!(SiftMetaCommon, struct_size);
     page[ss_off..ss_off + 2].copy_from_slice(&(struct_size as u16).to_ne_bytes());
-    let crc = crc32c(
-        &page[SIFT_PAGE_DATA_OFFSET + SIFT_META_CRC_FROM..SIFT_PAGE_DATA_OFFSET + struct_size],
-    );
+    let crc = crc32c(&page[SIFT_PAGE_DATA_OFFSET + SIFT_META_CRC_FROM..SIFT_PAGE_DATA_OFFSET + struct_size]);
     let crc_off = SIFT_PAGE_DATA_OFFSET + offset_of!(SiftMetaCommon, crc32c);
     page[crc_off..crc_off + 4].copy_from_slice(&crc.to_ne_bytes());
 }

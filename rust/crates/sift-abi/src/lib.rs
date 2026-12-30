@@ -142,14 +142,8 @@ pub struct HostBuf {
 }
 
 impl HostBuf {
-    pub const INVALID: Self = Self {
-        id: 0,
-        page: core::ptr::null_mut(),
-        blkno: 0,
-        lock_mode: SIFT_BUF_LOCK_NONE,
-        flags: 0,
-        _pad: 0,
-    };
+    pub const INVALID: Self =
+        Self { id: 0, page: core::ptr::null_mut(), blkno: 0, lock_mode: SIFT_BUF_LOCK_NONE, flags: 0, _pad: 0 };
 
     #[inline]
     pub const fn is_valid(&self) -> bool {

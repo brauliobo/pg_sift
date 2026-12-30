@@ -98,9 +98,7 @@ impl SiftPartitionEntry {
     }
 
     pub(crate) fn reset_no_parts(&mut self) {
-        self.flags = (self.flags & !SIFT_PARTENTRY_HOT_ACTIVE)
-            | SIFT_PARTENTRY_HAS_TIME0
-            | SIFT_PARTENTRY_HAS_TIME1;
+        self.flags = (self.flags & !SIFT_PARTENTRY_HOT_ACTIVE) | SIFT_PARTENTRY_HAS_TIME0 | SIFT_PARTENTRY_HAS_TIME1;
         self.nparts = 0;
         self.l0_count = 0;
         self.total_rows = 0;
@@ -121,11 +119,7 @@ impl SiftPartitionEntry {
 
     #[inline]
     pub const fn disk_tail_blk(&self) -> BlockNo {
-        if self.is_tail_backed() {
-            BlockNo::new(self.pend_del_blk)
-        } else {
-            BlockNo::INVALID
-        }
+        if self.is_tail_backed() { BlockNo::new(self.pend_del_blk) } else { BlockNo::INVALID }
     }
 
     #[inline]
@@ -152,11 +146,7 @@ impl SiftPartitionEntry {
 
     #[inline]
     pub(crate) const fn has_hot_part(&self) -> bool {
-        if self.has_l1_count() {
-            (self.flags & SIFT_PARTENTRY_HAS_HOT_PART) != 0
-        } else {
-            self.l1_count_low != 0
-        }
+        if self.has_l1_count() { (self.flags & SIFT_PARTENTRY_HAS_HOT_PART) != 0 } else { self.l1_count_low != 0 }
     }
 
     #[inline]
@@ -177,19 +167,14 @@ impl SiftPartitionEntry {
             raw - 1
         } else {
             let non_l0 = self.nparts.saturating_sub(self.l0_count as u32);
-            if non_l0 < SIFT_PACKED_MIN_BATCH {
-                non_l0
-            } else {
-                SIFT_PACKED_MIN_BATCH
-            }
+            if non_l0 < SIFT_PACKED_MIN_BATCH { non_l0 } else { SIFT_PACKED_MIN_BATCH }
         }
     }
 
     #[inline]
     pub(crate) fn set_pack_count(&mut self, count: u32) {
         let clamped = count.min(SIFT_PACKED_MIN_BATCH);
-        self.flags =
-            (self.flags & !SIFT_PARTENTRY_PACK_MASK) | ((clamped + 1) << SIFT_PARTENTRY_PACK_SHIFT);
+        self.flags = (self.flags & !SIFT_PARTENTRY_PACK_MASK) | ((clamped + 1) << SIFT_PARTENTRY_PACK_SHIFT);
     }
 
     #[inline]
@@ -523,11 +508,7 @@ impl SiftColDeltaAnchor {
             && self.version == SIFT_COL_DELTA_ANCHOR_VER
             && self.pad == 0
             && (self.flags & !SIFT_CDLA_KNOWN) == 0
-            && if self.has_chain() {
-                self.npages >= 1
-            } else {
-                self.npages == 0
-            }
+            && if self.has_chain() { self.npages >= 1 } else { self.npages == 0 }
     }
 }
 

@@ -3,8 +3,8 @@ use crate::gpu::vk::abi::*;
 use crate::gpu::vk::cache::{cache_find_idx, free_tabs, make_cache};
 use crate::gpu::vk::dev_probe::{MAXDEV, choose, drop_instance, open_instance, probe_all};
 use crate::gpu::vk::mem::{
-    account, account_job_host, buf_free, cstr_to_str, fail, heap_budget_free, now_ms, sigs_block,
-    sigs_restore, write_cstr, write_cstr_ptr,
+    account, account_job_host, buf_free, cstr_to_str, fail, heap_budget_free, now_ms, sigs_block, sigs_restore,
+    write_cstr, write_cstr_ptr,
 };
 use crate::gpu::vk::pipe::{free_pipelines, free_slots, make_pipelines, make_slots};
 use crate::gpu::vk::run::{settle_all, wait_slot};
@@ -28,11 +28,7 @@ fn pick_queues(vk: &mut SiftVk) -> bool {
             queue_flags: 0,
             queue_count: 0,
             timestamp_valid_bits: 0,
-            min_image_transfer_granularity: abi::VkExtent3D {
-                width: 0,
-                height: 0,
-                depth: 0,
-            },
+            min_image_transfer_granularity: abi::VkExtent3D { width: 0, height: 0, depth: 0 },
         }; 32];
         get_qfp(vk.pd, &mut nq, qfp.as_mut_ptr());
         vk.cf = u32::MAX;
@@ -139,52 +135,24 @@ fn load_device_fns(vk: &mut SiftVk) {
     vk.fns.get_dev_queue = load_dev_fn!(gdpa, d, b"vkGetDeviceQueue\0", abi::PfnGetDevQueue);
     vk.fns.create_buffer = load_dev_fn!(gdpa, d, b"vkCreateBuffer\0", abi::PfnCreateBuffer);
     vk.fns.destroy_buffer = load_dev_fn!(gdpa, d, b"vkDestroyBuffer\0", abi::PfnDestroyBuffer);
-    vk.fns.get_buf_mem_req = load_dev_fn!(
-        gdpa,
-        d,
-        b"vkGetBufferMemoryRequirements\0",
-        abi::PfnGetBufMemReq
-    );
+    vk.fns.get_buf_mem_req = load_dev_fn!(gdpa, d, b"vkGetBufferMemoryRequirements\0", abi::PfnGetBufMemReq);
     vk.fns.alloc_mem = load_dev_fn!(gdpa, d, b"vkAllocateMemory\0", abi::PfnAllocMem);
     vk.fns.free_mem = load_dev_fn!(gdpa, d, b"vkFreeMemory\0", abi::PfnFreeMem);
     vk.fns.bind_buf_mem = load_dev_fn!(gdpa, d, b"vkBindBufferMemory\0", abi::PfnBindBufMem);
     vk.fns.map_mem = load_dev_fn!(gdpa, d, b"vkMapMemory\0", abi::PfnMapMem);
     vk.fns.unmap_mem = load_dev_fn!(gdpa, d, b"vkUnmapMemory\0", abi::PfnUnmapMem);
-    vk.fns.create_shader_mod =
-        load_dev_fn!(gdpa, d, b"vkCreateShaderModule\0", abi::PfnCreateShaderMod);
-    vk.fns.destroy_shader_mod = load_dev_fn!(
-        gdpa,
-        d,
-        b"vkDestroyShaderModule\0",
-        abi::PfnDestroyShaderMod
-    );
+    vk.fns.create_shader_mod = load_dev_fn!(gdpa, d, b"vkCreateShaderModule\0", abi::PfnCreateShaderMod);
+    vk.fns.destroy_shader_mod = load_dev_fn!(gdpa, d, b"vkDestroyShaderModule\0", abi::PfnDestroyShaderMod);
     vk.fns.create_dsl = load_dev_fn!(gdpa, d, b"vkCreateDescriptorSetLayout\0", abi::PfnCreateDsl);
-    vk.fns.destroy_dsl = load_dev_fn!(
-        gdpa,
-        d,
-        b"vkDestroyDescriptorSetLayout\0",
-        abi::PfnDestroyDsl
-    );
+    vk.fns.destroy_dsl = load_dev_fn!(gdpa, d, b"vkDestroyDescriptorSetLayout\0", abi::PfnDestroyDsl);
     vk.fns.create_pl = load_dev_fn!(gdpa, d, b"vkCreatePipelineLayout\0", abi::PfnCreatePl);
     vk.fns.destroy_pl = load_dev_fn!(gdpa, d, b"vkDestroyPipelineLayout\0", abi::PfnDestroyPl);
-    vk.fns.create_pipe_cache =
-        load_dev_fn!(gdpa, d, b"vkCreatePipelineCache\0", abi::PfnCreatePipeCache);
-    vk.fns.destroy_pipe_cache = load_dev_fn!(
-        gdpa,
-        d,
-        b"vkDestroyPipelineCache\0",
-        abi::PfnDestroyPipeCache
-    );
-    vk.fns.create_compute_pipes = load_dev_fn!(
-        gdpa,
-        d,
-        b"vkCreateComputePipelines\0",
-        abi::PfnCreateComputePipes
-    );
+    vk.fns.create_pipe_cache = load_dev_fn!(gdpa, d, b"vkCreatePipelineCache\0", abi::PfnCreatePipeCache);
+    vk.fns.destroy_pipe_cache = load_dev_fn!(gdpa, d, b"vkDestroyPipelineCache\0", abi::PfnDestroyPipeCache);
+    vk.fns.create_compute_pipes = load_dev_fn!(gdpa, d, b"vkCreateComputePipelines\0", abi::PfnCreateComputePipes);
     vk.fns.destroy_pipe = load_dev_fn!(gdpa, d, b"vkDestroyPipeline\0", abi::PfnDestroyPipe);
     vk.fns.create_dpool = load_dev_fn!(gdpa, d, b"vkCreateDescriptorPool\0", abi::PfnCreateDpool);
-    vk.fns.destroy_dpool =
-        load_dev_fn!(gdpa, d, b"vkDestroyDescriptorPool\0", abi::PfnDestroyDpool);
+    vk.fns.destroy_dpool = load_dev_fn!(gdpa, d, b"vkDestroyDescriptorPool\0", abi::PfnDestroyDpool);
     vk.fns.alloc_ds = load_dev_fn!(gdpa, d, b"vkAllocateDescriptorSets\0", abi::PfnAllocDs);
     vk.fns.update_ds = load_dev_fn!(gdpa, d, b"vkUpdateDescriptorSets\0", abi::PfnUpdateDs);
     vk.fns.create_cpool = load_dev_fn!(gdpa, d, b"vkCreateCommandPool\0", abi::PfnCreateCpool);
@@ -275,10 +243,7 @@ fn make_device(vk: &mut SiftVk, cache_bytes: u64) -> bool {
             flags: VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
             queue_family_index: vk.cf,
         };
-        let ci_t = VkCommandPoolCreateInfo {
-            queue_family_index: vk.tf,
-            ..ci_c
-        };
+        let ci_t = VkCommandPoolCreateInfo { queue_family_index: vk.tf, ..ci_c };
         {
             let r = mk_cp(vk.dev, &ci_c, ptr::null(), &mut vk.cpool);
             if r != VK_SUCCESS {
@@ -290,15 +255,9 @@ fn make_device(vk: &mut SiftVk, cache_bytes: u64) -> bool {
             }
         }
         vk.cache_want = cache_bytes;
-        let div = if vk.caps.uma || vk.caps.software {
-            16
-        } else {
-            2
-        };
+        let div = if vk.caps.uma || vk.caps.software { 16 } else { 2 };
         vk.envelope = heap_budget_free(vk) / div;
-        vk.caps.table_bytes = vk
-            .envelope
-            .saturating_sub(SIFT_VK_VRAM_FIXED + SIFT_VK_CACHE_MIN);
+        vk.caps.table_bytes = vk.envelope.saturating_sub(SIFT_VK_VRAM_FIXED + SIFT_VK_CACHE_MIN);
         if !make_cache(vk, cache_bytes) || !make_pipelines(vk) || !make_slots(vk) {
             return false;
         }
@@ -378,11 +337,7 @@ pub unsafe extern "C" fn sift_vk_open(
             }
             return ptr::null_mut();
         }
-        let sel = if device.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(device).to_str().unwrap_or("")
-        };
+        let sel = if device.is_null() { "" } else { CStr::from_ptr(device).to_str().unwrap_or("") };
         let mut pr = Vec::with_capacity(MAXDEV);
         let old = sigs_block();
         let mut probe_err: [c_char; 256] = [0; 256];
@@ -390,11 +345,7 @@ pub unsafe extern "C" fn sift_vk_open(
         if n < 0 {
             vk.err = probe_err;
         }
-        let pick = if n < 0 {
-            -1
-        } else {
-            choose(&pr, sel, allow_software)
-        };
+        let pick = if n < 0 { -1 } else { choose(&pr, sel, allow_software) };
         let mut ok = false;
         if n >= 0 && pick < 0 {
             let msg = if !sel.is_empty() {
@@ -405,14 +356,7 @@ pub unsafe extern "C" fn sift_vk_open(
             write_cstr(&mut vk.err, &msg);
         } else if pick >= 0 && !pr[pick as usize].info.usable {
             let p = &pr[pick as usize];
-            write_cstr(
-                &mut vk.err,
-                &format!(
-                    "\"{}\": {}",
-                    cstr_to_str(&p.info.name),
-                    cstr_to_str(&p.info.why)
-                ),
-            );
+            write_cstr(&mut vk.err, &format!("\"{}\": {}", cstr_to_str(&p.info.name), cstr_to_str(&p.info.why)));
         } else if pick >= 0 {
             let p = &pr[pick as usize];
             let d = &p.info;
@@ -443,8 +387,7 @@ pub unsafe extern "C" fn sift_vk_open(
             vk.caps.uma = d.r#type == 1;
             for i in 0..vk.mp.memory_type_count.min(32) as usize {
                 let mt = vk.mp.memory_types[i];
-                let both =
-                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+                let both = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
                 if (mt.property_flags & both) == both
                     && (mt.heap_index as usize) < 16
                     && vk.mp.memory_heaps[mt.heap_index as usize].size >= (512 << 20)
@@ -461,11 +404,7 @@ pub unsafe extern "C" fn sift_vk_open(
             write_cstr_ptr(
                 opt_slice_mut(err, errlen),
                 errlen,
-                if msg.is_empty() {
-                    "the Vulkan device cannot be opened"
-                } else {
-                    msg
-                },
+                if msg.is_empty() { "the Vulkan device cannot be opened" } else { msg },
             );
             let old2 = sigs_block();
             release_dev(&mut vk);
@@ -495,16 +434,8 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
         let nrows = d[5];
         let w = d[4];
         let base = (u64::from(d[3]) << 32) | u64::from(d[2]);
-        let dw = if w != 0 {
-            (nrows * w).div_ceil(8) * 2
-        } else {
-            0
-        };
-        let vw = if d[1] != SIFT_VK_DC_ALL_VALID && d[1] != SIFT_VK_DC_ALL_NULL {
-            nrows.div_ceil(32)
-        } else {
-            0
-        };
+        let dw = if w != 0 { (nrows * w).div_ceil(8) * 2 } else { 0 };
+        let vw = if d[1] != SIFT_VK_DC_ALL_VALID && d[1] != SIFT_VK_DC_ALL_NULL { nrows.div_ceil(32) } else { 0 };
         let cp = VkBufferCopy {
             src_offset: u64::from(d[0]) * 4,
             dst_offset: 0,
@@ -514,13 +445,9 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
         let fence = v.slot[0].fence;
         let bi = crate::gpu::vk::run::one_shot_begin_info();
         let si = crate::gpu::vk::run::one_shot_submit_info(&ccb);
-        let (Some(reset_cb), Some(begin_cb), Some(copy_cb), Some(end_cb), Some(submit_cb)) = (
-            v.fns.reset_cb,
-            v.fns.begin_cb,
-            v.fns.cmd_copy_buf,
-            v.fns.end_cb,
-            v.fns.queue_submit,
-        ) else {
+        let (Some(reset_cb), Some(begin_cb), Some(copy_cb), Some(end_cb), Some(submit_cb)) =
+            (v.fns.reset_cb, v.fns.begin_cb, v.fns.cmd_copy_buf, v.fns.end_cb, v.fns.queue_submit)
+        else {
             return false;
         };
         if reset_cb(ccb, 0) != VK_SUCCESS || begin_cb(ccb, &bi) != VK_SUCCESS {
@@ -537,11 +464,7 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
             return false;
         }
         let m = v.rhost.map.cast::<u8>();
-        let vbits = if vw != 0 {
-            m.add(dw as usize * 4).cast::<u32>()
-        } else {
-            ptr::null()
-        };
+        let vbits = if vw != 0 { m.add(dw as usize * 4).cast::<u32>() } else { ptr::null() };
         for r in 0..nrows as usize {
             let f = match w {
                 1 => u64::from(*m.add(r)),

@@ -1,13 +1,11 @@
 use crate::eval::expand_bounded_rs;
 use crate::eval_abi::{
-    CEvalLeaf, CLeafTerm, CSiftPlan, CSiftQNode, EN_AND, EN_LEAF, SIFT_PREFIX_KEY_MAX,
-    SIFT_PREFIX_SEP, SQ_PREFIX, WIDE_MAX_MAX, eval_dir_k1_b, eval_leaf_ub_weight,
-    eval_post_bounds_span, eval_seg_field_avgdl_ref, eval_tail_stat, sum_ub_slack,
+    CEvalLeaf, CLeafTerm, CSiftPlan, CSiftQNode, EN_AND, EN_LEAF, SIFT_PREFIX_KEY_MAX, SIFT_PREFIX_SEP, SQ_PREFIX,
+    WIDE_MAX_MAX, eval_dir_k1_b, eval_leaf_ub_weight, eval_post_bounds_span, eval_seg_field_avgdl_ref, eval_tail_stat,
+    sum_ub_slack,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
-use crate::seg_abi::{
-    CSiftScoreRef, SIFT_FIELD_BASE, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_sr_release,
-};
+use crate::seg_abi::{CSiftScoreRef, SIFT_FIELD_BASE, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_sr_release};
 use crate::segment::seg_nfields_rs;
 use core::ffi::c_int;
 use core::ptr;
@@ -63,19 +61,11 @@ pub(super) unsafe fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
             l.wide = raw_w.cast();
             l.widelen = 1;
         }
-        l.wide_key = if (l.wide_keylen as usize) <= SIFT_PREFIX_KEY_MAX {
-            raw_k.cast()
-        } else {
-            ptr::null_mut()
-        };
+        l.wide_key = if (l.wide_keylen as usize) <= SIFT_PREFIX_KEY_MAX { raw_k.cast() } else { ptr::null_mut() };
     }
     Ok(())
 }
-pub(crate) unsafe fn tail_conj_sb_span_rs(
-    p: &CSiftPlan,
-    l: &CEvalLeaf,
-    s: usize,
-) -> Result<(u32, u32), SiftError> {
+pub(crate) unsafe fn tail_conj_sb_span_rs(p: &CSiftPlan, l: &CEvalLeaf, s: usize) -> Result<(u32, u32), SiftError> {
     unsafe {
         let segs = opt_slice(p.seg, p.nsegs.max(0) as usize);
         let seg = segs[s];
@@ -139,8 +129,7 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
                     lo = lo.max(slo);
                     hi = hi.min(shi);
                 } else if t.info.df <= 4096 {
-                    if let Some((blo, bhi)) = eval_post_bounds_span(seg, &raw const t.info, t.blob)?
-                    {
+                    if let Some((blo, bhi)) = eval_post_bounds_span(seg, &raw const t.info, t.blob)? {
                         if blo > bhi {
                             lo = 1;
                             hi = 0;
@@ -242,10 +231,7 @@ pub(crate) unsafe fn tail_widen_leaf_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
     }
     Ok(())
 }
-pub(crate) unsafe fn tail_defer_leaf_rs(
-    p: &mut CSiftPlan,
-    l: &mut CEvalLeaf,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn tail_defer_leaf_rs(p: &mut CSiftPlan, l: &mut CEvalLeaf) -> Result<(), SiftError> {
     unsafe {
         tail_wide_names_rs(p, l)?;
         for s in 0..(p.nsegs as usize) {
@@ -268,11 +254,7 @@ unsafe fn leaf_ub_max(p: &CSiftPlan, l: &CEvalLeaf, s: usize) -> f32 {
         if mb == 0 {
             return 0.0;
         }
-        let w = if l.deferred {
-            l.wide_w
-        } else {
-            (&*opt_slice(l.terms, s + 1)[s]).w
-        };
+        let w = if l.deferred { l.wide_w } else { (&*opt_slice(l.terms, s + 1)[s]).w };
         eval_leaf_ub_weight(p, l, s as i32, w) * f32::from(mb)
     }
 }
@@ -291,24 +273,14 @@ pub(super) unsafe fn seg_ub_sums(p: &CSiftPlan) -> Result<Vec<f64>, SiftError> {
     }
     Ok(sum)
 }
-pub(super) unsafe fn seg_settled(
-    p: &CSiftPlan,
-    i: usize,
-    s: usize,
-    theta: f32,
-    sum: &[f64],
-) -> bool {
+pub(super) unsafe fn seg_settled(p: &CSiftPlan, i: usize, s: usize, theta: f32, sum: &[f64]) -> bool {
     unsafe {
         let lf = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[i];
         let mb = opt_slice(lf.tail_mb, s + 1)[s];
         if mb == 0 {
             return true;
         }
-        let own = if lf.scoring {
-            f64::from(leaf_ub_max(p, lf, s))
-        } else {
-            0.0
-        };
+        let own = if lf.scoring { f64::from(leaf_ub_max(p, lf, s)) } else { 0.0 };
         let others = sum[s] - own;
         let ubw = eval_leaf_ub_weight(p, lf, s as i32, lf.wide_w);
         let bound = f64::from(ubw) * f64::from(mb) + others;
@@ -324,13 +296,8 @@ pub(super) unsafe fn widen_seg(
     sum: &[f64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let lf: &mut CEvalLeaf =
-            &mut *(&raw mut opt_slice_mut(p.leaves, p.nleaves.max(0) as usize)[i]);
-        let own = if lf.scoring {
-            f64::from(leaf_ub_max(p, lf, s))
-        } else {
-            0.0
-        };
+        let lf: &mut CEvalLeaf = &mut *(&raw mut opt_slice_mut(p.leaves, p.nleaves.max(0) as usize)[i]);
+        let own = if lf.scoring { f64::from(leaf_ub_max(p, lf, s)) } else { 0.0 };
         let others = sum[s] - own;
         let slack = sum_ub_slack(p.nleaves);
         let ubw_f = eval_leaf_ub_weight(p, lf, s as i32, lf.wide_w);

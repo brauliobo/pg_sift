@@ -1,7 +1,5 @@
 use sift_sketches::kll::Kll;
-use sift_sketches::mstats_sketch::{
-    MColAcc, SS_CAP, SS_HT_LEN, SiftMStatsNdv, SsSlot, mix64, ndv_add_inline, ss_add,
-};
+use sift_sketches::mstats_sketch::{MColAcc, SS_CAP, SS_HT_LEN, SiftMStatsNdv, SsSlot, mix64, ndv_add_inline, ss_add};
 
 fn empty_acc() -> Result<MColAcc, sift_host::SiftError> {
     Ok(MColAcc {

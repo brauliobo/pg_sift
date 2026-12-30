@@ -3,21 +3,13 @@ use crate::f2::storage::l0::rowbuf::buf_granule::{
     sift_r3_row_key, sift_r3_rowbuf_add, sift_r3_rowbuf_add_granule_ex, sift_r3_rowbuf_copy_row,
     sift_r3_rowbuf_new_named,
 };
-use crate::f2::storage::l0::rowbuf::cluster_run::{
-    sift_r3_granule_key_range, sift_r3_rowbuf_cluster_ex,
-};
-use crate::f2::storage::l0::rowbuf::{
-    CCell, CCodeMap, CColRemap, CGranuleKeyRange, CPartSpec, CRowBuf, CRowVer,
-};
+use crate::f2::storage::l0::rowbuf::cluster_run::{sift_r3_granule_key_range, sift_r3_rowbuf_cluster_ex};
+use crate::f2::storage::l0::rowbuf::{CCell, CCodeMap, CColRemap, CGranuleKeyRange, CPartSpec, CRowBuf, CRowVer};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_rowbuf_new_named(spec: *const CPartSpec, name: *const c_char) -> *mut CRowBuf {
-    unsafe {
-        pg_global::call_out(ptr::null_mut(), |rb, eb| {
-            sift_r3_rowbuf_new_named(spec, name, rb, eb)
-        })
-    }
+    unsafe { pg_global::call_out(ptr::null_mut(), |rb, eb| sift_r3_rowbuf_new_named(spec, name, rb, eb)) }
 }
 pub unsafe extern "C" fn sift_rowbuf_new(spec: *const CPartSpec) -> *mut CRowBuf {
     unsafe { sift_rowbuf_new_named(spec, c"sift row buffer".as_ptr()) }
@@ -70,17 +62,7 @@ pub unsafe fn sift_rowbuf_add_granule(
     unsafe {
         let nrows = i32::from((*(*v).hdr).nrows);
         pg_global::result(|| {
-            sift_r3_rowbuf_add_granule_ex(
-                rb,
-                v,
-                vers,
-                spec,
-                code_map,
-                ptr::null(),
-                0,
-                nrows,
-                ptr::null(),
-            )
+            sift_r3_rowbuf_add_granule_ex(rb, v, vers, spec, code_map, ptr::null(), 0, nrows, ptr::null())
         });
     }
 }
@@ -96,9 +78,7 @@ pub unsafe fn sift_rowbuf_add_granule_mapped(
     r1: c_int,
 ) {
     unsafe {
-        pg_global::result(|| {
-            sift_r3_rowbuf_add_granule_ex(rb, v, vers, spec, code_map, remap, r0, r1, ptr::null())
-        });
+        pg_global::result(|| sift_r3_rowbuf_add_granule_ex(rb, v, vers, spec, code_map, remap, r0, r1, ptr::null()));
     }
 }
 pub unsafe fn sift_rowbuf_add_granule_rows(
@@ -111,17 +91,7 @@ pub unsafe fn sift_rowbuf_add_granule_rows(
 ) {
     unsafe {
         pg_global::result(|| {
-            sift_r3_rowbuf_add_granule_ex(
-                rb,
-                v,
-                ptr::null(),
-                spec,
-                ptr::null(),
-                ptr::null(),
-                r0,
-                r1,
-                want,
-            )
+            sift_r3_rowbuf_add_granule_ex(rb, v, ptr::null(), spec, ptr::null(), ptr::null(), r0, r1, want)
         });
     }
 }
@@ -135,19 +105,7 @@ pub unsafe fn sift_rowbuf_add_granule_cols(
     want: *const bool,
 ) {
     unsafe {
-        pg_global::result(|| {
-            sift_r3_rowbuf_add_granule_ex(
-                rb,
-                v,
-                ptr::null(),
-                spec,
-                ptr::null(),
-                remap,
-                r0,
-                r1,
-                want,
-            )
-        });
+        pg_global::result(|| sift_r3_rowbuf_add_granule_ex(rb, v, ptr::null(), spec, ptr::null(), remap, r0, r1, want));
     }
 }
 pub unsafe fn sift_rowbuf_cluster_compact(
@@ -159,23 +117,10 @@ pub unsafe fn sift_rowbuf_cluster_compact(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |m| {
-            sift_r3_rowbuf_cluster_ex(
-                rb,
-                spec,
-                tier,
-                ptr::null_mut(),
-                orig_kinds,
-                true,
-                cross_granule_out,
-                m,
-            )
+            sift_r3_rowbuf_cluster_ex(rb, spec, tier, ptr::null_mut(), orig_kinds, true, cross_granule_out, m)
         })
     }
 }
-pub unsafe fn sift_granule_key_range(
-    spec: *const CPartSpec,
-    v: *const CGranuleView,
-    out: *mut CGranuleKeyRange,
-) {
+pub unsafe fn sift_granule_key_range(spec: *const CPartSpec, v: *const CGranuleView, out: *mut CGranuleKeyRange) {
     unsafe { pg_global::result(|| sift_r3_granule_key_range(&*spec, &*v, &mut *out)) };
 }

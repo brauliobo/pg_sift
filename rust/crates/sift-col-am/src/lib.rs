@@ -43,23 +43,21 @@ pub mod vexpr_eval;
 pub mod zoneoff;
 
 pub use dispatch::{
-    CompareType, FormatMajor, SIFT_FORMAT1_MAJOR, SIFT_FORMAT2_MAJOR_ID, SiftColSqlFn, SqlAcl,
-    translate_cmptype, translate_strategy,
+    CompareType, FormatMajor, SIFT_FORMAT1_MAJOR, SIFT_FORMAT2_MAJOR_ID, SiftColSqlFn, SqlAcl, translate_cmptype,
+    translate_strategy,
 };
 pub use options::{
-    FORMAT1_ONLY_RELOPTS, SIFT_COL_DEAD_AUTO, SIFT_DEFAULT_WRITE_BUFFER_LIMIT,
-    SIFT_F2_KLL_MAX_COLS, SIFT_KLL_K_MAX, SIFT_SUPER_DEFAULT_FAN, SIFT_SUPER_MAX_FAN,
-    SIFT_SUPER_MIN_FAN, SiftColOptions, parse_compression_policy,
+    FORMAT1_ONLY_RELOPTS, SIFT_COL_DEAD_AUTO, SIFT_DEFAULT_WRITE_BUFFER_LIMIT, SIFT_F2_KLL_MAX_COLS, SIFT_KLL_K_MAX,
+    SIFT_SUPER_DEFAULT_FAN, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColOptions, parse_compression_policy,
 };
 pub use preds::{
-    BT_EQ_STRATEGY, BT_GE_STRATEGY, BT_GT_STRATEGY, BT_LE_STRATEGY, BT_LT_STRATEGY, COL_STRAT_LIKE,
-    COL_STRAT_NE, COL_STRAT_NET_FIRST, COL_STRAT_NET_LAST, COL_STRAT_NOT_LIKE,
-    COL_STRAT_RANGE_FIRST, COL_STRAT_RANGE_LAST, COL_STRAT_STARTS_WITH, DATEVAL_NOBEGIN,
-    DATEVAL_NOEND, SIFT_LIKE_INFIX_MIN, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL,
-    USECS_PER_DAY, is_int_pair, is_xtime_pair, like_escape,
+    BT_EQ_STRATEGY, BT_GE_STRATEGY, BT_GT_STRATEGY, BT_LE_STRATEGY, BT_LT_STRATEGY, COL_STRAT_LIKE, COL_STRAT_NE,
+    COL_STRAT_NET_FIRST, COL_STRAT_NET_LAST, COL_STRAT_NOT_LIKE, COL_STRAT_RANGE_FIRST, COL_STRAT_RANGE_LAST,
+    COL_STRAT_STARTS_WITH, DATEVAL_NOBEGIN, DATEVAL_NOEND, SIFT_LIKE_INFIX_MIN, SK_ISNULL, SK_SEARCHARRAY,
+    SK_SEARCHNOTNULL, SK_SEARCHNULL, USECS_PER_DAY, is_int_pair, is_xtime_pair, like_escape,
 };
 pub use rel::{BuildHeapLock, plan_build_heap_lock};
 pub use route::{
-    JrnlCoverInfo, ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid,
-    scope_journal_read_stamp, select_serving_index, xid_precedes,
+    JrnlCoverInfo, ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid, scope_journal_read_stamp,
+    select_serving_index, xid_precedes,
 };

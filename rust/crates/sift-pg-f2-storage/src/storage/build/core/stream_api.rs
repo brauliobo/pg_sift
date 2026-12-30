@@ -12,10 +12,7 @@ pub unsafe extern "C" fn sift_f2_build_rel(bs: *const sift_abi::HostF2Build) -> 
 pub unsafe extern "C" fn sift_f2_build_drop(bs: *mut sift_abi::HostF2Build, unwind: bool) {
     unsafe { pg_global::result(|| sift_r3_f2_build_drop(bs, unwind)) };
 }
-pub unsafe extern "C" fn sift_part_stream_push_cursor_row(
-    w: *mut SiftPartStreamWriter,
-    cur: *mut CStageSliceCursor,
-) {
+pub unsafe extern "C" fn sift_part_stream_push_cursor_row(w: *mut SiftPartStreamWriter, cur: *mut CStageSliceCursor) {
     unsafe {
         pg_global::result(|| sift_r3_part_stream_push_cursor_row(w.cast(), cur));
     }

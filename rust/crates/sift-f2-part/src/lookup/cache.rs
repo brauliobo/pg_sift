@@ -51,11 +51,7 @@ impl EntitySetAssocCache {
 
     fn grow(&mut self) {
         let old_cap = self.slots.len();
-        let new_cap = if old_cap == 0 {
-            ENTITY_CACHE_INIT
-        } else {
-            old_cap * 2
-        };
+        let new_cap = if old_cap == 0 { ENTITY_CACHE_INIT } else { old_cap * 2 };
         let mut next = vec![EntitySlot::default(); new_cap];
         for s in &self.slots {
             if s.attr == 0 {
@@ -195,13 +191,7 @@ pub struct LookupCacheKey {
 
 impl LookupCacheKey {
     pub fn from_slices(p0: Option<&[u8]>, p1: Option<&[u8]>, p2: Option<&[u8]>) -> Self {
-        Self {
-            parts: [
-                p0.map(<[u8]>::to_vec),
-                p1.map(<[u8]>::to_vec),
-                p2.map(<[u8]>::to_vec),
-            ],
-        }
+        Self { parts: [p0.map(<[u8]>::to_vec), p1.map(<[u8]>::to_vec), p2.map(<[u8]>::to_vec)] }
     }
 }
 
@@ -290,13 +280,7 @@ impl LookupLruCache {
 
     /// Inserts `(key, handle, charge)` at MRU head.
     pub fn insert(&mut self, key: LookupCacheKey, handle: usize, charge: usize, track_lru: bool) {
-        let node = LruEntry {
-            key: key.clone(),
-            handle,
-            charge,
-            prev: None,
-            next: None,
-        };
+        let node = LruEntry { key: key.clone(), handle, charge, prev: None, next: None };
         let idx = match self.free.pop() {
             Some(slot) => {
                 self.nodes[slot] = node;
@@ -337,11 +321,7 @@ pub struct GranuleRefDeduper {
 
 impl GranuleRefDeduper {
     pub fn new() -> Self {
-        Self {
-            seen: std::collections::HashSet::new(),
-            buf: Vec::new(),
-            complete: true,
-        }
+        Self { seen: std::collections::HashSet::new(), buf: Vec::new(), complete: true }
     }
 
     /// Attempts to record `(fk, k1, k2, o0, o1)` within `avail_bytes`.
@@ -390,11 +370,7 @@ impl GranuleRefDeduper {
         if self.seen.contains(&rec) {
             return false;
         }
-        if used_bytes
-            .saturating_add(self.buf.len() as u64)
-            .saturating_add(bytes)
-            > max_bytes
-        {
+        if used_bytes.saturating_add(self.buf.len() as u64).saturating_add(bytes) > max_bytes {
             self.complete = false;
             return false;
         }
@@ -478,17 +454,10 @@ pub fn derive_granule_tags_ok(
             {
                 continue;
             }
-            let (first, end) = if i < 3 {
-                (row, row + 1)
-            } else {
-                ((eoff[row] - base) as usize, (eoff[row + 1] - base) as usize)
-            };
+            let (first, end) =
+                if i < 3 { (row, row + 1) } else { ((eoff[row] - base) as usize, (eoff[row + 1] - base) as usize) };
             for &t in &tags[first..end] {
-                let bad = if i == 2 {
-                    t == TAG_UNSURE
-                } else {
-                    t != 0 && t != TAG_JNULL
-                };
+                let bad = if i == 2 { t == TAG_UNSURE } else { t != 0 && t != TAG_JNULL };
                 if bad {
                     return false;
                 }
@@ -521,16 +490,8 @@ pub fn lookup_bloom_union(keys: &[i64]) -> u64 {
 
 /// Checks whether two `SiftDerivedListHdr` (168 bytes each) + optional WHERE strings match
 /// (`sift_derived_list_matches_view` in `read.c`).
-pub fn derived_hdr_matches_view(
-    a: &[u8; 168],
-    b: &[u8; 168],
-    where_a: Option<&[u8]>,
-    where_b: Option<&[u8]>,
-) -> bool {
-    a[8..16] == b[8..16]
-        && a[56..64] == b[56..64]
-        && a[104..130] == b[104..130]
-        && where_a == where_b
+pub fn derived_hdr_matches_view(a: &[u8; 168], b: &[u8; 168], where_a: Option<&[u8]>, where_b: Option<&[u8]>) -> bool {
+    a[8..16] == b[8..16] && a[56..64] == b[56..64] && a[104..130] == b[104..130] && where_a == where_b
 }
 
 /// Decodes a batch of refs (pooled or unpooled) to extract FK list for `sift_derived_cache_prefetch_fks`
@@ -592,10 +553,7 @@ pub fn collect_ref_prefetch_fks(
             }
             (fk, ol0 == u32::MAX)
         };
-        if skip_unlisted_fk
-            && (!unkeyed_add || !o0_null)
-            && dirty_entity_ids.binary_search(&fk).is_err()
-        {
+        if skip_unlisted_fk && (!unkeyed_add || !o0_null) && dirty_entity_ids.binary_search(&fk).is_err() {
             continue;
         }
         fks.push(fk);
@@ -693,9 +651,7 @@ impl PlanPayloadCache {
             return None;
         }
         if e.bypass_only
-            || (e.rdep_ok
-                && (e.rdep_nchanged == 0
-                    || !rdep_range_has_hit(&e.rdep_dirty_bm, phys_start, check_len)))
+            || (e.rdep_ok && (e.rdep_nchanged == 0 || !rdep_range_has_hit(&e.rdep_dirty_bm, phys_start, check_len)))
         {
             Some(check_len)
         } else {

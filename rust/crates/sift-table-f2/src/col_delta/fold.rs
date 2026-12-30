@@ -24,25 +24,10 @@ use sift_host::SiftError;
 /// Typed cell value written into a [`LeafStorage`] slot.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TypedCell {
-    Null {
-        tag: u8,
-        xpay: Option<Box<[u8]>>,
-    },
-    Int {
-        val: i64,
-        tag: u8,
-        xpay: Option<Box<[u8]>>,
-    },
-    Float {
-        val: f64,
-        tag: u8,
-        xpay: Option<Box<[u8]>>,
-    },
-    Bytes {
-        val: Box<[u8]>,
-        tag: u8,
-        xpay: Option<Box<[u8]>>,
-    },
+    Null { tag: u8, xpay: Option<Box<[u8]>> },
+    Int { val: i64, tag: u8, xpay: Option<Box<[u8]>> },
+    Float { val: f64, tag: u8, xpay: Option<Box<[u8]>> },
+    Bytes { val: Box<[u8]>, tag: u8, xpay: Option<Box<[u8]>> },
 }
 
 impl TypedCell {
@@ -51,50 +36,23 @@ impl TypedCell {
     }
 
     pub fn int(val: i64) -> Self {
-        Self::Int {
-            val,
-            tag: 0,
-            xpay: None,
-        }
+        Self::Int { val, tag: 0, xpay: None }
     }
 
     pub fn float(val: f64) -> Self {
-        Self::Float {
-            val,
-            tag: 0,
-            xpay: None,
-        }
+        Self::Float { val, tag: 0, xpay: None }
     }
 
     pub fn bytes(val: impl Into<Vec<u8>>) -> Self {
-        Self::Bytes {
-            val: val.into().into_boxed_slice(),
-            tag: 0,
-            xpay: None,
-        }
+        Self::Bytes { val: val.into().into_boxed_slice(), tag: 0, xpay: None }
     }
 
     pub fn from_patch(patch: &ColDeltaPatch) -> Self {
         match &patch.value {
-            ColDeltaValue::Null => Self::Null {
-                tag: patch.tag,
-                xpay: None,
-            },
-            ColDeltaValue::Int(v) => Self::Int {
-                val: *v,
-                tag: patch.tag,
-                xpay: None,
-            },
-            ColDeltaValue::Float(f) => Self::Float {
-                val: *f,
-                tag: patch.tag,
-                xpay: None,
-            },
-            ColDeltaValue::Bytes(b) => Self::Bytes {
-                val: b.clone().into_boxed_slice(),
-                tag: patch.tag,
-                xpay: None,
-            },
+            ColDeltaValue::Null => Self::Null { tag: patch.tag, xpay: None },
+            ColDeltaValue::Int(v) => Self::Int { val: *v, tag: patch.tag, xpay: None },
+            ColDeltaValue::Float(f) => Self::Float { val: *f, tag: patch.tag, xpay: None },
+            ColDeltaValue::Bytes(b) => Self::Bytes { val: b.clone().into_boxed_slice(), tag: patch.tag, xpay: None },
         }
     }
 
@@ -104,10 +62,7 @@ impl TypedCell {
 
     pub fn tag(&self) -> u8 {
         match self {
-            Self::Null { tag, .. }
-            | Self::Int { tag, .. }
-            | Self::Float { tag, .. }
-            | Self::Bytes { tag, .. } => *tag,
+            Self::Null { tag, .. } | Self::Int { tag, .. } | Self::Float { tag, .. } | Self::Bytes { tag, .. } => *tag,
         }
     }
 
@@ -137,10 +92,9 @@ impl TypedCell {
 
     pub fn xpay(&self) -> Option<&[u8]> {
         match self {
-            Self::Null { xpay, .. }
-            | Self::Int { xpay, .. }
-            | Self::Float { xpay, .. }
-            | Self::Bytes { xpay, .. } => xpay.as_deref(),
+            Self::Null { xpay, .. } | Self::Int { xpay, .. } | Self::Float { xpay, .. } | Self::Bytes { xpay, .. } => {
+                xpay.as_deref()
+            }
         }
     }
 }
@@ -153,46 +107,18 @@ impl TypedCell {
 /// - If `xpay` is `Some(x)`: `x.len() == self.len()`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LeafStorage {
-    Int {
-        vals: Vec<i64>,
-        nulls: Vec<bool>,
-        tags: Option<Vec<u8>>,
-        xpay: Option<Vec<Option<Box<[u8]>>>>,
-    },
-    Float {
-        vals: Vec<f64>,
-        nulls: Vec<bool>,
-        tags: Option<Vec<u8>>,
-        xpay: Option<Vec<Option<Box<[u8]>>>>,
-    },
-    Bytes {
-        vals: Vec<Option<Box<[u8]>>>,
-        tags: Option<Vec<u8>>,
-        xpay: Option<Vec<Option<Box<[u8]>>>>,
-    },
+    Int { vals: Vec<i64>, nulls: Vec<bool>, tags: Option<Vec<u8>>, xpay: Option<Vec<Option<Box<[u8]>>>> },
+    Float { vals: Vec<f64>, nulls: Vec<bool>, tags: Option<Vec<u8>>, xpay: Option<Vec<Option<Box<[u8]>>>> },
+    Bytes { vals: Vec<Option<Box<[u8]>>>, tags: Option<Vec<u8>>, xpay: Option<Vec<Option<Box<[u8]>>>> },
 }
 
 impl LeafStorage {
     /// Creates an all-NULL leaf of `len` elements with exact typed backing vectors.
     pub fn all_null(kind: ColKind, len: usize) -> Self {
         match kind {
-            ColKind::Int => Self::Int {
-                vals: vec![0; len],
-                nulls: vec![true; len],
-                tags: None,
-                xpay: None,
-            },
-            ColKind::F8 => Self::Float {
-                vals: vec![0.0; len],
-                nulls: vec![true; len],
-                tags: None,
-                xpay: None,
-            },
-            ColKind::Str => Self::Bytes {
-                vals: vec![None; len],
-                tags: None,
-                xpay: None,
-            },
+            ColKind::Int => Self::Int { vals: vec![0; len], nulls: vec![true; len], tags: None, xpay: None },
+            ColKind::F8 => Self::Float { vals: vec![0.0; len], nulls: vec![true; len], tags: None, xpay: None },
+            ColKind::Str => Self::Bytes { vals: vec![None; len], tags: None, xpay: None },
         }
     }
 
@@ -233,46 +159,28 @@ impl LeafStorage {
     #[inline]
     fn meta(&self) -> (&Option<Vec<u8>>, &Option<Vec<Option<Box<[u8]>>>>) {
         match self {
-            Self::Int { tags, xpay, .. }
-            | Self::Float { tags, xpay, .. }
-            | Self::Bytes { tags, xpay, .. } => (tags, xpay),
+            Self::Int { tags, xpay, .. } | Self::Float { tags, xpay, .. } | Self::Bytes { tags, xpay, .. } => {
+                (tags, xpay)
+            }
         }
     }
 
     fn read_meta(&self, idx: usize) -> (u8, Option<Box<[u8]>>) {
         let (tags, xpay) = self.meta();
-        (
-            tags.as_ref().map_or(0, |t| t[idx]),
-            xpay.as_ref().and_then(|x| x[idx].clone()),
-        )
+        (tags.as_ref().map_or(0, |t| t[idx]), xpay.as_ref().and_then(|x| x[idx].clone()))
     }
 
     /// Reads slot `idx` as a [`TypedCell`].
     pub fn get(&self, idx: usize) -> Result<TypedCell, SiftError> {
         if idx >= self.len() {
-            return Err(crate::corrupt_data(format!(
-                "LeafStorage::get idx {idx} >= len {}",
-                self.len()
-            )));
+            return Err(crate::corrupt_data(format!("LeafStorage::get idx {idx} >= len {}", self.len())));
         }
         let (tag, xpay) = self.read_meta(idx);
         Ok(match self {
-            Self::Int { vals, nulls, .. } if !nulls[idx] => TypedCell::Int {
-                val: vals[idx],
-                tag,
-                xpay,
-            },
-            Self::Float { vals, nulls, .. } if !nulls[idx] => TypedCell::Float {
-                val: vals[idx],
-                tag,
-                xpay,
-            },
+            Self::Int { vals, nulls, .. } if !nulls[idx] => TypedCell::Int { val: vals[idx], tag, xpay },
+            Self::Float { vals, nulls, .. } if !nulls[idx] => TypedCell::Float { val: vals[idx], tag, xpay },
             Self::Bytes { vals, .. } => match &vals[idx] {
-                Some(b) => TypedCell::Bytes {
-                    val: b.clone(),
-                    tag,
-                    xpay,
-                },
+                Some(b) => TypedCell::Bytes { val: b.clone(), tag, xpay },
                 None => TypedCell::Null { tag, xpay },
             },
             _ => TypedCell::Null { tag, xpay },
@@ -282,9 +190,9 @@ impl LeafStorage {
     #[inline]
     fn meta_mut(&mut self) -> (&mut Option<Vec<u8>>, &mut Option<Vec<Option<Box<[u8]>>>>) {
         match self {
-            Self::Int { tags, xpay, .. }
-            | Self::Float { tags, xpay, .. }
-            | Self::Bytes { tags, xpay, .. } => (tags, xpay),
+            Self::Int { tags, xpay, .. } | Self::Float { tags, xpay, .. } | Self::Bytes { tags, xpay, .. } => {
+                (tags, xpay)
+            }
         }
     }
 
@@ -293,9 +201,7 @@ impl LeafStorage {
     pub fn set(&mut self, idx: usize, cell: TypedCell) -> Result<(), SiftError> {
         let len = self.len();
         if idx >= len {
-            return Err(crate::corrupt_data(format!(
-                "LeafStorage::set idx {idx} >= len {len}"
-            )));
+            return Err(crate::corrupt_data(format!("LeafStorage::set idx {idx} >= len {len}")));
         }
         if !self.accepts(&cell) {
             return Err(crate::corrupt_data(format!(
@@ -309,9 +215,7 @@ impl LeafStorage {
 
         match self {
             Self::Int { vals, nulls, .. } => set_nullable(vals, nulls, idx, cell.into_int(), 0),
-            Self::Float { vals, nulls, .. } => {
-                set_nullable(vals, nulls, idx, cell.into_float(), 0.0)
-            }
+            Self::Float { vals, nulls, .. } => set_nullable(vals, nulls, idx, cell.into_float(), 0.0),
             Self::Bytes { vals, .. } => vals[idx] = cell.into_bytes(),
         }
         let (tags, xpay) = self.meta_mut();
@@ -444,21 +348,14 @@ impl ElemGroup {
             estart: vec![0u32; nrows + 1],
             children: children
                 .iter()
-                .map(|&(leaf_idx, kind)| ElemChildCol {
-                    leaf_idx,
-                    storage: LeafStorage::all_null(kind, 0),
-                })
+                .map(|&(leaf_idx, kind)| ElemChildCol { leaf_idx, storage: LeafStorage::all_null(kind, 0) })
                 .collect(),
         }
     }
 
     /// Creates an `ElemGroup` from explicit `estart` offsets and child columns,
     /// validating strict monotonicity and sibling length equality.
-    pub fn from_parts(
-        parent_col: usize,
-        estart: Vec<u32>,
-        children: Vec<ElemChildCol>,
-    ) -> Result<Self, SiftError> {
+    pub fn from_parts(parent_col: usize, estart: Vec<u32>, children: Vec<ElemChildCol>) -> Result<Self, SiftError> {
         if estart.is_empty() || estart[0] != 0 {
             return Err(crate::corrupt_data("ElemGroup estart must begin with 0"));
         }
@@ -477,11 +374,7 @@ impl ElemGroup {
                 )));
             }
         }
-        Ok(Self {
-            parent_col,
-            estart,
-            children,
-        })
+        Ok(Self { parent_col, estart, children })
     }
 
     #[inline]
@@ -497,10 +390,7 @@ impl ElemGroup {
     /// Returns the element range `(start, end)` for `row`.
     pub fn row_range(&self, row: usize) -> Result<core::ops::Range<usize>, SiftError> {
         if row >= self.nrows() {
-            return Err(crate::corrupt_data(format!(
-                "ElemGroup row {row} >= nrows {}",
-                self.nrows()
-            )));
+            return Err(crate::corrupt_data(format!("ElemGroup row {row} >= nrows {}", self.nrows())));
         }
         Ok(self.estart[row] as usize..self.estart[row + 1] as usize)
     }
@@ -513,12 +403,7 @@ impl ElemGroup {
     /// remains completely untouched. On `Ok`, every sibling child is spliced to the
     /// exact new length (pre-filled with NULLs for unwritten sibling cells), `estart`
     /// is updated for `row + 1..=nrows`, and all writes are applied.
-    pub fn replace_row_elems(
-        &mut self,
-        row: usize,
-        new_cnt: u32,
-        writes: &[ElemRowWrite],
-    ) -> Result<(), SiftError> {
+    pub fn replace_row_elems(&mut self, row: usize, new_cnt: u32, writes: &[ElemRowWrite]) -> Result<(), SiftError> {
         let old_range = self.row_range(row)?;
         let old_cnt = old_range.len();
         let new_cnt_usize = new_cnt as usize;
@@ -528,9 +413,7 @@ impl ElemGroup {
             .and_then(|v| v.checked_add(new_cnt_usize))
             .ok_or_else(|| crate::corrupt_data("ElemGroup total element overflow"))?;
         if new_total > u32::MAX as usize {
-            return Err(crate::corrupt_data(
-                "ElemGroup total_elems exceeds u32::MAX",
-            ));
+            return Err(crate::corrupt_data("ElemGroup total_elems exceeds u32::MAX"));
         }
 
         // Phase 1: Validate every write before mutating any sibling.
@@ -542,12 +425,8 @@ impl ElemGroup {
                     w.elem_idx
                 )));
             }
-            let Some(child_idx) = self.children.iter().position(|c| c.leaf_idx == w.leaf_idx)
-            else {
-                return Err(crate::corrupt_data(format!(
-                    "ElemGroup unknown child leaf_idx {}",
-                    w.leaf_idx
-                )));
+            let Some(child_idx) = self.children.iter().position(|c| c.leaf_idx == w.leaf_idx) else {
+                return Err(crate::corrupt_data(format!("ElemGroup unknown child leaf_idx {}", w.leaf_idx)));
             };
             if !self.children[child_idx].storage.accepts(&w.cell) {
                 return Err(crate::corrupt_data(format!(
@@ -574,9 +453,7 @@ impl ElemGroup {
 
         // Phase 3: Apply all validated cell writes (infallible after Phase 1 & 2).
         for (child_idx, elem_idx, cell) in resolved {
-            self.children[child_idx]
-                .storage
-                .set(off + elem_idx, cell.clone())?;
+            self.children[child_idx].storage.set(off + elem_idx, cell.clone())?;
         }
         Ok(())
     }
@@ -614,16 +491,8 @@ impl FoldRowBuf {
     /// Creates an all-NULL `FoldRowBuf` with `tids.len()` rows.
     pub fn new_all_null(tids: Vec<u64>, scalar_kinds: &[ColKind], groups: Vec<ElemGroup>) -> Self {
         let nrows = tids.len();
-        let scalars = scalar_kinds
-            .iter()
-            .map(|&k| LeafStorage::all_null(k, nrows))
-            .collect();
-        Self {
-            nrows,
-            tids,
-            scalars,
-            groups,
-        }
+        let scalars = scalar_kinds.iter().map(|&k| LeafStorage::all_null(k, nrows)).collect();
+        Self { nrows, tids, scalars, groups }
     }
 
     /// Applies a scalar column-delta patch at `(row_ordinal, leaf_idx)`.
@@ -652,18 +521,13 @@ impl FoldRowBuf {
             .groups
             .iter_mut()
             .find(|g| g.parent_col == parent_col)
-            .ok_or_else(|| {
-                crate::corrupt_data(format!("ElemGroup for parent_col {parent_col} not found"))
-            })?;
+            .ok_or_else(|| crate::corrupt_data(format!("ElemGroup for parent_col {parent_col} not found")))?;
         grp.replace_row_elems(usize::from(row_ordinal), new_elem_count, writes)?;
         // Also keep parent length column synchronized if present in `scalars`.
         if let Some(parent_leaf) = self.scalars.get_mut(parent_col)
             && parent_leaf.kind() == ColKind::Int
         {
-            parent_leaf.set(
-                usize::from(row_ordinal),
-                TypedCell::int(i64::from(new_elem_count)),
-            )?;
+            parent_leaf.set(usize::from(row_ordinal), TypedCell::int(i64::from(new_elem_count)))?;
         }
         Ok(())
     }
@@ -738,10 +602,7 @@ impl SpilledFoldStore {
     }
 
     /// Retrieves all folded patches for `granule_id`, reloading from spill if evicted.
-    pub fn take_granule(
-        &mut self,
-        granule_id: u32,
-    ) -> Result<BTreeMap<(u16, i16), FoldValue>, SiftError> {
+    pub fn take_granule(&mut self, granule_id: u32) -> Result<BTreeMap<(u16, i16), FoldValue>, SiftError> {
         self.ensure_hot(granule_id)?;
         self.lru.retain(|&p| p != granule_id);
         Ok(self.hot.remove(&granule_id).unwrap_or_default())
@@ -749,12 +610,7 @@ impl SpilledFoldStore {
 
     /// Returns all granule IDs that currently have folded patches (hot or spilled).
     pub fn granule_ids(&self) -> Vec<u32> {
-        let mut ids: Vec<u32> = self
-            .hot
-            .keys()
-            .chain(self.spilled.keys())
-            .copied()
-            .collect();
+        let mut ids: Vec<u32> = self.hot.keys().chain(self.spilled.keys()).copied().collect();
         ids.sort_unstable();
         ids.dedup();
         ids

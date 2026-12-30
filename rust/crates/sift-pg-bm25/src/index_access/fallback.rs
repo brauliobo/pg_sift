@@ -3,14 +3,12 @@ use crate::entry::score_fallback::{
 };
 use crate::guard::call_host;
 use crate::index_access::host::build::{
-    bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf,
-    bm25a_fb_plan_leaf_try, bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
+    bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf, bm25a_fb_plan_leaf_try,
+    bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
 };
 use crate::index_access::host::system::{bm25a_is_utf8, bm25a_limit};
 use crate::index_access::scan_init::fb_begin_rs;
-use crate::index_access::scan_recheck::{
-    cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs,
-};
+use crate::index_access::scan_recheck::{cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs};
 use crate::index_access::{check_interrupts, pg_call, status_from_err};
 use crate::query_match::RsDoc;
 use core::ffi::{c_int, c_void};
@@ -45,27 +43,10 @@ struct FbScanState {
     max_score: f32,
 }
 impl FbScanState {
-    fn op(
-        &self,
-        op: c_int,
-        idx: c_int,
-        keep: bool,
-        score: f32,
-    ) -> Result<(bool, *mut c_void), SiftError> {
-        let (ok, p) =
-            sift_pg_base::guard::host_out((false, ptr::null_mut()), |(ok, p), eb| unsafe {
-                fb_scan_op_rs(
-                    op,
-                    self.pg_handles,
-                    idx,
-                    keep,
-                    score,
-                    self.max_score,
-                    ok,
-                    p,
-                    eb,
-                )
-            })?;
+    fn op(&self, op: c_int, idx: c_int, keep: bool, score: f32) -> Result<(bool, *mut c_void), SiftError> {
+        let (ok, p) = sift_pg_base::guard::host_out((false, ptr::null_mut()), |(ok, p), eb| unsafe {
+            fb_scan_op_rs(op, self.pg_handles, idx, keep, score, self.max_score, ok, p, eb)
+        })?;
         Ok((ok, p))
     }
     fn count_row(&mut self) -> Result<(), SiftError> {
@@ -84,8 +65,7 @@ impl FbScanState {
         for i in 0..self.nclause {
             let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as c_int, i as c_int, false, 0.0)?;
             if !doc_ptr.is_null() {
-                total +=
-                    unsafe { fb_clause_score_rs(&self.clauses[i], doc_ptr.cast::<RsDoc>(), lim)? };
+                total += unsafe { fb_clause_score_rs(&self.clauses[i], doc_ptr.cast::<RsDoc>(), lim)? };
             }
         }
         Ok(total)
@@ -98,16 +78,7 @@ impl FbScanState {
         let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
             let (mut root, mut k1, mut b, mut ok) = (ptr::null(), 0.0f32, 0.0f32, false);
-            unsafe {
-                fb_bind_clause_rs(
-                    self.pg_handles,
-                    i as c_int,
-                    &mut root,
-                    &mut k1,
-                    &mut b,
-                    &mut ok,
-                )
-            }?;
+            unsafe { fb_bind_clause_rs(self.pg_handles, i as c_int, &mut root, &mut k1, &mut b, &mut ok) }?;
             if !ok {
                 self.empty = true;
                 return Ok(());
@@ -196,11 +167,7 @@ fn run_fb_slot(arg: *mut FbScanState, epq: bool) -> *mut c_void {
     let mut eb = SiftErrBuf::default();
     let mut out = ptr::null_mut();
     let st = status_from_err(&mut eb, || {
-        out = if epq {
-            fb.epq_next()?.cast()
-        } else {
-            fb.next_slot()?
-        };
+        out = if epq { fb.epq_next()?.cast() } else { fb.next_slot()? };
         Ok(())
     });
     if st != SiftStatus::Ok {
@@ -224,16 +191,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
 ) -> SiftStatus {
     status_from_err(err, || {
         let (mut nclause, mut need_max, mut pg_handles) = (0, false, ptr::null_mut());
-        unsafe {
-            fb_begin_rs(
-                node.cast(),
-                estate,
-                eflags,
-                &mut nclause,
-                &mut need_max,
-                &mut pg_handles,
-            )
-        }?;
+        unsafe { fb_begin_rs(node.cast(), estate, eflags, &mut nclause, &mut need_max, &mut pg_handles) }?;
         let fb = Box::new(FbScanState {
             pg_handles,
             nclause: nclause.max(0) as usize,
@@ -272,14 +230,9 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_fb_end(
-    rs_ptr: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     status_from_err(err, || {
-        let Some(mut fb) =
-            (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<FbScanState>()) })
-        else {
+        let Some(mut fb) = (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<FbScanState>()) }) else {
             return Ok(());
         };
         let r1 = fb.release();
@@ -351,8 +304,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
                 )
             })?;
         }
-        let classified =
-            fb_classify_clauses(&levels[..nu], &pseudo[..nu], &rscore[..nu], qual_sec_level);
+        let classified = fb_classify_clauses(&levels[..nu], &pseudo[..nu], &rscore[..nu], qual_sec_level);
         let order: Vec<c_int> = classified.iter().map(|&(idx, _)| idx as c_int).collect();
         let bucket: Vec<u8> = classified.iter().map(|&(_, b)| b as u8).collect();
         let mut plan = ptr::null_mut();
@@ -382,10 +334,8 @@ pub(crate) fn sift_rs_bm25a_fb_select_key_index(oids: &[u32], is_full: &[bool], 
 pub unsafe fn sift_fallback_publish(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) {
     unsafe {
         pg_call(ptr::null_mut(), || {
-            let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) =
-                bm25a_fb_publish_leaf_try(root, rel)?;
-            let (startup, total) =
-                fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
+            let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) = bm25a_fb_publish_leaf_try(root, rel)?;
+            let (startup, total) = fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
             bm25a_fb_publish_finish_try(rel.cast(), startup, total)
         });
     }

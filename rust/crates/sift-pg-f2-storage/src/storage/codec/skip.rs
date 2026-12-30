@@ -3,8 +3,8 @@ use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::{
-    SKIP_DESC_EXPLICIT, SKIP_GRAN_NONE, SKIP_MAGIC, SKIP_VERSION, SkipColDesc, SkipIndexHeader,
-    SkipIndexReader, skip_param_joins,
+    SKIP_DESC_EXPLICIT, SKIP_GRAN_NONE, SKIP_MAGIC, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipIndexReader,
+    skip_param_joins,
 };
 #[derive(Copy, Clone)]
 struct JoinKey {
@@ -44,8 +44,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
                 sift_pg_base::guard::opt_slice(ngranules, n_parts),
             );
             let (mut total_ng, mut any) = (0u64, false);
-            let mut readers: Vec<Option<(&[u8], SkipIndexReader<'_>)>> =
-                Vec::with_capacity(n_parts);
+            let mut readers: Vec<Option<(&[u8], SkipIndexReader<'_>)>> = Vec::with_capacity(n_parts);
             let mut keys: Vec<JoinKey> = Vec::new();
             for i in 0..n_parts {
                 total_ng += u64::from(ngs[i]);
@@ -58,13 +57,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
                 let r = SkipIndexReader::open(bytes, ncols as usize, ngs[i])?;
                 for d in r.descriptors() {
                     let seq = keys.len() as u32;
-                    keys.push(JoinKey {
-                        col: d.col,
-                        kind: d.kind,
-                        flags: d.flags,
-                        param: d.param,
-                        seq,
-                    });
+                    keys.push(JoinKey { col: d.col, kind: d.kind, flags: d.flags, param: d.param, seq });
                 }
                 readers.push(Some((bytes, r)));
             }
@@ -72,13 +65,10 @@ pub(crate) unsafe fn sift_rs_skip_join(
                 export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
                 return Ok(());
             }
-            let total_ng_usize = usize::try_from(total_ng)
-                .map_err(|_| corrupt_data("skip join granule count overflow"))?;
+            let total_ng_usize =
+                usize::try_from(total_ng).map_err(|_| corrupt_data("skip join granule count overflow"))?;
             sift_host::sort::sort_by(&mut keys[..], &mut |a, b| {
-                a.col
-                    .cmp(&b.col)
-                    .then(a.kind.cmp(&b.kind))
-                    .then(a.seq.cmp(&b.seq))
+                a.col.cmp(&b.col).then(a.kind.cmp(&b.kind)).then(a.seq.cmp(&b.seq))
             });
             let mut dedup: Vec<JoinKey> = Vec::with_capacity(keys.len());
             for k in keys {
@@ -114,8 +104,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
                     {
                         continue;
                     }
-                    (auto_cap - (at + auto_used + meta))
-                        .min(off_max.min(exp_cap) - (at + body_len + meta))
+                    (auto_cap - (at + auto_used + meta)).min(off_max.min(exp_cap) - (at + body_len + meta))
                 };
                 let mut data: Vec<u8> = Vec::new();
                 let (mut g0, mut fit) = (0usize, true);
@@ -125,11 +114,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
                     let matched_entry = r_opt.as_ref().and_then(|(bytes, r)| {
                         r.descriptors()
                             .iter()
-                            .find(|d| {
-                                d.col == k.col
-                                    && d.kind == k.kind
-                                    && skip_param_joins(k.kind, k.param, d.param)
-                            })
+                            .find(|d| d.col == k.col && d.kind == k.kind && skip_param_joins(k.kind, k.param, d.param))
                             .map(|d| (*bytes, *d))
                     });
                     if let Some((bytes, desc)) = matched_entry {
@@ -227,9 +212,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
                 ngranules: total_ng as u32,
                 reserved: [0; 4],
             };
-            let mut out = Vec::with_capacity(
-                SkipIndexHeader::SIZE + kept_descs.len() * SkipColDesc::SIZE + body.len(),
-            );
+            let mut out = Vec::with_capacity(SkipIndexHeader::SIZE + kept_descs.len() * SkipColDesc::SIZE + body.len());
             out.extend_from_slice(&hdr.to_bytes());
             for d in &kept_descs {
                 out.extend_from_slice(&d.to_bytes());

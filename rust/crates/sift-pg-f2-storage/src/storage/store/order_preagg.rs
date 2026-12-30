@@ -5,21 +5,19 @@ use crate::f2::storage::build::scan::types::CSiftF2GranOffer;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::host::{
-    sift_agg_preagg_find_cal_dim, sift_agg_preagg_find_dim, sift_agg_preagg_find_dim_kind,
-    sift_agg_preagg_find_dist, sift_agg_preagg_find_meas, sift_agg_preagg_fn_map,
-    sift_agg_preagg_row_dim,
+    sift_agg_preagg_find_cal_dim, sift_agg_preagg_find_dim, sift_agg_preagg_find_dim_kind, sift_agg_preagg_find_dist,
+    sift_agg_preagg_find_meas, sift_agg_preagg_fn_map, sift_agg_preagg_row_dim,
 };
 use crate::storage::store::pg::{pg_close_rel, pg_open_rel, pg_part_open_desc};
 use crate::storage::store::scan::store_part_phys_impl;
 use crate::storage::store::store_from_oid_impl;
 use crate::storage::store::types::{
-    CPlanSnapshot, CQualInfo, CSiftPreaggPart, CSpecColInfo, CSpecPreaggInfo, JOIN_INNER_EQUI,
-    JOIN_SEMI_EQUI, PG_INVALID_BLOCK, PG_NUMERICOID, SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR,
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR,
-    SAGG_GROUPING, SAGG_J_RANGE_SMALL, SAGG_SUM, SIFT_COLS_INT, SIFT_COLT_TEXT,
-    SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
-    SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE, SOURCE_ELEMENT, StoreMcxtGuard, run_store,
+    CPlanSnapshot, CQualInfo, CSiftPreaggPart, CSpecColInfo, CSpecPreaggInfo, JOIN_INNER_EQUI, JOIN_SEMI_EQUI,
+    PG_INVALID_BLOCK, PG_NUMERICOID, SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT,
+    SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_J_RANGE_SMALL, SAGG_SUM, SIFT_COLS_INT,
+    SIFT_COLT_TEXT, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
+    SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
+    SOURCE_ATTRIBUTE, SOURCE_ELEMENT, StoreMcxtGuard, run_store,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -27,8 +25,7 @@ use core::ptr;
 use sift_f2_part::store::cover::CubeCoverage;
 use sift_f2_part::store::cover::{PreaggPartRows, PreaggQuery, preagg_answered};
 use sift_f2_part::store::ops::{
-    RowAggCheckItem, cube_granule_coverage_ratio, cube_matches_row_spec,
-    scale_preagg_stored_read_pages,
+    RowAggCheckItem, cube_granule_coverage_ratio, cube_matches_row_spec, scale_preagg_stored_read_pages,
 };
 use sift_host::SiftError;
 fn is_sort_key_leaf(st: &CSiftF2Store, leaf: c_int) -> bool {
@@ -57,11 +54,7 @@ impl CubeMatch<'_> {
         }
     }
     fn att_leaf(&self, att: c_int) -> c_int {
-        if att >= 1 && att <= self.store.natts {
-            self.att_first[att as usize]
-        } else {
-            -1
-        }
+        if att >= 1 && att <= self.store.natts { self.att_first[att as usize] } else { -1 }
     }
     fn heap_att_leaf(&self, att: i16) -> c_int {
         if att <= 0 {
@@ -71,28 +64,17 @@ impl CubeMatch<'_> {
         self.att_leaf(index)
     }
     fn spec_col_leaf(&self, c: &CSpecColInfo) -> c_int {
-        if c.jleaf > 0 {
-            c_int::from(c.jleaf) - 1
-        } else {
-            self.att_leaf(c_int::from(c.attno))
-        }
+        if c.jleaf > 0 { c_int::from(c.jleaf) - 1 } else { self.att_leaf(c_int::from(c.attno)) }
     }
-    fn quals_match_cube(
-        &self,
-        cd: &SiftPreaggCubeDesc,
-        is_unnest: bool,
-    ) -> Result<bool, SiftError> {
+    fn quals_match_cube(&self, cd: &SiftPreaggCubeDesc, is_unnest: bool) -> Result<bool, SiftError> {
         let st = self.store;
         let quals = self.quals;
         if quals.is_null() {
             return Ok(true);
         }
         let mut qbuf = [CQualInfo::default(); 64];
-        let (op_valid, op_count) = crate::storage::store::op_dispatch_meta::quals(
-            quals,
-            qbuf.as_mut_ptr().cast(),
-            qbuf.len() as c_int,
-        )?;
+        let (op_valid, op_count) =
+            crate::storage::store::op_dispatch_meta::quals(quals, qbuf.as_mut_ptr().cast(), qbuf.len() as c_int)?;
         if !op_valid {
             return Ok(false);
         }
@@ -103,9 +85,8 @@ impl CubeMatch<'_> {
             if leaf < 0 {
                 return Ok(false);
             }
-            let Some(dref) =
-                (unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr(st.schema) })
-                    .and_then(|sv| sv.col(raw_leaf as usize))
+            let Some(dref) = (unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr(st.schema) })
+                .and_then(|sv| sv.col(raw_leaf as usize))
             else {
                 return Ok(false);
             };
@@ -113,11 +94,8 @@ impl CubeMatch<'_> {
             let has_path = !dref.path.is_null() && unsafe { *dref.path != 0 };
             let row_dim = unsafe { sift_agg_preagg_row_dim(d.cast()) };
             let cls = agg_class(q.vartype);
-            let type_ok = if cls == SAGG_C_TEXT as c_int {
-                dref.r#type == SIFT_COLT_TEXT
-            } else {
-                dref.store == SIFT_COLS_INT
-            };
+            let type_ok =
+                if cls == SAGG_C_TEXT as c_int { dref.r#type == SIFT_COLT_TEXT } else { dref.store == SIFT_COLS_INT };
             if has_path || !row_dim || !type_ok {
                 return Ok(false);
             }
@@ -136,9 +114,7 @@ impl CubeMatch<'_> {
                 }
                 continue;
             }
-            if (dim >= 0 && cd.dim_kind[dim as usize] != SIFT_PDIM_NULLFLAG)
-                || is_sort_key_leaf(st, raw_leaf)
-            {
+            if (dim >= 0 && cd.dim_kind[dim as usize] != SIFT_PDIM_NULLFLAG) || is_sort_key_leaf(st, raw_leaf) {
                 continue;
             }
             return Ok(false);
@@ -155,11 +131,8 @@ impl CubeMatch<'_> {
     ) -> Result<bool, SiftError> {
         let st = self.store;
         unsafe {
-            let want_kind = if sift_agg_preagg_fn_map(u32::from(sp.elem_fn)) {
-                SIFT_PCUBE_ELEMENTS
-            } else {
-                SIFT_PCUBE_KIND
-            };
+            let want_kind =
+                if sift_agg_preagg_fn_map(u32::from(sp.elem_fn)) { SIFT_PCUBE_ELEMENTS } else { SIFT_PCUBE_KIND };
             if (cd.flags & SIFT_PCUBE_KIND) != want_kind || sp.has_resid {
                 return Ok(false);
             }
@@ -167,23 +140,13 @@ impl CubeMatch<'_> {
             for d in 0..sp.ndims.max(0) as usize {
                 let mode = sp.dim_mode[d];
                 if mode == SAGG_J_RANGE_SMALL as u8 {
-                    let raw_rleaf = if (sp.dim_ok[d] & 2) != 0 {
-                        self.heap_att_leaf(sp.dim_fatt[d])
-                    } else {
-                        -1
-                    };
+                    let raw_rleaf = if (sp.dim_ok[d] & 2) != 0 { self.heap_att_leaf(sp.dim_fatt[d]) } else { -1 };
                     let rleaf = self.phys_leaf(raw_rleaf);
-                    let dim = if rleaf >= 0 {
-                        sift_agg_preagg_find_dim(cd_ptr, rleaf)
-                    } else {
-                        -1
-                    };
+                    let dim = if rleaf >= 0 { sift_agg_preagg_find_dim(cd_ptr, rleaf) } else { -1 };
                     if rleaf < 0 || (dim < 0 && !is_sort_key_leaf(st, raw_rleaf)) {
                         return Ok(false);
                     }
-                } else if (mode != JOIN_INNER_EQUI && mode != JOIN_SEMI_EQUI)
-                    || (sp.dim_ok[d] & 1) == 0
-                {
+                } else if (mode != JOIN_INNER_EQUI && mode != JOIN_SEMI_EQUI) || (sp.dim_ok[d] & 1) == 0 {
                     return Ok(false);
                 }
             }
@@ -198,18 +161,12 @@ impl CubeMatch<'_> {
                 let is_text = agg_class(sp.elem_col_type[c]) == SAGG_C_TEXT as c_int;
                 let dim = sift_agg_preagg_find_dim(cd_ptr, leaf);
                 if dim >= 0 {
-                    let want = if is_text {
-                        SIFT_PDIM_DICT32
-                    } else {
-                        SIFT_PDIM_INT64
-                    };
+                    let want = if is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
                     if cd.dim_kind[dim as usize] != want {
                         return Ok(false);
                     }
                 } else if ((fonly >> c) & 1) != 0 {
-                    if cd.bin_meas == 0
-                        || c_int::from(cd.meas_leaf[(cd.bin_meas - 1) as usize]) != leaf
-                    {
+                    if cd.bin_meas == 0 || c_int::from(cd.meas_leaf[(cd.bin_meas - 1) as usize]) != leaf {
                         return Ok(false);
                     }
                 } else {
@@ -249,11 +206,7 @@ impl CubeMatch<'_> {
                 }
                 if ak == SAGG_COUNT_ROWS {
                     let leaf = self.phys_leaf(sp.elem_col_leaf[0]);
-                    let dim = if leaf >= 0 {
-                        sift_agg_preagg_find_dim(cd_ptr, leaf)
-                    } else {
-                        -1
-                    };
+                    let dim = if leaf >= 0 { sift_agg_preagg_find_dim(cd_ptr, leaf) } else { -1 };
                     if dim < 0 || cd.dim_kind[dim as usize] != SIFT_PDIM_DICT32 {
                         return Ok(false);
                     }
@@ -261,41 +214,25 @@ impl CubeMatch<'_> {
                 }
                 if ak == SAGG_COUNT_DISTINCT {
                     let is_text = agg_class(a.typid) == SAGG_C_TEXT as c_int;
-                    let raw_leaf = if a.src == SOURCE_ELEMENT {
-                        sp.elem_col_leaf[a.slot as usize]
-                    } else {
-                        self.spec_col_leaf(a)
-                    };
+                    let raw_leaf =
+                        if a.src == SOURCE_ELEMENT { sp.elem_col_leaf[a.slot as usize] } else { self.spec_col_leaf(a) };
                     let leaf = self.phys_leaf(raw_leaf);
                     if leaf < 0 {
                         return Ok(false);
                     }
                     let dist = sift_agg_preagg_find_dist(cd_ptr, leaf);
-                    let want_dk = if is_text {
-                        SIFT_PDIM_DICT32
-                    } else {
-                        SIFT_PDIM_INT64
-                    };
+                    let want_dk = if is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
                     let dk = sift_agg_preagg_find_dim_kind(cd_ptr, leaf, u32::from(want_dk));
                     if dist < 0
-                        && (a.src != SOURCE_ATTRIBUTE
-                            || (dk < 0 && (is_text || !is_sort_key_leaf(st, raw_leaf))))
+                        && (a.src != SOURCE_ATTRIBUTE || (dk < 0 && (is_text || !is_sort_key_leaf(st, raw_leaf))))
                     {
                         return Ok(false);
                     }
                     continue;
                 }
                 let leaf = self.phys_leaf(sp.elem_col_leaf[a.slot as usize]);
-                let dim = if leaf >= 0 {
-                    sift_agg_preagg_find_dim(cd_ptr, leaf)
-                } else {
-                    -1
-                };
-                let meas = if leaf >= 0 {
-                    sift_agg_preagg_find_meas(cd_ptr, leaf)
-                } else {
-                    -1
-                };
+                let dim = if leaf >= 0 { sift_agg_preagg_find_dim(cd_ptr, leaf) } else { -1 };
+                let meas = if leaf >= 0 { sift_agg_preagg_find_meas(cd_ptr, leaf) } else { -1 };
                 if ak == SAGG_COUNT && dim >= 0 {
                     continue;
                 }
@@ -312,19 +249,10 @@ impl CubeMatch<'_> {
     }
     fn collect_leaf_text(&self, cols: &[CSpecColInfo]) -> Vec<(c_int, bool)> {
         cols.iter()
-            .map(|c| {
-                (
-                    self.phys_leaf(self.spec_col_leaf(c)),
-                    agg_class(c.typid) == SAGG_C_TEXT as c_int,
-                )
-            })
+            .map(|c| (self.phys_leaf(self.spec_col_leaf(c)), agg_class(c.typid) == SAGG_C_TEXT as c_int))
             .collect()
     }
-    fn cube_matches_row(
-        &self,
-        cd: &SiftPreaggCubeDesc,
-        sp: &CSpecPreaggInfo,
-    ) -> Result<bool, SiftError> {
+    fn cube_matches_row(&self, cd: &SiftPreaggCubeDesc, sp: &CSpecPreaggInfo) -> Result<bool, SiftError> {
         let nk = sp.nkeys.max(0) as usize;
         let nf = sp.nfcols.max(0) as usize;
         let na = sp.naggs.max(0) as usize;
@@ -380,11 +308,7 @@ impl CubeMatch<'_> {
         elem_dims: u64,
         fonly: u64,
     ) -> Result<bool, SiftError> {
-        if sp.has_ext {
-            self.cube_matches_unnest(cd, sp, elem_dims, fonly)
-        } else {
-            self.cube_matches_row(cd, sp)
-        }
+        if sp.has_ext { self.cube_matches_unnest(cd, sp, elem_dims, fonly) } else { self.cube_matches_row(cd, sp) }
     }
 }
 fn cube_granule_coverage(
@@ -452,10 +376,7 @@ impl PreaggPlan<'_> {
                 Some(CachedPreagg {
                     cubes: crate::guard::opt_slice(cubes.cast(), count.max(0) as usize),
                     physical: crate::guard::opt_slice(phys, nc.max(0) as usize),
-                    coverage: CubeCoverage {
-                        values: *cov.cast::<[f64; SIFT_PREAGG_MAX_CUBES]>(),
-                        loaded,
-                    },
+                    coverage: CubeCoverage { values: *cov.cast::<[f64; SIFT_PREAGG_MAX_CUBES]>(), loaded },
                 })
             })
         }
@@ -473,11 +394,7 @@ impl PreaggPlan<'_> {
                     schema_hash,
                     data.cubes.len() as c_int,
                     data.cubes.as_ptr().cast(),
-                    if data.physical.is_empty() {
-                        ptr::null()
-                    } else {
-                        data.physical.as_ptr()
-                    },
+                    if data.physical.is_empty() { ptr::null() } else { data.physical.as_ptr() },
                     data.physical.len() as c_int,
                     data.coverage.loaded,
                     data.coverage.values.as_ptr(),
@@ -499,12 +416,7 @@ impl PreaggPlan<'_> {
             })
         }
     }
-    fn part_coverage(
-        &mut self,
-        d: &CSiftPartDesc,
-        part_id: u64,
-        allow_put: bool,
-    ) -> Result<f64, SiftError> {
+    fn part_coverage(&mut self, d: &CSiftPartDesc, part_id: u64, allow_put: bool) -> Result<f64, SiftError> {
         unsafe {
             let (rel, st, cx) = (self.rel, self.store, self.cx);
             let measure = |data: &mut CachedPreagg<'_>,
@@ -543,12 +455,7 @@ impl PreaggPlan<'_> {
             let part = pg_part_open_desc(rel, d, part_id as u32)?;
             let header = preagg_part_open(rel, part)?.as_ref();
             let physical = if !part.is_null() && self.is_table {
-                let map = crate::storage::store::op_dispatch::build_map(
-                    ptr::from_ref(st).cast_mut(),
-                    rel,
-                    part,
-                    cx,
-                )?;
+                let map = crate::storage::store::op_dispatch::build_map(ptr::from_ref(st).cast_mut(), rel, part, cx)?;
                 let phys = store_part_phys_impl(st, map.cast(), cx)?;
                 crate::guard::opt_slice(phys, st.ncols.max(0) as usize)
             } else {
@@ -557,10 +464,7 @@ impl PreaggPlan<'_> {
             let mut fresh = CachedPreagg {
                 cubes: header.map_or(&[], |p| &p.cube[..usize::from(p.ncubes)]),
                 physical,
-                coverage: CubeCoverage {
-                    values: [0.0; SIFT_PREAGG_MAX_CUBES],
-                    loaded: 0,
-                },
+                coverage: CubeCoverage { values: [0.0; SIFT_PREAGG_MAX_CUBES], loaded: 0 },
             };
             let best = measure(&mut fresh, part, header, false)?;
             if allow_put {
@@ -570,22 +474,15 @@ impl PreaggPlan<'_> {
         }
     }
 }
-fn preagg_part_open(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-) -> Result<*const CSiftPreaggPart, SiftError> {
+fn preagg_part_open(rel: *mut sift_abi::HostRel, part: *const CSiftPart) -> Result<*const CSiftPreaggPart, SiftError> {
     if part.is_null() {
         return Ok(ptr::null());
     }
     let po_preagg = crate::storage::store::op_dispatch_meta::open_preagg(rel, part.cast_mut())?;
     Ok(po_preagg.cast())
 }
-fn synopsis_has_preagg(
-    rel: *mut sift_abi::HostRel,
-    plan: *const CPlanSnapshot,
-) -> Result<bool, SiftError> {
-    let (op_found, op_has_info) =
-        crate::storage::store::op_dispatch_meta::has_preagg(rel, plan.cast_mut().cast())?;
+fn synopsis_has_preagg(rel: *mut sift_abi::HostRel, plan: *const CPlanSnapshot) -> Result<bool, SiftError> {
+    let (op_found, op_has_info) = crate::storage::store::op_dispatch_meta::has_preagg(rel, plan.cast_mut().cast())?;
     Ok(op_found || !op_has_info)
 }
 unsafe fn preagg_answered_impl(
@@ -598,13 +495,7 @@ unsafe fn preagg_answered_impl(
         let sp = &spec.info;
         let st_ptr = store_from_oid_impl(relid)?;
         let st = &*st_ptr;
-        if !st.spec.preagg
-            || sp.tid_range
-            || sp.has_scope_weights
-            || sp.rows
-            || sp.lock_k > 0
-            || sp.affine
-        {
+        if !st.spec.preagg || sp.tid_range || sp.has_scope_weights || sp.rows || sp.lock_k > 0 || sp.affine {
             return Ok(0.0);
         }
         let mut cx = StoreMcxtGuard::new_allocset(ptr::null_mut(), c"sift f2 preagg answered")?;
@@ -647,36 +538,16 @@ unsafe fn preagg_answered_impl(
             for plist in sift_pg_base::guard::opt_slice(pl.partlists, np) {
                 let parts = crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize);
                 for d in parts {
-                    if (d.ext_flags & SIFT_PART_EXT_PREAGG) == 0
-                        || d.nrows == 0
-                        || d.col_delta_blk != PG_INVALID_BLOCK
+                    if (d.ext_flags & SIFT_PART_EXT_PREAGG) == 0 || d.nrows == 0 || d.col_delta_blk != PG_INVALID_BLOCK
                     {
                         continue;
                     }
                     cands.push((d, plist.part_id));
-                    rows_vec.push(PreaggPartRows {
-                        nrows: d.nrows,
-                        ndead: d.ndead,
-                    });
+                    rows_vec.push(PreaggPartRows { nrows: d.nrows, ndead: d.ndead });
                 }
             }
-            let query = PreaggQuery {
-                total_rows: pl.total_rows,
-                gran_rows,
-                unnest: sp.has_ext,
-                count_only,
-            };
-            let mut coverage = PreaggPlan {
-                plan,
-                store: st,
-                rel,
-                cx: cx.cx,
-                quals,
-                is_table,
-                sp,
-                elem_dims,
-                fonly,
-            };
+            let query = PreaggQuery { total_rows: pl.total_rows, gran_rows, unnest: sp.has_ext, count_only };
+            let mut coverage = PreaggPlan { plan, store: st, rel, cx: cx.cx, quals, is_table, sp, elem_dims, fonly };
             let share = preagg_answered(query, &rows_vec, |idx, put| {
                 let (d, pid) = cands[idx];
                 coverage.part_coverage(d, pid, put)
@@ -692,11 +563,9 @@ pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> 
         let st = store_from_oid_impl(relid)?;
         unsafe {
             if (*st).nkey >= 1 {
-                Ok(
-                    crate::f2::storage::abi::ColSchemaRef::from_ptr((*st).schema)
-                        .and_then(|sv| sv.col(usize::from((*st).key_cols[0])))
-                        .map_or(0, |c| c_int::from(c.attno)),
-                )
+                Ok(crate::f2::storage::abi::ColSchemaRef::from_ptr((*st).schema)
+                    .and_then(|sv| sv.col(usize::from((*st).key_cols[0])))
+                    .map_or(0, |c| c_int::from(c.attno)))
             } else {
                 Ok(0)
             }
@@ -720,17 +589,12 @@ pub unsafe extern "C" fn sift_rs_preagg_answered(
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_preagg_stored_share(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> f64 {
+pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::handles::SiftAggSpec) -> f64 {
     run_store(ptr::null_mut(), 0.0, || {
         let spec = unsafe { PreaggSpec::from_raw(spec) };
         let sp = &spec.info;
-        let scope_direct = sp.has_route
-            && sp.route_has_keys
-            && sp.route_summary_oid != 0
-            && !sp.has_ext
-            && sp.nparts < 0;
+        let scope_direct =
+            sp.has_route && sp.route_has_keys && sp.route_summary_oid != 0 && !sp.has_ext && sp.nparts < 0;
         if scope_direct || spec.uses_scope_summary()? {
             let base = pg_open_rel(sp.relid)?;
             let res = match pg_open_rel(sp.route_summary_oid) {
@@ -744,11 +608,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(
             pg_close_rel(base, true);
             return res;
         }
-        let derived = if sp.derived_list_preagg != 0 {
-            sp.derived_list_preagg
-        } else {
-            sp.derived_preagg
-        };
+        let derived = if sp.derived_list_preagg != 0 { sp.derived_list_preagg } else { sp.derived_preagg };
         if derived == 0 {
             return unsafe { preagg_answered_impl(sp.relid, sp.is_table, &spec, ptr::null_mut()) };
         }
@@ -757,14 +617,12 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(
             let heap = if sp.is_table {
                 base
             } else {
-                let hi_oid =
-                    unsafe { crate::storage::store::types::sift_store_heap_oid(base.cast()) };
+                let hi_oid = unsafe { crate::storage::store::types::sift_store_heap_oid(base.cast()) };
                 pg_open_rel(hi_oid as u32)?
             };
             let share_res = match pg_open_rel(derived) {
                 Ok(index) => {
-                    let out =
-                        crate::storage::store::op_dispatch_meta::derived_share(heap, index, base);
+                    let out = crate::storage::store::op_dispatch_meta::derived_share(heap, index, base);
                     pg_close_rel(index, true);
                     out
                 }
@@ -829,8 +687,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
         if !summary_oid_out.is_null() {
             unsafe { summary_oid_out.write(summary_oid) };
         }
-        let wk_cost = (pages * crate::storage::store::op_dispatch::SIFT_PREAGG_PAGE_READ_WORK
-            + decode_work)
+        let wk_cost = (pages * crate::storage::store::op_dispatch::SIFT_PREAGG_PAGE_READ_WORK + decode_work)
             * crate::storage::store::op_dispatch::SIFT_PREAGG_STORED_WORK_COST;
         Ok(wk_cost)
     })

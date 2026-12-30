@@ -47,22 +47,14 @@ impl QuarKey {
 impl From<RelFileLocator> for QuarKey {
     #[inline]
     fn from(loc: RelFileLocator) -> Self {
-        Self {
-            db: loc.db_oid,
-            spc: loc.spc_oid,
-            rel: loc.rel_number,
-        }
+        Self { db: loc.db_oid, spc: loc.spc_oid, rel: loc.rel_number }
     }
 }
 
 impl From<QuarKey> for RelFileLocator {
     #[inline]
     fn from(k: QuarKey) -> Self {
-        Self {
-            spc_oid: k.spc,
-            db_oid: k.db,
-            rel_number: k.rel,
-        }
+        Self { spc_oid: k.spc, db_oid: k.db, rel_number: k.rel }
     }
 }
 

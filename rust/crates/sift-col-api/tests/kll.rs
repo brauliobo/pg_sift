@@ -30,9 +30,7 @@ fn temporal_infinities_are_excluded_only_for_their_type() {
             integer_values(values.into_iter(), typid, 0).collect::<Vec<_>>(),
             [(min + 1) as f64, 0.0, (max - 1) as f64]
         );
-        assert!(
-            integer_values(values.into_iter(), INT8OID, 2).eq(values.map(|v| v as f64 / 100.0))
-        );
+        assert!(integer_values(values.into_iter(), INT8OID, 2).eq(values.map(|v| v as f64 / 100.0)));
     }
 }
 
@@ -52,10 +50,7 @@ fn initialization_stops_at_first_failure_with_uninitialized_slots() {
         slot.write(seed);
         true
     }));
-    assert_eq!(
-        calls,
-        [(101, u64::MAX - 1_000_001), (102, u64::MAX - 1_000_000)]
-    );
+    assert_eq!(calls, [(101, u64::MAX - 1_000_001), (102, u64::MAX - 1_000_000)]);
 }
 
 #[test]
@@ -77,10 +72,6 @@ fn only_present_rows_reach_the_sketch_reader() {
     use sift_col_api::kll::present_values;
     let rows = [1, 2, 3, 4];
     assert!(present_values(&rows, &[]).copied().eq(rows));
-    assert!(
-        present_values(&rows, &[true, false, true, false])
-            .copied()
-            .eq([2, 4])
-    );
+    assert!(present_values(&rows, &[true, false, true, false]).copied().eq([2, 4]));
     assert_eq!(present_values(&rows, &[true; 4]).count(), 0);
 }

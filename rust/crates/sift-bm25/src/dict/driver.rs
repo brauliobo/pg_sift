@@ -9,13 +9,12 @@ use sift_abi::varint::write_varint;
 use sift_host::SiftError;
 
 use crate::dict::block::{
-    DecodedTermMeta, DictBlockCursor, decode_block_entry, decode_block_head,
-    dict_prefix_successor_into, dict_root_range, dict_wildcard_prefix_into, lookup_in_block,
-    validate_dict_geometry,
+    DecodedTermMeta, DictBlockCursor, decode_block_entry, decode_block_head, dict_prefix_successor_into,
+    dict_root_range, dict_wildcard_prefix_into, lookup_in_block, validate_dict_geometry,
 };
 use crate::dict::{
-    SIFT_DICT_BLOCK, SIFT_DICT_PACKED, SIFT_DICT_POS2, SIFT_DICT_ROOT_FANOUT, SIFT_TERM_ALL_TF1,
-    SIFT_TERM_INLINE, SIFT_TERM_POS, dict_pack_key, prefix8,
+    SIFT_DICT_BLOCK, SIFT_DICT_PACKED, SIFT_DICT_POS2, SIFT_DICT_ROOT_FANOUT, SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE,
+    SIFT_TERM_POS, dict_pack_key, prefix8,
 };
 use crate::{SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES};
 
@@ -80,11 +79,7 @@ impl DictWriterState {
         }
     }
 
-    pub fn flush_block<H: DictWriteHost>(
-        &mut self,
-        host: &mut H,
-        max_block_bytes: u32,
-    ) -> Result<(), SiftError> {
+    pub fn flush_block<H: DictWriteHost>(&mut self, host: &mut H, max_block_bytes: u32) -> Result<(), SiftError> {
         if self.nblk == 0 {
             return Ok(());
         }
@@ -142,29 +137,19 @@ impl DictWriterState {
             }
             if self.nblk != 0 {
                 let lim = self.prev.len().min(term.len());
-                shared += self.prev[shared..lim]
-                    .iter()
-                    .zip(&term[shared..lim])
-                    .take_while(|(x, y)| x == y)
-                    .count();
+                shared += self.prev[shared..lim].iter().zip(&term[shared..lim]).take_while(|(x, y)| x == y).count();
             }
         }
         let inl = (meta.flags & SIFT_TERM_INLINE) != 0;
         let expected_off = align4(self.post_end);
         if !inl && meta.post_off != expected_off {
-            return Err(SiftError::invariant(format!(
-                "sift: term blob at {}, expected {expected_off}",
-                meta.post_off
-            )));
+            return Err(SiftError::invariant(format!("sift: term blob at {}, expected {expected_off}", meta.post_off)));
         }
         if self.nblk == 0 {
             let pfx = prefix8(term);
             if self.dict_len > dict_max {
                 return Err(SiftError::limit(
-                    format!(
-                        "sift: segment dictionary exceeds {}",
-                        if self.fmt64 { "256 GB" } else { "4 GB" }
-                    ),
+                    format!("sift: segment dictionary exceeds {}", if self.fmt64 { "256 GB" } else { "4 GB" }),
                     "Partition the table so that each index holds fewer distinct terms.".to_owned(),
                 ));
             }
@@ -273,13 +258,7 @@ fn encode_entry_into(
         out.push(info.max_bound);
     }
     if inl {
-        encode_inline_keys(
-            out,
-            info.inline_keys[0],
-            info.inline_keys[1],
-            info.df,
-            packed,
-        );
+        encode_inline_keys(out, info.inline_keys[0], info.inline_keys[1], info.df, packed);
         if (info.flags & SIFT_TERM_ALL_TF1) == 0 {
             out.extend_from_slice(&info.inline_tf[..info.df as usize]);
         }
@@ -348,9 +327,7 @@ impl DictReaderState {
         fmt64: bool,
         stream_end: u64,
     ) -> Result<Self, SiftError> {
-        let nblocks = validate_dict_geometry(
-            dict_off, dict_len, idx_off, idx_len, root_off, nroot, nterms, fmt64,
-        )?;
+        let nblocks = validate_dict_geometry(dict_off, dict_len, idx_off, idx_len, root_off, nroot, nterms, fmt64)?;
         let root_bytes = (nroot as usize) * 8;
         let mut raw_root = vec![0u8; root_bytes];
         if root_bytes > 0 {
@@ -369,9 +346,8 @@ impl DictReaderState {
                 host.read_stream(after, &mut fhdr)?;
                 let magic = u32::from_le_bytes([fhdr[0], fhdr[1], fhdr[2], fhdr[3]]);
                 let ver = u32::from_le_bytes([fhdr[4], fhdr[5], fhdr[6], fhdr[7]]);
-                let fbytes = u64::from_le_bytes([
-                    fhdr[8], fhdr[9], fhdr[10], fhdr[11], fhdr[12], fhdr[13], fhdr[14], fhdr[15],
-                ]);
+                let fbytes =
+                    u64::from_le_bytes([fhdr[8], fhdr[9], fhdr[10], fhdr[11], fhdr[12], fhdr[13], fhdr[14], fhdr[15]]);
                 if magic == SIFT_FST_MAGIC
                     && ver == SIFT_FST_VERSION
                     && fbytes >= 8
@@ -400,11 +376,7 @@ impl DictReaderState {
         })
     }
 
-    pub(crate) fn read_idx<H: DictReadHost>(
-        &self,
-        host: &mut H,
-        b: u64,
-    ) -> Result<(u64, u64, u32), SiftError> {
+    pub(crate) fn read_idx<H: DictReadHost>(&self, host: &mut H, b: u64) -> Result<(u64, u64, u32), SiftError> {
         if self.fmt64 {
             let mut raw = [0u8; 24];
             host.read_stream(self.idx_off + b * 24, &mut raw)?;
@@ -432,10 +404,7 @@ impl DictReaderState {
         buf: &mut Vec<u8>,
     ) -> Result<(DictBlockCursor, usize, usize), SiftError> {
         if off + 3 > self.dict_len {
-            return Err(corrupt_dict(format!(
-                "Block at {off} lies past the dictionary end {}.",
-                self.dict_len
-            )));
+            return Err(corrupt_dict(format!("Block at {off} lies past the dictionary end {}.", self.dict_len)));
         }
         let mut lenbuf = [0u8; 2];
         host.read_stream(self.dict_off + off, &mut lenbuf)?;
@@ -460,11 +429,7 @@ impl DictReaderState {
         Ok((cur, head.consumed, len as usize))
     }
 
-    pub(crate) fn find_block<H: DictReadHost>(
-        &mut self,
-        host: &mut H,
-        term: &[u8],
-    ) -> Result<Option<u64>, SiftError> {
+    pub(crate) fn find_block<H: DictReadHost>(&mut self, host: &mut H, term: &[u8]) -> Result<Option<u64>, SiftError> {
         let p = prefix8(term);
         let (rlo, rhi_root) = dict_root_range(&self.root, p);
         if rhi_root == 0 {
@@ -472,9 +437,7 @@ impl DictReaderState {
         }
         let start = (rlo as u64) * (SIFT_DICT_ROOT_FANOUT as u64);
         let end = ((rhi_root as u64) * (SIFT_DICT_ROOT_FANOUT as u64)).min(self.nblocks);
-        let lo = sift_host::sort::try_partition_point_u64(start, end, |mid| {
-            Ok(self.read_idx(host, mid)?.0 < p)
-        })?;
+        let lo = sift_host::sort::try_partition_point_u64(start, end, |mid| Ok(self.read_idx(host, mid)?.0 < p))?;
         let mut blo = lo.saturating_sub(1);
         let mut rhi = lo;
         if lo < self.nblocks && self.read_idx(host, lo)?.0 == p {
@@ -485,9 +448,8 @@ impl DictReaderState {
                 step <<= 1;
             }
             let upper = (from + step).min(self.nblocks);
-            rhi = sift_host::sort::try_partition_point_u64(from + 1, upper, |mid| {
-                Ok(self.read_idx(host, mid)?.0 == p)
-            })?;
+            rhi =
+                sift_host::sort::try_partition_point_u64(from + 1, upper, |mid| Ok(self.read_idx(host, mid)?.0 == p))?;
         }
         let bhi = self.refine_block_upper(host, lo, rhi, term)?;
         if bhi > lo {
@@ -513,18 +475,11 @@ impl DictReaderState {
             let (mut cur, pos, blen) = self.load_block(host, boff, 0, &mut scratch)?;
             host.on_probe();
             let _ = decode_block_entry(&scratch[pos..blen], &mut cur, &mut first, false)?;
-            Ok(!matches!(
-                first[..cur.term_len].cmp(term),
-                Ordering::Greater
-            ))
+            Ok(!matches!(first[..cur.term_len].cmp(term), Ordering::Greater))
         })
     }
 
-    pub fn lookup<H: DictReadHost>(
-        &mut self,
-        host: &mut H,
-        term: &[u8],
-    ) -> Result<Option<DictEntryOut>, SiftError> {
+    pub fn lookup<H: DictReadHost>(&mut self, host: &mut H, term: &[u8]) -> Result<Option<DictEntryOut>, SiftError> {
         if self.nblocks == 0 {
             return Ok(None);
         }
@@ -541,28 +496,14 @@ impl DictReaderState {
             if !found {
                 return Ok(None);
             }
-            let slot = if self.slots && (meta.flags & SIFT_TERM_INLINE) == 0 {
-                (cur.slot as i32) - 1
-            } else {
-                -1
-            };
-            Ok(Some(DictEntryOut {
-                meta,
-                ldf: meta.df,
-                slot,
-                inline_pos_abs: inline_rel.map(|o| pos + o),
-            }))
+            let slot = if self.slots && (meta.flags & SIFT_TERM_INLINE) == 0 { (cur.slot as i32) - 1 } else { -1 };
+            Ok(Some(DictEntryOut { meta, ldf: meta.df, slot, inline_pos_abs: inline_rel.map(|o| pos + o) }))
         })();
         self.blk_buf = buf;
         res
     }
 
-    pub fn samples<H, F>(
-        &mut self,
-        host: &mut H,
-        max_samples: usize,
-        mut visit: F,
-    ) -> Result<(), SiftError>
+    pub fn samples<H, F>(&mut self, host: &mut H, max_samples: usize, mut visit: F) -> Result<(), SiftError>
     where
         H: DictReadHost,
         F: FnMut(&[u8], u64, u64) -> Result<(), SiftError>,
@@ -574,14 +515,8 @@ impl DictReaderState {
             let (_, boff, slot_base) = self.read_idx(host, b)?;
             let (mut cur, pos, blen) = self.load_block(host, boff, slot_base, &mut buf)?;
             let first = b * (SIFT_DICT_BLOCK as u64);
-            if let Some((meta, _)) =
-                decode_block_entry(&buf[pos..blen], &mut cur, &mut term_buf, false)?
-            {
-                let post_off = if (meta.flags & SIFT_TERM_INLINE) != 0 {
-                    cur.post
-                } else {
-                    meta.post_off
-                };
+            if let Some((meta, _)) = decode_block_entry(&buf[pos..blen], &mut cur, &mut term_buf, false)? {
+                let post_off = if (meta.flags & SIFT_TERM_INLINE) != 0 { cur.post } else { meta.post_off };
                 let cnt = (first + every * (SIFT_DICT_BLOCK as u64)).min(self.nterms) - first;
                 visit(&term_buf[..cur.term_len], post_off, cnt)?;
             }
@@ -610,26 +545,16 @@ impl DictReaderState {
         host.on_scan_block();
         host.check_interrupts()?;
         let mut term_buf = [0u8; SIFT_MAX_TERM_BYTES];
-        while let Some((meta, consumed)) =
-            decode_block_entry(&buf[pos..blen], &mut cur, &mut term_buf, true)?
-        {
+        while let Some((meta, consumed)) = decode_block_entry(&buf[pos..blen], &mut cur, &mut term_buf, true)? {
             let entry_base = pos;
             pos += consumed;
             let term = &term_buf[..cur.term_len];
             if !matches(term)? {
                 continue;
             }
-            let slot = if (meta.flags & SIFT_TERM_INLINE) == 0 {
-                (cur.slot as i32) - 1
-            } else {
-                -1
-            };
-            let out = DictEntryOut {
-                meta,
-                ldf: meta.df,
-                slot,
-                inline_pos_abs: meta.inline_pos_off.map(|o| entry_base + o),
-            };
+            let slot = if (meta.flags & SIFT_TERM_INLINE) == 0 { (cur.slot as i32) - 1 } else { -1 };
+            let out =
+                DictEntryOut { meta, ldf: meta.df, slot, inline_pos_abs: meta.inline_pos_off.map(|o| entry_base + o) };
             if !visit(term, &out, buf)? {
                 return Ok(false);
             }
@@ -718,12 +643,8 @@ impl DictIterState {
         loop {
             while self.open {
                 let entry_base = self.pos;
-                let Some((meta, consumed)) = decode_block_entry(
-                    &self.blk_buf[self.pos..self.blen],
-                    &mut self.cursor,
-                    &mut self.term_buf,
-                    true,
-                )?
+                let Some((meta, consumed)) =
+                    decode_block_entry(&self.blk_buf[self.pos..self.blen], &mut self.cursor, &mut self.term_buf, true)?
                 else {
                     break;
                 };
@@ -755,11 +676,7 @@ impl DictIterState {
                     sought = true;
                     continue;
                 }
-                let slot = if (meta.flags & SIFT_TERM_INLINE) == 0 {
-                    (self.cursor.slot as i32) - 1
-                } else {
-                    -1
-                };
+                let slot = if (meta.flags & SIFT_TERM_INLINE) == 0 { (self.cursor.slot as i32) - 1 } else { -1 };
                 return Ok(Some(DictEntryOut {
                     meta,
                     ldf: meta.df,
@@ -807,12 +724,7 @@ pub struct TermMatcherState {
 impl TermMatcherState {
     /// Builds term-range bounds for a query leaf (`raw_prefix` supplies host-computed
     /// fuzzy first-character or regex prefix bytes when `kind` is `SQ_FUZZY`/`SQ_REGEX`).
-    pub fn new(
-        kind: i32,
-        text: &[u8],
-        field_num: u8,
-        raw_prefix: &[u8],
-    ) -> Result<Self, SiftError> {
+    pub fn new(kind: i32, text: &[u8], field_num: u8, raw_prefix: &[u8]) -> Result<Self, SiftError> {
         let mut lo: Vec<u8>;
         match kind {
             SQ_TERM => {
@@ -841,9 +753,7 @@ impl TermMatcherState {
                 lo = raw_prefix.to_vec();
             }
             _ => {
-                return Err(SiftError::invariant(format!(
-                    "sift: query node kind {kind} has no term matcher"
-                )));
+                return Err(SiftError::invariant(format!("sift: query node kind {kind} has no term matcher")));
             }
         }
         let skips = kind == SQ_FUZZY;
@@ -860,13 +770,7 @@ impl TermMatcherState {
             if lo.is_empty() {
                 lit.push(b' ');
             }
-            return Ok(Self {
-                lo: lit,
-                hi,
-                field: fbyte,
-                skips,
-                skip_buf: [0; SIFT_MAX_TERM_BYTES + 1],
-            });
+            return Ok(Self { lo: lit, hi, field: fbyte, skips, skip_buf: [0; SIFT_MAX_TERM_BYTES + 1] });
         }
         let hi = if !lo.is_empty() {
             let mut hi_buf = vec![0u8; lo.len()];
@@ -880,13 +784,7 @@ impl TermMatcherState {
         if lo.is_empty() {
             lo.push(b' ');
         }
-        Ok(Self {
-            lo,
-            hi,
-            field: 0,
-            skips,
-            skip_buf: [0; SIFT_MAX_TERM_BYTES + 1],
-        })
+        Ok(Self { lo, hi, field: 0, skips, skip_buf: [0; SIFT_MAX_TERM_BYTES + 1] })
     }
 
     /// Strips optional field byte and rejects synthetic terms (`byte < b' '`).
@@ -899,11 +797,7 @@ impl TermMatcherState {
         } else {
             term
         };
-        if s.is_empty() || s[0] < b' ' {
-            None
-        } else {
-            Some(s)
-        }
+        if s.is_empty() || s[0] < b' ' { None } else { Some(s) }
     }
 
     /// Computes the skip target after `dead_prefix` bytes of the unprefixed term.

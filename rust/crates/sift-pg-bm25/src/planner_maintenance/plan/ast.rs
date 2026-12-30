@@ -7,18 +7,13 @@ use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
 /* ---- Normalized PG NodeTag discriminants ---- */
 /* ---- CustomScan / CustomPath private slot indices ---- */
-pub(crate) use crate::consts::{
-    SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED,
-};
+pub(crate) use crate::consts::{SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED};
 /* ---- PG OID / Strategy / Enum constants ---- */
-pub(crate) use crate::seg_abi::{
-    SIFT_AT_EQ, SIFT_AT_ISNULL, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_AT_NOTNULL,
-};
+pub(crate) use crate::seg_abi::{SIFT_AT_EQ, SIFT_AT_ISNULL, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_AT_NOTNULL};
 pub(crate) use host::{catalog as catalog_oids, settings as planner_globals};
 pub(crate) use host::{idx_info, index_clause_info, node_info as node_inspect, root_info};
 pub(crate) use host::{
-    list_int_at, list_iter, list_len, list_oid_first, list_pair, list_ptr_at, list_set_nth,
-    list_set_nth_int,
+    list_int_at, list_iter, list_len, list_oid_first, list_pair, list_ptr_at, list_set_nth, list_set_nth_int,
 };
 pub(crate) use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, OIDOID, TEXTOID};
 pub(crate) use sift_pg_base::abi::consts::BTEQUAL_STRAT;
@@ -47,27 +42,19 @@ pg_function!(safe make_float8_const(v: f64) -> *mut sift_abi::PgNode =>
 #[inline]
 pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(host::make_set(
-        if set.is_empty() {
-            ptr::null_mut()
-        } else {
-            crate::host::ffi_input(set.as_ptr())
-        },
+        if set.is_empty() { ptr::null_mut() } else { crate::host::ffi_input(set.as_ptr()) },
         set.len() as i64,
     )?)
 }
 #[inline]
-pub(crate) fn strip_relabel(
-    node: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn strip_relabel(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
     pg_try(|| unsafe { crate::bm25::sift_strip_relabel(node) })
 }
 #[inline]
-pub(crate) fn strip_implicit(
-    node: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn strip_implicit(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if node.is_null() {
         return Ok(ptr::null_mut());
     }

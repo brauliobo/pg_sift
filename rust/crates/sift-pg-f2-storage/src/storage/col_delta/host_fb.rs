@@ -2,10 +2,9 @@ use crate::f2::manifest::col_delta::sift_col_delta_decode_col;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartSpec};
 use crate::f2::storage::col_delta::{
-    CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg,
-    sift_cd_pg_col_info, sift_cd_pg_host_load_info_try, sift_cd_pg_part_spec_clone_try,
-    sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
-    sift_cd_pg_vis_filter,
+    CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg, sift_cd_pg_col_info,
+    sift_cd_pg_host_load_info_try, sift_cd_pg_part_spec_clone_try, sift_cd_pg_restore_close_try,
+    sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try, sift_cd_pg_vis_filter,
 };
 use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::l0::ops::CStageBy;
@@ -26,10 +25,7 @@ pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
 ) -> u16 {
     unsafe { sift_cd_pg_vis_filter(vis_ctx, tidx, tids, nrows, sel_mask) }
 }
-pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(
-    _store: *const CSiftF2Store,
-    meta: *const CMetaCommon,
-) -> bool {
+pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(_store: *const CSiftF2Store, meta: *const CMetaCommon) -> bool {
     unsafe { ((*meta).compat_flags & CD_COMPAT_NATIVE_MVCC) == 0 }
 }
 fn copy_in_cx(cx: *mut HostMemCtx, src: *const u8, len: usize) -> Result<*mut u8, SiftError> {
@@ -44,11 +40,7 @@ fn copy_in_cx(cx: *mut HostMemCtx, src: *const u8, len: usize) -> Result<*mut u8
 }
 fn dup_cstr_in_cx(cx: *mut HostMemCtx, src: *const c_char) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let bytes = if src.is_null() {
-            b"".as_slice()
-        } else {
-            CStr::from_ptr(src).to_bytes()
-        };
+        let bytes = if src.is_null() { b"".as_slice() } else { CStr::from_ptr(src).to_bytes() };
         let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
         sift_pg_base::guard::write_slice(dst, bytes.as_ref());
         Ok(dst.cast::<c_char>())
@@ -60,18 +52,9 @@ unsafe fn host_load_options_impl(
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mut r_raw, mut f_raw, mut skip_s, mut tslice_s) =
-            (ptr::null(), ptr::null(), ptr::null(), ptr::null());
+        let (mut r_raw, mut f_raw, mut skip_s, mut tslice_s) = (ptr::null(), ptr::null(), ptr::null(), ptr::null());
         let mut track = false;
-        sift_cd_pg_host_load_info_try(
-            rel,
-            cx,
-            &mut r_raw,
-            &mut f_raw,
-            &mut skip_s,
-            &mut tslice_s,
-            &mut track,
-        )?;
+        sift_cd_pg_host_load_info_try(rel, cx, &mut r_raw, &mut f_raw, &mut skip_s, &mut tslice_s, &mut track)?;
         let mut schema = ptr::null();
         sift_cd_pg_col_info(
             ptr::null_mut(),
@@ -109,10 +92,8 @@ unsafe fn host_load_options_impl(
         st_ref.epoch_kind = f.epoch_kind;
         st_ref.epoch_mult = f.epoch_mult;
         let natts = st_ref.natts.max(0) as usize;
-        let att_first =
-            pg_alloc_in(cx, (natts + 1) * core::mem::size_of::<c_int>(), false)?.cast::<c_int>();
-        let leaf_attno =
-            pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<i16>(), false)?.cast::<i16>();
+        let att_first = pg_alloc_in(cx, (natts + 1) * core::mem::size_of::<c_int>(), false)?.cast::<c_int>();
+        let leaf_attno = pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<i16>(), false)?.cast::<i16>();
         for a in 0..=natts {
             *att_first.add(a) = -1;
         }
@@ -136,13 +117,11 @@ unsafe fn host_load_options_impl(
         }
         st_ref.att_first = att_first;
         st_ref.leaf_attno = leaf_attno;
-        st_ref.key_leaf =
-            copy_in_cx(cx, f.key_leaf.cast(), nc * core::mem::size_of::<bool>())?.cast();
+        st_ref.key_leaf = copy_in_cx(cx, f.key_leaf.cast(), nc * core::mem::size_of::<bool>())?.cast();
         st_ref.key_len = copy_in_cx(cx, f.key_len.cast(), nc * core::mem::size_of::<u16>())?.cast();
-        st_ref.key_attno =
-            copy_in_cx(cx, f.key_attno.cast(), nc * core::mem::size_of::<i16>())?.cast();
-        let key_name = pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<*const c_char>(), true)?
-            .cast::<*const c_char>();
+        st_ref.key_attno = copy_in_cx(cx, f.key_attno.cast(), nc * core::mem::size_of::<i16>())?.cast();
+        let key_name =
+            pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<*const c_char>(), true)?.cast::<*const c_char>();
         for (i, &kptr) in sift_pg_base::guard::opt_slice(f.key, nc).iter().enumerate() {
             if !kptr.is_null() {
                 let klen = (*f.key_len.add(i)) as usize;
@@ -160,41 +139,18 @@ unsafe fn host_load_options_impl(
         st_ref.spec.hints = st_ref.hints;
         st_ref.spec.scales = st_ref.scales;
         st_ref.spec.sort_cols = st_ref.key_cols.as_mut_ptr();
-        st_ref.spec.key_leaf = if st_ref.has_keys {
-            st_ref.key_leaf
-        } else {
-            ptr::null_mut()
-        };
-        st_ref.spec.parent = if st_ref.has_groups {
-            st_ref.parent
-        } else {
-            ptr::null_mut()
-        };
+        st_ref.spec.key_leaf = if st_ref.has_keys { st_ref.key_leaf } else { ptr::null_mut() };
+        st_ref.spec.parent = if st_ref.has_groups { st_ref.parent } else { ptr::null_mut() };
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_cd_host_load_options(
-    rel: *mut HostRel,
-    s: *mut CSiftF2Store,
-    cx: *mut HostMemCtx,
-) {
+pub unsafe extern "C" fn sift_rs_cd_host_load_options(rel: *mut HostRel, s: *mut CSiftF2Store, cx: *mut HostMemCtx) {
     run_pg(rel, || unsafe { host_load_options_impl(rel, s, cx) });
 }
-pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(
-    rel: *mut HostRel,
-    _store: *const CSiftF2Store,
-) {
+pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(rel: *mut HostRel, _store: *const CSiftF2Store) {
     let mut shred = ptr::null_mut();
     unsafe {
-        sift_cd_pg_col_info(
-            rel,
-            ptr::null(),
-            0,
-            &mut shred,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        sift_cd_pg_col_info(rel, ptr::null(), 0, &mut shred, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         sift_col_shred_reset_keys(shred.cast());
     }
 }
@@ -208,19 +164,14 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
         if s.is_null() || key.is_null() || len < 0 {
             return -1;
         }
-        let (st, want) = (
-            &*s,
-            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize),
-        );
+        let (st, want) = (&*s, sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize));
         for c in 0..st.ncols.max(0) as usize {
             if *st.key_leaf.add(c)
                 && (*st.key_attno.add(c) as c_int) == attno
                 && (*st.key_len.add(c) as usize) == want.len()
             {
                 let kp = *st.key_name.add(c);
-                if !kp.is_null()
-                    && sift_pg_base::guard::opt_slice(kp.cast::<u8>(), want.len()) == want
-                {
+                if !kp.is_null() && sift_pg_base::guard::opt_slice(kp.cast::<u8>(), want.len()) == want {
                     return c as c_int;
                 }
             }
@@ -243,9 +194,7 @@ unsafe fn record_new_tid(rec: *const u8) -> Result<u64, SiftError> {
                 return Ok(patch.val_bits);
             }
         }
-        Err(SiftError::invariant(
-            "staged column delta record missing TID remap",
-        ))
+        Err(SiftError::invariant("staged column delta record missing TID remap"))
     }
 }
 struct RestoreGuard {
@@ -292,33 +241,16 @@ unsafe fn restore_rows_impl(
                 let h = ptr::read_unaligned(it.rec.cast::<SiftColDeltaEntryHdr>());
                 let old_tid = ((h.tid_blk as u64) << 16) | (h.tid_off as u64);
                 let new_tid = record_new_tid(it.rec)?;
-                let by = CStageBy {
-                    xid: h.xmin,
-                    cid: h.cid,
-                    sub: it.subxid,
-                    ..Default::default()
-                };
+                let by = CStageBy { xid: h.xmin, cid: h.cid, sub: it.subxid, ..Default::default() };
                 (new_tid, old_tid, by)
             };
-            sift_pg_base::host_result!(sift_cd_pg_restore_step_try(
-                guard.rc,
-                st,
-                new_tid,
-                old_tid,
-                !cd.is_null(),
-                by
-            ))?;
+            sift_pg_base::host_result!(sift_cd_pg_restore_step_try(guard.rc, st, new_tid, old_tid, !cd.is_null(), by))?;
         }
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_cdi_restore_updates(
-    index: *mut HostRel,
-    st: *mut HostTransactionStage,
-) {
-    run_pg(index, || unsafe {
-        restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0)
-    });
+pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut HostRel, st: *mut HostTransactionStage) {
+    run_pg(index, || unsafe { restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0) });
 }
 pub unsafe fn sift_cdi_fallback(
     index: *mut HostRel,
@@ -330,15 +262,7 @@ pub unsafe fn sift_cdi_fallback(
     run_pg(index, || {
         let mut f_ptr = ptr::null();
         unsafe {
-            sift_cd_pg_col_info(
-                index,
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut f_ptr,
-                ptr::null_mut(),
-            );
+            sift_cd_pg_col_info(index, ptr::null(), 0, ptr::null_mut(), ptr::null_mut(), &mut f_ptr, ptr::null_mut());
             let mut st_ptr = ptr::null_mut();
             sift_pg_base::host_result!(sift_r3_stage_get(
                 index,

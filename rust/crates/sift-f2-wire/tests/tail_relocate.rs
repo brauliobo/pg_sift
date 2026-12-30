@@ -1,8 +1,6 @@
 #![forbid(unsafe_code)]
 
-use sift_f2_wire::tail_pass::relocate::{
-    self, Cursor, Holders, Host, Item, PiecesMove, Policy, Rewrite,
-};
+use sift_f2_wire::tail_pass::relocate::{self, Cursor, Holders, Host, Item, PiecesMove, Policy, Rewrite};
 use sift_f2_wire::tail_plan::{Extent, Part, Pick, Span};
 
 /// One part of 100 blocks ending a 1000-block file that has 600 free blocks.
@@ -17,21 +15,11 @@ struct Fake {
 
 impl Fake {
     fn new(stream: &'static [Extent], generation: u64) -> Self {
-        Self {
-            hw: 1000,
-            free: 600,
-            stream: stream.to_vec(),
-            generation,
-            log: Vec::new(),
-            open: 0,
-        }
+        Self { hw: 1000, free: 600, stream: stream.to_vec(), generation, log: Vec::new(), open: 0 }
     }
 }
 
-const ONE: &[Extent] = &[Extent {
-    start: 900,
-    nblocks: 100,
-}];
+const ONE: &[Extent] = &[Extent { start: 900, nblocks: 100 }];
 
 impl<'t> Host<'t> for Fake {
     type Error = ();
@@ -113,21 +101,9 @@ impl<'t> Host<'t> for Fake {
         let stream: &'static [Extent] = self.stream.clone().leak();
         Ok(Holders {
             high_water: self.hw,
-            span: vec![Span {
-                kind: 0,
-                lo: 900,
-                hi: if holds { 1000 } else { 0 },
-                blocks: 100,
-            }],
-            part: vec![Part {
-                stream: if holds { stream } else { &[] },
-                ..Part::default()
-            }],
-            item: vec![Item {
-                generation: self.generation,
-                level: 1,
-                packed: false,
-            }],
+            span: vec![Span { kind: 0, lo: 900, hi: if holds { 1000 } else { 0 }, blocks: 100 }],
+            part: vec![Part { stream: if holds { stream } else { &[] }, ..Part::default() }],
+            item: vec![Item { generation: self.generation, level: 1, packed: false }],
             slab_pins: false,
             complete: true,
         })
@@ -145,10 +121,7 @@ impl<'t> Host<'t> for Fake {
         self.log.push(format!("rewrite {at}"));
         self.hw = 500;
         self.free = 0;
-        Ok(Rewrite {
-            moved: true,
-            rewritten: true,
-        })
+        Ok(Rewrite { moved: true, rewritten: true })
     }
     fn refresh_scopes(&mut self) -> Result<(), ()> {
         self.log.push("scopes".into());
@@ -158,17 +131,13 @@ impl<'t> Host<'t> for Fake {
 
 fn relocate_once(mut host: Fake, policy: Policy) -> Vec<String> {
     let mut lock_skipped = false;
-    relocate::relocate(&mut host, policy, &mut Cursor::default(), &mut lock_skipped)
-        .expect("the fake never fails");
+    relocate::relocate(&mut host, policy, &mut Cursor::default(), &mut lock_skipped).expect("the fake never fails");
     assert_eq!(host.open, 0, "every pass and run is closed");
     host.log
 }
 
 fn moves(log: &[String]) -> Vec<&str> {
-    log.iter()
-        .filter(|l| !l.starts_with("shrink"))
-        .map(String::as_str)
-        .collect()
+    log.iter().filter(|l| !l.starts_with("shrink")).map(String::as_str).collect()
 }
 
 #[test]
@@ -219,15 +188,11 @@ impl LargeFile {
             let end = if i + 1 == nparts { hw } else { base + stride };
             let span_len = end - base;
             let rem_parts = (nparts - i) as u64;
-            let want = ((target_live - placed) / rem_parts)
-                .min(u64::from(span_len)) as u32;
+            let want = ((target_live - placed) / rem_parts).min(u64::from(span_len)) as u32;
             // Place live extent at the top of each part's slice so the last
             // part touches `hw` and trailing density matches overall density.
             let start = end - want;
-            parts.push(vec![Extent {
-                start,
-                nblocks: want,
-            }]);
+            parts.push(vec![Extent { start, nblocks: want }]);
             placed += u64::from(want);
         }
         Self {
@@ -250,10 +215,7 @@ impl LargeFile {
         Self {
             hw,
             live_blocks: u64::from(blocks),
-            parts: vec![vec![Extent {
-                start: hw - blocks,
-                nblocks: blocks,
-            }]],
+            parts: vec![vec![Extent { start: hw - blocks, nblocks: blocks }]],
             as_stream: false,
             step_active,
             standby_blocked: false,
@@ -326,13 +288,7 @@ impl<'t> Host<'t> for LargeFile {
         Ok(0)
     }
     fn tail_shrink(&mut self, _: bool) -> Result<(), ()> {
-        self.hw = self
-            .parts
-            .iter()
-            .flat_map(|exts| exts.iter())
-            .map(|e| e.start + e.nblocks)
-            .max()
-            .unwrap_or(0);
+        self.hw = self.parts.iter().flat_map(|exts| exts.iter()).map(|e| e.start + e.nblocks).max().unwrap_or(0);
         Ok(())
     }
     fn reclaim(&mut self) -> Result<(), ()> {
@@ -369,35 +325,12 @@ impl<'t> Host<'t> for LargeFile {
             let lo = exts.iter().map(|e| e.start).min().unwrap_or(0);
             let hi = exts.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
             let blocks: u64 = exts.iter().map(|e| u64::from(e.nblocks)).sum();
-            let leaked: &'static [Extent] = if self.as_stream {
-                exts.clone().leak()
-            } else {
-                &[]
-            };
-            span.push(Span {
-                kind: 0,
-                lo,
-                hi,
-                blocks,
-            });
-            part.push(Part {
-                stream: leaked,
-                ..Part::default()
-            });
-            item.push(Item {
-                generation: (i + 1) as u64,
-                level: 1,
-                packed: false,
-            });
+            let leaked: &'static [Extent] = if self.as_stream { exts.clone().leak() } else { &[] };
+            span.push(Span { kind: 0, lo, hi, blocks });
+            part.push(Part { stream: leaked, ..Part::default() });
+            item.push(Item { generation: (i + 1) as u64, level: 1, packed: false });
         }
-        Ok(Holders {
-            high_water: self.hw,
-            span,
-            part,
-            item,
-            slab_pins: false,
-            complete: true,
-        })
+        Ok(Holders { high_water: self.hw, span, part, item, slab_pins: false, complete: true })
     }
     fn reset_move(&mut self) -> Result<(), ()> {
         Ok(())
@@ -411,10 +344,7 @@ impl<'t> Host<'t> for LargeFile {
                 next.push(*e);
             } else if e.start < cut {
                 let keep = cut - e.start;
-                next.push(Extent {
-                    start: e.start,
-                    nblocks: keep,
-                });
+                next.push(Extent { start: e.start, nblocks: keep });
                 moved_blocks += end - cut;
             } else {
                 moved_blocks += e.nblocks;
@@ -424,10 +354,7 @@ impl<'t> Host<'t> for LargeFile {
             return Ok(PiecesMove::Skipped);
         }
         // Relocate moved blocks into free space below `cut`.
-        next.push(Extent {
-            start: 0,
-            nblocks: moved_blocks,
-        });
+        next.push(Extent { start: 0, nblocks: moved_blocks });
         self.parts[at] = next;
         self.moves += 1;
         if self.block_after_move == Some(self.moves + self.rewrites) {
@@ -437,18 +364,12 @@ impl<'t> Host<'t> for LargeFile {
     }
     fn move_below(&mut self, at: usize, _: &Pick, _: bool) -> Result<Rewrite, ()> {
         let blocks: u32 = self.parts[at].iter().map(|e| e.nblocks).sum();
-        self.parts[at] = vec![Extent {
-            start: 0,
-            nblocks: blocks,
-        }];
+        self.parts[at] = vec![Extent { start: 0, nblocks: blocks }];
         self.rewrites += 1;
         if self.block_after_move == Some(self.moves + self.rewrites) {
             self.standby_blocked = true;
         }
-        Ok(Rewrite {
-            moved: true,
-            rewritten: true,
-        })
+        Ok(Rewrite { moved: true, rewritten: true })
     }
     fn refresh_scopes(&mut self) -> Result<(), ()> {
         Ok(())
@@ -461,13 +382,8 @@ fn large_file_shrinks_incrementally_past_move_blocks_vs_pieces_pct() {
     let reusable_start = 1_455_844;
     let mut host = LargeFile::new(hw_start, reusable_start, 200);
     let mut lock_skipped = false;
-    relocate::relocate(
-        &mut host,
-        Policy::default(),
-        &mut Cursor::default(),
-        &mut lock_skipped,
-    )
-    .expect("large file relocate never fails");
+    relocate::relocate(&mut host, Policy::default(), &mut Cursor::default(), &mut lock_skipped)
+        .expect("large file relocate never fails");
     assert_eq!(host.open, 0);
     assert!(
         host.hw < 2_000_000,
@@ -486,14 +402,12 @@ fn large_file_shrinks_incrementally_past_move_blocks_vs_pieces_pct() {
 fn foreground_relocate_moves_single_holder_larger_than_move_blocks() {
     let mut fg = LargeFile::single_oversized_holder(100_000, 12_000, false);
     let mut lock_skipped = false;
-    relocate::relocate(&mut fg, Policy::default(), &mut Cursor::default(), &mut lock_skipped)
-        .unwrap();
+    relocate::relocate(&mut fg, Policy::default(), &mut Cursor::default(), &mut lock_skipped).unwrap();
     assert_eq!(fg.rewrites, 1, "foreground must move oversized single holder");
     assert_eq!(fg.hw, 12_000);
 
     let mut bg = LargeFile::single_oversized_holder(100_000, 12_000, true);
-    relocate::relocate(&mut bg, Policy::default(), &mut Cursor::default(), &mut lock_skipped)
-        .unwrap();
+    relocate::relocate(&mut bg, Policy::default(), &mut Cursor::default(), &mut lock_skipped).unwrap();
     assert_eq!(bg.rewrites, 0, "background must respect MOVE_BLOCKS budget");
     assert_eq!(bg.hw, 100_000);
 }
@@ -506,13 +420,7 @@ fn foreground_relocate_waits_through_transient_standby_lag_and_finishes() {
         host.block_after_move = Some(1);
         host.wait_clears_lag = true;
         let mut lock_skipped = false;
-        let more = relocate::relocate(
-            &mut host,
-            Policy::default(),
-            &mut Cursor::default(),
-            &mut lock_skipped,
-        )
-        .unwrap();
+        let more = relocate::relocate(&mut host, Policy::default(), &mut Cursor::default(), &mut lock_skipped).unwrap();
         assert_eq!(host.open, 0);
         assert!(!more, "foreground pass must finish after transient lag clears (as_stream={as_stream})");
         assert_eq!(host.waits, 1, "expected one wait_standby_lag call (as_stream={as_stream})");
@@ -530,13 +438,7 @@ fn step_relocate_defers_cleanly_on_sustained_standby_lag() {
     host.step_active = true;
     host.standby_blocked = true;
     let mut lock_skipped = false;
-    let more = relocate::relocate(
-        &mut host,
-        Policy::default(),
-        &mut Cursor::default(),
-        &mut lock_skipped,
-    )
-    .unwrap();
+    let more = relocate::relocate(&mut host, Policy::default(), &mut Cursor::default(), &mut lock_skipped).unwrap();
     assert_eq!(host.open, 0);
     assert!(more, "step relocate must return Ok(true) (deferred) on sustained standby lag");
     assert_eq!(host.waits, 0, "step relocate must not sleep on standby lag");

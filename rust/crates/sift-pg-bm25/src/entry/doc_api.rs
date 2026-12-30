@@ -51,8 +51,7 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
             .take_while(|t| {
                 t.hash < khash
                     || (t.hash == khash && {
-                        let ts =
-                            sift_pg_base::guard::opt_slice(t.term.cast::<u8>(), usize::from(t.len));
+                        let ts = sift_pg_base::guard::opt_slice(t.term.cast::<u8>(), usize::from(t.len));
                         let cmp_len = ts.len().min(kslice.len());
                         ts[..cmp_len] < kslice[..cmp_len]
                     })

@@ -3,8 +3,8 @@ use crate::store::fl::{store_removable_rs, try_freelist_walk, try_store_free_sta
 use crate::store::host::{InspectRuntime, StoreCallback, StoreWal};
 use crate::store::ops::prelude::*;
 use crate::store::ops::{
-    CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr, meta_ptr,
-    try_lock_meta, try_meta_update,
+    CSiftDirChange, CSiftDirSnapshot, SIFT_META_OFF_FLAGS, SIFT_META_OFF_MAGIC, dir_ptr, meta_ptr, try_lock_meta,
+    try_meta_update,
 };
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
@@ -51,19 +51,12 @@ pub unsafe extern "C" fn sift_store_meta_flags(index: *mut sift_abi::HostRel) ->
                 return Ok(());
             }
             let b = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
-            *out = ptr::read_unaligned(
-                meta_ptr(buf_page_info(b.buf).page)
-                    .add(SIFT_META_OFF_FLAGS)
-                    .cast::<u32>(),
-            );
+            *out = ptr::read_unaligned(meta_ptr(buf_page_info(b.buf).page).add(SIFT_META_OFF_FLAGS).cast::<u32>());
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_store_meta_has_flag(
-    index: *mut sift_abi::HostRel,
-    flag: u32,
-) -> bool {
+pub unsafe extern "C" fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32) -> bool {
     unsafe {
         pg_result_out(index, false, |out| {
             if try_rel_nblocks(index)? == 0 {
@@ -129,9 +122,7 @@ pub unsafe extern "C" fn sift_freelist_walk(
                 } else {
                     exts.as_ptr().byte_sub(8).cast::<u8>().cast_mut()
                 };
-                Ok(pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit.cast_mut(), p1: fl_ptr, p2: arg)
-                    .try_run()?
-                    .b0)
+                Ok(pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit.cast_mut(), p1: fl_ptr, p2: arg).try_run()?.b0)
             })
         });
     }
@@ -167,9 +158,7 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
         libc_kill_self();
     } else {
         let msg = if msg_kind == 1 {
-            format!(
-                "sift test: fault {kind} after the pages of the chain of directory update {arg0}"
-            )
+            format!("sift test: fault {kind} after the pages of the chain of directory update {arg0}")
         } else {
             format!(
                 "sift test: fault {kind} {} directory update {arg0}",
@@ -194,19 +183,10 @@ pub(crate) fn libc_kill_self() {
 }
 #[cfg(feature = "testing")]
 pub(crate) fn f1c_test_fault_error(after: bool, updates: i32) {
-    let msg = format!(
-        "sift test: error {} directory update {updates}",
-        if after { "after" } else { "before" }
-    );
+    let msg = format!("sift test: error {} directory update {updates}", if after { "after" } else { "before" });
     unsafe {
         pg_global::result(|| {
-            try_raise_ereport(
-                PG_ELEVEL_ERROR,
-                crate::store::host::PG_ERRCODE_OPERATOR_INTERVENTION,
-                &msg,
-                None,
-                None,
-            )
+            try_raise_ereport(PG_ELEVEL_ERROR, crate::store::host::PG_ERRCODE_OPERATOR_INTERVENTION, &msg, None, None)
         });
     }
 }

@@ -73,13 +73,11 @@ fn quarantine_state() -> (bool, bool, u64) {
 sift_pg_base::pg_backend_local! {
     static PLAN_STATE: RefCell<PlanCacheState> = RefCell::new(PlanCacheState::default());
 }
-use sift_pg_col::am::predicate_values::{
-    sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
-};
+use sift_pg_col::am::predicate_values::{sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try};
 use sift_pg_col::am::relation_schema::{
     sift_r3_rel_build_with_try, sift_r3_rel_cache_snap_state, sift_r3_rel_create_cache_memo_try,
-    sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try,
-    sift_r3_rel_rekey_run_try, sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
+    sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try, sift_r3_rel_rekey_run_try,
+    sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
 };
 #[unsafe(no_mangle)]
 pub static am_leaf_plan: AtomicU64 = AtomicU64::new(0);
@@ -100,10 +98,8 @@ pub unsafe extern "C" fn sift_cschema_same_leaves(
         if ncols == 0 {
             return true;
         }
-        let (ocols, ccols) = (
-            sift_pg_base::guard::opt_slice(os.cols, ncols),
-            sift_pg_base::guard::opt_slice(cs.cols, ncols),
-        );
+        let (ocols, ccols) =
+            (sift_pg_base::guard::opt_slice(os.cols, ncols), sift_pg_base::guard::opt_slice(cs.cols, ncols));
         for i in 0..ncols {
             let a: &SiftColDef = &ocols[i];
             let b: &SiftColDef = &ccols[i];
@@ -122,11 +118,8 @@ pub unsafe extern "C" fn sift_cschema_same_leaves(
             }
             let (ap, bp) = (cstr_bytes(a.path), cstr_bytes(b.path));
             if ap != bp {
-                let name: &[u8] = if b.attno > 0 {
-                    cstr_bytes(sift_r3_rel_desc_attname(desc, c_int::from(b.attno)))
-                } else {
-                    b""
-                };
+                let name: &[u8] =
+                    if b.attno > 0 { cstr_bytes(sift_r3_rel_desc_attname(desc, c_int::from(b.attno))) } else { b"" };
                 if !bp.starts_with(name) {
                     return false;
                 }
@@ -227,16 +220,8 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
             let mut st = cell.borrow_mut();
             st.rel_cache_in_plan_used = false;
             st.cache_in_plan_used = false;
-            let dcx = if st.rel_cache_dirty {
-                st.rel_cache_cx
-            } else {
-                ptr::null_mut()
-            };
-            let ccx = if st.cache_dirty {
-                st.cache_cx
-            } else {
-                ptr::null_mut()
-            };
+            let dcx = if st.rel_cache_dirty { st.rel_cache_cx } else { ptr::null_mut() };
+            let ccx = if st.cache_dirty { st.cache_cx } else { ptr::null_mut() };
             (st.plan_memo, dcx, ccx)
         });
         if !cx.is_null() {
@@ -455,8 +440,7 @@ pub unsafe fn sift_rs_col_plan_rel(
             };
             let rel = sift_r3_rel_private_try(index, rcx)?;
             let (_local_quar_after, quar_after, quar_gen_after) = quarantine_state();
-            let index_quar_after =
-                quar_after && sift_pg_col::host::agg::sift_index_quarantined(index);
+            let index_quar_after = quar_after && sift_pg_col::host::agg::sift_index_quarantined(index);
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 if in_plan {
@@ -488,10 +472,7 @@ pub unsafe fn sift_rs_col_plan_rel(
                 st.plan_rels.clear();
                 st.plan_rels_epoch = plan;
             }
-            st.plan_rels
-                .get(&oid)
-                .filter(|e| e.inval == inval && e.cid == cid)
-                .map(|e| e.rel)
+            st.plan_rels.get(&oid).filter(|e| e.inval == inval && e.cid == cid).map(|e| e.rel)
         });
         if let Some(rel) = cached {
             *out_rel = rel.cast();
@@ -501,14 +482,7 @@ pub unsafe fn sift_rs_col_plan_rel(
         PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             if st.plan_rels_epoch == plan {
-                st.plan_rels.insert(
-                    oid,
-                    PlanRelEntry {
-                        inval,
-                        cid,
-                        rel: rel.cast_const().cast(),
-                    },
-                );
+                st.plan_rels.insert(oid, PlanRelEntry { inval, cid, rel: rel.cast_const().cast() });
             }
         });
         *out_rel = rel.cast_const();
@@ -517,6 +491,5 @@ pub unsafe fn sift_rs_col_plan_rel(
 }
 use crate::types::{sift_cpg_mcxt_current as sift_r3_rel_current_mcxt, sift_cpg_rel_oid};
 use sift_pg_base::pg::externs::{
-    sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try,
-    sift_host_pg_mcxt_reset as sift_r3_rel_reset_mcxt_try,
+    sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try, sift_host_pg_mcxt_reset as sift_r3_rel_reset_mcxt_try,
 };

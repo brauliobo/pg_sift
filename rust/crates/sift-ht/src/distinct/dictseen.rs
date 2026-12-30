@@ -44,11 +44,7 @@ impl<'a> DictSrc<'a> {
 
     #[inline]
     pub(crate) fn total_bytes(&self) -> usize {
-        self.offsets
-            .last()
-            .copied()
-            .map_or(0, |end| end as usize)
-            .min(self.bytes.len())
+        self.offsets.last().copied().map_or(0, |end| end as usize).min(self.bytes.len())
     }
 
     #[inline]
@@ -107,10 +103,7 @@ impl DictSeen {
 
     /// Creates a `DictSeen` with an exact cap (no minimum clamping, useful for tight budget tests).
     pub fn with_exact_cap(cap_bytes: usize) -> Self {
-        Self {
-            cap: cap_bytes.max(1),
-            ..Self::new(cap_bytes)
-        }
+        Self { cap: cap_bytes.max(1), ..Self::new(cap_bytes) }
     }
 
     #[inline]
@@ -140,11 +133,7 @@ impl DictSeen {
     }
 
     fn ht_grow(&mut self) {
-        let new_cap = if self.ht.is_empty() {
-            256
-        } else {
-            self.ht.len().saturating_mul(2)
-        };
+        let new_cap = if self.ht.is_empty() { 256 } else { self.ht.len().saturating_mul(2) };
         let mut next = vec![DictSlot::default(); new_cap];
         for &slot in &self.ht {
             if slot.hash == 0 {
@@ -198,10 +187,7 @@ impl DictSeen {
     }
 
     fn maybe_emit<F: FnMut(&[u8])>(&mut self, emit: &mut F) {
-        let used = self
-            .arena
-            .len()
-            .saturating_add(self.ht.len().saturating_mul(size_of::<DictSlot>()));
+        let used = self.arena.len().saturating_add(self.ht.len().saturating_mul(size_of::<DictSlot>()));
         if used > self.cap {
             self.seen_emit(emit);
         }
@@ -270,11 +256,7 @@ impl DictSeen {
         }
         let n_words = words_for(n_raw);
         for w in 0..n_words {
-            let tail_mask = if w + 1 == n_words {
-                last_word_mask(n_raw)
-            } else {
-                u64::MAX
-            };
+            let tail_mask = if w + 1 == n_words { last_word_mask(n_raw) } else { u64::MAX };
             let mut m = match valid {
                 Some(v) => (take[w] & v[w]) & tail_mask,
                 None => take[w] & tail_mask,
@@ -304,11 +286,7 @@ impl DictSeen {
     /// Folds the active part and returns `Some(exact_count)` if no strings ever spilled to `emit`.
     pub fn exact<F: FnMut(&[u8])>(&mut self, mut emit: F) -> Option<u64> {
         self.fold_part(&mut emit);
-        if self.emitted {
-            None
-        } else {
-            Some(self.ht_used as u64)
-        }
+        if self.emitted { None } else { Some(self.ht_used as u64) }
     }
 
     /// Folds the active part and emits every resident string once, emptying the set.

@@ -2,8 +2,7 @@ use super::{INVALID_BLOCK_NUMBER, corrupt_err};
 use crate::c::CAbiHost;
 use crate::f2::manifest::aux::sift_rs_tierdir_find;
 use crate::f2::manifest::mf::io::{
-    CSiftManifestEdit, MfChange, MfCreated, MfTree, sift_mf_pg_max_standby_delay,
-    write_image_inner, write_pages_inner,
+    CSiftManifestEdit, MfChange, MfCreated, MfTree, sift_mf_pg_max_standby_delay, write_image_inner, write_pages_inner,
 };
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::manifest::pg_io::sift_f2_pg_now_us;
@@ -11,12 +10,12 @@ use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
 use sift_f2_manifest::tierdir::{
-    TierDirPage, apply_tier_compat_flags, check_tier_refs, expire_tier_ref, format_tier_interior,
-    format_tier_leaf, merge_tier_leaf_ops, read_tier_page, tier_grace_us, tier_int_route,
+    TierDirPage, apply_tier_compat_flags, check_tier_refs, expire_tier_ref, format_tier_interior, format_tier_leaf,
+    merge_tier_leaf_ops, read_tier_page, tier_grace_us, tier_int_route,
 };
 use sift_f2_manifest::wire::{
-    SIFT_TIER_DELETE_PENDING, SIFT_TIER_OBJ_V2, SIFT_TIERDIR_CAP, SIFT_TIERDIR_INT_CAP,
-    SIFT_TIERDIR_TREE_HEIGHT, SiftColMetaPageData, SiftTierDirKey, SiftTierPartRef,
+    SIFT_TIER_DELETE_PENDING, SIFT_TIER_OBJ_V2, SIFT_TIERDIR_CAP, SIFT_TIERDIR_INT_CAP, SIFT_TIERDIR_TREE_HEIGHT,
+    SiftColMetaPageData, SiftTierDirKey, SiftTierPartRef,
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, RelHandle, SiftError};
@@ -43,10 +42,7 @@ pub(crate) fn apply_tier_inner(meta: &mut SiftColMetaPageData, ch: &MfChange) {
 }
 use self::tier_int_route as int_route;
 fn merge_leaf_ops(refs: &[SiftTierPartRef], ops: &[TierOp]) -> (Vec<SiftTierPartRef>, bool) {
-    let tuples: Vec<(u64, bool, SiftTierPartRef)> = ops
-        .iter()
-        .map(|o| (o.part_gen, o.is_drop, o.tref))
-        .collect();
+    let tuples: Vec<(u64, bool, SiftTierPartRef)> = ops.iter().map(|o| (o.part_gen, o.is_drop, o.tref)).collect();
     merge_tier_leaf_ops(refs, &tuples)
 }
 struct TierEditCtx<'a> {
@@ -89,15 +85,8 @@ impl TierEditCtx<'_> {
         parent: Option<&SiftTierDirKey>,
     ) -> Result<TierDirPage, SiftError> {
         let host = CAbiHost;
-        let page = read_tier_page(
-            &host,
-            self.rel_handle(),
-            BlockNo::new(blk),
-            expected_level,
-            max_gen,
-            is_root,
-            parent,
-        )?;
+        let page =
+            read_tier_page(&host, self.rel_handle(), BlockNo::new(blk), expected_level, max_gen, is_root, parent)?;
         self.t.state.pages_read += 1;
         Ok(page)
     }
@@ -105,13 +94,7 @@ impl TierEditCtx<'_> {
         &mut self,
         items: &[T],
         cap_per_page: usize,
-        mut format_page: impl FnMut(
-            &mut [u8; BLCKSZ],
-            u64,
-            u64,
-            &[T],
-            u32,
-        ) -> Result<SiftTierDirKey, SiftError>,
+        mut format_page: impl FnMut(&mut [u8; BLCKSZ], u64, u64, &[T], u32) -> Result<SiftTierDirKey, SiftError>,
     ) -> Result<Vec<SiftTierDirKey>, SiftError> {
         let n = items.len();
         let npages = n.div_ceil(cap_per_page);
@@ -120,63 +103,36 @@ impl TierEditCtx<'_> {
         let blks = self.alloc_blks(npages)?;
         let mut imgs = vec![0u8; npages * BLCKSZ];
         let mut keys = Vec::with_capacity(npages);
-        for (i, page_buf) in imgs
-            .as_chunks_mut::<BLCKSZ>()
-            .0
-            .iter_mut()
-            .enumerate()
-            .take(npages)
-        {
+        for (i, page_buf) in imgs.as_chunks_mut::<BLCKSZ>().0.iter_mut().enumerate().take(npages) {
             let from = i * per;
             let cnt = per.min(n - from);
-            keys.push(format_page(
-                page_buf,
-                pgen,
-                self.version,
-                &items[from..from + cnt],
-                blks[i],
-            )?);
+            keys.push(format_page(page_buf, pgen, self.version, &items[from..from + cnt], blks[i])?);
         }
         write_pages_inner(self.rel, &blks, &imgs)?;
         Ok(keys)
     }
-    fn write_leaf_pages(
-        &mut self,
-        refs: &[SiftTierPartRef],
-    ) -> Result<Vec<SiftTierDirKey>, SiftError> {
-        self.write_tier_pages(
-            refs,
-            SIFT_TIERDIR_CAP,
-            |page_buf, pgen, ver, slice_refs, blk| {
-                format_tier_leaf(page_buf, pgen, ver, slice_refs)?;
-                Ok(SiftTierDirKey {
-                    min_gen: slice_refs[0].part_gen,
-                    max_gen: slice_refs[slice_refs.len() - 1].part_gen,
-                    child_blk: blk,
-                    nrefs: slice_refs.len() as u32,
-                })
-            },
-        )
+    fn write_leaf_pages(&mut self, refs: &[SiftTierPartRef]) -> Result<Vec<SiftTierDirKey>, SiftError> {
+        self.write_tier_pages(refs, SIFT_TIERDIR_CAP, |page_buf, pgen, ver, slice_refs, blk| {
+            format_tier_leaf(page_buf, pgen, ver, slice_refs)?;
+            Ok(SiftTierDirKey {
+                min_gen: slice_refs[0].part_gen,
+                max_gen: slice_refs[slice_refs.len() - 1].part_gen,
+                child_blk: blk,
+                nrefs: slice_refs.len() as u32,
+            })
+        })
     }
-    fn write_int_pages(
-        &mut self,
-        level: u16,
-        children: &[SiftTierDirKey],
-    ) -> Result<Vec<SiftTierDirKey>, SiftError> {
-        self.write_tier_pages(
-            children,
-            SIFT_TIERDIR_INT_CAP,
-            |page_buf, pgen, ver, slice_kids, blk| {
-                format_tier_interior(page_buf, pgen, ver, level, slice_kids)?;
-                let sum: u32 = slice_kids.iter().map(|k| k.nrefs).sum();
-                Ok(SiftTierDirKey {
-                    min_gen: slice_kids[0].min_gen,
-                    max_gen: slice_kids[slice_kids.len() - 1].max_gen,
-                    child_blk: blk,
-                    nrefs: sum,
-                })
-            },
-        )
+    fn write_int_pages(&mut self, level: u16, children: &[SiftTierDirKey]) -> Result<Vec<SiftTierDirKey>, SiftError> {
+        self.write_tier_pages(children, SIFT_TIERDIR_INT_CAP, |page_buf, pgen, ver, slice_kids, blk| {
+            format_tier_interior(page_buf, pgen, ver, level, slice_kids)?;
+            let sum: u32 = slice_kids.iter().map(|k| k.nrefs).sum();
+            Ok(SiftTierDirKey {
+                min_gen: slice_kids[0].min_gen,
+                max_gen: slice_kids[slice_kids.len() - 1].max_gen,
+                child_blk: blk,
+                nrefs: sum,
+            })
+        })
     }
     unsafe fn edit_node(
         &mut self,
@@ -220,23 +176,14 @@ impl TierEditCtx<'_> {
                     let mut i = 0usize;
                     while i != nc {
                         let lo = oi;
-                        oi += ops[lo..]
-                            .iter()
-                            .take_while(|op| int_route(&keys, op.part_gen) == i)
-                            .count();
+                        oi += ops[lo..].iter().take_while(|op| int_route(&keys, op.part_gen) == i).count();
                         if lo == oi {
                             nk.push(keys[i]);
                         } else if level == 1
                             && i + 1 < nc
                             && (oi == ops.len() || int_route(&keys, ops[oi].part_gen) > i + 1)
                         {
-                            let lp = self.read_page(
-                                keys[i].child_blk,
-                                Some(0),
-                                tier_dir_gen,
-                                false,
-                                Some(&keys[i]),
-                            )?;
+                            let lp = self.read_page(keys[i].child_blk, Some(0), tier_dir_gen, false, Some(&keys[i]))?;
                             let TierDirPage::Leaf { refs: lrefs, .. } = lp else {
                                 return Err(corrupt_err("Expected leaf tier directory page."));
                             };
@@ -258,9 +205,7 @@ impl TierEditCtx<'_> {
                                         Some(&keys[i + 1]),
                                     )?;
                                     let TierDirPage::Leaf { refs: rrefs, .. } = rp else {
-                                        return Err(corrupt_err(
-                                            "Expected leaf tier directory page.",
-                                        ));
+                                        return Err(corrupt_err("Expected leaf tier directory page."));
                                     };
                                     merged.extend_from_slice(&rrefs);
                                     self.add_old(keys[i + 1].child_blk)?;
@@ -362,13 +307,9 @@ unsafe fn prepare_tier_ops(
                 meta.ntier_parts
             )));
         }
-        if meta.tier_dir_blk != INVALID_BLOCK_NUMBER
-            && (meta.ntier_parts == 0 || meta.ntier_parts > SIFT_TIER_MAX_REFS)
+        if meta.tier_dir_blk != INVALID_BLOCK_NUMBER && (meta.ntier_parts == 0 || meta.ntier_parts > SIFT_TIER_MAX_REFS)
         {
-            return Err(corrupt_err(format!(
-                "The metapage counts {} parts in object storage.",
-                meta.ntier_parts
-            )));
+            return Err(corrupt_err(format!("The metapage counts {} parts in object storage.", meta.ntier_parts)));
         }
         let nset = nset_in.max(0) as usize;
         let ndrop = ndrop_in.max(0) as usize;
@@ -388,11 +329,8 @@ unsafe fn prepare_tier_ops(
             }
             set.push(expire_tier_ref(&live, now, grace));
         }
-        let mut drops: Vec<u64> = if ndrop > 0 {
-            sift_pg_base::guard::opt_slice(drop_tier_gens, ndrop).to_vec()
-        } else {
-            Vec::new()
-        };
+        let mut drops: Vec<u64> =
+            if ndrop > 0 { sift_pg_base::guard::opt_slice(drop_tier_gens, ndrop).to_vec() } else { Vec::new() };
         let mut why: Option<&'static str> = None;
         if !drops.is_empty() {
             drops.sort_unstable();
@@ -423,45 +361,31 @@ unsafe fn prepare_tier_ops(
                 }
             }
         }
-        if why.is_none()
-            && u64::from(meta.ntier_parts) + (set.len() as u64) > u64::from(SIFT_TIER_MAX_REFS)
-        {
+        if why.is_none() && u64::from(meta.ntier_parts) + (set.len() as u64) > u64::from(SIFT_TIER_MAX_REFS) {
             let mut added = 0u64;
             for r in &set {
                 if !find_tier_one(rel, t, meta, r.part_gen, ptr::null_mut())? {
                     added += 1;
                 }
             }
-            if u64::from(meta.ntier_parts) - (drops.len() as u64) + added
-                > u64::from(SIFT_TIER_MAX_REFS)
-            {
+            if u64::from(meta.ntier_parts) - (drops.len() as u64) + added > u64::from(SIFT_TIER_MAX_REFS) {
                 why = Some("the directory would hold too many refs");
             }
         }
         if let Some(w) = why {
-            return Err(SiftError::invalid(format!(
-                "the edit of the tier directory is not valid: {w}"
-            )));
+            return Err(SiftError::invalid(format!("the edit of the tier directory is not valid: {w}")));
         }
         let mut ops = Vec::with_capacity(set.len() + drops.len());
         let (mut ds, mut ss) = (drops.as_slice(), set.as_slice());
         while !ds.is_empty() || !ss.is_empty() {
             if ss.is_empty() || (!ds.is_empty() && ds[0] < ss[0].part_gen) {
-                ops.push(TierOp {
-                    part_gen: ds[0],
-                    is_drop: true,
-                    tref: SiftTierPartRef::default(),
-                });
+                ops.push(TierOp { part_gen: ds[0], is_drop: true, tref: SiftTierPartRef::default() });
                 ds = &ds[1..];
             } else {
                 if !ds.is_empty() && ds[0] == ss[0].part_gen {
                     ds = &ds[1..];
                 }
-                ops.push(TierOp {
-                    part_gen: ss[0].part_gen,
-                    is_drop: false,
-                    tref: ss[0],
-                });
+                ops.push(TierOp { part_gen: ss[0].part_gen, is_drop: false, tref: ss[0] });
                 ss = &ss[1..];
             }
         }
@@ -482,16 +406,8 @@ pub(crate) fn build_tier_inner(
             return Ok(());
         }
         let meta = t.meta.clone();
-        let ops = prepare_tier_ops(
-            rel,
-            t,
-            &meta,
-            e.set_tier,
-            e.nset_tier,
-            e.drop_tier_gens,
-            e.ndrop_tier,
-            expire_gens,
-        )?;
+        let ops =
+            prepare_tier_ops(rel, t, &meta, e.set_tier, e.nset_tier, e.drop_tier_gens, e.ndrop_tier, expire_gens)?;
         let created_start = created.blks.len();
         let mut ctx = TierEditCtx {
             rel,
@@ -512,8 +428,7 @@ pub(crate) fn build_tier_inner(
                 top_level = 0;
                 changed = true;
             } else {
-                let (ks, lvl, chg) =
-                    ctx.edit_node(meta.tier_dir_blk, None, meta.tier_dir_gen, true, None, &ops)?;
+                let (ks, lvl, chg) = ctx.edit_node(meta.tier_dir_blk, None, meta.tier_dir_gen, true, None, &ops)?;
                 top = ks;
                 top_level = lvl;
                 changed = chg;
@@ -529,9 +444,7 @@ pub(crate) fn build_tier_inner(
             }
         }
         if changed {
-            let has_v2 = ops
-                .iter()
-                .any(|o| !o.is_drop && (o.tref.flags & SIFT_TIER_OBJ_V2) != 0);
+            let has_v2 = ops.iter().any(|o| !o.is_drop && (o.tref.flags & SIFT_TIER_OBJ_V2) != 0);
             let mut root_blk = INVALID_BLOCK_NUMBER;
             if !top.is_empty() {
                 root_blk = top[0].child_blk;
@@ -550,8 +463,7 @@ pub(crate) fn build_tier_inner(
                     top_level -= 1;
                 }
                 if !ctx.created.blks[ctx.created_start..].contains(&root_blk) {
-                    root_blk =
-                        ctx.restamp_promoted_root(root_blk, top_level, meta.tier_dir_gen, &top[0])?;
+                    root_blk = ctx.restamp_promoted_root(root_blk, top_level, meta.tier_dir_gen, &top[0])?;
                 }
             }
             let ntier_parts = if top.is_empty() { 0 } else { top[0].nrefs };

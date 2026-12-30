@@ -4,17 +4,17 @@
 use std::collections::BTreeSet;
 
 use crate::cte_plan::lateral::{
-    is_fromless_row, is_function_rows, is_joined_rows, is_one_row_shape, is_plain_rows,
-    is_raising_lookup_shape, mapping_subquery_shape_ok,
+    is_fromless_row, is_function_rows, is_joined_rows, is_one_row_shape, is_plain_rows, is_raising_lookup_shape,
+    mapping_subquery_shape_ok,
 };
 use crate::cte_plan::left_engine::run_rte_subquery;
 use crate::cte_plan::pg::{
-    CteRead, PgAstExt, PgAstHost, RF_LATERAL, RF_SEC_BARRIER, RK_CTE, RK_FUNCTION, RK_RELATION,
-    RK_SUBQUERY, TAG_CONST, TAG_FROM, TAG_FUNC, TAG_JOIN, TAG_REF, TAG_VAR,
+    CteRead, PgAstExt, PgAstHost, RF_LATERAL, RF_SEC_BARRIER, RK_CTE, RK_FUNCTION, RK_RELATION, RK_SUBQUERY, TAG_CONST,
+    TAG_FROM, TAG_FUNC, TAG_JOIN, TAG_REF, TAG_VAR,
 };
 use crate::cte_plan::{
-    JOIN_KIND_INNER, JOIN_KIND_LEFT, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_ROWMARKS, QF_SELECT,
-    QF_SETOP, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
+    JOIN_KIND_INNER, JOIN_KIND_LEFT, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS,
+    QF_TARGET_SRFS, QF_WINDOW,
 };
 
 /// Module-local extension ops for `lateral_inline.c` (`op >= 400`).
@@ -76,11 +76,7 @@ fn fromless_row<H: PgAstHost>(h: &mut H, rte: u64) -> Result<bool, H::Error> {
     }
     let s = ri[1];
     let sqi = h.qinfo(s)?;
-    let sjq = if sqi[2] != 0 {
-        h.ast().from_fields(sqi[2])?[1]
-    } else {
-        0
-    };
+    let sjq = if sqi[2] != 0 { h.ast().from_fields(sqi[2])?[1] } else { 0 };
     if !is_fromless_row(true, true, sqi[0], false) {
         return Ok(false);
     }
@@ -102,12 +98,7 @@ fn function_rows<H: PgAstHost>(h: &mut H, rte: u64) -> Result<bool, H::Error> {
     Ok(is_function_rows(false, true, sqi[0]))
 }
 
-fn table_rows<H: PgAstHost>(
-    h: &mut H,
-    q: u64,
-    mut n: u64,
-    items: &mut BTreeSet<i32>,
-) -> Result<bool, H::Error> {
+fn table_rows<H: PgAstHost>(h: &mut H, q: u64, mut n: u64, items: &mut BTreeSet<i32>) -> Result<bool, H::Error> {
     loop {
         let t = h.tag(n)?;
         if t == TAG_REF {
@@ -184,25 +175,11 @@ fn raising_inline_ok<H: PgAstHost>(
     if conflict {
         return Ok(false);
     }
-    Ok(h.ext(
-        LATC_RAISING_WALK,
-        q,
-        jrti as u64,
-        rti,
-        &[],
-        raising,
-        &mut [],
-    )?[0]
-        != 0)
+    Ok(h.ext(LATC_RAISING_WALK, q, jrti as u64, rti, &[], raising, &mut [])?[0] != 0)
 }
 
 /// Safe-Rust implementation of `sift_agg_lateral_raising_ok`.
-pub fn run_lateral_raising_ok<H: PgAstHost>(
-    h: &mut H,
-    q: u64,
-    rti: i32,
-    raising: &[i32],
-) -> Result<bool, H::Error> {
+pub fn run_lateral_raising_ok<H: PgAstHost>(h: &mut H, q: u64, rti: i32, raising: &[i32]) -> Result<bool, H::Error> {
     if raising.is_empty() {
         return Ok(true);
     }
@@ -298,15 +275,7 @@ fn inline_in<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bool, H::Error>
     if !raising_inline_ok(h, q, rti, jrti, &raising, node)? {
         return Ok(false);
     }
-    let _ = h.ext(
-        LATC_APPLY_INLINE,
-        q,
-        at,
-        rti,
-        &[node, ri[3], u64::from(is_fromless)],
-        &raising,
-        &mut [],
-    )?;
+    let _ = h.ext(LATC_APPLY_INLINE, q, at, rti, &[node, ri[3], u64::from(is_fromless)], &raising, &mut [])?;
     Ok(true)
 }
 
@@ -337,11 +306,7 @@ fn find_join_member<H: PgAstHost>(
     let node = slot_read(h, at)?;
     let t = h.tag(node)?;
     if t == TAG_REF {
-        return Ok(if h.ast().range_ref(node)? == rti {
-            at
-        } else {
-            0
-        });
+        return Ok(if h.ast().range_ref(node)? == rti { at } else { 0 });
     }
     if t != TAG_JOIN {
         return Ok(0);
@@ -416,11 +381,7 @@ fn reads_table_column<H: PgAstHost>(h: &mut H, stack: &[u64], v: u64) -> Result<
     reads_table_column(h, &sub_stack, expr)
 }
 
-fn elem_null_fails_on<H: PgAstHost>(
-    h: &mut H,
-    quals: u64,
-    elem_rti: i32,
-) -> Result<bool, H::Error> {
+fn elem_null_fails_on<H: PgAstHost>(h: &mut H, quals: u64, elem_rti: i32) -> Result<bool, H::Error> {
     if quals == 0 {
         return Ok(false);
     }
@@ -438,12 +399,7 @@ fn elem_null_fails_on<H: PgAstHost>(
     Ok(false)
 }
 
-fn expr_null_without_elem<H: PgAstHost>(
-    h: &mut H,
-    e: u64,
-    elem_rti: i32,
-    dim_rti: i32,
-) -> Result<bool, H::Error> {
+fn expr_null_without_elem<H: PgAstHost>(h: &mut H, e: u64, elem_rti: i32, dim_rti: i32) -> Result<bool, H::Error> {
     if h.tag(e)? == TAG_VAR {
         let vf = h.ast().var_fields(e)?;
         let vn = vf[0] as i32;
@@ -472,10 +428,7 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
     {
         return Ok(true);
     }
-    if (ojk != JOIN_KIND_INNER && ojk != JOIN_KIND_LEFT)
-        || !on_true(h, ojf[3])?
-        || h.tag(ojf[2])? != TAG_REF
-    {
+    if (ojk != JOIN_KIND_INNER && ojk != JOIN_KIND_LEFT) || !on_true(h, ojf[3])? || h.tag(ojf[2])? != TAG_REF {
         return Ok(false);
     }
     let rti = h.ast().range_ref(ojf[2])?;
@@ -524,15 +477,7 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
     let Some(doc) = doc_opt else {
         return Ok(false);
     };
-    let mc = h.ext(
-        LATC_MAPPING_CHECK,
-        q,
-        s,
-        rti,
-        &[dri[3], rtf, arg0],
-        &[],
-        &mut [],
-    )?;
+    let mc = h.ext(LATC_MAPPING_CHECK, q, s, rti, &[dri[3], rtf, arg0], &[], &mut [])?;
     if mc[0] == 0 {
         return Ok(false);
     }
@@ -557,15 +502,7 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
     if h.ext_u64(LATC_COLS_WHOLE, q, jrti as u64, rti)? != 0 {
         return Ok(false);
     }
-    let _ = h.ext(
-        LATC_APPLY_MAPPING,
-        q,
-        at,
-        rti,
-        &[outer, s, jrti as u64],
-        &[],
-        &mut [],
-    )?;
+    let _ = h.ext(LATC_APPLY_MAPPING, q, at, rti, &[outer, s, jrti as u64], &[], &mut [])?;
     Ok(true)
 }
 
@@ -612,12 +549,7 @@ pub fn run_inline_mappings<H: PgAstHost>(h: &mut H, q: u64) -> Result<bool, H::E
     walk_mappings(h, &mut stack, q)
 }
 
-fn only_dim_and_laterals<H: PgAstHost>(
-    h: &mut H,
-    q: u64,
-    n: u64,
-    dim_rti: i32,
-) -> Result<bool, H::Error> {
+fn only_dim_and_laterals<H: PgAstHost>(h: &mut H, q: u64, n: u64, dim_rti: i32) -> Result<bool, H::Error> {
     let t = h.tag(n)?;
     if t == TAG_REF {
         let rti = h.ast().range_ref(n)?;
@@ -633,10 +565,7 @@ fn only_dim_and_laterals<H: PgAstHost>(
         return Ok(false);
     }
     let jf = h.ast().join_fields(n)?;
-    Ok(
-        only_dim_and_laterals(h, q, jf[1], dim_rti)?
-            && only_dim_and_laterals(h, q, jf[2], dim_rti)?,
-    )
+    Ok(only_dim_and_laterals(h, q, jf[1], dim_rti)? && only_dim_and_laterals(h, q, jf[2], dim_rti)?)
 }
 
 fn dim_target_member<H: PgAstHost>(
@@ -657,8 +586,7 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
     let jk = jf[0] as u32;
     let (ls, rs) = join_child_slots(h, j)?;
     if (jk == JOIN_KIND_INNER || jk == JOIN_KIND_LEFT)
-        && (place_dimension_unnest(h, q, ls)?
-            || (jk == JOIN_KIND_INNER && place_dimension_unnest(h, q, rs)?))
+        && (place_dimension_unnest(h, q, ls)? || (jk == JOIN_KIND_INNER && place_dimension_unnest(h, q, rs)?))
     {
         return Ok(true);
     }
@@ -720,36 +648,20 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
         }
     }
     let cr_vec: Vec<i32> = crossed.into_iter().collect();
-    let _ = h.ext(
-        LATC_APPLY_PLACE_DIM,
-        q,
-        at,
-        urti,
-        &[j, member, arr],
-        &cr_vec,
-        &mut [],
-    )?;
+    let _ = h.ext(LATC_APPLY_PLACE_DIM, q, at, urti, &[j, member, arr], &cr_vec, &mut [])?;
     Ok(true)
 }
 
 /// Safe-Rust implementation of `sift_agg_place_dimension_unnests`.
 pub fn run_place_dimension_unnests<H: PgAstHost>(h: &mut H, q: u64) -> Result<bool, H::Error> {
     let qi = h.qinfo(q)?;
-    if (qi[0] & QF_SELECT) == 0
-        || (qi[0] & QF_ROWMARKS) != 0
-        || (qi[0] & (QF_HAS_AGGS | QF_GROUP)) == 0
-    {
+    if (qi[0] & QF_SELECT) == 0 || (qi[0] & QF_ROWMARKS) != 0 || (qi[0] & (QF_HAS_AGGS | QF_GROUP)) == 0 {
         return Ok(false);
     }
     repeat_from_slots(h, qi[2], |h, slot| place_dimension_unnest(h, q, slot))
 }
 
-fn drop_in<H: PgAstHost>(
-    h: &mut H,
-    q: u64,
-    jt: u64,
-    around: &BTreeSet<i32>,
-) -> Result<u64, H::Error> {
+fn drop_in<H: PgAstHost>(h: &mut H, q: u64, jt: u64, around: &BTreeSet<i32>) -> Result<u64, H::Error> {
     let t = h.tag(jt)?;
     if t == TAG_FROM {
         let fl = h.ast().from_fields(jt)?[0];

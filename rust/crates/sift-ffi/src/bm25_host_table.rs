@@ -193,8 +193,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_agg_window_finish_tlist: sift_pg_agg_plan::plan::node::misc::sift_agg_window_finish_tlist,
     #[cfg(feature = "host-pg")]
-    sift_uniq_persist_stats:
-        sift_pg_f2_storage::storage::l0::uniq::persist::sift_uniq_persist_stats,
+    sift_uniq_persist_stats: sift_pg_f2_storage::storage::l0::uniq::persist::sift_uniq_persist_stats,
     #[cfg(feature = "host-pg")]
     sift_cache_tick: sift_pg_runtime::crt::cachebudget_evict::sift_cache_tick,
     #[cfg(feature = "host-pg")]
@@ -218,8 +217,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_cache_create_context: sift_pg_runtime::crt::host::cache_prog::sift_cache_create_context,
     #[cfg(feature = "host-pg")]
-    sift_cache_create_context_in:
-        sift_pg_runtime::crt::host::cache_prog::sift_cache_create_context_in,
+    sift_cache_create_context_in: sift_pg_runtime::crt::host::cache_prog::sift_cache_create_context_in,
     #[cfg(feature = "host-pg")]
     sift_cache_free: sift_pg_runtime::crt::host::cache_prog::sift_cache_free,
     #[cfg(feature = "host-pg")]
@@ -241,13 +239,9 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_sw_begin: sift_pg_runtime::crt::host::io_stream::sift_sw_begin,
     #[cfg(feature = "host-pg")]
-    sift_sw_begin_emit: |a0, a1| unsafe {
-        sift_pg_runtime::crt::host::io_stream::sift_sw_begin_emit(a0, a1.cast())
-    },
+    sift_sw_begin_emit: |a0, a1| unsafe { sift_pg_runtime::crt::host::io_stream::sift_sw_begin_emit(a0, a1.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_sw_begin_spool: |a0| unsafe {
-        sift_pg_runtime::crt::host::io_stream::sift_sw_begin_spool(a0.cast())
-    },
+    sift_sw_begin_spool: |a0| unsafe { sift_pg_runtime::crt::host::io_stream::sift_sw_begin_spool(a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_sw_finish: sift_pg_runtime::crt::host::io_stream::sift_sw_finish,
     #[cfg(feature = "host-pg")]
@@ -277,11 +271,9 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_db_has_extension: sift_pg_runtime::crt::host::pg_syms::sift_db_has_extension,
     #[cfg(feature = "host-pg")]
-    sift_mem_allocset_create:
-        sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_create,
+    sift_mem_allocset_create: sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_create,
     #[cfg(feature = "host-pg")]
-    sift_subxact_must_rethrow:
-        sift_pg_runtime::crt::host::memory_transactions::sift_subxact_must_rethrow,
+    sift_subxact_must_rethrow: sift_pg_runtime::crt::host::memory_transactions::sift_subxact_must_rethrow,
     #[cfg(feature = "host-pg")]
     sift_subxact_rethrow: sift_pg_runtime::crt::host::memory_transactions::sift_subxact_rethrow,
     #[cfg(feature = "host-pg")]
@@ -290,12 +282,7 @@ static TABLE: Bm25Host = Bm25Host {
     },
     #[cfg(feature = "host-pg")]
     sift_facet_recheck_verify: |a0, a1, a2, a3| unsafe {
-        sift_pg_runtime::crt::host::sql_inspect::sift_facet_recheck_verify(
-            a0.cast(),
-            a1.cast(),
-            a2,
-            a3.cast(),
-        )
+        sift_pg_runtime::crt::host::sql_inspect::sift_facet_recheck_verify(a0.cast(), a1.cast(), a2, a3.cast())
     },
     #[cfg(feature = "host-pg")]
     sift_inspect_expect: sift_pg_runtime::crt::host::sql_inspect::sift_inspect_expect,

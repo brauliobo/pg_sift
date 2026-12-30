@@ -8,56 +8,46 @@ unsafe fn sift_derived_list_stamps_current(
     dlp: *const SiftDerivedListPart,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current(verdict.cast(), dlp, snap)
-    }
+    unsafe { crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current(verdict.cast(), dlp, snap) }
 }
 use super::super::contrib_cd::SiftPreaggCdDigestC;
-use super::super::derived_ledger_api::{
-    record_granule_span, sift_derived_granule_record, sift_derived_record,
-};
+use super::super::derived_ledger_api::{record_granule_span, sift_derived_granule_record, sift_derived_record};
 use super::super::distinct::SiftDictEnc;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::abi::{
-    CDerivedBase, CDv, CPart, CPreaggIndexSpec, CPreaggPartInput, CPreaggRange, CPreaggRangeSink,
-    DerivedRepackSet, apply_lookup_cert, part_repack_payloads, preagg_batch_target,
-    record_payload_base_granule, record_payload_range, record_payload_slot, record_range_contains,
-    record_range_end, record_range_slot, record_same_payload, repack_contains,
+    CDerivedBase, CDv, CPart, CPreaggIndexSpec, CPreaggPartInput, CPreaggRange, CPreaggRangeSink, DerivedRepackSet,
+    apply_lookup_cert, part_repack_payloads, preagg_batch_target, record_payload_base_granule, record_payload_range,
+    record_payload_slot, record_range_contains, record_range_end, record_range_slot, record_same_payload,
+    repack_contains,
 };
 use super::build_idx::{emit_carried_slice, range_clean_in_plan, write_cube};
 use super::build_read::{
-    sift_preagg_add_granule, sift_preagg_dv_diff_excluded, sift_preagg_index_dictionary,
-    sift_preagg_part_dicts, sift_preagg_physical_columns,
+    sift_preagg_add_granule, sift_preagg_dv_diff_excluded, sift_preagg_index_dictionary, sift_preagg_part_dicts,
+    sift_preagg_physical_columns,
 };
 use super::cd_stamp::{
-    cd_equal, sift_preagg_cd_begin, sift_preagg_cd_granule_digest, sift_preagg_cd_load_part,
-    sift_preagg_cd_part_dv, sift_preagg_cd_read, sift_preagg_cd_slot, sift_preagg_dicts_match,
-    sift_preagg_image_deletes_preserved, sift_preagg_rollup_partials,
+    cd_equal, sift_preagg_cd_begin, sift_preagg_cd_granule_digest, sift_preagg_cd_load_part, sift_preagg_cd_part_dv,
+    sift_preagg_cd_read, sift_preagg_cd_slot, sift_preagg_dicts_match, sift_preagg_image_deletes_preserved,
+    sift_preagg_rollup_partials,
 };
 use super::delta_merge::sift_preagg_plan_keeps_fact_lists;
 use super::engine_v2::{
-    sift_preagg_part_open, sift_preagg_part_open_section, sift_preagg_v2_copy_granule,
-    sift_preagg_v2_finish_ng, sift_preagg_v2_grow, sift_preagg_v2_remap_images,
+    sift_preagg_part_open, sift_preagg_part_open_section, sift_preagg_v2_copy_granule, sift_preagg_v2_finish_ng,
+    sift_preagg_v2_grow, sift_preagg_v2_remap_images,
 };
 use super::stream_img::{
-    sift_preagg_images_begin, sift_preagg_images_finish, sift_preagg_remap_prior_image_key,
-    sift_preagg_stream_begin, sift_preagg_stream_cube_elems, sift_preagg_stream_finish,
-    sift_preagg_stream_member_rows, sift_preagg_v2_begin,
+    sift_preagg_images_begin, sift_preagg_images_finish, sift_preagg_remap_prior_image_key, sift_preagg_stream_begin,
+    sift_preagg_stream_cube_elems, sift_preagg_stream_finish, sift_preagg_stream_member_rows, sift_preagg_v2_begin,
 };
 use super::{CPreaggPriorImageRemap, CPreaggSectionOpener};
-use crate::f2::consts::{
-    SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_PAG_BUDGET_SLACK,
-};
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_PAG_BUDGET_SLACK};
 use crate::f2::preagg::api::am::sift_part_open_desc;
 use crate::f2::preagg::api::build_cd::{sift_dv_read, sift_part_granule_dir};
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, sift_col_delta_part_map_free};
 use crate::f2::preagg::common::{
-    MemoryContextDelete, MemoryContextReset, sift_col_delta_part_map_free,
-};
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
-    SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
-    SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_LOOKUP_REFS,
+    SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
 };
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::part::derived_list_link_flags as sift_derived_list_link_flags;
@@ -66,19 +56,18 @@ use crate::host::sift_maint_step_lock_waiter;
 pub(crate) use crate::host::sift_part_view_section;
 use crate::host::{
     sift_col_delta_gran_map, sift_derived_list_abort, sift_derived_list_begin_on_view,
-    sift_derived_list_build_granule_current, sift_derived_list_copy_granule_remap,
-    sift_derived_list_finish, sift_derived_list_remap_granule, sift_derived_list_set_deps_out,
-    sift_derived_list_used, sift_dv_granule, sift_dv_granule_equal,
+    sift_derived_list_build_granule_current, sift_derived_list_copy_granule_remap, sift_derived_list_finish,
+    sift_derived_list_remap_granule, sift_derived_list_set_deps_out, sift_derived_list_used, sift_dv_granule,
+    sift_dv_granule_equal,
 };
 use crate::host::{
-    sift_deps_writer_close, sift_derived_list_matches_plan, sift_part_section,
-    sift_preagg_v2_cube_elems, sift_preagg_v2_member_rows, sift_preagg_v2_stage_granules,
+    sift_deps_writer_close, sift_derived_list_matches_plan, sift_part_section, sift_preagg_v2_cube_elems,
+    sift_preagg_v2_member_rows, sift_preagg_v2_stage_granules,
 };
 use crate::preagg::api::am::sift_preagg_packed_dv;
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::derived::budget::{
-    sift_derived_budget_hit, sift_derived_budget_yield, sift_derived_progress_copied,
-    sift_derived_progress_rows,
+    sift_derived_budget_hit, sift_derived_budget_yield, sift_derived_progress_copied, sift_derived_progress_rows,
 };
 use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::preagg::lookup::rdep::sift_derived_list_stale_slots;
@@ -142,10 +131,7 @@ unsafe fn open_packed_source(
     unsafe {
         let spec_ref = &*spec;
         let mut source = PackedPreaggSource::zero();
-        if old.is_null()
-            || (*old).link.derived_gen == 0
-            || ((*old).link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0
-        {
+        if old.is_null() || (*old).link.derived_gen == 0 || ((*old).link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
             return source;
         }
         #[cfg(feature = "testing")]
@@ -156,8 +142,7 @@ unsafe fn open_packed_source(
         if !sift_preagg_dicts_match(index, old, part.cast(), spec, local.cast(), dicts) {
             return source;
         }
-        if remap_local && !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0
-        {
+        if remap_local && !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 {
             let ncols = spec_ref.plan.ncols as usize;
             let pd = host_alloc_array::<*const SiftDictEnc>(ncols, true);
             source.prior_dicts = pd;
@@ -172,11 +157,7 @@ unsafe fn open_packed_source(
         source.part_ngranules = (*part).hdr.ngranules;
         source.batch_dv = ((*old).link.flags & SIFT_DERIVED_BATCH_DV) != 0;
         source.can_carry = source.batch_dv
-            || sift_part_section(
-                part.cast(),
-                sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16,
-            )
-            .is_null();
+            || sift_part_section(part.cast(), sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16).is_null();
         source.dv = if source.batch_dv {
             let base_g = record_payload_base_granule(&*old);
             sift_preagg_packed_dv(
@@ -221,8 +202,7 @@ unsafe fn open_packed_source(
             source.lookup = dlp;
             source.preagg = (*dlp).preagg.cast();
             let lv = build.lookup_view.cast::<CDerivedListBuildView>();
-            source.lookup_current =
-                sift_derived_list_stamps_current((*build.previous).verdict, dlp, (*lv).snapshot);
+            source.lookup_current = sift_derived_list_stamps_current((*build.previous).verdict, dlp, (*lv).snapshot);
             if !source.lookup_current {
                 source.lookup_stale = sift_derived_list_stale_slots(
                     (&spec_ref.lookup as *const super::abi::CListLookupSource).cast(),
@@ -251,13 +231,10 @@ unsafe fn open_packed_source(
         if source.preagg.is_null() {
             return PackedPreaggSource::zero();
         }
-        source.cd = (sift_preagg_cd_read(index, old, part.cast()))
-            .cast_const()
-            .cast();
+        source.cd = (sift_preagg_cd_read(index, old, part.cast())).cast_const().cast();
         let sec = sift_part_section(part.cast(), (*source.preagg).sec_tag);
-        source.section = sift_part_view_section(index, part.cast(), sec)
-            .cast::<c_char>()
-            .add((*source.preagg).sec_base as usize);
+        source.section =
+            sift_part_view_section(index, part.cast(), sec).cast::<c_char>().add((*source.preagg).sec_base as usize);
         source
     }
 }
@@ -291,17 +268,7 @@ unsafe fn ensure_prior_source(
         }
         MemoryContextReset(cache.cx);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cache.cx);
-        cache.src = open_packed_source(
-            index,
-            r,
-            spec,
-            &mut *(build),
-            local,
-            dicts,
-            remap_local,
-            dir,
-            prior_dv,
-        );
+        cache.src = open_packed_source(index, r, spec, &mut *(build), local, dicts, remap_local, dir, prior_dv);
         drop(_mcxt);
         cache.rec = *r;
         cache.valid = true;

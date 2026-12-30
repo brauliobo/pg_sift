@@ -6,10 +6,9 @@ pub use crate::plan::unnest::cursor::CSiftUnnestIn;
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_abi::col::SIFT_COLD_ASTEXT;
 pub use sift_pg_agg_abi::agg::{
-    CSiftAggCall, CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXCmp,
-    CSiftAggXDim, CSiftAggXElem, CSiftAggXTest, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_KEYS,
-    SIFT_AGG_RESID_COLS, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
-    SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
+    CSiftAggCall, CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXCmp, CSiftAggXDim, CSiftAggXElem,
+    CSiftAggXTest, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_KEYS, SIFT_AGG_RESID_COLS, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS,
+    SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 pub use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
 pub use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred};
@@ -22,22 +21,22 @@ pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 pub use sift_plan_ir::unnest_abi_consts::*;
 /* ---- Unnest / Sift constants (verified against C headers) ---- */
 pub use crate::abi::consts::{
-    SIFT_AGG_ELEM_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN,
-    SIFT_AGG_JVIRT_VATT, SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM,
+    SIFT_AGG_ELEM_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
+    SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM,
 };
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_INT as SIFT_AGG_BQ_RELID;
-pub use crate::plan::consts::{SIFT_AGG_ELEM_PRESENT, SIFT_AGG_JOINED_DIM, SIFT_AGG_PGX_RELID};
-pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_CASE, SIFT_AGG_ORD_LEAF, SIFT_AGG_XFLAG_VATT};
-pub use sift_plan_ir::abi_unnest_abi_types::{CSiftAggPathBound, CSiftTwoKeyPlan, CSiftUnArith, CSiftUnColumn, SIFT_AGG_XPARTS};
 pub use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
+pub use crate::plan::consts::{SIFT_AGG_ELEM_PRESENT, SIFT_AGG_JOINED_DIM, SIFT_AGG_PGX_RELID};
 pub use sift_abi::agg::UNNEST_BATCH_SIZE as SIFT_UN_BATCH;
+pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_CASE, SIFT_AGG_ORD_LEAF, SIFT_AGG_XFLAG_VATT};
 pub use sift_pg_agg_exec::vexpr::types::SIFT_VEXPR_MAX_REGS;
+pub use sift_plan_ir::abi_unnest_abi_types::{
+    CSiftAggPathBound, CSiftTwoKeyPlan, CSiftUnArith, CSiftUnColumn, SIFT_AGG_XPARTS,
+};
 pub const SIFT_UN_SLOTS: usize = SIFT_VEXPR_MAX_REGS + SIFT_AGG_XELEM_COLS;
 pub use crate::abi::consts::SAGG_E_ELEMS_TEXT;
 pub use crate::abi::consts::{AGG_REFUSE_COST, AGG_REFUSE_NONE, SPK_INT, SPK_STR, SPO_NOT_NULL};
-pub use crate::abi::consts::{
-    SAGG_E_RECORDSET, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_CSTAT_HAS_NDV,
-};
+pub use crate::abi::consts::{SAGG_E_RECORDSET, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_CSTAT_HAS_NDV};
 pub use crate::abi::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SVD_PG_EXPR};
 pub use crate::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub use crate::plan::consts::SAGG_E_OBJECT_KEYS;
@@ -46,15 +45,11 @@ pub use crate::plan::consts::SIFT_GATHER_NONE;
 pub use crate::plan::consts::SIFT_MUNIT_MONTH_ID as SIFT_MUNIT_MONTH;
 pub use crate::plan::consts::{AGG_REFUSE_WHERE, SPO_EQ};
 pub use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
-pub use crate::plan::consts::{
-    SAGG_E_UNNEST, SIFT_FUSED_MAX_ARMS_INT as SIFT_FUSED_MAX_ARMS, SIFT_OPEN_OPS,
-};
+pub use crate::plan::consts::{SAGG_E_UNNEST, SIFT_FUSED_MAX_ARMS_INT as SIFT_FUSED_MAX_ARMS, SIFT_OPEN_OPS};
 pub use sift_abi::agg::FACT_COUNT as STWO_AGG_FACT_COUNT;
 pub use sift_abi::agg::SAGG_V_RAW;
 pub use sift_abi::agg::SIFT_TWO_BIN_MAX_CLAUSES;
-pub use sift_abi::agg::{
-    ELEMENT_VALUE as SIFT_ELEM_KIND_VALUE, JSON_EXTRACT_RAISES as SAGG_JX_RAISES, SAGG_V_INT2,
-};
+pub use sift_abi::agg::{ELEMENT_VALUE as SIFT_ELEM_KIND_VALUE, JSON_EXTRACT_RAISES as SAGG_JX_RAISES, SAGG_V_INT2};
 pub use sift_abi::agg::{STWO_PRED_IS_NULL, STWO_PRED_NOT_NULL};
 pub use sift_f2_preagg::spec::SIFT_DATEBIN_MONTH;
 pub use sift_pg_agg_exec::two::abi::STWO_KEY_CONST;
@@ -64,52 +59,41 @@ pub use sift_planner::fusion_safety::SAGG_E_MEMBERS;
 /* ---- PostgreSQL OID / enum constants ---- */
 pub use crate::abi::consts::F_TEXTEQ;
 pub use crate::abi::consts::{
-    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
-    F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_JSONB_BUILD_OBJECT_ANY, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
+    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ,
+    F_JSONB_BUILD_OBJECT_ANY, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
 };
 pub use crate::abi::consts::{
-    PVC_INCLUDE_AGGREGATES, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS,
-    PVC_RECURSE_WINDOWFUNCS,
+    PVC_INCLUDE_AGGREGATES, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS,
 };
 pub use crate::plan::consts::DEFAULT_COLLATION_OID;
 pub use crate::plan::consts::F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT;
 pub use crate::plan::consts::LIMIT_OPTION_COUNT_INT as LIMIT_OPTION_COUNT;
-pub use crate::plan::consts::{
-    AND_EXPR_INT as AND_EXPR, IS_NOT_NULL, IS_NULL_INT as IS_NULL, OR_EXPR_INT as OR_EXPR,
-};
+pub use crate::plan::consts::{AND_EXPR_INT as AND_EXPR, IS_NOT_NULL, IS_NULL_INT as IS_NULL, OR_EXPR_INT as OR_EXPR};
 pub use crate::plan::consts::{ANY_SUBLINK, ARRAY_SUBLINK_INT as ARRAY_SUBLINK, EXISTS_SUBLINK};
 pub use crate::plan::consts::{BOOL_BTREE_FAM_OID, INTEGER_BTREE_FAM_OID, TEXT_BTREE_FAM_OID};
 pub use crate::plan::consts::{
-    CMD_SELECT_INT as CMD_SELECT, JOIN_INNER_INT as JOIN_INNER, JOIN_LEFT_INT as JOIN_LEFT,
-    JOIN_SEMI_INT as JOIN_SEMI, PARAM_EXEC_INT as PARAM_EXEC, PARAM_EXTERN_INT as PARAM_EXTERN,
-    RELKIND_MATVIEW_INT as RELKIND_MATVIEW,
-    RELKIND_PARTITIONED_TABLE_INT as RELKIND_PARTITIONED_TABLE,
-    RELKIND_RELATION_INT as RELKIND_RELATION, RELOPT_BASEREL_INT as RELOPT_BASEREL,
-    RELOPT_JOINREL_INT as RELOPT_JOINREL, RTE_CTE_INT as RTE_CTE, RTE_FUNCTION_INT as RTE_FUNCTION,
-    RTE_RELATION_INT as RTE_RELATION, RTE_SUBQUERY_INT as RTE_SUBQUERY,
+    CMD_SELECT_INT as CMD_SELECT, JOIN_INNER_INT as JOIN_INNER, JOIN_LEFT_INT as JOIN_LEFT, JOIN_SEMI_INT as JOIN_SEMI,
+    PARAM_EXEC_INT as PARAM_EXEC, PARAM_EXTERN_INT as PARAM_EXTERN, RELKIND_MATVIEW_INT as RELKIND_MATVIEW,
+    RELKIND_PARTITIONED_TABLE_INT as RELKIND_PARTITIONED_TABLE, RELKIND_RELATION_INT as RELKIND_RELATION,
+    RELOPT_BASEREL_INT as RELOPT_BASEREL, RELOPT_JOINREL_INT as RELOPT_JOINREL, RTE_CTE_INT as RTE_CTE,
+    RTE_FUNCTION_INT as RTE_FUNCTION, RTE_RELATION_INT as RTE_RELATION, RTE_SUBQUERY_INT as RTE_SUBQUERY,
 };
 pub use crate::plan::consts::{
-    F_COUNT_ANY, F_DATE_MII, F_DATE_PART_TEXT_DATE, F_DATE_PART_TEXT_TIMESTAMP,
-    F_DATE_PART_TEXT_TIMESTAMPTZ, F_DATE_PL_INTERVAL, F_DATE_PLI, F_FLOAT8_JSONB,
-    F_INTEGER_PL_DATE, F_INTERVAL_PL_DATE, F_JSONB_OBJECT_FIELD, F_JSONB_OBJECT_FIELD_TEXT,
-    F_JSONB_TYPEOF, F_NUMERIC_JSONB, F_UNNEST_ANYARRAY,
+    F_COUNT_ANY, F_DATE_MII, F_DATE_PART_TEXT_DATE, F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ,
+    F_DATE_PL_INTERVAL, F_DATE_PLI, F_FLOAT8_JSONB, F_INTEGER_PL_DATE, F_INTERVAL_PL_DATE, F_JSONB_OBJECT_FIELD,
+    F_JSONB_OBJECT_FIELD_TEXT, F_JSONB_TYPEOF, F_NUMERIC_JSONB, F_UNNEST_ANYARRAY,
 };
 pub use crate::plan::consts::{
-    F_EXTRACT_TEXT_DATE, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ, F_JSONB_CONTAINED,
-    F_JSONB_CONTAINS, F_JSONB_EQ, F_JSONB_EXISTS, F_JSONB_EXISTS_ALL, F_JSONB_EXISTS_ANY,
-    QTW_EXAMINE_RTES_BEFORE,
+    F_EXTRACT_TEXT_DATE, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ, F_JSONB_CONTAINED, F_JSONB_CONTAINS,
+    F_JSONB_EQ, F_JSONB_EXISTS, F_JSONB_EXISTS_ALL, F_JSONB_EXISTS_ANY, QTW_EXAMINE_RTES_BEFORE,
 };
 pub use crate::plan::consts::{
     F_JSONB_ARRAY_ELEMENTS_OID as F_JSONB_ARRAY_ELEMENTS,
-    F_JSONB_ARRAY_ELEMENTS_TEXT_OID as F_JSONB_ARRAY_ELEMENTS_TEXT,
-    F_JSONB_EACH_OID as F_JSONB_EACH, F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET,
+    F_JSONB_ARRAY_ELEMENTS_TEXT_OID as F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH_OID as F_JSONB_EACH,
+    F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET,
 };
-pub use crate::plan::consts::{
-    F_JSONB_EXTRACT_PATH_TEXT, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR,
-};
-pub use crate::plan::consts::{
-    INDEX_VAR_INT as INDEX_VAR, INNER_VAR_INT as INNER_VAR, OUTER_VAR_INT as OUTER_VAR,
-};
+pub use crate::plan::consts::{F_JSONB_EXTRACT_PATH_TEXT, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR};
+pub use crate::plan::consts::{INDEX_VAR_INT as INDEX_VAR, INNER_VAR_INT as INNER_VAR, OUTER_VAR_INT as OUTER_VAR};
 pub use crate::plan::consts::{IS_TRUE, NOT_EXPR};
 pub use sift_abi::pg::{WJB_BEGIN_OBJECT, WJB_END_OBJECT, WJB_VALUE};
 pub use sift_pg_col::common::{WJB_ELEM, WJB_KEY};
@@ -311,19 +295,11 @@ pub fn elem_ord_slot(e: &CSiftAggXElem) -> c_int {
 }
 #[inline]
 pub fn ext_stream(x: &CSiftAggExt, s: c_int) -> &CSiftAggXElem {
-    if s == 0 {
-        &x.elem
-    } else {
-        &x.streams[(s - 1) as usize]
-    }
+    if s == 0 { &x.elem } else { &x.streams[(s - 1) as usize] }
 }
 #[inline]
 pub fn ext_stream_mut(x: &mut CSiftAggExt, s: c_int) -> &mut CSiftAggXElem {
-    if s == 0 {
-        &mut x.elem
-    } else {
-        &mut x.streams[(s - 1) as usize]
-    }
+    if s == 0 { &mut x.elem } else { &mut x.streams[(s - 1) as usize] }
 }
 #[inline]
 pub fn spec_fvec(spec: &CSiftAggSpec) -> c_int {
@@ -376,12 +352,7 @@ pub fn sift_vec_dense(data: *mut u8, valid: *mut u64, len: u16, ty: u32) -> CSif
 }
 #[inline]
 pub fn pgexpr_item_zero() -> CSiftAggPgItem {
-    CSiftAggPgItem {
-        expr: core::ptr::null_mut(),
-        restype: 0,
-        nin: 0,
-        col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
-    }
+    CSiftAggPgItem { expr: core::ptr::null_mut(), restype: 0, nin: 0, col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS] }
 }
 #[inline]
 pub fn batch_sel_zero(n_raw: u16) -> CSiftBatchSel {

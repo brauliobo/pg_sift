@@ -3,21 +3,18 @@ use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::stage_abi::{
-    BLCKSZ, CF2Stage, CStageClaims, CStageHead, CStageNode, CStagePosition, CStageSlice,
-    CStageSliceIter, CStageWorkerSlot, INDEX_MAX_KEYS, SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS,
-    SIFT_STAGE_DIRECT_BUCKETS, STAT_EVICTIONS, STAT_VAL_TEMP_BYTES, sift_r3_st_buffile_close_slot,
-    sift_r3_st_buffile_create_fileset_try, sift_r3_st_buffile_delete_fileset_try,
-    sift_r3_st_buffile_export_close_try, sift_r3_st_buffile_open_fileset_try,
-    sift_r3_st_dsa_alloc_no_oom_try, sift_r3_st_dsa_alloc0_try, sift_r3_st_epoch_cut_splits,
-    sift_r3_st_epoch_of_row, sift_r3_st_index_nkeys, sift_r3_st_mem_maint_kb, sift_r3_st_p1_free,
-    sift_r3_st_phase_visit, sift_r3_st_progress_build_mem, sift_r3_st_rel_cut,
-    sift_r3_st_rowbuf_at_cap, sift_r3_st_rowbuf_sort_perm_try, sift_r3_st_shared_codecs_free,
-    sift_r3_st_stats_add, sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill,
+    BLCKSZ, CF2Stage, CStageClaims, CStageHead, CStageNode, CStagePosition, CStageSlice, CStageSliceIter,
+    CStageWorkerSlot, INDEX_MAX_KEYS, SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS, SIFT_STAGE_DIRECT_BUCKETS,
+    STAT_EVICTIONS, STAT_VAL_TEMP_BYTES, sift_r3_st_buffile_close_slot, sift_r3_st_buffile_create_fileset_try,
+    sift_r3_st_buffile_delete_fileset_try, sift_r3_st_buffile_export_close_try, sift_r3_st_buffile_open_fileset_try,
+    sift_r3_st_dsa_alloc_no_oom_try, sift_r3_st_dsa_alloc0_try, sift_r3_st_epoch_cut_splits, sift_r3_st_epoch_of_row,
+    sift_r3_st_index_nkeys, sift_r3_st_mem_maint_kb, sift_r3_st_p1_free, sift_r3_st_phase_visit,
+    sift_r3_st_progress_build_mem, sift_r3_st_rel_cut, sift_r3_st_rowbuf_at_cap, sift_r3_st_rowbuf_sort_perm_try,
+    sift_r3_st_shared_codecs_free, sift_r3_st_stats_add, sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill,
     sift_r3_st_stats_first_claim, sift_r3_st_stats_set_cur, sift_r3_st_temp_file_limit,
-    sift_r3_st_unique_order_matches_try, sift_r3_stage_append_slice_perm,
-    sift_r3_stage_buffile_tell, sift_r3_stage_del_hash_build, sift_r3_stage_progress_spill,
-    sift_stage_del_hash_find, sift_stage_find_split_perm, spec_int_keys, stage_cut_epoch_kind,
-    stage_rowbuf_used, stage_set_cut_epoch_kind,
+    sift_r3_st_unique_order_matches_try, sift_r3_stage_append_slice_perm, sift_r3_stage_buffile_tell,
+    sift_r3_stage_del_hash_build, sift_r3_stage_progress_spill, sift_stage_del_hash_find, sift_stage_find_split_perm,
+    spec_int_keys, stage_cut_epoch_kind, stage_rowbuf_used, stage_set_cut_epoch_kind,
 };
 use crate::f2::storage::build::core::stage_cursor::stage_chunk_scratch_impl;
 use crate::f2::storage::build::core::{
@@ -48,16 +45,11 @@ fn work_cap_mode(budget: usize, direct_spill: bool) -> usize {
 }
 pub fn stage_pool_cap_impl(budget: usize) -> usize {
     let work = work_cap_mode(budget, false);
-    if budget > work {
-        budget - work
-    } else {
-        budget / 2
-    }
+    if budget > work { budget - work } else { budget / 2 }
 }
 pub fn stage_direct_spill_impl(est_comp_bytes: f64, pool_cap: usize) -> bool {
     let tfl = sift_r3_st_temp_file_limit();
-    est_comp_bytes > (pool_cap as f64) * 0.8
-        && (tfl < 0 || est_comp_bytes * 1.25 <= (tfl as f64) * 1024.0)
+    est_comp_bytes > (pool_cap as f64) * 0.8 && (tfl < 0 || est_comp_bytes * 1.25 <= (tfl as f64) * 1024.0)
 }
 pub fn format_bucket_name(bucket_id: c_int, worker_id: c_int) -> [u8; 32] {
     let mut buf = [0u8; 32];
@@ -103,10 +95,7 @@ fn ram_node(st: &CF2Stage, link: u64) -> *mut CStageNode {
         }
     }
 }
-fn ensure_spill_bucket(
-    st: &mut CF2Stage,
-    bucket_id: usize,
-) -> Result<*mut sift_abi::HostBufFile, SiftError> {
+fn ensure_spill_bucket(st: &mut CF2Stage, bucket_id: usize) -> Result<*mut sift_abi::HostBufFile, SiftError> {
     unsafe {
         let slot = st.spill_buckets.add(bucket_id);
         if (*slot).is_null() {
@@ -124,11 +113,7 @@ fn ensure_spill_bucket(
         Ok(*slot)
     }
 }
-unsafe fn write_to_spill(
-    st: &mut CF2Stage,
-    mut s: CStageSlice,
-    data: *const u8,
-) -> Result<(), SiftError> {
+unsafe fn write_to_spill(st: &mut CF2Stage, mut s: CStageSlice, data: *const u8) -> Result<(), SiftError> {
     unsafe {
         sift_r3_st_phase_visit(5);
         let len = (s.comp_len + s.key_comp_len) as usize;
@@ -145,24 +130,14 @@ unsafe fn write_to_spill(
         let wres = (|| -> Result<(), SiftError> {
             sift_pg_base::c::buffile_write(f, data, len)?;
             (head.disk.fileno, head.disk.offset) = sift_r3_stage_buffile_tell(f)?;
-            sift_pg_base::c::buffile_write(
-                f,
-                (&raw const prev).cast(),
-                core::mem::size_of::<CStagePosition>(),
-            )?;
-            sift_pg_base::c::buffile_write(
-                f,
-                (&raw const s).cast(),
-                core::mem::size_of::<CStageSlice>(),
-            )?;
+            sift_pg_base::c::buffile_write(f, (&raw const prev).cast(), core::mem::size_of::<CStagePosition>())?;
+            sift_pg_base::c::buffile_write(f, (&raw const s).cast(), core::mem::size_of::<CStageSlice>())?;
             Ok(())
         })();
         sift_r3_stage_progress_spill(false);
         wres?;
         head.spilled += 1;
-        let total_b = (len
-            + core::mem::size_of::<CStagePosition>()
-            + core::mem::size_of::<CStageSlice>()) as u64;
+        let total_b = (len + core::mem::size_of::<CStagePosition>() + core::mem::size_of::<CStageSlice>()) as u64;
         sift_r3_st_stats_add_spill(st, total_b, 0, 1, false);
         st.spilled_slices += 1;
         sift_r3_st_progress_build_mem(st.pool_used, st.budget, st.spilled_slices);
@@ -180,12 +155,7 @@ fn reserve_pool(st: &mut CF2Stage, bytes: usize) -> bool {
                 if (bytes as u64) > (st.pool_cap as u64).saturating_sub(used) {
                     return false;
                 }
-                match atom.compare_exchange_weak(
-                    used,
-                    used + bytes as u64,
-                    Ordering::SeqCst,
-                    Ordering::Relaxed,
-                ) {
+                match atom.compare_exchange_weak(used, used + bytes as u64, Ordering::SeqCst, Ordering::Relaxed) {
                     Ok(_) => break,
                     Err(cur) => used = cur,
                 }
@@ -207,14 +177,9 @@ fn release_pool(st: &mut CF2Stage, bytes: usize) {
         }
     }
 }
-pub(crate) fn stage_free_slice_impl(
-    st: &mut CF2Stage,
-    slice: &CStageSlice,
-) -> Result<(), SiftError> {
+pub(crate) fn stage_free_slice_impl(st: &mut CF2Stage, slice: &CStageSlice) -> Result<(), SiftError> {
     unsafe {
-        let bytes = core::mem::size_of::<CStageNode>()
-            + (slice.comp_len as usize)
-            + (slice.key_comp_len as usize);
+        let bytes = core::mem::size_of::<CStageNode>() + (slice.comp_len as usize) + (slice.key_comp_len as usize);
         if st.parallel {
             sift_r3_bs_dsa_free_try(st.dsa, slice.dp)?;
         } else {
@@ -245,9 +210,7 @@ fn evict_largest_partition(st: &mut CF2Stage, need: usize) -> Result<bool, SiftE
             let node = ram_node(st, ram);
             let (slice, next) = ((*node).slice, (*node).next);
             let data = node.cast::<u8>().add(core::mem::size_of::<CStageNode>());
-            let bytes = core::mem::size_of::<CStageNode>()
-                + (slice.comp_len as usize)
-                + (slice.key_comp_len as usize);
+            let bytes = core::mem::size_of::<CStageNode>() + (slice.comp_len as usize) + (slice.key_comp_len as usize);
             write_to_spill(st, slice, data)?;
             let vhead = &mut *st.heads.add(vp);
             vhead.ram = next;
@@ -281,8 +244,7 @@ fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftError> {
                         s.dp = dp;
                         dp
                     } else {
-                        let ptr_out =
-                            crate::f2::storage::common::mcxt_alloc(st.pool_cx, bytes, false)?;
+                        let ptr_out = crate::f2::storage::common::mcxt_alloc(st.pool_cx, bytes, false)?;
                         s.local_ptr = ptr_out.cast();
                         ptr_out as u64
                     };
@@ -318,9 +280,7 @@ fn append_keys(
         let mut tags = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut xpay = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut xplen = [ptr::null_mut(); INDEX_MAX_KEYS];
-        let key_cols = (*st.f.cast::<sift_pg_table::types::CSiftF2Rel>())
-            .key_cols
-            .as_ptr();
+        let key_cols = (*st.f.cast::<sift_pg_table::types::CSiftF2Rel>()).key_cols.as_ptr();
         let ncols = st.key_spec.ncols as usize;
         for k in 0..ncols {
             let c = *key_cols.add(k) as usize;
@@ -380,19 +340,15 @@ unsafe fn run_deletes(
                     let cap = (st.dels_cap * 2).max(32).min(n);
                     let bytes = (cap as usize) * core::mem::size_of::<CSliceStageDel>();
                     let p = if !st.dels_tmp.is_null() {
-                        crate::f2::storage::common::host_realloc(st.dels_tmp.cast(), bytes)?
-                            .cast::<CSliceStageDel>()
+                        crate::f2::storage::common::host_realloc(st.dels_tmp.cast(), bytes)?.cast::<CSliceStageDel>()
                     } else {
                         scope_alloc(bytes, false)?.cast::<CSliceStageDel>()
                     };
                     st.dels_tmp = p;
                     st.dels_cap = cap;
                 }
-                *st.dels_tmp.add(ndels as usize) = CSliceStageDel {
-                    row_idx: k as u32,
-                    xmax: (*d).xmax,
-                    cmax: (*d).cmax,
-                };
+                *st.dels_tmp.add(ndels as usize) =
+                    CSliceStageDel { row_idx: k as u32, xmax: (*d).xmax, cmax: (*d).cmax };
                 ndels += 1;
             }
         }
@@ -455,10 +411,7 @@ unsafe fn store_run(
         store_slice(st, slice)
     }
 }
-pub(crate) fn stage_next_impl(
-    st: &CF2Stage,
-    it: &mut CStageSliceIter,
-) -> Result<*const CStageSlice, SiftError> {
+pub(crate) fn stage_next_impl(st: &CF2Stage, it: &mut CStageSliceIter) -> Result<*const CStageSlice, SiftError> {
     unsafe {
         sift_r3_st_phase_visit(6);
         let max_w = if st.parallel { st.nparticipants } else { 1 };
@@ -486,11 +439,7 @@ pub(crate) fn stage_next_impl(
             let bucket = it.part % st.nbuckets;
             if st.parallel {
                 let name = format_bucket_name(bucket, it.worker - 1);
-                sift_r3_st_buffile_open_fileset_try(
-                    st.fileset,
-                    name.as_ptr().cast(),
-                    &mut it.file,
-                )?;
+                sift_r3_st_buffile_open_fileset_try(st.fileset, name.as_ptr().cast(), &mut it.file)?;
             } else {
                 it.file = *st.spill_buckets.add(bucket as usize);
             }
@@ -503,11 +452,7 @@ pub(crate) fn stage_next_impl(
             core::mem::size_of::<CStagePosition>(),
         )?;
         it.head.disk = next_disk;
-        sift_pg_base::c::buffile_read_exact(
-            it.file,
-            (&raw mut it.slice).cast(),
-            core::mem::size_of::<CStageSlice>(),
-        )?;
+        sift_pg_base::c::buffile_read_exact(it.file, (&raw mut it.slice).cast(), core::mem::size_of::<CStageSlice>())?;
         it.head.spilled -= 1;
         if it.head.spilled == 0 && st.parallel {
             sift_r3_st_buffile_close_slot(&mut it.file, false);
@@ -557,10 +502,7 @@ pub(crate) unsafe fn stage_claim_order_impl(st: &CF2Stage, order: *mut u32, rem:
             })
             .collect();
         sift_host::sort::sort_unstable_by(&mut claims[..], &mut |a, b| {
-            b.0.cmp(&a.0)
-                .then_with(|| a.1.cmp(&b.1))
-                .then_with(|| b.2.cmp(&a.2))
-                .then_with(|| a.3.cmp(&b.3))
+            b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| b.2.cmp(&a.2)).then_with(|| a.3.cmp(&b.3))
         });
         for (i, c) in claims.iter().enumerate() {
             *order.add(i) = c.3;
@@ -591,10 +533,7 @@ pub(crate) unsafe fn stage_collect_slices_impl(
     est_bytes_out: &mut u64,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut it = CStageSliceIter {
-            part: part_idx,
-            ..CStageSliceIter::default()
-        };
+        let mut it = CStageSliceIter { part: part_idx, ..CStageSliceIter::default() };
         let mut n: c_int = 0;
         *total_rows_out = 0;
         *est_bytes_out = 0;
@@ -607,13 +546,9 @@ pub(crate) unsafe fn stage_collect_slices_impl(
             *est_bytes_out += (*s).comp_len as u64;
             n += 1;
         }
-        let arr = scope_alloc((n as usize) * core::mem::size_of::<CStageSlice>(), false)?
-            .cast::<CStageSlice>();
+        let arr = scope_alloc((n as usize) * core::mem::size_of::<CStageSlice>(), false)?.cast::<CStageSlice>();
         *out = arr;
-        let mut it2 = CStageSliceIter {
-            part: part_idx,
-            ..CStageSliceIter::default()
-        };
+        let mut it2 = CStageSliceIter { part: part_idx, ..CStageSliceIter::default() };
         for i in 0..n as usize {
             let s = stage_next_impl(st, &mut it2)?;
             *arr.add(i) = *s;
@@ -625,7 +560,5 @@ pub mod exports;
 pub use crate::storage::build::core::stage::exports::*;
 
 pub(super) fn create_temp_file() -> Result<*mut sift_abi::HostBufFile, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_host_buffile_create_temp(false, out, eb)
-    })
+    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe { sift_host_buffile_create_temp(false, out, eb) })
 }

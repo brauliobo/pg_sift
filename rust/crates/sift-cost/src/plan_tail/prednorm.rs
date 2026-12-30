@@ -46,11 +46,7 @@ fn row_compare_lead<H: PlanTailHost>(h: &H, rc: u64) -> Result<u64, H::Error> {
     let coll = h.list_nth_oid(colls, 0)?;
     let lc = h.copy_obj(l)?;
     let rcopy = h.copy_obj(r0)?;
-    Ok(h.build_opclause(
-        (opno & 0xFFFF_FFFF) | ((coll & 0xFFFF_FFFF) << 32),
-        lc,
-        rcopy,
-    )?)
+    Ok(h.build_opclause((opno & 0xFFFF_FFFF) | ((coll & 0xFFFF_FFFF) << 32), lc, rcopy)?)
 }
 
 fn default_passes<H: PlanTailHost>(
@@ -62,11 +58,7 @@ fn default_passes<H: PlanTailHost>(
     dflt_left: bool,
 ) -> Result<bool, H::Error> {
     let test = h.copy_obj(op)?;
-    let args = if dflt_left {
-        h.list_make2(dflt, other)?
-    } else {
-        h.list_make2(other, dflt)?
-    };
+    let args = if dflt_left { h.list_make2(dflt, other)? } else { h.list_make2(other, dflt)? };
     h.set_op_args(test, args)?;
     let v = h.expr_eval_const(root, test)?;
     if h.tag(v)? != PT_TAG_CONST {
@@ -80,21 +72,12 @@ fn with_operand<H: PlanTailHost>(h: &H, op: u64, side: usize, n: u64) -> Result<
     let q = h.copy_obj(op)?;
     let qa = h.op_info(q)?.args;
     let nc = h.copy_obj(n)?;
-    let args = if side == 0 {
-        h.list_make2(nc, h.list_nth(qa, 1)?)?
-    } else {
-        h.list_make2(h.list_nth(qa, 0)?, nc)?
-    };
+    let args = if side == 0 { h.list_make2(nc, h.list_nth(qa, 1)?)? } else { h.list_make2(h.list_nth(qa, 0)?, nc)? };
     h.set_op_args(q, args)?;
     Ok(q)
 }
 
-fn coalesce_column<H: PlanTailHost>(
-    h: &H,
-    root: u64,
-    op: u64,
-    side: usize,
-) -> Result<u64, H::Error> {
+fn coalesce_column<H: PlanTailHost>(h: &H, root: u64, op: u64, side: usize) -> Result<u64, H::Error> {
     let oa = h.op_info(op)?.args;
     let ce = h.list_nth(oa, side)?;
     let other = h.list_nth(oa, 1 - side)?;
@@ -104,8 +87,7 @@ fn coalesce_column<H: PlanTailHost>(
     };
     let (ct, col) = h.strip_relabel(ce0, 4)?;
     let ot = h.tag(other)?;
-    if ct != PT_TAG_VAR || h.tag(ce1)? != PT_TAG_CONST || (ot != PT_TAG_CONST && ot != PT_TAG_PARAM)
-    {
+    if ct != PT_TAG_VAR || h.tag(ce1)? != PT_TAG_CONST || (ot != PT_TAG_CONST && ot != PT_TAG_PARAM) {
         return Ok(0);
     }
     let nn = h.ext2(PN_EXT_NEVER_NULL, root, col, 0)? != 0;
@@ -162,19 +144,11 @@ fn not_distinct_equal<H: PlanTailHost>(h: &H, root: u64, b: u64) -> Result<u64, 
     }
     let lc = h.copy_obj(l)?;
     let rc = h.copy_obj(r)?;
-    Ok(h.build_opclause(
-        (resolved_op & 0xFFFF_FFFF) | ((coll & 0xFFFF_FFFF) << 32),
-        lc,
-        rc,
-    )?)
+    Ok(h.build_opclause((resolved_op & 0xFFFF_FFFF) | ((coll & 0xFFFF_FFFF) << 32), lc, rc)?)
 }
 
 /// Entrypoint for `sift_agg_implied_qual`.
-pub(crate) fn run_implied_qual<H: PlanTailHost>(
-    h: &H,
-    root: u64,
-    clause: u64,
-) -> Result<u64, H::Error> {
+pub(crate) fn run_implied_qual<H: PlanTailHost>(h: &H, root: u64, clause: u64) -> Result<u64, H::Error> {
     let q = match h.tag(clause)? {
         PT_TAG_ROWCMP => row_compare_lead(h, clause)?,
         PT_TAG_OP => {
@@ -194,11 +168,7 @@ pub(crate) fn run_implied_qual<H: PlanTailHost>(
                         _ => {}
                     }
                 }
-                if found == 0 && oi.opno == PT_OID_TEXT_LIKE_OP {
-                    h.ext1(PN_EXT_LIKE_RUN, clause, 0)?
-                } else {
-                    found
-                }
+                if found == 0 && oi.opno == PT_OID_TEXT_LIKE_OP { h.ext1(PN_EXT_LIKE_RUN, clause, 0)? } else { found }
             } else {
                 0
             }
@@ -225,21 +195,13 @@ pub(crate) fn run_distinct_tests<H: PlanTailHost>(h: &H, d: u64) -> Result<u64, 
         return Ok(0);
     }
     let ci = h.const_info(c_raw)?;
-    let eff_op = if swapped {
-        h.expr_op_meta(opno)?[1]
-    } else {
-        opno
-    };
+    let eff_op = if swapped { h.expr_op_meta(opno)?[1] } else { opno };
     let ne = h.expr_op_meta(eff_op)?[0];
     if !ci.isnull && ne == PT_OID_INVALID {
         return Ok(0);
     }
     let a = h.copy_obj(a_raw)?;
-    let nt_type = if ci.isnull {
-        PT_NT_IS_NOT_NULL
-    } else {
-        PT_NT_IS_NULL
-    };
+    let nt_type = if ci.isnull { PT_NT_IS_NOT_NULL } else { PT_NT_IS_NULL };
     let nt = h.build_nulltest(nt_type, a)?;
     if ci.isnull {
         return Ok(nt);

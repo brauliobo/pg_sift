@@ -4,8 +4,8 @@ use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::root::scan::pin_win::CPinSlot;
 use core::ffi::{c_int, c_void};
 use sift_abi::handles::{
-    ColView, F2Scan, PartPreds, SiftArena, SiftCfiltPred, SiftColPred, SiftColSchema, SiftErr,
-    SiftPendDelIndex, SiftPinPart, SiftPinReplayGranule, SiftStrMemo,
+    ColView, F2Scan, PartPreds, SiftArena, SiftCfiltPred, SiftColPred, SiftColSchema, SiftErr, SiftPendDelIndex,
+    SiftPinPart, SiftPinReplayGranule, SiftStrMemo,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
@@ -29,14 +29,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
         *nrows_out = gd.nrows;
         *data_len_out = gd.data_len;
         let mut eligible_out = false;
-        f2e_pin_eligible(
-            crate::host::input_ptr(schema),
-            crate::host::input_ptr(pp),
-            g,
-            want,
-            ncols,
-            &mut eligible_out,
-        );
+        f2e_pin_eligible(crate::host::input_ptr(schema), crate::host::input_ptr(pp), g, want, ncols, &mut eligible_out);
         *ok_out = eligible_out;
         *has_zone_out = false;
         if eligible_out && zone_leaf >= 0 {
@@ -69,12 +62,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     unsafe {
         let mut exc = core::ptr::null();
         let mut nexc: c_int = 0;
-        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
-            rel,
-            crate::host::input_ptr(pin),
-            &mut nexc,
-            &mut exc,
-        )?;
+        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(rel, crate::host::input_ptr(pin), &mut nexc, &mut exc)?;
         let ntp = usize::try_from(ntpreds).unwrap_or(0);
         for k in 0..ntp {
             let col = *tpreds.byte_add(k * 32).cast::<c_int>();
@@ -126,15 +114,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
         sift_pg_base::guard::copy_opt(want, wmask.as_mut_ptr(), nc);
         crate::guard::call_host(|eb| {
-            f2e_pin_reserve(
-                cx,
-                crate::host::input_ptr(c_part),
-                decided,
-                wmask.as_mut_ptr(),
-                slot,
-                new_slab_cap,
-                eb,
-            )
+            f2e_pin_reserve(cx, crate::host::input_ptr(c_part), decided, wmask.as_mut_ptr(), slot, new_slab_cap, eb)
         })?;
         let slab = (*slot).slab;
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
@@ -190,10 +170,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
         let gd = &*(*pin).gdir.add(g as usize);
         let ncols = usize::from((*part).hdr.ncols).max(1);
         let none = vec![false; ncols];
-        let rec = crate::f2::storage::common::pg_alloc_cur(
-            usize::try_from(gd.data_len).unwrap_or(0).max(1),
-            false,
-        )?;
+        let rec = crate::f2::storage::common::pg_alloc_cur(usize::try_from(gd.data_len).unwrap_or(0).max(1), false)?;
         let rg = crate::f2::storage::common::PgFreePtr(rec.cast());
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
             rel,
@@ -204,19 +181,8 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
             rg.0.cast(),
         )?;
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::f2::storage::granule::core::sift_rs_granule_open_part(
-            rel,
-            part,
-            rg.0.cast(),
-            gd.data_len,
-            gd,
-            &mut v,
-        )?;
-        crate::f2::storage::granule::core::sift_rs_granule_tids_head(
-            &v,
-            c_int::from(gd.nrows),
-            tids_out,
-        )?;
+        crate::f2::storage::granule::core::sift_rs_granule_open_part(rel, part, rg.0.cast(), gd.data_len, gd, &mut v)?;
+        crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, c_int::from(gd.nrows), tids_out)?;
         Ok(())
     }
 }
@@ -224,18 +190,10 @@ pub(super) unsafe fn sift_f2s3_pin_win_gran_len(pin: *const CSiftF2PartPin, g: u
     let raw = unsafe { (*(*pin).gdir.add(g as usize)).data_len as usize };
     (raw + 7) & !7
 }
-pub(super) unsafe fn sift_f2s3_pin_slot_mask_and(
-    dst: *mut u64,
-    mask: *const u64,
-    nrows: u16,
-) -> u32 {
+pub(super) unsafe fn sift_f2s3_pin_slot_mask_and(dst: *mut u64, mask: *const u64, nrows: u16) -> u32 {
     let nw = usize::from(nrows).div_ceil(64);
     let (mut cnt, tail_bits) = (0u32, usize::from(nrows) & 63);
-    let last_mask = if tail_bits == 0 {
-        u64::MAX
-    } else {
-        (1u64 << tail_bits) - 1
-    };
+    let last_mask = if tail_bits == 0 { u64::MAX } else { (1u64 << tail_bits) - 1 };
     for i in 0..nw {
         unsafe {
             let mut w = (*dst.add(i)) & (*mask.add(i));

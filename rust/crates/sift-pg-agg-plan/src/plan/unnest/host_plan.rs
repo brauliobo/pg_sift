@@ -1,16 +1,12 @@
 use crate::plan::abi::star::CSiftStarProbe;
-use crate::plan::abi::unnest::{
-    CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero,
-};
+use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
 use crate::plan::cost::model::SiftCardStatsView;
 use crate::plan::unnest::host::{UNNEST_TAG_LIST as TAG_LIST, requests};
 use crate::plan::unnest::host::{list_first, list_len, mcxt_pfree, node_inspect};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::{
-    CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim,
-};
+use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
@@ -76,13 +72,9 @@ impl AggPlanView {
 pub fn agg_plan_view(p: *mut crate::plan::abi::rewrite::CAggPlan) -> AggPlanView {
     unsafe {
         let plan = &*p;
-        let ops = plan
-            .ops
-            .cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>();
+        let ops = plan.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>();
         let jf = crate::plan::host::inspect::features(ops.cast()).json as u32;
-        let (jb, zn) = ops
-            .as_ref()
-            .map_or((ptr::null(), ptr::null()), |ops| (ops.jsonb, ops.zone));
+        let (jb, zn) = ops.as_ref().map_or((ptr::null(), ptr::null()), |ops| (ops.jsonb, ops.zone));
         let ops_flags = u32::from(!ops.is_null())
             | (u32::from(!jb.is_null()) << 1)
             | (((jf >> 10) & 1) << 2)
@@ -124,28 +116,20 @@ pub fn agg_plan_view(p: *mut crate::plan::abi::rewrite::CAggPlan) -> AggPlanView
         }
     }
 }
-pub(crate) fn root_info(
-    root: *mut sift_abi::HostPlannerInfo,
-) -> Result<requests::PlannerInfo, SiftError> {
+pub(crate) fn root_info(root: *mut sift_abi::HostPlannerInfo) -> Result<requests::PlannerInfo, SiftError> {
     super::host::planner_info(root.cast())
 }
 pub(crate) fn rel_info(rel: *mut sift_abi::HostRel) -> Result<requests::RelationPaths, SiftError> {
     super::host::rel_paths(rel.cast())
 }
-pub fn simple_rel(
-    root: *mut sift_abi::HostPlannerInfo,
-    rti: i32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn simple_rel(root: *mut sift_abi::HostPlannerInfo, rti: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut r = requests::PlannerRelation::default();
     r.arg0 = root.cast();
     r.i32s[0] = 0;
     r.i32s[1] = rti;
     Ok(r.execute()?.arg0)
 }
-pub fn rte_fetch(
-    root: *mut sift_abi::HostPlannerInfo,
-    rti: u32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn rte_fetch(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut r = requests::PlannerRelation::default();
     r.arg0 = root.cast();
     r.i32s[0] = 1;
@@ -157,15 +141,8 @@ pub fn extra_having(extra: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
     r.arg0 = extra;
     Ok(r.execute()?.arg0)
 }
-pub fn fact_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    let r = requests::PlanAction {
-        arg0: root.cast(),
-        arg1: fact,
-        ..Default::default()
-    };
+pub fn fact_ok(root: *mut sift_abi::HostPlannerInfo, fact: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    let r = requests::PlanAction { arg0: root.cast(), arg1: fact, ..Default::default() };
     Ok(r.execute(20)?.u64s[0] != 0)
 }
 pub fn plan_add_path(
@@ -176,12 +153,7 @@ pub fn plan_add_path(
     total: f64,
     rows: f64,
 ) -> Result<(), SiftError> {
-    let mut r = requests::JoinPath {
-        arg0: p,
-        arg1: group_exprs,
-        arg2: having,
-        ..Default::default()
-    };
+    let mut r = requests::JoinPath { arg0: p, arg1: group_exprs, arg2: having, ..Default::default() };
     r.f64s[0] = startup;
     r.f64s[1] = total;
     r.f64s[2] = rows;
@@ -197,18 +169,9 @@ pub(crate) fn for_each_source_plan<F>(
     mut f: F,
 ) -> Result<(), SiftError>
 where
-    F: FnMut(
-        *mut sift_abi::PgNode,
-        &requests::SourceInfo,
-        *mut sift_abi::PgNode,
-    ) -> Result<bool, SiftError>,
+    F: FnMut(*mut sift_abi::PgNode, &requests::SourceInfo, *mut sift_abi::PgNode) -> Result<bool, SiftError>,
 {
-    let so = requests::Sources {
-        arg0: root.cast(),
-        arg1: fact,
-        ..Default::default()
-    }
-    .execute()?;
+    let so = requests::Sources { arg0: root.cast(), arg1: fact, ..Default::default() }.execute()?;
     let srcs = so.arg0;
     let nsrc = so.i32s[0];
     for i in 0..nsrc {
@@ -233,12 +196,7 @@ where
         or.i32s[0] = s_i.i32s[0];
         let source = or.execute(15)?.arg0;
         let step = (|| -> Result<bool, SiftError> {
-            let br = requests::PlanAction {
-                arg0: p,
-                arg1: s_i.arg0,
-                arg2: source,
-                ..Default::default()
-            };
+            let br = requests::PlanAction { arg0: p, arg1: s_i.arg0, arg2: source, ..Default::default() };
             if br.execute(17)?.u64s[0] != 0 {
                 return f(p, &s_i, source);
             }
@@ -273,11 +231,7 @@ pub fn agg_node_may_raise(n: *const sift_abi::PgNode) -> Result<bool, SiftError>
 }
 pub fn elem_where_may_raise(ew: *const sift_abi::PgList) -> Result<bool, SiftError> {
     for q in crate::plan::unnest::host::list_ptrs(ew.cast()) {
-        let target = if node_inspect(q)?.tag == TAG_LIST {
-            list_first(q.cast())?
-        } else {
-            q
-        };
+        let target = if node_inspect(q)?.tag == TAG_LIST { list_first(q.cast())? } else { q };
         if agg_node_may_raise(target.cast())? {
             return Ok(true);
         }
@@ -315,10 +269,7 @@ pub fn throw_errdata(ed: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     r.execute()?;
     Ok(())
 }
-pub fn pgexpr_item(
-    spec: *const CSiftAggSpec,
-    d: *const CSiftAggDerive,
-) -> Result<CSiftAggPgItem, SiftError> {
+pub fn pgexpr_item(spec: *const CSiftAggSpec, d: *const CSiftAggDerive) -> Result<CSiftAggPgItem, SiftError> {
     let mut item = pgexpr_item_zero();
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 1;
@@ -445,21 +396,14 @@ pub fn rel_card_view(relid: u32, is_table: bool) -> Result<*const SiftCardStatsV
     r.i32s[1] = i32::from(is_table);
     Ok(r.execute()?.arg0.cast())
 }
-pub fn star_dim(
-    star: *const sift_abi::PgNode,
-    dim_idx: i32,
-) -> Result<*const CSiftStarDim, SiftError> {
+pub fn star_dim(star: *const sift_abi::PgNode, dim_idx: i32) -> Result<*const CSiftStarDim, SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 9;
     r.i32s[1] = dim_idx;
     r.arg0 = star.cast_mut();
     Ok(r.execute()?.arg0.cast())
 }
-pub fn star_probe(
-    dim: *const CSiftStarDim,
-    pr: *const CSiftStarProbe,
-    out: *mut u32,
-) -> Result<(), SiftError> {
+pub fn star_probe(dim: *const CSiftStarDim, pr: *const CSiftStarProbe, out: *mut u32) -> Result<(), SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 10;
     r.arg0 = dim as *mut sift_abi::PgNode;
@@ -468,11 +412,7 @@ pub fn star_probe(
     r.execute()?;
     Ok(())
 }
-pub fn pipe_run(
-    pipe: *mut CSiftAggPipe,
-    out: *const *mut CSiftVec,
-    bs: *mut CSiftBatchSel,
-) -> Result<(), SiftError> {
+pub fn pipe_run(pipe: *mut CSiftAggPipe, out: *const *mut CSiftVec, bs: *mut CSiftBatchSel) -> Result<(), SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 3;
     r.arg0 = pipe.cast();
@@ -496,10 +436,7 @@ pub fn pipe_gated(
     r.execute()?;
     Ok(())
 }
-pub fn agg_key_unique_on(
-    rel: *mut sift_abi::HostRel,
-    keys: &[CSiftAggKey],
-) -> Result<bool, SiftError> {
+pub fn agg_key_unique_on(rel: *mut sift_abi::HostRel, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
     let mut r = requests::PlanAction::default();
     r.arg0 = rel.cast();
     r.i32s[0] = keys.len() as i32;

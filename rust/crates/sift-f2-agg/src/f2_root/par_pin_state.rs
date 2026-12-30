@@ -6,11 +6,7 @@ pub const SIFT_PAR_PART_HAS_PEND_DEL: u32 = 1 << 3;
 
 /// Computes the minimum parallel scan metadata window in bytes (`par.c:sift_f2_plan_window`).
 #[inline]
-pub const fn plan_window_bytes(
-    partdir_max_level: usize,
-    blcksz: usize,
-    stream_fixed: usize,
-) -> usize {
+pub const fn plan_window_bytes(partdir_max_level: usize, blcksz: usize, stream_fixed: usize) -> usize {
     (partdir_max_level + 4) * blcksz + stream_fixed
 }
 
@@ -21,12 +17,7 @@ pub const fn plan_window_bytes(
 /// when the partition is settled (`sift_agg_vis_part_settled`), falling back to `SIFT_VET_COL_DELTA`
 /// otherwise.
 #[inline]
-pub const fn par_part_flags(
-    inserts_settled: bool,
-    has_dv: bool,
-    has_pend_del: bool,
-    has_col_delta: bool,
-) -> u32 {
+pub const fn par_part_flags(inserts_settled: bool, has_dv: bool, has_pend_del: bool, has_col_delta: bool) -> u32 {
     let mut flags = 0u32;
     if inserts_settled && !has_dv && !has_pend_del {
         flags |= SIFT_PAR_PART_ALL_VISIBLE;
@@ -55,11 +46,7 @@ impl Default for PinWinZoneState {
 impl PinWinZoneState {
     #[inline]
     pub const fn new() -> Self {
-        Self {
-            zones_ok: true,
-            zmin: i64::MAX,
-            zmax: i64::MIN,
-        }
+        Self { zones_ok: true, zmin: i64::MAX, zmax: i64::MIN }
     }
 
     /// Incorporates one granule zone `(has_zone, min, max)`, returning `job_zone_ok`.
@@ -81,11 +68,7 @@ impl PinWinZoneState {
     /// Returns `Some((zmin, zmax))` when all `njobs > 0` jobs had valid zones.
     #[inline]
     pub const fn range(&self, njobs: u32) -> Option<(i64, i64)> {
-        if self.zones_ok && njobs > 0 {
-            Some((self.zmin, self.zmax))
-        } else {
-            None
-        }
+        if self.zones_ok && njobs > 0 { Some((self.zmin, self.zmax)) } else { None }
     }
 }
 

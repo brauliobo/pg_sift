@@ -11,12 +11,7 @@ pub use crate::plan::host::join::u2p;
 use crate::plan::unnest::host::SiftUnPgNode;
 use core::ptr;
 use sift_host::SiftError;
-fn inspect_plan_or_state(
-    n: *const sift_abi::PgNode,
-    hint: u32,
-    plan_tag: u8,
-    out: &mut SiftUnPgNode,
-) {
+fn inspect_plan_or_state(n: *const sift_abi::PgNode, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
     let field_ptr = |id| field_pointer(n, id);
     let plan_sk = match plan_tag {
         17 => 1,
@@ -81,11 +76,7 @@ fn inspect_plan_or_state(
             1 => field_ptr(FD_SUBQUERYSCANSTATE_SUBPLAN),
             2 => {
                 let cps = field_ptr(FD_CUSTOMSCANSTATE_CUSTOM_PS);
-                if !cps.is_null() {
-                    list_node(cps.cast(), 0).cast()
-                } else {
-                    ptr::null_mut()
-                }
+                if !cps.is_null() { list_node(cps.cast(), 0).cast() } else { ptr::null_mut() }
             }
             _ => ptr::null_mut(),
         };
@@ -184,12 +175,7 @@ pub fn node_inspect_hint(n: *const sift_abi::PgNode, hint: u32) -> Result<SiftUn
         }
         30 => decode(n, &mut out, 9, CASEEXPR_NODE),
         31 => {
-            decode(
-                n,
-                &mut out,
-                10,
-                [Ptr(FD_CASEWHEN_EXPR), Ptr(FD_CASEWHEN_RESULT)],
-            );
+            decode(n, &mut out, 10, [Ptr(FD_CASEWHEN_EXPR), Ptr(FD_CASEWHEN_RESULT)]);
         }
         32 => out.tag = 11,
         14 => decode(n, &mut out, 12, SCALARARRAYOPEXPR_NODE),
@@ -320,12 +306,7 @@ pub fn node_inspect_hint(n: *const sift_abi::PgNode, hint: u32) -> Result<SiftUn
         }
         44 => out.tag = 33,
         40 => {
-            decode(
-                n,
-                &mut out,
-                34,
-                [Ptr(FD_ROWCOMPAREEXPR_LARGS), Ptr(FD_ROWCOMPAREEXPR_RARGS)],
-            );
+            decode(n, &mut out, 34, [Ptr(FD_ROWCOMPAREEXPR_LARGS), Ptr(FD_ROWCOMPAREEXPR_RARGS)]);
         }
         45 => {
             let fe = fd_ptr(n, FD_JSONEXPR_FORMATTED_EXPR);
@@ -382,12 +363,7 @@ enum NodeField {
     Oid(u16),
     Ptr(u16),
 }
-fn decode<const N: usize>(
-    n: *const sift_abi::PgNode,
-    out: &mut SiftUnPgNode,
-    tag: u16,
-    fields: [NodeField; N],
-) {
+fn decode<const N: usize>(n: *const sift_abi::PgNode, out: &mut SiftUnPgNode, tag: u16, fields: [NodeField; N]) {
     const {
         assert!(N <= 8);
     }
@@ -454,11 +430,8 @@ const RELABELTYPE_NODE: [NodeField; 4] = [
     Oid(FD_RELABELTYPE_RESULTCOLLID),
     Ptr(FD_RELABELTYPE_ARG),
 ];
-const COERCEVIAIO_NODE: [NodeField; 3] = [
-    Oid(FD_COERCEVIAIO_RESULTTYPE),
-    Oid(FD_COERCEVIAIO_RESULTCOLLID),
-    Ptr(FD_COERCEVIAIO_ARG),
-];
+const COERCEVIAIO_NODE: [NodeField; 3] =
+    [Oid(FD_COERCEVIAIO_RESULTTYPE), Oid(FD_COERCEVIAIO_RESULTCOLLID), Ptr(FD_COERCEVIAIO_ARG)];
 const PLACEHOLDERVAR_NODE: [NodeField; 4] = [
     Int(FD_PLACEHOLDERVAR_PHLEVELSUP),
     Int(FD_PLACEHOLDERVAR_PHID),

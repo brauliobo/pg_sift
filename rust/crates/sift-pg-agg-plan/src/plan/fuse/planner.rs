@@ -88,16 +88,8 @@ pub unsafe fn sift_rs_fuse_union_keys(
             crate::guard::opt_slice(b_lo, nb as usize),
             crate::guard::opt_slice(b_hi, nb as usize),
         );
-        let a_spans: Vec<KeySpan> = alo
-            .iter()
-            .zip(ahi.iter())
-            .map(|(&lo, &hi)| KeySpan { lo, hi })
-            .collect();
-        let b_spans: Vec<KeySpan> = blo
-            .iter()
-            .zip(bhi.iter())
-            .map(|(&lo, &hi)| KeySpan { lo, hi })
-            .collect();
+        let a_spans: Vec<KeySpan> = alo.iter().zip(ahi.iter()).map(|(&lo, &hi)| KeySpan { lo, hi }).collect();
+        let b_spans: Vec<KeySpan> = blo.iter().zip(bhi.iter()).map(|(&lo, &hi)| KeySpan { lo, hi }).collect();
         let Some(merged) = union_key_spans(&a_spans, &b_spans) else {
             return false;
         };

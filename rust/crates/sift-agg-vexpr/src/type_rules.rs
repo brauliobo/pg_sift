@@ -68,9 +68,7 @@ pub const VEXPR_FLAG_FLOAT4: u16 = 16;
 pub const VEXPR_FLAG_STRICT: u16 = 32;
 pub const VEXPR_FLAG_EXPLICIT_TZ: u16 = 512;
 
-pub use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
-};
+pub use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 
 #[derive(Debug, Copy, Clone, Default)]
 pub struct Ti {
@@ -115,37 +113,24 @@ pub fn bound_at(t: &Ti, scale: i32) -> f64 {
 
 #[inline]
 pub fn numeric_type(bound: f64) -> u32 {
-    if bound <= LIM_NUM64 {
-        SVEC_NUM64
-    } else {
-        SVEC_NUM128
-    }
+    if bound <= LIM_NUM64 { SVEC_NUM64 } else { SVEC_NUM128 }
 }
 
 pub fn unify(a: &Ti, b: &Ti, rescale: bool) -> Option<Ti> {
     let mut out = Ti::default();
     if a.ty == SVEC_STRVIEW || b.ty == SVEC_STRVIEW {
-        return (a.ty == b.ty).then_some(Ti {
-            ty: SVEC_STRVIEW,
-            ..out
-        });
+        return (a.ty == b.ty).then_some(Ti { ty: SVEC_STRVIEW, ..out });
     }
     if a.ty == SVEC_DATUM || b.ty == SVEC_DATUM {
         let o = if a.ty == SVEC_DATUM { b } else { a };
-        return (o.ty == SVEC_DATUM || is_numeric(o.ty) || is_int(o.ty)).then_some(Ti {
-            ty: SVEC_DATUM,
-            ..out
-        });
+        return (o.ty == SVEC_DATUM || is_numeric(o.ty) || is_int(o.ty)).then_some(Ti { ty: SVEC_DATUM, ..out });
     }
     if a.ty == SVEC_F64 || b.ty == SVEC_F64 {
         let o = if a.ty == SVEC_F64 { b } else { a };
         if is_numeric(o.ty) && (o.bound > LIM_TO_F64 || o.scale > MAX_F64_SCALE) {
             return None;
         }
-        return Some(Ti {
-            ty: SVEC_F64,
-            ..out
-        });
+        return Some(Ti { ty: SVEC_F64, ..out });
     }
     if is_numeric(a.ty) || is_numeric(b.ty) {
         let sa = if is_numeric(a.ty) { a.scale } else { 0 };
@@ -165,11 +150,7 @@ pub fn unify(a: &Ti, b: &Ti, rescale: bool) -> Option<Ti> {
     if !is_int(a.ty) || !is_int(b.ty) {
         return None;
     }
-    out.ty = if a.ty == SVEC_I64 || b.ty == SVEC_I64 {
-        SVEC_I64
-    } else {
-        SVEC_I32
-    };
+    out.ty = if a.ty == SVEC_I64 || b.ty == SVEC_I64 { SVEC_I64 } else { SVEC_I32 };
     out.bound = a.bound.max(b.bound);
     Some(out)
 }
@@ -239,13 +220,7 @@ pub fn cmp_i32_res(cmp: i32, c: i32) -> bool {
     }
 }
 
-pub fn eval_cmp_typed<T: Copy>(
-    xs: &[T],
-    ys: Option<&[T]>,
-    c: T,
-    out: &mut [u64],
-    mut pred: impl FnMut(T, T) -> bool,
-) {
+pub fn eval_cmp_typed<T: Copy>(xs: &[T], ys: Option<&[T]>, c: T, out: &mut [u64], mut pred: impl FnMut(T, T) -> bool) {
     let n = xs.len();
     let nw = n.div_ceil(64);
     match ys {
@@ -281,13 +256,7 @@ pub fn cast_lanes<S: Copy, D: Copy>(xs: &[S], ds: &mut [D], mut f: impl FnMut(S)
     }
 }
 
-pub fn exec_arith_i128(
-    op_code: u8,
-    o_s: &mut [i128],
-    x_s: &[i128],
-    y_s: Option<&[i128]>,
-    bc: i128,
-) {
+pub fn exec_arith_i128(op_code: u8, o_s: &mut [i128], x_s: &[i128], y_s: Option<&[i128]>, bc: i128) {
     for (i, &x) in x_s.iter().enumerate() {
         let y = y_s.map_or(bc, |ys| ys[i]);
         o_s[i] = match op_code {

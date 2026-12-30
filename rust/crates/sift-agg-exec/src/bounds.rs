@@ -1,9 +1,7 @@
 //! Safe integer, date, timestamp, and interval range algebra (`#![forbid(unsafe_code)]`).
 //!
 
-use sift_abi::pg::{
-    DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY,
-};
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
 const DATETIME_MIN_JULIAN: i32 = 0;
 const POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
 const DATE_END_JULIAN: i32 = 2_147_483_494;
@@ -60,14 +58,7 @@ pub fn int_op_parse(s: &[u8]) -> (i64, i32) {
 
 /// Computes signed 64-bit interval bounds for an integer op (`1=pl,2=mi,3=mul,4=div,6=um,7=abs`).
 #[must_use]
-pub fn int_op_range(
-    op: i32,
-    a_lo: i64,
-    a_hi: i64,
-    b_lo: i64,
-    b_hi: i64,
-    same_nonvolatile: bool,
-) -> Option<(i64, i64)> {
+pub fn int_op_range(op: i32, a_lo: i64, a_hi: i64, b_lo: i64, b_hi: i64, same_nonvolatile: bool) -> Option<(i64, i64)> {
     match op {
         6 => (a_lo != i64::MIN).then(|| (-a_hi, -a_lo)),
         7 => (a_lo != i64::MIN).then(|| {
@@ -130,19 +121,11 @@ pub fn int_narrow_by(op: i32, right: bool, b_lo: i64, b_hi: i64, r_lo: &mut i64,
     let ge = op == if right { 9 } else { 11 };
     let eq = op == 12;
     if lt || eq || le {
-        let cap = if lt && b_lo > i64::MIN {
-            b_lo - 1
-        } else {
-            b_lo
-        };
+        let cap = if lt && b_lo > i64::MIN { b_lo - 1 } else { b_lo };
         *r_hi = (*r_hi).min(cap);
     }
     if gt || eq || ge {
-        let flr = if gt && b_hi < i64::MAX {
-            b_hi + 1
-        } else {
-            b_hi
-        };
+        let flr = if gt && b_hi < i64::MAX { b_hi + 1 } else { b_hi };
         *r_lo = (*r_lo).max(flr);
     }
 }
@@ -172,11 +155,7 @@ pub fn parse_iso_date(s: &[u8]) -> Option<i32> {
     if d > MDAYS[(m - 1) as usize] + i32::from(leap) {
         return None;
     }
-    let (yy, mm) = if m > 2 {
-        (y + 4800, m + 1)
-    } else {
-        (y + 4799, m + 13)
-    };
+    let (yy, mm) = if m > 2 { (y + 4800, m + 1) } else { (y + 4799, m + 13) };
     let century = yy / 100;
     let julian = yy * 365 + yy / 4 - century + century / 4 + (mm * 7834) / 256 + d - 32167;
     Some(julian - POSTGRES_EPOCH_JDATE)
@@ -212,8 +191,8 @@ pub fn extract_date_field(name: &str) -> Option<(i64, i64, bool)> {
 pub fn trunc_unit_back_days(name: &str) -> i32 {
     let lower = name.to_ascii_lowercase();
     match lower.as_str() {
-        "microsecond" | "microseconds" | "millisecond" | "milliseconds" | "second" | "seconds"
-        | "minute" | "minutes" | "hour" | "hours" | "day" | "days" => 1,
+        "microsecond" | "microseconds" | "millisecond" | "milliseconds" | "second" | "seconds" | "minute"
+        | "minutes" | "hour" | "hours" | "day" | "days" => 1,
         "week" | "weeks" => 7,
         "month" | "months" => 31,
         "quarter" | "quarters" => 92,
@@ -311,14 +290,7 @@ pub fn date_apply_strat(
 }
 
 /// Applies a B-tree comparison strategy to timestamp bounds (`agg_time_in_range`).
-pub fn ts_apply_strat(
-    strat: i32,
-    ts: i64,
-    no_lo_inf: &mut bool,
-    no_hi_inf: &mut bool,
-    vlo: &mut i64,
-    vhi: &mut i64,
-) {
+pub fn ts_apply_strat(strat: i32, ts: i64, no_lo_inf: &mut bool, no_hi_inf: &mut bool, vlo: &mut i64, vhi: &mut i64) {
     if ts == i64::MIN || ts == i64::MAX {
         let is_nb = ts == i64::MIN;
         let is_ne = ts == i64::MAX;
@@ -349,11 +321,7 @@ pub fn ts_apply_strat(
 pub fn date_pli_window(is_mii: bool, delta_i32: i32) -> Option<(i32, i32)> {
     let min_d = i64::from(DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE);
     let max_d = i64::from(DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1);
-    let delta = if is_mii {
-        -i64::from(delta_i32)
-    } else {
-        i64::from(delta_i32)
-    };
+    let delta = if is_mii { -i64::from(delta_i32) } else { i64::from(delta_i32) };
     let lo = min_d.max(min_d - delta);
     let hi = max_d.min(max_d - delta);
     (lo <= hi).then_some((lo as i32, hi as i32))

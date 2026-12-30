@@ -4,19 +4,16 @@ pub mod externs;
 pub mod pg;
 pub(crate) use self::externs::{
     bs_allocset_create, bs_rowbuf_new, sift_r3_bs_abort_release_quiet, sift_r3_bs_alloc_grow_try,
-    sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try, sift_r3_bs_bulk_end_try,
-    sift_r3_bs_bulk_extend_try, sift_r3_bs_bulk_run_end_try, sift_r3_bs_count_stream_part,
-    sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try, sift_r3_bs_derived_finish_try,
-    sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address,
-    sift_r3_bs_emit_page_io_try, sift_r3_bs_fsm_alloc_bulk_extent_try,
+    sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try, sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try,
+    sift_r3_bs_bulk_run_end_try, sift_r3_bs_count_stream_part, sift_r3_bs_derived_add_try,
+    sift_r3_bs_derived_begin_try, sift_r3_bs_derived_finish_try, sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try,
+    sift_r3_bs_dsa_get_address, sift_r3_bs_emit_page_io_try, sift_r3_bs_fsm_alloc_bulk_extent_try,
     sift_r3_bs_fsm_alloc_meta_page_try, sift_r3_bs_fsm_release_try, sift_r3_bs_fuse_attach_try,
-    sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try,
-    sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try,
-    sift_r3_bs_fuse_part_try, sift_r3_bs_granule_rows, sift_r3_bs_granule_xid_bounds,
-    sift_r3_bs_key_marks_aux_bytes, sift_r3_bs_manifest_commit_many_try,
-    sift_r3_bs_needs_unique_sort_try, sift_r3_bs_part_inline_sec_bytes,
-    sift_r3_bs_part_zones_time_bounds, sift_r3_bs_preagg_add_granule_try,
-    sift_r3_bs_preagg_begin_try, sift_r3_bs_preagg_cell_counts_try,
+    sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try,
+    sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try, sift_r3_bs_granule_rows,
+    sift_r3_bs_granule_xid_bounds, sift_r3_bs_key_marks_aux_bytes, sift_r3_bs_manifest_commit_many_try,
+    sift_r3_bs_needs_unique_sort_try, sift_r3_bs_part_inline_sec_bytes, sift_r3_bs_part_zones_time_bounds,
+    sift_r3_bs_preagg_add_granule_try, sift_r3_bs_preagg_begin_try, sift_r3_bs_preagg_cell_counts_try,
     sift_r3_bs_release_one_part_quiet, sift_r3_bs_rowbuf_free, sift_r3_bs_shred_reset_keys_try,
 };
 pub mod build;
@@ -32,9 +29,7 @@ pub mod stream_write;
 pub mod validate;
 pub use crate::abi::consts::INVALID_DSA_POINTER;
 pub use crate::f2::consts::SIFT_MAX_PART_LEVEL;
-use crate::f2::storage::abi::base::{
-    CColIn, CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec,
-};
+use crate::f2::storage::abi::base::{CColIn, CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
@@ -55,8 +50,7 @@ pub use crate::f2::storage::abi::consts::SIFT_POINT_MIN_ROWS;
 pub use crate::f2::storage::abi::consts::SIFT_PT_DATA;
 pub use crate::f2::storage::abi::consts::{GRANULE_FRAME_ROWS, SIFT_PARTHDR_VERSION_2_3};
 pub use crate::f2::storage::abi::consts::{
-    SIFT_PACKED_SLOT_MAX_BYTES, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS, SIFT_TRIGRAM_SATURATE,
-    SKIP_TAB_N,
+    SIFT_PACKED_SLOT_MAX_BYTES, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS, SIFT_TRIGRAM_SATURATE, SKIP_TAB_N,
 };
 pub const SIFT_AUX_BUDGET_SIZE: usize = 48;
 pub use crate::f2::storage::abi::consts::SIFT_PREAGG_PLAN_SIZE;
@@ -323,9 +317,7 @@ pub unsafe fn shared_codecs_fsst(shared: *const CBuildSharedCodecs) -> *const *c
     unsafe { (*(*shared).codecs).fsst.cast() }
 }
 #[inline]
-pub unsafe fn shared_codecs_cdict(
-    shared: *const CBuildSharedCodecs,
-) -> *const *const sift_abi::handles::ZstdCDict {
+pub unsafe fn shared_codecs_cdict(shared: *const CBuildSharedCodecs) -> *const *const sift_abi::handles::ZstdCDict {
     unsafe { (*(*shared).codecs).cdict.cast() }
 }
 #[inline]

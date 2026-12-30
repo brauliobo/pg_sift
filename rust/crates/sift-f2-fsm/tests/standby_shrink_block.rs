@@ -5,57 +5,29 @@
 use core::cell::RefCell;
 
 use sift_f2_fsm::pages::{FsmListPage, FsmRootPage};
-use sift_f2_fsm::quarantine::{
-    FsmHorizons, QuarantinePeek, effective_standby_horizon, eval_shrink_block,
-};
-use sift_f2_fsm::repack::{
-    RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, repack_lists,
-};
+use sift_f2_fsm::quarantine::{FsmHorizons, QuarantinePeek, effective_standby_horizon, eval_shrink_block};
+use sift_f2_fsm::repack::{RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, repack_lists};
 use sift_f2_fsm::slab::slab_mark_allocated;
-use sift_f2_fsm::wire::{
-    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SiftFsmExtent, SiftShrinkBlock, class_floor,
-};
+use sift_f2_fsm::wire::{INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SiftFsmExtent, SiftShrinkBlock, class_floor};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, SiftError};
 
 #[test]
 fn eval_shrink_block_ignores_stale_standby_when_lag_cleared() {
     let peek = QuarantinePeek::default();
-    let horizons = FsmHorizons {
-        standby_streams: false,
-        standby_conflicts: true,
-        ..FsmHorizons::default()
-    };
+    let horizons = FsmHorizons { standby_streams: false, standby_conflicts: true, ..FsmHorizons::default() };
 
     // Stale persisted SHRINK_ON_STANDBY must not override live standby_blocks_tail() == false.
     assert_eq!(
-        eval_shrink_block(
-            1000,
-            &peek,
-            &horizons,
-            SiftShrinkBlock::Standby,
-            SiftShrinkBlock::Open,
-        ),
+        eval_shrink_block(1000, &peek, &horizons, SiftShrinkBlock::Standby, SiftShrinkBlock::Open,),
         SiftShrinkBlock::Open
     );
     assert_eq!(
-        eval_shrink_block(
-            1000,
-            &peek,
-            &horizons,
-            SiftShrinkBlock::Standby,
-            SiftShrinkBlock::TailPinned,
-        ),
+        eval_shrink_block(1000, &peek, &horizons, SiftShrinkBlock::Standby, SiftShrinkBlock::TailPinned,),
         SiftShrinkBlock::TailPinned
     );
     assert_eq!(
-        eval_shrink_block(
-            1000,
-            &peek,
-            &horizons,
-            SiftShrinkBlock::Standby,
-            SiftShrinkBlock::MetaSlabPinned,
-        ),
+        eval_shrink_block(1000, &peek, &horizons, SiftShrinkBlock::Standby, SiftShrinkBlock::MetaSlabPinned,),
         SiftShrinkBlock::MetaSlabPinned
     );
 }
@@ -63,31 +35,17 @@ fn eval_shrink_block_ignores_stale_standby_when_lag_cleared() {
 #[test]
 fn eval_shrink_block_reports_standby_when_lag_active() {
     let peek = QuarantinePeek::default();
-    let horizons = FsmHorizons {
-        standby_streams: true,
-        standby_conflicts: true,
-        ..FsmHorizons::default()
-    };
+    let horizons = FsmHorizons { standby_streams: true, standby_conflicts: true, ..FsmHorizons::default() };
 
     assert_eq!(
-        eval_shrink_block(
-            1000,
-            &peek,
-            &horizons,
-            SiftShrinkBlock::Open,
-            SiftShrinkBlock::TailPinned,
-        ),
+        eval_shrink_block(1000, &peek, &horizons, SiftShrinkBlock::Open, SiftShrinkBlock::TailPinned,),
         SiftShrinkBlock::Standby
     );
 }
 
 #[test]
 fn eval_shrink_block_tiny_interior_quarantine_does_not_mask_tail_pin() {
-    let horizons = FsmHorizons {
-        standby_streams: false,
-        standby_conflicts: true,
-        ..FsmHorizons::default()
-    };
+    let horizons = FsmHorizons { standby_streams: false, standby_conflicts: true, ..FsmHorizons::default() };
 
     // Tiny interior quarantine (8 blocks out of 1000 -> below tail_enough) under feedback_xmin
     // or safety_window must not mask TailPinned or MetaSlabPinned.
@@ -98,63 +56,31 @@ fn eval_shrink_block_tiny_interior_quarantine_does_not_mask_tail_pin() {
         feedback_horizon: 450,
         ..QuarantinePeek::default()
     };
-    let safety_peek = QuarantinePeek {
-        blocks: 8,
-        min_safexid: 500,
-        horizon: 600,
-        standby_horizon: 450,
-        ..QuarantinePeek::default()
-    };
+    let safety_peek =
+        QuarantinePeek { blocks: 8, min_safexid: 500, horizon: 600, standby_horizon: 450, ..QuarantinePeek::default() };
 
     for peek in [feedback_peek, safety_peek] {
         for tail in [SiftShrinkBlock::TailPinned, SiftShrinkBlock::MetaSlabPinned] {
-            assert_eq!(
-                eval_shrink_block(1000, &peek, &horizons, SiftShrinkBlock::Open, tail),
-                tail
-            );
+            assert_eq!(eval_shrink_block(1000, &peek, &horizons, SiftShrinkBlock::Open, tail), tail);
         }
         // When tail is Open (not pinned), feedback_xmin/safety_window still reports Standby.
         assert_eq!(
-            eval_shrink_block(
-                1000,
-                &peek,
-                &horizons,
-                SiftShrinkBlock::Open,
-                SiftShrinkBlock::Open,
-            ),
+            eval_shrink_block(1000, &peek, &horizons, SiftShrinkBlock::Open, SiftShrinkBlock::Open,),
             SiftShrinkBlock::Standby
         );
     }
 
     // Large quarantine (>= tail_enough) still reports Standby even if tail is pinned.
-    let large_feedback_peek = QuarantinePeek {
-        blocks: 300,
-        ..feedback_peek
-    };
+    let large_feedback_peek = QuarantinePeek { blocks: 300, ..feedback_peek };
     assert_eq!(
-        eval_shrink_block(
-            1000,
-            &large_feedback_peek,
-            &horizons,
-            SiftShrinkBlock::Open,
-            SiftShrinkBlock::TailPinned,
-        ),
+        eval_shrink_block(1000, &large_feedback_peek, &horizons, SiftShrinkBlock::Open, SiftShrinkBlock::TailPinned,),
         SiftShrinkBlock::Standby
     );
 
     // Structural replay floor still reports Standby.
-    let replay_peek = QuarantinePeek {
-        struct_replay_blocked: true,
-        ..QuarantinePeek::default()
-    };
+    let replay_peek = QuarantinePeek { struct_replay_blocked: true, ..QuarantinePeek::default() };
     assert_eq!(
-        eval_shrink_block(
-            1000,
-            &replay_peek,
-            &horizons,
-            SiftShrinkBlock::Open,
-            SiftShrinkBlock::TailPinned,
-        ),
+        eval_shrink_block(1000, &replay_peek, &horizons, SiftShrinkBlock::Open, SiftShrinkBlock::TailPinned,),
         SiftShrinkBlock::Standby
     );
 }
@@ -163,14 +89,8 @@ fn eval_shrink_block_tiny_interior_quarantine_does_not_mask_tail_pin() {
 fn effective_standby_horizon_clamps_to_feedback_when_active() {
     assert_eq!(effective_standby_horizon(true, true, 600, 400), 400);
     assert_eq!(effective_standby_horizon(true, true, 300, 400), 300);
-    assert_eq!(
-        effective_standby_horizon(true, true, INVALID_FULL_XID, 400),
-        400
-    );
-    assert_eq!(
-        effective_standby_horizon(true, true, 600, INVALID_FULL_XID),
-        600
-    );
+    assert_eq!(effective_standby_horizon(true, true, INVALID_FULL_XID, 400), 400);
+    assert_eq!(effective_standby_horizon(true, true, 600, INVALID_FULL_XID), 600);
     assert_eq!(effective_standby_horizon(false, true, 600, 400), 600);
     assert_eq!(effective_standby_horizon(true, false, 600, 400), 600);
 }
@@ -290,8 +210,7 @@ fn repack_lists_truncates_reusable_tail_despite_interior_feedback_pinned_quarant
         standby_lag: INVALID_FULL_XID,
     };
 
-    let (freed, new_hw) =
-        repack_lists(&host, &env, true, RepackMode::Reclaim).expect("repack_lists");
+    let (freed, new_hw) = repack_lists(&host, &env, true, RepackMode::Reclaim).expect("repack_lists");
     // Interior quarantine [16, 24) was NOT matured (freed == 0),
     // yet the already-reusable tail [32, 40) WAS truncated to hw = 32.
     assert_eq!(freed, 0);

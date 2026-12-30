@@ -2,16 +2,13 @@ use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
-use crate::f2::storage::l0::del::route_slab::{
-    sift_r3_del_route, sift_r3_del_route_finish, sift_r3_del_route_range,
-};
+use crate::f2::storage::l0::del::route_slab::{sift_r3_del_route, sift_r3_del_route_finish, sift_r3_del_route_range};
 use crate::f2::storage::l0::delvec::sift_r3_dv_alloc_scratch_cx;
 use crate::f2::storage::l0::ops::hot::sift_r3_l0_lock_range;
 use crate::f2::storage::l0::ops::stage::del::sift_r3_stage_del_index_reset;
 use crate::f2::storage::l0::ops::{
     CStageDel, CStagePart, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_try,
-    sift_r3_l0_part_lock_release, st_dels, st_dels_disordered_mut, st_ndels_mut, st_routing_mut,
-    st_spec,
+    sift_r3_l0_part_lock_release, st_dels, st_dels_disordered_mut, st_ndels_mut, st_routing_mut, st_spec,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 use crate::f2::storage::l0::uniq::{
@@ -33,8 +30,8 @@ pub use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_sf_register_layout_cbs_try,
 };
 use crate::storage::l0::ops::stage::flush_orch::{
-    ScratchTopCx, flush_part_rust, note_orphans, sift_r3_sf_note_stage_flush,
-    sift_r3_sf_on_stage_written_try, sift_r3_sf_release_rb_wide, write_stage_rust,
+    ScratchTopCx, flush_part_rust, note_orphans, sift_r3_sf_note_stage_flush, sift_r3_sf_on_stage_written_try,
+    sift_r3_sf_release_rb_wide, write_stage_rust,
 };
 pub unsafe fn sift_r3_sf_layout_uncommitted(rel: *mut HostRel) -> bool {
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
@@ -43,11 +40,7 @@ pub unsafe fn sift_r3_sf_layout_uncommitted(rel: *mut HostRel) -> bool {
 pub unsafe extern "C" fn sift_r3_sf_layout_on_xact_end() {
     UNCOMMITTED_LAYOUTS.with(|c| c.borrow_mut().clear());
 }
-pub unsafe extern "C" fn sift_r3_sf_layout_on_subxact(
-    is_commit: bool,
-    my_subid: u32,
-    parent_subid: u32,
-) {
+pub unsafe extern "C" fn sift_r3_sf_layout_on_subxact(is_commit: bool, my_subid: u32, parent_subid: u32) {
     UNCOMMITTED_LAYOUTS.with(|c| {
         let mut v = c.borrow_mut();
         if !is_commit {
@@ -61,9 +54,7 @@ pub unsafe extern "C" fn sift_r3_sf_layout_on_subxact(
         }
     });
 }
-pub unsafe fn sift_r3_stage_note_uncommitted_layout(
-    rel: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_note_uncommitted_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_sf_register_layout_cbs_try()?;
         let loc = sift_r3_uniq_rel_locator(rel);
@@ -90,9 +81,7 @@ pub unsafe fn sift_r3_stage_del_pages(
             return Ok(());
         }
         let dels = st_dels(st);
-        let mut blks: Vec<u32> = (0..ndels)
-            .map(|i| ((*dels.add(i)).tid >> 16) as u32)
-            .collect();
+        let mut blks: Vec<u32> = (0..ndels).map(|i| ((*dels.add(i)).tid >> 16) as u32).collect();
         blks.sort_unstable();
         blks.dedup();
         let pages = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
@@ -132,10 +121,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
         if ndels <= 0 {
             return Ok(());
         }
-        let sc = sift_r3_dv_alloc_scratch_cx(
-            sift_r3_uniq_top_xact_cx(),
-            c"sift stage deletes".as_ptr(),
-        )?;
+        let sc = sift_r3_dv_alloc_scratch_cx(sift_r3_uniq_top_xact_cx(), c"sift stage deletes".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc.cast());
         let res = (|| -> Result<(), sift_host::SiftError> {
             let n = ndels as usize;
@@ -154,8 +140,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let mut i: c_int = 0;
             while ndels > i {
                 let mut key_ptr: *const u8 = (*v.add(i as usize))._head.as_ptr();
-                let (mut part_id, mut r_lo, mut r_hi) =
-                    (0u64, [0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
+                let (mut part_id, mut r_lo, mut r_hi) = (0u64, [0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
                 sift_r3_l0_manifest_route_try(
                     rel,
                     st_routing_mut(st),
@@ -179,9 +164,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                 if nr >= SIFT_BULK_DEL_MIN as i32 {
                     let mut recs = ptr::null_mut();
                     let mut nrecs: c_int = 0;
-                    sift_rs_stage_build_run_recs(
-                        v, from, to, nupd, at_end, top_xid, &mut recs, &mut nrecs,
-                    )?;
+                    sift_rs_stage_build_run_recs(v, from, to, nupd, at_end, top_xid, &mut recs, &mut nrecs)?;
                     let mut ok = false;
                     let res_d = sift_pg_base::host_result!(sift_r3_del_route_range(
                         rel,
@@ -216,25 +199,17 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                 if !locked {
                     let _ = sift_r3_sf_del_flush_aux(2, st, 0, ptr::null_mut());
                     let mut id = part_id;
-                    sift_r3_l0_manifest_lock_part_try(
-                        rel,
-                        &mut id,
-                        &mut key_ptr,
-                        e_buf.as_mut_ptr().cast(),
-                    )?;
+                    sift_r3_l0_manifest_lock_part_try(rel, &mut id, &mut key_ptr, e_buf.as_mut_ptr().cast())?;
                 }
                 let ep = e_buf.as_ptr().cast::<u8>();
-                let (e_pid, e_lo, e_hi) =
-                    (ep.cast::<u64>().read_unaligned(), ep.add(8), ep.add(48));
+                let (e_pid, e_lo, e_hi) = (ep.cast::<u64>().read_unaligned(), ep.add(8), ep.add(48));
                 let (mut from2, mut to2, mut nupd2) = (i, i, 0);
-                let _ = sift_rs_stage_find_del_run(
-                    v, ndels, i, e_lo, e_hi, &mut from2, &mut to2, &mut nupd2,
-                );
+                let _ = sift_rs_stage_find_del_run(v, ndels, i, e_lo, e_hi, &mut from2, &mut to2, &mut nupd2);
                 let mut recs = ptr::null_mut();
                 let mut nrecs: c_int = 0;
-                if let Err(e) = sift_rs_stage_build_run_recs(
-                    v, from2, to2, nupd2, at_end, top_xid, &mut recs, &mut nrecs,
-                ) {
+                if let Err(e) =
+                    sift_rs_stage_build_run_recs(v, from2, to2, nupd2, at_end, top_xid, &mut recs, &mut nrecs)
+                {
                     sift_r3_l0_part_lock_release(rel, e_pid, PART_LOCK_CHANGE);
                     return Err(e);
                 }
@@ -274,15 +249,10 @@ pub unsafe fn sift_r3_stage_flush_rows(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_sf_flush_rows_try(rel, st, at_end) }
 }
-pub(crate) unsafe fn sift_rs_stage_sort_dels(
-    dels: *mut CStageDel,
-    n: c_int,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_stage_sort_dels(dels: *mut CStageDel, n: c_int) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
     let s = unsafe { raw_slice_mut(dels, nu) };
-    let ordered = s
-        .windows(2)
-        .all(|w| (w[0]._head, w[0].tid) < (w[1]._head, w[1].tid));
+    let ordered = s.windows(2).all(|w| (w[0]._head, w[0].tid) < (w[1]._head, w[1].tid));
     if !ordered {
         sift_host::sort::sort_unstable_by(&mut s[..], &mut |a, b| {
             a._head.cmp(&b._head).then_with(|| a.tid.cmp(&b.tid))
@@ -302,13 +272,8 @@ pub(crate) unsafe fn sift_rs_stage_find_del_run(
     nupd_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
-    let (ds, klo_s, khi_s) = unsafe {
-        (
-            raw_slice(dels, nu),
-            raw_slice(key_lo, SIFT_BOUND_BYTES),
-            raw_slice(key_hi, SIFT_BOUND_BYTES),
-        )
-    };
+    let (ds, klo_s, khi_s) =
+        unsafe { (raw_slice(dels, nu), raw_slice(key_lo, SIFT_BOUND_BYTES), raw_slice(key_hi, SIFT_BOUND_BYTES)) };
     let mut klo = [0u8; SIFT_BOUND_BYTES];
     let mut khi = [0u8; SIFT_BOUND_BYTES];
     klo.copy_from_slice(klo_s);
@@ -318,9 +283,7 @@ pub(crate) unsafe fn sift_rs_stage_find_del_run(
     } else {
         (from_hint as usize).min(ds.len())
     };
-    let (to, nupd) = stage_del_run_extent(ds.len(), from, &klo, &khi, |i| {
-        (ds[i]._head, ds[i].is_update)
-    });
+    let (to, nupd) = stage_del_run_extent(ds.len(), from, &klo, &khi, |i| (ds[i]._head, ds[i].is_update));
     unsafe {
         if let Some(p) = from_out.as_mut() {
             *p = from as i32;
@@ -348,27 +311,18 @@ pub(crate) unsafe fn sift_rs_stage_build_run_recs(
     let f = from.max(0) as usize;
     let t = to.max(from).max(0) as usize;
     let cap = (t - f) + (nupdates.max(0) as usize);
-    let buf =
-        scope_alloc(cap.max(1) * core::mem::size_of::<CPendDelRec>(), false)?.cast::<CPendDelRec>();
+    let buf = scope_alloc(cap.max(1) * core::mem::size_of::<CPendDelRec>(), false)?.cast::<CPendDelRec>();
     let (ds, dst) = unsafe { (raw_slice(dels, t), raw_slice_mut(buf, cap)) };
     let mut n = 0usize;
     for d in &ds[f..t] {
         dst[n] = CPendDelRec {
             tid: d.tid | if d.is_update { SIFT_PD_TID_UPDATED } else { 0 },
-            xmax: if at_end && xid_is_normal(d.xmax) {
-                top_xid
-            } else {
-                d.xmax
-            },
+            xmax: if at_end && xid_is_normal(d.xmax) { top_xid } else { d.xmax },
             cmax: d.cmax,
         };
         n += 1;
         if d.is_update {
-            dst[n] = CPendDelRec {
-                tid: d.succ_tid | SIFT_PD_TID_SUCC,
-                xmax: 0,
-                cmax: 0,
-            };
+            dst[n] = CPendDelRec { tid: d.succ_tid | SIFT_PD_TID_SUCC, xmax: 0, cmax: 0 };
             n += 1;
         }
     }
@@ -386,9 +340,7 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
         use crate::f2::storage::l0::ops::stage::{
             st_bulk_budget_mut, st_bulk_rows_mut, st_mem_bytes_mut, st_total_rows_mut,
         };
-        use crate::f2::storage::l0::ops::{
-            SIFT_L0_MOVED, rb_mem_bytes, rb_n, st_nparts_mut, st_parts_slot,
-        };
+        use crate::f2::storage::l0::ops::{SIFT_L0_MOVED, rb_mem_bytes, rb_n, st_nparts_mut, st_parts_slot};
         use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
         use crate::f2::storage::root::entry::sift_batch_flush_rows;
         let pr = &*p;
@@ -449,9 +401,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
     unsafe {
         use crate::f2::consts::SIFT_STAGE_FLUSH;
         use crate::f2::storage::l0::ops::st_nparts_mut;
-        use crate::f2::storage::l0::ops::stage::{
-            sift_r3_stg_cdi_changed, sift_r3_stg_host_event_try, st_host_stage,
-        };
+        use crate::f2::storage::l0::ops::stage::{sift_r3_stg_cdi_changed, sift_r3_stg_host_event_try, st_host_stage};
         const SIFT_STAGE_FLUSH_AT_END: c_int = 2;
         let any = *st_nparts_mut(st) > 0 || *st_ndels_mut(st) > 0;
         sift_r3_sf_note_stage_flush(any);
@@ -464,11 +414,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
         };
         flush_once()?;
         if !st_host_stage(st).is_null() {
-            let ev = if at_end {
-                SIFT_STAGE_FLUSH_AT_END
-            } else {
-                SIFT_STAGE_FLUSH as i32
-            };
+            let ev = if at_end { SIFT_STAGE_FLUSH_AT_END } else { SIFT_STAGE_FLUSH as i32 };
             sift_r3_stg_host_event_try(rel, st, ev, 0, 0)?;
             if *st_nparts_mut(st) > 0 {
                 flush_once()?;
@@ -477,11 +423,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
         sift_r3_sf_on_stage_written_try(rel)
     }
 }
-pub(crate) unsafe fn disarm_wide(
-    rb_raw: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    r0: c_int,
-    r1: c_int,
-) {
+pub(crate) unsafe fn disarm_wide(rb_raw: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, r0: c_int, r1: c_int) {
     unsafe {
         use crate::f2::storage::abi::structs::CSiftRowBuf;
         use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_WIDE_BLOB};
@@ -503,16 +445,8 @@ pub(crate) unsafe fn disarm_wide(
             if tc.is_null() {
                 continue;
             }
-            let xpc = if !rb.xpay.is_null() {
-                *rb.xpay.add(c)
-            } else {
-                core::ptr::null_mut()
-            };
-            let xlc = if !rb.xplen.is_null() {
-                *rb.xplen.add(c)
-            } else {
-                core::ptr::null_mut()
-            };
+            let xpc = if !rb.xpay.is_null() { *rb.xpay.add(c) } else { core::ptr::null_mut() };
+            let xlc = if !rb.xplen.is_null() { *rb.xplen.add(c) } else { core::ptr::null_mut() };
             for r in lo..hi {
                 if { *tc.add(r) } == SIFT_COLTAG_WIDE_BLOB {
                     *tc.add(r) = SIFT_COLTAG_NONE;

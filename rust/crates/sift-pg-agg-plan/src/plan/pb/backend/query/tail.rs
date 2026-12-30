@@ -14,40 +14,20 @@ pub fn op_func_info(p0: *const sift_abi::PgNode) -> OpFuncInfo {
     let t = node_tags(p0, false).1;
     if t == 9 {
         let args = fd_ptr(p0, FD_OPEXPR_ARGS);
-        let [on, fnid, coll] = fd_batch(
-            p0,
-            [FD_OPEXPR_OPNO, FD_OPEXPR_OPFUNCID, FD_OPEXPR_INPUTCOLLID],
-        );
-        OpFuncInfo {
-            args: args,
-            op_or_result_type: on,
-            function: fnid,
-            collation: coll,
-            ..Default::default()
-        }
+        let [on, fnid, coll] = fd_batch(p0, [FD_OPEXPR_OPNO, FD_OPEXPR_OPFUNCID, FD_OPEXPR_INPUTCOLLID]);
+        OpFuncInfo { args: args, op_or_result_type: on, function: fnid, collation: coll, ..Default::default() }
     } else if t == 10 {
         let args = fd_ptr(p0, FD_FUNCEXPR_ARGS);
         let rt = fd_get(p0, FD_FUNCEXPR_FUNCRESULTTYPE);
         let fid = fd_get(p0, FD_FUNCEXPR_FUNCID);
-        OpFuncInfo {
-            args: args,
-            op_or_result_type: rt,
-            function: fid,
-            ..Default::default()
-        }
+        OpFuncInfo { args: args, op_or_result_type: rt, function: fid, ..Default::default() }
     } else {
         let args = fd_ptr(p0, FD_SCALARARRAYOPEXPR_ARGS);
         let on = fd_get(p0, FD_SCALARARRAYOPEXPR_OPNO);
         let fnid = fd_get(p0, FD_SCALARARRAYOPEXPR_OPFUNCID);
         let coll = fd_get(p0, FD_SCALARARRAYOPEXPR_INPUTCOLLID);
         let uo = fd_get(p0, FD_SCALARARRAYOPEXPR_USEOR);
-        OpFuncInfo {
-            args: args,
-            op_or_result_type: on,
-            function: fnid,
-            collation: coll,
-            use_or: uo,
-        }
+        OpFuncInfo { args: args, op_or_result_type: on, function: fnid, collation: coll, use_or: uo }
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -111,12 +91,7 @@ pub fn subscr_info(p0: *mut sift_abi::PgNode) -> SubscrInfo {
     let ra = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFASSGNEXPR);
     let ru = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFUPPERINDEXPR);
     let rl = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFLOWERINDEXPR);
-    SubscrInfo {
-        expr: re,
-        assignment: ra,
-        upper: ru,
-        lower: rl,
-    }
+    SubscrInfo { expr: re, assignment: ra, upper: ru, lower: rl }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TleInfo {
@@ -130,12 +105,7 @@ pub fn tle_info(p0: *mut sift_abi::PgNode) -> TleInfo {
     let sgr = fd_get(p0, FD_TARGETENTRY_RESSORTGROUPREF);
     let rj = fd_get(p0, FD_TARGETENTRY_RESJUNK);
     let rno = fd_get(p0, FD_TARGETENTRY_RESNO);
-    TleInfo {
-        expr: ex,
-        sort_ref: sgr,
-        junk: rj,
-        resno: rno as i64,
-    }
+    TleInfo { expr: ex, sort_ref: sgr, junk: rj, resno: rno as i64 }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SgcInfo {
@@ -147,11 +117,7 @@ pub fn sgc_info(p0: *mut sift_abi::PgNode) -> SgcInfo {
     let sgr = fd_get(p0, FD_SORTGROUPCLAUSE_TLESORTGROUPREF);
     let eo = fd_get(p0, FD_SORTGROUPCLAUSE_EQOP);
     let so = fd_get(p0, FD_SORTGROUPCLAUSE_SORTOP);
-    SgcInfo {
-        sort_ref: sgr,
-        eq_op: eo,
-        sort_op: so,
-    }
+    SgcInfo { sort_ref: sgr, eq_op: eo, sort_op: so }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PathInfo {
@@ -266,47 +232,16 @@ pub fn plan_extra(p0: *const sift_abi::PgNode) -> PlanExtra {
     let pt = node_tags(p0, false).2;
     match pt {
         18 | 19 => {
-            let iq = fd_ptr(
-                p0,
-                if pt == 18 {
-                    FD_INDEXSCAN_INDEXQUAL
-                } else {
-                    FD_INDEXONLYSCAN_INDEXQUAL
-                },
-            );
-            let id = fd_get(
-                p0,
-                if pt == 18 {
-                    FD_INDEXSCAN_INDEXID
-                } else {
-                    FD_INDEXONLYSCAN_INDEXID
-                },
-            );
+            let iq = fd_ptr(p0, if pt == 18 { FD_INDEXSCAN_INDEXQUAL } else { FD_INDEXONLYSCAN_INDEXQUAL });
+            let id = fd_get(p0, if pt == 18 { FD_INDEXSCAN_INDEXID } else { FD_INDEXONLYSCAN_INDEXID });
             let sr = fd_get(p0, FD_SCAN_SCANRELID);
-            PlanExtra {
-                children: iq,
-                index_or_join: id,
-                relid: sr,
-                ..Default::default()
-            }
+            PlanExtra { children: iq, index_or_join: id, relid: sr, ..Default::default() }
         }
         1 | 2 => {
-            let cl = fd_ptr(
-                p0,
-                if pt == 1 {
-                    FD_HASHJOIN_HASHCLAUSES
-                } else {
-                    FD_MERGEJOIN_MERGECLAUSES
-                },
-            );
+            let cl = fd_ptr(p0, if pt == 1 { FD_HASHJOIN_HASHCLAUSES } else { FD_MERGEJOIN_MERGECLAUSES });
             let jq = fd_ptr(p0, FD_JOIN_JOINQUAL);
             let jt = fd_get(p0, FD_JOIN_JOINTYPE);
-            PlanExtra {
-                children: cl,
-                join_qual: jq,
-                index_or_join: jt,
-                ..Default::default()
-            }
+            PlanExtra { children: cl, join_qual: jq, index_or_join: jt, ..Default::default() }
         }
         28 => PlanExtra {
             children: field_pointer(p0, FD_FUNCTIONSCAN_FUNCTIONS),
@@ -324,11 +259,7 @@ pub fn plan_extra(p0: *const sift_abi::PgNode) -> PlanExtra {
             index_or_join: fd_get(p0, FD_BITMAPINDEXSCAN_INDEXID),
             ..Default::default()
         },
-        25 => PlanExtra {
-            children: p0.cast_mut(),
-            relid: fd_get(p0, FD_SCAN_SCANRELID),
-            ..Default::default()
-        },
+        25 => PlanExtra { children: p0.cast_mut(), relid: fd_get(p0, FD_SCAN_SCANRELID), ..Default::default() },
         _ => PlanExtra {
             children: match pt {
                 20 => fd_ptr(p0, FD_CUSTOMSCAN_CUSTOM_PLANS),
@@ -356,10 +287,5 @@ pub fn pstmt_info(p0: *const sift_abi::PgNode) -> PstmtInfo {
     let sp = fd_ptr(p0, FD_PLANNEDSTMT_SUBPLANS);
     let rt = fd_ptr(p0, FD_PLANNEDSTMT_RTABLE);
     let ct = fd_get(p0, FD_PLANNEDSTMT_COMMANDTYPE);
-    PstmtInfo {
-        plan: pt,
-        subplans: sp.cast(),
-        rtable: rt.cast(),
-        command: ct,
-    }
+    PstmtInfo { plan: pt, subplans: sp.cast(), rtable: rt.cast(), command: ct }
 }

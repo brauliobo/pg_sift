@@ -125,9 +125,10 @@ impl RootCache {
         new_ref: ScopeRefKey,
         invalid_blk: u32,
     ) {
-        let matches = self.active.get(&locator).is_some_and(|e| {
-            e.scope_ref.header_blk == old_header_blk && e.scope_ref.meta_gen == old_meta_gen
-        });
+        let matches = self
+            .active
+            .get(&locator)
+            .is_some_and(|e| e.scope_ref.header_blk == old_header_blk && e.scope_ref.meta_gen == old_meta_gen);
         if matches {
             if let Some(e) = self.active.get_mut(&locator) {
                 e.scope_ref = new_ref;
@@ -149,9 +150,7 @@ impl RootCache {
         tick: u64,
     ) -> Option<PinnedRootRef<'_>> {
         let hit = self.active.get(&locator).is_some_and(|e| {
-            e.scope_dir_gen != 0
-                && e.scope_dir_gen == scope_dir_gen
-                && e.scope_dir_blk == scope_dir_blk
+            e.scope_dir_gen != 0 && e.scope_dir_gen == scope_dir_gen && e.scope_dir_blk == scope_dir_blk
         });
         if !hit {
             return None;
@@ -168,9 +167,10 @@ impl RootCache {
         new_scope_dir_gen: Option<(u64, u32)>,
         tick: u64,
     ) -> Option<PinnedRootRef<'_>> {
-        let hit = self.active.get(&locator).is_some_and(|e| {
-            e.scope_ref.header_blk == header_blk && e.scope_ref.meta_gen == meta_gen
-        });
+        let hit = self
+            .active
+            .get(&locator)
+            .is_some_and(|e| e.scope_ref.header_blk == header_blk && e.scope_ref.meta_gen == meta_gen);
         if !hit {
             return None;
         }
@@ -198,9 +198,7 @@ impl RootCache {
 
     /// Computes entry memory footprint matching PG context sizing.
     pub fn estimate_entry_bytes(raw_len: usize, nextents: usize) -> usize {
-        raw_len
-            .saturating_add(nextents.saturating_mul(core::mem::size_of::<CacheExtent>()))
-            .saturating_add(256)
+        raw_len.saturating_add(nextents.saturating_mul(core::mem::size_of::<CacheExtent>())).saturating_add(256)
     }
 
     /// Validates `raw` and installs a new entry. If `bytes <= limit_bytes`, caches it;

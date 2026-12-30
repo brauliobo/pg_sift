@@ -1,14 +1,11 @@
 use crate::c::sift_host_mem_budget_bytes;
 use crate::f2::cube::abi::{
     SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
-    sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load,
-    sift_f2a_scope_free_taken, sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append,
-    sift_f2a_scpool_attach_budget, sift_f2a_scpool_close, sift_f2a_scpool_init,
-    sift_f2a_scpool_len, sift_f2a_spec_pool_info,
+    sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load, sift_f2a_scope_free_taken,
+    sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append, sift_f2a_scpool_attach_budget, sift_f2a_scpool_close,
+    sift_f2a_scpool_init, sift_f2a_scpool_len, sift_f2a_spec_pool_info,
 };
-use crate::f2::cube::cube::{
-    scube_init_inner, sift_scube_free, sift_smonth_free, sift_smonth_init,
-};
+use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free, sift_smonth_init};
 use crate::f2::cube::dayblock::{sift_sday_free, sift_sday_init};
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree};
@@ -86,20 +83,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
             return Ok(());
         }
         if pr.kept_months.is_null() != pr.kept_days.is_null() {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope refresh: kept months without days",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope refresh: kept months without days"));
         }
-        let flags: u8 = (if !pr.kept_months.is_null() {
-            KEPT_TIME
-        } else {
-            0
-        }) | (if !pr.kept_excl.is_null() {
-            KEPT_EXCL
-        } else {
-            0
-        });
+        let flags: u8 = (if !pr.kept_months.is_null() { KEPT_TIME } else { 0 })
+            | (if !pr.kept_excl.is_null() { KEPT_EXCL } else { 0 });
         let mut no_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         let mut no_days: SiftScopeDayTableC = FromZeros::new_zeroed();
         sift_smonth_init(&raw mut no_months);
@@ -115,11 +102,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         } else {
             ptr::from_ref(&no_months)
         };
-        let dp = if !pr.kept_days.is_null() {
-            pr.kept_days as *const SiftScopeDayTableC
-        } else {
-            ptr::from_ref(&no_days)
-        };
+        let dp =
+            if !pr.kept_days.is_null() { pr.kept_days as *const SiftScopeDayTableC } else { ptr::from_ref(&no_days) };
         let st = sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp);
         if !st.is_ok() {
             pfree(buf.data);
@@ -180,21 +164,11 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let mut no_months = SiftScopeMonthTableC::default();
         let mut no_days = SiftScopeDayTableC::default();
         if (flags & KEPT_TIME) != 0 {
-            pr.kept_months =
-                palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
-            pr.kept_days =
-                palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
+            pr.kept_months = palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
+            pr.kept_days = palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
         }
-        let mp = if !pr.kept_months.is_null() {
-            pr.kept_months
-        } else {
-            (&raw mut no_months)
-        };
-        let dp = if !pr.kept_days.is_null() {
-            pr.kept_days
-        } else {
-            (&raw mut no_days)
-        };
+        let mp = if !pr.kept_months.is_null() { pr.kept_months } else { (&raw mut no_months) };
+        let dp = if !pr.kept_days.is_null() { pr.kept_days } else { (&raw mut no_days) };
         sift_smonth_init(mp);
         sift_sday_init(dp);
         let end = buf.add(klen);
@@ -222,15 +196,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             let mut at2 = ptr::null();
             let st = {
                 let ex = &mut *pr.kept_excl;
-                sift_f2a_key_tables_fold(
-                    at,
-                    end,
-                    shape,
-                    &mut ex.all,
-                    &mut ex.months,
-                    &mut ex.days,
-                    &mut at2,
-                )
+                sift_f2a_key_tables_fold(at, end, shape, &mut ex.all, &mut ex.months, &mut ex.days, &mut at2)
             };
             if !st.is_ok() {
                 pfree(buf);
@@ -240,10 +206,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         }
         pfree(buf);
         if at != end {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope refresh: a damaged kept record",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope refresh: a damaged kept record"));
         }
         Ok(())
     }
@@ -263,8 +226,7 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
                 if !pr.patched_nodes.is_null() {
                     if !pr.old.is_null() {
                         let l1_count = (&*pr.old).l1_count as usize;
-                        let patched_nodes_s =
-                            sift_pg_base::guard::opt_slice(pr.patched_nodes, l1_count);
+                        let patched_nodes_s = sift_pg_base::guard::opt_slice(pr.patched_nodes, l1_count);
                         for j in 0..l1_count {
                             let blk = patched_nodes_s[j].block;
                             if !blk.is_null() {
@@ -289,10 +251,8 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
                 }
                 sift_f2a_scope_free_taken(p);
                 if !pr.patched_pcontrib.is_null() {
-                    let patched_pcontrib_s = sift_pg_base::guard::opt_slice(
-                        pr.patched_pcontrib,
-                        pr.npatched_pcontrib as usize,
-                    );
+                    let patched_pcontrib_s =
+                        sift_pg_base::guard::opt_slice(pr.patched_pcontrib, pr.npatched_pcontrib as usize);
                     for j in 0..(pr.npatched_pcontrib as usize) {
                         let b = patched_pcontrib_s[j].bytes;
                         if !b.is_null() {

@@ -13,9 +13,7 @@ pub use crate::approx::{OID_DATE, OID_INT2, OID_INT4, OID_INT8, OID_TEXT};
 pub(crate) use crate::approx::{OID_TIMESTAMP, OID_TIMESTAMPTZ, OID_VARCHAR};
 pub(crate) use crate::ast::OID_FLOAT4;
 pub use crate::ast::OID_FLOAT8;
-pub use sift_abi::agg::{
-    SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SVEC_F64, SVEC_I32, SVEC_I64,
-};
+pub use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SVEC_F64, SVEC_I32, SVEC_I64};
 
 pub(crate) const BT_LESS: i32 = 1;
 pub(crate) const BT_LESS_EQUAL: i32 = 2;
@@ -53,10 +51,7 @@ pub fn domain_of(typid: u32) -> GpuDomain {
 
 #[inline]
 pub fn zone_domain(dom: GpuDomain) -> bool {
-    matches!(
-        dom,
-        GpuDomain::Int | GpuDomain::Date | GpuDomain::Ts | GpuDomain::Tstz
-    )
+    matches!(dom, GpuDomain::Int | GpuDomain::Date | GpuDomain::Ts | GpuDomain::Tstz)
 }
 
 #[inline]
@@ -112,10 +107,7 @@ pub fn compare_vec_type(var_typid: u32, const_typid: u32, cmp: i32) -> Option<u3
 #[inline]
 pub fn in_list_domain_ok(var_typid: u32, elem_typid: u32, nin: usize) -> bool {
     let dom = domain_of(var_typid);
-    dom != GpuDomain::None
-        && dom != GpuDomain::F64
-        && dom == domain_of(elem_typid)
-        && nin < GPU_MAX_COLS
+    dom != GpuDomain::None && dom != GpuDomain::F64 && dom == domain_of(elem_typid) && nin < GPU_MAX_COLS
 }
 
 #[derive(Debug)]
@@ -296,8 +288,6 @@ pub fn partition_covered_rows(mut grans: Vec<CpuGranule>) -> (Vec<u64>, Vec<CpuG
 /// - `Some(ptr)`: retry mask pointer for partial rows
 #[inline]
 pub fn lookup_cpu_granule(partial: &[CpuGranule], gen_id: u64, granule: u32) -> Option<usize> {
-    let idx = partial
-        .binary_search_by(|e| e.gen_id.cmp(&gen_id).then(e.granule.cmp(&granule)))
-        .ok()?;
+    let idx = partial.binary_search_by(|e| e.gen_id.cmp(&gen_id).then(e.granule.cmp(&granule))).ok()?;
     Some(partial[idx].mask_ptr)
 }

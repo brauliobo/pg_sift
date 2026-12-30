@@ -6,9 +6,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::SiftManifestBatch;
 use sift_f2_manifest::batch::ManifestBatchState;
-use sift_f2_manifest::wire::{
-    SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
-};
+use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry};
 use sift_host::{BlockNo, SiftError};
 #[allow(missing_debug_implementations)]
 pub struct ManifestBatchHandle {
@@ -31,16 +29,8 @@ impl ManifestBatchHandle {
     }
     fn flush_page(&mut self, last: bool) -> Result<(), SiftError> {
         let need_first = self.state.current == BlockNo::INVALID.as_u32();
-        let first_blk = if need_first {
-            Some(self.alloc_blk()?)
-        } else {
-            None
-        };
-        let next = if !last {
-            self.alloc_blk()?
-        } else {
-            BlockNo::INVALID.as_u32()
-        };
+        let first_blk = if need_first { Some(self.alloc_blk()?) } else { None };
+        let next = if !last { self.alloc_blk()? } else { BlockNo::INVALID.as_u32() };
         let (write_blk, img) = self.state.format_flush_page(first_blk, next)?;
         write_image_inner(self.rel, write_blk, &img)
     }
@@ -95,13 +85,8 @@ pub unsafe fn sift_rs_mf_batch_flush_final(
     out_flushed: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (Some(h), Some(fd)) = (
-            ptr.cast::<ManifestBatchHandle>().as_mut(),
-            out_flushed.as_mut(),
-        ) else {
-            return Err(SiftError::invalid(
-                "sift_rs_mf_batch_flush_final: null pointer",
-            ));
+        let (Some(h), Some(fd)) = (ptr.cast::<ManifestBatchHandle>().as_mut(), out_flushed.as_mut()) else {
+            return Err(SiftError::invalid("sift_rs_mf_batch_flush_final: null pointer"));
         };
         h.committed = committed;
         if !h.state.page_buf.is_empty() {
@@ -149,8 +134,7 @@ pub unsafe extern "C" fn sift_manifest_batch_expect(
     dv_len: u32,
 ) {
     unsafe {
-        if let (Some(h), Some(inp)) = (batch.cast::<ManifestBatchHandle>().as_mut(), input.as_ref())
-        {
+        if let (Some(h), Some(inp)) = (batch.cast::<ManifestBatchHandle>().as_mut(), input.as_ref()) {
             h.state.expect_input(inp, dv_len);
         }
     }
@@ -171,12 +155,9 @@ pub(crate) unsafe fn sift_manifest_batch_packed_next(
     generation: *mut u64,
 ) -> bool {
     unsafe {
-        let (Some(h), Some(bd), Some(sd), Some(gd)) = (
-            batch.cast::<ManifestBatchHandle>().as_mut(),
-            block.as_mut(),
-            slot.as_mut(),
-            generation.as_mut(),
-        ) else {
+        let (Some(h), Some(bd), Some(sd), Some(gd)) =
+            (batch.cast::<ManifestBatchHandle>().as_mut(), block.as_mut(), slot.as_mut(), generation.as_mut())
+        else {
             return false;
         };
         let Some(&(part_gen, blk, sl)) = h.state.packed.get(h.state.packed_pos) else {
@@ -189,11 +170,7 @@ pub(crate) unsafe fn sift_manifest_batch_packed_next(
         true
     }
 }
-pub unsafe extern "C" fn sift_manifest_batch_retire(
-    batch: *mut SiftManifestBatch,
-    ext: *const CSiftExtent,
-    n: i32,
-) {
+pub unsafe extern "C" fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32) {
     if n <= 0 {
         return;
     }
@@ -214,11 +191,7 @@ pub(crate) unsafe fn sift_manifest_batch_rewind(batch: *mut ManifestBatchHandle)
         None => 0,
     }
 }
-pub(crate) unsafe fn sift_manifest_batch_next(
-    batch: *mut c_void,
-    out: *mut CSiftExtent,
-    capacity: i32,
-) -> i32 {
+pub(crate) unsafe fn sift_manifest_batch_next(batch: *mut c_void, out: *mut CSiftExtent, capacity: i32) -> i32 {
     if capacity <= 0 {
         return 0;
     }
@@ -230,9 +203,7 @@ pub(crate) unsafe fn sift_manifest_batch_next(
     };
     let rem = h.state.retired.len().saturating_sub(h.state.retire_pos);
     let take = rem.min(dst.len());
-    for (slot, &(start, nblocks)) in dst
-        .iter_mut()
-        .zip(&h.state.retired[h.state.retire_pos..h.state.retire_pos + take])
+    for (slot, &(start, nblocks)) in dst.iter_mut().zip(&h.state.retired[h.state.retire_pos..h.state.retire_pos + take])
     {
         *slot = CSiftExtent { start, nblocks };
     }
@@ -244,10 +215,7 @@ pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
     ref_ptr: *const SiftManifestScopeRef,
 ) {
     unsafe {
-        if let (Some(h), Some(r)) = (
-            batch.cast::<ManifestBatchHandle>().as_mut(),
-            ref_ptr.as_ref(),
-        ) {
+        if let (Some(h), Some(r)) = (batch.cast::<ManifestBatchHandle>().as_mut(), ref_ptr.as_ref()) {
             h.state.scope_ref = Some(*r);
         }
     }
@@ -312,11 +280,9 @@ pub unsafe fn sift_rs_mf_batch_vector_at(
     out_len: *mut u32,
 ) -> bool {
     unsafe {
-        let (Some(h), Some(bd), Some(ld)) = (
-            ptr.cast::<ManifestBatchHandle>().as_ref(),
-            out_blk.as_mut(),
-            out_len.as_mut(),
-        ) else {
+        let (Some(h), Some(bd), Some(ld)) =
+            (ptr.cast::<ManifestBatchHandle>().as_ref(), out_blk.as_mut(), out_len.as_mut())
+        else {
             return false;
         };
         let Some(&(blk, len)) = h.state.vectors.get(idx) else {

@@ -46,22 +46,11 @@ pub fn isolate_ranges(
 ) -> IsolatedRanges {
     let per_key = (entries as f64) / f64::from(nksample.max(1));
     let min_count = ((heavy_rows as f64) / per_key.max(1e-9)).ceil().max(3.0) as u32;
-    let mut runs: Vec<KeyRun> = ksample
-        .chunk_by(|a, b| a == b)
-        .map(|grp| KeyRun {
-            key: grp[0],
-            count: grp.len() as u32,
-        })
-        .collect();
-    sift_host::sort::sort_unstable_by(&mut runs[..], &mut |a, b| {
-        b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key))
-    });
+    let mut runs: Vec<KeyRun> =
+        ksample.chunk_by(|a, b| a == b).map(|grp| KeyRun { key: grp[0], count: grp.len() as u32 }).collect();
+    sift_host::sort::sort_unstable_by(&mut runs[..], &mut |a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
     let max_s = max_single.max(0) as usize;
-    let nsingle = runs
-        .iter()
-        .take(max_s)
-        .take_while(|r| r.count >= min_count && r.key > i64::MIN)
-        .count();
+    let nsingle = runs.iter().take(max_s).take_while(|r| r.count >= min_count && r.key > i64::MIN).count();
     let mut tail = 0u64;
     for r in &runs[nsingle..] {
         tail += u64::from(r.count);
@@ -83,10 +72,7 @@ pub fn isolate_ranges(
     let (mut h, mut taken, mut emitted) = (0usize, 0u64, 0usize);
     let nrun = runs.len();
     for idx in nsingle..=nrun {
-        let take = runs[h..nsingle]
-            .iter()
-            .take_while(|r| idx == nrun || r.key < runs[idx].key)
-            .count();
+        let take = runs[h..nsingle].iter().take_while(|r| idx == nrun || r.key < runs[idx].key).count();
         for r in &runs[h..h + take] {
             bound_add(r.key - 1, false);
             bound_add(r.key, true);
@@ -101,9 +87,5 @@ pub fn isolate_ranges(
             emitted += 1;
         }
     }
-    IsolatedRanges {
-        bounds,
-        single,
-        nsingle,
-    }
+    IsolatedRanges { bounds, single, nsingle }
 }

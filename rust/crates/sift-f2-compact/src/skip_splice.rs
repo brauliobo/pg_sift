@@ -3,18 +3,16 @@
 //! capture (`transform_draft.c`).
 
 use sift_f2_wire::transform_log::{
-    SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COMPLETE_DST, SIFT_XFORM_F_COMPLETE_SRC,
-    SIFT_XFORM_F_DELTA_FOLDED, SIFT_XFORM_F_DV_EXCISED, SIFT_XFORM_F_EXACT_RUNS,
-    SIFT_XFORM_F_WHOLE_UNION, SIFT_XFORM_PART_DICT_IDENTITY, SIFT_XFORM_PART_DV_SETTLED,
-    SIFT_XFORM_PART_HAS_DV, SiftTransformPart, SiftTransformRun,
+    SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COMPLETE_DST, SIFT_XFORM_F_COMPLETE_SRC, SIFT_XFORM_F_DELTA_FOLDED,
+    SIFT_XFORM_F_DV_EXCISED, SIFT_XFORM_F_EXACT_RUNS, SIFT_XFORM_F_WHOLE_UNION, SIFT_XFORM_PART_DICT_IDENTITY,
+    SIFT_XFORM_PART_DV_SETTLED, SIFT_XFORM_PART_HAS_DV, SiftTransformPart, SiftTransformRun,
 };
 
 use crate::digest::{
-    SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_DICT_IDENTITY, SIFT_CLNG_DICT_REMAPPED,
-    SIFT_CLNG_DICT_UNMAPPED, SIFT_CLNG_DV_EXCISED, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT,
-    SIFT_CLNG_GRAN_FOLDED, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
-    SIFT_CLNG_SRC_DICT_IDENTITY, SIFT_CLNG_SRC_FOLDED, SIFT_CLNG_WHOLE_PARTS,
-    SIFT_COMPACT_LINEAGE_DICT_CAP, SIFT_COMPACT_LINEAGE_MAGIC, SIFT_COMPACT_LINEAGE_VERSION,
+    SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_DICT_IDENTITY, SIFT_CLNG_DICT_REMAPPED, SIFT_CLNG_DICT_UNMAPPED,
+    SIFT_CLNG_DV_EXCISED, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRAN_FOLDED,
+    SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_SRC_DICT_IDENTITY, SIFT_CLNG_SRC_FOLDED,
+    SIFT_CLNG_WHOLE_PARTS, SIFT_COMPACT_LINEAGE_DICT_CAP, SIFT_COMPACT_LINEAGE_MAGIC, SIFT_COMPACT_LINEAGE_VERSION,
 };
 use crate::lineage_codec::{build_concat_runs, remap_skip_dict_bitset};
 
@@ -133,10 +131,8 @@ pub fn splice_skip_index_section(
     let at = (SKIP_HDR_BYTES + nkeys * SKIP_DESC_BYTES) as u64;
     let meta = (((ng + 1) * 4 + ng + 7) & !7) as u64;
 
-    let part_descs: Vec<Option<Vec<SkipDesc>>> = in_parts
-        .iter()
-        .map(|p| parse_skip_hdr_descs(p.skip_blob, p.ngranules))
-        .collect();
+    let part_descs: Vec<Option<Vec<SkipDesc>>> =
+        in_parts.iter().map(|p| parse_skip_hdr_descs(p.skip_blob, p.ngranules)).collect();
 
     let mut auto_used = 0u64;
     let mut odesc: Vec<SkipDesc> = Vec::with_capacity(nkeys);
@@ -198,18 +194,14 @@ pub fn splice_skip_index_section(
                 if let Some(pd) = pds.iter().find(|pd| {
                     pd.col == ddk.col
                         && pd.kind == ddk.kind
-                        && (ddk.kind == SIFT_SKIP_DICT_BITSET
-                            || skip_param_joins(ddk.kind, pd.param, ddk.param))
+                        && (ddk.kind == SIFT_SKIP_DICT_BITSET || skip_param_joins(ddk.kind, pd.param, ddk.param))
                 }) {
                     dflags |= pd.flags;
                     let pin = &in_parts[sp];
                     let png = pin.ngranules as usize;
                     let mneed = (png as u64 + 1) * 4 + (png as u64);
                     if !range_within(u64::from(pd.meta_off), mneed, pin.skip_blob.len() as u64) {
-                        return Err(SkipSpliceCorrupt {
-                            part_idx: sp,
-                            kind: 1,
-                        });
+                        return Err(SkipSpliceCorrupt { part_idx: sp, kind: 1 });
                     }
                     let mbase = pd.meta_off as usize;
                     let gflag = pin.skip_blob[mbase + (png + 1) * 4 + (og.src_g as usize)];
@@ -223,26 +215,15 @@ pub fn splice_skip_index_section(
                                 pin.skip_blob.len() as u64,
                             )
                         {
-                            return Err(SkipSpliceCorrupt {
-                                part_idx: sp,
-                                kind: 2,
-                            });
+                            return Err(SkipSpliceCorrupt { part_idx: sp, kind: 2 });
                         }
                         let pay_s = (pd.data_off as usize) + (o0 as usize);
                         let pay_e = pay_s + ((o1 - o0) as usize);
                         let pay = &pin.skip_blob[pay_s..pay_e];
                         if pd.kind == SIFT_SKIP_DICT_BITSET {
-                            let cmap = code_maps
-                                .get(sp * ncols + usize::from(pd.col))
-                                .copied()
-                                .unwrap_or(&[]);
-                            let Some(remapped) =
-                                remap_skip_dict_bitset(pay, cmap, usize::from(param))
-                            else {
-                                return Err(SkipSpliceCorrupt {
-                                    part_idx: sp,
-                                    kind: 3,
-                                });
+                            let cmap = code_maps.get(sp * ncols + usize::from(pd.col)).copied().unwrap_or(&[]);
+                            let Some(remapped) = remap_skip_dict_bitset(pay, cmap, usize::from(param)) else {
+                                return Err(SkipSpliceCorrupt { part_idx: sp, kind: 3 });
                             };
                             data.extend_from_slice(&remapped);
                         } else {
@@ -259,8 +240,7 @@ pub fn splice_skip_index_section(
                 && let Some(rd) = rdescs.iter().find(|rd| {
                     rd.col == ddk.col
                         && rd.kind == ddk.kind
-                        && (ddk.kind == SIFT_SKIP_DICT_BITSET
-                            || skip_param_joins(ddk.kind, rd.param, ddk.param))
+                        && (ddk.kind == SIFT_SKIP_DICT_BITSET || skip_param_joins(ddk.kind, rd.param, ddk.param))
                 })
                 && range_within(u64::from(rd.meta_off), 9, og.rew_skip_sec.len() as u64)
             {
@@ -292,8 +272,7 @@ pub fn splice_skip_index_section(
         let exceeds = if is_exp {
             at + body_len + meta + dlen > exp_cap
         } else {
-            at + auto_used + meta + dlen > auto_cap
-                || at + body_len + meta + dlen > off_max.min(exp_cap)
+            at + auto_used + meta + dlen > auto_cap || at + body_len + meta + dlen > off_max.min(exp_cap)
         };
         if !fit || exceeds {
             continue;
@@ -407,11 +386,7 @@ pub fn build_lineage_section_wire(
         if s.has_dv && !settled {
             whole_ok = false;
         }
-        let nd = if settled {
-            s.ndead.min(s.nrows) as u32
-        } else {
-            0
-        };
+        let nd = if settled { s.ndead.min(s.nrows) as u32 } else { 0 };
         let live = s.nrows.saturating_sub(u64::from(nd));
         expected_live = expected_live.saturating_add(live);
         any_dv |= nd > 0;
@@ -439,9 +414,7 @@ pub fn build_lineage_section_wire(
     for d in dicts {
         let (ncodes, off, dflags) = match d.codes {
             Some(cm)
-                if !cm.is_empty()
-                    && ((codes_out.len() + cm.len()) as u64) * 4
-                        <= SIFT_COMPACT_LINEAGE_DICT_CAP =>
+                if !cm.is_empty() && ((codes_out.len() + cm.len()) as u64) * 4 <= SIFT_COMPACT_LINEAGE_DICT_CAP =>
             {
                 let o = codes_out.len() as u32;
                 codes_out.extend_from_slice(cm);
@@ -463,11 +436,7 @@ pub fn build_lineage_section_wire(
     if concat && (hdr_flags & SIFT_CLNG_WHOLE_PARTS) != 0 {
         hdr_flags |= SIFT_CLNG_GRANULE_CONCAT;
     }
-    hdr_flags |= if all_dict_id {
-        SIFT_CLNG_DICT_IDENTITY
-    } else {
-        SIFT_CLNG_DICT_REMAPPED
-    };
+    hdr_flags |= if all_dict_id { SIFT_CLNG_DICT_IDENTITY } else { SIFT_CLNG_DICT_REMAPPED };
     if any_dv {
         hdr_flags |= SIFT_CLNG_DV_EXCISED;
     }
@@ -559,9 +528,7 @@ pub fn capture_generic_draft_parts(
 ) -> GenericDraftOut {
     let mut order: Vec<usize> = (0..inputs.len()).collect();
     if pure_granule_order && order.len() > 1 {
-        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
-            inputs[a].key_lo.cmp(&inputs[b].key_lo)
-        });
+        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| inputs[a].key_lo.cmp(&inputs[b].key_lo));
     }
     let mut sum_rows = 0u64;
     let mut srcs = Vec::with_capacity(inputs.len());
@@ -575,11 +542,7 @@ pub fn capture_generic_draft_parts(
             delta_digest: 0,
             ngranules: p.ngranules,
             flags: SIFT_XFORM_PART_DICT_IDENTITY
-                | if p.dv_settled {
-                    SIFT_XFORM_PART_DV_SETTLED | SIFT_XFORM_PART_HAS_DV
-                } else {
-                    0
-                },
+                | if p.dv_settled { SIFT_XFORM_PART_DV_SETTLED | SIFT_XFORM_PART_HAS_DV } else { 0 },
         });
         sum_rows = sum_rows.saturating_add(p.nrows.saturating_sub(p.nrows.min(p.ndead)));
     }
@@ -619,10 +582,5 @@ pub fn capture_generic_draft_parts(
         runs = r;
         flags |= SIFT_XFORM_F_EXACT_RUNS;
     }
-    GenericDraftOut {
-        flags,
-        srcs,
-        outs,
-        runs,
-    }
+    GenericDraftOut { flags, srcs, outs, runs }
 }

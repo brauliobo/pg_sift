@@ -1,15 +1,14 @@
 use super::backend::query;
 use super::card::{
-    CardQueryBuf, build_card_query, card_expr_pred, const_array_len_rs, fill_c_card_query,
-    int_order_kept, leaf_of, may_leak,
+    CardQueryBuf, build_card_query, card_expr_pred, const_array_len_rs, fill_c_card_query, int_order_kept, leaf_of,
+    may_leak,
 };
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, backend};
 use super::{bms_membership, list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
 use crate::plan::consts::{
-    AND_EXPR, BMS_SINGLETON, OR_EXPR, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE,
-    TAG_OPEXPR, TAG_VAR,
+    AND_EXPR, BMS_SINGLETON, OR_EXPR, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE, TAG_OPEXPR, TAG_VAR,
 };
 use crate::plan::cost::model::{SiftCardEst, SiftCardStatsView};
 use crate::plan::host::pg;
@@ -85,14 +84,7 @@ fn card_rel_apply(
         est_rows = est_rows.min((ub.rows as f64).round().max(1.0));
     }
     let ri = query::rel_info(rel.cast());
-    if !card_rel_should_apply(
-        est.confidence,
-        est.exact_zero,
-        ri.tuples,
-        cq.npreds as u32,
-        ri.rows,
-        est_rows,
-    ) {
+    if !card_rel_should_apply(est.confidence, est.exact_zero, ri.tuples, cq.npreds as u32, ri.rows, est_rows) {
         return Ok(false);
     }
     query::node_fields::set_rows(rel.cast(), est_rows);
@@ -114,11 +106,7 @@ pub(super) fn card_rel_rs(
     let rli = query::rel_lists(rel.cast());
     let clauses = if !ix.is_null() {
         let ii = query::index_info(ix.cast());
-        if !ii.predicate.is_null() && (ii.flags & 2) != 0 {
-            ii.restrictions
-        } else {
-            rli.restrictions
-        }
+        if !ii.predicate.is_null() && (ii.flags & 2) != 0 { ii.restrictions } else { rli.restrictions }
     } else {
         rli.restrictions
     };
@@ -201,14 +189,7 @@ pub fn card_prune_rs(
         let q = cq.as_query();
         let mut est = zero_card_est();
         card_estimate_rs(view, &raw const q, &raw mut est)?;
-        return Ok((
-            if est.g_total > 0.0 {
-                est.g_eff / est.g_total
-            } else {
-                -1.0
-            },
-            cq.rest,
-        ));
+        return Ok((if est.g_total > 0.0 { est.g_eff / est.g_total } else { -1.0 }, cq.rest));
     }
     if sv.n_sample == 0 {
         let _ = pg_list_free(plain.cast());
@@ -273,11 +254,7 @@ pub fn card_shape_prune_rs(
                 {
                     let a0 = int_order_kept(list_first(oi.args).cast())?;
                     let side = if node_tag(a0.cast()) == TAG_VAR { 0 } else { 1 };
-                    let vnode = if side == 0 {
-                        a0
-                    } else {
-                        int_order_kept(list_nth(oi.args, 1).cast())?
-                    };
+                    let vnode = if side == 0 { a0 } else { int_order_kept(list_nth(oi.args, 1).cast())? };
                     let leaf = leaf_of(ix, relid, vnode)?;
                     if leaf >= 0
                         && pg::ast_has_vars(list_nth(oi.args, 1 - side))? == 0
@@ -347,10 +324,7 @@ pub fn card_undecided_rs(
     let _ = pg_list_free(cq.rest.cast());
     Ok(Some(keep))
 }
-fn card_apply_rel(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<(), SiftError> {
+fn card_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let enable_agg = (gf.flags & (1 << 0)) != 0;
     let enable_col = (gf.flags & (1 << 6)) != 0;
@@ -376,11 +350,7 @@ fn card_apply_rel(
         if (ii.am as u32) != col_am || hyp || (!ii.predicate.is_null() && !pred_ok) {
             continue;
         }
-        let clauses = if !ii.predicate.is_null() {
-            ii.restrictions
-        } else {
-            baserestrict
-        };
+        let clauses = if !ii.predicate.is_null() { ii.restrictions } else { baserestrict };
         let mut cq = build_card_query(clauses, relid, ix.cast())?;
         let mut applied = false;
         if cq.npreds > 0 || !ii.predicate.is_null() || tuples == 0.0 {

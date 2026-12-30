@@ -1,11 +1,11 @@
 use super::abi::{
-    CPartBind, CPgNodeView, SIFT_AGG_BQ_RELID, SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT,
-    SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
+    CPartBind, CPgNodeView, SIFT_AGG_BQ_RELID, SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT,
+    SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
 };
 use super::host::{
-    offer_leaf_of, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth, pp_expr_array_values,
-    pp_expr_btree_strategy, pp_expr_commutator, pp_expr_element_type, pp_expr_pred_key_value,
-    pp_rel_attno, sift_f2e_pg_gran_hdr_chunk_no_overflow,
+    offer_leaf_of, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth, pp_expr_array_values, pp_expr_btree_strategy,
+    pp_expr_commutator, pp_expr_element_type, pp_expr_pred_key_value, pp_rel_attno,
+    sift_f2e_pg_gran_hdr_chunk_no_overflow,
 };
 pub(crate) use super::pred_vqual::{
     sift_agg_preagg_vqual_compile, sift_agg_preagg_vqual_implied, sift_agg_preagg_vqual_month,
@@ -23,21 +23,17 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTIN,
-    SIFT_COL_CMP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_TEXT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COLS_F4,
+    SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_TEXT,
 };
-use sift_abi::pg::{
-    BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
-};
+use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID};
 use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_TEXT, agg_class_for_oid};
 use sift_f2_agg::preagg_pred::{zone_all_float, zone_all_int};
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_base::abi::consts::{BTEQUAL_STRAT, COL_STRAT_NE};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
-};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 #[inline]
 const fn int_pair(a: u32, b: u32) -> bool {
@@ -76,15 +72,7 @@ fn qual_var(n: *const c_void) -> Option<(CPgNodeView, c_int, bool)> {
         }
         return matches!(
             v.typid,
-            INT2OID
-                | INT4OID
-                | INT8OID
-                | DATEOID
-                | TIMESTAMPOID
-                | TIMESTAMPTZOID
-                | BOOLOID
-                | TEXTOID
-                | VARCHAROID
+            INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | BOOLOID | TEXTOID | VARCHAROID
         )
         .then_some((v, att, false));
     }
@@ -92,9 +80,7 @@ fn qual_var(n: *const c_void) -> Option<(CPgNodeView, c_int, bool)> {
         return None;
     }
     let base = att - vatt_leaf(att);
-    if (base == SIFT_AGG_JTEXT_VATT && v.typid == TEXTOID)
-        || (base == SIFT_AGG_JB_VATT && v.typid == BOOLOID)
-    {
+    if (base == SIFT_AGG_JTEXT_VATT && v.typid == TEXTOID) || (base == SIFT_AGG_JB_VATT && v.typid == BOOLOID) {
         return Some((v, 0, false));
     }
     if base == SIFT_AGG_JINT_VATT && int_pair(v.typid, v.typid) {
@@ -153,10 +139,7 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool
         Ok(true)
     }
 }
-pub(super) unsafe fn in_list_qual(
-    sa: &CPgNodeView,
-    q: &mut CSiftPreaggQual,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn in_list_qual(sa: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool, SiftError> {
     unsafe {
         if pg_list_len(sa.args.cast()) != 2 {
             return Ok(false);
@@ -188,11 +171,7 @@ pub(super) unsafe fn in_list_qual(
         q.is_jint = is_jint;
         q.pred = SiftColPred {
             col: if attno > 0 { 0 } else { vatt_leaf(v.subkind) },
-            op: if sa.flag {
-                SIFT_COL_CMP_IN
-            } else {
-                SIFT_COL_CMP_NOTIN
-            },
+            op: if sa.flag { SIFT_COL_CMP_IN } else { SIFT_COL_CMP_NOTIN },
             nvals: nv,
             vals: q.vals,
             collid: sa.collid,
@@ -257,11 +236,7 @@ pub(crate) unsafe fn compile_qual_inner(
             qr.is_jint = is_jint;
             qr.pred = SiftColPred {
                 col: if attno > 0 { 0 } else { vatt_leaf(v.subkind) },
-                op: if nv.subkind == 0 {
-                    SIFT_COL_CMP_ISNULL
-                } else {
-                    SIFT_COL_CMP_NOTNULL
-                },
+                op: if nv.subkind == 0 { SIFT_COL_CMP_ISNULL } else { SIFT_COL_CMP_NOTNULL },
                 nvals: 0,
                 vals: ptr::null(),
                 collid: 0,
@@ -279,9 +254,7 @@ pub(crate) unsafe fn compile_qual_inner(
             return Ok(false);
         }
         qr.val = SiftColValue {
-            v: SiftColValUnion {
-                i: i64::from(!negate),
-            },
+            v: SiftColValUnion { i: i64::from(!negate) },
             len: 0,
             lo: 0,
             isnull: false,
@@ -329,9 +302,7 @@ unsafe fn pred_dim(
         let d = (*or.schema).cols.add(col as usize);
         let cdr = &*cd;
         for i in 0..usize::from(cdr.ndims) {
-            if c_int::from(cdr.dim_leaf[i]) == leaf
-                && sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[i]))
-            {
+            if c_int::from(cdr.dim_leaf[i]) == leaf && sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[i])) {
                 return i as i32;
             }
         }
@@ -347,11 +318,7 @@ pub(crate) unsafe fn sift_agg_preagg_qual_col(
         let (or, qr) = (&*o, &*q);
         let ncols = (*or.schema).ncols;
         if qr.attno <= 0 {
-            return if qr.pred.col >= 0 && qr.pred.col < ncols {
-                qr.pred.col
-            } else {
-                -1
-            };
+            return if qr.pred.col >= 0 && qr.pred.col < ncols { qr.pred.col } else { -1 };
         }
         let attno = pp_rel_attno(or.rel, qr.attno).unwrap_or(0);
         if attno < 0 {
@@ -377,11 +344,7 @@ unsafe fn bind_qual_node(
             }
             let d = (*(*o).schema).cols.add(col as usize);
             if qr.attno <= 0 {
-                let arg = CSiftAggCol {
-                    typid: qr.r#type,
-                    jint: qr.is_jint,
-                    ..Default::default()
-                };
+                let arg = CSiftAggCol { typid: qr.r#type, jint: qr.is_jint, ..Default::default() };
                 if !sift_agg_preagg_path_count(&arg, d) {
                     return false;
                 }
@@ -431,12 +394,7 @@ pub(crate) unsafe fn sift_agg_preagg_bind_preds(
         score
     }
 }
-pub(super) unsafe fn zone_all(
-    d: &SiftColDef,
-    p: &SiftColPred,
-    z: *const SiftZone,
-    exceptions: bool,
-) -> bool {
+pub(super) unsafe fn zone_all(d: &SiftColDef, p: &SiftColPred, z: *const SiftZone, exceptions: bool) -> bool {
     unsafe {
         if z.is_null() || exceptions || !sift_agg_preagg_row_dim(d) || col_has_kinds(d) {
             return false;
@@ -478,14 +436,7 @@ pub(super) unsafe fn zone_all(
             for (j, slot) in vals.iter_mut().enumerate() {
                 *slot = (*p.vals.add(j)).v.i;
             }
-            zone_all_int(
-                p.op,
-                vals,
-                zr.min_bits as i64,
-                zr.max_bits as i64,
-                zr.flags,
-                zr.nnull,
-            )
+            zone_all_int(p.op, vals, zr.min_bits as i64, zr.max_bits as i64, zr.flags, zr.nnull)
         }
     }
 }
@@ -507,10 +458,7 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
         sift_f2e_pg_gran_hdr_chunk_no_overflow(o, phys, hdr, &mut rec)
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_preds_answerable(
-    pb: *const CPartBind,
-    o: *const CSiftF2GranOffer,
-) -> bool {
+pub(crate) unsafe fn sift_agg_preagg_preds_answerable(pb: *const CPartBind, o: *const CSiftF2GranOffer) -> bool {
     unsafe {
         let pbr = &*pb;
         let offer = crate::views::OfferView::from_ref(&*o);
@@ -568,11 +516,7 @@ pub(crate) unsafe fn sift_agg_preagg_quals_exact(
         Ok(true)
     }
 }
-unsafe fn qual_patched_node(
-    pb: *const CPartBind,
-    o: *const CSiftF2GranOffer,
-    q: *const CSiftPreaggQual,
-) -> bool {
+unsafe fn qual_patched_node(pb: *const CPartBind, o: *const CSiftF2GranOffer, q: *const CSiftPreaggQual) -> bool {
     unsafe {
         let qr = &*q;
         if qr.kind == PQ_PRED {
@@ -596,10 +540,7 @@ unsafe fn qual_patched_node(
         false
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_quals_patched(
-    pb: *const CPartBind,
-    o: *const CSiftF2GranOffer,
-) -> bool {
+pub(crate) unsafe fn sift_agg_preagg_quals_patched(pb: *const CPartBind, o: *const CSiftF2GranOffer) -> bool {
     unsafe {
         let pbr = &*pb;
         for k in 0..(pbr.nquals.max(0) as usize) {

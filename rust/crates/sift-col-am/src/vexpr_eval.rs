@@ -30,46 +30,14 @@ pub fn classify_ext_op(name: &str) -> ExtOpKind {
     match name {
         "||" => ExtOpKind::Concat,
         "->>" => ExtOpKind::JsonbText,
-        "~~" => ExtOpKind::Match {
-            rx: false,
-            ic: false,
-            neg: false,
-        },
-        "!~~" => ExtOpKind::Match {
-            rx: false,
-            ic: false,
-            neg: true,
-        },
-        "~~*" => ExtOpKind::Match {
-            rx: false,
-            ic: true,
-            neg: false,
-        },
-        "!~~*" => ExtOpKind::Match {
-            rx: false,
-            ic: true,
-            neg: true,
-        },
-        "~" => ExtOpKind::Match {
-            rx: true,
-            ic: false,
-            neg: false,
-        },
-        "!~" => ExtOpKind::Match {
-            rx: true,
-            ic: false,
-            neg: true,
-        },
-        "~*" => ExtOpKind::Match {
-            rx: true,
-            ic: true,
-            neg: false,
-        },
-        "!~*" => ExtOpKind::Match {
-            rx: true,
-            ic: true,
-            neg: true,
-        },
+        "~~" => ExtOpKind::Match { rx: false, ic: false, neg: false },
+        "!~~" => ExtOpKind::Match { rx: false, ic: false, neg: true },
+        "~~*" => ExtOpKind::Match { rx: false, ic: true, neg: false },
+        "!~~*" => ExtOpKind::Match { rx: false, ic: true, neg: true },
+        "~" => ExtOpKind::Match { rx: true, ic: false, neg: false },
+        "!~" => ExtOpKind::Match { rx: true, ic: false, neg: true },
+        "~*" => ExtOpKind::Match { rx: true, ic: true, neg: false },
+        "!~*" => ExtOpKind::Match { rx: true, ic: true, neg: true },
         _ => ExtOpKind::None,
     }
 }
@@ -102,11 +70,7 @@ pub fn classify_ext_func(name: &str, nargs: i32, variadic: bool) -> ExtFuncKind 
 #[inline]
 pub fn fold_ascii_case(src: &[u8], dst: &mut [u8], upper: bool) {
     for (&b, d) in src.iter().zip(dst.iter_mut()) {
-        *d = if upper {
-            b.to_ascii_uppercase()
-        } else {
-            b.to_ascii_lowercase()
-        };
+        *d = if upper { b.to_ascii_uppercase() } else { b.to_ascii_lowercase() };
     }
 }
 

@@ -11,8 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_NUMERIC,
-    SIFT_COLTAG_UNKNOWN,
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_NUMERIC, SIFT_COLTAG_UNKNOWN,
 };
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{BPCHAROID, NUMERICOID, UUIDOID};
@@ -23,11 +22,7 @@ use sift_pg_col::host::types::SiftColVecC;
 use sift_pg_col::types::sift_flip7_types_key_numeric;
 #[inline]
 fn f8_key_rs(f: f64) -> i64 {
-    let b = if f.is_nan() {
-        0x7FF8_0000_0000_0000u64
-    } else {
-        f.to_bits()
-    };
+    let b = if f.is_nan() { 0x7FF8_0000_0000_0000u64 } else { f.to_bits() };
     (b ^ (((b as i64) >> 63) as u64 >> 1)) as i64
 }
 #[inline]
@@ -40,12 +35,7 @@ fn f8_from_key_rs(k: i64) -> f64 {
 fn is_uuid(att: &TupleAttr) -> Result<bool, SiftError> {
     Ok(att.length == UUID_LEN as u64 && base_type(att.typid as u32)? == UUIDOID)
 }
-pub(crate) fn att_store_rs(
-    att_ptr: *const c_void,
-    base_typid: u32,
-    attbyval: bool,
-    attlen: i16,
-) -> (u8, u8) {
+pub(crate) fn att_store_rs(att_ptr: *const c_void, base_typid: u32, attbyval: bool, attlen: i16) -> (u8, u8) {
     let mut scale = 0u8;
     if base_typid == NUMERICOID {
         let ok = unsafe { sift_col_numeric_scale(att_ptr.cast(), &mut scale) };
@@ -58,20 +48,11 @@ pub(crate) fn att_store_rs(
     if unsafe { sift_col_leaf_store(base_typid, &mut store) } {
         return (store as u8, 0);
     }
-    let st = if attbyval && matches!(attlen, 1 | 2 | 4 | 8) {
-        SIFT_COLS_INT
-    } else {
-        SIFT_COLS_VAR
-    };
+    let st = if attbyval && matches!(attlen, 1 | 2 | 4 | 8) { SIFT_COLS_INT } else { SIFT_COLS_VAR };
     (st, 0)
 }
 #[inline]
-pub(crate) fn image_datum_rs(
-    attbyval: bool,
-    attlen: i16,
-    p: *const u8,
-    len: u32,
-) -> Result<u64, SiftError> {
+pub(crate) fn image_datum_rs(attbyval: bool, attlen: i16, p: *const u8, len: u32) -> Result<u64, SiftError> {
     unsafe {
         if !attbyval {
             let sz = (len as usize).max(size_of::<usize>());
@@ -103,10 +84,7 @@ fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), 
         return Ok((b.cast_const(), attlen as u32));
     }
     if attlen > 0 {
-        return Ok((
-            core::ptr::with_exposed_provenance::<u8>(d as usize),
-            attlen as u32,
-        ));
+        return Ok((core::ptr::with_exposed_provenance::<u8>(d as usize), attlen as u32));
     }
     let det = crate::table::f2::pg::packed_value(d as usize)?;
     Ok((det.data as *const u8, (det.length as u32)))
@@ -161,12 +139,7 @@ pub(crate) fn value_out_rs(
             _ => {
                 let voff = opt_slice(vec.voff, i + 2);
                 let (o0, o1) = (voff[i] as usize, voff[i + 1] as usize);
-                image_datum_rs(
-                    attbyval,
-                    attlen,
-                    vec.vbytes.cast::<u8>().add(o0),
-                    (o1 - o0) as u32,
-                )
+                image_datum_rs(attbyval, attlen, vec.vbytes.cast::<u8>().add(o0), (o1 - o0) as u32)
             }
         }
     }
@@ -183,24 +156,11 @@ pub(crate) fn row_in_rs(
         let lr = &*l;
         let schema = &*lr.schema.cast::<SiftColSchema>();
         let nc = schema.ncols.max(0) as usize;
-        let val_arr = pg_alloc_in(
-            ptr::null_mut(),
-            nc.max(1) * size_of::<SiftColValueC>(),
-            true,
-        )?
-        .cast::<SiftColValueC>();
-        let elem_arr = pg_alloc_in(
-            ptr::null_mut(),
-            nc.max(1) * size_of::<*mut SiftColValueC>(),
-            true,
-        )?
-        .cast::<*mut SiftColValueC>();
-        *row.cast::<SiftColRowC>() = SiftColRowC {
-            tid,
-            ncols: schema.ncols,
-            val: val_arr,
-            elem: elem_arr,
-        };
+        let val_arr =
+            pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
+        let elem_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut SiftColValueC>(), true)?
+            .cast::<*mut SiftColValueC>();
+        *row.cast::<SiftColRowC>() = SiftColRowC { tid, ncols: schema.ncols, val: val_arr, elem: elem_arr };
         let sv = crate::abi::F1SchemaView::from_ref(schema);
         let val_sl = opt_slice_mut(val_arr, nc);
         let na = lr.natts.max(0) as usize;
@@ -244,11 +204,7 @@ pub(crate) fn row_in_rs(
                     }
                 }
                 SIFT_COLS_F4 | SIFT_COLS_F8 => {
-                    let fv = if def.store == SIFT_COLS_F4 {
-                        wide(f32::from_bits(d as u32))
-                    } else {
-                        f64::from_bits(d)
-                    };
+                    let fv = if def.store == SIFT_COLS_F4 { wide(f32::from_bits(d as u32)) } else { f64::from_bits(d) };
                     v.v = fv.to_bits() as usize;
                     let rt = f8_from_key_rs(f8_key_rs(fv));
                     fits = fv.to_bits() == rt.to_bits();

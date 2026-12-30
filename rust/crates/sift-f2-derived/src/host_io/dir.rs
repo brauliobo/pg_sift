@@ -7,9 +7,8 @@ use crate::host_io::dir_read::KEYED_LINK_MODE;
 use std::collections::HashSet;
 
 use sift_f2_wire::epoch_wire::{
-    DERIVED_DIR_V3_MAGIC, DIR_HEADER, DerivedBranchEntry, GRANULE_DIR_LEVELS, GRANULE_DIR_MAGIC,
-    KEYED_DIR_MAGIC, LEAF_CAP, LOOKUP_CERT_BYTES, SiftDerivedEpoch, SiftDerivedWatermark,
-    V3_BRANCH_CAP, V3_ROOT_LEAF_CAP,
+    DERIVED_DIR_V3_MAGIC, DIR_HEADER, DerivedBranchEntry, GRANULE_DIR_LEVELS, GRANULE_DIR_MAGIC, KEYED_DIR_MAGIC,
+    LEAF_CAP, LOOKUP_CERT_BYTES, SiftDerivedEpoch, SiftDerivedWatermark, V3_BRANCH_CAP, V3_ROOT_LEAF_CAP,
 };
 use sift_f2_wire::page::{MAX_GENERIC_XLOG_PAGES, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
@@ -238,11 +237,7 @@ fn plan_v2_v3_layout<R: DerivedRecReader, P: DerivedRecReader>(
             }
         }
         if i > start && (equal >= 0 || i - start == LEAF_CAP) {
-            let prev_start = if end.len() <= 1 {
-                0
-            } else {
-                end[end.len() - 2] as usize
-            };
+            let prev_start = if end.len() <= 1 { 0 } else { end[end.len() - 2] as usize };
             if let Some(last) = end.last_mut()
                 && i - prev_start <= LEAF_CAP
             {
@@ -257,16 +252,8 @@ fn plan_v2_v3_layout<R: DerivedRecReader, P: DerivedRecReader>(
             match_idx = equal;
         }
     }
-    let prev_start = if end.len() <= 1 {
-        0
-    } else {
-        end[end.len() - 2] as usize
-    };
-    let tail_cap = if end.len() == 1 {
-        root_leaf_cap
-    } else {
-        LEAF_CAP
-    };
+    let prev_start = if end.len() <= 1 { 0 } else { end[end.len() - 2] as usize };
+    let tail_cap = if end.len() == 1 { root_leaf_cap } else { LEAF_CAP };
     if let Some(last) = end.last_mut()
         && n - prev_start <= tail_cap
     {
@@ -305,11 +292,7 @@ fn build_v2_v3_page(
     } else {
         GRANULE_DIR_MAGIC
     };
-    let cert = if !v3 && keyed && is_root && meta.lookup_certified {
-        LOOKUP_CERT_BYTES
-    } else {
-        0
-    };
+    let cert = if !v3 && keyed && is_root && meta.lookup_certified { LOOKUP_CERT_BYTES } else { 0 };
     let extra = if is_root {
         if v3 {
             96
@@ -321,11 +304,7 @@ fn build_v2_v3_page(
     } else {
         0
     };
-    let stamps = if extra > 0 {
-        inline_epoch_bytes(&validated)
-    } else {
-        0
-    };
+    let stamps = if extra > 0 { inline_epoch_bytes(&validated) } else { 0 };
     let mut payload = Vec::with_capacity(DIR_HEADER + extra + entry_bytes.len() + stamps);
     payload.extend_from_slice(&magic.to_le_bytes());
     payload.extend_from_slice(&(level as u16).to_le_bytes());
@@ -387,12 +366,7 @@ fn build_v2_v3_page(
 }
 
 /// Writes a V1/V2/V3 derived directory (`sift_derived_dir_write` in `ledger_dir.c`).
-pub fn write_v2_v3_dir_io<
-    H: DerivedPageHost,
-    R: DerivedRecReader,
-    S: DerivedRecStream,
-    P: DerivedRecReader,
->(
+pub fn write_v2_v3_dir_io<H: DerivedPageHost, R: DerivedRecReader, S: DerivedRecStream, P: DerivedRecReader>(
     host: &mut H,
     cur: &mut R,
     mut stream: Option<&mut S>,
@@ -406,8 +380,7 @@ pub fn write_v2_v3_dir_io<
 ) -> Result<V2V3DirWriteOut, SiftError> {
     let old_shape = if let Some(o) = old {
         let ofan = fan_for(true, o.lookup_certified, o.v3, false);
-        let (oc, oo, ol, _on) =
-            compute_tree_shape_levels(ofan as i32, GRANULE_DIR_LEVELS, o.leaf_ends.len() as i32)?;
+        let (oc, oo, ol, _on) = compute_tree_shape_levels(ofan as i32, GRANULE_DIR_LEVELS, o.leaf_ends.len() as i32)?;
         Some((o, ofan, oc, oo, ol as usize))
     } else {
         None
@@ -427,15 +400,7 @@ pub fn write_v2_v3_dir_io<
                 _ => None,
             }
         };
-        plan_v2_v3_layout(
-            cur,
-            prev_arg,
-            meta.nrecords,
-            meta.link_mode,
-            meta.lookup_certified,
-            v3,
-            legacy_21,
-        )?
+        plan_v2_v3_layout(cur, prev_arg, meta.nrecords, meta.link_mode, meta.lookup_certified, v3, legacy_21)?
     };
 
     let fan = fan_for(keyed, meta.lookup_certified, v3, false);
@@ -444,11 +409,7 @@ pub fn write_v2_v3_dir_io<
     let levels = levels_i as usize;
     let npages = npages_i as usize;
     let mut pages = vec![INVALID_BLOCK_NUMBER; npages];
-    let mut seps = if v3 {
-        vec![DerivedBranchEntry::default(); npages]
-    } else {
-        Vec::new()
-    };
+    let mut seps = if v3 { vec![DerivedBranchEntry::default(); npages] } else { Vec::new() };
 
     let leaf_start = |ends: Option<&[i32]>, at: usize| -> usize {
         match ends {
@@ -462,62 +423,31 @@ pub fn write_v2_v3_dir_io<
             }
         }
     };
-    let entry_count =
-        |ends: Option<&[i32]>, nrec: usize, c: &[i32], f: usize, lv: usize, at: usize| -> usize {
-            if lv == 0 {
-                match ends {
-                    Some(e) => e[at] as usize - if at == 0 { 0 } else { e[at - 1] as usize },
-                    None => LEAF_CAP.min(nrec - at * LEAF_CAP),
-                }
-            } else {
-                f.min(c[lv - 1] as usize - at * f)
+    let entry_count = |ends: Option<&[i32]>, nrec: usize, c: &[i32], f: usize, lv: usize, at: usize| -> usize {
+        if lv == 0 {
+            match ends {
+                Some(e) => e[at] as usize - if at == 0 { 0 } else { e[at - 1] as usize },
+                None => LEAF_CAP.min(nrec - at * LEAF_CAP),
             }
-        };
-
-    let mut validated = if !v3 && meta.resume.src_gen != 0 {
-        SiftDerivedWatermark::default()
-    } else {
-        meta.validated
-    };
-    validated.head = INVALID_BLOCK_NUMBER;
-    let top = levels - 1;
-    let root_extra = if v3 {
-        96
-    } else {
-        16 + if meta.lookup_certified {
-            LOOKUP_CERT_BYTES
         } else {
-            0
+            f.min(c[lv - 1] as usize - at * f)
         }
     };
-    let root_entry_sz = if top > 0 {
-        if v3 { 24 } else { 4 }
-    } else {
-        384
-    };
+
+    let mut validated = if !v3 && meta.resume.src_gen != 0 { SiftDerivedWatermark::default() } else { meta.validated };
+    validated.head = INVALID_BLOCK_NUMBER;
+    let top = levels - 1;
+    let root_extra = if v3 { 96 } else { 16 + if meta.lookup_certified { LOOKUP_CERT_BYTES } else { 0 } };
+    let root_entry_sz = if top > 0 { if v3 { 24 } else { 4 } } else { 384 };
     let root_n = entry_count(end_opt.as_deref(), meta.nrecords, &count, fan, top, 0);
     let root_bytes = DIR_HEADER + root_extra + root_n * root_entry_sz;
     let mut ep_blocks = Vec::new();
-    if validated.count > 0
-        && (top > 0 || root_bytes + inline_epoch_bytes(&validated) > SIFT_PAGE_PAYLOAD)
-    {
+    if validated.count > 0 && (top > 0 || root_bytes + inline_epoch_bytes(&validated) > SIFT_PAGE_PAYLOAD) {
         let (old_ep, old_blks, can_reuse) = match old {
-            Some(o) => (
-                Some(o.epochs),
-                Some(o.blocks),
-                o.epochs_rev && o.has_epoch_head,
-            ),
+            Some(o) => (Some(o.epochs), Some(o.blocks), o.epochs_rev && o.has_epoch_head),
             None => (None, None, false),
         };
-        let (head, blks) = write_epoch_chain_io(
-            host,
-            meta.epochs,
-            old_ep,
-            old_blks,
-            can_reuse,
-            generation,
-            below,
-        )?;
+        let (head, blks) = write_epoch_chain_io(host, meta.epochs, old_ep, old_blks, can_reuse, generation, below)?;
         validated.head = head;
         ep_blocks = blks;
     }
@@ -536,11 +466,7 @@ pub fn write_v2_v3_dir_io<
     let start_level = if validate { levels - 1 } else { 0 };
     for level in start_level..levels {
         let streaming = level == 0 && stream.is_some();
-        let batch_max = if streaming {
-            MAX_GENERIC_XLOG_PAGES
-        } else {
-            64
-        };
+        let batch_max = if streaming { MAX_GENERIC_XLOG_PAGES } else { 64 };
         let mut blks = Vec::with_capacity(batch_max);
         let mut imgs = Vec::with_capacity(batch_max);
         let lvl_cnt = count[level] as usize;
@@ -563,9 +489,7 @@ pub fn write_v2_v3_dir_io<
                 if let Some(ref mut st) = stream {
                     for _ in 0..n {
                         let Some(r) = st.next_raw()? else {
-                            return Err(SiftError::corrupt_index(
-                                "truncated sorted granule directory stream",
-                            ));
+                            return Err(SiftError::corrupt_index("truncated sorted granule directory stream"));
                         };
                         recs.push(r);
                     }
@@ -576,8 +500,7 @@ pub fn write_v2_v3_dir_io<
                 }
                 let mut did_reuse = false;
                 if keyed
-                    && let (Some((o, ofan, oc, oo, ol)), Some(pr)) =
-                        (&old_shape, prev_rec.as_deref_mut())
+                    && let (Some((o, ofan, oc, oo, ol)), Some(pr)) = (&old_shape, prev_rec.as_deref_mut())
                     && v3 == o.v3
                     && level + 1 < levels.min(*ol)
                     && was >= 0
@@ -613,22 +536,18 @@ pub fn write_v2_v3_dir_io<
                 let first_gen = recs.first().map_or(0, |r| rec_key_fields(r).0 as u32);
                 blks.push(blk);
                 imgs.push(build_v2_v3_page(
-                    meta, level, at, nleaves, is_root, keyed, v3, &ebytes, n, first_gen, validated,
-                    generation,
+                    meta, level, at, nleaves, is_root, keyed, v3, &ebytes, n, first_gen, validated, generation,
                 )?);
             } else if v3 {
                 let child_base = offset[level - 1] as usize + at * fan;
-                let old_view =
-                    old_shape
-                        .as_ref()
-                        .map(|(o, ofan, oc, oo, ol)| crate::host_io::OldBranchView {
-                            v3: o.v3,
-                            levels: *ol,
-                            fan: *ofan,
-                            count: oc,
-                            offset: oo,
-                            blocks: o.blocks,
-                        });
+                let old_view = old_shape.as_ref().map(|(o, ofan, oc, oo, ol)| crate::host_io::OldBranchView {
+                    v3: o.v3,
+                    levels: *ol,
+                    fan: *ofan,
+                    count: oc,
+                    offset: oo,
+                    blocks: o.blocks,
+                });
                 let Some(blk) = crate::host_io::place_v3_branch_at(
                     host,
                     levels,
@@ -657,8 +576,7 @@ pub fn write_v2_v3_dir_io<
                 }
                 blks.push(blk);
                 imgs.push(build_v2_v3_page(
-                    meta, level, at, nleaves, is_root, keyed, true, &ebytes, n, 0, validated,
-                    generation,
+                    meta, level, at, nleaves, is_root, keyed, true, &ebytes, n, 0, validated, generation,
                 )?);
             } else {
                 let child_base = offset[level - 1] as usize + at * fan;
@@ -690,8 +608,7 @@ pub fn write_v2_v3_dir_io<
                 }
                 blks.push(blk);
                 imgs.push(build_v2_v3_page(
-                    meta, level, at, nleaves, is_root, keyed, false, &ebytes, n, 0, validated,
-                    generation,
+                    meta, level, at, nleaves, is_root, keyed, false, &ebytes, n, 0, validated, generation,
                 )?);
             }
             if blks.len() == batch_max {
@@ -703,9 +620,5 @@ pub fn write_v2_v3_dir_io<
 
     let root_blk = pages[npages - 1];
     pages.extend_from_slice(&ep_blocks);
-    Ok(V2V3DirWriteOut {
-        root_blk,
-        blocks: pages,
-        reused_pages: reused,
-    })
+    Ok(V2V3DirWriteOut { root_blk, blocks: pages, reused_pages: reused })
 }

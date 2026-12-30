@@ -7,8 +7,8 @@ use sift_f2_tier::TierStatus;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{PrefetchPlan, RawRange};
 pub use sift_f2_wire::tier_core_wire_types::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NO_CURL,
-    SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI, SiftTierPlanRangeC, SiftTierRawRangeC,
+    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NO_CURL, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI,
+    SiftTierPlanRangeC, SiftTierRawRangeC,
 };
 /// C-ABI mirror of `SiftTierErr` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
@@ -19,10 +19,7 @@ pub struct SiftTierErrC {
 }
 impl Default for SiftTierErrC {
     fn default() -> Self {
-        Self {
-            code: 0,
-            msg: [0; 224],
-        }
+        Self { code: 0, msg: [0; 224] }
     }
 }
 pub fn map_tier_status(st: TierStatus) -> i32 {
@@ -40,10 +37,7 @@ pub fn map_tier_status(st: TierStatus) -> i32 {
 }
 pub unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str) -> i32 {
     if !err.is_null() {
-        let mut result = SiftTierErrC {
-            code,
-            msg: [0; 224],
-        };
+        let mut result = SiftTierErrC { code, msg: [0; 224] };
         for (dst, byte) in result.msg.iter_mut().zip(msg.bytes().take(223)) {
             *dst = byte as c_char;
         }
@@ -59,11 +53,7 @@ pub unsafe fn sift_tier_crc32c_extend(crc: u32, data: *const u8, len: usize) -> 
     crc32c_extend(crc, bytes)
 }
 /* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */
-pub fn sift_tier_plan_ranges(
-    input: &[SiftTierRawRangeC],
-    nin: i32,
-    out: &mut *mut SiftTierPlanRangeC,
-) -> i32 {
+pub fn sift_tier_plan_ranges(input: &[SiftTierRawRangeC], nin: i32, out: &mut *mut SiftTierPlanRangeC) -> i32 {
     *out = ptr::null_mut();
     if nin <= 0 || input.is_empty() {
         return 0;
@@ -73,17 +63,8 @@ pub fn sift_tier_plan_ranges(
     let ranges: Vec<_> = plan
         .ranges
         .into_iter()
-        .map(|r| SiftTierPlanRangeC {
-            off: r.off,
-            len: r.len,
-            useful_bytes: r.useful_bytes,
-            gap_bytes: r.gap_bytes,
-        })
+        .map(|r| SiftTierPlanRangeC { off: r.off, len: r.len, useful_bytes: r.useful_bytes, gap_bytes: r.gap_bytes })
         .collect();
     *out = host_palloc_slice(&ranges);
-    if out.is_null() {
-        0
-    } else {
-        ranges.len() as i32
-    }
+    if out.is_null() { 0 } else { ranges.len() as i32 }
 }

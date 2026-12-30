@@ -1,7 +1,7 @@
 use sift_f2_derived::orchestrate::{
-    LedgerFacts, PublishDiff, REBUILD_LOOKUP, REBUILD_NEW_PART, Reclaim, SiftDerivedRun,
-    TRIG_BASE_DV, TRIG_BASE_L0, TRIG_LOOKUP_JOURNAL, TRIG_NONE, needs_refresh_by_state,
-    parallel_admission, publish_needed, reclaim_floor, reclaim_owed, refresh_trigger, schedule_due,
+    LedgerFacts, PublishDiff, REBUILD_LOOKUP, REBUILD_NEW_PART, Reclaim, SiftDerivedRun, TRIG_BASE_DV, TRIG_BASE_L0,
+    TRIG_LOOKUP_JOURNAL, TRIG_NONE, needs_refresh_by_state, parallel_admission, publish_needed, reclaim_floor,
+    reclaim_owed, refresh_trigger, schedule_due,
 };
 use sift_f2_derived::parallel::PartDisp;
 use sift_f2_wire::caps::{SiftDerivedLinkMode, SiftDerivedState};
@@ -97,47 +97,22 @@ fn state_alone_answers_refresh_need_when_it_can() {
         ((ready, false, true, true), None),
     ];
     for ((state, build, mode, check), want) in cases {
-        assert_eq!(
-            needs_refresh_by_state(state, build, mode, check),
-            want,
-            "{state}"
-        );
+        assert_eq!(needs_refresh_by_state(state, build, mode, check), want, "{state}");
     }
 }
 
 #[test]
 fn publish_and_reclaim_follow_what_changed() {
-    let same = PublishDiff {
-        records_same: true,
-        ..PublishDiff::default()
-    };
-    let synced = PublishDiff {
-        synced_changed: true,
-        ..same
-    };
+    let same = PublishDiff { records_same: true, ..PublishDiff::default() };
+    let synced = PublishDiff { synced_changed: true, ..same };
     assert!(!publish_needed(same, &complete()));
     assert!(!publish_needed(synced, &complete()));
     assert!(publish_needed(synced, &LedgerFacts::default()));
-    assert!(publish_needed(
-        PublishDiff {
-            full_rebuild: true,
-            ..synced
-        },
-        &complete()
-    ));
-    assert!(publish_needed(
-        PublishDiff {
-            totals_changed: true,
-            ..same
-        },
-        &complete()
-    ));
+    assert!(publish_needed(PublishDiff { full_rebuild: true, ..synced }, &complete()));
+    assert!(publish_needed(PublishDiff { totals_changed: true, ..same }, &complete()));
 
     let clean = Reclaim::default();
-    let bloated = Reclaim {
-        bloated: true,
-        ..clean
-    };
+    let bloated = Reclaim { bloated: true, ..clean };
     assert!(!reclaim_owed(clean, true, true));
     assert!(reclaim_owed(clean, false, true) && reclaim_owed(clean, true, false));
     assert!(reclaim_owed(bloated, true, true));

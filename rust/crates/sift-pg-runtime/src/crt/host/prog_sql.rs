@@ -26,14 +26,7 @@ pub(super) const SIFT_BOUND_HARD: c_int = 0;
 pub(super) const SIFT_BOUND_OBSERVED: c_int = 2;
 pub(super) const SIFT_BOUND_UNBOUNDED: c_int = 3;
 pub(super) const SIFT_REDUCE_GAUGE: c_int = 1;
-pub(super) const PROG_STATES: [&CStr; 6] = [
-    c"starting",
-    c"running",
-    c"waiting",
-    c"spilling",
-    c"complete",
-    c"failed",
-];
+pub(super) const PROG_STATES: [&CStr; 6] = [c"starting", c"running", c"waiting", c"spilling", c"complete", c"failed"];
 pub(super) const PROG_LOSSES: [Option<&CStr>; 7] = [
     None,
     Some(c"saturated"),
@@ -134,38 +127,14 @@ impl ExplainEmitter {
         Ok(())
     }
     #[inline]
-    pub(super) fn open(
-        &self,
-        gtype: &CStr,
-        label: Option<&CStr>,
-        labeled: bool,
-    ) -> Result<(), SiftError> {
+    pub(super) fn open(&self, gtype: &CStr, label: Option<&CStr>, labeled: bool) -> Result<(), SiftError> {
         let lp = label.map_or(ptr::null_mut(), |l| crate::ffi_ptr(l.as_ptr()));
-        unsafe {
-            pg::sift_crt_pg_open_group(
-                self.es,
-                crate::ffi_ptr(gtype.as_ptr()),
-                lp,
-                u64::from(labeled),
-            )
-        }
+        unsafe { pg::sift_crt_pg_open_group(self.es, crate::ffi_ptr(gtype.as_ptr()), lp, u64::from(labeled)) }
     }
     #[inline]
-    pub(super) fn close(
-        &self,
-        gtype: &CStr,
-        label: Option<&CStr>,
-        labeled: bool,
-    ) -> Result<(), SiftError> {
+    pub(super) fn close(&self, gtype: &CStr, label: Option<&CStr>, labeled: bool) -> Result<(), SiftError> {
         let lp = label.map_or(ptr::null_mut(), |l| crate::ffi_ptr(l.as_ptr()));
-        unsafe {
-            pg::sift_crt_pg_close_group(
-                self.es,
-                crate::ffi_ptr(gtype.as_ptr()),
-                lp,
-                u64::from(labeled),
-            )
-        }
+        unsafe { pg::sift_crt_pg_close_group(self.es, crate::ffi_ptr(gtype.as_ptr()), lp, u64::from(labeled)) }
     }
     pub(super) fn resource(&self, id: c_int) -> Result<(), SiftError> {
         unsafe {
@@ -205,9 +174,7 @@ pub(crate) unsafe fn resource_identity_inner(
     }
     Ok(ph as *const CSiftPhase)
 }
-pub(crate) unsafe fn sift_crt_resource_bounds(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_crt_resource_bounds(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceBounds as i32);
         let rsi = pg::sift_crt_pg_init_srf(fcinfo.cast())?;
@@ -218,11 +185,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         let labels = res_labels_slice();
         for (i, r) in resources.iter().enumerate() {
             let mut b = CBoundValue::unknown();
-            op::prog_res_bound(
-                crate::ffi_ptr(inputs.as_ptr()),
-                (&raw mut b).cast(),
-                i as i64,
-            )?;
+            op::prog_res_bound(crate::ffi_ptr(inputs.as_ptr()), (&raw mut b).cast(), i as i64)?;
             let mut v = [0usize; 19];
             let mut nulls = [false; 19];
             let p = &*resource_identity_inner(i as i32, v.as_mut_ptr(), v.as_mut_ptr().add(4))?;
@@ -307,10 +270,7 @@ pub(super) struct Fields {
 }
 impl Fields {
     pub(super) fn new() -> Self {
-        Self {
-            v: [0; 50],
-            nulls: [true; 50],
-        }
+        Self { v: [0; 50], nulls: [true; 50] }
     }
     pub(super) fn put(&mut self, i: usize, val: usize) {
         self.v[i] = val;
@@ -336,12 +296,7 @@ impl Fields {
             self.put(0, ver);
             self.lbl(1, dig)?;
             if epoch != 0 {
-                let cid = cstr_or_empty(
-                    super::pg_syms::sift_dsm_code_id()
-                        .cast_mut()
-                        .cast::<c_void>()
-                        .cast(),
-                );
+                let cid = cstr_or_empty(super::pg_syms::sift_dsm_code_id().cast_mut().cast::<c_void>().cast());
                 let s = format!("{cid}/{epoch}\0");
                 self.lbl(2, s.as_ptr().cast())?;
             }

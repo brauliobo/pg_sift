@@ -37,11 +37,7 @@ pub struct BKey {
 pub use sift_pg_base::abi::sift_types::CSiftStrCell as CStrCell;
 #[inline]
 pub(super) fn to_loc(loc: RelFileLocator) -> CacheRelLocator {
-    CacheRelLocator {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-    }
+    CacheRelLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
 #[inline]
 pub(super) fn to_gkey(k: GKey) -> GranuleCacheKey {
@@ -55,33 +51,17 @@ pub(super) fn to_gkey(k: GKey) -> GranuleCacheKey {
 }
 #[inline]
 pub(super) fn to_fkey(k: FKey) -> FrameCacheKey {
-    FrameCacheKey {
-        granule: to_gkey(k.granule),
-        col: k.col,
-        frame: k.frame,
-    }
+    FrameCacheKey { granule: to_gkey(k.granule), col: k.col, frame: k.frame }
 }
 #[inline]
 pub(super) fn to_bkey(k: BKey) -> BlockCacheKey {
-    BlockCacheKey {
-        locator: to_loc(k.locator),
-        part_gen: k.part_gen,
-        header_blk: k.header_blk,
-        blk: k.blk,
-    }
+    BlockCacheKey { locator: to_loc(k.locator), part_gen: k.part_gen, header_blk: k.header_blk, blk: k.blk }
 }
 pub(super) type HostGSlot = GranuleSlot<*mut c_void, *const c_void, *mut c_void>;
 pub(super) type HostFSlot = FrameSlot<*mut u32, *mut c_char, *mut f64>;
 pub(super) type HostBSlot = BlockSlot<*mut c_void>;
-pub(super) type HostGCache = GCacheCore<
-    *mut c_void,
-    *const c_void,
-    *mut c_void,
-    *mut u32,
-    *mut c_char,
-    *mut f64,
-    *mut c_void,
->;
+pub(super) type HostGCache =
+    GCacheCore<*mut c_void, *const c_void, *mut c_void, *mut u32, *mut c_char, *mut f64, *mut c_void>;
 #[derive(Debug)]
 pub struct SiftF2FrameRs {
     pub cx: *mut sift_abi::HostMemCtx,
@@ -109,12 +89,9 @@ pub(super) use crate::leaf::cache::gc_g_refcnt as sift_r3_gc_g_refcnt;
 pub(super) use crate::leaf::cache::gc_locate_checked_try as sift_r3_gc_locate_checked_try;
 pub(super) use crate::leaf::cache::{gc_f_drop_unkept, gc_f_free_bufs};
 pub(super) use crate::leaf::cache::{
-    gc_g_adopt_and_attach_try, gc_g_bytes, gc_g_drop_entry, gc_g_init, gc_g_key,
-    gc_g_load_lazy_try, gc_g_oldest_tick,
+    gc_g_adopt_and_attach_try, gc_g_bytes, gc_g_drop_entry, gc_g_init, gc_g_key, gc_g_load_lazy_try, gc_g_oldest_tick,
 };
-pub(super) use crate::leaf::cache::{
-    gc_g_release_hold, gc_g_set_idle_cb, gc_g_track_uncached_try, gc_g_victim,
-};
+pub(super) use crate::leaf::cache::{gc_g_release_hold, gc_g_set_idle_cb, gc_g_track_uncached_try, gc_g_victim};
 #[inline]
 pub(super) fn drop_g_slot(slot: Option<HostGSlot>) {
     if let Some(s) = slot {
@@ -262,17 +239,7 @@ pub unsafe fn sift_rs_f2_gcache_has(
 ) -> bool {
     let (mut uncached, mut relhash) = (false, 0u32);
     let mut raw_key = GKey::default();
-    unsafe {
-        gc_g_key(
-            rel,
-            store,
-            pin.cast(),
-            g,
-            &mut uncached,
-            &mut relhash,
-            &mut raw_key,
-        )
-    };
+    unsafe { gc_g_key(rel, store, pin.cast(), g, &mut uncached, &mut relhash, &mut raw_key) };
     if uncached {
         return false;
     }
@@ -299,15 +266,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
             }
             let cl = sift_cache_limit_bytes();
             let lim = retained_granule_bytes(cl);
-            gc_g_key(
-                rel,
-                store,
-                pin.cast(),
-                g,
-                &mut uncached,
-                &mut relhash,
-                &mut raw_key,
-            );
+            gc_g_key(rel, store, pin.cast(), g, &mut uncached, &mut relhash, &mut raw_key);
             (cl, lim)
         };
         let key = to_gkey(raw_key);

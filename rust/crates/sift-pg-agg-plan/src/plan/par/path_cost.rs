@@ -6,9 +6,8 @@ use crate::plan::consts::{
 };
 
 pub use sift_cost::par_path_cost::{
-    SiftRsParParallelMsArgs, SiftRsParPickWorkersArgs, sift_rs_par_gather_rows,
-    sift_rs_par_parallel_ms, sift_rs_par_participants, sift_rs_par_threads_share,
-    sift_rs_par_total_cost,
+    SiftRsParParallelMsArgs, SiftRsParPickWorkersArgs, sift_rs_par_gather_rows, sift_rs_par_parallel_ms,
+    sift_rs_par_participants, sift_rs_par_threads_share, sift_rs_par_total_cost,
 };
 
 pub fn sift_rs_par_pick_workers(args: SiftRsParPickWorkersArgs) -> c_int {

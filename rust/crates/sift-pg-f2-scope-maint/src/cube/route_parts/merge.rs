@@ -61,11 +61,7 @@ unsafe fn route_merge_parts(
         crate::f2::cube::write_pod_st(out, &hd)?;
         sift_f2a_scope_write(out, keys.as_ptr().cast(), (keys.len() * 8) as u64)?;
         let tfl = sift_f2a_temp_file_limit();
-        let plim = if tfl == 0 {
-            ((PG_MAX_ALLOC_SIZE / 2) - 1) as u64
-        } else {
-            u64::from(SIFT_SCOPE_SPILL_BLK)
-        };
+        let plim = if tfl == 0 { ((PG_MAX_ALLOC_SIZE / 2) - 1) as u64 } else { u64::from(SIFT_SCOPE_SPILL_BLK) };
         let mcxt = sift_host_current_mcxt();
         let mut ids_p = [0u64; 184];
         let mut refs_p = [0u64; 184];
@@ -77,10 +73,7 @@ unsafe fn route_merge_parts(
                            refs_p: &mut [u64; 184],
                            over_p: &mut [u64; 184],
                            tr_p: &mut [u64; 184]| {
-            for p in [ids_p, refs_p, over_p, tr_p]
-                .into_iter()
-                .take(inited as usize)
-            {
+            for p in [ids_p, refs_p, over_p, tr_p].into_iter().take(inited as usize) {
                 let _ = sift_f2a_scpool_close(p.as_mut_ptr().cast(), true);
             }
         };
@@ -92,25 +85,13 @@ unsafe fn route_merge_parts(
                 _ => tr_p.as_mut_ptr().cast(),
             };
             if let Err(e) = sift_f2a_scpool_init(p_ptr, mcxt, plim) {
-                close_pools(
-                    pools_inited,
-                    &mut ids_p,
-                    &mut refs_p,
-                    &mut over_p,
-                    &mut tr_p,
-                );
+                close_pools(pools_inited, &mut ids_p, &mut refs_p, &mut over_p, &mut tr_p);
                 return Err(e);
             }
             pools_inited = idx + 1;
         }
         if let Err(e) = merge.rewind() {
-            close_pools(
-                pools_inited,
-                &mut ids_p,
-                &mut refs_p,
-                &mut over_p,
-                &mut tr_p,
-            );
+            close_pools(pools_inited, &mut ids_p, &mut refs_p, &mut over_p, &mut tr_p);
             return Err(e);
         }
         let mut ehomes = vec![0u32; keys.len().max(1)];
@@ -134,17 +115,11 @@ unsafe fn route_merge_parts(
                 break;
             }
             let Ok(hidx) = keys.binary_search(&rec.home) else {
-                status = Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope route: home key missing from table",
-                ));
+                status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope route: home key missing from table"));
                 break;
             };
             let Ok(pidx) = pgens.binary_search(&rec.part_gen) else {
-                status = Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope route: part_gen missing from table",
-                ));
+                status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope route: part_gen missing from table"));
                 break;
             };
             let hidx = hidx as u32;
@@ -170,11 +145,7 @@ unsafe fn route_merge_parts(
                         break;
                     }
                 }
-                if let Err(e) = sift_f2a_scpool_append(
-                    ids_p.as_mut_ptr().cast(),
-                    ptr::from_ref(&cur_ent).cast(),
-                    8,
-                ) {
+                if let Err(e) = sift_f2a_scpool_append(ids_p.as_mut_ptr().cast(), ptr::from_ref(&cur_ent).cast(), 8) {
                     status = Err(e);
                     break;
                 }
@@ -191,11 +162,7 @@ unsafe fn route_merge_parts(
                 ehomes[en as usize] = hidx;
                 en += 1;
             }
-            let tr = SiftEntRoutePartTripleC {
-                entity_idx: e_idx,
-                home_idx: hidx,
-                part_idx: pidx,
-            };
+            let tr = SiftEntRoutePartTripleC { entity_idx: e_idx, home_idx: hidx, part_idx: pidx };
             if let Err(e) = sift_f2a_scpool_append(
                 tr_p.as_mut_ptr().cast(),
                 ptr::from_ref(&tr).cast(),
@@ -214,13 +181,7 @@ unsafe fn route_merge_parts(
             );
         }
         if status.is_err() {
-            close_pools(
-                pools_inited,
-                &mut ids_p,
-                &mut refs_p,
-                &mut over_p,
-                &mut tr_p,
-            );
+            close_pools(pools_inited, &mut ids_p, &mut refs_p, &mut over_p, &mut tr_p);
             return status;
         }
         if let Err(e) = stream_and_close_one_pool(out, ids_p.as_mut_ptr().cast(), false) {
@@ -256,11 +217,7 @@ unsafe fn flush_entity_homes(
     overflow: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let en = ehomes.len() as u32;
-    let r = if en == 1 {
-        ehomes[0]
-    } else {
-        *overflow | SIFT_ENT_ROUTE_MULTI
-    };
+    let r = if en == 1 { ehomes[0] } else { *overflow | SIFT_ENT_ROUTE_MULTI };
     unsafe { sift_f2a_scpool_append(refs_p, ptr::from_ref(&r).cast(), 4) }?;
     if en > 1 {
         unsafe { sift_f2a_scpool_append(over_p, ptr::from_ref(&en).cast(), 4) }?;
@@ -310,13 +267,7 @@ pub unsafe fn sift_rs_f2a_ent_route_union(
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        route_merge_parts(
-            &mut *out,
-            sift_pg_base::guard::opt_slice(secs, nsecs as usize),
-            false,
-            &[],
-            max_part_gen,
-        )
+        route_merge_parts(&mut *out, sift_pg_base::guard::opt_slice(secs, nsecs as usize), false, &[], max_part_gen)
     }
 }
 pub unsafe fn sift_rs_f2a_ent_route_write_parts(
@@ -333,12 +284,6 @@ pub unsafe fn sift_rs_f2a_ent_route_write_parts(
                 "Split the scope or reduce the number of parts per summary.",
             ));
         }
-        route_merge_parts(
-            &mut *out,
-            core::slice::from_ref(&*parts),
-            true,
-            &[],
-            max_part_gen,
-        )
+        route_merge_parts(&mut *out, core::slice::from_ref(&*parts), true, &[], max_part_gen)
     }
 }

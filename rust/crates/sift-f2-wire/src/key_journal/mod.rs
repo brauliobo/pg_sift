@@ -51,20 +51,12 @@ pub(crate) const fn normal(xid: u32) -> bool {
 /// `TransactionIdPrecedes`: modulo 2^32 for normal ids, plain order otherwise.
 #[inline]
 pub const fn precedes(a: u32, b: u32) -> bool {
-    if normal(a) && normal(b) {
-        (a.wrapping_sub(b) as i32) < 0
-    } else {
-        a < b
-    }
+    if normal(a) && normal(b) { (a.wrapping_sub(b) as i32) < 0 } else { a < b }
 }
 
 #[inline]
 pub(crate) const fn later(a: u32, b: u32) -> u32 {
-    if !normal(a) || (normal(b) && precedes(a, b)) {
-        b
-    } else {
-        a
-    }
+    if !normal(a) || (normal(b) && precedes(a, b)) { b } else { a }
 }
 
 const fn advance(xid: u32) -> u32 {
@@ -90,11 +82,7 @@ impl Edit {
     fn from_legacy(kind: u32, key: i64, xid: u32) -> Self {
         let sig = (kind >> 8) & 0x00FF_FFFF;
         let complete = if sig != 0 { FL_COMPLETE } else { 0 };
-        let mut e = Self {
-            xid,
-            spec: u64::from(sig),
-            ..Self::default()
-        };
+        let mut e = Self { xid, spec: u64::from(sig), ..Self::default() };
         let (operation, domain, flags) = match kind & 0xFF {
             ADD => (KJ_INSERT, DOM_UNKEYED, FL_AFTER),
             INS => (KJ_INSERT, DOM_ENTITY, FL_AFTER | complete),
@@ -206,10 +194,7 @@ impl<B: AsRef<[u8]>> Slot<B> {
         if self.version() & SUMMARY != 0 {
             return self.stored_summary();
         }
-        Summary {
-            attrs: if self.nrec() > 0 { u64::MAX } else { 0 },
-            ..Summary::default()
-        }
+        Summary { attrs: if self.nrec() > 0 { u64::MAX } else { 0 }, ..Summary::default() }
     }
 
     pub(crate) fn latest_xid(&self) -> u32 {
@@ -218,11 +203,7 @@ impl<B: AsRef<[u8]>> Slot<B> {
 
     /// The newest xid a full page holds, which the oldest page is evicted by.
     pub(crate) fn newest_xid(&self) -> u32 {
-        if self.version() & SUMMARY != 0 {
-            self.stored_summary().max_xid
-        } else {
-            self.latest_xid()
-        }
+        if self.version() & SUMMARY != 0 { self.stored_summary().max_xid } else { self.latest_xid() }
     }
 }
 
@@ -309,10 +290,7 @@ pub(crate) struct XidMemo {
 
 impl Default for XidMemo {
     fn default() -> Self {
-        Self {
-            xid: [0; 64],
-            aborted: [false; 64],
-        }
+        Self { xid: [0; 64], aborted: [false; 64] }
     }
 }
 

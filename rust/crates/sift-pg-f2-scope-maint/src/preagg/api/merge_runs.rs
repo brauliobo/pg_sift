@@ -1,10 +1,8 @@
 use super::super::derived_ledger_api::{
-    record_granule_span, record_is_slice, record_range_slice, sift_derived_append_carried,
-    sift_derived_lower, sift_derived_next_record, sift_derived_record,
+    record_granule_span, record_is_slice, record_range_slice, sift_derived_append_carried, sift_derived_lower,
+    sift_derived_next_record, sift_derived_record,
 };
-use super::super::merge::{
-    SiftCompactLineageSrcC, SiftPlannedGranRunC, sift_rs_preagg_build_gran_runs,
-};
+use super::super::merge::{SiftCompactLineageSrcC, SiftPlannedGranRunC, sift_rs_preagg_build_gran_runs};
 use super::super::ops::{SiftCompactLineageGranC, sift_rs_preagg_validate_col_lineage_grans};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
@@ -17,20 +15,18 @@ use crate::f2::preagg::api::delta_merge::sift_part_in_memory;
 use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
-    SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
-    SIFT_DERIVED_RETAINED, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_MLU_CLEAN,
-    SIFT_MLU_DIRTY, SIFT_MLU_ROUTE_ONLY, SIFT_MLU_UNUSABLE,
+    SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP, SIFT_DERIVED_BASE_DICT_REF,
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_ID,
+    SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_RETAINED, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
+    SIFT_MLU_CLEAN, SIFT_MLU_DIRTY, SIFT_MLU_ROUTE_ONLY, SIFT_MLU_UNUSABLE,
 };
 use crate::f2::preagg::lookup::orch::{
-    sift_derived_list_dirty_view, sift_derived_list_view_cache,
-    sift_host_lookup_cache_reset_scratch,
+    sift_derived_list_dirty_view, sift_derived_list_view_cache, sift_host_lookup_cache_reset_scratch,
 };
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
 use crate::host::{
-    SiftLookupPlanCtxInitArgs, host_alloc_bytes, sift_derived_list_stamps_current,
-    sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init,
+    SiftLookupPlanCtxInitArgs, host_alloc_bytes, sift_derived_list_stamps_current, sift_lookup_plan_ctx_end,
+    sift_lookup_plan_ctx_init,
 };
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::derived::budget::sift_derived_progress_carried;
@@ -42,8 +38,8 @@ use crate::preagg::lookup::read_api::{
 };
 use crate::preagg::lookup::route::SiftPlanBudget;
 use crate::shared::{
-    CDerivedListBuildView, CDerivedListHdr, CLookupPlanCtx, CPartIn, CSecInput,
-    CSiftCompactLineageGran, CSiftCompactLineageView, SiftPartDesc,
+    CDerivedListBuildView, CDerivedListHdr, CLookupPlanCtx, CPartIn, CSecInput, CSiftCompactLineageGran,
+    CSiftCompactLineageView, SiftPartDesc,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -156,8 +152,7 @@ pub unsafe fn sift_merge_gran_clean(
     dv_miss: bool,
 ) -> bool {
     unsafe {
-        (!dv_miss
-            || sift_merge_gran_dv_clean(r, gmap, out_gran, folded_gs.cast(), src_base + src_gran))
+        (!dv_miss || sift_merge_gran_dv_clean(r, gmap, out_gran, folded_gs.cast(), src_base + src_gran))
             && sift_preagg_cd_folded_matches(
                 index,
                 r,
@@ -172,10 +167,7 @@ pub unsafe fn sift_merge_gran_clean(
             )
     }
 }
-pub unsafe fn sift_merge_sources_sliced(
-    lin: &CSiftCompactLineageView,
-    previous: *const SiftDerivedLedger,
-) -> bool {
+pub unsafe fn sift_merge_sources_sliced(lin: &CSiftCompactLineageView, previous: *const SiftDerivedLedger) -> bool {
     unsafe {
         let sources_s = sift_pg_base::guard::opt_slice(lin.sources, (lin.hdr.nsources) as usize);
         for i in 0..lin.hdr.nsources {
@@ -234,18 +226,12 @@ unsafe fn sift_merge_build_gran_runs_inner(
         } else {
             ptr::null_mut()
         };
-        let planned = host_alloc_bytes(
-            (ng.max(1) as usize) * size_of::<SiftPlannedGranRunC>(),
-            false,
-        )
-        .cast::<SiftPlannedGranRunC>();
+        let planned = host_alloc_bytes((ng.max(1) as usize) * size_of::<SiftPlannedGranRunC>(), false)
+            .cast::<SiftPlannedGranRunC>();
         let mut nruns: c_int = -1;
         let mut any_rw = false;
         let corrs_complete = corrs.as_ref().is_some_and(|corrs| corrs.complete);
-        let mut host = super::merge_relink::RunBuildHost {
-            cb,
-            recs: Vec::new(),
-        };
+        let mut host = super::merge_relink::RunBuildHost { cb, recs: Vec::new() };
         let lin = &*lin;
         sift_rs_preagg_build_gran_runs(
             opt_slice(lin.sources.cast(), ns as usize),
@@ -366,11 +352,7 @@ pub unsafe fn sift_merge_emit_carried_run(
         r.granule = run.out_gran;
         if !(*build).lookup_view.is_null() {
             let lv = &*(*build).lookup_view.cast::<CDerivedListBuildView>();
-            sift_pg_base::guard::copy_opt(
-                lv.stamps_raw.as_ptr(),
-                r.lookup_stamp.as_mut_ptr().cast::<u8>(),
-                32,
-            );
+            sift_pg_base::guard::copy_opt(lv.stamps_raw.as_ptr(), r.lookup_stamp.as_mut_ptr().cast::<u8>(), 32);
             r.link.flags |= 1u32 << 9; // SIFT_DERIVED_LOOKUP_STAMPS
         }
         sift_derived_append_carried(build.cast(), &r);
@@ -419,10 +401,8 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
             return false;
         }
         let src_gen = (*(*lin).sources.add(si as usize)).src_gen;
-        let bad_flags = SIFT_DERIVED_SRC_PATCHED
-            | SIFT_DERIVED_UNSETTLED_DV
-            | SIFT_DERIVED_HAS_WHERE_EXC
-            | SIFT_DERIVED_BATCH_CD;
+        let bad_flags =
+            SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BATCH_CD;
         let mut pos = sift_derived_lower(previous, src_gen);
         let mut r = SiftDerivedRecord::default();
         let mut carried: *mut SiftDerivedRecord = ptr::null_mut();
@@ -442,13 +422,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
             if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
                 for leaf in sift_pg_base::pg::ast::bms_iter(dict_leaves.cast()) {
                     let (mut unmapped, mut ncodes) = (false, 0u32);
-                    let cm = sift_compact_lineage_dict_map(
-                        lin,
-                        si,
-                        leaf as u16,
-                        &mut unmapped,
-                        &mut ncodes,
-                    );
+                    let cm = sift_compact_lineage_dict_map(lin, si, leaf as u16, &mut unmapped, &mut ncodes);
                     if unmapped || !cm.is_null() {
                         sift_pg_base::guard::free_opt(carried);
                         return false;
@@ -457,11 +431,8 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
             }
             if ncarried == cap {
                 let ncap = if cap > 0 { (cap * 2).min(max_cap) } else { 8 };
-                carried = sift_host_preagg_repalloc(
-                    carried.cast(),
-                    (ncap as usize) * size_of::<SiftDerivedRecord>(),
-                )
-                .cast();
+                carried =
+                    sift_host_preagg_repalloc(carried.cast(), (ncap as usize) * size_of::<SiftDerivedRecord>()).cast();
                 cap = ncap;
             }
             r.link.src_gen = desc.part_gen;
@@ -470,11 +441,8 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
             r.link.flags &= !SIFT_DERIVED_RETAINED;
             carried.add(ncarried as usize).write(r);
             ncarried += 1;
-            covered += if (*previous).header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-                record_granule_span(&r)
-            } else {
-                ng
-            };
+            covered +=
+                if (*previous).header.link_mode == SIFT_DERIVED_GRANULE_LINKS { record_granule_span(&r) } else { ng };
             total_rows += r.part.nrows;
         }
         if ncarried == 0 || covered != ng || total_rows != desc.nrows {
@@ -543,11 +511,7 @@ pub unsafe fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
         *p = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-pub unsafe fn sift_merge_lookup_check_slot(
-    p: *mut CMergeLookupPlan,
-    r: *const SiftDerivedRecord,
-    pslot: u32,
-) -> c_int {
+pub unsafe fn sift_merge_lookup_check_slot(p: *mut CMergeLookupPlan, r: *const SiftDerivedRecord, pslot: u32) -> c_int {
     unsafe {
         let p = &mut *p;
         let view = (*p.build).lookup_view.cast::<CDerivedListBuildView>();
@@ -561,15 +525,10 @@ pub unsafe fn sift_merge_lookup_check_slot(
             return SIFT_MLU_UNUSABLE;
         }
         if p.lctx.cert_all_clean && r.part.ngranules > 0 {
-            return if pslot >= r.part.ngranules {
-                SIFT_MLU_UNUSABLE
-            } else {
-                SIFT_MLU_CLEAN
-            };
+            return if pslot >= r.part.ngranules { SIFT_MLU_UNUSABLE } else { SIFT_MLU_CLEAN };
         }
-        let same_payload = p.valid
-            && p.rec.link.derived_gen == r.link.derived_gen
-            && p.rec.part.header_blk == r.part.header_blk;
+        let same_payload =
+            p.valid && p.rec.link.derived_gen == r.link.derived_gen && p.rec.part.header_blk == r.part.header_blk;
         if !same_payload {
             if !p.dlp.is_null() {
                 sift_derived_list_close(p.dlp);
@@ -625,11 +584,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
                     }
                     p.view_ok = sift_derived_list_matches_view(p.dlp, view);
                     if p.view_ok {
-                        p.stamps_current = sift_derived_list_stamps_current(
-                            prev.verdict,
-                            p.dlp,
-                            view_ref.snapshot,
-                        );
+                        p.stamps_current = sift_derived_list_stamps_current(prev.verdict, p.dlp, view_ref.snapshot);
                     }
                 }
             }
@@ -664,22 +619,14 @@ pub unsafe fn sift_merge_lookup_check_slot(
         }
         if !p.rdep_ready {
             sift_derived_list_load_deps(p.dlp);
-            if !(*p.dlp).deps_v2_hdr.is_null()
-                && ((*(*p.dlp).deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0
-            {
+            if !(*p.dlp).deps_v2_hdr.is_null() && ((*(*p.dlp).deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
                 p.bypass_only = true;
             } else {
                 let dh = (&raw const (*p.dlp).hdr).cast::<CDerivedListHdr>();
                 let dirty = sift_derived_list_dirty_view(cache, dh);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
                 let (mut rdep_bm, mut nchanged) = (ptr::null_mut(), 0u32);
-                let ok = sift_lookup_rdep_dirty_granules(
-                    p.dlp,
-                    p.phys_ng,
-                    dirty,
-                    &mut rdep_bm,
-                    &mut nchanged,
-                );
+                let ok = sift_lookup_rdep_dirty_granules(p.dlp, p.phys_ng, dirty, &mut rdep_bm, &mut nchanged);
                 drop(_mcxt);
                 p.rdep_ok = ok;
                 p.rdep_nchanged = nchanged;
@@ -715,11 +662,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
             }
             return SIFT_MLU_CLEAN;
         }
-        if unchanged {
-            SIFT_MLU_ROUTE_ONLY
-        } else {
-            SIFT_MLU_DIRTY
-        }
+        if unchanged { SIFT_MLU_ROUTE_ONLY } else { SIFT_MLU_DIRTY }
     }
 }
 pub unsafe fn sift_merge_lineage_gmap(
@@ -787,11 +730,7 @@ pub(crate) unsafe fn sift_preagg_read_run(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_STREAM_READ_RUN);
     unsafe {
         let mut header = [0u64; 3];
-        sift_spool_read(
-            runs.cast(),
-            header.as_mut_ptr().cast(),
-            size_of::<[u64; 3]>(),
-        );
+        sift_spool_read(runs.cast(), header.as_mut_ptr().cast(), size_of::<[u64; 3]>());
         *rows = header[0];
         let mut sec = [CSecInput::default(); 2];
         sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
@@ -817,10 +756,7 @@ pub(crate) unsafe fn sift_preagg_read_run(
         sift_part_in_memory(index, &pin, &mut desc)
     }
 }
-pub unsafe fn sift_merge_lookup_headers_match(
-    a: *const SiftDerivedListPart,
-    b: *const SiftDerivedListPart,
-) -> bool {
+pub unsafe fn sift_merge_lookup_headers_match(a: *const SiftDerivedListPart, b: *const SiftDerivedListPart) -> bool {
     unsafe {
         let a = &*a;
         let b = &*b;

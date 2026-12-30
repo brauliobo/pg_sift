@@ -1,9 +1,8 @@
 use crate::common::{call_eb, result_to_status};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
-    sift_f2as_pg_store_pf_granule_wanted, sift_f2as_pg_store_pf_remote_emit,
-    sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
+    sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered, sift_f2as_pg_store_pf_granule_wanted,
+    sift_f2as_pg_store_pf_remote_emit, sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
     sift_f2as_pg_zone_bind_quals_tramp, sift_f2as_pg_zone_compile_quals_tramp,
 };
 use crate::scan::unit_zones::sift_agg_scan_zones;
@@ -16,8 +15,8 @@ use sift_f2_agg::scan::PrefetchSpans;
 use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
 use sift_pg_col::f2::gpu_plan_ops::{
-    sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate,
-    sift_gpu_f2_part, sift_gpu_f2_tab_key, sift_gpu_f2_unload,
+    sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate, sift_gpu_f2_part,
+    sift_gpu_f2_tab_key, sift_gpu_f2_unload,
 };
 use sift_pg_f2_scope::shared::CSiftStoreQuals;
 use sift_pg_f2_storage::storage::store::types_scan::{CSiftPartRead, CSiftStorePart};
@@ -31,18 +30,9 @@ pub struct F2ZoneOps {
     pub table_json: bool,
     pub batch_cols: c_int,
     pub in_keys_max: u32,
-    pub compile_quals: unsafe extern "C" fn(
-        *mut HostRel,
-        *mut c_void,
-        *mut c_void,
-        *mut HostMemCtx,
-    ) -> *mut c_void,
+    pub compile_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void,
     pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut sift_abi::PgExprContext),
-    pub quals_keys: unsafe extern "C" fn(
-        *const c_void,
-        *mut *mut sift_abi::handles::ScanKeyData,
-        *mut c_int,
-    ) -> bool,
+    pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut sift_abi::handles::ScanKeyData, *mut c_int) -> bool,
     pub scan_table: unsafe extern "C" fn(
         *const c_void,
         *mut c_void,
@@ -116,21 +106,11 @@ unsafe extern "C" fn sift_gpu_f2_load(
     g1: *mut u32,
     why: *mut *const core::ffi::c_char,
 ) -> bool {
-    unsafe {
-        sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_load(
-            p.cast(),
-            g0,
-            gmax,
-            max_bytes,
-            resident,
-            g1,
-            why,
-        )
-    }
+    unsafe { sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_load(p.cast(), g0, gmax, max_bytes, resident, g1, why) }
 }
 use crate::leaf::trampolines::{
-    sift_agg_scan_morsel_begin, sift_agg_scan_morsel_set_cdview, sift_agg_scan_morsel_stream,
-    sift_agg_scan_plan, sift_agg_scan_plan_stream, sift_agg_scan_run_arms, sift_agg_scan_table,
+    sift_agg_scan_morsel_begin, sift_agg_scan_morsel_set_cdview, sift_agg_scan_morsel_stream, sift_agg_scan_plan,
+    sift_agg_scan_plan_stream, sift_agg_scan_run_arms, sift_agg_scan_table,
 };
 unsafe extern "C" {
     fn sift_agg_scan_begin(
@@ -232,9 +212,7 @@ unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]]) -> Result<(), 
             let remote = (*part).remote;
             let grans = o.grans;
             if !remote.is_null() {
-                let enq = call_eb(|eb| {
-                    sift_f2as_pg_store_pf_remote_emit(p, spans.as_ptr(), spans.len() as i32, eb)
-                })?;
+                let enq = call_eb(|eb| sift_f2as_pg_store_pf_remote_emit(p, spans.as_ptr(), spans.len() as i32, eb))?;
                 if enq && !grans.is_null() {
                     (*grans).aio_batches += 1;
                 }
@@ -273,11 +251,7 @@ unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]]) -> Result<(), 
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
-    p: *mut c_void,
-    cur_g: u32,
-    err: *mut SiftErrBuf,
-) {
+pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(p: *mut c_void, cur_g: u32, err: *mut SiftErrBuf) {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let Some(sp) = p.cast::<CSiftStorePart>().as_ref() else {
@@ -297,11 +271,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
             let spans_items = r.spans.items;
             let mut pf_span = r.pf_span;
             let mut pf_g = r.pf_g;
-            let win = if is_remote {
-                SIFT_TIER_PF_WINDOW_GRANULES
-            } else {
-                SIFT_PF_WINDOW_GRANULES
-            };
+            let win = if is_remote { SIFT_TIER_PF_WINDOW_GRANULES } else { SIFT_PF_WINDOW_GRANULES };
             if pf_span < span {
                 pf_span = span;
                 pf_g = cur_g;
@@ -318,11 +288,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
                     break;
                 }
                 let item = *spans_items.add(cur_span as usize);
-                let mut lo = if cur_span == span {
-                    pf_g.max(cur_g)
-                } else {
-                    pf_g
-                };
+                let mut lo = if cur_span == span { pf_g.max(cur_g) } else { pf_g };
                 let hi = item[1];
                 if lo < item[0] {
                     lo = item[0];
@@ -338,11 +304,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
                 pf_g = lo;
                 if pf_g >= hi {
                     pf_span = cur_span + 1;
-                    pf_g = if pf_span < nspans {
-                        (*spans_items.add(pf_span as usize))[0]
-                    } else {
-                        0
-                    };
+                    pf_g = if pf_span < nspans { (*spans_items.add(pf_span as usize))[0] } else { 0 };
                 }
             }
             r.pf_span = pf_span;
@@ -352,12 +314,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
         let _ = result_to_status(err, res);
     }
 }
-pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
-    p: *mut c_void,
-    g_lo: u32,
-    g_hi: u32,
-    err: *mut SiftErrBuf,
-) {
+pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g_hi: u32, err: *mut SiftErrBuf) {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let Some(sp) = p.cast::<CSiftStorePart>().as_ref() else {
@@ -371,11 +328,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
                 return Ok(());
             }
             let is_remote = !(*(*sp.pin).part).remote.is_null();
-            let win = if is_remote {
-                SIFT_TIER_PF_WINDOW_GRANULES
-            } else {
-                SIFT_PF_WINDOW_GRANULES
-            };
+            let win = if is_remote { SIFT_TIER_PF_WINDOW_GRANULES } else { SIFT_PF_WINDOW_GRANULES };
             r.pf_nchecked = 0u8;
             r.pf_check_cur = 0u8;
             let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
@@ -389,11 +342,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
         let _ = result_to_status(err, res);
     }
 }
-pub(crate) unsafe fn sift_r3_rs_store_prefetch_advance(
-    p: *mut c_void,
-    cur_g: u32,
-    err: &mut SiftErrBuf,
-) {
+pub(crate) unsafe fn sift_r3_rs_store_prefetch_advance(p: *mut c_void, cur_g: u32, err: &mut SiftErrBuf) {
     let store_part = p.cast::<CSiftStorePart>();
     unsafe {
         if !p.is_null() && !(*store_part).remote_pf.is_null() && !(*store_part).pin.is_null() {

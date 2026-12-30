@@ -2,8 +2,8 @@
 
 use super::host::AggJoinOp;
 use super::host::{
-    JoinHost, NTAG_VAR, PG_JOIN_ANTI, PG_JOIN_SEMI, PTAG_HASH, PTAG_MERGE, PTAG_NEST, RelSet,
-    join_keeps_side, star_emptied_by_dim, star_period,
+    JoinHost, NTAG_VAR, PG_JOIN_ANTI, PG_JOIN_SEMI, PTAG_HASH, PTAG_MERGE, PTAG_NEST, RelSet, join_keeps_side,
+    star_emptied_by_dim, star_period,
 };
 use crate::agg_join::dim_guard::DG_EXT_EVAL_GUARDS;
 use crate::agg_join::dim_guard::DG_EXT_GUARD_TREE_META;
@@ -67,15 +67,8 @@ fn strict_clauses_cover_dim<H: JoinHost>(
         }
         masks.push(m);
     }
-    let r = h.ext(
-        DG_EXT_STRICT_COVER_CALL,
-        gd.mode as u64,
-        gd.nkeys as u64,
-        2,
-        &[gd.null_safe as u64],
-        &masks,
-        &mut [],
-    )?;
+    let r =
+        h.ext(DG_EXT_STRICT_COVER_CALL, gd.mode as u64, gd.nkeys as u64, 2, &[gd.null_safe as u64], &masks, &mut [])?;
     Ok(r[0] != 0)
 }
 
@@ -150,9 +143,7 @@ fn quiet_guard_dim<H: JoinHost>(
         .iter()
         .enumerate()
         .take(cx.nmain)
-        .find(|&(j, gd)| {
-            !gd.has_on && !cx.cand_raises[j] && star_emptied_by_dim(gd.mode) && gd.rels == prels
-        })
+        .find(|&(j, gd)| !gd.has_on && !cx.cand_raises[j] && star_emptied_by_dim(gd.mode) && gd.rels == prels)
         .map(|(j, _)| j);
     let Some(g) = picked else {
         return Ok(None);
@@ -188,13 +179,7 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
         if h.path_info(p)?.has_param_info {
             return Ok(-1);
         }
-        let wb = h.ext_u64(
-            DG_EXT_GUARD_TREE_META,
-            cx.root,
-            p,
-            4,
-            &[u64::from(b0), u64::from(b1)],
-        )?;
+        let wb = h.ext_u64(DG_EXT_GUARD_TREE_META, cx.root, p, 4, &[u64::from(b0), u64::from(b1)])?;
         b0 = wb[0] != 0;
         b1 = wb[1] != 0;
         p = inp;
@@ -205,12 +190,8 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
     }
     let idx = cx.nodes.len() as i32;
     cx.nodes.push(GuardNode::default());
-    let mut n = GuardNode {
-        flags: (u32::from(b0) << 3) | (u32::from(b1) << 4),
-        outer_idx: -1,
-        inner_idx: -1,
-        guard_dim: -1,
-    };
+    let mut n =
+        GuardNode { flags: (u32::from(b0) << 3) | (u32::from(b1) << 4), outer_idx: -1, inner_idx: -1, guard_dim: -1 };
     if pi.is_scan {
         let tgt = h.path_rels(p)? == cx.dim_rels;
         let sb = tgt && h.ext0(DG_EXT_GUARD_TREE_META, cx.root, p, 5)?[0] != 0;
@@ -265,9 +246,7 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
         } else if is_hash {
             n.flags |= u32::from(hof) << 12;
         } else {
-            n.flags |= (u32::from(mso) << 13)
-                | (u32::from(clauses != 0) << 14)
-                | (u32::from(no_innersort) << 15);
+            n.flags |= (u32::from(mso) << 13) | (u32::from(clauses != 0) << 14) | (u32::from(no_innersort) << 15);
         }
         let check_guard = if is_nest {
             !ki
@@ -277,12 +256,10 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
             !ki && clauses != 0
         };
         if check_guard
-            && let Some((g, ne)) =
-                quiet_guard_dim(h, cx, if is_hash && !hof { inner } else { outer }, need_any)?
+            && let Some((g, ne)) = quiet_guard_dim(h, cx, if is_hash && !hof { inner } else { outer }, need_any)?
         {
             n.guard_dim = g as i16;
-            let sc =
-                !need_any && strict_clauses_cover_dim(h, cx.root, &cx.dims[g], clauses, is_hash)?;
+            let sc = !need_any && strict_clauses_cover_dim(h, cx.root, &cx.dims[g], clauses, is_hash)?;
             n.flags |= (u32::from(ne) << 16) | (u32::from(sc) << 17);
         }
     }
@@ -308,22 +285,11 @@ fn eval_dim_guards<H: JoinHost>(
     let eff_nmain = nmain.min(nd);
     let mut cand_raises = Vec::with_capacity(nd);
     for (j, gd) in dims.iter().enumerate() {
-        cand_raises.push(
-            j < eff_nmain && h.pg_op(AggJoinOp::DimQualsRaise, root, gd.rels_bms, 0)?[0] != 0,
-        );
+        cand_raises.push(j < eff_nmain && h.pg_op(AggJoinOp::DimQualsRaise, root, gd.rels_bms, 0)?[0] != 0);
     }
-    let mut cx = GuardCtx {
-        root,
-        dim_rels,
-        dims,
-        cand_raises,
-        nmain: eff_nmain,
-        nodes: Vec::new(),
-    };
-    let roots: Vec<_> = (paths)
-        .into_iter()
-        .map(|p| Ok(flatten_guard_path(h, &mut cx, p)?))
-        .collect::<Result<_, _>>()?;
+    let mut cx = GuardCtx { root, dim_rels, dims, cand_raises, nmain: eff_nmain, nodes: Vec::new() };
+    let roots: Vec<_> =
+        (paths).into_iter().map(|p| Ok(flatten_guard_path(h, &mut cx, p)?)).collect::<Result<_, _>>()?;
     let need_blk = h.ext0(DG_EXT_GUARD_TREE_META, root, 0, 6)?[0] != 0;
     let mut node_u64 = Vec::with_capacity(cx.nodes.len() * 2);
     for n in &cx.nodes {
@@ -351,9 +317,7 @@ pub fn shape_dim_guards<H: JoinHost>(
     d: usize,
 ) -> Result<(bool, u32, u32), H::Error> {
     let hdr = h.shape_hdr(sh)?;
-    let dims: Vec<_> = (0..hdr.nd)
-        .map(|i| Ok(load_shape_guard_dim(h, sh, i)?))
-        .collect::<Result<_, _>>()?;
+    let dims: Vec<_> = (0..hdr.nd).map(|i| Ok(load_shape_guard_dim(h, sh, i)?)).collect::<Result<_, _>>()?;
     let dim_rels_bms = dims[d].rels_bms;
     eval_dim_guards(h, root, out, dim_rels_bms, dims, hdr.eff_nmain())
 }

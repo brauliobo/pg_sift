@@ -4,13 +4,9 @@ use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, Ordering};
 const SIFT_MAX_REBINDS: usize = 32;
 #[unsafe(no_mangle)]
-pub static sift_cpu: CAtomicSiftCpu = CAtomicSiftCpu {
-    flags: AtomicU32::new(0),
-    detected: AtomicI32::new(0),
-    active: AtomicI32::new(0),
-};
-static REBINDS: [AtomicPtr<()>; SIFT_MAX_REBINDS] =
-    [const { AtomicPtr::new(ptr::null_mut()) }; SIFT_MAX_REBINDS];
+pub static sift_cpu: CAtomicSiftCpu =
+    CAtomicSiftCpu { flags: AtomicU32::new(0), detected: AtomicI32::new(0), active: AtomicI32::new(0) };
+static REBINDS: [AtomicPtr<()>; SIFT_MAX_REBINDS] = [const { AtomicPtr::new(ptr::null_mut()) }; SIFT_MAX_REBINDS];
 static NREBINDS: AtomicI32 = AtomicI32::new(0);
 #[inline]
 fn cpu_ptr() -> *const CSiftCpu {

@@ -1,15 +1,11 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
-pub use sift_pg_agg_abi::sys::root_cache_lru::{
-    DListHead, DListNode, SiftCacheLru, SiftCacheLruNode,
-};
+pub use sift_pg_agg_abi::sys::root_cache_lru::{DListHead, DListNode, SiftCacheLru, SiftCacheLruNode};
 pub(super) const HASH_FIND: c_int = 0;
 pub(super) const HASH_ENTER: c_int = 1;
 pub(super) const HASH_REMOVE: c_int = 2;
-pub(super) use crate::crt::entry::{
-    cache_create_context, cache_destroy_hash, hash_create, hash_search,
-};
+pub(super) use crate::crt::entry::{cache_create_context, cache_destroy_hash, hash_create, hash_search};
 #[inline]
 pub(super) unsafe fn dlist_init(head: *mut DListHead) {
     unsafe {
@@ -86,10 +82,7 @@ fn lru_victim(c: &mut SiftCacheLru) -> *mut c_void {
         }
     }
 }
-pub unsafe extern "C" fn sift_cache_lru_find(
-    c: *mut SiftCacheLru,
-    key: *const c_void,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_cache_lru_find(c: *mut SiftCacheLru, key: *const c_void) -> *mut c_void {
     let Some(c) = (unsafe { c.as_mut() }) else {
         return ptr::null_mut();
     };
@@ -125,21 +118,14 @@ pub unsafe extern "C" fn sift_cache_lru_context(c: *mut SiftCacheLru) -> *mut Ho
         c.cx
     }
 }
-pub unsafe extern "C" fn sift_cache_lru_enter(
-    c: *mut SiftCacheLru,
-    key: *const c_void,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_cache_lru_enter(c: *mut SiftCacheLru, key: *const c_void) -> *mut c_void {
     unsafe {
         let Some(c) = c.as_mut() else {
             return ptr::null_mut();
         };
         if c.htab.is_null() {
             let hcxt = sift_cache_lru_context(c);
-            let hname = if c.htab_name.is_null() {
-                c.name
-            } else {
-                c.htab_name
-            };
+            let hname = if c.htab_name.is_null() { c.name } else { c.htab_name };
             c.htab = hash_create(hname, 16, c.keysize, c.entrysize, hcxt).cast();
             if c.htab.is_null() {
                 return ptr::null_mut();
@@ -157,10 +143,7 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
             dlist_delete(&raw mut (&mut *node_of(c, entry.cast())).lru);
         }
         if c.entrysize > c.keysize {
-            sift_pg_base::zero::zero_slice(
-                entry.cast::<u8>().add(c.keysize),
-                c.entrysize - c.keysize,
-            );
+            sift_pg_base::zero::zero_slice(entry.cast::<u8>().add(c.keysize), c.entrysize - c.keysize);
         }
         let n = &mut *node_of(c, entry.cast());
         dlist_push_tail(&mut c.lru, &raw mut n.lru);
@@ -194,11 +177,7 @@ pub unsafe extern "C" fn sift_cache_lru_oldest(ctx: *mut c_void) -> u64 {
             return u64::MAX;
         };
         let entry = lru_victim(c);
-        if entry.is_null() {
-            u64::MAX
-        } else {
-            (&*node_of(c, entry)).used
-        }
+        if entry.is_null() { u64::MAX } else { (&*node_of(c, entry)).used }
     }
 }
 #[unsafe(no_mangle)]

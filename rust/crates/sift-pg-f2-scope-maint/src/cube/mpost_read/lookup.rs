@@ -26,14 +26,7 @@ pub unsafe fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
         if !c.part_ok[idx] {
             return;
         }
-        let st = match mpost_lookup_in_part(
-            c.sec,
-            c.hdr,
-            c.data_cap,
-            &c.part_hdrs[idx],
-            c.member,
-            c.grans,
-        ) {
+        let st = match mpost_lookup_in_part(c.sec, c.hdr, c.data_cap, &c.part_hdrs[idx], c.member, c.grans) {
             Ok(v) => v,
             Err(e) => {
                 c.err = Some(e);
@@ -157,16 +150,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 if (phdrs[pi].flags & SIFT_MPOST_PART_COARSE) != 0 {
                     continue;
                 }
-                sift_mpost_build_layout(
-                    phdrs[pi].part_id,
-                    parts,
-                    part_ids,
-                    nparts,
-                    &mut layouts[pi],
-                );
-                if layouts[pi].ngranules != phdrs[pi].ngranules
-                    || layouts[pi].gen_hash != phdrs[pi].part_gen_hash
-                {
+                sift_mpost_build_layout(phdrs[pi].part_id, parts, part_ids, nparts, &mut layouts[pi]);
+                if layouts[pi].ngranules != phdrs[pi].ngranules || layouts[pi].gen_hash != phdrs[pi].part_gen_hash {
                     pfree(layouts[pi].spans.cast::<u8>());
                     layouts[pi].spans = ptr::null_mut();
                     continue;
@@ -230,10 +215,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 if !ok {
                     break;
                 }
-                let p: SiftMemberPostPartC = crate::f2::cube::read_pod(
-                    ptr::from_ref(&oldr.member_postings),
-                    h.parts_off + u64::from(pi) * psz,
-                )?;
+                let p: SiftMemberPostPartC =
+                    crate::f2::cube::read_pod(ptr::from_ref(&oldr.member_postings), h.parts_off + u64::from(pi) * psz)?;
                 if pi > 0 && p.part_id <= prev_pid {
                     ok = false;
                     break;
@@ -262,14 +245,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
                 let mi = members.partition_point(|&m| m < p.member_lo);
                 for &member in members[mi..].iter().take_while(|&&m| m <= p.member_hi) {
-                    let lst = match mpost_lookup_in_part(
-                        &oldr.member_postings,
-                        &h,
-                        data_cap,
-                        &p,
-                        member,
-                        &mut grans,
-                    ) {
+                    let lst = match mpost_lookup_in_part(&oldr.member_postings, &h, data_cap, &p, member, &mut grans) {
                         Ok(v) => v,
                         Err(e) => {
                             pfree(pl.spans);
@@ -296,8 +272,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
                 if ok {
                     for (e, sc) in stage_cov.iter_mut().enumerate() {
-                        let pgen =
-                            sift_pg_base::guard::opt_slice(parts, nparts as usize)[e].part_gen;
+                        let pgen = sift_pg_base::guard::opt_slice(parts, nparts as usize)[e].part_gen;
                         let pid = if !part_ids.is_null() {
                             sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e]
                         } else {
@@ -364,8 +339,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
             }
             if contiguous {
                 let total_len = expected_off - first_off;
-                let dst_base_off =
-                    crate::f2::cube::abi::sift_f2a_scpool_len(w.data.as_ptr().cast());
+                let dst_base_off = crate::f2::cube::abi::sift_f2a_scpool_len(w.data.as_ptr().cast());
                 if total_len > 0 {
                     crate::f2::cube::abi::sift_f2a_scpool_append_section(
                         w.data.as_mut_ptr().cast(),
@@ -396,23 +370,13 @@ pub(super) unsafe fn mw_copy_part_verbatim(
                         sh.data_off + sb.data_off,
                         u64::from(sb.data_len),
                     )?;
-                    let res = mw_push_block_inner(
-                        w,
-                        sb.first_member,
-                        raw.cast::<u8>(),
-                        sb.data_len,
-                        sb.nmembers,
-                    );
+                    let res = mw_push_block_inner(w, sb.first_member, raw.cast::<u8>(), sb.data_len, sb.nmembers);
                     pfree(owned);
                     res?;
                 }
             }
         }
-        dst.block_count = if is_coarse {
-            0
-        } else {
-            w.nblocks - dst.block_first
-        };
+        dst.block_count = if is_coarse { 0 } else { w.nblocks - dst.block_first };
         crate::f2::cube::pg_vec_push(&mut w.parts, &mut w.nparts, &mut w.pcap, 16, dst);
         Ok(())
     }
@@ -439,11 +403,8 @@ pub(super) unsafe fn decode_part_to_acc(
                 break;
             }
             let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b))?;
-            let (owned, raw) = crate::f2::cube::bytes_view(
-                ptr::from_ref(src),
-                sh.data_off + sb.data_off,
-                u64::from(sb.data_len),
-            )?;
+            let (owned, raw) =
+                crate::f2::cube::bytes_view(ptr::from_ref(src), sh.data_off + sb.data_off, u64::from(sb.data_len))?;
             let mut cur = WireCurC::from_raw(raw, sb.data_len as usize);
             let mut cur_mem = sb.first_member;
             let res = (|| -> Result<(), sift_host::SiftError> {
@@ -453,14 +414,7 @@ pub(super) unsafe fn decode_part_to_acc(
                         return Ok(());
                     }
                     let mut ng = 0u32;
-                    if !decode_member_grans(
-                        &mut cur,
-                        is_v2,
-                        sp.ngranules,
-                        Some(&mut grans),
-                        Some(&mut ng),
-                    ) || ng == 0
-                    {
+                    if !decode_member_grans(&mut cur, is_v2, sp.ngranules, Some(&mut grans), Some(&mut ng)) || ng == 0 {
                         ok = false;
                         return Ok(());
                     }

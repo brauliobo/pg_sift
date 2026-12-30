@@ -33,11 +33,7 @@ pub struct WireCur<'a> {
 impl<'a> WireCur<'a> {
     #[inline]
     pub const fn new(buf: &'a [u8]) -> Self {
-        Self {
-            buf,
-            pos: 0,
-            bad: false,
-        }
+        Self { buf, pos: 0, bad: false }
     }
 
     #[inline]

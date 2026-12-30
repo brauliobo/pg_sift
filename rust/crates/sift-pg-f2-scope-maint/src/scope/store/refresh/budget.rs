@@ -62,21 +62,13 @@ use crate::scope::store::cow::root::sift_f2s_obj_limit;
 use crate::scope::store::over::rt::sift_f2s_overlay_rows;
 use crate::scope::store::pg_leaf::sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated;
 use crate::scope::store::refresh::rt::{
-    sift_f2b_hook_budget_attach, sift_f2b_hook_budget_bind_spec,
-    sift_f2b_hook_budget_limit_or_members, sift_f2b_hook_budget_log_slice,
-    sift_f2b_hook_budget_member_cap_env, sift_f2b_hook_budget_pair_cap_base,
+    sift_f2b_hook_budget_attach, sift_f2b_hook_budget_bind_spec, sift_f2b_hook_budget_limit_or_members,
+    sift_f2b_hook_budget_log_slice, sift_f2b_hook_budget_member_cap_env, sift_f2b_hook_budget_pair_cap_base,
     sift_f2b_hook_input_slice_budget_run, sift_f2b_hook_temp_file_limit,
 };
 /* ---- 1. refresh_diff.c ---- */
 #[inline]
-fn scope_refresh_tier(
-    retired: u32,
-    bridged: u32,
-    pair_edits: u32,
-    added: u64,
-    kept: u64,
-    overlay_rows: u64,
-) -> i32 {
+fn scope_refresh_tier(retired: u32, bridged: u32, pair_edits: u32, added: u64, kept: u64, overlay_rows: u64) -> i32 {
     if retired > bridged
         || pair_edits > SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
         || (added > 0 && added >= (overlay_rows.saturating_mul(4).saturating_add(4)) / 5)
@@ -85,10 +77,7 @@ fn scope_refresh_tier(
     }
     if pair_edits >= SIFT_SCOPE_DUE_PAIR_EDITS
         || retired > 1
-        || (added > 0
-            && added
-                >= SIFT_SCOPE_DUE_MAX_ROWS
-                    .min((kept.saturating_add(added).saturating_add(49)) / 50))
+        || (added > 0 && added >= SIFT_SCOPE_DUE_MAX_ROWS.min((kept.saturating_add(added).saturating_add(49)) / 50))
     {
         return SIFT_SCOPE_DUE;
     }
@@ -97,23 +86,16 @@ fn scope_refresh_tier(
 pub(crate) unsafe fn sift_f2s_due(d: *const CSiftF2PartDiff, changed_pairs: u32) -> i32 {
     let diff = unsafe { &*d };
     let covered = diff.kept_rows.wrapping_add(diff.bridged_rows);
-    let added = diff
-        .added_rows
-        .wrapping_sub(diff.bridged_rows)
-        .wrapping_add(if diff.nretired > 0 {
-            diff.unmerged_rows
-        } else {
-            0
-        });
-    let edits = (u64::from(changed_pairs).saturating_add(diff.absorbable_rows))
-        .min(u64::from(u32::MAX)) as u32;
+    let added = diff.added_rows.wrapping_sub(diff.bridged_rows).wrapping_add(if diff.nretired > 0 {
+        diff.unmerged_rows
+    } else {
+        0
+    });
+    let edits = (u64::from(changed_pairs).saturating_add(diff.absorbable_rows)).min(u64::from(u32::MAX)) as u32;
     let ov = sift_f2s_overlay_rows(covered);
     scope_refresh_tier(diff.nretired, diff.nbridged, edits, added, covered, ov)
 }
-pub(crate) unsafe fn sift_f2s_diff_unchanged(
-    d: *const CSiftF2PartDiff,
-    changed_pairs: u32,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_diff_unchanged(d: *const CSiftF2PartDiff, changed_pairs: u32) -> bool {
     let diff = unsafe { &*d };
     diff.nretired == 0
         && diff.nadded == 0
@@ -135,19 +117,11 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_prepare(
             sift_f2b_hook_mcxt_allocated(root_cx as *mut HostMemCtx),
             sift_f2s_obj_limit(),
         );
-        let soft_total = if tfl == 0 {
-            total_budget
-        } else {
-            (total_budget.saturating_mul(SIFT_MEM_SOFT_PCT)) / 100
-        };
+        let soft_total = if tfl == 0 { total_budget } else { (total_budget.saturating_mul(SIFT_MEM_SOFT_PCT)) / 100 };
         let remaining = total_budget.saturating_sub(resident);
         let min_work = total_budget.min((total_budget / 8).max((BLCKSZ as u64) * 16));
         let work = remaining.max(min_work);
-        let share = if tfl == 0 {
-            work
-        } else {
-            (work / 8).max((BLCKSZ as u64) * 2)
-        };
+        let share = if tfl == 0 { work } else { (work / 8).max((BLCKSZ as u64) * 2) };
         *rb = CSiftScopeRefreshBudget {
             root_cx,
             total_budget,
@@ -179,22 +153,11 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_bind(
         let remaining = total_budget.saturating_sub(resident);
         let min_work = total_budget.min((total_budget / 8).max((BLCKSZ as u64) * 16));
         let work = remaining.max(min_work);
-        let share = if tfl == 0 {
-            work
-        } else {
-            (work / 8).max((BLCKSZ as u64) * 2)
-        };
+        let share = if tfl == 0 { work } else { (work / 8).max((BLCKSZ as u64) * 2) };
         b.resident_bytes = resident;
         b.remaining_bytes = remaining;
         b.pool_limit = obj_cap.min(share);
-        sift_f2b_hook_budget_bind_spec(
-            spec.cast(),
-            work,
-            &raw mut b.pool_budget,
-            b.pool_limit,
-            total_budget,
-            resident,
-        );
+        sift_f2b_hook_budget_bind_spec(spec.cast(), work, &raw mut b.pool_budget, b.pool_limit, total_budget, resident);
     }
 }
 pub(crate) unsafe fn sift_f2s_refresh_budget_init(
@@ -220,10 +183,7 @@ pub(crate) unsafe fn sift_f2s_refresh_member_cap(rb: *const CSiftScopeRefreshBud
             if b.root_cx.is_null() || b.total_budget == 0 {
                 base_cap
             } else {
-                let live = b
-                    .pool_budget
-                    .used
-                    .max(sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx));
+                let live = b.pool_budget.used.max(sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx));
                 let avail = b.total_budget.saturating_sub(live);
                 base_cap.min((avail / 64).max(64))
             }
@@ -241,10 +201,7 @@ pub(crate) unsafe fn sift_f2s_refresh_pair_cap(rb: *const CSiftScopeRefreshBudge
         if b.root_cx.is_null() || b.total_budget == 0 {
             return base_cap;
         }
-        let live = b
-            .pool_budget
-            .used
-            .max(sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx));
+        let live = b.pool_budget.used.max(sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx));
         let avail = b.total_budget.saturating_sub(live);
         base_cap.min((avail / 64).max(256))
     }
@@ -286,10 +243,7 @@ pub(crate) unsafe fn sift_f2s_refresh_cap_diff(diff: *mut CSiftF2PartDiff, cap: 
         true
     }
 }
-pub(crate) unsafe fn sift_f2s_refresh_hold_after(
-    diff: *mut CSiftF2PartDiff,
-    frontier: u64,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_refresh_hold_after(diff: *mut CSiftF2PartDiff, frontier: u64) -> bool {
     unsafe {
         let d = &mut *diff;
         if frontier == 0 || d.nretired > 0 {
@@ -327,15 +281,7 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
         if cap == 0 {
             return Ok(());
         }
-        sift_f2b_hook_input_slice_budget_run(
-            rel,
-            full.cast(),
-            mr.cast(),
-            cap,
-            partial_out,
-            total_out,
-            out_ptr,
-        )
+        sift_f2b_hook_input_slice_budget_run(rel, full.cast(), mr.cast(), cap, partial_out, total_out, out_ptr)
     }
 }
 pub(crate) use crate::scope::store::refresh::rt::sift_f2b_hook_request_refresh_run as sift_rs_f2b_request_refresh;

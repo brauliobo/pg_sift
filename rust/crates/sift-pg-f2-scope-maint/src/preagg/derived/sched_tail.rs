@@ -1,9 +1,9 @@
 use crate::guard::opt_slice_mut;
 use core::ffi::c_int;
 use sift_f2_derived::schedule_exec::{
-    IdleTailPartMeta, PlanScheduleRunArgs, ScheduleVisitState, clamp_refresh_telemetry,
-    classify_live_tail_page, live_tail_part_owns_hw, part_touches_tail, plan_idle_tail_candidates,
-    plan_schedule_run, precheck_tail_pinned, reclaim_pct_due, schedule_visit_part,
+    IdleTailPartMeta, PlanScheduleRunArgs, ScheduleVisitState, clamp_refresh_telemetry, classify_live_tail_page,
+    live_tail_part_owns_hw, part_touches_tail, plan_idle_tail_candidates, plan_schedule_run, precheck_tail_pinned,
+    reclaim_pct_due, schedule_visit_part,
 };
 /// C-ABI mirror of [`ScheduleVisitState`] for `visit_parts` (`schedule.c`).
 #[repr(C)]
@@ -106,12 +106,7 @@ pub(crate) fn sift_derived_clamp_telemetry(
     dg_out: &mut u32,
     defer_out: &mut u16,
 ) {
-    let t = clamp_refresh_telemetry(
-        candidate_granules,
-        decoded_granules,
-        plan_defer,
-        extra_defer,
-    );
+    let t = clamp_refresh_telemetry(candidate_granules, decoded_granules, plan_defer, extra_defer);
     *cg_out = t.candidate_granules;
     *dg_out = t.decoded_granules;
     *defer_out = t.defer_reasons;
@@ -126,12 +121,7 @@ pub(crate) fn sift_derived_part_touches_tail_rs(
     let pages = extlist_pages;
     part_touches_tail(header_blk, stream_tail_blocks, pages, cut)
 }
-pub(crate) fn sift_derived_reclaim_pct_due(
-    blocks: u64,
-    nblocks: u32,
-    min_blocks: u64,
-    pct: u64,
-) -> bool {
+pub(crate) fn sift_derived_reclaim_pct_due(blocks: u64, nblocks: u32, min_blocks: u64, pct: u64) -> bool {
     reclaim_pct_due(blocks, nblocks, min_blocks, pct)
 }
 pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
@@ -156,9 +146,7 @@ pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
                 is_live_part: c.is_live_part,
             })
             .collect();
-        let Some(plan) =
-            plan_idle_tail_candidates(&metas, live_part_tail_blocks, cur_cut, hw, min_blocks)
-        else {
+        let Some(plan) = plan_idle_tail_candidates(&metas, live_part_tail_blocks, cur_cut, hw, min_blocks) else {
             return false;
         };
 
@@ -198,9 +186,7 @@ pub(crate) fn sift_derived_live_tail_part_owns_hw(
     extlist_pages: &[u32],
 ) -> bool {
     let pages = extlist_pages;
-    live_tail_part_owns_hw(
-        ptype, hw, is_packed, is_remote, stream_hi, header_blk, pages,
-    )
+    live_tail_part_owns_hw(ptype, hw, is_packed, is_remote, stream_hi, header_blk, pages)
 }
 pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
     derived_state: u8,

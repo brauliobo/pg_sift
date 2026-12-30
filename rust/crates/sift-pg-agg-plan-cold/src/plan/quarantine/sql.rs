@@ -1,10 +1,8 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::quarantine::orch::{
-    shm_view_zero, sift_quar_publish, sift_quar_reap, with_shm_lock,
-};
+use crate::plan::quarantine::orch::{shm_view_zero, sift_quar_publish, sift_quar_reap, with_shm_lock};
 use crate::plan::quarantine::pg_entry::{
-    quar_host_db_exists, quar_host_file_current, quar_host_has_top_xid, quar_host_spill_live,
-    quar_host_view, sift_quar_local, sift_quar_table,
+    quar_host_db_exists, quar_host_file_current, quar_host_has_top_xid, quar_host_spill_live, quar_host_view,
+    sift_quar_local, sift_quar_table,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -26,36 +24,19 @@ pub unsafe fn sift_rs_quar_collect_rows(
     unsafe {
         let (copy_sl, foreign_sl, shared_entries, shared_spill_vec, local_sl) = {
             let copy_sl = opt_slice_mut(copy, QUAR_ENTRIES);
-            let foreign_sl = if foreign.is_null() {
-                None
-            } else {
-                Some(opt_slice_mut(foreign, QUAR_ENTRIES))
-            };
+            let foreign_sl = if foreign.is_null() { None } else { Some(opt_slice_mut(foreign, QUAR_ENTRIES)) };
             if let Some(view) = v.as_ref() {
-                let limit = usize::from(*view.nused)
-                    .min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
+                let limit = usize::from(*view.nused).min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
                 let entries = opt_slice(view.entry, limit);
                 let spill_vec = if !spill.is_null() && !nspill_out.is_null() {
-                    let ns = ((*view.nspill.cast::<AtomicU32>()).load(Ordering::Relaxed) as usize)
-                        .min(QUAR_SPILL);
-                    Some(
-                        opt_slice(view.spill, ns)
-                            .iter()
-                            .map(|k| k.to_rs())
-                            .collect::<Vec<_>>(),
-                    )
+                    let ns = ((*view.nspill.cast::<AtomicU32>()).load(Ordering::Relaxed) as usize).min(QUAR_SPILL);
+                    Some(opt_slice(view.spill, ns).iter().map(|k| k.to_rs()).collect::<Vec<_>>())
                 } else {
                     None
                 };
                 (copy_sl, foreign_sl, Some(entries), spill_vec, None)
             } else if !local.is_null() {
-                (
-                    copy_sl,
-                    foreign_sl,
-                    None,
-                    None,
-                    Some(opt_slice(local, QUAR_LOCAL)),
-                )
+                (copy_sl, foreign_sl, None, None, Some(opt_slice(local, QUAR_LOCAL)))
             } else {
                 (copy_sl, foreign_sl, None, None, None)
             }
@@ -68,11 +49,7 @@ pub unsafe fn sift_rs_quar_collect_rows(
             my_db,
             copy_sl,
             foreign_sl,
-            if !spill.is_null() && !nspill_out.is_null() {
-                Some(&mut spill_tmp)
-            } else {
-                None
-            },
+            if !spill.is_null() && !nspill_out.is_null() { Some(&mut spill_tmp) } else { None },
         );
         if nspill > 0 && !spill.is_null() {
             let spill_out = opt_slice_mut(spill, nspill);
@@ -98,12 +75,8 @@ pub unsafe fn sift_rs_quar_active_audit(
             return;
         };
         let (entries, atomic_active) = {
-            let limit = usize::from(*view.nused)
-                .min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
-            (
-                opt_slice(view.entry, limit),
-                (*view.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed),
-            )
+            let limit = usize::from(*view.nused).min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
+            (opt_slice(view.entry, limit), (*view.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed))
         };
         let summary = audit_active_slice(entries, my_db, atomic_active);
         *here_out = summary.here;
@@ -180,11 +153,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             for k in spill_a.iter().take(ns) {
                 let is_live = quar_host_spill_live(k)?;
                 if !is_live {
-                    gone.push(CQuarEntry {
-                        file: *k,
-                        indexoid: 0,
-                        ..CQuarEntry::default()
-                    });
+                    gone.push(CQuarEntry { file: *k, indexoid: 0, ..CQuarEntry::default() });
                 }
             }
             let mut reaped = false;

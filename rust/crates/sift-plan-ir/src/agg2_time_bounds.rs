@@ -50,11 +50,7 @@ pub struct TruncUnitStep {
 
 #[inline]
 pub(crate) const fn time_not_finite(t: u32, v: i64) -> bool {
-    if t == DATEOID {
-        v == i32::MIN as i64 || v == i32::MAX as i64
-    } else {
-        v == i64::MIN || v == i64::MAX
-    }
+    if t == DATEOID { v == i32::MIN as i64 || v == i32::MAX as i64 } else { v == i64::MIN || v == i64::MAX }
 }
 
 #[inline]
@@ -135,26 +131,12 @@ pub fn parse_year_numeric_str(s: &str) -> Option<(i64, bool)> {
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ExtractYearPlan {
     Empty,
-    Bounds {
-        has_lo: bool,
-        ylo: i64,
-        has_hi: bool,
-        yhi: i64,
-    },
+    Bounds { has_lo: bool, ylo: i64, has_hi: bool, yhi: i64 },
 }
 
 /// Computes year-level bounds for `EXTRACT(YEAR FROM x) <op> year_const`.
-pub fn extract_year_plan(
-    arg_type: u32,
-    strat: i32,
-    y: i64,
-    has_frac: bool,
-) -> Option<ExtractYearPlan> {
-    let max_y = if arg_type == DATEOID {
-        5_874_897
-    } else {
-        294_276
-    };
+pub fn extract_year_plan(arg_type: u32, strat: i32, y: i64, has_frac: bool) -> Option<ExtractYearPlan> {
+    let max_y = if arg_type == DATEOID { 5_874_897 } else { 294_276 };
     match strat {
         BT_EQUAL => {
             if has_frac || y == 0 || y > max_y {
@@ -163,44 +145,21 @@ pub fn extract_year_plan(
             if y < 1 || y >= max_y {
                 return None;
             }
-            Some(ExtractYearPlan::Bounds {
-                has_lo: true,
-                ylo: y,
-                has_hi: true,
-                yhi: y + 1,
-            })
+            Some(ExtractYearPlan::Bounds { has_lo: true, ylo: y, has_hi: true, yhi: y + 1 })
         }
         BT_GREATER_EQUAL | BT_GREATER => {
-            let ylo = if strat == BT_GREATER || has_frac {
-                y + 1
-            } else {
-                y
-            };
+            let ylo = if strat == BT_GREATER || has_frac { y + 1 } else { y };
             if ylo < 1 || ylo > max_y {
                 return None;
             }
-            Some(ExtractYearPlan::Bounds {
-                has_lo: true,
-                ylo,
-                has_hi: false,
-                yhi: 0,
-            })
+            Some(ExtractYearPlan::Bounds { has_lo: true, ylo, has_hi: false, yhi: 0 })
         }
         BT_LESS | BT_LESS_EQUAL => {
-            let yhi = if strat == BT_LESS_EQUAL || has_frac {
-                y + 1
-            } else {
-                y
-            };
+            let yhi = if strat == BT_LESS_EQUAL || has_frac { y + 1 } else { y };
             if yhi < 1 || yhi > max_y {
                 return None;
             }
-            Some(ExtractYearPlan::Bounds {
-                has_lo: false,
-                ylo: 0,
-                has_hi: true,
-                yhi,
-            })
+            Some(ExtractYearPlan::Bounds { has_lo: false, ylo: 0, has_hi: true, yhi })
         }
         _ => None,
     }
@@ -224,32 +183,19 @@ pub fn trunc_unit_step(unit: &str) -> Option<TruncUnitStep> {
         "millennium" | "millennia" => (12_000, 0, 0, 400_000),
         _ => return None,
     };
-    Some(TruncUnitStep {
-        month,
-        day,
-        time,
-        margin_lo: margin_days * USECS_PER_DAY,
-    })
+    Some(TruncUnitStep { month, day, time, margin_lo: margin_days * USECS_PER_DAY })
 }
 
 /// Computes `margin_hi` for `peel_date_trunc`.
 #[inline]
 pub const fn trunc_margin_hi(is_tz: bool, month: i32, day: i32, time: i64) -> i64 {
     let base = (if is_tz { 2 } else { 1 }) * USECS_PER_DAY;
-    if month > 0 {
-        base + (month as i64) * 32 * USECS_PER_DAY
-    } else {
-        base + (day as i64) * USECS_PER_DAY + time
-    }
+    if month > 0 { base + (month as i64) * 32 * USECS_PER_DAY } else { base + (day as i64) * USECS_PER_DAY + time }
 }
 
 /// Initializes a `TimeInterval` for a direct comparison `lhs <strat> k`.
 pub fn init_op_interval(typ: u32, strat: i32, k: i64) -> Option<TimeInterval> {
-    let mut ti = TimeInterval {
-        typ,
-        exact: true,
-        ..TimeInterval::default()
-    };
+    let mut ti = TimeInterval { typ, exact: true, ..TimeInterval::default() };
     match strat {
         BT_EQUAL => {
             ti.has_lo = true;
@@ -363,8 +309,7 @@ pub fn peel_shift_ts(ti: &mut TimeInterval, month: i32, day: i32, time: i64, is_
         return false;
     }
     if ti.may_raise {
-        let (Some(nlo), Some(nhi)) = (ti.safe_lo.checked_sub(delta), ti.safe_hi.checked_sub(delta))
-        else {
+        let (Some(nlo), Some(nhi)) = (ti.safe_lo.checked_sub(delta), ti.safe_hi.checked_sub(delta)) else {
             return false;
         };
         ti.safe_lo = nlo;

@@ -24,12 +24,8 @@ fn read_hdr(blk: &[u8]) -> MirrorHeaderC {
     MirrorHeaderC {
         magic: u32::from_le_bytes([blk[0], blk[1], blk[2], blk[3]]),
         nranges: u32::from_le_bytes([blk[4], blk[5], blk[6], blk[7]]),
-        len: u64::from_le_bytes([
-            blk[8], blk[9], blk[10], blk[11], blk[12], blk[13], blk[14], blk[15],
-        ]),
-        sum: u64::from_le_bytes([
-            blk[16], blk[17], blk[18], blk[19], blk[20], blk[21], blk[22], blk[23],
-        ]),
+        len: u64::from_le_bytes([blk[8], blk[9], blk[10], blk[11], blk[12], blk[13], blk[14], blk[15]]),
+        sum: u64::from_le_bytes([blk[16], blk[17], blk[18], blk[19], blk[20], blk[21], blk[22], blk[23]]),
     }
 }
 #[inline]
@@ -47,12 +43,7 @@ fn read_range(blk: &[u8], i: u32) -> MirrorRangeC {
             blk[base + 7],
         ]),
         len: u32::from_le_bytes([blk[base + 8], blk[base + 9], blk[base + 10], blk[base + 11]]),
-        at: u32::from_le_bytes([
-            blk[base + 12],
-            blk[base + 13],
-            blk[base + 14],
-            blk[base + 15],
-        ]),
+        at: u32::from_le_bytes([blk[base + 12], blk[base + 13], blk[base + 14], blk[base + 15]]),
     }
 }
 /// Multiplicative word hash of a segment mirror block (`seg_mirror_sum`).
@@ -88,10 +79,7 @@ pub unsafe fn sift_rs_mirror_validate(
         for i in 0..h.nranges {
             let r = read_range(raw, i);
             let rlen = u64::from(r.len);
-            if r.len == 0
-                || u64::from(r.at) + rlen > h.len
-                || r.off + rlen > stream_size
-                || (i > 0 && r.off < prev_end)
+            if r.len == 0 || u64::from(r.at) + rlen > h.len || r.off + rlen > stream_size || (i > 0 && r.off < prev_end)
             {
                 *out_bad_idx = i;
                 return -2;
@@ -103,12 +91,7 @@ pub unsafe fn sift_rs_mirror_validate(
 }
 /// Binary-searches the mirror block for a range covering `[off, off + len)`.
 /// `blk` must be a previously validated mirror block; `out_at` must be writable.
-pub unsafe fn sift_rs_mirror_find(
-    blk: *const u8,
-    off: u64,
-    len: usize,
-    out_at: *mut usize,
-) -> bool {
+pub unsafe fn sift_rs_mirror_find(blk: *const u8, off: u64, len: usize, out_at: *mut usize) -> bool {
     unsafe {
         if blk.is_null() || out_at.is_null() {
             return false;

@@ -1,6 +1,5 @@
 pub use self::{
-    qual_promote_op_ok as sift_rs_qual_promote_op_ok,
-    qual_promote_saop_ok as sift_rs_qual_promote_saop_ok,
+    qual_promote_op_ok as sift_rs_qual_promote_op_ok, qual_promote_saop_ok as sift_rs_qual_promote_saop_ok,
 };
 use crate::plan::bridge::support::initialized_slot;
 use crate::plan::pb::misc::sift_text_qual_holds;
@@ -8,9 +7,9 @@ use sift_abi::agg::SVEC_DICT32;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 pub use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 pub use sift_plan_ir::scan_quals::{
-    bq_apply_bool_mask, bq_clause_stage, bq_input_pos, bq_plan_stage, bq_propagate_step_mask,
-    qual_eval_null_test, qual_like_exact_check, qual_narrow_i64_to_i32, qual_private_strategy,
-    qual_promote_op_ok, qual_promote_saop_ok, source_take_rows_mask,
+    bq_apply_bool_mask, bq_clause_stage, bq_input_pos, bq_plan_stage, bq_propagate_step_mask, qual_eval_null_test,
+    qual_like_exact_check, qual_narrow_i64_to_i32, qual_private_strategy, qual_promote_op_ok, qual_promote_saop_ok,
+    source_take_rows_mask,
 };
 #[inline]
 pub fn finish_batch_sel(sel: &mut CSiftBatchSel, left: u16) {
@@ -21,40 +20,21 @@ pub fn finish_batch_sel(sel: &mut CSiftBatchSel, left: u16) {
 pub fn qual_like_exact_bytes(pat: &[u8]) -> bool {
     let mut lit = vec![0u8; pat.len() + 1];
     let mut litlen = 0u32;
-    let shape = unsafe {
-        crate::hooks::sift_like_parse(
-            pat.as_ptr(),
-            pat.len() as u32,
-            lit.as_mut_ptr(),
-            &mut litlen,
-        )
-    } as u32;
+    let shape =
+        unsafe { crate::hooks::sift_like_parse(pat.as_ptr(), pat.len() as u32, lit.as_mut_ptr(), &mut litlen) } as u32;
     qual_like_exact_check(shape, litlen)
 }
-pub unsafe fn apply_pgqual_bool_mask(
-    sel: &mut CSiftBatchSel,
-    isnull: *const bool,
-    vals: *const usize,
-) {
+pub unsafe fn apply_pgqual_bool_mask(sel: &mut CSiftBatchSel, isnull: *const bool, vals: *const usize) {
     let n = usize::from(sel.n_raw);
     let left = if n == 0 {
         0
     } else {
-        let (nul_s, val_s) = unsafe {
-            (
-                crate::guard::opt_slice(isnull, n),
-                crate::guard::opt_slice(vals, n),
-            )
-        };
+        let (nul_s, val_s) = unsafe { (crate::guard::opt_slice(isnull, n), crate::guard::opt_slice(vals, n)) };
         bq_apply_bool_mask(&mut sel.mask, sel.n_raw, nul_s, val_s)
     };
     finish_batch_sel(sel, left);
 }
-pub unsafe fn apply_bq_text_qual(
-    q: *const sift_abi::PgNode,
-    vec_r: &CSiftVec,
-    sel: &mut CSiftBatchSel,
-) {
+pub unsafe fn apply_bq_text_qual(q: *const sift_abi::PgNode, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
     unsafe {
         let words = usize::from(sel.n_raw).div_ceil(64);
         let is_dict = vec_r.r#type == SVEC_DICT32;

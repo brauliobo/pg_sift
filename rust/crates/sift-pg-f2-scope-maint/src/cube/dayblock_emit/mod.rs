@@ -1,9 +1,8 @@
 use crate::f2::cube::abi::{
-    SIFT_L2_PART_LOCAL, SiftKeyRecC, SiftOptWritersC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC,
-    SiftScopeDayTableC, SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC,
-    SiftScopeYearCellC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_meta_dayblock_emit_secs,
-    sift_f2a_meta_opt_info, sift_f2a_scope_stream_range, sift_f2a_scope_write,
-    sift_f2a_scope_write_pad, sift_f2a_section_len, sift_f2a_write_len,
+    SIFT_L2_PART_LOCAL, SiftKeyRecC, SiftOptWritersC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC,
+    SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeYearCellC, StringInfoDataC,
+    sift_f2a_bytes_read, sift_f2a_meta_dayblock_emit_secs, sift_f2a_meta_opt_info, sift_f2a_scope_stream_range,
+    sift_f2a_scope_write, sift_f2a_scope_write_pad, sift_f2a_section_len, sift_f2a_write_len,
 };
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_sort};
 use crate::f2::cube::cubewire::scube_write_ex_vec;
@@ -21,11 +20,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
-    if row_count >= 4096 {
-        SIFT_EXT_TOP2_MIN_ROWS
-    } else {
-        0
-    }
+    if row_count >= 4096 { SIFT_EXT_TOP2_MIN_ROWS } else { 0 }
 }
 unsafe fn dir_grow_huge<T>(
     mcxt: *mut HostMemCtx,
@@ -42,11 +37,7 @@ unsafe fn dir_grow_huge<T>(
         } else {
             sift_host_realloc_huge(p.cast(), bytes, err)
         };
-        if out.is_null() {
-            SiftStatus::ErrOom
-        } else {
-            SiftStatus::Ok
-        }
+        if out.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
     })?;
     *cap = new_cap;
     Ok(out.cast::<T>())
@@ -94,8 +85,7 @@ unsafe fn copy_or_rebind_cube(
         let out_len = cb.len() as u32;
         if out_len == len {
             let (owned, prev) = crate::f2::cube::bytes_view(sec, off, u64::from(len))?;
-            let same =
-                sift_pg_base::guard::opt_slice(prev.cast::<u8>(), len as usize) == cb.as_slice();
+            let same = sift_pg_base::guard::opt_slice(prev.cast::<u8>(), len as usize) == cb.as_slice();
             if !owned.is_null() {
                 pfree(owned);
             }
@@ -139,14 +129,7 @@ unsafe fn first_of_key(
 ) -> Result<u32, sift_host::SiftError> {
     crate::cube::common::lower_bound_u32(cnt, |mid| {
         let mut ko = 0u32;
-        unsafe {
-            sift_f2a_bytes_read(
-                s,
-                off + u64::from(mid) * size,
-                4,
-                ptr::from_mut(&mut ko).cast(),
-            )
-        }?;
+        unsafe { sift_f2a_bytes_read(s, off + u64::from(mid) * size, 4, ptr::from_mut(&mut ko).cast()) }?;
         Ok(ko < key_ord)
     })
 }
@@ -167,8 +150,7 @@ unsafe fn copy_dayblock_run(
         let e_sz = size_of::<SiftScopeDayBlockEntryC>() as u64;
         let start = first_of_key(s, off, cnt, e_sz, old_ord)?;
         for i in start..cnt {
-            let mut e: SiftScopeDayBlockEntryC =
-                crate::f2::cube::read_pod(s, off + u64::from(i) * e_sz)?;
+            let mut e: SiftScopeDayBlockEntryC = crate::f2::cube::read_pod(s, off + u64::from(i) * e_sz)?;
             if e.key_ord != old_ord {
                 break;
             }
@@ -207,20 +189,13 @@ unsafe fn copy_year_from_meta(
         }
         let start = first_of_key(l2_year, off, cnt, y_sz, old_ord)?;
         for i in start..cnt {
-            let cell: SiftScopeYearCellC =
-                crate::f2::cube::read_pod(l2_year, off + u64::from(i) * y_sz)?;
+            let cell: SiftScopeYearCellC = crate::f2::cube::read_pod(l2_year, off + u64::from(i) * y_sz)?;
             if cell.key_ord != old_ord {
                 break;
             }
             let at = sift_f2a_write_len(out) - base;
             let clen = copy_or_rebind_cube(out, m, l2_year, cell.cube_off, cell.cube_len, opt)?;
-            let yc = SiftScopeYearCellC {
-                key_ord: new_ord,
-                year: cell.year,
-                cube_off: at,
-                cube_len: clen,
-                pad: 0,
-            };
+            let yc = SiftScopeYearCellC { key_ord: new_ord, year: cell.year, cube_off: at, cube_len: clen, pad: 0 };
             excl::dir_push(dir_mcxt, cells, nc, cap, 64, yc)?;
         }
         Ok(())
@@ -322,23 +297,9 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_years(
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
         unsafe {
-            emit_dir_section::<SiftScopeYearCellC>(
-                &mut *out,
-                nrecs,
-                |out, i, base, dir, n, cap, mcxt| {
-                    sift_rs_f2a_emit_years_key(
-                        i,
-                        recs.add(i as usize),
-                        out,
-                        base,
-                        dir,
-                        n,
-                        cap,
-                        mcxt,
-                        ptr::null_mut(),
-                    )
-                },
-            )
+            emit_dir_section::<SiftScopeYearCellC>(&mut *out, nrecs, |out, i, base, dir, n, cap, mcxt| {
+                sift_rs_f2a_emit_years_key(i, recs.add(i as usize), out, base, dir, n, cap, mcxt, ptr::null_mut())
+            })
         }
     })
 }

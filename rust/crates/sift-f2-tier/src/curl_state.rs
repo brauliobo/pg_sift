@@ -128,10 +128,7 @@ impl CurlMultiState {
     }
 
     pub fn count_owner_inflight(&self, owner: usize) -> usize {
-        self.xfers
-            .iter()
-            .filter(|x| x.owner == owner && !x.done)
-            .count()
+        self.xfers.iter().filter(|x| x.owner == owner && !x.done).count()
     }
 
     /// Pops the first completed transfer belonging to `owner`.
@@ -208,11 +205,7 @@ impl TierPolicySession {
 
     /// Lists `(slot_id, policy_id)` for all loaded entries needing catalog revalidation.
     pub fn loaded_ids(&self) -> Vec<(u64, u32)> {
-        self.entries
-            .iter()
-            .filter(|e| e.loaded)
-            .map(|e| (e.id, e.policy_id))
-            .collect()
+        self.entries.iter().filter(|e| e.loaded).map(|e| (e.id, e.policy_id)).collect()
     }
 
     /// Applies catalog revalidation result for `slot_id`.
@@ -246,11 +239,7 @@ impl TierPolicySession {
                 true
             }
         });
-        if let Some(pos) = self
-            .entries
-            .iter()
-            .position(|e| e.policy_id == policy_id && !e.retired)
-        {
+        if let Some(pos) = self.entries.iter().position(|e| e.policy_id == policy_id && !e.retired) {
             let mut ent = self.entries.remove(pos);
             ent.used = tick;
             let h = ent.handle;

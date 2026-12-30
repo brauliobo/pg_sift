@@ -17,36 +17,20 @@ pub(crate) fn part_encode_schema_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         if ncol_ids != 0 && ncol_ids != nc {
-            return Err(invalid_err(format!(
-                "sift: a part names {ncol_ids} column identities for {nc} columns"
-            )));
+            return Err(invalid_err(format!("sift: a part names {ncol_ids} column identities for {nc} columns")));
         }
         if has_defaults && ncol_ids == 0 {
-            return Err(invalid_err(
-                "sift: a part has defaults but no column identities",
-            ));
+            return Err(invalid_err("sift: a part has defaults but no column identities"));
         }
         let hdr = [
             nc as u16,
             (nsort as u16)
                 | if npromo > 0 { SIFT_SCHEMA_EXT_PROMO } else { 0 }
-                | if ncol_ids > 0 {
-                    SIFT_SCHEMA_EXT_ATTNUM
-                } else {
-                    0
-                }
-                | if has_defaults {
-                    SIFT_SCHEMA_EXT_DEFAULTS
-                } else {
-                    0
-                },
+                | if ncol_ids > 0 { SIFT_SCHEMA_EXT_ATTNUM } else { 0 }
+                | if has_defaults { SIFT_SCHEMA_EXT_DEFAULTS } else { 0 },
         ];
         let append = |buf: *const u8, len: c_int| {
-            sift_pg_base::host_result!(crate::c::sift_host_stringinfo_append(
-                out.cast(),
-                buf,
-                len as usize
-            ))
+            sift_pg_base::host_result!(crate::c::sift_host_stringinfo_append(out.cast(), buf, len as usize))
         };
         let pad8 = || {
             let rem = crate::c::sift_host_stringinfo_len(out.cast()) & 7;
@@ -57,17 +41,9 @@ pub(crate) fn part_encode_schema_impl(
         };
         append(hdr.as_ptr().cast(), 4)?;
         let kinds = opt_slice(kinds, nc as usize);
-        let cols = if kinds.is_empty() {
-            opt_slice(cols, nc as usize)
-        } else {
-            &[]
-        };
+        let cols = if kinds.is_empty() { opt_slice(cols, nc as usize) } else { &[] };
         for c in 0..nc as usize {
-            let k = if kinds.is_empty() {
-                cols[c].kind as u8
-            } else {
-                kinds[c] as u8
-            };
+            let k = if kinds.is_empty() { cols[c].kind as u8 } else { kinds[c] as u8 };
             append(&k, 1)?;
         }
         if crate::c::sift_host_stringinfo_len(out.cast()) % 2 != 0 {
@@ -89,19 +65,13 @@ pub(crate) fn part_encode_schema_impl(
             pad8()?;
             for p in opt_slice(promos, nc.max(0) as usize) {
                 if p.kind != SIFT_PROMO_NONE {
-                    append(
-                        (p as *const CColPromo).cast(),
-                        core::mem::size_of::<CColPromo>() as i32,
-                    )?;
+                    append((p as *const CColPromo).cast(), core::mem::size_of::<CColPromo>() as i32)?;
                 }
             }
         }
         if ncol_ids > 0 {
             pad8()?;
-            append(
-                col_ids.cast(),
-                ncol_ids * core::mem::size_of::<CPartColIdentity>() as i32,
-            )?;
+            append(col_ids.cast(), ncol_ids * core::mem::size_of::<CPartColIdentity>() as i32)?;
         }
         if has_defaults {
             let stamp = defaults_stamp as u64;
@@ -119,56 +89,27 @@ pub fn part_add_tstride_section_impl(
     tstride: *const CPartBuf,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut ts = CPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
+        let mut ts = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let tstride = &*tstride;
         let total = (tstride.len / core::mem::size_of::<CTimeStride>() as u64) as u32;
-        let th = CTStrideHeader {
-            ngranules: ng,
-            total_strides: total,
-        };
+        let th = CTStrideHeader { ngranules: ng, total_strides: total };
         opt_slice_mut(tstride_off, ng as usize + 1)[ng as usize] = total;
         for (p, l) in [
-            (
-                (&raw const th).cast::<u8>(),
-                core::mem::size_of::<CTStrideHeader>() as u64,
-            ),
+            ((&raw const th).cast::<u8>(), core::mem::size_of::<CTStrideHeader>() as u64),
             (tstride_off.cast(), (ng as u64 + 1) * 4),
         ] {
             sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, p.cast(), l))?;
         }
         sift_pg_base::host_result!(sift_r3_gpw_buf_pad8_try(&mut ts))?;
-        sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
-            &mut ts,
-            tstride.data.cast(),
-            tstride.len
-        ))?;
-        sift_part_add_section(
-            secs,
-            nsec,
-            SEC_GRANULE_TSTRIDE,
-            0,
-            ts.data.cast(),
-            ts.len,
-            false,
-        );
+        sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, tstride.data.cast(), tstride.len))?;
+        sift_part_add_section(secs, nsec, SEC_GRANULE_TSTRIDE, 0, ts.data.cast(), ts.len, false);
         Ok(())
     }
 }
-pub(super) fn part_promos(
-    rows: &CRows,
-    dicts: *mut *mut CR3DictEnc,
-) -> Result<(*mut CColPromo, c_int), SiftError> {
+pub(super) fn part_promos(rows: &CRows, dicts: *mut *mut CR3DictEnc) -> Result<(*mut CColPromo, c_int), SiftError> {
     unsafe {
         let nc = rows.ncols;
-        let pm = scope_alloc(
-            (nc.max(1) as usize) * core::mem::size_of::<CColPromo>(),
-            true,
-        )?
-        .cast::<CColPromo>();
+        let pm = scope_alloc((nc.max(1) as usize) * core::mem::size_of::<CColPromo>(), true)?.cast::<CColPromo>();
         let cols = opt_slice(rows.cols, nc as usize);
         let dicts = opt_slice_mut(dicts, nc as usize);
         let promos = opt_slice_mut(pm, nc as usize);
@@ -176,20 +117,13 @@ pub(super) fn part_promos(
         let decl = rows.preagg_decl;
         let nrows = rows.nrows;
         for c in 0..nc as usize {
-            let dict = if !dicts.is_empty() {
-                dicts[c]
-            } else {
-                ptr::null_mut()
-            };
+            let dict = if !dicts.is_empty() { dicts[c] } else { ptr::null_mut() };
             if !dict.is_null() {
                 let skip_dist = dict_enc_n(dict.cast()) <= SIFT_PAG_DIST_BM_BITS as u32
                     && sift_preagg_decl_distinct(decl.cast(), c as i32);
                 let skip_dim = sift_preagg_decl_dim(decl.cast(), c as i32);
-                let skip_index = crate::f2::storage::part::skip_build::needs_dict_bitset(
-                    rows.skip_decl,
-                    c,
-                    dict_enc_n(dict.cast()),
-                );
+                let skip_index =
+                    crate::f2::storage::part::skip_build::needs_dict_bitset(rows.skip_decl, c, dict_enc_n(dict.cast()));
                 if skip_dist || skip_dim || skip_index {
                     continue;
                 }
@@ -240,19 +174,13 @@ pub(super) fn write_rows_impl(
             writer.single_rows = rows;
             writer.single_memory = memory.cast();
             let mut gcap: usize = 16;
-            sift_pg_base::host_result!(sift_r3_gpw_buf_reserve_try(
-                &mut writer.gstart_buf,
-                (gcap as u64) * 4
-            ))?;
+            sift_pg_base::host_result!(sift_r3_gpw_buf_reserve_try(&mut writer.gstart_buf, (gcap as u64) * 4))?;
             writer.gstart = writer.gstart_buf.data.cast();
             let (mut from, mut ng) = (0, 0);
             while n > from {
                 if (ng as usize) + 2 > gcap {
                     gcap *= 2;
-                    sift_pg_base::host_result!(sift_r3_gpw_buf_reserve_try(
-                        &mut writer.gstart_buf,
-                        (gcap as u64) * 4
-                    ))?;
+                    sift_pg_base::host_result!(sift_r3_gpw_buf_reserve_try(&mut writer.gstart_buf, (gcap as u64) * 4))?;
                     writer.gstart = writer.gstart_buf.data.cast();
                 }
                 *writer.gstart.add(ng as usize) = from;
@@ -283,12 +211,7 @@ pub(super) fn write_rows_impl(
             }
             if summarize && memory.is_null() {
                 let mut dl = ptr::null_mut();
-                sift_pg_base::host_result!(sift_r3_gpw_derived_begin_try(
-                    rel,
-                    input.ncols,
-                    rows,
-                    &mut dl
-                ))?;
+                sift_pg_base::host_result!(sift_r3_gpw_derived_begin_try(rel, input.ncols, rows, &mut dl))?;
                 writer.dl = dl;
             }
             if summarize && input.preagg {
@@ -329,11 +252,7 @@ pub unsafe fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
         for &x in xmin {
             if xid_is_normal(x) {
                 frozen = false;
-                lo = if lo != 0 && xid_precedes(lo, x) {
-                    lo
-                } else {
-                    x
-                };
+                lo = if lo != 0 && xid_precedes(lo, x) { lo } else { x };
                 hi = if hi != 0 && xid_follows(hi, x) { hi } else { x };
             }
         }
@@ -466,26 +385,9 @@ pub struct SiftR3PartWriteRowsArgs {
     pub out: *mut CPartDesc,
 }
 pub unsafe fn sift_r3_part_write_rows(
-    SiftR3PartWriteRowsArgs {
-        rel,
-        part_id,
-        part_gen,
-        level,
-        tier,
-        rows,
-        memory,
-        out,
-    }: SiftR3PartWriteRowsArgs,
+    SiftR3PartWriteRowsArgs { rel, part_id, part_gen, level, tier, rows, memory, out }: SiftR3PartWriteRowsArgs,
 ) -> Result<(), sift_host::SiftError> {
-    let d = write_rows_impl(
-        rel,
-        part_id,
-        part_gen,
-        level,
-        tier,
-        unsafe { &*rows.cast() },
-        memory.cast(),
-    )?;
+    let d = write_rows_impl(rel, part_id, part_gen, level, tier, unsafe { &*rows.cast() }, memory.cast())?;
     unsafe { *out = d };
     Ok(())
 }

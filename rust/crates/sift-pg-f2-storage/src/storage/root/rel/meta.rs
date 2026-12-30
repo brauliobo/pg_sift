@@ -9,14 +9,14 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{
-    SIFT_FIRST_SLAB_BLKNO, SIFT_META_INLINE_MAGIC, SIFT_META_INLINE_MAX_PARTS,
-    SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_PARTDIR_MAX_LEVEL,
-    SIFT_PARTENTRY_SIZE, SiftColMetaPageData, SiftMetaInlineHeader, SiftOwnerRoot,
+    SIFT_FIRST_SLAB_BLKNO, SIFT_META_INLINE_MAGIC, SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_VERSION,
+    SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_SIZE, SiftColMetaPageData,
+    SiftMetaInlineHeader, SiftOwnerRoot,
 };
 use sift_f2_wire::caps::{
-    SIFT_COMPAT_PACK_OWNERS, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_4, SIFT_F21_DERIVED_INDEX,
-    SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR, SIFT_KNOWN_COMPAT_MASK, SIFT_META_TAIL_SYNOPSIS_MASK,
-    SIFT_ROCOMPAT_META_INLINE, SIFT_ROCOMPAT_PREAGG_EXTREMA,
+    SIFT_COMPAT_PACK_OWNERS, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_4, SIFT_F21_DERIVED_INDEX, SIFT_FORMAT2_MAJOR,
+    SIFT_FORMAT2_MINOR, SIFT_KNOWN_COMPAT_MASK, SIFT_META_TAIL_SYNOPSIS_MASK, SIFT_ROCOMPAT_META_INLINE,
+    SIFT_ROCOMPAT_PREAGG_EXTREMA,
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -30,17 +30,12 @@ sift_pg_base::pg_backend_local! {
     static PENDING_SEALS: RefCell<(Vec<PendingTrackSeal>, bool)> = const { RefCell::new((Vec::new(), false)) };
 }
 use super::prims::{
-    meta_maybe_24_info, meta_reg_seal_xact, meta_run_seal_one, sift_f2s3_meta_rel_id,
-    sift_f2s3_meta_upgrade_apply_try,
+    meta_maybe_24_info, meta_reg_seal_xact, meta_run_seal_one, sift_f2s3_meta_rel_id, sift_f2s3_meta_upgrade_apply_try,
 };
 #[inline]
 const fn meta_size(m: &SiftColMetaPageData) -> usize {
     let base = size_of::<SiftColMetaPageData>();
-    if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
-        base + size_of::<SiftOwnerRoot>()
-    } else {
-        base
-    }
+    if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 { base + size_of::<SiftOwnerRoot>() } else { base }
 }
 pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
     page_data: *const u8,
@@ -53,9 +48,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
             let msz = meta_size(m);
             let allow_tail = (m.common.compat_flags & SIFT_META_TAIL_SYNOPSIS_MASK) != 0;
             if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
-                let root = &*page_data
-                    .add(size_of::<SiftColMetaPageData>())
-                    .cast::<SiftOwnerRoot>();
+                let root = &*page_data.add(size_of::<SiftColMetaPageData>()).cast::<SiftOwnerRoot>();
                 let base_end = msz + usize::from(m.inline_len);
                 let sz_bad = if allow_tail {
                     usize::from(m.common.struct_size) < base_end
@@ -65,9 +58,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
                 let blk_bad = if root.blk == INVALID_BLOCK_NUMBER {
                     root.generation != 0
                 } else {
-                    root.generation == 0
-                        || root.blk < SIFT_FIRST_SLAB_BLKNO
-                        || root.blk >= m.high_water
+                    root.generation == 0 || root.blk < SIFT_FIRST_SLAB_BLKNO || root.blk >= m.high_water
                 };
                 if sz_bad
                     || root.layout != SIFT_OWNER_LAYOUT
@@ -79,20 +70,14 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
                 }
             }
             if m.inline_len == 0 && m.inline_off != 0 {
-                return Err(corrupt_err(
-                    "The absent inline summary has a nonzero offset.",
-                ));
+                return Err(corrupt_err("The absent inline summary has a nonzero offset."));
             }
             if m.inline_len != 0 {
                 let ih_sz = size_of::<SiftMetaInlineHeader>();
                 if usize::from(m.inline_off) != msz || usize::from(m.inline_len) < ih_sz {
-                    return Err(corrupt_err(
-                        "The inline summary offset or length is invalid.",
-                    ));
+                    return Err(corrupt_err("The inline summary offset or length is invalid."));
                 }
-                let h = &*page_data
-                    .add(usize::from(m.inline_off))
-                    .cast::<SiftMetaInlineHeader>();
+                let h = &*page_data.add(usize::from(m.inline_off)).cast::<SiftMetaInlineHeader>();
                 let base_end = usize::from(m.inline_off) + usize::from(m.inline_len);
                 let sz_bad = if allow_tail {
                     usize::from(m.common.struct_size) < base_end
@@ -105,8 +90,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
                     || h.version != SIFT_META_INLINE_VERSION
                     || (h.parts_off as usize) != ih_sz
                     || usize::from(h.n_inline_parts) > SIFT_META_INLINE_MAX_PARTS
-                    || usize::from(m.inline_len)
-                        != ih_sz + usize::from(h.n_inline_parts) * SIFT_PARTENTRY_SIZE
+                    || usize::from(m.inline_len) != ih_sz + usize::from(h.n_inline_parts) * SIFT_PARTENTRY_SIZE
                     || u32::from(h.n_inline_parts) != m.npartitions
                 {
                     return Err(corrupt_err(format!(
@@ -136,10 +120,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
                 if (m.common.compat_flags & SIFT_F21_DERIVED_INDEX) == 0 || link_bad {
                     return Err(corrupt_err("The derived link ledger anchor is invalid."));
                 }
-            } else if m.derived_link_blk != INVALID_BLOCK_NUMBER
-                || m.nderived_links != 0
-                || m.derived_link_gen != 0
-            {
+            } else if m.derived_link_blk != INVALID_BLOCK_NUMBER || m.nderived_links != 0 || m.derived_link_gen != 0 {
                 return Err(corrupt_err(format!(
                     "The derived link ledger anchor is set on a non-derived relation ({} links, ledger {}).",
                     m.nderived_links, m.derived_link_blk
@@ -191,17 +172,9 @@ pub(crate) fn upgrade_minor_inner(
     sift_f2s3_meta_upgrade_apply_try(rel, target_minor, add_compat_flags)?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_col_meta_upgrade_minor(
-    rel: *mut HostRel,
-    target_minor: u16,
-    add_compat_flags: u64,
-) {
+pub unsafe extern "C" fn sift_col_meta_upgrade_minor(rel: *mut HostRel, target_minor: u16, add_compat_flags: u64) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            run_ffi(eb, || {
-                upgrade_minor_inner(rel, target_minor, add_compat_flags)
-            })
-        });
+        pg_rs_call(rel, |eb| run_ffi(eb, || upgrade_minor_inner(rel, target_minor, add_compat_flags)));
     }
 }
 pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
@@ -264,11 +237,7 @@ pub unsafe fn sift_f2_track_defer_seal(index: *mut HostRel, witness: u32, reinde
     let oid = unsafe { sift_f2s3_meta_rel_id(index) };
     let need_reg = PENDING_SEALS.with(|c| {
         let mut st = c.borrow_mut();
-        st.0.push(PendingTrackSeal {
-            index: oid,
-            witness,
-            reindex,
-        });
+        st.0.push(PendingTrackSeal { index: oid, witness, reindex });
         if !st.1 {
             st.1 = true;
             true

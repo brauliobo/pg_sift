@@ -64,16 +64,8 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
             ptr::null(),
             false,
             &mut page,
-            if want_scopes {
-                &mut sc_ptr
-            } else {
-                ptr::null_mut()
-            },
-            if want_scopes {
-                &mut ns
-            } else {
-                ptr::null_mut()
-            },
+            if want_scopes { &mut sc_ptr } else { ptr::null_mut() },
+            if want_scopes { &mut ns } else { ptr::null_mut() },
         )?;
         sift_pg_base::guard::copy_opt((&raw const r), mr, 1);
         *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
@@ -84,14 +76,10 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
         Ok(())
     }
 }
-pub(super) unsafe fn cache_meta_shm(
-    rel: *mut HostRel,
-) -> Result<CShmIndexMeta, sift_host::SiftError> {
+pub(super) unsafe fn cache_meta_shm(rel: *mut HostRel) -> Result<CShmIndexMeta, sift_host::SiftError> {
     unsafe {
         let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-        Ok(crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(
-            rel, &m,
-        ))
+        Ok(crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &m))
     }
 }
 pub(super) fn sift_f2s3_cache_scope_map_sizeof() -> usize {
@@ -115,9 +103,7 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
 ) -> bool {
     unsafe {
         let mut c = leaf::RootReadScopeMap::default();
-        pg_global::call(|eb| {
-            leaf::f2r_read_scope_map(m, ord, meta_gen, out, dims_out, bb_out, &mut c, eb)
-        });
+        pg_global::call(|eb| leaf::f2r_read_scope_map(m, ord, meta_gen, out, dims_out, bb_out, &mut c, eb));
         if c.found {
             *schema_hash = c.schema_hash;
             sift_pg_base::guard::write_opt(has_bb, c.has_bins);
@@ -137,16 +123,7 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_write(
     bb: *const c_void,
 ) {
     unsafe {
-        leaf::f2r_write_scope_map(
-            dst.cast(),
-            ord,
-            meta_gen,
-            schema_hash,
-            maps.cast(),
-            dims.cast(),
-            has_bb,
-            bb.cast(),
-        )
+        leaf::f2r_write_scope_map(dst.cast(), ord, meta_gen, schema_hash, maps.cast(), dims.cast(), has_bb, bb.cast())
     };
 }
 
@@ -218,12 +195,9 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         }
         if !phys.is_null() && nphys > 0 {
             let mut prow = ptr::null_mut();
-            if let Err(e) = sift_f2s3_tail_mcxt_alloc_in_try(
-                (*s).cx.cast(),
-                (nphys as usize) * size_of::<i16>(),
-                false,
-                &mut prow,
-            ) {
+            if let Err(e) =
+                sift_f2s3_tail_mcxt_alloc_in_try((*s).cx.cast(), (nphys as usize) * size_of::<i16>(), false, &mut prow)
+            {
                 pg_free(raw);
                 return Err(e);
             }

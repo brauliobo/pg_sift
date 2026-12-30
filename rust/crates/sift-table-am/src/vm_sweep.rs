@@ -5,14 +5,14 @@
 //! `sift_table` (`src/table/f2/vm/pg.c`).
 
 pub(crate) use crate::vm_plan::{
-    MAX_ALLOC_SIZE, SIFT_META_FLAG_VM_ORPHANS, SIFT_PD_TID_MASK, SIFT_ROCOMPAT_TABLE_VM,
-    SIFT_ROCOMPAT_TTL, SIFT_VM_ALL_FROZEN, SIFT_VM_ALL_VISIBLE, vm_stripe, xid_newest,
+    MAX_ALLOC_SIZE, SIFT_META_FLAG_VM_ORPHANS, SIFT_PD_TID_MASK, SIFT_ROCOMPAT_TABLE_VM, SIFT_ROCOMPAT_TTL,
+    SIFT_VM_ALL_FROZEN, SIFT_VM_ALL_VISIBLE, vm_stripe, xid_newest,
 };
 use crate::vm_plan::{
-    SIFT_TBL_OFFMASK_WORDS, SIFT_TBL_ROWS_PER_VBLOCK, SIFT_VM_BLOCKS_PER_PAGE,
-    SIFT_VM_BLOCKS_PER_WORD, SIFT_VM_WORDS_PER_PAGE, VmGapRange, coalesce_u64_ranges,
-    tids_to_vblock_spans, vm_all_swept, vm_compute_orphan_gaps, vm_count_window_vblocks,
-    vm_next_sweep_base, vm_orphan_reaped_check, vm_swept_find_idx, vm_words_mark,
+    SIFT_TBL_OFFMASK_WORDS, SIFT_TBL_ROWS_PER_VBLOCK, SIFT_VM_BLOCKS_PER_PAGE, SIFT_VM_BLOCKS_PER_WORD,
+    SIFT_VM_WORDS_PER_PAGE, VmGapRange, coalesce_u64_ranges, tids_to_vblock_spans, vm_all_swept,
+    vm_compute_orphan_gaps, vm_count_window_vblocks, vm_next_sweep_base, vm_orphan_reaped_check, vm_swept_find_idx,
+    vm_words_mark,
 };
 pub use crate::vm_plan::{SIFT_VM_LOCK_SLOTS, vm_horizon_xid};
 use sift_abi::format::SIFT_PART_EXT_EXPIRED;
@@ -110,11 +110,7 @@ impl VmOrphanSweepState {
     #[must_use]
     pub fn is_reaped(&self, blk: u32, off: u16) -> bool {
         let idx = vm_swept_find_idx(&self.vblocks, blk);
-        let live_opt = if self.live.is_empty() {
-            None
-        } else {
-            Some(self.live.as_slice())
-        };
+        let live_opt = if self.live.is_empty() { None } else { Some(self.live.as_slice()) };
         vm_orphan_reaped_check(blk, off, idx, live_opt, &self.gaps)
     }
 }
@@ -164,11 +160,7 @@ pub trait VmSweepHost {
         hi_vb_excl: u64,
         cb: &mut dyn FnMut(u64),
     ) -> Result<(), Self::Err>;
-    fn try_lock_stripes(
-        &mut self,
-        want_mask: u32,
-        changes: &[u64; SIFT_VM_LOCK_SLOTS],
-    ) -> Result<u32, Self::Err>;
+    fn try_lock_stripes(&mut self, want_mask: u32, changes: &[u64; SIFT_VM_LOCK_SLOTS]) -> Result<u32, Self::Err>;
     fn apply_vm_set_and_unlock(
         &mut self,
         base: u64,
@@ -191,12 +183,7 @@ pub trait VmSweepHost {
         set_flags: u32,
         clear_flags: u32,
     ) -> Result<(), Self::Err>;
-    fn recycle_sweep(
-        &mut self,
-        limit: u64,
-        pop_gen_start: u64,
-        occ: &[VmGapRange],
-    ) -> Result<(), Self::Err>;
+    fn recycle_sweep(&mut self, limit: u64, pop_gen_start: u64, occ: &[VmGapRange]) -> Result<(), Self::Err>;
 }
 
 struct VmPlan {
@@ -239,9 +226,7 @@ impl VmPlan {
             return true;
         }
         let next_cap = if *cap != 0 { cap.saturating_mul(2) } else { 64 };
-        self.bytes = self
-            .bytes
-            .saturating_add(C_SPAN_SIZE.saturating_mul(next_cap.saturating_sub(*cap)));
+        self.bytes = self.bytes.saturating_add(C_SPAN_SIZE.saturating_mul(next_cap.saturating_sub(*cap)));
         if next_cap > i32::MAX as usize || self.bytes > self.budget {
             self.incomplete = true;
             return false;
@@ -311,12 +296,7 @@ struct CountWindow {
 impl CountWindow {
     fn new(budget: usize, limit: u64) -> Self {
         let nvblocks = vm_count_window_vblocks(budget, MAX_ALLOC_SIZE, limit);
-        Self {
-            base: 0,
-            nvblocks,
-            counts: vec![0u16; nvblocks as usize],
-            counted: false,
-        }
+        Self { base: 0, nvblocks, counts: vec![0u16; nvblocks as usize], counted: false }
     }
 
     fn position(&mut self, b: u64) {
@@ -335,10 +315,7 @@ struct VmSweepCursor {
     active: Vec<usize>,
 }
 
-fn plan_start<H: VmSweepHost>(
-    host: &mut H,
-    drain_runs: bool,
-) -> Result<Option<(VmMetaSnap, u64)>, H::Err> {
+fn plan_start<H: VmSweepHost>(host: &mut H, drain_runs: bool) -> Result<Option<(VmMetaSnap, u64)>, H::Err> {
     let meta = host.read_meta_snap()?;
     if (meta.ro_compat_flags & SIFT_ROCOMPAT_TTL) != 0 {
         return Ok(None);
@@ -359,18 +336,8 @@ fn plan_start<H: VmSweepHost>(
 
 fn plan_all_swept<H: VmSweepHost>(host: &mut H, plan: &VmPlan) -> Result<bool, H::Err> {
     let cursor = host.lease_vblock_cursor()?;
-    let meta_nv = if cursor != u64::MAX {
-        0
-    } else {
-        host.read_meta_snap()?.next_vblock
-    };
-    Ok(vm_all_swept(
-        plan.incomplete,
-        plan.unfit.len(),
-        plan.floor,
-        cursor,
-        meta_nv,
-    ))
+    let meta_nv = if cursor != u64::MAX { 0 } else { host.read_meta_snap()?.next_vblock };
+    Ok(vm_all_swept(plan.incomplete, plan.unfit.len(), plan.floor, cursor, meta_nv))
 }
 
 fn plan_relation<H: VmSweepHost>(
@@ -396,35 +363,23 @@ fn plan_relation<H: VmSweepHost>(
             }
             let dx = vm_horizon_xid(snap.col_delta_newest, plan.next_xid);
             let ds = snap.col_delta_ok
-                && (!snap.has_col_delta
-                    || (snap.col_delta_newest != 0 && snap.col_delta_newest < oldest));
+                && (!snap.has_col_delta || (snap.col_delta_newest != 0 && snap.col_delta_newest < oldest));
             plan.bytes = plan.bytes.saturating_add(snap.part_desc_bytes);
             plan.push_tids_unfit(&snap.l0_tids);
             plan.push_tids_unfit(&snap.pd_tids);
             for d in &snap.parts {
-                let (lo, hi) = if d.tid_max != 0 {
-                    (d.tid_min >> 16, d.tid_max >> 16)
-                } else {
-                    (0, u64::MAX)
-                };
+                let (lo, hi) = if d.tid_max != 0 { (d.tid_min >> 16, d.tid_max >> 16) } else { (0, u64::MAX) };
                 let x = vm_horizon_xid(d.max_xid, plan.next_xid);
                 let dvx = vm_horizon_xid(d.dv_max_xid, plan.next_xid);
                 let ins = (d.flags & SIFT_PART_FLAG_UNFROZEN) == 0
-                    || ((pre_settle || (d.flags & SIFT_PART_FLAG_ALL_VISIBLE) != 0)
-                        && d.max_xid < oldest);
+                    || ((pre_settle || (d.flags & SIFT_PART_FLAG_ALL_VISIBLE) != 0) && d.max_xid < oldest);
                 let del = !d.has_dv
                     || (!keep_dead
                         && (pre_settle || (d.flags & SIFT_PART_FLAG_DV_SETTLED) != 0)
                         && d.dv_max_xid < oldest);
-                let frz = (d.flags & SIFT_PART_FLAG_UNFROZEN) == 0
-                    && !d.has_dv
-                    && (d.max_xid == 0 || d.max_xid < freeze);
-                if !(ins
-                    && del
-                    && ds
-                    && (d.ext_flags & SIFT_PART_EXT_EXPIRED) == 0
-                    && d.tid_max != 0)
-                {
+                let frz =
+                    (d.flags & SIFT_PART_FLAG_UNFROZEN) == 0 && !d.has_dv && (d.max_xid == 0 || d.max_xid < freeze);
+                if !(ins && del && ds && (d.ext_flags & SIFT_PART_EXT_EXPIRED) == 0 && d.tid_max != 0) {
                     plan.push_unfit(lo, hi);
                 } else {
                     plan.push_clean(VmCleanSpan {
@@ -479,26 +434,17 @@ fn fill_orphan_live<H: VmSweepHost>(
         if sp.hi < lo {
             continue;
         }
-        host.scan_part_tids(
-            sp.part_handle,
-            sp.part_id,
-            lo,
-            hi.saturating_add(1),
-            &mut |tid| {
-                let b = (tid >> 16) as u32;
-                let of = (tid & 0xFFFF) as u16;
-                if u64::from(b) < lo
-                    || u64::from(b) > hi
-                    || !(1..=SIFT_TBL_ROWS_PER_VBLOCK).contains(&of)
-                {
-                    return;
-                }
-                if let Some(ix) = vm_swept_find_idx(vblocks, b) {
-                    let of_u = usize::from(of);
-                    live[ix * SIFT_TBL_OFFMASK_WORDS + (of_u / 64)] |= 1u64 << (of_u % 64);
-                }
-            },
-        )?;
+        host.scan_part_tids(sp.part_handle, sp.part_id, lo, hi.saturating_add(1), &mut |tid| {
+            let b = (tid >> 16) as u32;
+            let of = (tid & 0xFFFF) as u16;
+            if u64::from(b) < lo || u64::from(b) > hi || !(1..=SIFT_TBL_ROWS_PER_VBLOCK).contains(&of) {
+                return;
+            }
+            if let Some(ix) = vm_swept_find_idx(vblocks, b) {
+                let of_u = usize::from(of);
+                live[ix * SIFT_TBL_OFFMASK_WORDS + (of_u / 64)] |= 1u64 << (of_u % 64);
+            }
+        })?;
     }
     Ok(())
 }
@@ -578,11 +524,9 @@ fn flush_partials<H: VmSweepHost>(
     }
     if !fc.deferred {
         for grp in partials.chunk_by(|a, b| {
-            u64::from(a.vblock) / SIFT_VM_BLOCKS_PER_PAGE
-                == u64::from(b.vblock) / SIFT_VM_BLOCKS_PER_PAGE
+            u64::from(a.vblock) / SIFT_VM_BLOCKS_PER_PAGE == u64::from(b.vblock) / SIFT_VM_BLOCKS_PER_PAGE
         }) {
-            let base =
-                (u64::from(grp[0].vblock) / SIFT_VM_BLOCKS_PER_PAGE) * SIFT_VM_BLOCKS_PER_PAGE;
+            let base = (u64::from(grp[0].vblock) / SIFT_VM_BLOCKS_PER_PAGE) * SIFT_VM_BLOCKS_PER_PAGE;
             let mut vis = [0u64; SIFT_VM_WORDS_PER_PAGE];
             let mut ufr = [0u64; SIFT_VM_WORDS_PER_PAGE];
             let mut hz = 0u32;
@@ -710,8 +654,7 @@ fn sweep_vm_page<H: VmSweepHost>(
                     host.scan_part_tids(sp.part_handle, sp.part_id, w_lo, w_hi, &mut |tid| {
                         let vb = tid >> 16;
                         if vb >= w_lo && vb < w_hi {
-                            counts[(vb - w_lo) as usize] =
-                                counts[(vb - w_lo) as usize].saturating_add(1);
+                            counts[(vb - w_lo) as usize] = counts[(vb - w_lo) as usize].saturating_add(1);
                         }
                     })?;
                 }
@@ -725,8 +668,7 @@ fn sweep_vm_page<H: VmSweepHost>(
             if fc.as_deref().is_some_and(|fcs| fcs.skip_partial) {
                 continue;
             }
-            let keep_entry =
-                rows > 0 || fc.is_none() || fc.as_deref().is_some_and(|fcs| fcs.orphans.is_some());
+            let keep_entry = rows > 0 || fc.is_none() || fc.as_deref().is_some_and(|fcs| fcs.orphans.is_some());
             if keep_entry {
                 if partials.len() == partials_max {
                     if let Some(fcs) = fc.as_deref_mut() {
@@ -776,8 +718,7 @@ pub fn vm_orphan_prep<H: VmSweepHost>(
     let plan_budget = (bdg - bdg / 4).min(MAX_ALLOC_SIZE);
     let mut plan = VmPlan::new(&meta, floor, plan_budget);
     let mut win = CountWindow::new(bdg, plan.limit);
-    let partials_max =
-        (bdg / 4 / C_PARTIAL_ENTRY_BYTES).clamp(1, MAX_ALLOC_SIZE / C_PARTIAL_ENTRY_BYTES);
+    let partials_max = (bdg / 4 / C_PARTIAL_ENTRY_BYTES).clamp(1, MAX_ALLOC_SIZE / C_PARTIAL_ENTRY_BYTES);
     let mut partials: Vec<VmPartialEntry> = Vec::new();
     let mut ovf = false;
     plan_relation(host, oldest, oldest, &mut plan, true, false)?;
@@ -785,32 +726,15 @@ pub fn vm_orphan_prep<H: VmSweepHost>(
         plan.prepare();
         let clean_b = plan.clean_bounds();
         let mut sw = VmSweepCursor::default();
-        let mut b = vm_next_sweep_base(
-            &clean_b,
-            &sw.active,
-            sw.clean_next,
-            &plan.unfit,
-            sw.unfit_pos,
-            plan.limit,
-            0,
-        );
+        let mut b = vm_next_sweep_base(&clean_b, &sw.active, sw.clean_next, &plan.unfit, sw.unfit_pos, plan.limit, 0);
         loop {
             if b >= plan.limit || ovf {
                 break;
             }
             host.vacuum_delay_point()?;
             win.position(b);
-            let _ = sweep_vm_page(
-                host,
-                &plan,
-                &mut sw,
-                b,
-                &mut win,
-                &mut partials,
-                partials_max,
-                None,
-                Some(&mut ovf),
-            )?;
+            let _ =
+                sweep_vm_page(host, &plan, &mut sw, b, &mut win, &mut partials, partials_max, None, Some(&mut ovf))?;
             b = vm_next_sweep_base(
                 &clean_b,
                 &sw.active,
@@ -854,8 +778,7 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(
     }
     let rgen = host.recycle_gen()?;
     let now = host.orphan_read()?;
-    let mut ofl =
-        now.pending() || (host.read_meta_snap()?.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
+    let mut ofl = now.pending() || (host.read_meta_snap()?.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
     let same_seen = already_swept && now.made == seen.made && now.orphans == seen.orphans;
     let drain = !skip_indexes && ofl && !same_seen;
     let Some((meta, floor)) = plan_start(host, drain)? else {
@@ -884,8 +807,7 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(
         return Ok(true);
     }
     if vm_on {
-        let partials_max =
-            (bdg / 4 / C_PARTIAL_ENTRY_BYTES).clamp(1, MAX_ALLOC_SIZE / C_PARTIAL_ENTRY_BYTES);
+        let partials_max = (bdg / 4 / C_PARTIAL_ENTRY_BYTES).clamp(1, MAX_ALLOC_SIZE / C_PARTIAL_ENTRY_BYTES);
         let mut partials: Vec<VmPartialEntry> = Vec::new();
         let nsw = !skip_indexes && ofl && !same_seen;
         plan.prepare();
@@ -899,44 +821,20 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(
         } else {
             None
         };
-        let mut fc = FlushState {
-            plan: &plan,
-            nindexes,
-            orphans,
-            skip_partial: keep_dead,
-            deferred: false,
-        };
+        let mut fc = FlushState { plan: &plan, nindexes, orphans, skip_partial: keep_dead, deferred: false };
         if (meta.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) == 0 {
             host.store_counts(false, 0, 0, 0, 0, 0)?;
         }
         let mut sw = VmSweepCursor::default();
         let mut tot = 0u64;
-        let mut b = vm_next_sweep_base(
-            &clean_b,
-            &sw.active,
-            sw.clean_next,
-            &plan.unfit,
-            sw.unfit_pos,
-            plan.limit,
-            0,
-        );
+        let mut b = vm_next_sweep_base(&clean_b, &sw.active, sw.clean_next, &plan.unfit, sw.unfit_pos, plan.limit, 0);
         loop {
             if b >= plan.limit || fc.deferred {
                 break;
             }
             host.vacuum_delay_point()?;
             win.position(b);
-            tot += sweep_vm_page(
-                host,
-                &plan,
-                &mut sw,
-                b,
-                &mut win,
-                &mut partials,
-                partials_max,
-                Some(&mut fc),
-                None,
-            )?;
+            tot += sweep_vm_page(host, &plan, &mut sw, b, &mut win, &mut partials, partials_max, Some(&mut fc), None)?;
             b = vm_next_sweep_base(
                 &clean_b,
                 &sw.active,
@@ -962,10 +860,7 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(
         host.store_counts(true, av, af, tot, sf, cf)?;
     }
     if plan.floor > 0 && !skip_indexes && (nindexes == 0 || (vm_on && (!ofl || already_swept))) {
-        let mut occ: Vec<_> = (&plan.clean)
-            .into_iter()
-            .map(|sp| VmGapRange::new(sp.lo as u32, sp.hi as u32))
-            .collect();
+        let mut occ: Vec<_> = (&plan.clean).into_iter().map(|sp| VmGapRange::new(sp.lo as u32, sp.hi as u32)).collect();
         for &(lo, hi) in &plan.unfit {
             occ.push(VmGapRange::new(lo as u32, hi as u32));
         }

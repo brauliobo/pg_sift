@@ -16,11 +16,7 @@ const TAG_VALUE_NF: u8 = 5;
 
 /// Encodes up to 3 optional integer sort keys + optional 48-bit TID into the
 /// 40-byte big-endian order-preserving key bound matching `sift_bound_pack` / `sift_row_key`.
-pub fn encode_int_key_bound(
-    vals: &[Option<i64>],
-    flags: &[u8],
-    tid: Option<u64>,
-) -> [u8; BOUND_BYTES] {
+pub fn encode_int_key_bound(vals: &[Option<i64>], flags: &[u8], tid: Option<u64>) -> [u8; BOUND_BYTES] {
     let mut out = [0u8; BOUND_BYTES];
     let mut pos = 0usize;
     let count = vals.len().min(BOUND_COMPS);
@@ -35,11 +31,7 @@ pub fn encode_int_key_bound(
             Some(v) => {
                 out[pos] = if nf { TAG_VALUE_NF } else { TAG_VALUE };
                 pos += 1;
-                let ord = if (fl & KEY_DESC) != 0 {
-                    (!v) as u64
-                } else {
-                    v as u64
-                } ^ (1u64 << 63);
+                let ord = if (fl & KEY_DESC) != 0 { (!v) as u64 } else { v as u64 } ^ (1u64 << 63);
                 out[pos..pos + 8].copy_from_slice(&ord.to_be_bytes());
                 pos += 8;
             }
@@ -115,20 +107,12 @@ impl PartKeyChecker {
 
         for (r, &tid) in tids.iter().enumerate() {
             for k in 0..used_comps {
-                comp_buf[k] = if col_nulls[k][r] {
-                    None
-                } else {
-                    Some(col_vals[k][r])
-                };
+                comp_buf[k] = if col_nulls[k][r] { None } else { Some(col_vals[k][r]) };
             }
             let key = if nsort == 0 {
                 [0u8; BOUND_BYTES]
             } else {
-                encode_int_key_bound(
-                    &comp_buf[..used_comps],
-                    sort_flags,
-                    include_tid.then_some(tid),
-                )
+                encode_int_key_bound(&comp_buf[..used_comps], sort_flags, include_tid.then_some(tid))
             };
             let prefix = if nsort == 0 {
                 [0u8; BOUND_BYTES]
@@ -331,11 +315,7 @@ impl HeapTidTracker {
         let blk = (tid >> 16) as u32;
         if blk >= self.cut {
             self.recheck.push(tid);
-            if self.recheck.len() >= self.recheck_cap {
-                HeapTidAction::FlushRecheck
-            } else {
-                HeapTidAction::Queued
-            }
+            if self.recheck.len() >= self.recheck_cap { HeapTidAction::FlushRecheck } else { HeapTidAction::Queued }
         } else if self.contains_tid(tid) {
             HeapTidAction::Present
         } else {

@@ -8,8 +8,7 @@ use sift_host::{Host, SiftError};
 use crate::kernels::cc_words;
 use crate::policy::CcAlg;
 use crate::{
-    CC_ALP_EMAX_F4, CC_ALP_EMAX_F8, CC_MAXDEPTH, CC_MAXROWS, CC_NHDR, CC_UPGRADE_HINT,
-    colz_decompress, corrupt,
+    CC_ALP_EMAX_F4, CC_ALP_EMAX_F8, CC_MAXDEPTH, CC_MAXROWS, CC_NHDR, CC_UPGRADE_HINT, colz_decompress, corrupt,
 };
 
 use super::decode::{nd_i64, nd_u32};
@@ -82,12 +81,9 @@ pub(super) fn parse_node<'a, H: Host>(
             }
             nd.w = w;
             nd.base = le_i64(hdr, 8);
-            let word_bytes = cc_words(n, u32::from(w))
-                .checked_mul(4)
-                .ok_or_else(|| corrupt("forbit length overflow"))?;
-            let len = CC_NHDR
-                .checked_add(align8(word_bytes))
-                .ok_or_else(|| corrupt("forbit length overflow"))?;
+            let word_bytes =
+                cc_words(n, u32::from(w)).checked_mul(4).ok_or_else(|| corrupt("forbit length overflow"))?;
+            let len = CC_NHDR.checked_add(align8(word_bytes)).ok_or_else(|| corrupt("forbit length overflow"))?;
             if s.len() < len {
                 return Err(corrupt("node is truncated"));
             }
@@ -101,12 +97,9 @@ pub(super) fn parse_node<'a, H: Host>(
             }
             nd.b = b;
             nd.base = le_i64(hdr, 8);
-            let raw_bytes = (n as usize)
-                .checked_mul(usize::from(b))
-                .ok_or_else(|| corrupt("forbyte length overflow"))?;
-            let len = CC_NHDR
-                .checked_add(align8(raw_bytes))
-                .ok_or_else(|| corrupt("forbyte length overflow"))?;
+            let raw_bytes =
+                (n as usize).checked_mul(usize::from(b)).ok_or_else(|| corrupt("forbyte length overflow"))?;
+            let len = CC_NHDR.checked_add(align8(raw_bytes)).ok_or_else(|| corrupt("forbyte length overflow"))?;
             if s.len() < len {
                 return Err(corrupt("node is truncated"));
             }
@@ -157,13 +150,7 @@ pub(super) fn parse_node<'a, H: Host>(
             }
             nd.nruns = nruns;
             let ca = parse_child(CcKind::Int, data.sub(CC_NHDR, vl)?, nruns, depth + 1, host)?;
-            let cb = parse_child(
-                CcKind::Int,
-                data.sub(CC_NHDR + vl, ll)?,
-                nruns,
-                depth + 1,
-                host,
-            )?;
+            let cb = parse_child(CcKind::Int, data.sub(CC_NHDR + vl, ll)?, nruns, depth + 1, host)?;
             let nr = nruns as usize;
             let mut rstart = vec![0u32; nr + 1];
             nd_u32(&cb, 0, &mut rstart[..nr])?;
@@ -214,8 +201,7 @@ pub(super) fn parse_node<'a, H: Host>(
                     i128::from(inner.base) + i128::from(d - 1) * max_step <= i128::from(i64::MAX)
                 }
                 CcTag::DeltaByte if inner.mind >= 1 => {
-                    let max_step =
-                        i128::from(inner.mind) + i128::from((1u64 << (8 * u32::from(inner.b))) - 1);
+                    let max_step = i128::from(inner.mind) + i128::from((1u64 << (8 * u32::from(inner.b))) - 1);
                     i128::from(inner.base) + i128::from(d - 1) * max_step <= i128::from(i64::MAX)
                 }
                 _ => false,
@@ -257,16 +243,8 @@ pub(super) fn parse_node<'a, H: Host>(
             let pl = le_u32(ahdr, 12) as usize;
             let dmin = le_i64(ahdr, 16);
             let dmax = le_i64(ahdr, 24);
-            let emax = if kind == CcKind::F8 {
-                CC_ALP_EMAX_F8 as u8
-            } else {
-                CC_ALP_EMAX_F4 as u8
-            };
-            let lim: i64 = if kind == CcKind::F8 {
-                1i64 << 52
-            } else {
-                1i64 << 24
-            };
+            let emax = if kind == CcKind::F8 { CC_ALP_EMAX_F8 as u8 } else { CC_ALP_EMAX_F4 as u8 };
+            let lim: i64 = if kind == CcKind::F8 { 1i64 << 52 } else { 1i64 << 24 };
             if e > emax
                 || nexc > n
                 || dmax < dmin
@@ -279,9 +257,7 @@ pub(super) fn parse_node<'a, H: Host>(
             if (nexc == 0) != (pl == 0) {
                 return Err(corrupt("exception list length does not match"));
             }
-            let ekeys_bytes = (nexc as usize)
-                .checked_mul(8)
-                .ok_or_else(|| corrupt("alp length overflow"))?;
+            let ekeys_bytes = (nexc as usize).checked_mul(8).ok_or_else(|| corrupt("alp length overflow"))?;
             let len = 32usize
                 .checked_add(dl)
                 .and_then(|x| x.checked_add(pl))
@@ -334,38 +310,26 @@ pub(super) fn parse_node<'a, H: Host>(
             if div < 2 {
                 return Err(corrupt("scale factor below 2"));
             }
-            let len = 24usize
-                .checked_add(f1)
-                .ok_or_else(|| corrupt("scale length overflow"))?;
+            let len = 24usize.checked_add(f1).ok_or_else(|| corrupt("scale length overflow"))?;
             if s.len() < len {
                 return Err(corrupt("node is truncated"));
             }
             nd.base = base;
             nd.mind = div;
-            nd.a = Some(parse_child(
-                CcKind::Int,
-                data.sub(24, f1)?,
-                n,
-                depth + 1,
-                host,
-            )?);
+            nd.a = Some(parse_child(CcKind::Int, data.sub(24, f1)?, n, depth + 1, host)?);
             len
         }
         CcTag::Wrap => {
             let alg_raw = hdr[1];
             let f1 = le_u32(hdr, 4) as usize;
             let cl = le_u32(hdr, 8) as usize;
-            let len = CC_NHDR
-                .checked_add(align8(cl))
-                .ok_or_else(|| corrupt("wrap length overflow"))?;
+            let len = CC_NHDR.checked_add(align8(cl)).ok_or_else(|| corrupt("wrap length overflow"))?;
             if s.len() < len {
                 return Err(corrupt("node is truncated"));
             }
             let unsupported = || {
                 SiftError::unsupported(
-                    format!(
-                        "column chunk uses compression algorithm {alg_raw}, which this build does not provide"
-                    ),
+                    format!("column chunk uses compression algorithm {alg_raw}, which this build does not provide"),
                     CC_UPGRADE_HINT,
                 )
             };
@@ -377,13 +341,8 @@ pub(super) fn parse_node<'a, H: Host>(
                 return Err(corrupt("wrapped length out of range"));
             }
             let mut raw = vec![0u8; f1];
-            colz_decompress(host, alg, &s[CC_NHDR..CC_NHDR + cl], &mut raw).map_err(|e| {
-                if e.status() == SiftStatus::ErrUnsupported {
-                    unsupported()
-                } else {
-                    e
-                }
-            })?;
+            colz_decompress(host, alg, &s[CC_NHDR..CC_NHDR + cl], &mut raw)
+                .map_err(|e| if e.status() == SiftStatus::ErrUnsupported { unsupported() } else { e })?;
             let inner = ByteRange::from_owned(raw);
             let (child, u) = parse_node(kind, inner, n, depth + 1, host)?;
             if u != f1 {
@@ -427,12 +386,8 @@ pub(super) fn parse_node<'a, H: Host>(
             }
             nd.b = b;
             nd.base = le_i64(hdr, 8);
-            let raw_bytes = (n as usize)
-                .checked_mul(usize::from(b))
-                .ok_or_else(|| corrupt("bss length overflow"))?;
-            let len = CC_NHDR
-                .checked_add(align8(raw_bytes))
-                .ok_or_else(|| corrupt("bss length overflow"))?;
+            let raw_bytes = (n as usize).checked_mul(usize::from(b)).ok_or_else(|| corrupt("bss length overflow"))?;
+            let len = CC_NHDR.checked_add(align8(raw_bytes)).ok_or_else(|| corrupt("bss length overflow"))?;
             if s.len() < len {
                 return Err(corrupt("node is truncated"));
             }

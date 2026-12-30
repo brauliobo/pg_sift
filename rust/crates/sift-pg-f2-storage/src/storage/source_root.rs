@@ -6,8 +6,8 @@ use sift_f2_agg::f2_root::cache_plan::{build_part_id_table, match_reused_partlis
 
 use sift_f2_agg::f2_root::cache_plan::{
     AdmitDirectoryBytesArgs, CardViewKeepMeta, PlanCycleMemo, PlanPartFpEntry, PlanPartStatInput,
-    admit_directory_bytes, aggregate_plan_part_stats, fingerprint_plan_parts, part_id_table_len,
-    scope_ord_position, should_keep_card_view,
+    admit_directory_bytes, aggregate_plan_part_stats, fingerprint_plan_parts, part_id_table_len, scope_ord_position,
+    should_keep_card_view,
 };
 use sift_f2_agg::f2_root::order_choices::{
     AutoCandSummary, ends_in_id, pick_auto_order_summary, sample_range_blocks, top_k_encodings,
@@ -47,17 +47,13 @@ pub fn sift_f2rs_plan_snap_memo_put(
     snap: *const sift_abi::HostSnap,
 ) {
     PLAN_SNAP_MEMO.with(|m| {
-        m.borrow_mut().put(
-            epoch,
-            (spc_oid, db_oid, rel_number),
-            inval,
-            cid,
-            snap as usize,
-        );
+        m.borrow_mut().put(epoch, (spc_oid, db_oid, rel_number), inval, cid, snap as usize);
     });
 }
 
-pub use sift_f2_agg::source_root_abi_types::{F2RsAutoCandSummaryC, F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC};
+pub use sift_f2_agg::source_root_abi_types::{
+    F2RsAutoCandSummaryC, F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC,
+};
 
 // ---- cache.c / cache_views.c ----
 
@@ -137,8 +133,7 @@ pub fn sift_f2rs_fingerprint_plan_parts(
     visited_out: &mut u64,
 ) {
     let entries: Vec<_> = parts.iter().map(PlanPartFpEntry::from).collect();
-    (*parts_fp_out, *vis_fp_out, *visited_out) =
-        fingerprint_plan_parts(part_ids, nparts_per, &entries);
+    (*parts_fp_out, *vis_fp_out, *visited_out) = fingerprint_plan_parts(part_ids, nparts_per, &entries);
 }
 
 /// # Safety
@@ -184,24 +179,13 @@ pub unsafe fn sift_f2rs_scope_ord_position(
     p
 }
 
-pub fn sift_f2rs_aggregate_plan_part_stats(
-    entries: &[F2RsPlanPartStatInC],
-    out: &mut F2RsPlanPartStatsOutC,
-) {
+pub fn sift_f2rs_aggregate_plan_part_stats(entries: &[F2RsPlanPartStatInC], out: &mut F2RsPlanPartStatsOutC) {
     let inp: Vec<PlanPartStatInput> = entries
         .iter()
-        .map(|e| PlanPartStatInput {
-            nparts: e.nparts,
-            uncomp_raw: e.uncomp_raw,
-            has_tail: e.has_tail,
-        })
+        .map(|e| PlanPartStatInput { nparts: e.nparts, uncomp_raw: e.uncomp_raw, has_tail: e.has_tail })
         .collect();
     let st = aggregate_plan_part_stats(&inp);
-    *out = F2RsPlanPartStatsOutC {
-        nparts: st.nparts,
-        uncompacted: st.uncompacted,
-        tails: st.tails,
-    };
+    *out = F2RsPlanPartStatsOutC { nparts: st.nparts, uncompacted: st.uncompacted, tails: st.tails };
 }
 
 // ---- pack.c ----
@@ -211,10 +195,7 @@ pub fn sift_f2rs_aggregate_plan_part_stats(
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
 pub unsafe fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
-    !name.is_null()
-        && unsafe { CStr::from_ptr(name) }
-            .to_str()
-            .is_ok_and(ends_in_id)
+    !name.is_null() && unsafe { CStr::from_ptr(name) }.to_str().is_ok_and(ends_in_id)
 }
 
 pub fn sift_f2rs_sample_range_blocks(
@@ -285,12 +266,7 @@ pub fn sift_f2rs_top_k_encodings(counts: &[u64], enc_out: &mut [u16], cnt_out: &
 
 // ---- par.c / pin_win.c ----
 
-pub fn sift_f2rs_par_part_flags(
-    inserts_settled: bool,
-    has_dv: bool,
-    has_pend_del: bool,
-    has_col_delta: bool,
-) -> u32 {
+pub fn sift_f2rs_par_part_flags(inserts_settled: bool, has_dv: bool, has_pend_del: bool, has_col_delta: bool) -> u32 {
     par_part_flags(inserts_settled, has_dv, has_pend_del, has_col_delta)
 }
 
@@ -309,11 +285,7 @@ pub unsafe fn sift_f2rs_pin_win_note_zone(
     }
     // SAFETY: pointers checked non-null above.
     unsafe {
-        let mut st = PinWinZoneState {
-            zones_ok: *zones_ok,
-            zmin: *zmin,
-            zmax: *zmax,
-        };
+        let mut st = PinWinZoneState { zones_ok: *zones_ok, zmin: *zmin, zmax: *zmax };
         let job_ok = st.note_zone(has_zone, min_v, max_v);
         *zones_ok = st.zones_ok;
         *zmin = st.zmin;

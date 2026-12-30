@@ -5,11 +5,11 @@ use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_host::{Host, SiftError};
 
 use crate::dyn_jsonb::{
-    DYN_WIRE_HDR_SIZE, DynPart, DynResEntry, DynStats, DynSubcol, DynTypeTag, DynVariantSlot,
-    DynZone, SIFT_DYN_COMPRESS_MIN, SIFT_DYN_MAGIC, SIFT_DYN_SC_INT8, SIFT_DYN_SC_INT32,
-    SIFT_DYN_SC_SLEN_U8, SIFT_DYN_SC_SLEN_U16, SIFT_DYN_SC_SOFF_U16, SIFT_DYN_SC_SOFF_U32,
-    SIFT_DYN_SC_UNIFORM_TAG, SIFT_DYN_VERSION, SIFT_DYN_WIRE_COMPACT_BOOL,
-    SIFT_DYN_WIRE_COMPACT_RES, SIFT_DYN_WIRE_LZ4, SIFT_DYN_WIRE_ZONES_ONLY, SIFT_DYN_WIRE_ZSTD,
+    DYN_WIRE_HDR_SIZE, DynPart, DynResEntry, DynStats, DynSubcol, DynTypeTag, DynVariantSlot, DynZone,
+    SIFT_DYN_COMPRESS_MIN, SIFT_DYN_MAGIC, SIFT_DYN_SC_INT8, SIFT_DYN_SC_INT32, SIFT_DYN_SC_SLEN_U8,
+    SIFT_DYN_SC_SLEN_U16, SIFT_DYN_SC_SOFF_U16, SIFT_DYN_SC_SOFF_U32, SIFT_DYN_SC_UNIFORM_TAG, SIFT_DYN_VERSION,
+    SIFT_DYN_WIRE_COMPACT_BOOL, SIFT_DYN_WIRE_COMPACT_RES, SIFT_DYN_WIRE_LZ4, SIFT_DYN_WIRE_ZONES_ONLY,
+    SIFT_DYN_WIRE_ZSTD,
 };
 use crate::hash::crc32c;
 
@@ -108,13 +108,7 @@ impl DynVariantSlot {
     pub(crate) fn read_le(r: &mut Reader<'_>) -> Result<Self, SiftError> {
         let row = r.u32()?;
         let (tag, b, val_u64, val_len) = read_dyn_val_fields(r, false, "variant")?;
-        Ok(Self {
-            row,
-            tag,
-            b,
-            val_u64,
-            val_len,
-        })
+        Ok(Self { row, tag, b, val_u64, val_len })
     }
 }
 
@@ -124,9 +118,8 @@ fn read_dyn_val_fields(
     kind: &str,
 ) -> Result<(DynTypeTag, u8, u64, u32), SiftError> {
     let tag_raw = r.u8()?;
-    let tag = DynTypeTag::from_u8(tag_raw).ok_or_else(|| {
-        SiftError::corrupt_data(format!("invalid SEC_DYN_JSONB {kind} tag {tag_raw}"))
-    })?;
+    let tag = DynTypeTag::from_u8(tag_raw)
+        .ok_or_else(|| SiftError::corrupt_data(format!("invalid SEC_DYN_JSONB {kind} tag {tag_raw}")))?;
     let b = r.u8()?;
     let _pad = r.u16()?;
     if has_align_pad {
@@ -156,14 +149,7 @@ impl DynResEntry {
         let key_off = r.u32()?;
         let key_len = r.u32()?;
         let (tag, b, val_u64, val_len) = read_dyn_val_fields(r, true, "residual")?;
-        Ok(Self {
-            key_off,
-            key_len,
-            tag,
-            b,
-            val_u64,
-            val_len,
-        })
+        Ok(Self { key_off, key_len, tag, b, val_u64, val_len })
     }
 }
 
@@ -181,11 +167,7 @@ impl DynPart {
     fn serialize_impl<H: Host>(&self, zones_only: bool, host: Option<&H>) -> Vec<u8> {
         let mut raw = Vec::new();
         let mut flags = SIFT_DYN_WIRE_COMPACT_BOOL
-            | if zones_only {
-                SIFT_DYN_WIRE_ZONES_ONLY | SIFT_DYN_WIRE_COMPACT_RES
-            } else {
-                0
-            };
+            | if zones_only { SIFT_DYN_WIRE_ZONES_ONLY | SIFT_DYN_WIRE_COMPACT_RES } else { 0 };
         if self.res_entries.is_empty() {
             flags |= SIFT_DYN_WIRE_COMPACT_RES;
         }
@@ -207,15 +189,7 @@ impl DynPart {
         let nrows = self.stats.nrows as usize;
         for sc in &self.subcols {
             if zones_only {
-                write_wire_subcol(
-                    &mut raw,
-                    sc.name_off,
-                    sc.name_len,
-                    sc.dominant_tag,
-                    0,
-                    sc.type_mask,
-                    0,
-                );
+                write_wire_subcol(&mut raw, sc.name_off, sc.name_len, sc.dominant_tag, 0, sc.type_mask, 0);
                 for z in &sc.zones {
                     z.write_le(&mut raw);
                 }
@@ -296,9 +270,7 @@ impl DynPart {
         let _pad2 = hr.u16()?;
 
         if magic != SIFT_DYN_MAGIC {
-            return Err(SiftError::corrupt_data(format!(
-                "SEC_DYN_JSONB bad magic: 0x{magic:08x}"
-            )));
+            return Err(SiftError::corrupt_data(format!("SEC_DYN_JSONB bad magic: 0x{magic:08x}")));
         }
         if version != SIFT_DYN_VERSION {
             return Err(SiftError::unsupported(
@@ -347,25 +319,9 @@ impl DynPart {
             res_entries.reserve(n_res);
             for _ in 0..n_res {
                 let re = DynResEntry::read_le(&mut r)?;
-                validate_slice_bounds(
-                    u64::from(re.key_off),
-                    re.key_len,
-                    key_names.len(),
-                    "res key",
-                )?;
-                validate_payload_bounds(
-                    re.tag,
-                    re.val_u64,
-                    re.val_len,
-                    str_arena.len(),
-                    blob_arena.len(),
-                )?;
-                residual_bytes += u64::from(re.key_len)
-                    + if re.tag.is_varlen() {
-                        u64::from(re.val_len)
-                    } else {
-                        8
-                    };
+                validate_slice_bounds(u64::from(re.key_off), re.key_len, key_names.len(), "res key")?;
+                validate_payload_bounds(re.tag, re.val_u64, re.val_len, str_arena.len(), blob_arena.len())?;
+                residual_bytes += u64::from(re.key_len) + if re.tag.is_varlen() { u64::from(re.val_len) } else { 8 };
                 res_entries.push(re);
             }
         }
@@ -429,10 +385,7 @@ fn serialize_subcol(raw: &mut Vec<u8>, sc: &DynSubcol, nrows: usize) {
         } else if vmin >= i64::from(i32::MIN) && vmax <= i64::from(i32::MAX) {
             sc_flags |= SIFT_DYN_SC_INT32;
         }
-    } else if sc.dominant_tag != DynTypeTag::Bool
-        && sc.dominant_tag != DynTypeTag::Float64
-        && nrows > 0
-    {
+    } else if sc.dominant_tag != DynTypeTag::Bool && sc.dominant_tag != DynTypeTag::Float64 && nrows > 0 {
         let max_off = sc.soff.iter().copied().max().unwrap_or(0);
         let max_len = sc.slen.iter().copied().max().unwrap_or(0);
         if max_off <= u64::from(u16::MAX) {
@@ -447,15 +400,7 @@ fn serialize_subcol(raw: &mut Vec<u8>, sc: &DynSubcol, nrows: usize) {
         }
     }
 
-    write_wire_subcol(
-        raw,
-        sc.name_off,
-        sc.name_len,
-        sc.dominant_tag,
-        sc_flags,
-        sc.type_mask,
-        sc.variants.len() as u32,
-    );
+    write_wire_subcol(raw, sc.name_off, sc.name_len, sc.dominant_tag, sc_flags, sc.type_mask, sc.variants.len() as u32);
     if (sc_flags & SIFT_DYN_SC_UNIFORM_TAG) == 0 {
         raw.extend_from_slice(&sc.tags);
     }
@@ -536,18 +481,15 @@ fn deserialize_subcol(
     let name_off = r.u32()?;
     let name_len = r.u32()?;
     let dom_raw = r.u8()?;
-    let dominant_tag = DynTypeTag::from_u8(dom_raw).ok_or_else(|| {
-        SiftError::corrupt_data(format!("invalid SEC_DYN_JSONB dominant_tag {dom_raw}"))
-    })?;
+    let dominant_tag = DynTypeTag::from_u8(dom_raw)
+        .ok_or_else(|| SiftError::corrupt_data(format!("invalid SEC_DYN_JSONB dominant_tag {dom_raw}")))?;
     let sc_flags = r.u8()?;
     let type_mask = r.u16()?;
     let nvariants = r.u32()?;
     validate_slice_bounds(u64::from(name_off), name_len, key_names_len, "subcol name")?;
 
     if zones_only {
-        let zones: Vec<_> = (0..ng)
-            .map(|_| DynZone::read_le(r))
-            .collect::<Result<_, _>>()?;
+        let zones: Vec<_> = (0..ng).map(|_| DynZone::read_le(r)).collect::<Result<_, _>>()?;
         return Ok(DynSubcol {
             name_off,
             name_len,
@@ -563,11 +505,8 @@ fn deserialize_subcol(
         });
     }
 
-    let tags = if (sc_flags & SIFT_DYN_SC_UNIFORM_TAG) != 0 {
-        vec![dominant_tag as u8; nr]
-    } else {
-        r.bytes(nr)?.to_vec()
-    };
+    let tags =
+        if (sc_flags & SIFT_DYN_SC_UNIFORM_TAG) != 0 { vec![dominant_tag as u8; nr] } else { r.bytes(nr)?.to_vec() };
 
     let mut iv = Vec::new();
     let mut fv = Vec::new();
@@ -633,38 +572,15 @@ fn deserialize_subcol(
     for _ in 0..nvariants {
         let vs = DynVariantSlot::read_le(r)?;
         if vs.row >= nrows {
-            return Err(SiftError::corrupt_data(format!(
-                "SEC_DYN_JSONB variant row {} >= nrows {nrows}",
-                vs.row
-            )));
+            return Err(SiftError::corrupt_data(format!("SEC_DYN_JSONB variant row {} >= nrows {nrows}", vs.row)));
         }
-        validate_payload_bounds(
-            vs.tag,
-            vs.val_u64,
-            vs.val_len,
-            str_arena_len,
-            blob_arena_len,
-        )?;
+        validate_payload_bounds(vs.tag, vs.val_u64, vs.val_len, str_arena_len, blob_arena_len)?;
         variants.push(vs);
     }
 
-    let zones: Vec<_> = (0..ng)
-        .map(|_| DynZone::read_le(r))
-        .collect::<Result<_, _>>()?;
+    let zones: Vec<_> = (0..ng).map(|_| DynZone::read_le(r)).collect::<Result<_, _>>()?;
 
-    Ok(DynSubcol {
-        name_off,
-        name_len,
-        dominant_tag,
-        type_mask,
-        tags,
-        iv,
-        fv,
-        soff,
-        slen,
-        variants,
-        zones,
-    })
+    Ok(DynSubcol { name_off, name_len, dominant_tag, type_mask, tags, iv, fv, soff, slen, variants, zones })
 }
 
 fn maybe_compress<H: Host>(raw: Vec<u8>, flags: u16, host: Option<&H>) -> (u16, Vec<u8>) {
@@ -694,18 +610,12 @@ fn maybe_compress<H: Host>(raw: Vec<u8>, flags: u16, host: Option<&H>) -> (u16, 
     (flags, raw)
 }
 
-fn maybe_decompress<H: Host>(
-    body_wire: &[u8],
-    flags: u16,
-    host: Option<&H>,
-) -> Result<Option<Vec<u8>>, SiftError> {
+fn maybe_decompress<H: Host>(body_wire: &[u8], flags: u16, host: Option<&H>) -> Result<Option<Vec<u8>>, SiftError> {
     if (flags & (SIFT_DYN_WIRE_ZSTD | SIFT_DYN_WIRE_LZ4)) == 0 {
         return Ok(None);
     }
     if body_wire.len() < 8 {
-        return Err(SiftError::corrupt_data(
-            "SEC_DYN_JSONB compressed payload truncated before raw_len",
-        ));
+        return Err(SiftError::corrupt_data("SEC_DYN_JSONB compressed payload truncated before raw_len"));
     }
     let raw_len = u64::from_le_bytes([
         body_wire[0],
@@ -718,9 +628,7 @@ fn maybe_decompress<H: Host>(
         body_wire[7],
     ]) as usize;
     if raw_len > PG_MAX_ALLOC_SIZE {
-        return Err(SiftError::corrupt_data(format!(
-            "SEC_DYN_JSONB decompressed length {raw_len} exceeds 1 GB"
-        )));
+        return Err(SiftError::corrupt_data(format!("SEC_DYN_JSONB decompressed length {raw_len} exceeds 1 GB")));
     }
     let Some(h) = host else {
         return Err(SiftError::unsupported(
@@ -739,12 +647,7 @@ fn maybe_decompress<H: Host>(
     Ok(Some(out))
 }
 
-fn validate_slice_bounds(
-    off: u64,
-    len: u32,
-    arena_len: usize,
-    what: &str,
-) -> Result<(), SiftError> {
+fn validate_slice_bounds(off: u64, len: u32, arena_len: usize, what: &str) -> Result<(), SiftError> {
     let end = off
         .checked_add(u64::from(len))
         .ok_or_else(|| SiftError::corrupt_data(format!("SEC_DYN_JSONB {what} offset overflow")))?;
@@ -800,10 +703,8 @@ impl<'a> Reader<'a> {
     }
 
     fn bytes(&mut self, n: usize) -> Result<&'a [u8], SiftError> {
-        let end = self
-            .pos
-            .checked_add(n)
-            .ok_or_else(|| SiftError::corrupt_data("SEC_DYN_JSONB reader offset overflow"))?;
+        let end =
+            self.pos.checked_add(n).ok_or_else(|| SiftError::corrupt_data("SEC_DYN_JSONB reader offset overflow"))?;
         let slice = self.src.get(self.pos..end).ok_or_else(|| {
             SiftError::corrupt_data(format!(
                 "SEC_DYN_JSONB truncated: need {n} bytes at {}, len {}",
@@ -841,16 +742,12 @@ impl<'a> Reader<'a> {
 
     fn u64(&mut self) -> Result<u64, SiftError> {
         let b = self.bytes(8)?;
-        Ok(u64::from_le_bytes([
-            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-        ]))
+        Ok(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
     }
 
     fn i64(&mut self) -> Result<i64, SiftError> {
         let b = self.bytes(8)?;
-        Ok(i64::from_le_bytes([
-            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
-        ]))
+        Ok(i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))
     }
 
     fn f64(&mut self) -> Result<f64, SiftError> {

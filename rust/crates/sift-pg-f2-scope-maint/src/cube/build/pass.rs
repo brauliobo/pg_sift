@@ -1,9 +1,5 @@
 use super::*;
-fn live_rows(
-    sp: &SiftBuildSpecSnapC,
-    h: &SiftScopeGranHeadC,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+fn live_rows(sp: &SiftBuildSpecSnapC, h: &SiftScopeGranHeadC, out: &mut u32) -> Result<(), sift_host::SiftError> {
     if (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == 0 {
         *out = h.nrows - h.nabsorbed;
         return Ok(());
@@ -24,11 +20,7 @@ unsafe fn part_idx_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u
 unsafe fn part_gen_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u32) -> u64 {
     unsafe {
         let lo = part_idx_in(parts, nparts, gidx);
-        if lo < nparts {
-            sift_pg_base::guard::opt_slice(parts, nparts as usize)[lo as usize].part_gen
-        } else {
-            0
-        }
+        if lo < nparts { sift_pg_base::guard::opt_slice(parts, nparts as usize)[lo as usize].part_gen } else { 0 }
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_on_granule(
@@ -54,13 +46,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         let mut has_write_owners = false;
         sift_f2a_mcxt_reset(v.gran_cx);
         *v.in_granule = true;
-        sift_f2a_bld_source_active(
-            &*b,
-            &mut active_gen,
-            &mut active_part_id,
-            &mut has_source,
-            &mut has_write_owners,
-        );
+        sift_f2a_bld_source_active(&*b, &mut active_gen, &mut active_part_id, &mut has_source, &mut has_write_owners);
         *v.cur_part_id = if *v.has_part_ids {
             if has_write_owners {
                 active_part_id
@@ -70,11 +56,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         } else {
             0
         };
-        *v.cur_part_gen = if sp.l1_full_shape {
-            part_gen_in(*v.parts_ptr, *v.nparts, gidx)
-        } else {
-            0
-        };
+        *v.cur_part_gen = if sp.l1_full_shape { part_gen_in(*v.parts_ptr, *v.nparts, gidx) } else { 0 };
         sift_em_set_part(*v.em_ptr, *v.cur_part_id);
         let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
         status = sift_f2a_gran_source_head(src, gidx, &mut h);
@@ -87,11 +69,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
             status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr);
             if status.is_ok() {
-                let pgen = if has_source {
-                    active_gen
-                } else {
-                    part_gen_in(*v.parts_ptr, *v.nparts, gidx)
-                };
+                let pgen = if has_source { active_gen } else { part_gen_in(*v.parts_ptr, *v.nparts, gidx) };
                 status = sift_rs_f2a_homes_keep_part(&mut *v.homes, pgen);
             }
         }
@@ -100,20 +78,9 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             && ((sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0
                 || (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max))
         {
-            let homes = if (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
-                v.homes.cast_const()
-            } else {
-                ptr::null()
-            };
-            status = sift_rs_f2a_mpost_note_granule(
-                v.mpost,
-                *v.cur_part_id,
-                gidx,
-                &h,
-                ptr::null(),
-                homes,
-                *v.caller_ptr,
-            );
+            let homes = if (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 { v.homes.cast_const() } else { ptr::null() };
+            status =
+                sift_rs_f2a_mpost_note_granule(v.mpost, *v.cur_part_id, gidx, &h, ptr::null(), homes, *v.caller_ptr);
         }
         let mut nlive = 0u32;
         if status.is_ok() {
@@ -143,8 +110,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 let mut touched = false;
                 status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut touched);
                 if status.is_ok() {
-                    *v.stats_core
-                        .add(if touched { ST_IMPURE } else { ST_SKIPPED }) += 1;
+                    *v.stats_core.add(if touched { ST_IMPURE } else { ST_SKIPPED }) += 1;
                 }
             } else if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
                 let mut owners = crate::f2::cube::empty_owners();
@@ -187,11 +153,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 if status.is_ok() {
                     if fit != 0 {
                         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_IMPURE] += 1;
-                        let skip = if (fit & SIFT_HOMES_LACK) != 0 {
-                            u32::MAX
-                        } else {
-                            o
-                        };
+                        let skip = if (fit & SIFT_HOMES_LACK) != 0 { u32::MAX } else { o };
                         let mut _t = false;
                         status = granule_cut(b, &v, &sp, src, gidx, &h, skip, &mut _t);
                     } else {
@@ -206,12 +168,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             } else {
                 let mut hits_range = true;
                 if h.member.has_min_max {
-                    status = sift_rs_f2a_spm_range_hits(
-                        v.pm,
-                        h.member.min,
-                        h.member.max,
-                        &mut hits_range,
-                    );
+                    status = sift_rs_f2a_spm_range_hits(v.pm, h.member.min, h.member.max, &mut hits_range);
                 }
                 if status.is_ok() && h.member.has_min_max && !hits_range {
                     if sbld_mpost_want(&v, gidx) && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0 {
@@ -303,8 +260,7 @@ unsafe fn build_pass_common(
                     let spans_part = p.base_granule_idx == gi
                         && p.ngranules > 0
                         && (gidx.is_none()
-                            || (i + p.ngranules <= count
-                                && gran_at(i + p.ngranules - 1) == gi + p.ngranules - 1));
+                            || (i + p.ngranules <= count && gran_at(i + p.ngranules - 1) == gi + p.ngranules - 1));
                     if spans_part {
                         let mut ok = false;
                         sift_rs_f2a_scope_build_try_preagg_part(b, src, gi, p.ngranules, &mut ok)?;

@@ -46,20 +46,13 @@ impl Default for TrailState {
 /// Host I/O callbacks for [`TrailState::finish_open`] and [`TrailState::read_page_at`].
 pub trait TrailHost {
     fn check_interrupts(&mut self) -> Result<(), SiftError>;
-    fn read_and_check_page(
-        &mut self,
-        blk: u32,
-        dst: &mut [u8],
-    ) -> Result<Option<&'static CStr>, SiftError>;
+    fn read_and_check_page(&mut self, blk: u32, dst: &mut [u8]) -> Result<Option<&'static CStr>, SiftError>;
     fn check_link(&self, page: &[u8], depth: i32, prev_blk: u32) -> Option<&'static CStr>;
 }
 
 impl TrailState {
     pub fn new(part_id: u64) -> Self {
-        Self {
-            part_id,
-            ..Self::default()
-        }
+        Self { part_id, ..Self::default() }
     }
 
     /// Populates `self` from an opened anchor and optional directory entry block list,
@@ -74,9 +67,7 @@ impl TrailState {
         pre: Option<&TrailState>,
     ) -> Result<Option<&'static CStr>, SiftError> {
         if !anchor.is_sane() || anchor.is_indexed() != dir_entry_blks.is_some() {
-            return Ok(Some(
-                c"The column delta anchor does not match its directory",
-            ));
+            return Ok(Some(c"The column delta anchor does not match its directory"));
         }
         let npages = usize::from(anchor.npages);
         self.dir_blks = dir_blks;
@@ -98,8 +89,7 @@ impl TrailState {
                 if let Some(why) = host.read_and_check_page(b, &mut self.page_buf)? {
                     return Ok(Some(why));
                 }
-                b = decode_cd_page_summary(&self.page_buf)
-                    .map_or(INVALID_BLOCK_NUMBER, |s| s.prev_blk);
+                b = decode_cd_page_summary(&self.page_buf).map_or(INVALID_BLOCK_NUMBER, |s| s.prev_blk);
             }
             flat
         };
@@ -108,17 +98,10 @@ impl TrailState {
         let mut first = 0usize;
         if same && let Some(p) = pre {
             let l = p.pages.len() - 1;
-            let read_ok = host
-                .read_and_check_page(blks[l], &mut self.page_buf)?
-                .is_none();
+            let read_ok = host.read_and_check_page(blks[l], &mut self.page_buf)?.is_none();
             same = read_ok
                 && decode_cd_page_summary(&self.page_buf).is_some_and(|s| {
-                    trail_prefix_head_matches(
-                        p.head_gen,
-                        p.pages[l].nrecords,
-                        s.opaque_gen,
-                        s.nentries,
-                    )
+                    trail_prefix_head_matches(p.head_gen, p.pages[l].nrecords, s.opaque_gen, s.nentries)
                 });
             if same {
                 first = l;
@@ -136,11 +119,7 @@ impl TrailState {
             {
                 return Ok(Some(why));
             }
-            let expect_prev = if i == 0 {
-                INVALID_BLOCK_NUMBER
-            } else {
-                blks[i - 1]
-            };
+            let expect_prev = if i == 0 { INVALID_BLOCK_NUMBER } else { blks[i - 1] };
             if let Some(why) = host.check_link(&self.page_buf, (i + 1) as i32, expect_prev) {
                 return Ok(Some(why));
             }
@@ -148,11 +127,7 @@ impl TrailState {
                 if s.min_xid != 0 && (self.min_xid == 0 || s.min_xid < self.min_xid) {
                     self.min_xid = s.min_xid;
                 }
-                self.pages[i] = TrailPageMeta {
-                    blk,
-                    first_seq: self.nrecords,
-                    nrecords: u32::from(s.nentries),
-                };
+                self.pages[i] = TrailPageMeta { blk, first_seq: self.nrecords, nrecords: u32::from(s.nentries) };
                 self.nrecords = self.nrecords.saturating_add(u32::from(s.nentries));
                 self.head_gen = s.opaque_gen;
             }

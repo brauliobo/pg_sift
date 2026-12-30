@@ -1,12 +1,11 @@
 use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::dir_cov_pg::{
-    BLCKSZ, CSiftCdCovHdr, CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaDirHdr,
-    CSiftColDeltaPageReader, ERR_LONG, ERR_SHORT, ERR_SPAN, SIFT_CDCOV_PAGE_CAP,
-    SIFT_CDDIR_MAX_ENTRIES, sift_cddir_cov_extract_page, sift_cddir_cov_extract_records,
-    sift_cddir_cov_page_hdr, sift_cddir_cov_page_items, sift_cddir_cov_sort_merge,
-    sift_cddir_entry_of_page, sift_cddir_page_is_v2, sift_cddir_page_span,
-    sift_col_delta_check_link, sift_col_delta_page_check, sift_r3_cdd_extract_blk_try,
-    sift_r3_cdd_page_payload_cap, sift_r3_cdd_read_page_try, sift_rs_decode_cd_page_prev_xids,
+    BLCKSZ, CSiftCdCovHdr, CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaDirHdr, CSiftColDeltaPageReader,
+    ERR_LONG, ERR_SHORT, ERR_SPAN, SIFT_CDCOV_PAGE_CAP, SIFT_CDDIR_MAX_ENTRIES, sift_cddir_cov_extract_page,
+    sift_cddir_cov_extract_records, sift_cddir_cov_page_hdr, sift_cddir_cov_page_items, sift_cddir_cov_sort_merge,
+    sift_cddir_entry_of_page, sift_cddir_page_is_v2, sift_cddir_page_span, sift_col_delta_check_link,
+    sift_col_delta_page_check, sift_r3_cdd_extract_blk_try, sift_r3_cdd_page_payload_cap, sift_r3_cdd_read_page_try,
+    sift_rs_decode_cd_page_prev_xids,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_LEAVES, pg_alloc_in};
@@ -16,25 +15,15 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::abi::consts_shared::{
-    SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CDLA_TID_ONLY,
-    SIFT_CDPG_DIRTY_SCOPE, SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1,
+    SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CDLA_TID_ONLY, SIFT_CDPG_DIRTY_SCOPE,
+    SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
 const fn anchor_flags_of(page_flags: u16) -> u16 {
-    (if (page_flags & SIFT_CDPG_DIRTY_TIME0) != 0 {
-        SIFT_CDLA_DIRTY_TIME0
-    } else {
-        0
-    }) | (if (page_flags & SIFT_CDPG_DIRTY_TIME1) != 0 {
-        SIFT_CDLA_DIRTY_TIME1
-    } else {
-        0
-    }) | (if (page_flags & SIFT_CDPG_DIRTY_SCOPE) != 0 {
-        SIFT_CDLA_DIRTY_SCOPE
-    } else {
-        0
-    })
+    (if (page_flags & SIFT_CDPG_DIRTY_TIME0) != 0 { SIFT_CDLA_DIRTY_TIME0 } else { 0 })
+        | (if (page_flags & SIFT_CDPG_DIRTY_TIME1) != 0 { SIFT_CDLA_DIRTY_TIME1 } else { 0 })
+        | (if (page_flags & SIFT_CDPG_DIRTY_SCOPE) != 0 { SIFT_CDLA_DIRTY_SCOPE } else { 0 })
 }
 pub unsafe fn sift_rs_col_delta_disk_append_in_place(
     d: *mut c_void,
@@ -61,11 +50,7 @@ pub unsafe fn sift_rs_col_delta_disk_append_in_place(
         } else {
             a.delta_head_blkno
         };
-        let dir_head = if indexed {
-            a.delta_head_blkno
-        } else {
-            INVALID_BLOCK_NUMBER
-        };
+        let dir_head = if indexed { a.delta_head_blkno } else { INVALID_BLOCK_NUMBER };
         let mut ok = false;
         cdio_append_in_place_try(d.cast(), data_head, dir_head, b_ptr, next, true, &mut ok)?;
         *out_ok = ok;
@@ -80,10 +65,7 @@ pub unsafe fn sift_rs_cddir_parts_summary(
     tbits_out: &mut u16,
 ) {
     let (mut lo, mut hi, mut tbits) = (0u64, 0u64, 0u16);
-    let _ = (
-        core::mem::size_of::<CSiftColDeltaAnchor>(),
-        ptr::null::<u8>(),
-    );
+    let _ = (core::mem::size_of::<CSiftColDeltaAnchor>(), ptr::null::<u8>());
     if !parts.is_null() && n > 0 {
         let slice = unsafe { opt_slice(parts, n.max(0) as usize) };
         for p in slice {
@@ -141,14 +123,7 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
             } else {
                 let mut k_blk = 0u32;
                 let blk = *blks.add(i as usize);
-                sift_r3_cdd_extract_blk_try(
-                    rel,
-                    blk,
-                    ord,
-                    tmp.as_mut_ptr(),
-                    SIFT_CDCOV_PAGE_CAP as u32,
-                    &mut k_blk,
-                )?;
+                sift_r3_cdd_extract_blk_try(rel, blk, ord, tmp.as_mut_ptr(), SIFT_CDCOV_PAGE_CAP as u32, &mut k_blk)?;
                 k_blk
             };
             all.extend_from_slice(&tmp[..(k as usize).min(SIFT_CDCOV_PAGE_CAP)]);
@@ -159,21 +134,11 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
         Ok(())
     }
 }
-fn merge_cov_to_pg(
-    all: &mut [CSiftCdCoverage],
-) -> Result<(u32, *mut CSiftCdCoverage), sift_host::SiftError> {
+fn merge_cov_to_pg(all: &mut [CSiftCdCoverage]) -> Result<(u32, *mut CSiftCdCoverage), sift_host::SiftError> {
     unsafe {
-        let nmerged = if all.is_empty() {
-            0
-        } else {
-            sift_cddir_cov_sort_merge(all)
-        };
-        let out_ptr = pg_alloc_in(
-            ptr::null_mut(),
-            (nmerged as usize).max(1) * size_of::<CSiftCdCoverage>(),
-            false,
-        )?
-        .cast::<CSiftCdCoverage>();
+        let nmerged = if all.is_empty() { 0 } else { sift_cddir_cov_sort_merge(all) };
+        let out_ptr = pg_alloc_in(ptr::null_mut(), (nmerged as usize).max(1) * size_of::<CSiftCdCoverage>(), false)?
+            .cast::<CSiftCdCoverage>();
         if nmerged > 0 {
             sift_pg_base::guard::copy_opt(all.as_ptr(), out_ptr, nmerged as usize);
         }
@@ -205,9 +170,7 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
         while take > 1 {
             let mut ncov = 0u32;
             let mut cov = ptr::null_mut();
-            sift_rs_cddir_cov_batches_extract(
-                rel, blks, parts, take, first_ord, &mut ncov, &mut cov,
-            )?;
+            sift_rs_cddir_cov_batches_extract(rel, blks, parts, take, first_ord, &mut ncov, &mut cov)?;
             let need = size_of::<CSiftColDeltaDirHdr>()
                 + (take as usize) * size_of::<CSiftColDeltaDirEntry>()
                 + size_of::<CSiftCdCovHdr>()
@@ -247,11 +210,7 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
             let (mut prev_blk, mut p_min, mut p_max) = (INVALID_BLOCK_NUMBER, 0u64, 0u64);
             sift_rs_decode_cd_page_prev_xids(p_ptr, &mut prev_blk, &mut p_min, &mut p_max);
             if why.is_null() {
-                let expect_prev = if i == 0 {
-                    INVALID_BLOCK_NUMBER
-                } else {
-                    prev_blk
-                };
+                let expect_prev = if i == 0 { INVALID_BLOCK_NUMBER } else { prev_blk };
                 why = sift_col_delta_check_link(p_ptr.cast(), i + 1, expect_prev);
             }
             if !why.is_null() {
@@ -262,9 +221,7 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
                 i as u16,
                 opt_slice_mut(tmp.as_mut_ptr(), (SIFT_CDCOV_PAGE_CAP as u32) as usize),
             );
-            entries
-                .add(i as usize)
-                .write(sift_cddir_entry_of_page(blk, p_ptr));
+            entries.add(i as usize).write(sift_cddir_entry_of_page(blk, p_ptr));
             if *min_xid == 0 || (p_min != 0 && p_min < *min_xid) {
                 *min_xid = p_min;
             }
@@ -315,12 +272,8 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
         let (anchor, reader) = (&*anchor_ptr, &*reader_ptr);
         let npages = c_int::from(anchor.npages);
         let ent_ptr = if want_entries {
-            pg_alloc_in(
-                ptr::null_mut(),
-                (npages.max(1) as usize) * size_of::<CSiftColDeltaDirEntry>(),
-                false,
-            )?
-            .cast::<CSiftColDeltaDirEntry>()
+            pg_alloc_in(ptr::null_mut(), (npages.max(1) as usize) * size_of::<CSiftColDeltaDirEntry>(), false)?
+                .cast::<CSiftColDeltaDirEntry>()
         } else {
             ptr::null_mut()
         };
@@ -353,14 +306,8 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             dir_blks.push(blk);
             let dp = crate::cd::dir_cov_pg::cdd_page_data_ptr(p_ptr);
             if !ent_ptr.is_null() {
-                let src_e = dp
-                    .add(size_of::<CSiftColDeltaDirHdr>())
-                    .cast::<CSiftColDeltaDirEntry>();
-                sift_pg_base::guard::copy_opt(
-                    src_e,
-                    ent_ptr.add(lo as usize),
-                    (hi - lo).max(0) as usize,
-                );
+                let src_e = dp.add(size_of::<CSiftColDeltaDirHdr>()).cast::<CSiftColDeltaDirEntry>();
+                sift_pg_base::guard::copy_opt(src_e, ent_ptr.add(lo as usize), (hi - lo).max(0) as usize);
             }
             if complete && sift_cddir_page_is_v2(p_ptr) {
                 let ch = &*sift_cddir_cov_page_hdr(p_ptr);
@@ -383,32 +330,20 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             if !ent_ptr.is_null() {
                 crate::c::sift_host_free(ent_ptr);
             }
-            return Ok(DirChainRead {
-                why,
-                ..DirChainRead::default()
-            });
+            return Ok(DirChainRead { why, ..DirChainRead::default() });
         }
         let blks_pg = if dir_blks.is_empty() {
             ptr::null_mut()
         } else {
-            let p = pg_alloc_in(ptr::null_mut(), dir_blks.len() * size_of::<u32>(), false)?
-                .cast::<u32>();
+            let p = pg_alloc_in(ptr::null_mut(), dir_blks.len() * size_of::<u32>(), false)?.cast::<u32>();
             sift_pg_base::guard::write_slice(p, dir_blks.as_ref());
             p
         };
         let (cov, ncov, cov_complete) = if want_cov && complete {
-            let nmerged = if cov_vec.is_empty() {
-                0
-            } else {
-                sift_cddir_cov_sort_merge(&mut cov_vec)
-            };
+            let nmerged = if cov_vec.is_empty() { 0 } else { sift_cddir_cov_sort_merge(&mut cov_vec) };
             let cp = if nmerged > 0 {
-                let p = pg_alloc_in(
-                    ptr::null_mut(),
-                    (nmerged as usize) * size_of::<CSiftCdCoverage>(),
-                    false,
-                )?
-                .cast::<CSiftCdCoverage>();
+                let p = pg_alloc_in(ptr::null_mut(), (nmerged as usize) * size_of::<CSiftCdCoverage>(), false)?
+                    .cast::<CSiftCdCoverage>();
                 sift_pg_base::guard::copy_opt(cov_vec.as_ptr(), p, nmerged as usize);
                 p
             } else {

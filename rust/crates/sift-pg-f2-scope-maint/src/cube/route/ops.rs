@@ -15,10 +15,7 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
         let v = &*(arg);
         let k = get_u32(v.s, pos * 4, 0)?;
         if k >= v.h.nhome_keys {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope route: a home that is not among the keys",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope route: a home that is not among the keys"));
         }
         *out = k;
         Ok(())
@@ -55,11 +52,7 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
         let homes_s = sift_pg_base::guard::opt_slice_mut(homes, (take) as usize);
         for i in 0..take {
             let mut ord = 0u32;
-            sift_rs_f2a_route_ordinal(
-                ptr::from_ref(v).cast_mut(),
-                span.first + u64::from(i),
-                &mut ord,
-            )?;
+            sift_rs_f2a_route_ordinal(ptr::from_ref(v).cast_mut(), span.first + u64::from(i), &mut ord)?;
             let mut hk = 0i64;
             sift_rs_f2a_route_key(ptr::from_ref(v).cast_mut(), ord, &mut hk)?;
             homes_s[i as usize] = hk;
@@ -82,19 +75,16 @@ pub(crate) unsafe fn ent_route_lookup_inner(
         if !ok || v.h.nentities == 0 {
             return Ok(());
         }
-        let lo = crate::cube::common::lower_bound_u32(v.h.nfences, |mid| {
-            Ok(get_i64(v.s, v.fences, mid)? <= entity_id)
-        })?;
+        let lo =
+            crate::cube::common::lower_bound_u32(v.h.nfences, |mid| Ok(get_i64(v.s, v.fences, mid)? <= entity_id))?;
         if lo == 0 {
             return Ok(());
         }
         let start = (lo - 1) * SIFT_ENT_ROUTE_FENCE;
         let end = v.h.nentities.min(start + SIFT_ENT_ROUTE_FENCE);
-        if let Ok(mid) =
-            sift_host::sort::try_binary_search_u64(u64::from(start), u64::from(end), |mid| {
-                Ok(get_i64(v.s, v.ids, mid as u32)?.cmp(&entity_id))
-            })?
-        {
+        if let Ok(mid) = sift_host::sort::try_binary_search_u64(u64::from(start), u64::from(end), |mid| {
+            Ok(get_i64(v.s, v.ids, mid as u32)?.cmp(&entity_id))
+        })? {
             return ent_route_view_homes_inner(&v, mid as u32, homes, max, out);
         }
         Ok(())
@@ -102,22 +92,10 @@ pub(crate) unsafe fn ent_route_lookup_inner(
 }
 unsafe fn meta_route_info(
     m: *const crate::cube::abi::SiftScopeMetaC,
-) -> (
-    *const SiftScopeSectionC,
-    *const SiftScopeSectionC,
-    *const SiftScopeSectionC,
-    u32,
-) {
-    let (mut ent_route, mut member_keys, mut pair_ckpt_v2, mut flags) =
-        (ptr::null(), ptr::null(), ptr::null(), 0u32);
+) -> (*const SiftScopeSectionC, *const SiftScopeSectionC, *const SiftScopeSectionC, u32) {
+    let (mut ent_route, mut member_keys, mut pair_ckpt_v2, mut flags) = (ptr::null(), ptr::null(), ptr::null(), 0u32);
     unsafe {
-        sift_f2a_meta_route_info(
-            m.cast(),
-            &mut ent_route,
-            &mut member_keys,
-            &mut pair_ckpt_v2,
-            &mut flags,
-        );
+        sift_f2a_meta_route_info(m.cast(), &mut ent_route, &mut member_keys, &mut pair_ckpt_v2, &mut flags);
     }
     (ent_route, member_keys, pair_ckpt_v2, flags)
 }
@@ -183,8 +161,7 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
         let mut v = SiftRouteViewC::default();
         match ent_route_view_open_inner(member_keys, &mut v) {
             Ok(true) => {
-                *exact_out =
-                    (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (flags & SIFT_SMETA_MULTISET) == 0;
+                *exact_out = (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (flags & SIFT_SMETA_MULTISET) == 0;
                 Ok(())
             }
             Ok(false) => {

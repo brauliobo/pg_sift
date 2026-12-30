@@ -107,10 +107,7 @@ impl SiftWideStreamLoc {
         if b.len() < Self::WIRE_SIZE {
             return Err(corrupt("SiftWideStreamLoc truncated"));
         }
-        Ok(Self {
-            phys_off: le::u64_at(b, 0),
-            phys_len: le::u64_at(b, 8),
-        })
+        Ok(Self { phys_off: le::u64_at(b, 0), phys_len: le::u64_at(b, 8) })
     }
 
     pub fn encode(self, dst: &mut [u8]) {
@@ -216,11 +213,7 @@ impl SiftWideNonGranSeg {
     pub const WIRE_SIZE: usize = 24;
 
     pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        Ok(Self {
-            virt_off: le::u64_at(b, 0),
-            len: le::u64_at(b, 8),
-            hdr_raw_off: le::u64_at(b, 16),
-        })
+        Ok(Self { virt_off: le::u64_at(b, 0), len: le::u64_at(b, 8), hdr_raw_off: le::u64_at(b, 16) })
     }
 
     pub fn encode(self, dst: &mut [u8]) {
@@ -404,13 +397,7 @@ macro_rules! impl_wide_item {
     };
 }
 
-impl_wide_item!(
-    SiftWideStreamLoc,
-    SiftWideNonGranSeg,
-    SiftWideGranIdx,
-    SiftWideChunkLoc,
-    SiftWideAdaptiveMark,
-);
+impl_wide_item!(SiftWideStreamLoc, SiftWideNonGranSeg, SiftWideGranIdx, SiftWideChunkLoc, SiftWideAdaptiveMark,);
 
 pub(crate) fn decode_wide_items<T: WideWireItem>(
     blob: &[u8],
@@ -419,10 +406,7 @@ pub(crate) fn decode_wide_items<T: WideWireItem>(
 ) -> Result<Vec<T>, SiftError> {
     let start = *pos;
     *pos += count * T::SIZE;
-    blob[start..*pos]
-        .chunks_exact(T::SIZE)
-        .map(T::decode_item)
-        .collect()
+    blob[start..*pos].chunks_exact(T::SIZE).map(T::decode_item).collect()
 }
 
 pub const SIFT_WIDE_MIN_COLS: u16 = 32;

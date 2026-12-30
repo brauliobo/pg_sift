@@ -38,11 +38,7 @@ pub unsafe fn sift_rs_memt_kinds_top(k: *const MemKinds, buf: &mut [c_char]) {
 pub unsafe fn sift_rs_memt_begin(name: *const c_char, budget: u64, parent: *const c_char) {
     unsafe {
         let n = cstr_or_empty(name);
-        let p = if parent.is_null() {
-            None
-        } else {
-            Some(cstr_or_empty(parent))
-        };
+        let p = if parent.is_null() { None } else { Some(cstr_or_empty(parent)) };
         TELEMETRY.with(|t| t.borrow_mut().record_begin(n, budget, p));
     }
 }
@@ -136,14 +132,7 @@ fn emit_named(
 }
 pub unsafe fn sift_rs_memt_dump_trace(
     ctx: *mut c_void,
-    emit_cb: unsafe extern "C" fn(
-        *mut c_void,
-        *const c_char,
-        u64,
-        *const c_char,
-        u64,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    emit_cb: unsafe extern "C" fn(*mut c_void, *const c_char, u64, *const c_char, u64, *mut SiftErrBuf) -> SiftStatus,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -152,11 +141,7 @@ pub unsafe fn sift_rs_memt_dump_trace(
                 let samples = m.trace.iter().flat_map(|tr| &tr.samples);
                 let rows = samples.flat_map(|s| {
                     let total = (m.name.clone(), s.seq, "(tree)".to_owned(), s.total);
-                    iter::once(total).chain(
-                        s.kinds
-                            .iter()
-                            .map(|(k, b)| (m.name.clone(), s.seq, k.clone(), *b)),
-                    )
+                    iter::once(total).chain(s.kinds.iter().map(|(k, b)| (m.name.clone(), s.seq, k.clone(), *b)))
                 });
                 rows.collect()
             });
@@ -170,14 +155,7 @@ pub unsafe fn sift_rs_memt_dump_trace(
 }
 pub unsafe fn sift_rs_memt_dump_kinds(
     ctx: *mut c_void,
-    emit_cb: unsafe extern "C" fn(
-        *mut c_void,
-        *const c_char,
-        *const c_char,
-        i64,
-        u64,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    emit_cb: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, i64, u64, *mut SiftErrBuf) -> SiftStatus,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -187,10 +165,7 @@ pub unsafe fn sift_rs_memt_dump_kinds(
                     return Vec::new();
                 };
                 let total = (m.name.clone(), "(tree)".to_owned(), 0, m.tree_peak);
-                let kinds = k
-                    .entries
-                    .iter()
-                    .map(|e| (m.name.clone(), e.name.clone(), e.count, e.bytes));
+                let kinds = k.entries.iter().map(|e| (m.name.clone(), e.name.clone(), e.count, e.bytes));
                 iter::once(total).chain(kinds).collect()
             });
             for (scope, kind, cnt, bytes) in rows {

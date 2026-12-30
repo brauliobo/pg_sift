@@ -5,8 +5,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_bm25::SIFT_BLKS_PER_SB;
 use sift_bm25::posting::postw_logic::{
-    CGroupScore as SiftGroupScore, CListRestart as SiftListRestart, CTfCkpt as SiftTfCkpt,
-    CWinDirEnt as SiftWinDirEnt,
+    CGroupScore as SiftGroupScore, CListRestart as SiftListRestart, CTfCkpt as SiftTfCkpt, CWinDirEnt as SiftWinDirEnt,
 };
 use sift_bm25::varint::align4;
 pub(crate) const SIFT_POST_WINDOW: u64 = 8;
@@ -39,11 +38,7 @@ pub struct SiftPostSidecar {
 use sift_bm25::bitmap::grouped_table_bytes;
 #[inline]
 const fn list_restart_count(df: u64) -> u64 {
-    if df > SIFT_LIST_RESTART_STEP {
-        (df - 1) / SIFT_LIST_RESTART_STEP
-    } else {
-        0
-    }
+    if df > SIFT_LIST_RESTART_STEP { (df - 1) / SIFT_LIST_RESTART_STEP } else { 0 }
 }
 pub unsafe fn sift_rs_post_attach_parse(
     inf: &SiftTermInfo,
@@ -73,11 +68,7 @@ pub unsafe fn sift_rs_post_attach_parse(
             esc: ptr::null(),
         };
         if (inf.flags & SIFT_TERM_POS) != 0 {
-            let ckpt_sz: u64 = if (inf.flags & SIFT_TERM_POS64) != 0 {
-                8
-            } else {
-                4
-            };
+            let ckpt_sz: u64 = if (inf.flags & SIFT_TERM_POS64) != 0 { 8 } else { 4 };
             let nck = u64::from(inf.df).div_ceil(SIFT_POS_EVERY as u64);
             if nck * ckpt_sz > inf.pos_len {
                 return 1;
@@ -162,8 +153,7 @@ pub unsafe fn sift_rs_post_attach_parse(
                 }
                 p = sc.blkrows.add(blk_bytes as usize);
                 if ntf_ckpts > 0 {
-                    let ck_bytes =
-                        u64::from(ntf_ckpts) * (core::mem::size_of::<SiftTfCkpt>() as u64);
+                    let ck_bytes = u64::from(ntf_ckpts) * (core::mem::size_of::<SiftTfCkpt>() as u64);
                     if ck_bytes > (bend.offset_from(p) as u64) {
                         return 1;
                     }
@@ -269,12 +259,7 @@ pub(crate) unsafe fn sift_rs_tf_check_bounds(
     n: u32,
 ) -> c_int {
     let l1_bytes = ((pos.rank as usize) + (n as usize)).div_ceil(8);
-    let (l1_s, nib_s) = unsafe {
-        (
-            opt_slice(l1, l1_bytes),
-            opt_slice(nib, (nnib as usize).div_ceil(2)),
-        )
-    };
+    let (l1_s, nib_s) = unsafe { (opt_slice(l1, l1_bytes), opt_slice(nib, (nnib as usize).div_ceil(2))) };
     sift_bm25::posting::tf::tf_check_bounds(l1_s, nib_s, nnib, elen, pos, n)
 }
 #[allow(clippy::too_many_arguments)]
@@ -291,17 +276,9 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
     pos_out: &mut sift_bm25::posting::tf::CTfPos,
 ) -> bool {
     let l1_bytes = ((base as usize) + (blk_rank as usize)).div_ceil(8);
-    let (gs_ref, cks, l1_s, nib_s) = unsafe {
-        (
-            &*gs,
-            tf_ckpts,
-            opt_slice(l1, l1_bytes),
-            opt_slice(nib, (nnib as usize).div_ceil(2)),
-        )
-    };
-    match sift_bm25::posting::tf::grouped_block_tf_seek(
-        base, n, blk_rank, gs_ref, gidx, cks, l1_s, nib_s, nnib,
-    ) {
+    let (gs_ref, cks, l1_s, nib_s) =
+        unsafe { (&*gs, tf_ckpts, opt_slice(l1, l1_bytes), opt_slice(nib, (nnib as usize).div_ceil(2))) };
+    match sift_bm25::posting::tf::grouped_block_tf_seek(base, n, blk_rank, gs_ref, gidx, cks, l1_s, nib_s, nnib) {
         Ok(p) => {
             *pos_out = p;
             true
@@ -343,10 +320,7 @@ pub(crate) unsafe fn sift_rs_post_expand_bounds(
     unsafe {
         let nu = n as usize;
         let (bs, ks, scs) = (opt_slice_mut(bounds, nu), keys, opt_slice(score, nu));
-        let nrows = scs
-            .iter()
-            .filter(|s| (s.flags & SIFT_GS_BLKBOUND) != 0)
-            .count();
+        let nrows = scs.iter().filter(|s| (s.flags & SIFT_GS_BLKBOUND) != 0).count();
         let rs = opt_slice(rows, nrows * SIFT_BLKS_PER_SB);
         sift_bm25::posting::tf::expand_bounds(ks, scs, rs, bs);
     }
@@ -369,30 +343,13 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
 ) -> bool {
     unsafe {
         let inf = &*info;
-        let blob_opt = if blob.is_null() {
-            None
-        } else {
-            Some(opt_slice(blob, bloblen))
-        };
-        let gs_opt = if gs.is_null() {
-            None
-        } else {
-            Some(opt_slice(gs, ng as usize))
-        };
-        let nrows = gs_opt.map_or(0, |s| {
-            s.iter()
-                .filter(|g| (g.flags & SIFT_GS_BLKBOUND) != 0)
-                .count()
-        });
-        let (br, cks, wd, lr_raw) = (
-            opt_slice(blkrows, nrows * SIFT_BLKS_PER_SB),
-            tf_ckpts,
-            windir,
-            list_restarts,
-        );
+        let blob_opt = if blob.is_null() { None } else { Some(opt_slice(blob, bloblen)) };
+        let gs_opt = if gs.is_null() { None } else { Some(opt_slice(gs, ng as usize)) };
+        let nrows = gs_opt.map_or(0, |s| s.iter().filter(|g| (g.flags & SIFT_GS_BLKBOUND) != 0).count());
+        let (br, cks, wd, lr_raw) = (opt_slice(blkrows, nrows * SIFT_BLKS_PER_SB), tf_ckpts, windir, list_restarts);
         let restarts = decode_list_restarts(lr_raw, nlist_restart as usize);
-        let [l1_start, nib_start, esc_start] = [l1, nib, esc]
-            .map(|p| (!p.is_null() && !blob.is_null()).then(|| p.addr().wrapping_sub(blob.addr())));
+        let [l1_start, nib_start, esc_start] =
+            [l1, nib, esc].map(|p| (!p.is_null() && !blob.is_null()).then(|| p.addr().wrapping_sub(blob.addr())));
         sift_bm25::posting::tf::post_check_mem(
             inf.df,
             inf.flags,
@@ -421,16 +378,7 @@ pub unsafe fn sift_rs_post_fill_uniform_bounds(
     max_bound: u8,
 ) {
     let nu = n as usize;
-    let (bs, gs) = unsafe {
-        (
-            bounds,
-            if gids.is_null() {
-                None
-            } else {
-                Some(opt_slice(gids, nu))
-            },
-        )
-    };
+    let (bs, gs) = unsafe { (bounds, if gids.is_null() { None } else { Some(opt_slice(gids, nu)) }) };
     sift_bm25::posting::tf::fill_uniform_bounds(bs, gs, lo, max_bound);
 }
 pub use sift_bm25::posting::tf::post_fmt11_bytes as sift_rs_post_fmt11_bytes;

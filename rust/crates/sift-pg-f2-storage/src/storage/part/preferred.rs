@@ -56,12 +56,7 @@ pub unsafe fn sift_rs_part_prefer_extents(
         }
         let count = n.max(0) as usize;
         let top_cx = sift_f2d_top_xact_mcxt();
-        let copy = pg_alloc(
-            top_cx,
-            count.max(1) * core::mem::size_of::<CExtent>(),
-            false,
-        )
-        .cast::<CExtent>();
+        let copy = pg_alloc(top_cx, count.max(1) * core::mem::size_of::<CExtent>(), false).cast::<CExtent>();
         if copy.is_null() {
             return Err(oom_err());
         }
@@ -92,9 +87,7 @@ pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
         }
     });
 }
-pub unsafe fn sift_rs_part_release_preferred(
-    rel: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_part_release_preferred(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     let held = PREFERRED.with(|cell| {
         let mut st = cell.borrow_mut();
         if rel_matches(rel, &st) {
@@ -111,12 +104,7 @@ pub unsafe fn sift_rs_part_release_preferred(
     }
     Ok(())
 }
-pub unsafe fn sift_part_take_preferred(
-    rel: *mut HostRel,
-    want: &mut u64,
-    chunk: u64,
-    out: *mut CExtent,
-) -> c_int {
+pub unsafe fn sift_part_take_preferred(rel: *mut HostRel, want: &mut u64, chunk: u64, out: *mut CExtent) -> c_int {
     unsafe {
         if out.is_null() {
             return 0;
@@ -127,10 +115,7 @@ pub unsafe fn sift_part_take_preferred(
             while rem > 0 && rel_matches(rel, &st) && !st.ptr.is_null() {
                 let head = &mut *st.ptr;
                 let take = u64::from(head.nblocks).min(rem).min(chunk);
-                *out.add(taken) = CExtent {
-                    start: head.start,
-                    nblocks: take as u32,
-                };
+                *out.add(taken) = CExtent { start: head.start, nblocks: take as u32 };
                 taken += 1;
                 rem -= take;
                 head.start += take as u32;
@@ -154,9 +139,7 @@ pub unsafe extern "C" fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *
             return false;
         }
         let (mut want, mut one) = (1u64, CExtent::default());
-        if !sift_part_preferred_of(rel)
-            || sift_part_take_preferred(rel, &mut want, 1, &mut one) == 0
-        {
+        if !sift_part_preferred_of(rel) || sift_part_take_preferred(rel, &mut want, 1, &mut one) == 0 {
             return false;
         }
         *blk = one.start;

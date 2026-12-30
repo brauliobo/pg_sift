@@ -5,17 +5,15 @@ use crate::preagg::elem::sift_agg_preagg_cell_range_matches;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi::{
-    CSiftPreaggStored, CSiftTwoCoverage, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx,
-    TWO_DERIVED_PART_ID, TWO_DIST_BINS, TWO_DIST_SRC_LIST, TWO_MAX_AGGS, TWO_MAX_DIST,
-    TWO_PAG_DIST_LIST_MAX, TWO_PAG_DIST_PACKED_MAX, TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK,
-    TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC, TWO_SEC_VARIANT_EXC, check_derived_mvcc, dlp_preagg,
-    pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref, preagg_span_unref,
+    CSiftPreaggStored, CSiftTwoCoverage, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx, TWO_DERIVED_PART_ID,
+    TWO_DIST_BINS, TWO_DIST_SRC_LIST, TWO_MAX_AGGS, TWO_MAX_DIST, TWO_PAG_DIST_LIST_MAX, TWO_PAG_DIST_PACKED_MAX,
+    TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC, TWO_SEC_VARIANT_EXC, check_derived_mvcc,
+    dlp_preagg, pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref, preagg_span_unref,
 };
 use crate::two::core::pg::{
-    sift_f2e_pg_read_sec_in_cx, sift_f2pg_two_chunk_cx, sift_f2pg_two_derived_open_query,
-    sift_f2pg_two_dist_span_read, sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc,
-    sift_f2pg_two_pfree, sift_f2pg_two_preagg_record_open, sift_f2pg_two_rel_id,
-    sift_f2pg_two_rstat_inc, sift_part_open_desc, sift_preagg_record_section,
+    sift_f2e_pg_read_sec_in_cx, sift_f2pg_two_chunk_cx, sift_f2pg_two_derived_open_query, sift_f2pg_two_dist_span_read,
+    sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_pfree, sift_f2pg_two_preagg_record_open,
+    sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc, sift_part_open_desc, sift_preagg_record_section,
 };
 use crate::two::fold::par::{TwoDistInput, TwoDistSet, TwoFoldGran, two_preagg_batch_flush_rs};
 use crate::two::star_read::CSiftPreaggReadSpec;
@@ -25,9 +23,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::two_preagg::cohort::{WholeGenSet, dist_ref_capacity};
 use sift_f2_agg::two_preagg::comp_exec::{two_dist_span_ok, two_init_dist_slots};
-use sift_f2_agg::two_preagg::shared_coord::{
-    SharedGranKey, SharedPartKey, SharedPartVal, TwoSharedCacheState,
-};
+use sift_f2_agg::two_preagg::shared_coord::{SharedGranKey, SharedPartKey, SharedPartVal, TwoSharedCacheState};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -151,11 +147,7 @@ pub(crate) struct TwoSharedScanState {
 }
 #[inline]
 pub(crate) fn two_preagg_dist_cap(pb: &CTwoPartBind, j: usize) -> u32 {
-    if pb.dist_str[j] {
-        pb.ddict[pb.dist[j] as usize].d.n.max(TWO_PAG_DIST_LIST_MAX)
-    } else {
-        TWO_PAG_DIST_PACKED_MAX
-    }
+    if pb.dist_str[j] { pb.ddict[pb.dist[j] as usize].d.n.max(TWO_PAG_DIST_LIST_MAX) } else { TWO_PAG_DIST_PACKED_MAX }
 }
 #[inline]
 pub(crate) fn two_preagg_dist_capacity(dref: &CSiftPreaggDistRef) -> u32 {
@@ -175,11 +167,8 @@ pub(crate) unsafe fn decode_dist_ref_set(
     }
     let cap = cap_limit.min(two_preagg_dist_capacity(dref));
     unsafe {
-        let bytes: *const u8 = if dref.len != 0 {
-            base_bytes.add((u64::from(dref.off) - base_off) as usize)
-        } else {
-            ptr::null()
-        };
+        let bytes: *const u8 =
+            if dref.len != 0 { base_bytes.add((u64::from(dref.off) - base_off) as usize) } else { ptr::null() };
         set_out.offset = *off;
         set_out.count = sift_pg_f2_scope::preagg::distinct::sift_preagg_dist_decode(
             ptr::from_ref(dref).cast(),
@@ -232,11 +221,7 @@ pub(crate) fn two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool {
         false
     }
 }
-pub(crate) fn two_preagg_init_dist(
-    f: &mut TwoFoldGran,
-    cd: &CSiftPreaggCubeDesc,
-    ctx: &CTwoPreaggCtx,
-) {
+pub(crate) fn two_preagg_init_dist(f: &mut TwoFoldGran, cd: &CSiftPreaggCubeDesc, ctx: &CTwoPreaggCtx) {
     unsafe {
         let nb = if cd.bin_meas != 0 { TWO_DIST_BINS } else { 1 };
         let na = (&*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
@@ -249,10 +234,7 @@ pub(crate) fn two_preagg_init_dist(
         let mut dims = [0u8; TWO_MAX_DIST * TWO_DIST_BINS];
         let mut bins = [0u8; TWO_MAX_DIST * TWO_DIST_BINS];
         let mut ocaps = [0u32; TWO_MAX_DIST * TWO_DIST_BINS];
-        let slot_flat = opt_slice_mut(
-            f.set_slot.as_mut_ptr().cast::<i8>(),
-            TWO_MAX_DIST * TWO_DIST_BINS,
-        );
+        let slot_flat = opt_slice_mut(f.set_slot.as_mut_ptr().cast::<i8>(), TWO_MAX_DIST * TWO_DIST_BINS);
         let nsets = two_init_dist_slots(
             na,
             nb,
@@ -268,11 +250,7 @@ pub(crate) fn two_preagg_init_dist(
         );
         f.nsets = nsets as i32;
         for k in 0..nsets {
-            f.input[k] = TwoDistInput {
-                cap: ocaps[k],
-                dim: dims[k],
-                bin: bins[k],
-            };
+            f.input[k] = TwoDistInput { cap: ocaps[k], dim: dims[k], bin: bins[k] };
         }
     }
 }
@@ -329,20 +307,9 @@ pub(crate) unsafe fn two_preagg_bind_part(
         sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ctx.part_cx, eb))?;
         let (offer, mut len) = (&*o, 0u64);
         ctx.exceptions = call_eb(|eb| {
-            sift_f2e_pg_read_sec_in_cx(
-                offer.rel,
-                offer.part.cast(),
-                TWO_SEC_VARIANT_EXC,
-                ctx.part_cx,
-                &mut len,
-                eb,
-            )
+            sift_f2e_pg_read_sec_in_cx(offer.rel, offer.part.cast(), TWO_SEC_VARIANT_EXC, ctx.part_cx, &mut len, eb)
         })?;
-        ctx.nexceptions = if ctx.exceptions.is_null() {
-            0
-        } else {
-            (len / 12) as c_int
-        };
+        ctx.nexceptions = if ctx.exceptions.is_null() { 0 } else { (len / 12) as c_int };
         ctx.part_gen = crate::views::OfferView::from_ref(offer).read_gen();
         ctx.bound = false;
         Ok(())
@@ -367,51 +334,31 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
         let relid = sift_f2pg_two_rel_id(rel);
         let derived_gen = rec.link.derived_gen;
         let want_tag = sift_preagg_record_section(stored, record, o);
-        let key = SharedPartKey {
-            relid,
-            derived_gen,
-            sec_tag: want_tag,
-        };
+        let key = SharedPartKey { relid, derived_gen, sec_tag: want_tag };
         if let Some(v) = sh.caches.part_get(key) {
             *part_out = (v.part_ptr as *const u8).cast();
             *derived_out = v.derived_ptr as *mut SiftDerivedListPart;
             *pp_out = v.pp_ptr as *const CPreaggPart;
             return Ok(true);
         }
-        if (crate::host().sift_mem_would_exceed)(
-            (&raw mut sh.part_mem).cast(),
-            (2 * TWO_PG_BLCKSZ) as usize,
-        ) {
+        if (crate::host().sift_mem_would_exceed)((&raw mut sh.part_mem).cast(), (2 * TWO_PG_BLCKSZ) as usize) {
             return Ok(false);
         }
         let (part, dlp, pp) = {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sh.part_cx);
             let part = sift_part_open_desc(rel, &raw const rec.part, TWO_DERIVED_PART_ID);
-            let rp = call_eb(|eb| {
-                sift_f2pg_two_mcxt_alloc(ptr::null_mut(), SIFT_PART_READ_PAGE_SZ, 0, true, eb)
-            })?;
+            let rp = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), SIFT_PART_READ_PAGE_SZ, 0, true, eb))?;
             let pr = &mut *part;
             pr.read_page = rp.cast();
             pr.read_page_mask = 0;
             let mut dlp = sift_f2pg_two_derived_open_query(rel.cast(), part.cast::<c_void>())?;
             if !dlp.is_null()
                 && !call_eb(|eb| {
-                    check_derived_mvcc(
-                        &mut sh.mvcc_cache,
-                        sh.part_cx,
-                        dlp,
-                        stored,
-                        record,
-                        (&*o).snap,
-                        &mut *eb,
-                    )
+                    check_derived_mvcc(&mut sh.mvcc_cache, sh.part_cx, dlp, stored, record, (&*o).snap, &mut *eb)
                 })?
             {
                 sift_pg_base::pg::error::pg_try(|eb| {
-                    sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_close(
-                        dlp.cast(),
-                        eb,
-                    )
+                    sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_close(dlp.cast(), eb)
                 })?;
                 dlp = ptr::null_mut();
             }
@@ -422,14 +369,8 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
             };
             (part, dlp, pp)
         };
-        sh.caches.part_put(
-            key,
-            SharedPartVal {
-                part_ptr: part as usize,
-                derived_ptr: dlp as usize,
-                pp_ptr: pp as usize,
-            },
-        );
+        sh.caches
+            .part_put(key, SharedPartVal { part_ptr: part as usize, derived_ptr: dlp as usize, pp_ptr: pp as usize });
         *part_out = part.cast();
         *derived_out = dlp;
         *pp_out = pp;
@@ -451,14 +392,8 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
     unsafe {
         let sh = &mut *shared_p;
         let ppr = &*pp;
-        let key = SharedGranKey {
-            relid: sift_f2pg_two_rel_id(rel),
-            part_gen,
-            sec_tag: ppr.sec_tag,
-            cube,
-            slot,
-            spec_key,
-        };
+        let key =
+            SharedGranKey { relid: sift_f2pg_two_rel_id(rel), part_gen, sec_tag: ppr.sec_tag, cube, slot, spec_key };
         let shared_part = sift_f2pg_two_chunk_cx(ppr.read.cast()) == sh.part_cx;
         if let Some(hit_p) = sh.caches.payload_get(key) {
             *out = *(hit_p as *const CPreaggGran);
@@ -474,14 +409,8 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
             out.read_key = spec_key;
             let mut wrapped = false;
             if !err_failed(err) && out.span.is_null() && !out.cells.is_null() {
-                let span = sift_f2pg_two_mcxt_alloc(
-                    ptr::null_mut(),
-                    size_of::<CPreaggSpan>(),
-                    0,
-                    false,
-                    err,
-                )
-                .cast::<CPreaggSpan>();
+                let span = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), size_of::<CPreaggSpan>(), 0, false, err)
+                    .cast::<CPreaggSpan>();
                 if !err_failed(err)
                     && let Some(sp) = span.as_mut()
                 {
@@ -494,8 +423,7 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
                 }
             }
             let stored_g = if !err_failed(err) {
-                sift_f2pg_two_mcxt_alloc(sh.cache_cx, size_of::<CPreaggGran>(), 0, false, err)
-                    .cast::<CPreaggGran>()
+                sift_f2pg_two_mcxt_alloc(sh.cache_cx, size_of::<CPreaggGran>(), 0, false, err).cast::<CPreaggGran>()
             } else {
                 ptr::null_mut()
             };
@@ -509,23 +437,18 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
             }
             sh.caches.payload_put(key, stored_g as usize);
         } else if shared_part {
-            let _ = crate::guard::run_ffi(err, || {
-                sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, true, spec, out)
-            });
+            let _ = crate::guard::run_ffi(err, || sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, true, spec, out));
             out.read_key = spec_key;
         } else {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sh.span_cx);
-            let _ = crate::guard::run_ffi(err, || {
-                sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, false, spec, out)
-            });
+            let _ =
+                crate::guard::run_ffi(err, || sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, false, spec, out));
             out.read_key = spec_key;
             drop(_old_mcxt);
         }
     }
 }
-pub(crate) unsafe fn two_preagg_shared_reset_cache(
-    sh: &mut TwoSharedScanState,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn two_preagg_shared_reset_cache(sh: &mut TwoSharedScanState) -> Result<(), SiftError> {
     unsafe {
         sh.caches.reset_granule_caches(
             |p| {
@@ -541,9 +464,7 @@ pub(crate) unsafe fn two_preagg_shared_reset_cache(
         sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(sh.cache_cx, eb))
     }
 }
-pub(crate) unsafe fn two_preagg_shared_flush_all(
-    shared_p: *mut TwoSharedScanState,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn two_preagg_shared_flush_all(shared_p: *mut TwoSharedScanState) -> Result<(), SiftError> {
     if shared_p.is_null() {
         return Ok(());
     }

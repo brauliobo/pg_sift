@@ -11,18 +11,11 @@ fn error_roundtrips_through_err_buf() {
     let decoded = SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb);
     assert_eq!(decoded, err);
 
-    let full: SiftError = ArenaFull {
-        requested: 64,
-        remaining: 16,
-    }
-    .into();
+    let full: SiftError = ArenaFull { requested: 64, remaining: 16 }.into();
     full.write_to_buf(&mut eb);
     assert_eq!(eb.arg0, 64);
     assert_eq!(eb.arg1, 16);
-    assert_eq!(
-        SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb),
-        full
-    );
+    assert_eq!(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb), full);
 
     let sql_err = SiftError::new(sift_host::SiftErrorKind::HostSqlState {
         sqlstate: 0x0500_0005,
@@ -33,8 +26,5 @@ fn error_roundtrips_through_err_buf() {
     sql_err.write_to_buf(&mut eb);
     assert_eq!(eb.status, SiftStatus::ErrHostPropagate as u32);
     assert_eq!(eb.arg0, 0x0500_0005);
-    assert_eq!(
-        SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb),
-        sql_err
-    );
+    assert_eq!(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb), sql_err);
 }

@@ -1,21 +1,19 @@
 use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER, SiftPartDesc};
 use crate::f2::storage::compact::plan::sift_part_has_time;
 use crate::f2::storage::tier::core::{SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC};
-use crate::f2::storage::tier::io::{
-    CTierBackend, CTierListing, CTierObjInfo, sift_tier_list_close,
-};
+use crate::f2::storage::tier::io::{CTierBackend, CTierListing, CTierObjInfo, sift_tier_list_close};
 use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
 use crate::f2::storage::tier::page::sift_tier_refs_find;
-use core::ffi::{c_char, c_int};
-use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
-use sift_f2_tier::maint::{is_disposable_artifact, parse_orphan_marker};
-use sift_f2_tier::policy::{PartMeta, part_eligible_for_tier};
-use sift_f2_tier::wire::{SIFT_TIER_OBJ_V2, parse_object_key};
-pub use sift_f2_tier::tier_sweep_wire_types::{CTierSweepGate, CTierSweepTally};
 pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_be_list_try;
 use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_be_del_try, sift_r3_be_head_try, sift_r3_be_put_empty_try,
 };
+use core::ffi::{c_char, c_int};
+use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
+use sift_f2_tier::maint::{is_disposable_artifact, parse_orphan_marker};
+use sift_f2_tier::policy::{PartMeta, part_eligible_for_tier};
+pub use sift_f2_tier::tier_sweep_wire_types::{CTierSweepGate, CTierSweepTally};
+use sift_f2_tier::wire::{SIFT_TIER_OBJ_V2, parse_object_key};
 use sift_pg_base::guard::opt_cstr;
 fn key_part_parse(scope_id: u64, key: &str) -> Option<(u32, u32, u64, bool)> {
     let parsed = parse_object_key(scope_id, key)?;
@@ -38,12 +36,7 @@ fn key_part_parse(scope_id: u64, key: &str) -> Option<(u32, u32, u64, bool)> {
     if cs != key {
         return None;
     }
-    Some((
-        parsed.rel_number,
-        parsed.part_id,
-        parsed.part_gen,
-        parsed.is_v2,
-    ))
+    Some((parsed.rel_number, parsed.part_id, parsed.part_gen, parsed.is_v2))
 }
 fn mark_due(g: &CTierSweepGate, seconds: i64, lsn: u64) -> bool {
     let gate = sift_f2_tier::maint::SweepGate {
@@ -56,11 +49,7 @@ fn mark_due(g: &CTierSweepGate, seconds: i64, lsn: u64) -> bool {
     };
     sift_f2_tier::maint::mark_is_due(&gate, seconds, lsn)
 }
-pub(crate) unsafe fn sift_tier_part_eligible(
-    d: *const SiftPartDesc,
-    slot: c_int,
-    cutoff: i64,
-) -> bool {
+pub(crate) unsafe fn sift_tier_part_eligible(d: *const SiftPartDesc, slot: c_int, cutoff: i64) -> bool {
     let Some(p) = (unsafe { d.as_ref() }) else {
         return false;
     };
@@ -85,12 +74,7 @@ pub(crate) unsafe fn sift_tier_part_eligible(
     };
     part_eligible_for_tier(&meta, cutoff)
 }
-pub(crate) unsafe fn sift_tier_named(
-    scope: u64,
-    key: *const c_char,
-    refs: *const SiftTierPartRefC,
-    n: c_int,
-) -> bool {
+pub(crate) unsafe fn sift_tier_named(scope: u64, key: *const c_char, refs: *const SiftTierPartRefC, n: c_int) -> bool {
     unsafe {
         let Some(ks) = opt_cstr(key) else {
             return false;
@@ -102,9 +86,7 @@ pub(crate) unsafe fn sift_tier_named(
         let Some(r) = found.as_ref() else {
             return false;
         };
-        r.rel_number == rel_number
-            && r.part_id == part_id
-            && ((r.flags & SIFT_TIER_OBJ_V2) != 0) == is_v2
+        r.rel_number == rel_number && r.part_id == part_id && ((r.flags & SIFT_TIER_OBJ_V2) != 0) == is_v2
     }
 }
 pub(crate) unsafe fn sift_rs_tier_mark_exists(
@@ -175,10 +157,7 @@ pub unsafe fn sift_rs_tier_sweep_key(
             if sift_tier_named(scope, key, refs, n) {
                 return Ok(());
             }
-            let mut info = CTierObjInfo {
-                len: 0,
-                etag: [0; 64],
-            };
+            let mut info = CTierObjInfo { len: 0, etag: [0; 64] };
             let mut st_tier = sift_r3_be_head_try(be, key, &mut info, tier_err)?;
             if st_tier == SIFT_TIER_E_NOT_FOUND {
                 return Ok(());
@@ -186,13 +165,7 @@ pub unsafe fn sift_rs_tier_sweep_key(
             if st_tier == SIFT_TIER_OK {
                 let mkey = format!("{ks}.orphan-{:x}-{:x}\0", g.now_s as u64, g.lsn);
                 let sha = format!("{EMPTY_SHA256_HEX}\0");
-                st_tier = sift_r3_be_put_empty_try(
-                    be,
-                    mkey.as_ptr().cast(),
-                    sha.as_ptr().cast(),
-                    &mut info,
-                    tier_err,
-                )?;
+                st_tier = sift_r3_be_put_empty_try(be, mkey.as_ptr().cast(), sha.as_ptr().cast(), &mut info, tier_err)?;
                 if st_tier == SIFT_TIER_OK {
                     t.marked += 1;
                 }
@@ -215,19 +188,15 @@ pub unsafe fn sift_rs_tier_sweep_key(
             return Ok(());
         }
         let obj_c = format!("{}\0", marker.obj_key);
-        let del_key = |k_ptr: *const c_char| -> Result<c_int, sift_host::SiftError> {
-            sift_r3_be_del_try(be, k_ptr, tier_err)
-        };
+        let del_key =
+            |k_ptr: *const c_char| -> Result<c_int, sift_host::SiftError> { sift_r3_be_del_try(be, k_ptr, tier_err) };
         let is_named = sift_tier_named(scope, obj_c.as_ptr().cast(), refs, n);
         if key_part_parse(scope, &marker.obj_key).is_none() || is_named {
             let rc = del_key(key)?;
             rc_out.write(rc);
             return Ok(());
         }
-        let mut info = CTierObjInfo {
-            len: 0,
-            etag: [0; 64],
-        };
+        let mut info = CTierObjInfo { len: 0, etag: [0; 64] };
         let st_tier = sift_r3_be_head_try(be, obj_c.as_ptr().cast(), &mut info, tier_err)?;
         if st_tier == SIFT_TIER_E_NOT_FOUND {
             let rc = del_key(key)?;

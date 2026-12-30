@@ -283,20 +283,10 @@ pub trait HybPlanHost {
         matches: &[HybPtr],
         for_agg: bool,
     ) -> Result<(i32, i32), SiftError>;
-    fn push_qual(
-        &mut self,
-        is_table: bool,
-        ix: HybPtr,
-        colrel: HybPtr,
-        expr: HybPtr,
-    ) -> Result<HybPushRes, SiftError>;
+    fn push_qual(&mut self, is_table: bool, ix: HybPtr, colrel: HybPtr, expr: HybPtr) -> Result<HybPushRes, SiftError>;
     fn key_set_cap(&mut self, sa: HybPtr) -> Result<i32, SiftError>;
     fn has_score_exprs(&mut self) -> Result<bool, SiftError>;
-    fn scan_order_and_limit(
-        &mut self,
-        has_quals: bool,
-        residual: bool,
-    ) -> Result<(bool, bool, i64, bool), SiftError>;
+    fn scan_order_and_limit(&mut self, has_quals: bool, residual: bool) -> Result<(bool, bool, i64, bool), SiftError>;
     fn build_est_input(
         &mut self,
         is_table: bool,
@@ -318,12 +308,7 @@ pub trait HybPlanHost {
         clauses: &[HybPtr],
         residuals: &[HybPtr],
     ) -> Result<HybEstInput, SiftError>;
-    fn eval_costs(
-        &mut self,
-        calc: &HybEstCalc,
-        agg_mode: bool,
-        disjunct: bool,
-    ) -> Result<HybCostEval, SiftError>;
+    fn eval_costs(&mut self, calc: &HybEstCalc, agg_mode: bool, disjunct: bool) -> Result<HybCostEval, SiftError>;
     fn can_parallel_scan(
         &mut self,
         disjunct: bool,
@@ -432,11 +417,7 @@ pub const fn hyb_col_holds(
     }
     hyb_type_usable(typid)
         || (typid == HYB_OID_NUMERIC && numeric_stored)
-        || (array_image
-            && matches!(
-                typid,
-                HYB_OID_TEXTARRAY | HYB_OID_INT4ARRAY | HYB_OID_INT8ARRAY
-            ))
+        || (array_image && matches!(typid, HYB_OID_TEXTARRAY | HYB_OID_INT4ARRAY | HYB_OID_INT8ARRAY))
 }
 
 pub fn hyb_pick_best_col_index(agg: bool, cands: &[HybIndexCand]) -> Option<usize> {
@@ -445,35 +426,16 @@ pub fn hyb_pick_best_col_index(agg: bool, cands: &[HybIndexCand]) -> Option<usiz
         .enumerate()
         .max_by_key(|&(_, c)| {
             if agg {
-                (
-                    c.covers,
-                    c.pushed,
-                    c.covers,
-                    c.held,
-                    c.lead,
-                    Reverse(c.ncols),
-                )
+                (c.covers, c.pushed, c.covers, c.held, c.lead, Reverse(c.ncols))
             } else {
-                (
-                    c.pushed > 0,
-                    c.pushed,
-                    c.covers,
-                    c.held,
-                    c.lead,
-                    Reverse(c.ncols),
-                )
+                (c.pushed > 0, c.pushed, c.covers, c.held, c.lead, Reverse(c.ncols))
             }
         })
         .map(|(i, _)| i)
 }
 
 #[inline]
-pub const fn hyb_wide_scan_ok(
-    format_version: i32,
-    is_partition: bool,
-    is_singleton_rel: bool,
-    nqueries: i32,
-) -> bool {
+pub const fn hyb_wide_scan_ok(format_version: i32, is_partition: bool, is_singleton_rel: bool, nqueries: i32) -> bool {
     format_version >= HYB_FMT_2_1 && (is_partition || !is_singleton_rel || nqueries > 1)
 }
 
@@ -481,23 +443,11 @@ pub const fn hyb_wide_scan_ok(
 pub const fn hyb_key_set_cap(has_limit: bool, limit_val: i64, work_mem_kb: i64) -> i32 {
     if has_limit {
         let v = limit_val.saturating_sub(1);
-        if v > i32::MAX as i64 {
-            i32::MAX
-        } else {
-            v as i32
-        }
+        if v > i32::MAX as i64 { i32::MAX } else { v as i32 }
     } else {
-        let wm = if work_mem_kb > 0 {
-            work_mem_kb as u64
-        } else {
-            0
-        };
+        let wm = if work_mem_kb > 0 { work_mem_kb as u64 } else { 0 };
         let cap = (wm * 1024) / (4u64 * (64 + 8));
-        let clamped = if cap > (i32::MAX - 1) as u64 {
-            i32::MAX - 1
-        } else {
-            cap as i32
-        };
+        let clamped = if cap > (i32::MAX - 1) as u64 { i32::MAX - 1 } else { cap as i32 };
         if clamped < 1 { 1 } else { clamped }
     }
 }
@@ -507,20 +457,12 @@ pub fn hyb_build_est(inp: &HybEstInput) -> HybEstCalc {
     let gran_rows = inp.granule_rows.max(1.0);
     let granules = (rows / gran_rows).ceil().max(1.0);
     let key_scale = if inp.has_key_set && !inp.params && inp.key_init_rows > 0.0 {
-        let eff = if inp.key_init_rows > f64::from(inp.key_set_cap) {
-            rows
-        } else {
-            inp.key_init_rows
-        };
+        let eff = if inp.key_init_rows > f64::from(inp.key_set_cap) { rows } else { inp.key_init_rows };
         eff / HYB_ARRAY_GUESS
     } else {
         1.0
     };
-    let sel_col = if !inp.has_quals {
-        1.0
-    } else {
-        (inp.quals_sel * key_scale).min(1.0)
-    };
+    let sel_col = if !inp.has_quals { 1.0 } else { (inp.quals_sel * key_scale).min(1.0) };
     let pages = inp.rel_pages.max(1.0);
     let cold = 1.0 - ((inp.effective_cache_pages as f64) / pages).min(1.0);
     let sel_bm25 = if inp.has_query_est && (inp.text_has_pred || inp.nqueries > 1) {
@@ -528,32 +470,18 @@ pub fn hyb_build_est(inp: &HybEstInput) -> HybEstCalc {
     } else {
         inp.sel_bm25_raw
     };
-    let col_granules = granules
-        * if inp.disjunct {
-            inp.granule_hit
-        } else {
-            inp.store_prune
-        };
+    let col_granules = granules * if inp.disjunct { inp.granule_hit } else { inp.store_prune };
     let heap_fetch = if inp.is_table {
         HYB_TABLE_VET_OPS * inp.cpu_operator_cost
     } else {
         HYB_HEAP_ROW + inp.random_page_cost * cold
     };
-    let row_fetch = (if inp.is_table {
-        HYB_TABLE_ROW
-    } else {
-        HYB_HEAP_ROW
-    }) + inp.random_page_cost * cold;
+    let row_fetch = (if inp.is_table { HYB_TABLE_ROW } else { HYB_HEAP_ROW }) + inp.random_page_cost * cold;
     let set_taken = inp.has_key_set && key_scale * HYB_ARRAY_GUESS <= f64::from(inp.key_set_cap);
     let has_residual = inp.has_residual_non_exists || (inp.has_residual_exists && !set_taken);
     let blk_pages = f64::from(inp.blk_pages.max(1));
     let heap_blocks = (pages / blk_pages).ceil();
-    let wide_scan = hyb_wide_scan_ok(
-        inp.format_version,
-        inp.is_partition,
-        inp.is_singleton_rel,
-        inp.nqueries,
-    );
+    let wide_scan = hyb_wide_scan_ok(inp.format_version, inp.is_partition, inp.is_singleton_rel, inp.nqueries);
     let est_consts = [
         rows,
         granules,
@@ -565,11 +493,7 @@ pub fn hyb_build_est(inp: &HybEstInput) -> HybEstCalc {
         heap_blocks,
     ];
     HybEstCalc {
-        host: if inp.is_table {
-            HYB_HOST_TABLE
-        } else {
-            HYB_HOST_COL
-        },
+        host: if inp.is_table { HYB_HOST_TABLE } else { HYB_HOST_COL },
         rows,
         granules,
         col_granules,
@@ -610,11 +534,7 @@ fn pack_hyb_ints(
 ) -> [i32; 10] {
     [
         dir,
-        if is_table {
-            HYB_HOST_TABLE
-        } else {
-            HYB_HOST_COL
-        },
+        if is_table { HYB_HOST_TABLE } else { HYB_HOST_COL },
         text_oid as i32,
         store_oid as i32,
         limit_k as i32,
@@ -633,25 +553,14 @@ pub fn hyb_decide_scan_path(inp: &HybScanChoiceIn) -> HybScanChoiceOut {
         let best_dir = inp.cost_col_to_bm25.min(inp.cost_bm25_to_col);
         (HYB_DIR_ADAPTIVE, best_dir.min(inp.cheapest_total * HYB_WIN))
     } else if inp.dir != HYB_DIR_NONE {
-        let d = if !inp.is_table && inp.dir == HYB_DIR_BM25_TO_COL && inp.both_apply {
-            HYB_DIR_ADAPTIVE
-        } else {
-            inp.dir
-        };
-        let c = if inp.dir == HYB_DIR_COL_TO_BM25 {
-            inp.cost_col_to_bm25
-        } else {
-            inp.cost_bm25_to_col
-        };
+        let d =
+            if !inp.is_table && inp.dir == HYB_DIR_BM25_TO_COL && inp.both_apply { HYB_DIR_ADAPTIVE } else { inp.dir };
+        let c = if inp.dir == HYB_DIR_COL_TO_BM25 { inp.cost_col_to_bm25 } else { inp.cost_bm25_to_col };
         (d, c)
     } else {
         return HybScanChoiceOut::default();
     };
-    let startup_cost = if chosen_dir == HYB_DIR_COL_TO_BM25 || chosen_dir == HYB_DIR_OR {
-        cost
-    } else {
-        cost * 0.5
-    };
+    let startup_cost = if chosen_dir == HYB_DIR_COL_TO_BM25 || chosen_dir == HYB_DIR_OR { cost } else { cost * 0.5 };
     let sel = if chosen_dir == HYB_DIR_OR {
         inp.sel_bm25 + inp.sel_col - inp.sel_bm25 * inp.sel_col
     } else {
@@ -683,19 +592,14 @@ pub fn hyb_decide_scan_path(inp: &HybScanChoiceIn) -> HybScanChoiceOut {
 
 pub fn hyb_decide_agg_path(inp: &HybAggChoiceIn) -> HybAggChoiceOut {
     if !inp.disjunct && !inp.params && inp.search_key_first {
-        return HybAggChoiceOut {
-            refuse_search: true,
-            ..HybAggChoiceOut::default()
-        };
+        return HybAggChoiceOut { refuse_search: true, ..HybAggChoiceOut::default() };
     }
     let (serial_dir, cost) = if inp.disjunct {
         (HYB_DIR_OR, inp.cost_or_agg)
     } else if inp.params && inp.both_apply {
         let best_dir = inp.cost_col_to_bm25.min(inp.cost_bm25_to_col);
         (HYB_DIR_ADAPTIVE, best_dir.min(inp.cheapest_out * HYB_WIN))
-    } else if inp.dir != HYB_DIR_NONE
-        || (inp.cost_bm25_to_col < f64::MAX && inp.max_par_workers > 0)
-    {
+    } else if inp.dir != HYB_DIR_NONE || (inp.cost_bm25_to_col < f64::MAX && inp.max_par_workers > 0) {
         let d = if inp.dir == HYB_DIR_NONE {
             HYB_DIR_NONE
         } else if !inp.is_table && inp.dir == HYB_DIR_BM25_TO_COL && inp.both_apply {
@@ -703,24 +607,14 @@ pub fn hyb_decide_agg_path(inp: &HybAggChoiceIn) -> HybAggChoiceOut {
         } else {
             inp.dir
         };
-        let c = if inp.dir == HYB_DIR_COL_TO_BM25 {
-            inp.cost_col_to_bm25
-        } else {
-            inp.cost_bm25_to_col
-        };
+        let c = if inp.dir == HYB_DIR_COL_TO_BM25 { inp.cost_col_to_bm25 } else { inp.cost_bm25_to_col };
         (d, c)
     } else {
         return HybAggChoiceOut::default();
     };
-    let par_dir = if serial_dir == HYB_DIR_NONE {
-        HYB_DIR_BM25_TO_COL
-    } else {
-        serial_dir
-    };
+    let par_dir = if serial_dir == HYB_DIR_NONE { HYB_DIR_BM25_TO_COL } else { serial_dir };
     let base_groups = if inp.nkeys == 0 { 1.0 } else { inp.est_groups };
-    let groups = (base_groups * f64::from(inp.nsets.max(1)))
-        .clamp(1.0, 1e10)
-        .round();
+    let groups = (base_groups * f64::from(inp.nsets.max(1))).clamp(1.0, 1e10).round();
     HybAggChoiceOut {
         refuse_search: false,
         emit_serial: serial_dir != HYB_DIR_NONE,
@@ -744,10 +638,7 @@ pub fn hyb_decide_agg_path(inp: &HybAggChoiceIn) -> HybAggChoiceOut {
 }
 
 pub fn hyb_or_cols_readable(attnos: &[i16], typids: &[u32]) -> bool {
-    attnos
-        .iter()
-        .zip(typids.iter())
-        .all(|(&att, &ty)| att == HYB_SELF_CTID_ATTNO || hyb_point_type(ty))
+    attnos.iter().zip(typids.iter()).all(|(&att, &ty)| att == HYB_SELF_CTID_ATTNO || hyb_point_type(ty))
 }
 
 pub use crate::hybrid_driver::{hyb_run_agg_paths, hyb_run_scan_pathlist};

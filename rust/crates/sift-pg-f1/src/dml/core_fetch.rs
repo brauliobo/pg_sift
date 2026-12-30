@@ -1,29 +1,24 @@
-use crate::abi::consts::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT,
-};
+use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT};
 use crate::dml::am_slot::{slot_store_group_rs, slot_store_tuple_rs};
-use crate::dml::c_prims::{
-    UnlockReleaseBuffer, dir_off, rd_at, rel_off, scan_off, sift_key_to_tid, wr_at,
-};
+use crate::dml::c_prims::{UnlockReleaseBuffer, dir_off, rd_at, rel_off, scan_off, sift_key_to_tid, wr_at};
 use crate::dml::common::{OVF_PAYLOAD, active_lock_reload_dir, active_unlock};
 use crate::dml::core::{
-    extend_wbuf_rs, find_open_wbuf, nvblocks_rs, refresh_full_rs, refresh_rs, set_wide_fmt_cb,
-    st_opts, wbuf_page_rs, wbuf_vcap_rs,
+    extend_wbuf_rs, find_open_wbuf, nvblocks_rs, refresh_full_rs, refresh_rs, set_wide_fmt_cb, st_opts, wbuf_page_rs,
+    wbuf_vcap_rs,
 };
 use crate::dml::core_orch::sift_tbl_page_rec;
 use crate::dml::gscan_exec::{group_fetch_rs, group_locate_rs};
 use crate::dml::leaf::{
-    BLCKSZ, CSiftTblRec, CSiftTblSeg, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_PT_WBUFDATA,
-    SIFT_TBL_MAX_OFF, SIFT_TBL_OPT_WIDE_ROWS, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
-    SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_OVF, tid_key,
+    BLCKSZ, CSiftTblRec, CSiftTblSeg, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_PT_WBUFDATA, SIFT_TBL_MAX_OFF,
+    SIFT_TBL_OPT_WIDE_ROWS, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_OVF, tid_key,
 };
 use crate::dml::load_ring::CDirChange;
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::store::store::sift_rs_f1_store_check_page;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
-    TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE,
-    cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str,
+    raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, heap_freetuple, tbl_q, tbl_q_cstr};
 use core::ffi::{c_int, c_void};
@@ -31,9 +26,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
-use sift_table_f1::relcache::{
-    F1OverflowPlan, check_minimal_tuple, overflow_piece, plan_overflow_write,
-};
+use sift_table_f1::relcache::{F1OverflowPlan, check_minimal_tuple, overflow_piece, plan_overflow_write};
 pub(crate) fn write_overflow_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -42,8 +35,7 @@ pub(crate) fn write_overflow_rs(
 ) -> Result<u32, SiftError> {
     unsafe {
         let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
-        let F1OverflowPlan { npg, wide } =
-            plan_overflow_write(t_len, OVF_PAYLOAD, wbuf_vcap_rs(st));
+        let F1OverflowPlan { npg, wide } = plan_overflow_write(t_len, OVF_PAYLOAD, wbuf_vcap_rs(st));
         if wide && !f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_WIDE_ROWS) {
             let rname = cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0));
             let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
@@ -66,9 +58,7 @@ pub(crate) fn write_overflow_rs(
                 let ch = CDirChange::new(set_wide_fmt_cb, (&raw mut g).cast(), 0);
                 crate::table::f2::pg::dir_update(
                     rel,
-                    (&raw const ch)
-                        .cast::<sift_abi::handles::SiftDirChange>()
-                        .cast_mut(),
+                    (&raw const ch).cast::<sift_abi::handles::SiftDirChange>().cast_mut(),
                 )
                 .map(|_| ())
             } else {
@@ -97,22 +87,19 @@ pub(crate) fn write_overflow_rs(
         for i in 0..blks.len() {
             let off = (i as u32) * OVF_PAYLOAD;
             let n = OVF_PAYLOAD.min(t_len - off);
-            let next_blk = if i + 1 < blks.len() {
-                blks[i + 1]
-            } else {
-                INVALID_BLOCK_NUMBER
-            };
+            let next_blk = if i + 1 < blks.len() { blks[i + 1] } else { INVALID_BLOCK_NUMBER };
             let b = crate::table::f2::pg::read_locked(rel, blks[i], BUFFER_LOCK_EXCLUSIVE)?;
             let res = (|| -> Result<(), SiftError> {
                 let mut xs = [0u8; 80];
                 crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
-                let p = core::ptr::with_exposed_provenance_mut::<u8>(
-                    crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, b)? as usize,
-                );
+                let p = core::ptr::with_exposed_provenance_mut::<u8>(crate::table::f2::pg::xlog_register(
+                    xs.as_mut_ptr().cast(),
+                    0,
+                    b,
+                )? as usize);
                 sift_pg_base::guard::copy_opt(
                     mtup.cast::<u8>().add(off as usize),
-                    p.cast::<u8>()
-                        .add(SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize),
+                    p.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize),
                     n as usize,
                 );
                 wr_at::<u32>(p, SIFT_PAGE_DATA_OFFSET + 12, next_blk);
@@ -136,9 +123,7 @@ pub(crate) fn rec_tuple_rs(
     let mut mt = vec![0u8; r.len as usize];
     let mut got = 0u32;
     if (r.flags & SIFT_TBL_REC_OVF) == 0 {
-        unsafe {
-            sift_pg_base::guard::copy_opt(rec.add(1).cast::<u8>(), mt.as_mut_ptr(), r.len as usize)
-        };
+        unsafe { sift_pg_base::guard::copy_opt(rec.add(1).cast::<u8>(), mt.as_mut_ptr(), r.len as usize) };
     } else {
         let mut blk = r.aux;
         while blk != INVALID_BLOCK_NUMBER && got < r.len {
@@ -162,10 +147,7 @@ pub(crate) fn rec_tuple_rs(
     if (r.flags & SIFT_TBL_REC_OVF) != 0 && got != r.len {
         return Err(raise_pg_err(
             TABLE_ERR_DATA_CORRUPTED,
-            &format!(
-                "The overflow pages of row {key} hold {got} of {} bytes.",
-                r.len
-            ),
+            &format!("The overflow pages of row {key} hold {got} of {} bytes.", r.len),
             None,
             None,
         ));
@@ -211,10 +193,7 @@ pub(crate) fn free_row_rs(rv: &mut CSiftTblRowVer) {
         rv.tuple = ptr::null_mut();
     }
 }
-pub(crate) fn store_tuple_free_rs(
-    slot: *mut sift_abi::HostSlot,
-    tup: *mut c_void,
-) -> Result<(), SiftError> {
+pub(crate) fn store_tuple_free_rs(slot: *mut sift_abi::HostSlot, tup: *mut c_void) -> Result<(), SiftError> {
     slot_store_tuple_rs(slot, tup)?;
     unsafe { heap_freetuple(tup.cast()) };
     Ok(())
@@ -235,20 +214,12 @@ pub(crate) fn fetch_row_impl(
         for retry in 0..2 {
             let nwbuf = rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize;
             let wbuf: *mut CSiftTblSeg = rd_at(st, rel_off::WBUF);
-            let segs = if nwbuf > 0 {
-                crate::guard::opt_slice(wbuf, nwbuf)
-            } else {
-                &[]
-            };
+            let segs = if nwbuf > 0 { crate::guard::opt_slice(wbuf, nwbuf) } else { &[] };
             for seg in segs {
                 if vb < seg.vbase || vb >= seg.vbase + u64::from(seg.vcap) {
                     continue;
                 }
-                let blk = wbuf_page_rs(
-                    rel,
-                    (seg as *const CSiftTblSeg).cast_mut(),
-                    (vb - seg.vbase) as u32,
-                )?;
+                let blk = wbuf_page_rs(rel, (seg as *const CSiftTblSeg).cast_mut(), (vb - seg.vbase) as u32)?;
                 if blk == INVALID_BLOCK_NUMBER {
                     return Ok(false);
                 }
@@ -345,23 +316,13 @@ pub(crate) fn read_wbuf_page_copy_rs(
         res
     }
 }
-pub unsafe extern "C" fn sift_tbl_refresh(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTableState,
-) {
+pub unsafe extern "C" fn sift_tbl_refresh(rel: *mut sift_abi::HostRel, st: *mut sift_abi::HostTableState) {
     unsafe { tbl_pg_void(rel, || refresh_rs(rel, st)) };
 }
-pub unsafe extern "C" fn sift_tbl_refresh_full(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTableState,
-) {
+pub unsafe extern "C" fn sift_tbl_refresh_full(rel: *mut sift_abi::HostRel, st: *mut sift_abi::HostTableState) {
     unsafe { tbl_pg_void(rel, || refresh_full_rs(rel, st)) };
 }
-pub unsafe extern "C" fn sift_tbl_wbuf_page(
-    rel: *mut sift_abi::HostRel,
-    seg: *mut CSiftTblSeg,
-    idx: u32,
-) -> u32 {
+pub unsafe extern "C" fn sift_tbl_wbuf_page(rel: *mut sift_abi::HostRel, seg: *mut CSiftTblSeg, idx: u32) -> u32 {
     unsafe { tbl_pg_val(rel, || wbuf_page_rs(rel, seg, idx)) }
 }
 pub unsafe extern "C" fn sift_tbl_nvblocks(rel: *mut sift_abi::HostRel) -> u64 {

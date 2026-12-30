@@ -1,25 +1,23 @@
 use super::eval_abi::{
-    eval_dict_scan_matcher, eval_postw_mem_add, eval_postw_mem_begin, eval_prefix_budget,
-    eval_prefix_stat,
+    eval_dict_scan_matcher, eval_postw_mem_add, eval_postw_mem_begin, eval_prefix_budget, eval_prefix_stat,
 };
 use super::host::{
-    check_interrupts_err, check_stack_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete,
-    pg_mcxt_reset, res_out_to_status,
+    check_interrupts_err, check_stack_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
+    res_out_to_status,
 };
 use super::liveness::seg_key_live_rs;
 use super::seg_abi::{
-    CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE, SIFT_KERN_PAD,
-    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_TERM_INLINE, seg_cur_next, seg_cur_seek, seg_post_group_tf,
-    seg_post_open, seg_sr_release, seg_sr_unlock, sift_field_term, sift_key_block,
+    CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_SB_PAGES,
+    SIFT_SB_SHIFT, SIFT_TERM_INLINE, seg_cur_next, seg_cur_seek, seg_post_group_tf, seg_post_open, seg_sr_release,
+    seg_sr_unlock, sift_field_term, sift_key_block,
 };
 use super::segment::{
-    seg_block_field_dl_rs, seg_corrupt_err, seg_docs_rs, seg_nfields_rs, seg_page_rs,
-    seg_sb_dirty_rs,
+    seg_block_field_dl_rs, seg_corrupt_err, seg_docs_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,
 };
 use crate::SiftTermInfo;
 use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write,
+    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
+    sift_host_buffile_write,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -144,12 +142,7 @@ fn spill_init(lo: u32, hi: u32) -> (Vec<SpillPart>, u32) {
     for i in 0..n {
         let plo = lo + (i as u32) * w;
         let phi = hi.min(plo + w - 1);
-        parts.push(SpillPart {
-            lo: plo,
-            hi: phi,
-            n: 0,
-            file: ptr::null_mut(),
-        });
+        parts.push(SpillPart { lo: plo, hi: phi, n: 0, file: ptr::null_mut() });
     }
     (parts, w)
 }
@@ -217,10 +210,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
                     continue;
                 }
                 if u.spilled {
-                    let rec = SpillRec {
-                        gid,
-                        val: (slot_of(key) << 8) | u32::from(tf),
-                    };
+                    let rec = SpillRec { gid, val: (slot_of(key) << 8) | u32::from(tf) };
                     let pidx = ((gid - u.from) / u.width) as usize;
                     spill_write(&mut u.parts[pidx], &[rec])?;
                 } else {
@@ -258,10 +248,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
                         let key = u.tids[j + r];
                         let tf = if u.scoring { u.tf[j + r] } else { 1 };
                         u.check_key(g.gid, key)?;
-                        *slot = SpillRec {
-                            gid: g.gid,
-                            val: (slot_of(key) << 8) | u32::from(tf),
-                        };
+                        *slot = SpillRec { gid: g.gid, val: (slot_of(key) << 8) | u32::from(tf) };
                     }
                     spill_write(&mut u.parts[pidx], &buf[..m])?;
                 }
@@ -278,12 +265,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
     }
     Ok(())
 }
-unsafe extern "C" fn union_term_cb(
-    arg: *mut c_void,
-    term: *const u8,
-    len: c_int,
-    info: *const SiftTermInfo,
-) -> bool {
+unsafe extern "C" fn union_term_cb(arg: *mut c_void, term: *const u8, len: c_int, info: *const SiftTermInfo) -> bool {
     unsafe {
         let u = &mut *arg.cast::<UnionCtx>();
         if u.err.is_some() {
@@ -309,10 +291,7 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftError> {
     unsafe {
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         if !seg_docs_rs(&mut *u.seg, gid, &mut dc)? {
-            return Err(seg_corrupt_err(
-                &*u.seg,
-                c"a posting lies in a superblock without documents",
-            ));
+            return Err(seg_corrupt_err(&*u.seg, c"a posting lies in a superblock without documents"));
         }
         let mut j = 0usize;
         for group in u.keys[..n].chunk_by(|a, b| sift_key_block(*a) == sift_key_block(*b)) {
@@ -341,10 +320,7 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftError> {
                     || (off as usize) >= SIFT_OFFMASK_WORDS * 64
                     || ((present[(off as usize) / 64] >> ((off as usize) % 64)) & 1) == 0
                 {
-                    return Err(seg_corrupt_err(
-                        &*u.seg,
-                        c"a posting is not a document of the segment",
-                    ));
+                    return Err(seg_corrupt_err(&*u.seg, c"a posting is not a document of the segment"));
                 }
                 u.dl[j] = *row.add(off as usize);
                 j += 1;
@@ -368,9 +344,7 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftError> {
             for group in vals.chunk_by(|a, b| (a >> 8) == (b >> 8)) {
                 let slot = group[0] >> 8;
                 let best = (group[group.len() - 1] & 0xFF) as u8;
-                u.keys.push(
-                    base | (u64::from(slot / SLOT_OFFS) << 16) | u64::from(slot % SLOT_OFFS + 1),
-                );
+                u.keys.push(base | (u64::from(slot / SLOT_OFFS) << 16) | u64::from(slot % SLOT_OFFS + 1));
                 u.mtf.push(if u.scoring { best } else { 1 });
             }
         } else {
@@ -408,13 +382,7 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftError> {
         if u.w.is_null() {
             u.w = eval_postw_mem_begin(u.rf, u.cx, u.field - 1);
         }
-        eval_postw_mem_add(
-            u.w,
-            u.keys.as_ptr(),
-            u.mtf.as_ptr(),
-            u.dl.as_ptr(),
-            n as i32,
-        )?;
+        eval_postw_mem_add(u.w, u.keys.as_ptr(), u.mtf.as_ptr(), u.dl.as_ptr(), n as i32)?;
         u.any = true;
     }
     Ok(())
@@ -430,9 +398,7 @@ fn drain_acc(u: &mut UnionCtx, base: u64) {
                 if tf == 0 {
                     continue;
                 }
-                u.keys.push(
-                    base | (u64::from(slot / SLOT_OFFS) << 16) | u64::from(slot % SLOT_OFFS + 1),
-                );
+                u.keys.push(base | (u64::from(slot / SLOT_OFFS) << 16) | u64::from(slot % SLOT_OFFS + 1));
                 u.mtf.push(tf);
                 u.acc[slot as usize] = 0;
             }

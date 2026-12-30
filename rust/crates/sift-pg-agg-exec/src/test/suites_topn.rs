@@ -1,14 +1,13 @@
 use crate::abi::spec::CSiftAggExplainStats;
 use crate::host::{
-    sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish,
-    sift_rs_tourn_merge, sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_pop_step,
-    sift_rs_tourn_push, sift_rs_tourn_stats,
+    sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish, sift_rs_tourn_merge,
+    sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_pop_step, sift_rs_tourn_push, sift_rs_tourn_stats,
 };
 use crate::shared::plan::order_tournament::SiftRsTournament;
 use crate::test::leaves::check_explain;
 use crate::test::pg::{
-    TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_string, form_tuple, init_srf, pg_raise,
-    read_bool_arr, read_i64_arr, srf_put, str_to_text_datum,
+    TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_string, form_tuple, init_srf, pg_raise, read_bool_arr,
+    read_i64_arr, srf_put, str_to_text_datum,
 };
 use crate::win::plan_exports::{CSiftWinZone, sift_win_tail_tie_first};
 use core::ptr;
@@ -93,7 +92,8 @@ pub fn run_agg_explain(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, 
             st.spill_count = 1;
             st.spill_bytes = 1_258_291;
             st.group_mode = c"Hash table".as_ptr();
-            st.fallback_reason = c"Stored aggregates skipped (join key filter on 'entity_id' cannot use the stored summary)".as_ptr();
+            st.fallback_reason =
+                c"Stored aggregates skipped (join key filter on 'entity_id' cannot use the stored summary)".as_ptr();
         }
     }
     let out = check_explain(verbose, fmt == "json", (&raw mut st).cast(), workers)?;
@@ -130,18 +130,9 @@ pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> 
     let offset = fc_i64(fcinfo, 11)?.max(0) as u64;
     let with_ties = fc_bool(fcinfo, 12)?;
     let frontier = fc_bool(fcinfo, 14)?;
-    let mut spec = SiftTournSpec {
-        nkeys: keys.len() as u8,
-        offset,
-        limit,
-        with_ties,
-        ..Default::default()
-    };
+    let mut spec = SiftTournSpec { nkeys: keys.len() as u8, offset, limit, with_ties, ..Default::default() };
     for j in 0..keys.len() {
-        spec.keys[j] = SiftTournKey {
-            desc: descs[j],
-            nulls_first: nfirst[j],
-        };
+        spec.keys[j] = SiftTournKey { desc: descs[j], nulls_first: nfirst[j] };
     }
     let budget = crate::test::pg::pg_work_mem_kb()? as u64 * 256;
     let mut pool = Vec::new();
@@ -156,33 +147,24 @@ pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> 
             crate::guard::call_host(|err| sift_rs_tourn_create(&spec, budget, &mut t, err))?;
             pool.push(Worker(t));
         }
-        let push =
-            |t, kind: TournUnitKind, slot: usize, g: usize, from: usize, to: usize, bound| {
-                let b0 = range_bound(&keys, 0, from, to.min(unit_rows));
-                let b1 = (keys.len() > 1).then(|| range_bound(&keys, 1, from, to.min(unit_rows)));
-                sift_rs_tourn_push(
-                    t,
-                    kind as u8,
-                    slot as u32,
-                    g as u32,
-                    0,
-                    &b0,
-                    b1.as_ref().map_or(ptr::null(), ptr::from_ref),
-                    bound,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )
-            };
-        for p in 0..unit_rows.div_ceil(partn_span) {
-            push(
-                pool[p % workers].0,
-                TournUnitKind::Partition,
-                p,
+        let push = |t, kind: TournUnitKind, slot: usize, g: usize, from: usize, to: usize, bound| {
+            let b0 = range_bound(&keys, 0, from, to.min(unit_rows));
+            let b1 = (keys.len() > 1).then(|| range_bound(&keys, 1, from, to.min(unit_rows)));
+            sift_rs_tourn_push(
+                t,
+                kind as u8,
+                slot as u32,
+                g as u32,
                 0,
-                p * partn_span,
-                (p + 1) * partn_span,
-                theta,
-            )?;
+                &b0,
+                b1.as_ref().map_or(ptr::null(), ptr::from_ref),
+                bound,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        for p in 0..unit_rows.div_ceil(partn_span) {
+            push(pool[p % workers].0, TournUnitKind::Partition, p, 0, p * partn_span, (p + 1) * partn_span, theta)?;
         }
         let leader = pool[0].0;
         if unit_rows < nrows {
@@ -217,28 +199,14 @@ pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> 
                 let g = tok.local_g as usize;
                 let first = slot * g_per_part;
                 let end = (first + g_per_part).min(unit_rows.div_ceil(gran_rows));
-                let push_gran =
-                    |k, g| push(t, k, slot, g, g * gran_rows, (g + 1) * gran_rows, theta);
+                let push_gran = |k, g| push(t, k, slot, g, g * gran_rows, (g + 1) * gran_rows, theta);
                 if action == 2 {
                     if tok.kind == TournUnitKind::Partition as u8 {
-                        for part in slot * p_per_partn
-                            ..((slot + 1) * p_per_partn).min(unit_rows.div_ceil(part_span))
-                        {
-                            push(
-                                t,
-                                TournUnitKind::Part,
-                                part,
-                                0,
-                                part * part_span,
-                                (part + 1) * part_span,
-                                theta,
-                            )?;
+                        for part in slot * p_per_partn..((slot + 1) * p_per_partn).min(unit_rows.div_ceil(part_span)) {
+                            push(t, TournUnitKind::Part, part, 0, part * part_span, (part + 1) * part_span, theta)?;
                         }
                     } else if frontier {
-                        push_gran(
-                            TournUnitKind::KeyFrontier,
-                            if descs[0] { end - 1 } else { first },
-                        )?;
+                        push_gran(TournUnitKind::KeyFrontier, if descs[0] { end - 1 } else { first })?;
                     } else {
                         for gran in first..end {
                             push_gran(TournUnitKind::Granule, gran)?;
@@ -248,11 +216,7 @@ pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> 
                     continue;
                 }
                 if action == 3 {
-                    let next = if descs[0] {
-                        g.checked_sub(1)
-                    } else {
-                        Some(g + 1)
-                    };
+                    let next = if descs[0] { g.checked_sub(1) } else { Some(g + 1) };
                     if let Some(next) = next.filter(|n| (first..end).contains(n)) {
                         push_gran(TournUnitKind::KeyFrontier, next)?;
                     }
@@ -266,10 +230,7 @@ pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> 
                     if !keep[r] {
                         continue;
                     }
-                    let mut row = SiftTopNWinRow {
-                        tid: r as u64,
-                        ..Default::default()
-                    };
+                    let mut row = SiftTopNWinRow { tid: r as u64, ..Default::default() };
                     for (j, (vals, nulls)) in keys.iter().enumerate() {
                         if nulls[r] {
                             row.nulls |= 1 << j;
@@ -290,9 +251,7 @@ pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> 
         }
         for worker in &pool {
             if worker.0 != leader {
-                crate::guard::call_host(|err| {
-                    sift_rs_tourn_merge(leader, worker.0, ptr::null_mut(), err)
-                })?;
+                crate::guard::call_host(|err| sift_rs_tourn_merge(leader, worker.0, ptr::null_mut(), err))?;
             }
             let stats = &*sift_rs_tourn_stats(worker.0);
             st.partitions_pruned += stats.partitions_pruned;
@@ -323,19 +282,8 @@ impl Drop for Worker {
         unsafe { sift_rs_tourn_drop(self.0.cast()) }
     }
 }
-fn range_bound(
-    keys: &[(Vec<i64>, Vec<bool>)],
-    col: usize,
-    from: usize,
-    to: usize,
-) -> SiftTournBound {
-    let mut b = SiftTournBound {
-        min: i64::MAX,
-        max: i64::MIN,
-        has_null: false,
-        all_null: true,
-        known: true,
-    };
+fn range_bound(keys: &[(Vec<i64>, Vec<bool>)], col: usize, from: usize, to: usize) -> SiftTournBound {
+    let mut b = SiftTournBound { min: i64::MAX, max: i64::MIN, has_null: false, all_null: true, known: true };
     let (vals, nulls) = &keys[col];
     for r in from..to {
         if nulls[r] {
@@ -349,11 +297,7 @@ fn range_bound(
     b
 }
 pub fn run_topn_stats(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
-    let st = LAST_TOPN_STATS
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .unwrap_or_default();
+    let st = LAST_TOPN_STATS.lock().ok().and_then(|g| *g).unwrap_or_default();
     let vals = [
         st.partitions_pruned,
         st.parts_pruned,
@@ -372,22 +316,14 @@ pub fn run_window_tail_tie(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u
     let (vals, nulls) = read_i64_arr(fcinfo, 0)?;
     let gr = fc_i32(fcinfo, 1)?;
     if vals.is_empty() || gr <= 0 {
-        return Err(pg_raise(
-            0,
-            "at least one row and a granule of at least one row",
-        ));
+        return Err(pg_raise(0, "at least one row and a granule of at least one row"));
     }
     let gr = gr as usize;
     let ng = vals.len().div_ceil(gr);
     let mut zones = Vec::with_capacity(ng);
     for g in 0..ng {
         let to = vals.len().min((g + 1) * gr);
-        let mut z = CSiftWinZone {
-            min: i64::MAX,
-            max: i64::MIN,
-            has_null: false,
-            all_null: true,
-        };
+        let mut z = CSiftWinZone { min: i64::MAX, max: i64::MIN, has_null: false, all_null: true };
         for r in (g * gr)..to {
             z.has_null |= nulls[r];
             z.all_null &= nulls[r];

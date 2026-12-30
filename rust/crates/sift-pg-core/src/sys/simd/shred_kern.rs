@@ -5,20 +5,10 @@ use crate::abi::consts::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE};
 pub struct SiftShredKernels {
     pub state_counts: unsafe extern "C" fn(state: *const u8, n: u32, counts: *mut u32),
     pub state_bits: unsafe extern "C" fn(state: *const u8, n: u32, nulls: *mut u64, ovf: *mut u64),
-    pub minmax_i64: unsafe extern "C" fn(
-        state: *const u8,
-        val: *const i64,
-        n: u32,
-        min: *mut i64,
-        max: *mut i64,
-    ) -> bool,
-    pub minmax_f64: unsafe extern "C" fn(
-        state: *const u8,
-        val: *const f64,
-        n: u32,
-        min: *mut f64,
-        max: *mut f64,
-    ) -> bool,
+    pub minmax_i64:
+        unsafe extern "C" fn(state: *const u8, val: *const i64, n: u32, min: *mut i64, max: *mut i64) -> bool,
+    pub minmax_f64:
+        unsafe extern "C" fn(state: *const u8, val: *const f64, n: u32, min: *mut f64, max: *mut f64) -> bool,
 }
 unsafe extern "C" fn state_counts_sc(state: *const u8, n: u32, counts: *mut u32) {
     unsafe {
@@ -84,22 +74,10 @@ pub unsafe fn minmax_sc<T: Copy + PartialOrd>(
         found
     }
 }
-unsafe extern "C" fn minmax_i64_sc(
-    state: *const u8,
-    val: *const i64,
-    n: u32,
-    min: *mut i64,
-    max: *mut i64,
-) -> bool {
+unsafe extern "C" fn minmax_i64_sc(state: *const u8, val: *const i64, n: u32, min: *mut i64, max: *mut i64) -> bool {
     unsafe { minmax_sc(state, val, n, 0i64, min, max) }
 }
-unsafe extern "C" fn minmax_f64_sc(
-    state: *const u8,
-    val: *const f64,
-    n: u32,
-    min: *mut f64,
-    max: *mut f64,
-) -> bool {
+unsafe extern "C" fn minmax_f64_sc(state: *const u8, val: *const f64, n: u32, min: *mut f64, max: *mut f64) -> bool {
     unsafe { minmax_sc(state, val, n, 0.0f64, min, max) }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -124,12 +102,7 @@ mod x86 {
                 hi = tmx[k];
             }
         }
-        for (&st, &v) in state
-            .get(start..)
-            .unwrap_or(&[])
-            .iter()
-            .zip(val.get(start..).unwrap_or(&[]))
-        {
+        for (&st, &v) in state.get(start..).unwrap_or(&[]).iter().zip(val.get(start..).unwrap_or(&[])) {
             if st == SIFT_SHRED_VALUE {
                 if v < lo {
                     lo = v;
@@ -148,11 +121,7 @@ mod x86 {
     }
     #[inline(always)]
     const fn lowbits(rem: u32) -> u64 {
-        if rem >= 64 {
-            u64::MAX
-        } else {
-            (1u64 << rem) - 1
-        }
+        if rem >= 64 { u64::MAX } else { (1u64 << rem) - 1 }
     }
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -222,10 +191,7 @@ mod x86 {
         unsafe {
             let w = ptr::read_unaligned(p.cast::<i32>());
             let b = _mm_cvtsi32_si128(w);
-            _mm256_cmpeq_epi64(
-                _mm256_cvtepu8_epi64(b),
-                _mm256_set1_epi64x(i64::from(SIFT_SHRED_VALUE)),
-            )
+            _mm256_cmpeq_epi64(_mm256_cvtepu8_epi64(b), _mm256_set1_epi64x(i64::from(SIFT_SHRED_VALUE)))
         }
     }
     #[inline(never)]
@@ -258,18 +224,8 @@ mod x86 {
             let (mut tmn, mut tmx) = ([0i64; 4], [0i64; 4]);
             _mm256_storeu_si256(tmn.as_mut_ptr().cast(), mn);
             _mm256_storeu_si256(tmx.as_mut_ptr().cast(), mx);
-            let slice = (
-                opt_slice(state, n as usize),
-                opt_slice(val, n as usize),
-                i as usize,
-            );
-            minmax_finish(
-                slice,
-                (tmn, tmx),
-                (i64::MAX, i64::MIN),
-                found,
-                (&mut *min, &mut *max),
-            )
+            let slice = (opt_slice(state, n as usize), opt_slice(val, n as usize), i as usize);
+            minmax_finish(slice, (tmn, tmx), (i64::MAX, i64::MIN), found, (&mut *min, &mut *max))
         }
     }
     #[inline(never)]
@@ -301,11 +257,7 @@ mod x86 {
             let (mut tmn, mut tmx) = ([0.0f64; 4], [0.0f64; 4]);
             _mm256_storeu_pd(tmn.as_mut_ptr(), mn);
             _mm256_storeu_pd(tmx.as_mut_ptr(), mx);
-            let slice = (
-                opt_slice(state, n as usize),
-                opt_slice(val, n as usize),
-                i as usize,
-            );
+            let slice = (opt_slice(state, n as usize), opt_slice(val, n as usize), i as usize);
             let bounds = (f64::INFINITY, f64::NEG_INFINITY);
             minmax_finish(slice, (tmn, tmx), bounds, found, (&mut *min, &mut *max))
         }
@@ -318,15 +270,10 @@ mod x86 {
             for i in (0..n).step_by(64) {
                 let valid = lowbits(n - i);
                 let v = _mm512_maskz_loadu_epi8(valid, state.add(i as usize).cast());
-                c[0] +=
-                    _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_setzero_si512()) as i64)
-                        as u32;
-                c[1] += _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_set1_epi8(1)) as i64)
-                    as u32;
-                c[2] += _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_set1_epi8(2)) as i64)
-                    as u32;
-                c[3] += _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_set1_epi8(3)) as i64)
-                    as u32;
+                c[0] += _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_setzero_si512()) as i64) as u32;
+                c[1] += _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_set1_epi8(1)) as i64) as u32;
+                c[2] += _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_set1_epi8(2)) as i64) as u32;
+                c[3] += _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_set1_epi8(3)) as i64) as u32;
             }
             if !counts.is_null() {
                 sift_pg_base::guard::write_slice(counts, &c);
@@ -335,12 +282,7 @@ mod x86 {
     }
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-    unsafe extern "C" fn state_bits_avx512(
-        state: *const u8,
-        n: u32,
-        nulls: *mut u64,
-        ovf: *mut u64,
-    ) {
+    unsafe extern "C" fn state_bits_avx512(state: *const u8, n: u32, nulls: *mut u64, ovf: *mut u64) {
         unsafe {
             let s2 = _mm512_set1_epi8(SIFT_SHRED_VALUE as i8);
             let s3 = _mm512_set1_epi8(SIFT_SHRED_OVERFLOW as i8);
@@ -461,8 +403,7 @@ mod neon {
         let mut i = 0u32;
         unsafe {
             while i + 16 <= n {
-                let (mut a0, mut a1, mut a2, mut a3) =
-                    (vdupq_n_u8(0), vdupq_n_u8(0), vdupq_n_u8(0), vdupq_n_u8(0));
+                let (mut a0, mut a1, mut a2, mut a3) = (vdupq_n_u8(0), vdupq_n_u8(0), vdupq_n_u8(0), vdupq_n_u8(0));
                 let end = (i + 255 * 16).min(n & !15u32);
                 for pos in (i..end).step_by(16) {
                     let v = vld1q_u8(state.add(pos as usize));

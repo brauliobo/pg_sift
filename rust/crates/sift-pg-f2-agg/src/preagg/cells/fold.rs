@@ -1,6 +1,5 @@
 use super::acc::{
-    DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_cells, merge_dist,
-    read_dist,
+    DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_cells, merge_dist, read_dist,
 };
 use super::*;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
@@ -9,8 +8,8 @@ use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
 use sift_abi::HostPreaggBlock;
+use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftGranuleDict, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -55,13 +54,9 @@ fn kb_gather_star(
         let mut gathered = [0u32; VEC_LEN];
         let nu = n as usize;
         let nkeys = ctx.v.nkeys.max(0) as usize;
-        let (key_dims, key_types, kb_datas) = (
-            opt_slice(ctx.v.key_dim, nkeys),
-            opt_slice(ctx.v.key_type, nkeys),
-            opt_slice(ctx.v.kb_data, nkeys),
-        );
-        let (kb_valids, kb_any_nulls) =
-            (opt_slice_mut(ctx.v.kb_valid, nkeys), opt_slice_mut(ctx.v.kb_any_null, nkeys));
+        let (key_dims, key_types, kb_datas) =
+            (opt_slice(ctx.v.key_dim, nkeys), opt_slice(ctx.v.key_type, nkeys), opt_slice(ctx.v.kb_data, nkeys));
+        let (kb_valids, kb_any_nulls) = (opt_slice_mut(ctx.v.kb_valid, nkeys), opt_slice_mut(ctx.v.kb_any_null, nkeys));
         for i in 0..nkeys {
             if key_dims[i] != -2 {
                 continue;
@@ -78,8 +73,13 @@ fn kb_gather_star(
             };
             kb_valids[i].fill(0);
             crate::abi_readers::star_gather_col(
-                ctx.dims[dim as usize], slot, key_types[i] == SVEC_STRVIEW,
-                src_ptr, n, kb_datas[i].cast(), kb_valids[i].as_mut_ptr(),
+                ctx.dims[dim as usize],
+                slot,
+                key_types[i] == SVEC_STRVIEW,
+                src_ptr,
+                n,
+                kb_datas[i].cast(),
+                kb_valids[i].as_mut_ptr(),
             );
             kb_any_nulls[i] = true;
         }
@@ -110,11 +110,8 @@ fn merge_dist_star(
     unsafe {
         let mut ai = CCellsAggInfo::default();
         sift_f2e_pg_cells_agg_info(ctx.pa.cast(), ctx.pb, j, &mut ai);
-        let kd = if ai.src == ASRC_DIM_DIST {
-            ctx.v.dict.add(ai.idx as usize)
-        } else {
-            ctx.v.dist_dict.add(j as usize)
-        };
+        let kd =
+            if ai.src == ASRC_DIM_DIST { ctx.v.dict.add(ai.idx as usize) } else { ctx.v.dist_dict.add(j as usize) };
         let dtype = if ai.arg_typid == UUIDOID {
             SVEC_UUID
         } else if preagg_dict_dim(ai.dist_kind) {
@@ -123,15 +120,8 @@ fn merge_dist_star(
             SVEC_I64
         };
         let mut row_map = [0u16; VEC_LEN];
-        *ctx.v.dvec = crate::common::make_sift_vec(
-            ctx.v.ddata.cast(),
-            ptr::null_mut(),
-            0,
-            false,
-            true,
-            dtype,
-            ptr::null(),
-        );
+        *ctx.v.dvec =
+            crate::common::make_sift_vec(ctx.v.ddata.cast(), ptr::null_mut(), 0, false, true, dtype, ptr::null());
         kb_reset(ctx.v, ctx.pb);
         for (m, &cell_val) in cell_idx.iter().enumerate().take(n as usize) {
             let ci = cell_val as usize;
@@ -162,12 +152,7 @@ struct ExpandArg<'a, 'b> {
     cell_idx: &'a [c_int],
     dim_rows: Option<&'a [[u32; VEC_LEN]; SIFT_STAR_MAX_DIMS]>,
 }
-unsafe extern "C" fn star_expand_cb(
-    arg: *mut c_void,
-    nmatch: u32,
-    fact_idx: *const u16,
-    match_row: *const u32,
-) {
+unsafe extern "C" fn star_expand_cb(arg: *mut c_void, nmatch: u32, fact_idx: *const u16, match_row: *const u32) {
     sift_pg_base::ffi_catch_or!((), {
         unsafe {
             let ea = &mut *arg.cast::<ExpandArg<'_, '_>>();
@@ -190,13 +175,7 @@ unsafe extern "C" fn star_expand_cb(
                 }
                 next_rows[dim_idx][m] = mr;
             }
-            let res = fold_star_stage(
-                ea.ctx,
-                dim_idx + 1,
-                nmatch as u16,
-                &next_cell[..nm],
-                Some(&next_rows),
-            );
+            let res = fold_star_stage(ea.ctx, dim_idx + 1, nmatch as u16, &next_cell[..nm], Some(&next_rows));
             ea.ctx.err = res.err();
         }
     })
@@ -239,12 +218,14 @@ fn fold_star_stage(
         let mut nkeys: c_int = 0;
         let mut key_dims = [0i32; SIFT_STAR_MAX_KEYS];
         sift_f2e_pg_cells_star_dim_info(
-            ctx.pa.cast(), ctx.pb, dim_idx as i32, &mut mode, &mut nkeys, key_dims.as_mut_ptr(),
+            ctx.pa.cast(),
+            ctx.pb,
+            dim_idx as i32,
+            &mut mode,
+            &mut nkeys,
+            key_dims.as_mut_ptr(),
         );
-        if mode == SAGG_J_RANGE_SMALL
-            && nkeys == 1
-            && ctx.cd.dim_kind[key_dims[0] as usize] == SIFT_PDIM_DATE_MONTH
-        {
+        if mode == SAGG_J_RANGE_SMALL && nkeys == 1 && ctx.cd.dim_kind[key_dims[0] as usize] == SIFT_PDIM_DATE_MONTH {
             let d = key_dims[0];
             let sd = ctx.dims[dim_idx];
             if !sift_agg_preagg_range_month_aligned(sd.cast()) {
@@ -286,13 +267,7 @@ fn fold_star_stage(
                     }
                     next_rows[dim_idx][m] = rows_out[m] + 1;
                 }
-                fold_star_stage(
-                    ctx,
-                    dim_idx + 1,
-                    nrows as u16,
-                    &next_cell[..nr],
-                    Some(&next_rows),
-                )?;
+                fold_star_stage(ctx, dim_idx + 1, nrows as u16, &next_cell[..nr], Some(&next_rows))?;
             }
             return Ok(());
         }
@@ -300,15 +275,9 @@ fn fold_star_stage(
         for r in 0..nu {
             active[r >> 6] |= 1u64 << (r & 63);
         }
-        let mut kvecs = [crate::common::make_sift_vec(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            false,
-            false,
-            0,
-            ptr::null(),
-        ); SIFT_STAR_MAX_KEYS];
+        let mut kvecs =
+            [crate::common::make_sift_vec(ptr::null_mut(), ptr::null_mut(), 0, false, false, 0, ptr::null());
+                SIFT_STAR_MAX_KEYS];
         {
             let st = &mut ctx.stages[dim_idx];
             st.active = active;
@@ -334,11 +303,7 @@ fn fold_star_stage(
                         }
                         any_null |= is_null;
                     }
-                    (
-                        codes_ptr.cast(),
-                        SVEC_DICT32,
-                        (gd as *const CSiftGranuleDict).cast(),
-                    )
+                    (codes_ptr.cast(), SVEC_DICT32, (gd as *const CSiftGranuleDict).cast())
                 } else {
                     for (r, &cell_val) in cell_idx.iter().enumerate().take(nu) {
                         let ci = cell_val as usize;
@@ -355,11 +320,7 @@ fn fold_star_stage(
                 };
                 kvecs[k] = crate::common::make_sift_vec(
                     data_ptr,
-                    if any_null {
-                        st.kvalid[k].as_mut_ptr()
-                    } else {
-                        ptr::null_mut()
-                    },
+                    if any_null { st.kvalid[k].as_mut_ptr() } else { ptr::null_mut() },
                     n,
                     !any_null,
                     true,
@@ -369,12 +330,7 @@ fn fold_star_stage(
             }
         }
         let dim_ptr = ctx.dims[dim_idx];
-        let mut ea = ExpandArg {
-            ctx,
-            dim_idx,
-            cell_idx,
-            dim_rows,
-        };
+        let mut ea = ExpandArg { ctx, dim_idx, cell_idx, dim_rows };
         sift_f2e_pg_cells_star_expand_all(
             dim_ptr,
             n,

@@ -8,19 +8,8 @@ const KEY_DESC: u8 = 1 << 0;
 const KEY_NULLS_FIRST: u8 = 1 << 1;
 
 /// Compares two sort keys across `sort_flags.len()` columns (`source.c:key_cmp`).
-pub fn compare_sort_keys(
-    sort_flags: &[u8],
-    a_null: &[bool],
-    a_val: &[i64],
-    b_null: &[bool],
-    b_val: &[i64],
-) -> i32 {
-    let n = sort_flags
-        .len()
-        .min(a_null.len())
-        .min(a_val.len())
-        .min(b_null.len())
-        .min(b_val.len());
+pub fn compare_sort_keys(sort_flags: &[u8], a_null: &[bool], a_val: &[i64], b_null: &[bool], b_val: &[i64]) -> i32 {
+    let n = sort_flags.len().min(a_null.len()).min(a_val.len()).min(b_null.len()).min(b_val.len());
     for k in 0..n {
         let flags = sort_flags[k];
         let nx = a_null[k];
@@ -30,11 +19,7 @@ pub fn compare_sort_keys(
                 continue;
             }
             let base = if nx { 1 } else { -1 };
-            return if (flags & KEY_NULLS_FIRST) != 0 {
-                -base
-            } else {
-                base
-            };
+            return if (flags & KEY_NULLS_FIRST) != 0 { -base } else { base };
         }
         let cmp = if a_val[k] < b_val[k] {
             -1

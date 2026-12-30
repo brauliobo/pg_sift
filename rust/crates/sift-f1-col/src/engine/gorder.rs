@@ -9,11 +9,7 @@ pub struct UnitColumn {
 pub struct UnitColumns(Vec<UnitColumn>);
 
 impl UnitColumns {
-    pub fn add<E>(
-        &mut self,
-        att: i16,
-        resolve: impl FnOnce() -> Result<Option<(i32, u32)>, E>,
-    ) -> Result<bool, E> {
+    pub fn add<E>(&mut self, att: i16, resolve: impl FnOnce() -> Result<Option<(i32, u32)>, E>) -> Result<bool, E> {
         if self.0.iter().any(|column| column.att == att) {
             return Ok(true);
         }

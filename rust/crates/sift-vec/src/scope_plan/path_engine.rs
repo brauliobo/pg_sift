@@ -72,11 +72,7 @@ pub fn scan_price_compute(i: ScanPriceIn) -> ScanPriceOut {
     } else {
         i.parts_open_cost / opened + SCOPE_PART_META_PAGES * i.random_page_cost * i.cold_share
     };
-    let base_open = if i.has_index {
-        i.base_open
-    } else {
-        SCOPE_OPEN_OPS * i.cpu_operator_cost
-    };
+    let base_open = if i.has_index { i.base_open } else { SCOPE_OPEN_OPS * i.cpu_operator_cost };
     let mut scan = i.base_scan + i.cpu_operator_cost * i.rel_rows - base_open;
     let mut open = if i.has_leaf {
         part_cpu
@@ -90,11 +86,7 @@ pub fn scan_price_compute(i: ScanPriceIn) -> ScanPriceOut {
     if i.key_array_exec_param {
         open += SCOPE_OPEN_PART_OPS * i.cpu_operator_cost;
     }
-    let out_cost = if i.first {
-        i.cpu_tuple_cost * i.groups + i.fold_cost
-    } else {
-        0.0
-    };
+    let out_cost = if i.first { i.cpu_tuple_cost * i.groups + i.fold_cost } else { 0.0 };
     let unit_open = open;
     let unit_part_cost = part_cost;
     if !i.has_index {
@@ -111,14 +103,7 @@ pub fn scan_price_compute(i: ScanPriceIn) -> ScanPriceOut {
     }
     let startup_cost = open + opened * part_cost;
     let total_cost = startup_cost + if !i.has_index { scan } else { i.kept * scan } + out_cost;
-    ScanPriceOut {
-        startup_cost,
-        total_cost,
-        unit_open,
-        scan,
-        out_cost,
-        unit_part_cost,
-    }
+    ScanPriceOut { startup_cost, total_cost, unit_open, scan, out_cost, unit_part_cost }
 }
 
 /// Inputs to [`read_price_compute`] matching `sift_agg_scope_read_price`.
@@ -147,22 +132,15 @@ pub struct ReadPriceIn {
 /// Pure safe-Rust summary read costing matching `sift_agg_scope_read_price`.
 pub fn read_price_compute(i: ReadPriceIn) -> (f64, f64) {
     let page = i.random_page_cost * i.cold + SCOPE_PAGE_OPS * i.cpu_operator_cost * (1.0 - i.cold);
-    let read_pages = i
-        .sum_pages
-        .min((i.nkeys / 32.0).ceil().max(2.0) * f64::from(i.nperiods.max(1)));
+    let read_pages = i.sum_pages.min((i.nkeys / 32.0).ceil().max(2.0) * f64::from(i.nperiods.max(1)));
     let startup = i.parts * (i.cpu_tuple_cost + page);
     let mut total = startup + read_pages * page;
     if i.want_dist_days {
         // Partial-month COUNT(DISTINCT member) runs `range_fill_dsets`, probing
         // `entity_month` day-presence per candidate member (capped at 512).
         let cands = i.dist_day_members.clamp(1.0, SCOPE_DIST_DAY_MAX_CANDS);
-        let periods = f64::from(if i.dist_day_periods > 0 {
-            i.dist_day_periods
-        } else {
-            i.nperiods.max(1)
-        });
-        let probe_pages =
-            (cands * SCOPE_DIST_DAY_PAGES_PER_ENT).min(i.sum_pages.max(1.0)) * periods;
+        let periods = f64::from(if i.dist_day_periods > 0 { i.dist_day_periods } else { i.nperiods.max(1) });
+        let probe_pages = (cands * SCOPE_DIST_DAY_PAGES_PER_ENT).min(i.sum_pages.max(1.0)) * periods;
         let probe_page_cost = page.max(i.random_page_cost * 0.25);
         let probe_cpu = cands * SCOPE_DIST_DAY_CPU_OPS_PER_ENT * i.cpu_operator_cost * periods;
         total += probe_pages * probe_page_cost + probe_cpu;
@@ -183,11 +161,7 @@ pub fn read_price_compute(i: ReadPriceIn) -> (f64, f64) {
 
 /// Pure `limit_cost` matching `src/agg/scope/path.c`.
 pub fn limit_cost(startup: f64, total: f64, rows: f64, limit: f64) -> f64 {
-    if limit < 0.0 {
-        total
-    } else {
-        startup + (total - startup) * (limit / rows.max(1.0)).min(1.0)
-    }
+    if limit < 0.0 { total } else { startup + (total - startup) * (limit / rows.max(1.0)).min(1.0) }
 }
 
 #[derive(Debug)]
@@ -229,8 +203,7 @@ pub fn out_price_delta(
             // merge over pair_ckpt_v2 rather than per-member page reads.
             extra += 4.0 * seq_page_cost + probe_members * cpu_operator_cost;
         } else {
-            extra += probe_members
-                * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
+            extra += probe_members * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
         }
     }
     (extra, cpu_tuple_cost * rows + extra)
@@ -309,11 +282,7 @@ pub(crate) fn run_scope_sift_fallback<H: ScopeHost>(
 }
 
 /// Matches `sift_agg_scope_out_has_summary_path`.
-pub fn run_out_has_summary_path<H: ScopeHost>(
-    h: &H,
-    out_rel: u64,
-    max_total: f64,
-) -> Result<bool, H::Error> {
+pub fn run_out_has_summary_path<H: ScopeHost>(h: &H, out_rel: u64, max_total: f64) -> Result<bool, H::Error> {
     if out_rel == 0 {
         return Ok(false);
     }
@@ -339,10 +308,7 @@ pub fn run_out_has_summary_path<H: ScopeHost>(
 }
 
 /// Matches `sift_agg_scope_detach_summary_paths`.
-pub fn run_detach_summary_paths<H: ScopeHost>(
-    h: &H,
-    out_rel: u64,
-) -> Result<(u64, (u64, f64)), H::Error> {
+pub fn run_detach_summary_paths<H: ScopeHost>(h: &H, out_rel: u64) -> Result<(u64, (u64, f64)), H::Error> {
     let st = h.ext0(PA_DETACH_STATE, out_rel, 0, 1)?;
     let prev_skip = (st[0], f64::from_bits(st[2]));
     let normal = f64::from_bits(st[1]);
@@ -369,16 +335,8 @@ pub fn run_detach_summary_paths<H: ScopeHost>(
         let _ = h.ext0(PA_PATH_INFO, out_rel, path, 2)?;
         detached = h.slist_append(detached, path)?;
     }
-    let _ = h.ext0(
-        PA_DETACH_STATE,
-        if best_skip_cost.is_finite() {
-            out_rel
-        } else {
-            0
-        },
-        best_skip_cost.to_bits(),
-        2,
-    )?;
+    let _ =
+        h.ext0(PA_DETACH_STATE, if best_skip_cost.is_finite() { out_rel } else { 0 }, best_skip_cost.to_bits(), 2)?;
     Ok((detached, prev_skip))
 }
 
@@ -396,22 +354,14 @@ pub fn run_reattach_summary_paths<H: ScopeHost>(
         let fb_info = h.ext0(PA_PATH_INFO, cp, 0, 5)?;
         let old_fb = fb_info[0];
         let old_cost = f64::from_bits(fb_info[1]);
-        let alt = if old_fb != 0 && !nan_float_sum {
-            run_scope_sift_fallback(h, out_rel, cp, old_cost)?
-        } else {
-            0
-        };
+        let alt = if old_fb != 0 && !nan_float_sum { run_scope_sift_fallback(h, out_rel, cp, old_cost)? } else { 0 };
         let _ = h.ext(PA_REATTACH_ONE, root, out_rel, 0, &[cp, alt], &[], &mut [])?;
     }
     Ok(())
 }
 
 /// Matches `pathkey_is_month_asc` over a `PathKey`'s equivalence members.
-pub fn run_pathkey_is_month_asc<H: ScopeHost>(
-    h: &H,
-    month_expr: u64,
-    ec_members: u64,
-) -> Result<bool, H::Error> {
+pub fn run_pathkey_is_month_asc<H: ScopeHost>(h: &H, month_expr: u64, ec_members: u64) -> Result<bool, H::Error> {
     let (_, target) = h.strip_relabel(month_expr)?;
     for em in h.slist_items(ec_members)? {
         let (_, em_expr) = h.strip_relabel(h.sec(em, 2)?[0])?;

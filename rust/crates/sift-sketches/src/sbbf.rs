@@ -20,16 +20,8 @@ pub const SBBF_BPK: u32 = 10;
 pub const SBBF_BPK_LEAN: u32 = 8;
 
 /// Exact Parquet split-block multiplicative salts (matching `SIFT_SBBF_SALT`).
-pub const SBBF_SALT: [u32; 8] = [
-    0x47b6_137b,
-    0x4497_4d91,
-    0x8824_ad5b,
-    0xa2b7_289d,
-    0x7054_95c7,
-    0x2df1_424b,
-    0x9efc_4947,
-    0x5c6b_fb31,
-];
+pub const SBBF_SALT: [u32; 8] =
+    [0x47b6_137b, 0x4497_4d91, 0x8824_ad5b, 0xa2b7_289d, 0x7054_95c7, 0x2df1_424b, 0x9efc_4947, 0x5c6b_fb31];
 
 /// 64-bit SBBF key hash for a signed 64-bit integer (exact parity with `sift_sbbf_hash_i64`).
 #[inline]
@@ -102,10 +94,7 @@ fn ln_factorial(k: u32) -> f64 {
     let inv2 = inv * inv;
     let half_ln_2pi = 0.5 * core::f64::consts::TAU.ln();
     let series = inv
-        * (1.0 / 12.0
-            + inv2
-                * (-1.0 / 360.0
-                    + inv2 * (1.0 / 1260.0 + inv2 * (-1.0 / 1680.0 + inv2 * (1.0 / 1188.0)))));
+        * (1.0 / 12.0 + inv2 * (-1.0 / 360.0 + inv2 * (1.0 / 1260.0 + inv2 * (-1.0 / 1680.0 + inv2 * (1.0 / 1188.0)))));
     (n + 0.5) * n.ln() - n + half_ln_2pi + series
 }
 
@@ -152,17 +141,13 @@ impl Sbbf {
         if nblocks == 0 {
             return Err(invalid_param("SBBF requires at least 1 block"));
         }
-        Ok(Self {
-            blocks: vec![[0u32; SBBF_WORDS_PER_BLOCK]; nblocks as usize],
-        })
+        Ok(Self { blocks: vec![[0u32; SBBF_WORDS_PER_BLOCK]; nblocks as usize] })
     }
 
     /// Allocates a zeroed filter sized for `n_keys` distinct keys at `bits_per_key`.
     pub fn with_capacity(n_keys: u64, bits_per_key: u32) -> Self {
         let nb = blocks_for(n_keys, bits_per_key);
-        Self {
-            blocks: vec![[0u32; SBBF_WORDS_PER_BLOCK]; nb as usize],
-        }
+        Self { blocks: vec![[0u32; SBBF_WORDS_PER_BLOCK]; nb as usize] }
     }
 
     /// Number of 256-bit blocks.
@@ -215,9 +200,7 @@ impl Sbbf {
     /// Bitwise-ORs another filter of identical block count into `self`.
     pub fn merge(&mut self, other: &Self) -> Result<(), SiftError> {
         if self.blocks.len() != other.blocks.len() {
-            return Err(invalid_param(
-                "cannot merge SBBF filters with different nblocks",
-            ));
+            return Err(invalid_param("cannot merge SBBF filters with different nblocks"));
         }
         for (dst, src) in self.blocks.iter_mut().zip(other.blocks.iter()) {
             for (d, &s) in dst.iter_mut().zip(src.iter()) {
@@ -262,9 +245,7 @@ impl Sbbf {
 
 fn validate_wire_bytes(bytes: &[u8]) -> Result<u32, SiftError> {
     if bytes.is_empty() || !bytes.len().is_multiple_of(SBBF_BLOCK_BYTES) {
-        return Err(corrupt(
-            "SBBF wire payload must be a non-empty multiple of 32 bytes",
-        ));
+        return Err(corrupt("SBBF wire payload must be a non-empty multiple of 32 bytes"));
     }
     let nb = bytes.len() / SBBF_BLOCK_BYTES;
     u32::try_from(nb).map_err(|_| corrupt("SBBF block count exceeds u32::MAX"))

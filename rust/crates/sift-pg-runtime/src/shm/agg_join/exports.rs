@@ -14,8 +14,8 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi;
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
 use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::{
-    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_len, list_make_ptrs, p_u64,
-    pc_u64, pg_call, pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
+    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_call,
+    pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
 };
 #[derive(Copy, Clone, Default)]
 struct TouchMemo {
@@ -50,13 +50,7 @@ pub fn join_dim_rel_readable(root: u64, rel: u64) -> Result<bool, SiftError> {
 pub fn join_dim_rel_ok(root: u64, rel: u64, nd: i32) -> Result<bool, SiftError> {
     common::dim_rel_ok(&HOST, root, rel, nd)
 }
-pub fn join_dim_rel_passes(
-    root: u64,
-    rel: u64,
-    nd: i32,
-    mode: u32,
-    on_pairs: bool,
-) -> Result<bool, SiftError> {
+pub fn join_dim_rel_passes(root: u64, rel: u64, nd: i32, mode: u32, on_pairs: bool) -> Result<bool, SiftError> {
     common::dim_rel_passes(&HOST, root, rel, nd, mode, on_pairs)
 }
 pub fn join_charge_and_lift(
@@ -67,15 +61,7 @@ pub fn join_charge_and_lift(
     input_rows: f64,
     charge: *mut f64,
 ) -> Result<f64, SiftError> {
-    common::charge_and_lift(
-        &HOST,
-        fact,
-        out_rel,
-        guess,
-        skew,
-        input_rows,
-        u64_p(charge.cast::<c_void>()),
-    )
+    common::charge_and_lift(&HOST, fact, out_rel, guess, skew, input_rows, u64_p(charge.cast::<c_void>()))
 }
 pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<(), SiftError> {
     let p0 = join_host::structs::tail::aggregate_plan(p_u64(p))?;
@@ -96,11 +82,7 @@ pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<
     let keys = f64::from_bits(res.1);
     let cur_share = unsafe { (&*p1.spec.cast::<agg_abi::CSiftAggSpec>()).key_share };
     if share < cur_share {
-        join_host::ext::tail::set_plan_key_share(
-            p_u64(p),
-            share.to_bits(),
-            keys as i32 as i64 as u64,
-        )?;
+        join_host::ext::tail::set_plan_key_share(p_u64(p), share.to_bits(), keys as i32 as i64 as u64)?;
     }
     Ok(())
 }
@@ -116,16 +98,7 @@ pub struct JoinAddResultArgs {
     pub input_rows: f64,
 }
 pub fn join_add_result(
-    JoinAddResultArgs {
-        p,
-        topk,
-        extra,
-        group_exprs,
-        children,
-        startup,
-        total,
-        input_rows,
-    }: JoinAddResultArgs,
+    JoinAddResultArgs { p, topk, extra, group_exprs, children, startup, total, input_rows }: JoinAddResultArgs,
 ) -> Result<(), SiftError> {
     if topk > 0 {
         join_host::ext::tail::plan_rows_scan_price(
@@ -159,9 +132,7 @@ pub fn target_has(target: u64, v: u64) -> Result<bool, SiftError> {
     sift_col_api::agg_join::rels::target_has(&HOST, exprs, varno, i32::from(varattno))
 }
 pub fn batch_path_rows(path: u64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(
-        (sift_col_api::agg_join::rels::batch_path_rows(&HOST, path)?).to_bits(),
-    ))
+    Ok(f64::from_bits((sift_col_api::agg_join::rels::batch_path_rows(&HOST, path)?).to_bits()))
 }
 pub fn join_collect_lateral(root: u64, base: u64, topk: bool) -> Result<(u64, u64), SiftError> {
     sift_col_api::agg_join::rels::collect_lateral(&HOST, root, base, topk)
@@ -188,13 +159,7 @@ pub fn join_for_clauses_rs(
     fn_ptr: fn(u64, *mut sift_abi::PgNode) -> Result<bool, SiftError>,
     arg: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    common::join_for_clauses(
-        &PgJoinHost {
-            ctx: JoinExtCtx::ForClauseRs { fn_ptr, arg },
-        },
-        root,
-        base,
-    )
+    common::join_for_clauses(&PgJoinHost { ctx: JoinExtCtx::ForClauseRs { fn_ptr, arg } }, root, base)
 }
 pub fn join_place_period(sh: u64, ri: u64) -> Result<bool, SiftError> {
     period::place_period(&HOST, sh, ri)
@@ -208,14 +173,7 @@ pub fn join_make_periods_rs(
     place: fn(u64, u64, u64) -> Result<bool, SiftError>,
     seen: u64,
 ) -> Result<bool, SiftError> {
-    period::make_periods(
-        &PgJoinHost {
-            ctx: JoinExtCtx::PeriodPlaceRs { fn_ptr: place },
-        },
-        root,
-        sh,
-        seen,
-    )
+    period::make_periods(&PgJoinHost { ctx: JoinExtCtx::PeriodPlaceRs { fn_ptr: place } }, root, sh, seen)
 }
 pub fn join_placeholder_in_quals(root: u64, base: u64) -> Result<bool, SiftError> {
     sift_col_api::agg_join::pairs::join_placeholder_in_quals(&HOST, root, base)
@@ -228,12 +186,7 @@ pub fn join_seed_dims(p: u64, sh: u64, extra: u64, allow_tests: bool) -> Result<
     let root = join_host::structs::tail::aggregate_plan(p_u64(p))?[0];
     seed::seed_dims(&HOST, p, root, sh, extra, allow_tests)
 }
-pub fn join_prep_test_dim(
-    root: u64,
-    upper: u64,
-    out_rel: u64,
-    sh: u64,
-) -> Result<(bool, bool), SiftError> {
+pub fn join_prep_test_dim(root: u64, upper: u64, out_rel: u64, sh: u64) -> Result<(bool, bool), SiftError> {
     td_order::prep_test_dim(&HOST, root, upper, out_rel, sh)
 }
 pub(crate) fn join_test_dims_reordered(_p: *mut u8, sh: *mut u8) -> Result<bool, SiftError> {
@@ -261,9 +214,7 @@ pub fn join_rows_quiet(p: u64, sh: u64) -> Result<bool, SiftError> {
 }
 fn par_paths(o: *mut u8) -> Result<u64, SiftError> {
     let gucs = pg_cost_gucs()?;
-    if ((join_host::structs::relation(o.cast())?[0] >> 19) & 1) != 0
-        && gucs.max_parallel_workers_per_gather > 0
-    {
+    if ((join_host::structs::relation(o.cast())?[0] >> 19) & 1) != 0 && gucs.max_parallel_workers_per_gather > 0 {
         Ok(join_host::structs::relation_paths(o.cast())?[1])
     } else {
         Ok(0)
@@ -298,12 +249,7 @@ fn empty_reads_call(
     };
     Ok((ov[0] as u32, ov[1]))
 }
-pub(crate) fn join_empty_reads_dims(
-    root: *mut u8,
-    o: u64,
-    fact: u32,
-    elem_rels: u64,
-) -> Result<(u32, u64), SiftError> {
+pub(crate) fn join_empty_reads_dims(root: *mut u8, o: u64, fact: u32, elem_rels: u64) -> Result<(u32, u64), SiftError> {
     let own = empty_reads::own_paths(&HOST, u64_pm(root), o)?;
     let par = par_paths(p_u64(o))?;
     empty_reads_call(root, own, par, fact, elem_rels, false, false, true)
@@ -315,11 +261,7 @@ pub(crate) fn join_empty_reads_paths_dims(
     fact: u32,
     elem_rels: u64,
 ) -> Result<(u32, u64), SiftError> {
-    let par_l = if par != 0 {
-        list_make_ptrs(&[par])?
-    } else {
-        ptr::null_mut::<c_void>().cast()
-    };
+    let par_l = if par != 0 { list_make_ptrs(&[par])? } else { ptr::null_mut::<c_void>().cast() };
     empty_reads_call(root, ps, u64_pm(par_l), fact, elem_rels, false, false, true)
 }
 pub(crate) fn join_probe_empty_reads(
@@ -357,17 +299,10 @@ pub extern "C" fn sift_agg_std_ec_ops(ec: *const EquivalenceClass) -> bool {
     let ec: *const u8 = ec.cast();
     pg_call_ret(false, || join_std_ec_ops(u64_p(ec)))
 }
-pub extern "C" fn sift_agg_dim_rel_ok(
-    r: *mut c_void,
-    rel: *mut sift_abi::HostRel,
-    nd: c_int,
-) -> bool {
+pub extern "C" fn sift_agg_dim_rel_ok(r: *mut c_void, rel: *mut sift_abi::HostRel, nd: c_int) -> bool {
     pg_call_ret(false, || join_dim_rel_ok(u64_pm(r), u64_pm(rel), nd))
 }
-pub extern "C" fn sift_agg_in_target(
-    rel: *const sift_abi::HostRelOptInfo,
-    v: *const sift_abi::handles::Var,
-) -> bool {
+pub extern "C" fn sift_agg_in_target(rel: *const sift_abi::HostRelOptInfo, v: *const sift_abi::handles::Var) -> bool {
     let rel: *const u8 = rel.cast();
     let v: *const u8 = v.cast();
     pg_call_ret(false, || common::in_target(&HOST, u64_p(rel), u64_p(v)))
@@ -380,21 +315,13 @@ pub unsafe extern "C" fn sift_agg_join_for_clauses(
 ) -> bool {
     pg_call_ret(false, || {
         common::join_for_clauses(
-            &PgJoinHost {
-                ctx: JoinExtCtx::ForClauseC {
-                    fn_ptr: u64_p(fn_ptr),
-                    arg: u64_pm(arg),
-                },
-            },
+            &PgJoinHost { ctx: JoinExtCtx::ForClauseC { fn_ptr: u64_p(fn_ptr), arg: u64_pm(arg) } },
             u64_pm(root),
             u64_pm(base),
         )
     })
 }
-pub unsafe extern "C" fn sift_agg_join_key_op(
-    ri: *const RestrictInfo,
-    null_safe: *mut bool,
-) -> *const OpExpr {
+pub unsafe extern "C" fn sift_agg_join_key_op(ri: *const RestrictInfo, null_safe: *mut bool) -> *const OpExpr {
     let ri: *const u8 = ri.cast();
     pg_call_ret(ptr::null(), || {
         let ov = {
@@ -483,16 +410,7 @@ pub extern "C" fn sift_agg_join_charge_and_lift(
     charge: *mut f64,
 ) -> f64 {
     let fact: *const u8 = fact.cast();
-    pg_call_ret(input_rows, || {
-        join_charge_and_lift(
-            u64_p(fact),
-            u64_pm(out_rel),
-            guess,
-            skew,
-            input_rows,
-            charge,
-        )
-    })
+    pg_call_ret(input_rows, || join_charge_and_lift(u64_p(fact), u64_pm(out_rel), guess, skew, input_rows, charge))
 }
 pub extern "C" fn sift_agg_join_add_result(
     p: *mut c_void,
@@ -526,9 +444,7 @@ pub extern "C" fn sift_agg_rels_have_index(
     root: *mut sift_abi::HostPlannerInfo,
     relids: *mut sift_abi::PgBitmapset,
 ) -> bool {
-    pg_call_ret(false, || {
-        sift_col_api::agg_join::rels::rels_have_index(&HOST, u64_pm(root), u64_pm(relids))
-    })
+    pg_call_ret(false, || sift_col_api::agg_join::rels::rels_have_index(&HOST, u64_pm(root), u64_pm(relids)))
 }
 pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool {
     pg_call_ret(false, || {
@@ -537,9 +453,7 @@ pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) 
         if ep != 0 {
             let hit = TOUCH_MEMO.with(|m| {
                 let b = m.borrow();
-                b.0.iter()
-                    .find(|e| e.epoch == ep && e.root == r.cast())
-                    .map(|e| e.val)
+                b.0.iter().find(|e| e.epoch == ep && e.root == r.cast()).map(|e| e.val)
             });
             if let Some(v) = hit {
                 return Ok(v);
@@ -550,11 +464,7 @@ pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) 
             TOUCH_MEMO.with(|m| {
                 let mut b = m.borrow_mut();
                 let idx = b.1;
-                b.0[idx] = TouchMemo {
-                    epoch: ep,
-                    root: r.cast(),
-                    val: v,
-                };
+                b.0[idx] = TouchMemo { epoch: ep, root: r.cast(), val: v };
                 b.1 = (idx + 1) & 7;
             });
         }
@@ -576,15 +486,7 @@ fn plan_join(
 ) {
     pg_call(|| {
         let kind = join_host::join_type(jointype as u64)? as i32;
-        plan(
-            &HOST,
-            u64_pm(root),
-            u64_pm(joined),
-            u64_pm(outer),
-            u64_pm(inner),
-            kind,
-            u64_pm(extra),
-        )
+        plan(&HOST, u64_pm(root), u64_pm(joined), u64_pm(outer), u64_pm(inner), kind, u64_pm(extra))
     });
 }
 pub fn sift_agg_materialize_inner(
@@ -598,13 +500,7 @@ pub fn sift_agg_materialize_inner(
     let joinrel: *mut u8 = joinrel.cast();
     let extra: *mut u8 = extra.cast();
     let relations = [joinrel, outerrel.cast(), innerrel.cast()];
-    plan_join(
-        join_path::materialize_inner,
-        root,
-        relations,
-        jointype,
-        extra,
-    );
+    plan_join(join_path::materialize_inner, root, relations, jointype, extra);
 }
 pub unsafe extern "C" fn sift_agg_join_path_info(
     cp: *const c_void,
@@ -617,11 +513,10 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
             return Ok(false);
         }
         let list = p_u64::<sift_abi::PgList>(info[2]);
-        let jt_node = unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 5) }
-            .unwrap_or(ptr::null_mut());
+        let jt_node =
+            unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 5) }.unwrap_or(ptr::null_mut());
         let jt = join_host::integer_value(jt_node.cast())? as i64 as c_int;
-        let rl = unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 6) }
-            .unwrap_or(ptr::null_mut());
+        let rl = unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 6) }.unwrap_or(ptr::null_mut());
         unsafe {
             *jointype = jt;
             *restrictlist = rl;
@@ -643,9 +538,7 @@ pub fn sift_agg_join_paths(
     plan_join(join_path::join_paths, root, relations, jointype, extra);
 }
 pub extern "C" fn sift_agg_placeholder_is_expr(r: *mut c_void, v: *mut c_void) -> bool {
-    pg_call_ret(false, || {
-        sift_col_api::agg_join::pairs::placeholder_is_expr(&HOST, u64_pm(r), u64_pm(v))
-    })
+    pg_call_ret(false, || sift_col_api::agg_join::pairs::placeholder_is_expr(&HOST, u64_pm(r), u64_pm(v)))
 }
 pub extern "C" fn sift_agg_join_is_sip_path(p: *const sift_abi::handles::Path) -> bool {
     let p: *const u8 = p.cast();
@@ -658,9 +551,7 @@ pub extern "C" fn sift_agg_join_is_sip_path(p: *const sift_abi::handles::Path) -
 }
 pub extern "C" fn sift_agg_join_has_custom_path(p: *const sift_abi::handles::Path) -> bool {
     let p: *const u8 = p.cast();
-    pg_call_ret(false, || {
-        sift_col_api::agg_join::pairs::has_custom_path(&HOST, u64_p(p), false)
-    })
+    pg_call_ret(false, || sift_col_api::agg_join::pairs::has_custom_path(&HOST, u64_p(p), false))
 }
 pub extern "C" fn sift_agg_join_path_raises(
     r: *mut c_void,
@@ -668,62 +559,36 @@ pub extern "C" fn sift_agg_join_path_raises(
     jq: *const c_void,
 ) -> bool {
     let p: *const u8 = p.cast();
-    pg_call_ret(false, || {
-        sift_col_api::agg_join::pairs::path_raises(&HOST, u64_pm(r), u64_p(p), u64_p(jq))
-    })
+    pg_call_ret(false, || sift_col_api::agg_join::pairs::path_raises(&HOST, u64_pm(r), u64_p(p), u64_p(jq)))
 }
 pub extern "C" fn sift_agg_join_need_block(r: *mut c_void) -> bool {
-    pg_call_ret(false, || {
-        sift_col_api::agg_join::pairs::need_block(&HOST, u64_pm(r))
-    })
+    pg_call_ret(false, || sift_col_api::agg_join::pairs::need_block(&HOST, u64_pm(r)))
 }
-pub extern "C" fn sift_agg_join_whole_input_block(
-    r: *mut c_void,
-    p: *const sift_abi::handles::Path,
-    nb: bool,
-) -> bool {
+pub extern "C" fn sift_agg_join_whole_input_block(r: *mut c_void, p: *const sift_abi::handles::Path, nb: bool) -> bool {
     let p: *const u8 = p.cast();
-    pg_call_ret(false, || {
-        sift_col_api::agg_join::pairs::whole_input_block(&HOST, u64_pm(r), u64_p(p), nb)
-    })
+    pg_call_ret(false, || sift_col_api::agg_join::pairs::whole_input_block(&HOST, u64_pm(r), u64_p(p), nb))
 }
-pub extern "C" fn sift_agg_join_subquery_blocking(
-    r: *mut c_void,
-    p: *const sift_abi::handles::Path,
-) -> bool {
+pub extern "C" fn sift_agg_join_subquery_blocking(r: *mut c_void, p: *const sift_abi::handles::Path) -> bool {
     let p: *const u8 = p.cast();
-    pg_call_ret(false, || {
-        sift_col_api::agg_join::pairs::subquery_blocking(&HOST, u64_pm(r), u64_p(p))
-    })
+    pg_call_ret(false, || sift_col_api::agg_join::pairs::subquery_blocking(&HOST, u64_pm(r), u64_p(p)))
 }
-pub extern "C" fn sift_agg_pair_expr(
-    p: *mut c_void,
-    e: *mut sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
+pub extern "C" fn sift_agg_pair_expr(p: *mut c_void, e: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     let e: *mut u8 = e.cast();
-    pg_call_ret(ptr::null_mut(), || {
-        Ok(p_u64(pairs::pair_expr(p.cast(), e)?))
-    })
+    pg_call_ret(ptr::null_mut(), || Ok(p_u64(pairs::pair_expr(p.cast(), e)?)))
 }
 pub extern "C" fn sift_agg_join_whole_input(p: *mut Path) -> *mut Path {
     let p: *mut u8 = p.cast();
-    pg_call_ret(ptr::null_mut(), || {
-        Ok(p_u64(join_host::subpath(p.cast(), 0)?[0]))
-    })
+    pg_call_ret(ptr::null_mut(), || Ok(p_u64(join_host::subpath(p.cast(), 0)?[0])))
 }
 pub extern "C" fn sift_agg_join_own_paths(r: *mut c_void, o: *mut c_void) -> *mut sift_abi::PgList {
-    pg_call_ret(ptr::null_mut(), || {
-        Ok(p_u64(empty_reads::own_paths(&HOST, u64_pm(r), u64_pm(o))?))
-    })
+    pg_call_ret(ptr::null_mut(), || Ok(p_u64(empty_reads::own_paths(&HOST, u64_pm(r), u64_pm(o))?)))
 }
 pub extern "C" fn sift_agg_join_first_quals(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const sift_abi::HostRelOptInfo,
 ) -> *mut sift_abi::PgList {
     let fact: *const u8 = fact.cast();
-    pg_call_ret(ptr::null_mut(), || {
-        Ok(p_u64(join_first_quals(root.cast(), fact.cast_mut())?))
-    })
+    pg_call_ret(ptr::null_mut(), || Ok(p_u64(join_first_quals(root.cast(), fact.cast_mut())?)))
 }
 pub extern "C" fn sift_agg_spec_ext(p: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
@@ -763,12 +628,8 @@ pub unsafe extern "C" fn sift_agg_join_dim_guards(
 }
 pub extern "C" fn sift_agg_join_scan_path(p: *const sift_abi::handles::Path) -> bool {
     let p: *const u8 = p.cast();
-    pg_call_ret(false, || {
-        Ok(((join_host::complex::tail::path_info(crate::ffi_ptr(p))?[0] >> 8) & 1) != 0)
-    })
+    pg_call_ret(false, || Ok(((join_host::complex::tail::path_info(crate::ffi_ptr(p))?[0] >> 8) & 1) != 0))
 }
 pub extern "C" fn sift_agg_join_cut_rels(r: *mut c_void, o: *mut c_void) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || {
-        Ok(p_u64(join_cut_rels(u64_pm(r), u64_pm(o))?))
-    })
+    pg_call_ret(ptr::null_mut(), || Ok(p_u64(join_cut_rels(u64_pm(r), u64_pm(o))?)))
 }

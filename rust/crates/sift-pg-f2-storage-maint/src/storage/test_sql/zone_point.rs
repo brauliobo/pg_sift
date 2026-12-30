@@ -1,22 +1,17 @@
 use crate::f2::storage::abi::base::{
-    CColDef, CColPred, CColValue, SEC_GRANULES, SEC_ZONES, SIFT_CELL_INT, SIFT_CELL_STR,
-    SIFT_CHINT_UUID, pg_free,
+    CColDef, CColPred, CColValue, SEC_GRANULES, SEC_ZONES, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_UUID, pg_free,
 };
-use crate::f2::storage::abi::granule::{
-    CChunkRef, CGranuleHeader, CStringInfoData, CZone, sift_f2d_gran_sb_init,
-};
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CStringInfoData, CZone, sift_f2d_gran_sb_init};
 use crate::f2::storage::abi::structs::CSiftColIn;
 use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
 use crate::f2::storage::part::point_dir::{sift_rs_point_dir_build, sift_rs_point_dir_open};
 use crate::f2::storage::part::tid::sift_rs_tid_hash_stats;
 use crate::f2::storage::test_sql::common::{
-    col_def_label, for_each_part_rs, open_idx_share_nolock, part_granule_dir_rs, part_open_desc_rs,
-    part_open_rs, part_read_bytes_rs, part_read_sec_bytes_rs, part_section_rs, part_tid_ends_rs,
-    splitmix_next,
+    col_def_label, for_each_part_rs, open_idx_share_nolock, part_granule_dir_rs, part_open_desc_rs, part_open_rs,
+    part_read_bytes_rs, part_read_sec_bytes_rs, part_section_rs, part_tid_ends_rs, splitmix_next,
 };
 use crate::f2::storage::test_sql::host::{
-    SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, err_msg, err_param,
-    pg_xact_ctx,
+    SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, err_msg, err_param, pg_xact_ctx,
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{c_char, c_int, c_void};
@@ -83,12 +78,7 @@ fn verdict_name(v: ZoneVerdict) -> &'static str {
     }
 }
 fn col_rel_schema(rel: *mut HostRel) -> Result<&'static CF2tColSchema, SiftError> {
-    let c = requests::Storage {
-        relation: (rel).cast(),
-        kind: 0,
-        ..Default::default()
-    }
-    .run()?;
+    let c = requests::Storage { relation: (rel).cast(), kind: 0, ..Default::default() }.run()?;
     let schema = c.schema.cast::<CF2tColSchema>();
     if schema.is_null() {
         return Err(err_msg("missing SiftColSchema"));
@@ -131,10 +121,7 @@ where
         Ok(())
     })
 }
-fn eval_zone_verdict(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    is_float: bool,
-) -> Result<SqlRet, SiftError> {
+fn eval_zone_verdict(fcinfo: *mut sift_abi::HostCallInfo, is_float: bool) -> Result<SqlRet, SiftError> {
     unsafe {
         let mut vals: [CColValue; 16] = FromZeros::new_zeroed();
         let nvals = if is_float {
@@ -170,11 +157,7 @@ fn eval_zone_verdict(
         d.parent = -1;
         d.kind = F2T_COLK_SCALAR;
         d.store = if is_float { F2T_COLS_F8 } else { F2T_COLS_INT };
-        d.r#type = if is_float {
-            F2T_COLT_FLOAT8
-        } else {
-            F2T_COLT_INT8
-        };
+        d.r#type = if is_float { F2T_COLT_FLOAT8 } else { F2T_COLT_INT8 };
         d.path = c"".as_ptr();
         let nrows = arg_i32(fcinfo, 5)? as u32;
         let v = sift_f2_zone_verdict(
@@ -196,19 +179,10 @@ pub fn sql_zone_verdict_i8(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 }
 fn fmt_g(v: f64) -> String {
     if v.is_infinite() {
-        return if v.is_sign_negative() {
-            "-Infinity"
-        } else {
-            "Infinity"
-        }
-        .to_owned();
+        return if v.is_sign_negative() { "-Infinity" } else { "Infinity" }.to_owned();
     }
     if v == 0.0 {
-        return if v.is_sign_negative() {
-            "-0".to_owned()
-        } else {
-            "0".to_owned()
-        };
+        return if v.is_sign_negative() { "-0".to_owned() } else { "0".to_owned() };
     }
     let abs = v.abs();
     if abs >= 1e-4 && abs < 1e6 {
@@ -238,13 +212,7 @@ pub fn sql_zone_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                 z.nnull
             ));
         } else {
-            out.push_str(&format!(
-                "{g}:{:x}:{}:{}:{}",
-                z.flags & 0x7F,
-                z.min,
-                z.max,
-                z.nnull
-            ));
+            out.push_str(&format!("{g}:{:x}:{}:{}:{}", z.flags & 0x7F, z.min, z.max, z.nnull));
         }
     })?;
     SqlRet::text(&out)
@@ -308,11 +276,7 @@ pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
             granules += u64::from(ng);
             for (d, &end_want) in dir_s.iter().zip(ends_s) {
                 part_read_bytes_rs(rel.raw(), part, gs.off + d.data_off, &mut hdr)?;
-                let c0 = ptr::read_unaligned(
-                    hdr[size_of::<CGranuleHeader>()..]
-                        .as_ptr()
-                        .cast::<CChunkRef>(),
-                );
+                let c0 = ptr::read_unaligned(hdr[size_of::<CGranuleHeader>()..].as_ptr().cast::<CChunkRef>());
                 if c0.off.wrapping_add(c0.len) == end_want {
                     exact += 1;
                 }
@@ -354,20 +318,11 @@ fn pt_hash_bytes(s: &[u8]) -> u64 {
 }
 #[inline]
 fn pt_hash_combine(h: u64, x: u64) -> u64 {
-    pt_fmix64(
-        h ^ x
-            .wrapping_add(0x9e37_79b9_7f4a_7c15)
-            .wrapping_add(h << 6)
-            .wrapping_add(h >> 2),
-    )
+    pt_fmix64(h ^ x.wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_add(h << 6).wrapping_add(h >> 2))
 }
 #[inline]
 fn pt_bucket(h: u64, log2_buckets: u8) -> u32 {
-    if log2_buckets == 0 {
-        0
-    } else {
-        (h >> (64 - u32::from(log2_buckets))) as u32
-    }
+    if log2_buckets == 0 { 0 } else { (h >> (64 - u32::from(log2_buckets))) as u32 }
 }
 fn check_point_col(blob: &[u8], pc: &PointCol, cols: &[CSiftColIn], gstart: &[i32]) -> i32 {
     let nbuckets = 1usize << pc.log2_buckets;
@@ -461,9 +416,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     unsafe {
         let n = arg_i32(fcinfo, 0)?;
         if n < F2T_POINT_MIN_ROWS {
-            return Err(err_param(format!(
-                "rows must be at least {F2T_POINT_MIN_ROWS}"
-            )));
+            return Err(err_param(format!("rows must be at least {F2T_POINT_MIN_ROWS}")));
         }
         let nu = n as usize;
         let mut rs = arg_i32(fcinfo, 1)? as i64 as u64;
@@ -514,16 +467,8 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         for c in 0..ZONE_TEST_COLUMNS {
             cols[c].kind = SIFT_CELL_INT as i32;
             cols[c].i = vals[c].as_ptr();
-            cols[c].isnull = if c == NULLY {
-                nulls.as_ptr()
-            } else {
-                none.as_ptr()
-            };
-            cols[c].tag = if c == TAGGED {
-                tags.as_ptr()
-            } else {
-                ptr::null()
-            };
+            cols[c].isnull = if c == NULLY { nulls.as_ptr() } else { none.as_ptr() };
+            cols[c].tag = if c == TAGGED { tags.as_ptr() } else { ptr::null() };
         }
         cols[TEXTKEY].kind = SIFT_CELL_STR as i32;
         cols[TEXTKEY].s = textp.as_ptr();
@@ -544,21 +489,10 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         rows.time_col = (1 + TIMELIKE) as i32;
         rows.sort_cols = sort_cols.as_ptr();
         rows.nsort = 1;
-        let mut out = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
+        let mut out = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         crate::guard::call_host(|eb| sift_f2d_gran_sb_init(&mut out, eb))?;
         let mut failures = 0i32;
-        failures += i32::from(!call_point_dir_build(
-            &rows,
-            &gstart,
-            (nu as u64) * 1000,
-            &mut out,
-        )?);
+        failures += i32::from(!call_point_dir_build(&rows, &gstart, (nu as u64) * 1000, &mut out)?);
         let blob = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), out.len.max(0) as usize);
         let hdr = ptr::read_unaligned(blob.as_ptr().cast::<PointHdr>());
         failures += i32::from(!(hdr.magic == F2T_POINT_MAGIC && hdr.version == F2T_POINT_VERSION));
@@ -569,12 +503,8 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             let pc = ptr::read_unaligned(blob[off..].as_ptr().cast::<PointCol>());
             for i in 0..pc.nleaves as usize {
                 let lv = pc.leaves[i] as usize;
-                failures += i32::from(
-                    !(lv != TIMELIKE
-                        && lv != TAGGED
-                        && (lv != NARROW || pc.nleaves > 1)
-                        && lv != UNIQUE),
-                );
+                failures +=
+                    i32::from(!(lv != TIMELIKE && lv != TAGGED && (lv != NARROW || pc.nleaves > 1) && lv != UNIQUE));
             }
             for i in pc.nleaves as usize..F2T_POINT_MAX_COMP {
                 failures += i32::from(pc.leaves[i] != F2T_POINT_NO_LEAF);
@@ -589,57 +519,28 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
                 F2T_PK_INT64
             };
             failures += i32::from(pc.key_kind != want_kind);
-            let pair = pc.nleaves == 2
-                && (pc.leaves[0] as usize + pc.leaves[1] as usize) == (PAIR_A + PAIR_B);
-            failures += i32::from(
-                ((pc.flags & u16::from(F2T_PCOL_UNIQUE)) != 0)
-                    != (pc.leaves[0] as usize == UUIDKEY || pair),
-            );
+            let pair = pc.nleaves == 2 && (pc.leaves[0] as usize + pc.leaves[1] as usize) == (PAIR_A + PAIR_B);
+            failures +=
+                i32::from(((pc.flags & u16::from(F2T_PCOL_UNIQUE)) != 0) != (pc.leaves[0] as usize == UUIDKEY || pair));
             composite += i32::from(pc.key_kind == F2T_PK_COMPOSITE);
             pairs += i32::from(pair);
             failures += check_point_col(blob, &pc, &cols, &gstart);
         }
-        failures +=
-            i32::from(!(pairs == 1 && composite >= 1 && i32::from(hdr.ncols) == 4 + composite));
+        failures += i32::from(!(pairs == 1 && composite >= 1 && i32::from(hdr.ncols) == 4 + composite));
         let nkeys = hdr.ncols;
         rows.nsort = 0;
-        failures += i32::from(!call_point_dir_build(
-            &rows,
-            &gstart,
-            (nu as u64) * 1000,
-            &mut out,
-        )?);
+        failures += i32::from(!call_point_dir_build(&rows, &gstart, (nu as u64) * 1000, &mut out)?);
         let hdr2 = ptr::read_unaligned(out.data.cast::<PointHdr>());
         failures += i32::from(hdr2.ncols != nkeys + 1);
-        failures += i32::from(!call_point_dir_build(
-            &rows,
-            &gstart,
-            (nu as u64) * 40,
-            &mut out,
-        )?);
+        failures += i32::from(!call_point_dir_build(&rows, &gstart, (nu as u64) * 40, &mut out)?);
         let hdr3 = ptr::read_unaligned(out.data.cast::<PointHdr>());
         failures += i32::from(hdr3.ncols != 2);
-        failures += i32::from(call_point_dir_build(
-            &rows,
-            &gstart,
-            (nu as u64) * 8,
-            &mut out,
-        )?);
+        failures += i32::from(call_point_dir_build(&rows, &gstart, (nu as u64) * 8, &mut out)?);
         rows.ncol_ids = 1;
-        failures += i32::from(!call_point_dir_build(
-            &rows,
-            &gstart,
-            (nu as u64) * 1000,
-            &mut out,
-        )?);
+        failures += i32::from(!call_point_dir_build(&rows, &gstart, (nu as u64) * 1000, &mut out)?);
         rows.ncol_ids = 0;
         rows.nrows = F2T_POINT_MIN_ROWS - 1;
-        failures += i32::from(call_point_dir_build(
-            &rows,
-            &gstart,
-            (nu as u64) * 1000,
-            &mut out,
-        )?);
+        failures += i32::from(call_point_dir_build(&rows, &gstart, (nu as u64) * 1000, &mut out)?);
         if !out.data.is_null() {
             pg_free(out.data);
         }
@@ -680,11 +581,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
                 let def = &cols[pc.leaves[l] as usize];
                 out.push_str(&col_def_label(def));
             }
-            out.push_str(&format!(
-                ":{}:{}",
-                i32::from((pc.flags & u16::from(F2T_PCOL_UNIQUE)) != 0),
-                pc.nentries
-            ));
+            out.push_str(&format!(":{}:{}", i32::from((pc.flags & u16::from(F2T_PCOL_UNIQUE)) != 0), pc.nentries));
         }
         Ok(())
     })?;

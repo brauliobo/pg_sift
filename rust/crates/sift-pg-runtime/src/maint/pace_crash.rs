@@ -1,28 +1,25 @@
 use super::pacer::{
-    sift_pacer_get_worker_state, sift_pacer_pause_ms, sift_pacer_queue_relation,
-    sift_pacer_rel_wal_bucket, sift_pacer_reset_options, sift_pacer_set_worker_state,
-    sift_pacer_wal_bucket, sift_pacer_wal_rate_kbps,
+    sift_pacer_get_worker_state, sift_pacer_pause_ms, sift_pacer_queue_relation, sift_pacer_rel_wal_bucket,
+    sift_pacer_reset_options, sift_pacer_set_worker_state, sift_pacer_wal_bucket, sift_pacer_wal_rate_kbps,
 };
 use super::runtime::{sift_maint_step_active, sift_maint_table, sift_maint_waiting_pace};
 use super::sched::{sift_maint_begin, sift_maint_end};
 use super::step_drain::{sift_maint_step_cap_yield, sift_maint_step_lock_waiter};
 use super::{
-    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, maintenance_reads,
-    my_proc_pid, now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
+    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, maintenance_reads, my_proc_pid, now_ts,
+    pg_call, sift_part_lock_held, wal_bytes_now,
 };
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
 use crate::runtime::maint::policy::{
     CCrashReapEvent, CStandbyHorizon, CStandbyResult, CWalSenderSample, sift_f2_pace_deadline_us,
     sift_horizon_ring_record, sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
-    sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel, sift_rs_f2_pace_units,
-    sift_rs_f2_step_budget, sift_rs_horizon_ring_lagged, sift_rs_horizon_wraparound_urgent,
-    sift_rs_standby_evaluate, sift_rs_wal_reserve,
+    sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel, sift_rs_f2_pace_units, sift_rs_f2_step_budget,
+    sift_rs_horizon_ring_lagged, sift_rs_horizon_wraparound_urgent, sift_rs_standby_evaluate, sift_rs_wal_reserve,
 };
 use crate::shm::maint::sched::sift_maint_enqueue;
 use crate::shm::maint::types::{
-    CMaintClaim, CMaintHost, CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK,
-    SIFT_SLOT_FREE, SIFT_TIER_P2,
+    CMaintClaim, CMaintHost, CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK, SIFT_SLOT_FREE, SIFT_TIER_P2,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -93,12 +90,7 @@ pub unsafe extern "C" fn sift_standby_sender_active(w: *const c_void) -> bool {
     (unsafe { maintenance_reads::pid(w) }) != 0
 }
 fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
-    let mut res = CStandbyResult {
-        found: false,
-        blocks_tail: false,
-        max_lag_bytes: 0,
-        replay_floor_lsn: u64::MAX,
-    };
+    let mut res = CStandbyResult { found: false, blocks_tail: false, max_lag_bytes: 0, replay_floor_lsn: u64::MAX };
     let mut ti = [0u64; 6];
     let _ = unsafe { maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast()) };
     if ti[1] != 0 {
@@ -108,11 +100,7 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
     if n <= 0 || (sync_only && maintenance_reads::sync_rep_requested() == 0) {
         return res;
     }
-    let insert = if need_insert {
-        maintenance_reads::get_xlog_insert_rec_ptr()
-    } else {
-        0
-    };
+    let insert = if need_insert { maintenance_reads::get_xlog_insert_rec_ptr() } else { 0 };
     let mut buf = Vec::with_capacity(n as usize);
     for i in 0..n {
         let mut s = CWalSenderSample {
@@ -158,25 +146,16 @@ fn with_ring<R>(f: impl FnOnce(*mut CStandbyHorizon) -> R) -> R {
     }
     PACE.with(|p| {
         let mut st = p.borrow_mut();
-        let ptr = if !st.ring.is_null() {
-            st.ring
-        } else {
-            &raw mut st.local_ring
-        };
+        let ptr = if !st.ring.is_null() { st.ring } else { &raw mut st.local_ring };
         f(ptr)
     })
 }
-pub unsafe extern "C" fn sift_standby_safe_horizon(
-    index: *mut sift_abi::HostRel,
-    urgent_freeze: bool,
-) -> u64 {
+pub unsafe extern "C" fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64 {
     let mut raw = 0u64;
     let mut urgent_wrap = false;
     pg_call(|| {
         // SAFETY: `index` is a valid open `Relation`; runs inside `PG_TRY`.
-        raw = unsafe {
-            sift_pg_base::pg::pg_try_call(|| crate::crt::host::runtime::sift_horizon(index).value)
-        }?;
+        raw = unsafe { sift_pg_base::pg::pg_try_call(|| crate::crt::host::runtime::sift_horizon(index).value) }?;
         let (ok, next_xid, frozen_xid, freeze_age) = unsafe { pg::relation_get_relid(index)? };
         if ok {
             urgent_wrap = sift_rs_horizon_wraparound_urgent(next_xid, frozen_xid, freeze_age);
@@ -263,19 +242,10 @@ pub unsafe fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
             } else {
                 PACE.with(|p| {
                     let s = p.borrow();
-                    if s.par_paced {
-                        s.par_tier
-                    } else {
-                        SIFT_TIER_P2 as i32
-                    }
+                    if s.par_paced { s.par_tier } else { SIFT_TIER_P2 as i32 }
                 })
             };
-            sift_pacer_get_worker_state(
-                &mut o.delay,
-                &mut o.wal_rate,
-                &mut o.bucket_rel,
-                &mut o.queue_rel,
-            );
+            sift_pacer_get_worker_state(&mut o.delay, &mut o.wal_rate, &mut o.bucket_rel, &mut o.queue_rel);
         }
         true
     }
@@ -387,12 +357,7 @@ fn wal_debit(now_us: u64) {
             let mut s = p.borrow_mut();
             let b = cur.saturating_sub(s.wal_base);
             s.wal_base = cur;
-            (
-                b,
-                s.fg_wal_only || s.par_wal_only,
-                s.explicit_bucket_rel,
-                s.explicit_wal_rate,
-            )
+            (b, s.fg_wal_only || s.par_wal_only, s.explicit_bucket_rel, s.explicit_wal_rate)
         });
         if bytes == 0 {
             return;
@@ -401,16 +366,8 @@ fn wal_debit(now_us: u64) {
         if m.is_null() {
             return;
         }
-        let bucket = if wo {
-            sift_pacer_rel_wal_bucket(m, brel)
-        } else {
-            sift_pacer_wal_bucket(m)
-        };
-        let kbps = if wo {
-            erate
-        } else {
-            sift_pacer_wal_rate_kbps()
-        };
+        let bucket = if wo { sift_pacer_rel_wal_bucket(m, brel) } else { sift_pacer_wal_bucket(m) };
+        let kbps = if wo { erate } else { sift_pacer_wal_rate_kbps() };
         let due = sift_rs_wal_reserve(bucket.cast(), now_us, bytes, kbps);
         PACE.with(|p| {
             let mut s = p.borrow_mut();
@@ -470,13 +427,7 @@ pub(crate) fn sift_f2_pace_pay_tier(default_tier: u32) {
             let d = s.wal_due;
             s.owed = 0;
             s.wal_due = 0;
-            (
-                u,
-                d,
-                s.fg_wal_only || s.par_wal_only,
-                s.par_paced,
-                s.par_tier,
-            )
+            (u, d, s.fg_wal_only || s.par_wal_only, s.par_paced, s.par_tier)
         });
         if pace_should_yield() {
             return Ok(());
@@ -536,19 +487,7 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
 }
 /* ---- 3. Crash Tracker Host Bridge ---- */
 fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::damage_or_log(
-            err.as_ptr(),
-            ptr::null(),
-            i64::from(rc != 2 && rc != -2),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        )
-    }
+    unsafe { pg::damage_or_log(err.as_ptr(), ptr::null(), i64::from(rc != 2 && rc != -2), 0, 0, 0, 0, 0, 0) }
 }
 pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintClaim) {
     pg_call(|| {
@@ -556,18 +495,16 @@ pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintC
         let dd = maintenance_reads::data_directory();
         let rc = unsafe {
             let c = &*claim;
-            sift_rs_crash_begin(
-                sift_pg_core::sys::runtime::maint::policy::SiftRsCrashBeginArgs {
-                    data_dir: dd,
-                    worker,
-                    db: c.db,
-                    rel: c.rel,
-                    kind: c.kind as u8,
-                    pid: my_proc_pid(),
-                    err_buf: err.as_mut_ptr(),
-                    err_cap: err.len(),
-                },
-            )
+            sift_rs_crash_begin(sift_pg_core::sys::runtime::maint::policy::SiftRsCrashBeginArgs {
+                data_dir: dd,
+                worker,
+                db: c.db,
+                rel: c.rel,
+                kind: c.kind as u8,
+                pid: my_proc_pid(),
+                err_buf: err.as_mut_ptr(),
+                err_cap: err.len(),
+            })
         };
         if rc != 0 {
             return crash_raise(rc, &err);
@@ -597,10 +534,7 @@ pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
         Ok(())
     });
 }
-pub(super) unsafe fn sift_maint_crash_reap_leftovers(
-    m: *mut sift_abi::HostMaintTable,
-    host: *const CMaintHost,
-) {
+pub(super) unsafe fn sift_maint_crash_reap_leftovers(m: *mut sift_abi::HostMaintTable, host: *const CMaintHost) {
     unsafe {
         if maintenance_reads::is_under_postmaster() == 0 {
             return;
@@ -608,20 +542,14 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
         pg_call(|| {
             let ptrs = fetch_shmem_ptrs(m);
             let naptime_ms = ptrs[6].cast::<u32>().read_unaligned();
-            let mut evs = [CCrashReapEvent {
-                db: 0,
-                rel: 0,
-                kind: 0,
-                escalate: false,
-                crashes: 0,
-                backoff_us: 0,
-            }; SIFT_MAINT_MAX_WORKERS];
+            let mut evs = [CCrashReapEvent { db: 0, rel: 0, kind: 0, escalate: false, crashes: 0, backoff_us: 0 };
+                SIFT_MAINT_MAX_WORKERS];
             let mut n = 0u32;
             let mut err: [c_char; 512] = [0; 512];
             let now = now_ts();
             let dd = maintenance_reads::data_directory();
-            let rc = sift_rs_crash_reap_leftovers(
-                sift_pg_core::sys::runtime::maint::policy::SiftRsCrashReapLeftoversArgs {
+            let rc =
+                sift_rs_crash_reap_leftovers(sift_pg_core::sys::runtime::maint::policy::SiftRsCrashReapLeftoversArgs {
                     data_dir: dd,
                     pid: my_proc_pid(),
                     naptime_ms,
@@ -630,8 +558,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                     count_out: &mut n,
                     err_buf: err.as_mut_ptr(),
                     err_cap: err.len(),
-                },
-            );
+                });
             if rc != 0 {
                 return crash_raise(rc, &err);
             }
@@ -659,11 +586,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                     let slots = ptrs[16].cast::<crate::runtime::maint::sched::CMaintSlot>();
                     for i in 0..SIFT_MAINT_SLOTS {
                         let s = &mut *slots.add(i);
-                        if s.state != SIFT_SLOT_FREE
-                            && s.db == ev.db
-                            && s.rel == ev.rel
-                            && s.kind == ev.kind
-                        {
+                        if s.state != SIFT_SLOT_FREE && s.db == ev.db && s.rel == ev.rel && s.kind == ev.kind {
                             s.failures = ev.crashes;
                             s.crashes = ev.crashes;
                             break;
@@ -671,11 +594,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                     }
                     sift_maint_end(m);
                 }
-                let detail = if ev.escalate {
-                    [9, 2, 0]
-                } else {
-                    [9, 3, ev.backoff_us / 1000]
-                };
+                let detail = if ev.escalate { [9, 2, 0] } else { [9, 3, ev.backoff_us / 1000] };
                 pg::damage_or_log(
                     ptr::null(),
                     ptr::null(),
@@ -692,28 +611,21 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
         });
     }
 }
-pub(crate) fn sift_maint_crash_quarantine_reason(
-    db: u32,
-    rel: u32,
-    buf: *mut c_char,
-    sz: usize,
-) -> bool {
+pub(crate) fn sift_maint_crash_quarantine_reason(db: u32, rel: u32, buf: *mut c_char, sz: usize) -> bool {
     let mut found = false;
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = maintenance_reads::data_directory();
-        let rc = sift_rs_crash_walk_rel(
-            sift_pg_core::sys::runtime::maint::policy::SiftRsCrashWalkRelArgs {
-                data_dir: dd,
-                db,
-                rel,
-                clear: false,
-                reason_buf: buf,
-                reason_cap: sz,
-                err_buf: err.as_mut_ptr(),
-                err_cap: err.len(),
-            },
-        );
+        let rc = sift_rs_crash_walk_rel(sift_pg_core::sys::runtime::maint::policy::SiftRsCrashWalkRelArgs {
+            data_dir: dd,
+            db,
+            rel,
+            clear: false,
+            reason_buf: buf,
+            reason_cap: sz,
+            err_buf: err.as_mut_ptr(),
+            err_cap: err.len(),
+        });
         if rc < 0 {
             return crash_raise(rc, &err);
         }
@@ -726,18 +638,16 @@ pub(crate) fn sift_maint_crash_clear_count(db: u32, rel: u32) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = maintenance_reads::data_directory();
-        let rc = sift_rs_crash_walk_rel(
-            sift_pg_core::sys::runtime::maint::policy::SiftRsCrashWalkRelArgs {
-                data_dir: dd,
-                db,
-                rel,
-                clear: true,
-                reason_buf: ptr::null_mut(),
-                reason_cap: 0,
-                err_buf: err.as_mut_ptr(),
-                err_cap: err.len(),
-            },
-        );
+        let rc = sift_rs_crash_walk_rel(sift_pg_core::sys::runtime::maint::policy::SiftRsCrashWalkRelArgs {
+            data_dir: dd,
+            db,
+            rel,
+            clear: true,
+            reason_buf: ptr::null_mut(),
+            reason_cap: 0,
+            err_buf: err.as_mut_ptr(),
+            err_cap: err.len(),
+        });
         if rc < 0 {
             return crash_raise(rc, &err);
         }

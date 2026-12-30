@@ -4,9 +4,7 @@ use std::collections::HashSet;
 
 use crate::cte::hoist::deferred_fence_tag_loc;
 use crate::cte::hoist_driver::CteHoistHost;
-use crate::pg_ast::{
-    PG_RTE_FUNCTION, PG_RTE_LATERAL, PG_RTE_SUBQUERY, PgPtr, collect_child_queries, list_ptrs,
-};
+use crate::pg_ast::{PG_RTE_FUNCTION, PG_RTE_LATERAL, PG_RTE_SUBQUERY, PgPtr, collect_child_queries, list_ptrs};
 
 fn collect_srf_exprs<H: CteHoistHost>(
     host: &mut H,
@@ -50,10 +48,8 @@ fn collect_deferred_walk<H: CteHoistHost>(
         return Ok(fences);
     }
     host.check_stack_and_int()?;
-    let f_rtes: Vec<PgPtr> = list_ptrs(host, host.query_info(q).rtable)
-        .into_iter()
-        .filter(|rte| deferred_set.contains(rte))
-        .collect();
+    let f_rtes: Vec<PgPtr> =
+        list_ptrs(host, host.query_info(q).rtable).into_iter().filter(|rte| deferred_set.contains(rte)).collect();
     if !f_rtes.is_empty() {
         let mut fes = Vec::new();
         let mut locs = Vec::new();
@@ -113,10 +109,7 @@ pub fn run_restore_deferred_fences<H: CteHoistHost>(host: &mut H, fences: PgPtr)
 }
 
 /// Runs `sift_cte_join_needs_deferred_fence`.
-pub fn run_join_needs_deferred_fence<H: CteHoistHost>(
-    host: &mut H,
-    root: PgPtr,
-) -> Result<bool, H::Error> {
+pub fn run_join_needs_deferred_fence<H: CteHoistHost>(host: &mut H, root: PgPtr) -> Result<bool, H::Error> {
     for rte_ptr in list_ptrs(host, host.planner_info_rtable(root)) {
         let rte = host.rte_info(rte_ptr);
         if rte.kind != PG_RTE_FUNCTION {
@@ -134,11 +127,7 @@ pub fn run_join_needs_deferred_fence<H: CteHoistHost>(
 }
 
 /// Runs `sift_cte_wrap_deferred_fences`.
-pub fn run_wrap_deferred_fences<H: CteHoistHost>(
-    host: &mut H,
-    fences: PgPtr,
-    which: PgPtr,
-) -> Result<(), H::Error> {
+pub fn run_wrap_deferred_fences<H: CteHoistHost>(host: &mut H, fences: PgPtr, which: PgPtr) -> Result<(), H::Error> {
     for (idx, fence) in host.list_items(fences).into_iter().enumerate() {
         if !host.bms_member(which, idx as i32) {
             continue;

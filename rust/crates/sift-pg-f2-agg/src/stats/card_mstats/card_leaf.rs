@@ -1,14 +1,14 @@
 use super::F2ColCardStats;
 use super::card::{
-    CF2CardPart, CF2CardView, CSiftPlanSnapshot, CardPart, CardSample, SIFT_AGG_CARD_PARTS,
-    card_open_part, choose_parts,
+    CF2CardPart, CF2CardView, CSiftPlanSnapshot, CardPart, CardSample, SIFT_AGG_CARD_PARTS, card_open_part,
+    choose_parts,
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{call_eb, host_alloc_in};
 use crate::consts::CARD_HIST_BUCKETS;
 use crate::scan::fill::pg_scan::{
-    ScanRelation, mcxt_cur, sift_f2e_pg_part_read_sec,
-    sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta,
+    ScanRelation, mcxt_cur, sift_f2e_pg_part_read_sec, sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete,
+    sift_pg_scan_rel_meta,
 };
 use crate::stats::card_shm::card_shm_update_col_impl;
 use crate::stats::colstat::CRelFileLocator;
@@ -35,11 +35,7 @@ use sift_pg_f2_storage::consts::SEC_ZONES;
 #[inline]
 fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
     for leaf in 0..ncols {
-        let pc = if p.phys.is_null() {
-            leaf as i32
-        } else {
-            c_int::from(unsafe { *p.phys.add(leaf) })
-        };
+        let pc = if p.phys.is_null() { leaf as i32 } else { c_int::from(unsafe { *p.phys.add(leaf) }) };
         if pc == c_int::from(col) {
             return leaf as i32;
         }
@@ -72,20 +68,12 @@ pub(super) unsafe fn sample_unheld(
             if matched_cols.is_empty() {
                 continue;
             }
-            let mut lg = leaf::preaggregate::LazyGranuleOpenDesc::new(
-                s.g,
-                index,
-                p.part,
-                p.dir.add(s.g as usize).cast(),
-            );
+            let mut lg =
+                leaf::preaggregate::LazyGranuleOpenDesc::new(s.g, index, p.part, p.dir.add(s.g as usize).cast());
             sift_pg_base::pg::error::pg_try(|eb| lg.call(eb))?;
             let hdr = lg.arg1;
             let scale = (p.rows as f64) / ((*p.d).nrows.max(1) as f64);
-            for ((&col, &leaf), &nent) in matched_cols
-                .iter()
-                .zip(matched_leaves.iter())
-                .zip(matched_entries.iter())
-            {
+            for ((&col, &leaf), &nent) in matched_cols.iter().zip(matched_leaves.iter()).zip(matched_entries.iter()) {
                 let mut ov = leaf::preaggregate::Chunks::new(i32::from(col), hdr.cast());
                 let _ = sift_pg_base::pg::error::pg_try(|eb| ov.call(eb));
                 if ov.flag0 {
@@ -143,11 +131,7 @@ fn zone_shape(z: &[CSiftCardZone], nrows: &[u32], gmin: i64, gmax: i64) -> (f64,
         if zi.nnull >= nr {
             continue;
         }
-        span += if range > 0.0 {
-            ((zi.max as f64) - (zi.min as f64)) / range
-        } else {
-            1.0
-        };
+        span += if range > 0.0 { ((zi.max as f64) - (zi.min as f64)) / range } else { 1.0 };
         used += 1;
         if let Some(pmin) = prev {
             pairs += 1;
@@ -159,16 +143,8 @@ fn zone_shape(z: &[CSiftCardZone], nrows: &[u32], gmin: i64, gmax: i64) -> (f64,
         }
         prev = Some(zi.min);
     }
-    let overlap = if used > 0 {
-        (span / f64::from(used)).min(1.0)
-    } else {
-        0.0
-    };
-    let mono = if pairs > 0 {
-        (net as f64) / (pairs as f64)
-    } else {
-        0.0
-    };
+    let overlap = if used > 0 { (span / f64::from(used)).min(1.0) } else { 0.0 };
+    let mono = if pairs > 0 { (net as f64) / (pairs as f64) } else { 0.0 };
     (overlap, mono)
 }
 fn zone_hist(
@@ -257,29 +233,14 @@ unsafe fn fold_leaf(
         let zsz = size_of::<SiftZone>() as u64;
         for pk in parts {
             let part = card_open_part(index, locator, &pk.d, pk.part_id as u32)?;
-            let col = if pk.phys.is_null() {
-                leaf as i32
-            } else {
-                c_int::from(*pk.phys.add(leaf))
-            };
+            let col = if pk.phys.is_null() { leaf as i32 } else { c_int::from(*pk.phys.add(leaf)) };
             let zs = sift_part_section(part.cast(), SEC_ZONES);
             let (ncols, _) = part_hdr_dims(part.cast());
-            if col < 0
-                || zs.is_null()
-                || sec_len(zs.cast()) != u64::from(ncols) * u64::from(pk.ng) * zsz
-            {
+            if col < 0 || zs.is_null() || sec_len(zs.cast()) != u64::from(ncols) * u64::from(pk.ng) * zsz {
                 lf.zones = false;
                 continue;
             }
-            let mut zbuf = vec![
-                SiftZone {
-                    min_bits: 0,
-                    max_bits: 0,
-                    nnull: 0,
-                    flags: 0,
-                };
-                pk.ng as usize
-            ];
+            let mut zbuf = vec![SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 }; pk.ng as usize];
             let off = u64::from(col as u32) * u64::from(pk.ng) * zsz;
             let ok = call_eb(|eb| {
                 sift_f2e_pg_part_read_sec(
@@ -321,21 +282,14 @@ unsafe fn fold_leaf(
         Ok(())
     }
 }
-fn fill_leaf(
-    cs: &mut F2ColCardStats,
-    lf: &LeafFold,
-    zf: &ZoneFold,
-    all_parts: bool,
-    total_rows: u64,
-) {
+fn fill_leaf(cs: &mut F2ColCardStats, lf: &LeafFold, zf: &ZoneFold, all_parts: bool, total_rows: u64) {
     cs.total_rows = total_rows;
     cs.flags |= SIFT_CSTAT_KEY_LEAF;
     if !all_parts || !lf.zones {
         cs.flags |= SIFT_CSTAT_SAMPLED;
     }
     if lf.zones {
-        let (snull, skey) =
-            scale_card_leaf_counts(all_parts, total_rows, lf.rows, lf.null_rows, lf.key_rows);
+        let (snull, skey) = scale_card_leaf_counts(all_parts, total_rows, lf.rows, lf.null_rows, lf.key_rows);
         cs.null_rows = snull;
         if lf.key_known {
             cs.flags |= SIFT_CSTAT_HAS_KEY_PRESENT;
@@ -350,14 +304,7 @@ fn fill_leaf(
         cs.zone_overlap_ratio = ov;
         cs.zone_monotonicity = mono;
         if (cs.flags & SIFT_CSTAT_HAS_HIST) == 0
-            && zone_hist(
-                &lf.z,
-                &lf.nrows,
-                &lf.weights,
-                zf.min,
-                zf.max,
-                &mut cs.hist_bounds,
-            ) > 0
+            && zone_hist(&lf.z, &lf.nrows, &lf.weights, zf.min, zf.max, &mut cs.hist_bounds) > 0
         {
             cs.flags |= SIFT_CSTAT_HAS_HIST;
             cs.n_hist = CARD_HIST_BUCKETS as u8;
@@ -365,11 +312,7 @@ fn fill_leaf(
     }
     cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
 }
-pub(super) unsafe fn copy_chosen_parts(
-    fv: &mut CF2CardView,
-    chosen: &[CardPart],
-    ncols: usize,
-) -> u64 {
+pub(super) unsafe fn copy_chosen_parts(fv: &mut CF2CardView, chosen: &[CardPart], ncols: usize) -> u64 {
     unsafe {
         let (cx, mut granules) = (fv.cx, 0u64);
         for (k, ch) in chosen.iter().enumerate() {
@@ -378,14 +321,12 @@ pub(super) unsafe fn copy_chosen_parts(
             fp.part_id = ch.part_id;
             fp.rows = ch.rows;
             fp.ng = ch.ng;
-            fp.gnrows = host_alloc_in(cx, (fp.ng.max(1) as usize) * size_of::<u32>(), 4, false)
-                .cast::<u32>();
+            fp.gnrows = host_alloc_in(cx, (fp.ng.max(1) as usize) * size_of::<u32>(), 4, false).cast::<u32>();
             for g in 0..(fp.ng as usize) {
                 *fp.gnrows.add(g) = (*ch.dir.add(g)).nrows as u32;
             }
             if !ch.phys.is_null() {
-                fp.phys =
-                    host_alloc_in(cx, ncols.max(1) * size_of::<i16>(), 2, false).cast::<i16>();
+                fp.phys = host_alloc_in(cx, ncols.max(1) * size_of::<i16>(), 2, false).cast::<i16>();
                 sift_pg_base::guard::copy_opt(ch.phys, fp.phys, ncols);
             }
             granules += u64::from(ch.ng);
@@ -402,22 +343,9 @@ pub(super) unsafe fn count_and_choose_parts(
     need_stats: bool,
 ) -> Result<(u32, usize, u64), sift_host::SiftError> {
     unsafe {
-        let total_parts: u32 = plan
-            .partlists()
-            .iter()
-            .map(|pl| pl.nparts.max(0) as u32)
-            .sum();
+        let total_parts: u32 = plan.partlists().iter().map(|pl| pl.nparts.max(0) as u32).sum();
         let mut read_rows = 0u64;
-        let nchosen = choose_parts(
-            rel,
-            locator,
-            store,
-            plan,
-            chosen,
-            total_parts,
-            &mut read_rows,
-            need_stats,
-        )?;
+        let nchosen = choose_parts(rel, locator, store, plan, chosen, total_parts, &mut read_rows, need_stats)?;
         Ok((total_parts, nchosen, read_rows))
     }
 }
@@ -427,19 +355,13 @@ unsafe fn hydrate_chosen(
     work: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut pc = leaf::preaggregate::PlanCacheGet {
-            arg0: rel.cast(),
-            arg1: work.cast(),
-            ..Default::default()
-        };
+        let mut pc = leaf::preaggregate::PlanCacheGet { arg0: rel.cast(), arg1: work.cast(), ..Default::default() };
         sift_pg_base::pg::error::pg_try(|eb| pc.call(eb))?;
         let Some(plan_ref) = pc.arg0.cast::<CSiftPlanSnapshot>().as_ref() else {
             return Ok(());
         };
         let meta = sift_pg_scan_rel_meta(rel, fv.is_table)?;
-        if fv.has_shm_key
-            && (meta.schema_hash != fv.shm_key.schema_hash || meta.ncols as u32 != fv.view.ncols)
-        {
+        if fv.has_shm_key && (meta.schema_hash != fv.shm_key.schema_hash || meta.ncols as u32 != fv.view.ncols) {
             fv.nchosen = 0;
             fv.granules = 0;
             fv.needs_chosen = false;
@@ -453,8 +375,7 @@ unsafe fn hydrate_chosen(
             count_and_choose_parts(rel, meta.locator, meta.store, &plan, &mut chosen, false)?;
         let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize);
         if fv.has_shm_key
-            && (plan.manifest_version() != fv.shm_key.manifest_version
-                || granules != u64::from(fv.granules))
+            && (plan.manifest_version() != fv.shm_key.manifest_version || granules != u64::from(fv.granules))
         {
             fv.has_shm_key = false;
             fv.sample_stale = true;
@@ -477,12 +398,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
         if col >= fv.view.ncols || *fv.col_loaded.add(col as usize) != 0 {
             return;
         }
-        let cs = &mut *fv
-            .view
-            .cols
-            .cast_mut()
-            .cast::<F2ColCardStats>()
-            .add(col as usize);
+        let cs = &mut *fv.view.cols.cast_mut().cast::<F2ColCardStats>().add(col as usize);
         if fv.nchosen == 0 && !fv.needs_chosen {
             let lf = LeafFold::empty();
             let zf = ZoneFold::default();
@@ -496,12 +412,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                 let mut work = ptr::null_mut();
                 let cur_cx = mcxt_cur();
                 call_eb(|eb| {
-                    let _ = sift_host_pg_mcxt_create_small(
-                        cur_cx,
-                        c"sift card leaf".as_ptr(),
-                        &mut work,
-                        eb,
-                    );
+                    let _ = sift_host_pg_mcxt_create_small(cur_cx, c"sift card leaf".as_ptr(), &mut work, eb);
                 })?;
                 let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
                 let inner = (|| -> Result<(), sift_host::SiftError> {
@@ -533,20 +444,10 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                             && stride > 0
                             && u64::from(n_samp - 1) * u64::from(stride) < lf.z.len() as u64
                         {
-                            let cz = host_alloc_in(
-                                fv.cx,
-                                (n_samp as usize) * size_of::<CSiftCardZone>(),
-                                8,
-                                false,
-                            )
-                            .cast::<CSiftCardZone>();
+                            let cz = host_alloc_in(fv.cx, (n_samp as usize) * size_of::<CSiftCardZone>(), 8, false)
+                                .cast::<CSiftCardZone>();
                             if !cz.is_null() {
-                                for (i, &z) in
-                                    lf.z.iter()
-                                        .step_by(stride as usize)
-                                        .take(n_samp as usize)
-                                        .enumerate()
-                                {
+                                for (i, &z) in lf.z.iter().step_by(stride as usize).take(n_samp as usize).enumerate() {
                                     *cz.add(i) = z;
                                 }
                                 *fv.col_zones.add(col as usize) = cz;

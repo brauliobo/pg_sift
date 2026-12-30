@@ -49,11 +49,7 @@ pub const fn leaves_ios_var_action(
     indextlist_len: i32,
 ) -> u8 {
     if varno == index_var {
-        if varattno >= 1 && (varattno as i32) <= indextlist_len {
-            2
-        } else {
-            0
-        }
+        if varattno >= 1 && (varattno as i32) <= indextlist_len { 2 } else { 0 }
     } else if varno == relid && varlevelsup == 0 {
         1
     } else {
@@ -63,12 +59,7 @@ pub const fn leaves_ios_var_action(
 
 /// Validates a resolved `indextlist` Var inside `rewrite_ios_node`.
 #[inline]
-pub const fn leaves_ios_target_var_ok(
-    varno: u32,
-    varlevelsup: u32,
-    varattno: i16,
-    relid: u32,
-) -> bool {
+pub const fn leaves_ios_target_var_ok(varno: u32, varlevelsup: u32, varattno: i16, relid: u32) -> bool {
     varno == relid && varlevelsup == 0 && varattno > 0
 }
 
@@ -166,10 +157,7 @@ pub fn leaves_split_quals_drive<H: LeavesHost>(host: &mut H, nquals: usize) -> R
 }
 
 /// Orchestrates `sift_agg_dim_leaves_next` batch/row scan loop in safe Rust.
-pub fn leaves_next_row_drive<H: LeavesHost>(
-    host: &mut H,
-    mut row: i32,
-) -> Result<(bool, i32), H::Err> {
+pub fn leaves_next_row_drive<H: LeavesHost>(host: &mut H, mut row: i32) -> Result<(bool, i32), H::Err> {
     loop {
         let (has_batch, cur_row, batch_n, mask) = host.next_batch_state(row)?;
         if !has_batch {

@@ -9,11 +9,7 @@ pub unsafe extern "C" fn sift_agg_lookups_guess(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::cost_share::export_lookups_guess(r, l, at, lk, n, ir))
 }
-pub unsafe extern "C" fn sift_agg_base_lead_att(
-    ri: u32,
-    tb: bool,
-    ix: *mut sift_abi::HostIndexOptInfo,
-) -> i16 {
+pub unsafe extern "C" fn sift_agg_base_lead_att(ri: u32, tb: bool, ix: *mut sift_abi::HostIndexOptInfo) -> i16 {
     planner_entry(|| crate::plan::pb::cost_share::base_lead_att(ri, tb, ix))
 }
 pub unsafe fn sift_agg_join_key_share(
@@ -25,9 +21,7 @@ pub unsafe fn sift_agg_join_key_share(
     dv: *mut sift_abi::PgNode,
     ks: *mut sift_abi::PgNode,
 ) -> f64 {
-    let (share, keys) = planner_entry(|| {
-        crate::plan::pb::cost_share::join_key_share_rs(r.cast(), f, ld, fv, dm, dv)
-    });
+    let (share, keys) = planner_entry(|| crate::plan::pb::cost_share::join_key_share_rs(r.cast(), f, ld, fv, dm, dv));
     if !ks.is_null() {
         unsafe { core::ptr::write_unaligned(ks.cast::<f64>(), keys) }
     }
@@ -41,16 +35,11 @@ pub unsafe extern "C" fn sift_agg_off_key_sel(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::cost_share::off_key_sel_rs(r.cast(), l, ld, cp))
 }
-pub unsafe extern "C" fn sift_agg_card_leaf(
-    ix: *mut sift_abi::HostIndexOptInfo,
-    c: c_int,
-) -> c_int {
+pub unsafe extern "C" fn sift_agg_card_leaf(ix: *mut sift_abi::HostIndexOptInfo, c: c_int) -> c_int {
     (planner_entry(|| crate::plan::pb::cost_share::export_card_leaf(ix, c))) as i32
 }
 pub unsafe extern "C" fn sift_agg_spec_ncols_read(s: *mut sift_abi::PgNode) -> c_int {
-    (planner_entry(|| {
-        crate::plan::pb::cost_scan::spec_ncols_read_rs(s.cast_const().cast()).map(i64::from)
-    })) as i32
+    (planner_entry(|| crate::plan::pb::cost_scan::spec_ncols_read_rs(s.cast_const().cast()).map(i64::from))) as i32
 }
 pub unsafe extern "C" fn sift_agg_quals_sel(
     r: *mut sift_abi::HostPlannerInfo,
@@ -69,9 +58,7 @@ pub unsafe extern "C" fn sift_agg_open_cost(
     ri: u32,
     tb: bool,
 ) -> f64 {
-    planner_entry(|| {
-        crate::plan::pb::cost_scan::open_cost_rs(r.cast(), l, s.cast_const().cast(), ri, tb)
-    })
+    planner_entry(|| crate::plan::pb::cost_scan::open_cost_rs(r.cast(), l, s.cast_const().cast(), ri, tb))
 }
 pub unsafe extern "C" fn sift_agg_clause_prune(
     r: *mut sift_abi::HostPlannerInfo,
@@ -88,10 +75,7 @@ pub unsafe extern "C" fn sift_agg_table_prune(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::price::table_prune_rs(r, ri, cl.cast(), ld))
 }
-pub unsafe extern "C" fn sift_agg_in_lists_cost(
-    ix: *mut sift_abi::HostIndexOptInfo,
-    cl: *mut sift_abi::PgNode,
-) -> f64 {
+pub unsafe extern "C" fn sift_agg_in_lists_cost(ix: *mut sift_abi::HostIndexOptInfo, cl: *mut sift_abi::PgNode) -> f64 {
     planner_entry(|| crate::plan::pb::price_bytes::export_in_lists_cost(ix, cl))
 }
 pub unsafe fn sift_agg_agg_cost(
@@ -103,9 +87,7 @@ pub unsafe fn sift_agg_agg_cost(
     st: *mut sift_abi::PgNode,
     tt: *mut sift_abi::PgNode,
 ) -> Result<(), sift_host::SiftError> {
-    let (start, total) =
-        (|| crate::plan::pb::price_bytes::agg_cost_rs(r.cast(), l, ix, s.cast_const().cast(), g))(
-        )?;
+    let (start, total) = (|| crate::plan::pb::price_bytes::agg_cost_rs(r.cast(), l, ix, s.cast_const().cast(), g))()?;
     unsafe {
         if !st.is_null() {
             core::ptr::write_unaligned(st.cast::<f64>(), start);
@@ -127,8 +109,7 @@ pub unsafe extern "C" fn sift_agg_scan_price(
 ) {
     unsafe {
         planner_entry(|| {
-            let (open, total) =
-                crate::plan::pb::price_bytes::scan_price_rs(r.cast(), l, ix, k, vq)?;
+            let (open, total) = crate::plan::pb::price_bytes::scan_price_rs(r.cast(), l, ix, k, vq)?;
             if !op.is_null() {
                 core::ptr::write_unaligned(op.cast::<f64>(), open);
             }
@@ -168,9 +149,7 @@ pub unsafe extern "C" fn cte_prepare_cte_variant(
     w: *mut sift_abi::PgNode,
     cxo: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
-    planner_entry(|| {
-        crate::plan::pb::cte::cte_prepare_variant_rs(ps, ca.cast(), nm, hc, md, w, cxo.cast())
-    })
+    planner_entry(|| crate::plan::pb::cte::cte_prepare_variant_rs(ps, ca.cast(), nm, hc, md, w, cxo.cast()))
 }
 pub unsafe extern "C" fn sift_agg_index_advice(
     b: *mut sift_abi::PgNode,
@@ -190,20 +169,7 @@ pub unsafe extern "C" fn sift_agg_compile_aggregate(
     stl: *mut sift_abi::PgNode,
     ge: *mut sift_abi::PgNode,
 ) -> bool {
-    planner_entry(|| {
-        crate::plan::pb::gsets::compile_aggregate_rs(
-            r.cast(),
-            l,
-            o,
-            ix,
-            ir.cast(),
-            tb,
-            ex_,
-            sp,
-            stl,
-            ge,
-        )
-    })
+    planner_entry(|| crate::plan::pb::gsets::compile_aggregate_rs(r.cast(), l, o, ix, ir.cast(), tb, ex_, sp, stl, ge))
 }
 pub unsafe extern "C" fn sift_agg_star_fit_push(
     x: *mut sift_abi::PgNode,
@@ -211,9 +177,7 @@ pub unsafe extern "C" fn sift_agg_star_fit_push(
     k: c_int,
     o: *mut sift_abi::PgNode,
 ) -> bool {
-    planner_entry(|| unsafe {
-        crate::plan::pb::join_star::write_star_push(x, d, k, ptr::null(), o)
-    })
+    planner_entry(|| unsafe { crate::plan::pb::join_star::write_star_push(x, d, k, ptr::null(), o) })
 }
 pub unsafe extern "C" fn sift_agg_star_scan_keys(
     r: *mut sift_abi::handles::SiftAggStarRun,
@@ -224,15 +188,8 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
     n: *mut i32,
 ) -> *mut sift_abi::handles::ScanKeyData {
     planner_entry(|| {
-        crate::plan::pb::join_star::export_star_scan_keys(
-            r.cast(),
-            ix.cast(),
-            ks.cast(),
-            n.cast(),
-            im,
-            nk,
-        )
-        .map(|p| p.cast())
+        crate::plan::pb::join_star::export_star_scan_keys(r.cast(), ix.cast(), ks.cast(), n.cast(), im, nk)
+            .map(|p| p.cast())
     })
 }
 pub unsafe fn sift_agg_series_column(
@@ -242,9 +199,7 @@ pub unsafe fn sift_agg_series_column(
 ) -> Result<bool, sift_host::SiftError> {
     Ok(crate::plan::pb::backend::jstar_fuse::series_column(p, v, o))
 }
-pub unsafe fn sift_agg_series_quals(
-    sh: *mut sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_agg_series_quals(sh: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::backend::jstar_fuse::join_inputs::element_column(sh)
 }
 pub unsafe extern "C" fn sift_agg_semi_paths(
@@ -255,16 +210,7 @@ pub unsafe extern "C" fn sift_agg_semi_paths(
     jt: u32,
     ex: *mut sift_abi::handles::JoinPathExtraData,
 ) {
-    planner_entry(|| {
-        crate::plan::pb::join_star::semi_paths_rs(
-            r.cast(),
-            j.cast(),
-            o,
-            i,
-            u64::from(jt),
-            ex.cast(),
-        )
-    })
+    planner_entry(|| crate::plan::pb::join_star::semi_paths_rs(r.cast(), j.cast(), o, i, u64::from(jt), ex.cast()))
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_4_part2: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
@@ -301,26 +247,13 @@ pub unsafe fn sift_agg_two_shared_savings(ap: *mut sift_abi::PgList) -> f64 {
 pub unsafe fn sift_agg_two_dim_cost(ap: *mut sift_abi::PgList) -> f64 {
     planner_entry(|| crate::plan::pb::cost_scan::two_dim_cost_rs(ap.cast()))
 }
-pub unsafe fn sift_agg_var_clustered(
-    r: *mut sift_abi::HostPlannerInfo,
-    v: *mut sift_abi::PgNode,
-    ld: i16,
-) -> f64 {
+pub unsafe fn sift_agg_var_clustered(r: *mut sift_abi::HostPlannerInfo, v: *mut sift_abi::PgNode, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::export_var_clustered(r.cast(), v, ld))
 }
-pub unsafe fn sift_agg_key_skew(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    at: i16,
-) -> f64 {
+pub unsafe fn sift_agg_key_skew(r: *mut sift_abi::PgNode, l: *mut sift_abi::HostRelOptInfo, at: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, None))
 }
-pub unsafe fn sift_agg_sets_groups(
-    p: *mut sift_abi::PgNode,
-    g: *mut sift_abi::PgNode,
-    rw: f64,
-    uc: bool,
-) -> f64 {
+pub unsafe fn sift_agg_sets_groups(p: *mut sift_abi::PgNode, g: *mut sift_abi::PgNode, rw: f64, uc: bool) -> f64 {
     planner_entry(|| crate::plan::pb::price::sets_groups_rs(p, g.cast(), rw, uc))
 }
 pub unsafe fn sift_agg_reported_groups(
@@ -330,9 +263,7 @@ pub unsafe fn sift_agg_reported_groups(
 ) -> Result<f64, sift_host::SiftError> {
     crate::plan::pb::price::reported_groups_rs(p, g.cast(), gp)
 }
-pub unsafe fn sift_agg_lead_heap_att(
-    ix: *mut sift_abi::HostIndexOptInfo,
-) -> Result<i16, sift_host::SiftError> {
+pub unsafe fn sift_agg_lead_heap_att(ix: *mut sift_abi::HostIndexOptInfo) -> Result<i16, sift_host::SiftError> {
     Ok(((crate::plan::pb::price::lead_heap_att_rs(ix).map(i64::from))?) as i16)
 }
 pub unsafe fn sift_agg_index_prune(
@@ -351,15 +282,10 @@ pub unsafe fn sift_agg_parts_open_cost(
 ) -> Result<f64, sift_host::SiftError> {
     crate::plan::pb::price::parts_open_cost_rs(b, l, ix, pt)
 }
-pub unsafe fn sift_agg_index_parts(
-    ix: *mut sift_abi::HostIndexOptInfo,
-) -> Result<f64, sift_host::SiftError> {
+pub unsafe fn sift_agg_index_parts(ix: *mut sift_abi::HostIndexOptInfo) -> Result<f64, sift_host::SiftError> {
     crate::plan::pb::price::index_view(ix).map(crate::plan::pb::price::stats_parts)
 }
-pub unsafe fn sift_agg_scope_join_cost(
-    c: *mut sift_abi::PgNode,
-    f: u32,
-) -> Result<f64, sift_host::SiftError> {
+pub unsafe fn sift_agg_scope_join_cost(c: *mut sift_abi::PgNode, f: u32) -> Result<f64, sift_host::SiftError> {
     crate::plan::pb::read_plan::export_scope_join_cost(c, f)
 }
 pub unsafe fn sift_cte_resolve_values_rtes(
@@ -368,9 +294,7 @@ pub unsafe fn sift_cte_resolve_values_rtes(
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     crate::plan::pb::cte::resolve_values_rtes_rs(q, oq)
 }
-pub unsafe fn sift_gset_having_safe(
-    q: *mut sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_gset_having_safe(q: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::gsets::gset_having_safe_rs(q)
 }
 pub unsafe fn sift_gset_strip_bounded_arith(
@@ -394,10 +318,7 @@ pub unsafe fn sift_agg_score_col(
 ) -> Result<bool, sift_host::SiftError> {
     Ok((crate::plan::pb::gsets::export_score_col(p, e, o))? != 0)
 }
-pub unsafe fn sift_agg_reads_other_score(
-    r: *mut sift_abi::PgNode,
-    ri: u32,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_agg_reads_other_score(r: *mut sift_abi::PgNode, ri: u32) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::gsets::reads_other_score_rs(r.cast(), ri)
 }
 pub unsafe fn sift_agg_source_group_path(
@@ -416,9 +337,7 @@ pub unsafe fn sift_agg_text_qual(
 ) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::gsets::text_qual_rs(p, ri)
 }
-pub unsafe fn sift_agg_compile_text(
-    p: *mut sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_agg_compile_text(p: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::gsets::compile_text_rs(p)
 }
 pub unsafe fn sift_agg_series_rte(
@@ -444,21 +363,11 @@ pub unsafe fn sift_agg_join_rel_raises(
 ) -> bool {
     planner_entry(|| crate::plan::pb::join_star::join_rel_raises_rs(r.cast(), l, rl))
 }
-pub unsafe fn sift_agg_join_eclasses_raise(
-    r: *mut sift_abi::PgNode,
-    rl: *mut sift_abi::PgBitmapset,
-) -> bool {
-    (planner_entry(|| {
-        crate::plan::pb::join_star::join_eclasses_raise_rs(r.cast(), rl).map(u64::from)
-    })) != 0
+pub unsafe fn sift_agg_join_eclasses_raise(r: *mut sift_abi::PgNode, rl: *mut sift_abi::PgBitmapset) -> bool {
+    (planner_entry(|| crate::plan::pb::join_star::join_eclasses_raise_rs(r.cast(), rl).map(u64::from))) != 0
 }
-pub unsafe fn sift_agg_join_dim_quals_raise(
-    r: *mut sift_abi::PgNode,
-    rl: *mut sift_abi::PgBitmapset,
-) -> bool {
-    (planner_entry(|| {
-        crate::plan::pb::join_star::join_dim_quals_raise_rs(r.cast(), rl).map(u64::from)
-    })) != 0
+pub unsafe fn sift_agg_join_dim_quals_raise(r: *mut sift_abi::PgNode, rl: *mut sift_abi::PgBitmapset) -> bool {
+    (planner_entry(|| crate::plan::pb::join_star::join_dim_quals_raise_rs(r.cast(), rl).map(u64::from))) != 0
 }
 pub unsafe fn sift_agg_join_path_always_read_first(
     r: *mut sift_abi::PgNode,
@@ -473,8 +382,5 @@ pub unsafe fn sift_agg_join_dim_always_read(
     o: *mut sift_abi::PgNode,
     dr: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(
-        ({ crate::plan::pb::join_star::join_dim_always_read_rs(r.cast(), o, dr).map(u64::from) })?
-            != 0,
-    )
+    Ok(({ crate::plan::pb::join_star::join_dim_always_read_rs(r.cast(), o, dr).map(u64::from) })? != 0)
 }

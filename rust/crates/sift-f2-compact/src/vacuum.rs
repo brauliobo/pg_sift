@@ -12,23 +12,13 @@ pub(crate) const SIFT_COMPACT_SETTLE_L0: u8 = 1 << 2;
 
 /// Decides whether paced background/autovacuum maintenance defers tiered L2 merges
 /// (`sift_f2_vac_plan_partition` in `vacuum/plan.c`).
-pub fn vac_defer_l2_tiered(
-    total_bytes: u64,
-    total_rows: u64,
-    total_dead: u64,
-    now_us: i64,
-    built_us: i64,
-) -> bool {
+pub fn vac_defer_l2_tiered(total_bytes: u64, total_rows: u64, total_dead: u64, now_us: i64, built_us: i64) -> bool {
     const MIN_BYTES: u64 = 4 * 1024 * 1024;
     const BUILD_GRACE_US: i64 = 60 * 1_000_000;
     if total_bytes < MIN_BYTES {
         return false;
     }
-    let dead_share = if total_rows > 0 {
-        (total_dead as f64) / (total_rows as f64)
-    } else {
-        0.0
-    };
+    let dead_share = if total_rows > 0 { (total_dead as f64) / (total_rows as f64) } else { 0.0 };
     dead_share < 0.10
         || (total_bytes as f64) * dead_share < (MIN_BYTES as f64)
         || now_us.saturating_sub(built_us) < BUILD_GRACE_US
@@ -37,11 +27,7 @@ pub fn vac_defer_l2_tiered(
 /// Isolates settled L0 parts when both settled and unsettled L0 parts exist and at least
 /// `SIFT_COMPACT_L0_FANOUT` settled L0 parts can form a clean batch (`select_settled_l0` in `plan.c`).
 /// Returns `Some((keep_mask, crowded))` when filtering applies.
-pub fn vac_select_settled_l0_mask(
-    levels: &[u8],
-    settled: &[bool],
-    l0_max: u32,
-) -> Option<(Vec<bool>, bool)> {
+pub fn vac_select_settled_l0_mask(levels: &[u8], settled: &[bool], l0_max: u32) -> Option<(Vec<bool>, bool)> {
     let n = levels.len().min(settled.len());
     let n_l0 = levels[..n].iter().filter(|&&l| l == 0).count() as u32;
     if n_l0 < SIFT_COMPACT_L0_FANOUT {
@@ -76,32 +62,21 @@ pub const fn vac_rewrite_output_budget(budget: u64, spent: u64, page_cost: u64) 
 /// Returns whether a column-delta chain on an index partition is due for folding
 /// (`sift_f2_fold_due` index path in `vacuum/run.c`).
 #[inline]
-pub const fn vac_index_fold_due(
-    npages: u32,
-    anchor_flags: u16,
-    bytes: u64,
-    ceiling: u32,
-    min_pages: u32,
-) -> bool {
+pub const fn vac_index_fold_due(npages: u32, anchor_flags: u16, bytes: u64, ceiling: u32, min_pages: u32) -> bool {
     const TID_ONLY: u16 = sift_f2_manifest::SIFT_CDLA_TID_ONLY;
     const BLCKSZ_U64: u64 = 8192;
     const L2_SHARE: u64 = crate::tiered::SIFT_COMPACT_L2_SHARE;
     npages >= ceiling
         || ((anchor_flags & TID_ONLY) == 0
             && npages >= min_pages
-            && (npages as u64)
-                .saturating_mul(BLCKSZ_U64)
-                .saturating_mul(L2_SHARE)
-                >= bytes)
+            && (npages as u64).saturating_mul(BLCKSZ_U64).saturating_mul(L2_SHARE) >= bytes)
 }
 
 /// Checks whether `(part_gen, header_blk)` appears in the prechecked `sealable` list
 /// (`noted_sealable` in `vacuum/seal.c`).
 #[inline]
 pub fn vac_noted_sealable(sealable: &[(u64, u32)], part_gen: u64, header_blk: u32) -> bool {
-    sealable
-        .iter()
-        .any(|&(g, blk)| g == part_gen && blk == header_blk)
+    sealable.iter().any(|&(g, blk)| g == part_gen && blk == header_blk)
 }
 
 /// Sums reusable FSM blocks across all size classes (`fsm_reusable_from_stats` in `vacuum/run.c`).

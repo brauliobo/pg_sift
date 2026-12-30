@@ -8,12 +8,11 @@ pub use crate::cte::projection_prune::run_prune_materialized_outputs;
 
 use crate::pg_ast::{
     PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY,
-    PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE,
-    PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_SETOPS,
-    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP,
-    PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_OTHER, PG_RTE_RELATION, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF,
-    PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PG_RTE_VALUES, PgAstRead, PgPtr, find_cte_by_name,
-    list_ptrs, rte_at,
+    PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS,
+    PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS,
+    PG_Q_HAS_WINDOW, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_OTHER,
+    PG_RTE_RELATION, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PG_RTE_VALUES, PgAstRead,
+    PgPtr, find_cte_by_name, list_ptrs, rte_at,
 };
 
 /// `TargetEntry` metadata for pruning and projection checks.
@@ -61,40 +60,17 @@ pub trait CteProjectionHost: PgAstRead {
     fn relids_in_jointree(&mut self, n: PgPtr) -> Result<BTreeSet<u32>, Self::Error>;
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn join_eq_info(&mut self, clause: PgPtr) -> Result<ProjJoinEqInfo, Self::Error>;
-    fn left_column_nonconstant(
-        &mut self,
-        q: PgPtr,
-        stack: &[PgPtr],
-        var: PgPtr,
-    ) -> Result<bool, Self::Error>;
-    fn projection_source(
-        &mut self,
-        q: PgPtr,
-        stack: &[PgPtr],
-        rti: u32,
-        cross: bool,
-    ) -> Result<bool, Self::Error>;
-    fn right_grouped_barrier(
-        &mut self,
-        q: PgPtr,
-        stack: &[PgPtr],
-        node: PgPtr,
-    ) -> Result<bool, Self::Error>;
-    fn collect_proj_expr_items(
-        &mut self,
-        expr: PgPtr,
-        want_coalesce: bool,
-    ) -> Result<ProjExprWalkItems, Self::Error>;
+    fn left_column_nonconstant(&mut self, q: PgPtr, stack: &[PgPtr], var: PgPtr) -> Result<bool, Self::Error>;
+    fn projection_source(&mut self, q: PgPtr, stack: &[PgPtr], rti: u32, cross: bool) -> Result<bool, Self::Error>;
+    fn right_grouped_barrier(&mut self, q: PgPtr, stack: &[PgPtr], node: PgPtr) -> Result<bool, Self::Error>;
+    fn collect_proj_expr_items(&mut self, expr: PgPtr, want_coalesce: bool) -> Result<ProjExprWalkItems, Self::Error>;
     fn collect_query_proj_exprs(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn cols_read(&mut self, q: PgPtr, rti: u32) -> Result<(bool, BTreeSet<i16>), Self::Error>;
     fn expr_prunable_subq(&mut self, expr: PgPtr) -> Result<bool, Self::Error>;
     fn expr_prunable_mat_cte(&mut self, expr: PgPtr) -> Result<bool, Self::Error>;
     fn replace_te_with_null(&mut self, te: PgPtr) -> Result<(), Self::Error>;
     fn has_agg_or_window(&mut self, q: PgPtr) -> Result<bool, Self::Error>;
-    fn collect_query_sublinks_and_joins(
-        &mut self,
-        q: PgPtr,
-    ) -> Result<QueryFilterItems, Self::Error>;
+    fn collect_query_sublinks_and_joins(&mut self, q: PgPtr) -> Result<QueryFilterItems, Self::Error>;
     fn query_reads_rls(&mut self, root: PgPtr) -> Result<bool, Self::Error>;
 }
 
@@ -138,10 +114,7 @@ fn setop_column<H: CteProjectionHost>(
         };
         return projection_column(h, rte, col, scope, w, spine);
     }
-    Ok(
-        setop_column(h, ji.a, col, scope, w, spine)?
-            || setop_column(h, ji.b, col, scope, w, spine)?,
-    )
+    Ok(setop_column(h, ji.a, col, scope, w, spine)? || setop_column(h, ji.b, col, scope, w, spine)?)
 }
 
 fn projection_column<H: CteProjectionHost>(
@@ -183,11 +156,7 @@ fn projection_column<H: CteProjectionHost>(
         PG_RTE_RELATION | PG_RTE_FUNCTION | PG_RTE_VALUES => return Ok(false),
         PG_RTE_OTHER => {
             let is_leaf_other = h.rte_extra_exprs(rte).4;
-            return Ok(if is_leaf_other {
-                false
-            } else {
-                w.leaf_rti != 0
-            });
+            return Ok(if is_leaf_other { false } else { w.leaf_rti != 0 });
         }
         _ => return Ok(w.leaf_rti != 0),
     }
@@ -232,15 +201,9 @@ fn projection_column<H: CteProjectionHost>(
     projection_expr(h, expr, &child_scope, w, None)
 }
 
-fn var_nulled_by_join<H: CteProjectionHost>(
-    h: &H,
-    vp: PgPtr,
-    scope: &[PgPtr],
-    w: &ProjWalk,
-) -> bool {
+fn var_nulled_by_join<H: CteProjectionHost>(h: &H, vp: PgPtr, scope: &[PgPtr], w: &ProjWalk) -> bool {
     let v = h.var_info(vp);
-    ancestor(scope, v.levelsup)
-        .is_some_and(|idx| scope[idx] == w.owner && h.var_nulling_has(vp, w.leaf_rti))
+    ancestor(scope, v.levelsup).is_some_and(|idx| scope[idx] == w.owner && h.var_nulling_has(vp, w.leaf_rti))
 }
 
 fn projection_var<H: CteProjectionHost>(
@@ -298,10 +261,7 @@ fn projection_expr<H: CteProjectionHost>(
                     && var_nulled_by_join(h, b, scope, w)
                     && ((w.lrels.contains(&va.varno) && w.rrels.contains(&vb.varno))
                         || (w.lrels.contains(&vb.varno) && w.rrels.contains(&va.varno)));
-                if !intact
-                    && (projection_var(h, a, scope, w, spine)?
-                        || projection_var(h, b, scope, w, spine)?)
-                {
+                if !intact && (projection_var(h, a, scope, w, spine)? || projection_var(h, b, scope, w, spine)?) {
                     return Ok(true);
                 }
             }
@@ -416,11 +376,7 @@ fn join_quals_read_column<H: CteProjectionHost>(
             return Ok(true);
         }
         let v0 = h.var_info(eq.arg0);
-        let left = if sp.contains(&v0.varno) {
-            eq.arg0
-        } else {
-            eq.arg1
-        };
+        let left = if sp.contains(&v0.varno) { eq.arg0 } else { eq.arg1 };
         let stack = rev_stack(scope);
         let nonconst = h.left_column_nonconstant(cur_q, &stack, left)?;
         if !nonconst || (scope.len() > 1 && spine_column_filtered(h, scope, w, left)?) {
@@ -489,8 +445,7 @@ fn projection_sources<H: CteProjectionHost>(
     let rarg_j = h.join_info(ji.b);
     let rarg_nonlat_ref = rarg_j.kind == PG_NODE_RANGE_TBL_REF
         && rarg_j.rti > 0
-        && rte_at(h, q, rarg_j.rti as u32)
-            .is_some_and(|rte| (h.rte_info(rte).flags & PG_RTE_LATERAL) == 0);
+        && rte_at(h, q, rarg_j.rti as u32).is_some_and(|rte| (h.rte_info(rte).flags & PG_RTE_LATERAL) == 0);
     if cross
         || ji.jtype != PG_JOIN_LEFT
         || (!h.right_grouped_barrier(q, stack, ji.b)? && !rarg_nonlat_ref)
@@ -513,8 +468,7 @@ fn projection_sources<H: CteProjectionHost>(
             && b.levelsup == 0
             && a.varattno > 0
             && b.varattno > 0
-            && ((b.varno == r && sources.contains(&a.varno))
-                || (a.varno == r && sources.contains(&b.varno)));
+            && ((b.varno == r && sources.contains(&a.varno)) || (a.varno == r && sources.contains(&b.varno)));
         if !ok {
             return Ok(false);
         }
@@ -522,10 +476,7 @@ fn projection_sources<H: CteProjectionHost>(
     Ok(true)
 }
 
-fn projection_spine<H: CteProjectionHost>(
-    h: &mut H,
-    scope: &[PgPtr],
-) -> Result<Option<BTreeSet<u32>>, H::Error> {
+fn projection_spine<H: CteProjectionHost>(h: &mut H, scope: &[PgPtr]) -> Result<Option<BTreeSet<u32>>, H::Error> {
     let q = *scope.last().unwrap_or(&PgPtr::default());
     let qi = h.query_info(q);
     if qi.jointree.is_none() || qi.having.is_some() {
@@ -541,11 +492,7 @@ fn projection_spine<H: CteProjectionHost>(
     }
     let stack = rev_stack(scope);
     let mut sources = BTreeSet::new();
-    if projection_sources(h, q, &stack, first, false, &mut sources)? {
-        Ok(Some(sources))
-    } else {
-        Ok(None)
-    }
+    if projection_sources(h, q, &stack, first, false, &mut sources)? { Ok(Some(sources)) } else { Ok(None) }
 }
 
 fn projection_query<H: CteProjectionHost>(
@@ -560,11 +507,7 @@ fn projection_query<H: CteProjectionHost>(
     h.check_stack_and_int()?;
     let mut scope = parent_scope.to_vec();
     scope.push(q);
-    let spine = if w.cte.is_some() {
-        projection_spine(h, &scope)?
-    } else {
-        None
-    };
+    let spine = if w.cte.is_some() { projection_spine(h, &scope)? } else { None };
     let qi = h.query_info(q);
     if predicate_expr(h, qi.having, &scope, w, spine.as_ref())? {
         return Ok(true);
@@ -611,10 +554,7 @@ fn projection_query<H: CteProjectionHost>(
     if projection_jointree(h, qi.jointree, &scope, w, spine.as_ref())? {
         return Ok(true);
     }
-    if w.leaf_rti != 0
-        && qi.setops.is_some()
-        && h.node_kind(qi.setops) == PG_NODE_SETOP
-        && !h.setop_is_union(qi.setops)
+    if w.leaf_rti != 0 && qi.setops.is_some() && h.node_kind(qi.setops) == PG_NODE_SETOP && !h.setop_is_union(qi.setops)
     {
         let pw = ProjWalk {
             predicate: true,

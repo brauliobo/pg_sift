@@ -1,7 +1,7 @@
 use crate::f2::consts::{
     F2C_PV_CMP_ADD_GROUP_EX, F2C_PV_CMP_ATTACH_L2, F2C_PV_CMP_EPOCH_END, F2C_PV_CMP_EPOCH_ORDERED,
-    F2C_PV_CMP_MATCH_HOSTS, F2C_PV_CMP_PLAN_ALL_CUT, F2C_PV_CMP_PLAN_GROUPS,
-    F2C_PV_CMP_PLAN_OVERLAP, F2C_PV_CMP_PLAN_STRAYS, F2C_PV_CMP_STRAYS_OF,
+    F2C_PV_CMP_MATCH_HOSTS, F2C_PV_CMP_PLAN_ALL_CUT, F2C_PV_CMP_PLAN_GROUPS, F2C_PV_CMP_PLAN_OVERLAP,
+    F2C_PV_CMP_PLAN_STRAYS, F2C_PV_CMP_STRAYS_OF,
 };
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::common::pg_alloc_cur;
@@ -16,8 +16,8 @@ use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 use sift_f2_compact::epoch::{CompactCut, EpochKind};
 use sift_f2_compact::plan::{
-    CompactChain, CompactGroup, CompactMode, CompactPolicy, compact_candidates,
-    plan_compact_all_with_hooks, plan_compact_with_hooks,
+    CompactChain, CompactGroup, CompactMode, CompactPolicy, compact_candidates, plan_compact_all_with_hooks,
+    plan_compact_with_hooks,
 };
 use sift_f2_compact::strays::{PlanHooks, PlanPhase};
 use sift_f2_manifest::SiftPartDesc as ManifestPartDesc;
@@ -71,11 +71,7 @@ use crate::f2::storage::compact::runner::pg_leaves::sift_r3_compact_group_joinab
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 #[inline]
 pub fn sift_part_has_time(d: &SiftPartDesc, slot: usize) -> bool {
-    let flag = if slot == 0 {
-        SIFT_PART_FLAG_HAS_TIME0
-    } else {
-        SIFT_PART_FLAG_HAS_TIME1
-    };
+    let flag = if slot == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
     (u32::from(d.flags) & flag) != 0 && d.time_min[slot] <= d.time_max[slot]
 }
 fn to_manifest_desc(d: &SiftPartDesc) -> ManifestPartDesc {
@@ -187,8 +183,7 @@ impl PlanHooks for PgPlanHooks<'_> {
         if self.rel.is_null() || idxs.len() < 2 {
             return Ok(true);
         }
-        let ptrs: Vec<*const SiftPartDesc> =
-            idxs.iter().map(|&i| &self.c_parts[i] as *const _).collect();
+        let ptrs: Vec<*const SiftPartDesc> = idxs.iter().map(|&i| &self.c_parts[i] as *const _).collect();
         unsafe { sift_r3_compact_group_joinable_try(self.rel, self.part_id, &ptrs) }
     }
     fn l0_due(&self, count: u32, bytes: u64, settled: u64, crowded: bool, threshold: u32) -> bool {
@@ -221,11 +216,9 @@ impl PlanHooks for PgPlanHooks<'_> {
 fn export_groups_to_pg(groups: &[CompactGroup]) -> Result<(*mut CCompactGroup, c_int), SiftError> {
     unsafe {
         let alloc_n = groups.len().max(1);
-        let raw =
-            pg_alloc_cur(alloc_n * size_of::<CCompactGroup>(), false)?.cast::<CCompactGroup>();
+        let raw = pg_alloc_cur(alloc_n * size_of::<CCompactGroup>(), false)?.cast::<CCompactGroup>();
         for (idx, g) in groups.iter().enumerate() {
-            let gens_ptr =
-                pg_alloc_cur(g.gens.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
+            let gens_ptr = pg_alloc_cur(g.gens.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
             if !g.gens.is_empty() {
                 sift_pg_base::guard::copy_opt(g.gens.as_ptr(), gens_ptr, g.gens.len());
             }
@@ -243,9 +236,7 @@ fn export_groups_to_pg(groups: &[CompactGroup]) -> Result<(*mut CCompactGroup, c
         Ok((raw, groups.len() as c_int))
     }
 }
-pub(crate) unsafe fn sift_rs_compact_candidates(
-    parts: &[SiftPartDesc],
-) -> Result<(*mut u64, c_int), SiftError> {
+pub(crate) unsafe fn sift_rs_compact_candidates(parts: &[SiftPartDesc]) -> Result<(*mut u64, c_int), SiftError> {
     unsafe {
         let slice = parts;
         let mparts: Vec<ManifestPartDesc> = slice.iter().map(to_manifest_desc).collect();
@@ -267,14 +258,10 @@ pub(crate) unsafe fn sift_rs_compact_plan_groups(
     unsafe {
         let parts_s = parts;
         let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
-        let mbefore: Option<Vec<ManifestPartDesc>> =
-            before.map(|bs| bs.iter().map(to_manifest_desc).collect());
+        let mbefore: Option<Vec<ManifestPartDesc>> = before.map(|bs| bs.iter().map(to_manifest_desc).collect());
         let cut_val = cut.as_ref().map(to_compact_cut);
         let chain_ref = chain.as_ref();
-        let (dead_pct, allow_reorder) = (
-            sift_dead_rewrite_pct.max(0) as u64,
-            sift_r3_temp_file_limit() < 0,
-        );
+        let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, sift_r3_temp_file_limit() < 0);
         let chain_val = chain_ref.map(|ch| to_compact_chain(ch, dead_pct, allow_reorder));
         let mut hooks = PgPlanHooks {
             c_parts: parts_s,
@@ -304,10 +291,7 @@ pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
         f2c_phase_visit(F2C_PV_CMP_PLAN_ALL_CUT);
         let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
         let cut_val = cut.as_ref().map(to_compact_cut);
-        let (dead_pct, allow_reorder) = (
-            sift_dead_rewrite_pct.max(0) as u64,
-            sift_r3_temp_file_limit() < 0,
-        );
+        let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, sift_r3_temp_file_limit() < 0);
         let mut hooks = PgPlanHooks {
             c_parts: parts_s,
             ranges: ptr::null_mut(),

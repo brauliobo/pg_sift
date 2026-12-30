@@ -2,8 +2,8 @@
 //!
 //! 100% safe Rust (`#![forbid(unsafe_code)]`), zero `mul_add`, zero host callbacks.
 
-pub use sift_abi::hash::{SIFT_FIB64, hash_combine64 as fold64};
 use sift_abi::hash::splitmix64_mix as fmix64;
+pub use sift_abi::hash::{SIFT_FIB64, hash_combine64 as fold64};
 
 /// SplitMix64 step matching `sift_two_stream_mix64` (`two_stream_par.h`).
 #[inline]
@@ -35,11 +35,7 @@ pub fn copy_bits_shifted(dst: &mut [u64], src: &[u64], from: usize, n: usize) {
     let last = ((from + n - 1) >> 6) - src_base;
     for w in 0..words {
         let lo = src[src_base + w] >> shift;
-        let hi = if shift != 0 && w < last {
-            src[src_base + w + 1] << (64 - shift)
-        } else {
-            0
-        };
+        let hi = if shift != 0 && w < last { src[src_base + w + 1] << (64 - shift) } else { 0 };
         dst[w] = lo | hi;
     }
     if (n & 63) != 0 {
@@ -51,13 +47,7 @@ pub fn copy_bits_shifted(dst: &mut [u64], src: &[u64], from: usize, n: usize) {
 }
 
 /// Fills `dst` with `n` validity bits from `src` (or all-ones when `all_valid` or `src` is `None`).
-pub fn copy_valid_bits(
-    dst: &mut [u64],
-    src: Option<&[u64]>,
-    all_valid: bool,
-    from: usize,
-    n: usize,
-) {
+pub fn copy_valid_bits(dst: &mut [u64], src: Option<&[u64]>, all_valid: bool, from: usize, n: usize) {
     if n == 0 {
         if !dst.is_empty() {
             dst[0] = 0;
@@ -169,11 +159,7 @@ pub fn words_equal_mask(a: &[i64], b: &[i64], compare: u32) -> bool {
 pub fn outer_key_hash_words(nkeys: usize, vals: &[i64], valid: u32) -> u64 {
     let mut hash = 0u64;
     for (k, &v) in vals.iter().enumerate().take(nkeys) {
-        let w = if ((valid >> k) & 1) != 0 {
-            v as u64
-        } else {
-            SIFT_FIB64
-        };
+        let w = if ((valid >> k) & 1) != 0 { v as u64 } else { SIFT_FIB64 };
         hash = fold64(hash, w);
     }
     fmix64(hash)
@@ -221,11 +207,7 @@ pub fn apply_two_cov_dates(
             if !bit_at(date_valid, r) {
                 continue;
             }
-            let d = if is_i32 {
-                i64::from(dates_i32[r])
-            } else {
-                dates_i64[r]
-            };
+            let d = if is_i32 { i64::from(dates_i32[r]) } else { dates_i64[r] };
             for (&lo, &hi) in day_lo.iter().zip(day_hi.iter()) {
                 if d >= i64::from(lo) && d <= i64::from(hi) {
                     bits &= !(1u64 << bit);
@@ -263,11 +245,7 @@ pub fn active_elem_span(
         }
         hi = offsets[w * 64 + (63 - bits.leading_zeros() as usize) + 1];
     }
-    if found && lo < hi {
-        Some((lo, hi))
-    } else {
-        None
-    }
+    if found && lo < hi { Some((lo, hi)) } else { None }
 }
 
 /// Hash set of `(part_gen, granule)` pairs served by per-arm map preagg (`ArmGranSet` in `arms.c`).
@@ -289,11 +267,7 @@ impl ArmGranSet {
 
     pub fn insert(&mut self, gen_id: u64, g: u32) {
         if self.count * 2 >= self.slots.len() {
-            let ncap = if self.slots.is_empty() {
-                64
-            } else {
-                self.slots.len() * 2
-            };
+            let ncap = if self.slots.is_empty() { 64 } else { self.slots.len() * 2 };
             let mut nslots = vec![(0u64, 0u32, false); ncap];
             let nmask = ncap - 1;
             for &(og, ogr, used) in &self.slots {
@@ -364,8 +338,8 @@ pub fn two_stream_par_budget(
     if available_threads < 2 || mem_bytes < stream_par_sz + 3 * per_batch_base + 2 * worker_bytes {
         return None;
     }
-    let use_partial = partial_bytes > 0
-        && mem_bytes >= stream_par_sz + 3 * (per_batch_base + partial_bytes) + 2 * worker_bytes;
+    let use_partial =
+        partial_bytes > 0 && mem_bytes >= stream_par_sz + 3 * (per_batch_base + partial_bytes) + 2 * worker_bytes;
     let per_batch = per_batch_base + if use_partial { partial_bytes } else { 0 };
     let max_bufs = (mem_bytes - stream_par_sz - 2 * worker_bytes) / per_batch;
     if max_bufs < 2 {
@@ -373,8 +347,7 @@ pub fn two_stream_par_budget(
     }
     let slots = ((available_threads * 2).min(max_slots) as u64).min(max_bufs - 1) as i32;
     let threads = (available_threads.min(slots + 1) as u64)
-        .min((mem_bytes - stream_par_sz - (slots as u64 + 1) * per_batch) / worker_bytes)
-        as i32;
+        .min((mem_bytes - stream_par_sz - (slots as u64 + 1) * per_batch) / worker_bytes) as i32;
     if slots < 2 || threads < 2 {
         return None;
     }

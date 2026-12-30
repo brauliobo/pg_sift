@@ -6,8 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use sift_host::SiftError;
 
 use crate::compact_exec::{
-    SIFT_COMPACT_FLOOR_BYTES, SIFT_COMPACT_FLUSH_SHARE, SIFT_EPOCH_JOIN_MAX,
-    sink_flush_due_should_flush,
+    SIFT_COMPACT_FLOOR_BYTES, SIFT_COMPACT_FLUSH_SHARE, SIFT_EPOCH_JOIN_MAX, sink_flush_due_should_flush,
 };
 use crate::tiered::SIFT_MAX_PART_LEVEL;
 use crate::xform_wire::compact_slice_rows;
@@ -57,13 +56,7 @@ pub struct SettledRows {
 
 impl SettledRows {
     /// The bitmap of a granule, seeded on first use with the rows already known settled.
-    pub(crate) fn granule_mut(
-        &mut self,
-        input: usize,
-        g: u32,
-        nrows: u16,
-        seed: &[u64],
-    ) -> &mut [u64] {
+    pub(crate) fn granule_mut(&mut self, input: usize, g: u32, nrows: u16, seed: &[u64]) -> &mut [u64] {
         self.words.entry((input, g)).or_insert_with(|| {
             let mut words = vec![0u64; usize::from(nrows).div_ceil(64).max(1)];
             let n = words.len().min(seed.len());
@@ -74,9 +67,7 @@ impl SettledRows {
 
     /// The granules of `input` whose bitmap is owned here.
     pub fn granules(&self, input: usize) -> impl Iterator<Item = (u32, &[u64])> {
-        self.words
-            .range((input, 0)..=(input, u32::MAX))
-            .map(|(&(_, g), w)| (g, &**w))
+        self.words.range((input, 0)..=(input, u32::MAX)).map(|(&(_, g), w)| (g, &**w))
     }
 }
 
@@ -122,13 +113,7 @@ pub trait GranuleHost: SinkHost {
     /// Rows read so far and how many of them were dropped.
     fn row_counts(&self) -> (u64, u64);
     /// Rows `[r0, r1)` of the granule read, folded; returns them and the bytes a row holds.
-    fn take_slice(
-        &mut self,
-        input: usize,
-        g: u32,
-        r0: i32,
-        r1: i32,
-    ) -> Result<(Self::Rows, usize), SiftError>;
+    fn take_slice(&mut self, input: usize, g: u32, r0: i32, r1: i32) -> Result<(Self::Rows, usize), SiftError>;
     fn filter_slice(
         &mut self,
         input: usize,
@@ -211,12 +196,7 @@ impl<R: Copy> Sink<R> {
         let next = self.buckets.len();
         let b = *self.index.entry(epoch).or_insert(next);
         if b == next {
-            self.buckets.push(Bucket {
-                epoch,
-                rows: None,
-                join: Vec::new(),
-                join_bytes: 0,
-            });
+            self.buckets.push(Bucket { epoch, rows: None, join: Vec::new(), join_bytes: 0 });
         }
         b
     }
@@ -231,11 +211,7 @@ impl<R: Copy> Sink<R> {
     }
 
     fn held<H: SinkHost<Rows = R>>(&self, h: &H) -> usize {
-        self.buckets
-            .iter()
-            .filter_map(|b| b.rows)
-            .map(|r| h.rows_stat(r).mem_bytes)
-            .sum()
+        self.buckets.iter().filter_map(|b| b.rows).map(|r| h.rows_stat(r).mem_bytes).sum()
     }
 
     /// The first of the non-empty buckets that hold the most.
@@ -251,11 +227,7 @@ impl<R: Copy> Sink<R> {
         best.map(|(i, rows, st)| (i, rows, st.n))
     }
 
-    fn drop_empty<H: SinkHost<Rows = R>>(
-        &mut self,
-        h: &mut H,
-        from: usize,
-    ) -> Result<(), SiftError> {
+    fn drop_empty<H: SinkHost<Rows = R>>(&mut self, h: &mut H, from: usize) -> Result<(), SiftError> {
         let mut live = from;
         let map: Vec<usize> = (from..self.nout)
             .map(|i| {
@@ -287,12 +259,7 @@ impl<R: Copy> Sink<R> {
         Ok(())
     }
 
-    fn output<H: SinkHost<Rows = R>>(
-        &mut self,
-        h: &mut H,
-        b: usize,
-        d: OutStat,
-    ) -> Result<(), SiftError> {
+    fn output<H: SinkHost<Rows = R>>(&mut self, h: &mut H, b: usize, d: OutStat) -> Result<(), SiftError> {
         let keep_single = self.keep_single();
         let small = d.nbytes < SIFT_COMPACT_FLOOR_BYTES;
         let full = self.buckets[b].join.len() == SIFT_EPOCH_JOIN_MAX
@@ -310,12 +277,7 @@ impl<R: Copy> Sink<R> {
         Ok(())
     }
 
-    fn flush<H: SinkHost<Rows = R>>(
-        &mut self,
-        h: &mut H,
-        b: usize,
-        level: u16,
-    ) -> Result<(), SiftError> {
+    fn flush<H: SinkHost<Rows = R>>(&mut self, h: &mut H, b: usize, level: u16) -> Result<(), SiftError> {
         let Some(rows) = self.buckets[b].rows.take() else {
             return Ok(());
         };
@@ -386,11 +348,7 @@ impl<R: Copy> Sink<R> {
         }
         let mut r = 0;
         while r != n {
-            let epoch = if self.p.split {
-                h.epoch_of_row(one, r)?
-            } else {
-                0
-            };
+            let epoch = if self.p.split { h.epoch_of_row(one, r)? } else { 0 };
             let b = self.ensure(epoch);
             let dst = self.rows_of(h, b)?;
             let next = h.copy_run(dst, one, r, epoch, self.p.row_cap)?;
@@ -502,10 +460,7 @@ impl<R: Copy> Sink<R> {
 
     /// Per bucket the rows it holds and its epoch.
     pub(crate) fn bucket_fill<H: SinkHost<Rows = R>>(&self, h: &H) -> (Vec<i32>, Vec<i64>) {
-        self.buckets
-            .iter()
-            .map(|b| (b.rows.map_or(0, |r| h.rows_stat(r).n), b.epoch))
-            .unzip()
+        self.buckets.iter().map(|b| (b.rows.map_or(0, |r| h.rows_stat(r).n), b.epoch)).unzip()
     }
 
     /// Writes what every bucket still holds, at its level.
@@ -531,10 +486,7 @@ impl<R: Copy> Sink<R> {
     }
 
     /// Joins the small outputs still open, drops the empty ones and, when one part is wanted, joins them all.
-    pub(crate) fn settle_outputs<H: SinkHost<Rows = R>>(
-        &mut self,
-        h: &mut H,
-    ) -> Result<(), SiftError> {
+    pub(crate) fn settle_outputs<H: SinkHost<Rows = R>>(&mut self, h: &mut H) -> Result<(), SiftError> {
         for b in 0..self.buckets.len() {
             self.join_open(h, b)?;
         }

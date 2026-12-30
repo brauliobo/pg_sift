@@ -10,9 +10,7 @@ use sift_pg_agg_exec::compat::execution_kernels::pct::{
     sift_agg_pct_disc_pos, sift_agg_pct_interpolate, sift_agg_pct_positions,
 };
 use sift_pg_agg_exec::gen_agg::gen_cmp_pct_f8;
-use sift_pg_agg_exec::s1_gen::{
-    CAggAcc, CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result,
-};
+use sift_pg_agg_exec::s1_gen::{CAggAcc, CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result};
 use sift_pg_agg_plan::plan::s1::exec::executor;
 use sift_pg_agg_plan::plan::s1::{ast, exec};
 use sift_pg_base::abi::consts;
@@ -109,13 +107,7 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(())
     }
     fn td_quantile(&mut self, sid: u32, q: f64) -> Result<f64, SiftError> {
-        Ok(self
-            .s
-            .tds
-            .get_mut(sid as usize)
-            .and_then(|o| o.as_mut())
-            .and_then(|td| td.quantile(q))
-            .unwrap_or(f64::NAN))
+        Ok(self.s.tds.get_mut(sid as usize).and_then(|o| o.as_mut()).and_then(|td| td.quantile(q)).unwrap_or(f64::NAN))
     }
     fn td_free_host(&mut self) -> Result<(), SiftError> {
         self.s.tds.clear();
@@ -148,16 +140,8 @@ impl GenSortHost for SortRunHost<'_> {
     }
     fn bsort_begin_raw(&mut self) -> Result<(), SiftError> {
         let cmp = (gen_cmp_pct_f8 as *const ()).cast::<c_void>().cast_mut();
-        let desc_ptr = (&*self.s.pct_desc as *const bool)
-            .cast_mut()
-            .cast::<c_void>();
-        self.s.ts = executor::begin_raw_sort(
-            self.s.cx.cast(),
-            self.s.mem_bytes,
-            cmp.cast(),
-            desc_ptr.cast(),
-        )?
-        .cast();
+        let desc_ptr = (&*self.s.pct_desc as *const bool).cast_mut().cast::<c_void>();
+        self.s.ts = executor::begin_raw_sort(self.s.cx.cast(), self.s.mem_bytes, cmp.cast(), desc_ptr.cast())?.cast();
         Ok(())
     }
     fn bsort_put_raw(&mut self, rec: PctF8Rec) -> Result<(), SiftError> {
@@ -200,26 +184,12 @@ impl GenSortHost for SortRunHost<'_> {
         unsafe { sift_agg_pct_positions(frac, n, &mut lo, &mut hi) };
         Ok((lo, hi))
     }
-    fn pct_interpolate(
-        &mut self,
-        frac: f64,
-        n: i64,
-        lo: i64,
-        hi: i64,
-        a: f64,
-        b: f64,
-    ) -> Result<f64, SiftError> {
+    fn pct_interpolate(&mut self, frac: f64, n: i64, lo: i64, hi: i64, a: f64, b: f64) -> Result<f64, SiftError> {
         Ok(sift_agg_pct_interpolate(frac, n, lo, hi, a, b))
     }
     fn keep_f8_result(&mut self, sid: u32, val: f64) -> Result<(), SiftError> {
         let d = executor::float8(f64::from_bits(val.to_bits()))?;
-        gen_keep_result(
-            self.ag.cast(),
-            self.s.ga.cast(),
-            self.acc_ptr(sid),
-            d,
-            false,
-        )
+        gen_keep_result(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid), d, false)
     }
     fn bsort_next_slot(&mut self) -> Result<Option<u32>, SiftError> {
         if executor::sort_get_slot(self.s.ts.cast(), self.s.get.cast())? == 0 {
@@ -236,35 +206,20 @@ impl GenSortHost for SortRunHost<'_> {
     fn datum_eq(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
         let eq = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.s.tcx.cast()) };
-            u64::from(executor::values_equal(
-                self.s.deq[0].cast(),
-                u64::from(self.s.dcoll[0]),
-                a,
-                b,
-            )?)
+            u64::from(executor::values_equal(self.s.deq[0].cast(), u64::from(self.s.dcoll[0]), a, b)?)
         };
         let _ = executor::reset_context(self.s.tcx.cast())?;
         Ok(eq != 0)
     }
     fn datum_copy_r(&mut self, v: u64) -> Result<u64, SiftError> {
-        Ok(executor::copy_datum(
-            v,
-            i64::from(self.s.rbyval),
-            i64::from(self.s.rlen),
-        )?)
+        Ok(executor::copy_datum(v, i64::from(self.s.rbyval), i64::from(self.s.rlen))?)
     }
     fn datum_free_r(&mut self, v: u64) -> Result<(), SiftError> {
         let _ = executor::free(ptr_from_u64(v))?;
         Ok(())
     }
     fn keep_datum_result(&mut self, sid: u32, val: u64, isnull: bool) -> Result<(), SiftError> {
-        gen_keep_result(
-            self.ag.cast(),
-            self.s.ga.cast(),
-            self.acc_ptr(sid),
-            val,
-            isnull,
-        )
+        gen_keep_result(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid), val, isnull)
     }
     fn slot_disc_val(&mut self) -> Result<(u64, bool), SiftError> {
         let out = executor::slot_value(self.s.get.cast(), (self.s.base + 1) as u64 as i64)?;
@@ -274,8 +229,7 @@ impl GenSortHost for SortRunHost<'_> {
         for k in 0..self.s.ntrans {
             let vc = self.s.vcol[k];
             if vc >= 0 {
-                let out =
-                    executor::slot_value(self.s.get.cast(), (self.s.base + 1 + vc) as u64 as i64)?;
+                let out = executor::slot_value(self.s.get.cast(), (self.s.base + 1 + vc) as u64 as i64)?;
                 self.args[k] = out.0;
                 self.nulls[k] = out.1 != 0;
             }
@@ -328,54 +282,31 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(false)
     }
     fn advance_current(&mut self, sid: u32) -> Result<(), SiftError> {
-        gen_advance(
-            self.ag.cast(),
-            self.s.ga.cast(),
-            self.acc_ptr(sid),
-            self.args.as_ptr(),
-            self.nulls.as_ptr(),
-        )?;
+        gen_advance(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid), self.args.as_ptr(), self.nulls.as_ptr())?;
         let tmp = unsafe { (*self.ag).tmp };
         let _ = executor::reset_expression_context(tmp.cast())?;
         Ok(())
     }
     fn emit_each_f8(&mut self, sid: u32, val: f64) -> Result<(), SiftError> {
         let d = executor::float8(f64::from_bits(val.to_bits()))?;
-        let _ = executor::emit_group(
-            self.each_fn.cast(),
-            self.each_arg.cast(),
-            u64::from(sid),
-            d,
-            1,
-        )?;
+        let _ = executor::emit_group(self.each_fn.cast(), self.each_arg.cast(), u64::from(sid), d, 1)?;
         Ok(())
     }
     fn emit_each_slot(&mut self, sid: u32) -> Result<(), SiftError> {
-        let cnt = if self.s.weighted {
-            executor::slot_value(self.s.get.cast(), 2)?.0
-        } else {
-            1
-        };
+        let cnt = if self.s.weighted { executor::slot_value(self.s.get.cast(), 2)?.0 } else { 1 };
         let v = if self.s.vcol[0] < 0 {
             self.s.arg0_k
         } else {
             executor::slot_value(self.s.get.cast(), (self.s.base + 1) as u64 as i64)?.0
         };
-        let _ = executor::emit_group(
-            self.each_fn.cast(),
-            self.each_arg.cast(),
-            u64::from(sid),
-            v,
-            cnt as i64,
-        )?;
+        let _ = executor::emit_group(self.each_fn.cast(), self.each_arg.cast(), u64::from(sid), v, cnt as i64)?;
         Ok(())
     }
 }
 pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> {
     unsafe {
         let ga_ptr: *mut CAggGenAggHead = ptr_from_u64(ga);
-        let scx =
-            executor::small_context(ptr_from_u64(cx), crate::ffi_ptr(c"sift agg sort".as_ptr()))?;
+        let scx = executor::small_context(ptr_from_u64(cx), crate::ffi_ptr(c"sift agg sort".as_ptr()))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
         let info = exec::sort_properties(ga_ptr.cast())?;
         let flags = info.0 as u32;
@@ -451,21 +382,9 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             }
             let nv = assign_vcols(&varies[..nargs], &fixed[..nargs], &mut vcol[..nargs]);
             let desc = executor::template_desc((base + nv) as u64 as i64)?;
-            let _ = executor::init_attribute(
-                desc,
-                1,
-                crate::ffi_ptr(c"sid".as_ptr()),
-                u64::from(INT4OID),
-                -1,
-            )?;
+            let _ = executor::init_attribute(desc, 1, crate::ffi_ptr(c"sid".as_ptr()), u64::from(INT4OID), -1)?;
             if weighted {
-                let _ = executor::init_attribute(
-                    desc,
-                    2,
-                    crate::ffi_ptr(c"count".as_ptr()),
-                    u64::from(INT8OID),
-                    -1,
-                )?;
+                let _ = executor::init_attribute(desc, 2, crate::ffi_ptr(c"count".as_ptr()), u64::from(INT8OID), -1)?;
             }
             for k in 0..nargs {
                 if vcol[k] >= 0 {
@@ -486,8 +405,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             att[0] = 1;
             ops[0] = INT4_LESS_OPERATOR;
             let mut nk = 1usize;
-            let rargs: *mut sift_abi::PgList =
-                ptr_from_u64(native_ast::agg_args(aref.cast_const()));
+            let rargs: *mut sift_abi::PgList = ptr_from_u64(native_ast::agg_args(aref.cast_const()));
             for si in 0..ns {
                 let sc: *mut c_void = ptr_from_u64(native_ast::nth(sl.cast_const(), si as i64));
                 let sci = exec::sort_key(sc.cast(), rargs.cast())?;
@@ -508,11 +426,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                 coll[nk] = native_ast::collation(te_expr.cast_const())? as u32;
                 nf[nk] = nulls_first;
                 nk += 1;
-                if weighted
-                    || distinct
-                    || cut_kind == SIFT_CUT_RANK_INT
-                    || cut_kind == SIFT_CUT_DENSE
-                {
+                if weighted || distinct || cut_kind == SIFT_CUT_RANK_INT || cut_kind == SIFT_CUT_DENSE {
                     let op_proc = exec::operator_info(ptr_from_u64(u64::from(eqop)))?;
                     let fi = executor::function_info(scx, op_proc)?;
                     let tb = ast::ast_type_layout(u64::from(typids[k]))?;
@@ -526,10 +440,8 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                 }
             }
             let _ = executor::finish_tuple_desc(desc)?;
-            gs.pcx =
-                executor::small_context(scx, crate::ffi_ptr(c"sift agg distinct".as_ptr()))?.cast();
-            gs.tcx =
-                executor::small_context(scx, crate::ffi_ptr(c"sift agg sort cmp".as_ptr()))?.cast();
+            gs.pcx = executor::small_context(scx, crate::ffi_ptr(c"sift agg distinct".as_ptr()))?.cast();
+            gs.tcx = executor::small_context(scx, crate::ffi_ptr(c"sift agg sort cmp".as_ptr()))?.cast();
             gs.put = executor::single_slot(desc, 0)?.cast();
             gs.get = executor::single_slot(desc, 1)?.cast();
             gs.ts = (executor::begin_tuple_sort(
@@ -560,10 +472,7 @@ pub fn gensort_put_weighted(
         let s = &mut *ptr_from_u64::<RustGenSort>(s_u64);
         if s.raw_f8 {
             let val = f64::from_bits(*args);
-            let mut st = core::mem::replace(
-                &mut s.state,
-                GenSortState::new(sift_col_am::gen_sort::NewArgs::default()),
-            );
+            let mut st = core::mem::replace(&mut s.state, GenSortState::new(sift_col_am::gen_sort::NewArgs::default()));
             let mut host = SortRunHost {
                 ag: core::ptr::null_mut(),
                 s,
@@ -586,8 +495,7 @@ pub fn gensort_put_weighted(
         for k in 0..s.nargs {
             if s.vcol[k] >= 0 {
                 let (av, nv) = (*args.add(k), *nulls.add(k));
-                let _ =
-                    executor::set_slot_value(s.put.cast(), (s.base + s.vcol[k]) as u64, av, nv)?;
+                let _ = executor::set_slot_value(s.put.cast(), (s.base + s.vcol[k]) as u64, av, nv)?;
             }
         }
         let _ = executor::store_virtual(s.put.cast())?;
@@ -595,13 +503,7 @@ pub fn gensort_put_weighted(
         Ok(())
     }
 }
-pub fn gensort_drain(
-    ag: u64,
-    ga: u64,
-    s_u64: u64,
-    accs: *const *mut CAggAcc,
-    nsid: u32,
-) -> Result<(), SiftError> {
+pub fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: *const *mut CAggAcc, nsid: u32) -> Result<(), SiftError> {
     unsafe {
         let s = &mut *ptr_from_u64::<RustGenSort>(s_u64);
         let mut init_args = vec![0u64; s.nargs.max(1)];
@@ -611,10 +513,7 @@ pub fn gensort_drain(
             init_args[k] = a.k;
             init_nulls[k] = a.knull;
         }
-        let mut st = core::mem::replace(
-            &mut s.state,
-            GenSortState::new(sift_col_am::gen_sort::NewArgs::default()),
-        );
+        let mut st = core::mem::replace(&mut s.state, GenSortState::new(sift_col_am::gen_sort::NewArgs::default()));
         let mut host = SortRunHost {
             ag: ptr_from_u64(ag),
             s,
@@ -632,10 +531,7 @@ pub fn gensort_drain(
 }
 pub fn gensort_each(s_u64: u64, each_fn: u64, each_arg: u64) -> Result<(), SiftError> {
     let s = unsafe { &mut *ptr_from_u64::<RustGenSort>(s_u64) };
-    let mut st = core::mem::replace(
-        &mut s.state,
-        GenSortState::new(sift_col_am::gen_sort::NewArgs::default()),
-    );
+    let mut st = core::mem::replace(&mut s.state, GenSortState::new(sift_col_am::gen_sort::NewArgs::default()));
     let mut host = SortRunHost {
         ag: core::ptr::null_mut(),
         s,

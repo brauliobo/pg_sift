@@ -60,14 +60,8 @@ pub fn totals_agree(found: Totals, r: Recorded) -> bool {
 
 /// A packed pre-aggregate covers its base part, or the settled prefix of a resumed one.
 #[must_use]
-pub const fn granules_agree(
-    base: u32,
-    packed: u32,
-    synced_version: u64,
-    resume_here: Option<u32>,
-) -> bool {
-    base == packed
-        || (synced_version == 0 && packed < base && matches!(resume_here, Some(g) if g == packed))
+pub const fn granules_agree(base: u32, packed: u32, synced_version: u64, resume_here: Option<u32>) -> bool {
+    base == packed || (synced_version == 0 && packed < base && matches!(resume_here, Some(g) if g == packed))
 }
 
 pub const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
@@ -108,10 +102,7 @@ pub const fn dv_base_identity_matches(
 /// Whether a missing base part during packed DV validation indicates index corruption
 /// (`check_base_dir` in `src/col/f2/derived/check.c`).
 #[must_use]
-pub const fn missing_base_part_is_corrupt(
-    base_manifest_version: u64,
-    synced_base_manifest_version: u64,
-) -> bool {
+pub const fn missing_base_part_is_corrupt(base_manifest_version: u64, synced_base_manifest_version: u64) -> bool {
     base_manifest_version <= synced_base_manifest_version
 }
 
@@ -153,22 +144,10 @@ pub const fn plan_dv_check_extent(
 ) -> DvCheckExtent {
     if !batch_dv {
         let ng = rec_span.saturating_add(rest_granules);
-        DvCheckExtent {
-            ngranules: ng,
-            nrows: part_nrows.saturating_add(rest_rows),
-            base_ng: ng,
-        }
+        DvCheckExtent { ngranules: ng, nrows: part_nrows.saturating_add(rest_rows), base_ng: ng }
     } else if has_delvec_sec && dv_base_matches {
-        DvCheckExtent {
-            ngranules: part_ngranules,
-            nrows: part_nrows,
-            base_ng: full_source_granules,
-        }
+        DvCheckExtent { ngranules: part_ngranules, nrows: part_nrows, base_ng: full_source_granules }
     } else {
-        DvCheckExtent {
-            ngranules: part_ngranules,
-            nrows: part_nrows,
-            base_ng: part_ngranules,
-        }
+        DvCheckExtent { ngranules: part_ngranules, nrows: part_nrows, base_ng: part_ngranules }
     }
 }

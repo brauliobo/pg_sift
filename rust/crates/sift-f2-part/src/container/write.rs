@@ -2,13 +2,11 @@
 //! (`src/col/f2/part/format.c`).
 
 use sift_abi::SIFT_RS_BLCKSZ;
-use sift_f2_wire::page::{
-    BLCKSZ, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType, crc32c, payload_bytes, payload_pages,
-};
+use sift_f2_wire::page::{BLCKSZ, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType, crc32c, payload_bytes, payload_pages};
 use sift_f2_wire::tags::{
-    SIFT_INLINE_EXTENT_RESERVE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PARTHDR_MAGIC,
-    SIFT_PARTHDR_VERSION_2_0, SIFT_PARTHDR_VERSION_2_4, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
-    SiftPartHeaderData, SiftSecDirEntry, SiftSectionTag,
+    SIFT_INLINE_EXTENT_RESERVE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PARTHDR_MAGIC, SIFT_PARTHDR_VERSION_2_0,
+    SIFT_PARTHDR_VERSION_2_4, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SiftPartHeaderData, SiftSecDirEntry,
+    SiftSectionTag,
 };
 use sift_host::{CommitProof, RelHandle, SiftError};
 
@@ -74,9 +72,7 @@ fn extent_reserve(secs: &[SecInput]) -> usize {
 
 /// Greedy inlining of small metadata sections into `SIFT_PT_PARTHDR`.
 pub(crate) fn inline_small_sections(secs: &mut [SecInput], extent_reserve_bytes: usize) {
-    let overhead = SiftPartHeaderData::WIRE_SIZE
-        + secs.len() * SiftSecDirEntry::WIRE_SIZE
-        + extent_reserve_bytes;
+    let overhead = SiftPartHeaderData::WIRE_SIZE + secs.len() * SiftSecDirEntry::WIRE_SIZE + extent_reserve_bytes;
     let mut room = SIFT_PAGE_PAYLOAD.saturating_sub(overhead);
     let mut cands: Vec<(usize, usize)> = Vec::new();
     for (i, s) in secs.iter().enumerate() {
@@ -112,22 +108,13 @@ pub(crate) fn build_header_page(
     inline_stream: bool,
 ) -> Result<[u8; BLCKSZ], SiftError> {
     let fixed = (SiftPartHeaderData::WIRE_SIZE + secs.len() * SiftSecDirEntry::WIRE_SIZE) as u32;
-    let inline_meta_off = if inline_bytes > 0 {
-        fixed + ninline * (SiftExtent::WIRE_SIZE as u32)
-    } else {
-        0
-    };
+    let inline_meta_off = if inline_bytes > 0 { fixed + ninline * (SiftExtent::WIRE_SIZE as u32) } else { 0 };
     let hdr = SiftPartHeaderData {
         magic: SIFT_PARTHDR_MAGIC,
         version: hdr_ver,
         nsec: secs.len() as u16,
         crc32c: 0,
-        flags: opts.flags
-            | if inline_stream {
-                SIFT_PART_FLAG_INLINE_STREAM
-            } else {
-                0
-            },
+        flags: opts.flags | if inline_stream { SIFT_PART_FLAG_INLINE_STREAM } else { 0 },
         part_gen: opts.part_gen,
         part_id: opts.part_id,
         level: opts.level,
@@ -157,12 +144,7 @@ pub(crate) fn build_header_page(
     }
 
     let mut page = [0u8; BLCKSZ];
-    let mut pw = PageWriter::init(
-        &mut page,
-        SiftPageType::PartHdr,
-        opts.part_gen,
-        opts.part_id,
-    );
+    let mut pw = PageWriter::init(&mut page, SiftPageType::PartHdr, opts.part_gen, opts.part_id);
     {
         let area = pw.payload_area_mut();
         hdr.encode(&mut area[..SiftPartHeaderData::WIRE_SIZE])?;
@@ -196,10 +178,7 @@ pub fn write_part<H: PartHost, A: PageAlloc>(
     sections: Vec<SecInput>,
 ) -> Result<PartWriteResult, SiftError> {
     if opts.version < SIFT_PARTHDR_VERSION_2_0 || opts.version > SIFT_PARTHDR_VERSION_2_4 {
-        return Err(invalid(format!(
-            "unsupported PHD2 version {}",
-            opts.version
-        )));
+        return Err(invalid(format!("unsupported PHD2 version {}", opts.version)));
     }
     if opts.version == SIFT_PARTHDR_VERSION_2_0 && opts.fmt21_flags != 0 {
         return Err(invalid("Format 2.0 part cannot set fmt21_flags"));
@@ -236,27 +215,13 @@ pub fn write_part<H: PartHost, A: PageAlloc>(
     }
 
     let npages = payload_pages(stream_bytes);
-    let max_inline_ext =
-        ((SIFT_PAGE_PAYLOAD - (fixed + inline_bytes) as usize) / SiftExtent::WIRE_SIZE) as u32;
-    let inline_cap = opts
-        .inline_extent_cap
-        .map_or(max_inline_ext, |c| c.min(max_inline_ext));
+    let max_inline_ext = ((SIFT_PAGE_PAYLOAD - (fixed + inline_bytes) as usize) / SiftExtent::WIRE_SIZE) as u32;
+    let inline_cap = opts.inline_extent_cap.map_or(max_inline_ext, |c| c.min(max_inline_ext));
 
-    let extents = if npages > 0 {
-        alloc_stream_extents(alloc, npages, opts.max_extent_blocks)?
-    } else {
-        Vec::new()
-    };
+    let extents = if npages > 0 { alloc_stream_extents(alloc, npages, opts.max_extent_blocks)? } else { Vec::new() };
     let ninline = inline_cap.min(extents.len() as u32);
     let (extlist_blk, extlist_pages) = if (ninline as usize) < extents.len() {
-        write_extlist(
-            host,
-            rel,
-            alloc,
-            opts.part_gen,
-            opts.part_id,
-            &extents[ninline as usize..],
-        )?
+        write_extlist(host, rel, alloc, opts.part_gen, opts.part_id, &extents[ninline as usize..])?
     } else {
         (INVALID_BLOCK_NUMBER, Vec::new())
     };
@@ -274,8 +239,7 @@ pub fn write_part<H: PartHost, A: PageAlloc>(
                 let from = payload_bytes(g);
                 let n = (stream_bytes - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
                 let mut page = [0u8; BLCKSZ];
-                let mut pw =
-                    PageWriter::init(&mut page, SiftPageType::Data, opts.part_gen, opts.part_id);
+                let mut pw = PageWriter::init(&mut page, SiftPageType::Data, opts.part_gen, opts.part_id);
                 {
                     let area = pw.payload_area_mut();
                     for (s, d) in secs.iter().zip(dir.iter()) {
@@ -318,11 +282,7 @@ pub fn write_part<H: PartHost, A: PageAlloc>(
     let commit_proof = write_pages_xlog(host, rel, &[(hdr_blk, hdr_page)])?;
     let last_lsn = commit_proof.as_ref().map_or(0, CommitProof::lsn);
 
-    let nbytes = if inline_stream {
-        u64::from(fixed + inline_bytes)
-    } else {
-        stream_bytes + u64::from(inline_bytes)
-    };
+    let nbytes = if inline_stream { u64::from(fixed + inline_bytes) } else { stream_bytes + u64::from(inline_bytes) };
     Ok(PartWriteResult {
         header_blk: hdr_blk,
         hdr_version: opts.version,
@@ -343,17 +303,8 @@ pub(crate) fn layout_sections(secs: &[SecInput]) -> (Vec<SiftSecDirEntry>, u32, 
     let mut inline_bytes = 0u32;
     let mut stream_bytes = 0u64;
     for s in secs {
-        let flags = s.flags
-            | if s.inline_in_header {
-                SIFT_SEC_FLAG_INLINE
-            } else {
-                0
-            };
-        let crc = if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
-            0
-        } else {
-            crc32c(&s.data)
-        };
+        let flags = s.flags | if s.inline_in_header { SIFT_SEC_FLAG_INLINE } else { 0 };
+        let crc = if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 { 0 } else { crc32c(&s.data) };
         let off = if s.inline_in_header {
             let o = u64::from(inline_bytes);
             inline_bytes += rup8(s.data.len()) as u32;
@@ -364,13 +315,7 @@ pub(crate) fn layout_sections(secs: &[SecInput]) -> (Vec<SiftSecDirEntry>, u32, 
             stream_bytes += s.data.len() as u64;
             o
         };
-        dir.push(SiftSecDirEntry {
-            tag: s.tag,
-            flags,
-            crc32c: crc,
-            off,
-            len: s.data.len() as u64,
-        });
+        dir.push(SiftSecDirEntry { tag: s.tag, flags, crc32c: crc, off, len: s.data.len() as u64 });
     }
     (dir, inline_bytes, stream_bytes)
 }

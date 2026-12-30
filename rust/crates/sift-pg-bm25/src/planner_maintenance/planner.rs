@@ -2,24 +2,21 @@ use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
 use crate::index_access::host::system::bm25a_ereport_try;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, GetDefaultOpClass, add_partial_path, add_path, clamp_row_est,
-    clauselist_selectivity, contain_leaked_vars, contain_subplans, contain_var_clause,
-    contain_volatile_functions, deconstruct_array, estimate_array_length, estimate_num_groups,
-    exprType, extract_actual_clauses, get_commutator, get_element_type, get_negator,
-    get_op_opfamily_strategy, get_opclass_family, get_opfamily_member, get_rel_name,
-    get_tablespace_page_costs, index_close, index_open, lappend, list_copy, makeTargetEntry,
-    palloc0, pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable,
-    sift_attr_datum, sift_relid_is_sift_table, tlist_member,
+    ACCESS_SHARE_LOCK, GetDefaultOpClass, add_partial_path, add_path, clamp_row_est, clauselist_selectivity,
+    contain_leaked_vars, contain_subplans, contain_var_clause, contain_volatile_functions, deconstruct_array,
+    estimate_array_length, estimate_num_groups, exprType, extract_actual_clauses, get_commutator, get_element_type,
+    get_negator, get_op_opfamily_strategy, get_opclass_family, get_opfamily_member, get_rel_name,
+    get_tablespace_page_costs, index_close, index_open, lappend, list_copy, makeTargetEntry, palloc0,
+    pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable, sift_attr_datum,
+    sift_relid_is_sift_table, tlist_member,
 };
-use crate::planner_maintenance::plan::ast::{
-    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_iter, list_len, node_inspect,
-};
+use crate::planner_maintenance::plan::ast::{BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_iter, list_len, node_inspect};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
-pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftError> {
     let mut result: Strategy = Default::default();
     pg_try(|| unsafe {
@@ -28,11 +25,7 @@ pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftErr
         if result.valid {
             let fam = get_opclass_family(oc);
             let st = get_op_opfamily_strategy(operator as u32, fam);
-            let neg = if st == 0 {
-                get_negator(operator as u32)
-            } else {
-                0
-            };
+            let neg = if st == 0 { get_negator(operator as u32) } else { 0 };
             result.strategy = i64::from(st);
             result.negated = neg != 0 && get_op_opfamily_strategy(neg, fam) == BTEQUAL_STRAT;
         }
@@ -50,12 +43,7 @@ pub(super) fn attr_set(datum: u64) -> Result<AttrSet, SiftError> {
     pg_try(|| {
         let (mut set, mut any_null) = (ptr::null_mut(), false);
         AttrSet {
-            count: i64::from(crate::index_access::doc::sift_attr_array_set(
-                datum,
-                65536,
-                &mut set,
-                &mut any_null,
-            )),
+            count: i64::from(crate::index_access::doc::sift_attr_array_set(datum, 65536, &mut set, &mut any_null)),
             values: set.cast(),
             has_null: any_null,
         }
@@ -93,8 +81,7 @@ pub(super) fn estimate_src(
     let nq = list_len(queries);
     let idx_oid = index as u32;
     let spc_oid = tablespace as u32;
-    let srcs: *mut CSiftQuerySrc =
-        pg_try(|| unsafe { palloc0(nq.max(1) * size_of::<CSiftQuerySrc>()).cast() })?;
+    let srcs: *mut CSiftQuerySrc = pg_try(|| unsafe { palloc0(nq.max(1) * size_of::<CSiftQuerySrc>()).cast() })?;
     let mut ok = true;
     for (i, raw) in list_iter(queries).enumerate() {
         let arg = pg_try(|| unsafe { crate::bm25::sift_strip_relabel(raw) })?;
@@ -111,31 +98,16 @@ pub(super) fn estimate_src(
                 let mut el = ptr::null_mut();
                 let mut nl = ptr::null_mut();
                 let mut n: c_int = 0;
-                deconstruct_array(
-                    arr.cast(),
-                    25,
-                    -1,
-                    false,
-                    b'i' as c_char,
-                    &mut el,
-                    &mut nl,
-                    &mut n,
-                );
-                let texts =
-                    palloc0((n.max(1) as usize) * size_of::<*mut c_void>()).cast::<*mut c_void>();
+                deconstruct_array(arr.cast(), 25, -1, false, b'i' as c_char, &mut el, &mut nl, &mut n);
+                let texts = palloc0((n.max(1) as usize) * size_of::<*mut c_void>()).cast::<*mut c_void>();
                 let mut nt: c_int = 0;
                 for j in 0..(n.max(0) as usize) {
                     if !*nl.add(j) {
-                        *texts.add(nt as usize) =
-                            pg_detoast_datum_packed(((*el.add(j)) as *mut u8).cast());
+                        *texts.add(nt as usize) = pg_detoast_datum_packed(((*el.add(j)) as *mut u8).cast());
                         nt += 1;
                     }
                 }
-                *srcs.add(i) = CSiftQuerySrc {
-                    texts: texts.cast(),
-                    ntexts: nt,
-                    any: true,
-                };
+                *srcs.add(i) = CSiftQuerySrc { texts: texts.cast(), ntexts: nt, any: true };
                 nt
             })?;
             if cnt == 0 {
@@ -146,11 +118,7 @@ pub(super) fn estimate_src(
             pg_try(|| unsafe {
                 let texts = palloc0(size_of::<*mut c_void>()).cast::<*mut c_void>();
                 *texts = pg_detoast_datum_packed((val as *mut u8).cast());
-                *srcs.add(i) = CSiftQuerySrc {
-                    texts: texts.cast(),
-                    ntexts: 1,
-                    any: false,
-                };
+                *srcs.add(i) = CSiftQuerySrc { texts: texts.cast(), ntexts: 1, any: false };
             })?;
         }
     }
@@ -188,12 +156,7 @@ pub(super) fn corpus_stats(oid: u64) -> Result<CorpusStats, SiftError> {
         let (mut nd, mut dl, mut sb) = (0u64, 0u64, 0u64);
         let ok = crate::bm25::sift_dir_corpus_stats(idx, &mut nd, &mut dl, &mut sb);
         index_close(idx, ACCESS_SHARE_LOCK);
-        CorpusStats {
-            docs: nd,
-            length: dl,
-            bytes: sb,
-            valid: ok,
-        }
+        CorpusStats { docs: nd, length: dl, bytes: sb, valid: ok }
     })
 }
 pub(super) fn divisor(workers: i64) -> Result<f64, SiftError> {
@@ -223,10 +186,7 @@ pub(super) fn append_target(
     pg_try(|| unsafe {
         let len = list_len(targets);
         if tlist_member(expr.cast(), targets).is_null() {
-            lappend(
-                list_copy(targets),
-                makeTargetEntry(expr.cast(), (len + 1) as i16, ptr::null_mut(), true).cast(),
-            )
+            lappend(list_copy(targets), makeTargetEntry(expr.cast(), (len + 1) as i16, ptr::null_mut(), true).cast())
         } else {
             targets
         }
@@ -260,8 +220,7 @@ pub(super) fn score_error(relid: u64, kind: i64) -> Result<(), SiftError> {
             bm25a_ereport_try,
             1,
             msg.as_ptr(),
-            c"It is the best score of all the matches, the rows that the policy hides included."
-                .as_ptr(),
+            c"It is the best score of all the matches, the rows that the policy hides included.".as_ptr(),
             c"Use sift.score(), which is that of a row the role may see.".as_ptr()
         )
     }

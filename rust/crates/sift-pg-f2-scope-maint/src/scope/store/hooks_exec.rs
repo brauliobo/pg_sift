@@ -13,15 +13,12 @@ use crate::scope::store::dims::slot_ent::DimColMetaFfi;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_f2_scope_store::ctree_flip_exec::{
-    P1DimCandidate, P1DimColStats, select_p1_dim_candidates,
-};
+use sift_f2_scope_store::ctree_flip_exec::{P1DimCandidate, P1DimColStats, select_p1_dim_candidates};
 use sift_f2_scope_store::dims_slot_ent_exec::DimColMeta;
 use sift_f2_scope_store::hooks_exec::{
-    L1NodeShift, MapKeyCount, MapMeasureEntry, SIFT_SCOPE_MAP_KEY_BYTES, SIFT_SCOPE_MEAS_CAP,
-    fast_flip_plan_fill, handoff_patch_l1_node, handoff_remap_l0_slices_bytes,
-    lineage_check_has_folded, lineage_eval_retired_lossless, lineage_prune_keep_mask,
-    map_key_try_append, rank_and_finalize_map_measures, validate_map_key,
+    L1NodeShift, MapKeyCount, MapMeasureEntry, SIFT_SCOPE_MAP_KEY_BYTES, SIFT_SCOPE_MEAS_CAP, fast_flip_plan_fill,
+    handoff_patch_l1_node, handoff_remap_l0_slices_bytes, lineage_check_has_folded, lineage_eval_retired_lossless,
+    lineage_prune_keep_mask, map_key_try_append, rank_and_finalize_map_measures, validate_map_key,
 };
 use sift_host::SiftError;
 /// Exact C ABI mirror of `SiftP1ScopeCol` (`src/col/f2/l0/shard_dir.h`).
@@ -90,8 +87,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
     out_built_n: &mut u16,
 ) {
     unsafe {
-        let (ms, cnts, pre, hcut, cuts) =
-            (items_m, items_cnt, pre_inexact, leaf_has_cut, leaf_cuts);
+        let (ms, cnts, pre, hcut, cuts) = (items_m, items_cnt, pre_inexact, leaf_has_cut, leaf_cuts);
         let mut cands = Vec::with_capacity(ms.len());
         for i in 0..ms.len() {
             cands.push(MapKeyCount {
@@ -102,15 +98,10 @@ pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
                 inexact_marker: ms[i].slot == u16::MAX,
             });
         }
-        let (entries, built_n) =
-            rank_and_finalize_map_measures(&cands, pre, base_nmeas, allow_spare, |vl| {
-                let idx = usize::from(vl);
-                if idx < hcut.len() && hcut[idx] {
-                    Some(cuts[idx])
-                } else {
-                    None
-                }
-            });
+        let (entries, built_n) = rank_and_finalize_map_measures(&cands, pre, base_nmeas, allow_spare, |vl| {
+            let idx = usize::from(vl);
+            if idx < hcut.len() && hcut[idx] { Some(cuts[idx]) } else { None }
+        });
         let dst = opt_slice_mut(out_entries, SIFT_SCOPE_MEAS_CAP);
         for (i, e) in entries.iter().enumerate() {
             dst[i] = map_entry_to_c(*e);
@@ -139,8 +130,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
                 return false;
             }
             let s = opt_slice(cell.p.cast::<u8>(), cell.len as usize);
-            if let Some(pos) = (0..n).find(|&i| ls[i] as usize == s.len() && &ks[i][..s.len()] == s)
-            {
+            if let Some(pos) = (0..n).find(|&i| ls[i] as usize == s.len() && &ks[i][..s.len()] == s) {
                 cs[pos] += 1;
             } else {
                 if n >= SIFT_SCOPE_MEAS_CAP {
@@ -178,11 +168,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
             key_ptr,
         )
     };
-    let mut vec: Vec<MapMeasureEntry> = ent_sl[..n_cur]
-        .iter()
-        .copied()
-        .map(c_to_map_entry)
-        .collect();
+    let mut vec: Vec<MapMeasureEntry> = ent_sl[..n_cur].iter().copied().map(c_to_map_entry).collect();
     let mut cuts = [[0.0f64; 2]; SIFT_SCOPE_MEAS_CAP];
     cuts.copy_from_slice(cuts_sl);
     let ok = map_key_try_append(&mut vec, &mut cuts, &rep_val, kb, allow_append);
@@ -220,13 +206,8 @@ pub(crate) fn sift_rs_f2b_handoff_patch_l1_node(
         excl_off: nd.excl_off,
         excl_len: nd.excl_len,
     };
-    let (hi, is64) =
-        handoff_patch_l1_node(&mut sh, blk_sl, orig_slen, orig_ref_len, at).map_err(|what| {
-            SiftError::limit(
-                format!("{what} offset out of range"),
-                "Rebuild the scope summary.",
-            )
-        })?;
+    let (hi, is64) = handoff_patch_l1_node(&mut sh, blk_sl, orig_slen, orig_ref_len, at)
+        .map_err(|what| SiftError::limit(format!("{what} offset out of range"), "Rebuild the scope summary."))?;
     nd.flags = sh.flags;
     nd.ref_off = sh.ref_off;
     nd.ref_len = sh.ref_len;
@@ -273,22 +254,13 @@ fn alloc_dim_str_items(items: &[(Vec<u8>, u64)]) -> Result<Vec<CSiftDimStrItem>,
             sift_pg_base::guard::write_slice(buf, s.as_ref());
             *buf.add(s.len()) = 0;
         }
-        tmp.push(CSiftDimStrItem {
-            s: buf.cast::<c_char>(),
-            len: s.len() as u32,
-            pad: 0,
-            freq: *f,
-        });
+        tmp.push(CSiftDimStrItem { s: buf.cast::<c_char>(), len: s.len() as u32, pad: 0, freq: *f });
     }
     Ok(tmp)
 }
 fn empty_dim_cand(leaf: i16, kind: u8, card: u32) -> CSiftDimCand {
     CSiftDimCand {
-        desc: CSiftScopeDimDesc {
-            leaf,
-            kind,
-            ..Default::default()
-        },
+        desc: CSiftScopeDimDesc { leaf, kind, ..Default::default() },
         card,
         nflags: 0,
         flag_str: [[0u8; 64]; 3],
@@ -313,27 +285,16 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
     sift_pg_base::guard::call_host(|err| unsafe {
         let _f = || {
             let nc = ncols as usize;
-            let (col_sl, p1_sl, nn_sl) = (
-                opt_slice(cols, nc),
-                opt_slice(p1_cols, nc),
-                opt_slice(non_null, nc),
-            );
+            let (col_sl, p1_sl, nn_sl) = (opt_slice(cols, nc), opt_slice(p1_cols, nc), opt_slice(non_null, nc));
             let meta_vec: Vec<DimColMeta> = col_sl.iter().copied().map(ffi_to_dim_col).collect();
             let mut p1_vec = Vec::with_capacity(nc);
             for i in 0..nc {
                 let sc = &p1_sl[i];
                 let dn = sc.dict_n as usize;
                 let mut dict_vals = Vec::with_capacity(dn);
-                if dn > 0
-                    && !sc.dict_str.is_null()
-                    && !sc.dict_len.is_null()
-                    && !sc.dict_freq.is_null()
-                {
-                    let (strs, lens, freqs) = (
-                        opt_slice(sc.dict_str, dn),
-                        opt_slice(sc.dict_len, dn),
-                        opt_slice(sc.dict_freq, dn),
-                    );
+                if dn > 0 && !sc.dict_str.is_null() && !sc.dict_len.is_null() && !sc.dict_freq.is_null() {
+                    let (strs, lens, freqs) =
+                        (opt_slice(sc.dict_str, dn), opt_slice(sc.dict_len, dn), opt_slice(sc.dict_freq, dn));
                     for k in 0..dn {
                         let bytes = if lens[k] > 0 && !strs[k].is_null() {
                             opt_slice(strs[k].cast::<u8>(), lens[k] as usize)
@@ -357,14 +318,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
                     dict_vals,
                 });
             }
-            let cands = select_p1_dim_candidates(
-                &meta_vec,
-                &p1_vec,
-                total_rows,
-                member_leaf,
-                time_leaf,
-                excl_leaf,
-            );
+            let cands = select_p1_dim_candidates(&meta_vec, &p1_vec, total_rows, member_leaf, time_leaf, excl_leaf);
             let dst = opt_slice_mut(out_cands, 16);
             for (idx, c) in cands.iter().enumerate() {
                 match c {
@@ -410,8 +364,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
             old_vecs.push(ops.iter().map(|p| p.part_gen).collect());
         }
         let old_refs: Vec<&[u64]> = old_vecs.iter().map(Vec::as_slice).collect();
-        let (found, rows) =
-            lineage_check_has_folded(ret_sl, &flags, &old_refs, &frows, flag_mask, count_rows);
+        let (found, rows) = lineage_check_has_folded(ret_sl, &flags, &old_refs, &frows, flag_mask, count_rows);
         if !rows_out.is_null() {
             *rows_out += rows;
         }
@@ -430,15 +383,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
     legacy_bad_mask: u32,
 ) -> bool {
     unsafe {
-        let (ret_sl, add_sl, xf_fl, xf_off, xf_len, xf_sr, leg_sl) = (
-            retired,
-            added,
-            xform_flags,
-            xform_src_offs,
-            xform_src_lens,
-            xform_srcs,
-            legacy_events,
-        );
+        let (ret_sl, add_sl, xf_fl, xf_off, xf_len, xf_sr, leg_sl) =
+            (retired, added, xform_flags, xform_src_offs, xform_src_lens, xform_srcs, legacy_events);
         let mut xf_slices: Vec<&[u64]> = Vec::with_capacity(xf_fl.len());
         for i in 0..xf_fl.len() {
             let s = xf_off[i] as usize;
@@ -523,10 +469,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
                     (ev.old_parts.cast::<u8>(), usize::from(h.nold) * 32),
                     (ev.new_parts.cast::<u8>(), usize::from(h.nnew) * 32),
                     (ev.gran_map.cast::<u8>(), usize::from(h.nmap) * 32),
-                    (
-                        ev.folded.cast::<u8>(),
-                        (usize::from(h.nfolded_del) + usize::from(h.nfolded_upd)) * 24,
-                    ),
+                    (ev.folded.cast::<u8>(), (usize::from(h.nfolded_del) + usize::from(h.nfolded_upd)) * 24),
                 ] {
                     if nbytes > 0 {
                         out.extend_from_slice(opt_slice(ptr_u8, nbytes));

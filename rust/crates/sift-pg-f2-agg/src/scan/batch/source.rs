@@ -1,13 +1,12 @@
 use super::bridge::{
-    CF2MorselCursor, CSiftSourceParState, CSiftVexprMaskIn, F2ScanQuals, SIFT_AGG_MAX_COLS,
-    SIFT_AGG_MAX_MASKS,
+    CF2MorselCursor, CSiftSourceParState, CSiftVexprMaskIn, F2ScanQuals, SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS,
 };
 use super::source_run::{batch_fill, par_batch_fill};
 use crate::common::{call_eb, err_status, host_alloc_in, result_to_status};
 use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
 use crate::scan::fill::pg_scan::{
-    ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create,
-    sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta, src_fetch_tid_attrs, src_index_par_plan,
+    ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
+    sift_pg_scan_rel_meta, src_fetch_tid_attrs, src_index_par_plan,
 };
 use crate::scan::fill::scan::setup::f2_type_bare_bytes;
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -120,11 +119,7 @@ unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBa
             pg_global::call(|eb| {
                 let res = (|| -> Result<(), SiftError> {
                     loop {
-                        let n = if !s.par.is_null() {
-                            par_batch_fill(s)?
-                        } else {
-                            batch_fill(s)?
-                        };
+                        let n = if !s.par.is_null() { par_batch_fill(s)? } else { batch_fill(s)? };
                         if n <= 0 {
                             break;
                         }
@@ -193,16 +188,7 @@ unsafe extern "C" fn src_fetch_cb(
     unsafe {
         let s = &*base.cast::<JoinSrc>();
         pg_global::result_out(false, |out| {
-            *out = src_fetch_tid_attrs(
-                s.heap,
-                s.snap,
-                s.fslot,
-                tag,
-                attnos,
-                values.cast(),
-                isnull,
-                n.max(0) as usize,
-            )?;
+            *out = src_fetch_tid_attrs(s.heap, s.snap, s.fslot, tag, attnos, values.cast(), isnull, n.max(0) as usize)?;
             Ok(())
         })
     }
@@ -212,8 +198,7 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
         let s = base.cast::<JoinSrc>();
         pg_global::call(|eb| {
             let _ = leaf::preaggregate::f2_store_scan_close((*s).scan, eb);
-            let _ =
-                leaf::custom_scan::ExecDropSingleTupleTableSlot::new((*s).fslot.cast()).call(eb);
+            let _ = leaf::custom_scan::ExecDropSingleTupleTableSlot::new((*s).fslot.cast()).call(eb);
             if !(*s).vet.is_null() {
                 leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!((*(*s).vet).vet).cast(), eb);
             }
@@ -253,21 +238,13 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 let s = &mut *host_alloc_in(cx, size_of::<JoinSrc>(), 8, true).cast::<JoinSrc>();
                 let inp = &*in_p;
                 s.cx = cx;
-                s.run_cx =
-                    call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift agg source run".as_ptr(), e))?;
-                s.out.cx = call_eb(|e| {
-                    sift_f2agg_mcxt_create(cx, c"sift agg source strings".as_ptr(), e)
-                })?;
+                s.run_cx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift agg source run".as_ptr(), e))?;
+                s.out.cx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift agg source strings".as_ptr(), e))?;
                 s.in_r = *inp;
                 s.sorted = sorted;
                 s.snap = snap;
                 s.rel = call_eb(|e| {
-                    (if inp.is_table {
-                        ScanRelation::Table
-                    } else {
-                        ScanRelation::Index
-                    })
-                    .open(inp.indexoid, e)
+                    (if inp.is_table { ScanRelation::Table } else { ScanRelation::Index }).open(inp.indexoid, e)
                 })?
                 .cast();
                 let mut meta = sift_pg_scan_rel_meta(s.rel, true)?;
@@ -275,11 +252,8 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     let imeta = sift_pg_scan_rel_meta(s.rel, false)?;
                     meta.indrelid = imeta.indrelid;
                 }
-                s.heap = if inp.is_table {
-                    s.rel
-                } else {
-                    call_eb(|e| ScanRelation::Table.open(meta.indrelid, e))?.cast()
-                };
+                s.heap =
+                    if inp.is_table { s.rel } else { call_eb(|e| ScanRelation::Table.open(meta.indrelid, e))?.cast() };
                 s.store = meta.store;
                 let st = &*s.store;
                 let nc = inp.ncols.max(0) as usize;
@@ -291,9 +265,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 s.opts.store = s.store;
                 s.opts.snap = s.snap;
                 let nk = if sorted { st.nkey.max(0) as usize } else { 0 };
-                let leaves =
-                    host_alloc_in(cx, (nc + nm + nk).max(1) * size_of::<c_int>(), 4, false)
-                        .cast::<c_int>();
+                let leaves = host_alloc_in(cx, (nc + nm + nk).max(1) * size_of::<c_int>(), 4, false).cast::<c_int>();
                 let mut nl = 0usize;
                 let mut push_leaf = |dst: *mut c_int, idx: usize, attno: i16| {
                     let lf = leaf_of(st, attno);
@@ -315,13 +287,10 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 s.opts.nleaves = nl as c_int;
                 for i in 0..nc {
                     let typid = inp.col[i].typid;
-                    call_eb(|e| {
-                        get_typlenbyval_pg(typid, &mut s.typlen[i], &mut s.typbyval[i], &mut *e)
-                    })?;
+                    call_eb(|e| get_typlenbyval_pg(typid, &mut s.typlen[i], &mut s.typbyval[i], &mut *e))?;
                     s.bare[i] = st.headerless && f2_type_bare_bytes(typid);
                 }
-                let nan_leaves =
-                    host_alloc_in(cx, st.ncols.max(1) as usize, 1, true).cast::<bool>();
+                let nan_leaves = host_alloc_in(cx, st.ncols.max(1) as usize, 1, true).cast::<bool>();
                 for i in 0..nc {
                     *nan_leaves.add(*s.leaf.add(i) as usize) = inp.col[i].typid == NUMERICOID;
                 }
@@ -361,37 +330,24 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 let bm_bytes = VEC_WORDS * size_of::<u64>();
                 for i in 0..nc {
                     let w = src_col_width(inp.col[i].r#type);
-                    s.out.data[i] =
-                        host_alloc_in(cx, (VEC_LEN + SIFT_VEC_PAD) * w, SIFT_VEC_ALIGN, true)
-                            .cast();
+                    s.out.data[i] = host_alloc_in(cx, (VEC_LEN + SIFT_VEC_PAD) * w, SIFT_VEC_ALIGN, true).cast();
                     s.out.valid[i] = host_alloc_in(cx, bm_bytes, SIFT_VEC_ALIGN, true).cast();
                     s.out.nan[i] = host_alloc_in(cx, bm_bytes, SIFT_VEC_ALIGN, true).cast();
                 }
                 for m in 0..nm {
                     s.out.mbits[m] = host_alloc_in(cx, bm_bytes, 8, true).cast();
                     s.out.mvalid[m] = host_alloc_in(cx, bm_bytes, 8, true).cast();
-                    s.masks[m] = CSiftVexprMaskIn {
-                        bits: s.out.mbits[m],
-                        valid: s.out.mvalid[m],
-                    };
+                    s.masks[m] = CSiftVexprMaskIn { bits: s.out.mbits[m], valid: s.out.mvalid[m] };
                 }
                 let mut sc: *mut c_void = ptr::addr_of_mut!(s.opts).cast();
-                sift_pg_base::pg::error::pg_try(|e| {
-                    leaf::preaggregate::f2_store_scan_open(&mut sc, e)
-                })?;
+                sift_pg_base::pg::error::pg_try(|e| leaf::preaggregate::f2_store_scan_open(&mut sc, e))?;
                 s.scan = sc;
                 if !inp.par.is_null() {
                     let par = inp.par.cast::<CSiftSourceParState>();
                     s.par = par;
-                    s.gran.cx = call_eb(|e| {
-                        sift_f2agg_mcxt_create(cx, c"sift agg source par gran".as_ptr(), e)
-                    })?;
+                    s.gran.cx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift agg source par gran".as_ptr(), e))?;
                     sift_pg_base::pg::error::pg_try(|e| {
-                        leaf::preaggregate::f2_store_scan_morsel_begin(
-                            s.scan,
-                            (*par).staged_dead.cast_mut(),
-                            e,
-                        )
+                        leaf::preaggregate::f2_store_scan_morsel_begin(s.scan, (*par).staged_dead.cast_mut(), e)
                     })?;
                 }
                 s.base = CSiftAggSource {
@@ -422,22 +378,12 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                 let res = (|| -> Result<(), SiftError> {
                     let meta = sift_pg_scan_rel_meta(rel.cast(), true)?;
                     let (_qcx, snap) = call_eb(|e| pg_estate_info(estate, &mut *e))?;
-                    let mut opts = CSiftStoreScanOpts {
-                        rel: rel.cast(),
-                        store: meta.store,
-                        snap,
-                        ..Default::default()
-                    };
+                    let mut opts =
+                        CSiftStoreScanOpts { rel: rel.cast(), store: meta.store, snap, ..Default::default() };
                     let mut scan: *mut c_void = ptr::addr_of_mut!(opts).cast();
-                    sift_pg_base::pg::error::pg_try(|e| {
-                        leaf::preaggregate::f2_store_scan_open(&mut scan, e)
-                    })?;
-                    let r1 = sift_pg_base::pg::error::pg_try(|e| {
-                        sift_r3_rs_f2_store_par_plan(scan, out.cast(), e)
-                    });
-                    let r2 = sift_pg_base::pg::error::pg_try(|e| {
-                        leaf::preaggregate::f2_store_scan_close(scan, e)
-                    });
+                    sift_pg_base::pg::error::pg_try(|e| leaf::preaggregate::f2_store_scan_open(&mut scan, e))?;
+                    let r1 = sift_pg_base::pg::error::pg_try(|e| sift_r3_rs_f2_store_par_plan(scan, out.cast(), e));
+                    let r2 = sift_pg_base::pg::error::pg_try(|e| leaf::preaggregate::f2_store_scan_close(scan, e));
                     r1.and(r2)
                 })();
                 let cl = call_eb(|e| ScanRelation::Table.close(rel.cast(), false, e));

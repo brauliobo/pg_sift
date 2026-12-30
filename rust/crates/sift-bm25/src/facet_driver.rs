@@ -8,9 +8,7 @@ use std::collections::BinaryHeap;
 
 use sift_host::SiftError;
 
-use crate::facet_logic::{
-    FacetQSb, add_page_plan, count_rows_total, grp_has_key, prepare_trim_keep, qsb_lower_bound,
-};
+use crate::facet_logic::{FacetQSb, add_page_plan, count_rows_total, grp_has_key, prepare_trim_keep, qsb_lower_bound};
 use crate::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 
 const ROW_BYTES: usize = SIFT_OFFMASK_WORDS * 8;
@@ -126,11 +124,7 @@ impl FacetChunkState {
         self.qsb_cap = next_qcap as usize;
         self.row_cap = next_rcap as usize;
         if new_sb {
-            self.qsb.push(FacetQSb {
-                sb,
-                row: self.rows.len() as i64,
-                pages: [0; SIFT_PAGEMASK_WORDS],
-            });
+            self.qsb.push(FacetQSb { sb, row: self.rows.len() as i64, pages: [0; SIFT_PAGEMASK_WORDS] });
         }
         if let Some(q) = self.qsb.last_mut() {
             q.pages[page / 64] |= 1u64 << (page % 64);
@@ -155,11 +149,7 @@ impl FacetChunkState {
 
     pub fn query_rows_for(&self, i: usize) -> &[[u64; SIFT_OFFMASK_WORDS]] {
         let start = self.qsb[i].row as usize;
-        let end = if i + 1 < self.qsb.len() {
-            self.qsb[i + 1].row as usize
-        } else {
-            self.rows.len()
-        };
+        let end = if i + 1 < self.qsb.len() { self.qsb[i + 1].row as usize } else { self.rows.len() };
         &self.rows[start..end]
     }
 
@@ -218,15 +208,7 @@ impl FacetChunkState {
             return Ok((None, false, need));
         }
         self.viewbytes += need;
-        Ok((
-            Some(LiveView {
-                sb,
-                pages: out_pages,
-                rows: kept,
-            }),
-            false,
-            0,
-        ))
+        Ok((Some(LiveView { sb, pages: out_pages, rows: kept }), false, 0))
     }
 
     /// Initializes segment view slots, trimming the chunk to fit `work_mem_kb`.
@@ -238,12 +220,7 @@ impl FacetChunkState {
         mut make_view: F,
     ) -> Result<Option<usize>, SiftError>
     where
-        F: FnMut(
-            &mut Self,
-            usize,
-            usize,
-            bool,
-        ) -> Result<(Option<LiveView>, bool, usize), SiftError>,
+        F: FnMut(&mut Self, usize, usize, bool) -> Result<(Option<LiveView>, bool, usize), SiftError>,
     {
         let n_dirty = dirty_flags.iter().filter(|&&d| d).count();
         let keep = prepare_trim_keep(
@@ -293,16 +270,13 @@ impl FacetChunkState {
                         for p in 0..s {
                             if self.dirty[p] {
                                 if let Some(old) = self.views[p][i].take() {
-                                    self.viewbytes =
-                                        self.viewbytes.saturating_sub(old.charged_bytes());
+                                    self.viewbytes = self.viewbytes.saturating_sub(old.charged_bytes());
                                 }
                                 self.viewed[p][i] = false;
                                 self.use_query[p][i] = false;
                             }
                         }
-                        self.viewbytes = self
-                            .viewbytes
-                            .saturating_sub(n_dirty * (nqsb - i) * (PTR_SIZE + 1));
+                        self.viewbytes = self.viewbytes.saturating_sub(n_dirty * (nqsb - i) * (PTR_SIZE + 1));
                         self.trim_chunk(i);
                         return Ok(None);
                     }
@@ -315,12 +289,7 @@ impl FacetChunkState {
         Ok(None)
     }
 
-    pub fn resolve_view<F>(
-        &mut self,
-        seg: usize,
-        i: usize,
-        mut make_view: F,
-    ) -> Result<ViewRef, SiftError>
+    pub fn resolve_view<F>(&mut self, seg: usize, i: usize, mut make_view: F) -> Result<ViewRef, SiftError>
     where
         F: FnMut(&mut Self, usize, usize) -> Result<(Option<LiveView>, bool), SiftError>,
     {
@@ -354,12 +323,7 @@ impl FacetChunkState {
     }
 
     /// Counts matches of an inline term across `inline_keys` (`count_inline`).
-    pub fn count_inline<F>(
-        &mut self,
-        seg: usize,
-        inline_keys: &[u64],
-        mut make_view: F,
-    ) -> Result<i64, SiftError>
+    pub fn count_inline<F>(&mut self, seg: usize, inline_keys: &[u64], mut make_view: F) -> Result<i64, SiftError>
     where
         F: FnMut(&mut Self, usize, usize) -> Result<(Option<LiveView>, bool), SiftError>,
     {
@@ -381,9 +345,7 @@ impl FacetChunkState {
     pub fn query_has_key(&self, key: u64) -> bool {
         let sb = (key >> 16) as u32 / (SIFT_SB_PAGES as u32);
         let i = qsb_lower_bound(&self.qsb, 0, sb);
-        i < self.qsb.len()
-            && self.qsb[i].sb == sb
-            && grp_has_key(&self.qsb[i].pages, self.query_rows_for(i), key)
+        i < self.qsb.len() && self.qsb[i].sb == sb && grp_has_key(&self.qsb[i].pages, self.query_rows_for(i), key)
     }
 
     /// Iterates every matching `(block, offset)` TID in this chunk (`count_forward`).
@@ -426,10 +388,7 @@ struct HeapItem {
 impl Ord for HeapItem {
     fn cmp(&self, other: &Self) -> Ordering {
         // Min-heap on lexicographic term order, breaking ties by segment index.
-        other
-            .term
-            .cmp(&self.term)
-            .then_with(|| other.seg.cmp(&self.seg))
+        other.term.cmp(&self.term).then_with(|| other.seg.cmp(&self.seg))
     }
 }
 
@@ -464,10 +423,7 @@ where
         let cur_term = first.term;
         let mut total = count_current(first.seg)?;
         if let Some(nt) = next_term(first.seg)? {
-            heap.push(HeapItem {
-                term: nt,
-                seg: first.seg,
-            });
+            heap.push(HeapItem { term: nt, seg: first.seg });
         }
         while let Some(top) = heap.peek() {
             if top.term != cur_term {
@@ -478,10 +434,7 @@ where
             };
             total += count_current(item.seg)?;
             if let Some(nt) = next_term(item.seg)? {
-                heap.push(HeapItem {
-                    term: nt,
-                    seg: item.seg,
-                });
+                heap.push(HeapItem { term: nt, seg: item.seg });
             }
         }
         if total > 0 {

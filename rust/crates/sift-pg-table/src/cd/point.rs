@@ -51,17 +51,11 @@ struct RunCache {
 }
 impl RunCache {
     fn get(&mut self, key: &RunKey) -> Option<&PointRun> {
-        if self.map.contains_key(key) {
-            self.map.get(key)
-        } else {
-            None
-        }
+        if self.map.contains_key(key) { self.map.get(key) } else { None }
     }
     fn remove(&mut self, key: &RunKey) -> Option<PointRun> {
         let removed = self.map.remove(key)?;
-        self.bytes = self
-            .bytes
-            .saturating_sub(removed.items.len() * core::mem::size_of::<Posting>() + 64);
+        self.bytes = self.bytes.saturating_sub(removed.items.len() * core::mem::size_of::<Posting>() + 64);
         Some(removed)
     }
     fn insert(&mut self, key: RunKey, run: PointRun, max_bytes: usize) {
@@ -70,9 +64,7 @@ impl RunCache {
             return;
         }
         if let Some(old) = self.map.insert(key, run) {
-            self.bytes = self
-                .bytes
-                .saturating_sub(old.items.len() * core::mem::size_of::<Posting>() + 64);
+            self.bytes = self.bytes.saturating_sub(old.items.len() * core::mem::size_of::<Posting>() + 64);
         }
         self.bytes += sz;
         self.order.push_back(key);
@@ -96,9 +88,8 @@ pub struct CPointTailView {
     pub cd_cov_complete: bool,
 }
 use crate::leaf::cd_exec::{
-    cdp_inc_v2_neg, cdp_load_dir_entries_try, cdp_note_build_run, cdp_note_matches,
-    cdp_read_data_try, cdp_read_dir_head_try, cdp_rel_loc, cdp_tv_info,
-    cdp_visit_page_try as sift_r3_cdp_visit_page_try, cdp_work_mem_kb,
+    cdp_inc_v2_neg, cdp_load_dir_entries_try, cdp_note_build_run, cdp_note_matches, cdp_read_data_try,
+    cdp_read_dir_head_try, cdp_rel_loc, cdp_tv_info, cdp_visit_page_try as sift_r3_cdp_visit_page_try, cdp_work_mem_kb,
 };
 #[inline]
 const fn fmix64(mut x: u64) -> u64 {
@@ -114,22 +105,14 @@ const fn tid_hash(tid: u64) -> u32 {
 }
 #[inline]
 fn row_hash(part_gen: u64, granule: u32, row: u16) -> u32 {
-    fmix64(
-        part_gen
-            .wrapping_mul(SIFT_FIB64)
-            .wrapping_add((u64::from(granule) << 16) | u64::from(row / 64)),
-    ) as u32
+    fmix64(part_gen.wrapping_mul(SIFT_FIB64).wrapping_add((u64::from(granule) << 16) | u64::from(row / 64))) as u32
 }
 #[inline]
 fn answered(reverse: bool, collector: *mut c_void, target: &CSiftColDeltaTarget) -> bool {
     if !collector.is_null() {
         return false;
     }
-    if reverse {
-        target.part_gen != 0
-    } else {
-        target.tid != 0
-    }
+    if reverse { target.part_gen != 0 } else { target.tid != 0 }
 }
 fn read_data(
     rel: *mut HostRel,
@@ -139,22 +122,9 @@ fn read_data(
     depth: u32,
     page: &mut [u8],
 ) -> Result<PointCursor, sift_host::SiftError> {
-    let (page_gen, prev, left) = unsafe {
-        cdp_read_data_try(
-            rel,
-            part_id,
-            ver,
-            blk,
-            depth,
-            page.as_mut_ptr().cast::<c_char>(),
-        )
-    }?;
-    Ok(PointCursor {
-        page_gen,
-        blk,
-        prev,
-        left,
-    })
+    let (page_gen, prev, left) =
+        unsafe { cdp_read_data_try(rel, part_id, ver, blk, depth, page.as_mut_ptr().cast::<c_char>()) }?;
+    Ok(PointCursor { page_gen, blk, prev, left })
 }
 fn build_run(
     rel: *mut HostRel,
@@ -179,13 +149,7 @@ fn build_run(
             let next = read_data(rel, part_id, ver, cur.prev, cur.left, page)?;
             let mut recs = ptr::null_mut();
             let mut n = 0u32;
-            {
-                sift_rs_cdp_scan_page_postings(
-                    page.as_ptr().cast::<c_char>(),
-                    (&raw mut recs),
-                    &mut n,
-                )
-            }?;
+            { sift_rs_cdp_scan_page_postings(page.as_ptr().cast::<c_char>(), (&raw mut recs), &mut n) }?;
             let mut last_row = 0u32;
             let mut last_tid = 0u32;
             let mut have_tid = false;
@@ -203,18 +167,10 @@ fn build_run(
                         break;
                     }
                     if add_row {
-                        items.push(Posting {
-                            hash: rh,
-                            depth: cur.left,
-                            blk: cur.prev,
-                        });
+                        items.push(Posting { hash: rh, depth: cur.left, blk: cur.prev });
                     }
                     if add_tid {
-                        items.push(Posting {
-                            hash: bh,
-                            depth: cur.left,
-                            blk: cur.prev,
-                        });
+                        items.push(Posting { hash: bh, depth: cur.left, blk: cur.prev });
                         have_tid = true;
                         last_tid = bh;
                     }
@@ -228,12 +184,7 @@ fn build_run(
             cur = next;
             run_next = cur;
             while cur.left > stop {
-                let older_key = RunKey {
-                    loc,
-                    page_gen: cur.page_gen,
-                    blk: cur.blk,
-                    left: cur.left,
-                };
+                let older_key = RunKey { loc, page_gen: cur.page_gen, blk: cur.blk, left: cur.left };
                 let merged = RUN_CACHE.with(|cell| {
                     let mut cache = cell.borrow_mut();
                     let part = cache.get(&older_key)?;
@@ -257,10 +208,7 @@ fn build_run(
         sift_host::sort::sort_unstable_by(&mut items[..], &mut |a, b| {
             a.hash.cmp(&b.hash).then_with(|| b.depth.cmp(&a.depth))
         });
-        let run = PointRun {
-            next: run_next,
-            items,
-        };
+        let run = PointRun { next: run_next, items };
         if !run.items.is_empty() {
             let max_bytes = sift_cache_scan_bytes();
             RUN_CACHE.with(|cell| cell.borrow_mut().insert(key, run.clone(), max_bytes));
@@ -291,13 +239,7 @@ fn match_run(
             if item.blk != last_blk {
                 sift_pg_base::pg::check_interrupts()?;
                 let _ = read_data(rel, part_id, ver, item.blk, item.depth, page)?;
-                sift_r3_cdp_visit_page_try(
-                    page.as_ptr().cast::<c_char>(),
-                    reverse,
-                    target,
-                    ops,
-                    collector,
-                )?;
+                sift_r3_cdp_visit_page_try(page.as_ptr().cast::<c_char>(), reverse, target, ops, collector)?;
                 last_blk = item.blk;
             }
         }
@@ -318,12 +260,7 @@ pub unsafe fn sift_rs_col_delta_index_pages(
     let mut cur = read_data(rel, part_id, 0, head, 0, &mut page)?;
     let stop = (cur.left as i32 - added).max(0) as u32;
     while cur.left > stop {
-        let key = RunKey {
-            loc,
-            page_gen: cur.page_gen,
-            blk: cur.blk,
-            left: cur.left,
-        };
+        let key = RunKey { loc, page_gen: cur.page_gen, blk: cur.blk, left: cur.left };
         let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).map(|r| r.next));
         let next = match cached {
             Some(n) => n,
@@ -344,10 +281,7 @@ pub unsafe fn sift_rs_col_delta_data_head(
     blk_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { cdp_read_dir_head_try(rel, part_id, ver, tv.cast(), blk_out) }?;
-    let _ = (
-        sift_cddir_page_span as *const () as usize,
-        core::mem::size_of::<CSiftColDeltaPageReader>(),
-    );
+    let _ = (sift_cddir_page_span as *const () as usize, core::mem::size_of::<CSiftColDeltaPageReader>());
     Ok(())
 }
 pub unsafe fn sift_rs_col_delta_point(
@@ -405,11 +339,7 @@ pub unsafe fn sift_rs_col_delta_point(
             let _og = OwnedGuard(owned_ent, owned_cov);
             head_blk = (*ent.add((nent - 1) as usize)).blkno;
             if cov_complete {
-                if !sift_cddir_cov_granule_dirty(
-                    opt_slice(cov, ncov as usize),
-                    target.part_gen,
-                    target.granule_id,
-                ) {
+                if !sift_cddir_cov_granule_dirty(opt_slice(cov, ncov as usize), target.part_gen, target.granule_id) {
                     cdp_inc_v2_neg();
                     handled = true;
                 } else {
@@ -481,47 +411,21 @@ pub unsafe fn sift_rs_col_delta_point(
         }
         let loc = cdp_rel_loc(rel);
         let mut page = vec![0u8; BLCKSZ];
-        let mut cur = read_data(
-            rel,
-            part_id,
-            ver,
-            head_blk,
-            u32::from(tvi.anchor.npages),
-            &mut page,
-        )?;
-        sift_r3_cdp_visit_page_try(
-            page.as_ptr().cast::<c_char>(),
-            reverse,
-            target_ptr,
-            ops,
-            collector,
-        )?;
+        let mut cur = read_data(rel, part_id, ver, head_blk, u32::from(tvi.anchor.npages), &mut page)?;
+        sift_r3_cdp_visit_page_try(page.as_ptr().cast::<c_char>(), reverse, target_ptr, ops, collector)?;
         while cur.left != 0 {
             if answered(reverse, collector, &*target_ptr) {
                 break;
             }
             let next = if indexed {
-                let key = RunKey {
-                    loc,
-                    page_gen: cur.page_gen,
-                    blk: cur.blk,
-                    left: cur.left,
-                };
+                let key = RunKey { loc, page_gen: cur.page_gen, blk: cur.blk, left: cur.left };
                 let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).cloned());
                 let run = match cached {
                     Some(r) => r,
                     None => build_run(rel, loc, part_id, ver, cur, key, &mut page)?,
                 };
                 let n = run.next;
-                match_run(
-                    rel,
-                    (part_id, ver),
-                    &run,
-                    (q_hash, reverse),
-                    target_ptr,
-                    (ops, collector),
-                    &mut page,
-                )?;
+                match_run(rel, (part_id, ver), &run, (q_hash, reverse), target_ptr, (ops, collector), &mut page)?;
                 n
             } else {
                 cur
@@ -529,13 +433,7 @@ pub unsafe fn sift_rs_col_delta_point(
             if next.left == cur.left {
                 sift_pg_base::pg::check_interrupts()?;
                 let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
-                sift_r3_cdp_visit_page_try(
-                    page.as_ptr().cast::<c_char>(),
-                    reverse,
-                    target_ptr,
-                    ops,
-                    collector,
-                )?;
+                sift_r3_cdp_visit_page_try(page.as_ptr().cast::<c_char>(), reverse, target_ptr, ops, collector)?;
                 cur = n2;
             } else {
                 cur = next;

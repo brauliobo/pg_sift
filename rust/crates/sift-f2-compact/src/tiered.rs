@@ -34,9 +34,7 @@ pub(crate) const fn part_is_cold(part: &SiftPartDesc) -> bool {
 
 #[inline]
 pub(crate) const fn part_plannable(part: &SiftPartDesc, level: u8, cold: bool) -> bool {
-    part.level == level
-        && (part.ext_flags & SIFT_PART_EXT_REMOTE) == 0
-        && part_is_cold(part) == cold
+    part.level == level && (part.ext_flags & SIFT_PART_EXT_REMOTE) == 0 && part_is_cold(part) == cold
 }
 
 /// Bounded O(N log N) geometric size-ratio tiered selector for L2 parts (`sift_compact_pick_tiered`).
@@ -79,10 +77,7 @@ pub(crate) fn pick_tiered(
         let e_lim = n.min(s + SIFT_TIERED_MAX_PARTS);
         for cur in e..e_lim {
             let nb = items[cur].1;
-            if cur > s
-                && (sum.saturating_add(nb) > cap
-                    || nb > min_b.saturating_mul(SIFT_TIERED_SIZE_RATIO))
-            {
+            if cur > s && (sum.saturating_add(nb) > cap || nb > min_b.saturating_mul(SIFT_TIERED_SIZE_RATIO)) {
                 break;
             }
             sum = sum.saturating_add(nb);
@@ -120,11 +115,7 @@ pub(crate) fn pick_tiered(
 /// Effective L1 merge threshold (`sift_compact_l1_threshold`).
 #[inline]
 pub(crate) const fn l1_threshold() -> u32 {
-    if SIFT_COMPACT_FANOUT < SIFT_COMPACT_L1_MAX {
-        SIFT_COMPACT_FANOUT
-    } else {
-        SIFT_COMPACT_L1_MAX
-    }
+    if SIFT_COMPACT_FANOUT < SIFT_COMPACT_L1_MAX { SIFT_COMPACT_FANOUT } else { SIFT_COMPACT_L1_MAX }
 }
 
 /// Returns `true` when L1 part count reaches threshold (`sift_compact_l1_due`).
@@ -146,8 +137,6 @@ pub(crate) fn l0_due(count: u32, bytes: u64, settled: u64, crowded: bool, thresh
     }
     count >= SIFT_COMPACT_L0_MAX
         || bytes >= SIFT_COMPACT_L0_BYTES
-        || (threshold == 0
-            && count >= SIFT_COMPACT_L0_FANOUT
-            && bytes.saturating_mul(SIFT_COMPACT_L0_SHARE) >= settled)
+        || (threshold == 0 && count >= SIFT_COMPACT_L0_FANOUT && bytes.saturating_mul(SIFT_COMPACT_L0_SHARE) >= settled)
         || (crowded && count >= 2)
 }

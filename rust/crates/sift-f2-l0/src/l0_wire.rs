@@ -5,8 +5,8 @@ use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, Sift
 use sift_host::SiftError;
 
 use crate::wire::{
-    INVALID_BLOCK_NO, INVALID_FULL_XID, pack_tid, put_u16, put_u32, put_u64, read_u16, read_u32,
-    read_u64, tid_block, tid_offset,
+    INVALID_BLOCK_NO, INVALID_FULL_XID, pack_tid, put_u16, put_u32, put_u64, read_u16, read_u32, read_u64, tid_block,
+    tid_offset,
 };
 
 pub const SIFT_L0_SLAB_MAGIC: u32 = 0x4C30_5342; // "L0SB"
@@ -198,12 +198,7 @@ pub struct L0HeapRef {
 impl L0HeapRef {
     #[inline]
     pub const fn new(tid: u64, flags: u16, xmin: u32) -> Self {
-        Self {
-            block: tid_block(tid),
-            offset: tid_offset(tid),
-            flags,
-            xmin,
-        }
+        Self { block: tid_block(tid), offset: tid_offset(tid), flags, xmin }
     }
 
     #[inline]
@@ -350,15 +345,9 @@ pub fn inspect_slab_page(
         || !l0_slab_sum_ok(page, false)
         || (require_hdr_used && (used as usize) < SIFT_L0_SLAB_HDR_SIZE)
     {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {blk}: the slab of partition {part_id} is damaged."
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {blk}: the slab of partition {part_id} is damaged.")));
     }
-    Ok(SlabPageSummary {
-        hdr,
-        lsn: slab_page_lsn(page),
-        used,
-    })
+    Ok(SlabPageSummary { hdr, lsn: slab_page_lsn(page), used })
 }
 
 /// Validates an L0 heap-reference slab page and extracts
@@ -397,14 +386,7 @@ pub fn inspect_href_page_tids(
             tmax = t;
         }
     }
-    Ok((
-        slab_page_lsn(page),
-        hdr.page_rows,
-        hdr.max_xid,
-        hdr.link_blk,
-        tmin,
-        tmax,
-    ))
+    Ok((slab_page_lsn(page), hdr.page_rows, hdr.max_xid, hdr.link_blk, tmin, tmax))
 }
 
 /// Accumulates one L0 slab page into a chain stamp (`tb_page` / `sift_l0_slab_stamp`).
@@ -509,16 +491,13 @@ pub fn shard_slab_add_batch_raw(pg: &mut [u8; BLCKSZ], rec: &[u8], fxid: u64) {
 /// Formats an open sharded pending-delete page (`pd_fmt` in `l0/href_pg_ext.c`).
 pub fn shard_pd_format_raw(pg: &mut [u8; BLCKSZ], prev: u32, chain_pages: u16) {
     use crate::pend_del::{
-        SIFT_PEND_DEL_HDR_SIZE, SIFT_PEND_DEL_MAGIC, SIFT_PEND_DEL_PLAIN, SIFT_PEND_DEL_REV,
-        SIFT_PEND_DEL_SHARD_DIR, pd_set_chain_pages,
+        SIFT_PEND_DEL_HDR_SIZE, SIFT_PEND_DEL_MAGIC, SIFT_PEND_DEL_PLAIN, SIFT_PEND_DEL_REV, SIFT_PEND_DEL_SHARD_DIR,
+        pd_set_chain_pages,
     };
     raw_page_reset_body(pg);
     let lower = (24 + SIFT_PEND_DEL_HDR_SIZE) as u16;
     pg[12..14].copy_from_slice(&lower.to_le_bytes());
-    let flags = pd_set_chain_pages(
-        SIFT_PEND_DEL_REV | SIFT_PEND_DEL_SHARD_DIR | SIFT_PEND_DEL_PLAIN,
-        chain_pages,
-    );
+    let flags = pd_set_chain_pages(SIFT_PEND_DEL_REV | SIFT_PEND_DEL_SHARD_DIR | SIFT_PEND_DEL_PLAIN, chain_pages);
     let pay = &mut pg[24..24 + SIFT_PEND_DEL_HDR_SIZE];
     pay[0..4].copy_from_slice(&SIFT_PEND_DEL_MAGIC.to_le_bytes());
     pay[4..6].copy_from_slice(&flags.to_le_bytes());
@@ -531,12 +510,7 @@ pub fn shard_pd_format_raw(pg: &mut [u8; BLCKSZ], prev: u32, chain_pages: u16) {
 
 /// Appends raw 16-byte `SiftPendDelRec` entries to an open sharded pending-delete
 /// page and widens `min_xid`/`max_xid` (`pd_add`).
-pub fn shard_pd_add_raw(
-    pg: &mut [u8; BLCKSZ],
-    dels_raw: &[u8],
-    ndels: u32,
-    mut xid_to_fxid: impl FnMut(u32) -> u64,
-) {
+pub fn shard_pd_add_raw(pg: &mut [u8; BLCKSZ], dels_raw: &[u8], ndels: u32, mut xid_to_fxid: impl FnMut(u32) -> u64) {
     use crate::pend_del::{SIFT_PD_TID_SUCC, SIFT_PEND_DEL_REC_SIZE};
     use crate::wire::xid_is_normal;
     let bytes = (ndels as usize) * SIFT_PEND_DEL_REC_SIZE;
@@ -550,12 +524,8 @@ pub fn shard_pd_add_raw(
 
     let nrecs = u16::from_le_bytes([pg[30], pg[31]]).saturating_add(ndels as u16);
     pg[30..32].copy_from_slice(&nrecs.to_le_bytes());
-    let mut lo = u64::from_le_bytes([
-        pg[40], pg[41], pg[42], pg[43], pg[44], pg[45], pg[46], pg[47],
-    ]);
-    let mut hi = u64::from_le_bytes([
-        pg[48], pg[49], pg[50], pg[51], pg[52], pg[53], pg[54], pg[55],
-    ]);
+    let mut lo = u64::from_le_bytes([pg[40], pg[41], pg[42], pg[43], pg[44], pg[45], pg[46], pg[47]]);
+    let mut hi = u64::from_le_bytes([pg[48], pg[49], pg[50], pg[51], pg[52], pg[53], pg[54], pg[55]]);
     for i in 0..ndels as usize {
         let off = i * SIFT_PEND_DEL_REC_SIZE;
         let (Ok(tid), Ok(xmax)) = (read_u64(dels_raw, off), read_u32(dels_raw, off + 8)) else {
@@ -587,17 +557,9 @@ pub fn shard_dir_flush_want(
 ) -> u32 {
     let mut rows = 0u64;
     let mut pages = 0u32;
-    let flush_now = if limit != 0 {
-        limit
-    } else {
-        SIFT_L0_SLAB_WATCHDOG_PAGES
-    };
+    let flush_now = if limit != 0 { limit } else { SIFT_L0_SLAB_WATCHDOG_PAGES };
     let flush_async = 512u32.min(flush_now / 4);
-    for s in 0..nshards
-        .min(slab_rows.len())
-        .min(slab_pages.len())
-        .min(pd_pages.len())
-    {
+    for s in 0..nshards.min(slab_rows.len()).min(slab_pages.len()).min(pd_pages.len()) {
         rows += u64::from(slab_rows[s]);
         pages += u32::from(slab_pages[s]) + u32::from(pd_pages[s]);
     }
@@ -670,8 +632,7 @@ pub fn slab_page_is_href(page: &[u8; BLCKSZ]) -> bool {
         return false;
     };
     if hdr.is_dir() {
-        L0ShardDirData::decode(&page[hdr_off + SIFT_L0_SLAB_HDR_SIZE..])
-            .is_ok_and(|d| d.is_heapref())
+        L0ShardDirData::decode(&page[hdr_off + SIFT_L0_SLAB_HDR_SIZE..]).is_ok_and(|d| d.is_heapref())
     } else {
         hdr.is_heapref()
     }
@@ -683,8 +644,7 @@ pub fn href_page_takes(page: &[u8; BLCKSZ], n: u32, in_place: bool, flush_rows_l
     const MICRO_MIN: u32 = 256;
     const HREF_MAX_PAGES: u32 = 16;
     const HREF_CAP: u32 = 676;
-    let Ok(hdr) = L0SlabPageHeader::decode(&page[sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET..])
-    else {
+    let Ok(hdr) = L0SlabPageHeader::decode(&page[sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET..]) else {
         return false;
     };
     if hdr.is_dir() {

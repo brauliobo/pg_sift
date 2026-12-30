@@ -79,9 +79,7 @@ fn key_mutator<H: PlanTailHost>(h: &H, n: u64, w: &mut KeyWalk) -> Result<u64, H
         PT_TAG_VAR => {
             let v = h.var_info(n)?;
             let ph = h.copy_obj(n)?;
-            if v.varlevelsup != 0
-                || (w.key != 0 && (v.varno != w.key_varno || v.varattno != w.key_attno))
-            {
+            if v.varlevelsup != 0 || (w.key != 0 && (v.varno != w.key_varno || v.varattno != w.key_attno)) {
                 w.ok = false;
             } else if w.key == 0 {
                 w.key = n;
@@ -106,20 +104,13 @@ fn key_mutator<H: PlanTailHost>(h: &H, n: u64, w: &mut KeyWalk) -> Result<u64, H
         }
         _ => {
             let kids = h.walk_children(n, 1, 0)?;
-            let out: Vec<_> = (kids)
-                .into_iter()
-                .map(|k| Ok(key_mutator(h, k, w)?))
-                .collect::<Result<_, _>>()?;
+            let out: Vec<_> = (kids).into_iter().map(|k| Ok(key_mutator(h, k, w)?)).collect::<Result<_, _>>()?;
             h.mutate_children(n, &out)
         }
     }
 }
 
-fn key_condition<H: PlanTailHost>(
-    h: &H,
-    cond: u64,
-    init_key: u64,
-) -> Result<Option<(u64, u64)>, H::Error> {
+fn key_condition<H: PlanTailHost>(h: &H, cond: u64, init_key: u64) -> Result<Option<(u64, u64)>, H::Error> {
     if h.is_volatile(cond)? {
         return Ok(None);
     }
@@ -129,12 +120,7 @@ fn key_condition<H: PlanTailHost>(
     } else {
         (0, 0)
     };
-    let mut w = KeyWalk {
-        key: init_key,
-        key_varno: kv,
-        key_attno: ka,
-        ok: true,
-    };
+    let mut w = KeyWalk { key: init_key, key_varno: kv, key_attno: ka, ok: true };
     let norm = key_mutator(h, cond, &mut w)?;
     if !w.ok || w.key == 0 {
         return Ok(None);
@@ -159,10 +145,7 @@ fn inner_quals<H: PlanTailHost>(h: &H, jt: u64, quals: &mut Vec<u64>) -> Result<
         }
         PT_TAG_JOIN => {
             let j = h.read_join(jt)?;
-            if j[0] != PT_JOIN_INNER
-                || !inner_quals(h, j[1], quals)?
-                || !inner_quals(h, j[2], quals)?
-            {
+            if j[0] != PT_JOIN_INNER || !inner_quals(h, j[1], quals)? || !inner_quals(h, j[2], quals)? {
                 return Ok(false);
             }
             if j[3] != 0 {
@@ -174,11 +157,7 @@ fn inner_quals<H: PlanTailHost>(h: &H, jt: u64, quals: &mut Vec<u64>) -> Result<
     }
 }
 
-fn equal_columns<H: PlanTailHost>(
-    h: &H,
-    same: &mut Vec<u64>,
-    quals: &[u64],
-) -> Result<(), H::Error> {
+fn equal_columns<H: PlanTailHost>(h: &H, same: &mut Vec<u64>, quals: &[u64]) -> Result<(), H::Error> {
     let mut grown = true;
     while grown {
         grown = false;
@@ -202,10 +181,7 @@ fn equal_columns<H: PlanTailHost>(
             }
             let va = h.var_info(a)?;
             let vb = h.var_info(b)?;
-            if va.varlevelsup != 0
-                || vb.varlevelsup != 0
-                || !exact_key_type(va.vartype)
-                || !exact_key_type(vb.vartype)
+            if va.varlevelsup != 0 || vb.varlevelsup != 0 || !exact_key_type(va.vartype) || !exact_key_type(vb.vartype)
             {
                 continue;
             }
@@ -312,12 +288,7 @@ pub(crate) fn run_cte_drop_restated_at<H: PlanTailHost>(
     drop_restated_slice(h, sl, &ctes, level)
 }
 
-fn drop_restated_slice<H: PlanTailHost>(
-    h: &H,
-    sl: u64,
-    ctes: &[u64],
-    level: i32,
-) -> Result<bool, H::Error> {
+fn drop_restated_slice<H: PlanTailHost>(h: &H, sl: u64, ctes: &[u64], level: i32) -> Result<bool, H::Error> {
     let s = h.read_sublink(sl)?;
     if (s[0] != PT_SL_ANY && s[0] != PT_SL_EXISTS) || h.tag(s[2])? != PT_TAG_QUERY {
         return Ok(false);

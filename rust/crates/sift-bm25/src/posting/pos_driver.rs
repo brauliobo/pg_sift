@@ -9,8 +9,7 @@ use crate::bitmap::blob::ListEncoder;
 use crate::bitmap::{SIFT_LIST_BLOCK, tid_gid};
 use crate::posting::SIFT_LIST_RESTART_BLOCKS;
 use crate::posting::phrase::{
-    keyspool_decode_one, keyspool_encode_into, pos_block_span, pos_decode_into, pos_find_record,
-    pos_next_record,
+    keyspool_decode_one, keyspool_encode_into, pos_block_span, pos_decode_into, pos_find_record, pos_next_record,
 };
 use crate::posting::posblk::{PosBlk, SIFT_POS_EVERY, SIFT_POS_SHIFT};
 
@@ -19,9 +18,7 @@ const POS_SLACK: usize = 8;
 const POS_READER_WINDOW: usize = 65_536;
 
 fn corrupt_pos(post_off: u64) -> SiftError {
-    SiftError::corrupt_index(format!(
-        "sift: position stream of the term blob at {post_off} is malformed"
-    ))
+    SiftError::corrupt_index(format!("sift: position stream of the term blob at {post_off} is malformed"))
 }
 
 /* ---- 1. KeySpool driver ---- */
@@ -69,15 +66,7 @@ impl KeySpoolReader {
     pub fn open<H: KeySpoolHost>(host: &mut H, n: u32) -> Result<Self, SiftError> {
         let left = host.spool_len();
         host.spool_rewind()?;
-        let mut r = Self {
-            left,
-            at: 0,
-            len: 0,
-            n,
-            last: 0,
-            head: 0,
-            buf: [0; 1024],
-        };
+        let mut r = Self { left, at: 0, len: 0, n, last: 0, head: 0, buf: [0; 1024] };
         if r.n > 0 {
             r.head = r.read_one(host)?;
         }
@@ -97,9 +86,7 @@ impl KeySpoolReader {
         }
         let mut at = self.at;
         let Some(key) = keyspool_decode_one(&self.buf[..self.len], &mut at, &mut self.last) else {
-            return Err(SiftError::invariant(
-                "sift: staged keys of a term end mid key",
-            ));
+            return Err(SiftError::invariant("sift: staged keys of a term end mid key"));
         };
         self.at = at;
         Ok(key)
@@ -114,11 +101,7 @@ impl KeySpoolReader {
         Ok(key)
     }
 
-    pub fn next_group<H: KeySpoolHost>(
-        &mut self,
-        host: &mut H,
-        out: &mut [u64],
-    ) -> Result<usize, SiftError> {
+    pub fn next_group<H: KeySpoolHost>(&mut self, host: &mut H, out: &mut [u64]) -> Result<usize, SiftError> {
         if self.n == 0 {
             return Ok(0);
         }
@@ -211,11 +194,7 @@ pub struct PosMeta {
 impl PosMeta {
     #[inline]
     pub(crate) const fn ckpt_size(self) -> u64 {
-        if (self.flags & SIFT_TERM_POS64) != 0 {
-            8
-        } else {
-            4
-        }
+        if (self.flags & SIFT_TERM_POS64) != 0 { 8 } else { 4 }
     }
 
     #[inline]
@@ -228,12 +207,7 @@ impl PosMeta {
         self.poslen - self.ckpt_bytes()
     }
 
-    fn read_ckpts<H: PosIoHost>(
-        self,
-        host: &mut H,
-        blk: u32,
-        n: usize,
-    ) -> Result<[u64; 2], SiftError> {
+    fn read_ckpts<H: PosIoHost>(self, host: &mut H, blk: u32, n: usize) -> Result<[u64; 2], SiftError> {
         let sz = self.ckpt_size();
         host.on_ckpt_bytes((n as u64) * sz);
         let mut out = [0u64; 2];
@@ -247,9 +221,7 @@ impl PosMeta {
             let mut raw = [0u8; 8];
             host.read_pos(u64::from(blk) * 4, &mut raw[..n * 4])?;
             for (i, slot) in out.iter_mut().take(n).enumerate() {
-                *slot = u64::from(u32::from_le_bytes(
-                    raw[i * 4..(i + 1) * 4].try_into().unwrap_or([0; 4]),
-                ));
+                *slot = u64::from(u32::from_le_bytes(raw[i * 4..(i + 1) * 4].try_into().unwrap_or([0; 4])));
             }
         }
         Ok(out)
@@ -286,8 +258,7 @@ impl PosWindow {
         }
         if self.len == 0
             || off < self.lo
-            || (off + (want as u64) > self.lo + (self.len as u64)
-                && self.lo + (self.len as u64) < recs)
+            || (off + (want as u64) > self.lo + (self.len as u64) && self.lo + (self.len as u64) < recs)
         {
             let have = ((recs - off) as usize).min(self.cap);
             host.read_pos(ckbytes + off, &mut self.buf[..have])?;
@@ -307,9 +278,7 @@ impl PosWindow {
     ) -> Result<PosBlk, SiftError> {
         let has_next = blk + 1 < meta.nck;
         let ckpt = meta.read_ckpts(host, blk, if has_next { 2 } else { 1 })?;
-        let Some((off, len, k)) =
-            pos_block_span(ckpt[0], ckpt[1], has_next, meta.recs_len(), meta.df, blk)
-        else {
+        let Some((off, len, k)) = pos_block_span(ckpt[0], ckpt[1], has_next, meta.recs_len(), meta.df, blk) else {
             return Err(corrupt_pos(meta.post_off));
         };
         let slice = self.ensure(host, meta, off, len as usize)?;
@@ -418,10 +387,7 @@ impl PosReaderState {
         }
         let recs = meta.recs_len();
         if (meta.flags & SIFT_TERM_POS2) != 0 {
-            let win = PosWindow {
-                cap: POS_READER_WINDOW.min(recs as usize),
-                ..PosWindow::default()
-            };
+            let win = PosWindow { cap: POS_READER_WINDOW.min(recs as usize), ..PosWindow::default() };
             return Self {
                 meta,
                 buf: Vec::new(),
@@ -493,10 +459,7 @@ impl PosReaderState {
             }
             self.buf.copy_within(self.pos..self.len, 0);
             let have = ((self.recs - self.next) as usize).min(self.buf.len() - keep);
-            host.read_pos(
-                self.meta.ckpt_bytes() + self.next,
-                &mut self.buf[keep..keep + have],
-            )?;
+            host.read_pos(self.meta.ckpt_bytes() + self.next, &mut self.buf[keep..keep + have])?;
             self.next += have as u64;
             self.pos = 0;
             self.len = keep + have;
@@ -519,9 +482,7 @@ impl PosReaderState {
         {
             return Ok(true);
         }
-        let ckpt = self
-            .meta
-            .read_ckpts(host, rank / (SIFT_POS_EVERY as u32), 1)?[0];
+        let ckpt = self.meta.read_ckpts(host, rank / (SIFT_POS_EVERY as u32), 1)?[0];
         Ok(ckpt == self.next - ((self.len - self.pos) as u64))
     }
 

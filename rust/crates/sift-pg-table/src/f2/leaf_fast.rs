@@ -1,10 +1,9 @@
 use crate::common::{
-    TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in,
-    raise_pg_err, sift_pg_xid_follows, sift_pg_xid_precedes,
+    TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err,
+    sift_pg_xid_follows, sift_pg_xid_precedes,
 };
 use crate::f2::leaf::{
-    TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
-    TransactionIdIsInProgress,
+    TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
 };
 use crate::host::sift_mem_budget_bytes;
 use crate::host::{emit_pg_msg, isolation_uses_xact_snapshot, ptr_at, sift_key_from_tid};
@@ -20,15 +19,13 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::{
-    CacheMemoryContext, GetCurrentSubTransactionId, GetOuterUserId, IsInParallelMode, bms_free,
-    bms_is_member,
+    CacheMemoryContext, GetCurrentSubTransactionId, GetOuterUserId, IsInParallelMode, bms_free, bms_is_member,
 };
 pub use sift_pg_base::pg::server::ActiveSnapshotSet;
 use sift_pg_base::sys::{self, pg_layout};
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
-const MOVED_PARTITIONS_KEY: u64 =
-    ((MOVED_PARTITIONS_BLK as u64) << 16) | (MOVED_PARTITIONS_OFF as u64);
+const MOVED_PARTITIONS_KEY: u64 = ((MOVED_PARTITIONS_BLK as u64) << 16) | (MOVED_PARTITIONS_OFF as u64);
 use crate::types::RELPERSISTENCE_TEMP;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_pg_base::abi::consts::{
@@ -71,11 +68,7 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_vacuum_batch_bytes: c_int;
     fn GetOldestMultiXactId() -> u32;
-    fn CheckForSerializableConflictOut(
-        rel: *mut sift_abi::HostRel,
-        xid: u32,
-        snap: *mut sift_abi::HostSnap,
-    );
+    fn CheckForSerializableConflictOut(rel: *mut sift_abi::HostRel, xid: u32, snap: *mut sift_abi::HostSnap);
     fn SetCurrentStatementStartTimestamp();
     fn GlobalVisCheckRemovableXid(rel: *mut sift_abi::HostRel, xid: u32) -> bool;
 }
@@ -127,9 +120,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                     u64::from(rd_at::<u32>(p0, pg_layout().heap_len))
                 }
             }
-            12 => {
-                u64::from(sift_dead_rewrite_pct as u32) | (u64::from(sift_async_maintenance) << 32)
-            }
+            12 => u64::from(sift_dead_rewrite_pct as u32) | (u64::from(sift_async_maintenance) << 32),
             13 => {
                 if i0 < 0 {
                     rd_at::<usize>(p0, crate::types::OPTS) as u64
@@ -254,8 +245,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
             213 => match i0 {
                 3 => {
                     let rd_rel: *const c_void = rd_at(p0, pg_layout().relation_class);
-                    let local = rd_at::<u8>(rd_rel, pg_layout().class_relpersistence)
-                        == RELPERSISTENCE_TEMP;
+                    let local = rd_at::<u8>(rd_rel, pg_layout().class_relpersistence) == RELPERSISTENCE_TEMP;
                     let ok = IsUnderPostmaster
                         && !IsInParallelMode()
                         && ActiveSnapshotSet()
@@ -276,9 +266,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                     }
                     (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2) as u64
                 }
-                6 => {
-                    u64::from(sift_async_maintenance && IsUnderPostmaster && !RecoveryInProgress())
-                }
+                6 => u64::from(sift_async_maintenance && IsUnderPostmaster && !RecoveryInProgress()),
                 9 => {
                     let rd_rel: *const c_void = rd_at(p0, pg_layout().relation_class);
                     u64::from(rd_at::<u32>(rd_rel, pg_layout().class_am) == BTREE_AM_OID)
@@ -311,11 +299,7 @@ fn parse_bool_pg(s: &str) -> Option<bool> {
     }
     None
 }
-pub fn external_attr(
-    index: i64,
-    desc: *mut sift_abi::PgTupleDesc,
-    datum: u64,
-) -> Result<u64, SiftError> {
+pub fn external_attr(index: i64, desc: *mut sift_abi::PgTupleDesc, datum: u64) -> Result<u64, SiftError> {
     unsafe {
         let att_p = sys::pg_tupdesc_full_attr(desc.cast(), index as usize);
         let attlen: i16 = sys::pg_att_len(att_p);
@@ -332,10 +316,7 @@ pub fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn key_order_check(
-    relation: *mut sift_abi::HostRel,
-    spec: *const core::ffi::c_char,
-) -> Result<u64, SiftError> {
+pub fn key_order_check(relation: *mut sift_abi::HostRel, spec: *const core::ffi::c_char) -> Result<u64, SiftError> {
     let mut output: u64 = Default::default();
     {
         key_order_check_rs(relation.cast(), spec.cast()).map(|p| {
@@ -344,10 +325,7 @@ pub fn key_order_check(
     }?;
     Ok(output)
 }
-pub fn key_order_notice(
-    relation: *mut sift_abi::HostRel,
-    spec: *const core::ffi::c_char,
-) -> Result<(), SiftError> {
+pub fn key_order_notice(relation: *mut sift_abi::HostRel, spec: *const core::ffi::c_char) -> Result<(), SiftError> {
     key_order_notice_rs(relation.cast(), spec.cast()).map(|()| {})
 }
 pub fn ignored_option(
@@ -356,16 +334,11 @@ pub fn ignored_option(
 ) -> Result<(), SiftError> {
     unsafe {
         let opt = cstr_str(input_option.cast());
-        let rname = cstr_str(
-            rd_at::<*const u8>(relation, pg_layout().relation_class)
-                .add(pg_layout().class_name)
-                .cast(),
-        );
+        let rname =
+            cstr_str(rd_at::<*const u8>(relation, pg_layout().relation_class).add(pg_layout().class_name).cast());
         emit_pg_msg(
             PG_NOTICE as i64,
-            &format!(
-                "option \"{opt}\" of sift_table \"{rname}\" is an option of Format 1 that Format 2.0 ignores"
-            ),
+            &format!("option \"{opt}\" of sift_table \"{rname}\" is an option of Format 1 that Format 2.0 ignores"),
             None,
             Some("It is kept so that scripts written for pg_sift 5.1 run; take it out of them."),
         )
@@ -382,9 +355,7 @@ pub fn log_option(
         let lbl = cstr_str(sift_rel_label(relid as u32));
         emit_pg_msg(
             PG_LOG as i64,
-            &format!(
-                "ignoring the option \"{k}\" = \"{v}\" of table {lbl} in sift.table_option_values"
-            ),
+            &format!("ignoring the option \"{k}\" = \"{v}\" of table {lbl} in sift.table_option_values"),
             None,
             None,
         )
@@ -514,10 +485,8 @@ pub fn mark_deleted(
         let mut output: MarkDeleted = Default::default();
         let ds = state;
         let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
-        let id = rd_at::<u16>(
-            deltids.add((index as usize) * pg_layout().size_tm_indexdelete),
-            pg_layout().del_id,
-        ) as usize;
+        let id =
+            rd_at::<u16>(deltids.add((index as usize) * pg_layout().size_tm_indexdelete), pg_layout().del_id) as usize;
         let status: *mut u8 = rd_at(ds, pg_layout().del_status);
         let kd_p = status.add(id * pg_layout().size_tm_indexstatus + pg_layout().status_known);
         let kd = (*kd_p != 0) || (dead != 0);
@@ -561,11 +530,7 @@ pub fn page_meta(page: *mut u8) -> Result<PageMeta, SiftError> {
 }
 pub fn set_page_used(page: *mut u8, used: u64) -> Result<(), SiftError> {
     unsafe {
-        wr_at::<u16>(
-            page,
-            pg_layout().page_lower,
-            (SIFT_PAGE_DATA_OFFSET as u16) + (used as u16),
-        );
+        wr_at::<u16>(page, pg_layout().page_lower, (SIFT_PAGE_DATA_OFFSET as u16) + (used as u16));
         Ok(())
     }
 }
@@ -609,17 +574,12 @@ pub fn timestamp() -> Result<u64, SiftError> {
 pub fn subtransaction() -> Result<u64, SiftError> {
     unsafe { Ok(u64::from(GetCurrentSubTransactionId())) }
 }
-pub fn register_callbacks(
-    register: i64,
-    xact: *mut c_void,
-    subxact: *mut c_void,
-) -> Result<(), SiftError> {
+pub fn register_callbacks(register: i64, xact: *mut c_void, subxact: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         sift_xact_touch();
         if register != 0 {
             let cb1: unsafe extern "C" fn(c_int, *mut c_void) = *(&raw const xact).cast();
-            let cb2: unsafe extern "C" fn(c_int, u32, u32, *mut c_void) =
-                *(&raw const subxact).cast();
+            let cb2: unsafe extern "C" fn(c_int, u32, u32, *mut c_void) = *(&raw const subxact).cast();
             sift_xact_callback(Some(cb1), ptr::null_mut());
             sift_subxact_callback(Some(cb2), ptr::null_mut());
         }
@@ -714,11 +674,7 @@ pub fn ddl_event(fc: *mut c_void) -> Result<DdlEvent, SiftError> {
         } else if ntag == pg_layout().t_createtrigstmt {
             output.relation = rd_at(st, pg_layout().trigger_relation);
             let fnm: *const c_void = rd_at(st, pg_layout().trigger_func);
-            let len = if fnm.is_null() {
-                0
-            } else {
-                rd_at::<c_int>(fnm, pg_layout().list_length)
-            };
+            let len = if fnm.is_null() { 0 } else { rd_at::<c_int>(fnm, pg_layout().list_length) };
             let mut rep = false;
             if len > 0 {
                 let elems: *const *const c_void = rd_at(fnm, pg_layout().list_elements);

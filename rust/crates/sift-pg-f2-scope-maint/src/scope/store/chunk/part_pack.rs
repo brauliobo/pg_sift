@@ -4,9 +4,7 @@ use crate::f2::consts::{L2_ROOT_SIZE, SIFT_L1_HAS_BLOOM};
 use crate::host::sift_colz_compress;
 use crate::scope::store::chunk::cow::sift_scope_cow_has_range;
 use crate::scope::store::chunk::part::sift_rs_f2b_chunk_key_bound;
-use crate::scope::store::chunk::part_plan::{
-    CScopeKeyLayout, CScopeStreamSeg, sift_f2b_hook_preserve_check,
-};
+use crate::scope::store::chunk::part_plan::{CScopeKeyLayout, CScopeStreamSeg, sift_f2b_hook_preserve_check};
 use crate::scope::store::chunk::planes_io::{le_u32, le_u64};
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::{
@@ -17,9 +15,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_f2_scope_store::chunk_wire::{
-    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_OPT_VAR_BIT,
-};
+use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_OPT_VAR_BIT};
 use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -35,9 +31,7 @@ use crate::scope::store::pg_leaf::{
     sift_f2b_hook_ctree_reuse_meta, sift_f2b_hook_pool_refs,
     sift_pg_stringinfo_init_set as sift_f2b_hook_stringinfo_init_set,
 };
-pub(crate) use crate::scope::store::pg_leaf::{
-    sift_f2b_hook_ctree_route_opt_info, sift_f2b_hook_write_mark,
-};
+pub(crate) use crate::scope::store::pg_leaf::{sift_f2b_hook_ctree_route_opt_info, sift_f2b_hook_write_mark};
 pub unsafe fn sift_scope_l1_exact_delta(
     to: *mut u8,
     from: *const u8,
@@ -53,10 +47,7 @@ pub unsafe fn sift_scope_l1_exact_delta(
             return false;
         }
         let spans = spans_ptr;
-        let Some(l1_span) = spans
-            .iter()
-            .find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end)
-        else {
+        let Some(l1_span) = spans.iter().find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end) else {
             return false;
         };
         if l1_span.nrec == 0 {
@@ -130,11 +121,7 @@ pub unsafe fn sift_scope_l1_exact_delta(
                 let mut acc = 0u64;
                 for (j, &delta) in tmp.iter().enumerate() {
                     acc = acc.wrapping_add(delta);
-                    sift_pg_base::guard::copy_opt(
-                        acc.to_le_bytes().as_ptr(),
-                        to.add(at + j * 8),
-                        8,
-                    );
+                    sift_pg_base::guard::copy_opt(acc.to_le_bytes().as_ptr(), to.add(at + j * 8), 8);
                 }
             }
         }
@@ -171,11 +158,8 @@ pub(crate) unsafe fn sift_rs_f2b_lz4_pack(
                 );
             }
         }
-        let (src_ptr, src_len) = if clen > 0 && clen < len_usize {
-            (packed.as_ptr(), clen as i32)
-        } else {
-            (raw, len_usize as i32)
-        };
+        let (src_ptr, src_len) =
+            if clen > 0 && clen < len_usize { (packed.as_ptr(), clen as i32) } else { (raw, len_usize as i32) };
         sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len)
     }
 }
@@ -242,12 +226,7 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
                     continue;
                 }
                 let cow_ok = !cow_ptr.is_null() && packed_len > 0 && {
-                    sift_scope_cow_has_range(
-                        cow_ptr,
-                        packed,
-                        u64::from(packed_len),
-                        SEC_SCOPE_COW_CHUNK,
-                    )
+                    sift_scope_cow_has_range(cow_ptr, packed, u64::from(packed_len), SEC_SCOPE_COW_CHUNK)
                 };
                 let has_cow = (packed & SIFT_SCOPE_EXTENT_BIT) != 0 || cow_ok;
                 if !has_cow {
@@ -278,12 +257,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
             return Ok(ptr::null_mut());
         }
         let (mut om, mut oc) = (0u32, 0u32);
-        crate::scope::store::pg_leaf::ctree_packed_read(
-            old_ctree,
-            old_blob_off,
-            4,
-            (&raw mut om).cast(),
-        )?;
+        crate::scope::store::pg_leaf::ctree_packed_read(old_ctree, old_blob_off, 4, (&raw mut om).cast())?;
         if om != SIFT_SCOPE_OPT_VAR_BIT {
             return Ok(ptr::null_mut());
         }
@@ -298,8 +272,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
             return Ok(ptr::null_mut());
         }
         let oidx = old_blob_off + old_blob_len - 4 - u64::from(oc) * esz;
-        let ents = host_palloc((oc as usize) * size_of::<CScopeOptSubEntry>(), false)?
-            .cast::<CScopeOptSubEntry>();
+        let ents = host_palloc((oc as usize) * size_of::<CScopeOptSubEntry>(), false)?.cast::<CScopeOptSubEntry>();
         crate::scope::store::pg_leaf::ctree_packed_read(
             old_ctree,
             oidx,
@@ -370,21 +343,13 @@ pub unsafe fn sift_scope_preserve_stream_direct(
                 break;
             }
             let was = &chunks[usize::from(k)];
-            let push_raw_gap = |segs: &mut [CScopeStreamSeg],
-                                n: &mut usize,
-                                cursor: &mut u64,
-                                limit: u64|
-             -> bool {
+            let push_raw_gap = |segs: &mut [CScopeStreamSeg], n: &mut usize, cursor: &mut u64, limit: u64| -> bool {
                 while *cursor < limit {
                     if *n >= SIFT_SCOPE_CTREE_MAX_CHUNKS {
                         return false;
                     }
                     let take = (limit - *cursor).min(chunk_b);
-                    segs[*n] = CScopeStreamSeg {
-                        off: *cursor,
-                        len: take,
-                        ..CScopeStreamSeg::default()
-                    };
+                    segs[*n] = CScopeStreamSeg { off: *cursor, len: take, ..CScopeStreamSeg::default() };
                     *n += 1;
                     *cursor += take;
                 }
@@ -413,11 +378,7 @@ pub unsafe fn sift_scope_preserve_stream_direct(
                 return 0;
             }
             let take = (stream_end - cur).min(chunk_b);
-            segs[n] = CScopeStreamSeg {
-                off: cur,
-                len: take,
-                ..CScopeStreamSeg::default()
-            };
+            segs[n] = CScopeStreamSeg { off: cur, len: take, ..CScopeStreamSeg::default() };
             n += 1;
         }
         if reused_bytes == 0 || reused_bytes * 4 < (stream_end - stream_start) * 3 {
@@ -461,20 +422,8 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
             let mut base = 0u64;
             let mut ocp = ptr::null();
             let mut cow = ptr::null();
-            sift_f2b_hook_ctree_reuse_meta(
-                old_ctree.cast(),
-                true,
-                &mut sp,
-                &mut onc,
-                &mut base,
-                &mut ocp,
-                &mut cow,
-            );
-            if ocp.is_null() {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice(ocp, usize::from(onc))
-            }
+            sift_f2b_hook_ctree_reuse_meta(old_ctree.cast(), true, &mut sp, &mut onc, &mut base, &mut ocp, &mut cow);
+            if ocp.is_null() { &[] } else { sift_pg_base::guard::opt_slice(ocp, usize::from(onc)) }
         } else {
             &[]
         };

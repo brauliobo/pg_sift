@@ -1,10 +1,9 @@
 //! Shared C-ABI structs and thin PG leaf imports for `f2_journal_ffi`.
 use crate::f2::storage::abi::base::CRelFileLocator;
 pub use crate::f2::storage::root::journal::host::{
-    sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_check_drop_nn_try,
-    sift_f2s3_jrnl_consumer_key_try, sift_f2s3_jrnl_discover_specs_try,
-    sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_shm_lookup,
-    sift_f2s3_jrnl_shm_publish, sift_f2s3_jrnl_sole_unique_cands_try,
+    sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_check_drop_nn_try, sift_f2s3_jrnl_consumer_key_try,
+    sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try,
+    sift_f2s3_jrnl_shm_lookup, sift_f2s3_jrnl_shm_publish, sift_f2s3_jrnl_sole_unique_cands_try,
     sift_f2s3_jrnl_tuple_map_hash_try,
 };
 use core::ffi::{CStr, c_char, c_int};
@@ -14,11 +13,17 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_host::SiftError;
 pub const SIFT_KJ_SLOTS: usize = 16;
-pub use sift_f2_wire::root_journal_prims_abi_types::{CJrnlColRelCache, CJrnlSnapInfo, CJrnlXactInfo, JOURNAL_AGED, JOURNAL_INCOMPLETE, JOURNAL_LINEAGE, JOURNAL_SNAPSHOT, JOURNAL_TRIMMED, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE, SIFT_JID_NOT_INTEGER, SIFT_JID_OK, SIFT_KJ_ACT_DELETE, SIFT_KJ_ACT_INSERT, SIFT_KJ_ACT_UPDATE, SIFT_KJ_ADD, SIFT_KJ_AGE_MAX, SIFT_KJ_CHG, SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER, SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_HDR_EMPTY, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV};
+pub use sift_f2_wire::root_journal_prims_abi_types::{
+    CJrnlColRelCache, CJrnlSnapInfo, CJrnlXactInfo, JOURNAL_AGED, JOURNAL_INCOMPLETE, JOURNAL_LINEAGE,
+    JOURNAL_SNAPSHOT, JOURNAL_TRIMMED, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE, SIFT_JID_NOT_INTEGER,
+    SIFT_JID_OK, SIFT_KJ_ACT_DELETE, SIFT_KJ_ACT_INSERT, SIFT_KJ_ACT_UPDATE, SIFT_KJ_ADD, SIFT_KJ_AGE_MAX, SIFT_KJ_CHG,
+    SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER, SIFT_KJ_FL_BEFORE,
+    SIFT_KJ_FL_COMPLETE, SIFT_KJ_HDR_EMPTY, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV,
+};
 pub const SIFT_KJ_VERSION_LEGACY: u16 = 1;
 pub const SIFT_KJ_VERSION_V2: u16 = 2;
-pub use crate::abi::consts::{SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK};
 pub use crate::abi::consts::SIFT_CONN_OVERFLOW;
+pub use crate::abi::consts::{SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK};
 pub use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
 pub use sift_pg_col::scope::journal::{SiftConnKeysC as CConnKeys, SiftConnStampC as CConnStamp};
 #[repr(C)]
@@ -55,19 +60,11 @@ pub const fn kj_hdr_key_att(flags: u32) -> i16 {
 }
 #[inline]
 pub const fn kj_hdr_key_flags(att: i16) -> u32 {
-    if att > 0 {
-        ((att as u32) & 0x7FFF) << 16
-    } else {
-        0
-    }
+    if att > 0 { ((att as u32) & 0x7FFF) << 16 } else { 0 }
 }
 #[inline]
 pub const fn journal_attr_bit(att: i16) -> u64 {
-    if att > 0 && att <= 64 {
-        1u64 << ((att - 1) as u32)
-    } else {
-        u64::MAX
-    }
+    if att > 0 && att <= 64 { 1u64 << ((att - 1) as u32) } else { u64::MAX }
 }
 #[inline]
 pub const fn age_horizon_from(next_xid: u32) -> u32 {
@@ -79,35 +76,21 @@ pub unsafe fn rel_or_att_name(rel: *mut HostRel, att: i16) -> Result<String, Sif
         let mut buf = [0u8; 128];
         sift_jrnl_attname(rel, att, buf.as_mut_ptr().cast(), buf.len());
         // SAFETY: NUL-terminated by `strlcpy`.
-        Ok({ CStr::from_ptr(buf.as_ptr().cast::<c_char>()) }
-            .to_string_lossy()
-            .into_owned())
+        Ok({ CStr::from_ptr(buf.as_ptr().cast::<c_char>()) }.to_string_lossy().into_owned())
     }
 }
 pub(crate) use crate::f2::storage::root::journal::host::jrnl_test_add_rs as sift_f2s3_jrnl_test_add;
 fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool {
     use sift_f2_manifest::journal::{
         SIFT_KJ_CLEAN, SIFT_KJ_EDIT_SIZE, SIFT_KJ_PAGE_HDR_SIZE, SIFT_KJ_REC_SIZE, SIFT_KJ_SUMMARY,
-        SIFT_KJ_SUMMARY_SIZE, SIFT_KJ_VER_MASK, SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2,
-        SiftKeyJrnlPageHdr,
+        SIFT_KJ_SUMMARY_SIZE, SIFT_KJ_VER_MASK, SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2, SiftKeyJrnlPageHdr,
     };
     let payload = &page[sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET..];
-    let jp = unsafe {
-        payload
-            .as_ptr()
-            .cast::<SiftKeyJrnlPageHdr>()
-            .read_unaligned()
-    };
+    let jp = unsafe { payload.as_ptr().cast::<SiftKeyJrnlPageHdr>().read_unaligned() };
     let ver = jp.version & SIFT_KJ_VER_MASK;
     let has = (jp.version & SIFT_KJ_SUMMARY) != 0;
-    let rsz = if ver == SIFT_KJ_VERSION_V2 {
-        SIFT_KJ_EDIT_SIZE
-    } else {
-        SIFT_KJ_REC_SIZE
-    };
-    let end = SIFT_KJ_PAGE_HDR_SIZE
-        + (jp.nrec as usize) * rsz
-        + if has { SIFT_KJ_SUMMARY_SIZE } else { 0 };
+    let rsz = if ver == SIFT_KJ_VERSION_V2 { SIFT_KJ_EDIT_SIZE } else { SIFT_KJ_REC_SIZE };
+    let end = SIFT_KJ_PAGE_HDR_SIZE + (jp.nrec as usize) * rsz + if has { SIFT_KJ_SUMMARY_SIZE } else { 0 };
     (ver == SIFT_KJ_VERSION_LEGACY || ver == SIFT_KJ_VERSION_V2)
         && end <= sift_abi::format::SIFT_PAGE_PAYLOAD
         && end == used
@@ -118,50 +101,26 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
     blk: u32,
     exclusive: bool,
 ) -> Result<(c_int, *const u8), SiftError> {
-    use crate::f2::manifest::pg_io::{
-        BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, sift_f2_pg_page_expect_try,
-    };
+    use crate::f2::manifest::pg_io::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, sift_f2_pg_page_expect_try};
     use sift_f2_manifest::journal::{
-        SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS as KJ_SLOTS, SIFT_KJ_VER_MASK,
-        SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2,
+        SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS as KJ_SLOTS, SIFT_KJ_VER_MASK, SIFT_KJ_VERSION_LEGACY,
+        SIFT_KJ_VERSION_V2,
     };
     use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
     unsafe {
-        let mode = if exclusive {
-            BUFFER_LOCK_EXCLUSIVE
-        } else {
-            BUFFER_LOCK_SHARE
-        };
+        let mode = if exclusive { BUFFER_LOCK_EXCLUSIVE } else { BUFFER_LOCK_SHARE };
         let pbuf = PgBuf::read(index, blk, mode)?;
-        sift_f2_pg_page_expect_try(
-            index,
-            pbuf.page.cast_const(),
-            blk,
-            SiftPageType::KeyJrnl as u16,
-            1,
-            0,
-        )?;
+        sift_f2_pg_page_expect_try(index, pbuf.page.cast_const(), blk, SiftPageType::KeyJrnl as u16, 1, 0)?;
         let page = &*pbuf.page.cast::<[u8; BLCKSZ]>();
         let pv = PageReader::open(page)?;
-        let h = &*page[SIFT_PAGE_DATA_OFFSET..]
-            .as_ptr()
-            .cast::<SiftKeyJrnlHeader>();
+        let h = &*page[SIFT_PAGE_DATA_OFFSET..].as_ptr().cast::<SiftKeyJrnlHeader>();
         let ver = h.version & SIFT_KJ_VER_MASK;
-        if h.magic != SIFT_KJ_MAGIC
-            || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2)
-            || !pv.sum_ok()
-        {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blk}: the key journal page is damaged."
-            )));
+        if h.magic != SIFT_KJ_MAGIC || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2) || !pv.sum_ok() {
+            return Err(SiftError::corrupt_index(format!("Block {blk}: the key journal page is damaged.")));
         }
         let used = pv.payload().len();
-        if !((h.nslots as usize) == KJ_SLOTS && used == SIFT_KJ_HEADER_SIZE)
-            && !jrnl_slot_valid(page, used)
-        {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blk}: invalid key journal slot length."
-            )));
+        if !((h.nslots as usize) == KJ_SLOTS && used == SIFT_KJ_HEADER_SIZE) && !jrnl_slot_valid(page, used) {
+            return Err(SiftError::corrupt_index(format!("Block {blk}: invalid key journal slot length.")));
         }
         let payload = pbuf.page.add(SIFT_PAGE_DATA_OFFSET);
         Ok((pbuf.into_raw(), payload))
@@ -198,16 +157,10 @@ unsafe fn jrnl_write_page_inner(
     unsafe {
         sift_pg_base::guard::copy_opt(payload, pg.add(SIFT_PAGE_DATA_OFFSET), len);
         let mut pw = PageWriter::from_existing(&mut *pg.cast::<[u8; BLCKSZ]>())?;
-        pw.set_used(if is_hdr {
-            core::mem::size_of::<SiftKeyJrnlHeader>()
-        } else {
-            len
-        })?;
+        pw.set_used(if is_hdr { core::mem::size_of::<SiftKeyJrnlHeader>() } else { len })?;
         let _ = pw.seal();
         if !is_hdr || inval {
-            crate::f2::storage::root::journal::host::sift_f2s3_jrnl_shm_inval_rs(
-                sift_f2_pg_rel_locator(index),
-            );
+            crate::f2::storage::root::journal::host::sift_f2s3_jrnl_shm_inval_rs(sift_f2_pg_rel_locator(index));
         }
     }
     x.finish()?;
@@ -228,18 +181,11 @@ pub unsafe fn sift_f2s3_jrnl_store_page_try(
 ) -> Result<(), SiftError> {
     unsafe { jrnl_write_page_inner(index, buf, payload, len, false, false, false) }
 }
-pub unsafe fn sift_f2s3_jrnl_create_pages_try(
-    index: *mut HostRel,
-    h: &mut SiftKeyJrnlHeader,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_f2s3_jrnl_create_pages_try(index: *mut HostRel, h: &mut SiftKeyJrnlHeader) -> Result<(), SiftError> {
     use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
-    use crate::f2::manifest::fsm::rt_release::{
-        alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet,
-    };
+    use crate::f2::manifest::fsm::rt_release::{alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet};
     use crate::f2::manifest::journal_pack::sift_f2_journal_init_page;
-    use crate::f2::manifest::pg_io::{
-        BUFFER_LOCK_EXCLUSIVE, PgBuf, PgXlog, sift_f2_pg_newlog_write_try,
-    };
+    use crate::f2::manifest::pg_io::{BUFFER_LOCK_EXCLUSIVE, PgBuf, PgXlog, sift_f2_pg_newlog_write_try};
     use sift_f2_manifest::wire::SiftColMetaPageData;
     use sift_f2_wire::caps::{SIFT_F2_FMT_2_3, SIFT_F23_LOOKUP_JOURNAL_V2};
     use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
@@ -294,15 +240,7 @@ pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
     unsafe {
         let blk = jrnl_meta_blk(index)?;
         let (buf, _pay) = sift_f2s3_jrnl_lock_page_try(index, blk, true)?;
-        jrnl_write_page_inner(
-            index,
-            buf,
-            h.cast(),
-            core::mem::size_of::<SiftKeyJrnlHeader>(),
-            true,
-            false,
-            is_v2,
-        )
+        jrnl_write_page_inner(index, buf, h.cast(), core::mem::size_of::<SiftKeyJrnlHeader>(), true, false, is_v2)
     }
 }
 unsafe fn jrnl_edit_hdr_try(
@@ -329,10 +267,7 @@ unsafe fn jrnl_edit_hdr_try(
         }
     }
 }
-pub unsafe fn sift_f2s3_jrnl_raise_trim_try(
-    index: *mut HostRel,
-    trim: u32,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_f2s3_jrnl_raise_trim_try(index: *mut HostRel, trim: u32) -> Result<(), SiftError> {
     unsafe {
         jrnl_edit_hdr_try(index, |hdr| {
             if xid_is_normal(trim) {
@@ -369,11 +304,7 @@ pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
     }
     Ok(())
 }
-pub unsafe fn sift_f2s3_jrnl_peek_pages_try(
-    index: *mut HostRel,
-    blk: u32,
-    page_out: *mut u8,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_f2s3_jrnl_peek_pages_try(index: *mut HostRel, blk: u32, page_out: *mut u8) -> Result<(), SiftError> {
     use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
     use sift_f2_wire::page::BLCKSZ;
     unsafe {
@@ -408,9 +339,7 @@ sift_pg_base::pg_status! {
 }
 #[inline]
 pub(crate) unsafe fn sift_jrnl_unlock(index: *mut HostRel) {
-    unsafe {
-        sift_pg_base::pg::externs::UnlockRelation(index, sift_pg_base::abi::consts::SHARE_LOCK)
-    };
+    unsafe { sift_pg_base::pg::externs::UnlockRelation(index, sift_pg_base::abi::consts::SHARE_LOCK) };
 }
 #[inline]
 pub unsafe fn sift_f2s3_jrnl_snap_info_try(
@@ -421,11 +350,7 @@ pub unsafe fn sift_f2s3_jrnl_snap_info_try(
     unsafe {
         sift_pg_base::pg::pg_try_call(|| CJrnlSnapInfo {
             xmin: sift_pg_base::sys::pg_snap_xmin(snap.cast()),
-            is_mvcc: snap
-                .byte_add(layout.snap_type)
-                .cast::<i32>()
-                .read_unaligned()
-                == layout.snapshot_mvcc,
+            is_mvcc: snap.byte_add(layout.snap_type).cast::<i32>().read_unaligned() == layout.snapshot_mvcc,
             baseline_in_snap: baseline_xid >= 3
                 && (sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(baseline_xid)
                     || sift_pg_base::pg::externs::XidInMVCCSnapshot(baseline_xid, snap)),
@@ -436,10 +361,7 @@ pub unsafe fn sift_f2s3_jrnl_snap_info_try(
 pub(crate) unsafe fn sift_jrnl_index_open(oid: u32) -> Result<*mut HostRel, SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::try_index_open(
-                oid,
-                sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK,
-            )
+            sift_pg_base::pg::server::try_index_open(oid, sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK)
         })
     }
 }

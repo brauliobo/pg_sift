@@ -1,6 +1,4 @@
-use super::types::{
-    CSpecColInfo, CSpecPreaggInfo, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE,
-};
+use super::types::{CSpecColInfo, CSpecPreaggInfo, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::host::{CSiftAggBin, CSiftAggCall, CSiftAggCol, CSiftAggExt, CSiftAggSpec};
 use core::cell::Cell;
@@ -160,11 +158,7 @@ fn spec_info(
             let xd = &ext.dim[d];
             o.dim_mode[d] = xd.mode as u8;
             let ok0 = if ext.on[d].is_null() { 1 } else { 0 };
-            let ok1 = if xd.nkeys == 1 && xd.fsrc[0] == u32::from(SOURCE_ATTRIBUTE) {
-                2
-            } else {
-                0
-            };
+            let ok1 = if xd.nkeys == 1 && xd.fsrc[0] == u32::from(SOURCE_ATTRIBUTE) { 2 } else { 0 };
             o.dim_ok[d] = ok0 | ok1;
             o.dim_fatt[d] = if xd.nkeys >= 1 { xd.fatt[0] as i16 } else { 0 };
         }
@@ -181,12 +175,7 @@ impl PreaggSpec<'_> {
     }
     pub(super) fn uses_scope_summary(&self) -> Result<bool, SiftError> {
         let sp = &self.info;
-        if !sp.has_route
-            || !sp.route_has_keys
-            || sp.route_summary_oid == 0
-            || !sp.has_ext
-            || !sp.unnest
-        {
+        if !sp.has_route || !sp.route_has_keys || sp.route_summary_oid == 0 || !sp.has_ext || !sp.unnest {
             return Ok(false);
         }
         unsafe { pg_try(|| crate::host::sift_agg_two_scope_eligible(self.spec)) }
@@ -206,18 +195,8 @@ impl PreaggSpec<'_> {
                     let ok = ext.unnest
                         && ext.elem.image == 0
                         && crate::host::sift_agg_preagg_fn_ok(ext.elem.r#fn)
-                        && crate::host::sift_agg_elem_cells_ok_f2(
-                            sp_ptr,
-                            ee.cast(),
-                            &mut dims,
-                            true,
-                            true,
-                        );
-                    let filters = if ok {
-                        crate::host::sift_agg_elem_filter_only(sp_ptr, ee.cast())
-                    } else {
-                        0
-                    };
+                        && crate::host::sift_agg_elem_cells_ok_f2(sp_ptr, ee.cast(), &mut dims, true, true);
+                    let filters = if ok { crate::host::sift_agg_elem_filter_only(sp_ptr, ee.cast()) } else { 0 };
                     (ok, dims, filters)
                 });
             }
@@ -251,9 +230,7 @@ impl PreaggSpec<'_> {
         }
     }
     pub(super) fn range_prune(&self) -> Result<f64, SiftError> {
-        unsafe {
-            pg_try(|| sift_f2_agg_range_prune(self.spec.relid, self.spec.vqual.cast_const().cast()))
-        }
+        unsafe { pg_try(|| sift_f2_agg_range_prune(self.spec.relid, self.spec.vqual.cast_const().cast())) }
     }
 }
 pub(super) fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {

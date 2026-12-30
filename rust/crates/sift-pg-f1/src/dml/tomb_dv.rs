@@ -5,9 +5,8 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_abi::ffi::CSiftTomb;
 use sift_f1_store::tomb::{
-    SIFT_DV_BITMAP, SIFT_DV_DATA_MAX, SIFT_DV_SLOT_BYTES, SiftDvDesc as RsDvDesc,
-    SiftDvRec as RsDvRec, SiftTomb as RsTomb, dv_count_slots, dv_decode, dv_encode, dv_rekey_slots,
-    dv_slots_of,
+    SIFT_DV_BITMAP, SIFT_DV_DATA_MAX, SIFT_DV_SLOT_BYTES, SiftDvDesc as RsDvDesc, SiftDvRec as RsDvRec,
+    SiftTomb as RsTomb, dv_count_slots, dv_decode, dv_encode, dv_rekey_slots, dv_slots_of,
 };
 const _: () = assert!(size_of::<CSiftTomb>() == 32);
 const _: () = assert!(offset_of!(CSiftTomb, key) == 0);
@@ -25,46 +24,21 @@ const _: () = assert!(offset_of!(CSiftDvRec, bitmap) == 32);
 const _: () = assert!(offset_of!(CSiftDvRec, data) == 33);
 #[inline]
 fn to_rs_tomb(c: CSiftTomb) -> RsTomb {
-    RsTomb {
-        key: c.key,
-        xid: c.xid,
-        cid: c.cid,
-        succ: c.succ,
-        kind: c.kind,
-        flags: c.flags,
-        seq: c.seq,
-    }
+    RsTomb { key: c.key, xid: c.xid, cid: c.cid, succ: c.succ, kind: c.kind, flags: c.flags, seq: c.seq }
 }
 #[inline]
 fn from_rs_tomb(r: RsTomb) -> CSiftTomb {
-    CSiftTomb {
-        key: r.key,
-        xid: r.xid,
-        cid: r.cid,
-        succ: r.succ,
-        kind: r.kind,
-        flags: r.flags,
-        seq: r.seq,
-    }
+    CSiftTomb { key: r.key, xid: r.xid, cid: r.cid, succ: r.succ, kind: r.kind, flags: r.flags, seq: r.seq }
 }
 #[inline]
 fn to_rs_dv_rec(c: &CSiftDvRec) -> RsDvRec {
-    let bytes = if c.bitmap {
-        (c.desc.span as usize).div_ceil(8)
-    } else {
-        (c.desc.count as usize).saturating_mul(2)
-    }
-    .min(SIFT_DV_DATA_MAX);
+    let bytes = if c.bitmap { (c.desc.span as usize).div_ceil(8) } else { (c.desc.count as usize).saturating_mul(2) }
+        .min(SIFT_DV_DATA_MAX);
     RsDvRec {
         generation: c.generation,
         xid: c.xid,
         cid: c.cid,
-        desc: RsDvDesc {
-            part: c.desc.part,
-            row_lo: c.desc.row_lo,
-            count: c.desc.count,
-            span: c.desc.span,
-        },
+        desc: RsDvDesc { part: c.desc.part, row_lo: c.desc.row_lo, count: c.desc.count, span: c.desc.span },
         bitmap: c.bitmap,
         data: c.data[..bytes].to_vec(),
     }
@@ -90,18 +64,7 @@ pub struct SiftDvEncodeArgs<'a0, 'a1, 'a2> {
     pub n: u32,
 }
 pub unsafe fn sift_dv_encode(
-    SiftDvEncodeArgs {
-        out,
-        nout,
-        cap,
-        cxt,
-        generation,
-        part,
-        xid,
-        cid,
-        rows,
-        n,
-    }: SiftDvEncodeArgs<'_, '_, '_>,
+    SiftDvEncodeArgs { out, nout, cap, cxt, generation, part, xid, cid, rows, n }: SiftDvEncodeArgs<'_, '_, '_>,
 ) -> u32 {
     unsafe {
         if n == 0 || rows.is_empty() || out.is_null() {
@@ -156,11 +119,7 @@ pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u3
         }
         let desc = RsDvDesc::from_bytes(&pair[1].body_payload());
         let bitmap = (pair[0].flags & SIFT_DV_BITMAP) != 0;
-        let bytes = if bitmap {
-            u64::from(desc.span).div_ceil(8)
-        } else {
-            u64::from(desc.count) * 2
-        };
+        let bytes = if bitmap { u64::from(desc.span).div_ceil(8) } else { u64::from(desc.count) * 2 };
         if desc.count == 0 || desc.span == 0 || bytes > SIFT_DV_DATA_MAX as u64 {
             return 0;
         }
@@ -220,12 +179,7 @@ pub unsafe extern "C" fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mu
             out.cid = rs[0].cid;
             out.bitmap = (rs[0].flags & SIFT_DV_BITMAP) != 0;
             let desc = RsDvDesc::from_bytes(&rs[1].body_payload());
-            out.desc = CSiftDvDesc {
-                part: desc.part,
-                row_lo: desc.row_lo,
-                count: desc.count,
-                span: desc.span,
-            };
+            out.desc = CSiftDvDesc { part: desc.part, row_lo: desc.row_lo, count: desc.count, span: desc.span };
             for (idx, s) in rs[2..].iter().enumerate() {
                 let off = idx * SIFT_DV_SLOT_BYTES;
                 if off + SIFT_DV_SLOT_BYTES <= SIFT_DV_DATA_MAX {
@@ -241,11 +195,7 @@ pub unsafe fn sift_dv_or_bits(r: *const CSiftDvRec, bits: *mut u64) {
             return;
         }
         let rec = to_rs_dv_rec(&*r);
-        let max_row = rec
-            .desc
-            .row_lo
-            .saturating_add(rec.desc.span)
-            .saturating_add(1) as usize;
+        let max_row = rec.desc.row_lo.saturating_add(rec.desc.span).saturating_add(1) as usize;
         let nwords = max_row.div_ceil(64).max(1);
         let dst = crate::guard::opt_slice_mut(bits, nwords);
         let _ = rec.or_bits(dst);

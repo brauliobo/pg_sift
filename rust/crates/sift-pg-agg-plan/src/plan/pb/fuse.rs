@@ -1,11 +1,7 @@
 use super::backend::query;
 use super::{PB_TAG_SAOP as TAG_SAOP, backend};
-use super::{
-    bms_is_member, list_first, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete,
-};
-use crate::plan::consts::{
-    BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR, TAG_CONST, TAG_OPEXPR, TAG_VAR,
-};
+use super::{bms_is_member, list_first, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete};
+use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR, TAG_CONST, TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::pg;
 use core::ffi::c_char;
 use core::ptr;
@@ -128,10 +124,7 @@ impl QualSet {
         Ok(false)
     }
 }
-pub fn may_union_rs(
-    a_arm: *const sift_abi::PgNode,
-    b_arm: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn may_union_rs(a_arm: *const sift_abi::PgNode, b_arm: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let info = backend::jstar_fuse::fuse::fuse_arm(a_arm.cast_mut(), b_arm.cast_mut());
     if (info.flags & 3) == 3 {
         return Ok(true); // both look up
@@ -154,12 +147,8 @@ pub fn fuse_describe_rs(
     is_table: bool,
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> Result<(), SiftError> {
-    let (lead_att, indexqual, opf) = backend::jstar_fuse::fuse::arm_keys(
-        arm,
-        rel.cast(),
-        spec as *mut sift_abi::PgNode,
-        is_table,
-    )?;
+    let (lead_att, indexqual, opf) =
+        backend::jstar_fuse::fuse::arm_keys(arm, rel.cast(), spec as *mut sift_abi::PgNode, is_table)?;
     if lead_att <= 0 || opf == 0 {
         return Ok(());
     }
@@ -208,10 +197,7 @@ fn common_quals_from_sets(qsets: &[QualSet]) -> Result<*mut sift_abi::PgNode, Si
     }
     Ok(common)
 }
-fn own_quals_from_sets(
-    qset: &QualSet,
-    shared: &QualSet,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn own_quals_from_sets(qset: &QualSet, shared: &QualSet) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut own: *mut sift_abi::PgNode = ptr::null_mut();
     for &(h, q) in &qset.ents {
         if !shared.has(h, q)? {
@@ -283,17 +269,9 @@ pub fn fuse_prep_pass_rs(
         nkeys_out.cast(),
         u64::from(same_keys),
     )?;
-    let shared = if !same_keys {
-        Some(QualSet::build(common.cast())?)
-    } else {
-        None
-    };
+    let shared = if !same_keys { Some(QualSet::build(common.cast())?) } else { None };
     for i in 0..narms {
-        let own = if let Some(ref sh) = shared {
-            own_quals_from_sets(&qsets[i], sh)?
-        } else {
-            ptr::null_mut()
-        };
+        let own = if let Some(ref sh) = shared { own_quals_from_sets(&qsets[i], sh)? } else { ptr::null_mut() };
         crate::plan::host::exec::bridge::set_arm_gate(cx.cast(), arms, own, i as i64)?;
     }
     Ok(keys.cast())

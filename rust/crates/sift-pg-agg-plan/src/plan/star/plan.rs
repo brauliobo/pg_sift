@@ -193,16 +193,8 @@ pub fn hoist_dim_expr(
     {
         return Ok(false);
     }
-    let mut hc = HoistCtx {
-        root: (root) as usize as u64,
-        subparams: Vec::new(),
-        has_subplan: false,
-        ok: true,
-    };
-    let resolved = crate::pg::node_ptr(hoist_step(
-        star_plan::placeholder_above_join(e.cast())?,
-        &mut hc,
-    )?);
+    let mut hc = HoistCtx { root: (root) as usize as u64, subparams: Vec::new(), has_subplan: false, ok: true };
+    let resolved = crate::pg::node_ptr(hoist_step(star_plan::placeholder_above_join(e.cast())?, &mut hc)?);
     if !hc.ok
         || !hc.has_subplan
         || resolved.is_null()
@@ -249,14 +241,7 @@ pub fn hoist_dim_expr(
             break;
         }
     }
-    if !star_hoist_dim_ok(
-        xd.first_row,
-        xd.probed,
-        xd.mode as u8,
-        strict,
-        xd.npay,
-        existing,
-    ) {
+    if !star_hoist_dim_ok(xd.first_row, xd.probed, xd.mode as u8, strict, xd.npay, existing) {
         return Ok(false);
     }
     let slot = if existing < 0 {
@@ -286,21 +271,13 @@ pub fn hoist_dim_expr(
 
 pub use crate::plan::abi::rewrite::CSiftAggCompileSnap;
 
-pub fn star_compile_snap(
-    p: *mut sift_abi::PgNode,
-    snap_u64: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn star_compile_snap(p: *mut sift_abi::PgNode, snap_u64: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let x_u64 = star_plan::tail::freg_count(p, snap_u64)?;
     if x_u64.is_null() {
         return Ok(());
     }
     // SAFETY: `x_u64` and `snap_u64` are valid C pointers.
-    let (x, s) = unsafe {
-        (
-            &*x_u64.cast::<CSiftAggExt>(),
-            &mut *snap_u64.cast::<CSiftAggCompileSnap>(),
-        )
-    };
+    let (x, s) = unsafe { (&*x_u64.cast::<CSiftAggExt>(), &mut *snap_u64.cast::<CSiftAggCompileSnap>()) };
     s.njexpr = pg_fields::length(x.jexpr as *const _) as i32;
     s.jexpr_row = x.jexpr_row;
     s.nrcol = x.nrcol;
@@ -311,8 +288,7 @@ pub fn star_compile_snap(
     for i in 0..x.nstreams.max(0) {
         s.streams[i as usize] = x.streams[i as usize];
         s.stream_nnames[i as usize] = if i < sn_len {
-            pg_fields::length((pg_fields::nth(x.stream_names as *const _, i64::from(i))).cast())
-                as i32
+            pg_fields::length((pg_fields::nth(x.stream_names as *const _, i64::from(i))).cast()) as i32
         } else {
             0
         };
@@ -323,21 +299,13 @@ pub fn star_compile_snap(
     Ok(())
 }
 
-pub fn star_compile_restore(
-    p: *mut sift_abi::PgNode,
-    snap_u64: *const sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn star_compile_restore(p: *mut sift_abi::PgNode, snap_u64: *const sift_abi::PgNode) -> Result<(), SiftError> {
     let x_u64 = star_plan::tail::truncate(p, snap_u64.cast_mut())?;
     if x_u64.is_null() {
         return Ok(());
     }
     // SAFETY: `x_u64` and `snap_u64` are valid C pointers.
-    let (x, s) = unsafe {
-        (
-            &mut *x_u64.cast::<CSiftAggExt>(),
-            &*snap_u64.cast::<CSiftAggCompileSnap>(),
-        )
-    };
+    let (x, s) = unsafe { (&mut *x_u64.cast::<CSiftAggExt>(), &*snap_u64.cast::<CSiftAggCompileSnap>()) };
     x.jexpr = ast::truncate(x.jexpr.cast(), i64::from(s.njexpr))?.cast();
     x.jexpr_row = s.jexpr_row;
     x.nrcol = s.nrcol;
@@ -372,22 +340,11 @@ pub unsafe extern "C" fn sift_agg_star_rows_paths(
 ) {
     let _ = s1_enter(
         plan_core::star_rows_paths_entry,
-        S1Io::handles([
-            handle(root),
-            handle(input_rel),
-            handle(output_rel),
-            handle(cut),
-        ])
-        .ints([i64::from(k)]),
+        S1Io::handles([handle(root), handle(input_rel), handle(output_rel), handle(cut)]).ints([i64::from(k)]),
     )[0];
 }
 
-pub unsafe extern "C" fn sift_agg_star_joined_col(
-    p: *mut c_void,
-    e: *mut c_void,
-    key: bool,
-    out: *mut c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_star_joined_col(p: *mut c_void, e: *mut c_void, key: bool, out: *mut c_void) -> bool {
     s1_enter(
         plan_core::star_joined_col_entry,
         S1Io::handles([handle(p), handle(e), handle(out)]).ints([i64::from(key)]),
@@ -397,30 +354,14 @@ pub unsafe extern "C" fn sift_agg_star_joined_col(
 pub unsafe extern "C" fn sift_agg_compile_snap(p: *const c_void) -> CSiftAggCompileSnap {
     // SAFETY: zero-init `CSiftAggCompileSnap` and fill via guarded Rust dispatcher.
     let mut s: CSiftAggCompileSnap = FromZeros::new_zeroed();
-    let _ = s1_enter(
-        plan_core::compile_snap_entry,
-        S1Io::handles([handle(p), handle((&raw mut s))]),
-    )[0];
+    let _ = s1_enter(plan_core::compile_snap_entry, S1Io::handles([handle(p), handle((&raw mut s))]))[0];
     s
 }
 
-pub unsafe extern "C" fn sift_agg_group_key_resno(
-    root: *const sift_abi::HostPlannerInfo,
-    idx: c_int,
-) -> c_int {
-    s1_enter(
-        plan_core::group_key_resno_entry,
-        S1Io::handles([handle(root)]).ints([i64::from(idx)]),
-    )[0] as i32
+pub unsafe extern "C" fn sift_agg_group_key_resno(root: *const sift_abi::HostPlannerInfo, idx: c_int) -> c_int {
+    s1_enter(plan_core::group_key_resno_entry, S1Io::handles([handle(root)]).ints([i64::from(idx)]))[0] as i32
 }
 
-pub unsafe extern "C" fn sift_agg_star_column(
-    p: *mut c_void,
-    e: *const c_void,
-    out: *mut c_void,
-) -> bool {
-    s1_enter(
-        plan_core::star_column_entry,
-        S1Io::handles([handle(p), handle(e), handle(out)]),
-    )[0] != 0
+pub unsafe extern "C" fn sift_agg_star_column(p: *mut c_void, e: *const c_void, out: *mut c_void) -> bool {
+    s1_enter(plan_core::star_column_entry, S1Io::handles([handle(p), handle(e), handle(out)]))[0] != 0
 }

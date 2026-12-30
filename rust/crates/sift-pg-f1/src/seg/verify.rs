@@ -6,19 +6,16 @@ use crate::common::align8_u64;
 use crate::core::mirror::{seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate};
 use crate::seg::core::seg_read_impl;
 use crate::seg::gorder::sub::{
-    cseg_gorder_str_impl, seg_gord_dir_read_impl, seg_gord_dirent_impl, seg_gord_gat_impl,
-    seg_gord_leaf_impl, seg_gord_perm_impl, seg_gord_strs_impl,
+    cseg_gorder_str_impl, seg_gord_dir_read_impl, seg_gord_dirent_impl, seg_gord_gat_impl, seg_gord_leaf_impl,
+    seg_gord_perm_impl, seg_gord_strs_impl,
 };
 use crate::seg::{
-    PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SegPrivC, SiftColSegmentC,
-    TidAccC, cgord_anchor_bytes, cgord_anchors, payload_bytes, seg_corrupt, seg_hdrlen,
-    sift_r3_cseg_gorder_chunk, sift_r3_cseg_unit_of_sb, sift_r3_seg_gord_grp_read,
-    sift_r3_seg_point_list_count, sift_r3_seg_point_list_read, sift_r3_seg_points_read,
-    sift_r3_seg_read_stream, sift_r3_seg_tid_slot_read,
+    PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SegPrivC, SiftColSegmentC, TidAccC,
+    cgord_anchor_bytes, cgord_anchors, payload_bytes, seg_corrupt, seg_hdrlen, sift_r3_cseg_gorder_chunk,
+    sift_r3_cseg_unit_of_sb, sift_r3_seg_gord_grp_read, sift_r3_seg_point_list_count, sift_r3_seg_point_list_read,
+    sift_r3_seg_points_read, sift_r3_seg_read_stream, sift_r3_seg_tid_slot_read,
 };
-use crate::table::col::gorder::read::{
-    SiftCGOrdGrpRunC, sift_cgord_groups_check, sift_cgord_groups_done,
-};
+use crate::table::col::gorder::read::{SiftCGOrdGrpRunC, sift_cgord_groups_check, sift_cgord_groups_done};
 use crate::table::col::gorder::seek::SiftCGOrdGrpC;
 use crate::table::col::point::SiftCPackParC;
 use crate::table::host_helpers::host_free;
@@ -46,11 +43,7 @@ fn cpoint_pk_get(buf: &[u8], bit: u64, nbits: u8) -> u64 {
     if sh + u32::from(nbits) > 64 && byte + 8 < buf.len() {
         v |= u64::from(buf[byte + 8]) << (64 - sh);
     }
-    if nbits == 64 {
-        v
-    } else {
-        v & ((1u64 << nbits) - 1)
-    }
+    if nbits == 64 { v } else { v & ((1u64 << nbits) - 1) }
 }
 #[inline]
 fn cpoint_pk_tid(par: &SiftCPackParC, code: u64) -> u64 {
@@ -58,22 +51,13 @@ fn cpoint_pk_tid(par: &SiftCPackParC, code: u64) -> u64 {
     ((par.pbase + code / pmul) << 16) | (code % pmul)
 }
 /* ---------- verify.c ---------- */
-unsafe fn verify_gorder(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    total: u32,
-) -> Result<(), SiftError> {
+unsafe fn verify_gorder(seg: *mut SiftColSegmentC, col: c_int, total: u32) -> Result<(), SiftError> {
     unsafe {
         let Some(g) = seg_gord_leaf_impl(seg, col)? else {
             return Ok(());
         };
         let gr = &*g;
-        let mut run = SiftCGOrdGrpRunC {
-            vnext: 0,
-            nnext: gr.hdr.values,
-            prev: 0,
-            started: false,
-        };
+        let mut run = SiftCGOrdGrpRunC { vnext: 0, nnext: gr.hdr.values, prev: 0, started: false };
         if gr.hdr.strbytes != 0 {
             let _ = seg_gord_strs_impl(seg, &mut *g, col)?;
         }
@@ -89,11 +73,7 @@ unsafe fn verify_gorder(
                     gr.hdr.entries, gr.hdr.values, gr.hdr.vtotal
                 )));
             }
-        } else if if gr.hdr.gcol < 0 {
-            gr.hdr.entries != total
-        } else {
-            gr.hdr.entries > total
-        } {
+        } else if if gr.hdr.gcol < 0 { gr.hdr.entries != total } else { gr.hdr.entries > total } {
             return Err(seg_corrupt(format!(
                 "The global order of leaf {col} holds {} entries for {total} rows.",
                 gr.hdr.entries
@@ -104,8 +84,7 @@ unsafe fn verify_gorder(
         let mut pf = 0i64;
         for c in 0..gr.hdr.chunks {
             let d = seg_gord_dirent_impl(seg, g, col, c)?;
-            if u64::from(d.off) != next || (gr.hdr.gcol < 0 && c > 0 && c < vchunks && d.first < pf)
-            {
+            if u64::from(d.off) != next || (gr.hdr.gcol < 0 && c > 0 && c < vchunks && d.first < pf) {
                 return Err(seg_corrupt(format!(
                     "The global order of leaf {col} has a malformed directory entry {c}."
                 )));
@@ -121,64 +100,35 @@ unsafe fn verify_gorder(
         let mut have = u32::MAX;
         let (mut pk, mut pa, mut wat, mut wn) = (0i64, 0u64, 0u32, 0u32);
         let mut win: Vec<SiftCGOrdGrpC> = vec![FromZeros::new_zeroed(); VERIFY_GROUPS as usize];
-        let nranges = if gr.hdr.gcol < 0 {
-            2
-        } else {
-            2 * gr.hdr.ngroups
-        };
+        let nranges = if gr.hdr.gcol < 0 { 2 } else { 2 * gr.hdr.ngroups };
         for r in 0..nranges {
             let isnull = if gr.hdr.gcol < 0 { r == 1 } else { r % 2 == 1 };
             let (from, count) = if gr.hdr.gcol < 0 {
-                if isnull {
-                    (gr.hdr.values, gr.hdr.entries - gr.hdr.values)
-                } else {
-                    (0, gr.hdr.values)
-                }
+                if isnull { (gr.hdr.values, gr.hdr.entries - gr.hdr.values) } else { (0, gr.hdr.values) }
             } else {
                 if r / 2 >= wat + wn {
                     wat = r / 2;
                     wn = VERIFY_GROUPS.min(gr.hdr.ngroups - wat);
                     sift_r3_seg_gord_grp_read(seg, g, col, wat, wn, win.as_mut_ptr())?;
                     if !sift_cgord_groups_check(&gr.hdr, &mut run, win.as_ptr(), wn) {
-                        return Err(seg_corrupt(format!(
-                            "The global order of leaf {col} has malformed groups."
-                        )));
+                        return Err(seg_corrupt(format!("The global order of leaf {col} has malformed groups.")));
                     }
                 }
                 let grp = &win[(r / 2 - wat) as usize];
-                if isnull {
-                    (grp.nstart, grp.ncount)
-                } else {
-                    (grp.vstart, grp.vcount)
-                }
+                if isnull { (grp.nstart, grp.ncount) } else { (grp.vstart, grp.vcount) }
             };
             for p in from..(from + count) {
                 let chunk = p / gr.hdr.crows;
                 if chunk != have {
                     have = chunk;
                     let mut got = 0u32;
-                    sift_r3_cseg_gorder_chunk(
-                        seg,
-                        col,
-                        have,
-                        key.as_mut_ptr(),
-                        addr.as_mut_ptr(),
-                        &mut got,
-                    )?;
+                    sift_r3_cseg_gorder_chunk(seg, col, have, key.as_mut_ptr(), addr.as_mut_ptr(), &mut got)?;
                 }
                 let slot = (p % gr.hdr.crows) as usize;
                 let k = key[slot];
                 let a = addr[slot];
-                if p != from
-                    && if isnull {
-                        a <= pa
-                    } else {
-                        k < pk || (k == pk && gr.hdr.quant == 0 && a <= pa)
-                    }
-                {
-                    return Err(seg_corrupt(format!(
-                        "The global order of leaf {col} is out of order at entry {p}."
-                    )));
+                if p != from && if isnull { a <= pa } else { k < pk || (k == pk && gr.hdr.quant == 0 && a <= pa) } {
+                    return Err(seg_corrupt(format!("The global order of leaf {col} is out of order at entry {p}.")));
                 }
                 if !isnull && gr.hdr.vtotal != 0 && p == gr.hdr.head && p != from && k == pk {
                     return Err(seg_corrupt(format!(
@@ -199,16 +149,10 @@ unsafe fn verify_gorder(
             }
         }
         if gr.hdr.gcol >= 0 && !sift_cgord_groups_done(&gr.hdr, &run) {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has malformed groups."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has malformed groups.")));
         }
         if gr.hdr.strbytes != 0 {
-            let mut seen = if gr.hdr.strperm {
-                vec![0u8; (gr.nstr as usize) / 8 + 1]
-            } else {
-                Vec::new()
-            };
+            let mut seen = if gr.hdr.strperm { vec![0u8; (gr.nstr as usize) / 8 + 1] } else { Vec::new() };
             for r in 0..gr.nstr {
                 let mut slen = 0u32;
                 let _ = cseg_gorder_str_impl(seg, col, r, &mut slen)?;
@@ -229,19 +173,13 @@ unsafe fn verify_gorder(
         Ok(())
     }
 }
-unsafe fn verify_packed(
-    seg: *mut SiftColSegmentC,
-    c: c_int,
-    pl: &PointLeafC,
-    total: u32,
-) -> Result<u32, SiftError> {
+unsafe fn verify_packed(seg: *mut SiftColSegmentC, c: c_int, pl: &PointLeafC, total: u32) -> Result<u32, SiftError> {
     unsafe {
         let par = &pl.pk;
         let (width, chunk) = (u32::from(par.rbits) + u32::from(par.pbits), 4096u32);
         let dir = (u64::from(par.nbuckets + 1) * 4 + 7) & !7u64;
         let mut starts = vec![0u32; (par.nbuckets as usize) + 1];
-        let mut buf =
-            vec![0u8; (usize::try_from(chunk).unwrap_or(4096) * (width as usize)) / 8 + 24];
+        let mut buf = vec![0u8; (usize::try_from(chunk).unwrap_or(4096) * (width as usize)) / 8 + 24];
         seg_read_impl(seg, pl.at, starts.len() * 4, starts.as_mut_ptr().cast())?;
         if starts[0] != 0 || starts[par.nbuckets as usize] != pl.nslots {
             return Err(seg_corrupt(format!(
@@ -350,12 +288,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                 let (mut listed, mut words, mut keys) = (0u64, 0u64, 0u32);
                 for pos in (0..p.nslots).step_by(win.len()) {
                     let m = (win.len() as u32).min(p.nslots - pos);
-                    seg_read_impl(
-                        seg,
-                        p.at + u64::from(pos) * 8,
-                        (m as usize) * 8,
-                        win.as_mut_ptr().cast(),
-                    )?;
+                    seg_read_impl(seg, p.at + u64::from(pos) * 8, (m as usize) * 8, win.as_mut_ptr().cast())?;
                     for &slot in win.iter().take(m as usize) {
                         if slot == SIFT_CPOINT_EMPTY {
                             continue;
@@ -447,11 +380,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
 fn mirror_hdr(pv: &SegPrivC) -> MirrorHeaderC {
     let mut h = MirrorHeaderC::default();
     unsafe {
-        sift_pg_base::guard::copy_opt(
-            pv.mirror,
-            (&raw mut h).cast::<u8>(),
-            size_of::<MirrorHeaderC>(),
-        );
+        sift_pg_base::guard::copy_opt(pv.mirror, (&raw mut h).cast::<u8>(), size_of::<MirrorHeaderC>());
     }
     h
 }
@@ -460,8 +389,7 @@ fn mirror_rng(pv: &SegPrivC, i: u32) -> MirrorRangeC {
     let mut r = MirrorRangeC::default();
     unsafe {
         sift_pg_base::guard::copy_opt(
-            pv.mirror
-                .add(size_of::<MirrorHeaderC>() + (i as usize) * size_of::<MirrorRangeC>()),
+            pv.mirror.add(size_of::<MirrorHeaderC>() + (i as usize) * size_of::<MirrorRangeC>()),
             (&raw mut r).cast::<u8>(),
             size_of::<MirrorRangeC>(),
         );
@@ -478,19 +406,13 @@ fn mirror_check_sum(seg: &SiftColSegmentC, pv: &SegPrivC) -> Result<(), SiftErro
         if h.sum != got {
             return Err(super::segment_damage(
                 seg,
-                format!(
-                    "The mirror in the header page ({} bytes, {} ranges) is damaged.",
-                    h.len, h.nranges
-                ),
+                format!("The mirror in the header page ({} bytes, {} ranges) is damaged.", h.len, h.nranges),
             ));
         }
         Ok(())
     }
 }
-pub unsafe fn sift_rs_seg_mirror_attach(
-    seg: *mut SiftColSegmentC,
-    used: usize,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_seg_mirror_attach(seg: *mut SiftColSegmentC, used: usize) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
@@ -498,31 +420,21 @@ pub unsafe fn sift_rs_seg_mirror_attach(
         let blk = s.hdr.cast::<u8>().add(hlen);
         let room = used.saturating_sub(hlen);
         let (mut h, mut bad_idx) = (MirrorHeaderC::default(), 0u32);
-        let rc = sift_rs_mirror_validate(
-            blk,
-            room,
-            payload_bytes(s.sr.npages),
-            &mut h as *mut MirrorHeaderC,
-            &mut bad_idx,
-        );
+        let rc =
+            sift_rs_mirror_validate(blk, room, payload_bytes(s.sr.npages), &mut h as *mut MirrorHeaderC, &mut bad_idx);
         if rc == 0 {
             return Ok(());
         }
         if rc == -1 {
             return Err(super::segment_damage(
                 s,
-                format!(
-                    "The mirror in the header page ({} bytes, {} ranges) is damaged.",
-                    h.len, h.nranges
-                ),
+                format!("The mirror in the header page ({} bytes, {} ranges) is damaged.", h.len, h.nranges),
             ));
         }
         if rc == -2 {
             return Err(super::segment_damage(
                 s,
-                format!(
-                    "Range {bad_idx} of the mirror in the header page lies outside the stream or the block."
-                ),
+                format!("Range {bad_idx} of the mirror in the header page lies outside the stream or the block."),
             ));
         }
         pv.mirror = blk;
@@ -575,10 +487,7 @@ pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<()
             if &buf[..rlen] != mir_slice {
                 return Err(super::segment_damage(
                     &*seg,
-                    format!(
-                        "The mirror of the header page differs from the stream at {} ({} bytes).",
-                        r.off, r.len
-                    ),
+                    format!("The mirror of the header page differs from the stream at {} ({} bytes).", r.off, r.len),
                 ));
             }
         }

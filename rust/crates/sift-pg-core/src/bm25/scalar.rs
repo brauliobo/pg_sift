@@ -1,27 +1,19 @@
 use crate::bm25::simd::{
-    BmwMinMaxOut, EfPackInput, GrpScanOut, PostwOut, SIFT_LIST_BLOCK, SiftGrp, SiftKernels,
-    andnot_wide_gen, bmw_minmax_tail, ef_pack_tail, ef_rank_inline, finish_postw_stats,
-    grp_and_count_inline, grp_and2_inline, grp_andnot_inline, grp_count_mask_inline,
-    grp_or2_inline, grp_ranks_inline, grp_scan_tail, grp_tids_inline, max_off_tail, om_scan_tail,
-    or_wide_gen, popcount_words_inline, vop_tail_inline,
+    BmwMinMaxOut, EfPackInput, GrpScanOut, PostwOut, SIFT_LIST_BLOCK, SiftGrp, SiftKernels, andnot_wide_gen,
+    bmw_minmax_tail, ef_pack_tail, ef_rank_inline, finish_postw_stats, grp_and_count_inline, grp_and2_inline,
+    grp_andnot_inline, grp_count_mask_inline, grp_or2_inline, grp_ranks_inline, grp_scan_tail, grp_tids_inline,
+    max_off_tail, om_scan_tail, or_wide_gen, popcount_words_inline, vop_tail_inline,
 };
 use core::ffi::c_int;
 unsafe extern "C" fn popcount_sc(p: *const u8, n: usize) -> u64 {
     unsafe { popcount_words_inline(p, n) }
 }
-unsafe extern "C" fn and2_sc(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
-    m: *const u64,
-    o: *mut SiftGrp,
-    buf: *mut u8,
-) {
+unsafe extern "C" fn and2_sc(a: *const SiftGrp, b: *const SiftGrp, m: *const u64, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
         grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| {
             let mut acc = 0u64;
             for q in (0..w).step_by(8) {
-                let v = crate::bm25::simd::ld8(x.add(q as usize))
-                    & crate::bm25::simd::ld8(y.add(q as usize));
+                let v = crate::bm25::simd::ld8(x.add(q as usize)) & crate::bm25::simd::ld8(y.add(q as usize));
                 crate::bm25::simd::st8(d.add(q as usize), v);
                 acc |= v;
             }
@@ -36,16 +28,9 @@ unsafe extern "C" fn or2_sc(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGr
         });
     }
 }
-unsafe extern "C" fn andnot_sc(
-    a: *const SiftGrp,
-    b: *const SiftGrp,
-    o: *mut SiftGrp,
-    buf: *mut u8,
-) {
+unsafe extern "C" fn andnot_sc(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
-        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| {
-            andnot_wide_gen(d, x, y, wy, w)
-        });
+        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| andnot_wide_gen(d, x, y, wy, w));
     }
 }
 unsafe extern "C" fn and_count_sc(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
@@ -76,49 +61,15 @@ unsafe extern "C" fn tids_below_sc(t: *const u64, n: u32, lim: u64) -> u32 {
 unsafe extern "C" fn max_off_sc(t: *const u64, n: u32) -> u32 {
     unsafe { max_off_tail(t, 0, n, 1) }
 }
-unsafe extern "C" fn grp_scan_sc(
-    t: *const u64,
-    n: u32,
-    gid: u32,
-    cnt: *mut u32,
-    npages: *mut u32,
-    maxoff: *mut u32,
-) {
+unsafe extern "C" fn grp_scan_sc(t: *const u64, n: u32, gid: u32, cnt: *mut u32, npages: *mut u32, maxoff: *mut u32) {
     unsafe {
-        grp_scan_tail(
-            t,
-            0,
-            n,
-            gid,
-            (0, 0, u32::MAX),
-            GrpScanOut {
-                cnt,
-                npages,
-                maxoff,
-            },
-        );
+        grp_scan_tail(t, 0, n, gid, (0, 0, u32::MAX), GrpScanOut { cnt, npages, maxoff });
     }
 }
-unsafe extern "C" fn ef_pack_sc(
-    t: *const u64,
-    cnt: u32,
-    ob: u32,
-    x0: u64,
-    l: u32,
-    lows: *mut u8,
-    highs: *mut u8,
-) {
+unsafe extern "C" fn ef_pack_sc(t: *const u64, cnt: u32, ob: u32, x0: u64, l: u32, lows: *mut u8, highs: *mut u8) {
     let mut lo_buf = [0u64; SIFT_LIST_BLOCK];
     let mut hi_buf = [0u64; SIFT_LIST_BLOCK];
-    let input = EfPackInput {
-        t,
-        cnt,
-        ob,
-        x0,
-        l,
-        lows,
-        highs,
-    };
+    let input = EfPackInput { t, cnt, ob, x0, l, lows, highs };
     ef_pack_tail(&input, 0, &mut lo_buf, &mut hi_buf);
 }
 unsafe extern "C" fn om_scan_sc(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {
@@ -134,18 +85,7 @@ unsafe extern "C" fn postw_stats_sc(
 ) {
     unsafe {
         let mb = *max_bound;
-        finish_postw_stats(
-            bound,
-            tf,
-            0,
-            n,
-            (mb, 0, 0),
-            PostwOut {
-                max_bound,
-                nnib,
-                nesc,
-            },
-        );
+        finish_postw_stats(bound, tf, 0, n, (mb, 0, 0), PostwOut { max_bound, nnib, nesc });
     }
 }
 unsafe extern "C" fn bmw_minmax_sc(
@@ -157,14 +97,7 @@ unsafe extern "C" fn bmw_minmax_sc(
     min_dl: *mut u16,
 ) {
     unsafe {
-        bmw_minmax_tail(
-            tf,
-            dl,
-            (0, 0, n),
-            dl_unknown,
-            (0, u16::MAX),
-            BmwMinMaxOut { max_tf, min_dl },
-        );
+        bmw_minmax_tail(tf, dl, (0, 0, n), dl_unknown, (0, u16::MAX), BmwMinMaxOut { max_tf, min_dl });
     }
 }
 pub const SCALAR_TABLE: SiftKernels = SiftKernels {

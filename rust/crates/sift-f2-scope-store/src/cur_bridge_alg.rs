@@ -9,13 +9,7 @@ use crate::over_exec::overlay_row_cap;
 
 /// SplitMix64 DV signature hash (`part_dv_sig` in `bridge.c`).
 #[inline]
-pub const fn part_dv_signature(
-    part_gen: u64,
-    dv_blk: u32,
-    stream_len: u32,
-    dv_gen: u64,
-    ndead: u64,
-) -> u64 {
+pub const fn part_dv_signature(part_gen: u64, dv_blk: u32, stream_len: u32, dv_gen: u64, ndead: u64) -> u64 {
     let mut h = part_gen ^ 0x9e37_79b9_7f4a_7c15u64;
     h ^= ((dv_blk as u64) << 32) | (stream_len as u64);
     h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9u64);
@@ -35,12 +29,7 @@ pub fn extents_overlap_range(extents: &[(u32, u32)], start: u32, nblocks: u32) -
 }
 
 /// Propagates `named` flags across up to `max_hops` bridge-entry hops (`sift_f2s_bridge_prune`).
-pub fn propagate_bridge_named(
-    old_gens: &[&[u64]],
-    new_gens: &[&[u64]],
-    named: &mut [bool],
-    max_hops: usize,
-) {
+pub fn propagate_bridge_named(old_gens: &[&[u64]], new_gens: &[&[u64]], named: &mut [bool], max_hops: usize) {
     let n = named.len().min(old_gens.len()).min(new_gens.len());
     for _hop in 1..max_hops {
         for i in 0..n {
@@ -74,10 +63,7 @@ struct BridgeHold {
 
 impl BridgeHoldStack {
     pub fn new(cap: usize) -> Self {
-        Self {
-            holds: Vec::new(),
-            cap,
-        }
+        Self { holds: Vec::new(), cap }
     }
 
     pub fn has_room(&self) -> bool {
@@ -85,11 +71,7 @@ impl BridgeHoldStack {
     }
 
     pub fn push(&mut self, slot: i32) {
-        self.holds.push(BridgeHold {
-            slot,
-            deferred: false,
-            subxid: 0,
-        });
+        self.holds.push(BridgeHold { slot, deferred: false, subxid: 0 });
     }
 
     pub fn defer(&mut self, slot: i32, subxid: u32) {
@@ -152,16 +134,8 @@ pub fn stored_share_ratio(ready: bool, covered_raw: u64, base_total_rows: u64) -
 
 /// Computes superseded COW `(header_blk, part_gen)` blocks in `old_spans` that are valid,
 /// not present in `new_blks`, and deduplicated (`sift_scope_am_release_superseded`).
-pub fn diff_superseded_cow_spans(
-    old_spans: &[(u32, u64)],
-    new_blks: &[u32],
-    invalid_blk: u32,
-) -> Vec<(u32, u64)> {
-    let keep: HashSet<u32> = new_blks
-        .iter()
-        .copied()
-        .filter(|&b| b != invalid_blk)
-        .collect();
+pub fn diff_superseded_cow_spans(old_spans: &[(u32, u64)], new_blks: &[u32], invalid_blk: u32) -> Vec<(u32, u64)> {
+    let keep: HashSet<u32> = new_blks.iter().copied().filter(|&b| b != invalid_blk).collect();
     let mut seen = HashSet::with_capacity(old_spans.len());
     let mut out = Vec::new();
     for &(blk, pgen) in old_spans {
@@ -188,10 +162,7 @@ impl<K: Eq, V: Copy, const N: usize> Default for RingMemo<K, V, N> {
 
 impl<K: Eq, V: Copy, const N: usize> RingMemo<K, V, N> {
     pub fn new() -> Self {
-        Self {
-            slots: (0..N).map(|_| None).collect(),
-            _next_slot: 0,
-        }
+        Self { slots: (0..N).map(|_| None).collect(), _next_slot: 0 }
     }
 
     pub fn find(&self, pred: impl Fn(&K) -> bool) -> Option<V> {
@@ -249,11 +220,7 @@ pub fn select_pair_btree(cands: &[PairBtreeCand], want_named: bool) -> PairBtree
 
     for c in cands {
         if c.named {
-            return if c.ok {
-                PairBtreeChoice::Selected(c.oid)
-            } else {
-                PairBtreeChoice::NamedNotValid
-            };
+            return if c.ok { PairBtreeChoice::Selected(c.oid) } else { PairBtreeChoice::NamedNotValid };
         }
         if !c.ok || want_named {
             continue;
@@ -272,11 +239,7 @@ pub fn select_pair_btree(cands: &[PairBtreeCand], want_named: bool) -> PairBtree
     }
     for m in 0..2 {
         if two_partial[m] {
-            return if m == 0 {
-                PairBtreeChoice::TwoPartialUnique
-            } else {
-                PairBtreeChoice::TwoPartialNonUnique
-            };
+            return if m == 0 { PairBtreeChoice::TwoPartialUnique } else { PairBtreeChoice::TwoPartialNonUnique };
         }
         if partial[m] != 0 {
             return PairBtreeChoice::Selected(partial[m]);
@@ -313,18 +276,8 @@ pub fn snapshot_fields_equal(
 
 /// Checks whether a parked journal result (`why`, `nraw`, `parked_cap`) answers a read with `cap`.
 #[inline]
-pub const fn delta_journal_answers(
-    why_ok: bool,
-    why_overflow: bool,
-    nraw: u32,
-    parked_cap: u32,
-    cap: u32,
-) -> bool {
-    if why_ok {
-        nraw <= cap
-    } else {
-        !why_overflow || cap <= parked_cap
-    }
+pub const fn delta_journal_answers(why_ok: bool, why_overflow: bool, nraw: u32, parked_cap: u32, cap: u32) -> bool {
+    if why_ok { nraw <= cap } else { !why_overflow || cap <= parked_cap }
 }
 
 /// Checks 3-hop `(rel, a, b)` pair uniqueness (`check_hops` in `col/scope/decl.c`).

@@ -3,20 +3,18 @@
 //! idle-tail relocation helpers, refresh resume cursor, and superseded retention.
 
 use sift_f2_derived::dir_codec::{
-    ComputeStepCapArgs, RawRootV3, check_dir_record, check_v3_branch, compute_step_cap,
-    compute_tree_shape_levels, dirty_range_bisect_mid, encode_v3_root, fence_compare,
-    is_budget_hit, range_count_dirty, range_has_dirty, summarize_v3_branch, v3_branch_bsearch,
-    v3_branch_reusable, validate_v3_root_fields, validate_v3_root_header, validate_v4_root,
-    wants_v4_dir,
+    ComputeStepCapArgs, RawRootV3, check_dir_record, check_v3_branch, compute_step_cap, compute_tree_shape_levels,
+    dirty_range_bisect_mid, encode_v3_root, fence_compare, is_budget_hit, range_count_dirty, range_has_dirty,
+    summarize_v3_branch, v3_branch_bsearch, v3_branch_reusable, validate_v3_root_fields, validate_v3_root_header,
+    validate_v4_root, wants_v4_dir,
 };
 use sift_f2_derived::record::{DerivedRecord, INVALID_BLOCK_NUMBER, PartDesc};
 use sift_f2_wire::caps::{
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE, SiftDerivedLinkMode, SiftDerivedState,
 };
 use sift_f2_wire::epoch_wire::{
-    DERIVED_ROOT_V3_DIAG_VERSION, DERIVED_ROOT_V3_HAS_DIAG, DERIVED_ROOT_V3_HAS_RESUME,
-    DERIVED_ROOT_V3_HAS_VALIDATED, DerivedBranchEntry, SiftConnStamp, SiftDerivedEpoch,
-    SiftDerivedResumeCursor, SiftDerivedWatermark,
+    DERIVED_ROOT_V3_DIAG_VERSION, DERIVED_ROOT_V3_HAS_DIAG, DERIVED_ROOT_V3_HAS_RESUME, DERIVED_ROOT_V3_HAS_VALIDATED,
+    DerivedBranchEntry, SiftConnStamp, SiftDerivedEpoch, SiftDerivedResumeCursor, SiftDerivedWatermark,
 };
 
 #[test]
@@ -124,23 +122,10 @@ fn tree_shape_v3_v4_root_and_branch_validation() {
     assert_eq!(npages, 14);
     assert!(compute_tree_shape_levels(0, 4, 10).is_err());
 
-    let wm = SiftDerivedWatermark {
-        version: 42,
-        head: INVALID_BLOCK_NUMBER,
-        count: 5,
-    };
+    let wm = SiftDerivedWatermark { version: 42, head: INVALID_BLOCK_NUMBER, count: 5 };
     let res = SiftDerivedResumeCursor::default();
-    let stamps = [
-        SiftConnStamp {
-            lineage: 7,
-            xmin: 100,
-            reserved: 2,
-        },
-        SiftConnStamp::default(),
-    ];
-    let enc = encode_v3_root(
-        &wm, &res, true, &stamps, true, 9, 123, true, 4096, 1, 3, true,
-    );
+    let stamps = [SiftConnStamp { lineage: 7, xmin: 100, reserved: 2 }, SiftConnStamp::default()];
+    let enc = encode_v3_root(&wm, &res, true, &stamps, true, 9, 123, true, 4096, 1, 3, true);
     assert!(
         validate_v3_root_header(
             SiftDerivedLinkMode::GranuleLinks as u8,
@@ -170,11 +155,7 @@ fn tree_shape_v3_v4_root_and_branch_validation() {
     assert!(validate_v3_root_fields(&bad_resume, SiftDerivedState::Ready as u8, 42, 5).is_err());
 
     // V4 EpochTree validation.
-    let wm_out = SiftDerivedWatermark {
-        version: 10,
-        head: 55,
-        count: 300,
-    };
+    let wm_out = SiftDerivedWatermark { version: 10, head: 55, count: 300 };
     assert!(
         validate_v4_root(
             SiftDerivedLinkMode::GranuleLinks as u8,
@@ -206,24 +187,9 @@ fn tree_shape_v3_v4_root_and_branch_validation() {
 
     // Branch validation, summary, reuse, and bsearch.
     let branches = [
-        DerivedBranchEntry {
-            max_src_gen: 10,
-            max_subkey: 3,
-            child_blk: 5,
-            subtree_records: 4,
-        },
-        DerivedBranchEntry {
-            max_src_gen: 10,
-            max_subkey: 7,
-            child_blk: 6,
-            subtree_records: 4,
-        },
-        DerivedBranchEntry {
-            max_src_gen: 20,
-            max_subkey: 1,
-            child_blk: 9,
-            subtree_records: 2,
-        },
+        DerivedBranchEntry { max_src_gen: 10, max_subkey: 3, child_blk: 5, subtree_records: 4 },
+        DerivedBranchEntry { max_src_gen: 10, max_subkey: 7, child_blk: 6, subtree_records: 4 },
+        DerivedBranchEntry { max_src_gen: 20, max_subkey: 1, child_blk: 9, subtree_records: 2 },
     ];
     assert!(check_v3_branch(&branches, true, 10).is_ok());
     assert!(check_v3_branch(&branches, true, 9).is_err());
@@ -240,38 +206,8 @@ fn tree_shape_v3_v4_root_and_branch_validation() {
 
     let pages = [5, 6, 9, 100];
     let old_blocks = [5, 6, 9, 88];
-    assert!(v3_branch_reusable(
-        3,
-        3,
-        0,
-        true,
-        3,
-        3,
-        1,
-        3,
-        0,
-        &pages,
-        &old_blocks,
-        1,
-        0,
-        3
-    ));
-    assert!(!v3_branch_reusable(
-        3,
-        3,
-        0,
-        true,
-        3,
-        3,
-        1,
-        3,
-        0,
-        &[5, 7, 9, 100],
-        &old_blocks,
-        1,
-        0,
-        3
-    ));
+    assert!(v3_branch_reusable(3, 3, 0, true, 3, 3, 1, 3, 0, &pages, &old_blocks, 1, 0, 3));
+    assert!(!v3_branch_reusable(3, 3, 0, true, 3, 3, 1, 3, 0, &[5, 7, 9, 100], &old_blocks, 1, 0, 3));
 }
 
 #[test]
@@ -279,11 +215,7 @@ fn dir_record_and_fence_validation() {
     let mut r0 = DerivedRecord::default();
     r0.link.src_gen = 100;
     r0.link.derived_gen = 200;
-    r0.part = PartDesc {
-        part_gen: 200,
-        ngranules: 4,
-        ..PartDesc::default()
-    };
+    r0.part = PartDesc { part_gen: 200, ngranules: 4, ..PartDesc::default() };
     r0.granule = 0;
 
     let mut r1 = r0;
@@ -299,26 +231,12 @@ fn dir_record_and_fence_validation() {
     // Reject non-contiguous granule without continuation.
     let mut r_gap = r1;
     r_gap.granule = 5;
-    assert!(!check_dir_record(
-        mode,
-        &r_gap,
-        Some(&r0),
-        true,
-        true,
-        false
-    ));
+    assert!(!check_dir_record(mode, &r_gap, Some(&r0), true, true, false));
     assert!(check_dir_record(mode, &r_gap, Some(&r0), true, true, true));
     // Reject single-granule payload with ngranules != 1.
     let mut r_bad_single = r0;
     r_bad_single.link.flags = SIFT_DERIVED_GRANULE_PAYLOAD;
-    assert!(!check_dir_record(
-        mode,
-        &r_bad_single,
-        None,
-        true,
-        true,
-        false
-    ));
+    assert!(!check_dir_record(mode, &r_bad_single, None, true, true, false));
 
     assert_eq!(fence_compare(10, 2, 20, 5, 9, 0), -1);
     assert_eq!(fence_compare(10, 2, 20, 5, 10, 1), -1);
@@ -332,8 +250,7 @@ fn ledger_ops_compat_flags_and_epoch_leaf_codec() {
     use sift_f2_derived::ledger_ops::{
         ComputeLedgerPublishMetaArgs, SIFT_F23_DERIVED_DIR_V3, SIFT_F25_DERIVED_EPOCH_TREE,
         SIFT_ROCOMPAT_PREAGG_EXTREMA, compute_ledger_publish_meta, count_reusable_epoch_pages,
-        decode_epoch_leaf_payload, encode_epoch_leaf_payload, merge_settled_epochs,
-        plan_epoch_tree_layout,
+        decode_epoch_leaf_payload, encode_epoch_leaf_payload, merge_settled_epochs, plan_epoch_tree_layout,
     };
     use sift_f2_derived::v4::Lz4Codec;
     use sift_host::SiftError;
@@ -381,20 +298,8 @@ fn ledger_ops_compat_flags_and_epoch_leaf_codec() {
     assert_eq!(meta.format_minor, 5);
 
     let eps = vec![
-        SiftDerivedEpoch {
-            src_gen: 1,
-            dv_gen: 10,
-            ndead: 0,
-            part_id: 1,
-            settled: 1,
-        },
-        SiftDerivedEpoch {
-            src_gen: 2,
-            dv_gen: 20,
-            ndead: 3,
-            part_id: 2,
-            settled: 0,
-        },
+        SiftDerivedEpoch { src_gen: 1, dv_gen: 10, ndead: 0, part_id: 1, settled: 1 },
+        SiftDerivedEpoch { src_gen: 2, dv_gen: 20, ndead: 3, part_id: 2, settled: 0 },
     ];
     let mut raw = Vec::new();
     for e in &eps {
@@ -405,11 +310,9 @@ fn ledger_ops_compat_flags_and_epoch_leaf_codec() {
         raw.extend_from_slice(&e.settled.to_le_bytes());
     }
     let mut dst = vec![0u8; 4096];
-    let (nbytes, flags) =
-        encode_epoch_leaf_payload(&CopyCodec, &raw, eps.len(), false, &mut dst).unwrap();
+    let (nbytes, flags) = encode_epoch_leaf_payload(&CopyCodec, &raw, eps.len(), false, &mut dst).unwrap();
     assert_eq!(flags, 0);
-    let (dec_raw, last) =
-        decode_epoch_leaf_payload(&CopyCodec, &dst[..nbytes], eps.len(), false, None).unwrap();
+    let (dec_raw, last) = decode_epoch_leaf_payload(&CopyCodec, &dst[..nbytes], eps.len(), false, None).unwrap();
     assert_eq!(dec_raw, raw);
     assert_eq!(last, eps[1]);
 

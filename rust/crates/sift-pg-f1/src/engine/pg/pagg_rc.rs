@@ -2,9 +2,7 @@ use crate::abi::pg_req::F1A_TAG_CONST as TAG_CONST;
 use crate::abi::pg_req::F1A_TAG_OPER_EXPR as TAG_OPER_EXPR;
 use crate::abi::pg_req::F1A_TAG_RELABEL as TAG_RELABEL;
 use crate::abi::pg_req::F1A_TAG_VAR as TAG_VAR;
-use crate::abi::pg_req::{
-    ParallelBuild, ParallelJson, ParallelPlanner, ParallelWorker, RootDescriptor, RootOptions,
-};
+use crate::abi::pg_req::{ParallelBuild, ParallelJson, ParallelPlanner, ParallelWorker, RootDescriptor, RootOptions};
 use crate::abi::ws::SiftSrcUnitC;
 use crate::amscan::pg::status_from_res;
 use crate::core::store_card::SiftSrcLayoutC;
@@ -15,8 +13,7 @@ use crate::engine::pg::preagg_pred::{count_only_reader_impl, heap_att_leaf_impl}
 use crate::engine::preagg_eval::sift_rs_eng_range_narrow_int;
 use crate::engine::preagg_orch::AggAccC;
 use crate::engine::{
-    BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, SCL_SCALAR, SCV_CODE, SCV_I32,
-    SCV_I64,
+    BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, SCL_SCALAR, SCV_CODE, SCV_I32, SCV_I64,
 };
 use crate::host::sift_col_key_numeric;
 use crate::leaf::pg;
@@ -27,8 +24,8 @@ use crate::table::col::ktab::sift_ktab_spec;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLS_F4, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4,
-    SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_NUMERIC,
+    SIFT_COLS_F4, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2,
+    SIFT_COLT_INT4, SIFT_COLT_NUMERIC,
 };
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -70,34 +67,18 @@ pub(crate) unsafe fn sift_cpg_pagg_index_info(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_cpg_pagg_attname(
-    desc: *mut sift_abi::PgTupleDesc,
-    attno: i16,
-) -> *const c_char {
+pub(crate) unsafe fn sift_cpg_pagg_attname(desc: *mut sift_abi::PgTupleDesc, attno: i16) -> *const c_char {
     let mut r = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: desc);
     unsafe {
         let _ = r.try_call();
     };
     r.p1.cast()
 }
-unsafe fn key_text_impl(
-    index: *mut HostRel,
-    def: &SiftColDef,
-    key: i64,
-) -> Result<usize, SiftError> {
+unsafe fn key_text_impl(index: *mut HostRel, def: &SiftColDef, key: i64) -> Result<usize, SiftError> {
     unsafe {
         if def.lane > 0 || def.lanes > 1 {
             let s = cstr_of(&format!("{key}"));
-            let rt = pg::f4_datum(
-                0,
-                false,
-                0.0,
-                true,
-                s.as_ptr().cast(),
-                s.as_bytes().len() as u32,
-                false,
-                0,
-            )?;
+            let rt = pg::f4_datum(0, false, 0.0, true, s.as_ptr().cast(), s.as_bytes().len() as u32, false, 0)?;
             return Ok(rt as usize);
         }
         let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(def.attno), p0: index).try_run()?;
@@ -136,9 +117,7 @@ unsafe fn key_text_impl(
             SIFT_COLT_FLOAT8 => sift_codec::f8_from_key(key).to_bits(),
             _ => key as u64,
         };
-        let ro =
-            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 3, u32s_0: typid, u64s_0: d, b0: true)
-                .try_run()?;
+        let ro = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 3, u32s_0: typid, u64s_0: d, b0: true).try_run()?;
         Ok(ro.u64s_1 as usize)
     }
 }
@@ -160,16 +139,9 @@ unsafe fn pagg_key_text_cb(
         )
     }
 }
-unsafe fn pagg_w128_num_cb(
-    lo: u64,
-    hi: i64,
-    scale: c_int,
-    out: *mut usize,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn pagg_w128_num_cb(lo: u64, hi: i64, scale: c_int, out: *mut usize, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let mut r =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 4, u64s_0: lo, i64s_0: hi, i32s_2: scale);
+        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 4, u64s_0: lo, i64s_0: hi, i32s_2: scale);
         let res = r.try_call();
         if res.is_ok() {
             *out = r.u64s_0 as usize;
@@ -177,10 +149,7 @@ unsafe fn pagg_w128_num_cb(
         status_from_res(res, eb)
     }
 }
-static PAGG_SQL_CBS: PaggSqlCbs = PaggSqlCbs {
-    key_text: pagg_key_text_cb,
-    w128_numeric: pagg_w128_num_cb,
-};
+static PAGG_SQL_CBS: PaggSqlCbs = PaggSqlCbs { key_text: pagg_key_text_cb, w128_numeric: pagg_w128_num_cb };
 unsafe fn check_arg_required(
     fcinfo: *mut sift_abi::HostCallInfo,
     argno: c_int,
@@ -200,9 +169,7 @@ unsafe fn check_arg_required(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> usize {
+pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_global::result(|| {
             check_arg_required(fcinfo, 0, "sift.col_unit_agg", "index")?;
@@ -213,9 +180,7 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(
     0
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> usize {
+pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_global::result(|| {
             check_arg_required(fcinfo, 0, "sift.col_unit_hist", "index")?;
@@ -251,7 +216,8 @@ pub(crate) unsafe fn rc_offer_impl(
 ) -> Result<bool, SiftError> {
     let (c, u) = unsafe { (&mut *arg.cast::<RangeCount>(), &*unit) };
     let seg: *const sift_pg_col::host::types::SiftColSegmentC = if u.nsu == 0 {
-        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut());
+        let mut r =
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut());
         unsafe { r.try_call()? };
         r.p3.cast()
     } else {
@@ -266,20 +232,14 @@ pub(crate) unsafe fn rc_offer_impl(
         };
         Ok(r.b0)
     };
-    let pos = if !seg.is_null() {
-        c.segs.iter().position(|it| it.seg == seg.cast())
-    } else {
-        None
-    };
+    let pos = if !seg.is_null() { c.segs.iter().position(|it| it.seg == seg.cast()) } else { None };
     if seg.is_null() {
         return next_call(c);
     }
     let idx = if let Some(p) = pos {
         p
     } else {
-        let rtk = unsafe {
-            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 0, p0: c.group).try_run()?
-        };
+        let rtk = unsafe { pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 0, p0: c.group).try_run()? };
         if !rtk.b0 {
             return next_call(c);
         }
@@ -291,11 +251,7 @@ pub(crate) unsafe fn rc_offer_impl(
         let counted = rrc.b0;
         let rows = rrc.u64s_0;
         let read = rrc.p5;
-        c.segs.push(SegCount {
-            seg: seg.cast(),
-            counted,
-            read: read.cast(),
-        });
+        c.segs.push(SegCount { seg: seg.cast(), counted, read: read.cast() });
         if counted {
             let mut acc = AggAccC::default();
             acc.n = rows as i64;
@@ -373,11 +329,7 @@ unsafe fn rc_bind(
             return Ok(false);
         }
         let l = &*lp;
-        let type_ok = if c.range.is_str {
-            l.vtype == SCV_CODE
-        } else {
-            l.vtype == SCV_I32 || l.vtype == SCV_I64
-        };
+        let type_ok = if c.range.is_str { l.vtype == SCV_CODE } else { l.vtype == SCV_I32 || l.vtype == SCV_I64 };
         if l.kind != SCL_SCALAR
             || l.parent >= 0
             || !l.path.is_null()
@@ -401,8 +353,7 @@ unsafe fn rc_bind(
         }
         if c.range.is_str {
             let collid = rni.2;
-            if rki.1 != TEXTOID || collid == 0 || (c.range.collid != 0 && c.range.collid != collid)
-            {
+            if rki.1 != TEXTOID || collid == 0 || (c.range.collid != 0 && c.range.collid != collid) {
                 return Ok(false);
             }
             if !rni.5 {
@@ -470,15 +421,12 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     if rd.is_null() {
         return Ok(());
     }
-    let rcaps = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut()).try_run()?
-    };
+    let rcaps = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut()).try_run()? };
     if !rcaps.b3 {
         return Ok(());
     }
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-    let mut rlay =
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
+    let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
     let lay_res = unsafe { rlay.try_call() };
     let spec = unsafe { &*a.spec.cast::<crate::abi::src::SiftAggSpecC>() };
     let vqual = spec.vqual;
@@ -486,10 +434,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     let n1 = unsafe { list_len(vqual.cast()) };
     let n2 = unsafe { list_len(quals) };
     let mut rc = Box::new(RangeCount {
-        sink: SiftF1UnitSinkC {
-            offer: None,
-            arg: ptr::null_mut(),
-        },
+        sink: SiftF1UnitSinkC { offer: None, arg: ptr::null_mut() },
         next: vnext.cast(),
         group: a.group,
         stats: a.stats,
@@ -530,10 +475,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
         unsafe {
             let (raw, _) = crate::pg::mcxt::pg_own_box(cx, *rc)?;
             let _ = cb_tbl;
-            (*raw).sink = SiftF1UnitSinkC {
-                offer: Some(rc_offer_c_tramp),
-                arg: raw.cast(),
-            };
+            (*raw).sink = SiftF1UnitSinkC { offer: Some(rc_offer_c_tramp), arg: raw.cast() };
             *out_sink = ptr::addr_of_mut!((*raw).sink).cast();
         }
     }

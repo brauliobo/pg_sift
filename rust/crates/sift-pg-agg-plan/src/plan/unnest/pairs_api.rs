@@ -52,10 +52,7 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
         let dst = crate::guard::opt_slice_mut::<CSiftStrView>(out_data.cast(), n as usize);
         let valid = crate::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS);
         valid.fill(0);
-        for (i, &r) in sift_pg_base::guard::opt_slice(idx, n as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &r) in sift_pg_base::guard::opt_slice(idx, n as usize).iter().enumerate() {
             let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
             if ok {
                 let bytes = gd.value(codes[r as usize]);
@@ -91,10 +88,7 @@ pub unsafe fn sift_rs_un_emit_row_numbers(
 ) {
     unsafe {
         let rows = crate::guard::opt_slice_mut::<i64>(out_data.cast(), m as usize);
-        for (row, &idx) in rows
-            .iter_mut()
-            .zip(crate::guard::opt_slice(pidx, m as usize))
-        {
+        for (row, &idx) in rows.iter_mut().zip(crate::guard::opt_slice(pidx, m as usize)) {
             *row = i64::from(idx);
         }
         sift_pg_base::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS).fill(u64::MAX);

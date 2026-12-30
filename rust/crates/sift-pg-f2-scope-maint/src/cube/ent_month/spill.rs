@@ -16,36 +16,23 @@ pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
         crate::f2::cube::permute_fixed_records(a.slots.cast::<u8>(), n, ssz, &order);
     }
 }
-unsafe fn em_fill_slots(
-    a: &mut SiftEntityMonthAccC,
-    w: &mut EmRunWriter,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn em_fill_slots(a: &mut SiftEntityMonthAccC, w: &mut EmRunWriter) -> Result<(), sift_host::SiftError> {
     unsafe {
         a.last_valid = false;
         sort_slots_by_key(a);
-        let mut leaf = [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
-            SIFT_SCOPE_MEAS_CAP as usize];
+        let mut leaf =
+            [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
         for i in 0..a.n {
             if (i & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
                 sift_pg_base::pg::check_interrupts()?;
             }
             let slot = em_slot_at(a, i);
             let mut cube = SiftScopeCubeAccC::default();
-            em_slot_to_cube(
-                a,
-                slot,
-                &raw mut cube,
-                leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
-            )?;
+            em_slot_to_cube(a, slot, &raw mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
             let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
             let (key, dm_ref) = {
                 let hdr = &*slot.cast::<EmSlotHdrC>();
-                sift_em_dm_from_slot(
-                    &*hdr,
-                    em_slot_dmasks(a, slot),
-                    u32::from(a.shape.nmeas),
-                    &raw mut dm,
-                );
+                sift_em_dm_from_slot(&*hdr, em_slot_dmasks(a, slot), u32::from(a.shape.nmeas), &raw mut dm);
                 (hdr.k, &dm)
             };
             w.put(&key, &cube, dm_ref)?;
@@ -81,12 +68,7 @@ impl EmCursor {
                 meas_day_mask: [0; SIFT_SCOPE_MEAS_CAP as usize],
             },
             leaf: ptr::null_mut(),
-            in_f: EmFrameInC {
-                buf: ptr::null_mut(),
-                pos: 0,
-                len: 0,
-                cap: 0,
-            },
+            in_f: EmFrameInC { buf: ptr::null_mut(), pos: 0, len: 0, cap: 0 },
             valid: false,
         }
     }
@@ -96,12 +78,7 @@ impl EmCursor {
         }
         if !self.in_f.buf.is_null() {
             unsafe { pfree(self.in_f.buf) };
-            self.in_f = EmFrameInC {
-                buf: ptr::null_mut(),
-                pos: 0,
-                len: 0,
-                cap: 0,
-            };
+            self.in_f = EmFrameInC { buf: ptr::null_mut(), pos: 0, len: 0, cap: 0 };
         }
     }
     unsafe fn next(&mut self) -> Result<(), sift_host::SiftError> {
@@ -144,30 +121,18 @@ impl EmCursor {
             let meta = c.get_var();
             self.k.is_excl = (meta & 1) as u8;
             self.k.part_id = if (meta & 2) != 0 { c.get_var() } else { 0 };
-            let dmlen = if (meta & 4) != 0 {
-                c.get_var() as u16
-            } else {
-                0
-            };
+            let dmlen = if (meta & 4) != 0 { c.get_var() as u16 } else { 0 };
             let dm_wide = (meta & 8) != 0;
             if c.bad {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "entity_month: truncated spill record",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: truncated spill record"));
             }
             self.in_f.pos = ((c.p as usize) - (self.in_f.buf as usize)) as u32;
             let clen = (meta >> 4) as u32;
             if !self.acc.is_null() && (&*self.acc).drop_part_id {
                 self.k.part_id = 0;
             }
-            if u64::from(self.in_f.pos) + u64::from(clen) + u64::from(dmlen)
-                > u64::from(self.in_f.len)
-            {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "entity_month: truncated spill cube",
-                ));
+            if u64::from(self.in_f.pos) + u64::from(clen) + u64::from(dmlen) > u64::from(self.in_f.len) {
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: truncated spill cube"));
             }
             let mut ok = false;
             sift_rs_f2a_scube_read_bytes(
@@ -179,10 +144,7 @@ impl EmCursor {
                 &mut ok,
             )?;
             if !ok {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "entity_month: damaged spill cube",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged spill cube"));
             }
             self.in_f.pos += clen;
             if dmlen > 0 {
@@ -194,10 +156,7 @@ impl EmCursor {
                 );
                 if !dok {
                     sift_scube_free(self.cube.as_mut_ptr());
-                    return Err(crate::err_of(
-                        SiftStatus::ErrInvariant,
-                        "entity_month: damaged spill day mask",
-                    ));
+                    return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged spill day mask"));
                 }
                 self.in_f.pos += u32::from(dmlen);
             } else {
@@ -266,8 +225,7 @@ pub(super) unsafe fn em_merge(
         let mut cur: Vec<EmCursor> = (0..nc).map(|_| EmCursor::new(a)).collect();
         let mut heap: Vec<usize> = Vec::with_capacity(nc);
         let mut mem_leaf =
-            [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
-                SIFT_SCOPE_MEAS_CAP as usize];
+            [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
         if has_mem {
             ar.last_valid = false;
             sort_slots_by_key(ar);
@@ -275,15 +233,8 @@ pub(super) unsafe fn em_merge(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for r in 0..nruns {
             let run = &mut ar.runs[(first as usize) + r];
-            if crate::call_host_ptr(|err| {
-                sift_host_buffile_seek(run.f.cast::<HostBufFile>(), 0, 0, 0, err)
-            })
-            .is_err()
-            {
-                status = Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "entity_month: rewind failed",
-                ));
+            if crate::call_host_ptr(|err| sift_host_buffile_seek(run.f.cast::<HostBufFile>(), 0, 0, 0, err)).is_err() {
+                status = Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: rewind failed"));
                 break;
             }
             cur[r].run_f = &mut run.f;
@@ -299,11 +250,8 @@ pub(super) unsafe fn em_merge(
         if status.is_ok() && has_mem {
             let mr = nruns;
             cur[mr].rem = u64::from(ar.n);
-            cur[mr].leaf = if ar.shape.nmeas > 0 {
-                mem_leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>()
-            } else {
-                ptr::null_mut()
-            };
+            cur[mr].leaf =
+                if ar.shape.nmeas > 0 { mem_leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>() } else { ptr::null_mut() };
             status = cur[mr].next();
             if status.is_ok() && cur[mr].valid {
                 em_heap_push(&mut heap, mr, &cur);
@@ -364,8 +312,7 @@ pub(super) unsafe fn em_merge(
                             }
                             ok = false;
                         } else {
-                            status =
-                                sift_rs_f2a_em_out_emit_cube(*eo, &best, &raw const acc, &dm_acc);
+                            status = sift_rs_f2a_em_out_emit_cube(*eo, &best, &raw const acc, &dm_acc);
                         }
                     }
                 }
@@ -382,10 +329,7 @@ pub(super) unsafe fn em_merge(
         status
     }
 }
-pub(super) unsafe fn em_write_run(
-    a: *mut SiftEntityMonthAccC,
-    first: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn em_write_run(a: *mut SiftEntityMonthAccC, first: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         let mut w = EmRunWriter::begin(ar.frame_blk)?;
@@ -407,10 +351,7 @@ pub(super) unsafe fn em_write_run(
         if (first as usize) >= EM_MAX_RUNS {
             sift_f2a_buffile_close_slot(&mut w.run.f);
             w.cleanup_buffers();
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "entity_month: run table full",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: run table full"));
         }
         ar.runs[first as usize] = w.run;
         ar.nruns = first + 1;
@@ -419,9 +360,7 @@ pub(super) unsafe fn em_write_run(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_spill(
-    a: *mut SiftEntityMonthAccC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_spill(a: *mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = {
             sift_f2a_phase_visit_em(1);
@@ -452,11 +391,7 @@ pub unsafe fn sift_rs_f2a_em_spill(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
         ar.spills += 1;
         let (mut count, fan) = (ar.spills, u64::from(ar.fan_in));
-        let first = if (count % fan) == 0 {
-            ar.nruns - (ar.fan_in - 1)
-        } else {
-            ar.nruns
-        };
+        let first = if (count % fan) == 0 { ar.nruns - (ar.fan_in - 1) } else { ar.nruns };
         let mut status = em_write_run(a, first);
         if status.is_ok() {
             em_release_dims(ar, false);

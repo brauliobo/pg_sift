@@ -73,7 +73,5 @@ impl MapRows<'_> {
 
 /// The code of `name` in a dictionary whose string `c` is `bytes[off[c] .. off[c + 1]]`.
 pub fn dict_code(off: &[u32], bytes: &[u8], name: &[u8]) -> Option<u32> {
-    off.windows(2)
-        .position(|win| bytes.get(win[0] as usize..win[1] as usize) == Some(name))
-        .map(|code| code as u32)
+    off.windows(2).position(|win| bytes.get(win[0] as usize..win[1] as usize) == Some(name)).map(|code| code as u32)
 }

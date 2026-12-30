@@ -3,10 +3,9 @@ use crate::common::{call_eb, host_alloc_in, result_to_status, sift_host_pg_mcxt_
 use crate::consts::{SCANKEY_SIZE, SIFT_GVIS_HEAP};
 use crate::leaf::pg::{
     sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink,
-    sift_f2as_pg_cdi_map_patch, sift_f2as_pg_err_raise, sift_f2as_pg_lazy_gran_load,
-    sift_f2as_pg_part_dict_load, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc,
-    sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty, sift_f2as_pg_scan_collect,
-    sift_f2as_pg_scan_count, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx,
+    sift_f2as_pg_cdi_map_patch, sift_f2as_pg_err_raise, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_part_dict_load,
+    sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty,
+    sift_f2as_pg_scan_collect, sift_f2as_pg_scan_count, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx,
     sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add, sift_f2as_pg_tuplesort_get_tid,
     sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec,
 };
@@ -147,15 +146,8 @@ pub(crate) unsafe fn scan_amrescan_impl(
             let state = &mut *s.cast::<ScanState>();
             let cx = state.cx;
             sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
-            let (hdr, itupdesc, want, project, ord_off, rescans, rescan) = (
-                state.hdr,
-                state.itupdesc,
-                state.want,
-                state.project,
-                state.ord_off,
-                state.rescans,
-                state.rescan,
-            );
+            let (hdr, itupdesc, want, project, ord_off, rescans, rescan) =
+                (state.hdr, state.itupdesc, state.want, state.project, state.ord_off, state.rescans, state.rescan);
             sift_pg_base::guard::opt_slice_mut(s.cast::<u8>(), F2_SCAN_SIZE).fill(0);
             state.hdr = hdr;
             state.cx = cx;
@@ -198,8 +190,7 @@ pub(crate) unsafe fn scan_sink_run_impl(
                         ptr::null_mut(),
                         0,
                         c"a qual of the aggregate cannot be decided on the stored values".as_ptr(),
-                        c"Run the statement with sift.enable_agg = off: the heap decides such a qual."
-                            .as_ptr(),
+                        c"Run the statement with sift.enable_agg = off: the heap decides such a qual.".as_ptr(),
                         eb,
                     );
                 });
@@ -210,10 +201,7 @@ pub(crate) unsafe fn scan_sink_run_impl(
         let _ = result_to_status(err, res);
     }
 }
-unsafe fn scan_collected(
-    scan: *mut HostF2Scan,
-    tbm: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+unsafe fn scan_collected(scan: *mut HostF2Scan, tbm: *mut c_void) -> Result<*mut c_void, SiftError> {
     unsafe {
         let s = (&*scan.cast::<IndexScanPrefix>()).opaque;
         let state = &mut *s.cast::<ScanState>();
@@ -245,11 +233,7 @@ unsafe fn scan_collected(
         res.map(|()| s)
     }
 }
-pub(crate) unsafe fn scan_amgetbitmap_impl(
-    scan: *mut HostF2Scan,
-    tbm: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> i64 {
+pub(crate) unsafe fn scan_amgetbitmap_impl(scan: *mut HostF2Scan, tbm: *mut c_void, err: &mut SiftErrBuf) -> i64 {
     unsafe {
         match scan_collected(scan, tbm) {
             Ok(s) => (&*s.cast::<ScanState>()).ntids,
@@ -260,11 +244,7 @@ pub(crate) unsafe fn scan_amgetbitmap_impl(
         }
     }
 }
-pub(crate) unsafe fn scan_amgettuple_impl(
-    scan: *mut HostF2Scan,
-    dir: c_int,
-    err: *mut SiftErrBuf,
-) -> bool {
+pub(crate) unsafe fn scan_amgettuple_impl(scan: *mut HostF2Scan, dir: c_int, err: *mut SiftErrBuf) -> bool {
     unsafe {
         let res = (|| -> Result<bool, SiftError> {
             let s = scan_collected(scan, ptr::null_mut())?;
@@ -273,9 +253,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(
             let got = if !state.stream.is_null() {
                 sift_f2_stream_next(s.cast(), dir, &mut t)
             } else if !state.sort.is_null() && dir != 0 {
-                call_eb(|eb| {
-                    sift_f2as_pg_tuplesort_get_tid(state.sort, state.get, dir > 0, &mut t, &mut *eb)
-                })?
+                call_eb(|eb| sift_f2as_pg_tuplesort_get_tid(state.sort, state.get, dir > 0, &mut t, &mut *eb))?
             } else {
                 false
             };
@@ -338,11 +316,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
             .zip(opt_slice_mut(offer_zones, npu))
             .zip(opt_slice_mut(offer_exc, npu))
         {
-            *oz = if !zk.is_null() {
-                zk.add((g - g0) as usize)
-            } else {
-                ptr::null()
-            };
+            *oz = if !zk.is_null() { zk.add((g - g0) as usize) } else { ptr::null() };
             *oe = nexc > 0 && sift_f2_exc_has(exc, nexc, g, pr.col);
         }
         let pin_ref = &*pin.cast::<CSiftF2PartPin>();
@@ -362,19 +336,15 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
             zones: offer_zones,
             exceptions: offer_exc,
             pend_hit,
-            patch: sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_granule(
-                part_preds.cd_map.cast(),
-                g,
-            )
-            .cast(),
+            patch: sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_granule(part_preds.cd_map.cast(), g)
+                .cast(),
             patch_attno: ptr::null(),
             px,
             vis: SIFT_GVIS_HEAP as u32,
             phys: ptr::null(),
             rows_pass: false,
         };
-        let _mcxt = (!state.caller_cx.is_null())
-            .then(|| sift_pg_base::pg::PgMcxtGuard::switch(state.caller_cx));
+        let _mcxt = (!state.caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(state.caller_cx));
         sift_f2as_pg_call_gran_sink(state.gran_sink, state.gran_arg, &offer, err)
     }
 }
@@ -400,12 +370,7 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
             return false;
         }
         if let Some(part_preds) = pp.cast::<CPartPreds>().as_ref() {
-            let (exc, nexc, patch, npatch) = (
-                part_preds.exc,
-                part_preds.nexc,
-                part_preds.patch,
-                part_preds.npatch,
-            );
+            let (exc, nexc, patch, npatch) = (part_preds.exc, part_preds.nexc, part_preds.patch, part_preds.npatch);
             if (nexc > 0 && sift_f2_exc_has(exc, nexc, g, leaf))
                 || (npatch > 0 && sift_f2_exc_has(patch, npatch, g, leaf))
             {
@@ -419,9 +384,7 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
             return false;
         }
         let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * zsz;
-        let ok = call_eb(|eb| {
-            sift_f2e_pg_part_read_sec(rel, part.cast(), zs.cast(), off, zsz, zone_out.cast(), eb)
-        });
+        let ok = call_eb(|eb| sift_f2e_pg_part_read_sec(rel, part.cast(), zs.cast(), off, zsz, zone_out.cast(), eb));
         match ok {
             Ok(true) => {
                 *nrows_out = nrows;
@@ -472,10 +435,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
         let res = (|| -> Result<(), SiftError> {
             let load = &*ctx.cast::<F2DeferredLoadCtx>();
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(load.gcx);
-            let is_loaded = opt_slice((&*load.lg).loaded, (leaf + 2) as usize)
-                .last()
-                .copied()
-                .unwrap_or(false);
+            let is_loaded = opt_slice((&*load.lg).loaded, (leaf + 2) as usize).last().copied().unwrap_or(false);
             if !is_loaded {
                 let ch = leaf + 1;
                 call_eb(|eb| sift_f2as_pg_lazy_gran_load(load.rel, load.lg, &ch, 1, eb))?;
@@ -488,15 +448,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
                 if let Some(view) = opt_slice_mut(load.views, schema.ncols.max(0) as usize).get_mut(lfu)
                     && view.isnull.is_null()
                 {
-                    *view = sift_f2_decode_view(
-                        col.cast(),
-                        load.v,
-                        leaf,
-                        load.n,
-                        false,
-                        ptr::null(),
-                        0,
-                    );
+                    *view = sift_f2_decode_view(col.cast(), load.v, leaf, load.n, false, ptr::null(), 0);
                 }
                 call_eb(|eb| {
                     sift_f2as_pg_cdi_map_patch(
@@ -510,14 +462,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
                     );
                 })?;
             } else {
-                sift_f2_decode_elem_view(
-                    col.cast(),
-                    load.v,
-                    leaf,
-                    elems,
-                    nelems,
-                    load.views.add(lfu),
-                );
+                sift_f2_decode_elem_view(col.cast(), load.v, leaf, elems, nelems, load.views.add(lfu));
             }
             Ok(())
         })();
@@ -547,8 +492,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
             let f2_part_pin = pin.cast::<CSiftF2PartPin>();
             let part_preds = &*pp.cast::<CPartPreds>();
             let state = &mut *s.cast::<ScanState>();
-            let window =
-                &mut *w.cast::<sift_pg_f2_storage::storage::build::scan::types::CGranuleWindow>();
+            let window = &mut *w.cast::<sift_pg_f2_storage::storage::build::scan::types::CGranuleWindow>();
             let (w_base, wn) = (window.base, window.end - window.base);
             let skipped = &mut window.skipped[..wn as usize];
             let (decided, npreds) = (window.decided, state.npred);
@@ -561,16 +505,10 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 }
                 let g = w_base + iu as u32;
                 if !bound_zones.is_null() {
-                    let sl = opt_slice(state.sink_leaves, (state.bound_sink_leaf as usize) + 1)
-                        .last()
-                        .copied()
-                        .unwrap_or(0);
+                    let sl =
+                        opt_slice(state.sink_leaves, (state.bound_sink_leaf as usize) + 1).last().copied().unwrap_or(0);
                     let he = sift_f2_exc_has(exc, nexc, g, sl);
-                    if sift_f2as_pg_zone_bound_excludes(
-                        state.bound.cast(),
-                        bound_zones.add(g as usize),
-                        he,
-                    ) {
+                    if sift_f2as_pg_zone_bound_excludes(state.bound.cast(), bound_zones.add(g as usize), he) {
                         sift_f2as_pg_stat_add(0, 1);
                         if let Some(grans) = state.grans.as_mut() {
                             grans.pruned_zone += 1;
@@ -585,18 +523,9 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 let mut has_mask = false;
                 if !state.row_mask.is_null() {
                     let pgen = (&*state.part).part_gen;
-                    let nrows = opt_slice(gdir, (g as usize) + 1)
-                        .last()
-                        .map_or(0, |d| c_int::from(d.nrows));
+                    let nrows = opt_slice(gdir, (g as usize) + 1).last().map_or(0, |d| c_int::from(d.nrows));
                     let empty = call_eb(|eb| {
-                        sift_f2as_pg_row_mask_empty(
-                            state.row_mask,
-                            pgen,
-                            g,
-                            nrows,
-                            &mut has_mask,
-                            &mut *eb,
-                        )
+                        sift_f2as_pg_row_mask_empty(state.row_mask, pgen, g, nrows, &mut has_mask, &mut *eb)
                     })?;
                     if empty {
                         if let Some(grans) = state.grans.as_mut() {
@@ -606,17 +535,9 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         continue;
                     }
                 }
-                if !has_mask
-                    && !state.gran_sink.is_null()
-                    && state.bridge.is_null()
-                    && state.cands.is_null()
-                {
+                if !has_mask && !state.gran_sink.is_null() && state.bridge.is_null() && state.cands.is_null() {
                     let dg = call_eb(|eb| sift_f2as_pg_pin_aux(rel, f2_part_pin, 1, g, eb))?;
-                    let tix_g = if !tix.is_null() {
-                        tix.add(g as usize)
-                    } else {
-                        ptr::null()
-                    };
+                    let tix_g = if !tix.is_null() { tix.add(g as usize) } else { ptr::null() };
                     let ph = sift_f2_pending_granule(cd_map, g, px, tix_g);
                     if call_eb(|eb| {
                         pa_call_gran_sink_impl(
@@ -645,17 +566,9 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
             let af = (&raw mut state.lazy_filter).cast();
             let dense = !state.router.is_null() || sift_afilt_dense(af);
             let mut spans = [[0u32; 2]; SIFT_PF_WINDOW_SPANS];
-            if !state.survey
-                && state.pinwin.is_null()
-                && !dir.is_null()
-                && sift_pf_window_wanted(w_base - g0, dense)
-            {
-                let ns = sift_pf_survivor_spans(
-                    opt_slice(skipped.as_ptr(), wn as usize),
-                    w_base,
-                    wn,
-                    spans.as_mut_ptr(),
-                );
+            if !state.survey && state.pinwin.is_null() && !dir.is_null() && sift_pf_window_wanted(w_base - g0, dense) {
+                let ns =
+                    sift_pf_survivor_spans(opt_slice(skipped.as_ptr(), wn as usize), w_base, wn, spans.as_mut_ptr());
                 if ns > 0 {
                     let sch = &*schema;
                     let ncols = sch.ncols.max(1) as usize;
@@ -667,9 +580,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         let dec = opt_slice(decided, (wn as usize) * np);
                         'outer: for (i, &skip) in skipped.iter().enumerate() {
                             if !skip
-                                && dec
-                                    .get(i * np..i * np + npreds as usize)
-                                    .is_some_and(|row| row.iter().any(|&d| !d))
+                                && dec.get(i * np..i * np + npreds as usize).is_some_and(|row| row.iter().any(|&d| !d))
                             {
                                 defer = true;
                                 break 'outer;
@@ -748,12 +659,9 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
                 return Ok(false);
             }
             let nsink = state.nsink_leaves.max(0) as usize;
-            let mut dicts: Vec<CSiftGranuleDict> =
-                vec![sift_pg_base::zero::FromZeros::new_zeroed(); nsink.max(1)];
-            for ((&want, &lf), dict) in opt_slice(state.sink_dict, nsink)
-                .iter()
-                .zip(opt_slice(state.sink_leaves, nsink))
-                .zip(&mut dicts)
+            let mut dicts: Vec<CSiftGranuleDict> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nsink.max(1)];
+            for ((&want, &lf), dict) in
+                opt_slice(state.sink_dict, nsink).iter().zip(opt_slice(state.sink_leaves, nsink)).zip(&mut dicts)
             {
                 if want {
                     call_eb(|eb| {

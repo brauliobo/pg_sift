@@ -1,8 +1,8 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_uint, c_void};
 pub use sift_col_am::range::{
-    SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD, SIFT_BOUND_TID_MAX, SIFT_KEY_DESC,
-    SIFT_KEY_NULLS_FIRST, SiftBound, SiftComp, SiftKeyRange, SiftRange,
+    SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD, SIFT_BOUND_TID_MAX, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
+    SiftBound, SiftComp, SiftKeyRange, SiftRange,
 };
 use sift_col_am::range::{range_apart, range_span};
 pub type SiftBoundAt = unsafe extern "C" fn(refs: *const c_void, i: u32) -> *const SiftBound;
@@ -74,16 +74,8 @@ pub unsafe extern "C" fn sift_bound_depth(a: *const SiftBound, b: *const SiftBou
     unsafe { (&*a).common_depth(&*b) }
 }
 fn bound_prefix_next(src: SiftBound) -> Option<SiftBound> {
-    let b = sift_f1_store::bound::SiftBound {
-        len: src.len,
-        ncomp: src.ncomp,
-        bytes: src.bytes,
-    };
-    b.prefix_next().map(|next| SiftBound {
-        len: next.len,
-        ncomp: next.ncomp,
-        bytes: next.bytes,
-    })
+    let b = sift_f1_store::bound::SiftBound { len: src.len, ncomp: src.ncomp, bytes: src.bytes };
+    b.prefix_next().map(|next| SiftBound { len: next.len, ncomp: next.ncomp, bytes: next.bytes })
 }
 pub unsafe extern "C" fn sift_bound_prefix_next(p: *const SiftBound, out: *mut SiftBound) -> bool {
     unsafe {
@@ -108,11 +100,7 @@ pub unsafe extern "C" fn sift_range_contains(r: *const SiftRange, key: *const Si
 pub unsafe fn sift_key_range_equal(a: *const SiftKeyRange, b: *const SiftKeyRange) -> bool {
     unsafe { (&*a).equal(&*b) }
 }
-pub unsafe extern "C" fn sift_prefix_range(
-    prefix: *const SiftBound,
-    ncomp: u32,
-    out: *mut SiftRange,
-) {
+pub unsafe extern "C" fn sift_prefix_range(prefix: *const SiftBound, ncomp: u32, out: *mut SiftRange) {
     unsafe {
         let (Some(src), Some(dst)) = (prefix.as_ref(), out.as_mut()) else {
             return;
@@ -138,8 +126,7 @@ pub unsafe extern "C" fn sift_range_span(
     last: *mut u32,
 ) {
     unsafe {
-        let (Some(kr), Some(f_out), Some(l_out)) = (keys.as_ref(), first.as_mut(), last.as_mut())
-        else {
+        let (Some(kr), Some(f_out), Some(l_out)) = (keys.as_ref(), first.as_mut(), last.as_mut()) else {
             return;
         };
         let (f, l) = range_span(n, kr, shared, |i| *at(refs, i));
@@ -147,23 +134,12 @@ pub unsafe extern "C" fn sift_range_span(
         *l_out = l;
     }
 }
-pub unsafe extern "C" fn sift_range_apart(
-    r: *const SiftRange,
-    weight: *const u64,
-    n: u32,
-    out: *mut u32,
-) -> u32 {
+pub unsafe extern "C" fn sift_range_apart(r: *const SiftRange, weight: *const u64, n: u32, out: *mut u32) -> u32 {
     let nu = n as usize;
     if nu == 0 || r.is_null() || weight.is_null() || out.is_null() {
         return 0;
     }
-    let (ranges, weights, out_sl) = unsafe {
-        (
-            opt_slice(r, nu),
-            opt_slice(weight, nu),
-            opt_slice_mut(out, nu),
-        )
-    };
+    let (ranges, weights, out_sl) = unsafe { (opt_slice(r, nu), opt_slice(weight, nu), opt_slice_mut(out, nu)) };
     let chosen = range_apart(ranges, weights);
     out_sl[..chosen.len()].copy_from_slice(&chosen);
     chosen.len() as u32

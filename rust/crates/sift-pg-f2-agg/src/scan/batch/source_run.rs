@@ -83,9 +83,7 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
         let mut bv = [0i64; SIFT_KEY_ORDER_MAX];
         for k in 0..nk {
             let kc = st.key_cols[k] as usize;
-            if let (Some(x), Some(y)) =
-                (opt_slice(a.b.views, kc + 1).last(), opt_slice(b.b.views, kc + 1).last())
-            {
+            if let (Some(x), Some(y)) = (opt_slice(a.b.views, kc + 1).last(), opt_slice(b.b.views, kc + 1).last()) {
                 an[k] = elem_or(x.isnull, ar, true);
                 bn[k] = elem_or(y.isnull, br, true);
                 if !an[k] {
@@ -96,13 +94,7 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
                 }
             }
         }
-        compare_sort_keys(
-            &st.spec.sort_flags[..nk],
-            &an[..nk],
-            &av[..nk],
-            &bn[..nk],
-            &bv[..nk],
-        ) < 0
+        compare_sort_keys(&st.spec.sort_flags[..nk], &an[..nk], &av[..nk], &bn[..nk], &bv[..nk]) < 0
     }
 }
 fn cur_heap_push(st: &CSiftF2Store, heap: &mut [*mut Cursor], val: *mut Cursor) {
@@ -129,11 +121,7 @@ fn cur_heap_sift_down(st: &CSiftF2Store, heap: &mut [*mut Cursor], mut idx: usiz
             break;
         }
         let r = l + 1;
-        let best = if r < len && unsafe { cur_before(st, &*heap[r], &*heap[l]) } {
-            r
-        } else {
-            l
-        };
+        let best = if r < len && unsafe { cur_before(st, &*heap[r], &*heap[l]) } { r } else { l };
         if unsafe { cur_before(st, &*heap[best], &*heap[idx]) } {
             heap.swap(idx, best);
             idx = best;
@@ -142,10 +130,7 @@ fn cur_heap_sift_down(st: &CSiftF2Store, heap: &mut [*mut Cursor], mut idx: usiz
         }
     }
 }
-unsafe fn cursor_start(
-    s: &mut JoinSrc,
-    part: *mut sift_abi::handles::SiftPart,
-) -> Result<(), SiftError> {
+unsafe fn cursor_start(s: &mut JoinSrc, part: *mut sift_abi::handles::SiftPart) -> Result<(), SiftError> {
     unsafe {
         let c_ptr = host_alloc_in(s.run_cx, size_of::<Cursor>(), 8, true).cast::<Cursor>();
         if c_ptr.is_null() {
@@ -171,14 +156,11 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
         if s.next_part == cur_len {
             sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(s.run_cx, eb))?;
             let mut run = s.scan;
-            sift_pg_base::pg::error::pg_try(|eb| {
-                leaf::preaggregate::f2_store_scan_next_run(&mut run, s.sorted, eb)
-            })?;
+            sift_pg_base::pg::error::pg_try(|eb| leaf::preaggregate::f2_store_scan_next_run(&mut run, s.sorted, eb))?;
             s.run = run.cast();
             s.next_part = 0;
             let nlen = pg_list_len(s.run.cast());
-            s.heap_of = host_alloc_in(s.run_cx, nlen.max(1) * size_of::<*mut Cursor>(), 8, false)
-                .cast::<*mut Cursor>();
+            s.heap_of = host_alloc_in(s.run_cx, nlen.max(1) * size_of::<*mut Cursor>(), 8, false).cast::<*mut Cursor>();
             if s.run.is_null() {
                 return Ok(false);
             }
@@ -264,11 +246,7 @@ unsafe fn put_col(
             if ic.typid != NUMERICOID || tag != SIFT_COLTAG_UNSURE {
                 let name = opt_slice(defs, leaf + 1).last().map_or(ptr::null(), |d| d.name);
                 return sift_pg_base::pg::error::pg_try(|eb| {
-                    leaf::primitives::Ereport {
-                        arg0: name.cast_mut(),
-                        ..Default::default()
-                    }
-                    .call(eb)
+                    leaf::primitives::Ereport { arg0: name.cast_mut(), ..Default::default() }.call(eb)
                 });
             }
             set_bit(o.nan[i], n);
@@ -366,11 +344,7 @@ fn finish_out_vec(s: &mut JoinSrc, i: usize, n: usize) {
         &s.in_r.col[i],
         s.out.data[i].cast(),
         s.out.valid[i],
-        if s.out.has_nan[i] {
-            s.out.nan[i]
-        } else {
-            ptr::null()
-        },
+        if s.out.has_nan[i] { s.out.nan[i] } else { ptr::null() },
         n as u16,
         s.typlen[i],
         s.typbyval[i],
@@ -420,13 +394,11 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
                     let bn = bv.n();
                     let words = bn.div_ceil(64).max(1);
                     let gcx = s.gran.cx;
-                    s.par_tag =
-                        host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
+                    s.par_tag = host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
                     let bm_bytes = words * size_of::<u64>();
                     for i in 0..(s.in_r.ncols.max(0) as usize) {
                         let w = src_col_width(s.in_r.col[i].r#type);
-                        s.gran.data[i] =
-                            host_alloc_in(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true).cast();
+                        s.gran.data[i] = host_alloc_in(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true).cast();
                         s.gran.valid[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
                         s.gran.nan[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
                         s.gran.has_nan[i] = false;
@@ -489,11 +461,7 @@ pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError>
         let dst_words = n.div_ceil(64);
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             let w = src_col_width(s.in_r.col[i].r#type);
-            sift_pg_base::guard::copy_opt(
-                s.gran.data[i].cast::<u8>().add(p0 * w),
-                s.out.data[i].cast::<u8>(),
-                n * w,
-            );
+            sift_pg_base::guard::copy_opt(s.gran.data[i].cast::<u8>().add(p0 * w), s.out.data[i].cast::<u8>(), n * w);
             let _ = slice_bitmask_words(
                 opt_slice(s.gran.valid[i], src_words),
                 p0,

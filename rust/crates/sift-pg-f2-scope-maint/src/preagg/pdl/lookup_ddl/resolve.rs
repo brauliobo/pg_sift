@@ -23,59 +23,31 @@ pub(super) fn find_journal(
         if j.is_null() {
             continue;
         }
-        if journal_index_rs(j.cast(), heap_oid)?
-            && !unsafe { crate::host::sift_index_quarantined(j.cast()) }
-        {
+        if journal_index_rs(j.cast(), heap_oid)? && !unsafe { crate::host::sift_index_quarantined(j.cast()) } {
             let mut jid = CPdlJournalIdentity::default();
-            sift_pdl_pg_f2_journal_resolve(
-                i64::from(ref_key),
-                heap.cast(),
-                j,
-                (&raw mut jid).cast(),
-                1,
-            )?;
+            sift_pdl_pg_f2_journal_resolve(i64::from(ref_key), heap.cast(), j, (&raw mut jid).cast(), 1)?;
             let rdy = sift_pdl_pg_f2_journal_ready(heap.cast(), j.cast())?;
             if rdy != 0 {
                 if jid.status == PDL_JID_OK {
                     if ddl {
-                        let cl = sift_pdl_pg_conditional_lock_relation(
-                            j.cast(),
-                            PDL_SHARE_UPDATE_EXCL_LOCK,
-                        )?;
+                        let cl = sift_pdl_pg_conditional_lock_relation(j.cast(), PDL_SHARE_UPDATE_EXCL_LOCK)?;
                         if cl == 0 {
                             ereport_err(
                                 PDL_ERR_LOCK_NOT_AVAIL,
-                                &format!(
-                                    "could not lock list_lookup journal \"{}\"",
-                                    rel_name(j.cast())
-                                ),
+                                &format!("could not lock list_lookup journal \"{}\"", rel_name(j.cast())),
                                 None,
                                 None,
                             )?;
                         }
                         let mut jid2 = CPdlJournalIdentity::default();
-                        sift_pdl_pg_f2_journal_resolve(
-                            i64::from(ref_key),
-                            heap.cast(),
-                            j,
-                            (&raw mut jid2).cast(),
-                            1,
-                        )?;
+                        sift_pdl_pg_f2_journal_resolve(i64::from(ref_key), heap.cast(), j, (&raw mut jid2).cast(), 1)?;
                         let rdy2 = sift_pdl_pg_f2_journal_ready(heap.cast(), j.cast())?;
-                        if !journal_index_rs(j.cast(), heap_oid)?
-                            || rdy2 == 0
-                            || jid2.status != PDL_JID_OK
-                        {
+                        if !journal_index_rs(j.cast(), heap_oid)? || rdy2 == 0 || jid2.status != PDL_JID_OK {
                             ereport_err(
                                 PDL_ERR_OBJ_NOT_IN_STATE,
-                                &format!(
-                                    "list_lookup journal \"{}\" changed during binding",
-                                    rel_name(j.cast())
-                                ),
+                                &format!("list_lookup journal \"{}\" changed during binding", rel_name(j.cast())),
                                 None,
-                                Some(
-                                    "Verify track_changes on the journal and recreate the lookup index.",
-                                ),
+                                Some("Verify track_changes on the journal and recreate the lookup index."),
                             )?;
                         }
                     }
@@ -106,8 +78,7 @@ pub(super) fn find_journal(
         sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_UPDATE_EXCL_LOCK)?;
         sift_pdl_pg_col_drain_writers(u64::from(heap_oid), PDL_SHARE_LOCK)?;
         sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_LOCK)?;
-        found =
-            sift_pdl_pg_try_index_open(u64::from(candidate), PDL_SHARE_UPDATE_EXCL_LOCK)?.cast();
+        found = sift_pdl_pg_try_index_open(u64::from(candidate), PDL_SHARE_UPDATE_EXCL_LOCK)?.cast();
         if !found.is_null()
             && journal_index_rs(found.cast(), heap_oid)?
             && !unsafe { crate::host::sift_index_quarantined(found.cast()) }
@@ -124,14 +95,9 @@ pub(super) fn find_journal(
         if ambiguous {
             ereport_err(
                 PDL_ERR_AMBIGUOUS_COL,
-                &format!(
-                    "list_lookup: {} has ambiguous journal key",
-                    rel_name(heap.cast())
-                ),
+                &format!("list_lookup: {} has ambiguous journal key", rel_name(heap.cast())),
                 None,
-                Some(
-                    "Set track_changes on the sift_col index to the unique integer key column or add a primary key.",
-                ),
+                Some("Set track_changes on the sift_col index to the unique integer key column or add a primary key."),
             )?;
         }
         if let Some(ci) = conflict_index {
@@ -139,14 +105,9 @@ pub(super) fn find_journal(
             let attname = unsafe { cstr_to_str(an) };
             ereport_err(
                 PDL_ERR_OBJ_NOT_IN_STATE,
-                &format!(
-                    "list_lookup: journal on \"{ci}\" is already bound to column \"{attname}\""
-                ),
+                &format!("list_lookup: journal on \"{ci}\" is already bound to column \"{attname}\""),
                 None,
-                Some(&format!(
-                    "Create another sift_col index on {} or use a matching key.",
-                    rel_name(heap.cast())
-                )),
+                Some(&format!("Create another sift_col index on {} or use a matching key.", rel_name(heap.cast()))),
             )?;
         }
     }
@@ -165,11 +126,7 @@ pub(super) fn resolve_col(
             if ddl {
                 ereport_err(
                     PDL_ERR_UNDEF_COL,
-                    &format!(
-                        "list_lookup: column {}.{} does not exist",
-                        rel_name(rel.cast()),
-                        cstr_to_str(col)
-                    ),
+                    &format!("list_lookup: column {}.{} does not exist", rel_name(rel.cast()), cstr_to_str(col)),
                     None,
                     None,
                 )?;
@@ -179,18 +136,11 @@ pub(super) fn resolve_col(
         let raw_ty = sift_pdl_atttype(rel.cast(), (att - 1) as usize);
         let bt = sift_pdl_pg_get_base_type(raw_ty)?;
         let ty = bt as u32;
-        let bad_ty = if integer {
-            sift_pdl_integer_type(ty as usize) == 0
-        } else {
-            ty != PDL_TEXTOID && ty != PDL_VARCHAROID
-        };
+        let bad_ty =
+            if integer { sift_pdl_integer_type(ty as usize) == 0 } else { ty != PDL_TEXTOID && ty != PDL_VARCHAROID };
         if bad_ty {
             if ddl {
-                let kind = if integer {
-                    "integer"
-                } else {
-                    "text or varchar"
-                };
+                let kind = if integer { "integer" } else { "text or varchar" };
                 ereport_err(
                     PDL_ERR_DATATYPE_MISMATCH,
                     &format!(
@@ -287,13 +237,7 @@ pub(super) fn open_lookup_heap(
         }
         a as u32
     } else {
-        let a = sift_pdl_pg_conn_relation_oid(
-            schema.cast(),
-            name.cast(),
-            u64::from(fact),
-            PDL_NO_LOCK,
-            1,
-        )?;
+        let a = sift_pdl_pg_conn_relation_oid(schema.cast(), name.cast(), u64::from(fact), PDL_NO_LOCK, 1)?;
         let oid = a as u32;
         if oid == 0 {
             return Ok(ptr::null_mut());
@@ -303,13 +247,7 @@ pub(super) fn open_lookup_heap(
             *status = PDL_LOOKUP_BUSY;
             return Ok(ptr::null_mut());
         }
-        let a2 = sift_pdl_pg_conn_relation_oid(
-            schema.cast(),
-            name.cast(),
-            u64::from(fact),
-            PDL_NO_LOCK,
-            1,
-        )?;
+        let a2 = sift_pdl_pg_conn_relation_oid(schema.cast(), name.cast(), u64::from(fact), PDL_NO_LOCK, 1)?;
         if a2 as u32 != oid {
             sift_pdl_pg_unlock_relation_oid(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?;
             *status = PDL_LOOKUP_BUSY;
@@ -319,10 +257,7 @@ pub(super) fn open_lookup_heap(
     };
     sift_pdl_pg_relation_open(u64::from(oid), PDL_NO_LOCK, u64::from(true)).map(|p| p.cast())
 }
-pub(crate) fn list_lookup_resolved_close_rs(
-    r: &mut CPdlListLookupResolved,
-    lock: u64,
-) -> Result<(), SiftError> {
+pub(crate) fn list_lookup_resolved_close_rs(r: &mut CPdlListLookupResolved, lock: u64) -> Result<(), SiftError> {
     for i in 0..2 {
         if !r.journal[i].is_null() {
             sift_pdl_pg_index_close(r.journal[i].cast(), lock)?;
@@ -357,15 +292,10 @@ pub(crate) fn list_lookup_resolve_rs(
     r.fk = match_leaf(base, s, d.fk, -1)?;
     r.group = match_leaf(base, s, d.list_path, -1)?;
     if r.group < 0 {
-        let lp =
-            CString::new(format!("{}[]", unsafe { cstr_to_str(d.list_path) })).unwrap_or_default();
+        let lp = CString::new(format!("{}[]", unsafe { cstr_to_str(d.list_path) })).unwrap_or_default();
         r.group = match_leaf(base, s, lp.as_ptr(), -1)?;
     }
-    r.bypass = if !d.bypass.is_null() {
-        match_leaf(base, s, d.bypass, -1)?
-    } else {
-        -1
-    };
+    r.bypass = if !d.bypass.is_null() { match_leaf(base, s, d.bypass, -1)? } else { -1 };
     if r.fk < 0 || r.group < 0 {
         return bad_leaf();
     }
@@ -390,14 +320,8 @@ pub(crate) fn list_lookup_resolve_rs(
         return bad_leaf();
     }
     for i in 0..2 {
-        r.raw[i] = if !d.raw[i].is_null() {
-            match_leaf(base, s, d.raw[i], r.group)?
-        } else {
-            -1
-        };
-        if !d.raw[i].is_null()
-            && (r.raw[i] < 0 || unsafe { (*cols.add(r.raw[i] as usize)).col_type != 8 })
-        {
+        r.raw[i] = if !d.raw[i].is_null() { match_leaf(base, s, d.raw[i], r.group)? } else { -1 };
+        if !d.raw[i].is_null() && (r.raw[i] < 0 || unsafe { (*cols.add(r.raw[i] as usize)).col_type != 8 }) {
             return bad_leaf();
         }
     }
@@ -409,14 +333,7 @@ pub(crate) fn list_lookup_resolve_rs(
     let owner_oid = sift_pdl_owner(index.cast());
     for i in 0..2 {
         let mut st = PDL_LOOKUP_BIND;
-        r.heap[i] = open_lookup_heap(
-            fact_oid,
-            d.schema[i],
-            d.relation[i],
-            ddl,
-            wait_lock,
-            &mut st,
-        )?;
+        r.heap[i] = open_lookup_heap(fact_oid, d.schema[i], d.relation[i], ddl, wait_lock, &mut st)?;
         if r.heap[i].is_null() {
             return Ok(st);
         }
@@ -445,9 +362,7 @@ pub(crate) fn list_lookup_resolve_rs(
             if ddl {
                 ereport_err(
                     PDL_ERR_WRONG_OBJ_TYPE,
-                    &format!("list_lookup: {} must be a heap table", unsafe {
-                        cstr_to_str(d.relation[i])
-                    }),
+                    &format!("list_lookup: {} must be a heap table", unsafe { cstr_to_str(d.relation[i]) }),
                     None,
                     None,
                 )?;
@@ -465,12 +380,7 @@ pub(crate) fn list_lookup_resolve_rs(
     r.unique = uq as u32;
     if r.unique == 0 {
         if ddl {
-            ereport_err(
-                PDL_ERR_INVALID_OBJ_DEF,
-                "list_lookup entity key must be unique",
-                None,
-                None,
-            )?;
+            ereport_err(PDL_ERR_INVALID_OBJ_DEF, "list_lookup entity key must be unique", None, None)?;
         }
         return Ok(PDL_LOOKUP_BIND);
     }
@@ -495,9 +405,7 @@ pub(crate) fn list_lookup_resolve_rs(
             r.where_columns = op.1;
         }
     } else {
-        if !list_lookup_predicate_rs(index, r.heap[1], d.where_sql, unsafe {
-            &mut *(&raw mut r.qual).cast()
-        })? {
+        if !list_lookup_predicate_rs(index, r.heap[1], d.where_sql, unsafe { &mut *(&raw mut r.qual).cast() })? {
             return Ok(PDL_LOOKUP_PREDICATE);
         }
         let _ = walk_where_value_atts(r.qual.cast(), (&raw mut r.where_value_atts).cast());
@@ -514,12 +422,7 @@ pub(crate) fn list_lookup_resolve_rs(
             }
             rel
         } else {
-            find_journal(
-                r.heap[i].cast(),
-                if i == 0 { r.entity_pk } else { 0 },
-                ddl,
-                &mut st,
-            )?
+            find_journal(r.heap[i].cast(), if i == 0 { r.entity_pk } else { 0 }, ddl, &mut st)?
         };
         if journal.is_null() {
             if !ddl {
@@ -527,9 +430,7 @@ pub(crate) fn list_lookup_resolve_rs(
             }
             ereport_err(
                 PDL_ERR_UNDEF_OBJ,
-                &format!("list_lookup: {} has no Format 2 key journal", unsafe {
-                    cstr_to_str(d.relation[i])
-                }),
+                &format!("list_lookup: {} has no Format 2 key journal", unsafe { cstr_to_str(d.relation[i]) }),
                 None,
                 Some("Create a non-partial sift_col index on a table with an integer primary key."),
             )?;
@@ -551,25 +452,16 @@ pub unsafe extern "C" fn sift_rs_pdl_validate_list_lookup(value: *const c_char) 
 pub unsafe extern "C" fn sift_list_lookup_option(index: *mut sift_abi::HostRel) -> *const c_char {
     list_lookup_option_ptr(index.cast())
 }
-pub unsafe extern "C" fn sift_list_lookup_source(
-    index: *mut sift_abi::HostRel,
-) -> CListLookupSource {
-    let mut out = CListLookupSource {
-        index: ptr::null_mut(),
-        base: ptr::null_mut(),
-        schema: ptr::null(),
-        decl: ptr::null(),
-    };
+pub unsafe extern "C" fn sift_list_lookup_source(index: *mut sift_abi::HostRel) -> CListLookupSource {
+    let mut out =
+        CListLookupSource { index: ptr::null_mut(), base: ptr::null_mut(), schema: ptr::null(), decl: ptr::null() };
     pg_call(|| {
         out = list_lookup_source_rs(index)?;
         Ok(())
     });
     out
 }
-pub unsafe extern "C" fn sift_list_lookup_parse(
-    p: *const c_char,
-    unnest: *const c_char,
-) -> *mut SiftListLookupDecl {
+pub unsafe extern "C" fn sift_list_lookup_parse(p: *const c_char, unnest: *const c_char) -> *mut SiftListLookupDecl {
     pg_call_val(|| list_lookup_parse_rs(p, unnest)).cast()
 }
 #[unsafe(no_mangle)]

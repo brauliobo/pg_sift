@@ -79,21 +79,12 @@ impl<'a> ShredDec<'a> {
             return None;
         }
 
-        Some(Self {
-            neg,
-            int_digits,
-            frac_digits,
-            exp,
-        })
+        Some(Self { neg, int_digits, frac_digits, exp })
     }
 
     #[inline]
     fn digit_at(&self, i: usize) -> u8 {
-        if i < self.int_digits.len() {
-            self.int_digits[i]
-        } else {
-            self.frac_digits[i - self.int_digits.len()]
-        }
+        if i < self.int_digits.len() { self.int_digits[i] } else { self.frac_digits[i - self.int_digits.len()] }
     }
 
     /// Returns `true` if any digit in the mantissa is non-zero.
@@ -117,9 +108,7 @@ impl<'a> ShredDec<'a> {
         }
 
         let total = nint + nfrac;
-        let lead = (0..total)
-            .take_while(|&idx| self.digit_at(idx) == b'0')
-            .count();
+        let lead = (0..total).take_while(|&idx| self.digit_at(idx) == b'0').count();
         if lead == total {
             return Some(0);
         }
@@ -133,9 +122,7 @@ impl<'a> ShredDec<'a> {
         }
         let mut mag = 0u64;
         for i in lead..end {
-            mag = mag
-                .checked_mul(10)?
-                .checked_add(u64::from(self.digit_at(i) - b'0'))?;
+            mag = mag.checked_mul(10)?.checked_add(u64::from(self.digit_at(i) - b'0'))?;
         }
         for _ in 0..scale {
             mag = mag.checked_mul(10)?;
@@ -152,10 +139,8 @@ impl<'a> ShredDec<'a> {
 
         // Fast path: up to 15 digits with zero exponent (and integer-only for f32).
         if self.exp == 0 && nint + nfrac <= 15 && (!is_f4 || nfrac == 0) {
-            const POW10: [f64; 16] = [
-                1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14,
-                1e15,
-            ];
+            const POW10: [f64; 16] =
+                [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
             let mut m = 0u64;
             for &b in self.int_digits {
                 m = m * 10 + u64::from(b - b'0');
@@ -212,13 +197,5 @@ pub fn int_fits(ty: ShredType, neg: bool, mag: u64) -> Option<i64> {
     if mag > limit {
         return None;
     }
-    if neg {
-        if mag == 0 {
-            Some(0)
-        } else {
-            Some(-((mag - 1) as i64) - 1)
-        }
-    } else {
-        Some(mag as i64)
-    }
+    if neg { if mag == 0 { Some(0) } else { Some(-((mag - 1) as i64) - 1) } } else { Some(mag as i64) }
 }

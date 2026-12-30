@@ -34,12 +34,7 @@ pub struct Cursor {
 
 impl Default for Cursor {
     fn default() -> Self {
-        Self {
-            key: [0; SIFT_BOUND_BYTES],
-            cycle_hw: 0,
-            stalls: 0,
-            progress: false,
-        }
+        Self { key: [0; SIFT_BOUND_BYTES], cycle_hw: 0, stalls: 0, progress: false }
     }
 }
 
@@ -122,18 +117,8 @@ pub trait Host<'t> {
     fn close_run(&mut self) -> Result<(), Self::Error>;
     fn collect(&mut self, key: &mut [u8; SIFT_BOUND_BYTES]) -> Result<Holders<'t>, Self::Error>;
     fn reset_move(&mut self) -> Result<(), Self::Error>;
-    fn move_pieces(
-        &mut self,
-        at: usize,
-        cut: u32,
-        whole: Option<&Pick>,
-    ) -> Result<PiecesMove, Self::Error>;
-    fn move_below(
-        &mut self,
-        at: usize,
-        pick: &Pick,
-        keep_dead: bool,
-    ) -> Result<Rewrite, Self::Error>;
+    fn move_pieces(&mut self, at: usize, cut: u32, whole: Option<&Pick>) -> Result<PiecesMove, Self::Error>;
+    fn move_below(&mut self, at: usize, pick: &Pick, keep_dead: bool) -> Result<Rewrite, Self::Error>;
     fn refresh_scopes(&mut self) -> Result<(), Self::Error>;
 }
 
@@ -142,11 +127,7 @@ fn is_scope(kind: u32) -> bool {
 }
 
 fn stream_hi(part: &Part<'_>) -> u32 {
-    part.stream
-        .iter()
-        .map(|e| e.start.wrapping_add(e.nblocks))
-        .max()
-        .unwrap_or(0)
+    part.stream.iter().map(|e| e.start.wrapping_add(e.nblocks)).max().unwrap_or(0)
 }
 
 fn moved_out(part: &mut Part<'_>) {
@@ -217,12 +198,7 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
     }
 
     /// Moves the pieces above one cut; the moves made and how the last ended.
-    fn move_cut(
-        &mut self,
-        t: &mut Holders<'t>,
-        cut: u32,
-        free: u64,
-    ) -> Result<(i32, PiecesMove), H::Error> {
+    fn move_cut(&mut self, t: &mut Holders<'t>, cut: u32, free: u64) -> Result<(i32, PiecesMove), H::Error> {
         let mut result = PiecesMove::Skipped;
         for moved in 0..MOVE_HOLDERS {
             let Some(top) = self.top_above(t, cut) else {
@@ -250,15 +226,9 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
         let room = u32::try_from(free.min(u64::from(hw))).unwrap_or(hw);
         let mut from = hw - room;
         let min_gap = u32::try_from(free.min(u64::from(SHRINK_MIN_BLOCKS))).unwrap_or(0);
-        while let Some((cut, true)) = tail_plan::pick_cut(
-            &t.span,
-            &t.part,
-            hw,
-            t.slab_pins,
-            free.min(MOVE_BLOCKS),
-            min_gap,
-            from,
-        ) {
+        while let Some((cut, true)) =
+            tail_plan::pick_cut(&t.span, &t.part, hw, t.slab_pins, free.min(MOVE_BLOCKS), min_gap, from)
+        {
             let (moved, result) = self.move_cut(t, cut, free)?;
             if moved > 0 || result != PiecesMove::NoRoom {
                 return Ok(moved > 0);
@@ -275,10 +245,7 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
         if pieces || t.span[top].kind == KIND_SCOPE_CHUNK {
             let cut = if pieces { 0 } else { HEADER_ONLY };
             let moved = self.host.move_pieces(top, cut, Some(pick))? == PiecesMove::Moved;
-            return Ok(Rewrite {
-                moved,
-                rewritten: false,
-            });
+            return Ok(Rewrite { moved, rewritten: false });
         }
         self.host.move_below(top, pick, self.window_keeps_dead)
     }
@@ -321,8 +288,7 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
             }
             let todo = *left.get_or_insert(pick.run.min(MOVE_HOLDERS));
             let top = pick.top as usize;
-            let over_budget = t.span[top].blocks > budget
-                && (background || changed || t.span[top].blocks > free);
+            let over_budget = t.span[top].blocks > budget && (background || changed || t.span[top].blocks > free);
             if self.skips(t, top) || self.keeps_scope(t, top, free) || over_budget {
                 break;
             }
@@ -360,11 +326,7 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
 
     /// One window from `key`: whether it made progress, and whether the rehome
     /// or standby lag it left to later stops the cycle.
-    fn window(
-        &mut self,
-        key: &mut [u8; SIFT_BOUND_BYTES],
-        lock_skipped: &mut bool,
-    ) -> Result<(bool, bool), H::Error> {
+    fn window(&mut self, key: &mut [u8; SIFT_BOUND_BYTES], lock_skipped: &mut bool) -> Result<(bool, bool), H::Error> {
         let paced = self.host.paced_keeps_dead()?;
         self.window_keeps_dead = self.keep_dead || paced;
         if self.host.xid_unassignable()? {
@@ -384,16 +346,11 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
             key.fill(0);
             return Ok((false, false));
         }
-        let pinned = if top == INVALID_BLOCK_NUMBER {
-            0
-        } else {
-            self.host.meta_used_from(top)?
-        };
+        let pinned = if top == INVALID_BLOCK_NUMBER { 0 } else { self.host.meta_used_from(top)? };
         self.host.open_pass()?;
         let (done, skipped) = self.host.rehome()?;
         *lock_skipped |= skipped;
-        let goes_on =
-            done || (skipped && self.host.standby_streams()? && self.host.reusable_blocks()? > 0);
+        let goes_on = done || (skipped && self.host.standby_streams()? && self.host.reusable_blocks()? > 0);
         if !goes_on {
             self.host.close_pass(false)?;
             key.fill(0);
@@ -434,11 +391,7 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
             if c.key[0] != 0 {
                 continue;
             }
-            c.stalls = if self.host.high_water()? < c.cycle_hw {
-                0
-            } else {
-                c.stalls + 1
-            };
+            c.stalls = if self.host.high_water()? < c.cycle_hw { 0 } else { c.stalls + 1 };
             if !c.progress || c.stalls >= MAX_STALL_SWEEPS {
                 *c = Cursor::default();
                 return Ok(false);
@@ -491,9 +444,6 @@ pub fn relocate<'t, H: Host<'t>>(
     if reusable < PIN_MIN_BLOCKS || reusable * 5 < hw * 3 {
         return Ok(more);
     }
-    let every = Policy {
-        skip_gen_from: 0,
-        ..policy
-    };
+    let every = Policy { skip_gen_from: 0, ..policy };
     cycle_pass(host, every, &mut Cursor::default(), lock_skipped)
 }

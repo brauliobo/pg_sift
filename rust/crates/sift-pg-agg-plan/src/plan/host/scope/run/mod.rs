@@ -7,14 +7,9 @@ use crate::plan::host::{inspect, invoke, operations, pg};
 use core::mem;
 use sift_pg_base::guard;
 use sift_pg_base::pg::pg_try_call;
-fn hash_enter<T>(
-    tab: *mut sift_abi::PgNode,
-    key: *const sift_abi::PgNode,
-) -> Result<(*mut T, bool), SiftError> {
+fn hash_enter<T>(tab: *mut sift_abi::PgNode, key: *const sift_abi::PgNode) -> Result<(*mut T, bool), SiftError> {
     let mut found = false;
-    let ptr = unsafe {
-        pg_try_call(|| hash_search(tab.cast(), key.cast(), 1, &raw mut found).cast::<T>())
-    }?;
+    let ptr = unsafe { pg_try_call(|| hash_search(tab.cast(), key.cast(), 1, &raw mut found).cast::<T>()) }?;
     Ok((ptr, found))
 }
 #[cfg(feature = "host-pg")]
@@ -113,14 +108,12 @@ pub struct SiftAggPgItemHdr {
     nin: c_int,
 }
 use crate::hooks::{
-    cache_prog_sift_cache_adopt_in as sift_cache_adopt_in,
-    cache_prog_sift_cache_commit as sift_cache_commit,
-    cache_prog_sift_cache_room as sift_cache_room,
-    cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
+    cache_prog_sift_cache_adopt_in as sift_cache_adopt_in, cache_prog_sift_cache_commit as sift_cache_commit,
+    cache_prog_sift_cache_room as sift_cache_room, cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
     cachebudget_evict_sift_cache_tick as sift_cache_tick,
-    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, sift_api_check_desc,
-    sift_cache_adopt, sift_cache_create_context_in, sift_col_numeric_key_fits, sift_col_rel,
-    sift_store_ops_require, sift_store_table_col_exact,
+    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, sift_api_check_desc, sift_cache_adopt,
+    sift_cache_create_context_in, sift_col_numeric_key_fits, sift_col_rel, sift_store_ops_require,
+    sift_store_table_col_exact,
 };
 use crate::ile::host_spec::{sift_agg_spec_of_source, sift_agg_spec_renames};
 use crate::pg::externs::get_opclass_family;
@@ -134,27 +127,15 @@ use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
 use crate::plan::rewrites::partition::sift_agg_table_attnos;
 use crate::plan::s1::exports::{sift_agg_pgexpr_derive_of, sift_agg_pgexpr_item};
-use crate::plan::unnest::exists::plan::{
-    sift_agg_unnest_exists_compile, sift_agg_unnest_exists_seed,
-};
+use crate::plan::unnest::exists::plan::{sift_agg_unnest_exists_compile, sift_agg_unnest_exists_seed};
 use crate::plan::unnest::plan::sift_agg_unnest_match_type;
 use sift_pg_agg_abi::externs::{
-    GetDefaultOpClass, InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len,
-    func_parallel, get_attname, get_func_name, get_func_namespace, sift_rs_own,
-    tuplestore_putvalues,
+    GetDefaultOpClass, InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len, func_parallel,
+    get_attname, get_func_name, get_func_namespace, sift_rs_own, tuplestore_putvalues,
 };
 unsafe extern "C" {
-    pub fn hash_search(
-        htab: *mut c_void,
-        key: *const c_void,
-        action: c_int,
-        found: *mut bool,
-    ) -> *mut c_void;
-    pub fn sift_cte_scan_memo_table(
-        name: *const core::ffi::c_char,
-        ksz: usize,
-        esz: usize,
-    ) -> *mut c_void;
+    pub fn hash_search(htab: *mut c_void, key: *const c_void, action: c_int, found: *mut bool) -> *mut c_void;
+    pub fn sift_cte_scan_memo_table(name: *const core::ffi::c_char, ksz: usize, esz: usize) -> *mut c_void;
     pub fn func_volatile(oid: u32) -> core::ffi::c_char;
 }
 #[inline]
@@ -193,24 +174,14 @@ pub fn cstr_to_text(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, S
         return Ok(core::ptr::null_mut());
     }
     let len = unsafe { CStr::from_ptr(p.cast()) }.to_bytes().len() as u64;
-    unsafe {
-        pg_try_call(|| {
-            (cstring_to_text_with_len(p.cast(), (len) as i32)).cast::<sift_abi::PgNode>()
-        })
-    }
+    unsafe { pg_try_call(|| (cstring_to_text_with_len(p.cast(), (len) as i32)).cast::<sift_abi::PgNode>()) }
 }
-pub fn memo_publish(
-    sl: *mut sift_abi::PgNode,
-    cx: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn memo_publish(sl: *mut sift_abi::PgNode, cx: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let settings = snapshot::planner_settings();
     let top_tx = settings.transaction_context;
     let lim = unsafe { pg_try_call(|| (sift_cache_limit_bytes()) as u64) }?;
-    let alloc = if lim != 0 {
-        unsafe { pg_try_call(|| (MemoryContextMemAllocated(cx.cast(), true)) as u64) }?
-    } else {
-        0
-    };
+    let alloc =
+        if lim != 0 { unsafe { pg_try_call(|| (MemoryContextMemAllocated(cx.cast(), true)) as u64) }? } else { 0 };
     if lim == 0 || unsafe { pg_try_call(|| u64::from(sift_cache_room(alloc as usize))) }? == 0 {
         unsafe {
             pg_try_call(|| {
@@ -225,11 +196,7 @@ pub fn memo_publish(
                 })
             }?;
         }
-        fd_set_ptr(
-            sl,
-            FD_SIFTSCOPEMEMOSLOT_CX,
-            core::ptr::null_mut::<sift_abi::PgNode>(),
-        );
+        fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<sift_abi::PgNode>());
         return Ok(false);
     }
     crate::plan::host::invoke::void_ptr(sift_cache_adopt as *mut sift_abi::PgNode, cx)?;
@@ -250,20 +217,13 @@ pub fn memo_publish(
                 sift_cache_adopt_in(cx.cast(), top_tx.cast());
             })
         }?;
-        fd_set_ptr(
-            sl,
-            FD_SIFTSCOPEMEMOSLOT_CX,
-            core::ptr::null_mut::<sift_abi::PgNode>(),
-        );
+        fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<sift_abi::PgNode>());
         return Ok(false);
     }
     Ok(true)
 }
 pub fn copy_cte_name(owner: *const sift_abi::PgNode, s: *const sift_abi::PgNode) -> CteName {
-    let mut k = CteName {
-        owner: owner.cast(),
-        name: [0; 64],
-    };
+    let mut k = CteName { owner: owner.cast(), name: [0; 64] };
     if !s.is_null() {
         let bytes = unsafe { CStr::from_ptr(s.cast()) }.to_bytes();
         let n = bytes.len().min(63);
@@ -314,16 +274,9 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
         let ops = field_pointer(p, FD_AGGPLAN_OPS);
         let features = inspect::features(ops.cast_const().cast());
         let jf = features.json;
-        let jb = if !ops.is_null() {
-            fd_ptr(ops.cast_const().cast(), FD_SIFTSTOREOPS_JSONB)
-        } else {
-            core::ptr::null_mut()
-        };
-        let zn = if !ops.is_null() {
-            fd_get(ops.cast_const().cast(), FD_SIFTSTOREOPS_ZONE)
-        } else {
-            0
-        };
+        let jb =
+            if !ops.is_null() { fd_ptr(ops.cast_const().cast(), FD_SIFTSTOREOPS_JSONB) } else { core::ptr::null_mut() };
+        let zn = if !ops.is_null() { fd_get(ops.cast_const().cast(), FD_SIFTSTOREOPS_ZONE) } else { 0 };
         a.action = u64::from(!ops.is_null())
             | (u64::from(!jb.is_null()) << 1)
             | (((jf >> 10) & 1) << 2)
@@ -337,22 +290,12 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
     }
 }
 
-pub(crate) fn leaf_holds(
-    node: *mut sift_abi::PgNode,
-    other: u64,
-    third: u64,
-) -> Result<u64, SiftError> {
+pub(crate) fn leaf_holds(node: *mut sift_abi::PgNode, other: u64, third: u64) -> Result<u64, SiftError> {
     let ops = fd_ptr(node, FD_AGGPLAN_OPS);
     let rid = fd_get(node, FD_AGGPLAN_RELID);
     let it = fd_get(node, FD_AGGPLAN_IS_TABLE);
     Ok(if !ops.is_null() {
-        invoke::bool_u32_bool_int_int(
-            field_pointer(ops, FD_SIFTSTOREOPS_LEAF_HOLDS),
-            rid,
-            it,
-            other,
-            third,
-        )?
+        invoke::bool_u32_bool_int_int(field_pointer(ops, FD_SIFTSTOREOPS_LEAF_HOLDS), rid, it, other, third)?
     } else {
         0
     })
@@ -367,20 +310,10 @@ pub(crate) fn path_declared(
     let rid = fd_get(node, FD_AGGPLAN_RELID);
     let it = fd_get(node, FD_AGGPLAN_IS_TABLE);
     let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
-    Ok(invoke::bool_u32_bool_int_ptr(
-        field_pointer(jb, FD_SIFTJSONBOPS_PATH_DECLARED),
-        rid,
-        it,
-        other,
-        third,
-    )?)
+    Ok(invoke::bool_u32_bool_int_ptr(field_pointer(jb, FD_SIFTJSONBOPS_PATH_DECLARED), rid, it, other, third)?)
 }
 
-pub(crate) fn load_schema(
-    node: *mut sift_abi::PgNode,
-    other: u64,
-    third: u64,
-) -> Result<u64, SiftError> {
+pub(crate) fn load_schema(node: *mut sift_abi::PgNode, other: u64, third: u64) -> Result<u64, SiftError> {
     let ops = fd_ptr(node, FD_AGGPLAN_OPS);
     Ok(if !ops.is_null() {
         invoke::bool_u32_bool_ptr(
@@ -394,25 +327,16 @@ pub(crate) fn load_schema(
     })
 }
 
-pub(crate) fn attr_numbers(
-    node: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn attr_numbers(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(node, FD_ATTRMAP_ATTNUMS))
 }
 
-pub(crate) fn missing_column(
-    node: *mut sift_abi::PgNode,
-    other: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn missing_column(node: *mut sift_abi::PgNode, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let rt = fd_ptr(node, FD_AGGPLAN_ROOT);
     let rl = fd_ptr(node, FD_AGGPLAN_REL);
     let ra = pg::planner_rte(rt.cast(), read::relopt_relid(rl))?;
     let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-    let an = unsafe {
-        pg_try_call(|| {
-            (get_attname((rid) as u32, (other) as i16, false)).cast::<sift_abi::PgNode>()
-        })
-    }?;
+    let an = unsafe { pg_try_call(|| (get_attname((rid) as u32, (other) as i16, false)).cast::<sift_abi::PgNode>()) }?;
     let s = unsafe { sift_pg_base::guard::cstr_or_empty(an.cast()) };
     let msg = format!("the index does not hold the column \"{s}\"\0");
     pg::duplicate(msg.as_ptr().cast())
@@ -459,19 +383,11 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 let cte = entry.cte;
                 let rec = fd_get(cte.cast(), FD_COMMONTABLEEXPR_CTERECURSIVE);
                 let rd = if rec == 0 {
-                    let ck = CteKey {
-                        owner: nm.owner,
-                        cte,
-                    };
+                    let ck = CteKey { owner: nm.owner, cte };
                     unsafe {
                         pg_try_call(|| {
-                            (hash_search(
-                                ctes.cast(),
-                                (&raw const ck).cast(),
-                                (0) as i32,
-                                core::ptr::null_mut(),
-                            ))
-                            .cast::<sift_abi::PgNode>()
+                            (hash_search(ctes.cast(), (&raw const ck).cast(), (0) as i32, core::ptr::null_mut()))
+                                .cast::<sift_abi::PgNode>()
                         })
                     }?
                 } else {
@@ -505,10 +421,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             let (en, ex) = hash_enter::<CteCopies>(bci, (&raw const tg).cast())?;
             if !ex {
                 unsafe { (*en).copies = 0 };
-                let bc = pg::append(
-                    field_pointer(bd.cast_const().cast(), FD_CTEREAD_BODY_COPIES),
-                    en.cast(),
-                )?;
+                let bc = pg::append(field_pointer(bd.cast_const().cast(), FD_CTEREAD_BODY_COPIES), en.cast())?;
                 fd_set_ptr(bd.cast(), FD_CTEREAD_BODY_COPIES, bc);
             }
             unsafe { (*en).copies = ((*en).copies + a.kind as c_int).min(9) };
@@ -521,10 +434,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             let rt_p = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_ROOT);
             let rl = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_REL);
             let col_fn = if a.mode != 0 && er.is_null() {
-                let mut ra = crate::plan::host::operations::ApCteHost {
-                    action: 15,
-                    ..Default::default()
-                };
+                let mut ra = crate::plan::host::operations::ApCteHost { action: 15, ..Default::default() };
                 operations::pg_cte_host(&mut ra)?;
                 ra.plan
             } else {
@@ -535,11 +445,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 column: col_fn.cast(),
                 ctx: p.cast(),
                 arith_ok: a.mode == 0 && un,
-                elem_relid: if a.mode != 0 && !er.is_null() {
-                    read::relopt_relid(er) as u32
-                } else {
-                    0
-                },
+                elem_relid: if a.mode != 0 && !er.is_null() { read::relopt_relid(er) as u32 } else { 0 },
             };
             let mut rtype: u32 = 0;
             let ok = if a.mode == 0 {
@@ -584,11 +490,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 json: a.expression.cast_const().cast(),
             };
             unsafe {
-                sift_pg_base::guard::copy_opt(
-                    &lv,
-                    fd_addr(a.plan.cast(), FD_AGGPLAN_LEAVES).cast::<SiftAggLeaves>(),
-                    1,
-                )
+                sift_pg_base::guard::copy_opt(&lv, fd_addr(a.plan.cast(), FD_AGGPLAN_LEAVES).cast::<SiftAggLeaves>(), 1)
             };
             Ok(true)
         }
@@ -605,24 +507,16 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
     }
 }
 pub fn is_polymorphic(ty: u32) -> bool {
-    matches!(
-        ty,
-        2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538
-    )
+    matches!(ty, 2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538)
 }
 pub(crate) fn native_kind(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(matches!(node, 6 | 7 | 10 | 11)))
 }
-pub fn scope_catalog(
-    a: &mut crate::plan::host::operations::ApScopeCatalog,
-) -> Result<bool, SiftError> {
+pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> Result<bool, SiftError> {
     match a.action {
         3 if a.kind == 1 => {
-            let in_u = |i: usize| -> u64 {
-                unsafe { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) }
-            };
-            let relation_attr =
-                inspect::relation_attr(a.object.cast_const().cast(), in_u(2) as i64);
+            let in_u = |i: usize| -> u64 { unsafe { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) } };
+            let relation_attr = inspect::relation_attr(a.object.cast_const().cast(), in_u(2) as i64);
             let ti = pg::type_layout(relation_attr.ty as u32)?;
             let (attlen, byval, align) = (ti.len, ti.byval != 0, ti.align as u8);
             let n = in_u(1) as usize;
@@ -637,9 +531,7 @@ pub fn scope_catalog(
                     } else if attlen == -1 {
                         varlena_len(d.cast())
                     } else {
-                        unsafe { sift_pg_base::cstr::cstr_bytes(d.cast::<core::ffi::c_char>()) }
-                            .len()
-                            + 1
+                        unsafe { sift_pg_base::cstr::cstr_bytes(d.cast::<core::ffi::c_char>()) }.len() + 1
                     };
                     elem = att_align_nom(elem + add, align);
                 }
@@ -649,9 +541,8 @@ pub fn scope_catalog(
         }
         5 => {
             let p = a.object;
-            let in_u = |i: usize| -> *mut sift_abi::PgNode {
-                unsafe { *a.context.cast::<*mut sift_abi::PgNode>().add(i) }
-            };
+            let in_u =
+                |i: usize| -> *mut sift_abi::PgNode { unsafe { *a.context.cast::<*mut sift_abi::PgNode>().add(i) } };
             let rt = fd_ptr(p.cast_const().cast(), FD_SCOPEPLAN_ROOT);
             let fact = fd_ptr(p.cast_const().cast(), FD_SCOPEPLAN_FACT);
             let lf = fd_ptr(p.cast_const().cast(), FD_SCOPEPLAN_LEAF);
@@ -681,13 +572,7 @@ pub fn scope_catalog(
             };
             init_fact();
             let mut ok = unsafe {
-                pg_try_call(|| {
-                    u64::from(sift_agg_compile_fact_source(
-                        f.cast(),
-                        (in_u(0)).cast(),
-                        irel.cast(),
-                    ))
-                })
+                pg_try_call(|| u64::from(sift_agg_compile_fact_source(f.cast(), (in_u(0)).cast(), irel.cast())))
             }? != 0;
             if !ok && bk == 0 {
                 let mc = fd_get(p.cast_const().cast(), FD_SCOPEPLAN_SPEC_MEMBER_COL) as i64;
@@ -698,11 +583,7 @@ pub fn scope_catalog(
                 )? != 0
                 {
                     unsafe {
-                        sift_pg_base::guard::opt_slice_mut(
-                            f.cast::<u8>(),
-                            struct_size(SZ_AGGPLAN) as usize,
-                        )
-                        .fill(0)
+                        sift_pg_base::guard::opt_slice_mut(f.cast::<u8>(), struct_size(SZ_AGGPLAN) as usize).fill(0)
                     };
                     init_fact();
                     let bound = if !ix.is_null() {
@@ -717,26 +598,18 @@ pub fn scope_catalog(
                     if bound
                         && ur != 0
                         && unsafe {
-                            pg_try_call(|| {
-                                u64::from(sift_agg_unnest_exists_seed(f.cast(), (in_u(0)).cast()))
-                            })
+                            pg_try_call(|| u64::from(sift_agg_unnest_exists_seed(f.cast(), (in_u(0)).cast())))
                         }? != 0
                     {
                         let ext = fd_ptr(fd_addr(f, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
                         let ti = fd_get(ext, FD_SIFTAGGEXT_TEST_INITS);
                         if ti == 0 {
                             let ge = unsafe {
-                                pg_try_call(|| {
-                                    (sift_agg_group_exprs_of(rt.cast())).cast::<sift_abi::PgNode>()
-                                })
+                                pg_try_call(|| (sift_agg_group_exprs_of(rt.cast())).cast::<sift_abi::PgNode>())
                             }?;
                             ok = unsafe {
                                 pg_try_call(|| {
-                                    u64::from(sift_agg_unnest_exists_compile(
-                                        f.cast(),
-                                        (in_u(0)).cast(),
-                                        ge.cast(),
-                                    ))
+                                    u64::from(sift_agg_unnest_exists_compile(f.cast(), (in_u(0)).cast(), ge.cast()))
                                 })
                             }? != 0;
                         }
@@ -745,20 +618,13 @@ pub fn scope_catalog(
             }
             let fsp = fd_addr(f, FD_AGGPLAN_SPEC);
             if !ok
-                || (!ta.is_null()
-                    && unsafe { sift_agg_spec_renames((fsp).cast_const().cast()) }
-                        .map(u64::from)?
-                        == 0)
+                || (!ta.is_null() && unsafe { sift_agg_spec_renames((fsp).cast_const().cast()) }.map(u64::from)? == 0)
             {
                 a.action = 0;
                 return Ok(true);
             }
             let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
-            fd_set_ptr(
-                p.cast(),
-                FD_SCOPEPLAN_FACT_TLIST,
-                fd_ptr(f, FD_AGGPLAN_SCAN_TLIST),
-            );
+            fd_set_ptr(p.cast(), FD_SCOPEPLAN_FACT_TLIST, fd_ptr(f, FD_AGGPLAN_SCAN_TLIST));
             unsafe {
                 sift_pg_base::guard::copy_opt(
                     fsp.cast::<u8>(),
@@ -775,17 +641,11 @@ pub fn scope_catalog(
                 let mut it_flag = true;
                 let ma = fd_get(fact, FD_RELOPTINFO_MAX_ATTR);
                 fd_set(fsp, FD_SIFTAGGSPEC_NPARTS, 1);
-                fd_set_ptr(
-                    fsp,
-                    FD_SIFTAGGSPEC_PART_IS_TABLE,
-                    (&raw mut it_flag).cast::<c_void>(),
-                );
+                fd_set_ptr(fsp, FD_SIFTAGGSPEC_PART_IS_TABLE, (&raw mut it_flag).cast::<c_void>());
                 fd_set(fsp, FD_SIFTAGGSPEC_PART_NCOLS, ma);
                 fd_set_ptr(fsp, FD_SIFTAGGSPEC_PART_ATTNO, ta);
                 let src_sp = unsafe {
-                    pg_try_call(|| {
-                        (sift_agg_spec_of_source(fsp.cast(), (0) as i32)).cast::<sift_abi::PgNode>()
-                    })
+                    pg_try_call(|| (sift_agg_spec_of_source(fsp.cast(), (0) as i32)).cast::<sift_abi::PgNode>())
                 }?;
                 unsafe {
                     sift_pg_base::guard::copy_opt(
@@ -794,11 +654,7 @@ pub fn scope_catalog(
                         ssz,
                     )
                 };
-                fd_set(
-                    fd_addr(p.cast(), FD_SCOPEPLAN_SCAN_SPEC),
-                    FD_SIFTAGGSPEC_NPARTS,
-                    0,
-                );
+                fd_set(fd_addr(p.cast(), FD_SCOPEPLAN_SCAN_SPEC), FD_SIFTAGGSPEC_NPARTS, 0);
             }
             a.action = 1;
             Ok(true)
@@ -810,9 +666,7 @@ pub fn scope_catalog(
                 fd_set(ar.cast(), FD_AGGREF_AGGFILTER, 0);
             }
             let mut k: u32 = 0;
-            a.action = unsafe {
-                pg_try_call(|| u64::from(sift_agg_agg_kind(ar.cast(), (&raw mut k).cast())))
-            }?;
+            a.action = unsafe { pg_try_call(|| u64::from(sift_agg_agg_kind(ar.cast(), (&raw mut k).cast()))) }?;
             a.lookup = u64::from(k);
             Ok(true)
         }

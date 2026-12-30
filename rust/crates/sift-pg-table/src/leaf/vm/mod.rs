@@ -1,58 +1,48 @@
 use crate::common::{SyncCacheKind, sift_f2_invalidator_register, sift_f2_pg_tranche};
-use crate::host::{
-    sift_f2_pin_unhold, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init,
-    sift_shm_register_before_exit,
-};
+use crate::host::{sift_f2_pin_unhold, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init, sift_shm_register_before_exit};
 mod sweep;
 use crate::am::vac::{
     CSiftVacOrphanBatch, sift_tbl_vacuum_orphan_batch_free, sift_tbl_vacuum_orphan_batch_init,
     sift_tbl_vacuum_tid_limit,
 };
 use crate::am::vm_clear_orphan::{
-    COrphanCount, CSiftVmOrphanSeen, sift_rs_vm_counts_stored, sift_tbl_vm_orphan_clear,
-    sift_tbl_vm_orphan_read,
+    COrphanCount, CSiftVmOrphanSeen, sift_rs_vm_counts_stored, sift_tbl_vm_orphan_clear, sift_tbl_vm_orphan_read,
 };
 use crate::am::vm_recycle::{
-    CSiftVblkRelPool, CSiftVmClearRange, sift_tbl_vm_recycle_drain_runs,
-    sift_tbl_vm_recycle_exit_cb, sift_tbl_vm_recycle_gen, sift_tbl_vm_recycle_resv_floor,
-    sift_tbl_vm_recycle_sweep,
+    CSiftVblkRelPool, CSiftVmClearRange, sift_tbl_vm_recycle_drain_runs, sift_tbl_vm_recycle_exit_cb,
+    sift_tbl_vm_recycle_gen, sift_tbl_vm_recycle_resv_floor, sift_tbl_vm_recycle_sweep,
 };
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirHdr, sift_cddir_page_check};
 use crate::cd::fold::{CSiftColDeltaGc, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc};
 use crate::cd::io::sift_rs_col_delta_fresh_entry;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{
-    INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PARTENTRY_HAS_COL_DELTA,
-    SIFT_ROCOMPAT_TABLE_VM,
+    INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_ROCOMPAT_TABLE_VM,
 };
 use crate::f2::vm::{CVmIo, CVmMetaSnap, CVmPartMeta, CVmPartSnap};
 use crate::host::{
-    collect_range_inner, part_tail_read_chain_inner, part_tail_read_inner, pg_mcxt_delete,
-    read_col_delta_inner, read_parts_vec, sift_cache_delete_context, sift_cache_register,
-    sift_col_delta_page_check, sift_f2_step_budget, sift_f2_store_cached, sift_f2d_read_next_fxid,
-    sift_f2s3_chk_mcxt_create_try, sift_lease_vblock_cursor, sift_maint_step_active,
-    sift_maint_step_bytes, sift_maint_step_spent, sift_mem_budget_bytes, sift_mem_release_os,
-    sift_part_lock_acquire, sift_part_lock_release, sift_r3_del_manifest_find_entry_try,
-    sift_r3_dv_refresh_desc, sift_r3_l0_pace_pay_try, sift_r3_l0_slab_read_full,
-    sift_r3_pend_del_read_chain, sift_r3_pin_granule_tids, sift_r3_pin_open,
-    sift_r3_rowbuf_new_named, sift_rowbuf_free, sift_rs_dsm_try, sift_rs_r3_cache_create_context,
-    sift_rs_shm_tid_lease_floor, sift_shm_dhash_delete, sift_shm_dhash_delete_if,
-    sift_shm_dhash_insert_capped, sift_shm_dhash_lookup_copy, sift_shm_dhash_mutate,
-    sift_shm_dhash_visit, sift_shm_manifest_register_invalidator, sift_shm_tid_vm_changes,
-    sift_tbl_vm_active, sift_tbl_vm_lease_evict_cb, sift_tbl_vm_lease_exit_cb,
-    sift_tbl_vm_lease_inval_cb, sift_tbl_vm_lease_xact_cb, sift_ttl_rearm_rocompat,
-    sift_xact_callback, store_open_impl,
+    collect_range_inner, part_tail_read_chain_inner, part_tail_read_inner, pg_mcxt_delete, read_col_delta_inner,
+    read_parts_vec, sift_cache_delete_context, sift_cache_register, sift_col_delta_page_check, sift_f2_step_budget,
+    sift_f2_store_cached, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_lease_vblock_cursor,
+    sift_maint_step_active, sift_maint_step_bytes, sift_maint_step_spent, sift_mem_budget_bytes, sift_mem_release_os,
+    sift_part_lock_acquire, sift_part_lock_release, sift_r3_del_manifest_find_entry_try, sift_r3_dv_refresh_desc,
+    sift_r3_l0_pace_pay_try, sift_r3_l0_slab_read_full, sift_r3_pend_del_read_chain, sift_r3_pin_granule_tids,
+    sift_r3_pin_open, sift_r3_rowbuf_new_named, sift_rowbuf_free, sift_rs_dsm_try, sift_rs_r3_cache_create_context,
+    sift_rs_shm_tid_lease_floor, sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_insert_capped,
+    sift_shm_dhash_lookup_copy, sift_shm_dhash_mutate, sift_shm_dhash_visit, sift_shm_manifest_register_invalidator,
+    sift_shm_tid_vm_changes, sift_tbl_vm_active, sift_tbl_vm_lease_evict_cb, sift_tbl_vm_lease_exit_cb,
+    sift_tbl_vm_lease_inval_cb, sift_tbl_vm_lease_xact_cb, sift_ttl_rearm_rocompat, sift_xact_callback,
+    store_open_impl,
 };
 use crate::leaf::dispatch::{VmStoreMetaReq, vm_store_meta_inner};
 pub use crate::leaf::vm::sweep::*;
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_PART_EXT_REMOTE, col_meta_shm, hold_pin_try, sift_f2_pg_my_db,
-    sift_f2_pg_rel_info, sys_rel_gone, tbl_extra, vm_op,
+    CSiftF2PgIo, SIFT_PART_EXT_REMOTE, col_meta_shm, hold_pin_try, sift_f2_pg_my_db, sift_f2_pg_rel_info, sys_rel_gone,
+    tbl_extra, vm_op,
 };
 use crate::types::{
-    CCacheKind, CDHashLocal, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store,
-    CSiftPartTailView, CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, StructReadGuard,
-    sift_f2_pg_vac_delay_point_try,
+    CCacheKind, CDHashLocal, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
+    CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, StructReadGuard, sift_f2_pg_vac_delay_point_try,
 };
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
@@ -65,9 +55,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
-use sift_pg_base::abi::consts_shared::{
-    SIFT_CDLA_KNOWN, SIFT_COL_DELTA_ANCHOR_MAGIC, SIFT_COL_DELTA_ANCHOR_VER,
-};
+use sift_pg_base::abi::consts_shared::{SIFT_CDLA_KNOWN, SIFT_COL_DELTA_ANCHOR_MAGIC, SIFT_COL_DELTA_ANCHOR_VER};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_shm::RelFileLocator;
 use sift_table_am::vm_sweep::SIFT_VM_LOCK_SLOTS;
@@ -80,8 +68,7 @@ use crate::cd::api_io::CSiftColDeltaDiskReader as CdDiskReader;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::vac::{
-    vac_compact_chunks_try as sift_r3_vac_compact_chunks_try,
-    vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
+    vac_compact_chunks_try as sift_r3_vac_compact_chunks_try, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
 };
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -134,11 +121,7 @@ fn rel_loc_eq(a: CRelFileLocator, b: RelFileLocator) -> bool {
 }
 #[inline]
 fn to_shm_loc(a: CRelFileLocator) -> RelFileLocator {
-    RelFileLocator {
-        spc_oid: a.spc_oid,
-        db_oid: a.db_oid,
-        rel_number: a.rel_number,
-    }
+    RelFileLocator { spc_oid: a.spc_oid, db_oid: a.db_oid, rel_number: a.rel_number }
 }
 /* ---- VM Lease host helpers ---- */
 pub fn vml_is_active(rel: *mut HostRel) -> bool {
@@ -149,12 +132,7 @@ pub fn vml_is_temp_or_recovery(rel: *mut HostRel) -> bool {
     let flags = crate::leaf::rel_flags(rel);
     (flags & ((1 << 0) | (1 << 1))) != 0
 }
-pub unsafe fn vml_rel_info(
-    rel: *mut HostRel,
-    loc: *mut RelFileLocator,
-    rid: *mut u32,
-    hash: *mut u32,
-) {
+pub unsafe fn vml_rel_info(rel: *mut HostRel, loc: *mut RelFileLocator, rid: *mut u32, hash: *mut u32) {
     unsafe {
         let mut cloc = CRelFileLocator::default();
         sift_f2_pg_rel_info(rel, &mut cloc, rid, hash, ptr::null_mut());
@@ -247,12 +225,7 @@ pub unsafe fn vml_ensure_hooks_try() -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-pub unsafe fn vml_rel_gone_try(
-    relid: u32,
-    rnum: u32,
-    out_gone: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn vml_rel_gone_try(relid: u32, rnum: u32, out_gone: *mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             *out_gone = sys_rel_gone(relid, rnum)?;
@@ -301,12 +274,7 @@ unsafe extern "C" fn vm_recycle_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
         sift_pg_base::guard::opt_slice_mut(ptr.cast::<u8>(), size_of::<F2VmRecycleShm>()).fill(0);
         let s = &mut *ptr.cast::<F2VmRecycleShm>();
         s.tranche = sift_f2_pg_tranche(-1, c"SiftVblkRecycle".as_ptr());
-        sift_shm_dhash_ctrl_init(
-            s.pools.as_mut_ptr().cast(),
-            s.tranche,
-            12,
-            size_of::<CSiftVblkRelPool>() as u32,
-        );
+        sift_shm_dhash_ctrl_init(s.pools.as_mut_ptr().cast(), s.tranche, 12, size_of::<CSiftVblkRelPool>() as u32);
     }
 }
 unsafe extern "C" fn vm_orphan_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
@@ -322,12 +290,7 @@ unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: &mut *mut c_void) 
     let mut eb = SiftErrBuf::default();
     if which == 0 {
         let name = c"sift_vblk_recycle_2".as_ptr();
-        raw = crate::leaf::dsm_attach_or_create(
-            name,
-            size_of::<F2VmRecycleShm>(),
-            vm_recycle_shm_init,
-            create,
-        );
+        raw = crate::leaf::dsm_attach_or_create(name, size_of::<F2VmRecycleShm>(), vm_recycle_shm_init, create);
         if !raw.is_null() {
             let s = unsafe { &mut *raw.cast::<F2VmRecycleShm>() };
             unsafe {
@@ -400,10 +363,7 @@ pub unsafe fn vmr_register_exit() {
         }
     });
 }
-pub fn vmr_register_invalidators(
-    dr: unsafe extern "C" fn(*const RelFileLocator),
-    dd: extern "C" fn(u32),
-) {
+pub fn vmr_register_invalidators(dr: unsafe extern "C" fn(*const RelFileLocator), dd: extern "C" fn(u32)) {
     sift_shm_manifest_register_invalidator(Some(dr), Some(dd));
 }
 pub unsafe fn vmr_mutate(
@@ -415,24 +375,10 @@ pub unsafe fn vmr_mutate(
 ) -> bool {
     RECYCLE_SHM.with(|cell| {
         let mut s = cell.borrow_mut();
-        unsafe {
-            sift_shm_dhash_mutate(
-                &mut s.loc,
-                loc.cast(),
-                h,
-                create,
-                Some(cb),
-                arg,
-                ptr::null_mut(),
-            )
-        }
+        unsafe { sift_shm_dhash_mutate(&mut s.loc, loc.cast(), h, create, Some(cb), arg, ptr::null_mut()) }
     })
 }
-pub unsafe fn vmr_lookup_copy(
-    loc: *const RelFileLocator,
-    h: u64,
-    snap: *mut CSiftVblkRelPool,
-) -> bool {
+pub unsafe fn vmr_lookup_copy(loc: *const RelFileLocator, h: u64, snap: *mut CSiftVblkRelPool) -> bool {
     RECYCLE_SHM.with(|cell| {
         let mut s = cell.borrow_mut();
         unsafe { sift_shm_dhash_lookup_copy(&mut s.loc, loc.cast(), h, snap.cast()) }
@@ -444,25 +390,17 @@ pub unsafe fn vmr_delete(loc: *const RelFileLocator, h: u64) {
         let _ = unsafe { sift_shm_dhash_delete(&mut s.loc, loc.cast(), h) };
     });
 }
-unsafe extern "C" fn vmr_match_db_cb(
-    key: *const c_void,
-    _val: *const c_void,
-    arg: *mut c_void,
-) -> bool {
+unsafe extern "C" fn vmr_match_db_cb(key: *const c_void, _val: *const c_void, arg: *mut c_void) -> bool {
     unsafe { (*key.cast::<RelFileLocator>()).db_oid == arg.cast::<u32>().read_unaligned() }
 }
 pub unsafe fn vmr_delete_db(mut db: u32) {
     RECYCLE_SHM.with(|cell| {
         let mut s = cell.borrow_mut();
-        let _ =
-            unsafe { sift_shm_dhash_delete_if(&mut s.loc, vmr_match_db_cb, (&raw mut db).cast()) };
+        let _ = unsafe { sift_shm_dhash_delete_if(&mut s.loc, vmr_match_db_cb, (&raw mut db).cast()) };
     });
 }
 /* ---- VM Clear / Orphan / Store / CD Newest helpers ---- */
-pub fn vmc_can_clear_try(
-    rel: *mut HostRel,
-    out_st: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+pub fn vmc_can_clear_try(rel: *mut HostRel, out_st: &mut c_int) -> Result<(), sift_host::SiftError> {
     let flags = crate::leaf::rel_flags(rel);
     let res = if (flags & (1 << 0)) != 0 {
         0
@@ -470,11 +408,7 @@ pub fn vmc_can_clear_try(
         1
     } else {
         let m = crate::leaf::read_col_meta(rel)?;
-        if (m.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) != 0 {
-            2
-        } else {
-            0
-        }
+        if (m.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) != 0 { 2 } else { 0 }
     };
     *out_st = res;
     Ok(())
@@ -487,12 +421,7 @@ pub unsafe fn vmc_lock_stripe_try(
 ) -> Result<(), sift_host::SiftError> {
     let cloc = crate::leaf::file_locator(rel);
     *out_loc = to_shm_loc(cloc);
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        a: 1,
-        b: stripe,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p0: rel.cast(), a: 1, b: stripe, ..Default::default() };
     vm_op(&mut io)?;
     *out_new = io.b0;
     Ok(())
@@ -509,12 +438,7 @@ pub unsafe fn vmc_clear_one_try(
         *out_loc = to_shm_loc(cloc);
         *out_xid = crate::leaf::lock_top_xid()?;
     } else {
-        vm_op(&mut CSiftF2PgIo {
-            p0: rel.cast(),
-            a: 3,
-            u0: u64::from(vb),
-            ..Default::default()
-        })?;
+        vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 3, u0: u64::from(vb), ..Default::default() })?;
     }
     Ok(())
 }
@@ -526,11 +450,7 @@ pub unsafe fn vmc_clear_ranges_begin_try(
     rel: *mut HostRel,
     ctx_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    vm_op(&mut CSiftF2PgIo {
-        p0: rel.cast(),
-        a: 4,
-        ..Default::default()
-    })?;
+    vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 4, ..Default::default() })?;
     let ctx = Box::into_raw(Box::new(VmClearRangesCtx { rel, vmbuf: 0 }));
     *ctx_out = ctx.cast();
     Ok(())
@@ -552,12 +472,7 @@ pub(crate) unsafe fn vmc_clear_ranges_end(arg: *mut VmClearRangesCtx) {
         return;
     };
     if c.vmbuf != 0 {
-        let _ = vm_op(&mut CSiftF2PgIo {
-            p0: c.rel.cast(),
-            p1: (&raw mut c.vmbuf).cast(),
-            a: 6,
-            ..Default::default()
-        });
+        let _ = vm_op(&mut CSiftF2PgIo { p0: c.rel.cast(), p1: (&raw mut c.vmbuf).cast(), a: 6, ..Default::default() });
     }
 }
 fn orphan_attach() -> bool {
@@ -612,20 +527,15 @@ pub unsafe fn vmo_ensure(db: u32, relid: u32, h: u64) -> bool {
         let mut s = cell.borrow_mut();
         let raw = s.raw;
         unsafe {
-            sift_shm_dhash_visit(
-                &mut s.loc,
-                (&raw const k).cast(),
-                h,
-                Some(orphan_nop_cb),
-                ptr::null_mut(),
-            ) || sift_shm_dhash_insert_capped(
-                &mut s.loc,
-                (&raw const k).cast(),
-                h,
-                ORPHAN_SHARD_CAP,
-                Some(orphan_make_cb),
-                raw.cast(),
-            )
+            sift_shm_dhash_visit(&mut s.loc, (&raw const k).cast(), h, Some(orphan_nop_cb), ptr::null_mut())
+                || sift_shm_dhash_insert_capped(
+                    &mut s.loc,
+                    (&raw const k).cast(),
+                    h,
+                    ORPHAN_SHARD_CAP,
+                    Some(orphan_make_cb),
+                    raw.cast(),
+                )
         }
     })
 }
@@ -637,11 +547,7 @@ pub unsafe fn vmo_visit(
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void),
     arg: *mut c_void,
 ) -> bool {
-    let ok = if attached_only {
-        ORPHAN_SHM.with(|cell| !cell.borrow().loc.area.is_null())
-    } else {
-        orphan_attach()
-    };
+    let ok = if attached_only { ORPHAN_SHM.with(|cell| !cell.borrow().loc.area.is_null()) } else { orphan_attach() };
     if !ok {
         return false;
     }
@@ -660,8 +566,7 @@ pub struct VmStoreReq {
     pub tot: u64,
     pub sf: u32,
     pub cf: u32,
-    pub chk:
-        extern "C" fn(u64, u64, u32, u32, u32, u64, bool, bool, u32, u32, u64, u32, u32) -> bool,
+    pub chk: extern "C" fn(u64, u64, u32, u32, u32, u64, bool, bool, u32, u32, u64, u32, u32) -> bool,
 }
 impl core::fmt::Debug for VmStoreReq {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -669,27 +574,7 @@ impl core::fmt::Debug for VmStoreReq {
     }
 }
 pub fn vm_store_try(
-    VmStoreReq {
-        rel,
-        en,
-        cnt,
-        av,
-        af,
-        tot,
-        sf,
-        cf,
-        chk,
-    }: VmStoreReq,
+    VmStoreReq { rel, en, cnt, av, af, tot, sf, cf, chk }: VmStoreReq,
 ) -> Result<(), sift_host::SiftError> {
-    vm_store_meta_inner(VmStoreMetaReq {
-        rel,
-        en,
-        cnt,
-        av,
-        af,
-        tot,
-        sf,
-        cf,
-        chk,
-    })
+    vm_store_meta_inner(VmStoreMetaReq { rel, en, cnt, av, af, tot, sf, cf, chk })
 }

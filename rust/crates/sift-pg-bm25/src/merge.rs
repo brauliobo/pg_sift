@@ -32,11 +32,7 @@ pub struct SiftMergePolicy {
     pub subtier_ratio: bool,
     pub queue: *mut SiftMergeQueue,
 }
-pub unsafe extern "C" fn sift_merge_same_tier(
-    pol: *const SiftMergePolicy,
-    e: *const SiftSegEntry,
-    n: c_int,
-) -> bool {
+pub unsafe extern "C" fn sift_merge_same_tier(pol: *const SiftMergePolicy, e: *const SiftSegEntry, n: c_int) -> bool {
     if n <= 1 || pol.is_null() || e.is_null() {
         return true;
     }
@@ -45,18 +41,10 @@ pub unsafe extern "C" fn sift_merge_same_tier(
     merge_same_tier(&sizes, pol.tier_base, pol.fanin)
 }
 #[inline]
-unsafe fn candidate_cmp(
-    a: *const SiftSegEntry,
-    b: *const SiftSegEntry,
-    comps: &mut i64,
-) -> Ordering {
+unsafe fn candidate_cmp(a: *const SiftSegEntry, b: *const SiftSegEntry, comps: &mut i64) -> Ordering {
     *comps += 1;
     let (ba, bb) = unsafe { ((*a).bytes, (*b).bytes) };
-    if ba == bb {
-        (a as usize).cmp(&(b as usize))
-    } else {
-        ba.cmp(&bb)
-    }
+    if ba == bb { (a as usize).cmp(&(b as usize)) } else { ba.cmp(&bb) }
 }
 fn update_reducible(q: &mut SiftMergeQueue) {
     unsafe {
@@ -69,11 +57,7 @@ fn update_reducible(q: &mut SiftMergeQueue) {
 }
 pub fn sift_rs_merge_irreducible(segs: &[SiftSegEntry], max_merge_bytes: u64) -> c_int {
     let slice = segs;
-    let mut sizes: Vec<u64> = slice
-        .iter()
-        .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
-        .map(|e| e.bytes)
-        .collect();
+    let mut sizes: Vec<u64> = slice.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| e.bytes).collect();
     merge_irreducible_count(&mut sizes, max_merge_bytes) as i32
 }
 pub unsafe fn sift_rs_merge_immutables(
@@ -84,11 +68,7 @@ pub unsafe fn sift_rs_merge_immutables(
     comps_out: &mut i64,
 ) {
     unsafe {
-        qr.cap = if max_merge_bytes != 0 {
-            max_merge_bytes
-        } else {
-            u64::MAX
-        };
+        qr.cap = if max_merge_bytes != 0 { max_merge_bytes } else { u64::MAX };
         qr.count = nsegs;
         qr.n = 0;
         let n_u = nsegs.max(0) as usize;
@@ -103,9 +83,7 @@ pub unsafe fn sift_rs_merge_immutables(
         qr.n = cnt as i32;
         let mut comps = 0i64;
         if cnt > 1 {
-            sift_host::sort::sort_by(&mut order_all[..cnt], &mut |&a, &b| {
-                candidate_cmp(a, b, &mut comps)
-            });
+            sift_host::sort::sort_by(&mut order_all[..cnt], &mut |&a, &b| candidate_cmp(a, b, &mut comps));
         }
         update_reducible(qr);
         *comps_out = comps;
@@ -178,11 +156,7 @@ pub unsafe fn sift_rs_merge_pick_plan(
             .iter()
             .map(|&p| {
                 let e = &*p;
-                MergePlanSeg {
-                    bytes: e.bytes,
-                    ndocs: e.ndocs,
-                    dirty: (e.flags & SIFT_SEG_DIRTY) != 0,
-                }
+                MergePlanSeg { bytes: e.bytes, ndocs: e.ndocs, dirty: (e.flags & SIFT_SEG_DIRTY) != 0 }
             })
             .collect();
         let (first, picked) = pick_merge_plan(

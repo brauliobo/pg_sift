@@ -1,6 +1,5 @@
 use crate::dispatch::io::{
-    pg_attr_src_try, pg_blob_max, pg_dict_max, pg_inv_pool_max, pg_inv_run_docs_limit,
-    pg_seg_postings_knob,
+    pg_attr_src_try, pg_blob_max, pg_dict_max, pg_inv_pool_max, pg_inv_run_docs_limit, pg_seg_postings_knob,
 };
 #[cfg(feature = "host-pg")]
 use crate::dispatch::rs_drop_handle_now;
@@ -8,31 +7,28 @@ use crate::dispatch::rs_register_drop_handle;
 #[cfg(feature = "host-pg")]
 use crate::host::pg_pfree;
 use crate::host::{
-    alloc_typed, check_interrupts_err, host_alloc_zero_checked, mcxt_create, pg_mcxt_delete,
-    unwrap_or_raise,
+    alloc_typed, check_interrupts_err, host_alloc_zero_checked, mcxt_create, pg_mcxt_delete, unwrap_or_raise,
 };
 #[cfg(feature = "host-pg")]
 use crate::inv_driver::sift_rs_ib_admit;
 use crate::inv_driver::{
-    RsInvBuf, sift_rs_ib_add, sift_rs_ib_drop, sift_rs_ib_f21, sift_rs_ib_fields, sift_rs_ib_fits,
-    sift_rs_ib_full, sift_rs_ib_new, sift_rs_ib_spill, sift_rs_ib_stat, sift_rs_ib_write,
+    RsInvBuf, sift_rs_ib_add, sift_rs_ib_drop, sift_rs_ib_f21, sift_rs_ib_fields, sift_rs_ib_fits, sift_rs_ib_full,
+    sift_rs_ib_new, sift_rs_ib_spill, sift_rs_ib_stat, sift_rs_ib_write,
 };
 #[cfg(feature = "host-pg")]
-use crate::inv_driver::{
-    sift_rs_ib_after, sift_rs_ib_attrs, sift_rs_ib_lifecycle, sift_rs_ib_write_fits,
-};
+use crate::inv_driver::{sift_rs_ib_after, sift_rs_ib_attrs, sift_rs_ib_lifecycle, sift_rs_ib_write_fits};
 use crate::runs::entry::run_new;
 #[cfg(feature = "host-pg")]
 use crate::runs::entry::run_new_home;
 use crate::runs::{
-    CBatch, CRunIO, CSiftRun, batch_pos_limit, io_put_rs, sift_rs_r3_batch_flush,
-    sift_rs_r3_batch_put, sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_run_sample,
+    CBatch, CRunIO, CSiftRun, batch_pos_limit, io_put_rs, sift_rs_r3_batch_flush, sift_rs_r3_batch_put,
+    sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_run_sample,
 };
 use crate::seg_abi::{CItemPointerData, CSiftScoreRef};
 use crate::writer::{
-    CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs,
-    sift_rs_r3_segw_begin, sift_rs_r3_segw_begin_term, sift_rs_r3_segw_captured_attrs,
-    sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish, sift_segw_track,
+    CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin,
+    sift_rs_r3_segw_begin_term, sift_rs_r3_segw_captured_attrs, sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields,
+    sift_rs_r3_segw_finish, sift_segw_track,
 };
 use crate::{SiftSegEntry, SiftTermFreq};
 use core::ffi::{c_int, c_void};
@@ -79,12 +75,7 @@ unsafe extern "C" fn ib_drop_void(p: *mut c_void) {
 }
 
 impl InvHost for CSiftInvBuf {
-    fn check_reserve(
-        &mut self,
-        build_limit: usize,
-        bytes: usize,
-        rs_live: usize,
-    ) -> Result<(), SiftError> {
+    fn check_reserve(&mut self, build_limit: usize, bytes: usize, rs_live: usize) -> Result<(), SiftError> {
         #[cfg(feature = "host-pg")]
         {
             unsafe extern "C" {
@@ -99,17 +90,11 @@ impl InvHost for CSiftInvBuf {
                 return Ok(());
             }
             // SAFETY: `self.parent` is a valid PG memory context.
-            let live = unsafe { sift_pg_base::pg::mcxt::mcxt_allocated(self.parent, true) }
-                .saturating_add(rs_live);
-            if bytes
-                .checked_add(ALLOCSET_SMALL_MAXSIZE)
-                .is_some_and(|need| need <= build_limit.saturating_sub(live))
-            {
+            let live = unsafe { sift_pg_base::pg::mcxt::mcxt_allocated(self.parent, true) }.saturating_add(rs_live);
+            if bytes.checked_add(ALLOCSET_SMALL_MAXSIZE).is_some_and(|need| need <= build_limit.saturating_sub(live)) {
                 return Ok(());
             }
-            crate::host::call_host(|eb| unsafe {
-                sift_host_postings_limit(live, bytes, build_limit, eb)
-            })
+            crate::host::call_host(|eb| unsafe { sift_host_postings_limit(live, bytes, build_limit, eb) })
         }
         #[cfg(not(feature = "host-pg"))]
         {
@@ -166,11 +151,7 @@ impl InvHost for CSiftInvBuf {
     ) -> Result<(), SiftError> {
         let mut off = 0usize;
         for i in 0..keys.len() {
-            let rec = if haspos && !pos.is_empty() {
-                pos[off..].as_ptr()
-            } else {
-                ptr::null()
-            };
+            let rec = if haspos && !pos.is_empty() { pos[off..].as_ptr() } else { ptr::null() };
             let rlen = if haspos && i < plen.len() { plen[i] } else { 0 };
             unsafe { sift_rs_r3_batch_put(self.bt, keys[i], tf[i], dl[i], rec, rlen)? };
             if haspos {
@@ -202,11 +183,7 @@ fn pool_max() -> u32 {
     if k > 0 { k } else { POOL_MAX_BLOCKS }
 }
 
-pub unsafe extern "C" fn sift_inv_create(
-    budget: usize,
-    mcxt: *mut HostMemCtx,
-    positions: bool,
-) -> *mut CSiftInvBuf {
+pub unsafe extern "C" fn sift_inv_create(budget: usize, mcxt: *mut HostMemCtx, positions: bool) -> *mut CSiftInvBuf {
     // SAFETY: allocates `CSiftInvBuf` in `mcxt` and registers drop handle for `RsInvBuf`.
     unsafe {
         let b_ptr = host_alloc_zero_checked::<CSiftInvBuf>(mcxt);
@@ -439,11 +416,7 @@ unsafe fn inv_write_tracked_inner(
             let layout = sift_rs_ib_stat(&*rs, 4) as u16;
             let positions = sift_rs_ib_stat(&*rs, 5) != 0;
             let sw = sift_rs_r3_segw_begin(wt, seg_gen, ref_p, cxt, positions, budget)?;
-            let attr_src = if layout == 0 {
-                pg_attr_src_try(wt, cxt)?
-            } else {
-                ptr::null_mut()
-            };
+            let attr_src = if layout == 0 { pg_attr_src_try(wt, cxt)? } else { ptr::null_mut() };
             let bt = alloc_typed::<CBatch>(cxt, 1, true, false)?;
             (&mut *bt).pos_limit = batch_pos_limit(budget);
             if !attr_src.is_null() {
@@ -475,9 +448,7 @@ pub(crate) unsafe fn sift_inv_write_tracked(
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) {
-    unwrap_or_raise(unsafe {
-        inv_write_tracked_inner(&mut *b, wt, seg_gen, ref_p, entry, progress, arg)
-    });
+    unwrap_or_raise(unsafe { inv_write_tracked_inner(&mut *b, wt, seg_gen, ref_p, entry, progress, arg) });
 }
 
 pub unsafe extern "C" fn sift_inv_write(
@@ -509,11 +480,7 @@ unsafe fn spill_to_inner(b: &mut CSiftInvBuf, run_ptr: *mut CSiftRun) -> Result<
                 run.sum_dl = meta.sum_dl;
                 if run.nfields > 0 {
                     let fdl_dst = run_ptr.add(1).cast::<u64>();
-                    sift_pg_base::guard::copy_opt(
-                        meta.sum_fdl.as_ptr(),
-                        fdl_dst,
-                        run.nfields.max(0) as usize,
-                    );
+                    sift_pg_base::guard::copy_opt(meta.sum_fdl.as_ptr(), fdl_dst, run.nfields.max(0) as usize);
                 }
             }
             sift_rs_r3_run_finish(run_ptr, &mut io)?;
@@ -538,10 +505,7 @@ pub unsafe extern "C" fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
 }
 
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_spill_fileset(
-    b: *mut CSiftInvBuf,
-    home: *mut c_void,
-) -> *mut CSiftRun {
+pub(crate) unsafe fn sift_inv_spill_fileset(b: *mut CSiftInvBuf, home: *mut c_void) -> *mut CSiftRun {
     // SAFETY: allocates fileset-backed run in `b.parent` and spills inverted buffer to it.
     unsafe {
         let bm = &mut *b;

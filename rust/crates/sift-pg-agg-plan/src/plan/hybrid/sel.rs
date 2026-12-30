@@ -34,8 +34,7 @@ pub unsafe fn sift_granule_sel_compose(
         let maybe_s = (!maybe.is_null()).then(|| crate::guard::opt_slice(maybe, words));
         let scope_s = (!scope_mask.is_null()).then(|| crate::guard::opt_slice(scope_mask, words));
         let text_s = (!text_mask.is_null()).then(|| crate::guard::opt_slice(text_mask, words));
-        let out_live_s =
-            (!out_live.is_null()).then(|| crate::guard::opt_slice_mut(out_live, words));
+        let out_live_s = (!out_live.is_null()).then(|| crate::guard::opt_slice_mut(out_live, words));
         let res = granule_sel_compose(GranuleSelComposeArgs {
             nrows,
             live: live_s,

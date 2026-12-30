@@ -47,8 +47,7 @@ pub(super) static TABLE: RootHost = RootHost {
     sift_f2_manifest_meta: crate::f2::storage::root::cache::sift_f2_manifest_meta,
     sift_f2_par_plan_stream: crate::f2::storage::root::scan::par::sift_f2_par_plan_stream,
     sift_f2_parallel_view: crate::f2::storage::root::scan::slab_view::sift_f2_parallel_view,
-    sift_f2_pg_check_interrupts_try:
-        crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try,
+    sift_f2_pg_check_interrupts_try: crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try,
     sift_f2_pin_exc: crate::f2::storage::root::trampolines::sift_f2_pin_exc,
     sift_f2_pin_hold_ref: crate::f2::storage::root::stor::gbuf::sift_f2_pin_hold_ref,
     sift_f2_pin_unhold: crate::f2::storage::root::stor::gbuf::sift_f2_pin_unhold,
@@ -57,14 +56,7 @@ pub(super) static TABLE: RootHost = RootHost {
     sift_f2_scan_morsel_begin: crate::f2::storage::root::scan::par::sift_f2_scan_morsel_begin,
     sift_f2_slab_desc_read: crate::f2::storage::root::scan::slab_view::sift_f2_slab_desc_read,
     sift_f2_spec_key_sig: crate::f2::storage::root::entry::sift_f2_spec_key_sig,
-    sift_f2_tail_relocate_ex: |rel,
-                               store,
-                               horizon,
-                               _hot_cut,
-                               skip_scope,
-                               keep_dead,
-                               skip_gen_from,
-                               lock_skipped| unsafe {
+    sift_f2_tail_relocate_ex: |rel, store, horizon, _hot_cut, skip_scope, keep_dead, skip_gen_from, lock_skipped| unsafe {
         crate::f2::storage::root::tail::sift_f2_tail_relocate_ex(
             crate::f2::storage::root::tail::SiftF2TailRelocateExArgs {
                 rel,
@@ -79,28 +71,16 @@ pub(super) static TABLE: RootHost = RootHost {
         )
     },
     sift_f2_tid_scan_view: crate::f2::storage::root::scan::locate_ops::sift_f2_tid_scan_view,
-    sift_f2s3_chk_mcxt_create_try:
-        crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_jrnl_check_drop_nn_try:
-        crate::f2::storage::root::journal::host::sift_f2s3_jrnl_check_drop_nn_try,
+    sift_f2s3_chk_mcxt_create_try: crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try,
+    sift_f2s3_jrnl_check_drop_nn_try: crate::f2::storage::root::journal::host::sift_f2s3_jrnl_check_drop_nn_try,
     sift_part_try_seal: crate::f2::storage::root::trampolines::sift_part_try_seal,
     sift_plan_cache_get: crate::f2::storage::root::cache::sift_plan_cache_get,
-    sift_skip_open: |rel, part| unsafe {
-        crate::f2::storage::root::trampolines::sift_skip_open(rel, part).cast()
-    },
+    sift_skip_open: |rel, part| unsafe { crate::f2::storage::root::trampolines::sift_skip_open(rel, part).cast() },
     sift_skip_probe: |rel, part, r, q, g, no_nulls| unsafe {
-        crate::f2::storage::root::trampolines::sift_skip_probe(
-            rel,
-            part,
-            r.cast(),
-            q.cast(),
-            g,
-            no_nulls,
-        )
+        crate::f2::storage::root::trampolines::sift_skip_probe(rel, part, r.cast(), q.cast(), g, no_nulls)
     },
     sift_skip_query: |r, def, p, dict, ps| unsafe {
-        crate::f2::storage::root::trampolines::sift_skip_query(r.cast(), def, p, dict.cast(), ps)
-            .cast()
+        crate::f2::storage::root::trampolines::sift_skip_query(r.cast(), def, p, dict.cast(), ps).cast()
     },
     sift_tid_hash_probe: |rel, part, dir, nrows, tid, probe, match_fn, arg| unsafe {
         crate::f2::storage::root::trampolines::sift_tid_hash_probe(

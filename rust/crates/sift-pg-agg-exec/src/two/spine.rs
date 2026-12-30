@@ -1,45 +1,31 @@
 use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr};
 use crate::shared::externs as pg;
 use crate::two::abi::{
-    CTwoDim, CTwoPlan, TWO_DIM_INNER, TWO_DIM_SEMI, pg_bms_add_member, pg_bms_is_member,
-    pg_bms_next_member, pg_lappend, pg_lappend_int, pg_lappend_oid, pg_pull_vars,
+    CTwoDim, CTwoPlan, TWO_DIM_INNER, TWO_DIM_SEMI, pg_bms_add_member, pg_bms_is_member, pg_bms_next_member,
+    pg_lappend, pg_lappend_int, pg_lappend_oid, pg_pull_vars,
 };
 use crate::two::plan_exports::{
-    sift_rs_two_join_dims_within_budget, sift_rs_two_resolve_vars_side,
-    sift_rs_two_vars_in_step_rels,
+    sift_rs_two_join_dims_within_budget, sift_rs_two_resolve_vars_side, sift_rs_two_vars_in_step_rels,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
-pub unsafe fn vars_side(
-    t: &CTwoPlan,
-    e: *mut c_void,
-    split_dim: c_int,
-) -> Result<c_int, SiftError> {
+pub unsafe fn vars_side(t: &CTwoPlan, e: *mut c_void, split_dim: c_int) -> Result<c_int, SiftError> {
     unsafe {
         let vars = pg_pull_vars(e.cast_const().cast(), false)?;
         let n = list_len(vars);
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let mut s: c_int = -2;
-            let super::abi::Variable {
-                level,
-                attribute,
-                relation,
-                ..
-            } = super::abi::variable(v.cast());
+            let super::abi::Variable { level, attribute, relation, .. } = super::abi::variable(v.cast());
             if level == 0 && attribute > 0 {
                 let varno = relation as u32;
                 if varno == t.srti {
                     s = 0;
                 } else {
-                    let lim = if split_dim < 0 {
-                        t.ndims
-                    } else {
-                        split_dim + 1
-                    };
+                    let lim = if split_dim < 0 { t.ndims } else { split_dim + 1 };
                     for d in 0..lim {
                         let rels = (*t.dim.add(d as usize)).rels;
                         if pg_bms_is_member(varno as c_int, rels) {
@@ -68,9 +54,7 @@ unsafe fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: *mut c_void) -> Result<b
         let mut forbidden = false;
         let mut has_vars = false;
 
-        crate::guard::call_host(|eb| {
-            pg::sift_two_pg_placeholder(&mut forbidden, &mut has_vars, e.cast(), eb)
-        })?;
+        crate::guard::call_host(|eb| pg::sift_two_pg_placeholder(&mut forbidden, &mut has_vars, e.cast(), eb))?;
         if forbidden || !has_vars {
             return Ok(false);
         }
@@ -78,14 +62,8 @@ unsafe fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: *mut c_void) -> Result<b
         let n = list_len(vars);
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
-            let super::abi::Variable {
-                level, attribute, ..
-            } = super::abi::variable(v.cast());
-            let s = if level == 0 && attribute > 0 {
-                two_side(t, v.cast())?
-            } else {
-                -1
-            };
+            let super::abi::Variable { level, attribute, .. } = super::abi::variable(v.cast());
+            let s = if level == 0 && attribute > 0 { two_side(t, v.cast())? } else { -1 };
             sides.push(s);
         }
         Ok(sift_rs_two_vars_in_step_rels(&sides, dim_idx))
@@ -148,17 +126,9 @@ unsafe fn dim_pair(
         if !left_has_vars || !right_has_vars {
             return Ok(false);
         }
-        let eff_op = if ls == 0 {
-            opno
-        } else {
-            crate::abi::pg_leaves::c_try(|| super::ops::get_commutator(opno))?
-        };
+        let eff_op = if ls == 0 { opno } else { crate::abi::pg_leaves::c_try(|| super::ops::get_commutator(opno))? };
         let d = &mut *t.dim.add(dim_idx as usize);
-        d.cell_keys = (pg_lappend(
-            d.cell_keys.cast(),
-            if ls == 0 { l.cast() } else { r.cast() },
-        )?)
-        .cast();
+        d.cell_keys = (pg_lappend(d.cell_keys.cast(), if ls == 0 { l.cast() } else { r.cast() })?).cast();
         d.spine_keys = pg_lappend(d.spine_keys, if ls == 0 { r.cast() } else { l.cast() })?;
         d.ops = pg_lappend_oid(d.ops, eff_op)?;
         d.colls = pg_lappend_oid(d.colls, collid)?;
@@ -225,31 +195,18 @@ unsafe fn decompose_join(
                     &mut dimension_rel,
                 )
             })?;
-            let k = sift_agg_two::plan_cost::classify_join_dim_kind(
-                jtag,
-                in_outer,
-                in_inner,
-                unique_dimension,
-                projected,
-            );
+            let k =
+                sift_agg_two::plan_cost::classify_join_dim_kind(jtag, in_outer, in_inner, unique_dimension, projected);
             if k < 0 {
                 return Ok(false);
             }
-            steps.push(JoinStep {
-                restrictlist: restrictlist.cast(),
-                dim: dimension_rel.cast(),
-                kind: k,
-            });
+            steps.push(JoinStep { restrictlist: restrictlist.cast(), dim: dimension_rel.cast(), kind: k });
             p = arms_child.cast();
         }
         Ok(false)
     }
 }
-unsafe fn dim_join(
-    t: &mut CTwoPlan,
-    dim_idx: c_int,
-    restrictlist: *const PgList,
-) -> Result<bool, SiftError> {
+unsafe fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: *const PgList) -> Result<bool, SiftError> {
     unsafe {
         let dkind = (*t.dim.add(dim_idx as usize)).kind;
         for ri in crate::abi::pg_leaves::list_iter_ptr::<u8>(restrictlist.cast()) {
@@ -273,10 +230,7 @@ unsafe fn dim_join(
         Ok(!(*t.dim.add(dim_idx as usize)).cell_keys.is_null())
     }
 }
-unsafe fn try_join_path(
-    t: &mut CTwoPlan,
-    p: *const sift_abi::handles::Path,
-) -> Result<bool, SiftError> {
+unsafe fn try_join_path(t: &mut CTwoPlan, p: *const sift_abi::handles::Path) -> Result<bool, SiftError> {
     unsafe {
         let mut steps = Vec::new();
         if !{ decompose_join(t, p, &mut steps) }? || steps.is_empty() {
@@ -284,12 +238,7 @@ unsafe fn try_join_path(
         }
         steps.reverse();
         t.ndims = steps.len() as c_int;
-        let raw = crate::common::pg_alloc_bytes(
-            ptr::null_mut(),
-            steps.len() * size_of::<CTwoDim>(),
-            0,
-            true,
-        )?;
+        let raw = crate::common::pg_alloc_bytes(ptr::null_mut(), steps.len() * size_of::<CTwoDim>(), 0, true)?;
         t.dim = raw.cast::<CTwoDim>();
         t.post_quals = ptr::null_mut();
         let mut drows = Vec::with_capacity(steps.len());
@@ -332,13 +281,7 @@ pub unsafe fn two_candidates(
         let mut base = core::ptr::null_mut();
 
         crate::guard::call_host(|_| {
-            pg::sift_two_pg_relkind(
-                &mut arms_relation,
-                &mut relation_kind,
-                root.cast(),
-                input.cast(),
-                &mut base,
-            )
+            pg::sift_two_pg_relkind(&mut arms_relation, &mut relation_kind, root.cast(), input.cast(), &mut base)
         })?;
         if relation_kind == 1 {
             return Ok(if arms_relation {
@@ -361,13 +304,7 @@ pub unsafe fn two_candidates(
             let mut candidate_rel = core::ptr::null_mut();
 
             crate::guard::call_host(|eb| {
-                pg::sift_two_pg_base_rel(
-                    &mut candidate,
-                    i64::from(idx),
-                    root.cast(),
-                    &mut candidate_rel,
-                    eb,
-                )
+                pg::sift_two_pg_base_rel(&mut candidate, i64::from(idx), root.cast(), &mut candidate_rel, eb)
             })?;
             if candidate {
                 cands = pg_lappend(cands.cast(), candidate_rel.cast())?.cast();
@@ -379,8 +316,8 @@ pub unsafe fn two_candidates(
 pub unsafe fn two_from(t: &mut CTwoPlan, cand: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
         let relation_id = sift_pg_base::sys::pg_relopt_relid(cand.cast());
-        let base_relation = sift_pg_base::sys::pg_relopt_reloptkind(t.input.cast())
-            == sift_pg_base::sys::pg_layout().relopt_baserel;
+        let base_relation =
+            sift_pg_base::sys::pg_relopt_reloptkind(t.input.cast()) == sift_pg_base::sys::pg_layout().relopt_baserel;
         let pathlist = sift_pg_base::sys::pg_relopt_pathlist(t.input.cast());
         t.rel = cand.cast();
         t.srti = relation_id;
@@ -394,8 +331,7 @@ pub unsafe fn two_from(t: &mut CTwoPlan, cand: *mut c_void) -> Result<bool, Sift
             if try_join_path(&mut trial, p.cast_const().cast())? {
                 let mut dcost = 0.0f64;
                 for d in 0..trial.ndims {
-                    dcost +=
-                        sift_pg_base::sys::pg_path_total((*trial.dim.add(d as usize)).path.cast());
+                    dcost += sift_pg_base::sys::pg_path_total((*trial.dim.add(d as usize)).path.cast());
                 }
                 if best_cost < 0.0 || dcost < best_cost {
                     best = trial;
@@ -427,9 +363,9 @@ pub unsafe fn two_pack_dims(
         let mut tlists_v = Vec::with_capacity(ndims as usize);
         let mut offs_v = Vec::with_capacity(ndims as usize);
         let mut offset = 0;
-        for (entry, dp) in crate::abi::pg_leaves::list_iter_ptr::<u8>(raw_list.cast()).zip(
-            crate::abi::pg_leaves::list_iter_ptr::<u8>(custom_plans.cast()).skip(narms as usize),
-        ) {
+        for (entry, dp) in crate::abi::pg_leaves::list_iter_ptr::<u8>(raw_list.cast())
+            .zip(crate::abi::pg_leaves::list_iter_ptr::<u8>(custom_plans.cast()).skip(narms as usize))
+        {
             let il = list_nth_ptr(entry.cast(), 1);
             let mut r: *mut sift_abi::PgBitmapset = ptr::null_mut();
             for m in crate::abi::pg_leaves::list_iter_int(il.cast()) {
@@ -441,10 +377,7 @@ pub unsafe fn two_pack_dims(
             offs_v.push(offset);
             offset += list_len(tl.cast());
         }
-        let mut mutate = |node: *mut c_void,
-                          outer_dim: c_int,
-                          earlier_inner: bool|
-         -> Result<*mut c_void, SiftError> {
+        let mut mutate = |node: *mut c_void, outer_dim: c_int, earlier_inner: bool| -> Result<*mut c_void, SiftError> {
             let mut rewritten = core::ptr::null_mut();
 
             crate::guard::call_host(|eb| {
@@ -471,19 +404,10 @@ pub unsafe fn two_pack_dims(
             let mut ops4 = pg_lappend(ptr::null_mut(), list_nth_ptr(ops.cast(), 0))?;
             ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast(), 1))?;
             ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast(), 2))?;
-            ops4 = pg_lappend(
-                ops4,
-                mutate(list_nth_ptr(ops.cast(), 3).cast(), d, true)?.cast(),
-            )?;
+            ops4 = pg_lappend(ops4, mutate(list_nth_ptr(ops.cast(), 3).cast(), d, true)?.cast())?;
             let mut item = pg_lappend(ptr::null_mut(), list_nth_ptr(entry.cast(), 0))?;
-            item = pg_lappend(
-                item,
-                mutate(list_nth_ptr(entry.cast(), 2).cast(), -1, false)?.cast(),
-            )?;
-            item = pg_lappend(
-                item,
-                mutate(list_nth_ptr(entry.cast(), 3).cast(), d, false)?.cast(),
-            )?;
+            item = pg_lappend(item, mutate(list_nth_ptr(entry.cast(), 2).cast(), -1, false)?.cast())?;
+            item = pg_lappend(item, mutate(list_nth_ptr(entry.cast(), 3).cast(), d, false)?.cast())?;
             item = pg_lappend(item, ops4.cast())?;
             packed = pg_lappend(packed, item.cast())?;
         }

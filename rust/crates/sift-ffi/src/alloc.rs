@@ -29,9 +29,7 @@ fn flush_tl(delta: isize) {
     let reported = REPORTED.load(Ordering::Relaxed);
     let live = LIVE.fetch_add(delta, Ordering::Relaxed).wrapping_add(delta);
     if live.wrapping_sub(reported).unsigned_abs() >= FLUSH_THRESHOLD
-        && REPORTED
-            .compare_exchange(reported, live, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
+        && REPORTED.compare_exchange(reported, live, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     {
         // SAFETY: the host only records freed bytes and never longjmps.
         unsafe { sift_host_mem_note_rust_delta(live.wrapping_sub(reported) as i64) };

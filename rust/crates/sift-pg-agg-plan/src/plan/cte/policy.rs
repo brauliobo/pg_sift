@@ -2,8 +2,7 @@
 use crate::ile::keys_src;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
-    FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free,
-    p_list_len, p_list_nth,
+    FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free, p_list_len, p_list_nth,
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk};
 use crate::plan::host::client;
@@ -28,8 +27,7 @@ impl CtePolicyHost for PgCteHost {
         stmt_walk(stmt.raw.cast(), &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
-                let list =
-                    cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();
+                let list = cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();
                 if !list.is_null() {
                     for oid in client::list_oids(list.cast()) {
                         if seen.insert(oid) {
@@ -55,8 +53,7 @@ impl CtePolicyHost for PgCteHost {
         Ok(out)
     }
     fn rel_competing_index_leads(&mut self, relid: u32) -> Result<RelIndexLeads, SiftError> {
-        let rel =
-            expressions::table_open(u64::from(relid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+        let rel = expressions::table_open(u64::from(relid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let res = (|| -> Result<RelIndexLeads, SiftError> {
             let idxs = expressions::relation_indexes(rel)?;
             let mut has_expr_index = false;
@@ -75,10 +72,7 @@ impl CtePolicyHost for PgCteHost {
                 }
             }
             p_list_free(idxs);
-            Ok(RelIndexLeads {
-                has_expr_index,
-                lead_attnos,
-            })
+            Ok(RelIndexLeads { has_expr_index, lead_attnos })
         })();
         let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
         res
@@ -96,13 +90,7 @@ impl CtePolicyHost for PgCteHost {
             }
         }
         let mut vars = Vec::new();
-        crate::plan::cte::tree_walk::deep_walk_with(
-            expr.raw,
-            None,
-            0,
-            false,
-            CollectVars(&mut vars),
-        )?;
+        crate::plan::cte::tree_walk::deep_walk_with(expr.raw, None, 0, false, CollectVars(&mut vars))?;
         Ok(vars)
     }
 }

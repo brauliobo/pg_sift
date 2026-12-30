@@ -2,18 +2,15 @@ use crate::c::sift_host_hash_bytes;
 use crate::plan::group::generic_keys::genkey_ref_inner;
 use crate::plan::node::ca;
 use crate::plan::node::{
-    BITOID, CASHOID, OwnedSlot, VARBITOID, own_in_cx, owned_drop, pg_alloc_cx, pg_free,
-    pg_mcxt_create, rs_out, rs_void,
+    BITOID, CASHOID, OwnedSlot, VARBITOID, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out, rs_void,
 };
 use crate::plan::spill::iter_abi::{
-    gspill_iter_begin_inner, gspill_iter_close_inner, gspill_iter_cxt_inner,
-    gspill_iter_drop_mem_inner, gspill_iter_next_inner, gspill_iter_owned_inner,
-    gspill_iter_set_owned_inner,
+    gspill_iter_begin_inner, gspill_iter_close_inner, gspill_iter_cxt_inner, gspill_iter_drop_mem_inner,
+    gspill_iter_next_inner, gspill_iter_owned_inner, gspill_iter_set_owned_inner,
 };
 use crate::plan::spill::set::{
-    BsortCmpFn, SiftRecPutFn, gspill_close_inner, gspill_cxt_inner, gspill_drop_mem_inner,
-    gspill_flush_inner, gspill_new_inner, gspill_owned_inner, gspill_put_bucket_ht_inner,
-    gspill_put_ht_inner, gspill_set_owned_inner,
+    BsortCmpFn, SiftRecPutFn, gspill_close_inner, gspill_cxt_inner, gspill_drop_mem_inner, gspill_flush_inner,
+    gspill_new_inner, gspill_owned_inner, gspill_put_bucket_ht_inner, gspill_put_ht_inner, gspill_set_owned_inner,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -23,9 +20,7 @@ use sift_host::SiftError;
 use sift_ht::distinct::genkey::GenKeyTable;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_current as sift_r3_mcxt_current;
 use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
-use sift_pg_agg_abi::vector::{
-    CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT,
-};
+use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT};
 /* ---- 2. SiftGenKey (offset 0 MUST stay `*mut GenKeyTable` for ht_generic direct exports) ---- */
 #[repr(C)]
 pub(crate) struct RsGenKey {
@@ -48,17 +43,12 @@ pub(crate) fn genkey_supported(typid: u32) -> Result<bool, SiftError> {
     let tc = ca::type_info(typid, ptr::null_mut(), ptr::null_mut())?;
     Ok(tc.flag0 && (tc.flag1 || matches!(typid, CASHOID | BITOID | VARBITOID)))
 }
-pub fn genkey_new_res(
-    cx: *mut HostMemCtx,
-    typid: u32,
-    collid: u32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn genkey_new_res(cx: *mut HostMemCtx, typid: u32, collid: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let probe = ca::type_info(typid, ptr::null_mut(), ptr::null_mut())?;
     let fsz = probe.value0 as usize;
     let finfos = pg_alloc_cx(cx, 3 * fsz, 8, true)?.cast::<sift_abi::handles::FmgrInfo>();
     let tc = ca::type_info(typid, finfos.cast(), cx.cast())?;
-    let k =
-        pg_alloc_cx(cx, size_of::<RsGenKey>(), align_of::<RsGenKey>(), true)?.cast::<RsGenKey>();
+    let k = pg_alloc_cx(cx, size_of::<RsGenKey>(), align_of::<RsGenKey>(), true)?.cast::<RsGenKey>();
     let (tbl, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, GenKeyTable::new()) }?;
     let vcx = pg_mcxt_create(0, cx, c"sift generic key values")?;
     unsafe {
@@ -81,9 +71,7 @@ pub fn genkey_new_res(
 pub(crate) fn genkey_value_hash_res(k_ptr: *mut RsGenKey, value: usize) -> Result<u32, SiftError> {
     let k = unsafe { &*k_ptr };
     if k.by_image && k.typbyval {
-        return Ok(unsafe {
-            sift_host_hash_bytes((&raw const value).cast::<u8>(), k.typlen as usize)
-        });
+        return Ok(unsafe { sift_host_hash_bytes((&raw const value).cast::<u8>(), k.typlen as usize) });
     }
     if k.by_image {
         let p = value as *const u8;
@@ -98,11 +86,7 @@ pub(crate) fn genkey_value_hash_res(k_ptr: *mut RsGenKey, value: usize) -> Resul
     }
     crate::plan::node::direct::fn_call1_coll(k.finfos.cast(), k.collid, value as u64)
 }
-pub(crate) fn genkey_equal_res(
-    k_ptr: *mut RsGenKey,
-    a_val: usize,
-    b_val: usize,
-) -> Result<bool, SiftError> {
+pub(crate) fn genkey_equal_res(k_ptr: *mut RsGenKey, a_val: usize, b_val: usize) -> Result<bool, SiftError> {
     let k = unsafe { &*k_ptr };
     crate::plan::node::direct::fn_call2_coll(
         unsafe { k.finfos.byte_add(k.finfo_sz).cast() },
@@ -111,11 +95,7 @@ pub(crate) fn genkey_equal_res(
         b_val as u64,
     )
 }
-fn genkey_find_slot(
-    k_ptr: *mut sift_abi::PgNode,
-    value: usize,
-    hash: u32,
-) -> Result<(u32, u32), SiftError> {
+fn genkey_find_slot(k_ptr: *mut sift_abi::PgNode, value: usize, hash: u32) -> Result<(u32, u32), SiftError> {
     let mut at = unsafe { genkey_ref_inner(k_ptr) }.probe_start(hash);
     loop {
         let hit = unsafe { genkey_ref_inner(k_ptr) }.probe_next(hash, &mut at);
@@ -145,11 +125,7 @@ pub(crate) fn genkey_intern_res(k_ptr: *mut RsGenKey, value: usize) -> Result<u3
     let cpres = crate::plan::node::direct::datum_copy(value as u64, byval, typlen);
     drop(_old_mcxt);
     let copied = cpres? as usize;
-    let val_bytes = if byval {
-        0
-    } else {
-        crate::plan::node::direct::datum_size(copied as u64, byval, typlen)?
-    };
+    let val_bytes = if byval { 0 } else { crate::plan::node::direct::datum_size(copied as u64, byval, typlen)? };
     let Some(code) = unsafe { &mut *tbl }.insert(at, hash, copied, val_bytes) else {
         return Err(SiftError::limit(
             "an aggregate key column has more distinct values than one interner holds",
@@ -222,10 +198,7 @@ pub unsafe fn rec_table_init(
 pub unsafe fn rec_merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), SiftError> {
     crate::plan::node::direct::rec_merge(m.cast(), rec as *mut sift_abi::PgNode)
 }
-pub unsafe fn rec_merge_state(
-    m: *mut CSiftRecMerge,
-    rec: *const u8,
-) -> Result<*mut CSiftAggSlot64, SiftError> {
+pub unsafe fn rec_merge_state(m: *mut CSiftRecMerge, rec: *const u8) -> Result<*mut CSiftAggSlot64, SiftError> {
     Ok(crate::plan::node::direct::rec_merge_state(m.cast(), rec as *mut sift_abi::PgNode)?.cast())
 }
 pub unsafe fn rec_distinct_count(
@@ -254,22 +227,14 @@ pub unsafe fn bsort_begin_raw(
         arg,
     )
 }
-pub unsafe fn bsort_put_raw(
-    bs: *mut sift_abi::PgNode,
-    hash: u64,
-    rec: *const u8,
-    len: u32,
-) -> Result<(), SiftError> {
+pub unsafe fn bsort_put_raw(bs: *mut sift_abi::PgNode, hash: u64, rec: *const u8, len: u32) -> Result<(), SiftError> {
     crate::plan::node::direct::bsort_put_raw(bs, hash, rec as *mut sift_abi::PgNode, len)
 }
 pub unsafe fn bsort_finish(bs: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     crate::plan::node::direct::bsort_finish(bs)
 }
-pub unsafe fn bsort_next_raw(
-    bs: *mut sift_abi::PgNode,
-) -> Result<Option<(*const u8, u32)>, SiftError> {
-    Ok(crate::plan::node::direct::bsort_next_raw(bs)?
-        .map(|(p, l)| (p.cast_const().cast::<u8>(), l)))
+pub unsafe fn bsort_next_raw(bs: *mut sift_abi::PgNode) -> Result<Option<(*const u8, u32)>, SiftError> {
+    Ok(crate::plan::node::direct::bsort_next_raw(bs)?.map(|(p, l)| (p.cast_const().cast::<u8>(), l)))
 }
 pub fn spill_phase_visit(is_read: bool) {
     let _ = ca::phase(if is_read { 1 } else { 2 });
@@ -297,10 +262,7 @@ pub unsafe extern "C" fn sift_gspill_new(
         .cast()
     }
 }
-pub unsafe extern "C" fn sift_gspill_put_ht(
-    sp: *mut sift_abi::handles::SiftGroupSpill,
-    ht: *const CSiftSaltedHT,
-) {
+pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut sift_abi::handles::SiftGroupSpill, ht: *const CSiftSaltedHT) {
     unsafe {
         rs_void(|| {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gspill_cxt_inner(sp.cast()));
@@ -358,15 +320,12 @@ pub unsafe extern "C" fn sift_gspill_iter_begin(
     rs_out(|| gspill_iter_begin_res(sp.cast(), budget, consume)).cast()
 }
 pub fn gspill_iter_next_res(it: *mut sift_abi::PgNode) -> Result<*const CSiftSaltedHT, SiftError> {
-    let _old_mcxt =
-        unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gspill_iter_cxt_inner(it.cast())) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gspill_iter_cxt_inner(it.cast())) };
     let res = unsafe { gspill_iter_next_inner(it.cast()) };
     drop(_old_mcxt);
     res
 }
-pub unsafe extern "C" fn sift_gspill_iter_next(
-    it: *mut SiftGroupSpillIter,
-) -> *const CSiftSaltedHT {
+pub unsafe extern "C" fn sift_gspill_iter_next(it: *mut SiftGroupSpillIter) -> *const CSiftSaltedHT {
     rs_out(|| gspill_iter_next_res(it.cast()))
 }
 pub fn gspill_iter_end_res(it: *mut sift_abi::PgNode) {
@@ -391,11 +350,7 @@ pub fn gspill_free_res(sp: *mut sift_abi::handles::SiftAggSpec) {
 pub unsafe extern "C" fn sift_gspill_free(sp: *mut sift_abi::handles::SiftGroupSpill) {
     gspill_free_res(sp.cast());
 }
-pub unsafe fn sift_genkey_new(
-    cx: *mut HostMemCtx,
-    typid: u32,
-    collid: u32,
-) -> *mut sift_abi::PgNode {
+pub unsafe fn sift_genkey_new(cx: *mut HostMemCtx, typid: u32, collid: u32) -> *mut sift_abi::PgNode {
     rs_out(|| genkey_new_res(cx, typid, collid))
 }
 pub unsafe fn sift_genkey_intern(k: *mut sift_abi::PgNode, value: usize) -> u32 {

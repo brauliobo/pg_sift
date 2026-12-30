@@ -34,17 +34,12 @@ pub use sift_abi::align::align8_u64;
 
 #[inline]
 pub fn ent_cmp<E: AbsorbedEntLike>(part_gen: u64, granule: u32, e: &E) -> Ordering {
-    part_gen
-        .cmp(&e.part_gen())
-        .then_with(|| granule.cmp(&e.granule()))
+    part_gen.cmp(&e.part_gen()).then_with(|| granule.cmp(&e.granule()))
 }
 
 #[inline]
 pub(crate) fn cell_cmp<C: AbsorbedCellLike>(a: &C, b: &C) -> Ordering {
-    a.granule()
-        .cmp(&b.granule())
-        .then_with(|| a.attnum().cmp(&b.attnum()))
-        .then_with(|| a.row().cmp(&b.row()))
+    a.granule().cmp(&b.granule()).then_with(|| a.attnum().cmp(&b.attnum())).then_with(|| a.row().cmp(&b.row()))
 }
 
 /// Computes the deterministic splitmix64 digest of one absorbed cell.
@@ -62,13 +57,7 @@ pub fn absorbed_cell_digest(granule: u32, row: u16, attnum: i16, flags: u8, val:
 pub fn absorbed_cells_digest<C: AbsorbedCellLike>(cells: &[C]) -> u64 {
     let mut digest = 0u64;
     for c in cells {
-        digest = digest.wrapping_add(absorbed_cell_digest(
-            c.granule(),
-            c.row(),
-            c.attnum(),
-            c.flags(),
-            c.val(),
-        ));
+        digest = digest.wrapping_add(absorbed_cell_digest(c.granule(), c.row(), c.attnum(), c.flags(), c.val()));
     }
     digest
 }
@@ -86,20 +75,12 @@ pub fn delta_lower_bound<D: AbsorbedDeltaLike>(deltas: &[D], part_gen: u64) -> u
 }
 
 /// Validates absorbed row entries and strictly ascending row ordinals.
-pub fn validate_absorbed_rows<E: AbsorbedEntLike>(
-    entries: &[E],
-    rows: &[u16],
-) -> Result<(), &'static str> {
+pub fn validate_absorbed_rows<E: AbsorbedEntLike>(entries: &[E], rows: &[u16]) -> Result<(), &'static str> {
     let nrows = rows.len() as u64;
     let mut prev_end = 0u64;
     for (i, e) in entries.iter().enumerate() {
-        let order_bad =
-            i > 0 && ent_cmp(e.part_gen(), e.granule(), &entries[i - 1]) != Ordering::Greater;
-        if e.count() == 0
-            || e.off() != prev_end
-            || e.off() + u64::from(e.count()) > nrows
-            || order_bad
-        {
+        let order_bad = i > 0 && ent_cmp(e.part_gen(), e.granule(), &entries[i - 1]) != Ordering::Greater;
+        if e.count() == 0 || e.off() != prev_end || e.off() + u64::from(e.count()) > nrows || order_bad {
             return Err("corrupt scope object: absorbed rows entry is out of order");
         }
         let start = e.off() as usize;
@@ -126,9 +107,7 @@ pub fn validate_absorbed_deltas<D: AbsorbedDeltaLike, C: AbsorbedCellLike>(
         let expected_off = if i > 0 {
             let prev = &deltas[i - 1];
             if d.part_gen() <= prev.part_gen() {
-                return Err(
-                    "corrupt scope object: absorbed column deltas of part are out of order",
-                );
+                return Err("corrupt scope object: absorbed column deltas of part are out of order");
             }
             prev.off() + prev.count()
         } else {
@@ -165,12 +144,7 @@ pub fn validate_absorbed_deltas<D: AbsorbedDeltaLike, C: AbsorbedCellLike>(
 }
 
 /// Counts total absorbed rows in granules `[first, first + count)` of `part_gen`.
-pub fn absorbed_span_rows<E: AbsorbedEntLike>(
-    entries: &[E],
-    part_gen: u64,
-    first: u32,
-    count: u32,
-) -> u64 {
+pub fn absorbed_span_rows<E: AbsorbedEntLike>(entries: &[E], part_gen: u64, first: u32, count: u32) -> u64 {
     let end = u64::from(first) + u64::from(count);
     let mut total = 0u64;
     let start = ent_lower_bound(entries, part_gen, first);
@@ -202,15 +176,8 @@ pub fn merge_sorted_u16_rows(mut old: &[u16], mut added: &[u16]) -> Vec<u16> {
 
 /// Finds the `[start, end)` range of cells belonging to `granule` inside a
 /// part's sorted cell slice `part_cells`.
-pub fn absorbed_granule_cell_range<C: AbsorbedCellLike>(
-    part_cells: &[C],
-    granule: u32,
-) -> (usize, usize) {
+pub fn absorbed_granule_cell_range<C: AbsorbedCellLike>(part_cells: &[C], granule: u32) -> (usize, usize) {
     let lo = part_cells.partition_point(|c| c.granule() < granule);
-    let end = lo
-        + part_cells[lo..]
-            .iter()
-            .take_while(|c| c.granule() == granule)
-            .count();
+    let end = lo + part_cells[lo..].iter().take_while(|c| c.granule() == granule).count();
     (lo, end)
 }

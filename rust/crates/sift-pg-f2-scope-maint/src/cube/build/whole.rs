@@ -13,14 +13,7 @@ pub(super) unsafe fn close_ref(
         sift_rs_f2a_sbld_account(&mut *b, k)
     }
 }
-fn tail_offer(
-    sp: &SiftBuildSpecSnapC,
-    k: &mut KeyAccC,
-    ring: u32,
-    t: &[SiftScopeTailC],
-    gidx: u32,
-    excl: bool,
-) {
+fn tail_offer(sp: &SiftBuildSpecSnapC, k: &mut KeyAccC, ring: u32, t: &[SiftScopeTailC], gidx: u32, excl: bool) {
     if (sp.flags & SIFT_SMETA_MULTISET) != 0 {
         return;
     }
@@ -31,11 +24,7 @@ fn tail_offer(
 }
 #[inline]
 fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
-    if ring == 0 {
-        &h.time
-    } else {
-        &h.extra_topk[(ring - 1) as usize]
-    }
+    if ring == 0 { &h.time } else { &h.extra_topk[(ring - 1) as usize] }
 }
 pub(super) unsafe fn em_fold_granule(
     v: &SiftBuildViewC,
@@ -49,22 +38,11 @@ pub(super) unsafe fn em_fold_granule(
     unsafe {
         let mut by_rows = false;
         let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let st = sift_rs_f2a_em_fold_granule(
-            *v.em_ptr,
-            src,
-            gidx,
-            h,
-            gc,
-            sp.time_leaf >= 0,
-            is_excl,
-            &mut by_rows,
-        );
+        let st = sift_rs_f2a_em_fold_granule(*v.em_ptr, src, gidx, h, gc, sp.time_leaf >= 0, is_excl, &mut by_rows);
         drop(_mcxt_prev);
         if st.is_ok() {
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] +=
-                u64::from(by_rows);
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] +=
-                u64::from(!by_rows && gc.is_null());
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += u64::from(!by_rows && gc.is_null());
         }
         st
     }
@@ -83,8 +61,7 @@ pub(super) unsafe fn em_fold_rows(
         let st = sift_rs_f2a_em_fold_rows(*v.em_ptr, src, gidx, filt, dual, &mut by_rows);
         drop(_mcxt_prev);
         if st.is_ok() {
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] +=
-                u64::from(by_rows);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
         }
         st
     }
@@ -101,11 +78,7 @@ pub(super) unsafe fn store_slice(
         let out = sp.output;
         let direct = !out.is_null() && !(&*out).append.is_null();
         let entry_bytes = scope_l0_entry_bytes(sp.time_leaf < 0) as u64;
-        let off = if direct {
-            crate::cube::abi::sift_f2a_write_len(out)
-        } else {
-            (&*v.l0pool).len
-        };
+        let off = if direct { crate::cube::abi::sift_f2a_write_len(out) } else { (&*v.l0pool).len };
         let id = u64::from(sp.slice_base) + (&*v.entries_pool).len / entry_bytes;
         if id >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
             return Err(crate::err_of_hint(
@@ -125,8 +98,7 @@ pub(super) unsafe fn store_slice(
         };
         let mut sb = StringInfoDataC::default();
         strinfo_init(&mut sb);
-        let mut status =
-            sift_rs_f2a_scube_write_opt(ptr::from_mut(&mut sb).cast(), cube, ptr::null_mut());
+        let mut status = sift_rs_f2a_scube_write_opt(ptr::from_mut(&mut sb).cast(), cube, ptr::null_mut());
         if status.is_ok() {
             e.cube_len = sb.len as u32;
             if direct {
@@ -171,8 +143,7 @@ pub(super) unsafe fn granule_whole(
         let mut remapped = SiftScopeCubeAccC::default();
         let mut have_remapped = false;
         let mut stored: *const SiftScopeCubeAccC = ptr::null();
-        let mut tail =
-            [[SiftScopeTailC::default(); SIFT_SCOPE_TOPK_CAP]; SIFT_SCOPE_TOPK_RINGS_CAP];
+        let mut tail = [[SiftScopeTailC::default(); SIFT_SCOPE_TOPK_CAP]; SIFT_SCOPE_TOPK_RINGS_CAP];
         let mut nt = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         let mut tail_read = [false; SIFT_SCOPE_TOPK_RINGS_CAP];
         let mut cube_read = false;
@@ -197,8 +168,7 @@ pub(super) unsafe fn granule_whole(
                             status = scube_init_inner(&raw mut remapped, (&*gcr.all).shape);
                             if status.is_ok() {
                                 have_remapped = true;
-                                status =
-                                    sift_rs_f2a_scube_merge(&raw mut remapped, gcr.all, gcr.map);
+                                status = sift_rs_f2a_scube_merge(&raw mut remapped, gcr.all, gcr.map);
                                 stored = &raw const remapped;
                             }
                             drop(_mcxt_old_c);
@@ -208,8 +178,7 @@ pub(super) unsafe fn granule_whole(
                         }
                     }
                     if single && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-                        status =
-                            em_fold_granule(v, sp, src, gidx, h, &raw const gc, u8::from(all_excl));
+                        status = em_fold_granule(v, sp, src, gidx, h, &raw const gc, u8::from(all_excl));
                         if !status.is_ok() {
                             break;
                         }
@@ -234,26 +203,15 @@ pub(super) unsafe fn granule_whole(
                     }
                 } else {
                     let kr = &mut *k;
-                    kr.mlo = if kr.nrefs == 0 {
-                        h.member.min
-                    } else {
-                        kr.mlo.min(h.member.min)
-                    };
-                    kr.mhi = if kr.nrefs == 0 {
-                        h.member.max
-                    } else {
-                        kr.mhi.max(h.member.max)
-                    };
+                    kr.mlo = if kr.nrefs == 0 { h.member.min } else { kr.mlo.min(h.member.min) };
+                    kr.mhi = if kr.nrefs == 0 { h.member.max } else { kr.mhi.max(h.member.max) };
                     kr.mcount += h.member_distinct.max(1);
                     kr.members_unknown = true;
                 }
                 if !all_excl || (sp.flags & SIFT_SMETA_NULL_FILTERED) == 0 {
                     for r in 0..nrings {
                         let z = ring_zone(h, r);
-                        if !ht
-                            || !z.has_min_max
-                            || !sift_topk_wants((&*k).ring.add(r as usize), z.max)
-                        {
+                        if !ht || !z.has_min_max || !sift_topk_wants((&*k).ring.add(r as usize), z.max) {
                             continue;
                         }
                         if !tail_read[r as usize] {
@@ -271,27 +229,15 @@ pub(super) unsafe fn granule_whole(
                                 break;
                             }
                             tail_read[r as usize] = true;
-                            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_TAIL_READS] +=
-                                1;
+                            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_TAIL_READS] += 1;
                         }
-                        tail_offer(
-                            sp,
-                            &mut *(k),
-                            r,
-                            &tail[r as usize][..(nt[r as usize] as usize)],
-                            gidx,
-                            all_excl,
-                        );
+                        tail_offer(sp, &mut *(k), r, &tail[r as usize][..(nt[r as usize] as usize)], gidx, all_excl);
                     }
                     if !status.is_ok() {
                         break;
                     }
                 }
-                let mut slice = if all_excl {
-                    SIFT_SCOPE_INLINE_SCAN
-                } else {
-                    SIFT_SCOPE_PURE_GRANULE
-                };
+                let mut slice = if all_excl { SIFT_SCOPE_INLINE_SCAN } else { SIFT_SCOPE_PURE_GRANULE };
                 if !stored.is_null() {
                     status = store_slice(b, v, sp, gidx, stored, &mut slice);
                     if !status.is_ok() {
@@ -315,12 +261,7 @@ pub(super) unsafe fn granule_whole(
                 break;
             }
         }
-        if status.is_ok()
-            && single
-            && !cube_read
-            && em_want(v, gidx)
-            && sbld_em_in_shard(sp, h.member.min)
-        {
+        if status.is_ok() && single && !cube_read && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
             status = em_fold_granule(v, sp, src, gidx, h, ptr::null(), u8::from(all_excl));
         }
         if have_remapped {

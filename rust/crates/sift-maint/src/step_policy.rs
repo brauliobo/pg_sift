@@ -29,16 +29,8 @@ pub const fn decide_rss_trim(
     let eighth = budget_bytes / 8;
     let cap_64m = 64 * 1024 * 1024;
     let bounded = if eighth < cap_64m { eighth } else { cap_64m };
-    let heap_thresh = if bounded > 1024 * 1024 {
-        bounded
-    } else {
-        1024 * 1024
-    };
-    if budget_bytes > 0 && heap_free_bytes >= heap_thresh {
-        RssTrimAction::HeapTrim
-    } else {
-        RssTrimAction::None
-    }
+    let heap_thresh = if bounded > 1024 * 1024 { bounded } else { 1024 * 1024 };
+    if budget_bytes > 0 && heap_free_bytes >= heap_thresh { RssTrimAction::HeapTrim } else { RssTrimAction::None }
 }
 
 /// Returns whether a maintenance step kind + partition uses `RowExclusiveLock` (vs `ShareUpdateExclusiveLock`).
@@ -56,18 +48,9 @@ pub const fn step_uses_row_exclusive_lock(kind: u32, part_id: u64) -> bool {
 }
 
 /// Computes F1/BM25 maintenance backoff in milliseconds from metapage failure bits.
-pub const fn kind_backoff_ms(
-    meta_failures: u32,
-    naptime_ms: i64,
-    p0_drain: bool,
-    backoff_limit_ms: i64,
-) -> i64 {
+pub const fn kind_backoff_ms(meta_failures: u32, naptime_ms: i64, p0_drain: bool, backoff_limit_ms: i64) -> i64 {
     let cap = if p0_drain { 30_000 } else { backoff_limit_ms };
-    let shift = if meta_failures > 20 {
-        20
-    } else {
-        meta_failures
-    };
+    let shift = if meta_failures > 20 { 20 } else { meta_failures };
     let shifted = naptime_ms.saturating_mul(1i64 << shift);
     if shifted < cap { shifted } else { cap }
 }
@@ -126,11 +109,7 @@ pub const fn classify_pg_step_error(
         return (SkipReason::UnsupportedCap, StepOutcome::Deferred, true);
     }
     if sqlerrcode == INSUFFICIENT_RESOURCES && msg_has_relocation {
-        return (
-            SkipReason::InsufficientRelocSpace,
-            StepOutcome::Deferred,
-            true,
-        );
+        return (SkipReason::InsufficientRelocSpace, StepOutcome::Deferred, true);
     }
     (SkipReason::Error, StepOutcome::Failed, false)
 }
@@ -159,16 +138,8 @@ pub const fn pacer_mode_name(mode: u32) -> &'static str {
 
 /// Formats a rebuild-reason bitmask into a comma-separated string (`history_rebuild_reasons`).
 pub fn format_rebuild_reasons(mask: u16) -> Option<String> {
-    const NAMES: [&str; 8] = [
-        "new_part",
-        "dv",
-        "unsettled_dv",
-        "col_delta",
-        "lookup",
-        "lineage",
-        "dict_or_meta",
-        "full_part",
-    ];
+    const NAMES: [&str; 8] =
+        ["new_part", "dv", "unsettled_dv", "col_delta", "lookup", "lineage", "dict_or_meta", "full_part"];
     if mask == 0 {
         return None;
     }
@@ -282,13 +253,7 @@ pub struct BackendRelHoldTable {
 impl BackendRelHoldTable {
     pub const fn new() -> Self {
         Self {
-            entries: [BackendRelHold {
-                db: 0,
-                rel: 0,
-                subxid: 0,
-                sweep_seq: 0,
-                settled: false,
-            }; REL_HELD_MAX],
+            entries: [BackendRelHold { db: 0, rel: 0, subxid: 0, sweep_seq: 0, settled: false }; REL_HELD_MAX],
             len: 0,
         }
     }
@@ -302,17 +267,11 @@ impl BackendRelHoldTable {
     }
 
     pub fn find(&self, db: u32, rel: u32) -> Option<usize> {
-        (0..self.len)
-            .rev()
-            .find(|&i| self.entries[i].db == db && self.entries[i].rel == rel)
+        (0..self.len).rev().find(|&i| self.entries[i].db == db && self.entries[i].rel == rel)
     }
 
     pub fn get(&self, idx: usize) -> Option<BackendRelHold> {
-        if idx < self.len {
-            Some(self.entries[idx])
-        } else {
-            None
-        }
+        if idx < self.len { Some(self.entries[idx]) } else { None }
     }
 
     pub fn push(&mut self, hold: BackendRelHold) -> Option<usize> {
@@ -340,11 +299,7 @@ impl BackendRelHoldTable {
     }
 
     /// Removes and returns all entries matching `min_subxid` (0 = all entries).
-    pub fn drain_matching(
-        &mut self,
-        min_subxid: u32,
-        out: &mut [BackendRelHold; REL_HELD_MAX],
-    ) -> usize {
+    pub fn drain_matching(&mut self, min_subxid: u32, out: &mut [BackendRelHold; REL_HELD_MAX]) -> usize {
         let mut count = 0usize;
         let mut i = self.len;
         while i > 0 {
@@ -386,10 +341,7 @@ pub struct DrainHoldStack {
 
 impl DrainHoldStack {
     pub const fn new() -> Self {
-        Self {
-            held: [0; DRAIN_HELD_MAX],
-            len: 0,
-        }
+        Self { held: [0; DRAIN_HELD_MAX], len: 0 }
     }
 
     pub const fn is_full(&self) -> bool {
@@ -430,13 +382,7 @@ pub struct StepLockWatch {
 
 impl StepLockWatch {
     pub const fn new() -> Self {
-        Self {
-            rels: [0; 3],
-            nrels: 0,
-            lock_yielded: false,
-            cap_yielded: false,
-            cold_admitted: false,
-        }
+        Self { rels: [0; 3], nrels: 0, lock_yielded: false, cap_yielded: false, cold_admitted: false }
     }
 
     pub fn reset(&mut self) {
@@ -464,11 +410,7 @@ impl StepLockWatch {
 
 /// Helper converting raw `u32` tier/kind to pool label (`"fast"` / `"heavy"`).
 pub const fn maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> &'static str {
-    let is_fast = if pid != 0 {
-        live_pool == 0
-    } else {
-        tier == PacerTier::P0 as u32
-    };
+    let is_fast = if pid != 0 { live_pool == 0 } else { tier == PacerTier::P0 as u32 };
     if is_fast { "fast" } else { "heavy" }
 }
 
@@ -493,11 +435,7 @@ pub const fn derived_should_cap_yield_for_p0(
     p0_claimed: u32,
     derived_claimed: u32,
 ) -> bool {
-    if max_workers >= 2
-        && max_derived_workers > 0
-        && p0_claimed > 0
-        && derived_claimed <= max_derived_workers
-    {
+    if max_workers >= 2 && max_derived_workers > 0 && p0_claimed > 0 && derived_claimed <= max_derived_workers {
         return false;
     }
     true
@@ -525,11 +463,7 @@ pub const fn derived_step_work_floor(prev_records: u64, scan_cap: u64) -> (u64, 
     };
     let min_bytes = if scan_cap > 0 {
         let half_cap = scan_cap / 2;
-        if half_cap < raw_bytes {
-            half_cap
-        } else {
-            raw_bytes
-        }
+        if half_cap < raw_bytes { half_cap } else { raw_bytes }
     } else {
         raw_bytes
     };
@@ -569,11 +503,7 @@ pub const fn derived_runtime_yield_amortized(step_bytes: u64, budget: u64) -> bo
 
 /// Returns whether reading a derived ledger of `nrecords` records (each `record_bytes`
 /// wide) should spill into a temp spool instead of loading directly into RAM.
-pub const fn derived_ledger_should_spool(
-    nrecords: u64,
-    record_bytes: u64,
-    budget_bytes: u64,
-) -> bool {
+pub const fn derived_ledger_should_spool(nrecords: u64, record_bytes: u64, budget_bytes: u64) -> bool {
     if nrecords == 0 || record_bytes == 0 {
         return false;
     }

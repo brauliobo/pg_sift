@@ -39,11 +39,7 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
         let total_w = col_nwords(n);
         let used_w = bit_words(n);
         let out = sift_pg_base::guard::opt_slice_mut(dense, total_w);
-        let live_s = if live.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(live, used_w))
-        };
+        let live_s = if live.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(live, used_w)) };
         let res = filter_cc_live(&handle.chunk, &test, live_s, &mut out[..used_w], None)?;
         match res {
             CfResult::Unsupported => {
@@ -74,14 +70,7 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
         Ok(())
     }
 }
-pub unsafe fn sift_cf_set_i64_keys(
-    keys: *const i64,
-    nn: u32,
-    set: &[i64],
-    nset: u32,
-    live: *const u64,
-    out: *mut u64,
-) {
+pub unsafe fn sift_cf_set_i64_keys(keys: *const i64, nn: u32, set: &[i64], nset: u32, live: *const u64, out: *mut u64) {
     unsafe {
         if out.is_null() || nn == 0 {
             return;
@@ -94,11 +83,7 @@ pub unsafe fn sift_cf_set_i64_keys(
             return;
         }
         let (key_s, set_s) = (sift_pg_base::guard::opt_slice(keys, nn as usize), set);
-        let live_s = if live.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(live, used_w))
-        };
+        let live_s = if live.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(live, used_w)) };
         set_i64_keys(key_s, set_s, live_s, &mut dst[..used_w]);
         if used_w < total_w {
             dst[used_w..].fill(0);

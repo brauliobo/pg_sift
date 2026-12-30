@@ -4,8 +4,7 @@
 use std::sync::OnceLock;
 
 use crate::pg::{
-    BOOLOID, DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-    VARCHAROID,
+    BOOLOID, DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
 use sift_host::SiftError;
 
@@ -39,8 +38,7 @@ pub const fn mode_type_countable(
     gt_opr: u32,
 ) -> bool {
     let type_ok = match typid {
-        BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-        | FLOAT8OID => true,
+        BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | FLOAT8OID => true,
         TEXTOID | VARCHAROID => collid != 0 && coll_deterministic,
         _ => false,
     };
@@ -78,14 +76,8 @@ pub struct ModeTable {
 
 impl ModeTable {
     pub fn new(mem_kb: i32) -> Self {
-        let limit = u64::try_from(mem_kb.max(0))
-            .unwrap_or(0)
-            .saturating_mul(1024);
-        Self {
-            limit,
-            entries: Vec::with_capacity(MODE_FIRST_SLOTS / 2),
-            slots: vec![0u32; MODE_FIRST_SLOTS],
-        }
+        let limit = u64::try_from(mem_kb.max(0)).unwrap_or(0).saturating_mul(1024);
+        Self { limit, entries: Vec::with_capacity(MODE_FIRST_SLOTS / 2), slots: vec![0u32; MODE_FIRST_SLOTS] }
     }
 
     #[inline]
@@ -160,12 +152,7 @@ impl ModeTable {
                 return Ok(false);
             }
             let copied = host.copy_value(value)?;
-            self.entries.push(ModeEntry {
-                sid,
-                hash: h,
-                count,
-                value: copied,
-            });
+            self.entries.push(ModeEntry { sid, hash: h, count, value: copied });
             self.slots[at] = self.entries.len() as u32;
             return Ok(true);
         }
@@ -235,9 +222,7 @@ pub struct OsaShipState {
 
 impl OsaShipState {
     pub fn new(nsid: u32) -> Self {
-        Self {
-            pos: vec![OsaPos::default(); nsid as usize],
-        }
+        Self { pos: vec![OsaPos::default(); nsid as usize] }
     }
 
     #[inline]
@@ -310,32 +295,20 @@ pub(crate) const ACCUM_X: f64 = 1_000_000_000.001;
 pub fn osa_prop(frac: f64, n: i64, first: i64, fused: bool) -> f64 {
     let nm1 = (n - 1) as f64;
     let f = first as f64;
-    if fused {
-        frac.mul_add(nm1, -f)
-    } else {
-        (frac * nm1) - f
-    }
+    if fused { frac.mul_add(nm1, -f) } else { (frac * nm1) - f }
 }
 
 #[inline]
 // probes/replicates PG server FMA contraction
 pub fn osa_lerp(lo: f64, hi: f64, prop: f64, fused: bool) -> f64 {
     let d = hi - lo;
-    if fused {
-        prop.mul_add(d, lo)
-    } else {
-        lo + (prop * d)
-    }
+    if fused { prop.mul_add(d, lo) } else { lo + (prop * d) }
 }
 
 #[inline]
 // probes/replicates PG server FMA contraction
 pub(crate) fn osa_mom_tmp(x: f64, n: f64, sx: f64, fused: bool) -> f64 {
-    if fused {
-        x.mul_add(n, -sx)
-    } else {
-        (x * n) - sx
-    }
+    if fused { x.mul_add(n, -sx) } else { (x * n) - sx }
 }
 
 #[inline]
@@ -364,28 +337,15 @@ pub fn osa_round_cached(
     if let Some(known) = ROUND_CACHE.get() {
         return Ok(known[usize::from(array)]);
     }
-    let mut vals = [OsaRoundFlags {
-        prop: false,
-        lerp: false,
-    }; 2];
+    let mut vals = [OsaRoundFlags { prop: false, lerp: false }; 2];
     for (idx, &is_arr) in [false, true].iter().enumerate() {
         let p = probe(is_arr, EST_FRAC, EST_ROWS, EST_ZEROS, 0.0, 1.0)?;
         let l = probe(is_arr, LERP_FRAC, 2, 1, LERP_LO, LERP_HI)?;
         vals[idx] = OsaRoundFlags {
             prop: osa_fused_as(
                 p,
-                osa_prop(
-                    EST_FRAC,
-                    i64::from(EST_ROWS),
-                    i64::from(EST_ZEROS - 1),
-                    true,
-                ),
-                osa_prop(
-                    EST_FRAC,
-                    i64::from(EST_ROWS),
-                    i64::from(EST_ZEROS - 1),
-                    false,
-                ),
+                osa_prop(EST_FRAC, i64::from(EST_ROWS), i64::from(EST_ZEROS - 1), true),
+                osa_prop(EST_FRAC, i64::from(EST_ROWS), i64::from(EST_ZEROS - 1), false),
             )?,
             lerp: osa_fused_as(
                 l,
@@ -398,9 +358,7 @@ pub fn osa_round_cached(
     Ok(vals[usize::from(array)])
 }
 
-pub fn osa_accum_fused_cached(
-    mut probe_sxx: impl FnMut() -> Result<f64, SiftError>,
-) -> Result<bool, SiftError> {
+pub fn osa_accum_fused_cached(mut probe_sxx: impl FnMut() -> Result<f64, SiftError>) -> Result<bool, SiftError> {
     if let Some(&v) = ACCUM_FUSED_CACHE.get() {
         return Ok(v);
     }
@@ -408,9 +366,7 @@ pub fn osa_accum_fused_cached(
     let fused = osa_mom_tmp(ACCUM_X, ACCUM_N + 1.0, ACCUM_SX + ACCUM_X, true);
     let plain = osa_mom_tmp(ACCUM_X, ACCUM_N + 1.0, ACCUM_SX + ACCUM_X, false);
     if fused == plain {
-        return Err(SiftError::invariant(
-            "sift: the probe of float8_accum rounds the same either way",
-        ));
+        return Err(SiftError::invariant("sift: the probe of float8_accum rounds the same either way"));
     }
     let denom = (ACCUM_N + 1.0) * ACCUM_N;
     let res = osa_fused_as(sxx, fused * fused / denom, plain * plain / denom)?;
@@ -471,12 +427,7 @@ pub fn group_order_sweep_eligible(
 }
 
 /// Computes sort-tuple attribute numbers (1-based) for `sort_begin`.
-pub fn group_order_sort_attnos(
-    natts: i32,
-    has_expr: &[bool],
-    ord_pos: &[i32],
-    att_dst: &mut [i16],
-) {
+pub fn group_order_sort_attnos(natts: i32, has_expr: &[bool], ord_pos: &[i32], att_dst: &mut [i16]) {
     let mut extra = natts;
     for i in 0..att_dst.len().min(has_expr.len()).min(ord_pos.len()) {
         if has_expr[i] {

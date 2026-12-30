@@ -1,8 +1,8 @@
 use core::ffi::c_int;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_maint::pacer::{
-    DEFER_CAP_US, FG_IDLE_US, FG_QUIET_US, LAT_FLOOR_US, PaceDecision, PaceLoad, PacerMode, decide,
-    delay_ms, effective_cpu_slots,
+    DEFER_CAP_US, FG_IDLE_US, FG_QUIET_US, LAT_FLOOR_US, PaceDecision, PaceLoad, PacerMode, decide, delay_ms,
+    effective_cpu_slots,
 };
 use sift_maint::standby::STANDBY_SLOW_LAG;
 use sift_maint::types::PacerTier;
@@ -47,10 +47,7 @@ fn mode_from_u32(v: u32) -> PacerMode {
 }
 pub unsafe extern "C" fn sift_pacer_decide(load: *const CPaceLoad) -> CPaceDecision {
     if load.is_null() {
-        return CPaceDecision {
-            mode: PacerMode::Full as u32,
-            share_pm: 0,
-        };
+        return CPaceDecision { mode: PacerMode::Full as u32, share_pm: 0 };
     }
     let l = unsafe { *load };
     let d = decide(PaceLoad {
@@ -60,24 +57,14 @@ pub unsafe extern "C" fn sift_pacer_decide(load: *const CPaceLoad) -> CPaceDecis
         lat_base_us: l.lat_base_us,
         lock_yields: l.lock_yields,
     });
-    CPaceDecision {
-        mode: d.mode as u32,
-        share_pm: d.share_pm,
-    }
+    CPaceDecision { mode: d.mode as u32, share_pm: d.share_pm }
 }
-pub unsafe extern "C" fn sift_pacer_delay_ms(
-    d: *const CPaceDecision,
-    tier: u32,
-    base_delay_ms: c_int,
-) -> c_int {
+pub unsafe extern "C" fn sift_pacer_delay_ms(d: *const CPaceDecision, tier: u32, base_delay_ms: c_int) -> c_int {
     if d.is_null() {
         return 0;
     }
     let dec = unsafe { *d };
-    let rs_dec = PaceDecision {
-        mode: mode_from_u32(dec.mode),
-        share_pm: dec.share_pm,
-    };
+    let rs_dec = PaceDecision { mode: mode_from_u32(dec.mode), share_pm: dec.share_pm };
     delay_ms(rs_dec, tier_from_u32(tier), base_delay_ms).unwrap_or(-1)
 }
 pub fn sift_rs_pacer_cpu_slots(total_cores: i32) -> u32 {
@@ -111,11 +98,7 @@ pub unsafe fn sift_rs_pacer_feed_fg(
         let ts_a = &*last_ts_ptr.cast::<AtomicU64>();
         let ewma = ewma_a.load(Ordering::Relaxed);
         let base = base_a.load(Ordering::Relaxed);
-        let new_ewma = if ewma == 0 {
-            sample
-        } else {
-            ewma.saturating_mul(15).saturating_add(sample) >> 4
-        };
+        let new_ewma = if ewma == 0 { sample } else { ewma.saturating_mul(15).saturating_add(sample) >> 4 };
         let new_base = if base == 0 {
             sample.max(LAT_FLOOR_US)
         } else {
@@ -193,9 +176,7 @@ pub unsafe fn sift_rs_pacer_apply_sample(
         active_a.store(active, Ordering::Relaxed);
         share_a.store(d.share_pm.max(0) as u32, Ordering::Relaxed);
         mode_a.store(d.mode as u32, Ordering::Relaxed);
-        let p1_delay = delay_ms(d, PacerTier::P1, base_delay_ms)
-            .unwrap_or(0)
-            .max(0) as u32;
+        let p1_delay = delay_ms(d, PacerTier::P1, base_delay_ms).unwrap_or(0).max(0) as u32;
         delay_a.store(p1_delay, Ordering::Relaxed);
     }
 }
@@ -245,12 +226,7 @@ pub fn sift_rs_pacer_wal_rate_kbps(
     }
     ceiling
 }
-pub unsafe fn sift_rs_pacer_should_yield(
-    starved_at: *const u64,
-    tier: u32,
-    naptime_ms: i32,
-    now_us: i64,
-) -> bool {
+pub unsafe fn sift_rs_pacer_should_yield(starved_at: *const u64, tier: u32, naptime_ms: i32, now_us: i64) -> bool {
     if starved_at.is_null() {
         return false;
     }
@@ -281,29 +257,15 @@ pub unsafe fn sift_rs_pacer_cold_turn(
     unsafe {
         let since_a = &*deferred_since.cast::<AtomicU64>();
         let until_a = &*defer_until.cast::<AtomicU64>();
-        if since_a
-            .compare_exchange(0, now_us as u64, Ordering::AcqRel, Ordering::Relaxed)
-            .is_ok()
-        {
-            until_a.store(
-                now_us.saturating_add(DEFER_CAP_US) as u64,
-                Ordering::Release,
-            );
+        if since_a.compare_exchange(0, now_us as u64, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            until_a.store(now_us.saturating_add(DEFER_CAP_US) as u64, Ordering::Release);
         }
         let pass = until_a.load(Ordering::Acquire);
         *pass_out = pass;
-        if pass != 0 && now_us >= pass as i64 {
-            1
-        } else {
-            2
-        }
+        if pass != 0 && now_us >= pass as i64 { 1 } else { 2 }
     }
 }
-pub unsafe fn sift_rs_pacer_defer_log_due(
-    deferred_since: *const u64,
-    defer_logged_at: *mut u64,
-    now_us: i64,
-) -> bool {
+pub unsafe fn sift_rs_pacer_defer_log_due(deferred_since: *const u64, defer_logged_at: *mut u64, now_us: i64) -> bool {
     if deferred_since.is_null() || defer_logged_at.is_null() {
         return false;
     }
@@ -314,9 +276,7 @@ pub unsafe fn sift_rs_pacer_defer_log_due(
         since != 0
             && now_us.saturating_sub(since) >= DEFER_LOG_AFTER_US
             && now_us.saturating_sub(logged as i64) >= DEFER_LOG_EVERY_US
-            && logged_a
-                .compare_exchange(logged, now_us as u64, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
+            && logged_a.compare_exchange(logged, now_us as u64, Ordering::AcqRel, Ordering::Relaxed).is_ok()
     }
 }
 pub fn sift_rs_pacer_worker_budget_bytes(

@@ -1,11 +1,9 @@
 use crate::host::f2::sift_rs_f2b_journal_floor_changed;
 use crate::host::types::MAINT_HALF;
 use crate::{
-    scope::journal::ACCESS_SHARE_LOCK, scope::journal::SIFT_CONN_OK,
-    scope::journal::SIFT_SCOPE_JOURNALS, scope::journal::ScopeJournals,
-    scope::journal::SiftConnKeysC, scope::journal::SiftConnStampC,
-    scope::journal::journals_changed, scope::journal::journals_open,
-    scope::journal::take_journals_loop,
+    scope::journal::ACCESS_SHARE_LOCK, scope::journal::SIFT_CONN_OK, scope::journal::SIFT_SCOPE_JOURNALS,
+    scope::journal::ScopeJournals, scope::journal::SiftConnKeysC, scope::journal::SiftConnStampC,
+    scope::journal::journals_changed, scope::journal::journals_open, scope::journal::take_journals_loop,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -50,26 +48,19 @@ pub unsafe fn sift_rs_scope_stale_begin(
         if journals_open(index, i as i32, ACCESS_SHARE_LOCK as i64, &mut j)? {
             let why = take_journals_loop(&j, snap, now.as_mut_ptr())?;
             vouches = why == SIFT_CONN_OK;
-            let rc0_rows: f64 =
-                sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                    super::ffi::sift_sc_rows(j.rel[0].cast(), output, eb)
-                })?;
+            let rc0_rows: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                super::ffi::sift_sc_rows(j.rel[0].cast(), output, eb)
+            })?;
             let mut rsum = rc0_rows;
             if j.n > 1 {
-                let rc2_rows: f64 =
-                    sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                        super::ffi::sift_sc_rows(j.rel[2].cast(), output, eb)
-                    })?;
+                let rc2_rows: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                    super::ffi::sift_sc_rows(j.rel[2].cast(), output, eb)
+                })?;
                 rsum += rc2_rows;
             }
             members = rsum.max(1.0);
         }
-        entries.push(StaleScopeEntry {
-            j,
-            now,
-            vouches,
-            members,
-        });
+        entries.push(StaleScopeEntry { j, now, vouches, members });
     }
     let (raw, slot) = unsafe {
         sift_pg_base::pg::mcxt::pg_own_box(
@@ -118,10 +109,7 @@ pub unsafe fn sift_rs_scope_refresh_balance(
     *half_out = half;
     Ok(())
 }
-pub unsafe fn sift_rs_scope_floor_stale(
-    st_p: *mut ScopeStaleState,
-    out: *mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_floor_stale(st_p: *mut ScopeStaleState, out: *mut bool) -> Result<(), SiftError> {
     unsafe {
         let st = &mut *st_p.cast::<ScopeStaleState>();
         if st.floored == 0 {
@@ -137,11 +125,7 @@ pub unsafe fn sift_rs_scope_floor_stale(
                         continue;
                     }
                     let mut stamp = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    super::host_b2::scope_floor_get(
-                        st.index.cast(),
-                        stamp.as_mut_ptr().cast(),
-                        i as i64,
-                    )?;
+                    super::host_b2::scope_floor_get(st.index.cast(), stamp.as_mut_ptr().cast(), i as i64)?;
                     let mut stored_lin = [0u64; SIFT_SCOPE_JOURNALS];
                     let mut live_lin = [0u64; SIFT_SCOPE_JOURNALS];
                     for k in 0..SIFT_SCOPE_JOURNALS {
@@ -199,12 +183,7 @@ pub unsafe fn sift_rs_scope_stale_end(st_p: *mut ScopeStaleState) -> Result<(), 
     }
     let (heap, snap, drop_slot, mut entries) = unsafe {
         let st = &mut *st_p;
-        (
-            st.heap,
-            st.snap,
-            st.drop_slot,
-            core::mem::take(&mut st.entries),
-        )
+        (st.heap, st.snap, st.drop_slot, core::mem::take(&mut st.entries))
     };
     unsafe {
         sift_pg_base::pg::externs::sift_rs_owned_drop(drop_slot);

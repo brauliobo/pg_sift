@@ -1,11 +1,10 @@
 use super::{CFullTransactionId, CLockRelId, fxid_is_valid, sift_r3_host_xact_touch};
 pub(crate) use crate::crt::host::runtime::{
     sift_r3_host_current_subxid, sift_r3_host_horizon_compute, sift_r3_host_horizon_removable,
-    sift_r3_host_in_parallel_mode, sift_r3_host_proc_needs_read_guard,
-    sift_r3_host_register_horizon_cbs, sift_r3_host_rel_lock_id,
-    sift_r3_host_standby_feedback_horizon, sift_r3_host_standby_replay_floor,
-    sift_r3_host_vac_cond_lock_excl_and_unlock, sift_r3_host_vac_lock_held,
-    sift_r3_host_vac_lock_share, sift_r3_host_vac_unlock_share, sift_r3_host_vac_unlock_share_lr,
+    sift_r3_host_in_parallel_mode, sift_r3_host_proc_needs_read_guard, sift_r3_host_register_horizon_cbs,
+    sift_r3_host_rel_lock_id, sift_r3_host_standby_feedback_horizon, sift_r3_host_standby_replay_floor,
+    sift_r3_host_vac_cond_lock_excl_and_unlock, sift_r3_host_vac_lock_held, sift_r3_host_vac_lock_share,
+    sift_r3_host_vac_unlock_share, sift_r3_host_vac_unlock_share_lr,
 };
 use core::cell::RefCell;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -14,10 +13,7 @@ use sift_maint::horizon_holds::{
 };
 #[inline]
 const fn hold_key(lr: CLockRelId) -> VacuumHoldKey {
-    VacuumHoldKey {
-        rel_id: lr.rel_id,
-        db_id: lr.db_id,
-    }
+    VacuumHoldKey { rel_id: lr.rel_id, db_id: lr.db_id }
 }
 sift_pg_base::pg_backend_local! {
     static HORIZON: RefCell<HorizonHoldTable> = const { RefCell::new(HorizonHoldTable::new()) };
@@ -26,10 +22,7 @@ pub(crate) fn sift_rs_r3_horizon_xact_end() {
     HORIZON.with(|cell| cell.borrow_mut().clear_all());
 }
 pub(crate) fn sift_rs_r3_horizon_subxact(is_abort: bool, my_subid: u32, parent_subid: u32) {
-    HORIZON.with(|cell| {
-        cell.borrow_mut()
-            .on_subxact(is_abort, my_subid, parent_subid)
-    });
+    HORIZON.with(|cell| cell.borrow_mut().on_subxact(is_abort, my_subid, parent_subid));
 }
 pub(crate) use self::sift_r3_host_horizon_compute as sift_rs_r3_horizon;
 pub(crate) use self::sift_r3_host_horizon_removable as sift_rs_r3_horizon_removable;
@@ -50,27 +43,20 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
         }
         sift_r3_host_vac_lock_share(index)?;
         sift_r3_host_xact_touch();
-        if HORIZON
-            .with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true))
-        {
+        if HORIZON.with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true)) {
             sift_r3_host_register_horizon_cbs();
         }
         let need_fence = HORIZON.with(|cell| {
             let mut st = cell.borrow_mut();
             let idx = st.find(hold_key(lr), true)?;
             let h = &st.holds[idx];
-            let want = (h.depth == 0 && !pin_existing)
-                || (h.depth > 0 && !pin_existing && !fxid_is_valid(h.fence));
+            let want = (h.depth == 0 && !pin_existing) || (h.depth > 0 && !pin_existing && !fxid_is_valid(h.fence));
             Some((idx, want))
         });
         let Some((idx, want_fence)) = need_fence else {
             return Ok(());
         };
-        let fence = if want_fence {
-            sift_r3_host_horizon_compute(index)?
-        } else {
-            0
-        };
+        let fence = if want_fence { sift_r3_host_horizon_compute(index)? } else { 0 };
         let subxid = sift_r3_host_current_subxid();
         HORIZON.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -87,10 +73,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
                 h.pin_depth += 1;
             }
             if h.nframes < MAX_VACUUM_HOLD_FRAMES {
-                h.frames[h.nframes] = VacuumHoldFrame {
-                    subxid,
-                    is_pin: pin_existing,
-                };
+                h.frames[h.nframes] = VacuumHoldFrame { subxid, is_pin: pin_existing };
                 h.nframes += 1;
             }
         });
@@ -164,11 +147,7 @@ pub unsafe fn sift_horizon_vacuum_reading_other(
                 let mut st = cell.borrow_mut();
                 let idx = st.find(hold_key(lr), false)?;
                 let h = &st.holds[idx];
-                if h.depth == 0 || h.pin_depth > 0 || !fxid_is_valid(h.fence) {
-                    None
-                } else {
-                    Some(h.fence)
-                }
+                if h.depth == 0 || h.pin_depth > 0 || !fxid_is_valid(h.fence) { None } else { Some(h.fence) }
             });
             match fence_opt {
                 None => return true,
@@ -187,7 +166,5 @@ pub extern "C" fn sift_standby_replay_floor() -> u64 {
     sift_r3_host_standby_replay_floor()
 }
 pub fn sift_standby_feedback_horizon() -> CFullTransactionId {
-    CFullTransactionId {
-        value: sift_r3_host_standby_feedback_horizon(),
-    }
+    CFullTransactionId { value: sift_r3_host_standby_feedback_horizon() }
 }

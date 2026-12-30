@@ -2,8 +2,7 @@
 //! `sift-pg-base` so `sift-pg-agg-exec`, `sift-pg-f2-storage`, and `sift-pg-agg-plan` compile
 //! in parallel.
 use crate::abi::consts::{
-    SIFT_PROJ_LAYOUT_MAX, SIFT_PROJ_MAX_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
-    SIFT_STAR_MAX_PAY,
+    SIFT_PROJ_LAYOUT_MAX, SIFT_PROJ_MAX_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY,
 };
 use crate::abi::sift_types::CSiftPartSpec;
 use core::ffi::{c_char, c_int, c_void};
@@ -14,9 +13,8 @@ use sift_abi::agg::{
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 pub use sift_host::agg_abi_types::{
-    CMaintDiag, CSiftAggBin, CSiftAggRowOut, CSiftAggTopKItem, CSiftAggXCmp, CSiftAggXSeries,
-    CSiftExecDictStats, CSiftParPartHdr, CSiftProjKey, CSiftProjLayoutCol, CSiftVkTopk,
-    SiftConjunctInit, SiftConjunctState,
+    CMaintDiag, CSiftAggBin, CSiftAggRowOut, CSiftAggTopKItem, CSiftAggXCmp, CSiftAggXSeries, CSiftExecDictStats,
+    CSiftParPartHdr, CSiftProjKey, CSiftProjLayoutCol, CSiftVkTopk, SiftConjunctInit, SiftConjunctState,
 };
 
 pub const SIFT_PIN_ACTIVE_WORDS: usize = 130;
@@ -292,13 +290,7 @@ impl CSiftAggXTest {
             ndims: 0,
             stage: -1,
             ncmps: 0,
-            cmp: [CSiftAggXCmp {
-                op: 0,
-                elem: 0,
-                outer: 0,
-                outer_type: 0,
-                group: 0,
-            }; SIFT_AGG_XCMPS],
+            cmp: [CSiftAggXCmp { op: 0, elem: 0, outer: 0, outer_type: 0, group: 0 }; SIFT_AGG_XCMPS],
         }
     }
 }
@@ -571,14 +563,7 @@ pub struct SiftAdaptiveFilter {
     pub st: *mut SiftConjunctState,
 }
 
-crate::from_zeros!(
-    CSiftAggCol,
-    CSiftVexprMaskIn,
-    CSiftAggDerive,
-    CSiftProjSpec,
-    CSiftVexprNode,
-    CSiftVexprProg
-);
+crate::from_zeros!(CSiftAggCol, CSiftVexprMaskIn, CSiftAggDerive, CSiftProjSpec, CSiftVexprNode, CSiftVexprProg);
 // SAFETY: all fields accept all-zero bytes.
 unsafe impl<Col: crate::zero::FromZeros> crate::zero::FromZeros for CSiftAggCall<Col> {}
 // SAFETY: all fields accept all-zero bytes.

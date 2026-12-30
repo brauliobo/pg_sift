@@ -46,37 +46,21 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         let d = &*diff;
         let res: Result<(), sift_host::SiftError> = (|| {
             sift_pg_base::guard::call_host(|err| {
-                storage::sift_f2s_pg_u64set_init(
-                    retired_set.as_mut_ptr().cast(),
-                    u64::from(d.nretired.max(4)),
-                    err,
-                )
+                storage::sift_f2s_pg_u64set_init(retired_set.as_mut_ptr().cast(), u64::from(d.nretired.max(4)), err)
             })?;
             sift_pg_base::guard::call_host(|err| {
-                storage::sift_f2s_pg_u64set_init(
-                    added_set.as_mut_ptr().cast(),
-                    u64::from(d.nadded.max(4)),
-                    err,
-                )
+                storage::sift_f2s_pg_u64set_init(added_set.as_mut_ptr().cast(), u64::from(d.nadded.max(4)), err)
             })?;
             let retired_s = sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize);
             for i in 0..d.nretired as usize {
                 sift_pg_base::guard::call_host(|err| {
-                    storage::sift_f2s_pg_u64set_add(
-                        retired_set.as_mut_ptr().cast(),
-                        retired_s[i],
-                        err,
-                    )
+                    storage::sift_f2s_pg_u64set_add(retired_set.as_mut_ptr().cast(), retired_s[i], err)
                 })?;
             }
             let added_s = sift_pg_base::guard::opt_slice(d.added, d.nadded as usize);
             for i in 0..d.nadded as usize {
                 sift_pg_base::guard::call_host(|err| {
-                    storage::sift_f2s_pg_u64set_add(
-                        added_set.as_mut_ptr().cast(),
-                        added_s[i].part_gen,
-                        err,
-                    )
+                    storage::sift_f2s_pg_u64set_add(added_set.as_mut_ptr().cast(), added_s[i].part_gen, err)
                 })?;
             }
             crate::scope::store::pg::pg_try_copy(|| {
@@ -105,9 +89,8 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         let _ = sift_pg_base::guard::call_host(|err| {
             storage::sift_f2s_pg_u64set_free(retired_set.as_mut_ptr().cast(), err)
         });
-        let _ = sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_u64set_free(added_set.as_mut_ptr().cast(), err)
-        });
+        let _ =
+            sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_u64set_free(added_set.as_mut_ptr().cast(), err));
         res
     }
 }
@@ -131,10 +114,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
                 }
             };
             let p_s = sift_pg_base::guard::opt_slice_mut(p, n);
-            for (slot, oid) in p_s
-                .iter_mut()
-                .zip(sift_pg_base::pg::ast::list_iter_oid(oids.cast()))
-            {
+            for (slot, oid) in p_s.iter_mut().zip(sift_pg_base::pg::ast::list_iter_oid(oids.cast())) {
                 *slot = oid;
             }
             p
@@ -199,9 +179,7 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         sift_pg_base::guard::call_host(|err| {
             storage::sift_f2s_pg_relation_get_index_predicate(index.cast(), &raw mut pred, err)
         })?;
-        let nkey = i32::from(sift_pg_sys::pg_pg_index_nkeyatts(
-            sift_pg_sys::pg_relation_index(index.cast()),
-        ));
+        let nkey = i32::from(sift_pg_sys::pg_pg_index_nkeyatts(sift_pg_sys::pg_relation_index(index.cast())));
         let pairs = sift_scope_am_pairs(index);
         let mut pred_ok = true;
         if !pred.is_null() {
@@ -239,11 +217,7 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         }
         let mut atts = ptr::null_mut();
         let mut nvars = 0i32;
-        crate::scope::store::pg::pred::sift_pg_pull_var_attnos(
-            pred.cast_const().cast(),
-            &mut atts,
-            &mut nvars,
-        )?;
+        crate::scope::store::pg::pred::sift_pg_pull_var_attnos(pred.cast_const().cast(), &mut atts, &mut nvars)?;
         let n = nvars.min(max_attnos).max(0) as usize;
         let pred_attnos_s = sift_pg_base::guard::opt_slice_mut(pred_attnos, n);
         let atts_s = sift_pg_base::guard::opt_slice(atts, n);
@@ -267,9 +241,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     let mut cext = ptr::null_mut();
     unsafe { sift_pg_part_blocks(cp, &mut cb, &mut cext) }?;
     for &e in unsafe { guard::opt_slice(cext, cb.max(0) as usize) } {
-        let st3 = unsafe {
-            crate::scope::store::pg::part_manifest::sift_pg_w6a_ext_vec_add(vec, e.start, e.nblocks)
-        };
+        let st3 = unsafe { crate::scope::store::pg::part_manifest::sift_pg_w6a_ext_vec_add(vec, e.start, e.nblocks) };
         st3?;
     }
     Ok(())

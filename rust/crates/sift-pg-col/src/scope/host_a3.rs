@@ -1,9 +1,8 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, attribute_info, cm_peek_format, cm_rel_info,
-    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current,
-    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close,
-    sift_cpg_table_open,
+    ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, attribute_info, cm_peek_format, cm_rel_info, sift_cpg_get_attnum,
+    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree,
+    sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::sift_scope_word_type;
@@ -17,9 +16,7 @@ use crate::scope::tramps::sift_scope_is_journal;
 use crate::track::swap::sift_rs_col_swap_origin;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::col::{
-    SIFT_COLD_CODED, SIFT_COLD_SCOPE, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT8,
-};
+use sift_abi::col::{SIFT_COLD_CODED, SIFT_COLD_SCOPE, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT8};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
@@ -43,9 +40,7 @@ pub(super) unsafe fn resolve_precheck(
         let (count, _) = scope_spec_count(idx, -1)?;
         let (sp_n, mut origin) = (i64::from(count), 0u32);
         if sp_n > 0 {
-            origin = host_out(0u32, |o, eb| {
-                sift_rs_col_swap_origin(heap.cast(), idx, false, o, eb)
-            })?;
+            origin = host_out(0u32, |o, eb| sift_rs_col_swap_origin(heap.cast(), idx, false, o, eb))?;
             let scope_am = host_out(0u32, |o, eb| ffi::sift_sc_am(o, eb))?;
             let iinfo = cm_rel_info(idx);
             let hinfo = cm_rel_info(heap.cast());
@@ -73,11 +68,7 @@ pub(super) unsafe fn resolve_precheck(
                 )?;
             }
         }
-        let owner = if origin != 0 {
-            origin
-        } else {
-            sift_cpg_rel_oid(idx)
-        } as u64;
+        let owner = if origin != 0 { origin } else { sift_cpg_rel_oid(idx) } as u64;
         Ok((sp_n, owner, sift_col_is_index(idx)))
     }
 }
@@ -107,21 +98,15 @@ pub(super) unsafe fn sync_edges(
             }
             let is_col_e = crate::am::tramps::sift_col_is_index_oid(edge);
             let edge_heap = ffi::sift_sc_index_heap(edge, true)?;
-            if is_col_e
-                && (!sift_scope_is_journal(edge)
-                    || (rinfo.am == scope_am && edge_heap == rinfo.heap_oid))
-            {
+            if is_col_e && (!sift_scope_is_journal(edge) || (rinfo.am == scope_am && edge_heap == rinfo.heap_oid)) {
                 if sift_col_is_index(rel) {
-                    let ei = host_out(ptr::null_mut(), |o, eb| {
-                        sift_cpg_index_open(edge, ACCESS_SHARE_LOCK, o, eb)
-                    })?;
+                    let ei = host_out(ptr::null_mut(), |o, eb| sift_cpg_index_open(edge, ACCESS_SHARE_LOCK, o, eb))?;
                     let res = (|| -> Result<(), SiftError> {
                         if !sift_col_row_key_on(ei)
                             && let Ok((_, maj, _)) = cm_peek_format(ei)
                             && maj == COL_FORMAT2_MAJOR
                         {
-                            let parent =
-                                host_out(0u32, |o, eb| ffi::sift_sc_parent(rel, ei, o, eb))?;
+                            let parent = host_out(0u32, |o, eb| ffi::sift_sc_parent(rel, ei, o, eb))?;
                             if !keep.contains(&parent) {
                                 keep.push(parent);
                             }
@@ -137,8 +122,7 @@ pub(super) unsafe fn sync_edges(
         }
         for (action, src, skip) in [
             (
-                crate::ks::sift_ks_undepend
-                    as unsafe extern "C" fn(u32, u32, u8, *mut SiftErrBuf) -> SiftStatus,
+                crate::ks::sift_ks_undepend as unsafe extern "C" fn(u32, u32, u8, *mut SiftErrBuf) -> SiftStatus,
                 &present,
                 &keep,
             ),
@@ -179,9 +163,7 @@ pub(super) unsafe fn record_limits(idx: *mut sift_abi::HostRel) -> Result<(), Si
     }
 }
 pub(super) unsafe fn alter_check_major(arg_index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    let major = host_out(0u64, |o, eb| unsafe {
-        access::sift_cm_major(arg_index.cast(), o, eb)
-    })?;
+    let major = host_out(0u64, |o, eb| unsafe { access::sift_cm_major(arg_index.cast(), o, eb) })?;
     if major as u16 != COL_FORMAT2_MAJOR {
         raise_err(
             2,
@@ -198,16 +180,10 @@ pub(super) unsafe fn scope_text_columns(
 ) -> Result<(bool, bool), SiftError> {
     unsafe {
         let (_, s_ptr) = scope_spec_count(arg_index, arg_ordinal as i32)?;
-        Ok((
-            col_is_text(arg_index, s_ptr.cast(), true)?,
-            col_is_text(arg_index, s_ptr.cast(), false)?,
-        ))
+        Ok((col_is_text(arg_index, s_ptr.cast(), true)?, col_is_text(arg_index, s_ptr.cast(), false)?))
     }
 }
-pub(super) unsafe fn stamp_key_of(
-    idx: *mut sift_abi::HostRel,
-    arg_ordinal: i64,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn stamp_key_of(idx: *mut sift_abi::HostRel, arg_ordinal: i64) -> Result<bool, SiftError> {
     unsafe {
         let (_, s_ptr) = scope_spec_count(idx, arg_ordinal as i32)?;
         let sv = read_spec(s_ptr.cast(), 0);
@@ -217,9 +193,7 @@ pub(super) unsafe fn stamp_key_of(
         if roid != 0 {
             let att = sift_cpg_get_attnum(roid, sv.b);
             if att != 0
-                && let Ok(rel) = host_out(ptr::null_mut(), |o, eb| {
-                    sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb)
-                })
+                && let Ok(rel) = host_out(ptr::null_mut(), |o, eb| sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb))
             {
                 ty = attribute_info(cm_rel_info(rel).desc, att).type_oid;
                 sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
@@ -284,11 +258,7 @@ pub(super) unsafe fn scope_kept_data(
             return Ok((false, ptr::null_mut(), 0));
         }
         let (mut names, mut count) = (ptr::null_mut(), 0);
-        host_result!(ffi::sift_sc_names(
-            sv.cols_list.cast(),
-            &mut names,
-            &mut count
-        ))?;
+        host_result!(ffi::sift_sc_names(sv.cols_list.cast(), &mut names, &mut count))?;
         let nc = count as usize;
         let res = (|| -> Result<(*mut c_void, u64), SiftError> {
             let arr_p = host_out(ptr::null_mut(), |o, eb| {
@@ -305,8 +275,7 @@ pub(super) unsafe fn scope_kept_data(
             for &nm in sift_pg_base::guard::opt_slice(names, nc) {
                 for a in 1..=natts {
                     let aq = attribute_info(iinfo.desc, a as i16);
-                    if sift_pg_base::cstr::cstr_bytes(aq.name) == sift_pg_base::cstr::cstr_bytes(nm)
-                    {
+                    if sift_pg_base::cstr::cstr_bytes(aq.name) == sift_pg_base::cstr::cstr_bytes(nm) {
                         atts.add(natt).write(a as i16);
                         natt += 1;
                         break;
@@ -329,16 +298,9 @@ pub(super) unsafe fn pairs_multiset_index(
     unsafe {
         let sv = read_spec(arg_spec.cast(), 0);
         let hoid = cm_rel_info(arg_index).heap_oid;
-        let roid =
-            crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
-        let rel = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb)
-        })?;
-        Ok((
-            rel.cast(),
-            sift_cpg_get_attnum(roid, sv.a) as i64,
-            sift_cpg_get_attnum(roid, sv.b) as i64,
-        ))
+        let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
+        let rel = host_out(ptr::null_mut(), |o, eb| sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb))?;
+        Ok((rel.cast(), sift_cpg_get_attnum(roid, sv.a) as i64, sift_cpg_get_attnum(roid, sv.b) as i64))
     }
 }
 pub(super) unsafe fn check_dup_hop_err(
@@ -347,12 +309,7 @@ pub(super) unsafe fn check_dup_hop_err(
 ) -> Result<(), SiftError> {
     unsafe {
         let sv = read_spec(arg_spec.cast(), arg_hop);
-        let (kn, rn, ra, rb) = (
-            cstr_lossy(sv.key_name),
-            cstr_lossy(sv.name),
-            cstr_lossy(sv.a),
-            cstr_lossy(sv.b),
-        );
+        let (kn, rn, ra, rb) = (cstr_lossy(sv.key_name), cstr_lossy(sv.name), cstr_lossy(sv.a), cstr_lossy(sv.b));
         raise_err(
             2,
             &format!("scope \"{kn}\": the declaration reads \"{rn}\" ({ra}, {rb}) twice"),
@@ -373,9 +330,7 @@ pub(super) fn check_max_cols_err(arg_limit: i64) -> Result<(), SiftError> {
 }
 pub(super) fn btree_unique(arg_btree: u64) -> Result<bool, SiftError> {
     unsafe {
-        let idx = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_index_open(arg_btree as u32, ACCESS_SHARE_LOCK, o, eb)
-        })?;
+        let idx = host_out(ptr::null_mut(), |o, eb| sift_cpg_index_open(arg_btree as u32, ACCESS_SHARE_LOCK, o, eb))?;
         let mut out_unique = false;
         ffi::sift_sc_pair(idx, 0, 0, &mut out_unique);
         sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);

@@ -37,10 +37,7 @@ pub struct SiftLive2BoundEntryC {
     pub pad: u32,
     pub blk: [u8; LIVE2_BLKS_PER_SB],
 }
-pub unsafe extern "C" fn sift_live2_bounds_checksum(
-    entries: *const SiftLive2BoundEntryC,
-    nentries: u32,
-) -> u32 {
+pub unsafe extern "C" fn sift_live2_bounds_checksum(entries: *const SiftLive2BoundEntryC, nentries: u32) -> u32 {
     unsafe {
         if nentries == 0 || entries.is_null() {
             return fnv1a_32(&[]);
@@ -51,12 +48,7 @@ pub unsafe extern "C" fn sift_live2_bounds_checksum(
             let slice = sift_pg_base::guard::opt_slice(entries, n);
             let mut owned = Vec::with_capacity(n);
             for e in slice {
-                owned.push(Live2BoundEntry {
-                    post_off: e.post_off,
-                    sb: e.sb,
-                    pad: e.pad,
-                    blk: e.blk,
-                });
+                owned.push(Live2BoundEntry { post_off: e.post_off, sb: e.sb, pad: e.pad, blk: e.blk });
             }
             live2_bounds_checksum(&owned)
         }
@@ -82,9 +74,7 @@ pub unsafe fn sift_rs_live2_apply_bounds(
         }
         let n = nentries as usize;
         let slice = sift_pg_base::guard::opt_slice(entries, n);
-        let Ok(idx) =
-            slice.binary_search_by(|e| e.post_off.cmp(&post_off).then_with(|| e.sb.cmp(&sb)))
-        else {
+        let Ok(idx) = slice.binary_search_by(|e| e.post_off.cmp(&post_off).then_with(|| e.sb.cmp(&sb))) else {
             return false;
         };
         let mut bounds = disk.cast::<[u8; LIVE2_BLKS_PER_SB]>().read();

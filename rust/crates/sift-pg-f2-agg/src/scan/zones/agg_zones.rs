@@ -5,8 +5,7 @@ use crate::preagg::core::host::sift_host_current_mcxt;
 use crate::scan::batch::bound_preds_rust;
 pub(crate) use crate::scan::batch::bridge::CSiftColRelPrefix;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, sift_pg_scan_rel_meta, sift_pg_zones_or_and_ranges,
-    zones_init_input,
+    CF2ScanRelMeta, sift_pg_scan_rel_meta, sift_pg_zones_or_and_ranges, zones_init_input,
 };
 use crate::source::qual_dim::{sift_r3_rs_agg_range_test, sift_r3_rs_agg_time_bound_zones};
 use core::ffi::{c_int, c_void};
@@ -14,8 +13,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::col::{
-    SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COLD_NET, SIFT_COLD_SHAPE,
-    SIFT_COLS_INT, SIFT_COLS_VAR,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLS_INT, SIFT_COLS_VAR,
 };
 use sift_abi::handles::SiftAggStarRun;
 use sift_host::SiftError;
@@ -32,9 +30,7 @@ use sift_pg_base::guard;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::root::col::abi::SiftColWTest;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
-};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValUnion, SiftColValue};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::preds::sift_col_shape_op;
@@ -76,42 +72,21 @@ pub(crate) fn index_col(in_r: &CSiftAggInput, att: i16) -> c_int {
 #[inline]
 fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> *mut SiftColPred {
     unsafe {
-        let preds = host_alloc_in(ptr::null_mut(), 2 * size_of::<SiftColPred>(), 8, false)
-            .cast::<SiftColPred>();
-        let vals = host_alloc_in(ptr::null_mut(), 2 * size_of::<SiftColValue>(), 8, true)
-            .cast::<SiftColValue>();
+        let preds = host_alloc_in(ptr::null_mut(), 2 * size_of::<SiftColPred>(), 8, false).cast::<SiftColPred>();
+        let vals = host_alloc_in(ptr::null_mut(), 2 * size_of::<SiftColValue>(), 8, true).cast::<SiftColValue>();
         (*vals).v = SiftColValUnion { i: lo };
         (*vals.add(1)).v = SiftColValUnion { i: hi };
-        *preds = SiftColPred {
-            col: leaf,
-            op: SIFT_COL_CMP_GE,
-            nvals: 1,
-            vals,
-            collid: 0,
-            exc_pass: false,
-        };
-        *preds.add(1) = SiftColPred {
-            col: leaf,
-            op: SIFT_COL_CMP_LE,
-            nvals: 1,
-            vals: vals.add(1),
-            collid: 0,
-            exc_pass: false,
-        };
+        *preds = SiftColPred { col: leaf, op: SIFT_COL_CMP_GE, nvals: 1, vals, collid: 0, exc_pass: false };
+        *preds.add(1) =
+            SiftColPred { col: leaf, op: SIFT_COL_CMP_LE, nvals: 1, vals: vals.add(1), collid: 0, exc_pass: false };
         preds
     }
 }
-unsafe fn range_test(
-    in_r: &CSiftAggInput,
-    first: *const c_int,
-    r: &CSiftAggRange,
-) -> Option<CSiftColPrune> {
+unsafe fn range_test(in_r: &CSiftAggInput, first: *const c_int, r: &CSiftAggRange) -> Option<CSiftColPrune> {
     unsafe {
         let nb = r.nbounds.max(0) as usize;
-        let preds = host_alloc_in(ptr::null_mut(), 3 * nb * size_of::<SiftColPred>(), 8, false)
-            .cast::<SiftColPred>();
-        let vals = host_alloc_in(ptr::null_mut(), 3 * nb * size_of::<SiftColValue>(), 8, true)
-            .cast::<SiftColValue>();
+        let preds = host_alloc_in(ptr::null_mut(), 3 * nb * size_of::<SiftColPred>(), 8, false).cast::<SiftColPred>();
+        let vals = host_alloc_in(ptr::null_mut(), 3 * nb * size_of::<SiftColValue>(), 8, true).cast::<SiftColValue>();
         let mut leaf = [0i32; F2_MAX_SCAN_BOUNDS];
         for b in 0..nb {
             let att = in_r.col[r.bound[b].slot as usize].attno as usize;
@@ -167,8 +142,7 @@ unsafe fn net_ways(
         }
         let vals = guard::opt_slice(args_or_vals, nvals.max(0) as usize);
         for &value in vals {
-            let t = host_alloc_in(ptr::null_mut(), size_of::<SiftColWTest>(), 8, true)
-                .cast::<SiftColWTest>();
+            let t = host_alloc_in(ptr::null_mut(), size_of::<SiftColWTest>(), 8, true).cast::<SiftColWTest>();
             (crate::host().sift_col_shape_test)(
                 ptr::from_ref(def),
                 vartype,
@@ -179,8 +153,7 @@ unsafe fn net_ways(
             );
             let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
             let mut npred = [0i32; 2];
-            let nalt =
-                (crate::host().sift_colw_alts)(t, alt.as_mut_ptr().cast(), npred.as_mut_ptr());
+            let nalt = (crate::host().sift_colw_alts)(t, alt.as_mut_ptr().cast(), npred.as_mut_ptr());
             for a in 0..(nalt.max(0) as usize) {
                 let mut z = zero_prune();
                 z.preds = alt[a].cast();
@@ -202,13 +175,8 @@ unsafe fn net_test(
         if !net_ways(index, cr, in_r, q, &mut ways)? || ways.is_empty() {
             return Ok(None);
         }
-        let kids = host_alloc_in(
-            ptr::null_mut(),
-            ways.len() * size_of::<CSiftColPrune>(),
-            8,
-            false,
-        )
-        .cast::<CSiftColPrune>();
+        let kids =
+            host_alloc_in(ptr::null_mut(), ways.len() * size_of::<CSiftColPrune>(), 8, false).cast::<CSiftColPrune>();
         guard::write_slice(kids, ways.as_ref());
         let mut z = zero_prune();
         z.any = true;
@@ -234,8 +202,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
         let mut key = [0i32; MAX_PUSHED_KEYS];
         let mut xdim = [ptr::null::<u8>(); MAX_PUSHED_KEYS];
         let mut dim = [ptr::null::<u8>(); MAX_PUSHED_KEYS];
-        let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] =
-            sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ap = leaf::preaggregate::AggStarAttrPushes::new(
             crate::common::host_arg(star),
             att.as_mut_ptr().cast(),
@@ -249,11 +216,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
         let sch = &*schema;
         let defs = sch.cols;
         for i in 0..(np.max(0) as usize) {
-            let leaf = if att[i] > 0 {
-                *first.add(att[i] as usize)
-            } else {
-                -1
-            };
+            let leaf = if att[i] > 0 { *first.add(att[i] as usize) } else { -1 };
             if leaf < 0 || leaf >= sch.ncols {
                 continue;
             }
@@ -263,8 +226,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
             }
             let p = &push[i];
             if p.empty {
-                let pred = host_alloc_in(ptr::null_mut(), size_of::<SiftColPred>(), 8, true)
-                    .cast::<SiftColPred>();
+                let pred = host_alloc_in(ptr::null_mut(), size_of::<SiftColPred>(), 8, true).cast::<SiftColPred>();
                 *pred = SiftColPred {
                     col: leaf,
                     op: SIFT_COL_CMP_IN,
@@ -281,8 +243,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
             } else if p.kind == SSP_RANGE_LIST {
                 let nr = p.nranges.max(0) as usize;
                 let kids =
-                    host_alloc_in(ptr::null_mut(), nr * size_of::<CSiftColPrune>(), 8, false)
-                        .cast::<CSiftColPrune>();
+                    host_alloc_in(ptr::null_mut(), nr * size_of::<CSiftColPrune>(), 8, false).cast::<CSiftColPrune>();
                 for (j, r) in guard::opt_slice(p.ranges, nr).iter().enumerate() {
                     let mut kz = zero_prune();
                     kz.preds = alloc_ge_le_preds(leaf, r.lo, r.hi).cast();
@@ -298,11 +259,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
             } else if table || p.kind == SSP_EXACT {
                 let exact = p.kind == SSP_EXACT;
                 let mut z = zero_prune();
-                z.preds = if table {
-                    alloc_ge_le_preds(leaf, p.lo, p.hi).cast()
-                } else {
-                    ptr::null()
-                };
+                z.preds = if table { alloc_ge_le_preds(leaf, p.lo, p.hi).cast() } else { ptr::null() };
                 z.npreds = if table { 2 } else { 0 };
                 z.set = if exact { p.keys } else { ptr::null() };
                 z.nset = if exact { p.nkeys } else { 0 };
@@ -323,8 +280,7 @@ pub(crate) unsafe fn zone_tests_impl(
 ) -> Result<*const CSiftColPrune, SiftError> {
     unsafe {
         let cap = SIFT_AGG_MAX_SETS + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
-        let zones = host_alloc_in(ptr::null_mut(), cap * size_of::<CSiftColPrune>(), 8, true)
-            .cast::<CSiftColPrune>();
+        let zones = host_alloc_in(ptr::null_mut(), cap * size_of::<CSiftColPrune>(), 8, true).cast::<CSiftColPrune>();
         if zones.is_null() {
             return Ok(ptr::null());
         }
@@ -343,11 +299,7 @@ pub(crate) unsafe fn zone_tests_impl(
         if table {
             meta = sift_pg_scan_rel_meta(host.cast(), true)?;
         } else {
-            let mut sm = leaf::primitives::F2StoreOpen {
-                arg0: host.cast(),
-                flag1: true,
-                ..Default::default()
-            };
+            let mut sm = leaf::primitives::F2StoreOpen { arg0: host.cast(), flag1: true, ..Default::default() };
             sift_pg_base::pg::error::pg_try(|eb| sm.call(eb))?;
             cr = sm.arg6.cast();
             if cr.is_null() {
@@ -359,9 +311,7 @@ pub(crate) unsafe fn zone_tests_impl(
         let store = if table { meta.store } else { ptr::null_mut() };
         *n = 0;
         let prune_n = (*spec).vqual_prune_n.max(0) as usize;
-        for clause in
-            sift_pg_base::pg::ast::list_iter_ptr::<c_void>((*spec).vqual.cast()).take(prune_n)
-        {
+        for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>((*spec).vqual.cast()).take(prune_n) {
             if (*n as usize) >= SIFT_AGG_MAX_SETS {
                 break;
             }
@@ -387,11 +337,7 @@ pub(crate) unsafe fn zone_tests_impl(
                 continue;
             }
             let mut z = zero_prune();
-            let mut set = CSiftAggRangeSet {
-                nranges: 0,
-                range: ptr::null_mut(),
-                periodic: false,
-            };
+            let mut set = CSiftAggRangeSet { nranges: 0, range: ptr::null_mut(), periodic: false };
             let (has_set, has_or) = sift_pg_zones_or_and_ranges(
                 host,
                 store,
@@ -408,8 +354,7 @@ pub(crate) unsafe fn zone_tests_impl(
             if has_set && set.nranges > 0 {
                 let nr = set.nranges as usize;
                 let kids =
-                    host_alloc_in(ptr::null_mut(), nr * size_of::<CSiftColPrune>(), 8, false)
-                        .cast::<CSiftColPrune>();
+                    host_alloc_in(ptr::null_mut(), nr * size_of::<CSiftColPrune>(), 8, false).cast::<CSiftColPrune>();
                 ok = true;
                 for (i, range) in guard::opt_slice(set.range, nr).iter().enumerate() {
                     let Some(child) = range_test(&in_b, first, range) else {

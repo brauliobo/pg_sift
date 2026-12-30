@@ -80,10 +80,7 @@ impl ShredType {
 
     #[inline]
     pub const fn is_numeric(self) -> bool {
-        matches!(
-            self,
-            Self::Int2 | Self::Int4 | Self::Int8 | Self::Float4 | Self::Float8
-        )
+        matches!(self, Self::Int2 | Self::Int4 | Self::Int8 | Self::Float4 | Self::Float8)
     }
 }
 
@@ -177,31 +174,19 @@ pub struct ShredNode {
 
 impl ShredNode {
     pub(crate) fn new(kind: NodeKind, group: usize) -> Self {
-        Self {
-            kind,
-            col: 0,
-            ty: ShredType::Bool,
-            maxlen: 0,
-            group,
-            pgroup: 0,
-            elem: None,
-            members: Vec::new(),
-        }
+        Self { kind, col: 0, ty: ShredType::Bool, maxlen: 0, group, pgroup: 0, elem: None, members: Vec::new() }
     }
 
     /// Binary-searches `self.members` for `key` using PostgreSQL JSONB `(len, bytes)` order
     /// (`find_member` in `src/col/shred/spec.c`).
     pub(crate) fn find_member_index(&self, key: &[u8]) -> Result<usize, usize> {
-        self.members
-            .binary_search_by(|m| cmp_jsonb_key(m.key.as_bytes(), key))
+        self.members.binary_search_by(|m| cmp_jsonb_key(m.key.as_bytes(), key))
     }
 
     /// Returns the matching member node for `key`, if declared.
     #[inline]
     pub fn find_member(&self, key: &[u8]) -> Option<&ShredNode> {
-        self.find_member_index(key)
-            .ok()
-            .map(|idx| &self.members[idx].node)
+        self.find_member_index(key).ok().map(|idx| &self.members[idx].node)
     }
 }
 

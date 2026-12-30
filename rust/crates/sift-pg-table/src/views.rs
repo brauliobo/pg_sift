@@ -35,11 +35,7 @@ impl<'a> CDictView<'a> {
     /// for `d.nbytes` bytes; `d.slots` must be null or valid for `d.nslots` elements for `'a`.
     #[inline]
     pub unsafe fn from_ref(d: &'a SiftCDictC) -> Self {
-        let off_len = if d.off.is_null() {
-            0
-        } else {
-            (d.n as usize).saturating_add(1)
-        };
+        let off_len = if d.off.is_null() { 0 } else { (d.n as usize).saturating_add(1) };
         Self {
             raw: d,
             // SAFETY: caller guarantees `d.off` is valid for `d.n + 1` entries.
@@ -69,11 +65,7 @@ impl<'a> CDictView<'a> {
             return &[];
         };
         let (s, e) = (start as usize, end as usize);
-        if e <= s {
-            &[]
-        } else {
-            self.bytes.get(s..e).unwrap_or(&[])
-        }
+        if e <= s { &[] } else { self.bytes.get(s..e).unwrap_or(&[]) }
     }
 }
 
@@ -143,9 +135,7 @@ impl<'a> ColDeltaPartView<'a> {
     #[inline]
     pub fn is_granule_dirty(&self, granule_id: u32) -> bool {
         let g = granule_id as usize;
-        self.granule_dirty_bits
-            .get(g / 64)
-            .is_some_and(|&w| ((w >> (g & 63)) & 1) != 0)
+        self.granule_dirty_bits.get(g / 64).is_some_and(|&w| ((w >> (g & 63)) & 1) != 0)
     }
 
     /// Returns `true` if any bit in `attnum_mask` intersects `dirty_attnum_bloom`.
@@ -183,13 +173,9 @@ impl<'a> PartView<'a> {
             // SAFETY: caller guarantees `extents` is valid for `hdr.total_extents`.
             extents: unsafe { opt_slice(part.extents, part.hdr.total_extents as usize) },
             // SAFETY: caller guarantees `extlist_pages` is valid for `nextlist_pages`.
-            extlist_pages: unsafe {
-                opt_slice(part.extlist_pages, part.nextlist_pages.max(0) as usize)
-            },
+            extlist_pages: unsafe { opt_slice(part.extlist_pages, part.nextlist_pages.max(0) as usize) },
             // SAFETY: caller guarantees `inline_payload` is valid for `inline_len`.
-            inline_payload: unsafe {
-                opt_slice(part.inline_payload.cast::<u8>(), part.inline_len as usize)
-            },
+            inline_payload: unsafe { opt_slice(part.inline_payload.cast::<u8>(), part.inline_len as usize) },
         }
     }
 
@@ -238,11 +224,8 @@ impl<'a> TableScanView<'a> {
     pub unsafe fn from_ref(gb: &'a CSiftF2GranuleBuf) -> Self {
         let nrows = usize::from(gb.nrows);
         let ncols = usize::from(gb.ncols);
-        let ht_len = if gb.tid_ht.is_null() || gb.tid_ht_mask == 0 {
-            0
-        } else {
-            (gb.tid_ht_mask as usize).saturating_add(1)
-        };
+        let ht_len =
+            if gb.tid_ht.is_null() || gb.tid_ht_mask == 0 { 0 } else { (gb.tid_ht_mask as usize).saturating_add(1) };
         Self {
             raw: gb,
             granule_id: gb.granule_id,

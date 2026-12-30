@@ -1,29 +1,23 @@
 use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{
-    CScopeLookupJoin, CScopeLookupKey, CScopeLookupRel, CScopePlan, CSiftScopeLeg,
-    CSiftScopeOpsPrefix, SCOPE_LOOKUP_MAX_KEYS_C,
+    CScopeLookupJoin, CScopeLookupKey, CScopeLookupRel, CScopePlan, CSiftScopeLeg, CSiftScopeOpsPrefix,
+    SCOPE_LOOKUP_MAX_KEYS_C,
 };
 use crate::plan::scope::matching::pairs::{
-    joined_by_member, match_covers, match_folded_semi_target, match_is_semi_or_written,
-    match_left_paths, match_pairs_joined_flags, match_pairs_ok_eval, match_pairs_table_oid,
-    match_planned, match_refuse_flags, match_set_join_why,
+    joined_by_member, match_covers, match_folded_semi_target, match_is_semi_or_written, match_left_paths,
+    match_pairs_joined_flags, match_pairs_ok_eval, match_pairs_table_oid, match_planned, match_refuse_flags,
+    match_set_join_why,
 };
-use crate::plan::scope::matching::{
-    match_union_build_one_path, match_union_eval_arms, match_union_inspect,
-};
+use crate::plan::scope::matching::{match_union_build_one_path, match_union_eval_arms, match_union_inspect};
 use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{
-    bms_is_member, expr_eq, list_len, pg_alloc_typed, rel_at, strip_relabel,
-};
+use crate::plan::scope::pg_leaf::{bms_is_member, expr_eq, list_len, pg_alloc_typed, rel_at, strip_relabel};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_scope_plan::match_core::{
-    check_union_arms_why, check_union_header_why, decide_union_arms,
-};
+use sift_scope_plan::match_core::{check_union_arms_why, check_union_header_why, decide_union_arms};
 use sift_scope_plan::scope_drivers::{ScopeMatchHost, drive_scope_matches};
 struct DirectMatchHost {
     p: *mut CScopePlan,
@@ -41,17 +35,9 @@ impl ScopeMatchHost for DirectMatchHost {
     fn load_legs_and_reset(&mut self, ord: i32) -> (i32, bool, bool) {
         unsafe {
             let pl = &mut *self.p;
-            let owner = if pl.summary.is_null() {
-                pl.irel
-            } else {
-                pl.summary
-            };
-            let nlegs = crate::plan::pb::core::scope_legs_rs(
-                owner.cast(),
-                ord,
-                self.legs.as_mut_ptr().cast(),
-            )
-            .unwrap_or(0);
+            let owner = if pl.summary.is_null() { pl.irel } else { pl.summary };
+            let nlegs =
+                crate::plan::pb::core::scope_legs_rs(owner.cast(), ord, self.legs.as_mut_ptr().cast()).unwrap_or(0);
             pl.once = pl.written_once;
             pl.pairs_member_att = 0;
             pl.member_cover_path = ptr::null_mut();
@@ -64,19 +50,13 @@ impl ScopeMatchHost for DirectMatchHost {
         unsafe {
             let pl = &mut *self.p;
             pl.pairs_query = if nlegs == 2 {
-                match_planned(self.p, self.legs.as_ptr())
-                    .unwrap_or(ptr::null_mut())
-                    .cast()
+                match_planned(self.p, self.legs.as_ptr()).unwrap_or(ptr::null_mut()).cast()
             } else {
                 ptr::null_mut()
             };
             if pl.pairs_query.is_null() {
-                let _ = match_mat_cte(
-                    self.p,
-                    self.legs.as_ptr(),
-                    nlegs,
-                    core::ptr::from_mut(&mut pl.pairs_query).cast(),
-                );
+                let _ =
+                    match_mat_cte(self.p, self.legs.as_ptr(), nlegs, core::ptr::from_mut(&mut pl.pairs_query).cast());
             }
         }
     }
@@ -86,9 +66,7 @@ impl ScopeMatchHost for DirectMatchHost {
         let raw_len = if pl.pairs_raw.is_null() {
             0
         } else {
-            scope_pg::query_shape(pl.pairs_raw.cast())
-                .and_then(|r| list_len(r[3]))
-                .unwrap_or(0)
+            scope_pg::query_shape(pl.pairs_raw.cast()).and_then(|r| list_len(r[3])).unwrap_or(0)
         };
         (
             !pl.pairs_query.is_null(),
@@ -132,36 +110,26 @@ impl ScopeMatchHost for DirectMatchHost {
     fn check_layout_and_key_codes(&mut self, ord: i32) -> bool {
         unsafe {
             let pl = &mut *self.p;
-            let owner = if pl.summary.is_null() {
-                pl.irel
-            } else {
-                pl.summary
-            };
-            if crate::plan::host::scope::summary::spec_pairs_multiset(owner.cast(), ord as u64)
-                .map_or(true, |r| r != 0)
+            let owner = if pl.summary.is_null() { pl.irel } else { pl.summary };
+            if crate::plan::host::scope::summary::spec_pairs_multiset(owner.cast(), ord as u64).map_or(true, |r| r != 0)
             {
                 return false;
             }
             let ops = &*pl.scope.cast::<CSiftScopeOpsPrefix>();
             let lay_ok = if !pl.summary.is_null() {
-                ops.derived_layout
-                    .is_some_and(|f| f(pl.irel.cast(), pl.summary.cast(), &mut pl.layout))
+                ops.derived_layout.is_some_and(|f| f(pl.irel.cast(), pl.summary.cast(), &mut pl.layout))
             } else {
-                ops.layout
-                    .is_some_and(|f| f(pl.irel.cast(), ord, &mut pl.layout))
+                ops.layout.is_some_and(|f| f(pl.irel.cast(), ord, &mut pl.layout))
             };
             if !lay_ok {
                 return false;
             }
             pl.spec.summary_gen = pl.layout.summary_gen;
             pl.leg = self.legs[0];
-            pl.spec.key_type = crate::plan::scope::pg::cat::tail::attribute_type(
-                u64::from(pl.leg.rel),
-                pl.leg.key as u64,
-            )
-            .map_or(0, |r| r[0] as u32);
-            ops.key_codes
-                .is_some_and(|f| f(pl.spec.key_type, pl.spec.key_type))
+            pl.spec.key_type =
+                crate::plan::scope::pg::cat::tail::attribute_type(u64::from(pl.leg.rel), pl.leg.key as u64)
+                    .map_or(0, |r| r[0] as u32);
+            ops.key_codes.is_some_and(|f| f(pl.spec.key_type, pl.spec.key_type))
         }
     }
     fn check_joined_and_cover(&mut self) -> bool {
@@ -169,9 +137,7 @@ impl ScopeMatchHost for DirectMatchHost {
         let Ok(fk) = fact_attno(self.p, mc) else {
             return false;
         };
-        if !joined_by_member(self.p, fk).unwrap_or(false)
-            || !attach_cover_semi(self.p).unwrap_or(false)
-        {
+        if !joined_by_member(self.p, fk).unwrap_or(false) || !attach_cover_semi(self.p).unwrap_or(false) {
             return false;
         }
         unsafe {
@@ -189,10 +155,7 @@ impl ScopeMatchHost for DirectMatchHost {
         }
     }
 }
-fn attach_mat_cte_member_lookup(
-    pl: &mut CScopePlan,
-    fk: i16,
-) -> Result<bool, sift_host::SiftError> {
+fn attach_mat_cte_member_lookup(pl: &mut CScopePlan, fk: i16) -> Result<bool, sift_host::SiftError> {
     if !pl.layout.has_entity_month
         || !pl.layout.has_dsets
         || !pl.leaf.is_null()
@@ -234,18 +197,12 @@ fn attach_mat_cte_member_lookup(
     let old_n = pl.nlookup_rels.max(0) as usize;
     let existing_2hop = unsafe {
         if old_n > 0 && !pl.lookup_rels.is_null() {
-            crate::guard::opt_slice(pl.lookup_rels, old_n)
-                .iter()
-                .position(|lr| lr.nkeys == 0 && !lr.rel.is_null())
+            crate::guard::opt_slice(pl.lookup_rels, old_n).iter().position(|lr| lr.nkeys == 0 && !lr.rel.is_null())
         } else {
             None
         }
     };
-    let new_n = if existing_2hop.is_some() {
-        old_n
-    } else {
-        old_n + 1
-    };
+    let new_n = if existing_2hop.is_some() { old_n } else { old_n + 1 };
     let new_rels = pg_alloc_typed::<CScopeLookupRel>(new_n, true)?;
     let new_lookups = pg_alloc_typed::<CScopeLookupJoin>(new_n, true)?;
     unsafe {
@@ -253,16 +210,9 @@ fn attach_mat_cte_member_lookup(
             let src = crate::guard::opt_slice(pl.lookup_rels, old_n);
             opt_slice_mut(new_rels, new_n)[..old_n].copy_from_slice(src);
         }
-        let mut keys = [CScopeLookupKey {
-            kind: 0,
-            dim: 0,
-            r#type: 0,
-            coll: 0,
-            pk_att: 0,
-            fk_att: 0,
-            opno: 0,
-            ec: ptr::null(),
-        }; SCOPE_LOOKUP_MAX_KEYS_C];
+        let mut keys =
+            [CScopeLookupKey { kind: 0, dim: 0, r#type: 0, coll: 0, pk_att: 0, fk_att: 0, opno: 0, ec: ptr::null() };
+                SCOPE_LOOKUP_MAX_KEYS_C];
         keys[0] = CScopeLookupKey {
             kind: 0,
             dim: -1,
@@ -278,12 +228,7 @@ fn attach_mat_cte_member_lookup(
             dst.nkeys = 1;
             dst.keys = keys;
         } else {
-            opt_slice_mut(new_rels, new_n)[old_n] = CScopeLookupRel {
-                rel: pl.pairs,
-                left: false,
-                nkeys: 1,
-                keys,
-            };
+            opt_slice_mut(new_rels, new_n)[old_n] = CScopeLookupRel { rel: pl.pairs, left: false, nkeys: 1, keys };
         }
     }
     pl.lookup_rels = new_rels;
@@ -304,10 +249,7 @@ pub fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32
     })();
     ok
 }
-pub fn sift_agg_scope_folded_semi(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgNode,
-) -> u32 {
+pub fn sift_agg_scope_folded_semi(root: *mut sift_abi::HostPlannerInfo, rels: *mut sift_abi::PgNode) -> u32 {
     let mut found = 0u32;
     let _: Result<(), sift_host::SiftError> = (|| {
         let (semi, m) = match_folded_semi_target(root, rels)?;
@@ -355,10 +297,7 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 *wslot = ptr::null();
             }
             let legs_arr = &*legs.cast::<[CSiftScopeLeg; 2]>();
-            if scope_pg::query_clauses(q as *mut sift_abi::PgNode)?
-                .0
-                .is_null()
-            {
+            if scope_pg::query_clauses(q as *mut sift_abi::PgNode)?.0.is_null() {
                 res = match_left_paths(q as *mut sift_abi::PgNode, legs_arr)?;
                 return Ok(());
             }

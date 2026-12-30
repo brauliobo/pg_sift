@@ -1,14 +1,12 @@
 use crate::f2::cube::abi::{
-    SIFT_L1_HAS_BLOOM, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PATCH_MEMBERS,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NULL_FILTERED, SiftScopeCubeAccC,
-    SiftScopeDeltaStatsC, SiftScopeEditC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC,
-    SiftScopeQueryNeedsC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSpanC,
-    sift_f2a_derived_classify_leaf, sift_f2a_ent_added_cube, sift_f2a_ent_dead_count,
+    SIFT_L1_HAS_BLOOM, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PATCH_MEMBERS, SIFT_SMETA_DUAL_EXCL,
+    SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NULL_FILTERED, SiftScopeCubeAccC, SiftScopeDeltaStatsC, SiftScopeEditC,
+    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeQueryNeedsC, SiftScopeRowsC, SiftScopeRowsFullC,
+    SiftScopeShapeC, SiftScopeSpanC, sift_f2a_derived_classify_leaf, sift_f2a_ent_added_cube, sift_f2a_ent_dead_count,
     sift_f2a_ent_granule_rows, sift_f2a_ent_member_cubes, sift_f2a_ent_old_owns, sift_f2a_ent_owns,
-    sift_f2a_ent_part_dirty, sift_f2a_ent_strides, sift_f2a_meta_overlay_info,
-    sift_f2a_monthmap_granules, sift_f2a_monthmap_ngranules, sift_f2a_scope_cube_live,
-    sift_f2a_scope_cube_patch, sift_f2a_scope_gidx_part, sift_f2a_scope_key_gross_cube,
-    sift_f2a_scope_key_refs, sift_f2a_scope_l1_can_serve, sift_f2a_scope_node_at,
+    sift_f2a_ent_part_dirty, sift_f2a_ent_strides, sift_f2a_meta_overlay_info, sift_f2a_monthmap_granules,
+    sift_f2a_monthmap_ngranules, sift_f2a_scope_cube_live, sift_f2a_scope_cube_patch, sift_f2a_scope_gidx_part,
+    sift_f2a_scope_key_gross_cube, sift_f2a_scope_key_refs, sift_f2a_scope_l1_can_serve, sift_f2a_scope_node_at,
     sift_f2a_scope_node_gross_cube, sift_f2a_scope_node_has_member, sift_f2a_scope_node_hits_any,
     sift_f2a_scope_node_refs,
 };
@@ -78,11 +76,7 @@ fn span_has(s: &SiftScopeSpanC, ts: i64, is_null: bool) -> bool {
 use crate::f2::cube::delta::span_month;
 #[inline]
 fn span_last_month(s: &SiftScopeSpanC) -> i32 {
-    if s.hi_open {
-        scope_month_of(i64::MAX)
-    } else {
-        scope_month_of(s.hi - 1)
-    }
+    if s.hi_open { scope_month_of(i64::MAX) } else { scope_month_of(s.hi - 1) }
 }
 unsafe fn old_member(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -289,8 +283,7 @@ unsafe fn scan_node(
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut n = 0u32;
         sift_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut n)?;
-        let want_filter = (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0
-            && !q.unfiltered_excl;
+        let want_filter = (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !q.unfiltered_excl;
         for gr in &refs[..n as usize] {
             let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
             let rows = {
@@ -340,11 +333,7 @@ unsafe fn nodes_cube(
             for i in 0..rr.l1_count {
                 let mut nd = SiftScopeL1NodeC::default();
                 sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd)?;
-                let has_dv = if l1_ok {
-                    node_has_dead(m, &nd, e)?
-                } else {
-                    false
-                };
+                let has_dv = if l1_ok { node_has_dead(m, &nd, e)? } else { false };
                 let has_rel = if l1_ok {
                     sift_f2a_scope_node_hits_any(
                         m,
@@ -375,11 +364,9 @@ unsafe fn nodes_cube(
         if ed.nown > 0 {
             let sp = span_month(q.month);
             let nown = ed.nown as usize;
-            let all =
-                palloc(nown * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
+            let all = palloc(nown * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
             let mut has = vec![false; nown];
-            if let Err(e) = sift_f2a_ent_member_cubes(e, ed.own, ed.nown, sp, all, has.as_mut_ptr())
-            {
+            if let Err(e) = sift_f2a_ent_member_cubes(e, ed.own, ed.nown, sp, all, has.as_mut_ptr()) {
                 pfree(all);
                 return Err(e);
             }

@@ -4,19 +4,10 @@
 /// SHA-256 digest length in bytes.
 pub const SHA256_LEN: usize = 32;
 /// SHA-256 hex digest of an empty byte slice.
-pub const EMPTY_SHA256_HEX: &str =
-    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+pub const EMPTY_SHA256_HEX: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-const SHA256_IV: [u32; 8] = [
-    0x6a09_e667,
-    0xbb67_ae85,
-    0x3c6e_f372,
-    0xa54f_f53a,
-    0x510e_527f,
-    0x9b05_688c,
-    0x1f83_d9ab,
-    0x5be0_cd19,
-];
+const SHA256_IV: [u32; 8] =
+    [0x6a09_e667, 0xbb67_ae85, 0x3c6e_f372, 0xa54f_f53a, 0x510e_527f, 0x9b05_688c, 0x1f83_d9ab, 0x5be0_cd19];
 
 const SHA256_K: [u32; 64] = [
     0x428a_2f98,
@@ -98,12 +89,7 @@ impl Sha256 {
     /// Creates a new SHA-256 hasher initialized to the FIPS 180-4 IV.
     #[inline]
     pub const fn new() -> Self {
-        Self {
-            h: SHA256_IV,
-            len: 0,
-            buf: [0u8; 64],
-            nbuf: 0,
-        }
+        Self { h: SHA256_IV, len: 0, buf: [0u8; 64], nbuf: 0 }
     }
 
     /// Constructs a `Sha256` from raw internal state (for C-ABI incremental wrappers).
@@ -122,31 +108,19 @@ impl Sha256 {
         let mut w = [0u32; 64];
         for (i, word) in w.iter_mut().enumerate().take(16) {
             let base = i * 4;
-            *word = u32::from_be_bytes([
-                block[base],
-                block[base + 1],
-                block[base + 2],
-                block[base + 3],
-            ]);
+            *word = u32::from_be_bytes([block[base], block[base + 1], block[base + 2], block[base + 3]]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
         }
 
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
-            let t1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(SHA256_K[i])
-                .wrapping_add(w[i]);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA256_K[i]).wrapping_add(w[i]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let t2 = s0.wrapping_add(maj);
@@ -202,11 +176,7 @@ impl Sha256 {
     /// Finalizes the digest and returns the 32-byte SHA-256 output.
     pub fn finalize(mut self) -> [u8; SHA256_LEN] {
         let bits = self.len.wrapping_mul(8);
-        let pad_len = if self.nbuf < 56 {
-            56 - self.nbuf
-        } else {
-            120 - self.nbuf
-        };
+        let pad_len = if self.nbuf < 56 { 56 - self.nbuf } else { 120 - self.nbuf };
         let mut pad = [0u8; 72];
         pad[0] = 0x80;
         pad[pad_len..pad_len + 8].copy_from_slice(&bits.to_be_bytes());

@@ -13,9 +13,7 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_derive: exports::sift_agg_pgexpr_derive,
     #[cfg(feature = "host-pg")]
-    sift_agg_pgexpr_derive_begin: |a0, a1| unsafe {
-        exports::sift_agg_pgexpr_derive_begin(a0.cast(), a1.cast())
-    },
+    sift_agg_pgexpr_derive_begin: |a0, a1| unsafe { exports::sift_agg_pgexpr_derive_begin(a0.cast(), a1.cast()) },
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_derive_end: |a0, a1, a2, a3| unsafe {
         exports::sift_agg_pgexpr_derive_end(a0.cast(), a1.cast(), a2, a3.cast())
@@ -37,9 +35,7 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_vars: exports::sift_agg_pgexpr_vars,
     #[cfg(feature = "host-pg")]
-    sift_agg_spec_expr_serial_why: |a0, a1| unsafe {
-        exports::sift_agg_spec_expr_serial_why(a0, a1.cast())
-    },
+    sift_agg_spec_expr_serial_why: |a0, a1| unsafe { exports::sift_agg_spec_expr_serial_why(a0, a1.cast()) },
     #[cfg(feature = "host-pg")]
     sift_agg_spec_serial_why: exports::sift_agg_spec_serial_why,
     #[cfg(feature = "host-pg")]
@@ -63,9 +59,7 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_begin_final_call: |a0, a1, a2| exec::begin_final_call(a0.cast(), a1.cast(), a2),
     #[cfg(feature = "host-pg")]
-    s1_call_combine: |a0, a1, a2, a3, a4, a5| {
-        exec::call_combine(a0.cast(), a1.cast(), a2, a3, a4, a5)
-    },
+    s1_call_combine: |a0, a1, a2, a3, a4, a5| exec::call_combine(a0.cast(), a1.cast(), a2, a3, a4, a5),
     #[cfg(feature = "host-pg")]
     s1_call_final: |a0, a1, a2, a3| exec::call_final(a0.cast(), a1.cast(), a2, a3),
     #[cfg(feature = "host-pg")]
@@ -113,13 +107,9 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_grouping_set_info: |a0, a1, a2| exec::grouping_set_info(a0.cast(), a1.cast(), a2),
     #[cfg(feature = "host-pg")]
-    s1_init_attribute: |a0, a1, a2, a3, a4| {
-        exec::executor::init_attribute(a0.cast(), a1, a2.cast(), a3, a4)
-    },
+    s1_init_attribute: |a0, a1, a2, a3, a4| exec::executor::init_attribute(a0.cast(), a1, a2.cast(), a3, a4),
     #[cfg(feature = "host-pg")]
-    s1_init_attribute_collation: |a0, a1, a2| {
-        exec::executor::init_attribute_collation(a0.cast(), a1, a2)
-    },
+    s1_init_attribute_collation: |a0, a1, a2| exec::executor::init_attribute_collation(a0.cast(), a1, a2),
     #[cfg(feature = "host-pg")]
     s1_init_expr: |a0, a1| exec::executor::init_expr(a0.cast(), a1.cast()).map(|p| p.cast()),
     #[cfg(feature = "host-pg")]
@@ -133,9 +123,7 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_next_set_state: |a0, a1, a2, a3| exec::next_set_state(a0.cast(), a1.cast(), a2, a3),
     #[cfg(feature = "host-pg")]
-    s1_open_generic_aggregate: |a0, a1, a2, a3| {
-        exec::open_generic_aggregate(a0.cast(), a1.cast(), a2, a3)
-    },
+    s1_open_generic_aggregate: |a0, a1, a2, a3| exec::open_generic_aggregate(a0.cast(), a1.cast(), a2, a3),
     #[cfg(feature = "host-pg")]
     s1_open_mode_table: |a0, a1, a2, a3| exec::open_mode_table(a0.cast(), a1.cast(), a2, a3),
     #[cfg(feature = "host-pg")]
@@ -163,9 +151,7 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_set_current_set: |a0, a1| exec::set_current_set(a0.cast(), a1.cast()),
     #[cfg(feature = "host-pg")]
-    s1_set_direct_argument: |a0, a1, a2, a3| {
-        exec::set_direct_argument(a0.cast(), a1.cast(), a2, a3)
-    },
+    s1_set_direct_argument: |a0, a1, a2, a3| exec::set_direct_argument(a0.cast(), a1.cast(), a2, a3),
     #[cfg(feature = "host-pg")]
     s1_set_final_argument: |a0, a1, a2| exec::set_final_argument(a0.cast(), a1.cast(), a2),
     #[cfg(feature = "host-pg")]
@@ -179,15 +165,11 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_set_target_expression: ast::set_target_expression,
     #[cfg(feature = "host-pg")]
-    s1_set_transition_argument: |a0, a1, a2, a3, a4| {
-        exec::set_transition_argument(a0.cast(), a1.cast(), a2, a3, a4)
-    },
+    s1_set_transition_argument: |a0, a1, a2, a3, a4| exec::set_transition_argument(a0.cast(), a1.cast(), a2, a3, a4),
     #[cfg(feature = "host-pg")]
     s1_single_slot: |a0, a1| exec::executor::single_slot(a0.cast(), a1).map(|p| p.cast()),
     #[cfg(feature = "host-pg")]
-    s1_small_context: |a0, a1| {
-        exec::executor::small_context(a0.cast(), a1.cast()).map(|p| p.cast())
-    },
+    s1_small_context: |a0, a1| exec::executor::small_context(a0.cast(), a1.cast()).map(|p| p.cast()),
     #[cfg(feature = "host-pg")]
     s1_sort_comparator: |a0, a1, a2| exec::sort_comparator(a0.cast(), a1.cast(), a2),
     #[cfg(feature = "host-pg")]

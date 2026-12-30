@@ -1,14 +1,12 @@
 use crate::f2::consts::{SIFT_FSM_META_SLAB, SIFT_FSM_SLAB_FIRST};
 use crate::f2::manifest::CSiftExtent;
-use crate::f2::manifest::fsm::check::{
-    sift_rs_fsm_meta_move_short_below, sift_rs_fsm_meta_short_below,
-};
+use crate::f2::manifest::fsm::check::{sift_rs_fsm_meta_move_short_below, sift_rs_fsm_meta_short_below};
 use crate::f2::manifest::fsm::core::{sift_fsm_class_floor, sift_rs_fsm_coalesce_and_cut};
 use crate::f2::manifest::fsm::rt::alloc_below_inner;
 use crate::f2::manifest::fsm::rt_slab::claim_slab_inner;
 use crate::f2::manifest::fsm::tree::{
-    adopt_below, close_ctx_box, coalesce_commit, dir_take_n, format_list_page, list_head,
-    list_next, read_list_page_copy, rehome_list_page, reopen_ctx_box, root_snapshot_copy,
+    adopt_below, close_ctx_box, coalesce_commit, dir_take_n, format_list_page, list_head, list_next,
+    read_list_page_copy, rehome_list_page, reopen_ctx_box, root_snapshot_copy,
 };
 use crate::f2::manifest::pg_io::{CFsmCtx, sift_f2_pg_phase_visit};
 use crate::manifest::{INVALID_BLOCK_NUMBER, err_from_buf, internal_err};
@@ -23,8 +21,7 @@ use sift_host::SiftError;
 const SIFT_FSM_CLASS_STRUCT_Q: c_int = (SIFT_FSM_NCLASSES as c_int) + 1;
 const SIFT_FSM_WINDOW_MAX_PAGES: usize = 8;
 use crate::f2::manifest::common::SIFT_FSM_PAGE_HDR_SIZE;
-const SIFT_FSM_PAGE_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - SIFT_FSM_PAGE_HDR_SIZE) / size_of::<SiftFsmExtent>();
+const SIFT_FSM_PAGE_CAP: usize = (SIFT_PAGE_PAYLOAD - SIFT_FSM_PAGE_HDR_SIZE) / size_of::<SiftFsmExtent>();
 static MOVING_META: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 #[derive(Copy, Clone, Default)]
 struct FsmWindow {
@@ -79,14 +76,7 @@ pub unsafe fn sift_rs_fsm_move_meta_below(
         let mut n = alloc_below_inner(rel, u64::from(want), cut, true, ext.as_mut_ptr(), 1)?;
         if n == 0 {
             let max_pieces = lack.min(ext.len() as u32) as c_int;
-            n = alloc_below_inner(
-                rel,
-                u64::from(lack),
-                cut,
-                true,
-                ext.as_mut_ptr(),
-                max_pieces,
-            )?;
+            n = alloc_below_inner(rel, u64::from(lack), cut, true, ext.as_mut_ptr(), max_pieces)?;
         }
         if n == 0 {
             *out_ok = false;
@@ -106,13 +96,8 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
     unsafe {
         let hrel = rel;
         let needed = sift_rs_fsm_meta_short_below(hrel, from, false)?;
-        let target = if needed != 0 {
-            needed
-        } else {
-            sift_rs_fsm_meta_short_below(hrel, from, true)?
-        };
-        let aligned = ((target + SIFT_FSM_SLAB_FIRST - 1) & !(SIFT_FSM_SLAB_FIRST - 1))
-            .min(SIFT_FSM_META_SLAB);
+        let target = if needed != 0 { needed } else { sift_rs_fsm_meta_short_below(hrel, from, true)? };
+        let aligned = ((target + SIFT_FSM_SLAB_FIRST - 1) & !(SIFT_FSM_SLAB_FIRST - 1)).min(SIFT_FSM_META_SLAB);
         let (mut want, mut ext) = (aligned, CSiftExtent::default());
         let mut n: c_int = 0;
         while want > 0 && n == 0 {
@@ -127,11 +112,7 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
         Ok(())
     }
 }
-pub fn sift_rs_fsm_rehome_lists(
-    rel: *mut HostRel,
-    from: u32,
-    out_moved: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_fsm_rehome_lists(rel: *mut HostRel, from: u32, out_moved: &mut u32) -> Result<(), sift_host::SiftError> {
     let mut ctx = reopen_ctx_box(rel)?;
     let mut moved = 0u32;
     let res = (|| -> Result<(), SiftError> {
@@ -140,11 +121,7 @@ pub fn sift_rs_fsm_rehome_lists(
             let mut blk = list_head(rel, cls)?;
             while blk != INVALID_BLOCK_NUMBER {
                 let next = list_next(rel, cls, blk)?;
-                let at = if blk >= from {
-                    rehome_list_page(&mut ctx, cls, prev, blk)?
-                } else {
-                    blk
-                };
+                let at = if blk >= from { rehome_list_page(&mut ctx, cls, prev, blk)? } else { blk };
                 if at != blk {
                     moved += 1;
                 }
@@ -159,58 +136,31 @@ pub fn sift_rs_fsm_rehome_lists(
     *out_moved = moved;
     Ok(())
 }
-fn coalesce_into_classes(
-    data: &[SiftFsmExtent],
-) -> Result<[Vec<SiftFsmExtent>; SIFT_FSM_NCLASSES], SiftError> {
+fn coalesce_into_classes(data: &[SiftFsmExtent]) -> Result<[Vec<SiftFsmExtent>; SIFT_FSM_NCLASSES], SiftError> {
     let mut byclass: [Vec<SiftFsmExtent>; SIFT_FSM_NCLASSES] = core::array::from_fn(|_| Vec::new());
     if data.is_empty() {
         return Ok(byclass);
     }
     let mut cap = (data.len() * 4).max(64);
-    let mut pieces = vec![
-        SiftFsmExtent {
-            start: 0,
-            nblocks: 0,
-            fence: 0,
-        };
-        cap
-    ];
+    let mut pieces = vec![SiftFsmExtent { start: 0, nblocks: 0, fence: 0 }; cap];
     let (mut out_n, mut eb) = (0usize, SiftErrBuf::default());
     loop {
         let st = unsafe {
-            sift_rs_fsm_coalesce_and_cut(
-                data.as_ptr(),
-                data.len(),
-                pieces.as_mut_ptr(),
-                cap,
-                &mut out_n,
-                &mut eb,
-            )
+            sift_rs_fsm_coalesce_and_cut(data.as_ptr(), data.len(), pieces.as_mut_ptr(), cap, &mut out_n, &mut eb)
         };
         if st == SiftStatus::Ok {
             break;
         }
         if st == SiftStatus::ErrRange && out_n > cap {
             cap = out_n;
-            pieces.resize(
-                cap,
-                SiftFsmExtent {
-                    start: 0,
-                    nblocks: 0,
-                    fence: 0,
-                },
-            );
+            pieces.resize(cap, SiftFsmExtent { start: 0, nblocks: 0, fence: 0 });
             continue;
         }
         return Err(err_from_buf(st, &eb));
     }
     for p in &pieces[..out_n] {
         let cls = sift_fsm_class_floor(u64::from(p.nblocks)) as usize;
-        byclass[cls].push(SiftFsmExtent {
-            start: p.start,
-            nblocks: p.nblocks,
-            fence: 0,
-        });
+        byclass[cls].push(SiftFsmExtent { start: p.start, nblocks: p.nblocks, fence: 0 });
     }
     Ok(byclass)
 }
@@ -245,34 +195,18 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
                 *wp = read_u32_le(&root_img, v2_off + 12 + i * 4);
             }
             let resume = win_target == t;
-            let first = if resume {
-                win_first
-            } else {
-                t.saturating_sub(SIFT_FSM_WINDOW_CLASSES)
-            };
+            let first = if resume { win_first } else { t.saturating_sub(SIFT_FSM_WINDOW_CLASSES) };
             let mut windows = [FsmWindow::default(); SIFT_FSM_NCLASSES];
             let mut pagelist: Vec<u32> = Vec::new();
             let mut data: Vec<SiftFsmExtent> = Vec::new();
             let page_cap = SIFT_FSM_WINDOW_CLASSES * SIFT_FSM_WINDOW_MAX_PAGES + SIFT_FSM_NCLASSES;
             for k in 0..t {
                 let active = k >= first && k - first < SIFT_FSM_WINDOW_CLASSES;
-                let cursor = if resume && active {
-                    win_prev[k - first]
-                } else {
-                    INVALID_BLOCK_NUMBER
-                };
-                let limit = if active && cursor != 0 {
-                    SIFT_FSM_WINDOW_MAX_PAGES
-                } else {
-                    1
-                };
+                let cursor = if resume && active { win_prev[k - first] } else { INVALID_BLOCK_NUMBER };
+                let limit = if active && cursor != 0 { SIFT_FSM_WINDOW_MAX_PAGES } else { 1 };
                 let w = &mut windows[k];
                 w.finished = cursor == 0;
-                w.prev = if w.finished {
-                    INVALID_BLOCK_NUMBER
-                } else {
-                    cursor
-                };
+                w.prev = if w.finished { INVALID_BLOCK_NUMBER } else { cursor };
                 let mut prev = w.prev;
                 w.before_last = prev;
                 w.replacement_before_last = prev;
@@ -295,9 +229,7 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
                     let nentries = read_u32_le(&page_img, SIFT_PAGE_DATA_OFFSET + 12);
                     w.nentries += nentries;
                     for j in 0..nentries as usize {
-                        let eoff = SIFT_PAGE_DATA_OFFSET
-                            + SIFT_FSM_PAGE_HDR_SIZE
-                            + j * size_of::<SiftFsmExtent>();
+                        let eoff = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_PAGE_HDR_SIZE + j * size_of::<SiftFsmExtent>();
                         data.push(SiftFsmExtent {
                             start: read_u32_le(&page_img, eoff),
                             nblocks: read_u32_le(&page_img, eoff + 4),
@@ -329,11 +261,8 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
             claim_slab_inner(c)?;
         };
         let mut windows = windows;
-        let mut new_imgs: Vec<u8> = if merge && !newpages.is_empty() {
-            vec![0u8; newpages.len() * BLCKSZ]
-        } else {
-            Vec::new()
-        };
+        let mut new_imgs: Vec<u8> =
+            if merge && !newpages.is_empty() { vec![0u8; newpages.len() * BLCKSZ] } else { Vec::new() };
         if merge {
             let mut at = 0usize;
             for k in 0..SIFT_FSM_NCLASSES {
@@ -354,12 +283,7 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
                         rev.push(ext[start_idx + cnt - 1 - j]);
                     }
                     {
-                        format_list_page(
-                            new_imgs.as_mut_ptr().add(at * BLCKSZ),
-                            k as c_int,
-                            next,
-                            &rev,
-                        );
+                        format_list_page(new_imgs.as_mut_ptr().add(at * BLCKSZ), k as c_int, next, &rev);
                     }
                     next = blk;
                     at += 1;

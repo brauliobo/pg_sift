@@ -1,17 +1,13 @@
 use crate::pagg::read::decode_cube_owned;
 use crate::pagg::types::{
-    PAGG_MINMAX, PAGG_NULLGROUP, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_MAX_MEAS,
-    SiftCAggC, SiftCSuperLeafC, put_zz, put_zz128,
+    PAGG_MINMAX, PAGG_NULLGROUP, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_MAX_MEAS, SiftCAggC, SiftCSuperLeafC,
+    put_zz, put_zz128,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::si_append;
 use sift_abi::varint::put_varint;
 use sift_f1_store::super_leaf::{UnitAggSample, rollup_super_leaf};
-pub unsafe fn sift_cpagg_super_leaf(
-    u: &[SiftCAggC],
-    sums: bool,
-    out: *mut SiftCSuperLeafC,
-) -> bool {
+pub unsafe fn sift_cpagg_super_leaf(u: &[SiftCAggC], sums: bool, out: *mut SiftCSuperLeafC) -> bool {
     unsafe {
         if out.is_null() {
             return false;
@@ -92,9 +88,7 @@ pub unsafe fn sift_cpagg_super_cube(
                     break;
                 }
                 for m in 0..first.meas.len() {
-                    if d.meas[m].leaf != first.meas[m].leaf
-                        || d.meas[m].is_float != first.meas[m].is_float
-                    {
+                    if d.meas[m].leaf != first.meas[m].leaf || d.meas[m].is_float != first.meas[m].is_float {
                         ok = false;
                         break;
                     }
@@ -108,12 +102,8 @@ pub unsafe fn sift_cpagg_super_cube(
             if !ok || total == 0 || total > u64::from(n) * u64::from(SIFT_PAGG_CUBE_GROUPS) {
                 continue;
             }
-            let mslots: Vec<usize> = first
-                .meas
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, m)| (!m.is_float).then_some(idx))
-                .collect();
+            let mslots: Vec<usize> =
+                first.meas.iter().enumerate().filter_map(|(idx, m)| (!m.is_float).then_some(idx)).collect();
             let nm = mslots.len();
             let mut all: Vec<(bool, i64, usize, usize)> = Vec::with_capacity(total as usize);
             for (ui, d) in dd.iter().enumerate() {
@@ -123,9 +113,7 @@ pub unsafe fn sift_cpagg_super_cube(
                     all.push((is_null, d.key[g], ui, g));
                 }
             }
-            sift_host::sort::sort_unstable_by(&mut all[..], &mut |a, b| {
-                a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
-            });
+            sift_host::sort::sort_unstable_by(&mut all[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
             let (mut keys, mut cnts) = (Vec::new(), Vec::new());
             let mut nns: [Vec<u32>; SIFT_PAGG_MAX_MEAS] = core::array::from_fn(|_| Vec::new());
             let mut sums: [Vec<i128>; SIFT_PAGG_MAX_MEAS] = core::array::from_fn(|_| Vec::new());
@@ -183,10 +171,7 @@ pub unsafe fn sift_cpagg_super_cube(
             let mut body = Vec::new();
             body.push(nm as u8);
             put_varint(&mut body, ng as u64);
-            body.push(
-                (if has_null { PAGG_NULLGROUP } else { 0 })
-                    | (if first.minmax { PAGG_MINMAX } else { 0 }),
-            );
+            body.push((if has_null { PAGG_NULLGROUP } else { 0 }) | (if first.minmax { PAGG_MINMAX } else { 0 }));
             for &ms in &mslots {
                 put_varint(&mut body, first.meas[ms].leaf as u64);
             }

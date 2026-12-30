@@ -16,11 +16,7 @@ pub(crate) struct PgSnapFields {
 use crate::crt::entry::pg_snap_read;
 #[inline]
 fn snap_nsub(f: &PgSnapFields) -> u32 {
-    if f.suboverflowed && !f.recovery {
-        0
-    } else {
-        f.subxcnt.max(0) as u32
-    }
+    if f.suboverflowed && !f.recovery { 0 } else { f.subxcnt.max(0) as u32 }
 }
 unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
     if n == 0 {
@@ -29,12 +25,8 @@ unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
     if a.is_null() || b.is_null() {
         return false;
     }
-    let (sa, sb) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice(a, n as usize),
-            sift_pg_base::guard::opt_slice(b, n as usize),
-        )
-    };
+    let (sa, sb) =
+        unsafe { (sift_pg_base::guard::opt_slice(a, n as usize), sift_pg_base::guard::opt_slice(b, n as usize)) };
     sa == sb
 }
 pub unsafe fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize {
@@ -45,10 +37,7 @@ pub unsafe fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize {
     unsafe { pg_snap_read(snap, &mut f) };
     ((f.xcnt as usize) + (snap_nsub(&f) as usize)) * size_of::<u32>()
 }
-pub unsafe fn sift_snap_vis_copy(
-    snap: *const sift_abi::HostSnap,
-    xids: *mut u32,
-) -> SiftSnapVisKey {
+pub unsafe fn sift_snap_vis_copy(snap: *const sift_abi::HostSnap, xids: *mut u32) -> SiftSnapVisKey {
     unsafe {
         let mut f = PgSnapFields::default();
         if !snap.is_null() {
@@ -73,10 +62,7 @@ pub unsafe fn sift_snap_vis_copy(
         }
     }
 }
-pub unsafe fn sift_snap_vis_equal(
-    k: *const SiftSnapVisKey,
-    snap: *const sift_abi::HostSnap,
-) -> bool {
+pub unsafe fn sift_snap_vis_equal(k: *const SiftSnapVisKey, snap: *const sift_abi::HostSnap) -> bool {
     unsafe {
         if k.is_null() || snap.is_null() {
             return false;

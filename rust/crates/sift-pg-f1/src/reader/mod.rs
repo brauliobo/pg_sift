@@ -1,17 +1,15 @@
 use crate::abi::ws::{
-    SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, SIFT_SRC_CAL, SIFT_SRC_PAD,
-    SIFT_SRCZONE_MAX, SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftColZoneC, SiftF1IdxC,
-    SiftRsColBeginZonesArgs, SiftRsColOpenArgs, SiftSrcBufC, SiftSrcDictC, SiftSrcHistC,
-    SiftSrcLeafBufC, SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC,
-    SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC, allocset_create, col_maint_tick_try,
-    col_scan_note_try, col_unit_bridge_may_try, col_unit_split_try, col_view_export_try,
-    def_value_lanes, sift_col_heap_sbs, sift_col_super, sift_col_unit_lazy_dict,
-    sift_col_unit_stored, sift_col_view_size, sift_r3_mcxt_reset, sift_rs_col_begin_zones,
-    sift_rs_col_close, sift_rs_col_lane_n, sift_rs_col_next, sift_rs_col_open,
-    sift_rs_col_row_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_except,
+    SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, SIFT_SRC_CAL, SIFT_SRC_PAD, SIFT_SRCZONE_MAX,
+    SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftColZoneC, SiftF1IdxC, SiftRsColBeginZonesArgs,
+    SiftRsColOpenArgs, SiftSrcBufC, SiftSrcDictC, SiftSrcHistC, SiftSrcLeafBufC, SiftSrcPresenceC, SiftSrcRollupC,
+    SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC, allocset_create,
+    col_maint_tick_try, col_scan_note_try, col_unit_bridge_may_try, col_unit_split_try, col_view_export_try,
+    def_value_lanes, sift_col_heap_sbs, sift_col_super, sift_col_unit_lazy_dict, sift_col_unit_stored,
+    sift_col_view_size, sift_r3_mcxt_reset, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_lane_n,
+    sift_rs_col_next, sift_rs_col_open, sift_rs_col_row_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_except,
     sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_hll, sift_rs_col_unit_keeps_except,
-    sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_range,
-    sift_rs_col_zone, srczone_preds_try,
+    sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_range, sift_rs_col_zone,
+    srczone_preds_try,
 };
 use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -22,13 +20,13 @@ use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::reader::meta::f1_idx_layout_impl;
 use crate::reader::unit::{
-    f1_seg_hist_impl, f1_unit_agg_impl, f1_unit_head_impl, f1_unit_hist_impl,
-    f1_unit_presence_impl, f1_unit_rollup_impl, f1_unit_rows_impl,
+    f1_seg_hist_impl, f1_unit_agg_impl, f1_unit_head_impl, f1_unit_hist_impl, f1_unit_presence_impl,
+    f1_unit_rollup_impl, f1_unit_rows_impl,
 };
 use crate::store_run::sel::{
-    sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl, srcsel_filter_types_impl,
-    srcsel_leaf_buf_impl, srcsel_live_impl, srcsel_read_impl, srcsel_read_lane_impl,
-    srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
+    sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl, srcsel_filter_types_impl, srcsel_leaf_buf_impl,
+    srcsel_live_impl, srcsel_read_impl, srcsel_read_lane_impl, srcsel_unit_impl, srcsel_vet_impl,
+    srcsel_vet_needed_impl,
 };
 use crate::store_run::wide::srcwide_build_impl;
 use crate::table::col::dict::SiftColValueC;
@@ -45,30 +43,18 @@ fn idx_is_wide(r: &SiftF1IdxC, leaf: c_int) -> bool {
     let idx = leaf as usize;
     unsafe { (*(*r.lay).leaf.add(idx)).wide && !*r.raw.add(idx) }
 }
-pub unsafe extern "C" fn sift_f1_idx_colsource(
-    impl_ptr: *mut c_void,
-) -> *mut crate::abi::src::SiftColSourceC {
+pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut crate::abi::src::SiftColSourceC {
     unsafe { (*(impl_ptr as *mut SiftF1IdxC)).cs }
 }
-pub unsafe fn sift_f1_units_pruned(
-    src: *const crate::abi::src::SiftColSourceC,
-    out: *mut SiftAggGranCountsC,
-) {
-    let (c, o) = unsafe {
-        (
-            &*crate::scan::source::ops::sift_col_counters(src.cast()),
-            &mut *out,
-        )
-    };
+pub unsafe fn sift_f1_units_pruned(src: *const crate::abi::src::SiftColSourceC, out: *mut SiftAggGranCountsC) {
+    let (c, o) = unsafe { (&*crate::scan::source::ops::sift_col_counters(src.cast()), &mut *out) };
     o.pruned_zone += c.units_pruned - c.units_set;
     o.pruned_skip += c.units_set;
     o.point_rows += c.point_rows;
     o.vetted += c.rows_vetted - c.rows_log;
     o.log_vetted += c.rows_log;
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_source_layout(
-    impl_ptr: *const c_void,
-) -> *const SiftSrcLayoutC {
+pub(crate) unsafe extern "C" fn sift_rs_f1_idx_source_layout(impl_ptr: *const c_void) -> *const SiftSrcLayoutC {
     unsafe { (*(impl_ptr as *const SiftF1IdxC)).lay }
 }
 pub unsafe extern "C" fn sift_rs_f1_idx_view_size(impl_ptr: *mut c_void) -> usize {
@@ -83,10 +69,7 @@ pub unsafe extern "C" fn sift_rs_f1_idx_select(impl_ptr: *mut c_void, keep: *con
 pub unsafe extern "C" fn sift_rs_f1_idx_elems(impl_ptr: *mut c_void, z: *const SiftColPruneC) {
     unsafe { (*(impl_ptr as *mut SiftF1IdxC)).elems = z };
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_pruned(
-    impl_ptr: *mut c_void,
-    out: *mut SiftAggGranCountsC,
-) {
+pub(crate) unsafe extern "C" fn sift_rs_f1_idx_pruned(impl_ptr: *mut c_void, out: *mut SiftAggGranCountsC) {
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         sift_f1_units_pruned(r.cs, out);
@@ -103,11 +86,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
     let (mut seg, mut u) = (ptr::null_mut(), 0u32);
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
-        if sift_col_unit_stored(&r.unit, &mut seg, &mut u) {
-            seg
-        } else {
-            ptr::null()
-        }
+        if sift_col_unit_stored(&r.unit, &mut seg, &mut u) { seg } else { ptr::null() }
     }
 }
 pub(crate) unsafe fn f1_idx_open_keys_impl(
@@ -154,11 +133,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
             rref.wide = alloc_leaf_array::<SiftSrcWideC>(nleaves)?;
             rref.wgen = alloc_leaf_array::<u64>(nleaves)?;
             rref.ugen = 1;
-            sift_srcsel_init(
-                &mut rref.sel,
-                mcxt,
-                crate::col::pg_prim::sift_cpg_rel_oid(heap),
-            );
+            sift_srcsel_init(&mut rref.sel, mcxt, crate::col::pg_prim::sift_cpg_rel_oid(heap));
             Ok(())
         })();
         drop(_old_mcxt);
@@ -181,10 +156,7 @@ pub unsafe fn sift_rs_f1_idx_open_keys(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f1_idx_view_export(
-    impl_ptr: *mut SiftF1IdxC,
-    buf: *mut u8,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f1_idx_view_export(impl_ptr: *mut SiftF1IdxC, buf: *mut u8) -> Result<(), SiftError> {
     unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf) };
     Ok(())
 }
@@ -262,9 +234,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_next(
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         r.sel.compact = false;
         let nrow: u32 = loop {
-            let got = host_out(false, |output, err| {
-                sift_rs_col_next(r.cs.cast(), &mut r.unit, output, err)
-            })?;
+            let got = host_out(false, |output, err| sift_rs_col_next(r.cs.cast(), &mut r.unit, output, err))?;
             if !got {
                 *out = false;
                 return Ok(());
@@ -329,10 +299,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_tids(
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let cnt = n.max(0) as usize;
         if r.sel.compact {
-            let ords: Vec<_> = crate::guard::opt_slice(rows, cnt)
-                .iter()
-                .map(|&row| r.sel.idx.add(row as usize).read())
-                .collect();
+            let ords: Vec<_> =
+                crate::guard::opt_slice(rows, cnt).iter().map(|&row| r.sel.idx.add(row as usize).read()).collect();
             sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids)?;
         } else {
             sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids)?;
@@ -355,10 +323,7 @@ fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWideC, Sif
             srcwide_build_impl(w, &*def, v.as_ptr(), v[0].n)?;
             r.wseq += 1;
             *r.dict.add(idx) = SiftSrcDictC {
-                id: (core::ptr::without_provenance::<u8>(
-                    (0x7000_0000_0000_0000u64 + r.wseq) as usize,
-                ))
-                .cast(),
+                id: (core::ptr::without_provenance::<u8>((0x7000_0000_0000_0000u64 + r.wseq) as usize)).cast(),
                 n: w.nd,
                 off: w.off,
                 bytes: w.bytes,

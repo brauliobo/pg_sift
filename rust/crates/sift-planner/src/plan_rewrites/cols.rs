@@ -1,14 +1,8 @@
 //! Safe-Rust column resolution, derivation eligibility, and refusal-detail engine
 //! for `src/agg/plan/cols.c`.
 
-use super::{
-    BR_CATALOG, BR_NODE_META, BR_WALK_COLLECT, FN_JSONB_ARRAY_LENGTH, NT_FUNC, NT_VAR, PlanHost,
-    PlanHostOps,
-};
-use sift_abi::pg::{
-    BOOLOID, FIRST_NORMAL_OID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID,
-    NUMERICOID,
-};
+use super::{BR_CATALOG, BR_NODE_META, BR_WALK_COLLECT, FN_JSONB_ARRAY_LENGTH, NT_FUNC, NT_VAR, PlanHost, PlanHostOps};
+use sift_abi::pg::{BOOLOID, FIRST_NORMAL_OID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID};
 
 /// Virtual attribute and store constants verified against C headers by `rust-abi.py`.
 pub(crate) const SIFT_AGG_IXPR_VATT: i32 = 8192;
@@ -56,10 +50,7 @@ pub fn unnest_member_allowed(
     if !is_unnest {
         return true;
     }
-    if !is_length
-        && leaf_parent >= 0
-        && leaf_store != u64::from(SIFT_COLS_F8)
-        && leaf_store != u64::from(SIFT_COLS_F4)
+    if !is_length && leaf_parent >= 0 && leaf_store != u64::from(SIFT_COLS_F8) && leaf_store != u64::from(SIFT_COLS_F4)
     {
         return false;
     }
@@ -109,12 +100,7 @@ fn write_col<H: PlanHost>(host: &H, attno: i32, typid: u32, scale: i32) -> Resul
 }
 
 /// Safe-Rust implementation of `column_of` / `sift_agg_plan_column`.
-pub fn run_column_of<H: PlanHost>(
-    host: &H,
-    p: u64,
-    e: u64,
-    numeric_ok: bool,
-) -> Result<bool, H::Error> {
+pub fn run_column_of<H: PlanHost>(host: &H, p: u64, e: u64, numeric_ok: bool) -> Result<bool, H::Error> {
     if e == 0 || host.node_tag(e)? != NT_VAR {
         return Ok(false);
     }
@@ -152,11 +138,7 @@ pub fn run_column_of<H: PlanHost>(
     if att == 0 || !host_holds(host, p, att, cls)? {
         return Ok(false);
     }
-    let scale = if typid == NUMERICOID {
-        host_scale(host, p, att)?
-    } else {
-        0
-    };
+    let scale = if typid == NUMERICOID { host_scale(host, p, att)? } else { 0 };
     write_col(host, att, typid, scale)?;
     Ok(true)
 }
@@ -204,12 +186,7 @@ pub fn run_plan_doc_column<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool
 }
 
 /// Safe-Rust implementation of `sift_agg_plan_read_column`.
-pub fn run_plan_read_column<H: PlanHost>(
-    host: &H,
-    p: u64,
-    e: u64,
-    numeric_ok: bool,
-) -> Result<bool, H::Error> {
+pub fn run_plan_read_column<H: PlanHost>(host: &H, p: u64, e: u64, numeric_ok: bool) -> Result<bool, H::Error> {
     Ok(run_column_of(host, p, e, numeric_ok)?
         || run_datum_column_of(host, p, e)?
         || host.ext_u64(CL_SPECIAL_COL, p, e, 1)? != 0)
@@ -246,9 +223,8 @@ pub fn run_member_of<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool, H::E
     let flags = head[1];
     let is_unnest = (flags & 2) != 0;
     let unnest_keys = (flags & 4) != 0;
-    let is_len_call = e != 0
-        && host.node_tag(e)? == NT_FUNC
-        && (host.func_fields(e)?[1] as u32) == FN_JSONB_ARRAY_LENGTH;
+    let is_len_call =
+        e != 0 && host.node_tag(e)? == NT_FUNC && (host.func_fields(e)?[1] as u32) == FN_JSONB_ARRAY_LENGTH;
     let mr = host.ext0(CL_MEMBER_TRY, p, e, i32::from(is_len_call))?;
     if mr[0] == 0 {
         return Ok(false);
@@ -280,12 +256,7 @@ pub fn run_member_of<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool, H::E
 }
 
 /// Safe-Rust implementation of `sift_agg_read_of`.
-pub fn run_read_of<H: PlanHost>(
-    host: &H,
-    p: u64,
-    e: u64,
-    numeric_ok: bool,
-) -> Result<bool, H::Error> {
+pub fn run_read_of<H: PlanHost>(host: &H, p: u64, e: u64, numeric_ok: bool) -> Result<bool, H::Error> {
     Ok(run_column_of(host, p, e, numeric_ok)?
         || run_plan_expr_column(host, p, e)?
         || host.ext_u64(CL_SPECIAL_COL, p, e, 2)? != 0
@@ -361,12 +332,7 @@ pub fn run_derived_col<H: PlanHost>(host: &H, p: u64, e: u64, key: bool) -> Resu
 }
 
 /// Safe-Rust implementation of `sift_agg_pg_derived_col`.
-pub fn run_pg_derived_col<H: PlanHost>(
-    host: &H,
-    p: u64,
-    e: u64,
-    key: bool,
-) -> Result<bool, H::Error> {
+pub fn run_pg_derived_col<H: PlanHost>(host: &H, p: u64, e: u64, key: bool) -> Result<bool, H::Error> {
     let pr = host.ext0(CL_PG_DERIVE_PREP, p, e, 0)?;
     if pr[0] == 0 {
         return Ok(false);
@@ -393,11 +359,7 @@ pub fn run_single_refused<H: PlanHost>(host: &H, p: u64) -> Result<(), H::Error>
         let mut unheld = 0i16;
         for i in 0..n {
             let v = host.var_head(host.nth_ptr(vars, i)?)?;
-            if v.varno == relid
-                && v.levelsup == 0
-                && v.attno > 0
-                && host_attno(host, p, i32::from(v.attno))? == 0
-            {
+            if v.varno == relid && v.levelsup == 0 && v.attno > 0 && host_attno(host, p, i32::from(v.attno))? == 0 {
                 unheld = v.attno;
                 break;
             }
@@ -414,13 +376,7 @@ pub fn run_single_refused<H: PlanHost>(host: &H, p: u64) -> Result<(), H::Error>
 }
 
 /// Safe-Rust implementation of `sift_agg_plan_json_vars` / `sift_agg_plan_json_test`.
-pub fn run_json_vars<H: PlanHost>(
-    host: &H,
-    p: u64,
-    e: u64,
-    values: bool,
-    truth: bool,
-) -> Result<u64, H::Error> {
+pub fn run_json_vars<H: PlanHost>(host: &H, p: u64, e: u64, values: bool, truth: bool) -> Result<u64, H::Error> {
     let flags = host.ext0(CL_PLAN_HEAD, p, 0, 0)?[1];
     let is_unnest = (flags & 2) != 0;
     let unnest_keys = (flags & 4) != 0;

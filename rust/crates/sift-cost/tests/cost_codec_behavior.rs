@@ -11,8 +11,8 @@ use sift_cost::star::dim_cost::star_table_est_calc;
 use sift_cost::star::dim_cost::{StarDenseEstCalcArgs, star_dense_est_calc};
 use sift_cost::star::dim_cost::{StarDensePlanReserveArgs, star_dense_plan_reserve};
 use sift_cost::tdigest_codec::{
-    SiftTDigestCentroid, TD_WIRE_HDR_BYTES, TDigestMeta, decode_wire_centroids, decode_wire_header,
-    encode_wire, eval_disc, eval_quantile,
+    SiftTDigestCentroid, TD_WIRE_HDR_BYTES, TDigestMeta, decode_wire_centroids, decode_wire_header, encode_wire,
+    eval_disc, eval_quantile,
 };
 
 #[test]
@@ -26,16 +26,7 @@ fn tdigest_quantiles_and_wire_codec_roundtrip() {
         pos_inf_count: 0,
         nan_count: 0,
     };
-    let cents = [
-        SiftTDigestCentroid {
-            mean: 2.0,
-            weight: 4.0,
-        },
-        SiftTDigestCentroid {
-            mean: 8.0,
-            weight: 6.0,
-        },
-    ];
+    let cents = [SiftTDigestCentroid { mean: 2.0, weight: 4.0 }, SiftTDigestCentroid { mean: 8.0, weight: 6.0 }];
 
     assert_eq!(eval_quantile(&meta, &cents, 0.0), 1.0);
     assert_eq!(eval_quantile(&meta, &cents, 1.0), 10.0);

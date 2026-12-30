@@ -1,25 +1,21 @@
 mod refresh;
-pub(crate) use self::refresh::{
-    sift_r3_uniq_parts_prune, sift_uniq_parts_forget, uniq_cache_alloc_ctx,
-};
+pub(crate) use self::refresh::{sift_r3_uniq_parts_prune, sift_uniq_parts_forget, uniq_cache_alloc_ctx};
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::common::scope_free;
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_ctx_reset};
 use crate::f2::storage::l0::uniq::persist::{sift_uniq_persist_store, uniq_persist_load_impl};
 use crate::f2::storage::l0::uniq::{
-    CF2KeyRange, CF2KeySet, CPlanPartList, CRelFileLocator, CUniqFilterHdr, CUniqPartId,
-    CUniqSlabKeyFn, SIFT_FIB64, SIFT_FOLD64, SIFT_UNIQ_BLOOM_BLOCK_BYTES,
-    SIFT_UNIQ_BLOOM_MAX_BYTES, SIFT_UNIQ_BLOOM_PROBES, SIFT_UNIQ_FILTER_MAGIC,
-    SIFT_UNIQ_FILTER_VERSION, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT,
-    pe_part_id, plan_npartitions, plan_npartitions_mut, plan_partitions, plan_partitions_mut,
-    plan_partlists, plan_partlists_mut, plan_parts_fp, plan_tails_mut, plan_vis_fp,
-    sift_r3_uniq_cache_commit, sift_r3_uniq_cache_create_cx_try, sift_r3_uniq_cache_delete_cx,
-    sift_r3_uniq_cache_limit_bytes, sift_r3_uniq_cache_room, sift_r3_uniq_cache_used_in_xact,
-    sift_r3_uniq_first_reaching, sift_r3_uniq_last_overlapping, sift_r3_uniq_part_overlaps,
-    sift_r3_uniq_parts_lru_enter_try, sift_r3_uniq_parts_lru_find, sift_r3_uniq_parts_lru_forget,
-    sift_r3_uniq_parts_lru_set_filter, sift_r3_uniq_phase_visit, sift_r3_uniq_read_part_sec_try,
-    sift_r3_uniq_read_part_tags_try, sift_r3_uniq_rel_locator, uniq_bloom_bytes, uniq_bloom_has,
-    uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag,
+    CF2KeyRange, CF2KeySet, CPlanPartList, CRelFileLocator, CUniqFilterHdr, CUniqPartId, CUniqSlabKeyFn, SIFT_FIB64,
+    SIFT_FOLD64, SIFT_UNIQ_BLOOM_BLOCK_BYTES, SIFT_UNIQ_BLOOM_MAX_BYTES, SIFT_UNIQ_BLOOM_PROBES,
+    SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILTER_VERSION, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY,
+    SIZEOF_PLAN_SNAPSHOT, pe_part_id, plan_npartitions, plan_npartitions_mut, plan_partitions, plan_partitions_mut,
+    plan_partlists, plan_partlists_mut, plan_parts_fp, plan_tails_mut, plan_vis_fp, sift_r3_uniq_cache_commit,
+    sift_r3_uniq_cache_create_cx_try, sift_r3_uniq_cache_delete_cx, sift_r3_uniq_cache_limit_bytes,
+    sift_r3_uniq_cache_room, sift_r3_uniq_cache_used_in_xact, sift_r3_uniq_first_reaching,
+    sift_r3_uniq_last_overlapping, sift_r3_uniq_part_overlaps, sift_r3_uniq_parts_lru_enter_try,
+    sift_r3_uniq_parts_lru_find, sift_r3_uniq_parts_lru_forget, sift_r3_uniq_parts_lru_set_filter,
+    sift_r3_uniq_phase_visit, sift_r3_uniq_read_part_sec_try, sift_r3_uniq_read_part_tags_try,
+    sift_r3_uniq_rel_locator, uniq_bloom_bytes, uniq_bloom_has, uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag,
 };
 use crate::f2::storage::part::base::format_abi::{
     SIFT_PART_DESC_UNIQUE_FILTER, pd_header_blk_mut, pd_min_xid_mut, pd_nrows_mut, pd_part_gen_mut,
@@ -90,9 +86,7 @@ fn tag_mix(tag: u32) -> u64 {
 fn union_has(f: &PartsFilter, tag: u32) -> bool {
     unsafe {
         let h = tag_mix(tag);
-        let block = f
-            .ubits
-            .add(((h as usize) & (f.ublocks as usize - 1)) * UNION_BLOCK_WORDS);
+        let block = f.ubits.add(((h as usize) & (f.ublocks as usize - 1)) * UNION_BLOCK_WORDS);
         for j in 0..BLOOM_PROBES {
             let b = ((h >> (20 + 9 * j)) & 511) as usize;
             if ((*block.add(b >> 6)) & (1u64 << (b & 63))) == 0 {
@@ -106,9 +100,7 @@ fn union_has(f: &PartsFilter, tag: u32) -> bool {
 fn union_put(f: &mut PartsFilter, tag: u32) {
     unsafe {
         let h = tag_mix(tag);
-        let block = f
-            .ubits
-            .add(((h as usize) & (f.ublocks as usize - 1)) * UNION_BLOCK_WORDS);
+        let block = f.ubits.add(((h as usize) & (f.ublocks as usize - 1)) * UNION_BLOCK_WORDS);
         for j in 0..BLOOM_PROBES {
             let b = ((h >> (20 + 9 * j)) & 511) as usize;
             *block.add(b >> 6) |= 1u64 << (b & 63);
@@ -124,12 +116,7 @@ fn union_capacity(f: &PartsFilter) -> u32 {
 fn desc_part_id(d: *const CPartDesc) -> CUniqPartId {
     unsafe {
         let dm = d.cast_mut();
-        CUniqPartId {
-            part_gen: *pd_part_gen_mut(dm),
-            xmin: *pd_min_xid_mut(dm),
-            blk: *pd_header_blk_mut(dm),
-            _pad: 0,
-        }
+        CUniqPartId { part_gen: *pd_part_gen_mut(dm), xmin: *pd_min_xid_mut(dm), blk: *pd_header_blk_mut(dm), _pad: 0 }
     }
 }
 #[inline]
@@ -145,28 +132,14 @@ fn covered_find<'a>(f: &'a PartsFilter, id: &CUniqPartId) -> Option<&'a Covered>
         return None;
     }
     let slice = unsafe { sift_pg_base::guard::opt_slice(f.covered, f.ncovered.max(0) as usize) };
-    let idx = slice
-        .binary_search_by_key(&id.part_gen, |c| c.id.part_gen)
-        .ok()?;
+    let idx = slice.binary_search_by_key(&id.part_gen, |c| c.id.part_gen).ok()?;
     let c = &slice[idx];
-    if c.id.xmin == id.xmin && c.id.blk == id.blk {
-        Some(c)
-    } else {
-        None
-    }
+    if c.id.xmin == id.xmin && c.id.blk == id.blk { Some(c) } else { None }
 }
-fn bloom_make(
-    f: &PartsFilter,
-    tags: &[u32],
-    extra_bytes: usize,
-) -> Result<Option<(*mut u64, u32)>, SiftError> {
+fn bloom_make(f: &PartsFilter, tags: &[u32], extra_bytes: usize) -> Result<Option<(*mut u64, u32)>, SiftError> {
     unsafe {
         let n = tags.len() as u32;
-        let bpk = if (n as u64) > DIRECT_ROWS_THRESHOLD * 4 {
-            BLOOM_LARGE_BITS_PER_KEY
-        } else {
-            BLOOM_BITS_PER_KEY
-        };
+        let bpk = if (n as u64) > DIRECT_ROWS_THRESHOLD * 4 { BLOOM_LARGE_BITS_PER_KEY } else { BLOOM_BITS_PER_KEY };
         let nblocks = uniq_bloom_nblocks(n, bpk);
         let bytes = uniq_bloom_bytes(nblocks);
         if !sift_r3_uniq_cache_room(bytes + extra_bytes) {
@@ -179,10 +152,7 @@ fn bloom_make(
         Ok(Some((words, nblocks)))
     }
 }
-fn parse_filter_sec(
-    buf: *const sift_abi::HostSnap,
-    len: u64,
-) -> Option<(CUniqFilterHdr, *const u8)> {
+fn parse_filter_sec(buf: *const sift_abi::HostSnap, len: u64) -> Option<(CUniqFilterHdr, *const u8)> {
     unsafe {
         if buf.is_null() || (len as usize) < core::mem::size_of::<CUniqFilterHdr>() {
             return None;
@@ -193,12 +163,10 @@ fn parse_filter_sec(
             || hdr.nprobes as usize != SIFT_UNIQ_BLOOM_PROBES
             || hdr.flags != 0
             || hdr.nblocks == 0
-            || (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize
-                > SIFT_UNIQ_BLOOM_MAX_BYTES
+            || (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize > SIFT_UNIQ_BLOOM_MAX_BYTES
             || len
                 != (core::mem::size_of::<CUniqFilterHdr>()
-                    + (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize)
-                    as u64
+                    + (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize) as u64
         {
             return None;
         }
@@ -228,16 +196,7 @@ fn cover(
         if large || has_sec {
             let (mut bloom, mut nblocks, mut ntags) = (ptr::null_mut(), 0u32, 0u32);
             if uniq_persist_load_impl(&loc, &id, f.cx, &mut bloom, &mut nblocks, &mut ntags)? {
-                *out = Covered {
-                    id,
-                    partition,
-                    part_idx,
-                    desc: *d,
-                    bloom,
-                    tags: ptr::null_mut(),
-                    ntags,
-                    nblocks,
-                };
+                *out = Covered { id, partition, part_idx, desc: *d, bloom, tags: ptr::null_mut(), ntags, nblocks };
                 f.has_direct = true;
                 return Ok(true);
             }
@@ -288,31 +247,14 @@ fn cover(
         }
         let cap = nrows.max(1) as u32;
         let mut tags = vec![0u32; cap as usize];
-        let (ntags, ok) = sift_r3_uniq_read_part_tags_try(
-            index,
-            heap,
-            partition_id,
-            d,
-            key_fp,
-            arg,
-            tags.as_mut_ptr(),
-            cap,
-        )?;
+        let (ntags, ok) =
+            sift_r3_uniq_read_part_tags_try(index, heap, partition_id, d, key_fp, arg, tags.as_mut_ptr(), cap)?;
         let tslice = &tags[..ntags as usize];
         if large {
             let made = if ok { bloom_make(f, tslice, 0)? } else { None };
             if let Some((bloom, nblocks)) = made {
                 sift_uniq_persist_store(&loc, &id, bloom, nblocks, ntags);
-                *out = Covered {
-                    id,
-                    partition,
-                    part_idx,
-                    desc: *d,
-                    bloom,
-                    tags: ptr::null_mut(),
-                    ntags,
-                    nblocks,
-                };
+                *out = Covered { id, partition, part_idx, desc: *d, bloom, tags: ptr::null_mut(), ntags, nblocks };
                 f.has_direct = true;
                 return Ok(true);
             }
@@ -321,11 +263,7 @@ fn cover(
         }
         let fits = ok && f.count.saturating_add(ntags) <= union_capacity(f);
         let tag_bytes = (ntags.max(1) as usize) * 4;
-        let made = if fits {
-            bloom_make(f, tslice, tag_bytes)?
-        } else {
-            None
-        };
+        let made = if fits { bloom_make(f, tslice, tag_bytes)? } else { None };
         if let Some((bloom, nblocks)) = made {
             let tbuf = match sift_r3_rb_alloc(f.cx, tag_bytes, false, false) {
                 Ok(p) => p.cast::<u32>(),
@@ -340,16 +278,7 @@ fn cover(
             for &t in tslice {
                 union_put(f, t);
             }
-            *out = Covered {
-                id,
-                partition,
-                part_idx,
-                desc: *d,
-                bloom,
-                tags: tbuf,
-                ntags,
-                nblocks,
-            };
+            *out = Covered { id, partition, part_idx, desc: *d, bloom, tags: tbuf, ntags, nblocks };
             Ok(true)
         } else {
             f.full = true;
@@ -390,49 +319,28 @@ fn union_reset(f: &mut PartsFilter, blocks: u32, keep: &[Covered]) -> Result<usi
     }
 }
 fn union_fit(f: &mut PartsFilter, rows: u64, keep: &[Covered]) -> Result<usize, SiftError> {
-    let need_blocks = (rows * 4 * UNION_BITS_PER_KEY)
-        .div_ceil((UNION_BLOCK_WORDS as u64) * 64)
-        .min(UNION_BLOCKS_MAX as u64) as u32;
-    let blocks = need_blocks
-        .max(UNION_BLOCKS_MIN)
-        .next_power_of_two()
-        .min(UNION_BLOCKS_MAX);
-    if f.ubits.is_null()
-        || (!f.full && blocks > f.ublocks)
-        || (f.count as u64) > 2 * rows + STALE_SLACK
-    {
+    let need_blocks =
+        (rows * 4 * UNION_BITS_PER_KEY).div_ceil((UNION_BLOCK_WORDS as u64) * 64).min(UNION_BLOCKS_MAX as u64) as u32;
+    let blocks = need_blocks.max(UNION_BLOCKS_MIN).next_power_of_two().min(UNION_BLOCKS_MAX);
+    if f.ubits.is_null() || (!f.full && blocks > f.ublocks) || (f.count as u64) > 2 * rows + STALE_SLACK {
         return union_reset(f, blocks, keep);
     }
     Ok(keep.len())
 }
-fn build_rest_partlists(
-    f: &mut PartsFilter,
-    plan: *const sift_abi::handles::Plan,
-) -> Result<(), SiftError> {
+fn build_rest_partlists(f: &mut PartsFilter, plan: *const sift_abi::handles::Plan) -> Result<(), SiftError> {
     unsafe {
         if f.rest_cx.is_null() {
-            f.rest_cx = sift_r3_uniq_cache_create_cx_try(
-                c"sift cache unique part keys rest".as_ptr(),
-                f.cx,
-            )?;
+            f.rest_cx = sift_r3_uniq_cache_create_cx_try(c"sift cache unique part keys rest".as_ptr(), f.cx)?;
         } else {
             sift_r3_rb_ctx_reset(f.rest_cx);
         }
         let np = plan_npartitions(plan.cast()) as usize;
-        let rpl = sift_r3_rb_alloc(
-            f.rest_cx,
-            np.max(1) * core::mem::size_of::<CPlanPartList>(),
-            false,
-            false,
-        )?
-        .cast::<CPlanPartList>();
+        let rpl = sift_r3_rb_alloc(f.rest_cx, np.max(1) * core::mem::size_of::<CPlanPartList>(), false, false)?
+            .cast::<CPlanPartList>();
         f.rest_partlists = rpl;
         let mut all = true;
         let src_pl = plan_partlists(plan.cast());
-        for (i, from) in sift_pg_base::guard::opt_slice(src_pl, np)
-            .iter()
-            .enumerate()
-        {
+        for (i, from) in sift_pg_base::guard::opt_slice(src_pl, np).iter().enumerate() {
             let to = &mut *rpl.add(i);
             *to = *from;
             to.parts = ptr::null_mut();
@@ -442,11 +350,8 @@ fn build_rest_partlists(
                 let id = desc_part_id(d);
                 if covered_find(f, &id).is_none() {
                     if to.parts.is_null() {
-                        to.parts = crate::f2::storage::l0::ops::stage::rb_alloc_typed(
-                            f.rest_cx,
-                            from.nparts as usize,
-                            false,
-                        )?;
+                        to.parts =
+                            crate::f2::storage::l0::ops::stage::rb_alloc_typed(f.rest_cx, from.nparts as usize, false)?;
                     }
                     *to.parts.add(to.nparts as usize).cast::<CPartDesc>() = *d;
                     to.nparts += 1;

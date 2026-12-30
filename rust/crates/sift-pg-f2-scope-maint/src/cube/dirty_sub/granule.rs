@@ -42,13 +42,7 @@ pub(super) unsafe fn collect_granule_contrib(
         let (mut retired_lossless, mut has_spec) = (false, false);
         if !spec.is_null() {
             has_spec = true;
-            sift_f2a_spec_sub_info(
-                spec,
-                &mut spec_shape,
-                &mut old_src,
-                &mut bin_cut,
-                &mut retired_lossless,
-            );
+            sift_f2a_spec_sub_info(spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
             if !old_src.is_null() {
                 src = old_src;
             }
@@ -62,14 +56,7 @@ pub(super) unsafe fn collect_granule_contrib(
         if !outr.dual_excl && sliced {
             let mut sl_ok = false;
             let mut sl_cube = SiftScopeCubeAccC::default();
-            sift_f2a_scope_slice_cube_needs(
-                old,
-                gref.slice_id,
-                true,
-                true,
-                &raw mut sl_cube,
-                &mut sl_ok,
-            )?;
+            sift_f2a_scope_slice_cube_needs(old, gref.slice_id, true, true, &raw mut sl_cube, &mut sl_ok)?;
             if sl_ok {
                 sift_scube_free(&mut outr.all);
                 outr.all = sl_cube;
@@ -96,9 +83,7 @@ pub(super) unsafe fn collect_granule_contrib(
             && (!outr.has_time || !has_rows_cb)
             && has_cube_cb
         {
-            let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(
-                c"scope subtract granule".as_ptr(),
-            )?);
+            let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())?);
             let mut gc = SiftScopeGranCubeC::default();
             sift_f2a_gran_source_cube(src, gref.global_granule_idx, gran_cx.0, &mut gc)?;
             if !sub_granules.is_null() {
@@ -120,9 +105,7 @@ pub(super) unsafe fn collect_granule_contrib(
         if !has_rows_cb {
             return Ok(false);
         }
-        let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(
-            c"scope subtract granule".as_ptr(),
-        )?);
+        let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())?);
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         rows.want_filter = outr.dual_excl || outr.null_filt;
         let mut map = ptr::null();
@@ -134,11 +117,8 @@ pub(super) unsafe fn collect_granule_contrib(
         let rb = rows.as_rows();
         for r in 0..rb.n {
             let ri = r as usize;
-            let excl = !rb.excluded.is_null()
-                && sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0;
-            if !rb.member_null.is_null()
-                && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0
-            {
+            let excl = !rb.excluded.is_null() && sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0;
+            if !rb.member_null.is_null() && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0 {
                 continue;
             }
             if !pure {
@@ -162,8 +142,7 @@ pub(super) unsafe fn collect_granule_contrib(
             }
             let has_t = outr.has_time
                 && !rb.time.is_null()
-                && (rb.time_null.is_null()
-                    || sift_pg_base::guard::opt_slice(rb.time_null, rb.n as usize)[ri] == 0);
+                && (rb.time_null.is_null() || sift_pg_base::guard::opt_slice(rb.time_null, rb.n as usize)[ri] == 0);
             if has_t {
                 sift_rs_f2a_smonth_add_rows(&mut outr.months, outr.shape, rb, &r, 1, map, bin_cut)?;
                 sift_rs_f2a_sday_add_rows(&mut outr.days, outr.l1_sh, &*rb, &r, 1, map, bin_cut)?;
@@ -244,15 +223,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
                     &mut te_day,
                 );
                 le.leaves = mm_or(le.leaves, mm_or(le_mo.leaves, le_day.leaves));
-                le.float_leaves = mm_or(
-                    le.float_leaves,
-                    mm_or(le_mo.float_leaves, le_day.float_leaves),
-                );
+                le.float_leaves = mm_or(le.float_leaves, mm_or(le_mo.float_leaves, le_day.float_leaves));
                 le.groups = mm_or(le.groups, mm_or(le_mo.groups, le_day.groups));
-                le.float_groups = mm_or(
-                    le.float_groups,
-                    mm_or(le_mo.float_groups, le_day.float_groups),
-                );
+                le.float_groups = mm_or(le.float_groups, mm_or(le_mo.float_groups, le_day.float_groups));
                 le.time_lost |= le_mo.time_lost || le_day.time_lost;
                 *te |= te_mo || te_day;
                 if !res? {

@@ -30,7 +30,5 @@ pub unsafe fn sift_rs_tbl_f2_index_validate_scan(
     snap: *mut sift_abi::HostSnap,
     state: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_r3_am_index_validate_try(tbl.cast(), idx.cast(), info.cast(), snap.cast(), state)
-    }
+    unsafe { sift_r3_am_index_validate_try(tbl.cast(), idx.cast(), info.cast(), snap.cast(), state) }
 }

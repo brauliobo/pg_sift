@@ -152,18 +152,10 @@ pub(super) unsafe fn fill_slot_elem_vec(
     type_id: u32,
     dict_ptr: *const c_void,
 ) {
-    let (vtype, w) = if !dict_ptr.is_null() {
-        (SVEC_DICT32, size_of::<u32>())
-    } else {
-        (type_id, width)
-    };
+    let (vtype, w) = if !dict_ptr.is_null() { (SVEC_DICT32, size_of::<u32>()) } else { (type_id, width) };
     if nelems > 0 {
         unsafe {
-            sift_pg_base::guard::copy_opt(
-                src.cast::<u8>().add(first * w),
-                sl.base.edata[c].cast::<u8>(),
-                nelems * w,
-            );
+            sift_pg_base::guard::copy_opt(src.cast::<u8>().add(first * w), sl.base.edata[c].cast::<u8>(), nelems * w);
         }
     }
     sl.base.elem[c] = CSiftVec {
@@ -281,24 +273,9 @@ pub(super) unsafe fn alloc_slot(
         })?;
         for i in 0..ncols {
             let w = sift_gather_width(types[i]);
-            sl.base.data[i] = pg_alloc_rs(
-                cx,
-                ptr::null_mut(),
-                0,
-                VEC_LEN * w + UN_VEC_PAD,
-                UN_VEC_ALIGN,
-                false,
-            )?
-            .cast();
-            sl.base.valid[i] = pg_alloc_rs(
-                cx,
-                ptr::null_mut(),
-                0,
-                (VEC_WORDS + 1) * size_of::<u64>(),
-                0,
-                true,
-            )?
-            .cast();
+            sl.base.data[i] =
+                pg_alloc_rs(cx, ptr::null_mut(), 0, VEC_LEN * w + UN_VEC_PAD, UN_VEC_ALIGN, false)?.cast();
+            sl.base.valid[i] = pg_alloc_rs(cx, ptr::null_mut(), 0, (VEC_WORDS + 1) * size_of::<u64>(), 0, true)?.cast();
         }
         let ew = (SIFT_UN_CHUNK_ELEMS as usize).div_ceil(64) + 1;
         sl.base.ebits = pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
@@ -314,8 +291,7 @@ pub(super) unsafe fn alloc_slot(
                     false,
                 )?
                 .cast();
-                sl.base.evalid[c] =
-                    pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
+                sl.base.evalid[c] = pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
             }
         }
         Ok(sl)

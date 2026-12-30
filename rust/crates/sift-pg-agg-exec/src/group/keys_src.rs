@@ -2,18 +2,9 @@ use core::ffi::c_int;
 const KEYED_TUPLE_COST: f64 = 2.1;
 const KEYED_SAMPLE_KEYS: c_int = 16;
 const KEYED_SAMPLE_ENTRIES: f64 = 1024.0;
-pub fn sift_rs_dim_sample_params(
-    nkeys: c_int,
-    cutoff: f64,
-    samples_out: &mut c_int,
-    limit_out: &mut f64,
-) {
+pub fn sift_rs_dim_sample_params(nkeys: c_int, cutoff: f64, samples_out: &mut c_int, limit_out: &mut f64) {
     let samples = nkeys.min(KEYED_SAMPLE_KEYS);
-    let limit = if nkeys > 0 {
-        KEYED_SAMPLE_ENTRIES.min(cutoff * f64::from(samples) / f64::from(nkeys))
-    } else {
-        0.0
-    };
+    let limit = if nkeys > 0 { KEYED_SAMPLE_ENTRIES.min(cutoff * f64::from(samples) / f64::from(nkeys)) } else { 0.0 };
 
     *samples_out = samples;
     *limit_out = limit;

@@ -1,20 +1,16 @@
 use crate::dict_api::{
-    CSiftDict, CSiftDictIter, CSiftTermMatcher, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY,
-    SQ_REGEX, SiftDictSampleFn, SiftDictSkipFn, SiftDictVisitFn, StreamDictHost, di_drop_void,
-    dr_drop_void, pg_dict_stat, rs_drop_handle_now, rs_register_drop_handle,
-    sift_bm25_host_dict_sample_try, sift_bm25_host_dict_skip_try, sift_bm25_host_dict_visit_try,
-    sift_bm25_host_matcher_raw_pfx, tm_drop_void,
+    CSiftDict, CSiftDictIter, CSiftTermMatcher, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY, SQ_REGEX, SiftDictSampleFn,
+    SiftDictSkipFn, SiftDictVisitFn, StreamDictHost, di_drop_void, dr_drop_void, pg_dict_stat, rs_drop_handle_now,
+    rs_register_drop_handle, sift_bm25_host_dict_sample_try, sift_bm25_host_dict_skip_try,
+    sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx, tm_drop_void,
 };
 use crate::dict_driver::{
-    sift_rs_di_next, sift_rs_di_open, sift_rs_dr_fst_meta, sift_rs_dr_lookup, sift_rs_dr_open,
-    sift_rs_dr_samples, sift_rs_dr_set_fmt11, sift_rs_dr_track_slots, sift_rs_dr_visit_block,
-    sift_rs_tm_bounds, sift_rs_tm_field, sift_rs_tm_finish_skip, sift_rs_tm_new, sift_rs_tm_skips,
-    sift_rs_tm_strip,
+    sift_rs_di_next, sift_rs_di_open, sift_rs_dr_fst_meta, sift_rs_dr_lookup, sift_rs_dr_open, sift_rs_dr_samples,
+    sift_rs_dr_set_fmt11, sift_rs_dr_track_slots, sift_rs_dr_visit_block, sift_rs_tm_bounds, sift_rs_tm_field,
+    sift_rs_tm_finish_skip, sift_rs_tm_new, sift_rs_tm_skips, sift_rs_tm_strip,
 };
 use crate::fst_api::{CSiftFstHeader, sift_fst_open_stream, sift_fst_scan_blocks};
-use crate::host::{
-    alloc_typed, pg_mcxt_current, pg_pfree, raise_sift_err, rs_register_drop, unwrap_or_raise,
-};
+use crate::host::{alloc_typed, pg_mcxt_current, pg_pfree, raise_sift_err, rs_register_drop, unwrap_or_raise};
 use crate::query_api::{sift_query_leaf_dead_prefix, sift_query_leaf_match};
 use crate::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
 use crate::{SiftQNode, SiftTermInfo};
@@ -142,23 +138,10 @@ pub(crate) unsafe fn dict_iter_next_skipping(
                 if next_len <= 0 || next_p.is_null() {
                     return Ok(Some(Vec::new()));
                 }
-                Ok(Some(
-                    opt_slice(next_p.cast::<u8>(), next_len.max(0) as usize).to_vec(),
-                ))
+                Ok(Some(opt_slice(next_p.cast::<u8>(), next_len.max(0) as usize).to_vec()))
             }
         });
-        sift_rs_di_next(
-            &mut *it.rs,
-            &mut *d.rs,
-            &mut host,
-            hi,
-            hilen,
-            skip_cb,
-            term,
-            len,
-            info,
-            &mut has,
-        )?;
+        sift_rs_di_next(&mut *it.rs, &mut *d.rs, &mut host, hi, hilen, skip_cb, term, len, info, &mut has)?;
     }
     Ok(has)
 }
@@ -181,9 +164,7 @@ pub unsafe fn sift_dict_iter_next(
     len: *mut c_int,
     info: *mut SiftTermInfo,
 ) -> bool {
-    unsafe {
-        sift_dict_iter_next_skipping(it, ptr::null(), 0, None, ptr::null_mut(), term, len, info)
-    }
+    unsafe { sift_dict_iter_next_skipping(it, ptr::null(), 0, None, ptr::null_mut(), term, len, info) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_dict_scan_skipping(
@@ -202,16 +183,7 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
         let mut len: c_int = 0;
         let mut info = SiftTermInfo::default();
         let res = (|| -> Result<(), SiftError> {
-            while dict_iter_next_skipping(
-                it,
-                hi,
-                hilen,
-                skip,
-                arg,
-                &mut term,
-                &mut len,
-                &raw mut info,
-            )? {
+            while dict_iter_next_skipping(it, hi, hilen, skip, arg, &mut term, &mut len, &raw mut info)? {
                 if !sift_bm25_host_dict_visit_try(visit, arg, term, len, &raw const info)? {
                     break;
                 }
@@ -246,22 +218,13 @@ pub(crate) unsafe fn sift_dict_samples(
         let mut host = StreamDictHost(d.sr);
         crate::query_api::checked_result(|| {
             sift_rs_dr_samples(&mut *d.rs, &mut host, max_samples, |t, post, cnt| {
-                sift_bm25_host_dict_sample_try(
-                    sample,
-                    arg,
-                    t.as_ptr().cast::<c_char>(),
-                    t.len() as i32,
-                    post,
-                    cnt,
-                )
+                sift_bm25_host_dict_sample_try(sample, arg, t.as_ptr().cast::<c_char>(), t.len() as i32, post, cnt)
             })
         })
     };
 }
 /* ---- Term Matcher & FST Scan ---- */
-pub(crate) unsafe fn matcher_create(
-    leaf: *const SiftQNode,
-) -> Result<*mut CSiftTermMatcher, SiftError> {
+pub(crate) unsafe fn matcher_create(leaf: *const SiftQNode) -> Result<*mut CSiftTermMatcher, SiftError> {
     unsafe {
         let m_ptr = alloc_typed::<CSiftTermMatcher>(pg_mcxt_current(), 1, true, false)?;
         let m = &mut *m_ptr;
@@ -273,15 +236,8 @@ pub(crate) unsafe fn matcher_create(
             (raw_pfx, owned_pfx, raw_len) =
                 sift_bm25_host_matcher_raw_pfx(kind, leaf_ref.text, leaf_ref.textlen, leaf_ref.re)?;
         }
-        let res = sift_rs_tm_new(
-            kind as i32,
-            leaf_ref.text,
-            leaf_ref.textlen,
-            leaf_ref.field,
-            raw_pfx,
-            raw_len,
-            &mut m.rs,
-        );
+        let res =
+            sift_rs_tm_new(kind as i32, leaf_ref.text, leaf_ref.textlen, leaf_ref.field, raw_pfx, raw_len, &mut m.rs);
         if !owned_pfx.is_null() {
             pg_pfree(owned_pfx);
         }
@@ -320,27 +276,18 @@ pub(crate) unsafe fn sift_matcher_skip(
         sift_rs_tm_finish_skip(m.rs, term, len, dead, next, nextlen)
     }
 }
-pub(crate) unsafe fn sift_matcher_match(
-    m: *const CSiftTermMatcher,
-    term: *const c_char,
-    len: c_int,
-) -> bool {
+pub(crate) unsafe fn sift_matcher_match(m: *const CSiftTermMatcher, term: *const c_char, len: c_int) -> bool {
     let mut stripped = ptr::null();
     let mut slen: c_int = 0;
     unsafe {
         let m = &*m;
-        sift_rs_tm_strip(&*m.rs, term, len, &mut stripped, &mut slen)
-            && sift_query_leaf_match(m.leaf, stripped, slen)
+        sift_rs_tm_strip(&*m.rs, term, len, &mut stripped, &mut slen) && sift_query_leaf_match(m.leaf, stripped, slen)
     }
 }
 pub(crate) unsafe fn sift_dict_fst_bytes(d: &CSiftDict) -> u64 {
     let mut fst_len = 0u64;
     unsafe { sift_rs_dr_fst_meta(&*d.rs, ptr::null_mut(), &mut fst_len, ptr::null_mut()) };
-    if fst_len > 0 {
-        (core::mem::size_of::<CSiftFstHeader>() as u64) + fst_len
-    } else {
-        0
-    }
+    if fst_len > 0 { (core::mem::size_of::<CSiftFstHeader>() as u64) + fst_len } else { 0 }
 }
 struct FstScanCtx {
     d: *mut CSiftDict,
@@ -365,13 +312,7 @@ unsafe extern "C" fn fst_visit_block_cb(arg: *mut c_void, block_id: u64) -> bool
             |t| {
                 let mut stripped = ptr::null();
                 let mut slen: c_int = 0;
-                if !sift_rs_tm_strip(
-                    &*m.rs,
-                    t.as_ptr().cast::<c_char>(),
-                    t.len() as i32,
-                    &mut stripped,
-                    &mut slen,
-                ) {
+                if !sift_rs_tm_strip(&*m.rs, t.as_ptr().cast::<c_char>(), t.len() as i32, &mut stripped, &mut slen) {
                     return Ok(false);
                 }
                 let (mut ok, mut eb) = (false, SiftErrBuf::default());
@@ -389,13 +330,7 @@ unsafe extern "C" fn fst_visit_block_cb(arg: *mut c_void, block_id: u64) -> bool
                 Ok(ok)
             },
             |t, info| {
-                sift_bm25_host_dict_visit_try(
-                    visit,
-                    visit_arg,
-                    t.as_ptr().cast::<c_char>(),
-                    t.len() as i32,
-                    info,
-                )
+                sift_bm25_host_dict_visit_try(visit, visit_arg, t.as_ptr().cast::<c_char>(), t.len() as i32, info)
             },
         ) {
             Ok(cont) => cont,
@@ -428,11 +363,7 @@ unsafe extern "C" fn fallback_visit_cb(
 ) -> bool {
     unsafe {
         let fc = &*arg.cast::<FallbackCtx>();
-        if let Some(f) = fc.visit {
-            f(fc.arg, term, len, info)
-        } else {
-            false
-        }
+        if let Some(f) = fc.visit { f(fc.arg, term, len, info) } else { false }
     }
 }
 pub(crate) unsafe fn sift_dict_scan_matcher(
@@ -445,13 +376,7 @@ pub(crate) unsafe fn sift_dict_scan_matcher(
         let (mut fst_off, mut fst_len, mut nblocks) = (0u64, 0u64, 0u64);
         sift_rs_dr_fst_meta(&*(&*d).rs, &mut fst_off, &mut fst_len, &mut nblocks);
         if fst_len > 0 && nblocks > 0 {
-            let mut ctx = FstScanCtx {
-                d,
-                m,
-                visit,
-                arg,
-                err: None,
-            };
+            let mut ctx = FstScanCtx { d, m, visit, arg, err: None };
             let d_fst = {
                 let dm = &mut *d;
                 if dm.fst.is_null() {
@@ -480,20 +405,7 @@ pub(crate) unsafe fn sift_dict_scan_matcher(
         let mut hilen: c_int = 0;
         let mut fc = FallbackCtx { m, visit, arg };
         sift_matcher_bounds(m, &mut lo, &mut lolen, &mut hi, &mut hilen);
-        let skip: SiftDictSkipFn = if sift_matcher_skips(m) {
-            Some(fallback_skip_cb)
-        } else {
-            None
-        };
-        sift_dict_scan_skipping(
-            d,
-            lo,
-            lolen,
-            hi,
-            hilen,
-            skip,
-            Some(fallback_visit_cb),
-            (&raw mut fc).cast(),
-        );
+        let skip: SiftDictSkipFn = if sift_matcher_skips(m) { Some(fallback_skip_cb) } else { None };
+        sift_dict_scan_skipping(d, lo, lolen, hi, hilen, skip, Some(fallback_visit_cb), (&raw mut fc).cast());
     }
 }

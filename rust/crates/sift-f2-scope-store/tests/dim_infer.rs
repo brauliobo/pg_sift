@@ -1,8 +1,8 @@
 use core::convert::Infallible;
 
 use sift_f2_scope_store::dim_infer::{
-    DimInferHost, DimInferInput, DimPart, DimStrRows, DimStrSink, IntStats, append_dim_dicts,
-    infer_dim_candidates, int_dim_card, scan_str_dim,
+    DimInferHost, DimInferInput, DimPart, DimStrRows, DimStrSink, IntStats, append_dim_dicts, infer_dim_candidates,
+    int_dim_card, scan_str_dim,
 };
 use sift_f2_scope_store::dims_slot_ent_exec::{COLK_SCALAR, COLS_STR, COLT_TEXT, DimColMeta};
 
@@ -53,9 +53,7 @@ impl DimStrRows<Strs> for Rows {
         self.open = part as usize;
         Ok(match &self.parts[self.open] {
             None => DimPart::Skip,
-            Some(g) => DimPart::Granules {
-                len: g.len() as u32,
-            },
+            Some(g) => DimPart::Granules { len: g.len() as u32 },
         })
     }
 
@@ -67,12 +65,7 @@ impl DimStrRows<Strs> for Rows {
         sink.add(self.stored[code as usize].as_bytes(), false)
     }
 
-    fn add_granule(
-        &mut self,
-        granule: u32,
-        allow_overflow: bool,
-        sink: &mut Strs,
-    ) -> Result<bool, Infallible> {
+    fn add_granule(&mut self, granule: u32, allow_overflow: bool, sink: &mut Strs) -> Result<bool, Infallible> {
         self.granules_read += 1;
         for s in &self.parts[self.open].as_ref().unwrap()[granule as usize] {
             if !sink.add(s.as_bytes(), allow_overflow)? {
@@ -84,19 +77,13 @@ impl DimStrRows<Strs> for Rows {
 }
 
 fn strs(max: u32) -> Strs {
-    Strs {
-        max,
-        ..Strs::default()
-    }
+    Strs { max, ..Strs::default() }
 }
 
 #[test]
 fn scan_gathers_distinct_strings_and_stops_when_too_many() {
     for (max, fits, n) in [(3, true, 3), (2, false, 2)] {
-        let mut rows = Rows {
-            parts: vec![None, Some(vec![vec!["a", "b"], vec!["a", "c"]])],
-            ..Rows::default()
-        };
+        let mut rows = Rows { parts: vec![None, Some(vec![vec!["a", "b"], vec!["a", "c"]])], ..Rows::default() };
         let mut sink = strs(max);
         assert_eq!(scan_str_dim(&mut rows, &mut sink, 0, false), Ok(fits));
         assert_eq!(sink.len(), n);
@@ -105,10 +92,7 @@ fn scan_gathers_distinct_strings_and_stops_when_too_many() {
 
 #[test]
 fn element_leaves_are_sampled_over_eight_granules() {
-    let mut rows = Rows {
-        parts: vec![Some(vec![vec!["a"]; 6]), Some(vec![vec!["b"]; 6])],
-        ..Rows::default()
-    };
+    let mut rows = Rows { parts: vec![Some(vec![vec!["a"]; 6]), Some(vec![vec!["b"]; 6])], ..Rows::default() };
     assert_eq!(scan_str_dim(&mut rows, &mut strs(3), 0, true), Ok(true));
     assert_eq!(rows.granules_read, 8);
 }
@@ -116,11 +100,7 @@ fn element_leaves_are_sampled_over_eight_granules() {
 #[test]
 fn append_keeps_stored_codes_first() {
     for (stored, ok) in [(vec!["b", "a"], true), (vec!["b", "b"], false)] {
-        let mut rows = Rows {
-            parts: vec![Some(vec![vec!["a", "c"]])],
-            stored,
-            ..Rows::default()
-        };
+        let mut rows = Rows { parts: vec![Some(vec![vec!["a", "c"]])], stored, ..Rows::default() };
         let mut sink = strs(8);
         assert_eq!(append_dim_dicts(&mut rows, &mut sink, &[0], 2), Ok(ok));
         assert_eq!(sink.len(), if ok { 3 } else { 1 });
@@ -184,12 +164,7 @@ impl DimInferHost for Host {
 
 #[test]
 fn int_cardinality_uses_range_before_sampling() {
-    let stats = |nnull, range| IntStats {
-        nrows: 10,
-        nnull,
-        range,
-        nsamples: 1,
-    };
+    let stats = |nnull, range| IntStats { nrows: 10, nnull, range, nsamples: 1 };
     let cases = [
         (stats(10, None), false, None),
         (stats(10, None), true, Some(1)),
@@ -197,11 +172,7 @@ fn int_cardinality_uses_range_before_sampling() {
         (stats(0, Some((0, 1_000))), false, Some(2)),
     ];
     for (stats, wide, card) in cases {
-        let mut host = Host {
-            stats,
-            ints: vec![5, 5, 9],
-            ..Host::default()
-        };
+        let mut host = Host { stats, ints: vec![5, 5, 9], ..Host::default() };
         assert_eq!(int_dim_card(&mut host, 0, wide), Ok(card));
     }
 }
@@ -225,10 +196,7 @@ fn text_key_col() -> DimColMeta {
 #[test]
 fn key_presence_candidates_follow_all_others() {
     let cols = [text_key_col(), text_key_col()];
-    let mut host = Host {
-        strings: vec!["x", "y"],
-        ..Host::default()
-    };
+    let mut host = Host { strings: vec!["x", "y"], ..Host::default() };
     let input = DimInferInput {
         cols: &cols,
         explicit: None,
@@ -239,8 +207,5 @@ fn key_presence_candidates_follow_all_others() {
         max_candidates: 3,
     };
     assert_eq!(infer_dim_candidates(&mut host, &input), Ok(()));
-    assert_eq!(
-        host.cands,
-        [Cand::Dict(0, 2), Cand::Dict(1, 2), Cand::Kex(0)]
-    );
+    assert_eq!(host.cands, [Cand::Dict(0, 2), Cand::Dict(1, 2), Cand::Kex(0)]);
 }

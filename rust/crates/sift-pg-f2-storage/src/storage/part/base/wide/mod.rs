@@ -1,8 +1,8 @@
 mod read;
 pub(crate) use self::read::wide_read_ranges_impl;
 pub use self::read::{
-    SiftR3WidePrefetchPagesArgs, sift_r3_wide_check, sift_r3_wide_open,
-    sift_r3_wide_prefetch_pages, sift_r3_wide_read_bytes, sift_wide_disk_bytes,
+    SiftR3WidePrefetchPagesArgs, sift_r3_wide_check, sift_r3_wide_open, sift_r3_wide_prefetch_pages,
+    sift_r3_wide_read_bytes, sift_wide_disk_bytes,
 };
 use crate::c::sift_host_colz_available;
 use crate::f2::storage::abi::granule_gp::{
@@ -13,13 +13,12 @@ use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::part::base::read::{part_read_phys_bytes_impl, sift_part_section};
 use crate::f2::storage::part::base::{
-    CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta, CWideNonGranSeg,
-    CWideStreamHdr, CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_IOS_MAINT_SEQ, SIFT_PAGE_PAYLOAD,
-    SIFT_SEC_FLAG_INLINE, SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_FORMAT_VER_1,
-    SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR, SIFT_WIDE_STREAM_MAGIC,
-    part_extents, part_inline_payload, part_io_mode, part_ncols, part_remote, part_total_extents,
-    part_wide, sift_r3_part_crc32c, sift_r3_part_crc32c_pair, sift_r3_wide_colz_require_try,
-    sift_r3_wide_note_disk, sift_r3_wide_note_stream, sift_r3_wide_read_block_try,
+    CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta, CWideNonGranSeg, CWideStreamHdr,
+    CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_IOS_MAINT_SEQ, SIFT_PAGE_PAYLOAD, SIFT_SEC_FLAG_INLINE,
+    SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_FORMAT_VER_1, SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC,
+    SIFT_WIDE_STREAM_HDR, SIFT_WIDE_STREAM_MAGIC, part_extents, part_inline_payload, part_io_mode, part_ncols,
+    part_remote, part_total_extents, part_wide, sift_r3_part_crc32c, sift_r3_part_crc32c_pair,
+    sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream, sift_r3_wide_read_block_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -49,11 +48,7 @@ pub struct CWidePart {
 }
 #[inline]
 fn stream_slot_of(stream_id: u32) -> usize {
-    if stream_id == SIFT_WIDE_STREAM_HDR {
-        0
-    } else {
-        stream_id as usize + 1
-    }
+    if stream_id == SIFT_WIDE_STREAM_HDR { 0 } else { stream_id as usize + 1 }
 }
 fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false).map(|p| p.cast()) }
@@ -67,9 +62,7 @@ fn wide_load_stream_dir(
     unsafe {
         let slot = stream_slot_of(stream_id);
         if slot > wp.meta.nstreams as usize {
-            return Err(corrupt_err(format!(
-                "Wide stream id {stream_id} out of range."
-            )));
+            return Err(corrupt_err(format!("Wide stream id {stream_id} out of range.")));
         }
         let sd = &mut *wp.dirs.add(slot);
         if sd.loaded {
@@ -78,27 +71,16 @@ fn wide_load_stream_dir(
         let loc = *wp.streams.add(slot);
         let hsz = core::mem::size_of::<CWideStreamHdr>() as u64;
         if loc.phys_len < hsz || loc.phys_off + loc.phys_len > wp.meta.phys_bytes {
-            return Err(corrupt_err(format!(
-                "Wide stream {stream_id} extent range invalid."
-            )));
+            return Err(corrupt_err(format!("Wide stream {stream_id} extent range invalid.")));
         }
         let mut hdr = CWideStreamHdr::default();
         part_read_phys_bytes_impl(rel, part, loc.phys_off, hsz, (&raw mut hdr).cast())?;
-        if hdr.magic != SIFT_WIDE_STREAM_MAGIC
-            || hdr.version != wp.meta.version
-            || hdr.stream_id != stream_id
-        {
-            return Err(corrupt_err(format!(
-                "Wide stream {stream_id} has invalid header."
-            )));
+        if hdr.magic != SIFT_WIDE_STREAM_MAGIC || hdr.version != wp.meta.version || hdr.stream_id != stream_id {
+            return Err(corrupt_err(format!("Wide stream {stream_id} has invalid header.")));
         }
         let dir_bytes = (hdr.nblocks as u64) * (core::mem::size_of::<CWideBlockDesc>() as u64);
-        if hsz + dir_bytes > loc.phys_len
-            || (hdr.nblocks as u64) * (wp.meta.block_size as u64) < hdr.raw_bytes
-        {
-            return Err(corrupt_err(format!(
-                "Wide stream {stream_id} block directory invalid."
-            )));
+        if hsz + dir_bytes > loc.phys_len || (hdr.nblocks as u64) * (wp.meta.block_size as u64) < hdr.raw_bytes {
+            return Err(corrupt_err(format!("Wide stream {stream_id} block directory invalid.")));
         }
         if dir_bytes > 0 {
             let blks = alloc_in(wp.cx, dir_bytes as usize, false)?.cast::<CWideBlockDesc>();
@@ -108,19 +90,12 @@ fn wide_load_stream_dir(
         let mut check = hdr;
         check.crc32c = 0;
         let scrc = if hdr.version >= SIFT_WIDE_FORMAT_VER && dir_bytes > 0 {
-            sift_r3_part_crc32c_pair(
-                (&raw const check).cast(),
-                hsz as usize,
-                sd.blocks.cast(),
-                dir_bytes as usize,
-            )
+            sift_r3_part_crc32c_pair((&raw const check).cast(), hsz as usize, sd.blocks.cast(), dir_bytes as usize)
         } else {
             sift_r3_part_crc32c((&raw const check).cast(), hsz as usize)
         };
         if scrc != hdr.crc32c {
-            return Err(corrupt_err(format!(
-                "Wide stream {stream_id} header checksum mismatch."
-            )));
+            return Err(corrupt_err(format!("Wide stream {stream_id} header checksum mismatch.")));
         }
         sd.hdr = hdr;
         sd.loaded = true;
@@ -143,17 +118,11 @@ fn wide_block_load_inner(
     unsafe {
         let sd = &*c.sd;
         if c.block_idx >= sd.hdr.nblocks {
-            return Err(corrupt_err(format!(
-                "Wide block {} out of range ({}).",
-                c.block_idx, sd.hdr.nblocks
-            )));
+            return Err(corrupt_err(format!("Wide block {} out of range ({}).", c.block_idx, sd.hdr.nblocks)));
         }
-        let bd = &sift_pg_base::guard::opt_slice(sd.blocks, sd.hdr.nblocks as usize)
-            [c.block_idx as usize];
+        let bd = &sift_pg_base::guard::opt_slice(sd.blocks, sd.hdr.nblocks as usize)[c.block_idx as usize];
         let phys_off = c.loc.phys_off + bd.file_off;
-        if bd.raw_len as usize > out_buf.len()
-            || bd.file_off + (bd.comp_len as u64) > c.loc.phys_len
-        {
+        if bd.raw_len as usize > out_buf.len() || bd.file_off + (bd.comp_len as u64) > c.loc.phys_len {
             return Err(corrupt_err(format!(
                 "Wide block {} bounds invalid ({} / {}).",
                 c.block_idx, bd.raw_len, bd.comp_len
@@ -163,10 +132,7 @@ fn wide_block_load_inner(
             part_read_phys_bytes_impl(c.rel, c.part, phys_off, bd.comp_len as u64, dst)?;
             sift_r3_wide_note_disk(bd.comp_len as u64);
             if sift_r3_part_crc32c(dst, bd.comp_len as usize) != bd.crc32c {
-                return Err(corrupt_err(format!(
-                    "Wide block {} {kind}CRC mismatch.",
-                    c.block_idx
-                )));
+                return Err(corrupt_err(format!("Wide block {} {kind}CRC mismatch.", c.block_idx)));
             }
             Ok(())
         };
@@ -198,19 +164,12 @@ fn wide_block_load_inner(
             out_buf.as_mut_ptr().cast(),
             bd.raw_len as usize,
         ) {
-            return Err(corrupt_err(format!(
-                "Wide block {} decompression failed.",
-                c.block_idx
-            )));
+            return Err(corrupt_err(format!("Wide block {} decompression failed.", c.block_idx)));
         }
         Ok(bd.raw_len)
     }
 }
-unsafe extern "C" fn wide_block_loader_cb(
-    arg: *mut c_void,
-    out_buf: *mut c_char,
-    out_cap: u32,
-) -> u32 {
+unsafe extern "C" fn wide_block_loader_cb(arg: *mut c_void, out_buf: *mut c_char, out_cap: u32) -> u32 {
     let c = unsafe { &mut *arg.cast::<WideBlockLoadCtx>() };
     let output = unsafe { sift_pg_base::guard::opt_slice_mut(out_buf.cast(), out_cap as usize) };
     match wide_block_load_inner(c, output) {
@@ -244,9 +203,7 @@ fn read_stream_span(
         let sd = wide_load_stream_dir(rel, part, wp, stream_id)?;
         let raw_bytes = (&*sd).hdr.raw_bytes;
         if raw_off + len > raw_bytes {
-            return Err(corrupt_err(format!(
-                "Wide stream {stream_id} read [{raw_off}, +{len}) past {raw_bytes}."
-            )));
+            return Err(corrupt_err(format!("Wide stream {stream_id} read [{raw_off}, +{len}) past {raw_bytes}.")));
         }
         let loc = *wp.streams.add(slot);
         while len > 0 {
@@ -254,14 +211,7 @@ fn read_stream_span(
             let bidx = (raw_off / bs) as u32;
             let boff = (raw_off % bs) as u32;
             let take = len.min(bs - boff as u64) as u32;
-            let mut ctx = WideBlockLoadCtx {
-                rel,
-                part,
-                loc,
-                sd,
-                block_idx: bidx,
-                err: None,
-            };
+            let mut ctx = WideBlockLoadCtx { rel, part, loc, sd, block_idx: bidx, err: None };
             let res = sift_r3_wide_read_block_try(
                 rel,
                 part,
@@ -298,10 +248,7 @@ fn wide_read_one(
     }
     let wp = unsafe { &*part_wide(part).cast::<CWidePart>() };
     let end = off + len;
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(dst, len as usize)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed())
-    };
+    unsafe { sift_pg_base::guard::opt_slice_mut(dst, len as usize).fill(sift_pg_base::zero::FromZeros::new_zeroed()) };
     for ng in unsafe { sift_pg_base::guard::opt_slice(wp.nongran, wp.n_nongran as usize) } {
         let s_lo = off.max(ng.virt_off);
         let s_hi = end.min(ng.virt_off + ng.len);
@@ -383,7 +330,6 @@ pub(crate) fn wide_read_bytes_impl(
     len: u64,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    let cache_put =
-        part_io_mode(part) != SIFT_IOS_MAINT_SEQ && len < 8 * (SIFT_PAGE_PAYLOAD as u64);
+    let cache_put = part_io_mode(part) != SIFT_IOS_MAINT_SEQ && len < 8 * (SIFT_PAGE_PAYLOAD as u64);
     wide_read_one(rel, part, off, len, dst.cast(), cache_put)
 }

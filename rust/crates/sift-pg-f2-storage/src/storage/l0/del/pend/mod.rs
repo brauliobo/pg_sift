@@ -3,22 +3,18 @@ pub mod stamp;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::WALK_MAX;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::{
-    corrupt_err, invalid_err, scope_alloc, scope_free,
-};
+use crate::f2::storage::common::{corrupt_err, invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::l0::del::{
-    CPendDelPageData, INVALID_BLOCK_NUMBER, SIFT_PD_CHAIN_UNSETTLED, SIFT_PD_TID_MASK,
-    SIFT_PD_TID_RUN, SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_REV,
-    SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_MASK, sift_r3_del_global_vis_removable_fxid,
-    sift_r3_del_page_get_used, sift_r3_del_pd_read_page_try,
+    CPendDelPageData, INVALID_BLOCK_NUMBER, SIFT_PD_CHAIN_UNSETTLED, SIFT_PD_TID_MASK, SIFT_PD_TID_RUN,
+    SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_REV, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_MASK,
+    sift_r3_del_global_vis_removable_fxid, sift_r3_del_page_get_used, sift_r3_del_pd_read_page_try,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 pub use crate::storage::l0::del::pend::stamp::{
     SiftR3PendDelReadChainArgs, sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pdel_idx_build,
-    sift_r3_pdel_idx_chain, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable,
-    sift_r3_pend_del_stamp, sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled,
-    sift_r3_pend_del_unpair,
+    sift_r3_pdel_idx_chain, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
+    sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled, sift_r3_pend_del_unpair,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -80,8 +76,7 @@ pub(crate) fn tid_block_bit(tid: u64) -> u64 {
 #[inline]
 fn pd_held(page: *const u8) -> usize {
     let used = unsafe { sift_r3_del_page_get_used(page) } as usize;
-    used.saturating_sub(core::mem::size_of::<CPendDelPageData>())
-        / core::mem::size_of::<CPendDelRec>()
+    used.saturating_sub(core::mem::size_of::<CPendDelPageData>()) / core::mem::size_of::<CPendDelRec>()
 }
 fn pd_decode(page: *const u8, out: &mut [CPendDelRec]) -> Option<usize> {
     unsafe {
@@ -110,16 +105,8 @@ fn pd_decode(page: *const u8, out: &mut [CPendDelRec]) -> Option<usize> {
             }
             let base_tid = cur.tid & !SIFT_PD_TID_RUN;
             for k in 0..next.xmax as u64 {
-                out[n] = CPendDelRec {
-                    tid: base_tid.wrapping_add(k),
-                    xmax: cur.xmax,
-                    cmax: cur.cmax,
-                };
-                out[n + 1] = CPendDelRec {
-                    tid: next.tid.wrapping_add(k),
-                    xmax: 0,
-                    cmax: 0,
-                };
+                out[n] = CPendDelRec { tid: base_tid.wrapping_add(k), xmax: cur.xmax, cmax: cur.cmax };
+                out[n + 1] = CPendDelRec { tid: next.tid.wrapping_add(k), xmax: 0, cmax: 0 };
                 n += 2;
             }
             i += 2;
@@ -143,10 +130,7 @@ fn pair_kept(recs: *const CPendDelRec, i: usize, n: usize) -> bool {
             && !sift_r3_pend_global_vis_removable_xid(r.xmax)
     }
 }
-pub(crate) fn pdel_idx_build_impl(
-    tids: *const u64,
-    n: c_int,
-) -> Result<*mut CPendDelIndex, SiftError> {
+pub(crate) fn pdel_idx_build_impl(tids: *const u64, n: c_int) -> Result<*mut CPendDelIndex, SiftError> {
     unsafe {
         let px = scope_alloc(core::mem::size_of::<CPendDelIndex>(), true)?.cast::<CPendDelIndex>();
         let slots = ((n.max(0) as usize) * 2).max(16).next_power_of_two();
@@ -221,14 +205,7 @@ pub(crate) fn read_chain_impl(
                 (*snap).rev = rev;
             }
             let nr = pd.nrecs as usize;
-            let mut decoded = vec![
-                CPendDelRec {
-                    tid: 0,
-                    xmax: 0,
-                    cmax: 0
-                };
-                nr
-            ];
+            let mut decoded = vec![CPendDelRec { tid: 0, xmax: 0, cmax: 0 }; nr];
             if pd_decode(page_buf.as_ptr(), &mut decoded) != Some(nr) {
                 return Err(corrupt_err(format!(
                     "Block {blk}: the pending deletes of partition {} are damaged.",
@@ -245,17 +222,10 @@ pub(crate) fn read_chain_impl(
                     c_int::MAX
                 )));
             }
-            blk = if single_page {
-                INVALID_BLOCK_NUMBER
-            } else {
-                pd.next_or_prev_blk
-            };
+            blk = if single_page { INVALID_BLOCK_NUMBER } else { pd.next_or_prev_blk };
         }
-        let out = alloc_huge(
-            (total.max(1) as usize) * core::mem::size_of::<CPendDelRec>(),
-            false,
-        )?
-        .cast::<CPendDelRec>();
+        let out =
+            alloc_huge((total.max(1) as usize) * core::mem::size_of::<CPendDelRec>(), false)?.cast::<CPendDelRec>();
         let (np, mut pos) = (blks.len(), 0usize);
         for i in 0..np {
             let at = if rev { np - 1 - i } else { i };

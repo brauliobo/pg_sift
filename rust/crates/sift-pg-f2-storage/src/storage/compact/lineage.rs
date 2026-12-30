@@ -5,9 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 pub use sift_abi::ffi::CSiftCompactLineageHdr;
 use sift_f2_compact::digest::{CompactLineageDict, CompactLineageGran, CompactLineageSrc};
-use sift_f2_compact::lineage_codec::{
-    DictMapLookup, lineage_dict_map_lookup, lineage_gmap_is_concat,
-};
+use sift_f2_compact::lineage_codec::{DictMapLookup, lineage_dict_map_lookup, lineage_gmap_is_concat};
 use sift_f2_wire::transform_log::SiftTransformRun;
 const _: () = assert!(size_of::<CSiftCompactLineageHdr>() == 56);
 pub use sift_f2_compact::compact_lineage_abi_types::{CSiftCompactLineageDict, CSiftTransformPart, CSiftTransformRun};
@@ -42,22 +40,11 @@ pub(crate) fn to_src_rs(s: &CSiftCompactLineageSrc) -> CompactLineageSrc {
 }
 #[inline]
 fn to_gran_rs(g: &CSiftCompactLineageGran) -> CompactLineageGran {
-    CompactLineageGran {
-        src_idx: g.src_idx,
-        src_granule: g.src_granule,
-        flags: g.flags,
-        reserved: g.reserved,
-    }
+    CompactLineageGran { src_idx: g.src_idx, src_granule: g.src_granule, flags: g.flags, reserved: g.reserved }
 }
 #[inline]
 fn to_dict_rs(d: &CSiftCompactLineageDict) -> CompactLineageDict {
-    CompactLineageDict {
-        src_idx: d.src_idx,
-        leaf: d.leaf,
-        ncodes: d.ncodes,
-        off: d.off,
-        flags: d.flags,
-    }
+    CompactLineageDict { src_idx: d.src_idx, leaf: d.leaf, ncodes: d.ncodes, off: d.off, flags: d.flags }
 }
 #[inline]
 pub(crate) fn to_xrun_c(r: SiftTransformRun) -> CSiftTransformRun {
@@ -76,14 +63,10 @@ pub(crate) unsafe fn sift_rs_lineage_gmap_is_concat(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ok = if let Some(v) = view.as_ref() {
-            let srcs: Vec<CompactLineageSrc> = opt_slice(v.sources, v.hdr.nsources as usize)
-                .iter()
-                .map(to_src_rs)
-                .collect();
-            let grans: Vec<CompactLineageGran> = opt_slice(v.grans, v.hdr.ngranules as usize)
-                .iter()
-                .map(to_gran_rs)
-                .collect();
+            let srcs: Vec<CompactLineageSrc> =
+                opt_slice(v.sources, v.hdr.nsources as usize).iter().map(to_src_rs).collect();
+            let grans: Vec<CompactLineageGran> =
+                opt_slice(v.grans, v.hdr.ngranules as usize).iter().map(to_gran_rs).collect();
             lineage_gmap_is_concat(v.hdr.flags, &srcs, &grans)
         } else {
             false
@@ -107,14 +90,9 @@ pub(crate) unsafe fn sift_rs_lineage_dict_map(
         let Some(v) = view.as_ref() else {
             return Ok(());
         };
-        let srcs: Vec<CompactLineageSrc> = opt_slice(v.sources, v.hdr.nsources as usize)
-            .iter()
-            .map(to_src_rs)
-            .collect();
-        let dicts: Vec<CompactLineageDict> = opt_slice(v.dicts, v.hdr.ndicts as usize)
-            .iter()
-            .map(to_dict_rs)
-            .collect();
+        let srcs: Vec<CompactLineageSrc> =
+            opt_slice(v.sources, v.hdr.nsources as usize).iter().map(to_src_rs).collect();
+        let dicts: Vec<CompactLineageDict> = opt_slice(v.dicts, v.hdr.ndicts as usize).iter().map(to_dict_rs).collect();
         match lineage_dict_map_lookup(v.hdr.flags, &srcs, &dicts, src_idx, leaf, v.legacy_join) {
             DictMapLookup::Identity => {}
             DictMapLookup::Unmapped => {

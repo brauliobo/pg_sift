@@ -1,8 +1,7 @@
 #![cfg(feature = "testing")]
 use crate::abi::pg_req::ERRCODE_INTERNAL_ERROR;
 use crate::abi::pg_req::{
-    ERRCODE_WRONG_OBJECT_TYPE, ParallelJson, ParallelPlanner, ParallelWorker, RootArgument,
-    RootDescriptor, RootPage,
+    ERRCODE_WRONG_OBJECT_TYPE, ParallelJson, ParallelPlanner, ParallelWorker, RootArgument, RootDescriptor, RootPage,
 };
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC};
@@ -14,19 +13,14 @@ use crate::engine::DEFAULT_COLLATION;
 use crate::engine::misc_test_sql::{TestF1OpsInfoC, sift_rs_f1_ext_test_sql};
 use crate::engine::pg::cube::sift_rs_f1_pa_keeps_cubes;
 use crate::engine::pg::src_jsonb::sift_rs_f1_jb_key_leaf;
-use crate::engine::pg::topn::{
-    sift_rs_f1_ord_lead_att, sift_rs_f1_ord_scan_rows, sift_rs_f1_ord_sorted_by,
-};
+use crate::engine::pg::topn::{sift_rs_f1_ord_lead_att, sift_rs_f1_ord_scan_rows, sift_rs_f1_ord_sorted_by};
 use crate::engine::pg::unnest_par::sift_f1_unnest_run;
 use crate::engine::{ELEM_UNNEST, SAGG_COUNT_STAR, SAGG_E_RECORDSET};
-use crate::execution_kernels::agg_abi::{
-    CSiftAggCall, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec,
-};
+use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
 use crate::execution_kernels::group_topk::CSiftAggTopKItem;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, palloc_cur, pg_error, rel_meta_info, relation_close,
-    table_close, table_open,
+    ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, palloc_cur, pg_error, rel_meta_info, relation_close, table_close, table_open,
 };
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
@@ -51,9 +45,7 @@ fn active_snap() -> Result<*mut c_void, SiftError> {
 }
 fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftError> {
     unsafe {
-        let r =
-            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 8, u32s_0: relid, b0: is_table)
-                .try_run()?;
+        let r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 8, u32s_0: relid, b0: is_table).try_run()?;
         let ops = r.p1;
         let ok = !ops.is_null() && {
             let nm = *ops.cast::<*const core::ffi::c_char>();
@@ -62,18 +54,9 @@ fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftError> {
         if !ok {
             let mut rn = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 0, u32s_0: relid);
             let _ = rn.try_call();
-            let lbl = if rn.p1.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(rn.p1.cast()).to_str().unwrap_or("")
-            };
-            return pg_error(
-                ERRCODE_WRONG_OBJECT_TYPE,
-                &format!("Format 1 does not own relation {lbl}"),
-                None,
-                None,
-            )
-            .map(|()| ptr::null());
+            let lbl = if rn.p1.is_null() { "" } else { CStr::from_ptr(rn.p1.cast()).to_str().unwrap_or("") };
+            return pg_error(ERRCODE_WRONG_OBJECT_TYPE, &format!("Format 1 does not own relation {lbl}"), None, None)
+                .map(|()| ptr::null());
         }
         Ok(ops)
     }
@@ -81,10 +64,7 @@ fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftError> {
 fn open_relation(relid: u32) -> Result<*mut c_void, SiftError> {
     Ok(unsafe { crate::root::pg_callbacks::relation_open(relid, ACCESS_SHARE_LOCK, true)? }.cast())
 }
-fn open_rel_must_exist(
-    relid: u32,
-    is_table: bool,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
+fn open_rel_must_exist(relid: u32, is_table: bool) -> Result<(*mut c_void, *mut c_void), SiftError> {
     unsafe {
         let rel = open_relation(relid)?;
         let heap = if is_table {
@@ -106,11 +86,7 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     let out = &mut *out;
     out.has_ops = true;
     out.sorted_by = unsafe { sift_rs_f1_ord_sorted_by(relid, is_table, &att, 1) };
-    out.lead_att = if is_table {
-        -1
-    } else {
-        unsafe { sift_rs_f1_ord_lead_att(relid, false) }
-    };
+    out.lead_att = if is_table { -1 } else { unsafe { sift_rs_f1_ord_lead_att(relid, false) } };
     let rkl = unsafe {
         pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p3: c"k".as_ptr().cast_mut(), b1: true).try_run()?
     };
@@ -180,11 +156,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             spec.topk_item[0] = CSiftAggTopKItem {
                 pos: 0,
                 sortop: rop.u32s_1,
-                collid: if typid == TEXTOID {
-                    DEFAULT_COLLATION
-                } else {
-                    0
-                },
+                collid: if typid == TEXTOID { DEFAULT_COLLATION } else { 0 },
                 nulls_first,
             };
             let mut sk_buf = [0u64; 10];
@@ -194,7 +166,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                     spec.indexqual = rgt.p1;
                 }
             }
-            let rrn = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 1, p0: cur_mcxt(), p1: spec_ptr, b0: true).try_run()?;
+            let rrn = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 1, p0: cur_mcxt(), p1: spec_ptr, b0: true)
+                .try_run()?;
             let (rows, mut quals_c) = (rrn.p1, ptr::null_mut());
             if is_table {
                 let rcq = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 23, p0: ops.cast_mut(), p1: heap, p3: spec.indexqual, p4: spec.jsonqual, b1: false).try_run()?;
@@ -208,11 +181,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 heap.cast(),
-                if is_table {
-                    ptr::null_mut()
-                } else {
-                    rel.cast()
-                },
+                if is_table { ptr::null_mut() } else { rel.cast() },
                 sk_buf.as_mut_ptr().cast(),
                 i32::from(has_gt && !is_table),
                 quals_c.cast(),
@@ -223,8 +192,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
-            let _rrf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: rows, b0: true)
-                .try_run()?;
+            let _rrf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: rows, b0: true).try_run()?;
             let mut rft = pg_leaf!(RootPage; i32s_0: 8, p0: heap);
             let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true);
             rft.try_call()?;
@@ -233,9 +201,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             let mut rank = 0i32;
             let loop_res = (|| -> Result<(), SiftError> {
                 loop {
-                    let rnx =
-                        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: rows, b3: true)
-                            .try_run()?;
+                    let rnx = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: rows, b3: true).try_run()?;
                     if !rnx.b2 {
                         break;
                     }
@@ -245,22 +211,16 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                     pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p1: snap, p2: slot, u32s_0: blk, u32s_1: u32::from(td.ip_posid)).try_run()?
                 ;
                     if !rtu.b0 {
-                        return pg_error(
-                            ERRCODE_INTERNAL_ERROR,
-                            "a row the scan kept is not in the heap",
-                            None,
-                            None,
-                        );
+                        return pg_error(ERRCODE_INTERNAL_ERROR, "a row the scan kept is not in the heap", None, None);
                     }
-                    let rg = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(heap_att))
-                        .try_run()?;
+                    let rg = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(heap_att)).try_run()?;
                     rank += 1;
                     let mut vals = [rank as usize, 0usize];
                     let nulls = [false, rg.b0];
                     if !rg.b0 {
                         let ro2 =
-                        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 3, u32s_0: typid, u64s_0: rg.u64s_0, b0: true).try_run()?
-                    ;
+                            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 3, u32s_0: typid, u64s_0: rg.u64s_0, b0: true)
+                                .try_run()?;
                         vals[1] = ro2.u64s_1 as usize;
                     }
                     put_row(rsi.cast(), &vals, &nulls)?;
@@ -316,17 +276,12 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             let x_ptr = palloc_cur(size_of::<CSiftAggExt>(), true)?.cast::<CSiftAggExt>();
             let nelem = if recordset { 2 } else { 1 };
             let nkeys = nelem + c_int::from(group_att > 0);
-            let key_cols_ptr = palloc_cur(nkeys as usize * size_of::<CSiftAggCol>(), true)?
-                .cast::<CSiftAggCol>();
+            let key_cols_ptr = palloc_cur(nkeys as usize * size_of::<CSiftAggCol>(), true)?.cast::<CSiftAggCol>();
             let agg_call_ptr = palloc_cur(size_of::<CSiftAggCall>(), true)?.cast::<CSiftAggCall>();
             let (spec, x, agg_call) = (&mut *spec_ptr, &mut *x_ptr, &mut *agg_call_ptr);
             let key_cols = opt_slice_mut(key_cols_ptr, nkeys as usize);
             x.unnest = true;
-            x.elem.r#fn = if recordset {
-                SAGG_E_RECORDSET
-            } else {
-                ELEM_UNNEST
-            };
+            x.elem.r#fn = if recordset { SAGG_E_RECORDSET } else { ELEM_UNNEST };
             x.elem.attno = att;
             x.elem.r#type = etype;
             x.elem.left = left;
@@ -363,8 +318,10 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 *dst = kc.typid;
             }
             tps[nkeys as usize] = INT8OID;
-            let rtd = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 6, p0: tps.as_mut_ptr(), i32s_3: nkeys + 1).try_run()?;
-            let rgn = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 1, p0: spec_ptr, p1: cur_mcxt(), p2: rtd.p1).try_run()?;
+            let rtd = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 6, p0: tps.as_mut_ptr(), i32s_3: nkeys + 1)
+                .try_run()?;
+            let rgn = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 1, p0: spec_ptr, p1: cur_mcxt(), p2: rtd.p1)
+                .try_run()?;
             let g = rgn.p1;
             let reb = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 7, p0: spec_ptr).try_run()?;
             let estate = reb.p1;
@@ -374,11 +331,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 spec_ptr.cast(),
                 g.cast(),
                 heap.cast(),
-                if is_table {
-                    ptr::null_mut()
-                } else {
-                    rel.cast()
-                },
+                if is_table { ptr::null_mut() } else { rel.cast() },
                 ptr::null_mut(),
                 0,
                 snap.cast(),
@@ -432,25 +385,20 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = test_ops_of(relid, is_table)?;
-        let rarg = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: fcinfo, b1: true, b2: true).try_run()?;
+        let rarg =
+            pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: fcinfo, b1: true, b2: true).try_run()?;
         let ra = pg::datum_get_array_type_p(rarg.u64s_0, true)?;
         let nt = ra.6.max(0) as usize;
         let el_ptr: *const usize = ra.4.cast();
         let el = opt_slice(el_ptr, nt);
         let blks = palloc_cur(nt.max(1) * size_of::<u32>(), false)?.cast::<u32>();
         let offs = palloc_cur(nt.max(1) * size_of::<u16>(), false)?.cast::<u16>();
-        for ((&ep, blk), off) in el
-            .iter()
-            .zip(opt_slice_mut(blks, nt))
-            .zip(opt_slice_mut(offs, nt))
-        {
+        for ((&ep, blk), off) in el.iter().zip(opt_slice_mut(blks, nt)).zip(opt_slice_mut(offs, nt)) {
             let td = &*(ep as *const CItemPointerData);
             *blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
             *off = td.ip_posid;
         }
-        let rf =
-            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0:  cur_mcxt() , b0: true)
-                .try_run()?;
+        let rf = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0:  cur_mcxt() , b0: true).try_run()?;
         *blks_out = blks;
         *offs_out = offs;
         *nt_out = nt as i32;
@@ -464,7 +412,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_filter_add_page(
     offmask: *const u64,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: f, u32s_0: blk, p1: offmask.cast_mut(), b0: false);
+    let mut r =
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: f, u32s_0: blk, p1: offmask.cast_mut(), b0: false);
     status_from_res(unsafe { r.try_call() }, eb)
 }
 pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
@@ -482,12 +431,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
             let _rini =
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::from_mut(&mut inp), p1: rel, b0: is_table, b1: !is_table).try_run()?
         ;
-            inp.col[0] = SiftAggInColC {
-                attno: att as i16,
-                typid: INT4OID,
-                r#type: SVEC_I32 as i32,
-                ..FromZeros::new_zeroed()
-            };
+            inp.col[0] =
+                SiftAggInColC { attno: att as i16, typid: INT4OID, r#type: SVEC_I32 as i32, ..FromZeros::new_zeroed() };
             inp.ncols = 1;
             let mut scan: SiftF1ScanC = FromZeros::new_zeroed();
             scan.keep = f;
@@ -525,8 +470,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
                 }
                 Ok(())
             })();
-            let _rcl = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true)
-                .try_run()?;
+            let _rcl = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true).try_run()?;
             loop_res
         })();
         let _ = relation_close(rel.cast(), NO_LOCK);
@@ -555,9 +499,7 @@ unsafe fn put_row<const N: usize>(
     nulls: &[bool; N],
 ) -> Result<(), SiftError> {
     let mut eb2 = SiftErrBuf::default();
-    let st = unsafe {
-        crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), &mut eb2)
-    };
+    let st = unsafe { crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), &mut eb2) };
     crate::common::check_host_st(st, &eb2)
 }
 unsafe fn heap_attribute(rel: *mut HostRel, is_table: bool, att: c_int) -> Result<i16, SiftError> {

@@ -6,15 +6,9 @@ use sift_host::SiftError;
 
 use crate::bitmap::{BlobKind, EncodeOpts, encode_blob, tid_gid};
 use crate::posting::posblk::SIFT_POS_EVERY;
-use crate::posting::postw_driver::{
-    EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot, TermSpoolState,
-};
-use crate::posting::postw_logic::{
-    CWinDirEnt, group_score, plan_spool_end, stage_list_tf_restarts, tf_above_one,
-};
-use crate::posting::{
-    SIFT_BMW128_SIZE, SIFT_GROUPED_MIN_DF, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW,
-};
+use crate::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot, TermSpoolState};
+use crate::posting::postw_logic::{CWinDirEnt, group_score, plan_spool_end, stage_list_tf_restarts, tf_above_one};
+use crate::posting::{SIFT_BMW128_SIZE, SIFT_GROUPED_MIN_DF, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW};
 use crate::rank::tf_encode_slice;
 use crate::varint::put_u24;
 
@@ -24,19 +18,8 @@ const SIFT_GROUPED: u8 = 2;
 
 impl PostwDriver {
     pub(crate) fn spool_begin<H: PostwHost>(&mut self, host: &mut H) -> Result<(), SiftError> {
-        let pool_budget = if self.haspos {
-            self.pos_share / 2
-        } else {
-            self.pos_share * 3 / 2
-        };
-        host.spool_init(
-            pool_budget,
-            self.pos_share / 2,
-            self.fmt11,
-            self.fmt64,
-            self.haspos,
-            self.pos_share,
-        )?;
+        let pool_budget = if self.haspos { self.pos_share / 2 } else { self.pos_share * 3 / 2 };
+        host.spool_init(pool_budget, self.pos_share / 2, self.fmt11, self.fmt64, self.haspos, self.pos_share)?;
         let mut sp = TermSpoolState {
             has_bmw: self.fmt64,
             has_windir: self.fmt11,
@@ -77,11 +60,7 @@ impl PostwDriver {
         Ok(())
     }
 
-    fn spool_tf<H: PostwHost>(
-        sp: &mut TermSpoolState,
-        host: &mut H,
-        tf: &[u8],
-    ) -> Result<(), SiftError> {
+    fn spool_tf<H: PostwHost>(sp: &mut TermSpoolState, host: &mut H, tf: &[u8]) -> Result<(), SiftError> {
         let mut l1 = [0u8; TF_PIECE / 8 + 1];
         let mut nib = [0u8; TF_PIECE / 2 + 1];
         let mut esc = [0u8; TF_PIECE];
@@ -110,15 +89,7 @@ impl PostwDriver {
             let mut rank_pos = (sp.nstaged % 8) as u32;
             let mut nib_pos = sp.tfnib % 2;
             let mut esc_pos = 0u32;
-            tf_encode_slice(
-                &mut l1,
-                &mut nib,
-                &mut esc,
-                &mut rank_pos,
-                &mut nib_pos,
-                &mut esc_pos,
-                chunk,
-            );
+            tf_encode_slice(&mut l1, &mut nib, &mut esc, &mut rank_pos, &mut nib_pos, &mut esc_pos, chunk);
             let l1_n = (rank_pos / 8) as usize;
             let nib_n = (nib_pos / 2) as usize;
             host.spool_write(SpoolSlot::L1, &l1[..l1_n])?;
@@ -131,15 +102,8 @@ impl PostwDriver {
         Ok(())
     }
 
-    pub(crate) fn spool_stage<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-        upto: usize,
-    ) -> Result<(), SiftError> {
-        let mut sp = self
-            .sp
-            .take()
-            .ok_or_else(|| SiftError::invariant("spool_stage without spool"))?;
+    pub(crate) fn spool_stage<H: PostwHost>(&mut self, host: &mut H, upto: usize) -> Result<(), SiftError> {
+        let mut sp = self.sp.take().ok_or_else(|| SiftError::invariant("spool_stage without spool"))?;
         let spilled = host.ks_spilled();
         let mut i = 0usize;
         while i != upto {
@@ -206,13 +170,7 @@ impl PostwDriver {
         if self.fmt11 {
             let cap = upto / SIFT_LIST_RESTART_STEP + 2;
             let mut pairs = Vec::with_capacity(cap);
-            stage_list_tf_restarts(
-                sp.nstaged,
-                &self.tf[..upto],
-                &mut sp.list_tf_nib,
-                &mut sp.list_tf_esc,
-                &mut pairs,
-            );
+            stage_list_tf_restarts(sp.nstaged, &self.tf[..upto], &mut sp.list_tf_nib, &mut sp.list_tf_esc, &mut pairs);
             if !pairs.is_empty() {
                 let mut raw = Vec::with_capacity(pairs.len() * 8);
                 for p in &pairs {
@@ -242,13 +200,8 @@ impl PostwDriver {
     }
 
     fn encode_group_blob(&mut self, k: usize) {
-        let opts = EncodeOpts {
-            kind: Some(BlobKind::Grouped),
-            ctype: self.ctype,
-            bias: 0.0,
-            store_tf: false,
-            poff64: false,
-        };
+        let opts =
+            EncodeOpts { kind: Some(BlobKind::Grouped), ctype: self.ctype, bias: 0.0, store_tf: false, poff64: false };
         self.out = encode_blob(&self.keys[..k], None, None, &opts);
     }
 
@@ -279,11 +232,7 @@ impl PostwDriver {
         Ok(())
     }
 
-    fn spool_index<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-        max_group_keys: usize,
-    ) -> Result<u64, SiftError> {
+    fn spool_index<H: PostwHost>(&mut self, host: &mut H, max_group_keys: usize) -> Result<u64, SiftError> {
         host.spool_open_slot(SpoolSlot::Tbl0)?;
         host.spool_open_slot(SpoolSlot::Tbl1)?;
         host.spool_open_slot(SpoolSlot::Tbl2)?;
@@ -323,15 +272,10 @@ impl PostwDriver {
             host.sw_write_spool32(SpoolSlot::Tbl1)?;
             host.sw_write_spool(SpoolSlot::Tbl2)?;
         }
-        self.for_each_ks_group(host, max_group_keys, |h, blob, _k, pay| {
-            h.sw_write(&blob[32..32 + (pay as usize)])
-        })
+        self.for_each_ks_group(host, max_group_keys, |h, blob, _k, pay| h.sw_write(&blob[32..32 + (pay as usize)]))
     }
 
-    pub(crate) fn spool_end<H: PostwHost>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<EmittedTermMeta, SiftError> {
+    pub(crate) fn spool_end<H: PostwHost>(&mut self, host: &mut H) -> Result<EmittedTermMeta, SiftError> {
         let n_rem = self.keys.len();
         self.spool_stage(host, n_rem)?;
         let n = self.sp.as_ref().map_or(0, |s| s.nstaged);
@@ -339,16 +283,9 @@ impl PostwDriver {
             let rem = (n % (SIFT_POS_EVERY as u64)) as u32;
             self.pos_block_end(host, n - u64::from(rem), rem)?;
         }
-        let mut sp = self
-            .sp
-            .take()
-            .ok_or_else(|| SiftError::invariant("spool_end without spool"))?;
-        let mut info = EmittedTermMeta {
-            df: n as u32,
-            max_bound: sp.max_bound,
-            nnib: sp.nnib,
-            ..EmittedTermMeta::default()
-        };
+        let mut sp = self.sp.take().ok_or_else(|| SiftError::invariant("spool_end without spool"))?;
+        let mut info =
+            EmittedTermMeta { df: n as u32, max_bound: sp.max_bound, nnib: sp.nnib, ..EmittedTermMeta::default() };
         if self.fmt64 && n >= SIFT_BMW128_SIZE as u64 && self.bmw_in > 0 {
             let mut raw = [0u8; 4];
             raw[0] = self.bmw_cur.max_tf;
@@ -367,11 +304,7 @@ impl PostwDriver {
             sp.win_in = 0;
         }
         let max_gk = sp.max_group_keys as usize;
-        let npayload = if n >= u64::from(self.grouped_min) {
-            self.spool_index(host, max_gk)?
-        } else {
-            0
-        };
+        let npayload = if n >= u64::from(self.grouped_min) { self.spool_index(host, max_gk)? } else { 0 };
         let lbytes = if n < u64::from(self.grouped_min) || n >= SIFT_GROUPED_MIN_DF as u64 {
             host.ks_encode_list(false, false, false)?
         } else {
@@ -403,13 +336,7 @@ impl PostwDriver {
             if clen != plan.clen {
                 return Err(SiftError::invariant("sift: codec size mismatch"));
             }
-            for sl in [
-                SpoolSlot::Gs,
-                SpoolSlot::Rows,
-                SpoolSlot::Tbl0,
-                SpoolSlot::Tbl1,
-                SpoolSlot::Tbl2,
-            ] {
+            for sl in [SpoolSlot::Gs, SpoolSlot::Rows, SpoolSlot::Tbl0, SpoolSlot::Tbl1, SpoolSlot::Tbl2] {
                 host.spool_close(sl);
             }
             if sp.has_windir {
@@ -428,11 +355,7 @@ impl PostwDriver {
             }
         }
         host.ks_close();
-        let pad = if plan.side != 0 || !plan.is_list {
-            (align4(plan.clen) - plan.clen) as usize
-        } else {
-            0
-        };
+        let pad = if plan.side != 0 || !plan.is_list { (align4(plan.clen) - plan.clen) as usize } else { 0 };
         if pad > 0 {
             host.sw_write(&[0u8; 3][..pad])?;
         }

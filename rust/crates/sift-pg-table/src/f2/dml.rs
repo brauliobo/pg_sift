@@ -1,7 +1,6 @@
 use crate::common::{
-    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-    XACT_EVENT_ABORT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_PRE_COMMIT,
-    XACT_EVENT_PRE_COMMIT, cstr_str, raise_pg_err,
+    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, XACT_EVENT_ABORT,
+    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_PRE_COMMIT, XACT_EVENT_PRE_COMMIT, cstr_str, raise_pg_err,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -22,14 +21,7 @@ struct TidTrackState {
 }
 impl Default for TidTrackState {
     fn default() -> Self {
-        Self {
-            touched: Vec::new(),
-            xact_epoch: 1,
-            last_epoch: 0,
-            last_rel: 0,
-            last_sub: 0,
-            cb_registered: false,
-        }
+        Self { touched: Vec::new(), xact_epoch: 1, last_epoch: 0, last_rel: 0, last_sub: 0, cb_registered: false }
     }
 }
 impl TidTrackState {
@@ -127,9 +119,7 @@ fn vblocks_exhausted_err(rel: *mut sift_abi::HostRel) -> sift_host::SiftError {
     raise_pg_err(
         TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
         &format!("sift_table \"{rname}\" has used all its virtual blocks"),
-        Some(&format!(
-            "A virtual block is never used twice and a table has at most {maxb} of them."
-        )),
+        Some(&format!("A virtual block is never used twice and a table has at most {maxb} of them.")),
         Some("Copy the rows into a new table."),
     )
 }

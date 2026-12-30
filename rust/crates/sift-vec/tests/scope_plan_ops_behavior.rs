@@ -76,36 +76,17 @@ fn input_layout_computes_and_validates_slices() {
 
     assert_eq!(
         compute_input_layout(InputLayoutParams { n_ps: 5, ..p }).unwrap_err(),
-        InputLayoutError::PsMismatch {
-            actual: 5,
-            expected: 6
-        }
+        InputLayoutError::PsMismatch { actual: 5, expected: 6 }
     );
     assert_eq!(
         compute_input_layout(InputLayoutParams { n_exprs: 12, ..p }).unwrap_err(),
-        InputLayoutError::ExprMismatch {
-            actual: 12,
-            expected: 13
-        }
+        InputLayoutError::ExprMismatch { actual: 12, expected: 13 }
     );
-    let scan_ok = compute_input_layout(InputLayoutParams {
-        scan: true,
-        n_exprs: 10,
-        ..p
-    })
-    .expect("scan tail");
+    let scan_ok = compute_input_layout(InputLayoutParams { scan: true, n_exprs: 10, ..p }).expect("scan tail");
     assert_eq!(scan_ok.expr_scan_params, (7, 3));
     assert_eq!(
-        compute_input_layout(InputLayoutParams {
-            scan: true,
-            n_exprs: 3,
-            ..p
-        })
-        .unwrap_err(),
-        InputLayoutError::ScanExprTooSmall {
-            actual: 3,
-            prefix: 7
-        }
+        compute_input_layout(InputLayoutParams { scan: true, n_exprs: 3, ..p }).unwrap_err(),
+        InputLayoutError::ScanExprTooSmall { actual: 3, prefix: 7 }
     );
 }
 
@@ -124,16 +105,8 @@ fn periods_math_interval_and_case_refinement() {
 
     // (10, 12) on DATE normalizes to [11, 11]
     let open = TimeSpan {
-        lo: TimeBound {
-            has: true,
-            strict: true,
-            val: 10,
-        },
-        hi: TimeBound {
-            has: true,
-            strict: true,
-            val: 12,
-        },
+        lo: TimeBound { has: true, strict: true, val: 10 },
+        hi: TimeBound { has: true, strict: true, val: 12 },
         empty: false,
     };
     let (rc, nrm) = norm_span(open, OID_DATE);
@@ -144,16 +117,8 @@ fn periods_math_interval_and_case_refinement() {
 
     // (10, 11) on DATE is empty
     let empty_in = TimeSpan {
-        lo: TimeBound {
-            has: true,
-            strict: true,
-            val: 10,
-        },
-        hi: TimeBound {
-            has: true,
-            strict: true,
-            val: 11,
-        },
+        lo: TimeBound { has: true, strict: true, val: 10 },
+        hi: TimeBound { has: true, strict: true, val: 11 },
         empty: false,
     };
     assert_eq!(norm_span(empty_in, OID_DATE).0, SpanNorm::Empty);
@@ -163,75 +128,31 @@ fn periods_math_interval_and_case_refinement() {
     // WHEN t >= 5 AND t <= 8 THEN arm1  (first-match wins: arm1 gets [7, 8])
     // ELSE default -> [1, 2] and [9, 10]
     let base = TimeSpan {
-        lo: TimeBound {
-            has: true,
-            strict: false,
-            val: 1,
-        },
-        hi: TimeBound {
-            has: true,
-            strict: false,
-            val: 10,
-        },
+        lo: TimeBound { has: true, strict: false, val: 1 },
+        hi: TimeBound { has: true, strict: false, val: 10 },
         empty: false,
     };
     let arm0 = TimeSpan {
-        lo: TimeBound {
-            has: true,
-            strict: false,
-            val: 3,
-        },
-        hi: TimeBound {
-            has: true,
-            strict: false,
-            val: 6,
-        },
+        lo: TimeBound { has: true, strict: false, val: 3 },
+        hi: TimeBound { has: true, strict: false, val: 6 },
         empty: false,
     };
     let arm1 = TimeSpan {
-        lo: TimeBound {
-            has: true,
-            strict: false,
-            val: 5,
-        },
-        hi: TimeBound {
-            has: true,
-            strict: false,
-            val: 8,
-        },
+        lo: TimeBound { has: true, strict: false, val: 5 },
+        hi: TimeBound { has: true, strict: false, val: 8 },
         empty: false,
     };
-    let pieces = refine_span_by_arms(
-        base,
-        &[(SpanNorm::Ok, arm0), (SpanNorm::Ok, arm1)],
-        OID_DATE,
-    )
-    .expect("refined");
+    let pieces = refine_span_by_arms(base, &[(SpanNorm::Ok, arm0), (SpanNorm::Ok, arm1)], OID_DATE).expect("refined");
     assert_eq!(pieces.len(), 4);
-    assert_eq!(
-        (pieces[0].0.lo.val, pieces[0].0.hi.val, pieces[0].1),
-        (3, 6, 0)
-    );
-    assert_eq!(
-        (pieces[1].0.lo.val, pieces[1].0.hi.val, pieces[1].1),
-        (7, 8, 1)
-    );
-    assert_eq!(
-        (pieces[2].0.lo.val, pieces[2].0.hi.val, pieces[2].1),
-        (1, 2, -1)
-    );
-    assert_eq!(
-        (pieces[3].0.lo.val, pieces[3].0.hi.val, pieces[3].1),
-        (9, 10, -1)
-    );
+    assert_eq!((pieces[0].0.lo.val, pieces[0].0.hi.val, pieces[0].1), (3, 6, 0));
+    assert_eq!((pieces[1].0.lo.val, pieces[1].0.hi.val, pieces[1].1), (7, 8, 1));
+    assert_eq!((pieces[2].0.lo.val, pieces[2].0.hi.val, pieces[2].1), (1, 2, -1));
+    assert_eq!((pieces[3].0.lo.val, pieces[3].0.hi.val, pieces[3].1), (9, 10, -1));
 
     assert!(span_nonempty(base, OID_DATE));
     assert!(span_contains(base, arm0, OID_DATE));
     assert!(span_before(pieces[2].0, pieces[0].0, OID_DATE));
-    assert!(spans_pairwise_disjoint(
-        &[pieces[0].0, pieces[1].0, pieces[2].0, pieces[3].0],
-        OID_DATE
-    ));
+    assert!(spans_pairwise_disjoint(&[pieces[0].0, pieces[1].0, pieces[2].0, pieces[3].0], OID_DATE));
 
     let mut t = TimeSpan::default();
     tighten_lo(&mut t, 5, false, OID_DATE);
@@ -340,16 +261,7 @@ impl ScopeHost for MockHost {
     fn equivalence(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
         unreachable!()
     }
-    fn ext(
-        &self,
-        op: u32,
-        a: u64,
-        _b: u64,
-        c: i32,
-        _: &[u64],
-        _: &[i32],
-        _: &mut [u8],
-    ) -> Result<[u64; 4], ()> {
+    fn ext(&self, op: u32, a: u64, _b: u64, c: i32, _: &[u64], _: &[i32], _: &mut [u8]) -> Result<[u64; 4], ()> {
         if op == 300 {
             if c == 0 {
                 return Ok([100, 0, 0, 0]);
@@ -372,11 +284,7 @@ fn mock_host_outer_join_and_stmt_has() {
     let mut plans = HashMap::new();
     plans.insert(100, [0, 101, 0, 0]);
     plans.insert(101, [1, 0, 0, 0]);
-    let host = MockHost {
-        lists: RefCell::new(lists),
-        sjs,
-        plans,
-    };
+    let host = MockHost { lists: RefCell::new(lists), sjs, plans };
     assert!(!run_outer_join(&host, 1).unwrap());
     assert!(run_outer_join(&host, 2).unwrap());
     assert!(run_stmt_has(&host, 999, 0).unwrap());
@@ -414,17 +322,11 @@ fn read_price_partial_month_distinct_costing() {
     large.want_dist_days = true;
     large.dist_day_members = 19_141.0;
     let (_, warm_tot) = read_price_compute(large);
-    assert!(
-        warm_tot > 2_000.0 && warm_tot < 10_000.0,
-        "warm_tot={warm_tot}"
-    );
+    assert!(warm_tot > 2_000.0 && warm_tot < 10_000.0, "warm_tot={warm_tot}");
 
     large.cold = 1.0;
     let (_, cold_tot) = read_price_compute(large);
-    assert!(
-        cold_tot > warm_tot && cold_tot < 10_000.0,
-        "cold_tot={cold_tot}"
-    );
+    assert!(cold_tot > warm_tot && cold_tot < 10_000.0, "cold_tot={cold_tot}");
 
     let mut small = base;
     small.want_dist_days = true;

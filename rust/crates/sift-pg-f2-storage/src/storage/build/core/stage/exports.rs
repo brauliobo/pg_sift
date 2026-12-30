@@ -48,9 +48,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
                     st.key_spec.sort_flags.as_mut_ptr(),
                     nkeys.max(0) as usize,
                 );
-                let key_cols = (*f.cast::<sift_pg_table::types::CSiftF2Rel>())
-                    .key_cols
-                    .as_ptr();
+                let key_cols = (*f.cast::<sift_pg_table::types::CSiftF2Rel>()).key_cols.as_ptr();
                 for k in 0..nkeys as usize {
                     st.key_order[k] = k as u16;
                     st.key_kinds[k] = *spec.kinds.add(*key_cols.add(k) as usize);
@@ -61,11 +59,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
             st.budget = budget;
             st.direct_spill = direct_spill;
             st.work_cap = work_cap_mode(budget, direct_spill);
-            st.pool_cap = if direct_spill {
-                0
-            } else {
-                stage_pool_cap_impl(budget)
-            };
+            st.pool_cap = if direct_spill { 0 } else { stage_pool_cap_impl(budget) };
             st.shared_pool_used = shared_pool_used;
             if !direct_spill && parallel && nparticipants > 1 {
                 let np = nparticipants as usize;
@@ -75,15 +69,10 @@ pub unsafe fn sift_r3_f2_stage_begin(
                 if st.budget > per_worker {
                     st.work_cap = st.work_cap.max((st.budget / 2).min(st.budget - per_worker));
                 }
-                st.pool_cap = if !shared_pool_used.is_null() {
-                    total_pool
-                } else {
-                    per_worker.max(64 * 1024)
-                };
+                st.pool_cap = if !shared_pool_used.is_null() { total_pool } else { per_worker.max(64 * 1024) };
             }
             st.parallel = parallel;
-            st.keys_cover_order =
-                spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
+            st.keys_cover_order = spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
             st.worker_id = worker_id;
             st.nparticipants = nparticipants;
             st.dsa = dsa;
@@ -103,23 +92,16 @@ pub unsafe fn sift_r3_f2_stage_begin(
             {
                 let participants = (nparticipants.max(1)) as usize;
                 let bucket_bytes = (participants * (512 * 1024)).max(1 << 20);
-                let max_b = SIFT_STAGE_DIRECT_BUCKETS
-                    .min((nparts as usize) / participants)
-                    .min(budget / (128 * 1024));
+                let max_b = SIFT_STAGE_DIRECT_BUCKETS.min((nparts as usize) / participants).min(budget / (128 * 1024));
                 st.nbuckets = max_b.min(est_stage_bytes / bucket_bytes).max(1) as c_int;
             }
             st.spill_buckets = scope_alloc((st.nbuckets.max(1) as usize) * 8, true)?.cast();
             if parallel {
-                let dp = sift_r3_st_dsa_alloc0_try(
-                    dsa,
-                    (nparts as usize) * core::mem::size_of::<CStageHead>(),
-                )?;
+                let dp = sift_r3_st_dsa_alloc0_try(dsa, (nparts as usize) * core::mem::size_of::<CStageHead>())?;
                 st.heads = sift_r3_bs_dsa_get_address(dsa, dp).cast();
                 (*slots.add(worker_id as usize)).heads_dp = dp;
             } else {
-                st.heads =
-                    scope_alloc((nparts as usize) * core::mem::size_of::<CStageHead>(), true)?
-                        .cast();
+                st.heads = scope_alloc((nparts as usize) * core::mem::size_of::<CStageHead>(), true)?.cast();
             }
             sb_init(&mut st.slice_buf)?;
             let mut p1 = ptr::null_mut();
@@ -134,12 +116,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
 pub unsafe fn sift_r3_f2_stage_work_full(st: *const CF2Stage, rb: *const CRowBuf) -> bool {
     unsafe { stage_rowbuf_used(&*rb) >= ((*st).work_cap as u64) || sift_r3_st_rowbuf_at_cap(rb, 0) }
 }
-pub unsafe fn sift_r3_stage_spill_bucket_name(
-    buf: *mut c_char,
-    len: usize,
-    bucket_id: c_int,
-    worker_id: c_int,
-) {
+pub unsafe fn sift_r3_stage_spill_bucket_name(buf: *mut c_char, len: usize, bucket_id: c_int, worker_id: c_int) {
     if len == 0 {
         return;
     }
@@ -153,10 +130,7 @@ pub unsafe fn sift_r3_stage_spill_bucket_name(
 pub unsafe fn sift_r3_f2_stage_claim_order(st: &CF2Stage, order: *mut u32, rem: *mut u32) {
     unsafe { stage_claim_order_impl(st, order, rem) }
 }
-pub unsafe fn sift_r3_f2_stage_plan_claims(
-    st: *const CF2Stage,
-    claims: *mut CStageClaims,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_stage_plan_claims(st: *const CF2Stage, claims: *mut CStageClaims) -> Result<(), SiftError> {
     unsafe {
         let s = &*st;
         let cl = &mut *claims;
@@ -179,9 +153,7 @@ pub unsafe extern "C" fn sift_f2_stage_flush_work(
     p_2: *const CPendDelRec,
     p_3: c_int,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::global::result(|| sift_r3_f2_stage_flush_work(p_0, p_1, p_2, p_3))
-    };
+    unsafe { sift_pg_base::pg::frame::global::result(|| sift_r3_f2_stage_flush_work(p_0, p_1, p_2, p_3)) };
 }
 pub unsafe fn sift_r3_f2_stage_flush_work(
     st_ptr: *mut CF2Stage,
@@ -212,55 +184,47 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
             }
             let spec = f2rel_spec(st.f);
             sift_r3_st_rowbuf_sort_perm_try(rb_ptr, spec, st.perm);
-                let epoch_perm = if st.epoch_rows > 0 {
-                    st.perm.add(st.perm_cap as usize)
-                } else {
-                    ptr::null_mut()
-                };
-                let mut dh = CStageDelHash {
-                    ended: ptr::null(),
-                    slots: ptr::null_mut(),
-                    mask: 0,
-                };
-                if nended > 0 {
-                    sift_r3_stage_del_hash_build(ended, nended, &mut dh)?;
-                }
-                let flush_res = (|| -> Result<(), SiftError> {
-                    let mut cur_lo = 0;
-                    for p in 0..st.nparts {
-                        if cur_lo >= rb.n {
-                            break;
-                        }
-                        let hi = if p + 1 < st.nparts {
-                            sift_stage_find_split_perm(
-                                rb_ptr,
-                                st.perm,
-                                cur_lo,
-                                rb.n,
-                                (*st.splits.add((p + 1) as usize)).lo.as_ptr(),
-                            )
-                        } else {
-                            rb.n
-                        };
-                        let step = if !epoch_perm.is_null() {
-                            st.epoch_rows.max(1) as usize
-                        } else {
-                            (hi - cur_lo).max(1) as usize
-                        };
-                        for lo in (cur_lo..hi).step_by(step) {
-                            let n = (hi - lo).min(step as c_int);
-                            sift_pg_base::pg::check_interrupts()?;
-                            store_run(st, rb, &dh, p, lo, n, epoch_perm)?;
-                        }
-                        cur_lo = cur_lo.max(hi);
+            let epoch_perm = if st.epoch_rows > 0 { st.perm.add(st.perm_cap as usize) } else { ptr::null_mut() };
+            let mut dh = CStageDelHash { ended: ptr::null(), slots: ptr::null_mut(), mask: 0 };
+            if nended > 0 {
+                sift_r3_stage_del_hash_build(ended, nended, &mut dh)?;
+            }
+            let flush_res = (|| -> Result<(), SiftError> {
+                let mut cur_lo = 0;
+                for p in 0..st.nparts {
+                    if cur_lo >= rb.n {
+                        break;
                     }
-                    Ok(())
-                })();
-                if !dh.slots.is_null() {
-                    scope_free(dh.slots);
+                    let hi = if p + 1 < st.nparts {
+                        sift_stage_find_split_perm(
+                            rb_ptr,
+                            st.perm,
+                            cur_lo,
+                            rb.n,
+                            (*st.splits.add((p + 1) as usize)).lo.as_ptr(),
+                        )
+                    } else {
+                        rb.n
+                    };
+                    let step = if !epoch_perm.is_null() {
+                        st.epoch_rows.max(1) as usize
+                    } else {
+                        (hi - cur_lo).max(1) as usize
+                    };
+                    for lo in (cur_lo..hi).step_by(step) {
+                        let n = (hi - lo).min(step as c_int);
+                        sift_pg_base::pg::check_interrupts()?;
+                        store_run(st, rb, &dh, p, lo, n, epoch_perm)?;
+                    }
+                    cur_lo = cur_lo.max(hi);
                 }
-                flush_res
+                Ok(())
             })();
+            if !dh.slots.is_null() {
+                scope_free(dh.slots);
+            }
+            flush_res
+        })();
         drop(_mcxt);
         res
     }
@@ -276,13 +240,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(st_ptr: *mut CF2Stage) -> Result<(), Si
         }
         if !st.slice_buf.data.is_null() {
             scope_free(st.slice_buf.data);
-            st.slice_buf = CStringInfoData {
-                data: ptr::null_mut(),
-                len: 0,
-                maxlen: 0,
-                cursor: 0,
-                pad: 0,
-            };
+            st.slice_buf = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         }
         if !st.dels_tmp.is_null() {
             scope_free(st.dels_tmp);
@@ -371,10 +329,7 @@ pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
         sift_r3_p1_mem_release_os(freed);
     }
 }
-pub unsafe extern "C" fn sift_stage_next(
-    p_0: *const CF2Stage,
-    p_1: *mut CStageSliceIter,
-) -> *const CStageSlice {
+pub unsafe extern "C" fn sift_stage_next(p_0: *const CF2Stage, p_1: *mut CStageSliceIter) -> *const CStageSlice {
     unsafe {
         pg_global::result_out(core::ptr::null(), |out| {
             *out = sift_r3_stage_next(p_0, p_1)?;
@@ -396,11 +351,7 @@ pub unsafe extern "C" fn sift_stage_spill_bucket_name(
 ) {
     unsafe { sift_r3_stage_spill_bucket_name(buf, len, bucket_id, worker_id) };
 }
-pub unsafe extern "C" fn sift_f2_stage_claim_order(
-    st: *const CF2Stage,
-    order: *mut u32,
-    rem: *mut u32,
-) {
+pub unsafe extern "C" fn sift_f2_stage_claim_order(st: *const CF2Stage, order: *mut u32, rem: *mut u32) {
     unsafe { sift_r3_f2_stage_claim_order(&*st, order, rem) };
 }
 pub use crate::f2::storage::build::core::stage_cursor::exports::sift_r3_f2_stage_cursor_cmp_tail as sift_f2_stage_cursor_cmp_tail;
@@ -413,12 +364,5 @@ pub unsafe extern "C" fn sift_f2_stage_merge_fanin(
     k: c_int,
     any_spilled: bool,
 ) -> c_int {
-    unsafe {
-        crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_fanin(
-            &*st,
-            slices,
-            k,
-            any_spilled,
-        )
-    }
+    unsafe { crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_fanin(&*st, slices, k, any_spilled) }
 }

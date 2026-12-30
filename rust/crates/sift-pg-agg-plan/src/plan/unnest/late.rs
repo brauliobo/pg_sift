@@ -1,20 +1,16 @@
 use crate::hooks::sift_agg_elem_late;
 use crate::hooks::{sift_agg_late_col, sift_agg_late_key};
-use crate::plan::abi::unnest::{
-    INNER_VAR, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM,
-};
+use crate::plan::abi::unnest::{INNER_VAR, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM};
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SAGG_E_EACH;
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    TAG_JSONEXPR, TAG_ROWCOMPARE, UNNEST_TAG_AGGREF as TAG_AGGREF,
-    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
-    UNNEST_TAG_COALESCE as TAG_COALESCE, UNNEST_TAG_MINMAX as TAG_MINMAX,
+    TAG_JSONEXPR, TAG_ROWCOMPARE, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COALESCE as TAG_COALESCE, UNNEST_TAG_MINMAX as TAG_MINMAX,
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
-    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, lappend, list_concat,
-    list_concat_copy, list_copy, list_first, list_len, list_make1, list_make2, list_nth,
-    make_bool_const, mcxt_alloc, mutator_recurse, node_children, node_inspect, pg_copy,
-    pull_var_clause,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, lappend, list_concat, list_concat_copy,
+    list_copy, list_first, list_len, list_make1, list_make2, list_nth, make_bool_const, mcxt_alloc, mutator_recurse,
+    node_children, node_inspect, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -55,15 +51,8 @@ fn to_exec(n: *mut sift_abi::PgNode, ctx: *mut ToExec) -> Result<*mut sift_abi::
             mr.execute(36)?;
             return Ok(v);
         }
-        t.foreign |= matches!(
-            ni.tag,
-            TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF
-        );
-        mutator_recurse(
-            n.cast(),
-            to_exec_mut_cb as *mut sift_abi::PgNode,
-            ctx.cast(),
-        )
+        t.foreign |= matches!(ni.tag, TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF);
+        mutator_recurse(n.cast(), to_exec_mut_cb as *mut sift_abi::PgNode, ctx.cast())
     }
 }
 unsafe extern "C" fn to_exec_mut_cb(
@@ -108,10 +97,7 @@ fn reads_late(n: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Result<bool
 pub unsafe fn late_joined_inner(x_ptr: *const CSiftAggExt) -> Result<bool, SiftError> {
     unsafe {
         let x = &*x_ptr;
-        let mut conds = list_concat(
-            list_copy(x.kexpr.cast_const().cast())?,
-            x.resid.cast_const().cast(),
-        )?;
+        let mut conds = list_concat(list_copy(x.kexpr.cast_const().cast())?, x.resid.cast_const().cast())?;
         for d in 0..x.ndims as usize {
             conds = list_concat(conds, x.on[d].cast_const().cast())?;
             for k in 0..x.dim[d].nkeys {
@@ -139,14 +125,9 @@ unsafe fn gate_node(
     let ni = node_inspect(n)?;
     unsafe {
         if ni.tag == TAG_CASEEXPR {
-            let lateral = requests::PlanAction {
-                arg0: (*pv.root).cast(),
-                arg1: n,
-                ..Default::default()
-            }
-            .execute(33)?
-            .u64s[0]
-                != 0;
+            let lateral =
+                requests::PlanAction { arg0: (*pv.root).cast(), arg1: n, ..Default::default() }.execute(33)?.u64s[0]
+                    != 0;
             let mut kids = ptr::null_mut();
             if !lateral {
                 kids = lappend(kids, ni.ptrs[0].cast())?;
@@ -159,14 +140,7 @@ unsafe fn gate_node(
                 kids = lappend(kids, w.ptrs[1].cast())?;
             }
             kids = lappend(kids, ni.ptrs[2].cast())?;
-            return Ok((
-                if lateral {
-                    GateKind::LateralCase
-                } else {
-                    GateKind::Case
-                },
-                kids,
-            ));
+            return Ok((if lateral { GateKind::LateralCase } else { GateKind::Case }, kids));
         }
         if ni.tag == TAG_COALESCE
             || (ni.tag == TAG_BOOLEXPR
@@ -181,10 +155,7 @@ unsafe fn gate_node(
         if ni.tag == TAG_ROWCOMPARE {
             return Ok((
                 GateKind::RowCompare,
-                list_concat_copy(
-                    ni.ptrs[0].cast_const().cast(),
-                    ni.ptrs[1].cast_const().cast(),
-                )?,
+                list_concat_copy(ni.ptrs[0].cast_const().cast(), ni.ptrs[1].cast_const().cast())?,
             ));
         }
         if ni.tag == TAG_JSONEXPR {
@@ -202,12 +173,7 @@ impl LateGateHost for PlanGates {
     type Err = SiftError;
     fn node(&mut self, n: u64) -> Result<GateNode, SiftError> {
         let (kind, kids) = unsafe { gate_node(self.0, crate::pg::node_ptr(n))? };
-        Ok(GateNode {
-            kind,
-            kids: super::host::list_ptrs(kids)
-                .map(|p| crate::pg::p2u(p))
-                .collect(),
-        })
+        Ok(GateNode { kind, kids: super::host::list_ptrs(kids).map(|p| crate::pg::p2u(p)).collect() })
     }
     fn reads_late(&mut self, n: u64) -> Result<bool, SiftError> {
         reads_late(crate::pg::node_ptr(n), self.0)
@@ -232,12 +198,7 @@ fn resolve_placeholders(
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
-    let out = requests::PlanAction {
-        arg0: p,
-        arg1: n,
-        ..Default::default()
-    }
-    .execute(34)?;
+    let out = requests::PlanAction { arg0: p, arg1: n, ..Default::default() }.execute(34)?;
     if out.u64s[0] == 0 {
         return Ok(n);
     }
@@ -255,18 +216,8 @@ fn item_of(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let rf = resolve_placeholders(p, filter)?;
     let ra = resolve_placeholders(p, args)?;
-    let mut tf = ToExec {
-        fact: fact_id,
-        elem: elem_id,
-        foreign: false,
-        elem_read: false,
-    };
-    let mut ta = ToExec {
-        fact: fact_id,
-        elem: elem_id,
-        foreign: false,
-        elem_read: false,
-    };
+    let mut tf = ToExec { fact: fact_id, elem: elem_id, foreign: false, elem_read: false };
+    let mut ta = ToExec { fact: fact_id, elem: elem_id, foreign: false, elem_read: false };
     let f = to_exec(rf, &mut tf)?;
     let a = to_exec(ra, &mut ta)?;
     let filter_late = reads_late(rf, p)?;
@@ -275,21 +226,13 @@ fn item_of(
         return Ok(ptr::null_mut());
     }
     if !tf.foreign && !ta.foreign {
-        let fnode = if !f.is_null() {
-            f
-        } else {
-            make_bool_const(true, false)?
-        };
+        let fnode = if !f.is_null() { f } else { make_bool_const(true, false)? };
         return list_make2(fnode, a);
     }
     if !filter_late && !args_late {
         return Ok(ptr::null_mut());
     }
-    let gates = if ta.foreign && args_late {
-        gates_late(&mut PlanGates(p), ra as u64)?
-    } else {
-        false
-    };
+    let gates = if ta.foreign && args_late { gates_late(&mut PlanGates(p), ra as u64)? } else { false };
     if tf.foreign || gates {
         *ok = false;
         return Ok(ptr::null_mut());
@@ -297,11 +240,7 @@ fn item_of(
     if f.is_null() {
         return list_make1(make_bool_const(true, false)?);
     }
-    if args_late {
-        list_make1(f)
-    } else {
-        list_make2(f, ptr::null_mut())
-    }
+    if args_late { list_make1(f) } else { list_make2(f, ptr::null_mut()) }
 }
 fn has_late_column(e: &CSiftAggXElem) -> bool {
     for c in 0..e.ncols {
@@ -345,10 +284,7 @@ pub unsafe fn late_probe_plan_inner(
         let mut hr = requests::PlanAction::default();
         hr.arg0 = having_q.cast();
         let having = hr.execute(39)?.arg0;
-        let all_nodes = pull_var_clause(
-            list_make2(exprs, having)?,
-            PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS,
-        )?;
+        let all_nodes = pull_var_clause(list_make2(exprs, having)?, PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS)?;
         for n in crate::plan::unnest::host::list_ptrs(all_nodes) {
             let an = node_inspect(n)?;
             if an.tag != TAG_AGGREF {
@@ -367,20 +303,13 @@ pub unsafe fn late_probe_plan_inner(
         Ok(items)
     }
 }
-pub unsafe fn late_where_plan_inner(
-    p: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub unsafe fn late_where_plan_inner(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pv = agg_plan_view(p.cast());
     unsafe {
         let fact = crate::plan::unnest::host::rel_paths(*pv.rel)?.i32s[0] as u32;
         let elem_info = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?;
         let elem = elem_info.i32s[0] as u32;
-        let mut t = ToExec {
-            fact,
-            elem,
-            foreign: false,
-            elem_read: false,
-        };
+        let mut t = ToExec { fact, elem, foreign: false, elem_read: false };
         let ordered = quals_in_order_inner(*pv.root, elem_info.arg3.cast())?;
         let mut wh = ptr::null_mut();
         for item in crate::plan::unnest::host::list_ptrs(ordered) {
@@ -388,9 +317,7 @@ pub unsafe fn late_where_plan_inner(
             wh = lappend(wh, to_exec(ri.ptrs[0].cast(), &mut t)?)?;
         }
         if t.foreign {
-            return Err(SiftError::invariant(
-                "the quals of the element the scan decides read the element alone",
-            ));
+            return Err(SiftError::invariant("the quals of the element the scan decides read the element alone"));
         }
         Ok(wh)
     }
@@ -424,8 +351,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
         let qcx = er.execute()?.arg0;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            let lp = &mut *mcxt_alloc(ptr::null_mut(), size_of::<SiftAggLateProbe>(), true)?
-                .cast::<SiftAggLateProbe>();
+            let lp = &mut *mcxt_alloc(ptr::null_mut(), size_of::<SiftAggLateProbe>(), true)?.cast::<SiftAggLateProbe>();
             let rv = recfn_view(rec.cast())?;
             lp.rec = rec.cast();
             let mut sr = requests::TupleExec::default();
@@ -443,21 +369,12 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
             let items_iter = crate::plan::unnest::host::list_ptrs(items.cast());
             let nitems = items_iter.len() as c_int;
             lp.nitems = nitems;
-            lp.item = mcxt_alloc(
-                ptr::null_mut(),
-                (nitems.max(1) as usize) * size_of::<LateItem>(),
-                true,
-            )?
-            .cast();
+            lp.item = mcxt_alloc(ptr::null_mut(), (nitems.max(1) as usize) * size_of::<LateItem>(), true)?.cast();
             let entries = crate::guard::opt_slice_mut(lp.item, nitems as usize);
             for (li, it) in entries.iter_mut().zip(items_iter) {
                 let it_len = list_len(it)?;
 
-                let args = if it_len == 2 {
-                    list_nth(it, 1)?
-                } else {
-                    ptr::null_mut()
-                };
+                let args = if it_len == 2 { list_nth(it, 1)? } else { ptr::null_mut() };
                 let mut qr = requests::TupleExec::default();
                 qr.i32s[0] = 6;
                 qr.arg0 = list_make1(list_first(it)?)?;
@@ -466,12 +383,9 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                 li.raises = it_len == 1;
                 let args_iter = crate::plan::unnest::host::list_ptrs(args);
                 li.nargs = args_iter.len() as c_int;
-                li.args = mcxt_alloc(
-                    ptr::null_mut(),
-                    (li.nargs.max(1) as usize) * size_of::<*mut sift_abi::PgNode>(),
-                    true,
-                )?
-                .cast();
+                li.args =
+                    mcxt_alloc(ptr::null_mut(), (li.nargs.max(1) as usize) * size_of::<*mut sift_abi::PgNode>(), true)?
+                        .cast();
                 let args = crate::guard::opt_slice_mut(li.args, li.nargs as usize);
                 for (slot, arg) in args.iter_mut().zip(args_iter) {
                     let mut ar = requests::TupleExec::default();
@@ -487,11 +401,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
         (res).map(|p| p.cast())
     })
 }
-unsafe fn set_member_slot(
-    lp: &SiftAggLateProbe,
-    econtext: *mut PgExprContext,
-    k: u32,
-) -> Result<(), SiftError> {
+unsafe fn set_member_slot(lp: &SiftAggLateProbe, econtext: *mut PgExprContext, k: u32) -> Result<(), SiftError> {
     unsafe {
         let rv = recfn_view(lp.rec.cast())?;
         let v = i32::from(*rv.r#fn >= SAGG_E_EACH);
@@ -510,10 +420,7 @@ unsafe fn set_member_slot(
         Ok(())
     }
 }
-fn exec_qual(
-    state: *mut sift_abi::PgNode,
-    econtext: *mut PgExprContext,
-) -> Result<bool, SiftError> {
+fn exec_qual(state: *mut sift_abi::PgNode, econtext: *mut PgExprContext) -> Result<bool, SiftError> {
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 8;
     r.arg0 = state;
@@ -558,19 +465,11 @@ pub unsafe extern "C" fn sift_agg_late_keep(
     late_out: *mut *mut *mut c_void,
 ) -> *mut u64 {
     pg_call_ret(ptr::null_mut(), || unsafe {
-        let lp = if lp_ptr.is_null() {
-            None
-        } else {
-            Some(&*lp_ptr.cast::<SiftAggLateProbe>())
-        };
+        let lp = if lp_ptr.is_null() { None } else { Some(&*lp_ptr.cast::<SiftAggLateProbe>()) };
         let has_where = lp.is_some_and(|l| !l.r#where.is_null());
         let late_arr = if !rec.is_null() {
-            mcxt_alloc(
-                ptr::null_mut(),
-                (nel.max(1) as usize) * size_of::<*mut sift_abi::PgNode>(),
-                true,
-            )?
-            .cast::<*mut sift_abi::PgNode>()
+            mcxt_alloc(ptr::null_mut(), (nel.max(1) as usize) * size_of::<*mut sift_abi::PgNode>(), true)?
+                .cast::<*mut sift_abi::PgNode>()
         } else {
             ptr::null_mut()
         };
@@ -580,12 +479,7 @@ pub unsafe extern "C" fn sift_agg_late_keep(
         }
         let mut keep: *mut u64 = ptr::null_mut();
         if (!ee.is_null() || has_where) && nel > 0 {
-            keep = mcxt_alloc(
-                ptr::null_mut(),
-                (nel.div_ceil(64) as usize + 1) * size_of::<u64>(),
-                true,
-            )?
-            .cast();
+            keep = mcxt_alloc(ptr::null_mut(), (nel.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.cast();
             if !ee.is_null() {
                 elem_eval_inner(ee.cast(), ev, 0, nel, ptr::null(), keep)?;
             } else if let Some(l) = lp {

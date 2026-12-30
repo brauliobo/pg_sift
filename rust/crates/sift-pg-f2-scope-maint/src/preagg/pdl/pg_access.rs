@@ -5,8 +5,8 @@ use sift_abi::handles::StringInfoData;
 use sift_abi::{HostRel, HostSnap, PgBitmapset, PgIndexInfo, PgList, PgNode};
 use sift_pg_agg_exec::abi::pg_sys as agg_pg;
 use sift_pg_base::pg::externs::{
-    CacheInvalidateRelcache, LockRelationOid, RelationGetIndexList, find_inheritance_children,
-    get_relname_relid, try_table_open,
+    CacheInvalidateRelcache, LockRelationOid, RelationGetIndexList, find_inheritance_children, get_relname_relid,
+    try_table_open,
 };
 use sift_pg_base::pg::{externs as pge, server as pgs};
 unsafe extern "C" {
@@ -32,20 +32,12 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn free_attrmap(map: *mut u8);
-    fn predicate_implied_by(
-        predicate_list: *mut PgList,
-        clause_list: *mut PgList,
-        weak: bool,
-    ) -> bool;
+    fn predicate_implied_by(predicate_list: *mut PgList, clause_list: *mut PgList, weak: bool) -> bool;
     fn appendStringInfoString(str: *mut sift_abi::handles::StringInfoData, s: *const c_char);
     fn sift_subxact_rethrow(e: *mut sift_abi::PgErrorData);
     fn plan_create_index_workers(table_oid: u32, index_oid: u32) -> c_int;
     fn sift_xact_touch();
-    fn SplitIdentifierString(
-        rawstring: *mut c_char,
-        separator: c_char,
-        namelist: *mut *mut PgList,
-    ) -> bool;
+    fn SplitIdentifierString(rawstring: *mut c_char, separator: c_char, namelist: *mut *mut PgList) -> bool;
     fn build_attrmap_by_name(
         indesc: *mut sift_abi::PgTupleDesc,
         outdesc: *mut sift_abi::PgTupleDesc,
@@ -54,15 +46,7 @@ unsafe extern "C" {
 }
 pg_try_fn!(sift_pdl_pg_build_reloptions(p1: *const u8, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64) -> *mut u8 => build_reloptions(u0 as usize, u1 != 0, u2 as u32, u3 as c_int, p1, u4 as c_int));
 leaf!(sift_pdl_pg_add_reloption_kind() -> (out_u0: u64));
-leaf!(
-    sift_pdl_pg_ereport(
-        i1: i64,
-        p0: *const c_char,
-        p1: *const c_char,
-        p2: *const c_char,
-        u0: u64,
-    ) -> ()
-);
+leaf!(sift_pdl_pg_ereport(i1: i64, p0: *const c_char, p1: *const c_char, p2: *const c_char, u0: u64) -> ());
 leaf!(sift_pdl_pg_corrupt(p0: *mut HostRel, p1: *const c_char) -> ());
 leaf!(sift_pdl_pg_seg_corrupt(p0: *mut HostRel, p1: *const c_char, u0: u64) -> ());
 leaf!(sift_pdl_pg_fail_corrupt(p0: *const c_char) -> ());
@@ -152,17 +136,8 @@ leaf!(sift_pdl_pg_validate(p0: *const c_void, p2: *mut HostRel, p3: *const c_voi
 leaf!(sift_pdl_pg_prepare(p0: *const c_void, p1: *mut HostRel, p2: *mut HostRel, p3: *const c_void, u0: u64) -> (out_p4: *mut c_void));
 leaf!(sift_pdl_pg_base_error(p0: *const c_void, p1: *mut HostRel, p2: *mut HostRel, p3: *const c_void) -> (out_p4: *const c_char));
 leaf!(sift_pdl_pg_covers(p0: *const c_void, p2: *mut HostRel, p3: *const c_void) -> (out_u0: u64));
-leaf!(
-    sift_pdl_pg_prepare_build(
-        p0: *const c_void,
-        p1: *mut HostRel,
-        p2: *mut HostRel,
-        p3: *mut c_void,
-    ) -> ()
-);
-leaf!(
-    sift_pdl_pg_prepare_concurrent_scan(p0: *const c_void, p1: *mut HostRel, p2: *mut c_void) -> ()
-);
+leaf!(sift_pdl_pg_prepare_build(p0: *const c_void, p1: *mut HostRel, p2: *mut HostRel, p3: *mut c_void) -> ());
+leaf!(sift_pdl_pg_prepare_concurrent_scan(p0: *const c_void, p1: *mut HostRel, p2: *mut c_void) -> ());
 pg_try_fn!(sift_pdl_pg_progress_build(p0: *mut HostRel, p1: *mut HostRel, p2: *const c_char) -> () => crate::host::sift_progress_build(p0, p1, p2));
 pg_try_fn!(sift_pdl_pg_progress_build_end() -> () => crate::host::sift_progress_build_end());
 pg_try_fn!(sift_pdl_pg_f2_progress_parts(p0: *mut HostRel, u0: u64, u1: u64) -> () => sift_pg_f2_storage::manifest::prog_vm_rt::sift_f2_progress_parts(p0, u0, u1 as c_int));

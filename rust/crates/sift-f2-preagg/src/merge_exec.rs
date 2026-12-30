@@ -11,11 +11,10 @@ use crate::distinct::{DistinctSet, SketchState, decode_int_distinct};
 use crate::fold::SIFT_PAG_AGG_CAP;
 use crate::merge::merge_cell;
 use crate::wire::{
-    DimKind, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggSketchSpec, SIFT_PAG_NBINS,
-    SIFT_PCUBE_NULL_GROUPS, SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED,
-    SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST,
-    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PDIST_SAT_TOUCHED,
-    SIFT_PDIST_U32_LIST, SIFT_PGRP_DIST_OVERFLOW, SIFT_PREAGG_MAX_DIMS, SketchKind, WireLayout,
+    DimKind, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggSketchSpec, SIFT_PAG_NBINS, SIFT_PCUBE_NULL_GROUPS,
+    SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C,
+    SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW,
+    SIFT_PDIST_SAT_TOUCHED, SIFT_PDIST_U32_LIST, SIFT_PGRP_DIST_OVERFLOW, SIFT_PREAGG_MAX_DIMS, SketchKind, WireLayout,
     corrupt, key_cmp,
 };
 
@@ -66,14 +65,7 @@ pub struct MergeGroupsState {
 
 impl MergeGroupsState {
     pub fn new(cd: PreaggCubeDesc, sketches: Vec<PreaggSketchSpec>, packed: bool) -> Self {
-        Self {
-            cd,
-            sketches,
-            packed,
-            groups: Vec::new(),
-            index: HashMap::new(),
-            approx_bytes: 0,
-        }
+        Self { cd, sketches, packed, groups: Vec::new(), index: HashMap::new(), approx_bytes: 0 }
     }
 
     pub fn reset(&mut self) {
@@ -131,10 +123,7 @@ impl MergeGroupsState {
             }
             cell.hdr.keys = key;
 
-            let gkey = MergeGroupKey {
-                null_mask: cell.hdr.dim_null_mask,
-                keys: key,
-            };
+            let gkey = MergeGroupKey { null_mask: cell.hdr.dim_null_mask, keys: key };
             let gid = if let Some(&existing) = self.index.get(&gkey) {
                 if !merge_cell(&self.cd, &mut self.groups[existing].cell, &cell) {
                     return Ok(false);
@@ -151,9 +140,7 @@ impl MergeGroupsState {
                     sketches: vec![SketchState::Empty; nsk],
                 });
                 self.index.insert(gkey, id);
-                self.approx_bytes = self
-                    .approx_bytes
-                    .saturating_add((cell_size + 96 + nd * 32 + nsk * 32) as u64);
+                self.approx_bytes = self.approx_bytes.saturating_add((cell_size + 96 + nd * 32 + nsk * 32) as u64);
                 if self.approx_bytes > SIFT_PAG_AGG_CAP {
                     return Ok(false);
                 }
@@ -189,11 +176,7 @@ impl MergeGroupsState {
             }
 
             for d in 0..nd {
-                let d_idx = if self.cd.bin_meas != 0 {
-                    d / (SIFT_PAG_NBINS + 1)
-                } else {
-                    d
-                };
+                let d_idx = if self.cd.bin_meas != 0 { d / (SIFT_PAG_NBINS + 1) } else { d };
                 let leaf = self.cd.dist_leaf[d_idx];
                 let dref = cell.dists[d];
                 let set = &mut grp.dists[d];
@@ -239,19 +222,13 @@ impl MergeGroupsState {
                     sref.off = sref.off.wrapping_add(dist_base);
                 }
                 grp.cell.sketches[s] = sref;
-                if existing_dist_len + local_dist.len() as u64 + existing_cells_len + groups_bytes
-                    > SIFT_PAG_AGG_CAP
-                {
+                if existing_dist_len + local_dist.len() as u64 + existing_cells_len + groups_bytes > SIFT_PAG_AGG_CAP {
                     return None;
                 }
             }
             grp.cell.hdr.flags &= !SIFT_PGRP_DIST_OVERFLOW;
             for d in 0..nd {
-                let d_idx = if self.cd.bin_meas != 0 {
-                    d / (SIFT_PAG_NBINS + 1)
-                } else {
-                    d
-                };
+                let d_idx = if self.cd.bin_meas != 0 { d / (SIFT_PAG_NBINS + 1) } else { d };
                 let leaf = self.cd.dist_leaf[d_idx];
                 let mut dref = grp.dists[d].write_to(&mut local_dist, dict_len(leaf));
                 if dref.mode == SIFT_PDIST_OVERFLOW {
@@ -261,9 +238,7 @@ impl MergeGroupsState {
                     dref.off = dref.off.wrapping_add(dist_base);
                 }
                 grp.cell.dists[d] = dref;
-                if existing_dist_len + local_dist.len() as u64 + existing_cells_len + groups_bytes
-                    > SIFT_PAG_AGG_CAP
-                {
+                if existing_dist_len + local_dist.len() as u64 + existing_cells_len + groups_bytes > SIFT_PAG_AGG_CAP {
                     return None;
                 }
             }
@@ -282,8 +257,7 @@ impl MergeGroupsState {
         }
         let ng = self.groups.len() as u32;
         for grp in &self.groups {
-            grp.cell
-                .encode_aos_into(&self.cd, WireLayout::Compact, cells_dst);
+            grp.cell.encode_aos_into(&self.cd, WireLayout::Compact, cells_dst);
         }
         dist_dst.extend_from_slice(&local_dist);
         self.reset();
@@ -310,10 +284,7 @@ fn merge_one_distinct(
         return Ok(true);
     }
     let is_int = is_int_dist_mode(mode);
-    if (!is_int
-        && mode != SIFT_PDIST_DICT_BM
-        && mode != SIFT_PDIST_U32_LIST
-        && mode != SIFT_PDIST_INLINE_U32)
+    if (!is_int && mode != SIFT_PDIST_DICT_BM && mode != SIFT_PDIST_U32_LIST && mode != SIFT_PDIST_INLINE_U32)
         || dict_len.is_none() != is_int
         || (dref.len == 0 && !is_inline_dist_mode(mode))
         || (mode == SIFT_PDIST_U32_LIST && !dref.len.is_multiple_of(4))
@@ -324,14 +295,10 @@ fn merge_one_distinct(
         set.add_dict_code(remap(leaf, dref.off), dict_len.unwrap_or(0));
         return Ok(true);
     }
-    let bytes = if dref.len > 0 {
-        read_dist(dref)?
-    } else {
-        Vec::new()
-    };
+    let bytes = if dref.len > 0 { read_dist(dref)? } else { Vec::new() };
     if is_int {
-        let pairs = decode_int_distinct(&dref, &bytes)
-            .map_err(|_| corrupt("Invalid packed set of distinct values."))?;
+        let pairs =
+            decode_int_distinct(&dref, &bytes).map_err(|_| corrupt("Invalid packed set of distinct values."))?;
         for (val, mult) in pairs {
             if mult != 0 {
                 set.add_i64(val, mult);

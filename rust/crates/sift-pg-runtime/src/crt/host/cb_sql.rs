@@ -1,9 +1,9 @@
 use super::pg;
 use super::pg_syms::{
-    ExecStartHook, ObjectAccessHook, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
-    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT,
-    XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, sift_db_has_extension,
-    sift_r3_before_hooks, sift_r3_sift_hooks, standard_ExecutorFinish, standard_ExecutorStart,
+    ExecStartHook, ObjectAccessHook, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT,
+    XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
+    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, sift_db_has_extension, sift_r3_before_hooks, sift_r3_sift_hooks,
+    standard_ExecutorFinish, standard_ExecutorStart,
 };
 use super::{io_stream, memory_transactions};
 #[cfg(feature = "testing")]
@@ -27,9 +27,7 @@ struct CWorkerExtra {
     slot: c_int,
     claim: u64,
 }
-pub(crate) unsafe extern "C" fn sift_crt_start_worker(
-    p0: *const c_void,
-) -> crate::crt::worker::CWorkerMainFn {
+pub(crate) unsafe extern "C" fn sift_crt_start_worker(p0: *const c_void) -> crate::crt::worker::CWorkerMainFn {
     let ex = unsafe { &*p0.cast::<CWorkerExtra>() };
     let f = crate::crt::worker::sift_rs_r3_worker_get_main(ex.kind);
     crate::crt::worker::sift_rs_r3_worker_started(ex.slot, ex.claim, ex.kind);
@@ -62,12 +60,7 @@ pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
     is_derived: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        super::write_res(
-            err,
-            crate::crt::host::leaf::op::rescan_one_body(relid, is_derived),
-        )
-    }
+    unsafe { super::write_res(err, crate::crt::host::leaf::op::rescan_one_body(relid, is_derived)) }
 }
 pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     candidate: *mut c_void,
@@ -77,11 +70,7 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
 ) -> SiftStatus {
     unsafe {
         *emit = false;
-        super::write_out_res(
-            emit,
-            err,
-            crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), row.cast()),
-        )
+        super::write_out_res(emit, err, crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), row.cast()))
     }
 }
 #[inline]
@@ -117,12 +106,9 @@ sql_entry!(sift_resource_bounds_entry, |fc, _d, _n, err| unsafe {
 sql_entry!(sift_progress_rows_entry, |fc, _d, _n, err| unsafe {
     super::write_res(err, prog_sql_emit::sift_crt_progress_rows(fc.cast()))
 });
-sql_entry!(
-    sift_scope_refresh_as_owner_entry,
-    |fc, _d, _n, err| unsafe {
-        super::write_res(err, misc::sift_crt_scope_refresh_as_owner(fc.cast()))
-    }
-);
+sql_entry!(sift_scope_refresh_as_owner_entry, |fc, _d, _n, err| unsafe {
+    super::write_res(err, misc::sift_crt_scope_refresh_as_owner(fc.cast()))
+});
 sql_entry!(sift_in_follow_refresh_entry, |_fc, d, _n, _err| {
     *d = usize::from(misc::sift_crt_in_follow_refresh());
     SiftStatus::Ok
@@ -130,12 +116,7 @@ sql_entry!(sift_in_follow_refresh_entry, |_fc, d, _n, _err| {
 sql_entry!(sift_check_raise_entry, |fc, _d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0) as u32;
     let heapall = pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) != 0;
-    crate::crt::errctx_extlock::sift_rs_r3_check_relation(
-        ptr::null_mut(),
-        relid,
-        heapall,
-        &mut *err,
-    )
+    crate::crt::errctx_extlock::sift_rs_r3_check_relation(ptr::null_mut(), relid, heapall, &mut *err)
 });
 sql_entry!(sift_check_one_entry, |fc, _d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0) as u32;
@@ -147,11 +128,7 @@ sql_entry!(sift_check_one_entry, |fc, _d, _n, err| unsafe {
 sql_entry!(sift_test_progress_frames_entry, |fc, d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0) as u32;
     let count = pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) as i32;
-    super::write_out_res(
-        d,
-        err,
-        prog_sql_emit::sift_crt_test_progress_frames(relid, count).map(usize::from),
-    )
+    super::write_out_res(d, err, prog_sql_emit::sift_crt_test_progress_frames(relid, count).map(usize::from))
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_limits_entry, |fc, _d, _n, err| unsafe {
@@ -165,32 +142,16 @@ sql_entry!(sift_test_xact_dispatches_entry, |_fc, d, _n, _err| {
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_plan_work_entry, |_fc, d, _n, err| unsafe {
     let w = super::pg_syms::sift_r3_last_work;
-    let s = std::format!(
-        "{},{},{},{},{},{}\0",
-        w.joins,
-        w.specs,
-        w.legs,
-        w.btrees,
-        w.lateral_copies,
-        w.plan_passes
-    );
+    let s = std::format!("{},{},{},{},{},{}\0", w.joins, w.specs, w.legs, w.btrees, w.lateral_copies, w.plan_passes);
     super::write_out_res(d, err, pg::sift_crt_pg_cstring_text(s.as_ptr().cast()))
 });
 sql_entry!(sift_may_inspect_sql_entry, |fc, d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    super::write_out_res(
-        d,
-        err,
-        sql_inspect::sift_crt_may_inspect_sql(isnull, relid, false).map(usize::from),
-    )
+    super::write_out_res(d, err, sql_inspect::sift_crt_may_inspect_sql(isnull, relid, false).map(usize::from))
 });
 sql_entry!(sift_may_inspect_outer_entry, |fc, d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    super::write_out_res(
-        d,
-        err,
-        sql_inspect::sift_crt_may_inspect_sql(isnull, relid, true).map(usize::from),
-    )
+    super::write_out_res(d, err, sql_inspect::sift_crt_may_inspect_sql(isnull, relid, true).map(usize::from))
 });
 sql_entry!(sift_require_owner_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
@@ -257,11 +218,7 @@ sql_entry!(sift_tokenize_entry, |fc, _d, _n, err| unsafe {
     super::write_res(err, sql_inspect::sift_crt_tokenize(fc.cast()))
 });
 sql_entry!(sift_index_format_entry, |fc, d, _n, err| unsafe {
-    super::write_out_res(
-        d,
-        err,
-        sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast())),
-    )
+    super::write_out_res(d, err, sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast())))
 });
 sql_entry!(sift_parts_entry, |fc, _d, _n, err| unsafe {
     super::write_res(err, sql::sift_crt_parts(fc.cast(), fc_relid(fc.cast())))
@@ -293,23 +250,15 @@ sql_entry!(sift_derived_lag_entry, |fc, d, n, err| unsafe {
         }),
     )
 });
-sql_entry!(
-    sift_table_options_unapplied_entry,
-    |fc, d, _n, err| unsafe {
-        super::write_out_res(
-            d,
-            err,
-            crate::csys::sql_status::sift_rs_table_options_unapplied(fc_relid(fc.cast()))
-                .map(usize::from),
-        )
-    }
-);
-sql_entry!(sift_l0_backlog_due_entry, |fc, d, _n, err| unsafe {
+sql_entry!(sift_table_options_unapplied_entry, |fc, d, _n, err| unsafe {
     super::write_out_res(
         d,
         err,
-        crate::csys::sql_status::sift_rs_l0_backlog_due(fc_relid(fc.cast())).map(usize::from),
+        crate::csys::sql_status::sift_rs_table_options_unapplied(fc_relid(fc.cast())).map(usize::from),
     )
+});
+sql_entry!(sift_l0_backlog_due_entry, |fc, d, _n, err| unsafe {
+    super::write_out_res(d, err, crate::csys::sql_status::sift_rs_l0_backlog_due(fc_relid(fc.cast())).map(usize::from))
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_f2_epoch_leave_entry, |fc, _d, _n, err| unsafe {
@@ -325,13 +274,7 @@ sql_entry!(sift_test_par_pool_idle_entry, |_fc, d, _n, _err| {
     SiftStatus::Ok
 });
 pub(crate) unsafe extern "C" fn cache_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(
-        ev,
-        XACT_EVENT_COMMIT
-            | XACT_EVENT_ABORT
-            | XACT_EVENT_PARALLEL_COMMIT
-            | XACT_EVENT_PARALLEL_ABORT
-    ) {
+    if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT) {
         unsafe {
             pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_xact_end(eb));
         }
@@ -342,65 +285,31 @@ pub(crate) fn cache_reclaim_cb() {
         pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_reclaim_for_admit(eb));
     }
 }
-pub(crate) unsafe extern "C" fn cache_assign_cb(
-    newval: c_int,
-    extra: *mut sift_abi::handles::GucExtra,
-) {
+pub(crate) unsafe extern "C" fn cache_assign_cb(newval: c_int, extra: *mut sift_abi::handles::GucExtra) {
     unsafe {
         let explicit = !extra.is_null() && *extra.cast::<bool>();
-        pg_global::call(|eb| {
-            crate::crt::cachebudget_evict::sift_rs_r3_cache_assign(newval, explicit, eb)
-        });
+        pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_assign(newval, explicit, eb));
     }
 }
 pub(crate) unsafe extern "C" fn prog_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::progress::sift_rs_r3_progress_exit();
 }
 pub(crate) unsafe extern "C" fn prog_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(
-        ev,
-        XACT_EVENT_COMMIT
-            | XACT_EVENT_ABORT
-            | XACT_EVENT_PARALLEL_COMMIT
-            | XACT_EVENT_PARALLEL_ABORT
-    ) {
-        crate::crt::progress::sift_rs_r3_progress_xact_end(matches!(
-            ev,
-            XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT
-        ));
+    if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT) {
+        crate::crt::progress::sift_rs_r3_progress_xact_end(matches!(ev, XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT));
     }
 }
-pub(crate) unsafe extern "C" fn prog_subxact_cb(
-    ev: c_int,
-    sub: u32,
-    parent: u32,
-    _arg: *mut c_void,
-) {
+pub(crate) unsafe extern "C" fn prog_subxact_cb(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
-        crate::crt::progress::sift_rs_r3_progress_subxact(
-            ev == SUBXACT_EVENT_ABORT_SUB,
-            sub,
-            parent,
-        );
+        crate::crt::progress::sift_rs_r3_progress_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
     }
 }
 pub(crate) unsafe extern "C" fn hor_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(
-        ev,
-        XACT_EVENT_COMMIT
-            | XACT_EVENT_ABORT
-            | XACT_EVENT_PARALLEL_COMMIT
-            | XACT_EVENT_PARALLEL_ABORT
-    ) {
+    if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT) {
         crate::crt::horizon::sift_rs_r3_horizon_xact_end();
     }
 }
-pub(crate) unsafe extern "C" fn hor_subxact_cb(
-    ev: c_int,
-    sub: u32,
-    parent: u32,
-    _arg: *mut c_void,
-) {
+pub(crate) unsafe extern "C" fn hor_subxact_cb(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
         crate::crt::horizon::sift_rs_r3_horizon_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
     }
@@ -432,20 +341,11 @@ pub(crate) unsafe extern "C" fn par_members_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::parbuild::sift_rs_r3_par_members_exit();
 }
 pub(crate) unsafe extern "C" fn shm_budget_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(
-        ev,
-        XACT_EVENT_COMMIT
-            | XACT_EVENT_ABORT
-            | XACT_EVENT_PARALLEL_COMMIT
-            | XACT_EVENT_PARALLEL_ABORT
-    ) {
+    if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT) {
         shm_budget::sift_crt_shm_budget_xact_end();
     }
 }
-pub(crate) unsafe extern "C" fn shm_max_mem_assign_cb(
-    newval: c_int,
-    _extra: *mut sift_abi::handles::GucExtra,
-) {
+pub(crate) unsafe extern "C" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mut sift_abi::handles::GucExtra) {
     shm_budget::sift_crt_shm_max_mem_assign(newval);
 }
 pub(crate) unsafe extern "C" fn comb_lead_exit_cb(_code: c_int, _arg: usize) {
@@ -469,10 +369,7 @@ pub(crate) unsafe extern "C" fn census_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::memcensus_limits::sift_rs_r3_census_at_exit(has_top);
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn limits_assign_cb(
-    _newval: *const c_char,
-    extra: *mut sift_abi::handles::GucExtra,
-) {
+pub(crate) unsafe extern "C" fn limits_assign_cb(_newval: *const c_char, extra: *mut sift_abi::handles::GucExtra) {
     unsafe {
         let defs = pg::sift_crt_pg_defaults();
         let eff = pg::sift_crt_pg_effective();
@@ -510,11 +407,7 @@ pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut PgExplainStat
 pub(crate) unsafe extern "C" fn entry_start(qd: *mut sift_abi::handles::QueryDesc, ef: c_int) {
     unsafe {
         let enabled = sift_db_has_extension();
-        let fp = if enabled {
-            sift_r3_sift_hooks.start
-        } else {
-            sift_r3_before_hooks.start
-        };
+        let fp = if enabled { sift_r3_sift_hooks.start } else { sift_r3_before_hooks.start };
         if let Some(f) = fp {
             f(qd.cast(), ef);
         } else {
@@ -527,11 +420,7 @@ pub(crate) unsafe extern "C" fn entry_start(qd: *mut sift_abi::handles::QueryDes
 }
 pub(crate) unsafe extern "C" fn entry_finish(qd: *mut sift_abi::handles::QueryDesc) {
     unsafe {
-        let fp = if sift_db_has_extension() {
-            sift_r3_sift_hooks.finish
-        } else {
-            sift_r3_before_hooks.finish
-        };
+        let fp = if sift_db_has_extension() { sift_r3_sift_hooks.finish } else { sift_r3_before_hooks.finish };
         if let Some(f) = fp {
             f(qd.cast());
         } else {

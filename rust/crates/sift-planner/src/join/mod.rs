@@ -12,16 +12,14 @@ pub mod shape_cost;
 pub mod shape_plan;
 pub mod shared_dim;
 use sift_cost::{
-    CostInputs, SIFT_OPEN_OPS, STAR_MAX_DIMS, StarColClass, StarDimCostInput, StarJoinMode,
-    StarShape, choose_workers, cold_share, lookup_keys_guess, star_dense_est, star_pass_cost,
-    star_table_est,
+    CostInputs, SIFT_OPEN_OPS, STAR_MAX_DIMS, StarColClass, StarDimCostInput, StarJoinMode, StarShape, choose_workers,
+    cold_share, lookup_keys_guess, star_dense_est, star_pass_cost, star_table_est,
 };
 use sift_plan_ir::{
-    AsofCmp, AsofJoinDecision, AsofShape, CmpOp, CustomPathSpec, ExprId, ExprKind, ExprProps,
-    GraceJoinDecision, JoinAggPathDecision, JoinShape, JoinType, PathCost, PlanAction,
-    PlanDecision, QualId, QueryFlags, QueryIr, RefusalRecord, RefusalSlug, RelId, RteKind,
-    StarDimPlan, StoreCatalogSnapshot, check_asof_shape, check_join_shape, expr_has_prop, pg_oid,
-    shape_build_bytes, strip_relabel,
+    AsofCmp, AsofJoinDecision, AsofShape, CmpOp, CustomPathSpec, ExprId, ExprKind, ExprProps, GraceJoinDecision,
+    JoinAggPathDecision, JoinShape, JoinType, PathCost, PlanAction, PlanDecision, QualId, QueryFlags, QueryIr,
+    RefusalRecord, RefusalSlug, RelId, RteKind, StarDimPlan, StoreCatalogSnapshot, check_asof_shape, check_join_shape,
+    expr_has_prop, pg_oid, shape_build_bytes, strip_relabel,
 };
 
 use crate::PlannerConfig;
@@ -53,22 +51,13 @@ pub(crate) fn plan_star_join_agg(
     };
 
     // Skip if any relation is a lateral unnest (handled by `unnest.rs`).
-    if ir
-        .rels
-        .iter()
-        .any(|r| r.rte_kind == RteKind::Function && !r.lateral_relids.is_empty())
-    {
+    if ir.rels.iter().any(|r| r.rte_kind == RteKind::Function && !r.lateral_relids.is_empty()) {
         return;
     }
 
     // Collect candidate dimension relations.
-    let dim_rels: Vec<(RelId, &sift_plan_ir::RelIr)> = ir
-        .rels
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i as u32 != fact_id.0)
-        .map(|(i, r)| (RelId(i as u32), r))
-        .collect();
+    let dim_rels: Vec<(RelId, &sift_plan_ir::RelIr)> =
+        ir.rels.iter().enumerate().filter(|(i, _)| *i as u32 != fact_id.0).map(|(i, r)| (RelId(i as u32), r)).collect();
     if dim_rels.is_empty() {
         return;
     }
@@ -77,10 +66,7 @@ pub(crate) fn plan_star_join_agg(
             RefusalRecord::new(
                 "join",
                 RefusalSlug::Join,
-                format!(
-                    "query joins {} dimensions, exceeding max {STAR_MAX_DIMS}",
-                    dim_rels.len()
-                ),
+                format!("query joins {} dimensions, exceeding max {STAR_MAX_DIMS}", dim_rels.len()),
             )
             .with_rows(fact.pg_rows),
         );
@@ -99,8 +85,7 @@ pub(crate) fn plan_star_join_agg(
         return;
     }
 
-    let budget_per_dim =
-        (ir.cost_params.hash_memory_limit() / (dim_rels.len().max(1) as f64)).max(65_536.0) as u64;
+    let budget_per_dim = (ir.cost_params.hash_memory_limit() / (dim_rels.len().max(1) as f64)).max(65_536.0) as u64;
 
     let mut dim_plans = Vec::with_capacity(dim_rels.len());
     let mut dim_cost_inputs = Vec::with_capacity(dim_rels.len());
@@ -109,18 +94,12 @@ pub(crate) fn plan_star_join_agg(
 
     for &(dim_id, dim) in &dim_rels {
         let join_type = join_type_for_dim(ir, dim.rti);
-        if matches!(
-            join_type,
-            JoinType::Full | JoinType::Right | JoinType::Other
-        ) {
+        if matches!(join_type, JoinType::Full | JoinType::Right | JoinType::Other) {
             trace.record(
                 RefusalRecord::new(
                     "join",
                     RefusalSlug::Join,
-                    format!(
-                        "unsupported join type {join_type:?} for star dimension '{}'",
-                        dim.name
-                    ),
+                    format!("unsupported join type {join_type:?} for star dimension '{}'", dim.name),
                 )
                 .with_rows(fact.pg_rows),
             );
@@ -146,21 +125,13 @@ pub(crate) fn plan_star_join_agg(
         let non_fanout = dim.has_unique_key(&dim_keys)
             || matches!(join_type, JoinType::Semi | JoinType::Anti)
             || fact.fk_constraints.iter().any(|fk| {
-                fk.enforced
-                    && fk.ref_rel_oid == dim.rel_oid
-                    && fk.fk_attnums == fact_keys
-                    && fk.ref_attnums == dim_keys
+                fk.enforced && fk.ref_rel_oid == dim.rel_oid && fk.fk_attnums == fact_keys && fk.ref_attnums == dim_keys
             });
 
         // Key pushdown share when joining on fact's leading sort column.
         if fact_keys.contains(&store.schema.lead_att) && store.schema.lead_att > 0 {
             let lead_stat = fact.col_stat(store.schema.lead_att);
-            let guess = lookup_keys_guess(
-                lead_stat,
-                dim.pg_rows,
-                dim.rte_kind == RteKind::Relation,
-                None,
-            );
+            let guess = lookup_keys_guess(lead_stat, dim.pg_rows, dim.rte_kind == RteKind::Relation, None);
             let est_keys = (dim.pg_rows.max(1.0) * guess).max(1.0);
             let ndv = lead_stat.map_or(fact.pg_tuples.max(1.0), |s| s.ndistinct.max(1.0));
             key_share = key_share.min((est_keys / ndv).clamp(0.001, 1.0));
@@ -170,29 +141,17 @@ pub(crate) fn plan_star_join_agg(
         let key_classes: Vec<StarColClass> = dim_keys
             .iter()
             .map(|&a| {
-                let is_int = fact
-                    .col_stat(a)
-                    .is_some_and(|s| s.hist_min.is_some() && s.hist_max.is_some())
-                    || store
-                        .schema
-                        .att(a)
-                        .is_some_and(|sa| pg_oid::is_int_leaf_type(sa.typid));
-                if is_int {
-                    StarColClass::Int
-                } else {
-                    StarColClass::Str
-                }
+                let is_int = fact.col_stat(a).is_some_and(|s| s.hist_min.is_some() && s.hist_max.is_some())
+                    || store.schema.att(a).is_some_and(|sa| pg_oid::is_int_leaf_type(sa.typid));
+                if is_int { StarColClass::Int } else { StarColClass::Str }
             })
             .collect();
 
         let span = if dim_keys.len() == 1 {
-            dim.col_stat(dim_keys[0])
-                .and_then(|s| match (s.hist_min, s.hist_max) {
-                    (Some(lo), Some(hi)) if hi >= lo => {
-                        Some(((hi as f64) - (lo as f64) + 1.0).max(1.0))
-                    }
-                    _ => None,
-                })
+            dim.col_stat(dim_keys[0]).and_then(|s| match (s.hist_min, s.hist_max) {
+                (Some(lo), Some(hi)) if hi >= lo => Some(((hi as f64) - (lo as f64) + 1.0).max(1.0)),
+                _ => None,
+            })
         } else {
             None
         };
@@ -262,19 +221,10 @@ pub(crate) fn plan_star_join_agg(
         false,
         false,
         open,
-        if store.caps.supports_parallel {
-            ir.cost_params.max_parallel_workers_per_gather
-        } else {
-            0
-        },
+        if store.caps.supports_parallel { ir.cost_params.max_parallel_workers_per_gather } else { 0 },
     );
 
-    let Some(pass_res) = star_pass_cost(
-        &dim_cost_inputs,
-        fact.pg_rows,
-        fact_choice.total,
-        &ir.cost_params,
-    ) else {
+    let Some(pass_res) = star_pass_cost(&dim_cost_inputs, fact.pg_rows, fact_choice.total, &ir.cost_params) else {
         trace.record(
             RefusalRecord::new(
                 "join",
@@ -287,49 +237,32 @@ pub(crate) fn plan_star_join_agg(
     };
 
     let dim_children_cost: f64 = dim_cost_inputs.iter().map(|d| d.child_cost).sum();
-    let total = fact_choice.total
-        + dim_children_cost
-        + pass_res.extra_cost
-        + pass_res.load_cost
-        + pass_res.probe_cost;
+    let total = fact_choice.total + dim_children_cost + pass_res.extra_cost + pass_res.load_cost + pass_res.probe_cost;
     let startup = fact_choice.startup + dim_children_cost + pass_res.load_cost;
 
-    if !check_cost_against_normal(
-        ir,
-        cfg,
-        total,
-        fact.pg_rows,
-        "join",
-        "normal join plan cheaper",
-        trace,
-    ) {
+    if !check_cost_against_normal(ir, cfg, total, fact.pg_rows, "join", "normal join plan cheaper", trace) {
         return;
     }
 
     let (group_keys, agg_exprs) = collect_group_and_agg_exprs(ir);
 
     trace.mark_used("join");
-    decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::JoinStarAgg(
-        JoinAggPathDecision {
-            fact_rel: fact_id,
-            index_id,
-            dims: dim_plans,
-            residual_pair_quals,
-            group_keys,
-            agg_exprs,
-            pushed_key_share: key_share,
-            workers: fact_choice.workers,
-            est_groups,
-            cost: PathCost::new(startup, total),
-        },
-    )));
+    decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::JoinStarAgg(JoinAggPathDecision {
+        fact_rel: fact_id,
+        index_id,
+        dims: dim_plans,
+        residual_pair_quals,
+        group_keys,
+        agg_exprs,
+        pushed_key_share: key_share,
+        workers: fact_choice.workers,
+        est_groups,
+        cost: PathCost::new(startup, total),
+    })));
 }
 
 /// Checks raising-evaluation-order preservation for join expressions (`raise_order.c`).
-pub(crate) fn check_join_raise_order(
-    ir: &QueryIr,
-    fact_rti: u32,
-) -> Result<(), Box<RefusalRecord>> {
+pub(crate) fn check_join_raise_order(ir: &QueryIr, fact_rti: u32) -> Result<(), Box<RefusalRecord>> {
     let mut has_non_raising_join_filter = false;
     for q in &ir.quals {
         if !q.is_join_clause {
@@ -353,16 +286,12 @@ pub(crate) fn check_join_raise_order(
 }
 
 /// Plans a lateral ASOF join (`fact LEFT|INNER JOIN LATERAL (SELECT .. LIMIT 1) ON true`).
-pub(crate) fn plan_asof_join(
-    ir: &QueryIr,
-    decision: &mut PlanDecision,
-    trace: &mut sift_plan_ir::RefusalTrace,
-) {
-    let Some((dim_idx, dim)) = ir.rels.iter().enumerate().find(|(_, r)| {
-        r.rte_kind == RteKind::Subquery
-            && !r.lateral_relids.is_empty()
-            && r.subquery_limit == Some(1)
-    }) else {
+pub(crate) fn plan_asof_join(ir: &QueryIr, decision: &mut PlanDecision, trace: &mut sift_plan_ir::RefusalTrace) {
+    let Some((dim_idx, dim)) =
+        ir.rels.iter().enumerate().find(|(_, r)| {
+            r.rte_kind == RteKind::Subquery && !r.lateral_relids.is_empty() && r.subquery_limit == Some(1)
+        })
+    else {
         return;
     };
     let Some(fact_rti) = dim.lateral_relids.iter().next() else {
@@ -383,10 +312,7 @@ pub(crate) fn plan_asof_join(
             continue;
         }
         match ir.expr(strip_relabel(&ir.exprs, q.expr)).map(|e| &e.kind) {
-            Some(ExprKind::Op {
-                cmp: Some(CmpOp::Eq),
-                ..
-            }) => nkey_eq += 1,
+            Some(ExprKind::Op { cmp: Some(CmpOp::Eq), .. }) => nkey_eq += 1,
             Some(ExprKind::Op { cmp: Some(c), .. }) => {
                 nts_cmp += 1;
                 ts_cmp = match c {
@@ -427,16 +353,14 @@ pub(crate) fn plan_asof_join(
                 + fact.cheapest_cost.total
                 + dim.cheapest_cost.total;
             trace.mark_used("asof");
-            decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::AsofJoin(
-                AsofJoinDecision {
-                    fact_rel: fact_id,
-                    dim_rel: RelId(dim_idx as u32),
-                    join_type,
-                    spec,
-                    cost: PathCost::new(dim.cheapest_cost.total, cost_val),
-                    rows: fact.pg_rows,
-                },
-            )));
+            decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::AsofJoin(AsofJoinDecision {
+                fact_rel: fact_id,
+                dim_rel: RelId(dim_idx as u32),
+                join_type,
+                spec,
+                cost: PathCost::new(dim.cheapest_cost.total, cost_val),
+                rows: fact.pg_rows,
+            })));
         }
         Err(_) => {
             trace.record(RefusalRecord::new(
@@ -449,20 +373,13 @@ pub(crate) fn plan_asof_join(
 }
 
 /// Plans an out-of-core Grace hash join when the build side exceeds half of hash memory.
-pub(crate) fn plan_grace_join(
-    ir: &QueryIr,
-    decision: &mut PlanDecision,
-    trace: &mut sift_plan_ir::RefusalTrace,
-) {
+pub(crate) fn plan_grace_join(ir: &QueryIr, decision: &mut PlanDecision, trace: &mut sift_plan_ir::RefusalTrace) {
     if ir.rels.len() != 2 {
         return;
     }
     let (r0, r1) = (&ir.rels[0], &ir.rels[1]);
-    let (outer_id, inner_id, outer, inner) = if r0.pg_rows >= r1.pg_rows {
-        (RelId(0), RelId(1), r0, r1)
-    } else {
-        (RelId(1), RelId(0), r1, r0)
-    };
+    let (outer_id, inner_id, outer, inner) =
+        if r0.pg_rows >= r1.pg_rows { (RelId(0), RelId(1), r0, r1) } else { (RelId(1), RelId(0), r1, r0) };
 
     let join_type = join_type_for_dim(ir, inner.rti);
     let mut equi_quals = Vec::new();
@@ -474,11 +391,7 @@ pub(crate) fn plan_grace_join(
             continue;
         }
         match ir.expr(strip_relabel(&ir.exprs, q.expr)).map(|e| &e.kind) {
-            Some(ExprKind::Op {
-                cmp: Some(CmpOp::Eq),
-                hashable,
-                ..
-            }) => {
+            Some(ExprKind::Op { cmp: Some(CmpOp::Eq), hashable, .. }) => {
                 if *hashable {
                     equi_quals.push(QualId(idx as u32));
                 } else {
@@ -503,66 +416,43 @@ pub(crate) fn plan_grace_join(
     if let Ok(grace_type) = check_join_shape(&shape) {
         let build_bytes = shape_build_bytes(shape.build_rows, shape.build_width);
         let spill_pages = (build_bytes as f64) / 8192.0;
-        let cost_val = outer.cheapest_cost.total
-            + inner.cheapest_cost.total
-            + spill_pages * 2.0 * ir.cost_params.seq_page_cost;
+        let cost_val =
+            outer.cheapest_cost.total + inner.cheapest_cost.total + spill_pages * 2.0 * ir.cost_params.seq_page_cost;
         trace.mark_used("grace");
-        decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::GraceHashJoin(
-            GraceJoinDecision {
-                outer_rel: outer_id,
-                inner_rel: inner_id,
-                join_type: grace_type,
-                equi_quals,
-                residual_quals,
-                build_bytes,
-                cost: PathCost::new(inner.cheapest_cost.total, cost_val),
-                rows: outer.pg_rows.max(1.0),
-            },
-        )));
+        decision.push_action(PlanAction::AddCustomPath(CustomPathSpec::GraceHashJoin(GraceJoinDecision {
+            outer_rel: outer_id,
+            inner_rel: inner_id,
+            join_type: grace_type,
+            equi_quals,
+            residual_quals,
+            build_bytes,
+            cost: PathCost::new(inner.cheapest_cost.total, cost_val),
+            rows: outer.pg_rows.max(1.0),
+        })));
     }
 }
 
 fn join_type_for_dim(ir: &QueryIr, dim_rti: u32) -> JoinType {
-    ir.joins
-        .iter()
-        .find(|j| j.min_righthand.contains(dim_rti))
-        .map_or(JoinType::Inner, |j| j.join_type)
+    ir.joins.iter().find(|j| j.min_righthand.contains(dim_rti)).map_or(JoinType::Inner, |j| j.join_type)
 }
 
-fn extract_join_keys(
-    ir: &QueryIr,
-    fact_rti: u32,
-    dim_rti: u32,
-) -> (Vec<i16>, Vec<i16>, Vec<QualId>) {
+fn extract_join_keys(ir: &QueryIr, fact_rti: u32, dim_rti: u32) -> (Vec<i16>, Vec<i16>, Vec<QualId>) {
     let mut fact_keys = Vec::new();
     let mut dim_keys = Vec::new();
     let mut residual = Vec::new();
 
     for (idx, q) in ir.quals.iter().enumerate() {
-        if !q.is_join_clause
-            || !q.required_relids.contains(fact_rti)
-            || !q.required_relids.contains(dim_rti)
-        {
+        if !q.is_join_clause || !q.required_relids.contains(fact_rti) || !q.required_relids.contains(dim_rti) {
             continue;
         }
         let inner = strip_relabel(&ir.exprs, q.expr);
-        if let Some(ExprKind::Op {
-            cmp: Some(CmpOp::Eq),
-            args,
-            ..
-        }) = ir.expr(inner).map(|e| &e.kind)
+        if let Some(ExprKind::Op { cmp: Some(CmpOp::Eq), args, .. }) = ir.expr(inner).map(|e| &e.kind)
             && args.len() == 2
         {
             let v0 = ir.expr(strip_relabel(&ir.exprs, args[0])).map(|e| &e.kind);
             let v1 = ir.expr(strip_relabel(&ir.exprs, args[1])).map(|e| &e.kind);
-            if let (
-                Some(ExprKind::Var {
-                    rti: r0, attno: a0, ..
-                }),
-                Some(ExprKind::Var {
-                    rti: r1, attno: a1, ..
-                }),
-            ) = (v0, v1)
+            if let (Some(ExprKind::Var { rti: r0, attno: a0, .. }), Some(ExprKind::Var { rti: r1, attno: a1, .. })) =
+                (v0, v1)
             {
                 if *r0 == fact_rti && *r1 == dim_rti {
                     fact_keys.push(*a0);
@@ -597,9 +487,7 @@ pub(crate) fn check_cost_against_normal(
         && total > normal_cost
     {
         trace.record(
-            RefusalRecord::new(pass, RefusalSlug::Cost, msg)
-                .with_rows(fact_rows)
-                .with_costs(total, normal_cost),
+            RefusalRecord::new(pass, RefusalSlug::Cost, msg).with_rows(fact_rows).with_costs(total, normal_cost),
         );
         return false;
     }
@@ -611,12 +499,7 @@ pub(crate) fn collect_group_and_agg_exprs(ir: &QueryIr) -> (Vec<ExprId>, Vec<Exp
     let agg_exprs = ir
         .targets
         .iter()
-        .filter(|t| {
-            matches!(
-                ir.expr(t.expr).map(|e| &e.kind),
-                Some(ExprKind::AggRef { .. })
-            )
-        })
+        .filter(|t| matches!(ir.expr(t.expr).map(|e| &e.kind), Some(ExprKind::AggRef { .. })))
         .map(|t| t.expr)
         .collect();
     (group_keys, agg_exprs)

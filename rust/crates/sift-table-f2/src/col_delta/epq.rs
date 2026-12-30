@@ -33,12 +33,7 @@ pub struct EpqState {
 
 impl Default for EpqState {
     fn default() -> Self {
-        Self {
-            acks: HashMap::new(),
-            scope_keys: HashMap::new(),
-            current_scope: 0,
-            next_scope_id: 1,
-        }
+        Self { acks: HashMap::new(), scope_keys: HashMap::new(), current_scope: 0, next_scope_id: 1 }
     }
 }
 
@@ -95,12 +90,7 @@ impl EpqState {
     pub fn record(&mut self, loc: RelFileLocator, tid: u64, cid: u32, seen: EpqAckLast) -> bool {
         let was_empty = self.acks.is_empty();
         let scope_id = self.current_scope;
-        let key = EpqKey {
-            tid,
-            loc,
-            cid,
-            scope_id,
-        };
+        let key = EpqKey { tid, loc, cid, scope_id };
         let existed = self.acks.insert(key, seen).is_some();
         if scope_id != 0 && !existed {
             self.scope_keys.entry(scope_id).or_default().push(key);
@@ -110,26 +100,14 @@ impl EpqState {
 
     /// Returns true if `(loc, tid, cid)` in the active scope was acknowledged for `last`.
     pub fn matches(&self, loc: RelFileLocator, tid: u64, cid: u32, last: EpqAckLast) -> bool {
-        let key = EpqKey {
-            tid,
-            loc,
-            cid,
-            scope_id: self.current_scope,
-        };
-        self.acks
-            .get(&key)
-            .is_some_and(|a| a.xid == last.xid && a.cid == last.cid)
+        let key = EpqKey { tid, loc, cid, scope_id: self.current_scope };
+        self.acks.get(&key).is_some_and(|a| a.xid == last.xid && a.cid == last.cid)
     }
 
     /// Drops the acknowledgement for `(loc, tid, cid)` in the current or unscoped (`0`) scope.
     pub fn drop_ack(&mut self, loc: RelFileLocator, tid: u64, cid: u32, unscoped: bool) {
         let scope_id = if unscoped { 0 } else { self.current_scope };
-        let key = EpqKey {
-            tid,
-            loc,
-            cid,
-            scope_id,
-        };
+        let key = EpqKey { tid, loc, cid, scope_id };
         self.acks.remove(&key);
     }
 }

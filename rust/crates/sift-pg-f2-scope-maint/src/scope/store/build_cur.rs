@@ -2,37 +2,26 @@ use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::state::{alloc_copy_host, opt_slice};
 use core::cell::RefCell;
 use sift_f2_scope_store::build_scope_alg::{
-    DualExclCand, PartRunSlot, base_bins_match, count_distinct_i64, select_dual_excl_leaf,
-    solve_par_build_budget, sum_part_runs_rows,
+    DualExclCand, PartRunSlot, base_bins_match, count_distinct_i64, select_dual_excl_leaf, solve_par_build_budget,
+    sum_part_runs_rows,
 };
 use sift_f2_scope_store::cur_bridge_alg::{
-    BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, diff_superseded_cow_spans,
-    extents_overlap_range, find_duplicate_hop, propagate_bridge_named, select_pair_btree,
-    snapshot_fields_equal,
+    BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, diff_superseded_cow_spans, extents_overlap_range,
+    find_duplicate_hop, propagate_bridge_named, select_pair_btree, snapshot_fields_equal,
 };
-pub use sift_f2_scope_store::store_build_cur_abi_types::{CCowBlockRef, CDualExclCand, CParBudgetOut, CPartRunSlot, SiftRsF2bBtreeMemoPutArgs, SiftRsF2bFindDupHopArgs};
+pub use sift_f2_scope_store::store_build_cur_abi_types::{
+    CCowBlockRef, CDualExclCand, CParBudgetOut, CPartRunSlot, SiftRsF2bBtreeMemoPutArgs, SiftRsF2bFindDupHopArgs,
+};
 pub(crate) fn sift_rs_f2b_select_dual_excl(cands: &[CDualExclCand]) -> i16 {
-    let cs: Vec<DualExclCand> = cands
-        .iter()
-        .map(|c| DualExclCand {
-            leaf: c.leaf,
-            is_ts: c.is_ts,
-            nrows: c.nrows,
-            nnull: c.nnull,
-        })
-        .collect();
+    let cs: Vec<DualExclCand> =
+        cands.iter().map(|c| DualExclCand { leaf: c.leaf, is_ts: c.is_ts, nrows: c.nrows, nnull: c.nnull }).collect();
     select_dual_excl_leaf(&cs)
 }
 pub(crate) fn sift_rs_f2b_distinct_i64_count(vals: &[i64]) -> u32 {
     count_distinct_i64(vals)
 }
 fn run_slot(s: &CPartRunSlot) -> PartRunSlot {
-    PartRunSlot {
-        slot_idx: s.slot_idx,
-        part_gen: s.part_gen,
-        phys_first: s.phys_first,
-        ng: s.ng,
-    }
+    PartRunSlot { slot_idx: s.slot_idx, part_gen: s.part_gen, phys_first: s.phys_first, ng: s.ng }
 }
 pub(crate) fn sift_rs_f2b_sum_part_runs_rows(
     slots: &[CPartRunSlot],
@@ -103,11 +92,7 @@ pub(crate) unsafe fn sift_rs_f2b_base_bins_match(
         )
     }
 }
-pub(crate) fn sift_rs_f2b_extents_overlap(
-    extents_pairs: &[[u32; 2]],
-    start: u32,
-    nblocks: u32,
-) -> bool {
+pub(crate) fn sift_rs_f2b_extents_overlap(extents_pairs: &[[u32; 2]], start: u32, nblocks: u32) -> bool {
     let pairs: Vec<(u32, u32)> = extents_pairs.iter().map(|p| (p[0], p[1])).collect();
     extents_overlap_range(&pairs, start, nblocks)
 }
@@ -129,12 +114,8 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
         let ols = old_lens;
         let nps = new_ptrs;
         let nls = new_lens;
-        let old_slices: Vec<&[u64]> = (0..nu)
-            .map(|i| opt_slice(ops[i], ols[i] as usize))
-            .collect();
-        let new_slices: Vec<&[u64]> = (0..nu)
-            .map(|i| opt_slice(nps[i], nls[i] as usize))
-            .collect();
+        let old_slices: Vec<&[u64]> = (0..nu).map(|i| opt_slice(ops[i], ols[i] as usize)).collect();
+        let new_slices: Vec<&[u64]> = (0..nu).map(|i| opt_slice(nps[i], nls[i] as usize)).collect();
         let named_s = named;
         propagate_bridge_named(&old_slices, &new_slices, named_s, max_hops as usize);
     }
@@ -176,9 +157,7 @@ pub(crate) unsafe fn sift_rs_f2b_bhold_subxact(
     let rel = BRIDGE_HOLDS.with(|h| h.borrow_mut().on_subxact(is_abort, my_subid, parent_subid));
     let take = rel.len().min(cap as usize);
     if take > 0 {
-        unsafe {
-            sift_pg_base::guard::opt_slice_mut(released_out, take).copy_from_slice(&rel[..take])
-        };
+        unsafe { sift_pg_base::guard::opt_slice_mut(released_out, take).copy_from_slice(&rel[..take]) };
     }
     take as u32
 }
@@ -195,11 +174,7 @@ pub(crate) fn sift_rs_f2b_diff_cow_superseded(
     let pairs: Vec<(u32, u64)> = os.iter().map(|r| (r.header_blk, r.part_gen)).collect();
     let diff: Vec<CCowBlockRef> = diff_superseded_cow_spans(&pairs, nb, invalid_blk)
         .into_iter()
-        .map(|(header_blk, part_gen)| CCowBlockRef {
-            header_blk,
-            pad: 0,
-            part_gen,
-        })
+        .map(|(header_blk, part_gen)| CCowBlockRef { header_blk, pad: 0, part_gen })
         .collect();
     let ptr = alloc_copy_host(&diff)?;
     *out_refs = ptr;
@@ -226,17 +201,12 @@ pub fn sift_rs_f2b_btree_memo_put(
     }: SiftRsF2bBtreeMemoPutArgs,
 ) {
     BTREE_MEMO.with(|m| {
-        m.borrow_mut().replace(
-            slot as usize,
-            (index_oid, rel_oid, member, key),
-            (index_hash, btree_hash, btree_oid),
-        );
+        m.borrow_mut().replace(slot as usize, (index_oid, rel_oid, member, key), (index_hash, btree_hash, btree_oid));
     });
 }
 pub extern "C" fn sift_rs_f2b_btree_memo_inval(hashvalue: u32) {
     BTREE_MEMO.with(|m| {
-        m.borrow_mut()
-            .invalidate(|_, &(ih, bh, _)| hashvalue == 0 || ih == hashvalue || bh == hashvalue);
+        m.borrow_mut().invalidate(|_, &(ih, bh, _)| hashvalue == 0 || ih == hashvalue || bh == hashvalue);
     });
 }
 pub use sift_pg_col::host::types::CPairBtreeCand;
@@ -271,17 +241,7 @@ pub unsafe fn sift_rs_f2b_select_pair_btree(
     }
 }
 pub fn sift_rs_f2b_find_dup_hop(
-    SiftRsF2bFindDupHopArgs {
-        r0,
-        a0,
-        b0,
-        r1,
-        a1,
-        b1,
-        r2,
-        a2,
-        b2,
-    }: SiftRsF2bFindDupHopArgs,
+    SiftRsF2bFindDupHopArgs { r0, a0, b0, r1, a1, b1, r2, a2, b2 }: SiftRsF2bFindDupHopArgs,
 ) -> i32 {
     find_duplicate_hop([(r0, a0, b0), (r1, a1, b1), (r2, a2, b2)]).map_or(-1, |i| i as i32)
 }

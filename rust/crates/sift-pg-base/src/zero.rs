@@ -40,8 +40,7 @@ pub unsafe fn fill_bytes<T>(dst: *mut T, byte: u8, count: usize) {
     // SAFETY: caller guarantees `dst` is writable for `bytes` bytes; using
     // `MaybeUninit<u8>` avoids creating an `&mut [u8]` over uninitialized storage.
     unsafe {
-        crate::guard::opt_slice_mut(dst.cast::<MaybeUninit<u8>>(), bytes)
-            .fill(MaybeUninit::new(byte));
+        crate::guard::opt_slice_mut(dst.cast::<MaybeUninit<u8>>(), bytes).fill(MaybeUninit::new(byte));
     }
 }
 
@@ -57,9 +56,7 @@ macro_rules! from_zeros {
     };
 }
 
-from_zeros!(
-    u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, bool
-);
+from_zeros!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, bool);
 
 // SAFETY: null is a valid raw pointer.
 unsafe impl<T> FromZeros for *const T {}

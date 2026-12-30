@@ -12,8 +12,7 @@ pub const SIFT_SCOPE_DJ_LZ4: u16 = 1u16 << 0;
 pub const SIFT_SCOPE_DJ_ZSTD: u16 = 1u16 << 1;
 /// Out-of-line multi-page delta journal and/or 64-bit `base_nbytes` in `reserved[0]`.
 pub const SIFT_SCOPE_DJ_OUT_OF_LINE: u16 = 1u16 << 2;
-pub const SIFT_SCOPE_DJ_KNOWN_FLAGS: u16 =
-    SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD | SIFT_SCOPE_DJ_OUT_OF_LINE;
+pub const SIFT_SCOPE_DJ_KNOWN_FLAGS: u16 = SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD | SIFT_SCOPE_DJ_OUT_OF_LINE;
 
 /// Maximum inline section size for a single-page delta journal part (`delta_journal.c`).
 pub const SIFT_SCOPE_DJ_INLINE_CAP: usize = SIFT_PAGE_PAYLOAD - 104 - 24 - 64;
@@ -34,11 +33,7 @@ pub const SIFT_SCOPE_DJ_HDR_LEN: usize = 64;
 /// Clamps a scope pool inline byte limit to `SIFT_SCOPE_POOL_MAX_INLINE`.
 #[inline]
 pub const fn scpool_clamp_inline_limit(limit: u64) -> u64 {
-    if limit > SIFT_SCOPE_POOL_MAX_INLINE {
-        SIFT_SCOPE_POOL_MAX_INLINE
-    } else {
-        limit
-    }
+    if limit > SIFT_SCOPE_POOL_MAX_INLINE { SIFT_SCOPE_POOL_MAX_INLINE } else { limit }
 }
 
 /// Maximum journal section size permitted for a base scope of `base_nbytes`:
@@ -50,11 +45,7 @@ pub const fn dj_max_journal_bytes(base_nbytes: u64) -> usize {
     let max_b = SIFT_SCOPE_DJ_MAX_BYTES as u64;
     let inline_cap = SIFT_SCOPE_DJ_INLINE_CAP as u64;
     let capped = if pct15 > max_b { max_b } else { pct15 };
-    if capped < inline_cap {
-        inline_cap as usize
-    } else {
-        capped as usize
-    }
+    if capped < inline_cap { inline_cap as usize } else { capped as usize }
 }
 
 /// Maximum uncompressed raw delta journal byte budget for a base scope of `base_nbytes`:
@@ -64,11 +55,7 @@ pub const fn dj_max_journal_bytes(base_nbytes: u64) -> usize {
 pub const fn dj_max_raw_bytes(base_nbytes: u64) -> u64 {
     let scaled = (dj_max_journal_bytes(base_nbytes) as u64).saturating_mul(8);
     let floor = (SIFT_SCOPE_DJ_INLINE_CAP as u64) * 8;
-    let capped = if scaled > SIFT_SCOPE_DJ_MAX_RAW_BYTES {
-        SIFT_SCOPE_DJ_MAX_RAW_BYTES
-    } else {
-        scaled
-    };
+    let capped = if scaled > SIFT_SCOPE_DJ_MAX_RAW_BYTES { SIFT_SCOPE_DJ_MAX_RAW_BYTES } else { scaled };
     if capped < floor { floor } else { capped }
 }
 
@@ -85,11 +72,7 @@ pub struct BoundedDeltaBuf {
 impl BoundedDeltaBuf {
     #[inline]
     pub fn new(cap: u64) -> Self {
-        Self {
-            buf: Vec::new(),
-            cap,
-            exceeded: false,
-        }
+        Self { buf: Vec::new(), cap, exceeded: false }
     }
 
     #[inline]
@@ -124,11 +107,7 @@ impl BoundedDeltaBuf {
 /// out-of-line headers carry the full 64-bit size in `reserved[0]`.
 #[inline]
 pub const fn dj_effective_base_nbytes(base_nbytes32: u32, reserved0: u64, flags: u16) -> u64 {
-    if (flags & SIFT_SCOPE_DJ_OUT_OF_LINE) != 0 && reserved0 != 0 {
-        reserved0
-    } else {
-        base_nbytes32 as u64
-    }
+    if (flags & SIFT_SCOPE_DJ_OUT_OF_LINE) != 0 && reserved0 != 0 { reserved0 } else { base_nbytes32 as u64 }
 }
 
 /// Returns whether a delta journal requires `SIFT_SCOPE_DJ_OUT_OF_LINE`
@@ -143,9 +122,7 @@ pub const fn dj_needs_out_of_line(sec_len: u64, base_nbytes64: u64) -> bool {
 #[inline]
 pub const fn dj_write_exceeds_budget(sec_len: u64, base_nbytes64: u64) -> bool {
     sec_len > dj_max_journal_bytes(base_nbytes64) as u64
-        || (base_nbytes64 > 0
-            && sec_len > 2048
-            && sec_len.saturating_mul(100) > base_nbytes64.saturating_mul(15))
+        || (base_nbytes64 > 0 && sec_len > 2048 && sec_len.saturating_mul(100) > base_nbytes64.saturating_mul(15))
 }
 
 /// Returns whether an existing delta journal has reached the auto-compaction
@@ -153,8 +130,7 @@ pub const fn dj_write_exceeds_budget(sec_len: u64, base_nbytes64: u64) -> bool {
 #[inline]
 pub const fn dj_should_compact(journal_bytes: u64, base_nbytes64: u64) -> bool {
     journal_bytes >= SIFT_SCOPE_DJ_MAX_BYTES as u64
-        || (base_nbytes64 > 0
-            && journal_bytes.saturating_mul(100) >= base_nbytes64.saturating_mul(15))
+        || (base_nbytes64 > 0 && journal_bytes.saturating_mul(100) >= base_nbytes64.saturating_mul(15))
 }
 
 // ---------------------------------------------------------------------------
@@ -192,10 +168,7 @@ impl ScopeDeltaJournalHeader {
         comp_flag: u16,
         crc32c: u32,
     ) -> Option<Self> {
-        if base_part_gen == 0
-            || raw_len == 0
-            || (comp_flag & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0
-        {
+        if base_part_gen == 0 || raw_len == 0 || (comp_flag & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0 {
             return None;
         }
         let sec_len = (SIFT_SCOPE_DJ_HDR_LEN as u64) + (comp_len as u64);
@@ -203,16 +176,8 @@ impl ScopeDeltaJournalHeader {
             return None;
         }
         let out_of_line = dj_needs_out_of_line(sec_len, base_nbytes64);
-        let flags = if out_of_line {
-            comp_flag | SIFT_SCOPE_DJ_OUT_OF_LINE
-        } else {
-            comp_flag
-        };
-        let base_nbytes32 = if base_nbytes64 > u32::MAX as u64 {
-            u32::MAX
-        } else {
-            base_nbytes64 as u32
-        };
+        let flags = if out_of_line { comp_flag | SIFT_SCOPE_DJ_OUT_OF_LINE } else { comp_flag };
+        let base_nbytes32 = if base_nbytes64 > u32::MAX as u64 { u32::MAX } else { base_nbytes64 as u32 };
         let reserved0 = if out_of_line { base_nbytes64 } else { 0 };
         Some(Self {
             magic: SIFT_SCOPE_DELTA_MAGIC,
@@ -258,8 +223,7 @@ impl ScopeDeltaJournalHeader {
             return None;
         }
         let u16_at = |o: usize| u16::from_le_bytes([bytes[o], bytes[o + 1]]);
-        let u32_at =
-            |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
+        let u32_at = |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
         let u64_at = |o: usize| {
             u64::from_le_bytes([
                 bytes[o],

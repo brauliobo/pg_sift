@@ -38,9 +38,7 @@ impl SiftScopeEntityMonthEntry {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         let Some(b) = bytes.get(..EM_ENTRY_SIZE) else {
-            return Err(SiftError::corrupt_data(
-                "truncated SiftScopeEntityMonthEntry",
-            ));
+            return Err(SiftError::corrupt_data("truncated SiftScopeEntityMonthEntry"));
         };
         let mut c = crate::wire_cur::WireCur::new(b);
         let entity_id = c.get_i64_le();
@@ -51,15 +49,7 @@ impl SiftScopeEntityMonthEntry {
         let day_mask_len = c.get_u8();
         let _pad = c.get_bytes(2);
         let part_slot = le::u32_at(c.get_bytes(4), 0);
-        Ok(Self {
-            entity_id,
-            month_id,
-            cube_len,
-            cube_off,
-            is_excl,
-            day_mask_len,
-            part_slot,
-        })
+        Ok(Self { entity_id, month_id, cube_len, cube_off, is_excl, day_mask_len, part_slot })
     }
 }
 

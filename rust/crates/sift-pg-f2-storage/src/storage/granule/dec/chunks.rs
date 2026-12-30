@@ -81,11 +81,7 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: &mut [u16]) -> u16 {
             let nw = ((chunk as usize) + 63) >> 6;
             words[nw - 1] = 0;
             let copy_bytes = ((chunk as usize) + 7) >> 3;
-            sift_pg_base::guard::copy_opt(
-                bm.add((base >> 3) as usize),
-                words.as_mut_ptr().cast::<u8>(),
-                copy_bytes,
-            );
+            sift_pg_base::guard::copy_opt(bm.add((base >> 3) as usize), words.as_mut_ptr().cast::<u8>(), copy_bytes);
             if (chunk & 63) != 0 {
                 words[nw - 1] &= (1u64 << (chunk & 63)) - 1;
             }
@@ -127,9 +123,7 @@ pub(super) fn chunk_nonnull_rows_impl(
         }
         let vlen = chunk_validity_len_impl(rf, nrows)?;
         if len < vlen {
-            return Err(corrupt_err(
-                "sift: the validity of a chunk is shorter than its rows say",
-            ));
+            return Err(corrupt_err("sift: the validity of a chunk is shorter than its rows say"));
         }
         if (rf.enc & (SIFT_ENC_NULL_SPARSE | SIFT_ENC_NONNULL_SPARSE)) != 0 {
             check_row_list(rf, p.cast::<u8>(), nrows)?;
@@ -147,11 +141,7 @@ pub(super) fn chunk_nonnull_rows_impl(
             for r in 0..nrows {
                 let null_row = if i < nnull {
                     let mut rb = [0u8; 2];
-                    sift_pg_base::guard::copy_opt(
-                        p.cast::<u8>().add(2 + 2 * i as usize),
-                        rb.as_mut_ptr(),
-                        2,
-                    );
+                    sift_pg_base::guard::copy_opt(p.cast::<u8>().add(2 + 2 * i as usize), rb.as_mut_ptr(), 2);
                     i32::from(u16::from_ne_bytes(rb))
                 } else {
                     nrows
@@ -239,10 +229,7 @@ pub(super) fn unsupported_enc(enc: u16) -> SiftError {
 }
 pub(super) fn values_hold(c: &CChunk, k0: i64, k1: i64) -> Result<c_int, SiftError> {
     if k0 < 0 || k1 < k0 || k1 > c.nnonnull as i64 {
-        return Err(corrupt_err(format!(
-            "sift: values [{k0}, {k1}) are read of a chunk that holds {}",
-            c.nnonnull
-        )));
+        return Err(corrupt_err(format!("sift: values [{k0}, {k1}) are read of a chunk that holds {}", c.nnonnull)));
     }
     Ok((k1 - k0) as i32)
 }
@@ -269,11 +256,7 @@ pub(crate) fn cc_blob_open_stack<'a>(
     let raw = unsafe { opt_slice(p.cast::<u8>().add(8), len) };
     let chunk = sift_codec::CcChunk::open(raw, false, &crate::c::CAbiHost)?;
     if chunk.nrows() != nvals {
-        return Err(corrupt_err(format!(
-            "sift: chunk holds {} values, expected {}",
-            chunk.nrows(),
-            nvals
-        )));
+        return Err(corrupt_err(format!("sift: chunk holds {} values, expected {}", chunk.nrows(), nvals)));
     }
     Ok(chunk)
 }
@@ -288,11 +271,7 @@ fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'
         _ => return Ok(None),
     };
     body_holds(c, skip as u64)?;
-    let cc = cc_blob_open_stack(
-        unsafe { c.body.add(skip as usize) },
-        c.body_len - skip,
-        c.nnonnull as u32,
-    )?;
+    let cc = cc_blob_open_stack(unsafe { c.body.add(skip as usize) }, c.body_len - skip, c.nnonnull as u32)?;
     Ok(Some(cc))
 }
 pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut sift_abi::handles::SiftCc, SiftError> {
@@ -306,19 +285,9 @@ pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut sift_abi::handles::S
         _ => return Ok(ptr::null_mut()),
     };
     body_holds(c, skip as u64)?;
-    cc_blob_open_impl(
-        unsafe { c.body.add(skip as usize) },
-        c.body_len - skip,
-        c.nnonnull as u32,
-        None,
-    )
+    cc_blob_open_impl(unsafe { c.body.add(skip as usize) }, c.body_len - skip, c.nnonnull as u32, None)
 }
-pub(crate) fn chunk_ints_impl(
-    c: &CChunk,
-    k0: c_int,
-    k1: c_int,
-    out: *mut i64,
-) -> Result<(), SiftError> {
+pub(crate) fn chunk_ints_impl(c: &CChunk, k0: c_int, k1: c_int, out: *mut i64) -> Result<(), SiftError> {
     unsafe {
         let n = values_hold(c, k0 as i64, k1 as i64)?;
         match c.enc {
@@ -349,14 +318,7 @@ pub(crate) fn chunk_ints_impl(
             }
             SIFT_CENC_NUM64 => {
                 body_holds(c, 8)?;
-                cc_blob_ints_impl(
-                    c.body.add(8),
-                    c.body_len - 8,
-                    c.nnonnull as u32,
-                    k0,
-                    k1,
-                    out,
-                )
+                cc_blob_ints_impl(c.body.add(8), c.body_len - 8, c.nnonnull as u32, k0, k1, out)
             }
             SIFT_CENC_BOOL_BITS => {
                 body_holds(c, (k1 as u64).div_ceil(8))?;
@@ -371,31 +333,15 @@ pub(crate) fn chunk_ints_impl(
                 let nb = ((c.nrows + 63) / 64 + 1) as usize;
                 let skip = 8 + maxalign(nb * 4) as u32;
                 body_holds(c, skip as u64)?;
-                cc_blob_ints_impl(
-                    c.body.add(skip as usize),
-                    c.body_len - skip,
-                    c.nnonnull as u32,
-                    k0,
-                    k1,
-                    out,
-                )
+                cc_blob_ints_impl(c.body.add(skip as usize), c.body_len - skip, c.nnonnull as u32, k0, k1, out)
             }
             enc => Err(unsupported_enc(enc)),
         }
     }
 }
-pub(crate) fn chunk_ints_sel_impl(
-    c: &CChunk,
-    idx: *const u32,
-    m: c_int,
-    out: *mut i64,
-) -> Result<(), SiftError> {
+pub(crate) fn chunk_ints_sel_impl(c: &CChunk, idx: *const u32, m: c_int, out: *mut i64) -> Result<(), SiftError> {
     unsafe {
-        if matches!(
-            c.enc,
-            SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE
-        ) && chunk_framed(c)
-        {
+        if matches!(c.enc, SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE) && chunk_framed(c) {
             return sift_rs_frames_ints_sel(c, opt_slice(idx, m.max(0) as usize), m, out);
         }
         if let Some(cc) = chunk_cc_open_stack(c)? {
@@ -403,10 +349,8 @@ pub(crate) fn chunk_ints_sel_impl(
             if count == 0 {
                 return Ok(());
             }
-            let (idxs, dst) = (
-                sift_pg_base::guard::opt_slice(idx, count),
-                sift_pg_base::guard::opt_slice_mut(out, count),
-            );
+            let (idxs, dst) =
+                (sift_pg_base::guard::opt_slice(idx, count), sift_pg_base::guard::opt_slice_mut(out, count));
             return cc.decode_sel(idxs, dst);
         }
         for (i, &ix) in opt_slice(idx, m.max(0) as usize).iter().enumerate() {
@@ -416,12 +360,7 @@ pub(crate) fn chunk_ints_sel_impl(
         Ok(())
     }
 }
-pub(crate) fn chunk_f8_impl(
-    c: &CChunk,
-    k0: c_int,
-    k1: c_int,
-    out: *mut f64,
-) -> Result<(), SiftError> {
+pub(crate) fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: *mut f64) -> Result<(), SiftError> {
     unsafe {
         let n = values_hold(c, k0 as i64, k1 as i64)?;
         match c.enc {
@@ -441,14 +380,7 @@ pub(crate) fn chunk_f8_impl(
                 if let Some(rd) = rd {
                     sift_rs_alp_rd_f8((rd as *const CAlpRd).cast(), k0, k1, out)
                 } else {
-                    sift_rs_alp_f8(
-                        c.body.cast::<u8>(),
-                        c.body_len,
-                        c.nnonnull as u32,
-                        k0 as u32,
-                        n as u32,
-                        out,
-                    )
+                    sift_rs_alp_f8(c.body.cast::<u8>(), c.body_len, c.nnonnull as u32, k0 as u32, n as u32, out)
                 }
             }),
             FLOAT_BYTE_STREAM_SPLIT => {
@@ -456,13 +388,7 @@ pub(crate) fn chunk_f8_impl(
                     sift_rs_frames_f8(c, k0, k1, out)
                 } else {
                     body_holds(c, (c.nnonnull as u64) * 8)?;
-                    sift_f2d_gran_bss_decode_f8(
-                        c.body.cast::<u8>(),
-                        c.nnonnull as u32,
-                        k0 as u32,
-                        n as u32,
-                        out,
-                    );
+                    sift_f2d_gran_bss_decode_f8(c.body.cast::<u8>(), c.nnonnull as u32, k0 as u32, n as u32, out);
                     Ok(())
                 }
             }
@@ -472,14 +398,7 @@ pub(crate) fn chunk_f8_impl(
 }
 fn open_alp_rd(c: &CChunk) -> Result<CAlpRd, SiftError> {
     let mut rd = CAlpRd::default();
-    unsafe {
-        sift_rs_alp_rd_open(
-            c.body.cast::<u8>(),
-            c.body_len,
-            c.nnonnull as u32,
-            (&raw mut rd).cast(),
-        )
-    }?;
+    unsafe { sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, c.nnonnull as u32, (&raw mut rd).cast()) }?;
     Ok(rd)
 }
 fn decode_f8_alp_family(
@@ -494,12 +413,7 @@ fn decode_f8_alp_family(
         decode(None)
     }
 }
-pub(crate) fn chunk_f8_sel_impl(
-    c: &CChunk,
-    idx: *const u32,
-    m: c_int,
-    out: *mut f64,
-) -> Result<(), SiftError> {
+pub(crate) fn chunk_f8_sel_impl(c: &CChunk, idx: *const u32, m: c_int, out: *mut f64) -> Result<(), SiftError> {
     unsafe {
         match c.enc {
             SIFT_CENC_ALP_RD => {
@@ -515,14 +429,7 @@ pub(crate) fn chunk_f8_sel_impl(
                 let rd = sift_codec::AlpRd::open(body, c.nnonnull as u32)?;
                 rd.decode_sel(idxs, dst)
             }
-            SIFT_CENC_ALP => sift_rs_alp_f8_sel(
-                c.body.cast::<u8>(),
-                c.body_len,
-                c.nnonnull as u32,
-                idx,
-                m as u32,
-                out,
-            ),
+            SIFT_CENC_ALP => sift_rs_alp_f8_sel(c.body.cast::<u8>(), c.body_len, c.nnonnull as u32, idx, m as u32, out),
             FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) => {
                 sift_rs_frames_f8_sel(c, opt_slice(idx, m.max(0) as usize), m, out)
             }
@@ -557,20 +464,9 @@ pub(super) fn block_strs(
     ddict: *const sift_abi::handles::ZstdDDict,
 ) -> Result<(*mut u32, *mut c_char, u32), SiftError> {
     let len = blob_len(p, avail, "a list of strings")?;
-    let (off, bytes) = sift_pg_base::guard::host_out(
-        (ptr::null_mut(), ptr::null_mut()),
-        |(off, bytes), eb| unsafe {
-            sift_r3_cc_decode_strs_dict_try(
-                p.cast::<u8>().add(8),
-                len as usize,
-                n,
-                ddict,
-                off,
-                bytes,
-                eb,
-            )
-        },
-    )?;
+    let (off, bytes) = sift_pg_base::guard::host_out((ptr::null_mut(), ptr::null_mut()), |(off, bytes), eb| unsafe {
+        sift_r3_cc_decode_strs_dict_try(p.cast::<u8>().add(8), len as usize, n, ddict, off, bytes, eb)
+    })?;
     Ok((off, bytes, 8 + maxalign(len as usize) as u32))
 }
 pub(crate) fn chunk_dict_impl(
@@ -583,38 +479,22 @@ pub(crate) fn chunk_dict_impl(
         let rf = &*c.ref_;
         if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
             let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
-            *d = CGranuleDict {
-                n: pd.n,
-                off: pd.off,
-                bytes: pd.bytes,
-                part: true,
-                gcx_gen: 0,
-            };
+            *d = CGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 };
             *codes = c.body;
             *codes_len = c.body_len;
             return Ok(());
         }
         if c.body_len < 8 {
-            return Err(corrupt_err(
-                "sift: a dictionary chunk is shorter than its header",
-            ));
+            return Err(corrupt_err("sift: a dictionary chunk is shorter than its header"));
         }
         let mut nb = [0u8; 4];
         sift_pg_base::guard::copy_opt(c.body.cast::<u8>(), nb.as_mut_ptr(), 4);
         let nd = u32::from_ne_bytes(nb);
         if nd > SIFT_DICT_GRANULE_MAX {
-            return Err(corrupt_err(format!(
-                "sift: a dictionary of {nd} strings in a granule"
-            )));
+            return Err(corrupt_err(format!("sift: a dictionary of {nd} strings in a granule")));
         }
         let (off, bytes, whole) = block_strs(c.body.add(8), c.body_len - 8, nd, ptr::null())?;
-        *d = CGranuleDict {
-            n: nd,
-            off: off.cast_const(),
-            bytes: bytes.cast_const(),
-            part: false,
-            gcx_gen: 0,
-        };
+        *d = CGranuleDict { n: nd, off: off.cast_const(), bytes: bytes.cast_const(), part: false, gcx_gen: 0 };
         *codes = c.body.add(8 + whole as usize);
         *codes_len = c.body_len - 8 - whole;
         Ok(())

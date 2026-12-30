@@ -3,12 +3,9 @@ use core::ffi::c_int;
 use sift_bm25::SIFT_BLKS_PER_SB;
 use sift_bm25::posting::postw_logic::CGroupScore;
 use sift_bm25::posting::tf::{
-    post_blob_len, post_bmw128_ub_params, post_bounds_span_plan, post_count_blkbound_rows,
-    post_validate_inline,
+    post_blob_len, post_bmw128_ub_params, post_bounds_span_plan, post_count_blkbound_rows, post_validate_inline,
 };
-use sift_bm25::walk_verify::{
-    CPartStats, verify_group_bounds, verify_live_legacy, walk_finalize_parts,
-};
+use sift_bm25::walk_verify::{CPartStats, verify_group_bounds, verify_live_legacy, walk_finalize_parts};
 /* ---- bm25/bridge/walk.c ---- */
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_walk_verify_live_legacy(
@@ -25,16 +22,7 @@ pub unsafe fn sift_rs_walk_verify_live_legacy(
 ) -> c_int {
     unsafe {
         let (db, lb) = (dirty_bytes, opt_slice(live_bytes, live_len));
-        let res = verify_live_legacy(
-            nsb,
-            live_npages,
-            ndocs,
-            lh_nsb,
-            lh_ndead,
-            db,
-            lb,
-            dirty_flag,
-        );
+        let res = verify_live_legacy(nsb, live_npages, ndocs, lh_nsb, lh_ndead, db, lb, dirty_flag);
         if live_bytes.is_null() {
             return match res {
                 Err((1, _)) => 1,
@@ -148,9 +136,7 @@ pub fn sift_rs_post_bmw128_ub_params(
     k1_1mb_out: &mut f32,
     k1_b_inv_out: &mut f32,
 ) -> bool {
-    let Some((blo, cnt, k1_1mb, k1_b_inv)) =
-        post_bmw128_ub_params(rank_lo, rank_hi, df, nbmw, k1, b, avgdl)
-    else {
+    let Some((blo, cnt, k1_1mb, k1_b_inv)) = post_bmw128_ub_params(rank_lo, rank_hi, df, nbmw, k1, b, avgdl) else {
         return false;
     };
 
@@ -161,13 +147,7 @@ pub fn sift_rs_post_bmw128_ub_params(
 
     true
 }
-pub unsafe fn sift_rs_post_bounds_span_plan(
-    has_blob: bool,
-    df: u32,
-    lo: u32,
-    hi: u32,
-    count_out: &mut usize,
-) -> c_int {
+pub unsafe fn sift_rs_post_bounds_span_plan(has_blob: bool, df: u32, lo: u32, hi: u32, count_out: &mut usize) -> c_int {
     let (mode, cnt) = post_bounds_span_plan(has_blob, df, lo, hi);
     unsafe { sift_pg_base::guard::write_opt(count_out, cnt) };
     mode

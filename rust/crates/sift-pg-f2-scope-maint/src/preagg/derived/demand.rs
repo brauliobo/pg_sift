@@ -32,17 +32,8 @@ pub(crate) fn sift_derived_demand_open() -> bool {
 pub(crate) fn sift_derived_demand_reset() {
     DEMANDS.with_borrow_mut(|d| *d = None);
 }
-pub(crate) fn sift_derived_demand_note(
-    base: u32,
-    change: c_int,
-    sub: u32,
-    rows: u64,
-    journal: bool,
-) -> bool {
-    DEMANDS.with_borrow_mut(|d| {
-        d.as_mut()
-            .is_some_and(|d| d.note(base, change, sub, rows, journal))
-    })
+pub(crate) fn sift_derived_demand_note(base: u32, change: c_int, sub: u32, rows: u64, journal: bool) -> bool {
+    DEMANDS.with_borrow_mut(|d| d.as_mut().is_some_and(|d| d.note(base, change, sub, rows, journal)))
 }
 pub(crate) fn sift_derived_demand_end_sub(abort: bool, sub: u32, parent: u32) {
     DEMANDS.with_borrow_mut(|d| match d.as_mut() {
@@ -68,26 +59,12 @@ pub(crate) unsafe fn sift_derived_deps_get(base: u32, generation: u64, out: *mut
 }
 pub(crate) unsafe fn sift_derived_deps_put(base: u32, generation: u64, oids: *const u32, n: c_int) {
     let oids = unsafe { opt_slice(oids, (n.max(0) as usize).min(DEPS_MAX)) };
-    let mut deps = Deps {
-        n: oids.len(),
-        oids: [0; DEPS_MAX],
-    };
+    let mut deps = Deps { n: oids.len(), oids: [0; DEPS_MAX] };
     deps.oids[..oids.len()].copy_from_slice(oids);
     DEPS.with_borrow_mut(|r| r.put((base, generation), deps, |_| false));
 }
-pub(crate) fn sift_derived_plan_base_get(
-    index: u32,
-    heap: u32,
-    inval: u64,
-    cid: u32,
-    base: &mut u32,
-) -> bool {
-    let key = PlanKey {
-        index,
-        heap,
-        inval,
-        cid,
-    };
+pub(crate) fn sift_derived_plan_base_get(index: u32, heap: u32, inval: u64, cid: u32, base: &mut u32) -> bool {
+    let key = PlanKey { index, heap, inval, cid };
     let found = PLAN_BASES.with_borrow(|r| r.find(|k| *k == key));
     if let Some(found) = found {
         *base = found;
@@ -95,12 +72,7 @@ pub(crate) fn sift_derived_plan_base_get(
     found.is_some()
 }
 pub(crate) fn sift_derived_plan_base_put(index: u32, heap: u32, inval: u64, cid: u32, base: u32) {
-    let key = PlanKey {
-        index,
-        heap,
-        inval,
-        cid,
-    };
+    let key = PlanKey { index, heap, inval, cid };
     PLAN_BASES.with_borrow_mut(|r| {
         r.put(key, base, |k| k.index == index && k.heap == heap);
     });
@@ -115,12 +87,8 @@ pub(crate) unsafe fn sift_derived_order_prefix(
 ) -> c_int {
     unsafe {
         let n = nkey.max(0) as usize;
-        let (indkey, indoption, sort_flags, key_cols) = (
-            opt_slice(indkey, n),
-            opt_slice(indoption, n),
-            opt_slice(sort_flags, n),
-            opt_slice(key_cols, n),
-        );
+        let (indkey, indoption, sort_flags, key_cols) =
+            (opt_slice(indkey, n), opt_slice(indoption, n), opt_slice(sort_flags, n), opt_slice(key_cols, n));
         let top = indkey.iter().copied().max().unwrap_or(0).max(0) as usize;
         let leaf = opt_slice(leaf, top + 1);
         let same = |i: &usize| {

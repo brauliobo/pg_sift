@@ -14,6 +14,5 @@ pub mod types;
 
 pub use fsm::{QuarGuardDecision, QuarPersistAction, evaluate_guard, evaluate_persistence};
 pub use types::{
-    QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL, QuarEntry, QuarKey,
-    QuarSkip,
+    QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL, QuarEntry, QuarKey, QuarSkip,
 };

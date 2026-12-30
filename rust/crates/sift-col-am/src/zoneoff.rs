@@ -21,16 +21,8 @@ pub const fn floor_secs(us: i64) -> i64 {
 /// Computes the clamped `[start, end]` coverage window around `[lo, hi]`.
 #[inline]
 pub const fn cover_window(lo: i64, hi: i64) -> (i64, i64) {
-    let start = if lo < MIN_TIMESTAMP + ZONE_MARGIN {
-        MIN_TIMESTAMP
-    } else {
-        lo - ZONE_MARGIN
-    };
-    let end = if hi > END_TIMESTAMP - ZONE_MARGIN {
-        END_TIMESTAMP
-    } else {
-        hi + ZONE_MARGIN
-    };
+    let start = if lo < MIN_TIMESTAMP + ZONE_MARGIN { MIN_TIMESTAMP } else { lo - ZONE_MARGIN };
+    let end = if hi > END_TIMESTAMP - ZONE_MARGIN { END_TIMESTAMP } else { hi + ZONE_MARGIN };
     (start, end)
 }
 

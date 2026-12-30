@@ -1,19 +1,16 @@
 pub mod chain;
 pub mod stage;
 use crate::abi::consts::SIFT_COL_DELTA_MAX_PAGES;
-pub(super) use crate::abi::consts::{
-    SIFT_CDDIR_FLAT_PAGES, SIFT_COL_DELTA_MAGIC, SIFT_COL_DELTA_VERSION,
-};
+pub(super) use crate::abi::consts::{SIFT_CDDIR_FLAT_PAGES, SIFT_COL_DELTA_MAGIC, SIFT_COL_DELTA_VERSION};
 use crate::f2::manifest::col_delta_batch::{sift_col_delta_batch_check, sift_col_delta_rec_rows};
 use crate::f2::manifest::col_delta_types::{
-    CSiftColDeltaBatch, CSiftColDeltaCol, CSiftColDeltaPatch, CSiftColDeltaTarget,
-    SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT,
-    SIFT_CDCOL_KIND_MASK, SIFT_CDENT_FLAG_BATCH, SIFT_CDENT_FLAG_DIRTY_SCOPE,
-    SIFT_CDENT_FLAG_HAS_TIME0, SIFT_CDENT_FLAG_HAS_TIME1, SIFT_CDENT_FLAG_LEAF_ADDR,
-    SIFT_CDENT_FLAG_NOOP, SIFT_CDENT_FLAG_SUBXID, SIFT_CDPG_LEAVES, SIFT_CELL_F8, SIFT_CELL_INT,
-    SIFT_CELL_STR, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR, SIFT_COL_DELTA_MAX_COLS_PER_REC,
-    SIFT_COL_DELTA_MAX_PAYLOAD, SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_MAX_ROW_ORDINAL,
-    align8, col_kind, hdr_tid, pack_col_flags, put_varint, unzigzag, varint_len, zigzag,
+    CSiftColDeltaBatch, CSiftColDeltaCol, CSiftColDeltaPatch, CSiftColDeltaTarget, SIFT_CDCOL_GROUP_REPLACE,
+    SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT, SIFT_CDCOL_KIND_MASK, SIFT_CDENT_FLAG_BATCH,
+    SIFT_CDENT_FLAG_DIRTY_SCOPE, SIFT_CDENT_FLAG_HAS_TIME0, SIFT_CDENT_FLAG_HAS_TIME1, SIFT_CDENT_FLAG_LEAF_ADDR,
+    SIFT_CDENT_FLAG_NOOP, SIFT_CDENT_FLAG_SUBXID, SIFT_CDPG_LEAVES, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
+    SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR, SIFT_COL_DELTA_MAX_COLS_PER_REC, SIFT_COL_DELTA_MAX_PAYLOAD,
+    SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_MAX_ROW_ORDINAL, align8, col_kind, hdr_tid, pack_col_flags,
+    put_varint, unzigzag, varint_len, zigzag,
 };
 use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
 pub use crate::manifest::col_delta::chain::sift_col_delta_chain_free;
@@ -44,11 +41,8 @@ const SIFT_CDENT_KNOWN: u8 = SIFT_CDENT_FLAG_SUBXID
     | SIFT_CDENT_FLAG_LEAF_ADDR
     | SIFT_CDENT_FLAG_TAG_BYTE
     | SIFT_CDENT_FLAG_DIRTY_SCOPE;
-const SIFT_CDCOL_FLAGS_KNOWN: u8 = SIFT_CDCOL_IS_NULL
-    | SIFT_CDCOL_KIND_MASK
-    | SIFT_CDCOL_HAS_TAG
-    | SIFT_CDCOL_KEY_ABSENT
-    | SIFT_CDCOL_GROUP_REPLACE;
+const SIFT_CDCOL_FLAGS_KNOWN: u8 =
+    SIFT_CDCOL_IS_NULL | SIFT_CDCOL_KIND_MASK | SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE;
 use crate::abi::consts::SIFT_CD_OK;
 pub(super) use crate::abi::consts::SIFT_CDLA_TID_ONLY;
 use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
@@ -64,8 +58,7 @@ const SIFT_CD_PAYLOAD_TOO_LARGE: c_int = 8;
 const DELTA_CHAIN_FULL: c_int = 9;
 pub(super) use crate::abi::consts::{TM_BEING_MODIFIED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED};
 pub use sift_pg_table::types::CSiftColDeltaPageData;
-pub(super) const DELTA_PAGE_CAPACITY: usize =
-    SIFT_PAGE_PAYLOAD - size_of::<CSiftColDeltaPageData>();
+pub(super) const DELTA_PAGE_CAPACITY: usize = SIFT_PAGE_PAYLOAD - size_of::<CSiftColDeltaPageData>();
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaColHdr {
@@ -74,9 +67,7 @@ pub struct CSiftColDeltaColHdr {
     pub pad: u8,
 }
 const _: () = assert!(size_of::<CSiftColDeltaColHdr>() == 4);
-pub use sift_pg_table::types::{
-    CSiftColDeltaChain, CSiftColDeltaLast, CSiftColDeltaPolicyIn, CSiftColDeltaVerdict,
-};
+pub use sift_pg_table::types::{CSiftColDeltaChain, CSiftColDeltaLast, CSiftColDeltaPolicyIn, CSiftColDeltaVerdict};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCdPartBytes {
@@ -87,9 +78,8 @@ pub struct CSiftCdPartBytes {
 const _: () = assert!(size_of::<CSiftCdPartBytes>() == 24);
 pub(super) use crate::manifest::fm::{
     sift_r3_cd_ops_judge_try, sift_r3_cd_reader_read_try, sift_r3_cd_writer_append_head_try,
-    sift_r3_cd_writer_commit_anchor_try, sift_r3_cd_writer_dir_add_try,
-    sift_r3_cd_writer_dir_data_head_try, sift_r3_cd_writer_dir_promote_try,
-    sift_r3_cd_writer_new_page_try, sift_r3_cd_writer_reserve_gens_try,
+    sift_r3_cd_writer_commit_anchor_try, sift_r3_cd_writer_dir_add_try, sift_r3_cd_writer_dir_data_head_try,
+    sift_r3_cd_writer_dir_promote_try, sift_r3_cd_writer_new_page_try, sift_r3_cd_writer_reserve_gens_try,
     sift_r3_cddir_chain_read_try, sift_r3_col_delta_enabled,
 };
 pub use sift_f2_manifest::col_delta_helpers::cd_att_bit;
@@ -204,10 +194,7 @@ pub unsafe extern "C" fn sift_col_delta_encode(
         if rec_bytes == 0 {
             return 0;
         }
-        let (target, buf) = (
-            &*t,
-            sift_pg_base::guard::opt_slice_mut(dst, rec_bytes as usize),
-        );
+        let (target, buf) = (&*t, sift_pg_base::guard::opt_slice_mut(dst, rec_bytes as usize));
         buf.fill(0);
         let h = SiftColDeltaEntryHdr {
             part_gen: target.part_gen,
@@ -221,35 +208,15 @@ pub unsafe extern "C" fn sift_col_delta_encode(
             xmin,
             cid,
         };
-        sift_pg_base::guard::copy_opt(
-            (&raw const h).cast::<u8>(),
-            buf.as_mut_ptr(),
-            size_of::<SiftColDeltaEntryHdr>(),
-        );
+        sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), buf.as_mut_ptr(), size_of::<SiftColDeltaEntryHdr>());
         let mut pos = size_of::<SiftColDeltaEntryHdr>();
         for c in col_slice {
-            let tag = if (flags & SIFT_CDENT_FLAG_TAG_BYTE) != 0 {
-                c.cell.tag
-            } else {
-                0
-            };
+            let tag = if (flags & SIFT_CDENT_FLAG_TAG_BYTE) != 0 { c.cell.tag } else { 0 };
             let cflags = pack_col_flags(c.cell.isnull, c.kind)
                 | if tag != 0 { SIFT_CDCOL_HAS_TAG } else { 0 }
-                | if c.key_absent {
-                    SIFT_CDCOL_KEY_ABSENT
-                } else {
-                    0
-                }
-                | if c.group_replace {
-                    SIFT_CDCOL_GROUP_REPLACE
-                } else {
-                    0
-                };
-            let ch = CSiftColDeltaColHdr {
-                attnum: c.attnum,
-                flags: cflags,
-                pad: tag,
-            };
+                | if c.key_absent { SIFT_CDCOL_KEY_ABSENT } else { 0 }
+                | if c.group_replace { SIFT_CDCOL_GROUP_REPLACE } else { 0 };
+            let ch = CSiftColDeltaColHdr { attnum: c.attnum, flags: cflags, pad: tag };
             sift_pg_base::guard::copy_opt(
                 (&raw const ch).cast::<u8>(),
                 buf.as_mut_ptr().add(pos),
@@ -266,11 +233,7 @@ pub unsafe extern "C" fn sift_col_delta_encode(
                     let slen = c.cell.slen as usize;
                     put_varint(slen as u64, buf, &mut pos);
                     if slen > 0 {
-                        sift_pg_base::guard::copy_opt(
-                            c.cell.s.cast::<u8>(),
-                            buf.as_mut_ptr().add(pos),
-                            slen,
-                        );
+                        sift_pg_base::guard::copy_opt(c.cell.s.cast::<u8>(), buf.as_mut_ptr().add(pos), slen);
                         pos += slen;
                     }
                 }
@@ -281,11 +244,7 @@ pub unsafe extern "C" fn sift_col_delta_encode(
 }
 pub(super) fn decode_col<'a>(bytes: &mut &'a [u8]) -> Option<(CSiftColDeltaPatch, &'a [u8])> {
     let (hdr, payload) = bytes.split_first_chunk::<4>()?;
-    let ch = CSiftColDeltaColHdr {
-        attnum: i16::from_ne_bytes([hdr[0], hdr[1]]),
-        flags: hdr[2],
-        pad: hdr[3],
-    };
+    let ch = CSiftColDeltaColHdr { attnum: i16::from_ne_bytes([hdr[0], hdr[1]]), flags: hdr[2], pad: hdr[3] };
     let kind = col_kind(ch.flags);
     if ch.attnum < 0
         || (ch.pad != 0) != ((ch.flags & SIFT_CDCOL_HAS_TAG) != 0)
@@ -296,14 +255,8 @@ pub(super) fn decode_col<'a>(bytes: &mut &'a [u8]) -> Option<(CSiftColDeltaPatch
     {
         return None;
     }
-    let mut patch = CSiftColDeltaPatch {
-        row_ordinal: 0,
-        attnum: ch.attnum,
-        flags: ch.flags,
-        tag: ch.pad,
-        vlen: 0,
-        val_bits: 0,
-    };
+    let mut patch =
+        CSiftColDeltaPatch { row_ordinal: 0, attnum: ch.attnum, flags: ch.flags, tag: ch.pad, vlen: 0, val_bits: 0 };
     let mut string: &[u8] = &[];
     *bytes = if (ch.flags & SIFT_CDCOL_IS_NULL) != 0 {
         payload
@@ -349,11 +302,7 @@ fn bloom_of_hdr(b: &mut CSiftColDeltaBatch, h: &SiftColDeltaEntryHdr) {
         b.granule_lo = h.granule_id;
         b.granule_hi = h.granule_id;
     } else {
-        b.part_gen = if b.part_gen == h.part_gen {
-            h.part_gen
-        } else {
-            0
-        };
+        b.part_gen = if b.part_gen == h.part_gen { h.part_gen } else { 0 };
         b.granule_lo = b.granule_lo.min(h.granule_id);
         b.granule_hi = b.granule_hi.max(h.granule_id);
     }
@@ -394,21 +343,13 @@ unsafe fn check_batch(
         why
     }
 }
-pub(super) unsafe fn record_check(
-    rec: *const u8,
-    avail: u32,
-    summary: *mut CSiftColDeltaBatch,
-) -> *const c_char {
+pub(super) unsafe fn record_check(rec: *const u8, avail: u32, summary: *mut CSiftColDeltaBatch) -> *const c_char {
     unsafe {
         if (avail as usize) < size_of::<SiftColDeltaEntryHdr>() {
             return c"a record is shorter than its header".as_ptr();
         }
         let mut h = SiftColDeltaEntryHdr::default();
-        sift_pg_base::guard::copy_opt(
-            rec,
-            (&raw mut h).cast::<u8>(),
-            size_of::<SiftColDeltaEntryHdr>(),
-        );
+        sift_pg_base::guard::copy_opt(rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
         if (h.rec_bytes as usize) < size_of::<SiftColDeltaEntryHdr>()
             || (h.rec_bytes as usize) > SIFT_COL_DELTA_MAX_REC_BYTES
             || !h.rec_bytes.is_multiple_of(8)
@@ -451,10 +392,8 @@ pub(super) unsafe fn record_check(
             let kind = col_kind(col.flags);
             if (col.attnum == SIFT_CD_ATT_TID_REMAP
                 && (!leaf_addr || kind != SIFT_CELL_INT || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
-                || ((col.flags & SIFT_CDCOL_HAS_TAG) != 0
-                    && (h.flags & SIFT_CDENT_FLAG_TAG_BYTE) == 0)
-                || (((col.flags & (SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)) != 0)
-                    && !leaf_addr)
+                || ((col.flags & SIFT_CDCOL_HAS_TAG) != 0 && (h.flags & SIFT_CDENT_FLAG_TAG_BYTE) == 0)
+                || (((col.flags & (SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)) != 0) && !leaf_addr)
                 || ((col.flags & SIFT_CDCOL_GROUP_REPLACE) != 0
                     && (kind != SIFT_CELL_STR || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
             {
@@ -472,10 +411,7 @@ pub(super) unsafe fn record_check(
             return c"a record has bytes past its columns".as_ptr();
         }
         let pad_len = end.offset_from(p).max(0) as usize;
-        if sift_pg_base::guard::opt_slice(p, pad_len)
-            .iter()
-            .any(|&b| b != 0)
-        {
+        if sift_pg_base::guard::opt_slice(p, pad_len).iter().any(|&b| b != 0) {
             return c"the padding of a record is not zero".as_ptr();
         }
         ptr::null()
@@ -505,9 +441,7 @@ pub(super) unsafe fn bloom_of_record(
             let mut col = CSiftColDeltaPatch::default();
             p = sift_col_delta_decode_col(p, end, &mut col);
             if p.is_null() {
-                return Err(internal_err(
-                    "a column delta record was added to a batch before it was checked",
-                ));
+                return Err(internal_err("a column delta record was added to a batch before it was checked"));
             }
             bloom_of_col(b, &col);
         }
@@ -562,27 +496,16 @@ pub(super) fn batch_slice(
 ) -> Result<CSiftColDeltaBatch, SiftError> {
     unsafe {
         let mut part = empty_batch();
-        part.bytes = if b.bytes.is_null() {
-            ptr::null_mut()
-        } else {
-            b.bytes.add(off as usize)
-        };
+        part.bytes = if b.bytes.is_null() { ptr::null_mut() } else { b.bytes.add(off as usize) };
         let mut rem = if b.bytes.is_null() {
             &[][..]
         } else {
-            sift_pg_base::guard::opt_slice(
-                b.bytes.add(off as usize),
-                (b.nbytes.saturating_sub(off)) as usize,
-            )
+            sift_pg_base::guard::opt_slice(b.bytes.add(off as usize), (b.nbytes.saturating_sub(off)) as usize)
         };
         while !rem.is_empty() {
             let mut h = SiftColDeltaEntryHdr::default();
             let rec = rem.as_ptr();
-            sift_pg_base::guard::copy_opt(
-                rec,
-                (&raw mut h).cast::<u8>(),
-                size_of::<SiftColDeltaEntryHdr>(),
-            );
+            sift_pg_base::guard::copy_opt(rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
             if part.nbytes + u32::from(h.rec_bytes) > room {
                 break;
             }

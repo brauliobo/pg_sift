@@ -143,18 +143,10 @@ pub const fn eval_lookup_compact_owed(
 
 /// Evaluates `clean_maint_record` entry scan (`run.c`).
 /// Returns `Some(has_hot_parts)` if all partitions are clean, or `None` if any is dirty.
-pub fn scan_clean_maint_entries(
-    entries: &[VacPartInfo],
-    invalid_blk: u32,
-    hot_flags_mask: u16,
-) -> Option<bool> {
+pub fn scan_clean_maint_entries(entries: &[VacPartInfo], invalid_blk: u32, hot_flags_mask: u16) -> Option<bool> {
     let mut has_hot = false;
     for e in entries {
-        if e.l0_slab_blk != invalid_blk
-            || e.pend_del_blk != invalid_blk
-            || e.l0_count != 0
-            || e.total_dead != 0
-        {
+        if e.l0_slab_blk != invalid_blk || e.pend_del_blk != invalid_blk || e.l0_count != 0 || e.total_dead != 0 {
             return None;
         }
         if (e.flags & hot_flags_mask) != 0 {
@@ -182,11 +174,7 @@ pub const fn merge_vac_run_step(cur: i32, step: i32) -> i32 {
 pub trait VacRunMainHost: VacSweepHost + VacTailHost {
     fn fast_path_clean(&mut self, changed: bool) -> Result<bool, SiftError>;
     fn settle_phase(&mut self, full: bool, settle_bp: bool) -> Result<bool, SiftError>;
-    fn seal_tier_and_handoff(
-        &mut self,
-        full: bool,
-        backpressure: bool,
-    ) -> Result<(u64, i32, bool), SiftError>;
+    fn seal_tier_and_handoff(&mut self, full: bool, backpressure: bool) -> Result<(u64, i32, bool), SiftError>;
 }
 
 /// Executes the full phase pipeline of `sift_f2_vacuum_run_step` (`run.c`).
@@ -216,26 +204,10 @@ pub fn run_vacuum_step_body<H: VacRunMainHost>(
     let backpressure = !full && host.quarantine_bp()?;
     let (settled_version, _, here) = host.seal_tier_and_handoff(full, backpressure)?;
 
-    let mut so_far = RunSoFar {
-        quarantine_released,
-        reclaimed_before,
-        ..RunSoFar::default()
-    };
-    let mut end = RunEnd {
-        here,
-        run_step: SIFT_MSTEP_DONE,
-        settled_version,
-        ..RunEnd::default()
-    };
+    let mut so_far = RunSoFar { quarantine_released, reclaimed_before, ..RunSoFar::default() };
+    let mut end = RunEnd { here, run_step: SIFT_MSTEP_DONE, settled_version, ..RunEnd::default() };
     if here {
-        let sweep = run_sweep(
-            host,
-            mode,
-            full,
-            backpressure,
-            &mut so_far.written,
-            &mut so_far.cd_written,
-        )?;
+        let sweep = run_sweep(host, mode, full, backpressure, &mut so_far.written, &mut so_far.cd_written)?;
         let written = so_far.written;
         end.run_step = sweep.run_step;
         end.within = written < budget && sweep.compacted && !host.step_spent()?;
@@ -243,8 +215,7 @@ pub fn run_vacuum_step_body<H: VacRunMainHost>(
         if end.run_step == SIFT_MSTEP_DONE && (written >= budget || backpressure) {
             end.run_step = SIFT_MSTEP_MORE;
         }
-        so_far.scopes_refreshed =
-            run_post_compaction(host, mode, end.within, backpressure, written, budget)?;
+        so_far.scopes_refreshed = run_post_compaction(host, mode, end.within, backpressure, written, budget)?;
     }
 
     end.within &= !host.step_spent()?;

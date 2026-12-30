@@ -1,7 +1,7 @@
 use super::error::pg_try;
 use super::externs::{
-    CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+    CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset, sift_host_pg_mcxt_delete,
+    sift_host_pg_mcxt_reset,
 };
 use core::{ffi::c_void, marker::PhantomData, mem::ManuallyDrop, ptr::NonNull};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -57,15 +57,8 @@ impl<'a> McxtRef<'a> {
     #[inline]
     pub unsafe fn from_raw(cx: *mut HostMemCtx) -> Self {
         // SAFETY: the caller is on the backend thread.
-        let cx = if cx.is_null() {
-            unsafe { mcxt_current() }
-        } else {
-            cx
-        };
-        Self {
-            cx,
-            borrow: PhantomData,
-        }
+        let cx = if cx.is_null() { unsafe { mcxt_current() } } else { cx };
+        Self { cx, borrow: PhantomData }
     }
 
     #[inline]
@@ -97,19 +90,13 @@ impl<'p> PgMemCtx<'p> {
     /// Transfer sole ownership of a live context whose parent is neither reset nor deleted for `'p`.
     #[inline]
     pub unsafe fn from_raw(cx: *mut HostMemCtx) -> Option<Self> {
-        NonNull::new(cx).map(|cx| Self {
-            cx,
-            parent: PhantomData,
-        })
+        NonNull::new(cx).map(|cx| Self { cx, parent: PhantomData })
     }
 
     /// Borrows the context for allocation and [`McxtRef::switch`].
     #[inline]
     pub const fn mcxt(&self) -> McxtRef<'_> {
-        McxtRef {
-            cx: self.cx.as_ptr(),
-            borrow: PhantomData,
-        }
+        McxtRef { cx: self.cx.as_ptr(), borrow: PhantomData }
     }
 
     /// Frees everything allocated in the context and deletes its children.
@@ -154,11 +141,7 @@ pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
 }
 #[inline]
 pub unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    if cx.is_null() {
-        0
-    } else {
-        unsafe { MemoryContextMemAllocated(cx, recurse) }
-    }
+    if cx.is_null() { 0 } else { unsafe { MemoryContextMemAllocated(cx, recurse) } }
 }
 #[inline]
 pub unsafe fn host_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
@@ -237,11 +220,7 @@ pub unsafe fn pg_own_box<T>(
         // `ffi_catch_or!` prevents a panicking destructor from unwinding across `extern "C"`.
         crate::ffi_catch_or!((), unsafe { crate::guard::drop_raw_box(ptr.cast::<T>()) });
     }
-    let cx = if cx.is_null() {
-        unsafe { mcxt_current() }
-    } else {
-        cx
-    };
+    let cx = if cx.is_null() { unsafe { mcxt_current() } } else { cx };
     let raw = Box::into_raw(Box::new(val));
     let slot = unsafe { register_owned_wrap(cx, raw.cast(), drop_box::<T>) }?;
     Ok((raw, slot))

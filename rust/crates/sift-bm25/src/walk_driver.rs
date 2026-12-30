@@ -6,12 +6,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 
-use crate::walk_verify::{
-    BoundHeap, CLive2BoundEntry, grp_block_bases, grp_block_mask, sum_masked_dl,
-};
-use crate::{
-    SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_MAX_FIELDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-};
+use crate::walk_verify::{BoundHeap, CLive2BoundEntry, grp_block_bases, grp_block_mask, sum_masked_dl};
+use crate::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_MAX_FIELDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 
 #[inline]
 fn row_any_words(row: &[u64; SIFT_OFFMASK_WORDS]) -> u64 {
@@ -46,11 +42,7 @@ pub trait LiveBoundsHost {
     ) -> Result<bool, SiftError>;
     fn seek_and_load_docs(&mut self, gid: u32) -> Result<bool, SiftError>;
     fn grp_data(&self) -> ([u64; SIFT_PAGEMASK_WORDS], usize, &[u8]);
-    fn page_mask_live(
-        &mut self,
-        page: i32,
-        mask: &mut [u64; SIFT_OFFMASK_WORDS],
-    ) -> Result<bool, SiftError>;
+    fn page_mask_live(&mut self, page: i32, mask: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>;
     fn group_all_tf1(&mut self) -> Result<bool, SiftError>;
     fn read_block_tf(&mut self, base: u32, cnt: u32) -> Result<(), SiftError>;
     fn load_block_dl(&mut self, b: i32, live_pages: u32, field: i32) -> Result<(), SiftError>;
@@ -93,10 +85,7 @@ pub fn collect_dirty_sbs<H: LiveBoundsHost>(
         if dblks == 0 {
             continue;
         }
-        dirty.push(DirtySb {
-            sb,
-            dirty_blks: dblks,
-        });
+        dirty.push(DirtySb { sb, dirty_blks: dblks });
         host.release_sr();
         host.check_interrupts()?;
     }
@@ -194,8 +183,7 @@ pub fn tighten_term_bounds<H: LiveBoundsHost>(
                     if (d.dirty_blks & (1u32 << b)) == 0 || *slot == 0 {
                         continue;
                     }
-                    let nb =
-                        tighten_block(host, field, b, *slot, &mut based, &mut all_tf1, &mut base)?;
+                    let nb = tighten_block(host, field, b, *slot, &mut based, &mut all_tf1, &mut base)?;
                     if nb < *slot {
                         drop += u32::from(*slot - nb);
                         *slot = nb;
@@ -204,12 +192,7 @@ pub fn tighten_term_bounds<H: LiveBoundsHost>(
                 }
             }
             if changed {
-                let ent = CLive2BoundEntry {
-                    post_off,
-                    sb: pg,
-                    pad: 0,
-                    blk: eff,
-                };
+                let ent = CLive2BoundEntry { post_off, sb: pg, pad: 0, blk: eff };
                 heap.push(ent, u64::from(df) * u64::from(drop));
             }
             i += 1;
@@ -225,11 +208,7 @@ pub fn tighten_term_bounds<H: LiveBoundsHost>(
 /// Host callbacks for `dead_field_sums` and `sift_seg_verify_fields`.
 pub trait FieldDlHost {
     fn docs_next(&mut self, sb: u32) -> Result<Option<(u32, bool)>, SiftError>;
-    fn page_present(
-        &mut self,
-        p: i32,
-        out: &mut [u64; SIFT_OFFMASK_WORDS],
-    ) -> Result<bool, SiftError>;
+    fn page_present(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>;
     fn page_live(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<(), SiftError>;
     fn load_block_field_dl(&mut self, b: i32, want: u32, f: i32) -> Result<(), SiftError>;
     fn block_field_dl_row(&self, pg: usize) -> Option<&[u16]>;

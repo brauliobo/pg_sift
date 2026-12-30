@@ -11,10 +11,7 @@ pub unsafe fn sift_r3_dv_extents(
     unsafe { *out_n = n };
     Ok(())
 }
-pub unsafe fn sift_r3_dv_release(
-    rel: *mut sift_abi::HostRel,
-    d: *const CPartDesc,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_dv_release(rel: *mut sift_abi::HostRel, d: *const CPartDesc) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut exts = ptr::null_mut();
         let n = dv_extents_impl(rel, d, &mut exts)?;
@@ -52,9 +49,7 @@ pub unsafe fn sift_r3_dv_settle_part(
     nrelease: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl(
-            rel, part_id, d, horizon, release, nrelease,
-        )
+        crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl(rel, part_id, d, horizon, release, nrelease)
     }
 }
 pub unsafe fn sift_r3_dv_read_stream(
@@ -68,10 +63,7 @@ pub unsafe fn sift_r3_dv_read_stream(
     unsafe { *out = dv };
     Ok(())
 }
-pub unsafe fn sift_r3_dv_gran_bits(
-    g: &CDvGran,
-    out: &mut *mut u64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran, out: &mut *mut u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = &*g;
         let words = (g.granule_rows as usize).div_ceil(64);
@@ -112,11 +104,7 @@ pub unsafe fn sift_r3_dv_read_masks(
     unsafe {
         let caller = sift_r3_mcxt_current();
         let scratch = sift_r3_dv_alloc_scratch_cx(caller, c"sift vacuum dv walk".as_ptr())?;
-        let masks = scope_alloc(
-            (ngranules.max(1) as usize) * core::mem::size_of::<CDvMask>(),
-            true,
-        )?
-        .cast::<CDvMask>();
+        let masks = scope_alloc((ngranules.max(1) as usize) * core::mem::size_of::<CDvMask>(), true)?.cast::<CDvMask>();
         let caller = sift_pg_base::pg::mcxt_current();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
         let res = (|| -> Result<(), SiftError> {
@@ -139,11 +127,7 @@ pub unsafe fn sift_r3_dv_read_masks(
                     for &r in opt_slice(g.rows, g.ndead.max(0) as usize) {
                         *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
                     }
-                    *masks.add(g.granule_id as usize) = CDvMask {
-                        bits,
-                        ndead: g.ndead,
-                        _pad: 0,
-                    };
+                    *masks.add(g.granule_id as usize) = CDvMask { bits, ndead: g.ndead, _pad: 0 };
                 }
                 sift_dv_gran_free(&mut g);
             }
@@ -188,19 +172,9 @@ pub unsafe fn sift_r3_dv_image_read(
                 let idx = (*img).n as usize;
                 (*img).n += 1;
                 *(*img).g.add(idx) = if whole {
-                    ImageGran {
-                        granule_id: g.granule_id,
-                        _pad: 0,
-                        ent: w.ent,
-                        patch: FromZeros::new_zeroed(),
-                    }
+                    ImageGran { granule_id: g.granule_id, _pad: 0, ent: w.ent, patch: FromZeros::new_zeroed() }
                 } else {
-                    ImageGran {
-                        granule_id: g.granule_id,
-                        _pad: 0,
-                        ent: ptr::null(),
-                        patch: g,
-                    }
+                    ImageGran { granule_id: g.granule_id, _pad: 0, ent: ptr::null(), patch: g }
                 };
             }
             if g.ndead == 0 || whole {

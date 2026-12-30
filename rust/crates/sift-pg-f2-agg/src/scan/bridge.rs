@@ -1,9 +1,8 @@
 use crate::common::{host_alloc_in, host_free_ptr};
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view,
-    sift_f2e_pg_f2scan_note_bridge_probe, sift_f2e_pg_f2scan_note_pruned_search,
-    sift_f2e_pg_f2scan_set_bscores, sift_f2e_pg_lg_nrows, sift_f2e_pg_scan_set_ext_preds,
-    sift_f2e_pg_scan_set_ext_recheck, sift_f2e_pg_scan_set_heap_decide,
+    sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view, sift_f2e_pg_f2scan_note_bridge_probe,
+    sift_f2e_pg_f2scan_note_pruned_search, sift_f2e_pg_f2scan_set_bscores, sift_f2e_pg_lg_nrows,
+    sift_f2e_pg_scan_set_ext_preds, sift_f2e_pg_scan_set_ext_recheck, sift_f2e_pg_scan_set_heap_decide,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -13,8 +12,8 @@ use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_bridge_stream::{
-    sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows,
-    sift_f2_bridge_slab_rows, sift_f2_tid_range_excludes,
+    sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows, sift_f2_bridge_slab_rows,
+    sift_f2_tid_range_excludes,
 };
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
@@ -60,9 +59,7 @@ impl CF2ScanBridgeView {
 use crate::common::sift_f2e_pg_pdel_idx_has;
 #[inline]
 pub(crate) unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool {
-    unsafe {
-        sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_remaps(cd_map.cast(), g)
-    }
+    unsafe { sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_remaps(cd_map.cast(), g) }
 }
 unsafe extern "C" fn pend_dead_cb(arg: *mut c_void, tid: u64) -> bool {
     unsafe { sift_f2e_pg_pdel_idx_has(arg.cast(), tid) }
@@ -107,13 +104,7 @@ pub unsafe fn sift_f2_scan_bridge_granule_miss(
         };
         let te = &*tix.add(g as usize);
         let remapped = sift_cdi_map_remaps(cd_map, g);
-        if !sift_f2_bridge_granule_excluded(
-            bv.bridge,
-            remapped,
-            te.tid_min,
-            te.tid_max,
-            te.blk_bloom,
-        ) {
+        if !sift_f2_bridge_granule_excluded(bv.bridge, remapped, te.tid_min, te.tid_max, te.blk_bloom) {
             return false;
         }
         sift_f2e_pg_f2scan_note_pruned_search(s);
@@ -123,12 +114,7 @@ pub unsafe fn sift_f2_scan_bridge_granule_miss(
         true
     }
 }
-fn tid_range_excludes_bounds(
-    s: *const sift_abi::HostF2Scan,
-    remapped: bool,
-    tid_min: u64,
-    tid_max: u64,
-) -> bool {
+fn tid_range_excludes_bounds(s: *const sift_abi::HostF2Scan, remapped: bool, tid_min: u64, tid_max: u64) -> bool {
     let Some(bv) = CF2ScanBridgeView::load(s) else {
         return false;
     };
@@ -215,29 +201,19 @@ pub unsafe fn sift_f2_scan_bridge_probe(
             return Ok(n);
         }
         let nalloc = n.max(1) as usize;
-        let tids =
-            host_alloc_in(ptr::null_mut(), nalloc * size_of::<u64>(), 8, false).cast::<u64>();
+        let tids = host_alloc_in(ptr::null_mut(), nalloc * size_of::<u64>(), 8, false).cast::<u64>();
         if tids.is_null() {
             return Ok(0);
         }
         let mut dead_local = [0u64; SIFT_DV_MASK_WORDS];
-        let dead = if dead_out.is_null() {
-            dead_local.as_mut_ptr()
-        } else {
-            dead_out
-        };
+        let dead = if dead_out.is_null() { dead_local.as_mut_ptr() } else { dead_out };
         let (loaded_n, bytes_comp, any_dead) =
             sift_f2e_pg_bridge_load_tids(rel, cd_map, g, lg, v, dg, snap, tids, dead)?;
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
-        let bscores =
-            host_alloc_in(ptr::null_mut(), nalloc * size_of::<f32>(), 4, false).cast::<f32>();
+        let bscores = host_alloc_in(ptr::null_mut(), nalloc * size_of::<f32>(), 4, false).cast::<f32>();
         sift_f2e_pg_f2scan_set_bscores(s, bscores);
-        let cb = if pend_hit {
-            Some(pend_dead_cb as _)
-        } else {
-            None
-        };
+        let cb = if pend_hit { Some(pend_dead_cb as _) } else { None };
         let kept = sift_f2_bridge_probe_rows(
             bv.bridge,
             tids,
@@ -260,11 +236,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         Ok(kept)
     }
 }
-pub unsafe fn sift_f2_scan_slab_bridge(
-    s: *mut sift_abi::HostF2Scan,
-    tids: *const u64,
-    n: c_int,
-) -> *mut u64 {
+pub unsafe fn sift_f2_scan_slab_bridge(s: *mut sift_abi::HostF2Scan, tids: *const u64, n: c_int) -> *mut u64 {
     unsafe {
         if s.is_null() {
             return ptr::null_mut();
@@ -277,17 +249,13 @@ pub unsafe fn sift_f2_scan_slab_bridge(
         }
         let mwords = ((n.max(0) as usize).div_ceil(64)) + 1;
         let mask = host_alloc_in(bv.cx, mwords * size_of::<u64>(), 8, false).cast::<u64>();
-        let bscores =
-            host_alloc_in(bv.cx, (n.max(1) as usize) * size_of::<f32>(), 4, false).cast::<f32>();
+        let bscores = host_alloc_in(bv.cx, (n.max(1) as usize) * size_of::<f32>(), 4, false).cast::<f32>();
         sift_f2e_pg_f2scan_set_bscores(s, bscores);
         let _ = sift_f2_bridge_slab_rows(bv.bridge, tids, n, mask, bscores);
         mask
     }
 }
-pub unsafe extern "C" fn sift_f2_scan_append_ext(
-    s: *mut sift_abi::HostF2Scan,
-    kept: c_int,
-) -> c_int {
+pub unsafe extern "C" fn sift_f2_scan_append_ext(s: *mut sift_abi::HostF2Scan, kept: c_int) -> c_int {
     if s.is_null() {
         return kept;
     }
@@ -296,11 +264,7 @@ pub unsafe extern "C" fn sift_f2_scan_append_ext(
     };
     if bv.n_ext_preds > 0 && !bv.preds.is_null() && !bv.ext_preds.is_null() {
         unsafe {
-            sift_pg_base::guard::copy_opt(
-                bv.ext_preds,
-                bv.preds.add(kept.max(0) as usize),
-                bv.n_ext_preds as usize,
-            );
+            sift_pg_base::guard::copy_opt(bv.ext_preds, bv.preds.add(kept.max(0) as usize), bv.n_ext_preds as usize);
         }
     }
     kept + bv.n_ext_preds

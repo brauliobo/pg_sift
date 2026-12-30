@@ -44,8 +44,7 @@ impl Default for RowHashC {
 const _: () = assert!(size_of::<RowHashC>() == 120);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_verify_inval: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(false);
+pub static sift_test_col_verify_inval: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[inline]
 fn murmurhash64(mut data: u64) -> u64 {
     let mut h = data;
@@ -59,25 +58,12 @@ fn murmurhash64(mut data: u64) -> u64 {
 }
 #[inline]
 fn hash_combine64(a: u64, b: u64) -> u64 {
-    a ^ b
-        .wrapping_add(0x49a0_f4dd_15e5_a8e3)
-        .wrapping_add(a << 54)
-        .wrapping_add(a >> 2)
+    a ^ b.wrapping_add(0x49a0_f4dd_15e5_a8e3).wrapping_add(a << 54).wrapping_add(a >> 2)
 }
-fn hash_one_value(
-    rh: &mut RowHashC,
-    def: &SiftColDef,
-    row: *const SiftColRowC,
-    col: c_int,
-    elem_idx: i64,
-) {
+fn hash_one_value(rh: &mut RowHashC, def: &SiftColDef, row: *const SiftColRowC, col: c_int, elem_idx: i64) {
     let v = unsafe {
         let rr = &*(row.cast::<SiftColRowC>());
-        if elem_idx < 0 {
-            &*rr.val.add(col as usize)
-        } else {
-            &*(*rr.elem.add(col as usize)).add(elem_idx as usize)
-        }
+        if elem_idx < 0 { &*rr.val.add(col as usize) } else { &*(*rr.elem.add(col as usize)).add(elem_idx as usize) }
     };
     let isnull = v.isnull;
     let ovf = v.overflow;
@@ -119,16 +105,8 @@ pub(crate) unsafe fn vfy_row_hash_impl(
     unsafe {
         let sc = &*sc_ptr;
         let ncols = sc.ncols as usize;
-        let mut rh = RowHashC {
-            key,
-            known: true,
-            sleaf: -1,
-            ..RowHashC::default()
-        };
-        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols)
-            .iter()
-            .enumerate()
-        {
+        let mut rh = RowHashC { key, known: true, sleaf: -1, ..RowHashC::default() };
+        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols).iter().enumerate() {
             if (def.flags & SIFT_COLD_DERIVED) != 0 || (!kept.is_null() && !*kept.add(c)) {
                 continue;
             }
@@ -147,34 +125,19 @@ pub(crate) unsafe fn vfy_row_hash_impl(
 }
 pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, partial: bool) -> bool {
     if !partial {
-        if er.strovf {
-            er.rest == sr.rest
-        } else {
-            er.hash == sr.hash
-        }
+        if er.strovf { er.rest == sr.rest } else { er.hash == sr.hash }
     } else {
         let idx = so as usize;
-        if ((er.kovf >> idx) & 1) != 0 {
-            er.krest[idx] == sr.rest
-        } else {
-            er.khash[idx] == sr.hash
-        }
+        if ((er.kovf >> idx) & 1) != 0 { er.krest[idx] == sr.rest } else { er.khash[idx] == sr.hash }
     }
 }
-pub(crate) unsafe fn vfy_scope_leaf_of_impl(
-    sc: &SiftColSchema,
-    null_ptrs: *const *const u64,
-    r: u32,
-) -> c_int {
+pub(crate) unsafe fn vfy_scope_leaf_of_impl(sc: &SiftColSchema, null_ptrs: *const *const u64, r: u32) -> c_int {
     unsafe {
         let ncols = sc.ncols as usize;
         let word = (r >> 6) as usize;
         let bit = 1u64 << (r & 63);
         let mut leaf: c_int = -1;
-        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols).iter().enumerate() {
             if (def.flags & SIFT_COLD_SCOPE) == 0 {
                 continue;
             }

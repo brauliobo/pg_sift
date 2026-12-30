@@ -1,6 +1,6 @@
 use crate::bm25::simd::{
-    BmwMinMaxOut, EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT,
-    SIFT_LIST_BLOCK, SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, nbits64, st8,
+    BmwMinMaxOut, EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SIFT_LIST_BLOCK,
+    SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, nbits64, st8,
 };
 use core::ffi::c_int;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -136,12 +136,7 @@ pub(crate) unsafe fn finish_postw_stats(
     unsafe {
         let bound_s = opt_slice(bound, n as usize);
         let tf_s = opt_slice(tf, n as usize);
-        for (&b, &t) in bound_s
-            .get(i as usize..)
-            .unwrap_or(&[])
-            .iter()
-            .zip(tf_s.get(i as usize..).unwrap_or(&[]))
-        {
+        for (&b, &t) in bound_s.get(i as usize..).unwrap_or(&[]).iter().zip(tf_s.get(i as usize..).unwrap_or(&[])) {
             if b > mb {
                 mb = b;
             }
@@ -184,14 +179,7 @@ pub(crate) unsafe fn bmw_minmax_tail(
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn vop_tail_inline(
-    o: *mut u64,
-    a: *const u64,
-    b: *const u64,
-    start: usize,
-    n: usize,
-    op: c_int,
-) {
+pub(crate) unsafe fn vop_tail_inline(o: *mut u64, a: *const u64, b: *const u64, start: usize, n: usize, op: c_int) {
     unsafe {
         let out = opt_slice_mut(o, n);
         let sa = opt_slice(a, n);

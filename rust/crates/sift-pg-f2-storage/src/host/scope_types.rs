@@ -134,8 +134,7 @@ pub use sift_f2_wire::meas_mask::SiftMeasMask as CSiftMeasMask;
 #[derive(Copy, Clone, Debug)]
 pub struct CScopePlanSynopsis {
     pub hdr: sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisHdr,
-    pub top_keys:
-        [sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey; SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS],
+    pub top_keys: [sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey; SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS],
 }
 sift_pg_base::from_zeros!(CScopePlanSynopsis);
 #[repr(C)]
@@ -193,13 +192,7 @@ pub struct CSiftScopeStorage {
 }
 impl CSiftScopeStorage {
     pub fn new(base: *mut sift_abi::HostRel, summaries: *mut sift_abi::HostRel) -> Self {
-        Self {
-            base,
-            summaries,
-            summary_gen: 0,
-            build: core::ptr::null_mut(),
-            publication_cost: 0,
-        }
+        Self { base, summaries, summary_gen: 0, build: core::ptr::null_mut(), publication_cost: 0 }
     }
 }
 /// Exact C ABI mirror of `SiftF2ScopeLayout` (13216 bytes).

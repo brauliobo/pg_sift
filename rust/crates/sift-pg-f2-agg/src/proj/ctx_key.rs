@@ -1,7 +1,5 @@
 use crate::common::{host_alloc_in, result_to_status};
-use crate::consts::{
-    BTEQUAL as BTEQUAL_STRAT, BTGREATER as BTGREATER_STRAT, BTLESS as BTLESS_STRAT,
-};
+use crate::consts::{BTEQUAL as BTEQUAL_STRAT, BTGREATER as BTGREATER_STRAT, BTLESS as BTLESS_STRAT};
 use crate::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -10,22 +8,19 @@ use sift_abi::format::SIFT_KEY_NULLS_FIRST;
 use sift_abi::pg::{BLCKSZ, BPCHAROID, TEXTOID, VARCHAROID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::proj::{
-    ProjKeyClass, proj_cell_kind_of, proj_key_class_of, proj_part_binary_search,
-    proj_query_pred_classify,
+    ProjKeyClass, proj_cell_kind_of, proj_key_class_of, proj_part_binary_search, proj_query_pred_classify,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::{
-    CSiftAggProjCand, CSiftAggProjChoice, CSiftAggProjCost, CSiftAggProjInput, CSiftAggProjPred,
-    CSiftAggProjQuery, CSiftPartDesc, CSiftProjColumns, CSiftProjConst, CSiftProjKey,
-    CSiftProjLink, CSiftProjPartServe, CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_KEY_DESC,
-    SIFT_PROJ_MAX_COLS, SPO_IN, SPO_IS_NOT_NULL, SPO_IS_NULL, SPS_BASE, sift_agg_proj_choose,
+    CSiftAggProjCand, CSiftAggProjChoice, CSiftAggProjCost, CSiftAggProjInput, CSiftAggProjPred, CSiftAggProjQuery,
+    CSiftPartDesc, CSiftProjColumns, CSiftProjConst, CSiftProjKey, CSiftProjLink, CSiftProjPartServe, CSiftProjParts,
+    CSiftProjPred, CSiftProjSpec, SIFT_KEY_DESC, SIFT_PROJ_MAX_COLS, SPO_IN, SPO_IS_NOT_NULL, SPO_IS_NULL, SPS_BASE,
+    sift_agg_proj_choose,
 };
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::externs::sift_f2e_pg_collate_is_c;
 use sift_pg_base::abi::consts_shared::COL_STRAT_NE;
-use sift_pg_f2_storage::storage::derived::core::{
-    sift_proj_link_of, sift_proj_part_meets_pend, sift_proj_serve_part,
-};
+use sift_pg_f2_storage::storage::derived::core::{sift_proj_link_of, sift_proj_part_meets_pend, sift_proj_serve_part};
 /// C-ABI mirror of `SiftProjServeIn` (`src/col/f2/proj/proj.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -107,13 +102,8 @@ fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
     unsafe {
         let b = &c.base;
         let n = b.n.max(0) as usize;
-        s.serve = host_alloc_in(
-            ptr::null_mut(),
-            n.max(1) * size_of::<CSiftProjPartServe>(),
-            8,
-            false,
-        )
-        .cast::<CSiftProjPartServe>();
+        s.serve = host_alloc_in(ptr::null_mut(), n.max(1) * size_of::<CSiftProjPartServe>(), 8, false)
+            .cast::<CSiftProjPartServe>();
         if s.serve.is_null() {
             return;
         }
@@ -133,11 +123,7 @@ fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
                 proj_key_bloom: s.key_bloom,
             };
             let srv = sift_proj_serve_part(ptr::from_ref(&inp).cast());
-            *s.serve.add(i) = CSiftProjPartServe {
-                serve: srv.serve,
-                why: srv.why,
-                proj_gen: srv.proj_gen,
-            };
+            *s.serve.add(i) = CSiftProjPartServe { serve: srv.serve, why: srv.why, proj_gen: srv.proj_gen };
             if srv.serve != SPS_BASE {
                 s.nserved += 1;
             }
@@ -168,20 +154,13 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
 ) -> CSiftAggProjChoice {
     unsafe {
         if c.is_null() || q.is_null() {
-            return CSiftAggProjChoice {
-                cand: -1,
-                ..Default::default()
-            };
+            return CSiftAggProjChoice { cand: -1, ..Default::default() };
         }
         let ctx = &*c;
         let nsrc = ctx.nsrc.max(0) as usize;
         let mut cands: Vec<CSiftAggProjCand> = Vec::with_capacity(nsrc.max(1));
         for s in sift_pg_base::guard::opt_slice(ctx.src, nsrc) {
-            cands.push(CSiftAggProjCand {
-                spec: &s.spec,
-                parts: &s.parts,
-                serve: s.serve,
-            });
+            cands.push(CSiftAggProjCand { spec: &s.spec, parts: &s.parts, serve: s.serve });
         }
         let mut cost = CSiftAggProjCost {
             seq_page: 1.0,
@@ -201,11 +180,7 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
         let inp = CSiftAggProjInput {
             q,
             cost,
-            base_order: if base_order.nkeys > 0 {
-                &base_order
-            } else {
-                ptr::null()
-            },
+            base_order: if base_order.nkeys > 0 { &base_order } else { ptr::null() },
             base: ctx.base.part,
             nbase: ctx.base.n,
             ncols,
@@ -260,9 +235,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_part_of(
             return Ok(ptr::null());
         };
         let n = src.parts.nparts.max(0) as usize;
-        if let Some(idx) =
-            proj_part_binary_search(n, gen_id, |i| (*src.parts.parts.add(i)).part_gen)
-        {
+        if let Some(idx) = proj_part_binary_search(n, gen_id, |i| (*src.parts.parts.add(i)).part_gen) {
             return Ok(src.parts.parts.add(idx));
         }
         Err(sift_r3_pg_proj_part_missing_err(src.name.as_ptr(), gen_id))
@@ -276,8 +249,7 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
     unsafe {
         let (ctx, src) = (&*c, &*s);
         let nb = ctx.base.n.max(0) as usize;
-        let gens =
-            host_alloc_in(ptr::null_mut(), nb.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
+        let gens = host_alloc_in(ptr::null_mut(), nb.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
         let mut n = 0usize;
         if !gens.is_null() {
             for i in 0..nb {
@@ -295,12 +267,7 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
 pub(crate) fn sift_agg_proj_query_pred(p: &CSiftProjPred) -> CSiftAggProjPred {
     let pr = p;
     let (op, sel) = proj_query_pred_classify(pr.op, pr.nvals);
-    CSiftAggProjPred {
-        leaf: pr.leaf,
-        op,
-        nvals: pr.nvals,
-        sel,
-    }
+    CSiftAggProjPred { leaf: pr.leaf, op, nvals: pr.nvals, sel }
 }
 /* ---- proj/key.c ---- */
 pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: bool) -> bool {
@@ -313,10 +280,7 @@ pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: boo
                 if ordered {
                     sift_f2e_pg_collate_is_c(collid)
                 } else {
-                    sift_f2e_pg_collation_deterministic(
-                        collid,
-                        SiftErrBuf::uninit_header().as_mut_ptr(),
-                    )
+                    sift_f2e_pg_collation_deterministic(collid, SiftErrBuf::uninit_header().as_mut_ptr())
                 }
             }
             BPCHAROID => false,
@@ -336,11 +300,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
         if (meta.flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) != 0 && meta.leaf >= 0 {
             *out = CSiftProjPred {
                 leaf: meta.leaf as i16,
-                op: if (meta.flags & SK_SEARCHNULL) != 0 {
-                    SPO_IS_NULL
-                } else {
-                    SPO_IS_NOT_NULL
-                },
+                op: if (meta.flags & SK_SEARCHNULL) != 0 { SPO_IS_NULL } else { SPO_IS_NOT_NULL },
                 kind: 0,
                 nvals: 0,
                 vals: ptr::null(),
@@ -359,64 +319,36 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
         }
         let kc = proj_key_class_of(meta.att, meta.arg);
         let ck = proj_cell_kind_of(kc);
-        if (kc == ProjKeyClass::Bytea && !meta.headerless)
-            || kc == ProjKeyClass::None
-            || meta.leaf_kind != ck
-        {
+        if (kc == ProjKeyClass::Bytea && !meta.headerless) || kc == ProjKeyClass::None || meta.leaf_kind != ck {
             return Ok(false);
         }
         if kc == ProjKeyClass::Text {
             if meta.collation == 0
-                || !sift_f2e_pg_collation_deterministic(
-                    meta.collation,
-                    SiftErrBuf::uninit_header().as_mut_ptr(),
-                )
+                || !sift_f2e_pg_collation_deterministic(meta.collation, SiftErrBuf::uninit_header().as_mut_ptr())
             {
                 return Ok(false);
             }
-            if st != BTEQUAL_STRAT
-                && st != COL_STRAT_NE as u16
-                && !sift_f2e_pg_collate_is_c(meta.collation)
-            {
+            if st != BTEQUAL_STRAT && st != COL_STRAT_NE as u16 && !sift_f2e_pg_collate_is_c(meta.collation) {
                 return Ok(false);
             }
         }
         if kc == ProjKeyClass::Numeric && st == COL_STRAT_NE as u16 {
             return Ok(false);
         }
-        let nalloc = if is_array {
-            meta.array_nitems.max(1)
-        } else {
-            1
-        } as usize;
-        let vals = host_alloc_in(cx, nalloc * size_of::<CSiftProjConst>(), 8, false)
-            .cast::<CSiftProjConst>();
+        let nalloc = if is_array { meta.array_nitems.max(1) } else { 1 } as usize;
+        let vals = host_alloc_in(cx, nalloc * size_of::<CSiftProjConst>(), 8, false).cast::<CSiftProjConst>();
         if vals.is_null() {
             return Ok(false);
         }
         *out = CSiftProjPred {
             leaf: meta.leaf as i16,
-            op: if is_array {
-                SPO_IN
-            } else {
-                (st - BTLESS_STRAT) as u8
-            },
+            op: if is_array { SPO_IN } else { (st - BTLESS_STRAT) as u8 },
             kind: ck,
             nvals: 1,
             vals,
         };
         let _ = (SK_ISNULL, CStr::from_bytes_with_nul);
-        sift_r3_pg_proj_key_fill_vals(
-            sk,
-            kc as u32,
-            meta.leaf_scale,
-            meta.arg,
-            st,
-            is_array,
-            out,
-            vals,
-            cx,
-        )
+        sift_r3_pg_proj_key_fill_vals(sk, kc as u32, meta.leaf_scale, meta.arg, st, is_array, out, vals, cx)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
@@ -429,8 +361,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
 ) -> Result<Option<*mut CSiftProjPred>, SiftError> {
     unsafe {
         let n = nkeys.max(0) as usize;
-        let preds = host_alloc_in(cx, n.max(1) * size_of::<CSiftProjPred>(), 8, false)
-            .cast::<CSiftProjPred>();
+        let preds = host_alloc_in(cx, n.max(1) * size_of::<CSiftProjPred>(), 8, false).cast::<CSiftProjPred>();
         if preds.is_null() {
             return Ok(None);
         }

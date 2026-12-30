@@ -3,27 +3,24 @@ use super::backend::query;
 use super::misc_plan::has_agg_spec_rs;
 use super::read::{clamp_row_est, dim_price, pg_cost_params, probe_run_cost_rs};
 use super::{
-    PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND,
-    PB_TAG_BITMAP_HEAP_SCAN as TAG_BITMAP_HEAP_SCAN, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
-    PB_TAG_HASH as TAG_HASH, PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN,
-    PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_LIMIT as TAG_LIMIT,
-    PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
-    PB_TAG_NESTLOOP as TAG_NESTLOOP, PB_TAG_SORT as TAG_SORT,
-    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_INDEX_SCAN,
-    TAG_CTE_SCAN, TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE, TAG_MERGEJOIN, TAG_RESULT,
-    bms_is_empty, list_first, list_len, list_nth, node_tag, pg_mcxt_delete,
+    PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_BITMAP_HEAP_SCAN as TAG_BITMAP_HEAP_SCAN,
+    PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN, PB_TAG_HASH as TAG_HASH, PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN,
+    PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL,
+    PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND, PB_TAG_NESTLOOP as TAG_NESTLOOP, PB_TAG_SORT as TAG_SORT,
+    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_INDEX_SCAN, TAG_CTE_SCAN,
+    TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE, TAG_MERGEJOIN, TAG_RESULT, bms_is_empty, list_first, list_len,
+    list_nth, node_tag, pg_mcxt_delete,
 };
 use crate::plan::consts::{
-    BTREE_AM_OID, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH,
-    F_JSONB_EACH_TEXT, F_JSONB_TO_RECORDSET, INNER_VAR, JOIN_INNER, JOIN_SEMI, OUTER_VAR,
-    RTE_FUNCTION, SIFT_SUBSELECT_RUN_OPS,
+    BTREE_AM_OID, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT,
+    F_JSONB_TO_RECORDSET, INNER_VAR, JOIN_INNER, JOIN_SEMI, OUTER_VAR, RTE_FUNCTION, SIFT_SUBSELECT_RUN_OPS,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::pg;
 use core::ptr;
 use sift_cost::{
-    PlanCostSummary, plan_cached_probe_cost_exact as plan_cached_probe_cost, plan_equiv_cost,
-    plan_no_costlier, plan_no_costlier_plain,
+    PlanCostSummary, plan_cached_probe_cost_exact as plan_cached_probe_cost, plan_equiv_cost, plan_no_costlier,
+    plan_no_costlier_plain,
 };
 use sift_host::SiftError;
 use sift_plan_ir::PathCost;
@@ -32,12 +29,7 @@ fn rel_class_info(relid: u32) -> Result<Option<(u32, f64, f64, u32)>, SiftError>
         return Ok(None);
     }
     let class = pg::lookup_class(u64::from(relid))?;
-    Ok((class.found != 0).then_some((
-        class.am as u32,
-        class.pages.max(1.0),
-        class.tuples,
-        class.tablespace as u32,
-    )))
+    Ok((class.found != 0).then_some((class.am as u32, class.pages.max(1.0), class.tuples, class.tablespace as u32)))
 }
 fn plan_under_wrappers(mut p: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     for _ in 0..32 {
@@ -57,10 +49,7 @@ fn plan_under_wrappers(mut p: *const sift_abi::PgNode) -> *const sift_abi::PgNod
     }
     p
 }
-fn plan_cached_probe_run_cost(
-    stmt: *const sift_abi::PgNode,
-    inner: *const sift_abi::PgNode,
-) -> Result<f64, SiftError> {
+fn plan_cached_probe_run_cost(stmt: *const sift_abi::PgNode, inner: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     let params = pg_cost_params();
     let scan = plan_under_wrappers(inner);
     if scan.is_null() {
@@ -72,10 +61,7 @@ fn plan_cached_probe_run_cost(
     let scan_qual = pi.qual;
     let scan_rows = pi.rows;
     let scan_total = pi.total;
-    let indexid = if tag == TAG_BITMAP_HEAP_SCAN
-        && !lefttree.is_null()
-        && node_tag(lefttree) == TAG_BITMAP_INDEX_SCAN
-    {
+    let indexid = if tag == TAG_BITMAP_HEAP_SCAN && !lefttree.is_null() && node_tag(lefttree) == TAG_BITMAP_INDEX_SCAN {
         let lpe = query::tail::plan_extra(lefttree.cast_const());
         lpe.index_or_join as u32
     } else if tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN {
@@ -98,12 +84,7 @@ fn plan_cached_probe_run_cost(
     }
     let f1 = backend::sift_range::format_one_index(indexid as u64)?;
     if f1 != 0 {
-        return Ok(scan_total
-            + if scan != inner {
-                SIFT_SUBSELECT_RUN_OPS * params.cpu_operator_cost
-            } else {
-                0.0
-            });
+        return Ok(scan_total + if scan != inner { SIFT_SUBSELECT_RUN_OPS * params.cpu_operator_cost } else { 0.0 });
     }
     let psi = query::tail::pstmt_info(stmt);
     let rtable = psi.rtable;
@@ -122,10 +103,7 @@ fn plan_cached_probe_run_cost(
         let qc = pg::qual_cost(scan_qual, core::ptr::null_mut(), 0)?;
         per_row_qual = qc.per_tuple;
     }
-    if tag == TAG_BITMAP_HEAP_SCAN
-        && !lefttree.is_null()
-        && node_tag(lefttree) == TAG_BITMAP_INDEX_SCAN
-    {
+    if tag == TAG_BITMAP_HEAP_SCAN && !lefttree.is_null() && node_tag(lefttree) == TAG_BITMAP_INDEX_SCAN {
         let lpi = query::tail::plan_info(lefttree.cast_const());
         fetch_rows = fetch_rows.max(lpi.rows);
     } else if (tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN) && !scan_qual.is_null() {
@@ -187,11 +165,7 @@ fn is_lateral_jsonb_unnest(stmt: *const sift_abi::PgNode, fs: *const sift_abi::P
     let fi = query::tail::op_func_info(fe);
     matches!(
         fi.function,
-        F_JSONB_EACH
-            | F_JSONB_EACH_TEXT
-            | F_JSONB_ARRAY_ELEMENTS
-            | F_JSONB_ARRAY_ELEMENTS_TEXT
-            | F_JSONB_TO_RECORDSET
+        F_JSONB_EACH | F_JSONB_EACH_TEXT | F_JSONB_ARRAY_ELEMENTS | F_JSONB_ARRAY_ELEMENTS_TEXT | F_JSONB_TO_RECORDSET
     )
 }
 fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftError> {
@@ -207,9 +181,7 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
             }
         }
         let pe = query::tail::plan_extra(plan);
-        for item in unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast())
-        } {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast()) } {
             let f = rewritten_unnest_fanout(item)?;
             if f > 0.0 {
                 return Ok(f);
@@ -225,9 +197,7 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
     }
     if tag == TAG_APPEND || tag == TAG_MERGE_APPEND {
         let pe = query::tail::plan_extra(plan);
-        for item in unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast())
-        } {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast()) } {
             let f = rewritten_unnest_fanout(item)?;
             if f > 0.0 {
                 return Ok(f);
@@ -241,17 +211,9 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
             return Ok(f);
         }
     }
-    if !pi.right.is_null() {
-        rewritten_unnest_fanout(pi.right)
-    } else {
-        Ok(-1.0)
-    }
+    if !pi.right.is_null() { rewritten_unnest_fanout(pi.right) } else { Ok(-1.0) }
 }
-fn cte_scan_source_att(
-    node: *const sift_abi::PgNode,
-    attno: i16,
-    depth: i32,
-) -> Option<(i32, i16)> {
+fn cte_scan_source_att(node: *const sift_abi::PgNode, attno: i16, depth: i32) -> Option<(i32, i16)> {
     if node.is_null() || depth >= 16 || attno <= 0 {
         return None;
     }
@@ -272,10 +234,7 @@ fn cte_scan_source_att(
         let pe = query::tail::plan_extra(node);
         return Some((pe.cte_plan_id as i32, vatt));
     }
-    if matches!(
-        tag,
-        TAG_HASH | TAG_SORT | TAG_UNIQUE | TAG_MATERIAL | TAG_MEMOIZE | TAG_AGG
-    ) {
+    if matches!(tag, TAG_HASH | TAG_SORT | TAG_UNIQUE | TAG_MATERIAL | TAG_MEMOIZE | TAG_AGG) {
         return cte_scan_source_att(pi.left, vatt, depth + 1);
     }
     None
@@ -374,11 +333,7 @@ fn plan_cte_scan_est_rows(stmt: *const sift_abi::PgNode, node: *const sift_abi::
             let itag = node_tag(inner);
             let ok_kind = itag == TAG_UNIQUE
                 || itag == TAG_AGG
-                || (is_semi
-                    && matches!(
-                        itag,
-                        TAG_INDEX_ONLY_SCAN | TAG_INDEX_SCAN | TAG_BITMAP_HEAP_SCAN
-                    ));
+                || (is_semi && matches!(itag, TAG_INDEX_ONLY_SCAN | TAG_INDEX_SCAN | TAG_BITMAP_HEAP_SCAN));
             if ipi.rows > est && ok_kind {
                 let lpi = query::tail::plan_info(left.cast_const());
                 if lpi.rows > 0.0 {
@@ -402,11 +357,7 @@ fn plan_equiv_walk(
     let tag = node_tag(node);
     if tag == TAG_CTE_SCAN {
         let eff = plan_cte_scan_est_rows(stmt, node);
-        let rs = if node_rows > 0.0 {
-            eff / node_rows
-        } else {
-            1.0
-        };
+        let rs = if node_rows > 0.0 { eff / node_rows } else { 1.0 };
         return Ok((node_total, rs, eff, false));
     }
     if tag == TAG_NESTLOOP && !lefttree.is_null() && !righttree.is_null() {
@@ -421,12 +372,7 @@ fn plan_equiv_walk(
             if run >= 0.0 {
                 let (oc, os, orows, _) = plan_equiv_walk(stmt, lefttree, unnest_fanout)?;
                 let probe_rows = (node_rows * os).max(orows * rpi.rows);
-                return Ok((
-                    (oc + orows * run + probe_rows * cpu_tup).min(node_total),
-                    os,
-                    probe_rows,
-                    true,
-                ));
+                return Ok(((oc + orows * run + probe_rows * cpu_tup).min(node_total), os, probe_rows, true));
             }
         }
         if unnest_fanout > 0.0
@@ -438,12 +384,7 @@ fn plan_equiv_walk(
             if op {
                 let eff_pairs = orows * unnest_fanout;
                 let rs = (eff_pairs / node_rows.max(1.0)).min(1.0);
-                return Ok((
-                    (oc + orows * rpi.total + eff_pairs * cpu_tup).min(node_total),
-                    rs,
-                    eff_pairs,
-                    true,
-                ));
+                return Ok(((oc + orows * rpi.total + eff_pairs * cpu_tup).min(node_total), rs, eff_pairs, true));
             }
         }
     }
@@ -457,21 +398,14 @@ fn plan_equiv_walk(
             let spi = query::tail::plan_info(sub.cast_const());
             spi.total
         };
-        return Ok((
-            plan_equiv_cost(node_total, (node_total - sub_total).max(0.0), sc, ss),
-            ss,
-            srows,
-            sp,
-        ));
+        return Ok((plan_equiv_cost(node_total, (node_total - sub_total).max(0.0), sc, ss), ss, srows, sp));
     }
     if tag == TAG_APPEND || tag == TAG_MERGE_APPEND {
         let pe = query::tail::plan_extra(node);
         let plans = pe.children;
         let (mut sum, mut raw, mut w_rows, mut s_rows, mut e_rows) = (0.0, 0.0, 0.0, 0.0, 0.0);
         let mut any_probe = false;
-        for ch in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plans).cast()) }
-        {
+        for ch in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plans).cast()) } {
             let cpi = query::tail::plan_info(ch.cast_const());
             let (cc, cs, crows, cp) = plan_equiv_walk(stmt, ch, unnest_fanout)?;
             sum += cc;
@@ -482,12 +416,7 @@ fn plan_equiv_walk(
             any_probe |= cp;
         }
         let rs = if w_rows > 0.0 { s_rows / w_rows } else { 1.0 };
-        return Ok((
-            plan_equiv_cost(node_total, (node_total - raw).max(0.0), sum, rs),
-            rs,
-            e_rows,
-            any_probe,
-        ));
+        return Ok((plan_equiv_cost(node_total, (node_total - raw).max(0.0), sum, rs), rs, e_rows, any_probe));
     }
     let (lc, ls, lrows, lp) = plan_equiv_walk(stmt, lefttree, unnest_fanout)?;
     let (rc, rs, rrows, rp) = plan_equiv_walk(stmt, righttree, unnest_fanout)?;
@@ -508,17 +437,7 @@ fn plan_equiv_walk(
     if same_cte_self_join(node) {
         eff = eff.max(lrows.min(rrows));
     }
-    Ok((
-        plan_equiv_cost(
-            node_total,
-            (node_total - (ltot + rtot)).max(0.0),
-            lc + rc,
-            scale,
-        ),
-        scale,
-        eff,
-        lp || rp,
-    ))
+    Ok((plan_equiv_cost(node_total, (node_total - (ltot + rtot)).max(0.0), lc + rc, scale), scale, eff, lp || rp))
 }
 pub fn plan_equiv_cost_rs(
     plain: *const sift_abi::PgNode,
@@ -547,16 +466,8 @@ pub fn plan_no_costlier_rs(
 ) -> Result<bool, SiftError> {
     let pa = backend::sift_range::compare_paths(a.cast_mut(), b.cast_mut())?;
     Ok(plan_no_costlier(
-        PathCost {
-            disabled_nodes: pa.left_disabled as i32,
-            startup: 0.0,
-            total: pa.left_cost,
-        },
-        PathCost {
-            disabled_nodes: pa.right_disabled as i32,
-            startup: 0.0,
-            total: pa.right_cost,
-        },
+        PathCost { disabled_nodes: pa.left_disabled as i32, startup: 0.0, total: pa.left_cost },
+        PathCost { disabled_nodes: pa.right_disabled as i32, startup: 0.0, total: pa.right_cost },
         fuzz,
     ))
 }
@@ -569,15 +480,9 @@ pub fn plan_no_costlier_plain_rs(
     let rpsi = query::tail::pstmt_info(rewritten);
     let ppsi = query::tail::pstmt_info(plain);
     let pa = backend::sift_range::compare_paths(rpsi.plan, ppsi.plan)?;
-    let (da, db, ca, cb) = (
-        pa.left_disabled as i32,
-        pa.right_disabled as i32,
-        pa.left_cost,
-        pa.right_cost,
-    );
+    let (da, db, ca, cb) = (pa.left_disabled as i32, pa.right_disabled as i32, pa.left_cost, pa.right_cost);
     let (has_equiv, equiv) = if da == db && db == 0 {
-        let scratch =
-            pg::create_context(core::ptr::null_mut(), c"sift cost compare".as_ptr().cast())?;
+        let scratch = pg::create_context(core::ptr::null_mut(), c"sift cost compare".as_ptr().cast())?;
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
         let res = plan_equiv_cost_rs(plain, rewritten);
         drop(_old_mcxt);
@@ -587,17 +492,9 @@ pub fn plan_no_costlier_plain_rs(
         (false, 0.0)
     };
     let (ok, eff_plain) = plan_no_costlier_plain(
-        PathCost {
-            disabled_nodes: da,
-            startup: 0.0,
-            total: ca,
-        },
+        PathCost { disabled_nodes: da, startup: 0.0, total: ca },
         PlanCostSummary {
-            cost: PathCost {
-                disabled_nodes: db,
-                startup: 0.0,
-                total: cb,
-            },
+            cost: PathCost { disabled_nodes: db, startup: 0.0, total: cb },
             equiv_total: if has_equiv { Some(equiv) } else { None },
         },
         fuzz,
@@ -616,24 +513,14 @@ fn strip_pg17_disable_cost(cost: f64) -> f64 {
         return cost;
     }
     let dc = crate::plan::host::snapshot::path_settings().disable_cost;
-    if dc > 0.0 && cost >= dc {
-        cost - (cost / dc).floor() * dc
-    } else {
-        cost
-    }
+    if dc > 0.0 && cost >= dc { cost - (cost / dc).floor() * dc } else { cost }
 }
 pub(crate) fn export_dim_cost(
     r: *mut sift_abi::PgNode,
     c: *mut sift_abi::PgNode,
     f: *mut sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
-    Ok(strip_pg17_disable_cost(dim_price(
-        r.cast(),
-        c,
-        false,
-        0,
-        f,
-    )?))
+    Ok(strip_pg17_disable_cost(dim_price(r.cast(), c, false, 0, f)?))
 }
 pub(crate) fn export_read_cost(
     r: *mut sift_abi::PgNode,
@@ -643,11 +530,5 @@ pub(crate) fn export_read_cost(
     Ok(strip_pg17_disable_cost(dim_price(r.cast(), c, true, 0, f)?))
 }
 pub(super) fn export_scope_join_cost(c: *mut sift_abi::PgNode, f: u32) -> Result<f64, SiftError> {
-    Ok(strip_pg17_disable_cost(dim_price(
-        ptr::null(),
-        c,
-        true,
-        f,
-        ptr::null(),
-    )?))
+    Ok(strip_pg17_disable_cost(dim_price(ptr::null(), c, true, f, ptr::null())?))
 }

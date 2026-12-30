@@ -1,21 +1,18 @@
 use crate::plan::abi::unnest::{
-    CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, F_JSONB_BUILD_OBJECT_ANY, INDEX_VAR, INNER_VAR,
-    IS_NOT_NULL, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, OUTER_VAR, PARAM_EXEC, PARAM_EXTERN,
-    SIFT_AGG_ELEM_VATT, SIFT_STAR_MAX_PAY,
+    CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, F_JSONB_BUILD_OBJECT_ANY, INDEX_VAR, INNER_VAR, IS_NOT_NULL, IS_NULL,
+    JOIN_INNER, LIMIT_OPTION_COUNT, OUTER_VAR, PARAM_EXEC, PARAM_EXTERN, SIFT_AGG_ELEM_VATT, SIFT_STAR_MAX_PAY,
 };
 use crate::plan::common::pg_call;
 use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
-    TAG_ALTSUBPLAN, cb_finish, get_tle_by_resno, lappend, lappend_int, list_first, list_len,
-    list_member, list_nth, mutator_recurse, node_children, node_inspect, pg_copy, requests,
-    strip_relabel_const, text_bytes_equal,
+    TAG_ALTSUBPLAN, cb_finish, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member, list_nth,
+    mutator_recurse, node_children, node_inspect, pg_copy, requests, strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::host::{
-    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
-    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
-    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
+    UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::{c_int, c_void};
@@ -23,9 +20,7 @@ use core::ptr;
 use sift_abi::handles::{PlanState, SiftAggScanSrc};
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest::dead::{
-    BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok,
-};
+use sift_agg_exec::unnest::dead::{BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
 fn target_var(
@@ -39,21 +34,11 @@ fn target_var(
     }
     let e = strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?;
     let en = node_inspect(e.cast())?;
-    if en.tag == TAG_VAR {
-        Ok(Some(en))
-    } else {
-        Ok(None)
-    }
+    if en.tag == TAG_VAR { Ok(Some(en)) } else { Ok(None) }
 }
-fn lookup_child(
-    ps: *mut sift_abi::handles::PlanState,
-) -> Result<*mut sift_abi::handles::PlanState, SiftError> {
+fn lookup_child(ps: *mut sift_abi::handles::PlanState) -> Result<*mut sift_abi::handles::PlanState, SiftError> {
     let psn = node_inspect_hint(ps.cast(), 2)?;
-    if psn.i32s[0] == 1 || psn.i32s[0] == 2 {
-        Ok(psn.ptrs[3].cast())
-    } else {
-        Ok(psn.ptrs[1].cast())
-    }
+    if psn.i32s[0] == 1 || psn.i32s[0] == 2 { Ok(psn.ptrs[3].cast()) } else { Ok(psn.ptrs[1].cast()) }
 }
 fn lookup_var(
     mut ps: *mut sift_abi::handles::PlanState,
@@ -72,11 +57,7 @@ fn lookup_var(
                 return Ok(None);
             }
         } else {
-            let expect = if pln.i32s[0] == 10 {
-                INDEX_VAR
-            } else {
-                OUTER_VAR
-            };
+            let expect = if pln.i32s[0] == 10 { INDEX_VAR } else { OUTER_VAR };
             if vn.i32s[0] != expect {
                 return Ok(None);
             }
@@ -120,11 +101,7 @@ fn resolve_ios_vars_node(
         }
         return pg_copy(node.cast());
     }
-    mutator_recurse(
-        node.cast(),
-        (resolve_ios_vars_cb as *mut u8).cast(),
-        ctx.cast(),
-    )
+    mutator_recurse(node.cast(), (resolve_ios_vars_cb as *mut u8).cast(), ctx.cast())
 }
 unsafe extern "C" fn resolve_ios_vars_cb(
     node: *mut sift_abi::PgNode,
@@ -214,13 +191,7 @@ fn collect_key_qual(
         let jps = node_inspect_hint(join.cast(), 2)?;
         node_inspect_hint(jps.ptrs[0].cast_const().cast(), 1)?.ptrs[2]
     };
-    let root_tlist = node_inspect_hint(
-        node_inspect_hint(root.cast(), 2)?.ptrs[0]
-            .cast_const()
-            .cast(),
-        1,
-    )?
-    .ptrs[0];
+    let root_tlist = node_inspect_hint(node_inspect_hint(root.cast(), 2)?.ptrs[0].cast_const().cast(), 1)?.ptrs[0];
     let (left, right) = crate::plan::unnest::host::list_pair(op.ptrs[0].cast())?;
     for (a, b) in [(left, right), (right, left)] {
         let v = node_inspect(strip_relabel_const(a.cast())?.cast())?;
@@ -320,9 +291,7 @@ fn inspect_dead_dim_plan(
             if !pl.ptrs[2].is_null() {
                 return Ok(false);
             }
-        } else if let Some(info) =
-            crate::plan::order::first_path::distinct_on_res(ips.ptrs[0].cast_const().cast())?
-        {
+        } else if let Some(info) = crate::plan::order::first_path::distinct_on_res(ips.ptrs[0].cast_const().cast())? {
             if distinct.is_some() {
                 return Ok(false);
             }
@@ -342,10 +311,7 @@ fn inspect_dead_dim_plan(
     let ips = node_inspect_hint(inner.cast(), 2)?;
     let pl = node_inspect_hint(ips.ptrs[0].cast_const().cast(), 1)?;
     let (index_quals, index_pred) = match pl.i32s[0] {
-        2 | 3 => (
-            pl.ptrs[2],
-            crate::plan::host::pg::index_predicate(ips.ptrs[5].cast())?,
-        ),
+        2 | 3 => (pl.ptrs[2], crate::plan::host::pg::index_predicate(ips.ptrs[5].cast())?),
         4 => {
             let outer_ps = ips.ptrs[1];
             if outer_ps.is_null() {
@@ -355,10 +321,7 @@ fn inspect_dead_dim_plan(
             if ops.i32s[0] != 5 {
                 return Ok(false);
             }
-            (
-                pl.ptrs[2],
-                crate::plan::host::pg::index_predicate(ops.ptrs[5].cast())?,
-            )
+            (pl.ptrs[2], crate::plan::host::pg::index_predicate(ops.ptrs[5].cast())?)
         }
         1 => (ptr::null_mut(), ptr::null_mut()),
         _ => return Ok(false),
@@ -372,11 +335,7 @@ fn inspect_dead_dim_plan(
         let (nkey, katt, keq, kcoll) = info.keys();
         let len = nkey as usize;
         let (atts, ops, colls) = unsafe {
-            (
-                crate::guard::opt_slice(katt, len),
-                crate::guard::opt_slice(keq, len),
-                crate::guard::opt_slice(kcoll, len),
-            )
+            (crate::guard::opt_slice(katt, len), crate::guard::opt_slice(keq, len), crate::guard::opt_slice(kcoll, len))
         };
         for k in 0..len {
             let (att, eqop, coll) = (atts[k], ops[k], colls[k]);
@@ -397,11 +356,7 @@ fn inspect_dead_dim_plan(
     let is_ios = pl.i32s[0] == 3;
     for qlist in [pl.ptrs[1], index_quals] {
         for qual in crate::plan::unnest::host::list_ptrs(qlist.cast()) {
-            let q = if is_ios {
-                resolve_ios_vars(qual.cast(), pl.ptrs[3].cast())?
-            } else {
-                qual
-            };
+            let q = if is_ios { resolve_ios_vars(qual.cast(), pl.ptrs[3].cast())? } else { qual };
             if !collect_key_qual(out, dim_ps.cast(), join.cast(), q.cast(), scanrelid)?
                 && !collect_static_qual(out, q.cast(), scanrelid)?
             {
@@ -414,25 +369,11 @@ fn inspect_dead_dim_plan(
             return Ok(false);
         }
     }
-    let dim_tlist = node_inspect_hint(
-        node_inspect_hint(dim_ps.cast(), 2)?.ptrs[0]
-            .cast_const()
-            .cast(),
-        1,
-    )?
-    .ptrs[0];
+    let dim_tlist = node_inspect_hint(node_inspect_hint(dim_ps.cast(), 2)?.ptrs[0].cast_const().cast(), 1)?.ptrs[0];
     let mut npay = 0usize;
     for item in crate::plan::unnest::host::list_ptrs(dim_tlist.cast()) {
         let te = node_inspect(item)?;
-        let mut v = lookup_var(
-            dim_ps,
-            if !join.is_null() {
-                join.cast()
-            } else {
-                inner.cast()
-            },
-            te.i32s[0],
-        )?;
+        let mut v = lookup_var(dim_ps, if !join.is_null() { join.cast() } else { inner.cast() }, te.i32s[0])?;
         if !join.is_null() {
             if let Some(ref vn) = v
                 && vn.i32s[0] == INNER_VAR
@@ -574,9 +515,7 @@ pub unsafe fn jexpr_injective_dim_pay_inner(
             }
             let cond_rcol = var.i32s[1] - 1;
             if cond.i32s[0] == IS_NULL {
-                if !is_null_const(w.ptrs[1].cast())?
-                    || jexpr_build_obj_rcol(x, en.ptrs[2].cast())? != cond_rcol
-                {
+                if !is_null_const(w.ptrs[1].cast())? || jexpr_build_obj_rcol(x, en.ptrs[2].cast())? != cond_rcol {
                     return Ok(None);
                 }
             } else if cond.i32s[0] == IS_NOT_NULL {
@@ -664,9 +603,7 @@ pub fn elem_single_eq_slot_inner(s: *const sift_abi::PgNode) -> Result<c_int, Si
     if opf == 0 {
         return Ok(-1);
     }
-    if crate::plan::host::pg::operator_strategy(u64::from(opno), u64::from(opf))? as i32
-        != BTEQUAL_STRATEGY_NUMBER
-    {
+    if crate::plan::host::pg::operator_strategy(u64::from(opno), u64::from(opf))? as i32 != BTEQUAL_STRATEGY_NUMBER {
         return Ok(-1);
     }
     if matches!(vt, TEXTOID | VARCHAROID | BPCHAROID) && !text_bytes_equal(coll)? {

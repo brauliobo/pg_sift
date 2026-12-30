@@ -1,18 +1,16 @@
 //! Unit tests for the safe Rust modules in `sift-ht`:
 //! `exists_plan`, `exists_driver`, `fuse_safety`, and `fuse_plan`.
 
-
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
-    EX_REFUSE_MAX_DIMS, ExClauseMeta, ExExtendMeta, ExMainDimsMeta, ExPtr, ExRelClauses, ExSubMeta,
-    ExTestDimPost, ExistsPlanHost, ex_run_extend, ex_run_main_unique,
+    EX_REFUSE_MAX_DIMS, ExClauseMeta, ExExtendMeta, ExMainDimsMeta, ExPtr, ExRelClauses, ExSubMeta, ExTestDimPost,
+    ExistsPlanHost, ex_run_extend, ex_run_main_unique,
 };
 use sift_ht::exists_plan::{
-    EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, EX_J_RIGHT_EQUI, EX_JQ_KEEP, EX_JQ_REJECT,
-    EX_JQ_SKIP, EX_REL_FUNC, EX_REL_LAT_SUBQ, EX_REL_PLAIN, ExDateRangeIr, ExEcIr,
-    ExExtendPrecheckArgs, ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr,
-    ExValidateTestDimsArgs, ex_classify_sub_rels, ex_disjoint_date_ranges, ex_extend_precheck,
-    ex_join_clause_ok, ex_main_unique, ex_plain_sub_ok, ex_route_join_qual, ex_sub_counts_check,
+    EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, EX_J_RIGHT_EQUI, EX_JQ_KEEP, EX_JQ_REJECT, EX_JQ_SKIP,
+    EX_REL_FUNC, EX_REL_LAT_SUBQ, EX_REL_PLAIN, ExDateRangeIr, ExEcIr, ExExtendPrecheckArgs, ExMainDimIr, ExProbeVarIr,
+    ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr, ExValidateTestDimsArgs, ex_classify_sub_rels, ex_disjoint_date_ranges,
+    ex_extend_precheck, ex_join_clause_ok, ex_main_unique, ex_plain_sub_ok, ex_route_join_qual, ex_sub_counts_check,
     ex_validate_test_dims,
 };
 
@@ -23,45 +21,21 @@ fn test_exists_plan_and_driver() {
     assert!(ex_plain_sub_ok(
         true,
         false,
-        &[ExEcIr {
-            has_const: false,
-            nmembers: 2,
-            nsources: 1,
-            all_sources_have_plain: true
-        }]
+        &[ExEcIr { has_const: false, nmembers: 2, nsources: 1, all_sources_have_plain: true }]
     ));
     assert!(!ex_plain_sub_ok(
         true,
         false,
-        &[ExEcIr {
-            has_const: false,
-            nmembers: 2,
-            nsources: 1,
-            all_sources_have_plain: false
-        }]
+        &[ExEcIr { has_const: false, nmembers: 2, nsources: 1, all_sources_have_plain: false }]
     ));
 
     let (el, lats, lefts) = ex_classify_sub_rels(
         &[
-            ExRelIr {
-                relid: 1,
-                kind: EX_REL_FUNC,
-            },
-            ExRelIr {
-                relid: 2,
-                kind: EX_REL_LAT_SUBQ,
-            },
-            ExRelIr {
-                relid: 3,
-                kind: EX_REL_PLAIN,
-            },
+            ExRelIr { relid: 1, kind: EX_REL_FUNC },
+            ExRelIr { relid: 2, kind: EX_REL_LAT_SUBQ },
+            ExRelIr { relid: 3, kind: EX_REL_PLAIN },
         ],
-        &[ExSjIr {
-            is_left: true,
-            rh_singleton: true,
-            commute_empty: true,
-            rh_relid: 2,
-        }],
+        &[ExSjIr { is_left: true, rh_singleton: true, commute_empty: true, rh_relid: 2 }],
         4,
     )
     .unwrap();
@@ -96,68 +70,18 @@ fn test_exists_plan_and_driver() {
         nmain: 2,
         td_dim: 2,
         has_resid: false,
-        dims: &[ExTestDimIr {
-            dim_idx: 2,
-            mode: EX_J_INNER_EQUI,
-            ranked: false,
-            on_ok: true,
-            key_off: 0,
-            key_len: 1
-        }],
-        keys: &[ExTestKeyIr {
-            has_probe: true,
-            kexpr_ok: true,
-            probe_expr_ok: true,
-            var_off: 0,
-            var_len: 1
-        }],
-        vars: &[ExProbeVarIr {
-            varno: 10,
-            varattno: 1,
-            varlevelsup: 0,
-            role: -1
-        }]
+        dims: &[ExTestDimIr { dim_idx: 2, mode: EX_J_INNER_EQUI, ranked: false, on_ok: true, key_off: 0, key_len: 1 }],
+        keys: &[ExTestKeyIr { has_probe: true, kexpr_ok: true, probe_expr_ok: true, var_off: 0, var_len: 1 }],
+        vars: &[ExProbeVarIr { varno: 10, varattno: 1, varlevelsup: 0, role: -1 }]
     }));
 
     assert!(ex_disjoint_date_ranges(&[
-        ExDateRangeIr {
-            empty: false,
-            lo_inf: false,
-            lo_inc: true,
-            hi_inf: false,
-            hi_inc: false,
-            lo: 1,
-            hi: 10
-        },
-        ExDateRangeIr {
-            empty: false,
-            lo_inf: false,
-            lo_inc: true,
-            hi_inf: false,
-            hi_inc: false,
-            lo: 10,
-            hi: 20
-        },
+        ExDateRangeIr { empty: false, lo_inf: false, lo_inc: true, hi_inf: false, hi_inc: false, lo: 1, hi: 10 },
+        ExDateRangeIr { empty: false, lo_inf: false, lo_inc: true, hi_inf: false, hi_inc: false, lo: 10, hi: 20 },
     ]));
     assert!(!ex_disjoint_date_ranges(&[
-        ExDateRangeIr {
-            empty: false,
-            lo_inf: false,
-            lo_inc: true,
-            hi_inf: false,
-            hi_inc: true,
-            lo: 1,
-            hi: 10
-        },
-        ExDateRangeIr {
-            empty: false,
-            lo_inf: false,
-            lo_inc: true,
-            hi_inf: false,
-            hi_inc: false,
-            lo: 10,
-            hi: 20
-        },
+        ExDateRangeIr { empty: false, lo_inf: false, lo_inc: true, hi_inf: false, hi_inc: true, lo: 1, hi: 10 },
+        ExDateRangeIr { empty: false, lo_inf: false, lo_inc: true, hi_inf: false, hi_inc: false, lo: 10, hi: 20 },
     ]));
 
     assert!(ex_main_unique(
@@ -170,17 +94,8 @@ fn test_exists_plan_and_driver() {
                 range_disjoint: true,
                 ..ExMainDimIr::default()
             },
-            ExMainDimIr {
-                mode: EX_J_LEFT_EQUI,
-                nkeys: 1,
-                singleton: true,
-                rel_unique: true,
-                ..ExMainDimIr::default()
-            },
-            ExMainDimIr {
-                mode: EX_J_RIGHT_EQUI,
-                ..ExMainDimIr::default()
-            },
+            ExMainDimIr { mode: EX_J_LEFT_EQUI, nkeys: 1, singleton: true, rel_unique: true, ..ExMainDimIr::default() },
+            ExMainDimIr { mode: EX_J_RIGHT_EQUI, ..ExMainDimIr::default() },
         ]
     ));
 
@@ -205,16 +120,7 @@ fn test_exists_plan_and_driver() {
             Ok(ExSubMeta {
                 query_ok: true,
                 max_relid: 3,
-                rels: vec![
-                    ExRelIr {
-                        relid: 1,
-                        kind: EX_REL_FUNC,
-                    },
-                    ExRelIr {
-                        relid: 2,
-                        kind: EX_REL_LAT_SUBQ,
-                    },
-                ],
+                rels: vec![ExRelIr { relid: 1, kind: EX_REL_FUNC }, ExRelIr { relid: 2, kind: EX_REL_LAT_SUBQ }],
                 ..ExSubMeta::default()
             })
         }
@@ -224,12 +130,7 @@ fn test_exists_plan_and_driver() {
         fn elem_base_quals(&mut self, _: bool, _: u32) -> Result<bool, SiftError> {
             Ok(true)
         }
-        fn rel_join_quals(
-            &mut self,
-            _: u32,
-            _: &[u32],
-            _: &[bool],
-        ) -> Result<Vec<ExClauseMeta>, SiftError> {
+        fn rel_join_quals(&mut self, _: u32, _: &[u32], _: &[bool]) -> Result<Vec<ExClauseMeta>, SiftError> {
             Ok(Vec::new())
         }
         fn push_root_resid(&mut self, _: bool, _: ExPtr) -> Result<bool, SiftError> {
@@ -264,9 +165,7 @@ fn test_exists_plan_and_driver() {
             Ok(false)
         }
     }
-    let mut mh = MockExHost {
-        refused: Vec::new(),
-    };
+    let mut mh = MockExHost { refused: Vec::new() };
     assert!(!ex_run_extend(&mut mh, true).unwrap());
     assert_eq!(mh.refused, vec![EX_REFUSE_MAX_DIMS]);
     assert!(ex_run_main_unique(&mut mh).unwrap());

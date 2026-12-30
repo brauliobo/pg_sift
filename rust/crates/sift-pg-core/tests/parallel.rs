@@ -14,13 +14,7 @@ fn compact_queue_claims_only_nonempty_parts() {
     let weights = [0, 1, 0, 9, 0];
     let mut claimed = Vec::new();
     unsafe {
-        assert!(sift_rs_morsel_init_weighted(
-            queue,
-            5,
-            parts.as_ptr(),
-            weights.as_ptr(),
-            4
-        ));
+        assert!(sift_rs_morsel_init_weighted(queue, 5, parts.as_ptr(), weights.as_ptr(), 4));
         let mut out = MaybeUninit::uninit();
         while sift_morsel_claim(queue, 0, out.as_mut_ptr()) {
             let m = out.assume_init();
@@ -32,19 +26,7 @@ fn compact_queue_claims_only_nonempty_parts() {
         assert_eq!(sift_morsel_theta_load(queue), 10);
     }
     claimed.sort_unstable();
-    assert_eq!(
-        claimed,
-        [
-            (1, 0),
-            (1, 1),
-            (1, 2),
-            (1, 3),
-            (1, 4),
-            (3, 0),
-            (3, 1),
-            (3, 2)
-        ]
-    );
+    assert_eq!(claimed, [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4), (3, 0), (3, 1), (3, 2)]);
 }
 
 #[test]
@@ -60,23 +42,13 @@ fn one_writer_publishes_a_complete_error() {
                 let barrier = &barrier;
                 let shared = &shared;
                 scope.spawn(move || {
-                    let err = CShmErr {
-                        code: id,
-                        arg0: id,
-                        arg1: id,
-                        hint: std::ptr::null(),
-                        msg: [id as u8; 96],
-                    };
+                    let err = CShmErr { code: id, arg0: id, arg1: id, hint: std::ptr::null(), msg: [id as u8; 96] };
                     barrier.wait();
-                    unsafe { sift_errlatch_post(shared.load(Ordering::Relaxed), &err) }
-                        .then_some(id)
+                    unsafe { sift_errlatch_post(shared.load(Ordering::Relaxed), &err) }.then_some(id)
                 })
             })
             .collect();
-        let winners: Vec<_> = handles
-            .into_iter()
-            .filter_map(|h| h.join().unwrap())
-            .collect();
+        let winners: Vec<_> = handles.into_iter().filter_map(|h| h.join().unwrap()).collect();
         assert_eq!(winners.len(), 1);
         let mut out = MaybeUninit::uninit();
         let err = unsafe {
@@ -99,13 +71,7 @@ fn workers_claim_each_granule_once_across_lane_counts() {
     for participants in [1, 2, 7, 32, 65] {
         for work in [std::ptr::null(), weights.as_ptr()] {
             unsafe {
-                assert!(sift_rs_morsel_init_weighted(
-                    queue,
-                    parts.len() as u32,
-                    parts.as_ptr(),
-                    work,
-                    participants
-                ));
+                assert!(sift_rs_morsel_init_weighted(queue, parts.len() as u32, parts.as_ptr(), work, participants));
                 with_morsel_queue(queue, |q| {
                     let counts = [const { std::sync::atomic::AtomicU32::new(0) }; 580];
                     std::thread::scope(|scope| {
@@ -139,13 +105,7 @@ fn drain_and_claims_split_every_granule_once() {
     let parts = [4096, 0, 8192, 1];
     for _ in 0..50 {
         unsafe {
-            assert!(sift_rs_morsel_init_weighted(
-                queue,
-                parts.len() as u32,
-                parts.as_ptr(),
-                std::ptr::null(),
-                4
-            ));
+            assert!(sift_rs_morsel_init_weighted(queue, parts.len() as u32, parts.as_ptr(), std::ptr::null(), 4));
             with_morsel_queue(queue, |q| {
                 let barrier = std::sync::Barrier::new(4);
                 let taken: u32 = std::thread::scope(|scope| {
@@ -177,7 +137,5 @@ fn queue_rejects_more_granules_than_a_cursor_holds() {
     let mut storage = Storage([MaybeUninit::uninit(); 4608]);
     let parts = [u32::MAX, 1];
     let queue = storage.0.as_mut_ptr().cast();
-    assert!(!unsafe {
-        sift_rs_morsel_init_weighted(queue, 2, parts.as_ptr(), std::ptr::null(), 2)
-    });
+    assert!(!unsafe { sift_rs_morsel_init_weighted(queue, 2, parts.as_ptr(), std::ptr::null(), 2) });
 }

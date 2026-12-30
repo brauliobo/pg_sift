@@ -61,9 +61,8 @@ pub fn list_value_leaf(cols: &[ListColMeta], leaf: usize) -> bool {
     let Some(parent_col) = cols.get(d.parent as usize) else {
         return false;
     };
-    let numeric = d.col_type == COLT_FLOAT4
-        || d.col_type == COLT_FLOAT8
-        || (d.col_type >= COLT_INT2 && d.col_type <= COLT_INT8);
+    let numeric =
+        d.col_type == COLT_FLOAT4 || d.col_type == COLT_FLOAT8 || (d.col_type >= COLT_INT2 && d.col_type <= COLT_INT8);
     parent_col.parent < 0
         && d.kind == COLK_SCALAR
         && (d.flags & COLD_LOSSY) == 0
@@ -74,20 +73,14 @@ pub fn list_value_leaf(cols: &[ListColMeta], leaf: usize) -> bool {
 /// Returns whether `leaf` is selected for list measures.
 #[inline]
 pub(crate) fn list_selected(cols: &[ListColMeta], leaf: usize) -> bool {
-    cols.get(leaf)
-        .is_some_and(|d| d.selected && d.kept && list_value_leaf(cols, leaf))
+    cols.get(leaf).is_some_and(|d| d.selected && d.kept && list_value_leaf(cols, leaf))
 }
 
 /// Returns whether `leaf` is an eligible string enum sibling under `parent`.
 #[inline]
 pub(crate) fn list_enum_leaf_ok(cols: &[ListColMeta], parent: i32, leaf: usize) -> bool {
-    cols.get(leaf).is_some_and(|d| {
-        d.parent == parent
-            && d.kind == COLK_SCALAR
-            && d.store == COLS_STR
-            && !d.is_map_key
-            && d.kept
-    })
+    cols.get(leaf)
+        .is_some_and(|d| d.parent == parent && d.kind == COLK_SCALAR && d.store == COLS_STR && !d.is_map_key && d.kept)
 }
 
 /// Returns whether any list measures can be formed on this schema/config.
@@ -116,11 +109,7 @@ pub fn list_reads(has_parent: bool, cols: &[ListColMeta], leaf: usize) -> bool {
 }
 
 /// Validates that stored list-measure metadata can be bound to `cols` starting at `base_nmeas`.
-pub fn validate_bind_lists(
-    cols: &[ListColMeta],
-    base_nmeas: u16,
-    lists: &[ListMeasureMeta],
-) -> bool {
+pub fn validate_bind_lists(cols: &[ListColMeta], base_nmeas: u16, lists: &[ListMeasureMeta]) -> bool {
     if lists.len() > LIST_MAX {
         return false;
     }
@@ -203,12 +192,7 @@ pub struct EnumCandSet {
 
 impl EnumCandSet {
     pub fn new(leaf: u16, exact: bool) -> Self {
-        Self {
-            leaf,
-            exact,
-            bad: false,
-            vals: Vec::new(),
-        }
+        Self { leaf, exact, bad: false, vals: Vec::new() }
     }
 
     /// Inserts `bytes` into the sorted unique candidate set, marking `bad = true`
@@ -249,16 +233,9 @@ pub struct PackedListEnum {
 /// Sorts `cands` by `(nvals, leaf)` and greedily packs valid candidates into
 /// measure slots starting at `cnt_slot + 1`, honoring `LIST_ENUM_MAX` and
 /// `SIFT_SCOPE_MEAS_CAP`. Returns `(packed_enums, enum_complete_mask)`.
-pub fn pack_enum_candidates(
-    cands: &mut [EnumCandSet],
-    cur_nmeas: usize,
-    cnt_slot: u16,
-) -> (Vec<PackedListEnum>, u32) {
+pub fn pack_enum_candidates(cands: &mut [EnumCandSet], cur_nmeas: usize, cnt_slot: u16) -> (Vec<PackedListEnum>, u32) {
     sift_host::sort::sort_by(&mut cands[..], &mut |a, b| {
-        a.vals
-            .len()
-            .cmp(&b.vals.len())
-            .then_with(|| a.leaf.cmp(&b.leaf))
+        a.vals.len().cmp(&b.vals.len()).then_with(|| a.leaf.cmp(&b.leaf))
     });
     let mut out = Vec::new();
     let mut complete_mask = 0u32;
@@ -295,11 +272,7 @@ pub fn kahan_list_add(sum: &mut f64, comp: &mut f64, dv: f64) -> bool {
         return false;
     }
     let t = *sum + dv;
-    *comp += if sum.abs() >= dv.abs() {
-        (*sum - t) + dv
-    } else {
-        (dv - t) + *sum
-    };
+    *comp += if sum.abs() >= dv.abs() { (*sum - t) + dv } else { (dv - t) + *sum };
     *sum = t;
     sum.is_finite() && comp.is_finite()
 }
@@ -375,12 +348,7 @@ pub fn fold_list_row_range(
     nenums: usize,
     enum_matches: impl Fn(usize, usize) -> bool,
 ) -> FoldedListRow {
-    let mut res = FoldedListRow {
-        aside: parent_aside,
-        cnt: 0,
-        avg_bits: 0,
-        ecnt: [0; LIST_ENUM_MAX],
-    };
+    let mut res = FoldedListRow { aside: parent_aside, cnt: 0, avg_bits: 0, ecnt: [0; LIST_ENUM_MAX] };
     if res.aside {
         return res;
     }
@@ -516,11 +484,7 @@ fn infer_lists_with<E>(
             avg_slot,
             cnt_slot,
             has_bins: col.has_cut,
-            bin_cut: if col.has_cut {
-                [col.bin_cut[0].to_bits(), col.bin_cut[1].to_bits()]
-            } else {
-                [0, 0]
-            },
+            bin_cut: if col.has_cut { [col.bin_cut[0].to_bits(), col.bin_cut[1].to_bits()] } else { [0, 0] },
             enum_complete_mask,
             enums,
         });
@@ -541,31 +505,30 @@ pub fn infer_lists_from_p1(
     if p1_cols.len() != cols.len() {
         return None;
     }
-    let Ok(out) =
-        infer_lists_with::<core::convert::Infallible>(has_parent, base_nmeas, cols, |v, parent| {
-            let mut cands = Vec::new();
-            for (e, kc) in p1_cols.iter().enumerate() {
-                if cands.len() >= 16 {
-                    break;
-                }
-                if !list_enum_leaf_ok(cols, parent, e)
-                    || kc.dict_overflow
-                    || kc.active_vals.is_empty()
-                    || kc.active_vals.len() > LIST_ENUM_SLOTS_MAX
-                {
-                    continue;
-                }
-                let exact = !kc.has_exc && !p1_cols[parent as usize].has_exc && !p1_cols[v].has_exc;
-                let mut ec = EnumCandSet::new(e as u16, exact);
-                for val in &kc.active_vals {
-                    ec.add(val);
-                }
-                if !ec.bad && !ec.vals.is_empty() {
-                    cands.push(ec);
-                }
+    let Ok(out) = infer_lists_with::<core::convert::Infallible>(has_parent, base_nmeas, cols, |v, parent| {
+        let mut cands = Vec::new();
+        for (e, kc) in p1_cols.iter().enumerate() {
+            if cands.len() >= 16 {
+                break;
             }
-            Ok(cands)
-        });
+            if !list_enum_leaf_ok(cols, parent, e)
+                || kc.dict_overflow
+                || kc.active_vals.is_empty()
+                || kc.active_vals.len() > LIST_ENUM_SLOTS_MAX
+            {
+                continue;
+            }
+            let exact = !kc.has_exc && !p1_cols[parent as usize].has_exc && !p1_cols[v].has_exc;
+            let mut ec = EnumCandSet::new(e as u16, exact);
+            for val in &kc.active_vals {
+                ec.add(val);
+            }
+            if !ec.bad && !ec.vals.is_empty() {
+                cands.push(ec);
+            }
+        }
+        Ok(cands)
+    });
     Some(out)
 }
 

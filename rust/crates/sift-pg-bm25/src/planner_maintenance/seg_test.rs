@@ -13,8 +13,7 @@ use crate::liveness::seg_lookup_rs;
 use crate::planner_maintenance::write_buffer;
 use crate::seg_abi::{CSiftAttrBlock, CSiftDocChunk, SIFT_BLK_PAGES, SIFT_SB_PAGES};
 use crate::segment::{
-    attr_block_get, seg_docs_next_rs, seg_page_rs, sift_rs_r3_seg_attr_ncols,
-    sift_rs_r3_seg_block_attr, sift_seg_close,
+    attr_block_get, seg_docs_next_rs, seg_page_rs, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr, sift_seg_close,
 };
 use crate::walk_api::CSiftSegStats;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -89,19 +88,8 @@ pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(
                 }
                 let seg = open_seg_rs(index.cast(), e, cxt.cast(), false)?;
                 let mut st = <CSiftSegStats as FromZeros>::new_zeroed();
-                let mut po = PostEmitArg {
-                    fcinfo,
-                    seg_gen: e.seg_gen,
-                    err: None,
-                };
-                let wr = seg_walk_op(
-                    seg,
-                    &score_ref,
-                    false,
-                    &mut st,
-                    Some(test_emit_post_cb),
-                    (&raw mut po).cast(),
-                );
+                let mut po = PostEmitArg { fcinfo, seg_gen: e.seg_gen, err: None };
+                let wr = seg_walk_op(seg, &score_ref, false, &mut st, Some(test_emit_post_cb), (&raw mut po).cast());
                 sift_seg_close(seg);
                 wr?;
                 if let Some(err) = po.err {
@@ -152,11 +140,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                     (c"postings: position records", p.pos_records, 0),
                     (c"dict: term suffixes", p.dict_terms, st.nterms),
                     (c"dict: entries", p.dict_entries, st.nterms),
-                    (
-                        c"dict: inline keys and tf",
-                        p.dict_inline_keys,
-                        p.inline_terms,
-                    ),
+                    (c"dict: inline keys and tf", p.dict_inline_keys, p.inline_terms),
                     (c"dict: inline positions", p.dict_inline_pos, 0),
                     (c"dict: block headers", p.dict_blocks, 0),
                     (c"dict: index and root", p.dictidx, 0),
@@ -165,28 +149,15 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                 for (name, bytes, items) in rows {
                     known += bytes;
                     let vals = [e.seg_gen, name.as_ptr() as usize as u64, bytes, items];
-                    pg_emit_row(
-                        fcinfo,
-                        &SQL_TEST_SEGMENT_PARTS_KINDS,
-                        &vals,
-                        &[false, false, false, items == 0],
-                    )?;
+                    pg_emit_row(fcinfo, &SQL_TEST_SEGMENT_PARTS_KINDS, &vals, &[false, false, false, items == 0])?;
                 }
                 for (name, bytes) in [
                     (c"live pages", live),
-                    (
-                        c"other (page headers, segment header, unused end)",
-                        e.bytes.wrapping_sub(known),
-                    ),
+                    (c"other (page headers, segment header, unused end)", e.bytes.wrapping_sub(known)),
                     (c"segment total", e.bytes),
                 ] {
                     let vals = [e.seg_gen, name.as_ptr() as usize as u64, bytes, 0];
-                    pg_emit_row(
-                        fcinfo,
-                        &SQL_TEST_SEGMENT_PARTS_KINDS,
-                        &vals,
-                        &[false, false, false, true],
-                    )?;
+                    pg_emit_row(fcinfo, &SQL_TEST_SEGMENT_PARTS_KINDS, &vals, &[false, false, false, true])?;
                 }
                 pg_mcxt_reset(cxt.cast());
             }
@@ -196,8 +167,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Res
 }
 pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe {
-        const SQL_TEST_ATTR_DUMP_KINDS: [u8; 6] =
-            [COL_I64, COL_I64, COL_I32, COL_I32, COL_CSTR, COL_I64];
+        const SQL_TEST_ATTR_DUMP_KINDS: [u8; 6] = [COL_I64, COL_I64, COL_I32, COL_I32, COL_CSTR, COL_I64];
         const SEGMENT_COLUMN_NAMES: [&CStr; 3] = [c"value", c"null", c"unknown"];
         with_srf_segs(fcinfo, None, |index, _snap, cxt, _fm, segs| {
             for e in segs {
@@ -226,13 +196,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                     continue;
                                 }
                                 let mut pres = [0u64; SIFT_OFFMASK_WORDS];
-                                let pok = seg_page_rs(
-                                    &mut *seg,
-                                    &dc,
-                                    pg,
-                                    pres.as_mut_ptr(),
-                                    ptr::null_mut(),
-                                )?;
+                                let pok = seg_page_rs(&mut *seg, &dc, pg, pres.as_mut_ptr(), ptr::null_mut())?;
                                 if !pok {
                                     continue;
                                 }
@@ -250,11 +214,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                         if ((pres[(off - 1) / 64] >> ((off - 1) % 64)) & 1) == 0 {
                                             continue;
                                         }
-                                        let (st, val) = attr_block_get(
-                                            &ab,
-                                            pg % SIFT_BLK_PAGES,
-                                            (off - 1) as i32,
-                                        );
+                                        let (st, val) = attr_block_get(&ab, pg % SIFT_BLK_PAGES, (off - 1) as i32);
                                         let name = SEGMENT_COLUMN_NAMES[(st as usize).min(2)];
                                         let vals = [
                                             e.seg_gen,
@@ -266,14 +226,8 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                         ];
                                         let nulls = [false, false, false, false, false, st != 0];
                                         let er = {
-                                            let _outer =
-                                                crate::dispatch::PgMcxtGuard::switch(outer);
-                                            pg_emit_row(
-                                                fcinfo,
-                                                &SQL_TEST_ATTR_DUMP_KINDS,
-                                                &vals,
-                                                &nulls,
-                                            )
+                                            let _outer = crate::dispatch::PgMcxtGuard::switch(outer);
+                                            pg_emit_row(fcinfo, &SQL_TEST_ATTR_DUMP_KINDS, &vals, &nulls)
                                         };
                                         er?;
                                     }
@@ -294,18 +248,12 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
         })
     }
 }
-pub(crate) fn sql_test_segment_formats(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), SiftError> {
+pub(crate) fn sql_test_segment_formats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     const SQL_TEST_SEGMENT_FORMATS_KINDS: [u8; 3] = [COL_I64, COL_CSTR, COL_I32];
     let nulls = [false; 3];
     with_srf_segs(fcinfo, None, |_index, _snap, _cxt, format_minor, segs| {
         for e in segs {
-            let vals = [
-                e.seg_gen,
-                kind_name_cstr(e.kind).as_ptr() as usize as u64,
-                u64::from(e.format),
-            ];
+            let vals = [e.seg_gen, kind_name_cstr(e.kind).as_ptr() as usize as u64, u64::from(e.format)];
             pg_emit_row(fcinfo, &SQL_TEST_SEGMENT_FORMATS_KINDS, &vals, &nulls)?;
         }
         let vals = [0, c"metapage minor".as_ptr() as usize as u64, format_minor];
@@ -320,11 +268,7 @@ pub(crate) fn sql_test_bm25_upgrade_format(
     let r = sql_workers::test_upgrade(fcinfo)?;
     let index = r.index;
     let upgraded = r.upgraded;
-    let res = if upgraded {
-        wbuf_rotate(index).map(|_| ())
-    } else {
-        Ok(())
-    };
+    let res = if upgraded { wbuf_rotate(index).map(|_| ()) } else { Ok(()) };
     let _ = write_buffer::close_index(index, true);
     res?;
     unsafe { *out = u64::from(upgraded) };
@@ -368,31 +312,20 @@ pub(crate) fn sql_test_blob_op(
                     }
                     let seg = open_seg_rs(index, e, cxt, false)?;
                     let mut info = SiftTermInfo::default();
-                    let lr =
-                        seg_lookup_rs(&mut *seg, term.as_ptr(), term.len() as i32, &raw mut info);
+                    let lr = seg_lookup_rs(&mut *seg, term.as_ptr(), term.len() as i32, &raw mut info);
                     if !matches!(lr, Ok(true)) || (info.flags & SIFT_TERM_INLINE) != 0 {
                         sift_seg_close(seg);
                         lr?;
                         continue;
                     }
-                    let pos_sub = if (info.flags & SIFT_TERM_POS) != 0 {
-                        info.pos_len
-                    } else {
-                        0
-                    };
+                    let pos_sub = if (info.flags & SIFT_TERM_POS) != 0 { info.pos_len } else { 0 };
                     let len = (info.post_len - pos_sub) as usize;
                     let mut raw = vec![0u8; len.max(1)];
-                    let gr = seg_sr_read(
-                        &raw mut (*seg).sr,
-                        info.post_off,
-                        len,
-                        raw.as_mut_ptr().cast(),
-                    );
+                    let gr = seg_sr_read(&raw mut (*seg).sr, info.post_off, len, raw.as_mut_ptr().cast());
                     sift_seg_close(seg);
                     gr?;
                     let bdatum = host::bytea(crate::host::ffi_input(raw.as_ptr()), len as u64)?;
-                    const SQL_TEST_BLOB_KINDS: [u8; 5] =
-                        [COL_RAW, COL_I32, COL_I32, COL_I32, COL_I32];
+                    const SQL_TEST_BLOB_KINDS: [u8; 5] = [COL_RAW, COL_I32, COL_I32, COL_I32, COL_I32];
                     let vals = [
                         bdatum,
                         u64::from(info.flags & !(SIFT_TERM_POS | SIFT_TERM_POS2)),
@@ -400,12 +333,7 @@ pub(crate) fn sql_test_blob_op(
                         u64::from(info.codec_len),
                         u64::from(info.nnib),
                     ];
-                    return Ok(Some(pg_result_row(
-                        fcinfo,
-                        &SQL_TEST_BLOB_KINDS,
-                        &vals,
-                        &[false; 5],
-                    )?));
+                    return Ok(Some(pg_result_row(fcinfo, &SQL_TEST_BLOB_KINDS, &vals, &[false; 5])?));
                 }
                 Ok(None)
             })();
@@ -437,6 +365,5 @@ pub(crate) use super::segment_diagnostics::{
     mem_clear_rs, mem_sample_rs, mem_track_rs, mem_watch_gone_rs, mem_watch_rs, test_merge_term_rs,
 };
 pub(crate) use super::segment_diagnostics::{
-    sql_test_bm25_wbuf_seal, sql_test_bridge_search, sql_test_posblk, sql_test_read_stats,
-    sql_test_wbuf_reads,
+    sql_test_bm25_wbuf_seal, sql_test_bridge_search, sql_test_posblk, sql_test_read_stats, sql_test_wbuf_reads,
 };

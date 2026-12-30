@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{
     CPackItem, CPackedSlot, CPartDesc, CPartHeaderData, SIFT_PART_FLAG_INLINE_STREAM, pg_alloc,
-    sift_f2d_page_init_packed, sift_f2d_page_seal_used, sift_f2d_part_open_desc_try,
-    sift_f2d_pglz_compress, sift_f2d_pglz_decompress, sift_f2d_xlog_write_packed_try,
+    sift_f2d_page_init_packed, sift_f2d_page_seal_used, sift_f2d_part_open_desc_try, sift_f2d_pglz_compress,
+    sift_f2d_pglz_decompress, sift_f2d_xlog_write_packed_try,
 };
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps;
@@ -36,14 +36,8 @@ pub unsafe fn sift_rs_pack_item(
         let hdr = part.hdr;
         let inline_payload = part.inline_payload.cast_const();
         let inline_len = part.inline_len;
-        let mut item = CPackItem {
-            part_gen,
-            part_id: hdr.part_id,
-            _pad0: 0,
-            image: ptr::null(),
-            len: 0,
-            _pad1: [0; 6],
-        };
+        let mut item =
+            CPackItem { part_gen, part_id: hdr.part_id, _pad0: 0, image: ptr::null(), len: 0, _pad1: [0; 6] };
         if (hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
             && (inline_len as usize) <= SIFT_PACKED_SLOT_MAX_BYTES as usize
         {
@@ -80,8 +74,8 @@ pub unsafe fn sift_rs_pack_read(
     unsafe {
         let sl = &*slot;
         let hdr_sz = core::mem::size_of::<CPartHeaderData>();
-        let is_compressed = (sl.len as usize) >= hdr_sz
-            && ptr::read_unaligned(bytes.cast::<CPartHeaderData>()).magic == PACKED_PGLZ;
+        let is_compressed =
+            (sl.len as usize) >= hdr_sz && ptr::read_unaligned(bytes.cast::<CPartHeaderData>()).magic == PACKED_PGLZ;
         if !is_compressed {
             let raw = pg_alloc(ptr::null_mut(), usize::from(sl.len), false);
             if raw.is_null() {
@@ -95,8 +89,7 @@ pub unsafe fn sift_rs_pack_read(
         let h = ptr::read_unaligned(bytes.cast::<CPartHeaderData>());
         if (h.inline_meta_off as usize) < hdr_sz
             || h.inline_meta_off >= u32::from(sl.len)
-            || u64::from(h.inline_meta_off) + u64::from(h.inline_meta_len)
-                > SIFT_PACKED_SLOT_MAX_BYTES
+            || u64::from(h.inline_meta_off) + u64::from(h.inline_meta_len) > SIFT_PACKED_SLOT_MAX_BYTES
         {
             return Err(corrupt_err("Invalid compressed slot bounds."));
         }
@@ -144,12 +137,7 @@ pub unsafe fn sift_rs_pack_write(
                 sift_rs_part_publish_caps(rel, h.version, h.fmt21_flags, 0)?;
             }
             end = maxalign(end);
-            let slot = CPackedSlot {
-                part_gen: item.part_gen,
-                part_id: item.part_id,
-                off: end as u16,
-                len: item.len,
-            };
+            let slot = CPackedSlot { part_gen: item.part_gen, part_id: item.part_id, off: end as u16, len: item.len };
             let slot_off = 16 + i * core::mem::size_of::<CPackedSlot>();
             ptr::write_unaligned(data.as_mut_ptr().add(slot_off).cast::<CPackedSlot>(), slot);
             if item.len > 0 && !item.image.is_null() {

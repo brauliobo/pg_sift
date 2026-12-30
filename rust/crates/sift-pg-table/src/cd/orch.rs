@@ -1,15 +1,15 @@
 use crate::cd::api::{sift_col_delta_carry_end, sift_col_delta_carry_feed};
 use crate::cd::compact::{
-    CSiftColDeltaBatch, CSiftColDeltaCompactPlan, CSiftColDeltaPageSource, CSiftColDeltaRemap,
-    SiftColDeltaCarryRs, sift_col_delta_carry_begin, sift_col_delta_carry_free,
+    CSiftColDeltaBatch, CSiftColDeltaCompactPlan, CSiftColDeltaPageSource, CSiftColDeltaRemap, SiftColDeltaCarryRs,
+    sift_col_delta_carry_begin, sift_col_delta_carry_free,
 };
 use crate::cd::epq::CSiftColDeltaLast;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::host::sift_col_delta_batch_free;
 use crate::leaf::cd_disk::cd_disk_release_and_free;
 use crate::leaf::cd_exec::{
-    cd_chain_out_alloc, cd_chain_out_append_page, cd_chain_out_disk_ptr, cd_chain_out_drop,
-    cd_chain_out_prep_feed, cd_chain_out_take_carry, cd_latest_of_into, cd_modify_verdict_into,
+    cd_chain_out_alloc, cd_chain_out_append_page, cd_chain_out_disk_ptr, cd_chain_out_drop, cd_chain_out_prep_feed,
+    cd_chain_out_take_carry, cd_latest_of_into, cd_modify_verdict_into,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -40,8 +40,7 @@ pub unsafe fn sift_col_delta_chain_out_feed(
     rm: *const CSiftColDeltaRemap,
 ) {
     unsafe {
-        let carry =
-            cd_chain_out_prep_feed(o.cast(), (*s).npages, next).cast::<SiftColDeltaCarryRs>();
+        let carry = cd_chain_out_prep_feed(o.cast(), (*s).npages, next).cast::<SiftColDeltaCarryRs>();
         sift_col_delta_carry_feed(carry, p, &*s, next, rm);
     }
 }
@@ -75,16 +74,8 @@ pub unsafe fn sift_col_delta_disk_finish(d: *mut c_void) {
         unsafe { cd_disk_release_and_free(d.cast(), false) };
     }
 }
-pub unsafe fn sift_col_delta_latest_of(
-    r: *mut c_void,
-    l: *const c_void,
-    t: u64,
-) -> CSiftColDeltaLast {
-    let mut last = CSiftColDeltaLast {
-        found: false,
-        xid: 0,
-        cid: 0,
-    };
+pub unsafe fn sift_col_delta_latest_of(r: *mut c_void, l: *const c_void, t: u64) -> CSiftColDeltaLast {
+    let mut last = CSiftColDeltaLast { found: false, xid: 0, cid: 0 };
     unsafe { cd_latest_of_into(r.cast(), l.cast(), t, &mut last) };
     last
 }

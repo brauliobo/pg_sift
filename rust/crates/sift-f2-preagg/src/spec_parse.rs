@@ -4,9 +4,7 @@
 //! lineage granule-map builder, and cost-synopsis / granule-read helpers backing
 //! `src/col/f2/preagg/{spec,cost_synopsis,merge_lookup,build_read}.c`.
 
-use crate::wire::{
-    PreaggCubeDesc, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
-};
+use crate::wire::{PreaggCubeDesc, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST};
 
 fn parse_grouping_ident(bytes: &[u8], pos: &mut usize) -> Result<String, String> {
     if *pos < bytes.len() && bytes[*pos] == b'"' {
@@ -23,8 +21,7 @@ fn parse_grouping_ident(bytes: &[u8], pos: &mut usize) -> Result<String, String>
                 if out.is_empty() {
                     return Err("empty quoted dimension name in grouping_sets".to_owned());
                 }
-                return String::from_utf8(out)
-                    .map_err(|_| "invalid UTF-8 in quoted dimension name".to_owned());
+                return String::from_utf8(out).map_err(|_| "invalid UTF-8 in quoted dimension name".to_owned());
             }
             out.push(bytes[*pos]);
             *pos += 1;
@@ -35,9 +32,7 @@ fn parse_grouping_ident(bytes: &[u8], pos: &mut usize) -> Result<String, String>
         return Err("expected dimension name in grouping_sets".to_owned());
     }
     let mut out = Vec::new();
-    while *pos < bytes.len()
-        && (bytes[*pos].is_ascii_alphanumeric() || bytes[*pos] == b'_' || bytes[*pos] == b'$')
-    {
+    while *pos < bytes.len() && (bytes[*pos].is_ascii_alphanumeric() || bytes[*pos] == b'_' || bytes[*pos] == b'$') {
         out.push(bytes[*pos].to_ascii_lowercase());
         *pos += 1;
     }
@@ -50,12 +45,7 @@ fn skip_ws(bytes: &[u8], pos: &mut usize) {
     }
 }
 
-fn skip_ws_opt_comma(
-    bytes: &[u8],
-    pos: &mut usize,
-    end_ch: Option<u8>,
-    trailing_err: &str,
-) -> Result<bool, String> {
+fn skip_ws_opt_comma(bytes: &[u8], pos: &mut usize, end_ch: Option<u8>, trailing_err: &str) -> Result<bool, String> {
     skip_ws(bytes, pos);
     let saw_comma = *pos < bytes.len() && bytes[*pos] == b',';
     if saw_comma {
@@ -87,9 +77,7 @@ pub fn parse_grouping_sets(value: &str) -> Result<Vec<Vec<String>>, String> {
             return Err("expected '(' to start a grouping set".to_owned());
         }
         if sets.len() >= SIFT_PREAGG_MAX_CUBES {
-            return Err(format!(
-                "grouping_sets exceeds maximum of {SIFT_PREAGG_MAX_CUBES} cubes"
-            ));
+            return Err(format!("grouping_sets exceeds maximum of {SIFT_PREAGG_MAX_CUBES} cubes"));
         }
         pos += 1;
         skip_ws(bytes, &mut pos);
@@ -101,17 +89,10 @@ pub fn parse_grouping_sets(value: &str) -> Result<Vec<Vec<String>>, String> {
                     return Err(format!("duplicate dimension \"{name}\" in grouping set"));
                 }
                 if dims.len() >= SIFT_PREAGG_MAX_DIMS {
-                    return Err(format!(
-                        "grouping set exceeds maximum of {SIFT_PREAGG_MAX_DIMS} dimensions"
-                    ));
+                    return Err(format!("grouping set exceeds maximum of {SIFT_PREAGG_MAX_DIMS} dimensions"));
                 }
                 dims.push(name);
-                let comma = skip_ws_opt_comma(
-                    bytes,
-                    &mut pos,
-                    Some(b')'),
-                    "trailing comma in grouping set",
-                )?;
+                let comma = skip_ws_opt_comma(bytes, &mut pos, Some(b')'), "trailing comma in grouping set")?;
                 if !comma {
                     break;
                 }
@@ -132,11 +113,7 @@ pub fn parse_grouping_sets(value: &str) -> Result<Vec<Vec<String>>, String> {
 
 /// Generates per-fact rollup cube descriptors by dropping trailing element dimensions
 /// (`per_fact_rollups` in `src/col/f2/preagg/spec.c`).
-pub fn build_per_fact_rollups(
-    full: &PreaggCubeDesc,
-    elem_dims: &[u16],
-    existing_ncubes: usize,
-) -> Vec<PreaggCubeDesc> {
+pub fn build_per_fact_rollups(full: &PreaggCubeDesc, elem_dims: &[u16], existing_ncubes: usize) -> Vec<PreaggCubeDesc> {
     let mut out = Vec::new();
     let nelem = elem_dims.len();
     for k in 1..=nelem {

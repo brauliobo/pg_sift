@@ -138,9 +138,7 @@ pub unsafe fn sift_rs_cseg_gorder_ngroups(
     unsafe {
         let g = gord_leaf(seg, col)?;
         let Some(gr) = g.as_ref() else {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} is not there."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
         };
         *out = if gr.hdr.gcol < 0 { 1 } else { gr.hdr.ngroups };
         Ok(())

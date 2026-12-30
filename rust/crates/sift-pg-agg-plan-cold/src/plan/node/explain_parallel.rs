@@ -1,8 +1,6 @@
 use crate::plan::group::root::cstr_opt;
 use core::ffi::{c_char, c_int};
-use sift_agg_vexpr::explain::{
-    ExplainFlags, ExplainOp, ExplainStats, build_explain_ops, explain_parallel_strategy,
-};
+use sift_agg_vexpr::explain::{ExplainFlags, ExplainOp, ExplainStats, build_explain_ops, explain_parallel_strategy};
 use sift_pg_agg_abi::agg::CSiftAggExplainStats;
 fn cbuf_to_string(buf: &[c_char]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
@@ -14,9 +12,7 @@ pub fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const c_char {
         Some("Serial execution") => c"Serial execution".as_ptr(),
         Some("Partial aggregation and merge") => c"Partial aggregation and merge".as_ptr(),
         Some("Repartition groups by hash") => c"Repartition groups by hash".as_ptr(),
-        Some("Repartition distinct values by hash") => {
-            c"Repartition distinct values by hash".as_ptr()
-        }
+        Some("Repartition distinct values by hash") => c"Repartition distinct values by hash".as_ptr(),
         Some("Local Top-N and merge") => c"Local Top-N and merge".as_ptr(),
         _ => core::ptr::null(),
     }
@@ -32,12 +28,7 @@ pub unsafe fn build_explain_ops_from_c(
 ) -> Vec<ExplainOp> {
     let cov_reason = cbuf_to_string(&s.coverage.reason);
     let (simd_s, gmode, pstrat, freason) = unsafe {
-        (
-            cstr_opt(simd).unwrap_or(""),
-            cstr_opt(s.group_mode),
-            cstr_opt(s.par_strategy),
-            cstr_opt(s.fallback_reason),
-        )
+        (cstr_opt(simd).unwrap_or(""), cstr_opt(s.group_mode), cstr_opt(s.par_strategy), cstr_opt(s.fallback_reason))
     };
     let stats = ExplainStats {
         parts_scanned: s.parts_scanned,

@@ -2,9 +2,8 @@
 //! `DELTA_FOR`, `RLE`, `WIDTH_EXC`, `CONST`, `OMIT`).
 
 use crate::soa::codec::{
-    SIFT_SOA_CODEC_CONST, SIFT_SOA_CODEC_DELTA_FOR, SIFT_SOA_CODEC_FOR_BP, SIFT_SOA_CODEC_OMIT,
-    SIFT_SOA_CODEC_RLE, SIFT_SOA_CODEC_WIDTH_EXC, decode_omit_or_const, load_le_u64,
-    load_le_u64_partial,
+    SIFT_SOA_CODEC_CONST, SIFT_SOA_CODEC_DELTA_FOR, SIFT_SOA_CODEC_FOR_BP, SIFT_SOA_CODEC_OMIT, SIFT_SOA_CODEC_RLE,
+    SIFT_SOA_CODEC_WIDTH_EXC, decode_omit_or_const, load_le_u64, load_le_u64_partial,
 };
 use crate::wire::{Span, unzigzag};
 
@@ -36,10 +35,7 @@ fn bp_read_sparse(src: &[u8], bw: u8, base: u64, sel: &[u32], out: &mut [u64]) {
                 *o = u64::from((src[idx >> 1] >> ((idx & 1) * 4)) & 0xf).wrapping_add(base);
             }
         }
-        8 => out
-            .iter_mut()
-            .zip(sel)
-            .for_each(|(o, &i)| *o = u64::from(src[i as usize]).wrapping_add(base)),
+        8 => out.iter_mut().zip(sel).for_each(|(o, &i)| *o = u64::from(src[i as usize]).wrapping_add(base)),
         16 => read_chunks!(2, |c| u64::from(u16::from_le_bytes(c))),
         32 => read_chunks!(4, |c| u64::from(u32::from_le_bytes(c))),
         64 => read_chunks!(8, u64::from_le_bytes),
@@ -56,8 +52,7 @@ fn bp_read_sparse(src: &[u8], bw: u8, base: u64, sel: &[u32], out: &mut [u64]) {
                 }
                 for (o, &i) in out[safe..].iter_mut().zip(&sel[safe..]) {
                     let bit = i as usize * width;
-                    *o = base
-                        .wrapping_add((load_le_u64_partial(&src[bit >> 3..]) >> (bit & 7)) & mask);
+                    *o = base.wrapping_add((load_le_u64_partial(&src[bit >> 3..]) >> (bit & 7)) & mask);
                 }
             } else {
                 while safe > 0 && ((sel[safe - 1] as usize * width) >> 3) + 16 > src.len() {
@@ -74,8 +69,7 @@ fn bp_read_sparse(src: &[u8], bw: u8, base: u64, sel: &[u32], out: &mut [u64]) {
                     let b = bit >> 3;
                     let mut tail = [0u8; 16];
                     tail[..src.len() - b].copy_from_slice(&src[b..]);
-                    *o =
-                        base.wrapping_add(((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask);
+                    *o = base.wrapping_add(((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask);
                 }
             }
         }
@@ -84,14 +78,7 @@ fn bp_read_sparse(src: &[u8], bw: u8, base: u64, sel: &[u32], out: &mut [u64]) {
 
 /// Decodes only the sorted `sel` indices (`< n`) from an [`super::codec::encode_u64`] payload,
 /// validating framing identically to [`super::codec::decode_u64`].
-pub fn decode_u64_sparse(
-    codec: u8,
-    data: &[u8],
-    n: usize,
-    is_signed: bool,
-    sel: &[u32],
-    out: &mut [u64],
-) -> bool {
+pub fn decode_u64_sparse(codec: u8, data: &[u8], n: usize, is_signed: bool, sel: &[u32], out: &mut [u64]) -> bool {
     if out.len() < sel.len() {
         return false;
     }
@@ -115,9 +102,7 @@ fn decode_u64_sparse_inner(
     let mut sp = Span::new(data);
     let dec = |v: u64| if is_signed { unzigzag(v) as u64 } else { v };
     match codec {
-        SIFT_SOA_CODEC_OMIT | SIFT_SOA_CODEC_CONST => {
-            decode_omit_or_const(codec, &mut sp, is_signed, out)
-        }
+        SIFT_SOA_CODEC_OMIT | SIFT_SOA_CODEC_CONST => decode_omit_or_const(codec, &mut sp, is_signed, out),
         SIFT_SOA_CODEC_RLE => {
             let nruns = sp.read_varint32()? as usize;
             if nruns == 0 || nruns > n {
@@ -141,10 +126,7 @@ fn decode_u64_sparse_inner(
                 let end = pos + run;
                 if si < sel.len() && (sel[si] as usize) < end {
                     let v = dec(raw_v);
-                    let take = sel[si..]
-                        .iter()
-                        .take_while(|&&s| (s as usize) < end)
-                        .count();
+                    let take = sel[si..].iter().take_while(|&&s| (s as usize) < end).count();
                     out[si..si + take].fill(v);
                     si += take;
                 }
@@ -168,11 +150,7 @@ fn decode_u64_sparse_inner(
             Some(())
         }
         SIFT_SOA_CODEC_DELTA_FOR => {
-            let (first, dmin_u, bw) = (
-                dec(sp.read_varint()?),
-                unzigzag(sp.read_varint()?) as u64,
-                sp.read_u8()?,
-            );
+            let (first, dmin_u, bw) = (dec(sp.read_varint()?), unzigzag(sp.read_varint()?) as u64, sp.read_u8()?);
             if bw > 64 {
                 return None;
             }
@@ -220,9 +198,8 @@ fn decode_u64_sparse_inner(
                     for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
                         let target = s_u as usize;
                         for idx in k..target {
-                            val = val.wrapping_add(u64::from(
-                                (src[idx >> $shift] >> ((idx & $submask) * $mul)) & $valmask,
-                            ));
+                            val = val
+                                .wrapping_add(u64::from((src[idx >> $shift] >> ((idx & $submask) * $mul)) & $valmask));
                         }
                         k = target;
                         *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
@@ -268,11 +245,7 @@ fn decode_u64_sparse_inner(
                     let (width, mask) = (usize::from(bw), (1u64 << bw) - 1);
                     let mut bit = 0usize;
                     let win = if bw <= 56 { 8 } else { 16 };
-                    let safe = if src.len() >= win {
-                        (((src.len() - win) * 8 + 7) / width + 1).min(last)
-                    } else {
-                        0
-                    };
+                    let safe = if src.len() >= win { (((src.len() - win) * 8 + 7) / width + 1).min(last) } else { 0 };
                     if bw <= 56 {
                         for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
                             let target = s_u as usize;
@@ -292,9 +265,7 @@ fn decode_u64_sparse_inner(
                                 k += take;
                             }
                             for _ in k..target {
-                                val = val.wrapping_add(
-                                    (load_le_u64_partial(&src[bit >> 3..]) >> (bit & 7)) & mask,
-                                );
+                                val = val.wrapping_add((load_le_u64_partial(&src[bit >> 3..]) >> (bit & 7)) & mask);
                                 bit += width;
                             }
                             k = target;
@@ -315,9 +286,7 @@ fn decode_u64_sparse_inner(
                                 let b = bit >> 3;
                                 let mut tail = [0u8; 16];
                                 tail[..src.len() - b].copy_from_slice(&src[b..]);
-                                val = val.wrapping_add(
-                                    ((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask,
-                                );
+                                val = val.wrapping_add(((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask);
                                 bit += width;
                             }
                             k = target;
@@ -350,10 +319,7 @@ fn decode_u64_sparse_inner(
                     return None;
                 }
                 idx += delta;
-                si += sel[si..]
-                    .iter()
-                    .take_while(|&&s| (s as usize) < idx)
-                    .count();
+                si += sel[si..].iter().take_while(|&&s| (s as usize) < idx).count();
                 if si < sel.len() && sel[si] as usize == idx {
                     out[si] = dec(v);
                     si += 1;

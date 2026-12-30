@@ -3,8 +3,8 @@ pub use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64,
-    SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
+    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
+    SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
 pub use sift_abi::ffi::{CSiftI128, CSiftInterval16};
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -19,7 +19,9 @@ pub struct CSiftPackSpec {
     pub sign: [bool; PACK_MAX_KEYS],
     pub shift: [u8; PACK_MAX_KEYS],
 }
-pub use sift_agg_exec::abi_vec_wire_types::{CSiftAggSlot64, CSiftUuid16, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH, SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
+pub use sift_agg_exec::abi_vec_wire_types::{
+    CSiftAggSlot64, CSiftUuid16, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH, SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM,
+};
 /// Tail union of `SiftStrView` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -45,20 +47,13 @@ pub struct CSiftStrView {
 sift_pg_base::from_zeros!(CSiftStrView);
 impl core::fmt::Debug for CSiftStrView {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("CSiftStrView")
-            .field("len", &self.len)
-            .field("prefix", &self.prefix)
-            .finish()
+        f.debug_struct("CSiftStrView").field("len", &self.len).field("prefix", &self.prefix).finish()
     }
 }
 impl CSiftStrView {
     #[inline]
     pub const fn empty() -> Self {
-        Self {
-            len: 0,
-            prefix: [0; 4],
-            u: CSiftStrViewTail { offset: 0 },
-        }
+        Self { len: 0, prefix: [0; 4], u: CSiftStrViewTail { offset: 0 } }
     }
     #[inline]
     pub unsafe fn as_ptr(&self) -> *const u8 {
@@ -88,9 +83,7 @@ pub fn make_strview(bytes: &[u8]) -> CSiftStrView {
             sv.u = CSiftStrViewTail { ptr: src.cast() };
             return sv;
         }
-        let dst = (&raw mut sv)
-            .cast::<u8>()
-            .add(core::mem::offset_of!(CSiftStrView, prefix));
+        let dst = (&raw mut sv).cast::<u8>().add(core::mem::offset_of!(CSiftStrView, prefix));
         if n >= 8 {
             sift_pg_base::guard::copy_opt(src, dst, 8);
             sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
@@ -108,12 +101,7 @@ pub fn make_strview(bytes: &[u8]) -> CSiftStrView {
 }
 pub use sift_pg_col::host::types::agg::CSiftBatchSel;
 #[inline]
-pub unsafe fn host_alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> *mut u8 {
+pub unsafe fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, align, zero, &mut eb) }
 }
@@ -125,10 +113,10 @@ const _: () = {
     assert!(core::mem::offset_of!(CSiftBatchSel, sel) == 256);
     assert!(core::mem::offset_of!(CSiftBatchSel, n_raw) == 256 + (VEC_LEN + SEL_SLACK) * 2);
 };
+pub use crate::consts::SIFT_HT_MIN_SLOTS;
 #[cfg(feature = "host-pg")]
 use sift_abi::SiftStatus;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-pub use crate::consts::SIFT_HT_MIN_SLOTS;
 pub const SIFT_HT_NO_EXT: u32 = u32::MAX;
 pub use crate::consts::{SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`).
@@ -263,13 +251,7 @@ pub use crate::abi::handles::sift_host_realloc_huge;
 #[cfg(not(feature = "host-pg"))]
 pub use sift_pg_base::abi::externs::{sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(feature = "host-pg")]
-pub fn write_err_buf(
-    err: *mut SiftErrBuf,
-    status: SiftStatus,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) {
+pub fn write_err_buf(err: *mut SiftErrBuf, status: SiftStatus, msg: &str, detail: Option<&str>, hint: Option<&str>) {
     if let Some(eb) = unsafe { err.as_mut() } {
         eb.set(status, msg, detail.unwrap_or(""), hint.unwrap_or(""));
     }
@@ -290,10 +272,7 @@ pub(crate) unsafe fn allocate(
     unsafe { c_try(|| MemoryContextAllocAligned(target, bytes, align, flags)).map(|p| p.cast()) }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn resize(
-    ptr: *mut u8,
-    new_bytes: usize,
-) -> Result<*mut u8, sift_host::SiftError> {
+pub(crate) unsafe fn resize(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8, sift_host::SiftError> {
     unsafe { crate::abi::pg_sys::repalloc_huge_try(ptr, new_bytes) }
 }
 #[inline]

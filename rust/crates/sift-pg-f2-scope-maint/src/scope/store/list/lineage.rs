@@ -3,17 +3,11 @@ use crate::scope::store::state::opt_slice;
 use core::ffi::{c_char, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::fuse_plan::fuse_clustering_decide;
-use sift_f2_scope_store::list_meas::{
-    LIST_ENUM_MAX, MEAS_ASIDE, check_list_slab_exact, fold_list_row_range,
-};
+use sift_f2_scope_store::list_meas::{LIST_ENUM_MAX, MEAS_ASIDE, check_list_slab_exact, fold_list_row_range};
 use sift_f2_scope_store::sibling_preagg_exec::step_preagg_gran_record;
 #[inline]
 pub(crate) unsafe fn opt_some_slice<'a, T>(p: *const T, n: usize) -> Option<&'a [T]> {
-    if p.is_null() {
-        None
-    } else {
-        Some(unsafe { sift_pg_base::guard::opt_slice(p, n) })
-    }
+    if p.is_null() { None } else { Some(unsafe { sift_pg_base::guard::opt_slice(p, n) }) }
 }
 /* ---- 1. list_meas.c row folding & slab exactness ---- */
 #[repr(C)]
@@ -58,17 +52,9 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     let (nr, ne) = (nrows as usize, nelem as usize);
     let nen = (nenums as usize).min(LIST_ENUM_MAX);
     unsafe {
-        let at_sl = if at.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(at, nr))
-        };
+        let at_sl = if at.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(at, nr)) };
         let vnull_sl = opt_slice(vnull, ne);
-        let vtags_sl = if vtags.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(vtags, ne))
-        };
+        let vtags_sl = if vtags.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(vtags, ne)) };
         let fvals_sl = if is_float { opt_slice(fvals, ne) } else { &[] };
         let ivals_sl = if !is_float { opt_slice(ivals, ne) } else { &[] };
         let el_sl = el;
@@ -99,8 +85,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
                 |e| {
                     el_sl.iter().any(|d| {
                         d.phys < 0
-                            || (!d.tags.is_null()
-                                && !sift_f2_scope_store::list_meas::path_tag_exact(*d.tags.add(e)))
+                            || (!d.tags.is_null() && !sift_f2_scope_store::list_meas::path_tag_exact(*d.tags.add(e)))
                     })
                 },
                 nen,
@@ -111,9 +96,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
                     }
                     let d = &el_sl[k as usize];
                     if d.is_code {
-                        !*d.cnull.add(e)
-                            && d.target_code[j] >= 0
-                            && *d.code.add(e) == d.target_code[j] as u32
+                        !*d.cnull.add(e) && d.target_code[j] >= 0 && *d.code.add(e) == d.target_code[j] as u32
                     } else {
                         let cell = &*d.cells.add(e);
                         let len_j = ev_lens[j];
@@ -175,23 +158,11 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
     unsafe {
         let es = estart;
         let ne = es[nr] as usize;
-        let pt = if ptags.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(ptags, nr))
-        };
-        let vt = if vtags.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(vtags, ne))
-        };
+        let pt = if ptags.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(ptags, nr)) };
+        let vt = if vtags.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(vtags, ne)) };
         let vn = opt_slice(vnull, ne);
         let fv = if is_float { opt_slice(fvals, ne) } else { &[] };
-        let rok = if row_ok.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(row_ok, nr))
-        };
+        let rok = if row_ok.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(row_ok, nr)) };
         let et_ptrs = enum_tags;
         check_list_slab_exact(
             nr,
@@ -202,11 +173,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
             is_float,
             fv,
             |r| rok.is_none_or(|s| s[r]),
-            |e| {
-                et_ptrs.iter().any(|&p| {
-                    !p.is_null() && !sift_f2_scope_store::list_meas::path_tag_exact(*p.add(e))
-                })
-            },
+            |e| et_ptrs.iter().any(|&p| !p.is_null() && !sift_f2_scope_store::list_meas::path_tag_exact(*p.add(e))),
         )
     }
 }
@@ -233,11 +200,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
         let vn = opt_slice(vnull, end);
         let vt = opt_some_slice(vtags, end);
         let fv = if is_float { opt_slice(fvals, end) } else { &[] };
-        let iv = if !is_float {
-            opt_slice(ivals, end)
-        } else {
-            &[]
-        };
+        let iv = if !is_float { opt_slice(ivals, end) } else { &[] };
         let tgt = opt_slice(target_val.as_ptr().cast::<u8>(), target_val.len());
         let folded = fold_list_row_range(
             e0 as usize,
@@ -248,17 +211,12 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
             is_float,
             fv,
             iv,
-            |e| {
-                kind == 2
-                    && !enum_tags.is_null()
-                    && !sift_f2_scope_store::list_meas::path_tag_exact(*enum_tags.add(e))
-            },
+            |e| kind == 2 && !enum_tags.is_null() && !sift_f2_scope_store::list_meas::path_tag_exact(*enum_tags.add(e)),
             usize::from(kind == 2),
             |_j, e| {
                 !*enum_null.add(e)
                     && *enum_slen.add(e) == target_len
-                    && (target_len == 0
-                        || opt_slice((*enum_s.add(e)).cast::<u8>(), target_len as usize) == tgt)
+                    && (target_len == 0 || opt_slice((*enum_s.add(e)).cast::<u8>(), target_len as usize) == tgt)
             },
         );
         if folded.aside {
@@ -290,15 +248,7 @@ pub(crate) fn sift_rs_f2b_preagg_step_gran(
     take_out: &mut u32,
     bytes_out: &mut u64,
 ) -> bool {
-    match step_preagg_gran_record(
-        g,
-        phys_hi,
-        desc_ngranules,
-        rec_granule,
-        rec_span,
-        rec_nbytes,
-        rec_part_ngranules,
-    ) {
+    match step_preagg_gran_record(g, phys_hi, desc_ngranules, rec_granule, rec_span, rec_nbytes, rec_part_ngranules) {
         Some((take, bytes)) => {
             *take_out = take;
             *bytes_out = bytes;
@@ -319,21 +269,13 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
     cb_arg: *const c_void,
     flags_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let flags = fuse_clustering_decide(
-        want_flags,
-        member_leads_key,
-        nmembers,
-        nkeys,
-        total_rows,
-        gran_rows,
-        |i| {
-            let mut v = -1i64;
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe { first_key_cb(cb_arg, i, &mut v, &mut eb) };
-            crate::scope::store::status_to_err(st, &eb)?;
-            Ok::<_, sift_host::SiftError>(if v < 0 { None } else { Some(v as u32) })
-        },
-    )?;
+    let flags = fuse_clustering_decide(want_flags, member_leads_key, nmembers, nkeys, total_rows, gran_rows, |i| {
+        let mut v = -1i64;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { first_key_cb(cb_arg, i, &mut v, &mut eb) };
+        crate::scope::store::status_to_err(st, &eb)?;
+        Ok::<_, sift_host::SiftError>(if v < 0 { None } else { Some(v as u32) })
+    })?;
     *flags_out = flags;
     Ok(())
 }

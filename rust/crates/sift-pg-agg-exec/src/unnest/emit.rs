@@ -4,9 +4,9 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::emit::{
-    ArithErr, ChunkStep, UNNEST_GATHER_NONE, UNNEST_VEC_DATUM, UNNEST_VEC_STRVIEW, UnnestPairBuf,
-    drive_unnest_chunk, eval_arith_pairs, unnest_count_keep_bits, unnest_derive_clear,
-    unnest_prep_cells_sel, unnest_propagate_derive_on, unnest_slot_holds, unnest_slot_raising,
+    ArithErr, ChunkStep, UNNEST_GATHER_NONE, UNNEST_VEC_DATUM, UNNEST_VEC_STRVIEW, UnnestPairBuf, drive_unnest_chunk,
+    eval_arith_pairs, unnest_count_keep_bits, unnest_derive_clear, unnest_prep_cells_sel, unnest_propagate_derive_on,
+    unnest_slot_holds, unnest_slot_raising,
 };
 use sift_vec::VEC_WORDS;
 #[derive(Debug)]
@@ -149,15 +149,7 @@ pub unsafe fn sift_rs_un_slot_raising(
             }
         }
     }
-    unnest_slot_raising(
-        nc,
-        nel.max(0) as usize,
-        late_elem_mask,
-        has_late_elem,
-        &d_ins[..nd],
-        &read_err[..nc + 1],
-        slot,
-    )
+    unnest_slot_raising(nc, nel.max(0) as usize, late_elem_mask, has_late_elem, &d_ins[..nd], &read_err[..nc + 1], slot)
 }
 pub fn sift_rs_un_slot_holds(
     ncols: c_int,
@@ -168,14 +160,7 @@ pub fn sift_rs_un_slot_holds(
     below: c_int,
 ) -> bool {
     let on_s = on;
-    unnest_slot_holds(
-        ncols.max(0) as usize,
-        nel.max(0) as usize,
-        late_elem_mask,
-        on_s,
-        slot,
-        below,
-    )
+    unnest_slot_holds(ncols.max(0) as usize, nel.max(0) as usize, late_elem_mask, on_s, slot, below)
 }
 pub unsafe fn sift_rs_un_derive_clear(
     ncols: c_int,
@@ -237,33 +222,15 @@ pub unsafe fn sift_rs_un_propagate_derive_on(
         derive_inputs(&nin[..nd], ins, &mut d_ins);
         on
     };
-    unnest_propagate_derive_on(
-        ncols.max(0) as usize,
-        nel.max(0) as usize,
-        &d_ins[..nd],
-        on_s,
-    );
+    unnest_propagate_derive_on(ncols.max(0) as usize, nel.max(0) as usize, &d_ins[..nd], on_s);
 }
-pub unsafe fn sift_rs_un_prep_cells_sel(
-    m: u32,
-    keep: *const u64,
-    eidx: *mut u32,
-    bs: *mut CSiftBatchSel,
-) {
+pub unsafe fn sift_rs_un_prep_cells_sel(m: u32, keep: *const u64, eidx: *mut u32, bs: *mut CSiftBatchSel) {
     let m_u = m as usize;
     let words = m_u.div_ceil(64);
     let (keep_s, eidx_s, bs_ref) = unsafe {
         (
-            if words == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(keep, words)
-            },
-            if m_u == 0 {
-                &mut []
-            } else {
-                crate::guard::opt_slice_mut(eidx, m_u)
-            },
+            if words == 0 { &[] } else { crate::guard::opt_slice(keep, words) },
+            if m_u == 0 { &mut [] } else { crate::guard::opt_slice_mut(eidx, m_u) },
             &mut *bs,
         )
     };
@@ -310,44 +277,24 @@ pub unsafe fn sift_rs_un_emit_chunk(
         let (nel_u, cap_u) = (nel as usize, batch_cap as usize);
         let words = nel_u.div_ceil(64);
         let (keep_s, late_flags, pidx_s, eidx_s) = {
-            let keep_s =
-                (!keep.is_null() && words > 0).then(|| crate::guard::opt_slice(keep, words));
+            let keep_s = (!keep.is_null() && words > 0).then(|| crate::guard::opt_slice(keep, words));
             let late_flags: Option<Vec<bool>> = if !late.is_null() && nel_u > 0 {
-                Some(
-                    crate::guard::opt_slice(late, nel_u)
-                        .iter()
-                        .map(|p| !p.is_null())
-                        .collect(),
-                )
+                Some(crate::guard::opt_slice(late, nel_u).iter().map(|p| !p.is_null()).collect())
             } else {
                 None
             };
-            (
-                keep_s,
-                late_flags,
-                crate::guard::opt_slice_mut(pidx, cap_u),
-                crate::guard::opt_slice_mut(eidx, cap_u),
-            )
+            (keep_s, late_flags, crate::guard::opt_slice_mut(pidx, cap_u), crate::guard::opt_slice_mut(eidx, cap_u))
         };
         let mut err_st = SiftStatus::Ok;
-        let cnt = drive_unnest_chunk(
-            nel_u,
-            row,
-            cap_u,
-            keep_s,
-            late_flags.as_deref(),
-            pidx_s,
-            eidx_s,
-            |step| {
-                if !err_st.is_ok() {
-                    return;
-                }
-                err_st = match step {
-                    ChunkStep::FlushPairs(m) => flush_fn(ctx, m, err),
-                    ChunkStep::LatePair(k) => late_fn(ctx, k, err),
-                };
-            },
-        );
+        let cnt = drive_unnest_chunk(nel_u, row, cap_u, keep_s, late_flags.as_deref(), pidx_s, eidx_s, |step| {
+            if !err_st.is_ok() {
+                return;
+            }
+            err_st = match step {
+                ChunkStep::FlushPairs(m) => flush_fn(ctx, m, err),
+                ChunkStep::LatePair(k) => late_fn(ctx, k, err),
+            };
+        });
         if !err_st.is_ok() {
             return err_st;
         }
@@ -356,14 +303,7 @@ pub unsafe fn sift_rs_un_emit_chunk(
     }
 }
 type PairDatumCopyFn = unsafe fn(*mut c_void, c_int, u64, *mut u64, *mut SiftErrBuf) -> SiftStatus;
-type PairFlushFn = unsafe fn(
-    *mut c_void,
-    *const u32,
-    *const u32,
-    *const CSiftVec,
-    u32,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+type PairFlushFn = unsafe fn(*mut c_void, *const u32, *const u32, *const CSiftVec, u32, *mut SiftErrBuf) -> SiftStatus;
 type PairLateFn = unsafe fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
 pub fn sift_rs_un_pair_buf_new(
     nel: c_int,
@@ -429,23 +369,12 @@ unsafe fn flush_pair_buf_inner(
                 scale: 0,
                 dict: core::ptr::null(),
                 nan: core::ptr::null(),
-                typid: if buf.types[c] == UNNEST_VEC_DATUM {
-                    buf.typids[c]
-                } else {
-                    0
-                },
+                typid: if buf.types[c] == UNNEST_VEC_DATUM { buf.typids[c] } else { 0 },
                 typlen: buf.typlen[c],
                 typbyval: buf.typbyval[c],
             };
         }
-        let st = flush_fn(
-            cb_ctx,
-            buf.pidx.as_ptr(),
-            buf.eidx.as_ptr(),
-            vecs.as_ptr(),
-            m as u32,
-            err,
-        );
+        let st = flush_fn(cb_ctx, buf.pidx.as_ptr(), buf.eidx.as_ptr(), vecs.as_ptr(), m as u32, err);
         buf.clear();
         st
     }
@@ -476,8 +405,7 @@ unsafe fn push_pair_buf_inner(
         let mut str_slices = [&[][..]; 16];
         for c in 0..nel {
             let src = &evs[c];
-            let v = src.all_valid
-                || (!src.valid.is_null() && (((*src.valid.add(ku >> 6)) >> (ku & 63)) & 1) != 0);
+            let v = src.all_valid || (!src.valid.is_null() && (((*src.valid.add(ku >> 6)) >> (ku & 63)) & 1) != 0);
             if !v {
                 continue;
             }
@@ -501,12 +429,7 @@ unsafe fn push_pair_buf_inner(
                 raw_cells[c] = &copied_datums[c];
             }
         }
-        buf.push_row(
-            row,
-            &col_valid[..nel],
-            &raw_cells[..nel],
-            &str_slices[..nel],
-        );
+        buf.push_row(row, &col_valid[..nel], &raw_cells[..nel], &str_slices[..nel]);
         Ok(())
     }
 }
@@ -533,28 +456,11 @@ pub struct SiftRsUnPairBufPushArgs<'a0> {
     pub err: &'a0 mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_un_pair_buf_push(
-    SiftRsUnPairBufPushArgs {
-        p,
-        ev,
-        row,
-        k,
-        cb_ctx,
-        flush_fn,
-        copy_fn,
-        err,
-    }: SiftRsUnPairBufPushArgs<'_>,
+    SiftRsUnPairBufPushArgs { p, ev, row, k, cb_ctx, flush_fn, copy_fn, err }: SiftRsUnPairBufPushArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
-            push_pair_buf_inner(
-                &mut *p.cast::<UnnestPairBuf>(),
-                ev,
-                row,
-                k,
-                cb_ctx,
-                flush_fn,
-                copy_fn,
-            ),
+            push_pair_buf_inner(&mut *p.cast::<UnnestPairBuf>(), ev, row, k, cb_ctx, flush_fn, copy_fn),
             err,
         )
     }
@@ -602,9 +508,7 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
                 );
                 for k in 0..nel_u {
                     if late_s.is_some_and(|l| !l[k].is_null()) {
-                        crate::guard::call_host(|eb| {
-                            flush_pair_buf_inner(buf, cb_ctx, flush_fn, eb)
-                        })?;
+                        crate::guard::call_host(|eb| flush_pair_buf_inner(buf, cb_ctx, flush_fn, eb))?;
                         crate::guard::call_host(|eb| late_fn(cb_ctx, k as u32, eb))?;
                     } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
                         push_pair_buf_inner(buf, ev, row, k as u32, cb_ctx, flush_fn, copy_fn)?;

@@ -23,11 +23,7 @@ impl ColSpoolHost for MockSpoolPlanHost {
         Ok((4096, 64.0))
     }
     fn price_rows(&mut self, n: u32, _: u32, _: usize, _: usize) -> Result<u64, SiftError> {
-        Ok(if self.last_layer == LAYER_ZSTD {
-            u64::from(n) * 10
-        } else {
-            u64::from(n) * 30
-        })
+        Ok(if self.last_layer == LAYER_ZSTD { u64::from(n) * 10 } else { u64::from(n) * 30 })
     }
 }
 
@@ -79,31 +75,14 @@ impl ChunkSpoolIo for MockSpoolIo {
 
 #[test]
 fn spool_driver_plan_and_chunk_lifecycle() {
-    let mut ph = MockSpoolPlanHost {
-        last_layer: LAYER_CASCADE,
-    };
-    let plan = ChunkPlanState::build(
-        &mut ph,
-        vec![true, false],
-        2000,
-        1,
-        16 << 20,
-        16384,
-        0,
-        false,
-        0,
-    )
-    .unwrap()
-    .unwrap();
+    let mut ph = MockSpoolPlanHost { last_layer: LAYER_CASCADE };
+    let plan =
+        ChunkPlanState::build(&mut ph, vec![true, false], 2000, 1, 16 << 20, 16384, 0, false, 0).unwrap().unwrap();
     assert_eq!(plan.layer, LAYER_ZSTD);
     assert_eq!(plan.layer_name(), "zstd");
     assert!((plan.row_bytes - 10.0).abs() < 1e-6);
 
-    let mut io = MockSpoolIo {
-        rows_in_batch: 0,
-        chunks: Vec::new(),
-        read_idx: 0,
-    };
+    let mut io = MockSpoolIo { rows_in_batch: 0, chunks: Vec::new(), read_idx: 0 };
     let mut sp = ChunkSpoolState::new(100, 1 << 20);
     sp.add_rows(&mut io, 250).unwrap();
     sp.seal(&mut io).unwrap();
@@ -155,10 +134,7 @@ fn rowfile_driver_mem_and_file_roundtrip() {
         }
     }
     for use_mem in [true, false] {
-        let mut h = MockRf {
-            file: Vec::new(),
-            pos: 0,
-        };
+        let mut h = MockRf { file: Vec::new(), pos: 0 };
         let mut rf = RowFileDriver::new(16, use_mem, !use_mem, true, Vec::new());
         for i in 0u32..5 {
             rf.put_row(&mut h, &[i as u8; 4], 100 + i, i).unwrap();
@@ -171,15 +147,6 @@ fn rowfile_driver_mem_and_file_roundtrip() {
             rf.advance(4);
             got.push((x, c, b));
         }
-        assert_eq!(
-            got,
-            vec![
-                (100, 0, 0),
-                (101, 1, 1),
-                (102, 2, 2),
-                (103, 3, 3),
-                (104, 4, 4)
-            ]
-        );
+        assert_eq!(got, vec![(100, 0, 0), (101, 1, 1), (102, 2, 2), (103, 3, 3), (104, 4, 4)]);
     }
 }

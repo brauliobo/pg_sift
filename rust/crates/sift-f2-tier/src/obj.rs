@@ -8,11 +8,10 @@ use sift_f2_wire::page::BLCKSZ;
 
 use crate::crypto::{crc32c_extend, sha256};
 use crate::wire::{
-    RemoteFooter, RemoteIdxBlockHdr, RemoteIdxEntry, RemotePartHeader, RemoteRange, RemoteRootMeta,
-    RemoteTrailerV2, SIFT_REMOTE_FOOTER_MAGIC, SIFT_REMOTE_IDX_BLK_MAGIC, SIFT_REMOTE_MAX_BYTES,
-    SIFT_REMOTE_MAX_RANGES_BASE, SIFT_REMOTE_PART_MAGIC, SIFT_REMOTE_PART_VERSION,
-    SIFT_REMOTE_PART_VERSION_V2, SIFT_REMOTE_TRAILER_V2_MAGIC, SIFT_REMOTE_V2_INLINE_RANGES,
-    SIFT_REMOTE_V2_INT_FANOUT, SIFT_REMOTE_V2_LEAF_RANGES, SIFT_REMOTE_V2_MAX_LEVELS,
+    RemoteFooter, RemoteIdxBlockHdr, RemoteIdxEntry, RemotePartHeader, RemoteRange, RemoteRootMeta, RemoteTrailerV2,
+    SIFT_REMOTE_FOOTER_MAGIC, SIFT_REMOTE_IDX_BLK_MAGIC, SIFT_REMOTE_MAX_BYTES, SIFT_REMOTE_MAX_RANGES_BASE,
+    SIFT_REMOTE_PART_MAGIC, SIFT_REMOTE_PART_VERSION, SIFT_REMOTE_PART_VERSION_V2, SIFT_REMOTE_TRAILER_V2_MAGIC,
+    SIFT_REMOTE_V2_INLINE_RANGES, SIFT_REMOTE_V2_INT_FANOUT, SIFT_REMOTE_V2_LEAF_RANGES, SIFT_REMOTE_V2_MAX_LEVELS,
     SIFT_REMOTE_V2_ROOT_MAGIC, SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, TierPartRef,
 };
 use crate::{TierError, TierResult, le};
@@ -24,8 +23,8 @@ pub fn v2_index_plan(nranges: u32) -> (u16, u64, u32) {
         return (0, 0, nranges);
     }
     let mut cur = nranges.div_ceil(SIFT_REMOTE_V2_LEAF_RANGES);
-    let mut idx_bytes = u64::from(cur) * RemoteIdxBlockHdr::WIRE_SIZE as u64
-        + u64::from(nranges) * RemoteRange::WIRE_SIZE as u64;
+    let mut idx_bytes =
+        u64::from(cur) * RemoteIdxBlockHdr::WIRE_SIZE as u64 + u64::from(nranges) * RemoteRange::WIRE_SIZE as u64;
     let mut level: u16 = 1;
     while cur > SIFT_REMOTE_V2_INT_FANOUT {
         let parents = cur.div_ceil(SIFT_REMOTE_V2_INT_FANOUT);
@@ -39,11 +38,7 @@ pub fn v2_index_plan(nranges: u32) -> (u16, u64, u32) {
 
 pub(crate) use sift_abi::bytes::range_within;
 
-pub(crate) fn validate_ranges(
-    ranges: &[RemoteRange],
-    stream_len: u64,
-    as_corrupt: bool,
-) -> TierResult<()> {
+pub(crate) fn validate_ranges(ranges: &[RemoteRange], stream_len: u64, as_corrupt: bool) -> TierResult<()> {
     let mut end = 0u64;
     for (i, r) in ranges.iter().enumerate() {
         if r.len == 0
@@ -70,53 +65,39 @@ pub(crate) fn validate_ranges(
 pub fn parse_header(buf: &[u8]) -> TierResult<RemotePartHeader> {
     let hdr = RemotePartHeader::decode(buf)?;
     if hdr.magic != SIFT_REMOTE_PART_MAGIC {
-        return Err(TierError::corrupt(
-            "the object is not a .siftpart (wrong magic)",
-        ));
+        return Err(TierError::corrupt("the object is not a .siftpart (wrong magic)"));
     }
     if (hdr.version != SIFT_REMOTE_PART_VERSION && hdr.version != SIFT_REMOTE_PART_VERSION_V2)
         || usize::from(hdr.hdr_size) != RemotePartHeader::WIRE_SIZE
         || hdr.flags != 0
     {
-        return Err(TierError::corrupt(
-            "the object has a version or flags this build does not read",
-        ));
+        return Err(TierError::corrupt("the object has a version or flags this build does not read"));
     }
     if hdr.hdr_crc32c != hdr.compute_crc() {
-        return Err(TierError::corrupt(
-            "the header of the object has the wrong checksum",
-        ));
+        return Err(TierError::corrupt("the header of the object has the wrong checksum"));
     }
     if hdr.header_len == 0
         || hdr.header_len as usize > BLCKSZ
         || hdr.total_len > SIFT_REMOTE_MAX_BYTES
         || hdr.stream_len > SIFT_REMOTE_MAX_BYTES
     {
-        return Err(TierError::corrupt(
-            "the header of the object holds lengths that do not add up",
-        ));
+        return Err(TierError::corrupt("the header of the object holds lengths that do not add up"));
     }
     if hdr.version == SIFT_REMOTE_PART_VERSION {
-        let expected_foot =
-            RemotePartHeader::WIRE_SIZE as u64 + u64::from(hdr.header_len) + hdr.stream_len;
-        let expected_total = expected_foot
-            + u64::from(hdr.nranges) * RemoteRange::WIRE_SIZE as u64
-            + RemoteFooter::WIRE_SIZE as u64;
+        let expected_foot = RemotePartHeader::WIRE_SIZE as u64 + u64::from(hdr.header_len) + hdr.stream_len;
+        let expected_total =
+            expected_foot + u64::from(hdr.nranges) * RemoteRange::WIRE_SIZE as u64 + RemoteFooter::WIRE_SIZE as u64;
         if hdr.nranges > SIFT_REMOTE_MAX_RANGES_BASE
             || hdr.footer_off != expected_foot
             || hdr.total_len != expected_total
         {
-            return Err(TierError::corrupt(
-                "the header of the object holds lengths that do not add up",
-            ));
+            return Err(TierError::corrupt("the header of the object holds lengths that do not add up"));
         }
     } else if hdr.footer_off < hdr.stream_len
         || hdr.total_len <= hdr.footer_off
         || hdr.total_len - hdr.footer_off > u64::from(SIFT_REMOTE_V2_ROOT_MAX)
     {
-        return Err(TierError::corrupt(
-            "the v2 header of the object holds invalid root offsets",
-        ));
+        return Err(TierError::corrupt("the v2 header of the object holds invalid root offsets"));
     }
     Ok(hdr)
 }
@@ -132,9 +113,7 @@ pub fn parse_base_tail(hdr: &RemotePartHeader, tail: &[u8]) -> TierResult<Vec<Re
         || foot.nranges != hdr.nranges
         || foot.table_crc32c != crc32c_extend(0, &tail[..table_len])
     {
-        return Err(TierError::corrupt(
-            "the range table of the object has the wrong footer or checksum",
-        ));
+        return Err(TierError::corrupt("the range table of the object has the wrong footer or checksum"));
     }
     let ranges: Vec<_> = (tail[..table_len].chunks_exact(RemoteRange::WIRE_SIZE))
         .into_iter()
@@ -156,30 +135,17 @@ pub struct ParsedV2Root {
 
 /// Validates and parses a v2 bounded metadata root against `r`.
 pub fn parse_v2_root(buf: &[u8], r: &TierPartRef) -> TierResult<ParsedV2Root> {
-    let v2 = r
-        .v2()
-        .ok_or_else(|| TierError::mismatch("ref does not carry a v2 metadata locator"))?;
-    let min_len =
-        RemotePartHeader::WIRE_SIZE + RemoteRootMeta::WIRE_SIZE + RemoteTrailerV2::WIRE_SIZE;
-    if buf.len() < min_len
-        || buf.len() > SIFT_REMOTE_V2_ROOT_MAX as usize
-        || buf.len() != v2.root_len as usize
-    {
-        return Err(TierError::corrupt(format!(
-            "the v2 metadata root length {} is invalid",
-            buf.len()
-        )));
+    let v2 = r.v2().ok_or_else(|| TierError::mismatch("ref does not carry a v2 metadata locator"))?;
+    let min_len = RemotePartHeader::WIRE_SIZE + RemoteRootMeta::WIRE_SIZE + RemoteTrailerV2::WIRE_SIZE;
+    if buf.len() < min_len || buf.len() > SIFT_REMOTE_V2_ROOT_MAX as usize || buf.len() != v2.root_len as usize {
+        return Err(TierError::corrupt(format!("the v2 metadata root length {} is invalid", buf.len())));
     }
     if crc32c_extend(0, buf) != v2.root_crc32c {
-        return Err(TierError::corrupt(
-            "the v2 metadata root CRC32C does not match the directory ref",
-        ));
+        return Err(TierError::corrupt("the v2 metadata root CRC32C does not match the directory ref"));
     }
     let root_sha = sha256(buf);
     if le::u64_at(&root_sha, 0) != v2.root_digest {
-        return Err(TierError::corrupt(
-            "the v2 metadata root digest does not match the directory ref",
-        ));
+        return Err(TierError::corrupt("the v2 metadata root digest does not match the directory ref"));
     }
     let tr_off = buf.len() - RemoteTrailerV2::WIRE_SIZE;
     let tr = RemoteTrailerV2::decode(&buf[tr_off..])?;
@@ -190,18 +156,11 @@ pub fn parse_v2_root(buf: &[u8], r: &TierPartRef) -> TierResult<ParsedV2Root> {
         || tr.total_len != r.byte_len
         || tr.root_crc32c != crc32c_extend(0, &buf[..tr_off])
     {
-        return Err(TierError::corrupt(
-            "the v2 metadata trailer is corrupt or mismatched",
-        ));
+        return Err(TierError::corrupt("the v2 metadata trailer is corrupt or mismatched"));
     }
     let hdr = parse_header(&buf[..RemotePartHeader::WIRE_SIZE])?;
-    if hdr.version != SIFT_REMOTE_PART_VERSION_V2
-        || hdr.footer_off != tr.root_off
-        || hdr.total_len != tr.total_len
-    {
-        return Err(TierError::corrupt(
-            "the v2 metadata header disagrees with its trailer",
-        ));
+    if hdr.version != SIFT_REMOTE_PART_VERSION_V2 || hdr.footer_off != tr.root_off || hdr.total_len != tr.total_len {
+        return Err(TierError::corrupt("the v2 metadata header disagrees with its trailer"));
     }
     let img_start = RemotePartHeader::WIRE_SIZE;
     let img_end = img_start + hdr.header_len as usize;
@@ -211,9 +170,7 @@ pub fn parse_v2_root(buf: &[u8], r: &TierPartRef) -> TierResult<ParsedV2Root> {
     }
     let image = &buf[img_start..img_end];
     if crc32c_extend(0, image) != hdr.image_crc32c {
-        return Err(TierError::corrupt(
-            "the v2 header image has the wrong checksum",
-        ));
+        return Err(TierError::corrupt("the v2 header image has the wrong checksum"));
     }
     let rmeta = RemoteRootMeta::decode(&buf[img_end..rmeta_end])?;
     if rmeta.magic != SIFT_REMOTE_V2_ROOT_MAGIC
@@ -225,20 +182,14 @@ pub fn parse_v2_root(buf: &[u8], r: &TierPartRef) -> TierResult<ParsedV2Root> {
     }
     let entries_slice = &buf[rmeta_end..tr_off];
     if rmeta.index_levels == 0 {
-        if rmeta.nentries != hdr.nranges
-            || rmeta.nentries as usize * RemoteRange::WIRE_SIZE != entries_slice.len()
-        {
-            return Err(TierError::corrupt(
-                "the v2 inline range count disagrees with root size",
-            ));
+        if rmeta.nentries != hdr.nranges || rmeta.nentries as usize * RemoteRange::WIRE_SIZE != entries_slice.len() {
+            return Err(TierError::corrupt("the v2 inline range count disagrees with root size"));
         }
     } else if rmeta.nentries == 0
         || rmeta.nentries > SIFT_REMOTE_V2_INT_FANOUT
         || rmeta.nentries as usize * RemoteIdxEntry::WIRE_SIZE != entries_slice.len()
     {
-        return Err(TierError::corrupt(
-            "the v2 index directory count disagrees with root size",
-        ));
+        return Err(TierError::corrupt("the v2 index directory count disagrees with root size"));
     }
     if !entries_slice.is_empty() && crc32c_extend(0, entries_slice) != rmeta.entries_crc32c {
         return Err(TierError::corrupt("the v2 root entries checksum is wrong"));
@@ -255,27 +206,13 @@ pub fn parse_v2_root(buf: &[u8], r: &TierPartRef) -> TierResult<ParsedV2Root> {
         for chunk in entries_slice.chunks_exact(RemoteIdxEntry::WIRE_SIZE) {
             root_entries.push(RemoteIdxEntry::decode(chunk));
         }
-        validate_idx_entries(
-            &root_entries,
-            hdr.stream_len,
-            Some((rmeta.idx_off, tr.root_off)),
-        )?;
+        validate_idx_entries(&root_entries, hdr.stream_len, Some((rmeta.idx_off, tr.root_off)))?;
     }
 
-    Ok(ParsedV2Root {
-        header: hdr,
-        image: image.to_vec(),
-        root_meta: rmeta,
-        inline_ranges,
-        root_entries,
-    })
+    Ok(ParsedV2Root { header: hdr, image: image.to_vec(), root_meta: rmeta, inline_ranges, root_entries })
 }
 
-fn validate_idx_entries(
-    entries: &[RemoteIdxEntry],
-    stream_len: u64,
-    blk_bounds: Option<(u64, u64)>,
-) -> TierResult<()> {
+fn validate_idx_entries(entries: &[RemoteIdxEntry], stream_len: u64, blk_bounds: Option<(u64, u64)>) -> TierResult<()> {
     for (i, e) in entries.iter().enumerate() {
         let out_of_order = i > 0 && e.first_off < entries[i - 1].last_end;
         let bad_blk_bounds = match blk_bounds {
@@ -313,9 +250,7 @@ fn decode_idx_items<T>(
     kind: &str,
 ) -> TierResult<Vec<T>> {
     if nentries > max_entries || nentries as usize * item_size != pay.len() {
-        return Err(TierError::corrupt(format!(
-            "v2 {kind} index block size mismatch"
-        )));
+        return Err(TierError::corrupt(format!("v2 {kind} index block size mismatch")));
     }
     Ok(pay.chunks_exact(item_size).map(decode).collect())
 }
@@ -328,10 +263,7 @@ pub fn parse_v2_idx_block(
     stream_len: u64,
 ) -> TierResult<ParsedV2IdxBlock> {
     if buf.len() < RemoteIdxBlockHdr::WIRE_SIZE || buf.len() > SIFT_REMOTE_V2_ROOT_MAX as usize {
-        return Err(TierError::corrupt(format!(
-            "v2 index block length {} is invalid",
-            buf.len()
-        )));
+        return Err(TierError::corrupt(format!("v2 index block length {} is invalid", buf.len())));
     }
     if crc32c_extend(0, buf) != expected_crc {
         return Err(TierError::corrupt("v2 index block CRC32C mismatch"));
@@ -343,9 +275,7 @@ pub fn parse_v2_idx_block(
         || bh.nentries == 0
         || crc32c_extend(0, pay) != bh.payload_crc32c
     {
-        return Err(TierError::corrupt(
-            "v2 index block header or payload checksum is invalid",
-        ));
+        return Err(TierError::corrupt("v2 index block header or payload checksum is invalid"));
     }
     if expected_level == 0 {
         let ranges = decode_idx_items(

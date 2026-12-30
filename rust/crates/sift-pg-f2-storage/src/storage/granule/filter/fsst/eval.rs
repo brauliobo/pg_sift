@@ -5,11 +5,7 @@ pub(super) fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: &mut [u64]) -
         let want_null = (&*cp.pred).op == (SIFT_COL_CMP_ISNULL as i32);
         let nrows = c.nrows as u32;
         if c.validity.is_null() {
-            return if want_null {
-                SIFT_CFILT_ALL_FALSE
-            } else {
-                SIFT_CFILT_ALL_TRUE
-            };
+            return if want_null { SIFT_CFILT_ALL_FALSE } else { SIFT_CFILT_ALL_TRUE };
         }
         validity_words(c, out_mask.as_mut_ptr());
         if want_null {
@@ -51,19 +47,10 @@ pub(super) fn dense_rows(
     if c.enc == SIFT_CENC_DICT_CODE {
         return dict_dense(cp, c, dl, live_nn, dense, recheck_dense, has_recheck);
     }
-    let dl_or_live = if !live.is_null() {
-        dense_live.as_ptr()
-    } else {
-        ptr::null()
-    };
-    let mut res = if c.enc == SIFT_CENC_STR_FSST {
-        fsst_dense(cp, c, dl_or_live, dense)?
-    } else {
-        SIFT_CFILT_UNSUPPORTED
-    };
-    if res == SIFT_CFILT_UNSUPPORTED
-        && cfstr_bits_live_in_impl(memo, cp, c, dl_or_live, live_nn, dense)?
-    {
+    let dl_or_live = if !live.is_null() { dense_live.as_ptr() } else { ptr::null() };
+    let mut res =
+        if c.enc == SIFT_CENC_STR_FSST { fsst_dense(cp, c, dl_or_live, dense)? } else { SIFT_CFILT_UNSUPPORTED };
+    if res == SIFT_CFILT_UNSUPPORTED && cfstr_bits_live_in_impl(memo, cp, c, dl_or_live, live_nn, dense)? {
         res = dense_result_live(dense, ptr::null(), c.nnonnull as u32, c.nnonnull as u32);
     }
     Ok(res)
@@ -176,11 +163,7 @@ pub(super) fn filter_opened(
         }
         if ((&*c.ref_).flags & SIFT_CHUNK_ALL_NULL) != 0 {
             let op = (&*cp.pred).op;
-            return Ok(if op == (SIFT_COL_CMP_ISNULL as i32) {
-                SIFT_CFILT_ALL_TRUE
-            } else {
-                SIFT_CFILT_ALL_FALSE
-            });
+            return Ok(if op == (SIFT_COL_CMP_ISNULL as i32) { SIFT_CFILT_ALL_TRUE } else { SIFT_CFILT_ALL_FALSE });
         }
         if cp.nulltest {
             return Ok(nulltest_rows(cp, c, out_mask));
@@ -191,11 +174,7 @@ pub(super) fn filter_opened(
             c,
             live,
             dense.as_mut_ptr(),
-            if !recheck_mask.is_null() {
-                recheck_dense.as_mut_ptr()
-            } else {
-                ptr::null_mut()
-            },
+            if !recheck_mask.is_null() { recheck_dense.as_mut_ptr() } else { ptr::null_mut() },
             &mut recheck,
         )?;
         if res == SIFT_CFILT_UNSUPPORTED || res == SIFT_CFILT_ALL_FALSE {
@@ -218,12 +197,7 @@ pub(super) fn filter_opened(
             validity_words(c, valid.as_mut_ptr());
             sift_bits_scatter_valid(out_mask.as_mut_ptr(), dense.as_ptr(), valid.as_ptr(), nrows);
             if recheck && !recheck_mask.is_null() {
-                sift_bits_scatter_valid(
-                    recheck_mask,
-                    recheck_dense.as_ptr(),
-                    valid.as_ptr(),
-                    nrows,
-                );
+                sift_bits_scatter_valid(recheck_mask, recheck_dense.as_ptr(), valid.as_ptr(), nrows);
             }
         }
         sift_pg_base::guard::write_opt(has_recheck, recheck);
@@ -244,16 +218,11 @@ pub(crate) fn granule_filter_ex_impl(
         sift_r3_cfilt_shm_ensure();
         let col = (&*cp.pred).col;
         let gv = crate::f2::storage::abi::GranuleViewRef::from_ref(v);
-        let Some(rf) = (col >= 0)
-            .then(|| gv.chunk_ref((col + 1) as usize))
-            .flatten()
-        else {
+        let Some(rf) = (col >= 0).then(|| gv.chunk_ref((col + 1) as usize)).flatten() else {
             return Ok(SIFT_CFILT_UNSUPPORTED);
         };
         let rf_flags = rf.flags;
-        if !cp.key_exists
-            && (rf_flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_ELEMS)) != 0
-        {
+        if !cp.key_exists && (rf_flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_ELEMS)) != 0 {
             return Ok(SIFT_CFILT_UNSUPPORTED);
         }
         let mut c = chunk_zeroed();
@@ -337,16 +306,7 @@ pub unsafe fn sift_r3_granule_filter_compressed_live(
     unsafe {
         let m = sift_cfstr_memo_active();
         crate::guard::run_ffi(err, || {
-            sift_r3_granule_filter_ex(
-                m,
-                &*v,
-                &*cp,
-                live,
-                out_mask,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                res_out,
-            )
+            sift_r3_granule_filter_ex(m, &*v, &*cp, live, out_mask, ptr::null_mut(), ptr::null_mut(), res_out)
         })
     }
 }
@@ -376,16 +336,7 @@ pub unsafe fn sift_r3_granule_filter_compressed_live_ex(
     unsafe {
         let m = sift_cfstr_memo_active();
         crate::guard::run_ffi(err, || {
-            sift_r3_granule_filter_ex(
-                m,
-                &*v,
-                &*cp,
-                live,
-                out_mask,
-                recheck_mask,
-                has_recheck,
-                res_out,
-            )
+            sift_r3_granule_filter_ex(m, &*v, &*cp, live, out_mask, recheck_mask, has_recheck, res_out)
         })
     }
 }
@@ -455,16 +406,7 @@ pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
 ) -> bool {
     unsafe {
         run_in_arena(a, err, false, || {
-            sift_r3_granule_filter_ex(
-                memo,
-                &*v,
-                &*cp,
-                live,
-                out_mask,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                res,
-            )
+            sift_r3_granule_filter_ex(memo, &*v, &*cp, live, out_mask, ptr::null_mut(), ptr::null_mut(), res)
         })
     }
 }

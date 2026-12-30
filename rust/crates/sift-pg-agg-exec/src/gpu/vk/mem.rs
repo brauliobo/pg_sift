@@ -1,16 +1,14 @@
 use crate::gpu::vk::abi::{
-    Buf, CLOCK_MONOTONIC, K_DEVICE, K_HOST, K_REBAR, SIFT_VK_AK_SUM_F, SIFT_VK_DENSE,
-    SIFT_VK_FIN_GROUPS, SIFT_VK_FIN_TOPK, SIFT_VK_HASH, SIFT_VK_HOST_MAX_BYTES, SIFT_VK_LOST,
-    SIFT_VK_RETRY_MS, SIFT_VK_TIMEOUT, SIFT_VK_UNGROUPED, SIG_BLOCK, SIG_SETMASK, SiftVk,
-    SiftVkCaps, SiftVkJob, SiftVkResult, SiftVkSeat, SigSet, Timespec, VK_ERROR_DEVICE_LOST,
-    VK_MEMORY_HEAP_DEVICE_LOCAL_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-    VK_MEMORY_PROPERTY_HOST_CACHED_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_NULL, VK_SHARING_MODE_CONCURRENT,
-    VK_SHARING_MODE_EXCLUSIVE, VK_STYPE_BUFFER_CREATE_INFO, VK_STYPE_MEMORY_ALLOCATE_INFO,
-    VK_STYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT,
-    VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, VK_SUCCESS, VK_WHOLE_SIZE, VkBufferCreateInfo,
-    VkMemoryAllocateInfo, VkMemoryRequirements, VkPhysicalDeviceMemoryBudgetPropertiesEXT,
-    VkPhysicalDeviceMemoryProperties2, VkResult, clock_gettime, pthread_sigmask, sigfillset,
+    Buf, CLOCK_MONOTONIC, K_DEVICE, K_HOST, K_REBAR, SIFT_VK_AK_SUM_F, SIFT_VK_DENSE, SIFT_VK_FIN_GROUPS,
+    SIFT_VK_FIN_TOPK, SIFT_VK_HASH, SIFT_VK_HOST_MAX_BYTES, SIFT_VK_LOST, SIFT_VK_RETRY_MS, SIFT_VK_TIMEOUT,
+    SIFT_VK_UNGROUPED, SIG_BLOCK, SIG_SETMASK, SiftVk, SiftVkCaps, SiftVkJob, SiftVkResult, SiftVkSeat, SigSet,
+    Timespec, VK_ERROR_DEVICE_LOST, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+    VK_MEMORY_PROPERTY_HOST_CACHED_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+    VK_NULL, VK_SHARING_MODE_CONCURRENT, VK_SHARING_MODE_EXCLUSIVE, VK_STYPE_BUFFER_CREATE_INFO,
+    VK_STYPE_MEMORY_ALLOCATE_INFO, VK_STYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT,
+    VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, VK_SUCCESS, VK_WHOLE_SIZE, VkBufferCreateInfo, VkMemoryAllocateInfo,
+    VkMemoryRequirements, VkPhysicalDeviceMemoryBudgetPropertiesEXT, VkPhysicalDeviceMemoryProperties2, VkResult,
+    clock_gettime, pthread_sigmask, sigfillset,
 };
 use crate::gpu::vk::cache::sift_vk_set_cache;
 use crate::gpu::vk::dev::{sift_vk_close, sift_vk_open};
@@ -162,17 +160,9 @@ pub fn buf_new(vk: &mut SiftVk, b: &mut Buf, size: u64, usage: u32, kind: i32) -
             flags: 0,
             size,
             usage,
-            sharing_mode: if vk.split_queues {
-                VK_SHARING_MODE_CONCURRENT
-            } else {
-                VK_SHARING_MODE_EXCLUSIVE
-            },
+            sharing_mode: if vk.split_queues { VK_SHARING_MODE_CONCURRENT } else { VK_SHARING_MODE_EXCLUSIVE },
             queue_family_index_count: if vk.split_queues { 2 } else { 0 },
-            p_queue_family_indices: if vk.split_queues {
-                fams.as_ptr()
-            } else {
-                ptr::null()
-            },
+            p_queue_family_indices: if vk.split_queues { fams.as_ptr() } else { ptr::null() },
         };
         let Some(create_buf) = vk.fns.create_buffer else {
             return false;
@@ -188,12 +178,7 @@ pub fn buf_new(vk: &mut SiftVk, b: &mut Buf, size: u64, usage: u32, kind: i32) -
         let hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         let dl = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
         let t = if kind == K_DEVICE {
-            let mut x = memtype(
-                vk,
-                mr.memory_type_bits,
-                dl,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-            );
+            let mut x = memtype(vk, mr.memory_type_bits, dl, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
             if x < 0 {
                 x = memtype(vk, mr.memory_type_bits, dl, 0);
             }
@@ -214,12 +199,7 @@ pub fn buf_new(vk: &mut SiftVk, b: &mut Buf, size: u64, usage: u32, kind: i32) -
             }
             x
         } else {
-            let mut x = memtype(
-                vk,
-                mr.memory_type_bits,
-                hv | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
-                0,
-            );
+            let mut x = memtype(vk, mr.memory_type_bits, hv | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
             if x < 0 {
                 x = memtype(vk, mr.memory_type_bits, hv, dl);
             }
@@ -229,10 +209,7 @@ pub fn buf_new(vk: &mut SiftVk, b: &mut Buf, size: u64, usage: u32, kind: i32) -
             x
         };
         if t < 0 {
-            write_cstr(
-                &mut vk.err,
-                &format!("no memory type for a buffer of kind {kind}"),
-            );
+            write_cstr(&mut vk.err, &format!("no memory type for a buffer of kind {kind}"));
             buf_free(vk, b);
             return false;
         }
@@ -326,13 +303,7 @@ pub unsafe extern "C" fn sift_vk_test_nofast(vk: *mut SiftVk, on: bool) {
 pub unsafe extern "C" fn sift_vk_test_verify_tabs(vk: *mut SiftVk, on: bool) {
     unsafe { (*vk).verify_tabs = on };
 }
-unsafe fn sums_finite_range(
-    job: &SiftVkJob,
-    acc: *const i64,
-    groups: u32,
-    first: u32,
-    stride: u32,
-) -> bool {
+unsafe fn sums_finite_range(job: &SiftVkJob, acc: *const i64, groups: u32, first: u32, stride: u32) -> bool {
     for g in 0..u64::from(groups) {
         for i in 0..job.naggs {
             if job.agg[i as usize].kind != SIFT_VK_AK_SUM_F {
@@ -348,10 +319,7 @@ unsafe fn sums_finite_range(
     true
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vk_sums_finite(
-    job: *const SiftVkJob,
-    res: *const SiftVkResult,
-) -> bool {
+pub unsafe extern "C" fn sift_vk_sums_finite(job: *const SiftVkJob, res: *const SiftVkResult) -> bool {
     unsafe {
         let (j, r) = (&*job, &*res);
         if r.acc.is_null() || r.ngroups == 0 {
@@ -360,9 +328,7 @@ pub unsafe extern "C" fn sift_vk_sums_finite(
         if j.mode == SIFT_VK_UNGROUPED || j.mode == SIFT_VK_DENSE {
             return sums_finite_range(j, r.acc, r.ngroups, 1, 1 + 3 * j.naggs);
         }
-        if j.mode == SIFT_VK_HASH
-            && (j.finish == SIFT_VK_FIN_GROUPS || j.finish == SIFT_VK_FIN_TOPK)
-        {
+        if j.mode == SIFT_VK_HASH && (j.finish == SIFT_VK_FIN_GROUPS || j.finish == SIFT_VK_FIN_TOPK) {
             return sums_finite_range(j, r.acc, r.ngroups, j.nkeys + 2, r.rec_words);
         }
         true
@@ -392,13 +358,7 @@ pub unsafe fn sift_vk_seat_follow(
             {
                 return ptr::null_mut();
             }
-            s.vk = sift_vk_open(
-                device,
-                software,
-                cache_bytes,
-                s.err.as_mut_ptr(),
-                s.err.len(),
-            );
+            s.vk = sift_vk_open(device, software, cache_bytes, s.err.as_mut_ptr(), s.err.len());
             write_cstr(&mut s.device, dev_str);
             s.software = software;
             s.failed_ms = if s.vk.is_null() { now_ms() } else { 0.0 };

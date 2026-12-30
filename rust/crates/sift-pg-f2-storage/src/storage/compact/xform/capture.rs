@@ -2,8 +2,7 @@ use crate::f2::consts::SIFT_GSTATE_DV_SETTLED;
 use crate::f2::consts::{SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_NO_DV_SLICE};
 use crate::f2::consts::{SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV};
 use crate::f2::storage::abi::base::{
-    INVALID_BLOCK_NUMBER, SIFT_CELL_STR, SIFT_PART_FLAG_DV_SETTLED, pg_free,
-    sift_f2d_ensure_gstate_compat_try,
+    INVALID_BLOCK_NUMBER, SIFT_CELL_STR, SIFT_PART_FLAG_DV_SETTLED, pg_free, sift_f2d_ensure_gstate_compat_try,
 };
 use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec};
@@ -15,9 +14,7 @@ use crate::f2::storage::compact::hybrid::dict::CSiftHybridDictPlan;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::compact::runner::xform_lineage_api::sift_transform_folded_bloom_cut;
-use crate::f2::storage::compact::xform::batch::{
-    sift_rs_xform_read_part_ev, sift_transform_event_free,
-};
+use crate::f2::storage::compact::xform::batch::{sift_rs_xform_read_part_ev, sift_transform_event_free};
 use crate::f2::storage::compact::xform::draft::{
     CSiftTransformDraft, sift_rs_xform_draft_clone, write_draft_build_out,
 };
@@ -30,9 +27,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_compact::dict::is_code_map_identity;
 use sift_f2_compact::lineage_codec::HybridRunGran;
-use sift_f2_compact::skip_splice::{
-    LineageDictInput, LineageGranInput, LineageSrcInput, build_lineage_section_wire,
-};
+use sift_f2_compact::skip_splice::{LineageDictInput, LineageGranInput, LineageSrcInput, build_lineage_section_wire};
 use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_draft::{
     DraftColLineageInput, DraftDictInput, DraftGranFoldInput, DraftSrcInput, build_draft_core,
@@ -74,8 +69,7 @@ fn fold_query(
         }
         pg_try(move || {
             let v = &*vt;
-            let (mut b, mut u0, mut u1, mut u2, mut cols, mut ncols) =
-                (false, 0u64, 0u64, 0u64, ptr::null_mut(), 0u32);
+            let (mut b, mut u0, mut u1, mut u2, mut cols, mut ncols) = (false, 0u64, 0u64, 0u64, ptr::null_mut(), 0u32);
             match op {
                 0 => {
                     if let Some(f) = v.folds_part {
@@ -92,10 +86,7 @@ fn fold_query(
                 }
                 3 => {
                     if let Some(f) = v.folded_granule_state {
-                        b = f(
-                            fold, part_gen, granule, &mut u0, &mut u1, &mut u2, &mut cols,
-                            &mut ncols,
-                        );
+                        b = f(fold, part_gen, granule, &mut u0, &mut u1, &mut u2, &mut cols, &mut ncols);
                     }
                 }
                 _ => {}
@@ -135,11 +126,7 @@ unsafe fn collect_src_dicts<'a>(
                     continue;
                 }
                 let (dp, idx) = (&*hx_dp, i * nc + c);
-                let (id, cp, cn) = (
-                    *dp.map_identity.add(idx),
-                    *dp.code_map.add(idx),
-                    *dp.map_n.add(idx),
-                );
+                let (id, cp, cn) = (*dp.map_identity.add(idx), *dp.code_map.add(idx), *dp.map_n.add(idx));
                 out.push((c as u16, id, false, Some(opt_slice(cp, cn as usize))));
             } else if !dm.is_null() {
                 let dmr = &*dm;
@@ -193,11 +180,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         let mut any_fold = false;
         for i in 0..n {
             let (sd, sng) = source_desc_and_ng(hx_in, at, src_ngranules, i);
-            let folded = if !fold.is_null() {
-                fold_query(rel, fold, 0, sd.part_gen, 0)?.0
-            } else {
-                false
-            };
+            let folded = if !fold.is_null() { fold_query(rel, fold, 0, sd.part_gen, 0)?.0 } else { false };
             any_fold |= folded;
             srcs.push(LineageSrcInput {
                 part_gen: sd.part_gen,
@@ -218,11 +201,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
                 if id || (chk_id && codes_opt.is_some_and(identity)) {
                     continue;
                 }
-                dicts.push(LineageDictInput {
-                    src_idx: i as u16,
-                    leaf,
-                    codes: codes_opt,
-                });
+                dicts.push(LineageDictInput { src_idx: i as u16, leaf, codes: codes_opt });
             }
         }
         let (f_bloom, f_dgen) = if any_fold {
@@ -231,22 +210,11 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         } else {
             (0, 0)
         };
-        let cgrs = if grans.is_null() {
-            &[][..]
-        } else {
-            opt_slice(grans, ng as usize)
-        };
-        let has_grans = !cgrs.is_empty()
-            && cgrs
-                .iter()
-                .all(|g| g.is_pass || g.has_lineage_src || g.has_col_lineage);
+        let cgrs = if grans.is_null() { &[][..] } else { opt_slice(grans, ng as usize) };
+        let has_grans = !cgrs.is_empty() && cgrs.iter().all(|g| g.is_pass || g.has_lineage_src || g.has_col_lineage);
         let lgrans: Vec<LineageGranInput> = if has_grans {
             cgrs.iter()
-                .map(|g| LineageGranInput {
-                    src_part: u32::from(g.src_part),
-                    src_g: g.src_g,
-                    is_pass: g.is_pass,
-                })
+                .map(|g| LineageGranInput { src_part: u32::from(g.src_part), src_g: g.src_g, is_pass: g.is_pass })
                 .collect()
         } else {
             Vec::new()
@@ -311,11 +279,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
                         slot: slot_base + g,
                         flags: SIFT_GSTATE_HAS_DELTA
                             | SIFT_GSTATE_EXACT_DIGEST
-                            | if settled_dv {
-                                SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED
-                            } else {
-                                0
-                            },
+                            | if settled_dv { SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED } else { 0 },
                         dv_gen: if settled_dv { sd.dv_gen } else { 0 },
                         delta_cut: cut,
                         hash_lo: h0,
@@ -392,11 +356,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
             let (sd, sng) = source_desc_and_ng(hx_in, at, src_ngranules, i);
             let (folded, delta_digest) = if !fold.is_null() {
                 let f = fold_query(rel, fold, 0, sd.part_gen, 0)?.0;
-                if f {
-                    (true, fold_query(rel, fold, 1, sd.part_gen, 0)?.1)
-                } else {
-                    (false, 0)
-                }
+                if f { (true, fold_query(rel, fold, 1, sd.part_gen, 0)?.1) } else { (false, 0) }
             } else {
                 (false, 0)
             };
@@ -467,11 +427,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         } else {
             None
         };
-        let cgrs = if grans.is_null() {
-            &[][..]
-        } else {
-            opt_slice(grans, ng as usize)
-        };
+        let cgrs = if grans.is_null() { &[][..] } else { opt_slice(grans, ng as usize) };
         let mut col_lins: Vec<DraftColLineageInput<'_>> = Vec::new();
         if allow_v2 && !cgrs.is_empty() && nc > 0 {
             for og in cgrs {
@@ -499,10 +455,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
                 has_col_lineage: g.has_col_lineage,
             })
             .collect();
-        let all_mapped = !cgrs.is_empty()
-            && cgrs
-                .iter()
-                .all(|g| g.is_pass || g.has_lineage_src || g.has_col_lineage);
+        let all_mapped = !cgrs.is_empty() && cgrs.iter().all(|g| g.is_pass || g.has_lineage_src || g.has_col_lineage);
         let built = build_draft_core(
             &srcs_in,
             &dicts_in,
@@ -560,13 +513,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                 continue;
             }
             let mut part = ptr::null_mut();
-            sift_pg_base::host_result!(sift_r3_part_open(
-                rel,
-                d.header_blk,
-                d.part_gen,
-                0,
-                &mut part
-            ))?;
+            sift_pg_base::host_result!(sift_r3_part_open(rel, d.header_blk, d.part_gen, 0, &mut part))?;
             if let Some(mut ev) = sift_rs_xform_read_part_ev(rel, part)? {
                 let mut dr = CSiftTransformDraft::default();
                 let tmp = CSiftTransformDraft {

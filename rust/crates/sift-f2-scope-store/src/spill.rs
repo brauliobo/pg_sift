@@ -75,11 +75,7 @@ pub fn join_via_spools<S: SpoolStream>(
     groups.sort()?;
     hop.sort()?;
 
-    let mut run = GroupRun {
-        next: groups.next_pair()?,
-        start: 0,
-        end: 0,
-    };
+    let mut run = GroupRun { next: groups.next_pair()?, start: 0, end: 0 };
     let mut active_group = None;
 
     while let Some((group, member)) = hop.next_pair()? {

@@ -28,10 +28,7 @@ pub(crate) fn crash_point_armed() -> i32 {
     ARMED_CRASH_POINT.load(Ordering::Relaxed)
 }
 use crate::maint::pg::guc_malloc;
-pub(crate) unsafe fn crash_point_check_cb(
-    newval: *mut *mut c_char,
-    extra: *mut *mut c_void,
-) -> bool {
+pub(crate) unsafe fn crash_point_check_cb(newval: *mut *mut c_char, extra: *mut *mut c_void) -> bool {
     unsafe {
         let val = sift_pg_base::guard::cstr_or_empty(*newval);
         let id = if val.is_empty() {
@@ -58,10 +55,7 @@ pub(crate) unsafe fn guc_assign_cb(which: u32, extra: *const c_void) {
             1 => sift_core_test_guc_var(121).cast::<i32>().write_unaligned(0),
             2 => {
                 if !extra.is_null() {
-                    ARMED_CRASH_POINT.store(
-                        core::ptr::read_unaligned(extra.cast::<i32>()),
-                        Ordering::Relaxed,
-                    );
+                    ARMED_CRASH_POINT.store(core::ptr::read_unaligned(extra.cast::<i32>()), Ordering::Relaxed);
                 }
             }
             _ => {}
@@ -83,16 +77,7 @@ fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {
     reg_guc(0, var_id, name, desc, a);
 }
 
-fn reg_int(
-    var_id: u32,
-    name: &'_ str,
-    desc: &'static CStr,
-    boot: i32,
-    lo: i32,
-    hi: i32,
-    flags: u32,
-    assign: u64,
-) {
+fn reg_int(var_id: u32, name: &'_ str, desc: &'static CStr, boot: i32, lo: i32, hi: i32, flags: u32, assign: u64) {
     let a = pg_leaf!(TestMemory; n3: flags, n2: 0, n1: 0, n0: 0, u0: assign, i2: i64::from(hi), i1: i64::from(lo), i0: i64::from(boot));
     reg_guc(1, var_id, name, desc, a);
 }
@@ -132,11 +117,7 @@ pub fn sift_store_test_init() {
             "sift.test_crash_worker",
             c"Testing: sift.test_crash_dir applies to background workers (on) or other processes (off).",
         ),
-        (
-            45,
-            "sift.test_cut_with_standby",
-            c"Testing: VACUUM cuts the file even while a standby streams.",
-        ),
+        (45, "sift.test_cut_with_standby", c"Testing: VACUUM cuts the file even while a standby streams."),
     ];
     for &(id, n, d) in bools {
         reg_bool(id, n, d, false);
@@ -160,15 +141,7 @@ pub fn sift_store_test_init() {
             i32::MAX,
             0,
         ),
-        (
-            93,
-            "sift.test_merge_max_kb",
-            c"Testing: kB of segments one merge may read (0 = 16 GB).",
-            0,
-            0,
-            i32::MAX,
-            0,
-        ),
+        (93, "sift.test_merge_max_kb", c"Testing: kB of segments one merge may read (0 = 16 GB).", 0, 0, i32::MAX, 0),
         (
             94,
             "sift.test_room_segments",
@@ -304,27 +277,11 @@ pub fn sift_handler_test_gucs() {
     });
     let hints_unbounded = "56:run_docs,58:par_workers,59:range_pieces,60:build_worker_postings,61:range_bytes,63:load_publish,64:load_unit_bytes,65:load_segment_kb,66:vacuum_batch_bytes,68:segment_postings,69:vis_pause,70:clog_horizon,72:tail_wait_gate,73:bulkdelete_gate,75:blob_max,76:dict_max,78:page_text,79:fail_merge,82:worker_lease_ms,84:phase_gate,85:dead_windows,87:esc_buckets,89:preagg_cancel_runs,90:fail_relink_rewrite";
     for_each_guc(hints_unbounded, |id, suf| {
-        reg_int(
-            id,
-            &format!("sift.test_{suf}"),
-            c"Testing GUC.",
-            0,
-            0,
-            i32::MAX,
-            0,
-            0,
-        );
+        reg_int(id, &format!("sift.test_{suf}"), c"Testing GUC.", 0, 0, i32::MAX, 0, 0);
     });
     let hints_bounded: &[(u32, &str, i32, i32, i32, u32)] = &[
         (52, "sift.test_segfmt", 0, 0, SIFT_SEGFMT_FMT11_INT, 0),
-        (
-            53,
-            "sift.test_prefix_gather",
-            131_072,
-            1,
-            i32::MAX,
-            GUC_UNIT_KB as u32,
-        ),
+        (53, "sift.test_prefix_gather", 131_072, 1, i32::MAX, GUC_UNIT_KB as u32),
         (54, "sift.test_rank_mode", -1, -1, 2, 0),
         (55, "sift.test_docdir_min_sb", 128, 1, i32::MAX, 0),
         (57, "sift.test_compact_parallel_workers", 0, 0, 16, 0),
@@ -336,54 +293,18 @@ pub fn sift_handler_test_gucs() {
         (80, "sift.test_fail_who", 0, 0, 2, 0),
         (81, "sift.test_progress_gate", 0, 0, 10, 0),
         (83, "sift.test_space_crash", 0, 0, 6, 0),
-        (
-            86,
-            "sift.test_build_peak",
-            0,
-            0,
-            i32::MAX,
-            GUC_UNIT_KB as u32,
-        ),
-        (
-            88,
-            "sift.test_fail_contrib_level",
-            0,
-            0,
-            SIFT_CONTRIB_MAX_LEVELS + 1,
-            0,
-        ),
+        (86, "sift.test_build_peak", 0, 0, i32::MAX, GUC_UNIT_KB as u32),
+        (88, "sift.test_fail_contrib_level", 0, 0, SIFT_CONTRIB_MAX_LEVELS + 1, 0),
     ];
     for &(id, n, b, lo, hi, fl) in hints_bounded {
         reg_int(id, n, c"Testing GUC.", b, lo, hi, fl, 0);
     }
 }
 pub fn sift_memtrack_define_test_gucs() {
-    reg_real(
-        118,
-        "sift.test_mem_budget_scale",
-        c"Testing: memory tracker budget scale factor.",
-        1.0,
-        0.0001,
-        1000.0,
-    );
-    reg_bool(
-        47,
-        "sift.test_mem_kinds",
-        c"Testing: keep kinds of context of largest tree.",
-        false,
-    );
-    reg_bool(
-        48,
-        "sift.test_mem_trace",
-        c"Testing: keep up to 256 samples per tracker.",
-        false,
-    );
-    reg_bool(
-        49,
-        "sift.test_mem_check",
-        c"Testing: enforce memory tracker budgets.",
-        true,
-    );
+    reg_real(118, "sift.test_mem_budget_scale", c"Testing: memory tracker budget scale factor.", 1.0, 0.0001, 1000.0);
+    reg_bool(47, "sift.test_mem_kinds", c"Testing: keep kinds of context of largest tree.", false);
+    reg_bool(48, "sift.test_mem_trace", c"Testing: keep up to 256 samples per tracker.", false);
+    reg_bool(49, "sift.test_mem_check", c"Testing: enforce memory tracker budgets.", true);
 }
 pub extern "C" fn sift_col_btree_test_gucs() {
     let ints: &[(u32, &str, i32, i32)] = &[
@@ -405,26 +326,7 @@ pub extern "C" fn sift_col_btree_test_gucs() {
     for &(id, n, b, lo) in ints {
         reg_int(id, n, c"Testing GUC.", b, lo, i32::MAX, 0, 0);
     }
-    reg_bool(
-        46,
-        "sift.test_col_btree_gate_open",
-        c"Testing: btree gate mutant.",
-        false,
-    );
-    reg_real(
-        116,
-        "sift.test_col_pick_random_us",
-        c"Testing: random heap read cost (us).",
-        80.0,
-        -1.0,
-        1e6,
-    );
-    reg_real(
-        117,
-        "sift.test_col_pick_seq_us",
-        c"Testing: sequential heap read cost (us).",
-        10.0,
-        -1.0,
-        1e6,
-    );
+    reg_bool(46, "sift.test_col_btree_gate_open", c"Testing: btree gate mutant.", false);
+    reg_real(116, "sift.test_col_pick_random_us", c"Testing: random heap read cost (us).", 80.0, -1.0, 1e6);
+    reg_real(117, "sift.test_col_pick_seq_us", c"Testing: sequential heap read cost (us).", 10.0, -1.0, 1e6);
 }

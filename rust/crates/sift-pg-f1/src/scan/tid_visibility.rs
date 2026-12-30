@@ -7,23 +7,20 @@ use crate::core::unit::{
     sift_rs_cunit_keyed_walk_end, sift_rs_cunit_page_offsets, sift_rs_cunit_page_offsets_all,
 };
 use crate::core::unit_read::{
-    sift_cunit_page_sparse_len, sift_cunit_row_page_from, sift_rs_cunit_page_block,
-    sift_rs_cunit_page_offmask_at,
+    sift_cunit_page_sparse_len, sift_cunit_row_page_from, sift_rs_cunit_page_block, sift_rs_cunit_page_offmask_at,
 };
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC};
 #[cfg(feature = "testing")]
 use crate::leaf::scan_visibility::paranoid_report;
-use crate::leaf::scan_visibility::{
-    hf_taken_add, vis_counters_call, vis_filter_page_try, vis_stream_try,
-};
+use crate::leaf::scan_visibility::{hf_taken_add, vis_counters_call, vis_filter_page_try, vis_stream_try};
 use crate::scan::source::ops::sift_col_sel_count;
 use crate::scan::unit::seg::{
-    sift_rs_col_hf_filter_page, sift_rs_col_hf_unit, sift_rs_col_unit_allvisible,
-    sift_rs_unit_allvisible, sift_rs_unit_allvisible_vm,
+    sift_rs_col_hf_filter_page, sift_rs_col_hf_unit, sift_rs_col_unit_allvisible, sift_rs_unit_allvisible,
+    sift_rs_unit_allvisible_vm,
 };
 use crate::scan::{
-    COL_MARK_ROW_PRICE, ColUnitC, SIFT_BLK_PAGES, SIFT_CKEYED_BATCH, bit_clear, bit_set, bit_test,
-    jitter, sift_col_marks_note,
+    COL_MARK_ROW_PRICE, ColUnitC, SIFT_BLK_PAGES, SIFT_CKEYED_BATCH, bit_clear, bit_set, bit_test, jitter,
+    sift_col_marks_note,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -33,9 +30,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::root::filter::{
-    SiftFilter, SiftFilterSB, sift_filter_block, sift_filter_sb,
-};
+use sift_pg_core::sys::root::filter::{SiftFilter, SiftFilterSB, sift_filter_block, sift_filter_sb};
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_col_paranoid: bool;
@@ -52,26 +47,15 @@ fn ckeyed_get(p: *const u8, left: u64, bit: u64, bits: u32) -> u32 {
     for i in 0..rem {
         w |= u64::from(unsafe { *p.add(byte + i) }) << (8 * i);
     }
-    let mask = if bits == 32 {
-        u64::from(u32::MAX)
-    } else {
-        (1u64 << bits) - 1
-    };
+    let mask = if bits == 32 { u64::from(u32::MAX) } else { (1u64 << bits) - 1 };
     ((w >> sh) & mask) as u32
 }
-fn keyed_walk_offs(
-    w: &SiftCKeyedWalkC,
-    row: u32,
-    n: u32,
-    offs: &mut [u16],
-) -> Result<(), SiftError> {
+fn keyed_walk_offs(w: &SiftCKeyedWalkC, row: u32, n: u32, offs: &mut [u16]) -> Result<(), SiftError> {
     let mut prev = 0u32;
     for k in 0..n {
         let o = ckeyed_get(w.op, w.oleft, u64::from(row + k) * u64::from(w.bwo), w.bwo);
         if o >= MAX_HEAP_TUPLES_PER_PAGE || (k > 0 && o <= prev) {
-            return Err(SiftError::corrupt_index(
-                "keyed unit offset order is corrupted",
-            ));
+            return Err(SiftError::corrupt_index("keyed unit offset order is corrupted"));
         }
         offs[k as usize] = (o + 1) as u16;
         prev = o;
@@ -104,11 +88,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
         let _f = || {
             let (cur, sr) = (&mut *cu, &mut *sel);
             let filter = filter_p.cast::<SiftFilter>();
-            let mut fs = if cur.v.keyed {
-                ptr::null()
-            } else {
-                sift_filter_sb(filter, cur.sb)
-            };
+            let mut fs = if cur.v.keyed { ptr::null() } else { sift_filter_sb(filter, cur.sb) };
             let arena = (*cur.src).arena;
             let nw = sr.nwords as usize;
             let out_raw = host_out(ptr::null_mut(), |output, err| {
@@ -242,15 +222,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
                             let bit = m.trailing_zeros();
                             m &= m - 1;
                             let p = before + (pm & ((1u64 << bit) - 1)).count_ones();
-                            select_page(
-                                cur,
-                                fs,
-                                wd * 64 + bit as usize,
-                                p,
-                                0,
-                                &mut offs,
-                                &mut curblk,
-                            )?;
+                            select_page(cur, fs, wd * 64 + bit as usize, p, 0, &mut offs, &mut curblk)?;
                         }
                         before += pm.count_ones();
                     }
@@ -299,15 +271,10 @@ impl VetCursor {
             self.p = unsafe { sift_cunit_row_page_from(&cu.v, self.p, self.r) };
             self.lo = unsafe { *cu.v.rowstart.add(self.p as usize) };
             self.hi = unsafe { *cu.v.rowstart.add(self.p as usize + 1) };
-            let blk = host_out(0u32, |output, err| unsafe {
-                sift_rs_cunit_page_block(&cu.v, cu.sb, self.p, output, err)
-            })?;
+            let blk =
+                host_out(0u32, |output, err| unsafe { sift_rs_cunit_page_block(&cu.v, cu.sb, self.p, output, err) })?;
             self.blk = blk;
-            let bit_idx = if cu.v.keyed {
-                self.p
-            } else {
-                blk & (SIFT_SB_PAGES as u32 - 1)
-            };
+            let bit_idx = if cu.v.keyed { self.p } else { blk & (SIFT_SB_PAGES as u32 - 1) };
             let allvis = !self.av.is_null() && unsafe { bit_test(self.av, bit_idx) };
             self.r = sel_next(sr.bits, sr.nwords, self.hi);
             #[cfg(feature = "testing")]
@@ -338,9 +305,7 @@ pub(crate) unsafe fn vet_pg_try(
             let cur = &mut *cu;
             let src = cur.src;
             let vis = &(*src).visibility;
-            let hf = host_out(false, |output, err| {
-                sift_rs_col_hf_unit(src, cu, output, &mut *err)
-            })?;
+            let hf = host_out(false, |output, err| sift_rs_col_hf_unit(src, cu, output, &mut *err))?;
             let scnt = sift_col_sel_count(sel);
             let few = hf && !cur.lane && !cur.v.keyed && !cur.av_ready && scnt <= 32;
             let mut av = ptr::null();
@@ -375,26 +340,8 @@ pub(crate) unsafe fn vet_pg_try(
                 sift_rs_cunit_page_offsets_all(&cur.v)?;
             }
             let sr = &mut *sel;
-            let mut vcur = VetCursor {
-                cu,
-                sel,
-                av,
-                r: sel_next(sr.bits, sr.nwords, 0),
-                p: 0,
-                lo: 0,
-                hi: 0,
-                blk: 0,
-            };
-            let mut ahead = VetCursor {
-                cu,
-                sel,
-                av,
-                r: vcur.r,
-                p: 0,
-                lo: 0,
-                hi: 0,
-                blk: 0,
-            };
+            let mut vcur = VetCursor { cu, sel, av, r: sel_next(sr.bits, sr.nwords, 0), p: 0, lo: 0, hi: 0, blk: 0 };
+            let mut ahead = VetCursor { cu, sel, av, r: vcur.r, p: 0, lo: 0, hi: 0, blk: 0 };
             let mut npages = 0i32;
             let mut streamed = false;
             let mut offs = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
@@ -412,12 +359,7 @@ pub(crate) unsafe fn vet_pg_try(
                 let (lo, hi, p, blk) = (vcur.lo, vcur.hi, vcur.p, vcur.blk);
                 npages += 1;
                 if npages == 8 && !hf && !vis.stream.is_null() {
-                    vis_stream_try(
-                        vis,
-                        Some(vet_stream_next),
-                        (&raw mut ahead).cast(),
-                        cur.v.keyed,
-                    )?;
+                    vis_stream_try(vis, Some(vet_stream_next), (&raw mut ahead).cast(), cur.v.keyed)?;
                     streamed = true;
                 }
                 let dense = !cur.v.keyed && sift_cunit_page_sparse_len(&cur.v, p) == 0;
@@ -435,11 +377,7 @@ pub(crate) unsafe fn vet_pg_try(
                     if q >= hi {
                         break;
                     }
-                    let off = if dense {
-                        q - lo + 1
-                    } else {
-                        u32::from(offs[(q - lo) as usize])
-                    };
+                    let off = if dense { q - lo + 1 } else { u32::from(offs[(q - lo) as usize]) };
                     bit_set(offmask.as_mut_ptr(), off - 1);
                     n += 1;
                     q = sel_next(sr.bits, sr.nwords, q + 1);
@@ -449,14 +387,7 @@ pub(crate) unsafe fn vet_pg_try(
                 let mut hf_ok = false;
                 if hf {
                     host_out(0i32, |output, eb| {
-                        sift_rs_col_hf_filter_page(
-                            src,
-                            blk,
-                            offmask.as_mut_ptr(),
-                            output,
-                            &mut hf_ok,
-                            eb,
-                        )
+                        sift_rs_col_hf_filter_page(src, blk, offmask.as_mut_ptr(), output, &mut hf_ok, eb)
                     })?;
                 }
                 if hf_ok {
@@ -470,19 +401,11 @@ pub(crate) unsafe fn vet_pg_try(
                     if q >= hi {
                         break;
                     }
-                    let off = if dense {
-                        q - lo + 1
-                    } else {
-                        u32::from(offs[(q - lo) as usize])
-                    };
+                    let off = if dense { q - lo + 1 } else { u32::from(offs[(q - lo) as usize]) };
                     if !bit_test(offmask.as_ptr(), off - 1) {
                         #[cfg(feature = "testing")]
                         {
-                            let bidx = if cur.v.keyed {
-                                p
-                            } else {
-                                blk & (SIFT_SB_PAGES as u32 - 1)
-                            };
+                            let bidx = if cur.v.keyed { p } else { blk & (SIFT_SB_PAGES as u32 - 1) };
                             if sift_test_col_paranoid && !av.is_null() && bit_test(av, bidx) {
                                 paranoid_report(src, cu, blk, off as u16);
                                 q = sel_next(sr.bits, sr.nwords, q + 1);

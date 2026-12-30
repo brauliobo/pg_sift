@@ -1,18 +1,12 @@
 //! Pure-Rust analytical planner arm pricing, trial save/restore stack, and
 //! refusal attribution state machine (`#![forbid(unsafe_code)]`).
 
-use crate::{
-    RefusalSlug, arm_cost_within_fuzz, arm_restore_classify, arm_restore_should_replace,
-    refusal_cat_name,
-};
+use crate::{RefusalSlug, arm_cost_within_fuzz, arm_restore_classify, arm_restore_should_replace, refusal_cat_name};
 
 pub const REFUSE_NONE: u32 = 0;
 
 pub fn slug_to_c_enum(slug: RefusalSlug) -> u32 {
-    RefusalSlug::ALL
-        .iter()
-        .position(|&s| s == slug)
-        .map_or(0, |i| (i + 1) as u32)
+    RefusalSlug::ALL.iter().position(|&s| s == slug).map_or(0, |i| (i + 1) as u32)
 }
 
 #[derive(Clone, Debug)]
@@ -90,11 +84,7 @@ pub fn compute_arm_why(
     }
     let refused_larger = why_rows > scan_rows;
     if scan.is_infinite() || placed || refused_larger {
-        return if raw_why != 0 {
-            raw_why
-        } else {
-            slug_to_c_enum(RefusalSlug::Other)
-        };
+        return if raw_why != 0 { raw_why } else { slug_to_c_enum(RefusalSlug::Other) };
     }
     if spill > 0.0 && normal >= 0.0 && (scan - spill) <= normal {
         slug_to_c_enum(RefusalSlug::GroupMemory)
@@ -104,16 +94,7 @@ pub fn compute_arm_why(
 }
 
 pub fn arm_why(a: &ArmPrice) -> u32 {
-    compute_arm_why(
-        a.used,
-        a.scan,
-        a.normal,
-        a.spill,
-        a.placed,
-        a.why_rows,
-        a.scan_rows,
-        a.why,
-    )
+    compute_arm_why(a.used, a.scan, a.normal, a.spill, a.placed, a.why_rows, a.scan_rows, a.why)
 }
 
 pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {
@@ -121,17 +102,11 @@ pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {
     let mem_why = slug_to_c_enum(RefusalSlug::GroupMemory);
     let why = arm_why(a);
     if why == cost_why && why != a.why && explaining && a.normal >= 0.0 {
-        let fuzz_s = if arm_cost_within_fuzz(a.scan, a.normal) {
-            ", equal within PostgreSQL's fuzz factor of 1%"
-        } else {
-            ""
-        };
+        let fuzz_s =
+            if arm_cost_within_fuzz(a.scan, a.normal) { ", equal within PostgreSQL's fuzz factor of 1%" } else { "" };
         let note_sep = if a.cost_note.is_some() { ", " } else { "" };
         let note_s = a.cost_note.as_deref().unwrap_or("");
-        return Some(format!(
-            "sift_cost={:.2} vs pg_cost={:.2}{fuzz_s}{note_sep}{note_s}",
-            a.scan, a.normal
-        ));
+        return Some(format!("sift_cost={:.2} vs pg_cost={:.2}{fuzz_s}{note_sep}{note_s}", a.scan, a.normal));
     }
     if why == mem_why {
         a.spill_detail.clone()
@@ -142,13 +117,7 @@ pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {
     }
 }
 
-pub fn apply_cand(
-    a: &mut ArmPrice,
-    amoid: u32,
-    cube_ordinal: i32,
-    coverage: f64,
-    linked_ratio: f64,
-) {
+pub fn apply_cand(a: &mut ArmPrice, amoid: u32, cube_ordinal: i32, coverage: f64, linked_ratio: f64) {
     if amoid != 0 {
         a.candidate_am = amoid;
     }
@@ -183,9 +152,11 @@ impl ArmTracker {
     }
 
     pub fn find_or_add_arm(&mut self, name: &str, candidate_oid: u32) -> usize {
-        if let Some(idx) = self.arms.iter().position(|x| {
-            x.level == self.cur_query_level && x.candidate_oid == candidate_oid && x.name == name
-        }) {
+        if let Some(idx) = self
+            .arms
+            .iter()
+            .position(|x| x.level == self.cur_query_level && x.candidate_oid == candidate_oid && x.name == name)
+        {
             return idx;
         }
         self.arms.push(ArmPrice {
@@ -224,14 +195,7 @@ impl ArmTracker {
         }
     }
 
-    pub fn record_refused(
-        &mut self,
-        arm: &str,
-        why: u32,
-        detail: Option<&str>,
-        of_shape: bool,
-        rows: f64,
-    ) {
+    pub fn record_refused(&mut self, arm: &str, why: u32, detail: Option<&str>, of_shape: bool, rows: f64) {
         let idx = self.find_or_add_arm(arm, 0);
         let a = &mut self.arms[idx];
         if a.why != REFUSE_NONE && (of_shape || !a.of_shape) && rows <= a.why_rows {
@@ -268,10 +232,7 @@ impl ArmTracker {
     }
 
     pub fn save_snapshot(&mut self) -> usize {
-        let saved = SavedArms {
-            arms: self.arms.clone(),
-            deferred: self.trial_refusals.clone(),
-        };
+        let saved = SavedArms { arms: self.arms.clone(), deferred: self.trial_refusals.clone() };
         self.arms.clear();
         self.trial_refusals.clear();
         self.trial_depth += 1;
@@ -319,10 +280,7 @@ impl ArmTracker {
             if !cost && !shape {
                 continue;
             }
-            let pos = self
-                .arms
-                .iter()
-                .position(|x| x.level == t.level && x.name == t.name);
+            let pos = self.arms.iter().position(|x| x.level == t.level && x.name == t.name);
             if pos.is_none() && cost {
                 let prev = self.cur_query_level;
                 self.cur_query_level = if t.level > 0 { t.level } else { 1 };
@@ -372,14 +330,7 @@ impl ArmTracker {
         }
     }
 
-    pub fn push_trial_refusal(
-        &mut self,
-        arm: &str,
-        why: u32,
-        detail: Option<&str>,
-        scan: f64,
-        normal: f64,
-    ) {
+    pub fn push_trial_refusal(&mut self, arm: &str, why: u32, detail: Option<&str>, scan: f64, normal: f64) {
         self.trial_refusals.push(TrialRefusal {
             arm: arm.to_string(),
             detail: detail.map(ToOwned::to_owned),
@@ -407,11 +358,7 @@ impl ArmTracker {
             ap.spill_detail = detail.map(ToOwned::to_owned);
         }
         if normal >= 0.0 {
-            ap.normal = if ap.normal < 0.0 {
-                normal
-            } else {
-                ap.normal.min(normal)
-            };
+            ap.normal = if ap.normal < 0.0 { normal } else { ap.normal.min(normal) };
         }
     }
 
@@ -434,11 +381,7 @@ impl ArmTracker {
             ap.scan = sc;
         }
         if nm >= 0.0 {
-            ap.normal = if ap.normal < 0.0 {
-                nm
-            } else {
-                ap.normal.min(nm)
-            };
+            ap.normal = if ap.normal < 0.0 { nm } else { ap.normal.min(nm) };
         }
     }
 

@@ -1,26 +1,19 @@
 //! Safe Rust algorithms for `map_preagg_contract.c`, `map_preagg_emit.c`, and `map_preagg_bind.c`
 //! (`#![forbid(unsafe_code)]`).
 
-use crate::map_preagg::emit_cost::{
-    PreopenCubeEstInput, cube_dims_superset, preopen_estimate_cells,
-};
+use crate::map_preagg::emit_cost::{PreopenCubeEstInput, cube_dims_superset, preopen_estimate_cells};
 use crate::map_preagg::kmap::{cube_has_dist_leaf, i64_zone_slice};
 pub use crate::two_preagg::derived_bind::SIFT_PMEAS_F4;
 
 pub use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND,
-    SIFT_PCUBE_PER_FACT,
+    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT,
 };
 
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 
-pub use sift_abi::agg::{
-    SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING,
-};
+pub use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING};
 
-pub use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
-};
+pub use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT};
 pub const SAGG_SRC_ELEM: u32 = 2;
 
 /// Pure Rust equivalent of `sift_agg_class` (`src/agg/engine.h`).
@@ -168,22 +161,14 @@ pub fn plan_cube_matches_map_core(
                 return false;
             }
             if a.fclause > 0 && a.dist_nn_slot >= 0 {
-                let nn_leaf = elem_leaves
-                    .get(a.dist_nn_slot as usize)
-                    .copied()
-                    .unwrap_or(-1);
-                if !cd.bin_covers_leaf(nn_leaf)
-                    && (cd.find_dim(a.dist_leaf) < 0 || cd.find_meas(nn_leaf) < 0)
-                {
+                let nn_leaf = elem_leaves.get(a.dist_nn_slot as usize).copied().unwrap_or(-1);
+                if !cd.bin_covers_leaf(nn_leaf) && (cd.find_dim(a.dist_leaf) < 0 || cd.find_meas(nn_leaf) < 0) {
                     return false;
                 }
             }
             continue;
         }
-        if a.arg_src != SAGG_SRC_ELEM
-            || a.arg_slot < 0
-            || (a.arg_slot as usize) >= elem_leaves.len()
-        {
+        if a.arg_src != SAGG_SRC_ELEM || a.arg_slot < 0 || (a.arg_slot as usize) >= elem_leaves.len() {
             return false;
         }
         let eleaf = elem_leaves[a.arg_slot as usize];
@@ -208,10 +193,7 @@ pub fn enum_cube_ready(cd_flags: u8, cd_bin_meas: u8, nn_col: i32, nn_meas: i32)
         return None;
     }
     if nn_col >= 0 {
-        if nn_meas < 0
-            || (cd_flags & SIFT_PCUBE_ELEM_ENUM_NN) == 0
-            || i32::from(cd_bin_meas) != nn_meas + 1
-        {
+        if nn_meas < 0 || (cd_flags & SIFT_PCUBE_ELEM_ENUM_NN) == 0 || i32::from(cd_bin_meas) != nn_meas + 1 {
             return None;
         }
         return Some(true);
@@ -316,12 +298,7 @@ pub fn validate_bin_aggs(
             meas[j] = map_bin_count;
         }
         let fc = agg_fclause[j];
-        if fc > 0
-            && fc <= 64
-            && ((read_mask >> (fc - 1)) & 1) != 0
-            && meas[j] >= 0
-            && meas[j] != map_bin_count
-        {
+        if fc > 0 && fc <= 64 && ((read_mask >> (fc - 1)) & 1) != 0 && meas[j] >= 0 && meas[j] != map_bin_count {
             return false;
         }
     }
@@ -341,11 +318,8 @@ pub fn compute_bin_direct_masks(
     let n = agg_fclause.len().min(meas.len()).min(out.len());
     for j in 0..n {
         let fc = agg_fclause[j];
-        let base = if fc > 0 && ((fc - 1) as usize) < clause_mask.len() {
-            clause_mask[(fc - 1) as usize]
-        } else {
-            0x3F
-        };
+        let base =
+            if fc > 0 && ((fc - 1) as usize) < clause_mask.len() { clause_mask[(fc - 1) as usize] } else { 0x3F };
         let mut mask = base & where_mask;
         if meas[j] == map_bin_count || has_nn_meas {
             mask &= 0x1F;
@@ -426,10 +400,7 @@ pub fn preopen_mem_zone_eval(
     if let Some(evals) = exact_vals {
         let (first, cnt) = i64_zone_slice(evals, zmin, zmax);
         if cnt == 0 {
-            return PreopenMemZoneOut {
-                empty_slice: true,
-                ..Default::default()
-            };
+            return PreopenMemZoneOut { empty_slice: true, ..Default::default() };
         }
         ov_lo = evals[first as usize];
         ov_hi = evals[(first + cnt - 1) as usize];
@@ -444,13 +415,7 @@ pub fn preopen_mem_zone_eval(
     }
 
     if znnull == 0 && ov_lo <= zmin && ov_hi >= zmax && all_keys_match {
-        return PreopenMemZoneOut {
-            empty_slice: false,
-            all_match: true,
-            in_zone_keys,
-            hull_frac: 0.0,
-            key_frac: 0.0,
-        };
+        return PreopenMemZoneOut { empty_slice: false, all_match: true, in_zone_keys, hull_frac: 0.0, key_frac: 0.0 };
     }
     let mut hull_frac = 0.0;
     let mut key_frac = 0.0;
@@ -462,13 +427,7 @@ pub fn preopen_mem_zone_eval(
             key_frac = (f64::from(mem_nkeys) / gspan).min(1.0);
         }
     }
-    PreopenMemZoneOut {
-        empty_slice: false,
-        all_match: false,
-        in_zone_keys,
-        hull_frac,
-        key_frac,
-    }
+    PreopenMemZoneOut { empty_slice: false, all_match: false, in_zone_keys, hull_frac, key_frac }
 }
 
 /// Evaluates whether secondary dimensions lose SoA block pruning due to overlapping zones
@@ -529,17 +488,8 @@ pub fn preopen_estimate_cube_pruned(
 }
 
 /// Selects the best map cube by `(time_grain, cost)` (`sift_agg_map_preagg_plan_match`).
-pub fn select_best_plan_cube(
-    matched: &[bool],
-    refuses: &[u32],
-    grains: &[u8],
-    costs: &[f64],
-) -> Result<usize, u32> {
-    let n = matched
-        .len()
-        .min(refuses.len())
-        .min(grains.len())
-        .min(costs.len());
+pub fn select_best_plan_cube(matched: &[bool], refuses: &[u32], grains: &[u8], costs: &[f64]) -> Result<usize, u32> {
+    let n = matched.len().min(refuses.len()).min(grains.len()).min(costs.len());
     let mut best: Option<(usize, u8, f64)> = None;
     let mut saw_no_cube = false;
     for k in 0..n {
@@ -559,11 +509,7 @@ pub fn select_best_plan_cube(
     }
     match best {
         Some((k, _, _)) => Ok(k),
-        None => Err(if saw_no_cube {
-            AGG_REFUSE_NO_MATCHING_CUBE
-        } else {
-            AGG_REFUSE_DERIVED_SHAPE
-        }),
+        None => Err(if saw_no_cube { AGG_REFUSE_NO_MATCHING_CUBE } else { AGG_REFUSE_DERIVED_SHAPE }),
     }
 }
 
@@ -575,12 +521,7 @@ pub(crate) const SIFT_PREAGG_RAW_ROW_WORK: f64 = 2.45;
 
 /// Matches `sift_preagg_elem_cube_per_cell` in `preagg_lattice.h`, counting only
 /// projected/bound dimensions selected in `dim_mask`.
-pub fn elem_cube_per_cell_masked(
-    ndims: usize,
-    dim_kind: &[u8],
-    dim_mask: u16,
-    has_dist: bool,
-) -> f64 {
+pub fn elem_cube_per_cell_masked(ndims: usize, dim_kind: &[u8], dim_mask: u16, has_dist: bool) -> f64 {
     let n = ndims.min(dim_kind.len()).min(16);
     let mut active = 0usize;
     let mut per_cell = 0.75;
@@ -618,17 +559,12 @@ pub fn elem_cube_per_cell(ndims: usize, dim_kind: &[u8], has_dist: bool) -> f64 
 pub fn elem_raw_budget(base_rows: u64, match_frac: f64, row_elems: f64) -> f64 {
     let rows = base_rows as f64;
     let frac = match_frac.clamp(0.01, 1.0);
-    rows * (1.0 - frac) * SIFT_PREAGG_RAW_ROW_WORK
-        + rows * frac * row_elems * SIFT_PREAGG_RAW_ELEM_WORK
+    rows * (1.0 - frac) * SIFT_PREAGG_RAW_ROW_WORK + rows * frac * row_elems * SIFT_PREAGG_RAW_ELEM_WORK
 }
 
 /// Matches `sift_preagg_elem_live_probe_work` in `preagg_lattice.h`.
 pub fn elem_live_probe_work(base_rows: u64, has_live_rows: bool) -> f64 {
-    if has_live_rows {
-        (base_rows as f64) * 0.25
-    } else {
-        0.0
-    }
+    if has_live_rows { (base_rows as f64) * 0.25 } else { 0.0 }
 }
 
 fn elem_work_est_with_per_cell(
@@ -665,14 +601,7 @@ pub fn elem_work_est_masked(
     dim_mask: u16,
 ) -> (f64, bool) {
     let per_cell = elem_cube_per_cell_masked(ndims, dim_kind, dim_mask, has_dist);
-    elem_work_est_with_per_cell(
-        per_cell,
-        base_rows,
-        match_frac,
-        row_elems,
-        kept_cells,
-        matched_cells,
-    )
+    elem_work_est_with_per_cell(per_cell, base_rows, match_frac, row_elems, kept_cells, matched_cells)
 }
 
 /// Matches `sift_preagg_elem_work_est` / `sift_preagg_elem_filtered_work_est`.
@@ -687,14 +616,7 @@ pub fn elem_work_est(
     has_dist: bool,
 ) -> (f64, bool) {
     let per_cell = elem_cube_per_cell(ndims, dim_kind, has_dist);
-    elem_work_est_with_per_cell(
-        per_cell,
-        base_rows,
-        match_frac,
-        row_elems,
-        kept_cells,
-        matched_cells,
-    )
+    elem_work_est_with_per_cell(per_cell, base_rows, match_frac, row_elems, kept_cells, matched_cells)
 }
 
 /// Matches `sift_preagg_elem_cube_beats_raw` in `preagg_lattice.h`, costing only
@@ -708,11 +630,7 @@ pub fn elem_cube_beats_raw_masked(
     base_rows: u64,
     has_dist: bool,
 ) -> bool {
-    let elems = (if total_elems > 0 {
-        total_elems
-    } else {
-        base_rows
-    }) as f64;
+    let elems = (if total_elems > 0 { total_elems } else { base_rows }) as f64;
     if ncells < 64 || elems <= 0.0 {
         return true;
     }
@@ -729,16 +647,11 @@ pub fn elem_cube_beats_raw(
     base_rows: u64,
     has_dist: bool,
 ) -> bool {
-    let elems = (if total_elems > 0 {
-        total_elems
-    } else {
-        base_rows
-    }) as f64;
+    let elems = (if total_elems > 0 { total_elems } else { base_rows }) as f64;
     if ncells < 64 || elems <= 0.0 {
         return true;
     }
-    f64::from(ncells) * elem_cube_per_cell(ndims, dim_kind, has_dist)
-        < elems * SIFT_PREAGG_RAW_ELEM_WORK
+    f64::from(ncells) * elem_cube_per_cell(ndims, dim_kind, has_dist) < elems * SIFT_PREAGG_RAW_ELEM_WORK
 }
 
 /// Resolves the unified element value type OID for a `SingleKeyMapSpec` execution bridge.
@@ -767,17 +680,8 @@ pub fn single_key_map_resolve_val_type(ref_typids: &[u32], text_oid: u32) -> Opt
 
 /// Selects `SAGG_V_RAW` vs `SAGG_V_TEXT` for a synthesized `SAGG_E_EACH_TEXT` single-key bridge.
 #[inline]
-pub const fn single_key_map_vread_for_typid(
-    val_typid: u32,
-    text_oid: u32,
-    vread_raw: u32,
-    vread_text: u32,
-) -> u32 {
-    if val_typid == text_oid {
-        vread_raw
-    } else {
-        vread_text
-    }
+pub const fn single_key_map_vread_for_typid(val_typid: u32, text_oid: u32, vread_raw: u32, vread_text: u32) -> u32 {
+    if val_typid == text_oid { vread_raw } else { vread_text }
 }
 
 /// Pre-check in `scan_source` before invoking the single-key map preagg execution bridge.

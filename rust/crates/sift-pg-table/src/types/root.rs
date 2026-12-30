@@ -151,12 +151,7 @@ impl crate::types::TidIndex {
         }
         true
     }
-    pub fn visit<F: FnMut(&sift_f2_part::tid_locate::TidSlotC) -> bool>(
-        &self,
-        lo: u64,
-        hi: u64,
-        mut f: F,
-    ) -> bool {
+    pub fn visit<F: FnMut(&sift_f2_part::tid_locate::TidSlotC) -> bool>(&self, lo: u64, hi: u64, mut f: F) -> bool {
         unsafe { crate::leaf::sift_f2_pg_phase_visit_tbl(2) };
         let n = self.slots.len();
         if n > 0 {
@@ -186,8 +181,7 @@ impl crate::types::TidIndex {
                         stack[sp] = left;
                         sp += 1;
                     }
-                    let rmin =
-                        right << right.leading_zeros().saturating_sub(leaves.leading_zeros());
+                    let rmin = right << right.leading_zeros().saturating_sub(leaves.leading_zeros());
                     let r_idx = rmin - leaves;
                     if r_idx < n
                         && self.slots[r_idx].tid_min <= hi

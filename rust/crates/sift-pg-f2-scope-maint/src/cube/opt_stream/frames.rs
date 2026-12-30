@@ -12,13 +12,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         if m.is_null() {
             return Ok(false);
         }
-        let MetaOptInfo {
-            dset_sec,
-            group_sec,
-            opt_dir,
-            cache0,
-            cache1,
-        } = meta_opt_info(m);
+        let MetaOptInfo { dset_sec, group_sec, opt_dir, cache0, cache1 } = meta_opt_info(m);
         let sec = if is_dset { dset_sec } else { group_sec };
         let use_dir = (&*opt_dir).len > 0;
         let dir_sec = if use_dir { opt_dir } else { sec };
@@ -39,16 +33,11 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         if cache.ft.magic != expect_magic || ordinal >= cache.ft.nframes {
             return Ok(false);
         }
-        let pay_lim = if use_dir {
-            (&*sec).len
-        } else {
-            cache.ft.restarts_off
-        };
+        let pay_lim = if use_dir { (&*sec).len } else { cache.ft.restarts_off };
         let block = ordinal / SIFT_OPT_STREAM_RESTART;
         let in_block = (ordinal % SIFT_OPT_STREAM_RESTART) as usize;
         if !cache.block_valid || cache.block != block {
-            let cnt =
-                SIFT_OPT_STREAM_RESTART.min(cache.ft.nframes - block * SIFT_OPT_STREAM_RESTART);
+            let cnt = SIFT_OPT_STREAM_RESTART.min(cache.ft.nframes - block * SIFT_OPT_STREAM_RESTART);
             sift_f2a_bytes_read(
                 dir_sec,
                 cache.ft.restarts_off + u64::from(block) * 8,
@@ -144,11 +133,7 @@ pub fn sift_opt_group_present_mask(ar: &SiftScopeCubeAccC) -> u16 {
     let (mut mask, ndims) = (0u16, usize::from(ar.shape.ndims));
     let n = ndims + usize::from(ar.shape.nrollups);
     for i in 0..n {
-        let d = if i < ndims {
-            &ar.dim[i]
-        } else {
-            &ar.rollup[i - ndims]
-        };
+        let d = if i < ndims { &ar.dim[i] } else { &ar.rollup[i - ndims] };
         if d.ngroups > 0 || d.overflow {
             mask |= 1u16 << i;
         }
@@ -185,12 +170,7 @@ pub(crate) fn put_dset_frame_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, prese
         |sub, d| put_one_dset_vec(sub, a, d as u32),
     );
 }
-pub unsafe fn sift_opt_get_one_dset(
-    cr: &mut WireCurC,
-    a: *mut SiftScopeCubeAccC,
-    d: u32,
-    signed64: bool,
-) -> bool {
+pub unsafe fn sift_opt_get_one_dset(cr: &mut WireCurC, a: *mut SiftScopeCubeAccC, d: u32, signed64: bool) -> bool {
     unsafe {
         let n = cr.get_var();
         if cr.bad {
@@ -211,22 +191,14 @@ pub unsafe fn sift_opt_get_one_dset(
                 return false;
             }
             if signed64 {
-                let next = if i == 0 {
-                    wire_unzig(v)
-                } else {
-                    (prev as u64).wrapping_add(v) as i64
-                };
+                let next = if i == 0 { wire_unzig(v) } else { (prev as u64).wrapping_add(v) as i64 };
                 if i > 0 && next <= prev {
                     return false;
                 }
                 prev = next;
                 ids.push(next);
             } else {
-                let next = if i == 0 {
-                    v
-                } else {
-                    (prev as u64).wrapping_add(v)
-                };
+                let next = if i == 0 { v } else { (prev as u64).wrapping_add(v) };
                 if next > u64::from(u32::MAX) {
                     return false;
                 }
@@ -277,14 +249,9 @@ pub unsafe fn sift_opt_get_dset_frame(
         if !read_sub_lens(&mut c, u16::from(mask), ndsets, &mut sub_len) {
             return false;
         }
-        for_each_masked_subframe(
-            &mut c,
-            u16::from(mask),
-            u16::from(want_mask),
-            ndsets,
-            &sub_len,
-            |d, sub| sift_opt_get_one_dset(&mut *sub, a, d, true),
-        )
+        for_each_masked_subframe(&mut c, u16::from(mask), u16::from(want_mask), ndsets, &sub_len, |d, sub| {
+            sift_opt_get_one_dset(&mut *sub, a, d, true)
+        })
     }
 }
 pub(super) fn for_each_masked_subframe(
@@ -321,11 +288,7 @@ pub(crate) fn put_dim_sparse_vec(
 ) {
     unsafe {
         let ndims = u32::from(a.shape.ndims);
-        let d_ptr: *const SiftScopeDimC = if i < ndims {
-            &a.dim[i as usize]
-        } else {
-            &a.rollup[(i - ndims) as usize]
-        };
+        let d_ptr: *const SiftScopeDimC = if i < ndims { &a.dim[i as usize] } else { &a.rollup[(i - ndims) as usize] };
         sift_sdim_sort(&a.shape, d_ptr.cast_mut());
         let d = &*d_ptr;
         let (nk, ng) = (u32::from(d.nk), d.ngroups);
@@ -351,14 +314,7 @@ pub(crate) fn put_dim_sparse_vec(
             } else {
                 for (&key, &prev) in keys.iter().zip(previous) {
                     let delta = key.wrapping_sub(prev);
-                    put_var(
-                        out,
-                        if nk == 1 {
-                            delta as u64
-                        } else {
-                            wire_zig(delta)
-                        },
-                    );
+                    put_var(out, if nk == 1 { delta as u64 } else { wire_zig(delta) });
                 }
             }
             previous = keys;

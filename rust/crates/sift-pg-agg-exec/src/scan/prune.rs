@@ -2,9 +2,7 @@ use crate::abi::pg_leaves::{c_try, check_interrupts, fast_scan, opaque, u64_p};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggSpec;
 use crate::common::{pg_bms_count, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
-use crate::host::{
-    agg_planned_qual_may_raise, sift_agg_qual_eval_null_test, sift_agg_qual_optional_param,
-};
+use crate::host::{agg_planned_qual_may_raise, sift_agg_qual_eval_null_test, sift_agg_qual_optional_param};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgBitmapset;
@@ -98,10 +96,7 @@ unsafe extern "C" {
         equal: *mut bool,
         length: *mut f64,
     ) -> bool;
-    fn bms_int_members(
-        a: *mut sift_abi::PgBitmapset,
-        b: *const sift_abi::PgBitmapset,
-    ) -> *mut sift_abi::PgBitmapset;
+    fn bms_int_members(a: *mut sift_abi::PgBitmapset, b: *const sift_abi::PgBitmapset) -> *mut sift_abi::PgBitmapset;
     fn list_make4_impl(
         t: c_int,
         d1: *mut c_void,
@@ -130,13 +125,10 @@ unsafe fn plan_prune_unit_rs(
         let mut array = ptr::null_mut();
         let mut q_list = ptr::null_mut();
         for idx in 0..nq {
-            q_list = c_try(|| {
-                sift_prune_rewrite(root, parent.cast(), quals, idx as c_int, q_list, &mut array)
-            })?;
+            q_list = c_try(|| sift_prune_rewrite(root, parent.cast(), quals, idx as c_int, q_list, &mut array))?;
         }
         let mut n_levels = 0;
-        let prune =
-            c_try(|| sift_prune_make(root, parent.cast(), subpaths.cast(), q_list, &mut n_levels))?;
+        let prune = c_try(|| sift_prune_make(root, parent.cast(), subpaths.cast(), q_list, &mut n_levels))?;
         if prune.is_null() {
             return Ok((false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()));
         }
@@ -144,9 +136,7 @@ unsafe fn plan_prune_unit_rs(
         let mut used = false;
         let mut has_initial = false;
         for idx in 0..n_levels {
-            rels = c_try(|| {
-                sift_prune_relations(root, prune, idx, rels, &mut used, &mut has_initial)
-            })?;
+            rels = c_try(|| sift_prune_relations(root, prune, idx, rels, &mut used, &mut has_initial))?;
         }
         let used_array = if used { array } else { ptr::null_mut() };
         Ok((has_initial, prune.cast(), rels.cast(), used_array.cast()))
@@ -161,20 +151,11 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
     pg_run_void(|| unsafe {
         let mut subpaths = ptr::null_mut();
         let mut ordered = ptr::null_mut();
-        let quals = c_try(|| {
-            sift_prune_paths(
-                root,
-                parent.cast(),
-                leaves.cast(),
-                &mut subpaths,
-                &mut ordered,
-            )
-        })?;
+        let quals = c_try(|| sift_prune_paths(root, parent.cast(), leaves.cast(), &mut subpaths, &mut ordered))?;
         if quals.is_null() {
             return Ok(());
         }
-        let (_, prune, rels, arr) =
-            plan_prune_unit_rs(root, parent.cast(), subpaths.cast(), quals.cast())?;
+        let (_, prune, rels, arr) = plan_prune_unit_rs(root, parent.cast(), subpaths.cast(), quals.cast())?;
         let sp = &mut *spec;
         sp.prune = prune.cast();
         sp.prune_rels = rels.cast();
@@ -212,13 +193,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
                         plan_prune_unit_rs(root, parent.cast(), subpaths.cast(), clauses.cast())?;
                     if has_init {
                         let quad = c_try(|| {
-                            list_make4_impl(
-                                pg_layout().t_list,
-                                condition.cast(),
-                                plan.cast(),
-                                rels.cast(),
-                                arr.cast(),
-                            )
+                            list_make4_impl(pg_layout().t_list, condition.cast(), plan.cast(), rels.cast(), arr.cast())
                         })?;
                         sp.prune_opt = c_try(|| lappend(sp.prune_opt.cast(), quad.cast()))?.cast();
                     }
@@ -253,15 +228,7 @@ unsafe fn part_prune_keep_unit(
         let mut groups = 0;
         let mut length = 0;
         let ctx = crate::guard::host_out(ptr::null_mut(), |out, err| {
-            sift_prune_begin(
-                prune.cast(),
-                prune_array.cast(),
-                ps.cast(),
-                &mut groups,
-                &mut length,
-                out,
-                err,
-            )
+            sift_prune_begin(prune.cast(), prune_array.cast(), ps.cast(), &mut groups, &mut length, out, err)
         })?;
         let run = (|| -> Result<(), SiftError> {
             let mut offset = 0;
@@ -325,9 +292,7 @@ unsafe fn part_prune_keep_all_rs(
         }
         let mut keep = ptr::null_mut();
         let mut ran = false;
-        if let Some(KeptParts(k)) =
-            part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)?
-        {
+        if let Some(KeptParts(k)) = part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)? {
             keep = k;
             ran = true;
         }
@@ -342,9 +307,8 @@ unsafe fn part_prune_keep_all_rs(
                     let params = u64_p::<c_void>(css_i[7]);
                     let mut guard = false;
                     let nt = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 0);
-                    let enabled = c_try(|| {
-                        sift_agg_qual_eval_null_test(nt.cast(), params.cast(), &raw mut guard)
-                    })? && !guard;
+                    let enabled =
+                        c_try(|| sift_agg_qual_eval_null_test(nt.cast(), params.cast(), &raw mut guard))? && !guard;
                     let plan = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 1);
                     let rels = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 2);
                     let array = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 3);
@@ -353,14 +317,8 @@ unsafe fn part_prune_keep_all_rs(
                 if !enabled {
                     continue;
                 }
-                if let Some(KeptParts(ok)) =
-                    part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)?
-                {
-                    keep = if ran {
-                        bms_intersect(keep.cast(), ok.cast())?.cast()
-                    } else {
-                        ok
-                    };
+                if let Some(KeptParts(ok)) = part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)? {
+                    keep = if ran { bms_intersect(keep.cast(), ok.cast())?.cast() } else { ok };
                     ran = true;
                 }
             }
@@ -407,11 +365,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
                 *sp.part_index.add(n) = *sp.part_index.add(ku);
                 *sp.part_is_table.add(n) = *sp.part_is_table.add(ku);
                 if ncols > 0 {
-                    ptr::copy(
-                        sp.part_attno.add(ku * ncols),
-                        sp.part_attno.add(n * ncols),
-                        ncols,
-                    );
+                    ptr::copy(sp.part_attno.add(ku * ncols), sp.part_attno.add(n * ncols), ncols);
                 }
                 n += 1;
                 k = pg_bms_next(keep.cast(), k)?;
@@ -430,22 +384,13 @@ pub unsafe extern "C" fn sift_agg_part_prune_pack(s: *const CSiftAggSpec) -> *mu
             return Ok(());
         }
         out = c_try(|| {
-            list_make4_impl(
-                pg_layout().t_list,
-                sp.prune,
-                sp.prune_rels,
-                sp.prune_array,
-                sp.prune_opt.cast(),
-            )
+            list_make4_impl(pg_layout().t_list, sp.prune, sp.prune_rels, sp.prune_array, sp.prune_opt.cast())
         })?;
         Ok(())
     });
     out.cast()
 }
-pub unsafe extern "C" fn sift_agg_part_prune_unpack(
-    p: *mut sift_abi::PgList,
-    s: *mut CSiftAggSpec,
-) {
+pub unsafe extern "C" fn sift_agg_part_prune_unpack(p: *mut sift_abi::PgList, s: *mut CSiftAggSpec) {
     pg_run_void(|| unsafe {
         let sp = &mut *s;
         if p.is_null() {
@@ -459,11 +404,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_unpack(
         sp.prune = pg_list_nth(p.cast(), 0)?;
         sp.prune_rels = pg_list_nth(p.cast(), 1)?;
         sp.prune_array = pg_list_nth(p.cast(), 2)?;
-        sp.prune_opt = if len >= 4 {
-            pg_list_nth(p.cast(), 3)?
-        } else {
-            ptr::null_mut()
-        };
+        sp.prune_opt = if len >= 4 { pg_list_nth(p.cast(), 3)? } else { ptr::null_mut() };
         Ok(())
     });
 }
@@ -477,34 +418,19 @@ pub unsafe extern "C" fn sift_agg_part_prune_packed(
     let mut ran = false;
     pg_run_void(|| unsafe {
         let (pr, pr_rels, pr_arr, pr_opt) = if p.is_null() {
-            (
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
         } else {
             let len = pg_list_len(p.cast())?;
             (
                 pg_list_nth(p.cast(), 0)?,
                 pg_list_nth(p.cast(), 1)?,
                 pg_list_nth(p.cast(), 2)?,
-                if len >= 4 {
-                    pg_list_nth(p.cast(), 3)?
-                } else {
-                    ptr::null_mut()
-                },
+                if len >= 4 { pg_list_nth(p.cast(), 3)? } else { ptr::null_mut() },
             )
         };
-        if let Some(KeptParts(keep)) = part_prune_keep_all_rs(
-            np,
-            pr.cast(),
-            pr_rels.cast(),
-            pr_arr.cast(),
-            pr_opt.cast(),
-            ps.cast(),
-            ef,
-        )? {
+        if let Some(KeptParts(keep)) =
+            part_prune_keep_all_rs(np, pr.cast(), pr_rels.cast(), pr_arr.cast(), pr_opt.cast(), ps.cast(), ef)?
+        {
             *k = keep.cast();
             ran = true;
         }
@@ -536,24 +462,11 @@ pub unsafe extern "C" fn sift_agg_part_prune_start_share(
             let mut equal = false;
             let mut length = 0.0;
             share = if !c_try(|| {
-                sift_prune_share(
-                    root,
-                    sp.prune.cast(),
-                    sp.prune_array.cast(),
-                    &mut equal,
-                    &mut length,
-                )
+                sift_prune_share(root, sp.prune.cast(), sp.prune_array.cast(), &mut equal, &mut length)
             })? {
                 1.0
             } else {
-                part_prune_start_share(
-                    true,
-                    nparts,
-                    equal,
-                    !sp.prune_array.is_null(),
-                    length,
-                    DEFAULT_INEQ_SEL,
-                )
+                part_prune_start_share(true, nparts, equal, !sp.prune_array.is_null(), length, DEFAULT_INEQ_SEL)
             };
             Ok(())
         });

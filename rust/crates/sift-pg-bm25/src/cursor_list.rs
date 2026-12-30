@@ -1,10 +1,9 @@
 use super::blob::{sift_blob_kind, sift_w_for};
 use super::cursor::{GroupBuilder, cur_ended, cur_found, gallop_tid, gr_poff, set_err};
 use super::{
-    EfBlk, PACKED_TYPE, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SIFT_GROUPED,
-    SIFT_LIST, SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SIFT_LIST_SLICE, SiftCur, active_kernels,
-    blk_cnt, ef_highs, ef_l, ef_lows, get_varint_n, get_varint_padded, ld_upto8, ld32, sift_tid,
-    tid_blk, tid_gid, tid_off,
+    EfBlk, PACKED_TYPE, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SIFT_GROUPED, SIFT_LIST,
+    SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SIFT_LIST_SLICE, SiftCur, active_kernels, blk_cnt, ef_highs, ef_l, ef_lows,
+    get_varint_n, get_varint_padded, ld_upto8, ld32, sift_tid, tid_blk, tid_gid, tid_off,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
@@ -43,15 +42,7 @@ unsafe fn ef_hdr(
         Ok(())
     }
 }
-unsafe fn ef_slice(
-    b: &EfBlk,
-    ob: u32,
-    mut k: u32,
-    pos: u64,
-    m: u32,
-    out: *mut u64,
-    next: &mut u64,
-) -> u32 {
+unsafe fn ef_slice(b: &EfBlk, ob: u32, mut k: u32, pos: u64, m: u32, out: *mut u64, next: &mut u64) -> u32 {
     unsafe {
         let l = b.l;
         let mask = (1u64 << l) - 1;
@@ -95,11 +86,7 @@ unsafe fn ef_rank(b: &EfBlk, h: u64) -> (u32, u64) {
         let mut pos = 0u64;
         let ones = (active_kernels().ef_rank)(b.highs, b.end, h, &mut pos);
         let nbits_total = 64 * ((b.end.offset_from(b.highs) as u64).div_ceil(8));
-        let k = if pos == nbits_total || ones > u64::from(b.cnt) {
-            b.cnt
-        } else {
-            ones as u32
-        };
+        let k = if pos == nbits_total || ones > u64::from(b.cnt) { b.cnt } else { ones as u32 };
         (k, pos)
     }
 }
@@ -127,12 +114,7 @@ fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), *const c_char>
     }
     Ok(())
 }
-fn ls_at(
-    ls: &mut super::SiftCurLs,
-    no_tf: bool,
-    i: &mut u32,
-    target: u32,
-) -> Result<u64, *const c_char> {
+fn ls_at(ls: &mut super::SiftCurLs, no_tf: bool, i: &mut u32, target: u32) -> Result<u64, *const c_char> {
     unsafe {
         if !ls.t.is_null() {
             return Ok(opt_slice(ls.t, ls.n as usize)[*i as usize]);
@@ -145,15 +127,7 @@ fn ls_at(
                 return Ok(u64::MAX);
             } else {
                 let mut cb = ls.cb;
-                ef_hdr(
-                    ls.p,
-                    ls.end,
-                    ls.lim,
-                    ls.prev,
-                    blk_cnt(ls.n, start),
-                    no_tf,
-                    &mut cb,
-                )?;
+                ef_hdr(ls.p, ls.end, ls.lim, ls.prev, blk_cnt(ls.n, start), no_tf, &mut cb)?;
                 ls.cb = cb;
                 ls.p = cb.end;
                 ls.prev = cb.x0 + cb.u - 1;
@@ -181,11 +155,7 @@ fn ls_at(
         Ok(ls.blk[(*i - ls.bi) as usize])
     }
 }
-pub unsafe fn sift_rs_ls_seek(
-    c: *mut SiftCur,
-    target: u32,
-    err_out: &mut *const c_char,
-) -> *const SiftGrp {
+pub unsafe fn sift_rs_ls_seek(c: *mut SiftCur, target: u32, err_out: &mut *const c_char) -> *const SiftGrp {
     unsafe {
         let c = &mut *c;
         set_err(err_out, ptr::null());
@@ -275,18 +245,13 @@ pub unsafe fn sift_rs_cur_gids(c: *mut SiftCur, out: *mut u32, err_out: &mut *co
         let mut last = u32::MAX;
         let mut blk = [0u64; SIFT_LIST_BLOCK];
         let t = c.u.ls.t;
-        let t_sl = if t.is_null() {
-            &[]
-        } else {
-            opt_slice(t, n as usize)
-        };
+        let t_sl = if t.is_null() { &[] } else { opt_slice(t, n as usize) };
         let no_tf = c.tf.is_null();
         let ls = &mut c.u.ls;
         for i in (0..n).step_by(SIFT_LIST_BLOCK) {
             let cnt = blk_cnt(n, i);
             let src: &[u64] = if t.is_null() {
-                let Some(b) = read_ef_blk(ls.p, ls.end, ls.lim, ls.prev, cnt, no_tf, err_out)
-                else {
+                let Some(b) = read_ef_blk(ls.p, ls.end, ls.lim, ls.prev, cnt, no_tf, err_out) else {
                     return 0;
                 };
                 ls.p = b.end;
@@ -321,15 +286,7 @@ unsafe fn read_ef_blk(
     err_out: &mut *const c_char,
 ) -> Option<EfBlk> {
     unsafe {
-        let mut b = EfBlk {
-            x0: 0,
-            u: 0,
-            cnt: 0,
-            l: 0,
-            lows: ptr::null(),
-            highs: ptr::null(),
-            end: ptr::null(),
-        };
+        let mut b = EfBlk { x0: 0, u: 0, cnt: 0, l: 0, lows: ptr::null(), highs: ptr::null(), end: ptr::null() };
         if let Err(msg) = ef_hdr(p, end, lim, prev, cnt, no_tf, &mut b) {
             set_err(err_out, msg);
             None
@@ -338,12 +295,7 @@ unsafe fn read_ef_blk(
         }
     }
 }
-pub unsafe fn sift_rs_cur_gid_span(
-    c: *const SiftCur,
-    lo: &mut u32,
-    hi: &mut u32,
-    err_out: &mut *const c_char,
-) {
+pub unsafe fn sift_rs_cur_gid_span(c: *const SiftCur, lo: &mut u32, hi: &mut u32, err_out: &mut *const c_char) {
     unsafe {
         let c = &*c;
         set_err(err_out, ptr::null());
@@ -357,15 +309,7 @@ pub unsafe fn sift_rs_cur_gid_span(
         let (mut p, mut prev) = (c.u.ls.p, c.u.ls.prev);
         let mut first = 0u64;
         for i in (0..n).step_by(SIFT_LIST_BLOCK) {
-            let Some(b) = read_ef_blk(
-                p,
-                c.u.ls.end,
-                c.u.ls.lim,
-                prev,
-                blk_cnt(n, i),
-                c.tf.is_null(),
-                err_out,
-            ) else {
+            let Some(b) = read_ef_blk(p, c.u.ls.end, c.u.ls.lim, prev, blk_cnt(n, i), c.tf.is_null(), err_out) else {
                 return;
             };
             if i == 0 {
@@ -428,24 +372,15 @@ pub unsafe fn sift_rs_cur_grouped_init(
             c.u.gr.base = poff_ptr.add(ng as usize + 1);
             c.u.gr.poff64 = ptr::null();
         }
-        c.u.gr.payload = if read.is_some() {
-            ptr::null()
-        } else {
-            blob_sl[tables as usize..].as_ptr()
-        };
+        c.u.gr.payload = if read.is_some() { ptr::null() } else { blob_sl[tables as usize..].as_ptr() };
         let plen = gr_poff(c, ng as u32);
-        if plen > (len as u64) - tables
-            || (wtf && (len as u64) - tables - plen < 9 * ng + n.div_ceil(2))
-        {
+        if plen > (len as u64) - tables || (wtf && (len as u64) - tables - plen < 9 * ng + n.div_ceil(2)) {
             set_err(err_out, c"GROUPED payload overruns the blob".as_ptr());
             return;
         }
         let bases = opt_slice(c.u.gr.base, ng as usize + 1);
         if gr_poff(c, 0) != 0 || bases[0] != 0 || u64::from(bases[ng as usize]) != n {
-            set_err(
-                err_out,
-                c"GROUPED offsets do not start at zero and end at the count".as_ptr(),
-            );
+            set_err(err_out, c"GROUPED offsets do not start at zero and end at the count".as_ptr());
             return;
         }
         c.u.gr.plen = plen;
@@ -522,9 +457,7 @@ pub unsafe fn sift_rs_cur_blob_init(
             if wtf {
                 let mut prev = 0u64;
                 for i in (0..n).step_by(SIFT_LIST_BLOCK) {
-                    let Some(b) =
-                        read_ef_blk(p, end, c.u.ls.lim, prev, blk_cnt(n, i), true, err_out)
-                    else {
+                    let Some(b) = read_ef_blk(p, end, c.u.ls.lim, prev, blk_cnt(n, i), true, err_out) else {
                         return;
                     };
                     p = b.end;
@@ -629,11 +562,7 @@ unsafe fn sift_down(heap: &mut [*mut SiftCur], mut idx: usize) {
 pub unsafe fn sift_rs_or_sift_down(hp: *mut *mut SiftCur, n: c_int, i: c_int) {
     unsafe { sift_down(opt_slice_mut(hp, n.max(0) as usize), i.max(0) as usize) }
 }
-pub unsafe fn sift_rs_or_heap_build(
-    hp: *mut *mut SiftCur,
-    kid: *const *mut SiftCur,
-    k: c_int,
-) -> c_int {
+pub unsafe fn sift_rs_or_heap_build(hp: *mut *mut SiftCur, kid: *const *mut SiftCur, k: c_int) -> c_int {
     let mut n = 0usize;
     unsafe {
         let ku = k.max(0) as usize;

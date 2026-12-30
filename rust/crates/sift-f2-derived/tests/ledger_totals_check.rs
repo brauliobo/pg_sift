@@ -1,17 +1,9 @@
-use sift_f2_derived::check::{
-    Linked, Recorded, Totals, granules_agree, ledger_totals, totals_agree,
-};
+use sift_f2_derived::check::{Linked, Recorded, Totals, granules_agree, ledger_totals, totals_agree};
 use sift_f2_derived::record::SIFT_DERIVED_CONTRIB_GEN_BASE;
 use sift_f2_wire::caps::SIFT_DERIVED_RETAINED;
 
 fn link(src_gen: u64, derived_gen: u64, flags: u32) -> Linked {
-    Linked {
-        src_gen,
-        derived_gen,
-        flags,
-        nrows: 10,
-        nbytes: 100,
-    }
+    Linked { src_gen, derived_gen, flags, nrows: 10, nbytes: 100 }
 }
 
 #[test]
@@ -29,11 +21,7 @@ fn rows_skip_synthetic_and_retained_links_and_payloads_count_once() {
 
 #[test]
 fn totals_must_match_header_meta_and_slack() {
-    let found = Totals {
-        rows: 20,
-        bytes: 300,
-        slack: 5,
-    };
+    let found = Totals { rows: 20, bytes: 300, slack: 5 };
     let ok = Recorded {
         linked_rows: 20,
         meta_rows: 20,
@@ -44,34 +32,14 @@ fn totals_must_match_header_meta_and_slack() {
     };
     assert!(totals_agree(found, ok));
     assert!(totals_agree(found, Recorded { slack: None, ..ok }));
-    let scoped = Recorded {
-        linked_rows: 9,
-        meta_rows: 9,
-        scope_base_rows: true,
-        ..ok
-    };
+    let scoped = Recorded { linked_rows: 9, meta_rows: 9, scope_base_rows: true, ..ok };
     assert!(totals_agree(found, scoped));
     for bad in [
-        Recorded {
-            linked_rows: 19,
-            ..ok
-        },
-        Recorded {
-            meta_rows: 19,
-            ..ok
-        },
-        Recorded {
-            header_bytes: 1,
-            ..ok
-        },
-        Recorded {
-            meta_bytes: 1,
-            ..ok
-        },
-        Recorded {
-            slack: Some(6),
-            ..ok
-        },
+        Recorded { linked_rows: 19, ..ok },
+        Recorded { meta_rows: 19, ..ok },
+        Recorded { header_bytes: 1, ..ok },
+        Recorded { meta_bytes: 1, ..ok },
+        Recorded { slack: Some(6), ..ok },
     ] {
         assert!(!totals_agree(found, bad), "{bad:?}");
     }
@@ -87,10 +55,6 @@ fn a_shorter_packed_cube_is_only_valid_at_its_resume_point() {
         ((4, 5, 0, Some(5)), false),
     ];
     for ((base, packed, synced, resume), want) in cases {
-        assert_eq!(
-            granules_agree(base, packed, synced, resume),
-            want,
-            "{base} {packed}"
-        );
+        assert_eq!(granules_agree(base, packed, synced, resume), want, "{base} {packed}");
     }
 }

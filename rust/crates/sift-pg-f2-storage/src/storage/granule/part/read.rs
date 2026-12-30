@@ -1,30 +1,22 @@
 use crate::c::sift_host_colz_available;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::CChunkRef;
-use crate::f2::storage::abi::granule_gp::{
-    SIFT_CC_ALG_ZSTD, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT,
-};
-use crate::f2::storage::common::{
-    corrupt_err, maxalign_u64, scope_alloc, scope_free, unsupported_err,
-};
+use crate::f2::storage::abi::granule_gp::{SIFT_CC_ALG_ZSTD, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT};
+use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc, scope_free, unsupported_err};
 use crate::f2::storage::granule::part::{
-    CDictsEntry, CLazyGranule, CPartAux, CPartDict, CPartDicts, MIN_ZSTD_DICTIONARY_BYTES,
-    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES, SEC_TID_OFFSETS, SIFT_DICT_KIND_FSST,
-    SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
-    SIFT_GRANULE_ROWS, SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD, SIFT_ZSTD_DICT_MAX_BYTES,
-    gd_data_len, gd_data_off, gd_nrows, part_aux_slot, part_dicts_slot, part_granule_hdrlen,
-    part_ncols, part_ngranules, part_pin, part_remote, part_wide, sec_len, sec_off,
-    sift_r3_gp_cache_stats_dict, sift_r3_gp_cc_decode_strs_into_try, sift_r3_gp_cc_strs_bytes_try,
-    sift_r3_gp_chunk_context, sift_r3_gp_fsst_read_table, sift_r3_gp_part_read_bytes_try,
-    sift_r3_gp_part_read_ranges_try, sift_r3_gp_part_read_sec_kept_try, sift_r3_gp_phase_visit,
-    sift_r3_gp_zstd_create_ddict_try,
+    CDictsEntry, CLazyGranule, CPartAux, CPartDict, CPartDicts, MIN_ZSTD_DICTIONARY_BYTES, SEC_DICTS, SEC_GRANULE_DIR,
+    SEC_GRANULES, SEC_TID_OFFSETS, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK,
+    SIFT_GRANULE_MAGIC, SIFT_GRANULE_ROWS, SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD, SIFT_ZSTD_DICT_MAX_BYTES,
+    gd_data_len, gd_data_off, gd_nrows, part_aux_slot, part_dicts_slot, part_granule_hdrlen, part_ncols,
+    part_ngranules, part_pin, part_remote, part_wide, sec_len, sec_off, sift_r3_gp_cache_stats_dict,
+    sift_r3_gp_cc_decode_strs_into_try, sift_r3_gp_cc_strs_bytes_try, sift_r3_gp_chunk_context,
+    sift_r3_gp_fsst_read_table, sift_r3_gp_part_read_bytes_try, sift_r3_gp_part_read_ranges_try,
+    sift_r3_gp_part_read_sec_kept_try, sift_r3_gp_phase_visit, sift_r3_gp_zstd_create_ddict_try,
 };
-use crate::f2::storage::l0::del::delete::{
-    sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_section,
-};
+use crate::f2::storage::l0::del::delete::{sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_section};
 use crate::f2::storage::l0::gbuf::{
-    CByteRange, CPinPtr, sift_r3_gb_cache_commit, sift_r3_gb_cache_resync_cx,
-    sift_r3_gb_cache_room, sift_r3_gb_pin_uncache,
+    CByteRange, CPinPtr, sift_r3_gb_cache_commit, sift_r3_gb_cache_resync_cx, sift_r3_gb_cache_room,
+    sift_r3_gb_pin_uncache,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
@@ -35,12 +27,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 pub(super) const GRANULE_BATCH_BYTES: usize = 64 << 20;
 pub(super) use sift_abi::bytes::range_within;
-pub(super) fn alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-    huge: bool,
-) -> Result<*mut u8, SiftError> {
+pub(super) fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool, huge: bool) -> Result<*mut u8, SiftError> {
     unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, huge).map(|p| p.cast()) }
 }
 fn str_chunks(
@@ -57,9 +44,7 @@ fn str_chunks(
         let (mut pos, mut total, mut used) = (0u64, 0u32, 0usize);
         for _ in 0..nchunks {
             if e.len - pos < 8 {
-                return Err(corrupt_err(
-                    "A dictionary of the part is cut short.".to_string(),
-                ));
+                return Err(corrupt_err("A dictionary of the part is cut short.".to_string()));
             }
             let mut head = [0u32; 2];
             sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
@@ -74,9 +59,7 @@ fn str_chunks(
             let blen = head[0];
             let nstr = head[1];
             if maxalign_u64(blen as u64) > e.len - pos || nstr > SIFT_DICTS_CHUNK.min(e.n - total) {
-                return Err(corrupt_err(
-                    "A chunk of a dictionary of the part does not fit it.".to_string(),
-                ));
+                return Err(corrupt_err("A chunk of a dictionary of the part does not fit it.".to_string()));
             }
             let mut blob = vec![0u8; (blen as usize).max(1)];
             sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
@@ -88,16 +71,9 @@ fn str_chunks(
                 blob.as_mut_ptr().cast()
             ))?;
             let mut len = 0usize;
-            sift_pg_base::host_result!(sift_r3_gp_cc_strs_bytes_try(
-                blob.as_ptr(),
-                blen,
-                nstr,
-                &mut len
-            ))?;
+            sift_pg_base::host_result!(sift_r3_gp_cc_strs_bytes_try(blob.as_ptr(), blen, nstr, &mut len))?;
             if len > capacity - used {
-                return Err(corrupt_err(
-                    "A dictionary of the part exceeds the maximum allocation size.".to_string(),
-                ));
+                return Err(corrupt_err("A dictionary of the part exceeds the maximum allocation size.".to_string()));
             }
             if !d.is_null() {
                 let dr = &mut *d;
@@ -139,8 +115,7 @@ pub(super) fn read_str_dict(
         let offsets = (e.n as usize + 1) * 4;
         let bytes = offsets + len + 1;
         let pin = part_pin(part);
-        if !pin.is_null() && dst == CPinPtr(pin.cast()).cx().cast() && !sift_r3_gb_cache_room(bytes)
-        {
+        if !pin.is_null() && dst == CPinPtr(pin.cast()).cx().cast() && !sift_r3_gb_cache_room(bytes) {
             sift_r3_gb_pin_uncache(pin.cast());
         }
         let buf = alloc_in(dst, bytes, false, true)?.cast::<c_char>();
@@ -158,18 +133,14 @@ pub(super) fn read_fsst_dict(
     d: &mut CPartDict,
 ) -> Result<(), SiftError> {
     if e.len > u32::MAX as u64 {
-        return Err(corrupt_err(
-            "The table of symbols of a column of the part is damaged.".to_string(),
-        ));
+        return Err(corrupt_err("The table of symbols of a column of the part is damaged.".to_string()));
     }
     let mut fsst = ptr::null_mut();
     let nsym = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
         sift_r3_gp_fsst_read_table(dst.cast(), sec, e.len as u32, &mut fsst, output, eb)
     })?;
     if fsst.is_null() {
-        return Err(corrupt_err(
-            "The table of symbols of a column of the part is damaged.".to_string(),
-        ));
+        return Err(corrupt_err("The table of symbols of a column of the part is damaged.".to_string()));
     }
     d.fsst = fsst;
     d.n = nsym;
@@ -182,24 +153,13 @@ pub(super) fn read_zstd_dict(
     d: &mut CPartDict,
 ) -> Result<(), SiftError> {
     unsafe {
-        if e.len != e.n as u64
-            || e.len < MIN_ZSTD_DICTIONARY_BYTES
-            || e.len > SIFT_ZSTD_DICT_MAX_BYTES as u64
-        {
-            return Err(corrupt_err(format!(
-                "The zstd dictionary of a column of the part has a length of {}.",
-                e.len
-            )));
+        if e.len != e.n as u64 || e.len < MIN_ZSTD_DICTIONARY_BYTES || e.len > SIFT_ZSTD_DICT_MAX_BYTES as u64 {
+            return Err(corrupt_err(format!("The zstd dictionary of a column of the part has a length of {}.", e.len)));
         }
         let zbytes = alloc_in(dst, e.len as usize, false, true)?.cast::<c_char>();
         sift_pg_base::guard::copy_opt(sec, zbytes.cast::<u8>(), e.len as usize);
         let mut ddict = ptr::null_mut();
-        let st = sift_pg_base::host_result!(sift_r3_gp_zstd_create_ddict_try(
-            dst.cast(),
-            zbytes,
-            e.len,
-            &mut ddict
-        ));
+        let st = sift_pg_base::host_result!(sift_r3_gp_zstd_create_ddict_try(dst.cast(), zbytes, e.len, &mut ddict));
         if let Err(error) = st {
             scope_free(zbytes);
             return Err(error);
@@ -207,9 +167,7 @@ pub(super) fn read_zstd_dict(
         if ddict.is_null() {
             scope_free(zbytes);
             if sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
-                return Err(corrupt_err(
-                    "The zstd dictionary of a column of the part does not load.".to_string(),
-                ));
+                return Err(corrupt_err("The zstd dictionary of a column of the part does not load.".to_string()));
             }
             return Err(unsupported_err(
                 "sift part requires zstd dictionary support",
@@ -235,52 +193,26 @@ pub(crate) fn part_dicts_impl(
         }
         let slen = sec_len(sec);
         if slen < 8 {
-            return Err(corrupt_err(
-                "The dictionaries of the part are shorter than their table.".to_string(),
-            ));
+            return Err(corrupt_err("The dictionaries of the part are shorter than their table.".to_string()));
         }
         let mut hdr = [0u32; 2];
-        sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
-            rel,
-            part,
-            sec,
-            0,
-            8,
-            hdr.as_mut_ptr().cast()
-        ))?;
+        sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(rel, part, sec, 0, 8, hdr.as_mut_ptr().cast()))?;
         let ncols = part_ncols(part) as u32;
         let len = (hdr[0] as u64) * (core::mem::size_of::<CDictsEntry>() as u64);
         if hdr[0] > ncols || len > slen - 8 {
-            return Err(corrupt_err(
-                "The dictionaries of the part are shorter than their table.".to_string(),
-            ));
+            return Err(corrupt_err("The dictionaries of the part are shorter than their table.".to_string()));
         }
         let cx = sift_r3_gp_chunk_context(part.cast());
-        let out = alloc_in(cx.cast(), core::mem::size_of::<CPartDicts>(), true, false)?
-            .cast::<CPartDicts>();
+        let out = alloc_in(cx.cast(), core::mem::size_of::<CPartDicts>(), true, false)?.cast::<CPartDicts>();
         let dir = alloc_in(cx.cast(), (len as usize).max(1), false, false)?.cast::<CDictsEntry>();
-        let d = alloc_in(
-            cx.cast(),
-            (hdr[0].max(1) as usize) * core::mem::size_of::<CPartDict>(),
-            true,
-            false,
-        )?
-        .cast::<CPartDict>();
-        sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
-            rel,
-            part,
-            sec,
-            8,
-            len,
-            dir.cast()
-        ))?;
+        let d = alloc_in(cx.cast(), (hdr[0].max(1) as usize) * core::mem::size_of::<CPartDict>(), true, false)?
+            .cast::<CPartDict>();
+        sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(rel, part, sec, 8, len, dir.cast()))?;
         let entries = sift_pg_base::guard::opt_slice(dir, hdr[0] as usize);
         let dictionaries = sift_pg_base::guard::opt_slice_mut(d, entries.len());
         for (e, dictionary) in entries.iter().zip(dictionaries) {
             if (e.col as u32) >= ncols || e.off < 8 + len || e.off > slen || e.len > slen - e.off {
-                return Err(corrupt_err(
-                    "A dictionary of the part lies outside its section.".to_string(),
-                ));
+                return Err(corrupt_err("A dictionary of the part lies outside its section.".to_string()));
             }
             let kind = e.nchunks >> 12;
             if kind > SIFT_DICT_KIND_ZSTD {
@@ -338,12 +270,8 @@ pub(super) fn part_dict_load_impl(
             let mut decoded = *d;
             match kind {
                 SIFT_DICT_KIND_STR => read_str_dict(rel, part, part_cx.cast(), e, &mut decoded)?,
-                SIFT_DICT_KIND_FSST => {
-                    read_fsst_dict(part_cx.cast(), bytes.as_ptr(), e, &mut decoded)?
-                }
-                SIFT_DICT_KIND_ZSTD => {
-                    read_zstd_dict(part_cx.cast(), bytes.as_ptr(), e, &mut decoded)?
-                }
+                SIFT_DICT_KIND_FSST => read_fsst_dict(part_cx.cast(), bytes.as_ptr(), e, &mut decoded)?,
+                SIFT_DICT_KIND_ZSTD => read_zstd_dict(part_cx.cast(), bytes.as_ptr(), e, &mut decoded)?,
                 _ => {}
             }
             d.off = decoded.off;
@@ -363,8 +291,7 @@ pub(super) fn part_dict_load_impl(
 }
 #[inline]
 fn granule_prefix_len(base: u64, hdrlen: u32, len: u32) -> u32 {
-    let rem =
-        (SIFT_PAGE_PAYLOAD as u64) - ((base + hdrlen as u64 - 1) % (SIFT_PAGE_PAYLOAD as u64)) - 1;
+    let rem = (SIFT_PAGE_PAYLOAD as u64) - ((base + hdrlen as u64 - 1) % (SIFT_PAGE_PAYLOAD as u64)) - 1;
     hdrlen + ((len - hdrlen) as u64).min(rem) as u32
 }
 pub(super) fn read_granule_ranges(
@@ -385,8 +312,7 @@ pub(super) fn read_granule_ranges(
             let prev_end = prev.off + prev.len as u64;
             if cur.off <= prev_end
                 || (coalesce_page
-                    && (cur.off / (SIFT_PAGE_PAYLOAD as u64))
-                        == ((prev_end - 1) / (SIFT_PAGE_PAYLOAD as u64)))
+                    && (cur.off / (SIFT_PAGE_PAYLOAD as u64)) == ((prev_end - 1) / (SIFT_PAGE_PAYLOAD as u64)))
             {
                 let new_end = prev_end.max(cur.off + cur.len as u64);
                 prev.len = (new_end - prev.off) as u32;
@@ -410,16 +336,13 @@ pub(super) fn read_granule_ranges(
     }
     Ok(())
 }
-pub(crate) fn part_aux(
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> Result<*mut CPartAux, SiftError> {
+pub(crate) fn part_aux(part: *const sift_pg_col::host::types::CSiftPart) -> Result<*mut CPartAux, SiftError> {
     unsafe {
         let slot = part_aux_slot(part);
         let mut a = *slot;
         if a.is_null() {
             let cx = sift_r3_gp_chunk_context(part.cast());
-            a = alloc_in(cx.cast(), core::mem::size_of::<CPartAux>(), true, false)?
-                .cast::<CPartAux>();
+            a = alloc_in(cx.cast(), core::mem::size_of::<CPartAux>(), true, false)?.cast::<CPartAux>();
             let aux = &mut *a;
             aux.cx = cx.cast();
             *slot = a;
@@ -439,9 +362,7 @@ pub(crate) fn part_tid_ends_impl(
         let sec = sift_r3_del_part_section(part, SEC_TID_OFFSETS);
         let ng = part_ngranules(part) as u64;
         if sec.is_null() || sec_len(sec) != ng * 4 {
-            return Err(corrupt_err(
-                "The part has no _tid offset for each of its granules.".to_string(),
-            ));
+            return Err(corrupt_err("The part has no _tid offset for each of its granules.".to_string()));
         }
         let mut kept = ptr::null_mut();
         sift_r3_gp_part_read_sec_kept_try(rel, part, sec, 0, sec_len(sec), a.cx, &mut kept)?;
@@ -458,9 +379,7 @@ pub(super) fn part_read_gdesc_impl(
         let ds = sift_r3_del_part_section(part, SEC_GRANULE_DIR);
         let ng = part_ngranules(part);
         if ds.is_null() || sec_len(ds) != (ng as u64) * 64 || g >= ng {
-            return Err(corrupt_err(format!(
-                "The granule directory of the part does not hold granule {g}."
-            )));
+            return Err(corrupt_err(format!("The granule directory of the part does not hold granule {g}.")));
         }
         let mut d = <CGranuleDesc as FromZeros>::new_zeroed();
         crate::f2::storage::part::base::read::part_read_section_bytes_impl(
@@ -483,9 +402,7 @@ pub(super) fn lazy_granule_init(
 ) -> Result<(), SiftError> {
     unsafe {
         if !sift_part_granule_fits(part, gs.cast(), gd) {
-            return Err(corrupt_err(format!(
-                "Granule {g} of the part is outside its section."
-            )));
+            return Err(corrupt_err(format!("Granule {g} of the part is outside its section.")));
         }
         let nchunks = part_ncols(part) as u32 + 1;
         let hdrlen = part_granule_hdrlen(part);
@@ -515,10 +432,7 @@ pub(super) fn lazy_chunk_ref(
 ) -> Result<Option<(CChunkRef, u64)>, SiftError> {
     unsafe {
         if chunk < 0 || (chunk as u32) >= lg.nchunks {
-            return Err(corrupt_err(format!(
-                "Chunk {chunk} is not in a granule of {} chunks.",
-                lg.nchunks
-            )));
+            return Err(corrupt_err(format!("Chunk {chunk} is not in a granule of {} chunks.", lg.nchunks)));
         }
         if sift_pg_base::guard::opt_slice(lg.loaded, lg.nchunks as usize)[chunk as usize] {
             return Ok(None);
@@ -526,9 +440,7 @@ pub(super) fn lazy_chunk_ref(
         let r = sift_pg_base::guard::opt_slice(chunks_arr, lg.nchunks as usize)[chunk as usize];
         let end = (r.off as u64) + (r.len as u64);
         if end > gd_data_len(&lg.gd) as u64 || r.off < hdrlen {
-            return Err(corrupt_err(format!(
-                "Chunk {chunk} of a granule lies outside it."
-            )));
+            return Err(corrupt_err(format!("Chunk {chunk} of a granule lies outside it.")));
         }
         Ok(Some((r, end)))
     }
@@ -551,11 +463,7 @@ pub(super) fn lazy_load_impl(
             sift_pg_base::guard::opt_slice_mut(lg.loaded, lg.nchunks as usize)[ci as usize] = true;
             let from = r.off.max(lg.prefix_len);
             if (from as u64) < end {
-                ranges.push(CByteRange {
-                    off: lg.base + from as u64,
-                    len: (end - from as u64) as u32,
-                    dst_off: from,
-                });
+                ranges.push(CByteRange { off: lg.base + from as u64, len: (end - from as u64) as u32, dst_off: from });
                 bytes += end - from as u64;
             }
         }
@@ -573,9 +481,7 @@ pub(super) fn read_granule_into_impl(
 ) -> Result<(), SiftError> {
     let gs = unsafe { sift_r3_del_part_section(part, SEC_GRANULES) };
     if !sift_part_granule_fits(part, gs, d) {
-        return Err(corrupt_err(format!(
-            "Granule {g} of the part is outside its section."
-        )));
+        return Err(corrupt_err(format!("Granule {g} of the part is outside its section.")));
     }
     let nchunks = part_ncols(part) as u32 + 1;
     let hdrlen = part_granule_hdrlen(part);
@@ -608,9 +514,7 @@ pub(super) fn read_granule_into_impl(
     if !want.is_null() {
         unsafe {
             if !sift_part_granule_head_ok(part, rec, d) {
-                return Err(corrupt_err(format!(
-                    "Granule {g} of the part does not start with its header."
-                )));
+                return Err(corrupt_err(format!("Granule {g} of the part does not start with its header.")));
             }
             let chunks_arr = rec.add(16).cast::<CChunkRef>();
             let chunks = sift_pg_base::guard::opt_slice(chunks_arr, nchunks as usize);
@@ -635,17 +539,11 @@ pub(super) fn read_granule_into_impl(
                 let r = chunks[c];
                 let end = (r.off as u64) + (r.len as u64);
                 if end > data_len as u64 || r.off < hdrlen {
-                    return Err(corrupt_err(format!(
-                        "Chunk {c} of granule {g} lies outside it."
-                    )));
+                    return Err(corrupt_err(format!("Chunk {c} of granule {g} lies outside it.")));
                 }
                 let from = r.off.max(prefix);
                 if (from as u64) < end {
-                    ranges.push(CByteRange {
-                        off: base + from as u64,
-                        len: (end - from as u64) as u32,
-                        dst_off: from,
-                    });
+                    ranges.push(CByteRange { off: base + from as u64, len: (end - from as u64) as u32, dst_off: from });
                 }
             }
             read_granule_ranges(rel, part, &mut ranges, rec)?;

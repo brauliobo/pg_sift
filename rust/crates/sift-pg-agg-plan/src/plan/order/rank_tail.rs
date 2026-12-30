@@ -1,8 +1,8 @@
 use super::rank::{
-    RankKeyState, RankState, sift_apc_rank_apply_cmp, sift_apc_rank_cxt_delete,
-    sift_apc_rank_cxt_mem, sift_apc_rank_cxt_new, sift_apc_rank_cxt_reset, sift_apc_rank_detoast,
-    sift_apc_rank_pfree, sift_apc_rank_slot_drop, sift_apc_rank_slot_getattr,
-    sift_apc_rank_toast_raw_size, sift_apc_rank_work_mem_bytes, sift_pg_minimal_slot,
+    RankKeyState, RankState, sift_apc_rank_apply_cmp, sift_apc_rank_cxt_delete, sift_apc_rank_cxt_mem,
+    sift_apc_rank_cxt_new, sift_apc_rank_cxt_reset, sift_apc_rank_detoast, sift_apc_rank_pfree,
+    sift_apc_rank_slot_drop, sift_apc_rank_slot_getattr, sift_apc_rank_toast_raw_size, sift_apc_rank_work_mem_bytes,
+    sift_pg_minimal_slot,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -12,8 +12,8 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::check_interrupts;
 use sift_planner::fallible_sort::fallible_sort;
 use sift_planner::sort_layout::{
-    PackedRow, PackedRow128, RankKeyKind, maxalign, rank_encode_i32, rank_encode_i64,
-    rank_encode_u64, rank_mask_byval, rank_should_demote,
+    PackedRow, PackedRow128, RankKeyKind, maxalign, rank_encode_i32, rank_encode_i64, rank_encode_u64, rank_mask_byval,
+    rank_should_demote,
 };
 #[inline]
 pub unsafe fn varlena_parts(p: *const u8) -> (*const u8, usize, usize) {
@@ -74,14 +74,7 @@ pub fn rank_cmp_direct(k: &RankKeyState, ra: usize, rb: usize) -> i32 {
         i32::from(ua > ub) - i32::from(ua < ub)
     }
 }
-pub fn rank_direct_put(
-    bytes: &mut usize,
-    cap: usize,
-    k: &mut RankKeyState,
-    row: usize,
-    d: usize,
-    isnull: bool,
-) {
+pub fn rank_direct_put(bytes: &mut usize, cap: usize, k: &mut RankKeyState, row: usize, d: usize, isnull: bool) {
     if isnull {
         k.has_null = true;
         if k.nullbits.is_empty() {
@@ -187,11 +180,7 @@ pub unsafe fn rank_prefix_sort(st: &mut RankState, p: usize) -> Result<(), SiftE
         }
         let (ra, rb) = (*a as usize, *b as usize);
         let c = prefix_cmp_rows(keys, p, ra, rb);
-        Ok(if c != 0 {
-            c
-        } else {
-            i32::from(ra > rb) - i32::from(ra < rb)
-        })
+        Ok(if c != 0 { c } else { i32::from(ra > rb) - i32::from(ra < rb) })
     })
 }
 #[derive(Copy, Clone, Default)]
@@ -273,11 +262,7 @@ pub unsafe fn rank_tie_sort(
 ) -> Result<(), SiftError> {
     unsafe {
         let (n, mut groupcxt) = (st.nrows as usize, ptr::null_mut());
-        host_result!(sift_apc_rank_cxt_new(
-            st.cxt,
-            c"sift rank tie group".as_ptr(),
-            &mut groupcxt,
-        ))?;
+        host_result!(sift_apc_rank_cxt_new(st.cxt, c"sift rank tie group".as_ptr(), &mut groupcxt,))?;
         let (mut slot_a, mut slot_b) = (ptr::null_mut(), ptr::null_mut());
         if let Err(e) = host_result!(sift_pg_minimal_slot(st.desc.cast(), &mut slot_a)) {
             sift_apc_rank_cxt_delete(groupcxt);
@@ -289,9 +274,8 @@ pub unsafe fn rank_tie_sort(
             return Err(e);
         }
         let work_bytes = sift_apc_rank_work_mem_bytes();
-        let used_bytes = (sift_apc_rank_cxt_mem(st.cxt) + sift_apc_rank_cxt_mem(st.tupcxt.cast()))
-            + st.bytes
-            + st.key_bytes;
+        let used_bytes =
+            (sift_apc_rank_cxt_mem(st.cxt) + sift_apc_rank_cxt_mem(st.tupcxt.cast())) + st.bytes + st.key_bytes;
         let group_budget = work_bytes.saturating_sub(used_bytes);
         let mut tr: Vec<TailRow> = Vec::new();
         let (mut cmp_count, mut lo) = (0u32, 0usize);
@@ -363,9 +347,7 @@ pub unsafe fn rank_tie_sort(
                         if need_detoast {
                             let mut raw_sz = 0usize;
                             host_result!(sift_apc_rank_toast_raw_size(d, &mut raw_sz))?;
-                            if detoast_bytes >= group_budget
-                                || raw_sz > group_budget - detoast_bytes
-                            {
+                            if detoast_bytes >= group_budget || raw_sz > group_budget - detoast_bytes {
                                 sift_apc_rank_cxt_reset(groupcxt);
                                 kp_pre = false;
                                 break;
@@ -376,29 +358,17 @@ pub unsafe fn rank_tie_sort(
                             if detoast_bytes > group_budget {
                                 sift_apc_rank_cxt_reset(groupcxt);
                                 kp_pre = false;
-                                tr.push(TailRow {
-                                    row: r,
-                                    val: 0,
-                                    isnull: false,
-                                });
+                                tr.push(TailRow { row: r, val: 0, isnull: false });
                                 break;
                             }
                         }
-                        tr.push(TailRow {
-                            row: r,
-                            val: d,
-                            isnull,
-                        });
+                        tr.push(TailRow { row: r, val: d, isnull });
                     }
                     for t in tr.len()..m {
                         if (t & 1023) == 0 {
                             check_interrupts()?;
                         }
-                        tr.push(TailRow {
-                            row: st.perm[lo + t],
-                            val: 0,
-                            isnull: false,
-                        });
+                        tr.push(TailRow { row: st.perm[lo + t], val: 0, isnull: false });
                     }
                     let (keys, tups, rowcxt) = (&st.keys, &st.tups, st.rowcxt);
                     fallible_sort(&mut tr, &mut |ta, tb| -> Result<i32, SiftError> {
@@ -436,27 +406,16 @@ pub unsafe fn rank_tie_sort(
                             return Ok(if ta.isnull ^ kp.nulls_first { 1 } else { -1 });
                         } else if !ta.isnull {
                             let need_cmp = if kp.byval {
-                                rank_mask_byval(kp.typlen, ta.val as u64)
-                                    != rank_mask_byval(kp.typlen, tb.val as u64)
+                                rank_mask_byval(kp.typlen, ta.val as u64) != rank_mask_byval(kp.typlen, tb.val as u64)
                             } else if kp.typlen != -1 {
-                                crate::guard::opt_slice(
-                                    ta.val as *const u8,
-                                    kp.typlen.max(0) as usize,
-                                ) != crate::guard::opt_slice(
-                                    tb.val as *const u8,
-                                    kp.typlen.max(0) as usize,
-                                )
+                                crate::guard::opt_slice(ta.val as *const u8, kp.typlen.max(0) as usize)
+                                    != crate::guard::opt_slice(tb.val as *const u8, kp.typlen.max(0) as usize)
                             } else {
                                 !rank_varlena_eq(ta.val, tb.val)
                             };
                             if need_cmp {
                                 let mut c: c_int = 0;
-                                host_result!(sift_apc_rank_apply_cmp(
-                                    kp.ssup.cast(),
-                                    ta.val,
-                                    tb.val,
-                                    &mut c,
-                                ))?;
+                                host_result!(sift_apc_rank_apply_cmp(kp.ssup.cast(), ta.val, tb.val, &mut c,))?;
                                 if c != 0 {
                                     return Ok(c);
                                 }

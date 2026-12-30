@@ -75,18 +75,12 @@ pub(crate) unsafe fn sift_rs_par_res_add(
     Ok(())
 }
 /* ---- 3. compact/compact.c ---- */
-pub fn sift_rs_compact_filter_row_cls(
-    keep_dead: bool,
-    is_dead: bool,
-    xmin: u32,
-    xid_status: c_int,
-) -> c_int {
+pub fn sift_rs_compact_filter_row_cls(keep_dead: bool, is_dead: bool, xmin: u32, xid_status: c_int) -> c_int {
     match classify_filter_row(keep_dead, is_dead, xmin, xid_status) {
         FilterRowOutcome::KeepAsIs => 0,
-        FilterRowOutcome::KeepFreeze {
-            mark_settled,
-            strip_xid,
-        } => 1 | (if mark_settled { 4 } else { 0 }) | (if strip_xid { 8 } else { 0 }),
+        FilterRowOutcome::KeepFreeze { mark_settled, strip_xid } => {
+            1 | (if mark_settled { 4 } else { 0 }) | (if strip_xid { 8 } else { 0 })
+        }
         FilterRowOutcome::Drop { dead: true, .. } => 2,
         FilterRowOutcome::Drop { .. } => 3,
     }
@@ -109,10 +103,7 @@ pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
             let slot_p = slots_base.add(s * slot_stride);
             let cnt = (slot_p.add(nout_off).cast::<u32>().read_unaligned()) as usize;
             if cnt > 0 {
-                let raw = opt_slice(
-                    slot_p.add(out_off),
-                    cnt.saturating_mul(size_of::<CSiftPartDesc>()),
-                );
+                let raw = opt_slice(slot_p.add(out_off), cnt.saturating_mul(size_of::<CSiftPartDesc>()));
                 for chunk in raw.chunks_exact(size_of::<CSiftPartDesc>()) {
                     all.push(chunk.as_ptr().cast::<CSiftPartDesc>().read_unaligned());
                 }

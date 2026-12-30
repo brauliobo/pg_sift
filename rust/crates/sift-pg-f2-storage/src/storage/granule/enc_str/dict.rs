@@ -10,16 +10,8 @@ fn str_total(col: &CColIn, n: c_int) -> u64 {
         return 0;
     }
     let nu = n as usize;
-    let (slens, isnull) = unsafe {
-        (
-            raw_slice(col.slen, nu),
-            if col.isnull.is_null() {
-                None
-            } else {
-                Some(raw_slice(col.isnull, nu))
-            },
-        )
-    };
+    let (slens, isnull) =
+        unsafe { (raw_slice(col.slen, nu), if col.isnull.is_null() { None } else { Some(raw_slice(col.isnull, nu)) }) };
     str_total_bytes(slens, isnull)
 }
 pub(crate) fn chunk_str_wide_impl(col: &CColIn, n: c_int) -> bool {
@@ -40,11 +32,7 @@ pub(crate) fn chunk_put_inline_impl(
 unsafe fn splice_add(s: &CStringInfoData, sp: &mut CChunkSplices, p: *const c_char, len: u32) {
     unsafe {
         let idx = sp.n as usize;
-        *sp.v.add(idx) = CChunkSplice {
-            at: s.len as u32,
-            len,
-            p,
-        };
+        *sp.v.add(idx) = CChunkSplice { at: s.len as u32, len, p };
         sp.n += 1;
         sp.bytes += len as u64;
     }
@@ -62,10 +50,7 @@ pub(crate) fn chunk_bytes_impl(
         Ok(())
     }
 }
-pub(crate) fn chunk_pad8_impl(
-    s: &mut CStringInfoData,
-    sp: *mut CChunkSplices,
-) -> Result<(), SiftError> {
+pub(crate) fn chunk_pad8_impl(s: &mut CStringInfoData, sp: *mut CChunkSplices) -> Result<(), SiftError> {
     unsafe {
         if sp.is_null() {
             sb_pad8(s)
@@ -79,17 +64,9 @@ pub(crate) fn chunk_pad8_impl(
         }
     }
 }
-fn dict_enc_adopt_impl(
-    col: &CColIn,
-    n: c_int,
-    ad: *const CGranulePartDict,
-) -> Result<*mut CR3DictEnc, SiftError> {
+fn dict_enc_adopt_impl(col: &CColIn, n: c_int, ad: *const CGranulePartDict) -> Result<*mut CR3DictEnc, SiftError> {
     unsafe {
-        if col.kind != SIFT_CELL_STR as i32
-            || col.hint != SIFT_CHINT_AUTO
-            || col.s.is_null()
-            || ad.is_null()
-        {
+        if col.kind != SIFT_CELL_STR as i32 || col.hint != SIFT_CHINT_AUTO || col.s.is_null() || ad.is_null() {
             return Ok(ptr::null_mut());
         }
         let ad = &*ad;
@@ -103,11 +80,7 @@ fn dict_enc_adopt_impl(
             let bytes_s = raw_slice(ad.bytes.cast::<u8>(), off_s[ad.n as usize] as usize);
             let s_arr = raw_slice(col.s, nu);
             let slen_arr = raw_slice(col.slen, nu);
-            let nu_opt = if col.isnull.is_null() {
-                None
-            } else {
-                Some(raw_slice(col.isnull, nu))
-            };
+            let nu_opt = if col.isnull.is_null() { None } else { Some(raw_slice(col.isnull, nu)) };
             let rc_s = raw_slice_mut(row_codes, nu);
             let mut all_ok = true;
             for i in 0..nu {
@@ -153,14 +126,8 @@ fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftEr
             return Ok(ptr::null_mut());
         }
         let nu = n.max(0) as usize;
-        let (slens, isnull_opt) = (
-            raw_slice(col.slen, nu),
-            if col.isnull.is_null() {
-                None
-            } else {
-                Some(raw_slice(col.isnull, nu))
-            },
-        );
+        let (slens, isnull_opt) =
+            (raw_slice(col.slen, nu), if col.isnull.is_null() { None } else { Some(raw_slice(col.isnull, nu)) });
         let Some(nn_u) = count_nonnull_under_limit(slens, isnull_opt, SIFT_DICT_ENTRY_MAX) else {
             return Ok(ptr::null_mut());
         };
@@ -174,9 +141,7 @@ fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftEr
         let mut code = vec![0u32; nn as usize];
         let mut first = vec![0i32; maxnd as usize + 1];
         let mut slot = vec![0i32; cap];
-        let nd = dict_codes(
-            col.s, col.slen, col.isnull, n, &mut code, &mut first, &mut slot, maxnd,
-        );
+        let nd = dict_codes(col.s, col.slen, col.isnull, n, &mut code, &mut first, &mut slot, maxnd);
         drop(slot);
         if nd <= 0 {
             return Ok(ptr::null_mut());
@@ -223,36 +188,15 @@ fn chunk_put_spliced_impl(
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut s = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
-        let mut splices = vec![
-            CChunkSplice {
-                at: 0,
-                len: 0,
-                p: ptr::null(),
-            };
-            2 * n.max(0) as usize + 2
-        ];
-        let mut sp = CChunkSplices {
-            v: splices.as_mut_ptr(),
-            n: 0,
-            _pad: 0,
-            bytes: 0,
-        };
+        let mut s = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
+        let mut splices = vec![CChunkSplice { at: 0, len: 0, p: ptr::null() }; 2 * n.max(0) as usize + 2];
+        let mut sp = CChunkSplices { v: splices.as_mut_ptr(), n: 0, _pad: 0, bytes: 0 };
         let r = (|| {
             sb_init(&mut s)?;
             chunk_put_unwrapped_impl(&mut s, &mut sp, col, n, rf, opt)?;
             if sp.bytes > (u32::MAX as u64) - (s.len as u64) {
                 return Err(limit_err(
-                    format!(
-                        "sift: a chunk of {} bytes exceeds 4 GiB",
-                        sp.bytes + s.len as u64
-                    ),
+                    format!("sift: a chunk of {} bytes exceeds 4 GiB", sp.bytes + s.len as u64),
                     "Keep fewer or smaller values per row.",
                 ));
             }
@@ -260,19 +204,11 @@ fn chunk_put_spliced_impl(
             for &entry in splices.iter().take(sp.n as usize) {
                 let chunk_len = (entry.at - at) as u64;
                 if chunk_len > 0 {
-                    sift_pg_col::gran::host::part_buf_append(
-                        body,
-                        s.data.add(at as usize).cast(),
-                        chunk_len,
-                    )?;
+                    sift_pg_col::gran::host::part_buf_append(body, s.data.add(at as usize).cast(), chunk_len)?;
                 }
                 if !entry.p.is_null() {
                     if entry.len > 0 {
-                        sift_pg_col::gran::host::part_buf_append(
-                            body,
-                            entry.p.cast(),
-                            entry.len as u64,
-                        )?;
+                        sift_pg_col::gran::host::part_buf_append(body, entry.p.cast(), entry.len as u64)?;
                     }
                 } else if entry.len > 0 {
                     host_result!(sift_f2d_gran_part_buf_zero(body, entry.len as u64))?;
@@ -281,11 +217,7 @@ fn chunk_put_spliced_impl(
             }
             let rem = (s.len as u32 - at) as u64;
             if rem > 0 {
-                sift_pg_col::gran::host::part_buf_append(
-                    body,
-                    s.data.add(at as usize).cast(),
-                    rem,
-                )?;
+                sift_pg_col::gran::host::part_buf_append(body, s.data.add(at as usize).cast(), rem)?;
             }
             Ok(())
         })();
@@ -295,11 +227,7 @@ fn chunk_put_spliced_impl(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_part_dict_max(nn: u64) -> u32 {
-    if nn < 64 {
-        0
-    } else {
-        (nn * 35 / 100).min(SIFT_DICT_PART_MAX as u64) as u32
-    }
+    if nn < 64 { 0 } else { (nn * 35 / 100).min(SIFT_DICT_PART_MAX as u64) as u32 }
 }
 pub unsafe fn sift_dict_find(d: *const CR3DictEnc, s: *const c_char, len: u32) -> u32 {
     dict_find_impl(unsafe { &*d }, s, len)
@@ -370,9 +298,7 @@ pub(crate) fn dict_find_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> u32 
 pub(crate) fn dict_code_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> Result<u32, SiftError> {
     let code = dict_find_impl(d, s, len);
     if code == u32::MAX {
-        return Err(invalid_err(
-            "a string of a column is in the dictionary of its part",
-        ));
+        return Err(invalid_err("a string of a column is in the dictionary of its part"));
     }
     Ok(code)
 }
@@ -386,10 +312,7 @@ pub(crate) fn chunk_put_str_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let cold = tier_is_cold(opt.tier);
-        let mut fixed = matches!(
-            col.hint,
-            SIFT_CHINT_UUID | SIFT_CHINT_NUM128 | SIFT_CHINT_INTERVAL
-        );
+        let mut fixed = matches!(col.hint, SIFT_CHINT_UUID | SIFT_CHINT_NUM128 | SIFT_CHINT_INTERVAL);
         for i in 0..n as usize {
             if !fixed {
                 break;
@@ -424,18 +347,12 @@ pub(crate) fn chunk_put_str_impl(
         if nn >= 8 {
             let mut code = vec![0u32; nn as usize];
             let (nd, first) = if cold {
-                let maxnd = if fixed {
-                    (nn / 4).min(SIFT_DICT_MAX)
-                } else {
-                    (nn * 35 / 100).min(SIFT_DICT_MAX)
-                };
+                let maxnd = if fixed { (nn / 4).min(SIFT_DICT_MAX) } else { (nn * 35 / 100).min(SIFT_DICT_MAX) };
                 let cap = ((nn as usize) * 2).max(16).next_power_of_two();
                 let mut first = vec![0i32; maxnd.max(0) as usize + 1];
                 let mut slot = vec![0i32; cap];
                 let nd = if maxnd > 0 {
-                    dict_codes(
-                        col.s, col.slen, col.isnull, n, &mut code, &mut first, &mut slot, maxnd,
-                    )
+                    dict_codes(col.s, col.slen, col.isnull, n, &mut code, &mut first, &mut slot, maxnd)
                 } else {
                     -1
                 };
@@ -447,16 +364,7 @@ pub(crate) fn chunk_put_str_impl(
                 let nd = if fixed || maxnd == 0 {
                     -1
                 } else {
-                    dict_codes(
-                        col.s,
-                        col.slen,
-                        col.isnull,
-                        n,
-                        &mut code,
-                        &mut first,
-                        &mut slot_hot,
-                        maxnd,
-                    )
+                    dict_codes(col.s, col.slen, col.isnull, n, &mut code, &mut first, &mut slot_hot, maxnd)
                 };
                 (nd, first)
             };
@@ -485,18 +393,11 @@ pub(crate) fn chunk_put_str_impl(
                 } else {
                     put_dict(s, strings, lengths, &code, &first, nd, nn, opt)?;
                 }
-                rf.enc |= if block_wins {
-                    SIFT_CENC_STR_BLOCK | mods
-                } else {
-                    SIFT_CENC_DICT_CODE
-                };
+                rf.enc |= if block_wins { SIFT_CENC_STR_BLOCK | mods } else { SIFT_CENC_DICT_CODE };
                 return Ok(());
             }
         }
-        if !opt.fsst.is_null()
-            && !fixed
-            && nn > 0
-            && (opt.tier == SIFT_TIER_COLD_L2 || opt.framed || opt.framed_large)
+        if !opt.fsst.is_null() && !fixed && nn > 0 && (opt.tier == SIFT_TIER_COLD_L2 || opt.framed || opt.framed_large)
         {
             let mut part = crate::f2::storage::granule::enc::sb_zeroed();
             let mut block = crate::f2::storage::granule::enc::sb_zeroed();
@@ -505,12 +406,8 @@ pub(crate) fn chunk_put_str_impl(
                 sb_init(&mut block)?;
                 if put_part_fsst(&mut part, col, n, nn, opt)? {
                     let mods = put_block(&mut block, col.s, col.slen, col.isnull, n, nn, opt)?;
-                    if fsst_beats_block(
-                        part.len as usize,
-                        block.len as usize,
-                        opt.tier,
-                        (mods & SIFT_ENC_FRAMED) != 0,
-                    ) {
+                    if fsst_beats_block(part.len as usize, block.len as usize, opt.tier, (mods & SIFT_ENC_FRAMED) != 0)
+                    {
                         sb_append_raw(s, part.data.cast::<u8>(), part.len as usize)?;
                         rf.enc |= SIFT_CENC_STR_FSST | SIFT_ENC_PART_DICT;
                     } else {

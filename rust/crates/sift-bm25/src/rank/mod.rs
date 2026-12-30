@@ -14,13 +14,7 @@ pub struct Bm25Params {
 impl Bm25Params {
     pub fn new(k1: f32, b: f32, avgdl: f32) -> Self {
         let avg = if avgdl > 0.0 { avgdl } else { 1.0 };
-        Self {
-            k1,
-            b,
-            avgdl: avg,
-            c0: k1 * (1.0_f32 - b),
-            c1: (k1 * b) / avg,
-        }
+        Self { k1, b, avgdl: avg, c0: k1 * (1.0_f32 - b), c1: (k1 * b) / avg }
     }
 
     #[inline]
@@ -51,11 +45,7 @@ pub(crate) fn bm25_score(w: f32, tf: u8, knorm: f32) -> f32 {
 /// Conservative upper-bound weight scaling (`sift_kern_ub_weight`).
 #[inline]
 pub fn ub_weight(w: f32, avgdl_now: f64, avgdl_ref: f64, nterms: usize) -> f32 {
-    let c = if avgdl_ref > 0.0 {
-        (avgdl_now / avgdl_ref).max(1.0)
-    } else {
-        1.0
-    };
+    let c = if avgdl_ref > 0.0 { (avgdl_now / avgdl_ref).max(1.0) } else { 1.0 };
     let slack = SIFT_KERN_UB_SLACK.max((nterms as f64) * SIFT_KERN_UB_SLACK_TERM);
     let d = f64::from(w) * c / 255.0 * (1.0 + slack);
     let f = d as f32;
@@ -143,11 +133,7 @@ pub fn tf_encode_slice(
 }
 
 /// Restores min-heap invariant on `hits` starting at index `i` (worst hit at root).
-pub(crate) fn topk_sift_down_by<T: Copy>(
-    hits: &mut [T],
-    mut i: usize,
-    better: impl Fn(&T, &T) -> bool,
-) {
+pub(crate) fn topk_sift_down_by<T: Copy>(hits: &mut [T], mut i: usize, better: impl Fn(&T, &T) -> bool) {
     let n = hits.len();
     if i >= n {
         return;
@@ -177,13 +163,7 @@ pub(crate) fn topk_sift_down_by<T: Copy>(
 }
 
 /// Pushes `entry` into an in-place min-heap slice `hits` of capacity `k`.
-pub fn topk_push_by<T: Copy>(
-    hits: &mut [T],
-    n: &mut usize,
-    k: usize,
-    entry: T,
-    better: impl Fn(&T, &T) -> bool,
-) {
+pub fn topk_push_by<T: Copy>(hits: &mut [T], n: &mut usize, k: usize, entry: T, better: impl Fn(&T, &T) -> bool) {
     if *n == k {
         hits[0] = entry;
         topk_sift_down_by(&mut hits[..k], 0, better);

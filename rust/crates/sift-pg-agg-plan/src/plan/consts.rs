@@ -1,14 +1,12 @@
 pub use crate::abi::consts::{
-    AGG_REFUSE_COST, AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, AGGKIND_NORMAL,
-    BMS_SINGLETON, BTREE_AM_OID, END_TIMESTAMP, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ,
-    F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_JSONB_ARRAY_LENGTH, F_TEXTEQ,
-    F_TIMESTAMP_DATE, FIRST_LOW_INVALID_HEAP_ATT, JOIN_LEFT, JOIN_SEMI, PVC_INCLUDE_AGGREGATES,
-    RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RTE_CTE, RTE_FUNCTION, RTE_VALUES,
-    SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM,
-    SAGG_SRC_ELEM, SEEK_SET, SIFT_AGG_BQ_RELID, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
-    SIFT_AGG_JVIRT_VATT as SIFT_AGG_JTYPE_VATT, SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO,
-    SIFT_CLAUSE_MAX_PREDS, SIFT_CSTAT_HAS_MSTATS, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE,
-    SIFT_KEY_COLS_MAX, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_VEC_ALIGN, SIFT_VEC_PAD,
+    AGG_REFUSE_COST, AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, AGGKIND_NORMAL, BMS_SINGLETON,
+    BTREE_AM_OID, END_TIMESTAMP, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
+    F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_JSONB_ARRAY_LENGTH, F_TEXTEQ, F_TIMESTAMP_DATE, FIRST_LOW_INVALID_HEAP_ATT,
+    JOIN_LEFT, JOIN_SEMI, PVC_INCLUDE_AGGREGATES, RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RTE_CTE, RTE_FUNCTION,
+    RTE_VALUES, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM,
+    SEEK_SET, SIFT_AGG_BQ_RELID, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_AGG_JVIRT_VATT as SIFT_AGG_JTYPE_VATT,
+    SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO, SIFT_CLAUSE_MAX_PREDS, SIFT_CSTAT_HAS_MSTATS, SIFT_CSTAT_HAS_NDV,
+    SIFT_CSTAT_HAS_RANGE, SIFT_KEY_COLS_MAX, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_VEC_ALIGN, SIFT_VEC_PAD,
     SSC_STR, SSP_EXACT, SVD_PG_EXPR, TEXTARRAYOID, UUID_LEN,
 };
 pub use sift_agg_vexpr::ast::F_COUNT_ANY;
@@ -19,14 +17,12 @@ pub use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
 pub use sift_pg_agg_exec::abi::par::SAGG_OUT_KEY;
 pub use sift_pg_agg_exec::consts::{PG_CATALOG_NAMESPACE, SVX_CONST, SVX_NULL};
 pub use sift_pg_agg_exec::shared::plan::consts::{
-    OUTER_VAR, PVC_RECURSE_PLACEHOLDERS, SDB_OK, SIFT_AGG_PGX_RELID, SSC_INT, SVD_NUM_EXPR,
-    TAG_AGGREF, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM,
-    TAG_PHV, TAG_VAR, TAG_WINDOWFUNC,
+    OUTER_VAR, PVC_RECURSE_PLACEHOLDERS, SDB_OK, SIFT_AGG_PGX_RELID, SSC_INT, SVD_NUM_EXPR, TAG_AGGREF, TAG_BOOLEXPR,
+    TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_PHV, TAG_VAR, TAG_WINDOWFUNC,
 };
 pub use sift_pg_base::abi::consts_shared::JOINED_DIMENSION as SIFT_AGG_JOINED_DIM;
 pub use sift_pg_base::abi::engine::plan::{
-    AGG_REFUSE_NO_SOURCE, CMD_SELECT, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, RELOPT_JOINREL,
-    RELOPT_OTHER_MEMBER_REL,
+    AGG_REFUSE_NO_SOURCE, CMD_SELECT, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL,
 };
 pub use sift_plan_ir::plan_consts::*;
 pub use sift_planner::fusion_safety::SAGG_E_EACH;
@@ -66,8 +62,7 @@ pub const RELOPT_BASEREL_ID: u32 = crate::abi::consts::RELOPT_BASEREL as u32;
 pub const RELOPT_BASEREL_INT: i32 = crate::abi::consts::RELOPT_BASEREL as i32;
 pub const RELOPT_JOINREL_ID: u32 = crate::abi::engine::plan::RELOPT_JOINREL as u32;
 pub const RELOPT_JOINREL_INT: i32 = crate::abi::engine::plan::RELOPT_JOINREL as i32;
-pub const RELOPT_OTHER_MEMBER_REL_ID: u32 =
-    crate::abi::engine::plan::RELOPT_OTHER_MEMBER_REL as u32;
+pub const RELOPT_OTHER_MEMBER_REL_ID: u32 = crate::abi::engine::plan::RELOPT_OTHER_MEMBER_REL as u32;
 pub const ROW_EXCLUSIVE_LOCK_LONG: i64 = crate::abi::consts::ROW_EXCLUSIVE_LOCK as i64;
 pub const RTE_CTE_INT: i32 = crate::abi::consts::RTE_CTE as i32;
 pub const RTE_FUNCTION_ID: u32 = crate::abi::consts::RTE_FUNCTION as u32;
@@ -82,8 +77,7 @@ pub const SIFT_AGG_BQ_RELID_INT: i32 = crate::abi::consts::SIFT_AGG_BQ_RELID as 
 pub const SIFT_AGG_BQ_RELID_WORD: u64 = crate::abi::consts::SIFT_AGG_BQ_RELID as u64;
 pub const SIFT_AGG_ELEM_PRESENT: i32 = crate::abi::consts::SIFT_AGG_ELEM_VATT - 1;
 pub const SIFT_AGG_MAX_KEYS_INT: i32 = sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS as i32;
-pub const SIFT_AGG_PGX_RELID_WORD: u64 =
-    sift_pg_agg_exec::shared::plan::consts::SIFT_AGG_PGX_RELID as u64;
+pub const SIFT_AGG_PGX_RELID_WORD: u64 = sift_pg_agg_exec::shared::plan::consts::SIFT_AGG_PGX_RELID as u64;
 pub const SIFT_AGG_SCALE_DATUM_ATTNO: i16 = crate::abi::consts::SIFT_AGG_SCALE_DATUM as i16;
 pub const SIFT_AGG_XFLAG_VATT_ATTNO: i16 = sift_pg_agg_exec::consts::SIFT_AGG_XFLAG_VATT as i16;
 pub const SIFT_AMEM_DIST_ID: u32 = sift_pg_agg_exec::consts::SIFT_AMEM_DIST as u32;
@@ -114,8 +108,7 @@ pub const PG_LIMIT_COUNT_WORD: u64 = sift_pg_agg_exec::abi::par::PG_LIMIT_COUNT 
 #[cfg(feature = "host-pg")]
 pub const SAGG_P_RADIX_GROUPED_INT: i32 = sift_pg_agg_exec::abi::par::SAGG_P_RADIX_GROUPED as i32;
 #[cfg(feature = "host-pg")]
-pub const SAGG_P_RADIX_UNGROUPED_DIST_INT: i32 =
-    sift_pg_agg_exec::abi::par::SAGG_P_RADIX_UNGROUPED_DIST as i32;
+pub const SAGG_P_RADIX_UNGROUPED_DIST_INT: i32 = sift_pg_agg_exec::abi::par::SAGG_P_RADIX_UNGROUPED_DIST as i32;
 #[cfg(feature = "host-pg")]
 pub const SAGG_P_ROWS_INT: i32 = sift_pg_agg_exec::abi::par::SAGG_P_ROWS as i32;
 #[cfg(feature = "host-pg")]
@@ -125,16 +118,13 @@ pub const SIFT_AGG_IXPR_VATT_INT: i32 = sift_pg_agg_exec::abi::par::SIFT_AGG_IXP
 #[cfg(feature = "host-pg")]
 pub const SIFT_AGG_PARAM_ROWS_ID: u32 = sift_pg_agg_exec::abi::par::SIFT_AGG_PARAM_ROWS as u32;
 #[cfg(feature = "host-pg")]
-pub const SIFT_COL_ARRLEN_LANES_BYTE: u8 =
-    sift_pg_core::sys::root::col::abi::SIFT_COL_ARRLEN_LANES as u8;
+pub const SIFT_COL_ARRLEN_LANES_BYTE: u8 = sift_pg_core::sys::root::col::abi::SIFT_COL_ARRLEN_LANES as u8;
 #[cfg(feature = "host-pg")]
 pub const SIFT_FUSED_MAX_ARMS_INT: i32 = sift_pg_agg_exec::group::abi::SIFT_FUSED_MAX_ARMS as i32;
 #[cfg(feature = "host-pg")]
-pub const SIFT_PAR_MIN_GRANULES_PER_W_COST: f64 =
-    sift_pg_agg_exec::abi::par::SIFT_PAR_MIN_GRANULES_PER_W as f64;
+pub const SIFT_PAR_MIN_GRANULES_PER_W_COST: f64 = sift_pg_agg_exec::abi::par::SIFT_PAR_MIN_GRANULES_PER_W as f64;
 #[cfg(feature = "host-pg")]
-pub const SIFT_RADIX_CHUNK_SIZE_COST: f64 =
-    sift_pg_agg_exec::abi::par::SIFT_RADIX_CHUNK_SIZE as f64;
+pub const SIFT_RADIX_CHUNK_SIZE_COST: f64 = sift_pg_agg_exec::abi::par::SIFT_RADIX_CHUNK_SIZE as f64;
 #[cfg(feature = "host-pg")]
 pub const SSO_DONE_INT: i32 = sift_pg_agg_exec::scan::exec::SSO_DONE as i32;
 #[cfg(feature = "host-pg")]

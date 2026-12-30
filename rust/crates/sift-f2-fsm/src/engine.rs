@@ -4,19 +4,17 @@
 use sift_f2_wire::caps::SIFT_ROCOMPAT_FSM_CHAIN;
 use sift_f2_wire::page::{BLCKSZ, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO};
 use sift_host::{
-    AllocatedExtent, BlockNo, BlockOwnerKind, ExtentRange, Host, RelHandle, SiftError,
-    SiftPageValidator, XlogGuard, check_interrupts,
+    AllocatedExtent, BlockNo, BlockOwnerKind, ExtentRange, Host, RelHandle, SiftError, SiftPageValidator, XlogGuard,
+    check_interrupts,
 };
 
 use crate::lifecycle::{BlockLifecycleHooks, NoopLifecycle};
 use crate::pages::{FsmListPage, FsmMetaBlock0, FsmRootPage};
 use crate::quarantine::FsmHorizons;
-use crate::slab::{
-    SlabDirectory, meta_below_grow_reserve, meta_below_reserve, next_slab_blocks, root_may_recycle,
-};
+use crate::slab::{SlabDirectory, meta_below_grow_reserve, meta_below_reserve, next_slab_blocks, root_may_recycle};
 use crate::wire::{
-    SIFT_FSM_CHAIN_SLABS, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP, SIFT_FSM_ROOT_SLABS, SiftFsmExtent,
-    class_blocks, class_ceil, class_floor, high_water_check,
+    SIFT_FSM_CHAIN_SLABS, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP, SIFT_FSM_ROOT_SLABS, SiftFsmExtent, class_blocks,
+    class_ceil, class_floor, high_water_check,
 };
 
 /// WAL-transactional Format 2 Free Space Map engine.
@@ -52,8 +50,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
 
     pub fn read_meta(&self) -> Result<FsmMetaBlock0, SiftError> {
         let mut buf = [0u8; BLCKSZ];
-        self.host
-            .read_page(self.rel, SIFT_METAPAGE_BLKNO, &mut buf)?;
+        self.host.read_page(self.rel, SIFT_METAPAGE_BLKNO, &mut buf)?;
         FsmMetaBlock0::decode(&buf)
     }
 
@@ -63,11 +60,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         FsmRootPage::decode(&buf)
     }
 
-    pub(crate) fn read_list_page(
-        &self,
-        blk: BlockNo,
-        expected_class: u16,
-    ) -> Result<FsmListPage, SiftError> {
+    pub(crate) fn read_list_page(&self, blk: BlockNo, expected_class: u16) -> Result<FsmListPage, SiftError> {
         let mut buf = [0u8; BLCKSZ];
         self.host.read_page(self.rel, blk.as_u32(), &mut buf)?;
         FsmListPage::decode(&buf, expected_class)
@@ -78,11 +71,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         self.load_slab_dir_with_hw(root, hw)
     }
 
-    pub fn load_slab_dir_with_hw(
-        &self,
-        root: &FsmRootPage,
-        high_water: u32,
-    ) -> Result<SlabDirectory, SiftError> {
+    pub fn load_slab_dir_with_hw(&self, root: &FsmRootPage, high_water: u32) -> Result<SlabDirectory, SiftError> {
         let max_pages = self.lifecycle.physical_nblocks(high_water).max(16) as usize;
         SlabDirectory::load(self.host, self.rel, root, max_pages)
     }
@@ -90,18 +79,14 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
     /// Allocates one contiguous extent of `nblocks` (`1..=1024`) from the lowest
     /// fitting free class (splitting any remainder back into classes) or by
     /// advancing Block 0 `high_water` (`sift_fsm_alloc`).
-    pub fn alloc_extent(
-        &self,
-        nblocks: u32,
-        horizons: &FsmHorizons,
-    ) -> Result<AllocatedExtent, SiftError> {
+    pub fn alloc_extent(&self, nblocks: u32, horizons: &FsmHorizons) -> Result<AllocatedExtent, SiftError> {
         check_interrupts(self.host)?;
         let cls = class_ceil(nblocks)?;
         let chosen = self.find_best_class(cls, horizons)?;
         let range = if let Some(k) = chosen {
-            let popped = self.pop_class(k)?.ok_or_else(|| {
-                SiftError::corrupt_index("A free run disappeared while the allocator held it.")
-            })?;
+            let popped = self
+                .pop_class(k)?
+                .ok_or_else(|| SiftError::corrupt_index("A free run disappeared while the allocator held it."))?;
             let rem = class_blocks(k) - nblocks;
             if rem > 0 {
                 self.push_free_run(BlockNo::new(popped.start + nblocks), rem)?;
@@ -125,8 +110,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         self.grow_meta(horizons)?;
         let blk = self.take_meta_block_tx()?.ok_or_else(|| {
             SiftError::corrupt_index(
-                "The allocator could not take a metadata page after growing its reserve."
-                    .to_owned(),
+                "The allocator could not take a metadata page after growing its reserve.".to_owned(),
             )
         })?;
         self.lifecycle.on_alloc_blocks(ExtentRange::single(blk)?)
@@ -148,9 +132,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         }
 
         let (slab_start, slab_nblocks) = if let Some(k) = reuse_cls {
-            let e = self
-                .pop_class(k)?
-                .ok_or_else(|| SiftError::corrupt_index("slab free extent disappeared"))?;
+            let e = self.pop_class(k)?.ok_or_else(|| SiftError::corrupt_index("slab free extent disappeared"))?;
             (BlockNo::new(e.start), e.nblocks.min(want_nblocks))
         } else {
             let r = self.extend_high_water(want_nblocks)?;
@@ -165,13 +147,8 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         let mut root = FsmRootPage::decode(tx.page(s1))?;
         let mut dir = self.load_slab_dir(&root)?;
 
-        let new_chain_blk = dir.add_slab(
-            &mut root,
-            slab_start,
-            slab_nblocks,
-            self.root_slab_cap,
-            self.chain_slab_cap,
-        )?;
+        let new_chain_blk =
+            dir.add_slab(&mut root, slab_start, slab_nblocks, self.root_slab_cap, self.chain_slab_cap)?;
 
         let mut allocated_chain_ext: Option<AllocatedExtent> = None;
         for (p, &dirty) in dir.chain_dirty.iter().enumerate() {
@@ -197,9 +174,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         root.encode_into(tx.page_mut(s1), false)?;
         let proof = tx.commit(&SiftPageValidator)?;
         if let Some(ext) = allocated_chain_ext {
-            let _ = self
-                .lifecycle
-                .on_promote_live(ext, &proof, BlockOwnerKind::FsmSlab, 0);
+            let _ = self.lifecycle.on_promote_live(ext, &proof, BlockOwnerKind::FsmSlab, 0);
         }
         Ok(())
     }
@@ -219,8 +194,9 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         let mut cur = head;
         while cur.is_valid() {
             if pages.len() >= max_pages {
-                return Err(SiftError::corrupt_index("An allocator list loops.")
-                    .with_detail(format!("class {size_class}")));
+                return Err(
+                    SiftError::corrupt_index("An allocator list loops.").with_detail(format!("class {size_class}"))
+                );
             }
             let list = self.read_list_page(cur, size_class)?;
             out.extend_from_slice(&list.entries);
@@ -230,11 +206,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         Ok((out, pages))
     }
 
-    fn find_best_class(
-        &self,
-        min_cls: usize,
-        horizons: &FsmHorizons,
-    ) -> Result<Option<usize>, SiftError> {
+    fn find_best_class(&self, min_cls: usize, horizons: &FsmHorizons) -> Result<Option<usize>, SiftError> {
         let meta = self.read_meta()?;
         let best_fit = meta.shrink_blocked != 0;
         let mut root = self.read_root()?;
@@ -308,18 +280,13 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         }
         if !head.is_valid() || root.meta.class_free_extents[cls] == 0 {
             tx.abort();
-            return Err(SiftError::corrupt_index(format!(
-                "The allocator has no free extent of class {cls}."
-            )));
+            return Err(SiftError::corrupt_index(format!("The allocator has no free extent of class {cls}.")));
         }
 
         let sh = tx.register_delta(head)?;
         let mut hp = FsmListPage::decode(tx.page(sh), cls as u16)?;
         let popped = hp.entries.pop().ok_or_else(|| {
-            SiftError::corrupt_index(format!(
-                "Empty free-list head page at block {}.",
-                head.as_u32()
-            ))
+            SiftError::corrupt_index(format!("Empty free-list head page at block {}.", head.as_u32()))
         })?;
         root.meta.class_free_extents[cls] -= 1;
 
@@ -353,8 +320,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
                 self.grow_meta(&default_h)?;
                 if !self.push_class_one(cls, ext)? {
                     return Err(SiftError::corrupt_index(
-                        "The allocator could not enqueue a free run after growing its reserve."
-                            .to_owned(),
+                        "The allocator could not enqueue a free run after growing its reserve.".to_owned(),
                     ));
                 }
             }
@@ -375,11 +341,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
             if hp.entries.len() < SIFT_FSM_PAGE_CAP {
                 let sh = tx.register_delta(head)?;
                 let mut hp_mut = FsmListPage::decode(tx.page(sh), cls as u16)?;
-                let pos = hp_mut
-                    .entries
-                    .iter()
-                    .position(|e| e.start <= ext.start)
-                    .unwrap_or(hp_mut.entries.len());
+                let pos = hp_mut.entries.iter().position(|e| e.start <= ext.start).unwrap_or(hp_mut.entries.len());
                 hp_mut.entries.insert(pos, ext);
                 hp_mut.encode_into(tx.page_mut(sh), false)?;
                 root.meta.class_free_extents[cls] += 1;
@@ -396,9 +358,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         };
         encode_chain_owner(&mut tx, &dir, owner, "push_class_one")?;
 
-        let new_ext = self
-            .lifecycle
-            .on_alloc_blocks(ExtentRange::single(new_blk)?)?;
+        let new_ext = self.lifecycle.on_alloc_blocks(ExtentRange::single(new_blk)?)?;
         let sn = tx.register_full(new_blk)?;
         let mut list = FsmListPage::new(cls as u16, 0, head.as_u32());
         list.entries.push(ext);
@@ -407,9 +367,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         root.meta.class_free_extents[cls] += 1;
         root.encode_into(tx.page_mut(s1), false)?;
         let proof = tx.commit(&SiftPageValidator)?;
-        let _ = self
-            .lifecycle
-            .on_promote_live(new_ext, &proof, BlockOwnerKind::FsmPage, 0);
+        let _ = self.lifecycle.on_promote_live(new_ext, &proof, BlockOwnerKind::FsmPage, 0);
         Ok(true)
     }
 
@@ -458,14 +416,10 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
 
             while let Some((&blk, tail)) = rest.split_first() {
                 let k = dir.find(&root, blk).ok_or_else(|| {
-                    SiftError::corrupt_index(format!(
-                        "Block {} is outside the metadata slabs.",
-                        blk.as_u32()
-                    ))
+                    SiftError::corrupt_index(format!("Block {} is outside the metadata slabs.", blk.as_u32()))
                 })?;
                 let owner = dir.owner_blk(k);
-                let is_new_chain =
-                    owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chain_blks.contains(&owner);
+                let is_new_chain = owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chain_blks.contains(&owner);
                 if is_new_chain && (1 + touched_chain_blks.len()) >= 4 {
                     break;
                 }

@@ -181,11 +181,7 @@ fn leaf_bytes(leaves: &[SiftSrcLeafC], st: &SiftSrcStatsC) -> Vec<f64> {
     let mut per_row = vec![0.0f64; leaves.len()];
     let mut total = 0.0f64;
     for (i, l) in leaves.iter().enumerate() {
-        let per = if l.parent >= 0 {
-            st.elems_per_row[l.parent as usize].max(1.0)
-        } else {
-            1.0
-        };
+        let per = if l.parent >= 0 { st.elems_per_row[l.parent as usize].max(1.0) } else { 1.0 };
         per_row[i] = value_bits(l, st) / 8.0 * per;
         total += per_row[i];
     }
@@ -215,26 +211,12 @@ fn zone_overlap(l: &SiftSrcLeafC, st: &SiftSrcStatsC, z: &SiftColZonesC, nsample
                 used += 1;
             }
         }
-        if used > 0 {
-            span / f64::from(used)
-        } else {
-            1.0
-        }
+        if used > 0 { span / f64::from(used) } else { 1.0 }
     }
 }
-fn leaf_stats(
-    l: &SiftSrcLeafC,
-    st: &SiftSrcStatsC,
-    rows: f64,
-    bytes_row: f64,
-    overlap: f64,
-) -> SiftColCardStatsC {
+fn leaf_stats(l: &SiftSrcLeafC, st: &SiftSrcStatsC, rows: f64, bytes_row: f64, overlap: f64) -> SiftColCardStatsC {
     let i = l.id as usize;
-    let vals = if l.parent >= 0 {
-        rows * st.elems_per_row[l.parent as usize].max(1.0)
-    } else {
-        rows
-    };
+    let vals = if l.parent >= 0 { rows * st.elems_per_row[l.parent as usize].max(1.0) } else { rows };
     let mut cs = SiftColCardStatsC {
         col: i as u16,
         total_rows: vals as u64,
@@ -276,45 +258,20 @@ unsafe fn sample_zone(
         let i = l.id as usize;
         let nulls = (st.null_frac[i] * f64::from(unit_rows)) as u32;
         if z.lo.is_null() || z.hi.is_null() || l.wide {
-            return CSiftCardZone {
-                min: i64::MIN,
-                max: i64::MAX,
-                nnull: nulls,
-                flags: 0,
-            };
+            return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: nulls, flags: 0 };
         }
         let (lo_ptr, hi_ptr) = (*z.lo.add(i), *z.hi.add(i));
         if lo_ptr.is_null() || hi_ptr.is_null() {
-            return CSiftCardZone {
-                min: i64::MIN,
-                max: i64::MAX,
-                nnull: nulls,
-                flags: 0,
-            };
+            return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: nulls, flags: 0 };
         }
         let (zlo, zhi) = (*lo_ptr.add(k), *hi_ptr.add(k));
         if zlo > zhi {
-            return CSiftCardZone {
-                min: i64::MIN,
-                max: i64::MAX,
-                nnull: unit_rows,
-                flags: 0,
-            };
+            return CSiftCardZone { min: i64::MIN, max: i64::MAX, nnull: unit_rows, flags: 0 };
         }
         if zlo == i64::MIN && zhi == i64::MAX && has_range(l, st) {
-            return CSiftCardZone {
-                min: st.min[i] as i64,
-                max: st.max[i] as i64,
-                nnull: nulls,
-                flags: 0,
-            };
+            return CSiftCardZone { min: st.min[i] as i64, max: st.max[i] as i64, nnull: nulls, flags: 0 };
         }
-        CSiftCardZone {
-            min: zlo,
-            max: zhi,
-            nnull: nulls,
-            flags: 0,
-        }
+        CSiftCardZone { min: zlo, max: zhi, nnull: nulls, flags: 0 }
     }
 }
 pub unsafe fn sift_rs_f1_card_view(
@@ -336,21 +293,14 @@ pub unsafe fn sift_rs_f1_card_view(
         let sz_cols = align8(nleaves * size_of::<SiftColCardStatsC>());
         let sz_samp = align8((nsample as usize) * size_of::<SiftSampleGranuleC>());
         let sz_zones = align8(nleaves * (nsample as usize) * size_of::<CSiftCardZone>());
-        let base = host_alloc(
-            ptr::null_mut(),
-            sz_view + sz_cols + sz_samp + sz_zones,
-            8,
-            true,
-        );
+        let base = host_alloc(ptr::null_mut(), sz_view + sz_cols + sz_samp + sz_zones, 8, true);
         if base.is_null() {
             return ptr::null();
         }
         let v_ptr = base.cast::<SiftCardStatsViewC>();
         let cols_ptr = base.add(sz_view).cast::<SiftColCardStatsC>();
         let samp_ptr = base.add(sz_view + sz_cols).cast::<SiftSampleGranuleC>();
-        let zones_ptr = base
-            .add(sz_view + sz_cols + sz_samp)
-            .cast::<CSiftCardZone>();
+        let zones_ptr = base.add(sz_view + sz_cols + sz_samp).cast::<CSiftCardZone>();
         let bytes = leaf_bytes(leaves, sr);
         *v_ptr = SiftCardStatsViewC {
             total_live_rows: rows as u64,

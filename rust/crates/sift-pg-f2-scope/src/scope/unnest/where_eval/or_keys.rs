@@ -30,12 +30,7 @@ pub(super) unsafe fn where_key(
             return Ok(None);
         }
         k.sk_attno = att;
-        k.sk_flags = UN_SK_ISNULL
-            | if qi.i1 == UN_NT_IS_NULL {
-                UN_SK_SEARCHNULL
-            } else {
-                UN_SK_SEARCHNOTNULL
-            };
+        k.sk_flags = UN_SK_ISNULL | if qi.i1 == UN_NT_IS_NULL { UN_SK_SEARCHNULL } else { UN_SK_SEARCHNOTNULL };
         return Ok(Some(k));
     }
     let saop = qi.kind == UN_NODE_SAOP;
@@ -47,12 +42,7 @@ pub(super) unsafe fn where_key(
     }
     let mut opno = qi.oid;
     let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
-    let (a0, a1) = unsafe {
-        (
-            sift_r3_pg_list_nth(qi.p1.cast(), 0),
-            sift_r3_pg_list_nth(qi.p1.cast(), 1),
-        )
-    };
+    let (a0, a1) = unsafe { (sift_r3_pg_list_nth(qi.p1.cast(), 0), sift_r3_pg_list_nth(qi.p1.cast(), 1)) };
     let mut rhs = a1;
     let mut att = unsafe { u_pg_att_map(host, store, a0, bq) };
     if !saop && att == 0 {
@@ -87,9 +77,7 @@ pub(super) unsafe fn where_key(
         let nitems = unsafe { u_pg_array_len(rv) }?;
         let (mut wm_kb, mut hm, mut ef) = (0, 0, false);
         u_pg_globals(&mut wm_kb, &mut hm, &mut ef);
-        let pv_lim = unsafe {
-            crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
-        } as usize;
+        let pv_lim = unsafe { crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES) } as usize;
         let mem_lim = ((wm_kb as usize) * 1024 / 4) / size_of::<SiftColValue>();
         if nitems > pv_lim.min(mem_lim) {
             return Ok(None);
@@ -97,12 +85,7 @@ pub(super) unsafe fn where_key(
     }
     Ok(Some(k))
 }
-unsafe fn flatten_bool(
-    n: *const c_void,
-    want_op: c_int,
-    out: &mut Vec<*const c_void>,
-    lim: usize,
-) -> bool {
+unsafe fn flatten_bool(n: *const c_void, want_op: c_int, out: &mut Vec<*const c_void>, lim: usize) -> bool {
     unsafe {
         let mut ni = CUNodeInfo::default();
         u_pg_node_unpack(n, true, &mut ni);
@@ -136,14 +119,10 @@ pub(super) unsafe fn where_or_keys(
 ) -> Result<OrKeys, SiftError> {
     unsafe {
         let (_, natts) = u_pg_rel_desc(host, !store.is_null())?;
-        let lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
-            .max(1) as usize;
+        let lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES).max(1) as usize;
         let mut oi = CUNodeInfo::default();
         u_pg_node_unpack(or_expr, false, &mut oi);
-        if natts <= 0
-            || (natts as usize) > INDEX_MAX_KEYS
-            || oi.p1.is_null()
-            || t_pg_node_pred(or_expr, ptr::null(), 7)
+        if natts <= 0 || (natts as usize) > INDEX_MAX_KEYS || oi.p1.is_null() || t_pg_node_pred(or_expr, ptr::null(), 7)
         {
             return Ok(OrKeys::default());
         }
@@ -188,11 +167,7 @@ pub(super) unsafe fn where_or_keys(
                         } else {
                             (k.sk_subtype, vec![k.sk_argument])
                         };
-                        Restriction::Equal {
-                            elemtype,
-                            collid: k.sk_collation,
-                            vals,
-                        }
+                        Restriction::Equal { elemtype, collid: k.sk_collation, vals }
                     };
                     branch.restrict((k.sk_attno - 1) as usize, restriction);
                 }
@@ -202,10 +177,7 @@ pub(super) unsafe fn where_or_keys(
             }
         }
         let Some(candidates) = plan.candidates else {
-            return Ok(OrKeys {
-                empty: plan.empty,
-                ..OrKeys::default()
-            });
+            return Ok(OrKeys { empty: plan.empty, ..OrKeys::default() });
         };
         let mut nout = 0usize;
         for (i, candidate) in candidates.into_iter().enumerate() {
@@ -239,11 +211,7 @@ pub(super) unsafe fn where_or_keys(
             out[nout] = k;
             nout += 1;
         }
-        Ok(OrKeys {
-            count: nout,
-            exact: plan.exact && nout == 1,
-            empty: false,
-        })
+        Ok(OrKeys { count: nout, exact: plan.exact && nout == 1, empty: false })
     }
 }
 pub(super) fn or_empty_zone(cols: &[CColDef]) -> Result<Option<CSiftColPrune>, SiftError> {
@@ -253,11 +221,7 @@ pub(super) fn or_empty_zone(cols: &[CColDef]) -> Result<Option<CSiftColPrune>, S
             let p = unsafe { &mut *pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true)? };
             p.col = i as c_int;
             p.op = SIFT_COL_CMP_IN;
-            return Ok(Some(CSiftColPrune {
-                preds: ptr::from_mut(p).cast(),
-                npreds: 1,
-                ..FromZeros::new_zeroed()
-            }));
+            return Ok(Some(CSiftColPrune { preds: ptr::from_mut(p).cast(), npreds: 1, ..FromZeros::new_zeroed() }));
         }
     }
     Ok(None)

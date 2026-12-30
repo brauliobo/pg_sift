@@ -4,24 +4,20 @@ use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::sched::{sift_maint_reap, sift_maint_request_seq};
 use super::step_drain::{DRAIN_HOOKED, SIFT_GOAL_ANY, SIFT_STEP_DONE, VAC_HOOKED};
 use super::{
-    ACCESS_SHARE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, fetch_shmem_ptrs,
-    maintenance_reads, my_db_id, my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id,
-    server_host_ptr, sift_dsm_code_id,
+    ACCESS_SHARE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, fetch_shmem_ptrs, maintenance_reads, my_db_id,
+    my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dsm_code_id,
 };
 use crate::crt::dispatch::sift_xact_touch;
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::csys::dsmreg_entry::sift_dsm_find_build;
 use crate::maint::core::{
-    CMaintOpsHead, sift_maint_lock, sift_maint_unlock, sift_mops_cut_free_end,
-    sift_mops_open_maintain,
+    CMaintOpsHead, sift_maint_lock, sift_maint_unlock, sift_mops_cut_free_end, sift_mops_open_maintain,
 };
 use crate::maint::pg;
-use crate::shm::maint::claim::{
-    sift_maint_db_purge, sift_maint_part_purge_vacuum, sift_maint_rel_purge_vacuum,
-};
+use crate::shm::maint::claim::{sift_maint_db_purge, sift_maint_part_purge_vacuum, sift_maint_rel_purge_vacuum};
 use crate::shm::maint::db::{
-    sift_maint_db_hold, sift_maint_db_release, sift_maint_db_workers, sift_maint_rel_claimed,
-    sift_maint_rel_hold, sift_maint_rel_release,
+    sift_maint_db_hold, sift_maint_db_release, sift_maint_db_workers, sift_maint_rel_claimed, sift_maint_rel_hold,
+    sift_maint_rel_release,
 };
 use crate::shm::maint::types::CMaintTicket;
 use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
@@ -33,10 +29,9 @@ use sift_pg_agg_plan::plan::bridge::support::err_sqlstate;
 use sift_pg_agg_plan_cold::plan::maint::entry::{promote_locked, sift_mops_of};
 use sift_pg_agg_plan_cold::plan::maint::step::{
     CBackendRelHold, sift_rs_drain_stack_full, sift_rs_drain_stack_pop, sift_rs_drain_stack_push,
-    sift_rs_maint_build_matches, sift_rs_vac_holds_drain, sift_rs_vac_holds_empty,
-    sift_rs_vac_holds_end, sift_rs_vac_holds_full, sift_rs_vac_holds_get_seq,
-    sift_rs_vac_holds_has, sift_rs_vac_holds_promote_subxact, sift_rs_vac_holds_push,
-    sift_rs_vac_holds_set_seq,
+    sift_rs_maint_build_matches, sift_rs_vac_holds_drain, sift_rs_vac_holds_empty, sift_rs_vac_holds_end,
+    sift_rs_vac_holds_full, sift_rs_vac_holds_get_seq, sift_rs_vac_holds_has, sift_rs_vac_holds_promote_subxact,
+    sift_rs_vac_holds_push, sift_rs_vac_holds_set_seq,
 };
 use sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK;
 use sift_pg_base::pg::externs;
@@ -78,10 +73,7 @@ pub extern "C" fn sift_rs_maint_rel_hold_xact_cb(kind: c_int, my_sub: u32, paren
         _ => rel_hold_release_matching(false, my_sub),
     }
 }
-pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
-    m: *mut sift_abi::HostMaintTable,
-    relid: u32,
-) {
+pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(m: *mut sift_abi::HostMaintTable, relid: u32) {
     pg_call(|| {
         let db = my_db_id();
         let host = server_host_ptr();
@@ -194,11 +186,7 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
         pg_call(|| {
             let pstmt = *uargs.cast::<*mut c_void>();
             let (kind, db) = pg::cast_node(pstmt.cast())?;
-            let m = if db != 0 {
-                sift_maint_table()
-            } else {
-                ptr::null_mut()
-            };
+            let m = if db != 0 { sift_maint_table() } else { ptr::null_mut() };
             if m.is_null() {
                 pg::prev_utility(uargs.cast())?;
                 if kind == 1 {
@@ -220,9 +208,7 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
             let _ = sift_rs_drain_stack_push(if held { db } else { 0 });
             let body = (|| -> Result<(), sift_host::SiftError> {
                 let until = now_ts() + 5_000_000;
-                while terminate_sift_workers(db) + sift_maint_db_workers(m, db) > 0
-                    && now_ts() < until
-                {
+                while terminate_sift_workers(db) + sift_maint_db_workers(m, db) > 0 && now_ts() < until {
                     let _ = pg::wait_event(10, true)?;
                 }
                 pg::prev_utility(uargs.cast())?;
@@ -397,22 +383,13 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
         let rns = unsafe { sift_pg_base::cstr::cstr_lossy(rn) }.into_owned();
         // SAFETY: `idx` is an open relation held with `ACCESS_SHARE_LOCK`.
         unsafe { sift_pg_base::pg::externs::relation_close(idx.cast(), ACCESS_SHARE_LOCK) };
-        return Err(err_sqlstate(
-            b"42809",
-            format!("\"{rns}\" is not a sift index"),
-            "",
-            "",
-        ));
+        return Err(err_sqlstate(b"42809", format!("\"{rns}\" is not a sift index"), "", ""));
     }
     // SAFETY: `idx` is an open relation held with `ACCESS_SHARE_LOCK`.
     unsafe { sift_pg_base::pg::externs::relation_close(idx.cast(), ACCESS_SHARE_LOCK) };
     Ok(ops.cast())
 }
-pub(super) fn sql_f2_or_f1_maint(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    label: &'static CStr,
-    is_merge: bool,
-) -> usize {
+pub(super) fn sql_f2_or_f1_maint(fcinfo: *mut sift_abi::HostCallInfo, label: &'static CStr, is_merge: bool) -> usize {
     let mut args = [0u64; 4];
     let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
     let oid = args[2] as u32;
@@ -424,13 +401,7 @@ pub(super) fn sql_f2_or_f1_maint(
         // SAFETY: `sift_maintain_f2` runs inside `PG_TRY`.
         handled = unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::crt::host::sql::sift_maintain_f2(
-                    oid,
-                    label.as_ptr(),
-                    force,
-                    &raw mut promoted,
-                    &raw mut merged,
-                )
+                crate::crt::host::sql::sift_maintain_f2(oid, label.as_ptr(), force, &raw mut promoted, &raw mut merged)
             })
         }?;
         count = if is_merge { merged } else { promoted };
@@ -444,11 +415,5 @@ pub(super) fn sql_f2_or_f1_maint(
         ops = ops_of_oid(oid)?;
         Ok(())
     });
-    unsafe {
-        if is_merge {
-            sift_mops_sql_merge(ops, fcinfo)
-        } else {
-            sift_mops_sql_promote(ops, fcinfo)
-        }
-    }
+    unsafe { if is_merge { sift_mops_sql_merge(ops, fcinfo) } else { sift_mops_sql_promote(ops, fcinfo) } }
 }

@@ -163,11 +163,7 @@ pub fn partition_point_u64(start: u64, end: u64, mut pred: impl FnMut(u64) -> bo
 
 /// Partition point in `[start, end)`: returns the first `i` where `!pred(i)`, or `end`.
 #[inline]
-pub fn partition_point_usize(
-    start: usize,
-    end: usize,
-    mut pred: impl FnMut(usize) -> bool,
-) -> usize {
+pub fn partition_point_usize(start: usize, end: usize, mut pred: impl FnMut(usize) -> bool) -> usize {
     partition_point_u64(start as u64, end as u64, |i| pred(i as usize)) as usize
 }
 
@@ -227,14 +223,8 @@ pub fn try_binary_search_u64(
 
 /// Binary search in `[start, end)` using `cmp(idx)` (`element.cmp(target)`).
 #[inline]
-pub fn binary_search_usize(
-    start: usize,
-    end: usize,
-    mut cmp: impl FnMut(usize) -> Ordering,
-) -> Result<usize, usize> {
-    match try_binary_search_u64_err::<core::convert::Infallible>(start as u64, end as u64, |i| {
-        Ok(cmp(i as usize))
-    }) {
+pub fn binary_search_usize(start: usize, end: usize, mut cmp: impl FnMut(usize) -> Ordering) -> Result<usize, usize> {
+    match try_binary_search_u64_err::<core::convert::Infallible>(start as u64, end as u64, |i| Ok(cmp(i as usize))) {
         Ok(Ok(v)) => Ok(v as usize),
         Ok(Err(v)) => Err(v as usize),
     }

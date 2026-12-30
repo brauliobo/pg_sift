@@ -122,13 +122,7 @@ pub trait AuxExternalHooks {
     fn check_dist_packed(&mut self, ref_bytes: &[u8; 8], set: &[u8]) -> bool;
     fn check_sketch_spec(&mut self, spec_bytes: &[u8; 8], ncols: u16) -> bool;
     fn check_sketch_blob(&mut self, is_hll: bool, blob: &[u8]) -> bool;
-    fn unpack_byte_dir_gran(
-        &mut self,
-        is_soa: bool,
-        cd_raw: &[u8],
-        raw: &[u8],
-        out: &mut Vec<u8>,
-    ) -> Option<u32>;
+    fn unpack_byte_dir_gran(&mut self, is_soa: bool, cd_raw: &[u8], raw: &[u8], out: &mut Vec<u8>) -> Option<u32>;
 }
 
 pub(super) use sift_abi::bytes::range_within;
@@ -136,8 +130,7 @@ pub(super) use sift_abi::bytes::range_within;
 pub(super) use sift_abi::align::align8_u64 as align8;
 
 pub(super) use sift_f2_wire::le::{
-    f64_at as read_f64, i64_at as read_i64, u16_at as read_u16, u32_at as read_u32,
-    u64_at as read_u64,
+    f64_at as read_f64, i64_at as read_i64, u16_at as read_u16, u32_at as read_u32, u64_at as read_u64,
 };
 
 #[inline]
@@ -219,19 +212,13 @@ pub fn check_tid_offsets(p: &AuxPartView<'_>, sec: &[u8]) -> Option<&'static CSt
     for g in 0..(p.ngranules as usize).min(p.dir.len()) {
         let end = u64::from(read_u32(sec, g * 4));
         if end > u64::from(p.dir[g].data_len) || end < min_end {
-            return Some(
-                c"the row addresses of a granule end past its bytes, or inside its header",
-            );
+            return Some(c"the row addresses of a granule end past its bytes, or inside its header");
         }
     }
     None
 }
 
-pub fn check_vers(
-    p: &AuxPartView<'_>,
-    sec: &[u8],
-    hooks: &mut impl AuxExternalHooks,
-) -> Option<&'static CStr> {
+pub fn check_vers(p: &AuxPartView<'_>, sec: &[u8], hooks: &mut impl AuxExternalHooks) -> Option<&'static CStr> {
     let vr = vers_rows(p);
     if p.compact_vers {
         return hooks.check_vers_v2(sec, vr);
@@ -243,11 +230,7 @@ pub fn check_vers(
     }
 }
 
-pub(crate) fn check_granule_entries(
-    p: &AuxPartView<'_>,
-    sec: &[u8],
-    size: usize,
-) -> Option<&'static CStr> {
+pub(crate) fn check_granule_entries(p: &AuxPartView<'_>, sec: &[u8], size: usize) -> Option<&'static CStr> {
     if size == 0 || !sec.len().is_multiple_of(size) {
         return Some(c"the entries are not whole");
     }
@@ -256,9 +239,7 @@ pub(crate) fn check_granule_entries(
         let g = read_u32(sec, at);
         let col = read_u16(sec, at + 4);
         if g >= p.ngranules || col >= p.ncols || g < prev {
-            return Some(
-                c"an entry names a granule or a column the part does not have, or the granules do not ascend",
-            );
+            return Some(c"an entry names a granule or a column the part does not have, or the granules do not ascend");
         }
         prev = g;
     }
@@ -294,16 +275,13 @@ pub fn check_dicts(p: &AuxPartView<'_>, sec: &[u8]) -> Option<&'static CStr> {
         let elen = read_u64(sec, base + 16);
         let kind = nchunks >> 12;
         if col >= p.ncols || kind > DICT_KIND_ZSTD || off < table || !range_within(off, elen, len) {
-            return Some(
-                c"a dictionary names a column or a kind the part does not have, or lies outside its bytes",
-            );
+            return Some(c"a dictionary names a column or a kind the part does not have, or lies outside its bytes");
         }
         if kind == DICT_KIND_STR && n == 0 {
             return Some(c"a dictionary of strings holds none");
         }
         if kind == DICT_KIND_ZSTD
-            && (elen != u64::from(n)
-                || !(ZSTD_DICT_MIN_BYTES..=ZSTD_DICT_MAX_BYTES).contains(&elen))
+            && (elen != u64::from(n) || !(ZSTD_DICT_MIN_BYTES..=ZSTD_DICT_MAX_BYTES).contains(&elen))
         {
             return Some(c"a zstd dictionary has a length this build does not read");
         }
@@ -344,9 +322,7 @@ pub fn check_point(p: &AuxPartView<'_>, sec: &[u8]) -> Option<&'static CStr> {
             return Some(c"a key of the point directory lies past its end");
         }
         if !words_ascend(sec, off_buckets, nb + 1, nentries) {
-            return Some(
-                c"the buckets of a key of the point directory do not ascend from 0 to its entries",
-            );
+            return Some(c"the buckets of a key of the point directory do not ascend from 0 to its entries");
         }
         let ent_base = off_entries as usize;
         let row_mask = (1u32 << POINT_ROW_BITS) - 1;
@@ -354,10 +330,7 @@ pub fn check_point(p: &AuxPartView<'_>, sec: &[u8]) -> Option<&'static CStr> {
             let r = read_u32(sec, ent_base + i * 4);
             let g = r >> POINT_ROW_BITS;
             let row = r & row_mask;
-            if g >= p.ngranules
-                || (g as usize) >= p.dir.len()
-                || row >= u32::from(p.dir[g as usize].nrows)
-            {
+            if g >= p.ngranules || (g as usize) >= p.dir.len() || row >= u32::from(p.dir[g as usize].nrows) {
                 return Some(c"an entry of the point directory names a row the part does not have");
             }
         }
@@ -380,11 +353,7 @@ pub fn check_schema(ncols: u16, sec: &[u8]) -> Result<AuxSchemaOut, &'static CSt
     if nsort > KEY_ORDER_MAX || off + (nsort as u64) * 3 > len {
         return Err(c"the schema does not hold the sort columns it names");
     }
-    let mut out = AuxSchemaOut {
-        ncols: i32::from(h0),
-        nsort: nsort as i32,
-        ..AuxSchemaOut::default()
-    };
+    let mut out = AuxSchemaOut { ncols: i32::from(h0), nsort: nsort as i32, ..AuxSchemaOut::default() };
     let o = off as usize;
     for k in 0..nsort {
         let sc = read_u16(sec, o + k * 2);

@@ -81,11 +81,7 @@ impl FsstTable {
     #[inline]
     pub fn symbol(&self, code: u8) -> Option<&[u8]> {
         let idx = usize::from(code);
-        if idx < self.nsym {
-            Some(&self.sym[idx][..usize::from(self.len[idx])])
-        } else {
-            None
-        }
+        if idx < self.nsym { Some(&self.sym[idx][..usize::from(self.len[idx])]) } else { None }
     }
 
     fn set_symbol(&mut self, code: usize, bytes: &[u8]) {
@@ -93,11 +89,7 @@ impl FsstTable {
         let l = bytes.len();
         self.sym[code][..l].copy_from_slice(bytes);
         self.len[code] = l as u8;
-        self.mask[code] = if l == 8 {
-            u64::MAX
-        } else {
-            (1u64 << (8 * l)) - 1
-        };
+        self.mask[code] = if l == 8 { u64::MAX } else { (1u64 << (8 * l)) - 1 };
     }
 
     #[inline]
@@ -191,9 +183,7 @@ impl FsstTable {
         let stride = if total <= FSST_SAMPLE_BYTES as u64 {
             1usize
         } else {
-            ((total / (FSST_SAMPLE_BYTES as u64)) as usize)
-                .min(strings.len())
-                .max(1)
+            ((total / (FSST_SAMPLE_BYTES as u64)) as usize).min(strings.len()).max(1)
         };
         let mut sample: Vec<&[u8]> = Vec::new();
         let mut sample_bytes = 0u64;
@@ -215,9 +205,7 @@ impl FsstTable {
         let permille = if sample_bytes == 0 {
             1000
         } else {
-            ((code_sample(&t, &sample, None) * 1000)
-                .checked_div(sample_bytes)
-                .unwrap_or(1000)) as u32
+            ((code_sample(&t, &sample, None) * 1000).checked_div(sample_bytes).unwrap_or(1000)) as u32
         };
         (t, permille)
     }
@@ -250,10 +238,7 @@ impl FsstTable {
         if nsym > FSST_MAX_SYMBOLS || src.len() < 4 + nsym {
             return Err(corrupt("FSST symbol table size out of range"));
         }
-        let mut t = Self {
-            nsym,
-            ..Self::default()
-        };
+        let mut t = Self { nsym, ..Self::default() };
         let mut at = 4 + nsym;
         for c in 0..nsym {
             let l = usize::from(src[4 + c]);
@@ -334,10 +319,7 @@ struct Cand {
 
 #[inline]
 fn cmp_cand_best(a: &Cand, b: &Cand) -> Ordering {
-    b.gain
-        .cmp(&a.gain)
-        .then_with(|| b.len.cmp(&a.len))
-        .then_with(|| b.key.cmp(&a.key))
+    b.gain.cmp(&a.gain).then_with(|| b.len.cmp(&a.len)).then_with(|| b.key.cmp(&a.key))
 }
 
 struct Counts {
@@ -424,22 +406,14 @@ fn code_sample(t: &FsstTable, sample: &[&[u8]], mut cn: Option<&mut Counts>) -> 
         while let Some(&b0) = rest.first() {
             let w = load_le_bytes(rest);
             let code = t.longest(w, rest.len());
-            let id = if code == FSST_ESCAPE {
-                LITERAL + usize::from(b0)
-            } else {
-                usize::from(code)
-            };
+            let id = if code == FSST_ESCAPE { LITERAL + usize::from(b0) } else { usize::from(code) };
             coded += 1 + u64::from(code == FSST_ESCAPE);
             rest = &rest[usize::from(t.len[usize::from(code)])..];
             if let Some(counts) = cn.as_deref_mut() {
                 counts.single[id] += 1;
-                if prev != IDS
-                    && usize::from(counts.len[prev]) + usize::from(counts.len[id])
-                        <= FSST_SYMBOL_BYTES
-                {
+                if prev != IDS && usize::from(counts.len[prev]) + usize::from(counts.len[id]) <= FSST_SYMBOL_BYTES {
                     let combined_len = counts.len[prev] + counts.len[id];
-                    let combined_key =
-                        counts.word[prev] | (counts.word[id] << (8 * u32::from(counts.len[prev])));
+                    let combined_key = counts.word[prev] | (counts.word[id] << (8 * u32::from(counts.len[prev])));
                     counts.add_cand(combined_key, combined_len, u64::from(combined_len));
                 }
                 prev = id;

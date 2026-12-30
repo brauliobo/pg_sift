@@ -5,8 +5,7 @@ pub(crate) use crate::f2::storage::tier::core::{
 };
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, sift_tier_key_ok};
 pub(crate) use crate::f2::storage::tier::obj::{
-    SiftRemotePartHeaderC, SiftTierPartRefC, sift_tier_obj_build, sift_tier_obj_build_v2,
-    sift_tier_obj_free,
+    SiftRemotePartHeaderC, SiftTierPartRefC, sift_tier_obj_build, sift_tier_obj_build_v2, sift_tier_obj_free,
 };
 pub(crate) use crate::f2::storage::tier::obj_parse::{
     sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_obj_parse_v2_root,
@@ -16,9 +15,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
+pub use sift_f2_tier::tier_upload_abi_types::{CRemoteIdxEntry, CRemoteRootMeta, CTierReadStage};
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_REMOTE_ONLY};
 use sift_host::SiftError;
-pub use sift_f2_tier::tier_upload_abi_types::{CRemoteIdxEntry, CRemoteRootMeta, CTierReadStage};
 /// C-ABI mirror of `SiftTierIdxLeafCache` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -110,10 +109,7 @@ pub(crate) fn header_names_ref(
             write_tier_err(
                 err,
                 SIFT_TIER_E_MISMATCH,
-                &format!(
-                    "object {key} is not part {} of the directory",
-                    rref.part_gen
-                ),
+                &format!("object {key} is not part {} of the directory", rref.part_gen),
             )
         };
     }
@@ -201,47 +197,21 @@ fn check_stored(
         }
         let src_ptr = (&raw const obj.src_len).cast::<u8>();
         if obj.is_v2 {
-            let rc2 = same_bytes(
-                be,
-                key,
-                src_ptr.cast(),
-                obj.root_off,
-                u64::from(obj.root_len),
-                tier_err,
-            )?;
+            let rc2 = same_bytes(be, key, src_ptr.cast(), obj.root_off, u64::from(obj.root_len), tier_err)?;
             if rc2 != SIFT_TIER_OK {
                 return Ok(rc2);
             }
         } else {
-            let rc2 = same_bytes(
-                be,
-                key,
-                src_ptr.cast(),
-                0,
-                size_of::<SiftRemotePartHeaderC>() as u64,
-                tier_err,
-            )?;
+            let rc2 = same_bytes(be, key, src_ptr.cast(), 0, size_of::<SiftRemotePartHeaderC>() as u64, tier_err)?;
             if rc2 != SIFT_TIER_OK {
                 return Ok(rc2);
             }
-            let rc3 = same_bytes(
-                be,
-                key,
-                src_ptr.cast(),
-                obj.hdr.footer_off,
-                obj.tail_len,
-                tier_err,
-            )?;
+            let rc3 = same_bytes(be, key, src_ptr.cast(), obj.hdr.footer_off, obj.tail_len, tier_err)?;
             if rc3 != SIFT_TIER_OK {
                 return Ok(rc3);
             }
             let mut ranges: *mut CRemoteRange = ptr::null_mut();
-            let rc4 = sift_tier_obj_parse_tail(
-                &obj.hdr,
-                obj.tail.cast(),
-                (&raw mut ranges).cast(),
-                tier_err,
-            );
+            let rc4 = sift_tier_obj_parse_tail(&obj.hdr, obj.tail.cast(), (&raw mut ranges).cast(), tier_err);
             sift_pg_base::guard::free_opt(ranges);
             if rc4 != SIFT_TIER_OK {
                 return Ok(rc4);
@@ -270,10 +240,7 @@ fn head_tier_obj(
     key: *const c_char,
     tier_err: *mut SiftTierErrC,
 ) -> Result<(c_int, CTierObjInfo), SiftError> {
-    let mut info = CTierObjInfo {
-        len: 0,
-        etag: [0; 64],
-    };
+    let mut info = CTierObjInfo { len: 0, etag: [0; 64] };
     let rc = unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err)? };
     Ok((rc, info))
 }
@@ -293,10 +260,7 @@ fn verify_object(
             return Ok(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_MISMATCH,
-                &format!(
-                    "object {ks} holds {} bytes, the directory says {}",
-                    info.len, rref.byte_len
-                ),
+                &format!("object {ks} holds {} bytes, the directory says {}", info.len, rref.byte_len),
             ));
         }
         let mut crc = 0u32;
@@ -310,9 +274,7 @@ fn verify_object(
             return Ok(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_MISMATCH,
-                &format!(
-                    "object {ks} is not the object the directory names (checksum or SHA-256 differs)"
-                ),
+                &format!("object {ks} is not the object the directory names (checksum or SHA-256 differs)"),
             ));
         }
         Ok(SIFT_TIER_OK)
@@ -333,11 +295,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
     unsafe {
         if !sift_tier_key_ok(key) {
             let ks = cstr_str(key);
-            rc_out.write(write_tier_err(
-                tier_err,
-                SIFT_TIER_E_ARG,
-                &format!("{ks} is not an object name"),
-            ));
+            rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name")));
             return Ok(());
         }
         let mut obj = CTierObj::default();
@@ -357,10 +315,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
             }
         }
         let _guard = ObjGuard(&raw mut obj);
-        let mut info = CTierObjInfo {
-            len: 0,
-            etag: [0; 64],
-        };
+        let mut info = CTierObjInfo { len: 0, etag: [0; 64] };
         let mut crc = 0u32;
         let mut sha = [0u8; SHA256_LEN];
         let single_max = sift_r3_tier_single_put_max();
@@ -435,10 +390,7 @@ pub unsafe fn sift_rs_tier_check_object(
     unsafe {
         let r = &*rref;
         let ks = cstr_str(key);
-        let mut info = CTierObjInfo {
-            len: 0,
-            etag: [0; 64],
-        };
+        let mut info = CTierObjInfo { len: 0, etag: [0; 64] };
         let mut rc = sift_r3_be_head_try(be, key, &mut info, tier_err)?;
         if rc != SIFT_TIER_OK {
             rc_out.write(rc);
@@ -460,14 +412,7 @@ pub unsafe fn sift_rs_tier_check_object(
                 return Ok(());
             }
             let mut root = vec![0u8; root_len as usize];
-            rc = sift_r3_be_get_try(
-                be,
-                key,
-                root_off,
-                u64::from(root_len),
-                root.as_mut_ptr().cast(),
-                tier_err,
-            )?;
+            rc = sift_r3_be_get_try(be, key, root_off, u64::from(root_len), root.as_mut_ptr().cast(), tier_err)?;
             let (mut image, mut rmeta) = (ptr::null_mut(), CRemoteRootMeta::default());
             let mut iranges: *mut CRemoteRange = ptr::null_mut();
             let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
@@ -487,11 +432,7 @@ pub unsafe fn sift_rs_tier_check_object(
             if rc == SIFT_TIER_OK {
                 rc = header_names_ref(&hdr, r, ks, tier_err);
             }
-            for p in [
-                image.cast::<u8>(),
-                iranges.cast::<u8>(),
-                rentries.cast::<u8>(),
-            ] {
+            for p in [image.cast::<u8>(), iranges.cast::<u8>(), rentries.cast::<u8>()] {
                 sift_pg_base::guard::free_opt(p);
             }
             if rc == SIFT_TIER_OK {
@@ -503,10 +444,7 @@ pub unsafe fn sift_rs_tier_check_object(
                 rc_out.write(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_MISMATCH,
-                    &format!(
-                        "object {ks} holds {} bytes, fewer than its header",
-                        info.len
-                    ),
+                    &format!("object {ks} holds {} bytes, fewer than its header", info.len),
                 ));
                 return Ok(());
             }

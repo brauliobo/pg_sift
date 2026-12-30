@@ -45,14 +45,7 @@ pub(crate) fn join_type(node: *mut sift_abi::PgNode, value: u64) {
     )
 }
 pub(crate) fn alias_columns(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: u64) {
-    let al = field_pointer(
-        node,
-        if extra == 0 {
-            FD_RANGETBLENTRY_EREF
-        } else {
-            FD_RANGETBLENTRY_ALIAS
-        },
-    );
+    let al = field_pointer(node, if extra == 0 { FD_RANGETBLENTRY_EREF } else { FD_RANGETBLENTRY_ALIAS });
     if !al.is_null() {
         fd_set_ptr(al, FD_ALIAS_COLNAMES, value);
     }
@@ -140,13 +133,7 @@ pub(crate) fn array_operator(node: *mut sift_abi::PgNode, value: u64, extra: u64
 pub(crate) fn paths(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: u64) {
     field(node, FD_RELOPTINFO_PATHLIST, u64_p(value));
     if extra != 0 {
-        fields(
-            node,
-            [
-                (FD_RELOPTINFO_CHEAPEST_STARTUP_PATH, 0),
-                (FD_RELOPTINFO_CHEAPEST_TOTAL_PATH, 0),
-            ],
-        );
+        fields(node, [(FD_RELOPTINFO_CHEAPEST_STARTUP_PATH, 0), (FD_RELOPTINFO_CHEAPEST_TOTAL_PATH, 0)]);
     }
 }
 pub(crate) fn path_parent(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: u64) {
@@ -163,11 +150,7 @@ pub(crate) fn path_keys(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNod
 }
 pub(crate) fn relation_oids(node: *mut sift_abi::PgNode, value: u64) {
     let glob = field_pointer(node, FD_PLANNERINFO_GLOB);
-    fd_set_ptr(
-        glob,
-        FD_PLANNERGLOBAL_RELATIONOIDS,
-        crate::pg::node_ptr(value),
-    );
+    fd_set_ptr(glob, FD_PLANNERGLOBAL_RELATIONOIDS, crate::pg::node_ptr(value));
 }
 
 macro_rules! set_fields {
@@ -229,25 +212,13 @@ pub(crate) fn sublink_location(node: u64, value: u64) {
     field(crate::pg::node_ptr(node), FD_SUBLINK_LOCATION, value)
 }
 pub(crate) fn var_source(node: u64, value: u64, extra: u64) {
-    fields(
-        crate::pg::node_ptr(node),
-        [(FD_VAR_VARNO, value), (FD_VAR_VARATTNO, extra)],
-    )
+    fields(crate::pg::node_ptr(node), [(FD_VAR_VARNO, value), (FD_VAR_VARATTNO, extra)])
 }
 pub(crate) fn var_syntax(node: u64, value: u64, extra: u64) {
-    fields(
-        crate::pg::node_ptr(node),
-        [(FD_VAR_VARNOSYN, value), (FD_VAR_VARATTNOSYN, extra)],
-    )
+    fields(crate::pg::node_ptr(node), [(FD_VAR_VARNOSYN, value), (FD_VAR_VARATTNOSYN, extra)])
 }
 pub(crate) fn target_position(node: u64, value: u64, extra: u64) {
-    fields(
-        crate::pg::node_ptr(node),
-        [
-            (FD_TARGETENTRY_RESNO, value),
-            (FD_TARGETENTRY_RESSORTGROUPREF, extra),
-        ],
-    )
+    fields(crate::pg::node_ptr(node), [(FD_TARGETENTRY_RESNO, value), (FD_TARGETENTRY_RESSORTGROUPREF, extra)])
 }
 pub(crate) fn operator_function(node: u64, value: u64) {
     field(crate::pg::node_ptr(node), FD_OPEXPR_OPFUNCID, value)
@@ -256,123 +227,55 @@ fn field(node: *mut sift_abi::PgNode, id: u16, value: u64) {
     fd_set(node, id, value);
 }
 pub(crate) fn cte_list(node: u64, value: *mut sift_abi::PgNode) {
-    field(
-        crate::pg::node_ptr(node),
-        FD_QUERY_CTELIST,
-        (value) as usize as u64,
-    )
+    field(crate::pg::node_ptr(node), FD_QUERY_CTELIST, (value) as usize as u64)
 }
 pub(crate) fn statement(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
     fields(
         node,
-        [
-            (FD_QUERY_QUERYID, value),
-            (FD_QUERY_STMT_LOCATION, extra & 0xffff_ffff),
-            (FD_QUERY_STMT_LEN, extra >> 32),
-        ],
+        [(FD_QUERY_QUERYID, value), (FD_QUERY_STMT_LOCATION, extra & 0xffff_ffff), (FD_QUERY_STMT_LEN, extra >> 32)],
     )
 }
 pub(crate) fn cte_reference(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_RANGETBLENTRY_CTELEVELSUP, value),
-            (FD_RANGETBLENTRY_SELF_REFERENCE, u64::from(extra != 0)),
-        ],
-    )
+    fields(node, [(FD_RANGETBLENTRY_CTELEVELSUP, value), (FD_RANGETBLENTRY_SELF_REFERENCE, u64::from(extra != 0))])
 }
 pub(crate) fn rte_flags(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
     fields(
         node,
-        [
-            (FD_RANGETBLENTRY_LATERAL, u64::from(value != 0)),
-            (FD_RANGETBLENTRY_INFROMCL, u64::from(extra != 0)),
-        ],
+        [(FD_RANGETBLENTRY_LATERAL, u64::from(value != 0)), (FD_RANGETBLENTRY_INFROMCL, u64::from(extra != 0))],
     )
 }
 pub(crate) fn column_types(node: *mut sift_abi::PgNode, value: u64, extra: *mut sift_abi::PgNode) {
-    fields(
-        node,
-        [
-            (FD_RANGETBLENTRY_COLTYPES, value),
-            (FD_RANGETBLENTRY_COLTYPMODS, (extra) as usize as u64),
-        ],
-    )
+    fields(node, [(FD_RANGETBLENTRY_COLTYPES, value), (FD_RANGETBLENTRY_COLTYPMODS, (extra) as usize as u64)])
 }
 pub(crate) fn column_values(node: *mut sift_abi::PgNode, value: u64, extra: *mut sift_abi::PgNode) {
-    fields(
-        node,
-        [
-            (FD_RANGETBLENTRY_COLCOLLATIONS, value),
-            (FD_RANGETBLENTRY_VALUES_LISTS, (extra) as usize as u64),
-        ],
-    )
+    fields(node, [(FD_RANGETBLENTRY_COLCOLLATIONS, value), (FD_RANGETBLENTRY_VALUES_LISTS, (extra) as usize as u64)])
 }
 pub(crate) fn join_columns(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_RANGETBLENTRY_JOINLEFTCOLS, value),
-            (FD_RANGETBLENTRY_JOIN_USING_ALIAS, extra),
-        ],
-    )
+    fields(node, [(FD_RANGETBLENTRY_JOINLEFTCOLS, value), (FD_RANGETBLENTRY_JOIN_USING_ALIAS, extra)])
 }
 pub(crate) fn functions(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_RANGETBLENTRY_FUNCTIONS, value),
-            (FD_RANGETBLENTRY_PERMINFOINDEX, extra),
-        ],
-    )
+    fields(node, [(FD_RANGETBLENTRY_FUNCTIONS, value), (FD_RANGETBLENTRY_PERMINFOINDEX, extra)])
 }
 pub(crate) fn sublink_body(node: u64, value: *mut sift_abi::PgNode, extra: u64) {
-    fields(
-        crate::pg::node_ptr(node),
-        [
-            (FD_SUBLINK_SUBSELECT, value as usize as u64),
-            (FD_SUBLINK_TESTEXPR, extra),
-        ],
-    )
+    fields(crate::pg::node_ptr(node), [(FD_SUBLINK_SUBSELECT, value as usize as u64), (FD_SUBLINK_TESTEXPR, extra)])
 }
 pub(crate) fn cte_identity(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_COMMONTABLEEXPR_CTENAME, u64_p(value)),
-            (FD_COMMONTABLEEXPR_LOCATION, extra),
-        ],
-    )
+    fields(node, [(FD_COMMONTABLEEXPR_CTENAME, u64_p(value)), (FD_COMMONTABLEEXPR_LOCATION, extra)])
 }
 pub(crate) fn agg_args(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     field(node, FD_AGGREF_ARGS, u64_p(value))
 }
 pub(crate) fn agg_numbers(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [(FD_AGGREF_AGGNO, value), (FD_AGGREF_AGGTRANSNO, extra)],
-    )
+    fields(node, [(FD_AGGREF_AGGNO, value), (FD_AGGREF_AGGTRANSNO, extra)])
 }
 pub(crate) fn agg_function(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [(FD_AGGREF_AGGFNOID, value), (FD_AGGREF_AGGTYPE, extra)],
-    )
+    fields(node, [(FD_AGGREF_AGGFNOID, value), (FD_AGGREF_AGGTYPE, extra)])
 }
 pub(crate) fn agg_types(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_AGGREF_AGGARGTYPES, value),
-            (FD_AGGREF_AGGDISTINCT, extra),
-        ],
-    )
+    fields(node, [(FD_AGGREF_AGGARGTYPES, value), (FD_AGGREF_AGGDISTINCT, extra)])
 }
 pub(crate) fn agg_collations(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [(FD_AGGREF_AGGCOLLID, value), (FD_AGGREF_INPUTCOLLID, extra)],
-    )
+    fields(node, [(FD_AGGREF_AGGCOLLID, value), (FD_AGGREF_INPUTCOLLID, extra)])
 }
 pub(crate) fn agg_location(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
     fields(
@@ -386,27 +289,13 @@ pub(crate) fn agg_location(node: *mut sift_abi::PgNode, value: u64, extra: u64) 
     )
 }
 pub(crate) fn var_nulling(node: u64, value: *mut sift_abi::PgNode) {
-    field(
-        crate::pg::node_ptr(node),
-        FD_VAR_VARNULLINGRELS,
-        u64_p(value),
-    )
+    field(crate::pg::node_ptr(node), FD_VAR_VARNULLINGRELS, u64_p(value))
 }
 pub(crate) fn var_level(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [(FD_VAR_VARLEVELSUP, value), (FD_VAR_LOCATION, extra)],
-    )
+    fields(node, [(FD_VAR_VARLEVELSUP, value), (FD_VAR_LOCATION, extra)])
 }
 pub(crate) fn var_type(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_VAR_VARTYPE, value),
-            (FD_VAR_VARTYPMOD, extra & 0xffff_ffff),
-            (FD_VAR_VARCOLLID, extra >> 32),
-        ],
-    )
+    fields(node, [(FD_VAR_VARTYPE, value), (FD_VAR_VARTYPMOD, extra & 0xffff_ffff), (FD_VAR_VARCOLLID, extra >> 32)])
 }
 pub(crate) fn from_items(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     field(node, FD_FROMEXPR_FROMLIST, u64_p(value))
@@ -415,38 +304,20 @@ pub(crate) fn join_args(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
     fields(node, [(FD_JOINEXPR_LARG, value), (FD_JOINEXPR_RARG, extra)])
 }
 pub(crate) fn join_identity(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_JOINEXPR_JOINTYPE, value.min(3)),
-            (FD_JOINEXPR_RTINDEX, extra),
-        ],
-    )
+    fields(node, [(FD_JOINEXPR_JOINTYPE, value.min(3)), (FD_JOINEXPR_RTINDEX, extra)])
 }
 pub(crate) fn case_results(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [(FD_CASEEXPR_ARG, value), (FD_CASEEXPR_DEFRESULT, extra)],
-    )
+    fields(node, [(FD_CASEEXPR_ARG, value), (FD_CASEEXPR_DEFRESULT, extra)])
 }
 pub(crate) fn when_results(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [(FD_CASEWHEN_EXPR, value), (FD_CASEWHEN_RESULT, extra)],
-    )
+    fields(node, [(FD_CASEWHEN_EXPR, value), (FD_CASEWHEN_RESULT, extra)])
 }
 pub(crate) use ops::set_distinct_tag as distinct_tag;
 pub(crate) fn array_args(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     field(node, FD_SCALARARRAYOPEXPR_ARGS, u64_p(value))
 }
 pub(crate) fn set_types(node: *mut sift_abi::PgNode, value: u64, extra: *mut sift_abi::PgNode) {
-    fields(
-        node,
-        [
-            (FD_SETOPERATIONSTMT_COLTYPES, value),
-            (FD_SETOPERATIONSTMT_COLTYPMODS, u64_p(extra)),
-        ],
-    )
+    fields(node, [(FD_SETOPERATIONSTMT_COLTYPES, value), (FD_SETOPERATIONSTMT_COLTYPMODS, u64_p(extra))])
 }
 pub(crate) fn range_function(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     field(node, FD_RANGETBLFUNCTION_FUNCEXPR, u64_p(value))
@@ -465,22 +336,10 @@ pub(crate) fn coalesce_args(node: *mut sift_abi::PgNode, value: *mut sift_abi::P
     field(node, FD_COALESCEEXPR_ARGS, u64_p(value))
 }
 pub(crate) fn row_args(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_ROWCOMPAREEXPR_LARGS, value),
-            (FD_ROWCOMPAREEXPR_RARGS, extra),
-        ],
-    )
+    fields(node, [(FD_ROWCOMPAREEXPR_LARGS, value), (FD_ROWCOMPAREEXPR_RARGS, extra)])
 }
 pub(crate) fn json_input(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_JSONEXPR_FORMATTED_EXPR, value),
-            (FD_JSONEXPR_PATH_SPEC, extra),
-        ],
-    )
+    fields(node, [(FD_JSONEXPR_FORMATTED_EXPR, value), (FD_JSONEXPR_PATH_SPEC, extra)])
 }
 pub(crate) fn json_error(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     field(node, FD_JSONEXPR_ON_ERROR, u64_p(value))
@@ -499,22 +358,10 @@ pub(crate) fn case_args(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNod
     field(node, FD_CASEEXPR_ARGS, u64_p(value))
 }
 pub(crate) fn null_test(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_NULLTEST_NULLTESTTYPE, u64::from(value != 0)),
-            (FD_NULLTEST_LOCATION, extra),
-        ],
-    )
+    fields(node, [(FD_NULLTEST_NULLTESTTYPE, u64::from(value != 0)), (FD_NULLTEST_LOCATION, extra)])
 }
 pub(crate) fn boolean_test(node: *mut sift_abi::PgNode, value: u64) {
-    fields(
-        node,
-        [
-            (FD_BOOLEANTEST_BOOLTESTTYPE, value),
-            (FD_BOOLEANTEST_LOCATION, (-1i64) as u64),
-        ],
-    )
+    fields(node, [(FD_BOOLEANTEST_BOOLTESTTYPE, value), (FD_BOOLEANTEST_LOCATION, (-1i64) as u64)])
 }
 pub(crate) fn coalesce_type(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
     fields(
@@ -527,22 +374,13 @@ pub(crate) fn coalesce_type(node: *mut sift_abi::PgNode, value: u64, extra: u64)
     )
 }
 pub(crate) fn index_expressions(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_INDEXOPTINFO_INDPRED, value),
-            (FD_INDEXOPTINFO_INDEXPRS, extra),
-        ],
-    )
+    fields(node, [(FD_INDEXOPTINFO_INDPRED, value), (FD_INDEXOPTINFO_INDEXPRS, extra)])
 }
 pub(crate) fn index_keys(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     field(node, FD_INDEXOPTINFO_INDEXKEYS, u64_p(value))
 }
 pub(crate) fn path_cost(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [(FD_PATH_STARTUP_COST, value), (FD_PATH_TOTAL_COST, extra)],
-    )
+    fields(node, [(FD_PATH_STARTUP_COST, value), (FD_PATH_TOTAL_COST, extra)])
 }
 pub(crate) fn parallelism(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
     fields(
@@ -557,59 +395,22 @@ pub(crate) fn parallelism(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
 pub(crate) fn custom_private(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     field(node, FD_CUSTOMPATH_CUSTOM_PRIVATE, u64_p(value))
 }
-pub(crate) fn plan_output(
-    node: *mut sift_abi::PgNode,
-    value: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
-) {
-    fields(
-        node,
-        [
-            (FD_PLAN_TARGETLIST, u64_p(value)),
-            (FD_PLAN_QUAL, u64_p(extra)),
-        ],
-    )
+pub(crate) fn plan_output(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: *mut sift_abi::PgNode) {
+    fields(node, [(FD_PLAN_TARGETLIST, u64_p(value)), (FD_PLAN_QUAL, u64_p(extra))])
 }
 pub(crate) fn scan_output(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, value),
-            (FD_CUSTOMSCAN_CUSTOM_PRIVATE, extra),
-        ],
-    )
+    fields(node, [(FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, value), (FD_CUSTOMSCAN_CUSTOM_PRIVATE, extra)])
 }
-pub(crate) fn scan_children(
-    node: *mut sift_abi::PgNode,
-    value: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
-) {
-    fields(
-        node,
-        [
-            (FD_CUSTOMSCAN_CUSTOM_PLANS, u64_p(value)),
-            (FD_CUSTOMSCAN_METHODS, u64_p(extra)),
-        ],
-    )
+pub(crate) fn scan_children(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: *mut sift_abi::PgNode) {
+    fields(node, [(FD_CUSTOMSCAN_CUSTOM_PLANS, u64_p(value)), (FD_CUSTOMSCAN_METHODS, u64_p(extra))])
 }
 pub(crate) fn scan_flags(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
-    fields(
-        node,
-        [
-            (FD_SCAN_SCANRELID, 0),
-            (FD_CUSTOMSCAN_FLAGS, value),
-            (FD_PLAN_PARALLEL_SAFE, u64::from(extra != 0)),
-        ],
-    )
+    fields(node, [(FD_SCAN_SCANRELID, 0), (FD_CUSTOMSCAN_FLAGS, value), (FD_PLAN_PARALLEL_SAFE, u64::from(extra != 0))])
 }
 pub(crate) fn scan_exprs(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     field(node, FD_CUSTOMSCAN_CUSTOM_EXPRS, u64_p(value))
 }
-pub(crate) fn custom_path(
-    node: *mut sift_abi::PgNode,
-    value: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
-) {
+pub(crate) fn custom_path(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode, extra: *mut sift_abi::PgNode) {
     ops::set_custom_path_init(node, value, extra);
 }
 pub(crate) fn partition_attribute(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {

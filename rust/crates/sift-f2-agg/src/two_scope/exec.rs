@@ -13,8 +13,7 @@ pub use crate::scope::merge_lookup::{SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DI
 use std::collections::HashMap;
 
 use sift_f2_cube::shape::{
-    SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, f8_add, f8_cmp, scope_month_end, scope_month_first,
-    scope_month_of,
+    SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, f8_add, f8_cmp, scope_month_end, scope_month_first, scope_month_of,
 };
 
 pub use sift_abi::pg::USECS_PER_DAY;
@@ -55,18 +54,14 @@ pub fn merge_day_spans(sp: &mut [DaySpan]) -> usize {
     if sp.is_empty() {
         return 0;
     }
-    sift_host::sort::sort_unstable_by(&mut sp[..], &mut |a, b| {
-        a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi))
-    });
+    sift_host::sort::sort_unstable_by(&mut sp[..], &mut |a, b| a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi)));
     let mut out = 0usize;
     for i in 0..sp.len() {
         let cur = sp[i];
         if cur.lo > cur.hi {
             continue;
         }
-        if out == 0
-            || (cur.lo != i64::MIN && sp[out - 1].hi < i64::MAX && cur.lo > sp[out - 1].hi + 1)
-        {
+        if out == 0 || (cur.lo != i64::MIN && sp[out - 1].hi < i64::MAX && cur.lo > sp[out - 1].hi + 1) {
             sp[out] = cur;
             out += 1;
         } else if cur.hi > sp[out - 1].hi {
@@ -136,22 +131,10 @@ pub fn parse_date_pred_spans(
         }
         let span = match op {
             COL_CMP_EQ => DaySpan { lo: d, hi: d },
-            COL_CMP_GE => DaySpan {
-                lo: d,
-                hi: i64::MAX,
-            },
-            COL_CMP_GT => DaySpan {
-                lo: d.checked_add(1)?,
-                hi: i64::MAX,
-            },
-            COL_CMP_LE => DaySpan {
-                lo: i64::MIN,
-                hi: d,
-            },
-            COL_CMP_LT => DaySpan {
-                lo: i64::MIN,
-                hi: d.checked_sub(1)?,
-            },
+            COL_CMP_GE => DaySpan { lo: d, hi: i64::MAX },
+            COL_CMP_GT => DaySpan { lo: d.checked_add(1)?, hi: i64::MAX },
+            COL_CMP_LE => DaySpan { lo: i64::MIN, hi: d },
+            COL_CMP_LT => DaySpan { lo: i64::MIN, hi: d.checked_sub(1)? },
             _ => return None,
         };
         out.push(span);
@@ -179,17 +162,9 @@ pub struct ScopeMonthWindowC {
 
 /// Converts an inclusive [`DaySpan`] into a [`ScopeMonthWindowC`] (`window_from_days`).
 pub const fn window_from_days(s: DaySpan, unit: i64) -> ScopeMonthWindowC {
-    let lo = if s.lo == i64::MIN {
-        i64::MIN
-    } else {
-        scope_scale_time(s.lo, unit)
-    };
+    let lo = if s.lo == i64::MIN { i64::MIN } else { scope_scale_time(s.lo, unit) };
     let hi_max = s.hi == i64::MAX || (unit > 0 && s.hi >= i64::MAX / unit - 1);
-    let hi = if hi_max {
-        i64::MAX
-    } else {
-        scope_scale_time(s.hi + 1, unit)
-    };
+    let hi = if hi_max { i64::MAX } else { scope_scale_time(s.hi + 1, unit) };
     let ranged = lo > i64::MIN || !hi_max;
     if !ranged {
         return ScopeMonthWindowC {
@@ -205,22 +180,9 @@ pub const fn window_from_days(s: DaySpan, unit: i64) -> ScopeMonthWindowC {
     }
     let has_lo = lo > i64::MIN;
     let first = if has_lo { scope_month_of(lo) } else { i32::MIN };
-    let last = if !hi_max {
-        scope_month_of(hi - 1)
-    } else {
-        i32::MAX
-    };
+    let last = if !hi_max { scope_month_of(hi - 1) } else { i32::MAX };
     let empty = !hi_max && lo >= hi;
-    ScopeMonthWindowC {
-        ranged,
-        empty,
-        has_lo,
-        hi_max,
-        lo,
-        hi,
-        first,
-        last,
-    }
+    ScopeMonthWindowC { ranged, empty, has_lo, hi_max, lo, hi, first, last }
 }
 
 /// Returns `(mo_lo, mo_hi)` when `spans` covers either all time (`(NO_MONTH, NO_MONTH)`)
@@ -265,11 +227,7 @@ pub fn dim_set_match(set: &DimSetSpec<'_>, neg: bool, is_dict: bool, v: i64) -> 
     if neg && set.empty && !set.has_null {
         return DimFilterMatch::Match;
     }
-    let null_sentinel = if is_dict {
-        SIFT_SCOPE_DIM_DICT_NULL
-    } else {
-        SIFT_SCOPE_DIM_NULL
-    };
+    let null_sentinel = if is_dict { SIFT_SCOPE_DIM_DICT_NULL } else { SIFT_SCOPE_DIM_NULL };
     if v == null_sentinel || (neg && set.has_null) {
         return DimFilterMatch::NoMatch;
     }
@@ -277,11 +235,7 @@ pub fn dim_set_match(set: &DimSetSpec<'_>, neg: bool, is_dict: bool, v: i64) -> 
         return DimFilterMatch::Inexact;
     }
     let found = set.vals.binary_search(&v).is_ok();
-    if found != neg {
-        DimFilterMatch::Match
-    } else {
-        DimFilterMatch::NoMatch
-    }
+    if found != neg { DimFilterMatch::Match } else { DimFilterMatch::NoMatch }
 }
 
 /// One dimension filter predicate in `TwoScopePlan`.
@@ -436,9 +390,7 @@ impl TwoScopeDimCollector {
     fn extract_out_key(&self, keys: &[i64], dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP]) -> Vec<i64> {
         let key: Vec<_> = (dim_slot.iter().enumerate())
             .into_iter()
-            .filter_map(|(d, &slot)| {
-                (((self.out_dim_mask >> d) & 1) != 0 && slot >= 0).then(|| keys[slot as usize])
-            })
+            .filter_map(|(d, &slot)| (((self.out_dim_mask >> d) & 1) != 0 && slot >= 0).then(|| keys[slot as usize]))
             .collect();
         key
     }
@@ -462,9 +414,7 @@ impl TwoScopeDimCollector {
             return Ok(());
         }
         for (d, &slot) in dim_slot.iter().enumerate() {
-            if ((str_out_dim_mask >> d) & 1) != 0
-                && slot >= 0
-                && rec.keys[slot as usize] == SIFT_SCOPE_DIM_DICT_UNSEEN
+            if ((str_out_dim_mask >> d) & 1) != 0 && slot >= 0 && rec.keys[slot as usize] == SIFT_SCOPE_DIM_DICT_UNSEEN
             {
                 return Err(false);
             }
@@ -479,11 +429,7 @@ impl TwoScopeDimCollector {
             idx
         } else {
             let idx = self.groups.len();
-            let mut g = TwoScopeCollectedGroup {
-                period_row,
-                month_bucket,
-                ..TwoScopeCollectedGroup::default()
-            };
+            let mut g = TwoScopeCollectedGroup { period_row, month_bucket, ..TwoScopeCollectedGroup::default() };
             for (d, &slot) in dim_slot.iter().enumerate() {
                 if slot >= 0 {
                     g.dim_keys[d] = rec.keys[slot as usize];
@@ -574,12 +520,7 @@ const FSUM_POS_ZERO: u64 = 8;
 
 /// Bit-identical mirror of `fsum_of_double(sum, count)` (`src/agg/accumulator.h`).
 pub fn fsum_of_double(sum: f64, count: i64) -> AggAccC {
-    let mut a = AggAccC {
-        n: count,
-        v0: 0,
-        v1: 0,
-        aux: 0,
-    };
+    let mut a = AggAccC { n: count, v0: 0, v1: 0, aux: 0 };
     if count <= 0 {
         return a;
     }
@@ -595,8 +536,7 @@ pub fn fsum_of_double(sum: f64, count: i64) -> AggAccC {
     } else if sum != 0.0 {
         let top = sift_vec::fsum::fsum_top_of(sum);
         // cur top is -1, so raise simply sets top
-        a.n = ((a.n as u64 & !(0xffu64 << FSUM_HI_SHIFT)) | (((top + 1) as u64) << FSUM_HI_SHIFT))
-            as i64;
+        a.n = ((a.n as u64 & !(0xffu64 << FSUM_HI_SHIFT)) | (((top + 1) as u64) << FSUM_HI_SHIFT)) as i64;
         let [d0, d1, d2] = sift_vec::fsum::fsum_split_cols(sum, top);
         a.v0 = d0 as u64;
         a.v1 = d1;
@@ -660,11 +600,7 @@ pub fn build_one_group_acc(
                 acc = fsum_of_double(avg_sum_f, cnt as i64);
             } else {
                 acc.n = cnt as i64;
-                acc.v0 = if plan.agg_kind == SAGG_MIN {
-                    min_bits as u64
-                } else {
-                    max_bits as u64
-                };
+                acc.v0 = if plan.agg_kind == SAGG_MIN { min_bits as u64 } else { max_bits as u64 };
             }
         }
         STWO_AGG_ELEM_CNT_STAR => {
@@ -709,13 +645,7 @@ pub(crate) const STWO_PRED_NE: u8 = 7;
 
 /// Computes the 6-bit mask of bins around `cut[0..2]` matching `ops`/`vals`
 /// (`sift_f2_unnest_bin_mask` in `unnest/where.c`).
-pub fn compute_bin_mask(
-    cut: [f64; 2],
-    ops: &[u8],
-    vals: &[f64],
-    is_or: bool,
-    keep: u8,
-) -> Option<u8> {
+pub fn compute_bin_mask(cut: [f64; 2], ops: &[u8], vals: &[f64], is_or: bool, keep: u8) -> Option<u8> {
     let mut acc: u8 = if is_or { 0 } else { 63 };
     for (&op, &val) in ops.iter().zip(vals.iter()) {
         let m: u8 = if op == STWO_PRED_IS_NULL {

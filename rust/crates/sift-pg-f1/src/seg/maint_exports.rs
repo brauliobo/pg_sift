@@ -3,9 +3,7 @@ use crate::abi::bm::{SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_init_sub};
 use crate::core::batch::sift_cbatch_create;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC, SiftColBatchC};
-use crate::seg::core::{
-    cseg_close_impl, cseg_live_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl,
-};
+use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl};
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use core::ffi::c_void;
@@ -52,16 +50,8 @@ unsafe fn walk_live_key_units(
         let nsb = (&*seg).nsb;
         for u in 0..nsb {
             let mut v = SiftCUnitViewC::default();
-            let nl = unit_live_rows(
-                seg,
-                u,
-                kslice,
-                idx,
-                rows.as_mut_ptr(),
-                at.as_mut_ptr(),
-                live.as_mut_ptr(),
-                &mut v,
-            )?;
+            let nl =
+                unit_live_rows(seg, u, kslice, idx, rows.as_mut_ptr(), at.as_mut_ptr(), live.as_mut_ptr(), &mut v)?;
             if nl == 0 {
                 continue;
             }
@@ -70,10 +60,7 @@ unsafe fn walk_live_key_units(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
-    seg: *mut SiftColSegmentC,
-    out: &mut bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_cseg_stale_ovf(seg: *mut SiftColSegmentC, out: &mut bool) -> Result<(), SiftError> {
     let stale = unsafe {
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col stale overflow", |cx| {
             let s = &*seg;
@@ -90,23 +77,13 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
                     }
                     let z = &*zone_arrays_impl(seg, c as i32)?;
                     if !z.any_ovf
-                        || (opt_slice(z.flags, s.nsb as usize)[u as usize] & SIFT_COLZ_OVERFLOW)
-                            == 0
+                        || (opt_slice(z.flags, s.nsb as usize)[u as usize] & SIFT_COLZ_OVERFLOW) == 0
                         || !unit_dirty_impl(seg, u)?
                     {
                         continue;
                     }
                     if !decoded {
-                        decode_unit_impl(
-                            seg,
-                            u,
-                            live,
-                            ptr::null(),
-                            ptr::null(),
-                            0,
-                            ptr::null(),
-                            ptr::null_mut(),
-                        )?;
+                        decode_unit_impl(seg, u, live, ptr::null(), ptr::null(), 0, ptr::null(), ptr::null_mut())?;
                         decoded = true;
                     }
                     let col = &opt_slice((&*live).col, ncols)[c];
@@ -128,14 +105,8 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
     let removed = unsafe {
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col reap overflow", |cx| {
             let mut mt = SiftMemTrackerC::default();
-            let budget =
-                crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 1);
-            sift_pg_base::host_result!(sift_r3_mem_init_sub(
-                &mut mt,
-                c"col_orphan_sweep".as_ptr(),
-                cx,
-                budget
-            ))?;
+            let budget = crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 1);
+            sift_pg_base::host_result!(sift_r3_mem_init_sub(&mut mt, c"col_orphan_sweep".as_ptr(), cx, budget))?;
             let s = &*seg;
             let b = sift_cbatch_create(cx, s.schema);
             let ncols = (&*s.schema).ncols as usize;
@@ -148,22 +119,12 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
                 let mut flagged = false;
                 for c in 0..ncols {
                     let z = &*zone_arrays_impl(seg, c as i32)?;
-                    flagged |= z.any_ovf
-                        && (opt_slice(z.flags, s.nsb as usize)[u_idx] & SIFT_COLZ_OVERFLOW) != 0;
+                    flagged |= z.any_ovf && (opt_slice(z.flags, s.nsb as usize)[u_idx] & SIFT_COLZ_OVERFLOW) != 0;
                 }
                 if !flagged {
                     continue;
                 }
-                decode_unit_impl(
-                    seg,
-                    u,
-                    b,
-                    ptr::null(),
-                    ptr::null(),
-                    0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                )?;
+                decode_unit_impl(seg, u, b, ptr::null(), ptr::null(), 0, ptr::null(), ptr::null_mut())?;
                 crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
                 cseg_live_impl(seg, u, live.as_mut_ptr())?;
                 let br = &*b;
@@ -218,10 +179,7 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
             let rec = cseg_unit_impl(seg, u, &mut len)?;
             let mut v = SiftCUnitViewC::default();
             if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows {
-                return Err(seg_corrupt(format!(
-                    "Unit {u} (SB {}) does not parse.",
-                    r.id
-                )));
+                return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
             }
             host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr()))?;
             cseg_live_impl(seg, u, live.as_mut_ptr())?;
@@ -306,14 +264,7 @@ pub unsafe fn sift_rs_cseg_find_live(
     unsafe {
         let _f = || {
             walk_live_key_units(seg, keys, n, idx, |u, rows, at| {
-                sift_r3_call_found_cb(
-                    fn_ptr,
-                    u,
-                    rows.as_ptr(),
-                    at.as_ptr(),
-                    rows.len() as u32,
-                    arg,
-                )?;
+                sift_r3_call_found_cb(fn_ptr, u, rows.as_ptr(), at.as_ptr(), rows.len() as u32, arg)?;
                 sift_pg_base::pg::check_interrupts()
             })
         };

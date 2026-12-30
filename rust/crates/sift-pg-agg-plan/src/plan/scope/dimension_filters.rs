@@ -1,14 +1,13 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{CScopeDimRel, CScopePlan};
 use crate::plan::scope::dim_compose::dimension_groups::{
-    dim_join_edge, dim_rel_layout_dim, null_expr, pext_append_map_meas, pext_collect_topk_quals,
-    pext_expr_single_rel, pext_match_json, pext_ref_pair, pext_topk_dim_rel_ok, pext_walk_dim_outs,
-    register_dim_out_expr, scope_facts_joininfo_ok,
+    dim_join_edge, dim_rel_layout_dim, null_expr, pext_append_map_meas, pext_collect_topk_quals, pext_expr_single_rel,
+    pext_match_json, pext_ref_pair, pext_topk_dim_rel_ok, pext_walk_dim_outs, register_dim_out_expr,
+    scope_facts_joininfo_ok,
 };
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_add, bms_count, bms_free, copy_obj, expr_eq, lappend, lappend_int, pg_alloc_typed, rel_at,
-    u2p,
+    bms_add, bms_count, bms_free, copy_obj, expr_eq, lappend, lappend_int, pg_alloc_typed, rel_at, u2p,
 };
 use core::ffi::{CStr, c_int};
 use core::ptr;
@@ -28,17 +27,8 @@ pub unsafe fn sift_agg_scope_measure_json(
             let Some(plan) = p.as_ref() else {
                 return Ok(());
             };
-            let (mut col, mut path, mut typid, mut store, mut key_ptr) =
-                (0, 0, 0u32, 0u32, ptr::null());
-            if !pext_match_json(
-                p,
-                arg,
-                &mut col,
-                &mut path,
-                &mut typid,
-                &mut store,
-                &mut key_ptr,
-            )? {
+            let (mut col, mut path, mut typid, mut store, mut key_ptr) = (0, 0, 0u32, 0u32, ptr::null());
+            if !pext_match_json(p, arg, &mut col, &mut path, &mut typid, &mut store, &mut key_ptr)? {
                 return Ok(());
             }
             let Some(f8) = measure_json_store_ok(typid, store) else {
@@ -50,17 +40,11 @@ pub unsafe fn sift_agg_scope_measure_json(
             if col <= 0 {
                 return Ok(());
             }
-            let want_key = if key_ptr.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(key_ptr).to_str().unwrap_or("")
-            };
+            let want_key = if key_ptr.is_null() { "" } else { CStr::from_ptr(key_ptr).to_str().unwrap_or("") };
             let nmeas = (plan.layout.nmeas.max(0) as usize).min(plan.layout.meas_col.len());
             for m in 0..nmeas {
                 if plan.layout.meas_col[m] == col && plan.layout.meas_path[m] == path {
-                    let mk = CStr::from_ptr(plan.layout.meas_key[m].as_ptr())
-                        .to_str()
-                        .unwrap_or("");
+                    let mk = CStr::from_ptr(plan.layout.meas_key[m].as_ptr()).to_str().unwrap_or("");
                     if mk == want_key {
                         if !key_ptr.is_null() {
                             pext_append_map_meas(p, m as c_int, path, key_ptr)?;
@@ -201,8 +185,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                     continue;
                 }
                 let d = dim_rel_layout_dim(p, k as c_int)?;
-                let refs_iter =
-                    list_iter_ptr::<sift_abi::PgNode>(plan.spec.join_filter_refs.cast());
+                let refs_iter = list_iter_ptr::<sift_abi::PgNode>(plan.spec.join_filter_refs.cast());
                 let nrefs = refs_iter.len();
                 if d < 0 || nrefs >= 0x7FFF {
                     return Ok(());
@@ -221,8 +204,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                     dj.nfilters += 1;
                     if dr.left {
                         let ne = null_expr(plan.root.cast(), rid, filter.cast_mut())?;
-                        plan.dim_flt_null_exprs =
-                            u2p(lappend((plan.dim_flt_null_exprs) as usize as u64, ne)?);
+                        plan.dim_flt_null_exprs = u2p(lappend((plan.dim_flt_null_exprs) as usize as u64, ne)?);
                     }
                 }
                 if (0..32).contains(&d) {
@@ -238,10 +220,8 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                 let (_, is_new, fc) = encode_dim_join_filter(&rk, &rs, k as i32, slot, d);
                 if is_new {
                     let pair = lappend_int(lappend_int(ptr::null_mut(), k as c_int)?, slot)?;
-                    plan.spec.join_filter_refs = u2p(lappend(
-                        (plan.spec.join_filter_refs) as usize as u64,
-                        (pair) as usize as u64,
-                    )?);
+                    plan.spec.join_filter_refs =
+                        u2p(lappend((plan.spec.join_filter_refs) as usize as u64, (pair) as usize as u64)?);
                 }
                 *fc_slot = fc;
                 ok = true;
@@ -257,15 +237,7 @@ pub unsafe fn sift_agg_scope_add_dim_out_exprs(
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
-    unsafe {
-        crate::plan::scope::pg_leaf::walk_plan_outs(
-            p,
-            out,
-            extra,
-            |plan| plan.ndim_rels,
-            pext_walk_dim_outs,
-        )
-    }
+    unsafe { crate::plan::scope::pg_leaf::walk_plan_outs(p, out, extra, |plan| plan.ndim_rels, pext_walk_dim_outs) }
 }
 pub unsafe fn sift_agg_scope_topk_collect_quals(p: *mut CScopePlan, dim_needed: *const bool) {
     unsafe {

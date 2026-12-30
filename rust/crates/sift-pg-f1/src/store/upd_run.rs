@@ -1,24 +1,19 @@
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCallback, StoreGate, StoreLock};
 use crate::store::ops::prelude::*;
 use crate::store::ops::{
-    CSiftDirChange, CSiftDirParts, SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ,
-    SIFT_COL_FORMAT_WBUFKEY, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED, SIFT_DIR_CHAINED_USED,
-    SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS,
-    SIFT_FORMAT_MINOR_WBUFKEY, SIFT_META_BASE_SIZE, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_HWM,
-    SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, dir_is_chained,
-    dir_ptr, dir_used, meta_extended, meta_ptr, try_inval_mapping, try_lock_dir, try_lock_meta,
+    CSiftDirChange, CSiftDirParts, SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_WBUFKEY,
+    SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED, SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE,
+    SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY, SIFT_META_BASE_SIZE,
+    SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_HWM, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE,
+    SIFT_SEG_VERS, dir_is_chained, dir_ptr, dir_used, meta_extended, meta_ptr, try_inval_mapping, try_lock_dir,
+    try_lock_meta,
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
     let u32_at = |o: usize| u32::from_ne_bytes(m[o..o + 4].try_into().unwrap_or([0; 4]));
     let u64_at = |o: usize| u64::from_ne_bytes(m[o..o + 8].try_into().unwrap_or([0; 8]));
-    (
-        u32_at(0),
-        u32_at(SIFT_META_OFF_FL_HEAD),
-        u32_at(SIFT_META_OFF_HWM),
-        u64_at(SIFT_META_OFF_NEXT_GEN),
-    )
+    (u32_at(0), u32_at(SIFT_META_OFF_FL_HEAD), u32_at(SIFT_META_OFF_HWM), u64_at(SIFT_META_OFF_NEXT_GEN))
 }
 pub(crate) fn try_store_update(
     index: *mut sift_abi::HostRel,
@@ -61,13 +56,8 @@ pub(crate) fn try_store_update(
         if (pending || (db_chained && !chg.immediate && !sp_excl)) && safexid == 0 {
             safexid = crate::store::host::ReadNextFullTransactionId();
         }
-        let mut plan = CFreePlan {
-            ext: ptr::null_mut(),
-            n: 0,
-            flbuf: INVALID_BUFFER,
-            newhead: INVALID_BLOCK_NUMBER,
-            _pad: 0,
-        };
+        let mut plan =
+            CFreePlan { ext: ptr::null_mut(), n: 0, flbuf: INVALID_BUFFER, newhead: INVALID_BLOCK_NUMBER, _pad: 0 };
         if !publish && chg.nrelease > 0 {
             sift_rs_f1_prepare_free(
                 index,
@@ -80,35 +70,17 @@ pub(crate) fn try_store_update(
         let mut fl_guard = LockedBuf::new(plan.flbuf, ptr::null_mut());
         let mut xs = try_xlog_start(index)?;
         let mp = try_xlog_register(&mut xs, mb, 0)?;
-        let dp = if publish {
-            try_xlog_register(&mut xs, db, 0)?
-        } else {
-            ptr::null_mut()
-        };
-        let mut fp = if plan.flbuf != INVALID_BUFFER {
-            try_xlog_register(&mut xs, plan.flbuf, 0)?
-        } else {
-            ptr::null_mut()
-        };
-        let xp = if chg.extra != INVALID_BUFFER {
-            try_xlog_register(&mut xs, chg.extra, 0)?
-        } else {
-            ptr::null_mut()
-        };
+        let dp = if publish { try_xlog_register(&mut xs, db, 0)? } else { ptr::null_mut() };
+        let mut fp =
+            if plan.flbuf != INVALID_BUFFER { try_xlog_register(&mut xs, plan.flbuf, 0)? } else { ptr::null_mut() };
+        let xp = if chg.extra != INVALID_BUFFER { try_xlog_register(&mut xs, chg.extra, 0)? } else { ptr::null_mut() };
         let mb_used = buf_page_info(mb).used as usize;
         if mb_used < SIFT_META_SIZE {
-            sift_pg_base::zero::zero_slice(
-                meta_ptr(mp).add(SIFT_META_BASE_SIZE),
-                SIFT_META_SIZE - SIFT_META_BASE_SIZE,
-            );
+            sift_pg_base::zero::zero_slice(meta_ptr(mp).add(SIFT_META_BASE_SIZE), SIFT_META_SIZE - SIFT_META_BASE_SIZE);
         }
         let before = *(meta_ptr(mp).cast::<[u8; SIFT_META_SIZE]>());
         let (b_magic, b_fl, b_hwm, b_ng) = meta_check_fields(&before);
-        let mut parts = CSiftDirParts {
-            entries: ptr::null_mut(),
-            n: 0,
-            _pad: 0,
-        };
+        let mut parts = CSiftDirParts { entries: ptr::null_mut(), n: 0, _pad: 0 };
         let mut edir: *mut u8 = ptr::null_mut();
         let mut eold: *mut CSiftSegEntry = ptr::null_mut();
         let mut echain = CSiftDirChain::default();
@@ -135,14 +107,7 @@ pub(crate) fn try_store_update(
             let (enold, oldp) = if echained {
                 let root = ptr::read_unaligned(dpage.add(8).cast::<u32>());
                 let (mut op, mut n) = (ptr::null_mut(), 0i32);
-                if let Err(e) = sift_rs_f1_dirchain_load(
-                    index,
-                    root,
-                    u64::from(d_ver),
-                    &mut op,
-                    &mut echain,
-                    &mut n,
-                ) {
+                if let Err(e) = sift_rs_f1_dirchain_load(index, root, u64::from(d_ver), &mut op, &mut echain, &mut n) {
                     let _ = try_xlog_abort(&mut xs);
                     return Err(e);
                 }
@@ -153,12 +118,7 @@ pub(crate) fn try_store_update(
             };
             let ecap = enold + chg.nadd;
             let alloc_res = (|| -> Result<(*mut u8, *mut CSiftSegEntry), SiftError> {
-                let p1 = crate::common::pg_alloc_aligned(
-                    ptr::null_mut(),
-                    dir_used(ecap.max(0) as usize),
-                    8,
-                    false,
-                )?;
+                let p1 = crate::common::pg_alloc_aligned(ptr::null_mut(), dir_used(ecap.max(0) as usize), 8, false)?;
                 let p2 = crate::common::pg_alloc_aligned(
                     ptr::null_mut(),
                     enold.max(1) as usize * size_of::<CSiftSegEntry>(),
@@ -183,19 +143,11 @@ pub(crate) fn try_store_update(
             ptr::write_unaligned(edir.add(4).cast::<u16>(), enold as u16);
             ptr::write_unaligned(edir.add(6).cast::<u16>(), 0u16);
             if enold > 0 {
-                sift_pg_base::guard::copy_opt(
-                    oldp,
-                    edir.add(8).cast::<CSiftSegEntry>(),
-                    enold.max(0) as usize,
-                );
+                sift_pg_base::guard::copy_opt(oldp, edir.add(8).cast::<CSiftSegEntry>(), enold.max(0) as usize);
                 sift_pg_base::guard::copy_opt(oldp, eold, enold.max(0) as usize);
             }
             if echained {
-                sift_dirpart_open(
-                    ptr::from_mut(&mut parts).cast(),
-                    ptr::from_ref(&echain).cast(),
-                    eold.cast(),
-                );
+                sift_dirpart_open(ptr::from_mut(&mut parts).cast(), ptr::from_ref(&echain).cast(), eold.cast());
                 sift_host_free(oldp);
             }
             if chg.fn_cb.is_some()
@@ -248,9 +200,8 @@ pub(crate) fn try_store_update(
             } else {
                 0
             };
-            let max_fmt = SIFT_FORMAT_MINOR
-                .max(SIFT_COL_FORMAT_MAX_READ as u16)
-                .max(SIFT_COL_FORMAT_WIDE_ROWS as u16) as u8;
+            let max_fmt =
+                SIFT_FORMAT_MINOR.max(SIFT_COL_FORMAT_MAX_READ as u16).max(SIFT_COL_FORMAT_WIDE_ROWS as u16) as u8;
             let a_meta = &*(meta_ptr(mp).cast::<[u8; SIFT_META_SIZE]>());
             let (a_magic, a_fl, a_hwm, a_ng) = meta_check_fields(a_meta);
             let abort_pub = |dparts: *mut CSiftDirPart,
@@ -287,12 +238,8 @@ pub(crate) fn try_store_update(
                 + echain.ninner as usize
                 + 2
                 + edir_nsegs.max(0) as usize;
-            erel = match crate::common::pg_alloc_aligned(
-                ptr::null_mut(),
-                rel_cap * size_of::<CSiftExtent>(),
-                8,
-                false,
-            ) {
+            erel = match crate::common::pg_alloc_aligned(ptr::null_mut(), rel_cap * size_of::<CSiftExtent>(), 8, false)
+            {
                 Ok(p) => p.cast(),
                 Err(e) => {
                     abort_pub(dparts, &mut xs, &mut parts, edir, eold, erel, &echain);
@@ -316,11 +263,7 @@ pub(crate) fn try_store_update(
                 page_set_used(dp, dir_used(edir_nsegs as usize) as u32);
             } else {
                 let mut root = INVALID_BLOCK_NUMBER;
-                let below = if chg.chain_below != 0 {
-                    chg.chain_below
-                } else {
-                    INVALID_BLOCK_NUMBER
-                };
+                let below = if chg.chain_below != 0 { chg.chain_below } else { INVALID_BLOCK_NUMBER };
                 if let Err(e) = sift_rs_f1_dirchain_write(
                     index,
                     mb,
@@ -365,24 +308,15 @@ pub(crate) fn try_store_update(
             }
             ptr::write_unaligned(dpage.cast::<u32>(), ver as u32);
             if enrel > 0
-                && let Err(e) = sift_rs_f1_prepare_free(
-                    index,
-                    mb,
-                    opt_slice(erel, enrel.max(0) as usize),
-                    safexid,
-                    &mut plan,
-                )
+                && let Err(e) =
+                    sift_rs_f1_prepare_free(index, mb, opt_slice(erel, enrel.max(0) as usize), safexid, &mut plan)
             {
                 abort_pub(dparts, &mut xs, &mut parts, edir, eold, erel, &echain);
                 return Err(e);
             }
             fl_guard.buf = plan.flbuf;
             let live_m = meta_ptr(buf_page_info(mb).page);
-            sift_pg_base::guard::copy_opt(
-                live_m.add(SIFT_META_OFF_HWM),
-                meta_ptr(mp).add(SIFT_META_OFF_HWM),
-                4,
-            );
+            sift_pg_base::guard::copy_opt(live_m.add(SIFT_META_OFF_HWM), meta_ptr(mp).add(SIFT_META_OFF_HWM), 4);
             sift_pg_base::guard::copy_opt(
                 live_m.add(SIFT_META_OFF_FL_HEAD),
                 meta_ptr(mp).add(SIFT_META_OFF_FL_HEAD),
@@ -393,15 +327,7 @@ pub(crate) fn try_store_update(
                 fp = match try_xlog_register(&mut xs, plan.flbuf, 0) {
                     Ok(p) => p,
                     Err(e) => {
-                        abort_pub(
-                            ptr::null_mut(),
-                            &mut xs,
-                            &mut parts,
-                            edir,
-                            eold,
-                            erel,
-                            &echain,
-                        );
+                        abort_pub(ptr::null_mut(), &mut xs, &mut parts, edir, eold, erel, &echain);
                         return Err(e);
                     }
                 };
@@ -466,17 +392,10 @@ pub(crate) fn try_store_update(
         Ok(())
     }
 }
-pub(crate) fn try_dir_update(
-    index: *mut sift_abi::HostRel,
-    chg: &CSiftDirChange,
-) -> Result<(), SiftError> {
+pub(crate) fn try_dir_update(index: *mut sift_abi::HostRel, chg: &CSiftDirChange) -> Result<(), SiftError> {
     try_store_update(index, chg, true, ptr::null_mut())
 }
-pub fn dir_update_rs(
-    index: *mut sift_abi::HostRel,
-    chg: &CSiftDirChange,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub fn dir_update_rs(index: *mut sift_abi::HostRel, chg: &CSiftDirChange, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || try_dir_update(index, chg)) }
 }
 /* ---- Freelist walk, stats, below, profile (`f1_pg.c` section 4) ---- */

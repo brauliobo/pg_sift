@@ -105,11 +105,7 @@ fn em_day_presence_memo_parity_invalidation_and_bounds() {
     assert_eq!(total_probes, 200 * 120);
     assert!(memo.len() <= 400);
     let hit_rate = (memo.hits() as f64) / (total_probes as f64);
-    assert!(
-        hit_rate > 0.98,
-        "expected >98% hit rate on 60x fanout, got {:.4}",
-        hit_rate
-    );
+    assert!(hit_rate > 0.98, "expected >98% hit rate on 60x fanout, got {:.4}", hit_rate);
 
     // Every single field of EmDayPresenceScope must invalidate the memo.
     let mut mutated_scopes = Vec::new();
@@ -157,27 +153,16 @@ fn em_day_presence_memo_parity_invalidation_and_bounds() {
         memo.ensure_scope(scope);
         memo.insert(table[0].ent_id, table[0].val);
         assert!(memo.get(table[0].ent_id).is_some());
-        assert!(
-            !memo.ensure_scope(next_scope),
-            "mutating {name} must reset scope"
-        );
+        assert!(!memo.ensure_scope(next_scope), "mutating {name} must reset scope");
         assert_eq!(memo.len(), 0, "mutating {name} must clear len");
-        assert!(
-            memo.get(table[0].ent_id).is_none(),
-            "mutating {name} must invalidate cached entry"
-        );
+        assert!(memo.get(table[0].ent_id).is_none(), "mutating {name} must invalidate cached entry");
     }
 
     // Bounded capacity check: inserting > MAX_ENTRIES caps at MAX_ENTRIES without error.
     memo.ensure_scope(scope);
     let cap = EmDayPresenceMemo::MAX_ENTRIES;
     for i in 0..(cap + 1_500) {
-        let v = EmDayPresenceVal {
-            any_row: (i & 1) == 0,
-            unknown: false,
-            present: [i as u64, 0],
-            skip: [0, 0],
-        };
+        let v = EmDayPresenceVal { any_row: (i & 1) == 0, unknown: false, present: [i as u64, 0], skip: [0, 0] };
         let stored = memo.insert(i as i64, v);
         assert_eq!(stored, i < cap);
     }
@@ -352,27 +337,14 @@ fn run_merge_heap_parity_with_linear_scan() {
     assert_eq!(merge_runs_linear(&empty), merge_runs_heap(&empty));
 
     // Edge case 2: single run with consecutive duplicate ords.
-    let single = vec![vec![
-        Rec { ord: 1, val: 10 },
-        Rec { ord: 1, val: 11 },
-        Rec { ord: 5, val: 50 },
-    ]];
+    let single = vec![vec![Rec { ord: 1, val: 10 }, Rec { ord: 1, val: 11 }, Rec { ord: 5, val: 50 }]];
     assert_eq!(merge_runs_linear(&single), merge_runs_heap(&single));
 
     // Edge case 3: multi-run with both cross-run ties and intra-run consecutive duplicates.
     let multi = vec![
-        vec![
-            Rec { ord: 2, val: 1 },
-            Rec { ord: 2, val: 2 },
-            Rec { ord: 7, val: 3 },
-        ],
+        vec![Rec { ord: 2, val: 1 }, Rec { ord: 2, val: 2 }, Rec { ord: 7, val: 3 }],
         vec![],
-        vec![
-            Rec { ord: 0, val: 4 },
-            Rec { ord: 2, val: 5 },
-            Rec { ord: 7, val: 6 },
-            Rec { ord: 7, val: 7 },
-        ],
+        vec![Rec { ord: 0, val: 4 }, Rec { ord: 2, val: 5 }, Rec { ord: 7, val: 6 }, Rec { ord: 7, val: 7 }],
         vec![Rec { ord: 2, val: 8 }, Rec { ord: 9, val: 9 }],
     ];
     assert_eq!(merge_runs_linear(&multi), merge_runs_heap(&multi));
@@ -385,19 +357,12 @@ fn run_merge_heap_parity_with_linear_scan() {
             let mut run = Vec::with_capacity(64);
             let mut ord = (rng.next_u64() % 5) as u32;
             for step in 0..64u64 {
-                run.push(Rec {
-                    ord,
-                    val: ((r as u64) << 16) | step,
-                });
+                run.push(Rec { ord, val: ((r as u64) << 16) | step });
                 ord = ord.saturating_add((rng.next_u64() % 4) as u32);
             }
             runs.push(run);
         }
-        assert_eq!(
-            merge_runs_linear(&runs),
-            merge_runs_heap(&runs),
-            "parity mismatch for nruns={nruns}"
-        );
+        assert_eq!(merge_runs_linear(&runs), merge_runs_heap(&runs), "parity mismatch for nruns={nruns}");
     }
 }
 
@@ -410,10 +375,7 @@ fn bench_run_merge_heap_vs_linear_64_runs() {
             let mut run = Vec::with_capacity(keys_per_run);
             let mut ord = (rng.next_u64() & step_mask) as u32;
             for k in 0..keys_per_run {
-                run.push(Rec {
-                    ord,
-                    val: ((r as u64) << 20) | (k as u64),
-                });
+                run.push(Rec { ord, val: ((r as u64) << 20) | (k as u64) });
                 ord += 1 + ((rng.next_u64() & step_mask) as u32);
             }
             runs.push(run);
@@ -507,10 +469,9 @@ fn bench_run_merge_heap_vs_linear_64_runs() {
     // R = 64 sorted runs x K = 10,000 keys (sparse wide-scope + dense overlap).
     let nruns = 64usize;
     let keys_per_run = 10_000usize;
-    for (label, step_mask, seed) in [
-        ("wide_sparse", 255u64, 0x55AA_33CC_77EE_1122),
-        ("mixed_overlap", 63u64, 0x1357_9BDF_2468_ACE0),
-    ] {
+    for (label, step_mask, seed) in
+        [("wide_sparse", 255u64, 0x55AA_33CC_77EE_1122), ("mixed_overlap", 63u64, 0x1357_9BDF_2468_ACE0)]
+    {
         let runs = make_runs(nruns, keys_per_run, step_mask, seed);
         let t0 = Instant::now();
         let res_linear = merge_checksum_linear(black_box(&runs));

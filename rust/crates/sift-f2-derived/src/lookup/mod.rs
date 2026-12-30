@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use sift_host::SiftError;
 
 use crate::rdep::{
-    RdepBuilder, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
-    SIFT_RDEP_DOMAIN_LOOKUP_MAP, align8, svarint_put, varint_put,
+    RdepBuilder, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP, align8,
+    svarint_put, varint_put,
 };
 
 // ---------------------------------------------------------------------------
@@ -65,11 +65,7 @@ pub const SIFT_LOOKUP_ROUTE_RDEP_BYTES_PER_PAYLOAD: u64 = 1024;
 #[inline]
 pub const fn lookup_route_record_cap(budget: u64) -> u64 {
     let scaled = budget / SIFT_LOOKUP_ROUTE_BYTES_PER_RECORD;
-    if scaled > SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP {
-        scaled
-    } else {
-        SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP
-    }
+    if scaled > SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP { scaled } else { SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP }
 }
 
 /// Computes the `RdepBuilder` byte budget for a `SEC_LOOKUP_ROUTE` leaf.
@@ -77,28 +73,12 @@ pub const fn lookup_route_record_cap(budget: u64) -> u64 {
 #[inline]
 pub const fn lookup_route_rdep_budget(budget: u64, n_leaf_payloads: usize) -> u64 {
     let half = budget / 2;
-    let base = if half > SIFT_LOOKUP_ROUTE_RDEP_MIN_BUDGET {
-        half
-    } else {
-        SIFT_LOOKUP_ROUTE_RDEP_MIN_BUDGET
-    };
+    let base = if half > SIFT_LOOKUP_ROUTE_RDEP_MIN_BUDGET { half } else { SIFT_LOOKUP_ROUTE_RDEP_MIN_BUDGET };
     let need = (n_leaf_payloads as u64).saturating_mul(SIFT_LOOKUP_ROUTE_RDEP_BYTES_PER_PAYLOAD);
-    let ceiling = if budget > SIFT_LOOKUP_ROUTE_RDEP_FLOOR_CAP {
-        budget
-    } else {
-        SIFT_LOOKUP_ROUTE_RDEP_FLOOR_CAP
-    };
+    let ceiling = if budget > SIFT_LOOKUP_ROUTE_RDEP_FLOOR_CAP { budget } else { SIFT_LOOKUP_ROUTE_RDEP_FLOOR_CAP };
     let capped_need = if need < ceiling { need } else { ceiling };
-    let chosen = if base > capped_need {
-        base
-    } else {
-        capped_need
-    };
-    if chosen < SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX {
-        chosen
-    } else {
-        SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX
-    }
+    let chosen = if base > capped_need { base } else { capped_need };
+    if chosen < SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX { chosen } else { SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX }
 }
 
 /// Decision for a single granule slot in `sift_merge_lookup_check_slot`.
@@ -149,9 +129,7 @@ pub const fn make_lookup_spec(lk_attr: i16, key0: i16, key1: i16) -> u64 {
 
 #[inline]
 pub(crate) const fn lookup_spec_valid(spec: u64) -> bool {
-    (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG
-        && ((spec >> 32) & 0xFFFF) != 0
-        && ((spec >> 16) & 0xFFFF) != 0
+    (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG && ((spec >> 32) & 0xFFFF) != 0 && ((spec >> 16) & 0xFFFF) != 0
 }
 
 /// 64-bit 2-hash Bloom bitmask matching `sift_lookup_bloom_mask()` in `deps.c`.
@@ -172,11 +150,7 @@ pub(crate) const fn lookup_bloom_mask(val: u64) -> u64 {
 #[inline]
 pub(crate) const fn ldep_fk_bit_width(fk_min: i64, fk_max: i64) -> u8 {
     let span = (fk_max as u64).wrapping_sub(fk_min as u64);
-    if span == 0 {
-        0
-    } else {
-        (64 - span.leading_zeros()) as u8
-    }
+    if span == 0 { 0 } else { (64 - span.leading_zeros()) as u8 }
 }
 
 #[inline]
@@ -353,25 +327,19 @@ impl LookupDepsWriter {
     }
 
     pub fn set_granule(&mut self, g: u32, input: GranuleDepsInput) -> Result<(), SiftError> {
-        let slot = self.granules.get_mut(g as usize).ok_or_else(|| {
-            SiftError::invalid(format!(
-                "granule {g} out of bounds (ngranules={})",
-                self.ngranules
-            ))
-        })?;
+        let slot = self
+            .granules
+            .get_mut(g as usize)
+            .ok_or_else(|| SiftError::invalid(format!("granule {g} out of bounds (ngranules={})", self.ngranules)))?;
         *slot = input;
         Ok(())
     }
 
     pub fn finish(&self) -> Result<Vec<u8>, SiftError> {
         if !lookup_spec_valid(self.spec) {
-            return Err(SiftError::invalid(format!(
-                "invalid LDEP spec 0x{:016x}",
-                self.spec
-            )));
+            return Err(SiftError::invalid(format!("invalid LDEP spec 0x{:016x}", self.spec)));
         }
-        let dir_end =
-            LookupDepsHdr::WIRE_SIZE + (self.ngranules as usize) * LookupDepsSlot::WIRE_SIZE;
+        let dir_end = LookupDepsHdr::WIRE_SIZE + (self.ngranules as usize) * LookupDepsSlot::WIRE_SIZE;
         let mut slots = vec![LookupDepsSlot::default(); self.ngranules as usize];
         let mut payload = Vec::<u8>::new();
         let mut pool_strings: Vec<Vec<u8>> = Vec::new();
@@ -383,10 +351,7 @@ impl LookupDepsWriter {
         for (g_idx, input) in self.granules.iter().enumerate() {
             let g = g_idx as u32;
             if input.bypass {
-                slots[g_idx] = LookupDepsSlot {
-                    flags: SIFT_LDEP_SLOT_BYPASS,
-                    ..LookupDepsSlot::default()
-                };
+                slots[g_idx] = LookupDepsSlot { flags: SIFT_LDEP_SLOT_BYPASS, ..LookupDepsSlot::default() };
                 continue;
             }
             all_bypass = false;
@@ -423,8 +388,7 @@ impl LookupDepsWriter {
                 let fixed_len = fks.len() * 8;
                 let bw = ldep_fk_bit_width(slot.fk_min, slot.fk_max);
                 let packed_len = ldep_packed_bytes(slot.nfks, bw);
-                if self.version >= SIFT_LOOKUP_DEPS_VERSION_V2 && bw <= 63 && packed_len < fixed_len
-                {
+                if self.version >= SIFT_LOOKUP_DEPS_VERSION_V2 && bw <= 63 && packed_len < fixed_len {
                     slot.fk_codec = SIFT_LDEP_CODEC_PACKED_OFF;
                     slot.fk_off = (dir_end + payload.len()) as u32;
                     payload.extend_from_slice(&encode_packed_fks(&fks));
@@ -472,12 +436,9 @@ impl LookupDepsWriter {
                         let delta = rec.fk.wrapping_sub(prev_fk);
                         prev_fk = rec.fk;
                         svarint_put(&mut payload, delta);
-                        for field in [
-                            rec.keys[0].as_ref(),
-                            rec.keys[1].as_ref(),
-                            rec.outs[0].as_ref(),
-                            rec.outs[1].as_ref(),
-                        ] {
+                        for field in
+                            [rec.keys[0].as_ref(), rec.keys[1].as_ref(), rec.outs[0].as_ref(), rec.outs[1].as_ref()]
+                        {
                             let code = match field {
                                 None => 0u64,
                                 Some(bytes) => {
@@ -551,22 +512,14 @@ impl LookupDepsWriter {
         }
 
         let data_bytes = payload.len() as u64;
-        let rdep_bytes = if self.embed_rdep {
-            rdep.finish(self.ngranules)?
-        } else {
-            None
-        };
+        let rdep_bytes = if self.embed_rdep { rdep.finish(self.ngranules)? } else { None };
         if rdep_bytes.is_some() {
             hdr_flags |= SIFT_LDEP_HDR_HAS_RDEP;
         }
 
-        let rdep_pad = if rdep_bytes.is_some() {
-            align8(dir_end + payload.len()) - (dir_end + payload.len())
-        } else {
-            0
-        };
-        let total_len =
-            dir_end + payload.len() + rdep_pad + rdep_bytes.as_ref().map_or(0, Vec::len);
+        let rdep_pad =
+            if rdep_bytes.is_some() { align8(dir_end + payload.len()) - (dir_end + payload.len()) } else { 0 };
+        let total_len = dir_end + payload.len() + rdep_pad + rdep_bytes.as_ref().map_or(0, Vec::len);
         let mut out = vec![0u8; total_len];
         let hdr = LookupDepsHdr {
             magic: SIFT_LOOKUP_DEPS_MAGIC,

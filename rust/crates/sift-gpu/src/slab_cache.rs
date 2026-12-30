@@ -1,9 +1,7 @@
 //! Pure-Rust Vulkan VRAM slab cache index, intrusive per-slab LRU lists,
 //! open-addressed hash table with backward-shift deletion, and table sizing.
 
-use crate::vk_consts::{
-    SIFT_VK_CACHE_MIN, SIFT_VK_VRAM_FIXED, SLAB_BYTES, SLAB_WORDS, VK_ENT_NONE,
-};
+use crate::vk_consts::{SIFT_VK_CACHE_MIN, SIFT_VK_VRAM_FIXED, SLAB_BYTES, SLAB_WORDS, VK_ENT_NONE};
 use crate::vk_types::SiftVkKey;
 
 pub const ENT_PER_SLAB: u64 = 1024;
@@ -22,15 +20,7 @@ pub struct Slab {
 
 impl Default for Slab {
     fn default() -> Self {
-        Self {
-            used: 0,
-            ent_head: VK_ENT_NONE,
-            ent_count: 0,
-            stamp: 0,
-            pin: 0,
-            slab_gen: 0,
-            held: false,
-        }
+        Self { used: 0, ent_head: VK_ENT_NONE, ent_count: 0, stamp: 0, pin: 0, slab_gen: 0, held: false }
     }
 }
 
@@ -55,10 +45,7 @@ pub fn vk_key_hash(k: &SiftVkKey) -> u64 {
     ];
     let mut h = 0x9E37_79B9_7F4A_7C15u64;
     for w in words {
-        h ^= w
-            .wrapping_add(0x9E37_79B9_7F4A_7C15)
-            .wrapping_add(h << 6)
-            .wrapping_add(h >> 2);
+        h ^= w.wrapping_add(0x9E37_79B9_7F4A_7C15).wrapping_add(h << 6).wrapping_add(h >> 2);
         h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
         h ^= h >> 33;
     }
@@ -67,11 +54,7 @@ pub fn vk_key_hash(k: &SiftVkKey) -> u64 {
 
 pub fn cache_slabs_for_budget(max_storage_buffer_range: u32, envelope: u64, bytes: u64) -> u32 {
     let limit = u64::from(max_storage_buffer_range).min((4u64 << 30) - SLAB_BYTES);
-    let room = if envelope > SIFT_VK_VRAM_FIXED {
-        envelope - SIFT_VK_VRAM_FIXED
-    } else {
-        SIFT_VK_CACHE_MIN
-    };
+    let room = if envelope > SIFT_VK_VRAM_FIXED { envelope - SIFT_VK_VRAM_FIXED } else { SIFT_VK_CACHE_MIN };
     (bytes.min(limit).min(room) / SLAB_BYTES) as u32
 }
 
@@ -164,13 +147,7 @@ pub fn cache_delete_slot(slab: &mut [Slab], ent: &mut [Ent], used: &mut u32, mut
     ent[hole as usize].used = 0;
 }
 
-pub fn slab_evict(
-    slab: &mut [Slab],
-    ent: &mut [Ent],
-    used: &mut u32,
-    evict_gen: &mut u64,
-    si: usize,
-) {
+pub fn slab_evict(slab: &mut [Slab], ent: &mut [Ent], used: &mut u32, evict_gen: &mut u64, si: usize) {
     while slab[si].ent_head != VK_ENT_NONE {
         let head = slab[si].ent_head;
         cache_delete_slot(slab, ent, used, head);

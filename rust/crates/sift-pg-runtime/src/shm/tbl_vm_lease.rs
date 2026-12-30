@@ -1,8 +1,7 @@
 use crate::crt::dispatch::sift_xact_touch;
 use crate::shm::tid::{
-    SIFT_SHM_TID_LEASES, sift_shm_tid_lease_acquire, sift_shm_tid_lease_idle,
-    sift_shm_tid_lease_release, sift_shm_tid_lease_set, sift_shm_tid_lease_wake,
-    sift_shm_tid_unleased,
+    SIFT_SHM_TID_LEASES, sift_shm_tid_lease_acquire, sift_shm_tid_lease_idle, sift_shm_tid_lease_release,
+    sift_shm_tid_lease_set, sift_shm_tid_lease_wake, sift_shm_tid_unleased,
 };
 use crate::table::common::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE, tbl_pg_void};
 use core::cell::RefCell;
@@ -19,11 +18,7 @@ struct LeaseLocKey {
 }
 impl From<RelFileLocator> for LeaseLocKey {
     fn from(l: RelFileLocator) -> Self {
-        Self {
-            spc_oid: l.spc_oid,
-            db_oid: l.db_oid,
-            rel_number: l.rel_number,
-        }
+        Self { spc_oid: l.spc_oid, db_oid: l.db_oid, rel_number: l.rel_number }
     }
 }
 struct VmLease {
@@ -57,11 +52,7 @@ impl VmLeaseState {
             idle_count: 0,
             xact_epoch: 1,
             woken_epoch: 0,
-            woken: LeaseLocKey {
-                spc_oid: 0,
-                db_oid: 0,
-                rel_number: 0,
-            },
+            woken: LeaseLocKey { spc_oid: 0, db_oid: 0, rel_number: 0 },
         }
     }
     fn remove_deque(q: &mut VecDeque<LeaseLocKey>, k: LeaseLocKey) {
@@ -104,12 +95,10 @@ sift_pg_base::pg_backend_local! {
 use crate::table::leaf::vm::{
     vml_cx_drop as sift_pg_vml_cx_drop, vml_ensure_hooks_try as sift_pg_vml_ensure_hooks_try,
     vml_inval_hits as sift_pg_vml_inval_hits, vml_is_active as sift_pg_vml_is_active,
-    vml_is_temp_or_recovery as sift_pg_vml_is_temp_or_recovery,
-    vml_meta_counts_try as sift_pg_vml_meta_counts_try,
+    vml_is_temp_or_recovery as sift_pg_vml_is_temp_or_recovery, vml_meta_counts_try as sift_pg_vml_meta_counts_try,
     vml_rel_gone_try as sift_pg_vml_rel_gone_try, vml_rel_info as sift_pg_vml_rel_info,
     vml_reset_run as sift_pg_vml_reset_run, vml_run_left as sift_pg_vml_run_left,
-    vml_store_clear_pool as sift_pg_vml_store_clear_pool,
-    vml_store_next_vblock as sift_pg_vml_store_next_vblock,
+    vml_store_clear_pool as sift_pg_vml_store_clear_pool, vml_store_next_vblock as sift_pg_vml_store_next_vblock,
 };
 #[inline]
 fn sync_idle() {
@@ -127,11 +116,8 @@ fn release_shm(l: &VmLease) {
 fn drain_lease_queue(use_idle: bool) -> Vec<VmLease> {
     VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
-        let keys: Vec<LeaseLocKey> = if use_idle {
-            st.idle_queue.iter().copied().collect()
-        } else {
-            st.lru.iter().copied().collect()
-        };
+        let keys: Vec<LeaseLocKey> =
+            if use_idle { st.idle_queue.iter().copied().collect() } else { st.lru.iter().copied().collect() };
         keys.into_iter().filter_map(|k| st.drop_entry(k)).collect()
     })
 }
@@ -177,11 +163,7 @@ pub fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
         let active_list: Vec<(LeaseLocKey, u32, RelFileLocator, i32)> = VM_LEASES.with(|cell| {
             let mut st = cell.borrow_mut();
             st.xact_epoch += 1;
-            st.map
-                .iter()
-                .filter(|(_, l)| !l.idle)
-                .map(|(&k, l)| (k, l.relid, l.loc, l.slot))
-                .collect()
+            st.map.iter().filter(|(_, l)| !l.idle).map(|(&k, l)| (k, l.relid, l.loc, l.slot)).collect()
         });
         for (k, relid, loc, slot) in active_list {
             if slot < 0 {
@@ -245,10 +227,7 @@ pub fn sift_tbl_vm_lease_evict_cb() {
         sync_idle();
     }
 }
-pub unsafe fn sift_tbl_vm_lease_wake(
-    rel: *mut sift_abi::HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-) {
+pub unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store) {
     unsafe {
         let mut loc = RelFileLocator::default();
         let (mut relid, mut relhash) = (0u32, 0u32);
@@ -320,9 +299,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
                     sift_pg_vml_rel_gone_try(s_relid, s_loc.rel_number, output, eb)
                 })?;
                 if gone {
-                    if let Some(l) =
-                        VM_LEASES.with(|c| c.borrow_mut().drop_entry(LeaseLocKey::from(s_loc)))
-                    {
+                    if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(LeaseLocKey::from(s_loc))) {
                         release_shm(&l);
                     }
                 }
@@ -337,10 +314,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
                     return (true, None);
                 }
                 let ev = if st.map.len() >= SIFT_SHM_TID_LEASES {
-                    st.idle_queue
-                        .front()
-                        .copied()
-                        .and_then(|ik| st.drop_entry(ik))
+                    st.idle_queue.front().copied().and_then(|ik| st.drop_entry(ik))
                 } else {
                     None
                 };
@@ -353,26 +327,12 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
                 }
                 let mut seq = 0u64;
                 let slot = sift_shm_tid_lease_acquire(&loc, &mut seq);
-                let counted = if slot < 0 {
-                    sift_shm_tid_unleased(&loc, 1)
-                } else {
-                    false
-                };
+                let counted = if slot < 0 { sift_shm_tid_unleased(&loc, 1) } else { false };
                 VM_LEASES.with(|cell| {
                     let mut st = cell.borrow_mut();
                     st.map.insert(
                         k,
-                        VmLease {
-                            loc,
-                            relid,
-                            relhash,
-                            slot,
-                            seq,
-                            idle: false,
-                            counted,
-                            stale: false,
-                            lo: u64::MAX,
-                        },
+                        VmLease { loc, relid, relhash, slot, seq, idle: false, counted, stale: false, lo: u64::MAX },
                     );
                     st.lru.push_back(k);
                 });

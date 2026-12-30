@@ -7,8 +7,8 @@ const _: () = assert!(size_of::<CSiftExtent>() == 8);
 const _: () = assert!(size_of::<CRelFileLocator>() == 12);
 pub use crate::dml::store_ks::{CSiftChainRef, CSiftFreeExtent};
 const _: () = assert!(size_of::<CSiftFreeExtent>() == 16);
-pub use sift_pg_base::abi::engine::CSiftSegEntry;
 pub use sift_f1_store::store_abi_types::{CSiftF1MetaPage, CSiftF1MetaReads, CSiftF1MetaStamp};
+pub use sift_pg_base::abi::engine::CSiftSegEntry;
 /// Fixed header of `SiftDirectoryData` (`include/core/f1/page.h`, 8 bytes; flexible `segs[]` follows).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

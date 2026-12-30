@@ -3,26 +3,24 @@ use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JVIRT_VATT, SIFT_COL_A
 pub(crate) use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
 use crate::scan::fill::member::{member_end_impl, member_new_impl};
 use crate::scan::fill::pg_scan::{
-    get_typlenbyval_pg, pg_mcxt_create_exact, scan_open_bq, sift_f2agg_mcxt_create,
-    sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta,
+    get_typlenbyval_pg, pg_mcxt_create_exact, scan_open_bq, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
+    sift_pg_scan_rel_meta,
 };
 use crate::scan::fill::scan::filter::filter_proof_setup_impl;
 use crate::scan::fill::scan::pipe_setup::{planned_col_slots, setup_derived, setup_pipe};
 use crate::scan::fill::{
-    AGG_DCAP_GROUP, CAggBin, CAggCol, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_VEC_ALIGN, SIFT_VEC_PAD,
-    cols_setup_impl, spec_fvec,
+    AGG_DCAP_GROUP, CAggBin, CAggCol, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_VEC_ALIGN, SIFT_VEC_PAD, cols_setup_impl,
+    spec_fvec,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_DATUM, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
-    SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
+    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_DATUM, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING,
+    SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
 };
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLS_F8, SIFT_COLT_VARLENA};
-use sift_abi::pg::{
-    BPCHAROID, BYTEAOID, INT8OID, JSONBOID, NAMEOID, NUMERICOID, TEXTOID, VARCHAROID,
-};
+use sift_abi::pg::{BPCHAROID, BYTEAOID, INT8OID, JSONBOID, NAMEOID, NUMERICOID, TEXTOID, VARCHAROID};
 use sift_f2_agg::scan::fill_engine::{SAGG_STAGE_ARG, SAGG_STAGE_JOIN};
 use sift_f2_agg::scan::plan::{AGG_DCAP_BLOCK, AGG_DCAP_FILTER, leaf_json_tag, vec_dict_cap};
 use sift_host::SiftError;
@@ -61,17 +59,11 @@ pub(crate) static NO_VEC: SyncVec = SyncVec(CSiftVec {
     typbyval: false,
 });
 #[inline]
-pub(crate) unsafe fn sift_agg_xdim_key_col(
-    xd: *const sift_abi::handles::SiftAggXDim,
-    k: c_int,
-) -> CSiftAggCol {
+pub(crate) unsafe fn sift_agg_xdim_key_col(xd: *const sift_abi::handles::SiftAggXDim, k: c_int) -> CSiftAggCol {
     unsafe { sift_pg_agg_plan::ile::host_spec::sift_agg_xdim_key_col(xd.cast(), k) }
 }
 #[inline]
-pub(crate) unsafe fn sift_agg_derive_vec_type(
-    spec: *const CSiftAggSpec,
-    d: *const CSiftAggDerive,
-) -> u32 {
+pub(crate) unsafe fn sift_agg_derive_vec_type(spec: *const CSiftAggSpec, d: *const CSiftAggDerive) -> u32 {
     unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_derive_vec_type(spec.cast(), d.cast()) }
 }
 #[inline]
@@ -85,11 +77,7 @@ unsafe fn sift_agg_vec_of_gen(spec: *const CSiftAggSpec, v: c_int) -> bool {
 }
 #[inline]
 pub(crate) const fn agg_col_class(c: &CSiftAggCol) -> u32 {
-    if c.scale == SIFT_AGG_SCALE_DATUM || c.typid == JSONBOID {
-        SAGG_C_DATUM
-    } else {
-        agg_class_of_oid(c.typid)
-    }
+    if c.scale == SIFT_AGG_SCALE_DATUM || c.typid == JSONBOID { SAGG_C_DATUM } else { agg_class_of_oid(c.typid) }
 }
 #[inline]
 pub(crate) const fn f2_type_bare_bytes(typid: u32) -> bool {
@@ -97,14 +85,9 @@ pub(crate) const fn f2_type_bare_bytes(typid: u32) -> bool {
 }
 #[inline]
 pub(crate) const fn col_def_value_lanes(d: &SiftColDef) -> c_int {
-    let arrlen_head = d.col_type == SIFT_COLT_VARLENA
-        && d.lanes == SIFT_COL_ARRLEN_LANES
-        && (d.flags & SIFT_COLD_SHAPE) == 0;
-    if arrlen_head || (d.flags & SIFT_COLD_SHAPE) != 0 || d.lanes < 2 {
-        1
-    } else {
-        d.lanes as c_int
-    }
+    let arrlen_head =
+        d.col_type == SIFT_COLT_VARLENA && d.lanes == SIFT_COL_ARRLEN_LANES && (d.flags & SIFT_COLD_SHAPE) == 0;
+    if arrlen_head || (d.flags & SIFT_COLD_SHAPE) != 0 || d.lanes < 2 { 1 } else { d.lanes as c_int }
 }
 #[inline]
 const fn reads_fact(c: &CSiftAggCol) -> bool {
@@ -116,9 +99,7 @@ pub(crate) fn spec_nvec(spec: &CSiftAggSpec) -> usize {
 }
 #[inline]
 pub(crate) fn spec_distinct(spec: &CSiftAggSpec) -> bool {
-    unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
-        .iter()
-        .any(|a| a.kind == SAGG_COUNT_DISTINCT)
+    unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }.iter().any(|a| a.kind == SAGG_COUNT_DISTINCT)
 }
 #[inline]
 pub(crate) fn vec_takes_nan(spec: &CSiftAggSpec, v: c_int) -> bool {
@@ -153,9 +134,7 @@ unsafe fn sourceless(s: &CAggScan, c: &CSiftAggCol) -> Result<bool, SiftError> {
         pg_try(|eb| {
             leaf::preaggregate::agg_pgexpr_sourceless(
                 crate::common::host_arg(s.spec),
-                ptr::from_ref(&spec.derive[(c.derive - 1) as usize])
-                    .cast_mut()
-                    .cast(),
+                ptr::from_ref(&spec.derive[(c.derive - 1) as usize]).cast_mut().cast(),
                 &mut matched,
                 eb,
             )
@@ -193,16 +172,12 @@ unsafe fn col_init(
             return Err(SiftError::invariant("sift agg scan column slot overflow"));
         }
         let jbase = if c.jtype {
-            opt_slice(sr.defs, (leaf as usize) + 1)
-                .last()
-                .map_or(0, |d| leaf_json_tag(d.col_type))
+            opt_slice(sr.defs, (leaf as usize) + 1).last().map_or(0, |d| leaf_json_tag(d.col_type))
         } else {
             0
         };
         let is_tbl = sr.is_table && c.jleaf == 0;
-        let Some(n) =
-            opt_slice_mut(sr.cols, sr.cols_cap.max(0) as usize).get_mut(sr.ncols as usize)
-        else {
+        let Some(n) = opt_slice_mut(sr.cols, sr.cols_cap.max(0) as usize).get_mut(sr.ncols as usize) else {
             return Err(SiftError::invariant("sift agg scan column slot overflow"));
         };
         *n = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -228,20 +203,11 @@ unsafe fn col_init(
 }
 unsafe fn lane_cols(sr: &mut CAggScan, head: c_int, headerless: bool) -> Result<(), SiftError> {
     unsafe {
-        let lanes = if sr.is_table {
-            1
-        } else {
-            opt_slice(sr.defs, (head as usize) + 1)
-                .last()
-                .map_or(1, col_def_value_lanes)
-        };
+        let lanes =
+            if sr.is_table { 1 } else { opt_slice(sr.defs, (head as usize) + 1).last().map_or(1, col_def_value_lanes) };
         for k in 1..lanes {
             let prev_attno = sr.columns().last().map_or(0, |c| c.attno);
-            let lc = CSiftAggCol {
-                attno: prev_attno,
-                typid: INT8OID,
-                ..Default::default()
-            };
+            let lc = CSiftAggCol { attno: prev_attno, typid: INT8OID, ..Default::default() };
             col_init(sr, head + k, &lc, false, AGG_DCAP_BLOCK, false, headerless)?;
             if let Some(last) = opt_slice_mut(sr.cols, sr.ncols.max(0) as usize).last_mut() {
                 last.lane = true;
@@ -250,12 +216,7 @@ unsafe fn lane_cols(sr: &mut CAggScan, head: c_int, headerless: bool) -> Result<
         Ok(())
     }
 }
-unsafe fn member_cols(
-    sr: &mut CAggScan,
-    col_idx: usize,
-    c: &CSiftAggCol,
-    headerless: bool,
-) -> Result<(), SiftError> {
+unsafe fn member_cols(sr: &mut CAggScan, col_idx: usize, c: &CSiftAggCol, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let m_ptr = member_new_impl(sr, c)?;
         let Some(m) = m_ptr.as_ref() else {
@@ -264,9 +225,7 @@ unsafe fn member_cols(
         if let Some(n) = opt_slice_mut(sr.cols, sr.ncols.max(0) as usize).get_mut(col_idx) {
             n.member = m_ptr;
         }
-        let is_f8 = opt_slice(sr.defs, c.jleaf as usize)
-            .last()
-            .is_some_and(|d| d.store == SIFT_COLS_F8);
+        let is_f8 = opt_slice(sr.defs, c.jleaf as usize).last().is_some_and(|d| d.store == SIFT_COLS_F8);
         sr.members |= m.group >= 0 || (c.typid != sift_abi::pg::FLOAT8OID && is_f8);
         if m.group < 0 || m.length {
             return Ok(());
@@ -304,11 +263,7 @@ unsafe fn init_member_lane_col(
     headerless: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let col = CSiftAggCol {
-            attno,
-            typid,
-            ..Default::default()
-        };
+        let col = CSiftAggCol { attno, typid, ..Default::default() };
         col_init(sr, leaf, &col, false, AGG_DCAP_BLOCK, false, headerless)?;
         if let Some(last) = opt_slice_mut(sr.cols, sr.ncols.max(0) as usize).last_mut() {
             last.lane = true;
@@ -353,10 +308,7 @@ pub(crate) unsafe fn col_for(
         } else if c.jleaf > 0 {
             c.jleaf - 1
         } else {
-            opt_slice(first, (c.attno as usize) + 1)
-                .last()
-                .copied()
-                .unwrap_or(0)
+            opt_slice(first, (c.attno as usize) + 1).last().copied().unwrap_or(0)
         };
         let cls = agg_col_class(&c);
         for ci in opt_slice_mut(sr.cols, sr.ncols.max(0) as usize) {
@@ -431,11 +383,7 @@ unsafe fn input_col_cb(arg: *mut BqColsCtx, c: &CSiftAggInCol, takes_nan: bool) 
         if b.err.is_some() {
             return ptr::null();
         }
-        let dcap = if (&*(&*b.s).spec).ext.is_null() {
-            AGG_DCAP_FILTER
-        } else {
-            AGG_DCAP_BLOCK
-        };
+        let dcap = if (&*(&*b.s).spec).ext.is_null() { AGG_DCAP_FILTER } else { AGG_DCAP_BLOCK };
         let sc = CSiftAggCol {
             attno: c_int::from(c.attno),
             typid: c.typid,
@@ -464,11 +412,7 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
 unsafe extern "C" fn pg_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
     unsafe { input_col_cb(arg.cast(), &*(c), true) }
 }
-unsafe fn setup_spec(
-    s: *mut CAggScan,
-    first: *const c_int,
-    headerless: bool,
-) -> Result<(), SiftError> {
+unsafe fn setup_spec(s: *mut CAggScan, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let (spec_ptr, keyvec_ptr, argvec_ptr) = {
             let sr = &*s;
@@ -509,22 +453,11 @@ unsafe fn setup_spec(
                 let gate = if v >= fvec {
                     -1
                 } else {
-                    sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause(
-                        spec, v as c_int,
-                    )
+                    sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause(spec, v as c_int)
                 };
                 let ak = aggs.get(v).map_or(0, |a| a.kind);
                 let dcap = vec_dict_cap(!x.is_null(), v as i32, fvec as i32, spec.naggs, ak);
-                let col = col_for(
-                    s,
-                    first,
-                    *vcr,
-                    false,
-                    dcap,
-                    vec_takes_nan(spec, v as c_int),
-                    gate,
-                    headerless,
-                )?;
+                let col = col_for(s, first, *vcr, false, dcap, vec_takes_nan(spec, v as c_int), gate, headerless)?;
                 if let Some(slot) = argvec.get_mut(v) {
                     *slot = &raw mut (&mut *col).vec;
                 }
@@ -579,20 +512,10 @@ unsafe fn setup_spec(
             }
         }
         if !spec.vqual.is_null() {
-            let mut bq_ctx = BqColsCtx {
-                s,
-                first,
-                stage: 1,
-                headerless,
-                err: None,
-            };
+            let mut bq_ctx = BqColsCtx { s, first, stage: 1, headerless, err: None };
             let stage_ptr = ptr::addr_of_mut!(bq_ctx.stage);
-            let open_res = scan_open_bq(
-                &mut *s,
-                (bq_col_cb as *mut u8).cast(),
-                ptr::addr_of_mut!(bq_ctx).cast(),
-                &mut *stage_ptr,
-            );
+            let open_res =
+                scan_open_bq(&mut *s, (bq_col_cb as *mut u8).cast(), ptr::addr_of_mut!(bq_ctx).cast(), &mut *stage_ptr);
             if let Some(e) = bq_ctx.err {
                 return Err(e);
             }
@@ -601,13 +524,7 @@ unsafe fn setup_spec(
         for dv in derived {
             let dr = &*dv.d.cast::<CSiftAggDerive>();
             if dr.kind == SVD_PG_EXPR {
-                let mut pg_ctx = BqColsCtx {
-                    s,
-                    first,
-                    stage: SAGG_STAGE_ARG,
-                    headerless,
-                    err: None,
-                };
+                let mut pg_ctx = BqColsCtx { s, first, stage: SAGG_STAGE_ARG, headerless, err: None };
                 let mut pg: *mut c_void = crate::common::host_arg(spec_ptr);
                 let bind_res = pg_try(|eb| {
                     leaf::preaggregate::agg_pgexpr_bind(
@@ -628,8 +545,7 @@ unsafe fn setup_spec(
         }
         let sr = &mut *s;
         let nb = spec.nbins.max(0) as usize;
-        sr.bins = host_alloc_in(ptr::null_mut(), nb.max(1) * size_of::<CAggBin>(), 8, true)
-            .cast::<CAggBin>();
+        sr.bins = host_alloc_in(ptr::null_mut(), nb.max(1) * size_of::<CAggBin>(), 8, true).cast::<CAggBin>();
         if sr.bins.is_null() {
             return Ok(());
         }
@@ -637,24 +553,12 @@ unsafe fn setup_spec(
             sr.nbins += 1;
             bn.key = sb.key;
             let mut dst: *mut c_void = bn.bin.as_mut_ptr().cast();
-            pg_try(|eb| {
-                leaf::preaggregate::agg_datebin(
-                    crate::common::host_arg(ptr::from_ref(sb)),
-                    &mut dst,
-                    eb,
-                )
-            })?;
+            pg_try(|eb| leaf::preaggregate::agg_datebin(crate::common::host_arg(ptr::from_ref(sb)), &mut dst, eb))?;
             let ku = bn.key as usize;
             bn.src = keyvec.get(ku).copied().unwrap_or(ptr::null_mut());
-            bn.out = host_alloc_in(
-                ptr::null_mut(),
-                VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
-                SIFT_VEC_ALIGN,
-                false,
-            )
-            .cast::<i64>();
-            bn.nulls =
-                host_alloc_in(ptr::null_mut(), VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+            bn.out = host_alloc_in(ptr::null_mut(), VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)
+                .cast::<i64>();
+            bn.nulls = host_alloc_in(ptr::null_mut(), VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
             if let Some(slot) = keyvec.get_mut(ku) {
                 *slot = &raw mut bn.vec;
             }
@@ -662,11 +566,7 @@ unsafe fn setup_spec(
         Ok(())
     }
 }
-pub(crate) unsafe fn col_slots(
-    s: &CAggScan,
-    first: *const c_int,
-    c: &CSiftAggCol,
-) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn col_slots(s: &CAggScan, first: *const c_int, c: &CSiftAggCol) -> Result<c_int, SiftError> {
     unsafe {
         if !reads_fact(c) || sourceless(s, c)? {
             return Ok(0);
@@ -681,9 +581,7 @@ pub(crate) unsafe fn col_slots(
             && let Some(&lf) = opt_slice(first, (c.attno as usize) + 1).last()
             && lf >= 0
         {
-            return Ok(opt_slice(s.defs, (lf as usize) + 1)
-                .last()
-                .map_or(1, col_def_value_lanes));
+            return Ok(opt_slice(s.defs, (lf as usize) + 1).last().map_or(1, col_def_value_lanes));
         }
         Ok(1)
     }
@@ -703,10 +601,8 @@ pub(crate) unsafe fn scan_setup_impl(
         };
         let spec = &*sr.spec;
         let nvec = spec_nvec(spec);
-        let cx = call_eb(|eb| {
-            pg_mcxt_create_exact(ptr::null_mut(), c"sift agg scan".as_ptr(), &mut *eb)
-        })?
-        .cast::<sift_abi::HostMemCtx>();
+        let cx = call_eb(|eb| pg_mcxt_create_exact(ptr::null_mut(), c"sift agg scan".as_ptr(), &mut *eb))?
+            .cast::<sift_abi::HostMemCtx>();
         if cx.is_null() {
             return Ok(());
         }
@@ -717,44 +613,24 @@ pub(crate) unsafe fn scan_setup_impl(
         sr.grans0 = sr.stats.as_ref().map_or(0, |st| st.grans);
         sr.first = first;
         sr.cols_cap = planned_col_slots(sr, first)?;
-        sr.cols = host_alloc_in(
-            ptr::null_mut(),
-            (sr.cols_cap.max(1) as usize) * size_of::<CAggCol>(),
-            8,
-            true,
-        )
-        .cast::<CAggCol>();
-        sr.keyvec = host_alloc_in(
-            ptr::null_mut(),
-            (spec.nkeys.max(1) as usize) * size_of::<*mut CSiftVec>(),
-            8,
-            true,
-        )
-        .cast::<*mut CSiftVec>();
-        sr.argvec = host_alloc_in(
-            ptr::null_mut(),
-            nvec.max(1) * size_of::<*mut CSiftVec>(),
-            8,
-            true,
-        )
-        .cast::<*mut CSiftVec>();
+        sr.cols = host_alloc_in(ptr::null_mut(), (sr.cols_cap.max(1) as usize) * size_of::<CAggCol>(), 8, true)
+            .cast::<CAggCol>();
+        sr.keyvec = host_alloc_in(ptr::null_mut(), (spec.nkeys.max(1) as usize) * size_of::<*mut CSiftVec>(), 8, true)
+            .cast::<*mut CSiftVec>();
+        sr.argvec =
+            host_alloc_in(ptr::null_mut(), nvec.max(1) * size_of::<*mut CSiftVec>(), 8, true).cast::<*mut CSiftVec>();
         setup_spec(s, first, headerless)?;
         if !spec.scope_weights.is_null() {
-            let sw = &*spec
-                .scope_weights
-                .cast::<sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights>();
+            let sw = &*spec.scope_weights.cast::<sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights>();
             let sc: CSiftAggCol = *ptr::from_ref(&sw.col).cast::<CSiftAggCol>();
             let col = col_for(s, first, sc, false, AGG_DCAP_BLOCK, false, 0, headerless)?;
             if let Some(cr) = col.as_ref() {
                 sr.scope_member = ptr::from_ref(&cr.vec);
             }
         }
-        if sr.batch_cx.is_null()
-            && sr.columns().iter().any(|ci| ci.json || ci.cls == SAGG_C_DATUM)
-        {
-            sr.batch_cx = call_eb(|eb| {
-                sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg json exceptions".as_ptr(), eb)
-            })?;
+        if sr.batch_cx.is_null() && sr.columns().iter().any(|ci| ci.json || ci.cls == SAGG_C_DATUM) {
+            sr.batch_cx =
+                call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg json exceptions".as_ptr(), eb))?;
         }
         cols_setup_impl(s)?;
         if !spec.ext.is_null() {

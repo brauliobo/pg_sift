@@ -1,9 +1,5 @@
-use crate::abi::vec::{
-    CSiftBatchSel, CSiftStrView, SVEC_I64, SVEC_STRVIEW, host_alloc_in, make_strview,
-};
-use crate::consts::{
-    SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE, SVD_CASE_STR, SVD_STRLEN, SVD_URL_HOST,
-};
+use crate::abi::vec::{CSiftBatchSel, CSiftStrView, SVEC_I64, SVEC_STRVIEW, host_alloc_in, make_strview};
+use crate::consts::{SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE, SVD_CASE_STR, SVD_STRLEN, SVD_URL_HOST};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
@@ -12,8 +8,8 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
 use sift_agg_vexpr::ext::{
-    check_affine_range, eval_derive_extract, fold_ascii_upper_in_place, fold_ascii_upper_into,
-    prepare_strlen_valid, set_valid_bit,
+    check_affine_range, eval_derive_extract, fold_ascii_upper_in_place, fold_ascii_upper_into, prepare_strlen_valid,
+    set_valid_bit,
 };
 use sift_agg_vexpr::{url_host, utf8_char_len};
 pub use sift_pg_base::abi::agg_types::CSiftAggDerive;
@@ -45,12 +41,7 @@ pub unsafe fn sift_vx_fold_ascii_upper(src: *const u8, dst: *mut u8, len: usize)
         }
     }
 }
-pub unsafe fn sift_vx_url_host(
-    p: *const u8,
-    len: u32,
-    host: *mut *const u8,
-    hlen: *mut u32,
-) -> bool {
+pub unsafe fn sift_vx_url_host(p: *const u8, len: u32, host: *mut *const u8, hlen: *mut u32) -> bool {
     unsafe {
         let bytes = opt_slice(p, len as usize);
         let (res, matched) = url_host(bytes);
@@ -68,10 +59,7 @@ pub unsafe fn sift_vx_url_host(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_strview(p: *const u8, len: u32) -> CSiftStrView {
     if p.is_null() {
-        return CSiftStrView {
-            len,
-            ..CSiftStrView::empty()
-        };
+        return CSiftStrView { len, ..CSiftStrView::empty() };
     }
     make_strview(unsafe { crate::guard::opt_slice(p, len as usize) })
 }
@@ -116,19 +104,15 @@ pub unsafe extern "C" fn sift_vx_derive(
     out: *mut CSiftVxOut,
 ) {
     unsafe {
-        let (Some(d_ref), Some(src_ref), Some(bs_ref), Some(o)) =
-            (d.as_ref(), src.as_ref(), bs.as_ref(), out.as_mut())
+        let (Some(d_ref), Some(src_ref), Some(bs_ref), Some(o)) = (d.as_ref(), src.as_ref(), bs.as_ref(), out.as_mut())
         else {
             return;
         };
         let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
         let nw = n_raw.div_ceil(64);
         let all_valid = bs_ref.all_active && src_ref.all_valid;
-        let src_valid = if src_ref.all_valid || src_ref.valid.is_null() {
-            None
-        } else {
-            Some(opt_slice(src_ref.valid, nw))
-        };
+        let src_valid =
+            if src_ref.all_valid || src_ref.valid.is_null() { None } else { Some(opt_slice(src_ref.valid, nw)) };
         o.valid.fill(0);
         match d_ref.kind {
             SVD_STRLEN => {
@@ -187,11 +171,7 @@ pub unsafe extern "C" fn sift_vx_derive(
                         let ok = src_valid.is_none_or(|vs| ((vs[w] >> (r & 63)) & 1) != 0);
                         ov[r] = if ok {
                             let (host_slice, matched) = url_host(sv[r].as_bytes());
-                            if matched {
-                                make_strview(host_slice)
-                            } else {
-                                sv[r]
-                            }
+                            if matched { make_strview(host_slice) } else { sv[r] }
                         } else {
                             sv[r]
                         };
@@ -205,14 +185,8 @@ pub unsafe extern "C" fn sift_vx_derive(
                     let ptr: *mut i64 = o.data.cast();
                     opt_slice_mut(ptr, n_raw)
                 };
-                let (all_ok, valid) = eval_derive_extract(
-                    &bs_ref.mask,
-                    src_valid,
-                    n_raw,
-                    d_ref.aux,
-                    |r| src_ref.int_at(r),
-                    oi,
-                );
+                let (all_ok, valid) =
+                    eval_derive_extract(&bs_ref.mask, src_valid, n_raw, d_ref.aux, |r| src_ref.int_at(r), oi);
                 o.valid = valid;
                 make_out_vec(o, bs_ref.n_raw, all_ok && bs_ref.all_active, SVEC_I64);
             }
@@ -248,8 +222,7 @@ pub unsafe extern "C" fn sift_vx_derive(
                             hold = cv.valid_at(r) && cv.int_at(r) == d_ref.cval[i];
                         }
                         ov[r] = if hold { sv[r] } else { else_view };
-                        let out_ok =
-                            !hold || src_valid.is_none_or(|vs| ((vs[w] >> (r & 63)) & 1) != 0);
+                        let out_ok = !hold || src_valid.is_none_or(|vs| ((vs[w] >> (r & 63)) & 1) != 0);
                         set_valid_bit(&mut o.valid, r, out_ok);
                     }
                 }
@@ -271,11 +244,8 @@ pub unsafe extern "C" fn sift_vx_affine_check_range(
         };
         let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
         let nw = n_raw.div_ceil(64);
-        let valid = if key_ref.all_valid || key_ref.valid.is_null() {
-            None
-        } else {
-            Some(opt_slice(key_ref.valid, nw))
-        };
+        let valid =
+            if key_ref.all_valid || key_ref.valid.is_null() { None } else { Some(opt_slice(key_ref.valid, nw)) };
         check_affine_range(&bs_ref.mask, valid, n_raw, lo, hi, |r| key_ref.int_at(r))
     }
 }

@@ -5,8 +5,8 @@ use crate::hooks::{
 use crate::hooks::{agg_col_same, sift_agg_unnest_group_of};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::unnest::{
-    AGG_REFUSE_COST, JOIN_INNER, RELOPT_BASEREL, RTE_FUNCTION, SAGG_SRC_ATTR, SIFT_CSTAT_HAS_NDV,
-    SIFT_FUSED_MAX_ARMS, distinct_fusable, kind_distinct,
+    AGG_REFUSE_COST, JOIN_INNER, RELOPT_BASEREL, RTE_FUNCTION, SAGG_SRC_ATTR, SIFT_CSTAT_HAS_NDV, SIFT_FUSED_MAX_ARMS,
+    distinct_fusable, kind_distinct,
 };
 use crate::plan::common::pg_call;
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SIFT_OPEN_OPS};
@@ -14,12 +14,12 @@ use crate::plan::cost::model::sift_card_mean;
 use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_SAOP as TAG_SAOP, bms_num_members, bms_singleton_member, lappend, list_member_ptr,
-    node_inspect, pg_globals,
+    UNNEST_TAG_SAOP as TAG_SAOP, bms_num_members, bms_singleton_member, lappend, list_member_ptr, node_inspect,
+    pg_globals,
 };
 use crate::plan::unnest::host_plan::{
-    agg_plan_view, extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view,
-    rel_info, safety_flag, simple_rel,
+    agg_plan_view, extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view, rel_info, safety_flag,
+    simple_rel,
 };
 use crate::plan::unnest::jsonb::{unnest_rte_inner, unnest_rte_joined_inner};
 use crate::plan::unnest::jsonb_seed::unnest_seed_inner;
@@ -30,10 +30,7 @@ use core::ptr;
 use sift_abi::agg::SAGG_OSA;
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
 use sift_host::SiftError;
-fn quals_of(
-    quals: *const sift_abi::PgNode,
-    params: bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn quals_of(quals: *const sift_abi::PgNode, params: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut out = ptr::null_mut();
     for ri_ptr in crate::plan::unnest::host::list_ptrs(quals) {
         let ri = node_inspect(ri_ptr)?;
@@ -49,11 +46,9 @@ unsafe fn lengths_leaf(p: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {
         let e = &(*(*pv.xseed)).elem;
         if e.image != 0 {
             let schema = &*(*pv.leaves).schema;
-            let d =
-                &crate::guard::opt_slice(schema.cols, schema.ncols as usize)[e.group_leaf as usize];
-            let is_head = d.col_type == SIFT_COLT_VARLENA
-                && d.lanes == SIFT_COL_ARRLEN_LANES
-                && (d.flags & SIFT_COLD_SHAPE) == 0;
+            let d = &crate::guard::opt_slice(schema.cols, schema.ncols as usize)[e.group_leaf as usize];
+            let is_head =
+                d.col_type == SIFT_COLT_VARLENA && d.lanes == SIFT_COL_ARRLEN_LANES && (d.flags & SIFT_COLD_SHAPE) == 0;
             return Ok(if is_head { e.group_leaf + 1 } else { -1 });
         }
         if e.group_leaf >= 0 || (*pv.leaves).schema.is_null() {
@@ -83,17 +78,10 @@ unsafe fn elems_per_row(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
         }
     }
 }
-pub unsafe fn unnest_rows_inner(
-    p: *mut sift_abi::PgNode,
-    input_rows: f64,
-) -> Result<f64, SiftError> {
+pub unsafe fn unnest_rows_inner(p: *mut sift_abi::PgNode, input_rows: f64) -> Result<f64, SiftError> {
     let pv = agg_plan_view(p.cast());
     unsafe {
-        let per_row = if !(*pv.elem_rel).is_null() && (*pv.series_rel).is_null() {
-            elems_per_row(p)?
-        } else {
-            -1.0
-        };
+        let per_row = if !(*pv.elem_rel).is_null() && (*pv.series_rel).is_null() { elems_per_row(p)? } else { -1.0 };
         if per_row < 0.0 {
             return Ok(input_rows);
         }
@@ -102,40 +90,22 @@ pub unsafe fn unnest_rows_inner(
             return Ok(input_rows);
         }
         let semi = (*pv.xseed).as_ref().is_some_and(|x| x.elem.semi);
-        let raw = (if semi {
-            input_rows
-        } else {
-            input_rows / etuples
-        }) * per_row;
+        let raw = (if semi { input_rows } else { input_rows / etuples }) * per_row;
         crate::plan::host::pg::clamp_rows(raw)
     }
 }
-pub(crate) fn unnest_rows_impl(
-    p: *const sift_abi::PgNode,
-    input_rows: f64,
-) -> Result<f64, SiftError> {
+pub(crate) fn unnest_rows_impl(p: *const sift_abi::PgNode, input_rows: f64) -> Result<f64, SiftError> {
     unsafe { unnest_rows_inner(p.cast_mut(), input_rows) }
 }
-pub(crate) fn unnest_floor_groups_impl(
-    p: *const sift_abi::PgNode,
-    input_rows: f64,
-) -> Result<f64, SiftError> {
+pub(crate) fn unnest_floor_groups_impl(p: *const sift_abi::PgNode, input_rows: f64) -> Result<f64, SiftError> {
     let mp = p.cast_mut();
     let pv = agg_plan_view(mp.cast());
     unsafe {
         let v = rel_card_view(*pv.relid, *pv.is_table)?;
-        let per_row = if !(*pv.xseed).is_null() && !(*pv.elem_rel).is_null() {
-            elems_per_row(mp)?
-        } else {
-            -1.0
-        };
+        let per_row = if !(*pv.xseed).is_null() && !(*pv.elem_rel).is_null() { elems_per_row(mp)? } else { -1.0 };
         let rel_rows = crate::plan::unnest::host::rel_paths(*pv.rel)?.f64s[0];
         let scan = rel_rows * per_row;
-        if v.is_null()
-            || per_row < 0.0
-            || (*pv.spec).nsets > 0
-            || input_rows > UNNEST_FLOOR_ROWS
-            || scan <= input_rows
+        if v.is_null() || per_row < 0.0 || (*pv.spec).nsets > 0 || input_rows > UNNEST_FLOOR_ROWS || scan <= input_rows
         {
             return Ok(-1.0);
         }
@@ -181,11 +151,7 @@ unsafe fn unheld_rows(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
         if let Some(view) = v.as_ref() {
             let stats = crate::guard::opt_slice(view.cols, view.ncols as usize);
             for c in -1..e.ncols {
-                let leaf = if c < 0 {
-                    e.group_leaf
-                } else {
-                    e.col_leaf[c as usize]
-                };
+                let leaf = if c < 0 { e.group_leaf } else { e.col_leaf[c as usize] };
                 if let Some(stat) = stats.get(leaf as usize) {
                     rows = rows.max(stat.unheld_rows as f64);
                 }
@@ -194,10 +160,7 @@ unsafe fn unheld_rows(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
         Ok(rows.min(super::host::rel_paths(*pv.rel)?.f64s[0]))
     }
 }
-pub unsafe fn unnest_read_share_inner(
-    p: *mut sift_abi::PgNode,
-    join_rows: f64,
-) -> Result<f64, SiftError> {
+pub unsafe fn unnest_read_share_inner(p: *mut sift_abi::PgNode, join_rows: f64) -> Result<f64, SiftError> {
     let pv = agg_plan_view(p.cast());
     unsafe {
         let tuples = crate::plan::unnest::host::rel_paths(*pv.rel)?.f64s[1];
@@ -216,8 +179,7 @@ pub unsafe fn unnest_pairs_cost_inner(
     let pv = agg_plan_view(p.cast());
     unsafe {
         let rel_i = crate::plan::unnest::host::rel_paths(*pv.rel)?;
-        let in_rows =
-            crate::plan::unnest::host::rel_paths(input_rel as *mut sift_abi::PgNode)?.f64s[0];
+        let in_rows = crate::plan::unnest::host::rel_paths(input_rel as *mut sift_abi::PgNode)?.f64s[0];
         let guess = crate::plan::host::pg::clauselist_selectivity(
             (*pv.root).cast(),
             quals_of(rel_i.arg3, true)?,
@@ -233,8 +195,7 @@ pub unsafe fn unnest_pairs_cost_inner(
                 let cl = node_inspect(ri_ptr)?.ptrs[0];
                 let cn = node_inspect(cl.cast_const().cast())?;
                 if cn.tag == TAG_SAOP && cn.i32s[0] == 0 {
-                    res_qual += crate::plan::host::pg::qual_cost(cl.cast(), (*pv.root).cast(), 0)?
-                        .per_tuple;
+                    res_qual += crate::plan::host::pg::qual_cost(cl.cast(), (*pv.root).cast(), 0)?.per_tuple;
                 }
             }
         }
@@ -270,11 +231,7 @@ pub unsafe fn unnest_pairs_cost_inner(
         } else {
             (0.0, 0.0, 0.0)
         };
-        let gl = if has_elem {
-            (*(*pv.xseed)).elem.group_leaf
-        } else {
-            -1
-        };
+        let gl = if has_elem { (*(*pv.xseed)).elem.group_leaf } else { -1 };
         let uh = if gl >= 0 { unheld_rows(p)? } else { 0.0 };
         let mut fcr = requests::PlanOutput::default();
         fcr.i32s[0] = 6;
@@ -312,16 +269,11 @@ pub unsafe fn unnest_pairs_cost_inner(
         }))
     }
 }
-pub(crate) fn unnest_native_wins_impl(
-    p: *const sift_abi::PgNode,
-    startup_cost: f64,
-) -> Result<bool, SiftError> {
+pub(crate) fn unnest_native_wins_impl(p: *const sift_abi::PgNode, startup_cost: f64) -> Result<bool, SiftError> {
     let mp = p.cast_mut();
     let pv = agg_plan_view(mp.cast());
     unsafe {
-        let map = (*pv.xseed)
-            .as_ref()
-            .is_some_and(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
+        let map = (*pv.xseed).as_ref().is_some_and(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
         let per_row = if map { elems_per_row(mp)? } else { -1.0 };
         if per_row < 0.0 {
             return Ok(false);
@@ -340,12 +292,7 @@ pub(crate) fn unnest_native_wins_impl(
             return Ok(false);
         }
         let v = rel_card_view(*pv.relid, *pv.is_table)?;
-        let open_pages = 1.0
-            + if !v.is_null() {
-                ((*v).nfiles as f64).max(1.0)
-            } else {
-                1.0
-            };
+        let open_pages = 1.0 + if !v.is_null() { ((*v).nfiles as f64).max(1.0) } else { 1.0 };
         let spc_random = crate::plan::host::pg::page_costs(u64::from(rel_i.u32s[0]))?.random;
         let mut nrr = requests::PlanOutput::default();
         nrr.i32s[0] = 7;
@@ -357,20 +304,15 @@ pub(crate) fn unnest_native_wins_impl(
         epr.arg0 = ecp;
         let elem_total = epr.execute()?.f64s[0];
         let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
-        let cost = sift_rs_un_native_map_cost(
-            native_read,
-            rel_i.f64s[0],
-            elem_total,
-            per_row,
-            cpu_tup,
-            cpu_op,
-        );
+        let cost = sift_rs_un_native_map_cost(native_read, rel_i.f64s[0], elem_total, per_row, cpu_tup, cpu_op);
         if cost < startup_cost + open_pages * spc_random {
             let mut ref_r = requests::PricePlan::default();
             ref_r.i32s[0] = 3;
             ref_r.u32s[0] = AGG_REFUSE_COST;
             ref_r.arg0 = c"single".as_ptr() as *mut sift_abi::PgNode;
-            ref_r.arg1 = c"a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan".as_ptr() as *mut sift_abi::PgNode;
+            ref_r.arg1 =
+                c"a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan"
+                    .as_ptr() as *mut sift_abi::PgNode;
             ref_r.f64s[0] = 0.0;
             ref_r.f64s[1] = -1.0;
             ref_r.execute()?;
@@ -414,12 +356,7 @@ unsafe fn try_fact(
                     let pv = agg_plan_view(p.cast());
                     *pv.check_path_avg = pv.has_float8_paths_bounded();
                     unnest_tests_beside_inner(p, &rte, output_rel.cast(), extra, ptr::null())?;
-                    let cr = requests::PlanAction {
-                        arg0: p,
-                        arg1: extra,
-                        arg2: group_exprs,
-                        ..Default::default()
-                    };
+                    let cr = requests::PlanAction { arg0: p, arg1: extra, arg2: group_exprs, ..Default::default() };
                     if cr.execute(18)?.u64s[0] != 0 && unnest_ready_inner(p)? {
                         let pc = unnest_pairs_cost_inner(p, input_rel)?;
                         plan_add_path(p, group_exprs, having, 0.0, pc, in_rows)?;
@@ -487,11 +424,8 @@ pub unsafe fn sift_agg_unnest_apply_rel(
                 ptr::null_mut(),
                 |_| Ok(true),
                 |p, _s_i, _srel| {
-                    let per_row = if unnest_seed_inner(p, rel.cast(), &erte, false)? {
-                        elems_per_row(p)?
-                    } else {
-                        -1.0
-                    };
+                    let per_row =
+                        if unnest_seed_inner(p, rel.cast(), &erte, false)? { elems_per_row(p)? } else { -1.0 };
                     if per_row > 0.0 && per_row < ri.f64s[0] {
                         let clamped = crate::plan::host::pg::clamp_rows(per_row)?;
                         let mut wr = requests::SetRows::default();
@@ -519,21 +453,12 @@ pub(crate) fn unnest_upper_paths_impl(
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let qr = requests::PlanAction {
-        arg0: root.cast(),
-        arg1: output_rel.cast(),
-        ..Default::default()
-    };
+    let qr = requests::PlanAction { arg0: root.cast(), arg1: output_rel.cast(), ..Default::default() };
     if qr.execute(21)?.u64s[0] == 0 {
         return Ok(());
     }
-    let base = requests::PlanAction {
-        arg0: root.cast(),
-        arg1: input_rel.cast(),
-        ..Default::default()
-    }
-    .execute(22)?
-    .arg0;
+    let base =
+        requests::PlanAction { arg0: root.cast(), arg1: input_rel.cast(), ..Default::default() }.execute(22)?.arg0;
     if bms_num_members(base)? != 2 {
         return Ok(());
     }
@@ -546,24 +471,8 @@ pub(crate) fn unnest_upper_paths_impl(
     let rel_a = simple_rel(root, a)?;
     let rel_b = simple_rel(root, b)?;
     unsafe {
-        try_fact(
-            root,
-            input_rel,
-            output_rel,
-            rel_a,
-            rel_b,
-            extra,
-            group_exprs,
-        )?;
-        try_fact(
-            root,
-            input_rel,
-            output_rel,
-            rel_b,
-            rel_a,
-            extra,
-            group_exprs,
-        )?;
+        try_fact(root, input_rel, output_rel, rel_a, rel_b, extra, group_exprs)?;
+        try_fact(root, input_rel, output_rel, rel_b, rel_a, extra, group_exprs)?;
     }
     Ok(())
 }

@@ -20,11 +20,7 @@ pub struct ColTally {
 
 impl Default for ColTally {
     fn default() -> Self {
-        Self {
-            chunks: 0,
-            bytes: 0,
-            enc: [0; ENC_SLOTS],
-        }
+        Self { chunks: 0, bytes: 0, enc: [0; ENC_SLOTS] }
     }
 }
 

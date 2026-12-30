@@ -40,10 +40,8 @@ pub struct CSiftPreaggPart {
     pub ngranules: u32,
     pub _pad20: [u8; 12],
     pub dist_off: u64,
-    pub cube:
-        [crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
-    pub sketches: [[crate::f2::storage::compact::hybrid::splice::CSiftPreaggSketchSpec; 16];
-        SIFT_PREAGG_MAX_CUBES],
+    pub cube: [crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
+    pub sketches: [[crate::f2::storage::compact::hybrid::splice::CSiftPreaggSketchSpec; 16]; SIFT_PREAGG_MAX_CUBES],
     pub sec_len: u64,
     pub sec_base: u64,
     pub sec_tag: u16,

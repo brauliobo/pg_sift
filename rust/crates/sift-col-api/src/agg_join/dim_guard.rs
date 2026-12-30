@@ -54,9 +54,8 @@ pub fn guard_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Er
     let has_limit = gm[1] != 0;
     let enable_sort = gm[2] != 0;
 
-    let (total, startup, mut sorted) = scan_best_paths(h, pathlist, false, |host, a, b| {
-        Ok(host.ext0(DG_EXT_GUARD_PATHS_META, a, b, 1)?[0] as i64)
-    })?;
+    let (total, startup, mut sorted) =
+        scan_best_paths(h, pathlist, false, |host, a, b| Ok(host.ext0(DG_EXT_GUARD_PATHS_META, a, b, 1)?[0] as i64))?;
     if total == 0 {
         return Ok(0);
     }
@@ -123,12 +122,7 @@ fn values_rows_ok<H: JoinHost>(h: &H, vlist: u64, need_any_row: bool) -> Result<
     Ok(false)
 }
 
-fn query_values_src<H: JoinHost>(
-    h: &H,
-    q: u64,
-    need_any_row: bool,
-    src: &mut ValuesSrc,
-) -> Result<bool, H::Error> {
+fn query_values_src<H: JoinHost>(h: &H, q: u64, need_any_row: bool, src: &mut ValuesSrc) -> Result<bool, H::Error> {
     let qm = h.ext0(DG_EXT_VALUES_META, q, 0, src.queries.len() as i32)?;
     if qm[0] == 0 {
         return Ok(false);
@@ -171,11 +165,7 @@ fn values_src_of<H: JoinHost>(
     let rm = h.ext0(DG_EXT_VALUES_META, root, 0, -(rti as i32) - 1)?;
     let kind = rm[0] as u32;
     let payload = rm[1];
-    *src = ValuesSrc {
-        rti,
-        queries: Vec::new(),
-        values_lists: 0,
-    };
+    *src = ValuesSrc { rti, queries: Vec::new(), values_lists: 0 };
     match kind {
         1 => {
             src.values_lists = payload;
@@ -202,9 +192,7 @@ pub fn dim_provably_non_empty<H: JoinHost>(
         let sm = h.ext0(DG_EXT_VALUES_META, last_q, 1, 0)?;
         let series_ok = sm[0] != 0;
         let expr = sm[1];
-        ok = series_ok
-            && (need_any_row
-                || (expr != 0 && (h.node_tag(expr)? == NTAG_VAR || const_non_null(h, expr)?)));
+        ok = series_ok && (need_any_row || (expr != 0 && (h.node_tag(expr)? == NTAG_VAR || const_non_null(h, expr)?)));
     }
     if !ok && let Some(rti) = rels.singleton_member() {
         ok = h.ext0(DG_EXT_VALUES_META, root, 2, rti as i32)?[0] != 0;
@@ -212,12 +200,7 @@ pub fn dim_provably_non_empty<H: JoinHost>(
     Ok(ok)
 }
 
-pub fn dim_expr_non_null<H: JoinHost>(
-    h: &H,
-    _root: u64,
-    expr: u64,
-    dim_rels: &RelSet,
-) -> Result<bool, H::Error> {
+pub fn dim_expr_non_null<H: JoinHost>(h: &H, _root: u64, expr: u64, dim_rels: &RelSet) -> Result<bool, H::Error> {
     let s = h.strip_relabel(expr)?;
     if s == 0 {
         return Ok(false);
@@ -235,22 +218,13 @@ pub fn dim_expr_non_null<H: JoinHost>(
         NTAG_FUNCEXPR => {
             let fm = h.ext0(DG_EXT_EXPR_META, s, 0, 0)?;
             let kind = fm[0] as u8;
-            if kind == 2 {
-                dim_expr_non_null(h, _root, fm[1], dim_rels)
-            } else {
-                Ok(kind == 1)
-            }
+            if kind == 2 { dim_expr_non_null(h, _root, fm[1], dim_rels) } else { Ok(kind == 1) }
         }
         _ => Ok(h.ext0(DG_EXT_EXPR_META, s, 1, 0)?[0] != 0),
     }
 }
 
-pub fn eq_builtin_nonraising<H: JoinHost>(
-    h: &H,
-    root: u64,
-    ri: u64,
-    op: u64,
-) -> Result<bool, H::Error> {
+pub fn eq_builtin_nonraising<H: JoinHost>(h: &H, root: u64, ri: u64, op: u64) -> Result<bool, H::Error> {
     let m = h.ext_u64(DG_EXT_EQ_BUILTIN_META, root, ri, 0, &[op])?;
     if m[0] == 0 {
         return Ok(false);
@@ -259,9 +233,7 @@ pub fn eq_builtin_nonraising<H: JoinHost>(
     let lt = m[2];
     let rt = m[3];
     for opf in h.list_oids(mlist)? {
-        if opf >= FIRST_NORMAL_OID
-            || h.ext_u64(DG_EXT_EQ_BUILTIN_META, opf as u64, lt, 1, &[rt])?[0] != 0
-        {
+        if opf >= FIRST_NORMAL_OID || h.ext_u64(DG_EXT_EQ_BUILTIN_META, opf as u64, lt, 1, &[rt])?[0] != 0 {
             return Ok(false);
         }
     }
@@ -336,13 +308,8 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
         }
         let ftype = h.expr_type(fact_arg)?;
         let dtype = h.expr_type(dim_arg)?;
-        let bf = h.ext_u64(
-            DG_EXT_NEST_META,
-            opno as u64,
-            ftype as u64,
-            i32::from(dim_arg == oi[2]),
-            &[dtype as u64],
-        )?[0] as i64;
+        let bf = h.ext_u64(DG_EXT_NEST_META, opno as u64, ftype as u64, i32::from(dim_arg == oi[2]), &[dtype as u64])?
+            [0] as i64;
         if bf >= 0 {
             if dim_args.len() >= 8 || h.contain_volatile(dim_arg)? {
                 return Ok(false);
@@ -372,17 +339,7 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
         }
         let mut row_ok = true;
         for &re in &range_exprs {
-            if h.ext(
-                DG_EXT_NEST_META,
-                row,
-                re,
-                10,
-                &src.queries,
-                &[src.rti as i32],
-                &mut [],
-            )?[0]
-                == 0
-            {
+            if h.ext(DG_EXT_NEST_META, row, re, 10, &src.queries, &[src.rti as i32], &mut [])?[0] == 0 {
                 row_ok = false;
                 break;
             }
@@ -395,15 +352,7 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
         }
         let mut vals = Vec::with_capacity(dim_args.len());
         for (&da, &eo) in dim_args.iter().zip(eoids.iter()) {
-            let fv = h.ext(
-                DG_EXT_NEST_META,
-                row,
-                da,
-                11,
-                &src.queries,
-                &[src.rti as i32, eo as i32],
-                &mut [],
-            )?;
+            let fv = h.ext(DG_EXT_NEST_META, row, da, 11, &src.queries, &[src.rti as i32, eo as i32], &mut [])?;
             if fv[0] == 0 {
                 row_ok = false;
                 break;
@@ -419,29 +368,14 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
             meta_i32.push(eo as i32);
         }
         let mut bfl_io = bfl.clone();
-        if h.ext(
-            DG_EXT_NEST_META,
-            dim_args.len() as u64,
-            0,
-            12,
-            &vals,
-            &meta_i32,
-            &mut bfl_io,
-        )?[0]
-            != 0
-        {
+        if h.ext(DG_EXT_NEST_META, dim_args.len() as u64, 0, 12, &vals, &meta_i32, &mut bfl_io)?[0] != 0 {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-pub fn join_dim_provably_non_empty<H: JoinHost>(
-    h: &H,
-    root: u64,
-    jp: u64,
-    o_rels_bms: u64,
-) -> Result<bool, H::Error> {
+pub fn join_dim_provably_non_empty<H: JoinHost>(h: &H, root: u64, jp: u64, o_rels_bms: u64) -> Result<bool, H::Error> {
     let o_rels = h.bms_read(o_rels_bms)?;
     let mut src = ValuesSrc::default();
     if !values_src_of(h, root, &o_rels, false, &mut src)? {
@@ -449,12 +383,7 @@ pub fn join_dim_provably_non_empty<H: JoinHost>(
     }
     let pi = h.path_info(jp)?;
     if pi.tag == PTAG_HASH || pi.tag == PTAG_MERGE {
-        let cl_list = h.ext0(
-            DG_EXT_GUARD_TREE_META,
-            jp,
-            0,
-            if pi.tag == PTAG_HASH { 1 } else { 2 },
-        )?[0];
+        let cl_list = h.ext0(DG_EXT_GUARD_TREE_META, jp, 0, if pi.tag == PTAG_HASH { 1 } else { 2 })?[0];
         let clauses = h.list_ptrs(cl_list)?;
         if clauses.is_empty() {
             return Ok(false);
@@ -476,16 +405,12 @@ pub fn join_dim_provably_non_empty<H: JoinHost>(
     nest_dim_provably_non_empty(h, root, jri, &src, &o_rels)
 }
 
-pub(crate) fn load_join_dim_info<H: JoinHost>(
-    h: &H,
-    jd_ptr: u64,
-) -> Result<GuardDimInfo, H::Error> {
+pub(crate) fn load_join_dim_info<H: JoinHost>(h: &H, jd_ptr: u64) -> Result<GuardDimInfo, H::Error> {
     let gm = h.ext0(DG_EXT_GUARD_TREE_META, jd_ptr, 0, 300)?;
     let rels_bms = gm[0];
     let nkeys = ((gm[1] >> 16) & 0xff) as usize;
-    let keys: Vec<_> = (0..nkeys)
-        .map(|k| Ok(h.ext0(DG_EXT_GUARD_TREE_META, jd_ptr, k as u64, 301)?[0]))
-        .collect::<Result<_, _>>()?;
+    let keys: Vec<_> =
+        (0..nkeys).map(|k| Ok(h.ext0(DG_EXT_GUARD_TREE_META, jd_ptr, k as u64, 301)?[0])).collect::<Result<_, _>>()?;
     Ok(GuardDimInfo {
         rels: h.bms_read(rels_bms)?,
         rels_bms,
@@ -497,11 +422,7 @@ pub(crate) fn load_join_dim_info<H: JoinHost>(
     })
 }
 
-pub fn shape_dim_provably_non_empty<H: JoinHost>(
-    h: &H,
-    root: u64,
-    jd_ptr: u64,
-) -> Result<bool, H::Error> {
+pub fn shape_dim_provably_non_empty<H: JoinHost>(h: &H, root: u64, jd_ptr: u64) -> Result<bool, H::Error> {
     let gd = load_join_dim_info(h, jd_ptr)?;
     let mut src = ValuesSrc::default();
     if !values_src_of(h, root, &gd.rels, false, &mut src)? {
@@ -521,16 +442,7 @@ pub fn shape_dim_provably_non_empty<H: JoinHost>(
     }
     for row in h.list_ptrs(src.values_lists)? {
         if row_non_null(h, row)?
-            && h.ext(
-                DG_EXT_NEST_META,
-                row,
-                expr,
-                10,
-                &src.queries,
-                &[src.rti as i32],
-                &mut [],
-            )?[0]
-                != 0
+            && h.ext(DG_EXT_NEST_META, row, expr, 10, &src.queries, &[src.rti as i32], &mut [])?[0] != 0
         {
             return Ok(true);
         }

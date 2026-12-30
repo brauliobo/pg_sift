@@ -7,26 +7,20 @@ use crate::c::{sift_host_limit_get, sift_host_realloc};
 use crate::f2::storage::abi::base::{CColIn, CPartBuf};
 pub use crate::f2::storage::abi::consts::{SIFT_KEY_COLS_MAX, SIFT_SKIP_NKINDS};
 use crate::f2::storage::abi::granule::{
-    CStringInfoData, sift_f2d_gran_part_buf_pad8, sift_f2d_gran_part_buf_reset,
-    sift_f2d_gran_sb_spaces,
+    CStringInfoData, sift_f2d_gran_part_buf_pad8, sift_f2d_gran_part_buf_reset, sift_f2d_gran_sb_spaces,
 };
 use crate::f2::storage::abi::granule_gp::{
-    CR3DictEnc, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL,
-    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, col_in_key_leaf, col_in_promo,
-    sift_r3_part_buf_append,
+    CR3DictEnc, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_NUM64,
+    SIFT_CHINT_UUID, SIFT_CHINT_VIEW, col_in_key_leaf, col_in_promo, sift_r3_part_buf_append,
 };
 use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
-use crate::f2::storage::common::{
-    err_from_buf, invalid_err, maxalign_u64, scope_alloc, scope_free, status_from_eb,
-};
+use crate::f2::storage::common::{err_from_buf, invalid_err, maxalign_u64, scope_alloc, scope_free, status_from_eb};
 use crate::f2::storage::granule::enc::sb_append_raw;
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_repalloc_huge};
 use crate::f2::storage::meta::key_enc::sift_key_tuple_cmp;
 use crate::f2::storage::meta::key_marks::sift_key_marks_add;
-use crate::f2::storage::part::marks::{
-    CKeyVal, sift_f2_marks_add_granule_sub, sift_f2_marks_cell_val,
-};
+use crate::f2::storage::part::marks::{CKeyVal, sift_f2_marks_add_granule_sub, sift_f2_marks_cell_val};
 use crate::sketches::{sift_sbbf_hash_bytes, sift_sbbf_hash_i64, sift_sbbf_insert};
 pub use crate::storage::build::stream::point::*;
 use core::ffi::{c_int, c_void};
@@ -317,16 +311,9 @@ pub unsafe fn sift_r3_saux_part_buf_reserve(b: *mut CPartBuf, extra: u64) -> Res
             };
             let new_cap = grown.max(need);
             let p = if !buf.data.is_null() {
-                crate::f2::storage::abi::base::sift_f2d_repalloc_huge(
-                    buf.data.cast(),
-                    new_cap as usize,
-                )?
+                crate::f2::storage::abi::base::sift_f2d_repalloc_huge(buf.data.cast(), new_cap as usize)?
             } else {
-                crate::f2::storage::abi::base::sift_f2d_alloc_huge(
-                    core::ptr::null_mut(),
-                    new_cap as usize,
-                    false,
-                )?
+                crate::f2::storage::abi::base::sift_f2d_alloc_huge(core::ptr::null_mut(), new_cap as usize, false)?
             };
             buf.data = p.cast();
             buf.cap = new_cap;
@@ -340,11 +327,7 @@ pub unsafe fn sift_r3_saux_part_buf_free(b: *mut CPartBuf) {
         if !(*b).data.is_null() {
             crate::c::sift_host_free((*b).data);
         }
-        *b = CPartBuf {
-            data: core::ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        };
+        *b = CPartBuf { data: core::ptr::null_mut(), len: 0, cap: 0 };
     }
 }
 pub use crate::f2::storage::build::hooks::sift_f2d_aux_skip_budget as sift_r3_saux_skip_budget;
@@ -382,11 +365,7 @@ pub unsafe fn sift_r3_saux_skip_write_section(
             desc.cast(),
             (kept.max(0) as u64) * (core::mem::size_of::<CSkipColDesc>() as u64),
         )?;
-        let res = crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
-            out,
-            (*body).data,
-            (*body).len,
-        );
+        let res = crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(out, (*body).data, (*body).len);
         sift_r3_saux_part_buf_free(body);
         res
     }
@@ -409,11 +388,7 @@ pub unsafe fn sift_r3_saux_point_col_put(
 const _: () = assert!(core::mem::size_of::<CKeyVal>() == 40);
 #[inline]
 fn f2rel_key_cols(f: &CF2Rel) -> *const u16 {
-    unsafe {
-        (*(f as *const CF2Rel).cast::<sift_pg_table::types::CSiftF2Rel>())
-            .key_cols
-            .as_ptr()
-    }
+    unsafe { (*(f as *const CF2Rel).cast::<sift_pg_table::types::CSiftF2Rel>()).key_cols.as_ptr() }
 }
 #[inline]
 fn sbbf_nblocks(nd: u32, bpk: u32) -> u32 {
@@ -426,10 +401,7 @@ fn skip_hash_trigram(t: u32) -> u64 {
     unsafe { sift_sbbf_hash_i64(t as i64) }
 }
 static EMPTY_BYTE: u8 = 0;
-fn km_save_prev(
-    w: &CStreamWriterPtr,
-    last: &[CKeyVal; SIFT_KEY_COLS_MAX],
-) -> Result<(), SiftError> {
+fn km_save_prev(w: &CStreamWriterPtr, last: &[CKeyVal; SIFT_KEY_COLS_MAX]) -> Result<(), SiftError> {
     unsafe {
         let ncols = w.km_ncols();
         let mut off = [0u64; SIFT_KEY_COLS_MAX];
@@ -466,11 +438,7 @@ fn km_save_prev(
         for k in 0..ncols {
             let mut kv = last[k];
             if !kv.isnull && !kv.p.is_null() {
-                kv.p = if kv.len > 0 {
-                    pbuf_data.add(off[k] as usize)
-                } else {
-                    &EMPTY_BYTE
-                };
+                kv.p = if kv.len > 0 { pbuf_data.add(off[k] as usize) } else { &EMPTY_BYTE };
             }
             *prev_km.add(k) = kv;
         }
@@ -478,11 +446,7 @@ fn km_save_prev(
         Ok(())
     }
 }
-fn stream_km_add_impl(
-    w: &CStreamWriterPtr,
-    gcols: *const CColIn,
-    cnt: c_int,
-) -> Result<(), SiftError> {
+fn stream_km_add_impl(w: &CStreamWriterPtr, gcols: *const CColIn, cnt: c_int) -> Result<(), SiftError> {
     unsafe {
         if !w.has_km_spec() || *w.km_broken() {
             return Ok(());
@@ -510,8 +474,7 @@ fn stream_km_add_impl(
         }
         let spec_p = w.km_spec_ptr().cast();
         if sift_key_tuple_cmp(spec_p, first.as_ptr().cast(), last.as_ptr().cast()) > 0
-            || (*w.has_prev_km()
-                && sift_key_tuple_cmp(spec_p, w.prev_km().cast(), first.as_ptr().cast()) > 0)
+            || (*w.has_prev_km() && sift_key_tuple_cmp(spec_p, w.prev_km().cast(), first.as_ptr().cast()) > 0)
         {
             *w.km_broken() = true;
             return Ok(());
@@ -531,11 +494,7 @@ fn stream_km_add_impl(
                 );
             }
         }
-        sift_key_marks_add(
-            w.km_builder().cast(),
-            first.as_ptr().cast(),
-            last.as_ptr().cast(),
-        );
+        sift_key_marks_add(w.km_builder().cast(), first.as_ptr().cast(), last.as_ptr().cast());
         Ok(())
     }
 }

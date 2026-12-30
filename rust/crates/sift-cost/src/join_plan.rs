@@ -3,8 +3,8 @@
 //! preserved-side validation (`src/agg/join/plan.c`).
 
 use crate::dim_guard::{
-    MODE_INNER_EQUI, MODE_LEFT_EQUI, MODE_RIGHT_EQUI, MODE_SEMI_EQUI, mode_filters, mode_is_period,
-    mode_keeps_fact, mode_preserves_dim,
+    MODE_INNER_EQUI, MODE_LEFT_EQUI, MODE_RIGHT_EQUI, MODE_SEMI_EQUI, mode_filters, mode_is_period, mode_keeps_fact,
+    mode_preserves_dim,
 };
 use crate::star::cost::STAR_MAX_DIMS;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
@@ -66,18 +66,14 @@ impl RelMask {
     pub const fn union(&self, other: &Self) -> Self {
         let [a0, a1, a2, a3] = self.w;
         let [b0, b1, b2, b3] = other.w;
-        Self {
-            w: [a0 | b0, a1 | b1, a2 | b2, a3 | b3],
-        }
+        Self { w: [a0 | b0, a1 | b1, a2 | b2, a3 | b3] }
     }
 
     #[inline]
     pub const fn difference(&self, other: &Self) -> Self {
         let [a0, a1, a2, a3] = self.w;
         let [b0, b1, b2, b3] = other.w;
-        Self {
-            w: [a0 & !b0, a1 & !b1, a2 & !b2, a3 & !b3],
-        }
+        Self { w: [a0 & !b0, a1 & !b1, a2 & !b2, a3 & !b3] }
     }
 
     #[inline]
@@ -155,11 +151,7 @@ impl JoinShapeIr {
     #[inline]
     pub(crate) fn eff_nmain(&self) -> usize {
         let nd = self.nd_usize();
-        if (self.flags & (JSF_SEMI | JSF_HAS_TEST_DIMS)) != 0 {
-            (self.nmain as usize).min(nd)
-        } else {
-            nd
-        }
+        if (self.flags & (JSF_SEMI | JSF_HAS_TEST_DIMS)) != 0 { (self.nmain as usize).min(nd) } else { nd }
     }
 
     /// Role of `relid`: `ROLE_FACT`, `ROLE_ELEM`, `0..nd`, or `ROLE_NONE`.
@@ -266,11 +258,7 @@ impl JoinShapeIr {
     /// Dimension index an ON clause belongs to, or `-1` (`on_dim`).
     pub(crate) fn on_dim(&self, req: &RelMask, clause: &RelMask, outer: &RelMask) -> i32 {
         let req_d = self.dim_of_rels(req);
-        let mut last = if !outer.is_empty() {
-            self.dim_of_rels(&req.difference(outer))
-        } else {
-            -1
-        };
+        let mut last = if !outer.is_empty() { self.dim_of_rels(&req.difference(outer)) } else { -1 };
         if last < 0
             || (req_d >= 0
                 && mode_preserves_dim(self.dims[req_d as usize].mode)
@@ -386,11 +374,7 @@ pub fn eval_equivalence_class(
         false
     };
     if !probe_ok || !std_ec_ops || !keyed_ok {
-        return if shape.computed_class_ok(&rels) {
-            (2, probe_idx, probe_role, 0)
-        } else {
-            (0, -1, ROLE_NONE, 0)
-        };
+        return if shape.computed_class_ok(&rels) { (2, probe_idx, probe_role, 0) } else { (0, -1, ROLE_NONE, 0) };
     }
     let mut nout = 0usize;
     for (i, m) in members.iter().enumerate() {
@@ -439,10 +423,7 @@ pub fn join_can_place_key(
     if !is_pushed_down && shape.on_dim(req, clause, outer) != dim_d {
         return false;
     }
-    if is_pushed_down
-        && shape.dims[dim_d as usize].mode == MODE_SEMI_EQUI
-        && shape.dim_of_rels(req) != dim_d
-    {
+    if is_pushed_down && shape.dims[dim_d as usize].mode == MODE_SEMI_EQUI && shape.dim_of_rels(req) != dim_d {
         return false;
     }
     probe_ok && join_clause_level_ok(is_pushed_down, shape.dims[dim_d as usize].mode)
@@ -489,12 +470,7 @@ pub fn classify_other_clause(
 }
 
 /// Validates element types of `jsonb_build_array(...) = jsonb_build_array(...)`.
-pub fn jsonb_array_key_types_ok(
-    a_types: &[u32],
-    b_types: &[u32],
-    date_ts_pair: &[bool],
-    types_agree: &[bool],
-) -> bool {
+pub fn jsonb_array_key_types_ok(a_types: &[u32], b_types: &[u32], date_ts_pair: &[bool], types_agree: &[bool]) -> bool {
     let n = a_types.len();
     if n != b_types.len() || n != date_ts_pair.len() || n != types_agree.len() {
         return false;
@@ -520,9 +496,7 @@ pub const fn join_int_key(cls: u32, typid: u32) -> bool {
 }
 
 fn needs_lookup(shape: &JoinShapeIr) -> bool {
-    if shape.elem_relid != 0
-        || (shape.flags & (JSF_HAS_RESID | JSF_HAS_SPLITS | JSF_HAS_TEST_DIMS)) != 0
-    {
+    if shape.elem_relid != 0 || (shape.flags & (JSF_HAS_RESID | JSF_HAS_SPLITS | JSF_HAS_TEST_DIMS)) != 0 {
         return true;
     }
     let rows = (shape.flags & JSF_ROWS) != 0;
@@ -573,11 +547,8 @@ fn preserved_ok(shape: &JoinShapeIr, resid_vars: &[RelMask]) -> bool {
     for i in 0..shape.nd_usize() {
         let d = &shape.dims[i];
         if mode_preserves_dim(d.mode) {
-            let last_pres = i + 1 == nmain
-                && (0..nmain).all(|j| j == i || !mode_preserves_dim(shape.dims[j].mode));
-            let reads_resid = resid_vars
-                .iter()
-                .any(|rv| rv.overlaps(&d.rels) || rv.is_member(d.ojrelid));
+            let last_pres = i + 1 == nmain && (0..nmain).all(|j| j == i || !mode_preserves_dim(shape.dims[j].mode));
+            let reads_resid = resid_vars.iter().any(|rv| rv.overlaps(&d.rels) || rv.is_member(d.ojrelid));
             return i < nmain
                 && (nmain == 1 || ((d.flags & JDF_CLOSING) != 0 && last_pres))
                 && !(semi && (!has_sub_qual || reads_resid));
@@ -620,18 +591,11 @@ pub fn validate_join_shape(shape: &JoinShapeIr, resid_vars: &[RelMask]) -> bool 
 
 /// Checks whether a dimension is eligible for lead-key pruning (`key_prune`).
 #[inline]
-pub const fn join_key_prune_eligible(
-    lateral: bool,
-    mode: u8,
-    has_elem: bool,
-    has_on: bool,
-) -> bool {
+pub const fn join_key_prune_eligible(lateral: bool, mode: u8, has_elem: bool, has_on: bool) -> bool {
     if lateral {
         return false;
     }
-    mode == MODE_INNER_EQUI
-        || mode == MODE_SEMI_EQUI
-        || (mode == MODE_RIGHT_EQUI && !has_elem && !has_on)
+    mode == MODE_INNER_EQUI || mode == MODE_SEMI_EQUI || (mode == MODE_RIGHT_EQUI && !has_elem && !has_on)
 }
 
 /// Adjusts total lookup cost in `join_add`.
@@ -658,11 +622,6 @@ pub fn join_add_total_cost(
 
 /// Checks whether a raising fact qual costs less than `sub_qual` (`join_clauses`).
 #[inline]
-pub fn join_subqual_cost_ok(
-    sub_startup: f64,
-    sub_per_tuple: f64,
-    q_startup: f64,
-    q_per_tuple: f64,
-) -> bool {
+pub fn join_subqual_cost_ok(sub_startup: f64, sub_per_tuple: f64, q_startup: f64, q_per_tuple: f64) -> bool {
     q_startup + q_per_tuple < sub_startup + sub_per_tuple
 }

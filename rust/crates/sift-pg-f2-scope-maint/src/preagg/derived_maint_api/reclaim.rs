@@ -1,20 +1,16 @@
 use super::tail::{
-    CDerivedPreReclaim, CTailCoarse, SIFT_DERIVED_PRE_BLOAT_PCT, SIFT_MSTEP_DEFERRED,
-    SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS,
-    derived_reclaim_at_pct, sift_derived_part_touches_tail, sift_fsm_effective_high_water,
-    sift_fsm_reclaim_maintenance, sift_fsm_rehome_cut, sift_fsm_slab_rehome_start,
+    CDerivedPreReclaim, CTailCoarse, SIFT_DERIVED_PRE_BLOAT_PCT, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE,
+    SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS, derived_reclaim_at_pct, sift_derived_part_touches_tail,
+    sift_fsm_effective_high_water, sift_fsm_reclaim_maintenance, sift_fsm_rehome_cut, sift_fsm_slab_rehome_start,
     sift_host_derived_meta_hw, sift_host_derived_move_ready_tail, sift_host_derived_open_part_rec,
-    sift_host_derived_reclaim_pacer_defer, sift_host_derived_rehome_meta_slabs_pg,
-    sift_host_derived_step_budget_spent, sift_host_derived_tail_coarse,
-    sift_host_derived_tail_shrink, sift_maint_standby_blocks_tail, sift_spool_close,
+    sift_host_derived_reclaim_pacer_defer, sift_host_derived_rehome_meta_slabs_pg, sift_host_derived_step_budget_spent,
+    sift_host_derived_tail_coarse, sift_host_derived_tail_shrink, sift_maint_standby_blocks_tail, sift_spool_close,
     sift_xid_unassignable,
 };
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::f2::preagg::derived::io_read::{
-    sift_rs_derived_is_fresh_tail, sift_rs_derived_reclaim_pre_coarse,
-};
+use crate::f2::preagg::derived::io_read::{sift_rs_derived_is_fresh_tail, sift_rs_derived_reclaim_pre_coarse};
 use crate::f2::preagg::derived::sched_tail::sift_derived_precheck_tail_pinned;
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_previous;
 use crate::f2::preagg::derived_ledger_api::sift_derived_get;
@@ -35,15 +31,7 @@ pub(crate) unsafe fn derived_reclaim_pre(
     unsafe {
         let (mut hw, mut nb) = (0u32, 0u32);
         let mut c = CTailCoarse::default();
-        sift_host_derived_tail_coarse(
-            index,
-            true,
-            blocks,
-            ptr::null_mut(),
-            &mut hw,
-            &mut nb,
-            &mut c,
-        );
+        sift_host_derived_tail_coarse(index, true, blocks, ptr::null_mut(), &mut hw, &mut nb, &mut c);
         let (mut clean, mut need_bloat, mut q_bloat) = (false, false, false);
         pg_global::result(|| {
             sift_rs_derived_reclaim_pre_coarse(
@@ -79,15 +67,7 @@ pub(crate) unsafe fn derived_fresh_tail(
         let (mut hw, mut post) = (0u32, CTailCoarse::default());
         if nblocks > blocks_before {
             let mut nb = 0u32;
-            sift_host_derived_tail_coarse(
-                index,
-                false,
-                0,
-                meta_out.cast(),
-                &mut hw,
-                &mut nb,
-                &mut post,
-            );
+            sift_host_derived_tail_coarse(index, false, 0, meta_out.cast(), &mut hw, &mut nb, &mut post);
         }
         let mut fresh = false;
         pg_global::result(|| {
@@ -103,11 +83,7 @@ pub(crate) unsafe fn derived_fresh_tail(
         fresh
     }
 }
-unsafe fn derived_tail_pinned(
-    index: *mut sift_abi::HostRel,
-    meta: *const c_void,
-    cut: u32,
-) -> bool {
+unsafe fn derived_tail_pinned(index: *mut sift_abi::HostRel, meta: *const c_void, cut: u32) -> bool {
     unsafe {
         let mut previous = SiftDerivedLedger::default();
         sift_derived_previous(index, meta, &mut previous);
@@ -204,8 +180,7 @@ pub(crate) unsafe fn derived_reclaim_after(
             return SIFT_MSTEP_DONE;
         }
         let (mut standby_skipped, mut lock_skipped) = (false, false);
-        let _ =
-            sift_host_derived_tail_shrink(index, false, &mut standby_skipped, &mut lock_skipped);
+        let _ = sift_host_derived_tail_shrink(index, false, &mut standby_skipped, &mut lock_skipped);
         if standby_skipped {
             sift_fsm_reclaim_maintenance(index);
         }
@@ -219,12 +194,10 @@ pub(crate) unsafe fn derived_reclaim_after(
         }
         let mut truncated = 0u64;
         if moved {
-            truncated +=
-                sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped);
+            truncated += sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped);
         }
         if rehome_tail_meta_slabs(index) {
-            truncated +=
-                sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped);
+            truncated += sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped);
         }
         if !moved && truncated == 0 {
             return SIFT_MSTEP_DONE;
@@ -236,9 +209,6 @@ pub(crate) unsafe fn derived_reclaim_after(
         }
     }
 }
-pub unsafe extern "C" fn sift_derived_reclaim(
-    index: *mut sift_abi::HostRel,
-    claim: *const SiftMaintClaim,
-) -> c_int {
+pub unsafe extern "C" fn sift_derived_reclaim(index: *mut sift_abi::HostRel, claim: *const SiftMaintClaim) -> c_int {
     unsafe { derived_reclaim_after(index, claim.cast(), 0) }
 }

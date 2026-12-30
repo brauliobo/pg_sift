@@ -4,28 +4,25 @@ pub(crate) use crate::scope::store::pg::gate_scope_lookup;
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::sift_pg_scan_pair_fold;
 pub(crate) use crate::scope::store::pg::{
-    gate_build_scan, gate_scope, gate_scope_deltas, gate_scope_handoff, gate_scope_handoff_end,
-    gate_scope_next, sift_pg_base_readiness_eval, sift_pg_bridge_coverage, sift_pg_buffile_close,
-    sift_pg_buffile_create_temp, sift_pg_buffile_read_exact, sift_pg_buffile_write,
-    sift_pg_bulk_run_eligible, sift_pg_col_meta_compat_flags, sift_pg_col_meta_high_water,
-    sift_pg_derived_get, sift_pg_derived_ledger_account_part, sift_pg_derived_ledger_write_below,
-    sift_pg_derived_move_idle_tail, sift_pg_derived_tail_cut, sift_pg_derived_tail_take_extents,
-    sift_pg_fileset_create_parts, sift_pg_fileset_export_close, sift_pg_fileset_open_parts_rd,
-    sift_pg_fsm_alloc_below, sift_pg_fsm_move_meta_below, sift_pg_fsm_note_orphans,
+    gate_build_scan, gate_scope, gate_scope_deltas, gate_scope_handoff, gate_scope_handoff_end, gate_scope_next,
+    sift_pg_base_readiness_eval, sift_pg_bridge_coverage, sift_pg_buffile_close, sift_pg_buffile_create_temp,
+    sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_bulk_run_eligible, sift_pg_col_meta_compat_flags,
+    sift_pg_col_meta_high_water, sift_pg_derived_get, sift_pg_derived_ledger_account_part,
+    sift_pg_derived_ledger_write_below, sift_pg_derived_move_idle_tail, sift_pg_derived_tail_cut,
+    sift_pg_derived_tail_take_extents, sift_pg_fileset_create_parts, sift_pg_fileset_export_close,
+    sift_pg_fileset_open_parts_rd, sift_pg_fsm_alloc_below, sift_pg_fsm_move_meta_below, sift_pg_fsm_note_orphans,
     sift_pg_fsm_release, sift_pg_gen_map_init, sift_pg_hold_interrupts, sift_pg_horizon_vac_begin,
-    sift_pg_index_ready_ok, sift_pg_limit_exceeded_err, sift_pg_manifest_commit_scopes,
-    sift_pg_manifest_read_scopes, sift_pg_mcxt_create_exact, sift_pg_mcxt_parent, sift_pg_meta_map,
-    sift_pg_part_blocks, sift_pg_part_move_tail, sift_pg_part_move_tail_guarded,
-    sift_pg_part_write_scope, sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan,
+    sift_pg_index_ready_ok, sift_pg_limit_exceeded_err, sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes,
+    sift_pg_mcxt_create_exact, sift_pg_mcxt_parent, sift_pg_meta_map, sift_pg_part_blocks, sift_pg_part_move_tail,
+    sift_pg_part_move_tail_guarded, sift_pg_part_write_scope, sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan,
     sift_pg_read_next_fxid, sift_pg_readiness_env, sift_pg_rel_locator_copy, sift_pg_rel_nblocks,
     sift_pg_scan_build_on_granule, sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done,
 };
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_scan_parts_add, sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_open,
-    sift_pg_scan_source, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header, sift_pg_source_next,
-    sift_pg_struct_walk_partitions, sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut,
-    sift_pg_tail_write_preferred, sift_pg_transform_part_blocks, sift_pg_uncommitted_track_extents,
-    sift_pg_uncommitted_track_part_guard,
+    sift_pg_scan_parts_add, sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_open, sift_pg_scan_source,
+    sift_pg_scope_am_ref, sift_pg_scope_am_ref_header, sift_pg_source_next, sift_pg_struct_walk_partitions,
+    sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut, sift_pg_tail_write_preferred,
+    sift_pg_transform_part_blocks, sift_pg_uncommitted_track_extents, sift_pg_uncommitted_track_part_guard,
 };
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::shared::CSiftPartitionEntry;
@@ -48,7 +45,7 @@ pub(crate) use crate::shared::CPartMove as CSiftPartMove;
 pub(crate) use crate::shared::CSecInput;
 /// Exact C ABI mirror of `SiftPart` (264 bytes).
 pub(crate) use crate::shared::CSiftPart;
-pub use sift_f2_scope_store::store_records::{CScopeGranSource};
+pub use sift_f2_scope_store::store_records::CScopeGranSource;
 pub(crate) use sift_f2_scope_store::store_records::{CDerivedBuildCow, CScopePartMapEntry};
 /// Exact C ABI mirror of `SiftScopeInputPart` (328 bytes).
 #[repr(C)]
@@ -216,20 +213,12 @@ pub(crate) fn sift_pg_maint_step_spent() -> bool {
     sift_maint_step_spent(sift_f2_step_budget())
 }
 #[inline]
-pub(crate) fn sift_pg_maint_step_can_reserve_since(
-    cost: u64,
-    count_write: bool,
-    started: u64,
-) -> bool {
+pub(crate) fn sift_pg_maint_step_can_reserve_since(cost: u64, count_write: bool, started: u64) -> bool {
     sift_maint_step_can_reserve_since(sift_f2_step_budget(), cost, count_write, started)
 }
 #[inline]
 pub(crate) fn sift_pg_mem_budget_maint(div: i32, min_mb: i32) -> u64 {
-    crate::host::sift_mem_budget_bytes(
-        sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(),
-        div,
-        min_mb,
-    ) as u64
+    crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), div, min_mb) as u64
 }
 pub(crate) use crate::host::sift_fsm_meta_move_set as sift_pg_fsm_meta_move_set;
 #[inline]
@@ -275,11 +264,7 @@ pub(crate) unsafe fn sift_source_begin(c: *mut c_void, e: *const CSiftPartitionE
 pub(crate) use crate::f2::cube::api::sift_scope_build_reports_granule;
 #[inline]
 pub(crate) fn extent_slots(version: u16, nchunks: u16) -> u32 {
-    if version >= 6 {
-        2 * u32::from(nchunks) + 6
-    } else {
-        2 * u32::from(nchunks) + 5
-    }
+    if version >= 6 { 2 * u32::from(nchunks) + 6 } else { 2 * u32::from(nchunks) + 5 }
 }
 #[inline]
 pub(crate) fn payload_pages(bytes: u64) -> u64 {

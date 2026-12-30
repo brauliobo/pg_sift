@@ -86,12 +86,7 @@ pub fn drop_dead_valid(src_valid: Option<&[u64]>, buf: &mut [u64], fail_row: i32
 }
 
 /// Combines validity masks for strict binary string concatenation.
-pub fn concat_strict_valid(
-    a_valid: Option<&[u64]>,
-    b_valid: Option<&[u64]>,
-    dst_valid: &mut [u64],
-    n: u16,
-) {
+pub fn concat_strict_valid(a_valid: Option<&[u64]>, b_valid: Option<&[u64]>, dst_valid: &mut [u64], n: u16) {
     let nw = words_for_rows(n).min(dst_valid.len());
     let tail = tail_mask_u16(n);
     for (w, dst) in dst_valid.iter_mut().enumerate().take(nw) {
@@ -101,24 +96,14 @@ pub fn concat_strict_valid(
 
 /// Parses an ASCII `date_trunc` unit name into its `0..8` discriminant.
 pub fn lookup_trunc_unit(s: &str) -> Option<i32> {
-    const NAMES: [&str; 8] = [
-        "second", "minute", "hour", "day", "week", "month", "quarter", "year",
-    ];
-    NAMES
-        .iter()
-        .position(|&name| s.eq_ignore_ascii_case(name))
-        .map(|i| i as i32)
+    const NAMES: [&str; 8] = ["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
+    NAMES.iter().position(|&name| s.eq_ignore_ascii_case(name)).map(|i| i as i32)
 }
 
 /// Parses an ASCII `EXTRACT(field FROM ...)` name into its `0..10` discriminant.
 pub fn lookup_extract_field(s: &str) -> Option<i32> {
-    const NAMES: [&str; 10] = [
-        "year", "quarter", "month", "day", "dow", "isodow", "doy", "hour", "minute", "epoch",
-    ];
-    NAMES
-        .iter()
-        .position(|&name| s.eq_ignore_ascii_case(name))
-        .map(|i| i as i32)
+    const NAMES: [&str; 10] = ["year", "quarter", "month", "day", "dow", "isodow", "doy", "hour", "minute", "epoch"];
+    NAMES.iter().position(|&name| s.eq_ignore_ascii_case(name)).map(|i| i as i32)
 }
 
 /// Compares two byte slices according to `SiftCmpOp` code `cmp`.
@@ -172,17 +157,9 @@ pub const fn plan_substr(s_pos: i64, l_len: i64, has_cnt: bool) -> SubstrPlan {
 /// Computes `(byte_start, byte_len)` for an ASCII string given `SubstrPlan::Slice`.
 #[inline]
 pub const fn substr_ascii_slice(slen: u32, s1: i64, take: i64, has_cnt: bool) -> (usize, usize) {
-    let bstart = if s1 > slen as i64 {
-        slen
-    } else {
-        (s1 - 1) as u32
-    };
+    let bstart = if s1 > slen as i64 { slen } else { (s1 - 1) as u32 };
     let rem = slen - bstart;
-    let blen = if has_cnt {
-        if take >= rem as i64 { rem } else { take as u32 }
-    } else {
-        rem
-    };
+    let blen = if has_cnt { if take >= rem as i64 { rem } else { take as u32 } } else { rem };
     (bstart as usize, blen as usize)
 }
 
@@ -233,18 +210,12 @@ pub const fn murmurhash64(mut k: u64) -> u64 {
 
 /// Returns whether `SiftValCache` must freeze rather than accept another insertion.
 #[inline]
-pub const fn val_cache_must_freeze(
-    n_entries: u32,
-    mem_bytes: usize,
-    cap: u32,
-    slot_bytes: usize,
-) -> bool {
+pub const fn val_cache_must_freeze(n_entries: u32, mem_bytes: usize, cap: u32, slot_bytes: usize) -> bool {
     let need_grow = (n_entries + 1) * 2 > cap;
     (n_entries as usize) >= VAL_CACHE_MAX_ENTRIES
         || mem_bytes >= VAL_CACHE_MAX_BYTES
         || (need_grow
-            && ((cap as usize) >= VAL_CACHE_MAX_CAP
-                || mem_bytes + (cap as usize) * slot_bytes > VAL_CACHE_MAX_BYTES))
+            && ((cap as usize) >= VAL_CACHE_MAX_CAP || mem_bytes + (cap as usize) * slot_bytes > VAL_CACHE_MAX_BYTES))
 }
 
 /// Returns whether a frozen `SiftValCache` should disable itself (hit rate < 10% after 4096 probes).
@@ -365,11 +336,7 @@ pub fn eval_derive_extract(
                 None => true,
                 Some(vs) => ((vs.get(w).copied().unwrap_or(0) >> (r & 63)) & 1) != 0,
             };
-            let ok_val = if is_src_valid {
-                extract_time_unit(int_at(r), unit_us)
-            } else {
-                None
-            };
+            let ok_val = if is_src_valid { extract_time_unit(int_at(r), unit_us) } else { None };
             match ok_val {
                 Some(x) => {
                     oi[r] = x;

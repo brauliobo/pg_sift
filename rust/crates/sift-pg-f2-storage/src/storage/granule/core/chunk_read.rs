@@ -14,37 +14,22 @@ pub unsafe fn sift_rs_granule_strs_range(
         let cr = &mut c;
         let to = if all_rows { cr.nrows } else { to_in };
         let k0 = sift_chunk_rank(&*cr, from);
-        let k1 = if to == cr.nrows {
-            cr.nnonnull
-        } else {
-            sift_chunk_rank(&*cr, to)
-        };
+        let k1 = if to == cr.nrows { cr.nnonnull } else { sift_chunk_rank(&*cr, to) };
         let span = (k1 - k0).max(1) as usize;
         let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
         let mut l_arr: Vec<u32> = vec![0u32; span];
         let res = sift_f2d_gran_chunk_strs_try(cr, k0, k1, p_arr.as_mut_ptr(), l_arr.as_mut_ptr());
         if res.is_ok() {
             let mut k = 0usize;
-            let dst_slice = opt_slice_mut(
-                out.cast::<core::mem::MaybeUninit<CStrCell>>(),
-                (to - from).max(0) as usize,
-            );
+            let dst_slice = opt_slice_mut(out.cast::<core::mem::MaybeUninit<CStrCell>>(), (to - from).max(0) as usize);
             let valid = validity(cr);
             for (i, slot) in (from..to).zip(dst_slice.iter_mut()) {
                 slot.write(if valid.contains(i as usize) {
-                    let cell = CStrCell {
-                        p: p_arr[k],
-                        len: l_arr[k],
-                        isnull: false,
-                    };
+                    let cell = CStrCell { p: p_arr[k], len: l_arr[k], isnull: false };
                     k += 1;
                     cell
                 } else {
-                    CStrCell {
-                        p: ptr::null(),
-                        len: 0,
-                        isnull: true,
-                    }
+                    CStrCell { p: ptr::null(), len: 0, isnull: true }
                 });
             }
         }
@@ -69,19 +54,11 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
                     return Ok(());
                 }
                 if cr.enc != SIFT_CENC_DICT_CODE || (*cr.ref_).enc & SIFT_ENC_PART_DICT == 0 {
-                    return Err(corrupt_err(format!(
-                        "sift: column {col} is not coded by the dictionary of its part"
-                    )));
+                    return Err(corrupt_err(format!("sift: column {col} is not coded by the dictionary of its part")));
                 }
                 if !values.is_empty() {
                     let mut codes = vec![0; cc_cap32(values.len())];
-                    sift_rs_cc_blob_u32(
-                        cr.body,
-                        cr.body_len,
-                        cr.nnonnull as u32,
-                        nmap,
-                        codes.as_mut_ptr(),
-                    )?;
+                    sift_rs_cc_blob_u32(cr.body, cr.body_len, cr.nnonnull as u32, nmap, codes.as_mut_ptr())?;
                     for (value, code) in values.iter_mut().zip(codes) {
                         *value = i64::from(map[code as usize]);
                     }
@@ -174,19 +151,12 @@ pub unsafe fn sift_rs_exc_reader_open(
         }
         err_ref.entries = exc_entries(err_ref.chunk.exc);
         err_ref.n_entries = u32::from((&*err_ref.chunk.exc).n_entries);
-        err_ref.payloads = err_ref
-            .entries
-            .add((err_ref.n_entries as usize) + 1)
-            .cast::<c_char>();
+        err_ref.payloads = err_ref.entries.add((err_ref.n_entries as usize) + 1).cast::<c_char>();
         err_ref.mask = exc_mask_of(err_ref.chunk.exc, (*err_ref.chunk.exc).flags);
         Ok(())
     }
 }
-pub fn exc_payload_one(
-    v: &CGranuleView,
-    col: c_int,
-    i: c_int,
-) -> Result<(*const c_char, u32), SiftError> {
+pub fn exc_payload_one(v: &CGranuleView, col: c_int, i: c_int) -> Result<(*const c_char, u32), SiftError> {
     let mut er = CExcReader::default();
     let mut len = 0u32;
     let mut p = ptr::null();
@@ -227,10 +197,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
                 return Err(corrupt_err("sift: the exceptions of a chunk do not fit it"));
             }
             if (hr.flags & SIFT_EXC_KINDS_PACKED) != 0
-                || !exc_row_maybe(
-                    opt_slice(exc_mask_of(h, hr.flags), SIFT_GRANULE_ROWS.div_ceil(64)),
-                    row as u32,
-                )
+                || !exc_row_maybe(opt_slice(exc_mask_of(h, hr.flags), SIFT_GRANULE_ROWS.div_ceil(64)), row as u32)
             {
                 return Ok(());
             }

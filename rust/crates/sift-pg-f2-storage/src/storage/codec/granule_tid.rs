@@ -35,13 +35,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
             ChunkRef::default()
         } else {
             let c = *cref;
-            ChunkRef {
-                off: c.off,
-                len: c.len,
-                enc: c.enc,
-                flags: c.flags,
-                nnonnull: c.nnonnull,
-            }
+            ChunkRef { off: c.off, len: c.len, enc: c.enc, flags: c.flags, nnonnull: c.nnonnull }
         };
         let opt = ChunkOpts {
             tier: tier_from_c(tier),
@@ -56,13 +50,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
         let mut buf = Vec::new();
         encode_tids(&mut buf, tids, &mut r, &opt, &CAbiHost)?;
         if !cref.is_null() {
-            *cref = CSiftChunkRef {
-                off: r.off,
-                len: r.len,
-                enc: r.enc,
-                flags: r.flags,
-                nnonnull: r.nnonnull,
-            };
+            *cref = CSiftChunkRef { off: r.off, len: r.len, enc: r.enc, flags: r.flags, nnonnull: r.nnonnull };
         }
         export_vec_buf(buf, out_ptr, out_len, out_cap);
         Ok(())

@@ -1,27 +1,24 @@
 use super::soa_read::host_alloc_copy;
 use super::{
-    F2C_PV_ELIDE, F2C_PV_ELIDE_CHILDREN, F2C_PV_ELIDE_GRANULE, F2C_PV_ELIDE_GROUP_END,
-    F2C_PV_ELIDE_SAME_REFS, F2C_PV_SOA_BINS_PICK, F2C_PV_SOA_BINS_TRACK, F2C_PV_SOA_PACK_BINS,
-    F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD, f2c_phase_visit, format_24_ext_write_allowed,
+    F2C_PV_ELIDE, F2C_PV_ELIDE_CHILDREN, F2C_PV_ELIDE_GRANULE, F2C_PV_ELIDE_GROUP_END, F2C_PV_ELIDE_SAME_REFS,
+    F2C_PV_SOA_BINS_PICK, F2C_PV_SOA_BINS_TRACK, F2C_PV_SOA_PACK_BINS, F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD,
+    f2c_phase_visit, format_24_ext_write_allowed,
 };
 use crate::host::{
-    SiftPreaggRollupElideArgs, host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free,
-    read_u64_le, sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
+    SiftPreaggRollupElideArgs, host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free, read_u64_le,
+    sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
 };
 use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_preagg::compact::pack_granule;
-use sift_f2_preagg::soa::pack::{
-    SIFT_PAG_SOA_MIN_CELLS, SIFT_SOA_SLICE_SEEK_BLOCKS, soa_gran_pack,
-};
+use sift_f2_preagg::soa::pack::{SIFT_PAG_SOA_MIN_CELLS, SIFT_SOA_SLICE_SEEK_BLOCKS, soa_gran_pack};
 use sift_f2_preagg::wire::{
     PreaggCell, SIFT_PAG_HAS_DIM_NULLS, SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PAG_HAS_DIM_NULLS_ZERO,
     SIFT_PAG_HAS_PACKED_DIST, SIFT_PAG_NULLS_HAS_ZERO, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAGIC,
-    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES, SIFT_PREAGG_PACKED_VERSION,
-    SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION,
-    SIFT_PREAGG_VERSION, WireLayout,
+    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES, SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION,
+    SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, WireLayout,
 };
 const F2C_PV_NULLS_ASSEMBLE: c_int = 50;
 const F2C_PV_NULLS_CUBE: c_int = 51;
@@ -55,11 +52,7 @@ unsafe fn decode_c_aos_cells_into(
         out.reserve(ncells - out.capacity());
     }
     for i in 0..ncells {
-        let Ok(cell) = PreaggCell::decode_aos(
-            c_cd,
-            WireLayout::Compact,
-            &bytes[i * csize..(i + 1) * csize],
-        ) else {
+        let Ok(cell) = PreaggCell::decode_aos(c_cd, WireLayout::Compact, &bytes[i * csize..(i + 1) * csize]) else {
             return false;
         };
         out.push(cell);
@@ -133,14 +126,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     let mut parsed = Vec::new();
     let mut buf = Vec::new();
     unsafe {
-        soa_gran_pack_with_scratch(
-            c_cd,
-            cells.cast::<u8>(),
-            ncells as usize,
-            out,
-            &mut parsed,
-            &mut buf,
-        );
+        soa_gran_pack_with_scratch(c_cd, cells.cast::<u8>(), ncells as usize, out, &mut parsed, &mut buf);
     }
 }
 pub(crate) unsafe fn sift_preagg_soa_cube_pack(
@@ -316,10 +302,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
             version: SIFT_PREAGG_VERSION,
             ncubes: nc as u16,
             ngranules: ng,
-            flags: flags
-                | SIFT_PAG_HAS_DIM_NULLS
-                | SIFT_PAG_HAS_DIM_NULLS_ZERO
-                | SIFT_PAG_HAS_DIM_NULLS_ANY,
+            flags: flags | SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO | SIFT_PAG_HAS_DIM_NULLS_ANY,
             cubes_off: size_of::<SiftPreaggSecHdr>() as u64,
             dist_off: 0,
         };
@@ -353,8 +336,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
                     continue;
                 }
                 let wd = sift_pg_base::guard::opt_slice(wdir_s[k], ng_u + 1);
-                let pdata =
-                    sift_pg_base::guard::opt_slice(packed_s[k].data, packed_s[k].len as usize);
+                let pdata = sift_pg_base::guard::opt_slice(packed_s[k].data, packed_s[k].len as usize);
                 for g in 0..ng_u {
                     let s0 = wd[g] as usize;
                     let s1 = wd[g + 1] as usize;
@@ -364,66 +346,40 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
                     }
                 }
             }
-            hdr.version = if has_seek {
-                SIFT_PREAGG_SEEK_VERSION
-            } else {
-                SIFT_PREAGG_SOA_VERSION
-            };
+            hdr.version = if has_seek { SIFT_PREAGG_SEEK_VERSION } else { SIFT_PREAGG_SOA_VERSION };
         }
         hdr.dist_off = if dist_ref.len > 0 { at as u64 } else { 0 };
         let total_cap = at + (dist_ref.len as usize);
         let mut out = Vec::with_capacity(total_cap);
-        let hdr_bytes = {
-            sift_pg_base::guard::opt_slice(
-                (&raw const hdr).cast::<u8>(),
-                size_of::<SiftPreaggSecHdr>(),
-            )
-        };
+        let hdr_bytes =
+            { sift_pg_base::guard::opt_slice((&raw const hdr).cast::<u8>(), size_of::<SiftPreaggSecHdr>()) };
         out.extend_from_slice(hdr_bytes);
         if nc > 0 {
-            let cd_bytes = {
-                sift_pg_base::guard::opt_slice(
-                    cd.as_ptr().cast::<u8>(),
-                    nc * size_of::<SiftPreaggCubeDesc>(),
-                )
-            };
+            let cd_bytes =
+                { sift_pg_base::guard::opt_slice(cd.as_ptr().cast::<u8>(), nc * size_of::<SiftPreaggCubeDesc>()) };
             out.extend_from_slice(cd_bytes);
         }
         if nulls_count > 0 && !nulls.is_null() {
-            let nbytes = {
-                sift_pg_base::guard::opt_slice(
-                    nulls.cast::<u8>(),
-                    nulls_count * size_of::<SiftPreaggGranNulls>(),
-                )
-            };
+            let nbytes =
+                { sift_pg_base::guard::opt_slice(nulls.cast::<u8>(), nulls_count * size_of::<SiftPreaggGranNulls>()) };
             out.extend_from_slice(nbytes);
         }
         host_free_ptr(nulls);
         for k in 0..nc {
             if !wdir_s[k].is_null() {
-                let wbytes = {
-                    sift_pg_base::guard::opt_slice(
-                        wdir_s[k].cast::<u8>(),
-                        (ng_u + 1) * size_of::<u32>(),
-                    )
-                };
+                let wbytes = { sift_pg_base::guard::opt_slice(wdir_s[k].cast::<u8>(), (ng_u + 1) * size_of::<u32>()) };
                 out.extend_from_slice(wbytes);
             }
             pad8_vec(&mut out);
             if cd[k].nsketches != 0 && !sketches.is_null() {
                 let ns = usize::from(cd[k].nsketches);
                 let sk_ptr = (*sketches.add(k)).as_ptr();
-                let sk_bytes = {
-                    sift_pg_base::guard::opt_slice(
-                        sk_ptr.cast::<u8>(),
-                        ns * size_of::<SiftPreaggSketchSpec>(),
-                    )
-                };
+                let sk_bytes =
+                    { sift_pg_base::guard::opt_slice(sk_ptr.cast::<u8>(), ns * size_of::<SiftPreaggSketchSpec>()) };
                 out.extend_from_slice(sk_bytes);
             }
             if packed_s[k].len > 0 && !packed_s[k].data.is_null() {
-                let pbytes =
-                    sift_pg_base::guard::opt_slice(packed_s[k].data, packed_s[k].len as usize);
+                let pbytes = sift_pg_base::guard::opt_slice(packed_s[k].data, packed_s[k].len as usize);
                 out.extend_from_slice(pbytes);
             }
             pad8_vec(&mut out);
@@ -460,39 +416,17 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
         };
         let ng_u = ng as usize;
         let use_soa = sift_preagg_soa_should_use(ncubes, ng, first);
-        let nulls_bytes = nc
-            .saturating_mul(ng_u)
-            .saturating_mul(size_of::<SiftPreaggGranNulls>());
+        let nulls_bytes = nc.saturating_mul(ng_u).saturating_mul(size_of::<SiftPreaggGranNulls>());
         let nulls = host_alloc_bytes(nulls_bytes, true).cast::<SiftPreaggGranNulls>();
-        let mut packed = [SiftPartBuf {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        }; SIFT_PREAGG_MAX_CUBES];
+        let mut packed = [SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 }; SIFT_PREAGG_MAX_CUBES];
         let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
         let mut cd = [SiftPreaggCubeDesc::default(); SIFT_PREAGG_MAX_CUBES];
-        let cube_s = if nc == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(cube, nc)
-        };
-        let first_s = if nc == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(first, nc)
-        };
-        let cells_s = if nc == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(cells, nc)
-        };
+        let cube_s = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(cube, nc) };
+        let first_s = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(first, nc) };
+        let cells_s = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(cells, nc) };
         let mut elided_first = vec![0u32; ng_u + 1];
         for k in 0..nc {
-            let mut elided_cells = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
+            let mut elided_cells = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             let elided = if k > 0 {
                 let sketches_ok = cube_s[k].nsketches == 0
                     || (!sketches.is_null() && {
@@ -550,24 +484,12 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
                 };
                 cube_nulls_into(&cube_s[k], ng_u, fk, cells_s[k].data, nk)
             }
-            cd[k].flags = (cd[k].flags & !SIFT_PCUBE_ROLLUP_ELIDED)
-                | if elided { SIFT_PCUBE_ROLLUP_ELIDED } else { 0 };
+            cd[k].flags = (cd[k].flags & !SIFT_PCUBE_ROLLUP_ELIDED) | if elided { SIFT_PCUBE_ROLLUP_ELIDED } else { 0 };
             wdir[k] = (host_alloc_bytes((ng_u + 1) * size_of::<u32>(), false)).cast::<u32>();
             let kcells_ptr = if elided { &elided_cells } else { &cells_s[k] };
-            let kfirst_ptr = if elided {
-                elided_first.as_ptr()
-            } else {
-                first_s[k].cast_const()
-            };
+            let kfirst_ptr = if elided { elided_first.as_ptr() } else { first_s[k].cast_const() };
             if use_soa {
-                sift_preagg_soa_cube_pack(
-                    &cd[k],
-                    ng,
-                    kfirst_ptr,
-                    kcells_ptr,
-                    wdir[k],
-                    &mut packed[k],
-                );
+                sift_preagg_soa_cube_pack(&cd[k], ng, kfirst_ptr, kcells_ptr, wdir[k], &mut packed[k]);
             } else if !wdir[k].is_null() && !kfirst_ptr.is_null() {
                 let (kf, wd) = {
                     (

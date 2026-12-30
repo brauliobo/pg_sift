@@ -2,8 +2,8 @@ use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{
-    c_try, fast_estate, fast_flags, fast_scan, fast_set_state, fast_state, fast_tuple,
-    invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_cur, p_u64, u64_p,
+    c_try, fast_estate, fast_flags, fast_scan, fast_set_state, fast_state, fast_tuple, invariant_check, mcxt_alloc,
+    mcxt_alloc_aligned, mcxt_cur, p_u64, u64_p,
 };
 use crate::abi::pg_leaves::{mcxt_alloc0, opaque};
 use crate::abi::pg_sys::{ExecShutdownNode, ExplainPropertyUInteger, bms_add_member};
@@ -14,24 +14,21 @@ use crate::gpu::query_api::sift_agg_gpu_agg;
 use crate::group::abi::CSiftAggGroup;
 use crate::group::summary::sift_agg_group_set_budget;
 use crate::host::{
-    exec_agg_bind_params, sift_agg_bq_open, sift_agg_explain_index, sift_agg_rel_open,
-    sift_agg_source_enter, sift_agg_star_open_deferred,
+    exec_agg_bind_params, sift_agg_bq_open, sift_agg_explain_index, sift_agg_rel_open, sift_agg_source_enter,
+    sift_agg_star_open_deferred,
 };
 use crate::host::{
-    sift_agg_group_finish, sift_agg_group_free, sift_agg_group_next, sift_agg_star_close,
-    sift_agg_star_one_pass, sift_agg_star_open, sift_agg_star_scan_keys, sift_mem_allocset_create,
+    sift_agg_group_finish, sift_agg_group_free, sift_agg_group_next, sift_agg_star_close, sift_agg_star_one_pass,
+    sift_agg_star_open, sift_agg_star_scan_keys, sift_mem_allocset_create,
 };
+use crate::host::{sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table, sift_agg_vexpr_quals};
 use crate::host::{
-    sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table, sift_agg_vexpr_quals,
-};
-use crate::host::{
-    sift_agg_scope_route_bind_star, sift_agg_scope_route_clear_star, sift_agg_star_passes,
-    sift_agg_star_shared, sift_agg_text_chunk, sift_agg_text_close, sift_agg_text_open,
+    sift_agg_scope_route_bind_star, sift_agg_scope_route_clear_star, sift_agg_star_passes, sift_agg_star_shared,
+    sift_agg_text_chunk, sift_agg_text_close, sift_agg_text_open,
 };
 use crate::par::node::{sift_agg_par_node_attached, sift_agg_par_node_set_alone};
 use crate::par::node_exec::{
-    sift_agg_par_node_initialize, sift_agg_par_node_reinitialize, sift_agg_par_node_shutdown,
-    sift_agg_par_node_worker,
+    sift_agg_par_node_initialize, sift_agg_par_node_reinitialize, sift_agg_par_node_shutdown, sift_agg_par_node_worker,
 };
 use crate::pg::externs::{MemoryContextReset, bms_free};
 use crate::scan::exec::{SSO_DONE, SSO_SCAN};
@@ -66,18 +63,10 @@ struct ScanOutput {
     star: *mut u8,
     text: *mut u8,
 }
-unsafe fn run_scan(
-    src: &CSiftAggScanSrc,
-    snap: *mut u8,
-    skip: (*const u64, c_int),
-    out: &ScanOutput,
-) {
+unsafe fn run_scan(src: &CSiftAggScanSrc, snap: *mut u8, skip: (*const u64, c_int), out: &ScanOutput) {
     unsafe {
-        let chunk: *const u8 = if out.text.is_null() {
-            ptr::null()
-        } else {
-            sift_agg_text_chunk as *const () as *const u8
-        };
+        let chunk: *const u8 =
+            if out.text.is_null() { ptr::null() } else { sift_agg_text_chunk as *const () as *const u8 };
         if src.index.is_null() {
             let f: unsafe extern "C" fn(
                 *const CSiftAggSpec,
@@ -221,13 +210,8 @@ pub fn scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     !(*pass.spec).cpu_rows.is_null(),
                 )
             {
-                let bridged = c_try(|| {
-                    sift_pg_map_single_key_bridge_spec(
-                        pass.spec,
-                        pass.heap.cast(),
-                        pass.index.cast(),
-                    )
-                })?;
+                let bridged =
+                    c_try(|| sift_pg_map_single_key_bridge_spec(pass.spec, pass.heap.cast(), pass.index.cast()))?;
                 if !bridged.is_null() {
                     pass.spec = bridged;
                     bridged_single_key = true;
@@ -281,23 +265,12 @@ pub fn scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             } else {
                 let text = if (*st.spec).text_indexoid != 0 {
                     let snap = u64_p::<c_void>(css_info(a.p0.cast())[6]);
-                    c_try(|| {
-                        sift_agg_text_open(
-                            st.spec,
-                            (*st.sources).heap,
-                            snap.cast(),
-                            mcxt_cur().cast(),
-                        )
-                    })?
+                    c_try(|| sift_agg_text_open(st.spec, (*st.sources).heap, snap.cast(), mcxt_cur().cast()))?
                 } else {
                     ptr::null_mut()
                 };
-                let out = ScanOutput {
-                    group: st.group,
-                    stats: &raw mut st.stats,
-                    star: st.star.cast(),
-                    text: text.cast(),
-                };
+                let out =
+                    ScanOutput { group: st.group, stats: &raw mut st.stats, star: st.star.cast(), text: text.cast() };
                 let res = c_try(|| run_scan(&pass, a.p2.cast(), (st.gpu.skip, st.gpu.nskip), &out));
                 if !text.is_null() {
                     let _ = c_try(|| sift_agg_text_close(text));
@@ -321,41 +294,23 @@ pub fn probe_path_averages(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 }
                 let f: unsafe extern "C" fn(*mut c_void, bool, *const c_void, f64) -> bool =
                     crate::abi::pg_leaves::fn_ptr((*(*src.ops).jsonb).float8_paths_bounded.cast());
-                let rel = if src.index.is_null() {
-                    src.heap
-                } else {
-                    src.index
-                };
+                let rel = if src.index.is_null() { src.heap } else { src.index };
                 let is_tbl = src.index.is_null();
-                let res = c_try(|| {
-                    f(
-                        rel.cast(),
-                        is_tbl,
-                        paths.cast(),
-                        f64::from_bits(0x58F0_0000_0000_0000),
-                    )
-                });
+                let res = c_try(|| f(rel.cast(), is_tbl, paths.cast(), f64::from_bits(0x58F0_0000_0000_0000)));
                 let _ = c_try(|| bms_free(paths));
                 a.b0 = res?;
             } else {
-                let cx =
-                    c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift avg bounds".as_ptr()))?;
+                let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift avg bounds".as_ptr()))?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 let res = (|| -> Result<(), SiftError> {
                     let mut stats: CSiftAggScanStats = sift_pg_base::zero::FromZeros::new_zeroed();
-                    let g = c_try(|| {
-                        crate::host::sift_agg_group_new(a.p1.cast(), cx.cast(), ptr::null_mut())
-                    })?;
+                    let g = c_try(|| crate::host::sift_agg_group_new(a.p1.cast(), cx.cast(), ptr::null_mut()))?;
                     let n = a.i1 as usize;
                     let vals = mcxt_alloc(cx.cast(), n * size_of::<u64>())?.cast::<u64>();
                     let mut bounded = *src;
                     bounded.spec = a.p1.cast();
-                    let out = ScanOutput {
-                        group: g,
-                        stats: &raw mut stats,
-                        star: ptr::null_mut(),
-                        text: ptr::null_mut(),
-                    };
+                    let out =
+                        ScanOutput { group: g, stats: &raw mut stats, star: ptr::null_mut(), text: ptr::null_mut() };
                     let res_scan = c_try(|| {
                         run_scan(&bounded, a.p2.cast(), (ptr::null(), 0), &out);
                         sift_agg_group_finish(g);
@@ -372,11 +327,7 @@ pub fn probe_path_averages(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     let nulls = a.p3.cast::<bool>();
                     let outs = a.p4.cast::<f64>();
                     for j in 0..n {
-                        *outs.add(j) = if *nulls.add(j) {
-                            0.0
-                        } else {
-                            f64::from_bits(*vals.add(j))
-                        };
+                        *outs.add(j) = if *nulls.add(j) { 0.0 } else { f64::from_bits(*vals.add(j)) };
                     }
                     let _ = c_try(|| sift_agg_group_free(g));
                     Ok(())
@@ -413,22 +364,15 @@ pub fn open_star(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         {
             let st = agg_state_tail(a.p0);
             if a.b0 {
-                let res =
-                    c_try(|| sift_agg_star_open(st.star.cast(), a.u0 as u32, st.nsources as u32))?;
+                let res = c_try(|| sift_agg_star_open(st.star.cast(), a.u0 as u32, st.nsources as u32))?;
                 a.i0 = i64::from(res);
             } else {
                 let pass0 = if st.star_preopened {
                     st.star_preopened = false;
                     SSO_SCAN
                 } else if (a.i0 as c_int) >= 0 {
-                    let nsrc = if !st.sources.is_null() {
-                        st.nsources
-                    } else {
-                        1
-                    };
-                    c_try(|| {
-                        sift_agg_star_open_deferred(st.star, nsrc as u32, a.i0 as c_int) as c_int
-                    })?
+                    let nsrc = if !st.sources.is_null() { st.nsources } else { 1 };
+                    c_try(|| sift_agg_star_open_deferred(st.star, nsrc as u32, a.i0 as c_int) as c_int)?
                 } else {
                     c_try(|| sift_agg_star_open(st.star.cast(), 0, st.nsources as u32))? as c_int
                 };
@@ -446,15 +390,10 @@ pub fn open_star(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     })?;
                 } else {
                     c_try(|| {
-                        sift_agg_scope_route_clear_star(
-                            st.spec.cast(),
-                            st.sources.cast(),
-                            st.nsources,
-                        );
+                        sift_agg_scope_route_clear_star(st.spec.cast(), st.sources.cast(), st.nsources);
                     })?;
                 }
-                let mp = pass0 != SSO_DONE as c_int
-                    && !c_try(|| sift_agg_star_one_pass(st.star.cast()))?;
+                let mp = pass0 != SSO_DONE as c_int && !c_try(|| sift_agg_star_one_pass(st.star.cast()))?;
                 a.b0 = mp;
                 st.star_multipass |= mp;
                 a.i0 = i64::from(pass0);
@@ -511,10 +450,7 @@ pub fn prepare_group(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 .cast();
             }
             if sp.part_finish {
-                st.pcx = c_try(|| {
-                    sift_mem_allocset_create(st.gcx, c"sift agg partition groups".as_ptr())
-                })?
-                .cast();
+                st.pcx = c_try(|| sift_mem_allocset_create(st.gcx, c"sift agg partition groups".as_ptr()))?.cast();
             }
             if st.group.is_null() {
                 let cx = if sp.part_finish { st.pcx } else { st.gcx };
@@ -551,9 +487,7 @@ pub fn finish_group(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         c_try(|| sift_agg_group_finish(st.group))
     }
 }
-pub fn advance_partition(
-    a: &mut SiftCoreBArgs,
-) -> Result<Option<sift_pg_base::pg::PgMcxtGuard>, SiftError> {
+pub fn advance_partition(a: &mut SiftCoreBArgs) -> Result<Option<sift_pg_base::pg::PgMcxtGuard>, SiftError> {
     unsafe {
         {
             let st = agg_state_tail(a.p0);
@@ -591,11 +525,7 @@ pub fn enter_sources(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 let _ = fast_estate(opaque(a.p1), opaque(es_info.as_mut_ptr()));
                 let snap = u64_p::<c_void>(es_info[0]);
                 for s in sift_pg_base::guard::opt_slice(st.sources, st.nsources.max(0) as usize) {
-                    let (rel, is_tbl) = if !s.index.is_null() {
-                        (s.index, false)
-                    } else {
-                        (s.heap, true)
-                    };
+                    let (rel, is_tbl) = if !s.index.is_null() { (s.index, false) } else { (s.heap, true) };
                     c_try(|| sift_agg_source_enter(rel.cast(), is_tbl, snap.cast()))?;
                 }
             }
@@ -690,9 +620,7 @@ pub fn open_scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn scan_context_create(
-    name: *const core::ffi::c_char,
-) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
+pub fn scan_context_create(name: *const core::ffi::c_char) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     unsafe { c_try(|| sift_mem_allocset_create(mcxt_cur(), name)) }
 }
 pub fn scan_context_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
@@ -702,15 +630,8 @@ pub fn open_scan_next(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         {
             let src = &*a.p0.cast::<CSiftAggSource>();
-            let mut b: crate::win::carry::CSiftAggBatch =
-                sift_pg_base::zero::FromZeros::new_zeroed();
-            let got = c_try(|| {
-                if let Some(f) = src.next {
-                    f(a.p0.cast(), &raw mut b)
-                } else {
-                    false
-                }
-            })?;
+            let mut b: crate::win::carry::CSiftAggBatch = sift_pg_base::zero::FromZeros::new_zeroed();
+            let got = c_try(|| if let Some(f) = src.next { f(a.p0.cast(), &raw mut b) } else { false })?;
             a.b0 = got;
             if got {
                 let dst = a.p1.cast::<CSiftVec>();
@@ -727,10 +648,7 @@ pub fn open_scan_next(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 pub fn alloc_column_sources(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         let mut nsrc: c_int = 0;
-        a.p0 = c_try(|| {
-            crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1.cast(), &raw mut nsrc)
-        })?
-        .cast();
+        a.p0 = c_try(|| crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1.cast(), &raw mut nsrc))?.cast();
         a.i0 = i64::from(nsrc);
         Ok(())
     }
@@ -755,13 +673,7 @@ pub fn column_type(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         let (mut ty, mut co, mut tm) = (0u32, 0u32, 0i32);
         c_try(|| {
-            get_atttypetypmodcoll(
-                a.u0 as u32,
-                a.i0 as i16,
-                &raw mut ty,
-                &raw mut tm,
-                &raw mut co,
-            );
+            get_atttypetypmodcoll(a.u0 as u32, a.i0 as i16, &raw mut ty, &raw mut tm, &raw mut co);
         })?;
         a.u0 = u64::from(ty);
         a.i0 = i64::from(tm);
@@ -787,8 +699,7 @@ pub fn open_column_run(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             let cx = u64_p::<sift_abi::HostMemCtx>(a.u1);
             let estate = u64_p::<c_void>(css_info(a.p0.cast())[2]);
             let in_ptr = a.p1;
-            let rel =
-                c_try(|| sift_agg_rel_open(estate.cast(), in_ptr.cast(), a.p2.cast(), false))?;
+            let rel = c_try(|| sift_agg_rel_open(estate.cast(), in_ptr.cast(), a.p2.cast(), false))?;
             let bs = if !a.p3.is_null() {
                 mcxt_alloc_aligned(cx, size_of::<crate::abi::vec::CSiftBatchSel>(), 64, true)?
             } else {
@@ -796,15 +707,7 @@ pub fn open_column_run(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             };
             let bq = if !a.p3.is_null() {
                 c_try(|| {
-                    sift_agg_bq_open(
-                        cx,
-                        a.p3.cast(),
-                        in_ptr.cast(),
-                        u64_p(a.u0),
-                        a.p4.cast(),
-                        ptr::null(),
-                        false,
-                    )
+                    sift_agg_bq_open(cx, a.p3.cast(), in_ptr.cast(), u64_p(a.u0), a.p4.cast(), ptr::null(), false)
                 })?
             } else {
                 ptr::null_mut()
@@ -828,13 +731,7 @@ pub fn next_column_batch(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         {
             let src = &*a.p0.cast::<CSiftAggSource>();
             let (p0, p1) = (a.p0, a.p1);
-            a.b0 = c_try(|| {
-                if let Some(f) = src.next {
-                    f(p0.cast(), p1.cast())
-                } else {
-                    false
-                }
-            })?;
+            a.b0 = c_try(|| if let Some(f) = src.next { f(p0.cast(), p1.cast()) } else { false })?;
             Ok(())
         }
     }
@@ -850,12 +747,7 @@ pub fn explain_column_scan(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             let flags = fast_flags(opaque(es));
             if (flags & 2) != 0 && a.b0 {
                 c_try(|| {
-                    ExplainPropertyUInteger(
-                        c"Rows Reread From Heap".as_ptr(),
-                        ptr::null(),
-                        a.u2,
-                        es.cast(),
-                    );
+                    ExplainPropertyUInteger(c"Rows Reread From Heap".as_ptr(), ptr::null(), a.u2, es.cast());
                 })?;
             }
             Ok(())

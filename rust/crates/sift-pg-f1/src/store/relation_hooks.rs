@@ -68,10 +68,7 @@ pub(crate) use crate::store::shims::prelude::{
     sift_rs_f1_store_tail_blocks as sift_f1s_store_tail_blocks_try,
     sift_rs_f1_store_truncate as sift_f1s_store_truncate_try,
 };
-pub(crate) unsafe fn sift_f1s_recycle_try(
-    rel: *mut sift_abi::HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_f1s_recycle_try(rel: *mut sift_abi::HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = 0;
     unsafe { crate::guard::run_ffi(err, || sift_rs_f1_recycle(rel, &mut r)) }
 }
@@ -81,10 +78,8 @@ pub(crate) fn sift_f1s_space_test_point(phase: i32) {
 }
 pub(crate) use crate::store::shims::prelude::{
     f1i_verify_run_rs as sift_f1i_verify_run_try, f1s_orphan_sweep_rs as sift_f1s_orphan_sweep_try,
-    f1s_run_chain_step_rs as sift_f1s_run_chain_step_try,
-    f1s_run_move_step_rs as sift_f1s_run_move_step_try,
-    f1s_run_shift_step_rs as sift_f1s_run_shift_step_try,
-    f1s_run_shrink_step_rs as sift_f1s_run_shrink_step_try,
+    f1s_run_chain_step_rs as sift_f1s_run_chain_step_try, f1s_run_move_step_rs as sift_f1s_run_move_step_try,
+    f1s_run_shift_step_rs as sift_f1s_run_shift_step_try, f1s_run_shrink_step_rs as sift_f1s_run_shrink_step_try,
     f1s_test_space_error_rs as sift_f1s_test_space_error_try,
 };
 /* ---- Lane & Tomb (`sift_f1lt_*`, `sift_f1tw_*`) ---- */

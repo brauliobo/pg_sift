@@ -1,7 +1,6 @@
 pub(crate) use crate::crt::host::misc::{
-    sift_r3_host_coll_ascii_lower_probe, sift_r3_host_coll_ctype_is_c,
-    sift_r3_host_coll_is_utf8_det, sift_r3_host_get_default_btree_opclass,
-    sift_r3_host_get_opclass_family, sift_r3_host_opclass_memo_begin,
+    sift_r3_host_coll_ascii_lower_probe, sift_r3_host_coll_ctype_is_c, sift_r3_host_coll_is_utf8_det,
+    sift_r3_host_get_default_btree_opclass, sift_r3_host_get_opclass_family, sift_r3_host_opclass_memo_begin,
     sift_r3_host_opclass_memo_slot, sift_r3_host_opclass_memo_valid, sift_r3_host_wait_event_new,
     sift_r3_host_wait_latch,
 };
@@ -67,11 +66,8 @@ pub(crate) unsafe fn sift_rs_r3_collation_ascii_lower(collid: u32) -> Result<boo
 pub(crate) unsafe fn sift_rs_r3_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> {
     unsafe {
         let gen_id = sift_r3_host_opclass_memo_begin();
-        let hit = OPCLASS_MEMO.with(|c| {
-            c.borrow()
-                .iter()
-                .find_map(|&(t, g, oc)| (t == type_oid && g == gen_id).then_some(oc))
-        });
+        let hit = OPCLASS_MEMO
+            .with(|c| c.borrow().iter().find_map(|&(t, g, oc)| (t == type_oid && g == gen_id).then_some(oc)));
         if let Some(oc) = hit {
             return Ok(oc);
         }
@@ -86,11 +82,7 @@ pub(crate) unsafe fn sift_rs_r3_default_btree_opclass(type_oid: u32) -> Result<u
 pub(crate) unsafe fn sift_rs_r3_default_btree_opfamily(type_oid: u32) -> Result<u32, SiftError> {
     unsafe {
         let opclass = sift_rs_r3_default_btree_opclass(type_oid)?;
-        Ok(if opclass != INVALID_OID {
-            sift_r3_host_get_opclass_family(opclass)
-        } else {
-            INVALID_OID
-        })
+        Ok(if opclass != INVALID_OID { sift_r3_host_get_opclass_family(opclass) } else { INVALID_OID })
     }
 }
 /* ---- follow.c flag ---- */
@@ -113,18 +105,13 @@ pub(crate) unsafe fn sift_rs_r3_build_guard_check(
     unsafe {
         let lib = cstr_or_empty(lib_build);
         let other_raw = cstr_or_empty(other_build);
-        let other = if max_len > 0 && other_raw.len() > max_len {
-            &other_raw[..max_len]
-        } else {
-            other_raw
-        };
+        let other = if max_len > 0 && other_raw.len() > max_len { &other_raw[..max_len] } else { other_raw };
         if lib == other {
             return Ok(());
         }
         let shown = if other.is_empty() { "(unknown)" } else { other };
-        let msg = format!(
-            "pg_sift build {lib} of this worker differs from build {shown} of the process that started it"
-        );
+        let msg =
+            format!("pg_sift build {lib} of this worker differs from build {shown} of the process that started it");
         Err(pg_err(
             ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
             &msg,

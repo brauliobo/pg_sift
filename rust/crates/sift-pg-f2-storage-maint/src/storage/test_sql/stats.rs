@@ -3,14 +3,14 @@ use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_rows;
 use crate::f2::storage::root::pg_prims::SIFT_PART_CHANGE;
 use crate::f2::storage::test_sql::common::{
-    col_meta_read, find_parts_rs, open_idx_share_nolock, part_pd_head_rs, part_tail_read_rs,
-    partentry_disk_tail_blk, read_all_partitions,
+    col_meta_read, find_parts_rs, open_idx_share_nolock, part_pd_head_rs, part_tail_read_rs, partentry_disk_tail_blk,
+    read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BUF_LOCK_SHARE, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, LOCK_SHARE,
-    REL_CLOSE_INDEX, REL_CLOSE_TABLE, REL_OPEN_PG_INDEX, REL_OPEN_PG_TABLE, RelGuard, SqlRet,
-    arg_bool, arg_bytes, arg_i32, arg_i64, arg_oid, d_bool, d_i32, d_i64, datum_record,
-    datum_record_i64s, datum_text, err_msg, pg_usage, pg_xact_ctx, rel_info,
+    BUF_LOCK_EXCL, BUF_LOCK_SHARE, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, LOCK_SHARE, REL_CLOSE_INDEX,
+    REL_CLOSE_TABLE, REL_OPEN_PG_INDEX, REL_OPEN_PG_TABLE, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i32, arg_i64,
+    arg_oid, d_bool, d_i32, d_i64, datum_record, datum_record_i64s, datum_text, err_msg, pg_usage, pg_xact_ctx,
+    rel_info,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::host::{sift_rs_r3_cache_discard_all, sift_rs_r3_part_lock_acquire};
@@ -20,10 +20,12 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_tier::test_sql_stats_records::{
+    BuildStats, CPendDelPageHead, CPlanSnapshotHead, CompactTotals, L0_NEVENTS,
+};
 use sift_host::SiftError;
 use std::sync::Mutex;
 use std::time::Instant;
-use sift_f2_tier::test_sql_stats_records::{BuildStats, CPendDelPageHead, CPlanSnapshotHead, CompactTotals, L0_NEVENTS};
 const STATS_BLOCK_BYTES: i32 = sift_abi::pg::BLCKSZ as i32;
 #[repr(C)]
 struct CStageStats {
@@ -99,11 +101,7 @@ fn set_unique_stats_locked(bs: &mut BuildStats, stage: *const c_void, failed: bo
     bs.unique_stats[0] = read_stage_stat(stage.cast(), 10);
     bs.unique_stats[1] = read_stage_stat(stage.cast(), 11);
     bs.unique_stats[2] = read_stage_stat(stage.cast(), 12);
-    bs.unique_stats[3] = if failed {
-        read_stage_stat(stage.cast(), 13)
-    } else {
-        0
-    };
+    bs.unique_stats[3] = if failed { read_stage_stat(stage.cast(), 13) } else { 0 };
 }
 /* ---- C-ABI hooks for build_stats and compact_stats ---- */
 pub unsafe extern "C" fn sift_f2_build_stats_reset() {
@@ -117,9 +115,7 @@ pub unsafe extern "C" fn sift_f2_build_stats_reset() {
 pub unsafe extern "C" fn sift_f2_build_stats_monotonic() {
     lock_build().sample_monotonic = true;
 }
-pub unsafe extern "C" fn sift_f2_build_unique_stats_error(
-    stage: *const sift_abi::handles::SiftF2StageStats,
-) {
+pub unsafe extern "C" fn sift_f2_build_unique_stats_error(stage: *const sift_abi::handles::SiftF2StageStats) {
     let mut bs = lock_build();
     set_unique_stats_locked(&mut bs, stage.cast(), true);
 }
@@ -159,11 +155,7 @@ pub unsafe extern "C" fn sift_f2_build_set_stats(
     bs.first_claim = read_stage_stat(stage.cast(), 14) as i32;
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_note(
-    res: *const CSiftCompactResult,
-    join_only: bool,
-    done: bool,
-) {
+pub unsafe extern "C" fn sift_compact_note(res: *const CSiftCompactResult, join_only: bool, done: bool) {
     let mut t = lock_compact();
     if !done {
         t.deferred += 1;
@@ -302,12 +294,7 @@ pub fn sql_l0_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
 pub fn sql_l0_plan_probe(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let c = requests::PlanCache {
-        relation: (rel.raw()).cast(),
-        context: (cx).cast(),
-        ..Default::default()
-    }
-    .run()?;
+    let c = requests::PlanCache { relation: (rel.raw()).cast(), context: (cx).cast(), ..Default::default() }.run()?;
     let mut plan = c.plan;
     let mut hc = requests::HasLevelZero {
         relation: (rel.raw()).cast(),
@@ -324,27 +311,17 @@ pub fn sql_l0_plan_probe(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     hc.call()?;
     plan = hc.plan;
     let io1 = pg_usage()?;
-    let blocks =
-        (io1.shared_blks_hit - io0.shared_blks_hit) + (io1.shared_blks_read - io0.shared_blks_read);
+    let blocks = (io1.shared_blks_hit - io0.shared_blks_hit) + (io1.shared_blks_read - io0.shared_blks_read);
     let lock_key = arg_i64(fcinfo, 1)?;
     if lock_key != 0 {
-        requests::Lock {
-            action: 0,
-            key: lock_key,
-            ..Default::default()
-        }
-        .run()?;
+        requests::Lock { action: 0, key: lock_key, ..Default::default() }.run()?;
     }
     hc.plan = plan;
     hc.call()?;
     let after = hc.found;
     plan = hc.plan;
     let version_after = unsafe { (*plan.cast::<CPlanSnapshotHead>()).manifest_version };
-    SqlRet::text(&format!(
-        "{}|{version}|{}|{version_after}|{blocks}",
-        i32::from(before),
-        i32::from(after)
-    ))
+    SqlRet::text(&format!("{}|{version}|{}|{version_after}|{blocks}", i32::from(before), i32::from(after)))
 }
 pub fn sql_tail_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
@@ -354,10 +331,7 @@ pub fn sql_tail_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         if e.part_id == part && partentry_disk_tail_blk(e) != INVALID_BLOCK_NUMBER {
             let mut buf = Vec::with_capacity(size_of::<CSiftPartitionEntry>() + size_of::<u64>());
             let eb = unsafe {
-                sift_pg_base::guard::opt_slice(
-                    (&raw const *e).cast::<u8>(),
-                    size_of::<CSiftPartitionEntry>(),
-                )
+                sift_pg_base::guard::opt_slice((&raw const *e).cast::<u8>(), size_of::<CSiftPartitionEntry>())
             };
             buf.extend_from_slice(eb);
             buf.extend_from_slice(&version.to_ne_bytes());
@@ -405,33 +379,17 @@ pub fn sql_rehome_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &nulls)?))
 }
 pub fn sql_hold_track_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open(
-        arg_oid(fcinfo, 0)?,
-        LOCK_ACCESS_SHARE,
-        REL_OPEN_PG_INDEX,
-        REL_CLOSE_INDEX,
-        LOCK_ACCESS_SHARE,
-    )?;
+    let rel =
+        RelGuard::open(arg_oid(fcinfo, 0)?, LOCK_ACCESS_SHARE, REL_OPEN_PG_INDEX, REL_CLOSE_INDEX, LOCK_ACCESS_SHARE)?;
     let _buf = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
-    requests::Lock {
-        action: 1,
-        key: arg_i64(fcinfo, 1)?,
-        ..Default::default()
-    }
-    .run()?;
+    requests::Lock { action: 1, key: arg_i64(fcinfo, 1)?, ..Default::default() }.run()?;
     Ok(SqlRet::Void)
 }
 fn track_read_us(index: *mut HostRel, heap: *mut HostRel) -> Result<i64, SiftError> {
     let snap = pg_xact_ctx(8)?.snap;
     let start = Instant::now();
     let ready = unsafe {
-        crate::f2::storage::root::dml::track::track_readiness_ver(
-            index,
-            heap,
-            snap,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?
+        crate::f2::storage::root::dml::track::track_readiness_ver(index, heap, snap, ptr::null_mut(), ptr::null_mut())?
     } == crate::f2::consts::SIFT_SCOPE_READY;
     let us = start.elapsed().as_micros() as i64;
     Ok(if ready { 1 } else { -1 } * (1 + us))
@@ -441,21 +399,9 @@ fn open_index_and_heap(
     lock: i64,
     close_lock: i64,
 ) -> Result<(RelGuard, RelGuard), SiftError> {
-    let index = RelGuard::open(
-        arg_oid(fcinfo, 0)?,
-        lock,
-        REL_OPEN_PG_INDEX,
-        REL_CLOSE_INDEX,
-        close_lock,
-    )?;
+    let index = RelGuard::open(arg_oid(fcinfo, 0)?, lock, REL_OPEN_PG_INDEX, REL_CLOSE_INDEX, close_lock)?;
     let info = rel_info(index.raw(), false)?;
-    let heap = RelGuard::open(
-        info.indrelid,
-        lock,
-        REL_OPEN_PG_TABLE,
-        REL_CLOSE_TABLE,
-        close_lock,
-    )?;
+    let heap = RelGuard::open(info.indrelid, lock, REL_OPEN_PG_TABLE, REL_CLOSE_TABLE, close_lock)?;
     Ok((index, heap))
 }
 pub fn sql_track_read(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -475,11 +421,7 @@ pub fn sql_track_read(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             *slot = track_read_us(index.raw(), heap.raw())?;
         }
         timings.sort_unstable();
-        us = if timings[0] < 0 {
-            timings[0]
-        } else {
-            timings[timings.len() / 2]
-        };
+        us = if timings[0] < 0 { timings[0] } else { timings[timings.len() / 2] };
     }
     Ok(SqlRet::i64(us))
 }
@@ -504,12 +446,8 @@ pub fn sql_pend_loop(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         pages += 1;
     }
     let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_EXCL)?;
-    let mut xc = requests::PageUpdate {
-        relation: (rel.raw()).cast(),
-        mode: 0,
-        buffer: pin.into_buf(),
-        ..Default::default()
-    };
+    let mut xc =
+        requests::PageUpdate { relation: (rel.raw()).cast(), mode: 0, buffer: pin.into_buf(), ..Default::default() };
     xc.call()?;
     unsafe { (*xc.data.cast::<CPendDelPageHead>()).next_blk = pd_head };
     xc.mode = 1;
@@ -530,11 +468,7 @@ pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         }
         let pin = BufPin::read(rel.raw(), 1, blk, BUF_LOCK_EXCL)?;
         let vb = value.to_ne_bytes();
-        sift_pg_base::guard::copy_opt(
-            vb.as_ptr(),
-            pin.page.cast::<u8>().add(off as usize),
-            width.max(0) as usize,
-        );
+        sift_pg_base::guard::copy_opt(vb.as_ptr(), pin.page.cast::<u8>().add(off as usize), width.max(0) as usize);
         pin.finish(true, true, None, false)?;
         drop(rel);
         crate::guard::call_host(|eb| sift_rs_r3_cache_discard_all(eb))?;
@@ -552,21 +486,10 @@ pub fn sql_unique_partial_insert(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
     .run()?;
     let returned = c.unique;
     let staged = unsafe { sift_stage_rows(index.raw()) };
-    SqlRet::text(&format!(
-        "{} {staged}",
-        if returned { "true" } else { "false" }
-    ))
+    SqlRet::text(&format!("{} {staged}", if returned { "true" } else { "false" }))
 }
-pub fn sql_part_stream_abort_holdoff(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open(
-        arg_oid(fcinfo, 0)?,
-        LOCK_ROW_EXCL,
-        REL_OPEN_PG_TABLE,
-        REL_CLOSE_TABLE,
-        LOCK_ROW_EXCL,
-    )?;
+pub fn sql_part_stream_abort_holdoff(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::open(arg_oid(fcinfo, 0)?, LOCK_ROW_EXCL, REL_OPEN_PG_TABLE, REL_CLOSE_TABLE, LOCK_ROW_EXCL)?;
     let caller = arg_i32(fcinfo, 1)? as u32;
     let info = rel_info(rel.raw(), false)?;
     let c = requests::AbortStream {
@@ -575,9 +498,5 @@ pub fn sql_part_stream_abort_holdoff(
         holdoff: u64::from(caller),
     }
     .run()?;
-    SqlRet::text(&format!(
-        "{} {}",
-        if info.local_bufs { "local" } else { "shared" },
-        c.block as u32
-    ))
+    SqlRet::text(&format!("{} {}", if info.local_bufs { "local" } else { "shared" }, c.block as u32))
 }

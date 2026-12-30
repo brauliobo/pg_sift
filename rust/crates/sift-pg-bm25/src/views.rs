@@ -9,8 +9,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_pg_base::guard::opt_slice;
 
 use crate::eval_abi::{
-    CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftFilter, CSiftFilterSB, CSiftPlan,
-    CSiftQNode, CSiftQuery, CWbufHit, CWbufTfs,
+    CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftFilter, CSiftFilterSB, CSiftPlan, CSiftQNode, CSiftQuery,
+    CWbufHit, CWbufTfs,
 };
 use crate::runs::{CBatch, CRunReader};
 use crate::seg_abi::{CSiftAttrTest, CSiftSegment, pc64};
@@ -57,12 +57,7 @@ impl<'a> FilterView<'a> {
     /// Intersects `mask` with the filter's page row bitmap for `page` inside `fs_ref`.
     /// Returns `false` if the page is excluded by the filter.
     #[inline]
-    pub fn apply_page_mask(
-        &self,
-        fs_ref: &CSiftFilterSB,
-        page: usize,
-        mask: &mut [u64; SIFT_OFFMASK_WORDS],
-    ) -> bool {
+    pub fn apply_page_mask(&self, fs_ref: &CSiftFilterSB, page: usize, mask: &mut [u64; SIFT_OFFMASK_WORDS]) -> bool {
         let (wd, bit) = (page / 64, page & 63);
         let Some(&pword) = fs_ref.pages.get(wd) else {
             return false;
@@ -233,11 +228,7 @@ impl<'a> EvalLeafView<'a> {
     #[inline]
     pub unsafe fn seg_terms(&self, seg_idx: usize) -> &'a [CLeafTerm] {
         let nt = self.nterms.get(seg_idx).copied().unwrap_or(0).max(0) as usize;
-        let ptr = self
-            .terms
-            .get(seg_idx)
-            .copied()
-            .unwrap_or(core::ptr::null_mut());
+        let ptr = self.terms.get(seg_idx).copied().unwrap_or(core::ptr::null_mut());
         // SAFETY: caller guarantees `terms[seg_idx]` is valid for `nt` entries.
         unsafe { opt_slice(ptr, nt) }
     }

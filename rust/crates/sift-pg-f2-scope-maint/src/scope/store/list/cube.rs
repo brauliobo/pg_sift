@@ -5,8 +5,7 @@ const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
 pub use crate::scope::store::list::cube_overlay::ListCubeDeltaOverlay;
 use crate::scope::store::list::cube_overlay::sift_f2b_hook_list_cube_overlay;
 use crate::scope::store::list::cube_rt::{
-    sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean,
-    sift_f2b_hook_list_cube_read_raw,
+    sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean, sift_f2b_hook_list_cube_read_raw,
 };
 pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     scan: *mut sift_abi::HostIndexScan,
@@ -22,18 +21,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     if legacy_f2 {
         return Ok(());
     }
-    unsafe {
-        sift_f2b_hook_list_cube_attach_run(
-            scan.cast(),
-            b,
-            excl_leaf,
-            first,
-            end,
-            key_shard_id,
-            key_shard_n,
-            buf,
-        )
-    }
+    unsafe { sift_f2b_hook_list_cube_attach_run(scan.cast(), b, excl_leaf, first, end, key_shard_id, key_shard_n, buf) }
 }
 pub unsafe fn sift_f2_scope_list_cube_clean(sc: *const sift_abi::HostScope) -> bool {
     if sc.is_null() {

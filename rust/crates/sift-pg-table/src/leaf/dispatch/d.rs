@@ -12,10 +12,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             2 => {
                 slot_unpack_tid(io.p1.cast(), io.u0);
-                io.p1
-                    .byte_add(pg_layout().slot_table_oid)
-                    .cast::<u32>()
-                    .write_unaligned(io.a);
+                io.p1.byte_add(pg_layout().slot_table_oid).cast::<u32>().write_unaligned(io.a);
                 Ok(())
             }
             3 => {
@@ -27,11 +24,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             5 => {
-                let mut ctx = VbChunkCtx {
-                    rel: io.p0.cast(),
-                    exhausted: false,
-                    err: None,
-                };
+                let mut ctx = VbChunkCtx { rel: io.p0.cast(), exhausted: false, err: None };
                 let mut sub = CSiftF2PgIo {
                     p0: io.p0,
                     p1: (dml_vb_chunk_cb as *mut u8).cast(),
@@ -54,17 +47,13 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     io.b1 = io.cp0.is_null();
                 } else {
                     io.i0 = i64::from(
-                        sift_pg_base::pg::ast::bms_iter(io.cp0.cast())
-                            .find(|&x| x > io.i0 as i32)
-                            .unwrap_or(-1),
+                        sift_pg_base::pg::ast::bms_iter(io.cp0.cast()).find(|&x| x > io.i0 as i32).unwrap_or(-1),
                     );
                 }
                 Ok(())
             }
             11 => {
-                io.p1
-                    .cast::<sift_abi::ffi::CItemPointerData>()
-                    .write(sift_abi::ffi::CItemPointerData::from_u64(io.u0));
+                io.p1.cast::<sift_abi::ffi::CItemPointerData>().write(sift_abi::ffi::CItemPointerData::from_u64(io.u0));
                 Ok(())
             }
             12 => {
@@ -73,42 +62,23 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             13 => {
                 let mut eb = SiftErrBuf::default();
-                let raw = sift_host_alloc(
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    pg_layout().size_siftscanshell,
-                    8,
-                    true,
-                    &mut eb,
-                );
+                let raw =
+                    sift_host_alloc(ptr::null_mut(), ptr::null_mut(), pg_layout().size_siftscanshell, 8, true, &mut eb);
                 if raw.is_null() {
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
-                let mut sub = CSiftF2PgIo {
-                    p0: io.p0,
-                    p1: io.p1,
-                    a: io.a,
-                    ..Default::default()
-                };
+                let mut sub = CSiftF2PgIo { p0: io.p0, p1: io.p1, a: io.a, ..Default::default() };
                 pg_call(113, &mut sub)?;
                 let sn = sub.p2;
                 let p = raw.cast::<u8>();
                 {
                     wr_at(p, pg_layout().scan_rel, io.p0);
                     wr_at(p, pg_layout().scan_snapshot, sn);
-                    p.add(pg_layout().scan_nkeys)
-                        .cast::<c_int>()
-                        .write_unaligned(io.b as i32);
+                    p.add(pg_layout().scan_nkeys).cast::<c_int>().write_unaligned(io.b as i32);
                     wr_at(p, pg_layout().scan_key, io.p2);
-                    p.add(pg_layout().scan_rs_flags)
-                        .cast::<u32>()
-                        .write_unaligned(io.a);
+                    p.add(pg_layout().scan_rs_flags).cast::<u32>().write_unaligned(io.a);
                     wr_at(p, pg_layout().scan_rs_parallel, io.p3);
-                    wr_at(
-                        p,
-                        pg_layout().f2_scan_ops,
-                        &raw const crate::f2::ops_vtable::sift_tbl_v2_ops,
-                    );
+                    wr_at(p, pg_layout().f2_scan_ops, &raw const crate::f2::ops_vtable::sift_tbl_v2_ops);
                     wr_at(p, pg_layout().f2_scan_rs, io.p4);
                 }
                 io.p1 = raw.cast();
@@ -127,10 +97,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 let p = io.p1.cast::<u8>();
                 io.p2 = rd_at(p, pg_layout().scan_rel);
                 io.p3 = rd_at(p, pg_layout().scan_snapshot);
-                io.a = p
-                    .add(pg_layout().scan_rs_flags)
-                    .cast::<u32>()
-                    .read_unaligned();
+                io.a = p.add(pg_layout().scan_rs_flags).cast::<u32>().read_unaligned();
                 io.p4 = rd_at(p, pg_layout().scan_rs_parallel);
                 Ok(())
             }
@@ -141,18 +108,12 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 pg_call(115, io)
             }
             15 if io.a == 1 => {
-                let lk = (*io.p1.cast::<CSiftTblF2Parallel>())
-                    .lock
-                    .as_mut_ptr()
-                    .cast();
+                let lk = (*io.p1.cast::<CSiftTblF2Parallel>()).lock.as_mut_ptr().cast();
                 sift_shm_host_lwlock_acq(lk, true);
                 Ok(())
             }
             15 if io.a == 2 => {
-                let lk = (*io.p1.cast::<CSiftTblF2Parallel>())
-                    .lock
-                    .as_mut_ptr()
-                    .cast();
+                let lk = (*io.p1.cast::<CSiftTblF2Parallel>()).lock.as_mut_ptr().cast();
                 sift_shm_host_lwlock_rel(lk);
                 Ok(())
             }
@@ -177,12 +138,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 if io.cp1.is_null() || !(*io.cp1.cast::<CColMapPrefix>()).has_missing {
                     return Ok(());
                 }
-                let mut chk = CSiftF2PgIo {
-                    p0: io.p0,
-                    p1: io.p1,
-                    a: 0,
-                    ..Default::default()
-                };
+                let mut chk = CSiftF2PgIo { p0: io.p0, p1: io.p1, a: 0, ..Default::default() };
                 pg_call(118, &mut chk)?;
                 if !chk.b0 {
                     return Ok(());
@@ -197,22 +153,12 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                         && *map.phys_col.add(lf as usize) < 0
                         && sift_col_delta_find_row(io.p2.cast(), a as i16, row).is_null()
                     {
-                        let mut mio = CSiftF2PgIo {
-                            p1: io.p1,
-                            a: 1,
-                            b: a as u32,
-                            ..Default::default()
-                        };
+                        let mut mio = CSiftF2PgIo { p1: io.p1, a: 1, b: a as u32, ..Default::default() };
                         pg_call(118, &mut mio)?;
                         if mio.b0 {
                             let mut isn = false;
                             let _ = sift_f2_slot_getattr_single(io.p1.cast(), a, &mut isn);
-                            let mut gio = CSiftF2PgIo {
-                                p1: io.p1,
-                                a: 2,
-                                b: a as u32,
-                                ..Default::default()
-                            };
+                            let mut gio = CSiftF2PgIo { p1: io.p1, a: 2, b: a as u32, ..Default::default() };
                             pg_call(118, &mut gio)?;
                         }
                     }
@@ -269,35 +215,19 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             1 => {
                 let s = io.p1.cast::<u8>();
                 {
-                    let is_f2 =
-                        rd_at::<*const c_void>(s, pg_layout().slot_ops) == sift_f2_slot_ops();
+                    let is_f2 = rd_at::<*const c_void>(s, pg_layout().slot_ops) == sift_f2_slot_ops();
                     let desc = rd_at::<*const c_void>(s, pg_layout().slot_desc);
                     let pos = s.add(pg_layout().slot_pos).cast::<u16>().read_unaligned();
                     io.b0 = is_f2;
-                    io.p2 = if is_f2 {
-                        rd_at::<*mut c_void>(s, pg_layout().slot_f2_rs)
-                    } else {
-                        ptr::null_mut()
-                    };
+                    io.p2 = if is_f2 { rd_at::<*mut c_void>(s, pg_layout().slot_f2_rs) } else { ptr::null_mut() };
                     io.p3 = rd_at(s, pg_layout().slot_mcxt);
                     io.p4 = rd_at(s, pg_layout().slot_values);
                     io.cp0 = rd_at::<*const c_void>(s, pg_layout().slot_isnull);
                     io.a = sift_pg_base::sys::pg_tupdesc_natts(desc.cast()) as u32;
-                    io.b = u32::from(
-                        s.add(pg_layout().slot_nvalid)
-                            .cast::<u16>()
-                            .read_unaligned(),
-                    );
-                    io.c = s
-                        .add(pg_layout().slot_table_oid)
-                        .cast::<u32>()
-                        .read_unaligned();
+                    io.b = u32::from(s.add(pg_layout().slot_nvalid).cast::<u16>().read_unaligned());
+                    io.c = s.add(pg_layout().slot_table_oid).cast::<u32>().read_unaligned();
                     io.b1 = pos != 0;
-                    io.u0 = if pos != 0 {
-                        slot_pack_tid(io.p1.cast())
-                    } else {
-                        0
-                    };
+                    io.u0 = if pos != 0 { slot_pack_tid(io.p1.cast()) } else { 0 };
                 }
                 Ok(())
             }
@@ -306,27 +236,19 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 Ok(())
             }
             2 if io.a == 3 => {
-                io.p1
-                    .byte_add(pg_layout().slot_nvalid)
-                    .cast::<i16>()
-                    .write_unaligned(io.b as i16);
+                io.p1.byte_add(pg_layout().slot_nvalid).cast::<i16>().write_unaligned(io.b as i16);
                 Ok(())
             }
             2 if io.a == 4 => {
                 let s = io.p1.cast::<u8>();
                 let fl = s.add(pg_layout().slot_flags).cast::<u16>();
                 fl.write_unaligned(fl.read_unaligned() & !(pg_layout().tts_flag_empty as u16));
-                s.add(pg_layout().slot_nvalid)
-                    .cast::<i16>()
-                    .write_unaligned(0);
+                s.add(pg_layout().slot_nvalid).cast::<i16>().write_unaligned(0);
                 Ok(())
             }
             3 if io.b == 0 => {
                 let att = resolve_att(io)?;
-                let attlen = att
-                    .byte_add(pg_layout().att_len)
-                    .cast::<i16>()
-                    .read_unaligned();
+                let attlen = att.byte_add(pg_layout().att_len).cast::<i16>().read_unaligned();
                 if attlen == -1 {
                     let mut d = 0u64;
                     sift_r3_rs_num64_datum(io.i0, io.c as u8, &mut d)?;
@@ -343,10 +265,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             3 if io.b == 1 => {
                 let att = resolve_att(io)?;
-                let attlen = att
-                    .byte_add(pg_layout().att_len)
-                    .cast::<i16>()
-                    .read_unaligned();
+                let attlen = att.byte_add(pg_layout().att_len).cast::<i16>().read_unaligned();
                 if attlen == 4 {
                     let dv = f64::from_bits(io.u0);
                     io.u0 = u64::from(sift_pg_base::pg::float4::narrow(dv).to_bits());
@@ -358,24 +277,12 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 let att = if !io.p1.is_null() {
                     io.p1
                 } else {
-                    let mut a_io = CSiftF2PgIo {
-                        p2: io.p2,
-                        a: io.a,
-                        b: 9,
-                        ..Default::default()
-                    };
+                    let mut a_io = CSiftF2PgIo { p2: io.p2, a: io.a, b: 9, ..Default::default() };
                     pg_call(203, &mut a_io)?;
                     a_io.p1
                 };
                 if s.headerless {
-                    let mut b_io = CSiftF2PgIo {
-                        p1: att,
-                        cp1: io.cp1,
-                        c: io.c,
-                        p3: io.p3,
-                        b: 2,
-                        ..Default::default()
-                    };
+                    let mut b_io = CSiftF2PgIo { p1: att, cp1: io.cp1, c: io.c, p3: io.p3, b: 2, ..Default::default() };
                     pg_call(203, &mut b_io)?;
                     if b_io.b0 {
                         io.u0 = b_io.u0;
@@ -391,8 +298,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 if io.b0 && ((io.cp1 as usize) % al) == 0 {
                     io.u0 = io.cp1 as usize as u64;
                 } else {
-                    let dst =
-                        crate::leaf::copy_bytes_in_cx(io.p3.cast(), io.cp1.cast(), io.c as usize)?;
+                    let dst = crate::leaf::copy_bytes_in_cx(io.p3.cast(), io.cp1.cast(), io.c as usize)?;
                     io.u0 = dst as usize as u64;
                 }
                 Ok(())
@@ -422,56 +328,18 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 let mv = io.b1 || ty == pg_layout().snapshot_mvcc as u32;
                 let subovf = rd_at::<bool>(p, pg_layout().snap_overflow);
                 let recov = rd_at::<bool>(p, pg_layout().snap_recovery);
-                let subxcnt = p
-                    .add(pg_layout().snap_subxcnt)
-                    .cast::<i32>()
-                    .read_unaligned();
+                let subxcnt = p.add(pg_layout().snap_subxcnt).cast::<i32>().read_unaligned();
                 io.a = ty;
-                io.b = if mv {
-                    p.add(pg_layout().snap_xmin).cast::<u32>().read_unaligned()
-                } else {
-                    0
-                };
-                io.c = if mv {
-                    p.add(pg_layout().snap_xmax).cast::<u32>().read_unaligned()
-                } else {
-                    0
-                };
-                io.u0 = if mv {
-                    u64::from(p.add(pg_layout().snap_cid).cast::<u32>().read_unaligned())
-                } else {
-                    0
-                };
-                io.u1 = if mv {
-                    u64::from(p.add(pg_layout().snap_xcnt).cast::<u32>().read_unaligned())
-                } else {
-                    0
-                };
-                io.u2 = p
-                    .add(pg_layout().snap_xact_compl)
-                    .cast::<u64>()
-                    .read_unaligned();
+                io.b = if mv { p.add(pg_layout().snap_xmin).cast::<u32>().read_unaligned() } else { 0 };
+                io.c = if mv { p.add(pg_layout().snap_xmax).cast::<u32>().read_unaligned() } else { 0 };
+                io.u0 = if mv { u64::from(p.add(pg_layout().snap_cid).cast::<u32>().read_unaligned()) } else { 0 };
+                io.u1 = if mv { u64::from(p.add(pg_layout().snap_xcnt).cast::<u32>().read_unaligned()) } else { 0 };
+                io.u2 = p.add(pg_layout().snap_xact_compl).cast::<u64>().read_unaligned();
                 io.i0 = if mv { i64::from(subxcnt) } else { 0 };
-                io.i1 = if mv {
-                    if subovf && !recov {
-                        0
-                    } else {
-                        i64::from(subxcnt.max(0))
-                    }
-                } else {
-                    0
-                };
+                io.i1 = if mv { if subovf && !recov { 0 } else { i64::from(subxcnt.max(0)) } } else { 0 };
                 io.b0 = mv && subovf;
-                io.p2 = if mv {
-                    rd_at::<*mut c_void>(p, pg_layout().snap_xip)
-                } else {
-                    ptr::null_mut()
-                };
-                io.p3 = if mv {
-                    rd_at::<*mut c_void>(p, pg_layout().snap_subxip)
-                } else {
-                    ptr::null_mut()
-                };
+                io.p2 = if mv { rd_at::<*mut c_void>(p, pg_layout().snap_xip) } else { ptr::null_mut() };
+                io.p3 = if mv { rd_at::<*mut c_void>(p, pg_layout().snap_subxip) } else { ptr::null_mut() };
                 Ok(())
             }
             8 if io.a == 0 => {
@@ -496,12 +364,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 Ok(())
             }
             10 => {
-                let mut ts_io = CSiftF2PgIo {
-                    a: 0,
-                    u0: io.u0,
-                    p4: io.p4,
-                    ..Default::default()
-                };
+                let mut ts_io = CSiftF2PgIo { a: 0, u0: io.u0, p4: io.p4, ..Default::default() };
                 pg_call(210, &mut ts_io)?;
                 let ts = ts_io.p1;
                 let n = io.a as i32;
@@ -529,14 +392,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     }
                     Ok(())
                 })();
-                let _ = pg_call(
-                    210,
-                    &mut CSiftF2PgIo {
-                        a: 2,
-                        p1: ts,
-                        ..Default::default()
-                    },
-                );
+                let _ = pg_call(210, &mut CSiftF2PgIo { a: 2, p1: ts, ..Default::default() });
                 res
             }
             11 => {
@@ -617,20 +473,13 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     Ok(())
                 }
                 10 => {
-                    log_debug1(&format!(
-                        "sift vacuum rewrites: allowance={} written={}",
-                        io.u0, io.u1
-                    ));
+                    log_debug1(&format!("sift vacuum rewrites: allowance={} written={}", io.u0, io.u1));
                     Ok(())
                 }
                 _ => pg_call(200 + op, io),
             },
             19 if io.a != 0 => {
-                sift_manifest_publish_unlock(CSiftManifestPublish {
-                    lock: io.p1.cast(),
-                    holdoff: 0,
-                    _pad: 0,
-                });
+                sift_manifest_publish_unlock(CSiftManifestPublish { lock: io.p1.cast(), holdoff: 0, _pad: 0 });
                 Ok(())
             }
             _ => pg_call(200 + op, io),

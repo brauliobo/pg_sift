@@ -43,12 +43,7 @@ pub enum UnionDictOutcome {
     /// No dictionary needed or cap exceeded without hard requirement; proceed without part dict.
     Skip,
     /// Built sorted union dictionary arena + per-pass-part code remap tables.
-    Built {
-        arena: Vec<u8>,
-        offsets: Vec<u32>,
-        lens: Vec<u32>,
-        part_maps: Vec<Option<(Vec<u32>, bool)>>,
-    },
+    Built { arena: Vec<u8>, offsets: Vec<u32>, lens: Vec<u32>, part_maps: Vec<Option<(Vec<u32>, bool)>> },
 }
 
 /// Error when an input part's dictionary is not sorted in ascending byte order.
@@ -70,13 +65,7 @@ pub fn build_union_str_dict<'a>(
     if !any_in && !need_pass_dict {
         return Ok(UnionDictOutcome::Skip);
     }
-    let init_cap = part_dicts
-        .iter()
-        .flatten()
-        .map(Vec::len)
-        .max()
-        .unwrap_or(0)
-        .min(dmax.saturating_add(1));
+    let init_cap = part_dicts.iter().flatten().map(Vec::len).max().unwrap_or(0).min(dmax.saturating_add(1));
     let mut seen: FxHashSet<&'a [u8]> = FxHashSet::default();
     if init_cap > 0 {
         seen.reserve(init_cap);
@@ -118,11 +107,7 @@ pub fn build_union_str_dict<'a>(
         }
     }
     if overflow {
-        return Ok(if need_pass_dict {
-            UnionDictOutcome::Reject
-        } else {
-            UnionDictOutcome::Skip
-        });
+        return Ok(if need_pass_dict { UnionDictOutcome::Reject } else { UnionDictOutcome::Skip });
     }
     let mut all: Vec<&'a [u8]> = seen.into_iter().collect();
     all.sort_unstable();
@@ -161,12 +146,7 @@ pub fn build_union_str_dict<'a>(
         }
         part_maps.push(Some((map, ident)));
     }
-    Ok(UnionDictOutcome::Built {
-        arena,
-        offsets,
-        lens,
-        part_maps,
-    })
+    Ok(UnionDictOutcome::Built { arena, offsets, lens, part_maps })
 }
 
 /// Checks whether any column chunk of a granule conflicts with `codec_diff`
@@ -337,13 +317,7 @@ impl HybColStatsBuilder {
     }
 
     /// Merges proportionally scaled stats from one input part contributing `pass_g` of `in_ng`.
-    pub fn merge_pass_part_col(
-        &mut self,
-        col: usize,
-        st: &PassPartColStat,
-        pass_g: u32,
-        in_ng: u32,
-    ) {
+    pub fn merge_pass_part_col(&mut self, col: usize, st: &PassPartColStat, pass_g: u32, in_ng: u32) {
         if col >= self.ncols || pass_g == 0 || in_ng == 0 {
             return;
         }
@@ -362,8 +336,7 @@ impl HybColStatsBuilder {
             for k in 0..5 {
                 let scaled = u64::from(st.chunks[k]).saturating_mul(pg);
                 carry += scaled % total;
-                self.chunks[col][k] =
-                    self.chunks[col][k].saturating_add((scaled / total + carry / total) as u32);
+                self.chunks[col][k] = self.chunks[col][k].saturating_add((scaled / total + carry / total) as u32);
                 carry %= total;
             }
         }
@@ -392,15 +365,8 @@ impl HybColStatsBuilder {
             let dict_n = exact_dict_n.get(c).copied().flatten();
             let raw_ndv = dict_n.unwrap_or_else(|| self.ndv[c].max(1));
             let est_ndv = u64::from(raw_ndv).min(nonnull).min(u64::from(u32::MAX)) as u32;
-            let flags = if self.total_rows > 0 && self.nulls[c] == self.total_rows {
-                SIFT_COLSTAT_ALL_NULL
-            } else {
-                0
-            } | if dict_n.is_some() {
-                SIFT_COLSTAT_NDV_EXACT
-            } else {
-                0
-            };
+            let flags = if self.total_rows > 0 && self.nulls[c] == self.total_rows { SIFT_COLSTAT_ALL_NULL } else { 0 }
+                | if dict_n.is_some() { SIFT_COLSTAT_NDV_EXACT } else { 0 };
             out.extend_from_slice(&self.bytes[c].to_le_bytes());
             out.extend_from_slice(&est_ndv.to_le_bytes());
             out.extend_from_slice(&self.encs[c].best().to_le_bytes());
@@ -424,20 +390,13 @@ pub fn sort_hyb_class_order(keys: &[([u8; 40], [u8; 40], u16, u32)], key_bytes: 
     sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
         let (la, ha, pa, ga) = &keys[a];
         let (lb, hb, pb, gb) = &keys[b];
-        la[..kb]
-            .cmp(&lb[..kb])
-            .then_with(|| ha[..kb].cmp(&hb[..kb]))
-            .then_with(|| pa.cmp(pb))
-            .then_with(|| ga.cmp(gb))
+        la[..kb].cmp(&lb[..kb]).then_with(|| ha[..kb].cmp(&hb[..kb])).then_with(|| pa.cmp(pb)).then_with(|| ga.cmp(gb))
     });
     order
 }
 
 /// Compacts directory indices and remaps `out_idx[]` for `sift_transform_prune`.
-pub fn prune_compact_out_idx(
-    keep: &[bool],
-    out_idx: &[OutIdxEntry],
-) -> (Vec<u32>, Vec<OutIdxEntry>) {
+pub fn prune_compact_out_idx(keep: &[bool], out_idx: &[OutIdxEntry]) -> (Vec<u32>, Vec<OutIdxEntry>) {
     let mut old_to_new = vec![u32::MAX; keep.len()];
     let mut kept_indices = Vec::new();
     for (i, &k) in keep.iter().enumerate() {
@@ -451,11 +410,7 @@ pub fn prune_compact_out_idx(
         if let Some(&new_di) = old_to_new.get(e.dir_idx as usize)
             && new_di != u32::MAX
         {
-            kout.push(OutIdxEntry {
-                out_gen: e.out_gen,
-                dir_idx: new_di,
-                dst_idx: e.dst_idx,
-            });
+            kout.push(OutIdxEntry { out_gen: e.out_gen, dir_idx: new_di, dst_idx: e.dst_idx });
         }
     }
     (kept_indices, kout)

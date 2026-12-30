@@ -34,17 +34,10 @@ impl ExtentMap {
             first_page.push(pages as u32);
             pages += u64::from(e.nblocks);
             if pages > u64::from(u32::MAX) {
-                return Err(SiftError::corrupt_index(format!(
-                    "Segment {generation} spans {pages} pages."
-                )));
+                return Err(SiftError::corrupt_index(format!("Segment {generation} spans {pages} pages.")));
             }
         }
-        Ok(Self {
-            extents,
-            first_page,
-            pages: pages as u32,
-            recent: Cell::new(0),
-        })
+        Ok(Self { extents, first_page, pages: pages as u32, recent: Cell::new(0) })
     }
 
     pub const fn pages(&self) -> u32 {

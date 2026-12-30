@@ -34,11 +34,7 @@ pub fn flat_start(sizes: &[u32], part: u32) -> u32 {
 
 #[inline]
 pub(crate) const fn lanes_of(participants: u32) -> u32 {
-    if participants < MORSEL_LANES as u32 {
-        participants
-    } else {
-        MORSEL_LANES as u32
-    }
+    if participants < MORSEL_LANES as u32 { participants } else { MORSEL_LANES as u32 }
 }
 
 #[inline]
@@ -79,18 +75,7 @@ pub struct ClaimOkArgs<'a0> {
 }
 /// Validates whether a claimed morsel satisfies part bounds and guided run protocol.
 #[inline]
-pub fn claim_ok(
-    ClaimOkArgs {
-        sizes,
-        total,
-        participants,
-        weighted,
-        part,
-        first,
-        n,
-        flat,
-    }: ClaimOkArgs<'_>,
-) -> bool {
+pub fn claim_ok(ClaimOkArgs { sizes, total, participants, weighted, part, first, n, flat }: ClaimOkArgs<'_>) -> bool {
     let Some(&part_sz) = sizes.get(part as usize) else {
         return false;
     };
@@ -100,10 +85,7 @@ pub fn claim_ok(
     if weighted {
         return true;
     }
-    n <= morsel_run(
-        lane_left(total, participants, flat),
-        sharers_of(participants),
-    )
+    n <= morsel_run(lane_left(total, participants, flat), sharers_of(participants))
 }
 
 /// Verifies lane-run guidance on a 244-granule, 8-participant queue.
@@ -147,14 +129,8 @@ pub fn lane_work_sum(part_starts: &[u32], sizes: &[u32], weights: &[u64], lo: u3
         let ov_lo = lo.max(ps);
         let ov_hi = hi.min(pe);
         if ov_lo < ov_hi && sz > 0 {
-            let pw = if weights[p] > 0 {
-                weights[p]
-            } else {
-                u64::from(sz)
-            };
-            sum = sum.wrapping_add(
-                ((pw as f64) * (f64::from(ov_hi - ov_lo)) / (f64::from(sz)) + 0.5) as u64,
-            );
+            let pw = if weights[p] > 0 { weights[p] } else { u64::from(sz) };
+            sum = sum.wrapping_add(((pw as f64) * (f64::from(ov_hi - ov_lo)) / (f64::from(sz)) + 0.5) as u64);
         }
     }
     sum

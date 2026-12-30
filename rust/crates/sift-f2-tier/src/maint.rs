@@ -36,11 +36,7 @@ pub fn parse_orphan_marker(key: &str) -> Option<OrphanMarker> {
     }
     let marked_s = u64::from_str_radix(sec_s, 16).ok()? as i64;
     let marked_lsn = u64::from_str_radix(lsn_s, 16).ok()?;
-    Some(OrphanMarker {
-        obj_key: key[..obj_len].to_owned(),
-        marked_s,
-        marked_lsn,
-    })
+    Some(OrphanMarker { obj_key: key[..obj_len].to_owned(), marked_s, marked_lsn })
 }
 
 /// Returns true for known disposable artifacts (malformed orphan markers,

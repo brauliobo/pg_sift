@@ -2,8 +2,7 @@ use crate::f2::storage::common::{corrupt_err, scope_free};
 use crate::f2::storage::granule::part::write_abi::{FROZEN_XID, xid_is_normal, xid_precedes};
 use crate::f2::storage::l0::ops::href::href_chain_read_impl;
 use crate::f2::storage::l0::ops::{
-    INVALID_BLOCK_NUMBER, SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF, sift_r3_l0_dir_rows,
-    sift_r3_l0_hot_is_dir_try,
+    INVALID_BLOCK_NUMBER, SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF, sift_r3_l0_dir_rows, sift_r3_l0_hot_is_dir_try,
 };
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use core::ffi::{CStr, c_int, c_void};
@@ -47,12 +46,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut buf = sift_abi::HostBuf::INVALID;
-        sift_pg_base::host_result!(crate::c::sift_host_buf_read(
-            rel,
-            tail,
-            sift_abi::SIFT_BUF_LOCK_SHARE,
-            &mut buf,
-        ))?;
+        sift_pg_base::host_result!(crate::c::sift_host_buf_read(rel, tail, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf,))?;
         let res = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
             rel,
             buf.page.cast(),
@@ -63,8 +57,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
         );
         if res.is_ok() {
             let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-            let hdr =
-                sift_f2_l0::l0_wire::L0SlabPageHeader::decode(&page[24..]).unwrap_or_default();
+            let hdr = sift_f2_l0::l0_wire::L0SlabPageHeader::decode(&page[24..]).unwrap_or_default();
             *out = hdr.chain_rows;
         }
         crate::c::sift_host_buf_release(&mut buf);
@@ -72,9 +65,9 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     }
 }
 pub use crate::f2::storage::l0::ops::pg::slab::{
-    sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try, sift_r3_l0h_href_io_init,
-    sift_r3_l0h_href_rows_try, sift_r3_l0h_href_stage_values_try, sift_r3_l0h_rel_has_index,
-    sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,
+    sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try, sift_r3_l0h_href_io_init, sift_r3_l0h_href_rows_try,
+    sift_r3_l0h_href_stage_values_try, sift_r3_l0h_rel_has_index, sift_r3_l0h_vis_pend_del_try,
+    sift_r3_l0h_vis_xid_status_try,
 };
 #[inline]
 fn ref_addr(r: &CL0HeapRef) -> u64 {
@@ -172,12 +165,7 @@ where
     }
     Ok(hits)
 }
-pub unsafe fn sift_href_prefilter(
-    p_0: *mut CL0HeapRef,
-    p_1: u32,
-    p_2: &CHrefVis,
-    p_3: bool,
-) -> u32 {
+pub unsafe fn sift_href_prefilter(p_0: *mut CL0HeapRef, p_1: u32, p_2: &CHrefVis, p_3: bool) -> u32 {
     unsafe { pg_global::result_out(0, |out| sift_r3_href_prefilter(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_r3_href_prefilter(
@@ -218,11 +206,7 @@ pub unsafe fn sift_r3_href_resolve(
     out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let slice = if n == 0 || refs.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(refs, n as usize)
-        };
+        let slice = if n == 0 || refs.is_null() { &[] } else { sift_pg_base::guard::opt_slice(refs, n as usize) };
         *out = href_resolve_direct(
             slice,
             |r| {
@@ -266,11 +250,7 @@ fn read_chain_impl(
         let (mut why, mut bad) = (ptr::null(), INVALID_BLOCK_NUMBER);
         let refs = href_chain_read_impl(io_ptr, tail, n, pages, npages, &mut why, &mut bad)?;
         if refs.is_null() {
-            let msg = if !why.is_null() {
-                CStr::from_ptr(why).to_string_lossy()
-            } else {
-                "unknown".into()
-            };
+            let msg = if !why.is_null() { CStr::from_ptr(why).to_string_lossy() } else { "unknown".into() };
             return Err(corrupt_err(format!(
                 "Block {bad}: the slab of partition {} is damaged: {msg}.",
                 part_id as u32

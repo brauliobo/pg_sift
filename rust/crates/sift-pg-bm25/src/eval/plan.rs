@@ -1,10 +1,9 @@
 use super::relax::{Place, complement_branch, en_make, expand_bounded_rs, relax, state_segment};
 use crate::eval_abi::{
-    CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats,
-    CSiftQuery, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED,
-    SIFT_BIND_NO_READS, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_MAX_MAX,
-    eval_dir_nsegs, eval_dir_seg, eval_limit_plan_expansions, eval_limit_query_leaves,
-    eval_max_expansions, eval_post_blob_range_uncached, eval_query_leaves_err,
+    CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats, CSiftQuery,
+    CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED, SIFT_BIND_NO_READS, SIFT_BIND_SCORE,
+    SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_MAX_MAX, eval_dir_nsegs, eval_dir_seg, eval_limit_plan_expansions,
+    eval_limit_query_leaves, eval_max_expansions, eval_post_blob_range_uncached, eval_query_leaves_err,
     eval_sr_prefetch_multi, eval_state_query,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, res_to_status};
@@ -85,8 +84,7 @@ fn conj_selective_sibling(p: &CSiftPlan, l_ptr: &CEvalLeaf) -> bool {
 }
 fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
     unsafe {
-        let l_ptr: *mut CEvalLeaf =
-            &raw mut opt_slice_mut(p.leaves, p.nleaves.max(0) as usize)[leaf_idx];
+        let l_ptr: *mut CEvalLeaf = &raw mut opt_slice_mut(p.leaves, p.nleaves.max(0) as usize)[leaf_idx];
         let node = (&*l_ptr).node;
         let node_ref = &*node;
         let rem = (p.exp_budget - p.exp_used).max(0);
@@ -101,13 +99,8 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             }
             (!l.m.is_null(), l.scoring, l.phrase.is_null())
         };
-        let conj_narrow =
-            has_m && !p.capped && leaf_phrase_null && conj_selective_sibling(p, &*l_ptr);
-        let leaf_lim = if conj_narrow {
-            max_exp.min(WIDE_MAX_MAX)
-        } else {
-            max_exp
-        };
+        let conj_narrow = has_m && !p.capped && leaf_phrase_null && conj_selective_sibling(p, &*l_ptr);
+        let leaf_lim = if conj_narrow { max_exp.min(WIDE_MAX_MAX) } else { max_exp };
         let lim = if !has_m { max_exp } else { leaf_lim.min(rem) };
         let mut over = has_m && !p.capped && lim == 0 && p.nsegs > 0;
         let mut hit_plan = over;
@@ -123,12 +116,7 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             let keylen = tail_wide_key_rs(node_ref, &mut key);
             if keylen > 0 {
                 if p.scoring && !p.recheck && leaf_scoring {
-                    if crate::wmemo_prefix_api::sift_wide_memo_check(
-                        p,
-                        key.as_ptr().cast(),
-                        keylen,
-                        lim,
-                    ) {
+                    if crate::wmemo_prefix_api::sift_wide_memo_check(p, key.as_ptr().cast(), keylen, lim) {
                         tail_defer_leaf_rs(p, &mut *l_ptr)?;
                         return Ok(());
                     }
@@ -187,10 +175,7 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             hit_plan = true;
         }
         if has_m && !over {
-            let added: i64 = opt_slice((&*l_ptr).nterms, ns)
-                .iter()
-                .map(|&nt| i64::from(nt))
-                .sum();
+            let added: i64 = opt_slice((&*l_ptr).nterms, ns).iter().map(|&nt| i64::from(nt)).sum();
             if !p.capped && added > i64::from(rem) {
                 over = true;
                 hit_plan = true;
@@ -248,17 +233,14 @@ fn phrase_prepare(p: &mut CSiftPlan) -> Result<(), SiftError> {
             ph.order = alloc_typed::<c_int>(p.mcxt, nt.max(1), false, false)?;
             let mut order: Vec<c_int> = (0..ph.nterms).collect();
             let ph_leaves = opt_slice(ph.leaf, nt);
-            sift_host::sort::sort_by_key(&mut order[..], |&j| {
-                (df[ph_leaves[j as usize] as usize], j)
-            });
+            sift_host::sort::sort_by_key(&mut order[..], |&j| (df[ph_leaves[j as usize] as usize], j));
             sift_pg_base::guard::copy_opt(order.as_ptr(), ph.order, nt);
             for (s, segheap_s) in segheap_sl.iter_mut().enumerate().take(ns) {
                 let mut ok = true;
                 for &lf_i in ph_leaves {
                     let l = &leaves[lf_i as usize];
                     let l_nt = opt_slice(l.nterms, ns)[s];
-                    ok &= l_nt == 0
-                        || ((&*opt_slice(l.terms, ns)[s]).info.flags & SIFT_TERM_POS) != 0;
+                    ok &= l_nt == 0 || ((&*opt_slice(l.terms, ns)[s]).info.flags & SIFT_TERM_POS) != 0;
                 }
                 phok_sl[s * nphr + i] = ok;
                 *segheap_s |= !ok;
@@ -288,10 +270,7 @@ pub unsafe fn sift_plan_stats(plan: *const CSiftPlan) -> *const CSiftPlanStats {
     unsafe { &raw const (&*plan).stats }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_set_filter(
-    plan: *mut CSiftPlan,
-    filter: *const crate::eval_abi::CSiftFilter,
-) {
+pub unsafe extern "C" fn sift_plan_set_filter(plan: *mut CSiftPlan, filter: *const crate::eval_abi::CSiftFilter) {
     unsafe { (&mut *plan).filter = filter };
 }
 pub unsafe fn sift_plan_set_tidbridge(plan: *mut CSiftPlan, bridge: *const CSiftTidBridge) {
@@ -313,11 +292,7 @@ pub unsafe fn sift_rs_r3_state_open_dir(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::host::res_out_to_status(
-            crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir),
-            out,
-            err,
-        )
+        crate::host::res_out_to_status(crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir), out, err)
     }
 }
 pub unsafe fn sift_rs_r3_state_query(
@@ -358,8 +333,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
                 let mcxt = st_ref.mcxt;
                 let raw_p = alloc_typed::<CSiftPlan>(mcxt, 1, true, false)?;
                 let p = &mut *raw_p;
-                let roots =
-                    alloc_typed::<*mut CEvalNode>(mcxt, nqueries.max(1) as usize, false, false)?;
+                let roots = alloc_typed::<*mut CEvalNode>(mcxt, nqueries.max(1) as usize, false, false)?;
                 let roots_sl = opt_slice_mut(roots, nq);
                 p.st = st;
                 p.exp_budget = eval_limit_plan_expansions();
@@ -388,8 +362,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
                 p.no_reads = (flags & SIFT_BIND_NO_READS) != 0;
                 p.scoring = (flags & SIFT_BIND_SCORE) != 0;
                 let nsegs_u = p.nsegs.max(0) as usize;
-                p.seg =
-                    alloc_typed::<*mut CSiftSegment>(mcxt, p.nsegs.max(1) as usize, false, false)?;
+                p.seg = alloc_typed::<*mut CSiftSegment>(mcxt, p.nsegs.max(1) as usize, false, false)?;
                 let segs_sl = opt_slice_mut(p.seg, nsegs_u);
                 for (slot, &sno) in segs_sl.iter_mut().zip(segno_sl.iter().take(nsegs_u)) {
                     *slot = state_segment(&mut *st, sno as usize)?;
@@ -410,26 +383,13 @@ pub unsafe fn sift_rs_r3_plan_bind(
                 p.stats.ndocs = p.seg_ndocs as f64;
                 p.stats.avgdl = p.seg_sum_dl as f64;
                 for (slot, &q_ptr) in roots_sl.iter_mut().zip(queries_sl.iter()) {
-                    let r = relax(
-                        p,
-                        (&*q_ptr).root,
-                        true,
-                        Place {
-                            positive: true,
-                            required: true,
-                        },
-                        false,
-                    )?;
+                    let r = relax(p, (&*q_ptr).root, true, Place { positive: true, required: true }, false)?;
                     *slot = r;
                     p.recheck |= p.rescore;
                     if (&*r).kind == EN_NOTHING {
                         p.root = r;
                         p.stats.ndocs = p.seg_ndocs as f64;
-                        p.stats.avgdl = if p.stats.ndocs > 0.0 {
-                            (p.seg_sum_dl as f64) / p.stats.ndocs
-                        } else {
-                            0.0
-                        };
+                        p.stats.avgdl = if p.stats.ndocs > 0.0 { (p.seg_sum_dl as f64) / p.stats.ndocs } else { 0.0 };
                         *out = raw_p;
                         return Ok(());
                     }
@@ -438,25 +398,11 @@ pub unsafe fn sift_rs_r3_plan_bind(
                 p.complement = complement_branch(p.root)?;
                 if p.recheck && !p.scoring {
                     let saved_rescore = p.rescore;
-                    let sroots = alloc_typed::<*mut CEvalNode>(
-                        mcxt,
-                        nqueries.max(1) as usize,
-                        false,
-                        false,
-                    )?;
+                    let sroots = alloc_typed::<*mut CEvalNode>(mcxt, nqueries.max(1) as usize, false, false)?;
                     let sroots_sl = opt_slice_mut(sroots, nq);
                     let mut any = true;
                     for (slot, &q_ptr) in sroots_sl.iter_mut().zip(queries_sl.iter()) {
-                        let r = relax(
-                            p,
-                            (&*q_ptr).root,
-                            false,
-                            Place {
-                                positive: true,
-                                required: true,
-                            },
-                            true,
-                        )?;
+                        let r = relax(p, (&*q_ptr).root, false, Place { positive: true, required: true }, true)?;
                         *slot = r;
                         any &= (&*r).kind != EN_NOTHING;
                     }
@@ -486,12 +432,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
                 }
                 phrase_prepare(p)?;
                 if p.scoring && p.complement {
-                    let pos = alloc_typed::<*mut CEvalNode>(
-                        mcxt,
-                        p.nleaves.max(1) as usize,
-                        false,
-                        false,
-                    )?;
+                    let pos = alloc_typed::<*mut CEvalNode>(mcxt, p.nleaves.max(1) as usize, false, false)?;
                     let pos_sl = opt_slice_mut(pos, nleaves_u);
                     let mut n = 0usize;
                     for i in 0..nleaves_u {
@@ -520,10 +461,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
         )
     }
 }
-pub unsafe fn sift_rs_r3_plan_prefetch_blobs(
-    plan: *const CSiftPlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_r3_plan_prefetch_blobs(plan: *const CSiftPlan, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let p = &*plan;
         let mut srs: Vec<*mut c_void> = Vec::new();
@@ -533,20 +471,11 @@ pub unsafe fn sift_rs_r3_plan_prefetch_blobs(
         for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
             let nterms = opt_slice(l.nterms, nsegs);
             let terms = opt_slice(l.terms, nsegs);
-            for ((&seg, &nt), &ts) in opt_slice(p.seg, nsegs)
-                .iter()
-                .zip(nterms.iter())
-                .zip(terms.iter())
-            {
+            for ((&seg, &nt), &ts) in opt_slice(p.seg, nsegs).iter().zip(nterms.iter()).zip(terms.iter()) {
                 for t in opt_slice(ts, nt.max(0) as usize) {
                     let (mut off, mut len) = (0u64, 0u64);
                     if t.blob.is_null()
-                        && eval_post_blob_range_uncached(
-                            seg,
-                            &raw const t.info,
-                            &raw mut off,
-                            &raw mut len,
-                        )
+                        && eval_post_blob_range_uncached(seg, &raw const t.info, &raw mut off, &raw mut len)
                     {
                         srs.push((&raw mut (&mut *seg).sr).cast());
                         offs.push(off);
@@ -556,10 +485,7 @@ pub unsafe fn sift_rs_r3_plan_prefetch_blobs(
             }
         }
         if srs.len() > 1 {
-            return res_to_status(
-                eval_sr_prefetch_multi(srs.as_ptr(), offs.as_ptr(), lens.as_ptr(), srs.len()),
-                err,
-            );
+            return res_to_status(eval_sr_prefetch_multi(srs.as_ptr(), offs.as_ptr(), lens.as_ptr(), srs.len()), err);
         }
     }
     SiftStatus::Ok

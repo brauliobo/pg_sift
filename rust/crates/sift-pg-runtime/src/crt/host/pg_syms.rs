@@ -1,50 +1,43 @@
 use super::pg;
 pub(crate) use crate::abi::consts::SIFT_MAINT_MAX_WORKERS;
 pub(crate) use crate::abi::consts::{
-    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, B_AUTOVAC_WORKER, B_BACKEND, BTREE_AM_OID,
-    BUFFER_LOCK_UNLOCK, DEPENDENCY_NORMAL, EXCLUSIVE_LOCK, GUC_DISALLOW_IN_AUTO_FILE,
-    GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE,
-    GUC_UNIT_KB, GUC_UNIT_MS, INDEX_RELATION_ID, INT8ARRAYOID, MAX_KILOBYTES, NO_LOCK, OAT_DROP,
-    OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, PGC_S_OVERRIDE, PGC_SIGHUP,
-    PGC_SUSET, RELATION_RELATION_ID, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
-    SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES, SPI_OK_SELECT, SUBXACT_EVENT_ABORT_SUB,
-    SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
-    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
+    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, B_AUTOVAC_WORKER, B_BACKEND, BTREE_AM_OID, BUFFER_LOCK_UNLOCK,
+    DEPENDENCY_NORMAL, EXCLUSIVE_LOCK, GUC_DISALLOW_IN_AUTO_FILE, GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL,
+    GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS, INDEX_RELATION_ID, INT8ARRAYOID, MAX_KILOBYTES,
+    NO_LOCK, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, PGC_S_OVERRIDE, PGC_SIGHUP,
+    PGC_SUSET, RELATION_RELATION_ID, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_CHECK_WHOLE,
+    SIFT_DSM_CODE_ID_BYTES, SPI_OK_SELECT, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT,
+    XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
+    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
 pub(crate) use crate::abi::pg_types::{CErrorDataHead, CRusage};
 pub(crate) use crate::abi::sift_types::CSiftMaintOptions;
 pub(crate) use crate::pg::externs::{
-    BarrierAttach, BarrierDetach, BarrierInit, BufFileClose, CacheMemoryContext,
-    CacheRegisterSyscacheCallback, CommandCounterIncrement, ConditionVariableBroadcast,
-    ConditionVariableCancelSleep, ConditionVariableInit, ConditionVariablePrepareToSleep,
-    ConditionalLockPage, CurrentMemoryContext, CurrentResourceOwner, DefineCustomIntVariable,
-    DefineCustomStringVariable, FreeErrorData, GetCurrentCommandId,
-    GetCurrentStatementStartTimestamp, GetCurrentSubTransactionId, GetOuterUserId,
-    GetSessionUserId, GetTopFullTransactionIdIfAny, GetUserId, IndexGetRelation,
-    InterruptHoldoffCount, InterruptPending, IsInParallelMode, IsTransactionState,
-    IsUnderPostmaster, LWLockConditionalAcquire, LWLockInitialize, LockHeldByMe, LockRelease,
-    LogAccessExclusiveLock, MaxConnections, MemoryContextAllocExtended, MemoryContextDelete,
-    MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset,
-    MemoryContextSetParent, MessageContext, MyBackendType, MyDatabaseId, MyProcNumber, MyProcPid,
-    MyStartTimestamp, ParallelWorkerNumber, ProcDiePending, QueryCancelHoldoffCount,
-    QueryCancelPending, RegisterSubXactCallback, RegisterXactCallback, RelationClose,
-    ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, SetConfigOption,
-    SharedInvalidMessageCounter, TerminateBackgroundWorker, TopMemoryContext,
-    TopTransactionContext, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
-    TransactionIdIsInProgress, UnlockPage, UnlockRelationForExtension, UnlockReleaseBuffer,
-    WaitEventExtensionNew, WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot,
-    appendBinaryStringInfo, autovacuum_work_mem, before_shmem_exit, dsa_detach, dsa_get_total_size,
-    effective_io_concurrency, error_context_stack, get_am_name, get_database_name,
-    get_element_type, get_hash_memory_limit, get_namespace_name, get_op_opfamily_strategy,
-    get_opclass_family, get_rel_name, get_rel_namespace, get_rel_relkind, getrusage,
-    has_privs_of_role, hash_bytes, hash_destroy, index_close, initStringInfo, io_combine_limit,
-    maintenance_work_mem, max_parallel_workers, max_parallel_workers_per_gather,
+    BarrierAttach, BarrierDetach, BarrierInit, BufFileClose, CacheMemoryContext, CacheRegisterSyscacheCallback,
+    CommandCounterIncrement, ConditionVariableBroadcast, ConditionVariableCancelSleep, ConditionVariableInit,
+    ConditionVariablePrepareToSleep, ConditionalLockPage, CurrentMemoryContext, CurrentResourceOwner,
+    DefineCustomIntVariable, DefineCustomStringVariable, FreeErrorData, GetCurrentCommandId,
+    GetCurrentStatementStartTimestamp, GetCurrentSubTransactionId, GetOuterUserId, GetSessionUserId,
+    GetTopFullTransactionIdIfAny, GetUserId, IndexGetRelation, InterruptHoldoffCount, InterruptPending,
+    IsInParallelMode, IsTransactionState, IsUnderPostmaster, LWLockConditionalAcquire, LWLockInitialize, LockHeldByMe,
+    LockRelease, LogAccessExclusiveLock, MaxConnections, MemoryContextAllocExtended, MemoryContextDelete,
+    MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset, MemoryContextSetParent,
+    MessageContext, MyBackendType, MyDatabaseId, MyProcNumber, MyProcPid, MyStartTimestamp, ParallelWorkerNumber,
+    ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending, RegisterSubXactCallback, RegisterXactCallback,
+    RelationClose, ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, SetConfigOption,
+    SharedInvalidMessageCounter, TerminateBackgroundWorker, TopMemoryContext, TopTransactionContext,
+    TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, UnlockPage,
+    UnlockRelationForExtension, UnlockReleaseBuffer, WaitEventExtensionNew, WaitForBackgroundWorkerShutdown,
+    XidInMVCCSnapshot, appendBinaryStringInfo, autovacuum_work_mem, before_shmem_exit, dsa_detach, dsa_get_total_size,
+    effective_io_concurrency, error_context_stack, get_am_name, get_database_name, get_element_type,
+    get_hash_memory_limit, get_namespace_name, get_op_opfamily_strategy, get_opclass_family, get_rel_name,
+    get_rel_namespace, get_rel_relkind, getrusage, has_privs_of_role, hash_bytes, hash_destroy, index_close,
+    initStringInfo, io_combine_limit, maintenance_work_mem, max_parallel_workers, max_parallel_workers_per_gather,
     max_worker_processes, on_proc_exit, parallel_leader_participation, pfree, pg_global_prng_state,
-    pg_prng_uint64_range, pg_usleep, pgBufferUsage, pgWalUsage, pgstat_get_wait_event,
-    pgstat_report_activity, pthread_atfork, pthread_sigmask, read_stream_end, relation_close,
-    sift_library_build, sift_pg_lock_buffer, sift_pg_tranche_new, sift_pg_tranche_register,
-    sigdelset, sigfillset, smgrGetPendingDeletes, standard_ExecutorFinish, standard_ExecutorStart,
-    table_close, work_mem,
+    pg_prng_uint64_range, pg_usleep, pgBufferUsage, pgWalUsage, pgstat_get_wait_event, pgstat_report_activity,
+    pthread_atfork, pthread_sigmask, read_stream_end, relation_close, sift_library_build, sift_pg_lock_buffer,
+    sift_pg_tranche_new, sift_pg_tranche_register, sigdelset, sigfillset, smgrGetPendingDeletes,
+    standard_ExecutorFinish, standard_ExecutorStart, table_close, work_mem,
 };
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};
@@ -139,9 +132,9 @@ pub(crate) struct CSiftOwnerSql {
     pub rows: Option<unsafe extern "C" fn(*mut c_void)>,
     pub out: *mut c_void,
 }
-pub(crate) use sift_maint::crt_host_pg_syms_records::{CArgMeta, CParCommonHead, ShmLayouts};
 #[cfg(feature = "testing")]
 use sift_maint::crt_host_pg_syms_records::CSiftPlanWork;
+pub(crate) use sift_maint::crt_host_pg_syms_records::{CArgMeta, CParCommonHead, ShmLayouts};
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CArgState {
@@ -254,16 +247,14 @@ pub(crate) use crate::csys::dsmreg_entry::sift_dsm_try;
 pub(crate) use crate::f1::lane::write::sift_lane_alter_refuse;
 pub(crate) use crate::f1::track::b2_drop_worker::{sift_col_track_dropping, sift_col_track_init};
 pub(crate) use crate::maint::pace_crash::{
-    sift_f2_pace_advance_wal, sift_f2_pace_attach_parallel, sift_f2_pace_begin,
-    sift_f2_pace_capture, sift_f2_pace_detach_parallel, sift_f2_pace_fg_leave, sift_f2_pace_pages,
-    sift_f2_pace_reset, sift_maint_standby_info,
+    sift_f2_pace_advance_wal, sift_f2_pace_attach_parallel, sift_f2_pace_begin, sift_f2_pace_capture,
+    sift_f2_pace_detach_parallel, sift_f2_pace_fg_leave, sift_f2_pace_pages, sift_f2_pace_reset,
+    sift_maint_standby_info,
 };
 pub(crate) use crate::maint::runtime::{sift_maint_assign_max_workers, sift_maint_table};
 pub(crate) use crate::maint::runtime_loops::sift_maint_aux_workers;
 pub(crate) use crate::maint::sift_dir_free;
-pub(crate) use crate::maint::step_drain_ops::{
-    sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
-};
+pub(crate) use crate::maint::step_drain_ops::{sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end};
 pub(crate) use crate::pg::externs::sift_tbl_is_table;
 pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::{
     sift_derived_allows_async_refresh, sift_derived_options_async_refresh,

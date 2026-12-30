@@ -42,10 +42,7 @@ impl Default for CMapRangeMonthDaySplit {
 }
 #[inline]
 pub(crate) const fn pred_is_bound(op: u32) -> bool {
-    matches!(
-        op,
-        SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE
-    )
+    matches!(op, SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE)
 }
 pub fn sift_agg_map_month_day_split_ok(sp: &CSiftPreaggMonthDaySplit) -> bool {
     if sp.nboundary > 0 {
@@ -98,11 +95,7 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
             let ord = crate::abi_readers::rdim_ord(rdim, r);
             if ps.has_interior {
                 let idx = res.ninterior as usize;
-                res.interior[idx] = CMapRangeSubSpan {
-                    lo: ps.interior_lo,
-                    hi: ps.interior_hi,
-                    row: ord,
-                };
+                res.interior[idx] = CMapRangeSubSpan { lo: ps.interior_lo, hi: ps.interior_hi, row: ord };
                 res.ninterior += 1;
                 interior_days += i64::from(ps.interior_hi) - i64::from(ps.interior_lo) + 1;
             }
@@ -112,11 +105,7 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
                     return false;
                 }
                 let idx = res.nboundary as usize;
-                res.boundary[idx] = CMapRangeSubSpan {
-                    lo: ps.boundary[b].lo,
-                    hi: ps.boundary[b].hi,
-                    row: ord,
-                };
+                res.boundary[idx] = CMapRangeSubSpan { lo: ps.boundary[b].lo, hi: ps.boundary[b].hi, row: ord };
                 res.nboundary += 1;
                 boundary_days += i64::from(ps.boundary[b].hi) - i64::from(ps.boundary[b].lo) + 1;
             }
@@ -138,18 +127,11 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
     unsafe {
         let nrng = nspans.max(0) as u32;
         let sz = nrng.max(1).next_power_of_two();
-        let span_slice = if nrng == 0 || spans.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(spans, nrng as usize)
-        };
+        let span_slice =
+            if nrng == 0 || spans.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(spans, nrng as usize) };
         let mb = sift_pg_base::guard::opt_slice_mut(max_buf, (sz as usize) * 2);
         for i in 0..sz as usize {
-            mb[(sz as usize) + i] = if i < span_slice.len() {
-                i64::from(span_slice[i].hi)
-            } else {
-                i64::MIN
-            };
+            mb[(sz as usize) + i] = if i < span_slice.len() { i64::from(span_slice[i].hi) } else { i64::MIN };
         }
         let mut disjoint = true;
         for (i, sp) in span_slice.iter().enumerate() {
@@ -163,11 +145,7 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
         for i in (1..sz as usize).rev() {
             mb[i] = mb[2 * i].max(mb[2 * i + 1]);
         }
-        let hull_min = if span_slice.is_empty() {
-            0
-        } else {
-            i64::from(span_slice[0].lo)
-        };
+        let hull_min = if span_slice.is_empty() { 0 } else { i64::from(span_slice[0].lo) };
         let hull_max = if span_slice.is_empty() { -1 } else { mb[1] };
         crate::abi_readers::rdim_init_sub(
             orig.cast(),
@@ -300,11 +278,7 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
                 sub_o.rows_pass = false;
                 rewrote = true;
             }
-            p.op = if is_lo {
-                SIFT_COL_CMP_GE
-            } else {
-                SIFT_COL_CMP_LE
-            };
+            p.op = if is_lo { SIFT_COL_CMP_GE } else { SIFT_COL_CMP_LE };
             p.vals = if is_lo { tmp_lo } else { tmp_hi };
             if !sub_decided.is_null() {
                 *sub_decided.add(k) = false;

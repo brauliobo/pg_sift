@@ -13,14 +13,8 @@ fn datebin_stride_validation_and_calendar_conversions() {
     assert_eq!(validate_datebin_stride(i64::MIN, 0, 1, 0), (SDB_ORIGIN_RANGE, 0));
     assert_eq!(validate_datebin_stride(0, 1, 0, 0), (SDB_STRIDE_MONTHS, 0));
     assert_eq!(validate_datebin_stride(0, 0, 0, 0), (SDB_STRIDE_NOT_POSITIVE, 0));
-    assert_eq!(
-        validate_datebin_stride(0, 0, i32::MAX, i64::MAX),
-        (SDB_INTERVAL_RANGE, 0)
-    );
-    assert_eq!(
-        validate_datebin_stride(0, 0, 1, 3_600_000_000),
-        (SDB_OK_CODE, USECS_PER_DAY + 3_600_000_000)
-    );
+    assert_eq!(validate_datebin_stride(0, 0, i32::MAX, i64::MAX), (SDB_INTERVAL_RANGE, 0));
+    assert_eq!(validate_datebin_stride(0, 0, 1, 3_600_000_000), (SDB_OK_CODE, USECS_PER_DAY + 3_600_000_000));
 
     assert_eq!(calendar_date_timestamp(0), Some(0));
     assert_eq!(calendar_date_timestamp(10), Some(10 * USECS_PER_DAY));

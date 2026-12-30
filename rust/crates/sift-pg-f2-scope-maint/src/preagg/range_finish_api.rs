@@ -10,14 +10,13 @@ use super::api::delta_merge::{
 use super::api::engine_v2::sift_preagg_part_open;
 use super::api::merge_idx::sift_preagg_global_merge;
 use super::derived_ledger_api::{
-    sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
-    sift_derived_record,
+    sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower, sift_derived_record,
 };
 use super::f2c_phase_visit;
 use super::ops::{SiftPreaggRangeC, SiftWriteRangesPlanC, sift_rs_preagg_plan_write_ranges};
 use super::overlay::{
-    sift_preagg_global_incremental, sift_preagg_global_merge_inputs,
-    sift_preagg_global_partial_carries, sift_preagg_global_step, sift_preagg_global_tally_add,
+    sift_preagg_global_incremental, sift_preagg_global_merge_inputs, sift_preagg_global_partial_carries,
+    sift_preagg_global_step, sift_preagg_global_tally_add,
 };
 use super::plan::SiftPreaggPlan;
 use crate::f2::preagg::common::host_alloc_array;
@@ -39,12 +38,12 @@ use sift_pg_base::pg::frame::global as pg_global;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
 use crate::f2::consts::{
-    SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GLOBAL_GEN,
-    SIFT_PREAGG_GLOBAL, SIFT_PSTREAM_MERGE_ONLY, SIFT_SEC_FLAG_INLINE,
+    SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GLOBAL_GEN, SIFT_PREAGG_GLOBAL,
+    SIFT_PSTREAM_MERGE_ONLY, SIFT_SEC_FLAG_INLINE,
 };
 use crate::f2::preagg::common::{
-    SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_PREAGG_GRANULE,
+    SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
+    SIFT_DERIVED_PART_PARTIALS, SIFT_PREAGG_GRANULE,
 };
 const SIFT_GLOBAL_DROP: c_int = 0;
 const SIFT_GLOBAL_REUSE: c_int = 1;
@@ -115,11 +114,7 @@ unsafe fn read_spec_info(spec: *const CPreaggIndexSpec) -> PreaggSpecInfo {
     }
 }
 unsafe extern "C" {
-    fn bms_add_range(
-        a: *mut sift_abi::PgBitmapset,
-        lower: c_int,
-        upper: c_int,
-    ) -> *mut sift_abi::PgBitmapset;
+    fn bms_add_range(a: *mut sift_abi::PgBitmapset, lower: c_int, upper: c_int) -> *mut sift_abi::PgBitmapset;
 }
 use crate::f2::preagg::common::bms_add_member;
 #[inline]
@@ -128,14 +123,10 @@ unsafe fn sift_uncommitted_guard_track_part(
     part: *const SiftPartDesc,
     part_id: u32,
 ) {
-    unsafe {
-        crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), part_id)
-    }
+    unsafe { crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), part_id) }
 }
 use crate::f2::preagg::common::sift_manifest_new_gen;
-use sift_pg_core::sys::runtime::spool::{
-    sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled,
-};
+use sift_pg_core::sys::runtime::spool::{sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled};
 unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMergePart {
     unsafe {
         let inputs = &*arg.cast::<RangeInputs>();
@@ -178,13 +169,7 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
         let info = read_spec_info(spec.cast());
         let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32
             || (n > 0 && ((*ranges).flags & SIFT_DERIVED_PART_PARTIALS) != 0);
-        let inputs = RangeInputs {
-            index,
-            ranges,
-            read,
-            arg,
-            ncols: info.ncols,
-        };
+        let inputs = RangeInputs { index, ranges, read, arg, ncols: info.ncols };
         let mut ng = if by_granule { 0u64 } else { 1u64 };
         let mut flags = 0u32;
         for r in opt_slice(ranges, n.max(0) as usize) {
@@ -193,21 +178,8 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
                 ng += u64::from(r.ngranules);
             }
         }
-        let out_gran = if by_granule {
-            SIFT_PREAGG_GRANULE as i32
-        } else {
-            info.granularity
-        };
-        sift_preagg_merge_inputs(
-            read_range_cb,
-            (&raw const inputs).cast(),
-            n,
-            ng,
-            flags,
-            out_gran,
-            ptr::null(),
-            len,
-        )
+        let out_gran = if by_granule { SIFT_PREAGG_GRANULE as i32 } else { info.granularity };
+        sift_preagg_merge_inputs(read_range_cb, (&raw const inputs).cast(), n, ng, flags, out_gran, ptr::null(), len)
     }
 }
 unsafe fn write_one_range(
@@ -222,16 +194,10 @@ unsafe fn write_one_range(
     unsafe {
         let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
         let gran_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
-        let batch_dv =
-            by_granule || (gran_links && (!partials.data.is_null() || part.ngranules == 1));
+        let batch_dv = by_granule || (gran_links && (!partials.data.is_null() || part.ngranules == 1));
         let mut record = SiftDerivedRecord::default();
         record.link.src_gen = part.part_gen;
-        record.link.flags = range.flags
-            | if batch_dv && !data.is_null() {
-                SIFT_DERIVED_BATCH_DV
-            } else {
-                0
-            };
+        record.link.flags = range.flags | if batch_dv && !data.is_null() { SIFT_DERIVED_BATCH_DV } else { 0 };
         record.part.ngranules = range.ngranules;
         record.granule = range.first;
         if !data.is_null() {
@@ -273,12 +239,8 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
     build: *mut SiftDerivedBuildPrefix,
 ) {
     unsafe {
-        let (info, part, link_mode, first_gran_rows) = (
-            read_spec_info(spec.cast()),
-            &(*source).part,
-            (*build).ledger.header.link_mode,
-            (*ranges).granule_rows,
-        );
+        let (info, part, link_mode, first_gran_rows) =
+            (read_spec_info(spec.cast()), &(*source).part, (*build).ledger.header.link_mode, (*ranges).granule_rows);
         let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
         let mut wp = SiftWriteRangesPlanC::default();
         pg_global::result(|| {
@@ -410,11 +372,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                 ndeltas,
             );
             let out_p = (*current).output.cast::<SiftDerivedOutputPrefix>();
-            let sp = if out_p.is_null() {
-                ptr::null_mut()
-            } else {
-                (*out_p).records
-            };
+            let sp = if out_p.is_null() { ptr::null_mut() } else { (*out_p).records };
             let mut appended = false;
             if previous.is_null() || (*previous).n == 0 {
                 return;
@@ -441,11 +399,8 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         {
             return;
         }
-        let prior = if previous.is_null() {
-            ptr::null()
-        } else {
-            sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN)
-        };
+        let prior =
+            if previous.is_null() { ptr::null() } else { sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN) };
         let mut old_members: c_int = 0;
         if !previous.is_null() {
             for i in 0..(*previous).n {
@@ -462,12 +417,8 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                 sift_preagg_global_tally_add(&mut tally, &*r);
             }
         }
-        let mut incremental = sift_preagg_global_incremental(
-            &tally,
-            old_members,
-            (*build).repacked_global_delta,
-            !prior.is_null(),
-        );
+        let mut incremental =
+            sift_preagg_global_incremental(&tally, old_members, (*build).repacked_global_delta, !prior.is_null());
         let step = sift_preagg_global_step(
             &tally,
             incremental,
@@ -502,14 +453,9 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                     if tally.added == 0 {
                         #[cfg(feature = "testing")]
                         {
-                            super::sift_preagg_refresh_stats.payload_bytes_written +=
-                                record.part.nbytes as i64;
+                            super::sift_preagg_refresh_stats.payload_bytes_written += record.part.nbytes as i64;
                         }
-                        sift_uncommitted_guard_track_part(
-                            guard_ptr.cast(),
-                            &record.part,
-                            SIFT_DERIVED_PART_ID,
-                        );
+                        sift_uncommitted_guard_track_part(guard_ptr.cast(), &record.part, SIFT_DERIVED_PART_ID);
                     } else {
                         tally.largest = tally.largest.max(desc.nbytes);
                     }
@@ -533,11 +479,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                         part_id: SIFT_DERIVED_PART_ID,
                         level: 1,
                         ncols: info.ncols as u16,
-                        nrows: if tally.added == 0 {
-                            tally.total_nrows
-                        } else {
-                            (*prior).part.nrows
-                        },
+                        nrows: if tally.added == 0 { tally.total_nrows } else { (*prior).part.nrows },
                         ngranules: 1,
                         sections: sec.as_ptr(),
                         nsections,
@@ -552,14 +494,9 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                         record.part = sift_part_write(index, &part_in);
                         #[cfg(feature = "testing")]
                         {
-                            super::sift_preagg_refresh_stats.payload_bytes_written +=
-                                record.part.nbytes as i64;
+                            super::sift_preagg_refresh_stats.payload_bytes_written += record.part.nbytes as i64;
                         }
-                        sift_uncommitted_guard_track_part(
-                            guard_ptr.cast(),
-                            &record.part,
-                            SIFT_DERIVED_PART_ID,
-                        );
+                        sift_uncommitted_guard_track_part(guard_ptr.cast(), &record.part, SIFT_DERIVED_PART_ID);
                     } else {
                         adjusted = sift_part_in_memory(index, &part_in, &mut desc);
                         tally.largest = tally.largest.max(desc.nbytes);

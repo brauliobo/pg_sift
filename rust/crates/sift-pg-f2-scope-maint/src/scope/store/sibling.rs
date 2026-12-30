@@ -7,13 +7,11 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::scope_journal::{
-    PendingJournalState, is_managed_journal_comment, journal_worker_range_start,
-    merge_two_path_changed, order_and_group_journals_by_heap, order_dedup_start_journals,
-    plan_journal_fill, scope_floor_lineage_changed,
+    PendingJournalState, is_managed_journal_comment, journal_worker_range_start, merge_two_path_changed,
+    order_and_group_journals_by_heap, order_dedup_start_journals, plan_journal_fill, scope_floor_lineage_changed,
 };
 use sift_f2_scope_store::sibling_preagg_match::{
-    PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, cmp_sibling_cand,
-    match_sibling_preagg_cube,
+    PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, cmp_sibling_cand, match_sibling_preagg_cube,
 };
 /* ---- 1. sibling_preagg.c FFI ---- */
 #[derive(Copy, Clone, Debug)]
@@ -79,12 +77,8 @@ pub(crate) fn sift_rs_f2b_sibling_match_cube(
         };
         let hb = opt_slice(r.map_has_bins, r.nmap_checks as usize);
         let bc = opt_slice(r.map_bin_cuts, r.nmap_checks as usize);
-        let map_checks: Vec<ScopeMapMeasCheck> = (0..r.nmap_checks as usize)
-            .map(|i| ScopeMapMeasCheck {
-                has_bins: hb[i],
-                bin_cut: bc[i],
-            })
-            .collect();
+        let map_checks: Vec<ScopeMapMeasCheck> =
+            (0..r.nmap_checks as usize).map(|i| ScopeMapMeasCheck { has_bins: hb[i], bin_cut: bc[i] }).collect();
         let target = ScopeMatchTarget {
             member_leaf: r.member_leaf,
             time_leaf: r.time_leaf,
@@ -98,9 +92,7 @@ pub(crate) fn sift_rs_f2b_sibling_match_cube(
             map_key_leaf: r.map_key_leaf,
             map_val_leaf: r.map_val_leaf,
             map_first_slot: r.map_first_slot,
-            map_slot_mask: SiftMeasMask {
-                w: r.map_slot_mask.w,
-            },
+            map_slot_mask: SiftMeasMask { w: r.map_slot_mask.w },
             map_checks: &map_checks,
         };
         match_sibling_preagg_cube(&cd, &target)
@@ -132,9 +124,7 @@ pub(crate) fn sift_rs_f2b_sibling_cmp_cand(
     b_nblocks: u32,
     b_ndims: u32,
 ) -> i32 {
-    match cmp_sibling_cand(
-        a_gran, a_bytes, a_nblocks, a_ndims, b_gran, b_bytes, b_nblocks, b_ndims,
-    ) {
+    match cmp_sibling_cand(a_gran, a_bytes, a_nblocks, a_ndims, b_gran, b_bytes, b_nblocks, b_ndims) {
         core::cmp::Ordering::Less => -1,
         core::cmp::Ordering::Equal => 0,
         core::cmp::Ordering::Greater => 1,
@@ -227,9 +217,7 @@ pub unsafe fn sift_rs_f2b_journal_order_start(
         let entries: Vec<(u32, u32, i32)> = {
             let rels = opt_slice(rel_oids, n as usize);
             let jidxs = opt_slice(jidx_oids, n as usize);
-            (0..n as usize)
-                .map(|i| (rels[i], jidxs[i], i as i32))
-                .collect()
+            (0..n as usize).map(|i| (rels[i], jidxs[i], i as i32)).collect()
         };
         let ordered = order_dedup_start_journals(&entries);
         for (i, &idx) in ordered.iter().enumerate() {
@@ -245,12 +233,7 @@ pub unsafe fn sift_rs_f2b_journal_floor_changed(
     live: *const u64,
     nlive: u32,
 ) -> bool {
-    let (s, l) = unsafe {
-        (
-            opt_slice(stored, nstored as usize),
-            opt_slice(live, nlive as usize),
-        )
-    };
+    let (s, l) = unsafe { (opt_slice(stored, nstored as usize), opt_slice(live, nlive as usize)) };
     scope_floor_lineage_changed(s, l)
 }
 /* ---- 3. col/scope/make.c & col/scope/journal_fill.c FFI ---- */
@@ -259,11 +242,7 @@ sift_pg_base::pg_backend_local! {
         const { RefCell::new(PendingJournalState::new()) };
 }
 pub unsafe extern "C" fn sift_rs_f2b_managed_journal_comment(comment: *const c_char) -> bool {
-    let s = if comment.is_null() {
-        None
-    } else {
-        unsafe { CStr::from_ptr(comment) }.to_str().ok()
-    };
+    let s = if comment.is_null() { None } else { unsafe { CStr::from_ptr(comment) }.to_str().ok() };
     is_managed_journal_comment(s)
 }
 pub extern "C" fn sift_rs_f2b_pending_journal_add(index_oid: u32, subxid: u32) {
@@ -275,11 +254,7 @@ pub extern "C" fn sift_rs_f2b_pending_journal_forget(index_oid: u32) {
 pub fn sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool {
     PENDING_JOURNALS.with(|p| p.borrow().contains(index_oid))
 }
-pub extern "C" fn sift_rs_f2b_pending_journal_subxact(
-    is_abort: bool,
-    subxid: u32,
-    parent_subxid: u32,
-) {
+pub extern "C" fn sift_rs_f2b_pending_journal_subxact(is_abort: bool, subxid: u32, parent_subxid: u32) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().on_subxact(is_abort, subxid, parent_subxid));
 }
 pub fn sift_rs_f2b_pending_journal_clear() {

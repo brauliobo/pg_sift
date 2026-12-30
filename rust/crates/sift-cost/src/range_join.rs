@@ -14,13 +14,7 @@ pub struct PeriodRange {
 
 impl PeriodRange {
     pub const fn closed(lo: i64, hi: i64) -> Self {
-        Self {
-            empty: lo > hi,
-            has_lo: true,
-            has_hi: true,
-            lo,
-            hi,
-        }
+        Self { empty: lo > hi, has_lo: true, has_hi: true, lo, hi }
     }
 }
 
@@ -38,11 +32,8 @@ fn range_sel_on_col<C: ColCardStatsSource>(cs: &C, r: &PeriodRange) -> f64 {
         return 0.0;
     }
     let total_rows = cs.total_rows();
-    let nonnull = if total_rows > 0 {
-        1.0 - ((cs.null_rows() as f64) / (total_rows as f64)).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
+    let nonnull =
+        if total_rows > 0 { 1.0 - ((cs.null_rows() as f64) / (total_rows as f64)).clamp(0.0, 1.0) } else { 1.0 };
     let fences = cs.hist_fences();
     if (flags & CSTAT_HAS_HIST) != 0 && fences.len() > 1 {
         (nonnull * hist_range(fences, lo, hi)).clamp(0.0, 1.0)
@@ -71,16 +62,9 @@ pub fn range_join_period_selectivity<C: ColCardStatsSource>(
     let together = if base_implies_union {
         let sum_individual: f64 = periods.iter().map(|r| range_sel_on_col(cs, r)).sum();
         let union_sel = union_periods_sel(cs, periods);
-        if union_sel > 0.0 {
-            (sum_individual / union_sel).max(1.0)
-        } else {
-            0.0
-        }
+        if union_sel > 0.0 { (sum_individual / union_sel).max(1.0) } else { 0.0 }
     } else {
-        periods
-            .iter()
-            .map(|r| (range_sel_on_col(cs, r) / base_sel).min(1.0))
-            .sum()
+        periods.iter().map(|r| (range_sel_on_col(cs, r) / base_sel).min(1.0)).sum()
     };
     (together / (periods.len() as f64)).max(0.0)
 }
@@ -91,12 +75,7 @@ fn union_periods_sel<C: ColCardStatsSource>(cs: &C, periods: &[PeriodRange]) -> 
     let mut intervals: Vec<(i64, i64)> = periods
         .iter()
         .filter(|r| !r.empty)
-        .map(|r| {
-            (
-                if r.has_lo { r.lo } else { min_v },
-                if r.has_hi { r.hi } else { max_v },
-            )
-        })
+        .map(|r| (if r.has_lo { r.lo } else { min_v }, if r.has_hi { r.hi } else { max_v }))
         .filter(|(lo, hi)| lo <= hi)
         .collect();
     if intervals.is_empty() {

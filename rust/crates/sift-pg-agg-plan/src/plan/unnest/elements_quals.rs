@@ -1,6 +1,5 @@
 use crate::hooks::{
-    agg_class_of_oid, sift_col_numeric_key_exact, sift_rs_un_input_of_joins,
-    sift_rs_un_numeric_cmp_op,
+    agg_class_of_oid, sift_col_numeric_key_exact, sift_rs_un_input_of_joins, sift_rs_un_numeric_cmp_op,
 };
 use crate::plan::abi::unnest::{
     F_JSONB_NE, INDEX_VAR, IS_NOT_NULL, JBV_NULL, SAGG_V_NONE, SAGG_V_NUMERIC, SIFT_AGG_ELEM_VATT,
@@ -10,16 +9,15 @@ use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, F_JSONB_EQ, F_NUMERIC_JSONB, SAGG_E_EACH};
 use crate::plan::unnest::elements::{col_late, elem_var};
 use crate::plan::unnest::host::{
-    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
-    UNNEST_TAG_DISTINCTEXPR as TAG_DISTINCTEXPR, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
-    UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_DISTINCTEXPR as TAG_DISTINCTEXPR,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
     UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    agg_type_native, ast_set_lhs, cb_finish, expr_type, get_commutator, get_opcode, lappend,
-    lappend_int, list_first, list_len, list_make1, list_make2, list_nth, make_var, mcxt_current,
-    mutator_recurse, node_inspect, pg_copy, text_bytes_equal,
+    agg_type_native, ast_set_lhs, cb_finish, expr_type, get_commutator, get_opcode, lappend, lappend_int, list_first,
+    list_len, list_make1, list_make2, list_nth, make_var, mcxt_current, mutator_recurse, node_inspect, pg_copy,
+    text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, pgexpr_renumber, pgexpr_vars, rel_info};
 use crate::plan::unnest::jsonb_seed::{each_kind_slot_inner, each_value_inner};
@@ -36,11 +34,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 fn text_compares_bytes(n: *const sift_abi::PgNode, coll: u32) -> Result<bool, SiftError> {
-    if agg_class_of_oid(expr_type(n.cast())?) != SAGG_C_TEXT {
-        Ok(true)
-    } else {
-        text_bytes_equal(coll)
-    }
+    if agg_class_of_oid(expr_type(n.cast())?) != SAGG_C_TEXT { Ok(true) } else { text_bytes_equal(coll) }
 }
 unsafe fn each_kind_var(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
@@ -64,11 +58,7 @@ unsafe fn each_jnull_qual(
     let l = list_first(op_node.ptrs[0].cast())?;
     let r = list_nth(op_node.ptrs[0].cast(), 1)?;
     let ln = node_inspect(l)?;
-    let (cn, other) = if ln.tag == TAG_CONST {
-        (ln, r)
-    } else {
-        (node_inspect(r)?, l)
-    };
+    let (cn, other) = if ln.tag == TAG_CONST { (ln, r) } else { (node_inspect(r)?, l) };
     if cn.tag != TAG_CONST || cn.i32s[2] != 0 || json_type_inner(cn.u64s[0])? != JBV_NULL {
         return Ok(ptr::null_mut());
     }
@@ -76,17 +66,8 @@ unsafe fn each_jnull_qual(
     if k < 0 {
         return Ok(ptr::null_mut());
     }
-    unnest_cmp_pred_inner(
-        k,
-        INT8OID,
-        if fn_id == F_JSONB_EQ {
-            SCMP_EQ
-        } else {
-            SCMP_NE
-        },
-        SIFT_ELEM_KIND_JNULL as u64,
-    )
-    .map(|p| p.cast())
+    unnest_cmp_pred_inner(k, INT8OID, if fn_id == F_JSONB_EQ { SCMP_EQ } else { SCMP_NE }, SIFT_ELEM_KIND_JNULL as u64)
+        .map(|p| p.cast())
 }
 unsafe fn each_numeric_qual(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
@@ -119,19 +100,12 @@ unsafe fn each_numeric_qual(
             return Ok(ptr::null_mut());
         }
         let fe = node_inspect(lhs)?;
-        if fe.tag != TAG_FUNCEXPR
-            || fe.u32s[0] != F_NUMERIC_JSONB
-            || list_len(fe.ptrs[0].cast())? != 1
-        {
+        if fe.tag != TAG_FUNCEXPR || fe.u32s[0] != F_NUMERIC_JSONB || list_len(fe.ptrs[0].cast())? != 1 {
             return Ok(ptr::null_mut());
         }
         let vn = node_inspect(list_first(fe.ptrs[0].cast())?)?;
         let elem_relid = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
-        if vn.tag != TAG_VAR
-            || vn.i32s[0] != elem_relid
-            || vn.i32s[2] != 0
-            || vn.i32s[1] != 2
-            || vn.u32s[0] != JSONBOID
+        if vn.tag != TAG_VAR || vn.i32s[0] != elem_relid || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != JSONBOID
         {
             return Ok(ptr::null_mut());
         }
@@ -203,10 +177,7 @@ pub unsafe fn elem_qual_inner(
                 core::mem::swap(&mut l, &mut r);
             }
             let var = elem_var(p, l.cast(), true)?;
-            if var.is_null()
-                || node_inspect(r)?.tag != TAG_CONST
-                || !text_compares_bytes(l.cast(), qn.u32s[3])?
-            {
+            if var.is_null() || node_inspect(r)?.tag != TAG_CONST || !text_compares_bytes(l.cast(), qn.u32s[3])? {
                 return Ok(ptr::null_mut());
             }
             let mut sr = requests::EditNode::default();
@@ -255,9 +226,7 @@ pub unsafe extern "C" fn sift_agg_unnest_elem_qual(
     p: *const crate::plan::abi::rewrite::CAggPlan,
     clause: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::handles::Expr {
-    pg_call_ret(ptr::null_mut(), || unsafe {
-        elem_qual_inner(p.cast_mut(), clause.cast(), false).map(|p| p.cast())
-    })
+    pg_call_ret(ptr::null_mut(), || unsafe { elem_qual_inner(p.cast_mut(), clause.cast(), false).map(|p| p.cast()) })
 }
 fn elem_cols_mut_node(
     n: *mut sift_abi::PgNode,
@@ -394,10 +363,7 @@ unsafe fn elem_native_step(
         Ok(q.cast())
     }
 }
-fn agg_refused_elem(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    detail: &CStr,
-) -> Result<bool, SiftError> {
+fn agg_refused_elem(p: *mut crate::plan::abi::rewrite::CAggPlan, detail: &CStr) -> Result<bool, SiftError> {
     let mut r0 = requests::PricePlan::default();
     r0.i32s[0] = 0;
     if r0.execute()?.u64s[0] != 0 {
@@ -439,11 +405,8 @@ pub unsafe fn unnest_elem_quals_inner(p: *mut sift_abi::PgNode) -> Result<bool, 
             {
                 continue;
             }
-            let mut q = if ri.i32s[0] != 0 {
-                ptr::null_mut()
-            } else {
-                elem_native_step(p.cast(), cl.cast(), &mut late)?
-            };
+            let mut q =
+                if ri.i32s[0] != 0 { ptr::null_mut() } else { elem_native_step(p.cast(), cl.cast(), &mut late)? };
             if q.is_null() {
                 if ri.i32s[0] == 0 {
                     q = elem_pg_step(p.cast(), cl.cast())?;
@@ -465,11 +428,7 @@ pub unsafe fn unnest_elem_quals_inner(p: *mut sift_abi::PgNode) -> Result<bool, 
             );
         }
         (*(*pv.xseed)).elem_where = steps.cast();
-        (*(*pv.xseed)).late_where = if late {
-            late_where_plan_inner(p)?.cast()
-        } else {
-            ptr::null_mut()
-        };
+        (*(*pv.xseed)).late_where = if late { late_where_plan_inner(p)?.cast() } else { ptr::null_mut() };
         Ok(true)
     }
 }

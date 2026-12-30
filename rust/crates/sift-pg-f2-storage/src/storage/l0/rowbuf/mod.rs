@@ -5,9 +5,7 @@ pub mod buf_granule;
 pub mod cluster;
 pub mod cluster_run;
 use crate::f2::storage::abi::base::CColIn;
-pub use crate::f2::storage::abi::consts::{
-    FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, SIFT_MANIFEST_TIME_COLS,
-};
+pub use crate::f2::storage::abi::consts::{FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, SIFT_MANIFEST_TIME_COLS};
 use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
 pub use crate::f2::storage::l0::batch_codec::CCell;
 pub(crate) use buf::*;
@@ -245,9 +243,8 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
     out_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let d = sift_pg_base::guard::host_out(0u64, |out, err| {
-            crate::host::sift_r3_rs_num64_datum(v, scale, out, err)
-        })?;
+        let d =
+            sift_pg_base::guard::host_out(0u64, |out, err| crate::host::sift_r3_rs_num64_datum(v, scale, out, err))?;
         let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
         let len = {
             let b0 = *p;
@@ -289,13 +286,7 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
             &mut len,
             &mut cap,
         )?;
-        *rf = CChunkRef {
-            off: cref.off,
-            len: cref.len,
-            enc: cref.enc,
-            flags: cref.flags,
-            nnonnull: cref.nnonnull,
-        };
+        *rf = CChunkRef { off: cref.off, len: cref.len, enc: cref.enc, flags: cref.flags, nnonnull: cref.nnonnull };
         let res = if len > 0 {
             sift_pg_base::host_result!(crate::c::sift_host_stringinfo_append(s.cast(), ptr, len))
         } else {

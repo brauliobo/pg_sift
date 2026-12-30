@@ -1,9 +1,9 @@
 use super::CRelFileLocator;
 use crate::c::sift_host_alloc;
 use crate::host::{
-    sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_drop_if,
-    sift_pin_cache_fill, sift_pin_cache_pin, sift_pin_cache_replace, sift_pin_cache_touch,
-    sift_pin_cache_victim, sift_snap_vis_bytes, sift_snap_vis_copy, sift_snap_vis_equal,
+    sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_drop_if, sift_pin_cache_fill,
+    sift_pin_cache_pin, sift_pin_cache_replace, sift_pin_cache_touch, sift_pin_cache_victim, sift_snap_vis_bytes,
+    sift_snap_vis_copy, sift_snap_vis_equal,
 };
 use crate::scope::store::chunk::cow::CScopeHotSubKey;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -192,8 +192,8 @@ struct SiftCacheKind {
     ctx: *mut c_void,
 }
 pub(crate) use super::caches::{
-    sift_cache_adopt, sift_cache_commit, sift_cache_cx_bytes, sift_cache_delete_context,
-    sift_cache_room, sift_cache_tick,
+    sift_cache_adopt, sift_cache_commit, sift_cache_cx_bytes, sift_cache_delete_context, sift_cache_room,
+    sift_cache_tick,
 };
 #[inline]
 unsafe fn sift_cache_register(kind: *const SiftCacheKind) {
@@ -203,8 +203,8 @@ use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
 use crate::pg::externs::sift_f2_invalidator_register;
 use crate::scope::store::delta::rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
 pub(crate) use crate::scope::store::delta::rt::{
-    sift_f2b_hook_dv_delta_copy_in, sift_f2b_hook_dv_entry_nselected,
-    sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_slab_entry_copy_in,
+    sift_f2b_hook_dv_delta_copy_in, sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in,
+    sift_f2b_hook_slab_entry_copy_in,
 };
 pub(crate) struct HotState {
     registered: bool,
@@ -226,12 +226,10 @@ pub(crate) struct HotState {
 impl HotState {
     fn new() -> Self {
         {
-            let mut exact_slots: Box<[ExactSlot; HOT_STREAM_SLOTS]> =
-                Box::new(FromZeros::new_zeroed());
+            let mut exact_slots: Box<[ExactSlot; HOT_STREAM_SLOTS]> = Box::new(FromZeros::new_zeroed());
             let mut dv_slots: Box<[DvSlot; HOT_DV_SLOTS]> = Box::new(FromZeros::new_zeroed());
             let mut slab_slots: Box<[SlabSlot; HOT_SLAB_SLOTS]> = Box::new(FromZeros::new_zeroed());
-            let mut live_slots: Box<[LiveCubeSlot; HOT_LIVE_SLOTS]> =
-                Box::new(FromZeros::new_zeroed());
+            let mut live_slots: Box<[LiveCubeSlot; HOT_LIVE_SLOTS]> = Box::new(FromZeros::new_zeroed());
             fn init_pin_cache<T>(slots: &mut [T]) -> Box<SiftPinCache> {
                 let mut c: Box<SiftPinCache> = Box::new(FromZeros::new_zeroed());
                 c.slots = slots.as_mut_ptr().cast();
@@ -243,14 +241,9 @@ impl HotState {
             let dv_cache = init_pin_cache(&mut *dv_slots);
             let slab_cache = init_pin_cache(&mut *slab_slots);
             let live_cache = init_pin_cache(&mut *live_slots);
-            let mut sub_slots: Box<[SubChunkSlot; HOT_SUB_SLOTS]> =
-                Box::new(FromZeros::new_zeroed());
+            let mut sub_slots: Box<[SubChunkSlot; HOT_SUB_SLOTS]> = Box::new(FromZeros::new_zeroed());
             for i in 0..HOT_SUB_SLOTS {
-                sub_slots[i].hash_next = if i + 1 < HOT_SUB_SLOTS {
-                    (i + 1) as i16
-                } else {
-                    HOT_SUB_NONE
-                };
+                sub_slots[i].hash_next = if i + 1 < HOT_SUB_SLOTS { (i + 1) as i16 } else { HOT_SUB_NONE };
                 sub_slots[i].hash_prev = HOT_SUB_NONE;
                 sub_slots[i].lru_prev = HOT_SUB_NONE;
                 sub_slots[i].lru_next = HOT_SUB_NONE;
@@ -276,12 +269,7 @@ impl HotState {
         }
     }
     pub(crate) fn pools_mut(&mut self) -> [*mut SiftPinCache; 4] {
-        [
-            &raw mut *self.exact_cache,
-            &raw mut *self.dv_cache,
-            &raw mut *self.slab_cache,
-            &raw mut *self.live_cache,
-        ]
+        [&raw mut *self.exact_cache, &raw mut *self.dv_cache, &raw mut *self.slab_cache, &raw mut *self.live_cache]
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -309,9 +297,8 @@ pub(crate) fn slot_live(s: &SiftCacheSlot) -> bool {
 }
 #[inline]
 fn sub_hash(k: &CScopeHotSubKey) -> usize {
-    let mut h = (u64::from(k.locator.rel_number) << 32)
-        ^ u64::from(k.locator.db_oid)
-        ^ (u64::from(k.locator.spc_oid) << 16);
+    let mut h =
+        (u64::from(k.locator.rel_number) << 32) ^ u64::from(k.locator.db_oid) ^ (u64::from(k.locator.spc_oid) << 16);
     h ^= k.chunk_gen.wrapping_mul(0x9e37_79b9_7f4a_7c15);
     h ^= (u64::from(k.stream_id) << 32) | u64::from(k.sub_idx);
     h ^= h >> 30;
@@ -323,10 +310,7 @@ fn sub_hash(k: &CScopeHotSubKey) -> usize {
 }
 #[inline]
 fn sub_key_eq(a: &CScopeHotSubKey, b: &CScopeHotSubKey) -> bool {
-    a.locator == b.locator
-        && a.chunk_gen == b.chunk_gen
-        && a.stream_id == b.stream_id
-        && a.sub_idx == b.sub_idx
+    a.locator == b.locator && a.chunk_gen == b.chunk_gen && a.stream_id == b.stream_id && a.sub_idx == b.sub_idx
 }
 fn sub_lru_unlink(st: &mut HotState, idx: i16) {
     let s = st.sub_slots[idx as usize];
@@ -401,11 +385,8 @@ fn hot_victim(st: &mut HotState) -> (*mut SiftPinCache, *mut SiftCacheSlot, u64)
     unsafe {
         let mut best_pool: *mut SiftPinCache = ptr::null_mut();
         let mut best_slot: *mut SiftCacheSlot = ptr::null_mut();
-        let mut oldest = if st.sub_lru_tail != HOT_SUB_NONE {
-            st.sub_slots[st.sub_lru_tail as usize].used
-        } else {
-            u64::MAX
-        };
+        let mut oldest =
+            if st.sub_lru_tail != HOT_SUB_NONE { st.sub_slots[st.sub_lru_tail as usize].used } else { u64::MAX };
         for pool in st.pools_mut() {
             let s = sift_pin_cache_victim(pool);
             if !s.is_null() {
@@ -421,10 +402,7 @@ fn hot_victim(st: &mut HotState) -> (*mut SiftPinCache, *mut SiftCacheSlot, u64)
     }
 }
 unsafe extern "C" fn hot_oldest_cb(_ctx: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(
-        u64::MAX,
-        try_with_hot(|st| hot_victim(st).2).unwrap_or(u64::MAX)
-    )
+    crate::ffi_catch_or!(u64::MAX, try_with_hot(|st| hot_victim(st).2).unwrap_or(u64::MAX))
 }
 unsafe extern "C" fn hot_evict_one_cb(_ctx: *mut c_void) -> bool {
     crate::ffi_catch_or!(
@@ -477,12 +455,7 @@ unsafe extern "C" fn hot_bytes_cb(_ctx: *mut c_void) -> usize {
     }
 }
 unsafe extern "C" fn head_inval_hit(s: *const SiftCacheSlot, arg: *const c_void) -> bool {
-    let (h, hash) = unsafe {
-        (
-            &*(s.cast::<HotHead>()),
-            core::ptr::read_unaligned(arg.cast::<u32>()),
-        )
-    };
+    let (h, hash) = unsafe { (&*(s.cast::<HotHead>()), core::ptr::read_unaligned(arg.cast::<u32>())) };
     !h.has_relhash || hash == 0 || h.relhash == hash
 }
 unsafe extern "C" fn hot_invalidate_cb(hashvalue: u32) {
@@ -592,11 +565,7 @@ pub(crate) fn build_hot_vis(
             ptr::null_mut()
         };
         let vis = sift_snap_vis_copy(snap, xids);
-        Ok(HotVis {
-            settled,
-            settled_after,
-            vis,
-        })
+        Ok(HotVis { settled, settled_after, vis })
     }
 }
 pub(crate) fn hot_claim_adopted(
@@ -614,12 +583,7 @@ pub(crate) fn hot_claim_adopted(
         s.cast::<HotHead>()
     }
 }
-pub(crate) fn hot_finish_commit(
-    pool: *mut SiftPinCache,
-    h: *mut HotHead,
-    cx: *mut HostMemCtx,
-    used: u64,
-) {
+pub(crate) fn hot_finish_commit(pool: *mut SiftPinCache, h: *mut HotHead, cx: *mut HostMemCtx, used: u64) {
     unsafe {
         let h = &mut *h;
         if !sift_cache_commit() {
@@ -737,18 +701,9 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
         let cx = {
             let mut __ho_val = ptr::null_mut();
             let cx = &mut __ho_val;
-            (sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope hot stream".as_ptr(), cx))
-                .map(|()| __ho_val)
+            (sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope hot stream".as_ptr(), cx)).map(|()| __ho_val)
         }?;
-        let copy = sift_host_alloc(
-            cx,
-            ptr::null_mut(),
-            (len as usize).max(1),
-            8,
-            false,
-            &mut eb,
-        )
-        .cast::<u8>();
+        let copy = sift_host_alloc(cx, ptr::null_mut(), (len as usize).max(1), 8, false, &mut eb).cast::<u8>();
         if copy.is_null() {
             sift_cache_delete_context(cx);
             return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));

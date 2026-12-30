@@ -1,28 +1,23 @@
 use crate::c::CAbiHost;
 use crate::core::chunk::{bitmap_count, decode_chunk_i64_inner, decode_strs_inner};
 use crate::core::{
-    COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, SIFT_COL_DICT_MAX_ENTRY, SIFT_COLC_KINDS,
-    SIFT_COLC_NULLS, SIFT_COLC_OVF, SIFT_COLC_TAGS, SIFT_COLENC_CC, SIFT_COLENC_CONST,
-    SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK, SIFT_COLENC_STRS, SIFT_COLZ_OVERFLOW,
-    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SCAN_INLINE, SiftCChunkC, SiftCValsC, SiftCZoneC,
-    SiftColBatchC, bit_test, codec_paylen, codec_valid, str_prefix, tags_bytes, words_of,
+    COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, SIFT_COL_DICT_MAX_ENTRY, SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF,
+    SIFT_COLC_TAGS, SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK,
+    SIFT_COLENC_STRS, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SCAN_INLINE, SiftCChunkC,
+    SiftCValsC, SiftCZoneC, SiftColBatchC, bit_test, codec_paylen, codec_valid, str_prefix, tags_bytes, words_of,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::col::dict::{SiftCDictC, cdict_len, sift_cdict_find};
-use crate::table::col::dict_ser::{
-    SiftCcPolicyC, SiftCcScanSumC, load_cenc_scan_hook, policy_from_c,
-};
+use crate::table::col::dict_ser::{SiftCcPolicyC, SiftCcScanSumC, load_cenc_scan_hook, policy_from_c};
 use crate::table::host_helpers::{si_append, si_len, si_pad};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::col::{
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_VAR, SIFT_COLTAG_MAX, SIFT_COLTAG_UNSURE,
-};
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_VAR, SIFT_COLTAG_MAX, SIFT_COLTAG_UNSURE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcKind, CcPolicy, CcScan, CcScanSum, encode_chunk, encode_strs};
 use sift_f1_store::chunk_enc::{
-    ChunkZoneSummary, istr_zone_slice, pad_vec, put_bitmap_slice, put_codec_payload,
-    put_tags_slice, zone_jnull, zone_keys_slice,
+    ChunkZoneSummary, istr_zone_slice, pad_vec, put_bitmap_slice, put_codec_payload, put_tags_slice, zone_jnull,
+    zone_keys_slice,
 };
 use sift_host::SiftError;
 
@@ -41,13 +36,7 @@ fn zone_to_c(s: ChunkZoneSummary) -> SiftCZoneC {
     }
 }
 
-fn zone_keys_inner(
-    key: &[i64],
-    nulls: *const u64,
-    ovf: *const u64,
-    n: u32,
-    store: u8,
-) -> SiftCZoneC {
+fn zone_keys_inner(key: &[i64], nulls: *const u64, ovf: *const u64, n: u32, store: u8) -> SiftCZoneC {
     let nw = words_of(n);
     let nulls_s = (!nulls.is_null()).then(|| unsafe { crate::guard::opt_slice(nulls, nw) });
     let ovf_s = (!ovf.is_null()).then(|| unsafe { crate::guard::opt_slice(ovf, nw) });
@@ -106,11 +95,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_zone(
     }
 }
 fn codec_choose(span: u64, n: u32) -> (u8, u8) {
-    let w = if span == 0 {
-        0u8
-    } else {
-        (64 - span.leading_zeros()) as u8
-    };
+    let w = if span == 0 { 0u8 } else { (64 - span.leading_zeros()) as u8 };
     let fw = if w <= 8 {
         8
     } else if w <= 16 {
@@ -139,8 +124,7 @@ fn put_tags(out: &mut Vec<u8>, vals: &SiftCValsC) {
         let nov = bitmap_count(vals.ovf, vals.n);
         let nw = words_of(vals.n);
         let ovf = (!vals.ovf.is_null()).then(|| crate::guard::opt_slice(vals.ovf, nw));
-        let otag =
-            (!vals.otag.is_null()).then(|| crate::guard::opt_slice(vals.otag, vals.n as usize));
+        let otag = (!vals.otag.is_null()).then(|| crate::guard::opt_slice(vals.otag, vals.n as usize));
         put_tags_slice(out, ovf, otag, tags_bytes(nov));
     }
 }
@@ -240,11 +224,7 @@ fn chunk_encode_vec(
             enc = SIFT_COLENC_STRS;
             bits = 0;
         }
-        let base = if enc == SIFT_COLENC_CC || enc == SIFT_COLENC_STRS {
-            0
-        } else {
-            z.min
-        };
+        let base = if enc == SIFT_COLENC_CC || enc == SIFT_COLENC_STRS { 0 } else { z.min };
         chunk_emit_header(out, enc, bits, flags, n, base, vals, kmask);
         if enc == SIFT_COLENC_STRS {
             let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
@@ -265,28 +245,14 @@ fn chunk_encode_vec(
             } else {
                 CcKind::Int
             };
-            let nulls_opt = if vals.nulls.is_null() {
-                None
-            } else {
-                Some(crate::guard::opt_slice(vals.nulls, words_of(n)))
-            };
+            let nulls_opt =
+                if vals.nulls.is_null() { None } else { Some(crate::guard::opt_slice(vals.nulls, words_of(n))) };
             let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
-            let _ = encode_chunk(
-                out,
-                kind,
-                &key[..n as usize],
-                nulls_opt,
-                &eff_pol,
-                &CAbiHost,
-            )?;
+            let _ = encode_chunk(out, kind, &key[..n as usize], nulls_opt, &eff_pol, &CAbiHost)?;
         } else if enc != SIFT_COLENC_CONST {
             let mut u = vec![0u64; (n as usize).max(1)];
             for i in 0..(n as usize) {
-                u[i] = if bit_test(vals.nulls, i as u32) {
-                    0
-                } else {
-                    (key[i] as u64).wrapping_sub(z.min as u64)
-                };
+                u[i] = if bit_test(vals.nulls, i as u32) { 0 } else { (key[i] as u64).wrapping_sub(z.min as u64) };
             }
             put_codec_payload(out, enc, bits, &u, n);
         }
@@ -323,16 +289,7 @@ fn chunk_encode_istr_vec(
         }
         let mut z = istr_zone(v.nulls, v.ovf, v.n, &off, &bytes);
         z.flags |= zone_jnull(kmask);
-        chunk_emit_header(
-            out,
-            SIFT_COLENC_ISTR,
-            0,
-            chunk_flags(&z, tags, kmask),
-            v.n,
-            0,
-            v,
-            kmask,
-        );
+        chunk_emit_header(out, SIFT_COLENC_ISTR, 0, chunk_flags(&z, tags, kmask), v.n, 0, v, kmask);
         let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
         let mut pre = Vec::with_capacity(n);
         for i in 0..n {
@@ -340,11 +297,7 @@ fn chunk_encode_istr_vec(
             let s1 = off[i + 1] as usize;
             pre.push(str_prefix(&bytes[s0..s1]));
         }
-        let nulls_opt = if v.nulls.is_null() {
-            None
-        } else {
-            Some(crate::guard::opt_slice(v.nulls, words_of(v.n)))
-        };
+        let nulls_opt = if v.nulls.is_null() { None } else { Some(crate::guard::opt_slice(v.nulls, words_of(v.n))) };
         let mut pb = Vec::new();
         let _ = encode_chunk(&mut pb, CcKind::Int, &pre, nulls_opt, &eff_pol, &CAbiHost)?;
         out.extend_from_slice(&(pb.len() as u32).to_le_bytes());
@@ -525,11 +478,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             let bkeys = opt_slice(br.keys, br.nrows as usize);
             let (mut buf, mut body) = (Vec::new(), Vec::new());
             if br.keyed {
-                unit_put_directory_keyed(
-                    &mut buf,
-                    bkeys,
-                    if tabfirst { Some(&mut body) } else { None },
-                );
+                unit_put_directory_keyed(&mut buf, bkeys, if tabfirst { Some(&mut body) } else { None });
             } else {
                 unit_put_directory(&mut buf, bkeys, br.sb);
             }
@@ -551,20 +500,12 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                 let is_absent = !absent_sl.is_empty() && absent_sl[col];
                 if is_absent {
                     if !zones_sl.is_empty() {
-                        zones_sl[col] = SiftCZoneC {
-                            nvals: v.n,
-                            nnull: v.n,
-                            ..SiftCZoneC::default()
-                        };
+                        zones_sl[col] = SiftCZoneC { nvals: v.n, nnull: v.n, ..SiftCZoneC::default() };
                     }
                     continue;
                 }
                 let inline_str = !inl_sl.is_empty() && inl_sl[col] && v.n > 0;
-                let dmap = if !dmap_sl.is_empty() && !inline_str {
-                    dmap_sl[col]
-                } else {
-                    ptr::null_mut()
-                };
+                let dmap = if !dmap_sl.is_empty() && !inline_str { dmap_sl[col] } else { ptr::null_mut() };
                 let vkeys = opt_slice(v.key, v.n as usize);
                 let key_slice: &[i64] = if !dmap.is_null() {
                     let dm_len = (&*bdicts[col]).n as usize;
@@ -573,11 +514,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                     mapped.resize(v.n as usize, 0);
                     for i in 0..(v.n as usize) {
                         let is_null = bit_test(v.nulls, i as u32);
-                        mapped[i] = if is_null {
-                            0
-                        } else {
-                            i64::from(dm_sl[vkeys[i] as usize])
-                        };
+                        mapped[i] = if is_null { 0 } else { i64::from(dm_sl[vkeys[i] as usize]) };
                     }
                     &mapped
                 } else {
@@ -585,11 +522,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                 };
                 pad_vec(&mut buf, 8);
                 let off = buf.len() as u32;
-                let col_pol = if !pol.is_null() {
-                    Some(policy_from_c(pol.add(col)))
-                } else {
-                    None
-                };
+                let col_pol = if !pol.is_null() { Some(policy_from_c(pol.add(col))) } else { None };
                 let zone = if inline_str {
                     let bd = &*bdicts[col];
                     let mut scan = CcScan::default();
@@ -605,18 +538,8 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                         } else {
                             kept.add(&scan);
                         }
-                        let c_chosen = SiftCcScanSumC {
-                            n: chosen.n,
-                            raw: chosen.raw,
-                            z: chosen.z,
-                            l: chosen.l,
-                        };
-                        let c_kept = SiftCcScanSumC {
-                            n: kept.n,
-                            raw: kept.raw,
-                            z: kept.z,
-                            l: kept.l,
-                        };
+                        let c_chosen = SiftCcScanSumC { n: chosen.n, raw: chosen.raw, z: chosen.z, l: chosen.l };
+                        let c_kept = SiftCcScanSumC { n: kept.n, raw: kept.raw, z: kept.z, l: kept.l };
                         hook(col as i32, SIFT_SCAN_INLINE, &c_chosen, &c_kept);
                     }
                     z
@@ -637,10 +560,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             *start = s_off;
             let st = si_append(out, &buf);
             if !st.is_ok() {
-                return Err(SiftError::oom(
-                    "failed to append encoded unit to StringInfo",
-                    String::new(),
-                ));
+                return Err(SiftError::oom("failed to append encoded unit to StringInfo", String::new()));
             }
             Ok(())
         };

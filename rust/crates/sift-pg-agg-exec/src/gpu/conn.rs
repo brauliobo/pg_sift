@@ -2,27 +2,23 @@ use crate::abi::pg_sys::{sift_gpu_cache_mb, sift_gpu_device, sift_gpu_mode};
 use crate::c::sift_host_check_interrupts;
 use crate::gpu::local::sift_gpu_local_open;
 use crate::gpu::slot::{
-    SIFT_GPU_S_FREE, sift_gpu_slot_abandon, sift_gpu_slot_set, sift_rs_gpu_result_feed,
-    sift_rs_gpu_slot_claim, sift_rs_gpu_slot_result, sift_rs_gpu_slot_stream,
+    SIFT_GPU_S_FREE, sift_gpu_slot_abandon, sift_gpu_slot_set, sift_rs_gpu_result_feed, sift_rs_gpu_slot_claim,
+    sift_rs_gpu_slot_result, sift_rs_gpu_slot_stream,
 };
 use crate::gpu::vk::abi::{SiftVk, SiftVkDevInfo, SiftVkJob, SiftVkResult};
 use crate::gpu::vk::cache::{sift_vk_fit_cache, sift_vk_resident_batch};
 use crate::gpu::vk::dev_probe::sift_vk_list_devices;
 use crate::gpu::vk::mem::{sift_vk_caps, sift_vk_error};
 use crate::gpu::vk::run_finish::sift_vk_run;
-use crate::gpu::wire::{
-    CSiftGpuShm, CSiftGpuSlot, CSiftVkCaps, CSiftVkJob, CSiftVkResult, sift_gpu_wire_layout,
-};
+use crate::gpu::wire::{CSiftGpuShm, CSiftGpuSlot, CSiftVkCaps, CSiftVkJob, CSiftVkResult, sift_gpu_wire_layout};
 use crate::gpu::worker::{
-    sift_rs_gpu_caps_read, sift_rs_gpu_ensure_worker_step, sift_rs_gpu_fill_request,
-    sift_rs_gpu_resident_out_off, sift_rs_gpu_result_fits_budget, sift_rs_gpu_submit,
-    sift_rs_gpu_submit_paged, sift_rs_gpu_worker_abandon_start,
+    sift_rs_gpu_caps_read, sift_rs_gpu_ensure_worker_step, sift_rs_gpu_fill_request, sift_rs_gpu_resident_out_off,
+    sift_rs_gpu_result_fits_budget, sift_rs_gpu_submit, sift_rs_gpu_submit_paged, sift_rs_gpu_worker_abandon_start,
 };
 use crate::gpu::worker_api::{
-    GpuResSink, MAX_ALLOC_SIZE, SIFT_GPU_AUTO, SIFT_GPU_LOCAL_BATCH_BYTES, SIFT_GPU_ON,
-    SIFT_GPU_REQ_RESIDENT, SIFT_GPU_REQ_RUN, SIFT_VK_CANCELLED, SIFT_VK_FAIL, SIFT_VK_LOST,
-    SIFT_VK_OK, WAIT_SLICE_MS, WorkerExtra, attach_shm, copy_cstr, now_us, query_cancelled,
-    stage_ptr, write_cstr,
+    GpuResSink, MAX_ALLOC_SIZE, SIFT_GPU_AUTO, SIFT_GPU_LOCAL_BATCH_BYTES, SIFT_GPU_ON, SIFT_GPU_REQ_RESIDENT,
+    SIFT_GPU_REQ_RUN, SIFT_VK_CANCELLED, SIFT_VK_FAIL, SIFT_VK_LOST, SIFT_VK_OK, WAIT_SLICE_MS, WorkerExtra,
+    attach_shm, copy_cstr, now_us, query_cancelled, stage_ptr, write_cstr,
 };
 use crate::host::mcxt_reset;
 use crate::shared::externs::{sift_apc_rank_cxt_new, sift_tgv_gpu_built};
@@ -43,12 +39,7 @@ struct HostProbeCache {
 }
 impl HostProbeCache {
     const fn new() -> Self {
-        Self {
-            probed: false,
-            found: false,
-            device: [0; 64],
-            why: [0; 160],
-        }
+        Self { probed: false, found: false, device: [0; 64], why: [0; 160] }
     }
 }
 thread_local! {
@@ -64,17 +55,10 @@ pub struct SiftGpuConn {
 }
 unsafe fn register_worker(shm: *mut CSiftGpuShm) -> Result<bool, SiftError> {
     unsafe {
-        let mut extra = WorkerExtra {
-            cache_mb: sift_gpu_cache_mb as u32,
-            software: sift_gpu_mode == SIFT_GPU_ON,
-            device: [0; 64],
-        };
+        let mut extra =
+            WorkerExtra { cache_mb: sift_gpu_cache_mb as u32, software: sift_gpu_mode == SIFT_GPU_ON, device: [0; 64] };
 
-        copy_cstr(
-            extra.device.as_mut_ptr(),
-            extra.device.len(),
-            sift_gpu_device,
-        );
+        copy_cstr(extra.device.as_mut_ptr(), extra.device.len(), sift_gpu_device);
         let mut started_value = false;
         if let Err(e) = crate::guard::call_host(|err| {
             crate::shared::externs::sift_gpu_pg_register(
@@ -141,16 +125,9 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
     unsafe {
         HOST_PROBE.with(|cell| {
             let mut h = cell.borrow_mut();
-            let dev_bytes = if sift_gpu_device.is_null() {
-                &b""[..]
-            } else {
-                CStr::from_ptr(sift_gpu_device).to_bytes()
-            };
-            let cur_len = h
-                .device
-                .iter()
-                .position(|&b| b == 0)
-                .unwrap_or(h.device.len());
+            let dev_bytes =
+                if sift_gpu_device.is_null() { &b""[..] } else { CStr::from_ptr(sift_gpu_device).to_bytes() };
+            let cur_len = h.device.iter().position(|&b| b == 0).unwrap_or(h.device.len());
             if !h.probed || &h.device[..cur_len] != dev_bytes {
                 let mut devs: [SiftVkDevInfo; 16] = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut chosen: c_int = -1;
@@ -164,11 +141,7 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
                     h.why.len(),
                 );
                 if n >= 0 && chosen < 0 {
-                    write_cstr(
-                        h.why.as_mut_ptr(),
-                        h.why.len(),
-                        b"no Vulkan device that sift.gpu = auto may use",
-                    );
+                    write_cstr(h.why.as_mut_ptr(), h.why.len(), b"no Vulkan device that sift.gpu = auto may use");
                 }
                 h.found = chosen >= 0;
                 h.probed = true;
@@ -181,10 +154,7 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
         })
     }
 }
-pub unsafe fn gpu_conn_open(
-    allow_local: bool,
-    why: &mut *const c_char,
-) -> Result<*mut SiftGpuConn, SiftError> {
+pub unsafe fn gpu_conn_open(allow_local: bool, why: &mut *const c_char) -> Result<*mut SiftGpuConn, SiftError> {
     unsafe {
         if !{ sift_tgv_gpu_built() } {
             *why = c"this build has no Vulkan support (build with VULKAN=1)".as_ptr();
@@ -192,9 +162,7 @@ pub unsafe fn gpu_conn_open(
         }
         if sift_gpu_mode == SIFT_GPU_AUTO {
             let mut device_value = ptr::null_mut();
-            crate::guard::call_host(|err| {
-                crate::shared::externs::sift_gpu_pg_find(&raw mut device_value, err)
-            })?;
+            crate::guard::call_host(|err| crate::shared::externs::sift_gpu_pg_find(&raw mut device_value, err))?;
             if device_value.is_null() && !{ host_has_device(why) } {
                 return Ok(ptr::null_mut());
             }
@@ -223,12 +191,7 @@ pub unsafe fn gpu_conn_open(
         }
         let mut context = core::ptr::null_mut();
         crate::guard::call_host(|err| {
-            sift_apc_rank_cxt_new(
-                ptr::null_mut(),
-                c"sift gpu result".as_ptr(),
-                &mut context,
-                err,
-            )
+            sift_apc_rank_cxt_new(ptr::null_mut(), c"sift gpu result".as_ptr(), &mut context, err)
         })?;
         conn.rcx = context.cast::<HostMemCtx>();
         Ok(Box::into_raw(conn))
@@ -240,22 +203,14 @@ pub unsafe fn gpu_conn_close(c: *mut SiftGpuConn) {
             return;
         };
         if !conn.rcx.is_null() {
-            let _ = crate::shared::externs::sift_gpu_pg_release(
-                ptr::null_mut(),
-                conn.rcx.cast(),
-                true,
-                ptr::null_mut(),
-            );
+            let _ =
+                crate::shared::externs::sift_gpu_pg_release(ptr::null_mut(), conn.rcx.cast(), true, ptr::null_mut());
         }
     }
 }
 #[inline]
 pub unsafe fn gpu_conn_caps(c: *const SiftGpuConn) -> *const CSiftVkCaps {
-    if c.is_null() {
-        ptr::null()
-    } else {
-        unsafe { &(*c).caps }
-    }
+    if c.is_null() { ptr::null() } else { unsafe { &(*c).caps } }
 }
 #[inline]
 pub unsafe fn gpu_conn_shared(c: *const SiftGpuConn) -> bool {
@@ -263,11 +218,7 @@ pub unsafe fn gpu_conn_shared(c: *const SiftGpuConn) -> bool {
 }
 #[inline]
 pub unsafe fn gpu_conn_batch_bytes(c: &SiftGpuConn) -> u64 {
-    if unsafe { gpu_conn_shared(c) } {
-        SIFT_GPU_STAGE_BYTES as u64
-    } else {
-        SIFT_GPU_LOCAL_BATCH_BYTES
-    }
+    if unsafe { gpu_conn_shared(c) } { SIFT_GPU_STAGE_BYTES as u64 } else { SIFT_GPU_LOCAL_BATCH_BYTES }
 }
 #[inline]
 pub unsafe fn gpu_conn_error(c: *const SiftGpuConn) -> *const c_char {
@@ -276,11 +227,7 @@ pub unsafe fn gpu_conn_error(c: *const SiftGpuConn) -> *const c_char {
             return c"this build has no Vulkan support".as_ptr();
         }
         let cr = &*c;
-        if !cr.shm.is_null() {
-            cr.error.as_ptr()
-        } else {
-            sift_vk_error(cr.vk)
-        }
+        if !cr.shm.is_null() { cr.error.as_ptr() } else { sift_vk_error(cr.vk) }
     }
 }
 unsafe fn claim_and_fill_slot(
@@ -297,13 +244,7 @@ unsafe fn claim_and_fill_slot(
         let s = &mut (*shm).slot[*slot_out as usize] as *mut CSiftGpuSlot;
         let stage = stage_ptr(shm, *slot_out);
 
-        sift_rs_gpu_fill_request(
-            s,
-            kind,
-            sift_gpu_cache_mb as u32,
-            sift_gpu_mode == SIFT_GPU_ON,
-            sift_gpu_device,
-        );
+        sift_rs_gpu_fill_request(s, kind, sift_gpu_cache_mb as u32, sift_gpu_mode == SIFT_GPU_ON, sift_gpu_device);
 
         Ok(Some((s, stage)))
     }
@@ -319,24 +260,9 @@ unsafe fn submit_or_abandon(
     unsafe {
         let mut ok = false;
         let res = if job.is_null() {
-            sift_rs_gpu_submit(
-                shm,
-                slot_idx,
-                gen_id,
-                c.error.as_mut_ptr(),
-                c.error.len(),
-                &mut ok,
-            )
+            sift_rs_gpu_submit(shm, slot_idx, gen_id, c.error.as_mut_ptr(), c.error.len(), &mut ok)
         } else {
-            sift_rs_gpu_submit_paged(
-                shm,
-                slot_idx,
-                gen_id,
-                job,
-                c.error.as_mut_ptr(),
-                c.error.len(),
-                &mut ok,
-            )
+            sift_rs_gpu_submit_paged(shm, slot_idx, gen_id, job, c.error.as_mut_ptr(), c.error.len(), &mut ok)
         };
         if let Err(e) = res {
             sift_gpu_slot_abandon(shm, s, gen_id);
@@ -358,25 +284,15 @@ unsafe fn remote_run_impl(
         let mut slot_idx = -1;
 
         sift_pg_base::guard::opt_slice_mut(res.cast::<u8>(), size_of::<CSiftVkResult>()).fill(0);
-        let Some((s, stage)) =
-            (claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx))?
-        else {
-            write_cstr(
-                c.error.as_mut_ptr(),
-                c.error.len(),
-                b"every slot of the GPU worker is busy",
-            );
+        let Some((s, stage)) = (claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx))? else {
+            write_cstr(c.error.as_mut_ptr(), c.error.len(), b"every slot of the GPU worker is busy");
             return Ok(SIFT_VK_FAIL);
         };
 
         let s = &mut *s;
         sift_gpu_wire_layout(&mut s.job, job);
         if s.job.wire_bytes > MAX_ALLOC_SIZE as u64 {
-            write_cstr(
-                c.error.as_mut_ptr(),
-                c.error.len(),
-                b"the job exceeds the wire transfer limit",
-            );
+            write_cstr(c.error.as_mut_ptr(), c.error.len(), b"the job exceeds the wire transfer limit");
             sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
             return Ok(SIFT_VK_FAIL);
         }
@@ -423,15 +339,8 @@ unsafe fn remote_run_impl(
                     answered = ok;
                 } else {
                     let mut ok = false;
-                    let st_res = sift_rs_gpu_slot_result(
-                        shm,
-                        s,
-                        gen_id,
-                        stage.cast::<u8>().cast_const(),
-                        c.rcx,
-                        res,
-                        &mut ok,
-                    );
+                    let st_res =
+                        sift_rs_gpu_slot_result(shm, s, gen_id, stage.cast::<u8>().cast_const(), c.rcx, res, &mut ok);
                     if let Err(e) = st_res {
                         sift_gpu_slot_abandon(shm, s, gen_id);
                         return Err(e);
@@ -470,12 +379,7 @@ pub unsafe fn gpu_conn_run_stream(
         if !cr.shm.is_null() {
             return remote_run_impl(cr, job, res, sink, arg);
         }
-        let st = sift_vk_run(
-            cr.vk,
-            job.cast::<SiftVkJob>(),
-            Some(query_cancelled),
-            res.cast::<SiftVkResult>(),
-        );
+        let st = sift_vk_run(cr.vk, job.cast::<SiftVkJob>(), Some(query_cancelled), res.cast::<SiftVkResult>());
         if st == SIFT_VK_CANCELLED {
             crate::guard::call_host(|err| sift_host_check_interrupts(err))?;
         }
@@ -500,20 +404,14 @@ unsafe fn resident_remote(
         sift_pg_base::guard::opt_slice_mut(out, m as usize).fill(0);
         let mut gen_id = 0u32;
         let mut slot_idx = -1;
-        let Some((s, stage)) =
-            (claim_and_fill_slot(shm, SIFT_GPU_REQ_RESIDENT, &mut gen_id, &mut slot_idx))?
-        else {
+        let Some((s, stage)) = (claim_and_fill_slot(shm, SIFT_GPU_REQ_RESIDENT, &mut gen_id, &mut slot_idx))? else {
             return Ok(());
         };
 
         let s = &mut *s;
         s.nkeys = m;
         s.tables = tables;
-        sift_pg_base::guard::copy_opt(
-            keys.cast::<u8>(),
-            stage.cast::<u8>(),
-            (m as usize) * size_of::<SiftVkKey>(),
-        );
+        sift_pg_base::guard::copy_opt(keys.cast::<u8>(), stage.cast::<u8>(), (m as usize) * size_of::<SiftVkKey>());
 
         let ok = submit_or_abandon(shm, s, slot_idx, gen_id, ptr::null(), c)?;
         if ok {
@@ -541,18 +439,11 @@ pub unsafe fn gpu_conn_resident(
         for from in (0..n).step_by(per as usize) {
             let take = per.min(n - from);
             if !cr.shm.is_null() {
-                resident_remote(
-                    cr,
-                    tables,
-                    keys.add(from as usize),
-                    take,
-                    resident.add(from as usize),
-                )?;
+                resident_remote(cr, tables, keys.add(from as usize), take, resident.add(from as usize))?;
             } else {
                 sift_vk_resident_batch(
                     cr.vk,
-                    keys.add(from as usize)
-                        .cast::<crate::gpu::vk::abi::SiftVkKey>(),
+                    keys.add(from as usize).cast::<crate::gpu::vk::abi::SiftVkKey>(),
                     take,
                     resident.add(from as usize),
                 );

@@ -51,9 +51,7 @@ pub fn uri_encode(input: &str, keep_slash: bool) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(input.len());
     for &b in input.as_bytes() {
-        let plain = b.is_ascii_alphanumeric()
-            || matches!(b, b'-' | b'_' | b'.' | b'~')
-            || (keep_slash && b == b'/');
+        let plain = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') || (keep_slash && b == b'/');
         if plain {
             out.push(char::from(b));
         } else {
@@ -125,19 +123,13 @@ pub fn sigv4_sign(input: &SigV4Input<'_>) -> TierResult<SigV4Output> {
         return Err(TierError::arg("the signing request is incomplete"));
     }
 
-    let mut norm: Vec<(String, String)> = input
-        .headers
-        .iter()
-        .map(|h| (h.name.to_ascii_lowercase(), trim_collapse_ws(h.value)))
-        .collect();
+    let mut norm: Vec<(String, String)> =
+        input.headers.iter().map(|h| (h.name.to_ascii_lowercase(), trim_collapse_ws(h.value))).collect();
     sift_host::sort::sort_by(&mut norm[..], &mut |a, b| a.0.cmp(&b.0));
 
     for pair in norm.windows(2) {
         if pair[0].0 == pair[1].0 {
-            return Err(TierError::arg(format!(
-                "header {} is signed twice",
-                pair[1].0
-            )));
+            return Err(TierError::arg(format!("header {} is signed twice", pair[1].0)));
         }
     }
 
@@ -168,10 +160,7 @@ pub fn sigv4_sign(input: &SigV4Input<'_>) -> TierResult<SigV4Output> {
     let date8 = &input.amz_date[..8];
     let credential_scope = format!("{date8}/{}/{}/aws4_request", input.region, input.service);
     let canon_hash = sha256_hex(canonical_request.as_bytes());
-    let string_to_sign = format!(
-        "{ALGORITHM}\n{}\n{credential_scope}\n{canon_hash}",
-        input.amz_date
-    );
+    let string_to_sign = format!("{ALGORITHM}\n{}\n{credential_scope}\n{canon_hash}", input.amz_date);
 
     let mut key = signing_key(input.secret_key, date8, input.region, input.service);
     let sig_bytes = hmac_sha256(&key, string_to_sign.as_bytes());
@@ -183,12 +172,5 @@ pub fn sigv4_sign(input: &SigV4Input<'_>) -> TierResult<SigV4Output> {
         input.access_key
     );
 
-    Ok(SigV4Output {
-        canonical_request,
-        signed_headers,
-        credential_scope,
-        string_to_sign,
-        signature,
-        authorization,
-    })
+    Ok(SigV4Output { canonical_request, signed_headers, credential_scope, string_to_sign, signature, authorization })
 }

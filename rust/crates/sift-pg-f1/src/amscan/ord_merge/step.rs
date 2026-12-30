@@ -1,11 +1,6 @@
 use super::*;
 use sift_abi::ffi::CItemPointerData;
-unsafe fn cand_cmp(
-    g: &SiftOrdMergeC,
-    a: *const OrdMergeCurC,
-    b: &OrdMergeCurC,
-    text: bool,
-) -> c_int {
+unsafe fn cand_cmp(g: &SiftOrdMergeC, a: *const OrdMergeCurC, b: &OrdMergeCurC, text: bool) -> c_int {
     unsafe {
         if (*a).cls != b.cls {
             return if (*a).cls < b.cls { -1 } else { 1 };
@@ -33,11 +28,7 @@ unsafe fn cand_cmp(
         }
     }
 }
-unsafe fn text_before(
-    g: *const SiftOrdMergeC,
-    a: *const OrdMergeCurC,
-    b: *const OrdMergeCurC,
-) -> bool {
+unsafe fn text_before(g: *const SiftOrdMergeC, a: *const OrdMergeCurC, b: *const OrdMergeCurC) -> bool {
     unsafe {
         if !(*a).have {
             return false;
@@ -118,10 +109,7 @@ unsafe fn gord_next_tree(
             } else {
                 (*g).last_key == (*best).k
             };
-            let dup = (*g).last_set
-                && (*g).last_cls == (*best).cls
-                && (*g).last_tid == (*best).tid
-                && same_val;
+            let dup = (*g).last_set && (*g).last_cls == (*best).cls && (*g).last_tid == (*best).tid && same_val;
             (*g).repeat |= dup;
             (*g).prev = best;
             if !dup {
@@ -132,11 +120,7 @@ unsafe fn gord_next_tree(
                 if (*g).collid != 0 && (*best).cls == 1 {
                     let sl = (*best).slen as usize;
                     if sl > 0 {
-                        sift_pg_base::guard::copy_opt(
-                            (*best).str_buf.as_ptr(),
-                            (*g).last_str.as_mut_ptr(),
-                            sl,
-                        );
+                        sift_pg_base::guard::copy_opt((*best).str_buf.as_ptr(), (*g).last_str.as_mut_ptr(), sl);
                     }
                     (*g).last_len = (*best).slen;
                 }
@@ -155,11 +139,7 @@ unsafe fn gord_pick(g: *mut SiftOrdMergeC) -> *mut OrdMergeCurC {
         if (*g).ncur == 2 {
             let a = *(*g).cur;
             let b = *(*g).cur.add(1);
-            let best = if !(*b).have || ((*a).have && cand_cmp(&*g, a, &*b, false) < 0) {
-                a
-            } else {
-                b
-            };
+            let best = if !(*b).have || ((*a).have && cand_cmp(&*g, a, &*b, false) < 0) { a } else { b };
             return if (*best).have { best } else { ptr::null_mut() };
         }
         let mut best = (*g).prev;
@@ -194,11 +174,7 @@ pub(crate) unsafe fn ordm_next_impl(
     unsafe {
         (*g).repeat = false;
         if (*g).collid != 0
-            || ((*g).ncur > GORD_TREE_MIN
-                && (*g).in_arr.is_null()
-                && !(*g).ends
-                && !(*g).gm
-                && !(*g).short_)
+            || ((*g).ncur > GORD_TREE_MIN && (*g).in_arr.is_null() && !(*g).ends && !(*g).gm && !(*g).short_)
         {
             return gord_next_tree(g, &mut *key, isnull, tid);
         }
@@ -278,12 +254,7 @@ pub(crate) unsafe fn ordm_state_impl(
             return Ok(SIFT_GORD_EXACT);
         }
         let mut ex = SIFT_GORD_UNKNOWN;
-        host_result!(sift_rs_col_gorder_exact(
-            (*g).src,
-            (*c).src,
-            tid_to_key_d(&*tid),
-            &mut ex
-        ))?;
+        host_result!(sift_rs_col_gorder_exact((*g).src, (*c).src, tid_to_key_d(&*tid), &mut ex))?;
         Ok(ex)
     }
 }

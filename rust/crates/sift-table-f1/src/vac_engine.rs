@@ -112,8 +112,7 @@ impl F1VacBatch {
 
     #[must_use]
     pub(crate) fn del_removable(&self, del: &F1DelLookup) -> bool {
-        (del.state == SIFT_TBL_DEL_DELETED || del.state == SIFT_TBL_DEL_UPDATED)
-            && xid_precedes(del.xid, self.oldest)
+        (del.state == SIFT_TBL_DEL_DELETED || del.state == SIFT_TBL_DEL_UPDATED) && xid_precedes(del.xid, self.oldest)
     }
 
     #[must_use]
@@ -223,11 +222,7 @@ impl F1VacBatch {
     }
 
     /// Evaluates one tombstone entry during `note_passed`.
-    pub fn note_passed_entry<O: F1VacOracle>(
-        &mut self,
-        oracle: &mut O,
-        e: &F1TombView,
-    ) -> Result<(), SiftError> {
+    pub fn note_passed_entry<O: F1VacOracle>(&mut self, oracle: &mut O, e: &F1TombView) -> Result<(), SiftError> {
         if e.kind == SIFT_TOMB_UPDATE
             && (e.flags & SIFT_TOMB_HOT) != 0
             && oracle.xid_did_commit(e.xid)
@@ -332,10 +327,7 @@ impl F1VacBatch {
             return Ok(());
         }
         let vblock = e.key >> 16;
-        if wbuf_spans
-            .iter()
-            .any(|&(vbase, vcap)| vblock >= vbase && vblock < vbase.saturating_add(u64::from(vcap)))
-        {
+        if wbuf_spans.iter().any(|&(vbase, vcap)| vblock >= vbase && vblock < vbase.saturating_add(u64::from(vcap))) {
             return Ok(());
         }
         if !oracle.xid_did_commit(e.xid) {
@@ -347,10 +339,7 @@ impl F1VacBatch {
             return Ok(());
         }
         self.dead_tids.push(e.key);
-        if e.kind == SIFT_TOMB_UPDATE
-            && (e.flags & SIFT_TOMB_HOT) != 0
-            && !self.chain_dead(oracle, e.succ, None)?.0
-        {
+        if e.kind == SIFT_TOMB_UPDATE && (e.flags & SIFT_TOMB_HOT) != 0 && !self.chain_dead(oracle, e.succ, None)?.0 {
             self.redirects.push(e.key);
         }
         let sb = (vblock / SIFT_SB_PAGES) as u32;
@@ -401,30 +390,13 @@ impl F1MaintRuntime {
     }
 
     #[must_use]
-    pub fn pass_found_work(
-        &self,
-        promoted: i32,
-        merged: i32,
-        blocks_before: u32,
-        blocks_after: u32,
-    ) -> bool {
-        pass_found_work(
-            promoted,
-            merged,
-            self.merge_capped,
-            blocks_before,
-            blocks_after,
-            self.pass_cleared,
-        )
+    pub fn pass_found_work(&self, promoted: i32, merged: i32, blocks_before: u32, blocks_after: u32) -> bool {
+        pass_found_work(promoted, merged, self.merge_capped, blocks_before, blocks_after, self.pass_cleared)
     }
 
     #[must_use]
     pub fn worker_initial_idle(&self, first_is_space: bool, found_work: bool) -> i32 {
-        if first_is_space && !found_work {
-            DEFRAG_IDLE_TRIES
-        } else {
-            0
-        }
+        if first_is_space && !found_work { DEFRAG_IDLE_TRIES } else { 0 }
     }
 
     #[must_use]
@@ -445,12 +417,7 @@ pub struct F1CopyCounter {
 impl F1CopyCounter {
     #[must_use]
     pub fn new(oldest: u32) -> Self {
-        Self {
-            oldest,
-            num_tuples: 0.0,
-            tups_vacuumed: 0.0,
-            tups_recently_dead: 0.0,
-        }
+        Self { oldest, num_tuples: 0.0, tups_vacuumed: 0.0, tups_recently_dead: 0.0 }
     }
 
     pub fn classify<O: F1VacOracle>(
@@ -500,11 +467,7 @@ pub struct F1ValidateTidSet {
 impl F1ValidateTidSet {
     #[must_use]
     pub fn new(max: usize) -> Self {
-        Self {
-            addrs: Vec::new(),
-            pos: 0,
-            max,
-        }
+        Self { addrs: Vec::new(), pos: 0, max }
     }
 
     pub fn push(&mut self, addr: u64) -> bool {

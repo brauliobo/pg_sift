@@ -1,41 +1,38 @@
 use crate::f2::cube::abi::{
     SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE, SIFT_L1_REL_OFF,
-    SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_PURE_GRANULE, SIFT_SLA_BINS,
-    SIFT_SLA_SKIP, SIFT_SLA_SUMSQ_OVF, SIFT_SMETA_CLUSTERED_11, SIFT_SMETA_DUAL_EXCL,
-    SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftDsetGoneC,
-    SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayTableC,
-    SiftScopeDictMapC, SiftScopeDirtyC, SiftScopeGranCubeC, SiftScopeGranRangeC, SiftScopeGranRefC,
-    SiftScopeL1NodeC, SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC,
-    SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC,
-    sift_f2a_gran_source_cube, sift_f2a_gran_source_rows, sift_f2a_l1_encode_full,
-    sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub, sift_f2a_scope_node_at,
+    SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_PURE_GRANULE, SIFT_SLA_BINS, SIFT_SLA_SKIP,
+    SIFT_SLA_SUMSQ_OVF, SIFT_SMETA_CLUSTERED_11, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED,
+    SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeDayTableC, SiftScopeDictMapC, SiftScopeDirtyC, SiftScopeGranCubeC, SiftScopeGranRangeC, SiftScopeGranRefC,
+    SiftScopeL1NodeC, SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC,
+    SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC, sift_f2a_gran_source_cube, sift_f2a_gran_source_rows,
+    sift_f2a_l1_encode_full, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub, sift_f2a_scope_node_at,
     sift_f2a_scope_node_part_id, sift_f2a_scope_slice_cube_needs, sift_f2a_spec_sub_info,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, shape_equal_ref,
     sift_rs_f2a_scube_sub_tracked, sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_merge,
-    sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_scube_free, sift_smonth_find,
-    sift_smonth_free, sift_smonth_sort, smonth_get_inner,
+    sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_scube_free, sift_smonth_find, sift_smonth_free,
+    sift_smonth_sort, smonth_get_inner,
 };
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge,
-    sift_rs_f2a_sday_merge_cube, sift_rs_f2a_smonth_from_days, sift_scope_day_end,
-    sift_scope_day_of, sift_scope_day_start, sift_sday_free, sift_sday_sort,
+    sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge, sift_rs_f2a_sday_merge_cube,
+    sift_rs_f2a_smonth_from_days, sift_scope_day_end, sift_scope_day_of, sift_scope_day_start, sift_sday_free,
+    sift_sday_sort,
 };
 use crate::f2::cube::delta::need_all_mask;
 use crate::f2::cube::dirty::{
-    block_end, mm_andnot, mm_or, mm_set, mm_test, mm_zero, scube_leaf_add_f,
-    sift_rs_f2a_scope_load_l1_node_state, sift_rs_f2a_scope_load_l2_state,
-    sift_rs_f2a_scope_repair_l2_from_l1, sift_rs_f2a_scope_sub_state_ensure_excl,
-    sift_rs_f2a_scope_sub_state_init, sift_scope_apply_repair, sift_scope_fold_repair,
-    sift_scope_sub_state_free, sub_loss_any_group, sub_loss_any_leaf,
+    block_end, mm_andnot, mm_or, mm_set, mm_test, mm_zero, scube_leaf_add_f, sift_rs_f2a_scope_load_l1_node_state,
+    sift_rs_f2a_scope_load_l2_state, sift_rs_f2a_scope_repair_l2_from_l1, sift_rs_f2a_scope_sub_state_ensure_excl,
+    sift_rs_f2a_scope_sub_state_init, sift_scope_apply_repair, sift_scope_fold_repair, sift_scope_sub_state_free,
+    sub_loss_any_group, sub_loss_any_leaf,
 };
 use crate::f2::cube::extrema::{time_merge, time_sub};
 use crate::f2::cube::object::{sift_rs_f2a_scope_node_has_member, sift_rs_f2a_scope_node_refs};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
 use crate::f2::cube::repair_plan::{
-    sift_dset_gone_dirty, sift_psub_free, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_finish,
-    sift_rs_f2a_psub_sub, sift_rs_f2a_psub_sub_many, sift_rs_f2a_scope_sub_dsets_exact,
+    sift_dset_gone_dirty, sift_psub_free, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_finish, sift_rs_f2a_psub_sub,
+    sift_rs_f2a_psub_sub_many, sift_rs_f2a_scope_sub_dsets_exact,
 };
 use crate::f2::cube::route::sift_rs_f2a_scope_ent_route;
 use crate::f2::cube::row_delta::sift_scope_keep_l2;
@@ -72,10 +69,7 @@ fn ci128_sub(
     let av = (a.lo as u128) | ((a.hi as u128) << 64);
     let bv = (b.lo as u128) | ((b.hi as u128) << 64);
     let r = av.wrapping_sub(bv);
-    crate::f2::cube::abi::SiftCI128A8 {
-        lo: r as u64,
-        hi: (r >> 64) as u64,
-    }
+    crate::f2::cube::abi::SiftCI128A8 { lo: r as u64, hi: (r >> 64) as u64 }
 }
 #[inline]
 pub(crate) fn leaf_bin_sub(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
@@ -129,10 +123,7 @@ unsafe fn sub_day_table(
             let rem_rc = de.row_count - se.row_count;
             for m in 0..dnm {
                 let (dl, sl) = (
-                    &mut sift_pg_base::guard::opt_slice_mut(
-                        dr.meas.add(de.slot as usize * dnm),
-                        dnm,
-                    )[m],
+                    &mut sift_pg_base::guard::opt_slice_mut(dr.meas.add(de.slot as usize * dnm), dnm)[m],
                     &sift_pg_base::guard::opt_slice(sr.meas.add(se.slot as usize * snm), snm)[m],
                 );
                 let fl = mm_test(dr.shape.float_meas, m as u32);
@@ -147,14 +138,8 @@ unsafe fn sub_day_table(
                 dl.sum_f -= sl.sum_f;
                 dl.sumsq = ci128_sub(dl.sumsq, sl.sumsq);
                 dl.zflags |= sl.zflags & SIFT_SLA_SUMSQ_OVF;
-                let ext_lost = crate::cube::extrema::dset::ext_sub2_leaf(
-                    &dr.shape,
-                    m as u32,
-                    src_has,
-                    rem_rc - dl.nnull,
-                    dl,
-                    sl,
-                );
+                let ext_lost =
+                    crate::cube::extrema::dset::ext_sub2_leaf(&dr.shape, m as u32, src_has, rem_rc - dl.nnull, dl, sl);
                 if ext_lost {
                     mm_set(&mut loss.leaves, m as u32);
                 }
@@ -183,21 +168,9 @@ unsafe fn sub_day_table(
                 u64::from(se.time_max_cnt),
                 de.row_count,
             );
-            de.time_nn = if tnn <= u64::from(u32::MAX) {
-                tnn as u32
-            } else {
-                0
-            };
-            de.time_min_cnt = if tlo <= u64::from(u32::MAX) {
-                tlo as u32
-            } else {
-                0
-            };
-            de.time_max_cnt = if thi <= u64::from(u32::MAX) {
-                thi as u32
-            } else {
-                0
-            };
+            de.time_nn = if tnn <= u64::from(u32::MAX) { tnn as u32 } else { 0 };
+            de.time_min_cnt = if tlo <= u64::from(u32::MAX) { tlo as u32 } else { 0 };
+            de.time_max_cnt = if thi <= u64::from(u32::MAX) { thi as u32 } else { 0 };
             if lost {
                 tl = true;
                 if widen_days {
@@ -356,8 +329,7 @@ unsafe fn old_member_owned(
         if (oldr.hdr.flags & SIFT_SMETA_CLUSTERED_11) != 0 && oldr.ent_route.len > 0 {
             let mut homes = [0i64; 4];
             let mut nh = 0u32;
-            let kind =
-                sift_rs_f2a_scope_ent_route(old.cast(), member, homes.as_mut_ptr(), 4, &mut nh)?;
+            let kind = sift_rs_f2a_scope_ent_route(old.cast(), member, homes.as_mut_ptr(), 4, &mut nh)?;
             if kind != 0 && nh > 0 {
                 return Ok(homes[0] == key);
             }
@@ -408,17 +380,9 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
         let (all, months, days) = if is_excl {
             sift_rs_f2a_scope_sub_state_ensure_excl(dst)?;
             let ex = &mut *dr.excl;
-            (
-                ptr::from_mut(&mut ex.all),
-                ptr::from_mut(&mut ex.months),
-                ptr::from_mut(&mut ex.days),
-            )
+            (ptr::from_mut(&mut ex.all), ptr::from_mut(&mut ex.months), ptr::from_mut(&mut ex.days))
         } else {
-            (
-                ptr::from_mut(&mut dr.all),
-                ptr::from_mut(&mut dr.months),
-                ptr::from_mut(&mut dr.days),
-            )
+            (ptr::from_mut(&mut dr.all), ptr::from_mut(&mut dr.months), ptr::from_mut(&mut dr.days))
         };
         scube_add_row_inner(all, rows, r, map, bin_cut)?;
         let has_t = dr.has_time

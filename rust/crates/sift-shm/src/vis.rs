@@ -35,12 +35,7 @@ impl Default for VmPass {
 impl VmPass {
     #[inline]
     pub const fn new() -> Self {
-        Self {
-            acc: VM_VISIBLE_BITS,
-            k: 0,
-            visible: 0,
-            clean: 0,
-        }
+        Self { acc: VM_VISIBLE_BITS, k: 0, visible: 0, clean: 0 }
     }
 
     /// Accumulates a slice of full 64-bit VM map words (8 words = 1 superblock).
@@ -163,11 +158,7 @@ pub fn mask_past_heap(heap_nblocks: u32, first: u64, mask: &mut [u64]) {
     let keep = (heap_nblocks as u64).saturating_sub(first);
     let first_w = (keep / 64) as usize;
     for (w, slot) in mask.iter_mut().enumerate().skip(first_w) {
-        *slot &= if (w as u64) > keep / 64 {
-            0
-        } else {
-            (1u64 << (keep % 64)) - 1
-        };
+        *slot &= if (w as u64) > keep / 64 { 0 } else { (1u64 << (keep % 64)) - 1 };
     }
 }
 
@@ -202,11 +193,7 @@ pub fn set_bit_range(bits: &mut [u64], lo: u32, hi: u32) {
     while r != hi {
         let upto = hi.min((r | 63) + 1);
         let span = upto - r;
-        let mask = if span == 64 {
-            !0u64
-        } else {
-            (1u64 << span) - 1
-        };
+        let mask = if span == 64 { !0u64 } else { (1u64 << span) - 1 };
         bits[(r / 64) as usize] |= mask << (r % 64);
         r = upto;
     }
@@ -268,11 +255,8 @@ impl VisPageCache {
             let n = &self.nodes[slot as usize];
             (n.pinned, n.prev, n.next)
         };
-        let (head, tail) = if pinned {
-            (&mut self.pin_head, &mut self.pin_tail)
-        } else {
-            (&mut self.lru_head, &mut self.lru_tail)
-        };
+        let (head, tail) =
+            if pinned { (&mut self.pin_head, &mut self.pin_tail) } else { (&mut self.lru_head, &mut self.lru_tail) };
         if prev != NIL {
             self.nodes[prev as usize].next = next;
         } else {
@@ -289,11 +273,8 @@ impl VisPageCache {
     }
 
     fn push_head(&mut self, slot: u32, pinned: bool) {
-        let (head, tail) = if pinned {
-            (&mut self.pin_head, &mut self.pin_tail)
-        } else {
-            (&mut self.lru_head, &mut self.lru_tail)
-        };
+        let (head, tail) =
+            if pinned { (&mut self.pin_head, &mut self.pin_tail) } else { (&mut self.lru_head, &mut self.lru_tail) };
         let old_head = *head;
         {
             let n = &mut self.nodes[slot as usize];

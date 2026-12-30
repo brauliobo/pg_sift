@@ -2,9 +2,8 @@
 
 use sift_ht::distinct::genkey::GenKeyTable;
 use sift_ht::spill_plan::{
-    SpillHtPeakBytesArgs, SpillOrderKeyCmpArgs, prev_power2_u32, spill_ht_peak_bytes,
-    spill_order_key_cmp, spill_part_of, spill_rec_hash, spill_rec_len, spill_root_partitions,
-    spill_split_partitions, spill_stage_cap_bytes,
+    SpillHtPeakBytesArgs, SpillOrderKeyCmpArgs, prev_power2_u32, spill_ht_peak_bytes, spill_order_key_cmp,
+    spill_part_of, spill_rec_hash, spill_rec_len, spill_root_partitions, spill_split_partitions, spill_stage_cap_bytes,
 };
 
 #[test]

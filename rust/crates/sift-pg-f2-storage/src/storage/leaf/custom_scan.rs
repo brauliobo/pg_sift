@@ -1,7 +1,5 @@
 use core::ffi::c_void;
-use sift_abi::handles::{
-    ExprState, PlanState, ScanKeyData, Tuplesortstate, Tuplestorestate, TwoPreaggCtx, UnRun,
-};
+use sift_abi::handles::{ExprState, PlanState, ScanKeyData, Tuplesortstate, Tuplestorestate, TwoPreaggCtx, UnRun};
 use sift_abi::{SiftErrBuf, SiftStatus};
 mod paths;
 use paths::*;
@@ -222,53 +220,14 @@ pub unsafe fn f2s_pg_entity_op(
         let mut matched = span.all;
         let mut need = p0;
         let st = match op {
-            0 => sift_pg_f2exec_members_cubes(
-                sc,
-                p0,
-                p1,
-                p2,
-                span.lo,
-                span.hi,
-                a1,
-                span.all,
-                span.hi_open,
-                err,
-            ),
-            1 => sift_pg_f2exec_member_cube(
-                sc,
-                p0,
-                a0,
-                span.lo,
-                span.hi,
-                &mut matched,
-                span.hi_open,
-                err,
-            ),
-            2 => sift_pg_f2exec_added_cube(
-                sc,
-                p0,
-                a0,
-                span.lo,
-                span.hi,
-                &mut matched,
-                span.hi_open,
-                err,
-            ),
+            0 => sift_pg_f2exec_members_cubes(sc, p0, p1, p2, span.lo, span.hi, a1, span.all, span.hi_open, err),
+            1 => sift_pg_f2exec_member_cube(sc, p0, a0, span.lo, span.hi, &mut matched, span.hi_open, err),
+            2 => sift_pg_f2exec_added_cube(sc, p0, a0, span.lo, span.hi, &mut matched, span.hi_open, err),
             3 => sift_pg_f2exec_part_dirty(sc, a0, &mut matched, err),
             4 => sift_pg_f2exec_dead_count(sc, p0.cast(), &mut count, a1, err),
             5 => sift_pg_f2exec_dead_rows(sc, p0, p1.cast(), a1, err),
             6 => sift_pg_f2exec_f2s_key_runs(&mut result, a0, &mut count, err),
-            7 => sift_pg_f2exec_f2s_rowset_member_sink(
-                sc,
-                p0,
-                a0,
-                span.lo,
-                span.hi,
-                a1,
-                span.all,
-                span.hi_open,
-                err,
-            ),
+            7 => sift_pg_f2exec_f2s_rowset_member_sink(sc, p0, a0, span.lo, span.hi, a1, span.all, span.hi_open, err),
             8 => sift_pg_f2exec_slc_read_header(sc, p0, p1, &mut matched, err),
             9 => sift_pg_f2exec_slc_read_dict(sc, p0, p1, p2, err),
             10 => sift_pg_f2exec_slc_read_key(sc, p0, p1.cast(), a0, &mut count, &mut matched, err),
@@ -276,14 +235,7 @@ pub unsafe fn f2s_pg_entity_op(
             12 => sift_pg_f2exec_f2_scope_close(sc, err),
             13 => sift_pg_f2exec_f2_scope_need(sc, &mut need, err),
             14 => sift_pg_f2exec_f2_scope_rings(sc, a0, &mut count, &mut matched, err),
-            15 => sift_pg_f2exec_scope_legs(
-                p0.cast(),
-                p1,
-                legs.as_mut_ptr().cast(),
-                a0,
-                &mut matched,
-                err,
-            ),
+            15 => sift_pg_f2exec_scope_legs(p0.cast(), p1, legs.as_mut_ptr().cast(), a0, &mut matched, err),
             16 => sift_pg_f2exec_agg_route_keys(p0.cast(), p1, p2.cast(), a0, &mut count, a1, err),
             17 => sift_pg_f2exec_f2_scope_open_plan(
                 &mut result,

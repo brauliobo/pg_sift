@@ -59,14 +59,8 @@ fn copy_granule_items<const N: usize>(
     out: &mut Vec<[u8; N]>,
 ) {
     let mut i = *cur;
-    i += src[i..]
-        .iter()
-        .take_while(|x| raw_granule_id(x.as_slice()) < src_g)
-        .count();
-    let take = src[i..]
-        .iter()
-        .take_while(|x| raw_granule_id(x.as_slice()) == src_g)
-        .count();
+    i += src[i..].iter().take_while(|x| raw_granule_id(x.as_slice()) < src_g).count();
+    let take = src[i..].iter().take_while(|x| raw_granule_id(x.as_slice()) == src_g).count();
     for &(mut item) in &src[i..i + take] {
         set_raw_granule_id(&mut item, dst_g);
         out.push(item);
@@ -105,9 +99,7 @@ pub fn assemble_emit_granule_meta(
 
     for (g, og) in out_grans.iter().enumerate() {
         let g_u32 = g as u32;
-        if (og.gd_flags & (SIFT_GDESC_ALL_FROZEN | SIFT_GDESC_SINGLE_XACT)) == 0
-            && !og.vers.is_empty()
-        {
+        if (og.gd_flags & (SIFT_GDESC_ALL_FROZEN | SIFT_GDESC_SINGLE_XACT)) == 0 && !og.vers.is_empty() {
             let take = usize::from(og.gd_nrows).min(og.vers.len());
             vers.extend_from_slice(&og.vers[..take]);
         }
@@ -182,35 +174,18 @@ pub fn assemble_emit_granule_meta(
     if has_tstride {
         tstride_off[ng] = tstride_total;
     }
-    EmitMetaAssembled {
-        zones,
-        excs,
-        rzs,
-        tstride_off,
-        tstrides,
-        vers,
-    }
+    EmitMetaAssembled { zones, excs, rzs, tstride_off, tstrides, vers }
 }
 
 /// Checks if any output granule has a variant exception on `leaf` (`point_leaf_has_exc`).
-pub fn point_leaf_has_exception(
-    in_excs: &[&[ExcRaw]],
-    out_grans: &[(bool, u16, u32, &[ExcRaw])],
-    leaf: u16,
-) -> bool {
+pub fn point_leaf_has_exception(in_excs: &[&[ExcRaw]], out_grans: &[(bool, u16, u32, &[ExcRaw])], leaf: u16) -> bool {
     for &(is_pass, src_part, src_g, rew_excs) in out_grans {
         if is_pass {
             let excs = in_excs[usize::from(src_part)];
-            if excs
-                .iter()
-                .any(|e| raw_granule_id(e) == src_g && u16::from_le_bytes([e[4], e[5]]) == leaf)
-            {
+            if excs.iter().any(|e| raw_granule_id(e) == src_g && u16::from_le_bytes([e[4], e[5]]) == leaf) {
                 return true;
             }
-        } else if rew_excs
-            .iter()
-            .any(|e| u16::from_le_bytes([e[4], e[5]]) == leaf)
-        {
+        } else if rew_excs.iter().any(|e| u16::from_le_bytes([e[4], e[5]]) == leaf) {
             return true;
         }
     }

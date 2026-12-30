@@ -23,206 +23,43 @@ pub struct OptionRef {
 }
 
 pub(crate) const OPTION_REFS: &[OptionRef] = &[
-    OptionRef {
-        option: "key_cut",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "key_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "rollup_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "rollup_dims",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "calendar_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "count_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "point_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "point_tid_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "order_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "order_array_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "order_array_group",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "key_order",
-        mode: NamesMode::Heads,
-        auto_prefix: true,
-        am: None,
-    },
-    OptionRef {
-        option: "hll_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "sketches",
-        mode: NamesMode::Sketches,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "return_columns",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "track_changes",
-        mode: NamesMode::Plain,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "preagg",
-        mode: NamesMode::Preagg,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "order_layout",
-        mode: NamesMode::Layout,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "compression",
-        mode: NamesMode::Compression,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "paths",
-        mode: NamesMode::Heads,
-        auto_prefix: true,
-        am: None,
-    },
-    OptionRef {
-        option: "rollup_leaves",
-        mode: NamesMode::Heads,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "rollup",
-        mode: NamesMode::Heads,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "buckets",
-        mode: NamesMode::Heads,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "skip_index",
-        mode: NamesMode::Heads,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "connect",
-        mode: NamesMode::Connect,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "scope",
-        mode: NamesMode::Scope,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "pairs",
-        mode: NamesMode::Pairs,
-        auto_prefix: false,
-        am: Some("sift_scope"),
-    },
-    OptionRef {
-        option: "list_lookup",
-        mode: NamesMode::ListLookup,
-        auto_prefix: false,
-        am: None,
-    },
-    OptionRef {
-        option: "unnest",
-        mode: NamesMode::Heads,
-        auto_prefix: false,
-        am: Some("sift_preagg"),
-    },
-    OptionRef {
-        option: "measures",
-        mode: NamesMode::Heads,
-        auto_prefix: true,
-        am: Some("sift_scope"),
-    },
-    OptionRef {
-        option: "dims",
-        mode: NamesMode::Heads,
-        auto_prefix: true,
-        am: Some("sift_scope"),
-    },
-    OptionRef {
-        option: "ring_cols",
-        mode: NamesMode::Heads,
-        auto_prefix: true,
-        am: Some("sift_scope"),
-    },
+    OptionRef { option: "key_cut", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "key_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "rollup_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "rollup_dims", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "calendar_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "count_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "point_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "point_tid_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "order_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "order_array_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "order_array_group", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "key_order", mode: NamesMode::Heads, auto_prefix: true, am: None },
+    OptionRef { option: "hll_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "sketches", mode: NamesMode::Sketches, auto_prefix: false, am: None },
+    OptionRef { option: "return_columns", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "track_changes", mode: NamesMode::Plain, auto_prefix: false, am: None },
+    OptionRef { option: "preagg", mode: NamesMode::Preagg, auto_prefix: false, am: None },
+    OptionRef { option: "order_layout", mode: NamesMode::Layout, auto_prefix: false, am: None },
+    OptionRef { option: "compression", mode: NamesMode::Compression, auto_prefix: false, am: None },
+    OptionRef { option: "paths", mode: NamesMode::Heads, auto_prefix: true, am: None },
+    OptionRef { option: "rollup_leaves", mode: NamesMode::Heads, auto_prefix: false, am: None },
+    OptionRef { option: "rollup", mode: NamesMode::Heads, auto_prefix: false, am: None },
+    OptionRef { option: "buckets", mode: NamesMode::Heads, auto_prefix: false, am: None },
+    OptionRef { option: "skip_index", mode: NamesMode::Heads, auto_prefix: false, am: None },
+    OptionRef { option: "connect", mode: NamesMode::Connect, auto_prefix: false, am: None },
+    OptionRef { option: "scope", mode: NamesMode::Scope, auto_prefix: false, am: None },
+    OptionRef { option: "pairs", mode: NamesMode::Pairs, auto_prefix: false, am: Some("sift_scope") },
+    OptionRef { option: "list_lookup", mode: NamesMode::ListLookup, auto_prefix: false, am: None },
+    OptionRef { option: "unnest", mode: NamesMode::Heads, auto_prefix: false, am: Some("sift_preagg") },
+    OptionRef { option: "measures", mode: NamesMode::Heads, auto_prefix: true, am: Some("sift_scope") },
+    OptionRef { option: "dims", mode: NamesMode::Heads, auto_prefix: true, am: Some("sift_scope") },
+    OptionRef { option: "ring_cols", mode: NamesMode::Heads, auto_prefix: true, am: Some("sift_scope") },
 ];
 
-const OPTION_WORDS: &[&str] = &[
-    "auto", "off", "on", "all", "ctid", "none", "default", "asc", "desc",
-];
-const SYNTAX_WORDS: &[&str] = &[
-    "compact", "whole", "kll", "hll", "cube", "rollup", "calendar", "nulls", "first", "last",
-];
+const OPTION_WORDS: &[&str] = &["auto", "off", "on", "all", "ctid", "none", "default", "asc", "desc"];
+const SYNTAX_WORDS: &[&str] =
+    &["compact", "whole", "kll", "hll", "cube", "rollup", "calendar", "nulls", "first", "last"];
 
 #[inline]
 fn ident_char(b: u8) -> bool {
@@ -290,12 +127,7 @@ fn read_name(text: &[u8], pos: usize) -> NameTok {
         name.extend_from_slice(&text[p..p + len]);
         p += len;
     }
-    NameTok {
-        start: pos,
-        end: p,
-        name,
-        quoted,
-    }
+    NameTok { start: pos, end: p, name, quoted }
 }
 
 fn prev_char(text: &[u8], mut pos: usize) -> u8 {
@@ -306,29 +138,18 @@ fn prev_char(text: &[u8], mut pos: usize) -> u8 {
 }
 
 fn skip_space(text: &[u8], pos: usize) -> usize {
-    pos + text[pos..]
-        .iter()
-        .take_while(|b| b.is_ascii_whitespace())
-        .count()
+    pos + text[pos..].iter().take_while(|b| b.is_ascii_whitespace()).count()
 }
 
 fn is_word(t: &NameTok) -> bool {
-    !t.quoted
-        && (listed(OPTION_WORDS, &t.name) || t.name.first().is_some_and(|b| b.is_ascii_digit()))
+    !t.quoted && (listed(OPTION_WORDS, &t.name) || t.name.first().is_some_and(|b| b.is_ascii_digit()))
 }
 
 fn is_auto_prefix(text: &[u8], t: &NameTok) -> bool {
     !t.quoted && t.name == b"auto" && text.get(skip_space(text, t.end)) == Some(&b':')
 }
 
-fn names_column(
-    mode: NamesMode,
-    auto_prefix: bool,
-    text: &[u8],
-    t: &NameTok,
-    entry: bool,
-    depth: i32,
-) -> bool {
+fn names_column(mode: NamesMode, auto_prefix: bool, text: &[u8], t: &NameTok, entry: bool, depth: i32) -> bool {
     let prev = prev_char(text, t.start);
     let next_pos = skip_space(text, t.end);
     let next_ch = text.get(next_pos).copied().unwrap_or(0);
@@ -340,9 +161,7 @@ fn names_column(
         NamesMode::Layout => {
             !is_word(t)
                 && next_ch != b':'
-                && !(!t.quoted
-                    && (prev == 0 || prev == b';')
-                    && (t.name == b"compact" || t.name == b"whole"))
+                && !(!t.quoted && (prev == 0 || prev == b';') && (t.name == b"compact" || t.name == b"whole"))
         }
         NamesMode::Compression => {
             if !entry || depth != 0 {
@@ -360,10 +179,7 @@ fn names_column(
         NamesMode::Sketches => depth == 1 && next_ch != b'=',
         NamesMode::Preagg => depth > 0,
         NamesMode::Heads => {
-            entry
-                && depth == 0
-                && !(is_word(t) && next_ch == 0)
-                && !(auto_prefix && is_auto_prefix(text, t))
+            entry && depth == 0 && !(is_word(t) && next_ch == 0) && !(auto_prefix && is_auto_prefix(text, t))
         }
         _ => false,
     }
@@ -371,12 +187,7 @@ fn names_column(
 
 /// Ensures option keywords or syntax words are double-quoted if `pg_quoted == name`.
 pub(crate) fn maybe_quote_option_word(name: &[u8], pg_quoted: &[u8]) -> Vec<u8> {
-    let fake_tok = NameTok {
-        start: 0,
-        end: 0,
-        name: name.to_vec(),
-        quoted: false,
-    };
+    let fake_tok = NameTok { start: 0, end: 0, name: name.to_vec(), quoted: false };
     if pg_quoted == name && (is_word(&fake_tok) || listed(SYNTAX_WORDS, name)) {
         let mut out = Vec::with_capacity(name.len() + 2);
         out.push(b'"');

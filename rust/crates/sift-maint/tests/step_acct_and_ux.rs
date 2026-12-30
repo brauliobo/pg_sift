@@ -2,17 +2,15 @@
 
 use sift_abi::pg::FROZEN_XID;
 use sift_maint::explain::{
-    EXPLAIN_XI_KEEP, EXPLAIN_XI_SUB, FormatExplainRefusalArgs, format_explain_item,
-    format_explain_refusal,
+    EXPLAIN_XI_KEEP, EXPLAIN_XI_SUB, FormatExplainRefusalArgs, format_explain_item, format_explain_refusal,
 };
 use sift_maint::format_ux::{
-    UxOpView, format_build_line, format_check_line, format_maintain_line, format_upgrade_line,
-    format_vacuum_line, should_emit_build, took_long, write_bytes, write_count, write_duration,
-    write_ratio, write_size_summary,
+    UxOpView, format_build_line, format_check_line, format_maintain_line, format_upgrade_line, format_vacuum_line,
+    should_emit_build, took_long, write_bytes, write_count, write_duration, write_ratio, write_size_summary,
 };
 use sift_maint::tomb_alg::{
-    TOMB_LOCK_KIND, TombRec, drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop,
-    tomb_radix_sort, tomb_range_span, tomb_run_in_range,
+    TOMB_LOCK_KIND, TombRec, drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort,
+    tomb_range_span, tomb_run_in_range,
 };
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -91,21 +89,8 @@ fn format_ux_and_explain_formatting() {
     assert!(format_check_line(&op, true).contains("1,000 rows verified)"));
 
     let mut open = false;
-    assert_eq!(
-        format_explain_item(
-            false,
-            &mut open,
-            "10",
-            Some("MB"),
-            Some("read"),
-            EXPLAIN_XI_KEEP
-        ),
-        "10 MB read"
-    );
-    assert_eq!(
-        format_explain_item(true, &mut open, "5", None, Some("hits"), EXPLAIN_XI_SUB),
-        " (5 hits"
-    );
+    assert_eq!(format_explain_item(false, &mut open, "10", Some("MB"), Some("read"), EXPLAIN_XI_KEEP), "10 MB read");
+    assert_eq!(format_explain_item(true, &mut open, "5", None, Some("hits"), EXPLAIN_XI_SUB), " (5 hits");
     assert!(open);
     let refusal = format_explain_refusal(FormatExplainRefusalArgs {
         has_oid: true,
@@ -119,32 +104,17 @@ fn format_ux_and_explain_formatting() {
         slug: "unsupported",
         reason: "no cube",
     });
-    assert!(refusal.contains(
-        "idx t_idx (am=sift_col, cube=2, coverage=75.0%, linked=50.0%, cost=12.34) [unsupported]"
-    ));
+    assert!(
+        refusal.contains("idx t_idx (am=sift_col, cube=2, coverage=75.0%, linked=50.0%, cost=12.34) [unsupported]")
+    );
 }
 
 #[test]
 fn tomb_alg_radix_sort_merge_and_search() {
     let mut small = [
-        FakeTomb {
-            key: 50,
-            xid: 10,
-            kind: TOMB_LOCK_KIND,
-            seq: 1,
-        },
-        FakeTomb {
-            key: 50,
-            xid: 10,
-            kind: 1,
-            seq: 2,
-        },
-        FakeTomb {
-            key: 10,
-            xid: FROZEN_XID,
-            kind: 1,
-            seq: 3,
-        },
+        FakeTomb { key: 50, xid: 10, kind: TOMB_LOCK_KIND, seq: 1 },
+        FakeTomb { key: 50, xid: 10, kind: 1, seq: 2 },
+        FakeTomb { key: 10, xid: FROZEN_XID, kind: 1, seq: 3 },
     ];
     tomb_radix_sort(&mut small);
     assert_eq!(small[0].key, 10);
@@ -156,53 +126,18 @@ fn tomb_alg_radix_sort_merge_and_search() {
     assert_eq!(small[1].kind, 1);
 
     // Exercise radix sort path (>= 256 elements).
-    let mut big: Vec<FakeTomb> = (0..400u64)
-        .rev()
-        .map(|i| FakeTomb {
-            key: (i / 2) * 1000,
-            xid: 42,
-            kind: 1,
-            seq: (400 - i) as u32,
-        })
-        .collect();
+    let mut big: Vec<FakeTomb> =
+        (0..400u64).rev().map(|i| FakeTomb { key: (i / 2) * 1000, xid: 42, kind: 1, seq: (400 - i) as u32 }).collect();
     tomb_radix_sort(&mut big);
     for w in big.windows(2) {
         assert!(w[0].key < w[1].key || (w[0].key == w[1].key && w[0].seq <= w[1].seq));
     }
 
     let mut dst = vec![FakeTomb::default(); 5];
-    dst[0] = FakeTomb {
-        key: 10,
-        xid: FROZEN_XID,
-        kind: 1,
-        seq: 1,
-    };
-    dst[1] = FakeTomb {
-        key: 30,
-        xid: 5,
-        kind: 1,
-        seq: 1,
-    };
-    dst[2] = FakeTomb {
-        key: 30,
-        xid: 5,
-        kind: 1,
-        seq: 3,
-    };
-    let b = [
-        FakeTomb {
-            key: 20,
-            xid: 6,
-            kind: 1,
-            seq: 1,
-        },
-        FakeTomb {
-            key: 30,
-            xid: 5,
-            kind: 1,
-            seq: 2,
-        },
-    ];
+    dst[0] = FakeTomb { key: 10, xid: FROZEN_XID, kind: 1, seq: 1 };
+    dst[1] = FakeTomb { key: 30, xid: 5, kind: 1, seq: 1 };
+    dst[2] = FakeTomb { key: 30, xid: 5, kind: 1, seq: 3 };
+    let b = [FakeTomb { key: 20, xid: 6, kind: 1, seq: 1 }, FakeTomb { key: 30, xid: 5, kind: 1, seq: 2 }];
     merge_tombs_in_place(&mut dst, 3, &b);
     assert_eq!(
         dst.iter().map(|e| (e.key, e.seq)).collect::<Vec<_>>(),

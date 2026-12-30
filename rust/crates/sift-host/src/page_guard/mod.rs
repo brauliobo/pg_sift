@@ -124,13 +124,10 @@ impl ExtentRange {
         if !start.is_valid() {
             return Err(SiftError::invalid("extent start block is invalid"));
         }
-        let end = start.as_u32().checked_add(nblocks).ok_or_else(|| {
-            SiftError::range(format!(
-                "extent [{}, +{}) overflows u32",
-                start.as_u32(),
-                nblocks
-            ))
-        })?;
+        let end = start
+            .as_u32()
+            .checked_add(nblocks)
+            .ok_or_else(|| SiftError::range(format!("extent [{}, +{}) overflows u32", start.as_u32(), nblocks)))?;
         if end == u32::MAX {
             return Err(SiftError::range(format!(
                 "extent [{}, +{}) reaches InvalidBlockNumber",
@@ -190,10 +187,7 @@ pub struct CommitProof {
 impl CommitProof {
     #[inline]
     pub(crate) const fn new(lsn: u64, pages_committed: u8) -> Self {
-        Self {
-            lsn,
-            pages_committed,
-        }
+        Self { lsn, pages_committed }
     }
 
     /// WAL LSN assigned by the host when the transaction committed.

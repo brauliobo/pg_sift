@@ -24,32 +24,11 @@ pub struct SecHdrKey {
 }
 
 impl SecHdrKey {
-    pub const ZERO: Self = Self {
-        sec_p: 0,
-        sec_arg: 0,
-        sec_off: 0,
-        sec_len: 0,
-        meta_epoch: 0,
-        tag: 0,
-    };
+    pub const ZERO: Self = Self { sec_p: 0, sec_arg: 0, sec_off: 0, sec_len: 0, meta_epoch: 0, tag: 0 };
 
     #[inline]
-    pub const fn new(
-        sec_p: usize,
-        sec_arg: usize,
-        sec_off: u64,
-        sec_len: u64,
-        meta_epoch: u64,
-        tag: u64,
-    ) -> Self {
-        Self {
-            sec_p,
-            sec_arg,
-            sec_off,
-            sec_len,
-            meta_epoch,
-            tag,
-        }
+    pub const fn new(sec_p: usize, sec_arg: usize, sec_off: u64, sec_len: u64, meta_epoch: u64, tag: u64) -> Self {
+        Self { sec_p, sec_arg, sec_off, sec_len, meta_epoch, tag }
     }
 
     #[inline]
@@ -96,19 +75,9 @@ impl<V: Copy> Default for SecHdrCache<V> {
 
 impl<V: Copy> SecHdrCache<V> {
     pub const fn new() -> Self {
-        let empty_slot = Slot {
-            key: SecHdrKey::ZERO,
-            val: None,
-        };
-        let empty_set = CacheSet {
-            slots: [empty_slot; WAYS],
-            next_victim: 0,
-        };
-        Self {
-            sets: [empty_set; NUM_SETS],
-            hits: 0,
-            misses: 0,
-        }
+        let empty_slot = Slot { key: SecHdrKey::ZERO, val: None };
+        let empty_set = CacheSet { slots: [empty_slot; WAYS], next_victim: 0 };
+        Self { sets: [empty_set; NUM_SETS], hits: 0, misses: 0 }
     }
 
     /// Looks up `key`, returning the cached value on hit.
@@ -138,26 +107,17 @@ impl<V: Copy> SecHdrCache<V> {
     pub fn insert(&mut self, key: SecHdrKey, val: V) {
         let set = &mut self.sets[key.set_index()];
         if set.slots[0].val.is_none() || set.slots[0].key == key {
-            set.slots[0] = Slot {
-                key,
-                val: Some(val),
-            };
+            set.slots[0] = Slot { key, val: Some(val) };
             set.next_victim = 1;
             return;
         }
         if set.slots[1].val.is_none() || set.slots[1].key == key {
-            set.slots[1] = Slot {
-                key,
-                val: Some(val),
-            };
+            set.slots[1] = Slot { key, val: Some(val) };
             set.next_victim = 0;
             return;
         }
         let victim = (set.next_victim as usize) & 1;
-        set.slots[victim] = Slot {
-            key,
-            val: Some(val),
-        };
+        set.slots[victim] = Slot { key, val: Some(val) };
         set.next_victim = (victim ^ 1) as u8;
     }
 
@@ -197,11 +157,7 @@ impl<V: Copy> SecHdrCache<V> {
     }
 
     pub fn len(&self) -> usize {
-        self.sets
-            .iter()
-            .flat_map(|s| s.slots.iter())
-            .filter(|slot| slot.val.is_some())
-            .count()
+        self.sets.iter().flat_map(|s| s.slots.iter()).filter(|slot| slot.val.is_some()).count()
     }
 
     #[inline]

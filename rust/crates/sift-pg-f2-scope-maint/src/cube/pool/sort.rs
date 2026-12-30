@@ -38,14 +38,9 @@ pub unsafe fn sift_rs_f2a_scpool_append_section(
     let sr = unsafe { &*s };
     if !sr.p.is_null() {
         if off > sr.len || len > sr.len - off {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope pool: byte range outside section",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope pool: byte range outside section"));
         }
-        return unsafe {
-            sift_rs_f2a_scpool_append(p, (sr.p.add(off as usize).cast::<u8>()).cast::<u8>(), len)
-        };
+        return unsafe { sift_rs_f2a_scpool_append(p, (sr.p.add(off as usize).cast::<u8>()).cast::<u8>(), len) };
     }
     let mut buf = [0u8; 8192];
     for at in (0..len).step_by(buf.len()) {
@@ -64,23 +59,14 @@ unsafe fn pool_read_owned(
     unsafe {
         sift_f2a_phase_visit_pool(3);
         if p.spill.file.is_null() {
-            sift_pg_base::guard::copy_opt(
-                p.bytes.data.add(off as usize).cast::<u8>(),
-                dst.cast::<u8>(),
-                len as usize,
-            );
+            sift_pg_base::guard::copy_opt(p.bytes.data.add(off as usize).cast::<u8>(), dst.cast::<u8>(), len as usize);
             Ok(())
         } else if p.spill.blk == 0 {
             if off != p.spill.disk_len {
                 sift_f2a_spill_seek(&mut p.spill, off)?;
             }
             crate::call_host_ptr(|err| {
-                sift_host_buffile_read_exact(
-                    p.spill.file.cast::<HostBufFile>(),
-                    dst.cast::<u8>(),
-                    len as usize,
-                    err,
-                )
+                sift_host_buffile_read_exact(p.spill.file.cast::<HostBufFile>(), dst.cast::<u8>(), len as usize, err)
             })?;
             p.spill.disk_len = off + len;
             Ok(())
@@ -115,12 +101,7 @@ pub unsafe fn sift_rs_f2a_scpool_read(
                 } else {
                     let take = len.min(r.off + r.len - off);
                     i += 1;
-                    sift_f2a_sec_call_read(
-                        &r.source,
-                        r.source.off + (off - r.off),
-                        take,
-                        out.cast(),
-                    )?;
+                    sift_f2a_sec_call_read(&r.source, r.source.off + (off - r.off), take, out.cast())?;
                     take
                 }
             };
@@ -142,13 +123,7 @@ pub(crate) unsafe fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeS
             arg: p.cast::<core::ffi::c_void>().cast_mut(),
         }
     } else {
-        SiftScopeSectionC {
-            p: pr.bytes.data,
-            len: pr.len,
-            off: 0,
-            read: ptr::null(),
-            arg: ptr::null_mut(),
-        }
+        SiftScopeSectionC { p: pr.bytes.data, len: pr.len, off: 0, read: ptr::null(), arg: ptr::null_mut() }
     }
 }
 pub unsafe fn sift_rs_f2a_scpool_seal(p: *mut SiftScopePoolC) -> Result<(), sift_host::SiftError> {
@@ -290,10 +265,7 @@ fn sort_batch(s: &mut SiftScopeSortC) {
         };
         let mut order: Vec<usize> = (0..n).collect();
         sift_host::sort::sort_unstable_by(&mut order[..], &mut |&a, &b| {
-            let c = cmp_fn(
-                s.items.add(a * sz).cast::<c_void>(),
-                s.items.add(b * sz).cast::<c_void>(),
-            );
+            let c = cmp_fn(s.items.add(a * sz).cast::<c_void>(), s.items.add(b * sz).cast::<c_void>());
             c.cmp(&0)
         });
         let mut sorted = vec![0u8; n * sz];
@@ -345,8 +317,7 @@ fn sort_grow(s: &mut SiftScopeSortC) -> bool {
         if s.cap * 2 > s.max_cap || pool_budget_live(budget) + delta > budget.limit {
             return false;
         }
-        s.items = repalloc_or_alloc(s.items.cast(), (s.cap as usize) * 2 * (s.size as usize))
-            .cast::<c_char>();
+        s.items = repalloc_or_alloc(s.items.cast(), (s.cap as usize) * 2 * (s.size as usize)).cast::<c_char>();
         s.cap *= 2;
         true
     }
@@ -370,11 +341,7 @@ pub unsafe fn sift_rs_f2a_scsort_put(
                 sort_flush(sr)?;
             }
         }
-        sift_pg_base::guard::copy_opt(
-            record.cast::<u8>(),
-            sr.items.add((sr.n as usize) * sz).cast::<u8>(),
-            sz,
-        );
+        sift_pg_base::guard::copy_opt(record.cast::<u8>(), sr.items.add((sr.n as usize) * sz).cast::<u8>(), sz);
         sr.n += 1;
         Ok(())
     }
@@ -417,19 +384,10 @@ unsafe fn sort_merge(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError>
             end[i] = pos;
             total += len;
         }
-        unsafe {
-            sift_rs_f2a_scpool_append(
-                dst_ptr,
-                ptr::from_ref(&total).cast(),
-                size_of::<u64>() as u64,
-            )
-        }?;
+        unsafe { sift_rs_f2a_scpool_append(dst_ptr, ptr::from_ref(&total).cast(), size_of::<u64>() as u64) }?;
         while at[0] < end[0] || at[1] < end[1] {
             let i = usize::from(
-                at[0] == end[0]
-                    || (at[1] < end[1] && {
-                        unsafe { cmp_fn(heads[0].cast(), heads[1].cast()) > 0 }
-                    }),
+                at[0] == end[0] || (at[1] < end[1] && { unsafe { cmp_fn(heads[0].cast(), heads[1].cast()) > 0 } }),
             );
             sift_pg_base::pg::check_interrupts()?;
             unsafe { sift_rs_f2a_scpool_append(dst_ptr, heads[i].cast(), sz) }?;

@@ -198,20 +198,12 @@ impl ScopeTestTelemetry {
         if nrows == 0 {
             return;
         }
-        if let Some(entry) = self
-            .refresh
-            .part_decodes
-            .iter_mut()
-            .find(|e| e.part_id == part_id)
-        {
+        if let Some(entry) = self.refresh.part_decodes.iter_mut().find(|e| e.part_id == part_id) {
             entry.rows += nrows as i64;
             return;
         }
         if self.refresh.part_decodes.len() < SCOPE_PART_DECODE_CAP {
-            self.refresh.part_decodes.push(ScopePartDecode {
-                part_id,
-                rows: nrows as i64,
-            });
+            self.refresh.part_decodes.push(ScopePartDecode { part_id, rows: nrows as i64 });
         } else {
             self.refresh.part_decodes_overflow += nrows as i64;
         }

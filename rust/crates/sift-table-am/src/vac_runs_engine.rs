@@ -30,13 +30,7 @@ pub struct VacSortKey {
 
 impl Default for VacSortKey {
     fn default() -> Self {
-        Self {
-            xid: 0,
-            gen_id: 0,
-            part_xid: 0,
-            part_gen: 0,
-            lo: [0; SIFT_VAC_BOUND_BYTES],
-        }
+        Self { xid: 0, gen_id: 0, part_xid: 0, part_gen: 0, lo: [0; SIFT_VAC_BOUND_BYTES] }
     }
 }
 
@@ -68,11 +62,7 @@ pub struct StrayRangeNode {
 
 impl Default for StrayRangeNode {
     fn default() -> Self {
-        Self {
-            lo: [0; SIFT_VAC_BOUND_BYTES],
-            hi: [0; SIFT_VAC_BOUND_BYTES],
-            live: false,
-        }
+        Self { lo: [0; SIFT_VAC_BOUND_BYTES], hi: [0; SIFT_VAC_BOUND_BYTES], live: false }
     }
 }
 
@@ -84,26 +74,15 @@ impl StrayRangeNode {
             (true, false) => left,
             (false, true) => right,
             (true, true) => Self {
-                lo: if left.lo <= right.lo {
-                    left.lo
-                } else {
-                    right.lo
-                },
-                hi: if left.hi >= right.hi {
-                    left.hi
-                } else {
-                    right.hi
-                },
+                lo: if left.lo <= right.lo { left.lo } else { right.lo },
+                hi: if left.hi >= right.hi { left.hi } else { right.hi },
                 live: true,
             },
         }
     }
 
     #[must_use]
-    pub fn overlaps(
-        &self,
-        host: Option<(&[u8; SIFT_VAC_BOUND_BYTES], &[u8; SIFT_VAC_BOUND_BYTES])>,
-    ) -> bool {
+    pub fn overlaps(&self, host: Option<(&[u8; SIFT_VAC_BOUND_BYTES], &[u8; SIFT_VAC_BOUND_BYTES])>) -> bool {
         if !self.live {
             return false;
         }
@@ -132,13 +111,7 @@ pub trait VacSpoolHost {
     fn spool_len_items(&mut self, sp: usize) -> Result<u64, Self::Err>;
     fn spool_seek_item(&mut self, sp: usize, idx: u64) -> Result<(), Self::Err>;
     fn spool_read_item(&mut self, sp: usize, buf: &mut [u8]) -> Result<VacItemMeta, Self::Err>;
-    fn spool_write_item(
-        &mut self,
-        sp: usize,
-        buf: &[u8],
-        xid: u64,
-        gen_id: u64,
-    ) -> Result<(), Self::Err>;
+    fn spool_write_item(&mut self, sp: usize, buf: &[u8], xid: u64, gen_id: u64) -> Result<(), Self::Err>;
     fn check_interrupts(&mut self) -> Result<(), Self::Err>;
     fn log_merge_passes(&mut self, passes: u32) -> Result<(), Self::Err>;
     fn log_host_attached(&mut self, gen_id: u64, attached: u64) -> Result<(), Self::Err>;
@@ -146,12 +119,7 @@ pub trait VacSpoolHost {
     fn tree_open(&mut self, nnodes: u64) -> Result<usize, Self::Err>;
     fn tree_close(&mut self, handle: usize) -> Result<(), Self::Err>;
     fn tree_read(&mut self, handle: usize, idx: u64) -> Result<StrayRangeNode, Self::Err>;
-    fn tree_write(
-        &mut self,
-        handle: usize,
-        idx: u64,
-        node: StrayRangeNode,
-    ) -> Result<(), Self::Err>;
+    fn tree_write(&mut self, handle: usize, idx: u64, node: StrayRangeNode) -> Result<(), Self::Err>;
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -183,32 +151,17 @@ impl VacRunStream {
         Ok(())
     }
 
-    pub(crate) fn finish_sort<H: VacSpoolHost>(
-        &mut self,
-        host: &mut H,
-        item_size: usize,
-    ) -> Result<usize, H::Err> {
+    pub(crate) fn finish_sort<H: VacSpoolHost>(&mut self, host: &mut H, item_size: usize) -> Result<usize, H::Err> {
         let mut passes = 0u32;
         let mut buf = [vec![0u8; item_size], vec![0u8; item_size]];
         while self.runs > 1 {
-            let mut out = VacRunStream {
-                by_key: self.by_key,
-                ..Default::default()
-            };
+            let mut out = VacRunStream { by_key: self.by_key, ..Default::default() };
             let mut left = [0u64; 2];
             let mut ready = [false; 2];
             let mut valid = [false; 2];
             let mut meta = [
-                VacItemMeta {
-                    nbytes: 0,
-                    key: VacSortKey::default(),
-                    key_hi: [0; SIFT_VAC_BOUND_BYTES],
-                },
-                VacItemMeta {
-                    nbytes: 0,
-                    key: VacSortKey::default(),
-                    key_hi: [0; SIFT_VAC_BOUND_BYTES],
-                },
+                VacItemMeta { nbytes: 0, key: VacSortKey::default(), key_hi: [0; SIFT_VAC_BOUND_BYTES] },
+                VacItemMeta { nbytes: 0, key: VacSortKey::default(), key_hi: [0; SIFT_VAC_BOUND_BYTES] },
             ];
             for i in 0..2 {
                 host.spool_rewind(self.file[i])?;
@@ -223,20 +176,12 @@ impl VacRunStream {
             loop {
                 host.check_interrupts()?;
                 while ready[0] || ready[1] {
-                    let pick = if !ready[0]
-                        || (ready[1] && meta[0].key.cmp_order(&meta[1].key, self.by_key).is_gt())
-                    {
+                    let pick = if !ready[0] || (ready[1] && meta[0].key.cmp_order(&meta[1].key, self.by_key).is_gt()) {
                         1
                     } else {
                         0
                     };
-                    out.append(
-                        host,
-                        &buf[pick],
-                        meta[pick].key,
-                        meta[pick].key.xid,
-                        meta[pick].key.gen_id,
-                    )?;
+                    out.append(host, &buf[pick], meta[pick].key, meta[pick].key.xid, meta[pick].key.gen_id)?;
                     let prev_key = meta[pick].key;
                     valid[pick] = left[pick] > 0;
                     if valid[pick] {
@@ -275,21 +220,10 @@ fn build_stray_tree<H: VacSpoolHost>(
 ) -> Result<StrayRangeNode, H::Err> {
     let range = if n == 1 {
         let m = host.spool_read_item(parts_sp, tmp)?;
-        StrayRangeNode {
-            lo: m.key.lo,
-            hi: m.key_hi,
-            live: true,
-        }
+        StrayRangeNode { lo: m.key.lo, hi: m.key_hi, live: true }
     } else {
         let l = build_stray_tree(host, parts_sp, tree_h, first, n / 2, tmp)?;
-        let r = build_stray_tree(
-            host,
-            parts_sp,
-            tree_h,
-            first + 2 * (n / 2) - 1,
-            n - n / 2,
-            tmp,
-        )?;
+        let r = build_stray_tree(host, parts_sp, tree_h, first + 2 * (n / 2) - 1, n - n / 2, tmp)?;
         StrayRangeNode::cover(l, r)
     };
     host.tree_write(tree_h, first + 2 * n - 2, range)?;
@@ -302,12 +236,7 @@ fn attach_stray_tree<H: VacSpoolHost>(
     tree_h: usize,
     grouped: &mut VacRunStream,
     attached: &mut u64,
-    host_info: Option<(
-        u64,
-        u64,
-        &[u8; SIFT_VAC_BOUND_BYTES],
-        &[u8; SIFT_VAC_BOUND_BYTES],
-    )>,
+    host_info: Option<(u64, u64, &[u8; SIFT_VAC_BOUND_BYTES], &[u8; SIFT_VAC_BOUND_BYTES])>,
     first: u64,
     start: u64,
     n: u64,
@@ -329,18 +258,7 @@ fn attach_stray_tree<H: VacSpoolHost>(
         grouped.append(host, tmp, m.key, m.key.xid, m.key.gen_id)?;
         range.live = false;
     } else {
-        let l = attach_stray_tree(
-            host,
-            parts_sp,
-            tree_h,
-            grouped,
-            attached,
-            host_info,
-            first,
-            start,
-            n / 2,
-            tmp,
-        )?;
+        let l = attach_stray_tree(host, parts_sp, tree_h, grouped, attached, host_info, first, start, n / 2, tmp)?;
         let r = attach_stray_tree(
             host,
             parts_sp,
@@ -370,10 +288,7 @@ pub fn vac_runs_finish_engine<H: VacSpoolHost>(
     if !mixed {
         return Ok(ordered);
     }
-    let mut strays = VacRunStream {
-        by_key: true,
-        ..Default::default()
-    };
+    let mut strays = VacRunStream { by_key: true, ..Default::default() };
     let mut tmp = vec![0u8; item_size];
     let n_ord = host.spool_len_items(ordered)?;
     for _ in 0..n_ord {
@@ -413,18 +328,7 @@ pub fn vac_runs_finish_engine<H: VacSpoolHost>(
             }
         }
     }
-    let _ = attach_stray_tree(
-        host,
-        parts_sp,
-        tree_h,
-        &mut grouped,
-        &mut attached,
-        None,
-        0,
-        0,
-        n,
-        &mut tmp,
-    )?;
+    let _ = attach_stray_tree(host, parts_sp, tree_h, &mut grouped, &mut attached, None, 0, 0, n, &mut tmp)?;
     host.log_total_attached(n, attached)?;
     host.spool_close(ordered)?;
     host.spool_close(parts_sp)?;
@@ -458,14 +362,9 @@ impl F2ValidateBitmap {
     #[must_use]
     pub fn new(nb: u64, budget_bytes: usize) -> Self {
         let rpv = u64::from(SIFT_TBL_ROWS_PER_VBLOCK);
-        let step = ((budget_bytes as u64).saturating_mul(8) / rpv)
-            .min(nb)
-            .max(1);
+        let step = ((budget_bytes as u64).saturating_mul(8) / rpv).min(nb).max(1);
         let bytes = (step.saturating_mul(rpv).div_ceil(8)) as usize;
-        Self {
-            step,
-            bits: vec![0u8; bytes],
-        }
+        Self { step, bits: vec![0u8; bytes] }
     }
 
     pub fn clear(&mut self) {
@@ -558,9 +457,7 @@ pub struct F2PathReadyRegistry {
 impl F2PathReadyRegistry {
     #[must_use]
     pub fn contains(&self, store: usize, gen_id: u64) -> bool {
-        self.stores
-            .get(&store)
-            .is_some_and(|set| set.contains(&gen_id))
+        self.stores.get(&store).is_some_and(|set| set.contains(&gen_id))
     }
 
     pub fn insert(&mut self, store: usize, gen_id: u64) {

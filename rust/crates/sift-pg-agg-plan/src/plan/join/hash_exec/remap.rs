@@ -14,14 +14,7 @@ pub struct JoinRemap {
 }
 impl JoinRemap {
     pub fn new(otlist: u64, itlist: u64, only_inner: bool) -> Self {
-        Self {
-            hdr: ExprCbHeader {
-                step: cb_mutate_remap_join_vars,
-            },
-            otlist,
-            itlist,
-            only_inner,
-        }
+        Self { hdr: ExprCbHeader { step: cb_mutate_remap_join_vars }, otlist, itlist, only_inner }
     }
 }
 pub fn cb_mutate_remap_join_vars(ctx: *mut PgNode, n: u64) -> Result<u64, SiftError> {
@@ -31,22 +24,12 @@ pub fn cb_mutate_remap_join_vars(ctx: *mut PgNode, n: u64) -> Result<u64, SiftEr
     let rm = unsafe { &*ctx.cast::<JoinRemap>() };
     if pg_node_tag(crate::pg::node_ptr(n))? == 1 {
         let (_, _, ty, _, tm, co, _) = pg_var_info(crate::pg::node_ptr(n))?;
-        let sides = [
-            (OUTER_VAR, if rm.only_inner { 0 } else { rm.otlist }),
-            (INNER_VAR, rm.itlist),
-        ];
+        let sides = [(OUTER_VAR, if rm.only_inner { 0 } else { rm.otlist }), (INNER_VAR, rm.itlist)];
         for (varno, tlist) in sides.into_iter().filter(|side| side.1 != 0) {
             let resno = child_resno(tlist, n)?;
             if resno > 0 {
                 let (varno, typid, typmod) = (u64::from(varno), u64::from(ty), tm as u32 as u64);
-                return join_host::complex::make_var(
-                    varno,
-                    resno as u64,
-                    typid,
-                    typmod,
-                    u64::from(co),
-                )
-                .map(|v| v[0]);
+                return join_host::complex::make_var(varno, resno as u64, typid, typmod, u64::from(co)).map(|v| v[0]);
             }
         }
     }

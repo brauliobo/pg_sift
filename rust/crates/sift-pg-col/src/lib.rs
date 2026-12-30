@@ -49,7 +49,5 @@ pub mod views;
 #[cfg(feature = "host-pg")]
 pub use ks_catalog as ks_host_b;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_base::pg::frame::{
-    pg_rs_call, pg_rs_call_out, sift_ffi_frame_pop, sift_ffi_frame_push,
-};
+pub use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out, sift_ffi_frame_pop, sift_ffi_frame_push};
 mod host_callbacks;

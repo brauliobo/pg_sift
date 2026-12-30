@@ -57,23 +57,9 @@ fn reinserted(v: &Held, ended: &Held) -> bool {
 
 /// Whether two records say the same; unkeyed ones count rows and add up.
 fn same(a: &Held, b: &Held) -> bool {
-    (
-        a.index,
-        a.xid,
-        a.kind,
-        a.domain,
-        a.operation,
-        a.spec,
-        a.edit_flags,
-    ) == (
-        b.index,
-        b.xid,
-        b.kind,
-        b.domain,
-        b.operation,
-        b.spec,
-        b.edit_flags,
-    ) && (a.domain == DOM_UNKEYED || (a.key, a.after_key) == (b.key, b.after_key))
+    (a.index, a.xid, a.kind, a.domain, a.operation, a.spec, a.edit_flags)
+        == (b.index, b.xid, b.kind, b.domain, b.operation, b.spec, b.edit_flags)
+        && (a.domain == DOM_UNKEYED || (a.key, a.after_key) == (b.key, b.after_key))
 }
 
 fn fold(v: &mut [Held], mut absorb: impl FnMut(&mut Held, &Held) -> bool) -> usize {
@@ -108,47 +94,20 @@ pub fn resolve_changes(v: &mut [Held]) -> usize {
 }
 
 /// Whether one of the first `prior` records of the page already says `rec`.
-pub(crate) fn already_changed<B: AsRef<[u8]>>(
-    page: &Slot<B>,
-    prior: usize,
-    stats: &Summary,
-    rec: &Held,
-) -> bool {
-    if prior == 0
-        || rec.domain == DOM_UNKEYED
-        || precedes(rec.xid, stats.min_xid)
-        || precedes(stats.max_xid, rec.xid)
-    {
+pub(crate) fn already_changed<B: AsRef<[u8]>>(page: &Slot<B>, prior: usize, stats: &Summary, rec: &Held) -> bool {
+    if prior == 0 || rec.domain == DOM_UNKEYED || precedes(rec.xid, stats.min_xid) || precedes(stats.max_xid, rec.xid) {
         return false;
     }
     if page.is_v2() {
         return (0..prior).rev().map(|i| page.edit(i)).any(|e| {
-            (
-                e.xid,
-                e.flags,
-                e.operation,
-                e.domain,
-                e.spec,
-                e.before_key,
-                e.after_key,
-            ) == (
-                rec.xid,
-                rec.edit_flags,
-                rec.operation,
-                rec.domain,
-                rec.spec,
-                rec.key,
-                rec.after_key,
-            )
+            (e.xid, e.flags, e.operation, e.domain, e.spec, e.before_key, e.after_key)
+                == (rec.xid, rec.edit_flags, rec.operation, rec.domain, rec.spec, rec.key, rec.after_key)
         });
     }
     let b = page.0.as_ref();
     (0..prior).rev().map(|i| page.at(i)).any(|at| {
-        (
-            crate::le::i64_at(b, at),
-            crate::le::u32_at(b, at + 8),
-            crate::le::u32_at(b, at + 12),
-        ) == (rec.key, rec.xid, rec.kind)
+        (crate::le::i64_at(b, at), crate::le::u32_at(b, at + 8), crate::le::u32_at(b, at + 12))
+            == (rec.key, rec.xid, rec.kind)
     })
 }
 

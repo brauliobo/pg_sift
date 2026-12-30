@@ -1,8 +1,8 @@
 //! Expression and query tree walkers of `sift_col_am::agg_heavy::tree`.
 
 use sift_col_am::agg_heavy::tree::{
-    CteRef, OuterRefs, QueryWalk, RteSecurity, Seek, TAG_PARAM, TAG_QUERY, TAG_RTE, TAG_VAR,
-    TreeHost, contains, query_has_rls,
+    CteRef, OuterRefs, QueryWalk, RteSecurity, Seek, TAG_PARAM, TAG_QUERY, TAG_RTE, TAG_VAR, TreeHost, contains,
+    query_has_rls,
 };
 use sift_host::SiftError;
 
@@ -33,31 +33,16 @@ impl Tree {
 }
 
 fn expr(children: &[u64]) -> Node {
-    Node {
-        tag: TAG_OTHER,
-        children: children.to_vec(),
-        ..Node::default()
-    }
+    Node { tag: TAG_OTHER, children: children.to_vec(), ..Node::default() }
 }
 fn var(level: u32) -> Node {
-    Node {
-        tag: TAG_VAR,
-        level,
-        ..Node::default()
-    }
+    Node { tag: TAG_VAR, level, ..Node::default() }
 }
 fn param(kind: u32) -> Node {
-    Node {
-        tag: TAG_PARAM,
-        param_kind: kind,
-        ..Node::default()
-    }
+    Node { tag: TAG_PARAM, param_kind: kind, ..Node::default() }
 }
 fn query(children: &[u64]) -> Node {
-    Node {
-        tag: TAG_QUERY,
-        ..expr(children)
-    }
+    Node { tag: TAG_QUERY, ..expr(children) }
 }
 
 impl TreeHost for Tree {
@@ -89,10 +74,7 @@ impl TreeHost for Tree {
         Ok(false)
     }
     fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
-        let rte = |&id: &u64| RteSecurity {
-            secured: self.node(id).secured,
-            subquery: self.node(id).subquery,
-        };
+        let rte = |&id: &u64| RteSecurity { secured: self.node(id).secured, subquery: self.node(id).subquery };
         Ok(self.node(query).rtes.iter().map(rte).collect())
     }
     fn cte_queries(&self, _: u64) -> Result<Vec<u64>, SiftError> {
@@ -108,20 +90,8 @@ fn parameters_are_found_by_kind_and_in_sub_queries_only_on_request() {
     // 1: expr(2), 2: query(3), 3: param of kind 0
     let tree = Tree::new(vec![expr(&[2]), query(&[3]), param(0)]);
     let cases = [
-        (
-            Seek::ParamOfKind {
-                kind: 0,
-                into_queries: true,
-            },
-            true,
-        ),
-        (
-            Seek::ParamOfKind {
-                kind: 1,
-                into_queries: true,
-            },
-            false,
-        ),
+        (Seek::ParamOfKind { kind: 0, into_queries: true }, true),
+        (Seek::ParamOfKind { kind: 1, into_queries: true }, false),
         (Seek::AnyParam, true),
         (Seek::LocalVar, false),
     ];
@@ -142,54 +112,25 @@ fn a_var_is_outer_only_above_the_sub_selects_walked_through() {
 
 #[test]
 fn a_cte_read_refers_outward_unless_its_owner_is_the_top_level() {
-    let read = |levels_up| Node {
-        tag: TAG_RTE,
-        cte: Some(CteRef {
-            levels_up,
-            self_reference: false,
-        }),
-        ..Node::default()
-    };
+    let read =
+        |levels_up| Node { tag: TAG_RTE, cte: Some(CteRef { levels_up, self_reference: false }), ..Node::default() };
     // Roots are the ids themselves, so root 1 is the top level.
     for (root, levels_up, outer) in [(2, 0, false), (2, 1, false), (0, 1, true)] {
         let tree = Tree::new(vec![query(&[]), query(&[]), read(levels_up)]);
         let mut refs = OuterRefs { root, depth: 0 };
-        assert_eq!(
-            refs.in_node(&tree, 3).unwrap(),
-            outer,
-            "root {root}, levels up {levels_up}"
-        );
+        assert_eq!(refs.in_node(&tree, 3).unwrap(), outer, "root {root}, levels up {levels_up}");
     }
 }
 
 #[test]
 fn row_security_is_found_in_sub_queries_and_sub_links() {
-    let secured = |secured| Node {
-        secured,
-        ..Node::default()
-    };
-    let with_rtes = |rtes: &[u64], links: &[u64]| Node {
-        rtes: rtes.to_vec(),
-        ..query(links)
-    };
+    let secured = |secured| Node { secured, ..Node::default() };
+    let with_rtes = |rtes: &[u64], links: &[u64]| Node { rtes: rtes.to_vec(), ..query(links) };
     for policy in [false, true] {
-        let sub_select = Node {
-            subquery: 3,
-            ..Node::default()
-        };
-        let from = Tree::new(vec![
-            with_rtes(&[2], &[]),
-            sub_select,
-            with_rtes(&[4], &[]),
-            secured(policy),
-        ]);
+        let sub_select = Node { subquery: 3, ..Node::default() };
+        let from = Tree::new(vec![with_rtes(&[2], &[]), sub_select, with_rtes(&[4], &[]), secured(policy)]);
         assert_eq!(query_has_rls(&from, 1).unwrap(), policy);
-        let linked = Tree::new(vec![
-            with_rtes(&[], &[2]),
-            expr(&[3]),
-            with_rtes(&[4], &[]),
-            secured(policy),
-        ]);
+        let linked = Tree::new(vec![with_rtes(&[], &[2]), expr(&[3]), with_rtes(&[4], &[]), secured(policy)]);
         assert_eq!(query_has_rls(&linked, 1).unwrap(), policy);
     }
 }

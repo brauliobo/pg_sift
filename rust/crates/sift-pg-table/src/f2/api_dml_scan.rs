@@ -1,8 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::{
-    BulkInsertStateData, ParallelTableScanDescData, ScanKeyData, TableScanDescData, TmFailureData,
-    ValidateIndexState,
+    BulkInsertStateData, ParallelTableScanDescData, ScanKeyData, TableScanDescData, TmFailureData, ValidateIndexState,
 };
 #[inline]
 pub fn item_ptr_bound_pack(t: CItemPointerData) -> u64 {
@@ -131,15 +130,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
     // SAFETY: caller passes valid tuple delete arguments.
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            crate::leaf::dml::dml_tuple_delete_try(
-                rel,
-                tid,
-                cid,
-                snap.cast(),
-                cross,
-                (wait, moving),
-                tmfd.cast(),
-            )
+            crate::leaf::dml::dml_tuple_delete_try(rel, tid, cid, snap.cast(), cross, (wait, moving), tmfd.cast())
         })
     }
 }
@@ -184,11 +175,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
     _allow_pagemode: bool,
 ) {
     // SAFETY: caller passes valid scan handle.
-    unsafe {
-        crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(scan).cast(), || {
-            crate::leaf::scan::sc_rescan_try(scan)
-        })
-    }
+    unsafe { crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(scan).cast(), || crate::leaf::scan::sc_rescan_try(scan)) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
     scan: *mut sift_abi::HostScan,
@@ -197,9 +184,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
 ) -> bool {
     // SAFETY: caller passes valid scan and slot handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).cast(), || {
-            crate::leaf::scan::sc_next_try(scan, dir, slot)
-        })
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).cast(), || crate::leaf::scan::sc_next_try(scan, dir, slot))
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
@@ -210,11 +195,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
     // SAFETY: caller passes valid scan and tid range bounds.
     unsafe {
         crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(scan).cast(), || {
-            crate::leaf::scan::sc_set_tidrange_try(
-                scan,
-                item_ptr_bound_pack(*mintid),
-                item_ptr_bound_pack(*maxtid),
-            )
+            crate::leaf::scan::sc_set_tidrange_try(scan, item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid))
         })
     }
 }
@@ -265,13 +246,7 @@ pub unsafe fn sift_tbl_f2_publish_staged(
     // SAFETY: caller passes valid relation and store pointers.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
-            crate::leaf::dml::dml_publish_staged_try(
-                rel,
-                &*store,
-                tid,
-                (&raw const by).cast(),
-                token,
-            )
+            crate::leaf::dml::dml_publish_staged_try(rel, &*store, tid, (&raw const by).cast(), token)
         })
     }
 }

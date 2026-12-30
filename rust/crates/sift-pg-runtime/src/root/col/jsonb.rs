@@ -1,13 +1,13 @@
 use crate::col::am::tramps_c::sift_col_options_paths;
 use crate::col::shred::abi::{
-    SIFT_SHRED_ABSENT, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8,
-    SIFT_SHRED_INT2, SIFT_SHRED_INT4, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY, SIFT_SHRED_NULL,
-    SIFT_SHRED_OVERFLOW, SIFT_SHRED_TEXT, SIFT_SHRED_VALUE,
+    SIFT_SHRED_ABSENT, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_INT2,
+    SIFT_SHRED_INT4, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY, SIFT_SHRED_NULL, SIFT_SHRED_OVERFLOW, SIFT_SHRED_TEXT,
+    SIFT_SHRED_VALUE,
 };
 use crate::root::col::abi::{
-    SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
-    SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2,
-    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SiftColDef, SiftColRow, SiftColValue,
+    SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLT_BOOL, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT,
+    SiftColDef, SiftColRow, SiftColValue,
 };
 use crate::root::host_alloc_in;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -26,10 +26,9 @@ unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
     unsafe { crate::col::shred::exports::sift_shred_reset_keys(sh.cast()) }
 }
 use crate::col::shred::host::{
-    SiftFlip7JsonbShredRowFillArgs, sift_flip7_jsonb_desc_attr_info,
-    sift_flip7_jsonb_doc_group_info, sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay,
-    sift_flip7_jsonb_doc_slot, sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask,
-    sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill,
+    SiftFlip7JsonbShredRowFillArgs, sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_doc_group_info,
+    sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay, sift_flip7_jsonb_doc_slot, sift_flip7_jsonb_index_desc,
+    sift_flip7_jsonb_present_mask, sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill,
     sift_flip7_jsonb_shred_set_pay_fn, sift_flip7_jsonb_spec_col, sift_flip7_jsonb_spec_group,
     sift_flip7_jsonb_spec_parse,
 };
@@ -89,10 +88,7 @@ unsafe fn take_image_marks(
                 let rest = &bytes[idx + 1..];
                 let ws = rest.iter().take_while(|&&c| c == b' ').count();
                 let name_slice = &rest[ws..];
-                let name_len = name_slice
-                    .iter()
-                    .take_while(|&&c| c != b'[' && c != b' ')
-                    .count();
+                let name_len = name_slice.iter().take_while(|&&c| c != b'[' && c != b' ').count();
                 let cand = &name_slice[..name_len];
                 if !attr.is_null() {
                     for i in 1..=(natts as usize) {
@@ -191,8 +187,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         for i in 1..=natts_u {
             let mut is_jsonb = false;
             let mut is_array = false;
-            let name_ptr =
-                sift_flip7_jsonb_desc_attr_info(desc, i as c_int, &mut is_jsonb, &mut is_array);
+            let name_ptr = sift_flip7_jsonb_desc_attr_info(desc, i as c_int, &mut is_jsonb, &mut is_array);
             if (is_jsonb || is_array) && !name_ptr.is_null() {
                 let name_bytes = CStr::from_ptr(name_ptr).to_bytes();
                 let at = &mut *a.attr.add(i);
@@ -209,13 +204,8 @@ pub unsafe fn sift_rs_col_shred_create_for(
         }
         let per_attr = (ncols as usize) + (ngroups as usize) * 2 + 2;
         for i in 1..=natts_u {
-            let lp = host_alloc_in(
-                mcxt,
-                per_attr * size_of::<ShredLeaf>(),
-                align_of::<ShredLeaf>(),
-                true,
-            )
-            .cast::<ShredLeaf>();
+            let lp = host_alloc_in(mcxt, per_attr * size_of::<ShredLeaf>(), align_of::<ShredLeaf>(), true)
+                .cast::<ShredLeaf>();
             (*a.attr.add(i)).leaf = lp;
         }
         let write_bad_key = |bad: &[u8]| {
@@ -237,15 +227,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
                     }
                 };
                 let path = host_strdup_bytes(mcxt, sift_pg_base::cstr::cstr_bytes(ci.name));
-                let l = add_leaf(
-                    &mut *a.attr.add(idx),
-                    LeafKind::RootCol,
-                    -1,
-                    SIFT_COLK_SCALAR,
-                    path,
-                    c,
-                    0,
-                );
+                let l = add_leaf(&mut *a.attr.add(idx), LeafKind::RootCol, -1, SIFT_COLK_SCALAR, path, c, 0);
                 let (store, ctype) = leaf_type(ci.shred_type);
                 l.def.store = store;
                 l.def.col_type = ctype;
@@ -339,12 +321,7 @@ pub unsafe fn sift_col_present_attrs(index: *const sift_abi::HostRel, which: c_i
 pub unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: c_int) -> c_int {
     unsafe { (&*(&*a).attr.add(attno as usize)).n }
 }
-pub unsafe fn sift_col_shred_leaf(
-    a: *const SiftColShredAdapter,
-    attno: c_int,
-    i: c_int,
-    def: *mut SiftColDef,
-) {
+pub unsafe fn sift_col_shred_leaf(a: *const SiftColShredAdapter, attno: c_int, i: c_int, def: *mut SiftColDef) {
     unsafe {
         let at = &*(&*a).attr.add(attno as usize);
         let d = &mut *def;
@@ -377,13 +354,7 @@ pub unsafe fn sift_col_shred_keeps_image(a: *const SiftColShredAdapter, attno: c
 pub unsafe fn sift_col_shred_set_base(a: *mut SiftColShredAdapter, attno: c_int, base: c_int) {
     unsafe { (&mut *(&*a).attr.add(attno as usize)).base = base };
 }
-unsafe fn keep_payload(
-    v: &mut SiftColValue,
-    sh: *const c_void,
-    mcxt: *mut HostMemCtx,
-    key: i32,
-    slot: u32,
-) {
+unsafe fn keep_payload(v: &mut SiftColValue, sh: *const c_void, mcxt: *mut HostMemCtx, key: i32, slot: u32) {
     unsafe {
         let mut len = 0u32;
         let mut tag = 0u8;
@@ -433,11 +404,7 @@ unsafe fn set_value(
         match shred_type {
             SIFT_SHRED_FLOAT4 | SIFT_SHRED_FLOAT8 => v.v.f = sd.val_f,
             SIFT_SHRED_TEXT | SIFT_SHRED_ASTEXT => {
-                v.v.s = if text.is_null() {
-                    ptr::null()
-                } else {
-                    text.add(sd.str_off as usize)
-                };
+                v.v.s = if text.is_null() { ptr::null() } else { text.add(sd.str_off as usize) };
                 v.len = sd.str_len;
             }
             _ => v.v.i = sd.val_i,
@@ -501,27 +468,13 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                     LeafKind::RootCol => {
                         let mut ci = SpecColInfo::default();
                         sift_flip7_jsonb_spec_col(a.spec.cast(), lf.col, &mut ci);
-                        set_value(
-                            &mut *row_ref.val.add(base_slot + l),
-                            a.sh,
-                            mcxt,
-                            text,
-                            lf.col,
-                            ci.shred_type,
-                            0,
-                        );
+                        set_value(&mut *row_ref.val.add(base_slot + l), a.sh, mcxt, text, lf.col, ci.shred_type, 0);
                     }
                     LeafKind::Group => {
                         let mut n = 0u32;
                         let mut lstate = 0u8;
                         let mut ltag = 0u8;
-                        sift_flip7_jsonb_doc_group_info(
-                            a.sh.cast(),
-                            lf.group,
-                            &mut n,
-                            &mut lstate,
-                            &mut ltag,
-                        );
+                        sift_flip7_jsonb_doc_group_info(a.sh.cast(), lf.group, &mut n, &mut lstate, &mut ltag);
                         let gv = &mut *row_ref.val.add(base_slot + l);
                         *gv = SiftColValue::zero();
                         if lstate != SIFT_SHRED_VALUE {
@@ -553,19 +506,13 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                                     sift_flip7_jsonb_spec_col(a.spec.cast(), cl.col, &mut ci);
                                 }
                                 for (k, slot_v) in
-                                    sift_pg_base::guard::opt_slice_mut(e_ptr, n as usize)
-                                        .iter_mut()
-                                        .enumerate()
+                                    sift_pg_base::guard::opt_slice_mut(e_ptr, n as usize).iter_mut().enumerate()
                                 {
                                     if cl.kind == LeafKind::MapKey {
                                         *slot_v = SiftColValue::zero();
                                         let mut klen = 0u32;
-                                        let ks = sift_flip7_jsonb_doc_group_key(
-                                            a.sh.cast(),
-                                            lf.group,
-                                            k as u32,
-                                            &mut klen,
-                                        );
+                                        let ks =
+                                            sift_flip7_jsonb_doc_group_key(a.sh.cast(), lf.group, k as u32, &mut klen);
                                         if ks.is_null() {
                                             slot_v.isnull = true;
                                             slot_v.overflow = true;
@@ -574,15 +521,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                                             slot_v.len = klen;
                                         }
                                     } else {
-                                        set_value(
-                                            slot_v,
-                                            a.sh,
-                                            mcxt,
-                                            text,
-                                            cl.col,
-                                            ci.shred_type,
-                                            k as u32,
-                                        );
+                                        set_value(slot_v, a.sh, mcxt, text, cl.col, ci.shred_type, k as u32);
                                     }
                                 }
                             }

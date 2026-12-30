@@ -1,7 +1,7 @@
 use crate::f2::storage::codec::cfilt::types::{
     SiftCfBounds, SiftCfResult, SiftCfTest, active_cf_simd, bitmap_has, bounds_verdict, cfstat_add,
-    collect_set_offsets, finish_live, invert_bits, is_range, offset_window, prepare_out_and_live,
-    set_bitmap, test_to_rust, width_mask, words_of,
+    collect_set_offsets, finish_live, invert_bits, is_range, offset_window, prepare_out_and_live, set_bitmap,
+    test_to_rust, width_mask, words_of,
 };
 use sift_codec::kernels::{cc_words, pack_stride, unpack_range32_bytes, unpack32_bytes_u32};
 use sift_granule::cfilt::{CfKind, CfTest};
@@ -41,11 +41,7 @@ fn vblock_is_live(live: Option<&[u64]>, blk: u32, n: u32) -> bool {
     let w1 = (w0 + VBLOCK_WORDS).min(words_of(n));
     lv[w0..w1].iter().any(|&w| w != 0)
 }
-pub unsafe fn sift_cf_for_vert(
-    c: *const SiftCfForVert,
-    t: *const SiftCfTest,
-    out: *mut u64,
-) -> SiftCfResult {
+pub unsafe fn sift_cf_for_vert(c: *const SiftCfForVert, t: *const SiftCfTest, out: *mut u64) -> SiftCfResult {
     unsafe {
         if c.is_null() || t.is_null() {
             return SiftCfResult::Unsupported;
@@ -74,17 +70,10 @@ pub unsafe fn sift_cf_for_vert(
         let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
         let mut vals = [0u32; 16];
         let mut nvals = 0u32;
-        if bm.is_none()
-            && (test.kind == CfKind::Set || test.kind == CfKind::NotSet)
-            && test.set.len() <= 16
-        {
+        if bm.is_none() && (test.kind == CfKind::Set || test.kind == CfKind::NotSet) && test.set.len() <= 16 {
             nvals = collect_set_offsets(test, cf.base, bits, &mut vals);
             if nvals == 0 {
-                return if test.kind == CfKind::Set {
-                    SiftCfResult::False
-                } else {
-                    SiftCfResult::True
-                };
+                return if test.kind == CfKind::Set { SiftCfResult::False } else { SiftCfResult::True };
             }
         }
         if out.is_null() || cf.words.is_null() {
@@ -102,18 +91,14 @@ pub unsafe fn sift_cf_for_vert(
             cfstat_add(3, 1);
             let cnt = VBLOCK.min(cf.n - blk * VBLOCK);
             let rows = cnt.div_ceil(32);
-            let bsrc = cf
-                .words
-                .add((blk as usize) * (VROWS as usize) * (bits as usize) * 4);
+            let bsrc = cf.words.add((blk as usize) * (VROWS as usize) * (bits as usize) * 4);
             let w0 = (blk as usize) * VBLOCK_WORDS;
             let bout_nw = words_of(cnt);
             let bout = &mut out_slice[w0..w0 + bout_nw];
             let bytes = crate::guard::opt_slice(bsrc, pack_stride(rows, bits) * 4);
             if is_range(test) {
                 unpack_range32_bytes(bytes, bits, rows, a as u32, span as u32, bout);
-            } else if bm.is_some()
-                || (test.kind == CfKind::Member && cf.base == 0 && !test.member.is_empty())
-            {
+            } else if bm.is_some() || (test.kind == CfKind::Member && cf.base == 0 && !test.member.is_empty()) {
                 let (mb_ptr, mlim) = match bm {
                     Some((ref b, lim)) => (b.as_ptr(), lim),
                     None => (test.member.as_ptr(), u64::from(test.nmember - 1)),
@@ -122,14 +107,7 @@ pub unsafe fn sift_cf_for_vert(
                 (active_cf_simd().vblock_bitmap)(bsrc, bits, rows, mb_ptr, mlim, bout.as_mut_ptr());
             } else if nvals > 0 {
                 cfstat_add(7, 1);
-                (active_cf_simd().vblock_set)(
-                    bsrc,
-                    bits,
-                    rows,
-                    vals.as_ptr(),
-                    nvals,
-                    bout.as_mut_ptr(),
-                );
+                (active_cf_simd().vblock_set)(bsrc, bits, rows, vals.as_ptr(), nvals, bout.as_mut_ptr());
             } else {
                 unpack32_bytes_u32(bytes, bits, 0, &mut tmp[..cnt as usize]);
                 for (j, &off) in tmp.iter().take(cnt as usize).enumerate() {
@@ -138,9 +116,7 @@ pub unsafe fn sift_cf_for_vert(
                 }
             }
         }
-        if test.kind == CfKind::NotRange
-            || ((bm.is_some() || nvals > 0) && test.kind == CfKind::NotSet)
-        {
+        if test.kind == CfKind::NotRange || ((bm.is_some() || nvals > 0) && test.kind == CfKind::NotSet) {
             invert_bits(out_slice, cf.n);
         }
         finish_live(out_slice, live, cf.n)
@@ -152,11 +128,10 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
     out: *mut u64,
 ) -> SiftCfResult {
     unsafe {
-        let (dv, test, bits) =
-            match super::kern::preflight_cf_header(c.as_ref(), t.as_ref(), 32, |v| (v.bits, v.n)) {
-                Ok(v) => v,
-                Err(r) => return r,
-            };
+        let (dv, test, bits) = match super::kern::preflight_cf_header(c.as_ref(), t.as_ref(), 32, |v| (v.bits, v.n)) {
+            Ok(v) => v,
+            Err(r) => return r,
+        };
         let test = &test_to_rust(test);
         let bv = bounds_verdict(test, &dv.range);
         if bv != SiftCfResult::Bits {
@@ -168,9 +143,7 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
         let checks = crate::guard::opt_slice(dv.check, (dv.n.div_ceil(VBLOCK) as usize - 1) * 8);
         let words = crate::guard::opt_slice(dv.words, cc_words(dv.n, bits) * 4);
         let (out, live) = prepare_out_and_live(out, dv.live, dv.n);
-        filter_delta(
-            dv.first, dv.step, bits, dv.n, &dv.range, checks, words, test, live, out,
-        )
+        filter_delta(dv.first, dv.step, bits, dv.n, &dv.range, checks, words, test, live, out)
     }
 }
 
@@ -193,20 +166,10 @@ fn filter_delta(
     let nblks = n.div_ceil(VBLOCK);
     let checkpoints = checks.as_chunks::<8>().0;
     let first = |b: u32| {
-        if b == 0 {
-            initial
-        } else {
-            i64::from_le_bytes(checkpoints[b as usize - 1])
-        }
+        if b == 0 { initial } else { i64::from_le_bytes(checkpoints[b as usize - 1]) }
     };
-    let directed = (asc || desc)
-        && (1..nblks).all(|b| {
-            if asc {
-                first(b) >= first(b - 1)
-            } else {
-                first(b) <= first(b - 1)
-            }
-        });
+    let directed =
+        (asc || desc) && (1..nblks).all(|b| if asc { first(b) >= first(b - 1) } else { first(b) <= first(b - 1) });
     let bm = if range.known && test.kind == CfKind::Set {
         let span = (range.vmax as u64).wrapping_sub(range.vmin as u64);
         set_bitmap(test, range.vmin, span, range)
@@ -234,11 +197,7 @@ fn filter_delta(
             } else {
                 (if is_last { end as i64 } else { first(b + 1) }, fb)
             };
-            let blk_bounds = SiftCfBounds {
-                known: true,
-                vmin: lo_end,
-                vmax: hi_end,
-            };
+            let blk_bounds = SiftCfBounds { known: true, vmin: lo_end, vmax: hi_end };
             match bounds_verdict(test, &blk_bounds) {
                 SiftCfResult::False => continue,
                 SiftCfResult::True => {

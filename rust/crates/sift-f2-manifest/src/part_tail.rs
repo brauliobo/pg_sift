@@ -11,10 +11,10 @@ use sift_host::{BlockNo, Host, RelHandle, SiftError};
 use crate::bounds::{ZERO_BOUND, bound_cmp};
 use crate::io::read_checked_page;
 use crate::wire::{
-    SIFT_L0B_FLAGS_KNOWN, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1,
-    SIFT_L0B_NONEMPTY, SIFT_PART_TAIL_LEGACY_SIZE, SIFT_PART_TAIL_MAGIC, SIFT_PART_TAIL_SIZE,
-    SIFT_PART_TAIL_VER, SIFT_PART_TAIL_VER_LEGACY, SIFT_PARTENTRY_HAS_COL_DELTA,
-    SiftColDeltaAnchor, SiftL0Bounds, SiftPartTailPageData, SiftPartitionEntry,
+    SIFT_L0B_FLAGS_KNOWN, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
+    SIFT_PART_TAIL_LEGACY_SIZE, SIFT_PART_TAIL_MAGIC, SIFT_PART_TAIL_SIZE, SIFT_PART_TAIL_VER,
+    SIFT_PART_TAIL_VER_LEGACY, SIFT_PARTENTRY_HAS_COL_DELTA, SiftColDeltaAnchor, SiftL0Bounds, SiftPartTailPageData,
+    SiftPartitionEntry,
 };
 
 /// Hydrated per-partition mutable tail view (`SiftPartTailView`).
@@ -84,10 +84,7 @@ pub fn l0_bounds_widen(has_existing: bool, cur: &SiftL0Bounds, add: &SiftL0Bound
     out.flags |= SIFT_L0B_NONEMPTY;
 
     // Keys: preserve coverage only when both cover keys under the same key_sig.
-    if (cur.flags & SIFT_L0B_HAS_KEYS) != 0
-        && (add.flags & SIFT_L0B_HAS_KEYS) != 0
-        && cur.key_sig == add.key_sig
-    {
+    if (cur.flags & SIFT_L0B_HAS_KEYS) != 0 && (add.flags & SIFT_L0B_HAS_KEYS) != 0 && cur.key_sig == add.key_sig {
         if bound_cmp(&add.key_lo, &out.key_lo) == Ordering::Less {
             out.key_lo = add.key_lo;
         }
@@ -138,8 +135,7 @@ pub fn l0_bounds_contains(cur: &SiftL0Bounds, add: &SiftL0Bounds) -> bool {
                 return false;
             }
             if add.time_min[slot] <= add.time_max[slot]
-                && (add.time_min[slot] < cur.time_min[slot]
-                    || add.time_max[slot] > cur.time_max[slot])
+                && (add.time_min[slot] < cur.time_min[slot] || add.time_max[slot] > cur.time_max[slot])
             {
                 return false;
             }
@@ -161,21 +157,13 @@ pub fn format_part_tail_page(
     full_init: bool,
 ) -> Result<u32, SiftError> {
     if data.version != SIFT_PART_TAIL_VER_LEGACY && data.version != SIFT_PART_TAIL_VER {
-        return Err(SiftError::invalid(format!(
-            "unsupported PTAL version {}",
-            data.version
-        )));
+        return Err(SiftError::invalid(format!("unsupported PTAL version {}", data.version)));
     }
     if !data.col_delta.is_sane() {
-        return Err(SiftError::invalid(
-            "PartTail contains an invalid SiftColDeltaAnchor",
-        ));
+        return Err(SiftError::invalid("PartTail contains an invalid SiftColDeltaAnchor"));
     }
     if data.version == SIFT_PART_TAIL_VER && (data.l0_bounds.flags & !SIFT_L0B_FLAGS_KNOWN) != 0 {
-        return Err(SiftError::invalid(format!(
-            "unknown SiftL0Bounds flags 0x{:x}",
-            data.l0_bounds.flags
-        )));
+        return Err(SiftError::invalid(format!("unknown SiftL0Bounds flags 0x{:x}", data.l0_bounds.flags)));
     }
 
     let mut pw = if full_init {
@@ -235,16 +223,10 @@ pub fn decode_part_tail_page(
         )));
     }
     if !data.col_delta.is_sane() {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: PartTail column delta anchor invalid.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {}: PartTail column delta anchor invalid.", blk.as_u32())));
     }
     if data.version == SIFT_PART_TAIL_VER && (data.l0_bounds.flags & !SIFT_L0B_FLAGS_KNOWN) != 0 {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {}: PartTail L0 bounds flags invalid.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Block {}: PartTail L0 bounds flags invalid.", blk.as_u32())));
     }
 
     Ok(PartTailView {
@@ -293,15 +275,8 @@ pub fn read_part_tail<H: Host>(
     if !tail_blk.is_valid() {
         return Ok(PartTailView::empty(true));
     }
-    let page = read_checked_page(
-        host,
-        rel,
-        tail_blk,
-        SiftPageType::PartTail,
-        SIFT_PART_TAIL_MAGIC,
-        0,
-        entry.part_id as u32,
-    )?;
+    let page =
+        read_checked_page(host, rel, tail_blk, SiftPageType::PartTail, SIFT_PART_TAIL_MAGIC, 0, entry.part_id as u32)?;
     decode_part_tail_page(&page, tail_blk, entry.part_id as u32)
 }
 
@@ -326,11 +301,7 @@ pub fn validate_part_tail_payload(page: &[u8; BLCKSZ]) -> Result<(), &'static st
     {
         return Err("a partition tail page has a header this format does not have");
     }
-    let expect_used = if pt.version >= SIFT_PART_TAIL_VER {
-        SIFT_PART_TAIL_SIZE
-    } else {
-        SIFT_PART_TAIL_LEGACY_SIZE
-    };
+    let expect_used = if pt.version >= SIFT_PART_TAIL_VER { SIFT_PART_TAIL_SIZE } else { SIFT_PART_TAIL_LEGACY_SIZE };
     if payload.len() != expect_used {
         return Err("a partition tail page has an unexpected payload length");
     }

@@ -37,7 +37,8 @@ pub(crate) unsafe fn sift_cpg_f1_agg_merge_dist(
     v: *mut SiftVecC,
     n: u16,
 ) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: g, p1: v, i32s_3: agg, u32s_0: u32::from(n));
+    let mut r =
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: g, p1: v, i32s_3: agg, u32s_0: u32::from(n));
     unsafe { r.try_call() }
 }
 
@@ -50,15 +51,7 @@ pub(crate) unsafe fn sift_cpg_f1_agg_sketch_acc(
     unsafe { r.try_call() }
 }
 
-pub(crate) unsafe fn sift_cpg_f1_stats_add(
-    st: *mut c_void,
-    pz: u64,
-    pa: u64,
-    ps: u64,
-    pd: u64,
-    pn: u64,
-    er: u64,
-) {
+pub(crate) unsafe fn sift_cpg_f1_stats_add(st: *mut c_void, pz: u64, pa: u64, ps: u64, pd: u64, pn: u64, er: u64) {
     let s = unsafe { &mut *st.cast::<CSiftAggScanStats>() };
     s.grans_pruned_zone += pz;
     s.grans_preagg += pa;
@@ -73,10 +66,7 @@ fn unit_req(op: c_int, rd: *const c_void, src: *mut u8, u: *const SiftSrcUnitC) 
     pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: op, p0: rd.cast_mut(), p1: src, p2: unit)
 }
 
-unsafe fn run_rd<T>(
-    mut r: ParallelPlanner,
-    read: impl FnOnce(&ParallelPlanner) -> T,
-) -> Result<T, SiftError> {
+unsafe fn run_rd<T>(mut r: ParallelPlanner, read: impl FnOnce(&ParallelPlanner) -> T) -> Result<T, SiftError> {
     unsafe { r.try_call()? };
     Ok(read(&r))
 }
@@ -96,11 +86,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
     leaf: c_int,
     z: *mut SiftSrcUnitAggC,
 ) -> Result<bool, SiftError> {
-    let r = ParallelPlanner {
-        i32s_3: leaf,
-        p3: z.cast(),
-        ..unit_req(1, rd, src, u)
-    };
+    let r = ParallelPlanner { i32s_3: leaf, p3: z.cast(), ..unit_req(1, rd, src, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
@@ -145,11 +131,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_presence(
     leaf: c_int,
     p: *mut SiftSrcPresenceC,
 ) -> Result<bool, SiftError> {
-    let r = ParallelPlanner {
-        i32s_3: leaf,
-        p3: p.cast(),
-        ..unit_req(4, rd, src, u)
-    };
+    let r = ParallelPlanner { i32s_3: leaf, p3: p.cast(), ..unit_req(4, rd, src, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
@@ -159,10 +141,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hll(
     u: *const SiftSrcUnitC,
     leaf: c_int,
 ) -> Result<Option<*const u8>, SiftError> {
-    let r = ParallelPlanner {
-        i32s_3: leaf,
-        ..unit_req(5, rd, src, u)
-    };
+    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(5, rd, src, u) };
     unsafe { run_rd(r, |r| (r.b0 && !r.p3.is_null()).then_some(r.p3.cast_const().cast())) }
 }
 
@@ -172,10 +151,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_except(
     u: *const SiftSrcUnitC,
     leaf: c_int,
 ) -> Result<bool, SiftError> {
-    let r = ParallelPlanner {
-        i32s_3: leaf,
-        ..unit_req(6, rd, src, u)
-    };
+    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(6, rd, src, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
@@ -185,10 +161,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_keeps_except(
     u: *const SiftSrcUnitC,
     leaf: c_int,
 ) -> Result<bool, SiftError> {
-    let r = ParallelPlanner {
-        i32s_3: leaf,
-        ..unit_req(7, rd, src, u)
-    };
+    let r = ParallelPlanner { i32s_3: leaf, ..unit_req(7, rd, src, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
@@ -209,11 +182,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_hist(
     leaf: c_int,
     h: *mut SiftSrcHistC,
 ) -> Result<bool, SiftError> {
-    let r = ParallelPlanner {
-        i32s_3: leaf,
-        p3: h.cast(),
-        ..unit_req(9, rd, src, u)
-    };
+    let r = ParallelPlanner { i32s_3: leaf, p3: h.cast(), ..unit_req(9, rd, src, u) };
     unsafe { run_rd(r, |r| r.b0) }
 }
 
@@ -242,7 +211,8 @@ pub(crate) unsafe fn sift_cpg_f1_sink_offer(
     src: *mut u8,
     u: *const SiftSrcUnitC,
 ) -> Result<bool, SiftError> {
-    let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: s.cast_mut(), p1: rd.cast_mut(), p2: src, p3: u.cast_mut());
+    let r =
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: s.cast_mut(), p1: rd.cast_mut(), p2: src, p3: u.cast_mut());
     unsafe { run_rd(r, |r| r.b0) }
 }
 
@@ -258,16 +228,10 @@ pub(crate) unsafe fn sift_cpg_f1_pre_stats_ratio(
     }
 }
 
-pub(crate) unsafe fn sift_cpg_f1_leaf_typid_text(
-    va: *const c_void,
-    leaf: c_int,
-    typid: &mut u32,
-    is_text: &mut bool,
-) {
+pub(crate) unsafe fn sift_cpg_f1_leaf_typid_text(va: *const c_void, leaf: c_int, typid: &mut u32, is_text: &mut bool) {
     unsafe {
         let a = &*va.cast::<SiftSrcFoldArgsC>();
-        let mut rlay =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
+        let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
         let _ = rlay.try_call();
         let lay = rlay.p3.cast::<SiftSrcLayoutC>();
         let l = &*(*lay).leaf.add(leaf as usize);
@@ -276,11 +240,7 @@ pub(crate) unsafe fn sift_cpg_f1_leaf_typid_text(
     }
 }
 
-pub(crate) unsafe fn sift_cpg_f1_preagg_rollups(
-    pa_p: *const c_void,
-    rds: *mut SiftRollupCoverDescC,
-    nr: &mut c_int,
-) {
+pub(crate) unsafe fn sift_cpg_f1_preagg_rollups(pa_p: *const c_void, rds: *mut SiftRollupCoverDescC, nr: &mut c_int) {
     unsafe {
         let pa = &*pa_p.cast::<SiftSrcPreaggC>();
         *nr = pa.nrollups;

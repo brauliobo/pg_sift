@@ -3,13 +3,11 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use sift_shm::dsmreg::{
-    DSM_DIR_ENTRIES, DSM_DIR_MAGIC, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX,
-    DSM_HANDLE_INVALID, DSM_NAME_LEN, DsmDir, DsmDirEnt, DsmDynBytes, cbuf_bytes, cbuf_copy,
-    dyn_bytes_lookup, test_dsm_fail_matches,
+    DSM_DIR_ENTRIES, DSM_DIR_MAGIC, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX, DSM_HANDLE_INVALID,
+    DSM_NAME_LEN, DsmDir, DsmDirEnt, DsmDynBytes, cbuf_bytes, cbuf_copy, dyn_bytes_lookup, test_dsm_fail_matches,
 };
 use sift_shm::vis::{
-    VM_VISIBLE_BITS, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask,
-    vm_slice_allvisible,
+    VM_VISIBLE_BITS, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask, vm_slice_allvisible,
 };
 
 fn zero_dir() -> Box<DsmDir> {
@@ -76,17 +74,13 @@ fn dsmreg_init_find_claim_reap_and_warm() {
     cbuf_copy(&mut dir.ent[4].name, b"warm_ledger");
     cbuf_copy(&mut dir.ent[4].build, b"buildWARM");
     dir.ent[4].handle = 405;
-    dir.ent[4]
-        .users
-        .store(DSM_DIR_WARM_LEDGER, Ordering::Relaxed);
+    dir.ent[4].users.store(DSM_DIR_WARM_LEDGER, Ordering::Relaxed);
 
     let mut out = [0usize; DSM_DIR_ENTRIES];
     assert_eq!(dir.collect_idle_warm_build(b"buildWARM", &mut out), Some(2));
     assert_eq!(&out[..2], &[3, 4]);
 
-    dir.ent[3]
-        .users
-        .store(DSM_DIR_WARM_DSA | 1, Ordering::Relaxed);
+    dir.ent[3].users.store(DSM_DIR_WARM_DSA | 1, Ordering::Relaxed);
     assert_eq!(dir.collect_idle_warm_build(b"buildWARM", &mut out), None);
 
     // Clear handle and verify cbuf_bytes.
@@ -100,17 +94,11 @@ fn dsmreg_test_fail_spec_and_dyn_bytes() {
     assert!(test_dsm_fail_matches("foo, bar", "my_bar_tbl", false));
     assert!(!test_dsm_fail_matches("bgworker:sched", "sched_1", false));
     assert!(test_dsm_fail_matches("bgworker:sched", "sched_1", true));
-    assert!(test_dsm_fail_matches(
-        "\"Upper\", other",
-        "has_Upper",
-        false
-    ));
+    assert!(test_dsm_fail_matches("\"Upper\", other", "has_Upper", false));
     assert!(!test_dsm_fail_matches("\"unclosed", "unclosed", false));
 
-    let mut dyn_tbl: [DsmDynBytes; DSM_DYN_MAX] = core::array::from_fn(|_| DsmDynBytes {
-        name: [0u8; DSM_NAME_LEN],
-        bytes: AtomicU64::new(0),
-    });
+    let mut dyn_tbl: [DsmDynBytes; DSM_DYN_MAX] =
+        core::array::from_fn(|_| DsmDynBytes { name: [0u8; DSM_NAME_LEN], bytes: AtomicU64::new(0) });
     cbuf_copy(&mut dyn_tbl[0].name, b"sift_cache_dsa");
     dyn_tbl[0].bytes.store(123_456, Ordering::Relaxed);
     assert_eq!(dyn_bytes_lookup(&dyn_tbl, b"sift_cache_dsa_v2"), 123_456);

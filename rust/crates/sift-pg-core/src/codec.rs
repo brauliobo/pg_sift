@@ -1,8 +1,7 @@
 use core::ffi::c_char;
 use sift_codec::fsst::{FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable};
 pub use sift_codec::fsst_c_table::{
-    SiftFsst, SiftFsstBucket, index_table, load_le_bytes, longest_code, set_symbol,
-    write_rust_table_to_c,
+    SiftFsst, SiftFsstBucket, index_table, load_le_bytes, longest_code, set_symbol, write_rust_table_to_c,
 };
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_train(
@@ -48,12 +47,7 @@ unsafe fn put_code(tbl: &SiftFsst, bytes: &[u8], i: usize, out: *mut u8, o: &mut
     usize::from(tbl.len[usize::from(code)])
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsst_encode(
-    t: *const SiftFsst,
-    s: *const c_char,
-    len: u32,
-    out: *mut u8,
-) -> u32 {
+pub unsafe extern "C" fn sift_fsst_encode(t: *const SiftFsst, s: *const c_char, len: u32, out: *mut u8) -> u32 {
     unsafe {
         if t.is_null() || out.is_null() || len == 0 || s.is_null() {
             return 0;
@@ -154,12 +148,7 @@ pub unsafe extern "C" fn sift_fsst_read_table(t: *mut SiftFsst, p: *const u8, av
     }
 }
 #[inline]
-unsafe fn decode_run(
-    t: &SiftFsst,
-    mut bytes: &[u8],
-    mut dst: *mut u8,
-    mut room: Option<u64>,
-) -> Option<*mut u8> {
+unsafe fn decode_run(t: &SiftFsst, mut bytes: &[u8], mut dst: *mut u8, mut room: Option<u64>) -> Option<*mut u8> {
     unsafe {
         while let Some((&byte, rest)) = bytes.split_first() {
             let code = usize::from(byte);
@@ -193,12 +182,7 @@ unsafe fn decode_run(
     }
     Some(dst)
 }
-pub unsafe extern "C" fn sift_fsst_decode(
-    t: *const SiftFsst,
-    inp: *const u8,
-    inlen: u32,
-    out: *mut u8,
-) -> u32 {
+pub unsafe extern "C" fn sift_fsst_decode(t: *const SiftFsst, inp: *const u8, inlen: u32, out: *mut u8) -> u32 {
     unsafe {
         if t.is_null() || (inlen > 0 && (inp.is_null() || out.is_null())) {
             return u32::MAX;
@@ -241,8 +225,7 @@ pub unsafe extern "C" fn sift_fsst_decode_strs(
             }
             let bytes = crate::guard::opt_slice(enc.add(s as usize), (e - s) as usize);
             let remaining = cap - o.offset_from(out) as u64;
-            let checked =
-                (8 * u64::from(e - s) + FSST_SLACK as u64 > remaining).then_some(remaining);
+            let checked = (8 * u64::from(e - s) + FSST_SLACK as u64 > remaining).then_some(remaining);
             let Some(next) = decode_run(tbl, bytes, o, checked) else {
                 return false;
             };

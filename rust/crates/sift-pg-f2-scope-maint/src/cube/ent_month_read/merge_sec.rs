@@ -4,11 +4,7 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
 #[inline]
-unsafe fn advance_secheap(
-    heap: &mut Vec<usize>,
-    cur: &mut [EmSecCur],
-    idx: usize,
-) -> Result<(), SiftError> {
+unsafe fn advance_secheap(heap: &mut Vec<usize>, cur: &mut [EmSecCur], idx: usize) -> Result<(), SiftError> {
     unsafe {
         cur[idx].next()?;
         if cur[idx].valid {
@@ -67,14 +63,8 @@ pub unsafe fn sift_rs_f2a_em_split(
         for i in 0..np {
             let mut e = SiftScopeEntityMonthEntryC::default();
             let at = u64::from(i) * u64::from(hdr.nentries) / u64::from(np);
-            sift_f2a_bytes_read(
-                largest,
-                hdr.entries_off + at * esz,
-                esz,
-                ptr::from_mut(&mut e).cast(),
-            )?;
-            let dup = n > 0
-                && sift_pg_base::guard::opt_slice(cuts, n as usize)[n as usize - 1] == e.entity_id;
+            sift_f2a_bytes_read(largest, hdr.entries_off + at * esz, esz, ptr::from_mut(&mut e).cast())?;
+            let dup = n > 0 && sift_pg_base::guard::opt_slice(cuts, n as usize)[n as usize - 1] == e.entity_id;
             if !dup {
                 cuts.add(n as usize).write(e.entity_id);
                 n += 1;
@@ -85,10 +75,7 @@ pub unsafe fn sift_rs_f2a_em_split(
     }
 }
 
-pub unsafe fn sift_rs_f2a_em_stitch(
-    eo: *mut EmOutC,
-    sec: *const SiftScopeSectionC,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f2a_em_stitch(eo: *mut EmOutC, sec: *const SiftScopeSectionC) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_em_read(1);
         let eor = &mut *eo;
@@ -97,10 +84,7 @@ pub unsafe fn sift_rs_f2a_em_stitch(
         let mut ok = false;
         sift_rs_f2a_em_open_sec_hdr(sec, &mut c.hdr, &mut ok)?;
         if !ok {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope merge: invalid entity-month shard",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope merge: invalid entity-month shard"));
         }
         c.load_parts()?;
         c.next()?;
@@ -122,13 +106,7 @@ pub unsafe fn sift_rs_f2a_em_stitch(
             if eend > end_off {
                 end_off = eend;
             }
-            sift_rs_f2a_em_out_push(
-                eo,
-                &c.k,
-                base + c.cur.cube_off,
-                c.cur.cube_len,
-                c.cur.day_mask_len,
-            )?;
+            sift_rs_f2a_em_out_push(eo, &c.k, base + c.cur.cube_off, c.cur.cube_len, c.cur.day_mask_len)?;
             c.next()?;
         }
         sift_f2a_scope_stream_range(eor.out, sec, c.hdr.cubes_off, end_off)
@@ -196,22 +174,21 @@ unsafe fn em_merge_sections_impl(
         sift_rs_f2a_em_out_init_budget(&raw mut eo, out, pool_limit, budget)?;
         let eo = &mut eo;
         let mut coal = sift_f2_cube::pcontrib_order::EmCopySpanCoalescer::new();
-        let read_dm_len =
-            |c: &EmSecCur, e: &SiftScopeEntityMonthEntryC| -> Result<u32, SiftError> {
-                let mut dm_bytes = 0u32;
-                if !em_dm_wire_len_inner(
-                    c.sec,
-                    c.hdr.cubes_off + e.cube_off + u64::from(e.cube_len),
-                    e.day_mask_len,
-                    &mut dm_bytes,
-                )? {
-                    return Err(crate::err_of(
-                        SiftStatus::ErrCorruptOtherData,
-                        "scope merge: invalid entity-month day mask length",
-                    ));
-                }
-                Ok(dm_bytes)
-            };
+        let read_dm_len = |c: &EmSecCur, e: &SiftScopeEntityMonthEntryC| -> Result<u32, SiftError> {
+            let mut dm_bytes = 0u32;
+            if !em_dm_wire_len_inner(
+                c.sec,
+                c.hdr.cubes_off + e.cube_off + u64::from(e.cube_len),
+                e.day_mask_len,
+                &mut dm_bytes,
+            )? {
+                return Err(crate::err_of(
+                    SiftStatus::ErrCorruptOtherData,
+                    "scope merge: invalid entity-month day mask length",
+                ));
+            }
+            Ok(dm_bytes)
+        };
         let read_cube_and_dm = |c: &EmSecCur,
                                 e: &SiftScopeEntityMonthEntryC,
                                 dst_cube: *mut SiftScopeCubeAccC,
@@ -224,8 +201,7 @@ unsafe fn em_merge_sections_impl(
                 u64::from(e.cube_len) + u64::from(dm_bytes),
             )?;
             let mut have = false;
-            let res =
-                sift_rs_f2a_scube_read_bytes(bytes, e.cube_len, dst_cube, true, true, &mut have);
+            let res = sift_rs_f2a_scube_read_bytes(bytes, e.cube_len, dst_cube, true, true, &mut have);
             if res.is_ok() && have && dm_bytes > 0 {
                 let _ = sift_em_dm_decode(
                     bytes.add(e.cube_len as usize),
@@ -255,30 +231,18 @@ unsafe fn em_merge_sections_impl(
                         cur_off,
                     );
                     if let Some(sp) = flush_prev {
-                        sift_f2a_scope_stream_range(
-                            eo.out,
-                            cur[sp.src_idx].sec,
-                            sp.src_off,
-                            sp.len,
-                        )?;
+                        sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
                     }
                     sift_rs_f2a_em_out_push(eo, &best, off, e0.cube_len, e0.day_mask_len)?;
                 } else {
                     if let Some(sp) = coal.flush() {
-                        sift_f2a_scope_stream_range(
-                            eo.out,
-                            cur[sp.src_idx].sec,
-                            sp.src_off,
-                            sp.len,
-                        )?;
+                        sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
                     }
                     let mut acc = SiftScopeCubeAccC::default();
                     let mut dm_acc: SiftEmDayMasksC = FromZeros::new_zeroed();
                     let mut have = read_cube_and_dm(&cur[s0], &e0, &raw mut acc, &mut dm_acc)?;
                     let merge_res = (|| -> Result<(), SiftError> {
-                        while !heap.is_empty()
-                            && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal
-                        {
+                        while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
                             let sr = heap[0];
                             let er = cur[sr].cur;
                             let mut cb = SiftScopeCubeAccC::default();
@@ -350,19 +314,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     budget: *mut SiftScopePoolBudgetC,
 ) -> Result<(), SiftError> {
     unsafe {
-        em_merge_sections_impl(
-            secs,
-            nsecs,
-            ptr::null(),
-            0,
-            ptr::null(),
-            0,
-            lo,
-            hi,
-            &mut *out,
-            pool_limit,
-            budget,
-        )
+        em_merge_sections_impl(secs, nsecs, ptr::null(), 0, ptr::null(), 0, lo, hi, &mut *out, pool_limit, budget)
     }
 }
 
@@ -408,16 +360,5 @@ pub unsafe fn sift_rs_f2a_em_merge_filtered(
     nextras: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_rs_f2a_em_merge_filtered_parts(
-            old_sec,
-            drop_ents,
-            ndrop,
-            ptr::null(),
-            0,
-            extras,
-            nextras,
-            out,
-        )
-    }
+    unsafe { sift_rs_f2a_em_merge_filtered_parts(old_sec, drop_ents, ndrop, ptr::null(), 0, extras, nextras, out) }
 }

@@ -182,11 +182,7 @@ pub unsafe extern "C" fn sift_embed_regexec(
 /// `re`, `string`, and `slength` must be valid non-null pointers.
 #[cfg(feature = "host-embed")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pg_regprefix(
-    re: *mut EmbedRegexT,
-    string: *mut *mut u32,
-    slength: *mut usize,
-) -> c_int {
+pub unsafe extern "C" fn pg_regprefix(re: *mut EmbedRegexT, string: *mut *mut u32, slength: *mut usize) -> c_int {
     ffi_catch_or!(RegexError::Assert.code(), {
         let Some(re) = (unsafe { opt_ref(re) }) else {
             return RegexError::InvArg.code();

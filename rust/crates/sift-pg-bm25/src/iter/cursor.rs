@@ -1,7 +1,7 @@
 use crate::SiftCur;
 use crate::eval_abi::{
-    CEvalNode, CIterCurs, CSegCurs, CSiftPlan, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_NOTHING, EN_OR,
-    eval_andnot_cursor, eval_cs_append, eval_op_cursor, eval_post_open_blob_or_seg,
+    CEvalNode, CIterCurs, CSegCurs, CSiftPlan, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_NOTHING, EN_OR, eval_andnot_cursor,
+    eval_cs_append, eval_op_cursor, eval_post_open_blob_or_seg,
 };
 use crate::host::{alloc_typed, check_stack_err, res_to_status};
 use crate::views::{Bm25PlanView, EvalNodeView};
@@ -22,10 +22,7 @@ unsafe fn leaf_cursor_rs(
     unsafe {
         let pv = Bm25PlanView::from_ref(p);
         let lv = pv.leaf_view(leaf_idx).unwrap_or_else(|| {
-            crate::views::EvalLeafView::from_ref(
-                &opt_slice(p.leaves, leaf_idx + 1)[leaf_idx],
-                pv.segs.len(),
-            )
+            crate::views::EvalLeafView::from_ref(&opt_slice(p.leaves, leaf_idx + 1)[leaf_idx], pv.segs.len())
         });
         let terms_slice = lv.seg_terms(s);
         let nt = terms_slice.len();
@@ -36,11 +33,7 @@ unsafe fn leaf_cursor_rs(
         let pc_sl = opt_slice_mut(pc, nt);
         let narrowed = !cs.is_null() && !(&*cs).leafor.is_null() && lv.raw.scoring && nt > 1;
         let seg = pv.segs[s];
-        for ((t, pc_slot), kid_slot) in terms_slice
-            .iter()
-            .zip(pc_sl.iter_mut())
-            .zip(kid_sl.iter_mut())
-        {
+        for ((t, pc_slot), kid_slot) in terms_slice.iter().zip(pc_sl.iter_mut()).zip(kid_sl.iter_mut()) {
             let pci = eval_post_open_blob_or_seg(seg, &raw const t.info, t.blob, cx);
             *pc_slot = pci;
             *kid_slot = crate::posting_api::sift_post_cursor(pci.cast());
@@ -205,14 +198,7 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
                 let kids = alloc_typed::<*mut SiftCur>(cx, 2, false, false)?;
                 let kids_sl = opt_slice_mut(kids, 2);
                 kids_sl[0] = root;
-                let sc = seg_cursor_rs(
-                    plan,
-                    s as usize,
-                    plan.score_root,
-                    &raw mut guard,
-                    ptr::null(),
-                    cx,
-                )?;
+                let sc = seg_cursor_rs(plan, s as usize, plan.score_root, &raw mut guard, ptr::null(), cx)?;
                 kids_sl[1] = sc;
                 cs_ref.ops = guard.ops;
                 cs_ref.posting = guard.posting;

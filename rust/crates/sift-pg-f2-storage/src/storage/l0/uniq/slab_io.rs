@@ -13,9 +13,9 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_l0::l0_wire::{
-    L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SHARD_DIR_MAGIC,
-    SIFT_L0_SHARD_DIR_SIZE, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC,
-    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, inspect_slab_page, l0_slab_sum_ok, slab_page_lsn,
+    L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SHARD_DIR_MAGIC, SIFT_L0_SHARD_DIR_SIZE,
+    SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED,
+    inspect_slab_page, l0_slab_sum_ok, slab_page_lsn,
 };
 use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_wire::page::{PageReader, SiftPageType};
@@ -48,10 +48,7 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
         let pay = pr.payload();
         let hdr = L0SlabPageHeader::decode(pay)?;
         if hdr.magic != SIFT_L0_SLAB_MAGIC || !l0_slab_sum_ok(page, want_dir) {
-            return Err(corrupt_err(format!(
-                "Block {tail}: the slab of partition {} is damaged.",
-                part_id as u32
-            )));
+            return Err(corrupt_err(format!("Block {tail}: the slab of partition {} is damaged.", part_id as u32)));
         }
         let stamp = CChainStamp {
             lsn: slab_page_lsn(page),
@@ -69,14 +66,8 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
                     part_id as u32
                 )));
             }
-            let d = ptr::read_unaligned(
-                page.as_ptr()
-                    .add(24 + SIFT_L0_SLAB_HDR_SIZE)
-                    .cast::<CL0ShardDirData>(),
-            );
-            if d.dir_magic != SIFT_L0_SHARD_DIR_MAGIC
-                || usize::from(d.nshards) > SIFT_L0_SHARD_ABS_MAX
-            {
+            let d = ptr::read_unaligned(page.as_ptr().add(24 + SIFT_L0_SLAB_HDR_SIZE).cast::<CL0ShardDirData>());
+            if d.dir_magic != SIFT_L0_SHARD_DIR_MAGIC || usize::from(d.nshards) > SIFT_L0_SHARD_ABS_MAX {
                 return Err(corrupt_err(format!(
                     "Block {tail}: the shard directory of partition {} names {} shards.",
                     part_id as u32, d.nshards
@@ -109,10 +100,7 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
         || prows > SIFT_L0_HEAPREF_CAP
         || !l0_slab_sum_ok(page, false)
     {
-        return Err(corrupt_err(format!(
-            "Block {blk}: the slab of partition {} is damaged.",
-            part_id as u32
-        )));
+        return Err(corrupt_err(format!("Block {blk}: the slab of partition {} is damaged.", part_id as u32)));
     }
     let pgen = pr.opaque().generation;
     unsafe {
@@ -159,11 +147,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         write_opt(matched_out, false);
         let (spec, snap) = sift_r3_uniq_rel_spec_snap_try(index, !rev)?;
         let mut rb_ptr = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
-            spec.cast(),
-            c"sift rowbuf".as_ptr(),
-            &mut rb_ptr
-        ))?;
+        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr))?;
         let _rb_guard = UniqRowBufGuard(rb_ptr);
         let mut from_row = 0u32;
         if rev {
@@ -190,12 +174,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                     tail_used = info.used;
                 }
                 let (mut start_b, mut off) = (0u16, SIFT_L0_SLAB_HDR_SIZE as u32);
-                if s_stamped
-                    && blk == s_blk
-                    && pgen == s_pgen
-                    && u32::from(nb) >= s_nrefs
-                    && info.used >= s_pused
-                {
+                if s_stamped && blk == s_blk && pgen == s_pgen && u32::from(nb) >= s_nrefs && info.used >= s_pused {
                     start_b = s_nrefs as u16;
                     off = s_pused;
                     matched = true;
@@ -203,23 +182,8 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                 let pay_ptr = page.as_ptr().add(24).cast();
                 for i in start_b..nb {
                     let mut bptr = ptr::null();
-                    sift_r3_l0_page_batch_at(
-                        index.cast(),
-                        blk,
-                        c_int::from(i),
-                        pay_ptr,
-                        info.used,
-                        off,
-                        &mut bptr,
-                    )?;
-                    sift_rs_l0_decode_batch_cols(
-                        index,
-                        rb_ptr.cast(),
-                        spec,
-                        bptr.cast::<u8>(),
-                        0,
-                        ptr::null(),
-                    )?;
+                    sift_r3_l0_page_batch_at(index.cast(), blk, c_int::from(i), pay_ptr, info.used, off, &mut bptr)?;
+                    sift_rs_l0_decode_batch_cols(index, rb_ptr.cast(), spec, bptr.cast::<u8>(), 0, ptr::null())?;
                     let bh = sift_pg_base::guard::opt_slice(bptr.cast::<u8>(), 8);
                     let bbytes = u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]);
                     off = off.saturating_add(bbytes);
@@ -258,8 +222,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         let rbn = (*rb_ptr).n.max(0) as u32;
         if rbn > from_row {
             let cnt = (rbn - from_row) as usize;
-            let tids_p = scope_alloc(cnt * core::mem::size_of::<CItemPointerData>(), false)?
-                .cast::<CItemPointerData>();
+            let tids_p = scope_alloc(cnt * core::mem::size_of::<CItemPointerData>(), false)?.cast::<CItemPointerData>();
             let src = opt_slice((*rb_ptr).tid.add(from_row as usize), cnt);
             let dst = opt_slice_mut(tids_p, cnt);
             for (d, &t) in dst.iter_mut().zip(src.iter()) {

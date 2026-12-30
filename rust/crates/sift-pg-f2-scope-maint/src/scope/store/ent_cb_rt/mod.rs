@@ -4,8 +4,8 @@ mod entity_strides;
 pub(crate) use self::entity_strides::*;
 pub(super) use super::absorb::{sift_f2s_absorbed_count, sift_f2s_view_counts_cells};
 pub(super) use super::ent_rt::{
-    DEC_BATCH, DEC_MEMBER_FIRST, DEC_REUSE_MEMBER, SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER,
-    SIFT_F2S_NEED_TIME, decode_sel, parts_pairs, sift_f2s_has_row, sift_f2s_owns,
+    DEC_BATCH, DEC_MEMBER_FIRST, DEC_REUSE_MEMBER, SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_F2S_NEED_TIME,
+    decode_sel, parts_pairs, sift_f2s_has_row, sift_f2s_owns,
 };
 pub(super) use super::members_scan_rt::{sift_f2s_member_cube, sift_f2s_members_cubes};
 pub(super) use super::ops_api::{sift_f2s_member_mask, sift_f2s_span_rows};
@@ -13,19 +13,16 @@ pub(super) use super::pg_leaf::sift_pg_mcxt_create;
 pub(super) use super::route_reader::sift_rs_f2b_i64_in_sorted;
 pub(super) use super::sibling_preagg_rt::sift_f2s_part_preagg;
 pub(super) use super::slot_abi::{
-    CScopeEntityFull, CScopeGranCube, CScopeGranHead, CScopeGranSourceFull, CScopeRowsFull,
-    CScopeZone, CSiftZone, CTimeStride, OFF_PARTS_ALL, OFF_PARTS_CUBE_LIVE, OFF_PARTS_DAYS,
-    OFF_PARTS_DCX, OFF_PARTS_DCX2, OFF_PARTS_DEAD_ROWS, OFF_PARTS_DEC_G, OFF_PARTS_DEC_ROWS,
-    OFF_PARTS_DEC_SLOT, OFF_PARTS_HAS_LAST_GIDX, OFF_PARTS_HAS_MEM_GIDX, OFF_PARTS_LAST_CX,
-    OFF_PARTS_LAST_GIDX, OFF_PARTS_LAST_ROWS, OFF_PARTS_LAST_VIEW, OFF_PARTS_MEM_CX,
-    OFF_PARTS_MEM_GIDX, OFF_PARTS_MEM_N, OFF_PARTS_MEM_NULLS, OFF_PARTS_MEM_VALS, OFF_PARTS_MONTHS,
-    OFF_PARTS_SCX, ensure_parts_cx, parts_field, reset_parts_gcx, scale_time_i64,
-    sift_pg_w5a_part_read_tstride, sift_pg_w5a_store_time_cols, sift_pg_w5a_tstride_build,
-    slot_part_open,
+    CScopeEntityFull, CScopeGranCube, CScopeGranHead, CScopeGranSourceFull, CScopeRowsFull, CScopeZone, CSiftZone,
+    CTimeStride, OFF_PARTS_ALL, OFF_PARTS_CUBE_LIVE, OFF_PARTS_DAYS, OFF_PARTS_DCX, OFF_PARTS_DCX2,
+    OFF_PARTS_DEAD_ROWS, OFF_PARTS_DEC_G, OFF_PARTS_DEC_ROWS, OFF_PARTS_DEC_SLOT, OFF_PARTS_HAS_LAST_GIDX,
+    OFF_PARTS_HAS_MEM_GIDX, OFF_PARTS_LAST_CX, OFF_PARTS_LAST_GIDX, OFF_PARTS_LAST_ROWS, OFF_PARTS_LAST_VIEW,
+    OFF_PARTS_MEM_CX, OFF_PARTS_MEM_GIDX, OFF_PARTS_MEM_N, OFF_PARTS_MEM_NULLS, OFF_PARTS_MEM_VALS, OFF_PARTS_MONTHS,
+    OFF_PARTS_SCX, ensure_parts_cx, parts_field, reset_parts_gcx, scale_time_i64, sift_pg_w5a_part_read_tstride,
+    sift_pg_w5a_store_time_cols, sift_pg_w5a_tstride_build, slot_part_open,
 };
 pub(super) use super::slot_meta_rt::{
-    sift_f2s_granule_excl, sift_f2s_granule_gone, sift_f2s_preagg_single_day, sift_f2s_slot_gdesc,
-    sift_f2s_slot_zone,
+    sift_f2s_granule_excl, sift_f2s_granule_gone, sift_f2s_preagg_single_day, sift_f2s_slot_gdesc, sift_f2s_slot_zone,
 };
 pub(super) use super::slot_rt::{sift_f2s_slot_of, sift_f2s_slot_of_gen};
 pub(super) use super::structs::{CScopeParts, CScopeSlot};
@@ -33,9 +30,7 @@ pub(super) use crate::c::sift_host_alloc;
 pub(super) use crate::f2::consts::SIFT_GRANULE_STRIDES;
 pub(super) use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeShapeC};
 pub(crate) use crate::f2::cube::api_io::sift_scube_init;
-pub(super) use crate::f2::cube::cube::{
-    sift_scube_clear, sift_scube_free, sift_smonth_clear, sift_smonth_init,
-};
+pub(super) use crate::f2::cube::cube::{sift_scube_clear, sift_scube_free, sift_smonth_clear, sift_smonth_init};
 pub(super) use crate::f2::cube::dayblock::{sift_sday_clear, sift_sday_init};
 pub(super) use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners, sift_rs_f2a_spm_owns_key,
@@ -49,8 +44,7 @@ pub(super) use crate::scope::store::dims::ent_slot::{
 };
 pub(super) use crate::scope::store::dims::slot_ent::{
     sift_rs_f2b_ent_owns_count_mem, sift_rs_f2b_ent_scan_ring, sift_rs_f2b_ent_scan_stride,
-    sift_rs_f2b_gather_dead_rows, sift_rs_f2b_scale_tstrides_inplace,
-    sift_rs_f2b_select_granule_cube_rows,
+    sift_rs_f2b_gather_dead_rows, sift_rs_f2b_scale_tstrides_inplace, sift_rs_f2b_select_granule_cube_rows,
 };
 pub(super) use crate::scope::store::over::rt::{sift_f2s_added_cube, sift_f2s_added_months};
 pub(super) use core::ffi::c_void;
@@ -68,9 +62,7 @@ unsafe fn sift_scube_add_rows(
     map: *const SiftScopeDictMap,
     cuts: *const [f64; 2],
 ) {
-    unsafe {
-        crate::f2::cube::api_io::sift_scube_add_rows(a, r.cast(), sel.cast(), n, map.cast(), cuts)
-    }
+    unsafe { crate::f2::cube::api_io::sift_scube_add_rows(a, r.cast(), sel.cast(), n, map.cast(), cuts) }
 }
 #[inline]
 pub(crate) unsafe fn sift_scube_add_row(
@@ -92,17 +84,7 @@ unsafe fn sift_smonth_add_rows(
     map: *const c_void,
     cuts: *const [f64; 2],
 ) {
-    unsafe {
-        crate::f2::cube::api_io::sift_smonth_add_rows(
-            t.cast(),
-            shape,
-            r.cast(),
-            sel.cast(),
-            n,
-            map.cast(),
-            cuts,
-        )
-    }
+    unsafe { crate::f2::cube::api_io::sift_smonth_add_rows(t.cast(), shape, r.cast(), sel.cast(), n, map.cast(), cuts) }
 }
 #[inline]
 unsafe fn sift_sday_add_rows(
@@ -114,17 +96,7 @@ unsafe fn sift_sday_add_rows(
     map: *const c_void,
     cuts: *const [f64; 2],
 ) {
-    unsafe {
-        crate::f2::cube::api_io::sift_sday_add_rows(
-            t.cast(),
-            shape,
-            r.cast(),
-            sel.cast(),
-            n,
-            map.cast(),
-            cuts,
-        )
-    }
+    unsafe { crate::f2::cube::api_io::sift_sday_add_rows(t.cast(), shape, r.cast(), sel.cast(), n, map.cast(), cuts) }
 }
 pub(super) unsafe fn with_reset_gcx<R>(p_ptr: *mut CScopeParts, f: impl FnOnce() -> R) -> R {
     unsafe {
@@ -202,10 +174,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
         let p_cx = sift_pg_mcxt_of(p_ptr);
         let _mcxt_old_cx = sift_pg_base::pg::PgMcxtGuard::switch(p_cx);
         #[cfg(feature = "testing")]
-        if !p.build.is_null()
-            && !p.pm.is_null()
-            && !super::slot_abi::sift_pg_w5a_scope_build_em_live(p.build)
-        {
+        if !p.build.is_null() && !p.pm.is_null() && !super::slot_abi::sift_pg_w5a_scope_build_em_live(p.build) {
             let mz = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
             if (mz.flags & SIFT_ZONE_NONE) == 0
                 && mz.nnull == 0
@@ -246,72 +215,26 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
             if !*has_last || *last_g != gidx || *last_v != p.view {
                 with_reset_child_cx(p_ptr, OFF_PARTS_LAST_CX, c"sift scope last granule", || {
                     *last_r = sift_pg_base::zero::FromZeros::new_zeroed();
-                    (*last_r).want_extra = if sc.nrings > 1 {
-                        ((1u32 << (sc.nrings - 1)) - 1) as u8
-                    } else {
-                        0
-                    };
+                    (*last_r).want_extra = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
                     (*last_r).want_filter = p.excl_leaf >= 0;
-                    decode_sel(
-                        p_ptr,
-                        s,
-                        g,
-                        ptr::null(),
-                        0,
-                        SIFT_F2S_NEED_ALL,
-                        DEC_BATCH | DEC_REUSE_MEMBER,
-                        last_r,
-                    );
+                    decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER, last_r);
                 });
                 *last_g = gidx;
                 *last_v = p.view;
                 *has_last = true;
             }
             let n = (*last_r).n;
-            sift_scube_add_rows(
-                all_p,
-                last_r,
-                ptr::null(),
-                n,
-                ptr::null(),
-                sc.bin_cut.as_ptr(),
-            );
+            sift_scube_add_rows(all_p, last_r, ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
             if sc.time_leaf >= 0 {
-                sift_smonth_add_rows(
-                    months_p,
-                    sc.shape,
-                    last_r,
-                    ptr::null(),
-                    n,
-                    ptr::null(),
-                    sc.bin_cut.as_ptr(),
-                );
-                sift_sday_add_rows(
-                    days_p,
-                    sc.shape,
-                    last_r,
-                    ptr::null(),
-                    n,
-                    ptr::null(),
-                    sc.bin_cut.as_ptr(),
-                );
+                sift_smonth_add_rows(months_p, sc.shape, last_r, ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
+                sift_sday_add_rows(days_p, sc.shape, last_r, ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
             }
         }
         drop(_mcxt_old_cx);
-        *c = CScopeGranCube {
-            all: all_p,
-            months: months_p,
-            days: days_p,
-            _pad: 0,
-        };
+        *c = CScopeGranCube { all: all_p, months: months_p, days: days_p, _pad: 0 };
     }
 }
-unsafe extern "C" fn src_rows(
-    arg: *mut c_void,
-    gidx: u32,
-    r: *mut CScopeRowsFull,
-    map: *mut *const c_void,
-) {
+unsafe extern "C" fn src_rows(arg: *mut c_void, gidx: u32, r: *mut CScopeRowsFull, map: *mut *const c_void) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let mut g = 0u32;
@@ -331,13 +254,7 @@ unsafe extern "C" fn src_rows(
         *map = ptr::null();
     }
 }
-unsafe extern "C" fn src_tail_ring(
-    arg: *mut c_void,
-    gidx: u32,
-    ring: u32,
-    max: u32,
-    out: *mut c_void,
-) -> u32 {
+unsafe extern "C" fn src_tail_ring(arg: *mut c_void, gidx: u32, ring: u32, max: u32, out: *mut c_void) -> u32 {
     sift_pg_base::ffi_catch_or!(0, {
         unsafe {
             let p_ptr = arg.cast::<CScopeParts>();
@@ -349,30 +266,15 @@ unsafe extern "C" fn src_tail_ring(
                 let has_last = *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_LAST_GIDX);
                 let last_g = *parts_field::<u32>(p_ptr, OFF_PARTS_LAST_GIDX);
                 let last_r = &*parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_LAST_ROWS);
-                if has_last
-                    && last_g == gidx
-                    && (ring == 0 || (last_r.want_extra & (1u8 << (ring - 1))) != 0)
-                {
+                if has_last && last_g == gidx && (ring == 0 || (last_r.want_extra & (1u8 << (ring - 1))) != 0) {
                     r = *last_r;
                 } else {
-                    decode_sel(
-                        p_ptr,
-                        s,
-                        g,
-                        ptr::null(),
-                        0,
-                        if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 },
-                        0,
-                        &mut r,
-                    );
+                    decode_sel(p_ptr, s, g, ptr::null(), 0, if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 }, 0, &mut r);
                 }
                 let (vals, nulls) = if ring == 0 {
                     (r.time, r.time_null)
                 } else {
-                    (
-                        r.extra[(ring - 1) as usize],
-                        r.extra_null[(ring - 1) as usize],
-                    )
+                    (r.extra[(ring - 1) as usize], r.extra_null[(ring - 1) as usize])
                 };
                 sift_rs_f2b_tail_ring_topk(
                     sift_pg_base::guard::opt_slice(vals, r.n as usize),
@@ -386,11 +288,7 @@ unsafe extern "C" fn src_tail_ring(
     })
 }
 pub(crate) use crate::f2::scope::store::build_rt::CEntHome;
-unsafe fn src_runs_inner(
-    arg: *mut c_void,
-    gidx: u32,
-    out: *mut CEntHome,
-) -> Result<u32, sift_host::SiftError> {
+unsafe fn src_runs_inner(arg: *mut c_void, gidx: u32, out: *mut CEntHome) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let p = &*p_ptr;
@@ -402,10 +300,7 @@ unsafe fn src_runs_inner(
         if (z.flags & SIFT_ZONE_NONE) == 0 && z.nnull == 0 && z.lo_bits == z.hi_bits {
             let (mut key, mut multi) = (0i64, false);
             sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key)?;
-            *out = CEntHome {
-                entity_id: z.lo_bits as i64,
-                home: key,
-            };
+            *out = CEntHome { entity_id: z.lo_bits as i64, home: key };
             return Ok(1);
         }
         let has_m = parts_field::<bool>(p_ptr, OFF_PARTS_HAS_MEM_GIDX);
@@ -442,10 +337,7 @@ unsafe fn src_runs_inner(
         for i in 0..n as usize {
             let (mut key, mut multi) = (0i64, false);
             sift_rs_f2a_spm_primary_key(pm, m_buf[i], &mut multi, &mut key)?;
-            out_s[i] = CEntHome {
-                entity_id: m_buf[i],
-                home: key,
-            };
+            out_s[i] = CEntHome { entity_id: m_buf[i], home: key };
         }
         Ok(n)
     }
@@ -486,12 +378,7 @@ unsafe extern "C" fn ent_live(arg: *mut c_void, gidx: u32, row: u32) -> bool {
 unsafe extern "C" fn ent_owns(arg: *mut c_void, member: i64, key: i64) -> bool {
     unsafe { sift_f2s_owns(arg.cast(), member, key) }
 }
-unsafe extern "C" fn ent_old_owns(
-    arg: *mut c_void,
-    member: i64,
-    key: i64,
-    owns: *mut bool,
-) -> bool {
+unsafe extern "C" fn ent_old_owns(arg: *mut c_void, member: i64, key: i64, owns: *mut bool) -> bool {
     unsafe {
         let p = &*arg.cast::<CScopeParts>();
         if p.npair_unknown > 0
@@ -503,9 +390,7 @@ unsafe extern "C" fn ent_old_owns(
             return false;
         }
         let mut res = false;
-        crate::pg_result(p.rel, || {
-            sift_rs_f2a_spm_owns_key(p.pm_object.cast(), member, key, &mut res)
-        });
+        crate::pg_result(p.rel, || sift_rs_f2a_spm_owns_key(p.pm_object.cast(), member, key, &mut res));
         *owns = res;
         true
     }
@@ -547,10 +432,7 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
                     }
                     let mut k = 0i64;
                     sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut k)?;
-                    if sift_rs_f2b_i64_in_sorted(
-                        sift_pg_base::guard::opt_slice(keys, nkeys as usize),
-                        k,
-                    ) {
+                    if sift_rs_f2b_i64_in_sorted(sift_pg_base::guard::opt_slice(keys, nkeys as usize), k) {
                         owners += 1;
                     }
                 }

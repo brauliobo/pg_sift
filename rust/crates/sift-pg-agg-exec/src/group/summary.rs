@@ -17,11 +17,7 @@ use sift_agg_group::filter::next_occupied_ctrl;
 #[inline]
 fn set_bytes(set: &CAggSet) -> u64 {
     let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
-    if !tlht.is_null() {
-        unsafe { sift_tlht_bytes(tlht) }
-    } else {
-        ht_bytes(&set.ht)
-    }
+    if !tlht.is_null() { unsafe { sift_tlht_bytes(tlht) } } else { ht_bytes(&set.ht) }
 }
 pub unsafe fn sift_agg_group_bytes(g_raw: *const CSiftAggGroup) -> u64 {
     unsafe {
@@ -40,10 +36,7 @@ pub unsafe fn sift_agg_group_budget(g_raw: *const CSiftAggGroup) -> u64 {
     let b = unsafe { (*g_raw.cast::<CSiftAggGroup>()).budget };
     if b == u64::MAX { 0 } else { b }
 }
-pub unsafe fn sift_agg_group_set_budget(
-    g_raw: *mut CSiftAggGroup,
-    exec_budget: *mut CSiftAggBudget,
-) {
+pub unsafe fn sift_agg_group_set_budget(g_raw: *mut CSiftAggGroup, exec_budget: *mut CSiftAggBudget) {
     unsafe {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         let cur = g.exec_budget;
@@ -57,11 +50,7 @@ pub unsafe fn sift_agg_group_set_budget(
     }
 }
 pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut CSiftAggGroup) -> *mut CSiftAggBudget {
-    if g_raw.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (*g_raw.cast::<CSiftAggGroup>()).exec_budget }
-    }
+    if g_raw.is_null() { ptr::null_mut() } else { unsafe { (*g_raw.cast::<CSiftAggGroup>()).exec_budget } }
 }
 pub unsafe fn group_note_peak(g_raw: *mut c_void) {
     unsafe {
@@ -97,11 +86,7 @@ pub unsafe fn group_dist_note_peak(g_raw: *mut c_void) {
         budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, cur);
     }
 }
-pub unsafe fn sift_agg_group_spill_stats(
-    g_raw: *const CSiftAggGroup,
-    puts: *mut u64,
-    bytes: *mut u64,
-) {
+pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut u64, bytes: *mut u64) {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
         let (mut p, mut b, nsets) = (g.dist_spill_puts, g.dist_spill_bytes, g.nsets as usize);

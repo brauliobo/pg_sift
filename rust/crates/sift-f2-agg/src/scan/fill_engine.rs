@@ -16,11 +16,7 @@ pub const AGG_DCAP_FILTER: u8 = 1 << 2;
 /// Maps a JSONB tag + null flag + base tag to its PostgreSQL `jsonb_typeof` name.
 #[inline]
 pub const fn json_type_name(isnull: bool, tag: u8, jbase: u8) -> Option<&'static [u8]> {
-    let ty = if isnull || tag == SIFT_COLTAG_NUMBER || tag == SIFT_COLTAG_BOOLEAN {
-        tag
-    } else {
-        jbase
-    };
+    let ty = if isnull || tag == SIFT_COLTAG_NUMBER || tag == SIFT_COLTAG_BOOLEAN { tag } else { jbase };
     match ty {
         1 => Some(b"string"),
         2 => Some(b"number"),
@@ -34,24 +30,13 @@ pub const fn json_type_name(isnull: bool, tag: u8, jbase: u8) -> Option<&'static
 
 /// Evaluates whether a column is gated exclusively behind FILTER clauses (`scan_fill.c:only_gated`).
 #[inline]
-pub const fn col_only_gated(
-    gates: u64,
-    fcol_used: bool,
-    ungated: bool,
-    jmember: i32,
-    json: bool,
-    jtype: bool,
-) -> bool {
+pub const fn col_only_gated(gates: u64, fcol_used: bool, ungated: bool, jmember: i32, json: bool, jtype: bool) -> bool {
     (gates != 0 || fcol_used) && !ungated && (jmember > 0 || (json && !jtype))
 }
 
 /// Evaluates whether a column is elided by batch-level zone proofs (`scan_int.h:sift_f2_agg_col_elided`).
 #[inline]
-pub const fn col_is_elided(
-    non_filter_use: bool,
-    fclause_reads: u64,
-    batch_filter_all_true: u64,
-) -> bool {
+pub const fn col_is_elided(non_filter_use: bool, fclause_reads: u64, batch_filter_all_true: u64) -> bool {
     !non_filter_use && fclause_reads != 0 && (fclause_reads & !batch_filter_all_true) == 0
 }
 
@@ -59,22 +44,14 @@ pub const fn col_is_elided(
 #[inline]
 pub const fn dict_batch_stat_flags(dict_caps: u8) -> (bool, bool, bool) {
     let share = dict_caps & (AGG_DCAP_GROUP | AGG_DCAP_DIST | AGG_DCAP_FILTER);
-    (
-        (dict_caps & AGG_DCAP_GROUP) != 0,
-        (dict_caps & AGG_DCAP_DIST) != 0,
-        (share & share.wrapping_sub(1)) != 0,
-    )
+    ((dict_caps & AGG_DCAP_GROUP) != 0, (dict_caps & AGG_DCAP_DIST) != 0, (share & share.wrapping_sub(1)) != 0)
 }
 
 /// Applies `mask` intersection onto a column's validity bitmap (`sift_f2_agg_fill_col` text path).
 pub fn intersect_valid_with_mask(valid: &mut [u64], mask: &[u64], valid_bits: bool) {
     let n = valid.len().min(mask.len());
     for w in 0..n {
-        valid[w] = if valid_bits {
-            valid[w] & mask[w]
-        } else {
-            mask[w]
-        };
+        valid[w] = if valid_bits { valid[w] & mask[w] } else { mask[w] };
     }
 }
 
@@ -122,10 +99,7 @@ pub fn aggregate_raise_masks(
     where_only: bool,
     rows_dst: &mut [u64],
     mut where_out: Option<&mut [u64]>,
-    mut col_info: impl FnMut(
-        usize,
-    )
-        -> Option<(bool, [u64; sift_vec::VEC_WORDS], [u64; sift_vec::VEC_WORDS])>,
+    mut col_info: impl FnMut(usize) -> Option<(bool, [u64; sift_vec::VEC_WORDS], [u64; sift_vec::VEC_WORDS])>,
 ) {
     let nwords = n.div_ceil(64).min(rows_dst.len()).min(sift_vec::VEC_WORDS);
     for k in 0..ncols {
@@ -183,9 +157,7 @@ pub fn find_first_raising_col(
 /// Maps `SiftAggClass` to `SiftVecType` (`sift_f2_agg_cols_setup`).
 #[inline]
 pub const fn agg_class_vec_type(cls: u32) -> u32 {
-    use sift_abi::agg::{
-        SAGG_C_DATUM, SAGG_C_F64, SAGG_C_TEXT, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW,
-    };
+    use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_F64, SAGG_C_TEXT, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
     match cls {
         SAGG_C_F64 => SVEC_F64,
         SAGG_C_TEXT => SVEC_STRVIEW,

@@ -5,8 +5,8 @@ pub use crate::storage::compact::runner::f2cv_vac_op::*;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::{
-    LWLock, MaintQueue, ParallelContext, SiftDerivedListBuildView, SiftDerivedListPart,
-    SiftPreaggCubeDesc, SiftPreaggPart,
+    LWLock, MaintQueue, ParallelContext, SiftDerivedListBuildView, SiftDerivedListPart, SiftPreaggCubeDesc,
+    SiftPreaggPart,
 };
 use sift_abi::{HostMemCtx, HostRel};
 #[cfg(feature = "testing")]
@@ -62,10 +62,7 @@ unsafe extern "C" {
         pwk: *mut c_int,
         mw: *mut c_int,
     );
-    pub fn sift_f2c_par_fileset_init(
-        fs: *mut sift_abi::PgSharedFileSet,
-        pcxt: *mut ParallelContext,
-    );
+    pub fn sift_f2c_par_fileset_init(fs: *mut sift_abi::PgSharedFileSet, pcxt: *mut ParallelContext);
     pub fn sift_f2c_par_finish_workers(pcxt: *mut ParallelContext, cx: *mut HostMemCtx) -> bool;
     pub fn sift_f2c_par_write_wide(
         fs: *mut sift_abi::PgSharedFileSet,
@@ -81,15 +78,8 @@ unsafe extern "C" {
         dst: *mut CExtent,
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
-    pub fn sift_f2c_par_dsm_fail(
-        tag: *const c_char,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    pub fn sift_f2v_par_leader_ptrs(
-        ldr: *mut sift_abi::HostParallelLeader,
-        sh: *mut *mut c_void,
-        pt: *mut *mut c_void,
-    );
+    pub fn sift_f2c_par_dsm_fail(tag: *const c_char, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    pub fn sift_f2v_par_leader_ptrs(ldr: *mut sift_abi::HostParallelLeader, sh: *mut *mut c_void, pt: *mut *mut c_void);
     pub fn sift_f2v_par_queue_init(q: *mut MaintQueue, is_index: bool, relid: u32, slice_kb: c_int);
     pub fn sift_f2v_par_drain_begin(
         rel: *mut HostRel,
@@ -172,10 +162,7 @@ pub unsafe fn sift_f2c_mem_budget(mem: *const sift_abi::HostMemTracker) -> usize
 pub use sift_pg_base::pg::server::lappend_int as sift_f2c_bridge_slot_push;
 #[inline]
 pub unsafe fn sift_f2c_rel_is_table(rel: *mut HostRel) -> bool {
-    unsafe {
-        sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.cast()))
-            != b'i'
-    }
+    unsafe { sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.cast())) != b'i' }
 }
 #[inline]
 pub unsafe fn sift_xform_pg_rel_id(rel: *mut HostRel) -> u32 {
@@ -189,18 +176,12 @@ pub unsafe fn sift_f2v_rel_indisvalid(rel: *mut HostRel) -> bool {
 #[inline]
 pub unsafe fn sift_f2v_drop_vm_note_eligible(rel: *mut HostRel) -> bool {
     let cls = unsafe { sift_pg_base::sys::pg_relation_class(rel.cast()) };
-    unsafe {
-        sift_pg_base::sys::pg_pg_class_hasindex(cls)
-            && sift_pg_base::sys::pg_pg_class_persistence(cls) != b't'
-    }
+    unsafe { sift_pg_base::sys::pg_pg_class_hasindex(cls) && sift_pg_base::sys::pg_pg_class_persistence(cls) != b't' }
 }
 #[inline]
 pub unsafe fn sift_f2v_keeps_dead(rel: *mut HostRel) -> bool {
     let cls = unsafe { sift_pg_base::sys::pg_relation_class(rel.cast()) };
-    unsafe {
-        sift_pg_base::sys::pg_pg_class_relkind(cls) != b'i'
-            && sift_pg_base::sys::pg_pg_class_hasindex(cls)
-    }
+    unsafe { sift_pg_base::sys::pg_pg_class_relkind(cls) != b'i' && sift_pg_base::sys::pg_pg_class_hasindex(cls) }
 }
 #[inline]
 pub unsafe fn sift_f2v_my_db_rel(rel: *mut HostRel, db_out: *mut u32, rel_out: *mut u32) {

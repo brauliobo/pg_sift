@@ -28,12 +28,7 @@ pub const fn refresh_trigger(current: u32, rebuild_reasons: u16) -> u32 {
 /// How many leading parts one parallel step takes: all of a full build, else up to the
 /// byte cap but at least one per participant.
 #[must_use]
-pub fn parallel_admission(
-    sizes: impl Iterator<Item = u64>,
-    full: bool,
-    cap: u64,
-    workers: i32,
-) -> i32 {
+pub fn parallel_admission(sizes: impl Iterator<Item = u64>, full: bool, cap: u64, workers: i32) -> i32 {
     let mut bytes = 0u64;
     let mut n = 0;
     for size in sizes {
@@ -144,22 +139,13 @@ pub const fn schedule_due(
     granule_links: bool,
     previous: &LedgerFacts,
 ) -> bool {
-    populate
-        && !current
-        && previous.records == 0
-        && granule_links
-        && (creating || previous.building())
+    populate && !current && previous.records == 0 && granule_links && (creating || previous.building())
 }
 
 /// Whether an index is owed a refresh before any look at its base; `None` when the base
 /// decides.
 #[must_use]
-pub const fn needs_refresh_by_state(
-    state: u8,
-    async_build: bool,
-    async_mode: bool,
-    check_mode: bool,
-) -> Option<bool> {
+pub const fn needs_refresh_by_state(state: u8, async_build: bool, async_mode: bool, check_mode: bool) -> Option<bool> {
     if state == 0 || state == SiftDerivedState::Building as u8 {
         Some(async_build || async_mode)
     } else if check_mode && !async_mode {
@@ -188,8 +174,7 @@ pub const fn publish_needed(d: PublishDiff, previous: &LedgerFacts) -> bool {
     !d.records_same
         || d.cert_changed
         || d.totals_changed
-        || (d.synced_changed
-            && (d.full_rebuild || !previous.ready() || previous.synced_version == 0))
+        || (d.synced_changed && (d.full_rebuild || !previous.ready() || previous.synced_version == 0))
 }
 
 /// What the index looked like before a maintenance refresh.
@@ -209,33 +194,20 @@ pub const fn reclaim_owed(pre: Reclaim, changed: bool, preagg: bool) -> bool {
 /// Generations at or above the returned floor are not moved by the first pass.
 #[must_use]
 pub const fn reclaim_floor(pre: Reclaim, changed: bool, pass_floor: u64) -> u64 {
-    if changed && !pre.bloated {
-        pass_floor
-    } else {
-        0
-    }
+    if changed && !pre.bloated { pass_floor } else { 0 }
 }
 
 pub const TRIG_MANUAL: u32 = 5;
 
 /// Checks whether a derived refresh should invoke `ops->finish` (`build_parts` in `refresh.c`).
 #[must_use]
-pub const fn should_run_ops_finish(
-    has_finish: bool,
-    more: bool,
-    building: bool,
-    is_global_preagg: bool,
-) -> bool {
+pub const fn should_run_ops_finish(has_finish: bool, more: bool, building: bool, is_global_preagg: bool) -> bool {
     has_finish && (!more || !building || !is_global_preagg)
 }
 
 /// Checks whether `build_parts` can certify lookup stamps on the built ledger.
 #[must_use]
-pub const fn should_certify_lookup(
-    has_lookup_view: bool,
-    more: bool,
-    prev_certified: bool,
-) -> bool {
+pub const fn should_certify_lookup(has_lookup_view: bool, more: bool, prev_certified: bool) -> bool {
     has_lookup_view && (!more || prev_certified)
 }
 
@@ -290,12 +262,7 @@ pub const fn eval_payload_unchanged(
     prev_bytes: u64,
     next_bytes: u64,
 ) -> bool {
-    changed
-        && written_bytes == 0
-        && rebuilt_batches == 0
-        && prev_n > 0
-        && next_n == prev_n
-        && next_bytes == prev_bytes
+    changed && written_bytes == 0 && rebuilt_batches == 0 && prev_n > 0 && next_n == prev_n && next_bytes == prev_bytes
 }
 
 /// Resolves the trigger recorded in maintenance observability (`sift_derived_refresh`).
@@ -340,13 +307,8 @@ pub const fn eval_step_post_refresh(
         && !pre.bloated
         && !pre.quarantined_bloat
         && blocks_not_grown;
-    let check_fresh_tail =
-        !carry_tail && has_res && changed && step_done && pre.clean && !pre.bloated;
-    StepPostRefresh {
-        carry_tail,
-        check_fresh_tail,
-        pass_gen_floor_needed,
-    }
+    let check_fresh_tail = !carry_tail && has_res && changed && step_done && pre.clean && !pre.bloated;
+    StepPostRefresh { carry_tail, check_fresh_tail, pass_gen_floor_needed }
 }
 
 /// Decides whether `derived_step` should retry tail reclaim with `skip = 0`.
@@ -360,12 +322,7 @@ pub const fn should_retry_reclaim_unfiltered(
     blocks_before: u32,
     reclaim_due: bool,
 ) -> bool {
-    step_done
-        && skip != 0
-        && quarantined_bloat
-        && !step_spent
-        && blocks_after >= blocks_before
-        && reclaim_due
+    step_done && skip != 0 && quarantined_bloat && !step_spent && blocks_after >= blocks_before && reclaim_due
 }
 
 /// Decides whether `derived_step` should call `sift_col_meta_note_ok`.

@@ -5,8 +5,8 @@ use core::ffi::CStr;
 use sift_host::SiftError;
 
 use crate::bitmap::{
-    ContainerType, SiftTid, check_blob, chunk_check, chunk_encode, decode_array_entry,
-    decode_keylist, pages_count, stn, w_for,
+    ContainerType, SiftTid, check_blob, chunk_check, chunk_encode, decode_array_entry, decode_keylist, pages_count,
+    stn, w_for,
 };
 
 /// Maps a `chunk_check` / `check_blob` / `decode_keylist` error message to a static C string.
@@ -22,25 +22,17 @@ pub(crate) fn bitmap_err_cstr(err: &SiftError) -> &'static CStr {
         "shorter than its page mask" => c"shorter than its page mask",
         "shorter than the offsets of its pages" => c"shorter than the offsets of its pages",
         "shorter than its entries" => c"shorter than its entries",
-        "an entry is outside the pages or the offset width" => {
-            c"an entry is outside the pages or the offset width"
-        }
+        "an entry is outside the pages or the offset width" => c"an entry is outside the pages or the offset width",
         "entries are not ascending" => c"entries are not ascending",
         "blob header is invalid" | "LIST blob header is invalid" => c"blob header is invalid",
         "LIST offset bits out of range" => c"LIST offset bits out of range",
-        "LIST header overruns the blob" | "LIST count exceeds u32" => {
-            c"LIST header overruns the blob"
-        }
+        "LIST header overruns the blob" | "LIST count exceeds u32" => c"LIST header overruns the blob",
         "LIST block header overruns the blob" => c"LIST block header overruns the blob",
         "LIST block range is out of bounds" => c"LIST block range is out of bounds",
         "LIST block header is out of bounds" => c"LIST block header is out of bounds",
         "LIST block overruns the blob" => c"LIST block overruns the blob",
-        "LIST block high bits do not count its postings" => {
-            c"LIST block high bits do not count its postings"
-        }
-        "LIST block postings are not strictly increasing" => {
-            c"LIST block postings are not strictly increasing"
-        }
+        "LIST block high bits do not count its postings" => c"LIST block high bits do not count its postings",
+        "LIST block postings are not strictly increasing" => c"LIST block postings are not strictly increasing",
         "LIST tf stream overruns the blob" => c"LIST tf stream overruns the blob",
         "GROUPED header overruns the blob" => c"GROUPED header overruns the blob",
         "GROUPED group count is out of range" => c"GROUPED group count is out of range",
@@ -53,18 +45,10 @@ pub(crate) fn bitmap_err_cstr(err: &SiftError) -> &'static CStr {
         "GROUPED group width is invalid" => c"GROUPED group width is invalid",
         "GROUPED group extents are out of order" => c"GROUPED group extents are out of order",
         "GROUPED array group has the wrong size" => c"GROUPED array group has the wrong size",
-        "GROUPED array entry lies outside its page bitmap" => {
-            c"GROUPED array entry lies outside its page bitmap"
-        }
-        "GROUPED array entries are not strictly increasing" => {
-            c"GROUPED array entries are not strictly increasing"
-        }
-        "GROUPED bitmap group is shorter than its page mask" => {
-            c"GROUPED bitmap group is shorter than its page mask"
-        }
-        "GROUPED bitmap group does not match its page mask" => {
-            c"GROUPED bitmap group does not match its page mask"
-        }
+        "GROUPED array entry lies outside its page bitmap" => c"GROUPED array entry lies outside its page bitmap",
+        "GROUPED array entries are not strictly increasing" => c"GROUPED array entries are not strictly increasing",
+        "GROUPED bitmap group is shorter than its page mask" => c"GROUPED bitmap group is shorter than its page mask",
+        "GROUPED bitmap group does not match its page mask" => c"GROUPED bitmap group does not match its page mask",
         "GROUPED bitmap group has an empty page" => c"GROUPED bitmap group has an empty page",
         "GROUPED bitmap group does not hold its posting count" => {
             c"GROUPED bitmap group does not hold its posting count"
@@ -73,9 +57,7 @@ pub(crate) fn bitmap_err_cstr(err: &SiftError) -> &'static CStr {
         "GROUPED packed group does not end a page with its last posting" => {
             c"GROUPED packed group does not end a page with its last posting"
         }
-        "GROUPED packed group does not match its page mask" => {
-            c"GROUPED packed group does not match its page mask"
-        }
+        "GROUPED packed group does not match its page mask" => c"GROUPED packed group does not match its page mask",
         "GROUPED packed offsets are outside their page bitmap or not ascending" => {
             c"GROUPED packed offsets are outside their page bitmap or not ascending"
         }
@@ -121,11 +103,7 @@ pub fn chunk_encode_with_scan(
     let es = if w <= 32 { 2usize } else { 4usize };
     let is_arr = matches!(ctype, ContainerType::Array)
         || (matches!(ctype, ContainerType::Auto) && (count as usize) * es < 32 + np * w);
-    if is_arr {
-        4 + (count as usize) * es
-    } else {
-        36 + np * w
-    }
+    if is_arr { 4 + (count as usize) * es } else { 36 + np * w }
 }
 
 /// Decodes an array chunk's payload (`entries` after the 4-byte header) into `pages` and `buf`.

@@ -196,15 +196,7 @@ fn above_join_empty<H: JoinHost>(
         | (if keeps_td { 1 << 8 } else { 0 })
         | (if keeps_other { 1 << 9 } else { 0 })
         | (if td_outer { 1 << 10 } else { 0 });
-    let r = h.ext(
-        TD_EXT_ABOVE_EMPTY,
-        root,
-        sh,
-        fl,
-        &[jp, other, co_bms],
-        &[jd_idx],
-        &mut [],
-    )?;
+    let r = h.ext(TD_EXT_ABOVE_EMPTY, root, sh, fl, &[jp, other, co_bms], &[jd_idx], &mut [])?;
     Ok((r[0] as u32, r[1] != 0))
 }
 
@@ -221,11 +213,7 @@ fn walk_td_path<H: JoinHost>(
         return Ok(w);
     }
     let pi = h.path_info(p)?;
-    let inp = if pi.tag == PTAG_MEMOIZE {
-        pi.subpath_or_list
-    } else {
-        h.path_whole_input(p)?
-    };
+    let inp = if pi.tag == PTAG_MEMOIZE { pi.subpath_or_list } else { h.path_whole_input(p)? };
     if inp != 0 {
         return walk_td_path(h, root, inp, sh, ri, sc);
     }
@@ -297,19 +285,9 @@ fn walk_td_path<H: JoinHost>(
         let ir = h.path_rels(inner)?;
         if !w.found {
             w.found = rinfo_list_member(h, jri, ri)?;
-            let has_resid = join_non_elem_resid(
-                h,
-                jri,
-                sc,
-                if w.found {
-                    None
-                } else {
-                    Some(&mut w.resid_below)
-                },
-            )?;
+            let has_resid = join_non_elem_resid(h, jri, sc, if w.found { None } else { Some(&mut w.resid_below) })?;
             if w.found {
-                if (sc.elem_relid != 0
-                    && (or.overlaps(&sc.elem_rels) || ir.overlaps(&sc.elem_rels)))
+                if (sc.elem_relid != 0 && (or.overlaps(&sc.elem_rels) || ir.overlaps(&sc.elem_rels)))
                     || has_resid
                     || matches!(jt, PG_JOIN_ANTI | PG_JOIN_RIGHT_ANTI | PG_JOIN_RIGHT)
                 {
@@ -323,10 +301,7 @@ fn walk_td_path<H: JoinHost>(
             if wi.found
                 && !wi.ppi_outer.is_empty()
                 && pi.tag == PTAG_NEST
-                && !matches!(
-                    jt,
-                    PG_JOIN_ANTI | PG_JOIN_RIGHT_ANTI | PG_JOIN_RIGHT | PG_JOIN_FULL
-                )
+                && !matches!(jt, PG_JOIN_ANTI | PG_JOIN_RIGHT_ANTI | PG_JOIN_RIGHT | PG_JOIN_FULL)
                 && wi.ppi_outer.overlaps(&or)
             {
                 let has_resid = join_non_elem_resid(h, jri, sc, None)?;
@@ -378,13 +353,7 @@ fn walk_td_path<H: JoinHost>(
     Ok(w)
 }
 
-fn dim_depends_on<H: JoinHost>(
-    h: &H,
-    root: u64,
-    sh: u64,
-    d: usize,
-    rels: &RelSet,
-) -> Result<bool, H::Error> {
+fn dim_depends_on<H: JoinHost>(h: &H, root: u64, sh: u64, d: usize, rels: &RelSet) -> Result<bool, H::Error> {
     let jd = h.shape_dim(sh, d)?;
     for k in 0..jd.nkeys {
         let probe = h.shape_dim_key(sh, d, k)?.probe;
@@ -431,11 +400,7 @@ fn td_paths<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64) -> Result<Vec<u
 fn build_shape_cache<H: JoinHost>(h: &H, root: u64, sh: u64) -> Result<TdShapeCache, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let fact_rels = RelSet::singleton(hdr.fact_relid);
-    let elem_rels = if hdr.elem_relid != 0 {
-        RelSet::singleton(hdr.elem_relid)
-    } else {
-        RelSet::empty()
-    };
+    let elem_rels = if hdr.elem_relid != 0 { RelSet::singleton(hdr.elem_relid) } else { RelSet::empty() };
     let oj_bms = h.pg_op(AggJoinOp::RootInfo, root, 2, 0)?[0];
     let outer_join_rels = h.bms_read(oj_bms)?;
     let mut non_elem_resid = Vec::new();
@@ -530,8 +495,7 @@ fn preserved_exists_order<H: JoinHost>(
     if can_pick_cheapest {
         for path in h.list_ptrs(upper_pl)? {
             if !h.path_has_custom(path, false)?
-                && (cheapest == 0
-                    || (h.pg_op(AggJoinOp::ComparePathCosts, path, cheapest, 0)?[0] as i64) < 0)
+                && (cheapest == 0 || (h.pg_op(AggJoinOp::ComparePathCosts, path, cheapest, 0)?[0] as i64) < 0)
             {
                 cheapest = path;
             }
@@ -541,8 +505,7 @@ fn preserved_exists_order<H: JoinHost>(
     let mut skip_empty = false;
     let mut skip_nulls = false;
     for path in paths {
-        if cheapest != 0 && (h.pg_op(AggJoinOp::ComparePathCosts, path, cheapest, 0)?[0] as i64) > 0
-        {
+        if cheapest != 0 && (h.pg_op(AggJoinOp::ComparePathCosts, path, cheapest, 0)?[0] as i64) > 0 {
             continue;
         }
         let w = walk_td_path(h, root, path, sh, hdr.sub_qual, sc)?;
@@ -564,46 +527,23 @@ fn preserved_exists_order<H: JoinHost>(
         skip_nulls = nulls;
     }
     let td_empty_none = if skip_empty { 1u32 << ci_u } else { 0 };
-    let td_empty_any_row = if skip_empty && !skip_nulls {
-        td_empty_none
-    } else {
-        0
-    };
-    let _ = h.ext_u64(
-        TD_EXT_COMMIT,
-        sh,
-        0,
-        0,
-        &[td_empty_none as u64, td_empty_any_row as u64],
-    )?;
+    let td_empty_any_row = if skip_empty && !skip_nulls { td_empty_none } else { 0 };
+    let _ = h.ext_u64(TD_EXT_COMMIT, sh, 0, 0, &[td_empty_none as u64, td_empty_any_row as u64])?;
     Ok(seen)
 }
 
-pub fn preserved_exists_reads<H: JoinHost>(
-    h: &H,
-    plan: u64,
-    sh: u64,
-    fact_raises: bool,
-) -> Result<bool, H::Error> {
+pub fn preserved_exists_reads<H: JoinHost>(h: &H, plan: u64, sh: u64, fact_raises: bool) -> Result<bool, H::Error> {
     let r = h.ext0(TD_EXT_PRESERVED_READS, plan, sh, 0)?;
     let td_empty_none = r[0] as u32;
     let td_empty_any_row = r[1] as u32;
-    let empty_reads = if td_empty_none != 0 {
-        EMPTY_NONE
-    } else {
-        EMPTY_ALL
-    };
+    let empty_reads = if td_empty_none != 0 { EMPTY_NONE } else { EMPTY_ALL };
     let dim_null_skips_fact = td_empty_none & !td_empty_any_row;
     let _ = h.ext_u64(
         TD_EXT_PRESERVED_READS,
         plan,
         sh,
         1,
-        &[
-            empty_reads as u64,
-            td_empty_none as u64,
-            dim_null_skips_fact as u64,
-        ],
+        &[empty_reads as u64, td_empty_none as u64, dim_null_skips_fact as u64],
     )?;
     Ok(fact_raises)
 }
@@ -623,13 +563,7 @@ struct TdSched {
     stage: i32,
 }
 
-pub fn prep_test_dim<H: JoinHost>(
-    h: &H,
-    root: u64,
-    upper: u64,
-    out: u64,
-    sh: u64,
-) -> Result<(bool, bool), H::Error> {
+pub fn prep_test_dim<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64, sh: u64) -> Result<(bool, bool), H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let _ = h.ext_u64(TD_EXT_COMMIT, sh, 0, 1, &[hdr.nmain as u64])?;
     let sc = build_shape_cache(h, root, sh)?;
@@ -667,18 +601,13 @@ pub fn prep_test_dim<H: JoinHost>(
         return Ok((false, false));
     }
 
-    let dims_meta: Vec<_> = (0..hdr.nmain)
-        .map(|d| Ok(h.shape_dim(sh, d)?))
-        .collect::<Result<_, _>>()?;
+    let dims_meta: Vec<_> = (0..hdr.nmain).map(|d| Ok(h.shape_dim(sh, d)?)).collect::<Result<_, _>>()?;
 
     let mut scheds: Vec<TdSched> = Vec::with_capacity(raising_tds.len());
     let mut any_post_drop = false;
 
     for (td, ri, td_resid, td_elem_quals) in raising_tds {
-        let mut ts = TdSched {
-            td,
-            ..Default::default()
-        };
+        let mut ts = TdSched { td, ..Default::default() };
         let mut first_empty_none = RelSet::empty();
         let mut first_empty_any_row = RelSet::empty();
         let mut post_rels = RelSet::empty();
@@ -698,9 +627,7 @@ pub fn prep_test_dim<H: JoinHost>(
                 first_empty_none = w.empty_none_rels.clone();
                 first_empty_any_row = w.empty_any_row_rels.clone();
                 first_walk = false;
-            } else if w.empty_none_rels != first_empty_none
-                || w.empty_any_row_rels != first_empty_any_row
-            {
+            } else if w.empty_none_rels != first_empty_none || w.empty_any_row_rels != first_empty_any_row {
                 empty_disagree = true;
             }
             multi_empty_none |= w.multi_empty_none;
@@ -792,10 +719,7 @@ pub fn prep_test_dim<H: JoinHost>(
             if a == b {
                 continue;
             }
-            if dim_depends_on(h, root, sh, b, &sc.main_dim_rels[a])?
-                || star_preserves_dim(dm_b.mode)
-                || dm_b.closing
-            {
+            if dim_depends_on(h, root, sh, b, &sc.main_dim_rels[a])? || star_preserves_dim(dm_b.mode) || dm_b.closing {
                 *after_a |= 1u32 << b;
             }
         }
@@ -803,23 +727,12 @@ pub fn prep_test_dim<H: JoinHost>(
 
     // Pack schedule inputs and invoke existing Rust scheduler via TD_EXT_SCHEDULE
     let nt = scheds.len();
-    let mut in_u64: Vec<_> = (&after[..hdr.nmain])
-        .into_iter()
-        .map(|&am| am as u64)
-        .collect();
+    let mut in_u64: Vec<_> = (&after[..hdr.nmain]).into_iter().map(|&am| am as u64).collect();
     for ts in &scheds {
         in_u64.push((ts.pre_mask as u64) | (if ts.has_post_drop { 1u64 << 32 } else { 0 }));
     }
     let mut io_buf = vec![0u8; (MAX_STAR_DIMS + MAX_XTESTS) * 4];
-    let sr = h.ext(
-        TD_EXT_SCHEDULE,
-        hdr.nmain as u64,
-        nt as u64,
-        0,
-        &in_u64,
-        &[],
-        &mut io_buf,
-    )?;
+    let sr = h.ext(TD_EXT_SCHEDULE, hdr.nmain as u64, nt as u64, 0, &in_u64, &[], &mut io_buf)?;
     if sr[0] == 0 {
         let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
         return Ok((false, false));
@@ -864,10 +777,7 @@ pub fn prep_test_dim<H: JoinHost>(
     for (p, &d) in order.iter().enumerate().take(hdr.nmain) {
         order_i32.push(d as i32);
         for ts in &scheds {
-            if ts.has_post_drop
-                && (p as i32) >= ts.stage
-                && sc.main_dim_rels[d].overlaps(&ts.empty_none)
-            {
+            if ts.has_post_drop && (p as i32) >= ts.stage && sc.main_dim_rels[d].overlaps(&ts.empty_none) {
                 td_empty_none |= 1u32 << p;
                 if sc.main_dim_rels[d].overlaps(&ts.empty_any_row) {
                     td_empty_any_row |= 1u32 << p;
@@ -880,11 +790,7 @@ pub fn prep_test_dim<H: JoinHost>(
         sh,
         0,
         3,
-        &[
-            min_stage as u64,
-            td_empty_none as u64,
-            td_empty_any_row as u64,
-        ],
+        &[min_stage as u64, td_empty_none as u64, td_empty_any_row as u64],
         &order_i32,
         &mut [],
     )?;

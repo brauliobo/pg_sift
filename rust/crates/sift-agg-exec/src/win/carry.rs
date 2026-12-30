@@ -5,9 +5,7 @@
 
 use core::mem::size_of;
 use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_I64};
-use sift_abi::pg::{
-    DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, PG_MAX_ALLOC_SIZE, TIMESTAMPOID, TIMESTAMPTZOID,
-};
+use sift_abi::pg::{DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, PG_MAX_ALLOC_SIZE, TIMESTAMPOID, TIMESTAMPTZOID};
 
 const CARRY_FIRST_SLOTS: usize = 4096;
 
@@ -136,8 +134,7 @@ impl WinCarryTable {
         let old_slots = self.slots;
         let old_tag = core::mem::replace(&mut self.tag, vec![0; old_slots << 1]);
         let old_used = core::mem::replace(&mut self.used, vec![0; old_slots << 1]);
-        let old_nulls =
-            core::mem::replace(&mut self.nulls, vec![false; (old_slots << 1) * self.nvars]);
+        let old_nulls = core::mem::replace(&mut self.nulls, vec![false; (old_slots << 1) * self.nvars]);
         let old_val = core::mem::replace(&mut self.val, vec![0; (old_slots << 1) * self.nvars]);
         self.slots = old_slots << 1;
         self.live = 0;
@@ -145,11 +142,7 @@ impl WinCarryTable {
         for i in 0..old_slots {
             if old_used[i] != 0 {
                 let base = i * nvars;
-                self.insert_slot(
-                    old_tag[i],
-                    &old_val[base..base + nvars],
-                    &old_nulls[base..base + nvars],
-                );
+                self.insert_slot(old_tag[i], &old_val[base..base + nvars], &old_nulls[base..base + nvars]);
             }
         }
     }
@@ -216,22 +209,11 @@ pub fn win_dict_insert_slot(ht: &mut [u32], h: u64, code: u32) {
 #[inline]
 #[must_use]
 pub const fn pg_varlena_header(hdr4: [u8; 4]) -> (usize, usize) {
-    if (hdr4[0] & 1) != 0 {
-        (1, (hdr4[0] >> 1) as usize)
-    } else {
-        (4, (u32::from_ne_bytes(hdr4) >> 2) as usize)
-    }
+    if (hdr4[0] & 1) != 0 { (1, (hdr4[0] >> 1) as usize) } else { (4, (u32::from_ne_bytes(hdr4) >> 2) as usize) }
 }
 
 /// Probes `ht` for `(h, len)` with custom equality predicate `val_eq(code)`.
-pub fn win_dict_probe<F>(
-    ht: &[u32],
-    hashes: &[u64],
-    lens: &[u32],
-    h: u64,
-    len: u32,
-    mut val_eq: F,
-) -> Option<u32>
+pub fn win_dict_probe<F>(ht: &[u32], hashes: &[u64], lens: &[u32], h: u64, len: u32, mut val_eq: F) -> Option<u32>
 where
     F: FnMut(usize) -> bool,
 {

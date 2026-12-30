@@ -47,12 +47,7 @@ pub fn type_operators(a: u64, value0: u64) -> Result<(u64, u64, u64, u64), SiftE
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     host_op!(ap, scope_catalog, u = [1, a, value0], i = [8])?;
-    Ok((
-        ap.action,
-        ap.lookup,
-        (ap.object) as usize as u64,
-        (ap.descriptor) as usize as u64,
-    ))
+    Ok((ap.action, ap.lookup, (ap.object) as usize as u64, (ap.descriptor) as usize as u64))
 }
 pub fn foreign_keys(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let out = cat_ops::foreign_keys(a)?;
@@ -68,10 +63,7 @@ pub fn foreign_key_enforced(a: u64) -> Result<u64, SiftError> {
     host_op!(ap, scope_catalog, u = [1, a], i = [5])?;
     Ok(ap.action)
 }
-pub fn pack_scope_joins(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<(u64, u64), SiftError> {
+pub fn pack_scope_joins(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut args = [core::ptr::null_mut(); 9];
     args[..1].copy_from_slice(&[value0.cast()]);
     let out = cat_ops::scope_pack_sjs(a, &args)?;
@@ -93,13 +85,7 @@ pub fn case_count_predicate(
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
 
-    host_op!(
-        ap,
-        unnest_plan,
-        u = [11],
-        i = [0, i64::from(value0 != 0)],
-        p = [a]
-    )?;
+    host_op!(ap, unnest_plan, u = [11], i = [0, i64::from(value0 != 0)], p = [a])?;
     Ok((ap.root.cast(), ap.relation.cast()))
 }
 pub fn attribute_type(a: u64, value0: u64) -> Result<[u64; 4], SiftError> {
@@ -130,12 +116,7 @@ pub fn array_info(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
         out = [u64::from(ndim <= 1), 0, 0, 0];
     } else {
         let da = pg::array_values(arr, 25, -1, 0, i64::from(b'i'))?;
-        out = [
-            1,
-            da.count as u64,
-            (da.values) as usize as u64,
-            (da.nulls) as usize as u64,
-        ];
+        out = [1, da.count as u64, (da.values) as usize as u64, (da.nulls) as usize as u64];
     }
     Ok((out[0], out[1], out[2], out[3]))
 }
@@ -162,30 +143,16 @@ pub fn widen(a: u64) -> Result<u64, SiftError> {
     let ap = pg::widen(a)?;
     Ok(ap.to_bits())
 }
-pub fn compare_values(
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: u64,
-) -> Result<u64, SiftError> {
+pub fn compare_values(value0: u64, value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     let args = [value0, value1, value2, value3, 0, 0, 0, 0, 0];
     ap.action = 3;
     ap.kind = 8;
-    host_op!(
-        ap,
-        scope_catalog,
-        u[1] = [0],
-        p[2] = [args.as_ptr() as *mut sift_abi::PgNode]
-    )?;
+    host_op!(ap, scope_catalog, u[1] = [0], p[2] = [args.as_ptr() as *mut sift_abi::PgNode])?;
     Ok(ap.action)
 }
-pub fn estimate_groups(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-) -> Result<u64, SiftError> {
+pub fn estimate_groups(a: *mut sift_abi::PgNode, value0: u64, value1: u64) -> Result<u64, SiftError> {
     let ap = pg::estimate_groups(a, u2p(value0), f64::from_bits(value1))?;
     Ok(ap.to_bits())
 }
@@ -199,10 +166,7 @@ pub fn check_constraints(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNo
     host_op!(ap, scope_catalog, u = [1], i = [0], p = [a])?;
     Ok(ap.object.cast())
 }
-pub fn set_query_jointree_fields(
-    a: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn set_query_jointree_fields(a: *mut sift_abi::PgNode, value1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let jt = field_pointer(a, FD_QUERY_JOINTREE);
     fd_set_ptr(jt, FD_FROMEXPR_QUALS, value1);
     Ok(())
@@ -215,12 +179,7 @@ pub fn lookup_index(a: u64) -> Result<(u64, u64), SiftError> {
         let fl = ap.flags;
         out[1] = ap.first as u64;
         out[0] = u64::from(
-            (fl & 4) != 0
-                && (fl & 8) != 0
-                && (fl & 1) != 0
-                && (fl & 2) != 0
-                && ap.keys == 1
-                && (fl & 16) != 0,
+            (fl & 4) != 0 && (fl & 8) != 0 && (fl & 1) != 0 && (fl & 2) != 0 && ap.keys == 1 && (fl & 16) != 0,
         );
     }
     Ok((out[0], out[1]))
@@ -237,21 +196,13 @@ pub fn integer_key(a: u64, value0: u64) -> Result<u64, SiftError> {
     let args = [value0, 0, 0, 0, 0, 0, 0, 0, 0];
     ap.action = 3;
     ap.kind = 5;
-    host_op!(
-        ap,
-        scope_catalog,
-        u[1] = [a],
-        p[2] = [args.as_ptr() as *mut sift_abi::PgNode]
-    )?;
+    host_op!(ap, scope_catalog, u[1] = [a], p[2] = [args.as_ptr() as *mut sift_abi::PgNode])?;
     Ok(ap.action)
 }
 pub fn copy_interval(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
-    let ca = crate::plan::host::operations::ApScopeCatalog {
-        action: 12,
-        ..Default::default()
-    };
+    let ca = crate::plan::host::operations::ApScopeCatalog { action: 12, ..Default::default() };
     let mut fake_c = [0u64; 8];
     pg::copy_interval(a, fake_c.as_mut_ptr().cast())?;
     let time = fake_c[0] as i64;
@@ -305,22 +256,11 @@ pub fn parse_date(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     host_op!(ap, scope_catalog, u = [3], i = [3], p = [a])?;
     Ok((ap.action, ap.lookup))
 }
-pub fn timestamp_plus_interval(
-    a: u64,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-) -> Result<(u64, u64), SiftError> {
+pub fn timestamp_plus_interval(a: u64, value0: u64, value1: u64, value2: u64) -> Result<(u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     let args = [value0, value1, value2, 0, 0, 0, 0, 0, 0];
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [3, a],
-        i = [4],
-        p[2] = [args.as_ptr() as *mut sift_abi::PgNode]
-    )?;
+    host_op!(ap, scope_catalog, u = [3, a], i = [4], p[2] = [args.as_ptr() as *mut sift_abi::PgNode])?;
     Ok((ap.action, ap.lookup))
 }
 pub fn jsonb_equal(value0: u64, value1: u64) -> Result<u64, SiftError> {
@@ -329,12 +269,7 @@ pub fn jsonb_equal(value0: u64, value1: u64) -> Result<u64, SiftError> {
     let args = [value0, value1, 0, 0, 0, 0, 0, 0, 0];
     ap.action = 3;
     ap.kind = 6;
-    host_op!(
-        ap,
-        scope_catalog,
-        u[1] = [0],
-        p[2] = [args.as_ptr() as *mut sift_abi::PgNode]
-    )?;
+    host_op!(ap, scope_catalog, u[1] = [0], p[2] = [args.as_ptr() as *mut sift_abi::PgNode])?;
     Ok(ap.action)
 }
 pub fn target_list_add(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
@@ -365,46 +300,20 @@ pub fn plan_cost_op(
     value3: u64,
     value4: u64,
 ) -> Result<(u64, u64), SiftError> {
-    let args = [
-        value0,
-        (value1) as usize as u64,
-        value2,
-        value3,
-        value4,
-        0,
-        0,
-        0,
-        0,
-    ];
+    let args = [value0, (value1) as usize as u64, value2, value3, value4, 0, 0, 0, 0];
     let out = cat_ops::plan_cost_op(a, 3, &args)?;
     Ok((out[0], out[1]))
 }
-pub fn plan_scan_cost(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn plan_scan_cost(a: *mut sift_abi::PgNode, value0: u64, value1: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let args = [value0, value1, 0, 0, 0, 0, 0, 0, 0];
     let out = cat_ops::plan_cost_op(a, 2, &args)?;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn report_candidate(
-    a: u64,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: u64,
-) -> Result<(), SiftError> {
+pub fn report_candidate(a: u64, value0: u64, value1: u64, value2: u64, value3: u64) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     let args = [value0, value1, value2, value3, 0, 0, 0, 0, 0];
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [6, a],
-        i = [3],
-        p[2] = [args.as_ptr() as *mut sift_abi::PgNode]
-    )?;
+    host_op!(ap, scope_catalog, u = [6, a], i = [3], p[2] = [args.as_ptr() as *mut sift_abi::PgNode])?;
     Ok(())
 }
 pub fn group_plan_cost(
@@ -438,10 +347,7 @@ pub fn compile_scan_fact(
     operations::scope_catalog(&mut ap)?;
     Ok(ap.action)
 }
-pub fn collect_spec_params(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn collect_spec_params(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let args = [(value0) as usize as u64, 0, 0, 0, 0, 0, 0, 0, 0];
     cat_ops::plan_cost_op(a, 4, &args)?;
     Ok(())
@@ -475,11 +381,7 @@ pub fn watched_snapshot() -> Result<*mut sift_abi::PgNode, SiftError> {
     operations::scope_catalog(&mut ap)?;
     Ok(ap.object.cast())
 }
-pub fn card_scope_rows(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-) -> Result<u64, SiftError> {
+pub fn card_scope_rows(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode, value1: u64) -> Result<u64, SiftError> {
     let mut args = [core::ptr::null_mut(); 9];
     args[..2].copy_from_slice(&[value0.cast(), crate::pg::node_ptr(value1).cast()]);
     let out = cat_ops::card_scope_rows(a, &args)?;
@@ -502,21 +404,12 @@ pub fn set_plan_spec_fields(
     cat_ops::set_aggplan_spec_fields(a, &args)?;
     Ok(())
 }
-pub fn set_aggplan_spec_key_share_fields(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-) -> Result<(), SiftError> {
+pub fn set_aggplan_spec_key_share_fields(a: *mut sift_abi::PgNode, value0: u64, value1: u64) -> Result<(), SiftError> {
     fd_set(a, FD_AGGPLAN_SPEC_KEY_SHARE, value0);
     fd_set(a, FD_AGGPLAN_SPEC_KEY_RUNS, value1);
     Ok(())
 }
-pub fn array_sort_keys(
-    a: u64,
-    b: u64,
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-) -> Result<(u64, u64), SiftError> {
+pub fn array_sort_keys(a: u64, b: u64, value0: *mut sift_abi::PgNode, value1: u64) -> Result<(u64, u64), SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
@@ -543,13 +436,7 @@ pub fn array_sort_keys(
 
                 let mut ka = crate::plan::host::operations::ApScopeCatalog::default();
                 let k_in = [d];
-                host_op!(
-                    ka,
-                    scope_catalog,
-                    u = [3, a],
-                    i = [5],
-                    p[2] = [k_in.as_ptr() as *mut sift_abi::PgNode]
-                )?;
+                host_op!(ka, scope_catalog, u = [3, a], i = [5], p[2] = [k_in.as_ptr() as *mut sift_abi::PgNode])?;
                 guard::opt_slice_mut(ks, cap)[n] = ka.action as i64;
                 n += 1;
             }
@@ -577,20 +464,9 @@ pub fn scan_source_router(
     value0: u64,
     value1: u64,
     value2: *mut sift_abi::PgNode,
-) -> Result<
-    (
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-        *mut sift_abi::PgNode,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut args = [core::ptr::null_mut(); 9];
-    args[..3].copy_from_slice(&[
-        crate::pg::node_ptr(value0).cast(),
-        crate::pg::node_ptr(value1).cast(),
-        value2.cast(),
-    ]);
+    args[..3].copy_from_slice(&[crate::pg::node_ptr(value0).cast(), crate::pg::node_ptr(value1).cast(), value2.cast()]);
     let out = cat_ops::set_aggscansrc_router_fields(a, &args)?;
     Ok((out[0], out[1], out[2]))
 }
@@ -617,53 +493,25 @@ pub fn relation_name_of(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     host_op!(ap, scope_catalog, u[1] = [a], p = [u2p(a)])?;
     Ok(crate::pg::node_ptr(ap.action))
 }
-pub fn relation_attr(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn relation_attr(a: *mut sift_abi::PgNode, value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let relation_attr = inspect::relation_attr(a, value0 as i64);
     let tid = relation_attr.ty;
     let ta = pg::type_layout(tid as u32)?;
     let mut ra = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(ra, scope_catalog, u = [1], i = [1], p = [a])?;
-    Ok((
-        tid,
-        ta.len as u64,
-        u64::from(ta.byval != 0) | ((ta.align & 0xFF) << 8),
-        ra.type_id,
-    ))
+    Ok((tid, ta.len as u64, u64::from(ta.byval != 0) | ((ta.align & 0xFF) << 8), ra.type_id))
 }
 pub fn type_layout(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let ap = pg::type_layout(a as u32)?;
     Ok((ap.len as u64, ap.byval, ap.align))
 }
-pub fn array_values(
-    a: u64,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: u64,
-) -> Result<(u64, u64, u64), SiftError> {
+pub fn array_values(a: u64, value0: u64, value1: u64, value2: u64, value3: u64) -> Result<(u64, u64, u64), SiftError> {
     let ap = pg::array_info(a)?;
     let arr = ap.array;
-    let da = pg::array_values(
-        arr,
-        value0,
-        value1 as i64,
-        i64::from(value2 != 0),
-        value3 as i64,
-    )?;
-    Ok((
-        da.count as u64,
-        (da.values) as usize as u64,
-        (da.nulls) as usize as u64,
-    ))
+    let da = pg::array_values(arr, value0, value1 as i64, i64::from(value2 != 0), value3 as i64)?;
+    Ok((da.count as u64, (da.values) as usize as u64, (da.nulls) as usize as u64))
 }
-pub fn column_statistics(
-    a: u64,
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-) -> Result<(u64, u64, u64), SiftError> {
+pub fn column_statistics(a: u64, value0: u64, value1: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
@@ -687,11 +535,7 @@ pub fn member_array_bytes(
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     let mut args = [core::ptr::null_mut::<sift_abi::PgNode>(); 9];
-    args[..3].copy_from_slice(&[
-        value0.cast(),
-        crate::pg::node_ptr(value1).cast(),
-        crate::pg::node_ptr(value2).cast(),
-    ]);
+    args[..3].copy_from_slice(&[value0.cast(), crate::pg::node_ptr(value1).cast(), crate::pg::node_ptr(value2).cast()]);
     ap.action = 3;
     ap.kind = 1;
     ap.object = a.cast();
@@ -723,12 +567,7 @@ pub fn hash_value(value0: *mut sift_abi::PgNode, value2: u64) -> Result<u64, Sif
     let mut args = [(value0) as usize as u64, 950, value2, 0, 0, 0, 0, 0, 0];
     ap.action = 3;
     ap.kind = 7;
-    host_op!(
-        ap,
-        scope_catalog,
-        u[1] = [0],
-        p[2] = [args.as_mut_ptr().cast::<sift_abi::PgNode>()]
-    )?;
+    host_op!(ap, scope_catalog, u[1] = [0], p[2] = [args.as_mut_ptr().cast::<sift_abi::PgNode>()])?;
     Ok(ap.action)
 }
 pub fn snapshot_is_mvcc(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -842,10 +681,7 @@ pub fn set_pathtarget_exprs(value1: *mut sift_abi::PgNode, value2: u64) -> Resul
     fd_set(value1, FD_PATHTARGET_EXPRS, value2);
     Ok(())
 }
-pub fn set_reloptinfo_reltarget(
-    value1: *mut sift_abi::PgNode,
-    value2: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn set_reloptinfo_reltarget(value1: *mut sift_abi::PgNode, value2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     fd_set_ptr(value1, FD_RELOPTINFO_RELTARGET, value2);
     Ok(())
 }
@@ -856,17 +692,11 @@ pub fn set_plannerinfo_upper_targets_upperrel_group_agg(
     fd_set_ptr(a, FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG, value1);
     Ok(())
 }
-pub fn set_grouppathextradata_havingqual(
-    value1: *mut sift_abi::PgNode,
-    value2: u64,
-) -> Result<(), SiftError> {
+pub fn set_grouppathextradata_havingqual(value1: *mut sift_abi::PgNode, value2: u64) -> Result<(), SiftError> {
     fd_set(value1, FD_GROUPPATHEXTRADATA_HAVINGQUAL, value2);
     Ok(())
 }
-pub fn distinct_key_of_row(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn distinct_key_of_row(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     summary::distinct_key_of_row(a, value0)
 }
 pub fn set_aggplan_route_why(a: u64, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
@@ -877,10 +707,7 @@ pub fn set_aggplan_spec_route(a: u64, value0: *mut sift_abi::PgNode) -> Result<(
     fd_set_ptr(u2p(a), FD_AGGPLAN_SPEC_ROUTE, value0);
     Ok(())
 }
-pub fn text_with_len(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn text_with_len(a: *mut sift_abi::PgNode, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::text_with_len(a, value0 as i64)
 }
 pub fn index_predicate(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {

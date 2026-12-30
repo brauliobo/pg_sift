@@ -116,8 +116,7 @@ pub enum TieEffect {
 
 #[inline]
 pub const fn tournament_bytes(rows: u64) -> u64 {
-    256 + SIFT_TOPN_FRONTIER * (size_of::<SiftTopNSchedTok>() as u64)
-        + rows * (size_of::<SiftTopNWinRow>() as u64)
+    256 + SIFT_TOPN_FRONTIER * (size_of::<SiftTopNSchedTok>() as u64) + rows * (size_of::<SiftTopNWinRow>() as u64)
 }
 
 #[inline]
@@ -125,20 +124,12 @@ fn key_cmp(k: SiftTournKey, a: &SiftTopNWinRow, b: &SiftTopNWinRow, j: usize) ->
     let an = ((a.nulls >> j) & 1) != 0;
     let bn = ((b.nulls >> j) & 1) != 0;
     if an != bn {
-        return if an == k.nulls_first {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if an == k.nulls_first { Ordering::Less } else { Ordering::Greater };
     }
     if an {
         return Ordering::Equal;
     }
-    if k.desc {
-        b.key[j].cmp(&a.key[j])
-    } else {
-        a.key[j].cmp(&b.key[j])
-    }
+    if k.desc { b.key[j].cmp(&a.key[j]) } else { a.key[j].cmp(&b.key[j]) }
 }
 
 #[inline]
@@ -192,11 +183,7 @@ pub fn best_of(k: SiftTournKey, b: Option<&SiftTournBound>) -> (i64, u8) {
 
 #[inline]
 const fn class_of(k: SiftTournKey, is_null: bool) -> u8 {
-    if is_null {
-        if k.nulls_first { 2 } else { 0 }
-    } else {
-        1
-    }
+    if is_null { if k.nulls_first { 2 } else { 0 } } else { 1 }
 }
 
 #[inline]
@@ -208,11 +195,7 @@ fn bound_cmp(k: SiftTournKey, prio: u8, val: i64, row_null: bool, row_val: i64) 
     if prio != 1 {
         return Ordering::Equal;
     }
-    if k.desc {
-        val.cmp(&row_val)
-    } else {
-        row_val.cmp(&val)
-    }
+    if k.desc { val.cmp(&row_val) } else { row_val.cmp(&val) }
 }
 
 #[inline]
@@ -260,18 +243,8 @@ impl TournamentCore {
 
     fn local_verdict(&self, tok: &SiftTopNSchedTok) -> Verdict {
         let th = &self.win[0];
-        let tied = if self.spec.with_ties {
-            Verdict::Beat
-        } else {
-            Verdict::Cannot
-        };
-        match bound_cmp(
-            self.spec.keys[0],
-            tok.null_prio,
-            tok.best_val,
-            (th.nulls & 1) != 0,
-            th.key[0],
-        ) {
+        let tied = if self.spec.with_ties { Verdict::Beat } else { Verdict::Cannot };
+        match bound_cmp(self.spec.keys[0], tok.null_prio, tok.best_val, (th.nulls & 1) != 0, th.key[0]) {
             Ordering::Less => return Verdict::CannotKey0,
             Ordering::Greater => return Verdict::Beat,
             Ordering::Equal => {}
@@ -282,38 +255,22 @@ impl TournamentCore {
         if tok.tie_prio == TOURN_NO_TIE {
             return Verdict::Beat;
         }
-        match bound_cmp(
-            self.spec.keys[1],
-            tok.tie_prio,
-            tok.best_tie,
-            ((th.nulls >> 1) & 1) != 0,
-            th.key[1],
-        ) {
+        match bound_cmp(self.spec.keys[1], tok.tie_prio, tok.best_tie, ((th.nulls >> 1) & 1) != 0, th.key[1]) {
             Ordering::Less => return Verdict::Cannot,
             Ordering::Greater => return Verdict::Beat,
             Ordering::Equal => {}
         }
-        if self.spec.nkeys > 2 {
-            Verdict::Beat
-        } else {
-            tied
-        }
+        if self.spec.nkeys > 2 { Verdict::Beat } else { tied }
     }
 
     pub fn tok_verdict(&self, tok: &SiftTopNSchedTok, shared_theta: u64) -> Verdict {
         if self.k == 0 {
             return Verdict::Cannot;
         }
-        if shared_theta != 0
-            && goodness(self.spec.keys[0], tok.null_prio, tok.best_val) < shared_theta
-        {
+        if shared_theta != 0 && goodness(self.spec.keys[0], tok.null_prio, tok.best_val) < shared_theta {
             return Verdict::CannotKey0;
         }
-        if (self.win.len() as u64) < self.k {
-            Verdict::Beat
-        } else {
-            self.local_verdict(tok)
-        }
+        if (self.win.len() as u64) < self.k { Verdict::Beat } else { self.local_verdict(tok) }
     }
 
     pub fn count_pruned(&mut self, tok: &SiftTopNSchedTok) {
@@ -332,20 +289,12 @@ impl TournamentCore {
             return a.null_prio > b.null_prio;
         }
         if a.null_prio == 1 && a.best_val != b.best_val {
-            return if self.spec.keys[0].desc {
-                a.best_val > b.best_val
-            } else {
-                a.best_val < b.best_val
-            };
+            return if self.spec.keys[0].desc { a.best_val > b.best_val } else { a.best_val < b.best_val };
         }
         if a.kind != b.kind {
             return a.kind < b.kind;
         }
-        if a.part_slot != b.part_slot {
-            a.part_slot < b.part_slot
-        } else {
-            a.local_g < b.local_g
-        }
+        if a.part_slot != b.part_slot { a.part_slot < b.part_slot } else { a.local_g < b.local_g }
     }
 
     #[inline]
@@ -448,11 +397,8 @@ impl TournamentCore {
             return TieEffect::Spill(row);
         }
         if self.tie.len() == self.tie.capacity() {
-            let new_cap = ((self.tie.capacity() as u64).saturating_mul(2))
-                .max(64)
-                .min(self.max_tie_rows) as usize;
-            self.tie
-                .reserve_exact(new_cap.saturating_sub(self.tie.len()));
+            let new_cap = ((self.tie.capacity() as u64).saturating_mul(2)).max(64).min(self.max_tie_rows) as usize;
+            self.tie.reserve_exact(new_cap.saturating_sub(self.tie.len()));
             self.st.tie_bytes = self.tie.capacity() * size_of::<SiftTopNWinRow>();
         }
         self.tie.push(row);
@@ -474,11 +420,7 @@ impl TournamentCore {
             let idx = self.win.len();
             self.win.push(row);
             self.win_up(idx, row);
-            let pub_th = if (self.win.len() as u64) == self.k {
-                Some(self.current_theta_goodness())
-            } else {
-                None
-            };
+            let pub_th = if (self.win.len() as u64) == self.k { Some(self.current_theta_goodness()) } else { None };
             return (true, pub_th, TieEffect::None);
         }
         if self.k == 0 {

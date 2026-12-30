@@ -16,11 +16,7 @@ pub struct TailRow {
 
 #[inline]
 const fn tail_newer(a: TailRow, b: TailRow) -> bool {
-    if a.time != b.time {
-        a.time > b.time
-    } else {
-        a.row > b.row
-    }
+    if a.time != b.time { a.time > b.time } else { a.row > b.row }
 }
 
 fn sift_down_oldest(h: &mut [TailRow], mut at: usize) {
@@ -57,10 +53,7 @@ pub fn select_tail_ring_topk(vals: &[i64], nulls: &[u8], max: usize, out: &mut [
         if nl != 0 {
             continue;
         }
-        let cand = TailRow {
-            time: val,
-            row: i as u32,
-        };
+        let cand = TailRow { time: val, row: i as u32 };
         if heap.len() < cap {
             let mut at = heap.len();
             heap.push(cand);
@@ -88,10 +81,8 @@ pub fn select_tail_ring_topk(vals: &[i64], nulls: &[u8], max: usize, out: &mut [
 
 /// Collects non-null member IDs, sorts ascending, and deduplicates in place.
 pub fn dedup_nonnull_i64(vals: &[i64], nulls: &[u8]) -> Vec<i64> {
-    let mut out: Vec<_> = (vals.iter().zip(nulls.iter()))
-        .into_iter()
-        .filter_map(|(&v, &nl)| (nl == 0).then(|| v))
-        .collect();
+    let mut out: Vec<_> =
+        (vals.iter().zip(nulls.iter())).into_iter().filter_map(|(&v, &nl)| (nl == 0).then(|| v)).collect();
     out.sort_unstable();
     out.dedup();
     out
@@ -120,15 +111,7 @@ pub fn rewrite_overflow_nulls(orig_null: &[u8], tags: &[u8], at: Option<&[u16]>,
             Some(sel) => usize::from(sel[i]),
             None => i,
         };
-        *dst = if orig_null[i] != 0 {
-            if !path_tag_exact(tags[row]) {
-                MEAS_ASIDE
-            } else {
-                1
-            }
-        } else {
-            0
-        };
+        *dst = if orig_null[i] != 0 { if !path_tag_exact(tags[row]) { MEAS_ASIDE } else { 1 } } else { 0 };
     }
 }
 
@@ -158,9 +141,7 @@ pub struct LeafShapeAcc {
     pub absent: bool,
 }
 
-use sift_abi::format::{
-    SIFT_ZONE_FLOAT, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_NONE,
-};
+use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_NONE};
 
 impl LeafShapeAcc {
     /// Folds one granule zone into the accumulator (matches `include_zone` / `sift_f2s_leaf_shape`).
@@ -203,11 +184,7 @@ pub fn bisect_slot_range(
     }
     let lo = sift_host::sort::partition_point_usize(1, n, |mid| get_slot(mid).1 <= gidx) - 1;
     let (slot_idx, base, ng, phys_first) = get_slot(lo);
-    if base <= gidx && gidx < base.saturating_add(ng) {
-        Some((slot_idx, phys_first + (gidx - base)))
-    } else {
-        None
-    }
+    if base <= gidx && gidx < base.saturating_add(ng) { Some((slot_idx, phys_first + (gidx - base))) } else { None }
 }
 
 /// Extracts all row ordinals belonging to granule `g` from sorted packed `(g << 16) | row` entries.
@@ -271,11 +248,7 @@ pub fn plan_chunk_project(
 }
 
 /// Matches a 0-dim preagg cube's measure leaves to the scope's physical measure leaves.
-pub fn match_single_day_measures(
-    scope_phys_meas: &[i32],
-    cube_meas_leaves: &[u16],
-    dst_idx: &mut [i32],
-) -> bool {
+pub fn match_single_day_measures(scope_phys_meas: &[i32], cube_meas_leaves: &[u16], dst_idx: &mut [i32]) -> bool {
     for (m, &phys) in scope_phys_meas.iter().enumerate() {
         if phys < 0 {
             return false;

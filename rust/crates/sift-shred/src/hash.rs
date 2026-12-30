@@ -32,9 +32,7 @@ fn load_tail(tail: &[u8]) -> u64 {
         let hi = load_le_u32(&tail[n - 4..n]);
         lo | (hi << (8 * (n - 4)))
     } else {
-        u64::from(tail[0])
-            | (u64::from(tail[n / 2]) << (8 * (n / 2)))
-            | (u64::from(tail[n - 1]) << (8 * (n - 1)))
+        u64::from(tail[0]) | (u64::from(tail[n / 2]) << (8 * (n / 2))) | (u64::from(tail[n - 1]) << (8 * (n - 1)))
     }
 }
 

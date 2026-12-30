@@ -1,7 +1,5 @@
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{
-    CreateTrigStmt, HTAB, HeapTupleData, IndexStmt, ObjectAddress, ResourceOwnerData,
-};
+use sift_abi::handles::{CreateTrigStmt, HTAB, HeapTupleData, IndexStmt, ObjectAddress, ResourceOwnerData};
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_leaf!(EntryReloptions, sift_entry_pg_reloptions, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut c_void, in u64s_0: u64, in b0: bool, out p1: *mut sift_abi::PgList, out i32s_0: i32);
 sift_pg_base::pg_leaf!(EntryOptionName, sift_entry_pg_option_name, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut core::ffi::c_char, in p0: *mut sift_abi::PgList, in i32s_0: i32);
@@ -26,11 +24,7 @@ sift_pg_base::pg_leaf!(EntryIndexState, sift_entry_pg_index_state, call(err: *mu
 sift_pg_base::pg_leaf!(EntryCreateHeap, sift_entry_pg_create_heap, call(err: *mut SiftErrBuf) -> SiftStatus, out u32s_0: u32, in p0: *mut core::ffi::c_char, in u32s_1: u32, in u32s_2: u32, in p1: *mut sift_abi::PgTupleDesc, in i32s_0: i32);
 sift_pg_base::pg_leaf!(EntryOwner, sift_entry_pg_owner, call(err: *mut SiftErrBuf) -> SiftStatus, in u32s_0: u32, in u32s_1: u32);
 sift_pg_base::pg_leaf!(EntryVacuumError, sift_entry_pg_vacuum_error, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut core::ffi::c_char);
-sift_pg_base::pg_leaf!(
-    EntryVisibilityGate,
-    sift_entry_pg_visibility_gate,
-    call(err: *mut SiftErrBuf) -> SiftStatus,
-);
+sift_pg_base::pg_leaf!(EntryVisibilityGate, sift_entry_pg_visibility_gate, call(err: *mut SiftErrBuf) -> SiftStatus,);
 sift_pg_base::pg_status! {
     fn sift_entry_pg_quarantine_set(p0: *mut *mut sift_abi::PgNode, b0: bool, u64s_0: u64);
     fn sift_entry_pg_quarantine_area(p0: *mut sift_abi::HostMemCtx, p1: *mut *mut sift_abi::PgDsaArea, b0: bool, i32s_0: i32, u32s_0: u32, b1: bool, b2: bool, u32s_1: *mut u32);
@@ -69,10 +63,7 @@ pub struct QuarantineWorkerRes {
     pub i32_val: i32,
 }
 
-pub unsafe fn entry_pg_quarantine_set(
-    create: bool,
-    size: u64,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub unsafe fn entry_pg_quarantine_set(create: bool, size: u64) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let mut out = core::ptr::null_mut();
     unsafe { sift_pg_base::host_result!(sift_entry_pg_quarantine_set(&mut out, create, size)) }?;
     Ok(out)
@@ -126,15 +117,9 @@ pub unsafe fn entry_pg_locator(rel: *mut sift_abi::HostRel) -> RelLocatorInfo {
     info
 }
 
-pub unsafe fn entry_pg_relation_info(
-    index_oid: u32,
-) -> Result<(bool, u32, u32), sift_host::SiftError> {
+pub unsafe fn entry_pg_relation_info(index_oid: u32) -> Result<(bool, u32, u32), sift_host::SiftError> {
     let (mut found, mut rel, mut spc) = (false, 0u32, 0u32);
-    unsafe {
-        sift_pg_base::host_result!(sift_entry_pg_relation_info(
-            index_oid, &mut found, &mut rel, &mut spc
-        ))
-    }?;
+    unsafe { sift_pg_base::host_result!(sift_entry_pg_relation_info(index_oid, &mut found, &mut rel, &mut spc)) }?;
     Ok((found, rel, spc))
 }
 
@@ -155,11 +140,7 @@ pub unsafe fn entry_pg_meta_format(
     live: bool,
 ) -> Result<(u32, u32, bool, u32), sift_host::SiftError> {
     let (mut u0, mut u1, mut b0, mut u2) = (0u32, 0u32, false, 0u32);
-    unsafe {
-        sift_pg_base::host_result!(sift_entry_pg_meta_format(
-            rel, &mut u0, &mut u1, &mut b0, live, &mut u2
-        ))
-    }?;
+    unsafe { sift_pg_base::host_result!(sift_entry_pg_meta_format(rel, &mut u0, &mut u1, &mut b0, live, &mut u2)) }?;
     Ok((u0, u1, b0, u2))
 }
 
@@ -169,11 +150,7 @@ pub unsafe fn entry_pg_quarantine_info(
     cap: u64,
 ) -> Result<(bool, i32), sift_host::SiftError> {
     let (mut found, mut code) = (false, 0i32);
-    unsafe {
-        sift_pg_base::host_result!(sift_entry_pg_quarantine_info(
-            &mut found, rel, &mut code, reason_out, cap
-        ))
-    }?;
+    unsafe { sift_pg_base::host_result!(sift_entry_pg_quarantine_info(&mut found, rel, &mut code, reason_out, cap)) }?;
     Ok((found, code))
 }
 
@@ -192,13 +169,7 @@ pub unsafe fn entry_pg_quarantine_worker(
     p1: *mut sift_abi::PgNode,
     u64_val: u64,
 ) -> Result<QuarantineWorkerRes, sift_host::SiftError> {
-    let mut res = QuarantineWorkerRes {
-        u32_val,
-        p0,
-        p1,
-        b0: false,
-        i32_val: 0,
-    };
+    let mut res = QuarantineWorkerRes { u32_val, p0, p1, b0: false, i32_val: 0 };
     unsafe {
         sift_pg_base::host_result!(sift_entry_pg_quarantine_worker(
             op,

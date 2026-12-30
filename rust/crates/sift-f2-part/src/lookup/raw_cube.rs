@@ -14,9 +14,7 @@ use sift_abi::format::SIFT_PCUBE_PER_FACT;
 pub(crate) fn cube_dims_subset(sub: &RawCubeShape, sup: &RawCubeShape) -> bool {
     let sub_n = usize::from(sub.ndims);
     let sup_n = usize::from(sup.ndims);
-    (0..sub_n).all(|i| {
-        (0..sup_n).any(|j| sup.dim_leaf[j] == sub.dim_leaf[i] && sup.dim_kind[j] == sub.dim_kind[i])
-    })
+    (0..sub_n).all(|i| (0..sup_n).any(|j| sup.dim_leaf[j] == sub.dim_leaf[i] && sup.dim_kind[j] == sub.dim_kind[i]))
 }
 
 /// Decision for placing one mapped raw cube candidate into the deduplicated raw plan.
@@ -80,12 +78,7 @@ pub fn deduplicate_raw_cubes(
 }
 
 /// Assembles a complete `SEC_LOOKUP_RAW_CUBE` section from serialized dicts and embedded PAG2 bytes.
-pub fn assemble_raw_cube_section(
-    ng: u32,
-    ncubes: u16,
-    dict_wires: &[&[u8]],
-    pa_bytes: &[u8],
-) -> Vec<u8> {
+pub fn assemble_raw_cube_section(ng: u32, ncubes: u16, dict_wires: &[&[u8]], pa_bytes: &[u8]) -> Vec<u8> {
     let n_raw = dict_wires.len().min(2);
     let mut out = vec![0u8; RAW_HDR_BYTES];
     let mut dict_off = [0u32; 2];

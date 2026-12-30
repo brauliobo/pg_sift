@@ -1,14 +1,12 @@
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_impl;
 use crate::f2::storage::build::core::{
-    CBuildPtr, CBuildRange, CBuildRangeOut, CManifestEdit, INVALID_DSA_POINTER,
-    SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT, f2rel_spec, sift_r3_bs_alloc_grow_try,
-    sift_r3_bs_count_stream_part, sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try,
-    sift_r3_bs_dsa_get_address, sift_r3_bs_fuse_attach_try, sift_r3_bs_fuse_begin_try,
-    sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try,
+    CBuildPtr, CBuildRange, CBuildRangeOut, CManifestEdit, INVALID_DSA_POINTER, SIFT_SCOPEREF_ACTIVE,
+    SIFT_SCOPEREF_PREBUILT, f2rel_spec, sift_r3_bs_alloc_grow_try, sift_r3_bs_count_stream_part,
+    sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address, sift_r3_bs_fuse_attach_try,
+    sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try,
     sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try,
-    sift_r3_bs_manifest_commit_many_try, sift_r3_bs_needs_unique_sort_try,
-    sift_r3_bs_shred_reset_keys_try,
+    sift_r3_bs_manifest_commit_many_try, sift_r3_bs_needs_unique_sort_try, sift_r3_bs_shred_reset_keys_try,
 };
 use crate::f2::storage::common::{host_realloc, mcxt_alloc, scope_alloc, scope_free};
 use core::ffi::{c_int, c_void};
@@ -41,20 +39,12 @@ unsafe fn range_reserve(
                 *ref_slot = next;
             } else {
                 let cur = *ref_slot as *mut u8;
-                let p = if !cur.is_null() {
-                    host_realloc(cur, bytes)?
-                } else {
-                    mcxt_alloc(bs.cx(), bytes, false)?
-                };
+                let p = if !cur.is_null() { host_realloc(cur, bytes)? } else { mcxt_alloc(bs.cx(), bytes, false)? };
                 *ref_slot = p as u64;
             }
             *cap = bytes;
         }
-        if !dsa.is_null() {
-            Ok(sift_r3_bs_dsa_get_address(dsa, *ref_slot).cast())
-        } else {
-            Ok(*ref_slot as *mut u8)
-        }
+        if !dsa.is_null() { Ok(sift_r3_bs_dsa_get_address(dsa, *ref_slot).cast()) } else { Ok(*ref_slot as *mut u8) }
     }
 }
 unsafe fn range_parts(out: &CBuildRangeOut, dsa: *mut PgDsaArea) -> *const CPartDesc {
@@ -88,11 +78,7 @@ unsafe fn range_free(out: &mut CBuildRangeOut, dsa: *mut PgDsaArea) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_use_ranges(
-    bs: *mut HostF2Build,
-    ranges: *const CBuildRange,
-    n: c_int,
-) {
+pub unsafe fn sift_r3_f2_build_use_ranges(bs: *mut HostF2Build, ranges: *const CBuildRange, n: c_int) {
     unsafe {
         let b = CBuildPtr(bs.cast());
         scope_free((*b.splits()).cast_mut());
@@ -103,10 +89,7 @@ pub unsafe fn sift_r3_f2_build_use_ranges(
 pub unsafe fn sift_r3_f2_build_use_range_out(bs: *mut HostF2Build, out: *mut CBuildRangeOut) {
     unsafe { *CBuildPtr(bs.cast()).range_out() = out };
 }
-pub unsafe fn sift_r3_f2_build_refresh_budget(
-    bs: *mut HostF2Build,
-    nparticipants: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_build_refresh_budget(bs: *mut HostF2Build, nparticipants: c_int) -> Result<(), SiftError> {
     unsafe {
         let b = CBuildPtr(bs.cast());
         let sort = sift_r3_bs_needs_unique_sort_try(bs)?;
@@ -213,29 +196,17 @@ pub unsafe fn sift_r3_f2_build_stage_set_shared_codecs(bs: *mut HostF2Build, sc:
     unsafe {
         let st = *CBuildPtr(bs.cast()).stage();
         if !st.is_null() {
-            crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_set_shared_codecs(
-                st.cast(),
-                sc,
-            );
+            crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_set_shared_codecs(st.cast(), sc);
         }
     }
 }
-pub unsafe fn sift_r3_f2_build_stage_plan_claims(
-    bs: *const HostF2Build,
-    claims: *mut c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_build_stage_plan_claims(bs: *const HostF2Build, claims: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let st = *CBuildPtr(crate::host::input_ptr(bs)).stage();
-        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims(
-            st.cast(),
-            claims.cast(),
-        )
+        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims(st.cast(), claims.cast())
     }
 }
-pub unsafe fn sift_r3_f2_build_stage_merge(
-    bs: *mut HostF2Build,
-    claims: *mut c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_build_stage_merge(bs: *mut HostF2Build, claims: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let b = CBuildPtr(bs.cast());
         let st = *b.stage();
@@ -249,10 +220,7 @@ pub unsafe fn sift_r3_f2_build_stage_merge(
                 claims.cast(),
             )?;
         } else {
-            crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_serial(
-                st.cast(),
-                bs,
-            )?;
+            crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_serial(st.cast(), bs)?;
         }
         let fuse = *b.fuse();
         if !fuse.is_null() {
@@ -289,9 +257,7 @@ pub unsafe fn sift_r3_f2_build_record_part(
     unsafe {
         let b = CBuildPtr(bs.cast());
         let out = (*b.range_out()).add(range as usize);
-        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa(
-            (*b.stage()).cast(),
-        );
+        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa((*b.stage()).cast());
         let fuse = *b.fuse();
         if !fuse.is_null() {
             let pid = (*(*b.splits()).add(range as usize)).id;
@@ -301,20 +267,9 @@ pub unsafe fn sift_r3_f2_build_record_part(
         if nended > 0 {
             let used = (out.ndels as usize) * core::mem::size_of::<CPendDelRec>();
             let bytes = (nended as usize) * core::mem::size_of::<CPendDelRec>();
-            let dels = range_reserve(
-                b,
-                dsa,
-                &mut out.dels_ref,
-                &mut out.dels_cap,
-                used,
-                used + bytes,
-            )?
-            .cast::<CPendDelRec>();
-            sift_pg_base::guard::copy_opt(
-                ended,
-                dels.add(out.ndels as usize),
-                nended.max(0) as usize,
-            );
+            let dels =
+                range_reserve(b, dsa, &mut out.dels_ref, &mut out.dels_cap, used, used + bytes)?.cast::<CPendDelRec>();
+            sift_pg_base::guard::copy_opt(ended, dels.add(out.ndels as usize), nended.max(0) as usize);
             out.ndels += nended;
         }
         if out.nparts == 0 {
@@ -322,15 +277,8 @@ pub unsafe fn sift_r3_f2_build_record_part(
         } else {
             let sz = core::mem::size_of::<CPartDesc>();
             let used = (out.nparts as usize) * sz;
-            let parts = range_reserve(
-                b,
-                dsa,
-                &mut out.parts_ref,
-                &mut out.parts_cap,
-                used,
-                used + sz,
-            )?
-            .cast::<CPartDesc>();
+            let parts =
+                range_reserve(b, dsa, &mut out.parts_ref, &mut out.parts_cap, used, used + sz)?.cast::<CPartDesc>();
             if out.nparts == 1 {
                 *parts = out.desc;
             }
@@ -352,8 +300,7 @@ pub unsafe fn sift_r3_f2_build_fuse_begin(bs: *mut HostF2Build) -> Result<(), Si
         }
         if sift_r3_bs_fuse_can_begin_try(b.index().cast())? {
             let npart = (*b.nparticipants()).max(1);
-            *b.fuse() =
-                sift_r3_bs_fuse_begin_try(b.heap().cast(), b.index().cast(), *b.ranges(), npart)?;
+            *b.fuse() = sift_r3_bs_fuse_begin_try(b.heap().cast(), b.index().cast(), *b.ranges(), npart)?;
         }
         Ok(())
     }
@@ -385,11 +332,7 @@ pub unsafe fn sift_r3_f2_build_fuse_attach(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_fuse_end(
-    bs: *mut HostF2Build,
-    leader: bool,
-    concurrent: bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_build_fuse_end(bs: *mut HostF2Build, leader: bool, concurrent: bool) -> Result<(), SiftError> {
     unsafe {
         let b = CBuildPtr(bs.cast());
         let fz = *b.fuse();
@@ -397,11 +340,7 @@ pub unsafe fn sift_r3_f2_build_fuse_end(
             return Ok(());
         }
         if leader {
-            let mode = if concurrent {
-                SIFT_SCOPEREF_PREBUILT as i32
-            } else {
-                SIFT_SCOPEREF_ACTIVE as i32
-            };
+            let mode = if concurrent { SIFT_SCOPEREF_PREBUILT as i32 } else { SIFT_SCOPEREF_ACTIVE as i32 };
             *b.scopes_fused() = sift_r3_bs_fuse_finish_try(fz, mode)?;
         }
         sift_r3_bs_fuse_end_try(fz, false)?;
@@ -432,20 +371,13 @@ pub unsafe fn sift_r3_f2_build_abort_ranged(bs: *mut HostF2Build) -> Result<(), 
         if *b.ranged_committed() || (*b.stage()).is_null() {
             return Ok(());
         }
-        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa(
-            (*b.stage()).cast(),
-        );
+        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa((*b.stage()).cast());
         let ranges = *b.ranges();
         for r in 0..ranges as usize {
             let out = &mut *(*b.range_out()).add(r);
             if out.has_part {
                 let pid = (*(*b.splits()).add(r)).id;
-                part_stream_release_parts_impl(
-                    b.index().cast(),
-                    pid,
-                    range_parts(out, dsa),
-                    out.nparts,
-                );
+                part_stream_release_parts_impl(b.index().cast(), pid, range_parts(out, dsa), out.nparts);
             }
             range_free(out, dsa)?;
         }
@@ -459,12 +391,9 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(bs: *mut HostF2Build) -> Result<boo
         if (*b.stage()).is_null() {
             return Ok(false);
         }
-        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa(
-            (*b.stage()).cast(),
-        );
+        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa((*b.stage()).cast());
         let ranges = *b.ranges() as usize;
-        let edits = scope_alloc(ranges * core::mem::size_of::<CManifestEdit>(), true)?
-            .cast::<CManifestEdit>();
+        let edits = scope_alloc(ranges * core::mem::size_of::<CManifestEdit>(), true)?.cast::<CManifestEdit>();
         let mut nedits: c_int = 0;
         for r in 0..ranges {
             let out = &*(*b.range_out()).add(r);

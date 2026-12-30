@@ -6,16 +6,10 @@ use crate::pagg::types::{SiftCHistDimC, SiftCRollupC};
 use core::ffi::c_int;
 use core::ptr;
 use sift_f1_col::f1_c_logic::{
-    HistView, HistViewMut, MeasColsMut, MeasColsRef, RollupDimRef, RollupView, RollupViewMut,
-    hist_subtract_groups, merge_slice_room, par_participants, rollup_find_finish, rollup_find_pop,
-    rollup_is_done, rollup_subtract_tuples,
+    HistView, HistViewMut, MeasColsMut, MeasColsRef, RollupDimRef, RollupView, RollupViewMut, hist_subtract_groups,
+    merge_slice_room, par_participants, rollup_find_finish, rollup_find_pop, rollup_is_done, rollup_subtract_tuples,
 };
-pub extern "C" fn sift_rs_col_par_participants(
-    rows: f64,
-    cols: c_int,
-    point_dir: bool,
-    maxp: c_int,
-) -> c_int {
+pub extern "C" fn sift_rs_col_par_participants(rows: f64, cols: c_int, point_dir: bool, maxp: c_int) -> c_int {
     par_participants(rows, cols, point_dir, maxp)
 }
 pub fn sift_rs_col_merge_slice_room(
@@ -37,22 +31,11 @@ struct OwnedMergeMeas {
 fn meas_views_mut(owned: &mut [OwnedMergeMeas]) -> Vec<MeasColsMut<'_>> {
     owned
         .iter_mut()
-        .map(|o| MeasColsMut {
-            nn: &mut o.nn,
-            sum: o.sum.as_deref_mut(),
-            sumf: o.sumf.as_deref_mut(),
-        })
+        .map(|o| MeasColsMut { nn: &mut o.nn, sum: o.sum.as_deref_mut(), sumf: o.sumf.as_deref_mut() })
         .collect()
 }
 fn meas_views_ref(owned: &[OwnedMergeMeas]) -> Vec<MeasColsRef<'_>> {
-    owned
-        .iter()
-        .map(|o| MeasColsRef {
-            nn: &o.nn,
-            sum: o.sum.as_deref(),
-            sumf: o.sumf.as_deref(),
-        })
-        .collect()
+    owned.iter().map(|o| MeasColsRef { nn: &o.nn, sum: o.sum.as_deref(), sumf: o.sumf.as_deref() }).collect()
 }
 unsafe fn copy_meas_from_c(
     nmeas: usize,
@@ -71,16 +54,8 @@ unsafe fn copy_meas_from_c(
                 let s = crate::guard::opt_slice(sum[m], len);
                 Some(s.iter().map(|w| w.to_i128()).collect())
             };
-            let sumf_v = if sumf[m].is_null() {
-                None
-            } else {
-                Some(crate::guard::opt_slice(sumf[m], len).to_vec())
-            };
-            out.push(OwnedMergeMeas {
-                nn: nn_v,
-                sum: sum_v,
-                sumf: sumf_v,
-            });
+            let sumf_v = if sumf[m].is_null() { None } else { Some(crate::guard::opt_slice(sumf[m], len).to_vec()) };
+            out.push(OwnedMergeMeas { nn: nn_v, sum: sum_v, sumf: sumf_v });
         }
         out
     }
@@ -133,10 +108,7 @@ fn write_back_and_drop(mut t: MeasTargets<'_>, bad: &[bool], owned: &[OwnedMerge
         *t.nmeas = to as i32;
     }
 }
-pub(crate) unsafe fn sift_rs_col_hist_subtract(
-    h: *mut SiftCHistDimC,
-    x: *const SiftCHistDimC,
-) -> bool {
+pub(crate) unsafe fn sift_rs_col_hist_subtract(h: *mut SiftCHistDimC, x: *const SiftCHistDimC) -> bool {
     unsafe {
         if h.is_null() || x.is_null() {
             return false;
@@ -199,20 +171,13 @@ unsafe fn rollup_dims_from_c<'a>(
         for k in 0..nd {
             dims.push(RollupDimRef {
                 keys: opt_slice(keys[k], len),
-                isnull: if isnulls[k].is_null() {
-                    None
-                } else {
-                    Some(crate::guard::opt_slice(isnulls[k], len))
-                },
+                isnull: if isnulls[k].is_null() { None } else { Some(crate::guard::opt_slice(isnulls[k], len)) },
             });
         }
         dims
     }
 }
-pub(crate) unsafe fn sift_rs_col_rollup_subtract(
-    r: *mut SiftCRollupC,
-    x: *const SiftCRollupC,
-) -> bool {
+pub(crate) unsafe fn sift_rs_col_rollup_subtract(r: *mut SiftCRollupC, x: *const SiftCRollupC) -> bool {
     unsafe {
         if r.is_null() || x.is_null() {
             return false;
@@ -266,23 +231,12 @@ pub(crate) unsafe fn sift_rs_col_rollup_subtract(
     }
 }
 pub use sift_f1_store::root_c_logic_exports_wire_types::{RollupDoneC, RollupReqC};
-pub(crate) fn sift_rs_col_rollup_is_done(
-    done: &[RollupDoneC],
-
-    index: u32,
-    seg_gen: u64,
-    hash: u32,
-) -> bool {
+pub(crate) fn sift_rs_col_rollup_is_done(done: &[RollupDoneC], index: u32, seg_gen: u64, hash: u32) -> bool {
     let s = done;
     let tuples: Vec<(u32, u64, u32)> = s.iter().map(|d| (d.index, d.seg_gen, d.hash)).collect();
     rollup_is_done(&tuples, index, seg_gen, hash)
 }
-pub(crate) unsafe fn sift_rs_col_rollup_find_pop(
-    reqs: *const RollupReqC,
-    nreq: c_int,
-    db: u32,
-    index: u32,
-) -> c_int {
+pub(crate) unsafe fn sift_rs_col_rollup_find_pop(reqs: *const RollupReqC, nreq: c_int, db: u32, index: u32) -> c_int {
     let s = unsafe { opt_slice(reqs, nreq.max(0) as usize) };
     let tuples: Vec<(u32, u32, bool)> = s.iter().map(|r| (r.db, r.index, r.busy)).collect();
     rollup_find_pop(&tuples, db, index).map_or(-1, |i| i as i32)

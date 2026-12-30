@@ -5,11 +5,10 @@ use sift_host::SiftError;
 use crate::soa_read::aos::{AosCellLayout, compact_aos::unpack_compact_cell_into_aos};
 
 use super::{
-    DimKind, MeasKind, PreaggBins, PreaggDistRef, PreaggElemEnum, PreaggMeasure, PreaggSecHdr,
-    PreaggSketchRef, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES,
-    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_V2_MAX_DIMS,
-    SIFT_PREAGG_V2_MAX_DIST, SIFT_PREAGG_V2_MAX_MEAS, Span, WireLayout, corrupt, maxalign_u64,
+    DimKind, MeasKind, PreaggBins, PreaggDistRef, PreaggElemEnum, PreaggMeasure, PreaggSecHdr, PreaggSketchRef,
+    SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
+    SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
+    SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_DIST, SIFT_PREAGG_V2_MAX_MEAS, Span, WireLayout, corrupt, maxalign_u64,
     version_is_legacy, version_is_soa, version_ok,
 };
 
@@ -53,19 +52,14 @@ pub fn compact_gran_unpack_into<'a>(
         return Ok(0);
     }
     let mut sp = Span::new(wire);
-    let ncells = sp
-        .read_varint32()
-        .ok_or_else(|| corrupt("truncated compact granule count"))? as usize;
+    let ncells = sp.read_varint32().ok_or_else(|| corrupt("truncated compact granule count"))? as usize;
     if ncells == 0 || ncells > wire.len() {
         return Err(corrupt("invalid compact granule cell count"));
     }
     let layout = AosCellLayout::from_cube(cd);
-    let total = ncells
-        .checked_mul(layout.cell_size)
-        .ok_or_else(|| corrupt("aos buffer size overflow"))?;
-    let dst = alloc(total)
-        .and_then(|buf| buf.get_mut(..total))
-        .ok_or_else(|| corrupt("aos buffer allocation failed"))?;
+    let total = ncells.checked_mul(layout.cell_size).ok_or_else(|| corrupt("aos buffer size overflow"))?;
+    let dst =
+        alloc(total).and_then(|buf| buf.get_mut(..total)).ok_or_else(|| corrupt("aos buffer allocation failed"))?;
     dst.fill(0);
     for cell in dst.chunks_exact_mut(layout.cell_size) {
         unpack_compact_cell_into_aos(cd, &layout, &mut sp, cell)
@@ -78,12 +72,7 @@ pub fn compact_gran_unpack_into<'a>(
 }
 
 /// Counts total cells and byte span across a cube's granule directory.
-pub fn cube_dir_totals(
-    cd: &PreaggCubeDesc,
-    layout: WireLayout,
-    pag_sec: &[u8],
-    ngranules: u32,
-) -> (u64, u64) {
+pub fn cube_dir_totals(cd: &PreaggCubeDesc, layout: WireLayout, pag_sec: &[u8], ngranules: u32) -> (u64, u64) {
     let dir_bytes = (u64::from(ngranules) + 1) * 4;
     if u64::from(cd.gran_dir_off) + dir_bytes > pag_sec.len() as u64 {
         return (0, 0);
@@ -125,11 +114,7 @@ impl PreaggCubeDesc {
         tag: &str,
     ) -> Result<Self, SiftError> {
         if bytes.len() < wire_size {
-            return Err(corrupt(if has_pad4 {
-                "truncated v2 cube desc"
-            } else {
-                "truncated cube desc"
-            }));
+            return Err(corrupt(if has_pad4 { "truncated v2 cube desc" } else { "truncated cube desc" }));
         }
         let mut sp = Span::new(bytes);
         let mut cd = Self {
@@ -222,34 +207,20 @@ impl PreaggCubeDesc {
 
     #[inline]
     pub const fn bins_size(&self) -> usize {
-        if self.bin_meas != 0 {
-            PreaggBins::WIRE_SIZE
-        } else {
-            0
-        }
+        if self.bin_meas != 0 { PreaggBins::WIRE_SIZE } else { 0 }
     }
 
     #[inline]
     pub const fn enum_size(&self) -> usize {
-        let base = if (self.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-            PreaggElemEnum::WIRE_SIZE
-        } else {
-            0
-        };
-        let nn = if (self.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-            SIFT_PAG_ENUM_SLOTS * 4
-        } else {
-            0
-        };
+        let base = if (self.flags & SIFT_PCUBE_ELEM_ENUM) != 0 { PreaggElemEnum::WIRE_SIZE } else { 0 };
+        let nn = if (self.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 { SIFT_PAG_ENUM_SLOTS * 4 } else { 0 };
         base + nn
     }
 
     #[inline]
     pub const fn fact_size(&self) -> usize {
         if (self.flags & SIFT_PCUBE_PER_FACT) != 0 {
-            8 + (self.nmeasures as usize) * PreaggMeasure::WIRE_SIZE
-                + self.bins_size()
-                + self.enum_size()
+            8 + (self.nmeasures as usize) * PreaggMeasure::WIRE_SIZE + self.bins_size() + self.enum_size()
         } else {
             0
         }
@@ -257,19 +228,12 @@ impl PreaggCubeDesc {
 
     #[inline]
     pub const fn cell_ndist(&self) -> usize {
-        (self.ndistinct as usize)
-            * if self.bin_meas != 0 {
-                SIFT_PAG_NBINS + 1
-            } else {
-                1
-            }
+        (self.ndistinct as usize) * if self.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 }
     }
 
     #[inline]
     pub const fn fact_offset(&self) -> usize {
-        PreaggGroupHdr::WIRE_SIZE
-            + (self.nmeasures as usize) * PreaggMeasure::WIRE_SIZE
-            + self.bins_size()
+        PreaggGroupHdr::WIRE_SIZE + (self.nmeasures as usize) * PreaggMeasure::WIRE_SIZE + self.bins_size()
     }
 
     #[inline]
@@ -279,9 +243,7 @@ impl PreaggCubeDesc {
 
     #[inline]
     pub const fn dist_offset(&self, slot: usize) -> usize {
-        self.refs_offset()
-            + (self.nsketches as usize) * PreaggSketchRef::WIRE_SIZE
-            + slot * PreaggDistRef::WIRE_SIZE
+        self.refs_offset() + (self.nsketches as usize) * PreaggSketchRef::WIRE_SIZE + slot * PreaggDistRef::WIRE_SIZE
     }
 
     #[inline]
@@ -301,20 +263,12 @@ impl PreaggCubeDesc {
 
     #[inline]
     pub const fn dim_kind_at(&self, d: usize) -> Option<DimKind> {
-        if d < self.ndims as usize {
-            DimKind::from_u8(self.dim_kind[d])
-        } else {
-            None
-        }
+        if d < self.ndims as usize { DimKind::from_u8(self.dim_kind[d]) } else { None }
     }
 
     #[inline]
     pub(crate) const fn meas_kind_at(&self, m: usize) -> Option<MeasKind> {
-        if m < self.nmeasures as usize {
-            MeasKind::from_u8(self.meas_kind[m])
-        } else {
-            None
-        }
+        if m < self.nmeasures as usize { MeasKind::from_u8(self.meas_kind[m]) } else { None }
     }
 }
 
@@ -334,16 +288,12 @@ pub fn detect_wire_layout(sec: &[u8]) -> Result<WireLayout, SiftError> {
     }
     if !version_is_legacy(hdr.version) {
         let nc = u64::from(hdr.ncubes);
-        if hdr.cubes_off <= slen
-            && nc.saturating_mul(PreaggCubeDesc::WIRE_SIZE as u64) <= slen - hdr.cubes_off
-        {
+        if hdr.cubes_off <= slen && nc.saturating_mul(PreaggCubeDesc::WIRE_SIZE as u64) <= slen - hdr.cubes_off {
             for k in 0..usize::from(hdr.ncubes) {
                 let off = hdr.cubes_off as usize + k * PreaggCubeDesc::WIRE_SIZE;
                 let cd = PreaggCubeDesc::decode_v5(&sec[off..])?;
                 let dir_bytes = (u64::from(hdr.ngranules) + 1) * 4;
-                if u64::from(cd.gran_dir_off) > slen
-                    || dir_bytes > slen - u64::from(cd.gran_dir_off)
-                {
+                if u64::from(cd.gran_dir_off) > slen || dir_bytes > slen - u64::from(cd.gran_dir_off) {
                     break;
                 }
                 let last_dir = read_gran_dir_u32(sec, cd.gran_dir_off, hdr.ngranules);
@@ -370,8 +320,7 @@ pub fn detect_wire_layout(sec: &[u8]) -> Result<WireLayout, SiftError> {
         return Err(corrupt("truncated legacy cube dir"));
     }
     let g_off = hdr.cubes_off as usize + 4;
-    let first_gdir =
-        u32::from_le_bytes([sec[g_off], sec[g_off + 1], sec[g_off + 2], sec[g_off + 3]]);
+    let first_gdir = u32::from_le_bytes([sec[g_off], sec[g_off + 1], sec[g_off + 2], sec[g_off + 3]]);
     let nc = u64::from(hdr.ncubes);
     if u64::from(first_gdir) == hdr.cubes_off + nc * (PreaggCubeDesc::V2_WIRE_SIZE as u64) {
         Ok(WireLayout::LegacyV2)
@@ -391,10 +340,7 @@ pub(crate) fn v5_layout_from_span(cd: &PreaggCubeDesc, last_dir: u32, span: u64)
     if maxalign_u64(u64::from(last_dir)) == span {
         return WireLayout::Compact;
     }
-    if wsize > 0
-        && u64::from(last_dir) <= span / wsize
-        && maxalign_u64(u64::from(last_dir) * wsize) == span
-    {
+    if wsize > 0 && u64::from(last_dir) <= span / wsize && maxalign_u64(u64::from(last_dir) * wsize) == span {
         return WireLayout::LegacyRc8;
     }
     WireLayout::Compact
@@ -428,14 +374,7 @@ impl PreaggGroupHdr {
                 for slot in keys.iter_mut().take(SIFT_PREAGG_V2_MAX_DIMS) {
                     *slot = sp.read_u64_le().ok_or_else(|| corrupt("group hdr"))? as i64;
                 }
-                Ok(Self {
-                    row_count,
-                    dim_null_mask,
-                    flags,
-                    pad: 0,
-                    pad2,
-                    keys,
-                })
+                Ok(Self { row_count, dim_null_mask, flags, pad: 0, pad2, keys })
             }
             WireLayout::LegacyRc8 | WireLayout::Compact | WireLayout::Soa => {
                 let dim_null_mask = sp.read_u16_le().ok_or_else(|| corrupt("group hdr"))?;
@@ -446,14 +385,7 @@ impl PreaggGroupHdr {
                 for slot in &mut keys {
                     *slot = sp.read_u64_le().ok_or_else(|| corrupt("group hdr"))? as i64;
                 }
-                Ok(Self {
-                    row_count,
-                    dim_null_mask,
-                    flags,
-                    pad,
-                    pad2,
-                    keys,
-                })
+                Ok(Self { row_count, dim_null_mask, flags, pad, pad2, keys })
             }
         }
     }
@@ -534,9 +466,11 @@ impl PreaggCell {
     pub fn encode_aos_into(&self, cd: &PreaggCubeDesc, layout: WireLayout, out: &mut Vec<u8>) {
         self.hdr.encode_into(layout, out);
         for m in 0..usize::from(cd.nmeasures) {
-            let pm = self.measures.get(m).copied().unwrap_or_else(|| {
-                PreaggMeasure::default_for_kind(cd.meas_kind_at(m).unwrap_or(MeasKind::Int64))
-            });
+            let pm = self
+                .measures
+                .get(m)
+                .copied()
+                .unwrap_or_else(|| PreaggMeasure::default_for_kind(cd.meas_kind_at(m).unwrap_or(MeasKind::Int64)));
             pm.encode_into(out);
         }
         if cd.bin_meas != 0 {
@@ -545,11 +479,8 @@ impl PreaggCell {
         if (cd.flags & SIFT_PCUBE_PER_FACT) != 0 {
             out.extend_from_slice(&self.fact_count.to_le_bytes());
             for m in 0..usize::from(cd.nmeasures) {
-                let fm = self
-                    .fact_measures
-                    .get(m)
-                    .copied()
-                    .unwrap_or_else(|| PreaggMeasure::default_for_kind(MeasKind::F8));
+                let fm =
+                    self.fact_measures.get(m).copied().unwrap_or_else(|| PreaggMeasure::default_for_kind(MeasKind::F8));
                 fm.encode_into(out);
             }
             if cd.bin_meas != 0 {
@@ -565,27 +496,15 @@ impl PreaggCell {
             }
         }
         for s in 0..usize::from(cd.nsketches) {
-            self.sketches
-                .get(s)
-                .copied()
-                .unwrap_or_default()
-                .encode_into(out);
+            self.sketches.get(s).copied().unwrap_or_default().encode_into(out);
         }
         for d in 0..cd.cell_ndist() {
-            self.dists
-                .get(d)
-                .copied()
-                .unwrap_or_default()
-                .encode_into(out);
+            self.dists.get(d).copied().unwrap_or_default().encode_into(out);
         }
     }
 
     /// Decodes a canonical AoS cell from wire bytes of length `cd.wire_cell_size(layout)`.
-    pub fn decode_aos(
-        cd: &PreaggCubeDesc,
-        layout: WireLayout,
-        bytes: &[u8],
-    ) -> Result<Self, SiftError> {
+    pub fn decode_aos(cd: &PreaggCubeDesc, layout: WireLayout, bytes: &[u8]) -> Result<Self, SiftError> {
         let wsize = cd.wire_cell_size(layout);
         if bytes.len() < wsize {
             return Err(corrupt("truncated AoS cell"));
@@ -602,17 +521,9 @@ impl PreaggCell {
             let mut sp = Span::new(&bytes[off..off + 8]);
             cell.fact_count = sp.read_u64_le().ok_or_else(|| corrupt("fact_count"))?;
             off += 8;
-            decode_measures_and_bins(
-                cd,
-                bytes,
-                &mut off,
-                &mut cell.fact_measures,
-                &mut cell.fact_bins,
-            )?;
+            decode_measures_and_bins(cd, bytes, &mut off, &mut cell.fact_measures, &mut cell.fact_bins)?;
             if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-                cell.fact_enum = Some(PreaggElemEnum::decode(
-                    &bytes[off..off + PreaggElemEnum::WIRE_SIZE],
-                )?);
+                cell.fact_enum = Some(PreaggElemEnum::decode(&bytes[off..off + PreaggElemEnum::WIRE_SIZE])?);
                 off += PreaggElemEnum::WIRE_SIZE;
                 if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
                     let mut sp = Span::new(&bytes[off..off + SIFT_PAG_ENUM_SLOTS * 4]);
@@ -626,8 +537,7 @@ impl PreaggCell {
             }
         }
         for s in 0..usize::from(cd.nsketches) {
-            cell.sketches[s] =
-                PreaggSketchRef::decode(&bytes[off..off + PreaggSketchRef::WIRE_SIZE])?;
+            cell.sketches[s] = PreaggSketchRef::decode(&bytes[off..off + PreaggSketchRef::WIRE_SIZE])?;
             off += PreaggSketchRef::WIRE_SIZE;
         }
         for d in 0..cd.cell_ndist() {
@@ -650,9 +560,7 @@ fn decode_measures_and_bins(
         *off += PreaggMeasure::WIRE_SIZE;
     }
     if cd.bin_meas != 0 {
-        *bins = Some(PreaggBins::decode(
-            &bytes[*off..*off + PreaggBins::WIRE_SIZE],
-        )?);
+        *bins = Some(PreaggBins::decode(&bytes[*off..*off + PreaggBins::WIRE_SIZE])?);
         *off += PreaggBins::WIRE_SIZE;
     }
     Ok(())

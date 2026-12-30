@@ -1,6 +1,6 @@
 use super::bounds::{
-    date_op_safe_impl, extract_date_range_impl, int_const_in_impl, int_op_overflows_impl,
-    interval_day_bounds_impl, series_raises_impl, time_in_range_impl, ts_arg_safe_in_quals_impl,
+    date_op_safe_impl, extract_date_range_impl, int_const_in_impl, int_op_overflows_impl, interval_day_bounds_impl,
+    series_raises_impl, time_in_range_impl, ts_arg_safe_in_quals_impl,
 };
 use super::native;
 use super::safety::cast_raises_impl;
@@ -9,8 +9,8 @@ use crate::guard::cstr_or_empty;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CASE_EXPR, TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_JSON_EXPR, TAG_NEXT_VALUE_EXPR,
-    TAG_VAR, expr_type, list_first, list_len, list_nth, node_tag, pg_free, u64_ptr,
+    TAG_CASE_EXPR, TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_JSON_EXPR, TAG_NEXT_VALUE_EXPR, TAG_VAR, expr_type,
+    list_first, list_len, list_nth, node_tag, pg_free, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::RELKIND_FOREIGN_TABLE;
@@ -18,13 +18,12 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{
-    BOOLOID, BPCHAROID, BYTEAOID, CHAROID, DATEOID, FIRST_NORMAL_OID, FLOAT4OID, FLOAT8OID,
-    INT2OID, INT4OID, INT8OID, INTERVALOID, JSONBOID, JSONOID, NAMEOID, NUMERICOID, OIDOID,
-    TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, TIMETZOID, USECS_PER_DAY, UUIDOID, VARCHAROID,
+    BOOLOID, BPCHAROID, BYTEAOID, CHAROID, DATEOID, FIRST_NORMAL_OID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
+    INTERVALOID, JSONBOID, JSONOID, NAMEOID, NUMERICOID, OIDOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID,
+    TIMETZOID, USECS_PER_DAY, UUIDOID, VARCHAROID,
 };
 use sift_agg_vexpr::agg_root::{
-    agg_json_value_type_safe as json_value_type_safe,
-    is_raising_builtin_name as call_is_raising_name,
+    agg_json_value_type_safe as json_value_type_safe, is_raising_builtin_name as call_is_raising_name,
     is_volatile_quiet_name as volatile_call_quiet_name,
 };
 use sift_host::SiftError;
@@ -80,17 +79,8 @@ const BASE_CAL_UNITS: &[&str] = &[
     "millennium",
     "millennia",
 ];
-const PEXT_CAL_UNITS: &[&str] = &[
-    "epoch",
-    "dow",
-    "isodow",
-    "doy",
-    "isoyear",
-    "julian",
-    "timezone",
-    "timezone_hour",
-    "timezone_minute",
-];
+const PEXT_CAL_UNITS: &[&str] =
+    &["epoch", "dow", "isodow", "doy", "isoyear", "julian", "timezone", "timezone_hour", "timezone_minute"];
 pub const REGEX_OPS: &[&str] = &[
     "textregexeq",
     "textregexne",
@@ -121,21 +111,9 @@ fn safe_int_divisor(name: &str, args: *mut sift_abi::PgNode) -> Result<bool, Sif
 }
 fn path_call_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let n = list_len(args);
-    let path = if n >= 2 {
-        list_nth(args, 1)
-    } else {
-        ptr::null_mut()
-    };
-    let vars = if n >= 3 {
-        list_nth(args, 2)
-    } else {
-        ptr::null_mut()
-    };
-    let silent = if n >= 4 {
-        list_nth(args, 3)
-    } else {
-        ptr::null_mut()
-    };
+    let path = if n >= 2 { list_nth(args, 1) } else { ptr::null_mut() };
+    let vars = if n >= 3 { list_nth(args, 2) } else { ptr::null_mut() };
+    let silent = if n >= 4 { list_nth(args, 3) } else { ptr::null_mut() };
     let no_object = if !vars.is_null() {
         if node_tag(vars) != TAG_CONST {
             true
@@ -156,10 +134,7 @@ fn path_call_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if quiet {
         return Ok(false);
     }
-    if path.is_null()
-        || node_tag(path) != TAG_CONST
-        || (pg_fields::const_info(path.cast()) >> 32) != 0
-    {
+    if path.is_null() || node_tag(path) != TAG_CONST || (pg_fields::const_info(path.cast()) >> 32) != 0 {
         return Ok(true);
     }
     super::jsonb::jsp_raises_const(path)
@@ -175,10 +150,7 @@ fn field_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let kv = pg_fields::const_info(k.cast());
     Ok((kv >> 32) == 0 && (pg_fields::const_int(k.cast()) as i64 as i32) == 0)
 }
-fn text_const_arg(
-    args: *mut sift_abi::PgNode,
-    idx: i32,
-) -> Result<Option<Option<*mut sift_abi::PgNode>>, SiftError> {
+fn text_const_arg(args: *mut sift_abi::PgNode, idx: i32) -> Result<Option<Option<*mut sift_abi::PgNode>>, SiftError> {
     let n = list_nth(args, idx);
     if node_tag(n) != TAG_CONST {
         return Ok(None);
@@ -203,11 +175,7 @@ fn cal_unit_raises(
 ) -> Result<bool, SiftError> {
     if !matches!(
         src,
-        "timestamp_trunc"
-            | "timestamptz_trunc"
-            | "timestamptz_trunc_zone"
-            | "timestamp_part"
-            | "timestamptz_part"
+        "timestamp_trunc" | "timestamptz_trunc" | "timestamptz_trunc_zone" | "timestamp_part" | "timestamptz_part"
     ) {
         return Ok(true);
     }
@@ -233,11 +201,7 @@ fn cal_unit_raises(
         }
     }
     if part && !ok {
-        let lim = if src == "timestamptz_part" {
-            PEXT_CAL_UNITS.len()
-        } else {
-            PEXT_CAL_UNITS.len() - 3
-        };
+        let lim = if src == "timestamptz_part" { PEXT_CAL_UNITS.len() } else { PEXT_CAL_UNITS.len() - 3 };
         ok = PEXT_CAL_UNITS[..lim].iter().any(|&p| us == p);
     }
     if !ok {
@@ -274,14 +238,7 @@ fn cal_unit_raises(
                 lo_us = min_ts;
             }
         }
-        return Ok(!time_in_range_impl(
-            ts_raw,
-            lo_us,
-            end_ts - 1,
-            true,
-            quals,
-            rtable,
-        )?);
+        return Ok(!time_in_range_impl(ts_raw, lo_us, end_ts - 1, true, quals, rtable)?);
     }
     Ok(false)
 }
@@ -316,10 +273,7 @@ fn build_object_raises(args: *mut sift_abi::PgNode, is_jsonb: bool) -> Result<bo
         if i % 2 == 0 {
             if node_tag(a) != TAG_CONST
                 || (pg_fields::const_info(a.cast()) >> 32) != 0
-                || !matches!(
-                    t,
-                    TEXTOID | VARCHAROID | UNKNOWNOID | INT2OID | INT4OID | INT8OID | BOOLOID
-                )
+                || !matches!(t, TEXTOID | VARCHAROID | UNKNOWNOID | INT2OID | INT4OID | INT8OID | BOOLOID)
             {
                 return Ok(true);
             }
@@ -374,22 +328,14 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
 }
 fn build_array_raises(args: *mut sift_abi::PgNode, is_jsonb: bool) -> Result<bool, SiftError> {
     for a in unsafe { list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
-        let r = if is_jsonb {
-            jsonb_array_input_raises(a)?
-        } else {
-            !json_value_type_safe(expr_type(a)?, false)
-        };
+        let r = if is_jsonb { jsonb_array_input_raises(a)? } else { !json_value_type_safe(expr_type(a)?, false) };
         if r {
             return Ok(true);
         }
     }
     Ok(false)
 }
-fn series_ts_safe(
-    d: *const sift_abi::PgNode,
-    rtable: *mut PgList,
-    queries: *mut PgList,
-) -> Result<bool, SiftError> {
+fn series_ts_safe(d: *const sift_abi::PgNode, rtable: *mut PgList, queries: *mut PgList) -> Result<bool, SiftError> {
     let d = pg_fields::strip(d.cast());
     if d.is_null() || node_tag(d) != TAG_VAR || rtable.is_null() {
         return Ok(false);
@@ -406,8 +352,7 @@ fn series_ts_safe(
     if rw[0] != RTE_FUNCTION || list_len(fns.cast_const().cast()) != 1 {
         return Ok(false);
     }
-    let f = fields::range_function((list_first(fns.cast_const().cast())).cast())[0]
-        as *mut sift_abi::PgNode;
+    let f = fields::range_function((list_first(fns.cast_const().cast())).cast())[0] as *mut sift_abi::PgNode;
     if node_tag(f) != TAG_FUNCEXPR {
         return Ok(false);
     }
@@ -436,22 +381,8 @@ fn series_ts_safe(
     let hi_us = ((cw[5] as i64) - 1) - 366_002i64 * USECS_PER_DAY;
     Ok(slo >= -200_000
         && shi <= 200_000
-        && time_in_range_impl(
-            list_first(fargs),
-            lo_us,
-            hi_us,
-            false,
-            ptr::null_mut(),
-            rtable,
-        )?
-        && time_in_range_impl(
-            list_nth(fargs, 1),
-            lo_us,
-            hi_us,
-            false,
-            ptr::null_mut(),
-            rtable,
-        )?)
+        && time_in_range_impl(list_first(fargs), lo_us, hi_us, false, ptr::null_mut(), rtable)?
+        && time_in_range_impl(list_nth(fargs, 1), lo_us, hi_us, false, ptr::null_mut(), rtable)?)
 }
 fn series_ts_op_safe(
     name: &str,
@@ -480,8 +411,7 @@ fn series_ts_op_safe(
     };
     Ok(lo >= -200_000
         && hi <= 200_000
-        && (series_ts_safe(ts, rtable, queries)?
-            || ts_arg_safe_in_quals_impl(ts, quals, rtable, queries, true)?))
+        && (series_ts_safe(ts, rtable, queries)? || ts_arg_safe_in_quals_impl(ts, quals, rtable, queries, true)?))
 }
 pub fn name_raises(
     name: &str,
@@ -514,12 +444,8 @@ pub fn name_raises(
         "split_part" => field_raises(args),
         "generate_series" => series_raises_impl(args),
         "current_setting" => setting_raises(args),
-        "jsonb_build_object" | "json_build_object" => {
-            build_object_raises(args, name == "jsonb_build_object")
-        }
-        "jsonb_build_array" | "json_build_array" => {
-            build_array_raises(args, name == "jsonb_build_array")
-        }
+        "jsonb_build_object" | "json_build_object" => build_object_raises(args, name == "jsonb_build_object"),
+        "jsonb_build_array" | "json_build_array" => build_array_raises(args, name == "jsonb_build_array"),
         "timestamp_trunc" | "timestamptz_trunc" | "timestamptz_trunc_zone" | "interval_trunc" => {
             cal_unit_raises(name, args, false, quals, rtable, queries, ignore_bc_trunc)
         }
@@ -528,11 +454,7 @@ pub fn name_raises(
         }
         "text_substr" | "bytea_substr" => {
             let n = list_len(args);
-            let last = if n > 0 {
-                list_nth(args, n - 1)
-            } else {
-                ptr::null_mut()
-            };
+            let last = if n > 0 { list_nth(args, n - 1) } else { ptr::null_mut() };
             Ok(!int_const_in_impl(last, 0, i64::from(i32::MAX), true)?)
         }
         _ => Ok(false),
@@ -543,15 +465,13 @@ pub fn user_range(typid: u32) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let t = leaf::base_type(typid)? as u32;
-    Ok(t >= FIRST_NORMAL_OID
-        && (native::type_info_bool(3, u64::from(t))? || native::type_info_bool(4, u64::from(t))?))
+    Ok(t >= FIRST_NORMAL_OID && (native::type_info_bool(3, u64::from(t))? || native::type_info_bool(4, u64::from(t))?))
 }
 pub fn user_opr(opr: u32) -> Result<bool, SiftError> {
     if opr == 0 {
         return Ok(false);
     }
-    Ok(opr >= FIRST_NORMAL_OID
-        || (leaf::operator_function(u64::from(opr))? as u32) >= FIRST_NORMAL_OID)
+    Ok(opr >= FIRST_NORMAL_OID || (leaf::operator_function(u64::from(opr))? as u32) >= FIRST_NORMAL_OID)
 }
 pub fn own_comparison(t: u32) -> Result<bool, SiftError> {
     let w = native::type_cache_raw(u64::from(t))?;
@@ -613,8 +533,9 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
     }
     let tt = leaf::type_kind(t)?;
     if tt != TYPTYPE_COMPOSITE {
-        return Ok(t >= FIRST_NORMAL_OID
-            && (native::type_info_bool(3, u64::from(t))? || (depth > 0 && tt != TYPTYPE_ENUM)));
+        return Ok(
+            t >= FIRST_NORMAL_OID && (native::type_info_bool(3, u64::from(t))? || (depth > 0 && tt != TYPTYPE_ENUM))
+        );
     }
     if own_comparison(t)? {
         return Ok(true);
@@ -630,8 +551,8 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
 }
 pub fn node_raises_itself_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     match node_tag(n) {
-        TAG_COERCE_TO_DOMAIN | TAG_JSON_EXPR | TAG_JSON_CTOR_EXPR | TAG_XML_EXPR
-        | TAG_TABLE_FUNC | TAG_NEXT_VALUE_EXPR => Ok(true),
+        TAG_COERCE_TO_DOMAIN | TAG_JSON_EXPR | TAG_JSON_CTOR_EXPR | TAG_XML_EXPR | TAG_TABLE_FUNC
+        | TAG_NEXT_VALUE_EXPR => Ok(true),
         TAG_COERCE_VIA_IO => cast_raises_impl(n),
         CALL_RAISES_TAG_ARRAY_EXPR => Ok(fields::array_expr((n).cast())[0] != 0),
         TAG_SUBSCRIPTING_REF => {
@@ -646,13 +567,8 @@ pub fn node_raises_itself_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftErr
         _ => Ok(false),
     }
 }
-pub unsafe extern "C" fn agg_volatile_call_quiet(
-    src: *const c_char,
-    args: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(false, {
-        Ok(args.is_null() && volatile_call_quiet_name(unsafe { cstr_or_empty(src) }))
-    })
+pub unsafe extern "C" fn agg_volatile_call_quiet(src: *const c_char, args: *mut sift_abi::PgNode) -> bool {
+    ile_pg_entry!(false, { Ok(args.is_null() && volatile_call_quiet_name(unsafe { cstr_or_empty(src) })) })
 }
 pub fn rte_raises_itself_impl(rte: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     use crate::plan::host::client::read;
@@ -693,6 +609,5 @@ pub unsafe extern "C" fn agg_rte_raises_itself(rte: *const sift_abi::PgNode) -> 
 pub use super::call_raises_ops::*;
 use crate::abi::consts::RTE_FUNCTION;
 use crate::abi::consts::{
-    F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, INT8ARRAYOID, TEXTARRAYOID, TIDOID,
-    UNKNOWNOID,
+    F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, INT8ARRAYOID, TEXTARRAYOID, TIDOID, UNKNOWNOID,
 };

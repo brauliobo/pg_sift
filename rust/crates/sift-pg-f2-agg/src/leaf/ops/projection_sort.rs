@@ -26,12 +26,7 @@ pub(crate) struct PsOrderKey {
 
 #[inline]
 pub(crate) unsafe fn sift_pg_ps_body(node: *mut sift_abi::PgNode) -> *mut CProjSortBody {
-    unsafe {
-        leaf::custom_scan::CustomPrivate::new(node.cast())
-            .query()
-            .arg8
-            .cast()
-    }
+    unsafe { leaf::custom_scan::CustomPrivate::new(node.cast()).query().arg8.cast() }
 }
 
 pub(crate) unsafe fn sift_pg_ps_pack_ints(
@@ -86,15 +81,9 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
             })?;
             val
         } else {
-            let mut ie = leaf::custom_scan::ExecInitExpr {
-                arg0: arg.cast(),
-                ..Default::default()
-            };
+            let mut ie = leaf::custom_scan::ExecInitExpr { arg0: arg.cast(), ..Default::default() };
             pg_try(|eb| ie.call(eb))?;
-            let mut ev = leaf::custom_scan::ExecEvalExprSwitchContext::new(
-                ie.arg0.cast(),
-                econtext.cast(),
-            );
+            let mut ev = leaf::custom_scan::ExecEvalExprSwitchContext::new(ie.arg0.cast(), econtext.cast());
             pg_try(|eb| ev.call(eb))?;
             is_null = ev.flag0;
             ev.value0
@@ -141,9 +130,7 @@ pub(crate) unsafe fn sift_pg_ps_shape(
             tuples: a.cost1,
             allvisfrac: a.cost2,
             cpu_op_cost: a.cost3,
-            cpu_tup_cost: ptr::read_unaligned(core::ptr::with_exposed_provenance::<f64>(
-                a.value0 as usize,
-            )),
+            cpu_tup_cost: ptr::read_unaligned(core::ptr::with_exposed_provenance::<f64>(a.value0 as usize)),
             pages: a.oid1,
             proj_max_cols: a.oid2,
             tablespace: a.oid3,
@@ -159,12 +146,7 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     pk: *const c_void,
 ) -> Result<Option<PsOrderKey>, SiftError> {
     unsafe {
-        let mut a = leaf::custom_scan::PathkeySortop::new(
-            1,
-            root.cast(),
-            rel.cast(),
-            crate::common::host_arg(pk),
-        );
+        let mut a = leaf::custom_scan::PathkeySortop::new(1, root.cast(), rel.cast(), crate::common::host_arg(pk));
         pg_try(|eb| a.call(eb))?;
         if !a.flag0 {
             return Ok(None);
@@ -199,19 +181,11 @@ pub(crate) unsafe fn ps_pred_implied_by(
 ) -> Result<bool, SiftError> {
     unsafe {
         let pred = if !derived.is_null() {
-            let mut r = leaf::primitives::Catalog {
-                arg0: derived.cast(),
-                ..Default::default()
-            };
+            let mut r = leaf::primitives::Catalog { arg0: derived.cast(), ..Default::default() };
             pg_try(|eb| r.call(eb))?;
             r.arg1.cast()
         } else if !ix.is_null() {
-            let mut r = leaf::custom_scan::PlannerRtFetch {
-                oid0: 7,
-                flag0: true,
-                arg2: ix,
-                ..Default::default()
-            };
+            let mut r = leaf::custom_scan::PlannerRtFetch { oid0: 7, flag0: true, arg2: ix, ..Default::default() };
             pg_try(|eb| r.call(eb))?;
             r.arg0
         } else {
@@ -270,14 +244,10 @@ pub(crate) unsafe fn ps_expr_type_check(
 
 pub(crate) unsafe fn ps_op_strategy(opno: u32) -> Result<Option<(c_int, c_int)>, SiftError> {
     unsafe {
-        let mut a = leaf::primitives::OpStrategies {
-            oid1: opno,
-            ..Default::default()
-        };
+        let mut a = leaf::primitives::OpStrategies { oid1: opno, ..Default::default() };
         pg_try(|eb| a.call(eb))?;
-        let Some(strat) = (0..pg_list_len(a.arg0.cast()))
-            .map(|i| pg_list_nth_int(a.arg0.cast(), i))
-            .find(|s| (1..=5).contains(s))
+        let Some(strat) =
+            (0..pg_list_len(a.arg0.cast())).map(|i| pg_list_nth_int(a.arg0.cast(), i)).find(|s| (1..=5).contains(s))
         else {
             return Ok(None);
         };
@@ -287,10 +257,7 @@ pub(crate) unsafe fn ps_op_strategy(opno: u32) -> Result<Option<(c_int, c_int)>,
     }
 }
 
-pub(crate) unsafe fn ps_make_scan_key(
-    ints: [c_int; 6],
-    expr: *const c_void,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn ps_make_scan_key(ints: [c_int; 6], expr: *const c_void) -> Result<*mut c_void, SiftError> {
     let arg = if !expr.is_null() {
         expr.cast_mut()
     } else if ints[4] == 0 {
@@ -326,10 +293,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 
-pub(crate) unsafe fn ps_eval_qual(
-    node: *mut sift_abi::PgNode,
-    vet_slot: *mut c_void,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn ps_eval_qual(node: *mut sift_abi::PgNode, vet_slot: *mut c_void) -> Result<bool, SiftError> {
     let mut kept = false;
     pg_try(|eb| unsafe { sift_f2agg_projection_qual(node.cast(), vet_slot.cast(), &mut kept, eb) })?;
     Ok(kept)
@@ -365,21 +329,16 @@ pub(crate) unsafe fn ps_fallback_scan(
             );
             pg_try(|eb| ts.call(eb))?;
             br.sort = ts.arg0.cast();
-            let mut sl = leaf::custom_scan::MakeSingleTupleTableSlot {
-                flag0: true,
-                arg0: td.cast(),
-            };
+            let mut sl = leaf::custom_scan::MakeSingleTupleTableSlot { flag0: true, arg0: td.cast() };
             pg_try(|eb| sl.call(eb))?;
             br.sort_slot = sl.arg0.cast();
         }
         if sp.limit > 0 {
-            let mut sb =
-                leaf::custom_scan::TuplesortSetBound::new(br.sort.cast(), i64::from(sp.limit));
+            let mut sb = leaf::custom_scan::TuplesortSetBound::new(br.sort.cast(), i64::from(sp.limit));
             pg_try(|eb| sb.call(eb))?;
         }
         loop {
-            let mut gn =
-                leaf::custom_scan::TableScanGetnextslot::new(scan.cast(), br.vet_slot.cast());
+            let mut gn = leaf::custom_scan::TableScanGetnextslot::new(scan.cast(), br.vet_slot.cast());
             pg_try(|eb| gn.call(eb))?;
             if !gn.flag0 {
                 break;
@@ -387,10 +346,7 @@ pub(crate) unsafe fn ps_fallback_scan(
             let mut cfi = leaf::primitives::CheckForInterrupts::default();
             pg_try(|eb| cfi.call(eb))?;
             if ps_eval_qual(node, br.vet_slot)? {
-                let mut pt = leaf::custom_scan::TuplesortPuttupleslot::new(
-                    br.sort.cast(),
-                    br.vet_slot.cast(),
-                );
+                let mut pt = leaf::custom_scan::TuplesortPuttupleslot::new(br.sort.cast(), br.vet_slot.cast());
                 pg_try(|eb| pt.call(eb))?;
             }
         }
@@ -416,9 +372,7 @@ pub(crate) unsafe fn ps_cleanup(b: *mut CProjSortBody) -> Result<(), SiftError> 
         }
         for slot in [br.vet_slot, br.sort_slot] {
             if !slot.is_null() {
-                res = res.and(pg_try(|eb| {
-                    leaf::custom_scan::exec_drop_single_tuple_table_slot(slot.cast(), eb)
-                }));
+                res = res.and(pg_try(|eb| leaf::custom_scan::exec_drop_single_tuple_table_slot(slot.cast(), eb)));
             }
         }
         if br.vmbuf != INVALID_BUFFER {
@@ -452,20 +406,12 @@ pub(crate) unsafe fn ps_explain(
             pg_try(|eb| ae.call(eb))?;
         }
         pg_try(|eb| {
-            leaf::custom_scan::explain_property_text(
-                es.cast(),
-                c"Projection".as_ptr().cast_mut(),
-                pname.cast_mut(),
-                eb,
-            )
+            leaf::custom_scan::explain_property_text(es.cast(), c"Projection".as_ptr().cast_mut(), pname.cast_mut(), eb)
         })?;
         let sp = &*br.spec;
         if sp.ios {
-            let mut ep = leaf::custom_scan::ExplainPropertyBool::new(
-                true,
-                es.cast(),
-                c"Index Only".as_ptr().cast_mut(),
-            );
+            let mut ep =
+                leaf::custom_scan::ExplainPropertyBool::new(true, es.cast(), c"Index Only".as_ptr().cast_mut());
             pg_try(|eb| ep.call(eb))?;
         }
         if analyze && br.began {
@@ -494,19 +440,12 @@ pub(crate) unsafe fn ps_explain(
             }
             for (k, v) in [
                 (c"Projection Parts Sought", i64::from(st.nseeked)),
-                (
-                    c"Projection Granules Skipped",
-                    i64::from(st.granules_skipped),
-                ),
+                (c"Projection Granules Skipped", i64::from(st.granules_skipped)),
                 (c"Projection Granules Read", i64::from(st.granules_read)),
                 (c"Base Parts Read", i64::from(st.nbase)),
                 (c"Base Rows Read", st.nrest_rows),
             ] {
-                let mut ep = leaf::custom_scan::ExplainPropertyInteger::new(
-                    v,
-                    es.cast(),
-                    k.as_ptr().cast_mut(),
-                );
+                let mut ep = leaf::custom_scan::ExplainPropertyInteger::new(v, es.cast(), k.as_ptr().cast_mut());
                 pg_try(|eb| ep.call(eb))?;
             }
         }

@@ -1,28 +1,25 @@
 use crate::hooks::{
-    SiftRsUnRecfnLayoutArgs, agg_class_of_oid, make_strview, sift_agg_elem_fn_oid,
-    sift_agg_elem_late, sift_col_numeric_key_exact, sift_gather_width,
-    sift_rs_un_numeric_f8_needs_tiebreak, sift_rs_un_numeric_f8_tiebreak, sift_rs_un_recfn_cast_fn,
-    sift_rs_un_recfn_col_type, sift_rs_un_recfn_layout,
+    SiftRsUnRecfnLayoutArgs, agg_class_of_oid, make_strview, sift_agg_elem_fn_oid, sift_agg_elem_late,
+    sift_col_numeric_key_exact, sift_gather_width, sift_rs_un_numeric_f8_needs_tiebreak,
+    sift_rs_un_numeric_f8_tiebreak, sift_rs_un_recfn_cast_fn, sift_rs_un_recfn_col_type, sift_rs_un_recfn_layout,
 };
 use crate::plan::abi::unnest::{
-    F_JSONB_ARRAY_ELEMENTS, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING,
-    MCXT_ALLOC_ZERO, SAGG_E_MEMBERS, SAGG_JX_RAISES, SAGG_JX_VALUE, SAGG_V_CAST, SAGG_V_NONE,
-    SAGG_V_NUMBER, SAGG_V_NUMERIC, SAGG_V_RAW, SAGG_V_TEXT, SIFT_ELEM_KIND_JNULL,
-    SIFT_ELEM_KIND_VALUE, SIFT_VEC_ALIGN, SIFT_VEC_PAD, WJB_ELEM, elem_ord_slot,
+    F_JSONB_ARRAY_ELEMENTS, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING, MCXT_ALLOC_ZERO, SAGG_E_MEMBERS,
+    SAGG_JX_RAISES, SAGG_JX_VALUE, SAGG_V_CAST, SAGG_V_NONE, SAGG_V_NUMBER, SAGG_V_NUMERIC, SAGG_V_RAW, SAGG_V_TEXT,
+    SIFT_ELEM_KIND_JNULL, SIFT_ELEM_KIND_VALUE, SIFT_VEC_ALIGN, SIFT_VEC_PAD, WJB_ELEM, elem_ord_slot,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{DEFAULT_COLLATION_OID, F_JSONB_EXTRACT_PATH_TEXT, SAGG_E_EACH};
 use crate::plan::unnest::host::{
-    alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, mcxt_alloc, mcxt_alloc_aligned,
-    mcxt_pfree, node_inspect, pg_globals, requests, text_datum_to_cstr,
+    alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, mcxt_alloc, mcxt_alloc_aligned, mcxt_pfree,
+    node_inspect, pg_globals, requests, text_datum_to_cstr,
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM};
 use sift_abi::pg::{
-    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID,
-    VARCHAROID,
+    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID, VARCHAROID,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXElem;
@@ -139,17 +136,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
             *rv.has_late = has_late;
             if e.r#fn >= SAGG_E_EACH {
                 td_init_entry(f, 1, c"key".as_ptr(), TEXTOID, 0)?;
-                td_init_entry(
-                    f,
-                    2,
-                    c"value".as_ptr(),
-                    if e.r#fn == SAGG_E_EACH {
-                        JSONBOID
-                    } else {
-                        TEXTOID
-                    },
-                    0,
-                )?;
+                td_init_entry(f, 2, c"value".as_ptr(), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0)?;
             }
             if e.r#fn == SAGG_E_MEMBERS {
                 td_init_entry(f, 1, c"value".as_ptr(), JSONBOID, 0)?;
@@ -173,21 +160,12 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     dr.i32s[0] = 5;
                     dr.u64s[0] = (txt) as usize as u64;
                     let det = dr.execute()?;
-                    crate::guard::opt_slice_mut(rv.mkey, e.ncols as usize)[c as usize] =
-                        det.arg0.cast();
-                    crate::guard::opt_slice_mut(rv.mkeylen, e.ncols as usize)[c as usize] =
-                        det.u32s[0] as c_int;
+                    crate::guard::opt_slice_mut(rv.mkey, e.ncols as usize)[c as usize] = det.arg0.cast();
+                    crate::guard::opt_slice_mut(rv.mkeylen, e.ncols as usize)[c as usize] = det.u32s[0] as c_int;
                 } else {
-                    let typ = if e.col_kind[c as usize] {
-                        JSONBOID
-                    } else {
-                        e.col_type[c as usize]
-                    };
-                    let coll = if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT {
-                        DEFAULT_COLLATION_OID
-                    } else {
-                        0
-                    };
+                    let typ = if e.col_kind[c as usize] { JSONBOID } else { e.col_type[c as usize] };
+                    let coll =
+                        if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT { DEFAULT_COLLATION_OID } else { 0 };
                     td_init_entry(f, dc + 1, s, typ, coll)?;
                     dc += 1;
                 }
@@ -222,11 +200,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                 };
                 fr.i32s[1] = i32::from(e.r#fn == SAGG_E_EACH && e.vread == SAGG_V_TEXT);
             }
-            fr.u32s[1] = if e.r#fn == SAGG_E_MEMBERS {
-                F_JSONB_ARRAY_ELEMENTS
-            } else {
-                sift_agg_elem_fn_oid(e.r#fn)
-            };
+            fr.u32s[1] = if e.r#fn == SAGG_E_MEMBERS { F_JSONB_ARRAY_ELEMENTS } else { sift_agg_elem_fn_oid(e.r#fn) };
             fr.execute()?;
             Ok(f)
         })();
@@ -270,9 +244,7 @@ unsafe fn put_cell(
                 fr.u64s[0] = d;
                 ptr::write_unaligned(v.data.cast::<f64>().add(ku), fr.execute()?.f64s[0]);
             }
-            BOOLOID => {
-                ptr::write_unaligned(v.data.cast::<i64>().add(ku), i64::from((d & 0xff) != 0))
-            }
+            BOOLOID => ptr::write_unaligned(v.data.cast::<i64>().add(ku), i64::from((d & 0xff) != 0)),
             INT2OID => ptr::write_unaligned(v.data.cast::<i64>().add(ku), i64::from(d as i16)),
             INT4OID => ptr::write_unaligned(v.data.cast::<i64>().add(ku), i64::from(d as i32)),
             _ => ptr::write_unaligned(v.data.cast::<i64>().add(ku), d as i64),
@@ -351,11 +323,7 @@ unsafe fn recfn_next_inner(
                 let e = &mut ev[c];
                 e.r#type = vtype;
                 e.typid = if vtype == SVEC_DATUM { ct } else { 0 };
-                e.typlen = if vtype == SVEC_DATUM {
-                    crate::guard::opt_slice(rv.typlen, ncols)[c]
-                } else {
-                    0
-                };
+                e.typlen = if vtype == SVEC_DATUM { crate::guard::opt_slice(rv.typlen, ncols)[c] } else { 0 };
                 e.typbyval = vtype == SVEC_DATUM && crate::guard::opt_slice(rv.typbyval, ncols)[c];
                 let w = sift_gather_width(vtype);
                 e.data = (mcxt_alloc_aligned(
@@ -365,12 +333,7 @@ unsafe fn recfn_next_inner(
                     MCXT_ALLOC_ZERO,
                 )?)
                 .cast();
-                e.valid = mcxt_alloc(
-                    cx,
-                    (room.div_ceil(64) as usize + 1) * size_of::<u64>(),
-                    true,
-                )?
-                .cast();
+                e.valid = mcxt_alloc(cx, (room.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.cast();
                 e.all_valid = false;
             }
             let jbv_sz = {
@@ -423,25 +386,21 @@ unsafe fn recfn_next_inner(
                                 kr.i32s[0] = 3;
                                 kr.i32s[1] = crate::guard::opt_slice(rv.mkeylen, ncols)[c];
                                 kr.arg0 = cont;
-                                kr.arg1 = (crate::guard::opt_slice(rv.mkey, ncols)[c])
-                                    as *mut sift_abi::PgNode;
+                                kr.arg1 = (crate::guard::opt_slice(rv.mkey, ncols)[c]) as *mut sift_abi::PgNode;
                                 let kout = kr.execute()?;
                                 let ftype = kout.i32s[0];
                                 if ftype >= 0 && ftype != JBV_NULL {
                                     let v = &mut ev[c];
                                     let ku = idx as usize;
-                                    crate::guard::opt_slice_mut(v.valid, (ku >> 6) + 1)[ku >> 6] |=
-                                        1u64 << (ku & 63);
+                                    crate::guard::opt_slice_mut(v.valid, (ku >> 6) + 1)[ku >> 6] |= 1u64 << (ku & 63);
                                     match ftype {
                                         JBV_STRING => {
                                             let sl = sift_pg_base::guard::opt_slice(
                                                 kout.arg0.cast::<u8>(),
                                                 kout.i32s[1].max(0) as usize,
                                             );
-                                            crate::guard::opt_slice_mut::<CSiftStrView>(
-                                                v.data.cast(),
-                                                ku + 1,
-                                            )[ku] = make_strview(sl);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(v.data.cast(), ku + 1)[ku] =
+                                                make_strview(sl);
                                         }
                                         JBV_BOOL => {
                                             let b = if kout.i32s[1] != 0 {
@@ -449,25 +408,21 @@ unsafe fn recfn_next_inner(
                                             } else {
                                                 b"false".as_slice()
                                             };
-                                            crate::guard::opt_slice_mut::<CSiftStrView>(
-                                                v.data.cast(),
-                                                ku + 1,
-                                            )[ku] = make_strview(b);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(v.data.cast(), ku + 1)[ku] =
+                                                make_strview(b);
                                         }
                                         JBV_NUMERIC | JBV_BINARY => {
                                             let sptr = kout.arg0.cast::<c_char>();
                                             let sl = sift_pg_base::cstr::cstr_bytes(sptr);
-                                            crate::guard::opt_slice_mut::<CSiftStrView>(
-                                                v.data.cast(),
-                                                ku + 1,
-                                            )[ku] = make_strview(sl);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(v.data.cast(), ku + 1)[ku] =
+                                                make_strview(sl);
                                             if sl.len() <= 12 {
                                                 mcxt_pfree(kout.arg0.cast())?;
                                             }
                                         }
                                         _ => {
-                                            crate::guard::opt_slice_mut(v.valid, (ku >> 6) + 1)
-                                                [ku >> 6] &= !(1u64 << (ku & 63));
+                                            crate::guard::opt_slice_mut(v.valid, (ku >> 6) + 1)[ku >> 6] &=
+                                                !(1u64 << (ku & 63));
                                         }
                                     }
                                 }
@@ -491,11 +446,7 @@ unsafe fn recfn_next_inner(
                         break;
                     }
                     k = idx + 1;
-                    let width = if fn_kind >= SAGG_E_EACH {
-                        2
-                    } else {
-                        ncols - usize::from(ord_slot >= 0)
-                    };
+                    let width = if fn_kind >= SAGG_E_EACH { 2 } else { ncols - usize::from(ord_slot >= 0) };
                     let vals = crate::guard::opt_slice::<u64>(gout.arg0.cast(), width);
                     let nulls = crate::guard::opt_slice(gout.arg1.cast::<bool>(), width);
                     *rv.ord += 1;
@@ -509,8 +460,7 @@ unsafe fn recfn_next_inner(
                         cr.u64s[0] = vals[0];
                         cr.i32s[1] = 0;
                         cr.i32s[2] = -1;
-                        crate::guard::opt_slice_mut(*rv.key, room as usize)[idx as usize] =
-                            cr.execute()?.u64s[0];
+                        crate::guard::opt_slice_mut(*rv.key, room as usize)[idx as usize] = cr.execute()?.u64s[0];
                         let vn = nulls[1];
                         crate::guard::opt_slice_mut(*rv.val_null, room as usize)[idx as usize] = vn;
                         let val = if vn {
@@ -526,19 +476,8 @@ unsafe fn recfn_next_inner(
                         crate::guard::opt_slice_mut(*rv.val, room as usize)[idx as usize] = val;
                         if kind_slot >= 0 {
                             let jt = json_type_inner(val)?;
-                            let kd = if jt == JBV_NULL {
-                                SIFT_ELEM_KIND_JNULL
-                            } else {
-                                SIFT_ELEM_KIND_VALUE
-                            };
-                            put_cell(
-                                cx,
-                                &mut ev[kind_slot as usize],
-                                INT8OID,
-                                idx,
-                                kd as u64,
-                                false,
-                            )?;
+                            let kd = if jt == JBV_NULL { SIFT_ELEM_KIND_JNULL } else { SIFT_ELEM_KIND_VALUE };
+                            put_cell(cx, &mut ev[kind_slot as usize], INT8OID, idx, kd as u64, false)?;
                         }
                         continue;
                     }
@@ -595,11 +534,7 @@ pub unsafe extern "C" fn sift_agg_recfn_call(
             tsr.i32s[0] = 5;
             tsr.arg0 = f.cast();
             let out = tsr.execute()?;
-            if out.arg0.is_null() {
-                0
-            } else {
-                out.u64s[0] as u32 + 1
-            }
+            if out.arg0.is_null() { 0 } else { out.u64s[0] as u32 + 1 }
         };
         recfn_next_inner(f.cast(), cx, ev, max)
     })
@@ -683,17 +618,14 @@ unsafe fn member_casts(
             if (info.u32s[0] & 2) != 0 {
                 let (cont, ncols, ord_slot) = (info.arg0, *rv.ncols as usize, *rv.ord_slot);
                 for c in 0..ncols {
-                    if c as c_int == ord_slot
-                        || crate::guard::opt_slice(rv.r#type, ev.len())[c] == TEXTOID
-                    {
+                    if c as c_int == ord_slot || crate::guard::opt_slice(rv.r#type, ev.len())[c] == TEXTOID {
                         continue;
                     }
                     let mut kr = requests::JsonValue::default();
                     kr.i32s[0] = 3;
                     kr.i32s[1] = crate::guard::opt_slice(rv.mkeylen, ev.len())[c];
                     kr.arg0 = cont;
-                    kr.arg1 =
-                        (crate::guard::opt_slice(rv.mkey, ev.len())[c]) as *mut sift_abi::PgNode;
+                    kr.arg1 = (crate::guard::opt_slice(rv.mkey, ev.len())[c]) as *mut sift_abi::PgNode;
                     let kout = kr.execute()?;
                     let ftype = kout.i32s[0];
                     if ftype < 0 || ftype == JBV_NULL {
@@ -706,11 +638,7 @@ unsafe fn member_casts(
                             let slen = kout.i32s[1] as usize;
                             if slen < stack.len() {
                                 if slen > 0 {
-                                    sift_pg_base::guard::copy_opt(
-                                        kout.arg0.cast::<u8>(),
-                                        stack.as_mut_ptr(),
-                                        slen,
-                                    );
+                                    sift_pg_base::guard::copy_opt(kout.arg0.cast::<u8>(), stack.as_mut_ptr(), slen);
                                 }
                                 stack[slen] = 0;
                                 stack.as_ptr().cast()

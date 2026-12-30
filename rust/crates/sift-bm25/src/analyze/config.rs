@@ -45,15 +45,8 @@ impl Default for AnalyzerConfig {
 
 impl AnalyzerConfig {
     pub fn new(case_fold: bool, accent_fold: bool, stemmer: Stemmer) -> Self {
-        let mut cfg = Self {
-            case_fold,
-            accent_fold,
-            stemmer,
-            prefix_len: 0,
-            fields: Vec::new(),
-            keyword: false,
-            hash: 0,
-        };
+        let mut cfg =
+            Self { case_fold, accent_fold, stemmer, prefix_len: 0, fields: Vec::new(), keyword: false, hash: 0 };
         cfg.refresh_hash();
         cfg
     }
@@ -85,10 +78,7 @@ impl AnalyzerConfig {
 
     /// Resolves a field name (case-insensitive) to its 1-based index, or `None`.
     pub(crate) fn field_index(&self, name: &str) -> Option<u8> {
-        self.fields
-            .iter()
-            .position(|f| f.eq_ignore_ascii_case(name))
-            .map(|i| (i + 1) as u8)
+        self.fields.iter().position(|f| f.eq_ignore_ascii_case(name)).map(|i| (i + 1) as u8)
     }
 
     #[inline]
@@ -98,10 +88,7 @@ impl AnalyzerConfig {
 }
 
 /// Validates comma-separated lowercase field names with a configurable field limit.
-pub fn parse_and_validate_fields_max(
-    names: &str,
-    max_fields: usize,
-) -> Result<Vec<String>, SiftError> {
+pub fn parse_and_validate_fields_max(names: &str, max_fields: usize) -> Result<Vec<String>, SiftError> {
     if names.is_empty() {
         return Ok(Vec::new());
     }
@@ -110,27 +97,18 @@ pub fn parse_and_validate_fields_max(
         let bytes = part.as_bytes();
         if bytes.is_empty()
             || !(bytes[0].is_ascii_lowercase() || bytes[0] == b'_')
-            || !bytes
-                .iter()
-                .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            || !bytes.iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         {
-            return Err(SiftError::invalid(format!(
-                "invalid sift field names \"{names}\""
-            )));
+            return Err(SiftError::invalid(format!("invalid sift field names \"{names}\"")));
         }
         if out.iter().any(|existing: &String| existing == part) {
-            return Err(SiftError::invalid(format!(
-                "duplicate sift field \"{part}\""
-            )));
+            return Err(SiftError::invalid(format!("duplicate sift field \"{part}\"")));
         }
         out.push(part.to_owned());
     }
     if out.len() > max_fields || names.len() >= SIFT_FIELDS_BYTES {
         return Err(SiftError::limit(
-            format!(
-                "a sift index has at most {max_fields} fields of at most {} bytes of names",
-                SIFT_FIELDS_BYTES - 1
-            ),
+            format!("a sift index has at most {max_fields} fields of at most {} bytes of names", SIFT_FIELDS_BYTES - 1),
             "Index fewer sections, or give them shorter names; sift.field_query weighs the ones that remain.",
         ));
     }

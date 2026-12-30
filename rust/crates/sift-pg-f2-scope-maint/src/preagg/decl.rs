@@ -6,15 +6,10 @@ use crate::host::host_alloc_bytes;
 use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-pub use sift_abi::col::{
-    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-};
-use sift_f2_preagg::decl::{
-    DeclLimits, decl_disabled, is_cube_declared, parse_buckets, parse_decl,
-};
+pub use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
+use sift_f2_preagg::decl::{DeclLimits, decl_disabled, is_cube_declared, parse_buckets, parse_decl};
 use sift_f2_preagg::path::{
-    ColDef, ColKind, ColSchema, ColStore, ColType, PATH_FLAG_DERIVED, PATH_FLAG_LOSSY,
-    PATH_FLAG_WIDE, bucket_check,
+    ColDef, ColKind, ColSchema, ColStore, ColType, PATH_FLAG_DERIVED, PATH_FLAG_LOSSY, PATH_FLAG_WIDE, bucket_check,
 };
 pub use sift_pg_col::host::types::{SIFT_PREAGG_MAX_RLEAVES, SiftPreaggDecl};
 const C_COLD_LOSSY: u16 = 0x0001;
@@ -48,11 +43,7 @@ pub(crate) fn host_alloc_cstr(s: &str) -> *const c_char {
     }
 }
 pub(crate) unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        &[]
-    } else {
-        unsafe { CStr::from_ptr(p).to_bytes() }
-    }
+    if p.is_null() { &[] } else { unsafe { CStr::from_ptr(p).to_bytes() } }
 }
 pub(crate) unsafe fn cstr_str<'a>(p: *const c_char) -> &'a str {
     let b = unsafe { cstr_bytes(p) };
@@ -81,11 +72,7 @@ pub(crate) fn c_col_to_safe_meta(d: &SiftColDef) -> ColDef {
         name: String::new(),
         path: None,
         parent: (d.parent >= 0).then_some(d.parent as usize),
-        kind: if d.kind == SIFT_COLK_GROUP {
-            ColKind::Group
-        } else {
-            ColKind::Scalar
-        },
+        kind: if d.kind == SIFT_COLK_GROUP { ColKind::Group } else { ColKind::Scalar },
         store: match d.store {
             SIFT_COLS_INT => ColStore::Int,
             SIFT_COLS_F4 => ColStore::F4,
@@ -201,12 +188,7 @@ pub unsafe extern "C" fn sift_preagg_buckets_parse(
         if opt.is_null() {
             return ptr::null();
         }
-        (
-            d,
-            cstr_bytes(opt),
-            c_schema_to_safe(schema),
-            sift_f2c_limit_preagg_rleaves().max(0) as usize,
-        )
+        (d, cstr_bytes(opt), c_schema_to_safe(schema), sift_f2c_limit_preagg_rleaves().max(0) as usize)
     };
     match parse_buckets(bytes, safe_schema.as_ref(), strict, max_rl) {
         Ok((bleaf, bcut)) => {
@@ -224,10 +206,7 @@ pub unsafe extern "C" fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bo
     d.ndims > 0 || d.ndist > 0 || d.nrdims > 0 || d.nbuckets > 0
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_decl_distinct(
-    decl: *const SiftPreaggDecl,
-    leaf: c_int,
-) -> bool {
+pub unsafe extern "C" fn sift_preagg_decl_distinct(decl: *const SiftPreaggDecl, leaf: c_int) -> bool {
     let Some(d) = (unsafe { decl.as_ref() }) else {
         return false;
     };
@@ -242,24 +221,13 @@ pub unsafe fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> 
     let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
     d.dim[..nd].contains(&leaf) || d.rdim[..nr].contains(&leaf)
 }
-pub unsafe extern "C" fn sift_preagg_cube_declared(
-    decl: *const SiftPreaggDecl,
-    cd: *const SiftPreaggCubeDesc,
-) -> bool {
+pub unsafe extern "C" fn sift_preagg_cube_declared(decl: *const SiftPreaggDecl, cd: *const SiftPreaggCubeDesc) -> bool {
     unsafe {
         let (Some(d), c) = (decl.as_ref(), &*cd) else {
             return false;
         };
         let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
         let nd = usize::from(c.ndims).min(c.dim_leaf.len());
-        is_cube_declared(
-            d.ndims,
-            d.ndist,
-            &d.rdim[..nr],
-            d.nbuckets,
-            c.flags,
-            c.bin_meas,
-            &c.dim_leaf[..nd],
-        )
+        is_cube_declared(d.ndims, d.ndist, &d.rdim[..nr], d.nbuckets, c.flags, c.bin_meas, &c.dim_leaf[..nd])
     }
 }

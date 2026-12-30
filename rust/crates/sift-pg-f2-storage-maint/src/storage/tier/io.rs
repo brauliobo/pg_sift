@@ -2,8 +2,8 @@ use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP, SIFT_TIER_CHUNK, SIFT_TIER_ETAG_LEN};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
-    SiftTierErrC, map_tier_status, write_tier_err,
+    SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC,
+    map_tier_status, write_tier_err,
 };
 use crate::f2::storage::tier::s3_open::sift_tier_s3_open;
 use core::ffi::{c_char, c_int, c_void};
@@ -60,34 +60,14 @@ pub struct CTierBackendOps {
             *mut SiftTierErrC,
         ) -> c_int,
     >,
-    pub head: Option<
-        unsafe extern "C" fn(
-            *mut CTierBackend,
-            *const c_char,
-            *mut CTierObjInfo,
-            *mut SiftTierErrC,
-        ) -> c_int,
-    >,
+    pub head:
+        Option<unsafe extern "C" fn(*mut CTierBackend, *const c_char, *mut CTierObjInfo, *mut SiftTierErrC) -> c_int>,
     pub get: Option<
-        unsafe extern "C" fn(
-            *mut CTierBackend,
-            *const c_char,
-            u64,
-            u64,
-            *mut c_void,
-            *mut SiftTierErrC,
-        ) -> c_int,
+        unsafe extern "C" fn(*mut CTierBackend, *const c_char, u64, u64, *mut c_void, *mut SiftTierErrC) -> c_int,
     >,
-    pub del:
-        Option<unsafe extern "C" fn(*mut CTierBackend, *const c_char, *mut SiftTierErrC) -> c_int>,
-    pub list: Option<
-        unsafe extern "C" fn(
-            *mut CTierBackend,
-            *const c_char,
-            *mut CTierListing,
-            *mut SiftTierErrC,
-        ) -> c_int,
-    >,
+    pub del: Option<unsafe extern "C" fn(*mut CTierBackend, *const c_char, *mut SiftTierErrC) -> c_int>,
+    pub list:
+        Option<unsafe extern "C" fn(*mut CTierBackend, *const c_char, *mut CTierListing, *mut SiftTierErrC) -> c_int>,
     pub close: Option<unsafe extern "C" fn(*mut CTierBackend)>,
     pub multipart: Option<
         unsafe extern "C" fn(
@@ -100,14 +80,8 @@ pub struct CTierBackendOps {
             *mut SiftTierErrC,
         ) -> c_int,
     >,
-    pub get_batch: Option<
-        unsafe extern "C" fn(
-            *mut CTierBackend,
-            *const CTierRangeGet,
-            c_int,
-            *mut SiftTierErrC,
-        ) -> c_int,
-    >,
+    pub get_batch:
+        Option<unsafe extern "C" fn(*mut CTierBackend, *const CTierRangeGet, c_int, *mut SiftTierErrC) -> c_int>,
     pub async_submit: Option<
         unsafe extern "C" fn(
             *mut CTierBackend,
@@ -118,17 +92,9 @@ pub struct CTierBackendOps {
             *mut SiftTierErrC,
         ) -> c_int,
     >,
-    pub async_step: Option<
-        unsafe extern "C" fn(
-            *mut CTierBackend,
-            *mut c_void,
-            c_int,
-            *mut c_int,
-            *mut SiftTierErrC,
-        ) -> c_int,
-    >,
-    pub async_pop:
-        Option<unsafe extern "C" fn(*mut CTierBackend, *mut c_void, *mut c_void) -> bool>,
+    pub async_step:
+        Option<unsafe extern "C" fn(*mut CTierBackend, *mut c_void, c_int, *mut c_int, *mut SiftTierErrC) -> c_int>,
+    pub async_pop: Option<unsafe extern "C" fn(*mut CTierBackend, *mut c_void, *mut c_void) -> bool>,
     pub async_cancel: Option<unsafe extern "C" fn(*mut CTierBackend, *mut c_void)>,
 }
 unsafe impl Sync for CTierBackendOps {}
@@ -189,12 +155,7 @@ fn sync_parent_dir(path: &Path) {
 }
 fn fill_etag(meta: &fs::Metadata, info: &mut CTierObjInfo) {
     info.len = meta.len();
-    let tag = format!(
-        "f{:x}-{:x}-{:x}",
-        meta.len(),
-        meta.mtime(),
-        meta.mtime_nsec()
-    );
+    let tag = format!("f{:x}-{:x}-{:x}", meta.len(), meta.mtime(), meta.mtime_nsec());
     info.etag = [0; SIFT_TIER_ETAG_LEN];
     let bytes = tag.as_bytes();
     let n = bytes.len().min(SIFT_TIER_ETAG_LEN - 1);
@@ -203,11 +164,7 @@ fn fill_etag(meta: &fs::Metadata, info: &mut CTierObjInfo) {
     }
 }
 fn map_io_err_code(e: &std::io::Error) -> i32 {
-    if e.kind() == std::io::ErrorKind::NotFound {
-        SIFT_TIER_E_NOT_FOUND
-    } else {
-        SIFT_TIER_E_IO
-    }
+    if e.kind() == std::io::ErrorKind::NotFound { SIFT_TIER_E_NOT_FOUND } else { SIFT_TIER_E_IO }
 }
 pub(crate) unsafe fn sift_tier_key_ok(key: *const c_char) -> bool {
     unsafe { opt_cstr(key) }.is_some_and(key_ok)
@@ -249,11 +206,7 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
         let dir = file_be_dir(be);
         let key_s = opt_cstr(key).unwrap_or("");
         let Some(path_s) = join_object_path(&dir, key_s) else {
-            rc_out.write(write_tier_err(
-                tier_err,
-                SIFT_TIER_E_ARG,
-                &format!("{key_s} is not an object name"),
-            ));
+            rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("{key_s} is not an object name")));
             return Ok(());
         };
         let path = Path::new(&path_s);
@@ -269,19 +222,10 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
         }
         let seq = TMP_SERIAL.fetch_add(1, Ordering::Relaxed);
         let tmp_s = format!("{path_s}.tmp.{}.{seq}", std::process::id());
-        let mut f = match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp_s)
-        {
+        let mut f = match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp_s) {
             Ok(f) => f,
             Err(e) => {
-                rc_out.write(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_IO,
-                    &format!("{tmp_s} cannot be created: {e}"),
-                ));
+                rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("{tmp_s} cannot be created: {e}")));
                 return Ok(());
             }
         };
@@ -296,11 +240,7 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
                 return Err(e);
             }
             if let Err(e) = f.write_all(&buf[..(n as usize)]) {
-                rc = write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_IO,
-                    &format!("writing {tmp_s} failed: {e}"),
-                );
+                rc = write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("writing {tmp_s} failed: {e}"));
                 break;
             }
         }
@@ -309,11 +249,7 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
             match f.sync_all().and_then(|()| f.metadata()) {
                 Ok(m) => meta_opt = Some(m),
                 Err(e) => {
-                    rc = write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        &format!("{tmp_s} cannot be synced: {e}"),
-                    );
+                    rc = write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("{tmp_s} cannot be synced: {e}"));
                 }
             }
         }
@@ -321,11 +257,7 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
         if rc == SIFT_TIER_OK
             && let Err(e) = fs::rename(&tmp_s, path)
         {
-            rc = write_tier_err(
-                tier_err,
-                SIFT_TIER_E_IO,
-                &format!("{tmp_s} cannot be renamed into place: {e}"),
-            );
+            rc = write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("{tmp_s} cannot be renamed into place: {e}"));
         }
         if rc != SIFT_TIER_OK {
             let _ = fs::remove_file(&tmp_s);
@@ -348,11 +280,7 @@ unsafe fn resolve_file_obj<'a>(
         let dir = file_be_dir(be);
         let key_s = { opt_cstr(key) }.unwrap_or("");
         let Some(path_s) = join_object_path(&dir, key_s) else {
-            return Err(write_tier_err(
-                err,
-                SIFT_TIER_E_ARG,
-                &format!("{key_s} is not an object name"),
-            ));
+            return Err(write_tier_err(err, SIFT_TIER_E_ARG, &format!("{key_s} is not an object name")));
         };
         Ok((path_s, key_s))
     }
@@ -396,11 +324,7 @@ fn read_exact_at(f: &File, key_s: &str, off: u64, dst: &mut [u8], err: *mut Sift
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(e) => {
-                    return write_tier_err(
-                        err,
-                        SIFT_TIER_E_IO,
-                        &format!("reading object {key_s}: {e}"),
-                    );
+                    return write_tier_err(err, SIFT_TIER_E_IO, &format!("reading object {key_s}: {e}"));
                 }
             }
         }
@@ -446,11 +370,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_del(
         if let Err(e) = fs::remove_file(&path_s)
             && e.kind() != std::io::ErrorKind::NotFound
         {
-            return write_tier_err(
-                    err,
-                    SIFT_TIER_E_IO,
-                    &format!("deleting object {key_s}: {e}"),
-                );
+            return write_tier_err(err, SIFT_TIER_E_IO, &format!("deleting object {key_s}: {e}"));
         }
         sync_parent_dir(Path::new(&path_s));
         SIFT_TIER_OK
@@ -480,11 +400,7 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
                     return Ok(());
                 }
                 Err(e) => {
-                    rc_out.write(write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        &format!("listing {pref_s}: {e}"),
-                    ));
+                    rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("listing {pref_s}: {e}")));
                     return Ok(());
                 }
             }
@@ -503,11 +419,7 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
                 }
                 Some(Err(e)) => {
                     sift_tier_list_close(be, page);
-                    rc_out.write(write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        &format!("listing {pref_s}: {e}"),
-                    ));
+                    rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("listing {pref_s}: {e}")));
                     return Ok(());
                 }
                 Some(Ok(ent)) => {
@@ -518,11 +430,7 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
                     if name_s.starts_with('.') {
                         continue;
                     }
-                    let full_key = if dpart.is_empty() {
-                        name_s.to_owned()
-                    } else {
-                        format!("{dpart}/{name_s}")
-                    };
+                    let full_key = if dpart.is_empty() { name_s.to_owned() } else { format!("{dpart}/{name_s}") };
                     if full_key.starts_with(pref_s) && key_ok(&full_key) {
                         let slot = &mut p.keys[p.n as usize];
                         slot.fill(0);
@@ -559,11 +467,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
             if cur_file.is_none() || cur_key != key_s {
                 drop(cur_file.take());
                 let Some(path_s) = join_object_path(&dir, key_s) else {
-                    return write_tier_err(
-                        err,
-                        SIFT_TIER_E_ARG,
-                        &format!("{key_s} is not an object name"),
-                    );
+                    return write_tier_err(err, SIFT_TIER_E_ARG, &format!("{key_s} is not an object name"));
                 };
                 match File::open(&path_s) {
                     Ok(f) => {
@@ -572,11 +476,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
                         cur_key.push_str(key_s);
                     }
                     Err(e) => {
-                        return write_tier_err(
-                            err,
-                            map_io_err_code(&e),
-                            &format!("object {key_s}: {e}"),
-                        );
+                        return write_tier_err(err, map_io_err_code(&e), &format!("object {key_s}: {e}"));
                     }
                 }
             }
@@ -607,11 +507,7 @@ pub(crate) unsafe fn sift_rs_tier_open(
         let open_ref = &*o;
         let Some(uri_s) = opt_cstr(open_ref.uri) else {
             {
-                let _ = write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_ARG,
-                    "the location is missing or too long",
-                );
+                let _ = write_tier_err(tier_err, SIFT_TIER_E_ARG, "the location is missing or too long");
             }
             return Ok(());
         };
@@ -625,11 +521,7 @@ pub(crate) unsafe fn sift_rs_tier_open(
             }
         };
         if parsed.scheme == TierScheme::File {
-            if let Err(e) = DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&parsed.path)
-            {
+            if let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(&parsed.path) {
                 {
                     let _ = write_tier_err(
                         tier_err,

@@ -22,11 +22,8 @@ pub mod f2 {
     pub use crate::am::vm_recycle;
     pub use crate::am::wal as tbl_wal;
     pub use crate::cd::{
-        dir_cov as cd_dir_cov, epq as cd_epq, fold_idx as cd_fold_idx, foreign as cd_foreign,
-        watch as cd_watch,
+        dir_cov as cd_dir_cov, epq as cd_epq, fold_idx as cd_fold_idx, foreign as cd_foreign, watch as cd_watch,
     };
     pub use crate::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
-    pub use crate::lock::{
-        mxid as lock_mxid, spec as lock_spec, spill as lock_spill, touched as lock_touched,
-    };
+    pub use crate::lock::{mxid as lock_mxid, spec as lock_spec, spill as lock_spill, touched as lock_touched};
 }

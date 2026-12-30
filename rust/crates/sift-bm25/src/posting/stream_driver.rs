@@ -43,13 +43,7 @@ pub trait PostStreamHost {
     fn on_stream_bytes(&mut self, _bytes: usize) {}
     fn on_tf_decode(&mut self, _is_block: bool, _cnt: u32) {}
     fn decode_tf(&mut self, l1: &[u8], nib: &[u8], esc: &[u8], pos: &mut CTfPos, cnt: u32);
-    fn bmw128_ub_scan(
-        &mut self,
-        arr: &[SiftBmw128],
-        k1_1mb: f32,
-        k1_b_inv: f32,
-        w_scale: f32,
-    ) -> f32;
+    fn bmw128_ub_scan(&mut self, arr: &[SiftBmw128], k1_1mb: f32, k1_b_inv: f32, w_scale: f32) -> f32;
 }
 
 /// One decoded 8-group metadata window (`SiftPostWindow`).
@@ -165,16 +159,10 @@ pub struct PostStreamState {
 }
 
 pub(crate) fn corrupt_blob(post_off: u64) -> SiftError {
-    SiftError::corrupt_index(format!(
-        "sift: term blob at {post_off} does not match its dictionary entry"
-    ))
+    SiftError::corrupt_index(format!("sift: term blob at {post_off} does not match its dictionary entry"))
 }
 
-pub(crate) fn read_meta<H: PostStreamHost>(
-    host: &mut H,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
+pub(crate) fn read_meta<H: PostStreamHost>(host: &mut H, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     host.on_meta_bytes(dst.len());
     host.read_bytes(off, dst)
 }
@@ -302,11 +290,7 @@ impl PostStreamState {
             let nval = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
             let ng = u32::from_le_bytes([head[8], head[9], head[10], head[11]]);
             let wide = (bflags & SIFT_F_POFF64) != 0;
-            let tables = if wide {
-                24 + 16 * u64::from(ng)
-            } else {
-                12 + 4 * (3 * u64::from(ng) + 2)
-            };
+            let tables = if wide { 24 + 16 * u64::from(ng) } else { 12 + 4 * (3 * u64::from(ng) + 2) };
             if kind != 2 || nval != df || ng == 0 || tables > codec_len {
                 return Err(corrupt_blob(post_off));
             }
@@ -388,35 +372,17 @@ impl PostStreamState {
             + self.tf_buf.capacity()
     }
 
-    fn read_directory<H: PostStreamHost>(
-        &mut self,
-        host: &mut H,
-        tables: u64,
-    ) -> Result<(), SiftError> {
+    fn read_directory<H: PostStreamHost>(&mut self, host: &mut H, tables: u64) -> Result<(), SiftError> {
         let dir = self.post_off + 12 + 4 * u64::from(self.ng);
         let width = if self.wide { 8u64 } else { 4u64 };
-        self.offsets = dir
-            + if self.wide {
-                4 * (u64::from(self.ng) + 1)
-            } else {
-                0
-            };
-        self.bases = dir
-            + if self.wide {
-                0
-            } else {
-                4 * (u64::from(self.ng) + 1)
-            };
+        self.offsets = dir + if self.wide { 4 * (u64::from(self.ng) + 1) } else { 0 };
+        self.bases = dir + if self.wide { 0 } else { 4 * (u64::from(self.ng) + 1) };
         let mut init_b = [0u8; 8];
         let mut plen_b = [0u8; 8];
         let mut base_b = [0u8; 4];
         let mut last_b = [0u8; 4];
         read_meta(host, self.offsets, &mut init_b[..width as usize])?;
-        read_meta(
-            host,
-            self.offsets + width * u64::from(self.ng),
-            &mut plen_b[..width as usize],
-        )?;
+        read_meta(host, self.offsets + width * u64::from(self.ng), &mut plen_b[..width as usize])?;
         read_meta(host, self.bases, &mut base_b)?;
         read_meta(host, self.bases + 4 * u64::from(self.ng), &mut last_b)?;
         let initial = u64::from_le_bytes(init_b);
@@ -438,11 +404,7 @@ impl PostStreamState {
         host.on_phase(StreamPhase::WindowScores);
         let n = (SIFT_POST_WINDOW as u32).min(self.ng - first);
         let mut raw = [0u8; SIFT_POST_WINDOW * 12];
-        read_meta(
-            host,
-            self.scores + u64::from(first) * 12,
-            &mut raw[..(n as usize) * 12],
-        )?;
+        read_meta(host, self.scores + u64::from(first) * 12, &mut raw[..(n as usize) * 12])?;
         let mut rows = 0u32;
         let w = &mut self.win[slot];
         w.first = first;
@@ -491,22 +453,13 @@ impl PostStreamState {
         Ok(())
     }
 
-    fn read_windir<H: PostStreamHost>(
-        &self,
-        host: &mut H,
-        win_idx: u32,
-    ) -> Result<CWinDirEnt, SiftError> {
+    fn read_windir<H: PostStreamHost>(&self, host: &mut H, win_idx: u32) -> Result<CWinDirEnt, SiftError> {
         let mut raw = [0u8; 8];
         read_meta(host, self.windir + u64::from(win_idx) * 8, &mut raw)?;
         Ok(decode_windir_ent(&raw))
     }
 
-    fn window_seek<H: PostStreamHost>(
-        &mut self,
-        host: &mut H,
-        slot: usize,
-        first: u32,
-    ) -> Result<(), SiftError> {
+    fn window_seek<H: PostStreamHost>(&mut self, host: &mut H, slot: usize, first: u32) -> Result<(), SiftError> {
         host.on_phase(StreamPhase::WindowSeek);
         let wi = first / (SIFT_POST_WINDOW as u32);
         if self.has_windir {
@@ -521,11 +474,7 @@ impl PostStreamState {
     }
 
     /// Loads window containing group index `i` and returns its slot (`0` or `1`).
-    pub fn ensure_window<H: PostStreamHost>(
-        &mut self,
-        host: &mut H,
-        i: u32,
-    ) -> Result<usize, SiftError> {
+    pub fn ensure_window<H: PostStreamHost>(&mut self, host: &mut H, i: u32) -> Result<usize, SiftError> {
         let first = i / (SIFT_POST_WINDOW as u32) * (SIFT_POST_WINDOW as u32);
         let slot = ((first / (SIFT_POST_WINDOW as u32)) & 1) as usize;
         if self.win[slot].first != first || self.win[slot].n == 0 {
@@ -544,45 +493,23 @@ impl PostStreamState {
             }
             Ok(())
         };
-        read_u32s(
-            host,
-            self.post_off + 12 + 4 * u64::from(first),
-            &mut self.win[slot].key[..wn],
-        )?;
-        read_u32s(
-            host,
-            self.bases + 4 * u64::from(first),
-            &mut self.win[slot].base[..=wn],
-        )?;
+        read_u32s(host, self.post_off + 12 + 4 * u64::from(first), &mut self.win[slot].key[..wn])?;
+        read_u32s(host, self.bases + 4 * u64::from(first), &mut self.win[slot].base[..=wn])?;
         if self.wide {
             let mut poff_raw = [0u8; (SIFT_POST_WINDOW + 1) * 8];
-            read_meta(
-                host,
-                self.offsets + 8 * u64::from(first),
-                &mut poff_raw[..(wn + 1) * 8],
-            )?;
+            read_meta(host, self.offsets + 8 * u64::from(first), &mut poff_raw[..(wn + 1) * 8])?;
             for j in 0..=wn {
                 self.win[slot].poff64[j] =
                     u64::from_le_bytes(poff_raw[j * 8..(j + 1) * 8].try_into().unwrap_or([0; 8]));
             }
         } else {
-            read_u32s(
-                host,
-                self.offsets + 4 * u64::from(first),
-                &mut self.win[slot].poff32[..=wn],
-            )?;
+            read_u32s(host, self.offsets + 4 * u64::from(first), &mut self.win[slot].poff32[..=wn])?;
         }
         if first + (wn as u32) < self.ng {
             let mut next_raw = [0u8; 8];
-            read_meta(
-                host,
-                self.scores + u64::from(first + wn as u32) * 12,
-                &mut next_raw,
-            )?;
-            self.win[slot].next_nib =
-                u32::from_le_bytes([next_raw[0], next_raw[1], next_raw[2], next_raw[3]]);
-            self.win[slot].next_esc =
-                u32::from_le_bytes([next_raw[4], next_raw[5], next_raw[6], next_raw[7]]);
+            read_meta(host, self.scores + u64::from(first + wn as u32) * 12, &mut next_raw)?;
+            self.win[slot].next_nib = u32::from_le_bytes([next_raw[0], next_raw[1], next_raw[2], next_raw[3]]);
+            self.win[slot].next_esc = u32::from_le_bytes([next_raw[4], next_raw[5], next_raw[6], next_raw[7]]);
         }
         let mut rows = [0u8; SIFT_POST_WINDOW * SIFT_BLKS_PER_SB];
         let nrows_w = self.win[slot].rows as usize;
@@ -595,22 +522,13 @@ impl PostStreamState {
         }
         host.on_phase(StreamPhase::ExpandBounds);
         let w = &mut self.win[slot];
-        expand_bounds(
-            &w.key[..wn],
-            &w.score[..wn],
-            &rows[..nrows_w * SIFT_BLKS_PER_SB],
-            &mut w.bounds[..wn],
-        );
+        expand_bounds(&w.key[..wn], &w.score[..wn], &rows[..nrows_w * SIFT_BLKS_PER_SB], &mut w.bounds[..wn]);
         host.on_meta_decoded(wn as u32);
         w.loaded = true;
         Ok(slot)
     }
 
-    pub fn window_max_bound<H: PostStreamHost>(
-        &self,
-        host: &mut H,
-        win: u32,
-    ) -> Result<i32, SiftError> {
+    pub fn window_max_bound<H: PostStreamHost>(&self, host: &mut H, win: u32) -> Result<i32, SiftError> {
         if win >= self.nwin {
             return Ok(-1);
         }
@@ -630,12 +548,7 @@ impl PostStreamState {
         Ok(u32::from_le_bytes(raw) >> 8)
     }
 
-    pub fn window_seek_gid<H: PostStreamHost>(
-        &mut self,
-        host: &mut H,
-        start: u32,
-        gid: u32,
-    ) -> Result<u32, SiftError> {
+    pub fn window_seek_gid<H: PostStreamHost>(&mut self, host: &mut H, start: u32, gid: u32) -> Result<u32, SiftError> {
         host.on_phase(StreamPhase::PostWindowSeek);
         let mut lo = start;
         let mut hi = self.ng;
@@ -668,21 +581,16 @@ impl PostStreamState {
             let slot = self.ensure_window(host, wlo * (SIFT_POST_WINDOW as u32))?;
             let w = &self.win[slot];
             let j0 = (lo.max(w.first) - w.first) as usize;
-            let j = j0
-                + w.bounds[j0..w.n as usize]
-                    .iter()
-                    .take_while(|b| b.gid < gid)
-                    .count();
+            let j = j0 + w.bounds[j0..w.n as usize].iter().take_while(|b| b.gid < gid).count();
             return Ok(w.first + j as u32);
         }
         if lo < hi && gid > lo {
             if self.read_stream_key(host, lo)? >= gid {
                 return Ok(lo);
             }
-            lo =
-                sift_host::sort::try_partition_point_u64(u64::from(lo + 1), u64::from(hi), |mid| {
-                    Ok(self.read_stream_key(host, mid as u32)? < gid)
-                })? as u32;
+            lo = sift_host::sort::try_partition_point_u64(u64::from(lo + 1), u64::from(hi), |mid| {
+                Ok(self.read_stream_key(host, mid as u32)? < gid)
+            })? as u32;
         }
         Ok(lo)
     }

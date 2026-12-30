@@ -1,24 +1,19 @@
 use crate::common::{err_failed, host_alloc_in};
 use crate::consts::SIFT_DATEBIN_MONTH;
 pub(crate) use crate::leaf::ops::{
-    sift_pg_map_cell_counts_read, sift_pg_map_force_agg, sift_pg_map_gran_live_dirty,
-    sift_pg_map_index_has_pred, sift_pg_map_list_len, sift_pg_map_part_open_desc,
-    sift_pg_map_record_covers_offer, sift_pg_map_stored_implied_preds, sift_pg_map_stored_sort,
-    sift_pg_map_veto_has_cost_exceeds,
+    sift_pg_map_cell_counts_read, sift_pg_map_force_agg, sift_pg_map_gran_live_dirty, sift_pg_map_index_has_pred,
+    sift_pg_map_list_len, sift_pg_map_part_open_desc, sift_pg_map_record_covers_offer,
+    sift_pg_map_stored_implied_preds, sift_pg_map_stored_sort, sift_pg_map_veto_has_cost_exceeds,
 };
 use crate::map::abi::{
-    CMapCellCountsHdr, CMapCovReq, CMapPlanPredQuery, CMapPreagg, CMapPreaggStored,
-    CMapStoredPartCache, SIFT_AGG_MAX_KEYS,
+    CMapCellCountsHdr, CMapCovReq, CMapPlanPredQuery, CMapPreagg, CMapPreaggStored, CMapStoredPartCache,
+    SIFT_AGG_MAX_KEYS,
 };
 use crate::map::bound::map_cd_filter_rs;
-use crate::map_helpers::{
-    map_date_day_dim, map_ensure_part_exc, map_preagg_preferred, map_stored_slot,
-};
+use crate::map_helpers::{map_date_day_dim, map_ensure_part_exc, map_preagg_preferred, map_stored_slot};
 use crate::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_fn_map;
-use crate::preagg::elem::range::{
-    sift_agg_preagg_range_match_month, sift_agg_preagg_range_month_aligned,
-};
+use crate::preagg::elem::range::{sift_agg_preagg_range_match_month, sift_agg_preagg_range_month_aligned};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::source_preds::sift_rs_preagg_layout_cube_preds_ok;
 use core::ffi::{c_char, c_int, c_void};
@@ -38,11 +33,7 @@ pub(crate) use crate::leaf::pg_context::bms_free;
 pub(crate) use sift_pg_base::pg::externs::{MemoryContextDelete, MemoryContextReset};
 #[inline]
 pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut SiftDerivedListPart) {
-    unsafe {
-        sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_unlock(
-            derived.cast_const().cast(),
-        )
-    };
+    unsafe { sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_unlock(derived.cast_const().cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_derived_list_close(derived: *mut SiftDerivedListPart) {
@@ -96,23 +87,11 @@ pub(super) unsafe fn preopen_prep_rs(
         let (dgen, mut cd_bloom) = ((*rec).link.derived_gen, stored.att_bloom);
         let mut cd_inputs = stored.inputs;
         if !or.patch.is_null() {
-            map_cd_filter_rs(
-                m,
-                o,
-                stored,
-                ptr::null(),
-                ptr::null(),
-                &mut cd_bloom,
-                &mut cd_inputs,
-                err,
-            );
+            map_cd_filter_rs(m, o, stored, ptr::null(), ptr::null(), &mut cd_bloom, &mut cd_inputs, err);
             return_on_error!(err, false);
         }
-        let nl = crate::common::or_err(
-            err,
-            sift_pg_map_gran_live_dirty(stored_arg, rec, o, cd_bloom, cd_inputs),
-            false,
-        );
+        let nl =
+            crate::common::or_err(err, sift_pg_map_gran_live_dirty(stored_arg, rec, o, cd_bloom, cd_inputs), false);
         if cd_inputs != stored.inputs {
             sift_pg_map_bms_free(cd_inputs.cast_mut());
         }
@@ -137,11 +116,7 @@ pub(super) unsafe fn preopen_prep_rs(
                 ptr::null(),
             );
             let counts = if !err_failed(err) {
-                crate::common::or_err(
-                    err,
-                    sift_pg_map_cell_counts_read(stored.index, part.cast()),
-                    ptr::null_mut(),
-                )
+                crate::common::or_err(err, sift_pg_map_cell_counts_read(stored.index, part.cast()), ptr::null_mut())
             } else {
                 ptr::null_mut()
             };
@@ -199,11 +174,7 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
         map_ensure_part_exc(&mut *m, o, err);
         return_on_error!(err, false);
         let mut nmatch = 0u32;
-        let rpay = if mr.has_count_rows {
-            mr.dist_rpay.as_ptr()
-        } else {
-            mr.rpay.as_ptr()
-        };
+        let rpay = if mr.has_count_rows { mr.dist_rpay.as_ptr() } else { mr.rpay.as_ptr() };
         sift_agg_preagg_range_match_month(
             o,
             mr.pcx.cast(),
@@ -292,19 +263,12 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
         if npred > 0 && !or.rows_pass && sift_pg_map_index_has_pred(stored.index) {
             implied = crate::common::or_err(
                 err,
-                sift_pg_map_stored_implied_preds(
-                    stored_v,
-                    or.rel,
-                    or.schema.cast(),
-                    preds.cast(),
-                    npred,
-                ),
+                sift_pg_map_stored_implied_preds(stored_v, or.rel, or.schema.cast(), preds.cast(), npred),
                 ptr::null_mut(),
             );
             return_on_error!(err, false);
         }
-        let ok =
-            map_plan_layout_preds_ok_rs(m, o, &stored.plan_layout, implied, want_kind, false, err);
+        let ok = map_plan_layout_preds_ok_rs(m, o, &stored.plan_layout, implied, want_kind, false, err);
         if !implied.is_null() {
             sift_pg_map_bms_free(implied);
         }
@@ -328,16 +292,13 @@ pub(crate) unsafe fn map_part_cache_at_rs(
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mr.pcx.cast());
             cer.stored = stored;
             cer.rej_cube = -1;
-            cer.cx =
-                sift_f2agg_mcxt_create(mr.pcx.cast(), c"sift agg map stored part".as_ptr(), err)
-                    .cast();
+            cer.cx = sift_f2agg_mcxt_create(mr.pcx.cast(), c"sift agg map stored part".as_ptr(), err).cast();
             drop(_old_mcxt);
         } else if cer.stored != stored {
             let cx = cer.cx;
             part_cache_drop_derived_rs(ce);
             sift_pg_map_mcxt_reset(cx.cast(), false);
-            sift_pg_base::guard::opt_slice_mut(ce.cast::<u8>(), size_of::<CMapStoredPartCache>())
-                .fill(0);
+            sift_pg_base::guard::opt_slice_mut(ce.cast::<u8>(), size_of::<CMapStoredPartCache>()).fill(0);
             let cer = &mut *ce;
             cer.cx = cx;
             cer.stored = stored;
@@ -346,12 +307,7 @@ pub(crate) unsafe fn map_part_cache_at_rs(
         ce
     }
 }
-pub(crate) unsafe fn map_sort_stored_rs(
-    m: *mut CMapPreagg,
-    heap: *mut HostRel,
-    base: *mut u8,
-    err: *mut SiftErrBuf,
-) {
+pub(crate) unsafe fn map_sort_stored_rs(m: *mut CMapPreagg, heap: *mut HostRel, base: *mut u8, err: *mut SiftErrBuf) {
     unsafe {
         let mr = &*m;
         let mut req_leaves = [0i32; SIFT_AGG_MAX_KEYS * 2 + 2];
@@ -375,11 +331,7 @@ pub(crate) unsafe fn map_sort_stored_rs(
                 nreq += 1;
             }
         }
-        let rdim = if mr.range_dim >= 0 {
-            (*u.pipe).dim[mr.range_dim as usize]
-        } else {
-            ptr::null()
-        };
+        let rdim = if mr.range_dim >= 0 { (*u.pipe).dim[mr.range_dim as usize] } else { ptr::null() };
         let req = CMapCovReq {
             preds: u.ps.pred,
             npred: u.ps.npred,
@@ -398,31 +350,19 @@ pub(crate) unsafe fn map_sort_stored_rs(
         };
         crate::common::or_err(
             err,
-            sift_pg_map_stored_sort(
-                mr.stored.cast(),
-                map_preagg_preferred(mr.spec),
-                heap,
-                base,
-                &req,
-            ),
+            sift_pg_map_stored_sort(mr.stored.cast(), map_preagg_preferred(mr.spec), heap, base, &req),
             (),
         );
     }
 }
-pub(crate) unsafe fn map_bind_part_rs(
-    mr: &mut CMapPreagg,
-    o: *const CSiftF2GranOffer,
-    err: *mut SiftErrBuf,
-) {
+pub(crate) unsafe fn map_bind_part_rs(mr: &mut CMapPreagg, o: *const CSiftF2GranOffer, err: *mut SiftErrBuf) {
     unsafe {
-        let nstored =
-            sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
+        let nstored = sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
         sift_pg_map_mcxt_reset(mr.pcx.cast(), true);
         sift_pg_map_mcxt_reset(mr.bcx, false);
         if nstored > 0 {
             let bytes = (nstored as usize) * core::mem::size_of::<CMapStoredPartCache>();
-            mr.part_cache =
-                host_alloc_in(mr.pcx.cast(), bytes, 8, true).cast::<CMapStoredPartCache>();
+            mr.part_cache = host_alloc_in(mr.pcx.cast(), bytes, 8, true).cast::<CMapStoredPartCache>();
             if mr.part_cache.is_null() {
                 let _ = err;
                 return;
@@ -468,14 +408,9 @@ pub(crate) unsafe fn map_note_miss_rs(
         } else {
             SLUG_NO_MATCHING_CUBE.as_ptr().cast::<c_char>()
         };
-        let fixable = if !miss_reason.is_null() {
-            miss_fixable
-        } else {
-            !offer.has_patch()
-        };
+        let fixable = if !miss_reason.is_null() { miss_fixable } else { !offer.has_patch() };
         let spec = &*mr.spec;
-        let has_stored =
-            !mr.stored.is_null() || !mr.lazy_stored.is_null() || spec.derived_preagg != 0;
+        let has_stored = !mr.stored.is_null() || !mr.lazy_stored.is_null() || spec.derived_preagg != 0;
         if miss_reason.is_null()
             && mr.stored.is_null()
             && mr.lazy_stored.is_null()
@@ -484,12 +419,7 @@ pub(crate) unsafe fn map_note_miss_rs(
         {
             why = SLUG_COST_EXCEEDS.as_ptr().cast::<c_char>();
         }
-        crate::preagg::core::sift_preagg_note_miss(
-            mr.misses.as_mut_ptr().cast(),
-            or.rel.cast(),
-            why,
-            fixable,
-        );
+        crate::preagg::core::sift_preagg_note_miss(mr.misses.as_mut_ptr().cast(), or.rel.cast(), why, fixable);
         let cov = &mut (*(*mr.u).stats).coverage;
         if has_stored {
             cov.residual += 1;

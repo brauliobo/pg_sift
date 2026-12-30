@@ -19,19 +19,14 @@ fn live_start(nsb: u32) -> u64 {
 }
 #[inline]
 fn live2_dirty_start(h: &SiftLive2HeaderDataC) -> u64 {
-    h.reg_off
-        .wrapping_sub(align8_u64(u64::from(h.nsb).div_ceil(8)))
+    h.reg_off.wrapping_sub(align8_u64(u64::from(h.nsb).div_ceil(8)))
 }
 #[inline]
 fn live2_bytes(h: &SiftLive2HeaderDataC) -> u64 {
     h.tbl_off + u64::from(h.nslots) * 4
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe fn sift_rs_dir_clear_order(
-    segs: *const SiftSegEntryC,
-    nsegs: c_int,
-    order: *mut c_int,
-) -> c_int {
+pub unsafe fn sift_rs_dir_clear_order(segs: *const SiftSegEntryC, nsegs: c_int, order: *mut c_int) -> c_int {
     unsafe { dir_clear_order_rs(opt_slice(segs, nsegs.max(0) as usize), nsegs, order) }
 }
 pub unsafe fn dir_clear_order_rs(segs: &[SiftSegEntryC], nsegs: c_int, order: *mut c_int) -> c_int {
@@ -53,41 +48,23 @@ pub unsafe fn dir_clear_order_rs(segs: &[SiftSegEntryC], nsegs: c_int, order: *m
     }
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe fn sift_rs_live_check(
-    npages: u32,
-    nsb: u32,
-    nbits: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_live_check(npages: u32, nsb: u32, nbits: u64, err: *mut SiftErrBuf) -> SiftStatus {
     live_check_rs(npages, nsb, nbits, err)
 }
 pub fn live_check_rs(npages: u32, nsb: u32, nbits: u64, err: *mut SiftErrBuf) -> SiftStatus {
     let total = live_start(nsb) + nbits.div_ceil(8);
     if npages == 0 || total > u64::from(npages) * (SIFT_PAGE_PAYLOAD as u64) {
-        let msg =
-            format!("{npages} LIVE pages cannot hold {nsb} dirty bits and {nbits} liveness bits.");
+        let msg = format!("{npages} LIVE pages cannot hold {nsb} dirty bits and {nbits} liveness bits.");
         unsafe { write_err(err, SiftStatus::ErrCorruptIndex, &msg, "", "") };
         return SiftStatus::ErrCorruptIndex;
     }
     SiftStatus::Ok
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe fn sift_rs_live_fill_page(
-    page_idx: u32,
-    nsb: u32,
-    nbits: u64,
-    page_data: *mut u8,
-    used_out: *mut u32,
-) {
+pub unsafe fn sift_rs_live_fill_page(page_idx: u32, nsb: u32, nbits: u64, page_data: *mut u8, used_out: *mut u32) {
     unsafe { live_fill_page_rs(page_idx, nsb, nbits, page_data, used_out) };
 }
-pub unsafe fn live_fill_page_rs(
-    page_idx: u32,
-    nsb: u32,
-    nbits: u64,
-    page_data: *mut u8,
-    used_out: *mut u32,
-) {
+pub unsafe fn live_fill_page_rs(page_idx: u32, nsb: u32, nbits: u64, page_data: *mut u8, used_out: *mut u32) {
     unsafe {
         let start = live_start(nsb);
         let total = start + nbits.div_ceil(8);
@@ -113,13 +90,7 @@ pub unsafe fn live_fill_page_rs(
     }
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
-pub unsafe fn sift_rs_live_bits_unpack(
-    raw: *const u8,
-    sh: u32,
-    n: u32,
-    out: *mut u64,
-    nwords: u32,
-) {
+pub unsafe fn sift_rs_live_bits_unpack(raw: *const u8, sh: u32, n: u32, out: *mut u64, nwords: u32) {
     unsafe { live_bits_unpack_rs(raw, sh, n, out, nwords) };
 }
 pub unsafe fn live_bits_unpack_rs(raw: *const u8, sh: u32, n: u32, out: *mut u64, nwords: u32) {
@@ -138,11 +109,7 @@ pub unsafe fn live_bits_unpack_rs(raw: *const u8, sh: u32, n: u32, out: *mut u64
             let o = w * 8;
             let lo = u64_at(src, o);
             let hi = u64_at(src, o + 8);
-            *dst_slot = if sh != 0 {
-                (lo >> sh) | (hi << (64 - sh))
-            } else {
-                lo
-            };
+            *dst_slot = if sh != 0 { (lo >> sh) | (hi << (64 - sh)) } else { lo };
         }
         if !n.is_multiple_of(64) {
             dst[((n - 1) / 64) as usize] &= (1u64 << (n % 64)) - 1;
@@ -230,10 +197,7 @@ pub fn live2_region_check_rs(
 ) -> SiftStatus {
     let hr = *h_ref;
     if reg1 < reg0 || hr.rows_off + reg1 > hr.tbl_off {
-        let msg = format!(
-            "Region of SB {sbidx} spans {reg0} to {reg1} of {} bytes.",
-            hr.tbl_off - hr.rows_off
-        );
+        let msg = format!("Region of SB {sbidx} spans {reg0} to {reg1} of {} bytes.", hr.tbl_off - hr.rows_off);
         unsafe { write_err(err, SiftStatus::ErrCorruptIndex, &msg, "", "") };
         return SiftStatus::ErrCorruptIndex;
     }
@@ -271,10 +235,8 @@ pub fn live2_bounds_hdr_check_rs(
         || hdr.nentries > hdr.cap
         || off + bh_sz + u64::from(hdr.cap) * (SIFT_LIVE2_BOUND_ENTRY_SIZE as u64) > written
     {
-        let msg = format!(
-            "Bound override header ({}/{} entries) does not fit {} LIVE pages.",
-            hdr.nentries, hdr.cap, npages
-        );
+        let msg =
+            format!("Bound override header ({}/{} entries) does not fit {} LIVE pages.", hdr.nentries, hdr.cap, npages);
         unsafe { write_err(err, SiftStatus::ErrCorruptIndex, &msg, "", "") };
         return -1;
     }

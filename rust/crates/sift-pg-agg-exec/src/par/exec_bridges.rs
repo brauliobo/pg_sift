@@ -1,9 +1,8 @@
 use crate::common::opt_slice;
 use core::ffi::c_int;
 use sift_agg_exec::par::exec::{
-    RadixOutRec, UnitZoneEntry, apply_int_qual_mask, par_scan_and_serial_ms, par_unnest_threads_ok,
-    radix_test_gen_row, radix_test_verify, radix_test_wide_key, reduce_unit_zones,
-    sort_and_reindex_stream_units, split_batch_mask_half,
+    RadixOutRec, UnitZoneEntry, apply_int_qual_mask, par_scan_and_serial_ms, par_unnest_threads_ok, radix_test_gen_row,
+    radix_test_verify, radix_test_wide_key, reduce_unit_zones, sort_and_reindex_stream_units, split_batch_mask_half,
 };
 pub use sift_agg_exec::par_exec_bridges_wire_types::{CRadixOutRec, CSiftI128Radix, CSiftStateSum128};
 pub fn sift_rs_radix_test_gen_row(
@@ -54,15 +53,7 @@ pub fn sift_rs_radix_test_verify(
             key_ok: r.key_ok,
         })
         .collect();
-    radix_test_verify(
-        seed,
-        groups,
-        mode,
-        nrows,
-        n_parts,
-        total_rows_scanned,
-        &mut got,
-    )
+    radix_test_verify(seed, groups, mode, nrows, n_parts, total_rows_scanned, &mut got)
 }
 pub unsafe fn sift_rs_par_apply_int_qual(
     n: u32,
@@ -84,11 +75,7 @@ pub unsafe fn sift_rs_par_apply_int_qual(
             crate::guard::opt_slice_mut(active, words),
             crate::guard::opt_slice(isnull, nu),
             crate::guard::opt_slice(ivals, nu),
-            if tag.is_null() {
-                None
-            } else {
-                Some(crate::guard::opt_slice(tag, nu))
-            },
+            if tag.is_null() { None } else { Some(crate::guard::opt_slice(tag, nu)) },
         );
         match apply_int_qual_mask(n, act, nul, tags, vals, op, ival) {
             Some(new_nact) => {
@@ -115,24 +102,13 @@ pub unsafe fn sift_rs_par_reduce_unit_zones(
         true
     }
 }
-pub unsafe fn sift_rs_par_sort_stream_units(
-    src: *const u8,
-    dst: *mut u8,
-    stride: usize,
-    nrefs: u64,
-    desc: bool,
-) {
+pub unsafe fn sift_rs_par_sort_stream_units(src: *const u8, dst: *mut u8, stride: usize, nrefs: u64, desc: bool) {
     let n = nrefs as usize;
     let total = n.saturating_mul(stride);
     if src.is_null() || dst.is_null() || total == 0 {
         return;
     }
-    let (s, d) = unsafe {
-        (
-            crate::guard::opt_slice(src, total),
-            crate::guard::opt_slice_mut(dst, total),
-        )
-    };
+    let (s, d) = unsafe { (crate::guard::opt_slice(src, total), crate::guard::opt_slice_mut(dst, total)) };
     sort_and_reindex_stream_units(s, d, stride, n, desc);
 }
 pub unsafe fn sift_rs_par_split_batch_half(
@@ -171,8 +147,7 @@ pub unsafe fn sift_rs_par_scan_ms(
     cold_ns_val: f64,
     serial_out: *mut f64,
 ) -> f64 {
-    let (scan_ms, serial_ms) =
-        par_scan_and_serial_ms(tups, tq, pr, ns, ens, rr, rscale, groups, cold_ns_val);
+    let (scan_ms, serial_ms) = par_scan_and_serial_ms(tups, tq, pr, ns, ens, rr, rscale, groups, cold_ns_val);
     unsafe { sift_pg_base::guard::write_opt(serial_out, serial_ms) };
     scan_ms
 }

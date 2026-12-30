@@ -3,8 +3,8 @@ use core::ffi::{c_int, c_void};
 use sift_pg_base::pg::frame::global as pg_global;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
 use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC};
+use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent;
@@ -16,9 +16,7 @@ pub(super) unsafe fn sift_f2s3_hp_vm_contains(
 ) -> bool {
     unsafe {
         let ds = &*vm_ptr;
-        ds.all_dirty
-            || blk >= ds.nheap_blocks
-            || (*ds.blocks.add((blk / 64) as usize) & (1u64 << (blk % 64))) != 0
+        ds.all_dirty || blk >= ds.nheap_blocks || (*ds.blocks.add((blk / 64) as usize) & (1u64 << (blk % 64))) != 0
     }
 }
 pub(super) fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
@@ -33,19 +31,10 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
         let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
         crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
         let l0 = tv.l0_head;
-        let pd = if want_rows {
-            sift_abi::pg::INVALID_BLOCK_NUMBER
-        } else {
-            tv.pd_head
-        };
+        let pd = if want_rows { sift_abi::pg::INVALID_BLOCK_NUMBER } else { tv.pd_head };
         let mut rows = 0u64;
         if want_rows && tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER {
-            crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
-                rel,
-                (*e).part_id,
-                tv.l0_head,
-                &mut rows,
-            )?;
+            crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(rel, (*e).part_id, tv.l0_head, &mut rows)?;
         }
         Ok((l0, pd, rows))
     }
@@ -160,16 +149,10 @@ pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
                 use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                 let mut a = [0i64; 8];
                 let n = if which == 0 {
-                    crate::storage::root::dml::heap_probe::sift_f2s3_probe_stats_rs(
-                        reset,
-                        a.as_mut_ptr().cast(),
-                    );
+                    crate::storage::root::dml::heap_probe::sift_f2s3_probe_stats_rs(reset, a.as_mut_ptr().cast());
                     8
                 } else {
-                    crate::storage::root::dml::write::sift_f2s3_vac_stats_rs(
-                        reset,
-                        a.as_mut_ptr().cast(),
-                    );
+                    crate::storage::root::dml::write::sift_f2s3_vac_stats_rs(reset, a.as_mut_ptr().cast());
                     7
                 };
                 let mut fs = [F2eField::default(); 8];

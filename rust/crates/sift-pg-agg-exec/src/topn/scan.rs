@@ -25,12 +25,8 @@ pub unsafe fn scan_batch(
             return Ok(());
         }
         let nwords = nu.div_ceil(64);
-        let (mask_s, tag_s, kv_ptrs, ktyps) = (
-            (!mask.is_null()).then(|| crate::guard::opt_slice(mask, nwords)),
-            tags,
-            key_vecs,
-            key_typids,
-        );
+        let (mask_s, tag_s, kv_ptrs, ktyps) =
+            ((!mask.is_null()).then(|| crate::guard::opt_slice(mask, nwords)), tags, key_vecs, key_typids);
         let mut cols: Vec<TopnColView<'_>> = Vec::with_capacity(nku);
         for k in 0..nku {
             let v = &*kv_ptrs[k];
@@ -51,11 +47,7 @@ pub unsafe fn scan_batch(
                     crate::guard::opt_slice(ptr, nu)
                 })
             };
-            cols.push(TopnColView {
-                all_valid: v.all_valid,
-                valid,
-                data,
-            });
+            cols.push(TopnColView { all_valid: v.all_valid, valid, data });
         }
         let theta = || {
             let (mut value, mut null) = (0, false);
@@ -75,11 +67,7 @@ pub unsafe fn scan_batch(
             th_val,
             th_null,
             |tid, keys, nulls| {
-                let mut row = CSiftTopNWinRow {
-                    tid,
-                    nulls,
-                    ..Default::default()
-                };
+                let mut row = CSiftTopNWinRow { tid, nulls, ..Default::default() };
                 row.key[..nku].copy_from_slice(&keys[..nku]);
                 c_try(|| sift_tourn_offer(tournament.cast(), (&raw const row).cast()))
             },

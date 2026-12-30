@@ -1,16 +1,16 @@
 use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::scope::store::dims::p1::{
-    CSiftDimCand, CSiftDimStrItem, CSiftDimStrVec, CSiftScopeDimDesc, dim_cand_arr_flags,
-    dim_cand_dict, dim_vec_add_impl, sift_f2s_dim_vec_init,
+    CSiftDimCand, CSiftDimStrItem, CSiftDimStrVec, CSiftScopeDimDesc, dim_cand_arr_flags, dim_cand_dict,
+    dim_vec_add_impl, sift_f2s_dim_vec_init,
 };
 use crate::scope::store::dims::slot_ent::{DimColMetaFfi, to_dim_meta};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::dim_infer::{
-    DimInferHost, DimInferInput, DimPart, DimStrRows, DimStrSink, IntStats, append_dim_dicts,
-    infer_dim_candidates, scan_str_dim,
+    DimInferHost, DimInferInput, DimPart, DimStrRows, DimStrSink, IntStats, append_dim_dicts, infer_dim_candidates,
+    scan_str_dim,
 };
 use sift_f2_scope_store::dims_slot_ent_exec::DimColMeta;
 use sift_host::SiftError;
@@ -46,8 +46,8 @@ pub struct CDimInfer {
 const _: () = assert!(size_of::<CDimPart>() == 24);
 const _: () = assert!(size_of::<CDimInfer>() == 56);
 use crate::scope::store::dims::rt::{
-    sift_f2b_dim_granule, sift_f2b_dim_nparts, sift_f2b_dim_part, sift_f2b_dim_sample,
-    sift_f2b_dim_seen_begin, sift_f2b_dim_seen_end, sift_f2b_dim_stats, sift_f2b_dim_stored_str,
+    sift_f2b_dim_granule, sift_f2b_dim_nparts, sift_f2b_dim_part, sift_f2b_dim_sample, sift_f2b_dim_seen_begin,
+    sift_f2b_dim_seen_end, sift_f2b_dim_stats, sift_f2b_dim_stored_str,
 };
 pub(super) struct HostStrVec {
     pub vec: CSiftDimStrVec,
@@ -57,10 +57,7 @@ impl HostStrVec {
     pub(super) fn new(max_items: u32, max_bytes: usize) -> Self {
         let mut vec: CSiftDimStrVec = FromZeros::new_zeroed();
         sift_f2s_dim_vec_init(&mut vec, max_items, max_bytes);
-        Self {
-            vec,
-            seen: ptr::null_mut(),
-        }
+        Self { vec, seen: ptr::null_mut() }
     }
 }
 impl DimStrSink for HostStrVec {
@@ -87,12 +84,7 @@ pub(super) struct HostRows {
 }
 impl HostRows {
     pub(super) fn new(reader: *mut c_void) -> Self {
-        let part = CDimPart {
-            dict_bytes: ptr::null(),
-            dict_off: ptr::null(),
-            len: 0,
-            state: DIM_PART_SKIP,
-        };
+        let part = CDimPart { dict_bytes: ptr::null(), dict_off: ptr::null(), len: 0, state: DIM_PART_SKIP };
         Self { reader, part }
     }
 }
@@ -127,17 +119,11 @@ impl DimStrRows<HostStrVec> for HostRows {
         let (s, len) = {
             let mut __ho_val = (ptr::null(), 0);
             let (s, len) = &mut __ho_val;
-            (unsafe { sift_f2b_dim_stored_str(self.reader.cast(), code, s, len) })
-                .map(|()| __ho_val)
+            (unsafe { sift_f2b_dim_stored_str(self.reader.cast(), code, s, len) }).map(|()| __ho_val)
         }?;
         sink.add(unsafe { opt_slice(s, len as usize) }, false)
     }
-    fn add_granule(
-        &mut self,
-        granule: u32,
-        allow_overflow: bool,
-        sink: &mut HostStrVec,
-    ) -> Result<bool, SiftError> {
+    fn add_granule(&mut self, granule: u32, allow_overflow: bool, sink: &mut HostStrVec) -> Result<bool, SiftError> {
         unsafe {
             let (cells, n) = {
                 let mut __ho_val = (ptr::null(), 0);
@@ -180,47 +166,24 @@ impl DimInferHost for HostInfer<'_> {
     fn int_stats(&mut self, leaf: u32) -> Result<IntStats, SiftError> {
         Ok(unsafe { sift_f2b_dim_stats(self.rows.reader.cast(), leaf) })
     }
-    fn int_sample(
-        &mut self,
-        sample: u32,
-        leaf: u32,
-        out: &mut Vec<i64>,
-    ) -> Result<bool, SiftError> {
+    fn int_sample(&mut self, sample: u32, leaf: u32, out: &mut Vec<i64>) -> Result<bool, SiftError> {
         unsafe {
             let (mut vals, mut nulls, mut n) = (ptr::null(), ptr::null(), 0);
             let readable = {
                 let mut __ho_val = false;
                 let output = &mut __ho_val;
-                (sift_f2b_dim_sample(
-                    self.rows.reader.cast(),
-                    sample,
-                    leaf,
-                    &mut vals,
-                    &mut nulls,
-                    &mut n,
-                    output,
-                ))
-                .map(|()| __ho_val)
+                (sift_f2b_dim_sample(self.rows.reader.cast(), sample, leaf, &mut vals, &mut nulls, &mut n, output))
+                    .map(|()| __ho_val)
             }?;
             let (vals, nulls) = (opt_slice(vals, n as usize), opt_slice(nulls, n as usize));
-            out.extend(
-                vals.iter()
-                    .zip(nulls)
-                    .filter(|(_, null)| !**null)
-                    .map(|(v, _)| *v),
-            );
+            out.extend(vals.iter().zip(nulls).filter(|(_, null)| !**null).map(|(v, _)| *v));
             Ok(readable)
         }
     }
     fn new_vec(&mut self, max_items: u32, budgeted: bool) -> HostStrVec {
         HostStrVec::new(max_items, if budgeted { self.dict_budget } else { 0 })
     }
-    fn collect(
-        &mut self,
-        leaf: u32,
-        is_child: bool,
-        vec: &mut HostStrVec,
-    ) -> Result<bool, SiftError> {
+    fn collect(&mut self, leaf: u32, is_child: bool, vec: &mut HostStrVec) -> Result<bool, SiftError> {
         unsafe {
             sift_f2b_dim_seen_begin(self.rows.reader.cast(), &mut vec.seen)?;
             let ok = scan_str_dim(&mut self.rows, vec, leaf, is_child);
@@ -235,20 +198,14 @@ impl DimInferHost for HostInfer<'_> {
     fn emit_key_exists(&mut self, leaf: u32) {
         self.push_plain(leaf, SIFT_SDIM_KEY_EXISTS, 2, false);
     }
-    fn emit_dict(
-        &mut self,
-        leaf: u32,
-        vec: &mut HostStrVec,
-        wide_dict: bool,
-    ) -> Result<(), SiftError> {
+    fn emit_dict(&mut self, leaf: u32, vec: &mut HostStrVec, wide_dict: bool) -> Result<(), SiftError> {
         let mut cand = dim_cand_dict(leaf as i32, vec.items())?;
         cand.desc.wide_dict = u32::from(wide_dict);
         self.cands.push(cand);
         Ok(())
     }
     fn emit_arr_flags(&mut self, leaf: u32, vec: &mut HostStrVec) {
-        self.cands
-            .push(dim_cand_arr_flags(leaf as i32, vec.items()));
+        self.cands.push(dim_cand_arr_flags(leaf as i32, vec.items()));
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_dims_infer(
@@ -258,17 +215,10 @@ pub(crate) unsafe fn sift_rs_f2b_dims_infer(
     nraw: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cols, explicit) = (
-            opt_slice(i.cols, i.ncols as usize),
-            opt_slice(i.explicit, i.nexplicit as usize),
-        );
+        let (cols, explicit) = (opt_slice(i.cols, i.ncols as usize), opt_slice(i.explicit, i.nexplicit as usize));
         let cols: Vec<DimColMeta> = cols.iter().map(to_dim_meta).collect();
         let mut cands = Vec::new();
-        let mut host = HostInfer {
-            rows: HostRows::new(reader),
-            dict_budget: i.dict_budget,
-            cands: &mut cands,
-        };
+        let mut host = HostInfer { rows: HostRows::new(reader), dict_budget: i.dict_budget, cands: &mut cands };
         infer_dim_candidates(
             &mut host,
             &DimInferInput {

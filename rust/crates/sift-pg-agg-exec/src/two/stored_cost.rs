@@ -1,13 +1,12 @@
 use crate::abi::par::{
-    PG_AGGKIND_NORMAL, PWT_TAG_INDEXPATH, PWT_TAG_LIMITPATH, PWT_TAG_RELABEL,
-    PWT_TAG_SUBQUERYSCANPATH, PWT_TAG_VAR, SAGG_J_RANGE_SMALL, TWO_ARM_STORED,
+    PG_AGGKIND_NORMAL, PWT_TAG_INDEXPATH, PWT_TAG_LIMITPATH, PWT_TAG_RELABEL, PWT_TAG_SUBQUERYSCANPATH, PWT_TAG_VAR,
+    SAGG_J_RANGE_SMALL, TWO_ARM_STORED,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, estimate_num_groups, exprType, exprTypmod, fast_relation, get_typavgwidth, getBaseType,
-    list_iter_int, list_iter_ptr, list_len, list_nth_ptr, node_fields, node_tag, pg_type_len_byval,
-    pwt_statistic, relation_open, sift_plan_index_cost, sift_plan_width, sift_pwt_combinable,
-    u64_p,
+    c_try, estimate_num_groups, exprType, exprTypmod, fast_relation, get_typavgwidth, getBaseType, list_iter_int,
+    list_iter_ptr, list_len, list_nth_ptr, node_fields, node_tag, pg_type_len_byval, pwt_statistic, relation_open,
+    sift_plan_index_cost, sift_plan_width, sift_pwt_combinable, u64_p,
 };
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::CTwoPlan;
@@ -24,9 +23,7 @@ use sift_host::SiftError;
 fn is_distinct_kind(kind: u32) -> bool {
     matches!(
         kind,
-        sift_abi::agg::SAGG_COUNT_DISTINCT
-            | sift_abi::agg::SAGG_SUM_DISTINCT
-            | sift_abi::agg::SAGG_AVG_DISTINCT
+        sift_abi::agg::SAGG_COUNT_DISTINCT | sift_abi::agg::SAGG_SUM_DISTINCT | sift_abi::agg::SAGG_AVG_DISTINCT
     )
 }
 #[inline]
@@ -69,11 +66,7 @@ unsafe fn var_rel_width(
     let vf = node_fields(0, e.cast())?;
     Ok(unsafe { sift_plan_width(root, vf[0] as u32, vf[1] as i16, fallback) })
 }
-unsafe fn input_avg_width(
-    t: &CTwoPlan,
-    e: *const sift_abi::handles::Expr,
-    typid: u32,
-) -> Result<i32, SiftError> {
+unsafe fn input_avg_width(t: &CTwoPlan, e: *const sift_abi::handles::Expr, typid: u32) -> Result<i32, SiftError> {
     unsafe {
         let tm = c_try(|| exprTypmod(e.cast()))?;
         let fb = c_try(|| get_typavgwidth(typid, tm))?;
@@ -98,11 +91,7 @@ unsafe fn input_avg_width(
         Ok(w)
     }
 }
-pub(super) unsafe fn sift_two_gen_fits(
-    t: *const CTwoPlan,
-    cells: f64,
-    groups: f64,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f64) -> Result<bool, SiftError> {
     unsafe {
         let spec = (*t).spec;
         if two_gen_can_spill(&*(spec))? {
@@ -125,17 +114,11 @@ pub(super) unsafe fn sift_two_gen_fits(
         for j in 0..((*spec).naggs as usize) {
             has_dist |= is_distinct_kind((*(*spec).agg.add(j)).kind);
         }
-        let avail = sift_agg_two::plan::two_gen_avail_mem(
-            get_hash_memory_limit() as u64,
-            work_mem,
-            has_dist,
-        );
+        let avail = sift_agg_two::plan::two_gen_avail_mem(get_hash_memory_limit() as u64, work_mem, has_dist);
         let ngen = list_len((*spec).genref.cast());
         if keyed_sets == 0 {
-            return Ok(
-                sift_agg_two::plan::two_gen_unkeyed_fits(ngen, (*spec).nsets, avail)
-                    && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).nsets.max(1))))?,
-            );
+            return Ok(sift_agg_two::plan::two_gen_unkeyed_fits(ngen, (*spec).nsets, avail)
+                && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).nsets.max(1))))?);
         }
         if !has_gen_key {
             let est = c_try(|| {
@@ -149,22 +132,14 @@ pub(super) unsafe fn sift_two_gen_fits(
             })? * f64::from((*spec).nsets.max(1));
             return c_try(|| sift_agg_gen_fits(spec.cast(), groups.max(est)));
         }
-        let mut keys = [CTwoGenKeyMeta {
-            is_generic: false,
-            is_text: false,
-            typbyval: true,
-            avg_width: 0,
-        }; SIFT_AGG_MAX_KEYS];
+        let mut keys =
+            [CTwoGenKeyMeta { is_generic: false, is_text: false, typbyval: true, avg_width: 0 }; SIFT_AGG_MAX_KEYS];
         for i in 0..((*spec).nkeys as usize) {
             let k = (*spec).key.add(i);
             let e = list_nth_ptr((*t).inputs, i32::from((*k).attno) - 1);
             let typid = c_try(|| getBaseType(exprType(e.cast())))?;
             let is_gen = sift_agg_key_generic(spec, k);
-            let bv = if is_gen {
-                pg_type_len_byval(typid)?.1
-            } else {
-                true
-            };
+            let bv = if is_gen { pg_type_len_byval(typid)?.1 } else { true };
             keys[i] = CTwoGenKeyMeta {
                 is_generic: is_gen,
                 is_text: crate::common::agg_class_of_oid(typid) == SAGG_C_TEXT,
@@ -199,11 +174,7 @@ unsafe fn two_arm_star_sel(
         let base = c_try(|| relation_open((*spec).relid, lock))?;
         let mut binfo = [0u64; 4];
         fast_relation(opaque(base), opaque(binfo.as_mut_ptr()));
-        let heap = if (*spec).is_table {
-            base
-        } else {
-            c_try(|| relation_open(binfo[0] as u32, lock))?
-        };
+        let heap = if (*spec).is_table { base } else { c_try(|| relation_open(binfo[0] as u32, lock))? };
         let (heap_oid, base_rows) = if (*spec).is_table {
             ((*spec).relid, f64::from_bits(binfo[1]).max(1.0))
         } else {
@@ -216,10 +187,7 @@ unsafe fn two_arm_star_sel(
             let ext = &*(*spec).ext;
             let ncp = list_len(cpaths) as usize;
             let lim = (ext.ndims as usize).min(ncp);
-            for (xd, child) in ext.dim[..lim]
-                .iter()
-                .zip(list_iter_ptr::<u8>(cpaths.cast()))
-            {
+            for (xd, child) in ext.dim[..lim].iter().zip(list_iter_ptr::<u8>(cpaths.cast())) {
                 if star_keeps_fact(xd.mode)
                     || xd.mode == SAGG_J_RANGE_SMALL
                     || xd.nkeys != 1
@@ -269,9 +237,7 @@ unsafe fn index_probe_cost(
     if path.is_null() || node_tag(path.cast()) != PWT_TAG_INDEXPATH {
         return Ok(0.0);
     }
-    unsafe {
-        c_try(|| sift_plan_index_cost(root, path.cast::<sift_abi::handles::IndexPath>().cast_mut()))
-    }
+    unsafe { c_try(|| sift_plan_index_cost(root, path.cast::<sift_abi::handles::IndexPath>().cast_mut())) }
 }
 unsafe fn dead_lookup_probe_cost(
     root: *mut sift_abi::HostPlannerInfo,
@@ -318,9 +284,7 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
             let arm = &*(*t).arm.add(si);
             let mut g = ptr::null();
             let mut sp = ptr::null_mut();
-            let rd = c_try(|| {
-                sift_two_arm_read(arm.path.cast(), !arm.id.is_null(), &raw mut g, &raw mut sp)
-            })?;
+            let rd = c_try(|| sift_two_arm_read(arm.path.cast(), !arm.id.is_null(), &raw mut g, &raw mut sp))?;
             if rd == TWO_ARM_STORED && !sp.is_null() {
                 if first_group.is_null() {
                     first_group = g.cast();
@@ -333,8 +297,7 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
             return Ok(true);
         }
         let sp0 = &*stored_specs[0];
-        let ops = sift_store_ops_for_oid(sp0.relid, sp0.is_table)
-            .cast::<crate::abi::win_topn::CSiftStoreOps>();
+        let ops = sift_store_ops_for_oid(sp0.relid, sp0.is_table).cast::<crate::abi::win_topn::CSiftStoreOps>();
         if ops.is_null() || (*ops).preagg.is_null() {
             return Ok(true);
         }

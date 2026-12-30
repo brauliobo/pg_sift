@@ -2,10 +2,9 @@ use crate::f2::scope::store::over::core::to_span_bounds as to_span;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::state::{alloc_copy_min1, opt_slice};
 use sift_f2_scope_store::over_exec::{
-    collect_added_months, compute_live_dv_sig, count_cached_slab_matches,
-    filter_added_granule_members, find_member_run, live_granule_rows, select_key_runs,
-    slab_bounds_meets_span, slab_meas_null_code, slab_path_tags_exact, slab_row_in_span,
-    span_meets_scaled,
+    collect_added_months, compute_live_dv_sig, count_cached_slab_matches, filter_added_granule_members,
+    find_member_run, live_granule_rows, select_key_runs, slab_bounds_meets_span, slab_meas_null_code,
+    slab_path_tags_exact, slab_row_in_span, span_meets_scaled,
 };
 pub(crate) unsafe fn sift_rs_f2b_rowset_run_of(
     members: *const i64,
@@ -34,16 +33,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
 ) -> Result<(*mut u32, u32), sift_host::SiftError> {
     let offsets = unsafe { opt_slice(key_off, if nkeys == 0 { 0 } else { nkeys as usize + 1 }) };
     let first = unsafe { opt_slice(run_first, if nruns == 0 { 0 } else { nruns as usize + 1 }) };
-    let runs = select_key_runs(
-        key_val,
-        offsets,
-        key_run,
-        members,
-        first,
-        pair_changed,
-        key,
-        owns,
-    )?;
+    let runs = select_key_runs(key_val, offsets, key_run, members, first, pair_changed, key, owns)?;
     Ok((alloc_copy_min1(&runs)?, runs.len() as u32))
 }
 pub(crate) unsafe fn sift_rs_f2b_added_months(
@@ -73,12 +63,7 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
     *n_out = months.len() as u32;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
-    nrows: u32,
-    gone: &[u16],
-
-    live_out: *mut u16,
-) -> u32 {
+pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(nrows: u32, gone: &[u16], live_out: *mut u16) -> u32 {
     unsafe {
         let g = gone;
         let live = live_granule_rows(nrows, g);
@@ -86,12 +71,7 @@ pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
         live.len() as u32
     }
 }
-pub(crate) fn sift_rs_f2b_span_meets_scaled(
-    span: CSiftScopeSpan,
-    time_min: i64,
-    time_max: i64,
-    unit: i64,
-) -> bool {
+pub(crate) fn sift_rs_f2b_span_meets_scaled(span: CSiftScopeSpan, time_min: i64, time_max: i64, unit: i64) -> bool {
     span_meets_scaled(to_span(span), time_min, time_max, unit)
 }
 pub(crate) fn sift_rs_f2b_slab_meas_null(is_null: bool, has_tag: bool, tag: u8) -> u8 {
@@ -111,16 +91,8 @@ pub(crate) unsafe fn sift_rs_f2b_slab_path_exact(
     unsafe {
         let n = nrows as usize;
         let ts = sift_pg_base::guard::opt_slice(tags, n);
-        let tv = if time_vals.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(time_vals, n))
-        };
-        let tn = if time_null.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(time_null, n))
-        };
+        let tv = if time_vals.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(time_vals, n)) };
+        let tn = if time_null.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(time_null, n)) };
         slab_path_tags_exact(ts, to_span(span), time_unit, tv, tn)
     }
 }
@@ -155,10 +127,8 @@ pub struct DvSigStampFfi {
     pub pad: u32,
 }
 pub(crate) fn sift_rs_f2b_live_dv_sig(stamps: &[DvSigStampFfi]) -> u64 {
-    let tuples: Vec<(u64, u64, u64, u64, u32)> = stamps
-        .iter()
-        .map(|s| (s.part_gen, s.dv_gen, s.lsn, s.count, s.pages))
-        .collect();
+    let tuples: Vec<(u64, u64, u64, u64, u32)> =
+        stamps.iter().map(|s| (s.part_gen, s.dv_gen, s.lsn, s.count, s.pages)).collect();
     compute_live_dv_sig(&tuples)
 }
 pub(crate) fn sift_rs_f2b_slab_bounds_meets_span(
@@ -193,13 +163,7 @@ pub(crate) fn sift_rs_f2b_slab_row_in_span(
     raw_time: i64,
     time_unit: i64,
 ) -> bool {
-    slab_row_in_span(
-        to_span(span),
-        has_time_leaf,
-        time_isnull,
-        raw_time,
-        time_unit,
-    )
+    slab_row_in_span(to_span(span), has_time_leaf, time_isnull, raw_time, time_unit)
 }
 pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     members: &[i64],
@@ -217,16 +181,8 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
         let (ms, mn, ex, lv) = (
             members,
             member_null,
-            if excluded.is_null() {
-                None
-            } else {
-                Some(opt_slice(excluded, nr))
-            },
-            if live.is_null() {
-                None
-            } else {
-                Some(opt_slice(live, nr))
-            },
+            if excluded.is_null() { None } else { Some(opt_slice(excluded, nr)) },
+            if live.is_null() { None } else { Some(opt_slice(live, nr)) },
         );
         let (out_m, out_r) = filter_added_granule_members(ms, mn, ex, lv, filter_keys, owns)?;
         if !out_m.is_empty() {

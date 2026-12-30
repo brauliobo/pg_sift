@@ -9,14 +9,10 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 use sift_agg_exec::numavg_exact_pg;
 use sift_pg_agg_exec::abi::vec::{CSiftI128, CSiftInterval16};
 use sift_pg_agg_exec::consts::{BOOLOID, FLOAT8OID, INT4OID, SAGG_BOOL_OR, SAGG_STDDEV_SAMP};
-use sift_pg_agg_exec::gpu::dict::{
-    CSiftGpuDictView, CSiftVkTopk, sift_gpu_units_rank, sift_rs_gpu_dict_code_in,
-};
+use sift_pg_agg_exec::gpu::dict::{CSiftGpuDictView, CSiftVkTopk, sift_gpu_units_rank, sift_rs_gpu_dict_code_in};
 use sift_pg_agg_exec::group::cmp::CSiftPackSpec;
 use sift_pg_agg_exec::group::ext::sift_agg_ext_kind;
-use sift_pg_agg_exec::group::fast::{
-    CSiftInlineKey16, sift_pack_get, sift_pack_key, sift_pack_plan,
-};
+use sift_pg_agg_exec::group::fast::{CSiftInlineKey16, sift_pack_get, sift_pack_key, sift_pack_plan};
 use sift_pg_agg_exec::par::distinct_emit::sift_par_distinct_bits_or;
 use sift_pg_agg_exec::spill::set::sift_spill_nparts;
 use sift_pg_agg_exec::win::carry::{
@@ -32,12 +28,7 @@ use sift_pg_agg_exec::win::tseries::CSiftDateBin;
 fn pack_plan_roundtrip_signed_and_null() {
     let widths = [1u8, 2, 4, 4];
     let signs = [false, true, true, true];
-    let mut ps = CSiftPackSpec {
-        nk: 0,
-        width: [0; 12],
-        sign: [false; 12],
-        shift: [0; 12],
-    };
+    let mut ps = CSiftPackSpec { nk: 0, width: [0; 12], sign: [false; 12], shift: [0; 12] };
     // SAFETY: valid slices and output pointer.
     assert!(unsafe { sift_pack_plan(widths.as_ptr(), signs.as_ptr(), 4, &mut ps) });
     assert_eq!(ps.shift[0..4], [0, 8, 24, 56]);
@@ -65,18 +56,8 @@ fn pack_plan_roundtrip_signed_and_null() {
 
 #[test]
 fn datebin_and_numavg_pg_parity() {
-    let mut db = CSiftDateBin {
-        stride_us: 0,
-        origin: 0,
-        date_source: false,
-        out_date: false,
-        stride_status: 0,
-    };
-    let iv = CSiftInterval16 {
-        time: 60_000_000,
-        day: 0,
-        month: 0,
-    };
+    let mut db = CSiftDateBin { stride_us: 0, origin: 0, date_source: false, out_date: false, stride_status: 0 };
+    let iv = CSiftInterval16 { time: 60_000_000, day: 0, month: 0 };
     // SAFETY: valid pointers.
     sift_datebin_init(&mut db, &iv, 0);
     assert_eq!(db.stride_status, 0);
@@ -87,20 +68,13 @@ fn datebin_and_numavg_pg_parity() {
     assert_eq!(unsafe { sift_datebin_one(&db, 125_000_000, &mut out) }, 0);
     assert_eq!(out, 120_000_000);
 
-    let bad_iv = CSiftInterval16 {
-        time: 0,
-        day: 0,
-        month: 1,
-    };
+    let bad_iv = CSiftInterval16 { time: 0, day: 0, month: 1 };
     // SAFETY: valid pointers.
     sift_datebin_init(&mut db, &bad_iv, 0);
     assert_eq!(db.stride_status, 2);
     // SAFETY: returns static NUL-terminated C string.
     let msg = unsafe { CStr::from_ptr(sift_datebin_message(db.stride_status)) };
-    assert!(
-        msg.to_str()
-            .is_ok_and(|text| text.contains("months or years"))
-    );
+    assert!(msg.to_str().is_ok_and(|text| text.contains("months or years")));
 
     // 10 / 3 with scale 0 -> PG select_div_scale yields 16 fractional digits -> 3.3333333333333333
     let (scale, avg) = numavg_exact_pg(10, 3, 0);
@@ -112,12 +86,7 @@ fn datebin_and_numavg_pg_parity() {
     }
 
     let mut c_avg = CSiftNumAvg::default();
-    assert!(sift_numavg_exact(
-        CSiftI128 { lo: 10, hi: 0 },
-        3,
-        0,
-        &mut c_avg
-    ));
+    assert!(sift_numavg_exact(CSiftI128 { lo: 10, hi: 0 }, 3, 0, &mut c_avg));
     assert!(c_avg.ok);
     assert_eq!(c_avg.scale, 16);
     assert_eq!(c_avg.mag[0], 33_333_333_333_333_333);
@@ -140,12 +109,7 @@ fn ext_kind_spill_nparts_and_gpu_dict_search() {
 
     let bytes = b"alphabetagamma";
     let offs = [0u32, 5, 9, 14];
-    let dv = CSiftGpuDictView {
-        n: 3,
-        _pad: 0,
-        off: offs.as_ptr(),
-        bytes: bytes.as_ptr().cast(),
-    };
+    let dv = CSiftGpuDictView { n: 3, _pad: 0, off: offs.as_ptr(), bytes: bytes.as_ptr().cast() };
     // SAFETY: valid dictionary view and query bytes.
     let c_beta = unsafe { sift_rs_gpu_dict_code_in(&dv, b"beta".as_ptr(), 4) };
     assert_eq!(c_beta, 1);
@@ -153,12 +117,7 @@ fn ext_kind_spill_nparts_and_gpu_dict_search() {
     let c_delta = unsafe { sift_rs_gpu_dict_code_in(&dv, b"delta".as_ptr(), 5) };
     assert_eq!(c_delta, -1);
 
-    let mut tk = CSiftVkTopk {
-        k: 10,
-        ncomp: 2,
-        comp: [0, 1, 0, 0, 0, 0, 0, 0],
-        cover: 1,
-    };
+    let mut tk = CSiftVkTopk { k: 10, ncomp: 2, comp: [0, 1, 0, 0, 0, 0, 0, 0], cover: 1 };
     // SAFETY: null units implies single unit, always returns true.
     assert!(unsafe { sift_gpu_units_rank(ptr::null(), &mut tk) });
 }
@@ -170,12 +129,7 @@ fn win_carry_and_par_distinct_bits_or() {
 
     let mut slots = [0i32];
     let mut typids = [INT4OID];
-    let spec = CSiftWinCarrySpec {
-        nvars: 1,
-        slot: slots.as_mut_ptr(),
-        typid: typids.as_mut_ptr(),
-        max_bytes: 65_536,
-    };
+    let spec = CSiftWinCarrySpec { nvars: 1, slot: slots.as_mut_ptr(), typid: typids.as_mut_ptr(), max_bytes: 65_536 };
     // SAFETY: valid spec pointer.
     let c = unsafe { sift_rs_win_carry_create(&spec) };
     assert!(!c.is_null());

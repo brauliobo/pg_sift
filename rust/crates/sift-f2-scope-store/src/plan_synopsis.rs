@@ -4,14 +4,12 @@
 
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_f2_wire::synopses::{
-    SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAGIC,
-    SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS,
-    SIFT_SCOPE_SYNOPSIS_VERSION, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SSYN_CLUSTERED,
-    SIFT_SSYN_HAS_BASE_BINS, SIFT_SSYN_HAS_DSETS, SIFT_SSYN_HAS_EM_DAY_MASKS,
-    SIFT_SSYN_HAS_ENTITY_MONTH, SIFT_SSYN_HAS_LAYOUT, SIFT_SSYN_HAS_LIST_CUBE,
-    SIFT_SSYN_HAS_LIST_MEAS, SIFT_SSYN_HAS_MAP_MEAS, SIFT_SSYN_HAS_SUMMARY, SIFT_SSYN_MULTI_TOPK,
-    SiftScopeLayoutRollup, SiftScopePlanSynopsis, SiftScopePlanSynopsisHdr,
-    SiftScopePlanSynopsisKey, SiftScopeStampImage, scope_synopsis_bloom_add,
+    SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAGIC, SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS,
+    SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS, SIFT_SCOPE_SYNOPSIS_VERSION, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SSYN_CLUSTERED,
+    SIFT_SSYN_HAS_BASE_BINS, SIFT_SSYN_HAS_DSETS, SIFT_SSYN_HAS_EM_DAY_MASKS, SIFT_SSYN_HAS_ENTITY_MONTH,
+    SIFT_SSYN_HAS_LAYOUT, SIFT_SSYN_HAS_LIST_CUBE, SIFT_SSYN_HAS_LIST_MEAS, SIFT_SSYN_HAS_MAP_MEAS,
+    SIFT_SSYN_HAS_SUMMARY, SIFT_SSYN_MULTI_TOPK, SiftScopeLayoutRollup, SiftScopePlanSynopsis,
+    SiftScopePlanSynopsisHdr, SiftScopePlanSynopsisKey, SiftScopeStampImage, scope_synopsis_bloom_add,
 };
 
 /// Per-key statistics fed into [`build_plan_synopsis`].
@@ -136,8 +134,7 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
     }
 
     if input.layout.time_leaf >= 0 {
-        let total_rings =
-            (1 + input.layout.ring_leaves.len()).min(usize::from(SIFT_SCOPE_TOPK_RINGS_CAP)) as u8;
+        let total_rings = (1 + input.layout.ring_leaves.len()).min(usize::from(SIFT_SCOPE_TOPK_RINGS_CAP)) as u8;
         hdr.nrings = total_rings;
         if total_rings > 1 {
             hdr.flags |= SIFT_SSYN_MULTI_TOPK;
@@ -189,8 +186,7 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
                 }
                 has_time = true;
             }
-            if (nkeys <= sample_n || (i * sample_n) % nkeys < sample_n) && samples.len() < sample_n
-            {
+            if (nkeys <= sample_n || (i * sample_n) % nkeys < sample_n) && samples.len() < sample_n {
                 samples.push(k.row_count);
             }
             let cand = SiftScopePlanSynopsisKey {
@@ -202,9 +198,7 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
             if top_keys.len() < SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS {
                 top_keys.push(cand);
                 sift_host::sort::sort_by(&mut top_keys[..], &mut |a, b| {
-                    b.row_count
-                        .cmp(&a.row_count)
-                        .then_with(|| a.scope_key.cmp(&b.scope_key))
+                    b.row_count.cmp(&a.row_count).then_with(|| a.scope_key.cmp(&b.scope_key))
                 });
             } else if let Some(last) = top_keys.last()
                 && (cand.row_count > last.row_count
@@ -213,9 +207,7 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
                 let last_idx = top_keys.len() - 1;
                 top_keys[last_idx] = cand;
                 sift_host::sort::sort_by(&mut top_keys[..], &mut |a, b| {
-                    b.row_count
-                        .cmp(&a.row_count)
-                        .then_with(|| a.scope_key.cmp(&b.scope_key))
+                    b.row_count.cmp(&a.row_count).then_with(|| a.scope_key.cmp(&b.scope_key))
                 });
             }
         }

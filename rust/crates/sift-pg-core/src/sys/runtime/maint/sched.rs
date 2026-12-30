@@ -1,15 +1,10 @@
 pub use crate::abi::consts::SIFT_MAINT_REL_HOLDS;
 use core::cell::RefCell;
 pub use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_maint::sched::heaps::{
-    HeapKind, HeapSlot, heap_cmp_slot, heap_push_slice, heap_remove_slice,
-};
-pub use sift_maint::sched_abi_types::{
-    CMaintCleanStamp, CMaintDbState, CMaintLive, CMaintRelHold, CMaintWorkerSlot,
-};
+use sift_maint::sched::heaps::{HeapKind, HeapSlot, heap_cmp_slot, heap_push_slice, heap_remove_slice};
+pub use sift_maint::sched_abi_types::{CMaintCleanStamp, CMaintDbState, CMaintLive, CMaintRelHold, CMaintWorkerSlot};
 use sift_maint::types::{
-    CleanStamp, MAINT_CLEAN_SLOTS_CAP, MAINT_SLOTS, MAINT_TAIL_CURSORS_CAP, MAX_WORKERS, MaintKind,
-    PacerTier,
+    CleanStamp, MAINT_CLEAN_SLOTS_CAP, MAINT_SLOTS, MAINT_TAIL_CURSORS_CAP, MAX_WORKERS, MaintKind, PacerTier,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_shm::fmix64;
@@ -172,11 +167,7 @@ pub fn heap_cmp_slots(slots: &[CMaintSlot], kind: HeapKind, a: u16, b: u16) -> b
 }
 #[inline]
 fn ready_heap_ptrs(view: &CMaintShmemView, cold: usize) -> (*mut u16, *mut u16) {
-    if cold == 0 {
-        (view.ready_max_hot, view.ready_age_hot)
-    } else {
-        (view.ready_max_cold, view.ready_age_cold)
-    }
+    if cold == 0 { (view.ready_max_hot, view.ready_age_hot) } else { (view.ready_max_cold, view.ready_age_cold) }
 }
 pub fn sift_maint_rel_bucket(db: u32, rel: u32) -> u32 {
     let k = (u64::from(db) << 32) | u64::from(rel);
@@ -255,20 +246,8 @@ pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: 
             let (rmax_ptr, rage_ptr) = ready_heap_ptrs(view, cold);
             let rmax_h = opt_slice_mut(rmax_ptr, MAINT_SLOTS);
             let rage_h = opt_slice_mut(rage_ptr, MAINT_SLOTS);
-            heap_push_slice(
-                slots,
-                HeapKind::ReadyMax,
-                rmax_h,
-                &mut *view.nready_max.add(cold),
-                i as u16,
-            );
-            heap_push_slice(
-                slots,
-                HeapKind::ReadyAge,
-                rage_h,
-                &mut *view.nready_age.add(cold),
-                i as u16,
-            );
+            heap_push_slice(slots, HeapKind::ReadyMax, rmax_h, &mut *view.nready_max.add(cold), i as u16);
+            heap_push_slice(slots, HeapKind::ReadyAge, rage_h, &mut *view.nready_age.add(cold), i as u16);
         }
     }
 }
@@ -331,40 +310,16 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
         let ready_pos = usize::from(slots[idx].ready_pos);
         let age_pos = usize::from(slots[idx].age_pos);
         let evict_h = opt_slice_mut(view.evict_heap, MAINT_SLOTS);
-        heap_remove_slice(
-            slots,
-            HeapKind::Evict,
-            evict_h,
-            &mut *view.nevict,
-            evict_pos,
-        );
+        heap_remove_slice(slots, HeapKind::Evict, evict_h, &mut *view.nevict, evict_pos);
         if (flags & SIFT_HEAP_IN_DELAY) != 0 {
             let delay_h = opt_slice_mut(view.delay_heap, MAINT_SLOTS);
-            heap_remove_slice(
-                slots,
-                HeapKind::Delay,
-                delay_h,
-                &mut *view.ndelay,
-                ready_pos,
-            );
+            heap_remove_slice(slots, HeapKind::Delay, delay_h, &mut *view.ndelay, ready_pos);
         } else {
             let (rmax_ptr, rage_ptr) = ready_heap_ptrs(view, cold);
             let rmax_h = opt_slice_mut(rmax_ptr, MAINT_SLOTS);
             let rage_h = opt_slice_mut(rage_ptr, MAINT_SLOTS);
-            heap_remove_slice(
-                slots,
-                HeapKind::ReadyMax,
-                rmax_h,
-                &mut *view.nready_max.add(cold),
-                ready_pos,
-            );
-            heap_remove_slice(
-                slots,
-                HeapKind::ReadyAge,
-                rage_h,
-                &mut *view.nready_age.add(cold),
-                age_pos,
-            );
+            heap_remove_slice(slots, HeapKind::ReadyMax, rmax_h, &mut *view.nready_max.add(cold), ready_pos);
+            heap_remove_slice(slots, HeapKind::ReadyAge, rage_h, &mut *view.nready_age.add(cold), age_pos);
         }
         slots[idx].heap_flags = 0;
         release_dir
@@ -395,13 +350,7 @@ pub struct CTailCursor {
 }
 impl Default for CTailCursor {
     fn default() -> Self {
-        Self {
-            key: [0u8; SIFT_BOUND_BYTES],
-            cycle_hw: 0,
-            stalls: 0,
-            progress: false,
-            _pad: 0,
-        }
+        Self { key: [0u8; SIFT_BOUND_BYTES], cycle_hw: 0, stalls: 0, progress: false, _pad: 0 }
     }
 }
 impl CTailCursor {
@@ -417,12 +366,7 @@ pub struct CMaintTailSlot {
     pub rel: u32,
     pub cursor: CTailCursor,
 }
-pub unsafe fn sift_rs_maint_tail_get(
-    slots: *const CMaintTailSlot,
-    db: u32,
-    rel: u32,
-    out: &mut CTailCursor,
-) {
+pub unsafe fn sift_rs_maint_tail_get(slots: *const CMaintTailSlot, db: u32, rel: u32, out: &mut CTailCursor) {
     *out = CTailCursor::default();
     if slots.is_null() {
         return;
@@ -446,31 +390,18 @@ pub unsafe fn sift_rs_maint_tail_set(
         let cur = *cursor;
         let running = cur.is_running();
         let arr = opt_slice_mut(slots, MAINT_TAIL_CURSORS_CAP);
-        let idx = arr
-            .iter()
-            .position(|s| s.rel == rel && s.db == db)
-            .or_else(|| {
-                if !running {
-                    return None;
-                }
-                arr.iter()
-                    .position(|s| s.rel == 0 && s.db == 0)
-                    .or_else(|| {
-                        let next = *tail_next as usize;
-                        *tail_next = tail_next.read().wrapping_add(1);
-                        Some(next % MAINT_TAIL_CURSORS_CAP)
-                    })
-            });
+        let idx = arr.iter().position(|s| s.rel == rel && s.db == db).or_else(|| {
+            if !running {
+                return None;
+            }
+            arr.iter().position(|s| s.rel == 0 && s.db == 0).or_else(|| {
+                let next = *tail_next as usize;
+                *tail_next = tail_next.read().wrapping_add(1);
+                Some(next % MAINT_TAIL_CURSORS_CAP)
+            })
+        });
         if let Some(i) = idx {
-            arr[i] = if running {
-                CMaintTailSlot {
-                    db,
-                    rel,
-                    cursor: cur,
-                }
-            } else {
-                CMaintTailSlot::default()
-            };
+            arr[i] = if running { CMaintTailSlot { db, rel, cursor: cur } } else { CMaintTailSlot::default() };
         }
     }
 }
@@ -499,11 +430,7 @@ pub unsafe fn sift_rs_maint_clean_get(
         if slots.is_null() {
             return LOCAL_CLEAN.with(|cell| {
                 let ring = cell.borrow();
-                if let Some(s) = ring
-                    .slots
-                    .iter()
-                    .find(|s| s.relnum == relnum && s.db == db && s.spc == spc)
-                {
+                if let Some(s) = ring.slots.iter().find(|s| s.relnum == relnum && s.db == db && s.spc == spc) {
                     *out = *s;
                     return true;
                 }
@@ -511,10 +438,7 @@ pub unsafe fn sift_rs_maint_clean_get(
             });
         }
         let arr = opt_slice(slots, MAINT_CLEAN_SLOTS_CAP);
-        if let Some(s) = arr
-            .iter()
-            .find(|s| s.relnum == relnum && s.db == db && s.spc == spc)
-        {
+        if let Some(s) = arr.iter().find(|s| s.relnum == relnum && s.db == db && s.spc == spc) {
             *out = *s;
             return true;
         }
@@ -541,11 +465,7 @@ pub unsafe fn sift_rs_maint_clean_set(
                     .slots
                     .iter()
                     .position(|s| s.relnum == st.relnum && s.db == st.db && s.spc == st.spc)
-                    .or_else(|| {
-                        ring.slots
-                            .iter()
-                            .position(|s| s.relnum == 0 && s.db == 0 && s.spc == 0)
-                    })
+                    .or_else(|| ring.slots.iter().position(|s| s.relnum == 0 && s.db == 0 && s.spc == 0))
                     .unwrap_or_else(|| {
                         let pos = (ring.next as usize) % CLEAN_LOCAL_SLOTS;
                         ring.next = ring.next.wrapping_add(1);
@@ -563,10 +483,7 @@ pub unsafe fn sift_rs_maint_clean_set(
             let idx = arr
                 .iter()
                 .position(|s| s.relnum == st.relnum && s.db == st.db && s.spc == st.spc)
-                .or_else(|| {
-                    arr.iter()
-                        .position(|s| s.relnum == 0 && s.db == 0 && s.spc == 0)
-                })
+                .or_else(|| arr.iter().position(|s| s.relnum == 0 && s.db == 0 && s.spc == 0))
                 .unwrap_or_else(|| {
                     let pos = (*clean_next as usize) % MAINT_CLEAN_SLOTS_CAP;
                     *clean_next = (*clean_next).wrapping_add(1);

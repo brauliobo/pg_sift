@@ -1,15 +1,14 @@
 pub use crate::abi::consts::{SEC_GRANULES, SEC_TID_HASH, SEC_TID_INDEX};
 use crate::c::{sift_host_alloc, sift_host_free};
 pub use crate::f2::consts::{
-    SEC_AGG_TOTALS, SEC_COMPACT_SOURCE_GENS, SEC_DERIVED_LIST, SEC_DYN_JSONB,
-    SEC_GRANULE_SOURCE_GENS, SEC_GRANULE_STATE, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG,
-    SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP, SEC_RANGE_ZONES, SEC_SKIP_INDEX, SEC_TIME_DAYMASK,
-    SEC_VARIANT_EXC, SEC_ZONES, SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
-    SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED,
+    SEC_AGG_TOTALS, SEC_COMPACT_SOURCE_GENS, SEC_DERIVED_LIST, SEC_DYN_JSONB, SEC_GRANULE_SOURCE_GENS,
+    SEC_GRANULE_STATE, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP,
+    SEC_RANGE_ZONES, SEC_SKIP_INDEX, SEC_TIME_DAYMASK, SEC_VARIANT_EXC, SEC_ZONES, SIFT_SEC_FLAG_BLOCKED,
+    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED,
 };
 pub use crate::f2::storage::abi::consts::{
-    SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128,
-    SIFT_CHINT_UUID, SIFT_CHINT_VIEW, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT,
+    SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128, SIFT_CHINT_UUID,
+    SIFT_CHINT_VIEW, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -24,11 +23,10 @@ pub use sift_abi::format::{
 };
 pub use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 pub use sift_pg_col::host::types::{
-    CColIn, CColPred, CColPromo, CColValue, CDictEnc, CDvXmaxEntry, CGranuleDesc, CPartBuf,
-    CPartDesc, CPartHeaderData, CRangeZone, CRowVer, CSecDirEntry, CVariantExcSummary,
+    CColIn, CColPred, CColPromo, CColValue, CDictEnc, CDvXmaxEntry, CGranuleDesc, CPartBuf, CPartDesc, CPartHeaderData,
+    CRangeZone, CRowVer, CSecDirEntry, CVariantExcSummary,
 };
-pub type CSecFillFn =
-    Option<unsafe extern "C" fn(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void)>;
+pub type CSecFillFn = Option<unsafe extern "C" fn(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void)>;
 /// C-ABI mirror of `SiftSecInput` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,8 +94,7 @@ const _: () = assert!(core::mem::size_of::<CDv>() == 48);
 const _: () = assert!(core::mem::size_of::<CDictPredCache>() == 48);
 #[inline]
 pub unsafe fn pg_alloc(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()) }
-        .cast::<u8>()
+    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()) }.cast::<u8>()
 }
 #[inline]
 pub unsafe fn pg_free<T>(p: *mut T) {
@@ -108,29 +105,26 @@ pub unsafe fn pg_free<T>(p: *mut T) {
 pub use crate::f2::storage::build::hooks::{
     sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps, sift_f2d_cache_room, sift_f2d_colz_available,
     sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress, sift_f2d_dv_granule,
-    sift_f2d_hash_bytes_ext, sift_f2d_limit_skip_off_max, sift_f2d_page_init_packed,
-    sift_f2d_page_seal_used, sift_f2d_part_buf_append_try, sift_f2d_part_granule_dir_try,
-    sift_f2d_part_open_desc_try, sift_f2d_part_read_bytes_try, sift_f2d_part_read_sec_bytes_try,
-    sift_f2d_part_read_sec_kept_try, sift_f2d_part_read_sec_try, sift_f2d_part_read_tids_try,
-    sift_f2d_part_section, sift_f2d_pdel_idx_build, sift_f2d_read_next_fxid, sift_f2d_undecided,
-    sift_f2d_xid_cache_init, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
+    sift_f2d_hash_bytes_ext, sift_f2d_limit_skip_off_max, sift_f2d_page_init_packed, sift_f2d_page_seal_used,
+    sift_f2d_part_buf_append_try, sift_f2d_part_granule_dir_try, sift_f2d_part_open_desc_try,
+    sift_f2d_part_read_bytes_try, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_kept_try,
+    sift_f2d_part_read_sec_try, sift_f2d_part_read_tids_try, sift_f2d_part_section, sift_f2d_pdel_idx_build,
+    sift_f2d_read_next_fxid, sift_f2d_undecided, sift_f2d_xid_cache_init, sift_f2d_xid_fxid_at,
+    sift_f2d_xid_horizon_status,
 };
 pub use crate::f2::storage::build::metadata_hooks::{
-    sift_f2d_cache_adopt_and_commit, sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store,
-    sift_f2d_col_def_type, sift_f2d_current_mcxt, sift_f2d_daymask_open_into, sift_f2d_dict_code,
-    sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init, sift_f2d_ensure_gstate_compat_try,
-    sift_f2d_meta_read_f2, sift_f2d_part_classify_exc_try, sift_f2d_pdel_idx_has,
-    sift_f2d_pdel_idx_may_hit, sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth,
+    sift_f2d_cache_adopt_and_commit, sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_col_def_type,
+    sift_f2d_current_mcxt, sift_f2d_daymask_open_into, sift_f2d_dict_code, sift_f2d_dv_cursor_find,
+    sift_f2d_dv_cursor_init, sift_f2d_ensure_gstate_compat_try, sift_f2d_meta_read_f2, sift_f2d_part_classify_exc_try,
+    sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit, sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth,
     sift_f2d_xid_cache_snap_type, sift_f2d_xid_horizon_value,
 };
 pub use crate::f2::storage::root::stor::{
-    sift_f2d_alloc_huge, sift_f2d_cache_stats_zone, sift_f2d_dyn_deserialize_in_try,
-    sift_f2d_format_version, sift_f2d_fsm_release_try, sift_f2d_mcxt_create,
-    sift_f2d_meta_upgrade_minor_try, sift_f2d_pglz_compress, sift_f2d_pglz_decompress,
-    sift_f2d_pred_i64_set_try, sift_f2d_range_zone_read_try, sift_f2d_register_preferred_cbs,
-    sift_f2d_rel_locator, sift_f2d_rel_nblocks, sift_f2d_repalloc_huge, sift_f2d_snap_info,
-    sift_f2d_top_xact_mcxt, sift_f2d_xid_snapshot_sees, sift_f2d_xid_visible_cached,
-    sift_f2d_xlog_write_packed_try,
+    sift_f2d_alloc_huge, sift_f2d_cache_stats_zone, sift_f2d_dyn_deserialize_in_try, sift_f2d_format_version,
+    sift_f2d_fsm_release_try, sift_f2d_mcxt_create, sift_f2d_meta_upgrade_minor_try, sift_f2d_pglz_compress,
+    sift_f2d_pglz_decompress, sift_f2d_pred_i64_set_try, sift_f2d_range_zone_read_try, sift_f2d_register_preferred_cbs,
+    sift_f2d_rel_locator, sift_f2d_rel_nblocks, sift_f2d_repalloc_huge, sift_f2d_snap_info, sift_f2d_top_xact_mcxt,
+    sift_f2d_xid_snapshot_sees, sift_f2d_xid_visible_cached, sift_f2d_xlog_write_packed_try,
 };
 #[inline]
 pub unsafe fn sift_f2d_mcxt_delete(cx: *mut HostMemCtx) {

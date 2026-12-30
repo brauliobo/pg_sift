@@ -23,11 +23,10 @@ use sift_host::{Host, SiftError};
 pub use cfilt::{CfKind, CfResult, CfStats, CfTest, cf_bool, filter_cc_live, set_i64_keys};
 pub use filter::{ColDef, ColOp, ColPred, ColStore, PredVal};
 pub use skip::{
-    SKIP_BLOOM_MAX_PROBES, SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX,
-    SKIP_EXACT_HASHES, SKIP_EXACT_MAX, SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE,
-    SKIP_GRAN_PRESENT, SKIP_MAGIC, SKIP_NKINDS, SKIP_SATURATED_PCT, SKIP_SPAN,
-    SKIP_TRIGRAM_MAX_BLOCKS, SKIP_TRIGRAM_SATURATE, SKIP_VERSION, SkipColDesc, SkipIndexHeader,
-    SkipIndexReader, SkipIntBitset64, SkipKind, skip_decl_take, skip_hash_bytes, skip_hash_i64,
+    SKIP_BLOOM_MAX_PROBES, SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_HASHES,
+    SKIP_EXACT_MAX, SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_MAGIC, SKIP_NKINDS,
+    SKIP_SATURATED_PCT, SKIP_SPAN, SKIP_TRIGRAM_MAX_BLOCKS, SKIP_TRIGRAM_SATURATE, SKIP_VERSION, SkipColDesc,
+    SkipIndexHeader, SkipIndexReader, SkipIntBitset64, SkipKind, skip_decl_take, skip_hash_bytes, skip_hash_i64,
     skip_hash_trigram, skip_param_joins, skip_trigram,
 };
 pub use types::{ChunkOpts, ChunkRef, ColKind, CompressTier, key_row_present};
@@ -46,8 +45,7 @@ pub(crate) const ENC_KEY_ALL_PRESENT: u16 = 0x0800;
 pub(crate) const ENC_KEY_ALL_ABSENT: u16 = 0x1000;
 pub(crate) const ENC_KEY_EQ_VALID: u16 = 0x2000;
 pub(crate) const ENC_KEY_HAS_MASK: u16 = 0x4000;
-pub(crate) const ENC_KEY_ANY: u16 =
-    ENC_KEY_ALL_PRESENT | ENC_KEY_ALL_ABSENT | ENC_KEY_EQ_VALID | ENC_KEY_HAS_MASK;
+pub(crate) const ENC_KEY_ANY: u16 = ENC_KEY_ALL_PRESENT | ENC_KEY_ALL_ABSENT | ENC_KEY_EQ_VALID | ENC_KEY_HAS_MASK;
 pub const ENC_FRAMED: u16 = 0x8000;
 
 pub(crate) const CHUNK_ALL_VALID: u16 = 1 << 0;
@@ -127,10 +125,8 @@ pub(crate) fn cc_policy_tier(tier: CompressTier, alg: Option<CcAlg>) -> CcPolicy
     let mut pol = CcPolicy::auto();
     if !tier.is_cold() {
         pol.explicit_encs = true;
-        pol.encs = cc_tag_bit(CcTag::ForBit)
-            | cc_tag_bit(CcTag::Delta)
-            | cc_tag_bit(CcTag::Rle)
-            | cc_tag_bit(CcTag::Alp);
+        pol.encs =
+            cc_tag_bit(CcTag::ForBit) | cc_tag_bit(CcTag::Delta) | cc_tag_bit(CcTag::Rle) | cc_tag_bit(CcTag::Alp);
         pol.alg = CcAlg::None;
     } else if matches!(alg, Some(CcAlg::None)) {
         pol.alg = CcAlg::None;
@@ -146,9 +142,7 @@ pub(crate) fn cc_policy_tier(tier: CompressTier, alg: Option<CcAlg>) -> CcPolicy
     pol
 }
 
-pub(crate) use sift_codec::{
-    colz_available as host_alg_available, colz_bound as host_compress_bound,
-};
+pub(crate) use sift_codec::{colz_available as host_alg_available, colz_bound as host_compress_bound};
 
 pub(crate) fn host_compress<H: Host>(host: &H, alg: CcAlg, src: &[u8]) -> Option<Vec<u8>> {
     let cap = host_compress_bound(alg, src.len());
@@ -170,12 +164,7 @@ pub(crate) fn host_compress<H: Host>(host: &H, alg: CcAlg, src: &[u8]) -> Option
     }
 }
 
-pub(crate) fn host_decompress<H: Host>(
-    host: &H,
-    alg: CcAlg,
-    src: &[u8],
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
+pub(crate) fn host_decompress<H: Host>(host: &H, alg: CcAlg, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
     let res = match alg {
         CcAlg::Lz4 => host.lz4_decompress(src, dst),
         CcAlg::Zstd => host.zstd_decompress(src, dst),

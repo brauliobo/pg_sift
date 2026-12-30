@@ -11,8 +11,7 @@ pub fn compile_keys_finish(
     max_keys: i32,
 ) -> (bool, bool) {
     let constant_groups = nkeys == 0 && has_group_clause && !has_sets;
-    let ok = nkeys + nconst <= max_keys
-        && (nkeys > 0 || constant_groups || !has_group_exprs || nconst > 0);
+    let ok = nkeys + nconst <= max_keys && (nkeys > 0 || constant_groups || !has_group_exprs || nconst > 0);
     (ok, constant_groups)
 }
 

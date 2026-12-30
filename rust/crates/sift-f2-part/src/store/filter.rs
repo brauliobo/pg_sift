@@ -183,22 +183,13 @@ fn legacy_att_safe(host: &mut impl DynGranule, attno: i16) -> Result<bool, SiftE
     Ok(njsonb == 1)
 }
 
-fn dyn_verdict(
-    host: &mut impl DynGranule,
-    i: usize,
-    q: &DynQual,
-    sc: i32,
-) -> Result<StorePrune, SiftError> {
+fn dyn_verdict(host: &mut impl DynGranule, i: usize, q: &DynQual, sc: i32) -> Result<StorePrune, SiftError> {
     let Some(z) = host.zone(sc)? else {
         return Ok(StorePrune::Keep);
     };
     if q.test == DynTest::StrEq {
         let typed = q.unambig_str || z.type_mask & !STR_ONLY == 0;
-        return Ok(if typed && !host.str_may_match(i, sc)? {
-            StorePrune::Skip
-        } else {
-            StorePrune::Keep
-        });
+        return Ok(if typed && !host.str_may_match(i, sc)? { StorePrune::Skip } else { StorePrune::Keep });
     }
     if z.has_float || !(q.guarded_num || z.type_mask & !INT_ONLY == 0) {
         return Ok(StorePrune::Keep);
@@ -223,11 +214,7 @@ pub fn prune_dyn_granule(
     all_patched: bool,
 ) -> Result<StorePrune, SiftError> {
     for (i, q) in quals.iter().enumerate() {
-        let ours = if part_attno > 0 {
-            q.attno == part_attno
-        } else {
-            legacy_att_safe(host, q.attno)?
-        };
+        let ours = if part_attno > 0 { q.attno == part_attno } else { legacy_att_safe(host, q.attno)? };
         if !ours || all_patched || host.delta_hits(q.attno)? {
             continue;
         }
@@ -294,10 +281,7 @@ fn attach_dict(
         return Ok(true);
     }
     if let Some(matches) = host.load_dict(pred)? {
-        let excepted = shape
-            .exceptions
-            .iter()
-            .any(|e| u32::from(e.col) == b.phys_col);
+        let excepted = shape.exceptions.iter().any(|e| u32::from(e.col) == b.phys_col);
         return Ok(matches > 0 || excepted);
     }
     if b.flags & SIFT_BIND_CF_STR != 0 && b.flags & SIFT_BIND_FSST_OP != 0 {

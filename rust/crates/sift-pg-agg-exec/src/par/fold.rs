@@ -1,35 +1,30 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::par::{
     AGGGEN_INIT, AGGGEN_NULL, AGGREC_DIST, CParEnv, CParLocal, CSiftAggRecHdr, CSiftMorsel, PG_LOG,
-    SAGG_P_RADIX_UNGROUPED_DIST, SIFT_DIST_CACHE_ENTRY_BYTES, SIFT_DIST_CACHE_SLOTS,
-    SIFT_TSLOT_INLINE, SiftAggRecPutFn,
+    SAGG_P_RADIX_UNGROUPED_DIST, SIFT_DIST_CACHE_ENTRY_BYTES, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE,
+    SiftAggRecPutFn,
 };
 use crate::abi::pg_leaves::{
-    c_try, elog_str, ereport_err, group_dist_live_bytes, group_ext_merge, group_ext_merge_text,
-    mcxt_alloc, mcxt_alloc0, my_proc_pid, palloc0, pg_realloc, phase_visit, pwt_pg_entry,
-    sift_agg_acc_combine, sift_agg_nan_op, sift_alloc_grow, sift_dist_cache_seen, sift_hbytes_init,
-    sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes, sift_mem_fits, sift_tslot_bytes,
-    test_phase_gate,
+    c_try, elog_str, ereport_err, group_dist_live_bytes, group_ext_merge, group_ext_merge_text, mcxt_alloc,
+    mcxt_alloc0, my_proc_pid, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op,
+    sift_alloc_grow, sift_dist_cache_seen, sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes,
+    sift_mem_fits, sift_tslot_bytes, test_phase_gate,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use crate::abi::win_topn::{CAggGen, CSiftTextSlot};
 use crate::common::{agg_is_ext, agg_is_gen, agg_is_text_mm};
-use crate::generic::exports::{
-    agg_gen_bytes, agg_gen_state_put, agg_gen_state_stream, agg_gen_state_take,
-};
+use crate::generic::exports::{agg_gen_bytes, agg_gen_state_put, agg_gen_state_stream, agg_gen_state_take};
 use crate::group::abi::CSiftAggGroup;
 use crate::group::compact_emit::group_compact_bytes;
 use crate::group::dist::{group_dist_dict_load, group_dist_key_hash};
 use crate::group::fast::CSiftInlineKey16;
 use crate::host::{
-    group_group_hash, sift_agg_genkeys_bytes, sift_agg_group_free, sift_agg_group_new_within,
-    sift_agg_group_scan_sink, sift_agg_group_update, sift_mem_allocset_exact_create,
-    sift_mem_release_os, sift_mem_used, sift_rs_par_ht_growth, sift_rs_par_plain_set_hash,
+    group_group_hash, sift_agg_genkeys_bytes, sift_agg_group_free, sift_agg_group_new_within, sift_agg_group_scan_sink,
+    sift_agg_group_update, sift_mem_allocset_exact_create, sift_mem_release_os, sift_mem_used, sift_rs_par_ht_growth,
+    sift_rs_par_plain_set_hash,
 };
-use crate::par::dist::{
-    check_record_size, sift_agg_par_dist_load, sift_agg_par_dist_out_new, sift_aggk_hash1,
-};
+use crate::par::dist::{check_record_size, sift_agg_par_dist_load, sift_agg_par_dist_out_new, sift_aggk_hash1};
 use crate::par::exec::sift_agg_par_share;
 use crate::par::exec_bridges::sift_rs_par_split_batch_half;
 use crate::par::node::sift_agg_src_par;
@@ -69,8 +64,7 @@ pub fn agg_has_record_tail(a: &CSiftAggCall) -> bool {
 }
 #[inline]
 pub fn scan_group_bytes(sp: &CSiftAggSpec) -> u64 {
-    (2 * (size_of::<CSiftAggSlot64>() + 1) + (sp.naggs.max(1) as usize) * size_of::<CAggAcc>())
-        as u64
+    (2 * (size_of::<CSiftAggSlot64>() + 1) + (sp.naggs.max(1) as usize) * size_of::<CAggAcc>()) as u64
 }
 #[derive(Debug)]
 pub struct TailCur {
@@ -145,12 +139,7 @@ pub unsafe fn tail_build(
                     }
                     out_acc[j] = *aj;
                     c_try(|| {
-                        agg_gen_state_put(
-                            g.r#gen.cast(),
-                            tc.j,
-                            ptr::from_ref(aj).cast(),
-                            ptr::from_mut(buf_r).cast(),
-                        )
+                        agg_gen_state_put(g.r#gen.cast(), tc.j, ptr::from_ref(aj).cast(), ptr::from_mut(buf_r).cast())
                     })?;
                     if prev > 0 && buf_r.len > PAR_TAIL_CHUNK {
                         buf_r.len = prev;
@@ -186,12 +175,8 @@ pub unsafe fn combine_accs(
         let sp = &*e.spec;
         let g = l.g;
         let naggs = sp.naggs.max(0) as usize;
-        let (aggs, ops, dsts, srcs) = (
-            opt_slice(sp.agg, naggs),
-            opt_slice(e.op, naggs),
-            opt_slice_mut(dst, naggs),
-            opt_slice(src, naggs),
-        );
+        let (aggs, ops, dsts, srcs) =
+            (opt_slice(sp.agg, naggs), opt_slice(e.op, naggs), opt_slice_mut(dst, naggs), opt_slice(src, naggs));
         for j in 0..naggs {
             let (a, dj, sj) = (&aggs[j], &mut dsts[j], &srcs[j]);
             if group_is_gen(a) {
@@ -208,11 +193,7 @@ pub unsafe fn combine_accs(
                 let ts = &*ptr::from_ref(sj).cast::<CSiftTextSlot>();
                 let inl = (ts.pad & SIFT_TSLOT_INLINE) != 0;
                 if ts.n > 0 {
-                    let bytes = if inl {
-                        (&raw const ts.v0).cast::<c_char>()
-                    } else {
-                        tail
-                    };
+                    let bytes = if inl { (&raw const ts.v0).cast::<c_char>() } else { tail };
                     group_ext_merge_text(g, a, dj, sj, bytes)?;
                     if !inl {
                         tail = tail.add(ts.v1 as usize);
@@ -231,14 +212,8 @@ pub unsafe fn combine_accs(
 pub unsafe fn rec_room(l: &mut CParLocal, len: usize) -> Result<*mut u8, SiftError> {
     unsafe {
         if len > l.rec_cap {
-            let nc = c_try(|| {
-                sift_alloc_grow(l.rec_cap, len, c"a record of a parallel aggregate".as_ptr())
-            })?;
-            l.rec = if !l.rec.is_null() {
-                pg_realloc(l.rec.cast(), nc)?.cast()
-            } else {
-                mcxt_alloc(l.cx, nc)?.cast()
-            };
+            let nc = c_try(|| sift_alloc_grow(l.rec_cap, len, c"a record of a parallel aggregate".as_ptr()))?;
+            l.rec = if !l.rec.is_null() { pg_realloc(l.rec.cast(), nc)?.cast() } else { mcxt_alloc(l.cx, nc)?.cast() };
             l.rec_cap = nc;
         }
         Ok(l.rec)
@@ -256,13 +231,7 @@ unsafe extern "C" fn dist_flush_put_cb(arg: *mut c_void, rec: *const u8, len: u3
         });
     }
 }
-pub unsafe extern "C" fn park_dist_cb(
-    arg: *mut c_void,
-    si: u32,
-    slot: u32,
-    bytes: *const c_void,
-    len: u32,
-) {
+pub unsafe extern "C" fn park_dist_cb(arg: *mut c_void, si: u32, slot: u32, bytes: *const c_void, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
             let l = &mut *arg.cast::<CParLocal>();
@@ -299,16 +268,8 @@ pub unsafe extern "C" fn park_dist_cb(
             hd.key.u64s[0] = u64::from(slot);
             hd.key.u64s[1] = u64::from(len);
             let rec = rec_room(l, sz)?;
-            sift_pg_base::guard::copy_opt(
-                (&raw const hd).cast::<u8>(),
-                rec,
-                size_of::<CSiftAggRecHdr>(),
-            );
-            sift_pg_base::guard::copy_opt(
-                bytes.cast::<u8>(),
-                rec.add(size_of::<CSiftAggRecHdr>()),
-                len as usize,
-            );
+            sift_pg_base::guard::copy_opt((&raw const hd).cast::<u8>(), rec, size_of::<CSiftAggRecHdr>());
+            sift_pg_base::guard::copy_opt(bytes.cast::<u8>(), rec.add(size_of::<CSiftAggRecHdr>()), len as usize);
             let tail_off = size_of::<CSiftAggRecHdr>() + (len as usize);
             if sz > tail_off {
                 opt_slice_mut(rec.add(tail_off), sz - tail_off).fill(0);
@@ -371,16 +332,9 @@ unsafe fn batch_to_local_inner(
             let gr = batch_growth(g, u32::from(bs.n_active));
             if !sift_mem_fits(g.budget as usize, held, gr as usize) {
                 if bs.n_active <= 1 {
-                    let det = format!(
-                        "The group holds {} bytes and needs {} more within {} bytes.",
-                        held, gr, g.budget
-                    );
-                    return Err(ereport_err(
-                        0,
-                        "one aggregate row exceeds its share of work_mem",
-                        Some(&det),
-                        None,
-                    ));
+                    let det =
+                        format!("The group holds {} bytes and needs {} more within {} bytes.", held, gr, g.budget);
+                    return Err(ereport_err(0, "one aggregate row exceeds its share of work_mem", Some(&det), None));
                 }
                 let mut sa: CSiftBatchSel = FromZeros::new_zeroed();
                 let mut sb: CSiftBatchSel = FromZeros::new_zeroed();
@@ -420,10 +374,7 @@ unsafe extern "C" fn batch_to_local_cb(
 ) {
     unsafe { pwt_pg_entry(|| batch_to_local_inner(arg.cast(), &*bs, kv, av)) };
 }
-unsafe fn open_scan(
-    e: *mut CParEnv,
-    ch: u32,
-) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
+unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
     unsafe {
         let src = &*(*e).sources.add(ch as usize);
         let ops = sift_agg_src_par(src);
@@ -470,14 +421,11 @@ pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
                     .map(|p| (*l).dist_out = p.cast())
             } else {
                 let r = if (*(*l).g).ndist > 0 {
-                    palloc0(SIFT_DIST_CACHE_SLOTS * SIFT_DIST_CACHE_ENTRY_BYTES)
-                        .map(|p| (*l).seen = p.cast())
+                    palloc0(SIFT_DIST_CACHE_SLOTS * SIFT_DIST_CACHE_ENTRY_BYTES).map(|p| (*l).seen = p.cast())
                 } else {
                     Ok(())
                 };
-                r.and_then(|()| {
-                    c_try(|| sift_agg_group_scan_sink((*l).g, park_dist_cb, l.cast()))
-                })
+                r.and_then(|()| c_try(|| sift_agg_group_scan_sink((*l).g, park_dist_cb, l.cast())))
             };
             drop(_old_mcxt);
             res?;
@@ -496,8 +444,7 @@ unsafe fn local_make(
         let l = &mut *mcxt_alloc0((*e).cx, size_of::<CParLocal>())?.cast::<CParLocal>();
         let bgt = sift_agg_par_share((*e).hdr);
         l.env = e;
-        let lcx =
-            c_try(|| sift_mem_allocset_exact_create((*e).cx, c"sift agg parallel state".as_ptr()))?;
+        let lcx = c_try(|| sift_mem_allocset_exact_create((*e).cx, c"sift agg parallel state".as_ptr()))?;
         l.cx = lcx;
         let g_ptr = c_try(|| sift_agg_group_new_within(sp, lcx, (*e).desc.cast(), bgt))?;
         l.g = g_ptr;
@@ -552,11 +499,7 @@ pub unsafe extern "C" fn par_lnew(env: *mut c_void, whole: bool) -> *mut c_void 
     unsafe {
         pwt_pg_entry(|| {
             let e = env.cast::<CParEnv>();
-            let sp = if whole {
-                (*e).spec
-            } else {
-                &raw const (*e).part_spec
-            };
+            let sp = if whole { (*e).spec } else { &raw const (*e).part_spec };
             local_make(e, sp, whole, false).map(|p| p.cast())
         })
     }
@@ -586,13 +529,7 @@ pub unsafe extern "C" fn par_lfree(loc: *mut c_void) {
             if test_phase_gate() != 0 {
                 elog_str(
                     PG_LOG,
-                    &format!(
-                        "ADMIT {} {} free seg={} bytes={}",
-                        test_phase_gate(),
-                        my_proc_pid(),
-                        seg_handle,
-                        pk
-                    ),
+                    &format!("ADMIT {} {} free seg={} bytes={}", test_phase_gate(), my_proc_pid(), seg_handle, pk),
                 )?;
             }
             c_try(|| pfree(l_ptr.cast()))?;
@@ -619,25 +556,14 @@ pub unsafe extern "C" fn par_sunmatched(loc: *mut c_void) {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
             let e = (*l).env;
-            let sc = if !(*(*e).scan).is_null() {
-                *(*e).scan
-            } else {
-                open_scan(e, 0)?
-            };
+            let sc = if !(*(*e).scan).is_null() { *(*e).scan } else { open_scan(e, 0)? };
             scan_into_inner(l)?;
-            let unm = sift_pg_base::guard::require_cb(
-                (*sift_agg_src_par((*e).sources)).unmatched,
-                "unmatched",
-            )?;
+            let unm = sift_pg_base::guard::require_cb((*sift_agg_src_par((*e).sources)).unmatched, "unmatched")?;
             c_try(|| unm(sc))
         });
     }
 }
-pub unsafe extern "C" fn par_smorsel(
-    loc: *mut c_void,
-    m: *const CSiftMorsel,
-    st: *mut CSiftAggParWorkerStats,
-) {
+pub unsafe extern "C" fn par_smorsel(loc: *mut c_void, m: *const CSiftMorsel, st: *mut CSiftAggParWorkerStats) {
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(3);
@@ -647,20 +573,10 @@ pub unsafe extern "C" fn par_smorsel(
             scan_into_inner(l)?;
             while rng.n != 0 {
                 let mut u = CSiftMorsel::default();
-                let rf = c_try(|| {
-                    sift_agg_par_read_unit(
-                        (*e).hdr,
-                        (*e).reader.cast(),
-                        &raw mut rng,
-                        &raw mut u,
-                    )
-                })?;
+                let rf = c_try(|| sift_agg_par_read_unit((*e).hdr, (*e).reader.cast(), &raw mut rng, &raw mut u))?;
                 let k = u32::from((*rf).child_idx);
-                let sc = if !(*(*e).scan.add(k as usize)).is_null() {
-                    *(*e).scan.add(k as usize)
-                } else {
-                    open_scan(e, k)?
-                };
+                let sc =
+                    if !(*(*e).scan.add(k as usize)).is_null() { *(*e).scan.add(k as usize) } else { open_scan(e, k)? };
                 let morsel_fn = sift_pg_base::guard::require_cb(
                     (*sift_agg_src_par((*e).sources.add(k as usize))).morsel,
                     "morsel",
@@ -680,19 +596,11 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
         let l = &*loc.cast::<CParLocal>();
         let g = &*l.g;
         let mut b = g.tx.cap
-            + if !g.r#gen.is_null() {
-                agg_gen_bytes(g.r#gen.cast_const().cast())
-            } else {
-                0
-            }
+            + if !g.r#gen.is_null() { agg_gen_bytes(g.r#gen.cast_const().cast()) } else { 0 }
             + (l.rec_cap as u64)
             + (l.tail.cap as u64)
             + (l.keys.cap as u64)
-            + if !g.gkeys.is_null() {
-                sift_agg_genkeys_bytes(g.gkeys)
-            } else {
-                0
-            };
+            + if !g.gkeys.is_null() { sift_agg_genkeys_bytes(g.gkeys) } else { 0 };
         if l.scanning && g.ndist > 0 {
             b += group_dist_live_bytes(l.g)
                 + if (*l.env).lean {
@@ -704,8 +612,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
         }
         for set in opt_slice(g.set, g.nsets.max(0) as usize) {
             if set.nk > 0 {
-                b += (sift_ht_bytes(&set.ht) as u64)
-                    + group_compact_bytes(ptr::from_ref(set).cast());
+                b += (sift_ht_bytes(&set.ht) as u64) + group_compact_bytes(ptr::from_ref(set).cast());
             }
         }
         b.max(MemoryContextMemAllocated(l.cx, true) as u64) + l.growth
@@ -714,10 +621,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
 pub unsafe extern "C" fn par_lgroups(loc: *const c_void) -> u64 {
     unsafe {
         let g = &*(*loc.cast::<CParLocal>()).g;
-        opt_slice(g.set, g.nsets.max(0) as usize)
-            .iter()
-            .map(|set| u64::from(set.ht.count))
-            .sum()
+        opt_slice(g.set, g.nsets.max(0) as usize).iter().map(|set| u64::from(set.ht.count)).sum()
     }
 }
 pub use crate::par::fold_merge::*;

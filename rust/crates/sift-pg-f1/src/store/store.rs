@@ -2,12 +2,12 @@ use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::guard::opt_slice;
 use crate::store::shims::{
-    sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register,
-    sift_f1c_dir_read_raw_try, sift_f1c_dir_reload_try, sift_f1c_dir_snap_copy_bytes_try,
-    sift_f1c_dir_snap_info, sift_f1c_dir_version_pin_peek_try, sift_f1c_err_format_newer_try,
-    sift_f1c_err_live_corrupt_try, sift_f1c_limit_max_segments, sift_f1c_meta_peek_try,
-    sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try, sift_f1c_recovery_in_progress,
-    sift_f1c_rekey_layout_try, sift_f1c_rel_name, sift_f1c_rel_oid_file, with_buffer_unlocked,
+    sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register, sift_f1c_dir_read_raw_try,
+    sift_f1c_dir_reload_try, sift_f1c_dir_snap_copy_bytes_try, sift_f1c_dir_snap_info,
+    sift_f1c_dir_version_pin_peek_try, sift_f1c_err_format_newer_try, sift_f1c_err_live_corrupt_try,
+    sift_f1c_limit_max_segments, sift_f1c_meta_peek_try, sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try,
+    sift_f1c_recovery_in_progress, sift_f1c_rekey_layout_try, sift_f1c_rel_name, sift_f1c_rel_oid_file,
+    with_buffer_unlocked,
 };
 use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
@@ -18,8 +18,8 @@ use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::handles::SiftMetaPageData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
-    SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SIFT_DIRECTORY_BLKNO, SIFT_FORMAT_MAJOR,
-    SIFT_FORMAT_MINOR_BM25_F21, SIFT_MAGIC, SiftPageType, SiftSegKind,
+    SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SIFT_DIRECTORY_BLKNO, SIFT_FORMAT_MAJOR, SIFT_FORMAT_MINOR_BM25_F21,
+    SIFT_MAGIC, SiftPageType, SiftSegKind,
 };
 use sift_host::SiftError;
 const DIR_MEMO_SIZE: usize = 8;
@@ -66,9 +66,7 @@ pub(crate) fn store_corrupt(index: *mut HostRel, detail: String) -> SiftError {
 }
 fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
     if ptype == SiftPageType::Live as u16 {
-        sift_f1c_err_live_corrupt_try(index, &detail)
-            .err()
-            .unwrap_or_else(|| crate::common::corrupt_err(detail))
+        sift_f1c_err_live_corrupt_try(index, &detail).err().unwrap_or_else(|| crate::common::corrupt_err(detail))
     } else {
         store_corrupt(index, detail)
     }
@@ -76,12 +74,7 @@ fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
 pub extern "C" fn sift_rs_f1_dir_memo_oldest() -> u64 {
     DIR_MEMO.with(|cell| {
         let c = cell.borrow();
-        c.slots
-            .iter()
-            .flatten()
-            .map(|s| s.used)
-            .min()
-            .unwrap_or(u64::MAX)
+        c.slots.iter().flatten().map(|s| s.used).min().unwrap_or(u64::MAX)
     })
 }
 pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
@@ -128,11 +121,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
         sift_f1c_rel_oid_file(index, &mut oid, &mut file);
         let candidate_ver = DIR_MEMO.with(|cell| {
             let c = cell.borrow();
-            c.slots
-                .iter()
-                .flatten()
-                .find(|s| s.index_oid == oid && s.rel_file == file)
-                .map(|s| s.version)
+            c.slots.iter().flatten().find(|s| s.index_oid == oid && s.rel_file == file).map(|s| s.version)
         });
         if let Some(ver) = candidate_ver {
             let known_out = crate::host::sift_index_known_out(index);
@@ -172,10 +161,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
                     let target = c
                         .slots
                         .iter()
-                        .position(|s| {
-                            s.as_ref()
-                                .is_some_and(|e| e.index_oid == oid && e.rel_file == file)
-                        })
+                        .position(|s| s.as_ref().is_some_and(|e| e.index_oid == oid && e.rel_file == file))
                         .or_else(|| c.slots.iter().position(Option::is_none))
                         .unwrap_or_else(|| {
                             c.slots
@@ -184,13 +170,8 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
                                 .min_by_key(|(_, s)| s.as_ref().map_or(u64::MAX, |e| e.used))
                                 .map_or(0, |(i, _)| i)
                         });
-                    c.slots[target] = Some(DirMemoSlot {
-                        index_oid: oid,
-                        rel_file: file,
-                        used: tick,
-                        version: ver,
-                        bytes: raw,
-                    });
+                    c.slots[target] =
+                        Some(DirMemoSlot { index_oid: oid, rel_file: file, used: tick, version: ver, bytes: raw });
                     first
                 });
                 if need_reg {
@@ -220,13 +201,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
         let mut sum_dl = 0u64;
         let mut nsegs = 0i32;
         let mut segs_ptr = ptr::null();
-        sift_f1c_dir_snap_info(
-            snap.cast(),
-            &mut ndocs,
-            &mut sum_dl,
-            &mut nsegs,
-            &mut segs_ptr,
-        );
+        sift_f1c_dir_snap_info(snap.cast(), &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr);
         if ndocs == 0 || sum_dl == 0 {
             *ok_out = false;
             return Ok(());
@@ -269,10 +244,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
             i += grp.len();
             if !ranges_out.is_null() {
                 if before < 2 && cover >= 2 {
-                    ranges.push(CSiftSbRange {
-                        lo: sb as u32,
-                        hi: 0,
-                    });
+                    ranges.push(CSiftSbRange { lo: sb as u32, hi: 0 });
                 } else if before >= 2
                     && cover < 2
                     && let Some(last) = ranges.last_mut()
@@ -288,8 +260,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
         }
         if !ranges_out.is_null() {
             let alloc_n = ranges.len().max(segs.len()).max(1);
-            let out_p = pg_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftSbRange>(), false)?
-                .cast::<CSiftSbRange>();
+            let out_p = pg_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftSbRange>(), false)?.cast::<CSiftSbRange>();
             sift_pg_base::guard::write_slice(out_p, ranges.as_ref());
             *ranges_out = out_p;
         }
@@ -331,9 +302,7 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
             ));
         }
         if sift_f1c_recovery_in_progress() && generation != 0 {
-            let found = with_buffer_unlocked(buf, || {
-                sift_f1c_dir_has_page_try(index, generation, ptype, blkno)
-            })?;
+            let found = with_buffer_unlocked(buf, || sift_f1c_dir_has_page_try(index, generation, ptype, blkno))?;
             if !found {
                 return Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
                     msg: "sift segment recycled during scan, retry".to_owned(),
@@ -377,26 +346,17 @@ pub unsafe fn sift_rs_f1_check_meta_payload(
     let minor = u16_at(data, 6);
     let hwm = u32_at(data, 52);
     if used < meta_format_size || magic != SIFT_MAGIC {
-        return Err(store_corrupt(
-            index,
-            format!("Bad metapage (magic 0x{magic:08x}, {used} bytes)."),
-        ));
+        return Err(store_corrupt(index, format!("Bad metapage (magic 0x{magic:08x}, {used} bytes).")));
     }
     if major != SIFT_FORMAT_MAJOR || minor > max_minor {
         return sift_f1c_err_format_newer_try(index, major, minor);
     }
     if used < meta_base_size || used > meta_full_size {
-        return Err(store_corrupt(
-            index,
-            format!("Bad metapage (magic 0x{magic:08x}, {used} bytes)."),
-        ));
+        return Err(store_corrupt(index, format!("Bad metapage (magic 0x{magic:08x}, {used} bytes).")));
     }
     let first_data = SIFT_DIRECTORY_BLKNO + 1;
     if hwm < first_data {
-        return Err(store_corrupt(
-            index,
-            format!("High-water mark {hwm} is below the first data block."),
-        ));
+        return Err(store_corrupt(index, format!("High-water mark {hwm} is below the first data block.")));
     }
     Ok(())
 }
@@ -411,29 +371,16 @@ pub(crate) unsafe fn sift_rs_f1_check_dir_payload(
     let reserved = u16_at(data, 6);
     let chained = (reserved & 1) != 0;
     if (reserved & !1u16) != 0 || (chained && nsegs != 0) {
-        return Err(store_corrupt(
-            index,
-            format!("Directory holds {nsegs} segments with the flags {reserved}."),
-        ));
+        return Err(store_corrupt(index, format!("Directory holds {nsegs} segments with the flags {reserved}.")));
     }
-    let expected_used = if chained {
-        12u32
-    } else {
-        8 + u32::from(nsegs) * (size_of::<CSiftSegEntry>() as u32)
-    };
+    let expected_used = if chained { 12u32 } else { 8 + u32::from(nsegs) * (size_of::<CSiftSegEntry>() as u32) };
     if usize::from(nsegs) > SIFT_DIR_FLAT_MAX || used != expected_used {
-        return Err(store_corrupt(
-            index,
-            format!("Directory holds {nsegs} segments in {used} bytes."),
-        ));
+        return Err(store_corrupt(index, format!("Directory holds {nsegs} segments in {used} bytes.")));
     }
     if chained {
         let root = u32_at(data, 8);
         if root <= SIFT_DIRECTORY_BLKNO || root == u32::MAX {
-            return Err(store_corrupt(
-                index,
-                format!("The directory names the chain root {root}."),
-            ));
+            return Err(store_corrupt(index, format!("The directory names the chain root {root}.")));
         }
     }
     Ok(())
@@ -474,26 +421,18 @@ pub(crate) unsafe fn sift_rs_f1_store_meta_upgrade_bm25_f21(
     index: *mut HostRel,
     changed_out: *mut bool,
 ) -> Result<(), SiftError> {
-    let changed = unsafe {
-        sift_f1c_meta_upgrade_bm25_f21_try(index, SIFT_META_BM25_64BIT, SIFT_FORMAT_MINOR_BM25_F21)?
-    };
+    let changed =
+        unsafe { sift_f1c_meta_upgrade_bm25_f21_try(index, SIFT_META_BM25_64BIT, SIFT_FORMAT_MINOR_BM25_F21)? };
     unsafe { *changed_out = changed };
     Ok(())
 }
-pub(crate) fn sift_rs_f1_store_rekey_layout(
-    index: *mut HostRel,
-    hash: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_f1_store_rekey_layout(index: *mut HostRel, hash: u32) -> Result<(), SiftError> {
     sift_f1c_rekey_layout_try(index, hash)
 }
 pub(crate) fn try_store_new_gen(index: *mut HostRel) -> Result<u64, SiftError> {
     unsafe { sift_f1c_new_gen_try(index) }
 }
-pub unsafe fn sift_rs_f1_store_new_gen(
-    index: *mut HostRel,
-    gen_out: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f1_store_new_gen(index: *mut HostRel, gen_out: *mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             *gen_out = sift_f1c_new_gen_try(index)?;

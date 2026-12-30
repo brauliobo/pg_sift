@@ -2,27 +2,23 @@
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_equal};
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_INTERVAL_PL_DATE};
-use crate::plan::cte::engines::{
-    resolve_values_rtes_rs, run_series_column_ref_rs, run_series_multi_ok_rs,
-};
+use crate::plan::cte::engines::{resolve_values_rtes_rs, run_series_column_ref_rs, run_series_multi_ok_rs};
 use crate::plan::cte::leaf::{
     F_DATE_MI_INTERVAL, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
     F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL,
-    F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
-    FD_FE_ARGS, FD_FE_COLLID, FD_FE_INCOLLID, FD_FE_RETTYPE, FD_FE_VARIADIC, FD_OPER_ARGS,
-    FD_RELABEL_ARG, FD_RTE_FUNCORD, FD_RTE_FUNCS, FD_RTE_SEC_QUALS, FD_RTE_SUBQUERY, FD_RTE_VALUES,
-    FD_RTF_COLCNT, FD_RTF_COLCOLLS, FD_RTF_COLNAMES, FD_RTF_COLTYPES, FD_RTF_COLTYPMODS,
-    FD_RTF_EXPR, FD_RTF_PARAMS, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_VAR_LVLSUP,
-    NK_AGGREF, NK_CONST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PARAM, NK_PHV, NK_QUERY,
-    NK_RELABEL, NK_SUBLINK, NK_VAR, NK_WINFUNC, PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_string, fd_get,
-    fd_set, node_tags, p_bms_empty, p_bms_free, p_lappend, p_list_free, p_list_len, p_list_nth,
-    p_list_slice,
+    F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE, FD_FE_ARGS, FD_FE_COLLID,
+    FD_FE_INCOLLID, FD_FE_RETTYPE, FD_FE_VARIADIC, FD_OPER_ARGS, FD_RELABEL_ARG, FD_RTE_FUNCORD, FD_RTE_FUNCS,
+    FD_RTE_SEC_QUALS, FD_RTE_SUBQUERY, FD_RTE_VALUES, FD_RTF_COLCNT, FD_RTF_COLCOLLS, FD_RTF_COLNAMES, FD_RTF_COLTYPES,
+    FD_RTF_COLTYPMODS, FD_RTF_EXPR, FD_RTF_PARAMS, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_VAR_LVLSUP,
+    NK_AGGREF, NK_CONST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PARAM, NK_PHV, NK_QUERY, NK_RELABEL, NK_SUBLINK,
+    NK_VAR, NK_WINFUNC, PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_string, fd_get, fd_set, node_tags, p_bms_empty, p_bms_free,
+    p_lappend, p_list_free, p_list_len, p_list_nth, p_list_slice,
 };
 use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
-    WalkCtrl, fold_values_expr, make_int_const, mutate_expr, no_sql_func, remap_reader_expr,
-    series_subst_mutator, unwrap_relabel, walk_expr,
+    WalkCtrl, fold_values_expr, make_int_const, mutate_expr, no_sql_func, remap_reader_expr, series_subst_mutator,
+    unwrap_relabel, walk_expr,
 };
 use crate::plan::host::client;
 use crate::plan::host::client::read;
@@ -37,9 +33,7 @@ use sift_host::SiftError;
 use sift_plan_ir::cte::body_driver::run_calendar_endpoint;
 use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::props_driver::{CtePropsHost, SeriesSafeStep, is_trunc_unit_year_or_finer};
-use sift_plan_ir::cte::props_series::{
-    CtePropsSeriesHost, DateTruncArg, SeriesConstInfo, SeriesFnArgs,
-};
+use sift_plan_ir::cte::props_series::{CtePropsSeriesHost, DateTruncArg, SeriesConstInfo, SeriesFnArgs};
 use sift_plan_ir::pg_ast::PgPtr;
 pub fn trunc_unit_year_or_finer_rs(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() || node_tags(n).1 != NK_CONST {
@@ -88,12 +82,7 @@ impl CtePropsSeriesHost for PgCteHost {
         } else {
             0
         };
-        Ok(Some(SeriesFnArgs {
-            fn_kind,
-            lo: PgPtr::new(a0),
-            hi: PgPtr::new(a1),
-            step: PgPtr::new(a2),
-        }))
+        Ok(Some(SeriesFnArgs { fn_kind, lo: PgPtr::new(a0), hi: PgPtr::new(a1), step: PgPtr::new(a2) }))
     }
     fn const_series_info(&mut self, n: PgPtr) -> Result<SeriesConstInfo, SiftError> {
         let mut out = SeriesConstInfo::default();
@@ -148,13 +137,7 @@ impl CtePropsSeriesHost for PgCteHost {
         step_const: PgPtr,
     ) -> Result<Option<i64>, SiftError> {
         let fl = 1u64 | if is_tstz { 0 } else { 2 };
-        let o = pg::evaluate_step(
-            fl,
-            1,
-            ts_const.raw.cast(),
-            ts_const.raw.cast(),
-            step_const.raw.cast(),
-        )?;
+        let o = pg::evaluate_step(fl, 1, ts_const.raw.cast(), ts_const.raw.cast(), step_const.raw.cast())?;
         Ok((o.ok != 0).then_some(o.next as i64))
     }
     fn unwrap_date_trunc_arg(&mut self, n: PgPtr) -> Result<DateTruncArg, SiftError> {
@@ -188,11 +171,7 @@ impl CtePropsSeriesHost for PgCteHost {
             return Ok(DateTruncArg::default());
         }
         Ok(DateTruncArg {
-            fn_kind: if fid == F_DATE_TRUNC_TEXT_TIMESTAMP {
-                1
-            } else {
-                2
-            },
+            fn_kind: if fid == F_DATE_TRUNC_TEXT_TIMESTAMP { 1 } else { 2 },
             unit: PgPtr::new(p_list_nth(args, 0)),
             date_adt: ci.value as i32,
         })
@@ -227,11 +206,8 @@ impl CtePropsHost for PgCteHost {
         let te = expressions::target_by_resno(tlist, att as i64 as u64)
             .map(|p: PgPtr| p.raw.cast::<sift_abi::PgNode>())
             .unwrap_or(ptr::null_mut());
-        let mut ex = if !te.is_null() && read::tle_resjunk(te) == 0 {
-            read::tle_expr(te)
-        } else {
-            ptr::null_mut::<PgNode>()
-        };
+        let mut ex =
+            if !te.is_null() && read::tle_resjunk(te) == 0 { read::tle_expr(te) } else { ptr::null_mut::<PgNode>() };
         for _ in 0..8 {
             if ex.is_null() {
                 break;
@@ -243,13 +219,7 @@ impl CtePropsHost for PgCteHost {
                 let args = read::func_args(ex).cast::<sift_abi::PgNode>();
                 let fid = read::func_id(ex) as u32;
                 if p_list_len(args) == 1
-                    && matches!(
-                        fid,
-                        F_DATE_TIMESTAMPTZ
-                            | F_DATE_TIMESTAMP
-                            | F_TIMESTAMPTZ_DATE
-                            | F_TIMESTAMP_DATE
-                    )
+                    && matches!(fid, F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE)
                 {
                     ex = p_list_nth(args, 0);
                 } else {
@@ -278,27 +248,12 @@ impl CtePropsHost for PgCteHost {
             } else {
                 expressions::operator_function(read::op_no(p))? as u32
             };
-            let args = fd_ptr(
-                p,
-                if k == NK_FUNC {
-                    FD_FE_ARGS
-                } else {
-                    FD_OPER_ARGS
-                },
-            );
+            let args = fd_ptr(p, if k == NK_FUNC { FD_FE_ARGS } else { FD_OPER_ARGS });
             let na = p_list_len(args);
-            if matches!(
-                fid,
-                F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE
-            ) && na == 1
-            {
+            if matches!(fid, F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE) && na == 1 {
                 out.kind = 3;
                 out.child = PgPtr::new(p_list_nth(args, 0));
-            } else if matches!(
-                fid,
-                F_DATE_PL_INTERVAL | F_DATE_MI_INTERVAL | F_INTERVAL_PL_DATE
-            ) && na == 2
-            {
+            } else if matches!(fid, F_DATE_PL_INTERVAL | F_DATE_MI_INTERVAL | F_INTERVAL_PL_DATE) && na == 2 {
                 let iv_first = fid == F_INTERVAL_PL_DATE;
                 let iv = p_list_nth(args, if iv_first { 0 } else { 1 }).cast::<sift_abi::PgNode>();
                 if node_tags(iv).1 == NK_CONST && read::const_type(iv) as u32 == INTERVALOID {
@@ -332,20 +287,11 @@ impl CtePropsHost for PgCteHost {
             PgPtr::default()
         }
     }
-    fn quals_ec_safe_seen(
-        &mut self,
-        quals: PgPtr,
-        flags: u8,
-        seen: &mut Vec<PgPtr>,
-    ) -> Result<bool, SiftError> {
+    fn quals_ec_safe_seen(&mut self, quals: PgPtr, flags: u8, seen: &mut Vec<PgPtr>) -> Result<bool, SiftError> {
         let in_l = pg_list_from(seen.iter().copied())?.raw;
         let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.raw, flags, in_l)?;
         let new_ptr = crate::pg::node_ptr(new_l);
-        *seen = p_list_slice(new_ptr)
-            .iter()
-            .copied()
-            .map(PgPtr::new)
-            .collect();
+        *seen = p_list_slice(new_ptr).iter().copied().map(PgPtr::new).collect();
         p_list_free(new_ptr);
         Ok(ok)
     }
@@ -379,11 +325,8 @@ impl CtePropsHost for PgCteHost {
                     return Ok(Some(outer));
                 }
                 let att = read::var_attno(n) as i32;
-                let te = if att > 0 {
-                    expressions::target_by_resno(sub_tlist, att as u64)?.raw
-                } else {
-                    ptr::null_mut()
-                };
+                let te =
+                    if att > 0 { expressions::target_by_resno(sub_tlist, att as u64)?.raw } else { ptr::null_mut() };
                 if te.is_null() || read::tle_resjunk(te) != 0 {
                     ok = false;
                     return Ok(Some(ptr::null_mut()));
@@ -416,10 +359,7 @@ impl CtePropsHost for PgCteHost {
         er_depth: i32,
         tvars: PgPtr,
     ) -> Result<bool, SiftError> {
-        let (fr, rr) = (
-            fn_rte.raw.cast::<sift_abi::PgNode>(),
-            er.raw.cast::<sift_abi::PgNode>(),
-        );
+        let (fr, rr) = (fn_rte.raw.cast::<sift_abi::PgNode>(), er.raw.cast::<sift_abi::PgNode>());
         if fr.is_null()
             || rr.is_null()
             || read::rte_kind(fr) != PG_RTE_FUNCTION
@@ -443,12 +383,7 @@ impl CtePropsHost for PgCteHost {
         {
             return Ok(false);
         }
-        for field in [
-            FD_RTF_COLNAMES,
-            FD_RTF_COLTYPES,
-            FD_RTF_COLTYPMODS,
-            FD_RTF_COLCOLLS,
-        ] {
+        for field in [FD_RTF_COLNAMES, FD_RTF_COLTYPES, FD_RTF_COLTYPMODS, FD_RTF_COLCOLLS] {
             let column = |function| PgPtr::new(fd_ptr(function, field).cast::<PgNode>());
             if !pg_equal(column(rd_rtf), column(er_rtf))? {
                 return Ok(false);
@@ -456,10 +391,7 @@ impl CtePropsHost for PgCteHost {
         }
         let rd_fn = fd_ptr(rd_rtf, FD_RTF_EXPR);
         let er_fn = fd_ptr(er_rtf, FD_RTF_EXPR);
-        if node_tags(rd_fn).1 != NK_FUNC
-            || node_tags(er_fn).1 != NK_FUNC
-            || !no_sql_func(rfns)?
-            || !no_sql_func(ffns)?
+        if node_tags(rd_fn).1 != NK_FUNC || node_tags(er_fn).1 != NK_FUNC || !no_sql_func(rfns)? || !no_sql_func(ffns)?
         {
             return Ok(false);
         }
@@ -471,13 +403,7 @@ impl CtePropsHost for PgCteHost {
         {
             return Ok(false);
         }
-        let Some(rem) = remap_reader_expr(
-            read::func_args(rd_fn).cast(),
-            body.raw.cast(),
-            reader_varno,
-            depth,
-            false,
-        )?
+        let Some(rem) = remap_reader_expr(read::func_args(rd_fn).cast(), body.raw.cast(), reader_varno, depth, false)?
         else {
             return Ok(false);
         };
@@ -500,10 +426,7 @@ impl CtePropsHost for PgCteHost {
                     || !p_bms_empty(read::var_nulling(n).cast());
                 return Ok(if bad { WalkCtrl::Stop } else { WalkCtrl::Skip });
             }
-            if matches!(
-                k,
-                NK_PARAM | NK_SUBLINK | NK_QUERY | NK_AGGREF | NK_WINFUNC | NK_GF | NK_PHV
-            ) {
+            if matches!(k, NK_PARAM | NK_SUBLINK | NK_QUERY | NK_AGGREF | NK_WINFUNC | NK_GF | NK_PHV) {
                 return Ok(WalkCtrl::Stop);
             }
             Ok(WalkCtrl::Recurse)
@@ -512,11 +435,7 @@ impl CtePropsHost for PgCteHost {
             return Ok(false);
         }
         let er_args = expressions::copy_node(PgPtr::new(er_args_raw))?.raw;
-        pg::ast_increment_levels(
-            er_args.cast::<sift_abi::PgNode>(),
-            i64::from(-er_depth),
-            i64::from(er_depth),
-        )?;
+        pg::ast_increment_levels(er_args.cast::<sift_abi::PgNode>(), i64::from(-er_depth), i64::from(er_depth))?;
         let (eok, er_f) = run_fold_consts(self, PgPtr::new(er_args), 2, 0)?;
         Ok(eok && pg_equal(er_f, rem_f)?)
     }
@@ -531,24 +450,16 @@ impl CtePropsHost for PgCteHost {
         let chk_sq = expressions::copy_node(sq)?.raw;
         let mut cq = chk_sq.cast::<sift_abi::PgNode>();
         for &rti in &path_rtis[..path_rtis.len().saturating_sub(1)] {
-            let rte = p_list_nth(
-                read::query_rtable(cq).cast(),
-                (rti as usize).saturating_sub(1),
-            )
-            .cast::<sift_abi::PgNode>();
+            let rte =
+                p_list_nth(read::query_rtable(cq).cast(), (rti as usize).saturating_sub(1)).cast::<sift_abi::PgNode>();
             cq = fd_ptr(rte, FD_RTE_SUBQUERY);
         }
         if let Some(&last_rti) = path_rtis.last() {
-            let rte = p_list_nth(
-                read::query_rtable(cq).cast(),
-                (last_rti as usize).saturating_sub(1),
-            )
-            .cast::<sift_abi::PgNode>();
+            let rte = p_list_nth(read::query_rtable(cq).cast(), (last_rti as usize).saturating_sub(1))
+                .cast::<sift_abi::PgNode>();
             fd_set_ptr(rte, FD_RTE_FUNCS, ptr::null_mut::<c_void>());
         }
-        if pg_contain_volatile(PgPtr::new(chk_sq))?
-            || checks::query_extern_param(PgPtr::new(chk_sq))? != 0
-        {
+        if pg_contain_volatile(PgPtr::new(chk_sq))? || checks::query_extern_param(PgPtr::new(chk_sq))? != 0 {
             return Ok(false);
         }
         let l1 = p_lappend(ptr::null_mut(), chk_sq)?;
@@ -566,10 +477,7 @@ impl CtePropsHost for PgCteHost {
         PgPtr::new(read::tle_expr(te.raw))
     }
     fn resolve_values_rtes(&mut self, q: PgPtr, outer: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr::new(resolve_values_rtes_rs(
-            q.raw.cast(),
-            outer.raw.cast(),
-        )?))
+        Ok(PgPtr::new(resolve_values_rtes_rs(q.raw.cast(), outer.raw.cast())?))
     }
     fn subst_series_expr(
         &mut self,
@@ -633,7 +541,6 @@ impl CtePropsHost for PgCteHost {
         )
     }
     fn qual_is_strict_or_nulltest(&mut self, qual: PgPtr) -> Result<bool, SiftError> {
-        Ok(client::node_tags(qual.raw.cast(), false).1 == NK_NULLTEST
-            || checks::nonstrict(qual)? == 0)
+        Ok(client::node_tags(qual.raw.cast(), false).1 == NK_NULLTEST || checks::nonstrict(qual)? == 0)
     }
 }

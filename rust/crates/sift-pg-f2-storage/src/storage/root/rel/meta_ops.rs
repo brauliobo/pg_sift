@@ -2,9 +2,7 @@ use crate::f2::manifest::core::sift_partdir_build_root;
 use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
 use crate::f2::manifest::fsm::core::sift_fsm_build_root;
 use crate::f2::manifest::mf::io::CSiftStructRead;
-use crate::f2::manifest::mf::rt_read::{
-    sift_struct_read_meta, struct_read_end_inner, struct_read_push_inner,
-};
+use crate::f2::manifest::mf::rt_read::{sift_struct_read_meta, struct_read_end_inner, struct_read_push_inner};
 use crate::f2::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, PgXlog, pg_call_res, sift_f2_pg_buf_page,
     sift_f2_pg_buf_unlock_release, sift_f2_pg_rel_locator,
@@ -24,9 +22,7 @@ use sift_abi::pg::INVALID_BUFFER;
 use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_f2_manifest::wire::{SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SiftColMetaPageData};
 use sift_f2_wire::caps::{SIFT_COMPAT_PACK_OWNERS, SIFT_FORMAT2_MAJOR};
-use sift_f2_wire::page::{
-    BLCKSZ, PageReader, PageWriter, SIFT_FSM_BLKNO, SIFT_PAGE_DATA_OFFSET, SiftPageType,
-};
+use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_FSM_BLKNO, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
 const SIFT_META_OK_BURST_US: i64 = 5_000_000;
 use crate::abi::consts::SIFT_JOB_ROLLUP;
@@ -54,10 +50,7 @@ pub(crate) fn read_meta_inner(rel: *mut HostRel) -> Result<SiftColMetaPageData, 
         Ok(copy)
     }
 }
-pub(crate) fn read_meta_now_inner(
-    rel: *mut HostRel,
-    out: *mut SiftColMetaPageData,
-) -> Result<bool, SiftError> {
+pub(crate) fn read_meta_now_inner(rel: *mut HostRel, out: *mut SiftColMetaPageData) -> Result<bool, SiftError> {
     unsafe {
         let buf = sift_struct_read_meta(rel);
         if buf != INVALID_BUFFER {
@@ -110,10 +103,7 @@ pub(crate) fn read_meta_inline_inner(
 pub unsafe extern "C" fn sift_col_meta_read(rel: *mut HostRel) -> SiftColMetaPageData {
     pg_call_res(rel, || read_meta_inner(rel))
 }
-pub unsafe extern "C" fn sift_col_meta_read_now(
-    rel: *mut HostRel,
-    meta: *mut SiftColMetaPageData,
-) -> bool {
+pub unsafe extern "C" fn sift_col_meta_read_now(rel: *mut HostRel, meta: *mut SiftColMetaPageData) -> bool {
     pg_call_res(rel, || read_meta_now_inner(rel, meta))
 }
 pub unsafe extern "C" fn sift_col_meta_read_inline(
@@ -123,10 +113,7 @@ pub unsafe extern "C" fn sift_col_meta_read_inline(
 ) -> SiftColMetaPageData {
     pg_call_res(rel, || read_meta_inline_inner(rel, inline_entries, n))
 }
-pub unsafe fn sift_col_open_meta(
-    rel: *mut HostRel,
-    out: *mut SiftColMetaPageData,
-) -> *const SiftColMetaPageData {
+pub unsafe fn sift_col_open_meta(rel: *mut HostRel, out: *mut SiftColMetaPageData) -> *const SiftColMetaPageData {
     pg_call_res(rel, || {
         let m = read_meta_inner(rel)?;
         unsafe { *out = m };
@@ -171,27 +158,15 @@ pub unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, b
         });
     }
 }
-pub(crate) fn meta_upgrade_apply_inner(
-    rel: *mut HostRel,
-    target_minor: u16,
-    add_compat: u64,
-) -> Result<(), SiftError> {
+pub(crate) fn meta_upgrade_apply_inner(rel: *mut HostRel, target_minor: u16, add_compat: u64) -> Result<(), SiftError> {
     let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?;
-    let cur = unsafe {
-        ptr::read(
-            buf.page
-                .add(SIFT_PAGE_DATA_OFFSET)
-                .cast::<SiftColMetaPageData>(),
-        )
-    };
+    let cur = unsafe { ptr::read(buf.page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()) };
     if (add_compat & !cur.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
         drop(buf);
         crate::f2::manifest::mf::rt_owners::require_owners_inner(rel)?;
         return Ok(());
     }
-    if cur.common.format_minor >= target_minor
-        && (cur.common.compat_flags & add_compat) == add_compat
-    {
+    if cur.common.format_minor >= target_minor && (cur.common.compat_flags & add_compat) == add_compat {
         return Ok(());
     }
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
@@ -206,33 +181,23 @@ pub(crate) fn meta_upgrade_apply_inner(
     unsafe { crate::host::sift_meta_memo_inval(rel) };
     Ok(())
 }
-pub(crate) fn meta_copies_trigger_inner(
-    rel: *mut HostRel,
-    trigger: u32,
-) -> Result<bool, SiftError> {
+pub(crate) fn meta_copies_trigger_inner(rel: *mut HostRel, trigger: u32) -> Result<bool, SiftError> {
     unsafe {
         let buf = PgBuf::read(rel, 0, BUFFER_LOCK_SHARE)?;
         let page = &*buf.page.cast::<[u8; BLCKSZ]>();
         let Ok(pv) = PageReader::open(page) else {
             return Ok(false);
         };
-        if pv.page_type() != Some(SiftPageType::Meta)
-            || pv.payload().len() < size_of::<SiftColMetaPageData>()
-        {
+        if pv.page_type() != Some(SiftPageType::Meta) || pv.payload().len() < size_of::<SiftColMetaPageData>() {
             return Ok(false);
         }
-        let m = &*page[SIFT_PAGE_DATA_OFFSET..]
-            .as_ptr()
-            .cast::<SiftColMetaPageData>();
+        let m = &*page[SIFT_PAGE_DATA_OFFSET..].as_ptr().cast::<SiftColMetaPageData>();
         Ok(m.common.magic == SIFT_MAGIC
             && m.common.format_major == SIFT_FORMAT2_MAJOR
             && (m.next_vblock as u32) == trigger)
     }
 }
-pub(crate) unsafe fn meta_edit_inner(
-    rel: *mut HostRel,
-    edit: MetaEdit<'_>,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn meta_edit_inner(rel: *mut HostRel, edit: MetaEdit<'_>) -> Result<bool, SiftError> {
     unsafe {
         if matches!(edit, MetaEdit::CopyTrigger(_) | MetaEdit::Failure { .. }) {
             let mut rc = leaf::RootRefreshInfo::default();
@@ -247,17 +212,11 @@ pub(crate) unsafe fn meta_edit_inner(
             if !tc.locked {
                 return Ok(false);
             }
-            PgBuf {
-                buf: tc.buf,
-                page: sift_f2_pg_buf_page(tc.buf),
-            }
+            PgBuf { buf: tc.buf, page: sift_f2_pg_buf_page(tc.buf) }
         } else {
             PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?
         };
-        let current = &*buf
-            .page
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftColMetaPageData>();
+        let current = &*buf.page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
         if !edit.should_apply(current) {
             return Ok(false);
         }
@@ -293,10 +252,7 @@ pub(crate) fn meta_init_inner(
     arg: *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        (sift_pg_base::host_result!(leaf::f2r_extend_logged(
-            rel,
-            SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS
-        )))?;
+        (sift_pg_base::host_result!(leaf::f2r_extend_logged(rel, SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS)))?;
         let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
         let b0 = PgBuf::new_blk(rel, 0)?;
         let b1 = PgBuf::new_blk(rel, SIFT_FIRST_SLAB_BLKNO)?;
@@ -308,12 +264,7 @@ pub(crate) fn meta_init_inner(
         x.finish()
     }
 }
-pub(crate) unsafe fn meta_init_three_pages(
-    p0: *mut u8,
-    p1: *mut u8,
-    p2: *mut u8,
-    tail_backed: bool,
-) {
+pub(crate) unsafe fn meta_init_three_pages(p0: *mut u8, p1: *mut u8, p2: *mut u8, tail_backed: bool) {
     unsafe {
         let _ = PageWriter::init(&mut *p0.cast::<[u8; BLCKSZ]>(), SiftPageType::Meta, 0, 0);
         sift_partdir_build_root(p1, tail_backed);

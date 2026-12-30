@@ -1,12 +1,10 @@
 use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::base::{
-    CExtent, SEC_PREAGG, SEC_ZONES, pg_alloc, pg_free, sift_f2d_fsm_release_try,
-    sift_f2d_part_granule_dir_try, sift_f2d_part_read_sec_try, sift_f2d_part_section,
-    sift_f2d_xid_horizon_status,
+    CExtent, SEC_PREAGG, SEC_ZONES, pg_alloc, pg_free, sift_f2d_fsm_release_try, sift_f2d_part_granule_dir_try,
+    sift_f2d_part_read_sec_try, sift_f2d_part_section, sift_f2d_xid_horizon_status,
 };
 use crate::f2::storage::abi::consts::{
-    SEC_KLL, SIFT_F24_LOGICAL_LINEAGE, SIFT_H_COMMITTED_OLD, SIFT_PARTENTRY_HAS_COL_DELTA,
-    SIFT_PARTENTRY_TAIL_BACKED,
+    SEC_KLL, SIFT_F24_LOGICAL_LINEAGE, SIFT_H_COMMITTED_OLD, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED,
 };
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::{
@@ -16,15 +14,13 @@ use crate::f2::storage::build::compact_hooks::{ScratchCx, open_maint_part};
 use crate::f2::storage::build::pruning_hooks::sift_f2d_compact_release_part_try;
 use crate::f2::storage::l0::delvec::sift_r3_dv_write;
 use crate::f2::storage::root::entry::{
-    CDvJoinIn, sift_dv_concat_shifted, sift_dv_join_keeps_sketch, sift_dv_join_sparse,
-    sift_f2_spec_key_sig, sift_rs_f2_part_key_sig,
+    CDvJoinIn, sift_dv_concat_shifted, sift_dv_join_keeps_sketch, sift_dv_join_sparse, sift_f2_spec_key_sig,
+    sift_rs_f2_part_key_sig,
 };
 use crate::host::sift_maint_objects;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::format::{
-    SIFT_F2_FMT_2_4, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN,
-};
+use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
@@ -73,16 +69,12 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
         let done = {
             let _sc = ScratchCx::enter(c"sift compact output join".as_ptr())?;
             let out_p = out.cast::<CSiftPartDesc>();
-            let at: Vec<*const c_void> = (0..n.max(0) as usize)
-                .map(|i| out_p.add(*slots.add(i) as usize).cast_const().cast())
-                .collect();
-            let mut given =
-                pg_alloc(ptr::null_mut(), core::mem::size_of::<CExtent>(), false).cast::<CExtent>();
+            let at: Vec<*const c_void> =
+                (0..n.max(0) as usize).map(|i| out_p.add(*slots.add(i) as usize).cast_const().cast()).collect();
+            let mut given = pg_alloc(ptr::null_mut(), core::mem::size_of::<CExtent>(), false).cast::<CExtent>();
             let mut ngiven = 0;
             let allow_micro = n > 0
-                && u32::from((*at[0].cast::<CSiftPartDesc>()).flags)
-                    & sift_abi::format::SIFT_PART_FLAG_UNKEYED
-                    != 0;
+                && u32::from((*at[0].cast::<CSiftPartDesc>()).flags) & sift_abi::format::SIFT_PART_FLAG_UNKEYED != 0;
             let try_join = |cnt: c_int,
                             given_p: &mut *mut CExtent,
                             ngiven_p: &mut c_int,
@@ -178,9 +170,7 @@ unsafe fn w4b_mixed_time_nulls(
             return Ok(false);
         }
         let (mut zlen, mut zptr) = (0u64, ptr::null_mut());
-        sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
-            rel, part, SEC_ZONES, &mut zlen, &mut zptr,
-        ))?;
+        sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, SEC_ZONES, &mut zlen, &mut zptr,))?;
         if zptr.is_null() {
             return Ok(true);
         }
@@ -220,13 +210,10 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         if n_us == 0 {
             return Ok(false);
         }
-        let mut at: Vec<*const CSiftPartDesc> = (0..n_us)
-            .map(|i| (*at_in.add(i)).cast::<CSiftPartDesc>())
-            .collect();
+        let mut at: Vec<*const CSiftPartDesc> = (0..n_us).map(|i| (*at_in.add(i)).cast::<CSiftPartDesc>()).collect();
         let spec = &*spec_p;
         let cut = &*cut_p.cast::<CSiftCompactCut>();
-        let split =
-            crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut_p.cast(), spec_p.cast());
+        let split = crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut_p.cast(), spec_p.cast());
         let mut ep0 = 0i64;
         if split
             && !crate::f2::storage::compact::epoch::sift_epoch_of_part(
@@ -257,10 +244,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let tier = d.flags & tier_mask;
             let mut ep = 0i64;
             if (i > 0
-                && !crate::f2::storage::compact::runner::sift_compact_part_follows(
-                    at[i - 1].cast(),
-                    at[i].cast(),
-                ))
+                && !crate::f2::storage::compact::runner::sift_compact_part_follows(at[i - 1].cast(), at[i].cast()))
                 || (split
                     && (!crate::f2::storage::compact::epoch::sift_epoch_of_part(
                         at[i].cast(),
@@ -268,11 +252,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                         bounds_hold,
                         &mut ep,
                     ) || ep != ep0))
-                || (if split && cut.tier && cut.at != i64::MIN {
-                    tier != 0 && tier != side
-                } else {
-                    tier != tier0
-                })
+                || (if split && cut.tier && cut.at != i64::MIN { tier != 0 && tier != side } else { tier != tier0 })
             {
                 return Ok(false);
             }
@@ -303,22 +283,16 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         if !joinable {
             return Ok(false);
         }
-        let p0_sig = sift_pg_base::guard::host_out(0u32, |out, err| {
-            sift_rs_f2_part_key_sig(rel, src[0].cast(), out, err)
-        })?;
+        let p0_sig =
+            sift_pg_base::guard::host_out(0u32, |out, err| sift_rs_f2_part_key_sig(rel, src[0].cast(), out, err))?;
         if p0_sig != sift_f2_spec_key_sig(spec_p)
             || (spec.preagg && sift_f2d_part_section(src[0].cast(), SEC_PREAGG).is_null())
-            || !sift_dv_join_sparse(
-                opt_slice(nrows.as_ptr(), n.max(0) as usize),
-                ndead.as_ptr(),
-                sift_dead_rewrite_pct,
-            )
+            || !sift_dv_join_sparse(opt_slice(nrows.as_ptr(), n.max(0) as usize), ndead.as_ptr(), sift_dead_rewrite_pct)
         {
             return Ok(false);
         }
         let res = &mut *res_p.cast::<CCompactResult>();
-        res.new_gen =
-            crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel, 1)?;
+        res.new_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel, 1)?;
         let mut kll = ptr::null_mut();
         if !spec.kll.is_null()
             && !sift_f2d_part_section(src[0].cast(), SEC_KLL).is_null()
@@ -328,13 +302,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)?;
             for i in 0..n_us {
                 let mut ok = false;
-                if let Err(e) = crate::host::sift_rs_f2_kll_merge_part(
-                    kll,
-                    rel,
-                    src[i].cast(),
-                    at[i].cast(),
-                    &mut ok,
-                ) {
+                if let Err(e) = crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i].cast(), at[i].cast(), &mut ok) {
                     crate::host::sift_f2_kll_free(kll);
                     return Err(e);
                 }
@@ -346,11 +314,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         }
         let mut ngranules = 0u64;
         let mut writer_bytes = 0u64;
-        let out_level = if keep_level {
-            level
-        } else {
-            (level + 1).min(SIFT_MAX_PART_LEVEL)
-        };
+        let out_level = if keep_level { level } else { (level + 1).min(SIFT_MAX_PART_LEVEL) };
         crate::f2::storage::granule::part::sift_r3_part_write_joined(
             rel,
             part_id as u32,
@@ -386,14 +350,9 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                     &mut dv,
                 )?;
             }
-            dvin.push(CDvJoinIn {
-                dv,
-                ngranules: ng,
-                _pad: 0,
-            });
+            dvin.push(CDvJoinIn { dv, ngranules: ng, _pad: 0 });
         }
-        let dv_gen =
-            crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel, 1)?;
+        let dv_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel, 1)?;
         let mut stripped = 0u64;
         let dv = sift_dv_concat_shifted(
             opt_slice(dvin.as_ptr(), n.max(0) as usize),
@@ -436,9 +395,7 @@ pub unsafe fn sift_f2d_part_dict_load_str_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
-            rel, part, phys_col, 0, out_dict, err,
-        )
+        crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(rel, part, phys_col, 0, out_dict, err)
     }
 }
 #[inline]
@@ -457,23 +414,19 @@ pub unsafe fn sift_f2d_rowbuf_values(rb: *const CSiftRowBuf, c: c_int) -> u32 {
 #[inline]
 pub unsafe fn sift_f2d_f24_ext_write_allowed() -> bool {
     unsafe {
-        sift_format_write_ceiling >= c_int::from(SIFT_F2_FMT_2_4)
-            && sift_format_24_compat >= SIFT_F24_COMPAT_LATEST
+        sift_format_write_ceiling >= c_int::from(SIFT_F2_FMT_2_4) && sift_format_24_compat >= SIFT_F24_COMPAT_LATEST
     }
 }
 #[inline]
 pub fn sift_f2d_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as u32) & 63)
 }
-pub unsafe fn sift_f2d_corr_row_enabled_try(
-    rel: *mut HostRel,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_f2d_corr_row_enabled_try(rel: *mut HostRel) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if rel.is_null() {
             return Ok(false);
         }
         let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
-        Ok((meta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0
-            && sift_transform_has_preagg(rel))
+        Ok((meta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0 && sift_transform_has_preagg(rel))
     }
 }

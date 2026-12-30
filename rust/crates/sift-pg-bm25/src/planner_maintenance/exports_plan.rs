@@ -50,27 +50,21 @@ pub unsafe extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CS
 pub unsafe extern "C" fn bm25_v_step_seg(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index, || {
-            seg_sql::verify_step_segment(bv.index, bv.snap, bv.seg, bv.cxt, bv.rs_vctx.cast())
-        });
+        call_void(bv.index, || seg_sql::verify_step_segment(bv.index, bv.snap, bv.seg, bv.cxt, bv.rs_vctx.cast()));
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_v_step_totals(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index, || {
-            seg_sql::verify_step_totals(bv.index.cast(), bv.snap, bv.rs_vctx.cast())
-        });
+        call_void(bv.index, || seg_sql::verify_step_totals(bv.index.cast(), bv.snap, bv.rs_vctx.cast()));
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_v_step_heap(arg: *mut c_void) {
     unsafe {
         let bv = &*arg.cast::<CBm25VerifyWrap>();
-        call_void(bv.index, || {
-            seg_sql::verify_step_heap(bv.index, bv.snap, bv.snapshot, bv.cxt, bv.rs_vctx.cast())
-        });
+        call_void(bv.index, || seg_sql::verify_step_heap(bv.index, bv.snap, bv.snapshot, bv.cxt, bv.rs_vctx.cast()));
     }
 }
 #[cfg(feature = "testing")]
@@ -84,19 +78,13 @@ pub unsafe extern "C" fn mem_sample() {
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
-    unsafe {
-        call_void(ptr::null_mut(), || {
-            seg_test::mem_watch_rs(cx.cast(), ptr::null_mut())
-        })
-    };
+    unsafe { call_void(ptr::null_mut(), || seg_test::mem_watch_rs(cx.cast(), ptr::null_mut())) };
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut CSiftMemTrackerHead) {
     unsafe {
         let cx = (*tracker).root_cx;
-        call_void(ptr::null_mut(), || {
-            seg_test::mem_watch_rs(cx.cast(), tracker.cast())
-        });
+        call_void(ptr::null_mut(), || seg_test::mem_watch_rs(cx.cast(), tracker.cast()));
     }
 }
 #[cfg(feature = "testing")]
@@ -109,24 +97,23 @@ pub unsafe extern "C" fn bm25_test_merge_term_cb(nterms: u32, df: u64) {
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_planner_maintenance_exports_plan: sift_pg_base::FnTable<15> =
-    sift_pg_base::FnTable([
-        reads_score_of as *const (),
-        rel_secured as *const (),
-        score_exprs as *const (),
-        score_outputs as *const (),
-        score_walker as *const (),
-        sift_bm25_check as *const (),
-        sift_bm25_scans_only as *const (),
-        sift_bm25_stats as *const (),
-        sift_bm25_stats_snap as *const (),
-        sift_dict_cost as *const (),
-        sift_finish_plan as *const (),
-        sift_index_matches_key as *const (),
-        sift_is_score_expr as *const (),
-        sift_maintenance_busy as *const (),
-        sift_match_clause as *const (),
-    ]);
+pub static sift_vtbl_bm25_planner_maintenance_exports_plan: sift_pg_base::FnTable<15> = sift_pg_base::FnTable([
+    reads_score_of as *const (),
+    rel_secured as *const (),
+    score_exprs as *const (),
+    score_outputs as *const (),
+    score_walker as *const (),
+    sift_bm25_check as *const (),
+    sift_bm25_scans_only as *const (),
+    sift_bm25_stats as *const (),
+    sift_bm25_stats_snap as *const (),
+    sift_dict_cost as *const (),
+    sift_finish_plan as *const (),
+    sift_index_matches_key as *const (),
+    sift_is_score_expr as *const (),
+    sift_maintenance_busy as *const (),
+    sift_match_clause as *const (),
+]);
 use super::exports::bm25_exports;
 bm25_exports! {
     pub unsafe fn sift_key_is_whole(nkey: c_int, keys: *const c_int, exprs: *const sift_abi::PgList, relid: u32, expr: *mut sift_abi::PgNode) -> bool => val(ptr::null_mut(), false, { let ks = opt_slice(keys, nkey.max(0) as usize); plan_match::key_is_whole(ks.len(), ks, exprs.cast_mut(), relid, expr) });

@@ -6,20 +6,9 @@ pub use sift_col_am::gquant_enc::encode_gq_sh_to_vec;
 use sift_col_am::gquant_enc::{SIFT_GQ_MB, gq_mb};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 const GQ_WSIMD: usize = 14;
-pub type SiftGqDecode = unsafe extern "C" fn(
-    b: *const u8,
-    len: u32,
-    m: u32,
-    first: i64,
-    kmin: *mut i64,
-    sh: *mut u32,
-) -> bool;
-pub unsafe fn sift_gq_encode_sh(
-    key: *const i64,
-    m: u32,
-    sh: u32,
-    out: *mut sift_abi::handles::StringInfoData,
-) -> u32 {
+pub type SiftGqDecode =
+    unsafe extern "C" fn(b: *const u8, len: u32, m: u32, first: i64, kmin: *mut i64, sh: *mut u32) -> bool;
+pub unsafe fn sift_gq_encode_sh(key: *const i64, m: u32, sh: u32, out: *mut sift_abi::handles::StringInfoData) -> u32 {
     unsafe {
         if key.is_null() || m == 0 || out.is_null() {
             return 0;
@@ -43,17 +32,11 @@ pub unsafe extern "C" fn sift_gq_encode(
         }
         let keys = sift_pg_base::guard::opt_slice(key, m as usize);
         let tgt = if m > 1 {
-            (keys[m as usize - 1] as u64).wrapping_sub(keys[0] as u64)
-                / u64::from(m - 1)
-                / u64::from(q)
+            (keys[m as usize - 1] as u64).wrapping_sub(keys[0] as u64) / u64::from(m - 1) / u64::from(q)
         } else {
             0
         };
-        let sh = if tgt >= 2 {
-            63 - tgt.leading_zeros()
-        } else {
-            0
-        };
+        let sh = if tgt >= 2 { 63 - tgt.leading_zeros() } else { 0 };
         sift_gq_encode_sh(key, m, sh, out.cast())
     }
 }
@@ -66,11 +49,7 @@ unsafe fn gq_bits(b: *const u8, pos: u32, w: u32) -> u32 {
     unsafe {
         sift_pg_base::guard::copy_opt(b.add((pos >> 3) as usize), (&raw mut x).cast::<u8>(), 8);
     }
-    let mask = if w == 32 {
-        u64::from(u32::MAX)
-    } else {
-        (1u64 << w) - 1
-    };
+    let mask = if w == 32 { u64::from(u32::MAX) } else { (1u64 << w) - 1 };
     ((x >> (pos & 7)) & mask) as u32
 }
 #[inline]
@@ -94,11 +73,7 @@ unsafe fn gq_patch(b: *const u8, p: usize, w: u32, d: &mut [u32; SIFT_GQ_MB]) ->
 #[inline]
 unsafe fn gq_unpack_scalar(pl: *const u8, w: u32, d: &mut [u32; SIFT_GQ_MB]) {
     for (i, di) in d.iter_mut().enumerate() {
-        *di = if w == 0 {
-            0
-        } else {
-            unsafe { gq_bits(pl, (i as u32) * w, w) }
-        };
+        *di = if w == 0 { 0 } else { unsafe { gq_bits(pl, (i as u32) * w, w) } };
     }
 }
 #[inline(never)]
@@ -210,13 +185,11 @@ unsafe extern "C" fn gq_decode_avx2(
 ) -> bool {
     unsafe {
         use core::arch::x86_64::{
-            __m128i, __m256i, _mm_cvtsi32_si128, _mm_loadu_si128, _mm256_add_epi32,
-            _mm256_add_epi64, _mm256_and_si256, _mm256_broadcastsi128_si256,
-            _mm256_castsi256_si128, _mm256_cvtepu32_epi64, _mm256_extracti128_si256,
-            _mm256_load_si256, _mm256_permute2x128_si256, _mm256_permutevar8x32_epi32,
-            _mm256_set1_epi32, _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_shuffle_epi8,
-            _mm256_shuffle_epi32, _mm256_sll_epi64, _mm256_slli_si256, _mm256_srlv_epi32,
-            _mm256_store_si256, _mm256_storeu_si256,
+            __m128i, __m256i, _mm_cvtsi32_si128, _mm_loadu_si128, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256,
+            _mm256_broadcastsi128_si256, _mm256_castsi256_si128, _mm256_cvtepu32_epi64, _mm256_extracti128_si256,
+            _mm256_load_si256, _mm256_permute2x128_si256, _mm256_permutevar8x32_epi32, _mm256_set1_epi32,
+            _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_shuffle_epi8, _mm256_shuffle_epi32, _mm256_sll_epi64,
+            _mm256_slli_si256, _mm256_srlv_epi32, _mm256_store_si256, _mm256_storeu_si256,
         };
         if b.is_null() || kmin.is_null() || sh_out.is_null() || len < 1 {
             return false;
@@ -251,8 +224,7 @@ unsafe extern "C" fn gq_decode_avx2(
                 for g in 0..4usize {
                     let raw = _mm_loadu_si128(b.add(p + 1 + g * w_us).cast::<__m128i>());
                     let x = _mm256_broadcastsi128_si256(raw);
-                    let x =
-                        _mm256_and_si256(_mm256_srlv_epi32(_mm256_shuffle_epi8(x, sf), sv), msk);
+                    let x = _mm256_and_si256(_mm256_srlv_epi32(_mm256_shuffle_epi8(x, sf), sv), msk);
                     _mm256_store_si256(d_buf.0.as_mut_ptr().add(g * 8).cast::<__m256i>(), x);
                 }
             }
@@ -269,10 +241,8 @@ unsafe extern "C" fn gq_decode_avx2(
                 x = _mm256_add_epi32(x, _mm256_permute2x128_si256::<0x08>(t, t));
                 x = _mm256_add_epi32(x, carry);
                 carry = _mm256_permutevar8x32_epi32(x, last);
-                let lo = _mm256_add_epi64(
-                    _mm256_sll_epi64(_mm256_cvtepu32_epi64(_mm256_castsi256_si128(x)), shc),
-                    vfirst,
-                );
+                let lo =
+                    _mm256_add_epi64(_mm256_sll_epi64(_mm256_cvtepu32_epi64(_mm256_castsi256_si128(x)), shc), vfirst);
                 let hi = _mm256_add_epi64(
                     _mm256_sll_epi64(_mm256_cvtepu32_epi64(_mm256_extracti128_si256::<1>(x)), shc),
                     vfirst,
@@ -299,24 +269,13 @@ pub extern "C" fn sift_gq_decode_for(level: c_int) -> SiftGqDecode {
     let _ = level;
     gq_decode_scalar
 }
-pub unsafe fn sift_gq_decode(
-    b: *const u8,
-    len: u32,
-    m: u32,
-    first: i64,
-    kmin: *mut i64,
-    sh: *mut u32,
-) -> bool {
+pub unsafe fn sift_gq_decode(b: *const u8, len: u32, m: u32, first: i64, kmin: *mut i64, sh: *mut u32) -> bool {
     let active = sift_simd::cpu_state().active_level() as i32;
     let dec = sift_gq_decode_for(active);
     unsafe { dec(b, len, m, first, kmin, sh) }
 }
 pub extern "C" fn sift_gq_kmax(kmin: i64, sh: u32) -> i64 {
-    let w: u64 = if sh >= 63 {
-        i64::MAX as u64
-    } else {
-        (1u64 << sh) - 1
-    };
+    let w: u64 = if sh >= 63 { i64::MAX as u64 } else { (1u64 << sh) - 1 };
     let u = (kmin as u64).wrapping_add(1u64 << 63);
     let clamped = w.min(u64::MAX - u);
     u.wrapping_add(clamped).wrapping_sub(1u64 << 63) as i64

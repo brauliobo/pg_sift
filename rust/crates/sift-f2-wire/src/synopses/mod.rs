@@ -7,12 +7,7 @@ pub use spsy::*;
 use crate::page::crc32c;
 use sift_host::SiftError;
 
-pub(crate) fn check_synopsis_crc(
-    tag: &str,
-    tail: &[u8],
-    crc_from: usize,
-    stored: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn check_synopsis_crc(tag: &str, tail: &[u8], crc_from: usize, stored: u32) -> Result<(), SiftError> {
     let computed = crc32c(&tail[crc_from..]);
     if stored != computed {
         return Err(SiftError::corrupt_index(format!("{tag} CRC32C mismatch"))
@@ -21,16 +16,10 @@ pub(crate) fn check_synopsis_crc(
     Ok(())
 }
 
-pub(crate) fn check_synopsis_len(
-    tag: &str,
-    actual: usize,
-    expected: usize,
-) -> Result<(), SiftError> {
+pub(crate) fn check_synopsis_len(tag: &str, actual: usize, expected: usize) -> Result<(), SiftError> {
     if actual != expected {
-        return Err(
-            SiftError::corrupt_index(format!("{tag} byte length mismatch"))
-                .with_detail(format!("got {actual}, expected {expected}")),
-        );
+        return Err(SiftError::corrupt_index(format!("{tag} byte length mismatch"))
+            .with_detail(format!("got {actual}, expected {expected}")));
     }
     Ok(())
 }
@@ -57,10 +46,7 @@ pub(crate) fn decode_linked<T: LinkedSynopsis>(
     }
     let syn = T::decode_raw_tail(tail)?;
     if syn.link_anchor() != expected {
-        return Err(SiftError::corrupt_index(format!(
-            "{} derived link anchor does not match metapage",
-            T::TAG
-        )));
+        return Err(SiftError::corrupt_index(format!("{} derived link anchor does not match metapage", T::TAG)));
     }
     Ok(syn)
 }

@@ -70,13 +70,8 @@ pub(crate) unsafe fn pg_alloc_raw<T>(n: usize, zero: bool) -> Result<*mut T, sif
     let bytes = n.max(1) * core::mem::size_of::<T>();
     let mut out = ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
-        out = crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err)
-            .cast::<T>();
-        if out.is_null() {
-            SiftStatus::ErrOom
-        } else {
-            SiftStatus::Ok
-        }
+        out = crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err).cast::<T>();
+        if out.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
     })?;
     Ok(out)
 }
@@ -112,10 +107,7 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn pg_cd_iter_init(
-    it: &mut [u64; 9],
-    gm: *const c_void,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn pg_cd_iter_init(it: &mut [u64; 9], gm: *const c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             crate::host::sift_col_delta_patches_all(it.as_mut_ptr().cast(), gm.cast());
@@ -163,9 +155,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
         let rel = a_p3;
         let att = if second_att { a_i2 } else { a_i1 } as i16;
         let res: Result<(), sift_host::SiftError> = (|| {
-            crate::scope::store::pg::pg_try_copy(|| {
-                *out = crate::host::sift_keymap_open(rel.cast(), att, write)
-            })?;
+            crate::scope::store::pg::pg_try_copy(|| *out = crate::host::sift_keymap_open(rel.cast(), att, write))?;
             if !oid_out.is_null() {
                 let mut ks_u1: u64 = 0;
                 sift_pg_base::guard::call_host(|err| {
@@ -217,9 +207,7 @@ pub(crate) unsafe fn pg_mcxt_enter(
 ) -> Result<(*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
     let mut scx = ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::phase_stats::sift_pg_mcxt_create(
-            parent, name, false, &mut scx, err,
-        )
+        crate::scope::store::pg::phase_stats::sift_pg_mcxt_create(parent, name, false, &mut scx, err)
     })?;
     let prev = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scx) };
     Ok((scx, prev))

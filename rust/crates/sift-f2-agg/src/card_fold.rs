@@ -41,9 +41,7 @@ pub fn choose_stratified_parts(
         let p = &mut out[stratum];
         p.parts_in_stratum = (hi - lo) as u32;
         p.rows = p.rows.saturating_add(nrows);
-        p.min_granules = p
-            .min_granules
-            .saturating_add(min_granules(nrows, granule_rows));
+        p.min_granules = p.min_granules.saturating_add(min_granules(nrows, granule_rows));
         if seq == lo + (hi - lo) / 2 {
             p.part_seq = seq as u32;
         }
@@ -64,11 +62,7 @@ pub fn scale_card_leaf_counts(
     null_rows: f64,
     key_rows: f64,
 ) -> (u64, u64) {
-    let scale = if all_parts {
-        1.0
-    } else {
-        (total_rows as f64) / sample_rows.max(1.0)
-    };
+    let scale = if all_parts { 1.0 } else { (total_rows as f64) / sample_rows.max(1.0) };
     let cap = total_rows as f64;
     let scaled_null = (null_rows * scale).min(cap) as u64;
     let scaled_key = (key_rows * scale).min(cap) as u64;

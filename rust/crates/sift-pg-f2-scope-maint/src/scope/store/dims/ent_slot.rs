@@ -3,14 +3,12 @@ use crate::scope::store::list::lineage::opt_some_slice;
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::state::opt_slice;
 use sift_f2_scope_store::dims_decode::{
-    decode_arr_flags_coded, decode_dict_dim_coded_rows, decode_int_dim_rows,
-    decode_key_exists_rows, match_flag_bits, slab_arr_flags_tags_exact, slab_dict_tags_exact,
-    zones_key_exists_selective,
+    decode_arr_flags_coded, decode_dict_dim_coded_rows, decode_int_dim_rows, decode_key_exists_rows, match_flag_bits,
+    slab_arr_flags_tags_exact, slab_dict_tags_exact, zones_key_exists_selective,
 };
 use sift_f2_scope_store::ent_slot_alg::{
-    LeafShapeAcc, TailRow, ZoneStep, bisect_slot_range, dedup_nonnull_i64,
-    extract_replaced_granule_rows, mark_dead_flags, match_single_day_measures,
-    rewrite_overflow_nulls, select_tail_ring_topk, u16_in_sorted,
+    LeafShapeAcc, TailRow, ZoneStep, bisect_slot_range, dedup_nonnull_i64, extract_replaced_granule_rows,
+    mark_dead_flags, match_single_day_measures, rewrite_overflow_nulls, select_tail_ring_topk, u16_in_sorted,
 };
 use sift_f2_scope_store::over_exec::scale_time;
 use sift_pg_base::guard::opt_slice_mut;
@@ -155,10 +153,7 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
             let mut m = 0u8;
             for c in &cs[eo[row] as usize..eo[row + 1] as usize] {
                 if !c.isnull {
-                    m |= match_flag_bits(
-                        opt_slice(c.p.cast::<u8>(), c.len as usize),
-                        &flags[..nf_u],
-                    );
+                    m |= match_flag_bits(opt_slice(c.p.cast::<u8>(), c.len as usize), &flags[..nf_u]);
                 }
             }
             *d = i64::from(m);
@@ -180,12 +175,7 @@ pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
     unsafe {
         let es = estart;
         let ne = es[nrows as usize] as usize;
-        slab_arr_flags_tags_exact(
-            nrows as usize,
-            es,
-            opt_some_slice(ptags, nrows as usize),
-            opt_some_slice(etags, ne),
-        )
+        slab_arr_flags_tags_exact(nrows as usize, es, opt_some_slice(ptags, nrows as usize), opt_some_slice(etags, ne))
     }
 }
 pub(crate) fn sift_rs_f2b_dim_kex_selective(nrows: &[u16], zflags: &[u32]) -> bool {
@@ -215,12 +205,7 @@ pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
         n as u32
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(
-    vals: *const i64,
-    nulls: *const u8,
-    n: u32,
-    out: *mut i64,
-) -> u32 {
+pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(vals: *const i64, nulls: *const u8, n: u32, out: *mut i64) -> u32 {
     unsafe {
         if n == 0 {
             return 0;
@@ -301,13 +286,7 @@ pub(crate) fn sift_rs_f2b_leaf_shape_step(
         present: a.present,
         absent: a.absent,
     };
-    cur.include(ZoneStep {
-        nrows,
-        nnull,
-        flags: zflags,
-        min: zmin,
-        max: zmax,
-    });
+    cur.include(ZoneStep { nrows, nnull, flags: zflags, min: zmin, max: zmax });
     a.nrows = cur.nrows;
     a.nnull = cur.nnull;
     a.nzones = cur.nzones;
@@ -336,11 +315,8 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
         if n == 0 || slots_base.is_null() {
             return false;
         }
-        let ord = if slot_order.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(slot_order, n as usize))
-        };
+        let ord =
+            if slot_order.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(slot_order, n as usize)) };
         let found = bisect_slot_range(n as usize, gidx, |mid| {
             let idx = ord.map_or(mid, |o| o[mid] as usize);
             let p = slots_base.add(idx * slot_stride);
@@ -362,10 +338,6 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
 pub(crate) fn sift_rs_f2b_extract_replaced_rows(replaced: &[u64], g: u32, out: &mut [u16]) -> u32 {
     extract_replaced_granule_rows(replaced, g, out) as u32
 }
-pub(crate) fn sift_rs_f2b_match_single_day_meas(
-    scope_phys: &[i32],
-    cube_leaves: &[u16],
-    out_idx: &mut [i32],
-) -> bool {
+pub(crate) fn sift_rs_f2b_match_single_day_meas(scope_phys: &[i32], cube_leaves: &[u16], out_idx: &mut [i32]) -> bool {
     match_single_day_measures(scope_phys, cube_leaves, out_idx)
 }

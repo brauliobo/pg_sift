@@ -9,16 +9,7 @@ pub use sift_planner::join::exec::CSiftSeriesCursor;
 use sift_planner::join::exec::series_expand;
 pub fn sift_series_in(typid: u32, step: i64, left: bool) -> CSiftSeriesIn {
     let (min, max) = series_bounds(typid == INT4OID);
-    CSiftSeriesIn {
-        lo: ptr::null(),
-        hi: ptr::null(),
-        active: ptr::null(),
-        n: 0,
-        step,
-        min,
-        max,
-        left,
-    }
+    CSiftSeriesIn { lo: ptr::null(), hi: ptr::null(), active: ptr::null(), n: 0, step, min, max, left }
 }
 #[inline]
 unsafe fn value_at(v: *const CSiftVec, r: u32) -> Option<i64> {
@@ -28,9 +19,7 @@ unsafe fn value_at(v: *const CSiftVec, r: u32) -> Option<i64> {
             return None;
         }
         Some(if vec.r#type == SVEC_I32 {
-            i64::from(core::ptr::read_unaligned(
-                vec.data.cast::<i32>().add(r as usize),
-            ))
+            i64::from(core::ptr::read_unaligned(vec.data.cast::<i32>().add(r as usize)))
         } else {
             core::ptr::read_unaligned(vec.data.cast::<i64>().add(r as usize))
         })

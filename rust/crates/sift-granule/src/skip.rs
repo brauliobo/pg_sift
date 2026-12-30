@@ -107,12 +107,7 @@ impl SkipIndexHeader {
             flags: u16_at(buf, 6),
             nentries: u32_at(buf, 8),
             ngranules: u32_at(buf, 12),
-            reserved: [
-                u32_at(buf, 16),
-                u32_at(buf, 20),
-                u32_at(buf, 24),
-                u32_at(buf, 28),
-            ],
+            reserved: [u32_at(buf, 16), u32_at(buf, 20), u32_at(buf, 24), u32_at(buf, 28)],
         })
     }
 }
@@ -182,10 +177,7 @@ impl SkipIntBitset64 {
         if buf.len() < Self::SIZE {
             return Err(corrupt("truncated SkipIntBitset64"));
         }
-        Ok(Self {
-            base: read_i64_le(buf, 0)?,
-            bits: read_u64_le(buf, 8)?,
-        })
+        Ok(Self { base: read_i64_le(buf, 0)?, bits: read_u64_le(buf, 8)? })
     }
 }
 
@@ -269,10 +261,7 @@ impl<'a> SkipIndexReader<'a> {
         let hdr_end = SkipIndexHeader::SIZE
             .checked_add((hdr.nentries as usize).saturating_mul(SkipColDesc::SIZE))
             .ok_or_else(|| corrupt("skip index descriptor table overflow"))?;
-        if hdr.magic != SKIP_MAGIC
-            || hdr.version != SKIP_VERSION
-            || hdr.ngranules != ngranules
-            || bytes.len() < hdr_end
+        if hdr.magic != SKIP_MAGIC || hdr.version != SKIP_VERSION || hdr.ngranules != ngranules || bytes.len() < hdr_end
         {
             return Err(corrupt("skip index header does not match part granules"));
         }
@@ -284,9 +273,7 @@ impl<'a> SkipIndexReader<'a> {
             if usize::from(d.col) >= ncols
                 || SkipKind::from_u8(d.kind).is_none()
                 || (d.meta_off as usize) < hdr_end
-                || (d.meta_off as usize)
-                    .checked_add(meta_min)
-                    .is_none_or(|end| end > d.data_off as usize)
+                || (d.meta_off as usize).checked_add(meta_min).is_none_or(|end| end > d.data_off as usize)
                 || (d.data_off as usize) > bytes.len()
             {
                 return Err(corrupt("skip index descriptor out of bounds"));
@@ -308,10 +295,7 @@ impl<'a> SkipIndexReader<'a> {
         }
         let d = self.descs[e];
         let flag_off = (d.meta_off as usize) + (ng + 1) * 4 + g;
-        self.bytes
-            .get(flag_off)
-            .copied()
-            .ok_or_else(|| corrupt("skip granule flag out of bounds"))
+        self.bytes.get(flag_off).copied().ok_or_else(|| corrupt("skip granule flag out of bounds"))
     }
 
     pub(crate) fn granule_payload(&self, e: usize, g: usize) -> Result<&'a [u8], SiftError> {
@@ -323,12 +307,8 @@ impl<'a> SkipIndexReader<'a> {
         let o_off = (d.meta_off as usize) + g * 4;
         let from = read_u32_le(self.bytes, o_off)? as usize;
         let to = read_u32_le(self.bytes, o_off + 4)? as usize;
-        let start = (d.data_off as usize)
-            .checked_add(from)
-            .ok_or_else(|| corrupt("skip payload offset overflow"))?;
-        let end = (d.data_off as usize)
-            .checked_add(to)
-            .ok_or_else(|| corrupt("skip payload end overflow"))?;
+        let start = (d.data_off as usize).checked_add(from).ok_or_else(|| corrupt("skip payload offset overflow"))?;
+        let end = (d.data_off as usize).checked_add(to).ok_or_else(|| corrupt("skip payload end overflow"))?;
         if to < from || end > self.bytes.len() {
             return Err(corrupt("skip payload lies outside section"));
         }
@@ -369,12 +349,7 @@ impl<'a> SkipIndexReader<'a> {
     }
 
     /// O(1) granule probe returning [`SkipVerdict`] (`sift_skip_probe`).
-    pub fn probe(
-        &self,
-        q: &SkipQuery<'_>,
-        g: usize,
-        no_nulls: bool,
-    ) -> Result<SkipVerdict, SiftError> {
+    pub fn probe(&self, q: &SkipQuery<'_>, g: usize, no_nulls: bool) -> Result<SkipVerdict, SiftError> {
         Ok(self.probe_kind(q, g, no_nulls)?.0)
     }
 }
@@ -406,17 +381,9 @@ fn bitset_hold(q: &SkipQuery<'_>, base: i64) -> u64 {
             } else {
                 let d = (c as u64).wrapping_sub(base as u64);
                 let n = if d >= SKIP_SPAN { SKIP_SPAN } else { d + incl };
-                if n >= SKIP_SPAN {
-                    u64::MAX
-                } else {
-                    (1u64 << n) - 1
-                }
+                if n >= SKIP_SPAN { u64::MAX } else { (1u64 << n) - 1 }
             };
-            if matches!(p.op, ColOp::Lt | ColOp::Le) {
-                hit
-            } else {
-                !hit
-            }
+            if matches!(p.op, ColOp::Lt | ColOp::Le) { hit } else { !hit }
         }
         _ => {
             let mut hit = 0u64;
@@ -451,11 +418,7 @@ fn int_holds(q: &SkipQuery<'_>, v: i64) -> bool {
 
 /// Binary-searches `nd` little-endian `u64` hashes stored contiguously in `sorted`.
 pub fn hash_in_sorted_bytes(sorted: &[u8], nd: usize, target: u64) -> bool {
-    sorted[..nd * 8]
-        .as_chunks::<8>()
-        .0
-        .binary_search_by_key(&target, |&c| u64::from_le_bytes(c))
-        .is_ok()
+    sorted[..nd * 8].as_chunks::<8>().0.binary_search_by_key(&target, |&c| u64::from_le_bytes(c)).is_ok()
 }
 
 fn verdict_of(any: bool, all: bool, no_nulls: bool) -> SkipVerdict {
@@ -529,16 +492,9 @@ fn judge(q: &SkipQuery<'_>, d: SkipColDesc, pay: &[u8], no_nulls: bool) -> SkipV
             }
             match SbbfView::from_bytes(pay) {
                 Ok(view) => {
-                    let hit = if kind == SkipKind::BloomSb {
-                        view.probe_any(&q.hashes)
-                    } else {
-                        view.probe_all(&q.trigrams)
-                    };
-                    if hit {
-                        SkipVerdict::MayMatch
-                    } else {
-                        SkipVerdict::Prune
-                    }
+                    let hit =
+                        if kind == SkipKind::BloomSb { view.probe_any(&q.hashes) } else { view.probe_all(&q.trigrams) };
+                    if hit { SkipVerdict::MayMatch } else { SkipVerdict::Prune }
                 }
                 Err(_) => SkipVerdict::MayMatch,
             }

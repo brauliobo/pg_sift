@@ -26,15 +26,14 @@ pub use memory_transactions as runtime_ext;
 pub(crate) mod sql_entry;
 pub mod worker_par;
 pub(crate) use crate::abi::consts::{
-    ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-    ERRCODE_TRIGGER_VIOLATED, ERRCODE_UNDEFINED_TABLE, ERRCODE_WRONG_OBJECT_TYPE, pg_sqlstate,
+    ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_TRIGGER_VIOLATED,
+    ERRCODE_UNDEFINED_TABLE, ERRCODE_WRONG_OBJECT_TYPE, pg_sqlstate,
 };
 pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) use crate::pg::externs::{
-    sift_fc_host_my_pid, sift_par_host_pfree, sift_r3_host_alloc_exact_cx,
-    sift_r3_host_check_interrupts, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
-    sift_r3_host_rel_name, sift_r3_host_rel_oid, sift_shm_host_backoff_no_cfi,
-    sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel, sift_shm_host_spin_lock,
+    sift_fc_host_my_pid, sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
+    sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name, sift_r3_host_rel_oid,
+    sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel, sift_shm_host_spin_lock,
     sift_shm_host_spin_unlock,
 };
 use core::ffi::{c_char, c_int};
@@ -52,12 +51,7 @@ macro_rules! host_fns {
 }
 pub(super) use host_fns;
 #[inline]
-pub(crate) fn pg_err(
-    sqlstate: u32,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> SiftError {
+pub(crate) fn pg_err(sqlstate: u32, msg: &str, detail: Option<&str>, hint: Option<&str>) -> SiftError {
     SiftError::new(SiftErrorKind::HostSqlState {
         sqlstate,
         msg: msg.to_string(),
@@ -73,11 +67,7 @@ pub(crate) unsafe fn write_res(err: *mut SiftErrBuf, res: Result<(), SiftError>)
     }
 }
 #[inline]
-pub(crate) unsafe fn write_out_res<T>(
-    out: *mut T,
-    err: *mut SiftErrBuf,
-    res: Result<T, SiftError>,
-) -> SiftStatus {
+pub(crate) unsafe fn write_out_res<T>(out: *mut T, err: *mut SiftErrBuf, res: Result<T, SiftError>) -> SiftStatus {
     match res {
         Ok(val) => {
             if !out.is_null() {
@@ -119,26 +109,12 @@ pub(crate) unsafe fn crt_put_srf_row(
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    unsafe {
-        pg::sift_crt_pg_put_values(
-            rsi.cast(),
-            crate::ffi_ptr(vals.as_ptr()),
-            crate::ffi_ptr(nulls.as_ptr()),
-        )
-    }
+    unsafe { pg::sift_crt_pg_put_values(rsi.cast(), crate::ffi_ptr(vals.as_ptr()), crate::ffi_ptr(nulls.as_ptr())) }
 }
-pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(
-    p0: *mut u8,
-    p1: *const c_char,
-    p2: *const c_char,
-) {
+pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(p0: *mut u8, p1: *const c_char, p2: *const c_char) {
     unsafe {
         pg_global::result(|| {
-            crate::crt::host::leaf::actions::inspect_cat_trig_chk(
-                p0.cast(),
-                crate::ffi_ptr(p1),
-                crate::ffi_ptr(p2),
-            )
+            crate::crt::host::leaf::actions::inspect_cat_trig_chk(p0.cast(), crate::ffi_ptr(p1), crate::ffi_ptr(p2))
         });
     }
 }

@@ -25,9 +25,7 @@ pub fn merge_same_tier(sizes: &[u64], tier_base: u64, fanin: i32) -> bool {
         return true;
     }
     let t0 = merge_tier(sizes[0], tier_base, fanin);
-    sizes[1..]
-        .iter()
-        .all(|&b| merge_tier(b, tier_base, fanin) == t0)
+    sizes[1..].iter().all(|&b| merge_tier(b, tier_base, fanin) == t0)
 }
 
 /// Counts immutable segment sizes that cannot pair with any other within `max_merge_bytes`.
@@ -161,11 +159,7 @@ pub fn pick_merge_plan(
                 same = cur + 1;
             }
             first = i;
-            picked = if max_merge_bytes != 0 {
-                bytes_only(i, same) as i32
-            } else {
-                same as i32
-            };
+            picked = if max_merge_bytes != 0 { bytes_only(i, same) as i32 } else { same as i32 };
         }
         i += 1;
     }
@@ -174,11 +168,7 @@ pub fn pick_merge_plan(
     if picked < 0 && total_count > entries_limit && eligible >= 2 {
         let max_n = eligible.min(fanin_u);
         first = 0;
-        picked = if max_merge_bytes != 0 {
-            bytes_only(0, max_n) as i32
-        } else {
-            max_n as i32
-        };
+        picked = if max_merge_bytes != 0 { bytes_only(0, max_n) as i32 } else { max_n as i32 };
     }
 
     (first, picked)

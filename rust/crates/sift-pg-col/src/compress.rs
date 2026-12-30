@@ -1,4 +1,8 @@
 #[cfg(feature = "host-pg")]
+use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
+#[cfg(feature = "host-pg")]
+use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
+#[cfg(feature = "host-pg")]
 use core::cell::RefCell;
 use core::ffi::{c_int, c_uint};
 #[cfg(feature = "host-pg")]
@@ -7,13 +11,12 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 #[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf};
 #[cfg(feature = "host-pg")]
+use sift_col_api::compress_records::{
+    LZ4_MAX_INPUT_SIZE, SIFT_ZSTD_DICT_MIN_SAMPLES, ZSTD_DCT_AUTO, ZSTD_DLM_BY_REF, ZSTD_RESET_SESSION_AND_PARAMETERS,
+    ZstdCompressionParameters,
+};
+#[cfg(feature = "host-pg")]
 use sift_pg_core::c::{sift_host_alloc, sift_host_free};
-#[cfg(feature = "host-pg")]
-use sift_col_api::compress_records::{LZ4_MAX_INPUT_SIZE, SIFT_ZSTD_DICT_MIN_SAMPLES, ZSTD_DCT_AUTO, ZSTD_DLM_BY_REF, ZSTD_RESET_SESSION_AND_PARAMETERS, ZstdCompressionParameters};
-#[cfg(feature = "host-pg")]
-use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
-#[cfg(feature = "host-pg")]
-use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,12 +37,7 @@ struct ZstdOutBuffer {
 unsafe extern "C" {
     fn sift_host_codec_context() -> *mut HostMemCtx;
     fn LZ4_compressBound(input_size: c_int) -> c_int;
-    fn LZ4_compress_default(
-        src: *const u8,
-        dst: *mut u8,
-        src_size: c_int,
-        dst_capacity: c_int,
-    ) -> c_int;
+    fn LZ4_compress_default(src: *const u8, dst: *mut u8, src_size: c_int, dst_capacity: c_int) -> c_int;
     fn LZ4_compress_HC(
         src: *const u8,
         dst: *mut u8,
@@ -47,12 +45,7 @@ unsafe extern "C" {
         dst_capacity: c_int,
         compression_level: c_int,
     ) -> c_int;
-    fn LZ4_decompress_safe(
-        src: *const u8,
-        dst: *mut u8,
-        compressed_size: c_int,
-        dst_capacity: c_int,
-    ) -> c_int;
+    fn LZ4_decompress_safe(src: *const u8, dst: *mut u8, compressed_size: c_int, dst_capacity: c_int) -> c_int;
     fn LZ4_decompress_safe_partial(
         src: *const u8,
         dst: *mut u8,
@@ -64,10 +57,7 @@ unsafe extern "C" {
     fn ZSTD_isError(code: usize) -> c_uint;
     fn ZSTD_createCCtx() -> *mut sift_abi::handles::ZstdCCtx;
     fn ZSTD_freeCCtx(cctx: *mut sift_abi::handles::ZstdCCtx) -> usize;
-    fn ZSTD_initStaticCCtx(
-        workspace: *mut u8,
-        workspace_size: usize,
-    ) -> *mut sift_abi::handles::ZstdCCtx;
+    fn ZSTD_initStaticCCtx(workspace: *mut u8, workspace_size: usize) -> *mut sift_abi::handles::ZstdCCtx;
     fn ZSTD_estimateCCtxSize(max_compression_level: c_int) -> usize;
     fn ZSTD_estimateCCtxSize_usingCParams(c_params: ZstdCompressionParameters) -> usize;
     fn ZSTD_getCParams(
@@ -76,10 +66,7 @@ unsafe extern "C" {
         dict_size: usize,
     ) -> ZstdCompressionParameters;
     fn ZSTD_CCtx_reset(cctx: *mut sift_abi::handles::ZstdCCtx, reset: c_int) -> usize;
-    fn ZSTD_CCtx_setCParams(
-        cctx: *mut sift_abi::handles::ZstdCCtx,
-        cparams: ZstdCompressionParameters,
-    ) -> usize;
+    fn ZSTD_CCtx_setCParams(cctx: *mut sift_abi::handles::ZstdCCtx, cparams: ZstdCompressionParameters) -> usize;
     fn ZSTD_compress2(
         cctx: *mut sift_abi::handles::ZstdCCtx,
         dst: *mut u8,
@@ -105,10 +92,7 @@ unsafe extern "C" {
     fn ZSTD_createDCtx() -> *mut sift_abi::handles::ZstdDCtx;
     fn ZSTD_freeDCtx(dctx: *mut sift_abi::handles::ZstdDCtx) -> usize;
     fn ZSTD_estimateDCtxSize() -> usize;
-    fn ZSTD_initStaticDCtx(
-        workspace: *mut u8,
-        workspace_size: usize,
-    ) -> *mut sift_abi::handles::ZstdDCtx;
+    fn ZSTD_initStaticDCtx(workspace: *mut u8, workspace_size: usize) -> *mut sift_abi::handles::ZstdDCtx;
     fn ZSTD_decompressDCtx(
         dctx: *mut sift_abi::handles::ZstdDCtx,
         dst: *mut u8,
@@ -116,8 +100,7 @@ unsafe extern "C" {
         src: *const u8,
         src_size: usize,
     ) -> usize;
-    fn ZSTD_decompress(dst: *mut u8, dst_capacity: usize, src: *const u8, src_size: usize)
-    -> usize;
+    fn ZSTD_decompress(dst: *mut u8, dst_capacity: usize, src: *const u8, src_size: usize) -> usize;
     fn ZSTD_decompressStream(
         zds: *mut sift_abi::handles::ZstdDCtx,
         output: *mut ZstdOutBuffer,
@@ -261,11 +244,7 @@ fn zstd_cctx_for(need: usize) -> *mut sift_abi::handles::ZstdCCtx {
             let cx = sift_host_codec_context();
             sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb)
         };
-        let cctx = if !work.is_null() {
-            ZSTD_initStaticCCtx(work, need)
-        } else {
-            ptr::null_mut()
-        };
+        let cctx = if !work.is_null() { ZSTD_initStaticCCtx(work, need) } else { ptr::null_mut() };
         let prev_work = ZSTD_TLS.with(|cell| {
             let mut st = cell.borrow_mut();
             let prev = core::mem::replace(&mut st.cctx_work, work);
@@ -447,8 +426,7 @@ pub unsafe extern "C" fn sift_colz_compress(
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             let zl = if level != 0 { level } else { 3 };
             let capped = n > 65_536 && zl > 3;
-            let mut cp =
-                unsafe { ZSTD_getCParams(if capped { zl.min(12) } else { zl }, n as u64, 0) };
+            let mut cp = unsafe { ZSTD_getCParams(if capped { zl.min(12) } else { zl }, n as u64, 0) };
             if capped {
                 if cp.chain_log > 16 {
                     cp.chain_log = 16;
@@ -471,11 +449,7 @@ pub unsafe extern "C" fn sift_colz_compress(
                     ZSTD_compress(dst.cast(), cap, src.cast(), n, zl)
                 }
             };
-            return if unsafe { ZSTD_isError(r) } != 0 {
-                0
-            } else {
-                r
-            };
+            return if unsafe { ZSTD_isError(r) } != 0 { 0 } else { r };
         }
         0
     }
@@ -486,12 +460,7 @@ pub unsafe extern "C" fn sift_colz_compress(
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn decode_zstd(
-    dctx: *mut sift_abi::handles::ZstdDCtx,
-    src: &[u8],
-    dst: *mut u8,
-    rawlen: usize,
-) -> bool {
+pub unsafe fn decode_zstd(dctx: *mut sift_abi::handles::ZstdDCtx, src: &[u8], dst: *mut u8, rawlen: usize) -> bool {
     // SAFETY: the context and both buffers are live for the call.
     unsafe { ZSTD_decompressDCtx(dctx, dst, rawlen, src.as_ptr(), src.len()) == rawlen }
 }
@@ -508,9 +477,8 @@ pub unsafe extern "C" fn sift_colz_decompress(
             if clen > c_int::MAX as usize || rawlen > c_int::MAX as usize {
                 return false;
             }
-            return unsafe {
-                LZ4_decompress_safe(src.cast(), dst.cast(), clen as c_int, rawlen as c_int)
-            } == rawlen as c_int;
+            return unsafe { LZ4_decompress_safe(src.cast(), dst.cast(), clen as c_int, rawlen as c_int) }
+                == rawlen as c_int;
         }
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             unsafe {
@@ -534,22 +502,15 @@ pub unsafe extern "C" fn sift_colz_decompress(
         false
     }
 }
-pub unsafe fn sift_colz_decompress_prefix(
-    alg: c_int,
-    src: *const u8,
-    clen: usize,
-    dst: *mut u8,
-    len: usize,
-) -> bool {
+pub unsafe fn sift_colz_decompress_prefix(alg: c_int, src: *const u8, clen: usize, dst: *mut u8, len: usize) -> bool {
     #[cfg(feature = "host-pg")]
     {
         if alg == c_int::from(SIFT_CC_ALG_LZ4) {
             if clen > c_int::MAX as usize || len > c_int::MAX as usize {
                 return false;
             }
-            return unsafe {
-                LZ4_decompress_safe_partial(src, dst, clen as c_int, len as c_int, len as c_int)
-            } == len as c_int;
+            return unsafe { LZ4_decompress_safe_partial(src, dst, clen as c_int, len as c_int, len as c_int) }
+                == len as c_int;
         }
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             unsafe {
@@ -557,16 +518,8 @@ pub unsafe fn sift_colz_decompress_prefix(
                 if cx.is_null() {
                     return false;
                 }
-                let mut input = ZstdInBuffer {
-                    src,
-                    size: clen,
-                    pos: 0,
-                };
-                let mut output = ZstdOutBuffer {
-                    dst,
-                    size: len,
-                    pos: 0,
-                };
+                let mut input = ZstdInBuffer { src, size: clen, pos: 0 };
+                let mut output = ZstdOutBuffer { dst, size: len, pos: 0 };
                 let rc = ZSTD_decompressStream(cx, &mut output, &mut input);
                 ZSTD_freeDCtx(cx);
                 return ZSTD_isError(rc) == 0 && output.pos == len;
@@ -690,15 +643,13 @@ pub unsafe extern "C" fn sift_colz_decompress_zdict(
         unsafe {
             let dctx = zstd_dctx_get();
             if !dctx.is_null() {
-                return ZSTD_decompress_usingDDict(dctx, dst.cast(), dlen, src.cast(), slen, ddict)
-                    == dlen;
+                return ZSTD_decompress_usingDDict(dctx, dst.cast(), dlen, src.cast(), slen, ddict) == dlen;
             }
             let tmp = ZSTD_createDCtx();
             if tmp.is_null() {
                 return false;
             }
-            let ok =
-                ZSTD_decompress_usingDDict(tmp, dst.cast(), dlen, src.cast(), slen, ddict) == dlen;
+            let ok = ZSTD_decompress_usingDDict(tmp, dst.cast(), dlen, src.cast(), slen, ddict) == dlen;
             ZSTD_freeDCtx(tmp);
             ok
         }

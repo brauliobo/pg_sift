@@ -6,21 +6,13 @@ use std::collections::{HashMap, VecDeque};
 #[inline]
 fn score_order(score: f32) -> u32 {
     let mut bits = score.to_bits();
-    bits = if (bits & 0x8000_0000) != 0 {
-        !bits
-    } else {
-        bits | 0x8000_0000
-    };
+    bits = if (bits & 0x8000_0000) != 0 { !bits } else { bits | 0x8000_0000 };
     !bits
 }
 #[inline]
 fn order_to_score(order: u32) -> f32 {
     let inverted = !order;
-    let bits = if (inverted & 0x8000_0000) != 0 {
-        inverted & 0x7FFF_FFFF
-    } else {
-        !inverted
-    };
+    let bits = if (inverted & 0x8000_0000) != 0 { inverted & 0x7FFF_FFFF } else { !inverted };
     f32::from_bits(bits)
 }
 pub unsafe fn sift_rs_hitspill_encode(key: u64, root: u64, score: f32, dst: *mut u8) {
@@ -33,12 +25,7 @@ pub unsafe fn sift_rs_hitspill_encode(key: u64, root: u64, score: f32, dst: *mut
         sift_pg_base::guard::copy_opt(r.as_ptr(), dst.add(12), 8);
     }
 }
-pub unsafe fn sift_rs_hitspill_decode(
-    src: *const u8,
-    key: *mut u64,
-    root: *mut u64,
-    score: *mut f32,
-) {
+pub unsafe fn sift_rs_hitspill_decode(src: *const u8, key: *mut u64, root: *mut u64, score: *mut f32) {
     unsafe {
         let mut o = [0u8; 4];
         let mut k = [0u8; 8];
@@ -140,17 +127,7 @@ impl core::fmt::Debug for SiftRsSemiFindArgs {
     }
 }
 pub unsafe fn sift_rs_semi_find(
-    SiftRsSemiFindArgs {
-        dim,
-        attno,
-        quals,
-        xmax,
-        snap,
-        vis_eq,
-        tick,
-        out_set,
-        out_nset,
-    }: SiftRsSemiFindArgs,
+    SiftRsSemiFindArgs { dim, attno, quals, xmax, snap, vis_eq, tick, out_set, out_nset }: SiftRsSemiFindArgs,
 ) -> bool {
     unsafe {
         if quals.is_null() {
@@ -228,13 +205,7 @@ struct SegCacheState {
 }
 impl SegCacheState {
     fn new() -> Self {
-        Self {
-            next_id: 1,
-            bytes: 0,
-            by_id: HashMap::new(),
-            by_key: HashMap::new(),
-            lru: VecDeque::new(),
-        }
+        Self { next_id: 1, bytes: 0, by_id: HashMap::new(), by_key: HashMap::new(), lru: VecDeque::new() }
     }
     fn remove_lru(&mut self, id: u64) {
         if let Some(pos) = self.lru.iter().position(|&x| x == id) {
@@ -258,15 +229,7 @@ sift_pg_base::pg_backend_local! {
 }
 #[inline]
 fn make_seg_key(loc: RelFileLocator, generation: u64, id: u64, size: usize, kind: i32) -> SegKey {
-    SegKey {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-        generation,
-        id,
-        size,
-        kind,
-    }
+    SegKey { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number, generation, id, size, kind }
 }
 #[derive(Debug)]
 pub struct SiftRsSegcacheLookupPinArgs<'a0, 'a1> {
@@ -329,18 +292,7 @@ pub unsafe fn sift_rs_segcache_insert_pin(
         st.next_id += 1;
         st.bytes = st.bytes.saturating_add(size);
         st.by_key.insert(key, hid);
-        st.by_id.insert(
-            hid,
-            SegEnt {
-                id_handle: hid,
-                key,
-                obj,
-                pins: 1,
-                ready: false,
-                stale: false,
-                used: tick,
-            },
-        );
+        st.by_id.insert(hid, SegEnt { id_handle: hid, key, obj, pins: 1, ready: false, stale: false, used: tick });
         hid
     })
 }
@@ -386,10 +338,7 @@ pub fn sift_rs_segcache_abort_new(handle: u64) -> *mut c_void {
 pub fn sift_rs_segcache_oldest() -> u64 {
     SEG_CACHE.with(|cell| {
         let st = cell.borrow();
-        st.lru
-            .front()
-            .and_then(|id| st.by_id.get(id))
-            .map_or(u64::MAX, |e| e.used)
+        st.lru.front().and_then(|id| st.by_id.get(id)).map_or(u64::MAX, |e| e.used)
     })
 }
 pub fn sift_rs_segcache_evict_one() -> *mut c_void {
@@ -411,16 +360,10 @@ pub unsafe fn sift_rs_segcache_has(
     let key = make_seg_key(unsafe { *loc }, generation, id, size, kind);
     SEG_CACHE.with(|cell| {
         let st = cell.borrow();
-        st.by_key
-            .get(&key)
-            .and_then(|hid| st.by_id.get(hid))
-            .is_some_and(|e| e.ready)
+        st.by_key.get(&key).and_then(|hid| st.by_id.get(hid)).is_some_and(|e| e.ready)
     })
 }
-pub unsafe fn sift_rs_segcache_drop_file(
-    loc: *const RelFileLocator,
-    free_obj: unsafe fn(*mut c_void),
-) {
+pub unsafe fn sift_rs_segcache_drop_file(loc: *const RelFileLocator, free_obj: unsafe fn(*mut c_void)) {
     unsafe {
         let target = *loc;
         let to_free: Vec<*mut c_void> = SEG_CACHE.with(|cell| {

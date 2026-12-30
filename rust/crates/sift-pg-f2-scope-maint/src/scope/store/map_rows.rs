@@ -3,9 +3,9 @@ use super::cfg::structs::{CGranuleView, CScopeCfgFull};
 use super::host_palloc;
 use super::map_cells::{CMapDispatch, CSiftMapProjection, sift_f2s_map_local_codes};
 use super::maps_rt::{
-    MapKeys, decode_map_group, map_columns, map_measures, map_parent,
-    sift_f2b_hook_map_decode_val_col, sift_f2b_hook_map_slab_check_complete,
-    sift_f2b_hook_map_slab_check_exact, sift_f2b_hook_map_slab_eval, sift_f2b_hook_rows_set_meas,
+    MapKeys, decode_map_group, map_columns, map_measures, map_parent, sift_f2b_hook_map_decode_val_col,
+    sift_f2b_hook_map_slab_check_complete, sift_f2b_hook_map_slab_check_exact, sift_f2b_hook_map_slab_eval,
+    sift_f2b_hook_rows_set_meas,
 };
 use super::query_rt::sift_f2b_hook_string_bucket;
 use super::structs::CScopeSlot;
@@ -16,12 +16,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-pub(crate) unsafe fn sift_scope_dict_code(
-    n: u32,
-    off: *const u32,
-    bytes: *const c_char,
-    key: *const c_char,
-) -> i32 {
+pub(crate) unsafe fn sift_scope_dict_code(n: u32, off: *const u32, bytes: *const c_char, key: *const c_char) -> i32 {
     unsafe {
         let off = opt_slice(off, n as usize + 1);
         let key_bytes = sift_pg_base::cstr::cstr_bytes(key);
@@ -44,9 +39,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
     unsafe {
         let config = &*(*p).sc.cast::<CScopeCfgFull>();
         let entries = map_measures(config);
-        let float_meas = CSiftMeasMask {
-            w: config.shape.float_meas.w,
-        };
+        let float_meas = CSiftMeasMask { w: config.shape.float_meas.w };
         let rn = r.as_ref().map_or(0, |rows| rows.n);
         let mut done = CSiftMeasMask::ZERO;
         for (i, mi) in entries.iter().enumerate() {
@@ -64,8 +57,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 out_null: ptr::null_mut(),
                 values: ptr::null(),
                 nulls: ptr::null(),
-            };
-                SIFT_SCOPE_MEAS_CAP];
+            }; SIFT_SCOPE_MEAS_CAP];
             let mut slots = CSiftMeasMask::ZERO;
             let (mut parent, mut key) = (-1i32, -1i32);
             for (j, m) in entries.iter().enumerate().skip(i) {
@@ -117,9 +109,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 continue;
             };
             let ne = group.elements;
-            let mut local_md = CMapDispatch {
-                bucket: [CSiftMeasMask::ZERO; 2 * SIFT_SCOPE_MEAS_CAP],
-            };
+            let mut local_md = CMapDispatch { bucket: [CSiftMeasMask::ZERO; 2 * SIFT_SCOPE_MEAS_CAP] };
             let dispatch: *const CMapDispatch = match &group.keys {
                 MapKeys::Strings(_) => sift_f2s_map_strings(p),
                 MapKeys::Codes { dict, .. } if dict.part => (*s).map_codes.cast(),
@@ -134,13 +124,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 let val_col = proj[slot].val;
                 let values = host_palloc(ne * size_of::<i64>(), false)? as *mut i64;
                 let nulls = host_palloc(ne * size_of::<bool>(), false)? as *mut bool;
-                sift_f2b_hook_map_decode_val_col(
-                    v,
-                    val_col,
-                    float_meas.test(slot as u32),
-                    values,
-                    nulls,
-                )?;
+                sift_f2b_hook_map_decode_val_col(v, val_col, float_meas.test(slot as u32), values, nulls)?;
                 for j in rem.iter() {
                     let ju = j as usize;
                     if proj[ju].val == val_col {
@@ -228,11 +212,7 @@ pub(crate) unsafe fn sift_f2s_maps_slab_exact(
     }
     exact
 }
-pub(crate) unsafe fn sift_f2s_maps_slab_complete(
-    p: *const c_void,
-    rb: *const c_void,
-    span: &CSiftScopeSpan,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_maps_slab_complete(p: *const c_void, rb: *const c_void, span: &CSiftScopeSpan) -> bool {
     unsafe { sift_f2b_hook_map_slab_check_complete(p.cast(), rb, span) }
 }
 pub(crate) unsafe fn sift_f2s_map_slab(

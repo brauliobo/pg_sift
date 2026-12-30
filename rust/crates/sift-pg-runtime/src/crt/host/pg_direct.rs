@@ -6,13 +6,13 @@ use crate::crt::errctx_extlock::CCheckStepFn;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{
-    Aggref, Expr, ParallelContext, SiftAnalyzer, SiftAnalyzerConfig, SiftCheck, SiftDirChange,
-    SiftErr, SiftIndexStats, SiftMaintClaim, SiftSpool, SiftToken,
+    Aggref, Expr, ParallelContext, SiftAnalyzer, SiftAnalyzerConfig, SiftCheck, SiftDirChange, SiftErr, SiftIndexStats,
+    SiftMaintClaim, SiftSpool, SiftToken,
 };
 use sift_abi::pg::NAMEDATALEN;
 use sift_abi::{
-    HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData,
-    PgExplainState, PgNode, PgTupleDesc, SiftStatus,
+    HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData, PgExplainState, PgNode,
+    PgTupleDesc, SiftStatus,
 };
 use sift_host::SiftError;
 pub(crate) use sift_pg_base::pg::pg_try_eb as try_pg_err;
@@ -27,11 +27,7 @@ const CACHE_BLOCK_MAX: usize = 64 * 1024;
 
 #[inline]
 unsafe fn or_cur(p0: *mut HostMemCtx) -> *mut HostMemCtx {
-    if p0.is_null() {
-        unsafe { mcxt_current() }
-    } else {
-        p0
-    }
+    if p0.is_null() { unsafe { mcxt_current() } } else { p0 }
 }
 
 #[inline]
@@ -155,23 +151,11 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_wait_workers(p0: *mut ParallelContext) -> () => sift_pg_agg_exec::abi::pg_sys::WaitForParallelWorkersToFinish(p0);
 }
 #[inline]
-pub(crate) unsafe fn sift_crt_pg_resize(
-    p0: *mut HostWriteTarget,
-    u0: u64,
-) -> Result<*mut u8, SiftError> {
+pub(crate) unsafe fn sift_crt_pg_resize(p0: *mut HostWriteTarget, u0: u64) -> Result<*mut u8, SiftError> {
     let mut p = ptr::null_mut();
     sift_pg_base::pg::pg_try(|eb| unsafe {
-        p = sift_pg_base::c::sift_host_realloc(
-            p0.cast(),
-            core::ptr::null_mut(),
-            (u0 as usize).max(1),
-            eb,
-        );
-        if p.is_null() {
-            SiftStatus::ErrOom
-        } else {
-            SiftStatus::Ok
-        }
+        p = sift_pg_base::c::sift_host_realloc(p0.cast(), core::ptr::null_mut(), (u0 as usize).max(1), eb);
+        if p.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
     })?;
     Ok(p.cast())
 }

@@ -12,12 +12,7 @@ pub(crate) const fn maxalign(v: usize) -> Option<usize> {
 
 /// Checked aligned accumulation `acc += MAXALIGN(count * elem) <= max_alloc`.
 #[inline]
-pub(crate) fn fuse_add_aligned_bytes(
-    acc: &mut usize,
-    count: usize,
-    elem: usize,
-    max_alloc: usize,
-) -> bool {
+pub(crate) fn fuse_add_aligned_bytes(acc: &mut usize, count: usize, elem: usize, max_alloc: usize) -> bool {
     let Some(bytes) = count.checked_mul(elem) else {
         return false;
     };
@@ -95,26 +90,11 @@ pub fn plan_dim_pack_layout(
 
 /// Computes the per-builder memory budget for a fused build (`fuse_builder_budget`).
 #[inline]
-pub const fn fuse_builder_budget(
-    total: u64,
-    header: usize,
-    nparticipants: i32,
-    nscopes: i32,
-    blcksz: u64,
-) -> u64 {
-    let np = if nparticipants > 0 {
-        nparticipants as u64
-    } else {
-        0
-    };
+pub const fn fuse_builder_budget(total: u64, header: usize, nparticipants: i32, nscopes: i32, blcksz: u64) -> u64 {
+    let np = if nparticipants > 0 { nparticipants as u64 } else { 0 };
     let cap_parts = np.saturating_mul(128u64 << 20);
     let quarter = total / 4;
-    let parts = (if quarter < cap_parts {
-        quarter
-    } else {
-        cap_parts
-    })
-    .saturating_add(header as u64);
+    let parts = (if quarter < cap_parts { quarter } else { cap_parts }).saturating_add(header as u64);
     let rem = total.saturating_sub(parts);
     let prod = nparticipants.saturating_mul(nscopes);
     let denom = if prod > 1 { prod as u64 } else { 1 };
@@ -127,32 +107,21 @@ pub const fn fuse_builder_budget(
 pub fn compute_flush_order(nkeys: &[u32]) -> Vec<i32> {
     let mut order: Vec<i32> = (0..nkeys.len() as i32).collect();
     sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
-        nkeys[a as usize]
-            .cmp(&nkeys[b as usize])
-            .then_with(|| a.cmp(&b))
+        nkeys[a as usize].cmp(&nkeys[b as usize]).then_with(|| a.cmp(&b))
     });
     order
 }
 
 /// Decides whether a fused part aligns its granules to partition boundaries (`fuse_feed`).
 #[inline]
-pub const fn fuse_part_align(
-    ngranules: u32,
-    part_align_grans: u32,
-    legacy_f2: bool,
-    nranges: i32,
-) -> bool {
+pub const fn fuse_part_align(ngranules: u32, part_align_grans: u32, legacy_f2: bool, nranges: i32) -> bool {
     ngranules >= part_align_grans || (!legacy_f2 && nranges <= 8)
 }
 
 /// Verifies that participant `SEC_SCOPE_PARTMAP` entries `(part_gen, ngranules)`
 /// cover every manifest part `(manifest_gens[i], manifest_ngs[i])` 1-to-1
 /// (`parts_covered` in `build_fused.c`).
-pub fn verify_fuse_parts_covered(
-    manifest_gens: &[u64],
-    manifest_ngs: &[u32],
-    seen_parts: &[(u64, u32)],
-) -> bool {
+pub fn verify_fuse_parts_covered(manifest_gens: &[u64], manifest_ngs: &[u32], seen_parts: &[(u64, u32)]) -> bool {
     let n = manifest_gens.len().min(manifest_ngs.len());
     let mut by_gen = std::collections::HashMap::with_capacity(n);
     for i in 0..n {

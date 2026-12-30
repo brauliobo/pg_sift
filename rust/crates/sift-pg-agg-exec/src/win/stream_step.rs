@@ -4,20 +4,17 @@ use crate::common::{aggk, pg_alloc_bytes};
 use crate::group::abi::SIFT_SEL_SLACK;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-use crate::win::rolling::{
-    rolling_bytes, rolling_eval, rolling_needed_cap, rolling_push_input, rolling_reset,
-};
+use crate::win::rolling::{rolling_bytes, rolling_eval, rolling_needed_cap, rolling_push_input, rolling_reset};
 use crate::win::stream::{
-    accumulate, bit_at, close_partition, col_ptr, colv_ptr, default_of, drain, emit_row,
-    finish_peer, grow_ring, replay_spill, set_res, slot_of, snapshot, wants_row,
+    accumulate, bit_at, close_partition, col_ptr, colv_ptr, default_of, drain, emit_row, finish_peer, grow_ring,
+    replay_spill, set_res, slot_of, snapshot, wants_row,
 };
 use crate::win::stream_abi::{
-    CSiftWinStats, CSiftWinVal, CSiftWindowExec, CSiftWindowSpec, FuncState, SIFT_WIN_MAX_OFFSET,
-    SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN,
-    SWIN_MODE_DISTINCT_FIRST, SWIN_MODE_WINDOW, SWIN_RANK, SWIN_ROW_NUMBER, WinEmitFn, WinNextFn,
-    WinSkipFn, is_range_func, sift_r3_win_call_next, sift_r3_win_call_skip,
-    sift_r3_win_frame_create, sift_win_frame_dict_stats, sift_win_frame_draining,
-    sift_win_frame_free, sift_win_frame_reset, sift_win_needs_frame_buf, win_row_size,
+    CSiftWinStats, CSiftWinVal, CSiftWindowExec, CSiftWindowSpec, FuncState, SIFT_WIN_MAX_OFFSET, SWIN_DENSE_RANK,
+    SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_MODE_DISTINCT_FIRST, SWIN_MODE_WINDOW, SWIN_RANK,
+    SWIN_ROW_NUMBER, WinEmitFn, WinNextFn, WinSkipFn, is_range_func, sift_r3_win_call_next, sift_r3_win_call_skip,
+    sift_r3_win_frame_create, sift_win_frame_dict_stats, sift_win_frame_draining, sift_win_frame_free,
+    sift_win_frame_reset, sift_win_needs_frame_buf, win_row_size,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -37,12 +34,7 @@ fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
         let d = sift_pg_base::guard::opt_slice_mut(d_ptr, cn);
         let sel = (!w.batch.mask.is_null()).then(|| sift_pg_base::guard::opt_slice(w.sel, cn));
         let max_row = match sel {
-            Some(s) => s
-                .iter()
-                .copied()
-                .map(usize::from)
-                .max()
-                .map_or(0, |m| m + 1),
+            Some(s) => s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1),
             None => cn,
         };
         let vv = crate::views::VecView::with_len(v, max_row);
@@ -66,9 +58,7 @@ fn val_at(w: &CSiftWindowExec, f: usize, i: usize) -> (CSiftWinVal, bool) {
         let fn_spec = &*w.spec.funcs.add(f);
         let raw = *col_ptr(w, acol).add(i);
         let v = if fn_spec.arg_type == SVEC_F64 {
-            CSiftWinVal {
-                raw: [raw as u64, 0],
-            }
+            CSiftWinVal { raw: [raw as u64, 0] }
         } else {
             CSiftWinVal::from_i64(raw)
         };
@@ -98,11 +88,7 @@ fn next_set(m: &[u64; VEC_WORDS], from: u16, n: u16) -> u16 {
     let nw = usize::from(n).div_ceil(64);
     let w0 = usize::from(from) >> 6;
     for (w, &word) in m.iter().enumerate().take(nw).skip(w0) {
-        let mask = if w == w0 {
-            u64::MAX << (from & 63)
-        } else {
-            u64::MAX
-        };
+        let mask = if w == w0 { u64::MAX << (from & 63) } else { u64::MAX };
         let x = word & mask;
         if x != 0 {
             return n.min((w * 64 + x.trailing_zeros() as usize) as u16);
@@ -112,16 +98,8 @@ fn next_set(m: &[u64; VEC_WORDS], from: u16, n: u16) -> u16 {
 }
 unsafe fn fill_row(w: &CSiftWindowExec, i: usize, row: *mut u8) {
     unsafe {
-        let r = if !w.batch.mask.is_null() {
-            usize::from(*w.sel.add(i))
-        } else {
-            i
-        };
-        let tag = if !w.batch.tag.is_null() {
-            *w.batch.tag.add(r)
-        } else {
-            0
-        };
+        let r = if !w.batch.mask.is_null() { usize::from(*w.sel.add(i)) } else { i };
+        let tag = if !w.batch.tag.is_null() { *w.batch.tag.add(r) } else { 0 };
         ptr::write_unaligned(row.cast::<u64>(), tag);
         ptr::write_unaligned(row.add(8).cast::<u64>(), w.n_recv);
         let nfuncs = w.spec.n_funcs as usize;
@@ -154,25 +132,11 @@ unsafe fn take_row(w: &mut CSiftWindowExec, i: usize, peer_start: bool) -> Resul
     unsafe {
         if !w.fb.is_null() {
             let (orig_r, tag) = {
-                let r = if !w.batch.mask.is_null() {
-                    u32::from(*w.sel.add(i))
-                } else {
-                    i as u32
-                };
-                let t = if !w.batch.tag.is_null() {
-                    *w.batch.tag.add(r as usize)
-                } else {
-                    0
-                };
+                let r = if !w.batch.mask.is_null() { u32::from(*w.sel.add(i)) } else { i as u32 };
+                let t = if !w.batch.tag.is_null() { *w.batch.tag.add(r as usize) } else { 0 };
                 (r, t)
             };
-            crate::win::frame::sift_rs_win_frame_push(
-                w.fb.cast(),
-                &w.batch,
-                orig_r,
-                tag,
-                peer_start,
-            )?;
+            crate::win::frame::sift_rs_win_frame_push(w.fb.cast(), &w.batch, orig_r, tag, peer_start)?;
             w.n_recv += 1;
             w.st.max_pending = w.st.max_pending.max(w.n_recv);
             return Ok(());
@@ -184,41 +148,22 @@ unsafe fn take_row(w: &mut CSiftWindowExec, i: usize, peer_start: bool) -> Resul
         sift_pg_base::guard::opt_slice_mut(row, w.row_size).fill(0);
         fill_row(w, i, row);
         let nfuncs = w.spec.n_funcs as usize;
-        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
-            .iter()
-            .enumerate()
-        {
+        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs).iter().enumerate() {
             let has_arg = !(*w.batch.arg.add(f)).is_null();
-            let (arg, is_null) = if has_arg {
-                val_at(w, f, i)
-            } else {
-                (CSiftWinVal::default(), true)
-            };
+            let (arg, is_null) = if has_arg { val_at(w, f, i) } else { (CSiftWinVal::default(), true) };
             if fn_spec.rows_frame {
                 let lead = fn_spec.frame_end.max(0) as u64;
                 rolling_push_input(&mut (*w.fs.add(f)).roll, w.n_recv, arg, is_null);
                 if w.n_recv >= lead {
                     let (target, mut v) = (w.n_recv - lead, CSiftWinVal::default());
-                    let ok = rolling_eval(
-                        &fn_spec,
-                        &mut (*w.fs.add(f)).roll,
-                        target,
-                        w.n_recv + 1,
-                        &mut v,
-                    )?;
+                    let ok = rolling_eval(&fn_spec, &mut (*w.fs.add(f)).roll, target, w.n_recv + 1, &mut v)?;
                     set_res(w, slot_of(w, target), f, v, !ok);
                 }
                 continue;
             }
             match fn_spec.kind {
                 SWIN_ROW_NUMBER => {
-                    set_res(
-                        w,
-                        row,
-                        f,
-                        CSiftWinVal::from_i64((w.n_recv as i64) + 1),
-                        false,
-                    );
+                    set_res(w, row, f, CSiftWinVal::from_i64((w.n_recv as i64) + 1), false);
                 }
                 SWIN_RANK => {
                     let s = &mut *w.fs.add(f);
@@ -281,10 +226,7 @@ unsafe fn take_row(w: &mut CSiftWindowExec, i: usize, peer_start: bool) -> Resul
 fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
     let (np, nf) = (w.spec.n_part as usize, w.spec.n_funcs as usize);
     unsafe {
-        let (cur_part, cur_pnull) = (
-            opt_slice_mut(w.cur_part, np),
-            opt_slice_mut(w.cur_pnull, np),
-        );
+        let (cur_part, cur_pnull) = (opt_slice_mut(w.cur_part, np), opt_slice_mut(w.cur_pnull, np));
         for k in 0..np {
             cur_part[k] = *col_ptr(w, k).add(i);
             cur_pnull[k] = !bit_at(colv_ptr(w, k), i);
@@ -292,10 +234,7 @@ fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
         w.has_cur = true;
         w.part_finalized = false;
         w.skipping = false;
-        for (s, fn_spec) in opt_slice_mut(w.fs, nf)
-            .iter_mut()
-            .zip(opt_slice(w.spec.funcs, nf))
-        {
+        for (s, fn_spec) in opt_slice_mut(w.fs, nf).iter_mut().zip(opt_slice(w.spec.funcs, nf)) {
             s.count = 0;
             s.sum_i = 0;
             s.sum_f = 0.0;
@@ -316,12 +255,7 @@ unsafe fn skip_partition(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn row_step(
-    w: &mut CSiftWindowExec,
-    i: usize,
-    pstart: bool,
-    ostart: bool,
-) -> Result<bool, SiftError> {
+unsafe fn row_step(w: &mut CSiftWindowExec, i: usize, pstart: bool, ostart: bool) -> Result<bool, SiftError> {
     unsafe {
         let peer_start = pstart || ostart;
         if pstart {
@@ -339,8 +273,7 @@ unsafe fn row_step(
         }
         if peer_start {
             let (np, no) = (w.spec.n_part as usize, w.spec.n_ord as usize);
-            let (cur_ord, cur_onull) =
-                (opt_slice_mut(w.cur_ord, no), opt_slice_mut(w.cur_onull, no));
+            let (cur_ord, cur_onull) = (opt_slice_mut(w.cur_ord, no), opt_slice_mut(w.cur_onull, no));
             for k in 0..no {
                 cur_ord[k] = *col_ptr(w, np + k).add(i);
                 cur_onull[k] = !bit_at(colv_ptr(w, np + k), i);
@@ -350,12 +283,7 @@ unsafe fn row_step(
         if w.spec.mode != SWIN_MODE_WINDOW {
             let nf = w.spec.n_funcs as usize;
             fill_row(w, i, w.distinct_row);
-            let flags = w
-                .distinct_row
-                .add(16)
-                .cast::<CSiftWinVal>()
-                .add(nf)
-                .cast::<bool>();
+            let flags = w.distinct_row.add(16).cast::<CSiftWinVal>().add(nf).cast::<bool>();
             opt_slice_mut(flags, nf).fill(true);
             if w.spec.mode == SWIN_MODE_DISTINCT_FIRST {
                 emit_row(w, w.distinct_row)?;
@@ -379,17 +307,9 @@ unsafe fn row_step(
     }
 }
 fn prepare_batch(w: &mut CSiftWindowExec) {
-    let (nk, no, nf) = (
-        w.spec.n_part as usize,
-        w.spec.n_ord as usize,
-        w.spec.n_funcs as usize,
-    );
+    let (nk, no, nf) = (w.spec.n_part as usize, w.spec.n_ord as usize, w.spec.n_funcs as usize);
     unsafe {
-        w.cn = if !w.batch.mask.is_null() {
-            (aggk().mask_to_sel16)(w.sel, w.batch.mask, w.batch.n)
-        } else {
-            w.batch.n
-        };
+        w.cn = if !w.batch.mask.is_null() { (aggk().mask_to_sel16)(w.sel, w.batch.mask, w.batch.n) } else { w.batch.n };
         w.st.rows_in += u64::from(w.cn);
         if w.cn == 0 {
             return;
@@ -401,10 +321,7 @@ fn prepare_batch(w: &mut CSiftWindowExec) {
             norm_col(w, nk + k, &**w.batch.ord.add(k));
         }
         if w.fb.is_null() {
-            for (f, &vp) in sift_pg_base::guard::opt_slice(w.batch.arg, nf)
-                .iter()
-                .enumerate()
-            {
+            for (f, &vp) in sift_pg_base::guard::opt_slice(w.batch.arg, nf).iter().enumerate() {
                 if !vp.is_null() {
                     norm_col(w, nk + no + f, &*vp);
                 }
@@ -454,8 +371,8 @@ pub unsafe fn sift_rs_window_create(
         w.batch.ord = alloc(no * size_of::<*const CSiftVec>(), 8, false)?.cast();
         w.batch.arg = alloc(nf * size_of::<*const CSiftVec>(), 8, true)?.cast();
         w.batch.arg2 = alloc(nf * size_of::<*const CSiftVec>(), 8, true)?.cast();
-        let mut fbytes = (ncols as u64) * ((VEC_LEN * 8 + VEC_WORDS * 8) as u64)
-            + ((VEC_LEN + SIFT_SEL_SLACK) * 2) as u64;
+        let mut fbytes =
+            (ncols as u64) * ((VEC_LEN * 8 + VEC_WORDS * 8) as u64) + ((VEC_LEN + SIFT_SEL_SLACK) * 2) as u64;
         for fn_spec in sift_pg_base::guard::opt_slice(sp.funcs, nf) {
             if fn_spec.kind == SWIN_LAG {
                 fbytes += u64::from(fn_spec.offset) * (size_of::<CSiftWinVal>() as u64 + 1);
@@ -489,10 +406,7 @@ pub unsafe fn sift_rs_window_create(
             return Ok(w_ptr);
         }
         let max_off = sift_host_limit_get(c"win_offset".as_ptr(), SIFT_WIN_MAX_OFFSET) as u32;
-        for (f, fn_spec) in sift_pg_base::guard::opt_slice(sp.funcs, nf)
-            .iter()
-            .enumerate()
-        {
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(sp.funcs, nf).iter().enumerate() {
             if fn_spec.kind == SWIN_LEAD {
                 w.max_lead = w.max_lead.max(fn_spec.offset);
             }
@@ -503,8 +417,7 @@ pub unsafe fn sift_rs_window_create(
                 }
                 let rs = &mut (*w.fs.add(f)).roll;
                 rs.rb_cap = rolling_needed_cap(fn_spec);
-                rs.rb_val =
-                    alloc((rs.rb_cap as usize) * size_of::<CSiftWinVal>(), 16, true)?.cast();
+                rs.rb_val = alloc((rs.rb_cap as usize) * size_of::<CSiftWinVal>(), 16, true)?.cast();
                 rs.rb_null = alloc(rs.rb_cap as usize, 1, true)?.cast();
                 if fn_spec.kind == SWIN_MIN || fn_spec.kind == SWIN_MAX {
                     rs.dq_idx = alloc((rs.rb_cap as usize) * 8, 8, true)?.cast();
@@ -513,21 +426,13 @@ pub unsafe fn sift_rs_window_create(
             w.has_range |= is_range_func(fn_spec);
             if (fn_spec.kind == SWIN_LAG || fn_spec.kind == SWIN_LEAD) && fn_spec.offset > max_off {
                 return Err(SiftError::limit(
-                    format!(
-                        "window offset {} is above the limit {}",
-                        fn_spec.offset, max_off
-                    ),
+                    format!("window offset {} is above the limit {}", fn_spec.offset, max_off),
                     format!("Use an offset of at most {}.", max_off),
                 ));
             }
             if fn_spec.kind == SWIN_LAG && fn_spec.offset > 0 {
                 let s = &mut *w.fs.add(f);
-                s.hist = alloc(
-                    (fn_spec.offset as usize) * size_of::<CSiftWinVal>(),
-                    16,
-                    true,
-                )?
-                .cast();
+                s.hist = alloc((fn_spec.offset as usize) * size_of::<CSiftWinVal>(), 16, true)?.cast();
                 s.hist_null = alloc(fn_spec.offset as usize, 1, true)?.cast();
             }
         }
@@ -641,19 +546,12 @@ pub unsafe fn sift_rs_window_step(w: &mut CSiftWindowExec) -> Result<bool, SiftE
                 let (i, nk) = (usize::from(w.pos), w.spec.n_part as usize);
                 let no = w.spec.n_ord as usize;
                 let pstart = if i == 0 {
-                    if !w.has_cur {
-                        true
-                    } else {
-                        key_differs(w, 0, nk, 0, w.cur_part, w.cur_pnull)
-                    }
+                    if !w.has_cur { true } else { key_differs(w, 0, nk, 0, w.cur_part, w.cur_pnull) }
                 } else {
                     bit_at(w.pchg.as_ptr(), i)
                 };
-                let ostart = if i == 0 {
-                    key_differs(w, nk, no, 0, w.cur_ord, w.cur_onull)
-                } else {
-                    bit_at(w.ochg.as_ptr(), i)
-                };
+                let ostart =
+                    if i == 0 { key_differs(w, nk, no, 0, w.cur_ord, w.cur_onull) } else { bit_at(w.ochg.as_ptr(), i) };
                 if w.skipping && !pstart {
                     w.pos = next_set(&w.pchg, w.pos + 1, w.cn);
                 } else if row_step(w, i, pstart, ostart)? {

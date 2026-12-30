@@ -1,6 +1,4 @@
-use crate::root::cache::lru::{
-    DListNode, dlist_delete, dlist_head_node, dlist_is_empty, dlist_push_tail,
-};
+use crate::root::cache::lru::{DListNode, dlist_delete, dlist_head_node, dlist_is_empty, dlist_push_tail};
 use crate::root::host_alloc_in;
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
@@ -27,11 +25,7 @@ unsafe fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
 #[inline]
 unsafe fn lru_add(q: &mut SiftPinLru, node: *mut DListNode, held: bool) {
     unsafe {
-        let target = if held {
-            ptr::addr_of_mut!(q.held)
-        } else {
-            ptr::addr_of_mut!(q.eligible)
-        };
+        let target = if held { ptr::addr_of_mut!(q.held) } else { ptr::addr_of_mut!(q.eligible) };
         dlist_push_tail(target, node);
     }
 }
@@ -99,11 +93,7 @@ pub unsafe fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot 
     }
     unsafe {
         let elig = &mut (&mut *c).lru.eligible;
-        if dlist_is_empty(elig) {
-            ptr::null_mut()
-        } else {
-            dlist_head_node(elig).cast::<SiftCacheSlot>()
-        }
+        if dlist_is_empty(elig) { ptr::null_mut() } else { dlist_head_node(elig).cast::<SiftCacheSlot>() }
     }
 }
 pub unsafe extern "C" fn sift_pin_cache_oldest(ctx: *mut c_void) -> u64 {
@@ -208,21 +198,14 @@ pub unsafe fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut SiftCacheSlot) 
         lru_move(&raw mut cache.lru, &raw mut slot.node, slot.pins != 0);
     }
 }
-pub unsafe fn sift_pin_cache_fill(
-    c: *mut SiftPinCache,
-    s: *mut SiftCacheSlot,
-    cx: *mut HostMemCtx,
-) {
+pub unsafe fn sift_pin_cache_fill(c: *mut SiftPinCache, s: *mut SiftCacheSlot, cx: *mut HostMemCtx) {
     if c.is_null() || s.is_null() {
         return;
     }
     unsafe {
         let (cache, slot) = (&mut *c, &mut *s);
         *slot = SiftCacheSlot {
-            node: DListNode {
-                prev: ptr::null_mut(),
-                next: ptr::null_mut(),
-            },
+            node: DListNode { prev: ptr::null_mut(), next: ptr::null_mut() },
             cx,
             used: crate::crt::cachebudget_evict::sift_cache_tick(),
             pins: 0,
@@ -253,13 +236,8 @@ pub unsafe fn sift_pin_cache_pin(
     reader: *mut HostMemCtx,
 ) -> *mut SiftCachePin {
     unsafe {
-        let pin_ptr = host_alloc_in(
-            reader,
-            size_of::<SiftSlotPin>(),
-            align_of::<SiftSlotPin>(),
-            true,
-        )
-        .cast::<SiftSlotPin>();
+        let pin_ptr =
+            host_alloc_in(reader, size_of::<SiftSlotPin>(), align_of::<SiftSlotPin>(), true).cast::<SiftSlotPin>();
         let Some(pin) = pin_ptr.as_mut() else {
             return ptr::null_mut();
         };

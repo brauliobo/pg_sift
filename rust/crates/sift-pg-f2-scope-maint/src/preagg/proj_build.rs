@@ -3,8 +3,13 @@ use crate::shared::{SiftProjColumn, SiftProjColumns, SiftProjSpec};
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
-use sift_f2_preagg::proj_build_records::{PARTSPEC_OFF_HINTS, PARTSPEC_OFF_KINDS, PARTSPEC_OFF_NCOLS, PARTSPEC_OFF_NSORT, PARTSPEC_OFF_SCALES, PARTSPEC_OFF_SORT_COLS, PARTSPEC_OFF_SORT_FLAGS, PROJ_PARTSPEC_OFF_HINTS, PROJ_PARTSPEC_OFF_KINDS, PROJ_PARTSPEC_OFF_LAY, PROJ_PARTSPEC_OFF_NLAY, PROJ_PARTSPEC_OFF_SCALES, PROJ_PARTSPEC_OFF_SORT, PROJ_PARTSPEC_SIZE, SPR_INCLUDE, SPR_KEY, STORE_OFF_HINTS, STORE_OFF_SCALES};
-pub use sift_f2_preagg::proj_build_records::{SiftProjLayoutCol};
+pub use sift_f2_preagg::proj_build_records::SiftProjLayoutCol;
+use sift_f2_preagg::proj_build_records::{
+    PARTSPEC_OFF_HINTS, PARTSPEC_OFF_KINDS, PARTSPEC_OFF_NCOLS, PARTSPEC_OFF_NSORT, PARTSPEC_OFF_SCALES,
+    PARTSPEC_OFF_SORT_COLS, PARTSPEC_OFF_SORT_FLAGS, PROJ_PARTSPEC_OFF_HINTS, PROJ_PARTSPEC_OFF_KINDS,
+    PROJ_PARTSPEC_OFF_LAY, PROJ_PARTSPEC_OFF_NLAY, PROJ_PARTSPEC_OFF_SCALES, PROJ_PARTSPEC_OFF_SORT,
+    PROJ_PARTSPEC_SIZE, SPR_INCLUDE, SPR_KEY, STORE_OFF_HINTS, STORE_OFF_SCALES,
+};
 const _: () = assert!(size_of::<SiftProjLayoutCol>() == 12);
 fn sort_keeps(s: &SiftProjSpec, cols: &[SiftProjColumn], c: usize) -> bool {
     let mut keep = cols[c].usable && s.all_columns;
@@ -20,10 +25,7 @@ fn sort_keeps(s: &SiftProjSpec, cols: &[SiftProjColumn], c: usize) -> bool {
     }
     keep
 }
-pub unsafe fn sift_proj_layout_width(
-    s: *const SiftProjSpec,
-    cols: *const SiftProjColumns,
-) -> c_int {
+pub unsafe fn sift_proj_layout_width(s: *const SiftProjSpec, cols: *const SiftProjColumns) -> c_int {
     unsafe {
         let (spec, cdesc) = (&*s, &*cols);
         let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
@@ -54,20 +56,12 @@ pub(crate) unsafe fn sift_proj_layout(
         let mut n = 0usize;
         for i in 0..(spec.nkeys.max(0) as usize) {
             let leaf = spec.key[i].leaf;
-            *out.add(n) = SiftProjLayoutCol {
-                role: SPR_KEY,
-                kind: cslice[leaf as usize].kind,
-                leaf,
-            };
+            *out.add(n) = SiftProjLayoutCol { role: SPR_KEY, kind: cslice[leaf as usize].kind, leaf };
             n += 1;
         }
         for c in 0..cslice.len() {
             if sort_keeps(spec, cslice, c) {
-                *out.add(n) = SiftProjLayoutCol {
-                    role: SPR_INCLUDE,
-                    kind: cslice[c].kind,
-                    leaf: c as i16,
-                };
+                *out.add(n) = SiftProjLayoutCol { role: SPR_INCLUDE, kind: cslice[c].kind, leaf: c as i16 };
                 n += 1;
             }
         }
@@ -96,10 +90,7 @@ pub unsafe extern "C" fn sift_proj_part_spec(
             base.add(PROJ_PARTSPEC_OFF_SCALES),
             base.add(PROJ_PARTSPEC_OFF_SORT).cast::<u16>(),
         );
-        for (i, &lc) in sift_pg_base::guard::opt_slice(lay_ptr, nlay.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &lc) in sift_pg_base::guard::opt_slice(lay_ptr, nlay.max(0) as usize).iter().enumerate() {
             let leaf = lc.leaf as usize;
             *kinds_ptr.add(i) = lc.kind;
             *hints_ptr.add(i) = *store_hints.add(leaf);
@@ -107,21 +98,11 @@ pub unsafe extern "C" fn sift_proj_part_spec(
         }
         let spec = &*s;
         base.add(PARTSPEC_OFF_NCOLS).cast::<c_int>().write(nlay);
-        base.add(PARTSPEC_OFF_KINDS)
-            .cast::<*mut u32>()
-            .write(kinds_ptr);
-        base.add(PARTSPEC_OFF_HINTS)
-            .cast::<*mut u8>()
-            .write(hints_ptr);
-        base.add(PARTSPEC_OFF_SCALES)
-            .cast::<*mut u8>()
-            .write(scales_ptr);
-        base.add(PARTSPEC_OFF_NSORT)
-            .cast::<c_int>()
-            .write(spec.nkeys);
-        base.add(PARTSPEC_OFF_SORT_COLS)
-            .cast::<*mut u16>()
-            .write(sort_ptr);
+        base.add(PARTSPEC_OFF_KINDS).cast::<*mut u32>().write(kinds_ptr);
+        base.add(PARTSPEC_OFF_HINTS).cast::<*mut u8>().write(hints_ptr);
+        base.add(PARTSPEC_OFF_SCALES).cast::<*mut u8>().write(scales_ptr);
+        base.add(PARTSPEC_OFF_NSORT).cast::<c_int>().write(spec.nkeys);
+        base.add(PARTSPEC_OFF_SORT_COLS).cast::<*mut u16>().write(sort_ptr);
         let flags_arr = base.add(PARTSPEC_OFF_SORT_FLAGS);
         let sort_ptr_s = sift_pg_base::guard::opt_slice_mut(sort_ptr, spec.nkeys.max(0) as usize);
         let flags_arr_s = sift_pg_base::guard::opt_slice_mut(flags_arr, spec.nkeys.max(0) as usize);
@@ -151,10 +132,6 @@ pub unsafe extern "C" fn sift_proj_columns_of_store(
         for l in 0..ncols {
             sift_proj_host_fill_col(rel, store.cast(), l, cols.add(l as usize));
         }
-        SiftProjColumnsC {
-            n: ncols,
-            _pad0: 0,
-            col: cols,
-        }
+        SiftProjColumnsC { n: ncols, _pad0: 0, col: cols }
     }
 }

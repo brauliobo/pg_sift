@@ -1,25 +1,19 @@
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use crate::shred::sift_like_verify;
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 use crate::shred::{FindPreflight, like_find_preflight, verify_or_fallback};
 use crate::shred::{SiftLikeNeedle, sift_like_find_scalar};
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 use crate::shred::{like_fold_ascii_scalar, like_has_high_scalar};
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "aarch64")))]
-use crate::shred::{
-    like_fold_ascii_scalar as neon_fold_fallback, like_has_high_scalar as neon_high_fallback,
-};
+use crate::shred::{like_fold_ascii_scalar as neon_fold_fallback, like_has_high_scalar as neon_high_fallback};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 unsafe fn find_sse2_avx2(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
     unsafe {
         use core::arch::x86_64::{
-            __m128i, _mm_and_si128, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8,
-            _mm_or_si128, _mm_set1_epi8,
+            __m128i, _mm_and_si128, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8,
         };
         let n = &*nd;
         let m = n.len as usize;
@@ -50,15 +44,11 @@ unsafe fn find_sse2_avx2(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize)
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2")]
-pub unsafe extern "C" fn sift_like_find_avx2(
-    nd: *const SiftLikeNeedle,
-    hay: *const u8,
-    hlen: usize,
-) -> i64 {
+pub unsafe extern "C" fn sift_like_find_avx2(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
     unsafe {
         use core::arch::x86_64::{
-            __m256i, _mm256_and_si256, _mm256_cmpeq_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
-            _mm256_or_si256, _mm256_set1_epi8,
+            __m256i, _mm256_and_si256, _mm256_cmpeq_epi8, _mm256_loadu_si256, _mm256_movemask_epi8, _mm256_or_si256,
+            _mm256_set1_epi8,
         };
         let FindPreflight::Search(n) = like_find_preflight(nd, hay, hlen) else {
             return match like_find_preflight(nd, hay, hlen) {
@@ -69,14 +59,8 @@ pub unsafe extern "C" fn sift_like_find_avx2(
         let m = n.len as usize;
         let (mut i, mut spent) = (0usize, 0usize);
         {
-            let (vf, vl) = (
-                _mm256_set1_epi8(n.first as i8),
-                _mm256_set1_epi8(n.last as i8),
-            );
-            let (of, ol) = (
-                _mm256_set1_epi8(n.first_or as i8),
-                _mm256_set1_epi8(n.last_or as i8),
-            );
+            let (vf, vl) = (_mm256_set1_epi8(n.first as i8), _mm256_set1_epi8(n.last as i8));
+            let (of, ol) = (_mm256_set1_epi8(n.first_or as i8), _mm256_set1_epi8(n.last_or as i8));
             while i + m - 1 + 32 <= hlen {
                 let a = _mm256_loadu_si256(hay.add(i).cast::<__m256i>());
                 let b = _mm256_loadu_si256(hay.add(i + m - 1).cast::<__m256i>());
@@ -99,11 +83,7 @@ pub unsafe extern "C" fn sift_like_find_avx2(
     }
 }
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
-pub unsafe extern "C" fn sift_like_find_avx2(
-    nd: *const SiftLikeNeedle,
-    hay: *const u8,
-    hlen: usize,
-) -> i64 {
+pub unsafe extern "C" fn sift_like_find_avx2(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
     unsafe { sift_like_find_scalar(nd, hay, hlen) }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -137,15 +117,10 @@ pub unsafe extern "C" fn sift_like_has_high_avx2(p: *const u8, len: usize) -> bo
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2")]
-pub unsafe extern "C" fn sift_like_fold_ascii_avx2(
-    src: *const u8,
-    dst: *mut u8,
-    len: usize,
-) -> bool {
+pub unsafe extern "C" fn sift_like_fold_ascii_avx2(src: *const u8, dst: *mut u8, len: usize) -> bool {
     use core::arch::x86_64::{
-        __m256i, _mm256_and_si256, _mm256_cmpgt_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
-        _mm256_or_si256, _mm256_set1_epi8, _mm256_setzero_si256, _mm256_storeu_si256,
-        _mm256_sub_epi8,
+        __m256i, _mm256_and_si256, _mm256_cmpgt_epi8, _mm256_loadu_si256, _mm256_movemask_epi8, _mm256_or_si256,
+        _mm256_set1_epi8, _mm256_setzero_si256, _mm256_storeu_si256, _mm256_sub_epi8,
     };
     if len == 0 || src.is_null() || dst.is_null() {
         return false;
@@ -174,23 +149,15 @@ pub unsafe extern "C" fn sift_like_fold_ascii_avx2(
     }
 }
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
-pub unsafe extern "C" fn sift_like_fold_ascii_avx2(
-    src: *const u8,
-    dst: *mut u8,
-    len: usize,
-) -> bool {
+pub unsafe extern "C" fn sift_like_fold_ascii_avx2(src: *const u8, dst: *mut u8, len: usize) -> bool {
     unsafe { like_fold_ascii_scalar(src, dst, len) }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
-pub unsafe extern "C" fn sift_like_find_neon(
-    nd: *const SiftLikeNeedle,
-    hay: *const u8,
-    hlen: usize,
-) -> i64 {
+pub unsafe extern "C" fn sift_like_find_neon(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
     use core::arch::aarch64::{
-        vandq_u8, vceqq_u8, vdupq_n_u8, vget_lane_u64, vld1q_u8, vorrq_u8, vreinterpret_u64_u8,
-        vreinterpretq_u16_u8, vshrn_n_u16,
+        vandq_u8, vceqq_u8, vdupq_n_u8, vget_lane_u64, vld1q_u8, vorrq_u8, vreinterpret_u64_u8, vreinterpretq_u16_u8,
+        vshrn_n_u16,
     };
     let n = match unsafe { like_find_preflight(nd, hay, hlen) } {
         FindPreflight::Done(r) => return r,
@@ -207,15 +174,10 @@ pub unsafe extern "C" fn sift_like_find_neon(
             let a = vld1q_u8(hay.add(i));
             let b = vld1q_u8(hay.add(i + m - 1));
             let eq = vandq_u8(vceqq_u8(vorrq_u8(a, of), vf), vceqq_u8(vorrq_u8(b, ol), vl));
-            let mut mask = vget_lane_u64(
-                vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)),
-                0,
-            );
+            let mut mask = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)), 0);
             while mask != 0 {
                 let tz = mask.trailing_zeros();
-                if let Some(res) =
-                    verify_or_fallback(nd, hay, hlen, i, i + (tz as usize >> 2), m, &mut spent)
-                {
+                if let Some(res) = verify_or_fallback(nd, hay, hlen, i, i + (tz as usize >> 2), m, &mut spent) {
                     return res;
                 }
                 mask &= !(0xFu64 << (tz & !3));
@@ -227,11 +189,7 @@ pub unsafe extern "C" fn sift_like_find_neon(
     }
 }
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "aarch64")))]
-pub unsafe extern "C" fn sift_like_find_neon(
-    nd: *const SiftLikeNeedle,
-    hay: *const u8,
-    hlen: usize,
-) -> i64 {
+pub unsafe extern "C" fn sift_like_find_neon(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
     unsafe { sift_like_find_scalar(nd, hay, hlen) }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
@@ -263,14 +221,8 @@ pub unsafe extern "C" fn sift_like_has_high_neon(p: *const u8, len: usize) -> bo
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
-pub unsafe extern "C" fn sift_like_fold_ascii_neon(
-    src: *const u8,
-    dst: *mut u8,
-    len: usize,
-) -> bool {
-    use core::arch::aarch64::{
-        vandq_u8, vcgeq_u8, vcleq_u8, vdupq_n_u8, vld1q_u8, vmaxvq_u8, vorrq_u8, vst1q_u8,
-    };
+pub unsafe extern "C" fn sift_like_fold_ascii_neon(src: *const u8, dst: *mut u8, len: usize) -> bool {
+    use core::arch::aarch64::{vandq_u8, vcgeq_u8, vcleq_u8, vdupq_n_u8, vld1q_u8, vmaxvq_u8, vorrq_u8, vst1q_u8};
     if len == 0 || src.is_null() || dst.is_null() {
         return false;
     }
@@ -298,10 +250,6 @@ pub unsafe extern "C" fn sift_like_fold_ascii_neon(
     }
 }
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "aarch64")))]
-pub unsafe extern "C" fn sift_like_fold_ascii_neon(
-    src: *const u8,
-    dst: *mut u8,
-    len: usize,
-) -> bool {
+pub unsafe extern "C" fn sift_like_fold_ascii_neon(src: *const u8, dst: *mut u8, len: usize) -> bool {
     unsafe { neon_fold_fallback(src, dst, len) }
 }

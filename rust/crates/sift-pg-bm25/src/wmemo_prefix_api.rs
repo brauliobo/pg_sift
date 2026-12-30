@@ -1,27 +1,23 @@
 //! Direct C-ABI entrypoints for wide-leaf memo and prefix union cache
 use crate::SiftTermInfo;
 use crate::caches_api::{
-    ensure_cache_reg, eval_mtab_count, pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress,
-    pg_cache_tick, pg_cache_unlock, pg_rel_locator, seg_sr_release,
+    ensure_cache_reg, eval_mtab_count, pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick,
+    pg_cache_unlock, pg_rel_locator, seg_sr_release,
 };
 use crate::consts::SIFT_PREFIX_KEY_MAX;
 use crate::dict_api::CSiftTermMatcher;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
-use crate::host::{
-    call_host, pg_alloc_res, pg_mcxt_current, pg_pfree, rs_register_drop, unwrap_or_raise,
-};
+use crate::host::{call_host, pg_alloc_res, pg_mcxt_current, pg_pfree, rs_register_drop, unwrap_or_raise};
 use crate::liveness::seg_live_totals_rs;
 use crate::prefix::sift_rs_r3_prefix_union_build;
 use crate::prefix_cache::{
-    PrefixProbe, sift_rs_prefix_bytes, sift_rs_prefix_cache_has, sift_rs_prefix_cache_pin,
-    sift_rs_prefix_cache_put, sift_rs_prefix_cache_unpin, sift_rs_prefix_evict_all,
-    sift_rs_prefix_evict_one, sift_rs_prefix_oldest,
+    PrefixProbe, sift_rs_prefix_bytes, sift_rs_prefix_cache_has, sift_rs_prefix_cache_pin, sift_rs_prefix_cache_put,
+    sift_rs_prefix_cache_unpin, sift_rs_prefix_evict_all, sift_rs_prefix_evict_one, sift_rs_prefix_oldest,
 };
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment};
 use crate::wmemo::{
-    SiftWideMemo, sift_rs_wmemo_bytes, sift_rs_wmemo_check, sift_rs_wmemo_evict_all,
-    sift_rs_wmemo_evict_one, sift_rs_wmemo_find, sift_rs_wmemo_hint, sift_rs_wmemo_oldest,
-    sift_rs_wmemo_store,
+    SiftWideMemo, sift_rs_wmemo_bytes, sift_rs_wmemo_check, sift_rs_wmemo_evict_all, sift_rs_wmemo_evict_one,
+    sift_rs_wmemo_find, sift_rs_wmemo_hint, sift_rs_wmemo_oldest, sift_rs_wmemo_store,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -51,11 +47,7 @@ fn memo_eligible(p: &CSiftPlan, l: &CEvalLeaf) -> bool {
             && (l.mtab.is_null() || eval_mtab_count(l.mtab.cast()) == 0)
     }
 }
-fn memo_name_key(
-    p: &CSiftPlan,
-    key: *const c_char,
-    keylen: c_int,
-) -> Result<(*mut u8, usize), SiftError> {
+fn memo_name_key(p: &CSiftPlan, key: *const c_char, keylen: c_int) -> Result<(*mut u8, usize), SiftError> {
     unsafe {
         let (nsegs, klen) = (p.nsegs as usize, keylen as usize);
         let total = size_of::<CRelFileLocator>()
@@ -99,20 +91,10 @@ fn memo_name_key(
         Ok((b, total))
     }
 }
-pub(crate) unsafe fn sift_wide_memo_check(
-    p: *const CSiftPlan,
-    key: *const c_char,
-    keylen: c_int,
-    lim: c_int,
-) -> bool {
+pub(crate) unsafe fn sift_wide_memo_check(p: *const CSiftPlan, key: *const c_char, keylen: c_int, lim: c_int) -> bool {
     unsafe {
         let p = &*p;
-        if pg_cache_limit_bytes() == 0
-            || key.is_null()
-            || keylen <= 0
-            || p.nsegs == 0
-            || p.nwbuf > 0
-        {
+        if pg_cache_limit_bytes() == 0 || key.is_null() || keylen <= 0 || p.nsegs == 0 || p.nwbuf > 0 {
             return false;
         }
         let (name, len) = unwrap_or_raise(memo_name_key(p, key, keylen));
@@ -166,23 +148,10 @@ pub(crate) unsafe fn sift_wide_memo_store(
         });
     }
 }
-pub(crate) unsafe fn sift_wide_memo_hint(
-    p: *const CSiftPlan,
-    l: *const CEvalLeaf,
-    k: i64,
-    theta: f32,
-) {
-    unsafe {
-        with_memo_name(&*p, &*l, |name, len| {
-            sift_rs_wmemo_hint(opt_slice(name, len), k, theta)
-        })
-    };
+pub(crate) unsafe fn sift_wide_memo_hint(p: *const CSiftPlan, l: *const CEvalLeaf, k: i64, theta: f32) {
+    unsafe { with_memo_name(&*p, &*l, |name, len| sift_rs_wmemo_hint(opt_slice(name, len), k, theta)) };
 }
-pub(crate) unsafe fn sift_wide_memo_warm(
-    p: *mut CSiftPlan,
-    l: *mut CEvalLeaf,
-    df_blend: *mut f64,
-) -> bool {
+pub(crate) unsafe fn sift_wide_memo_warm(p: *mut CSiftPlan, l: *mut CEvalLeaf, df_blend: *mut f64) -> bool {
     unsafe {
         let (p, l) = (&*p, &mut *l);
         if !memo_eligible(p, l) {
@@ -198,8 +167,8 @@ pub(crate) unsafe fn sift_wide_memo_warm(
             }
         };
         let mut m = SiftWideMemo::default();
-        let hit = sift_rs_wmemo_find(opt_slice(name, len), nsegs, &mut m, mb, pg_cache_tick())
-            && m.theta > f32::NEG_INFINITY;
+        let hit =
+            sift_rs_wmemo_find(opt_slice(name, len), nsegs, &mut m, mb, pg_cache_tick()) && m.theta > f32::NEG_INFINITY;
         if hit {
             let allocs = pg_alloc_res::<u8>(p.mcxt, nsegs, false, false)
                 .and_then(|t1| Ok((t1, pg_alloc_res::<u8>(p.mcxt, nsegs, false, false)?)));
@@ -246,11 +215,7 @@ pub(crate) unsafe fn sift_prefix_cache_has(
     lim: c_int,
 ) -> bool {
     unsafe {
-        if key.is_null()
-            || keylen <= 0
-            || keylen > SIFT_PREFIX_KEY_MAX as i32
-            || pg_cache_limit_bytes() == 0
-        {
+        if key.is_null() || keylen <= 0 || keylen > SIFT_PREFIX_KEY_MAX as i32 || pg_cache_limit_bytes() == 0 {
             return false;
         }
         let h = &*(&*seg).hdr;
@@ -260,9 +225,7 @@ pub(crate) unsafe fn sift_prefix_cache_has(
             return false;
         }
         let live_ndocs = unwrap_or_raise(seg_live_ndocs(&mut *seg.cast_mut()));
-        let probe = make_prefix_probe(
-            &*seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen,
-        );
+        let probe = make_prefix_probe(&*seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen);
         sift_rs_prefix_cache_has(&probe, lim)
     }
 }
@@ -317,8 +280,7 @@ pub(crate) unsafe fn prefix_union(
 ) -> Result<(*const u8, bool), SiftError> {
     unsafe {
         let h = &*(&*seg).hdr;
-        let cached =
-            !key.is_null() && keylen <= SIFT_PREFIX_KEY_MAX as i32 && pg_cache_limit_bytes() > 0;
+        let cached = !key.is_null() && keylen <= SIFT_PREFIX_KEY_MAX as i32 && pg_cache_limit_bytes() > 0;
         sb_lo = sb_lo.max(h.sb_lo);
         sb_hi = sb_hi.min(h.sb_hi);
         if sb_lo > sb_hi {
@@ -331,16 +293,10 @@ pub(crate) unsafe fn prefix_union(
         if cached {
             let live_ndocs = seg_live_ndocs(&mut *seg)?;
             let mut cached_blob = ptr::null();
-            let probe = make_prefix_probe(
-                &*seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen,
-            );
+            let probe = make_prefix_probe(&*seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen);
             let id = sift_rs_prefix_cache_pin(&probe, info, left_out, &mut cached_blob);
             if id != 0 {
-                rs_register_drop(
-                    mcxt,
-                    core::ptr::with_exposed_provenance_mut(id as usize),
-                    prefix_unpin_void,
-                );
+                rs_register_drop(mcxt, core::ptr::with_exposed_provenance_mut(id as usize), prefix_unpin_void);
                 return Ok((cached_blob, true));
             }
         }

@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::{
-    CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftHybClassItem, CSiftHybridCtx,
-    CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf, CSiftTransformEventView, CSiftTransformState,
+    CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftHybClassItem, CSiftHybridCtx, CSiftHybridOutGran,
+    CSiftPartSpec, CSiftRowBuf, CSiftTransformEventView, CSiftTransformState,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -20,13 +20,11 @@ use crate::f2::consts::{
     SIFT_GSTATE_NO_DV_SLICE,
 };
 use crate::f2::storage::abi::consts::{COL_IN_SIZE, SIFT_GSTATE_HDR_FOLDED};
-pub use sift_f2_compact::compact_digest_wire_types::{CGranuleState, CTransformColDigest};
 use crate::f2::storage::build::delta_hooks::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
 use crate::f2::storage::build::hooks::sift_f2d_hash_bytes_ext;
-use crate::f2::storage::build::pruning_hooks::{
-    sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in,
-};
+use crate::f2::storage::build::pruning_hooks::{sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in};
 use crate::f2::storage::root::stor::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
+pub use sift_f2_compact::compact_digest_wire_types::{CGranuleState, CTransformColDigest};
 #[inline]
 fn digest_mix(h0: &mut u64, h1: &mut u64, data: *const u8, len: c_int) {
     unsafe {
@@ -34,12 +32,7 @@ fn digest_mix(h0: &mut u64, h1: &mut u64, data: *const u8, len: c_int) {
         *h1 = sift_f2d_hash_bytes_ext(data, len, *h1);
     }
 }
-unsafe fn digest_one_col(
-    cols: *const u8,
-    c: usize,
-    nrows: c_int,
-    attnum: i16,
-) -> Option<CTransformColDigest> {
+unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -> Option<CTransformColDigest> {
     unsafe {
         let col = &*cols.cast::<CColIn>().add(c);
         let kind = col.kind;
@@ -49,15 +42,11 @@ unsafe fn digest_one_col(
         let nv = nrows.max(0) as usize;
         let tag = col.tag;
         if !tag.is_null() && nv > 0 {
-            if sift_pg_base::guard::opt_slice(tag, nv)
-                .iter()
-                .any(|&t| t != 0)
-            {
+            if sift_pg_base::guard::opt_slice(tag, nv).iter().any(|&t| t != 0) {
                 return None;
             }
         }
-        let mut h0 =
-            SIFT_GSTATE_HASH_SEED0 ^ (u64::from(attnum as u16).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut h0 = SIFT_GSTATE_HASH_SEED0 ^ (u64::from(attnum as u16).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut h1 = SIFT_GSTATE_HASH_SEED1 ^ (((nrows as u64) << 32) | (nv as u64));
         let kind_byte = kind as u8;
         digest_mix(&mut h0, &mut h1, &kind_byte, 1);
@@ -66,26 +55,21 @@ unsafe fn digest_one_col(
             if !isnull.is_null() {
                 digest_mix(&mut h0, &mut h1, isnull.cast::<u8>(), nv as i32);
             }
-            let digest_fixed8 =
-                |h0: &mut u64, h1: &mut u64, ptr_v: *const u8, nv: usize| -> Option<()> {
-                    if ptr_v.is_null() {
-                        return None;
+            let digest_fixed8 = |h0: &mut u64, h1: &mut u64, ptr_v: *const u8, nv: usize| -> Option<()> {
+                if ptr_v.is_null() {
+                    return None;
+                }
+                if isnull.is_null() {
+                    digest_mix(h0, h1, ptr_v, (nv * 8) as i32);
+                } else {
+                    let zero = [0u8; 8];
+                    for r in 0..nv {
+                        let src = if *isnull.add(r) { zero.as_ptr() } else { ptr_v.add(r * 8) };
+                        digest_mix(h0, h1, src, 8);
                     }
-                    if isnull.is_null() {
-                        digest_mix(h0, h1, ptr_v, (nv * 8) as i32);
-                    } else {
-                        let zero = [0u8; 8];
-                        for r in 0..nv {
-                            let src = if *isnull.add(r) {
-                                zero.as_ptr()
-                            } else {
-                                ptr_v.add(r * 8)
-                            };
-                            digest_mix(h0, h1, src, 8);
-                        }
-                    }
-                    Some(())
-                };
+                }
+                Some(())
+            };
             if kind == (SIFT_CELL_INT as i32) {
                 digest_fixed8(&mut h0, &mut h1, col.i.cast::<u8>(), nv)?;
             } else if kind == (SIFT_CELL_F8 as i32) {
@@ -114,20 +98,11 @@ unsafe fn digest_one_col(
         if h0 == 0 && h1 == 0 {
             h0 = 1;
         }
-        Some(CTransformColDigest {
-            attnum,
-            _pad: [0; 6],
-            hash_lo: h0,
-            hash_hi: h1,
-        })
+        Some(CTransformColDigest { attnum, _pad: [0; 6], hash_lo: h0, hash_hi: h1 })
     }
 }
 pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut HostRel) -> bool {
-    unsafe {
-        pg_result_out(p_0, false, |out| {
-            sift_rs_col_lineage_write_allowed(p_0, out)
-        })
-    }
+    unsafe { pg_result_out(p_0, false, |out| sift_rs_col_lineage_write_allowed(p_0, out)) }
 }
 pub unsafe fn sift_rs_col_lineage_write_allowed(
     rel: *mut HostRel,
@@ -149,11 +124,7 @@ pub unsafe fn sift_col_digest_cols(
     p_2: c_int,
     p_3: c_int,
 ) -> *mut CTransformColDigest {
-    unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out)
-        })
-    }
+    unsafe { pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_rs_col_digest_cols(
     rel: *mut HostRel,
@@ -180,12 +151,8 @@ pub unsafe fn sift_rs_col_digest_cols(
             };
             tmp.push(d);
         }
-        let out = pg_alloc(
-            ptr::null_mut(),
-            nc * core::mem::size_of::<CTransformColDigest>(),
-            false,
-        )
-        .cast::<CTransformColDigest>();
+        let out = pg_alloc(ptr::null_mut(), nc * core::mem::size_of::<CTransformColDigest>(), false)
+            .cast::<CTransformColDigest>();
         if !out.is_null() {
             sift_pg_base::guard::copy_opt(tmp.as_ptr(), out, nc);
             *out_ptr = out;
@@ -199,9 +166,7 @@ pub unsafe fn sift_col_digest_rowbuf(
     p_2: *const c_void,
 ) -> *mut CTransformColDigest {
     unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_col_digest_rowbuf(p_0, p_1.cast(), p_2.cast(), out)
-        })
+        pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_col_digest_rowbuf(p_0, p_1.cast(), p_2.cast(), out))
     }
 }
 pub unsafe fn sift_rs_col_digest_rowbuf(
@@ -215,10 +180,7 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
         if rb.is_null() || spec.is_null() {
             return Ok(());
         }
-        let (n, ncols) = (
-            (*rb.cast::<CSiftRowBuf>()).n,
-            (*spec.cast::<CSiftPartSpec>()).ncols,
-        );
+        let (n, ncols) = ((*rb.cast::<CSiftRowBuf>()).n, (*spec.cast::<CSiftPartSpec>()).ncols);
         if n <= 0 || ncols <= 0 {
             return Ok(());
         }
@@ -250,10 +212,7 @@ pub unsafe fn sift_hybrid_match_col_lineage(
         let out_p = out.cast::<CSiftHybridOutGran>();
         for g in 0..(ng as usize) {
             let og = &mut *out_p.add(g);
-            let dd = og
-                .out_col_digests
-                .cast::<CTransformColDigest>()
-                .cast_const();
+            let dd = og.out_col_digests.cast::<CTransformColDigest>().cast_const();
             let gnrows = og.gd.nrows;
             if og.is_pass || dd.is_null() || gnrows == 0 {
                 continue;
@@ -261,8 +220,7 @@ pub unsafe fn sift_hybrid_match_col_lineage(
             let (has_src, mut matched) = (og.has_lineage_src, -1isize);
             let item_ok = |i: usize| -> Option<&CSiftHybClassItem> {
                 let it = &*items_p.add(i);
-                (it.rewrite && !it.src_col_digests.is_null() && it.src_nrows == u32::from(gnrows))
-                    .then_some(it)
+                (it.rewrite && !it.src_col_digests.is_null() && it.src_nrows == u32::from(gnrows)).then_some(it)
             };
             if has_src {
                 let (sp, sg) = (og.src_part, og.src_g);
@@ -306,20 +264,11 @@ pub unsafe fn sift_hybrid_match_col_lineage(
             }
             let m_idx = matched as usize;
             let it = &*items_p.add(m_idx);
-            let sd = it
-                .src_col_digests
-                .cast::<CTransformColDigest>()
-                .cast_const();
+            let sd = it.src_col_digests.cast::<CTransformColDigest>().cast_const();
             let (mut diff_bloom, mut same_cols) = (0u64, 0usize);
-            for (c, &sdc) in sift_pg_base::guard::opt_slice(sd, nc.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (c, &sdc) in sift_pg_base::guard::opt_slice(sd, nc.max(0) as usize).iter().enumerate() {
                 let ddc = *dd.add(c);
-                if sdc.attnum != ddc.attnum
-                    || sdc.hash_lo != ddc.hash_lo
-                    || sdc.hash_hi != ddc.hash_hi
-                {
+                if sdc.attnum != ddc.attnum || sdc.hash_lo != ddc.hash_lo || sdc.hash_hi != ddc.hash_hi {
                     diff_bloom |= sift_f2d_cd_att_bit(ddc.attnum);
                 } else {
                     same_cols += 1;
@@ -348,10 +297,7 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
         }
         let evr = &*ev.cast::<CSiftTransformEventView>();
         let (ver, hflags, nstates) = (evr.hdr.version, evr.hdr.flags, evr.hdr.nstates);
-        if ver < SIFT_TRANSFORM_VERSION_V2
-            || (hflags & SIFT_XFORM_F_COL_LINEAGE) == 0
-            || nstates == 0
-        {
+        if ver < SIFT_TRANSFORM_VERSION_V2 || (hflags & SIFT_XFORM_F_COL_LINEAGE) == 0 || nstates == 0 {
             return Ok(());
         }
         let srcs_p = srcs.cast::<CSiftCompactLineageSrc>();
@@ -393,11 +339,8 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
                 slot: src_base[sidx as usize] + gran,
                 flags: (SIFT_GSTATE_HAS_DELTA
                     | SIFT_GSTATE_EXACT_DIGEST
-                    | if dv_gen != 0 {
-                        SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED
-                    } else {
-                        0
-                    }) as u16,
+                    | if dv_gen != 0 { SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED } else { 0 })
+                    as u16,
                 pad0: 0,
                 dv_gen,
                 delta_cut: st.delta_cut,

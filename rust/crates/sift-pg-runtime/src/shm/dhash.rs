@@ -1,11 +1,10 @@
 use crate::abi::consts::SIFT_DHASH_SHARDS;
 pub(crate) use crate::crt::host::shm::{
-    sift_shm_host_dhash_ctrl_view, sift_shm_host_dhash_shard_view, sift_shm_host_dsa_detach,
-    sift_shm_host_mcxt_delete,
+    sift_shm_host_dhash_ctrl_view, sift_shm_host_dhash_shard_view, sift_shm_host_dsa_detach, sift_shm_host_mcxt_delete,
 };
 use crate::pg::externs::{
-    sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free,
-    sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
+    sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free, sift_shm_host_lwlock_acq,
+    sift_shm_host_lwlock_rel,
 };
 use crate::shm::quar_qset::INVALID_DSA_POINTER;
 use core::ffi::c_void;
@@ -49,12 +48,7 @@ type InitValFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
 pub(crate) use sift_pg_table::types::{MatchFn, MutateFn, VisitFn};
 #[inline]
 fn layout_of(cv: &CDHashCtrlView) -> DHashLayout {
-    DHashLayout::new(
-        size_of::<DHashNode>(),
-        cv.key_size as usize,
-        cv.val_size as usize,
-        cv.maxalign,
-    )
+    DHashLayout::new(size_of::<DHashNode>(), cv.key_size as usize, cv.val_size as usize, cv.maxalign)
 }
 #[inline]
 fn node_bytes(cv: &CDHashCtrlView) -> usize {
@@ -144,8 +138,7 @@ impl DsaAddrCache {
 unsafe fn ensure_buckets(area: *mut sift_abi::PgDsaArea, sh: &CDHashShardView) -> bool {
     unsafe {
         let (cur_dp, cur_nb) = (*sh.buckets_dp, *sh.nbuckets);
-        let Some(new_nb) = dhash_next_nbuckets(cur_dp != INVALID_DSA_POINTER, *sh.entries, cur_nb)
-        else {
+        let Some(new_nb) = dhash_next_nbuckets(cur_dp != INVALID_DSA_POINTER, *sh.entries, cur_nb) else {
             return true;
         };
         let new_dp = sift_shm_host_dsa_alloc_zero_nooom(area, (new_nb as usize) * size_of::<u64>());
@@ -182,31 +175,22 @@ unsafe fn key_equal(nkey: *const u8, key: *const u8, ks: usize) -> bool {
             8 => nkey.cast::<u64>().read_unaligned() == key.cast::<u64>().read_unaligned(),
             12 => {
                 nkey.cast::<u64>().read_unaligned() == key.cast::<u64>().read_unaligned()
-                    && nkey.add(8).cast::<u32>().read_unaligned()
-                        == key.add(8).cast::<u32>().read_unaligned()
+                    && nkey.add(8).cast::<u32>().read_unaligned() == key.add(8).cast::<u32>().read_unaligned()
             }
             16 => nkey.cast::<u128>().read_unaligned() == key.cast::<u128>().read_unaligned(),
             24 => {
                 nkey.cast::<u128>().read_unaligned() == key.cast::<u128>().read_unaligned()
-                    && nkey.add(16).cast::<u64>().read_unaligned()
-                        == key.add(16).cast::<u64>().read_unaligned()
+                    && nkey.add(16).cast::<u64>().read_unaligned() == key.add(16).cast::<u64>().read_unaligned()
             }
-            32 => {
-                nkey.cast::<[u128; 2]>().read_unaligned()
-                    == key.cast::<[u128; 2]>().read_unaligned()
-            }
+            32 => nkey.cast::<[u128; 2]>().read_unaligned() == key.cast::<[u128; 2]>().read_unaligned(),
             40 => {
-                nkey.cast::<[u128; 2]>().read_unaligned()
-                    == key.cast::<[u128; 2]>().read_unaligned()
-                    && nkey.add(32).cast::<u64>().read_unaligned()
-                        == key.add(32).cast::<u64>().read_unaligned()
+                nkey.cast::<[u128; 2]>().read_unaligned() == key.cast::<[u128; 2]>().read_unaligned()
+                    && nkey.add(32).cast::<u64>().read_unaligned() == key.add(32).cast::<u64>().read_unaligned()
             }
             _ => {
                 let mut i = 0usize;
                 while i + 8 <= ks {
-                    if nkey.add(i).cast::<u64>().read_unaligned()
-                        != key.add(i).cast::<u64>().read_unaligned()
-                    {
+                    if nkey.add(i).cast::<u64>().read_unaligned() != key.add(i).cast::<u64>().read_unaligned() {
                         return false;
                     }
                     i += 8;
@@ -283,11 +267,7 @@ pub unsafe fn sift_shm_dhash_lookup_copy(
         let n = find_locked(area, &cv, &sh, key, hash);
         let found = !n.is_null();
         if found && !out_val.is_null() && cv.val_size > 0 {
-            sift_pg_base::guard::copy_opt(
-                node_val(&cv, n),
-                out_val.cast::<u8>(),
-                cv.val_size as usize,
-            );
+            sift_pg_base::guard::copy_opt(node_val(&cv, n), out_val.cast::<u8>(), cv.val_size as usize);
         }
         sift_shm_host_lwlock_rel(sh.lock.cast());
         found
@@ -366,11 +346,7 @@ unsafe fn mutate_impl(
             node_ref.self_dp = dp;
             node_ref.hash = hash;
             node_ref.refcount.store(1, Ordering::Relaxed);
-            sift_pg_base::guard::copy_opt(
-                key.cast::<u8>(),
-                node_key(&cv, node),
-                cv.key_size as usize,
-            );
+            sift_pg_base::guard::copy_opt(key.cast::<u8>(), node_key(&cv, node), cv.key_size as usize);
             let nb = *sh.nbuckets;
             let bptr: *mut u64 = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast();
             let buckets = opt_slice_mut(bptr, nb as usize);
@@ -397,18 +373,7 @@ pub unsafe fn sift_shm_dhash_mutate(
     arg: *mut c_void,
     created: *mut bool,
 ) -> bool {
-    unsafe {
-        mutate_impl(
-            loc,
-            key,
-            hash,
-            insert_if_missing,
-            0,
-            mutate_fn,
-            arg,
-            created,
-        )
-    }
+    unsafe { mutate_impl(loc, key, hash, insert_if_missing, 0, mutate_fn, arg, created) }
 }
 pub unsafe fn sift_shm_dhash_insert_capped(
     loc: *mut CDHashLocal,
@@ -418,18 +383,7 @@ pub unsafe fn sift_shm_dhash_insert_capped(
     mutate_fn: MutateFn,
     arg: *mut c_void,
 ) -> bool {
-    unsafe {
-        mutate_impl(
-            loc,
-            key,
-            hash,
-            true,
-            shard_cap,
-            mutate_fn,
-            arg,
-            ptr::null_mut(),
-        )
-    }
+    unsafe { mutate_impl(loc, key, hash, true, shard_cap, mutate_fn, arg, ptr::null_mut()) }
 }
 pub(crate) unsafe fn sift_shm_dhash_take(
     loc: *mut CDHashLocal,
@@ -459,11 +413,7 @@ pub(crate) unsafe fn sift_shm_dhash_take(
                 let node = &mut *n;
                 if node.hash == hash && key_equal(node_key(&cv, n), key, ks) {
                     if !out_val.is_null() && cv.val_size > 0 {
-                        sift_pg_base::guard::copy_opt(
-                            node_val(&cv, n),
-                            out_val.cast::<u8>(),
-                            cv.val_size as usize,
-                        );
+                        sift_pg_base::guard::copy_opt(node_val(&cv, n), out_val.cast::<u8>(), cv.val_size as usize);
                     }
                     *link = node.next_dp;
                     node.next_dp = INVALID_DSA_POINTER;
@@ -490,10 +440,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
 ) -> bool {
     unsafe {
         let pin_ref = &mut *pin;
-        *pin_ref = CDHashPin {
-            node_dp: INVALID_DSA_POINTER,
-            val: ptr::null_mut(),
-        };
+        *pin_ref = CDHashPin { node_dp: INVALID_DSA_POINTER, val: ptr::null_mut() };
         sift_pg_base::guard::write_opt(created, false);
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
             return false;
@@ -575,11 +522,7 @@ pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
 pub unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const u8, hash: u64) -> bool {
     unsafe { sift_shm_dhash_take(loc, key.cast(), hash, ptr::null_mut()) }
 }
-pub unsafe fn sift_shm_dhash_delete_if(
-    loc: *mut CDHashLocal,
-    match_fn: MatchFn,
-    arg: *mut c_void,
-) -> u64 {
+pub unsafe fn sift_shm_dhash_delete_if(loc: *mut CDHashLocal, match_fn: MatchFn, arg: *mut c_void) -> u64 {
     unsafe {
         let l = &*loc;
         if l.area.is_null() || l.ctrl.is_null() {
@@ -649,15 +592,12 @@ pub unsafe fn sift_shm_dhash_detach(loc: *mut CDHashLocal) {
                 let sh = shard_view(l.ctrl, s);
                 if *sh.buckets_dp != INVALID_DSA_POINTER {
                     let nb = *sh.nbuckets as usize;
-                    let bptr: *const u64 =
-                        sift_shm_host_dsa_addr(l.area.cast(), *sh.buckets_dp).cast();
+                    let bptr: *const u64 = sift_shm_host_dsa_addr(l.area.cast(), *sh.buckets_dp).cast();
                     let buckets = opt_slice(bptr, nb);
                     for &bucket_head in buckets {
                         let mut dp = bucket_head;
                         while dp != INVALID_DSA_POINTER {
-                            let next = (&*sift_shm_host_dsa_addr(l.area.cast(), dp)
-                                .cast::<DHashNode>())
-                                .next_dp;
+                            let next = (&*sift_shm_host_dsa_addr(l.area.cast(), dp).cast::<DHashNode>()).next_dp;
                             sift_shm_host_dsa_free(l.area.cast(), dp);
                             dp = next;
                         }

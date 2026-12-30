@@ -16,8 +16,7 @@ pub(crate) use check::{check_blob, decode_keylist};
 pub(crate) use chunk::{chunk_check, chunk_encode};
 pub use chunk::{chunk_count, chunk_offsets, chunk_pagemask, chunk_width};
 pub use ffi_wrap::{
-    check_blob_cstr, chunk_check_cstr, chunk_decode_array_into, chunk_encode_with_scan,
-    decode_keylist_cstr,
+    check_blob_cstr, chunk_check_cstr, chunk_decode_array_into, chunk_encode_with_scan, decode_keylist_cstr,
 };
 
 use crate::{SIFT_SB_PAGES, SIFT_SB_SHIFT};
@@ -90,13 +89,7 @@ pub struct EncodeOpts {
 
 impl Default for EncodeOpts {
     fn default() -> Self {
-        Self {
-            kind: None,
-            ctype: ContainerType::Auto,
-            bias: 1.0,
-            store_tf: false,
-            poff64: false,
-        }
+        Self { kind: None, ctype: ContainerType::Auto, bias: 1.0, store_tf: false, poff64: false }
     }
 }
 
@@ -127,19 +120,12 @@ pub(crate) const fn group_width_ok(w: usize) -> bool {
 #[inline]
 pub(crate) const fn packed_w_of(ctype: u8) -> usize {
     let idx = (ctype & 0x1F) as usize;
-    if idx < PACKED_W.len() {
-        PACKED_W[idx] as usize
-    } else {
-        0
-    }
+    if idx < PACKED_W.len() { PACKED_W[idx] as usize } else { 0 }
 }
 
 #[inline]
 pub(crate) fn packed_type(w: usize) -> u8 {
-    let idx = PACKED_W
-        .iter()
-        .position(|&pw| usize::from(pw) == w)
-        .unwrap_or(0);
+    let idx = PACKED_W.iter().position(|&pw| usize::from(pw) == w).unwrap_or(0);
     PACKED_TYPE | (idx as u8)
 }
 
@@ -150,11 +136,7 @@ pub(crate) const fn packed_bytes(n: u32, ob: u32) -> usize {
 
 #[inline]
 pub const fn ef_l(u: u64, cnt: u32) -> u32 {
-    if u > cnt as u64 {
-        nbits64(u / (cnt as u64)) - 1
-    } else {
-        0
-    }
+    if u > cnt as u64 { nbits64(u / (cnt as u64)) - 1 } else { 0 }
 }
 
 #[inline]
@@ -170,11 +152,7 @@ pub const fn ef_highs(u: u64, cnt: u32, l: u32) -> usize {
 #[inline]
 pub const fn grouped_table_bytes(ng: u32, poff64: bool) -> usize {
     let g = ng as usize;
-    if poff64 {
-        24 + 16 * g
-    } else {
-        12 + 4 * (3 * g + 2)
-    }
+    if poff64 { 24 + 16 * g } else { 12 + 4 * (3 * g + 2) }
 }
 
 #[inline]
@@ -231,12 +209,7 @@ pub(crate) fn decode_array_entry(entries: &[u8], k: usize, w: usize) -> (u32, u3
         let e = u32::from(u16::from_le_bytes([entries[2 * k], entries[2 * k + 1]]));
         (e >> 8, e & 0xFF)
     } else {
-        let e = u32::from_le_bytes([
-            entries[4 * k],
-            entries[4 * k + 1],
-            entries[4 * k + 2],
-            entries[4 * k + 3],
-        ]);
+        let e = u32::from_le_bytes([entries[4 * k], entries[4 * k + 1], entries[4 * k + 2], entries[4 * k + 3]]);
         (e >> 16, e & 0xFFFF)
     }
 }
@@ -254,22 +227,9 @@ impl GroupedTableLayout {
     pub(crate) const fn new(ng: u32, p64: bool) -> Self {
         let key_off = 12usize;
         let n = ng as usize;
-        let base_off = if p64 {
-            key_off + 4 * n
-        } else {
-            key_off + 4 * n + 4 * (n + 1)
-        };
-        let poff_off = if p64 {
-            base_off + 4 * (n + 1)
-        } else {
-            key_off + 4 * n
-        };
-        Self {
-            key_off,
-            base_off,
-            poff_off,
-            p64,
-        }
+        let base_off = if p64 { key_off + 4 * n } else { key_off + 4 * n + 4 * (n + 1) };
+        let poff_off = if p64 { base_off + 4 * (n + 1) } else { key_off + 4 * n };
+        Self { key_off, base_off, poff_off, p64 }
     }
 
     #[inline]
@@ -316,12 +276,7 @@ pub(crate) fn stn(p: &mut [u8], w: usize, x: u64) {
 }
 
 #[inline]
-fn gallop_ge<T: Ord>(
-    slice: &[T],
-    start: usize,
-    target: T,
-    below: impl FnOnce(&[T], T) -> usize,
-) -> usize {
+fn gallop_ge<T: Ord>(slice: &[T], start: usize, target: T, below: impl FnOnce(&[T], T) -> usize) -> usize {
     let mut step = 1usize;
     let mut lo = start;
     let mut hi = start;
@@ -349,25 +304,13 @@ fn gallop_ge<T: Ord>(
 }
 
 #[inline]
-pub fn gallop_tid(
-    tids: &[SiftTid],
-    start: usize,
-    gid: u32,
-    below: impl FnOnce(&[u64], u64) -> usize,
-) -> usize {
-    gallop_ge(
-        tids,
-        start,
-        u64::from(gid) << (16 + SIFT_GROUP_SHIFT),
-        below,
-    )
+pub fn gallop_tid(tids: &[SiftTid], start: usize, gid: u32, below: impl FnOnce(&[u64], u64) -> usize) -> usize {
+    gallop_ge(tids, start, u64::from(gid) << (16 + SIFT_GROUP_SHIFT), below)
 }
 
 pub fn gallop32(keys: &[u32], start: usize, target: u64) -> usize {
     let Ok(t) = u32::try_from(target) else {
         return keys.len();
     };
-    gallop_ge(keys, start, t, |values, limit| {
-        values.iter().filter(|&&x| x < limit).count()
-    })
+    gallop_ge(keys, start, t, |values, limit| values.iter().filter(|&&x| x < limit).count())
 }

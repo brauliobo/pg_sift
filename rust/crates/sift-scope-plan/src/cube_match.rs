@@ -4,15 +4,14 @@
 //! (`src/agg/scope/{dim_compose,bin_band,list_cube,map_each,periods,lookup}.c`).
 
 use sift_plan_ir::{
-    BuiltinFunc, CmpOp, ConstVal, ExprId, ExprKind, QueryIr, RefusalSlug, RteKind,
-    SCOPE_LAYOUT_DIMS, SCOPE_LAYOUT_ROLLUPS, ScopeLayout, ScopeLayoutDimKind, extract_time_bounds,
-    strip_relabel,
+    BuiltinFunc, CmpOp, ConstVal, ExprId, ExprKind, QueryIr, RefusalSlug, RteKind, SCOPE_LAYOUT_DIMS,
+    SCOPE_LAYOUT_ROLLUPS, ScopeLayout, ScopeLayoutDimKind, extract_time_bounds, strip_relabel,
 };
 
 use crate::matcher::ScopeMatch;
 use crate::spec::{
-    SCOPE_MAX_BIN_BANDS, SCOPE_TOPK_MAX, ScopeBinBand, ScopeDimFilter, ScopeDimFilterOp,
-    ScopeLookupSpec, ScopePeriodSlice, ScopeSpec,
+    SCOPE_MAX_BIN_BANDS, SCOPE_TOPK_MAX, ScopeBinBand, ScopeDimFilter, ScopeDimFilterOp, ScopeLookupSpec,
+    ScopePeriodSlice, ScopeSpec,
 };
 
 /// Result of compiling a matched scope query against its [`ScopeLayout`].
@@ -27,16 +26,9 @@ pub(crate) enum CubeMatchResult {
 }
 
 /// Attempts to compile `ir` into a summary cube or Top-K ring [`ScopeSpec`].
-pub(crate) fn match_scope_cube(
-    ir: &QueryIr,
-    m: &ScopeMatch,
-    layout: &ScopeLayout,
-) -> CubeMatchResult {
+pub(crate) fn match_scope_cube(ir: &QueryIr, m: &ScopeMatch, layout: &ScopeLayout) -> CubeMatchResult {
     let Some(fact) = ir.rel(m.fact_rel) else {
-        return CubeMatchResult::NotCube {
-            slug: RefusalSlug::Scope,
-            detail: "missing fact relation".to_owned(),
-        };
+        return CubeMatchResult::NotCube { slug: RefusalSlug::Scope, detail: "missing fact relation".to_owned() };
     };
 
     // 1. Check ScopeTopK ring path: no aggregates/GROUP BY, ORDER BY ring_col DESC LIMIT <= 1000.
@@ -46,8 +38,7 @@ pub(crate) fn match_scope_cube(
         }
         return CubeMatchResult::NotCube {
             slug: RefusalSlug::TopnShape,
-            detail: "query is neither an aggregate nor a matching scope Top-K ring query"
-                .to_owned(),
+            detail: "query is neither an aggregate nor a matching scope Top-K ring query".to_owned(),
         };
     }
 
@@ -84,8 +75,7 @@ pub(crate) fn match_scope_cube(
     for rel in &ir.rels {
         if rel.rte_kind == RteKind::Function
             && let Some(feid) = rel.func_expr
-            && let Some(ExprKind::Func { builtin, .. }) =
-                ir.expr(strip_relabel(&ir.exprs, feid)).map(|e| &e.kind)
+            && let Some(ExprKind::Func { builtin, .. }) = ir.expr(strip_relabel(&ir.exprs, feid)).map(|e| &e.kind)
         {
             match builtin {
                 BuiltinFunc::JsonbEach | BuiltinFunc::JsonbEachText => {
@@ -106,12 +96,7 @@ pub(crate) fn match_scope_cube(
                     spec.map_slots = complete_slots;
                 }
                 BuiltinFunc::JsonbToRecordset => {
-                    if let Some((lc_idx, lc)) = layout
-                        .list_cubes
-                        .iter()
-                        .enumerate()
-                        .find(|(_, lc)| lc.complete)
-                    {
+                    if let Some((lc_idx, lc)) = layout.list_cubes.iter().enumerate().find(|(_, lc)| lc.complete) {
                         spec.list_cube_idx = Some(lc_idx as u8);
                         spec.lc_group_strs = (0..lc.nstr).collect();
                     } else {
@@ -137,19 +122,10 @@ pub(crate) fn match_scope_cube(
             continue;
         };
         match &expr.kind {
-            ExprKind::Var {
-                rti,
-                attno,
-                levelsup: 0,
-                ..
-            } => {
+            ExprKind::Var { rti, attno, levelsup: 0, .. } => {
                 if *rti == fact.rti && i32::from(*attno) == layout.member_col {
                     spec.by_member = true;
-                } else if m
-                    .pairs_rel
-                    .and_then(|id| ir.rel(id))
-                    .is_some_and(|p| p.rti == *rti)
-                {
+                } else if m.pairs_rel.and_then(|id| ir.rel(id)).is_some_and(|p| p.rti == *rti) {
                     spec.by_key = true;
                 } else if *rti == fact.rti {
                     if let Some(dim_idx) = find_layout_dim(layout, i32::from(*attno)) {
@@ -159,19 +135,12 @@ pub(crate) fn match_scope_cube(
                     } else {
                         return CubeMatchResult::NotCube {
                             slug: RefusalSlug::DerivedShape,
-                            detail: format!(
-                                "GROUP BY column attno={} is not a summary dimension",
-                                attno
-                            ),
+                            detail: format!("GROUP BY column attno={} is not a summary dimension", attno),
                         };
                     }
                 }
             }
-            ExprKind::Func {
-                builtin: BuiltinFunc::DateTrunc,
-                args,
-                ..
-            } if args.len() >= 2 => {
+            ExprKind::Func { builtin: BuiltinFunc::DateTrunc, args, .. } if args.len() >= 2 => {
                 let is_month = matches!(
                     ir.expr(strip_relabel(&ir.exprs, args[0])).map(|e| &e.kind),
                     Some(ExprKind::Const(ConstVal::Text(s))) if s.eq_ignore_ascii_case("month")
@@ -181,8 +150,7 @@ pub(crate) fn match_scope_cube(
                 } else {
                     return CubeMatchResult::NotCube {
                         slug: RefusalSlug::NoMatchingCube,
-                        detail: "requested date_trunc grain is not stored in scope cubes"
-                            .to_owned(),
+                        detail: "requested date_trunc grain is not stored in scope cubes".to_owned(),
                     };
                 }
             }
@@ -193,8 +161,7 @@ pub(crate) fn match_scope_cube(
                 } else {
                     return CubeMatchResult::NotCube {
                         slug: RefusalSlug::DerivedShape,
-                        detail: "GROUP BY CASE expression does not match stored bin_n[5] bands"
-                            .to_owned(),
+                        detail: "GROUP BY CASE expression does not match stored bin_n[5] bands".to_owned(),
                     };
                 }
             }
@@ -243,9 +210,7 @@ pub(crate) fn match_scope_cube(
 
     // 7. Validate aggregates against stored measures.
     for t in &ir.targets {
-        if let Some(ExprKind::AggRef { kind, args, .. }) =
-            ir.expr(strip_relabel(&ir.exprs, t.expr)).map(|e| &e.kind)
-        {
+        if let Some(ExprKind::AggRef { kind, args, .. }) = ir.expr(strip_relabel(&ir.exprs, t.expr)).map(|e| &e.kind) {
             let Some(k) = kind else {
                 return CubeMatchResult::NotCube {
                     slug: RefusalSlug::Aggregate,
@@ -262,8 +227,7 @@ pub(crate) fn match_scope_cube(
                 && !spec.map_each
                 && spec.list_cube_idx.is_none()
                 && let Some(&arg0) = args.first()
-                && let Some(ExprKind::Var { rti, attno, .. }) =
-                    ir.expr(strip_relabel(&ir.exprs, arg0)).map(|e| &e.kind)
+                && let Some(ExprKind::Var { rti, attno, .. }) = ir.expr(strip_relabel(&ir.exprs, arg0)).map(|e| &e.kind)
                 && *rti == fact.rti
                 && !layout.meas.iter().any(|ms| ms.col == i32::from(*attno))
             {
@@ -281,12 +245,7 @@ pub(crate) fn match_scope_cube(
     CubeMatchResult::Cube(spec)
 }
 
-fn try_match_topk(
-    ir: &QueryIr,
-    m: &ScopeMatch,
-    fact_rti: u32,
-    layout: &ScopeLayout,
-) -> Option<ScopeSpec> {
+fn try_match_topk(ir: &QueryIr, m: &ScopeMatch, fact_rti: u32, layout: &ScopeLayout) -> Option<ScopeSpec> {
     let limit = ir.const_limit()?;
     if limit <= 0 || limit > i64::from(SCOPE_TOPK_MAX) || layout.topk <= 0 {
         return None;
@@ -300,8 +259,7 @@ fn try_match_topk(
         return None;
     }
     let sort_expr = lead_sort.expr?;
-    let ExprKind::Var { rti, attno, .. } = ir.expr(strip_relabel(&ir.exprs, sort_expr))?.kind
-    else {
+    let ExprKind::Var { rti, attno, .. } = ir.expr(strip_relabel(&ir.exprs, sort_expr))?.kind else {
         return None;
     };
     if rti != fact_rti || !layout.has_ring_col(i32::from(attno)) {
@@ -326,24 +284,17 @@ fn try_match_topk(
 }
 
 fn find_layout_dim(layout: &ScopeLayout, col: i32) -> Option<u8> {
-    layout
-        .dims
-        .iter()
-        .take(SCOPE_LAYOUT_DIMS)
-        .position(|d| d.col == col && d.path == 0)
-        .map(|i| i as u8)
+    layout.dims.iter().take(SCOPE_LAYOUT_DIMS).position(|d| d.col == col && d.path == 0).map(|i| i as u8)
 }
 
 fn extract_dim_filters(ir: &QueryIr, fact_rti: u32, layout: &ScopeLayout) -> Vec<ScopeDimFilter> {
     let mut out = Vec::new();
     for q in &ir.quals {
         if let Some((lhs, rhs)) = crate::matcher::qual_eq_pair(ir, q.expr) {
-            if let Some(ExprKind::Var { rti, attno, .. }) =
-                ir.expr(strip_relabel(&ir.exprs, lhs)).map(|x| &x.kind)
+            if let Some(ExprKind::Var { rti, attno, .. }) = ir.expr(strip_relabel(&ir.exprs, lhs)).map(|x| &x.kind)
                 && *rti == fact_rti
                 && let Some(dim) = find_layout_dim(layout, i32::from(*attno))
-                && let Some(ExprKind::Const(c)) =
-                    ir.expr(strip_relabel(&ir.exprs, rhs)).map(|x| &x.kind)
+                && let Some(ExprKind::Const(c)) = ir.expr(strip_relabel(&ir.exprs, rhs)).map(|x| &x.kind)
             {
                 match c {
                     ConstVal::Int64(v) => out.push(ScopeDimFilter {
@@ -369,19 +320,14 @@ fn extract_dim_filters(ir: &QueryIr, fact_rti: u32, layout: &ScopeLayout) -> Vec
             continue;
         };
         if let ExprKind::NullTest { is_null, arg, .. } = &e.kind
-            && let Some(ExprKind::Var { rti, attno, .. }) =
-                ir.expr(strip_relabel(&ir.exprs, *arg)).map(|x| &x.kind)
+            && let Some(ExprKind::Var { rti, attno, .. }) = ir.expr(strip_relabel(&ir.exprs, *arg)).map(|x| &x.kind)
             && *rti == fact_rti
             && let Some(dim) = find_layout_dim(layout, i32::from(*attno))
             && layout.dims[dim as usize].kind == ScopeLayoutDimKind::Int
         {
             out.push(ScopeDimFilter {
                 dim,
-                op: if *is_null {
-                    ScopeDimFilterOp::IsNull
-                } else {
-                    ScopeDimFilterOp::IsNotNull
-                },
+                op: if *is_null { ScopeDimFilterOp::IsNull } else { ScopeDimFilterOp::IsNotNull },
                 negated: false,
                 ival: 0,
                 sval: None,
@@ -440,11 +386,7 @@ fn extract_period_slices(ir: &QueryIr) -> Vec<ScopePeriodSlice> {
                     Some(ExprKind::Const(ConstVal::Text(s))) => s.to_string(),
                     _ => format!("p{}", slices.len()),
                 };
-                slices.push(ScopePeriodSlice {
-                    lo: rc.lo,
-                    hi: rc.hi,
-                    label,
-                });
+                slices.push(ScopePeriodSlice { lo: rc.lo, hi: rc.hi, label });
             }
         }
     }
@@ -463,22 +405,15 @@ fn extract_deferred_lookups(ir: &QueryIr, fact_rti: u32, m: &ScopeMatch) -> Vec<
             continue;
         }
         for q in &ir.quals {
-            if let Some(ExprKind::Op {
-                cmp: Some(CmpOp::Eq),
-                args,
-                ..
-            }) = ir.expr(strip_relabel(&ir.exprs, q.expr)).map(|e| &e.kind)
+            if let Some(ExprKind::Op { cmp: Some(CmpOp::Eq), args, .. }) =
+                ir.expr(strip_relabel(&ir.exprs, q.expr)).map(|e| &e.kind)
                 && args.len() == 2
             {
                 let v0 = ir.expr(strip_relabel(&ir.exprs, args[0]));
                 let v1 = ir.expr(strip_relabel(&ir.exprs, args[1]));
                 if let (
-                    Some(ExprKind::Var {
-                        rti: r0, attno: a0, ..
-                    }),
-                    Some(ExprKind::Var {
-                        rti: r1, attno: a1, ..
-                    }),
+                    Some(ExprKind::Var { rti: r0, attno: a0, .. }),
+                    Some(ExprKind::Var { rti: r1, attno: a1, .. }),
                 ) = (v0.map(|e| &e.kind), v1.map(|e| &e.kind))
                 {
                     let pair = if *r0 == fact_rti && *r1 == rel.rti {
@@ -491,10 +426,10 @@ fn extract_deferred_lookups(ir: &QueryIr, fact_rti: u32, m: &ScopeMatch) -> Vec<
                     if let Some((fact_fk_att, dim_pk_att)) = pair
                         && rel.has_unique_key(&[dim_pk_att])
                     {
-                        let is_left = ir.joins.iter().any(|j| {
-                            j.join_type == sift_plan_ir::JoinType::Left
-                                && j.min_righthand.contains(rel.rti)
-                        });
+                        let is_left = ir
+                            .joins
+                            .iter()
+                            .any(|j| j.join_type == sift_plan_ir::JoinType::Left && j.min_righthand.contains(rel.rti));
                         lookups.push(ScopeLookupSpec {
                             dim_rel: sift_plan_ir::RelId(idx as u32),
                             dim_pk_att,

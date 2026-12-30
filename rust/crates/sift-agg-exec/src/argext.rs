@@ -8,11 +8,7 @@ pub const SIFT_ARG_MIN: i32 = 1;
 #[inline]
 #[must_use]
 pub const fn argext_is_better(dir: i32, cmp_res: i32) -> bool {
-    if dir == SIFT_ARG_MAX {
-        cmp_res > 0
-    } else {
-        cmp_res < 0
-    }
+    if dir == SIFT_ARG_MAX { cmp_res > 0 } else { cmp_res < 0 }
 }
 
 /// Classifies an `Aggref` function name in schema `sift` into `SIFT_ARG_MAX`,

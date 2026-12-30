@@ -132,10 +132,7 @@ impl CdRemapCache {
         writer_check: impl FnMut(u32) -> bool,
     ) -> Option<&CdRemapEntry> {
         let s = self.entries.get_mut(&key)?;
-        if s.manifest_gen != manifest_gen
-            || s.cd_appends != cd_appends
-            || !s.writers.holds(writer_check)
-        {
+        if s.manifest_gen != manifest_gen || s.cd_appends != cd_appends || !s.writers.holds(writer_check) {
             return None;
         }
         s.tick = new_tick;
@@ -190,11 +187,7 @@ impl CdRemapCache {
             }
             return Vec::new();
         }
-        self.entries
-            .remove_where(|s| s.own)
-            .into_iter()
-            .filter_map(|e| (e.cx_addr != 0).then_some(e.cx_addr))
-            .collect()
+        self.entries.remove_where(|s| s.own).into_iter().filter_map(|e| (e.cx_addr != 0).then_some(e.cx_addr)).collect()
     }
 
     /// Invalidates all entries whose `relhash` matches `hits(relhash, hashvalue)`, returning

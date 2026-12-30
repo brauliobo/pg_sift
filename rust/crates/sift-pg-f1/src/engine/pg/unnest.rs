@@ -8,17 +8,13 @@ use crate::amscan::pg::status_from_res;
 use crate::engine::preagg_orch::AggAccC;
 use crate::engine::unnest_driver::{sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer};
 pub(crate) use crate::engine::{
-    ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, ELEM_PATH, ELEM_UNNEST, INNER_VARNO,
-    JSON_LEAF_ATTR_BASE, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT_STAR,
-    SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET, SAGG_SRC_ATTR, SIFT_AGG_SCALE_DATUM, SIFT_AGG_XFLAG_VATT,
-    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT, SVD_PG_EXPR, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_NUM64,
-    SVEC_STRVIEW, UNNEST_EXISTS, UNNEST_GROUPS, UNNEST_JOIN, sift_agg_col_input_attno,
-    sift_agg_col_is_flag, sift_agg_unnest_cardinality_input, sift_agg_vatt_col,
-    sift_agg_vatt_is_json,
+    ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, ELEM_PATH, ELEM_UNNEST, INNER_VARNO, JSON_LEAF_ATTR_BASE, SAGG_C_DATUM,
+    SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT_STAR, SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET, SAGG_SRC_ATTR,
+    SIFT_AGG_SCALE_DATUM, SIFT_AGG_XFLAG_VATT, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT, SVD_PG_EXPR, SVEC_DATUM, SVEC_F64,
+    SVEC_I64, SVEC_NUM64, SVEC_STRVIEW, UNNEST_EXISTS, UNNEST_GROUPS, UNNEST_JOIN, sift_agg_col_input_attno,
+    sift_agg_col_is_flag, sift_agg_unnest_cardinality_input, sift_agg_vatt_col, sift_agg_vatt_is_json,
 };
-use crate::execution_kernels::agg_abi::{
-    CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,
-};
+use crate::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem};
 pub(crate) use crate::execution_kernels::agg_abi::{
     SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
 };
@@ -245,13 +241,8 @@ pub(crate) fn un_heap_att(u: &mut UnRun, att: i16) {
         u.heap_atts.push(att);
     }
 }
-pub(crate) unsafe fn un_heap_expr(
-    u: &mut UnRun,
-    e: *mut sift_abi::handles::Expr,
-) -> Result<*mut c_void, SiftError> {
-    let res_es = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate).try_run()?
-    };
+pub(crate) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut sift_abi::handles::Expr) -> Result<*mut c_void, SiftError> {
+    let res_es = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate).try_run()? };
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(res_es.p1.cast()) };
     let mut rpe = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: e, p1: u.estate);
     let st = unsafe { rpe.try_call() };
@@ -264,11 +255,7 @@ pub(crate) unsafe fn un_heap_expr(
     }
     Ok(rpe.p2)
 }
-pub(crate) fn un_col_index_impl(
-    u: &mut UnRun,
-    col: &CSiftAggCol,
-    month: bool,
-) -> Result<c_int, SiftError> {
+pub(crate) fn un_col_index_impl(u: &mut UnRun, col: &CSiftAggCol, month: bool) -> Result<c_int, SiftError> {
     let mut c = *col;
     if sift_agg_vatt_is_json(c.attno) {
         c = sift_agg_vatt_col(c.attno, c.attno, c.typid, c.scale);
@@ -305,40 +292,24 @@ pub(crate) fn un_col_index_impl(
     }
     if u.ncols as usize == SIFT_AGG_MAX_COLS {
         return pg_error(
-                ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-                &format!("the aggregate scan of an unnest reads at most {SIFT_AGG_MAX_COLS} columns of the table"),
-                None,
-                Some("Aggregate fewer columns of the table that is unnested."),
-            )
+            ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+            &format!("the aggregate scan of an unnest reads at most {SIFT_AGG_MAX_COLS} columns of the table"),
+            None,
+            Some("Aggregate fewer columns of the table that is unnested."),
+        )
         .map(|()| 0);
     }
     let idx = u.ncols as usize;
-    u.cols[idx] = UnCol {
-        attno,
-        typid: c.typid,
-        scale: c.scale,
-        cls,
-        month,
-        nan_refused: false,
-    };
+    u.cols[idx] = UnCol { attno, typid: c.typid, scale: c.scale, cls, month, nan_refused: false };
     u.ncols += 1;
     Ok(idx as i32)
 }
-pub(crate) fn un_add_col(
-    u: &mut UnRun,
-    col: &CSiftAggCol,
-    month: bool,
-    takes_nan: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn un_add_col(u: &mut UnRun, col: &CSiftAggCol, month: bool, takes_nan: bool) -> Result<(), SiftError> {
     let idx = un_col_index_impl(u, col, month)? as usize;
     u.cols[idx].nan_refused |= !takes_nan;
     Ok(())
 }
-pub(crate) unsafe extern "C" fn un_col_idx_tramp(
-    arg: *mut c_void,
-    col: *const CSiftAggCol,
-    month: bool,
-) -> c_int {
+pub(crate) unsafe extern "C" fn un_col_idx_tramp(arg: *mut c_void, col: *const CSiftAggCol, month: bool) -> c_int {
     let mut out = 0;
     unsafe {
         pg_global::result(|| {
@@ -348,10 +319,7 @@ pub(crate) unsafe extern "C" fn un_col_idx_tramp(
     }
     out
 }
-pub(crate) unsafe extern "C" fn un_test_col_tramp(
-    arg: *mut c_void,
-    col: *const CSiftAggCol,
-) -> c_int {
+pub(crate) unsafe extern "C" fn un_test_col_tramp(arg: *mut c_void, col: *const CSiftAggCol) -> c_int {
     let mut out = 0;
     unsafe {
         pg_global::result(|| {
@@ -364,22 +332,14 @@ pub(crate) unsafe extern "C" fn un_test_col_tramp(
     }
     out
 }
-pub(crate) unsafe extern "C" fn un_bq_col_tramp(
-    arg: *mut c_void,
-    c_p: *const SiftAggInColC,
-) -> *const SiftVecC {
+pub(crate) unsafe extern "C" fn un_bq_col_tramp(arg: *mut c_void, c_p: *const SiftAggInColC) -> *const SiftVecC {
     let mut out = ptr::null();
     unsafe {
         pg_global::result(|| {
             let u = &mut *arg.cast::<UnRun>();
             let c = &*c_p;
             let col = if sift_agg_vatt_is_json(c_int::from(c.attno)) {
-                crate::host::sift_agg_spec_vatt_col(
-                    u.spec,
-                    c_int::from(c.attno),
-                    c.typid,
-                    c_int::from(c.scale),
-                )
+                crate::host::sift_agg_spec_vatt_col(u.spec, c_int::from(c.attno), c.typid, c_int::from(c.scale))
             } else {
                 let mut x: CSiftAggCol = FromZeros::new_zeroed();
                 x.attno = c_int::from(c.attno);
@@ -389,11 +349,7 @@ pub(crate) unsafe extern "C" fn un_bq_col_tramp(
             };
             let nbq = u.nbq as usize;
             let is_card = sift_agg_unnest_cardinality_input(ptr::addr_of!((*u.x).elem), &*c_p);
-            u.bqcol[nbq] = if is_card {
-                -1
-            } else {
-                un_col_index_impl(u, &col, false)?
-            };
+            u.bqcol[nbq] = if is_card { -1 } else { un_col_index_impl(u, &col, false)? };
             u.nbq += 1;
             out = ptr::addr_of!(u.bqv[nbq]);
             Ok(())
@@ -418,7 +374,8 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     unsafe { sift_pg_base::zero::zero_slice(keep, SIFT_VEC_WORDS + 1) };
     if !u.eev.is_null() {
         let _re = unsafe {
-            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev, u32s_0: n, p3: keep, b1: true).try_run()?
+            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev, u32s_0: n, p3: keep, b1: true)
+                .try_run()?
         };
     } else {
         for i in 0..n as usize {
@@ -457,11 +414,7 @@ pub(crate) unsafe extern "C" fn un_cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_un_cube_offer(arg.cast(), rd, src.cast(), &*u, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_un_cube_offer(arg.cast(), rd, src.cast(), &*u, out)) }
 }
 pub(crate) unsafe extern "C" fn un_cnt_offer_tramp(
     arg: *mut c_void,
@@ -469,9 +422,5 @@ pub(crate) unsafe extern "C" fn un_cnt_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_un_cnt_offer(arg.cast(), rd, src.cast(), &*u, out)
-        })
-    }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_un_cnt_offer(arg.cast(), rd, src.cast(), &*u, out)) }
 }

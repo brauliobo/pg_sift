@@ -40,11 +40,7 @@ impl CItemPointerData {
 
     #[inline]
     pub const fn new(block: u32, offset: u16) -> Self {
-        Self {
-            bi_hi: (block >> 16) as u16,
-            bi_lo: block as u16,
-            ip_posid: offset,
-        }
+        Self { bi_hi: (block >> 16) as u16, bi_lo: block as u16, ip_posid: offset }
     }
 
     #[inline]
@@ -82,13 +78,7 @@ pub struct CStringInfoData {
 no_padding!(CStringInfoData, 24: *mut c_char, i32, i32, i32, u32);
 
 impl CStringInfoData {
-    pub const EMPTY: Self = Self {
-        data: core::ptr::null_mut(),
-        len: 0,
-        maxlen: 0,
-        cursor: 0,
-        pad: 0,
-    };
+    pub const EMPTY: Self = Self { data: core::ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
 }
 
 impl Default for CStringInfoData {
@@ -208,10 +198,7 @@ no_padding!(CSiftI128, 16: u64, i64);
 impl From<i128> for CSiftI128 {
     #[inline]
     fn from(v: i128) -> Self {
-        Self {
-            lo: v as u64,
-            hi: (v >> 64) as i64,
-        }
+        Self { lo: v as u64, hi: (v >> 64) as i64 }
     }
 }
 

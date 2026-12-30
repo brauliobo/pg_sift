@@ -23,58 +23,32 @@ pub struct CItemPtr {
 pub(crate) fn file_locator(rel: *mut HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
     unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            &mut loc,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     }
     loc
 }
 pub fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
     let loc = file_locator(rel);
-    RelFileLocator {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-    }
+    RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
 pub fn rel_id(rel: *mut HostRel) -> u32 {
     let mut rid = 0u32;
     unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            ptr::null_mut(),
-            &mut rid,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
+        sift_f2_pg_rel_info(rel, ptr::null_mut(), &mut rid, ptr::null_mut(), ptr::null_mut());
     }
     rid
 }
 pub(crate) fn rel_flags(rel: *mut HostRel) -> u8 {
     let mut flags = 0u8;
     unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut flags,
-        );
+        sift_f2_pg_rel_info(rel, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut flags);
     }
     flags
 }
 pub fn rel_is_index(rel: *mut HostRel) -> bool {
     (rel_flags(rel) & (1 << 4)) != 0
 }
-pub fn copy_bytes_in_cx(
-    cx: *mut sift_abi::HostMemCtx,
-    src: *const u8,
-    len: usize,
-) -> Result<*mut u8, SiftError> {
+pub fn copy_bytes_in_cx(cx: *mut sift_abi::HostMemCtx, src: *const u8, len: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let dst = unsafe { sift_host_alloc(cx, ptr::null_mut(), len.max(1), 8, false, &mut eb) };
     if dst.is_null() {
@@ -86,11 +60,7 @@ pub fn copy_bytes_in_cx(
     Ok(dst)
 }
 pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        a: 14,
-        ..Default::default()
-    };
+    let mut io = CSiftF2PgIo { p0: rel.cast(), a: 14, ..Default::default() };
     vm_op(&mut io)?;
     Ok(io.u2)
 }
@@ -111,44 +81,15 @@ pub fn tid_next_packed(
     store_p: *mut crate::types::CSiftF2Store,
 ) -> Result<(u64, CItemPtr), SiftError> {
     let mut nip = CItemPtr::default();
-    unsafe {
-        sift_rs_tbl_f2_tid_next(
-            rel,
-            rid,
-            sub,
-            is_temp,
-            vm_rmgr,
-            store_p,
-            ptr::from_mut(&mut nip).cast(),
-        )
-    }?;
+    unsafe { sift_rs_tbl_f2_tid_next(rel, rid, sub, is_temp, vm_rmgr, store_p, ptr::from_mut(&mut nip).cast()) }?;
     let pk = ((u64::from(nip.bi_hi) << 16 | u64::from(nip.bi_lo)) << 16) | u64::from(nip.ip_posid);
     Ok((pk, nip))
 }
 pub fn ser_insert_check(rel: *mut HostRel) -> Result<(), SiftError> {
-    unsafe {
-        crate::leaf::serializable_check(
-            rel,
-            ptr::null_mut(),
-            u64::from(INVALID_BLOCK_NUMBER) << 16,
-            4,
-        )
-    }
+    unsafe { crate::leaf::serializable_check(rel, ptr::null_mut(), u64::from(INVALID_BLOCK_NUMBER) << 16, 4) }
 }
-pub fn set_slot_tid_for_rel(
-    slot: *mut sift_abi::HostSlot,
-    rel: *mut HostRel,
-    tid: u64,
-) -> Result<(), SiftError> {
-    d_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: slot.cast(),
-            u0: tid,
-            a: rel_id(rel),
-            ..Default::default()
-        },
-    )
+pub fn set_slot_tid_for_rel(slot: *mut sift_abi::HostSlot, rel: *mut HostRel, tid: u64) -> Result<(), SiftError> {
+    d_op(2, &mut CSiftF2PgIo { p1: slot.cast(), u0: tid, a: rel_id(rel), ..Default::default() })
 }
 pub fn cd_visit_n(id: u32, n: u64) {
     for _ in 0..n {

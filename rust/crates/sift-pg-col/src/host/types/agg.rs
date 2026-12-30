@@ -130,13 +130,7 @@ pub struct SiftRsScopeRelView {
 }
 impl Default for SiftRsScopeRelView {
     fn default() -> Self {
-        Self {
-            schema: ptr::null(),
-            name: ptr::null(),
-            a: ptr::null(),
-            b: ptr::null(),
-            index_name: ptr::null(),
-        }
+        Self { schema: ptr::null(), name: ptr::null(), a: ptr::null(), b: ptr::null(), index_name: ptr::null() }
     }
 }
 /// Borrowed C-ABI view of one `SiftScopeSpec` (`src/col/pg.h`).

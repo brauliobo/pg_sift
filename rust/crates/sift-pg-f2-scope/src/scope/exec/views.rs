@@ -13,8 +13,7 @@ use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_pg_agg_plan::plan::abi::scope::{
-    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeListCubeFilter, CScopeLookupGroup,
-    CScopeLookupJoin,
+    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin,
 };
 
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, SiftScopeRowsC};
@@ -78,50 +77,31 @@ impl<'a> ExecScopeSpecView<'a> {
     #[inline]
     pub fn dim_filters(&self) -> &'a [CScopeDimFilter] {
         // SAFETY: `SpecView` contract guarantees `dim_filters` has `ndim_filters` valid entries.
-        unsafe {
-            sift_pg_base::guard::opt_slice(
-                self.raw.dim_filters,
-                self.raw.ndim_filters.max(0) as usize,
-            )
-        }
+        unsafe { sift_pg_base::guard::opt_slice(self.raw.dim_filters, self.raw.ndim_filters.max(0) as usize) }
     }
 
     #[inline]
     pub fn dim_groups(&self) -> &'a [CScopeDimGroup] {
         // SAFETY: `SpecView` contract guarantees `dim_groups` has `ngroup_dims` valid entries.
-        unsafe {
-            sift_pg_base::guard::opt_slice(
-                self.raw.dim_groups,
-                self.raw.ngroup_dims.max(0) as usize,
-            )
-        }
+        unsafe { sift_pg_base::guard::opt_slice(self.raw.dim_groups, self.raw.ngroup_dims.max(0) as usize) }
     }
 
     #[inline]
     pub fn dim_joins(&self) -> &'a [CScopeDimJoin] {
         // SAFETY: `SpecView` contract guarantees `dim_joins` has `ndim_joins` valid entries.
-        unsafe {
-            sift_pg_base::guard::opt_slice(self.raw.dim_joins, self.raw.ndim_joins.max(0) as usize)
-        }
+        unsafe { sift_pg_base::guard::opt_slice(self.raw.dim_joins, self.raw.ndim_joins.max(0) as usize) }
     }
 
     #[inline]
     pub fn lookup_joins(&self) -> &'a [CScopeLookupJoin] {
         // SAFETY: `SpecView` contract guarantees `lookups` has `nlookups` valid entries.
-        unsafe {
-            sift_pg_base::guard::opt_slice(self.raw.lookups, self.raw.nlookups.max(0) as usize)
-        }
+        unsafe { sift_pg_base::guard::opt_slice(self.raw.lookups, self.raw.nlookups.max(0) as usize) }
     }
 
     #[inline]
     pub fn lookup_groups(&self) -> &'a [CScopeLookupGroup] {
         // SAFETY: `SpecView` contract guarantees `lookup_groups` has `nlookup_groups` valid entries.
-        unsafe {
-            sift_pg_base::guard::opt_slice(
-                self.raw.lookup_groups,
-                self.raw.nlookup_groups.max(0) as usize,
-            )
-        }
+        unsafe { sift_pg_base::guard::opt_slice(self.raw.lookup_groups, self.raw.nlookup_groups.max(0) as usize) }
     }
 
     #[inline]
@@ -174,12 +154,7 @@ impl<'a> ExecScopeSpecView<'a> {
 
     pub fn lookup_join_spec(&self, k: usize) -> Option<LookupJoinSpec> {
         let lk = self.lookup_joins().get(k)?;
-        let mut out = LookupJoinSpec {
-            nkeys: lk.nkeys,
-            nout: lk.nout,
-            left: lk.left,
-            ..LookupJoinSpec::default()
-        };
+        let mut out = LookupJoinSpec { nkeys: lk.nkeys, nout: lk.nout, left: lk.left, ..LookupJoinSpec::default() };
         for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
             out.key_kind[j] = lk.keys[j].kind;
             out.key_dim[j] = lk.keys[j].dim;
@@ -211,9 +186,7 @@ impl<'a> ExecScopeSpecView<'a> {
         let dx = dx?;
         let m = sv.meta?;
         // SAFETY: `dx.filters` is allocated with `ndim_filters` entries when non-null.
-        let fe = unsafe {
-            sift_pg_base::guard::opt_slice(dx.filters, self.raw.ndim_filters.max(0) as usize).get(f)
-        }?;
+        let fe = unsafe { sift_pg_base::guard::opt_slice(dx.filters, self.raw.ndim_filters.max(0) as usize).get(f) }?;
         let (jkeys, jnkeys) = if flt.op == SDFLT_JOIN_KEYS && !dx.joins.is_null() && flt.ival >= 0 {
             // SAFETY: `flt.ival` is a validated join index into `dx.joins`.
             let jk = unsafe { &*dx.joins.add(flt.ival as usize) };
@@ -221,10 +194,7 @@ impl<'a> ExecScopeSpecView<'a> {
         } else {
             (ptr::null(), 0)
         };
-        let kind = m
-            .dim_desc
-            .get(flt.dim as usize)
-            .map_or(0, |d| u32::from(d.kind));
+        let kind = m.dim_desc.get(flt.dim as usize).map_or(0, |d| u32::from(d.kind));
         Some(ScopeDimFilterDesc {
             dim: flt.dim,
             op: flt.op,

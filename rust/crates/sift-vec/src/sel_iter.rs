@@ -22,20 +22,9 @@ pub fn copy_active_mask(mask: &[u64], n_raw: usize, out: &mut [u64]) -> usize {
 /// Iterator over active row indices in a selection batch.
 #[derive(Clone, Debug)]
 pub enum SelActiveIter<'a> {
-    Sel {
-        rows: &'a [u16],
-        idx: usize,
-    },
-    Range {
-        cur: usize,
-        end: usize,
-    },
-    Mask {
-        mask: &'a [u64],
-        n_raw: usize,
-        word_idx: usize,
-        word: u64,
-    },
+    Sel { rows: &'a [u16], idx: usize },
+    Range { cur: usize, end: usize },
+    Mask { mask: &'a [u64], n_raw: usize, word_idx: usize, word: u64 },
 }
 
 impl<'a> SelActiveIter<'a> {
@@ -51,10 +40,7 @@ impl<'a> SelActiveIter<'a> {
         let n_raw = n_raw.min(VEC_LEN);
         let n_active = n_active.min(VEC_LEN);
         if has_sel {
-            Self::Sel {
-                rows: &sel[..n_active],
-                idx: 0,
-            }
+            Self::Sel { rows: &sel[..n_active], idx: 0 }
         } else if all_active {
             Self::Range { cur: 0, end: n_raw }
         } else {
@@ -71,12 +57,7 @@ impl<'a> SelActiveIter<'a> {
             } else {
                 0
             };
-            Self::Mask {
-                mask: &mask[..words],
-                n_raw,
-                word_idx: 0,
-                word: first,
-            }
+            Self::Mask { mask: &mask[..words], n_raw, word_idx: 0, word: first }
         }
     }
 }
@@ -100,12 +81,7 @@ impl Iterator for SelActiveIter<'_> {
                 *cur += 1;
                 Some(r)
             }
-            Self::Mask {
-                mask,
-                n_raw,
-                word_idx,
-                word,
-            } => loop {
+            Self::Mask { mask, n_raw, word_idx, word } => loop {
                 if *word != 0 {
                     let bit = word.trailing_zeros() as usize;
                     *word &= *word - 1;

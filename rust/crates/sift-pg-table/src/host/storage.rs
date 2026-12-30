@@ -1,13 +1,10 @@
 use crate::types::{
-    CColDef, CColPred, CCompactCut, CDefaultVal, CF2KeySet, CF2TimeWin, CGranuleView, CPartDesc,
-    CSchemaDefaults, CSecDirEntry, CSiftColDeltaGranMap, CSiftColDeltaStage, CSiftF2Loc,
-    CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftPartTailView, CSiftStoreScanOpts,
-    CSiftTtlPolicy, CVariantExcSummary,
+    CColDef, CColPred, CCompactCut, CDefaultVal, CF2KeySet, CF2TimeWin, CGranuleView, CPartDesc, CSchemaDefaults,
+    CSecDirEntry, CSiftColDeltaGranMap, CSiftColDeltaStage, CSiftF2Loc, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store,
+    CSiftPartTailView, CSiftStoreScanOpts, CSiftTtlPolicy, CVariantExcSummary,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{
-    SiftF2Rel, SiftF2Store, SiftKeyPlan, SiftParPartRef, SiftStoreScan, SiftTierPrefetch,
-};
+use sift_abi::handles::{SiftF2Rel, SiftF2Store, SiftKeyPlan, SiftParPartRef, SiftStoreScan, SiftTierPrefetch};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 host_table! {
 storage StorageHost;

@@ -7,32 +7,27 @@ use sift_abi::handles::*;
 use sift_pg_base::pg::frame::global as pg_global;
 mod check;
 use super::super::contrib_cd::{
-    SiftGranuleStateC, SiftPreaggCdDigestC, sift_rs_preagg_cd_build_entries,
-    sift_rs_preagg_cd_folded_gran_matches, sift_rs_preagg_cd_folded_header_check,
-    sift_rs_preagg_cd_upgrade_legacy, sift_rs_preagg_same_dictionary,
+    SiftGranuleStateC, SiftPreaggCdDigestC, sift_rs_preagg_cd_build_entries, sift_rs_preagg_cd_folded_gran_matches,
+    sift_rs_preagg_cd_folded_header_check, sift_rs_preagg_cd_upgrade_legacy, sift_rs_preagg_same_dictionary,
     sift_rs_preagg_sorted_u16_subset,
 };
 use super::super::derived_ledger_api::{
-    record_granule_span, record_is_slice, record_slice_offset, sift_derived_lower,
-    sift_derived_next_record,
+    record_granule_span, record_is_slice, record_slice_offset, sift_derived_lower, sift_derived_next_record,
 };
 use super::super::distinct::SiftDictEnc;
 use super::super::merge::{SiftCompactLineageSrcC, SiftPreaggMergeDictsC};
 use super::delta_merge::{sift_preagg_merge_parts, sift_preagg_section_open};
 use super::{CPreaggMergePart, CPreaggSectionOpener};
 use crate::c::sift_host_free;
-use crate::f2::consts::{
-    SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_GSTATE_HAS_DELTA,
-};
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_GSTATE_HAS_DELTA};
 use crate::f2::preagg::common::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DERIVED_PART_ID, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
+    SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
 };
 use crate::f2::preagg::derived_run::sift_host_derived_dv_gran_ndead;
 use crate::host::{
-    host_alloc_bytes, sift_col_delta_gran_map, sift_dv_cov_check_stream, sift_dv_granule,
-    sift_dvd_check_stream, sift_granule_state_find, sift_granule_state_project_digest,
-    sift_part_section,
+    host_alloc_bytes, sift_col_delta_gran_map, sift_dv_cov_check_stream, sift_dv_granule, sift_dvd_check_stream,
+    sift_granule_state_find, sift_granule_state_project_digest, sift_part_section,
 };
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
 use crate::shared::CSecInput;
@@ -44,28 +39,20 @@ use sift_abi::ffi::CSiftGranuleDesc;
 const SIFT_GSTATE_HDR_APPLIED: u16 = 1u16 << 1;
 use crate::f2::preagg::api::build_read::sift_part_dict_load;
 use crate::f2::preagg::common::{
-    MemoryContextDelete, SIFT_DICT_KIND_STR, SIFT_PREAGG_PART, bms_is_member,
-    sift_col_delta_part_map_free,
+    MemoryContextDelete, SIFT_DICT_KIND_STR, SIFT_PREAGG_PART, bms_is_member, sift_col_delta_part_map_free,
 };
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 #[inline]
 pub(crate) fn cd_equal(a: SiftPreaggCdDigestC, b: SiftPreaggCdDigestC) -> bool {
     a.h0 == b.h0 && a.h1 == b.h1
 }
-pub(crate) unsafe fn sift_preagg_cd_begin(
-    cd_map: *const c_void,
-    ng: u32,
-) -> *mut SiftPreaggCdDigestC {
+pub(crate) unsafe fn sift_preagg_cd_begin(cd_map: *const c_void, ng: u32) -> *mut SiftPreaggCdDigestC {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_BEGIN);
     if cd_map.is_null() {
         return ptr::null_mut();
     }
     unsafe {
-        host_alloc_bytes(
-            (ng.max(1) as usize) * size_of::<SiftPreaggCdDigestC>(),
-            true,
-        )
-        .cast::<SiftPreaggCdDigestC>()
+        host_alloc_bytes((ng.max(1) as usize) * size_of::<SiftPreaggCdDigestC>(), true).cast::<SiftPreaggCdDigestC>()
     }
 }
 pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
@@ -91,19 +78,13 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
             return gs.cast();
         }
         let mut len = 0u64;
-        let legacy = sift_part_read_section(
-            index,
-            part,
-            sift_f2_wire::tags::SiftSectionTag::SecPreaggCdStamps as u16,
-            &mut len,
-        );
+        let legacy =
+            sift_part_read_section(index, part, sift_f2_wire::tags::SiftSectionTag::SecPreaggCdStamps as u16, &mut len);
         if legacy.is_null() {
             return ptr::null_mut();
         }
         let (mut upgraded, mut ok) = (ptr::null_mut(), false);
-        pg_global::result(|| {
-            sift_rs_preagg_cd_upgrade_legacy(legacy.cast(), len, &mut upgraded, &mut ok)
-        });
+        pg_global::result(|| sift_rs_preagg_cd_upgrade_legacy(legacy.cast(), len, &mut upgraded, &mut ok));
         sift_host_free(legacy);
         if !ok {
             sift_host_derived_seg_corrupt(
@@ -123,11 +104,7 @@ pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCd
             return SiftPreaggCdDigestC::default();
         }
         let st = &*st;
-        SiftPreaggCdDigestC {
-            delta_cut: st.delta_cut,
-            h0: st.hash_lo,
-            h1: st.hash_hi,
-        }
+        SiftPreaggCdDigestC { delta_cut: st.delta_cut, h0: st.hash_lo, h1: st.hash_hi }
     }
 }
 pub(crate) unsafe fn sift_preagg_cd_serialize(
@@ -160,18 +137,11 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
         let entries = host_alloc_array::<SiftGranuleStateC>(ng as usize, false);
         let mut count = 0u32;
         pg_global::result(|| {
-            sift_rs_preagg_cd_build_entries(
-                digests, dv_ndead, dv_gen, dv_settled, ng, entries, &mut count, has_delta,
-            )
+            sift_rs_preagg_cd_build_entries(digests, dv_ndead, dv_gen, dv_settled, ng, entries, &mut count, has_delta)
         });
         sift_pg_base::guard::free_opt(dv_ndead);
         let sec = if count > 0 {
-            crate::host::sift_granule_state_serialize(
-                entries.cast(),
-                count,
-                SIFT_GSTATE_HDR_APPLIED,
-                len,
-            )
+            crate::host::sift_granule_state_serialize(entries.cast(), count, SIFT_GSTATE_HDR_APPLIED, len)
         } else {
             ptr::null_mut()
         };
@@ -200,8 +170,7 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
         while sift_derived_next_record(previous, s_ref.src_gen, &mut pos, &mut item) {
             let rlen = record_granule_span(&item);
             let phys = record_slice_offset(&item);
-            let bad =
-                SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_GRANULE_PAYLOAD;
+            let bad = SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_GRANULE_PAYLOAD;
             if item.link.derived_gen == 0
                 || rlen == 0
                 || item.granule != covered
@@ -216,16 +185,10 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
                 seen_target = true;
             }
             let part = sift_part_open_desc(index, &item.part, SIFT_DERIVED_PART_ID);
-            if !sift_part_section(part, sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16)
-                .is_null()
-            {
+            if !sift_part_section(part, sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16).is_null() {
                 let mut len = 0u64;
-                let hdr = sift_part_read_section(
-                    index,
-                    part,
-                    sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16,
-                    &mut len,
-                );
+                let hdr =
+                    sift_part_read_section(index, part, sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16, &mut len);
                 let (mut slice_ndead, mut ok) = (0u64, false);
                 if !hdr.is_null() {
                     let h = &*hdr.cast::<super::abi::CDvHeaderData>();
@@ -243,24 +206,12 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
                             ok = true;
                         } else {
                             let (mut base_len, mut ent_off) = (0u32, 0u32);
-                            if sift_dvd_check_stream(
-                                hdr.cast(),
-                                len as u32,
-                                s_ref.src_gen,
-                                h.dv_gen,
-                                &mut base_len,
-                            )
-                            .is_null()
-                                && sift_dv_cov_check_stream(hdr.cast(), base_len, &mut ent_off)
-                                    .is_null()
+                            if sift_dvd_check_stream(hdr.cast(), len as u32, s_ref.src_gen, h.dv_gen, &mut base_len)
+                                .is_null()
+                                && sift_dv_cov_check_stream(hdr.cast(), base_len, &mut ent_off).is_null()
                             {
-                                let ents = hdr
-                                    .byte_add(ent_off as usize)
-                                    .cast::<super::abi::CDvGranuleEntry>();
-                                let ents_s = sift_pg_base::guard::opt_slice(
-                                    ents,
-                                    h.ndirty_granules as usize,
-                                );
+                                let ents = hdr.byte_add(ent_off as usize).cast::<super::abi::CDvGranuleEntry>();
+                                let ents_s = sift_pg_base::guard::opt_slice(ents, h.ndirty_granules as usize);
                                 for i in 0..(h.ndirty_granules as usize) {
                                     let e = &ents_s[i];
                                     if e.granule_id >= phys && e.granule_id < phys + rlen {
@@ -340,11 +291,9 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
         let phys_base = phys_start + start_g.saturating_sub(rr.granule);
         let mut ok = true;
         for k in 0..span {
-            let f = sift_granule_state_find(folded_gs.cast(), src_gran_base + start_g + k)
-                .cast::<SiftGranuleStateC>();
+            let f = sift_granule_state_find(folded_gs.cast(), src_gran_base + start_g + k).cast::<SiftGranuleStateC>();
             let a = if !applied_gs.is_null() {
-                sift_granule_state_find(applied_gs.cast(), phys_base + k)
-                    .cast::<SiftGranuleStateC>()
+                sift_granule_state_find(applied_gs.cast(), phys_base + k).cast::<SiftGranuleStateC>()
             } else {
                 ptr::null()
             };
@@ -353,13 +302,8 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
             let (mut fh0, mut fh1, mut f_has) = (0u64, 0u64, false);
             if f_raw_has {
                 if (*f).col_count > 0 {
-                    f_has = sift_granule_state_project_digest(
-                        folded_gs.cast(),
-                        f.cast(),
-                        att_bloom,
-                        &mut fh0,
-                        &mut fh1,
-                    );
+                    f_has =
+                        sift_granule_state_project_digest(folded_gs.cast(), f.cast(), att_bloom, &mut fh0, &mut fh1);
                 } else {
                     ok = false;
                     break;

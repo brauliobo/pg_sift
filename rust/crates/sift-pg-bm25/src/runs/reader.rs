@@ -1,12 +1,11 @@
 use super::io::{
-    attr_intlike, io_byte_rs, io_flush_rs, io_get_varint_rs, io_read_exact_rs, io_read_rs,
-    io_seek_phys_rs, io_varint_rs, io_write_rs, put_varint, reader_buf,
+    attr_intlike, io_byte_rs, io_flush_rs, io_get_varint_rs, io_read_exact_rs, io_read_rs, io_seek_phys_rs,
+    io_varint_rs, io_write_rs, put_varint, reader_buf,
 };
 use super::*;
 use crate::host::{
-    alloc_typed, check_interrupts_err, pg_alloc_res, pg_lz4_bound, pg_lz4_supported,
-    pg_mcxt_current, pg_spool_close, repalloc_res, spool_budget, spool_read, spool_rewind,
-    spool_write,
+    alloc_typed, check_interrupts_err, pg_alloc_res, pg_lz4_bound, pg_lz4_supported, pg_mcxt_current, pg_spool_close,
+    repalloc_res, spool_budget, spool_read, spool_rewind, spool_write,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -14,11 +13,7 @@ use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::unzigzag;
 use sift_host::SiftError;
-pub(super) unsafe fn run_sample_rs(
-    io: &mut CRunIO,
-    term: *const u8,
-    len: c_int,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn run_sample_rs(io: &mut CRunIO, term: *const u8, len: c_int) -> Result<(), SiftError> {
     let at = io.off + (io.len as u64);
     unsafe {
         let sample_bytes = runs_test_sample_bytes();
@@ -44,11 +39,7 @@ pub(super) unsafe fn run_sample_rs(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_r3_run_sample(
-    io: *mut CRunIO,
-    term: *const u8,
-    len: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_r3_run_sample(io: *mut CRunIO, term: *const u8, len: c_int) -> Result<(), SiftError> {
     unsafe { run_sample_rs(&mut *io, term, len) }
 }
 pub unsafe fn sift_rs_r3_run_finish(run: *mut CSiftRun, io: *mut CRunIO) -> Result<(), SiftError> {
@@ -90,8 +81,7 @@ pub(super) fn reader_next_term_rs(rd: &mut CRunReader) -> Result<(), SiftError> 
         if !rd.sc.is_null() {
             let mut term = ptr::null();
             let mut len: c_int = 0;
-            let Some((df, haspos)) = runs_seg_cursor_term(rd.sc, &raw mut term, &raw mut len)?
-            else {
+            let Some((df, haspos)) = runs_seg_cursor_term(rd.sc, &raw mut term, &raw mut len)? else {
                 rd.len = 0;
                 return Ok(());
             };
@@ -115,9 +105,7 @@ pub(super) fn reader_next_term_rs(rd: &mut CRunReader) -> Result<(), SiftError> 
         rd.df = io_get_varint_rs(&mut rd.io)?;
         rd.thaspos = io_get_varint_rs(&mut rd.io)? != 0;
         if rd.thaspos && !rd.haspos {
-            return Err(SiftError::invariant(
-                "sift: corrupt build run (positions in a run without)",
-            ));
+            return Err(SiftError::invariant("sift: corrupt build run (positions in a run without)"));
         }
     }
     Ok(())
@@ -168,11 +156,7 @@ pub(super) fn reader_next_doc_rs(rd: &mut CRunReader) -> Result<bool, SiftError>
     }
     Ok(true)
 }
-pub(super) unsafe fn post_read_rs(
-    rd: &mut CRunReader,
-    dst: *mut u8,
-    cap: usize,
-) -> Result<usize, SiftError> {
+pub(super) unsafe fn post_read_rs(rd: &mut CRunReader, dst: *mut u8, cap: usize) -> Result<usize, SiftError> {
     let mut n = 0usize;
     unsafe {
         while rd.pos_left != 0 && n < cap {
@@ -206,11 +190,7 @@ pub(super) unsafe fn post_read_rs(
     }
     Ok(n)
 }
-pub unsafe fn sift_rs_r3_runs_post_read(
-    rd: *mut CRunReader,
-    dst: *mut u8,
-    cap: usize,
-) -> Result<usize, SiftError> {
+pub unsafe fn sift_rs_r3_runs_post_read(rd: *mut CRunReader, dst: *mut u8, cap: usize) -> Result<usize, SiftError> {
     unsafe { post_read_rs(&mut *rd, dst, cap) }
 }
 pub(super) fn post_next_rs(rd: &mut CRunReader) -> Result<bool, SiftError> {
@@ -243,11 +223,7 @@ pub(super) fn post_next_rs(rd: &mut CRunReader) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let v = io_get_varint_rs(&mut rd.io)?;
-        rd.ptf = if (v & 1) != 0 {
-            io_byte_rs(&mut rd.io)?
-        } else {
-            1
-        };
+        rd.ptf = if (v & 1) != 0 { io_byte_rs(&mut rd.io)? } else { 1 };
         rd.pkey = rd.pkey.wrapping_add(v >> 1);
         rd.pdl = io_get_varint_rs(&mut rd.io)? as u16;
         rd.prlen = 0;
@@ -283,9 +259,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
                     let mut frame = 0u32;
                     io_read_exact_rs(&mut r.io, (&raw mut frame).cast(), size_of::<u32>())?;
                     if (frame as usize) < BLCKSZ || (frame as usize) > IO_BUF {
-                        return Err(SiftError::invariant(
-                            "sift: invalid compressed build run frame size",
-                        ));
+                        return Err(SiftError::invariant("sift: invalid compressed build run frame size"));
                     }
                     r.io.lz4 = true;
                     r.io.cap = frame as i32;
@@ -315,14 +289,10 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
             r.attr_layout = io_get_varint_rs(&mut r.io)? as u16;
             let r0 = &*rd;
             if r.attr_layout != r0.attr_layout {
-                return Err(SiftError::invariant(
-                    "sift: inconsistent captured attributes in build runs",
-                ));
+                return Err(SiftError::invariant("sift: inconsistent captured attributes in build runs"));
             }
             if r.nf != r0.nf {
-                return Err(SiftError::invariant(
-                    "sift: runs with different field counts cannot merge",
-                ));
+                return Err(SiftError::invariant("sift: runs with different field counts cannot merge"));
             }
             ndocs += r.dleft;
             positions &= r.haspos;

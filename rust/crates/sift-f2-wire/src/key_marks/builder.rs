@@ -3,9 +3,8 @@
 use sift_host::SiftError;
 
 use crate::key_marks::enc::{
-    SIFT_KEY_COLS_MAX, SIFT_KEY_MARKS_EXACT, SIFT_KEY_MARKS_HAS_HI, SIFT_KEY_MARKS_MAGIC,
-    SIFT_KEY_MARKS_SUBGRAN, SIFT_KEY_MARKS_VERSION, SIFT_KEY_MARKS_VERSION_V2,
-    SIFT_KEY_SUBGRAN_ROWS, SiftKeyCol, SiftKeyKind, SiftKeySpec,
+    SIFT_KEY_COLS_MAX, SIFT_KEY_MARKS_EXACT, SIFT_KEY_MARKS_HAS_HI, SIFT_KEY_MARKS_MAGIC, SIFT_KEY_MARKS_SUBGRAN,
+    SIFT_KEY_MARKS_VERSION, SIFT_KEY_MARKS_VERSION_V2, SIFT_KEY_SUBGRAN_ROWS, SiftKeyCol, SiftKeyKind, SiftKeySpec,
 };
 use crate::key_marks::reader::KeyMarks;
 use crate::le;
@@ -70,8 +69,7 @@ const fn maxalign8(n: u64) -> u64 {
 
 #[inline]
 pub const fn key_marks_base_size(ngranules: u32, key_bytes: u8, has_hi: bool) -> u64 {
-    (SiftKeyMarksHdr::WIRE_SIZE as u64)
-        + (ngranules as u64) * (key_bytes as u64) * (if has_hi { 2 } else { 1 })
+    (SiftKeyMarksHdr::WIRE_SIZE as u64) + (ngranules as u64) * (key_bytes as u64) * (if has_hi { 2 } else { 1 })
 }
 
 #[inline]
@@ -102,9 +100,7 @@ pub fn key_marks_aux_bytes(buf: &[u8]) -> u64 {
 /// Preserves v2 sub-granule marks only when every input carries v2 with the same `time_col`.
 pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
     if blobs.is_empty() {
-        return Err(SiftError::invalid(
-            "cannot concatenate empty key marks list",
-        ));
+        return Err(SiftError::invalid("cannot concatenate empty key marks list"));
     }
     let first = SiftKeyMarksHdr::decode(blobs[0])?;
     let has_hi = (first.flags & SIFT_KEY_MARKS_HAS_HI) != 0;
@@ -123,13 +119,10 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
             || h.key_bytes != first.key_bytes
             || ((h.flags & SIFT_KEY_MARKS_HAS_HI) != 0) != has_hi
         {
-            return Err(SiftError::corrupt_index(
-                "incompatible key marks sections in concat",
-            ));
+            return Err(SiftError::corrupt_index("incompatible key marks sections in concat"));
         }
         let base_len = key_marks_base_size(h.ngranules, h.key_bytes, has_hi);
-        let i_sub =
-            h.version == SIFT_KEY_MARKS_VERSION_V2 && (h.flags & SIFT_KEY_MARKS_SUBGRAN) != 0;
+        let i_sub = h.version == SIFT_KEY_MARKS_VERSION_V2 && (h.flags & SIFT_KEY_MARKS_SUBGRAN) != 0;
         if !i_sub {
             if (blob.len() as u64) != base_len {
                 return Err(SiftError::corrupt_index("truncated v1 key marks in concat"));
@@ -137,10 +130,7 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
             all_sub = false;
         } else {
             let off_bytes = key_marks_sub_off_bytes(h.ngranules);
-            if !has_hi
-                || (blob.len() as u64)
-                    < base_len + (SiftKeySubMarksHdr::WIRE_SIZE as u64) + off_bytes
-            {
+            if !has_hi || (blob.len() as u64) < base_len + (SiftKeySubMarksHdr::WIRE_SIZE as u64) + off_bytes {
                 return Err(SiftError::corrupt_index("truncated v2 key marks in concat"));
             }
             let sh = SiftKeySubMarksHdr::decode(&blob[base_len as usize..])?;
@@ -164,31 +154,17 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
         total_base += base_len - (SiftKeyMarksHdr::WIRE_SIZE as u64);
     }
 
-    let ng = u32::try_from(total_ng).map_err(|_| {
-        SiftError::limit(
-            "concatenated key marks granule count overflows u32",
-            "Reduce part count.",
-        )
-    })?;
+    let ng = u32::try_from(total_ng)
+        .map_err(|_| SiftError::limit("concatenated key marks granule count overflows u32", "Reduce part count."))?;
     if total_sub > u64::from(u32::MAX) {
         all_sub = false;
     }
 
-    let sub_stride = if all_sub {
-        key_marks_sub_stride(first.key_bytes, sub_time_col)
-    } else {
-        0
-    };
-    let sub_off_len = if all_sub {
-        key_marks_sub_off_bytes(ng) as usize
-    } else {
-        0
-    };
+    let sub_stride = if all_sub { key_marks_sub_stride(first.key_bytes, sub_time_col) } else { 0 };
+    let sub_off_len = if all_sub { key_marks_sub_off_bytes(ng) as usize } else { 0 };
     let total = (total_base as usize)
         + if all_sub {
-            SiftKeySubMarksHdr::WIRE_SIZE
-                + sub_off_len
-                + (total_sub as usize) * (sub_stride as usize)
+            SiftKeySubMarksHdr::WIRE_SIZE + sub_off_len + (total_sub as usize) * (sub_stride as usize)
         } else {
             0
         };
@@ -206,11 +182,7 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
     }
     let out_hdr = SiftKeyMarksHdr {
         magic: SIFT_KEY_MARKS_MAGIC,
-        version: if all_sub {
-            SIFT_KEY_MARKS_VERSION_V2
-        } else {
-            SIFT_KEY_MARKS_VERSION
-        },
+        version: if all_sub { SIFT_KEY_MARKS_VERSION_V2 } else { SIFT_KEY_MARKS_VERSION },
         nkey_cols: first.nkey_cols,
         key_bytes: first.key_bytes,
         ngranules: ng,
@@ -221,12 +193,10 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
     let mut at = SiftKeyMarksHdr::WIRE_SIZE;
     for &blob in blobs {
         let h = SiftKeyMarksHdr::decode(blob)?;
-        let gbytes = (key_marks_base_size(h.ngranules, h.key_bytes, has_hi) as usize)
-            - SiftKeyMarksHdr::WIRE_SIZE;
+        let gbytes = (key_marks_base_size(h.ngranules, h.key_bytes, has_hi) as usize) - SiftKeyMarksHdr::WIRE_SIZE;
         if gbytes > 0 {
-            out[at..at + gbytes].copy_from_slice(
-                &blob[SiftKeyMarksHdr::WIRE_SIZE..SiftKeyMarksHdr::WIRE_SIZE + gbytes],
-            );
+            out[at..at + gbytes]
+                .copy_from_slice(&blob[SiftKeyMarksHdr::WIRE_SIZE..SiftKeyMarksHdr::WIRE_SIZE + gbytes]);
             at += gbytes;
         }
     }
@@ -256,8 +226,7 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
             if ish.total_sub > 0 {
                 let slen = (ish.total_sub as usize) * (sub_stride as usize);
                 let dst_start = sub_base + (sbase as usize) * (sub_stride as usize);
-                out[dst_start..dst_start + slen]
-                    .copy_from_slice(&blob[src_sub_start..src_sub_start + slen]);
+                out[dst_start..dst_start + slen].copy_from_slice(&blob[src_sub_start..src_sub_start + slen]);
             }
             gbase += h.ngranules as usize;
             sbase += ish.total_sub;

@@ -1,7 +1,7 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use sift_abi::handles::{
-    BufferAccessStrategyData, HeapTupleData, IndexBulkDeleteResult, SampleScanState,
-    SiftTblParallel, TableScanDescData, Tuplesortstate, VacuumParams, ValidateIndexState,
+    BufferAccessStrategyData, HeapTupleData, IndexBulkDeleteResult, SampleScanState, SiftTblParallel,
+    TableScanDescData, Tuplesortstate, VacuumParams, ValidateIndexState,
 };
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_init_parallel(tblparallel: *mut SiftTblParallel, in_relation: *mut sift_abi::HostRel);
@@ -146,10 +146,7 @@ pg_call!(next_root(
 ) -> NextRoot { ok: bool, root: i64, own: i64 } => sift_table_pg_next_root);
 pg_call!(end_bitmap(in_scan: *mut TableScanDescData) => sift_table_pg_end_bitmap);
 #[inline]
-pub fn init_parallel(
-    tblparallel: *mut c_void,
-    in_relation: *mut sift_abi::HostRel,
-) -> Result<(), SiftError> {
+pub fn init_parallel(tblparallel: *mut c_void, in_relation: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe { sift_table_pg_init_parallel(tblparallel.cast(), in_relation) };
     Ok(())
 }

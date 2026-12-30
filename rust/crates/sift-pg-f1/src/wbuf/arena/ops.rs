@@ -40,12 +40,7 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
                 } else if let Some(off) = slot_room(aref, si, need) {
                     let (at, _) = slot_probe(aref, si, *tid, xmin);
                     let r = row_at(aref, si, off);
-                    *r = ArenaRowC {
-                        tid: *tid,
-                        pad: 0,
-                        xmin,
-                        len: len as u32,
-                    };
+                    *r = ArenaRowC { tid: *tid, pad: 0, xmin, len: len as u32 };
                     if len != ARENA_GONE && len > 0 {
                         sift_pg_base::guard::copy_opt(vals, r.add(1) as *mut u8, len);
                     }
@@ -105,8 +100,7 @@ pub unsafe fn sift_rs_wbuf_arena_full(
         let full = {
             arena_spin_acquire(a.cast());
             let aref = &mut *a;
-            let f = slot_find(aref, indexoid, loc, seg_gen, false)
-                .is_some_and(|si| slot_full(&aref.slot[si], limit));
+            let f = slot_find(aref, indexoid, loc, seg_gen, false).is_some_and(|si| slot_full(&aref.slot[si], limit));
             arena_spin_release(a.cast());
             f
         };
@@ -178,10 +172,7 @@ pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: &mut SiftErrBuf) ->
                 let aref = &mut *a;
                 let mut any = false;
                 for i in 0..ARENA_SLOTS {
-                    if aref.slot[i].used
-                        && aref.slot[i].db == mydb
-                        && aref.slot[i].indexoid == indexoid
-                    {
+                    if aref.slot[i].used && aref.slot[i].db == mydb && aref.slot[i].indexoid == indexoid {
                         slot_release(aref, i);
                         any = true;
                     }
@@ -318,10 +309,7 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
         let mut loc = CRelFileLocator::default();
         let (indexoid, me) = {
             rel_locator(index.cast(), &mut loc);
-            (
-                crate::col::pg_prim::sift_cpg_rel_oid(index),
-                my_proc_number(),
-            )
+            (crate::col::pg_prim::sift_cpg_rel_oid(index), my_proc_number())
         };
         let mut waited = false;
         arena_cv_prepare(a.cast());
@@ -356,11 +344,7 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
                 break ARENA_REBUILD_NO_SLOT;
             }
             if action == 1 {
-                break if waited {
-                    ARENA_REBUILD_WAITED
-                } else {
-                    ARENA_REBUILD_OWN
-                };
+                break if waited { ARENA_REBUILD_WAITED } else { ARENA_REBUILD_OWN };
             }
             waited = true;
             if let Err(e) = arena_cv_sleep_try(a.cast()) {
@@ -399,10 +383,7 @@ pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
     if a.is_null() {
         return false;
     }
-    unsafe {
-        (*a).gc_wanted
-            && gc_stmt != crate::leaf::write_buffer_hooks::GetCurrentStatementStartTimestamp()
-    }
+    unsafe { (*a).gc_wanted && gc_stmt != crate::leaf::write_buffer_hooks::GetCurrentStatementStartTimestamp() }
 }
 pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -436,11 +417,8 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
             if !c.used {
                 continue;
             }
-            let alive = if c.db == mydb {
-                arena_slot_alive_try(c.indexoid, c.rel, c.seg_gen)?
-            } else {
-                db_exists_try(c.db)?
-            };
+            let alive =
+                if c.db == mydb { arena_slot_alive_try(c.indexoid, c.rel, c.seg_gen)? } else { db_exists_try(c.db)? };
             if !alive {
                 arena_spin_acquire(a.cast());
                 if (*a).slot[i].used && (*a).slot[i].epoch == c.epoch {
@@ -471,10 +449,7 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
         }
         arena_spin_acquire(a.cast());
         let aref = &mut *a;
-        if own_slot >= 0
-            && aref.slot[own_slot as usize].used
-            && aref.slot[own_slot as usize].epoch == own_epoch
-        {
+        if own_slot >= 0 && aref.slot[own_slot as usize].used && aref.slot[own_slot as usize].epoch == own_epoch {
             aref.slot[own_slot as usize].seal_wanted = true;
             aref.seals_forced += 1;
         } else if own_slot < 0
@@ -497,9 +472,7 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: &mut SiftErrBuf
             let a = arena_get()?;
             if a.is_null() {
                 let why = sift_pg_base::cstr::cstr_lossy(crate::host::sift_dsm_why());
-                return Err(limit_err(format!(
-                    "sift: the references of the write buffers are not shared: {why}"
-                )));
+                return Err(limit_err(format!("sift: the references of the write buffers are not shared: {why}")));
             }
             arena_spin_acquire(a.cast());
             let (aref, mut used, mut bytes) = (&*a, 0i64, 0u64);
@@ -518,9 +491,8 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: &mut SiftErrBuf
             out[5] = aref.seals_forced as i64;
             out[6] = aref.rows_rebuilt as i64;
             out[7] = i64::from(aref.nsegs);
-            out[8] = ((i64::from(aref.nsegs) * (ARENA_SEG_PAGES as i64))
-                - i64::from(aref.pages_free))
-                * (ARENA_PAGE as i64);
+            out[8] =
+                ((i64::from(aref.nsegs) * (ARENA_SEG_PAGES as i64)) - i64::from(aref.pages_free)) * (ARENA_PAGE as i64);
             arena_spin_release(a.cast());
             Ok(())
         };

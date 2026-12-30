@@ -13,13 +13,7 @@ pub struct CClearRange {
     pub lo: u32,
     pub hi: u32,
 }
-pub unsafe fn sift_rs_f2_dense_vblock_mark(
-    tid_min: u64,
-    tid_max: u64,
-    nrows: u16,
-    vb: u32,
-    seen: *mut u64,
-) -> bool {
+pub unsafe fn sift_rs_f2_dense_vblock_mark(tid_min: u64, tid_max: u64, nrows: u16, vb: u32, seen: *mut u64) -> bool {
     if !granule_holds_all_tids(tid_min, tid_max, nrows) {
         return false;
     }
@@ -35,11 +29,7 @@ pub unsafe fn sift_rs_f2_dense_vblock_mark(
 pub fn sift_rs_f2_orphan_batch_new(limit: u64) -> *mut c_void {
     Box::into_raw(Box::new(F2OrphanBatch::new(limit))).cast::<c_void>()
 }
-pub unsafe fn sift_rs_f2_orphan_batch_take(
-    b: *mut c_void,
-    tid: u64,
-    deferred_out: *mut bool,
-) -> bool {
+pub unsafe fn sift_rs_f2_orphan_batch_take(b: *mut c_void, tid: u64, deferred_out: *mut bool) -> bool {
     unsafe {
         if b.is_null() {
             return true;
@@ -88,11 +78,7 @@ pub unsafe fn classify_idx_opt_raw(
 ) {
     unsafe {
         let nm = cstr_str(name);
-        let arg = if arg_val.is_null() {
-            None
-        } else {
-            Some(cstr_str(arg_val))
-        };
+        let arg = if arg_val.is_null() { None } else { Some(cstr_str(arg_val)) };
         let ev = classify_alter_index_opt(nm, arg, is_maint);
         if ev.is_maint {
             return;

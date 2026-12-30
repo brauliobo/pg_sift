@@ -21,11 +21,7 @@ unsafe fn emit_stream_sec(
     tag: u16,
     sec: *const SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        emit_sec_with(out, dir, nsec, tag, |out, _| {
-            sift_rs_f2a_scope_stream_range(out, sec, 0, (&*sec).len)
-        })
-    }
+    unsafe { emit_sec_with(out, dir, nsec, tag, |out, _| sift_rs_f2a_scope_stream_range(out, sec, 0, (&*sec).len)) }
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     out: *mut SiftScopeWriteC,
@@ -51,11 +47,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         if emr.ndims_meta > 0 && !emr.dim_desc.is_null() {
             let dmh = SiftScopeDimsMetaHdrC {
                 ndims: emr.ndims_meta,
-                nrollups: if !emr.rollup_def.is_null() {
-                    u16::from(emr.nrollups_meta)
-                } else {
-                    0
-                },
+                nrollups: if !emr.rollup_def.is_null() { u16::from(emr.nrollups_meta) } else { 0 },
                 pad: 0,
             };
             sift_rs_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_DIMS_META, &mut s)?;
@@ -75,26 +67,23 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             sift_emit_end_section(out, dir, nsec, s);
         }
         let mut buf = crate::f2::cube::stringinfo_new(1024);
-        let mut emit_meta_buf = |tag: u16,
-                                 flag: u32,
-                                 fill: &mut dyn FnMut(
-            &mut StringInfoDataC,
-            &mut bool,
-        )
-            -> Result<(), sift_host::SiftError>|
-         -> Result<(), sift_host::SiftError> {
-            let mut wrote = false;
-            let st = fill(&mut buf, &mut wrote);
-            if !st.is_ok() || !wrote {
-                return st;
-            }
-            hr.flags |= flag;
-            let st = emit_sec_with(&mut *out, dir, nsec, tag, |out, _| {
-                sift_f2a_scope_write(out, buf.data.cast(), buf.len as u64)
-            });
-            buf.len = 0;
-            st
-        };
+        let mut emit_meta_buf =
+            |tag: u16,
+             flag: u32,
+             fill: &mut dyn FnMut(&mut StringInfoDataC, &mut bool) -> Result<(), sift_host::SiftError>|
+             -> Result<(), sift_host::SiftError> {
+                let mut wrote = false;
+                let st = fill(&mut buf, &mut wrote);
+                if !st.is_ok() || !wrote {
+                    return st;
+                }
+                hr.flags |= flag;
+                let st = emit_sec_with(&mut *out, dir, nsec, tag, |out, _| {
+                    sift_f2a_scope_write(out, buf.data.cast(), buf.len as u64)
+                });
+                buf.len = 0;
+                st
+            };
         let mut st_meta: Result<(), sift_host::SiftError> = Ok(());
         if !emr.map_meas.is_null() {
             st_meta = emit_meta_buf(SEC_SCOPE_MAP_MEAS, SIFT_SMETA_MAP_MEAS, &mut |b, w| {
@@ -102,9 +91,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             });
         }
         if st_meta.is_ok() && !emr.base_bins.is_null() {
-            st_meta = emit_meta_buf(SEC_SCOPE_BASE_BINS, 0, &mut |b, w| {
-                sift_f2a_base_bins_write(b, emr.base_bins, w)
-            });
+            st_meta = emit_meta_buf(SEC_SCOPE_BASE_BINS, 0, &mut |b, w| sift_f2a_base_bins_write(b, emr.base_bins, w));
         }
         if st_meta.is_ok() && !emr.list_meas.is_null() {
             st_meta = emit_meta_buf(SEC_SCOPE_LIST_MEAS, SIFT_SMETA_LIST_MEAS, &mut |b, w| {
@@ -132,11 +119,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         }
         let has_owners = src_has_owners || !emr.part_owners.is_null();
         hr.magic = SIFT_SMETA_META_MAGIC;
-        hr.version = if has_owners {
-            SIFT_SCOPE_META_VER_V3
-        } else {
-            SIFT_SCOPE_META_VER
-        };
+        hr.version = if has_owners { SIFT_SCOPE_META_VER_V3 } else { SIFT_SCOPE_META_VER };
         if has_owners {
             hr.flags |= SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3;
         } else {
@@ -167,23 +150,14 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             let mut dict64 = false;
             sift_rs_f2a_sdict_write_stream(out, emr.dict_src, &mut dict64)?;
             if dict64 != ((hr.flags & SIFT_SMETA_DICT64) != 0) {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope object: dictionary width mismatch",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: dictionary width mismatch"));
             }
         } else {
             sift_rs_f2a_scope_stream_range(out, &emr.dict, 0, emr.dict.len)?;
         }
         sift_emit_end_section(out, dir, nsec, s);
         if (hr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && emr.entity_month.len > 0 {
-            emit_stream_sec(
-                &mut *out,
-                dir,
-                nsec,
-                SEC_SCOPE_ENTITY_MONTH,
-                &emr.entity_month,
-            )?;
+            emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_ENTITY_MONTH, &emr.entity_month)?;
         }
         if emr.route_parts.len > 0 && !emr.route_merge {
             emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_ENT_ROUTE, |out, _| {
@@ -212,43 +186,20 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             Ok(())
         }?;
         if emr.pair_ckpt_v2.len > 0 {
-            emit_stream_sec(
-                &mut *out,
-                dir,
-                nsec,
-                SEC_SCOPE_PAIR_CKPT_V2,
-                &emr.pair_ckpt_v2,
-            )?;
+            emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2, &emr.pair_ckpt_v2)?;
         } else if !emr.pairs.is_null() {
             emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2, |out, _| {
                 sift_rs_f2a_pck2_write_pairs(out, emr.pairs)
             })?;
         }
         if emr.member_postings.len > 0 {
-            emit_stream_sec(
-                &mut *out,
-                dir,
-                nsec,
-                SEC_SCOPE_MEMBER_POSTINGS,
-                &emr.member_postings,
-            )?;
+            emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_MEMBER_POSTINGS, &emr.member_postings)?;
         }
         if emr.part_contrib.len > 0 {
             if has_owners {
-                sift_rs_f2a_v3_emit_part_cubes(
-                    out,
-                    dir.cast(),
-                    nsec,
-                    ptr::from_ref(&emr.part_contrib),
-                )?;
+                sift_rs_f2a_v3_emit_part_cubes(out, dir.cast(), nsec, ptr::from_ref(&emr.part_contrib))?;
             } else {
-                emit_stream_sec(
-                    &mut *out,
-                    dir,
-                    nsec,
-                    SEC_SCOPE_PART_CONTRIB,
-                    &emr.part_contrib,
-                )?;
+                emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_PART_CONTRIB, &emr.part_contrib)?;
             }
         }
         if !emr.absorbed.is_null() {
@@ -264,13 +215,9 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         }
         if !l1_dayindex.is_empty() && l1_dayindex.len() == (nnodes as usize) {
             let encoded = sift_f2_cube::l1_dayindex::encode_l1_dayindex(l1_dayindex, 0);
-            emit_sec_with(
-                &mut *out,
-                dir,
-                nsec,
-                crate::f2::consts::SEC_SCOPE_L1_DAYINDEX,
-                |out, _| sift_f2a_scope_write(out, encoded.as_ptr().cast(), encoded.len() as u64),
-            )?;
+            emit_sec_with(&mut *out, dir, nsec, crate::f2::consts::SEC_SCOPE_L1_DAYINDEX, |out, _| {
+                sift_f2a_scope_write(out, encoded.as_ptr().cast(), encoded.len() as u64)
+            })?;
         }
         if !opt.is_null() {
             let is_v2 = (&*opt).v2;
@@ -289,16 +236,8 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         }
         sift_f2a_scope_write_pad(out)?;
         let (nsc, dir_off) = (*nsec, crate::cube::abi::sift_f2a_write_len(out));
-        let tr = SiftScopeTrailerC {
-            magic: SIFT_SMETA_META_MAGIC,
-            nsec: nsc,
-            dir_off,
-        };
-        sift_f2a_scope_write(
-            out,
-            dir.cast(),
-            u64::from(nsc) * (size_of::<SiftScopeSecEntryC>() as u64),
-        )?;
+        let tr = SiftScopeTrailerC { magic: SIFT_SMETA_META_MAGIC, nsec: nsc, dir_off };
+        sift_f2a_scope_write(out, dir.cast(), u64::from(nsc) * (size_of::<SiftScopeSecEntryC>() as u64))?;
         crate::f2::cube::write_pod_st(out, &tr)
     }
 }

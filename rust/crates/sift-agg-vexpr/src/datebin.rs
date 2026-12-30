@@ -43,11 +43,8 @@ pub fn datebin_fixed_row(ts: i64, origin: i64, stride: i64, recip: u128) -> Resu
     let Some(diff) = ts.checked_sub(origin) else {
         return Err(DATEBIN_INTERVAL_RANGE);
     };
-    let rem = if recip != 0 && diff >= 0 {
-        fast_mod64(diff as u64, recip, stride as u64) as i64
-    } else {
-        diff % stride
-    };
+    let rem =
+        if recip != 0 && diff >= 0 { fast_mod64(diff as u64, recip, stride as u64) as i64 } else { diff % stride };
     let mut result = origin.wrapping_add(diff - rem);
     if rem < 0 {
         match result.checked_sub(stride) {
@@ -180,16 +177,8 @@ pub fn datebin_batch_fixed(
     valid: Option<&[u64]>,
     dst: &mut [i64],
 ) -> Result<(), (u32, u32)> {
-    let reach = if origin < 0 {
-        i64::MAX + origin + 1
-    } else {
-        i64::MAX
-    };
-    let recip = if stride > 1 {
-        recip_of(stride as u64)
-    } else {
-        0
-    };
+    let reach = if origin < 0 { i64::MAX + origin + 1 } else { i64::MAX };
+    let recip = if stride > 1 { recip_of(stride as u64) } else { 0 };
     let mut span_lo = i64::MAX;
     let mut span_hi = i64::MIN;
     let mut bad_row = 0u32;

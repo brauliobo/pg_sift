@@ -108,8 +108,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
                 sqlstate: sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
                 msg: "a qual of the aggregate cannot be decided on the stored values".to_owned(),
                 detail: String::new(),
-                hint: "Run the statement with sift.enable_agg = off: the heap decides such a qual."
-                    .to_owned(),
+                hint: "Run the statement with sift.enable_agg = off: the heap decides such a qual.".to_owned(),
             }));
         }
         (*raw).part_cx = part_cx_out;
@@ -143,10 +142,7 @@ pub(super) unsafe fn par_morsel_set_cdview_rs(
         }
     }
 }
-pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(
-    scan: *mut sift_abi::HostIndexScan,
-    tids_unneeded: bool,
-) {
+pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(scan: *mut sift_abi::HostIndexScan, tids_unneeded: bool) {
     unsafe {
         let m = get_morsel(scan);
         if !m.is_null() {
@@ -175,14 +171,7 @@ pub(super) unsafe fn par_morsel_run_rs(
             sift_pdel_idx_release(m.px.cast(), m.staged_px.cast());
             m.px = ptr::null_mut();
             crate::guard::call_host(|eb| {
-                f2e_morsel_pending(
-                    scan,
-                    r.part_id,
-                    r.pd_head,
-                    m.staged_px.cast_mut(),
-                    &mut m.px,
-                    eb,
-                )
+                f2e_morsel_pending(scan, r.part_id, r.pd_head, m.staged_px.cast_mut(), &mut m.px, eb)
             })?;
             m.px_part_id = r.part_id;
             m.have_px = true;
@@ -198,11 +187,7 @@ pub(super) unsafe fn par_morsel_run_rs(
         if m.pin.is_null() || m.part_gen != r.desc.part_gen || m.part_id != r.part_id {
             let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
             let mut tv = CSiftPartTailView::none(tail_backed);
-            tv.tail_blk = if tail_backed {
-                r.pend_del_blk
-            } else {
-                INVALID_BLOCK_NUMBER
-            };
+            tv.tail_blk = if tail_backed { r.pend_del_blk } else { INVALID_BLOCK_NUMBER };
             tv.l0_head = r.l0_head;
             tv.pd_head = r.pd_head;
             tv.col_delta = r.col_delta;
@@ -214,14 +199,7 @@ pub(super) unsafe fn par_morsel_run_rs(
                     m.view
                 } else if !m.cdview_read.is_null() {
                     let data_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        f2e_morsel_delta(
-                            m.cdview_read.cast_mut(),
-                            m.cdview_arg,
-                            m.part_cx,
-                            r.cd_view_off,
-                            output,
-                            eb,
-                        )
+                        f2e_morsel_delta(m.cdview_read.cast_mut(), m.cdview_arg, m.part_cx, r.cd_view_off, output, eb)
                     })?;
                     data_out
                 } else {
@@ -252,17 +230,7 @@ pub(super) unsafe fn par_morsel_run_rs(
             m.open = opened_out;
         }
         crate::guard::call_host(|eb| {
-            f2e_morsel_span(
-                scan,
-                m.pin.cast(),
-                m.cx_buf.cast(),
-                m.px,
-                r.g_base + first,
-                n,
-                m.open,
-                m.tids_unneeded,
-                eb,
-            )
+            f2e_morsel_span(scan, m.pin.cast(), m.cx_buf.cast(), m.px, r.g_base + first, n, m.open, m.tids_unneeded, eb)
         })
     }
 }
@@ -281,10 +249,7 @@ unsafe extern "C" {
         part: *mut *mut sift_pg_col::host::types::CSiftPart,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn f2e_morsel_detach(
-        pin: *mut sift_abi::handles::SiftF2PartPin,
-        slot: *mut sift_abi::handles::SiftF2PinSlot,
-    );
+    fn f2e_morsel_detach(pin: *mut sift_abi::handles::SiftF2PartPin, slot: *mut sift_abi::handles::SiftF2PinSlot);
 }
 sift_pg_base::pg_status! {
     fn f2e_morsel_span(scan: *mut sift_abi::HostIndexScan, pin: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, pending: *mut c_void, first: u32, count: u32, opened: bool, tids_unneeded: bool);

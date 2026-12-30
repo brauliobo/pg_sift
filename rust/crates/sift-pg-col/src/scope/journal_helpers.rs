@@ -14,18 +14,10 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use std::format;
-pub(super) unsafe fn sc_attnames2(
-    relid: u32,
-    a1: i16,
-    a2: i16,
-) -> Result<(*mut c_char, *mut c_char), SiftError> {
+pub(super) unsafe fn sc_attnames2(relid: u32, a1: i16, a2: i16) -> Result<(*mut c_char, *mut c_char), SiftError> {
     unsafe {
-        let m = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_get_attname(relid, a1, o, eb)
-        })?;
-        let k = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_get_attname(relid, a2, o, eb)
-        })?;
+        let m = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a1, o, eb))?;
+        let k = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a2, o, eb))?;
         Ok((m, k))
     }
 }
@@ -49,11 +41,7 @@ pub(super) unsafe fn jstmt_str(
         ))
     }
 }
-pub(super) unsafe fn resolve_tagatt_rs(
-    owner: u32,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<i16, SiftError> {
+pub(super) unsafe fn resolve_tagatt_rs(owner: u32, heap: *mut HostRel, index: *mut HostRel) -> Result<i16, SiftError> {
     unsafe {
         if !crate::am::tramps::sift_col_track_ctid(index) {
             return Ok(0);
@@ -67,16 +55,10 @@ pub(super) unsafe fn resolve_tagatt_rs(
         att
     }
 }
-unsafe fn journal_tagatt(
-    owner: u32,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<i16, SiftError> {
+unsafe fn journal_tagatt(owner: u32, heap: *mut HostRel, index: *mut HostRel) -> Result<i16, SiftError> {
     unsafe {
         let (mut specs, mut fact, mut count) = (ptr::null_mut(), 0, 0);
-        host_result!(super::ffi::sift_sc_owner_specs(
-            owner, index, &mut fact, &mut count, &mut specs,
-        ))?;
+        host_result!(super::ffi::sift_sc_owner_specs(owner, index, &mut fact, &mut count, &mut specs,))?;
         let (mut att, n) = (0i16, count as usize);
         let hoid = sift_cpg_rel_oid(heap);
         let iinfo = cm_rel_info(index);
@@ -114,9 +96,7 @@ unsafe fn journal_tagatt(
                     continue;
                 }
                 let mut ic_res: i64 = want1 as i64;
-                if host_result!(access::sift_cm_index_column(index.cast(), &mut ic_res)).is_ok()
-                    && ic_res != 0
-                {
+                if host_result!(access::sift_cm_index_column(index.cast(), &mut ic_res)).is_ok() && ic_res != 0 {
                     att = want1;
                     break;
                 }

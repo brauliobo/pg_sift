@@ -1,8 +1,7 @@
 use crate::abi::vec::CSiftStrView;
 use crate::abi::vec::{
-    CSiftAggSlot64, CSiftDistSet, CSiftSaltedHT, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH,
-    SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT, align_up,
-    allocate, sift_host_current_mcxt,
+    CSiftAggSlot64, CSiftDistSet, CSiftSaltedHT, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH, SIFT_HT_MAX_LOAD_DEN,
+    SIFT_HT_MAX_LOAD_NUM, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT, align_up, allocate, sift_host_current_mcxt,
 };
 use crate::c::sift_host_free;
 use crate::common::ht_bytes;
@@ -39,13 +38,9 @@ unsafe fn match16_fast(ctrl: *const u8, b: u8) -> u32 {
     unsafe {
         #[cfg(target_arch = "x86_64")]
         if sift_ht_use_simd.load(Ordering::Relaxed) {
-            use core::arch::x86_64::{
-                __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
-            };
-            return _mm_movemask_epi8(_mm_cmpeq_epi8(
-                _mm_loadu_si128(ctrl.cast::<__m128i>()),
-                _mm_set1_epi8(b as i8),
-            )) as u32;
+            use core::arch::x86_64::{__m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8};
+            return _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128(ctrl.cast::<__m128i>()), _mm_set1_epi8(b as i8)))
+                as u32;
         }
         sift_ht_match16_scalar(ctrl, b)
     }
@@ -58,25 +53,21 @@ pub unsafe extern "C" fn sift_ht_match16(ctrl: *const u8, b: u8) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: *const CSiftSaltedHT, mut pos: u32) -> u32 {
     use core::arch::x86_64::{
-        __m128i, __m256i, _mm_loadu_si128, _mm_movemask_epi8, _mm256_loadu_si256,
-        _mm256_movemask_epi8,
+        __m128i, __m256i, _mm_loadu_si128, _mm_movemask_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
     };
     unsafe {
         let ht = &*ht;
         let (ctrl, cap) = (ht.ctrl, ht.capacity);
         let ctrl_end = cap + SIFT_HT_GROUP_WIDTH as u32;
         while pos + 32 <= ctrl_end {
-            let m =
-                _mm256_movemask_epi8(_mm256_loadu_si256(ctrl.add(pos as usize).cast::<__m256i>()))
-                    as u32;
+            let m = _mm256_movemask_epi8(_mm256_loadu_si256(ctrl.add(pos as usize).cast::<__m256i>())) as u32;
             if m != 0 {
                 return (pos + m.trailing_zeros()).min(cap);
             }
             pos += 32;
         }
         for pos in (pos..cap).step_by(16) {
-            let m =
-                _mm_movemask_epi8(_mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>())) as u32;
+            let m = _mm_movemask_epi8(_mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>())) as u32;
             if m != 0 {
                 return (pos + m.trailing_zeros()).min(cap);
             }
@@ -85,11 +76,8 @@ pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: *const CSiftSaltedHT, mu
     }
 }
 pub unsafe extern "C" fn sift_hash_bytes(p: *const c_void, len: u32) -> u64 {
-    let slice_b = if len == 0 || p.is_null() {
-        &[]
-    } else {
-        unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
-    };
+    let slice_b =
+        if len == 0 || p.is_null() { &[] } else { unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) } };
     hash_bytes(slice_b)
 }
 pub fn sift_rs_ht_set_simd(use_simd: bool, use_avx2: bool) {
@@ -134,10 +122,8 @@ fn ht_free_sets(ht: &mut CSiftSaltedHT) {
     }
     unsafe {
         for i in 0..ht.ext_used as usize {
-            let set_p = *ht
-                .ext_slab
-                .add(i * ht.ext_stride as usize + ht.ext_dist_off as usize)
-                .cast::<*mut CSiftDistSet>();
+            let set_p =
+                *ht.ext_slab.add(i * ht.ext_stride as usize + ht.ext_dist_off as usize).cast::<*mut CSiftDistSet>();
             if !set_p.is_null() {
                 sift_dist_free(set_p);
             }
@@ -223,11 +209,7 @@ fn ext_resize(ht: &mut CSiftSaltedHT, cap: u32) -> Result<(), SiftError> {
     unsafe {
         let slab = allocate(ht.cxt, bytes, SIFT_HT_EXT_ALIGN, true)?.cast::<u8>();
         if !ht.ext_slab.is_null() {
-            sift_pg_base::guard::copy_opt(
-                ht.ext_slab,
-                slab,
-                (ht.ext_used as usize) * (ht.ext_stride as usize),
-            );
+            sift_pg_base::guard::copy_opt(ht.ext_slab, slab, (ht.ext_used as usize) * (ht.ext_stride as usize));
             sift_host_free(ht.ext_slab);
         }
         ht.ext_slab = slab;
@@ -240,11 +222,7 @@ fn ht_ext_new(ht: &mut CSiftSaltedHT) -> Result<u32, SiftError> {
         if ht.ext_cap > u32::MAX / 2 {
             return Err(ht_err_limit());
         }
-        let next = if ht.ext_cap != 0 {
-            ht.ext_cap << 1
-        } else {
-            SIFT_HT_MIN_SLOTS
-        };
+        let next = if ht.ext_cap != 0 { ht.ext_cap << 1 } else { SIFT_HT_MIN_SLOTS };
         ext_resize(ht, next)?;
     }
     let idx = ht.ext_used;
@@ -270,26 +248,16 @@ unsafe fn ht_arena_put(
     let mut chunk = ht.arena.cast::<HtChunkHdr>();
     unsafe {
         if chunk.is_null() || need > (*chunk).cap - (*chunk).used {
-            let def_cap = if chunk.is_null() {
-                4096usize
-            } else {
-                ((*chunk).cap * 2).min(64 * 1024)
-            };
+            let def_cap = if chunk.is_null() { 4096usize } else { ((*chunk).cap * 2).min(64 * 1024) };
             let cap = need.max(def_cap);
             let alloc_sz = size_of::<HtChunkHdr>() + cap;
             let new_chunk = allocate(ht.cxt, alloc_sz, 8, false)?.cast::<HtChunkHdr>();
-            *new_chunk = HtChunkHdr {
-                next: chunk,
-                cap,
-                used: 0,
-            };
+            *new_chunk = HtChunkHdr { next: chunk, cap, used: 0 };
             ht.arena = new_chunk.cast();
             ht.arena_cap += alloc_sz as u64;
             chunk = new_chunk;
         }
-        let dst_bytes = chunk
-            .cast::<u8>()
-            .add(size_of::<HtChunkHdr>() + (*chunk).used);
+        let dst_bytes = chunk.cast::<u8>().add(size_of::<HtChunkHdr>() + (*chunk).used);
         let dst = dst_bytes.cast::<WideKeyHdr>();
         (*dst).len = total as u32;
         let payload = dst_bytes.add(WIDE_KEY_BYTES_OFF);
@@ -332,16 +300,14 @@ unsafe fn eq_pair<T: Copy + PartialEq>(a: *const u8, b: *const u8, len: usize) -
     let sz = size_of::<T>();
     unsafe {
         (ptr::read_unaligned(a.cast::<T>()) == ptr::read_unaligned(b.cast::<T>()))
-            & (ptr::read_unaligned(a.add(len - sz).cast::<T>())
-                == ptr::read_unaligned(b.add(len - sz).cast::<T>()))
+            & (ptr::read_unaligned(a.add(len - sz).cast::<T>()) == ptr::read_unaligned(b.add(len - sz).cast::<T>()))
     }
 }
 #[inline(always)]
 unsafe fn eq32(a: *const u8, b: *const u8) -> bool {
     unsafe {
         let x0 = ptr::read_unaligned(a.cast::<u128>()) ^ ptr::read_unaligned(b.cast::<u128>());
-        let x1 = ptr::read_unaligned(a.add(16).cast::<u128>())
-            ^ ptr::read_unaligned(b.add(16).cast::<u128>());
+        let x1 = ptr::read_unaligned(a.add(16).cast::<u128>()) ^ ptr::read_unaligned(b.add(16).cast::<u128>());
         (x0 | x1) == 0
     }
 }
@@ -353,8 +319,7 @@ unsafe fn key_eq(a: *const u8, b: *const u8, len: usize) -> bool {
             16 => ptr::read_unaligned(a.cast::<u128>()) == ptr::read_unaligned(b.cast::<u128>()),
             24 => {
                 (ptr::read_unaligned(a.cast::<u128>()) == ptr::read_unaligned(b.cast::<u128>()))
-                    & (ptr::read_unaligned(a.add(16).cast::<u64>())
-                        == ptr::read_unaligned(b.add(16).cast::<u64>()))
+                    & (ptr::read_unaligned(a.add(16).cast::<u64>()) == ptr::read_unaligned(b.add(16).cast::<u64>()))
             }
             0 => true,
             1 => *a == *b,
@@ -366,8 +331,7 @@ unsafe fn key_eq(a: *const u8, b: *const u8, len: usize) -> bool {
             _ => {
                 let mut off = 0usize;
                 while off + 16 <= len {
-                    if ptr::read_unaligned(a.add(off).cast::<u128>())
-                        != ptr::read_unaligned(b.add(off).cast::<u128>())
+                    if ptr::read_unaligned(a.add(off).cast::<u128>()) != ptr::read_unaligned(b.add(off).cast::<u128>())
                     {
                         return false;
                     }
@@ -402,10 +366,9 @@ fn ht_insert_miss(
         };
         let key = match k {
             InsertKey::Inline(inl) => inl,
-            InsertKey::Wide(bytes, len, tail, tail_len, nulls) => [
-                ht_arena_put(ht, bytes, len, tail, tail_len)? as usize as u64,
-                nulls,
-            ],
+            InsertKey::Wide(bytes, len, tail, tail_len, nulls) => {
+                [ht_arena_put(ht, bytes, len, tail, tail_len)? as usize as u64, nulls]
+            }
         };
         let ext_idx = if ht.ext_stride == 0 {
             SIFT_HT_NO_EXT
@@ -417,13 +380,7 @@ fn ht_insert_miss(
             ht_ext_new(ht)?
         };
         let s = ht.slots.add(dst_at as usize);
-        *s = CSiftAggSlot64 {
-            hash64: hash,
-            key,
-            flags: 0,
-            ext_idx,
-            agg_raw: [0u8; 32],
-        };
+        *s = CSiftAggSlot64 { hash64: hash, key, flags: 0, ext_idx, agg_raw: [0u8; 32] };
         ctrl_set(ht, dst_at, hash_salt(hash));
         ht.count += 1;
         Ok(s)
@@ -453,9 +410,7 @@ unsafe fn ht_upsert_lenpfx_slow(
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 unsafe fn sse2_first_group_mask(ctrl: *const u8, pos: u32, hash: u64) -> u32 {
-    use core::arch::x86_64::{
-        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi64x,
-    };
+    use core::arch::x86_64::{__m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi64x};
     let s8 = u64::from(hash_salt(hash)).wrapping_mul(0x0101_0101_0101_0101);
     unsafe {
         let cv = _mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>());
@@ -486,9 +441,7 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
         let at = loop {
             #[cfg(target_arch = "x86_64")]
             let (mut m, e) = if USE_SIMD {
-                use core::arch::x86_64::{
-                    __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8,
-                };
+                use core::arch::x86_64::{__m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8};
                 let cv = _mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>());
                 (
                     _mm_movemask_epi8(_mm_cmpeq_epi8(cv, salt_vec)) as u32,
@@ -501,10 +454,7 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
                 )
             };
             #[cfg(not(target_arch = "x86_64"))]
-            let (mut m, e) = (
-                match16_fast(ctrl.add(pos as usize), salt),
-                match16_fast(ctrl.add(pos as usize), 0),
-            );
+            let (mut m, e) = (match16_fast(ctrl.add(pos as usize), salt), match16_fast(ctrl.add(pos as usize), 0));
             while m != 0 {
                 let s = slots.add((pos.wrapping_add(m.trailing_zeros()) & mask) as usize);
                 m &= m - 1;
@@ -516,13 +466,11 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
                             if s_r.key[1] != nulls {
                                 false
                             } else {
-                                let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>(s_r.key[0])
-                                    .cast_const();
+                                let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>(s_r.key[0]).cast_const();
                                 let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
                                 (*wk).len == len + tail_len
                                     && key_eq(at, bytes, len as usize)
-                                    && (tail_len == 0
-                                        || key_eq(at.add(len as usize), tail, tail_len as usize))
+                                    && (tail_len == 0 || key_eq(at.add(len as usize), tail, tail_len as usize))
                             }
                         }
                     };
@@ -595,8 +543,7 @@ pub unsafe fn sift_ht_clear(ht: *mut CSiftSaltedHT) {
         let t = &mut *ht;
         ht_free_sets(t);
         ht_new_gen(t);
-        sift_pg_base::guard::opt_slice_mut(t.ctrl, (t.capacity as usize) + SIFT_HT_GROUP_WIDTH)
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut(t.ctrl, (t.capacity as usize) + SIFT_HT_GROUP_WIDTH).fill(0);
         (t.count, t.ext_used) = (0, 0);
         ht_arena_clear(t);
     }
@@ -638,9 +585,7 @@ macro_rules! sse2_first_group_hit {
         let pos = ($hash as u32) & mask;
         let mut m = sse2_first_group_mask($t.ctrl, pos, $hash);
         while m != 0 {
-            let $s = $t
-                .slots
-                .add((pos.wrapping_add(m.trailing_zeros()) & mask) as usize);
+            let $s = $t.slots.add((pos.wrapping_add(m.trailing_zeros()) & mask) as usize);
             m &= m - 1;
             if (*$s).hash64 == $hash && $eq {
                 return Ok(($s, true));
@@ -781,11 +726,8 @@ pub(crate) unsafe fn upsert_batch(
             }
             let (h, key_v) = (*hashes.add(i), *keys.add(i));
             let (hit, at) = probe_inline_slot(t, h, key_v);
-            *out.add(i) = if !hit.is_null() {
-                hit
-            } else {
-                ht_insert_miss(t, at, h, InsertKey::Inline(key_v), false, lock_at)?
-            };
+            *out.add(i) =
+                if !hit.is_null() { hit } else { ht_insert_miss(t, at, h, InsertKey::Inline(key_v), false, lock_at)? };
         }
         Ok(())
     }

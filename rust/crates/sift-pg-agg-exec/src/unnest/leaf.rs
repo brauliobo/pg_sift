@@ -1,6 +1,5 @@
 use crate::abi::spec::{
-    CSiftAggExt, CSiftAggSpec, CSiftAggXDim, CSiftAggXElem, SIFT_AGG_XELEM_COLS,
-    SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
+    CSiftAggExt, CSiftAggSpec, CSiftAggXDim, CSiftAggXElem, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 use crate::abi::vec::SVEC_I64;
 use crate::common::agg_class_of_oid;
@@ -17,21 +16,18 @@ use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR,
-    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_VARLENA,
+    SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_INT,
+    SIFT_COLS_STR, SIFT_COLT_VARLENA,
 };
 use sift_abi::ffi::CSiftArrayLayout;
 pub use sift_abi::ffi::CSiftColDef;
 use sift_abi::pg::{INT8OID, NUMERICOID, TEXTOID};
 use sift_agg_exec::unnest::leaf::{
-    LEAF_HELD_OIDS, date_is_month_start, elem_fn_oid, extract_unit_month_inv, image_arr_kind,
-    month_unit_by_name, number_cast_read, numeric_cmp_op, path_has_hash_key, path_is_present,
-    path_matches_map_group, path_matches_member_leaf, path_matches_unnest_group,
-    unnest_input_of_joins, win_decode_frame_bits,
+    LEAF_HELD_OIDS, date_is_month_start, elem_fn_oid, extract_unit_month_inv, image_arr_kind, month_unit_by_name,
+    number_cast_read, numeric_cmp_op, path_has_hash_key, path_is_present, path_matches_map_group,
+    path_matches_member_leaf, path_matches_unnest_group, unnest_input_of_joins, win_decode_frame_bits,
 };
-use sift_agg_exec::unnest::plan::{
-    leaf_holds_type, month_unit_stride, shift_date, shift_interval_ok,
-};
+use sift_agg_exec::unnest::plan::{leaf_holds_type, month_unit_stride, shift_date, shift_interval_ok};
 use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AGG_SCALE_DATUM};
 pub type CSiftColSchema = sift_pg_base::abi::shared_types::CSiftColSchema<CSiftColDef>;
 /// C-ABI mirror of `SiftAggLeaves` (`src/agg/expr/pg.h`).
@@ -86,11 +82,7 @@ pub struct CSiftAggWindowSpec {
 sift_pg_base::from_zeros!(CSiftAggWindowSpec);
 #[inline]
 unsafe fn opt_cstr_bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
-    if p.is_null() {
-        None
-    } else {
-        Some(unsafe { CStr::from_ptr(p) }.to_bytes())
-    }
+    if p.is_null() { None } else { Some(unsafe { CStr::from_ptr(p) }.to_bytes()) }
 }
 #[inline]
 const fn interval_is_finite(iv: &CPgInterval) -> bool {
@@ -126,16 +118,11 @@ pub unsafe fn sift_agg_leaf_oid(d: *const CSiftColDef) -> u32 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_elem_vatt_col(attno: c_int, typid: u32) -> CSiftAggCol {
-    let elem =
-        attno >= SIFT_AGG_ELEM_VATT && attno < SIFT_AGG_ELEM_VATT + (SIFT_AGG_XELEM_COLS as i32);
+    let elem = attno >= SIFT_AGG_ELEM_VATT && attno < SIFT_AGG_ELEM_VATT + (SIFT_AGG_XELEM_COLS as i32);
     CSiftAggCol {
         attno,
         typid,
-        scale: if elem && typid == NUMERICOID {
-            SIFT_AGG_SCALE_DATUM
-        } else {
-            0
-        },
+        scale: if elem && typid == NUMERICOID { SIFT_AGG_SCALE_DATUM } else { 0 },
         collid: 0,
         src: if elem { SAGG_SRC_ELEM } else { SAGG_SRC_ATTR },
         dim: 0,
@@ -176,11 +163,7 @@ unsafe fn find_map_group(lv: &CSiftAggLeaves, att: c_int, mkey: *const c_char) -
         -1
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_group_of(
-    r: *const CSiftAggLeaves,
-    att: c_int,
-    key: *const c_char,
-) -> c_int {
+pub unsafe extern "C" fn sift_agg_unnest_group_of(r: *const CSiftAggLeaves, att: c_int, key: *const c_char) -> c_int {
     if r.is_null() || att < 0 {
         return -1;
     }
@@ -327,11 +310,7 @@ pub unsafe fn sift_rs_un_seed_unnest_array(
             }
         }
         if el.group_leaf >= 0 {
-            let want_store = if cls == SAGG_C_TEXT {
-                SIFT_COLS_STR
-            } else {
-                SIFT_COLS_INT
-            };
+            let want_store = if cls == SAGG_C_TEXT { SIFT_COLS_STR } else { SIFT_COLS_INT };
             for i in first..(first + n) {
                 let d = &*cols.add(i as usize);
                 if (d.attno as i32) == att
@@ -347,8 +326,7 @@ pub unsafe fn sift_rs_un_seed_unnest_array(
         }
         el.col_type[0] = elem_oid;
         el.ncols = 1;
-        el.col_leaf[0] >= 0
-            || (!is_table && el.group_leaf < 0 && sift_agg_image_elems_seed(r, e, elem_oid, att))
+        el.col_leaf[0] >= 0 || (!is_table && el.group_leaf < 0 && sift_agg_image_elems_seed(r, e, elem_oid, att))
     }
 }
 pub unsafe fn sift_rs_un_present_leaf(r: *const CSiftAggLeaves, att: c_int) -> c_int {
@@ -379,10 +357,7 @@ pub fn sift_rs_un_each_kind_slot(el: &mut CSiftAggXElem) -> c_int {
         return -1;
     }
     let nc = e.ncols.max(0) as usize;
-    let at = e.col_kind[2.min(nc)..nc]
-        .iter()
-        .position(|&k| k)
-        .map_or(nc, |off| 2 + off);
+    let at = e.col_kind[2.min(nc)..nc].iter().position(|&k| k).map_or(nc, |off| 2 + off);
     if at == nc {
         if nc == SIFT_AGG_XELEM_COLS {
             return -1;
@@ -448,8 +423,7 @@ pub unsafe fn sift_agg_image_elems_seed(
                 && (d.flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY)) == 0
             {
                 let prev = *e;
-                sift_pg_base::guard::opt_slice_mut(e.cast::<u8>(), size_of::<CSiftAggXElem>())
-                    .fill(0);
+                sift_pg_base::guard::opt_slice_mut(e.cast::<u8>(), size_of::<CSiftAggXElem>()).fill(0);
                 let out = &mut *e;
                 out.r#fn = prev.r#fn;
                 out.attno = prev.attno;
@@ -515,11 +489,7 @@ pub unsafe fn sift_agg_shift_interval_ok(iv: *const CPgInterval) -> bool {
     let v = unsafe { &*iv };
     shift_interval_ok(interval_is_finite(v), v.time, v.day, v.month)
 }
-pub unsafe extern "C" fn sift_agg_shift_date(
-    d0: i32,
-    iv: *const CPgInterval,
-    out: *mut i32,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_shift_date(d0: i32, iv: *const CPgInterval, out: *mut i32) -> bool {
     unsafe {
         if iv.is_null() {
             return false;
@@ -580,10 +550,7 @@ pub unsafe fn sift_agg_two_dim_deferred(spec: *const CSiftAggSpec, nsources: c_i
     }
 }
 /* ---- 3. Direct exports for win/runner.c and win/window.c ---- */
-pub unsafe fn sift_agg_window_partsort(
-    spec: *mut CSiftAggWindowSpec,
-    in_spec: *const CSiftAggInput,
-) {
+pub unsafe fn sift_agg_window_partsort(spec: *mut CSiftAggWindowSpec, in_spec: *const CSiftAggInput) {
     if spec.is_null() || in_spec.is_null() {
         return;
     }
@@ -637,22 +604,10 @@ pub unsafe fn sift_agg_window_partsort(
         }
     }
 }
-pub fn sift_rs_win_decode_frame_bits(
-    fbits: c_int,
-    start_off: i64,
-    end_off: i64,
-    fr_out: &mut CSiftWinFrame,
-) -> bool {
+pub fn sift_rs_win_decode_frame_bits(fbits: c_int, start_off: i64, end_off: i64, fr_out: &mut CSiftWinFrame) -> bool {
     let (has_frame, mode, start_kind, end_kind, exclude) = win_decode_frame_bits(fbits);
     if has_frame {
-        *fr_out = CSiftWinFrame {
-            mode,
-            start_kind,
-            end_kind,
-            start_off,
-            end_off,
-            exclude,
-        };
+        *fr_out = CSiftWinFrame { mode, start_kind, end_kind, start_off, end_off, exclude };
     }
     has_frame
 }

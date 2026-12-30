@@ -21,13 +21,7 @@ pub const fn facet_buf_key_sb(key: u64) -> u32 {
 /// `cutoff`, writing `[be64(key) || term]` into `dst` and returning `Some(8 + term.len())`.
 /// Returns `None` when `sb < cutoff` (caller visits immediately).
 #[must_use]
-pub fn facet_buf_encode_rec(
-    blk: u32,
-    off: u16,
-    term: &[u8],
-    cutoff: u32,
-    dst: &mut [u8],
-) -> (u64, Option<usize>) {
+pub fn facet_buf_encode_rec(blk: u32, off: u16, term: &[u8], cutoff: u32, dst: &mut [u8]) -> (u64, Option<usize>) {
     let key = facet_buf_key(blk, off);
     if facet_buf_key_sb(key) < cutoff {
         return (key, None);

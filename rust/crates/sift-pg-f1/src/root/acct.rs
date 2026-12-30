@@ -1,6 +1,4 @@
-use crate::abi::bm::{
-    BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_IMMUTABLE,
-};
+use crate::abi::bm::{BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_IMMUTABLE};
 use crate::abi::pg_req::{RootArgument, RootFormat, RootStats};
 use crate::bm25::SiftSegEntry;
 use crate::common::corrupt_err;
@@ -14,8 +12,7 @@ use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
 use crate::seg::dict_exports::sift_rs_cseg_dict_stored;
 use crate::seg::net_exports::sift_rs_cseg_net_pages;
 use crate::seg::pagg::{
-    sift_rs_cseg_hll_bytes, sift_rs_cseg_preagg_bytes, sift_rs_cseg_run_bytes,
-    sift_rs_cseg_set_bytes,
+    sift_rs_cseg_hll_bytes, sift_rs_cseg_preagg_bytes, sift_rs_cseg_run_bytes, sift_rs_cseg_set_bytes,
 };
 use crate::seg::points_read::{sift_rs_cseg_gorder_bytes, sift_rs_cseg_point_bytes};
 use core::ffi::{c_char, c_int};
@@ -48,7 +45,8 @@ fn emit_row(
     bytes: i64,
 ) -> Result<(), SiftError> {
     let _r = unsafe {
-        pg_leaf!(RootArgument; i32s_0: 1, p0: rsi, p1: section.as_ptr().cast_mut(), p2: leaf.cast_mut(), i64s_0: bytes).try_run()?
+        pg_leaf!(RootArgument; i32s_0: 1, p0: rsi, p1: section.as_ptr().cast_mut(), p2: leaf.cast_mut(), i64s_0: bytes)
+            .try_run()?
     };
     *total += bytes;
     Ok(())
@@ -68,10 +66,7 @@ fn add_segment(
             let rec = cseg_unit_impl(seg, u, &mut len)?;
             let mut v = SiftCUnitViewC::default();
             if !sift_cunit_parse(rec, len, sr.schema, &mut v) {
-                return Err(corrupt_err(format!(
-                    "Unit {u} of segment {} does not parse.",
-                    sr.entry.seg_gen
-                )));
+                return Err(corrupt_err(format!("Unit {u} of segment {} does not parse.", sr.entry.seg_gen)));
             }
             for (c, chunk_c) in chunks.iter_mut().enumerate().take(ncols) {
                 let cl = i64::from(*v.chunk_len.add(c));
@@ -96,18 +91,11 @@ fn add_segment(
         sift_rs_cseg_set_bytes(seg, &mut sets_u)?;
         sift_rs_cseg_run_bytes(seg, &mut runs_u)?;
         sift_rs_cseg_hll_bytes(seg, &mut hlls_u)?;
-        let (preagg_b, point_b, gorder_b, sets_b, runs_b, hlls_b) = (
-            preagg_u as i64,
-            point_u as i64,
-            gorder_u as i64,
-            sets_u as i64,
-            runs_u as i64,
-            hlls_u as i64,
-        );
+        let (preagg_b, point_b, gorder_b, sets_b, runs_b, hlls_b) =
+            (preagg_u as i64, point_u as i64, gorder_u as i64, sets_u as i64, runs_u as i64, hlls_u as i64);
         let mut net_at = 0u64;
-        let net_pages: u32 = sift_pg_base::guard::result_out(0, |output| {
-            sift_rs_cseg_net_pages(seg, &mut net_at, output)
-        })?;
+        let net_pages: u32 =
+            sift_pg_base::guard::result_out(0, |output| sift_rs_cseg_net_pages(seg, &mut net_at, output))?;
         s.preagg += preagg_b;
         s.unit_dir += (h.sections[SIFT_SEC_POSTINGS].len as i64) - chunk_total;
         s.point_dir += point_b;
@@ -120,8 +108,7 @@ fn add_segment(
         s.sbdir_schema += h.sections[SIFT_SEC_DOCMAP].len as i64;
         s.net += i64::from(net_pages) * (BLCKSZ as i64);
         let docmap_end = (h.sections[SIFT_SEC_DOCMAP].off + h.sections[SIFT_SEC_DOCMAP].len) as i64;
-        s.page_overhead +=
-            ((stream_pages - u64::from(net_pages)) as i64) * (BLCKSZ as i64) - docmap_end;
+        s.page_overhead += ((stream_pages - u64::from(net_pages)) as i64) * (BLCKSZ as i64) - docmap_end;
         s.headers += (1 + i64::from(h.live_npages)) * (BLCKSZ as i64);
         Ok(())
     }
@@ -141,8 +128,7 @@ unsafe fn col_f1_sections_impl(
             let mut dicts: Vec<i64> = Vec::new();
             let mut sums = SegSums::default();
             for e in entries {
-                if e.kind != SIFT_SEG_IMMUTABLE || (only_gen != 0 && (e.seg_gen as i64) != only_gen)
-                {
+                if e.kind != SIFT_SEG_IMMUTABLE || (only_gen != 0 && (e.seg_gen as i64) != only_gen) {
                     continue;
                 }
                 let seg = cseg_open_impl(rel, e as *const SiftSegEntry, cur_mcxt)?;
@@ -189,13 +175,7 @@ unsafe fn col_f1_sections_impl(
                     emit_row(rsi, &mut total, label, ptr::null(), val)?;
                 }
             }
-            emit_row(
-                rsi,
-                &mut total,
-                b"page_overhead\0",
-                ptr::null(),
-                sums.page_overhead,
-            )?;
+            emit_row(rsi, &mut total, b"page_overhead\0", ptr::null(), sums.page_overhead)?;
             emit_row(rsi, &mut total, b"headers\0", ptr::null(), sums.headers)?;
             if only_gen != 0 {
                 return Ok(());
@@ -204,13 +184,7 @@ unsafe fn col_f1_sections_impl(
             let free_blocks = r_fr.i64s_0;
             let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()?;
             let rel_blocks = i64::from(r_nb.u32s_1);
-            emit_row(
-                rsi,
-                &mut total,
-                b"free\0",
-                ptr::null(),
-                free_blocks * (BLCKSZ as i64),
-            )?;
+            emit_row(rsi, &mut total, b"free\0", ptr::null(), free_blocks * (BLCKSZ as i64))?;
             let size = rel_blocks * (BLCKSZ as i64);
             let rem = size - total;
             emit_row(rsi, &mut total, b"other\0", ptr::null(), rem)?;
@@ -222,13 +196,9 @@ unsafe fn col_f1_sections_impl(
         res
     }
 }
-unsafe fn run_sections_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    has_gen_arg: bool,
-) -> Result<(), SiftError> {
+unsafe fn run_sections_sql(fcinfo: *mut sift_abi::HostCallInfo, has_gen_arg: bool) -> Result<(), SiftError> {
     unsafe {
-        let r_arg =
-            pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b1: has_gen_arg).try_run()?;
+        let r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b1: has_gen_arg).try_run()?;
         let relid = r_arg.u32s_0;
         let only_gen = if has_gen_arg { r_arg.i64s_0 } else { 0 };
         let rel = super::pg_callbacks::relation_open(relid, ACCESS_SHARE_LOCK, true)?;

@@ -21,9 +21,8 @@ const SIFT_SQL_LEAVES: c_int = 5;
 const SIFT_SQL_SECTIONS: c_int = 6;
 const SIFT_SQL_VERIFY: c_int = 7;
 use super::prims::{
-    maint_check_close, maint_check_open, maint_gran_meta, maint_leaves_begin, maint_read_ranges,
-    maint_seg_corrupt, sift_f2s3_maint_leaves_emit_close_try,
-    sift_f2s3_maint_leaves_part_stats_try, sift_f2s3_maint_sql_dispatch_try,
+    maint_check_close, maint_check_open, maint_gran_meta, maint_leaves_begin, maint_read_ranges, maint_seg_corrupt,
+    sift_f2s3_maint_leaves_emit_close_try, sift_f2s3_maint_leaves_part_stats_try, sift_f2s3_maint_sql_dispatch_try,
     sift_f2s3_maint_verify_try,
 };
 unsafe extern "C" {
@@ -42,9 +41,7 @@ unsafe fn read_granule_hdr_buf(
             return Ok(None);
         }
         let gslice = opt_slice(gm.gdir, gm.ng as usize);
-        let ranges = match plan_granule_hdr_ranges_gdir(
-            gslice, gm.has_sec, gm.sec_off, gm.sec_len, hdrlen,
-        ) {
+        let ranges = match plan_granule_hdr_ranges_gdir(gslice, gm.has_sec, gm.sec_off, gm.sec_len, hdrlen) {
             Ok(rs) => {
                 sift_host_free(gm.gdir);
                 rs
@@ -54,22 +51,10 @@ unsafe fn read_granule_hdr_buf(
                 return Err(maint_seg_corrupt(gm.part_gen, bad_g, true));
             }
         };
-        let cranges: Vec<CByteRange> = ranges
-            .iter()
-            .map(|r| CByteRange {
-                off: r.off,
-                len: r.len,
-                dst_off: r.dst_off,
-            })
-            .collect();
+        let cranges: Vec<CByteRange> =
+            ranges.iter().map(|r| CByteRange { off: r.off, len: r.len, dst_off: r.dst_off }).collect();
         let mut buf = vec![0u8; (gm.ng as usize) * (hdrlen as usize)];
-        maint_read_ranges(
-            index,
-            part,
-            cranges.as_ptr(),
-            gm.ng as i32,
-            buf.as_mut_ptr(),
-        )?;
+        maint_read_ranges(index, part, cranges.as_ptr(), gm.ng as i32, buf.as_mut_ptr())?;
         Ok(Some((buf, gm.ng, nchunks, hdrlen, gm.part_gen)))
     }
 }
@@ -82,24 +67,19 @@ pub unsafe fn sift_f2_part_chunk_refs(
     unsafe {
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
-                let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)?
-                else {
+                let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? else {
                     return Ok(());
                 };
                 for g in 0..ng {
                     let base = (g as usize) * (hdrlen as usize);
-                    let magic =
-                        u32::from_ne_bytes(buf[base..base + 4].try_into().unwrap_or([0; 4]));
-                    let nc =
-                        u16::from_ne_bytes(buf[base + 6..base + 8].try_into().unwrap_or([0; 2]));
+                    let magic = u32::from_ne_bytes(buf[base..base + 4].try_into().unwrap_or([0; 4]));
+                    let nc = u16::from_ne_bytes(buf[base + 6..base + 8].try_into().unwrap_or([0; 2]));
                     if magic != SIFT_GRANULE_MAGIC || u32::from(nc) != nchunks {
                         return Err(maint_seg_corrupt(part_gen, g, false));
                     }
                     let chunks_off = base + (SIFT_GRANULE_HEADER_BASE as usize);
                     for c in 0..(usize::from(nc).saturating_sub(1)) {
-                        let ref_ptr = buf
-                            .as_ptr()
-                            .add(chunks_off + (c + 1) * (CHUNK_REF_BYTES as usize));
+                        let ref_ptr = buf.as_ptr().add(chunks_off + (c + 1) * (CHUNK_REF_BYTES as usize));
                         cb(c as i32, ref_ptr.cast(), arg);
                     }
                 }
@@ -141,27 +121,20 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         let nc = usize::try_from(ncols).unwrap_or(0);
         let mut lc = vec![LeafCensusC::default(); nc.max(1)];
         let mr = mf_read_range(index, ptr::null(), ptr::null())?;
-        let walk_res =
-            super::walk_entry_parts(index, mr.entries, mr.n, c"sift leaves part", |e, d| {
-                let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
-                let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, &mut lc[..nc])?;
-                if !has_cs {
-                    if let Some((buf, ng, nchunks, hdrlen, part_gen)) =
-                        read_granule_hdr_buf(index, part)?
+        let walk_res = super::walk_entry_parts(index, mr.entries, mr.n, c"sift leaves part", |e, d| {
+            let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
+            let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, &mut lc[..nc])?;
+            if !has_cs {
+                if let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? {
+                    if let Err(bad_g) =
+                        census_granule_hdrs(&buf, ng as usize, nchunks as u16, hdrlen as usize, &mut lc[..nc])
                     {
-                        if let Err(bad_g) = census_granule_hdrs(
-                            &buf,
-                            ng as usize,
-                            nchunks as u16,
-                            hdrlen as usize,
-                            &mut lc[..nc],
-                        ) {
-                            return Err(maint_seg_corrupt(part_gen, bad_g, false));
-                        }
+                        return Err(maint_seg_corrupt(part_gen, bad_g, false));
                     }
                 }
-                Ok(())
-            });
+            }
+            Ok(())
+        });
         sift_host_free(mr.entries);
         walk_res?;
         sift_f2s3_maint_leaves_emit_close_try(fcinfo, index, lc.as_ptr(), ncols)?;

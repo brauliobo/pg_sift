@@ -1,5 +1,8 @@
 pub(crate) use crate::abi::consts::SIFT_COL_MAX_COLS;
+pub(crate) use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 pub(crate) use crate::consts::SIFT_PAGG_MAX_DIMS;
+pub(crate) use crate::consts::{SIFT_CAL_DAY, SIFT_CAL_MONTH, SIFT_PAGG_CAL, SIFT_PAGG_MAX_MEAS};
+pub(crate) use crate::consts::{SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
 use crate::core::bit_test;
 use crate::core::wide::SiftW128C;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
@@ -8,16 +11,18 @@ use crate::table::host_helpers::{si_append, si_reset};
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_abi::col::{
-    SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_TIMESTAMP,
-    SIFT_COLT_TIMESTAMPTZ,
+    SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
 use sift_abi::varint::put_varint;
 use sift_f1_store::pagg_records::{DSETS_SPAN, PAGG_DATE_DAYS, PAGG_EPOCH_DAYS, PAGG_TS_DAYS, PAGG_USECS_DAY};
+pub(crate) use sift_f1_store::pagg_records::{
+    PAGG_MAX_TUPLES, PAGG_MEASLEN, PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAL_YEAR, SIFT_CDSETS_LEAVES,
+    SIFT_PAGG_CAL_PERMILLE, SIFT_PAGG_CAL_ROWS, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_CUBE_MIN_BUDGET, SIFT_PAGG_DEF_GROUPS,
+    SIFT_PAGG_DEF_MEAS, SIFT_PAGG_DEF_PERMILLE, SIFT_PAGG_EXC_DIV, SIFT_PAGG_EXC_ROWS, SIFT_PAGG_EXC_SHARE,
+    SIFT_PAGG_KEYGROUP_CAL_GROUPS, SIFT_PAGG_MIN_BUDGET, SIFT_PAGG_ROLLUP_MIN, SIFT_PAGG_ROLLUP_PERMILLE,
+    SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SIFT_PAGG_SPEC_DIMS,
+};
 pub use sift_f1_store::pagg_records::{SIFT_PAGG_CAL_GROUPS, SiftCRollupNeedMeasC};
-pub(crate) use sift_f1_store::pagg_records::{PAGG_MAX_TUPLES, PAGG_MEASLEN, PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAL_YEAR, SIFT_CDSETS_LEAVES, SIFT_PAGG_CAL_PERMILLE, SIFT_PAGG_CAL_ROWS, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_CUBE_MIN_BUDGET, SIFT_PAGG_DEF_GROUPS, SIFT_PAGG_DEF_MEAS, SIFT_PAGG_DEF_PERMILLE, SIFT_PAGG_EXC_DIV, SIFT_PAGG_EXC_ROWS, SIFT_PAGG_EXC_SHARE, SIFT_PAGG_KEYGROUP_CAL_GROUPS, SIFT_PAGG_MIN_BUDGET, SIFT_PAGG_ROLLUP_MIN, SIFT_PAGG_ROLLUP_PERMILLE, SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SIFT_PAGG_SPEC_DIMS};
-pub(crate) use crate::consts::{SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
-pub(crate) use crate::consts::{SIFT_CAL_DAY, SIFT_CAL_MONTH, SIFT_PAGG_CAL, SIFT_PAGG_MAX_MEAS};
-pub(crate) use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 #[cfg(feature = "host-pg")]
 pub(crate) const SIFT_SUPER_LEAF_OK: u32 = sift_f1_store::super_leaf::SUPER_LEAF_OK;
 /// C-ABI mirror of `SiftCLeafAgg` in `src/col/f1/portable.h`.
@@ -44,9 +49,7 @@ pub struct SiftCAggC {
     pub flags: u32,
     pub has_sums: bool,
 }
-pub use sift_pg_col::host::types::{
-    SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC, SiftCSuperLeafC,
-};
+pub use sift_pg_col::host::types::{SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC, SiftCSuperLeafC};
 const _: () = assert!(size_of::<SiftCSuperLeafC>() == 64);
 pub use crate::table::col::ktab::SiftCHistDimC;
 /// C-ABI mirror of `SiftCHist` in `src/col/f1/portable.h`.
@@ -123,12 +126,7 @@ pub(crate) struct Rd<'a> {
 impl<'a> Rd<'a> {
     #[inline]
     pub(crate) fn new(data: &'a [u8]) -> Self {
-        Self {
-            data,
-            pos: 0,
-            bad: false,
-            measlen: false,
-        }
+        Self { data, pos: 0, bad: false, measlen: false }
     }
     #[inline]
     pub(crate) fn rem(&self) -> usize {
@@ -182,10 +180,8 @@ impl<'a> Rd<'a> {
         mcxt: *mut sift_abi::HostMemCtx,
         n: usize,
     ) -> Option<(*mut u32, u32)> {
-        let ptr = unsafe {
-            crate::table::host_helpers::host_alloc(mcxt, n * core::mem::size_of::<u32>(), 4, false)
-        }
-        .cast::<u32>();
+        let ptr = unsafe { crate::table::host_helpers::host_alloc(mcxt, n * core::mem::size_of::<u32>(), 4, false) }
+            .cast::<u32>();
         if ptr.is_null() {
             return None;
         }
@@ -277,23 +273,14 @@ pub fn cal_cell(grain: i32, day: i64) -> i64 {
 }
 pub use self::cal_cell as sift_cpagg_cal_cell;
 pub fn sift_cpagg_cal_key_ok(col_type: c_int, grain: c_int, key: i64) -> bool {
-    let lim = if col_type == i32::from(SIFT_COLT_DATE) {
-        PAGG_DATE_DAYS
-    } else {
-        PAGG_TS_DAYS
-    };
-    (SIFT_CAL_DAY..=SIFT_CAL_YEAR).contains(&grain)
-        && key >= cal_min()
-        && key <= lim
-        && cal_cell(grain, key) == key
+    let lim = if col_type == i32::from(SIFT_COLT_DATE) { PAGG_DATE_DAYS } else { PAGG_TS_DAYS };
+    (SIFT_CAL_DAY..=SIFT_CAL_YEAR).contains(&grain) && key >= cal_min() && key <= lim && cal_cell(grain, key) == key
 }
 pub(crate) fn cal_type_inner(s: crate::abi::F1SchemaView<'_>, c: usize) -> bool {
     let Some(d) = s.col(c) else {
         return false;
     };
-    (d.col_type == SIFT_COLT_DATE
-        || d.col_type == SIFT_COLT_TIMESTAMP
-        || d.col_type == SIFT_COLT_TIMESTAMPTZ)
+    (d.col_type == SIFT_COLT_DATE || d.col_type == SIFT_COLT_TIMESTAMP || d.col_type == SIFT_COLT_TIMESTAMPTZ)
         && d.store == SIFT_COLS_INT
         && d.parent < 0
 }
@@ -324,13 +311,7 @@ pub(crate) fn cal_days_inner(c: &SiftCPaggColC, date: bool, nrows: u32, out: &mu
         true
     }
 }
-pub(crate) fn cal_cells_inner(
-    c: &SiftCPaggColC,
-    nrows: u32,
-    grain: i32,
-    days: &[i64],
-    out: &mut [i64],
-) {
+pub(crate) fn cal_cells_inner(c: &SiftCPaggColC, nrows: u32, grain: i32, days: &[i64], out: &mut [i64]) {
     let (mut last_day, mut last_cell, mut have) = (0i64, 0i64, false);
     for i in 0..(nrows as usize) {
         if unsafe { bit_test(c.nulls, i as u32) } {
@@ -359,9 +340,7 @@ pub unsafe fn sift_cpagg_cal_rows(
         let (Some(sv), cr) = (crate::abi::F1SchemaView::from_ptr(s), &*c) else {
             return false;
         };
-        let date = sv
-            .col(leaf as usize)
-            .is_some_and(|d| d.col_type == SIFT_COLT_DATE);
+        let date = sv.col(leaf as usize).is_some_and(|d| d.col_type == SIFT_COLT_DATE);
         let n = cr.n as usize;
         let mut days = vec![0i64; n.max(1)];
         if !cal_days_inner(cr, date, cr.n, &mut days) {
@@ -374,9 +353,7 @@ pub unsafe fn sift_cpagg_cal_rows(
 }
 #[inline]
 fn dsets_type_ok(d: &SiftColDef) -> bool {
-    d.store == SIFT_COLS_INT
-        && d.parent < 0
-        && (d.col_type == SIFT_COLT_INT2 || d.col_type == SIFT_COLT_INT4)
+    d.store == SIFT_COLS_INT && d.parent < 0 && (d.col_type == SIFT_COLT_INT2 || d.col_type == SIFT_COLT_INT4)
 }
 pub unsafe fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_int) -> c_int {
     unsafe {
@@ -396,11 +373,7 @@ pub unsafe fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_int) -> c_int
                 n += 1;
             }
         }
-        if dsets_type_ok(leaf_def) && n < SIFT_CDSETS_LEAVES {
-            n
-        } else {
-            -1
-        }
+        if dsets_type_ok(leaf_def) && n < SIFT_CDSETS_LEAVES { n } else { -1 }
     }
 }
 pub unsafe fn sift_cdsets_leaf_ok(s: *const SiftColSchema, leaf: c_int) -> bool {
@@ -521,8 +494,7 @@ pub unsafe fn sift_cdsets_leaves(
         let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
         let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
         let mbytes = u64::from(nmonths) * 8;
-        if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols as u32)
-        {
+        if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols as u32) {
             return -1;
         }
         *cal = cal_id as i32;
@@ -547,10 +519,6 @@ pub unsafe fn sift_cdsets_leaves(
             prev = lf as i32;
             *leaf.add(i as usize) = lf as i32;
         }
-        if at == u64::from(len) {
-            nleaf as i32
-        } else {
-            -1
-        }
+        if at == u64::from(len) { nleaf as i32 } else { -1 }
     }
 }

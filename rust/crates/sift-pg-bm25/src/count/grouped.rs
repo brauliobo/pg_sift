@@ -1,24 +1,21 @@
 use super::pages::{CountCtx, GroupVerifyFn, visible_offsets};
 use crate::eval_abi::{
-    CSiftFilterSB, CSiftGroupCounts, CSiftPageMatch, CSiftPlan, eval_call_group_verify,
-    eval_doc_pass, sift_key_to_tid,
+    CSiftFilterSB, CSiftGroupCounts, CSiftPageMatch, CSiftPlan, eval_call_group_verify, eval_doc_pass, sift_key_to_tid,
 };
 use crate::host::{
-    alloc_typed, check_interrupts_err, pg_alloc_res, pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
-    repalloc_res, res_out_to_status,
+    alloc_typed, check_interrupts_err, pg_alloc_res, pg_mcxt_delete, pg_mcxt_reset, pg_pfree, repalloc_res,
+    res_out_to_status,
 };
-use crate::iter::{
-    filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
-};
+use crate::iter::{filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end};
 use crate::liveness::{seg_live_mask_rs, seg_page_live_rs};
 use crate::seg_abi::{
-    CItemPointerData, CSiftAttrBlock, CSiftDocChunk, CSiftSegment, SIFT_ATTR_MAXCOLS,
-    SIFT_ATTR_RAW, SIFT_AV_NULL, SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS,
-    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, seg_sr_release, sift_block_sb, sift_key_block,
+    CItemPointerData, CSiftAttrBlock, CSiftDocChunk, CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_ATTR_RAW, SIFT_AV_NULL,
+    SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, seg_sr_release,
+    sift_block_sb, sift_key_block,
 };
 use crate::segment::{
-    seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols,
-    sift_rs_r3_seg_block_attr, sift_seg_attr_page_mask,
+    seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,
+    sift_seg_attr_page_mask,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -39,21 +36,14 @@ fn group_hash(keys: &[i64], nullmask: u8) -> u64 {
     }
     h
 }
-unsafe fn group_counts_add(
-    gc: &mut CSiftGroupCounts,
-    keys: &[i64],
-    nullmask: u8,
-) -> Result<(), SiftError> {
+unsafe fn group_counts_add(gc: &mut CSiftGroupCounts, keys: &[i64], nullmask: u8) -> Result<(), SiftError> {
     let nk = gc.nkeys as usize;
     unsafe {
         if gc.ngroups == gc.cap {
             let new_cap = if gc.cap == 0 { 64 } else { gc.cap * 2 };
             let new_htcap = if gc.htcap == 0 { 128 } else { gc.htcap * 2 };
-            let (ks, ns, cs) = (
-                (new_cap as usize) * nk * size_of::<i64>(),
-                new_cap as usize,
-                (new_cap as usize) * size_of::<i64>(),
-            );
+            let (ks, ns, cs) =
+                ((new_cap as usize) * nk * size_of::<i64>(), new_cap as usize, (new_cap as usize) * size_of::<i64>());
             if gc.cap == 0 {
                 gc.keys = pg_alloc_res(ptr::null_mut(), ks, false, false)?;
                 gc.nulls = pg_alloc_res(ptr::null_mut(), ns, false, false)?;
@@ -125,10 +115,7 @@ fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
         } else if code == ab.unk {
             (SIFT_AV_UNKNOWN, 0)
         } else {
-            (
-                0,
-                (ab.base as u64).wrapping_add(code).wrapping_sub(1) as i64,
-            )
+            (0, (ab.base as u64).wrapping_add(code).wrapping_sub(1) as i64)
         }
     }
 }
@@ -202,13 +189,7 @@ unsafe fn count_group_grouped(
         host_result!(sift_rs_r3_seg_attr_ncols(seg, &raw mut seg_ncols))?;
         if plan.nattrs > 0 && seg_ncols > 0 {
             let mut excl = false;
-            host_result!(sift_rs_r3_seg_attr_excludes(
-                seg,
-                g.gid,
-                plan.attrs,
-                plan.nattrs,
-                &raw mut excl
-            ))?;
+            host_result!(sift_rs_r3_seg_attr_excludes(seg, g.gid, plan.attrs, plan.nattrs, &raw mut excl))?;
             if excl {
                 seg_sr_release(&raw mut (&mut *seg).sr);
                 return Ok(0);
@@ -229,11 +210,7 @@ unsafe fn count_group_grouped(
             }
         }
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        let has_dc = if need_cols != 0 {
-            seg_docs_rs(&mut *seg, g.gid, &mut dc)?
-        } else {
-            false
-        };
+        let has_dc = if need_cols != 0 { seg_docs_rs(&mut *seg, g.gid, &mut dc)? } else { false };
         let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
         let (mut cur_block, mut total) = (-1i32, 0i64);
         let mut off = g.off;
@@ -246,8 +223,7 @@ unsafe fn count_group_grouped(
                 let mut unknown = [0u64; SIFT_OFFMASK_WORDS];
                 let mut known = [0u64; SIFT_OFFMASK_WORDS];
                 sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
-                let mut keep = fs.is_null()
-                    || filter_page_mask(plan.filter, &*fs, page as i32, mask.as_mut_ptr());
+                let mut keep = fs.is_null() || filter_page_mask(plan.filter, &*fs, page as i32, mask.as_mut_ptr());
                 if keep && dirty {
                     keep = seg_live_mask_rs(&mut *seg, g.gid, page as i32, mask.as_mut_ptr())? != 0;
                 }
@@ -257,13 +233,7 @@ unsafe fn count_group_grouped(
                     if has_dc && b != cur_block {
                         for col in 0..seg_ncols {
                             if (need_cols & (1u8 << col)) != 0 {
-                                load_seg_attr_col(
-                                    &mut *seg,
-                                    &dc,
-                                    b,
-                                    col,
-                                    &mut attr_blk[col as usize],
-                                )?;
+                                load_seg_attr_col(&mut *seg, &dc, b, col, &mut attr_blk[col as usize])?;
                             }
                         }
                         cur_block = b;
@@ -274,13 +244,7 @@ unsafe fn count_group_grouped(
                         } else {
                             ptr::null()
                         };
-                        sift_seg_attr_page_mask(
-                            ab,
-                            pg as i32,
-                            at,
-                            mask.as_mut_ptr(),
-                            unknown.as_mut_ptr(),
-                        );
+                        sift_seg_attr_page_mask(ab, pg as i32, at, mask.as_mut_ptr(), unknown.as_mut_ptr());
                     }
                     if mask.iter().any(|&v| v != 0) {
                         if !has_dc || !all_gcols {
@@ -292,24 +256,14 @@ unsafe fn count_group_grouped(
                             any_known |= known[k];
                         }
                         if any_known != 0 && visible_offsets(cc, blk, &mut known)? > 0 {
-                            total += attr_group_count_bits(
-                                &attr_blk,
-                                gcols,
-                                pg,
-                                &known,
-                                None,
-                                &mut unknown,
-                                false,
-                                gc,
-                            )?;
+                            total +=
+                                attr_group_count_bits(&attr_blk, gcols, pg, &known, None, &mut unknown, false, gc)?;
                         }
                         for k in 0..SIFT_OFFMASK_WORDS {
                             let mut bits = mask[k] & unknown[k];
                             while bits != 0 {
-                                let mut tid = CItemPointerData::new(
-                                    blk,
-                                    (k * 64 + bits.trailing_zeros() as usize + 1) as u16,
-                                );
+                                let mut tid =
+                                    CItemPointerData::new(blk, (k * 64 + bits.trailing_zeros() as usize + 1) as u16);
                                 verify_and_count_group_tid(
                                     &mut *cc.plan,
                                     verify,
@@ -355,15 +309,7 @@ unsafe fn verify_and_count_group_tid(
     let mut nm = 0u8;
     unsafe {
         plan.stats.candidates += 1;
-        let ok = eval_call_group_verify(
-            verify,
-            arg,
-            tid,
-            false,
-            ptr::null_mut(),
-            keys.as_mut_ptr(),
-            &raw mut nm,
-        )?;
+        let ok = eval_call_group_verify(verify, arg, tid, false, ptr::null_mut(), keys.as_mut_ptr(), &raw mut nm)?;
         if ok {
             group_counts_add(gc, &keys[..ngcols], nm)?;
             *total += 1;
@@ -386,11 +332,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
     unsafe {
         res_out_to_status(
             (|| -> Result<i64, SiftError> {
-                sift_pg_base::guard::opt_slice_mut(
-                    gc.cast::<u8>(),
-                    core::mem::size_of::<CSiftGroupCounts>(),
-                )
-                .fill(0);
+                sift_pg_base::guard::opt_slice_mut(gc.cast::<u8>(), core::mem::size_of::<CSiftGroupCounts>()).fill(0);
                 let gc_ref = &mut *gc;
                 gc_ref.nkeys = ngcols;
                 let gcols = gcols_ptr;
@@ -456,8 +398,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                     (&mut *plan).stats.verified = total;
                     return Ok(total);
                 }
-                let (mut cc, it) =
-                    CountCtx::open(c"sift group count", plan, vis, None, ptr::null_mut())?;
+                let (mut cc, it) = CountCtx::open(c"sift group count", plan, vis, None, ptr::null_mut())?;
                 let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
                 let mut total = 0i64;
                 let res = (|| -> Result<(), SiftError> {
@@ -467,11 +408,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         let mut any = 0u64;
                         let nattrs = (&*plan).nattrs;
                         for (wd, sw) in sure.iter_mut().enumerate() {
-                            *sw = if pm.recheck {
-                                pm.sure[wd]
-                            } else {
-                                pm.offmask[wd]
-                            };
+                            *sw = if pm.recheck { pm.sure[wd] } else { pm.offmask[wd] };
                             if nattrs > 0 {
                                 *sw &= pm.attr_sure[wd];
                             }
@@ -480,10 +417,8 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                             while m != 0 {
                                 let low = m & m.wrapping_neg();
                                 let doc_needed = pm.recheck && (pm.sure[wd] & low) == 0;
-                                let mut tid = CItemPointerData::new(
-                                    pm.blk,
-                                    (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
-                                );
+                                let mut tid =
+                                    CItemPointerData::new(pm.blk, (wd * 64 + m.trailing_zeros() as usize + 1) as u16);
                                 let mut doc = ptr::null_mut();
                                 let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
                                 let mut nm = 0u8;
@@ -533,8 +468,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                 let mut live = [0u64; SIFT_OFFMASK_WORDS];
                                 seg_page_live_rs(&mut *seg, &dc, page, live.as_mut_ptr())?;
                                 if (0..SIFT_OFFMASK_WORDS).any(|k| (sure[k] & live[k]) != 0) {
-                                    let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed();
-                                        SIFT_ATTR_MAXCOLS];
+                                    let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
                                     for &col in gcols {
                                         host_result!(sift_rs_r3_seg_block_attr(
                                             seg,

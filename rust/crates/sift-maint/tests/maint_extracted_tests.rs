@@ -1,9 +1,8 @@
 use sift_maint::horizon_holds::{HorizonHoldTable, VacuumHoldFrame, VacuumHoldKey};
 use sift_maint::progress_abi_types::{CBoundValue, CProgressHandle, CProgressRow, same_operation};
 use sift_maint::shm_defer::{
-    CMaintDeferDbs, SIFT_MAINT_DEFER_DBS_MAX, SIFT_MK_PEND_DEL_FOLD, SIFT_TIER_P0_UINT,
-    SIFT_TIER_P1_UINT, defer_add, defer_has, fast_reserve, is_l0_drain, part_parallel,
-    pool_of_tier,
+    CMaintDeferDbs, SIFT_MAINT_DEFER_DBS_MAX, SIFT_MK_PEND_DEL_FOLD, SIFT_TIER_P0_UINT, SIFT_TIER_P1_UINT, defer_add,
+    defer_has, fast_reserve, is_l0_drain, part_parallel, pool_of_tier,
 };
 
 #[test]
@@ -35,24 +34,15 @@ fn defer_dbs_handles_inline_overflow_and_exhaustion() {
 #[test]
 fn horizon_hold_table_subxact_commit_abort_and_release() {
     let mut tbl = HorizonHoldTable::new();
-    let k = VacuumHoldKey {
-        rel_id: 42,
-        db_id: 7,
-    };
+    let k = VacuumHoldKey { rel_id: 42, db_id: 7 };
     let idx = tbl.find(k, true);
     assert_eq!(idx, Some(0));
     tbl.holds[0].depth = 2;
     tbl.holds[0].pin_depth = 1;
     tbl.holds[0].fence = 1234;
     tbl.holds[0].nframes = 2;
-    tbl.holds[0].frames[0] = VacuumHoldFrame {
-        subxid: 1,
-        is_pin: false,
-    };
-    tbl.holds[0].frames[1] = VacuumHoldFrame {
-        subxid: 2,
-        is_pin: true,
-    };
+    tbl.holds[0].frames[0] = VacuumHoldFrame { subxid: 1, is_pin: false };
+    tbl.holds[0].frames[1] = VacuumHoldFrame { subxid: 2, is_pin: true };
 
     // Abort subxid 2 removes the pin frame and decrements depth & pin_depth.
     tbl.on_subxact(true, 2, 1);
@@ -77,28 +67,14 @@ fn maint_policy_and_progress_helpers() {
     assert_eq!(fast_reserve(1), 0);
     assert_eq!(fast_reserve(3), 1);
     assert_eq!(fast_reserve(9), 3);
-    assert_ne!(
-        pool_of_tier(SIFT_TIER_P0_UINT),
-        pool_of_tier(SIFT_TIER_P1_UINT)
-    );
+    assert_ne!(pool_of_tier(SIFT_TIER_P0_UINT), pool_of_tier(SIFT_TIER_P1_UINT));
 
     let b = CBoundValue::known(55);
     assert!(b.known && b.value == 55);
     assert!(!CBoundValue::unknown().known);
 
     let mut row = CProgressRow::default();
-    row.handle = CProgressHandle {
-        generation: 9,
-        epoch: 123,
-        slot: 1,
-    };
+    row.handle = CProgressHandle { generation: 9, epoch: 123, slot: 1 };
     assert!(same_operation(&row, row.handle));
-    assert!(!same_operation(
-        &row,
-        CProgressHandle {
-            generation: 10,
-            epoch: 123,
-            slot: 1
-        }
-    ));
+    assert!(!same_operation(&row, CProgressHandle { generation: 10, epoch: 123, slot: 1 }));
 }

@@ -1,14 +1,13 @@
 use crate::core::chunk::sift_cchunk_parse;
 use crate::core::unit::UNIT_HEAD;
 use crate::core::unit::{
-    chunk_fits_leaf, get_packed, keyed_corrupt_err, keyed_decode, keyed_dir_bytes, keyed_get,
-    keyed_load_inner, keyed_page_offsets_inner, page_offsets_plain, page_sparse_len_inner,
-    page_sparse_off, sparse_valid,
+    chunk_fits_leaf, get_packed, keyed_corrupt_err, keyed_decode, keyed_dir_bytes, keyed_get, keyed_load_inner,
+    keyed_page_offsets_inner, page_offsets_plain, page_sparse_len_inner, page_sparse_off, sparse_valid,
 };
 use crate::core::unit_find::find_keyed_inner;
 use crate::core::{
-    COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_UNIT_MAX_ROWS,
-    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, swar_popcount64,
+    COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_UNIT_MAX_ROWS, SIFT_PAGEMASK_WORDS,
+    SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, swar_popcount64,
 };
 use crate::table::col::api::SiftColSchema;
 use core::ffi::c_int;
@@ -59,10 +58,7 @@ fn unit_parse_chunks(
             if chunks {
                 let mut c = SiftCChunkC::zero();
                 let ok = sift_cchunk_parse(rec.add(coff[col] as usize), clen[col], &mut c);
-                if !ok
-                    || (cols[col].parent < 0 && c.n != v.nrows)
-                    || !chunk_fits_leaf(&cols[col], &c)
-                {
+                if !ok || (cols[col].parent < 0 && c.n != v.nrows) || !chunk_fits_leaf(&cols[col], &c) {
                     return false;
                 }
             }
@@ -79,24 +75,14 @@ fn unit_parse_inner(
     chunks: bool,
 ) -> bool {
     unsafe {
-        if rec.is_null()
-            || schema.is_null()
-            || v.is_null()
-            || avail > len
-            || ((rec as usize) & 7) != 0
-        {
+        if rec.is_null() || schema.is_null() || v.is_null() || avail > len || ((rec as usize) & 7) != 0 {
             return false;
         }
         let (sr, raw) = (&*schema, crate::guard::opt_slice(rec, avail as usize));
         if avail >= 24 {
             let mut head = [0u32; 6];
             for (i, h) in head.iter_mut().enumerate() {
-                *h = u32::from_le_bytes([
-                    raw[4 * i],
-                    raw[4 * i + 1],
-                    raw[4 * i + 2],
-                    raw[4 * i + 3],
-                ]);
+                *h = u32::from_le_bytes([raw[4 * i], raw[4 * i + 1], raw[4 * i + 2], raw[4 * i + 3]]);
             }
             if head[0] == COLK_MAGIC {
                 sift_pg_base::zero::zero_slice(v, 1);
@@ -107,11 +93,7 @@ fn unit_parse_inner(
                 vr.nrows = head[1];
                 let nrows = head[1];
                 let np = head[2];
-                let bw = [
-                    head[3] & 0xFF,
-                    (head[3] >> 8) & 0xFF,
-                    (head[3] >> 16) & 0xFF,
-                ];
+                let bw = [head[3] & 0xFF, (head[3] >> 8) & 0xFF, (head[3] >> 16) & 0xFF];
                 if nrows > SIFT_COL_UNIT_MAX_ROWS
                     || np > nrows
                     || (np == 0) != (nrows == 0)
@@ -198,10 +180,8 @@ fn unit_parse_inner(
         vr.maxoff = rec.add(pos as usize).cast::<u16>();
         pos += u64::from(np) * 2;
         vr.sparse = rec.add(pos as usize);
-        let (rs, mo) = (
-            crate::guard::opt_slice(vr.rowstart, (np as usize) + 1),
-            crate::guard::opt_slice(vr.maxoff, np as usize),
-        );
+        let (rs, mo) =
+            (crate::guard::opt_slice(vr.rowstart, (np as usize) + 1), crate::guard::opt_slice(vr.maxoff, np as usize));
         if rs[0] != 0 || rs[np as usize] != nrows {
             return false;
         }
@@ -213,21 +193,11 @@ fn unit_parse_inner(
                 return false;
             }
             let cnt = rs[p + 1] - rs[p];
-            let sl = if u32::from(mo[p]) == cnt {
-                0
-            } else {
-                u32::from(mo[p]).div_ceil(8)
-            };
+            let sl = if u32::from(mo[p]) == cnt { 0 } else { u32::from(mo[p]).div_ceil(8) };
             if pos + u64::from(sl) > u64::from(avail) {
                 return false;
             }
-            if sl > 0
-                && !sparse_valid(
-                    &raw[pos as usize..(pos as usize) + (sl as usize)],
-                    u32::from(mo[p]),
-                    cnt,
-                )
-            {
+            if sl > 0 && !sparse_valid(&raw[pos as usize..(pos as usize) + (sl as usize)], u32::from(mo[p]), cnt) {
                 return false;
             }
             pos += u64::from(sl);
@@ -303,9 +273,7 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
                 *blk_out = blk;
             } else {
                 if p >= vr.npages {
-                    return Err(SiftError::invalid(format!(
-                        "sift_col: page index {p} is outside the unit"
-                    )));
+                    return Err(SiftError::invalid(format!("sift_col: page index {p} is outside the unit")));
                 }
                 let blk = sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize]);
                 *blk_out = blk;
@@ -342,19 +310,11 @@ pub unsafe fn sift_rs_cunit_page_offmask_at(
             let cnt = rs[p as usize + 1] - rs[p as usize];
             let sl = page_sparse_len_inner(vr, p);
             if sl > 0 {
-                sift_pg_base::guard::copy_opt(
-                    vr.sparse.add(soff as usize),
-                    offmask.cast::<u8>(),
-                    sl as usize,
-                );
+                sift_pg_base::guard::copy_opt(vr.sparse.add(soff as usize), offmask.cast::<u8>(), sl as usize);
             } else {
                 for w in 0..cnt.div_ceil(64) as usize {
                     let rem = cnt - (w as u32) * 64;
-                    om[w] = if rem >= 64 {
-                        u64::MAX
-                    } else {
-                        (1u64 << rem) - 1
-                    };
+                    om[w] = if rem >= 64 { u64::MAX } else { (1u64 << rem) - 1 };
                 }
             }
         }
@@ -455,13 +415,8 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
             let mut offs = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
             for p in 0..vr.npages {
                 let sl = page_sparse_len_inner(vr, p);
-                let blk =
-                    u64::from(sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize])) << 16;
-                let bm = if sl > 0 {
-                    Some(opt_slice(vr.sparse.add(bm_off), sl as usize))
-                } else {
-                    None
-                };
+                let blk = u64::from(sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize])) << 16;
+                let bm = if sl > 0 { Some(opt_slice(vr.sparse.add(bm_off), sl as usize)) } else { None };
                 page_offsets_plain(vr, p, bm, &mut offs);
                 let r0 = rs[p as usize] as usize;
                 let r1 = rs[p as usize + 1] as usize;
@@ -475,13 +430,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
         crate::guard::run_ffi(err, _f)
     }
 }
-fn find_rows_plain(
-    v: &SiftCUnitViewC,
-    sb: u32,
-    keys: &[u64],
-    rows: &mut [u32],
-    mut at: Option<&mut [u64]>,
-) -> u32 {
+fn find_rows_plain(v: &SiftCUnitViewC, sb: u32, keys: &[u64], rows: &mut [u32], mut at: Option<&mut [u64]>) -> u32 {
     unsafe {
         let mo_sl = opt_slice(v.maxoff, v.npages as usize);
         let rs_sl = opt_slice(v.rowstart, v.npages as usize + 1);
@@ -531,13 +480,7 @@ fn find_rows_plain(
         found as u32
     }
 }
-pub fn sift_cunit_find_rows(
-    v: &SiftCUnitViewC,
-    sb: u32,
-    keys: &[u64],
-    n: u32,
-    rows: &mut [u32],
-) -> u32 {
+pub fn sift_cunit_find_rows(v: &SiftCUnitViewC, sb: u32, keys: &[u64], n: u32, rows: &mut [u32]) -> u32 {
     if keys.is_empty() || rows.is_empty() || n == 0 {
         return 0;
     }
@@ -603,11 +546,8 @@ pub unsafe fn sift_rs_cunit_row_keys(
             if v.is_null() || n == 0 || ords.is_null() || out.is_null() {
                 return Ok(());
             }
-            let (vr, oslice, dst) = (
-                &*v,
-                crate::guard::opt_slice(ords, n as usize),
-                crate::guard::opt_slice_mut(out, n as usize),
-            );
+            let (vr, oslice, dst) =
+                (&*v, crate::guard::opt_slice(ords, n as usize), crate::guard::opt_slice_mut(out, n as usize));
             if vr.keyed {
                 keyed_load_inner(&mut *v.cast_mut())?;
                 let vr2 = &*v;
@@ -640,12 +580,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
                         let off = if let Some(ref a) = all {
                             a[ord as usize] + 1
                         } else {
-                            keyed_get(
-                                vr2.koff_bits,
-                                vr2.koff_left,
-                                u64::from(ord) * u64::from(bits),
-                                bits,
-                            ) + 1
+                            keyed_get(vr2.koff_bits, vr2.koff_left, u64::from(ord) * u64::from(bits), bits) + 1
                         };
                         if off > MAX_HEAP_TUPLES_PER_PAGE || off <= prev {
                             return Err(keyed_corrupt_err());
@@ -666,9 +601,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
                 let sl = page_sparse_len_inner(vr, p);
                 let (r0, r1) = (rs[p as usize], rs[p as usize + 1]);
                 if oslice[k] < r1 {
-                    let blk =
-                        u64::from(sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize]))
-                            << 16;
+                    let blk = u64::from(sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize])) << 16;
                     for (&ord, out_slot) in oslice[k..].iter().zip(&mut dst[k..]) {
                         if ord >= r1 {
                             break;

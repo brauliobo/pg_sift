@@ -3,32 +3,22 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::expr_eval::{
-    CoalArgSpec, ExprEvalHost, VEC_LEN, VEC_WORDS, run_derive_row, run_pgexpr_derive,
-    run_pgexpr_eval,
+    CoalArgSpec, ExprEvalHost, VEC_LEN, VEC_WORDS, run_derive_row, run_pgexpr_derive, run_pgexpr_eval,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftVxOut;
 pub use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
-pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::{
-    CSiftAggStep, CSiftCoalesceArg, MAX_COLS,
-};
-use sift_pg_agg_exec::{
-    CSiftBatchSel, CSiftVec, SVEC_DATUM, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
-};
+pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::{CSiftAggStep, CSiftCoalesceArg, MAX_COLS};
+use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, SVEC_DATUM, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_plan::plan::expr::coalesce::{
-    sift_rs_coal_can_put_vec, sift_rs_coal_put_vec_native, sift_rs_pgexpr_derive_end,
-    sift_rs_val_cache_extract_text, sift_rs_val_cache_finish_insert, sift_rs_val_cache_hash,
-    sift_rs_val_cache_lookup, sift_rs_val_cache_note_frozen_miss, sift_rs_val_cache_prepare_insert,
+    sift_rs_coal_can_put_vec, sift_rs_coal_put_vec_native, sift_rs_pgexpr_derive_end, sift_rs_val_cache_extract_text,
+    sift_rs_val_cache_finish_insert, sift_rs_val_cache_hash, sift_rs_val_cache_lookup,
+    sift_rs_val_cache_note_frozen_miss, sift_rs_val_cache_prepare_insert,
 };
 use sift_pg_agg_plan::plan::expr::compile::pgexpr_resolve;
 use sift_pg_agg_plan::plan::s1::exec::executor;
 use sift_pg_base::host_result;
-fn put_const_row(
-    x: &CSiftAggPgExpr,
-    out: *mut CSiftVxOut,
-    val: u64,
-    r: u16,
-) -> Result<(), SiftError> {
+fn put_const_row(x: &CSiftAggPgExpr, out: *mut CSiftVxOut, val: u64, r: u16) -> Result<(), SiftError> {
     unsafe {
         if out.is_null() {
             return Ok(());
@@ -66,14 +56,7 @@ unsafe fn eval_mask(
     first: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_result!(sift_pgexpr_eval_mask(
-            x,
-            inputs,
-            result.cast(),
-            mask.as_ptr(),
-            first.into(),
-            mask.len() as i32
-        ))
+        host_result!(sift_pgexpr_eval_mask(x, inputs, result.cast(), mask.as_ptr(), first.into(), mask.len() as i32))
     }
 }
 pub unsafe fn eval_one_row_pub(
@@ -136,11 +119,9 @@ impl ExprEvalHost for CExprHost<'_> {
             } else {
                 (self.x.result_cx).cast::<c_void>()
             };
-            let (res, isnull) =
-                eval_one_row_pub(self.x, self.inputs.as_ptr(), r, rcx.addr() as u64, to_cache)?;
+            let (res, isnull) = eval_one_row_pub(self.x, self.inputs.as_ptr(), r, rcx.addr() as u64, to_cache)?;
             let sz = if to_cache && !self.x.eval_byval && !isnull {
-                executor::datum_size(res, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))?
-                    as usize
+                executor::datum_size(res, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))? as usize
             } else {
                 0
             };
@@ -193,12 +174,7 @@ impl ExprEvalHost for CExprHost<'_> {
         let mut d = if nan {
             executor::numeric_nan()?
         } else {
-            executor::native_datum(
-                crate::ffi_ptr(sv),
-                u64::from(r),
-                u64::from(inp.typid),
-                inp.scale as u32 as u64,
-            )?
+            executor::native_datum(crate::ffi_ptr(sv), u64::from(r), u64::from(inp.typid), inp.scale as u32 as u64)?
         };
         if self.vec_ref(in_idx).r#type == SVEC_DATUM {
             d = executor::copy_datum(d, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))?;
@@ -243,12 +219,7 @@ impl ExprEvalHost for CExprHost<'_> {
             Ok(())
         }
     }
-    fn derive_put_mask(
-        &mut self,
-        mask: &[u64],
-        nw: usize,
-        all_valid: &mut bool,
-    ) -> Result<(), SiftError> {
+    fn derive_put_mask(&mut self, mask: &[u64], nw: usize, all_valid: &mut bool) -> Result<(), SiftError> {
         for (w, &word) in mask.iter().take(nw).enumerate() {
             let mut bits = word;
             let mut vw = 0u64;
@@ -271,18 +242,16 @@ impl ExprEvalHost for CExprHost<'_> {
     }
     fn derive_end(&mut self, all_valid: bool) -> Result<(), SiftError> {
         unsafe {
-            sift_rs_pgexpr_derive_end(
-                sift_pg_agg_plan::plan::expr::coalesce::SiftRsPgexprDeriveEndArgs {
-                    native: self.x.res_native,
-                    restype: self.x.restype,
-                    res_vec_type: self.res_vec_type,
-                    res_typlen: self.x.res_typlen,
-                    res_typbyval: self.x.res_typbyval,
-                    bs: self.bs,
-                    all_valid,
-                    out: self.out,
-                },
-            );
+            sift_rs_pgexpr_derive_end(sift_pg_agg_plan::plan::expr::coalesce::SiftRsPgexprDeriveEndArgs {
+                native: self.x.res_native,
+                restype: self.x.restype,
+                res_vec_type: self.res_vec_type,
+                res_typlen: self.x.res_typlen,
+                res_typbyval: self.x.res_typbyval,
+                bs: self.bs,
+                all_valid,
+                out: self.out,
+            });
         }
         Ok(())
     }
@@ -377,15 +346,7 @@ impl ExprEvalHost for CExprHost<'_> {
             let hash = sift_rs_val_cache_hash(vc_ref.is_text, ikey, sptr, slen);
             let mut out_val = 0usize;
             let mut out_null = false;
-            if sift_rs_val_cache_lookup(
-                &mut *vc,
-                hash,
-                ikey,
-                sptr,
-                slen,
-                &mut out_val,
-                &mut out_null,
-            ) {
+            if sift_rs_val_cache_lookup(&mut *vc, hash, ikey, sptr, slen, &mut out_val, &mut out_null) {
                 self.set_eval_row(r, out_val as u64, out_null);
                 return Ok(());
             }
@@ -396,17 +357,7 @@ impl ExprEvalHost for CExprHost<'_> {
             let mut kcopy = ptr::null();
             let mut extra = 0usize;
             let mut can_ins = false;
-            call_host(|eb| {
-                sift_rs_val_cache_prepare_insert(
-                    vc,
-                    sptr,
-                    slen,
-                    &mut kcopy,
-                    &mut extra,
-                    &mut can_ins,
-                    eb,
-                )
-            })?;
+            call_host(|eb| sift_rs_val_cache_prepare_insert(vc, sptr, slen, &mut kcopy, &mut extra, &mut can_ins, eb))?;
             if !can_ins {
                 return self.eval_one_and_store(r);
             }
@@ -414,18 +365,16 @@ impl ExprEvalHost for CExprHost<'_> {
             if !self.x.eval_byval && !isnull {
                 extra += sz;
             }
-            sift_rs_val_cache_finish_insert(
-                sift_pg_agg_plan::plan::expr::coalesce::SiftRsValCacheFinishInsertArgs {
-                    vc,
-                    hash,
-                    ikey,
-                    kcopy,
-                    slen,
-                    val: val as usize,
-                    isnull,
-                    extra,
-                },
-            );
+            sift_rs_val_cache_finish_insert(sift_pg_agg_plan::plan::expr::coalesce::SiftRsValCacheFinishInsertArgs {
+                vc,
+                hash,
+                ikey,
+                kcopy,
+                slen,
+                val: val as usize,
+                isnull,
+                extra,
+            });
             self.set_eval_row(r, val, isnull);
             Ok(())
         }
@@ -439,11 +388,7 @@ impl ExprEvalHost for CExprHost<'_> {
     fn has_step(&self) -> bool {
         self.x.step.us != 0
     }
-    fn step_runs(
-        &mut self,
-        heads_mask: &mut [u64; VEC_WORDS],
-        head_of: &mut [u16; VEC_LEN],
-    ) -> Result<u16, SiftError> {
+    fn step_runs(&mut self, heads_mask: &mut [u64; VEC_WORDS], head_of: &mut [u16; VEC_LEN]) -> Result<u16, SiftError> {
         Ok(executor::step_runs(
             ((&mut self.x.step as *mut CSiftAggStep).cast::<c_void>()).cast(),
             crate::ffi_ptr(self.inputs[0]),
@@ -504,9 +449,7 @@ unsafe fn expr_host<'a>(
     res_vec_type: u32,
 ) -> Result<(CExprHost<'a>, Coalesce), SiftError> {
     unsafe {
-        let x = x
-            .as_mut()
-            .ok_or_else(|| SiftError::invalid("null SiftAggPgExpr"))?;
+        let x = x.as_mut().ok_or_else(|| SiftError::invalid("null SiftAggPgExpr"))?;
         let inputs = crate::guard::opt_slice(inputs, (x.nin.max(0) as usize).min(MAX_COLS));
         let detoast_fb = !x.val_cache.is_null()
             && !inputs.is_empty()
@@ -515,23 +458,9 @@ unsafe fn expr_host<'a>(
         let coalesce = Coalesce {
             active: x.coal.active,
             all_simple: x.coal.all_simple,
-            args: if x.coal.active {
-                read_coal_args(x)
-            } else {
-                Vec::new()
-            },
+            args: if x.coal.active { read_coal_args(x) } else { Vec::new() },
         };
-        Ok((
-            CExprHost {
-                x,
-                inputs,
-                bs,
-                out,
-                res_vec_type,
-                detoast_fb,
-            },
-            coalesce,
-        ))
+        Ok((CExprHost { x, inputs, bs, out, res_vec_type, detoast_fb }, coalesce))
     }
 }
 pub unsafe fn expr_evaluate(
@@ -542,14 +471,7 @@ pub unsafe fn expr_evaluate(
 ) -> Result<(), SiftError> {
     let (mut host, coal) = unsafe { expr_host(x, inputs, bs, ptr::null_mut(), res_vec_type)? };
     let b = unsafe { &*bs };
-    run_pgexpr_eval(
-        &mut host,
-        coal.active,
-        coal.all_simple,
-        &coal.args,
-        &b.mask,
-        b.n_raw,
-    )?;
+    run_pgexpr_eval(&mut host, coal.active, coal.all_simple, &coal.args, &b.mask, b.n_raw)?;
     Ok(())
 }
 pub unsafe fn expr_derive(
@@ -561,15 +483,7 @@ pub unsafe fn expr_derive(
 ) -> Result<(), SiftError> {
     let (mut host, coal) = unsafe { expr_host(x, inputs, bs, out, res_vec_type)? };
     let b = unsafe { &*bs };
-    run_pgexpr_derive(
-        &mut host,
-        coal.active,
-        coal.all_simple,
-        &coal.args,
-        &b.mask,
-        b.n_raw,
-        b.all_active,
-    )?;
+    run_pgexpr_derive(&mut host, coal.active, coal.all_simple, &coal.args, &b.mask, b.n_raw, b.all_active)?;
     Ok(())
 }
 pub unsafe fn expr_derive_row(
@@ -581,13 +495,6 @@ pub unsafe fn expr_derive_row(
     res_vec_type: u32,
 ) -> Result<(), SiftError> {
     let (mut host, coal) = unsafe { expr_host(x, inputs, ptr::null(), out, res_vec_type)? };
-    run_derive_row(
-        &mut host,
-        coal.active,
-        coal.all_simple,
-        &coal.args,
-        row,
-        all_valid,
-    )?;
+    run_derive_row(&mut host, coal.active, coal.all_simple, &coal.args, row, all_valid)?;
     Ok(())
 }

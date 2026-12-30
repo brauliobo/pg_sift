@@ -3,8 +3,8 @@ use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc};
 use crate::f2::storage::l0::ops::CL0Bounds;
 use core::ffi::{c_char, c_void};
 use sift_abi::{
-    HostCallInfo, HostMemCtx, HostPlannerInfo, HostRel, HostSlot, HostSnap, HostTransactionStage,
-    PgExecutorState, SiftErrBuf, SiftStatus,
+    HostCallInfo, HostMemCtx, HostPlannerInfo, HostRel, HostSlot, HostSnap, HostTransactionStage, PgExecutorState,
+    SiftErrBuf, SiftStatus,
 };
 use sift_f2_wire::cost_est::NativeOrderCol;
 mod outputs;
@@ -45,11 +45,7 @@ unsafe extern "C" {
         subxact: unsafe extern "C" fn(u32),
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_publish_track(
-        entry: *mut c_void,
-        state: *mut c_void,
-        release: unsafe extern "C" fn(*mut c_void),
-    );
+    pub(super) fn f2r_publish_track(entry: *mut c_void, state: *mut c_void, release: unsafe extern "C" fn(*mut c_void));
 }
 sift_pg_base::pg_extern! {
     pub(super) fn f2r_count_hits();
@@ -189,8 +185,7 @@ sift_pg_base::pg_status! {
 }
 pub(super) use crate::host::{
     sift_cache_adopt_in as f2r_cache_adopt_in, sift_cache_commit as f2r_cache_commit,
-    sift_cache_delete_context as f2r_cache_delete_context,
-    sift_cache_resync_context as f2r_cache_resync_context,
+    sift_cache_delete_context as f2r_cache_delete_context, sift_cache_resync_context as f2r_cache_resync_context,
     sift_cache_retire_context as f2r_cache_retire_context, sift_cache_room as f2r_cache_room,
 };
 sift_pg_base::pg_try_status_fns! {

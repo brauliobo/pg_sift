@@ -4,13 +4,10 @@ use crate::wire::*;
 use crate::{TierError, TierResult, TierStatus, le};
 use sift_f2_wire::page::BLCKSZ;
 
-pub const INVALID_PART: &str =
-    "the part to tier has no image of at most a page, stream reader or generation";
+pub const INVALID_PART: &str = "the part to tier has no image of at most a page, stream reader or generation";
 
 pub fn valid_shape(part_gen: u64, image_len: usize, nranges: usize, v2: bool) -> bool {
-    (1..=BLCKSZ).contains(&image_len)
-        && part_gen != 0
-        && (v2 || nranges <= SIFT_REMOTE_MAX_RANGES_BASE as usize)
+    (1..=BLCKSZ).contains(&image_len) && part_gen != 0 && (v2 || nranges <= SIFT_REMOTE_MAX_RANGES_BASE as usize)
 }
 
 pub fn plan_object(
@@ -35,34 +32,21 @@ pub fn plan_object(
                 "the part exceeds the maximum Remote Object v2 index depth",
             ));
         }
-        let width = if levels == 0 {
-            RemoteRange::WIRE_SIZE
-        } else {
-            RemoteIdxEntry::WIRE_SIZE
-        };
-        let root_len = prefix
-            + (RemoteRootMeta::WIRE_SIZE + RemoteTrailerV2::WIRE_SIZE) as u64
-            + u64::from(count) * width as u64;
+        let width = if levels == 0 { RemoteRange::WIRE_SIZE } else { RemoteIdxEntry::WIRE_SIZE };
+        let root_len =
+            prefix + (RemoteRootMeta::WIRE_SIZE + RemoteTrailerV2::WIRE_SIZE) as u64 + u64::from(count) * width as u64;
         if root_len > u64::from(SIFT_REMOTE_V2_ROOT_MAX) {
             return Err(TierError::new(
                 TierStatus::TooLarge,
-                format!(
-                    "the v2 metadata root ({root_len} bytes) exceeds {SIFT_REMOTE_V2_ROOT_MAX} bytes"
-                ),
+                format!("the v2 metadata root ({root_len} bytes) exceeds {SIFT_REMOTE_V2_ROOT_MAX} bytes"),
             ));
         }
         (SIFT_REMOTE_PART_VERSION_V2, index_len, root_len)
     } else {
         let table_len = ranges.len() * RemoteRange::WIRE_SIZE;
-        (
-            SIFT_REMOTE_PART_VERSION,
-            prefix,
-            (table_len + RemoteFooter::WIRE_SIZE) as u64,
-        )
+        (SIFT_REMOTE_PART_VERSION, prefix, (table_len + RemoteFooter::WIRE_SIZE) as u64)
     };
-    if stream_len > SIFT_REMOTE_MAX_BYTES
-        || before_footer + footer_len > SIFT_REMOTE_MAX_BYTES - stream_len
-    {
+    if stream_len > SIFT_REMOTE_MAX_BYTES || before_footer + footer_len > SIFT_REMOTE_MAX_BYTES - stream_len {
         return Err(TierError::new(
             TierStatus::TooLarge,
             format!("the part is larger than one object ({SIFT_REMOTE_MAX_BYTES} bytes) can hold"),
@@ -97,10 +81,7 @@ pub fn feed_ranges(ranges: &mut [RemoteRange], off: u64, buf: &[u8]) -> usize {
         }
         let from = off.max(range.off);
         let to = end.min(range.end());
-        range.crc32c = crc32c_extend(
-            range.crc32c,
-            &buf[(from - off) as usize..(to - off) as usize],
-        );
+        range.crc32c = crc32c_extend(range.crc32c, &buf[(from - off) as usize..(to - off) as usize]);
         if to < range.end() {
             break;
         }
@@ -110,37 +91,22 @@ pub fn feed_ranges(ranges: &mut [RemoteRange], off: u64, buf: &[u8]) -> usize {
 }
 
 fn encode_ranges(ranges: &[RemoteRange], dst: &mut [u8]) {
-    for (range, chunk) in ranges
-        .iter()
-        .zip(dst.chunks_exact_mut(RemoteRange::WIRE_SIZE))
-    {
+    for (range, chunk) in ranges.iter().zip(dst.chunks_exact_mut(RemoteRange::WIRE_SIZE)) {
         range.encode(chunk);
     }
 }
 
 fn encode_entries(entries: &[RemoteIdxEntry], dst: &mut [u8]) {
-    for (entry, chunk) in entries
-        .iter()
-        .zip(dst.chunks_exact_mut(RemoteIdxEntry::WIRE_SIZE))
-    {
+    for (entry, chunk) in entries.iter().zip(dst.chunks_exact_mut(RemoteIdxEntry::WIRE_SIZE)) {
         entry.encode(chunk);
     }
 }
 
 pub fn tail_size(hdr: &RemotePartHeader) -> u64 {
-    hdr.total_len
-        - if hdr.version == SIFT_REMOTE_PART_VERSION_V2 {
-            hdr.stream_len
-        } else {
-            hdr.footer_off
-        }
+    hdr.total_len - if hdr.version == SIFT_REMOTE_PART_VERSION_V2 { hdr.stream_len } else { hdr.footer_off }
 }
 
-pub fn initialize_buffers(
-    hdr: &RemotePartHeader,
-    work: &mut [RemoteRange],
-    tail: &mut [u8],
-) -> TierResult<()> {
+pub fn initialize_buffers(hdr: &RemotePartHeader, work: &mut [RemoteRange], tail: &mut [u8]) -> TierResult<()> {
     if work.len() != hdr.nranges as usize || tail.len() as u64 != tail_size(hdr) {
         return Err(TierError::arg("out of memory"));
     }
@@ -159,11 +125,7 @@ pub fn write_base_tail(ranges: &[RemoteRange], tail: &mut [u8], finalized: bool)
     RemoteFooter {
         magic: SIFT_REMOTE_FOOTER_MAGIC,
         nranges: ranges.len() as u32,
-        table_crc32c: if finalized {
-            crc32c_extend(0, table)
-        } else {
-            0
-        },
+        table_crc32c: if finalized { crc32c_extend(0, table) } else { 0 },
         pad: 0,
     }
     .encode(footer);
@@ -184,11 +146,7 @@ impl IndexWriter<'_> {
         last_end: u64,
         encode: impl FnOnce(&mut [u8]),
     ) -> RemoteIdxEntry {
-        let width = if level == 0 {
-            RemoteRange::WIRE_SIZE
-        } else {
-            RemoteIdxEntry::WIRE_SIZE
-        };
+        let width = if level == 0 { RemoteRange::WIRE_SIZE } else { RemoteIdxEntry::WIRE_SIZE };
         let len = RemoteIdxBlockHdr::WIRE_SIZE + count * width;
         let block = &mut self.bytes[self.pos..self.pos + len];
         let (header, payload) = block.split_at_mut(RemoteIdxBlockHdr::WIRE_SIZE);
@@ -203,39 +161,23 @@ impl IndexWriter<'_> {
         .encode(header);
         let blk_off = self.stream_len + self.pos as u64;
         self.pos += len;
-        RemoteIdxEntry {
-            first_off,
-            last_end,
-            blk_off,
-            blk_len: len as u32,
-            blk_crc32c: crc32c_extend(0, block),
-        }
+        RemoteIdxEntry { first_off, last_end, blk_off, blk_len: len as u32, blk_crc32c: crc32c_extend(0, block) }
     }
 
     fn write(&mut self, ranges: &[RemoteRange], levels: u16) -> Vec<RemoteIdxEntry> {
         let mut entries: Vec<_> = ranges
             .chunks(SIFT_REMOTE_V2_LEAF_RANGES as usize)
             .map(|leaf| {
-                self.block(
-                    0,
-                    leaf.len(),
-                    leaf[0].off,
-                    leaf[leaf.len() - 1].end(),
-                    |dst| encode_ranges(leaf, dst),
-                )
+                self.block(0, leaf.len(), leaf[0].off, leaf[leaf.len() - 1].end(), |dst| encode_ranges(leaf, dst))
             })
             .collect();
         for level in 1..levels {
             entries = entries
                 .chunks(SIFT_REMOTE_V2_INT_FANOUT as usize)
                 .map(|group| {
-                    self.block(
-                        level,
-                        group.len(),
-                        group[0].first_off,
-                        group[group.len() - 1].last_end,
-                        |dst| encode_entries(group, dst),
-                    )
+                    self.block(level, group.len(), group[0].first_off, group[group.len() - 1].last_end, |dst| {
+                        encode_entries(group, dst)
+                    })
                 })
                 .collect();
         }
@@ -243,12 +185,7 @@ impl IndexWriter<'_> {
     }
 }
 
-pub fn write_v2_tail(
-    hdr: &RemotePartHeader,
-    image: &[u8],
-    ranges: &[RemoteRange],
-    tail: &mut [u8],
-) -> TierRefV2 {
+pub fn write_v2_tail(hdr: &RemotePartHeader, image: &[u8], ranges: &[RemoteRange], tail: &mut [u8]) -> TierRefV2 {
     let (levels, idx_len, nentries) = v2_index_plan(hdr.nranges);
     let (index, root) = tail.split_at_mut(idx_len as usize);
     let root_len = root.len() as u32;
@@ -261,11 +198,7 @@ pub fn write_v2_tail(
     if levels == 0 {
         encode_ranges(ranges, entries);
     } else {
-        let mut writer = IndexWriter {
-            bytes: index,
-            stream_len: hdr.stream_len,
-            pos: 0,
-        };
+        let mut writer = IndexWriter { bytes: index, stream_len: hdr.stream_len, pos: 0 };
         encode_entries(&writer.write(ranges, levels), entries);
     }
     RemoteRootMeta {

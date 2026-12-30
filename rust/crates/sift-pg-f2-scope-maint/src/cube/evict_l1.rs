@@ -1,7 +1,7 @@
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
 use crate::f2::cube::abi::{
-    KeyAccC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DSETS_CAP, SiftScopeDictMapC, SiftScopeRowsC,
-    SiftScopeShapeC, sift_f2a_sbld_evict_l1_info, sift_f2a_sbld_l1_materialize,
+    KeyAccC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DSETS_CAP, SiftScopeDictMapC, SiftScopeRowsC, SiftScopeShapeC,
+    sift_f2a_sbld_evict_l1_info, sift_f2a_sbld_l1_materialize,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dirty::{mm_set, mm_test, mm_zero};
@@ -23,11 +23,7 @@ struct StackRowBuf<'a> {
 impl<'a> StackRowBuf<'a> {
     #[inline]
     fn new(dst: &'a mut crate::f2::cube::abi::StringInfoDataC) -> Self {
-        Self {
-            dst,
-            buf: [0u8; L1_PUSH_STACK_BYTES],
-            len: 0,
-        }
+        Self { dst, buf: [0u8; L1_PUSH_STACK_BYTES], len: 0 }
     }
     #[inline]
     unsafe fn flush(&mut self) -> Result<(), sift_host::SiftError> {
@@ -52,9 +48,7 @@ impl<'a> StackRowBuf<'a> {
     }
     #[inline]
     unsafe fn push_pod<T: Copy>(&mut self, v: &T) -> Result<(), sift_host::SiftError> {
-        let bytes = unsafe {
-            sift_pg_base::guard::opt_slice(ptr::from_ref(v).cast::<u8>(), size_of::<T>())
-        };
+        let bytes = unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(v).cast::<u8>(), size_of::<T>()) };
         unsafe { self.push_bytes(bytes) }
     }
     #[inline]
@@ -93,11 +87,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 *kr.l1_rows.data = 0;
             }
         }
-        let sel_s = if nsel > 0 && !sel.is_null() {
-            sift_pg_base::guard::opt_slice(sel, nsel as usize)
-        } else {
-            &[]
-        };
+        let sel_s = if nsel > 0 && !sel.is_null() { sift_pg_base::guard::opt_slice(sel, nsel as usize) } else { &[] };
         let mut skip_mask = mm_zero();
         for m in 0..u32::from(sh.nmeas) {
             let mi = m as usize;
@@ -106,9 +96,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             } else if !rr.meas_null[mi].is_null() {
                 let mn = rr.meas_null[mi];
                 for &ri in sel_s {
-                    if sift_pg_base::guard::opt_slice(mn, rr.n as usize)[ri as usize]
-                        == SIFT_MEAS_ASIDE
-                    {
+                    if sift_pg_base::guard::opt_slice(mn, rr.n as usize)[ri as usize] == SIFT_MEAS_ASIDE {
                         mm_set(&mut skip_mask, m);
                         break;
                     }
@@ -126,9 +114,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
         for &r in sel_s {
             let ri = r as usize;
             let has_t = !rr.time.is_null()
-                && (rr.time_null.is_null() || {
-                    sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0
-                });
+                && (rr.time_null.is_null() || { sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0 });
             let mut valid_mask = mm_zero();
             for m in 0..u32::from(sh.nmeas) {
                 let mi = m as usize;
@@ -159,20 +145,16 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 } else if d == 0 && rr.dset[0].is_null() && mem_valid {
                     dset_flags |= 1u16 << 1;
                     dset_val[0] = sift_pg_base::guard::opt_slice(rr.member, rr.n as usize)[ri];
-                } else if d == 1 && rr.dset[1].is_null() && rr.dset_filter_meas_p1 > 0 && mem_valid
-                {
+                } else if d == 1 && rr.dset[1].is_null() && rr.dset_filter_meas_p1 > 0 && mem_valid {
                     let fm = u32::from(rr.dset_filter_meas_p1 - 1);
-                    if fm < u32::from(sh.nmeas)
-                        && !mm_test(skip_mask, fm)
-                        && mm_test(valid_mask, fm)
-                    {
+                    if fm < u32::from(sh.nmeas) && !mm_test(skip_mask, fm) && mm_test(valid_mask, fm) {
                         dset_flags |= 1u16 << 2;
                         dset_val[1] = sift_pg_base::guard::opt_slice(rr.member, rr.n as usize)[ri];
                     }
                 }
             }
-            let hdr_flags: u32 = u32::from(dim_mask)
-                | (u32::from((if has_t { 1u16 } else { 0u16 }) | dset_flags) << 16);
+            let hdr_flags: u32 =
+                u32::from(dim_mask) | (u32::from((if has_t { 1u16 } else { 0u16 }) | dset_flags) << 16);
             sbuf.push_pod(&valid_mask)?;
             sbuf.push_pod(&skip_mask)?;
             sbuf.push_pod(&hdr_flags)?;
@@ -197,10 +179,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                                     "scope cube: dictionary code outside its part dictionary",
                                 ));
                             }
-                            v = i64::from(
-                                sift_pg_base::guard::opt_slice(mr.map[di], mr.nmap[di] as usize)
-                                    [v as usize],
-                            );
+                            v = i64::from(sift_pg_base::guard::opt_slice(mr.map[di], mr.nmap[di] as usize)[v as usize]);
                         }
                     }
                     sbuf.push_var(wire_zig(v))?;
@@ -219,11 +198,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             }
         }
         sbuf.flush()?;
-        let fold_at = if kr.nrefs + 1 < SIFT_SCOPE_L1_MIN {
-            SIFT_L1_ROWBUF_FOLD_SMALL
-        } else {
-            SIFT_L1_ROWBUF_FOLD
-        };
+        let fold_at = if kr.nrefs + 1 < SIFT_SCOPE_L1_MIN { SIFT_L1_ROWBUF_FOLD_SMALL } else { SIFT_L1_ROWBUF_FOLD };
         if (kr.l1_rows.len as usize) >= fold_at {
             return sift_f2a_sbld_l1_materialize(b, &mut *k);
         }

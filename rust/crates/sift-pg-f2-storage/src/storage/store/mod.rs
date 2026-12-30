@@ -16,9 +16,9 @@ pub(crate) mod scan_views;
 pub mod types;
 pub mod types_scan;
 use self::types::{
-    CSiftCell, CSiftF2Packer, CSiftPartColIdentity, CStoreAttField, CStoreAttrPackInfo,
-    PG_FLOAT4OID, PG_FLOAT8OID, PG_RELKIND_INDEX, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
-    SIFT_F2_HOST_INDEX, pg_alloc, pg_alloc0, pg_free, run_store, sift_f2_rel_hash,
+    CSiftCell, CSiftF2Packer, CSiftPartColIdentity, CStoreAttField, CStoreAttrPackInfo, PG_FLOAT4OID, PG_FLOAT8OID,
+    PG_RELKIND_INDEX, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_F2_HOST_INDEX, pg_alloc, pg_alloc0, pg_free,
+    run_store, sift_f2_rel_hash,
 };
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
@@ -28,9 +28,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
-use sift_f2_part::store::ops::{
-    StoreCacheProbe, StoreCacheSlot, StoreCacheTable, classify_pack_kind,
-};
+use sift_f2_part::store::ops::{StoreCacheProbe, StoreCacheSlot, StoreCacheTable, classify_pack_kind};
 use sift_f2_part::store::state::{
     StoreAttField, StoreXactLookup, StoreXactSlot, StoreXactTable, compute_att_sig, compute_idx_sig,
 };
@@ -58,11 +56,7 @@ fn drop_slot_ctx(ctx: usize, tick: u64) {
         return;
     }
     let used = sift_cache_used_in_xact(tick);
-    let drop_ctx = if used {
-        op_dispatch::adopt_in_xact
-    } else {
-        op_dispatch::delete_cache
-    };
+    let drop_ctx = if used { op_dispatch::adopt_in_xact } else { op_dispatch::delete_cache };
     let _ = drop_ctx(ctx as *mut sift_abi::HostMemCtx);
 }
 fn rel_locator_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
@@ -77,11 +71,7 @@ fn store_att_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
         let fields: Vec<StoreAttField<'_>> = cfields[..natts]
             .iter()
             .map(|a| {
-                let name = if a.name.is_null() {
-                    &[][..]
-                } else {
-                    CStr::from_ptr(a.name).to_bytes()
-                };
+                let name = if a.name.is_null() { &[][..] } else { CStr::from_ptr(a.name).to_bytes() };
                 StoreAttField {
                     atttypid: a.atttypid,
                     atttypmod: a.atttypmod,
@@ -108,12 +98,7 @@ fn store_idx_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
         let (op_oids, op_count) = op_dispatch::indexes(rel)?;
         let oids_ptr = op_oids.cast::<u32>();
         let n = op_count.max(0) as usize;
-        let sig = compute_idx_sig(
-            false,
-            crate::guard::opt_slice(oids_ptr, n),
-            info_primary,
-            info_replica,
-        );
+        let sig = compute_idx_sig(false, crate::guard::opt_slice(oids_ptr, n), info_primary, info_replica);
         pg_free(op_oids);
         Ok(sig)
     }
@@ -129,22 +114,13 @@ fn verify_stale(
         let b = f.borrow();
         (b.att_gen, b.idx_gen)
     });
-    let stale = (need_att && store_att_sig(rel)? != att_sig)
-        || (need_idx && store_idx_sig(rel)? != idx_sig);
+    let stale = (need_att && store_att_sig(rel)? != att_sig) || (need_idx && store_idx_sig(rel)? != idx_sig);
     Ok((ag, ig, stale))
 }
 unsafe fn rel_hash_and_is_index(rel: *mut sift_abi::HostRel, s: &CSiftF2Store) -> (u32, bool) {
-    unsafe {
-        (
-            sift_f2_rel_hash(rel),
-            (*s.host).host_kind == SIFT_F2_HOST_INDEX,
-        )
-    }
+    unsafe { (sift_f2_rel_hash(rel), (*s.host).host_kind == SIFT_F2_HOST_INDEX) }
 }
-fn store_xact_find(
-    rel: *mut sift_abi::HostRel,
-    relid: u32,
-) -> Result<*mut CSiftF2Store, SiftError> {
+fn store_xact_find(rel: *mut sift_abi::HostRel, relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
     let mut start = 0usize;
     while 8 > start {
         let (ag, ig) = STORE_FAST.with(|f| {
@@ -155,17 +131,9 @@ fn store_xact_find(
         match lookup {
             StoreXactLookup::Miss => return Ok(ptr::null_mut()),
             StoreXactLookup::Hit(h) => return Ok(h as *mut CSiftF2Store),
-            StoreXactLookup::NeedsVerify {
-                slot,
-                handle,
-                need_att,
-                need_idx,
-                att_sig,
-                idx_sig,
-            } => {
+            StoreXactLookup::NeedsVerify { slot, handle, need_att, need_idx, att_sig, idx_sig } => {
                 let (ag2, ig2, stale) = verify_stale(rel, need_att, need_idx, att_sig, idx_sig)?;
-                let verified = STORE_XACT
-                    .with(|t| t.borrow_mut().finish_verify(slot, handle, ag2, ig2, stale));
+                let verified = STORE_XACT.with(|t| t.borrow_mut().finish_verify(slot, handle, ag2, ig2, stale));
                 if let Some(h) = verified {
                     return Ok(h as *mut CSiftF2Store);
                 }
@@ -196,11 +164,7 @@ fn store_xact_keep(
     isig: u64,
 ) -> Result<*mut CSiftF2Store, SiftError> {
     let subid = op_dispatch::touch_xact()?;
-    ensure_registered_hook(
-        |b| b.xact_hooked,
-        |b| b.xact_hooked = true,
-        op_dispatch::register_xact,
-    )?;
+    ensure_registered_hook(|b| b.xact_hooked, |b| b.xact_hooked = true, op_dispatch::register_xact)?;
     let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, &*(s)) };
     STORE_XACT.with(|t| {
         t.borrow_mut().keep(StoreXactSlot {
@@ -224,11 +188,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         let relid = info_oid;
         let fast_hit = STORE_FAST.with(|f| {
             let b = f.borrow();
-            if b.fast_ptr != 0
-                && b.fast_relid == relid
-                && b.fast_ag == b.att_gen
-                && b.fast_ig == b.idx_gen
-            {
+            if b.fast_ptr != 0 && b.fast_relid == relid && b.fast_ag == b.att_gen && b.fast_ig == b.idx_gen {
                 let ptr_s = b.fast_ptr as *mut CSiftF2Store;
                 let same_loc = rel_locator_eq((*ptr_s).locator, loc);
                 if same_loc {
@@ -250,11 +210,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
         }
         op_dispatch::attach_recycled()?;
-        ensure_registered_hook(
-            |b| b.cache_registered,
-            |b| b.cache_registered = true,
-            op_dispatch::register_cache,
-        )?;
+        ensure_registered_hook(|b| b.cache_registered, |b| b.cache_registered = true, op_dispatch::register_cache)?;
         let (ag_cur, ig_cur) = STORE_FAST.with(|f| {
             let b = f.borrow();
             (b.att_gen, b.idx_gen)
@@ -264,20 +220,11 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         match probe {
             StoreCacheProbe::Miss => {}
             StoreCacheProbe::Hit(_) => hit = true,
-            StoreCacheProbe::NeedsVerify {
-                need_att,
-                need_idx,
-                att_sig,
-                idx_sig,
-            } => {
+            StoreCacheProbe::NeedsVerify { need_att, need_idx, att_sig, idx_sig } => {
                 let (ag2, ig2, stale) = verify_stale(rel, need_att, need_idx, att_sig, idx_sig)?;
                 let (still_present, dropped) = STORE_CACHE.with(|c| {
                     let mut tbl = c.borrow_mut();
-                    if stale {
-                        (false, tbl.remove(relid))
-                    } else {
-                        (tbl.update_gens(relid, ag2, ig2), None)
-                    }
+                    if stale { (false, tbl.remove(relid)) } else { (tbl.update_gens(relid, ag2, ig2), None) }
                 });
                 if let Some(d) = dropped {
                     drop_slot_ctx(d.ctx, d.tick);
@@ -323,11 +270,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         let cx = (*s).cx.cast::<u8>();
         let limit = sift_cache_limit_bytes();
         let sz = op_dispatch::cache_bytes(cx.cast());
-        let has_room = if limit == 0 || sz > limit {
-            false
-        } else {
-            op_dispatch::cache_room(sz)?
-        };
+        let has_room = if limit == 0 || sz > limit { false } else { op_dispatch::cache_room(sz)? };
         if !has_room {
             op_dispatch::adopt_in_xact(cx.cast())?;
             return store_xact_keep(rel, relid, s, ag, ig, asig, isig);
@@ -394,14 +337,7 @@ fn attr_pack_info(
     Ok(pi)
 }
 fn pack_kind_of(headerless: bool, pi: &CStoreAttrPackInfo) -> c_int {
-    c_int::from(classify_pack_kind(
-        pi.is_num64,
-        headerless,
-        pi.is_bare_bytes,
-        pi.atttypid,
-        pi.attbyval,
-        pi.attlen,
-    ) as u8)
+    c_int::from(classify_pack_kind(pi.is_num64, headerless, pi.is_bare_bytes, pi.atttypid, pi.attbyval, pi.attlen) as u8)
 }
 fn pack_cell_raw(
     k: &CSiftF2Packer,
@@ -416,13 +352,7 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
     unsafe {
         let (cx, natts, headerless, att_first, relid) = {
             let st = &*store;
-            (
-                st.cx.cast::<u8>(),
-                st.natts,
-                st.headerless,
-                st.att_first,
-                st.relid,
-            )
+            (st.cx.cast::<u8>(), st.natts, st.headerless, st.att_first, st.relid)
         };
         let cap = natts.max(1) as usize;
         let k_ptr = pg_alloc(cx.cast(), size_of::<CSiftF2Packer>() * cap)?.cast::<CSiftF2Packer>();
@@ -449,8 +379,7 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
         op_dispatch::resync_cache(cx.cast())?;
         let cmt_committed = op_dispatch::commit_cache()?;
         if !cmt_committed {
-            let dropped =
-                STORE_CACHE.with(|c| c.borrow_mut().remove_if_handle(relid, store as usize));
+            let dropped = STORE_CACHE.with(|c| c.borrow_mut().remove_if_handle(relid, store as usize));
             if let Some(d) = dropped {
                 drop_slot_ctx(d.ctx, d.tick);
             }
@@ -473,8 +402,7 @@ pub(crate) fn sift_rs_store_xact_end() {
 pub(crate) fn sift_rs_store_subxact_end(is_commit: bool, my_subid: u32, parent_subid: u32) {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     STORE_XACT.with(|t| {
-        t.borrow_mut()
-            .on_subxact_end(is_commit, my_subid, parent_subid);
+        t.borrow_mut().on_subxact_end(is_commit, my_subid, parent_subid);
     });
 }
 #[unsafe(no_mangle)]
@@ -526,9 +454,7 @@ pub fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store {
     STORE_CACHE.with(|c| c.borrow().cached_handle(relid) as *mut CSiftF2Store)
 }
 pub unsafe extern "C" fn sift_f2_store_from_oid(relid: u32) -> *mut CSiftF2Store {
-    run_store(ptr::null_mut(), ptr::null_mut(), || {
-        store_from_oid_impl(relid)
-    })
+    run_store(ptr::null_mut(), ptr::null_mut(), || store_from_oid_impl(relid))
 }
 pub unsafe extern "C" fn sift_f2_cell_of_datum(
     store: *const CSiftF2Store,
@@ -611,8 +537,7 @@ pub unsafe fn sift_f2_store_pack_row(
                     st.relid,
                 )
             };
-            sift_pg_base::guard::opt_slice_mut(cells, ncols)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+            sift_pg_base::guard::opt_slice_mut(cells, ncols).fill(sift_pg_base::zero::FromZeros::new_zeroed());
             let packers = crate::guard::opt_slice(packers_ptr, npackers);
             for pk in packers {
                 let attr = pk.attr as usize;
@@ -620,18 +545,11 @@ pub unsafe fn sift_f2_store_pack_row(
                 if *isnull.add(attr) {
                     (*cells.add(leaf)).isnull = true;
                 } else {
-                    pack_cell_raw(
-                        pk,
-                        *values.add(attr),
-                        row_cx,
-                        spill_wide_blobs,
-                        cells.add(leaf),
-                    )?;
+                    pack_cell_raw(pk, *values.add(attr), row_cx, spill_wide_blobs, cells.add(leaf))?;
                 }
             }
             if !elem.is_null() {
-                sift_pg_base::guard::opt_slice_mut(elem, ncols)
-                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                sift_pg_base::guard::opt_slice_mut(elem, ncols).fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
             if has_paths {
                 if elem.is_null() && has_groups {
@@ -658,13 +576,11 @@ pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
         if pi.is_num64 {
             Ok(SIFT_CELL_INT as i32)
         } else if pi.attbyval {
-            Ok(
-                if pi.atttypid == PG_FLOAT4OID || pi.atttypid == PG_FLOAT8OID {
-                    SIFT_CELL_F8 as i32
-                } else {
-                    SIFT_CELL_INT as i32
-                },
-            )
+            Ok(if pi.atttypid == PG_FLOAT4OID || pi.atttypid == PG_FLOAT8OID {
+                SIFT_CELL_F8 as i32
+            } else {
+                SIFT_CELL_INT as i32
+            })
         } else {
             Ok(SIFT_CELL_STR as i32)
         }
@@ -688,15 +604,11 @@ pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut
         })
     }
 }
-pub(crate) unsafe fn sift_f2_unnamed_path_ids(
-    s: *const CSiftF2Store,
-) -> *const CSiftPartColIdentity {
+pub(crate) unsafe fn sift_f2_unnamed_path_ids(s: *const CSiftF2Store) -> *const CSiftPartColIdentity {
     unsafe {
         run_store(ptr::null_mut(), ptr::null(), || {
-            let (ncol_ids, src) = (
-                (*s).spec.ncol_ids.max(0) as usize,
-                (*s).spec.col_ids.cast::<CSiftPartColIdentity>(),
-            );
+            let (ncol_ids, src) =
+                ((*s).spec.ncol_ids.max(0) as usize, (*s).spec.col_ids.cast::<CSiftPartColIdentity>());
             let bytes = ncol_ids * size_of::<CSiftPartColIdentity>();
             let dst = pg_alloc(ptr::null_mut(), bytes)?.cast::<CSiftPartColIdentity>();
             if ncol_ids > 0 && !src.is_null() {

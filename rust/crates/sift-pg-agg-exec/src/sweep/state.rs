@@ -3,8 +3,8 @@ use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftBatchSel;
 use crate::common::{agg_class_of_oid, int_width_of_oid, vec_int_at, vec_is_valid};
 use crate::consts::{
-    SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX,
-    SAGG_MIN, SAGG_SUM, SIFT_PACK_MAX_KEYS,
+    SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
+    SIFT_PACK_MAX_KEYS,
 };
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -41,11 +41,7 @@ unsafe fn lead_value(bin: *const u8, v: i64) -> Option<i64> {
         }
         let b = &*bin.cast::<CSiftAggBin>();
         let mut out = v;
-        if sift_datebin_row(v, b.origin, b.stride_us, &mut out) == SDB_OK {
-            Some(out)
-        } else {
-            None
-        }
+        if sift_datebin_row(v, b.origin, b.stride_us, &mut out) == SDB_OK { Some(out) } else { None }
     }
 }
 
@@ -85,10 +81,7 @@ pub unsafe fn sift_rs_sweep_plan_new(
         let mut units = Vec::with_capacity(n_u);
         let (mut total_rows, mut most, mut inexact_units) = (0.0f64, 0u32, 0u32);
         let mut inexact_rows = 0u64;
-        let null_p = SweepPlace {
-            tier: if lead.nulls_first { 0 } else { 2 },
-            u: 0,
-        };
+        let null_p = SweepPlace { tier: if lead.nulls_first { 0 } else { 2 }, u: 0 };
         for (i, z) in zones.iter().enumerate() {
             let (r, g) = (*unit_refs.add(i), *unit_gs.add(i));
             let nnull = z.nnull.min(z.rows - z.loose.min(z.rows));
@@ -105,11 +98,8 @@ pub unsafe fn sift_rs_sweep_plan_new(
                 lhi: 0.0,
             };
             if z.exact {
-                let ab = if !z.vals {
-                    Some((0, 0))
-                } else {
-                    lead_value(lead.bin, z.min).zip(lead_value(lead.bin, z.max))
-                };
+                let ab =
+                    if !z.vals { Some((0, 0)) } else { lead_value(lead.bin, z.min).zip(lead_value(lead.bin, z.max)) };
                 let lab = if z.loose == 0 {
                     Some((0, 0))
                 } else {
@@ -153,21 +143,11 @@ pub unsafe fn sift_rs_sweep_plan_new(
             return ptr::null_mut();
         }
         let inexact_clamped = inexact_rows.min(u64::from(u32::MAX)) as u32;
-        let min_band = if wide_sweep_key(spec_raw.cast()) {
-            16_384u64
-        } else {
-            4_096u64
-        };
+        let min_band = if wide_sweep_key(spec_raw.cast()) { 16_384u64 } else { 4_096u64 };
         if inexact_units > 0 && u64::from(n.min(inexact_clamped)) * min_band > hash_budget {
             return ptr::null_mut();
         }
-        let Some(plan) = RsSweepPlan::build(
-            lead.desc,
-            lead.nulls_first,
-            units,
-            total_rows,
-            inexact_clamped,
-        ) else {
+        let Some(plan) = RsSweepPlan::build(lead.desc, lead.nulls_first, units, total_rows, inexact_clamped) else {
             return ptr::null_mut();
         };
         Box::into_raw(Box::new(plan)).cast()
@@ -202,11 +182,7 @@ pub unsafe fn sift_rs_sweep_route_batch(
     }
 }
 
-pub unsafe fn sift_rs_sweep_next_unit(
-    p: *mut RsSweepPlan,
-    ref_out: *mut u32,
-    g_out: *mut u32,
-) -> bool {
+pub unsafe fn sift_rs_sweep_next_unit(p: *mut RsSweepPlan, ref_out: *mut u32, g_out: *mut u32) -> bool {
     let plan = unsafe { &*p };
     let Some((r, g)) = plan.next_unit() else {
         return false;
@@ -237,12 +213,7 @@ pub unsafe fn sift_rs_sweep_band_meta(
     }
 }
 
-pub unsafe fn sift_rs_sweep_info(
-    p: *const RsSweepPlan,
-    n_out: *mut u32,
-    read_out: *mut u32,
-    rows_out: *mut f64,
-) {
+pub unsafe fn sift_rs_sweep_info(p: *const RsSweepPlan, n_out: *mut u32, read_out: *mut u32, rows_out: *mut f64) {
     unsafe {
         let plan = &*p;
         if !n_out.is_null() {
@@ -325,10 +296,7 @@ pub unsafe fn sift_rs_sweep_dist_agg(
     }
     let naggs = spec.naggs as usize;
     let mut found = -1i32;
-    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs) }
-        .iter()
-        .enumerate()
-    {
+    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs) }.iter().enumerate() {
         if a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && found < 0 {
             found = j as i32;
         } else {

@@ -34,8 +34,7 @@ impl LruEntry for DeadSeg {
     }
 }
 type DeadkeysCache = LruByteCache<DeadKey, DeadSeg>;
-static DEADKEYS: LazyLock<Mutex<DeadkeysCache>> =
-    LazyLock::new(|| Mutex::new(DeadkeysCache::new()));
+static DEADKEYS: LazyLock<Mutex<DeadkeysCache>> = LazyLock::new(|| Mutex::new(DeadkeysCache::new()));
 pub extern "C" fn sift_rs_deadkeys_oldest(_ctx: *mut c_void) -> u64 {
     lock_unpoison(&DEADKEYS).oldest_tick()
 }
@@ -82,17 +81,10 @@ fn note_seg_map<K: Eq + core::hash::Hash, V>(
     init: impl FnOnce() -> V,
     update: impl FnOnce(&mut V),
 ) {
-    let dk = DeadKey {
-        rel: unsafe { *rel },
-        seg_gen,
-    };
+    let dk = DeadKey { rel: unsafe { *rel }, seg_gen };
     with_deadkeys_mut(|cache| {
-        let exists = cache
-            .map
-            .get_mut(&dk)
-            .is_some_and(|s| map_of(s).contains_key(&key));
-        let Some(seg) = dead_seg_insert(cache, dk, exists, limit_bytes, entry_bytes, tick, stress)
-        else {
+        let exists = cache.map.get_mut(&dk).is_some_and(|s| map_of(s).contains_key(&key));
+        let Some(seg) = dead_seg_insert(cache, dk, exists, limit_bytes, entry_bytes, tick, stress) else {
             return;
         };
         let mut added = 0usize;
@@ -166,10 +158,7 @@ pub unsafe fn sift_rs_deadkeys_clear(
     }
 }
 pub unsafe fn sift_rs_deadkeys_has_bounds(rel: *const CRelFileLocator, seg_gen: u64) -> bool {
-    let dk = DeadKey {
-        rel: unsafe { *rel },
-        seg_gen,
-    };
+    let dk = DeadKey { rel: unsafe { *rel }, seg_gen };
     with_deadkeys_mut(|cache| cache.map.get(&dk).is_some_and(|s| !s.bounds.is_empty()))
 }
 pub unsafe fn sift_rs_deadkeys_apply_bounds(
@@ -261,11 +250,7 @@ pub(crate) unsafe fn sift_bm25_row_max_bound(
                 let bit = all.trailing_zeros() as usize;
                 let m = 1u64 << bit;
                 if (live & m) != 0 {
-                    let tf_val = if tf.is_null() {
-                        1u32
-                    } else {
-                        u32::from(*tf.add(rank as usize))
-                    };
+                    let tf_val = if tf.is_null() { 1u32 } else { u32::from(*tf.add(rank as usize)) };
                     let dl_val = u32::from(*drow.add(w * 64 + bit));
                     let q = sift_kern_bound_u8(bm, tf_val, dl_val);
                     if q > max_q {

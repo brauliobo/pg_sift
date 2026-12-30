@@ -1,15 +1,13 @@
 use super::*;
 pub(crate) use crate::dispatch::io::seg_bad_format_err;
 pub(crate) use crate::dispatch::io::{
-    seg_bump_dead_windows, seg_call_attr_close, seg_call_attr_fetch, seg_call_bulkdelete_cb,
-    seg_call_progress, seg_call_read_term, seg_corrupt_hdr, seg_corrupt_msg, seg_docdir_get,
-    seg_docdir_ready, seg_live_clear, seg_live_copy, seg_live_dirty, seg_live_ndead,
-    seg_live_write, seg_live2_clear, seg_live2_dead, seg_live2_dirty, seg_live2_header,
-    seg_live2_region, seg_live2_set_dead, seg_live2_write, seg_maint_budget, seg_mark_dirty,
-    seg_note_docdir_read, seg_read_header, seg_sink_docs, seg_sink_postings, seg_sink_term,
-    seg_sr_init, seg_sr_read, seg_sr_release, seg_sr_unlock, seg_sw_begin, seg_sw_finish,
-    seg_sw_tell, seg_sw_write, seg_sw_write_spool, seg_test_segfmt, seg_wt_bm25_f21,
-    seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
+    seg_bump_dead_windows, seg_call_attr_close, seg_call_attr_fetch, seg_call_bulkdelete_cb, seg_call_progress,
+    seg_call_read_term, seg_corrupt_hdr, seg_corrupt_msg, seg_docdir_get, seg_docdir_ready, seg_live_clear,
+    seg_live_copy, seg_live_dirty, seg_live_ndead, seg_live_write, seg_live2_clear, seg_live2_dead, seg_live2_dirty,
+    seg_live2_header, seg_live2_region, seg_live2_set_dead, seg_live2_write, seg_maint_budget, seg_mark_dirty,
+    seg_note_docdir_read, seg_read_header, seg_sink_docs, seg_sink_postings, seg_sink_term, seg_sr_init, seg_sr_read,
+    seg_sr_release, seg_sr_unlock, seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
+    seg_test_segfmt, seg_wt_bm25_f21, seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
 };
 pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 use crate::{SIFT_CT_AUTO, SiftTermInfo};
@@ -122,11 +120,7 @@ pub unsafe fn seg_dictw_begin(
 }
 
 #[inline]
-pub unsafe fn seg_dictw_adopt_fst(
-    dw: *mut c_void,
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    estimate: u64,
-) {
+pub unsafe fn seg_dictw_adopt_fst(dw: *mut c_void, sp: *mut sift_abi::handles::SiftAggSpec, estimate: u64) {
     // SAFETY: `dw` is a valid `CSiftDictWriter`.
     unsafe { crate::dict_api::sift_dict_writer_adopt_fst(dw.cast(), sp, estimate) };
 }
@@ -183,9 +177,7 @@ pub unsafe fn seg_dict_iter_new(
     cxt: *mut HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `dict` is a valid `CSiftDict`.
-    unsafe {
-        crate::dict_read_api::dict_iter_open(dict.cast(), lo.cast(), lolen, cxt).map(|p| p.cast())
-    }
+    unsafe { crate::dict_read_api::dict_iter_open(dict.cast(), lo.cast(), lolen, cxt).map(|p| p.cast()) }
 }
 
 #[inline]
@@ -251,11 +243,7 @@ pub unsafe fn seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
 }
 
 #[inline]
-pub unsafe fn seg_legacy_field_dl(
-    seg: *mut CSiftSegment,
-    nf: c_int,
-    mcxt: *mut HostMemCtx,
-) -> *mut u16 {
+pub unsafe fn seg_legacy_field_dl(seg: *mut CSiftSegment, nf: c_int, mcxt: *mut HostMemCtx) -> *mut u16 {
     // SAFETY: `seg` and `mcxt` are valid.
     unsafe { crate::fielddl_api::sift_seg_legacy_field_dl(seg, nf, mcxt) }
 }

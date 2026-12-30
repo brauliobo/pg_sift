@@ -7,8 +7,8 @@
 //! - Partition pruning (`part_prune.c`)
 
 use sift_plan_ir::{
-    AdaptiveBranch, QueryFlags, QueryIr, QueryRewriteDirective, RewriteVariantKind, RteKind,
-    SetOpKind, StoreCatalogSnapshot,
+    AdaptiveBranch, QueryFlags, QueryIr, QueryRewriteDirective, RewriteVariantKind, RteKind, SetOpKind,
+    StoreCatalogSnapshot,
 };
 
 pub(crate) const ADAPTIVE_MAX_THRESHOLD: u32 = 4096;
@@ -39,10 +39,7 @@ pub fn plan_union_collapse(ir: &QueryIr) -> Option<QueryRewriteDirective> {
 }
 
 fn arm_fact_oid(arm: &QueryIr) -> Option<u32> {
-    arm.rels
-        .iter()
-        .find(|r| r.rte_kind == RteKind::Relation && r.sift_source.is_some())
-        .map(|r| r.rel_oid)
+    arm.rels.iter().find(|r| r.rte_kind == RteKind::Relation && r.sift_source.is_some()).map(|r| r.rel_oid)
 }
 
 /// Break-even calculation for adaptive `_sift_key_route` small vs large routing
@@ -68,11 +65,7 @@ pub(crate) fn compute_adaptive_breakeven(
         return None;
     }
     let threshold = (raw as u32).clamp(1, ADAPTIVE_MAX_THRESHOLD);
-    Some(AdaptiveBreakEven {
-        threshold_keys: threshold,
-        per_key_probe_cost,
-        one_pass_scan_cost,
-    })
+    Some(AdaptiveBreakEven { threshold_keys: threshold, per_key_probe_cost, one_pass_scan_cost })
 }
 
 /// Decides whether to wrap a materialized-key CTE join in `_sift_key_route`
@@ -83,22 +76,13 @@ pub fn plan_adaptive_keys(
     measured_breakeven: Option<AdaptiveBreakEven>,
 ) -> Option<QueryRewriteDirective> {
     // Never nest adaptive routing inside an already-routed branch.
-    if ir
-        .rels
-        .iter()
-        .any(|r| r.adaptive_branch != AdaptiveBranch::None)
-    {
+    if ir.rels.iter().any(|r| r.adaptive_branch != AdaptiveBranch::None) {
         return None;
     }
-    let key_cte = ir
-        .ctes
-        .iter()
-        .find(|c| !c.recursive && c.is_dimension_like && c.ref_count >= 1 && !c.has_raising_expr)?;
+    let key_cte =
+        ir.ctes.iter().find(|c| !c.recursive && c.is_dimension_like && c.ref_count >= 1 && !c.has_raising_expr)?;
     let has_sift_fact = ir.rels.iter().any(|r| r.sift_source.is_some())
-        || ir
-            .set_op
-            .as_deref()
-            .is_some_and(|so| so.arms.iter().any(|a| arm_fact_oid(a).is_some()));
+        || ir.set_op.as_deref().is_some_and(|so| so.arms.iter().any(|a| arm_fact_oid(a).is_some()));
     if !has_sift_fact {
         return None;
     }
@@ -115,8 +99,7 @@ pub fn plan_adaptive_keys(
             .reduce(f64::max)
             .unwrap_or(100_000.0);
         let one_pass = fact_rows * 0.005 + 100.0;
-        let per_key =
-            4.0 * ir.cost_params.random_page_cost + 27.0 * ir.cost_params.cpu_operator_cost;
+        let per_key = 4.0 * ir.cost_params.random_page_cost + 27.0 * ir.cost_params.cpu_operator_cost;
         compute_adaptive_breakeven(per_key, one_pass)?.threshold_keys
     };
 

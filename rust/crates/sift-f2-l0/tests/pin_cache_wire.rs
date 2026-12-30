@@ -2,28 +2,20 @@
 //! and scan mask helpers migrated from C into `sift-f2-l0`.
 
 use sift_f2_l0::gbuf_algo::{
-    PIN_META_THRESHOLD, PinCacheKey, PinCacheTable, SINGLE_ROW_EXC_CHUNK_FLAGS,
-    SINGLE_ROW_GRANULE_MAGIC, encode_single_row_granule_rec,
+    PIN_META_THRESHOLD, PinCacheKey, PinCacheTable, SINGLE_ROW_EXC_CHUNK_FLAGS, SINGLE_ROW_GRANULE_MAGIC,
+    encode_single_row_granule_rec,
 };
 use sift_f2_l0::l0_wire::{
-    L0SlabPageHeader, SIFT_L0_FLUSH_ASYNC, SIFT_L0_FLUSH_NONE, SIFT_L0_FLUSH_NOW,
-    SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, href_eff_limits, href_page_takes,
-    l0_hot_result, part_desc_f21_flags, raw_page_free, raw_page_reset_body, shard_dir_flush_want,
-    shard_pd_add_raw, shard_pd_format_raw, shard_slab_add_batch_raw, shard_slab_format_raw,
-    slab_chain_has_room, slab_page_is_href, slab_page_lsn, slab_stamp_accumulate,
-    slab_watchdog_due,
+    L0SlabPageHeader, SIFT_L0_FLUSH_ASYNC, SIFT_L0_FLUSH_NONE, SIFT_L0_FLUSH_NOW, SIFT_L0_SLAB_HEAPREF,
+    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, href_eff_limits, href_page_takes, l0_hot_result, part_desc_f21_flags,
+    raw_page_free, raw_page_reset_body, shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw,
+    shard_slab_add_batch_raw, shard_slab_format_raw, slab_chain_has_room, slab_page_is_href, slab_page_lsn,
+    slab_stamp_accumulate, slab_watchdog_due,
 };
 use sift_f2_wire::page::BLCKSZ;
 
 fn make_key(rel: u32, part_gen: u64, blk: u32) -> PinCacheKey {
-    PinCacheKey {
-        spc_oid: 1663,
-        db_oid: 5,
-        rel_number: rel,
-        part_gen,
-        header_blk: blk,
-        schema_hash: 0x1234,
-    }
+    PinCacheKey { spc_oid: 1663, db_oid: 5, rel_number: rel, part_gen, header_blk: blk, schema_hash: 0x1234 }
 }
 
 #[test]
@@ -49,10 +41,7 @@ fn pin_cache_lru_trim_and_invalidation() {
     cache.enter_idle(id3, 8192, 20, true);
 
     assert_eq!(cache.oldest_tick(), 5);
-    assert_eq!(
-        cache.total_idle_bytes(),
-        4096 + PIN_META_THRESHOLD + 1024 + 8192
-    );
+    assert_eq!(cache.total_idle_bytes(), 4096 + PIN_META_THRESHOLD + 1024 + 8192);
 
     // Evict oldest idle pin (id2 at tick 5).
     assert_eq!(cache.evict_one(), Some(102));
@@ -101,10 +90,7 @@ fn pin_cache_lru_trim_and_invalidation() {
 fn single_row_granule_rec_layout() {
     let payload = b"hello-exc";
     let rec = encode_single_row_granule_rec(2, &[None, Some(payload)]);
-    assert_eq!(
-        u32::from_le_bytes(rec[0..4].try_into().unwrap()),
-        SINGLE_ROW_GRANULE_MAGIC
-    );
+    assert_eq!(u32::from_le_bytes(rec[0..4].try_into().unwrap()), SINGLE_ROW_GRANULE_MAGIC);
     assert_eq!(u16::from_le_bytes(rec[4..6].try_into().unwrap()), 1);
     assert_eq!(u16::from_le_bytes(rec[6..8].try_into().unwrap()), 3);
 
@@ -163,27 +149,16 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
 
     // Stamp accumulation + chain room + watchdog + shard flush want.
     let (mut lsn, mut pages, mut count, mut mxid) = (0u64, 0u32, 0u64, 0u64);
-    slab_stamp_accumulate(
-        &mut lsn, &mut pages, &mut count, &mut mxid, 55, true, 10, 500,
-    );
+    slab_stamp_accumulate(&mut lsn, &mut pages, &mut count, &mut mxid, 55, true, 10, 500);
     assert_eq!((lsn, pages, count, mxid), (55, 1, 10, 500));
     assert!(slab_chain_has_room(false, 4, 2, 16));
     assert!(!slab_chain_has_room(true, 4, 2, 16));
     assert!(slab_watchdog_due(2048, 1, false, 4096));
     assert!(!slab_watchdog_due(10, 1, false, 4096));
 
-    assert_eq!(
-        shard_dir_flush_want(2, &[10, 10], &[1, 1], &[0, 0], 128, 4096),
-        SIFT_L0_FLUSH_NONE
-    );
-    assert_eq!(
-        shard_dir_flush_want(2, &[5000, 4000], &[2, 2], &[0, 0], 128, 4096),
-        SIFT_L0_FLUSH_ASYNC
-    );
-    assert_eq!(
-        shard_dir_flush_want(2, &[10, 10], &[80, 60], &[0, 0], 128, 4096),
-        SIFT_L0_FLUSH_NOW
-    );
+    assert_eq!(shard_dir_flush_want(2, &[10, 10], &[1, 1], &[0, 0], 128, 4096), SIFT_L0_FLUSH_NONE);
+    assert_eq!(shard_dir_flush_want(2, &[5000, 4000], &[2, 2], &[0, 0], 128, 4096), SIFT_L0_FLUSH_ASYNC);
+    assert_eq!(shard_dir_flush_want(2, &[10, 10], &[80, 60], &[0, 0], 128, 4096), SIFT_L0_FLUSH_NOW);
 
     // Part desc F21/F23/F24 flags.
     assert_eq!(part_desc_f21_flags(1, 0), 0);
@@ -209,10 +184,7 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
     let fl_hr = u16::from_le_bytes([hpg[28], hpg[29]]) | SIFT_L0_SLAB_HEAPREF;
     hpg[28..30].copy_from_slice(&fl_hr.to_le_bytes());
     assert!(slab_page_is_href(&hpg));
-    assert_ne!(
-        L0SlabPageHeader::decode(&hpg[24..]).unwrap().flags & SIFT_L0_SLAB_HEAPREF,
-        0
-    );
+    assert_ne!(L0SlabPageHeader::decode(&hpg[24..]).unwrap().flags & SIFT_L0_SLAB_HEAPREF, 0);
     assert!(href_page_takes(&hpg, 10, false, 4096));
     // Mark sealed: in-place must reject.
     let fl = u16::from_le_bytes([hpg[28], hpg[29]]) | SIFT_L0_SLAB_SEALED;

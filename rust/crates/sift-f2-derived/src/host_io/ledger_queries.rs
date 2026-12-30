@@ -39,9 +39,7 @@ pub fn lower_bound_io<R: DerivedRecReader>(
         }
         hi = hint_pos.min(n);
     }
-    sift_host::sort::try_partition_point_usize(lo, hi, |mid| {
-        Ok(rec_key_fields(&reader.get_raw(mid)?).0 < target_gen)
-    })
+    sift_host::sort::try_partition_point_usize(lo, hi, |mid| Ok(rec_key_fields(&reader.get_raw(mid)?).0 < target_gen))
 }
 
 /// Binary search for granule `g` of `src_gen` in a granule-linked ledger (`sift_derived_granule_record`).
@@ -94,8 +92,7 @@ pub fn ledgers_same_records_io<A: DerivedRecReader, B: DerivedRecReader>(
 /// Sink for retirement diff items (`retirement_diff` in `ledger.c`).
 pub trait RetireDiffSink {
     fn put_live_gen(&mut self, derived_gen: u64) -> Result<(), SiftError>;
-    fn put_retired_part(&mut self, derived_gen: u64, part_raw: &[u8; 312])
-    -> Result<(), SiftError>;
+    fn put_retired_part(&mut self, derived_gen: u64, part_raw: &[u8; 312]) -> Result<(), SiftError>;
 }
 
 /// Merge-walks `cur` and `prev` ledgers emitting live `derived_gen` markers and retired
@@ -228,14 +225,10 @@ pub const fn compute_finish_source(
     } else {
         0
     };
-    let inc_reused_batches =
-        merged && (link_mode == SiftDerivedLinkMode::GranuleLinks as u8 || delta_written == 0);
+    let inc_reused_batches = merged && (link_mode == SiftDerivedLinkMode::GranuleLinks as u8 || delta_written == 0);
     let add_written_bytes = if inc_reused_batches { 0 } else { delta_written };
-    let (next_cursor_granule, set_yielded, set_more, copy_suffix) = if build_yielded {
-        (yield_granule, true, true, has_old)
-    } else {
-        (0, budget_hit, false, false)
-    };
+    let (next_cursor_granule, set_yielded, set_more, copy_suffix) =
+        if build_yielded { (yield_granule, true, true, has_old) } else { (0, budget_hit, false, false) };
     FinishSourceOutcome {
         add_scanned_bytes,
         inc_reused_batches,
@@ -246,23 +239,13 @@ pub const fn compute_finish_source(
         set_more,
         copy_suffix,
         preagg_stat_merges: if merged && is_preagg { 1 } else { 0 },
-        preagg_stat_granules: if merged && is_preagg {
-            src_ngranules as u64
-        } else {
-            0
-        },
+        preagg_stat_granules: if merged && is_preagg { src_ngranules as u64 } else { 0 },
     }
 }
 
 /// Pure decision for `sift_derived_fresh_tail` in `src/col/f2/derived/idle_tail.c`.
 #[inline]
-pub const fn is_fresh_tail(
-    nblocks: u32,
-    blocks_before: u32,
-    high_water: u32,
-    post_free: u64,
-    min_blocks: u64,
-) -> bool {
+pub const fn is_fresh_tail(nblocks: u32, blocks_before: u32, high_water: u32, post_free: u64, min_blocks: u64) -> bool {
     if nblocks <= blocks_before || high_water < nblocks {
         return false;
     }
@@ -331,11 +314,8 @@ pub const fn eval_reclaim_pre_coarse(
     }: EvalReclaimPreCoarseArgs,
 ) -> (bool, bool, bool) {
     let clean = reusable == 0 && quarantine == 0 && struct_pending == 0;
-    let need_bloat = is_preagg
-        && total >= min_blocks
-        && total.saturating_mul(100) >= (blocks as u64) * pre_bloat_pct;
-    let q_bloat =
-        quarantine >= min_blocks && quarantine.saturating_mul(100) >= (blocks as u64) * free_pct;
+    let need_bloat = is_preagg && total >= min_blocks && total.saturating_mul(100) >= (blocks as u64) * pre_bloat_pct;
+    let q_bloat = quarantine >= min_blocks && quarantine.saturating_mul(100) >= (blocks as u64) * free_pct;
     (clean, need_bloat, q_bloat)
 }
 
@@ -375,25 +355,13 @@ pub const fn eval_tail_cut_final(
         {
             return None;
         }
-        return if rehome_cut < eff_hw {
-            Some(rehome_cut)
-        } else {
-            None
-        };
+        return if rehome_cut < eff_hw { Some(rehome_cut) } else { None };
     }
-    let span = if reusable < move_blocks {
-        reusable
-    } else {
-        move_blocks
-    };
+    let span = if reusable < move_blocks { reusable } else { move_blocks };
     if span < min_blocks {
         return None;
     }
-    let mut cut = if (eff_hw as u64) > span {
-        eff_hw - span as u32
-    } else {
-        0
-    };
+    let mut cut = if (eff_hw as u64) > span { eff_hw - span as u32 } else { 0 };
     if top != invalid && top < cut && rehome_cut < cut {
         cut = rehome_cut;
     }
@@ -422,11 +390,7 @@ pub const fn compute_full_part_dirty_rows(
     let has_non_dead = lookup_dirty_granules > 0
         || (rebuild_reasons & (REBUILD_LOOKUP | REBUILD_DICT_OR_META)) != 0
         || (src_ndead == 0 && (patched || (rebuild_reasons & REBUILD_COL_DELTA) != 0));
-    let dead = if dead_delta > 0 {
-        dead_delta
-    } else {
-        src_ndead
-    };
+    let dead = if dead_delta > 0 { dead_delta } else { src_ndead };
     let dirty = crate::refresh::effective_dirty_rows(dead, src_nrows, has_non_dead);
     (dirty, rebuild_reasons | REBUILD_FULL_PART)
 }

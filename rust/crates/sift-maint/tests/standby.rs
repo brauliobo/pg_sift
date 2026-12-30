@@ -1,8 +1,8 @@
 //! Unit tests for physical standby WAL sender lag evaluation and hysteresis.
 
 use sift_maint::standby::{
-    ReplicationKind, STANDBY_DEFER_LAG, WalSenderSample, WalSenderState, blocks_tail,
-    evaluate_senders, standby_lag_drained,
+    ReplicationKind, STANDBY_DEFER_LAG, WalSenderSample, WalSenderState, blocks_tail, evaluate_senders,
+    standby_lag_drained,
 };
 
 fn streaming_sender(apply_lsn: u64) -> WalSenderSample {

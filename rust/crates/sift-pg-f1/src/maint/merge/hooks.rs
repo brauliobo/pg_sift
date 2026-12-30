@@ -9,14 +9,10 @@ use crate::conn::pg::dispatch::{
 };
 use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
-use crate::leaf::segment_callbacks::{
-    sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
-};
+use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
 use crate::maint::MAINT_PART_KB;
 use crate::maint::maintenance_hooks::{DirMutArg, RefillArg};
-use crate::maint::merge::driver::{
-    sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_share_due_idx,
-};
+use crate::maint::merge::driver::{sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_share_due_idx};
 use crate::maint::merge::exec::MergeRelInfoC;
 use crate::maint::merge::orch::sift_rs_maint_view_open_segs;
 use crate::maint::orch::sift_rs_maint_keycut_spans;
@@ -24,8 +20,7 @@ use crate::maint::pick::SbSpansC;
 use crate::maint::pick_orch::RewriteViewC;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
-    sift_rs_scope_fill_begin, sift_rs_scope_fill_carry, sift_scope_fill_hook,
-    sift_scope_fill_stamps,
+    sift_rs_scope_fill_begin, sift_rs_scope_fill_carry, sift_scope_fill_hook, sift_scope_fill_stamps,
 };
 use crate::seg::SiftColSegmentC;
 use crate::seg::pagg_super_exports::sift_rs_cseg_sb_spans;
@@ -57,10 +52,7 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
         Ok((fill, sf.cast()))
     }
 }
-pub(crate) unsafe fn seg_spans_rs(
-    seg: *mut SiftColSegmentC,
-    out: *mut SbSpansC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn seg_spans_rs(seg: *mut SiftColSegmentC, out: *mut SbSpansC) -> Result<(), SiftError> {
     let idx = unsafe { (*seg).index };
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(idx) };
     if !(q.8 && q.9) {
@@ -70,13 +62,7 @@ pub(crate) unsafe fn seg_spans_rs(
         let keyed = (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED;
         let by_tid = keyed && (e.flags & SIFT_SEG_BYTID) != 0;
         unsafe {
-            *out = SbSpansC {
-                r,
-                n,
-                by_tid,
-                _pad0: 0,
-                _pad1: [0; 7],
-            };
+            *out = SbSpansC { r, n, by_tid, _pad0: 0, _pad1: [0; 7] };
         }
         return Ok(());
     }
@@ -84,19 +70,10 @@ pub(crate) unsafe fn seg_spans_rs(
     unsafe { sift_rs_maint_keycut_spans(seg, cur, out) };
     Ok(())
 }
-unsafe fn vo_spans_cb(
-    seg: *mut SiftColSegmentC,
-    out: *mut SbSpansC,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn vo_spans_cb(seg: *mut SiftColSegmentC, out: *mut SbSpansC, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(eb, || seg_spans_rs(seg, out)) }
 }
-unsafe fn vo_conn_cb(
-    c: *mut c_void,
-    seg: *mut SiftColSegmentC,
-    out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn vo_conn_cb(c: *mut c_void, seg: *mut SiftColSegmentC, out: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
             *out = conn_stale_rs(c.cast(), &*seg)?;
@@ -104,12 +81,7 @@ unsafe fn vo_conn_cb(
         })
     }
 }
-unsafe fn vo_scope_cb(
-    s: *mut c_void,
-    seg: *mut SiftColSegmentC,
-    out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn vo_scope_cb(s: *mut c_void, seg: *mut SiftColSegmentC, out: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let call = pg::raw::scope_stale(s.cast(), seg.cast(), eb);
         cpg_out(call, out, |c| c != 0)
@@ -121,9 +93,7 @@ pub(crate) unsafe fn view_open_rs(
     cx: *mut HostMemCtx,
 ) -> Result<*mut RewriteViewC, SiftError> {
     let alloc_z = |bytes: usize| -> Result<*mut c_void, SiftError> {
-        host_out(ptr::null_mut(), |p, eb| unsafe {
-            sift_cpg_palloc(cx, bytes, true, p, eb)
-        })
+        host_out(ptr::null_mut(), |p, eb| unsafe { sift_cpg_palloc(cx, bytes, true, p, eb) })
     };
     let v = alloc_z(size_of::<RewriteViewC>())?.cast::<RewriteViewC>();
     let mut nsegs = 0;
@@ -150,8 +120,7 @@ pub(crate) unsafe fn view_open_rs(
     let (mut entries, mut part, mut nrec) = (ptr::null_mut(), ptr::null_mut(), 0);
     if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && kc {
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let pc =
-            pg::run(|eb| unsafe { pg::raw::dir_parts_read(index.cast(), snap.cast_mut(), eb) });
+        let pc = pg::run(|eb| unsafe { pg::raw::dir_parts_read(index.cast(), snap.cast_mut(), eb) });
         let lo_res = pc.and_then(|pc| {
             nrec = pc.0 as i32;
             entries = pc.1;
@@ -199,10 +168,7 @@ pub(crate) unsafe fn view_open_rs(
     res?;
     Ok(v)
 }
-pub(crate) unsafe fn mrg_mostly_dead_rs(
-    index: *mut HostRel,
-    e: *const SiftSegEntry,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn mrg_mostly_dead_rs(index: *mut HostRel, e: *const SiftSegEntry) -> Result<bool, SiftError> {
     let mut out = false;
     unsafe { sift_rs_maint_mostly_dead_idx(index, e, &mut out)? };
     Ok(out)
@@ -230,19 +196,14 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
     let mut eb = SiftErrBuf::default();
     unsafe {
         ({
-            let (status, value) =
-                pg::raw::cschema_same_leaves(a.cast(), b.cast(), idx.cast(), &mut eb);
+            let (status, value) = pg::raw::cschema_same_leaves(a.cast(), b.cast(), idx.cast(), &mut eb);
             c = value;
             status
         }) == SiftStatus::Ok
             && c != 0
     }
 }
-pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(
-    idx: *mut HostRel,
-    meta: *const c_void,
-    seg_gen: u64,
-) -> u64 {
+pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(idx: *mut HostRel, meta: *const c_void, seg_gen: u64) -> u64 {
     let c;
     let mut eb = SiftErrBuf::default();
     if unsafe {
@@ -260,20 +221,13 @@ pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(
 pub(crate) unsafe fn sift_cpg_mrg_spans_cb(seg: *mut SiftColSegmentC, out: *mut SbSpansC) {
     let _ = unsafe { seg_spans_rs(seg, out) };
 }
-pub(crate) unsafe fn sift_cpg_mrg_same_tier_cb(
-    pol: *const c_void,
-    e: *const SiftSegEntry,
-    k: c_int,
-) -> bool {
+pub(crate) unsafe fn sift_cpg_mrg_same_tier_cb(pol: *const c_void, e: *const SiftSegEntry, k: c_int) -> bool {
     unsafe { pg::merge_same_tier(pol.cast(), e.cast(), i64::from(k)) != 0 }
 }
 pub(crate) unsafe fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const SiftSegEntry) -> bool {
     unsafe { mrg_mostly_dead_rs(idx.cast(), e) }.unwrap_or(false)
 }
-pub(crate) unsafe fn sift_cpg_mrg_rel_info(
-    idx: *mut HostRel,
-    cx: *mut HostMemCtx,
-) -> Result<MergeRelInfoC, SiftError> {
+pub(crate) unsafe fn sift_cpg_mrg_rel_info(idx: *mut HostRel, cx: *mut HostMemCtx) -> Result<MergeRelInfoC, SiftError> {
     unsafe {
         let mut o = MergeRelInfoC::default();
         let q = crate::leaf::helpers::maintenance_index_info(idx);
@@ -317,18 +271,7 @@ pub(crate) unsafe fn report_scope(
     ab: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg::run(|eb| {
-            pg::raw::scope_report(
-                index.cast(),
-                rel.cast(),
-                i64::from(scope),
-                rows,
-                cnt,
-                eb_sum,
-                ab,
-                eb,
-            )
-        })
+        pg::run(|eb| pg::raw::scope_report(index.cast(), rel.cast(), i64::from(scope), rows, cnt, eb_sum, ab, eb))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -347,32 +290,11 @@ pub(crate) unsafe fn update_scope(
         let mut stamps = SiftScopeStampsC::default();
         sift_scope_fill_stamps(sf.cast(), &mut stamps);
         sift_conn_fill_end(fill.cast());
-        let ic = pg::run(|eb| {
-            pg::raw::maint_inputs_read(index.cast(), scopes.cast(), i64::from(nscopes), eb)
-        })?;
-        let mut rf = RefillArg {
-            old: ic.1.cast(),
-            nold: nscopes,
-            neu,
-            nneu,
-            ents,
-            nents,
-            mine: &stamps,
-        };
-        let mut ma = DirMutArg {
-            kind: 2,
-            data: (&raw mut rf).cast(),
-        };
+        let ic = pg::run(|eb| pg::raw::maint_inputs_read(index.cast(), scopes.cast(), i64::from(nscopes), eb))?;
+        let mut rf = RefillArg { old: ic.1.cast(), nold: nscopes, neu, nneu, ents, nents, mine: &stamps };
+        let mut ma = DirMutArg { kind: 2, data: (&raw mut rf).cast() };
         pg::run(|eb| {
-            pg::raw::directory_change(
-                index.cast(),
-                (&raw mut ma).cast(),
-                ic.2.cast(),
-                ic.3,
-                i64::from(nneu),
-                false,
-                eb,
-            )
+            pg::raw::directory_change(index.cast(), (&raw mut ma).cast(), ic.2.cast(), ic.3, i64::from(nneu), false, eb)
         })
     }
 }
@@ -387,9 +309,7 @@ pub(crate) unsafe fn begin_connection(
     unsafe {
         let mut fill: *mut c_void = conn_fill_begin_rs(index, cx, rows)?.cast();
         if scoped {
-            let sf = host_out(ptr::null_mut(), |o, eb| {
-                sift_rs_scope_fill_carry(index, cx, carry.cast(), o, eb)
-            })?;
+            let sf = host_out(ptr::null_mut(), |o, eb| sift_rs_scope_fill_carry(index, cx, carry.cast(), o, eb))?;
             fill = sift_scope_fill_hook(sf, fill.cast(), nconn).cast();
         }
         Ok(fill)
@@ -414,34 +334,13 @@ pub(crate) unsafe fn allocate_trackers(
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
     unsafe {
         let sz = size_of::<crate::abi::bm::SiftMemTrackerC>();
-        let m1 = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb)
-        })?;
-        let m2 = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb)
-        })?;
-        let m3 = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb)
-        })?;
-        host_result!(sift_r3_mem_init_sub(
-            m1.cast(),
-            c"col_merge".as_ptr(),
-            cx,
-            budget
-        ))?;
-        host_result!(sift_r3_mem_init_sub(
-            m2.cast(),
-            c"col_merge_inputs".as_ptr(),
-            icx,
-            budget * 2 / 5
-        ))?;
+        let m1 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
+        let m2 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
+        let m3 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
+        host_result!(sift_r3_mem_init_sub(m1.cast(), c"col_merge".as_ptr(), cx, budget))?;
+        host_result!(sift_r3_mem_init_sub(m2.cast(), c"col_merge_inputs".as_ptr(), icx, budget * 2 / 5))?;
         pg::parent(m2.cast(), m1.cast());
-        host_result!(sift_r3_mem_init_sub(
-            m3.cast(),
-            c"col_merge_window".as_ptr(),
-            wcx,
-            budget / 5
-        ))?;
+        host_result!(sift_r3_mem_init_sub(m3.cast(), c"col_merge_window".as_ptr(), wcx, budget / 5))?;
         Ok((m2, m3))
     }
 }

@@ -1,6 +1,5 @@
 use crate::abi::spec::{
-    CSiftAggExplainStats, CSiftAggScanStats, CSiftScanCacheStats, SIFT_CACHE_CLS_COUNT,
-    SIFT_VET_NWHY,
+    CSiftAggExplainStats, CSiftAggScanStats, CSiftScanCacheStats, SIFT_CACHE_CLS_COUNT, SIFT_VET_NWHY,
 };
 use core::ffi::c_char;
 /// C-ABI mirror of `SiftAggParWorkerStats` (`src/agg/gen/gen.h`).
@@ -116,10 +115,7 @@ pub struct CSiftAggParSummary {
     pub dirty_rows: u64,
 }
 sift_pg_base::from_zeros!(CSiftAggParSummary);
-pub unsafe fn sift_agg_explain_scan_stats(
-    s: *const CSiftAggScanStats,
-    ex: *mut CSiftAggExplainStats,
-) {
+pub unsafe fn sift_agg_explain_scan_stats(s: *const CSiftAggScanStats, ex: *mut CSiftAggExplainStats) {
     if s.is_null() || ex.is_null() {
         return;
     }
@@ -179,100 +175,43 @@ pub unsafe fn sift_agg_par_fold_stats(
     let (st, c, s) = unsafe { (&mut *st, &*c, &*s) };
     st.rows_scanned = st.rows_scanned.wrapping_add(c.rows.wrapping_sub(s.rows));
     st.grans_scanned = st.grans_scanned.wrapping_add(c.grans.wrapping_sub(s.grans));
-    st.grans_pruned_zone = st
-        .grans_pruned_zone
-        .wrapping_add(c.grans_pruned_zone.wrapping_sub(s.grans_pruned_zone));
-    st.grans_pruned_bloom = st
-        .grans_pruned_bloom
-        .wrapping_add(c.grans_pruned_bloom.wrapping_sub(s.grans_pruned_bloom));
-    st.grans_pruned_skip = st
-        .grans_pruned_skip
-        .wrapping_add(c.grans_pruned_skip.wrapping_sub(s.grans_pruned_skip));
-    st.grans_pruned_search = st
-        .grans_pruned_search
-        .wrapping_add(c.grans_pruned_search.wrapping_sub(s.grans_pruned_search));
-    st.grans_pruned_dict = st
-        .grans_pruned_dict
-        .wrapping_add(c.grans_pruned_dict.wrapping_sub(s.grans_pruned_dict));
-    st.grans_pruned_tid = st
-        .grans_pruned_tid
-        .wrapping_add(c.grans_pruned_tid.wrapping_sub(s.grans_pruned_tid));
-    st.grans_pruned_router = st
-        .grans_pruned_router
-        .wrapping_add(c.grans_pruned_router.wrapping_sub(s.grans_pruned_router));
-    st.l0_slabs_read = st
-        .l0_slabs_read
-        .wrapping_add(c.l0_slabs_read.wrapping_sub(s.l0_slabs_read));
-    st.bytes_compressed = st
-        .bytes_compressed
-        .wrapping_add(c.bytes_compressed.wrapping_sub(s.bytes_compressed));
-    st.bytes_decoded = st
-        .bytes_decoded
-        .wrapping_add(c.bytes_decoded.wrapping_sub(s.bytes_decoded));
+    st.grans_pruned_zone = st.grans_pruned_zone.wrapping_add(c.grans_pruned_zone.wrapping_sub(s.grans_pruned_zone));
+    st.grans_pruned_bloom = st.grans_pruned_bloom.wrapping_add(c.grans_pruned_bloom.wrapping_sub(s.grans_pruned_bloom));
+    st.grans_pruned_skip = st.grans_pruned_skip.wrapping_add(c.grans_pruned_skip.wrapping_sub(s.grans_pruned_skip));
+    st.grans_pruned_search =
+        st.grans_pruned_search.wrapping_add(c.grans_pruned_search.wrapping_sub(s.grans_pruned_search));
+    st.grans_pruned_dict = st.grans_pruned_dict.wrapping_add(c.grans_pruned_dict.wrapping_sub(s.grans_pruned_dict));
+    st.grans_pruned_tid = st.grans_pruned_tid.wrapping_add(c.grans_pruned_tid.wrapping_sub(s.grans_pruned_tid));
+    st.grans_pruned_router =
+        st.grans_pruned_router.wrapping_add(c.grans_pruned_router.wrapping_sub(s.grans_pruned_router));
+    st.l0_slabs_read = st.l0_slabs_read.wrapping_add(c.l0_slabs_read.wrapping_sub(s.l0_slabs_read));
+    st.bytes_compressed = st.bytes_compressed.wrapping_add(c.bytes_compressed.wrapping_sub(s.bytes_compressed));
+    st.bytes_decoded = st.bytes_decoded.wrapping_add(c.bytes_decoded.wrapping_sub(s.bytes_decoded));
     for i in 0..SIFT_CACHE_CLS_COUNT {
-        st.cache_hits[i] =
-            st.cache_hits[i].wrapping_add(c.cache.hits[i].wrapping_sub(s.cache.hits[i]));
-        st.cache_misses[i] =
-            st.cache_misses[i].wrapping_add(c.cache.misses[i].wrapping_sub(s.cache.misses[i]));
+        st.cache_hits[i] = st.cache_hits[i].wrapping_add(c.cache.hits[i].wrapping_sub(s.cache.hits[i]));
+        st.cache_misses[i] = st.cache_misses[i].wrapping_add(c.cache.misses[i].wrapping_sub(s.cache.misses[i]));
     }
-    st.coverage_direct = st
-        .coverage_direct
-        .wrapping_add(c.coverage.direct.wrapping_sub(s.coverage.direct));
-    st.coverage_parts = st
-        .coverage_parts
-        .wrapping_add(c.coverage.parts.wrapping_sub(s.coverage.parts));
-    st.coverage_granules = st
-        .coverage_granules
-        .wrapping_add(c.coverage.granules.wrapping_sub(s.coverage.granules));
-    st.coverage_residual = st
-        .coverage_residual
-        .wrapping_add(c.coverage.residual.wrapping_sub(s.coverage.residual));
-    st.grans_preagg = st
-        .grans_preagg
-        .wrapping_add(c.grans_preagg.wrapping_sub(s.grans_preagg));
-    st.grans_preagg_delta = st
-        .grans_preagg_delta
-        .wrapping_add(c.grans_preagg_delta.wrapping_sub(s.grans_preagg_delta));
-    st.grans_preagg_super = st
-        .grans_preagg_super
-        .wrapping_add(c.grans_preagg_super.wrapping_sub(s.grans_preagg_super));
-    st.grans_preagg_net = st
-        .grans_preagg_net
-        .wrapping_add(c.grans_preagg_net.wrapping_sub(s.grans_preagg_net));
-    st.grans_except_read = st
-        .grans_except_read
-        .wrapping_add(c.grans_except_read.wrapping_sub(s.grans_except_read));
-    st.point_rows = st
-        .point_rows
-        .wrapping_add(c.point_rows.wrapping_sub(s.point_rows));
-    st.heap_reread_rows = st
-        .heap_reread_rows
-        .wrapping_add(c.heap_reread_rows.wrapping_sub(s.heap_reread_rows));
-    st.heap_vet_rows = st
-        .heap_vet_rows
-        .wrapping_add(c.heap_vet_rows.wrapping_sub(s.heap_vet_rows));
-    st.log_vet_rows = st
-        .log_vet_rows
-        .wrapping_add(c.log_vet_rows.wrapping_sub(s.log_vet_rows));
-    st.heap_rows_dead = st
-        .heap_rows_dead
-        .wrapping_add(c.heap_rows_dead.wrapping_sub(s.heap_rows_dead));
-    st.heap_vet_blocks = st
-        .heap_vet_blocks
-        .wrapping_add(c.heap_vet_blocks.wrapping_sub(s.heap_vet_blocks));
+    st.coverage_direct = st.coverage_direct.wrapping_add(c.coverage.direct.wrapping_sub(s.coverage.direct));
+    st.coverage_parts = st.coverage_parts.wrapping_add(c.coverage.parts.wrapping_sub(s.coverage.parts));
+    st.coverage_granules = st.coverage_granules.wrapping_add(c.coverage.granules.wrapping_sub(s.coverage.granules));
+    st.coverage_residual = st.coverage_residual.wrapping_add(c.coverage.residual.wrapping_sub(s.coverage.residual));
+    st.grans_preagg = st.grans_preagg.wrapping_add(c.grans_preagg.wrapping_sub(s.grans_preagg));
+    st.grans_preagg_delta = st.grans_preagg_delta.wrapping_add(c.grans_preagg_delta.wrapping_sub(s.grans_preagg_delta));
+    st.grans_preagg_super = st.grans_preagg_super.wrapping_add(c.grans_preagg_super.wrapping_sub(s.grans_preagg_super));
+    st.grans_preagg_net = st.grans_preagg_net.wrapping_add(c.grans_preagg_net.wrapping_sub(s.grans_preagg_net));
+    st.grans_except_read = st.grans_except_read.wrapping_add(c.grans_except_read.wrapping_sub(s.grans_except_read));
+    st.point_rows = st.point_rows.wrapping_add(c.point_rows.wrapping_sub(s.point_rows));
+    st.heap_reread_rows = st.heap_reread_rows.wrapping_add(c.heap_reread_rows.wrapping_sub(s.heap_reread_rows));
+    st.heap_vet_rows = st.heap_vet_rows.wrapping_add(c.heap_vet_rows.wrapping_sub(s.heap_vet_rows));
+    st.log_vet_rows = st.log_vet_rows.wrapping_add(c.log_vet_rows.wrapping_sub(s.log_vet_rows));
+    st.heap_rows_dead = st.heap_rows_dead.wrapping_add(c.heap_rows_dead.wrapping_sub(s.heap_rows_dead));
+    st.heap_vet_blocks = st.heap_vet_blocks.wrapping_add(c.heap_vet_blocks.wrapping_sub(s.heap_vet_blocks));
     for w in 0..SIFT_VET_NWHY {
-        st.heap_vet_why[w] =
-            st.heap_vet_why[w].wrapping_add(c.heap_vet_why[w].wrapping_sub(s.heap_vet_why[w]));
+        st.heap_vet_why[w] = st.heap_vet_why[w].wrapping_add(c.heap_vet_why[w].wrapping_sub(s.heap_vet_why[w]));
     }
-    st.aio_batches = st
-        .aio_batches
-        .wrapping_add(c.aio_batches.wrapping_sub(s.aio_batches));
-    st.aio_blocks = st
-        .aio_blocks
-        .wrapping_add(c.aio_blocks.wrapping_sub(s.aio_blocks));
-    st.dirty_rows = st
-        .dirty_rows
-        .wrapping_add(c.dirty_rows.wrapping_sub(s.dirty_rows));
+    st.aio_batches = st.aio_batches.wrapping_add(c.aio_batches.wrapping_sub(s.aio_batches));
+    st.aio_blocks = st.aio_blocks.wrapping_add(c.aio_blocks.wrapping_sub(s.aio_blocks));
+    st.dirty_rows = st.dirty_rows.wrapping_add(c.dirty_rows.wrapping_sub(s.dirty_rows));
 }
 pub unsafe fn sift_rs_par_worker_to_summary(
     strategy: *const c_char,
@@ -308,10 +247,7 @@ pub unsafe fn sift_rs_par_worker_to_summary(
         l0_slabs_read: t.l0_slabs_read,
         bytes_compressed: t.bytes_compressed,
         bytes_decoded: t.bytes_decoded,
-        cache: CSiftScanCacheStats {
-            hits: t.cache_hits,
-            misses: t.cache_misses,
-        },
+        cache: CSiftScanCacheStats { hits: t.cache_hits, misses: t.cache_misses },
         coverage_direct: t.coverage_direct,
         coverage_parts: t.coverage_parts,
         coverage_granules: t.coverage_granules,
@@ -335,10 +271,7 @@ pub unsafe fn sift_rs_par_worker_to_summary(
         dirty_rows: t.dirty_rows,
     };
 }
-pub unsafe fn sift_rs_par_summary_to_explain(
-    ps: *const CSiftAggParSummary,
-    ex: *mut CSiftAggExplainStats,
-) {
+pub unsafe fn sift_rs_par_summary_to_explain(ps: *const CSiftAggParSummary, ex: *mut CSiftAggExplainStats) {
     if ps.is_null() || ex.is_null() {
         return;
     }

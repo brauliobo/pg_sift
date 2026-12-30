@@ -6,25 +6,17 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::heap_alg::{
-    MaxHeapView, TopKEntry, TopKNewest, TopKOrderView, newest_cmp, topk_depth, topk_encode_wire,
-    topk_excl_mask, topk_insert_sift_up, topk_offer_full, topk_truncated, topk_wants,
+    MaxHeapView, TopKEntry, TopKNewest, TopKOrderView, newest_cmp, topk_depth, topk_encode_wire, topk_excl_mask,
+    topk_insert_sift_up, topk_offer_full, topk_truncated, topk_wants,
 };
 impl TopKEntry for SiftScopeNewestC {
     #[inline]
     fn as_newest(&self) -> TopKNewest {
-        TopKNewest {
-            time: self.time,
-            gidx: self.gidx,
-            row_ord: self.row_ord,
-        }
+        TopKNewest { time: self.time, gidx: self.gidx, row_ord: self.row_ord }
     }
     #[inline]
     fn from_newest(v: TopKNewest) -> Self {
-        Self {
-            time: v.time,
-            gidx: v.gidx,
-            row_ord: v.row_ord,
-        }
+        Self { time: v.time, gidx: v.gidx, row_ord: v.row_ord }
     }
 }
 #[inline]
@@ -55,14 +47,7 @@ pub unsafe fn sift_mheap_init(h: *mut SiftMaxHeapC, cap: u32, size: *const usize
         if !pos.is_null() {
             sift_pg_base::guard::opt_slice_mut(pos.cast::<u8>(), bytes).fill(0xFF);
         }
-        *h = SiftMaxHeapC {
-            n: 0,
-            cap: c,
-            cmps: 0,
-            size,
-            ord,
-            pos,
-        };
+        *h = SiftMaxHeapC { n: 0, cap: c, cmps: 0, size, ord, pos };
     }
 }
 pub unsafe fn sift_mheap_grow(h: *mut SiftMaxHeapC, cap: u32, size: *const usize) {
@@ -105,13 +90,7 @@ unsafe fn with_mheap_view(h: *mut SiftMaxHeapC, f: impl FnOnce(&mut MaxHeapView<
     let size = unsafe { sift_pg_base::guard::opt_slice(hr.size, cap) };
     let ord = unsafe { sift_pg_base::guard::opt_slice_mut(hr.ord, cap) };
     let pos = unsafe { sift_pg_base::guard::opt_slice_mut(hr.pos, cap) };
-    let mut view = MaxHeapView {
-        n: hr.n,
-        cmps: hr.cmps,
-        size,
-        ord,
-        pos,
-    };
+    let mut view = MaxHeapView { n: hr.n, cmps: hr.cmps, size, ord, pos };
     f(&mut view);
     hr.n = view.n;
     hr.cmps = view.cmps;
@@ -142,14 +121,9 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let or = &mut *o;
-        if or.nparts > 0
-            && sift_pg_base::guard::opt_slice(or.base, or.nparts as usize)[or.nparts as usize - 1]
-                >= base
+        if or.nparts > 0 && sift_pg_base::guard::opt_slice(or.base, or.nparts as usize)[or.nparts as usize - 1] >= base
         {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope ring: part at granule below the last",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope ring: part at granule below the last"));
         }
         if or.nparts == or.cap {
             or.cap = (or.cap * 2).max(16);
@@ -177,32 +151,18 @@ pub fn sift_topk_invalidate(hr: &mut SiftTopKHeapC) {
 pub unsafe fn sift_topk_wants(h: *mut SiftTopKHeapC, time: i64) -> bool {
     let (hr, root_time) = unsafe {
         let hr = &mut *h;
-        let rt = if hr.n > 0 && !hr.e.is_null() {
-            Some((&*hr.e).time)
-        } else {
-            None
-        };
+        let rt = if hr.n > 0 && !hr.e.is_null() { Some((&*hr.e).time) } else { None };
         (hr, rt)
     };
     topk_wants(hr.invalid, hr.n, hr.depth, root_time, &mut hr.dropped, time)
 }
-pub unsafe fn sift_topk_offer_excl(
-    h: *mut SiftTopKHeapC,
-    time: i64,
-    gidx: u32,
-    row_ord: u32,
-    excl: bool,
-) {
+pub unsafe fn sift_topk_offer_excl(h: *mut SiftTopKHeapC, time: i64, gidx: u32, row_ord: u32, excl: bool) {
     unsafe {
         let hr = &mut *h;
         if hr.invalid {
             return;
         }
-        let cand = TopKNewest {
-            time,
-            gidx,
-            row_ord,
-        };
+        let cand = TopKNewest { time, gidx, row_ord };
         let depth = topk_depth(hr.depth);
         let ord = order_view(hr.order);
         if hr.n < depth {
@@ -238,11 +198,8 @@ pub unsafe fn sift_topk_release(h: *mut SiftTopKHeapC) {
 pub unsafe fn sift_topk_excl_mask(h: *const SiftTopKHeapC) -> u64 {
     let (entries, excl_bits, ord) = unsafe {
         let hr = &*h;
-        let sl = if hr.n == 0 || hr.e.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(hr.e, hr.n as usize)
-        };
+        let sl =
+            if hr.n == 0 || hr.e.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(hr.e, hr.n as usize) };
         (sl, hr.excl_bits, order_view(hr.order))
     };
     topk_excl_mask(entries, excl_bits, ord)
@@ -256,11 +213,8 @@ pub unsafe fn sift_rs_f2a_topk_write(
     unsafe {
         let (entries, total_n, ord) = {
             let hr = &*h;
-            let sl = if hr.n == 0 || hr.e.is_null() {
-                &[][..]
-            } else {
-                sift_pg_base::guard::opt_slice(hr.e, hr.n as usize)
-            };
+            let sl =
+                if hr.n == 0 || hr.e.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(hr.e, hr.n as usize) };
             (sl, hr.n, order_view(hr.order))
         };
         let mut encoded = Vec::new();
@@ -268,9 +222,7 @@ pub unsafe fn sift_rs_f2a_topk_write(
             return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
         }
         if !encoded.is_empty() {
-            crate::call_host_ptr(|err| {
-                sift_host_stringinfo_append(out.cast(), encoded.as_ptr(), encoded.len(), err)
-            })?;
+            crate::call_host_ptr(|err| sift_host_stringinfo_append(out.cast(), encoded.as_ptr(), encoded.len(), err))?;
         }
         *n_out = total_n;
         Ok(())

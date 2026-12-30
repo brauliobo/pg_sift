@@ -32,8 +32,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         }
         if hdr.all_len > 0 {
             let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            let ok =
-                scube_read_slice(&sl[pos..pos + hdr.all_len as usize], true, true, &raw mut c)?;
+            let ok = scube_read_slice(&sl[pos..pos + hdr.all_len as usize], true, true, &raw mut c)?;
             if !ok {
                 return Ok(false);
             }
@@ -45,18 +44,8 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         if hdr.months_len > 0 {
             if (has_time && !months.is_null()) || hdr.all_len == 0 {
                 let mp = if has_time { months } else { ptr::null_mut() };
-                let ap = if hdr.all_len == 0 {
-                    all
-                } else {
-                    ptr::null_mut()
-                };
-                if !fold_months_blob(
-                    &sl[pos..pos + hdr.months_len as usize],
-                    hdr.nmonths,
-                    shape,
-                    mp,
-                    ap.as_mut(),
-                )? {
+                let ap = if hdr.all_len == 0 { all } else { ptr::null_mut() };
+                if !fold_months_blob(&sl[pos..pos + hdr.months_len as usize], hdr.nmonths, shape, mp, ap.as_mut())? {
                     return Ok(false);
                 }
             }
@@ -76,13 +65,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             crate::cube::ensure_key_excl(excl, shape)?;
             let ex = &mut **excl;
             let mut ea: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            let eok = l1_excl_fold_inner(
-                bytes.add(pos),
-                hdr.excl_len,
-                &raw mut ea,
-                &mut ex.months,
-                &mut ex.days,
-            )?;
+            let eok = l1_excl_fold_inner(bytes.add(pos), hdr.excl_len, &raw mut ea, &mut ex.months, &mut ex.days)?;
             if !eok {
                 return Ok(false);
             }
@@ -106,9 +89,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *ok_out = pcontrib_fold_blob_inner(
-            bytes, len, shape, has_time, dual_excl, all, months, days, excl,
-        )?;
+        *ok_out = pcontrib_fold_blob_inner(bytes, len, shape, has_time, dual_excl, all, months, days, excl)?;
         Ok(())
     }
 }
@@ -117,17 +98,12 @@ pub(crate) unsafe fn pcontrib_read_hdr_inner(
     hdr: &mut SiftScopePartContribHdrC,
 ) -> Result<bool, sift_host::SiftError> {
     let hsz = size_of::<SiftScopePartContribHdrC>() as u64;
-    let Some((slen, tail)) =
-        (unsafe { crate::f2::cube::read_sec_tail_pod::<SiftScopePartContribHdrC>(sec)? })
-    else {
+    let Some((slen, tail)) = (unsafe { crate::f2::cube::read_sec_tail_pod::<SiftScopePartContribHdrC>(sec)? }) else {
         return Ok(false);
     };
     *hdr = tail;
     Ok(hdr.magic == SIFT_PART_CONTRIB_MAGIC
-        && hdr.dir_off
-            + u64::from(hdr.nentries) * (size_of::<SiftScopePartContribEntryC>() as u64)
-            + hsz
-            == slen)
+        && hdr.dir_off + u64::from(hdr.nentries) * (size_of::<SiftScopePartContribEntryC>() as u64) + hsz == slen)
 }
 pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -154,8 +130,7 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
     unsafe {
         let e_sz = size_of::<SiftScopePartContribEntryC>() as u64;
         let lo = match crate::f2::cube::lower_bound_u32(hdr.nentries, |mid| {
-            let e: SiftScopePartContribEntryC =
-                crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(mid) * e_sz)?;
+            let e: SiftScopePartContribEntryC = crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(mid) * e_sz)?;
             Ok(e.key_ord < key_ord)
         }) {
             Ok(v) => v,
@@ -164,8 +139,7 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
         *lo_out = lo;
         let mut hi = lo;
         for idx in lo..hdr.nentries {
-            let e: SiftScopePartContribEntryC =
-                crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(idx) * e_sz)?;
+            let e: SiftScopePartContribEntryC = crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(idx) * e_sz)?;
             if e.key_ord != key_ord {
                 break;
             }
@@ -221,34 +195,15 @@ pub(crate) unsafe fn load_cold_opts(
 ) -> Result<Option<ColdTables>, sift_host::SiftError> {
     unsafe {
         let mut tables = ColdTables::default();
-        let MetaPcontribInfo {
-            is_part_aligned,
-            has_time,
-            dual,
-            ..
-        } = meta_pcontrib_info(old);
+        let MetaPcontribInfo { is_part_aligned, has_time, dual, .. } = meta_pcontrib_info(old);
         if !is_part_aligned || r.is_null() {
             return Ok(None);
         }
         crate::f2::cube::abi::sift_f2a_phase_visit_pcontrib(14);
         let (mut blob_sec, mut dir_off, mut is_v3, mut lo) = (ptr::null(), 0u64, false, 0u32);
         let mut hi = 0u32;
-        v3_contrib_span_inner(
-            old,
-            old_ord,
-            &mut blob_sec,
-            &mut dir_off,
-            &mut is_v3,
-            &mut lo,
-            &mut hi,
-        )?;
-        let source = crate::cube::dirty::repair::ColdSource {
-            old,
-            root: &*r,
-            dirty,
-            shape,
-            dual,
-        };
+        v3_contrib_span_inner(old, old_ord, &mut blob_sec, &mut dir_off, &mut is_v3, &mut lo, &mut hi)?;
+        let source = crate::cube::dirty::repair::ColdSource { old, root: &*r, dirty, shape, dual };
         if lo == hi {
             let rflags = (&*r).flags;
             if (rflags & SIFT_L2_PART_LOCAL) != 0 && shape_needs_pcontrib(&shape) {
@@ -265,21 +220,10 @@ pub(crate) unsafe fn load_cold_opts(
                     return Ok(Some(tables));
                 }
                 let mut buf_data = palloc(1024, false).cast::<c_char>();
-                let mut si = crate::f2::cube::abi::StringInfoDataC {
-                    data: buf_data,
-                    len: 0,
-                    maxlen: 1024,
-                    cursor: 0,
-                };
+                let mut si = crate::f2::cube::abi::StringInfoDataC { data: buf_data, len: 0, maxlen: 1024, cursor: 0 };
                 *buf_data = 0;
                 let mut ok = false;
-                let res = sift_rs_f2a_pcontrib_encode_l2(
-                    old,
-                    r,
-                    old_ord,
-                    ptr::from_mut(&mut si).cast(),
-                    &mut ok,
-                );
+                let res = sift_rs_f2a_pcontrib_encode_l2(old, r, old_ord, ptr::from_mut(&mut si).cast(), &mut ok);
                 buf_data = si.data;
                 if let Err(e) = res {
                     pfree(buf_data);
@@ -331,15 +275,7 @@ pub(crate) unsafe fn load_cold_opts(
             let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
             for i in lo..hi {
                 let (mut part_id, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
-                v3_contrib_entry_at_inner(
-                    old,
-                    is_v3,
-                    dir_off,
-                    i,
-                    &mut part_id,
-                    &mut cube_off,
-                    &mut cube_len,
-                )?;
+                v3_contrib_entry_at_inner(old, is_v3, dir_off, i, &mut part_id, &mut cube_off, &mut cube_len)?;
                 if dirty.binary_search(&part_id).is_ok() {
                     continue;
                 }
@@ -347,16 +283,11 @@ pub(crate) unsafe fn load_cold_opts(
                 if cube_off > bsec_len || u64::from(cube_len) > bsec_len - cube_off {
                     return Ok(None);
                 }
-                let (owned, bytes) =
-                    crate::f2::cube::bytes_view(blob_sec, cube_off, u64::from(cube_len))?;
+                let (owned, bytes) = crate::f2::cube::bytes_view(blob_sec, cube_off, u64::from(cube_len))?;
                 folded_blobs += 1;
                 if (cube_len as usize) >= bh_sz {
                     let mut bhdr = SiftScopePartContribBlobHdrC::default();
-                    sift_pg_base::guard::copy_opt(
-                        bytes.cast::<u8>(),
-                        ptr::from_mut(&mut bhdr).cast::<u8>(),
-                        bh_sz,
-                    );
+                    sift_pg_base::guard::copy_opt(bytes.cast::<u8>(), ptr::from_mut(&mut bhdr).cast::<u8>(), bh_sz);
                     if bhdr.days_len == 0 {
                         missing_blob_days = true;
                     }
@@ -381,11 +312,7 @@ pub(crate) unsafe fn load_cold_opts(
                     return Ok(None);
                 }
             }
-            if has_time
-                && (need_days || dual)
-                && (folded_blobs == 0 || missing_blob_days)
-                && !tables.all.is_null()
-            {
+            if has_time && (need_days || dual) && (folded_blobs == 0 || missing_blob_days) && !tables.all.is_null() {
                 if !tables.days.is_null() {
                     crate::f2::cube::dayblock::sift_sday_clear(tables.days);
                 }

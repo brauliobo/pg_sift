@@ -18,14 +18,11 @@ mod two_level_periods;
 mod two_level_union;
 use crate::guard;
 use crate::plan::abi::scope::{
-    CScopeListCubeFilter, CScopePlan, CSiftScopeLeg, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_COLS_C,
-    plain_agg_col,
+    CScopeListCubeFilter, CScopePlan, CSiftScopeLeg, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_COLS_C, plain_agg_col,
 };
 use crate::plan::consts::{OID_INT8, OID_TEXT};
 use crate::plan::scope::dim_compose::scalar_dim;
-use crate::plan::scope::lookup_map::map_each::{
-    const_double, expected_path, fn_rel_isolated, fn_rel_path,
-};
+use crate::plan::scope::lookup_map::map_each::{const_double, expected_path, fn_rel_isolated, fn_rel_path};
 use crate::plan::scope::match_driver::{
     sift_agg_scope_match_two_paths, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok,
 };
@@ -36,9 +33,9 @@ use crate::plan::scope::periods::{is_int_eq_op, is_int_type};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    PgScopeHost, TryAuxCtx, bms_is_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll,
-    init_aux_scope_plan, lappend, lcons, list_first, list_len, list_make1, list_nth, p2u,
-    pg_alloc_typed, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
+    PgScopeHost, TryAuxCtx, bms_is_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, init_aux_scope_plan,
+    lappend, lcons, list_first, list_len, list_make1, list_nth, p2u, pg_alloc_typed, rte_fetch, scope_pg_call,
+    strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -49,10 +46,9 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_vec::scope_plan::cube_dim_engine::{
-    DE_WALK_EXPR_NODE, DerivedDimState, derived_dim_visit_node, lc_assign_group_slot,
-    lc_finalize_flags_ok, lc_find_or_add_out_col, lc_path_matches_col, map_path_key_ok,
-    run_derived_dim_precheck, run_lc_agg, run_lc_prepare_where, run_map_arg_chain,
-    run_try_list_cube,
+    DE_WALK_EXPR_NODE, DerivedDimState, derived_dim_visit_node, lc_assign_group_slot, lc_finalize_flags_ok,
+    lc_find_or_add_out_col, lc_path_matches_col, map_path_key_ok, run_derived_dim_precheck, run_lc_agg,
+    run_lc_prepare_where, run_map_arg_chain, run_try_list_cube,
 };
 use sift_vec::scope_plan::keys_engine::{
     key_count_ok_pure, run_bin_filter, run_distinct_count, run_key_filter, run_scan_by_key_ok,
@@ -89,15 +85,7 @@ fn match_dim_ref(p: *const CScopePlan, n: u64) -> Result<Option<(i32, u32, i32, 
     }
     Ok(Some((d, ty, tm, coll)))
 }
-fn de_ext(
-    op: u32,
-    a: u64,
-    b: u64,
-    c: i32,
-    _: &[u64],
-    _: &[i32],
-    _: &mut [u8],
-) -> Result<[u64; 4], SiftError> {
+fn de_ext(op: u32, a: u64, b: u64, c: i32, _: &[u64], _: &[i32], _: &mut [u8]) -> Result<[u64; 4], SiftError> {
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -187,11 +175,7 @@ fn de_ext(
                 out[1] = sub;
             }
             206 => {
-                out[0] = if c == 0 {
-                    lcons(a, b)? as usize as u64
-                } else {
-                    lappend(b, a)?
-                };
+                out[0] = if c == 0 { lcons(a, b)? as usize as u64 } else { lappend(b, a)? };
             }
             _ => {}
         }
@@ -220,8 +204,7 @@ fn walk_dim_rec(
         }
         3 => {
             let saved_len = st.subparams.len();
-            st.subparams
-                .extend(crate::plan::scope::pg_leaf::list_ints(aux));
+            st.subparams.extend(crate::plan::scope::pg_leaf::list_ints(aux));
             let kids = host.ext0(DE_WALK_EXPR_NODE, n, 0, 0)?[0];
             for kid in crate::plan::scope::pg_leaf::list_ptrs(kids) {
                 if st.bad {
@@ -249,13 +232,7 @@ pub fn derived_dim_match(
     if !run_derived_dim_precheck(&h, root, p2u(g))? {
         return Ok(false);
     }
-    walk_dim_rec(
-        &h,
-        p as *mut sift_abi::PgNode,
-        root,
-        (g.cast_mut()) as usize as u64,
-        &mut state,
-    )?;
+    walk_dim_rec(&h, p as *mut sift_abi::PgNode, root, (g.cast_mut()) as usize as u64, &mut state)?;
     let Some((d, m)) = state.finish() else {
         return Ok(false);
     };
@@ -263,11 +240,7 @@ pub fn derived_dim_match(
     *mask_out = m;
     Ok(true)
 }
-fn apply_dim_rewrites(
-    expr: u64,
-    origs: &[u64],
-    vals: &[*mut sift_abi::PgNode],
-) -> Result<u64, SiftError> {
+fn apply_dim_rewrites(expr: u64, origs: &[u64], vals: &[*mut sift_abi::PgNode]) -> Result<u64, SiftError> {
     if origs.is_empty() {
         return Ok(expr);
     }
@@ -313,12 +286,7 @@ fn collect_dim_rewrites(
         return Ok(false);
     }
     if let Some((d, ty, tm, co)) = match_dim_ref(p, n)? {
-        let v = cat::cat_ap_make_var(
-            u64::from(ty),
-            tm as i64 as u64,
-            u64::from(co),
-            (d + 1) as u64,
-        )?;
+        let v = cat::cat_ap_make_var(u64::from(ty), tm as i64 as u64, u64::from(co), (d + 1) as u64)?;
         origs.push(n);
         vals.push(v);
         return Ok(true);
@@ -331,10 +299,7 @@ fn collect_dim_rewrites(
     }
     Ok(true)
 }
-pub fn derived_dim_rewrite(
-    p: *const CScopePlan,
-    g: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn derived_dim_rewrite(p: *const CScopePlan, g: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cp = copy_obj((g) as usize as u64)?;
     let (mut origs, mut vals) = (Vec::new(), Vec::new());
     if !collect_dim_rewrites(p, cp, &mut origs, &mut vals)? {
@@ -375,11 +340,7 @@ pub(super) fn lc_var_col_idx(
     if v0[0] != lc_id || v0[2] != 0 || att < 1 || att > pl.lc_ncols {
         return Ok(None);
     }
-    let idx = if use_val {
-        pl.lc_col_val[(att - 1) as usize]
-    } else {
-        pl.lc_col_str[(att - 1) as usize]
-    };
+    let idx = if use_val { pl.lc_col_val[(att - 1) as usize] } else { pl.lc_col_str[(att - 1) as usize] };
     Ok(if idx < 0 { None } else { Some(i32::from(idx)) })
 }
 pub(super) fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
@@ -442,10 +403,7 @@ pub(super) fn lc_prepare_schema_ex(
         pl.lc_col_str[..nnames as usize].fill(-1);
         pl.lc_col_val[..nnames as usize].fill(-1);
         let lc = pl.layout.list_cubes[matched as usize];
-        for (att, (nm, ct)) in names_iter
-            .zip(crate::plan::scope::pg_leaf::list_oids(rtf_info.2))
-            .enumerate()
-        {
+        for (att, (nm, ct)) in names_iter.zip(crate::plan::scope::pg_leaf::list_oids(rtf_info.2)).enumerate() {
             let cn_ptr = nodes::string_value(nm)?;
             let cn = guard::cstr_or_empty(cn_ptr.cast::<c_char>());
             if ct == OID_TEXT {
@@ -486,20 +444,9 @@ pub(super) fn lc_ext(
         match op {
             100 => {
                 out[0] = u64::from(if c == 0 {
-                    fn_rel_path(
-                        a.cast(),
-                        u2p(b),
-                        ptr::null(),
-                        false,
-                        true,
-                        None,
-                        None,
-                        None,
-                        None,
-                    )?
+                    fn_rel_path(a.cast(), u2p(b), ptr::null(), false, true, None, None, None, None)?
                 } else {
-                    let tc_ref =
-                        tc.ok_or_else(|| SiftError::invariant("missing scope target context"))?;
+                    let tc_ref = tc.ok_or_else(|| SiftError::invariant("missing scope target context"))?;
                     let rels = (*tc_ref.semi).rels;
                     fn_rel_isolated(a.cast(), u2p(b), (rels) as usize as u64)?
                 });
@@ -541,11 +488,7 @@ pub(super) fn lc_ext(
                     }
                 } else {
                     let pl = &*p;
-                    out[0] = if c == 2 {
-                        u64::from(pl.spec.lc_nfilters)
-                    } else {
-                        u64::from(pl.spec.list_cube)
-                    };
+                    out[0] = if c == 2 { u64::from(pl.spec.lc_nfilters) } else { u64::from(pl.spec.list_cube) };
                 }
             }
             103 => {
@@ -556,8 +499,7 @@ pub(super) fn lc_ext(
                     let s = text_datum_to_string(scope_pg::constant(b, 0)?[2])?;
                     let cs = cstr_to_pg(&s)?;
                     let st_node = cat::make_string(cs.cast())?;
-                    p.spec.lc_filter_vals =
-                        u2p(lappend((p.spec.lc_filter_vals) as usize as u64, st_node)?);
+                    p.spec.lc_filter_vals = u2p(lappend((p.spec.lc_filter_vals) as usize as u64, st_node)?);
                 }
                 out[0] = u64::from(p.spec.lc_nfilters);
                 let idx = p.spec.lc_nfilters as usize;
@@ -609,26 +551,12 @@ pub fn try_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {
 pub fn list_cube_prepare(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let matched = core::cell::Cell::new(-1i32);
     let _ext = PgScopeHost::bind(|op, a, b, c, iu, ii, ib| {
-        lc_ext(
-            None,
-            Some(&matched),
-            op,
-            crate::pg::node_ptr(a),
-            b,
-            c,
-            iu,
-            ii,
-            ib,
-        )
+        lc_ext(None, Some(&matched), op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
     });
     let h = PgScopeHost::new(&_ext);
     run_lc_prepare_where(&h, p2u(p))
 }
-pub fn list_cube_group(
-    p: *mut CScopePlan,
-    g: *mut sift_abi::PgNode,
-    slot_out: &mut i32,
-) -> Result<bool, SiftError> {
+pub fn list_cube_group(p: *mut CScopePlan, g: *mut sift_abi::PgNode, slot_out: &mut i32) -> Result<bool, SiftError> {
     let pl = unsafe { &mut *p };
     if !pl.spec.list_cube {
         return Ok(false);
@@ -636,11 +564,9 @@ pub fn list_cube_group(
     let Some(sidx) = lc_var_col_idx(p, g, false)? else {
         return Ok(false);
     };
-    let Some(slot) = lc_assign_group_slot(
-        &mut pl.spec.lc_group_str[..SCOPE_LAYOUT_LC_STR],
-        &mut pl.spec.lc_ngroup_strs,
-        sidx as u8,
-    ) else {
+    let Some(slot) =
+        lc_assign_group_slot(&mut pl.spec.lc_group_str[..SCOPE_LAYOUT_LC_STR], &mut pl.spec.lc_ngroup_strs, sidx as u8)
+    else {
         return Ok(false);
     };
     *slot_out = slot;
@@ -657,11 +583,7 @@ pub fn list_cube_out_col(p: *mut CScopePlan, n: *const sift_abi::PgNode) -> Resu
     let nf = pl.spec.lc_nfilters as usize;
     let mut triples = [(0u8, 0u8, 0u8); 16];
     for f in 0..nf.min(16) {
-        triples[f] = (
-            pl.spec.lc_filters[f].str_idx,
-            pl.spec.lc_filters[f].op,
-            pl.spec.lc_filters[f].is_where,
-        );
+        triples[f] = (pl.spec.lc_filters[f].str_idx, pl.spec.lc_filters[f].op, pl.spec.lc_filters[f].is_where);
     }
     Ok(lc_find_or_add_out_col(
         &mut pl.spec.lc_group_str[..SCOPE_LAYOUT_LC_STR],
@@ -671,9 +593,8 @@ pub fn list_cube_out_col(p: *mut CScopePlan, n: *const sift_abi::PgNode) -> Resu
     ))
 }
 pub(super) fn with_lc_host<R>(f: impl FnOnce(&PgScopeHost<'_>) -> R) -> R {
-    let h = PgScopeHost::new(&|op, x, y, c, iu, ii, ib| {
-        lc_ext(None, None, op, crate::pg::node_ptr(x), y, c, iu, ii, ib)
-    });
+    let h =
+        PgScopeHost::new(&|op, x, y, c, iu, ii, ib| lc_ext(None, None, op, crate::pg::node_ptr(x), y, c, iu, ii, ib));
     f(&h)
 }
 pub fn list_cube_agg(
@@ -703,19 +624,17 @@ pub fn list_cube_finalize(p: *mut CScopePlan) -> Result<bool, SiftError> {
             return Ok(true);
         }
         let whole = sift_agg_scope_windows_whole_units(pl);
-        Ok(lc_finalize_flags_ok(
-            sift_vec::scope_plan::cube_dim_engine::LcFinalizeFlagsOkArgs {
-                has_dim_usage: pl.spec.has_dim_usage,
-                by_member: pl.spec.by_member,
-                has_distinct_agg: pl.has_distinct_agg,
-                nlookups: pl.spec.nlookups,
-                nbin_bands: pl.spec.nbin_bands,
-                nperiods: pl.spec.nperiods,
-                nkey_rel_groups: pl.spec.nkey_rel_groups,
-                month_shifted: pl.spec.month_shifted,
-                map_each: pl.spec.map_each,
-                windows_whole: whole,
-            },
-        ))
+        Ok(lc_finalize_flags_ok(sift_vec::scope_plan::cube_dim_engine::LcFinalizeFlagsOkArgs {
+            has_dim_usage: pl.spec.has_dim_usage,
+            by_member: pl.spec.by_member,
+            has_distinct_agg: pl.has_distinct_agg,
+            nlookups: pl.spec.nlookups,
+            nbin_bands: pl.spec.nbin_bands,
+            nperiods: pl.spec.nperiods,
+            nkey_rel_groups: pl.spec.nkey_rel_groups,
+            month_shifted: pl.spec.month_shifted,
+            map_each: pl.spec.map_each,
+            windows_whole: whole,
+        }))
     }
 }

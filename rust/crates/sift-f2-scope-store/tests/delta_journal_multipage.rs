@@ -4,12 +4,11 @@
 //! - 15% auto-compaction threshold and `> 64 MiB` rejection
 
 use sift_f2_scope_store::delta_journal::{
-    BoundedDeltaBuf, SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_HDR_LEN,
-    SIFT_SCOPE_DJ_INLINE_CAP, SIFT_SCOPE_DJ_LZ4, SIFT_SCOPE_DJ_MAX_BYTES,
-    SIFT_SCOPE_DJ_MAX_RAW_BYTES, SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD,
-    SIFT_SCOPE_POOL_MAX_INLINE, ScopeDeltaJournalHeader, dj_effective_base_nbytes,
-    dj_max_journal_bytes, dj_max_raw_bytes, dj_needs_out_of_line, dj_should_compact,
-    dj_write_exceeds_budget, scpool_clamp_inline_limit,
+    BoundedDeltaBuf, SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_HDR_LEN, SIFT_SCOPE_DJ_INLINE_CAP,
+    SIFT_SCOPE_DJ_LZ4, SIFT_SCOPE_DJ_MAX_BYTES, SIFT_SCOPE_DJ_MAX_RAW_BYTES, SIFT_SCOPE_DJ_OUT_OF_LINE,
+    SIFT_SCOPE_DJ_ZSTD, SIFT_SCOPE_POOL_MAX_INLINE, ScopeDeltaJournalHeader, dj_effective_base_nbytes,
+    dj_max_journal_bytes, dj_max_raw_bytes, dj_needs_out_of_line, dj_should_compact, dj_write_exceeds_budget,
+    scpool_clamp_inline_limit,
 };
 use sift_f2_wire::page::crc32c;
 
@@ -34,8 +33,7 @@ fn sdj1_inline_backward_compat_roundtrip() {
     raw_hdr[40..48].copy_from_slice(&sec_len.to_le_bytes());
     // reserved[0..2] = 0
 
-    let hdr = ScopeDeltaJournalHeader::decode(&raw_hdr, sec_len)
-        .expect("legacy v1 SDJ1 header must decode cleanly");
+    let hdr = ScopeDeltaJournalHeader::decode(&raw_hdr, sec_len).expect("legacy v1 SDJ1 header must decode cleanly");
     assert_eq!(hdr.flags, SIFT_SCOPE_DJ_LZ4);
     assert_eq!(hdr.flags & SIFT_SCOPE_DJ_OUT_OF_LINE, 0);
     assert_eq!(hdr.base_part_gen, 42);
@@ -43,10 +41,7 @@ fn sdj1_inline_backward_compat_roundtrip() {
     assert_eq!(hdr.base_nbytes, 500_000);
     assert_eq!(hdr.reserved, [0, 0]);
     assert_eq!(hdr.effective_base_nbytes(), 500_000);
-    assert_eq!(
-        dj_effective_base_nbytes(hdr.base_nbytes, hdr.reserved[0], hdr.flags),
-        500_000
-    );
+    assert_eq!(dj_effective_base_nbytes(hdr.base_nbytes, hdr.reserved[0], hdr.flags), 500_000);
 
     // Building a new small journal for a < 4 GiB base must stay v1-compatible (no OUT_OF_LINE).
     let built = ScopeDeltaJournalHeader::build(
@@ -71,9 +66,7 @@ fn sdj1_out_of_line_multipage_and_base_nbytes64_roundtrip() {
     assert!(BASE_9GIB > u64::from(u32::MAX));
 
     // 64 KiB payload (> SIFT_SCOPE_DJ_INLINE_CAP, spans multiple pages).
-    let payload: Vec<u8> = (0..(64 * 1024))
-        .map(|i| ((i * 31 + 7) & 0xFF) as u8)
-        .collect();
+    let payload: Vec<u8> = (0..(64 * 1024)).map(|i| ((i * 31 + 7) & 0xFF) as u8).collect();
     let sec_len = (SIFT_SCOPE_DJ_HDR_LEN + payload.len()) as u64;
     assert!(sec_len > SIFT_SCOPE_DJ_INLINE_CAP as u64);
     assert!(dj_needs_out_of_line(sec_len, BASE_9GIB));
@@ -111,17 +104,8 @@ fn sdj1_out_of_line_multipage_and_base_nbytes64_roundtrip() {
 
     // Small payload on > 4 GiB base must also set OUT_OF_LINE to preserve base_nbytes64.
     let small_len = 512u32;
-    let small_hdr = ScopeDeltaJournalHeader::build(
-        1000,
-        1235,
-        BASE_9GIB,
-        4,
-        small_len,
-        small_len,
-        0,
-        0x1234_5678,
-    )
-    .expect("small journal on 9 GiB base must succeed");
+    let small_hdr = ScopeDeltaJournalHeader::build(1000, 1235, BASE_9GIB, 4, small_len, small_len, 0, 0x1234_5678)
+        .expect("small journal on 9 GiB base must succeed");
     assert_ne!(small_hdr.flags & SIFT_SCOPE_DJ_OUT_OF_LINE, 0);
     assert_eq!(small_hdr.base_nbytes, u32::MAX);
     assert_eq!(small_hdr.reserved[0], BASE_9GIB);
@@ -169,10 +153,7 @@ fn sdj1_budget_compaction_and_64mib_cap() {
         0,
         0,
     );
-    assert!(
-        too_big.is_none(),
-        "journal exceeding 64 MiB must be rejected"
-    );
+    assert!(too_big.is_none(), "journal exceeding 64 MiB must be rejected");
 }
 
 #[test]
@@ -260,23 +241,11 @@ fn scpool_clamp_inline_limit_caps_at_max_inline() {
     const PG_MAX_ALLOC: u64 = 0x3fff_ffff;
     assert_eq!(SIFT_SCOPE_POOL_MAX_INLINE, (PG_MAX_ALLOC / 2) - 1);
 
-    assert_eq!(
-        scpool_clamp_inline_limit(FOUR_GIB),
-        SIFT_SCOPE_POOL_MAX_INLINE
-    );
+    assert_eq!(scpool_clamp_inline_limit(FOUR_GIB), SIFT_SCOPE_POOL_MAX_INLINE);
     assert!(scpool_clamp_inline_limit(FOUR_GIB) <= SIFT_SCOPE_POOL_MAX_INLINE);
-    assert_eq!(
-        scpool_clamp_inline_limit(u64::MAX),
-        SIFT_SCOPE_POOL_MAX_INLINE
-    );
+    assert_eq!(scpool_clamp_inline_limit(u64::MAX), SIFT_SCOPE_POOL_MAX_INLINE);
 
     assert_eq!(scpool_clamp_inline_limit(0), 0);
-    assert_eq!(
-        scpool_clamp_inline_limit(64 * 1024 * 1024),
-        64 * 1024 * 1024
-    );
-    assert_eq!(
-        scpool_clamp_inline_limit(SIFT_SCOPE_POOL_MAX_INLINE),
-        SIFT_SCOPE_POOL_MAX_INLINE
-    );
+    assert_eq!(scpool_clamp_inline_limit(64 * 1024 * 1024), 64 * 1024 * 1024);
+    assert_eq!(scpool_clamp_inline_limit(SIFT_SCOPE_POOL_MAX_INLINE), SIFT_SCOPE_POOL_MAX_INLINE);
 }

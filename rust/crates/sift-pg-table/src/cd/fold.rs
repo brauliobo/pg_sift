@@ -24,11 +24,7 @@ pub unsafe fn sift_rs_cdfo_sort_density(rank: *mut CFoldDensity, n: c_int) {
         let left = (x.patches as f64) * (y.bytes as f64);
         let right = (y.patches as f64) * (x.bytes as f64);
         if left != right {
-            if left > right {
-                core::cmp::Ordering::Less
-            } else {
-                core::cmp::Ordering::Greater
-            }
+            if left > right { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
         } else if x.remaps != y.remaps {
             y.remaps.cmp(&x.remaps)
         } else {
@@ -65,8 +61,7 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
 ) -> Result<c_int, sift_host::SiftError> {
     let (parts, nparts) = parts_n;
     unsafe {
-        let (rank, nrank) =
-            cdfo_fold_gens_collect_rs(rel, entry, parts, nparts, horizon, fold_short)?;
+        let (rank, nrank) = cdfo_fold_gens_collect_rs(rel, entry, parts, nparts, horizon, fold_short)?;
         let mut cur_n = ngens;
         if !rank.is_null() && nrank > 0 {
             sift_rs_cdfo_sort_density(rank, nrank);

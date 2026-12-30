@@ -15,8 +15,7 @@ sift_pg_base::pg_backend_local! {
     static UNNAMED_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
 }
 use crate::scope::store::dj_rt::{
-    sift_f2b_hook_unnamed_invariant,
-    sift_pg_unnamed_note_orphans as sift_f2b_hook_unnamed_note_orphans,
+    sift_f2b_hook_unnamed_invariant, sift_pg_unnamed_note_orphans as sift_f2b_hook_unnamed_note_orphans,
     sift_pg_unnamed_register as sift_f2b_hook_unnamed_register,
     sift_pg_unnamed_rel_info as sift_f2b_hook_unnamed_rel_info,
     sift_pg_unnamed_xact_touch as sift_f2b_hook_unnamed_xact_touch,
@@ -60,10 +59,7 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
                 }
                 if u.subid == my_subid {
                     u.subid = parent_subid;
-                    if kept
-                        .iter()
-                        .any(|k| k.loc == u.loc && k.subid == parent_subid)
-                    {
+                    if kept.iter().any(|k| k.loc == u.loc && k.subid == parent_subid) {
                         continue;
                     }
                 }
@@ -77,9 +73,7 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
         }
     });
 }
-pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
-    rel: *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_f2b_unnamed_written(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let need_reg = UNNAMED_REGISTERED.with(|reg| {
             let mut r = reg.borrow_mut();
@@ -186,8 +180,7 @@ impl CSiftScopeExecStats {
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_scope_xs_on: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(false);
+pub static sift_scope_xs_on: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[unsafe(no_mangle)]
 pub static sift_scope_xs: crate::scope::store::CStaticCell<CSiftScopeExecStats> =
     crate::scope::store::CStaticCell::new(CSiftScopeExecStats::zero());
@@ -197,20 +190,13 @@ pub(crate) fn xs_on() -> bool {
 }
 use crate::scope::store::dj_rt::{
     sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge,
-    sift_pg_xs_explain_info as sift_f2b_hook_xs_explain_info,
-    sift_pg_xs_group as sift_f2b_hook_xs_group, sift_pg_xs_prop_text as sift_f2b_hook_xs_prop_text,
-    sift_pg_xs_prop_u64 as sift_f2b_hook_xs_prop_u64,
+    sift_pg_xs_explain_info as sift_f2b_hook_xs_explain_info, sift_pg_xs_group as sift_f2b_hook_xs_group,
+    sift_pg_xs_prop_text as sift_f2b_hook_xs_prop_text, sift_pg_xs_prop_u64 as sift_f2b_hook_xs_prop_u64,
 };
-pub unsafe extern "C" fn sift_rs_f2b_xs_add(
-    into: *mut CSiftScopeExecStats,
-    x: *const CSiftScopeExecStats,
-) {
+pub unsafe extern "C" fn sift_rs_f2b_xs_add(into: *mut CSiftScopeExecStats, x: *const CSiftScopeExecStats) {
     unsafe {
         let (dst, src) = (&mut *into, &*x);
-        sift_f2b_hook_delta_stats_merge(
-            dst.delta.as_mut_ptr().cast::<u8>(),
-            src.delta.as_ptr().cast(),
-        );
+        sift_f2b_hook_delta_stats_merge(dst.delta.as_mut_ptr().cast::<u8>(), src.delta.as_ptr().cast());
         dst.years += src.years;
         dst.months += src.months;
         dst.dayblocks += src.dayblocks;
@@ -244,25 +230,13 @@ pub unsafe extern "C" fn sift_rs_f2b_xs_add(
         }
     }
 }
-fn emit_u64(
-    es: *mut sift_abi::PgExplainState,
-    name: &CStr,
-    val: u64,
-) -> Result<(), sift_host::SiftError> {
+fn emit_u64(es: *mut sift_abi::PgExplainState, name: &CStr, val: u64) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2b_hook_xs_prop_u64(es.cast(), name.as_ptr(), val) }
 }
-fn emit_text(
-    es: *mut sift_abi::PgExplainState,
-    name: &CStr,
-    val: *const c_char,
-) -> Result<(), sift_host::SiftError> {
+fn emit_text(es: *mut sift_abi::PgExplainState, name: &CStr, val: *const c_char) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2b_hook_xs_prop_text(es.cast(), name.as_ptr(), val) }
 }
-fn emit_group(
-    es: *mut sift_abi::PgExplainState,
-    name: &CStr,
-    open: bool,
-) -> Result<(), sift_host::SiftError> {
+fn emit_group(es: *mut sift_abi::PgExplainState, name: &CStr, open: bool) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2b_hook_xs_group(es.cast(), name.as_ptr(), open) }
 }
 fn emit_cache_structured(
@@ -309,11 +283,7 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
             emit_u64(es.cast(), c"L1 Mask Granules", xs.l1_mask_granules)?;
             emit_u64(es.cast(), c"Pending Delete TIDs From Memo", xs.pd_memo)?;
             emit_u64(es.cast(), c"Pending Delete TIDs From Hash", xs.pd_hash)?;
-            emit_u64(
-                es.cast(),
-                c"Pending Delete TIDs From Granules",
-                xs.pd_granule,
-            )?;
+            emit_u64(es.cast(), c"Pending Delete TIDs From Granules", xs.pd_granule)?;
             emit_u64(es.cast(), c"Overlay Added Rows", xs.added_rows)?;
             emit_u64(es.cast(), c"Overlay Added Parts", xs.added_parts)?;
             emit_u64(es.cast(), c"Overlay Added Slabs", xs.added_slabs)?;
@@ -357,11 +327,7 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
             xs.gone_rows,
             xs.gone_grans
         );
-        emit_text(
-            es.cast(),
-            c"Scope Summary Work",
-            work.as_ptr().cast::<c_char>(),
-        )?;
+        emit_text(es.cast(), c"Scope Summary Work", work.as_ptr().cast::<c_char>())?;
         let mut caches = String::with_capacity(160);
         let _ = write!(
             caches,
@@ -387,13 +353,9 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
 }
 /* ---- par_build.c ---- */
 use crate::scope::store::dj_rt::{
-    sift_pg_par_bg_env as sift_f2b_hook_par_bg_env,
-    sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok,
+    sift_pg_par_bg_env as sift_f2b_hook_par_bg_env, sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok,
 };
-pub(crate) unsafe fn sift_f2s_par_bg_workers(
-    storage: *const c_void,
-    heap: *mut sift_abi::HostRel,
-) -> i32 {
+pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: *mut sift_abi::HostRel) -> i32 {
     let mut env = CParBgPolicyEnv::default();
     unsafe { sift_f2b_hook_par_bg_env(storage, heap, &mut env) };
     if env.blocked || (!env.standalone && env.paced) {

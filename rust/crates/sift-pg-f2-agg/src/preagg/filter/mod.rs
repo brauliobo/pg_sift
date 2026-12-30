@@ -1,9 +1,8 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred, sift_f2e_pg_clause_pred_at,
-    sift_f2e_pg_col_def_flags, sift_f2e_pg_fcols_alloc_init, sift_f2e_pg_filter_agg_info,
-    sift_f2e_pg_group_dist_cells_prov, sift_f2e_pg_group_update_cells_prov,
-    sift_f2e_pg_pb_fcols_info, sift_f2e_pg_pb_set_agg_filter_state, sift_f2e_pg_pred_info,
-    sift_f2e_pg_pred_set_val, sift_f2e_pg_residual_part_zone_check,
+    sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred, sift_f2e_pg_clause_pred_at, sift_f2e_pg_col_def_flags,
+    sift_f2e_pg_fcols_alloc_init, sift_f2e_pg_filter_agg_info, sift_f2e_pg_group_dist_cells_prov,
+    sift_f2e_pg_group_update_cells_prov, sift_f2e_pg_pb_fcols_info, sift_f2e_pg_pb_set_agg_filter_state,
+    sift_f2e_pg_pred_info, sift_f2e_pg_pred_set_val, sift_f2e_pg_residual_part_zone_check,
     sift_f2e_pg_residual_sample_frac, sift_f2e_pg_schema_defs,
 };
 pub(crate) mod stream;
@@ -16,13 +15,13 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
-    SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
+    SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX,
+    SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
-    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL, SIFT_COLD_LOSSY,
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_NUMERIC,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL, SIFT_COLD_LOSSY, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
+    SIFT_COLT_DATE, SIFT_COLT_NUMERIC,
 };
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 use sift_abi::handles::SiftAggSpec;
@@ -102,11 +101,7 @@ pub(crate) fn sift_cd_att_bit(attnum: i16) -> u64 {
 }
 #[inline]
 fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
-    if o.phys.is_null() {
-        leaf
-    } else {
-        i32::from(unsafe { *o.phys.add(leaf as usize) })
-    }
+    if o.phys.is_null() { leaf } else { i32::from(unsafe { *o.phys.add(leaf as usize) }) }
 }
 use crate::preagg::cells::dict_code;
 #[inline]
@@ -120,18 +115,13 @@ fn fcol_dim(spec: *const sift_abi::handles::SiftAggSpec, fc: &CFcolInfo, ndims: 
         return false;
     }
     if fc.src == SAGG_SRC_DIM {
-        return unsafe { sift_agg_preagg_star_ok(spec.cast()) }
-            && fc.dim >= 0
-            && fc.dim < ndims
-            && scalar_ok;
+        return unsafe { sift_agg_preagg_star_ok(spec.cast()) } && fc.dim >= 0 && fc.dim < ndims && scalar_ok;
     }
     if fc.src != SAGG_SRC_ATTR {
         return false;
     }
     if fc.jleaf > 0 {
-        return fc.jmember == 0
-            && !fc.jtype
-            && (scalar_ok || fc.typid == UUIDOID || fc.typid == BYTEAOID);
+        return fc.jmember == 0 && !fc.jtype && (scalar_ok || fc.typid == UUIDOID || fc.typid == BYTEAOID);
     }
     fc.attno > 0 && (scalar_ok || fc.typid == UUIDOID || fc.typid == BYTEAOID)
 }
@@ -139,9 +129,7 @@ pub unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const sift_abi::handles::Sif
     let mut nfcols: c_int = 0;
     let mut nfilters: c_int = 0;
     let mut ndims: c_int = 0;
-    unsafe {
-        crate::abi_readers::fcol_spec_counts(spec.cast(), &mut nfcols, &mut nfilters, &mut ndims)
-    };
+    unsafe { crate::abi_readers::fcol_spec_counts(spec.cast(), &mut nfcols, &mut nfilters, &mut ndims) };
     for c in 0..nfcols {
         let mut fc = CFcolInfo::default();
         unsafe { crate::abi_readers::fcol_at(spec.cast(), c, &mut fc) };
@@ -151,9 +139,7 @@ pub unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const sift_abi::handles::Sif
     }
     true
 }
-pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> *mut SiftPreaggFcols {
+pub(crate) unsafe fn sift_agg_preagg_fcols_begin(spec: *const sift_abi::handles::SiftAggSpec) -> *mut SiftPreaggFcols {
     unsafe {
         let mut nfcols: c_int = 0;
         let mut nfilters: c_int = 0;
@@ -162,9 +148,8 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
         if nfilters == 0 {
             return ptr::null_mut();
         }
-        let f =
-            crate::common::host_alloc_in(ptr::null_mut(), size_of::<SiftPreaggFcols>(), 8, true)
-                .cast::<SiftPreaggFcols>();
+        let f = crate::common::host_alloc_in(ptr::null_mut(), size_of::<SiftPreaggFcols>(), 8, true)
+            .cast::<SiftPreaggFcols>();
         if f.is_null() {
             return ptr::null_mut();
         }
@@ -188,11 +173,7 @@ unsafe fn bind_one_fcol(
         if fc.src == SAGG_SRC_DIM {
             return Some(-2);
         }
-        let fleaf = if fc.jleaf > 0 {
-            fc.jleaf - 1
-        } else {
-            *first.offset(fc.attno as isize)
-        };
+        let fleaf = if fc.jleaf > 0 { fc.jleaf - 1 } else { *first.offset(fc.attno as isize) };
         let mut defs = ptr::null();
         let mut ndefs: c_int = 0;
         sift_f2e_pg_schema_defs(o.schema.cast(), &mut defs, &mut ndefs);
@@ -212,8 +193,7 @@ unsafe fn bind_one_fcol(
         let leaf = offer_leaf(o, fleaf);
         for k in 0..(cd.ndims as usize) {
             if i32::from(cd.dim_leaf[k]) == leaf
-                && (cd.dim_kind[k] == kind
-                    || (d.col_type == SIFT_COLT_DATE && cd.dim_kind[k] == SIFT_PDIM_DATE_DAY))
+                && (cd.dim_kind[k] == kind || (d.col_type == SIFT_COLT_DATE && cd.dim_kind[k] == SIFT_PDIM_DATE_DAY))
             {
                 return Some(k as i32);
             }
@@ -304,11 +284,7 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
             return false;
         }
         let oref = &*o;
-        let leaf = if info.agg_leaf < 0 {
-            info.agg_leaf
-        } else {
-            offer_leaf(oref, info.agg_leaf)
-        };
+        let leaf = if info.agg_leaf < 0 { info.agg_leaf } else { offer_leaf(oref, info.agg_leaf) };
         if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
             return false;
         }
@@ -328,42 +304,17 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
         let mut info = CFilterAggBindInfo::default();
         sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info);
         if bound && info.pb_src == ASRC_COND_STREAM {
-            sift_f2e_pg_pb_set_agg_filter_state(
-                pb,
-                j,
-                true,
-                false,
-                0,
-                false,
-                false,
-                SIFT_CELL_AGG_DIRECT,
-            );
+            sift_f2e_pg_pb_set_agg_filter_state(pb, j, true, false, 0, false, false, SIFT_CELL_AGG_DIRECT);
             return true;
         }
         if info.fclause == 0 {
-            sift_f2e_pg_pb_set_agg_filter_state(
-                pb,
-                j,
-                false,
-                false,
-                0,
-                false,
-                false,
-                SIFT_CELL_AGG_DIRECT,
-            );
+            sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, false, 0, false, false, SIFT_CELL_AGG_DIRECT);
             return bound;
         }
         let bit = 1u64 << ((info.fclause - 1) as u32);
         let bound_fcols = bound
             && !info.fc.is_null()
-            && sift_agg_preagg_fcols_bind_clause(
-                info.fc,
-                info.first,
-                o,
-                cd,
-                info.fclause,
-                info.fcol_dim,
-            );
+            && sift_agg_preagg_fcols_bind_clause(info.fc, info.first, o, cd, info.fclause, info.fcol_dim);
         if bound_fcols {
             sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, false, bit, true, false, CELL_FILTER);
             return true;

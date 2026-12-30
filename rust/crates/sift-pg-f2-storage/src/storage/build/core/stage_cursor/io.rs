@@ -9,11 +9,7 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         let mut hdr = CStageChunkHdr::default();
         let mut comp_src: *const u8 = ptr::null();
         if cur.streaming {
-            cursor_read_spill(
-                cur,
-                (&raw mut hdr).cast(),
-                core::mem::size_of::<CStageChunkHdr>(),
-            )?;
+            cursor_read_spill(cur, (&raw mut hdr).cast(), core::mem::size_of::<CStageChunkHdr>())?;
             if hdr.nrows == 0 {
                 cur.done = true;
                 return Ok(false);
@@ -43,11 +39,7 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
             }
         }
         let mut p: *const u8 = if hdr.alg == SIFT_CC_ALG_NONE {
-            if !cur.mem_base.is_null() {
-                comp_src
-            } else {
-                cur.raw_buf.cast()
-            }
+            if !cur.mem_base.is_null() { comp_src } else { cur.raw_buf.cast() }
         } else {
             cursor_ensure_raw(cur, hdr.raw_len)?;
             let ok = sift_colz_decompress(
@@ -71,15 +63,11 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         let nrows = hdr.nrows;
         let prev_demand = cur.scratch_used + cur.scratch_ovf_bytes;
         cursor_free_ovf(cur);
-        let need_scratch =
-            stage_chunk_scratch_impl(&*cur.spec.cast(), nrows, hdr.ndels, hdr.raw_len)
-                .max(prev_demand);
+        let need_scratch = stage_chunk_scratch_impl(&*cur.spec.cast(), nrows, hdr.ndels, hdr.raw_len).max(prev_demand);
         if need_scratch > cur.scratch_cap {
             let new_cap = need_scratch.max(cur.scratch_cap.saturating_mul(2));
             cur.scratch_buf = {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(
-                    core::ptr::from_ref(cur).cast(),
-                ));
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(core::ptr::from_ref(cur).cast()));
                 if !cur.scratch_buf.is_null() {
                     sift_r3_rb_repalloc_huge(cur.scratch_buf.cast(), new_cap)?.cast::<c_char>()
                 } else {
@@ -111,15 +99,10 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         let spec = &*cur.spec;
         let nc = spec.ncols as usize;
         cur.cols = cursor_arena_alloc(cur, nc * core::mem::size_of::<CStageColView>())?.cast();
-        sift_pg_base::guard::opt_slice_mut(cur.cols, nc)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        sift_pg_base::guard::opt_slice_mut(cur.cols, nc).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         for c in 0..nc {
             let mut empty_grp = false;
-            let par = if !spec.parent.is_null() {
-                *spec.parent.add(c)
-            } else {
-                -1
-            };
+            let par = if !spec.parent.is_null() { *spec.parent.add(c) } else { -1 };
             if par < 0 {
                 let is_grp = *cur.is_group_parent.add(c);
                 decode_col_view(cur, c, nrows, &mut p, end, &mut empty_grp)?;
@@ -142,11 +125,9 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
                 decode_col_view(cur, c, nelem, &mut p, end, &mut empty_grp)?;
             }
         }
-        let keys = cursor_arena_alloc(cur, (nrows as usize) * SIFT_BOUND_BYTES)?
-            .cast::<[u8; SIFT_BOUND_BYTES]>();
+        let keys = cursor_arena_alloc(cur, (nrows as usize) * SIFT_BOUND_BYTES)?.cast::<[u8; SIFT_BOUND_BYTES]>();
         if spec.nsort == 0 {
-            sift_pg_base::guard::opt_slice_mut(keys, nrows as usize)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+            sift_pg_base::guard::opt_slice_mut(keys, nrows as usize).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         } else {
             let ncomp = spec_int_keys(&*ptr::from_ref(spec).cast()).min(SIFT_BOUND_COMPS as i32);
             for r in 0..nrows as usize {
@@ -202,18 +183,14 @@ pub(crate) unsafe fn stage_cursor_open_impl(
 ) -> Result<*mut CStageSliceCursor, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(merge_cx);
-        let ext = scope_alloc(core::mem::size_of::<CStageSliceCursorExt>(), true)?
-            .cast::<CStageSliceCursorExt>();
+        let ext = scope_alloc(core::mem::size_of::<CStageSliceCursorExt>(), true)?.cast::<CStageSliceCursorExt>();
         let cur = &mut (*ext).pub_;
         let sl = &*slice_ptr;
         cur.slice = slice_ptr.cast();
         cur.spec = spec.cast();
         cur.is_group_parent = is_group_parent;
-        cur.mem_base = if !mem_base.is_null() {
-            mem_base.cast::<c_char>().add(sl.offset as usize)
-        } else {
-            ptr::null()
-        };
+        cur.mem_base =
+            if !mem_base.is_null() { mem_base.cast::<c_char>().add(sl.offset as usize) } else { ptr::null() };
         cur.spill_file = spill_file;
         cur.owns_file = owns_file;
         cur.comp_scratch = comp_scratch;
@@ -246,11 +223,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
             if !owns_file {
                 (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(spill_file)?;
             }
-            cursor_read_spill(
-                cur,
-                (&raw mut shdr).cast(),
-                core::mem::size_of::<CStageSliceHdr>(),
-            )?;
+            cursor_read_spill(cur, (&raw mut shdr).cast(), core::mem::size_of::<CStageSliceHdr>())?;
             if shdr.magic != STAGE_SLICE_MAGIC {
                 return Err(corrupt_err("sift: staged build slice header corrupt"));
             }
@@ -264,9 +237,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
             if cur.streaming || cur.nchunks > 1 {
                 let mut cap = io_cap.max(4096);
                 if sl.comp_len > 0 && sl.comp_len < cap {
-                    cap = sl
-                        .comp_len
-                        .max(core::mem::size_of::<CStageSliceHdr>() as u32);
+                    cap = sl.comp_len.max(core::mem::size_of::<CStageSliceHdr>() as u32);
                 }
                 cur.io_cap = cap;
                 cur.io_buf = scope_alloc(cap as usize, false)?.cast();
@@ -276,9 +247,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
         Ok(cur as *mut CStageSliceCursor)
     }
 }
-pub(crate) unsafe fn stage_cursor_close_impl(
-    cur_ptr: *mut CStageSliceCursor,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn stage_cursor_close_impl(cur_ptr: *mut CStageSliceCursor) -> Result<(), SiftError> {
     unsafe {
         let ext = &mut *cur_ptr.cast::<CStageSliceCursorExt>();
         let cur = &mut ext.pub_;
@@ -304,13 +273,7 @@ pub(crate) unsafe fn stage_cursor_close_impl(
         Ok(())
     }
 }
-pub(super) fn cursor_cmp_col(
-    a: &CStageSliceCursor,
-    ra: usize,
-    b: &CStageSliceCursor,
-    rb: usize,
-    c: usize,
-) -> c_int {
+pub(super) fn cursor_cmp_col(a: &CStageSliceCursor, ra: usize, b: &CStageSliceCursor, rb: usize, c: usize) -> c_int {
     unsafe {
         let ca = &*a.cols.add(c);
         let cb = &*b.cols.add(c);
@@ -340,16 +303,8 @@ pub(super) fn cursor_cmp_col(
         } else {
             let la = *ca.slen.add(ra) as usize;
             let lb = *cb.slen.add(rb) as usize;
-            let sa = if la == 0 {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice((*ca.s.add(ra)).cast::<u8>(), la)
-            };
-            let sb = if lb == 0 {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice((*cb.s.add(rb)).cast::<u8>(), lb)
-            };
+            let sa = if la == 0 { &[] } else { sift_pg_base::guard::opt_slice((*ca.s.add(ra)).cast::<u8>(), la) };
+            let sb = if lb == 0 { &[] } else { sift_pg_base::guard::opt_slice((*cb.s.add(rb)).cast::<u8>(), lb) };
             match sa.cmp(sb) {
                 core::cmp::Ordering::Less => -1,
                 core::cmp::Ordering::Greater => 1,
@@ -362,11 +317,7 @@ pub(super) fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) -> CCel
     unsafe {
         let mut cell = CCell {
             isnull: cv.all_null || (!cv.isnull.is_null() && *cv.isnull.add(idx)),
-            tag: if !cv.tag.is_null() {
-                *cv.tag.add(idx)
-            } else {
-                0
-            },
+            tag: if !cv.tag.is_null() { *cv.tag.add(idx) } else { 0 },
             ..CCell::default()
         };
         if !cell.isnull {
@@ -398,11 +349,7 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
         let spec = &*cur.spec;
         let r = cur.row as usize;
         let tid = *cur.tid.add(r);
-        let xmin = if cur.all_frozen {
-            FROZEN_TRANSACTION_ID
-        } else {
-            *cur.xmin.add(r)
-        };
+        let xmin = if cur.all_frozen { FROZEN_TRANSACTION_ID } else { *cur.xmin.add(r) };
         let cmin = if cur.all_frozen { 0 } else { *cur.cmin.add(r) };
         if ext.emit_cells.is_null() {
             let nc = spec.ncols.max(1) as usize;
@@ -416,11 +363,7 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
         let cells = ext.emit_cells;
         let elem = ext.emit_elem;
         for c in 0..spec.ncols as usize {
-            let par = if !spec.parent.is_null() {
-                *spec.parent.add(c)
-            } else {
-                -1
-            };
+            let par = if !spec.parent.is_null() { *spec.parent.add(c) } else { -1 };
             let kind = *spec.kinds.add(c);
             if par < 0 {
                 *cells.add(c) = col_view_cell(&*cur.cols.add(c), kind, r);
@@ -432,18 +375,13 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
                     *elem.add(c) = ptr::null_mut();
                 } else {
                     if cnt as u32 > *ext.emit_elem_cap.add(c) {
-                        let ncap = (cnt as u32)
-                            .max(16)
-                            .max((*ext.emit_elem_cap.add(c)).saturating_mul(2));
+                        let ncap = (cnt as u32).max(16).max((*ext.emit_elem_cap.add(c)).saturating_mul(2));
                         let bytes = (ncap as usize) * core::mem::size_of::<CCell>();
                         let prev = *ext.emit_elem_buf.add(c);
                         *ext.emit_elem_buf.add(c) = {
-                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(
-                                cur_ptr.cast(),
-                            ));
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
                             if !prev.is_null() {
-                                crate::f2::storage::common::host_realloc(prev.cast(), bytes)?
-                                    .cast::<CCell>()
+                                crate::f2::storage::common::host_realloc(prev.cast(), bytes)?.cast::<CCell>()
                             } else {
                                 scope_alloc(bytes, false)?.cast::<CCell>()
                             }
@@ -462,26 +400,13 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
         if cur.del_at < cur.ndels && (*cur.dels.add(cur.del_at as usize)).row_idx == cur.row {
             let d = *cur.dels.add(cur.del_at as usize);
             if !del_out.is_null() && !has_del_out.is_null() {
-                *del_out = CSliceStageDel {
-                    row_idx: (*dst_rb).n as u32,
-                    xmax: d.xmax,
-                    cmax: d.cmax,
-                };
+                *del_out = CSliceStageDel { row_idx: (*dst_rb).n as u32, xmax: d.xmax, cmax: d.cmax };
                 *has_del_out = true;
             }
             cur.del_at += 1;
         } else if !has_del_out.is_null() {
             *has_del_out = false;
         }
-        sift_r3_st_rowbuf_add_try(
-            dst_rb,
-            tid,
-            xmin,
-            cmin,
-            0,
-            (*cur.keys.add(r)).as_ptr(),
-            cells,
-            elem.cast(),
-        )
+        sift_r3_st_rowbuf_add_try(dst_rb, tid, xmin, cmin, 0, (*cur.keys.add(r)).as_ptr(), cells, elem.cast())
     }
 }

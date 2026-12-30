@@ -2,8 +2,8 @@
 
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_keystore::run_ops::{
-    KsSegMeta, build_word_slots, collect_epoch_runs, find_run_for_code, probe_word_slots,
-    vrun_head_matches, word_slot_capacity,
+    KsSegMeta, build_word_slots, collect_epoch_runs, find_run_for_code, probe_word_slots, vrun_head_matches,
+    word_slot_capacity,
 };
 use sift_keystore::{VRUN_MAGIC, VRunHead};
 
@@ -33,36 +33,11 @@ impl KsSegMeta for FakeKsSeg {
 #[test]
 fn epoch_run_collection_validation_and_lookup() {
     let segs = [
-        FakeKsSeg {
-            kind: SiftSegKind::ValRun as u8,
-            epoch: 7,
-            base: 100,
-            ndocs: 50,
-        },
-        FakeKsSeg {
-            kind: SiftSegKind::ValRun as u8,
-            epoch: 7,
-            base: 0,
-            ndocs: 100,
-        },
-        FakeKsSeg {
-            kind: SiftSegKind::ValRun as u8,
-            epoch: 8,
-            base: 0,
-            ndocs: 10,
-        },
-        FakeKsSeg {
-            kind: SiftSegKind::Immutable as u8,
-            epoch: 7,
-            base: 0,
-            ndocs: 10,
-        },
-        FakeKsSeg {
-            kind: SiftSegKind::ValRun as u8,
-            epoch: 7,
-            base: 150,
-            ndocs: 0,
-        },
+        FakeKsSeg { kind: SiftSegKind::ValRun as u8, epoch: 7, base: 100, ndocs: 50 },
+        FakeKsSeg { kind: SiftSegKind::ValRun as u8, epoch: 7, base: 0, ndocs: 100 },
+        FakeKsSeg { kind: SiftSegKind::ValRun as u8, epoch: 8, base: 0, ndocs: 10 },
+        FakeKsSeg { kind: SiftSegKind::Immutable as u8, epoch: 7, base: 0, ndocs: 10 },
+        FakeKsSeg { kind: SiftSegKind::ValRun as u8, epoch: 7, base: 150, ndocs: 0 },
     ];
     let runs = collect_epoch_runs(&segs, 7).unwrap();
     assert_eq!(runs.len(), 2);
@@ -74,29 +49,12 @@ fn epoch_run_collection_validation_and_lookup() {
     assert_eq!(find_run_for_code(&runs, 149), 1);
 
     let gapped = [
-        FakeKsSeg {
-            kind: SiftSegKind::ValRun as u8,
-            epoch: 7,
-            base: 0,
-            ndocs: 10,
-        },
-        FakeKsSeg {
-            kind: SiftSegKind::ValRun as u8,
-            epoch: 7,
-            base: 12,
-            ndocs: 5,
-        },
+        FakeKsSeg { kind: SiftSegKind::ValRun as u8, epoch: 7, base: 0, ndocs: 10 },
+        FakeKsSeg { kind: SiftSegKind::ValRun as u8, epoch: 7, base: 12, ndocs: 5 },
     ];
     assert!(collect_epoch_runs(&gapped, 7).is_err());
 
-    let head = VRunHead {
-        magic: VRUN_MAGIC,
-        version: 1,
-        epoch: 7,
-        base: 100,
-        n: 50,
-        pad: 0,
-    };
+    let head = VRunHead { magic: VRUN_MAGIC, version: 1, epoch: 7, base: 100, n: 50, pad: 0 };
     assert!(vrun_head_matches(&head, 7, 100, 50));
     assert!(!vrun_head_matches(&head, 8, 100, 50));
 }

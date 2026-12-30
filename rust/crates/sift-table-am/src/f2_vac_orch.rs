@@ -42,8 +42,7 @@ pub trait F2VacStageHost {
     type Err;
 
     fn stage_preflight(&mut self) -> Result<i32, Self::Err>;
-    fn stage_classify_next(&mut self, metas: &mut Vec<VacStagePartMeta>)
-    -> Result<bool, Self::Err>;
+    fn stage_classify_next(&mut self, metas: &mut Vec<VacStagePartMeta>) -> Result<bool, Self::Err>;
     fn stage_classify_apply(
         &mut self,
         keep_flags: &[bool],
@@ -54,19 +53,8 @@ pub trait F2VacStageHost {
     fn stage_batch_begin(&mut self) -> Result<(u64, u64), Self::Err>;
     fn stage_ord_next(&mut self) -> Result<Option<VacStageItemMeta>, Self::Err>;
     fn stage_grp_write(&mut self) -> Result<(), Self::Err>;
-    fn stage_flush_window(
-        &mut self,
-        bytes: u64,
-        count: i32,
-        rem: &mut u64,
-        final_win: bool,
-    ) -> Result<(), Self::Err>;
-    fn stage_batch_publish(
-        &mut self,
-        left: &mut u64,
-        rem: u64,
-        plan: &mut bool,
-    ) -> Result<(), Self::Err>;
+    fn stage_flush_window(&mut self, bytes: u64, count: i32, rem: &mut u64, final_win: bool) -> Result<(), Self::Err>;
+    fn stage_batch_publish(&mut self, left: &mut u64, rem: u64, plan: &mut bool) -> Result<(), Self::Err>;
     fn stage_batch_end(&mut self) -> Result<i32, Self::Err>;
 }
 
@@ -118,13 +106,7 @@ pub fn run_vac_stage<H: F2VacStageHost>(
         let mut mem = 0u64;
         let mut n = 0i32;
         while let Some(it) = host.stage_ord_next()? {
-            if stage_window_should_flush(
-                n,
-                it.same_gen,
-                (by, mem),
-                (it.nbytes, it.part_mem),
-                (obdg, bdg),
-            ) {
+            if stage_window_should_flush(n, it.same_gen, (by, mem), (it.nbytes, it.part_mem), (obdg, bdg)) {
                 host.stage_flush_window(by, n, &mut rem, false)?;
                 n = 0;
                 by = 0;
@@ -159,12 +141,7 @@ pub trait F2VacSettleHost {
     type Err;
 
     fn settle_delay(&mut self) -> Result<bool, Self::Err>;
-    fn settle_try_stage(
-        &mut self,
-        left: &mut u64,
-        plan: &mut bool,
-        def: &mut bool,
-    ) -> Result<bool, Self::Err>;
+    fn settle_try_stage(&mut self, left: &mut u64, plan: &mut bool, def: &mut bool) -> Result<bool, Self::Err>;
     fn settle_lock(&mut self) -> Result<(), Self::Err>;
     fn settle_unlock(&mut self) -> Result<(), Self::Err>;
     fn settle_cmp_planned(&mut self, left: &mut u64) -> Result<(), Self::Err>;
@@ -180,18 +157,13 @@ pub trait F2VacSettleHost {
 }
 
 /// Runs `sift_r3_vac_settle_try` orchestration in safe Rust.
-pub fn run_vac_settle<H: F2VacSettleHost>(
-    host: &mut H,
-    keep_dead: bool,
-    left: &mut u64,
-) -> Result<bool, H::Err> {
+pub fn run_vac_settle<H: F2VacSettleHost>(host: &mut H, keep_dead: bool, left: &mut u64) -> Result<bool, H::Err> {
     let held = host.settle_delay()?;
     let mut plan = false;
     let mut def = false;
     let mut need_lock = held;
     if !need_lock {
-        let staged =
-            *left != 0 && !keep_dead && host.settle_try_stage(left, &mut plan, &mut def)?;
+        let staged = *left != 0 && !keep_dead && host.settle_try_stage(left, &mut plan, &mut def)?;
         need_lock = !staged || plan;
     }
     if need_lock {
@@ -199,8 +171,7 @@ pub fn run_vac_settle<H: F2VacSettleHost>(
         let body: Result<(), H::Err> = (|| {
             let mut need_fallback = !held;
             if !need_fallback {
-                let staged =
-                    *left != 0 && !keep_dead && host.settle_try_stage(left, &mut plan, &mut def)?;
+                let staged = *left != 0 && !keep_dead && host.settle_try_stage(left, &mut plan, &mut def)?;
                 need_fallback = !staged || plan;
             }
             if need_fallback {
@@ -327,9 +298,7 @@ pub const fn stage_window_should_flush(
     item: (u64, u64),
     budget: (u64, u64),
 ) -> bool {
-    n > 0
-        && same_gen
-        && (cur.0.saturating_add(item.0) > budget.0 || cur.1.saturating_add(item.1) > budget.1)
+    n > 0 && same_gen && (cur.0.saturating_add(item.0) > budget.0 || cur.1.saturating_add(item.1) > budget.1)
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -371,9 +340,7 @@ pub fn dv_xmax_removable(xmax: u32, old_x: u32, did_commit: impl FnOnce(u32) -> 
 
 /// Sorts `(part_idx, oldest_fx)` pairs by `(oldest_fx, part_idx)` (`sift_vac_by_held`).
 pub fn sort_parts_by_held(entries: &mut [(i32, u64)]) {
-    sift_host::sort::sort_unstable_by(&mut entries[..], &mut |a, b| {
-        a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0))
-    });
+    sift_host::sort::sort_unstable_by(&mut entries[..], &mut |a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
 }
 
 /// Selects dead row indices inside one granule (`sift_r3_vac_run_try`).
@@ -429,9 +396,5 @@ pub const fn vac_should_flush_l0(
     if aggressive {
         return true;
     }
-    if has_pd {
-        slab_old_lt_old_fx
-    } else {
-        slab_old_lt_raw_o && slab_rows >= flush_rows_thresh
-    }
+    if has_pd { slab_old_lt_old_fx } else { slab_old_lt_raw_o && slab_rows >= flush_rows_thresh }
 }

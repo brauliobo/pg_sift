@@ -1,12 +1,9 @@
 use crate::common::{err_failed, finish_out};
-use crate::leaf::pg::{
-    sift_f2as_pg_col_def_datum_ok, sift_f2as_pg_max_scale, sift_f2as_pg_store_from_oid,
-};
+use crate::leaf::pg::{sift_f2as_pg_col_def_datum_ok, sift_f2as_pg_max_scale, sift_f2as_pg_store_from_oid};
 use core::ffi::{c_int, c_void};
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::col::{
-    SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8,
-    SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 use sift_abi::pg::{BPCHAROID, BYTEAOID, NUMERICOID, TEXTOID, UUIDOID, VARCHAROID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -89,11 +86,7 @@ unsafe fn scalar_leaf(st: &CSiftF2Store, att: c_int) -> Option<&CColDef> {
 unsafe fn datum_leaf(st: &CSiftF2Store, att: c_int) -> bool {
     unsafe {
         let natts: c_int = st.natts;
-        let n = if att < 1 || att > natts {
-            0
-        } else {
-            attr_leaves(st, att)
-        };
+        let n = if att < 1 || att > natts { 0 } else { attr_leaves(st, att) };
         if n <= 0 {
             return false;
         }
@@ -171,15 +164,10 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
     }
 }
 use crate::proj::qual_store::{
-    sift_r3_pg_proj_am_base_index, sift_r3_pg_proj_am_indexes, sift_r3_pg_proj_am_pick,
-    sift_r3_pg_proj_index_advice, sift_r3_pg_store_num64_datum,
+    sift_r3_pg_proj_am_base_index, sift_r3_pg_proj_am_indexes, sift_r3_pg_proj_am_pick, sift_r3_pg_proj_index_advice,
+    sift_r3_pg_store_num64_datum,
 };
-pub unsafe fn sift_r3_rs_num64_datum(
-    key: i64,
-    scale: u8,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_rs_num64_datum(key: i64, scale: u8, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let res = sift_r3_pg_store_num64_datum(key, scale, &mut *err);
         finish_out(out, err, res)
@@ -201,11 +189,7 @@ pub unsafe fn sift_r3_rs_proj_am_base_index(
         crate::common::write_out(out, err, res)
     }
 }
-pub unsafe fn sift_r3_rs_proj_am_indexes(
-    rel: *const sift_abi::HostRel,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) {
+pub unsafe fn sift_r3_rs_proj_am_indexes(rel: *const sift_abi::HostRel, out: *mut *mut c_void, err: &mut SiftErrBuf) {
     unsafe {
         let res = sift_r3_pg_proj_am_indexes(rel.cast(), err);
         crate::common::write_out(out, err, res)

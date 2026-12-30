@@ -1,12 +1,10 @@
 pub(crate) use crate::crt::host::shm::{
-    sift_shm_host_comb_apply_try, sift_shm_host_comb_backoff, sift_shm_host_comb_gather,
-    sift_shm_host_comb_qview, sift_shm_host_comb_wait, sift_shm_host_comb_wait_done,
-    sift_shm_host_hold_interrupts, sift_shm_host_interrupts_pending, sift_shm_host_lwlock_try,
-    sift_shm_host_my_procno, sift_shm_host_resume_interrupts, sift_shm_host_wake,
+    sift_shm_host_comb_apply_try, sift_shm_host_comb_backoff, sift_shm_host_comb_gather, sift_shm_host_comb_qview,
+    sift_shm_host_comb_wait, sift_shm_host_comb_wait_done, sift_shm_host_hold_interrupts,
+    sift_shm_host_interrupts_pending, sift_shm_host_lwlock_try, sift_shm_host_my_procno,
+    sift_shm_host_resume_interrupts, sift_shm_host_wake,
 };
-use crate::pg::externs::{
-    sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
-};
+use crate::pg::externs::{sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -80,11 +78,7 @@ struct CombLead {
 impl Default for CombLead {
     fn default() -> Self {
         Self {
-            arena: CCombArena {
-                pool: ptr::null_mut(),
-                slots: ptr::null_mut(),
-                stride: 0,
-            },
+            arena: CCombArena { pool: ptr::null_mut(), slots: ptr::null_mut(), stride: 0 },
             own: SIFT_COMB_NONE,
             locked: false,
             applying: ptr::null_mut(),
@@ -124,12 +118,7 @@ fn pool_claim(p: &CCombPool) -> i32 {
         let mut mask = word.load(Ordering::Relaxed);
         while mask != 0 {
             let pos = mask.trailing_zeros() as usize;
-            match word.compare_exchange_weak(
-                mask,
-                mask & !(1u64 << pos),
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            ) {
+            match word.compare_exchange_weak(mask, mask & !(1u64 << pos), Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => return (shard * SIFT_COMB_POOL_SLOTS + pos) as i32,
                 Err(cur) => mask = cur,
             }
@@ -287,20 +276,12 @@ fn wait_slot(slot: *mut CCombHdr, interruptible: bool) {
     let s = unsafe { &*slot };
     loop {
         let st = s.state.load(Ordering::Relaxed);
-        if st != SIFT_COMB_WAITING
-            && st != SIFT_COMB_APPLYING
-            && st != SIFT_COMB_CANCELLED
-            && st != SIFT_COMB_APPLIED
-        {
+        if st != SIFT_COMB_WAITING && st != SIFT_COMB_APPLYING && st != SIFT_COMB_CANCELLED && st != SIFT_COMB_APPLIED {
             break;
         }
         if interruptible && st == SIFT_COMB_WAITING && sift_shm_host_interrupts_pending() {
-            let _ = s.state.compare_exchange(
-                SIFT_COMB_WAITING,
-                SIFT_COMB_CANCELLED,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            );
+            let _ =
+                s.state.compare_exchange(SIFT_COMB_WAITING, SIFT_COMB_CANCELLED, Ordering::AcqRel, Ordering::Relaxed);
         }
         sift_shm_host_comb_wait();
         waited = true;
@@ -359,15 +340,7 @@ unsafe fn run_leader(
         LEAD_STATE.with(|cell| {
             let mut ld = cell.borrow_mut();
             detach(a, &qv, &mut ld);
-            nb = select_group(
-                a,
-                &ld,
-                ops,
-                key,
-                &mut batch,
-                &mut sel,
-                usize::from(key_local),
-            );
+            nb = select_group(a, &ld, ops, key, &mut batch, &mut sel, usize::from(key_local));
             holds_key = batch[..nb].contains(&key);
             if !holds_key {
                 requeue(a, &qv, &mut ld);
@@ -377,12 +350,7 @@ unsafe fn run_leader(
                 if batch[b] == key
                     || (&*batch[b])
                         .state
-                        .compare_exchange(
-                            SIFT_COMB_WAITING,
-                            SIFT_COMB_APPLYING,
-                            Ordering::AcqRel,
-                            Ordering::Relaxed,
-                        )
+                        .compare_exchange(SIFT_COMB_WAITING, SIFT_COMB_APPLYING, Ordering::AcqRel, Ordering::Relaxed)
                         .is_ok()
                 {
                     ld.fin[sel[b]] = SIFT_COMB_WAITING;
@@ -416,13 +384,7 @@ unsafe fn run_leader(
             }
         });
         if holds_key {
-            ok = sift_shm_host_comb_apply_try(
-                ops.apply,
-                ctx.cast(),
-                batch.as_ptr(),
-                nb as u32,
-                saved_err,
-            );
+            ok = sift_shm_host_comb_apply_try(ops.apply, ctx.cast(), batch.as_ptr(), nb as u32, saved_err);
             if ok {
                 LEAD_STATE.with(|cell| {
                     let mut ld = cell.borrow_mut();
@@ -458,9 +420,7 @@ fn note_contention(qv: &CCombQueueView) {
         if cs.load(Ordering::Relaxed) < SIFT_COMB_HOT_STREAK {
             cs.fetch_add(1, Ordering::Relaxed);
         }
-        if cs.load(Ordering::Relaxed) >= SIFT_COMB_HOT_STREAK
-            && he.load(Ordering::Relaxed) != SIFT_COMB_HOT_EPOCHS
-        {
+        if cs.load(Ordering::Relaxed) >= SIFT_COMB_HOT_STREAK && he.load(Ordering::Relaxed) != SIFT_COMB_HOT_EPOCHS {
             he.store(SIFT_COMB_HOT_EPOCHS, Ordering::Relaxed);
         }
     }
@@ -517,12 +477,8 @@ unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: 
         if s.state.load(Ordering::Relaxed) == SIFT_COMB_WAITING && *qv.appliers == 0 {
             cancel_detach_resolve(a, &qv, idx);
         } else {
-            let _ = s.state.compare_exchange(
-                SIFT_COMB_WAITING,
-                SIFT_COMB_CANCELLED,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            );
+            let _ =
+                s.state.compare_exchange(SIFT_COMB_WAITING, SIFT_COMB_CANCELLED, Ordering::AcqRel, Ordering::Relaxed);
             sift_shm_host_lwlock_rel(qv.lock.cast());
             wait_slot(slot, false);
         }
@@ -564,12 +520,7 @@ unsafe fn park(
             let s = &*slot;
             let took_lead = s.state.load(Ordering::Relaxed) == SIFT_COMB_LEAD
                 && s.state
-                    .compare_exchange(
-                        SIFT_COMB_LEAD,
-                        SIFT_COMB_WAITING,
-                        Ordering::AcqRel,
-                        Ordering::Relaxed,
-                    )
+                    .compare_exchange(SIFT_COMB_LEAD, SIFT_COMB_WAITING, Ordering::AcqRel, Ordering::Relaxed)
                     .is_ok();
             if !took_lead {
                 break;

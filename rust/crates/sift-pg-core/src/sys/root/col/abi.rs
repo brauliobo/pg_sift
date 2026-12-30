@@ -4,18 +4,18 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
-    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL, SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED,
-    SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_NOIMAGE, SIFT_COLD_SCOPE,
-    SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
-    SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_BYTEA, SIFT_COLT_DATE, SIFT_COLT_ENUM,
-    SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
-    SIFT_COLT_INTERVAL, SIFT_COLT_JSONB, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY,
-    SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLT_TEXT, SIFT_COLT_TIME, SIFT_COLT_TIMESTAMP,
-    SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA, SIFT_COLTAG_NUMBER,
-    SIFT_COLTAG_UNKNOWN,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL, SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_LOSSY,
+    SIFT_COLD_NET, SIFT_COLD_NOIMAGE, SIFT_COLD_SCOPE, SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR,
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_BYTEA, SIFT_COLT_DATE,
+    SIFT_COLT_ENUM, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
+    SIFT_COLT_INTERVAL, SIFT_COLT_JSONB, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
+    SIFT_COLT_OTHER, SIFT_COLT_TEXT, SIFT_COLT_TIME, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_TIMETZ,
+    SIFT_COLT_UUID, SIFT_COLT_VARLENA, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNKNOWN,
 };
-pub use sift_host::sys_root_col_wire_types::{ItemPointerData, PgInterval, SIFT_COLW_NONE, SIFT_COLW_NONNULL, SIFT_COLW_SHAPE, SIFT_COL_ARRLEN_LANES};
+pub use sift_host::sys_root_col_wire_types::{
+    ItemPointerData, PgInterval, SIFT_COL_ARRLEN_LANES, SIFT_COLW_NONE, SIFT_COLW_NONNULL, SIFT_COLW_SHAPE,
+};
 pub const SIFT_COL_ARR_NOIMAGE: c_int = 2;
 pub use crate::abi::consts::SIFT_COL_SHAPE_PREDS;
 const _: () = assert!(size_of::<SiftColDef>() == 40);
@@ -62,10 +62,7 @@ impl SiftColValue {
     }
     #[inline]
     pub const fn from_i64(val: i64) -> Self {
-        Self {
-            v: SiftColValUnion { i: val },
-            ..Self::zero()
-        }
+        Self { v: SiftColValUnion { i: val }, ..Self::zero() }
     }
 }
 /// C-ABI `SiftColPred` (`src/col/api/source.h`).
@@ -144,14 +141,11 @@ pub fn def_is_image(d: &SiftColDef) -> bool {
         || d.col_type == SIFT_COLT_MACADDR
         || d.col_type == SIFT_COLT_MACADDR8
         || d.col_type == SIFT_COLT_TIMETZ
-        || (d.store == SIFT_COLS_STR
-            && (d.col_type == SIFT_COLT_UUID || d.col_type == SIFT_COLT_BYTEA))
+        || (d.store == SIFT_COLS_STR && (d.col_type == SIFT_COLT_UUID || d.col_type == SIFT_COLT_BYTEA))
 }
 #[inline]
 pub fn def_arrlen_head(d: &SiftColDef) -> bool {
-    d.col_type == SIFT_COLT_VARLENA
-        && (d.lanes as usize) == SIFT_COL_ARRLEN_LANES
-        && (d.flags & SIFT_COLD_SHAPE) == 0
+    d.col_type == SIFT_COLT_VARLENA && (d.lanes as usize) == SIFT_COL_ARRLEN_LANES && (d.flags & SIFT_COLD_SHAPE) == 0
 }
 #[inline]
 pub fn def_arrlen_lane(d: &SiftColDef) -> bool {

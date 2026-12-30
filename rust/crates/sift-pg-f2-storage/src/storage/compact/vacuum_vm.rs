@@ -91,14 +91,7 @@ pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
                 let ne_words = vm_words(nwords as u64);
                 let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
                 let nonempty = pg_alloc_cur(ne_words * size_of::<u64>(), true)?.cast::<u64>();
-                ds.write(CVmDirtySet {
-                    nheap_blocks,
-                    _pad0: 0,
-                    blocks,
-                    nonempty,
-                    all_dirty: false,
-                    _pad1: [0; 7],
-                });
+                ds.write(CVmDirtySet { nheap_blocks, _pad0: 0, blocks, nonempty, all_dirty: false, _pad1: [0; 7] });
                 Ok(())
             })
         };
@@ -114,12 +107,7 @@ pub unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32) {
         add_bits(d, w, u64::MAX << shift);
     }
 }
-pub unsafe fn sift_vm_dirty_scan_words(
-    ds: *mut CVmDirtySet,
-    base: u32,
-    words: &[u64],
-    nwords: c_int,
-) {
+pub unsafe fn sift_vm_dirty_scan_words(ds: *mut CVmDirtySet, base: u32, words: &[u64], nwords: c_int) {
     if nwords <= 0 || words.is_empty() {
         return;
     }
@@ -192,11 +180,6 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
 pub unsafe extern "C" fn sift_vm_dirty_overlaps(ds: *const CVmDirtySet, lo: u32, hi: u32) -> bool {
     unsafe { overlaps_impl(&*ds, lo, hi, u64::MAX) }
 }
-pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(
-    ds: *const CVmDirtySet,
-    lo: u32,
-    hi: u32,
-    bloom: u64,
-) -> bool {
+pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(ds: *const CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
     unsafe { overlaps_impl(&*ds, lo, hi, bloom) }
 }

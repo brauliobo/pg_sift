@@ -21,10 +21,7 @@ pub unsafe fn sift_rs_unnest_dict_scatter_keep(
         let bwords = hi.div_ceil(64);
         let cs = opt_slice(codes, hi);
         let v0 = (!valid0.is_null()).then(|| opt_slice(valid0, bwords));
-        let (dk, bk) = (
-            opt_slice(dict_keep, dwords),
-            opt_slice_mut(batch_keep, bwords),
-        );
+        let (dk, bk) = (opt_slice(dict_keep, dwords), opt_slice_mut(batch_keep, bwords));
         dict_scatter_keep(cs, v0, dict_n, dk, elem_lo as usize, hi, bk);
     }
 }
@@ -42,16 +39,8 @@ pub(crate) unsafe fn resolve_codes(
         if eidx.is_null() || codes.is_null() || seen.is_null() {
             return (0, true);
         }
-        let (indices, valid_out) = (
-            opt_slice(eidx, codes_out.len()),
-            e0_valid.cast::<[u64; VEC_WORDS]>().as_mut(),
-        );
-        let len = indices
-            .iter()
-            .copied()
-            .filter(|&i| i != u32::MAX)
-            .max()
-            .map_or(0, |i| i as usize + 1);
+        let (indices, valid_out) = (opt_slice(eidx, codes_out.len()), e0_valid.cast::<[u64; VEC_WORDS]>().as_mut());
+        let len = indices.iter().copied().filter(|&i| i != u32::MAX).max().map_or(0, |i| i as usize + 1);
         let (codes, valid, seen) = (
             opt_slice(codes, len),
             (!valid0.is_null()).then(|| opt_slice(valid0, len.div_ceil(64))),
@@ -86,23 +75,11 @@ pub(crate) unsafe fn gather_fixed(
         let dn = dict_n as usize + 1;
         let mu = codes_out.len();
         let dd = opt_slice(dict_data, dn * width);
-        let dv = if dict_valid.is_null() {
-            None
-        } else {
-            Some(opt_slice(dict_valid, dn.div_ceil(64)))
-        };
-        let (data, valid) = (
-            opt_slice_mut(out_data, mu * width),
-            &mut *out_valid.cast::<[u64; VEC_WORDS]>(),
-        );
+        let dv = if dict_valid.is_null() { None } else { Some(opt_slice(dict_valid, dn.div_ceil(64))) };
+        let (data, valid) = (opt_slice_mut(out_data, mu * width), &mut *out_valid.cast::<[u64; VEC_WORDS]>());
         gather_dict_fixed(dd, dv, codes_out, width, data, valid)
     }
 }
-pub fn sift_rs_two_stream_par_arm_cap(
-    budget: u64,
-    narms: i32,
-    cell_sz: usize,
-    max_cap: u32,
-) -> u32 {
+pub fn sift_rs_two_stream_par_arm_cap(budget: u64, narms: i32, cell_sz: usize, max_cap: u32) -> u32 {
     par_arm_cap(budget, narms, cell_sz, max_cap)
 }

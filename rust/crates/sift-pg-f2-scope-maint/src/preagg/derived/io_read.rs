@@ -3,8 +3,7 @@ use crate::f2::preagg::common::host_alloc_array;
 use crate::guard::opt_slice_mut;
 use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{
-    DerivedBranchEntry, DirShape, SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord,
-    SiftDerivedResumeCursor,
+    DerivedBranchEntry, DirShape, SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
 };
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
 use crate::preagg::derived::io::{CPageHost, CRecReader, SiftDerivedIoHostC};
@@ -12,14 +11,12 @@ use crate::preagg::derived::ledger::from_wire_epoch;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_f2_derived::host_io::dir_read::{
-    DecodedDirRoot, DerivedRecSink, read_cursor_node_io, read_dir_io,
-};
+use sift_f2_derived::host_io::dir_read::{DecodedDirRoot, DerivedRecSink, read_cursor_node_io, read_dir_io};
 use sift_f2_derived::host_io::ledger_queries::{
-    ComputeFinishSourceArgs, EvalReclaimPreCoarseArgs, EvalTailCutFinalArgs, RetireDiffSink,
-    compute_finish_source, compute_full_part_dirty_rows, eval_reclaim_pre_coarse,
-    eval_tail_cut_final, granule_record_pos_io, is_fresh_tail, ledgers_payloads_identical_io,
-    ledgers_same_records_io, lower_bound_io, records_unsettled_carry_ok, retirement_diff_io,
+    ComputeFinishSourceArgs, EvalReclaimPreCoarseArgs, EvalTailCutFinalArgs, RetireDiffSink, compute_finish_source,
+    compute_full_part_dirty_rows, eval_reclaim_pre_coarse, eval_tail_cut_final, granule_record_pos_io, is_fresh_tail,
+    ledgers_payloads_identical_io, ledgers_same_records_io, lower_bound_io, records_unsettled_carry_ok,
+    retirement_diff_io,
 };
 use sift_host::SiftError;
 struct CRecSink {
@@ -39,11 +36,7 @@ impl DerivedRecSink for CRecSink {
                     );
                 })?;
             } else if !self.records_ptr.is_null() {
-                sift_pg_base::guard::copy_opt(
-                    raw.as_ptr(),
-                    self.records_ptr.add(self.pos).cast::<u8>(),
-                    384,
-                );
+                sift_pg_base::guard::copy_opt(raw.as_ptr(), self.records_ptr.add(self.pos).cast::<u8>(), 384);
                 self.pos += 1;
             }
             Ok(())
@@ -52,11 +45,7 @@ impl DerivedRecSink for CRecSink {
 }
 fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
     unsafe {
-        sift_pg_base::guard::copy_opt(
-            root.link_header_bytes.as_ptr(),
-            ptr::from_mut(&mut led.header).cast::<u8>(),
-            48,
-        );
+        sift_pg_base::guard::copy_opt(root.link_header_bytes.as_ptr(), ptr::from_mut(&mut led.header).cast::<u8>(), 48);
     }
     led.keyed = root.keyed;
     led.v3 = root.v3;
@@ -74,16 +63,10 @@ fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
     led.epoch_digest = root.epoch_digest;
     led.epoch_levels = root.epoch_levels;
     led.epoch_pages = root.epoch_pages;
-    led.validated = SiftDerivedWatermark {
-        part_gen: f.validated.version,
-        head: f.validated.head,
-        count: f.validated.count,
-    };
-    led.resume = SiftDerivedResumeCursor {
-        src_gen: f.resume.src_gen,
-        granule: f.resume.granule,
-        flags: f.resume.flags,
-    };
+    led.validated =
+        SiftDerivedWatermark { part_gen: f.validated.version, head: f.validated.head, count: f.validated.count };
+    led.resume =
+        SiftDerivedResumeCursor { src_gen: f.resume.src_gen, granule: f.resume.granule, flags: f.resume.flags };
     for i in 0..2 {
         led.certified_lookup[i] = SiftConnStamp {
             lineage: f.certified_lookup[i].lineage,
@@ -120,11 +103,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, rec_ptr) = (CPageHost(*host), (*ledger).records);
-        let mut sink = CRecSink {
-            ctx: sink_ctx,
-            records_ptr: rec_ptr,
-            pos: 0,
-        };
+        let mut sink = CRecSink { ctx: sink_ctx, records_ptr: rec_ptr, pos: 0 };
         let res = read_dir_io(
             &mut h,
             &CAbiHost,
@@ -143,8 +122,8 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
         let led = &mut *ledger;
         apply_decoded_root(led, &res.root);
         if !res.epochs.is_empty() {
-            let ep_ptr = host_alloc_bytes(res.epochs.len() * size_of::<SiftDerivedEpoch>(), false)
-                .cast::<SiftDerivedEpoch>();
+            let ep_ptr =
+                host_alloc_bytes(res.epochs.len() * size_of::<SiftDerivedEpoch>(), false).cast::<SiftDerivedEpoch>();
             let dst = opt_slice_mut(ep_ptr, res.epochs.len());
             for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
                 *d = from_wire_epoch(*e);
@@ -225,11 +204,7 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
             lm,
             packed,
             slices,
-            if level < 0 {
-                None
-            } else {
-                Some(level as usize)
-            },
+            if level < 0 { None } else { Some(level as usize) },
             at.max(0) as usize,
             wanted_gen,
             wanted_granule,
@@ -260,8 +235,7 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
                 }
                 res.v3_branches.len() as i32
             } else if !res.v2_branches.is_empty() && !v2_branch_out.is_null() {
-                opt_slice_mut(v2_branch_out, res.v2_branches.len())
-                    .copy_from_slice(&res.v2_branches);
+                opt_slice_mut(v2_branch_out, res.v2_branches.len()).copy_from_slice(&res.v2_branches);
                 res.v2_branches.len() as i32
             } else {
                 0
@@ -297,12 +271,7 @@ pub(crate) unsafe fn sift_rs_derived_lower_io(
     unsafe {
         let (n, hv, hp, hg) = {
             let l = &*ledger;
-            (
-                l.n.max(0) as usize,
-                l.hint_valid,
-                l.hint_pos.max(0) as usize,
-                l.hint_gen,
-            )
+            (l.n.max(0) as usize, l.hint_valid, l.hint_pos.max(0) as usize, l.hint_gen)
         };
         let mut r = CRecReader(ledger);
         let pos = lower_bound_io(&mut r, n, hv, hp, hg, target_gen)?;
@@ -357,19 +326,10 @@ impl RetireDiffSink for CRetireSink {
             })
         }
     }
-    fn put_retired_part(
-        &mut self,
-        derived_gen: u64,
-        part_raw: &[u8; 312],
-    ) -> Result<(), SiftError> {
+    fn put_retired_part(&mut self, derived_gen: u64, part_raw: &[u8; 312]) -> Result<(), SiftError> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::f2::preagg::common::sift_bsort_put_raw(
-                    self.0.cast(),
-                    derived_gen,
-                    part_raw.as_ptr(),
-                    312,
-                );
+                crate::f2::preagg::common::sift_bsort_put_raw(self.0.cast(), derived_gen, part_raw.as_ptr(), 312);
             })
         }
     }
@@ -381,11 +341,7 @@ pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
 ) -> Result<(), sift_host::SiftError> {
     let (cur_n, prev_n, lm) = unsafe {
         let ledger = &*ledger;
-        (
-            ledger.n.max(0) as usize,
-            (*previous).n.max(0) as usize,
-            ledger.header.link_mode,
-        )
+        (ledger.n.max(0) as usize, (*previous).n.max(0) as usize, ledger.header.link_mode)
     };
     let mut cur_r = CRecReader(ledger.cast_mut());
     let mut prev_r = CRecReader(previous.cast_mut());

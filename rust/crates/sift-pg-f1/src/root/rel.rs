@@ -4,20 +4,18 @@ use crate::bm25::SiftSegEntry;
 use crate::consts::SIFT_COL_META_FLAG;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, cstr_of, cur_mcxt, dir_read_snap, opt_str, pg_error, pg_notice,
-    pg_option_err, rel_meta_info,
+    ERRCODE_FEATURE_NOT_SUPPORTED, cstr_of, cur_mcxt, dir_read_snap, opt_str, pg_error, pg_notice, pg_option_err,
+    rel_meta_info,
 };
 use crate::root::relation_access::{
-    relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs,
-    relops_init_specs_part2_rs, relops_pagg_hash_rs, relops_parse_key_cut_rs,
+    relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs, relops_init_specs_part2_rs,
+    relops_pagg_hash_rs, relops_parse_key_cut_rs,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
 use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use sift_abi::pg::{
-    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
-};
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -68,9 +66,7 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
     let mut out = 0;
     unsafe {
         pg_global::result(|| {
-            let req =
-                pg_leaf!(RootColumn; i32s_0: 0, p0: index, p1: r, p2: defs, i32s_3: n, i32s_4: max)
-                    .try_run()?;
+            let req = pg_leaf!(RootColumn; i32s_0: 0, p0: index, p1: r, p2: defs, i32s_3: n, i32s_4: max).try_run()?;
             out = req.i32s_2;
             Ok(())
         });
@@ -94,11 +90,7 @@ unsafe fn f1_init_rel_impl(
                 let meta = rel_meta_info(index)?;
                 let nm = sift_pg_base::guard::cstr_or_empty(meta.name);
                 let sk = sift_pg_base::guard::cstr_or_empty(pagg.skipped);
-                pg_notice(
-                    &format!("sift_col index \"{nm}\": left out of the rollups: {sk}"),
-                    None,
-                    None,
-                )?;
+                pg_notice(&format!("sift_col index \"{nm}\": left out of the rollups: {sk}"), None, None)?;
             }
         }
         pagg.minmax = view.cube_minmax;
@@ -107,8 +99,7 @@ unsafe fn f1_init_rel_impl(
         if view.nscope > 0 && u32::from(pagg.super_fan) >= SIFT_SUPER_MIN_FAN {
             for d in 0..(pagg.ndims.max(0) as usize) {
                 let leaf = pagg.dim[d].leaf;
-                let ok = !pagg.dim[d].cal
-                    && crate::pagg::types::sift_cdsets_leaf_ok(view.schema, i32::from(leaf));
+                let ok = !pagg.dim[d].cal && crate::pagg::types::sift_cdsets_leaf_ok(view.schema, i32::from(leaf));
                 if (leaf as usize) < SIFT_COL_MAX_COLS {
                     pagg.dsets[leaf as usize] = ok;
                 }
@@ -117,10 +108,7 @@ unsafe fn f1_init_rel_impl(
         if view.ko_n > 2 {
             return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
-                &format!(
-                    "key_order lists {} columns, an index of format major 1 takes at most two",
-                    view.ko_n
-                ),
+                &format!("key_order lists {} columns, an index of format major 1 takes at most two", view.ko_n),
                 None,
                 Some("List 'group, key'."),
             );
@@ -138,11 +126,7 @@ unsafe fn f1_init_rel_impl(
         let n = view.ncols as usize;
         if !view.ko_lead_str.is_null() {
             for k in 0..2 {
-                let cptr = if k == 0 {
-                    view.ko_lead_str
-                } else {
-                    view.ko_last_str
-                };
+                let cptr = if k == 0 { view.ko_lead_str } else { view.ko_last_str };
                 if cptr.is_null() {
                     continue;
                 }
@@ -182,15 +166,7 @@ unsafe fn f1_init_rel_impl(
             let (typid, det_coll) = (r_at.u32s_0, r_at.b1);
             let ok_type = matches!(
                 typid,
-                INT2OID
-                    | INT4OID
-                    | INT8OID
-                    | DATEOID
-                    | TIMESTAMPOID
-                    | TIMESTAMPTZOID
-                    | TEXTOID
-                    | VARCHAROID
-                    | UUIDOID
+                INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | TEXTOID | VARCHAROID | UUIDOID
             );
             if !ok_type {
                 let r_tp = pg_leaf!(RootFormat; i32s_0: 0, u32s_0: typid).try_run()?;
@@ -210,17 +186,12 @@ unsafe fn f1_init_rel_impl(
                 pagg.set[i] = false;
                 pagg.pres[i] = false;
             } else if pagg.set[i] {
-                let msg = cstr_of(&format!(
-                    "\"{col_name}\" is in key_columns, which keeps its distinct keys exactly"
-                ));
+                let msg = cstr_of(&format!("\"{col_name}\" is in key_columns, which keeps its distinct keys exactly"));
                 return pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr());
             }
         }
         let sc = &*view.schema;
-        for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n)
-            .iter()
-            .enumerate()
-        {
+        for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n).iter().enumerate() {
             if pagg.count[i] && col.store != SIFT_COLS_STR {
                 let nm = sift_pg_base::guard::cstr_or_empty(*names.add(i));
                 let msg = cstr_of(&format!("\"{nm}\" is not a text column"));
@@ -243,24 +214,13 @@ unsafe fn f1_init_rel_impl(
             }
         }
         if !view.count_cols_off {
-            for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n)
-                .iter()
-                .enumerate()
-            {
+            for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n).iter().enumerate() {
                 if col.store == SIFT_COLS_STR && col.col_type == SIFT_COLT_TEXT && pagg.lookup[i] {
                     pagg.count[i] = true;
                 }
             }
         }
-        relops_parse_key_cut_rs(
-            index,
-            view.schema,
-            names,
-            view.ncols,
-            view.cut,
-            view.ncut,
-            SIFT_COL_CUT_MAX as i32,
-        )
+        relops_parse_key_cut_rs(index, view.schema, names, view.ncols, view.cut, view.ncut, SIFT_COL_CUT_MAX as i32)
     }
 }
 pub unsafe extern "C" fn sift_f1_init_rel(
@@ -271,11 +231,7 @@ pub unsafe extern "C" fn sift_f1_init_rel(
 ) {
     unsafe { pg_global::result(|| f1_init_rel_impl(index, r.cast(), defs, names)) };
 }
-pub unsafe extern "C" fn sift_f1_stored_layout(
-    index: *mut HostRel,
-    hash: *mut u32,
-    flags: *mut u32,
-) -> bool {
+pub unsafe extern "C" fn sift_f1_stored_layout(index: *mut HostRel, hash: *mut u32, flags: *mut u32) -> bool {
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
@@ -294,8 +250,7 @@ unsafe fn f1_rekey_layout_impl(
     cur_mcxt: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
-            dir_read_snap(index, 0, false, false)?;
+        let (snap, entries_ptr, nentries, _, _, _, _, _, _) = dir_read_snap(index, 0, false, false)?;
         let same_res: Result<bool, SiftError> = (|| {
             let entries = crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize);
             let mut same = true;

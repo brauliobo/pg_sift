@@ -177,9 +177,7 @@ pub struct SiftBm25Limits {
     pub boost: f64,
 }
 const FOLD_MAX_LEN: i32 = 715_827_882;
-const _: () = assert!(
-    FOLD_MAX_LEN == (i32::MAX - 1) / sift_bm25::analyze::tables::SIFT_FOLD_MAX_EXPAND as i32
-);
+const _: () = assert!(FOLD_MAX_LEN == (i32::MAX - 1) / sift_bm25::analyze::tables::SIFT_FOLD_MAX_EXPAND as i32);
 impl Default for SiftBm25Limits {
     fn default() -> Self {
         Self {
@@ -228,26 +226,14 @@ pub(crate) fn write_c_array(dst: &mut [c_char], src: &[u8]) {
     }
 }
 pub(crate) unsafe fn c_str_bytes<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        &[]
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_bytes()
-    }
+    if p.is_null() { &[] } else { unsafe { CStr::from_ptr(p) }.to_bytes() }
 }
-pub(crate) unsafe fn host_alloc_checked(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut u8, SiftError> {
+pub(crate) unsafe fn host_alloc_checked(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let req = bytes.max(1);
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), req, 8, zero, &mut eb) };
     if ptr.is_null() {
-        let st = if eb.status == 0 {
-            SiftStatus::ErrOom
-        } else {
-            SiftStatus::from_u32(eb.status)
-        };
+        let st = if eb.status == 0 { SiftStatus::ErrOom } else { SiftStatus::from_u32(eb.status) };
         return Err(SiftError::from_err_buf(st, &eb));
     }
     Ok(ptr)

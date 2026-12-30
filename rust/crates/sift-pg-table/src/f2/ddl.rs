@@ -1,6 +1,4 @@
-use crate::common::{
-    TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
-};
+use crate::common::{TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -8,9 +6,7 @@ use sift_pg_base::abi::consts_shared::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_P
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
-use crate::leaf::ddl::{
-    ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try, ddl_define_leaves_try,
-};
+use crate::leaf::ddl::{ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try, ddl_define_leaves_try};
 use sift_abi::align::align8;
 pub unsafe fn sift_rs_tbl_f2_schema_identities(
     schema: *const c_char,
@@ -71,10 +67,7 @@ pub unsafe fn sift_rs_tbl_f2_build_col_map(
     unsafe { sift_r3_ddl_build_col_map_try(store.cast(), rel, part, cx, &mut out) }?;
     Ok(out)
 }
-pub unsafe fn sift_rs_tbl_f2_ddl_before(
-    rel: *mut HostRel,
-    stmt: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_tbl_f2_ddl_before(rel: *mut HostRel, stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let e = ddl_before_try(rel, stmt)?;
         if e.kind == 0 {
@@ -82,17 +75,11 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
         }
         let (err_kind, col_p, opt_or_what_p, type_p, qcol_p, is_str) =
             (e.kind, e.col, e.opt_or_what, e.to_type, e.qcol, e.is_str);
-        let (rname, col, extra) = (
-            cstr_str(sift_r3_host_rel_name(rel)),
-            cstr_str(col_p),
-            cstr_str(opt_or_what_p),
-        );
+        let (rname, col, extra) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(col_p), cstr_str(opt_or_what_p));
         match err_kind {
             1 => Err(raise_pg_err(
                 TABLE_ERR_DEPENDENT_OBJECTS,
-                &format!(
-                    "cannot drop column \"{col}\" of table \"{rname}\": the option {extra} names it"
-                ),
+                &format!("cannot drop column \"{col}\" of table \"{rname}\": the option {extra} names it"),
                 None,
                 Some(&format!(
                     "Update or reset the option first with SELECT sift.table_reset_option('{rname}'::regclass, '{extra}')."
@@ -102,9 +89,7 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
                 TABLE_ERR_DEPENDENT_OBJECTS,
                 &format!("cannot {extra} column \"{col}\" of table \"{rname}\": its TTL names it"),
                 None,
-                Some(&format!(
-                    "Clear the TTL first with SELECT sift.set_ttl('{rname}'::regclass, '{col}', NULL)."
-                )),
+                Some(&format!("Clear the TTL first with SELECT sift.set_ttl('{rname}'::regclass, '{col}', NULL).")),
             )),
             3 => {
                 let (tname, qcol) = (cstr_str(type_p), cstr_str(qcol_p));
@@ -117,9 +102,7 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
                     Some(
                         "The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.",
                     ),
-                    Some(&format!(
-                        "Give a USING expression that computes each value, such as USING {qcol}{suffix}."
-                    )),
+                    Some(&format!("Give a USING expression that computes each value, such as USING {qcol}{suffix}.")),
                 ))
             }
             _ => Ok(()),

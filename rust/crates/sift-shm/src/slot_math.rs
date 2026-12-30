@@ -26,12 +26,7 @@ pub struct DHashLayout {
 impl DHashLayout {
     #[inline]
     pub const fn new(node_size: usize, key_size: usize, val_size: usize, maxalign: usize) -> Self {
-        Self {
-            node_size,
-            key_size,
-            val_size,
-            maxalign,
-        }
+        Self { node_size, key_size, val_size, maxalign }
     }
 
     #[inline]
@@ -69,11 +64,7 @@ pub const fn dhash_next_nbuckets(has_buckets: bool, entries: u32, cur_nb: u32) -
             return None;
         }
         let doubled = cur_nb.saturating_mul(2);
-        Some(if doubled > DHASH_MAX_BUCKETS {
-            DHASH_MAX_BUCKETS
-        } else {
-            doubled
-        })
+        Some(if doubled > DHASH_MAX_BUCKETS { DHASH_MAX_BUCKETS } else { doubled })
     } else {
         Some(DHASH_INIT_BUCKETS)
     }
@@ -164,9 +155,5 @@ pub const fn retired_slot_index(hash: u32, shards: usize, probe: usize) -> usize
 
 #[inline]
 pub const fn fast_intent_lock_key(part_id: u64, part_all: u64, esc_slots: u64) -> u64 {
-    if part_id == part_all {
-        part_all
-    } else {
-        1 + (part_id % esc_slots)
-    }
+    if part_id == part_all { part_all } else { 1 + (part_id % esc_slots) }
 }

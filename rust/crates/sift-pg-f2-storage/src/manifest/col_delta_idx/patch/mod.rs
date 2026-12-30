@@ -6,8 +6,8 @@ use super::super::col_delta_overlay::{
 use super::super::{corrupt_index_err, sift_r3_current_mcxt, try_alloc};
 use super::*;
 use crate::f2::manifest::col_delta_types::{
-    CSiftColDeltaPatch, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL,
-    SIFT_CDCOL_KEY_ABSENT, SIFT_CELL_F8, SIFT_CELL_INT, col_kind, pack_col_flags,
+    CSiftColDeltaPatch, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT,
+    SIFT_CELL_F8, SIFT_CELL_INT, col_kind, pack_col_flags,
 };
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
@@ -33,11 +33,7 @@ unsafe fn copy_view(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Result<(
         }
         if !v.isnull.is_null() {
             v.isnull = copy_buf(v.isnull, n, cx)?;
-            v.tag = if !v.tag.is_null() {
-                copy_buf(v.tag, n, cx)?
-            } else {
-                try_alloc(cx, n.max(1), true, false)?
-            };
+            v.tag = if !v.tag.is_null() { copy_buf(v.tag, n, cx)? } else { try_alloc(cx, n.max(1), true, false)? };
             if v.kind == SIFT_CELL_INT {
                 v.i = copy_buf(v.i, n, cx)?;
             } else if v.kind == SIFT_CELL_F8 {
@@ -75,14 +71,9 @@ unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
         d.n
     }
 }
-unsafe fn dict_to_strings(
-    v: &mut CColView,
-    n: usize,
-    cx: *mut HostMemCtx,
-) -> Result<(), SiftError> {
+unsafe fn dict_to_strings(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe {
-        let s: *mut *const u8 =
-            try_alloc(cx, n.max(1) * size_of::<*const u8>(), true, false)?.cast();
+        let s: *mut *const u8 = try_alloc(cx, n.max(1) * size_of::<*const u8>(), true, false)?.cast();
         let slen: *mut u32 = try_alloc(cx, n.max(1) * size_of::<u32>(), true, false)?.cast();
         let dict = &*v.dict;
         let isnull = sift_pg_base::guard::opt_slice(v.isnull, n);
@@ -105,12 +96,7 @@ unsafe fn dict_to_strings(
     }
     Ok(())
 }
-unsafe fn put_cell(
-    v: &mut CColView,
-    p: &CSiftColDeltaPatch,
-    n: usize,
-    cx: *mut HostMemCtx,
-) -> Result<(), SiftError> {
+unsafe fn put_cell(v: &mut CColView, p: &CSiftColDeltaPatch, n: usize, cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         let r = p.row_ordinal as usize;
         let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -128,38 +114,23 @@ unsafe fn put_cell(
             )));
         }
         *v.isnull.cast_mut().add(r) = isnull;
-        *v.tag.cast_mut().add(r) = if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 {
-            p.tag
-        } else {
-            0
-        };
+        *v.tag.cast_mut().add(r) = if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 { p.tag } else { 0 };
         if v.kind == SIFT_CELL_INT {
             *v.i.cast_mut().add(r) = if isnull { 0 } else { p.val_bits as i64 };
         } else if v.kind == SIFT_CELL_F8 {
-            *v.f.cast_mut().add(r) = if isnull {
-                0.0
-            } else {
-                f64::from_bits(p.val_bits)
-            };
+            *v.f.cast_mut().add(r) = if isnull { 0.0 } else { f64::from_bits(p.val_bits) };
         } else {
             if !v.dcode.is_null() {
                 let dict = &*v.dict;
-                let code = if isnull {
-                    0
-                } else {
-                    dict_code(dict, p.val_bits as usize as *const u8, u32::from(p.vlen))
-                };
+                let code =
+                    if isnull { 0 } else { dict_code(dict, p.val_bits as usize as *const u8, u32::from(p.vlen)) };
                 if code < dict.n {
                     *v.dcode.cast_mut().add(r) = code;
                     return Ok(());
                 }
                 dict_to_strings(v, n, cx)?;
             }
-            *v.s.cast_mut().add(r) = if isnull {
-                ptr::null()
-            } else {
-                p.val_bits as usize as *const core::ffi::c_char
-            };
+            *v.s.cast_mut().add(r) = if isnull { ptr::null() } else { p.val_bits as usize as *const core::ffi::c_char };
             *v.slen.cast_mut().add(r) = if isnull { 0 } else { u32::from(p.vlen) };
         }
         Ok(())
@@ -175,20 +146,12 @@ fn patch_check(p: &CSiftColDeltaPatch, n: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn remap_tids_inner(
-    gm: *const CSiftColDeltaGranMap,
-    tids: *mut u64,
-    n: c_int,
-) -> Result<(), SiftError> {
+unsafe fn remap_tids_inner(gm: *const CSiftColDeltaGranMap, tids: *mut u64, n: c_int) -> Result<(), SiftError> {
     unsafe {
         if tids.is_null() {
             return Ok(());
         }
-        let mut it = CSiftColDeltaPatchIter {
-            n: 0,
-            at: [ptr::null(); 4],
-            end: [ptr::null(); 4],
-        };
+        let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
         sift_col_delta_patches_of(&mut it, gm, SIFT_CD_ATT_TID_REMAP);
         loop {
             let p = patch_next(&mut it);
@@ -262,18 +225,8 @@ unsafe fn resize_view_field<T>(
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     if !slot.is_null() {
-        *slot = unsafe {
-            resize_elem_arr_inner(
-                (*slot).cast(),
-                size_of::<T>(),
-                off,
-                old_cnt,
-                new_cnt,
-                total,
-                cx,
-            )?
-            .cast()
-        };
+        *slot =
+            unsafe { resize_elem_arr_inner((*slot).cast(), size_of::<T>(), off, old_cnt, new_cnt, total, cx)?.cast() };
     }
     Ok(())
 }
@@ -318,106 +271,93 @@ unsafe fn patch_group_views(
     unsafe {
         let (mut elem_off, mut elem_total) = (0u32, 0u32);
         let payload = group_payload(patch);
-        walk_group(
-            payload,
-            |leaf_idx, kind, is_elem, elem_idx, count, cell_opt| {
-                if c_int::from(leaf_idx) >= ncols {
+        walk_group(payload, |leaf_idx, kind, is_elem, elem_idx, count, cell_opt| {
+            if c_int::from(leaf_idx) >= ncols {
+                return Ok(());
+            }
+            let li = leaf_idx as usize;
+            let v = &mut *views.add(li);
+            if v.isnull.is_null() && v.keyp.is_null() {
+                return Ok(());
+            }
+            let (idx, view_n) = if is_elem {
+                if parent.is_null() {
                     return Ok(());
                 }
-                let li = leaf_idx as usize;
-                let v = &mut *views.add(li);
-                if v.isnull.is_null() && v.keyp.is_null() {
+                let pcol = *parent.add(li);
+                if pcol < 0 || c_int::from(pcol) >= ncols {
                     return Ok(());
                 }
-                let (idx, view_n) = if is_elem {
-                    if parent.is_null() {
-                        return Ok(());
-                    }
-                    let pcol = *parent.add(li);
-                    if pcol < 0 || c_int::from(pcol) >= ncols {
-                        return Ok(());
-                    }
-                    let pv = &*orig_views.add(pcol as usize);
-                    if pv.isnull.is_null() || pv.i.is_null() {
-                        return Ok(());
-                    }
-                    if elem_idx == 0 {
-                        let (mut off, mut old_cnt, mut total) = (0u32, 0u32, 0u32);
-                        let target_r = usize::from(patch.row_ordinal);
-                        for i in 0..n as usize {
-                            let c = if *pv.isnull.add(i) {
-                                0
-                            } else {
-                                *pv.i.add(i) as u32
-                            };
-                            if i < target_r {
-                                off += c;
-                            } else if i == target_r {
-                                old_cnt = c;
-                            }
-                            total += c;
+                let pv = &*orig_views.add(pcol as usize);
+                if pv.isnull.is_null() || pv.i.is_null() {
+                    return Ok(());
+                }
+                if elem_idx == 0 {
+                    let (mut off, mut old_cnt, mut total) = (0u32, 0u32, 0u32);
+                    let target_r = usize::from(patch.row_ordinal);
+                    for i in 0..n as usize {
+                        let c = if *pv.isnull.add(i) { 0 } else { *pv.i.add(i) as u32 };
+                        if i < target_r {
+                            off += c;
+                        } else if i == target_r {
+                            old_cnt = c;
                         }
-                        elem_off = off;
-                        elem_total = total - old_cnt + count;
-                        if count != old_cnt {
-                            copy_view_resize(v, off, old_cnt, count, total, cx)?;
-                            copied[li] = true;
-                        } else if !copied[li] {
-                            copy_view(v, total as usize, cx)?;
-                            copied[li] = true;
-                        }
+                        total += c;
                     }
-                    if count == 0 {
-                        return Ok(());
-                    }
-                    ((elem_off + elem_idx) as usize, elem_total as usize)
-                } else {
-                    if elem_idx != 0 {
-                        return Ok(());
-                    }
-                    if !copied[li] {
-                        copy_view(v, n as usize, cx)?;
+                    elem_off = off;
+                    elem_total = total - old_cnt + count;
+                    if count != old_cnt {
+                        copy_view_resize(v, off, old_cnt, count, total, cx)?;
+                        copied[li] = true;
+                    } else if !copied[li] {
+                        copy_view(v, total as usize, cx)?;
                         copied[li] = true;
                     }
-                    (usize::from(patch.row_ordinal), n as usize)
-                };
-                let Some(cell) = cell_opt else {
-                    return Err(SiftError::invalid(
-                        "non-empty group element must carry cell",
-                    ));
-                };
-                let sp = CSiftColDeltaPatch {
-                    row_ordinal: idx as u16,
-                    attnum: (leaf_idx + 1) as i16,
-                    flags: pack_col_flags(cell.isnull, kind)
-                        | if cell.tag != 0 { SIFT_CDCOL_HAS_TAG } else { 0 },
-                    tag: cell.tag,
-                    vlen: cell.slen as u16,
-                    val_bits: if kind == SIFT_CELL_INT {
-                        cell.i as u64
-                    } else if kind == SIFT_CELL_F8 {
-                        cell.f.to_bits()
-                    } else {
-                        cell.s as usize as u64
-                    },
-                };
-                put_cell(v, &sp, view_n, cx)?;
-                if !cell.xp.is_null() {
-                    if v.xpay.is_null() {
-                        v.xpay =
-                            try_alloc(cx, view_n.max(1) * size_of::<*const u8>(), true, false)?
-                                .cast();
-                        v.xplen =
-                            try_alloc(cx, view_n.max(1) * size_of::<u32>(), true, false)?.cast();
-                    }
-                    *v.xpay.cast_mut().add(idx) = cell.xp;
-                    *v.xplen.cast_mut().add(idx) = cell.xplen;
-                } else if !v.xpay.is_null() {
-                    *v.xpay.cast_mut().add(idx) = ptr::null();
-                    *v.xplen.cast_mut().add(idx) = 0;
                 }
-                Ok(())
-            },
-        )
+                if count == 0 {
+                    return Ok(());
+                }
+                ((elem_off + elem_idx) as usize, elem_total as usize)
+            } else {
+                if elem_idx != 0 {
+                    return Ok(());
+                }
+                if !copied[li] {
+                    copy_view(v, n as usize, cx)?;
+                    copied[li] = true;
+                }
+                (usize::from(patch.row_ordinal), n as usize)
+            };
+            let Some(cell) = cell_opt else {
+                return Err(SiftError::invalid("non-empty group element must carry cell"));
+            };
+            let sp = CSiftColDeltaPatch {
+                row_ordinal: idx as u16,
+                attnum: (leaf_idx + 1) as i16,
+                flags: pack_col_flags(cell.isnull, kind) | if cell.tag != 0 { SIFT_CDCOL_HAS_TAG } else { 0 },
+                tag: cell.tag,
+                vlen: cell.slen as u16,
+                val_bits: if kind == SIFT_CELL_INT {
+                    cell.i as u64
+                } else if kind == SIFT_CELL_F8 {
+                    cell.f.to_bits()
+                } else {
+                    cell.s as usize as u64
+                },
+            };
+            put_cell(v, &sp, view_n, cx)?;
+            if !cell.xp.is_null() {
+                if v.xpay.is_null() {
+                    v.xpay = try_alloc(cx, view_n.max(1) * size_of::<*const u8>(), true, false)?.cast();
+                    v.xplen = try_alloc(cx, view_n.max(1) * size_of::<u32>(), true, false)?.cast();
+                }
+                *v.xpay.cast_mut().add(idx) = cell.xp;
+                *v.xplen.cast_mut().add(idx) = cell.xplen;
+            } else if !v.xpay.is_null() {
+                *v.xpay.cast_mut().add(idx) = ptr::null();
+                *v.xplen.cast_mut().add(idx) = 0;
+            }
+            Ok(())
+        })
     }
 }

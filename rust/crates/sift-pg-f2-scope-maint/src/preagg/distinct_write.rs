@@ -1,17 +1,15 @@
 use super::distinct::{
-    SIFT_PDIST_MULT_SAT, SiftDictEnc, SiftPreaggDistIter, SiftPreaggDistinct, SiftPreaggSetWriter,
-    dist_grow, dist_mult_ptr, dist_probe, dist_slots_ptr, mult_add, sift_preagg_dist_iter_init,
-    sift_preagg_dist_iter_next,
+    SIFT_PDIST_MULT_SAT, SiftDictEnc, SiftPreaggDistIter, SiftPreaggDistinct, SiftPreaggSetWriter, dist_grow,
+    dist_mult_ptr, dist_probe, dist_slots_ptr, mult_add, sift_preagg_dist_iter_init, sift_preagg_dist_iter_next,
 };
 use crate::host::{host_alloc_bytes, host_free_ptr, part_buf_append};
 use crate::shared::{SiftPartBuf, SiftPreaggDistRef};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_preagg::wire::{
-    SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE,
-    SIFT_PDIST_C_FIXED, SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED,
-    SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW,
-    SIFT_PDIST_U32_LIST, put_varint, varint_len, zigzag,
+    SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED,
+    SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_INLINE_I64,
+    SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PDIST_U32_LIST, put_varint, varint_len, zigzag,
 };
 pub unsafe extern "C" fn sift_preagg_distinct_add(
     a: *mut SiftPreaggDistinct,
@@ -53,28 +51,17 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
         let pos = if acc.packed {
             slot = dist_probe(acc, v);
             let s = *dist_slots_ptr(acc).add(slot);
-            if s == 0 {
-                usize::from(acc.n)
-            } else {
-                usize::from(s - 1)
-            }
+            if s == 0 { usize::from(acc.n) } else { usize::from(s - 1) }
         } else {
             let n = usize::from(acc.n);
-            sift_pg_base::guard::opt_slice(acc.vals, n)
-                .iter()
-                .position(|&x| x == v)
-                .unwrap_or(n)
+            sift_pg_base::guard::opt_slice(acc.vals, n).iter().position(|&x| x == v).unwrap_or(n)
         };
         if pos < usize::from(acc.n) {
             let mp = dist_mult_ptr(acc).add(pos);
             *mp = mult_add(*mp, count);
             return;
         }
-        let limit = if acc.packed {
-            SIFT_PAG_DIST_PACKED_MAX
-        } else {
-            SIFT_PAG_DIST_LIST_MAX
-        };
+        let limit = if acc.packed { SIFT_PAG_DIST_PACKED_MAX } else { SIFT_PAG_DIST_LIST_MAX };
         if usize::from(acc.n) == limit {
             acc.over = true;
             return;
@@ -98,12 +85,7 @@ pub(crate) unsafe fn sift_preagg_set_begin(w: &mut SiftPreaggSetWriter, dist: *m
     let off = unsafe { (*dist).len as u32 };
     *w = SiftPreaggSetWriter {
         dist,
-        r: SiftPreaggDistRef {
-            off,
-            len: 0,
-            mode: 0,
-            count: 0,
-        },
+        r: SiftPreaggDistRef { off, len: 0, mode: 0, count: 0 },
         n: 0,
         i: 0,
         delta_bytes: 0,
@@ -128,11 +110,7 @@ pub(crate) fn sift_preagg_set_put(sw: &mut SiftPreaggSetWriter, value: i64, mult
         let i = sw.i;
         sw.i += 1;
         if sw.pass == 0 {
-            let delta = if i == 0 {
-                zigzag(value)
-            } else {
-                (value as u64).wrapping_sub(sw.last as u64)
-            };
+            let delta = if i == 0 { zigzag(value) } else { (value as u64).wrapping_sub(sw.last as u64) };
             sw.delta_bytes += varint_len(delta) as u32;
             if mult != SIFT_PDIST_MULT_SAT {
                 sw.mult_bytes += varint_len(u64::from(mult)) as u32;
@@ -148,11 +126,7 @@ pub(crate) fn sift_preagg_set_put(sw: &mut SiftPreaggSetWriter, value: i64, mult
             if sw.fixed {
                 let _ = part_buf_append(dist, &value.to_le_bytes());
             } else {
-                let delta = if i == 0 {
-                    zigzag(value)
-                } else {
-                    (value as u64).wrapping_sub(sw.last as u64)
-                };
+                let delta = if i == 0 { zigzag(value) } else { (value as u64).wrapping_sub(sw.last as u64) };
                 set_put_varint(dist, delta);
             }
             if sw.r.mode == SIFT_PDIST_I64_COUNTED {
@@ -223,20 +197,12 @@ pub(crate) fn sift_preagg_set_next_pass(sw: &mut SiftPreaggSetWriter) -> bool {
             return false;
         }
         sw.fixed = fixed_bytes < sw.delta_bytes;
-        let hdr_extra = if sw.n > 63 {
-            varint_len(u64::from(sw.n)) as u64
-        } else {
-            0
-        };
+        let hdr_extra = if sw.n > 63 { varint_len(u64::from(sw.n)) as u64 } else { 0 };
         let est = 1 + hdr_extra + u64::from(fixed_bytes.min(sw.delta_bytes)) + u64::from(nmult);
         if est > u64::from(u16::MAX) {
             return set_finish(sw, SIFT_PDIST_OVERFLOW);
         }
-        sw.r.mode = if two_bit {
-            SIFT_PDIST_I64_DELTA_C
-        } else {
-            SIFT_PDIST_I64_COUNTED
-        };
+        sw.r.mode = if two_bit { SIFT_PDIST_I64_DELTA_C } else { SIFT_PDIST_I64_COUNTED };
         let hdr = (if sw.all_one { SIFT_PDIST_C_ALL_ONE } else { 0 })
             | (if sw.fixed { SIFT_PDIST_C_FIXED } else { 0 })
             | if sw.n <= 63 { (sw.n as u8) << 2 } else { 0 };
@@ -305,12 +271,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
 ) -> SiftPreaggDistRef {
     unsafe {
         let (dbuf, acc) = (&mut *dist, &mut *a);
-        let mut r = SiftPreaggDistRef {
-            off: dbuf.len as u32,
-            len: 0,
-            mode: 0,
-            count: 0,
-        };
+        let mut r = SiftPreaggDistRef { off: dbuf.len as u32, len: 0, mode: 0, count: 0 };
         if let Some(d) = dict.as_ref() {
             if acc.over {
                 r.mode = SIFT_PDIST_OVERFLOW;
@@ -368,10 +329,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
             let mut items: Vec<(i64, u32)> = Vec::with_capacity(n);
             if n > 0 && !acc.vals.is_null() {
                 let mults = dist_mult_ptr(acc);
-                for (i, &v) in sift_pg_base::guard::opt_slice(acc.vals, n)
-                    .iter()
-                    .enumerate()
-                {
+                for (i, &v) in sift_pg_base::guard::opt_slice(acc.vals, n).iter().enumerate() {
                     let c = *mults.add(i);
                     items.push((v, c));
                 }

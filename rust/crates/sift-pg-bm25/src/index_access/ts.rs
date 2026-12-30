@@ -2,9 +2,8 @@ use crate::analyze::sift_analyze_stemmer;
 use crate::consts::{ERR_INVALID_PARAM, SIFT_STEM_TS};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::index_access::host::system::{
-    Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick,
-    bm25a_ts_config_lenmap_try, bm25a_ts_dict_count_try, bm25a_ts_dict_lexize_try,
-    bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
+    Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick, bm25a_ts_config_lenmap_try,
+    bm25a_ts_dict_count_try, bm25a_ts_dict_lexize_try, bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
 };
 use crate::index_access::{pg_call, pg_ereport};
 use crate::lru_cache::lock_unpoison;
@@ -65,20 +64,13 @@ impl TsMemoCache {
         if !unsafe { bm25a_ts_cache_room(96 * 1024) } {
             return None;
         }
-        self.slots.push(TsMemoSlot {
-            cfg,
-            epoch_gen,
-            tick,
-            map: HashMap::new(),
-            bytes: 0,
-        });
+        self.slots.push(TsMemoSlot { cfg, epoch_gen, tick, map: HashMap::new(), bytes: 0 });
         Some(self.slots.len() - 1)
     }
 }
 static MEMO_REG: AtomicBool = AtomicBool::new(false);
 static MEMO_GEN: AtomicU64 = AtomicU64::new(1);
-static TS_CACHE: LazyLock<Mutex<TsMemoCache>> =
-    LazyLock::new(|| Mutex::new(TsMemoCache::default()));
+static TS_CACHE: LazyLock<Mutex<TsMemoCache>> = LazyLock::new(|| Mutex::new(TsMemoCache::default()));
 unsafe extern "C" fn ts_memo_invalidate(_arg: u64, _cacheid: c_int, _hashvalue: u32) {
     MEMO_GEN.fetch_add(1, Ordering::Relaxed);
 }
@@ -94,12 +86,7 @@ unsafe extern "C" fn ts_slots_bytes(_ctx: *mut c_void) -> usize {
 fn ensure_memo_init() {
     if !MEMO_REG.swap(true, Ordering::AcqRel) {
         unsafe {
-            bm25a_ts_register_hooks(
-                ts_memo_invalidate,
-                ts_slots_oldest,
-                ts_slots_evict_one,
-                ts_slots_bytes,
-            );
+            bm25a_ts_register_hooks(ts_memo_invalidate, ts_slots_oldest, ts_slots_evict_one, ts_slots_bytes);
         }
     }
 }
@@ -112,11 +99,8 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
             return Ok(c.cached_oid);
         }
     }
-    let qualified = if !name.contains('.') && !name.starts_with('"') {
-        format!("pg_catalog.{name}")
-    } else {
-        name.to_owned()
-    };
+    let qualified =
+        if !name.contains('.') && !name.starts_with('"') { format!("pg_catalog.{name}") } else { name.to_owned() };
     let q_c = std::ffi::CString::new(qualified)
         .map_err(|_| SiftError::invalid(format!("unknown sift stemmer \"{name}\"")))?;
     let (mut oid, mut found) = (0u32, false);
@@ -241,20 +225,10 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
             return Ok(n);
         };
         let lenmap = bm25a_ts_config_lenmap_try(cfg)?;
-        let (rc, out) = if lenmap <= tok_type {
-            (LEX_UNKNOWN, Vec::new())
-        } else {
-            lexize_pg(cfg, tok_type, &in_bytes)?
-        };
+        let (rc, out) =
+            if lenmap <= tok_type { (LEX_UNKNOWN, Vec::new()) } else { lexize_pg(cfg, tok_type, &in_bytes)? };
         let (ret_len, store_val): (c_int, Option<Option<Box<[u8]>>>) = if rc != LEX_OK {
-            (
-                rc,
-                if rc < 0 {
-                    Some(None)
-                } else {
-                    Some(Some(Vec::new().into_boxed_slice()))
-                },
-            )
+            (rc, if rc < 0 { Some(None) } else { Some(Some(Vec::new().into_boxed_slice())) })
         } else if out.len() > SIFT_MAX_TERM_BYTES {
             (n, Some(Some(in_bytes.as_slice().into())))
         } else {
@@ -281,10 +255,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ts_open(
-    config: *const c_char,
-    mcxt: *mut sift_abi::HostMemCtx,
-) -> *mut SiftTsStem {
+pub unsafe extern "C" fn sift_ts_open(config: *const c_char, mcxt: *mut sift_abi::HostMemCtx) -> *mut SiftTsStem {
     pg_call(core::ptr::null_mut(), || {
         let name = unsafe { sift_pg_base::guard::cstr_or_empty(config) };
         let oid = ts_config_oid(name)?;

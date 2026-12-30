@@ -14,16 +14,7 @@ pub unsafe extern "C" fn sift_agg_clause_make(
 ) -> bool {
     unsafe {
         s1_pg_call(false, || {
-            s1_filter::bind_clause(
-                s1_filter::ParamSource::None,
-                cx,
-                q,
-                s.cast(),
-                o.cast(),
-                c,
-                ptr::null_mut(),
-                false,
-            )
+            s1_filter::bind_clause(s1_filter::ParamSource::None, cx, q, s.cast(), o.cast(), c, ptr::null_mut(), false)
         })
     }
 }
@@ -60,16 +51,7 @@ pub unsafe extern "C" fn sift_agg_clause_make_exec(
 ) -> bool {
     unsafe {
         s1_pg_call(false, || {
-            s1_filter::bind_clause(
-                s1_filter::ParamSource::Executor,
-                cx,
-                q,
-                s.cast(),
-                o.cast(),
-                p,
-                e,
-                au,
-            )
+            s1_filter::bind_clause(s1_filter::ParamSource::Executor, cx, q, s.cast(), o.cast(), p, e, au)
         })
     }
 }
@@ -115,9 +97,7 @@ pub unsafe extern "C" fn sift_agg_case_count_pred(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_strip_zero_interval(
-    e: *const sift_abi::PgNode,
-) -> *const sift_abi::PgNode {
+pub unsafe extern "C" fn sift_agg_strip_zero_interval(e: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     unsafe { s1_pg_call(ptr::null(), || s1_expr::strip_zero_interval(e)) }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(
@@ -174,28 +154,16 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
     items: *mut *mut sift_abi::PgNode,
 ) -> bool {
     unsafe {
-        s1_pg_call(false, || {
-            s1_expr::pgexpr_derive_of(root, rs, relid, e, needs_column, d.cast(), restype, items)
-        })
+        s1_pg_call(false, || s1_expr::pgexpr_derive_of(root, rs, relid, e, needs_column, d.cast(), restype, items))
     }
 }
-pub unsafe extern "C" fn sift_agg_pgexpr_item_at(
-    s: *const sift_abi::PgNode,
-    at: c_int,
-    out: *mut sift_abi::PgNode,
-) {
+pub unsafe extern "C" fn sift_agg_pgexpr_item_at(s: *const sift_abi::PgNode, at: c_int, out: *mut sift_abi::PgNode) {
     unsafe { s1_pg_call((), || s1_expr::pgexpr_item_at_pub(s.cast(), at, out.cast())) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_pgexpr_item(
-    s: *const c_void,
-    d: *const CSiftAggDerive,
-    out: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_agg_pgexpr_item(s: *const c_void, d: *const CSiftAggDerive, out: *mut c_void) {
     unsafe {
-        s1_pg_call((), || {
-            s1_expr::pgexpr_item_at_pub(s.cast(), (*d).aux as c_int, out.cast())
-        });
+        s1_pg_call((), || s1_expr::pgexpr_item_at_pub(s.cast(), (*d).aux as c_int, out.cast()));
     }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_vec_type(s: *const c_void, d: *const c_void) -> u32 {
@@ -220,11 +188,7 @@ pub unsafe fn sift_agg_spec_expr_serial_why(
     root: *mut sift_abi::HostPlannerInfo,
     s: *const sift_abi::PgNode,
 ) -> *const c_char {
-    unsafe {
-        s1_pg_call(ptr::null(), || {
-            s1_expr::spec_expr_serial_why(root.cast(), &*s.cast())
-        })
-    }
+    unsafe { s1_pg_call(ptr::null(), || s1_expr::spec_expr_serial_why(root.cast(), &*s.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_reset_cache(x: *mut c_void) {
     unsafe { s1_pg_call((), || s1_expr::pgexpr_reset_cache(x.cast())) };
@@ -238,10 +202,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_open(
     inp: *const c_void,
 ) -> *mut c_void {
     unsafe {
-        s1_pg_ptr(|| {
-            s1_expr::pgexpr_open(cx.cast(), ps.cast(), e.cast(), nin, inp.cast()).map(|p| p.cast())
-        })
-        .cast()
+        s1_pg_ptr(|| s1_expr::pgexpr_open(cx.cast(), ps.cast(), e.cast(), nin, inp.cast()).map(|p| p.cast())).cast()
     }
 }
 #[unsafe(no_mangle)]
@@ -252,16 +213,8 @@ pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(
 ) {
     unsafe { s1_pg_call((), || s1_expr::pgexpr_eval_one(x.cast(), inp.cast(), r)) };
 }
-pub unsafe extern "C" fn sift_agg_pgexpr_eval(
-    x: *mut c_void,
-    inp: *const *const c_void,
-    bs: *const c_void,
-) {
-    unsafe {
-        s1_pg_call((), || {
-            s1_expr::pgexpr_evaluate(x.cast(), inp.cast(), bs.cast())
-        })
-    };
+pub unsafe extern "C" fn sift_agg_pgexpr_eval(x: *mut c_void, inp: *const *const c_void, bs: *const c_void) {
+    unsafe { s1_pg_call((), || s1_expr::pgexpr_evaluate(x.cast(), inp.cast(), bs.cast())) };
 }
 pub unsafe fn sift_agg_pgexpr_derive_row(
     x: *mut sift_abi::PgNode,
@@ -271,9 +224,7 @@ pub unsafe fn sift_agg_pgexpr_derive_row(
     all_valid: *mut bool,
 ) {
     unsafe {
-        s1_pg_call((), || {
-            s1_expr::pgexpr_derive_row(x.cast(), inp.cast(), r, out.cast(), all_valid)
-        });
+        s1_pg_call((), || s1_expr::pgexpr_derive_row(x.cast(), inp.cast(), r, out.cast(), all_valid));
     }
 }
 #[unsafe(no_mangle)]
@@ -284,9 +235,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive(
     out: *mut c_void,
 ) {
     unsafe {
-        s1_pg_call((), || {
-            s1_expr::pgexpr_derive(x.cast(), inp.cast(), bs.cast(), out.cast())
-        });
+        s1_pg_call((), || s1_expr::pgexpr_derive(x.cast(), inp.cast(), bs.cast(), out.cast()));
     }
 }
 pub unsafe fn sift_agg_pgexpr_derive_end(
@@ -296,9 +245,7 @@ pub unsafe fn sift_agg_pgexpr_derive_end(
     out: *mut sift_abi::PgNode,
 ) {
     unsafe {
-        s1_pg_call((), || {
-            s1_expr::pgexpr_derive_end(x.cast(), bs.cast(), all_valid, out.cast())
-        });
+        s1_pg_call((), || s1_expr::pgexpr_derive_end(x.cast(), bs.cast(), all_valid, out.cast()));
     }
 }
 pub unsafe fn sift_agg_pgexpr_derive_begin(x: *mut sift_abi::PgNode, out: *mut sift_abi::PgNode) {
@@ -312,11 +259,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_bind(
     arg: *mut sift_abi::PgNode,
     inp: *mut *const sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
-    unsafe {
-        s1_pg_ptr(|| {
-            s1_expr::pgexpr_bind(cx, s.cast(), d.cast(), col, arg, inp.cast()).map(|p| p.cast())
-        })
-    }
+    unsafe { s1_pg_ptr(|| s1_expr::pgexpr_bind(cx, s.cast(), d.cast(), col, arg, inp.cast()).map(|p| p.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_of(
     cx: *mut sift_abi::PgNode,
@@ -325,26 +268,13 @@ pub unsafe extern "C" fn sift_agg_pgexpr_of(
     it: *const sift_abi::PgNode,
     pin: *const sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
-    unsafe {
-        s1_pg_ptr(|| {
-            s1_expr::pgexpr_of(cx, &*s.cast(), &*d.cast(), &*it.cast(), pin.cast())
-                .map(|p| p.cast())
-        })
-    }
+    unsafe { s1_pg_ptr(|| s1_expr::pgexpr_of(cx, &*s.cast(), &*d.cast(), &*it.cast(), pin.cast()).map(|p| p.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_has_float_sum_avg(spec: *const c_void) -> bool {
     unsafe { s1_pg_call(false, || s1_expr::has_float_sum_avg(spec.cast())) }
 }
-pub unsafe extern "C" fn sift_vn_derive_of(
-    rs: *const c_void,
-    e: *const c_void,
-    d: *mut c_void,
-) -> bool {
-    unsafe {
-        s1_pg_call(false, || {
-            s1_expr::sift_vn_derive_of_rs(rs.cast(), e.cast(), d.cast())
-        })
-    }
+pub unsafe extern "C" fn sift_vn_derive_of(rs: *const c_void, e: *const c_void, d: *mut c_void) -> bool {
+    unsafe { s1_pg_call(false, || s1_expr::sift_vn_derive_of_rs(rs.cast(), e.cast(), d.cast())) }
 }
 pub unsafe fn sift_vn_derive(
     d: *const sift_abi::PgNode,
@@ -356,14 +286,7 @@ pub unsafe fn sift_vn_derive(
 ) {
     unsafe {
         s1_pg_call((), || {
-            s1_expr::sift_vn_derive_rs(
-                d.cast(),
-                cond.cast(),
-                prefix.cast(),
-                nprefix,
-                bs.cast(),
-                o.cast(),
-            )
+            s1_expr::sift_vn_derive_rs(d.cast(), cond.cast(), prefix.cast(), nprefix, bs.cast(), o.cast())
         });
     }
 }
@@ -379,10 +302,7 @@ pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(
 ) -> *mut sift_abi::PgNode {
     unsafe { s1_pg_ptr(|| s1_expr::vn_rewrite_aggs_opts_impl(expr, rewrite)) }
 }
-pub unsafe extern "C" fn sift_vn_rewrite_tlist_opts(
-    tlist: *mut PgList,
-    rewrite: bool,
-) -> *mut sift_abi::PgNode {
+pub unsafe extern "C" fn sift_vn_rewrite_tlist_opts(tlist: *mut PgList, rewrite: bool) -> *mut sift_abi::PgNode {
     unsafe { s1_pg_ptr(|| s1_expr::vn_rewrite_tlist_opts_impl(tlist, rewrite)) }
 }
 pub unsafe extern "C" fn sift_vn_rewrite_target_opts(

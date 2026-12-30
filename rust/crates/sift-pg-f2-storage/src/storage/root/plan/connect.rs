@@ -12,18 +12,11 @@ unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
                 connect_each_parent(heap, index, pass)?;
             }
         }
-        sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_resolve(
-            heap,
-            index.cast()
-        ))
+        sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_resolve(heap, index.cast()))
     }
 }
 pub unsafe extern "C" fn sift_f2_connect_resolve(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe {
-        pg_rs_call(index, |eb| {
-            run_ffi(eb, || connect_resolve_impl(heap, index))
-        })
-    };
+    unsafe { pg_rs_call(index, |eb| run_ffi(eb, || connect_resolve_impl(heap, index))) };
 }
 pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {

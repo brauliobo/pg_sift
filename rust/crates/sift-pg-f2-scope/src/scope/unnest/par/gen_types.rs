@@ -1,13 +1,15 @@
 use crate::f2::scope::unnest::run::abi::sift_agg_group_fold_rec;
 use crate::shared::{
-    CSiftAggAccIn, CSiftAggStrIn, CSiftParGroupRow, CSiftParWordShape, CSiftStarDim, CSiftStrRef,
-    CSiftStrView, CSiftVec,
+    CSiftAggAccIn, CSiftAggStrIn, CSiftParGroupRow, CSiftParWordShape, CSiftStarDim, CSiftStrRef, CSiftStrView,
+    CSiftVec,
 };
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SIFT_STR_NULL, SIFT_VEC_LEN, SIFT_VEC_WORDS};
+pub use sift_f2_scope_store::unnest_par_gen_wire_types::{
+    CUnParAgg, CUnParSrc, GROUP_SIGN_BIT, UPS_ATTR, UPS_DERIVE, UPS_DIM, UPS_DIM_KEXPR, UPS_ELEM,
+};
 use sift_pg_base::zero::FromZeros;
-pub use sift_f2_scope_store::unnest_par_gen_wire_types::{CUnParAgg, CUnParSrc, GROUP_SIGN_BIT, UPS_ATTR, UPS_DERIVE, UPS_DIM, UPS_DIM_KEXPR, UPS_ELEM};
 pub const GROUP_NULL_WORD: u64 = u64::MAX;
 pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
 pub use sift_pg_base::abi::consts::UNNEST_BATCH_ROWS;
@@ -57,13 +59,7 @@ impl UnParWorker {
         for j in 0..SIFT_PAR_GROUP_MAX_KEYS {
             if j < nk && ((strs_mask >> j) & 1) != 0 {
                 key.push(Vec::new());
-                str_buf.push(vec![
-                    CSiftStrRef {
-                        p: ptr::null(),
-                        len: 0
-                    };
-                    UNNEST_PAIR_CAPACITY
-                ]);
+                str_buf.push(vec![CSiftStrRef { p: ptr::null(), len: 0 }; UNNEST_PAIR_CAPACITY]);
             } else if j < nk.max(1) {
                 key.push(vec![0u64; UNNEST_PAIR_CAPACITY]);
                 str_buf.push(Vec::new());
@@ -74,11 +70,7 @@ impl UnParWorker {
         }
         let mut arg = Vec::with_capacity(GROUP_SUM_SLOTS);
         for m in 0..GROUP_SUM_SLOTS {
-            arg.push(if m < nsum {
-                vec![0u64; UNNEST_PAIR_CAPACITY]
-            } else {
-                Vec::new()
-            });
+            arg.push(if m < nsum { vec![0u64; UNNEST_PAIR_CAPACITY] } else { Vec::new() });
         }
         Self {
             pidx: vec![0u32; SIFT_VEC_LEN],
@@ -98,59 +90,29 @@ impl UnParWorker {
 }
 #[inline]
 pub fn str_view_ref(sv: &CSiftStrView) -> CSiftStrRef {
-    let ptr = if sv.len <= 12 {
-        ptr::addr_of!(sv.prefix).cast::<u8>()
-    } else {
-        unsafe { sv.u.ptr.cast::<u8>() }
-    };
-    CSiftStrRef {
-        p: ptr,
-        len: sv.len,
-    }
+    let ptr = if sv.len <= 12 { ptr::addr_of!(sv.prefix).cast::<u8>() } else { unsafe { sv.u.ptr.cast::<u8>() } };
+    CSiftStrRef { p: ptr, len: sv.len }
 }
-pub(crate) fn par_gen_fold(
-    g: *mut c_void,
-    sh: &CSiftParWordShape,
-    plan: &UnParPlan,
-    row_raw: *const CSiftParGroupRow,
-) {
+pub(crate) fn par_gen_fold(g: *mut c_void, sh: &CSiftParWordShape, plan: &UnParPlan, row_raw: *const CSiftParGroupRow) {
     unsafe {
         let row = &*row_raw;
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut str_in = [CSiftAggStrIn {
-            p: ptr::null(),
-            len: 0,
-        }; SIFT_AGG_MAX_KEYS];
+        let mut str_in = [CSiftAggStrIn { p: ptr::null(), len: 0 }; SIFT_AGG_MAX_KEYS];
         let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = FromZeros::new_zeroed();
         let mut nulls = 0u64;
         for i in 0..(sh.nk as usize) {
             let text = ((sh.gs.strs >> i) & 1) != 0;
-            let is_null = if text {
-                row.str_vals[i].len == SIFT_STR_NULL
-            } else {
-                row.key[i] == GROUP_NULL_WORD
-            };
+            let is_null = if text { row.str_vals[i].len == SIFT_STR_NULL } else { row.key[i] == GROUP_NULL_WORD };
             nulls |= u64::from(is_null) << i;
             if text {
-                str_in[i] = CSiftAggStrIn {
-                    p: row.str_vals[i].p,
-                    len: row.str_vals[i].len,
-                };
+                str_in[i] = CSiftAggStrIn { p: row.str_vals[i].p, len: row.str_vals[i].len };
             } else {
-                key[i] = if is_null {
-                    0
-                } else {
-                    (row.key[i] ^ GROUP_SIGN_BIT) as i64
-                };
+                key[i] = if is_null { 0 } else { (row.key[i] ^ GROUP_SIGN_BIT) as i64 };
             }
         }
         for j in 0..plan.naggs {
             let pa = &plan.agg[j];
-            acc[j].n = if pa.n_slot >= 0 {
-                row.sum[pa.n_slot as usize] as i64
-            } else {
-                row.count as i64
-            };
+            acc[j].n = if pa.n_slot >= 0 { row.sum[pa.n_slot as usize] as i64 } else { row.count as i64 };
             if pa.v_slot >= 0 {
                 let vs = pa.v_slot as usize;
                 if pa.is_float {

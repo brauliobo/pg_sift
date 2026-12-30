@@ -1,28 +1,28 @@
-use crate::hooks::{host_lock as sift_maint_host_lock, host_unlock as sift_maint_host_unlock};
-use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_maint::step_policy::{
-    CapacityBlockerMessageArgs, RssTrimAction, capacity_blocker_message, decide_rss_trim,
-    derived_trigger_name, format_rebuild_reasons, maint_pool_name, pacer_mode_name,
-    worker_blocker_message,
-};
-use sift_maint::types::{MAINT_SLOTS, MaintMode};
-use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED};
-use sift_pg_core::sys::runtime::maint::sched::SIFT_MAINT_REL_BUCKETS;
-pub use sift_maint::maint_inspect_abi_types::{CRssReleaseReport, SIFT_MAINT_HISTORY_SLOTS, SIFT_MAINT_REL_OBS, SiftMaintHistoryNoteStepArgs};
-pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
-pub use crate::plan::maint_types::{CMaintHistoryEntry, CMaintObsView, CMaintRelObs};
-pub use sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT;
 use crate::hooks::sift_maint_table;
 use crate::hooks::{
     host_fill_progress as sift_maint_host_fill_progress, host_now as sift_maint_host_now,
-    host_obs_view as sift_maint_host_obs_view,
-    host_phase_visit_obs as sift_maint_host_phase_visit_obs,
+    host_obs_view as sift_maint_host_obs_view, host_phase_visit_obs as sift_maint_host_phase_visit_obs,
     host_rel_am_id as sift_maint_host_rel_am_id, host_rss_log as sift_maint_host_rss_log,
     host_rss_sample as sift_maint_host_rss_sample, host_rss_trim as sift_maint_host_rss_trim,
 };
+use crate::hooks::{host_lock as sift_maint_host_lock, host_unlock as sift_maint_host_unlock};
+pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
+pub use crate::plan::maint_types::{CMaintHistoryEntry, CMaintObsView, CMaintRelObs};
+use core::ffi::{CStr, c_char, c_int};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+pub use sift_maint::maint_inspect_abi_types::{
+    CRssReleaseReport, SIFT_MAINT_HISTORY_SLOTS, SIFT_MAINT_REL_OBS, SiftMaintHistoryNoteStepArgs,
+};
+use sift_maint::step_policy::{
+    CapacityBlockerMessageArgs, RssTrimAction, capacity_blocker_message, decide_rss_trim, derived_trigger_name,
+    format_rebuild_reasons, maint_pool_name, pacer_mode_name, worker_blocker_message,
+};
+use sift_maint::types::{MAINT_SLOTS, MaintMode};
+use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED};
 pub use sift_pg_base::abi::agg_types::CMaintDiag;
+pub use sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT;
+use sift_pg_core::sys::runtime::maint::sched::SIFT_MAINT_REL_BUCKETS;
 #[inline]
 fn rel_bucket(db: u32, rel: u32) -> usize {
     let mut h = db.wrapping_mul(0x9e37_79b9) ^ rel;
@@ -59,12 +59,7 @@ unsafe fn ring_slot(counter: *mut u32, n: usize) -> usize {
     let atomic = unsafe { &*counter.cast::<AtomicU32>() };
     (atomic.fetch_add(1, Ordering::Relaxed) as usize) % n
 }
-fn rel_obs_find_locked<'a>(
-    v: &'a CMaintObsView,
-    db: u32,
-    rel: u32,
-    create: bool,
-) -> Option<&'a mut CMaintRelObs> {
+fn rel_obs_find_locked<'a>(v: &'a CMaintObsView, db: u32, rel: u32, create: bool) -> Option<&'a mut CMaintRelObs> {
     unsafe {
         sift_maint_host_phase_visit_obs(0);
         let obs = sift_pg_base::guard::opt_slice_mut(v.rel_obs, SIFT_MAINT_REL_OBS);
@@ -82,11 +77,7 @@ fn rel_obs_find_locked<'a>(
         }
         let idx = empty.unwrap_or_else(|| ring_slot(v.rel_obs_next, SIFT_MAINT_REL_OBS));
         let dst = obs.get_mut(idx)?;
-        *dst = CMaintRelObs {
-            db,
-            rel,
-            ..CMaintRelObs::default()
-        };
+        *dst = CMaintRelObs { db, rel, ..CMaintRelObs::default() };
         Some(dst)
     }
 }
@@ -174,26 +165,14 @@ pub fn sift_maint_rel_obs_note_trigger(db: u32, rel: u32, trigger: u32) {
         e.last_trigger = trigger as u8;
     });
 }
-pub fn sift_maint_rel_obs_note_preagg(
-    db: u32,
-    rel: u32,
-    scans: u64,
-    delta_rows: u64,
-    fallbacks: u64,
-) {
+pub fn sift_maint_rel_obs_note_preagg(db: u32, rel: u32, scans: u64, delta_rows: u64, fallbacks: u64) {
     with_rel_obs_entry(db, rel, |e| {
         e.preagg_scans = e.preagg_scans.wrapping_add(scans);
         e.delta_rows_overlaid = e.delta_rows_overlaid.wrapping_add(delta_rows);
         e.base_fallbacks = e.base_fallbacks.wrapping_add(fallbacks);
     });
 }
-pub fn sift_maint_rel_obs_note_synced(
-    db: u32,
-    rel: u32,
-    index_relnum: u32,
-    base_relnum: u32,
-    synced_ver: u64,
-) {
+pub fn sift_maint_rel_obs_note_synced(db: u32, rel: u32, index_relnum: u32, base_relnum: u32, synced_ver: u64) {
     if synced_ver == 0 {
         return;
     }
@@ -208,12 +187,7 @@ pub fn sift_maint_rel_obs_note_synced(
         }
     });
 }
-pub fn sift_maint_rel_obs_synced_ver(
-    db: u32,
-    rel: u32,
-    index_relnum: u32,
-    base_relnum: u32,
-) -> u64 {
+pub fn sift_maint_rel_obs_synced_ver(db: u32, rel: u32, index_relnum: u32, base_relnum: u32) -> u64 {
     if db == 0 || rel == 0 {
         return 0;
     }
@@ -225,9 +199,7 @@ pub fn sift_maint_rel_obs_synced_ver(
         let v = obs_view(m);
         sift_maint_host_lock(m);
         let ver = rel_obs_find_locked(&v, db, rel, false)
-            .filter(|e| {
-                e.synced_index_relnum == index_relnum && e.synced_base_relnum == base_relnum
-            })
+            .filter(|e| e.synced_index_relnum == index_relnum && e.synced_base_relnum == base_relnum)
             .map_or(0, |e| e.synced_base_ver);
         sift_maint_host_unlock(m);
         ver
@@ -251,19 +223,8 @@ pub unsafe extern "C" fn sift_maint_worker_rss_check(
     unsafe {
         let (mut budget, mut rss_before, mut cache_bytes) = (0u64, 0u64, 0u64);
         let mut heap_free = 0u64;
-        sift_maint_host_rss_sample(
-            &mut budget,
-            &mut rss_before,
-            &mut cache_bytes,
-            &mut heap_free,
-        );
-        let action = decide_rss_trim(
-            budget,
-            SIFT_MEM_SOFT_PCT,
-            rss_before,
-            cache_bytes,
-            heap_free,
-        );
+        sift_maint_host_rss_sample(&mut budget, &mut rss_before, &mut cache_bytes, &mut heap_free);
+        let action = decide_rss_trim(budget, SIFT_MEM_SOFT_PCT, rss_before, cache_bytes, heap_free);
         let trimmed = action != RssTrimAction::None;
         let rss_after = match action {
             RssTrimAction::FullTrim => sift_maint_host_rss_trim(true),
@@ -281,20 +242,13 @@ pub unsafe extern "C" fn sift_maint_worker_rss_check(
         if !m.is_null() {
             let v = obs_view(m);
             (&*v.rss_checks.cast::<AtomicU64>()).fetch_add(1, Ordering::Relaxed);
-            (&*v.rss_last_budget_bytes.cast::<AtomicU64>())
-                .store(rep.budget_bytes, Ordering::Relaxed);
-            atomic_max_u64(
-                v.rss_peak_rss_bytes,
-                rep.rss_before_bytes.max(rep.rss_after_bytes),
-            );
+            (&*v.rss_last_budget_bytes.cast::<AtomicU64>()).store(rep.budget_bytes, Ordering::Relaxed);
+            atomic_max_u64(v.rss_peak_rss_bytes, rep.rss_before_bytes.max(rep.rss_after_bytes));
             if trimmed {
                 (&*v.rss_trim_count.cast::<AtomicU64>()).fetch_add(1, Ordering::Relaxed);
-                (&*v.rss_released_bytes.cast::<AtomicU64>())
-                    .fetch_add(rep.released_bytes, Ordering::Relaxed);
-                (&*v.rss_last_rss_before.cast::<AtomicU64>())
-                    .store(rep.rss_before_bytes, Ordering::Relaxed);
-                (&*v.rss_last_rss_after.cast::<AtomicU64>())
-                    .store(rep.rss_after_bytes, Ordering::Relaxed);
+                (&*v.rss_released_bytes.cast::<AtomicU64>()).fetch_add(rep.released_bytes, Ordering::Relaxed);
+                (&*v.rss_last_rss_before.cast::<AtomicU64>()).store(rep.rss_before_bytes, Ordering::Relaxed);
+                (&*v.rss_last_rss_after.cast::<AtomicU64>()).store(rep.rss_after_bytes, Ordering::Relaxed);
                 sift_maint_host_rss_log(
                     rep.rss_before_bytes,
                     rep.rss_after_bytes,
@@ -331,11 +285,7 @@ pub fn sift_maint_history_note_step(
             return;
         }
         let finished_at = sift_maint_host_now();
-        let eff_start = if started_at != 0 {
-            started_at
-        } else {
-            finished_at
-        };
+        let eff_start = if started_at != 0 { started_at } else { finished_at };
         let bb = blocks_before.max(0);
         let ba = blocks_after.max(0);
         let am = sift_maint_host_rel_am_id(rel);
@@ -345,11 +295,7 @@ pub fn sift_maint_history_note_step(
             rel,
             started_at: eff_start,
             finished_at,
-            duration_ms: if finished_at > eff_start {
-                (finished_at - eff_start) / 1000
-            } else {
-                0
-            },
+            duration_ms: if finished_at > eff_start { (finished_at - eff_start) / 1000 } else { 0 },
             scanned_rows: 0,
             copied_rows: 0,
             carried_rows: 0,
@@ -428,10 +374,8 @@ pub unsafe fn sift_rs_maint_tally_summary(
     ended_out: &mut u64,
 ) {
     let s = unsafe { sift_pg_base::guard::opt_slice(outcomes, SIFT_MAINT_OUTCOMES) };
-    let (committed, mut ended) = (
-        u64::from(s.first().copied().unwrap_or(0)) + u64::from(s.get(1).copied().unwrap_or(0)),
-        0u64,
-    );
+    let (committed, mut ended) =
+        (u64::from(s.first().copied().unwrap_or(0)) + u64::from(s.get(1).copied().unwrap_or(0)), 0u64);
     for &c in s {
         ended += u64::from(c);
     }
@@ -469,11 +413,7 @@ pub fn sift_rs_maint_pacer_mode_name(mode: u32) -> *const c_char {
 pub fn sift_rs_maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> *const c_char {
     const FAST: &CStr = c"fast";
     const HEAVY: &CStr = c"heavy";
-    if maint_pool_name(pid, live_pool, tier) == "fast" {
-        FAST.as_ptr()
-    } else {
-        HEAVY.as_ptr()
-    }
+    if maint_pool_name(pid, live_pool, tier) == "fast" { FAST.as_ptr() } else { HEAVY.as_ptr() }
 }
 fn mode_from_u32(v: u32) -> MaintMode {
     match v {
@@ -521,14 +461,7 @@ pub fn sift_rs_maint_capacity_blocker(
     buf: *mut c_char,
     buf_len: usize,
 ) -> usize {
-    format_diag_blocker(
-        diag,
-        in_recovery,
-        max_worker_processes,
-        buf,
-        buf_len,
-        capacity_blocker_message,
-    )
+    format_diag_blocker(diag, in_recovery, max_worker_processes, buf, buf_len, capacity_blocker_message)
 }
 pub fn sift_rs_maint_worker_blocker_fmt(
     diag: &CMaintDiag,
@@ -537,12 +470,5 @@ pub fn sift_rs_maint_worker_blocker_fmt(
     buf: *mut c_char,
     buf_len: usize,
 ) -> usize {
-    format_diag_blocker(
-        diag,
-        in_recovery,
-        max_worker_processes,
-        buf,
-        buf_len,
-        worker_blocker_message,
-    )
+    format_diag_blocker(diag, in_recovery, max_worker_processes, buf, buf_len, worker_blocker_message)
 }

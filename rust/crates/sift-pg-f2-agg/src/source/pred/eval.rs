@@ -2,8 +2,8 @@ use super::*;
 use crate::common::pg_f8_cmp;
 use crate::map::month_day::pred_is_bound as col_pred_is_bound;
 use crate::source::predicate_sets::{
-    CSiftArrQuery, SIFT_LIKE_NO, SIFT_LIKE_YES, iin_set_new_in, sift_f2_arr_match,
-    sift_f2_iin_set_free, sift_f2_iin_set_new, sift_f2_iin_test, sift_f2_iprefix_test,
+    CSiftArrQuery, SIFT_LIKE_NO, SIFT_LIKE_YES, iin_set_new_in, sift_f2_arr_match, sift_f2_iin_set_free,
+    sift_f2_iin_set_new, sift_f2_iin_test, sift_f2_iprefix_test,
 };
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
@@ -46,25 +46,13 @@ fn json_type(d: &SiftColDef, isnull: bool, tag: u8) -> u8 {
         0
     }
 }
-unsafe fn str_verdict_in(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
-    s: *const c_char,
-    len: u32,
-) -> u32 {
+unsafe fn str_verdict_in(ps: *mut CSiftPredSet, p: *const SiftColPred, s: *const c_char, len: u32) -> u32 {
     unsafe {
         let pr = &*p;
         match pr.op {
             SIFT_COL_CMP_IPREFIX | SIFT_COL_CMP_IEQ => {
                 let (v0, v1) = (&*pr.vals, &*pr.vals.add(1));
-                sift_f2_iprefix_test(
-                    s,
-                    len,
-                    v0.v.s.cast::<u8>(),
-                    v0.len,
-                    pr.op == SIFT_COL_CMP_IEQ,
-                    v1.v.i != 0,
-                )
+                sift_f2_iprefix_test(s, len, v0.v.s.cast::<u8>(), v0.len, pr.op == SIFT_COL_CMP_IEQ, v1.v.i != 0)
             }
             SIFT_COL_CMP_IIN => {
                 if !ps.is_null() {
@@ -102,9 +90,7 @@ pub unsafe fn sift_f2_str_verdict(p: *const SiftColPred, s: *const c_char, len: 
 }
 #[inline]
 fn col_def_shape(d: &SiftColDef) -> i32 {
-    i32::from(sift_pg_table::col::api::col_shape_of(
-        d.lane, d.col_type, d.flags, d.lanes,
-    ))
+    i32::from(sift_pg_table::col::api::col_shape_of(d.lane, d.col_type, d.flags, d.lanes))
 }
 #[inline]
 unsafe fn col_def_net_lane(d: *const SiftColDef) -> bool {
@@ -134,23 +120,15 @@ fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
                 return false;
             }
             return p.collid == 0
-                || sift_f2e_pg_collation_deterministic(
-                    p.collid,
-                    SiftErrBuf::uninit_header().as_mut_ptr(),
-                );
+                || sift_f2e_pg_collation_deterministic(p.collid, SiftErrBuf::uninit_header().as_mut_ptr());
         }
         if p.op == SIFT_COL_CMP_IIN {
             if d.store != SIFT_COLS_STR || d.lanes > 1 || d.lane != 0 {
                 return false;
             }
             if p.collid != 0 {
-                let ok = sift_f2e_pg_collation_deterministic(
-                    p.collid,
-                    SiftErrBuf::uninit_header().as_mut_ptr(),
-                ) && sift_f2e_pg_collation_ascii_lower(
-                    p.collid,
-                    SiftErrBuf::uninit_header().as_mut_ptr(),
-                );
+                let ok = sift_f2e_pg_collation_deterministic(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
+                    && sift_f2e_pg_collation_ascii_lower(p.collid, SiftErrBuf::uninit_header().as_mut_ptr());
                 if !ok {
                     return false;
                 }
@@ -177,12 +155,7 @@ fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
 }
 fn icontains_undecided(p: &SiftColPred) -> bool {
     unsafe {
-        if p.collid == 0
-            || !sift_f2e_pg_collation_deterministic(
-                p.collid,
-                SiftErrBuf::uninit_header().as_mut_ptr(),
-            )
-        {
+        if p.collid == 0 || !sift_f2e_pg_collation_deterministic(p.collid, SiftErrBuf::uninit_header().as_mut_ptr()) {
             return true;
         }
         if sift_f2e_pg_ctype_is_c(p.collid, SiftErrBuf::uninit_header().as_mut_ptr()) {
@@ -233,8 +206,7 @@ pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> 
 const fn numeric_nan_verdict(op: u32) -> u32 {
     match op {
         SIFT_COL_CMP_GT | SIFT_COL_CMP_GE | SIFT_COL_CMP_NOTNULL => V_YES,
-        SIFT_COL_CMP_EQ | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_IN
-        | SIFT_COL_CMP_ISNULL => V_NO,
+        SIFT_COL_CMP_EQ | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_IN | SIFT_COL_CMP_ISNULL => V_NO,
         _ => V_MAYBE,
     }
 }
@@ -254,11 +226,7 @@ unsafe fn lane_row(p: *const SiftColPred, cv: &CColView, r: usize) -> u32 {
         }
         let rv = *cv.i.add(r);
         if pr.op == SIFT_COL_CMP_IN {
-            return if sift_f2_in_i64(ptr::null_mut(), p, rv) {
-                V_YES
-            } else {
-                V_NO
-            };
+            return if sift_f2_in_i64(ptr::null_mut(), p, rv) { V_YES } else { V_NO };
         }
         let c = (*pr.vals).v.i;
         let ord = match rv.cmp(&c) {
@@ -274,8 +242,7 @@ unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
         let t = (*p.vals).v.s.cast::<CSiftColWTest>();
         let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
         let mut npred: [c_int; 2] = [0; 2];
-        let nalt =
-            (crate::host().sift_colw_alts)(t.cast(), alt.as_mut_ptr().cast(), npred.as_mut_ptr());
+        let nalt = (crate::host().sift_colw_alts)(t.cast(), alt.as_mut_ptr().cast(), npred.as_mut_ptr());
         for a in 0..nalt.max(0) as usize {
             let np = npred[a].max(0) as usize;
             if sift_pg_base::guard::opt_slice(alt[a], np).iter().all(|pk| {
@@ -285,11 +252,7 @@ unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
                 return V_MAYBE;
             }
         }
-        if nalt > 0 || (*t).verdict == SIFT_COLW_NONE as u32 {
-            V_NO
-        } else {
-            V_MAYBE
-        }
+        if nalt > 0 || (*t).verdict == SIFT_COLW_NONE as u32 { V_NO } else { V_MAYBE }
     }
 }
 unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r: usize) -> u32 {
@@ -310,11 +273,7 @@ unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r
         };
         let op = (*p).op;
         if op == SIFT_COL_CMP_IN || op == SIFT_COL_CMP_NOTIN {
-            return if sift_f2_str_pred_in(ps, p, s, len) {
-                V_YES
-            } else {
-                V_NO
-            };
+            return if sift_f2_str_pred_in(ps, p, s, len) { V_YES } else { V_NO };
         }
         str_verdict_in(ps, p, s, len)
     }
@@ -336,22 +295,14 @@ pub unsafe fn sift_f2_pred_row(
             return if *cvr.keyp.add(idx) { V_YES } else { V_NO };
         }
         let isnull = *cvr.isnull.add(idx);
-        let tag = if cvr.tag.is_null() {
-            0
-        } else {
-            *cvr.tag.add(idx)
-        };
+        let tag = if cvr.tag.is_null() { 0 } else { *cvr.tag.add(idx) };
         if pr.op == SIFT_COL_CMP_JSON_TYPE {
             let jtype = json_type(dr, isnull, tag);
             if jtype == SIFT_COLTAG_UNSURE {
                 return V_MAYBE;
             }
             let mask = (*pr.vals).v.i;
-            return if ((mask >> jtype) & 1) != 0 {
-                V_YES
-            } else {
-                V_NO
-            };
+            return if ((mask >> jtype) & 1) != 0 { V_YES } else { V_NO };
         }
         if isnull && tag == SIFT_COLTAG_UNSURE && dr.col_type == SIFT_COLT_NUMERIC {
             return numeric_nan_verdict(pr.op);
@@ -383,11 +334,7 @@ pub unsafe fn sift_f2_pred_row(
             } else {
                 sift_f2_in_f8(ps, p, *cvr.f.add(idx))
             };
-            return if hit == (pr.op == SIFT_COL_CMP_IN) {
-                V_YES
-            } else {
-                V_NO
-            };
+            return if hit == (pr.op == SIFT_COL_CMP_IN) { V_YES } else { V_NO };
         }
         let ord = if cvr.kind == SIFT_CELL_INT {
             let (rv, cv0) = (*cvr.i.add(idx), (*pr.vals).v.i);
@@ -414,11 +361,7 @@ pub unsafe fn sift_f2_pred_int_refuse(
             return false;
         }
         let (pr, cvr) = (&*p, &*cv);
-        if cvr.kind != SIFT_CELL_INT
-            || !cvr.tag.is_null()
-            || pr.op < SIFT_COL_CMP_EQ
-            || pr.op > SIFT_COL_CMP_GE
-        {
+        if cvr.kind != SIFT_CELL_INT || !cvr.tag.is_null() || pr.op < SIFT_COL_CMP_EQ || pr.op > SIFT_COL_CMP_GE {
             return false;
         }
         if sift_f2_undecided(d, p) {
@@ -480,11 +423,7 @@ pub unsafe fn sift_f2_pred_refuse(
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_net_lane_preds(
-    defs: *const SiftColDef,
-    preds: *mut SiftColPred,
-    n: c_int,
-) -> c_int {
+pub unsafe extern "C" fn sift_f2_net_lane_preds(defs: *const SiftColDef, preds: *mut SiftColPred, n: c_int) -> c_int {
     unsafe {
         if defs.is_null() || preds.is_null() || n <= 0 {
             return n;
@@ -502,12 +441,7 @@ pub unsafe extern "C" fn sift_f2_net_lane_preds(
             let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
             let mut npred: [c_int; 2] = [0; 2];
             let wt = (*pi.vals).v.s.cast::<CSiftColWTest>();
-            if (crate::host().sift_colw_alts)(
-                wt.cast(),
-                alt.as_mut_ptr().cast(),
-                npred.as_mut_ptr(),
-            ) != 1
-            {
+            if (crate::host().sift_colw_alts)(wt.cast(), alt.as_mut_ptr().cast(), npred.as_mut_ptr()) != 1 {
                 continue;
             }
             let add = npred[0].max(0) as usize;

@@ -53,11 +53,7 @@ pub(super) unsafe fn cells_dist_grouped(
         let tiers = group_dist_tiers(g_ref);
         for (i, &agg) in aggs.iter().enumerate() {
             let agg_u = agg as usize;
-            let f = if tiers {
-                dfused[dslot[agg_u] as usize]
-            } else {
-                -1
-            };
+            let f = if tiers { dfused[dslot[agg_u] as usize] } else { -1 };
             if f >= 0 {
                 let arms = dist_cell_arms(g_ref, f, aggs, i);
                 if arms != 0 {
@@ -65,9 +61,7 @@ pub(super) unsafe fn cells_dist_grouped(
                 }
             } else {
                 dist_nan(g, set, agg, argvecs[agg_u], ptr::null(), 0, chunk)?;
-                crate::guard::call_host(|__eb| {
-                    sift_r3_cells_dist_group_rows(g, set, agg, argvec, chunk, __eb)
-                })?;
+                crate::guard::call_host(|__eb| sift_r3_cells_dist_group_rows(g, set, agg, argvec, chunk, __eb))?;
             }
         }
     }
@@ -95,17 +89,10 @@ pub(super) unsafe fn cells_dist_plain(
         let fmasks = g_ref.fmasks;
         for (i, &agg) in aggs.iter().enumerate() {
             let agg_u = agg as usize;
-            let f = if tiers {
-                dfused[dslot[agg_u] as usize]
-            } else {
-                -1
-            };
+            let f = if tiers { dfused[dslot[agg_u] as usize] } else { -1 };
             let mut taken = bs.n_active;
-            let take = if filters {
-                group_filter_take_c(g, &spec_aggs[agg_u], bs, &mut taken)
-            } else {
-                bs.mask.as_ptr()
-            };
+            let take =
+                if filters { group_filter_take_c(g, &spec_aggs[agg_u], bs, &mut taken) } else { bs.mask.as_ptr() };
             if taken != 0 {
                 dist_nan(g, set, agg, argvecs[agg_u], take, bs.n_raw, 0)?;
             }
@@ -118,20 +105,10 @@ pub(super) unsafe fn cells_dist_plain(
                     } else {
                         ptr::null()
                     };
-                    sift_r3_cells_dist_fused_plain_arms(
-                        g,
-                        set,
-                        f,
-                        argvecs[agg_u],
-                        arms,
-                        bs,
-                        frows,
-                    )?;
+                    sift_r3_cells_dist_fused_plain_arms(g, set, f, argvecs[agg_u], arms, bs, frows)?;
                 }
             } else if taken != 0 {
-                crate::guard::call_host(|eb| {
-                    sift_r3_cells_dist_plain(g, set, agg, bs.n_raw, take, argvec, eb)
-                })?;
+                crate::guard::call_host(|eb| sift_r3_cells_dist_plain(g, set, agg, bs.n_raw, take, argvec, eb))?;
             }
         }
     }

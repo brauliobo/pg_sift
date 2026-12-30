@@ -17,15 +17,18 @@ pub struct SiftTermInfo {
     pub slot: i32,
 }
 sift_pg_base::from_zeros!(SiftTermInfo);
-pub use sift_pg_base::abi::shared_types::SiftSegEntry;
-pub use sift_bm25::bitmap_abi_types::{PACKED_TYPE, SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUPED, SIFT_LIST, SIFT_LIST_OB_MAX, SIFT_LIST_SLICE, SIFT_MAX_W, SIFT_OR_HEAP_MIN, SiftBm25, SiftEncOpts};
 use core::ffi::{c_char, c_int};
 use core::ptr;
+pub use sift_bm25::bitmap_abi_types::{
+    PACKED_TYPE, SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUPED, SIFT_LIST,
+    SIFT_LIST_OB_MAX, SIFT_LIST_SLICE, SIFT_MAX_W, SIFT_OR_HEAP_MIN, SiftBm25, SiftEncOpts,
+};
 use sift_codec::kernels::bits_of;
-pub use sift_pg_base::abi::consts::SIFT_LIST_BLOCK;
-use sift_pg_core::bm25::simd::{SiftGrp, SiftKernels};
 pub use sift_pg_base::abi::consts::SIFT_GROUP_SHIFT;
+pub use sift_pg_base::abi::consts::SIFT_LIST_BLOCK;
+pub use sift_pg_base::abi::shared_types::SiftSegEntry;
 pub use sift_pg_core::bm25::simd::SIFT_GROUP_PAGES;
+use sift_pg_core::bm25::simd::{SiftGrp, SiftKernels};
 pub const SIFT_GRP_BYTES: usize = (SIFT_GROUP_PAGES as usize) * (SIFT_MAX_W as usize);
 pub const PACKED_W: [u8; 11] = [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64];
 /// C-ABI mirror of `ef_blk` in `src/bm25/query/query.h`.
@@ -129,9 +132,8 @@ impl core::fmt::Debug for SiftCur {
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_k: core::sync::atomic::AtomicPtr<SiftKernels> = core::sync::atomic::AtomicPtr::new(
-    (&raw const sift_pg_core::bm25::simd::sift_kern_scalar).cast_mut(),
-);
+pub static sift_k: core::sync::atomic::AtomicPtr<SiftKernels> =
+    core::sync::atomic::AtomicPtr::new((&raw const sift_pg_core::bm25::simd::sift_kern_scalar).cast_mut());
 #[inline]
 pub(crate) fn active_kernels() -> &'static SiftKernels {
     unsafe { &*sift_k.load(core::sync::atomic::Ordering::Relaxed) }
@@ -161,11 +163,7 @@ pub(crate) const fn sift_tid(blk: u32, off: u32) -> u64 {
 #[inline]
 pub(crate) const fn packed_w_of(ctype: u32) -> u32 {
     let idx = (ctype & 0x1f) as usize;
-    if idx < PACKED_W.len() {
-        PACKED_W[idx] as u32
-    } else {
-        0
-    }
+    if idx < PACKED_W.len() { PACKED_W[idx] as u32 } else { 0 }
 }
 #[inline]
 pub(crate) const fn packed_bytes(n: u32, ob: u32) -> usize {
@@ -173,11 +171,7 @@ pub(crate) const fn packed_bytes(n: u32, ob: u32) -> usize {
 }
 #[inline]
 pub(crate) const fn ef_l(u: u64, cnt: u32) -> u32 {
-    if u > cnt as u64 {
-        bits_of(u / cnt as u64) - 1
-    } else {
-        0
-    }
+    if u > cnt as u64 { bits_of(u / cnt as u64) - 1 } else { 0 }
 }
 #[inline]
 pub(crate) const fn ef_lows(cnt: u32, l: u32) -> usize {
@@ -190,11 +184,7 @@ pub(crate) const fn ef_highs(u: u64, cnt: u32, l: u32) -> usize {
 #[inline]
 pub(crate) const fn blk_cnt(n: u32, i: u32) -> u32 {
     let rem = n - i;
-    if rem < SIFT_LIST_BLOCK as u32 {
-        rem
-    } else {
-        SIFT_LIST_BLOCK as u32
-    }
+    if rem < SIFT_LIST_BLOCK as u32 { rem } else { SIFT_LIST_BLOCK as u32 }
 }
 #[inline]
 pub(crate) const fn group_width_ok(w: u32) -> bool {
@@ -252,9 +242,7 @@ pub(crate) unsafe fn get_varint_n(mut p: *const u8, end: *const u8) -> Option<(u
     }
 }
 #[inline]
-pub(crate) unsafe fn get_varint_padded(
-    mut p: *const u8,
-) -> Result<(u64, *const u8), *const c_char> {
+pub(crate) unsafe fn get_varint_padded(mut p: *const u8) -> Result<(u64, *const u8), *const c_char> {
     unsafe {
         let mut x = 0u64;
         for s in (0..56u32).step_by(7) {

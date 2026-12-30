@@ -9,9 +9,7 @@ use crate::scope::store::pg::part_manifest::{
     sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_w4_granule_open_part,
     sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read, sift_pg_w5a_rowbuf_new,
 };
-use crate::scope::store::pg::phase_stats::{
-    sift_pg_f2_delta_attnum, sift_pg_rowbuf_is_group, sift_pg_store_is_table,
-};
+use crate::scope::store::pg::phase_stats::{sift_pg_f2_delta_attnum, sift_pg_rowbuf_is_group, sift_pg_store_is_table};
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::{CColPred, CColView, CTidHashHdr};
@@ -41,28 +39,16 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
         sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb_ptr)?;
         let rb = &mut *rb_ptr.cast::<RowBufWritable>();
         let store = &*p.store.cast::<CF2Store>();
-        let ncols = if sift_pg_store_is_table(p.store) {
-            store.natts
-        } else {
-            rb.ncols
-        };
+        let ncols = if sift_pg_store_is_table(p.store) { store.natts } else { rb.ncols };
         let views = crate::scope::store::pg::pg_alloc_raw::<CColView>(ncols.max(1) as usize, true)?;
         let tid = crate::scope::store::pg::pg_alloc_raw::<u64>(SIFT_GRANULE_ROWS, false)?;
         rb.n = i32::from((*gd).nrows);
         rb.tid = tid;
         sift_pg_base::guard::call_host(|err| {
-            crate::scope::store::pg::storage::sift_f2s_pg_granule_tids(
-                (&raw const v).cast(),
-                tid.cast(),
-                err,
-            )
+            crate::scope::store::pg::storage::sift_f2s_pg_granule_tids((&raw const v).cast(), tid.cast(), err)
         })?;
         let cols = (*store.schema).cols;
-        let point_rows = if n < MAX_POINT_ROWS {
-            rows
-        } else {
-            ptr::null()
-        };
+        let point_rows = if n < MAX_POINT_ROWS { rows } else { ptr::null() };
         let rb_n = rb.n;
         let rb_ncols = rb.ncols;
         crate::scope::store::pg::pg_try_copy(|| {
@@ -127,11 +113,8 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             xpay_s[c] = vw.xpay.cast_mut();
             xplen_s[c] = vw.xplen.cast_mut();
             if sift_pg_rowbuf_is_group(rb_ptr.cast(), c as i32) {
-                let es = crate::f2::scope::store::common::host_palloc(
-                    ((rb.n + 1) as usize) * size_of::<u32>(),
-                    true,
-                )?
-                .cast::<u32>();
+                let es = crate::f2::scope::store::common::host_palloc(((rb.n + 1) as usize) * size_of::<u32>(), true)?
+                    .cast::<u32>();
                 estart_s[c] = es;
                 nelem_s[c] = crate::scope::store::cfg::hooks::sift_rs_f2b_build_group_estart(
                     opt_slice(vw.i, (rb.n as u32) as usize),
@@ -169,14 +152,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
             let mut hits = ptr::null_mut();
             let mut nh = 0i32;
             crate::scope::store::pg::pg_try_copy(|| {
-                nh = crate::host::sift_tid_hash_find(
-                    rel,
-                    part,
-                    nrows,
-                    tid,
-                    (&raw mut hdr).cast(),
-                    &raw mut hits,
-                );
+                nh = crate::host::sift_tid_hash_find(rel, part, nrows, tid, (&raw mut hdr).cast(), &raw mut hits);
             })?;
             let hits_s = sift_pg_base::guard::opt_slice(hits, nh.max(0) as usize);
             for h in 0..nh.max(0) as usize {
@@ -301,8 +277,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
             if ok {
                 let res = crate::scope::store::pg::pg_try_copy(|| {
                     *row_count_out = rc;
-                    let ppart =
-                        &*(pp.cast::<crate::scope::store::sibling_preagg_rt::CPreaggPart>());
+                    let ppart = &*(pp.cast::<crate::scope::store::sibling_preagg_rt::CPreaggPart>());
                     crate::scope::store::sibling_preagg_rt::sift_f2s_preagg_measures_to_leaves(
                         &ppart.cube[cube as usize],
                         grp.cast(),
@@ -367,8 +342,7 @@ pub(crate) unsafe fn sift_pg_granule_open_cols(
         }
     }
     let mut gd = CSiftGranuleDesc::default();
-    let st =
-        unsafe { sift_pg_granule_read_open(rel, part, g, want.as_ptr(), &mut gd, v_buf.cast()) };
+    let st = unsafe { sift_pg_granule_read_open(rel, part, g, want.as_ptr(), &mut gd, v_buf.cast()) };
     if st.is_ok() {
         unsafe { *nrows_out = i32::from(gd.nrows) };
     }
@@ -426,16 +400,8 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
     rb: *mut CRowBuf,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut refs = vec![
-            L0HeapRef {
-                ctid_hi: 0,
-                ctid_lo: 0,
-                ctid_pos: 0,
-                _pad: 0,
-                xmin: 0,
-            };
-            (count as usize).max(1)
-        ];
+        let mut refs =
+            vec![L0HeapRef { ctid_hi: 0, ctid_lo: 0, ctid_pos: 0, _pad: 0, xmin: 0 }; (count as usize).max(1)];
         for (q, &tid) in (want_tids).iter().enumerate() {
             let blk = (tid >> 16) as u32;
             refs[q].ctid_hi = (blk >> 16) as u16;
@@ -444,15 +410,7 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
         }
         let refs_ptr = refs.as_mut_ptr();
         let st = crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_href_rows(
-                rel,
-                snap,
-                ptr::null_mut(),
-                refs_ptr.cast(),
-                count,
-                rb.cast(),
-                ptr::null_mut(),
-            );
+            crate::host::sift_href_rows(rel, snap, ptr::null_mut(), refs_ptr.cast(), count, rb.cast(), ptr::null_mut());
         });
         drop(refs);
         st

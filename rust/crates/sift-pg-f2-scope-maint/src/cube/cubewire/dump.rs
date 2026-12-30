@@ -24,16 +24,7 @@ pub(crate) unsafe fn scube_read_slice(
         arg: ptr::null_mut(),
     };
     let need = need_with_flags(distinct, dim_bins);
-    unsafe {
-        scube_read_ext_inner(
-            ptr::null(),
-            ptr::from_ref(&sec),
-            0,
-            bytes.len() as u32,
-            need,
-            a,
-        )
-    }
+    unsafe { scube_read_ext_inner(ptr::null(), ptr::from_ref(&sec), 0, bytes.len() as u32, need, a) }
 }
 pub unsafe fn sift_rs_f2a_scube_read_needs(
     s: *const crate::cube::abi::SiftScopeSectionC,
@@ -48,16 +39,10 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     unsafe { sift_rs_f2a_scube_read_ext(ptr::null(), s, off, len, need, a, ok_out) }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe extern "C" fn sift_scube_read(
-    p: *const c_char,
-    len: u32,
-    a: *mut SiftScopeCubeAccC,
-) -> bool {
+pub unsafe extern "C" fn sift_scube_read(p: *const c_char, len: u32, a: *mut SiftScopeCubeAccC) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
-                sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out)
-            })
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out))
         })
     }
 }
@@ -70,11 +55,7 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sl = if len == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize)
-        };
+        let sl = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };
         *ok_out = scube_read_slice(sl, distinct, dim_bins, a)?;
         Ok(())
     }
@@ -96,12 +77,7 @@ fn get_leaf_nn(
             &mut tmp
         };
         if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
-            get_time_compact(
-                &mut c,
-                &mut tmp.has_time,
-                &mut tmp.time_min,
-                &mut tmp.time_max,
-            );
+            get_time_compact(&mut c, &mut tmp.has_time, &mut tmp.time_min, &mut tmp.time_max);
         } else {
             tmp.has_time = c.get_u8() != 0;
             let mut b = [0u8; 16];
@@ -119,15 +95,7 @@ fn get_leaf_nn(
                 break;
             }
             let mut l = SiftScopeLeafAggC::default();
-            get_leaf(
-                &mut c,
-                &mut l,
-                &mut shape,
-                m,
-                nulls,
-                h.row_count,
-                float_bits,
-            );
+            get_leaf(&mut c, &mut l, &mut shape, m, nulls, h.row_count, float_bits);
             zflags_out_s[m as usize].write(l.zflags);
             nnull_out_s[m as usize].write(l.nnull);
             if mm_any(meas_mask) {
@@ -153,13 +121,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sec = SiftScopeSectionC {
-            p,
-            len: u64::from(len),
-            off: 0,
-            read: ptr::null(),
-            arg: ptr::null_mut(),
-        };
+        let sec = SiftScopeSectionC { p, len: u64::from(len), off: 0, read: ptr::null(), arg: ptr::null_mut() };
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
         let hdr_ok = (scube_read_header_inner(ptr::from_ref(&sec), 0, len, &mut h, &mut hlen))?;
         if !hdr_ok {
@@ -174,14 +136,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         let zflags_out = sift_pg_base::guard::opt_slice_mut(zflags_out, usize::from(h.nleaf_aggs));
         if (h.flags & SIFT_SCUBE_LZ4) == 0 {
             let ok = h.comp_len == h.raw_len
-                && get_leaf_nn(
-                    p.add(hlen as usize),
-                    h.raw_len,
-                    &h,
-                    meas_mask,
-                    nnull_out,
-                    zflags_out,
-                );
+                && get_leaf_nn(p.add(hlen as usize), h.raw_len, &h, meas_mask, nnull_out, zflags_out);
             *ok_out = ok;
             return Ok(());
         }
@@ -191,17 +146,9 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         }
         require_lz4()?;
         let mut raw = vec![0u8; h.raw_len as usize];
-        let src =
-            sift_pg_base::guard::opt_slice(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize);
+        let src = sift_pg_base::guard::opt_slice(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize);
         let ok = lz4_decompress_exact(src, &mut raw)
-            && get_leaf_nn(
-                raw.as_ptr().cast::<c_char>(),
-                h.raw_len,
-                &h,
-                meas_mask,
-                nnull_out,
-                zflags_out,
-            );
+            && get_leaf_nn(raw.as_ptr().cast::<c_char>(), h.raw_len, &h, meas_mask, nnull_out, zflags_out);
         *ok_out = ok;
         Ok(())
     }
@@ -213,10 +160,7 @@ pub unsafe fn sift_rs_f2a_scube_dump(
     unsafe {
         let ar = &*a;
         if ar.partial {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope cube: refusing to dump partially loaded cube",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope cube: refusing to dump partially loaded cube"));
         }
         sift_scube_sort(a);
         let mut buf = Vec::new();
@@ -232,21 +176,15 @@ pub unsafe fn sift_rs_f2a_scube_dump(
         if !ar.leaf.is_null() {
             let live = (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize;
             if live > 0 {
-                let lbytes = sift_pg_base::guard::opt_slice(
-                    ar.leaf.cast::<u8>(),
-                    live * size_of::<SiftScopeLeafAggC>(),
-                );
+                let lbytes =
+                    sift_pg_base::guard::opt_slice(ar.leaf.cast::<u8>(), live * size_of::<SiftScopeLeafAggC>());
                 buf.extend_from_slice(lbytes);
             }
         }
         let ndims = usize::from(ar.shape.ndims);
         let ndim = ndims + usize::from(ar.shape.nrollups);
         for i in 0..ndim {
-            let d = if i < ndims {
-                &ar.dim[i]
-            } else {
-                &ar.rollup[i - ndims]
-            };
+            let d = if i < ndims { &ar.dim[i] } else { &ar.rollup[i - ndims] };
             put_pod(&mut buf, &d.ngroups);
             put_pod(&mut buf, &d.overflow);
             let gbytes = (d.ngroups as usize) * rec_size(&ar.shape, u32::from(d.nk));
@@ -259,11 +197,7 @@ pub unsafe fn sift_rs_f2a_scube_dump(
             let ds = ar.dset[s as usize];
             let ovf = if ds.is_null() { false } else { (&*ds).overflow };
             let mut n = 0u32;
-            let ids = if ovf {
-                ptr::null()
-            } else {
-                sift_scube_dset_ids(a, s, &mut n)
-            };
+            let ids = if ovf { ptr::null() } else { sift_scube_dset_ids(a, s, &mut n) };
             let wn = if ovf {
                 u32::MAX
             } else if ids.is_null() {
@@ -318,13 +252,10 @@ pub unsafe fn sift_rs_f2a_scube_undump(
             && raw_take_pod(&mut c, &mut ar.time_max_cnt)
             && raw_take_pod(&mut c, &mut ar.has_time)
             && raw_take_pod(&mut c, &mut ar.null_leaves)
-            && !mm_any(mm_andnot(
-                ar.null_leaves,
-                mm_low_bits(u32::from(shape.nmeas)),
-            ));
+            && !mm_any(mm_andnot(ar.null_leaves, mm_low_bits(u32::from(shape.nmeas))));
         if ok {
-            let bytes = (u32::from(shape.nmeas) - mm_popcount(ar.null_leaves)) as usize
-                * size_of::<SiftScopeLeafAggC>();
+            let bytes =
+                (u32::from(shape.nmeas) - mm_popcount(ar.null_leaves)) as usize * size_of::<SiftScopeLeafAggC>();
             ar.leaf = palloc(bytes, false).cast::<SiftScopeLeafAggC>();
             if let Some(sl) = raw_take(&mut c, bytes) {
                 if bytes > 0 {
@@ -340,11 +271,7 @@ pub unsafe fn sift_rs_f2a_scube_undump(
             if !ok {
                 break;
             }
-            let d_ptr: *mut SiftScopeDimC = if i < ndims {
-                &mut ar.dim[i]
-            } else {
-                &mut ar.rollup[i - ndims]
-            };
+            let d_ptr: *mut SiftScopeDimC = if i < ndims { &mut ar.dim[i] } else { &mut ar.rollup[i - ndims] };
             let (mut ng, mut ovf) = (0u32, false);
             if !raw_take_pod(&mut c, &mut ng) || !raw_take_pod(&mut c, &mut ovf) {
                 ok = false;
@@ -387,8 +314,7 @@ pub unsafe fn sift_rs_f2a_scube_undump(
                     let take = ((n as usize) - off).min(buf.len());
                     for (k, slot) in buf[..take].iter_mut().enumerate() {
                         let base = (off + k) * 8;
-                        *slot =
-                            i64::from_ne_bytes(isl[base..base + 8].try_into().unwrap_or([0; 8]));
+                        *slot = i64::from_ne_bytes(isl[base..base + 8].try_into().unwrap_or([0; 8]));
                     }
                     sift_scube_dset_append(a, s, buf.as_ptr(), take as u32);
                     off += take;

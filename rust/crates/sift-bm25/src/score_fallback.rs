@@ -76,15 +76,7 @@ impl FbClauseState {
     /// Registers a non-phrase scoring leaf (`SQ_TERM`, `SQ_PREFIX`, `SQ_WILDCARD`, `SQ_REGEX`, `SQ_FUZZY`).
     pub fn add_node_leaf(&mut self, node_id: usize, field: u8, boost: f32) {
         self.note_field(field);
-        self.leaves.push(FbLeaf {
-            node_id: Some(node_id),
-            gate_id: None,
-            term: None,
-            field,
-            boost,
-            w: 0.0,
-            df: 0,
-        });
+        self.leaves.push(FbLeaf { node_id: Some(node_id), gate_id: None, term: None, field, boost, w: 0.0, df: 0 });
     }
 
     /// Registers deduplicated phrase terms with optional field encoding (`collect_leaves` `SQ_PHRASE`).
@@ -101,11 +93,7 @@ impl FbClauseState {
             if terms[..i].contains(&t) {
                 continue;
             }
-            let encoded = if field > 0 {
-                term_encode_field_lim(field, t, utf8, max_term_bytes)
-            } else {
-                t.to_vec()
-            };
+            let encoded = if field > 0 { term_encode_field_lim(field, t, utf8, max_term_bytes) } else { t.to_vec() };
             self.note_field(field);
             self.leaves.push(FbLeaf {
                 node_id: None,
@@ -144,13 +132,7 @@ impl FbClauseState {
 
     /// Computes corpus BM25 parameters and per-leaf IDF weights (`weigh_clause`).
     pub fn weigh(&mut self) {
-        let avg = |sum: u64, ndocs: u64| -> f32 {
-            if sum > 0 {
-                (sum as f64 / ndocs as f64) as f32
-            } else {
-                1.0_f32
-            }
-        };
+        let avg = |sum: u64, ndocs: u64| -> f32 { if sum > 0 { (sum as f64 / ndocs as f64) as f32 } else { 1.0_f32 } };
         self.bm = Bm25Params::new(self.k1, self.b, avg(self.sum_dl, self.ndocs));
         for f in 0..SIFT_MAX_FIELDS {
             if ((self.fmask >> f) & 1) != 0 {

@@ -20,14 +20,7 @@ impl VRunHead {
     pub const WIRE_SIZE: usize = VRUN_HEAD_SIZE;
 
     pub fn new(epoch: u64, base: u64, n: u32) -> Self {
-        Self {
-            magic: VRUN_MAGIC,
-            version: 1,
-            epoch,
-            base,
-            n,
-            pad: 0,
-        }
+        Self { magic: VRUN_MAGIC, version: 1, epoch, base, n, pad: 0 }
     }
 
     pub fn encode(&self, out: &mut Vec<u8>) {
@@ -41,9 +34,7 @@ impl VRunHead {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < Self::WIRE_SIZE {
-            return Err(SiftError::corrupt_other_data(
-                "scope key store VRunHead truncated",
-            ));
+            return Err(SiftError::corrupt_other_data("scope key store VRunHead truncated"));
         }
         let mut c = WireCursor::new(bytes);
         let magic = c.read_u32()?;
@@ -57,13 +48,6 @@ impl VRunHead {
                 "invalid VRunHead magic=0x{magic:08x} version={version}"
             )));
         }
-        Ok(Self {
-            magic,
-            version,
-            epoch,
-            base,
-            n,
-            pad,
-        })
+        Ok(Self { magic, version, epoch, base, n, pad })
     }
 }

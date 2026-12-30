@@ -1,14 +1,12 @@
 use crate::guard::opt_slice;
-use crate::preagg::derived::abi::{
-    SiftDerivedLedger, SiftDerivedResumeCursor, SiftDerivedSourcePart,
-};
+use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedResumeCursor, SiftDerivedSourcePart};
 use core::ffi::c_int;
 use sift_f2_derived::dir_codec::{ComputeRefreshResumeArgs, compute_refresh_resume};
 use sift_f2_derived::ledger::SIFT_DERIVED_DIAG_HAS_DIRTY;
 use sift_f2_derived::orchestrate::{
-    LedgerFacts, PublishDiff, Reclaim, SiftDerivedRun, effective_refresh_trigger,
-    eval_step_post_refresh, needs_refresh_by_state, parallel_admission, publish_needed,
-    reclaim_floor, reclaim_owed, refresh_trigger, schedule_due,
+    LedgerFacts, PublishDiff, Reclaim, SiftDerivedRun, effective_refresh_trigger, eval_step_post_refresh,
+    needs_refresh_by_state, parallel_admission, publish_needed, reclaim_floor, reclaim_owed, refresh_trigger,
+    schedule_due,
 };
 use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
 /// C-ABI mirror of `SiftDerivedPreReclaim` in `src/col/f2/derived/derived.h`.
@@ -20,11 +18,7 @@ pub struct SiftDerivedPreReclaim {
     pub quarantined_bloat: bool,
 }
 const fn reclaim(p: SiftDerivedPreReclaim) -> Reclaim {
-    Reclaim {
-        clean: p.clean,
-        bloated: p.bloated,
-        quarantined_bloat: p.quarantined_bloat,
-    }
+    Reclaim { clean: p.clean, bloated: p.bloated, quarantined_bloat: p.quarantined_bloat }
 }
 const fn facts(l: &SiftDerivedLedger) -> LedgerFacts {
     LedgerFacts {
@@ -41,11 +35,7 @@ const fn facts(l: &SiftDerivedLedger) -> LedgerFacts {
     }
 }
 const fn to_wire(c: SiftDerivedResumeCursor) -> WireResume {
-    WireResume {
-        src_gen: c.src_gen,
-        granule: c.granule,
-        flags: c.flags,
-    }
+    WireResume { src_gen: c.src_gen, granule: c.granule, flags: c.flags }
 }
 pub(crate) fn sift_derived_refresh_trigger(current: c_int, rebuild_reasons: u16) -> c_int {
     refresh_trigger(current as u32, rebuild_reasons) as i32
@@ -136,19 +126,10 @@ pub(crate) unsafe fn sift_derived_schedule_due(
     previous: *const SiftDerivedLedger,
 ) -> bool {
     let previous = facts(unsafe { &*previous });
-    let granule = LedgerFacts {
-        link_mode,
-        ..LedgerFacts::default()
-    }
-    .granule_links();
+    let granule = LedgerFacts { link_mode, ..LedgerFacts::default() }.granule_links();
     schedule_due(populate, current, creating, granule, &previous)
 }
-pub(crate) fn sift_derived_needs_by_state(
-    state: u8,
-    async_build: bool,
-    async_mode: bool,
-    check_mode: bool,
-) -> c_int {
+pub(crate) fn sift_derived_needs_by_state(state: u8, async_build: bool, async_mode: bool, check_mode: bool) -> c_int {
     needs_refresh_by_state(state, async_build, async_mode, check_mode).map_or(-1, c_int::from)
 }
 pub(crate) unsafe fn sift_derived_publish_needed(
@@ -168,17 +149,12 @@ pub(crate) unsafe fn sift_derived_publish_needed(
         records_same,
         cert_changed,
         totals_changed,
-        synced_changed: next.header.synced_base_manifest_version
-            != previous.header.synced_base_manifest_version,
+        synced_changed: next.header.synced_base_manifest_version != previous.header.synced_base_manifest_version,
         full_rebuild,
     };
     publish_needed(diff, &facts(previous))
 }
-pub(crate) unsafe fn sift_derived_reclaim_owed(
-    pre: *const SiftDerivedPreReclaim,
-    changed: bool,
-    preagg: bool,
-) -> bool {
+pub(crate) unsafe fn sift_derived_reclaim_owed(pre: *const SiftDerivedPreReclaim, changed: bool, preagg: bool) -> bool {
     reclaim_owed(reclaim(unsafe { *pre }), changed, preagg)
 }
 pub(crate) unsafe fn sift_derived_reclaim_floor(

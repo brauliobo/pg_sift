@@ -104,19 +104,9 @@ fn probe_hash_chunk<T: HashSlot>(table: &[T], hs: bool, members: &[i64], keep: &
 pub enum KeyMemberSet {
     Empty,
     Single(i64),
-    Bitset {
-        min: i64,
-        span: u64,
-        words: Box<[u64]>,
-    },
-    Hash32 {
-        table: Box<[u32]>,
-        has_sentinel: bool,
-    },
-    Hash64 {
-        slots: Box<[u64]>,
-        has_sentinel: bool,
-    },
+    Bitset { min: i64, span: u64, words: Box<[u64]> },
+    Hash32 { table: Box<[u32]>, has_sentinel: bool },
+    Hash64 { slots: Box<[u64]>, has_sentinel: bool },
     TooLarge,
 }
 
@@ -129,36 +119,17 @@ impl KeyMemberSet {
         }
         let (min, max) = (members[0], members[members.len() - 1]);
         let span = (max as u64).wrapping_sub(min as u64);
-        let (can_bitset, can_hash) = (
-            span <= PCK2_KEY_INDEX_MAX_SPAN,
-            members.len() <= PCK2_KEY_INDEX_MAX_MEMBERS,
-        );
+        let (can_bitset, can_hash) = (span <= PCK2_KEY_INDEX_MAX_SPAN, members.len() <= PCK2_KEY_INDEX_MAX_MEMBERS);
         if !can_bitset && !can_hash {
             return Self::TooLarge;
         }
         let fits_u32 = min >= 0 && max <= i64::from(u32::MAX);
-        let bitset_words = if can_bitset {
-            (span as usize) / 64 + 1
-        } else {
-            usize::MAX
-        };
+        let bitset_words = if can_bitset { (span as usize) / 64 + 1 } else { usize::MAX };
         let bitset_bytes = bitset_words.saturating_mul(size_of::<u64>());
-        let hash_cap = if can_hash {
-            (members.len() * 2).next_power_of_two().max(8)
-        } else {
-            usize::MAX
-        };
-        let slot_size = if fits_u32 {
-            size_of::<u32>()
-        } else {
-            size_of::<u64>()
-        };
+        let hash_cap = if can_hash { (members.len() * 2).next_power_of_two().max(8) } else { usize::MAX };
+        let slot_size = if fits_u32 { size_of::<u32>() } else { size_of::<u64>() };
         let hash_bytes = hash_cap.saturating_mul(slot_size);
-        if can_bitset
-            && (!can_hash
-                || bitset_bytes <= hash_bytes
-                || bitset_bytes <= PCK2_KEY_INDEX_BITSET_L1_BYTES)
-        {
+        if can_bitset && (!can_hash || bitset_bytes <= hash_bytes || bitset_bytes <= PCK2_KEY_INDEX_BITSET_L1_BYTES) {
             let mut words = vec![0u64; bitset_words].into_boxed_slice();
             for &m in members {
                 let off = (m as u64).wrapping_sub(min as u64) as usize;
@@ -168,16 +139,10 @@ impl KeyMemberSet {
         }
         if fits_u32 {
             let (table, has_sentinel) = build_hash_table::<u32>(members, hash_cap);
-            return Self::Hash32 {
-                table,
-                has_sentinel,
-            };
+            return Self::Hash32 { table, has_sentinel };
         }
         let (slots, has_sentinel) = build_hash_table::<u64>(members, hash_cap);
-        Self::Hash64 {
-            slots,
-            has_sentinel,
-        }
+        Self::Hash64 { slots, has_sentinel }
     }
 
     #[inline]
@@ -213,16 +178,10 @@ impl KeyMemberSet {
                     }
                 }
                 Self::Bitset { min, span, words } => probe_bitset_chunk(*min, *span, words, mc, kc),
-                Self::Hash32 {
-                    table,
-                    has_sentinel,
-                } => {
+                Self::Hash32 { table, has_sentinel } => {
                     probe_hash_chunk(table, *has_sentinel, mc, kc);
                 }
-                Self::Hash64 {
-                    slots,
-                    has_sentinel,
-                } => {
+                Self::Hash64 { slots, has_sentinel } => {
                     probe_hash_chunk(slots, *has_sentinel, mc, kc);
                 }
                 Self::Empty | Self::TooLarge => {}

@@ -3,13 +3,12 @@
 //! when the outer query groups by the join key(s) and aggregates only the right side.
 
 use super::{
-    BR_CATALOG, BR_MAKE_EXPR, BR_NODE_META, FN_AVG_FLOAT4, FN_AVG_FLOAT8, FN_COUNT_ANY,
-    FN_COUNT_STAR, FN_INT8_NUMERIC, FN_MAX_FLOAT8, FN_MIN_INT8, FN_SUM_INT2, FN_SUM_INT4,
-    FN_SUM_INT8, FN_SUM_NUMERIC, NT_CONST, NT_REF, NT_VAR, PlanHost, PlanHostOps, QF_HAS_AGGS,
-    QF_HAS_CTES, QF_HAS_DISTINCT, QF_HAS_GROUP, QF_HAS_GSETS, QF_HAS_HAVING, QF_HAS_LIMIT,
-    QF_HAS_MOD_CTE, QF_HAS_OFFSET, QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SORT, QF_HAS_SRFS,
-    QF_HAS_SUBLINKS, QF_HAS_WINDOW, QF_ONE_FROM_JOIN, QF_SELECT, RTE_F_HAS_SEC, RTE_F_LATERAL,
-    RTE_F_SEC_BARRIER, RTE_F_SELF_REF, RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY, RTE_K_VALUES,
+    BR_CATALOG, BR_MAKE_EXPR, BR_NODE_META, FN_AVG_FLOAT4, FN_AVG_FLOAT8, FN_COUNT_ANY, FN_COUNT_STAR, FN_INT8_NUMERIC,
+    FN_MAX_FLOAT8, FN_MIN_INT8, FN_SUM_INT2, FN_SUM_INT4, FN_SUM_INT8, FN_SUM_NUMERIC, NT_CONST, NT_REF, NT_VAR,
+    PlanHost, PlanHostOps, QF_HAS_AGGS, QF_HAS_CTES, QF_HAS_DISTINCT, QF_HAS_GROUP, QF_HAS_GSETS, QF_HAS_HAVING,
+    QF_HAS_LIMIT, QF_HAS_MOD_CTE, QF_HAS_OFFSET, QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SORT, QF_HAS_SRFS,
+    QF_HAS_SUBLINKS, QF_HAS_WINDOW, QF_ONE_FROM_JOIN, QF_SELECT, RTE_F_HAS_SEC, RTE_F_LATERAL, RTE_F_SEC_BARRIER,
+    RTE_F_SELF_REF, RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY, RTE_K_VALUES,
 };
 use sift_abi::pg::{FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
 
@@ -58,26 +57,10 @@ pub fn classify_left_agg(a: LeftAggMeta<'_>) -> Option<(LeftPartKind, bool, bool
     }
     let number = matches!(a.arg_type, INT2OID | INT4OID | INT8OID | NUMERICOID);
     if a.fnoid == FN_COUNT_STAR {
-        return Some((
-            if a.has_filter {
-                LeftPartKind::Add
-            } else {
-                LeftPartKind::Rows
-            },
-            false,
-            false,
-        ));
+        return Some((if a.has_filter { LeftPartKind::Add } else { LeftPartKind::Rows }, false, false));
     }
     if a.fnoid == FN_COUNT_ANY {
-        return Some((
-            if a.has_distinct {
-                LeftPartKind::Distinct
-            } else {
-                LeftPartKind::Add
-            },
-            false,
-            false,
-        ));
+        return Some((if a.has_distinct { LeftPartKind::Distinct } else { LeftPartKind::Add }, false, false));
     }
     if a.name == "min" || a.name == "max" {
         return Some((LeftPartKind::One, false, false));
@@ -174,36 +157,14 @@ fn mk_r_col<H: PlanHost>(
     )?[0])
 }
 
-fn mk_lp_agg<H: PlanHost>(
-    host: &H,
-    fnoid: u32,
-    rettype: u32,
-    arg: u64,
-    filter: u64,
-) -> Result<u64, H::Error> {
-    Ok(host.ext(
-        LP_APPLY_REWRITE,
-        arg,
-        filter,
-        2,
-        &[u64::from(fnoid), u64::from(rettype)],
-        &[],
-        &mut [],
-    )?[0])
+fn mk_lp_agg<H: PlanHost>(host: &H, fnoid: u32, rettype: u32, arg: u64, filter: u64) -> Result<u64, H::Error> {
+    Ok(host.ext(LP_APPLY_REWRITE, arg, filter, 2, &[u64::from(fnoid), u64::from(rettype)], &[], &mut [])?[0])
 }
 
 fn mk_lp_sum<H: PlanHost>(host: &H, col: u64) -> Result<u64, H::Error> {
     if host.br0(BR_NODE_META, col, 0, 0)?[0] as u32 == INT8OID {
         let s = mk_lp_agg(host, FN_SUM_INT8, NUMERICOID, col, 0)?;
-        Ok(host.br(
-            BR_MAKE_EXPR,
-            0,
-            4,
-            0,
-            &[u64::from(FN_INT8_NUMERIC), u64::from(INT8OID), s],
-            &[],
-            &mut [],
-        )?[0])
+        Ok(host.br(BR_MAKE_EXPR, 0, 4, 0, &[u64::from(FN_INT8_NUMERIC), u64::from(INT8OID), s], &[], &mut [])?[0])
     } else {
         mk_lp_agg(host, FN_SUM_NUMERIC, NUMERICOID, col, 0)
     }
@@ -237,27 +198,13 @@ fn add_part_col<H: PlanHost>(
         }
     };
     let meta = host.br0(BR_NODE_META, part_agg, 0, 0)?;
-    mk_r_col(
-        host,
-        rti,
-        jrti,
-        (base_at + idx + 1) as i32,
-        meta[0] as u32,
-        -1,
-        meta[2] as u32,
-    )
+    mk_r_col(host, rti, jrti, (base_at + idx + 1) as i32, meta[0] as u32, -1, meta[2] as u32)
 }
 
-fn check_values_unique<H: PlanHost>(
-    host: &H,
-    l_ptr: u64,
-    lv_ptr: u64,
-    tie_ptr: u64,
-) -> Result<bool, H::Error> {
+fn check_values_unique<H: PlanHost>(host: &H, l_ptr: u64, lv_ptr: u64, tie_ptr: u64) -> Result<bool, H::Error> {
     let s = host.rte_head(l_ptr)?.payload;
     let sh = host.query_head(s)?;
-    let bad =
-        QF_HAS_AGGS | QF_HAS_GROUP | QF_HAS_HAVING | QF_HAS_DISTINCT | QF_HAS_LIMIT | QF_HAS_OFFSET;
+    let bad = QF_HAS_AGGS | QF_HAS_GROUP | QF_HAS_HAVING | QF_HAS_DISTINCT | QF_HAS_LIMIT | QF_HAS_OFFSET;
     if sh.jointree == 0 || (sh.flags & bad) != 0 || host.len_of(sh.rtable)? != 1 {
         return Ok(false);
     }
@@ -295,12 +242,7 @@ fn check_values_unique<H: PlanHost>(
     let mut seen: Vec<u64> = Vec::with_capacity(nrows);
     for r in 0..nrows {
         let row = host.nth_ptr(vals, r)?;
-        let cell = host.br0(
-            BR_NODE_META,
-            host.nth_ptr(row, (vh.attno - 1) as usize)?,
-            15,
-            0,
-        )?[0];
+        let cell = host.br0(BR_NODE_META, host.nth_ptr(row, (vh.attno - 1) as usize)?, 15, 0)?[0];
         if cell == 0 || host.node_tag(cell)? != NT_CONST {
             return Ok(false);
         }
@@ -312,17 +254,7 @@ fn check_values_unique<H: PlanHost>(
             return Ok(false);
         }
         for &prev in &seen {
-            if host.ext(
-                LP_UNIQUE_LEFT,
-                tie_ptr,
-                eqfn,
-                1,
-                &[prev, cell],
-                &[],
-                &mut [],
-            )?[0]
-                != 0
-            {
+            if host.ext(LP_UNIQUE_LEFT, tie_ptr, eqfn, 1, &[prev, cell], &[], &mut [])?[0] != 0 {
                 return Ok(false);
             }
         }
@@ -334,12 +266,7 @@ fn check_values_unique<H: PlanHost>(
 /// Top-level safe-Rust entry point for `sift_agg_left_join_partials`.
 pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     let qh = host.query_head(q)?;
-    let bad_q = QF_HAS_GSETS
-        | QF_HAS_WINDOW
-        | QF_HAS_SRFS
-        | QF_HAS_SUBLINKS
-        | QF_HAS_SETOPS
-        | QF_HAS_ROWMARKS;
+    let bad_q = QF_HAS_GSETS | QF_HAS_WINDOW | QF_HAS_SRFS | QF_HAS_SUBLINKS | QF_HAS_SETOPS | QF_HAS_ROWMARKS;
     if (qh.flags & QF_SELECT) == 0
         || (qh.flags & QF_HAS_AGGS) == 0
         || (qh.flags & QF_HAS_GROUP) == 0
@@ -371,10 +298,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
     let join_ptr = host.nth_ptr(fromlist, 0)?;
     let jh = host.join_head(join_ptr)?;
     let jrti = host.join_index(join_ptr)?;
-    if jh.kind != 1
-        || host.node_tag(jh.rarg)? != NT_REF
-        || host.ext2(LP_JOIN_MERGED, q, u64::from(jrti))? != 0
-    {
+    if jh.kind != 1 || host.node_tag(jh.rarg)? != NT_REF || host.ext2(LP_JOIN_MERGED, q, u64::from(jrti))? != 0 {
         return Ok(false);
     }
     let rti = host.ref_rtindex(jh.rarg)?;
@@ -479,10 +403,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
             continue;
         }
         let only_rti = has_rti && cnt == 1 + usize::from(has_jrti);
-        if !only_rti
-            || host.ext_u64(LP_HAS_VAR_SPEC, ge, u64::from(jrti), 1)? != 0
-            || deep_may_raise(host, q, ge)?
-        {
+        if !only_rti || host.ext_u64(LP_HAS_VAR_SPEC, ge, u64::from(jrti), 1)? != 0 || deep_may_raise(host, q, ge)? {
             return Ok(false);
         }
         r_groups.push(ge);
@@ -490,15 +411,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
     }
 
     // aggs_walker over jointree->quals, ungroup(targetList), ungroup(havingQual)
-    let scan = host.ext(
-        LP_SCAN_AGGS,
-        q,
-        u64::from(rti),
-        jrti as i32,
-        &r_groups,
-        &[],
-        &mut [],
-    )?;
+    let scan = host.ext(LP_SCAN_AGGS, q, u64::from(rti), jrti as i32, &r_groups, &[], &mut [])?;
     if scan[0] == 0 {
         return Ok(false);
     }
@@ -597,11 +510,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
         }
         let a0 = host.nth_ptr(opf[0], 0)?;
         let a1 = host.nth_ptr(opf[0], 1)?;
-        let lv = if host.var_head(a0)?.varno == rti {
-            a1
-        } else {
-            a0
-        };
+        let lv = if host.var_head(a0)?.varno == rti { a1 } else { a0 };
         let lvh = host.var_head(lv)?;
         let Some((l_ptr, l_rte)) = host.fetch_rte(qh.rtable, lvh.varno)? else {
             return Ok(false);
@@ -613,16 +522,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
             for &lc in &left_conds {
                 lc_list = host.push_ptr(lc_list, lc)?;
             }
-            host.ext(
-                LP_UNIQUE_LEFT,
-                q,
-                ties[0],
-                rti as i32,
-                &[lc_list],
-                &[],
-                &mut [],
-            )?[0]
-                != 0
+            host.ext(LP_UNIQUE_LEFT, q, ties[0], rti as i32, &[lc_list], &[], &mut [])?[0] != 0
         };
         if !uniq_ok {
             return Ok(false);
@@ -630,38 +530,14 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
     }
 
     let k0_meta = host.br0(BR_NODE_META, key_vars[0], 0, 0)?;
-    let k0_col = mk_r_col(
-        host,
-        rti,
-        jrti,
-        1,
-        k0_meta[0] as u32,
-        k0_meta[1] as i32,
-        k0_meta[2] as u32,
-    )?;
+    let k0_col = mk_r_col(host, rti, jrti, 1, k0_meta[0] as u32, k0_meta[1] as i32, k0_meta[2] as u32)?;
     let mut group_repls = Vec::with_capacity(r_groups.len());
     for (i, &g) in r_groups.iter().enumerate() {
         let nt = host.br0(BR_MAKE_EXPR, k0_col, 6, 1)?[0];
         let nr = host.ext_u64(LP_APPLY_REWRITE, g, u64::from(rti), 3)?;
         let gm = host.br0(BR_NODE_META, g, 0, 0)?;
-        let def = mk_r_col(
-            host,
-            rti,
-            jrti,
-            (key_vars.len() + i + 1) as i32,
-            gm[0] as u32,
-            gm[1] as i32,
-            gm[2] as u32,
-        )?;
-        let cx = host.br(
-            BR_MAKE_EXPR,
-            0,
-            5,
-            0,
-            &[gm[0], gm[2], def, nt, nr],
-            &[],
-            &mut [],
-        )?[0];
+        let def = mk_r_col(host, rti, jrti, (key_vars.len() + i + 1) as i32, gm[0] as u32, gm[1] as i32, gm[2] as u32)?;
+        let cx = host.br(BR_MAKE_EXPR, 0, 5, 0, &[gm[0], gm[2], def, nt, nr], &[], &mut [])?[0];
         group_repls.push(cx);
     }
 
@@ -682,11 +558,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
                 INT8OID => FN_SUM_INT8,
                 _ => FN_SUM_NUMERIC,
             };
-            let sty = if matches!(argt, INT2OID | INT4OID) {
-                INT8OID
-            } else {
-                NUMERICOID
-            };
+            let sty = if matches!(argt, INT2OID | INT4OID) { INT8OID } else { NUMERICOID };
             let mut mk_part_col = |fnid: u32, ty: u32| -> Result<u64, H::Error> {
                 let xc = host.br0(BR_NODE_META, x, 1, 0)?[0];
                 let fc = host.br0(BR_NODE_META, filter, 1, 0)?[0];
@@ -695,11 +567,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
             };
             let cs = mk_part_col(sfn, sty)?;
             let cc = mk_part_col(FN_COUNT_ANY, INT8OID)?;
-            let sums_fn = if sty == INT8OID {
-                FN_SUM_INT8
-            } else {
-                FN_SUM_NUMERIC
-            };
+            let sums_fn = if sty == INT8OID { FN_SUM_INT8 } else { FN_SUM_NUMERIC };
             let sums = mk_lp_agg(host, sums_fn, NUMERICOID, cs, 0)?;
             let cnts = mk_lp_agg(host, FN_SUM_INT8, NUMERICOID, cc, 0)?;
             host.ext_u64(LP_APPLY_REWRITE, sums, cnts, 4)?
@@ -708,22 +576,9 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
             let col = add_part_col(host, &mut parts, base_at, rti, jrti, part)?;
             match kind_i {
                 0 => {
-                    let s = mk_lp_agg(
-                        host,
-                        FN_SUM_INT8,
-                        NUMERICOID,
-                        mk_lp_coalesce(host, col, 1)?,
-                        0,
-                    )?;
-                    host.br(
-                        BR_MAKE_EXPR,
-                        0,
-                        4,
-                        0,
-                        &[u64::from(FN_INT8_NUMERIC), u64::from(INT8OID), s],
-                        &[],
-                        &mut [],
-                    )?[0]
+                    let s = mk_lp_agg(host, FN_SUM_INT8, NUMERICOID, mk_lp_coalesce(host, col, 1)?, 0)?;
+                    host.br(BR_MAKE_EXPR, 0, 4, 0, &[u64::from(FN_INT8_NUMERIC), u64::from(INT8OID), s], &[], &mut [])?
+                        [0]
                 }
                 3 => mk_lp_coalesce(host, mk_lp_agg(host, FN_MIN_INT8, INT8OID, col, 0)?, 0)?,
                 2 => {
@@ -733,11 +588,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
                 5 => mk_lp_agg(host, FN_MAX_FLOAT8, FLOAT8OID, col, 0)?,
                 _ => {
                     let s = mk_lp_sum(host, col)?;
-                    if fnoid == FN_COUNT_STAR || fnoid == FN_COUNT_ANY {
-                        mk_lp_coalesce(host, s, 0)?
-                    } else {
-                        s
-                    }
+                    if fnoid == FN_COUNT_STAR || fnoid == FN_COUNT_ANY { mk_lp_coalesce(host, s, 0)? } else { s }
                 }
             }
         };
@@ -760,14 +611,6 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
         host.build_ptr_list(&agg_repls)?,
         host.build_ptr_list(&parts)?,
     ];
-    let _ = host.ext(
-        LP_APPLY_REWRITE,
-        q,
-        0,
-        i32::from(left_only),
-        &payload,
-        &[],
-        &mut [],
-    )?;
+    let _ = host.ext(LP_APPLY_REWRITE, q, 0, i32::from(left_only), &payload, &[], &mut [])?;
     Ok(true)
 }

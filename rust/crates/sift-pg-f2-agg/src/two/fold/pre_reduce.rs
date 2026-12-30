@@ -6,10 +6,9 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREA
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
-    CTwoPartBind, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_SRC_DIM, TWO_KEY_ATTR,
-    TWO_KEY_CONST, TWO_KEY_DERIVE, TWO_KEY_DIM, TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH,
-    TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE, TWO_MAX_AGGS, TWO_MAX_COLS,
-    TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day, pag_group,
+    CTwoPartBind, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_SRC_DIM, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DERIVE,
+    TWO_KEY_DIM, TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH, TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE,
+    TWO_MAX_AGGS, TWO_MAX_COLS, TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day, pag_group,
 };
 use crate::two::core::jexpr_memo::{lookup_init_mult_cached, lookup_next_cached};
 use crate::two::core::pg::sift_f2pg_two_agg_par_meta;
@@ -206,11 +205,7 @@ fn collect_ext_key_dims(
     }
 }
 
-unsafe fn build_pre_reduce_plan(
-    host: &mut RsTwoFoldHost<'_>,
-    nsel: usize,
-    has_period: bool,
-) -> Option<PreReducePlan> {
+unsafe fn build_pre_reduce_plan(host: &mut RsTwoFoldHost<'_>, nsel: usize, has_period: bool) -> Option<PreReducePlan> {
     if nsel < MIN_PRE_REDUCE_CELLS || host.fused_dist.len() > 32 {
         return None;
     }
@@ -267,11 +262,7 @@ unsafe fn build_pre_reduce_plan(
                 n_active_aggs += 1;
             }
         }
-        let ldims = if ctx.ext.is_null() {
-            0
-        } else {
-            (*ctx.ext).lookup_dims
-        };
+        let ldims = if ctx.ext.is_null() { 0 } else { (*ctx.ext).lookup_dims };
         let nkeys = spec.nkeys.max(0) as usize;
         let mut used_dim_mask = 0u16;
         for i in 0..nkeys {
@@ -510,11 +501,7 @@ impl LocalAggTable {
     }
 }
 
-pub(super) fn try_pre_reduce_fold_cells(
-    host: &mut RsTwoFoldHost<'_>,
-    sel: &[u32],
-    has_period: bool,
-) -> bool {
+pub(super) fn try_pre_reduce_fold_cells(host: &mut RsTwoFoldHost<'_>, sel: &[u32], has_period: bool) -> bool {
     let Some(plan) = (unsafe { build_pre_reduce_plan(host, sel.len(), has_period) }) else {
         return false;
     };
@@ -542,8 +529,7 @@ unsafe fn run_pre_reduce_with_table(
         let mut key_buf = [0u64; MAX_KEY_WORDS];
         let mut acc_buf = [CAggAcc::default(); TWO_MAX_AGGS];
         let mut first = [0u32; TWO_STAR_MAX_DIMS];
-        let overrides =
-            sift_pg_base::guard::opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
+        let overrides = sift_pg_base::guard::opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
         let mut has_last_rm = false;
         let mut last_rm_key = 0i64;
         let mut last_rm_cmatch = 0u32;
@@ -562,10 +548,7 @@ unsafe fn run_pre_reduce_with_table(
                 if cm == 0 {
                     continue;
                 }
-                (
-                    f.month_rows.add((c as usize) * (f.month_stride as usize)) as *const u32,
-                    cm,
-                )
+                (f.month_rows.add((c as usize) * (f.month_stride as usize)) as *const u32, cm)
             } else if f.use_month_cells {
                 if rm_dim < 0 || ((grp.dim_null_mask >> (rm_dim as u32)) & 1) != 0 {
                     continue;
@@ -578,13 +561,7 @@ unsafe fn run_pre_reduce_with_table(
                     (last_rm_rows.as_ptr(), last_rm_cmatch)
                 } else {
                     let mut cm = 0u32;
-                    let ok = two_preagg_month_matches(
-                        host.ctx,
-                        &f.bind,
-                        grp_p,
-                        host.ctx.match_rows,
-                        &mut cm,
-                    );
+                    let ok = two_preagg_month_matches(host.ctx, &f.bind, grp_p, host.ctx.match_rows, &mut cm);
                     if !ok || cm == 0 {
                         has_last_rm = true;
                         last_rm_key = rk;
@@ -595,11 +572,7 @@ unsafe fn run_pre_reduce_with_table(
                         has_last_rm = true;
                         last_rm_key = rk;
                         last_rm_cmatch = cm;
-                        sift_pg_base::guard::copy_opt(
-                            host.ctx.match_rows,
-                            last_rm_rows.as_mut_ptr(),
-                            cm as usize,
-                        );
+                        sift_pg_base::guard::copy_opt(host.ctx.match_rows, last_rm_rows.as_mut_ptr(), cm as usize);
                         (last_rm_rows.as_ptr(), cm)
                     } else {
                         has_last_rm = false;
@@ -615,9 +588,7 @@ unsafe fn run_pre_reduce_with_table(
             if plan.ldims != 0 {
                 if !f.lookup.is_null() {
                     first = *f.lookup.add(c as usize);
-                } else if !lcache
-                    .probe_rows(host.ctx, &f.bind, &*host.o, cd, grp, plan.ldims, &mut first)
-                {
+                } else if !lcache.probe_rows(host.ctx, &f.bind, &*host.o, cd, grp, plan.ldims, &mut first) {
                     continue;
                 }
             }
@@ -637,11 +608,7 @@ unsafe fn run_pre_reduce_with_table(
             let mut wi = 1usize;
             for idx in 0..plan.n_used_dims {
                 let d = plan.used_dims[idx] as usize;
-                key_buf[wi] = if ((nmask >> (d as u32)) & 1) != 0 {
-                    0
-                } else {
-                    grp.keys[d] as u64
-                };
+                key_buf[wi] = if ((nmask >> (d as u32)) & 1) != 0 { 0 } else { grp.keys[d] as u64 };
                 wi += 1;
             }
             for idx in 0..plan.n_ldims {
@@ -659,13 +626,8 @@ unsafe fn run_pre_reduce_with_table(
                 } else {
                     0
                 };
-                let (bu, is_new) =
-                    tbl.find_or_insert(&key_buf[..plan.key_words], c, pr, &first, fused_valid);
-                let zm = if f.null_sub_zero_mask.is_null() {
-                    0
-                } else {
-                    *f.null_sub_zero_mask.add(c as usize)
-                };
+                let (bu, is_new) = tbl.find_or_insert(&key_buf[..plan.key_words], c, pr, &first, fused_valid);
+                let zm = if f.null_sub_zero_mask.is_null() { 0 } else { *f.null_sub_zero_mask.add(c as usize) };
                 let dst = tbl.bucket_accs_mut(bu, is_new);
                 if !accumulate_cell_direct(
                     host.ctx,
@@ -684,18 +646,12 @@ unsafe fn run_pre_reduce_with_table(
                     is_new,
                     dst,
                 ) {
-                    let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(
-                        host.err,
-                    );
+                    let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(host.err);
                     return true;
                 }
             } else {
                 let acc_slice: &[CAggAcc] = if f.acc.is_null() {
-                    let zm = if f.null_sub_zero_mask.is_null() {
-                        0
-                    } else {
-                        *f.null_sub_zero_mask.add(c as usize)
-                    };
+                    let zm = if f.null_sub_zero_mask.is_null() { 0 } else { *f.null_sub_zero_mask.add(c as usize) };
                     if !two_preagg_cell_accs_with_descs(
                         host.ctx,
                         &host.ctx.pb,
@@ -710,18 +666,14 @@ unsafe fn run_pre_reduce_with_table(
                         &host.agg_descs[..naggs],
                         acc_buf.as_mut_ptr(),
                     ) {
-                        let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(
-                            host.err,
-                        );
+                        let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(host.err);
                         return true;
                     }
                     &acc_buf[..naggs]
                 } else if *f.acc_ok.add(c as usize) {
                     sift_pg_base::guard::opt_slice(f.acc.add((c as usize) * naggs), naggs)
                 } else {
-                    let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(
-                        host.err,
-                    );
+                    let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(host.err);
                     return true;
                 };
 
@@ -770,11 +722,7 @@ unsafe fn run_pre_reduce_with_table(
 
         let mut n = 0u32;
         host.batch_reset_impl();
-        let const_periods = if !plan.per_cell_period && has_period && host.ctx.range_dim >= 0 {
-            f.nmatch
-        } else {
-            1
-        };
+        let const_periods = if !plan.per_cell_period && has_period && host.ctx.range_dim >= 0 { f.nmatch } else { 1 };
 
         let has_spine = host.has_spine;
         let spine_depends_expand = has_spine && host.spine_depends_expand;
@@ -792,11 +740,7 @@ unsafe fn run_pre_reduce_with_table(
                 for (fi, fg) in host.fused_dist.iter_mut().enumerate() {
                     fg.cur_valid = ((fvm >> (fi as u32)) & 1) != 0;
                     if fg.cur_valid {
-                        fg.cur_val = if fg.mode == TWO_DIST_SRC_DIM {
-                            grp.keys[fg.d as usize]
-                        } else {
-                            fg.zval
-                        };
+                        fg.cur_val = if fg.mode == TWO_DIST_SRC_DIM { grp.keys[fg.d as usize] } else { fg.zval };
                     }
                 }
             }
@@ -805,11 +749,7 @@ unsafe fn run_pre_reduce_with_table(
                 host.ctx.has_period_row = true;
                 host.ctx.period_row = tbl.rep_period[b];
             }
-            let pre_cached = if has_spine && !spine_depends_expand {
-                host.spine_probe_cached(c)
-            } else {
-                None
-            };
+            let pre_cached = if has_spine && !spine_depends_expand { host.spine_probe_cached(c) } else { None };
             if matches!(pre_cached, Some(0)) {
                 continue;
             }
@@ -849,9 +789,7 @@ unsafe fn run_pre_reduce_with_table(
                             n = emit_reduced_row(host, grp, c, b_acc, naggs, true, u32::MAX, n);
                         }
                     }
-                    if err_failed(host.err)
-                        || !lookup_next_cached(host.memo.get_mut(), host.ctx, &host.first)
-                    {
+                    if err_failed(host.err) || !lookup_next_cached(host.memo.get_mut(), host.ctx, &host.first) {
                         break;
                     }
                 }
@@ -880,11 +818,7 @@ unsafe fn emit_reduced_row(
     mut n: u32,
 ) -> u32 {
     unsafe {
-        let sp_slot = if has_spine {
-            host.slot_for(sp_idx)
-        } else {
-            ptr::null_mut()
-        };
+        let sp_slot = if has_spine { host.slot_for(sp_idx) } else { ptr::null_mut() };
         let put = host.cell_dims(grp, c, sp_slot, n);
         if crate::common::result_to_status(host.err, put) != SiftStatus::Ok || err_failed(host.err) {
             return n;

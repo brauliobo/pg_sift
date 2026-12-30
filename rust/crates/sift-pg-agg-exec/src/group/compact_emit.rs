@@ -7,9 +7,7 @@ use crate::group::compact::{cmp_count, state_words};
 use crate::group::fast::{CSiftInlineKey16, sift_pack_get};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_agg_group::keytab::{
-    compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key,
-};
+use sift_agg_group::keytab::{compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key};
 pub unsafe fn group_compact_count(set_raw: *const CAggSet, slot: *const u64) -> u64 {
     unsafe {
         let c = &*(*set_raw).cmp;
@@ -51,12 +49,7 @@ pub unsafe fn group_compact_acc(
         let count = cmp_count(c, slot) as i64;
         for j in 0..naggs {
             let dst = &mut *acc.add(j);
-            *dst = CAggAcc {
-                n: count,
-                v0: 0,
-                v1: 0,
-                aux: 0,
-            };
+            *dst = CAggAcc { n: count, v0: 0, v1: 0, aux: 0 };
             let wo = (*c.word.add(j)) as i32;
             if wo >= 0 {
                 let a = &*aggs.add(j);
@@ -75,12 +68,7 @@ pub unsafe fn group_compact_acc(
         }
     }
 }
-pub unsafe fn sift_rs_compact_slot_key(
-    c: &CSiftCompact,
-    slot: *const u64,
-    i: c_int,
-    x: &mut i64,
-) -> bool {
+pub unsafe fn sift_rs_compact_slot_key(c: &CSiftCompact, slot: *const u64, i: c_int, x: &mut i64) -> bool {
     unsafe {
         if c.kw == 1 {
             *x = *slot as i64;
@@ -94,16 +82,7 @@ pub unsafe fn sift_rs_compact_slot_key(
         }
         let s0 = *slot;
         let s1_raw = *slot.add(1);
-        let k = CSiftInlineKey16 {
-            u64s: [
-                s0,
-                if c.cnt_hi {
-                    u64::from(s1_raw as u32)
-                } else {
-                    s1_raw
-                },
-            ],
-        };
+        let k = CSiftInlineKey16 { u64s: [s0, if c.cnt_hi { u64::from(s1_raw as u32) } else { s1_raw }] };
         sift_pack_get(&c.pack, &k, i, x)
     }
 }
@@ -142,13 +121,7 @@ pub(crate) unsafe fn compact_upsert(
         reserve(ht, 1)?;
         if c.strk < 0 {
             let second = if c.kw > 1 { *slot.add(1) } else { 0 };
-            let (key, hash) = compact_inline_upsert_key(
-                c.kw,
-                c.cnt_hi,
-                slot == c.null_group.as_ptr(),
-                *slot,
-                second,
-            );
+            let (key, hash) = compact_inline_upsert_key(c.kw, c.cnt_hi, slot == c.null_group.as_ptr(), *slot, second);
             let mut result = ptr::null_mut();
             upsert_batch(ht, &hash, &key, 1, &mut result)?;
             return Ok(result);

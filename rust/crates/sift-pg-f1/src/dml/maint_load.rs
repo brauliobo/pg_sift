@@ -54,30 +54,18 @@ pub(crate) fn freeze_pick_smallest(cand: &mut [CSiftSegEntry], sel: &mut [CSiftS
     sel[..take].copy_from_slice(&cand[..take]);
     take as i32
 }
-pub(crate) fn sift_rs_f1_freeze_dead_better(
-    dead: u64,
-    ndocs: u64,
-    pct: i32,
-    best_dead: u64,
-    best_docs: u64,
-) -> bool {
+pub(crate) fn sift_rs_f1_freeze_dead_better(dead: u64, ndocs: u64, pct: i32, best_dead: u64, best_docs: u64) -> bool {
     let pct_u = pct.max(0) as u128;
     let (d, n) = (dead as u128, ndocs as u128);
     d * 100 > n * pct_u && d * (best_docs as u128) > (best_dead as u128) * n
 }
-pub(crate) fn freeze_pick_adjacent(
-    all: &mut [CSiftSegEntry],
-    small: u64,
-    sel: &mut [CSiftSegEntry],
-    n: i32,
-) -> i32 {
+pub(crate) fn freeze_pick_adjacent(all: &mut [CSiftSegEntry], small: u64, sel: &mut [CSiftSegEntry], n: i32) -> i32 {
     sift_host::sort::sort_by_key(all, |e| e.sb_lo);
     let start = if n == 1 {
         let generation = sel[0].generation;
         all.iter().position(|e| e.generation == generation)
     } else {
-        all.windows(2)
-            .position(|w| w[0].bytes < small && w[1].bytes < small)
+        all.windows(2).position(|w| w[0].bytes < small && w[1].bytes < small)
     };
     let Some(mut l) = start else {
         return n;
@@ -119,10 +107,7 @@ fn memo_aborted() -> impl FnMut(u32) -> bool {
     memo_xid(|x| x >= FIRST_NORMAL_XID && sift_tbl_xid_aborted(x), false)
 }
 pub(crate) fn unit_versions_final(xm: &[u32], live: &[u64], oldest: u32) -> bool {
-    let mut is_final = memo_xid(
-        |x| sift_t1_xid_precedes(x, oldest) && sift_t1_xid_did_commit(x),
-        false,
-    );
+    let mut is_final = memo_xid(|x| sift_t1_xid_precedes(x, oldest) && sift_t1_xid_did_commit(x), false);
     live_rows(live, xm.len()).all(|i| xm[i] == 0 || is_final(xm[i]))
 }
 pub(crate) fn unit_has_aborted(xm: &[u32], live: &[u64]) -> bool {
@@ -144,20 +129,10 @@ pub(crate) fn unit_aborted_runs(xm: &[u32], live: &[u64], keys: &[u64], runs: &m
     }
 }
 pub(crate) fn unit_live_count(xm: Option<&[u32]>, live: &[u64], nrows: usize) -> u64 {
-    let mut counts = memo_xid(
-        |x| x < FIRST_NORMAL_XID || sift_t1_xid_is_current(x) || sift_t1_xid_did_commit(x),
-        true,
-    );
-    live_rows(live, nrows)
-        .filter(|&i| xm.is_none_or(|xm| counts(xm[i])))
-        .count() as u64
+    let mut counts = memo_xid(|x| x < FIRST_NORMAL_XID || sift_t1_xid_is_current(x) || sift_t1_xid_did_commit(x), true);
+    live_rows(live, nrows).filter(|&i| xm.is_none_or(|xm| counts(xm[i]))).count() as u64
 }
-pub(crate) fn sift_rs_f1_vac_dead_over(
-    next_vblock: u64,
-    sb_pages: u64,
-    tombs: u64,
-    reads: u64,
-) -> bool {
+pub(crate) fn sift_rs_f1_vac_dead_over(next_vblock: u64, sb_pages: u64, tombs: u64, reads: u64) -> bool {
     if tombs == 0 {
         return false;
     }
@@ -176,10 +151,7 @@ pub(crate) fn sift_rs_f1_load_groups(
     }
     let denom = (LOAD_SBS as u64).saturating_mul(wbuf_limit_kb.max(1) as u64);
     let by_mem = ((maint_mem_bytes / 1024) / denom.max(1)).min(i32::MAX as u64) as i32;
-    (1 + max_workers)
-        .min(LOAD_MAX_GROUPS as i32)
-        .min(by_mem)
-        .max(1)
+    (1 + max_workers).min(LOAD_MAX_GROUPS as i32).min(by_mem).max(1)
 }
 pub(crate) fn sift_rs_f1_load_share_units(
     units: i32,
@@ -199,11 +171,7 @@ pub(crate) fn sift_rs_f1_load_share_units(
     *per_out = per;
     (units + per - 1) / per
 }
-pub(crate) fn sift_rs_f1_load_ring_nslots(
-    nworkers: i32,
-    maint_mem_bytes: u64,
-    slot_cap: usize,
-) -> i32 {
+pub(crate) fn sift_rs_f1_load_ring_nslots(nworkers: i32, maint_mem_bytes: u64, slot_cap: usize) -> i32 {
     let by_mem = (maint_mem_bytes / (slot_cap.max(1) as u64)).min(i32::MAX as u64) as i32;
     (nworkers + 1).min(RING_SLOTS_MAX).min(by_mem).max(2)
 }

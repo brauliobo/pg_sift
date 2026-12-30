@@ -77,24 +77,15 @@ pub(crate) fn zeroed_analyzer_cfg() -> crate::SiftAnalyzerConfig {
 #[inline]
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     if unsafe { crate::c::sift_host_interrupt_pending() } {
-        unsafe {
-            sift_pg_base::host_result!(
-                crate::index_access::host::system::bm25a_check_interrupts_try()
-            )
-        }?;
+        unsafe { sift_pg_base::host_result!(crate::index_access::host::system::bm25a_check_interrupts_try()) }?;
     }
     Ok(())
 }
 #[inline]
 pub(crate) fn check_stack_depth() -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(crate::index_access::host::system::bm25a_check_stack_try())
-    }
+    unsafe { sift_pg_base::host_result!(crate::index_access::host::system::bm25a_check_stack_try()) }
 }
-pub(crate) fn create_sub_mcxt(
-    name: &core::ffi::CStr,
-    tracked: bool,
-) -> Result<*mut HostMemCtx, SiftError> {
+pub(crate) fn create_sub_mcxt(name: &core::ffi::CStr, tracked: bool) -> Result<*mut HostMemCtx, SiftError> {
     let parent = unsafe { crate::index_access::host::system::bm25a_mcxt_current() };
     create_child_mcxt(parent, name, tracked)
 }
@@ -106,52 +97,33 @@ fn create_child_mcxt(
     unsafe { host_a::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked) }
 }
 #[inline]
-pub(crate) fn with_mcxt<T>(
-    cx: *mut HostMemCtx,
-    f: impl FnOnce() -> Result<T, SiftError>,
-) -> Result<T, SiftError> {
+pub(crate) fn with_mcxt<T>(cx: *mut HostMemCtx, f: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {
     let _old_mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
     let res = f();
     drop(_old_mcxt);
     res
 }
-pub(crate) fn with_errctx<T>(
-    relid: u32,
-    f: impl FnOnce() -> Result<T, SiftError>,
-) -> Result<T, SiftError> {
+pub(crate) fn with_errctx<T>(relid: u32, f: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {
     let mut ctx = core::mem::MaybeUninit::<sift_pg_base::abi::engine::CErrCtx>::uninit();
     unsafe { crate::bm25::sift_errctx_push(ctx.as_mut_ptr(), relid) };
     let res = f();
     unsafe { crate::bm25::sift_errctx_pop(ctx.as_mut_ptr()) };
     res
 }
-pub(crate) fn pg_ereport(
-    code: c_int,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> SiftError {
+pub(crate) fn pg_ereport(code: c_int, msg: &str, detail: Option<&str>, hint: Option<&str>) -> SiftError {
     let m = std::ffi::CString::new(msg).unwrap_or_else(|_| c"sift error".to_owned());
     let d = detail.and_then(|s| std::ffi::CString::new(s).ok());
     let h = hint.and_then(|s| std::ffi::CString::new(s).ok());
     let dp: *const c_char = d.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
     let hp: *const c_char = h.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
     match unsafe {
-        sift_pg_base::host_result!(crate::index_access::host::system::bm25a_ereport_try(
-            code,
-            m.as_ptr(),
-            dp,
-            hp
-        ))
+        sift_pg_base::host_result!(crate::index_access::host::system::bm25a_ereport_try(code, m.as_ptr(), dp, hp))
     } {
         Err(e) => e,
         Ok(()) => SiftError::invariant(msg.to_owned()),
     }
 }
 #[inline]
-pub(crate) fn status_from_err(
-    err: *mut SiftErrBuf,
-    f: impl FnOnce() -> Result<(), SiftError>,
-) -> sift_abi::SiftStatus {
+pub(crate) fn status_from_err(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> sift_abi::SiftStatus {
     unsafe { crate::guard::run_ffi(err, f) }
 }

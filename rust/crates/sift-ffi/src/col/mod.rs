@@ -33,8 +33,7 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_cache_tick: sift_pg_runtime::crt::cachebudget_evict::sift_cache_tick,
         #[cfg(feature = "host-pg")]
-        sift_rs_r3_cache_total_bytes:
-            sift_pg_runtime::crt::cachebudget_evict::sift_rs_r3_cache_total_bytes,
+        sift_rs_r3_cache_total_bytes: sift_pg_runtime::crt::cachebudget_evict::sift_rs_r3_cache_total_bytes,
         #[cfg(feature = "host-pg")]
         sift_extension_unlock: sift_pg_runtime::crt::errctx_extlock::sift_extension_unlock,
         #[cfg(feature = "host-pg")]
@@ -64,21 +63,12 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_col_shred_set_base: sift_pg_runtime::root::col::jsonb::sift_col_shred_set_base,
         #[cfg(feature = "host-pg")]
-        sift_col_shred_strip_image_marks:
-            sift_pg_runtime::root::col::jsonb::sift_col_shred_strip_image_marks,
+        sift_col_shred_strip_image_marks: sift_pg_runtime::root::col::jsonb::sift_col_shred_strip_image_marks,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_shred_add_present:
-            sift_pg_runtime::root::col::jsonb::sift_rs_col_shred_add_present,
+        sift_rs_col_shred_add_present: sift_pg_runtime::root::col::jsonb::sift_rs_col_shred_add_present,
         #[cfg(feature = "host-pg")]
         sift_rs_col_shred_create_for: |a0, a1, a2, a3, a4, a5| unsafe {
-            sift_pg_runtime::root::col::jsonb::sift_rs_col_shred_create_for(
-                a0,
-                a1.cast(),
-                a2,
-                a3,
-                a4,
-                a5,
-            )
+            sift_pg_runtime::root::col::jsonb::sift_rs_col_shred_create_for(a0, a1.cast(), a2, a3, a4, a5)
         },
         #[cfg(feature = "host-pg")]
         sift_rs_col_shred_index_paths: |a0, a1, a2| unsafe {
@@ -101,11 +91,9 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_names_list_option: sift_pg_runtime::root::col::names_text::sift_names_list_option,
         #[cfg(feature = "host-pg")]
-        sift_names_renamed_option:
-            sift_pg_runtime::root::col::names_text::sift_names_renamed_option,
+        sift_names_renamed_option: sift_pg_runtime::root::col::names_text::sift_names_renamed_option,
         #[cfg(feature = "host-pg")]
-        sift_names_renamed_options:
-            sift_pg_runtime::root::col::names_text::sift_names_renamed_options,
+        sift_names_renamed_options: sift_pg_runtime::root::col::names_text::sift_names_renamed_options,
         #[cfg(feature = "host-pg")]
         sift_rs_names_rewrite_option_for_am:
             sift_pg_runtime::root::col::names_text::sift_rs_names_rewrite_option_for_am,
@@ -127,8 +115,7 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_col_sketch_validate: crate::table::am::col_opts::sift_rs_col_sketch_validate,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_sql_requires_maintain:
-            crate::table::am::col_opts::sift_rs_col_sql_requires_maintain,
+        sift_rs_col_sql_requires_maintain: crate::table::am::col_opts::sift_rs_col_sql_requires_maintain,
         #[cfg(feature = "host-pg")]
         sift_rs_key_order_parse: crate::table::am::col_opts::sift_rs_key_order_parse,
         #[cfg(feature = "host-pg")]
@@ -149,8 +136,7 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_conn_route_alter: crate::table::col_am::conn::sift_rs_conn_route_alter,
         #[cfg(feature = "host-pg")]
-        sift_rs_conn_route_check_parents:
-            crate::table::col_am::conn::sift_rs_conn_route_check_parents,
+        sift_rs_conn_route_check_parents: crate::table::col_am::conn::sift_rs_conn_route_check_parents,
         #[cfg(feature = "host-pg")]
         sift_rs_conn_route_format1: crate::table::col_am::conn::sift_rs_conn_route_format1,
         #[cfg(feature = "host-pg")]
@@ -159,18 +145,16 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_rs_conn_serving_index: crate::table::col_am::conn::sift_rs_conn_serving_index,
         #[cfg(feature = "host-pg")]
         sift_rs_jrnl_changed: |heap, index, stamp, snap, cap, heap_rows, out_keys, out_why| unsafe {
-            crate::table::col_am::conn::sift_rs_jrnl_changed(
-                crate::table::col_am::conn::SiftRsJrnlChangedArgs {
-                    heap,
-                    index,
-                    stamp,
-                    snap,
-                    cap,
-                    heap_rows,
-                    out_keys,
-                    out_why,
-                },
-            )
+            crate::table::col_am::conn::sift_rs_jrnl_changed(crate::table::col_am::conn::SiftRsJrnlChangedArgs {
+                heap,
+                index,
+                stamp,
+                snap,
+                cap,
+                heap_rows,
+                out_keys,
+                out_why,
+            })
         },
         #[cfg(feature = "host-pg")]
         sift_rs_jrnl_covers_rows: crate::table::col_am::conn::sift_rs_jrnl_covers_rows,
@@ -185,8 +169,7 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_jrnl_vouches: crate::table::col_am::conn::sift_rs_jrnl_vouches,
         #[cfg(feature = "host-pg")]
-        sift_rs_scope_journal_read_stamp:
-            crate::table::col_am::conn::sift_rs_scope_journal_read_stamp,
+        sift_rs_scope_journal_read_stamp: crate::table::col_am::conn::sift_rs_scope_journal_read_stamp,
         #[cfg(feature = "host-pg")]
         sift_rs_col_build_lock: crate::table::col_am::lock::sift_rs_col_build_lock,
         #[cfg(feature = "host-pg")]
@@ -202,11 +185,9 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_col_validate_opt: crate::table::col_am::options::sift_rs_col_validate_opt,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_warn_f2_build_relopts:
-            crate::table::col_am::options::sift_rs_col_warn_f2_build_relopts,
+        sift_rs_col_warn_f2_build_relopts: crate::table::col_am::options::sift_rs_col_warn_f2_build_relopts,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_warn_f2_deprecated_relopts:
-            crate::table::col_am::options::sift_rs_col_warn_f2_deprecated_relopts,
+        sift_rs_col_warn_f2_deprecated_relopts: crate::table::col_am::options::sift_rs_col_warn_f2_deprecated_relopts,
         #[cfg(feature = "host-pg")]
         sift_rs_col_eq_pred: crate::table::col_am::preds::sift_rs_col_eq_pred,
         #[cfg(feature = "host-pg")]
@@ -248,21 +229,12 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
             crate::table::col_am::router::sift_rs_col_route_ambuild(a0, a1, a2.cast(), a3)
         },
         #[cfg(feature = "host-pg")]
-        sift_rs_col_route_ambuildempty:
-            crate::table::col_am::router::sift_rs_col_route_ambuildempty,
+        sift_rs_col_route_ambuildempty: crate::table::col_am::router::sift_rs_col_route_ambuildempty,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_route_ambuildphasename:
-            crate::table::col_am::router::sift_rs_col_route_ambuildphasename,
+        sift_rs_col_route_ambuildphasename: crate::table::col_am::router::sift_rs_col_route_ambuildphasename,
         #[cfg(feature = "host-pg")]
         sift_rs_col_route_ambulkdelete: |a0, a1, a2, a3, a4, a5| unsafe {
-            crate::table::col_am::router::sift_rs_col_route_ambulkdelete(
-                a0,
-                a1.cast(),
-                a2,
-                a3,
-                a4,
-                a5,
-            )
+            crate::table::col_am::router::sift_rs_col_route_ambulkdelete(a0, a1.cast(), a2, a3, a4, a5)
         },
         #[cfg(feature = "host-pg")]
         sift_rs_col_route_amcanreturn: crate::table::col_am::router::sift_rs_col_route_amcanreturn,

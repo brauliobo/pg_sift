@@ -3,10 +3,10 @@ use super::sb::{finish_docs_rs, flush_sb, reserve_slots};
 use super::{CSiftSegmentWriter, OFFMASK_BYTES};
 use crate::host::{alloc_typed, pg_alloc_res, spool_budget, spool_pool};
 use crate::seg_abi::{
-    CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, SIFT_ATTR_MAXCOLS, SIFT_AV_NULL,
-    SIFT_AV_VALUE, SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_SB_PAGES,
-    SIFT_SEGFMT_ATTR, SIFT_SEGFMT_FIELDDL, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_LIVEROWS,
-    seg_sw_begin, seg_test_segfmt, seg_wt_bm25_f21, sift_block_sb, sift_key_block,
+    CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, SIFT_ATTR_MAXCOLS, SIFT_AV_NULL, SIFT_AV_VALUE,
+    SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_SB_PAGES, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_FIELDDL,
+    SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_LIVEROWS, seg_sw_begin, seg_test_segfmt, seg_wt_bm25_f21, sift_block_sb,
+    sift_key_block,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -54,18 +54,13 @@ pub unsafe fn sift_rs_r3_segw_begin(
         res
     }
 }
-pub unsafe fn sift_rs_r3_segw_fields(
-    w: *mut CSiftSegmentWriter,
-    nfields: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_r3_segw_fields(w: *mut CSiftSegmentWriter, nfields: c_int) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
         let res = (|| -> Result<(), SiftError> {
             if w.ndocs != 0 || nfields <= 0 || (nfields as usize) > SIFT_MAX_FIELDS {
-                return Err(SiftError::invariant(
-                    "sift: field lengths after the first doc or invalid field count",
-                ));
+                return Err(SiftError::invariant("sift: field lengths after the first doc or invalid field count"));
             }
             let knob = seg_test_segfmt();
             if knob > 0 && (knob as u8) < SIFT_SEGFMT_FIELDDL {
@@ -92,19 +87,14 @@ pub unsafe fn sift_rs_r3_segw_fields(
         res
     }
 }
-pub unsafe fn sift_rs_r3_segw_attrs(
-    w: *mut CSiftSegmentWriter,
-    src: *const CSiftAttrSrc,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_r3_segw_attrs(w: *mut CSiftSegmentWriter, src: *const CSiftAttrSrc) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         let s = &*src;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
         let res = (|| -> Result<(), SiftError> {
             if w.ndocs != 0 || s.ncols <= 0 || (s.ncols as usize) > SIFT_ATTR_MAXCOLS {
-                return Err(SiftError::invariant(
-                    "sift: INCLUDE columns after the first doc or invalid count",
-                ));
+                return Err(SiftError::invariant("sift: INCLUDE columns after the first doc or invalid count"));
             }
             w.attr = *s;
             w.fmt = w.fmt.max(SIFT_SEGFMT_ATTR);
@@ -118,19 +108,11 @@ pub unsafe fn sift_rs_r3_segw_attrs(
         res
     }
 }
-pub unsafe fn sift_rs_r3_segw_captured_attrs(
-    w: *mut CSiftSegmentWriter,
-    layout: u16,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_r3_segw_captured_attrs(w: *mut CSiftSegmentWriter, layout: u16) -> Result<(), SiftError> {
     let ncols = i32::from(layout & 0xff);
     let mask = (layout >> 8) as u8;
-    let mut src = CSiftAttrSrc {
-        ncols,
-        intlike: [false; SIFT_ATTR_MAXCOLS],
-        fetch: None,
-        arg: ptr::null_mut(),
-        close: None,
-    };
+    let mut src =
+        CSiftAttrSrc { ncols, intlike: [false; SIFT_ATTR_MAXCOLS], fetch: None, arg: ptr::null_mut(), close: None };
     for c in 0..(ncols.max(0) as usize).min(SIFT_ATTR_MAXCOLS) {
         src.intlike[c] = ((mask >> c) & 1) != 0;
     }
@@ -149,14 +131,10 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
     unsafe {
         let w = &mut *w;
         if !w.pw.is_null() {
-            return Err(SiftError::invariant(
-                "sift: segment docs must be added before terms",
-            ));
+            return Err(SiftError::invariant("sift: segment docs must be added before terms"));
         }
         if w.nf > 0 && fdl.is_null() {
-            return Err(SiftError::invariant(
-                "sift: missing field lengths for fielded segment",
-            ));
+            return Err(SiftError::invariant("sift: missing field lengths for fielded segment"));
         }
         for i in 0..(n.max(0) as usize) {
             let k = *keys.add(i);
@@ -165,9 +143,7 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
             let d = *dl.add(i);
             if (w.ndocs > 0 && k <= w.last) || off < 1 || (off as usize) > SIFT_MAX_OFFSET {
-                return Err(SiftError::invariant(
-                    "sift: segment doc out of order or invalid offset",
-                ));
+                return Err(SiftError::invariant("sift: segment doc out of order or invalid offset"));
             }
             let sb = sift_block_sb(blk);
             if sb != w.sb {
@@ -201,11 +177,7 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
                 let nm = *nulls.add(i);
                 for c in 0..ncols {
                     if w.attr.intlike[c] {
-                        let st_v = if ((nm >> c) & 1) != 0 {
-                            SIFT_AV_NULL
-                        } else {
-                            SIFT_AV_VALUE
-                        };
+                        let st_v = if ((nm >> c) & 1) != 0 { SIFT_AV_NULL } else { SIFT_AV_VALUE };
                         take_attr(w, c, *values.add(i * ncols + c), st_v)?;
                     }
                 }

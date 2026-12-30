@@ -3,16 +3,13 @@
 //! - Verbatim vs boundary decode-and-merge classification across parallel workers
 
 use sift_f2_cube::mpost_layout::{
-    MPOST_GEN_HASH_INIT, MPOST_GEN_HASH_MUL, MpostLayoutIndex, MpostMergeAction, MpostPartMapInput,
-    MpostPartSummary, MpostSourcePart, MpostSpan, classify_mpost_merge_sources,
+    MPOST_GEN_HASH_INIT, MPOST_GEN_HASH_MUL, MpostLayoutIndex, MpostMergeAction, MpostPartMapInput, MpostPartSummary,
+    MpostSourcePart, MpostSpan, classify_mpost_merge_sources,
 };
 use std::time::Instant;
 
 /// Reference `O(N)` per-part scan mirroring the original `sift_mpost_build_layout`.
-fn build_layout_linear_ref(
-    part_id: u64,
-    entries: &[MpostPartMapInput],
-) -> (MpostPartSummary, Vec<MpostSpan>) {
+fn build_layout_linear_ref(part_id: u64, entries: &[MpostPartMapInput]) -> (MpostPartSummary, Vec<MpostSpan>) {
     let mut spans = Vec::new();
     let mut local = 0u32;
     let mut hash = MPOST_GEN_HASH_INIT;
@@ -67,15 +64,8 @@ fn build_synthetic_workers(
             // Split across worker b_idx (3 granules) and worker b_idx + 1 (5 granules).
             let left_g = 3u32;
             let right_g = 5u32;
-            out_entries.push(MpostPartMapInput {
-                part_id: pid,
-                part_gen,
-                base_granule_idx: gidx,
-                ngranules: left_g,
-            });
-            let left_hash = MPOST_GEN_HASH_INIT.wrapping_mul(MPOST_GEN_HASH_MUL)
-                ^ part_gen
-                ^ (u64::from(left_g) << 32);
+            out_entries.push(MpostPartMapInput { part_id: pid, part_gen, base_granule_idx: gidx, ngranules: left_g });
+            let left_hash = MPOST_GEN_HASH_INIT.wrapping_mul(MPOST_GEN_HASH_MUL) ^ part_gen ^ (u64::from(left_g) << 32);
             workers[b_idx].push(MpostSourcePart {
                 part_id: pid,
                 ngranules: left_g,
@@ -91,9 +81,8 @@ fn build_synthetic_workers(
                 base_granule_idx: gidx,
                 ngranules: right_g,
             });
-            let right_hash = MPOST_GEN_HASH_INIT.wrapping_mul(MPOST_GEN_HASH_MUL)
-                ^ part_gen_r
-                ^ (u64::from(right_g) << 32);
+            let right_hash =
+                MPOST_GEN_HASH_INIT.wrapping_mul(MPOST_GEN_HASH_MUL) ^ part_gen_r ^ (u64::from(right_g) << 32);
             workers[b_idx + 1].push(MpostSourcePart {
                 part_id: pid,
                 ngranules: right_g,
@@ -103,22 +92,10 @@ fn build_synthetic_workers(
             gidx += right_g;
         } else {
             let ng = 4u32 + (p as u32 % 5);
-            out_entries.push(MpostPartMapInput {
-                part_id: pid,
-                part_gen,
-                base_granule_idx: gidx,
-                ngranules: ng,
-            });
-            let h = MPOST_GEN_HASH_INIT.wrapping_mul(MPOST_GEN_HASH_MUL)
-                ^ part_gen
-                ^ (u64::from(ng) << 32);
+            out_entries.push(MpostPartMapInput { part_id: pid, part_gen, base_granule_idx: gidx, ngranules: ng });
+            let h = MPOST_GEN_HASH_INIT.wrapping_mul(MPOST_GEN_HASH_MUL) ^ part_gen ^ (u64::from(ng) << 32);
             let w = (p / chunk).min(n_workers - 1);
-            workers[w].push(MpostSourcePart {
-                part_id: pid,
-                ngranules: ng,
-                part_gen_hash: h,
-                is_v2: true,
-            });
+            workers[w].push(MpostSourcePart { part_id: pid, ngranules: ng, part_gen_hash: h, is_v2: true });
             gidx += ng;
         }
     }
@@ -171,10 +148,8 @@ fn mpost_layout_index_matches_linear_scan_and_classifies_verbatim() {
             assert_eq!(idx.spans(pid), ref_spans.as_slice());
             for lg in 0..ref_sum.ngranules {
                 let got_g = idx.local_to_global(pid, lg).expect("lg mapped");
-                let sp = ref_spans
-                    .iter()
-                    .find(|s| lg >= s.local_base && lg < s.local_base + s.ngranules)
-                    .expect("span");
+                let sp =
+                    ref_spans.iter().find(|s| lg >= s.local_base && lg < s.local_base + s.ngranules).expect("span");
                 assert_eq!(got_g, sp.global_base + (lg - sp.local_base));
             }
         }
@@ -198,24 +173,9 @@ fn mpost_layout_index_matches_linear_scan_and_classifies_verbatim() {
 #[test]
 fn mpost_classify_rejects_version_or_hash_mismatch() {
     let entries = vec![
-        MpostPartMapInput {
-            part_id: 10,
-            part_gen: 100,
-            base_granule_idx: 0,
-            ngranules: 4,
-        },
-        MpostPartMapInput {
-            part_id: 20,
-            part_gen: 200,
-            base_granule_idx: 4,
-            ngranules: 6,
-        },
-        MpostPartMapInput {
-            part_id: 30,
-            part_gen: 300,
-            base_granule_idx: 10,
-            ngranules: 2,
-        },
+        MpostPartMapInput { part_id: 10, part_gen: 100, base_granule_idx: 0, ngranules: 4 },
+        MpostPartMapInput { part_id: 20, part_gen: 200, base_granule_idx: 4, ngranules: 6 },
+        MpostPartMapInput { part_id: 30, part_gen: 300, base_granule_idx: 10, ngranules: 2 },
     ];
     let idx = MpostLayoutIndex::build(&entries);
     let sum10 = idx.summary(10).expect("p10");
@@ -224,37 +184,16 @@ fn mpost_classify_rejects_version_or_hash_mismatch() {
 
     let w0 = vec![
         // Version mismatch (v1 source, v2 target).
-        MpostSourcePart {
-            part_id: 10,
-            ngranules: sum10.ngranules,
-            part_gen_hash: sum10.gen_hash,
-            is_v2: false,
-        },
+        MpostSourcePart { part_id: 10, ngranules: sum10.ngranules, part_gen_hash: sum10.gen_hash, is_v2: false },
         // Exact match -> verbatim.
-        MpostSourcePart {
-            part_id: 20,
-            ngranules: sum20.ngranules,
-            part_gen_hash: sum20.gen_hash,
-            is_v2: true,
-        },
+        MpostSourcePart { part_id: 20, ngranules: sum20.ngranules, part_gen_hash: sum20.gen_hash, is_v2: true },
         // Hash mismatch -> decode-merge.
-        MpostSourcePart {
-            part_id: 30,
-            ngranules: sum30.ngranules,
-            part_gen_hash: sum30.gen_hash ^ 1,
-            is_v2: true,
-        },
+        MpostSourcePart { part_id: 30, ngranules: sum30.ngranules, part_gen_hash: sum30.gen_hash ^ 1, is_v2: true },
     ];
 
     let plan = classify_mpost_merge_sources(&idx, true, &[w0.as_slice()]);
     assert_eq!(plan.len(), 3);
     assert_eq!(plan[0].action, MpostMergeAction::DecodeMerge);
-    assert_eq!(
-        plan[1].action,
-        MpostMergeAction::Verbatim {
-            source_idx: 0,
-            part_idx: 1,
-        }
-    );
+    assert_eq!(plan[1].action, MpostMergeAction::Verbatim { source_idx: 0, part_idx: 1 });
     assert_eq!(plan[2].action, MpostMergeAction::DecodeMerge);
 }

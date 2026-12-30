@@ -17,10 +17,9 @@ pub const SIFT_VK_AK_COUNT: u8 = 1;
 pub const SIFT_VK_AK_SUM_I: u8 = 2;
 
 pub const EMIT_OPERANDS: [&[u8; 4]; 33] = [
-    b"RC--", b"R---", b"R---", b"RR--", b"RRR-", b"RRR-", b"RRR-", b"RRR-", b"RR--", b"RR--",
-    b"SRR-", b"SR--", b"SSS-", b"SSS-", b"SS--", b"SC--", b"S---", b"R---", b"RR--", b"RR-S",
-    b"SA--", b"SAS-", b"SAS-", b"SAS-", b"SAR-", b"A---", b"RR--", b"RR--", b"RR--", b"SS-S",
-    b"S---", b"SS--", b"SAS-",
+    b"RC--", b"R---", b"R---", b"RR--", b"RRR-", b"RRR-", b"RRR-", b"RRR-", b"RR--", b"RR--", b"SRR-", b"SR--",
+    b"SSS-", b"SSS-", b"SS--", b"SC--", b"S---", b"R---", b"RR--", b"RR-S", b"SA--", b"SAS-", b"SAS-", b"SAS-",
+    b"SAR-", b"A---", b"RR--", b"RR--", b"RR--", b"SS-S", b"S---", b"SS--", b"SAS-",
 ];
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

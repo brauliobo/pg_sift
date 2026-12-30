@@ -27,20 +27,13 @@ const CELL_INT: i32 = 1;
 
 /// Counts distinct granule runs spanned by a constant integer/date/timestamp IN list
 /// (`const_in_runs` in `src/col/f2/cost.c`). Sorts `vals` in place.
-pub fn const_in_runs(
-    vals: &mut [i64],
-    min_i64: i64,
-    max_i64: i64,
-    parts_surv: f64,
-    total_granules: f64,
-) -> f64 {
+pub fn const_in_runs(vals: &mut [i64], min_i64: i64, max_i64: i64, parts_surv: f64, total_granules: f64) -> f64 {
     let nv = vals.len();
     if nv <= 1 {
         return nv as f64;
     }
     vals.sort_unstable();
-    let gran_span = ((max_i64 as f64) - (min_i64 as f64) + 1.0)
-        / (total_granules / parts_surv.max(1.0)).max(1.0);
+    let gran_span = ((max_i64 as f64) - (min_i64 as f64) + 1.0) / (total_granules / parts_surv.max(1.0)).max(1.0);
     let mut runs = 1i32;
     for i in 1..nv {
         if (vals[i] as f64) - (vals[i - 1] as f64) >= gran_span {
@@ -52,12 +45,7 @@ pub fn const_in_runs(
 
 /// Bounds scattered IN list granule hit rate by locality runs and Yao hit rate
 /// (`scattered_in_mark` tail arithmetic in `src/col/f2/cost.c`).
-pub fn scattered_in_mark_bound(
-    f_mark: f64,
-    max_runs: f64,
-    parts_surv: f64,
-    total_granules: f64,
-) -> f64 {
+pub fn scattered_in_mark_bound(f_mark: f64, max_runs: f64, parts_surv: f64, total_granules: f64) -> f64 {
     let hit = scattered_in_hit(f_mark);
     let sorted_cap = (max_runs * parts_surv.max(1.0)) / total_granules.max(1.0) + f_mark;
     f_mark.max(hit.min(sorted_cap))
@@ -86,9 +74,7 @@ pub fn estimate_parts_surv(
     } else {
         -(rows_per_unit * (-f_time).ln_1p()).exp_m1()
     };
-    let parts_surv = (disjoint_units * f_time + overlap_units * p_overlap)
-        .ceil()
-        .max(1.0);
+    let parts_surv = (disjoint_units * f_time + overlap_units * p_overlap).ceil().max(1.0);
     (parts_surv, total_units)
 }
 
@@ -134,15 +120,10 @@ pub struct AmCostOut {
 
 /// Evaluates `sift_scan_cost` plus index-only, IN-list, and pathkey merge terms.
 pub fn compute_am_cost(p: &AmCostParams) -> AmCostOut {
-    let time_ratio = ((p.nparts * p.f_time).ceil().max(1.0) / p.nparts.max(1.0))
-        .min(p.parts_surv / p.total_units);
+    let time_ratio = ((p.nparts * p.f_time).ceil().max(1.0) / p.nparts.max(1.0)).min(p.parts_surv / p.total_units);
     let f_prune = prune_share(p.rows * time_ratio, p.rows, p.f_mark, p.total_granules);
     let ncols = f64::from(p.index_ncols.max(1));
-    let filt_num = if p.n_rest > 0 {
-        p.n_filt.max(0)
-    } else {
-        p.n_filt.max(1)
-    };
+    let filt_num = if p.n_rest > 0 { p.n_filt.max(0) } else { p.n_filt.max(1) };
     let filt_share = (f64::from(filt_num) / ncols).min(1.0);
     let rest_share = (f64::from(p.n_rest) / ncols).min(1.0);
     let input = ScanCostIn {
@@ -175,12 +156,7 @@ pub fn compute_am_cost(p: &AmCostParams) -> AmCostOut {
     if p.has_pathkeys {
         total += p.cpu_operator_cost * (p.sel * p.rows).max(1.0) * p.nparts.max(2.0).log2();
     }
-    AmCostOut {
-        startup: c.startup,
-        total,
-        bytes_read: c.bytes_read,
-        f_prune,
-    }
+    AmCostOut { startup: c.startup, total, bytes_read: c.bytes_read, f_prune }
 }
 
 /// Intermediate point-directory geometry (`point_cost` in `src/col/f2/cost.c`).
@@ -192,23 +168,12 @@ pub struct PointCostPlan {
     pub out_pages: f64,
 }
 
-pub fn point_cost_plan(
-    tuples: f64,
-    sel: f64,
-    lookups: i32,
-    share: f64,
-    pages: f64,
-) -> PointCostPlan {
+pub fn point_cost_plan(tuples: f64, sel: f64, lookups: i32, share: f64, pages: f64) -> PointCostPlan {
     let granules = (tuples / GRANULE_ROWS).max(1.0);
     let touched = granules.min((tuples * sel).max(1.0));
     let directory = (f64::from(lookups) * 3.0).min(pages);
     let read = directory + touched * (pages / granules) * share;
-    PointCostPlan {
-        read,
-        directory,
-        touched,
-        out_pages: touched * pages / granules,
-    }
+    PointCostPlan { read, directory, touched, out_pages: touched * pages / granules }
 }
 
 pub fn point_cost_finish(
@@ -217,8 +182,7 @@ pub fn point_cost_finish(
     random_page_cost: f64,
     cpu_operator_cost: f64,
 ) -> (f64, f64) {
-    let total =
-        plan.read * random_page_cost * io_reuse + cpu_operator_cost * plan.touched * GRANULE_ROWS;
+    let total = plan.read * random_page_cost * io_reuse + cpu_operator_cost * plan.touched * GRANULE_ROWS;
     let startup = (plan.directory * random_page_cost * io_reuse).min(total);
     (startup, total)
 }
@@ -263,24 +227,14 @@ impl CostPartCache {
                 db_oid: 0,
                 rel_number: 0,
                 manifest: 0,
-                stats: CostPartStats {
-                    nparts: 0,
-                    uncompacted: 0,
-                    tails: 0,
-                },
+                stats: CostPartStats { nparts: 0, uncompacted: 0, tails: 0 },
                 valid: false,
             }; COST_PART_CACHE_SLOTS],
             next_slot: 0,
         }
     }
 
-    pub fn get(
-        &self,
-        spc_oid: u32,
-        db_oid: u32,
-        rel_number: u32,
-        manifest: u64,
-    ) -> Option<CostPartStats> {
+    pub fn get(&self, spc_oid: u32, db_oid: u32, rel_number: u32, manifest: u64) -> Option<CostPartStats> {
         for e in &self.ring {
             if e.valid
                 && e.manifest == manifest
@@ -294,14 +248,7 @@ impl CostPartCache {
         None
     }
 
-    pub fn put(
-        &mut self,
-        spc_oid: u32,
-        db_oid: u32,
-        rel_number: u32,
-        manifest: u64,
-        stats: CostPartStats,
-    ) {
+    pub fn put(&mut self, spc_oid: u32, db_oid: u32, rel_number: u32, manifest: u64, stats: CostPartStats) {
         for e in &mut self.ring {
             if e.valid && e.spc_oid == spc_oid && e.db_oid == db_oid && e.rel_number == rel_number {
                 e.manifest = manifest;
@@ -309,42 +256,19 @@ impl CostPartCache {
                 return;
             }
         }
-        self.ring[self.next_slot] = CostPartEntry {
-            spc_oid,
-            db_oid,
-            rel_number,
-            manifest,
-            stats,
-            valid: true,
-        };
+        self.ring[self.next_slot] = CostPartEntry { spc_oid, db_oid, rel_number, manifest, stats, valid: true };
         self.next_slot = (self.next_slot + 1) % COST_PART_CACHE_SLOTS;
     }
 }
 
 /// Checks `sift_f2_integer_leaf` (`src/col/f2/cost.c`).
 #[inline]
-pub const fn is_integer_leaf(
-    col_type: u8,
-    path_empty: bool,
-    lane: u8,
-    kind: u8,
-    flags: u16,
-) -> bool {
+pub const fn is_integer_leaf(col_type: u8, path_empty: bool, lane: u8, kind: u8, flags: u16) -> bool {
     let ok_type = matches!(
         col_type,
-        COLT_BOOL
-            | COLT_INT2
-            | COLT_INT4
-            | COLT_INT8
-            | COLT_DATE
-            | COLT_TIMESTAMP
-            | COLT_TIMESTAMPTZ
+        COLT_BOOL | COLT_INT2 | COLT_INT4 | COLT_INT8 | COLT_DATE | COLT_TIMESTAMP | COLT_TIMESTAMPTZ
     );
-    ok_type
-        && path_empty
-        && lane == 0
-        && kind == COLK_SCALAR
-        && (flags & (COLD_LOSSY | COLD_DERIVED)) == 0
+    ok_type && path_empty && lane == 0 && kind == COLK_SCALAR && (flags & (COLD_LOSSY | COLD_DERIVED)) == 0
 }
 
 /// Column metadata passed to [`native_order_matches`].
@@ -373,8 +297,7 @@ pub fn native_order_cols_match(cols: &[NativeOrderCol]) -> bool {
             || c.cell_kind != CELL_INT
             || !is_integer_leaf(c.col_type, c.path_empty, c.lane, c.col_kind, c.flags)
             || ((c.sort_flags & KEY_DESC) != 0) != ((c.indoption & INDOPTION_DESC) != 0)
-            || ((c.sort_flags & KEY_NULLS_FIRST) != 0)
-                != ((c.indoption & INDOPTION_NULLS_FIRST) != 0)
+            || ((c.sort_flags & KEY_NULLS_FIRST) != 0) != ((c.indoption & INDOPTION_NULLS_FIRST) != 0)
         {
             return false;
         }

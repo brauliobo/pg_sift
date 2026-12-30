@@ -11,8 +11,7 @@ pub(crate) const SIFT_CDLA_INDEXED_DIR: u16 = 0x10;
 pub(crate) const SIFT_CDDIR_FLAT_PAGES: u16 = 4;
 pub(crate) const CHAIN_LOG_ROWS_PER_PAGE: u64 = CHAIN_BLCKSZ / 3;
 pub(crate) const CHAIN_LOG_BYTES_PER_ROW: u64 = 100;
-pub(crate) const CHAIN_LOG_BYTES_PER_PAGE: u64 =
-    CHAIN_BLCKSZ + CHAIN_LOG_ROWS_PER_PAGE * CHAIN_LOG_BYTES_PER_ROW;
+pub(crate) const CHAIN_LOG_BYTES_PER_PAGE: u64 = CHAIN_BLCKSZ + CHAIN_LOG_ROWS_PER_PAGE * CHAIN_LOG_BYTES_PER_ROW;
 
 /// Format-agnostic relation file locator triple `(spc_oid, db_oid, rel_number)`.
 pub use sift_abi::ffi::CRelFileLocator as CacheRelLocator;
@@ -187,35 +186,18 @@ impl<Cx, Log> ChainCacheCore<Cx, Log> {
 
     /// Takes the uncached PD or CD slot (if present) for cleanup.
     pub fn take_uncached(&mut self, is_cd: bool) -> Option<ChainSlot<Cx, Log>> {
-        if is_cd {
-            self.uncached_cd.take()
-        } else {
-            self.uncached_pd.take()
-        }
+        if is_cd { self.uncached_cd.take() } else { self.uncached_pd.take() }
     }
 
     /// Replaces the uncached PD or CD slot, returning the previously installed slot.
-    pub fn replace_uncached(
-        &mut self,
-        is_cd: bool,
-        mut slot: ChainSlot<Cx, Log>,
-    ) -> Option<ChainSlot<Cx, Log>> {
+    pub fn replace_uncached(&mut self, is_cd: bool, mut slot: ChainSlot<Cx, Log>) -> Option<ChainSlot<Cx, Log>> {
         slot.ready = true;
-        if is_cd {
-            self.uncached_cd.replace(slot)
-        } else {
-            self.uncached_pd.replace(slot)
-        }
+        if is_cd { self.uncached_cd.replace(slot) } else { self.uncached_pd.replace(slot) }
     }
 
     /// Looks up a ready slot (cached or matching uncached). If a cached slot is
     /// found with `!ready`, removes and returns it in `dropped_unready`.
-    pub fn find_ready(
-        &mut self,
-        key: &ChainKey,
-        is_cd: bool,
-        mgen_match: Option<u64>,
-    ) -> ChainReadyLookup<Cx, Log>
+    pub fn find_ready(&mut self, key: &ChainKey, is_cd: bool, mgen_match: Option<u64>) -> ChainReadyLookup<Cx, Log>
     where
         Cx: Copy,
         Log: Copy,
@@ -223,51 +205,29 @@ impl<Cx, Log> ChainCacheCore<Cx, Log> {
         if let Some(s) = self.slots.get(key).copied() {
             if !s.ready {
                 let dropped = self.remove_slot(key);
-                return ChainReadyLookup {
-                    found: None,
-                    dropped_unready: dropped,
-                };
+                return ChainReadyLookup { found: None, dropped_unready: dropped };
             }
-            return ChainReadyLookup {
-                found: Some((false, s)),
-                dropped_unready: None,
-            };
+            return ChainReadyLookup { found: Some((false, s)), dropped_unready: None };
         }
-        let uncached = if is_cd {
-            self.uncached_cd
-        } else {
-            self.uncached_pd
-        };
+        let uncached = if is_cd { self.uncached_cd } else { self.uncached_pd };
         if let Some(u) = uncached
             && u.ready
             && u.key == *key
             && mgen_match.is_none_or(|mg| u.manifest_gen == mg)
         {
-            return ChainReadyLookup {
-                found: Some((true, u)),
-                dropped_unready: None,
-            };
+            return ChainReadyLookup { found: Some((true, u)), dropped_unready: None };
         }
-        ChainReadyLookup {
-            found: None,
-            dropped_unready: None,
-        }
+        ChainReadyLookup { found: None, dropped_unready: None }
     }
 
     /// Finds the oldest ready slot not used in the active transaction.
-    pub(crate) fn oldest_evictable_key(
-        &self,
-        used_in_xact: impl Fn(u64) -> bool,
-    ) -> Option<ChainKey> {
-        self.slots
-            .oldest_key_matching(|s| s.ready && !used_in_xact(s.tick))
+    pub(crate) fn oldest_evictable_key(&self, used_in_xact: impl Fn(u64) -> bool) -> Option<ChainKey> {
+        self.slots.oldest_key_matching(|s| s.ready && !used_in_xact(s.tick))
     }
 
     /// Returns the tick of the oldest evictable slot, or `u64::MAX` if none.
     pub fn oldest_evictable_tick(&self, used_in_xact: impl Fn(u64) -> bool) -> u64 {
-        self.oldest_evictable_key(used_in_xact)
-            .and_then(|k| self.slots.get(&k))
-            .map_or(u64::MAX, |s| s.tick)
+        self.oldest_evictable_key(used_in_xact).and_then(|k| self.slots.get(&k)).map_or(u64::MAX, |s| s.tick)
     }
 
     /// Evicts the oldest evictable slot and returns it for host cleanup.

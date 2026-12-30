@@ -34,11 +34,7 @@ pub const fn inset_table_dims(n: u32) -> (u32, u32) {
         w_need.next_power_of_two()
     };
     let c_need = 2 * n;
-    let cap = if c_need <= 32 {
-        32
-    } else {
-        c_need.next_power_of_two()
-    };
+    let cap = if c_need <= 32 { 32 } else { c_need.next_power_of_two() };
     (words, cap)
 }
 
@@ -179,9 +175,7 @@ pub const fn inset_types_ok(arr_elem: u32, vartype: u32) -> bool {
     const fn is_col(t: u32) -> bool {
         is_int(t) || matches!(t, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
     }
-    is_col(vartype)
-        && is_col(arr_elem)
-        && (arr_elem == vartype || (is_int(arr_elem) && is_int(vartype)))
+    is_col(vartype) && is_col(arr_elem) && (arr_elem == vartype || (is_int(arr_elem) && is_int(vartype)))
 }
 
 // ---- BM25 text-bridge & periodic calendar helpers ----
@@ -192,13 +186,7 @@ const SEARCH_KEY_ROW_OPS: f64 = 530.0;
 
 /// Computes `(total_cost, granule_touch_fraction)` for BM25-bridge search scans.
 #[must_use]
-pub fn text_bridge_cost(
-    tuples: f64,
-    granule_rows: f64,
-    sel: f64,
-    dict_cost: f64,
-    cpu_op_cost: f64,
-) -> (f64, f64) {
+pub fn text_bridge_cost(tuples: f64, granule_rows: f64, sel: f64, dict_cost: f64, cpu_op_cost: f64) -> (f64, f64) {
     let rows = tuples.max(1.0);
     let granules = (rows / granule_rows).ceil().max(1.0);
     let rpg = rows / granules;
@@ -209,10 +197,7 @@ pub fn text_bridge_cost(
     } else {
         -((-sel).ln_1p() * rpg).exp_m1()
     };
-    (
-        dict_cost + rows * sel * SEARCH_BRIDGE_OPS * cpu_op_cost,
-        touch,
-    )
+    (dict_cost + rows * sel * SEARCH_BRIDGE_OPS * cpu_op_cost, touch)
 }
 
 /// Decides whether a key index scan beats walking BM25 postings.
@@ -260,11 +245,7 @@ pub fn periodic_to_char_window(bytes: &[u8]) -> (i32, bool) {
     let mut first: i32 = -1;
     let mut rest = bytes;
     while let Some(&b0) = rest.first() {
-        if let Some((t, tok)) = TOK
-            .iter()
-            .enumerate()
-            .find(|(_, tok)| rest.starts_with(tok))
-        {
+        if let Some((t, tok)) = TOK.iter().enumerate().find(|(_, tok)| rest.starts_with(tok)) {
             let t = t as i32;
             if t <= last {
                 return (-1, false);

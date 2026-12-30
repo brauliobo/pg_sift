@@ -90,12 +90,7 @@ impl RsKeyStore {
     }
     pub fn get_cached(&mut self, key: RunKey) -> *mut c_void {
         if self.pin == Some(key) {
-            return RUN_CACHE.with(|cell| {
-                cell.borrow()
-                    .entries
-                    .get(&key)
-                    .map_or(ptr::null_mut(), |e| e.dict)
-            });
+            return RUN_CACHE.with(|cell| cell.borrow().entries.get(&key).map_or(ptr::null_mut(), |e| e.dict));
         }
         self.unpin();
         if !self.local_dict.is_null() {
@@ -139,14 +134,7 @@ impl RsKeyStore {
                     cache.registered = true;
                     cache.entries.insert(
                         key,
-                        CachedRunEntry {
-                            dict,
-                            dict_mcxt,
-                            words: ptr::null_mut(),
-                            bits: 0,
-                            pins: 1,
-                            used: 0,
-                        },
+                        CachedRunEntry { dict, dict_mcxt, words: ptr::null_mut(), bits: 0, pins: 1, used: 0 },
                     );
                     first
                 });
@@ -196,11 +184,7 @@ impl RsKeyStore {
 pub extern "C" fn sift_rs_ks_cache_oldest() -> u64 {
     RUN_CACHE.with(|cell| {
         let cache = cell.borrow();
-        cache
-            .idle
-            .front()
-            .and_then(|k| cache.entries.get(k))
-            .map_or(u64::MAX, |e| e.used)
+        cache.idle.front().and_then(|k| cache.entries.get(k)).map_or(u64::MAX, |e| e.used)
     })
 }
 pub extern "C" fn sift_rs_ks_cache_evict() -> bool {
@@ -221,8 +205,7 @@ pub extern "C" fn sift_rs_ks_cache_evict() -> bool {
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_ks_view_drop(ptr: *mut c_void) {
-    let Some(mut ks) = (unsafe { sift_pg_base::guard::take_raw_box(ptr.cast::<RsKeyStore>()) })
-    else {
+    let Some(mut ks) = (unsafe { sift_pg_base::guard::take_raw_box(ptr.cast::<RsKeyStore>()) }) else {
         return;
     };
     ks.unpin();

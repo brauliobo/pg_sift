@@ -3,8 +3,8 @@ use crate::abi::spec::CSiftAggCall;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::externs as pg;
 use crate::two::abi::{
-    CTwoArm, CTwoPlan, SIFT_AGG_MAX_KEYS, pg_bms_add_member, pg_bms_free, pg_bms_is_member,
-    pg_equal, pg_expr_type_info, pg_lappend, pg_lappend_int, pg_list_member, pg_pull_vars,
+    CTwoArm, CTwoPlan, SIFT_AGG_MAX_KEYS, pg_bms_add_member, pg_bms_free, pg_bms_is_member, pg_equal,
+    pg_expr_type_info, pg_lappend, pg_lappend_int, pg_list_member, pg_pull_vars,
 };
 use crate::two::disjoint::two_row_id;
 use crate::two::plan_exports::{sift_rs_two_build_set_mask, sift_rs_two_is_numeric_gen_agg};
@@ -33,9 +33,7 @@ pub unsafe fn refused(t: &mut CTwoPlan, code: u32, msg: &str) -> Result<bool, Si
 pub unsafe fn two_phvs(n: *mut c_void, t: &mut CTwoPlan) -> Result<*mut c_void, SiftError> {
     let mut rewritten = core::ptr::null_mut();
     unsafe {
-        crate::guard::call_host(|eb| {
-            pg::sift_two_pg_replace(n.cast(), (t as *mut CTwoPlan).cast(), &mut rewritten, eb)
-        })
+        crate::guard::call_host(|eb| pg::sift_two_pg_replace(n.cast(), (t as *mut CTwoPlan).cast(), &mut rewritten, eb))
     }?;
     Ok(rewritten.cast())
 }
@@ -52,15 +50,7 @@ unsafe fn add_arm(
         let mut f = 0;
 
         crate::guard::call_host(|eb| {
-            pg::sift_two_pg_subquery(
-                &mut usable_value,
-                &mut is_sift,
-                rel.cast(),
-                &mut subroot,
-                &mut path,
-                &mut f,
-                eb,
-            )
+            pg::sift_two_pg_subquery(&mut usable_value, &mut is_sift, rel.cast(), &mut subroot, &mut path, &mut f, eb)
         })?;
         let arm_no = t.narms + 1;
         if !usable_value {
@@ -86,32 +76,18 @@ unsafe fn add_arm(
             return refused(
                 t,
                 AGG_REFUSE_TWO_ARMS,
-                &format!(
-                    "arm {arm_no} is not an aggregate (it has DISTINCT, windows, grouping sets or no GROUP BY)"
-                ),
+                &format!("arm {arm_no} is not an aggregate (it has DISTINCT, windows, grouping sets or no GROUP BY)"),
             );
         }
         if shape == 2 {
-            return refused(
-                t,
-                AGG_REFUSE_TWO_ARMS,
-                &format!("arm {arm_no} has an OFFSET 0 optimization fence"),
-            );
+            return refused(t, AGG_REFUSE_TWO_ARMS, &format!("arm {arm_no} has an OFFSET 0 optimization fence"));
         }
         if shape == 3 {
-            return refused(
-                t,
-                AGG_REFUSE_TWO_ARMS,
-                &format!("arm {arm_no} has LIMIT without ORDER BY"),
-            );
+            return refused(t, AGG_REFUSE_TWO_ARMS, &format!("arm {arm_no} has LIMIT without ORDER BY"));
         }
         let sub = subroot;
         if path.is_null() {
-            return refused(
-                t,
-                AGG_REFUSE_TWO_ARMS,
-                &format!("arm {arm_no} has no usable aggregate path"),
-            );
+            return refused(t, AGG_REFUSE_TWO_ARMS, &format!("arm {arm_no} has no usable aggregate path"));
         }
         if is_sift {
             t.candidate = true;
@@ -121,9 +97,7 @@ unsafe fn add_arm(
         for var in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let mut tle_target_expr = core::ptr::null_mut();
 
-            crate::guard::call_host(|eb| {
-                pg::sift_two_pg_tle(sub.cast(), var.cast(), &mut tle_target_expr, eb)
-            })?;
+            crate::guard::call_host(|eb| pg::sift_two_pg_tle(sub.cast(), var.cast(), &mut tle_target_expr, eb))?;
             let target_expr = tle_target_expr;
             if target_expr.is_null() {
                 return refused(
@@ -137,14 +111,7 @@ unsafe fn add_arm(
                 pg_lappend(cols, target_expr.cast())
             }?;
         }
-        let scan_path = super::ops::subquery_path(
-            t.root,
-            rel,
-            path.cast(),
-            sub.cast(),
-            vars,
-            i64::from(t.ncols),
-        )?;
+        let scan_path = super::ops::subquery_path(t.root, rel, path.cast(), sub.cast(), vars, i64::from(t.ncols))?;
         if t.narms == t.arm_capacity {
             t.arm_capacity = (t.arm_capacity * 2).max(1);
             let bytes = (t.arm_capacity as usize) * size_of::<CTwoArm>();
@@ -156,13 +123,8 @@ unsafe fn add_arm(
             t.arm = raw.cast::<CTwoArm>();
         }
         {
-            *t.arm.add(t.narms as usize) = CTwoArm {
-                rel: rel.cast(),
-                sub: sub.cast(),
-                cols,
-                id: id.cast(),
-                path: scan_path.cast(),
-            };
+            *t.arm.add(t.narms as usize) =
+                CTwoArm { rel: rel.cast(), sub: sub.cast(), cols, id: id.cast(), path: scan_path.cast() };
         }
         t.narms += 1;
         Ok(true)
@@ -184,8 +146,7 @@ unsafe fn collect_arms(
         let mut found = false;
         for ai in crate::abi::pg_leaves::list_iter_ptr::<u8>(arl.cast()) {
             let (mut parent_matches, mut valid_child, mut inherited) = (false, false, false);
-            let (mut child, mut child_vars, mut child_index) =
-                (ptr::null_mut(), ptr::null_mut(), 0);
+            let (mut child, mut child_vars, mut child_index) = (ptr::null_mut(), ptr::null_mut(), 0);
             crate::guard::call_host(|eb| {
                 pg::sift_two_pg_append(
                     &mut parent_matches,
@@ -305,19 +266,13 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         let has_group = !sift_pg_base::sys::pg_query_group_clause(parse).is_null();
         let pgc = sift_pg_base::sys::pg_planner_groups(t.root.cast());
         let nge = list_len(t.group_exprs);
-        let key_raw = crate::common::pg_alloc_bytes(
-            ptr::null_mut(),
-            (nge.max(1) as usize) * size_of::<CSiftAggCol>(),
-            0,
-            true,
-        )?;
+        let key_raw =
+            crate::common::pg_alloc_bytes(ptr::null_mut(), (nge.max(1) as usize) * size_of::<CSiftAggCol>(), 0, true)?;
         (*t.spec).key = key_raw.cast::<CSiftAggCol>();
         t.sorted = !sets && has_sort;
         let mut pgc_it = crate::abi::pg_leaves::list_iter_ptr::<u8>(pgc.cast());
-        for e in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.group_exprs.cast()).take(nge as usize)
-        {
-            let non_null_constant = sift_pg_base::sys::pg_node_tag(e.cast())
-                == sift_pg_base::sys::pg_layout().t_const
+        for e in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.group_exprs.cast()).take(nge as usize) {
+            let non_null_constant = sift_pg_base::sys::pg_node_tag(e.cast()) == sift_pg_base::sys::pg_layout().t_const
                 && !sift_pg_base::sys::pg_const_isnull(e.cast());
             if non_null_constant && !sets {
                 continue;
@@ -337,11 +292,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
             };
             if !ok {
                 let knum = nkeys + 1;
-                return refused(
-                    t,
-                    AGG_REFUSE_KEY,
-                    &format!("the outer key {knum} is not one the node groups by"),
-                );
+                return refused(t, AGG_REFUSE_KEY, &format!("the outer key {knum} is not one the node groups by"));
             }
 
             (*t.spec).nkeys += 1;
@@ -370,16 +321,9 @@ fn key_index_of(t: &CTwoPlan, sref: u32) -> Result<c_int, SiftError> {
 }
 pub unsafe fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
     unsafe {
-        let sets = sift_pg_base::sys::pg_query_grouping_sets(sift_pg_base::sys::pg_planner_parse(
-            t.root.cast(),
-        ));
+        let sets = sift_pg_base::sys::pg_query_grouping_sets(sift_pg_base::sys::pg_planner_parse(t.root.cast()));
         let nsets = list_len(sets.cast());
-        let raw = crate::common::pg_alloc_bytes(
-            ptr::null_mut(),
-            (nsets.max(1) as usize) * size_of::<u32>(),
-            0,
-            false,
-        )?;
+        let raw = crate::common::pg_alloc_bytes(ptr::null_mut(), (nsets.max(1) as usize) * size_of::<u32>(), 0, false)?;
         (*t.spec).set_mask = raw.cast::<u32>();
         for set in crate::abi::pg_leaves::list_iter_ptr::<u8>(sets.cast()).take(nsets as usize) {
             let n = list_len(set.cast());
@@ -389,11 +333,7 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
             }
             let mut mask = 0u32;
             if !{ sift_rs_two_build_set_mask(&idxs, &mut mask) } {
-                return refused(
-                    t,
-                    AGG_REFUSE_KEY,
-                    "a grouping set of the outer statement is not over its keys",
-                );
+                return refused(t, AGG_REFUSE_KEY, "a grouping set of the outer statement is not over its keys");
             }
             {
                 let at = (*t.spec).nsets as usize;
@@ -476,9 +416,7 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
         let mut arg = core::ptr::null_mut();
         let mut agg_arg_input_kind = u64::from(g.kind);
 
-        crate::guard::call_host(|eb| {
-            pg::sift_two_pg_agg_arg(a.cast(), &mut arg, &mut agg_arg_input_kind, eb)
-        })?;
+        crate::guard::call_host(|eb| pg::sift_two_pg_agg_arg(a.cast(), &mut arg, &mut agg_arg_input_kind, eb))?;
         let input_kind = agg_arg_input_kind;
         g.kind = input_kind as u32;
         if !arg.is_null() {
@@ -533,17 +471,12 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
         Ok(true)
     }
 }
-pub unsafe fn compile_aggs(
-    t: &mut CTwoPlan,
-    exprs: *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
+pub unsafe fn compile_aggs(t: &mut CTwoPlan, exprs: *mut sift_abi::PgList) -> Result<bool, SiftError> {
     unsafe {
         let all = pg_pull_vars(exprs.cast(), true)?;
         let mut aggs: *mut c_void = ptr::null_mut();
-        let (t_aggref, t_gfunc) = (
-            sift_pg_base::sys::pg_layout().t_aggref,
-            sift_pg_base::sys::pg_layout().t_groupingfunc,
-        );
+        let (t_aggref, t_gfunc) =
+            (sift_pg_base::sys::pg_layout().t_aggref, sift_pg_base::sys::pg_layout().t_groupingfunc);
         for n in crate::abi::pg_leaves::list_iter_ptr::<u8>(all.cast()) {
             let nt = sift_pg_base::sys::pg_node_tag(n.cast());
             if (nt == t_aggref || nt == t_gfunc) && !{ pg_list_member(aggs.cast(), n) }? {
@@ -551,23 +484,15 @@ pub unsafe fn compile_aggs(
             }
         }
         let na = list_len(aggs.cast());
-        let agg_raw = crate::common::pg_alloc_bytes(
-            ptr::null_mut(),
-            (na.max(1) as usize) * size_of::<CSiftAggCall>(),
-            0,
-            true,
-        )?;
+        let agg_raw =
+            crate::common::pg_alloc_bytes(ptr::null_mut(), (na.max(1) as usize) * size_of::<CSiftAggCall>(), 0, true)?;
         let fn_sz = super::ops::SIFT_AGG_FUNC_SIZE;
-        let func_raw =
-            crate::common::pg_alloc_bytes(ptr::null_mut(), (na.max(1) as usize) * fn_sz, 0, true)?;
+        let func_raw = crate::common::pg_alloc_bytes(ptr::null_mut(), (na.max(1) as usize) * fn_sz, 0, true)?;
         {
             (*t.spec).agg = agg_raw.cast::<CSiftAggCall>();
             (*t.spec).func = func_raw.cast();
         }
-        for (idx, n) in crate::abi::pg_leaves::list_iter_ptr::<u8>(aggs.cast())
-            .take(na as usize)
-            .enumerate()
-        {
+        for (idx, n) in crate::abi::pg_leaves::list_iter_ptr::<u8>(aggs.cast()).take(na as usize).enumerate() {
             let idx = idx as i32;
             let mut in_tl = false;
             for te in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.scan_tlist.cast()) {

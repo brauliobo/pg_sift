@@ -1,7 +1,7 @@
 use super::*;
 pub use sift_f2_cube::host_abi_types::{
-    ScopeRootV3C, SiftScopeDimDescC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC,
-    SiftScopeMetaHeaderC, SiftScopeOptStreamFooterC,
+    ScopeRootV3C, SiftScopeDimDescC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaHeaderC,
+    SiftScopeOptStreamFooterC,
 };
 /// C-ABI mirror of `SiftScopeL2Root` (104 bytes).
 #[repr(C)]

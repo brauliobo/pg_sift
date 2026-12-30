@@ -2,14 +2,10 @@ use crate::consts::SF1P_NULL;
 use crate::engine::preagg_eval::{
     sift_rs_eng_leaf_passes_int, sift_rs_eng_leaf_passes_str_eq, sift_rs_eng_leaf_verdict,
 };
-use crate::engine::{
-    SF1O_EQ, SF1O_NE, SF1V_ALL, SF1V_NONE, SIFT_CAL_DAY, SIFT_CAL_MONTH, sift_rs_eng_cmp_holds,
-};
+use crate::engine::{SF1O_EQ, SF1O_NE, SF1V_ALL, SF1V_NONE, SIFT_CAL_DAY, SIFT_CAL_MONTH, sift_rs_eng_cmp_holds};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-};
+use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::{DATEOID, USECS_PER_DAY};
 const SF1P_AND: c_int = 4;
 const SF1P_OR: c_int = 5;
@@ -36,25 +32,12 @@ pub struct CubeAggFlatC {
 use crate::engine::pg::preagg_pred::{sift_f1_line_acc, sift_f1_sum_acc};
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn extreme_acc(
-    is_float: bool,
-    min: bool,
-    n: i64,
-    imin: i64,
-    imax: i64,
-    fmin: f64,
-    fmax: f64,
-    out: &mut AggAccC,
-) {
+pub fn extreme_acc(is_float: bool, min: bool, n: i64, imin: i64, imax: i64, fmin: f64, fmax: f64, out: &mut AggAccC) {
     out.n = n;
     if n == 0 {
         return;
     }
-    out.v0 = if is_float {
-        (if min { fmin } else { fmax }).to_bits()
-    } else {
-        (if min { imin } else { imax }) as u64
-    };
+    out.v0 = if is_float { (if min { fmin } else { fmax }).to_bits() } else { (if min { imin } else { imax }) as u64 };
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -87,24 +70,15 @@ pub struct PredHostCbs {
     pub cal_cell: unsafe fn(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> c_int,
     pub cal_next_cell: unsafe fn(grain: c_int, day: i64) -> i64,
     pub text_bytes: unsafe fn(t: *const c_void, ptr_out: *mut *const u8, len_out: *mut u32),
-    pub varstr_cmp:
-        unsafe fn(a: *const u8, alen: c_int, b: *const u8, blen: c_int, collid: u32) -> c_int,
+    pub varstr_cmp: unsafe fn(a: *const u8, alen: c_int, b: *const u8, blen: c_int, collid: u32) -> c_int,
 }
 pub unsafe fn sift_rs_f1_pred_verdict(pr: &SiftF1PredC, z: &SiftSrcUnitAggC) -> c_int {
     unsafe {
         if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
-            let mut v = if pr.kind == SF1P_AND {
-                SF1V_ALL
-            } else {
-                SF1V_NONE
-            };
+            let mut v = if pr.kind == SF1P_AND { SF1V_ALL } else { SF1V_NONE };
             for child in opt_slice(pr.kid, pr.n.max(0) as usize) {
                 let k = sift_rs_f1_pred_verdict(child, z);
-                v = if pr.kind == SF1P_AND {
-                    v.min(k)
-                } else {
-                    v.max(k)
-                };
+                v = if pr.kind == SF1P_AND { v.min(k) } else { v.max(k) };
             }
             return v;
         }
@@ -124,12 +98,7 @@ pub unsafe fn sift_rs_f1_pred_verdict(pr: &SiftF1PredC, z: &SiftSrcUnitAggC) -> 
         )
     }
 }
-pub unsafe fn sift_rs_f1_pred_passes(
-    p: &SiftF1PredC,
-    h: *const SiftSrcHistC,
-    r: u32,
-    cbs: &PredHostCbs,
-) -> bool {
+pub unsafe fn sift_rs_f1_pred_passes(p: &SiftF1PredC, h: *const SiftSrcHistC, r: u32, cbs: &PredHostCbs) -> bool {
     unsafe {
         let (pr, cb) = (p, cbs);
         if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
@@ -179,14 +148,7 @@ pub unsafe fn sift_rs_f1_pred_passes(
             let cmp = (cb.varstr_cmp)(val_p, val_len as i32, sp, sl as i32, pr.collid);
             return sift_rs_eng_cmp_holds(pr.op, cmp);
         }
-        sift_rs_eng_leaf_passes_int(
-            pr.kind,
-            pr.op,
-            pr.val,
-            opt_slice(pr.set, pr.n.max(0) as usize),
-            false,
-            key_r,
-        )
+        sift_rs_eng_leaf_passes_int(pr.kind, pr.op, pr.val, opt_slice(pr.set, pr.n.max(0) as usize), false, key_r)
     }
 }
 pub unsafe fn sift_rs_f1_pred_cell(
@@ -274,10 +236,7 @@ pub unsafe fn sift_rs_f1_hist_merge_dist(
         let keys = opt_slice(hr.key, ng);
         for (ru, (&cnt, &k)) in counts.iter().zip(keys).enumerate() {
             let r = ru as u32;
-            if cnt == 0
-                || (hr.has_null && r == hr.ngroups - 1)
-                || keep_cb.is_some_and(|f| !f(keep_arg, h, r))
-            {
+            if cnt == 0 || (hr.has_null && r == hr.ngroups - 1) || keep_cb.is_some_and(|f| !f(keep_arg, h, r)) {
                 continue;
             }
             if text {
@@ -313,15 +272,9 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
         let null_group = hr.has_null && r == hr.ngroups.saturating_sub(1);
         let cnt = i64::from(opt_slice(hr.count, ng)[ru]);
         let naggs_u = naggs.max(0) as usize;
-        for (g, o) in opt_slice(aggs, naggs_u)
-            .iter()
-            .zip(opt_slice_mut(out, naggs_u))
-        {
+        for (g, o) in opt_slice(aggs, naggs_u).iter().zip(opt_slice_mut(out, naggs_u)) {
             *o = AggAccC::default();
-            if !opt_slice(g.f, g.nf.max(0) as usize)
-                .iter()
-                .all(|f| sift_rs_f1_pred_passes(f, h, r, &*cbs))
-            {
+            if !opt_slice(g.f, g.nf.max(0) as usize).iter().all(|f| sift_rs_f1_pred_passes(f, h, r, &*cbs)) {
                 continue;
             }
             let gkind = g.kind as u32;
@@ -348,22 +301,11 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
                 if gkind == SAGG_COUNT {
                     o.n = nn;
                 } else if gkind == SAGG_MIN || gkind == SAGG_MAX {
-                    let (imin, imax) = (
-                        opt_slice(hr.min[m], ng)[ru],
-                        opt_slice(hr.max[m], ng)[ru],
-                    );
+                    let (imin, imax) = (opt_slice(hr.min[m], ng)[ru], opt_slice(hr.max[m], ng)[ru]);
                     extreme_acc(g.is_float, gkind == SAGG_MIN, nn, imin, imax, 0.0, 0.0, o);
                 } else {
-                    let isum = if g.is_float {
-                        0
-                    } else {
-                        hr.sum[m].cast::<i128>().add(ru).read_unaligned()
-                    };
-                    let fsum = if g.is_float {
-                        opt_slice(hr.sumf[m], ng)[ru]
-                    } else {
-                        0.0
-                    };
+                    let isum = if g.is_float { 0 } else { hr.sum[m].cast::<i128>().add(ru).read_unaligned() };
+                    let fsum = if g.is_float { opt_slice(hr.sumf[m], ng)[ru] } else { 0.0 };
                     sift_f1_sum_acc(g.is_float, nn, isum, fsum, o);
                 }
             }
@@ -401,16 +343,7 @@ pub unsafe fn sift_rs_eng_cube_global_acc(
         if n > 0 && !zr.has_minmax {
             return false;
         }
-        extreme_acc(
-            gr.is_float,
-            gkind == SAGG_MIN,
-            n,
-            zr.min,
-            zr.max,
-            zr.min_f,
-            zr.max_f,
-            &mut *out,
-        );
+        extreme_acc(gr.is_float, gkind == SAGG_MIN, n, zr.min, zr.max, zr.min_f, zr.max_f, &mut *out);
         true
     }
 }
@@ -436,11 +369,7 @@ pub unsafe fn sift_rs_eng_cube_cal_keep(
             for p in preds {
                 if p.leaf == hist_leaf {
                     let pv = if is_null {
-                        if sift_rs_f1_pred_passes(p, h, r, &*cbs) {
-                            SF1V_ALL
-                        } else {
-                            SF1V_NONE
-                        }
+                        if sift_rs_f1_pred_passes(p, h, r, &*cbs) { SF1V_ALL } else { SF1V_NONE }
                     } else {
                         sift_rs_f1_pred_cell(p, cal_type, h, r, &*cbs)
                     };

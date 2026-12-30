@@ -92,15 +92,7 @@ pub(crate) fn pg_result_row(
 ) -> Result<u64, SiftError> {
     let mut out = 0;
     unsafe {
-        host_status!(
-            bm25_pg_row,
-            fcinfo,
-            kinds.as_ptr(),
-            vals.as_ptr(),
-            nulls.as_ptr(),
-            kinds.len() as i32,
-            &mut out
-        )
+        host_status!(bm25_pg_row, fcinfo, kinds.as_ptr(), vals.as_ptr(), nulls.as_ptr(), kinds.len() as i32, &mut out)
     }?;
     Ok(out)
 }
@@ -153,9 +145,7 @@ pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
                 22 => seg_test::sql_test_wbuf_reads(fcinfo, o),
                 #[cfg(feature = "testing")]
                 23 => seg_test::sql_test_bm25_wbuf_seal(fcinfo, o),
-                _ => Err(SiftError::invariant(format!(
-                    "unknown bm25_sql_entry id {id}"
-                ))),
+                _ => Err(SiftError::invariant(format!("unknown bm25_sql_entry id {id}"))),
             }
         };
         crate::guard::run_ffi(err, _f)

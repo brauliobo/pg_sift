@@ -71,12 +71,7 @@ pub(crate) fn shm_probe<T: QuarSlot>(index: &[u16], entries: &[T], key: QuarKey)
 }
 
 /// Finds `key` in `entries[..nused]` via `index`.
-pub fn shm_find_raw<T: QuarSlot>(
-    index: &[u16],
-    entries: &[T],
-    nused: usize,
-    key: QuarKey,
-) -> Option<usize> {
+pub fn shm_find_raw<T: QuarSlot>(index: &[u16], entries: &[T], nused: usize, key: QuarKey) -> Option<usize> {
     let p = shm_probe(index, entries, key);
     let slot = index[p];
     if slot == 0 {
@@ -119,11 +114,7 @@ pub fn shm_unindex<T: QuarSlot>(index: &mut [u16], entries: &[T], key: QuarKey) 
 }
 
 /// Selects a matching, free, oldest persisted-flaggable, or (if allowed) oldest slot.
-pub fn slot_for_slice<T: QuarSlot>(
-    list: &[T],
-    key: QuarKey,
-    allow_unpersisted: bool,
-) -> Option<usize> {
+pub fn slot_for_slice<T: QuarSlot>(list: &[T], key: QuarKey, allow_unpersisted: bool) -> Option<usize> {
     let mut free: Option<usize> = None;
     let mut oldest: Option<usize> = None;
     let mut oldest_persisted: Option<usize> = None;
@@ -146,8 +137,7 @@ pub fn slot_for_slice<T: QuarSlot>(
             oldest_persisted = Some(i);
         }
     }
-    free.or(oldest_persisted)
-        .or(if allow_unpersisted { oldest } else { None })
+    free.or(oldest_persisted).or(if allow_unpersisted { oldest } else { None })
 }
 
 /// Allocates or reuses a slot in `QuarShm`, updating `index` and `nused`.
@@ -179,12 +169,7 @@ pub fn shm_alloc_slot<T: QuarSlot>(
 }
 
 /// Merges `src` into `dst` with standby disambiguation, zeroing `src`'s delta counters.
-pub fn take_entry_slot<T: QuarSlot>(
-    dst: &mut T,
-    src: &mut T,
-    recovery: bool,
-    changed: &mut bool,
-) -> bool {
+pub fn take_entry_slot<T: QuarSlot>(dst: &mut T, src: &mut T, recovery: bool, changed: &mut bool) -> bool {
     let was = dst.is_used() && dst.is_confirmed();
     let replaced = !dst.same_file(src.key());
     if replaced {
@@ -209,11 +194,7 @@ pub fn take_entry_slot<T: QuarSlot>(
         || (src.detections() > 0 && disp == DamageDisposition::ConfirmQuarantine);
     dst.set_confirmed(confirmed);
     src.clear_counts();
-    *changed |= if replaced {
-        was || confirmed
-    } else {
-        was != confirmed
-    };
+    *changed |= if replaced { was || confirmed } else { was != confirmed };
     confirmed
 }
 
@@ -304,11 +285,7 @@ pub fn collect_rows_slices<T: QuarSlot>(
 }
 
 /// Audits active confirmed entries in `entries` against `atomic_active`.
-pub fn audit_active_slice<T: QuarSlot>(
-    entries: &[T],
-    my_db: u32,
-    atomic_active: u32,
-) -> QuarActiveCount {
+pub fn audit_active_slice<T: QuarSlot>(entries: &[T], my_db: u32, atomic_active: u32) -> QuarActiveCount {
     let mut here = 0i32;
     let mut all = 0u32;
     for e in entries {
@@ -342,13 +319,7 @@ pub struct QuarBackendState {
 
 impl QuarBackendState {
     pub const fn new() -> Self {
-        Self {
-            unpublished: false,
-            damage_unseen: false,
-            damage_code: 0,
-            persisting: false,
-            asks: Vec::new(),
-        }
+        Self { unpublished: false, damage_unseen: false, damage_code: 0, persisting: false, asks: Vec::new() }
     }
 
     /// Records a detected corruption SQLSTATE.
@@ -381,11 +352,7 @@ impl QuarBackendState {
         if self.asks.iter().any(|a| a.index_oid == index_oid) {
             return false;
         }
-        self.asks.push(PersistAskItem {
-            index_oid,
-            file,
-            subject,
-        });
+        self.asks.push(PersistAskItem { index_oid, file, subject });
         true
     }
 
@@ -407,10 +374,7 @@ pub fn local_is_persisted<T: QuarSlot>(local: &[T], key: QuarKey) -> bool {
 
 /// Finds the first matching entry in `local` and returns its reason bytes.
 pub fn local_find_reason<T: QuarSlot>(local: &[T], key: QuarKey) -> Option<&[u8]> {
-    local
-        .iter()
-        .find(|e| e.same_file(key))
-        .map(QuarSlot::reason_bytes)
+    local.iter().find(|e| e.same_file(key)).map(QuarSlot::reason_bytes)
 }
 
 /// Computes planner cost estimate values for a quarantined index (`sift_quarantine_cost`).

@@ -9,35 +9,29 @@ use crate::manifest::fsm::rt_struct::page_lsn;
 use crate::manifest::mf::io::sift_f2_note_plan_tail_hydration;
 use crate::manifest::mf::io::{
     CSiftManifestEdit, CSiftPlanTailStats, PublishGuard, SIFT_F2_FMT_2_3, SIFT_PART_TAIL_VER,
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PT_PART_TAIL, SiftMfPgPageExpectSnapTryArgs, disk_tail_blk,
-    free_opt, is_tail_backed, rel_name_str, sift_mf_pg_cddir_load_try,
-    sift_mf_pg_page_expect_snap_try, sift_mf_pg_part_appends, sift_mf_pg_part_lock_held,
-    sift_mf_pg_phase_visit, sift_mf_pg_plan_cache_get_try, sift_mf_pg_plan_match_cb_try,
+    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PT_PART_TAIL, SiftMfPgPageExpectSnapTryArgs, disk_tail_blk, free_opt,
+    is_tail_backed, rel_name_str, sift_mf_pg_cddir_load_try, sift_mf_pg_page_expect_snap_try, sift_mf_pg_part_appends,
+    sift_mf_pg_part_lock_held, sift_mf_pg_phase_visit, sift_mf_pg_plan_cache_get_try, sift_mf_pg_plan_match_cb_try,
     sift_mf_pg_plan_snap_cache_stats, sift_mf_pg_plan_snap_clone_try, sift_mf_pg_standby_recycled,
     sift_mf_pg_standby_recycled_cd, sift_mf_pg_test_fault_try, sift_mf_pg_write_part_tail_xlog_try,
 };
 use crate::manifest::mf::rt_parts::read_col_delta_inner;
-use crate::manifest::mf::rt_read::{
-    StructReadGuard, collect_range_inner, find_key_at_inner, mf_read_meta_inner,
-};
+use crate::manifest::mf::rt_read::{StructReadGuard, collect_range_inner, find_key_at_inner, mf_read_meta_inner};
 use crate::manifest::mf::rt_write::manifest_commit_inner;
 use crate::manifest::ops::{sift_rs_mf_leaf_search, sift_rs_part_tail_validate_payload};
 use crate::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, pg_call_res, sift_f2_pg_col_meta_read_try,
-    sift_f2_pg_recovery,
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, pg_call_res, sift_f2_pg_col_meta_read_try, sift_f2_pg_recovery,
 };
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::edit::{
-    build_in_place_tail_xlog_rec, eval_tail_chain_move, part_list_contains_gen_via,
-    plan_needs_hydration_all, snapshot_entries_match_slice,
+    build_in_place_tail_xlog_rec, eval_tail_chain_move, part_list_contains_gen_via, plan_needs_hydration_all,
+    snapshot_entries_match_slice,
 };
 use sift_f2_manifest::tree_tail::{eval_widen_l0_bounds, summarize_plan_tail_stats};
-use sift_f2_manifest::wire::{
-    SiftColDeltaAnchor, SiftColMetaPageData, SiftL0Bounds, SiftPartitionEntry,
-};
+use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftL0Bounds, SiftPartitionEntry};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_table::types::CSiftPlanSnapshot as SiftPlanSnapshot;
@@ -117,9 +111,7 @@ fn read_tail_page_inner(
         let why = part_tail_page_check_inner(rel, &pg, blk, part_id, snap_manifest_ver)?;
         if !why.is_null() {
             let w = core::ffi::CStr::from_ptr(why).to_string_lossy();
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blk}: {w} (partition {part_id})."
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {blk}: {w} (partition {part_id}).")));
         }
         sift_part_tail_decode_page(pg.as_ptr(), blk, out);
         Ok(())
@@ -162,9 +154,7 @@ pub(crate) unsafe fn sift_part_tail_read_captured(
     out: *mut CSiftPartTailView,
 ) {
     unsafe {
-        pg_call_res(rel, || {
-            part_tail_read_captured_inner(rel, &*entry, ver, &mut *out)
-        });
+        pg_call_res(rel, || part_tail_read_captured_inner(rel, &*entry, ver, &mut *out));
     }
 }
 fn lookup_current_entry(
@@ -198,13 +188,7 @@ pub fn part_tail_read_chain_at_inner(
     let cur_ver = mf_read_meta_inner(read, None)?.manifest_version;
     if snap_manifest_ver == 0 || cur_ver != snap_manifest_ver {
         let (_, now) = lookup_current_entry(read, &entry.key_lo)?;
-        let mv = eval_tail_chain_move(
-            entry,
-            &now,
-            snap_manifest_ver,
-            sift_f2_pg_recovery(),
-            part_gen,
-        );
+        let mv = eval_tail_chain_move(entry, &now, snap_manifest_ver, sift_f2_pg_recovery(), part_gen);
         if mv == 1 {
             return Ok(false);
         }
@@ -229,9 +213,7 @@ pub unsafe fn sift_part_tail_read_chain_at(
 ) -> bool {
     unsafe {
         let r = &*read;
-        pg_call_res(r.rel, || {
-            part_tail_read_chain_at_inner(r, &mut *entry, snap_manifest_ver, part_gen, &mut *out)
-        })
+        pg_call_res(r.rel, || part_tail_read_chain_at_inner(r, &mut *entry, snap_manifest_ver, part_gen, &mut *out))
     }
 }
 pub fn part_tail_read_chain_inner(
@@ -252,11 +234,7 @@ pub unsafe fn sift_part_tail_read_chain(
     part_gen: u64,
     out: *mut CSiftPartTailView,
 ) -> bool {
-    unsafe {
-        pg_call_res(rel, || {
-            part_tail_read_chain_inner(rel, &*entry, snap_manifest_ver, part_gen, &mut *out)
-        })
-    }
+    unsafe { pg_call_res(rel, || part_tail_read_chain_inner(rel, &*entry, snap_manifest_ver, part_gen, &mut *out)) }
 }
 pub unsafe extern "C" fn sift_part_tail_read_ver(
     rel: *mut sift_abi::HostRel,
@@ -284,9 +262,7 @@ pub unsafe fn sift_part_tail_read_current(
     out: *mut CSiftPartTailView,
 ) -> bool {
     let r = unsafe { &*read };
-    pg_call_res(r.rel, || {
-        part_tail_read_current_inner(r, unsafe { &*entry }, unsafe { &mut *out })
-    })
+    pg_call_res(r.rel, || part_tail_read_current_inner(r, unsafe { &*entry }, unsafe { &mut *out }))
 }
 pub fn part_tail_read_inner(
     rel: *mut sift_abi::HostRel,
@@ -352,9 +328,7 @@ pub(crate) unsafe fn cddir_handle_error_inner(
             ));
         }
         let w = sift_pg_base::cstr::cstr_lossy(why);
-        Err(SiftError::corrupt_index(format!(
-            "{w} (partition {part_id})."
-        )))
+        Err(SiftError::corrupt_index(format!("{w} (partition {part_id}).")))
     }
 }
 pub unsafe fn sift_f2_cddir_handle_error(
@@ -365,9 +339,7 @@ pub unsafe fn sift_f2_cddir_handle_error(
     dir_blks: *mut u32,
     why: *const c_char,
 ) {
-    pg_call_res::<(), _>(rel, || unsafe {
-        cddir_handle_error_inner(rel, cd, part_id, snap_ver, dir_blks, why)
-    });
+    pg_call_res::<(), _>(rel, || unsafe { cddir_handle_error_inner(rel, cd, part_id, snap_ver, dir_blks, why) });
 }
 /* ---- Plan snapshot hydration ---- */
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -430,10 +402,7 @@ fn plan_needs_hydration(
         Ok(false)
     }
 }
-fn snapshot_entries_match(
-    read: &crate::manifest::mf::io::CSiftStructRead,
-    pv: &PlanView,
-) -> Result<bool, SiftError> {
+fn snapshot_entries_match(read: &crate::manifest::mf::io::CSiftStructRead, pv: &PlanView) -> Result<bool, SiftError> {
     let mut inl = ptr::null_mut();
     let mut ninl = 0i32;
     let meta = mf_read_meta_inner(read, Some((&mut inl, &mut ninl)))?;
@@ -452,14 +421,8 @@ fn snapshot_entries_match(
         unsafe { free_opt(inl) };
         Ok(m)
     } else {
-        let (cur, _) = collect_range_inner(
-            read.rel,
-            meta.partdir_root_blk,
-            meta.partdir_level as u16,
-            None,
-            None,
-            false,
-        )?;
+        let (cur, _) =
+            collect_range_inner(read.rel, meta.partdir_root_blk, meta.partdir_level as u16, None, None, false)?;
         Ok(snapshot_entries_match_slice(plan_slice, &cur))
     }
 }
@@ -474,10 +437,7 @@ fn read_plan_tails(
 ) -> Result<(), SiftError> {
     unsafe {
         let n = pv.nparts.max(0) as usize;
-        for (i, e) in sift_pg_base::guard::opt_slice(pv.parts, n)
-            .iter()
-            .enumerate()
-        {
+        for (i, e) in sift_pg_base::guard::opt_slice(pv.parts, n).iter().enumerate() {
             let tv = &mut *tails.add(i);
             if let Some(match_cb) = match_cb {
                 let mut matched = false;
@@ -491,20 +451,8 @@ fn read_plan_tails(
             if mode != TailLoad::Stats {
                 #[cfg(feature = "testing")]
                 sift_f2_note_plan_tail_hydration(tv);
-                let (inputs_mode, inputs) = if let TailLoad::Inputs(mask) = mode {
-                    (true, mask)
-                } else {
-                    (false, 0)
-                };
-                (sift_mf_pg_cddir_load_try(
-                    rel,
-                    e.part_id as u32,
-                    pv.ver,
-                    tv,
-                    mcxt,
-                    inputs_mode,
-                    inputs,
-                ))?;
+                let (inputs_mode, inputs) = if let TailLoad::Inputs(mask) = mode { (true, mask) } else { (false, 0) };
+                (sift_mf_pg_cddir_load_try(rel, e.part_id as u32, pv.ver, tv, mcxt, inputs_mode, inputs))?;
             }
         }
         Ok(())
@@ -544,8 +492,7 @@ fn plan_tails_inner(
         } else {
             let pv = plan_view(*plan_p);
             let cur_ver = mf_read_meta_inner(guard.as_ref(), None)?.manifest_version;
-            cur_ver != pv.ver
-                && (mode == TailLoad::Stats || !snapshot_entries_match(guard.as_ref(), &pv)?)
+            cur_ver != pv.ver && (mode == TailLoad::Stats || !snapshot_entries_match(guard.as_ref(), &pv)?)
         };
         if refresh {
             if guard.as_ref().meta == sift_abi::pg::INVALID_BUFFER {
@@ -571,14 +518,7 @@ pub unsafe extern "C" fn sift_plan_hydrate_tails(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftPartTailView {
     pg_call_res(rel, || {
-        plan_tails_inner(
-            rel,
-            unsafe { &mut *plan_p },
-            mcxt,
-            TailLoad::Directory,
-            None,
-            ptr::null_mut(),
-        )
+        plan_tails_inner(rel, unsafe { &mut *plan_p }, mcxt, TailLoad::Directory, None, ptr::null_mut())
     })
 }
 fn plan_tail_appends(rel: *mut sift_abi::HostRel, pv: &PlanView) -> u64 {
@@ -607,57 +547,29 @@ pub unsafe extern "C" fn sift_plan_tail_stats(
     pg_call_res(rel, || {
         let cached = unsafe { *plan_p };
         let cv = plan_view(cached);
-        let appends = if cv.cacheable {
-            plan_tail_appends(rel, &cv)
-        } else {
-            0
-        };
-        if cv.cacheable
-            && cv.stats_cached
-            && cv.tail_appends == appends
-            && plan_manifest_matches_shm(rel, cv.ver)?
-        {
+        let appends = if cv.cacheable { plan_tail_appends(rel, &cv) } else { 0 };
+        if cv.cacheable && cv.stats_cached && cv.tail_appends == appends && plan_manifest_matches_shm(rel, cv.ver)? {
             return Ok(cv.stats);
         }
         let mut owned = ptr::null_mut();
         let tails = if !cv.tails.is_null() {
             cv.tails
         } else {
-            owned = plan_tails_inner(
-                rel,
-                unsafe { &mut *plan_p },
-                mcxt,
-                TailLoad::Stats,
-                None,
-                ptr::null_mut(),
-            )?;
+            owned = plan_tails_inner(rel, unsafe { &mut *plan_p }, mcxt, TailLoad::Stats, None, ptr::null_mut())?;
             owned.cast_const()
         };
         let pv = plan_view(unsafe { *plan_p });
         let n = pv.nparts.max(0) as usize;
-        let parts_s = if n > 0 {
-            unsafe { sift_pg_base::guard::opt_slice(pv.parts, n) }
-        } else {
-            &[]
-        };
+        let parts_s = if n > 0 { unsafe { sift_pg_base::guard::opt_slice(pv.parts, n) } } else { &[] };
         let items: Vec<(u64, u32, u32, bool)> = (0..n)
             .map(|i| {
                 let tv = unsafe { &*tails.add(i) };
-                (
-                    parts_s[i].total_rows,
-                    tv.l0_head,
-                    tv.pd_head,
-                    tv.has_col_delta,
-                )
+                (parts_s[i].total_rows, tv.l0_head, tv.pd_head, tv.has_col_delta)
             })
             .collect();
         let (has_l0, addr_frac) = summarize_plan_tail_stats(&items);
         unsafe { free_opt(owned) };
-        let stats = CSiftPlanTailStats {
-            addr_frac,
-            has_l0,
-            _pad: [0; 7],
-        };
+        let stats = CSiftPlanTailStats { addr_frac, has_l0, _pad: [0; 7] };
         if cv.cacheable
             && unsafe { *plan_p } == cached
             && appends == plan_tail_appends(rel, &cv)
@@ -706,19 +618,8 @@ pub unsafe fn sift_plan_ensure_inputs(
         if !plan_view(cur).tails.is_null() {
             return Ok(());
         }
-        let mode = if inputs == u64::MAX {
-            TailLoad::Directory
-        } else {
-            TailLoad::Inputs(inputs)
-        };
-        let tails = plan_tails_inner(
-            rel,
-            unsafe { &mut *plan_p },
-            mcxt,
-            mode,
-            None,
-            ptr::null_mut(),
-        )?;
+        let mode = if inputs == u64::MAX { TailLoad::Directory } else { TailLoad::Inputs(inputs) };
+        let tails = plan_tails_inner(rel, unsafe { &mut *plan_p }, mcxt, mode, None, ptr::null_mut())?;
         let copy = unsafe { sift_mf_pg_plan_snap_clone_try(*plan_p, tails, mcxt)? };
         unsafe { *plan_p = copy };
         Ok(())
@@ -756,9 +657,7 @@ pub(crate) fn update_in_place_inner(
         let why = part_tail_page_check_inner(rel, page_slice, tail_blk, part_id as u32, 0)?;
         if !why.is_null() {
             let w = core::ffi::CStr::from_ptr(why).to_string_lossy();
-            return Err(SiftError::corrupt_index(format!(
-                "Block {tail_blk}: {w} (partition {part_id})."
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {tail_blk}: {w} (partition {part_id}).")));
         }
         let core_rec = build_in_place_tail_xlog_rec(
             page_slice,
@@ -792,16 +691,14 @@ pub unsafe extern "C" fn sift_part_tail_widen_l0_bounds(
     unsafe {
         pg_call_res(rel, || {
             let (ent, view, add_b) = (&*entry, &mut *tv, &*add);
-            let fmt_minor =
-                if view.tail_blk != INVALID_BLOCK_NUMBER && view.tail_ver < SIFT_PART_TAIL_VER {
-                    let m = sift_pg_base::guard::host_out(
-                        SiftColMetaPageData::default(),
-                        |output, eb| sift_f2_pg_col_meta_read_try(rel, output, eb),
-                    )?;
-                    m.common.format_minor
-                } else {
-                    SIFT_F2_FMT_2_3
-                };
+            let fmt_minor = if view.tail_blk != INVALID_BLOCK_NUMBER && view.tail_ver < SIFT_PART_TAIL_VER {
+                let m = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| {
+                    sift_f2_pg_col_meta_read_try(rel, output, eb)
+                })?;
+                m.common.format_minor
+            } else {
+                SIFT_F2_FMT_2_3
+            };
             let Some((next, in_place)) = eval_widen_l0_bounds(
                 is_tail_backed(ent),
                 view.l0_head,

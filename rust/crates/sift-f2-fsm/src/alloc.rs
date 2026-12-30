@@ -10,9 +10,8 @@ use crate::ops::choose_reuse_class;
 use crate::pages::{FsmListPage, FsmRootPage};
 use crate::slab::{meta_below_reserve, meta_reserve, root_may_recycle};
 use crate::wire::{
-    SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_META_GROW_RESERVE, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP,
-    SIFT_FSM_POOL_SPAN, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES, SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS,
-    class_blocks, class_ceil, class_floor,
+    SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_META_GROW_RESERVE, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP, SIFT_FSM_POOL_SPAN,
+    SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES, SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS, class_blocks, class_ceil, class_floor,
 };
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
@@ -38,19 +37,9 @@ pub trait FsmAllocHost {
     fn set_recycled_empty(&self, v: bool);
     fn ctx_exclusive(&self) -> Result<(), SiftError>;
     fn lowest_class(&self, cls: i32) -> Result<BestClassInfo, SiftError>;
-    fn reuse_class(
-        &self,
-        nblocks: u64,
-        minimum: u32,
-        cls: i32,
-    ) -> Result<Option<(i32, i32)>, SiftError>;
-    fn find_below(
-        &self,
-        npages: u64,
-        max_blk: u32,
-        one_run: bool,
-        last: bool,
-    ) -> Result<Option<(u32, i32)>, SiftError>;
+    fn reuse_class(&self, nblocks: u64, minimum: u32, cls: i32) -> Result<Option<(i32, i32)>, SiftError>;
+    fn find_below(&self, npages: u64, max_blk: u32, one_run: bool, last: bool)
+    -> Result<Option<(u32, i32)>, SiftError>;
     fn reclaim_batch(&self) -> Result<(), SiftError>;
     fn reclaim_locked(&self) -> Result<(), SiftError>;
     fn recycle_empty_slabs(&self, limit: u32) -> Result<u32, SiftError>;
@@ -64,11 +53,7 @@ pub trait FsmAllocHost {
 
 /// Pushes `[start, start + n)` back to power-of-two free lists, growing the metadata
 /// reserve if needed (`sift_fsm_push_free_run` in `fsm.c`).
-pub fn push_free_run_loop<H: FsmAllocHost>(
-    host: &H,
-    mut start: u32,
-    mut n: u32,
-) -> Result<(), SiftError> {
+pub fn push_free_run_loop<H: FsmAllocHost>(host: &H, mut start: u32, mut n: u32) -> Result<(), SiftError> {
     while n > 0 {
         host.check_interrupts()?;
         let mut done = host.push_free_run_step(start, n)?;
@@ -77,8 +62,7 @@ pub fn push_free_run_loop<H: FsmAllocHost>(
             done = host.push_free_run_step(start, n)?;
             if done == 0 {
                 return Err(SiftError::corrupt_index(
-                    "The allocator could not enqueue a free run after growing its reserve."
-                        .to_owned(),
+                    "The allocator could not enqueue a free run after growing its reserve.".to_owned(),
                 ));
             }
         }
@@ -102,32 +86,21 @@ fn carve_free<H: FsmAllocHost>(host: &H, cls: i32, n: u32) -> Result<Option<u32>
 
 /// Finds a class `>= cls` with a free extent, triggering batch reclaim, empty-slab
 /// recycling, and list coalescing when empty (`find_class_ex` in `fsm.c`).
-pub(crate) fn find_class_ex<H: FsmAllocHost>(
-    host: &H,
-    cls: i32,
-) -> Result<(i32, u64, bool), SiftError> {
+pub(crate) fn find_class_ex<H: FsmAllocHost>(host: &H, cls: i32) -> Result<(i32, u64, bool), SiftError> {
     let nclasses = SIFT_FSM_NCLASSES as i32;
     let mut found = host.lowest_class(cls)?;
     if found.id == nclasses && found.queued {
         host.reclaim_batch()?;
         found = host.lowest_class(cls)?;
     }
-    if found.id == nclasses
-        && !host.in_reclaim()
-        && !host.keep_empty()
-        && !host.recycled_empty()
-        && found.may_recycle
-    {
+    if found.id == nclasses && !host.in_reclaim() && !host.keep_empty() && !host.recycled_empty() && found.may_recycle {
         host.ctx_exclusive()?;
         host.set_recycled_empty(true);
         if host.recycle_empty_slabs(SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS)? > 0 {
             found = host.lowest_class(cls)?;
         }
     }
-    if found.id == nclasses
-        && found.reusable >= u64::from(class_blocks(cls as usize))
-        && host.coalesce_lists(cls)?
-    {
+    if found.id == nclasses && found.reusable >= u64::from(class_blocks(cls as usize)) && host.coalesce_lists(cls)? {
         found = host.lowest_class(cls)?;
     }
     Ok((found.id, found.reusable, found.below_reserve))
@@ -155,10 +128,7 @@ fn take_extent_ex<H: FsmAllocHost>(
 }
 
 /// Single-extent allocation under `FsmCtx` (`alloc_locked` in `fsm.c`).
-pub fn alloc_locked_flow<H: FsmAllocHost>(
-    host: &H,
-    nblocks: u32,
-) -> Result<ExtentRange, SiftError> {
+pub fn alloc_locked_flow<H: FsmAllocHost>(host: &H, nblocks: u32) -> Result<ExtentRange, SiftError> {
     host.check_interrupts()?;
     let cls = class_ceil(nblocks)? as i32;
     let (k, _, _) = find_class_ex(host, cls)?;
@@ -167,16 +137,12 @@ pub fn alloc_locked_flow<H: FsmAllocHost>(
     }
     host.ctx_exclusive()?;
     let (k2, _, _) = find_class_ex(host, cls)?;
-    take_extent_ex(host, k2, nblocks, true)?.ok_or_else(|| {
-        SiftError::corrupt_index("A free run disappeared while the allocator held it exclusively.")
-    })
+    take_extent_ex(host, k2, nblocks, true)?
+        .ok_or_else(|| SiftError::corrupt_index("A free run disappeared while the allocator held it exclusively."))
 }
 
 /// Reused-only allocation without extending EOF (`sift_fsm_alloc_reused_locked` in `fsm.c`).
-pub fn alloc_reused_locked_flow<H: FsmAllocHost>(
-    host: &H,
-    want_blocks: u32,
-) -> Result<Option<ExtentRange>, SiftError> {
+pub fn alloc_reused_locked_flow<H: FsmAllocHost>(host: &H, want_blocks: u32) -> Result<Option<ExtentRange>, SiftError> {
     let cls = class_ceil(want_blocks)? as i32;
     let (k, _, _) = find_class_ex(host, cls)?;
     if k < SIFT_FSM_NCLASSES as i32
@@ -187,10 +153,7 @@ pub fn alloc_reused_locked_flow<H: FsmAllocHost>(
     let floor = class_floor(u64::from(want_blocks)) as i32;
     for ck in (0..=floor).rev() {
         if let Some(start) = host.pop_class(ck)? {
-            return Ok(Some(ExtentRange::new(
-                BlockNo::new(start),
-                class_blocks(ck as usize),
-            )?));
+            return Ok(Some(ExtentRange::new(BlockNo::new(start), class_blocks(ck as usize))?));
         }
     }
     Ok(None)
@@ -246,13 +209,8 @@ pub fn alloc_stream_flow<H: FsmAllocHost>(
     while nblocks > 0 {
         let want_u64 = nblocks.min(u64::from(chunk));
         let mut want = want_u64 as u32;
-        let later =
-            (max_remaining.saturating_sub(emitted + 1) as u64).saturating_mul(u64::from(chunk));
-        let minimum = if nblocks > later {
-            (nblocks - later) as u32
-        } else {
-            1
-        };
+        let later = (max_remaining.saturating_sub(emitted + 1) as u64).saturating_mul(u64::from(chunk));
+        let minimum = if nblocks > later { (nblocks - later) as u32 } else { 1 };
         let cls = class_ceil(want)? as i32;
         let (mut k, reusable, below_reserve) = find_class_ex(host, cls)?;
         host.check_interrupts()?;
@@ -284,12 +242,7 @@ pub fn alloc_stream_flow<H: FsmAllocHost>(
 }
 
 /// Validates stream capacity (`sift_fsm_alloc_stream_into` in `fsm.c`).
-pub fn check_stream_capacity(
-    nblocks: u64,
-    chunk: u32,
-    max_remaining: i32,
-    max_total: i32,
-) -> Result<(), SiftError> {
+pub fn check_stream_capacity(nblocks: u64, chunk: u32, max_remaining: i32, max_total: i32) -> Result<(), SiftError> {
     if max_remaining < 0 || nblocks > (max_remaining as u64).saturating_mul(u64::from(chunk)) {
         return Err(SiftError::limit(
             format!("sift: a stream of {nblocks} blocks in at most {max_total} extents"),
@@ -319,10 +272,7 @@ pub trait MetaGrowHost {
 }
 
 /// Reclaims matured structural pages and optionally recycles empty slabs (`reclaim_struct_for_alloc`).
-pub(crate) fn reclaim_struct_for_alloc_flow<H: MetaGrowHost>(
-    host: &H,
-    recycle: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn reclaim_struct_for_alloc_flow<H: MetaGrowHost>(host: &H, recycle: bool) -> Result<(), SiftError> {
     if host.is_in_reclaim() {
         return Ok(());
     }
@@ -381,8 +331,7 @@ pub fn alloc_meta_page_flow<H: MetaGrowHost>(host: &H) -> Result<(u32, bool), Si
         blk = host.meta_take()?;
         if blk == INVALID_BLK {
             return Err(SiftError::corrupt_index(
-                "The allocator could not take a metadata page after growing its reserve."
-                    .to_owned(),
+                "The allocator could not take a metadata page after growing its reserve.".to_owned(),
             ));
         }
     }
@@ -455,10 +404,7 @@ pub fn plan_spill_root_slab_on_pages(
     let blk = slab.start;
     slab.free[0] &= !1u64;
     root.meta.meta_free_count = root.meta.meta_free_count.saturating_sub(1);
-    let cp = FsmChainPage {
-        chain: root.chain,
-        slabs: vec![slab],
-    };
+    let cp = FsmChainPage { chain: root.chain, slabs: vec![slab] };
     cp.encode_into(new_chain_buf, true)?;
     root.chain = blk;
     root.chain_stamp = root.chain_stamp.wrapping_add(1);
@@ -511,14 +457,7 @@ pub fn read_lowest_class_via<H: Host>(
     let reusable = root.meta.reusable_blocks();
     let may_recycle = root_may_recycle(&root);
     let below_reserve = meta_below_reserve(&root);
-    Ok(BestClassInfo {
-        id,
-        queued,
-        struct_pending,
-        may_recycle,
-        below_reserve,
-        reusable,
-    })
+    Ok(BestClassInfo { id, queued, struct_pending, may_recycle, below_reserve, reusable })
 }
 
 /// Decodes an already-locked Block 1 page and reads head list pages via `Host`
@@ -534,14 +473,7 @@ pub fn read_reuse_class_via<H: Host>(
 ) -> Result<Option<(i32, i32)>, SiftError> {
     let root = FsmRootPage::decode(root_buf)?;
     let starts = peek_all_lowest_via(host, rel, &root, 0)?;
-    let res = choose_reuse_class(
-        nblocks,
-        minimum,
-        cls,
-        root.meta.reusable_blocks(),
-        best_fit,
-        &starts,
-    );
+    let res = choose_reuse_class(nblocks, minimum, cls, root.meta.reusable_blocks(), best_fit, &starts);
     Ok(res.map(|(small, from)| (small as i32, from as i32)))
 }
 
@@ -563,10 +495,7 @@ pub fn read_find_below_via<H: Host>(
 
 /// Reads Block 1 via `Host` to evaluate `sift_fsm_meta_has_spare`, `below_reserve`,
 /// `below_grow_reserve`, and `queued` (`slab.c`).
-pub fn read_meta_flags_via<H: Host>(
-    host: &H,
-    rel: RelHandle,
-) -> Result<(bool, bool, bool, bool), SiftError> {
+pub fn read_meta_flags_via<H: Host>(host: &H, rel: RelHandle) -> Result<(bool, bool, bool, bool), SiftError> {
     let root = read_root_via(host, rel)?;
     let has_spare = root.meta.meta_free_count > meta_reserve(root.slabs.len() as u32);
     let below_res = meta_below_reserve(&root);
@@ -585,9 +514,7 @@ pub fn read_struct_release_room_via<H: Host>(
     check_pressure: bool,
 ) -> Result<bool, SiftError> {
     let root = FsmRootPage::decode(root_buf)?;
-    if check_pressure
-        && root.struct_queue.blocks.saturating_add(n as u64) > u64::from(SIFT_FSM_POOL_SPAN)
-    {
+    if check_pressure && root.struct_queue.blocks.saturating_add(n as u64) > u64::from(SIFT_FSM_POOL_SPAN) {
         return Ok(false);
     }
     let tail = root.struct_queue.tail;
@@ -612,9 +539,7 @@ pub fn read_queue_release_room_via<H: Host>(
     let head = root.meta.quarantine_head;
     if head == INVALID_BLK {
         if root.meta.quarantine_tail != INVALID_BLK {
-            return Err(SiftError::corrupt_index(
-                "The quarantine has a tail without a head.",
-            ));
+            return Err(SiftError::corrupt_index("The quarantine has a tail without a head."));
         }
         return Ok(false);
     }
@@ -635,42 +560,31 @@ pub fn pick_free_slab_owner(
     use crate::pages::FsmChainPage;
     use crate::slab::{slab_has_free, slab_is_partial, table_first_free};
     use crate::wire::{
-        SIFT_FSM_KEEP_SLABS, SIFT_FSM_SLAB_ARRAY_OFF, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SLABS_OFF,
-        SiftFsmSlab, le_u32,
+        SIFT_FSM_KEEP_SLABS, SIFT_FSM_SLAB_ARRAY_OFF, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SLABS_OFF, SiftFsmSlab, le_u32,
     };
     use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 
     // Decode root slabs directly without verifying root CRC (caller may hold unsealed in-flight root).
     let payload = &root_buf[SIFT_PAGE_DATA_OFFSET..];
-    let meta_free = le_u32(
-        payload,
-        core::mem::offset_of!(crate::wire::SiftFsmMetaPageData, meta_free_count),
-    );
+    let meta_free = le_u32(payload, core::mem::offset_of!(crate::wire::SiftFsmMetaPageData, meta_free_count));
     let nslabs = le_u32(payload, SIFT_FSM_SLABS_OFF) as usize;
     let head = le_u32(payload, SIFT_FSM_SLABS_OFF + 4);
     let mut root_slabs = Vec::with_capacity(nslabs);
     for i in 0..nslabs {
         let off = SIFT_FSM_SLAB_ARRAY_OFF + i * SIFT_FSM_SLAB_SIZE;
-        root_slabs.push(SiftFsmSlab::decode(
-            &payload[off..off + SIFT_FSM_SLAB_SIZE],
-        )?);
+        root_slabs.push(SiftFsmSlab::decode(&payload[off..off + SIFT_FSM_SLAB_SIZE])?);
     }
 
     if meta_free > 256 {
         let lowest_in = |slabs: &[SiftFsmSlab], chain: u32, is_chain: bool, partial_only: bool| {
             let mut best: Option<(usize, u32)> = None;
             let warm = slabs.len().min(SIFT_FSM_KEEP_SLABS as usize);
-            let limit = if !is_chain && chain == 0 && slabs.len() > warm {
-                slabs.len() - 1
-            } else {
-                slabs.len()
-            };
+            let limit = if !is_chain && chain == 0 && slabs.len() > warm { slabs.len() - 1 } else { slabs.len() };
             for (k, s) in slabs.iter().enumerate() {
                 let ok = if !partial_only {
                     slab_has_free(s)
                 } else if !is_chain {
-                    (k < warm && slab_has_free(s))
-                        || (k >= warm && k < limit && slab_is_partial(s, false))
+                    (k < warm && slab_has_free(s)) || (k >= warm && k < limit && slab_is_partial(s, false))
                 } else {
                     slab_is_partial(s, k == 0)
                 };
@@ -689,27 +603,15 @@ pub fn pick_free_slab_owner(
                 *dst = Some((owner, at, start));
             }
         };
-        consider(
-            &mut best_pref,
-            SIFT_FSM_BLKNO,
-            lowest_in(&root_slabs, head, false, prefer_partial),
-        );
+        consider(&mut best_pref, SIFT_FSM_BLKNO, lowest_in(&root_slabs, head, false, prefer_partial));
         if prefer_partial {
-            consider(
-                &mut best_any,
-                SIFT_FSM_BLKNO,
-                lowest_in(&root_slabs, head, false, false),
-            );
+            consider(&mut best_any, SIFT_FSM_BLKNO, lowest_in(&root_slabs, head, false, false));
         }
         let mut blk = head;
         while blk != 0 {
             let buf = read_chain_page(blk)?;
             let cp = FsmChainPage::decode(BlockNo::new(blk), &buf)?;
-            consider(
-                &mut best_pref,
-                blk,
-                lowest_in(&cp.slabs, cp.chain, true, prefer_partial),
-            );
+            consider(&mut best_pref, blk, lowest_in(&cp.slabs, cp.chain, true, prefer_partial));
             if prefer_partial {
                 consider(&mut best_any, blk, lowest_in(&cp.slabs, cp.chain, true, false));
             }
@@ -718,9 +620,7 @@ pub fn pick_free_slab_owner(
         if let Some((owner, at, _)) = best_pref.or(best_any) {
             return Ok(Some((owner, at, 0)));
         }
-        return Err(SiftError::corrupt_index(
-            "The allocator counts free metadata blocks but no slab has one.",
-        ));
+        return Err(SiftError::corrupt_index("The allocator counts free metadata blocks but no slab has one."));
     }
 
     if let Some(at) = table_first_free(&root_slabs, head, false, prefer_partial) {
@@ -778,9 +678,7 @@ pub fn pick_free_slab_owner(
         return Ok(Some((SIFT_FSM_BLKNO, at, 0)));
     }
 
-    Err(SiftError::corrupt_index(
-        "The allocator counts free metadata blocks but no slab has one.",
-    ))
+    Err(SiftError::corrupt_index("The allocator counts free metadata blocks but no slab has one."))
 }
 
 /// Validates that none of the unpublished blocks or extents being released overlap any
@@ -798,15 +696,9 @@ pub fn check_release_owner_via<H: Host>(
     use crate::wire::{SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q};
 
     let ranges: Vec<ExtentRange> = if single_blocks {
-        blocks
-            .iter()
-            .map(|&b| ExtentRange::single(BlockNo::new(b)))
-            .collect::<Result<_, _>>()?
+        blocks.iter().map(|&b| ExtentRange::single(BlockNo::new(b))).collect::<Result<_, _>>()?
     } else {
-        extents
-            .iter()
-            .map(|&(s, n)| ExtentRange::new(BlockNo::new(s), n))
-            .collect::<Result<_, _>>()?
+        extents.iter().map(|&(s, n)| ExtentRange::new(BlockNo::new(s), n)).collect::<Result<_, _>>()?
     };
     release_guard_check_batch(&ranges)?;
     if !check_unheld {
@@ -826,9 +718,7 @@ pub fn check_release_owner_via<H: Host>(
         }
         Ok(())
     };
-    let mut lists: Vec<(u32, u16)> = (0..SIFT_FSM_NCLASSES)
-        .map(|k| (root.meta.class_head[k], k as u16))
-        .collect();
+    let mut lists: Vec<(u32, u16)> = (0..SIFT_FSM_NCLASSES).map(|k| (root.meta.class_head[k], k as u16)).collect();
     lists.push((root.meta.quarantine_head, SIFT_FSM_CLASS_QUEUE));
     lists.push((root.struct_queue.head, SIFT_FSM_CLASS_STRUCT_Q));
     for (head, cls) in lists {

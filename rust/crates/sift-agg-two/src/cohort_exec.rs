@@ -47,11 +47,7 @@ pub const fn cohort_effective_dead_dim(
     lookup_skip_unsafe: bool,
 ) -> i32 {
     let d = if guard_blocks { -1 } else { dead_left_dim };
-    if d >= 0 && !lookup_relid_valid && lookup_skip_unsafe {
-        -1
-    } else {
-        d
-    }
+    if d >= 0 && !lookup_relid_valid && lookup_skip_unsafe { -1 } else { d }
 }
 
 /// Plans streaming positions (`stream_pos[..ncohort.min(32)]`) and returns
@@ -64,12 +60,7 @@ pub fn cohort_plan_stream(
     needs_stream: &[bool],
     stream_pos: &mut [i32],
 ) -> (bool, usize) {
-    let any = ok_multi
-        && cohort_stream_ok
-        && handled
-            .iter()
-            .zip(needs_stream.iter())
-            .any(|(&h, &ns)| h && ns);
+    let any = ok_multi && cohort_stream_ok && handled.iter().zip(needs_stream.iter()).any(|(&h, &ns)| h && ns);
     if !any {
         return (false, 0);
     }

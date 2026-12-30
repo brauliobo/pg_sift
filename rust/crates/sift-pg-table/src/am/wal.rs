@@ -1,7 +1,5 @@
 use crate::am::leaf::identity_tuple_rs;
-use crate::common::{
-    TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
-};
+use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void};
 use crate::f2::leaf::{Q_REL_NAME, Q_WAL_NEWLEN, Q_WAL_OLDLEN, heap_freetuple, tbl_q, tbl_q_cstr};
 use crate::host_helpers::cstr_bytes;
 use core::cell::Cell;
@@ -15,8 +13,7 @@ use sift_host::SiftError;
 use sift_pg_base::c::sift_host_stringinfo_append;
 use sift_pg_base::guard::opt_slice;
 use sift_table_am::wal::{
-    SIFT_TBL_CHANGE_HDR_SIZE, SIFT_TBL_LOG_MAX_BYTES, TblChangeHeader, TblWalOp,
-    check_log_size_limit,
+    SIFT_TBL_CHANGE_HDR_SIZE, SIFT_TBL_LOG_MAX_BYTES, TblChangeHeader, TblWalOp, check_log_size_limit,
 };
 static RMGR_REGISTERED: AtomicBool = AtomicBool::new(false);
 sift_pg_base::pg_backend_local! {
@@ -47,10 +44,7 @@ pub fn sift_rs_tbl_wal_action(info: u8) -> c_int {
     }
 }
 pub unsafe fn sift_rs_tbl_wal_validate(info: u8, data: *const u8, len: u32) -> bool {
-    if TblWalOp::from_info(info).is_none()
-        || data.is_null()
-        || (len as usize) < SIFT_TBL_CHANGE_HDR_SIZE
-    {
+    if TblWalOp::from_info(info).is_none() || data.is_null() || (len as usize) < SIFT_TBL_CHANGE_HDR_SIZE {
         return false;
     }
     let bytes = unsafe { opt_slice(data, SIFT_TBL_CHANGE_HDR_SIZE) };
@@ -59,13 +53,7 @@ pub unsafe fn sift_rs_tbl_wal_validate(info: u8, data: *const u8, len: u32) -> b
     };
     (hdr.newlen as u64) + (hdr.oldlen as u64) == (len as usize - SIFT_TBL_CHANGE_HDR_SIZE) as u64
 }
-pub unsafe fn sift_rs_tbl_wal_desc(
-    info: u8,
-    data: &[u8],
-    len: u32,
-    dst: *mut c_char,
-    cap: usize,
-) -> usize {
+pub unsafe fn sift_rs_tbl_wal_desc(info: u8, data: &[u8], len: u32, dst: *mut c_char, cap: usize) -> usize {
     unsafe {
         if dst.is_null() || cap == 0 {
             return 0;
@@ -74,22 +62,15 @@ pub unsafe fn sift_rs_tbl_wal_desc(
         let bytes = data;
         let valid = TblWalOp::from_info(info).is_some()
             && bytes.len() >= SIFT_TBL_CHANGE_HDR_SIZE
-            && TblChangeHeader::decode(&bytes[..SIFT_TBL_CHANGE_HDR_SIZE])
-                .ok()
-                .is_some_and(|hdr| {
-                    u64::from(hdr.newlen) + u64::from(hdr.oldlen)
-                        == (bytes.len() - SIFT_TBL_CHANGE_HDR_SIZE) as u64
-                });
+            && TblChangeHeader::decode(&bytes[..SIFT_TBL_CHANGE_HDR_SIZE]).ok().is_some_and(|hdr| {
+                u64::from(hdr.newlen) + u64::from(hdr.oldlen) == (bytes.len() - SIFT_TBL_CHANGE_HDR_SIZE) as u64
+            });
         if valid {
             if let Ok(hdr) = TblChangeHeader::decode(&bytes[..SIFT_TBL_CHANGE_HDR_SIZE]) {
                 let _ = write!(
                     text,
                     "rel {}/{}/{} new {} old {} bytes",
-                    hdr.rlocator.spc_oid,
-                    hdr.rlocator.db_oid,
-                    hdr.rlocator.rel_number,
-                    hdr.newlen,
-                    hdr.oldlen
+                    hdr.rlocator.spc_oid, hdr.rlocator.db_oid, hdr.rlocator.rel_number, hdr.newlen, hdr.oldlen
                 );
             }
         } else {
@@ -146,12 +127,7 @@ fn decoded_impl(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     }
     Ok(DECODES.with(Cell::get))
 }
-fn log_key_impl(
-    rel: *mut HostRel,
-    op: c_int,
-    newrow: *mut c_void,
-    key: *mut u8,
-) -> Result<(), SiftError> {
+fn log_key_impl(rel: *mut HostRel, op: c_int, newrow: *mut c_void, key: *mut u8) -> Result<(), SiftError> {
     let newlen = tbl_q(Q_WAL_NEWLEN, newrow, ptr::null(), 0);
     let oldlen = tbl_q(Q_WAL_OLDLEN, key.cast(), ptr::null(), 0);
     let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
@@ -247,13 +223,7 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_desc(
         let (info, data, len) = record_info(record.cast());
         let mut tmp: [c_char; 128] = [0; 128];
         {
-            let n = sift_rs_tbl_wal_desc(
-                info,
-                opt_slice(data, len as usize),
-                len,
-                tmp.as_mut_ptr(),
-                tmp.len(),
-            );
+            let n = sift_rs_tbl_wal_desc(info, opt_slice(data, len as usize), len, tmp.as_mut_ptr(), tmp.len());
             let mut eb = sift_abi::SiftErrBuf::default();
             let _ = sift_host_stringinfo_append(buf, tmp.as_ptr().cast(), n, &mut eb);
         }

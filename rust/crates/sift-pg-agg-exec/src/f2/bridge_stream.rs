@@ -8,9 +8,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::handles::F2Scan;
-use sift_pg_core::sys::root::tidbridge_probe::{
-    sift_tidbridge_granule_may_match, sift_tidbridge_probe_vec,
-};
+use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_granule_may_match, sift_tidbridge_probe_vec};
 use sift_vec::VEC_WORDS;
 pub type SiftBridgeDeadFn = unsafe extern "C" fn(arg: *mut c_void, tid: u64) -> bool;
 pub type SiftStreamPutFn = unsafe extern "C" fn(s: *mut c_void, key: u64);
@@ -53,17 +51,9 @@ pub unsafe fn sift_f2_bridge_part_excluded(
     remapped: bool,
 ) -> bool {
     let bridge = unsafe { &*br.cast::<CSiftTidBridge>() };
-    !remapped
-        && part_tid_max != 0
-        && (part_tid_max < bridge.min_tid || part_tid_min > bridge.max_tid)
+    !remapped && part_tid_max != 0 && (part_tid_max < bridge.min_tid || part_tid_min > bridge.max_tid)
 }
-pub fn sift_f2_tid_range_excludes(
-    lo: u64,
-    hi: u64,
-    remapped: bool,
-    tid_min: u64,
-    tid_max: u64,
-) -> bool {
+pub fn sift_f2_tid_range_excludes(lo: u64, hi: u64, remapped: bool, tid_min: u64, tid_max: u64) -> bool {
     if remapped || tid_max == 0 {
         return false;
     }
@@ -76,9 +66,7 @@ pub unsafe fn sift_f2_bridge_granule_excluded(
     tid_max: u64,
     blk_bloom: u64,
 ) -> bool {
-    !br.is_null()
-        && !remapped
-        && !unsafe { sift_tidbridge_granule_may_match(br.cast(), tid_min, tid_max, blk_bloom) }
+    !br.is_null() && !remapped && !unsafe { sift_tidbridge_granule_may_match(br.cast(), tid_min, tid_max, blk_bloom) }
 }
 pub unsafe fn sift_f2_bridge_probe_rows(
     br: *const c_void,
@@ -246,13 +234,7 @@ pub unsafe fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
         }
     }
 }
-pub unsafe fn sift_f2_pull_put_nan(
-    p_raw: *mut CSiftF2Pull,
-    i: c_int,
-    j: u32,
-    isnull: bool,
-    tag: u8,
-) {
+pub unsafe fn sift_f2_pull_put_nan(p_raw: *mut CSiftF2Pull, i: c_int, j: u32, isnull: bool, tag: u8) {
     let idx = i as usize;
     let word = (j >> 6) as usize;
     let bit = 1u64 << (j & 63);

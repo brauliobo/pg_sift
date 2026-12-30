@@ -24,19 +24,9 @@ pub(crate) unsafe fn sift_rs_bm25_unpack_doc_terms(
             let len = data[e];
             let tf = data[e + 1];
             let hash = u32::from_ne_bytes([data[e + 2], data[e + 3], data[e + 4], data[e + 5]]);
-            let poslen = if h.has_pos {
-                u16::from_ne_bytes([data[e + 6], data[e + 7]])
-            } else {
-                0
-            };
-            let (tptr, pptr) = (
-                payload.add(text_off).cast::<c_char>(),
-                if poslen > 0 {
-                    payload.add(pos_off)
-                } else {
-                    ptr::null()
-                },
-            );
+            let poslen = if h.has_pos { u16::from_ne_bytes([data[e + 6], data[e + 7]]) } else { 0 };
+            let (tptr, pptr) =
+                (payload.add(text_off).cast::<c_char>(), if poslen > 0 { payload.add(pos_off) } else { ptr::null() });
             *slot = SiftTermFreq {
                 term: tptr,
                 len: u16::from(len),

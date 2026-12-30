@@ -7,10 +7,9 @@ pub mod join_inputs;
 use super::{bridge, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
 use crate::hooks::{
-    sift_agg_join_is_sip_path, sift_agg_join_need_block, sift_agg_join_own_paths,
-    sift_agg_join_path_raises, sift_agg_join_scan_path, sift_agg_join_subquery_blocking,
-    sift_agg_join_whole_input, sift_agg_join_whole_input_block, sift_agg_pair_expr,
-    sift_agg_rels_have_index, sift_store_ops_for_oid, zone_is_utc,
+    sift_agg_join_is_sip_path, sift_agg_join_need_block, sift_agg_join_own_paths, sift_agg_join_path_raises,
+    sift_agg_join_scan_path, sift_agg_join_subquery_blocking, sift_agg_join_whole_input,
+    sift_agg_join_whole_input_block, sift_agg_pair_expr, sift_agg_rels_have_index, sift_store_ops_for_oid, zone_is_utc,
 };
 use crate::ile::call_raises;
 use crate::ile::call_raises_ops::{btree_pair_user_proc_impl, type_user_compared_impl};
@@ -35,10 +34,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
 use sift_host::SiftError;
-pub fn make_null_test(
-    arg: *mut sift_abi::PgNode,
-    ntt: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn make_null_test(arg: *mut sift_abi::PgNode, ntt: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let nt = new_node(
         9,
         [
@@ -58,18 +54,12 @@ pub fn member_flags(
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
     }
-    let ms = crate::plan::host::invoke::ptr_ptr_ptr(
-        sift_agg_unnest_path_members as *mut sift_abi::PgNode,
-        c,
-        rs.cast(),
-    )?;
+    let ms =
+        crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_unnest_path_members as *mut sift_abi::PgNode, c, rs.cast())?;
     let mut fl = ptr::null_mut();
     for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
-        let q = unsafe {
-            pg_try_call(|| {
-                (sift_agg_unnest_test_qual(p.cast(), i_item.cast())).cast::<sift_abi::PgNode>()
-            })
-        }?;
+        let q =
+            unsafe { pg_try_call(|| (sift_agg_unnest_test_qual(p.cast(), i_item.cast())).cast::<sift_abi::PgNode>()) }?;
         if q.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -85,9 +75,7 @@ pub fn rel_opf(rel: *mut sift_abi::PgNode, tb: bool, att: i64, ty: u64) -> Resul
     }
     let relation_info = inspect::relation_info(rel);
     let rid = relation_info.oid;
-    let ops = unsafe {
-        pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, true)) as *mut sift_abi::PgNode)
-    }?;
+    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, true)) as *mut sift_abi::PgNode) }?;
     if !ops.is_null() {
         let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
         let mut sch = [0u64; 32];
@@ -128,11 +116,7 @@ pub(crate) fn series_plan(
 ) -> Result<bool, sift_host::SiftError> {
     let args = fd_ptr(fn_, FD_FUNCEXPR_ARGS);
     let rt = fd_get(fn_, FD_FUNCEXPR_FUNCRESULTTYPE);
-    let sc = if list_length(args.cast()) == 3 {
-        list_node(args.cast(), 2)
-    } else {
-        ptr::null_mut()
-    };
+    let sc = if list_length(args.cast()) == 3 { list_node(args.cast(), 2) } else { ptr::null_mut() };
     let mut xs = field_pointer(p, FD_AGGPLAN_XSEED);
     if xs.is_null() {
         xs = host_spec::ext_new_impl()?.cast();
@@ -143,11 +127,7 @@ pub(crate) fn series_plan(
     } else if node_tags(sc.cast(), false).1 == 7 && read::const_isnull(sc) == 0 {
         let ct = fd_get(sc.cast(), FD_CONST_CONSTTYPE);
         let cv = fd_get(sc.cast(), FD_CONST_CONSTVALUE);
-        if ct == 23 {
-            cv as i32 as i64
-        } else {
-            cv as i64
-        }
+        if ct == 23 { cv as i32 as i64 } else { cv as i64 }
     } else {
         0
     };
@@ -160,13 +140,8 @@ pub(crate) fn series_plan(
     }
     let root = fd_ptr(p, FD_AGGPLAN_ROOT).cast::<sift_abi::HostPlannerInfo>();
     let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
-    for (sd, bd) in crate::plan::host::client::list_ptrs(args)
-        .take(2)
-        .enumerate()
-    {
-        let e = unsafe {
-            pg_try_call(|| (sift_agg_pair_expr(p.cast(), bd.cast())).cast::<sift_abi::PgNode>())
-        }?;
+    for (sd, bd) in crate::plan::host::client::list_ptrs(args).take(2).enumerate() {
+        let e = unsafe { pg_try_call(|| (sift_agg_pair_expr(p.cast(), bd.cast())).cast::<sift_abi::PgNode>()) }?;
         if e.is_null() {
             return Ok(false);
         }
@@ -190,23 +165,11 @@ pub(crate) fn series_plan(
             fd_set(p, FD_AGGPLAN_KEXPR_RAISES, 1);
         }
         let n = list_length(kx.cast());
-        fd_set(
-            xs,
-            if sd == 0 {
-                FD_SIFTAGGEXT_SERIES_LO
-            } else {
-                FD_SIFTAGGEXT_SERIES_HI
-            },
-            n,
-        );
+        fd_set(xs, if sd == 0 { FD_SIFTAGGEXT_SERIES_LO } else { FD_SIFTAGGEXT_SERIES_HI }, n);
     }
     Ok(true)
 }
-pub(crate) fn series_column(
-    p: *mut sift_abi::PgNode,
-    v: *mut sift_abi::PgNode,
-    output: *mut sift_abi::PgNode,
-) -> bool {
+pub(crate) fn series_column(p: *mut sift_abi::PgNode, v: *mut sift_abi::PgNode, output: *mut sift_abi::PgNode) -> bool {
     let srel = field_pointer(p, FD_AGGPLAN_SERIES_REL);
     let ok = !srel.is_null()
         && read::var_no(v) == read::relopt_relid(srel)
@@ -244,17 +207,11 @@ pub(crate) fn join_inputs(
     } else {
         ptr::null_mut()
     };
-    if ctp.is_null()
-        || !fd_ptr(ctp, FD_PATH_PARAM_INFO).is_null()
-        || sre.is_null()
-        || srel.is_null()
-    {
+    if ctp.is_null() || !fd_ptr(ctp, FD_PATH_PARAM_INFO).is_null() || sre.is_null() || srel.is_null() {
         return Ok(None);
     }
     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
-    for (on, e) in
-        unsafe { list_iter_oid(sop.cast()).zip(list_iter_ptr::<sift_abi::PgNode>(sre.cast())) }
-    {
+    for (on, e) in unsafe { list_iter_oid(sop.cast()).zip(list_iter_ptr::<sift_abi::PgNode>(sre.cast())) } {
         let on = u64::from(on);
         let et = pg::expression_info(e)?;
         let hc = pg::hash_operators(on)?;
@@ -278,18 +235,14 @@ pub(crate) fn semi_join(
     let rlist = fd_ptr(ex, FD_JOINPATHEXTRADATA_RESTRICTLIST);
     let sj = fd_ptr(ex, FD_JOINPATHEXTRADATA_SJINFO);
     let sre = field_pointer(sj, FD_SPECIALJOININFO_SEMI_RHS_EXPRS);
-    let rtex = field_pointer(
-        field_pointer(rl, FD_RELOPTINFO_RELTARGET),
-        FD_PATHTARGET_EXPRS,
-    );
+    let rtex = field_pointer(field_pointer(rl, FD_RELOPTINFO_RELTARGET), FD_PATHTARGET_EXPRS);
     for item in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtex.cast()) } {
         if pg::list_member(sre, item)? == 0 {
             return Ok(());
         }
     }
     let rids = field_pointer(rl, FD_RELOPTINFO_RELIDS);
-    if unsafe { pg_try_call(|| u64::from(sift_agg_rels_have_index(rt.cast(), rids.cast()))) }? == 0
-    {
+    if unsafe { pg_try_call(|| u64::from(sift_agg_rels_have_index(rt.cast(), rids.cast()))) }? == 0 {
         return Ok(());
     }
     let ks = pg::make_or_copy(26, ptr::null_mut())?;
@@ -304,33 +257,14 @@ pub(crate) fn semi_join(
     let sb = pg::make_or_copy(35, rt)?;
     let q = pg::make_or_copy(1, read::planner_parse(rt).cast())?;
     for fields in [
-        [
-            FD_QUERY_GROUPCLAUSE,
-            FD_QUERY_GROUPINGSETS,
-            FD_QUERY_SORTCLAUSE,
-            FD_QUERY_DISTINCTCLAUSE,
-        ],
-        [
-            FD_QUERY_WINDOWCLAUSE,
-            FD_QUERY_LIMITCOUNT,
-            FD_QUERY_LIMITOFFSET,
-            FD_QUERY_HAVINGQUAL,
-        ],
-        [
-            FD_QUERY_HASAGGS,
-            FD_QUERY_HASWINDOWFUNCS,
-            FD_QUERY_HASDISTINCTON,
-            FD_QUERY_HASTARGETSRFS,
-        ],
+        [FD_QUERY_GROUPCLAUSE, FD_QUERY_GROUPINGSETS, FD_QUERY_SORTCLAUSE, FD_QUERY_DISTINCTCLAUSE],
+        [FD_QUERY_WINDOWCLAUSE, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET, FD_QUERY_HAVINGQUAL],
+        [FD_QUERY_HASAGGS, FD_QUERY_HASWINDOWFUNCS, FD_QUERY_HASDISTINCTON, FD_QUERY_HASTARGETSRFS],
     ] {
         fd_set_batch(q, fields.map(|field| (field, 0)));
     }
     fd_set_ptr(sb, FD_PLANNERINFO_PARSE, q);
-    fd_set_ptr(
-        sb,
-        FD_PLANNERINFO_PROCESSED_GROUPCLAUSE,
-        ptr::null_mut::<c_void>(),
-    );
+    fd_set_ptr(sb, FD_PLANNERINFO_PROCESSED_GROUPCLAUSE, ptr::null_mut::<c_void>());
     fd_set(sb, FD_PLANNERINFO_PROCESSED_DISTINCTCLAUSE, 0);
     unsafe {
         pg_try_call(|| {
@@ -342,15 +276,9 @@ pub(crate) fn semi_join(
     }
     pg::cheapest(ks)?;
     let (ou, inn) = if join_type == sift_pg_sys::pg_layout().join_unique_inner as u64 {
-        (
-            field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH),
-            field_pointer(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH),
-        )
+        (field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH), field_pointer(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH))
     } else {
-        (
-            field_pointer(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH),
-            field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH),
-        )
+        (field_pointer(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH), field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH))
     };
     let (ou_r, in_r) = (
         field_pointer(read::path_parent(ou), FD_RELOPTINFO_RELIDS),
@@ -366,16 +294,12 @@ pub(crate) fn semi_join(
         if cj == 0 || ho == 0 || ho >= fno {
             continue;
         }
-        if crate::plan::host::client::bitmap(lr.cast())
-            .subset(crate::plan::host::client::bitmap(ou_r.cast()))
-            && crate::plan::host::client::bitmap(rr.cast())
-                .subset(crate::plan::host::client::bitmap(in_r.cast()))
+        if crate::plan::host::client::bitmap(lr.cast()).subset(crate::plan::host::client::bitmap(ou_r.cast()))
+            && crate::plan::host::client::bitmap(rr.cast()).subset(crate::plan::host::client::bitmap(in_r.cast()))
         {
             fd_set(ri, FD_RESTRICTINFO_OUTER_IS_LEFT, 1);
-        } else if crate::plan::host::client::bitmap(lr.cast())
-            .subset(crate::plan::host::client::bitmap(in_r.cast()))
-            && crate::plan::host::client::bitmap(rr.cast())
-                .subset(crate::plan::host::client::bitmap(ou_r.cast()))
+        } else if crate::plan::host::client::bitmap(lr.cast()).subset(crate::plan::host::client::bitmap(in_r.cast()))
+            && crate::plan::host::client::bitmap(rr.cast()).subset(crate::plan::host::client::bitmap(ou_r.cast()))
         {
             fd_set(ri, FD_RESTRICTINFO_OUTER_IS_LEFT, 0);
         } else {
@@ -419,11 +343,7 @@ pub(crate) fn equivalences(
         let srcs = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_SOURCES);
         let hc = fd_get(ec, FD_EQUIVALENCECLASS_EC_HAS_CONST);
         let opfs = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_OPFAMILIES);
-        let ms = if !srcs.is_null() {
-            u2p(inspect::parent_members(ec)?)
-        } else {
-            ptr::null_mut()
-        };
+        let ms = if !srcs.is_null() { u2p(inspect::parent_members(ec)?) } else { ptr::null_mut() };
         let ms_slice = crate::plan::host::client::ptr_list_slice(ms.cast());
         let mut inn = 0i32;
         for &em_u in ms_slice {
@@ -459,11 +379,9 @@ pub(crate) fn equivalences(
                     if rz {
                         break;
                     }
-                    let da =
-                        fd_get(crate::pg::node_ptr(em_a), FD_EQUIVALENCEMEMBER_EM_DATATYPE) as u32;
+                    let da = fd_get(crate::pg::node_ptr(em_a), FD_EQUIVALENCEMEMBER_EM_DATATYPE) as u32;
                     for &em_b in ms_slice {
-                        let db = fd_get(crate::pg::node_ptr(em_b), FD_EQUIVALENCEMEMBER_EM_DATATYPE)
-                            as u32;
+                        let db = fd_get(crate::pg::node_ptr(em_b), FD_EQUIVALENCEMEMBER_EM_DATATYPE) as u32;
                         if btree_pair_user_proc_impl(opf, da, db)? {
                             rz = true;
                             break;
@@ -473,8 +391,7 @@ pub(crate) fn equivalences(
             }
             if !rz {
                 for &em_u in ms_slice {
-                    let dt =
-                        fd_get(crate::pg::node_ptr(em_u), FD_EQUIVALENCEMEMBER_EM_DATATYPE) as u32;
+                    let dt = fd_get(crate::pg::node_ptr(em_u), FD_EQUIVALENCEMEMBER_EM_DATATYPE) as u32;
                     if type_user_compared_impl(dt)? {
                         rz = true;
                         break;

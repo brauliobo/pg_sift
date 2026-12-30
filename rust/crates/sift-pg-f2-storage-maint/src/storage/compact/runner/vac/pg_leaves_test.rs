@@ -4,20 +4,13 @@ use crate::f2::storage::compact::runner::f2cv_vac_op::sift_vac_rel_close_nolock;
 use crate::f2::storage::compact::runner::vac::maint_api::{
     CSiftMaintClaim, SIFT_MK_COMPACT_L2, SIFT_MK_COMPACT_PART, SIFT_TIER_P2,
 };
-use crate::f2::storage::tier::policy::{
-    CTierPgOp, PG_ERROR, POLICY_INVALID_PARAMETER, pg_ereport, sift_tier_pg_info,
-};
+use crate::f2::storage::tier::policy::{CTierPgOp, PG_ERROR, POLICY_INVALID_PARAMETER, pg_ereport, sift_tier_pg_info};
 use crate::storage::compact::runner::pg_try::pg_try;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
-    relid: u32,
-    reset: bool,
-    out_buf: *mut c_char,
-    cap: usize,
-) {
+pub unsafe extern "C" fn sift_rs_test_transform_log_stats(relid: u32, reset: bool, out_buf: *mut c_char, cap: usize) {
     run_pg_out(ptr::null_mut(), (), || {
         let (mut r, mut h, mut w, mut s) = (0u64, 0u64, 0u64, 0u64);
         crate::storage::compact::runner::xform_rcache_api::sift_xform_test_stats_take(
@@ -31,10 +24,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
             let rvp = &raw mut rv;
             let ok = unsafe {
                 pg_try(move || {
-                    crate::storage::compact::runner::xform_rcache_api::sift_transform_read_root(
-                        rel.cast(),
-                        rvp,
-                    )
+                    crate::storage::compact::runner::xform_rcache_api::sift_transform_read_root(rel.cast(), rvp)
                 })
             };
             let got = match ok {
@@ -45,9 +35,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
                 }
             };
             ndir = if got { i64::from(rv.dir_hdr.ndir) } else { 0 };
-            unsafe {
-                crate::storage::compact::runner::xform_rcache_api::sift_transform_root_free(rvp)
-            };
+            unsafe { crate::storage::compact::runner::xform_rcache_api::sift_transform_root_free(rvp) };
             crate::f2::storage::store::pg::pg_close_rel(rel.cast(), true);
             crate::storage::compact::runner::xform_rcache_api::sift_xform_test_stats_restore(r, h);
         }
@@ -67,12 +55,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
     });
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_f2_policy(
-    rel: *mut HostRel,
-    relid: u32,
-    kind: c_int,
-    rescan: bool,
-) -> c_int {
+pub unsafe extern "C" fn sift_rs_test_f2_policy(rel: *mut HostRel, relid: u32, kind: c_int, rescan: bool) -> c_int {
     use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
     run_pg_out(rel, 0, || unsafe {
         pg_try(move || {
@@ -111,13 +94,9 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
         let full = unsafe { sift_test_manifest_full_reads };
         crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.set(0));
         let cp = &raw const claim;
-        let res = unsafe {
-            pg_try(move || {
-                crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel, cp)
-            })
-        };
-        let vis = crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS
-            .with(|c| c.replace(u64::MAX));
+        let res =
+            unsafe { pg_try(move || crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel, cp)) };
+        let vis = crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.replace(u64::MAX));
         let step = res?;
         unsafe {
             *out3 = i64::from(step);
@@ -145,19 +124,9 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
         let cp = &raw mut claim;
         let step = unsafe {
             pg_try(move || {
-                let sub =
-                    crate::storage::compact::runner::vac::maint_api::sift_f2v_has_sub_l2_parts(
-                        rel, cp,
-                    );
-                (*cp).kind = if sub && tier < SIFT_TIER_P2 {
-                    SIFT_MK_COMPACT_PART
-                } else {
-                    SIFT_MK_COMPACT_L2
-                };
-                crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(
-                    rel,
-                    cp.cast_const(),
-                )
+                let sub = crate::storage::compact::runner::vac::maint_api::sift_f2v_has_sub_l2_parts(rel, cp);
+                (*cp).kind = if sub && tier < SIFT_TIER_P2 { SIFT_MK_COMPACT_PART } else { SIFT_MK_COMPACT_L2 };
+                crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel, cp.cast_const())
             })?
         };
         let idx = (step as usize).min(STEP_NAMES.len() - 1);
@@ -189,31 +158,16 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             let mut e: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let ep = &raw mut e;
             let found = pg_try(move || {
-                crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
-                    rel,
-                    part_id,
-                    key_lo,
-                    ep.cast(),
-                )
+                crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(rel, part_id, key_lo, ep.cast())
             })?;
             if !found {
-                let mut ri = CTierPgOp {
-                    rel,
-                    ..Default::default()
-                };
+                let mut ri = CTierPgOp { rel, ..Default::default() };
                 sift_tier_pg_info(1, &mut ri);
-                let rname = if ri.s0.is_null() {
-                    ""
-                } else {
-                    CStr::from_ptr(ri.s0).to_str().unwrap_or("")
-                };
+                let rname = if ri.s0.is_null() { "" } else { CStr::from_ptr(ri.s0).to_str().unwrap_or("") };
                 pg_ereport(
                     PG_ERROR,
                     POLICY_INVALID_PARAMETER,
-                    &format!(
-                        "the key leads to partition {} of \"{rname}\", not {part_id}",
-                        e.part_id
-                    ),
+                    &format!("the key leads to partition {} of \"{rname}\", not {part_id}", e.part_id),
                     None,
                 )?;
                 return Ok(ptr::null());

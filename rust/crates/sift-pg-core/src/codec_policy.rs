@@ -76,10 +76,7 @@ pub unsafe extern "C" fn sift_cc_policy_default(p: *mut SiftCcPolicy) {
         unsafe { ptr::write(p, SiftCcPolicy::from(CcPolicy::auto())) };
     }
 }
-pub unsafe extern "C" fn sift_cc_policy_parse(
-    spec: *const c_char,
-    p: *mut SiftCcPolicy,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_cc_policy_parse(spec: *const c_char, p: *mut SiftCcPolicy) -> *const c_char {
     unsafe {
         if !p.is_null() {
             ptr::write(p, SiftCcPolicy::from(CcPolicy::auto()));
@@ -130,18 +127,10 @@ pub unsafe extern "C" fn sift_cc_policy_for_columns(
         let Ok(s) = CStr::from_ptr(spec).to_str() else {
             return ERR_UNKNOWN.as_ptr();
         };
-        let n = if ncols > 0 && !policies.is_null() && !colnames.is_null() {
-            ncols as usize
-        } else {
-            0
-        };
+        let n = if ncols > 0 && !policies.is_null() && !colnames.is_null() { ncols as usize } else { 0 };
         let mut owned_names = Vec::with_capacity(n);
         for &cptr in sift_pg_base::guard::opt_slice(colnames, n) {
-            let name = if cptr.is_null() {
-                String::new()
-            } else {
-                CStr::from_ptr(cptr).to_string_lossy().into_owned()
-            };
+            let name = if cptr.is_null() { String::new() } else { CStr::from_ptr(cptr).to_string_lossy().into_owned() };
             owned_names.push(name);
         }
         let name_refs: Vec<&str> = owned_names.iter().map(String::as_str).collect();
@@ -171,23 +160,11 @@ pub unsafe extern "C" fn sift_cc_policy_for_column(
 }
 pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_char {
     unsafe {
-        let pol = if p.is_null() {
-            CcPolicy::auto()
-        } else {
-            CcPolicy::from(*p)
-        };
+        let pol = if p.is_null() { CcPolicy::auto() } else { CcPolicy::from(*p) };
         let name = pol.canonical_name();
         let bytes = name.as_bytes();
         let mut eb = SiftErrBuf::default();
-        let out = sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            bytes.len() + 1,
-            1,
-            false,
-            &mut eb,
-        )
-        .cast::<u8>();
+        let out = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes.len() + 1, 1, false, &mut eb).cast::<u8>();
         if out.is_null() {
             return ptr::null_mut();
         }

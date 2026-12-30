@@ -3,17 +3,12 @@
 use core::cmp::Ordering;
 
 pub use sift_abi::range::{
-    SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD, SIFT_BOUND_TID_MAX, SIFT_KEY_DESC,
-    SIFT_KEY_NULLS_FIRST, SiftBound, SiftComp, SiftKeyRange, SiftRange,
+    SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD, SIFT_BOUND_TID_MAX, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
+    SiftBound, SiftComp, SiftKeyRange, SiftRange,
 };
 
 /// Binary searches `[0..n)` via `at(i)` for elements below `key`.
-pub(crate) fn count_below_fn(
-    n: u32,
-    key: &SiftBound,
-    inclusive: bool,
-    mut at: impl FnMut(u32) -> SiftBound,
-) -> u32 {
+pub(crate) fn count_below_fn(n: u32, key: &SiftBound, inclusive: bool, mut at: impl FnMut(u32) -> SiftBound) -> u32 {
     sift_host::sort::partition_point_usize(0, n as usize, |mid| {
         let c = at(mid as u32).cmp_bytes(key);
         c < 0 || (inclusive && c == 0)
@@ -21,19 +16,10 @@ pub(crate) fn count_below_fn(
 }
 
 /// Computes the contiguous partition span `[first, last)` overlapping `keys`.
-pub fn range_span(
-    n: u32,
-    keys: &SiftRange,
-    shared: bool,
-    mut at: impl FnMut(u32) -> SiftBound,
-) -> (u32, u32) {
+pub fn range_span(n: u32, keys: &SiftRange, shared: bool, mut at: impl FnMut(u32) -> SiftBound) -> (u32, u32) {
     let upto = count_below_fn(n, &keys.lo, !shared, &mut at);
     let f = upto.saturating_sub(1);
-    let l = if keys.unbounded_hi() {
-        n
-    } else {
-        count_below_fn(n, &keys.hi, false, &mut at)
-    };
+    let l = if keys.unbounded_hi() { n } else { count_below_fn(n, &keys.hi, false, &mut at) };
     (f, l.max(f))
 }
 

@@ -7,21 +7,11 @@ use sift_planner::distinct_tiered::{TieredAcc, TieredSetCore, tiered_finalize};
 use sift_planner::distinct_u64::SiftDuStats;
 #[inline]
 const fn to_tiered(a: SiftAggAcc) -> TieredAcc {
-    TieredAcc {
-        n: a.n,
-        v0: a.v0,
-        v1: a.v1,
-        aux: a.aux,
-    }
+    TieredAcc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux }
 }
 #[inline]
 const fn from_tiered(a: TieredAcc) -> SiftAggAcc {
-    SiftAggAcc {
-        n: a.n,
-        v0: a.v0,
-        v1: a.v1,
-        aux: a.aux,
-    }
+    SiftAggAcc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux }
 }
 pub fn sift_rs_tiered_create(budget_bytes: u64) -> *mut SiftRsTieredSet {
     Box::into_raw(Box::new(SiftRsTieredSet(TieredSetCore::new(budget_bytes))))
@@ -73,13 +63,8 @@ pub unsafe fn sift_rs_tiered_drain_collect(
     out_buf: *mut u64,
     out_cap: u32,
 ) -> u32 {
-    let (Some(a), ts_opt, out) = (unsafe {
-        (
-            acc.as_mut(),
-            ts.as_mut(),
-            c_slice_mut(out_buf, out_cap as usize),
-        )
-    }) else {
+    let (Some(a), ts_opt, out) = (unsafe { (acc.as_mut(), ts.as_mut(), c_slice_mut(out_buf, out_cap as usize)) })
+    else {
         return 0;
     };
     let mut ta = to_tiered(*a);

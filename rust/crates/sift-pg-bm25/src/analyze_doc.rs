@@ -21,22 +21,11 @@ pub struct SiftRsAnalyzeDocArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_analyze_doc(
-    SiftRsAnalyzeDocArgs {
-        a,
-        text,
-        len,
-        lim,
-        out,
-        dl,
-        out_nterms,
-        err,
-    }: SiftRsAnalyzeDocArgs,
+    SiftRsAnalyzeDocArgs { a, text, len, lim, out, dl, out_nterms, err }: SiftRsAnalyzeDocArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let an = a
-                .as_mut()
-                .ok_or_else(|| SiftError::invalid("sift_analyze_doc: null analyzer"))?;
+            let an = a.as_mut().ok_or_else(|| SiftError::invalid("sift_analyze_doc: null analyzer"))?;
             let limits = lim.as_ref().copied().unwrap_or_default();
             an.check_fold_len(len, &limits, false)?;
             let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
@@ -67,16 +56,15 @@ pub unsafe fn sift_rs_analyze_doc(
                 }
                 res?
             } else {
-                an.inner
-                    .analyze_doc_into_scratch::<fn(&mut [u8], usize) -> i32>(
-                        src,
-                        None,
-                        max_terms,
-                        max_term_bytes,
-                        max_tf,
-                        max_dl,
-                        &mut an.doc_scratch,
-                    )?
+                an.inner.analyze_doc_into_scratch::<fn(&mut [u8], usize) -> i32>(
+                    src,
+                    None,
+                    max_terms,
+                    max_term_bytes,
+                    max_tf,
+                    max_dl,
+                    &mut an.doc_scratch,
+                )?
             };
             let est_bytes = an.doc_scratch.term_bytes.len()
                 + an.doc_scratch.pos_bytes.len()
@@ -91,11 +79,7 @@ pub unsafe fn sift_rs_analyze_doc(
             an.terms.reserve(an.doc_scratch.out.len());
             for s in &an.doc_scratch.out {
                 let tptr = buf_ptr.add(s.term_off as usize);
-                let pptr = if s.pos_len > 0 {
-                    pbuf_ptr.add(s.pos_off as usize)
-                } else {
-                    ptr::null()
-                };
+                let pptr = if s.pos_len > 0 { pbuf_ptr.add(s.pos_off as usize) } else { ptr::null() };
                 an.terms.push(SiftTermFreq {
                     term: tptr,
                     len: s.term_len,
@@ -122,10 +106,7 @@ pub unsafe fn sift_rs_analyze_doc(
         run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_analyzer_spare_terms(
-    a: *mut RsAnalyzer,
-    n: usize,
-) -> *mut SiftTermFreq {
+pub unsafe extern "C" fn sift_analyzer_spare_terms(a: *mut RsAnalyzer, n: usize) -> *mut SiftTermFreq {
     let Some(an) = (unsafe { a.as_mut() }) else {
         return ptr::null_mut();
     };
@@ -137,15 +118,7 @@ pub unsafe extern "C" fn sift_analyzer_spare_terms(
         }
         an.spare.resize(
             need,
-            SiftTermFreq {
-                term: ptr::null(),
-                len: 0,
-                tf: 0,
-                hash: 0,
-                pos: ptr::null(),
-                poslen: 0,
-                r#ref: 0,
-            },
+            SiftTermFreq { term: ptr::null(), len: 0, tf: 0, hash: 0, pos: ptr::null(), poslen: 0, r#ref: 0 },
         );
     }
     an.spare.as_mut_ptr()
@@ -161,9 +134,7 @@ pub unsafe fn sift_rs_analyzer_expand_prefixes(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let an = a.as_mut().ok_or_else(|| {
-                SiftError::invalid("sift_analyzer_expand_prefixes: null analyzer")
-            })?;
+            let an = a.as_mut().ok_or_else(|| SiftError::invalid("sift_analyzer_expand_prefixes: null analyzer"))?;
             if an.c_cfg.prefix_len == 0 || nterms <= 0 || input.is_null() {
                 if !out.is_null() {
                     *out = input.cast_mut();
@@ -188,9 +159,7 @@ pub unsafe fn sift_rs_analyzer_expand_prefixes(
                 }
                 let b = opt_slice(item.term.cast::<u8>(), usize::from(item.len));
                 if b[0] == SIFT_PREFIX_SEP
-                    || (field_term_index(b[0], nfields).is_some()
-                        && b.len() > 1
-                        && b[1] == SIFT_PREFIX_SEP)
+                    || (field_term_index(b[0], nfields).is_some() && b.len() > 1 && b[1] == SIFT_PREFIX_SEP)
                 {
                     continue;
                 }
@@ -276,8 +245,7 @@ pub unsafe fn sift_rs_analyze_emit_word(
         let utf8 = an.inner.utf8();
         let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
         an.pfx_buf.clear();
-        let mut spans: Vec<(usize, usize, bool)> =
-            Vec::with_capacity(2 + 2 * usize::from(an.c_cfg.prefix_len));
+        let mut spans: Vec<(usize, usize, bool)> = Vec::with_capacity(2 + 2 * usize::from(an.c_cfg.prefix_len));
         let mut push_one = |term: &[u8]| {
             let off = an.pfx_buf.len();
             an.pfx_buf.extend_from_slice(term);
@@ -296,12 +264,7 @@ pub unsafe fn sift_rs_analyze_emit_word(
         let base = an.pfx_buf.as_ptr().cast::<c_char>();
         let n = spans.len().min(out_cap as usize);
         for (i, &(off, slen, is_pos)) in spans.iter().take(n).enumerate() {
-            *out_terms.add(i) = SiftSourceTerm {
-                term: base.add(off),
-                len: slen as i32,
-                pos,
-                positioned: is_pos,
-            };
+            *out_terms.add(i) = SiftSourceTerm { term: base.add(off), len: slen as i32, pos, positioned: is_pos };
         }
         *out_count = n as i32;
     }

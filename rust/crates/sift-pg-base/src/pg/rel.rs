@@ -3,10 +3,9 @@ use crate::abi::pg_types::CRelFileLocator;
 use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_pg_sys::{
-    RelationData, pg_layout, pg_pg_class_am, pg_pg_class_hasindex, pg_pg_class_ispartition,
-    pg_pg_class_isshared, pg_pg_class_namespace, pg_pg_class_natts, pg_pg_class_pages,
-    pg_pg_class_persistence, pg_pg_class_relkind, pg_pg_class_tuples, pg_relation_class,
-    pg_relation_id, pg_relation_islocaltemp,
+    RelationData, pg_layout, pg_pg_class_am, pg_pg_class_hasindex, pg_pg_class_ispartition, pg_pg_class_isshared,
+    pg_pg_class_namespace, pg_pg_class_natts, pg_pg_class_pages, pg_pg_class_persistence, pg_pg_class_relkind,
+    pg_pg_class_tuples, pg_relation_class, pg_relation_id, pg_relation_islocaltemp,
 };
 
 /// Snapshot of core PostgreSQL `RelationData` + `FormData_pg_class` metadata (zero-FFI).
@@ -49,12 +48,7 @@ pub unsafe fn rel_info(rel: *const HostRel) -> Option<PgRelInfo> {
             rel_number: rd.byte_add(layout.relation_number).cast::<u32>().read(),
         };
         let is_local_temp = pg_relation_islocaltemp(rd);
-        let mut info = PgRelInfo {
-            oid,
-            locator,
-            is_local_temp,
-            ..PgRelInfo::default()
-        };
+        let mut info = PgRelInfo { oid, locator, is_local_temp, ..PgRelInfo::default() };
         let cls = pg_relation_class(rd);
         if !cls.is_null() {
             info.namespace = pg_pg_class_namespace(cls);
@@ -94,31 +88,19 @@ impl PgRel {
     /// Wrap an already-opened `Relation` to close with `relation_close`.
     #[inline]
     pub unsafe fn from_relation(rel: *mut HostRel, lockmode: c_int) -> Option<Self> {
-        (!rel.is_null()).then_some(Self {
-            rel,
-            lockmode,
-            kind: PgRelKind::Relation,
-        })
+        (!rel.is_null()).then_some(Self { rel, lockmode, kind: PgRelKind::Relation })
     }
 
     /// Wrap an already-opened table `Relation` to close with `table_close`.
     #[inline]
     pub unsafe fn from_table(rel: *mut HostRel, lockmode: c_int) -> Option<Self> {
-        (!rel.is_null()).then_some(Self {
-            rel,
-            lockmode,
-            kind: PgRelKind::Table,
-        })
+        (!rel.is_null()).then_some(Self { rel, lockmode, kind: PgRelKind::Table })
     }
 
     /// Wrap an already-opened index `Relation` to close with `index_close`.
     #[inline]
     pub unsafe fn from_index(rel: *mut HostRel, lockmode: c_int) -> Option<Self> {
-        (!rel.is_null()).then_some(Self {
-            rel,
-            lockmode,
-            kind: PgRelKind::Index,
-        })
+        (!rel.is_null()).then_some(Self { rel, lockmode, kind: PgRelKind::Index })
     }
 
     #[inline]

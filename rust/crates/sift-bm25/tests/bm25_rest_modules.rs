@@ -3,14 +3,13 @@
 //! verification, and posting cursor planning.
 
 use sift_bm25::build_plan::{
-    TsvectorHost, admit_range_writers, build_bounds, build_budget_split, build_participant_min,
-    build_phase_name, build_serial_budgets, compute_parallel_layout, count_explicit_fields,
-    decode_tsvector, derive_key_field_names, escape_tsvec_lexeme, estimate_doc_alloc_bytes,
-    format_tsvec_positions, merge_range_bytes, runs_score_ref_avgdl, stitch_leader_budget,
+    TsvectorHost, admit_range_writers, build_bounds, build_budget_split, build_participant_min, build_phase_name,
+    build_serial_budgets, compute_parallel_layout, count_explicit_fields, decode_tsvector, derive_key_field_names,
+    escape_tsvec_lexeme, estimate_doc_alloc_bytes, format_tsvec_positions, merge_range_bytes, runs_score_ref_avgdl,
+    stitch_leader_budget,
 };
 use sift_bm25::score_fallback::{
-    FbClauseBucket, FbClauseState, FbDocHost, fb_classify_clauses, fb_path_costs,
-    fb_select_key_index,
+    FbClauseBucket, FbClauseState, FbDocHost, fb_classify_clauses, fb_path_costs, fb_select_key_index,
 };
 use sift_bm25::{SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
@@ -61,33 +60,18 @@ fn build_plan_budgets_bounds_and_field_names() {
     assert_eq!(wmem, (1 << 20) + 1_000_000);
     assert_eq!(adm, 4);
 
-    assert_eq!(
-        stitch_leader_budget(4 << 20, true, 1 << 20, true, false),
-        3 << 20
-    );
-    assert_eq!(
-        stitch_leader_budget(4 << 20, true, 1 << 20, false, false),
-        0
-    );
-    assert_eq!(
-        stitch_leader_budget(4 << 20, false, 1 << 20, false, false),
-        2 << 20
-    );
+    assert_eq!(stitch_leader_budget(4 << 20, true, 1 << 20, true, false), 3 << 20);
+    assert_eq!(stitch_leader_budget(4 << 20, true, 1 << 20, false, false), 0);
+    assert_eq!(stitch_leader_budget(4 << 20, false, 1 << 20, false, false), 2 << 20);
     assert_eq!(merge_range_bytes(64 << 20, 0), 4 << 20);
     assert_eq!(merge_range_bytes(2 << 20, 0), 512 * 1024);
     assert_eq!(merge_range_bytes(64 << 20, 12345), 12345);
 
     assert_eq!(count_explicit_fields(b""), 0);
     assert_eq!(count_explicit_fields(b"title,body"), 2);
-    assert_eq!(
-        derive_key_field_names(&[b"Title", b"123col", b"!!!", b"title", b"f4"], 256),
-        b"title,_123col,f3,f4,f5"
-    );
+    assert_eq!(derive_key_field_names(&[b"Title", b"123col", b"!!!", b"title", b"f4"], 256), b"title,_123col,f3,f4,f5");
     // Overflow triggers f1,f2,... fallback
-    assert_eq!(
-        derive_key_field_names(&[b"longcolumnname1", b"longcolumnname2"], 10),
-        b"f1,f2"
-    );
+    assert_eq!(derive_key_field_names(&[b"longcolumnname1", b"longcolumnname2"], 10), b"f1,f2");
 }
 
 struct MemTsvec {
@@ -140,10 +124,7 @@ fn tsvector_decoding_matches_pg_format() {
     // At data offset 8: "cat"
     raw.extend_from_slice(b"cat");
 
-    let mut host = MemTsvec {
-        bytes: raw,
-        out: Vec::new(),
-    };
+    let mut host = MemTsvec { bytes: raw, out: Vec::new() };
     decode_tsvector(&mut host).unwrap();
     assert_eq!(host.out, b"'a''b':2B 'cat'");
 }
@@ -164,10 +145,7 @@ impl FbDocHost for MockFbDoc {
         self.fdl[(field - 1) as usize]
     }
     fn term_tf(&mut self, term: &[u8]) -> i32 {
-        self.tfs
-            .iter()
-            .find(|(t, _)| t.as_slice() == term)
-            .map_or(0, |(_, tf)| *tf)
+        self.tfs.iter().find(|(t, _)| t.as_slice() == term).map_or(0, |(_, tf)| *tf)
     }
     fn leaf_tf(&mut self, node_id: usize) -> Result<i32, SiftError> {
         Ok(self.leaf_tfs[node_id])
@@ -181,34 +159,18 @@ impl FbDocHost for MockFbDoc {
 fn score_fallback_corpus_and_plan_helpers() {
     let mut cl = FbClauseState::new(1.2, 0.75);
     cl.add_node_leaf(0, 0, 1.0);
-    cl.add_phrase_terms(
-        1,
-        &[b"foo", b"bar", b"foo"],
-        1,
-        2.0,
-        true,
-        SIFT_MAX_TERM_BYTES,
-    );
+    cl.add_phrase_terms(1, &[b"foo", b"bar", b"foo"], 1, 2.0, true, SIFT_MAX_TERM_BYTES);
     assert_eq!(cl.leaves.len(), 3); // 1 node leaf + 2 unique phrase words
     assert_eq!(cl.fmask, 1);
 
     let mut d1 = MockFbDoc {
         ntok: 10,
         fdl: [4, 0],
-        tfs: vec![
-            (vec![0x10, b'f', b'o', b'o'], 2),
-            (vec![0x10, b'b', b'a', b'r'], 1),
-        ],
+        tfs: vec![(vec![0x10, b'f', b'o', b'o'], 2), (vec![0x10, b'b', b'a', b'r'], 1)],
         leaf_tfs: vec![3],
         gate_ok: true,
     };
-    let mut d2 = MockFbDoc {
-        ntok: 20,
-        fdl: [6, 0],
-        tfs: vec![],
-        leaf_tfs: vec![0],
-        gate_ok: false,
-    };
+    let mut d2 = MockFbDoc { ntok: 20, fdl: [6, 0], tfs: vec![], leaf_tfs: vec![0], gate_ok: false };
     cl.count_doc(&mut d1).unwrap();
     cl.count_doc(&mut d2).unwrap();
     assert_eq!(cl.ndocs, 2);
@@ -220,17 +182,9 @@ fn score_fallback_corpus_and_plan_helpers() {
     assert!(s1 > 0.0);
     assert_eq!(s2, 0.0);
 
-    assert_eq!(
-        fb_select_key_index(&[(20, false), (15, true), (10, true)]),
-        10
-    );
+    assert_eq!(fb_select_key_index(&[(20, false), (15, true), (10, true)]), 10);
     assert_eq!(fb_select_key_index(&[(20, false), (10, false)]), 10);
-    let buckets = fb_classify_clauses(
-        &[1, 0, 2, 1],
-        &[false, false, false, true],
-        &[true, false, false, false],
-        1,
-    );
+    let buckets = fb_classify_clauses(&[1, 0, 2, 1], &[false, false, false, true], &[true, false, false, false], 1);
     assert_eq!(
         buckets,
         vec![

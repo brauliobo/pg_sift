@@ -1,15 +1,13 @@
 use crate::f2::cube::abi::{
-    KeyAccC, NodeRecC, SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_POOL_INLINE, SIFT_SCOPE_SPILL_BLK,
-    SIFT_SCOPE_SPILL_SLOTS, SIFT_SCOPE_TOPK_CAP, SIFT_SMETA_CLUSTERED, SIFT_SMETA_ENTITY_MONTH,
-    SiftBuildSpecSnapC, SiftBuildViewC, SiftMonthMapAccC, SiftScopeCubeAccC, SiftScopeDayEntryC,
-    SiftScopeDayTableC, SiftScopeLeafAggC, SiftScopeMonthEntryC, SiftScopeMonthTableC,
-    SiftScopeNewestC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC,
-    SiftTopKHeapC, SiftTopKOrderC, StringInfoDataC, sift_f2a_allocset_exact_create,
-    sift_f2a_bld_key_index_insert, sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit,
-    sift_f2a_bld_progress_phase, sift_f2a_bld_register_run_cb, sift_f2a_bld_run_init_pg,
-    sift_f2a_bld_scope_pool_inline_limit, sift_f2a_bld_spec_snap, sift_f2a_bytes_view,
-    sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset,
-    sift_f2a_mcxt_reset_release, sift_f2a_progress_build_count, sift_f2a_temp_file_limit,
+    KeyAccC, NodeRecC, SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_POOL_INLINE, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS,
+    SIFT_SCOPE_TOPK_CAP, SIFT_SMETA_CLUSTERED, SIFT_SMETA_ENTITY_MONTH, SiftBuildSpecSnapC, SiftBuildViewC,
+    SiftMonthMapAccC, SiftScopeCubeAccC, SiftScopeDayEntryC, SiftScopeDayTableC, SiftScopeLeafAggC,
+    SiftScopeMonthEntryC, SiftScopeMonthTableC, SiftScopeNewestC, SiftScopePoolBudgetC, SiftScopePoolC,
+    SiftScopeSectionC, SiftScopeShapeC, SiftTopKHeapC, SiftTopKOrderC, StringInfoDataC, sift_f2a_allocset_exact_create,
+    sift_f2a_bld_key_index_insert, sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase,
+    sift_f2a_bld_register_run_cb, sift_f2a_bld_run_init_pg, sift_f2a_bld_scope_pool_inline_limit,
+    sift_f2a_bld_spec_snap, sift_f2a_bytes_view, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated,
+    sift_f2a_mcxt_reset, sift_f2a_mcxt_reset_release, sift_f2a_progress_build_count, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_end::{sift_rs_f2a_sbld_emit, sift_rs_f2a_sbld_l2_from_nodes};
 use crate::f2::cube::build_l1::{
@@ -18,19 +16,17 @@ use crate::f2::cube::build_l1::{
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::common::em_min_rows;
 use crate::f2::cube::cube::{
-    scube_init_group_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scube_free, sift_smonth_init,
+    scube_init_group_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_smonth_init,
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_dump, sift_rs_f2a_scube_undump};
 use crate::f2::cube::dayblock::sift_sday_init;
 use crate::f2::cube::ent_month::{sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin};
 use crate::f2::cube::ent_month_part::sift_em_live;
 use crate::f2::cube::evict::{
-    BLCKSZ, ST_BETWEEN_GRANULES, ST_PEAK_LIVE, ST_RUNS, ST_SPLIT_GRANULES, bld_spec, bld_view,
-    sbld_hard_cap, sbld_l1_meas_only, sbld_l1_shape, sbld_node_at, sbld_track_pcontrib,
-    sift_rs_f2a_sbld_drop_l2_run, sift_rs_f2a_sbld_ensure_excl, sift_rs_f2a_sbld_evict_if_over,
-    sift_rs_f2a_sbld_measure, sift_rs_f2a_sbld_over_budget, sift_rs_f2a_sbld_room,
-    sift_rs_f2a_sbld_unspill, strinfo_append, strinfo_init,
+    BLCKSZ, ST_BETWEEN_GRANULES, ST_PEAK_LIVE, ST_RUNS, ST_SPLIT_GRANULES, bld_spec, bld_view, sbld_hard_cap,
+    sbld_l1_meas_only, sbld_l1_shape, sbld_node_at, sbld_track_pcontrib, sift_rs_f2a_sbld_drop_l2_run,
+    sift_rs_f2a_sbld_ensure_excl, sift_rs_f2a_sbld_evict_if_over, sift_rs_f2a_sbld_measure,
+    sift_rs_f2a_sbld_over_budget, sift_rs_f2a_sbld_room, sift_rs_f2a_sbld_unspill, strinfo_append, strinfo_init,
 };
 use crate::f2::cube::heap::{sift_mheap_grow, sift_mheap_init, sift_topk_offer_excl};
 use crate::f2::cube::mpost::sift_rs_f2a_mpost_init;
@@ -38,8 +34,8 @@ use crate::f2::cube::pairmap::spm_key_of_res;
 use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_pcontrib_flush_key;
 use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init_blk,
-    sift_rs_f2a_scpool_init_entries, sift_rs_f2a_scpool_seal, sift_scpool_attach_budget,
-    sift_scpool_close, sift_scpool_read_slots, sift_scpool_section,
+    sift_rs_f2a_scpool_init_entries, sift_rs_f2a_scpool_seal, sift_scpool_attach_budget, sift_scpool_close,
+    sift_scpool_read_slots, sift_scpool_section,
 };
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
@@ -98,17 +94,8 @@ struct RawRd {
 fn sbld_pool_limit(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u64 {
     unsafe {
         let tfl = sift_f2a_temp_file_limit();
-        let def = if tfl == 0 {
-            (*v.budget) as u64
-        } else {
-            ((*v.room) / 8) as u64
-        }
-        .max(BLCKSZ as u64);
-        if tfl != 0 && sp.pool_limit > 0 {
-            sp.pool_limit.min(def).max(BLCKSZ as u64)
-        } else {
-            def
-        }
+        let def = if tfl == 0 { (*v.budget) as u64 } else { ((*v.room) / 8) as u64 }.max(BLCKSZ as u64);
+        if tfl != 0 && sp.pool_limit > 0 { sp.pool_limit.min(def).max(BLCKSZ as u64) } else { def }
     }
 }
 #[inline]
@@ -155,17 +142,9 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
             *v.env_cap = room;
             *v.acc_limit = room / 2;
             *v.acc_room = room / 2;
-            *v.local_pool_budget = SiftScopePoolBudgetC {
-                used: 0,
-                peak: 0,
-                limit: room as u64,
-                live_cx: ptr::null_mut(),
-            };
-            let pb = if !sp.pool_budget.is_null() {
-                sp.pool_budget
-            } else {
-                v.local_pool_budget
-            };
+            *v.local_pool_budget =
+                SiftScopePoolBudgetC { used: 0, peak: 0, limit: room as u64, live_cx: ptr::null_mut() };
+            let pb = if !sp.pool_budget.is_null() { sp.pool_budget } else { v.local_pool_budget };
             *v.pool_budget_ptr = pb;
             if (&*pb).live_cx.is_null() {
                 (&mut *pb).live_cx = v.mcxt;
@@ -177,13 +156,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
         if sift_f2a_temp_file_limit() == 0 {
             (&mut *v.entries_pool).limit = (*v.budget as u64).max((&*v.entries_pool).limit);
         }
-        sift_rs_f2a_scpool_init_blk(
-            v.l1pool,
-            v.run_cx,
-            pool_limit,
-            SIFT_SCOPE_SPILL_BLK,
-            SIFT_SCOPE_SPILL_SLOTS,
-        )?;
+        sift_rs_f2a_scpool_init_blk(v.l1pool, v.run_cx, pool_limit, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS)?;
         {
             let pb = *v.pool_budget_ptr;
             sift_scpool_attach_budget(v.l0pool, pb);
@@ -198,14 +171,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
         }
         if (sp.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
             let mut em = ptr::null_mut();
-            sift_rs_f2a_em_begin(
-                v.run_cx,
-                sp.shape,
-                sp.bin_cut_ptr,
-                (*v.room) / 8,
-                sp.nrows,
-                &mut em,
-            )?;
+            sift_rs_f2a_em_begin(v.run_cx, sp.shape, sp.bin_cut_ptr, (*v.room) / 8, sp.nrows, &mut em)?;
             *v.em_ptr = em;
             if !sp.map_meas.is_null() && core::ptr::read_unaligned(sp.map_meas.cast::<u16>()) > 0 {
                 (&mut *em).map_sparse = true;
@@ -235,9 +201,7 @@ pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const crate::cube::abi::RustSc
         sift_em_live(*v.em_ptr)
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_run_begin(
-    b: *mut crate::cube::abi::RustScopeBuild,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_sbld_run_begin(b: *mut crate::cube::abi::RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = bld_view(&mut *b);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.acc_cx);
@@ -268,23 +232,14 @@ fn keys_grow(v: &SiftBuildViewC) {
     unsafe {
         let old_cap = *v.capkeys as usize;
         let cap = old_cap * 2;
-        *v.keys_ptr = repalloc_or_alloc(
-            (*v.keys_ptr).cast::<c_void>().cast(),
-            size_of::<*mut KeyAccC>() * cap,
-        )
-        .cast::<*mut KeyAccC>();
-        let new_open = repalloc_or_alloc(
-            (*v.open_size_ptr).cast::<c_void>().cast(),
-            size_of::<usize>() * cap,
-        )
-        .cast::<usize>();
+        *v.keys_ptr = repalloc_or_alloc((*v.keys_ptr).cast::<c_void>().cast(), size_of::<*mut KeyAccC>() * cap)
+            .cast::<*mut KeyAccC>();
+        let new_open =
+            repalloc_or_alloc((*v.open_size_ptr).cast::<c_void>().cast(), size_of::<usize>() * cap).cast::<usize>();
         sift_pg_base::guard::opt_slice_mut(new_open.add(old_cap), cap - old_cap).fill(0);
         *v.open_size_ptr = new_open;
-        let new_l2m = repalloc_or_alloc(
-            (*v.l2m_size_ptr).cast::<c_void>().cast(),
-            size_of::<usize>() * cap,
-        )
-        .cast::<usize>();
+        let new_l2m =
+            repalloc_or_alloc((*v.l2m_size_ptr).cast::<c_void>().cast(), size_of::<usize>() * cap).cast::<usize>();
         sift_pg_base::guard::opt_slice_mut(new_l2m.add(old_cap), cap - old_cap).fill(0);
         *v.l2m_size_ptr = new_l2m;
         sift_mheap_grow(v.open, cap as u32, new_open);
@@ -351,9 +306,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
         let (mut idx, mut found) = (*v.nactive, false);
         sift_f2a_bld_key_index_insert(b, ord, &mut idx, &mut found)?;
         if found {
-            return Ok(
-                sift_pg_base::guard::opt_slice(*v.keys_ptr, *v.nactive as usize)[idx as usize],
-            );
+            return Ok(sift_pg_base::guard::opt_slice(*v.keys_ptr, *v.nactive as usize)[idx as usize]);
         }
         if *v.nactive == *v.capkeys {
             keys_grow(&v);
@@ -369,11 +322,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
         Ok(k)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_ring_depth(
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    nkeys: u32,
-    ring: u32,
-) -> u32 {
+pub unsafe fn sift_rs_f2a_scope_ring_depth(spec: &crate::cube::abi::SiftScopeBuildSpecC, nkeys: u32, ring: u32) -> u32 {
     let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
     let sp = unsafe {
         sift_f2a_bld_spec_snap(spec, &raw mut sp);
@@ -388,46 +337,22 @@ pub unsafe fn sift_rs_f2a_scope_ring_depth(
     if ring > 0 {
         return RING_DEPTH_EXTRA;
     }
-    if sp.nrows / u64::from(nkeys) >= RING_BIG_KEY_ROWS {
-        32
-    } else {
-        16
-    }
+    if sp.nrows / u64::from(nkeys) >= RING_BIG_KEY_ROWS { 32 } else { 16 }
 }
 pub fn sift_rs_f2a_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
-    let (lim, tfl) = unsafe {
-        (
-            sift_f2a_bld_scope_pool_inline_limit(),
-            sift_f2a_temp_file_limit(),
-        )
-    };
-    let capped = if tfl != 0 {
-        maint_eighth.min(SIFT_SCOPE_POOL_INLINE_MAX)
-    } else {
-        maint_eighth
-    };
+    let (lim, tfl) = unsafe { (sift_f2a_bld_scope_pool_inline_limit(), sift_f2a_temp_file_limit()) };
+    let capped = if tfl != 0 { maint_eighth.min(SIFT_SCOPE_POOL_INLINE_MAX) } else { maint_eighth };
     let floor = SIFT_SCOPE_POOL_INLINE.min((maint_eighth.saturating_mul(4)).max(BLCKSZ as u64));
-    let raw = if lim != SIFT_SCOPE_POOL_INLINE {
-        lim
-    } else {
-        floor.max(capped)
-    };
+    let raw = if lim != SIFT_SCOPE_POOL_INLINE { lim } else { floor.max(capped) };
     raw.min(SIFT_MEM_POOL_MAX_INLINE)
 }
 pub fn sift_rs_f2a_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
     let leaves = size_of::<SiftScopeLeafAggC>() * usize::from(shape.nmeas);
     size_of::<KeyAccC>()
         + 2 * leaves
-        + if timed {
-            2 * (size_of::<SiftScopeMonthEntryC>() + leaves + size_of::<SiftScopeDayEntryC>())
-        } else {
-            0
-        }
+        + if timed { 2 * (size_of::<SiftScopeMonthEntryC>() + leaves + size_of::<SiftScopeDayEntryC>()) } else { 0 }
 }
-pub unsafe fn sift_rs_f2a_scope_build_reports_granule(
-    b: *const crate::cube::abi::RustScopeBuild,
-    gidx: u32,
-) -> bool {
+pub unsafe fn sift_rs_f2a_scope_build_reports_granule(b: *const crate::cube::abi::RustScopeBuild, gidx: u32) -> bool {
     let sp = unsafe {
         let v = bld_view(&mut *b.cast_mut());
         bld_spec(&v)

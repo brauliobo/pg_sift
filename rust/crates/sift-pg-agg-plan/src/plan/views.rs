@@ -16,8 +16,8 @@ use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::guard::opt_slice;
 
 use crate::plan::abi::scope::{
-    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeDimRel, CScopeLookupGroup,
-    CScopeLookupJoin, CScopeLookupRel, CScopePlan, CScopeSpec,
+    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeDimRel, CScopeLookupGroup, CScopeLookupJoin, CScopeLookupRel,
+    CScopePlan, CScopeSpec,
 };
 use crate::plan::abi::star::{SIFT_STAR_MAX_PAY, star_pay_width};
 
@@ -41,12 +41,7 @@ impl<'a> ScopeSpecView<'a> {
     #[inline]
     pub fn dim_filters(&self) -> &'a [CScopeDimFilter] {
         // SAFETY: `CScopeSpec` invariant guarantees `dim_filters` holds `ndim_filters` items when non-null.
-        unsafe {
-            opt_slice(
-                self.spec.dim_filters,
-                self.spec.ndim_filters.max(0) as usize,
-            )
-        }
+        unsafe { opt_slice(self.spec.dim_filters, self.spec.ndim_filters.max(0) as usize) }
     }
 
     #[inline]
@@ -58,12 +53,7 @@ impl<'a> ScopeSpecView<'a> {
     #[inline]
     pub fn dim_key_groups(&self) -> &'a [CScopeDimGroup] {
         // SAFETY: `CScopeSpec` invariant guarantees `dim_groups` holds at least `ngroup_key_dims` items when non-null.
-        unsafe {
-            opt_slice(
-                self.spec.dim_groups,
-                self.spec.ngroup_key_dims.max(0) as usize,
-            )
-        }
+        unsafe { opt_slice(self.spec.dim_groups, self.spec.ngroup_key_dims.max(0) as usize) }
     }
 
     #[inline]
@@ -81,12 +71,7 @@ impl<'a> ScopeSpecView<'a> {
     #[inline]
     pub fn lookup_groups(&self) -> &'a [CScopeLookupGroup] {
         // SAFETY: `CScopeSpec` invariant guarantees `lookup_groups` holds `nlookup_groups` items when non-null.
-        unsafe {
-            opt_slice(
-                self.spec.lookup_groups,
-                self.spec.nlookup_groups.max(0) as usize,
-            )
-        }
+        unsafe { opt_slice(self.spec.lookup_groups, self.spec.nlookup_groups.max(0) as usize) }
     }
 
     #[inline]
@@ -179,12 +164,7 @@ impl<'a> ScopePlanView<'a> {
     #[inline]
     pub fn lookup_rels(&self) -> &'a [CScopeLookupRel] {
         // SAFETY: `CScopePlan` invariant guarantees `lookup_rels` holds `nlookup_rels` items when non-null.
-        unsafe {
-            opt_slice(
-                self.plan.lookup_rels,
-                self.plan.nlookup_rels.max(0) as usize,
-            )
-        }
+        unsafe { opt_slice(self.plan.lookup_rels, self.plan.nlookup_rels.max(0) as usize) }
     }
 
     #[inline]
@@ -195,10 +175,7 @@ impl<'a> ScopePlanView<'a> {
 
     #[inline]
     pub fn table_opfamily_at(&self, col: usize) -> u32 {
-        self.table_opfamily(col.saturating_add(1))
-            .get(col)
-            .copied()
-            .unwrap_or(0)
+        self.table_opfamily(col.saturating_add(1)).get(col).copied().unwrap_or(0)
     }
 }
 
@@ -228,8 +205,7 @@ impl<'a> UnnestPipeView<'a> {
     #[inline]
     pub fn ext(&self) -> Option<&'a CSiftAggExt> {
         // SAFETY: `CSiftUnEmit::x` and `CSiftAggSpec::ext` are null or valid for `'a`.
-        unsafe { self.em.x.as_ref() }
-            .or_else(|| self.spec().and_then(|s| unsafe { s.ext.as_ref() }))
+        unsafe { self.em.x.as_ref() }.or_else(|| self.spec().and_then(|s| unsafe { s.ext.as_ref() }))
     }
 
     #[inline]
@@ -342,10 +318,7 @@ impl<'a> UnnestLeavesView<'a> {
         }
         let idx = att as usize;
         // SAFETY: `json` is indexed by 1-based attribute number up to `idx` when non-null.
-        unsafe { opt_slice(self.leaves.json, idx.saturating_add(1)) }
-            .get(idx)
-            .copied()
-            .unwrap_or(false)
+        unsafe { opt_slice(self.leaves.json, idx.saturating_add(1)) }.get(idx).copied().unwrap_or(false)
     }
 }
 
@@ -373,20 +346,12 @@ impl<'a> StarDimView<'a> {
 
     #[inline]
     pub const fn nkeys(&self) -> usize {
-        if self.dim.shape.nkeys > 0 {
-            self.dim.shape.nkeys as usize
-        } else {
-            0
-        }
+        if self.dim.shape.nkeys > 0 { self.dim.shape.nkeys as usize } else { 0 }
     }
 
     #[inline]
     pub const fn npay(&self) -> usize {
-        if self.dim.shape.npay > 0 {
-            self.dim.shape.npay as usize
-        } else {
-            0
-        }
+        if self.dim.shape.npay > 0 { self.dim.shape.npay as usize } else { 0 }
     }
 
     #[inline]
@@ -507,11 +472,7 @@ impl<'a> StarDimView<'a> {
     #[inline]
     pub fn dense_row(&self, k: i64) -> u32 {
         let s = (k as u64).wrapping_sub(self.dim.dbase as u64);
-        if s < u64::from(self.dim.dcap) && self.dense_has(s) {
-            (s as u32) + 1
-        } else {
-            0
-        }
+        if s < u64::from(self.dim.dcap) && self.dense_has(s) { (s as u32) + 1 } else { 0 }
     }
 
     #[inline]
@@ -528,10 +489,7 @@ impl<'a> StarDimView<'a> {
                 .get(idx * 4..idx * 4 + 4)
                 .and_then(|s| s.try_into().ok())
                 .map_or(0, |a| i64::from(i32::from_ne_bytes(a)) as u64),
-            _ => bytes
-                .get(idx * 8..idx * 8 + 8)
-                .and_then(|s| s.try_into().ok())
-                .map_or(0, u64::from_ne_bytes),
+            _ => bytes.get(idx * 8..idx * 8 + 8).and_then(|s| s.try_into().ok()).map_or(0, u64::from_ne_bytes),
         }
     }
 
@@ -573,9 +531,7 @@ impl<'a> StarDimView<'a> {
         }
         let idx = i as usize;
         for k in 0..self.nkeys() {
-            if ((self.dim.shape.null_safe >> k) & 1) == 0
-                && self.nulls(k).get(idx).copied().unwrap_or(0) != 0
-            {
+            if ((self.dim.shape.null_safe >> k) & 1) == 0 && self.nulls(k).get(idx).copied().unwrap_or(0) != 0 {
                 return true;
             }
         }
@@ -589,8 +545,6 @@ impl<'a> StarDimView<'a> {
         if len == 0 {
             return &[];
         }
-        self.arena()
-            .get(off..off.saturating_add(len))
-            .unwrap_or(&[])
+        self.arena().get(off..off.saturating_add(len)).unwrap_or(&[])
     }
 }

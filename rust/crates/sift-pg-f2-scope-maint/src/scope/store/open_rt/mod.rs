@@ -4,19 +4,16 @@ use super::ent_rt::sift_f2s_parts_new;
 use super::named_parts::sift_f2s_named_parts;
 use super::open::{COpenDsets, COpenMaskInputs, COpenNeed};
 use super::ops_api::{
-    sift_f2s_mem_open, sift_f2s_mem_translate_stored, sift_f2s_mem_translate_transient,
-    sift_f2s_parts_meta,
+    sift_f2s_mem_open, sift_f2s_mem_translate_stored, sift_f2s_mem_translate_transient, sift_f2s_parts_meta,
 };
 use super::pack_open::CSiftManifestScopeRef;
 use super::scan_storage::CSiftScopeStorage;
 use super::scope_open_rt::{sift_f2s_cfg_rings_of, sift_f2s_storage_cfg, sift_f2s_stored_measures};
-use super::slot_abi::{
-    CPlanSnapshot, OFF_PARTS_LIST_MEAS, OFF_PARTS_NEED_COMPLETE_MAPS, parts_field,
-};
+use super::slot_abi::{CPlanSnapshot, OFF_PARTS_LIST_MEAS, OFF_PARTS_NEED_COMPLETE_MAPS, parts_field};
 use super::structs::{CScopeHandle, CScopeParts};
 use crate::f2::cube::abi::{
-    SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC,
-    SiftScopePairMapC, SiftScopeReadMaskC,
+    SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC, SiftScopePairMapC,
+    SiftScopeReadMaskC,
 };
 use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::object::{sift_scope_dset_filter_meas, sift_scope_serves_null_filter};
@@ -24,9 +21,7 @@ use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
 use crate::host::sift_scope_key_cube_mask;
 use crate::scope::store::cfg::maps::{sift_f2s_maps_match, sift_f2s_maps_of};
-use crate::scope::store::cfg::structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of,
-};
+use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of};
 use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 use crate::scope::store::dims::rt::sift_f2s_dims_of;
 use crate::scope::store::list::meas_rt::sift_f2s_lists_of;
@@ -44,8 +39,7 @@ pub(crate) use self::part_open_callbacks::*;
 pub(super) use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 pub(super) use crate::f2::consts::{SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NULL_FILTERED};
 pub(super) use crate::f2::scope::common::{
-    SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, SIFT_SMETA_DSETS,
-    SIFT_SMETA_OPEN_LAZY_TOPK,
+    SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, SIFT_SMETA_DSETS, SIFT_SMETA_OPEN_LAZY_TOPK,
 };
 pub(super) const OFF_PARTS_SKIPPED_MISSING: usize = 7537;
 #[repr(C)]
@@ -84,9 +78,7 @@ pub(super) unsafe fn sift_pg_w5b_plan_hydrated_get(
     unsafe { sift_pg_w5b_plan_get(rel, cx, true, out) }
 }
 #[inline]
-pub(super) unsafe fn sift_pg_w5b_bridge_pin(
-    p: *mut CScopeParts,
-) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn sift_pg_w5b_bridge_pin(p: *mut CScopeParts) -> Result<(), sift_host::SiftError> {
     let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
     unsafe { (|| super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel))() }
 }
@@ -97,9 +89,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_repl(
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
     let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-    unsafe {
-        (|| super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n))()
-    }
+    unsafe { (|| super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n))() }
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
@@ -110,22 +100,11 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
 ) -> Result<(), sift_host::SiftError> {
     let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
     unsafe {
-        (|| {
-            super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
-                p.cast(),
-                cx,
-                d.cast(),
-                (*d).part_gen,
-                part_id,
-                dead,
-            )
-        })()
+        (|| super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(p.cast(), cx, d.cast(), (*d).part_gen, part_id, dead))()
     }
 }
 #[inline]
-pub(super) unsafe fn sift_pg_w5b_bridge_unpin(
-    p: *mut CScopeParts,
-) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn sift_pg_w5b_bridge_unpin(p: *mut CScopeParts) -> Result<(), sift_host::SiftError> {
     unsafe { super::bridge_skip::sift_f2s_bridge_unpin(p.cast()) };
     Ok(())
 }
@@ -138,15 +117,7 @@ unsafe fn sift_scope_dirty_fast(
     nchanged: u32,
     out: *mut *mut c_void,
 ) -> u32 {
-    unsafe {
-        crate::f2::cube::api_io::sift_scope_dirty_fast(
-            m,
-            edits.cast_mut(),
-            changed,
-            nchanged,
-            out.cast(),
-        )
-    }
+    unsafe { crate::f2::cube::api_io::sift_scope_dirty_fast(m, edits.cast_mut(), changed, nchanged, out.cast()) }
 }
 #[inline]
 unsafe fn sift_scope_rmask_build(
@@ -160,16 +131,7 @@ unsafe fn sift_scope_rmask_build(
     mask: *mut SiftScopeReadMaskC,
 ) {
     unsafe {
-        crate::f2::cube::api_build::sift_scope_rmask_build(
-            m,
-            keys,
-            nkeys,
-            changed,
-            nchanged,
-            src,
-            span.cast(),
-            mask,
-        )
+        crate::f2::cube::api_build::sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, src, span.cast(), mask)
     }
 }
 pub(crate) unsafe fn sift_f2s_close_reader(sc: &mut CScopeHandle) {
@@ -191,12 +153,7 @@ pub(crate) fn sift_f2b_open_has_reference(o: &F2bScopeOpen) -> bool {
 pub(crate) unsafe fn sift_f2b_open_summary(o_ptr: *mut F2bScopeOpen, matches: *mut bool) {
     unsafe {
         let o = &mut *o_ptr;
-        sift_f2_scope_open_ref(
-            o.owner.cast(),
-            o.sref,
-            (&raw mut (*o.sc).meta).cast(),
-            SIFT_SMETA_OPEN_LAZY_TOPK,
-        );
+        sift_f2_scope_open_ref(o.owner.cast(), o.sref, (&raw mut (*o.sc).meta).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
         *matches = sift_f2s_schema_matches(o.store, &(*o.sc).meta);
     }
 }
@@ -211,11 +168,7 @@ pub(crate) unsafe fn sift_f2b_open_configure(o_ptr: *mut F2bScopeOpen, out: *mut
         if !present {
             (*o.cfg).shape.ndsets = 0;
         }
-        *out = COpenDsets {
-            declared,
-            present,
-            filtered,
-        };
+        *out = COpenDsets { declared, present, filtered };
     }
 }
 pub(crate) unsafe fn sift_f2b_open_measures(o_ptr: *mut F2bScopeOpen, nmeas: *mut i32) {
@@ -223,11 +176,8 @@ pub(crate) unsafe fn sift_f2b_open_measures(o_ptr: *mut F2bScopeOpen, nmeas: *mu
         let o = &mut *o_ptr;
         *nmeas = -1;
         let m = &(*o.sc).meta;
-        if sift_f2s_maps_of(
-            o.cfg.cast(),
-            o.store.cast(),
-            (m as *const SiftScopeMetaC).cast(),
-        ) && sift_f2s_lists_of(o.cfg, o.store, m)
+        if sift_f2s_maps_of(o.cfg.cast(), o.store.cast(), (m as *const SiftScopeMetaC).cast())
+            && sift_f2s_lists_of(o.cfg, o.store, m)
         {
             let nm = sift_f2s_stored_measures(o.cfg, m);
             (*o.cfg).shape.nmeas = nm;
@@ -248,10 +198,7 @@ pub(crate) unsafe fn sift_f2b_open_set_dsets(o_ptr: &mut F2bScopeOpen, filter: i
         (*o.cfg).shape.ndsets = ndsets as u8;
     }
 }
-pub(crate) unsafe fn sift_f2b_open_mask_inputs(
-    o_ptr: &F2bScopeOpen,
-    out_ptr: &mut COpenMaskInputs,
-) {
+pub(crate) unsafe fn sift_f2b_open_mask_inputs(o_ptr: &F2bScopeOpen, out_ptr: &mut COpenMaskInputs) {
     unsafe {
         let o = o_ptr;
         let cfg = &*o.cfg;
@@ -260,12 +207,8 @@ pub(crate) unsafe fn sift_f2b_open_mask_inputs(
         let mut out = COpenMaskInputs {
             path_meas: cfg.path_meas,
             list_slots: cfg.list_slot_mask,
-            float_meas: CSiftMeasMask {
-                w: cfg.shape.float_meas.w,
-            },
-            bin_meas: CSiftMeasMask {
-                w: cfg.shape.bin_meas.w,
-            },
+            float_meas: CSiftMeasMask { w: cfg.shape.float_meas.w },
+            bin_meas: CSiftMeasMask { w: cfg.shape.bin_meas.w },
             base_bins: CSiftMeasMask { w: mbb.bin_meas.w },
             base_measures: base_measures_of(cfg).max(0) as u32,
             has_base_bins: u8::from(m.has_base_bins),
@@ -343,19 +286,12 @@ pub(crate) unsafe fn sift_f2b_open_key_bins(
             let nb = base_measures_of(&*o.cfg).max(0) as u32;
             let low = crate::f2::scope::store::common::meas_mask_low_bits(nb);
             *has_cube = true;
-            *bins_base = CSiftMeasMask {
-                w: cube.shape.bin_meas.w,
-            }
-            .and(low)
-            .any();
+            *bins_base = CSiftMeasMask { w: cube.shape.bin_meas.w }.and(low).any();
             sift_scube_free(&mut cube);
         }
     }
 }
-pub(crate) unsafe fn sift_f2b_open_incomplete_maps(
-    o_ptr: *const F2bScopeOpen,
-    incomplete: &mut CSiftMeasMask,
-) -> bool {
+pub(crate) unsafe fn sift_f2b_open_incomplete_maps(o_ptr: *const F2bScopeOpen, incomplete: &mut CSiftMeasMask) -> bool {
     unsafe {
         let maps = (*(*o_ptr).cfg).map_meas;
         *incomplete = CSiftMeasMask::default();
@@ -380,17 +316,9 @@ pub(crate) unsafe fn sift_f2b_open_parts(o: &mut F2bScopeOpen, nd: &COpenNeed) {
         if !nd.dim_bins {
             cfg.shape.dim_bins = false;
         }
-        cfg.mem =
-            sift_f2s_mem_open(o.heap, o.owner.cast(), o.store.cast(), o.cfg.cast(), false).cast();
-        let p_ptr = sift_f2s_parts_new(
-            o.rel,
-            o.store.cast(),
-            o.heap,
-            o.cfg,
-            o.snap,
-            ptr::null_mut(),
-            meta.hdr.nparts as i32,
-        );
+        cfg.mem = sift_f2s_mem_open(o.heap, o.owner.cast(), o.store.cast(), o.cfg.cast(), false).cast();
+        let p_ptr =
+            sift_f2s_parts_new(o.rel, o.store.cast(), o.heap, o.cfg, o.snap, ptr::null_mut(), meta.hdr.nparts as i32);
         o.p = p_ptr;
         (*o.sc).entity.arg = p_ptr;
         let p = &mut *p_ptr;
@@ -409,11 +337,7 @@ pub(crate) unsafe fn sift_f2b_open_parts(o: &mut F2bScopeOpen, nd: &COpenNeed) {
             ..FromZeros::new_zeroed()
         };
         p.added_span = o.span;
-        p.excl_leaf = if o.excl_col > 0 {
-            *(*o.store).att_first.add(o.excl_col as usize)
-        } else {
-            -1
-        };
+        p.excl_leaf = if o.excl_col > 0 { *(*o.store).att_first.add(o.excl_col as usize) } else { -1 };
         p.km = o.km;
         sift_f2s_parts_meta(p_ptr, (meta as *const SiftScopeMetaC).cast());
         p.fkeys = o.keys;
@@ -428,34 +352,22 @@ pub(crate) unsafe fn sift_f2b_open_named(
 ) {
     unsafe {
         let o = &mut *o_ptr;
-        *missing =
-            sift_f2s_named_parts(o.p.cast(), o.plan.cast(), (&raw const (*o.sc).meta).cast());
+        *missing = sift_f2s_named_parts(o.p.cast(), o.plan.cast(), (&raw const (*o.sc).meta).cast());
         *skipped = *parts_field::<bool>(o.p, OFF_PARTS_SKIPPED_MISSING);
         *bridged = (*o.p).bridged;
     }
 }
-pub(crate) unsafe fn sift_f2b_open_manifest_moved(
-    o_ptr: *mut F2bScopeOpen,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2b_open_manifest_moved(o_ptr: *mut F2bScopeOpen) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (o, mut ver) = (&*o_ptr, 0u64);
         sift_pg_w5b_col_meta_manifest_ver(o.rel, &mut ver)?;
         Ok(ver != (*o.plan).manifest_version)
     }
 }
-pub(crate) unsafe fn sift_f2b_open_request_refresh(
-    o_ptr: *mut F2bScopeOpen,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2b_open_request_refresh(o_ptr: *mut F2bScopeOpen) -> Result<(), sift_host::SiftError> {
     unsafe {
         let o = &*o_ptr;
-        sift_pg_w5b_refresh_for_edits(
-            if o.owner != o.rel.cast() {
-                o.owner.cast()
-            } else {
-                o.rel
-            },
-            true,
-        )
+        sift_pg_w5b_refresh_for_edits(if o.owner != o.rel.cast() { o.owner.cast() } else { o.rel }, true)
     }
 }
 pub(crate) unsafe fn sift_f2b_open_null_filter(o_ptr: *mut F2bScopeOpen, served: *mut bool) {
@@ -486,11 +398,8 @@ pub(crate) unsafe fn sift_f2b_open_stamp(o_ptr: &mut F2bScopeOpen) {
         let m = &(*o.sc).meta;
         let p = &mut *o.p;
         p.pair_gen = if o.live { (*o.sref).meta_gen } else { 0 };
-        p.membership_epoch = if o.owner != o.rel.cast() && m.hdr.meta_epoch != 0 {
-            m.hdr.meta_epoch
-        } else {
-            p.pair_gen
-        };
+        p.membership_epoch =
+            if o.owner != o.rel.cast() && m.hdr.meta_epoch != 0 { m.hdr.meta_epoch } else { p.pair_gen };
     }
 }
 pub(crate) unsafe fn sift_f2b_open_take_edits(o_ptr: &mut F2bScopeOpen) -> bool {
@@ -533,11 +442,7 @@ unsafe fn finish_translate(o: &mut F2bScopeOpen, ok: bool, fits: &mut bool, n: &
         *n = (*o.sc).nchanged;
     }
 }
-pub(crate) unsafe fn sift_f2b_open_translate_transient(
-    o_ptr: *mut F2bScopeOpen,
-    fits: &mut bool,
-    n: &mut u32,
-) {
+pub(crate) unsafe fn sift_f2b_open_translate_transient(o_ptr: *mut F2bScopeOpen, fits: &mut bool, n: &mut u32) {
     unsafe {
         let o = &mut *o_ptr;
         let ok = sift_f2s_mem_translate_transient(

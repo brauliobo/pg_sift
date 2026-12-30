@@ -93,9 +93,7 @@ where
             }
             if diff == 0 {
                 let elen = ents[base + 2] as u32;
-                if elen == str_len
-                    && (str_len == 0 || str_len == STR_NULL_LEN || str_eq(ents[base + 1]))
-                {
+                if elen == str_len && (str_len == 0 || str_len == STR_NULL_LEN || str_eq(ents[base + 1])) {
                     return Some(id);
                 }
             }
@@ -154,14 +152,7 @@ pub fn hash_dict32_compact_batch(
 
 /// Finds an existing slot index (`0..cap`) in compact string table `tab` by `(h32, arena_off)`.
 #[must_use]
-pub fn compact_str_find_off(
-    tab: &[u64],
-    mask: u64,
-    cw: usize,
-    cshift: u32,
-    h32: u32,
-    off: u32,
-) -> usize {
+pub fn compact_str_find_off(tab: &[u64], mask: u64, cw: usize, cshift: u32, h32: u32, off: u32) -> usize {
     let mut i = u64::from(h32) & mask;
     loop {
         let base = (i as usize) * 2;
@@ -225,11 +216,7 @@ pub fn compact_next_occupied_slot(
 pub const fn compact_strk_slot_key(slot: &[u64], idx: usize, strk: usize) -> (i64, bool) {
     let wi = slot[idx];
     let ws = slot[strk];
-    let val = if idx == strk {
-        (wi & (u32::MAX as u64)) as i64
-    } else {
-        wi as i64
-    };
+    let val = if idx == strk { (wi & (u32::MAX as u64)) as i64 } else { wi as i64 };
     let non_null = ((ws >> (32 + idx)) & 1) == 0;
     (val, non_null)
 }

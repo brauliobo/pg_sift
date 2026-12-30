@@ -93,8 +93,7 @@ pub(super) unsafe fn v3_can_skip(
             size_of::<CScopePartitionV3>() as u64,
             (&raw mut p0).cast(),
         )?;
-        let single_zero =
-            p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && (*mr.entries).part_id != 0));
+        let single_zero = p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && (*mr.entries).part_id != 0));
         Ok(!single_zero)
     }
 }
@@ -191,16 +190,7 @@ pub(super) unsafe fn v3_scan(
         }
         sift_pg_base::guard::free_opt(batches);
         res?;
-        Ok(V3ScanOut {
-            md,
-            runs,
-            nruns,
-            dp,
-            sp,
-            dn,
-            sr,
-            snp,
-        })
+        Ok(V3ScanOut { md, runs, nruns, dp, sp, dn, sr, snp })
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
@@ -243,12 +233,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
 }
 unsafe fn free_ptrs_and_gen_map(a: *mut c_void, b: *mut c_void, gm: &CGenMap) {
     unsafe {
-        crate::f2::scope::store::common::free_nonnull_ptrs(&[
-            a,
-            b,
-            gm.gen_arr.cast(),
-            gm.val_arr.cast(),
-        ]);
+        crate::f2::scope::store::common::free_nonnull_ptrs(&[a, b, gm.gen_arr.cast(), gm.val_arr.cast()]);
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_free(p_ptr: *mut CV3DiffPlan) {
@@ -263,9 +248,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_free(i_ptr: *mut CV3RunIndex) {
         free_ptrs_and_gen_map(i.runs.cast(), i.next.cast(), &i.head);
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(
-    p: *mut crate::scope::store::structs::CScopeParts,
-) {
+pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(p: *mut crate::scope::store::structs::CScopeParts) {
     let _ = unsafe { sift_pg_mem_delete_release_of(p) };
 }
 pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
@@ -291,27 +274,19 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
             idx.nruns = sc.nruns;
             (sc.md, sc.nruns, sc.dp, sc.sp, sc.sr)
         } else {
-            let ro = old.root_v3.directory_off
-                + old.root_v3.npartitions * (size_of::<CScopePartitionV3>() as u64);
+            let ro = old.root_v3.directory_off + old.root_v3.npartitions * (size_of::<CScopePartitionV3>() as u64);
             let nr = old.hdr.nparts;
             idx.nruns = nr;
             if nr > 0 {
                 let bytes = (nr as usize) * size_of::<CScopeGenerationRunV3>();
-                let p = crate::f2::scope::store::common::host_palloc(bytes, false)?
-                    .cast::<CScopeGenerationRunV3>();
+                let p = crate::f2::scope::store::common::host_palloc(bytes, false)?.cast::<CScopeGenerationRunV3>();
                 idx.runs = p;
-                sift_f2b_hook_bytes_read(
-                    (&raw const old.part_dir).cast(),
-                    ro,
-                    bytes as u64,
-                    p.cast(),
-                )?;
+                sift_f2b_hook_bytes_read((&raw const old.part_dir).cast(), ro, bytes as u64, p.cast())?;
             }
             (ptr::null_mut(), nr, mr.n as u32, 0u32, 0u64)
         };
         if nr > 0 {
-            idx.next =
-                crate::f2::scope::store::common::host_palloc((nr as usize) * 4, false)?.cast();
+            idx.next = crate::f2::scope::store::common::host_palloc((nr as usize) * 4, false)?.cast();
         }
         sift_pg_gen_map_init(&mut idx.head, nr.max(1))?;
         for r in (0..nr).rev() {
@@ -320,11 +295,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
                 continue;
             }
             let mut pv = 0u32;
-            let next_v = if sift_pg_gen_map_find((&raw const idx.head).cast(), g, &mut pv) {
-                pv
-            } else {
-                u32::MAX
-            };
+            let next_v = if sift_pg_gen_map_find((&raw const idx.head).cast(), g, &mut pv) { pv } else { u32::MAX };
             *idx.next.add(r as usize) = next_v;
             sift_pg_gen_map_put(&mut idx.head, g, r);
         }
@@ -371,33 +342,20 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 size_of::<CScopePartitionV3>() as u64,
                 (&raw mut sp).cast(),
             )?;
-            let lo =
-                sift_host::sort::try_partition_point_u64(0, sp.generation_runs_count, |mid| {
-                    let rn = read_v3_run_at(m, sp.generation_runs_off, mid)?;
-                    Ok(rn.local_base + u64::from(rn.granule_count) <= u64::from(gidx))
-                })?;
+            let lo = sift_host::sort::try_partition_point_u64(0, sp.generation_runs_count, |mid| {
+                let rn = read_v3_run_at(m, sp.generation_runs_off, mid)?;
+                Ok(rn.local_base + u64::from(rn.granule_count) <= u64::from(gidx))
+            })?;
             if lo < sp.generation_runs_count {
                 let rn = read_v3_run_at(m, sp.generation_runs_off, lo)?;
-                if u64::from(gidx) >= rn.local_base
-                    && u64::from(gidx) < rn.local_base + u64::from(rn.granule_count)
-                {
+                if u64::from(gidx) >= rn.local_base && u64::from(gidx) < rn.local_base + u64::from(rn.granule_count) {
                     fnd = true;
                 }
             }
         }
-        let rcnt = if fnd {
-            sp.generation_runs_count as u32
-        } else {
-            0
-        };
+        let rcnt = if fnd { sp.generation_runs_count as u32 } else { 0 };
         let mut mri = 0u32;
-        if rcnt == 0
-            || !sift_pg_gen_map_find(
-                (&raw const p.part_id_map).cast(),
-                sp.partition_id + 1,
-                &mut mri,
-            )
-        {
+        if rcnt == 0 || !sift_pg_gen_map_find((&raw const p.part_id_map).cast(), sp.partition_id + 1, &mut mri) {
             return sift_pg_invariant_fail(c"lazy v3 scope slot partition missing".as_ptr());
         }
         if *p.lazy_loaded.add(mri as usize) {
@@ -405,17 +363,9 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
         }
         *p.lazy_loaded.add(mri as usize) = true;
         let (mut pts, mut np) = (ptr::null_mut(), 0i32);
-        let entry = p
-            .mr_entries
-            .cast::<crate::shared::CSiftPartitionEntry>()
-            .add(mri as usize);
+        let entry = p.mr_entries.cast::<crate::shared::CSiftPartitionEntry>().add(mri as usize);
         sift_pg_manifest_read_parts(p.rel, entry, &mut pts, &mut np)?;
-        let mut pdm = CGenMap {
-            gen_arr: ptr::null_mut(),
-            val_arr: ptr::null_mut(),
-            mask: 0,
-            _pad: 0,
-        };
+        let mut pdm = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         sift_pg_gen_map_init(&mut pdm, (np.max(1)) as u32)?;
         let pts_s = sift_pg_base::guard::opt_slice(pts, np.max(0) as usize);
         for j in 0..np.max(0) as usize {
@@ -434,9 +384,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
         if rs.is_ok() {
             for rn in &rns {
                 let mut pj = 0u32;
-                if rn.part_gen == 0
-                    || !sift_pg_gen_map_find((&raw const pdm).cast(), rn.part_gen, &mut pj)
-                {
+                if rn.part_gen == 0 || !sift_pg_gen_map_find((&raw const pdm).cast(), rn.part_gen, &mut pj) {
                     continue;
                 }
                 let idx = p.n;

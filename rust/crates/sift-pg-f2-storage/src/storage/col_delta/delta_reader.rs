@@ -84,8 +84,7 @@ unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_voi
     unsafe {
         let p = &*baseline.cast::<CSiftDeltaPart>();
         (*r).position = 0;
-        (*r).source =
-            sift_cdi_part_map(p.rel, p.entry, p.tail, p.version, p.part, p.xc, p.observer);
+        (*r).source = sift_cdi_part_map(p.rel, p.entry, p.tail, p.version, p.part, p.xc, p.observer);
     }
 }
 unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {
@@ -107,19 +106,13 @@ unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {
 }
 unsafe extern "C" fn delta_changes(source: *const c_void, unit: u32) -> *const c_void {
     f2c_phase_visit(F2C_PV_PATCH_CHANGES);
-    unsafe {
-        crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(source.cast(), unit)
-            .cast()
-    }
+    unsafe { crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(source.cast(), unit).cast() }
 }
 unsafe extern "C" fn delta_close(r: *mut CSiftDeltaReader) {
     f2c_phase_visit(F2C_PV_PATCH_CLOSE);
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
-            crate::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free(
-                (*r).source.cast(),
-                eb,
-            )
+            crate::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free((*r).source.cast(), eb)
         });
     }
 }

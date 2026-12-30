@@ -2,12 +2,10 @@
 
 use std::collections::VecDeque;
 
-use sift_f2_compact::sink::{
-    FlushAt, GranuleHost, InputSpan, OutStat, RowsStat, SettledRows, SinkHost, SinkParams,
-};
+use sift_f2_compact::sink::{FlushAt, GranuleHost, InputSpan, OutStat, RowsStat, SettledRows, SinkHost, SinkParams};
 use sift_f2_compact::write_outputs::{
-    CommitFail, Deletes, OnlineHost, OnlinePlan, ParOutcome, WriteHost, WriteInputs, WriteMode,
-    compact_online, write_outputs,
+    CommitFail, Deletes, OnlineHost, OnlinePlan, ParOutcome, WriteHost, WriteInputs, WriteMode, compact_online,
+    write_outputs,
 };
 use sift_host::SiftError;
 
@@ -39,10 +37,7 @@ impl Host {
         Self {
             queue: (0..granules.len()).collect(),
             opened: vec![false; granules.len()],
-            plan: OnlinePlan {
-                unsettled: vec![false; granules.len()],
-                ..OnlinePlan::default()
-            },
+            plan: OnlinePlan { unsettled: vec![false; granules.len()], ..OnlinePlan::default() },
             granules,
             ..Self::default()
         }
@@ -70,10 +65,7 @@ impl SinkHost for Host {
     }
     fn rows_stat(&self, rows: usize) -> RowsStat {
         let n = self.buffers[rows].len();
-        RowsStat {
-            n: n as i32,
-            mem_bytes: n * 8,
-        }
+        RowsStat { n: n as i32, mem_bytes: n * 8 }
     }
     fn at_cap(&mut self, _: usize, _: i32) -> Result<bool, SiftError> {
         Ok(false)
@@ -81,14 +73,7 @@ impl SinkHost for Host {
     fn epoch_of_row(&mut self, rows: usize, row: i32) -> Result<i64, SiftError> {
         Ok(self.buffers[rows][row as usize])
     }
-    fn copy_run(
-        &mut self,
-        dst: usize,
-        src: usize,
-        from: i32,
-        epoch: i64,
-        max_rows: i32,
-    ) -> Result<i32, SiftError> {
+    fn copy_run(&mut self, dst: usize, src: usize, from: i32, epoch: i64, max_rows: i32) -> Result<i32, SiftError> {
         let mut r = from as usize;
         while r < self.buffers[src].len()
             && self.buffers[dst].len() < max_rows as usize
@@ -109,10 +94,7 @@ impl SinkHost for Host {
     fn write_part(&mut self, rows: usize, _: FlushAt) -> Result<OutStat, SiftError> {
         self.pending = self.buffers[rows].len() as u64;
         self.buffers[rows].clear();
-        Ok(OutStat {
-            nrows: self.pending,
-            nbytes: self.pending * 8,
-        })
+        Ok(OutStat { nrows: self.pending, nbytes: self.pending * 8 })
     }
     fn push_output(&mut self, _: bool) -> Result<(), SiftError> {
         self.outputs.push(self.pending);
@@ -160,13 +142,7 @@ impl GranuleHost for Host {
     fn row_counts(&self) -> (u64, u64) {
         (0, 0)
     }
-    fn take_slice(
-        &mut self,
-        _: usize,
-        _: u32,
-        r0: i32,
-        r1: i32,
-    ) -> Result<(usize, usize), SiftError> {
+    fn take_slice(&mut self, _: usize, _: u32, r0: i32, r1: i32) -> Result<(usize, usize), SiftError> {
         let rows = self.new_rows()?;
         self.buffers[rows] = self.read[r0 as usize..r1 as usize].to_vec();
         Ok((rows, 8))
@@ -222,11 +198,7 @@ impl WriteHost for Host {
     }
     fn open_input(&mut self, input: usize) -> Result<InputSpan, SiftError> {
         self.opened[input] = true;
-        Ok(InputSpan {
-            g_lo: 0,
-            g_hi: self.granules[input].len() as u32,
-            marks_settled: self.plan.keep_dead,
-        })
+        Ok(InputSpan { g_lo: 0, g_hi: self.granules[input].len() as u32, marks_settled: self.plan.keep_dead })
     }
     fn close_input(&mut self, input: usize) -> Result<(), SiftError> {
         self.note(&format!("close {input}"));
@@ -251,13 +223,11 @@ impl OnlineHost for Host {
         Ok(())
     }
     fn collect_unsettled(&mut self, _: usize, settled: &SettledRows) -> Result<(), SiftError> {
-        self.collected
-            .extend(settled.granules(0).map(|(_, w)| w[0]));
+        self.collected.extend(settled.granules(0).map(|(_, w)| w[0]));
         Ok(())
     }
     fn collect_settled(&mut self, input: usize, settled: &SettledRows) -> Result<(), SiftError> {
-        self.collected
-            .extend(settled.granules(input).map(|(_, w)| w[0]));
+        self.collected.extend(settled.granules(input).map(|(_, w)| w[0]));
         Ok(())
     }
     fn adopt(&mut self, deletes: Deletes) -> Result<bool, SiftError> {
@@ -308,9 +278,7 @@ fn two_inputs() -> Host {
 }
 
 fn write(h: &mut Host) -> bool {
-    write_outputs(h, WriteMode::default(), &mut SettledRows::default())
-        .expect("write")
-        .written
+    write_outputs(h, WriteMode::default(), &mut SettledRows::default()).expect("write").written
 }
 
 #[test]
@@ -354,10 +322,7 @@ fn an_online_compaction_publishes_or_abandons() {
         (|_| {}, None),
         (|h| h.busy_partition = true, Some(CommitFail::LockBusy)),
         (|h| h.replaced_input = Some(1), Some(CommitFail::StaleInput)),
-        (
-            |h| h.lost_row = Some(Deletes::Meanwhile),
-            Some(CommitFail::DeleteRace),
-        ),
+        (|h| h.lost_row = Some(Deletes::Meanwhile), Some(CommitFail::DeleteRace)),
     ];
     for (arrange, want) in cases {
         let mut h = two_inputs();

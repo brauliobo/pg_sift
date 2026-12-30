@@ -24,15 +24,7 @@ pub struct CSiftCcInfo {
 }
 impl From<CcInfo> for CSiftCcInfo {
     fn from(i: CcInfo) -> Self {
-        Self {
-            n: i.n,
-            min: i.min,
-            max: i.max,
-            nnull: i.nnull,
-            tag: i.tag,
-            inner: i.inner,
-            bytes: i.bytes,
-        }
+        Self { n: i.n, min: i.min, max: i.max, nnull: i.nnull, tag: i.tag, inner: i.inner, bytes: i.bytes }
     }
 }
 #[inline]
@@ -50,12 +42,7 @@ fn kind_from_c(kind: i32) -> Result<CcKind, SiftError> {
         .and_then(CcKind::from_u8)
         .ok_or_else(|| SiftError::invalid(format!("invalid column chunk kind {kind}")))
 }
-pub(crate) unsafe fn export_vec_buf(
-    buf: Vec<u8>,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
-) {
+pub(crate) unsafe fn export_vec_buf(buf: Vec<u8>, out_ptr: *mut *mut u8, out_len: *mut usize, out_cap: *mut usize) {
     unsafe { crate::guard::export_vec_parts(buf, out_ptr, out_len, out_cap) };
 }
 pub unsafe fn sift_rs_cc_buf_free(ptr: *mut u8, len: usize, cap: usize) {
@@ -74,17 +61,7 @@ pub struct SiftRsCcEncodeArgs {
     pub out_cap: *mut usize,
 }
 pub unsafe fn sift_rs_cc_encode(
-    SiftRsCcEncodeArgs {
-        kind,
-        keys,
-        n,
-        nulls,
-        pol,
-        info,
-        out_ptr,
-        out_len,
-        out_cap,
-    }: SiftRsCcEncodeArgs,
+    SiftRsCcEncodeArgs { kind, keys, n, nulls, pol, info, out_ptr, out_len, out_cap }: SiftRsCcEncodeArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cc_kind = kind_from_c(kind)?;
@@ -95,16 +72,9 @@ pub unsafe fn sift_rs_cc_encode(
         } else {
             sift_pg_base::guard::opt_slice(keys, n as usize)
         };
-        let null_slice = if nulls.is_null() || n == 0 {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(nulls, bit_words(n)))
-        };
-        let policy = if pol.is_null() {
-            CcPolicy::auto()
-        } else {
-            CcPolicy::from(*pol)
-        };
+        let null_slice =
+            if nulls.is_null() || n == 0 { None } else { Some(sift_pg_base::guard::opt_slice(nulls, bit_words(n))) };
+        let policy = if pol.is_null() { CcPolicy::auto() } else { CcPolicy::from(*pol) };
         let mut out = Vec::new();
         let cc_info = encode_chunk(&mut out, cc_kind, key_slice, null_slice, &policy, &CAbiHost)?;
         if !info.is_null() {
@@ -129,9 +99,7 @@ pub unsafe fn sift_rs_cc_open(
                 return Err(SiftError::invalid("sift_cc_open: null output pointer"));
             }
             if blob.is_null() || ((blob as usize) & 7) != 0 {
-                return Err(corrupt_data(
-                    "invalid column chunk: bad header or misaligned blob",
-                ));
+                return Err(corrupt_data("invalid column chunk: bad header or misaligned blob"));
             }
             let raw: &'static [u8] = sift_pg_base::guard::opt_slice(blob, len);
             let chunk = if check_nrows {
@@ -173,57 +141,40 @@ pub unsafe fn sift_rs_cc_tag(p: *const RsCcHandle) -> u8 {
 pub unsafe fn sift_rs_cc_order(p: *const RsCcHandle) -> i32 {
     unsafe { p.as_ref() }.map_or(0, |h| h.chunk.order().as_i32())
 }
-pub unsafe fn sift_rs_cc_decode(
-    p: *const c_void,
-    dst: *mut i64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cc_decode(p: *const c_void, dst: *mut i64) -> Result<(), sift_host::SiftError> {
     let h = unsafe { handle_ref(p.cast())? };
     let n = h.chunk.nrows() as usize;
     if n == 0 {
         return Ok(());
     }
-    h.chunk
-        .decode(unsafe { sift_pg_base::guard::opt_slice_mut(dst, n) })
+    h.chunk.decode(unsafe { sift_pg_base::guard::opt_slice_mut(dst, n) })
 }
-pub unsafe fn sift_rs_cc_decode_head(
-    p: *const c_void,
-    w: u32,
-    dst: *mut i64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cc_decode_head(p: *const c_void, w: u32, dst: *mut i64) -> Result<(), sift_host::SiftError> {
     let h = unsafe { handle_ref(p.cast())? };
     let count = w.min(h.chunk.nrows()) as usize;
     if count == 0 {
         return Ok(());
     }
-    h.chunk
-        .decode_head(w, unsafe { sift_pg_base::guard::opt_slice_mut(dst, count) })
+    h.chunk.decode_head(w, unsafe { sift_pg_base::guard::opt_slice_mut(dst, count) })
 }
-pub unsafe fn sift_rs_cc_decode_u32(
-    p: *const c_void,
-    dst: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cc_decode_u32(p: *const c_void, dst: *mut u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = handle_ref(p.cast())?;
         let n = h.chunk.nrows() as usize;
         if n == 0 {
             return Ok(());
         }
-        h.chunk
-            .decode_u32(sift_pg_base::guard::opt_slice_mut(dst, n))
+        h.chunk.decode_u32(sift_pg_base::guard::opt_slice_mut(dst, n))
     }
 }
-pub unsafe fn sift_rs_cc_decode_f8(
-    p: *const c_void,
-    dst: *mut f64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cc_decode_f8(p: *const c_void, dst: *mut f64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = handle_ref(p.cast())?;
         let n = h.chunk.nrows() as usize;
         if n == 0 {
             return Ok(());
         }
-        h.chunk
-            .decode_f8(sift_pg_base::guard::opt_slice_mut(dst, n))
+        h.chunk.decode_f8(sift_pg_base::guard::opt_slice_mut(dst, n))
     }
 }
 pub unsafe fn sift_rs_cc_decode_off32(
@@ -253,15 +204,11 @@ pub unsafe fn sift_rs_cc_decode_range(
     let h = unsafe { handle_ref(p.cast())? };
     if n == 0 {
         if start > h.chunk.nrows() {
-            return Err(corrupt_data(
-                "invalid column chunk: range of rows out of bounds",
-            ));
+            return Err(corrupt_data("invalid column chunk: range of rows out of bounds"));
         }
         return Ok(());
     }
-    h.chunk.decode_range(start, unsafe {
-        sift_pg_base::guard::opt_slice_mut(dst, n as usize)
-    })
+    h.chunk.decode_range(start, unsafe { sift_pg_base::guard::opt_slice_mut(dst, n as usize) })
 }
 pub unsafe fn sift_rs_cc_decode_sel(
     p: *const c_void,
@@ -274,19 +221,12 @@ pub unsafe fn sift_rs_cc_decode_sel(
         if m == 0 {
             return Ok(());
         }
-        let (idxs, out) = (
-            sift_pg_base::guard::opt_slice(idx, m as usize),
-            sift_pg_base::guard::opt_slice_mut(dst, m as usize),
-        );
+        let (idxs, out) =
+            (sift_pg_base::guard::opt_slice(idx, m as usize), sift_pg_base::guard::opt_slice_mut(dst, m as usize));
         h.chunk.decode_sel(idxs, out)
     }
 }
-pub unsafe fn sift_rs_cc_get(
-    p: *const c_void,
-    row: u32,
-    out_key: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_cc_get(p: *const c_void, row: u32, out_key: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let h = handle_ref(p.cast())?;
@@ -326,11 +266,7 @@ pub unsafe fn cc_filter_live_direct(
     live: *const u64,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        run_cc_filter_live(p.cast(), live, bits, |h, live_s, dst| {
-            h.chunk.filter_live(lo, hi, live_s, dst)
-        })
-    }
+    unsafe { run_cc_filter_live(p.cast(), live, bits, |h, live_s, dst| h.chunk.filter_live(lo, hi, live_s, dst)) }
 }
 pub use self::cc_filter_live_direct as sift_rs_cc_filter_live;
 pub unsafe fn sift_rs_cc_filter_member_live(

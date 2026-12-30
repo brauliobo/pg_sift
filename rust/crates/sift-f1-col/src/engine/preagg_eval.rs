@@ -29,9 +29,7 @@ pub(crate) const SF1O_GT: i32 = 5;
 pub(crate) const SF1O_NE: i32 = 6;
 
 /// Aggregate kind codes matching `SiftAggKind`.
-pub use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-};
+pub use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 
 /// `SIFT_COLOP_*` values for `dict_count`.
 pub const COL_CMP_EQ: i32 = SIFT_COL_CMP_EQ as i32;
@@ -160,14 +158,7 @@ pub fn leaf_pred_verdict(pred: &LeafPred<'_>, zone: &ZoneStats) -> i32 {
 
 /// Evaluates non-string, non-cal leaf predicate against a histogram group value (`sift_f1_pred_passes`).
 #[must_use]
-pub fn leaf_pred_passes_int(
-    kind: i32,
-    op: i32,
-    val: i64,
-    set: &[i64],
-    is_null: bool,
-    key: i64,
-) -> bool {
+pub fn leaf_pred_passes_int(kind: i32, op: i32, val: i64, set: &[i64], is_null: bool, key: i64) -> bool {
     if is_null {
         return kind == SF1P_NULL;
     }
@@ -211,11 +202,7 @@ where
 }
 
 /// Evaluates `cube_unit_verdict` over `preds`: returns `(overall_verdict, except_leaf, alone, by_group)`.
-pub fn eval_cube_unit_verdict<F>(
-    preds: &[(i32, i32)],
-    hist_leaf: i32,
-    mut zone_verdict_of: F,
-) -> (i32, i32, bool, bool)
+pub fn eval_cube_unit_verdict<F>(preds: &[(i32, i32)], hist_leaf: i32, mut zone_verdict_of: F) -> (i32, i32, bool, bool)
 where
     F: FnMut(usize) -> Option<i32>,
 {
@@ -320,11 +307,7 @@ pub fn cube_seg_leaf_select(
 /// Deduplicates rollup dimension leaves (`sift_f1_rollup_open`), returning `None` if
 /// fewer than 2 distinct dims or more than `max_rdims`.
 #[must_use]
-pub fn rollup_collect_dims(
-    key_leaves: &[i32],
-    pred_leaves: &[i32],
-    max_rdims: usize,
-) -> Option<Vec<i32>> {
+pub fn rollup_collect_dims(key_leaves: &[i32], pred_leaves: &[i32], max_rdims: usize) -> Option<Vec<i32>> {
     let mut dims = Vec::with_capacity(max_rdims);
     for &leaf in key_leaves.iter().chain(pred_leaves.iter()) {
         if !dims.contains(&leaf) {
@@ -409,10 +392,7 @@ pub struct IntRangeBound {
 
 impl Default for IntRangeBound {
     fn default() -> Self {
-        Self {
-            lo: i64::MIN,
-            hi: i64::MAX,
-        }
+        Self { lo: i64::MIN, hi: i64::MAX }
     }
 }
 
@@ -447,20 +427,12 @@ impl IntRangeBound {
 /// Checks whether a secondary dict-count predicate `(o_op, o_val)` is implied by primary `(d_op, d_val)`
 /// (`pg_preagg_b.c:sift_r3_eng_dict_count_begin`).
 #[must_use]
-pub fn dict_count_implies(
-    d_leaf: i32,
-    d_op: i32,
-    d_val: &[u8],
-    o_leaf: i32,
-    o_op: i32,
-    o_val: &[u8],
-) -> bool {
+pub fn dict_count_implies(d_leaf: i32, d_op: i32, d_val: &[u8], o_leaf: i32, o_op: i32, o_val: &[u8]) -> bool {
     if o_leaf != d_leaf {
         return false;
     }
     if o_op == COL_CMP_CONTAINS {
-        return (d_op == COL_CMP_EQ || d_op == COL_CMP_PREFIX)
-            && bytes_contains_subslice(d_val, o_val);
+        return (d_op == COL_CMP_EQ || d_op == COL_CMP_PREFIX) && bytes_contains_subslice(d_val, o_val);
     }
     o_op == d_op && o_val == d_val
 }

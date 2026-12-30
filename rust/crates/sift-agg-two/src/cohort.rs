@@ -73,11 +73,7 @@ pub struct CohortGroup {
 /// - Every outer aggregate is rollable (`is_rollable_agg`)
 /// - `arm1`'s key signature is a prefix/subset of `arm0`'s key signature (so `arm1` can
 ///   be rolled up directly from `arm0`'s finer cells without a second scan).
-pub(crate) fn pair_rollup_ok(
-    outer_spec: &GroupSpec,
-    arm0: &CohortArmMeta,
-    arm1: &CohortArmMeta,
-) -> bool {
+pub(crate) fn pair_rollup_ok(outer_spec: &GroupSpec, arm0: &CohortArmMeta, arm1: &CohortArmMeta) -> bool {
     if arm0.arm_idx == arm1.arm_idx {
         return false;
     }
@@ -93,9 +89,7 @@ pub(crate) fn pair_rollup_ok(
     if arm1.key_signature.len() > arm0.key_signature.len() {
         return false;
     }
-    arm1.key_signature
-        .iter()
-        .all(|k| arm0.key_signature.contains(k))
+    arm1.key_signature.iter().all(|k| arm0.key_signature.contains(k))
 }
 
 /// Partitions `arms` into ordered [`CohortGroup`]s (`sift_two_partition_cohorts`).
@@ -172,11 +166,7 @@ pub fn partition_cohorts(
         }
 
         assigned[i] = true;
-        let mode = if arms[i].id_col.is_some() {
-            ArmExecMode::Streamed
-        } else {
-            ArmExecMode::Raw
-        };
+        let mode = if arms[i].id_col.is_some() { ArmExecMode::Streamed } else { ArmExecMode::Raw };
         cohorts.push(CohortGroup {
             cohort_id: cohorts.len(),
             source_rel_id: arms[i].source_rel_id,
@@ -241,19 +231,11 @@ pub fn xdim_keys_match(
 /// Remaps per-granule coverage arm bitmasks from cohort arm indices to streaming arm indices
 /// (`src/agg/two/exec_cohort.c`). Returns `(all_arms_mask, partial_arms)`.
 #[must_use]
-pub fn remap_coverage_masks(
-    arm_masks: &mut [u32],
-    stream_pos: &[i32],
-    nstream: usize,
-) -> (u32, bool) {
+pub fn remap_coverage_masks(arm_masks: &mut [u32], stream_pos: &[i32], nstream: usize) -> (u32, bool) {
     if nstream == 0 || nstream > 32 {
         return (0, false);
     }
-    let all_mask = if nstream == 32 {
-        u32::MAX
-    } else {
-        (1u32 << nstream) - 1
-    };
+    let all_mask = if nstream == 32 { u32::MAX } else { (1u32 << nstream) - 1 };
     let ncohort = stream_pos.len().min(32);
     let mut partial = false;
     for mask in arm_masks.iter_mut() {
@@ -340,11 +322,7 @@ pub fn format_two_io_memory(
         s.push_str(&format!(
             ", {} {}",
             spill_partitions,
-            if spill_partitions == 1 {
-                "partition"
-            } else {
-                "partitions"
-            }
+            if spill_partitions == 1 { "partition" } else { "partitions" }
         ));
     }
     s
@@ -381,9 +359,7 @@ where
         }
         let mut found: Option<usize> = None;
         for (c, &r) in rep.iter().enumerate() {
-            if (!has_pair || a != pair_a1 || cohort_of[pair_a0 as usize] == c as i32)
-                && compatible(r, a)
-            {
+            if (!has_pair || a != pair_a1 || cohort_of[pair_a0 as usize] == c as i32) && compatible(r, a) {
                 found = Some(c);
                 break;
             }
@@ -406,14 +382,7 @@ where
 pub fn build_pair_elem_map(leaves0: &[i32], leaves1: &[i32], map_dst: &mut [i32]) -> bool {
     let mut identity = leaves0.len() == leaves1.len();
     for (c0, &l0) in leaves0.iter().enumerate() {
-        let hit = if l0 >= 0 {
-            leaves1
-                .iter()
-                .position(|&l1| l1 == l0)
-                .map_or(-1, |i| i as i32)
-        } else {
-            -1
-        };
+        let hit = if l0 >= 0 { leaves1.iter().position(|&l1| l1 == l0).map_or(-1, |i| i as i32) } else { -1 };
         map_dst[c0] = hit;
         if hit != c0 as i32 {
             identity = false;

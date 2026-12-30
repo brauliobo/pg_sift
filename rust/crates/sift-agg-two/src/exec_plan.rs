@@ -183,19 +183,11 @@ pub fn compute_dim_offsets(ncols: &[i32], offs_dst: &mut [i32]) -> i32 {
 /// Checks whether `two_run_preagg` can run with the outer dimension configuration.
 #[inline]
 #[must_use]
-pub const fn preagg_dims_supported(
-    ndims: i32,
-    dim0_kind: i32,
-    has_post: bool,
-    has_match_quals: bool,
-) -> bool {
+pub const fn preagg_dims_supported(ndims: i32, dim0_kind: i32, has_post: bool, has_match_quals: bool) -> bool {
     if ndims == 0 {
         return true;
     }
-    ndims == 1
-        && (dim0_kind == DIM_KIND_INNER || dim0_kind == DIM_KIND_SPINE_LEFT)
-        && !has_post
-        && !has_match_quals
+    ndims == 1 && (dim0_kind == DIM_KIND_INNER || dim0_kind == DIM_KIND_SPINE_LEFT) && !has_post && !has_match_quals
 }
 
 /// Checks whether the streaming fallback path is eligible (`two_run` in `src/agg/two/exec.c`).
@@ -288,28 +280,13 @@ pub const fn select_preagg_arm_mode(
     let is_overlap = multi && !is_disjoint && !is_pair;
     let defer = multi && !has_fold;
     if !run_preagg {
-        return PreaggArmDecision {
-            mode: ARM_RUN_SKIP,
-            defer,
-            allow_bail: false,
-            bail_no_cube: false,
-        };
+        return PreaggArmDecision { mode: ARM_RUN_SKIP, defer, allow_bail: false, bail_no_cube: false };
     }
     if is_pair {
         let bail_no_cube = defer && arm_idx == pair_a0;
-        PreaggArmDecision {
-            mode: ARM_RUN_PAIR,
-            defer,
-            allow_bail: bail_no_cube,
-            bail_no_cube,
-        }
+        PreaggArmDecision { mode: ARM_RUN_PAIR, defer, allow_bail: bail_no_cube, bail_no_cube }
     } else if is_overlap {
-        PreaggArmDecision {
-            mode: ARM_RUN_OVERLAP,
-            defer,
-            allow_bail: defer,
-            bail_no_cube: defer,
-        }
+        PreaggArmDecision { mode: ARM_RUN_OVERLAP, defer, allow_bail: defer, bail_no_cube: defer }
     } else {
         PreaggArmDecision {
             mode: ARM_RUN_DISJOINT,
@@ -397,9 +374,7 @@ pub fn pair_rollup_agg_ok(
         return false;
     }
     if a0_src == STWO_AGG_BIN_COUNT {
-        let ecol_ok = a0_ecol >= 0
-            && (a0_ecol as usize) < elem_map.len()
-            && elem_map[a0_ecol as usize] == a1_ecol;
+        let ecol_ok = a0_ecol >= 0 && (a0_ecol as usize) < elem_map.len() && elem_map[a0_ecol as usize] == a1_ecol;
         a0_has_bin == a1_has_bin && ecol_ok && bin_eq
     } else {
         a0_src == STWO_AGG_FACT_COUNT

@@ -13,11 +13,7 @@ sift_pg_base::pg_backend_local! {
     pub(super) static SCOPE_ROOT_CACHE: RefCell<RootCache> = RefCell::new(RootCache::default());
 }
 
-pub(super) fn resolve_stamps(
-    loc: CRelFileLocator,
-    gen_id: u64,
-    meta: &[[u8; 24]],
-) -> JournalStamps {
+pub(super) fn resolve_stamps(loc: CRelFileLocator, gen_id: u64, meta: &[[u8; 24]]) -> JournalStamps {
     let stamps = journal_stamps_from_meta(meta);
     WATERMARK.with(|w| w.borrow().resolve_stamps(loc, gen_id, &stamps, meta.len()))
 }

@@ -1,28 +1,29 @@
 use crate::plan::consts::{
-    SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED,
-    SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_ROWS_INT as SAGG_P_ROWS,
-    SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE,
+    SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST,
+    SAGG_P_ROWS_INT as SAGG_P_ROWS, SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE,
 };
-use core::ffi::{c_char, c_int};
-use sift_abi::agg::{
-    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
-    SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
+use crate::plan::consts::{
+    SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS, SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK,
 };
-use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_ht::hash::hash1;
-use sift_pg_agg_exec::consts::{CALL_OFF_KIND, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS};
-use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
-use sift_plan_ir::par_coord_records::{SIFT_PAR_DIST_FLAT_SHARE, SIFT_PAR_LOCAL_BYTES, SIFT_PAR_POOL_BIG, SIFT_PAR_POOL_BIG_GROUPS, SIFT_PAR_POOL_SAFETY};
-pub use sift_plan_ir::par_coord_records::{SiftRsParChunkBudgetArgs};
 use crate::plan::consts::{
     SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE,
     SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES,
 };
-use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
-use crate::plan::consts::{
-    SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS, SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK,
+use core::ffi::{c_char, c_int};
+use sift_abi::agg::{
+    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN,
+    SAGG_SUM, SAGG_SUM_DISTINCT,
 };
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_ht::hash::hash1;
 use sift_pg_agg_exec::abi::vec::{SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
+use sift_pg_agg_exec::consts::{CALL_OFF_KIND, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS};
+use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
+use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
+pub use sift_plan_ir::par_coord_records::SiftRsParChunkBudgetArgs;
+use sift_plan_ir::par_coord_records::{
+    SIFT_PAR_DIST_FLAT_SHARE, SIFT_PAR_LOCAL_BYTES, SIFT_PAR_POOL_BIG, SIFT_PAR_POOL_BIG_GROUPS, SIFT_PAR_POOL_SAFETY,
+};
 pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
     match strategy {
         SAGG_P_TWO_STAGE => c"two-stage".as_ptr(),
@@ -32,9 +33,7 @@ pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
         _ => c"serial".as_ptr(),
     }
 }
-pub unsafe extern "C" fn sift_agg_par_count_distinct(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> u32 {
+pub unsafe extern "C" fn sift_agg_par_count_distinct(spec: *const sift_abi::handles::SiftAggSpec) -> u32 {
     unsafe {
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr) = (
@@ -46,27 +45,15 @@ pub unsafe extern "C" fn sift_agg_par_count_distinct(
         }
         let mut n = 0u32;
         for j in 0..naggs as usize {
-            let kind = core::ptr::read_unaligned(
-                agg_ptr
-                    .add(j * SIFT_AGG_CALL_SIZE + CALL_OFF_KIND)
-                    .cast::<u32>(),
-            );
-            if matches!(
-                kind,
-                SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-            ) {
+            let kind = core::ptr::read_unaligned(agg_ptr.add(j * SIFT_AGG_CALL_SIZE + CALL_OFF_KIND).cast::<u32>());
+            if matches!(kind, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT) {
                 n += 1;
             }
         }
         n
     }
 }
-pub fn sift_rs_par_share(
-    slot_bytes: u64,
-    stage_cap: u32,
-    n_parts: u32,
-    is_ungrouped_dist: bool,
-) -> u64 {
+pub fn sift_rs_par_share(slot_bytes: u64, stage_cap: u32, n_parts: u32, is_ungrouped_dist: bool) -> u64 {
     let staging = u64::from(stage_cap) * u64::from(n_parts);
     let avail = slot_bytes.saturating_sub(staging);
     let owners = if is_ungrouped_dist { 2u64 } else { 1u64 };
@@ -116,11 +103,7 @@ pub fn sift_rs_par_chunk_budget(
     } else {
         rows * (dist_rec_size as f64 + 8.0 * f64::from(nkeys + 2)) + group_recs * rec_size
     };
-    let mult = if groups >= SIFT_PAR_POOL_BIG_GROUPS {
-        SIFT_PAR_POOL_BIG
-    } else {
-        SIFT_PAR_POOL_SAFETY
-    };
+    let mult = if groups >= SIFT_PAR_POOL_BIG_GROUPS { SIFT_PAR_POOL_BIG } else { SIFT_PAR_POOL_SAFETY };
     bytes = bytes * mult + f64::from(radix_nparts) * SIFT_RADIX_CHUNK_SIZE;
     let cap = (hash_mem_limit as f64 * 0.50).min(SIFT_RADIX_DSM_POOL_MAX_BYTES);
     cap.min(bytes)
@@ -168,11 +151,7 @@ pub unsafe fn sift_rs_par_unit_excluded(
             }
         } else {
             let keep = if ties {
-                if desc {
-                    best_val >= bound_val
-                } else {
-                    best_val <= bound_val
-                }
+                if desc { best_val >= bound_val } else { best_val <= bound_val }
             } else if desc {
                 best_val > bound_val
             } else {
@@ -204,9 +183,7 @@ pub fn sift_rs_par_ht_growth(
         growth += cap * 65 + 2 * SIFT_MEM_EXACT_BLOCK;
     }
     if !inline_ext && groups > u64::from(ext_cap) {
-        let cap = u64::from(ext_cap)
-            .max(SIFT_HT_MIN_SLOTS)
-            .max(groups.next_power_of_two());
+        let cap = u64::from(ext_cap).max(SIFT_HT_MIN_SLOTS).max(groups.next_power_of_two());
         let prev = u64::from(ext_cap).min(cap / 2);
         growth += (cap + cap / 2 - prev) * u64::from(ext_stride) + SIFT_MEM_EXACT_BLOCK;
     }
@@ -220,10 +197,7 @@ pub fn sift_rs_par_scope_mergeable(kind: u32, arg_class: u32, exact_float: bool)
     }
 }
 pub fn sift_rs_par_zone_bound_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-    )
+    matches!(typid, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 pub fn sift_rs_par_plain_set_hash(set_idx: u32) -> u64 {
     hash1(u64::from(set_idx))

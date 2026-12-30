@@ -1,17 +1,14 @@
 use super::fold_hooks::{
-    sift_r3_dv_fold_marks, sift_r3_fold_begin, sift_r3_fold_clear, sift_r3_fold_committed,
-    sift_r3_fold_due_marks, sift_r3_fold_due_probe, sift_r3_fold_due_set, sift_r3_fold_end,
-    sift_r3_fold_item_dead, sift_r3_fold_keys, sift_r3_fold_spill, sift_r3_fold_unspill,
-    sift_r3_fold_walked, sift_r3_marks_end, sift_r3_marks_next,
+    sift_r3_dv_fold_marks, sift_r3_fold_begin, sift_r3_fold_clear, sift_r3_fold_committed, sift_r3_fold_due_marks,
+    sift_r3_fold_due_probe, sift_r3_fold_due_set, sift_r3_fold_end, sift_r3_fold_item_dead, sift_r3_fold_keys,
+    sift_r3_fold_spill, sift_r3_fold_unspill, sift_r3_fold_walked, sift_r3_marks_end, sift_r3_marks_next,
 };
 use core::ffi::c_void;
 use core::ptr::null_mut;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostRel};
-use sift_f1_col::fold_marks::{
-    FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, fold_pays, newest_record_xid,
-};
+use sift_f1_col::fold_marks::{FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, fold_pays, newest_record_xid};
 use sift_host::SiftError;
 struct Marks(*mut c_void);
 impl MarkSource for Marks {
@@ -65,11 +62,7 @@ fn fold_marks(index: *mut HostRel) -> Result<u64, SiftError> {
         let Some((st, horizon, cap, space)) = sift_r3_fold_begin(index)? else {
             return Ok(0);
         };
-        let mut fold = TombstoneFold {
-            st: Marks(st),
-            keys: null_mut(),
-            space,
-        };
+        let mut fold = TombstoneFold { st: Marks(st), keys: null_mut(), space };
         fold.load_keys(0)?;
         let mut set = FoldKeys::collect(&mut fold, horizon, cap)?;
         sift_r3_fold_walked(st.cast(), set.newest)?;
@@ -105,27 +98,15 @@ fn dv_fold(index: *mut HostRel, log: *mut HostF1Log, horizon: u32) -> Result<u64
     if marks.is_null() {
         return Ok(0);
     }
-    let newest = newest_record_xid(&mut Marks(marks), horizon, |xid| {
-        Ok(unsafe { sift_r3_fold_committed(xid) })
-    })?;
+    let newest = newest_record_xid(&mut Marks(marks), horizon, |xid| Ok(unsafe { sift_r3_fold_committed(xid) }))?;
     unsafe { sift_r3_marks_end(marks.cast())? };
-    if newest != 0 {
-        super::ops::dv_fold_exec_impl(index, log, horizon, newest)
-    } else {
-        Ok(0)
-    }
+    if newest != 0 { super::ops::dv_fold_exec_impl(index, log, horizon, newest) } else { Ok(0) }
 }
-pub unsafe fn sift_rs_col_fold_marks(
-    index: *mut HostRel,
-    out_rem: *mut u64,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_fold_marks(index: *mut HostRel, out_rem: *mut u64) -> Result<(), SiftError> {
     unsafe { *out_rem = fold_marks(index)? };
     Ok(())
 }
-pub unsafe fn sift_rs_col_fold_due(
-    index: *mut HostRel,
-    out_due: *mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_fold_due(index: *mut HostRel, out_due: *mut bool) -> Result<(), SiftError> {
     unsafe { *out_due = fold_due(index)? };
     Ok(())
 }

@@ -4,9 +4,7 @@ use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::HostMemCtx;
-use sift_gpu::{
-    SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, SIFT_GPU_STALE_US, SIFT_VK_RETRY_WORDS, slot_word_gen,
-};
+use sift_gpu::{SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, SIFT_GPU_STALE_US, SIFT_VK_RETRY_WORDS, slot_word_gen};
 use sift_host::SiftError;
 const SLOT_WAIT_MS: i32 = 20;
 pub use crate::consts::SIFT_GPU_W_READY;
@@ -24,8 +22,8 @@ use crate::consts::{SIFT_VK_DENSE, SIFT_VK_OK, SIFT_VK_PARTIAL, SIFT_VK_UNGROUPE
 type GpuResSink = unsafe extern "C" fn(u32, *const c_void, u32, u64, *mut c_void);
 pub use crate::leaf::sift_r3_gpu_set_latch;
 use crate::leaf::{
-    sift_r3_gpu_call_sink, sift_r3_gpu_my_proc, sift_r3_gpu_now_us, sift_r3_gpu_pid_alive,
-    sift_r3_gpu_pid_gone, sift_r3_gpu_wait_slice,
+    sift_r3_gpu_call_sink, sift_r3_gpu_my_proc, sift_r3_gpu_now_us, sift_r3_gpu_pid_alive, sift_r3_gpu_pid_gone,
+    sift_r3_gpu_wait_slice,
 };
 #[inline]
 const fn slot_word(gen_id: u32, st: u32) -> u64 {
@@ -63,11 +61,7 @@ pub unsafe fn sift_gpu_worker_fresh(shm: *mut CSiftGpuShm) -> bool {
 pub unsafe fn sift_gpu_slot_move(s: *mut CSiftGpuSlot, gen_id: u32, from: u32, to: u32) -> bool {
     let expected = slot_word(gen_id, from);
     let desired = slot_word(gen_id, to);
-    unsafe {
-        (*s).word
-            .compare_exchange(expected, desired, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-    }
+    unsafe { (*s).word.compare_exchange(expected, desired, Ordering::SeqCst, Ordering::SeqCst).is_ok() }
 }
 pub unsafe fn sift_gpu_slot_set(s: *mut CSiftGpuSlot, gen_id: u32, st: u32) {
     fence(Ordering::Release);
@@ -105,20 +99,11 @@ unsafe fn try_claim(s: *mut CSiftGpuSlot, gen_out: &mut u32) -> bool {
             let _ = sift_gpu_slot_move(s, old_gen, st, SIFT_GPU_S_FREE);
         }
         w = slot_word(old_gen, SIFT_GPU_S_FREE);
-        let next_gen = if old_gen.wrapping_add(1) == 0 {
-            1
-        } else {
-            old_gen.wrapping_add(1)
-        };
+        let next_gen = if old_gen.wrapping_add(1) == 0 { 1 } else { old_gen.wrapping_add(1) };
         *gen_out = next_gen;
         if (*s)
             .word
-            .compare_exchange(
-                w,
-                slot_word(next_gen, SIFT_GPU_S_CLAIMED),
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            )
+            .compare_exchange(w, slot_word(next_gen, SIFT_GPU_S_CLAIMED), Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
             return false;
@@ -237,15 +222,7 @@ unsafe fn stream_part_feed(
             len -= take as u64;
             if sp.carry == sp.rec_bytes {
                 crate::guard::call_host(|__eb| {
-                    sift_r3_gpu_call_sink(
-                        sink,
-                        sp.kind,
-                        sp.spill.as_ptr().cast(),
-                        1,
-                        sp.rec_idx,
-                        arg.cast(),
-                        __eb,
-                    )
+                    sift_r3_gpu_call_sink(sink, sp.kind, sp.spill.as_ptr().cast(), 1, sp.rec_idx, arg.cast(), __eb)
                 })?;
                 sp.rec_idx += 1;
                 sp.carry = 0;
@@ -255,15 +232,7 @@ unsafe fn stream_part_feed(
             let nrec = (len / rb) as u32;
             let nbytes = u64::from(nrec) * rb;
             crate::guard::call_host(|__eb| {
-                sift_r3_gpu_call_sink(
-                    sink,
-                    sp.kind,
-                    src.cast(),
-                    nrec,
-                    sp.rec_idx,
-                    arg.cast(),
-                    __eb,
-                )
+                sift_r3_gpu_call_sink(sink, sp.kind, src.cast(), nrec, sp.rec_idx, arg.cast(), __eb)
             })?;
             sp.rec_idx += u64::from(nrec);
             src = src.add(nbytes as usize);
@@ -293,14 +262,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
             (*res).acc = ptr::null();
             (*res).cand = ptr::null();
             (*res).retry = ptr::null();
-            (
-                slot.acc_bytes,
-                slot.cand_bytes,
-                slot.res.retry_words,
-                slot.job.mode,
-                slot.job.naggs,
-                slot.res.rec_words,
-            )
+            (slot.acc_bytes, slot.cand_bytes, slot.res.retry_words, slot.job.mode, slot.job.naggs, slot.res.rec_words)
         };
         let mut parts = [
             StreamPart {
@@ -355,13 +317,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
                 }
                 let chunk = (n - pos).min(part_rem);
                 if let Some(sink_fn) = sink {
-                    (stream_part_feed(
-                        &mut parts[pi],
-                        stage.add(pos as usize),
-                        chunk,
-                        sink_fn,
-                        arg,
-                    ))?;
+                    (stream_part_feed(&mut parts[pi], stage.add(pos as usize), chunk, sink_fn, arg))?;
                 }
                 pos += chunk;
                 part_rem -= chunk;
@@ -402,11 +358,7 @@ pub unsafe fn sift_rs_gpu_result_feed(
         let parts: [(u32, *const u8, u32); 3] = [
             (SIFT_GPU_PART_ACC, res.acc.cast(), acc_cnt),
             (SIFT_GPU_PART_CAND, res.cand.cast(), res.ncand),
-            (
-                SIFT_GPU_PART_RETRY,
-                res.retry.cast(),
-                res.retry_words / (SIFT_VK_RETRY_WORDS as u32),
-            ),
+            (SIFT_GPU_PART_RETRY, res.retry.cast(), res.retry_words / (SIFT_VK_RETRY_WORDS as u32)),
         ];
         for (kind, ptr_part, cnt) in parts {
             if !ptr_part.is_null() && cnt > 0 {
@@ -430,23 +382,12 @@ pub unsafe fn sift_rs_gpu_slot_result(
     unsafe {
         let (acc, cand, retry_words) = ((*s).acc_bytes, (*s).cand_bytes, (*s).res.retry_words);
         let bytes = acc + cand + u64::from(retry_words) * 8;
-        let data = if bytes > 0 {
-            crate::common::pg_alloc_bytes(cx, bytes as usize, 8, false)?
-        } else {
-            ptr::null_mut()
-        };
+        let data =
+            if bytes > 0 { crate::common::pg_alloc_bytes(cx, bytes as usize, 8, false)? } else { ptr::null_mut() };
         *res = (*s).res;
         (*res).acc = if acc > 0 { data.cast() } else { ptr::null() };
-        (*res).cand = if cand > 0 {
-            data.add(acc as usize).cast()
-        } else {
-            ptr::null()
-        };
-        (*res).retry = if retry_words > 0 {
-            data.add((acc + cand) as usize).cast()
-        } else {
-            ptr::null()
-        };
+        (*res).cand = if cand > 0 { data.add(acc as usize).cast() } else { ptr::null() };
+        (*res).retry = if retry_words > 0 { data.add((acc + cand) as usize).cast() } else { ptr::null() };
         for off in (0..bytes).step_by(SIFT_GPU_STAGE_BYTES) {
             let n = (bytes - off).min(SIFT_GPU_STAGE_BYTES as u64);
             sift_pg_base::guard::copy_opt(stage, data.add(off as usize), n as usize);

@@ -24,9 +24,8 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks) -> Result<bool, sift_host::Sift
             let MetaTopkGet { mut topk, .. } = meta_topk_get(b.meta);
             let read_fn = sift_f2a_topk_read_blocks_fn();
             if topk.read == read_fn && topk.arg == ptr::from_mut(b).cast() {
-                let raw_total = sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)
-                    [b.count as usize]
-                    .raw_off;
+                let raw_total =
+                    sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[b.count as usize].raw_off;
                 topk.len = raw_total;
                 sift_f2a_meta_topk_set(b.meta, &topk, cx, b.disk.len, false);
             }
@@ -43,17 +42,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
     unsafe {
         let b = &mut *arg;
         if !b.loaded && !topk_ensure_loaded(b)? {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptOtherData,
-                "invalid scope ring block fences",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrCorruptOtherData, "invalid scope ring block fences"));
         }
         let (mut lo, mut hi) = (0u32, b.count);
         while lo + 1 < hi {
             let mid = lo + (hi - lo) / 2;
-            if sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[mid as usize].raw_off
-                <= off
-            {
+            if sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[mid as usize].raw_off <= off {
                 lo = mid;
             } else {
                 hi = mid;
@@ -66,26 +60,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
         let stored = (z.stored_off - a.stored_off) as u32;
         let raw = (z.raw_off - a.raw_off) as u32;
         if off + len > z.raw_off {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptOtherData,
-                "scope ring crosses its key block",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrCorruptOtherData, "scope ring crosses its key block"));
         }
         if stored == raw {
-            return sift_f2a_bytes_read(
-                ptr::from_ref(&b.disk),
-                a.stored_off + off - a.raw_off,
-                len,
-                dst,
-            );
+            return sift_f2a_bytes_read(ptr::from_ref(&b.disk), a.stored_off + off - a.raw_off, len, dst);
         }
         let ptr_raw = unpack_block(b, lo, stored, raw)?;
         if len > 0 {
-            sift_pg_base::guard::copy_opt(
-                ptr_raw.add((off - a.raw_off) as usize),
-                dst.cast::<u8>(),
-                len as usize,
-            );
+            sift_pg_base::guard::copy_opt(ptr_raw.add((off - a.raw_off) as usize), dst.cast::<u8>(), len as usize);
         }
         Ok(())
     }
@@ -98,22 +80,10 @@ pub(super) struct MetaTopkGet {
     pub(super) ntr: u32,
 }
 pub(super) unsafe fn meta_topk_get(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaTopkGet {
-    let mut info = MetaTopkGet {
-        topk: crate::f2::cube::empty_section(),
-        raw: ptr::null_mut(),
-        packed: false,
-        nkeys: 0,
-        ntr: 0,
-    };
+    let mut info =
+        MetaTopkGet { topk: crate::f2::cube::empty_section(), raw: ptr::null_mut(), packed: false, nkeys: 0, ntr: 0 };
     unsafe {
-        sift_f2a_meta_topk_get(
-            m,
-            &mut info.topk,
-            &mut info.raw,
-            &mut info.packed,
-            &mut info.nkeys,
-            &mut info.ntr,
-        );
+        sift_f2a_meta_topk_get(m, &mut info.topk, &mut info.raw, &mut info.packed, &mut info.nkeys, &mut info.ntr);
     }
     info
 }
@@ -123,13 +93,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let MetaTopkGet {
-            mut topk,
-            packed: topk_packed,
-            nkeys,
-            ntr,
-            ..
-        } = meta_topk_get(m);
+        let MetaTopkGet { mut topk, packed: topk_packed, nkeys, ntr, .. } = meta_topk_get(m);
         let read_fn = sift_f2a_topk_read_blocks_fn();
         if topk.read == read_fn {
             let b = &mut *(topk.arg.cast::<TopKBlocks>());
@@ -138,24 +102,16 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
                 *ok_out = false;
                 return Ok(());
             }
-            topk.len = sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)
-                [b.count as usize]
-                .raw_off;
+            topk.len = sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[b.count as usize].raw_off;
             sift_f2a_meta_topk_set(m, &topk, b.cx, b.disk.len, false);
             *ok_out = true;
             return Ok(());
         }
         let n = nkeys.div_ceil(SIFT_SCOPE_KEY_BLOCK);
-        let cap = SIFT_SCOPE_KEY_BLOCK
-            * ntr
-            * SIFT_SCOPE_TOPK_CAP as u32
-            * (size_of::<SiftScopeTopKEntryWideC>() as u32);
+        let cap =
+            SIFT_SCOPE_KEY_BLOCK * ntr * SIFT_SCOPE_TOPK_CAP as u32 * (size_of::<SiftScopeTopKEntryWideC>() as u32);
         let bytes = ((n as usize) + 1)
-            * if wide {
-                size_of::<SiftScopeTopKBlock64C>()
-            } else {
-                size_of::<SiftScopeTopKBlockC>()
-            };
+            * if wide { size_of::<SiftScopeTopKBlock64C>() } else { size_of::<SiftScopeTopKBlockC>() };
         if n < 2 || topk.len < bytes as u64 {
             *ok_out = false;
             return Ok(());
@@ -170,13 +126,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         b.cap = cap;
         b.wide = wide;
         let stored = topk.len;
-        let new_sec = SiftScopeSectionC {
-            p: ptr::null(),
-            len: stored,
-            off: 0,
-            read: read_fn,
-            arg: b_ptr.cast(),
-        };
+        let new_sec = SiftScopeSectionC { p: ptr::null(), len: stored, off: 0, read: read_fn, arg: b_ptr.cast() };
         sift_f2a_meta_topk_set(m, &new_sec, ptr::null_mut(), stored, topk_packed);
         if topk_packed {
             *ok_out = true;
@@ -211,12 +161,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
     add_len: u64,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let MetaTopkGet {
-            topk,
-            raw: topk_raw,
-            packed: topk_packed,
-            ..
-        } = meta_topk_get(old);
+        let MetaTopkGet { topk, raw: topk_raw, packed: topk_packed, .. } = meta_topk_get(old);
         if !topk_raw.is_null() {
             return Ok(false);
         }
@@ -232,10 +177,8 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
             return Ok(false);
         }
         let (prev, last) = (
-            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[(b.count - 1) as usize]
-                .raw_off,
-            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[b.count as usize]
-                .raw_off,
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[(b.count - 1) as usize].raw_off,
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[b.count as usize].raw_off,
         );
         Ok((last - prev) + add_len <= u64::from(b.cap))
     }
@@ -259,16 +202,12 @@ unsafe fn topk_copy_all(
         }
         let b = &mut *(sr.arg.cast::<TopKBlocks>());
         if !b.loaded && !topk_ensure_loaded(b)? {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptOtherData,
-                "invalid scope ring block fences",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrCorruptOtherData, "invalid scope ring block fences"));
         }
         for i in 0..b.count {
             let (off, next) = (
                 sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[i as usize].raw_off,
-                sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[i as usize + 1]
-                    .raw_off,
+                sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[i as usize + 1].raw_off,
             );
             let len = next - off;
             if len == 0 {
@@ -318,11 +257,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
         if pat.len == 0 {
             let st = sift_f2a_scope_stream_range(out, ptr::from_ref(&b.disk), 0, b.disk.len);
             if st.is_ok() {
-                *flags_out = if b.wide {
-                    SIFT_SEC_TOPK_BLOCKS64 as u16
-                } else {
-                    SIFT_SEC_TOPK_BLOCKS as u16
-                };
+                *flags_out = if b.wide { SIFT_SEC_TOPK_BLOCKS64 as u16 } else { SIFT_SEC_TOPK_BLOCKS as u16 };
             }
             return st;
         }
@@ -332,12 +267,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
         let mut raw = vec![0u8; new_raw as usize];
         if last_raw > 0 {
             if last_stored == last_raw {
-                sift_f2a_bytes_read(
-                    ptr::from_ref(&b.disk),
-                    la.stored_off,
-                    last_raw,
-                    raw.as_mut_ptr().cast(),
-                )?;
+                sift_f2a_bytes_read(ptr::from_ref(&b.disk), la.stored_off, last_raw, raw.as_mut_ptr().cast())?;
             } else {
                 let p = unpack_block(b, n - 1, last_stored as u32, last_raw as u32)?;
                 sift_pg_base::guard::copy_opt(p, raw.as_mut_ptr(), last_raw as usize);
@@ -357,10 +287,8 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
         crate::f2::cube::write_bytes_st(out, write_bytes)?;
         let mut fences = vec![SiftScopeTopKBlock64C::default(); n as usize + 1];
         sift_pg_base::guard::copy_opt(b.fences, fences.as_mut_ptr(), n as usize);
-        fences[n as usize] = SiftScopeTopKBlock64C {
-            raw_off: lz.raw_off + pat.len,
-            stored_off: la.stored_off + new_stored,
-        };
+        fences[n as usize] =
+            SiftScopeTopKBlock64C { raw_off: lz.raw_off + pat.len, stored_off: la.stored_off + new_stored };
         let mut flags_u32 = 0u32;
         let st = write_topk_fences_dir(out, &fences, &mut flags_u32);
         if st.is_ok() {
@@ -376,29 +304,21 @@ pub(super) unsafe fn write_topk_fences_dir(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let end_f = fences.last().copied().unwrap_or_default();
-        let (st, flag) =
-            if end_f.raw_off <= u64::from(u32::MAX) && end_f.stored_off <= u64::from(u32::MAX) {
-                let small: Vec<SiftScopeTopKBlockC> = fences
-                    .iter()
-                    .map(|f| SiftScopeTopKBlockC {
-                        raw_off: f.raw_off as u32,
-                        stored_off: f.stored_off as u32,
-                    })
-                    .collect();
-                let st = sift_f2a_scope_write(
-                    out,
-                    small.as_ptr().cast(),
-                    (small.len() * size_of::<SiftScopeTopKBlockC>()) as u64,
-                );
-                (st, SIFT_SEC_TOPK_BLOCKS)
-            } else {
-                let st = sift_f2a_scope_write(
-                    out,
-                    fences.as_ptr().cast(),
-                    core::mem::size_of_val(fences) as u64,
-                );
-                (st, SIFT_SEC_TOPK_BLOCKS64)
-            };
+        let (st, flag) = if end_f.raw_off <= u64::from(u32::MAX) && end_f.stored_off <= u64::from(u32::MAX) {
+            let small: Vec<SiftScopeTopKBlockC> = fences
+                .iter()
+                .map(|f| SiftScopeTopKBlockC { raw_off: f.raw_off as u32, stored_off: f.stored_off as u32 })
+                .collect();
+            let st = sift_f2a_scope_write(
+                out,
+                small.as_ptr().cast(),
+                (small.len() * size_of::<SiftScopeTopKBlockC>()) as u64,
+            );
+            (st, SIFT_SEC_TOPK_BLOCKS)
+        } else {
+            let st = sift_f2a_scope_write(out, fences.as_ptr().cast(), core::mem::size_of_val(fences) as u64);
+            (st, SIFT_SEC_TOPK_BLOCKS64)
+        };
         if st.is_ok() {
             *flags_out = flag;
         }

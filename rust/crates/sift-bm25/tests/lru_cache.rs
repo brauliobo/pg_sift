@@ -26,20 +26,8 @@ fn lru_eviction_order_and_pinning() {
     assert_eq!(cache.oldest_tick(), u64::MAX);
     assert!(!cache.evict_one());
 
-    for (k, tick, bytes, pinned) in [
-        (1, 10, 100, true),
-        (2, 20, 150, false),
-        (3, 5, 200, false),
-        (4, 30, 50, false),
-    ] {
-        cache.map.insert(
-            k,
-            TestEntry {
-                tick,
-                bytes,
-                pinned,
-            },
-        );
+    for (k, tick, bytes, pinned) in [(1, 10, 100, true), (2, 20, 150, false), (3, 5, 200, false), (4, 30, 50, false)] {
+        cache.map.insert(k, TestEntry { tick, bytes, pinned });
         cache.total_bytes += bytes;
     }
 
@@ -70,14 +58,7 @@ fn lru_eviction_order_and_pinning() {
 fn lru_retain_and_remove_update_bytes() {
     let mut cache: LruByteCache<u32, TestEntry> = LruByteCache::default();
     for k in 1..=4u32 {
-        cache.map.insert(
-            k,
-            TestEntry {
-                tick: u64::from(k),
-                bytes: (k as usize) * 10,
-                pinned: false,
-            },
-        );
+        cache.map.insert(k, TestEntry { tick: u64::from(k), bytes: (k as usize) * 10, pinned: false });
         cache.total_bytes += (k as usize) * 10;
     }
     assert_eq!(cache.total_bytes, 100);

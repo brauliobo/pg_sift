@@ -84,12 +84,7 @@ pub(crate) const fn dim_kind_matches(is_date: bool, skind: u8, pkind: u8) -> boo
 }
 
 #[inline]
-pub(crate) fn cube_measure_slot(
-    meas_leaf: &[u16],
-    meas_kind: &[u8],
-    leaf: i32,
-    want_flt: bool,
-) -> i32 {
+pub(crate) fn cube_measure_slot(meas_leaf: &[u16], meas_kind: &[u8], leaf: i32, want_flt: bool) -> i32 {
     for (pm, (&ml, &mk)) in meas_leaf.iter().zip(meas_kind.iter()).enumerate() {
         let is_flt = mk == PMEAS_F4 || mk == PMEAS_F8;
         let is_int = mk == PMEAS_INT64 || mk == PMEAS_NUM64;
@@ -124,9 +119,9 @@ pub fn match_sibling_preagg_cube(
         (-1i32, ndims)
     };
 
-    let member_dim = (0..row_ndims).find(|&d| {
-        i32::from(cd.dim_leaf[d]) == target.member_leaf && cd.dim_kind[d] == PDIM_INT64
-    })? as i32;
+    let member_dim = (0..row_ndims)
+        .find(|&d| i32::from(cd.dim_leaf[d]) == target.member_leaf && cd.dim_kind[d] == PDIM_INT64)?
+        as i32;
 
     let time_dim = if target.time_leaf >= 0 {
         (0..row_ndims).find(|&d| {
@@ -142,9 +137,8 @@ pub fn match_sibling_preagg_cube(
         let leaf = i32::from(target.dim_leaves[sd]);
         let skind = target.dim_kinds[sd];
         let is_date = target.dim_is_date[sd];
-        let found = (0..row_ndims).find(|&d| {
-            i32::from(cd.dim_leaf[d]) == leaf && dim_kind_matches(is_date, skind, cd.dim_kind[d])
-        })?;
+        let found = (0..row_ndims)
+            .find(|&d| i32::from(cd.dim_leaf[d]) == leaf && dim_kind_matches(is_date, skind, cd.dim_kind[d]))?;
         dim_map.push(found as i32);
     }
 
@@ -192,15 +186,7 @@ pub fn match_sibling_preagg_cube(
         meas_from_dim[sm] = found_dim;
     }
 
-    Some(MatchedPreaggCube {
-        member_dim,
-        time_dim,
-        key_dim,
-        map_meas_idx,
-        dim_map,
-        meas_map,
-        meas_from_dim,
-    })
+    Some(MatchedPreaggCube { member_dim, time_dim, key_dim, map_meas_idx, dim_map, meas_map, meas_from_dim })
 }
 
 /// Candidate ranking comparator mirroring `cmp_cand` in `sibling_preagg.c`.
@@ -216,22 +202,10 @@ pub fn cmp_sibling_cand(
     b_ndims: u32,
 ) -> Ordering {
     if a_gran != b_gran {
-        return if a_gran == PREAGG_PART {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if a_gran == PREAGG_PART { Ordering::Less } else { Ordering::Greater };
     }
-    let xb = if a_bytes > 0 {
-        a_bytes
-    } else {
-        u64::from(a_nblocks) * 8192
-    };
-    let yb = if b_bytes > 0 {
-        b_bytes
-    } else {
-        u64::from(b_nblocks) * 8192
-    };
+    let xb = if a_bytes > 0 { a_bytes } else { u64::from(a_nblocks) * 8192 };
+    let yb = if b_bytes > 0 { b_bytes } else { u64::from(b_nblocks) * 8192 };
     xb.cmp(&yb).then_with(|| a_ndims.cmp(&b_ndims))
 }
 
@@ -242,11 +216,7 @@ use sift_abi::hash::fmix64;
 pub fn row_group_hash(keys: &[i64], row_null_mask: u16) -> u64 {
     let mut h = fmix64(u64::from(row_null_mask) + 1);
     for (d, &k) in keys.iter().enumerate() {
-        let word = if ((row_null_mask >> d) & 1) != 0 {
-            0x9E37_79B9_7F4A_7C15
-        } else {
-            k as u64
-        };
+        let word = if ((row_null_mask >> d) & 1) != 0 { 0x9E37_79B9_7F4A_7C15 } else { k as u64 };
         h = fmix64(h ^ word);
     }
     h

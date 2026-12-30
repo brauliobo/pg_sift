@@ -1,7 +1,7 @@
 use crate::two::plan_exports::opt_slice;
 use sift_agg_exec::unnest::dead::{
-    compute_recfn_layout, numeric_f8_needs_tiebreak, numeric_f8_tiebreak,
-    test_dim_direct_key_status, test_dim_outer_header_ok, test_dim_outer_key_ok,
+    compute_recfn_layout, numeric_f8_needs_tiebreak, numeric_f8_tiebreak, test_dim_direct_key_status,
+    test_dim_outer_header_ok, test_dim_outer_key_ok,
 };
 #[derive(Debug)]
 pub struct SiftRsUnRecfnLayoutArgs<'a0, 'a1, 'a2> {
@@ -27,13 +27,8 @@ pub unsafe fn sift_rs_un_recfn_layout(
     }: SiftRsUnRecfnLayoutArgs<'_, '_, '_>,
 ) {
     unsafe {
-        let lay = compute_recfn_layout(
-            fn_kind,
-            ncols,
-            ord_slot,
-            opt_slice(col_types, ncols),
-            opt_slice(col_kinds, ncols),
-        );
+        let lay =
+            compute_recfn_layout(fn_kind, ncols, ord_slot, opt_slice(col_types, ncols), opt_slice(col_kinds, ncols));
         *kind_slot_out = lay.kind_slot;
         *desc_natts_out = lay.desc_natts;
         *has_late_out = lay.has_late;
@@ -58,16 +53,7 @@ pub fn sift_rs_un_test_dim_outer_hdr_ok(
         nkeys,
     }: SiftRsUnTestDimOuterHdrOkArgs,
 ) -> bool {
-    test_dim_outer_header_ok(
-        md,
-        nmain,
-        dim_rels_len,
-        mode,
-        first_row,
-        probed,
-        has_on,
-        nkeys,
-    )
+    test_dim_outer_header_ok(md, nmain, dim_rels_len, mode, first_row, probed, has_on, nkeys)
 }
 pub fn sift_rs_un_test_dim_outer_key_ok(
     SiftRsUnTestDimOuterKeyOkArgs {
@@ -82,17 +68,7 @@ pub fn sift_rs_un_test_dim_outer_key_ok(
         kvarno_in_drel,
     }: SiftRsUnTestDimOuterKeyOkArgs,
 ) -> bool {
-    test_dim_outer_key_ok(
-        kx,
-        kres,
-        fsrc,
-        fatt,
-        fatt_is_json,
-        ftype,
-        has_relid,
-        kvarno,
-        kvarno_in_drel,
-    )
+    test_dim_outer_key_ok(kx, kres, fsrc, fatt, fatt_is_json, ftype, has_relid, kvarno, kvarno_in_drel)
 }
 pub fn sift_rs_un_test_dim_direct_key_status(
     fsrc: u32,

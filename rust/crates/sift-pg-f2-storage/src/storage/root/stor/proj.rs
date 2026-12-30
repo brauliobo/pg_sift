@@ -1,32 +1,27 @@
 use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::f2::consts::{SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS};
 use crate::f2::storage::abi::consts::{
-    SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_RETAINED, SIFT_DERIVED_UNSETTLED_DV,
-    SIFT_PROJ_MAX_COLS,
+    SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_RETAINED, SIFT_DERIVED_UNSETTLED_DV, SIFT_PROJ_MAX_COLS,
 };
 use crate::f2::storage::build::du::res_to_status;
 use crate::f2::storage::build::proj::am::{
-    sift_rs_proj_merge_lineage_ok, sift_rs_proj_merge_part, sift_rs_proj_part_reusable,
-    sift_rs_proj_write_part,
+    sift_rs_proj_merge_lineage_ok, sift_rs_proj_merge_part, sift_rs_proj_part_reusable, sift_rs_proj_write_part,
 };
-use crate::f2::storage::build::proj_scan::{
-    sift_rs_proj_leaves_unique, sift_rs_proj_oid_orderable,
-};
+use crate::f2::storage::build::proj_scan::{sift_rs_proj_leaves_unique, sift_rs_proj_oid_orderable};
 use crate::f2::storage::common::{pg_rs_call_out, scope_alloc};
 use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
 use crate::f2::storage::compact::runner::xform_lineage_api::sift_compact_lineage_read_for_ledger;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::root::stor::proj_scan::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_PROJ_LAYOUT_MAX};
 use crate::f2::storage::root::stor::{
-    ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, StoreLayout, sql_err,
-    stor_rel_att, stor_rel_info, stor_store_info,
+    ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, StoreLayout, sql_err, stor_rel_att, stor_rel_info,
+    stor_store_info,
 };
 use crate::guard::call_host;
 use crate::host::{
-    CDerivedBase, CSiftProjColumns, CSiftProjKey, CSiftProjPartSpec, CSiftProjSpec,
-    SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart, SiftProjColumnC,
-    sift_derived_append_carried, sift_derived_lower, sift_derived_next_record,
-    sift_derived_progress_carried, sift_proj_columns_of_store, sift_proj_layout_width,
+    CDerivedBase, CSiftProjColumns, CSiftProjKey, CSiftProjPartSpec, CSiftProjSpec, SiftDerivedLedger,
+    SiftDerivedRecord, SiftDerivedSourcePart, SiftProjColumnC, sift_derived_append_carried, sift_derived_lower,
+    sift_derived_next_record, sift_derived_progress_carried, sift_proj_columns_of_store, sift_proj_layout_width,
     sift_proj_part_spec,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -51,16 +46,9 @@ pub(super) struct ProjBuildSpec {
 pub unsafe fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
     unsafe {
         let mut res: c_int = 0;
-        let _ = sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
-            sift_rs_proj_oid_orderable(typid, &mut res)
-        });
+        let _ = sift_pg_base::guard::run_ffi(ptr::null_mut(), || sift_rs_proj_oid_orderable(typid, &mut res));
         if res < 0 {
-            let mut r = ColumnProjection {
-                kind: 6,
-                oid: typid,
-                block: collid,
-                ..Default::default()
-            };
+            let mut r = ColumnProjection { kind: 6, oid: typid, block: collid, ..Default::default() };
             return r.project_result().is_ok() && r.result_code != 0;
         }
         res != 0
@@ -92,16 +80,11 @@ unsafe fn derived_proj_spec_inner(
         let mut reason: Option<String> = if has_exprs {
             Some("Sort keys must be columns.".to_owned())
         } else if i64::from(nkeys) > max_order {
-            Some(format!(
-                "A projection can sort by at most {max_order} columns."
-            ))
+            Some(format!("A projection can sort by at most {max_order} columns."))
         } else if i64::from(td_natts) > max_cols {
             Some("The index has too many key and included columns.".to_owned())
         } else if !pred_ok {
-            Some(
-                "A projection predicate must use immutable, leakproof built-in functions."
-                    .to_owned(),
-            )
+            Some("A projection predicate must use immutable, leakproof built-in functions.".to_owned())
         } else {
             None
         };
@@ -113,26 +96,17 @@ unsafe fn derived_proj_spec_inner(
                 break;
             }
             let att = *indkey.add(i);
-            let leaf = if att > 0 {
-                *base.leaf.add(att as usize)
-            } else {
-                -1
-            };
+            let leaf = if att > 0 { *base.leaf.add(att as usize) } else { -1 };
             if leaf < 0 || !{ (*cols.col.add(leaf as usize)).usable } {
-                reason =
-                    Some("Key and included columns must have scalar columnar values.".to_owned());
+                reason = Some("Key and included columns must have scalar columnar values.".to_owned());
             } else if (i as i32) >= nkeys {
                 spec.include[spec.ninclude as usize] = leaf;
                 spec.ninclude += 1;
             } else {
                 let typid = stor_rel_att(index, i as i32).oid;
                 let (coll, col_kind) = (*indcoll.add(i), (*cols.col.add(leaf as usize)).kind);
-                if !{ sift_derived_proj_orderable(typid, coll) }
-                    || (typid == NUMERICOID && col_kind != SIFT_CELL_INT)
-                {
-                    reason = Some(
-                        "A sort key needs a supported type and bytewise collation.".to_owned(),
-                    );
+                if !{ sift_derived_proj_orderable(typid, coll) } || (typid == NUMERICOID && col_kind != SIFT_CELL_INT) {
+                    reason = Some("A sort key needs a supported type and bytewise collation.".to_owned());
                 } else {
                     let opt = *indopt.add(i);
                     spec.key[i] = CSiftProjKey {
@@ -152,13 +126,7 @@ unsafe fn derived_proj_spec_inner(
             let mut uniq = true;
             let _ = {
                 sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
-                    sift_rs_proj_leaves_unique(
-                        kl.as_ptr(),
-                        spec.nkeys,
-                        spec.include.as_ptr(),
-                        spec.ninclude,
-                        &mut uniq,
-                    )
+                    sift_rs_proj_leaves_unique(kl.as_ptr(), spec.nkeys, spec.include.as_ptr(), spec.ninclude, &mut uniq)
                 })
             };
             if !uniq {
@@ -168,10 +136,7 @@ unsafe fn derived_proj_spec_inner(
         if reason.is_none() && !base.required.is_null() {
             let mut bit: i32 = -1;
             loop {
-                let mut br = StorageMetadata {
-                    result_code: bit,
-                    ..StorageMetadata::new(5, 6, base.required)
-                };
+                let mut br = StorageMetadata { result_code: bit, ..StorageMetadata::new(5, 6, base.required) };
                 br.inspect();
                 bit = br.mode;
                 if bit < 0 {
@@ -179,8 +144,7 @@ unsafe fn derived_proj_spec_inner(
                 }
                 let leaf = *base.leaf.add((bit + FIRST_LOW_INVALID_HEAP_ATT) as usize);
                 if leaf < 0 || !{ (*cols.col.add(leaf as usize)).usable } {
-                    reason =
-                        Some("A projection predicate must use scalar columnar values.".to_owned());
+                    reason = Some("A projection predicate must use scalar columnar values.".to_owned());
                     break;
                 }
             }
@@ -189,17 +153,11 @@ unsafe fn derived_proj_spec_inner(
             > SIFT_PROJ_LAYOUT_MAX as c_int
         {
             reason = Some(
-            "The projection is too wide. Use INCLUDE or WITH (include = 'explicit') to select columns."
-                .to_owned(),
-        );
+                "The projection is too wide. Use INCLUDE or WITH (include = 'explicit') to select columns.".to_owned(),
+            );
         }
         if creating && let Some(detail) = reason {
-            return Err(sql_err(
-                b"0A000",
-                "unsupported sift_proj index definition",
-                detail,
-                "",
-            ));
+            return Err(sql_err(b"0A000", "unsupported sift_proj index definition", detail, ""));
         }
         Ok(reason.is_none())
     }
@@ -213,10 +171,8 @@ pub unsafe extern "C" fn sift_derived_proj_spec(
 ) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
-            let (v, st) = res_to_status(
-                derived_proj_spec_inner(index, base.cast(), cols.cast(), spec.cast(), creating),
-                eb,
-            );
+            let (v, st) =
+                res_to_status(derived_proj_spec_inner(index, base.cast(), cols.cast(), spec.cast(), creating), eb);
             if let Some(ok) = v {
                 *out = ok;
             }
@@ -233,13 +189,7 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
         let base = &*base_ptr;
         let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
         let mut spec = <CSiftProjSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
-        sift_derived_proj_spec(
-                index,
-                base_ptr.cast(),
-                (&raw const cols).cast(),
-                (&raw mut spec).cast(),
-                creating,
-            )
+        sift_derived_proj_spec(index, base_ptr.cast(), (&raw const cols).cast(), (&raw mut spec).cast(), creating)
     }
 }
 pub unsafe extern "C" fn sift_rs_proj_prepare(
@@ -279,9 +229,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
         let indkey = if base.rel == heap {
             ptr::null()
         } else {
-            stor_rel_info(base.rel, ptr::null_mut())
-                    .descriptor
-                    .cast::<i16>()
+            stor_rel_info(base.rel, ptr::null_mut()).descriptor.cast::<i16>()
         };
         let mut bloom: u64 = 0;
         for i in 0..(*p).layout.nlay as usize {
@@ -290,12 +238,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
                 att = i32::from(*indkey.add((att - 1) as usize));
             }
             if att > 0 {
-                let mut br = StoreLayout {
-                    kind: 8,
-                    mode: 10,
-                    result_code: att,
-                    ..Default::default()
-                };
+                let mut br = StoreLayout { kind: 8, mode: 10, result_code: att, ..Default::default() };
                 br.inspect();
                 bloom |= br.value;
             }
@@ -305,9 +248,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_proj_col_delta_bloom_cb(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> u64 {
+pub unsafe extern "C" fn sift_rs_proj_col_delta_bloom_cb(spec: *const sift_abi::handles::SiftAggSpec) -> u64 {
     unsafe { (*spec.cast::<ProjBuildSpec>()).att_bloom }
 }
 pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
@@ -345,14 +286,7 @@ pub unsafe extern "C" fn sift_rs_proj_merge_part_cb(
 ) -> bool {
     unsafe {
         pg_result_out(index, false, |merged| {
-            sift_rs_proj_merge_part(
-                base.cast(),
-                opaque,
-                src.cast(),
-                previous.cast(),
-                build.cast(),
-                merged,
-            )
+            sift_rs_proj_merge_part(base.cast(), opaque, src.cast(), previous.cast(), build.cast(), merged)
         })
     }
 }
@@ -369,8 +303,7 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
             let base = u64::from((*old_ptr).link.src_ndead);
             part.ndead >= base && {
                 let added = part.ndead - base;
-                added <= SIFT_PROJ_SORT_DV_OVERLAY_MAX
-                    && added * SIFT_PROJ_OVERLAY_DEAD_DENOM <= part.nrows
+                added <= SIFT_PROJ_SORT_DV_OVERLAY_MAX && added * SIFT_PROJ_OVERLAY_DEAD_DENOM <= part.nrows
             }
         } else {
             false
@@ -378,13 +311,7 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
         let mut ok = false;
         let _ = {
             sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
-                sift_rs_proj_part_reusable(
-                    !old_ptr.is_null(),
-                    source.patched,
-                    settled,
-                    sparse,
-                    &mut ok,
-                )
+                sift_rs_proj_part_reusable(!old_ptr.is_null(), source.patched, settled, sparse, &mut ok)
             })
         };
         ok
@@ -405,9 +332,7 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(
         let _ = r.open_result();
     }
 }
-pub unsafe fn sift_proj_host_store_ncols(
-    store: *const sift_pg_table::types::CSiftF2Store,
-) -> c_int {
+pub unsafe fn sift_proj_host_store_ncols(store: *const sift_pg_table::types::CSiftF2Store) -> c_int {
     unsafe { stor_store_info(store, 0).mode }
 }
 pub unsafe fn sift_proj_host_fill_col(
@@ -451,24 +376,13 @@ pub unsafe fn sift_proj_host_fill_col(
         o.kind = s0.kinds.cast::<i32>().add(lu).read_unaligned();
         o.usable = plain;
         o.numeric = plain && typid == NUMERICOID;
-        o.scale = if o.numeric {
-            *s0.keys.cast::<u8>().add(lu)
-        } else {
-            0
-        };
+        o.scale = if o.numeric { *s0.keys.cast::<u8>().add(lu) } else { 0 };
         o.boolean = plain && typid == BOOLOID;
     }
 }
 /* ---- `proj_ffi/am.rs` hooks ---- */
-pub unsafe fn sift_r3_pa_spool_new_try(
-    budget: u64,
-    out: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    let mut r = PartitionTier {
-        kind: 14,
-        value: budget,
-        ..Default::default()
-    };
+pub unsafe fn sift_r3_pa_spool_new_try(budget: u64, out: &mut *mut c_void) -> Result<(), SiftError> {
+    let mut r = PartitionTier { kind: 14, value: budget, ..Default::default() };
     unsafe { r.read_result() }?;
     *out = r.relation.cast();
     Ok(())
@@ -478,11 +392,8 @@ pub unsafe fn sift_r3_pa_spool_write_try(
     data: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier {
-        partition: crate::host::input_ptr(data),
-        value: len as u64,
-        ..PartitionTier::new(14, 1, sp)
-    };
+    let mut r =
+        PartitionTier { partition: crate::host::input_ptr(data), value: len as u64, ..PartitionTier::new(14, 1, sp) };
     unsafe { r.read_result() }
 }
 pub unsafe fn sift_r3_pa_spool_read_try(
@@ -490,16 +401,10 @@ pub unsafe fn sift_r3_pa_spool_read_try(
     dst: *mut u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier {
-        partition: dst.cast(),
-        value: len as u64,
-        ..PartitionTier::new(14, 2, sp)
-    };
+    let mut r = PartitionTier { partition: dst.cast(), value: len as u64, ..PartitionTier::new(14, 2, sp) };
     unsafe { r.read_result() }
 }
-pub unsafe fn sift_r3_pa_spool_rewind_try(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_pa_spool_rewind_try(sp: *mut sift_abi::handles::SiftAggSpec) -> Result<(), SiftError> {
     let mut r = PartitionTier::new(14, 3, sp);
     unsafe { r.read_result() }
 }
@@ -540,15 +445,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
         (|| -> Result<(), SiftError> {
             let base = &*base_ptr.cast::<CDerivedBase>();
             let mut part = ptr::null_mut();
-            call_host(|eb| {
-                sift_r3_part_open_desc(
-                    base.rel,
-                    (&raw const src.part).cast(),
-                    src.part_id,
-                    &mut part,
-                    eb,
-                )
-            })?;
+            call_host(|eb| sift_r3_part_open_desc(base.rel, (&raw const src.part).cast(), src.part_id, &mut part, eb))?;
             let mut lin = <CSiftCompactLineageView as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut lin_ok = false;
             if sift_compact_lineage_read_for_ledger(base.rel, part, prev_ptr, (&raw mut lin)) {
@@ -589,11 +486,8 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                 let mut pos = sift_derived_lower(prev_ptr.cast(), s.src_gen);
                 let mut r = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
                 let mut found = 0;
-                while valid && {
-                    sift_derived_next_record(prev_ptr.cast(), s.src_gen, &mut pos, &mut r)
-                } {
-                    if (r.link.flags & (SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_HAS_WHERE_EXC))
-                        != 0
+                while valid && { sift_derived_next_record(prev_ptr.cast(), s.src_gen, &mut pos, &mut r) } {
+                    if (r.link.flags & (SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_HAS_WHERE_EXC)) != 0
                         || r.link.src_dv_gen != s.dv_gen
                         || u64::from(r.link.src_ndead) != u64::from(s.ndead)
                     {
@@ -605,9 +499,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                         continue;
                     }
                     if recs.is_null() {
-                        recs =
-                            scope_alloc((prev.n as usize) * size_of::<SiftDerivedRecord>(), false)?
-                                .cast();
+                        recs = scope_alloc((prev.n as usize) * size_of::<SiftDerivedRecord>(), false)?.cast();
                         gens = scope_alloc((prev.n as usize) * size_of::<u64>(), false)?.cast();
                     }
                     r.link.src_gen = src.part.part_gen;

@@ -5,8 +5,8 @@ use sift_host::SiftError;
 
 use crate::hash::sift_term_hash64;
 use crate::schema::{
-    ColDef, DEFAULT_TEXT_LEN, GroupDef, GroupKind, MAX_COLS, MAX_GROUPS, MAX_SPEC_BYTES, MAX_STEPS,
-    MAX_TEXT_LEN, Member, NodeKind, ShredNode, ShredSpec, ShredType,
+    ColDef, DEFAULT_TEXT_LEN, GroupDef, GroupKind, MAX_COLS, MAX_GROUPS, MAX_SPEC_BYTES, MAX_STEPS, MAX_TEXT_LEN,
+    Member, NodeKind, ShredNode, ShredSpec, ShredType,
 };
 
 /// Returns `true` if byte `c` is valid in an unquoted path key
@@ -148,10 +148,7 @@ impl<'a> Parser<'a> {
         let s = self.src;
         let mut p = self.pos;
 
-        p += s[p..]
-            .iter()
-            .take_while(|&&b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
-            .count();
+        p += s[p..].iter().take_while(|&&b| matches!(b, b' ' | b'\t' | b'\n' | b'\r')).count();
         self.loc = p + 1;
 
         if p >= s.len() {
@@ -201,10 +198,7 @@ impl<'a> Parser<'a> {
             }
             b'[' => {
                 p += 1;
-                p += s[p..]
-                    .iter()
-                    .take_while(|&&b| matches!(b, b' ' | b'\t'))
-                    .count();
+                p += s[p..].iter().take_while(|&&b| matches!(b, b' ' | b'\t')).count();
                 if s.get(p) != Some(&b']') {
                     return Err(Self::syntax_err(self.loc, "expected \"[]\""));
                 }
@@ -233,37 +227,25 @@ impl<'a> Parser<'a> {
                 }
                 let text = String::from_utf8(bytes).map_err(|_| {
                     SiftError::new(sift_host::SiftErrorKind::Encoding {
-                        msg: format!(
-                            "sift shred paths: invalid UTF-8 in quoted key at position {}",
-                            self.loc
-                        ),
+                        msg: format!("sift shred paths: invalid UTF-8 in quoted key at position {}", self.loc),
                     })
                 })?;
                 self.tok = Tok::Word { text, quoted: true };
             }
             b => {
                 if !is_bare_char(b) {
-                    return Err(Self::syntax_err(
-                        p + 1,
-                        format!("unexpected character \"{}\"", char::from(b)),
-                    ));
+                    return Err(Self::syntax_err(p + 1, format!("unexpected character \"{}\"", char::from(b))));
                 }
                 let start = p;
                 p += s[p..].iter().take_while(|&&b| is_bare_char(b)).count();
                 let text = core::str::from_utf8(&s[start..p])
                     .map_err(|_| {
                         SiftError::new(sift_host::SiftErrorKind::Encoding {
-                            msg: format!(
-                                "sift shred paths: invalid UTF-8 key at position {}",
-                                self.loc
-                            ),
+                            msg: format!("sift shred paths: invalid UTF-8 key at position {}", self.loc),
                         })
                     })?
                     .to_owned();
-                self.tok = Tok::Word {
-                    text,
-                    quoted: false,
-                };
+                self.tok = Tok::Word { text, quoted: false };
             }
         }
         self.pos = p;
@@ -289,20 +271,11 @@ impl<'a> Parser<'a> {
             }
             let loc = self.loc;
             if self.tok == Tok::Star && (relative || !first) {
-                st.push(PathStep {
-                    kind: StepKind::Wild,
-                    loc,
-                });
+                st.push(PathStep { kind: StepKind::Wild, loc });
             } else {
-                let key = self.expect_word(if first && !relative {
-                    "a key at the start of a path"
-                } else {
-                    "a key"
-                })?;
-                st.push(PathStep {
-                    kind: StepKind::Key(key),
-                    loc,
-                });
+                let key =
+                    self.expect_word(if first && !relative { "a key at the start of a path" } else { "a key" })?;
+                st.push(PathStep { kind: StepKind::Key(key), loc });
             }
             self.lex()?;
             while self.tok == Tok::List {
@@ -313,10 +286,7 @@ impl<'a> Parser<'a> {
                         "Shorten the path to at most 16 steps.",
                     ));
                 }
-                st.push(PathStep {
-                    kind: StepKind::List,
-                    loc: self.loc,
-                });
+                st.push(PathStep { kind: StepKind::List, loc: self.loc });
                 self.lex()?;
             }
             if self.tok != Tok::Dot && self.tok != Tok::Arrow {
@@ -326,12 +296,7 @@ impl<'a> Parser<'a> {
             self.lex()?;
             // Support optional `.` before `{...}` right after `[]` or `*`
             // (e.g. both `doc.items[]{a text}` and `doc.items[].{a text}`).
-            if was_dot
-                && self.tok == Tok::LBrace
-                && st
-                    .last()
-                    .is_some_and(|s| !matches!(s.kind, StepKind::Key(_)))
-            {
+            if was_dot && self.tok == Tok::LBrace && st.last().is_some_and(|s| !matches!(s.kind, StepKind::Key(_))) {
                 return Ok(());
             }
             relative = true;
@@ -359,9 +324,7 @@ impl<'a> Parser<'a> {
         let Some(ty) = ShredType::from_type_name(&word) else {
             return Err(Self::syntax_err(
                 self.loc,
-                format!(
-                    "unknown type \"{word}\" (bool, int2, int4, int8, float4, float8, text or astext)"
-                ),
+                format!("unknown type \"{word}\" (bool, int2, int4, int8, float4, float8, text or astext)"),
             ));
         };
         a.ty = ty;
@@ -383,18 +346,12 @@ impl<'a> Parser<'a> {
             let max_text = u64::from(self.limits.max_text_len);
             for b in num_word.bytes() {
                 if !b.is_ascii_digit() || v > max_text {
-                    return Err(Self::syntax_err(
-                        loc,
-                        "the length of a text is a number of bytes",
-                    ));
+                    return Err(Self::syntax_err(loc, "the length of a text is a number of bytes"));
                 }
                 v = v * 10 + u64::from(b - b'0');
             }
             if v < 1 || v > max_text {
-                return Err(Self::invalid_err(
-                    loc,
-                    format!("the length of a text is between 1 and {max_text} bytes"),
-                ));
+                return Err(Self::invalid_err(loc, format!("the length of a text is between 1 and {max_text} bytes")));
             }
             a.maxlen = v as u32;
             a.explicit_len = true;
@@ -425,11 +382,7 @@ impl<'a> Parser<'a> {
                 }
                 self.lex()?;
             } else {
-                let keep = if self.one_level {
-                    one_level_steps(&st)
-                } else {
-                    st.len()
-                };
+                let keep = if self.one_level { one_level_steps(&st) } else { st.len() };
                 let mut a = AddState {
                     ty: ShredType::Bool,
                     maxlen: 0,
@@ -445,14 +398,7 @@ impl<'a> Parser<'a> {
                     a.explicit_len = false;
                 }
                 if keep > 0 {
-                    add_path(
-                        &mut self.root,
-                        &mut self.cols,
-                        &mut self.groups,
-                        &st[..keep],
-                        &mut a,
-                        self.limits,
-                    )?;
+                    add_path(&mut self.root, &mut self.cols, &mut self.groups, &st[..keep], &mut a, self.limits)?;
                 }
             }
             if self.tok != Tok::Comma {
@@ -478,11 +424,7 @@ fn one_level_steps(st: &[PathStep]) -> usize {
         if !matches!(s.kind, StepKind::Key(_)) {
             groups += 1;
             if groups == 2 {
-                return if i > 0 && matches!(st[i - 1].kind, StepKind::Key(_)) {
-                    i
-                } else {
-                    0
-                };
+                return if i > 0 && matches!(st[i - 1].kind, StepKind::Key(_)) { i } else { 0 };
             }
         }
     }
@@ -503,20 +445,12 @@ fn child_at(
             return Ok(());
         }
         if existing.kind == NodeKind::Leaf && kind == NodeKind::Leaf {
-            return Err(Parser::invalid_err(
-                at.loc,
-                format!("path \"{}\" is declared twice", a.flat),
-            ));
+            return Err(Parser::invalid_err(at.loc, format!("path \"{}\" is declared twice", a.flat)));
         }
         if existing.kind != kind {
             return Err(Parser::invalid_err(
                 at.loc,
-                format!(
-                    "path \"{}\" is used as {} and as {}",
-                    a.flat,
-                    existing.kind.noun(),
-                    kind.noun()
-                ),
+                format!("path \"{}\" is used as {} and as {}", a.flat, existing.kind.noun(), kind.noun()),
             ));
         }
         return Ok(());
@@ -548,10 +482,7 @@ fn child_at(
             if groups.len() >= limits.max_groups {
                 return Err(Parser::limit_err(
                     at.loc,
-                    format!(
-                        "more than {} arrays and wildcards",
-                        limits.max_groups.saturating_sub(1)
-                    ),
+                    format!("more than {} arrays and wildcards", limits.max_groups.saturating_sub(1)),
                     "Declare fewer nested arrays or wildcards.",
                 ));
             }
@@ -560,11 +491,7 @@ fn child_at(
             let gidx = groups.len();
             groups.push(GroupDef {
                 name: gname,
-                kind: if kind == NodeKind::List {
-                    GroupKind::List
-                } else {
-                    GroupKind::Map
-                },
+                kind: if kind == NodeKind::List { GroupKind::List } else { GroupKind::Map },
                 parent: Some(a.group),
                 cols: Vec::new(),
                 children: Vec::new(),
@@ -593,10 +520,7 @@ fn add_path(
         match &s.kind {
             StepKind::Key(key) => {
                 if cur.kind != NodeKind::Obj {
-                    return Err(Parser::invalid_err(
-                        s.loc,
-                        format!("a key cannot follow \"{}\"", a.flat),
-                    ));
+                    return Err(Parser::invalid_err(s.loc, format!("a key cannot follow \"{}\"", a.flat)));
                 }
                 push_flat_key(&mut a.flat, key);
                 let idx = match cur.find_member_index(key.as_bytes()) {
@@ -606,13 +530,7 @@ fn add_path(
                         let mut slot = None;
                         child_at(&mut slot, cols, groups, want, a, s, limits)?;
                         let created = slot.unwrap_or(placeholder);
-                        cur.members.insert(
-                            insert_pos,
-                            Member {
-                                key: key.clone(),
-                                node: created,
-                            },
-                        );
+                        cur.members.insert(insert_pos, Member { key: key.clone(), node: created });
                         cur = &mut cur.members[insert_pos].node;
                         if cur.kind == NodeKind::Obj {
                             a.group = cur.group;
@@ -625,29 +543,17 @@ fn add_path(
                 if existing.kind == NodeKind::Leaf && want == NodeKind::Leaf && a.collapsed {
                     // Collapsed one-level duplicate is allowed.
                 } else if existing.kind == NodeKind::Leaf && want == NodeKind::Leaf {
-                    return Err(Parser::invalid_err(
-                        s.loc,
-                        format!("path \"{}\" is declared twice", a.flat),
-                    ));
+                    return Err(Parser::invalid_err(s.loc, format!("path \"{}\" is declared twice", a.flat)));
                 } else if existing.kind != want {
                     return Err(Parser::invalid_err(
                         s.loc,
-                        format!(
-                            "path \"{}\" is used as {} and as {}",
-                            a.flat,
-                            existing.kind.noun(),
-                            want.noun()
-                        ),
+                        format!("path \"{}\" is used as {} and as {}", a.flat, existing.kind.noun(), want.noun()),
                     ));
                 }
                 cur = existing;
             }
             StepKind::List | StepKind::Wild => {
-                a.flat.push_str(if matches!(s.kind, StepKind::List) {
-                    "[]"
-                } else {
-                    ".*"
-                });
+                a.flat.push_str(if matches!(s.kind, StepKind::List) { "[]" } else { ".*" });
                 a.group = cur.group;
                 let mut slot = cur.elem.take().map(|b| *b);
                 child_at(&mut slot, cols, groups, want, a, s, limits)?;
@@ -665,17 +571,10 @@ fn add_path(
     Ok(())
 }
 
-pub fn parse_spec_with_limits(
-    text: &str,
-    one_level: bool,
-    limits: SpecLimits,
-) -> Result<ShredSpec, SiftError> {
+pub fn parse_spec_with_limits(text: &str, one_level: bool, limits: SpecLimits) -> Result<ShredSpec, SiftError> {
     if text.len() > limits.max_spec_bytes {
         return Err(SiftError::limit(
-            format!(
-                "sift shred paths: the spec has more than {} bytes",
-                limits.max_spec_bytes
-            ),
+            format!("sift shred paths: the spec has more than {} bytes", limits.max_spec_bytes),
             "Declare fewer paths, or a wildcard path for the keys of an object.",
         ));
     }
@@ -684,10 +583,7 @@ pub fn parse_spec_with_limits(
     p.lex()?;
     p.parse_items(&[])?;
     if p.tok != Tok::End {
-        return Err(Parser::syntax_err(
-            p.loc,
-            "expected \",\" or the end of the paths",
-        ));
+        return Err(Parser::syntax_err(p.loc, "expected \",\" or the end of the paths"));
     }
 
     // Wire up each group's direct columns and child groups.
@@ -715,11 +611,5 @@ pub fn parse_spec_with_limits(
     }
     let fingerprint = sift_term_hash64(canonical.as_bytes());
 
-    Ok(ShredSpec {
-        cols: p.cols,
-        groups: p.groups,
-        canonical,
-        fingerprint,
-        root: p.root,
-    })
+    Ok(ShredSpec { cols: p.cols, groups: p.groups, canonical, fingerprint, root: p.root })
 }

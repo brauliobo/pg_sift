@@ -1,8 +1,8 @@
 use super::orphan_queue::*;
 use super::transaction_hooks::*;
 use crate::col::pg_prim::{
-    sift_cpg_arg_oid, sift_cpg_index_close, sift_cpg_rel_indrelid, sift_cpg_result_row,
-    sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_arg_oid, sift_cpg_index_close, sift_cpg_rel_indrelid, sift_cpg_result_row, sift_cpg_table_close,
+    sift_cpg_table_open,
 };
 use crate::col::track::swap::{sift_rs_col_track_function, sift_rs_col_track_legacy_trigger_index};
 use crate::common::host_out;
@@ -62,23 +62,15 @@ pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
     unsafe {
         pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
         let wcx = pg::worker_cleanup().cast::<HostMemCtx>();
-        let c = pg::run(|eb| {
-            pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, true, wcx.cast(), eb)
-        })?;
+        let c = pg::run(|eb| pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, true, wcx.cast(), eb))?;
         let res = pg::run(|eb| pg::raw::commit_transaction_command(eb));
         core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(wcx));
         res?;
         Ok((c.1.cast(), c.0 as c_int))
     }
 }
-pub(crate) fn sift_r3_drop_worker_drop_one(
-    trig_oid: u32,
-    relid: u32,
-    funcoid: u32,
-) -> Result<bool, SiftError> {
-    let c = unsafe {
-        pg::drop_worker_drop_one_inner(u64::from(trig_oid), u64::from(relid), u64::from(funcoid))
-    }?;
+pub(crate) fn sift_r3_drop_worker_drop_one(trig_oid: u32, relid: u32, funcoid: u32) -> Result<bool, SiftError> {
+    let c = unsafe { pg::drop_worker_drop_one_inner(u64::from(trig_oid), u64::from(relid), u64::from(funcoid)) }?;
     Ok(c != 0)
 }
 pub(crate) unsafe fn sift_r3_drop_worker_check_done(
@@ -125,25 +117,13 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl() -> Result<c_int, SiftError> {
             )?;
             return Ok(0);
         }
-        let funcoid = host_out(INVALID_OID, |o, eb| {
-            sift_rs_col_track_function(false, o, eb)
-        })?;
-        let lc = pg::run(|eb| {
-            pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, false, ptr::null_mut(), eb)
-        })?;
+        let funcoid = host_out(INVALID_OID, |o, eb| sift_rs_col_track_function(false, o, eb))?;
+        let lc = pg::run(|eb| pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, false, ptr::null_mut(), eb))?;
         let arr = lc.1.cast::<TrackTriggerC>();
         let mut n = 0;
         for &t in sift_pg_base::guard::opt_slice(arr, lc.0 as usize) {
-            pg::run(|eb| {
-                pg::raw::lock_relation_oid(
-                    u64::from(t.relid),
-                    i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK),
-                    eb,
-                )
-            })?;
-            let idx = host_out(INVALID_OID, |o, eb| {
-                sift_rs_col_track_legacy_trigger_index(t.oid, o, eb)
-            })?;
+            pg::run(|eb| pg::raw::lock_relation_oid(u64::from(t.relid), i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK), eb))?;
+            let idx = host_out(INVALID_OID, |o, eb| sift_rs_col_track_legacy_trigger_index(t.oid, o, eb))?;
             if oid_is_valid(idx) {
                 pg::run(|eb| pg::raw::undepend(u64::from(t.oid), u64::from(idx), eb))?;
                 n += 1;
@@ -159,9 +139,7 @@ pub unsafe extern "C" fn sift_col_dead_begin(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_global::result(|| {
-            crate::track::dv::sift_rs_col_dead_begin(index, log, old_rel, &mut out)
-        });
+        pg_global::result(|| crate::track::dv::sift_rs_col_dead_begin(index, log, old_rel, &mut out));
     }
     out.cast()
 }
@@ -185,15 +163,8 @@ pub unsafe extern "C" fn sift_col_track_check(heap: *mut HostRel, index: *mut Ho
         pg_global::result(|| crate::track::track::sift_rs_col_track_check(heap, index));
     }
 }
-pub unsafe extern "C" fn sift_col_track_rebaseline(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |r| {
-            crate::track::track::sift_rs_col_track_rebaseline(index, heap, r)
-        })
-    }
+pub unsafe extern "C" fn sift_col_track_rebaseline(index: *mut HostRel, heap: *mut HostRel) -> bool {
+    unsafe { pg_global::result_out(false, |r| crate::track::track::sift_rs_col_track_rebaseline(index, heap, r)) }
 }
 pub unsafe extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
     unsafe {
@@ -202,9 +173,7 @@ pub unsafe extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
 }
 pub unsafe fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) {
     unsafe {
-        pg_global::result(|| {
-            crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent)
-        });
+        pg_global::result(|| crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent));
     }
 }
 pub unsafe extern "C" fn sift_col_track_orphan_fired() {
@@ -233,8 +202,7 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInf
     unsafe {
         pg_global::result_out(0usize, |out| {
             let relid = sift_cpg_arg_oid(fcinfo, 0);
-            let oc =
-                pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), eb))?;
+            let oc = pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), eb))?;
             let index = core::ptr::with_exposed_provenance_mut::<u8>(oc as usize);
             #[cfg(feature = "testing")]
             if let Err(e) = pg::run(|eb| pg::raw::open_gate(eb)) {
@@ -252,22 +220,15 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInf
                 }
             };
             let mut vals = [false; 4];
-            let res =
-                crate::track::track::sift_rs_col_f1_tracking(index.cast(), heap, vals.as_mut_ptr());
+            let res = crate::track::track::sift_rs_col_f1_tracking(index.cast(), heap, vals.as_mut_ptr());
             sift_cpg_table_close(heap, 0);
             sift_cpg_index_close(index.cast(), 0);
             res?;
             let [v0, v1, v2, v3] = vals;
-            let d = [
-                usize::from(v0),
-                usize::from(v1),
-                usize::from(v2),
-                usize::from(v3),
-            ];
+            let d = [usize::from(v0), usize::from(v1), usize::from(v2), usize::from(v3)];
             let nl = [false; 4];
-            *out = crate::common::host_out(0usize, |o, eb| {
-                sift_cpg_result_row(fcinfo, d.as_ptr(), nl.as_ptr(), o, eb)
-            })?;
+            *out =
+                crate::common::host_out(0usize, |o, eb| sift_cpg_result_row(fcinfo, d.as_ptr(), nl.as_ptr(), o, eb))?;
             Ok(())
         })
     }

@@ -83,8 +83,7 @@ impl FacetBufferState {
                     bm25a_facet_stat_inc(STAT_WBUF_DOCS, 1);
                     let tbytes = unsafe { opt_slice(term, tlen.max(0) as usize) };
                     let mut rec = [0u8; 8 + SIFT_MAX_TERM_BYTES];
-                    let (key, enc_opt) =
-                        facet_buf_encode_rec(blk, off, tbytes, wc.cutoff, &mut rec);
+                    let (key, enc_opt) = facet_buf_encode_rec(blk, off, tbytes, wc.cutoff, &mut rec);
                     if let Some(enc) = enc_opt {
                         bm25a_facet_stat_inc(STAT_WBUF_ORDERED, 1);
                         let (mut _ol, mut _ok) = (0, false);
@@ -112,17 +111,8 @@ impl FacetBufferState {
                 }
                 bm25a_phase_visit(VISIT_READ_BUFFER);
                 bm25a_facet_stat_inc(STAT_WBUF_OPENS, 1);
-                let mut wctx = WbufCtx {
-                    tsort_handle: self.tsort_handle.cast(),
-                    cutoff,
-                    visit: &mut visit,
-                    err: None,
-                };
-                sift_pg_base::host_result!(facet_wbuf_scan_rs(
-                    fst.cast(),
-                    wbuf_doc_cb,
-                    (&raw mut wctx).cast()
-                ))?;
+                let mut wctx = WbufCtx { tsort_handle: self.tsort_handle.cast(), cutoff, visit: &mut visit, err: None };
+                sift_pg_base::host_result!(facet_wbuf_scan_rs(fst.cast(), wbuf_doc_cb, (&raw mut wctx).cast()))?;
                 if let Some(e) = wctx.err.take() {
                     return Err(e);
                 }
@@ -229,13 +219,11 @@ impl FacetReduceState {
             Some(b) => (b.as_ptr(), b.len() as i32),
             None => (ptr::null(), -1),
         };
-        let (ol, oc, ok) =
-            sift_pg_base::guard::host_out((0, 0i64, false), |(ol, oc, ok), eb| unsafe {
-                bm25a_facet_reduce_op_try(
-                    op, rsinfo, partial, kb, lim, tp, tl, count, slot, out_buf, out_cap, ol, oc,
-                    ok, eb,
-                )
-            })?;
+        let (ol, oc, ok) = sift_pg_base::guard::host_out((0, 0i64, false), |(ol, oc, ok), eb| unsafe {
+            bm25a_facet_reduce_op_try(
+                op, rsinfo, partial, kb, lim, tp, tl, count, slot, out_buf, out_cap, ol, oc, ok, eb,
+            )
+        })?;
         Ok((ol, oc, ok))
     }
     pub(crate) fn begin(
@@ -251,14 +239,7 @@ impl FacetReduceState {
             let qtr = wm / 4;
             let lim_kb = bm25a_limit(LIMIT_FACET_SORT_KB, qtr.max(0) as u64) as i32;
             let kb = facet_sort_kb_rs(qtr.min(lim_kb));
-            let mut r = Self {
-                rsinfo,
-                lim,
-                kb,
-                partial,
-                sort_handle: ptr::null_mut(),
-                pending_spool: ptr::null_mut(),
-            };
+            let mut r = Self { rsinfo, lim, kb, partial, sort_handle: ptr::null_mut(), pending_spool: ptr::null_mut() };
             r.begin_sort(partial, source_kb)?;
             Ok(r)
         })
@@ -267,32 +248,10 @@ impl FacetReduceState {
         bm25a_phase_visit(VISIT_BEGIN_SORT);
         let wm = bm25a_work_mem_kb();
         if other_kb + self.kb > wm {
-            Self::red_op(
-                self.rsinfo,
-                6,
-                false,
-                0,
-                0,
-                None,
-                0,
-                &mut self.pending_spool,
-                ptr::null_mut(),
-                0,
-            )?;
+            Self::red_op(self.rsinfo, 6, false, 0, 0, None, 0, &mut self.pending_spool, ptr::null_mut(), 0)?;
             return Ok(());
         }
-        Self::red_op(
-            self.rsinfo,
-            0,
-            partial,
-            self.kb,
-            self.lim,
-            None,
-            0,
-            &mut self.sort_handle,
-            ptr::null_mut(),
-            0,
-        )?;
+        Self::red_op(self.rsinfo, 0, partial, self.kb, self.lim, None, 0, &mut self.sort_handle, ptr::null_mut(), 0)?;
         if !self.pending_spool.is_null() {
             self.load_pending()?;
         }
@@ -303,120 +262,37 @@ impl FacetReduceState {
         bm25a_phase_visit(VISIT_LOAD_PENDING);
         let mut sp = self.pending_spool;
         self.pending_spool = ptr::null_mut();
-        let (_, sp_len, _) = Self::red_op(
-            self.rsinfo,
-            8,
-            false,
-            0,
-            0,
-            None,
-            0,
-            &mut sp,
-            ptr::null_mut(),
-            0,
-        )?;
+        let (_, sp_len, _) = Self::red_op(self.rsinfo, 8, false, 0, 0, None, 0, &mut sp, ptr::null_mut(), 0)?;
         let mut buf = [0u8; SIFT_MAX_TERM_BYTES];
         let mut left = sp_len.max(0) as u64;
         while left > 0 {
             check_interrupts()?;
-            let (tlen, cnt, _) = Self::red_op(
-                self.rsinfo,
-                9,
-                false,
-                0,
-                0,
-                None,
-                0,
-                &mut sp,
-                buf.as_mut_ptr(),
-                buf.len() as i32,
-            )?;
+            let (tlen, cnt, _) =
+                Self::red_op(self.rsinfo, 9, false, 0, 0, None, 0, &mut sp, buf.as_mut_ptr(), buf.len() as i32)?;
             let tl = tlen.max(0) as usize;
             self.put_into_sort(Some(&buf[..tl]), cnt)?;
             left = left.saturating_sub((8 + 4 + tl) as u64);
         }
-        Self::red_op(
-            self.rsinfo,
-            10,
-            false,
-            0,
-            0,
-            None,
-            0,
-            &mut sp,
-            ptr::null_mut(),
-            0,
-        )?;
+        Self::red_op(self.rsinfo, 10, false, 0, 0, None, 0, &mut sp, ptr::null_mut(), 0)?;
         Ok(())
     }
     fn put_into_sort(&mut self, term: Option<&[u8]>, count: i64) -> Result<(), SiftError> {
         if !self.pending_spool.is_null() {
-            Self::red_op(
-                self.rsinfo,
-                7,
-                false,
-                0,
-                0,
-                term,
-                count,
-                &mut self.pending_spool,
-                ptr::null_mut(),
-                0,
-            )?;
+            Self::red_op(self.rsinfo, 7, false, 0, 0, term, count, &mut self.pending_spool, ptr::null_mut(), 0)?;
         } else {
-            Self::red_op(
-                self.rsinfo,
-                1,
-                false,
-                0,
-                0,
-                term,
-                count,
-                &mut self.sort_handle,
-                ptr::null_mut(),
-                0,
-            )?;
+            Self::red_op(self.rsinfo, 1, false, 0, 0, term, count, &mut self.sort_handle, ptr::null_mut(), 0)?;
         }
         Ok(())
     }
     pub(crate) fn put(&mut self, term: &[u8], count: i64) -> Result<(), SiftError> {
-        bm25a_facet_stat_inc(
-            if self.partial {
-                STAT_PARTIALS
-            } else {
-                STAT_EMITTED
-            },
-            1,
-        );
+        bm25a_facet_stat_inc(if self.partial { STAT_PARTIALS } else { STAT_EMITTED }, 1);
         self.put_into_sort(Some(term), count)
     }
     fn fold(&mut self) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_FOLD);
-        Self::red_op(
-            self.rsinfo,
-            2,
-            true,
-            0,
-            0,
-            None,
-            0,
-            &mut self.sort_handle,
-            ptr::null_mut(),
-            0,
-        )?;
+        Self::red_op(self.rsinfo, 2, true, 0, 0, None, 0, &mut self.sort_handle, ptr::null_mut(), 0)?;
         let mut next_spool = ptr::null_mut();
-        Self::red_op(
-            self.rsinfo,
-            6,
-            true,
-            4096,
-            0,
-            None,
-            0,
-            &mut next_spool,
-            ptr::null_mut(),
-            0,
-        )?;
+        Self::red_op(self.rsinfo, 6, true, 4096, 0, None, 0, &mut next_spool, ptr::null_mut(), 0)?;
         let mut cur_term: Vec<u8> = Vec::new();
         let mut sum = 0i64;
         let mut buf = [0u8; SIFT_MAX_TERM_BYTES];
@@ -465,31 +341,9 @@ impl FacetReduceState {
             sum += cnt;
         }
         if sum > 0 {
-            Self::red_op(
-                self.rsinfo,
-                7,
-                false,
-                0,
-                0,
-                Some(&cur_term),
-                sum,
-                &mut next_spool,
-                ptr::null_mut(),
-                0,
-            )?;
+            Self::red_op(self.rsinfo, 7, false, 0, 0, Some(&cur_term), sum, &mut next_spool, ptr::null_mut(), 0)?;
         }
-        Self::red_op(
-            self.rsinfo,
-            4,
-            false,
-            0,
-            0,
-            None,
-            0,
-            &mut self.sort_handle,
-            ptr::null_mut(),
-            0,
-        )?;
+        Self::red_op(self.rsinfo, 4, false, 0, 0, None, 0, &mut self.sort_handle, ptr::null_mut(), 0)?;
         self.sort_handle = ptr::null_mut();
         self.pending_spool = next_spool;
         self.begin_sort(false, 0)
@@ -506,30 +360,8 @@ impl FacetReduceState {
             bm25a_facet_stat_inc(STAT_NULLS, 1);
             self.put_into_sort(None, missing)?;
         }
-        Self::red_op(
-            self.rsinfo,
-            2,
-            false,
-            0,
-            0,
-            None,
-            0,
-            &mut self.sort_handle,
-            ptr::null_mut(),
-            0,
-        )?;
-        Self::red_op(
-            self.rsinfo,
-            5,
-            false,
-            0,
-            self.lim,
-            None,
-            0,
-            &mut self.sort_handle,
-            ptr::null_mut(),
-            0,
-        )?;
+        Self::red_op(self.rsinfo, 2, false, 0, 0, None, 0, &mut self.sort_handle, ptr::null_mut(), 0)?;
+        Self::red_op(self.rsinfo, 5, false, 0, self.lim, None, 0, &mut self.sort_handle, ptr::null_mut(), 0)?;
         self.sort_handle = ptr::null_mut();
         Ok(())
     }

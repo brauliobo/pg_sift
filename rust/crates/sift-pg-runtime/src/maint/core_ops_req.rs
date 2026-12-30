@@ -4,23 +4,19 @@ use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::vacuum::cut_free_end;
 use super::{
     RELPERSISTENCE_TEMP, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_MODE_LAUNCHER, SIFT_WK_BM25_READ_PROMOTE,
-    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, fetch_shmem_ptrs, maint_opts, maintenance_reads,
-    my_db_id, now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dir_free,
-    sift_maint_context,
+    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, fetch_shmem_ptrs, maint_opts, maintenance_reads, my_db_id, now_ts,
+    pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dir_free, sift_maint_context,
 };
 use crate::crt::progress_ops::sift_progress_step;
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_stays};
 use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::maint::core::{
-    CDirectoryHead, CMaintOpsHead, CMaintSwitch, CMetaPageHead, SIFT_META_FAILURES_MASK,
-    SIFT_STEP_DONE,
+    CDirectoryHead, CMaintOpsHead, CMaintSwitch, CMetaPageHead, SIFT_META_FAILURES_MASK, SIFT_STEP_DONE,
 };
 use crate::maint::pg;
 use crate::shm::maint::kick::sift_maint_dispatch;
 use crate::shm::maint::sched::sift_maint_enqueue;
-use crate::shm::maint::types::{
-    CMaintReq, SIFT_ENQ_UNAVAILABLE, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_BM25_MERGE,
-};
+use crate::shm::maint::types::{CMaintReq, SIFT_ENQ_UNAVAILABLE, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_BM25_MERGE};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -30,9 +26,7 @@ use sift_host::SiftError;
 use sift_pg_agg_plan::plan::bridge::support::err_limit;
 use sift_pg_agg_plan_cold::plan::maint::entry::sift_mops_of;
 use sift_pg_agg_plan_cold::plan::maint::orch::sift_rs_maint_add_written;
-use sift_pg_agg_plan_cold::plan::maint::orch_ext::{
-    sift_maint_async_enabled, sift_rs_maint_count_sealed,
-};
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::{sift_maint_async_enabled, sift_rs_maint_count_sealed};
 use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_rs_maint_eval_request_worker, sift_rs_maint_f1_backoff_ms, sift_rs_maint_f1_in_backoff,
     sift_rs_maint_stay_next_nap, sift_rs_maint_switch_segments,
@@ -256,10 +250,7 @@ pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel)
     });
     has
 }
-pub unsafe extern "C" fn sift_mops_cut_free_end(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
-) {
+pub unsafe extern "C" fn sift_mops_cut_free_end(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel) {
     cut_free_end(ops, index, false);
 }
 /* ---- Index open & worker stay helpers ---- */
@@ -270,14 +261,8 @@ fn open_index_table_first(
     missing_ok: bool,
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
     loop {
-        let (rel, retry) = unsafe {
-            pg::rel_missing(
-                i64::from(table_lock),
-                i64::from(index_lock),
-                indexoid,
-                missing_ok,
-            )?
-        };
+        let (rel, retry) =
+            unsafe { pg::rel_missing(i64::from(table_lock), i64::from(index_lock), indexoid, missing_ok)? };
         if !retry {
             return Ok(rel);
         }
@@ -291,11 +276,7 @@ pub unsafe extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut
     });
     out
 }
-pub unsafe extern "C" fn sift_try_open_index_under(
-    indexoid: u32,
-    table_lock: c_int,
-    index_lock: c_int,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_try_open_index_under(indexoid: u32, table_lock: c_int, index_lock: c_int) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_call(|| {
         out = open_index_table_first(indexoid, table_lock, index_lock, true)?;
@@ -317,11 +298,7 @@ fn mops_open_impl(
     unsafe { pg::refuse_partitioned_index(idx, maint)? };
     Ok(idx.cast())
 }
-pub unsafe extern "C" fn sift_mops_open(
-    ops: *const sift_abi::HostMaintOps,
-    indexoid: u32,
-    lock: c_int,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_mops_open(ops: *const sift_abi::HostMaintOps, indexoid: u32, lock: c_int) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_call(|| {
         out = mops_open_impl(ops, indexoid, lock, false)?;
@@ -329,10 +306,7 @@ pub unsafe extern "C" fn sift_mops_open(
     });
     out
 }
-pub unsafe extern "C" fn sift_mops_open_maintain(
-    ops: *const sift_abi::HostMaintOps,
-    indexoid: u32,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_mops_open_maintain(ops: *const sift_abi::HostMaintOps, indexoid: u32) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_call(|| {
         out = mops_open_impl(ops, indexoid, ROW_EXCLUSIVE_LOCK as i32, true)?;
@@ -341,11 +315,7 @@ pub unsafe extern "C" fn sift_mops_open_maintain(
     out
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_register_worker_oid(
-    indexoid: u32,
-    kind: u32,
-    subject: *const c_char,
-) -> bool {
+pub unsafe extern "C" fn sift_maint_register_worker_oid(indexoid: u32, kind: u32, subject: *const c_char) -> bool {
     let mut ok = false;
     pg_call(|| {
         ok = unsafe { pg::worker_register(subject, ptr::null_mut(), kind as i32, indexoid)? };
@@ -353,10 +323,7 @@ pub unsafe extern "C" fn sift_maint_register_worker_oid(
     });
     ok
 }
-pub unsafe extern "C" fn sift_maint_register_worker(
-    index: *mut sift_abi::HostRel,
-    kind: u32,
-) -> bool {
+pub unsafe extern "C" fn sift_maint_register_worker(index: *mut sift_abi::HostRel, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
         ok = unsafe { pg::worker_register(ptr::null(), index, kind as i32, rel_id(index.cast()))? };
@@ -372,10 +339,7 @@ pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool
     });
     ok
 }
-pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
-    index: *mut sift_abi::HostRel,
-    not_before: i64,
-) {
+pub unsafe extern "C" fn sift_maint_schedule_f1_retry(index: *mut sift_abi::HostRel, not_before: i64) {
     unsafe {
         let pers = maintenance_reads::relation_persistence(index) as u8;
         if pers == RELPERSISTENCE_TEMP
@@ -410,17 +374,11 @@ pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
         }
     }
 }
-pub(super) fn request_worker_impl(
-    index: *mut sift_abi::HostRel,
-    kind: u32,
-) -> Result<bool, SiftError> {
+pub(super) fn request_worker_impl(index: *mut sift_abi::HostRel, kind: u32) -> Result<bool, SiftError> {
     unsafe {
         let now = now_ts();
         let stays = sift_worker_stays(kind as i32);
-        let p0 = matches!(
-            kind,
-            SIFT_WK_COL_READ_PROMOTE | SIFT_WK_BM25_READ_PROMOTE | SIFT_WK_TBL_SETTLE
-        );
+        let p0 = matches!(kind, SIFT_WK_COL_READ_PROMOTE | SIFT_WK_BM25_READ_PROMOTE | SIFT_WK_TBL_SETTLE);
         if !(*maint_opts(index.cast())).enabled {
             return Ok(false);
         }
@@ -459,10 +417,7 @@ pub(super) fn request_worker_impl(
         pg::worker_register(ptr::null(), index, kind as i32, rel_id(index.cast()))
     }
 }
-pub unsafe extern "C" fn sift_maint_request_worker(
-    index: *mut sift_abi::HostRel,
-    kind: u32,
-) -> bool {
+pub unsafe extern "C" fn sift_maint_request_worker(index: *mut sift_abi::HostRel, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
         ok = request_worker_impl(index, kind)?;
@@ -505,15 +460,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
                 worked = true;
                 yielded = step_yields()?;
             }
-            if !sift_rs_maint_stay_next_nap(
-                &mut look,
-                &mut idle,
-                worked,
-                r,
-                left,
-                yielded,
-                &mut nap_ms,
-            ) {
+            if !sift_rs_maint_stay_next_nap(&mut look, &mut idle, worked, r, left, yielded, &mut nap_ms) {
                 break;
             }
             unsafe {

@@ -6,18 +6,12 @@ use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 
-fn handle_col_view_datum(
-    a: &mut crate::plan::host::operations::ApStarExec,
-) -> Result<bool, SiftError> {
+fn handle_col_view_datum(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {
     let cv = unsafe { &*a.input.cast::<ColView>() };
     let r = a.flags as usize;
     let ty = a.count as u32;
     let isn = !cv.isnull.is_null() && unsafe { *cv.isnull.add(r) };
-    let tg = if !cv.tag.is_null() {
-        unsafe { *cv.tag.add(r) }
-    } else {
-        0
-    };
+    let tg = if !cv.tag.is_null() { unsafe { *cv.tag.add(r) } } else { 0 };
     if isn {
         *a = crate::plan::host::operations::ApStarExec::default().with_u(&[u64::from(tg == 0), 1]);
     } else if tg != 0 {
@@ -27,11 +21,8 @@ fn handle_col_view_datum(
             25 | 1043 => {
                 (unsafe {
                     pg_try_call(|| {
-                        (cstring_to_text_with_len(
-                            (*cv.s.add(r)).cast(),
-                            (u64::from(*cv.slen.add(r))) as i32,
-                        ))
-                        .cast::<sift_abi::PgNode>()
+                        (cstring_to_text_with_len((*cv.s.add(r)).cast(), (u64::from(*cv.slen.add(r))) as i32))
+                            .cast::<sift_abi::PgNode>()
                     })
                 }?) as usize as u64
             }
@@ -40,10 +31,7 @@ fn handle_col_view_datum(
                 unsafe {
                     pg_try_call(|| {
                         (sift_agg_scaled_numeric(
-                            sift_abi::ffi::CSiftI128 {
-                                lo: iv as u64,
-                                hi: if iv < 0 { -1 } else { 0 },
-                            },
+                            sift_abi::ffi::CSiftI128 { lo: iv as u64, hi: if iv < 0 { -1 } else { 0 } },
                             a.index as i32,
                         )) as u64
                     })
@@ -53,17 +41,13 @@ fn handle_col_view_datum(
             701 => unsafe { *cv.f.add(r) }.to_bits(),
             2950 => {
                 let b = pg::alloc(16)?;
-                unsafe {
-                    sift_pg_base::guard::copy_opt((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), 16)
-                };
+                unsafe { sift_pg_base::guard::copy_opt((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), 16) };
                 (b) as usize as u64
             }
             1009 | 1007 | 1016 => {
                 let ln = unsafe { *cv.slen.add(r) } as usize;
                 let b = pg::alloc(ln as u64)?;
-                unsafe {
-                    sift_pg_base::guard::copy_opt((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), ln)
-                };
+                unsafe { sift_pg_base::guard::copy_opt((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), ln) };
                 (b) as usize as u64
             }
             _ => unsafe { pg_try_call(|| group_int_datum(ty, *cv.i.add(r))) }?,
@@ -97,11 +81,8 @@ fn handle_rank_and_par(
                     &mut d,
                     idx_txt,
                     a.state.cast(),
-                )? && crate::plan::host::invoke::bool_ptr_ptr(
-                    sift_plan_recheck as *mut PgNode,
-                    p3.cast(),
-                    d,
-                )? != 0;
+                )? && crate::plan::host::invoke::bool_ptr_ptr(sift_plan_recheck as *mut PgNode, p3.cast(), d)?
+                    != 0;
                 drop(_mcxt);
                 unsafe {
                     pg_try_call(|| {
@@ -131,9 +112,7 @@ fn handle_rank_and_par(
                     hp.par.cast(),
                     (&raw mut bl).cast(),
                 )?;
-                let sd = unsafe {
-                    pg_try_call(|| (sift_shared_dir(bind.cast())).cast::<sift_abi::PgNode>())
-                }?;
+                let sd = unsafe { pg_try_call(|| (sift_shared_dir(bind.cast())).cast::<sift_abi::PgNode>()) }?;
                 (crate::plan::host::invoke::ptr_ptr_ptr_ptr(
                     sift_state_open_dir as *mut PgNode,
                     p1.cast(),
@@ -150,12 +129,7 @@ fn handle_rank_and_par(
                 )?)
                 .cast()
             } else {
-                (crate::plan::host::invoke::ptr_ptr_ptr(
-                    sift_state_open as *mut PgNode,
-                    p1.cast(),
-                    p2.cast(),
-                )?)
-                .cast()
+                (crate::plan::host::invoke::ptr_ptr_ptr(sift_state_open as *mut PgNode, p1.cast(), p2.cast())?).cast()
             };
             Ok(true)
         }
@@ -178,11 +152,7 @@ fn handle_rank_and_par(
             let hp = hybrid_fields(a.state.cast());
             let it = crate::plan::host::invoke::ptr_ptr(sift_iter_begin as *mut PgNode, p1.cast())?;
             if a.flags != 0 {
-                let (cb, ctx) = if a.flags == 1 {
-                    (s1_cb(9), hp.par)
-                } else {
-                    (s1_cb(10), p0.cast())
-                };
+                let (cb, ctx) = if a.flags == 1 { (s1_cb(9), hp.par) } else { (s1_cb(10), p0.cast()) };
                 crate::plan::host::invoke::void_ptr_ptr_ptr(
                     sift_iter_ranges as *mut sift_abi::PgNode,
                     it,
@@ -213,11 +183,7 @@ fn handle_rank_and_par(
                 )?;
             }
             if (a.limit >> 1) != 0 {
-                crate::plan::host::invoke::void_ptr_i64(
-                    sift_hybrid_set_limit as *mut PgNode,
-                    r,
-                    a.limit >> 1,
-                )?;
+                crate::plan::host::invoke::void_ptr_i64(sift_hybrid_set_limit as *mut PgNode, r, a.limit >> 1)?;
             }
             a.state = r.cast();
             Ok(true)
@@ -263,10 +229,7 @@ fn handle_chunk_scan(
             if !p2.is_null() {
                 let base = a.input;
                 let bt = fd_get(base.cast_const().cast(), FD_SIFTHYBRIDRUN_STATS_BRIDGE_TIDS);
-                let re = fd_get(
-                    base.cast_const().cast(),
-                    FD_SIFTHYBRIDRUN_STATS_ROWS_EMITTED,
-                );
+                let re = fd_get(base.cast_const().cast(), FD_SIFTHYBRIDRUN_STATS_ROWS_EMITTED);
                 crate::plan::host::invoke::void_ptr_u64_u64_i64(
                     sift_rank_feedback as *mut sift_abi::PgNode,
                     p2.cast(),
@@ -284,26 +247,10 @@ fn handle_chunk_scan(
             } else {
                 18
             });
-            hybrid_b_loop(
-                p1.cast(),
-                0,
-                nxt,
-                p0.cast(),
-                a.size != 0,
-                s1_cb(19),
-                p0.cast(),
-            )?;
+            hybrid_b_loop(p1.cast(), 0, nxt, p0.cast(), a.size != 0, s1_cb(19), p0.cast())?;
         }
         _ => {
-            hybrid_b_loop(
-                p1.cast(),
-                1,
-                s1_cb(20),
-                p0.cast(),
-                false,
-                s1_cb(19),
-                p0.cast(),
-            )?;
+            hybrid_b_loop(p1.cast(), 1, s1_cb(20), p0.cast(), false, s1_cb(19), p0.cast())?;
         }
     }
     Ok(true)
@@ -350,15 +297,10 @@ fn handle_store_quals(
                 f,
                 (&raw mut nc).cast(),
             )?;
-            *a = crate::plan::host::operations::ApStarExec::default()
-                .ptrs((f, cols))
-                .with_u(&[nc as u32 as u64]);
+            *a = crate::plan::host::operations::ApStarExec::default().ptrs((f, cols)).with_u(&[nc as u32 as u64]);
         }
         1 => {
-            invoke::void_ptr(
-                field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_FOLD_END),
-                p2.cast(),
-            )?;
+            invoke::void_ptr(field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_FOLD_END), p2.cast())?;
         }
         2 => {
             let base = a.output;
@@ -396,10 +338,7 @@ fn handle_store_quals(
             )?;
         }
         4 => {
-            a.rows = invoke::u64_ptr(
-                field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_SURVEY),
-                p2.cast(),
-            )? as f64
+            a.rows = invoke::u64_ptr(field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_SURVEY), p2.cast())? as f64
         }
         5 => {
             invoke::void_ptr_ptr_ptr(
@@ -410,10 +349,8 @@ fn handle_store_quals(
             )?;
         }
         _ => {
-            a.action = invoke::bool_ptr(
-                field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_TABLE_HAS_PREDS),
-                p2.cast(),
-            )?
+            a.action =
+                invoke::bool_ptr(field_pointer(hy.cast_const().cast(), FD_SIFTHYBRIDOPS_TABLE_HAS_PREDS), p2.cast())?
         }
     }
     Ok(true)
@@ -440,9 +377,7 @@ fn handle_state_flags_low(
                 let coff = fd_get(ah.cast_const().cast(), FD_SIFTAGGPARDSMHDR_COORD_OFF);
                 let sh = fd_get(ah.cast_const().cast(), FD_SIFTAGGPARDSMHDR_SEG_HANDLE);
                 debug_assert_eq!(magic, 0x5336_5041);
-                let seg = unsafe {
-                    pg_try_call(|| (dsm_find_mapping((sh) as u32)).cast::<sift_abi::PgNode>())
-                }?;
+                let seg = unsafe { pg_try_call(|| (dsm_find_mapping((sh) as u32)).cast::<sift_abi::PgNode>()) }?;
                 crate::plan::host::invoke::void_ptr_ptr(
                     sift_par_worker_attach_custom as *mut PgNode,
                     crate::pg::node_ptr(p2u(ah) + coff),
@@ -462,11 +397,7 @@ fn handle_state_flags_low(
                 unsafe {
                     pg_try_call(|| {
                         sift_mem_commit(
-                            (crate::plan::host::client::fd_addr(
-                                owner.cast(),
-                                FD_SIFTAGGPAROWNER_GRANT,
-                            ))
-                            .cast(),
+                            (crate::plan::host::client::fd_addr(owner.cast(), FD_SIFTAGGPAROWNER_GRANT)).cast(),
                             p3.cast(),
                             (mb) as usize,
                         );
@@ -487,36 +418,22 @@ fn handle_state_flags_low(
                 let seg = fd_ptr(a.input.cast_const().cast(), FD_PARALLELCONTEXT_SEG);
                 (unsafe {
                     pg_try_call(|| {
-                        (sift_agg_par_dsm_init(
-                            blk_p.cast(),
-                            seg.cast(),
-                            shape.cast(),
-                            g.as_ptr().cast_mut(),
-                        ))
-                        .cast::<sift_abi::PgNode>()
+                        (sift_agg_par_dsm_init(blk_p.cast(), seg.cast(), shape.cast(), g.as_ptr().cast_mut()))
+                            .cast::<sift_abi::PgNode>()
                     })
                 }?)
                 .cast()
             };
-            *a = crate::plan::host::operations::ApStarExec::default()
-                .ptrs((hdr, ah))
-                .with_u(&[off as u64]);
+            *a = crate::plan::host::operations::ApStarExec::default().ptrs((hdr, ah)).with_u(&[off as u64]);
         }
         9 => {
             let mut t = tid_of_key(a.count);
             if a.size == 0 {
                 let hs = unsafe { *hp.heapslot.cast::<*mut PgNode>() };
                 let ok = unsafe {
-                    pg_try_call(|| {
-                        u64::from(sift_vis_fetch(
-                            hp.vis.cast(),
-                            t.as_mut_ptr().cast(),
-                            hs.cast(),
-                        ))
-                    })
+                    pg_try_call(|| u64::from(sift_vis_fetch(hp.vis.cast(), t.as_mut_ptr().cast(), hs.cast())))
                 }?;
-                *a = crate::plan::host::operations::ApStarExec::default()
-                    .with_u(&[ok, key_of_tid(t)]);
+                *a = crate::plan::host::operations::ApStarExec::default().with_u(&[ok, key_of_tid(t)]);
             } else if a.size == 1 {
                 let mut sc = 0.0f32;
                 let ok = crate::plan::host::invoke::bool_ptr_ptr_ptr(
@@ -542,11 +459,7 @@ fn handle_state_flags_low(
             unsafe {
                 pg_try_call(|| {
                     sift_mem_commit(
-                        (crate::plan::host::client::fd_addr(
-                            owner.cast(),
-                            FD_SIFTAGGPAROWNER_GRANT,
-                        ))
-                        .cast(),
+                        (crate::plan::host::client::fd_addr(owner.cast(), FD_SIFTAGGPAROWNER_GRANT)).cast(),
                         p3.cast(),
                         (raw) as usize,
                     );
@@ -554,19 +467,10 @@ fn handle_state_flags_low(
             }?;
             let nb = unsafe { pg_try_call(|| (sift_vis_nblocks(a.slot.cast())) as u64) }?;
             let nw = fd_get(a.input.cast_const().cast(), FD_PARALLELCONTEXT_NWORKERS);
-            let rp = crate::plan::host::invoke::u32_u32_int(
-                sift_agg_par_radix_parts as *mut PgNode,
-                s,
-                nw,
-            )?;
+            let rp = crate::plan::host::invoke::u32_u32_int(sift_agg_par_radix_parts as *mut PgNode, s, nw)?;
             let hml = unsafe { pg_try_call(|| (get_hash_memory_limit()) as u64) }?;
             *a = crate::plan::host::operations::ApStarExec::default()
-                .with_u(&[
-                    (nb & 0xFFFF_FFFF) | ((nw & 0xFFFF_FFFF) << 32),
-                    (na & 0xFFFF_FFFF) | (rp << 32),
-                    hml,
-                    s,
-                ])
+                .with_u(&[(nb & 0xFFFF_FFFF) | ((nw & 0xFFFF_FFFF) << 32), (na & 0xFFFF_FFFF) | (rp << 32), hml, s])
                 .with_d(&[f64::from_bits(ge)]);
         }
         1 => {
@@ -585,37 +489,23 @@ fn handle_state_flags_low(
                 0,
             )?;
             let pb = 256 + typealign(256, a.index as usize);
-            let lb = if !p3.is_null() {
-                unsafe { pg_try_call(|| (GetMemoryChunkSpace(p3.cast())) as u64) }?
-            } else {
-                0
-            };
+            let lb =
+                if !p3.is_null() { unsafe { pg_try_call(|| (GetMemoryChunkSpace(p3.cast())) as u64) }? } else { 0 };
             let sb = typealign(8, a.size as usize);
             fd_set(shape.cast(), FD_SIFTAGGPARSHAPE_PREFIX_BYTES, pb as u64);
             fd_set(shape.cast(), FD_SIFTAGGPARSHAPE_LEADER_BYTES, lb);
             fd_set(shape.cast(), FD_SIFTAGGPARSHAPE_SHARED_BYTES, sb as u64);
-            a.action = crate::plan::host::invoke::ptr_ptr_u64(
-                sift_agg_par_admit as *mut PgNode,
-                shape.cast(),
-                0,
-            )? as usize as u64;
+            a.action = crate::plan::host::invoke::ptr_ptr_u64(sift_agg_par_admit as *mut PgNode, shape.cast(), 0)?
+                as usize as u64;
         }
         4 => {
             if !p1.is_null() {
-                crate::plan::host::invoke::void_ptr(
-                    sift_agg_par_run_end as *mut PgNode,
-                    p1.cast(),
-                )?;
-                crate::plan::host::invoke::void_ptr(
-                    sift_agg_par_engine_end as *mut PgNode,
-                    eng.cast(),
-                )?;
+                crate::plan::host::invoke::void_ptr(sift_agg_par_run_end as *mut PgNode, p1.cast())?;
+                crate::plan::host::invoke::void_ptr(sift_agg_par_engine_end as *mut PgNode, eng.cast())?;
             }
-            let esc = !p2.is_null()
-                && fd_get(a.context.cast_const().cast(), FD_SIFTAGGPARDSMHDR_ESCALATED) != 0;
+            let esc = !p2.is_null() && fd_get(a.context.cast_const().cast(), FD_SIFTAGGPARDSMHDR_ESCALATED) != 0;
             let is_pw = u64::from(inlines::is_parallel_worker()?);
-            *a = crate::plan::host::operations::ApStarExec::default()
-                .with_u(&[u64::from(esc), is_pw]);
+            *a = crate::plan::host::operations::ApStarExec::default().with_u(&[u64::from(esc), is_pw]);
         }
         5 => {
             let mut len: usize = 0;
@@ -628,19 +518,12 @@ fn handle_state_flags_low(
             a.action = len as u64;
         }
         6 => {
-            a.action = crate::plan::host::invoke::u64_ptr(
-                sift_agg_par_dsm_size as *mut PgNode,
-                shape.cast(),
-            )?;
+            a.action = crate::plan::host::invoke::u64_ptr(sift_agg_par_dsm_size as *mut PgNode, shape.cast())?;
             if a.count != 0 {
                 unsafe {
                     pg_try_call(|| {
                         sift_mem_commit(
-                            (crate::plan::host::client::fd_addr(
-                                owner.cast(),
-                                FD_SIFTAGGPAROWNER_GRANT,
-                            ))
-                            .cast(),
+                            (crate::plan::host::client::fd_addr(owner.cast(), FD_SIFTAGGPAROWNER_GRANT)).cast(),
                             core::ptr::null_mut(),
                             (0) as usize,
                         );
@@ -661,16 +544,8 @@ fn handle_state_flags_low(
         _ => {
             let st = hp.store;
             fd_set(st.cast(), FD_SIFTHYBRIDSTORE_HOST, a.count);
-            fd_set(
-                st.cast(),
-                FD_SIFTHYBRIDSTORE_HOT_CHAINS,
-                u64::from(a.size == 0),
-            );
-            fd_set(
-                st.cast(),
-                FD_SIFTHYBRIDSTORE_EXACT_QUALS,
-                u64::from(a.limit != 0),
-            );
+            fd_set(st.cast(), FD_SIFTHYBRIDSTORE_HOT_CHAINS, u64::from(a.size == 0));
+            fd_set(st.cast(), FD_SIFTHYBRIDSTORE_EXACT_QUALS, u64::from(a.limit != 0));
             fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_ARG, p0);
             fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_SCAN_QUALS, s1_cb(24));
             fd_set_ptr(st.cast(), FD_SIFTHYBRIDSTORE_SCAN_BRIDGE, s1_cb(25));
@@ -711,10 +586,7 @@ fn handle_state_flags_high(
             let settings = snapshot::planner_settings();
             let wm = (settings.work_mem / 2).max(64);
             a.state = (unsafe {
-                pg_try_call(|| {
-                    (tuplestore_begin_heap(false, false, (wm as u64) as i32))
-                        .cast::<sift_abi::PgNode>()
-                })
+                pg_try_call(|| (tuplestore_begin_heap(false, false, (wm as u64) as i32)).cast::<sift_abi::PgNode>())
             }?)
             .cast();
         }
@@ -726,11 +598,7 @@ fn handle_state_flags_high(
             }?;
         }
         4 => {
-            a.action = unsafe {
-                pg_try_call(|| {
-                    u64::from(tuplestore_gettupleslot(p1.cast(), true, false, p2.cast()))
-                })
-            }?
+            a.action = unsafe { pg_try_call(|| u64::from(tuplestore_gettupleslot(p1.cast(), true, false, p2.cast()))) }?
         }
         5 => {
             unsafe {
@@ -741,10 +609,7 @@ fn handle_state_flags_high(
         }
         6 => {
             let sl = field_pointer(a.state, FD_SCANSTATE_SS_SCANTUPLESLOT);
-            let td = fd_ptr(
-                sl.cast_const().cast(),
-                FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR,
-            );
+            let td = fd_ptr(sl.cast_const().cast(), FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
             unsafe {
                 pg_try_call(|| {
                     TupleDescCopyEntry(p1.cast(), (a.size) as i16, td.cast(), (a.size) as i16);
@@ -773,19 +638,11 @@ fn handle_state_flags_high(
         _ => {
             let dc = fd_ptr(a.state.cast_const().cast(), FD_EXPLAINSTATE_DEPARSE_CXT);
             let ctx = unsafe {
-                pg_try_call(|| {
-                    (set_deparse_context_plan(dc.cast(), p1.cast(), p3.cast()))
-                        .cast::<sift_abi::PgNode>()
-                })
+                pg_try_call(|| (set_deparse_context_plan(dc.cast(), p1.cast(), p3.cast())).cast::<sift_abi::PgNode>())
             }?;
-            let ex = unsafe {
-                pg_try_call(|| (make_ands_explicit(p2.cast())).cast::<sift_abi::PgNode>())
-            }?;
+            let ex = unsafe { pg_try_call(|| (make_ands_explicit(p2.cast())).cast::<sift_abi::PgNode>()) }?;
             a.state = (unsafe {
-                pg_try_call(|| {
-                    (deparse_expression(ex.cast(), ctx.cast(), false, false))
-                        .cast::<sift_abi::PgNode>()
-                })
+                pg_try_call(|| (deparse_expression(ex.cast(), ctx.cast(), false, false)).cast::<sift_abi::PgNode>())
             }?)
             .cast();
         }

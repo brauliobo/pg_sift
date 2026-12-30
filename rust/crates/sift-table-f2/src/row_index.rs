@@ -22,11 +22,7 @@ pub struct RowChains<'a, T> {
 
 impl<T> RowChains<'_, T> {
     pub fn matching(&self, tid: u64) -> impl Iterator<Item = (usize, &T)> {
-        let mut index = if self.heads.is_empty() {
-            -1
-        } else {
-            self.heads[bucket(tid, self.heads.len())]
-        };
+        let mut index = if self.heads.is_empty() { -1 } else { self.heads[bucket(tid, self.heads.len())] };
         let key = tid & PD_TID_MASK;
         core::iter::from_fn(move || {
             while index >= 0 {
@@ -51,14 +47,8 @@ pub struct Delete {
 
 impl Delete {
     pub fn new(tid: u64, xmax: u32, cmax: u32, next: Option<u64>) -> Self {
-        let successor = next
-            .filter(|t| tid & PD_TID_UPDATED != 0 && t & PD_TID_SUCC != 0)
-            .map(|t| t & PD_TID_MASK);
-        Self {
-            xmax,
-            cmax,
-            successor,
-        }
+        let successor = next.filter(|t| tid & PD_TID_UPDATED != 0 && t & PD_TID_SUCC != 0).map(|t| t & PD_TID_MASK);
+        Self { xmax, cmax, successor }
     }
 }
 

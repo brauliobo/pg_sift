@@ -62,11 +62,7 @@ pub unsafe fn sift_conn_read_name(
             loop {
                 let b = (*p) as u8;
                 if b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || (b & 0x80) != 0 {
-                    buf.push(if (b & 0x80) != 0 {
-                        b
-                    } else {
-                        b.to_ascii_lowercase()
-                    });
+                    buf.push(if (b & 0x80) != 0 { b } else { b.to_ascii_lowercase() });
                     p = p.add(1);
                 } else {
                     break;
@@ -109,8 +105,7 @@ unsafe fn parse_one(pp: &mut *const c_char, err: *mut *const c_char) -> *mut Sif
         }
         p = sift_conn_skip_ws(p);
         if ((*p) as u8) != b'-' || ((*p.add(1)) as u8) != b'>' {
-            *err =
-                c"expected '->' after the column of this index that holds the parent key".as_ptr();
+            *err = c"expected '->' after the column of this index that holds the parent key".as_ptr();
             return ptr::null_mut();
         }
         p = sift_conn_skip_ws(p.add(2));
@@ -149,9 +144,7 @@ pub unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *
         }
         loop {
             if (ar.n as usize) == SIFT_CONN_MAX_CONNECTIONS {
-                let msg = format!(
-                    "too many connections ({SIFT_CONN_MAX_CONNECTIONS} at most in an index)"
-                );
+                let msg = format!("too many connections ({SIFT_CONN_MAX_CONNECTIONS} at most in an index)");
                 *err = pstrdup_bytes(msg.as_bytes());
                 return ptr::null_mut();
             }

@@ -64,11 +64,8 @@ pub(crate) const SIFT_CDCOL_KIND_MASK: u8 = 0x03 << SIFT_CDCOL_KIND_SHIFT;
 pub(crate) const SIFT_CDCOL_HAS_TAG: u8 = 1 << 3;
 pub(crate) const SIFT_CDCOL_KEY_ABSENT: u8 = 1 << 4;
 pub(crate) const SIFT_CDCOL_GROUP_REPLACE: u8 = 1 << 5;
-pub(crate) const SIFT_CDCOL_FLAGS_KNOWN: u8 = SIFT_CDCOL_IS_NULL
-    | SIFT_CDCOL_KIND_MASK
-    | SIFT_CDCOL_HAS_TAG
-    | SIFT_CDCOL_KEY_ABSENT
-    | SIFT_CDCOL_GROUP_REPLACE;
+pub(crate) const SIFT_CDCOL_FLAGS_KNOWN: u8 =
+    SIFT_CDCOL_IS_NULL | SIFT_CDCOL_KIND_MASK | SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE;
 
 /// `CDDR` (`SIFT_PT_COL_DELTA_DIR`) constants.
 pub(crate) const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452; // "CDDR"
@@ -82,8 +79,7 @@ pub(crate) const SIFT_CDDIR_MAX_ENTRIES: usize = 250;
 pub(crate) const SIFT_CDD_FLAG_TID_ONLY: u16 = 1 << 0;
 pub(crate) const SIFT_CDD_FLAG_HAS_BATCH: u16 = 1 << 1;
 pub(crate) const SIFT_CDD_FLAG_HAS_BLOB: u16 = 1 << 2;
-pub(crate) const SIFT_CDD_FLAGS_KNOWN: u16 =
-    SIFT_CDD_FLAG_TID_ONLY | SIFT_CDD_FLAG_HAS_BATCH | SIFT_CDD_FLAG_HAS_BLOB;
+pub(crate) const SIFT_CDD_FLAGS_KNOWN: u16 = SIFT_CDD_FLAG_TID_ONLY | SIFT_CDD_FLAG_HAS_BATCH | SIFT_CDD_FLAG_HAS_BLOB;
 
 // ---------------------------------------------------------------------------
 // Bloom helpers matching `src/core/f2/ffi.h`
@@ -288,9 +284,7 @@ const _: () = assert!(offset_of!(SiftColDeltaDirHdr, min_xid) == 32);
 const _: () = assert!(size_of::<SiftColDeltaDirEntry>() == SIFT_CDDIR_ENTRY_SIZE);
 const _: () = assert!(offset_of!(SiftColDeltaDirEntry, part_gen) == 8);
 const _: () = assert!(offset_of!(SiftColDeltaDirEntry, attnum_bloom) == 24);
-const _: () = assert!(
-    SIFT_CDDIR_HDR_SIZE + SIFT_CDDIR_MAX_ENTRIES * SIFT_CDDIR_ENTRY_SIZE <= SIFT_PAGE_PAYLOAD
-);
+const _: () = assert!(SIFT_CDDIR_HDR_SIZE + SIFT_CDDIR_MAX_ENTRIES * SIFT_CDDIR_ENTRY_SIZE <= SIFT_PAGE_PAYLOAD);
 
 // ---------------------------------------------------------------------------
 // Decoded column values & records
@@ -347,10 +341,7 @@ impl ColDeltaRecord {
         }
         let rec_bytes = (SIFT_COL_DELTA_ENTRY_HDR_SIZE + payload_len + 7) & !7;
         if rec_bytes > SIFT_COL_DELTA_MAX_REC_BYTES {
-            return Err(SiftError::limit(
-                "ColDelta record exceeds 4096 bytes",
-                "Route wide updates to L0 slabs.",
-            ));
+            return Err(SiftError::limit("ColDelta record exceeds 4096 bytes", "Route wide updates to L0 slabs."));
         }
 
         let mut buf = vec![0u8; rec_bytes];
@@ -370,8 +361,7 @@ impl ColDeltaRecord {
                 ColDeltaValue::Float(_) => (1u8, false),
                 ColDeltaValue::Bytes(_) => (2u8, false),
             };
-            let mut flags =
-                (kind_bits << SIFT_CDCOL_KIND_SHIFT) | if is_null { SIFT_CDCOL_IS_NULL } else { 0 };
+            let mut flags = (kind_bits << SIFT_CDCOL_KIND_SHIFT) | if is_null { SIFT_CDCOL_IS_NULL } else { 0 };
             if c.tag != 0 {
                 flags |= SIFT_CDCOL_HAS_TAG;
             }
@@ -416,26 +406,20 @@ impl ColDeltaRecord {
             || rec_bytes > bytes.len()
             || (hdr.flags & !SIFT_CDENT_KNOWN) != 0
         {
-            return Err(SiftError::corrupt_index(format!(
-                "ColDelta record header invalid (rec_bytes={rec_bytes})."
-            )));
+            return Err(SiftError::corrupt_index(format!("ColDelta record header invalid (rec_bytes={rec_bytes}).")));
         }
         let mut cols = Vec::with_capacity(usize::from(hdr.ncols));
         let mut off = SIFT_COL_DELTA_ENTRY_HDR_SIZE;
         for _ in 0..hdr.ncols {
             if off + SIFT_COL_DELTA_COL_HDR_SIZE > rec_bytes {
-                return Err(SiftError::corrupt_index(
-                    "ColDelta column header truncated.",
-                ));
+                return Err(SiftError::corrupt_index("ColDelta column header truncated."));
             }
             let attnum = le::i16_at(bytes, off);
             let flags = bytes[off + 2];
             let pad = bytes[off + 3];
             off += SIFT_COL_DELTA_COL_HDR_SIZE;
             if (flags & !SIFT_CDCOL_FLAGS_KNOWN) != 0 {
-                return Err(SiftError::corrupt_index(format!(
-                    "ColDelta column flags 0x{flags:02x} invalid."
-                )));
+                return Err(SiftError::corrupt_index(format!("ColDelta column flags 0x{flags:02x} invalid.")));
             }
             let kind = (flags & SIFT_CDCOL_KIND_MASK) >> SIFT_CDCOL_KIND_SHIFT;
             let value = if (flags & SIFT_CDCOL_IS_NULL) != 0 {
@@ -446,11 +430,7 @@ impl ColDeltaRecord {
             cols.push(ColDeltaPatch {
                 attnum,
                 value,
-                tag: if (flags & SIFT_CDCOL_HAS_TAG) != 0 {
-                    pad
-                } else {
-                    0
-                },
+                tag: if (flags & SIFT_CDCOL_HAS_TAG) != 0 { pad } else { 0 },
                 key_absent: (flags & SIFT_CDCOL_KEY_ABSENT) != 0,
                 group_replace: (flags & SIFT_CDCOL_GROUP_REPLACE) != 0,
             });
@@ -459,45 +439,24 @@ impl ColDeltaRecord {
     }
 }
 
-fn take_checked<'a>(
-    rec: &'a [u8],
-    off: &mut usize,
-    n: usize,
-    what: &str,
-) -> Result<&'a [u8], SiftError> {
+fn take_checked<'a>(rec: &'a [u8], off: &mut usize, n: usize, what: &str) -> Result<&'a [u8], SiftError> {
     if *off + n > rec.len() {
-        return Err(SiftError::corrupt_index(format!(
-            "ColDelta {what} truncated."
-        )));
+        return Err(SiftError::corrupt_index(format!("ColDelta {what} truncated.")));
     }
     let slice = &rec[*off..*off + n];
     *off += n;
     Ok(slice)
 }
 
-fn decode_col_delta_value(
-    rec: &[u8],
-    off: &mut usize,
-    kind: u8,
-) -> Result<ColDeltaValue, SiftError> {
+fn decode_col_delta_value(rec: &[u8], off: &mut usize, kind: u8) -> Result<ColDeltaValue, SiftError> {
     match kind {
-        0 => Ok(ColDeltaValue::Int(le::i64_at(
-            take_checked(rec, off, 8, "int value")?,
-            0,
-        ))),
-        1 => Ok(ColDeltaValue::Float(f64::from_bits(le::u64_at(
-            take_checked(rec, off, 8, "float value")?,
-            0,
-        )))),
+        0 => Ok(ColDeltaValue::Int(le::i64_at(take_checked(rec, off, 8, "int value")?, 0))),
+        1 => Ok(ColDeltaValue::Float(f64::from_bits(le::u64_at(take_checked(rec, off, 8, "float value")?, 0)))),
         2 => {
             let len = usize::from(le::u16_at(take_checked(rec, off, 2, "string length")?, 0));
-            Ok(ColDeltaValue::Bytes(
-                take_checked(rec, off, len, "string bytes")?.to_vec(),
-            ))
+            Ok(ColDeltaValue::Bytes(take_checked(rec, off, len, "string bytes")?.to_vec()))
         }
-        _ => Err(SiftError::corrupt_index(format!(
-            "ColDelta unknown cell kind {kind}."
-        ))),
+        _ => Err(SiftError::corrupt_index(format!("ColDelta unknown cell kind {kind}."))),
     }
 }
 

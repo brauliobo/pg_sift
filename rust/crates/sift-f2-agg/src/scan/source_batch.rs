@@ -72,10 +72,7 @@ pub struct IntZone {
 
 /// Whether no row of a granule of `nrows` rows can lie in `lo ..= hi`.
 pub fn zone_excludes(zone: IntZone, lo: Option<i64>, hi: Option<i64>, nrows: u32) -> bool {
-    !zone.unbounded
-        && (lo.is_some_and(|lo| zone.max < lo)
-            || hi.is_some_and(|hi| zone.min > hi)
-            || zone.nnull >= nrows)
+    !zone.unbounded && (lo.is_some_and(|lo| zone.max < lo) || hi.is_some_and(|hi| zone.min > hi) || zone.nnull >= nrows)
 }
 
 /// Widens `range` to the values of the rows `valid` marks.
@@ -119,16 +116,6 @@ pub enum BoundTest {
 }
 
 /// The tests of one bound, in the order the zone tests keep them.
-pub fn bound_tests(
-    isnull: bool,
-    lo: Option<i64>,
-    hi: Option<i64>,
-) -> impl Iterator<Item = BoundTest> {
-    [
-        isnull.then_some(BoundTest::IsNull),
-        lo.map(BoundTest::AtLeast),
-        hi.map(BoundTest::AtMost),
-    ]
-    .into_iter()
-    .flatten()
+pub fn bound_tests(isnull: bool, lo: Option<i64>, hi: Option<i64>) -> impl Iterator<Item = BoundTest> {
+    [isnull.then_some(BoundTest::IsNull), lo.map(BoundTest::AtLeast), hi.map(BoundTest::AtMost)].into_iter().flatten()
 }

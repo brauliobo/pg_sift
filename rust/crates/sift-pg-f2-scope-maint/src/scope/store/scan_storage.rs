@@ -33,11 +33,10 @@ sift_pg_base::pg_backend_local! {
     });
 }
 use super::storage_rt::{
-    sift_f2b_hook_base_readiness, sift_f2b_hook_commit_scopes_cas_run,
-    sift_f2b_hook_commit_scopes_run, sift_f2b_hook_cursor_source,
-    sift_f2b_hook_read_manifest_scopes, sift_f2b_hook_readiness_env,
-    sift_f2b_hook_readiness_eval_uncached, sift_f2b_hook_release_made_quiet,
-    sift_f2b_hook_storage_open_ref, sift_f2b_hook_storage_ref_run,
+    sift_f2b_hook_base_readiness, sift_f2b_hook_commit_scopes_cas_run, sift_f2b_hook_commit_scopes_run,
+    sift_f2b_hook_cursor_source, sift_f2b_hook_read_manifest_scopes, sift_f2b_hook_readiness_env,
+    sift_f2b_hook_readiness_eval_uncached, sift_f2b_hook_release_made_quiet, sift_f2b_hook_storage_open_ref,
+    sift_f2b_hook_storage_ref_run,
 };
 /* ---- 1. build_scan.c ---- */
 pub(crate) use super::storage_rt::sift_f2b_hook_capture_run as sift_rs_f2b_capture;
@@ -100,8 +99,7 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
             (sift_f2b_hook_read_manifest_scopes(rel, &mut old, output)).map(|()| __ho_val)
         }?;
         let alloc_n = nscope.max(1) as usize;
-        let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)?
-            as *mut CSiftManifestScopeRef;
+        let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)? as *mut CSiftManifestScopeRef;
         let cur_s = sift_pg_base::guard::opt_slice_mut(cur, nscope.max(0) as usize);
         for s in 0..(nscope.max(0) as usize) {
             cur_s[s].scope_ord = s as u16;
@@ -128,11 +126,7 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
     }
     unsafe { sift_f2b_hook_commit_scopes_run(rel, refs, nrefs, committed, released_out) }
 }
-pub unsafe fn sift_f2s_release_made_quiet(
-    rel: *mut HostRel,
-    refs: *mut CSiftManifestScopeRef,
-    nrefs: i32,
-) {
+pub unsafe fn sift_f2s_release_made_quiet(rel: *mut HostRel, refs: *mut CSiftManifestScopeRef, nrefs: i32) {
     if refs.is_null() || nrefs <= 0 {
         return;
     }
@@ -180,11 +174,7 @@ fn readiness_memo_eval_with_env(
                 st.epoch = epoch;
             }
             st.map.get(&key).and_then(|e| {
-                if e.inval == inval && e.cid == cid && e.snap_cid == snap_cid {
-                    Some(e.status)
-                } else {
-                    None
-                }
+                if e.inval == inval && e.cid == cid && e.snap_cid == snap_cid { Some(e.status) } else { None }
             })
         });
         if let Some(status) = hit {
@@ -194,10 +184,7 @@ fn readiness_memo_eval_with_env(
     let status = {
         let mut __ho_val = SIFT_SCOPE_READY;
         let output = &mut __ho_val;
-        (unsafe {
-            sift_f2b_hook_readiness_eval_uncached(base, summary.cast(), snap.cast(), output)
-        })
-        .map(|()| __ho_val)
+        (unsafe { sift_f2b_hook_readiness_eval_uncached(base, summary.cast(), snap.cast(), output) }).map(|()| __ho_val)
     }?;
     if has_memo {
         READINESS_MEMO.with(|cell| {
@@ -206,15 +193,7 @@ fn readiness_memo_eval_with_env(
                 st.map.clear();
                 st.epoch = epoch;
             }
-            st.map.insert(
-                key,
-                ReadinessVal {
-                    inval,
-                    cid,
-                    snap_cid,
-                    status,
-                },
-            );
+            st.map.insert(key, ReadinessVal { inval, cid, snap_cid, status });
         });
     }
     Ok(status)
@@ -244,8 +223,7 @@ fn readiness_memo_eval(
         );
     }
     readiness_memo_eval_with_env(
-        base, summary, snap, is_ser, is_mvcc, has_memo, epoch, base_oid, sum_oid, inval, cid,
-        snap_cid,
+        base, summary, snap, is_ser, is_mvcc, has_memo, epoch, base_oid, sum_oid, inval, cid, snap_cid,
     )
 }
 pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
@@ -300,11 +278,8 @@ pub(crate) unsafe fn sift_rs_f2b_derived_readiness(
     status_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     let base_status = unsafe { sift_f2b_hook_base_readiness(base.cast(), snap.cast()) }?;
-    let status = if base_status != SIFT_SCOPE_READY {
-        base_status
-    } else {
-        readiness_memo_eval(base, summary, snap.cast())?
-    };
+    let status =
+        if base_status != SIFT_SCOPE_READY { base_status } else { readiness_memo_eval(base, summary, snap.cast())? };
     *status_out = status;
     Ok(())
 }

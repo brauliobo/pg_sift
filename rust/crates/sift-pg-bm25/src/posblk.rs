@@ -185,11 +185,7 @@ fn next_gap_in_place(bk: &mut SiftPosBlk, bytes: &[u8], rbp: &mut u64) -> Option
     };
     let rem = br_get(bytes, *rbp, bk.kr as usize) as u32;
     *rbp += u64::from(bk.kr);
-    if bk.upos <= bk.nbits {
-        Some((q << bk.kr) | rem)
-    } else {
-        None
-    }
+    if bk.upos <= bk.nbits { Some((q << bk.kr) | rem) } else { None }
 }
 unsafe fn record_bytes<'a>(bk: &SiftPosBlk, idx: usize) -> Option<&'a [u8]> {
     (idx < bk.k as usize && !bk.b.is_null())
@@ -220,11 +216,7 @@ pub unsafe fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool 
             }
             return true;
         }
-        let mut pos = br_get(
-            bytes,
-            bk.first_bp + u64::from(i) * u64::from(bk.wf),
-            bk.wf as usize,
-        ) as u32;
+        let mut pos = br_get(bytes, bk.first_bp + u64::from(i) * u64::from(bk.wf), bk.wf as usize) as u32;
         out[0] = pos;
         if n == 1 {
             return true;
@@ -308,11 +300,7 @@ pub unsafe fn sift_rs_posblk_record_vec(
             rec.extend_from_slice(&bytes[start..end]);
         } else {
             let n = bk.cnt[idx];
-            let first = br_get(
-                bytes,
-                bk.first_bp + u64::from(i) * u64::from(bk.wf),
-                bk.wf as usize,
-            );
+            let first = br_get(bytes, bk.first_bp + u64::from(i) * u64::from(bk.wf), bk.wf as usize);
             put_varint(&mut rec, (first << 1) | u64::from(n > 1));
             if n > 1 {
                 if !unary_seek_in_place(bk, bytes, bk.gofs[idx]) {

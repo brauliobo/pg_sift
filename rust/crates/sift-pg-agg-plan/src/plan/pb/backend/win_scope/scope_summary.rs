@@ -14,15 +14,9 @@ pub(crate) fn close_scope(sp: *mut sift_abi::PgNode) -> Result<(), sift_host::Si
 pub(crate) fn finish_summary(sp: *mut sift_abi::PgNode) -> Result<i64, sift_host::SiftError> {
     let sum = fd_ptr(sp, FD_SCOPEPLAN_SUMMARY);
     let irel = fd_ptr(sp, FD_SCOPEPLAN_IREL);
-    if !sum.is_null() {
-        Ok(1)
-    } else {
-        bridge::tail::scope_count(sp, irel)
-    }
+    if !sum.is_null() { Ok(1) } else { bridge::tail::scope_count(sp, irel) }
 }
-pub(crate) fn marker_flags(
-    clause: *mut sift_abi::PgNode,
-) -> Result<(bool, bool), sift_host::SiftError> {
+pub(crate) fn marker_flags(clause: *mut sift_abi::PgNode) -> Result<(bool, bool), sift_host::SiftError> {
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
     let hm = unsafe { holds_marker_walk(clause.cast(), ptr::null_mut(), &mut st, &mut eb) };
@@ -71,42 +65,26 @@ pub(crate) fn marker_keys(
     let sp_addr = fd_addr(p, FD_AGGPLAN_SPEC);
     let mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
     if !rs {
-        return Ok(MarkerKeysResult::Reason(
-            c"the scan reads no scope".as_ptr(),
-        ));
+        return Ok(MarkerKeysResult::Reason(c"the scan reads no scope".as_ptr()));
     }
     if !top_level {
-        return Ok(MarkerKeysResult::Reason(
-            c"scope qual inside another expression".as_ptr(),
-        ));
+        return Ok(MarkerKeysResult::Reason(c"scope qual inside another expression".as_ptr()));
     }
     if !mk.is_null() && (fd_get(mk, FD_SIFTAGGMARKER_ORD) as i64) >= 0 {
         if fd_ptr(mk, FD_SIFTAGGMARKER_LEFT).is_null() {
-            fd_set_ptr(
-                mk,
-                FD_SIFTAGGMARKER_LEFT,
-                c"second scope qual: a scan reads one scope"
-                    .as_ptr()
-                    .cast_mut(),
-            );
+            fd_set_ptr(mk, FD_SIFTAGGMARKER_LEFT, c"second scope qual: a scan reads one scope".as_ptr().cast_mut());
         }
         return Ok(MarkerKeysResult::Skip);
     }
     let fargs = read::func_args(f).cast::<c_void>();
     let nth_s = |i| pg::ast_strip_relabel(list_node(fargs.cast(), i).cast());
     let (a0, a1, v, a3) = (nth_s(0), nth_s(1), nth_s(2), nth_s(3));
-    let is_c = |n: *mut sift_abi::PgNode| {
-        !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n) == 0
-    };
+    let is_c = |n: *mut sift_abi::PgNode| !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n) == 0;
     if !is_c(a0) || !is_c(a1) || !is_c(a3) {
-        return Ok(MarkerKeysResult::Reason(
-            c"scope index, name or keys are not constants".as_ptr(),
-        ));
+        return Ok(MarkerKeysResult::Reason(c"scope index, name or keys are not constants".as_ptr()));
     }
     if (read::const_value(a0) & 0xFFFF_FFFF) != relid {
-        return Ok(MarkerKeysResult::Reason(
-            c"scope index is not the scanned index".as_ptr(),
-        ));
+        return Ok(MarkerKeysResult::Reason(c"scope index is not the scanned index".as_ptr()));
     }
     if read::const_type(a3) == 1016 && pg::array_info(read::const_value(a3))?.has_nulls != 0 {
         return Ok(MarkerKeysResult::Reason(c"a scope key is NULL".as_ptr()));
@@ -128,9 +106,7 @@ pub(crate) fn marker_keys(
         }
     }
     if col == 0 {
-        return Ok(MarkerKeysResult::Reason(
-            c"member key is not a column of the scanned index".as_ptr(),
-        ));
+        return Ok(MarkerKeysResult::Reason(c"member key is not a column of the scanned index".as_ptr()));
     }
     let ir = pg::index_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
     let sc_ops = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
@@ -138,27 +114,15 @@ pub(crate) fn marker_keys(
     if invoke::bool_ptr(field_pointer(sc_ops, FD_SIFTSCOPEOPS_READABLE), ir)? == 0 {
         ord = -2;
     } else {
-        let ss =
-            unsafe { pg_try_call(|| (sift_scope_specs(ir.cast())).cast::<sift_abi::PgNode>()) }?;
+        let ss = unsafe { pg_try_call(|| (sift_scope_specs(ir.cast())).cast::<sift_abi::PgNode>()) }?;
         let ta = pg::text_cstring(read::const_value(a1))?;
         let kn = unsafe { sift_pg_base::cstr::cstr_bytes(ta.cast()) };
-        let nsp = if ss.is_null() {
-            0
-        } else {
-            fd_get(ss, FD_SIFTSCOPESPECS_N) as i64
-        };
+        let nsp = if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) as i64 };
         for o in 0..nsp {
-            let s_o = u2p(arr_rw(
-                fd_addr(ss, FD_SIFTSCOPESPECS_S),
-                8,
-                o as u64,
-                false,
-                0,
-            ));
+            let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, o as u64, false, 0));
             let sn = fd_ptr(s_o, FD_SIFTSCOPESPEC_KEY_NAME);
             if !sn.is_null() && unsafe { CStr::from_ptr(sn.cast()) }.to_bytes() == kn {
-                let ly =
-                    pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTSCOPELAYOUT))?;
+                let ly = pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTSCOPELAYOUT))?;
                 if invoke::scope_layout(sc_ops, ir, o as u64, ly)? != 0
                     && fd_get(ly, FD_SIFTSCOPELAYOUT_MEMBER_COL) as i64 == col
                 {
@@ -190,9 +154,7 @@ pub(crate) fn marker_keys(
     fd_set_ptr(m, FD_SIFTAGGMARKER_KEYS, ks_cp);
     Ok(MarkerKeysResult::Taken)
 }
-pub(crate) fn marker_order(
-    marker: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub(crate) fn marker_order(marker: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let ord = fd_get(marker, FD_SIFTAGGMARKER_ORD);
     let mc = fd_get(marker, FD_SIFTAGGMARKER_MEMBER_COL);
     let ks = fd_ptr(marker, FD_SIFTAGGMARKER_KEYS);
@@ -207,9 +169,7 @@ pub(crate) fn marker_order(
     };
     pg::list5(l0, ks, mk_s1(why)?, mk_s1(left)?, core::ptr::null_mut())
 }
-pub(crate) fn new_marker(
-    l: *mut sift_abi::PgList,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+pub(crate) fn new_marker(l: *mut sift_abi::PgList) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let m = pg::alloc_zero(64)?;
     let l0 = list_node(l, 0);
     let s_of = |idx: i64| -> *mut sift_abi::PgNode {
@@ -219,16 +179,8 @@ pub(crate) fn new_marker(
         }
         inspect::string_value(list_node(sub.cast(), 0).cast())
     };
-    fd_set(
-        m,
-        FD_SIFTAGGMARKER_ORD,
-        crate::plan::host::client::list_int(l0.cast(), 0),
-    );
-    fd_set(
-        m,
-        FD_SIFTAGGMARKER_MEMBER_COL,
-        crate::plan::host::client::list_int(l0.cast(), 1),
-    );
+    fd_set(m, FD_SIFTAGGMARKER_ORD, crate::plan::host::client::list_int(l0.cast(), 0));
+    fd_set(m, FD_SIFTAGGMARKER_MEMBER_COL, crate::plan::host::client::list_int(l0.cast(), 1));
     fd_set_ptr(m, FD_SIFTAGGMARKER_KEYS, list_ptr(l, 1).cast::<c_void>());
     fd_set_ptr(m, FD_SIFTAGGMARKER_WHY, s_of(2));
     fd_set_ptr(m, FD_SIFTAGGMARKER_LEFT, s_of(3));
@@ -257,10 +209,9 @@ pub(crate) fn explain_scope_marker(
     let us = fd_get(m, FD_SIFTAGGMARKER_UNITS_SKIPPED);
     let why = fd_ptr(m, FD_SIFTAGGMARKER_WHY);
     let left = fd_ptr(m, FD_SIFTAGGMARKER_LEFT);
-    let exp_txt =
-        |k: &'static core::ffi::CStr, v: *mut sift_abi::PgNode| -> Result<(), SiftError> {
-            pg::explain_text(es, k.as_ptr() as *mut sift_abi::PgNode, v)
-        };
+    let exp_txt = |k: &'static core::ffi::CStr, v: *mut sift_abi::PgNode| -> Result<(), SiftError> {
+        pg::explain_text(es, k.as_ptr() as *mut sift_abi::PgNode, v)
+    };
     let exp_int = |k: &'static core::ffi::CStr, v: i64| -> Result<(), SiftError> {
         pg::explain_integer(es, k.as_ptr() as *mut sift_abi::PgNode, v)
     };
@@ -274,26 +225,17 @@ pub(crate) fn explain_scope_marker(
             ..Default::default()
         };
         operations::scope_catalog(&mut rn)?;
-        let ss =
-            unsafe { pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<sift_abi::PgNode>()) }?;
+        let ss = unsafe { pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<sift_abi::PgNode>()) }?;
         let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));
         let rns = unsafe { sift_pg_base::guard::cstr_or_empty(u2p(rn.action).cast()) };
-        let kns = unsafe {
-            sift_pg_base::guard::cstr_or_empty(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast())
-        };
+        let kns = unsafe { sift_pg_base::guard::cstr_or_empty(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast()) };
         let msg = format!("{rns} ({kns})");
         let mp = sift_pg_base::pg::gateway::pstrdup_checked(&msg)?.cast();
         exp_txt(c"Scope Index", mp)?;
         pg::index_close(ix, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-        let ck = crate::plan::host::invoke::int_ptr(
-            sift_agg_scope_const_keys as *mut sift_abi::PgNode,
-            ks,
-        )? as i64;
+        let ck = crate::plan::host::invoke::int_ptr(sift_agg_scope_const_keys as *mut sift_abi::PgNode, ks)? as i64;
         exp_int(c"Scope Key Count", ck)?;
-        exp_txt(
-            c"Scope Row Matching",
-            c"Once per member".as_ptr() as *mut sift_abi::PgNode,
-        )?;
+        exp_txt(c"Scope Row Matching", c"Once per member".as_ptr() as *mut sift_abi::PgNode)?;
         if fd_get(es, FD_EXPLAINSTATE_ANALYZE) != 0 && !qual.is_null() {
             exp_int(c"Scope Members", mems as i64)?;
             exp_int(c"Scope Storage Units Skipped", us as i64)?;
@@ -314,27 +256,18 @@ pub(crate) fn member_column(
     let br = pg::ast_strip_relabel(expression);
     let is_v = !br.is_null() && node_tags(br, false).1 == 6;
     let ic = if is_v {
-        crate::plan::host::invoke::int_ptr_ptr(
-            sift_agg_scope_index_col as *mut sift_abi::PgNode,
-            sp,
-            br,
-        )? as i32
+        crate::plan::host::invoke::int_ptr_ptr(sift_agg_scope_index_col as *mut sift_abi::PgNode, sp, br)? as i32
     } else {
         0
     };
-    let pc = crate::plan::host::invoke::int_ptr_ptr(
-        sift_agg_scope_period_col as *mut sift_abi::PgNode,
-        sp,
-        expression,
-    )? as i64;
+    let pc = crate::plan::host::invoke::int_ptr_ptr(sift_agg_scope_period_col as *mut sift_abi::PgNode, sp, expression)?
+        as i64;
     Ok((is_v, ic, pc))
 }
 pub(crate) fn member_rollup(sp: *mut sift_abi::PgNode) {
     fd_set(sp, FD_SCOPEPLAN_SPEC_MEMBER_ROLLUP, 1);
 }
-pub(crate) fn index_legs(
-    oid: u64,
-) -> Result<(bool, *mut sift_abi::PgNode, usize), sift_host::SiftError> {
+pub(crate) fn index_legs(oid: u64) -> Result<(bool, *mut sift_abi::PgNode, usize), sift_host::SiftError> {
     let io_a = pg::index_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let buf = pg::alloc(192 * 8)?;
     let mut cnt = 0i64;
@@ -360,13 +293,9 @@ pub(crate) fn join_equivalence(
             let ex = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_EXPR);
             let er = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_RELIDS);
             let v = pg::ast_strip_relabel(ex);
-            if node_tags(v, false).1 == 6
-                && read::var_no(v) == second as u64
-                && read::var_attno(v) as i64 == first
-            {
+            if node_tags(v, false).1 == 6 && read::var_no(v) == second as u64 && read::var_attno(v) as i64 == first {
                 ky = ex;
-            } else if crate::plan::host::client::bitmap(er.cast())
-                .equals(crate::plan::host::client::bitmap(s2.cast()))
+            } else if crate::plan::host::client::bitmap(er.cast()).equals(crate::plan::host::client::bitmap(s2.cast()))
                 && node_tags(v, false).1 != 6
             {
                 ot = ex;
@@ -374,16 +303,10 @@ pub(crate) fn join_equivalence(
         }
         if !ky.is_null() && !ot.is_null() {
             let dk = unsafe {
-                pg_try_call(|| {
-                    (sift_agg_deparse_planning(rt.cast(), ky.cast(), true))
-                        .cast::<sift_abi::PgNode>()
-                })
+                pg_try_call(|| (sift_agg_deparse_planning(rt.cast(), ky.cast(), true)).cast::<sift_abi::PgNode>())
             }?;
             let do_ = unsafe {
-                pg_try_call(|| {
-                    (sift_agg_deparse_planning(rt.cast(), ot.cast(), true))
-                        .cast::<sift_abi::PgNode>()
-                })
+                pg_try_call(|| (sift_agg_deparse_planning(rt.cast(), ot.cast(), true)).cast::<sift_abi::PgNode>())
             }?;
             let s1 = unsafe { sift_pg_base::guard::cstr_or_empty(dk.cast()) };
             let s2s = unsafe { sift_pg_base::guard::cstr_or_empty(do_.cast()) };
@@ -393,19 +316,11 @@ pub(crate) fn join_equivalence(
     }
     Ok(ptr::null_mut())
 }
-pub(crate) fn join_list(
-    root: *mut sift_abi::PgNode,
-) -> (*mut sift_abi::PgNode, *mut sift_abi::PgBitmapset) {
-    (
-        fd_ptr(root, FD_PLANNERINFO_JOIN_INFO_LIST),
-        fd_ptr(root, FD_PLANNERINFO_ALL_BASERELS).cast(),
-    )
+pub(crate) fn join_list(root: *mut sift_abi::PgNode) -> (*mut sift_abi::PgNode, *mut sift_abi::PgBitmapset) {
+    (fd_ptr(root, FD_PLANNERINFO_JOIN_INFO_LIST), fd_ptr(root, FD_PLANNERINFO_ALL_BASERELS).cast())
 }
 pub(crate) fn join_kind(sj: *mut sift_abi::PgNode) -> (*mut sift_abi::PgBitmapset, u64) {
-    (
-        fd_ptr(sj, FD_SPECIALJOININFO_SYN_RIGHTHAND).cast(),
-        fd_get(sj, FD_SPECIALJOININFO_JOINTYPE),
-    )
+    (fd_ptr(sj, FD_SPECIALJOININFO_SYN_RIGHTHAND).cast(), fd_get(sj, FD_SPECIALJOININFO_JOINTYPE))
 }
 pub(crate) fn join_keys(root: *mut sift_abi::PgNode, count: i64, index: i64) -> bool {
     let ecs = field_pointer(root, FD_PLANNERINFO_EQ_CLASSES);

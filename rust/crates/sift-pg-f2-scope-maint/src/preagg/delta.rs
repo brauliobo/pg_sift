@@ -12,8 +12,7 @@ use sift_f2_preagg::delta_exec::{
     repatch_granule_cells, subtract_granule_cells,
 };
 use sift_f2_preagg::wire::{
-    PreaggCell, PreaggDistRef, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
-    WireLayout,
+    PreaggCell, PreaggDistRef, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, WireLayout,
 };
 const _: () = assert!(size_of::<SiftStrCellC>() == 16);
 /// C-ABI mirror of `SiftPreaggReads` in `src/col/f2/preagg/ffi.h` (48 bytes).
@@ -56,10 +55,7 @@ pub type DistReadTryFn = unsafe extern "C" fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 pub type DistFreeFn = unsafe extern "C" fn(ptr: *mut c_void);
-unsafe fn str_cells_to_vec<'a>(
-    ptr: *const SiftStrCellC,
-    n: usize,
-) -> Option<Vec<Option<&'a [u8]>>> {
+unsafe fn str_cells_to_vec<'a>(ptr: *const SiftStrCellC, n: usize) -> Option<Vec<Option<&'a [u8]>>> {
     unsafe {
         if ptr.is_null() {
             return None;
@@ -108,10 +104,8 @@ fn build_row_vals<'a>(
     unsafe {
         let mut dim_i64 = [None; SIFT_PREAGG_MAX_DIMS];
         let mut dim_null = [None; SIFT_PREAGG_MAX_DIMS];
-        let mut dim_str: [Option<Vec<Option<&'a [u8]>>>; SIFT_PREAGG_MAX_DIMS] =
-            core::array::from_fn(|_| None);
-        let mut dict: [Option<Vec<&'a [u8]>>; SIFT_PREAGG_MAX_DIMS] =
-            core::array::from_fn(|_| None);
+        let mut dim_str: [Option<Vec<Option<&'a [u8]>>>; SIFT_PREAGG_MAX_DIMS] = core::array::from_fn(|_| None);
+        let mut dict: [Option<Vec<&'a [u8]>>; SIFT_PREAGG_MAX_DIMS] = core::array::from_fn(|_| None);
         for d in 0..SIFT_PREAGG_MAX_DIMS {
             let n = if edim[d] { nerows } else { nrows };
             dim_i64[d] = (!rv.dim[d].is_null()).then(|| opt_slice(rv.dim[d], n));
@@ -137,18 +131,7 @@ fn build_row_vals<'a>(
         }
         let en = if eenum { nerows } else { nrows };
         let enum_str = str_cells_to_vec(rv.enum_str, en);
-        DeltaRowVals {
-            dim_i64,
-            dim_null,
-            dim_str,
-            dict,
-            meas_i64,
-            meas_f64,
-            meas_null,
-            dist_i64,
-            dist_null,
-            enum_str,
-        }
+        DeltaRowVals { dim_i64, dim_null, dim_str, dict, meas_i64, meas_f64, meas_null, dist_i64, dist_null, enum_str }
     }
 }
 fn decode_aos_cells(
@@ -159,19 +142,11 @@ fn decode_aos_cells(
     let csize = r_cd.cell_size();
     let mut cells = Vec::with_capacity(nc);
     for i in 0..nc {
-        cells.push(PreaggCell::decode_aos(
-            r_cd,
-            WireLayout::LegacyRc8,
-            &cells_sl[i * csize..(i + 1) * csize],
-        )?);
+        cells.push(PreaggCell::decode_aos(r_cd, WireLayout::LegacyRc8, &cells_sl[i * csize..(i + 1) * csize])?);
     }
     Ok(cells)
 }
-fn encode_aos_cells(
-    r_cd: &sift_f2_preagg::wire::PreaggCubeDesc,
-    cells: &[PreaggCell],
-    cells_sl: &mut [u8],
-) -> bool {
+fn encode_aos_cells(r_cd: &sift_f2_preagg::wire::PreaggCubeDesc, cells: &[PreaggCell], cells_sl: &mut [u8]) -> bool {
     let mut enc = Vec::with_capacity(cells_sl.len());
     for c in cells {
         c.encode_aos_into(r_cd, WireLayout::LegacyRc8, &mut enc);
@@ -235,25 +210,10 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
             da.copy_from_slice(opt_slice(edist, SIFT_PREAGG_MAX_DIST));
             let eo = (!elem_offsets.is_null() && elem_offsets_len > 0)
                 .then(|| opt_slice(elem_offsets, elem_offsets_len as usize));
-            (
-                opt_slice_mut(cells_raw, nc * csize),
-                opt_slice(rows, usize::from(nrows)),
-                eo,
-                ea,
-                ma,
-                da,
-            )
+            (opt_slice_mut(cells_raw, nc * csize), opt_slice(rows, usize::from(nrows)), eo, ea, ma, da)
         };
         let mut cells = decode_aos_cells(c_cd, cells_sl, nc)?;
-        let rv = build_row_vals(
-            rv_ref,
-            usize::from(nrows),
-            nerows as usize,
-            &edim_a,
-            &emeas_a,
-            edist_a,
-            eenum,
-        );
+        let rv = build_row_vals(rv_ref, usize::from(nrows), nerows as usize, &edim_a, &emeas_a, edist_a, eenum);
         let sr = SubtractReads {
             meas: rd_ref.meas,
             minmax: rd_ref.minmax,
@@ -277,12 +237,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
             dist_base,
             |dref: PreaggDistRef| {
                 let read_fn = dist_read?;
-                let cref = SiftPreaggDistRef {
-                    off: dref.off,
-                    len: dref.len,
-                    mode: dref.mode,
-                    count: dref.count,
-                };
+                let cref = SiftPreaggDistRef { off: dref.off, len: dref.len, mode: dref.mode, count: dref.count };
                 let (mut ptr, mut need_free) = (core::ptr::null(), false);
                 let mut eb = SiftErrBuf::default();
                 let st = read_fn(dist_ctx, &cref, &mut ptr, &mut need_free, &mut eb);
@@ -333,11 +288,8 @@ pub unsafe fn sift_rs_preagg_v2_repatch_exec(
         *ok_p = false;
         let csize = c_cd.cell_size();
         let (nc, nr) = (ncells as usize, usize::from(nrows));
-        let (cells_sl, val_sl, null_sl) = (
-            opt_slice_mut(cells_raw, nc * csize),
-            opt_slice(values, nr),
-            opt_slice(isnull, nr),
-        );
+        let (cells_sl, val_sl, null_sl) =
+            (opt_slice_mut(cells_raw, nc * csize), opt_slice(values, nr), opt_slice(isnull, nr));
         let mut cells = decode_aos_cells(c_cd, cells_sl, nc)?;
         let z_dim = [false; SIFT_PREAGG_MAX_DIMS];
         let z_meas = [false; SIFT_PREAGG_MAX_MEAS];
@@ -363,13 +315,7 @@ pub fn sift_rs_preagg_dv_granule_newly_dead(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let dmax = dead_max.max(0) as usize;
-    let (pr, cr, dst, nd, ok_p) = (
-        prior_rows,
-        cur_rows,
-        diff_buf,
-        &mut *ndiff_out,
-        &mut *out_ok,
-    );
+    let (pr, cr, dst, nd, ok_p) = (prior_rows, cur_rows, diff_buf, &mut *ndiff_out, &mut *out_ok);
     *nd = 0;
     *ok_p = false;
     if let Some(diff) = dv_granule_newly_dead(pr, cr, nrows, dmax, dead_pct) {
@@ -389,13 +335,7 @@ pub unsafe fn sift_rs_preagg_physical_columns(
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncols.max(0) as usize;
     let pnc = part_ncols.max(0) as usize;
-    let (w_sl, rm_opt, pw_sl) = unsafe {
-        (
-            want,
-            (!remap.is_null()).then(|| opt_slice(remap, nc)),
-            phys_want,
-        )
-    };
+    let (w_sl, rm_opt, pw_sl) = unsafe { (want, (!remap.is_null()).then(|| opt_slice(remap, nc)), phys_want) };
     let mapped = map_physical_columns(w_sl, rm_opt, pnc);
     pw_sl.copy_from_slice(&mapped);
     Ok(())

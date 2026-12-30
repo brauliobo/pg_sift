@@ -23,20 +23,13 @@ pub fn set_custom_path_init(
 #[inline]
 pub(crate) fn is_const_list(n: *mut sift_abi::PgNode) -> bool {
     let layout = sift_pg_sys::pg_layout();
-    if ap_host::read::node_tag(n) as i32 != layout.t_arrayexpr
-        || ap_host::read::array_multidims(n) != 0
-    {
+    if ap_host::read::node_tag(n) as i32 != layout.t_arrayexpr || ap_host::read::array_multidims(n) != 0 {
         return false;
     }
     let elements = ap_host::read::array_elements(n);
-    ap_host::ptr_list_ptrs(elements)
-        .iter()
-        .all(|&elem| ap_host::read::node_tag(elem) as i32 == layout.t_const)
+    ap_host::ptr_list_ptrs(elements).iter().all(|&elem| ap_host::read::node_tag(elem) as i32 == layout.t_const)
 }
-pub fn assign_group_ref(
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn assign_group_ref(value0: *mut sift_abi::PgNode, value1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let x = value0;
     let y = value1;
     pg::assign_group_ref(x, y)
@@ -46,10 +39,7 @@ pub fn copy(value0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sift
 
     pg::ast_copy(p)
 }
-pub fn equal(
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn equal(value0: *mut sift_abi::PgNode, value1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let p = value0;
     let q = value1;
     pg::ast_equal(p, q)
@@ -174,16 +164,9 @@ pub fn varnos(
     let p0 = value0;
     let p1 = value1;
 
-    Ok(if value2 == u64::MAX {
-        pg::ast_varnos(p1, p0)?
-    } else {
-        pg::ast_varnos_at_level(p1, p0, value2 as i64)?
-    })
+    Ok(if value2 == u64::MAX { pg::ast_varnos(p1, p0)? } else { pg::ast_varnos_at_level(p1, p0, value2 as i64)? })
 }
-pub fn var_clause(
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn var_clause(value0: *mut sift_abi::PgNode, value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let p0 = value0;
 
     pg::ast_var_clause(p0, value1 as i64)
@@ -192,18 +175,12 @@ pub fn returns_set(value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let node = value0;
     pg::ast_returns_set(node)
 }
-pub fn sort_expression(
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn sort_expression(value0: u64, value1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let x = u2p(value0);
     let y = value1;
     pg::sort_expression(x, y)
 }
-pub fn target_member(
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn target_member(value0: u64, value1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let x = u2p(value0);
     let y = value1;
     pg::target_member(x, y)
@@ -226,9 +203,7 @@ pub fn negate(value0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Si
 
     pg::ast_negate(p)
 }
-pub fn walk_expr_children(
-    value0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn walk_expr_children(value0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let n = value0;
 
     pg::walk_expr_children(n)
@@ -244,21 +219,14 @@ pub fn outer_varnos(value1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNo
     let p0 = ptr::null_mut();
     let p1 = value1;
 
-    Ok(if 1 == u64::MAX {
-        pg::ast_varnos(p1, p0)?
-    } else {
-        pg::ast_varnos_at_level(p1, p0, 1)?
-    })
+    Ok(if 1 == u64::MAX { pg::ast_varnos(p1, p0)? } else { pg::ast_varnos_at_level(p1, p0, 1)? })
 }
 pub fn jointree_relids(value0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let p0 = value0;
 
     pg::ast_jointree_relids(p0, 0, 0)
 }
-pub fn group_clause(
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn group_clause(value0: u64, value1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let y = value1;
     pg::group_clause(value0, y)
 }
@@ -266,29 +234,18 @@ pub fn local_varnos(value1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNo
     let p0 = ptr::null_mut();
     let p1 = value1;
 
-    Ok(if 0 == u64::MAX {
-        pg::ast_varnos(p1, p0)?
-    } else {
-        pg::ast_varnos_at_level(p1, p0, 0)?
-    })
+    Ok(if 0 == u64::MAX { pg::ast_varnos(p1, p0)? } else { pg::ast_varnos_at_level(p1, p0, 0)? })
 }
 pub fn mutable(value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let node = value0;
     pg::ast_mutable(node)
 }
-pub fn group_sets(
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-    value2: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn group_sets(value0: *mut sift_abi::PgNode, value1: u64, value2: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let x = value0;
 
     pg::group_sets(x, value1, value2 as i64)
 }
-pub fn deparse(
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn deparse(value0: *mut sift_abi::PgNode, value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let x = value0;
 
     pg::deparse(x, value1, 1, 0)
@@ -310,31 +267,13 @@ pub fn make_const(
     value5: u64,
     value6: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::make_const(
-        value0,
-        value1 as i64,
-        value2,
-        value3 as i64,
-        value4,
-        value5,
-        value6,
-    )?)
+    Ok(pg::make_const(value0, value1 as i64, value2, value3 as i64, value4, value5, value6)?)
 }
-pub fn null_const(
-    value0: u64,
-    value1: u64,
-    value2: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn null_const(value0: u64, value1: u64, value2: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::null_const(value0, value1 as i64, value2)
 }
 pub(crate) use pg::bool_const;
-pub fn coerce(
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: u64,
-    value4: u64,
-) -> Result<u64, SiftError> {
+pub fn coerce(value0: u64, value1: u64, value2: u64, value3: u64, value4: u64) -> Result<u64, SiftError> {
     Ok((pg::ast_coerce(u2p(value0), value1, value2, value3 as i64, value4)?) as usize as u64)
 }
 pub fn increment_levels(value0: u64, value1: u64, value2: u64) -> Result<(), SiftError> {
@@ -348,9 +287,7 @@ pub fn make_op(
     value3: *mut sift_abi::PgNode,
     value4: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::make_op(
-        value0, value1, 0, value2, value3, 0, value4, 0,
-    )?)
+    Ok(pg::make_op(value0, value1, 0, value2, value3, 0, value4, 0)?)
 }
 pub fn target_entry(
     value0: *mut sift_abi::PgNode,
@@ -358,41 +295,22 @@ pub fn target_entry(
     value2: *mut sift_abi::PgNode,
     value3: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::target_entry(
-        value0,
-        value1 as i64,
-        value2,
-        0,
-        value3 as i64,
-    )?)
+    Ok(pg::target_entry(value0, value1 as i64, value2, 0, value3 as i64)?)
 }
 pub fn make_string(value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((pg::make_string(value0, 0)?) as usize as u64)
 }
-pub fn make_alias(
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn make_alias(value0: *mut sift_abi::PgNode, value1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((pg::make_alias(value0, 0, value1)?) as usize as u64)
 }
 pub(crate) use pg::from_expr;
-pub fn bool_expr(
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn bool_expr(value0: u64, value1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::bool_expr(value0.min(2) as i64, value1, -1)
 }
-pub fn make_func(
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn make_func(value0: u64, value1: u64, value2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((pg::make_func(value0, value1, value2, 0, 0, 0)?) as usize as u64)
 }
-pub fn tle_by_resno(
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn tle_by_resno(value0: *mut sift_abi::PgNode, value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_tle_by_resno(value0, value1 as i64))
 }
 pub fn change_vars(value0: *mut sift_abi::PgNode, value1: u64) -> Result<(), SiftError> {

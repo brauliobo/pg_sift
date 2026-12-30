@@ -61,12 +61,7 @@ pub(crate) fn query(a: *mut sift_abi::PgNode) -> [u64; 4] {
         | (u64::from(cst != 0) << 21)
         | (u64::from(!pm.is_null()) << 22)
         | (u64::from(hgr != 0) << 23);
-    [
-        f,
-        rt as usize as u64,
-        (jt) as usize as u64,
-        (tl) as usize as u64,
-    ]
+    [f, rt as usize as u64, (jt) as usize as u64, (tl) as usize as u64]
 }
 
 pub(crate) fn dependencies(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -80,11 +75,7 @@ pub(crate) fn dependencies(a: *mut sift_abi::PgNode) -> [u64; 4] {
 }
 
 pub(crate) fn statement(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    let [qs, loc, len] = [
-        read::query_query_source(a),
-        read::query_stmt_location(a),
-        read::query_stmt_len(a),
-    ];
+    let [qs, loc, len] = [read::query_query_source(a), read::query_stmt_location(a), read::query_stmt_len(a)];
     [qs, loc, len, 0]
 }
 
@@ -139,17 +130,8 @@ pub(crate) fn rte_source(a: *mut sift_abi::PgNode) -> [u64; 4] {
         read::rte_alias(a),
         read::rte_values_lists(a).cast::<c_void>(),
     ];
-    let an = if !al.is_null() {
-        fd_get(al.cast_const().cast(), FD_ALIAS_ALIASNAME)
-    } else {
-        0
-    };
-    [
-        (sq) as usize as u64,
-        (cn) as usize as u64,
-        an,
-        (vl) as usize as u64,
-    ]
+    let an = if !al.is_null() { fd_get(al.cast_const().cast(), FD_ALIAS_ALIASNAME) } else { 0 };
+    [(sq) as usize as u64, (cn) as usize as u64, an, (vl) as usize as u64]
 }
 
 pub(crate) fn rte_join(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -168,22 +150,9 @@ pub(crate) fn rte_alias(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let al = read::rte_alias(a);
     let jlc = read::rte_joinleftcols(a);
     let er = read::rte_eref(a);
-    let ecn = if !er.is_null() {
-        fd_get(er.cast(), FD_ALIAS_COLNAMES)
-    } else {
-        0
-    };
-    let o3 = if !er.is_null() {
-        fd_get(er.cast(), FD_ALIAS_ALIASNAME)
-    } else {
-        0
-    };
-    [
-        (jmc & 0xFFFF_FFFF) | (u64::from(!al.is_null()) << 32),
-        jlc as usize as u64,
-        ecn,
-        o3,
-    ]
+    let ecn = if !er.is_null() { fd_get(er.cast(), FD_ALIAS_COLNAMES) } else { 0 };
+    let o3 = if !er.is_null() { fd_get(er.cast(), FD_ALIAS_ALIASNAME) } else { 0 };
+    [(jmc & 0xFFFF_FFFF) | (u64::from(!al.is_null()) << 32), jlc as usize as u64, ecn, o3]
 }
 
 pub(crate) fn planner(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
@@ -246,19 +215,11 @@ pub(crate) fn planner_global(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] 
     let ql = fd_get(p, FD_PLANNERINFO_QUERY_LEVEL);
     let glob = fd_ptr(p, FD_PLANNERINFO_GLOB);
     let [sp, ro] = if !glob.is_null() {
-        fd_batch(
-            glob,
-            [FD_PLANNERGLOBAL_SUBPLANS, FD_PLANNERGLOBAL_RELATIONOIDS],
-        )
+        fd_batch(glob, [FD_PLANNERGLOBAL_SUBPLANS, FD_PLANNERGLOBAL_RELATIONOIDS])
     } else {
         [0, 0]
     };
-    [
-        (sz & 0xFFFF_FFFF) | ((noa & 0xFFFF_FFFF) << 32),
-        (hpc & 1) | (ql << 8),
-        sp,
-        ro,
-    ]
+    [(sz & 0xFFFF_FFFF) | ((noa & 0xFFFF_FFFF) << 32), (hpc & 1) | (ql << 8), sp, ro]
 }
 
 pub(crate) fn planner_limits(node: *const sift_pg_sys::PlannerInfo) -> [u64; 4] {
@@ -285,16 +246,7 @@ pub(crate) fn relation(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
         ]
     };
     let ds = inspect::rel_flags(node.cast());
-    [
-        rid | (rok << 16)
-            | (rk << 24)
-            | ((ma & 0xFFFF) << 32)
-            | ((ds & 1) << 48)
-            | (((ds >> 1) & 1) << 49),
-        rids,
-        nn,
-        bri,
-    ]
+    [rid | (rok << 16) | (rk << 24) | ((ma & 0xFFFF) << 32) | ((ds & 1) << 48) | (((ds >> 1) & 1) << 49), rids, nn, bri]
 }
 
 pub(crate) fn relation_target(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -303,11 +255,7 @@ pub(crate) fn relation_target(a: *mut sift_abi::PgNode) -> [u64; 4] {
         read::relopt_reltablespace(a),
         read::relopt_pages(a),
     ];
-    let [ex, w] = if rt != 0 {
-        fd_batch(u2p(rt), [FD_PATHTARGET_EXPRS, FD_PATHTARGET_WIDTH])
-    } else {
-        [0, 0]
-    };
+    let [ex, w] = if rt != 0 { fd_batch(u2p(rt), [FD_PATHTARGET_EXPRS, FD_PATHTARGET_WIDTH]) } else { [0, 0] };
     [rt, ex, (w & 0xFFFF_FFFF) | (ts << 32), pg]
 }
 
@@ -317,42 +265,20 @@ pub(crate) fn relation_cost(a: *mut sift_abi::PgNode) -> [u64; 4] {
         read::relopt_tuples(a),
         crate::plan::host::client::fd_get(a, fields::FD_RELOPTINFO_RELTARGET),
     ];
-    let [cs, cp] = if rt != 0 {
-        fd_batch(
-            u2p(rt),
-            [FD_PATHTARGET_COST_STARTUP, FD_PATHTARGET_COST_PER_TUPLE],
-        )
-    } else {
-        [0, 0]
-    };
+    let [cs, cp] =
+        if rt != 0 { fd_batch(u2p(rt), [FD_PATHTARGET_COST_STARTUP, FD_PATHTARGET_COST_PER_TUPLE]) } else { [0, 0] };
     [rw, tp, cs, cp]
 }
 
 pub(crate) fn partitions(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
     let p = node.cast();
-    fd_batch(
-        p,
-        [
-            FD_RELOPTINFO_PART_RELS,
-            FD_RELOPTINFO_LIVE_PARTS,
-            FD_RELOPTINFO_PART_SCHEME,
-            FD_RELOPTINFO_SUBROOT,
-        ],
-    )
+    fd_batch(p, [FD_RELOPTINFO_PART_RELS, FD_RELOPTINFO_LIVE_PARTS, FD_RELOPTINFO_PART_SCHEME, FD_RELOPTINFO_SUBROOT])
 }
 
 pub(crate) fn lateral_relations(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     let p = a.cast_const();
-    let [lr, tpr] = [
-        read::relopt_lateral_relids(a),
-        read::relopt_top_parent_relids(a),
-    ];
-    [
-        lr.cast(),
-        tpr.cast(),
-        inspect::part_count(p.cast_mut()),
-        ptr::null_mut(),
-    ]
+    let [lr, tpr] = [read::relopt_lateral_relids(a), read::relopt_top_parent_relids(a)];
+    [lr.cast(), tpr.cast(), inspect::part_count(p.cast_mut()), ptr::null_mut()]
 }
 
 pub(crate) fn path(node: *const sift_pg_sys::Path) -> [u64; 4] {
@@ -364,14 +290,7 @@ pub(crate) fn path(node: *const sift_pg_sys::Path) -> [u64; 4] {
     let par = fd_get(p, FD_PATH_PARENT);
     let ptg = fd_get(p, FD_PATH_PATHTARGET);
     let pk = fd_get(p, FD_PATH_PATHKEYS);
-    [
-        pt | (u64::from(pa != 0) << 16)
-            | (u64::from(ps != 0) << 17)
-            | (u64::from(pi.is_null()) << 18),
-        par,
-        ptg,
-        pk,
-    ]
+    [pt | (u64::from(pa != 0) << 16) | (u64::from(ps != 0) << 17) | (u64::from(pi.is_null()) << 18), par, ptg, pk]
 }
 
 pub(crate) fn path_cost(node: *const sift_pg_sys::Path) -> [u64; 4] {
@@ -379,12 +298,7 @@ pub(crate) fn path_cost(node: *const sift_pg_sys::Path) -> [u64; 4] {
     let rw = fd_get(p, FD_PATH_ROWS);
     let sc = fd_get(p, FD_PATH_STARTUP_COST);
     let tc = fd_get(p, FD_PATH_TOTAL_COST);
-    [
-        rw,
-        sc,
-        tc,
-        (inspect::path_outer(p.cast_mut())) as usize as u64,
-    ]
+    [rw, sc, tc, (inspect::path_outer(p.cast_mut())) as usize as u64]
 }
 
 pub(crate) fn path_children(node: *const sift_pg_sys::Path) -> [u64; 4] {
@@ -393,12 +307,7 @@ pub(crate) fn path_children(node: *const sift_pg_sys::Path) -> [u64; 4] {
     match path_tag {
         10 => fd_batch(
             p,
-            [
-                FD_CUSTOMPATH_CUSTOM_PATHS,
-                FD_CUSTOMPATH_METHODS,
-                FD_CUSTOMPATH_CUSTOM_PRIVATE,
-                FD_CUSTOMPATH_FLAGS,
-            ],
+            [FD_CUSTOMPATH_CUSTOM_PATHS, FD_CUSTOMPATH_METHODS, FD_CUSTOMPATH_CUSTOM_PRIVATE, FD_CUSTOMPATH_FLAGS],
         ),
         11..=13 => {
             let o = fd_get(p, FD_JOINPATH_OUTERJOINPATH);

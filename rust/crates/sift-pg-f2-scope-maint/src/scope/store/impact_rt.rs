@@ -10,9 +10,8 @@ use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_col_meta_manifest_version, sift_pg_cur_delta_and_bloom,
-    sift_pg_cur_lineage_handoff_extra, sift_pg_cur_lock_and_edits, sift_pg_dv_refresh_dirty,
-    sift_pg_plan_ensure_inputs, sift_pg_scope_dirty_fast,
+    sift_pg_col_meta_manifest_version, sift_pg_cur_delta_and_bloom, sift_pg_cur_lineage_handoff_extra,
+    sift_pg_cur_lock_and_edits, sift_pg_dv_refresh_dirty, sift_pg_plan_ensure_inputs, sift_pg_scope_dirty_fast,
 };
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
@@ -85,12 +84,8 @@ unsafe fn plan_base_impact(
         }
         sift_pg_plan_ensure_inputs(base.cast(), &mut plan_ptr)?;
         let plan = &*plan_ptr.cast::<PlanSnapshotPrefixC>();
-        let mr = ManifestReadC {
-            entries: plan.partitions,
-            n: plan.npartitions,
-            pad: 0,
-            version: plan.manifest_version,
-        };
+        let mr =
+            ManifestReadC { entries: plan.partitions, n: plan.npartitions, pad: 0, version: plan.manifest_version };
         let mut diff = CSiftF2PartDiff::default();
         sift_rs_f2b_diff_parts_with_mode(
             base.cast(),
@@ -150,10 +145,7 @@ unsafe fn plan_base_impact(
             let has_cd = !plan.tails.is_null() && (*plan.tails.add(i)).has_col_delta;
             any_cd |= has_cd;
             let pe = &partitions_s[i];
-            if pe.total_dead == 0
-                && pe.manifest_gen <= meta.hdr.max_part_gen
-                && !dirty_part_ids.contains(&pe.part_id)
-            {
+            if pe.total_dead == 0 && pe.manifest_gen <= meta.hdr.max_part_gen && !dirty_part_ids.contains(&pe.part_id) {
                 continue;
             }
             let pl = &partlists_s[i];
@@ -186,11 +178,8 @@ unsafe fn plan_base_impact(
                 });
             }
         }
-        let ledger_first_nbytes = if ledger.n > 0 && !ledger.records.is_null() {
-            (*ledger.records).part.nbytes
-        } else {
-            0
-        };
+        let ledger_first_nbytes =
+            if ledger.n > 0 && !ledger.records.is_null() { (*ledger.records).part.nbytes } else { 0 };
         sift_rs_f2b_impact_base(
             &all_g,
             &dirty_g,
@@ -228,19 +217,13 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
             return Ok(());
         }
         let ledger = &*ledger_ptr.cast::<SiftDerivedLedger>();
-        if ledger.n <= 0
-            || ledger.header.derived_state != SIFT_DERIVED_READY
-            || ledger.records.is_null()
-        {
+        if ledger.n <= 0 || ledger.header.derived_state != SIFT_DERIVED_READY || ledger.records.is_null() {
             return Ok(());
         }
         let first = &*ledger.records;
-        let mut meta =
-            super::dj_rt::open_desc_lazy(index, first.part.header_blk, first.part.part_gen)?;
+        let mut meta = super::dj_rt::open_desc_lazy(index, first.part.header_blk, first.part.part_gen)?;
         let res: Result<(), sift_host::SiftError> = (|| {
-            if sift_pg_col_meta_manifest_version(base.cast())
-                > ledger.header.synced_base_manifest_version
-            {
+            if sift_pg_col_meta_manifest_version(base.cast()) > ledger.header.synced_base_manifest_version {
                 plan_base_impact(base, index, ledger, plan, &meta, out)?;
             }
             let (mut busy, mut have_snap, mut got_edits) = (false, false, false);
@@ -260,11 +243,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                 (*out).pairs_lock_busy = true;
             } else if have_snap {
                 let ocr = meta.chunk_reader.cast::<CScopeChunkReader>();
-                let ocr_nchunks = if ocr.is_null() {
-                    0u32
-                } else {
-                    u32::from((*ocr).hdr.nchunks)
-                };
+                let ocr_nchunks = if ocr.is_null() { 0u32 } else { u32::from((*ocr).hdr.nchunks) };
                 let pair_res: Result<(), sift_host::SiftError> = (|| {
                     if !got_edits {
                         sift_rs_f2b_impact_pair(
@@ -281,10 +260,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                         );
                     } else if nkeys > 0 {
                         if !edits.is_null() && sift_scope_member_keys_exact(&meta) {
-                            let nm = sift_f2s_sorted_members(
-                                opt_slice_mut(keys_ptr, nkeys as usize),
-                                nkeys,
-                            );
+                            let nm = sift_f2s_sorted_members(opt_slice_mut(keys_ptr, nkeys as usize), nkeys);
                             let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
                             let dirty_res = sift_pg_scope_dirty_fast(
                                 (&raw const meta).cast(),

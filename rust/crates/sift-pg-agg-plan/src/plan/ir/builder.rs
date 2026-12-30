@@ -1,14 +1,13 @@
 use crate::plan::abi::ir::{
-    SiftRsCatalog, SiftRsPathCost, SiftRsPgCaps, SiftRsPgCostParams, SiftRsQueryIr,
-    c_bytes_to_string, decode_hook_stage, drop_boxed,
+    SiftRsCatalog, SiftRsPathCost, SiftRsPgCaps, SiftRsPgCostParams, SiftRsQueryIr, c_bytes_to_string,
+    decode_hook_stage, drop_boxed,
 };
 use core::ffi::c_char;
 use sift_plan_ir::{
-    AdaptiveBranch, BoolOpKind, BuiltinFunc, CmpOp, CoercionKind, ConstVal, CteIr, CteMaterialize,
-    ExistingPathSummary, ExprId, ExprIr, ExprKind, ExprProps, IndexId, KnownAggKind, ParamKind,
-    PathCost, PgCostParams, PgNodeId, PgRuntimeCaps, QualIr, QueryFlags, QueryIr, RelIdSet, RelIr,
-    RteKind, SiftSourceRef, SortGroupIr, StoreAtt, StoreCaps, StoreCatalogSnapshot,
-    StoreIndexSnapshot, StoreSchema, StoreStats, TargetEntryIr,
+    AdaptiveBranch, BoolOpKind, BuiltinFunc, CmpOp, CoercionKind, ConstVal, CteIr, CteMaterialize, ExistingPathSummary,
+    ExprId, ExprIr, ExprKind, ExprProps, IndexId, KnownAggKind, ParamKind, PathCost, PgCostParams, PgNodeId,
+    PgRuntimeCaps, QualIr, QueryFlags, QueryIr, RelIdSet, RelIr, RteKind, SiftSourceRef, SortGroupIr, StoreAtt,
+    StoreCaps, StoreCatalogSnapshot, StoreIndexSnapshot, StoreSchema, StoreStats, TargetEntryIr,
 };
 use std::sync::Arc;
 pub unsafe fn sift_rs_query_ir_new(
@@ -159,16 +158,8 @@ pub unsafe fn sift_rs_query_ir_add_var_expr(
     let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
         return u32::MAX;
     };
-    let mut e = ExprIr::new(
-        typid,
-        ExprKind::Var {
-            rti,
-            attno,
-            levelsup,
-            nulling_rels: RelIdSet::new(),
-        },
-    )
-    .with_node(PgNodeId(pg_node));
+    let mut e = ExprIr::new(typid, ExprKind::Var { rti, attno, levelsup, nulling_rels: RelIdSet::new() })
+        .with_node(PgNodeId(pg_node));
     e.typmod = typmod;
     e.collid = collation;
     e.props = ExprProps::from_bits(props);
@@ -251,17 +242,10 @@ pub unsafe fn sift_rs_query_ir_add_node_expr(
         let arg_ids: Vec<ExprId> = if args.is_null() || nargs == 0 {
             Vec::new()
         } else {
-            (crate::guard::opt_slice(args, nargs as usize))
-                .iter()
-                .map(|&id| ExprId(id))
-                .collect()
+            (crate::guard::opt_slice(args, nargs as usize)).iter().map(|&id| ExprId(id)).collect()
         };
         let kind = match node_tag {
-            0 => ExprKind::Func {
-                funcid: aux_oid,
-                builtin: decode_builtin(code),
-                args: arg_ids,
-            },
+            0 => ExprKind::Func { funcid: aux_oid, builtin: decode_builtin(code), args: arg_ids },
             1 => ExprKind::Op {
                 opno: aux_oid,
                 funcid: 0,
@@ -431,13 +415,7 @@ pub unsafe fn sift_rs_query_ir_add_target(
             return;
         };
         let name = c_bytes_to_string(name_ptr, name_len);
-        ir_ref.inner.targets.push(TargetEntryIr {
-            resno,
-            name,
-            expr: ExprId(expr_id),
-            resjunk,
-            sort_group_ref,
-        });
+        ir_ref.inner.targets.push(TargetEntryIr { resno, name, expr: ExprId(expr_id), resjunk, sort_group_ref });
     }
 }
 #[derive(Debug)]
@@ -563,9 +541,7 @@ pub unsafe fn sift_rs_query_ir_add_existing_path(
     });
 }
 pub fn sift_rs_catalog_new() -> *mut SiftRsCatalog {
-    Box::into_raw(Box::new(SiftRsCatalog {
-        inner: StoreCatalogSnapshot::default(),
-    }))
+    Box::into_raw(Box::new(SiftRsCatalog { inner: StoreCatalogSnapshot::default() }))
 }
 #[derive(Debug)]
 pub struct SiftRsCatalogAddStoreArgs {
@@ -608,16 +584,10 @@ pub unsafe fn sift_rs_catalog_add_store(
         caps.supports_scope_router = supports_scope_router;
         let mut atts = Vec::with_capacity(natts as usize);
         if !attnos.is_null() && !typids.is_null() && natts > 0 {
-            let (att_slice, typ_slice) = (
-                crate::guard::opt_slice(attnos, natts as usize),
-                crate::guard::opt_slice(typids, natts as usize),
-            );
+            let (att_slice, typ_slice) =
+                (crate::guard::opt_slice(attnos, natts as usize), crate::guard::opt_slice(typids, natts as usize));
             for (&attno, &typid) in att_slice.iter().zip(typ_slice.iter()) {
-                atts.push(StoreAtt {
-                    attno,
-                    typid,
-                    ..StoreAtt::default()
-                });
+                atts.push(StoreAtt { attno, typid, ..StoreAtt::default() });
             }
         }
         let snap = StoreIndexSnapshot {
@@ -632,11 +602,7 @@ pub unsafe fn sift_rs_catalog_add_store(
                 atts,
                 ..StoreSchema::default()
             },
-            stats: StoreStats {
-                live_rows,
-                total_granules,
-                ..StoreStats::default()
-            },
+            stats: StoreStats { live_rows, total_granules, ..StoreStats::default() },
             ..StoreIndexSnapshot::default()
         };
         cat_ref.inner.push(snap).0

@@ -1,13 +1,13 @@
 use super::*;
 use crate::f2::storage::abi::consts::{
-    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_FRAMED, SIFT_ENC_MASK,
+    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
+    SIFT_ENC_FRAMED, SIFT_ENC_MASK,
 };
 use crate::f2::storage::abi::granule::GRANULE_FRAME_ROWS;
 use crate::f2::storage::abi::granule_gp::{
-    CCfiltPred, FILTER_NONE, FILTER_RANGE, SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA,
-    SIFT_CENC_INT_FOR, SIFT_CENC_NUM64, SIFT_CENC_RLE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
-    SIFT_COLS_INT, chunk_zeroed, sift_cc_rs_handle, view_hdr_chunks,
+    CCfiltPred, FILTER_NONE, FILTER_RANGE, SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR,
+    SIFT_CENC_NUM64, SIFT_CENC_RLE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED, SIFT_COLS_INT, chunk_zeroed,
+    sift_cc_rs_handle, view_hdr_chunks,
 };
 use crate::f2::storage::codec::core::RsCcHandle;
 use crate::f2::storage::granule::dec::chunks::cc_blob_open_stack;
@@ -41,33 +41,18 @@ fn intersect_windows(a: &[(i64, i64)], b: &[(i64, i64)]) -> Vec<(i64, i64)> {
 /// Extracts a sound union of `[lo, hi]` windows on `col` implied by `z`.
 /// Returns `true` iff every row matching `z` must have a non-NULL `col` value
 /// inside one of the returned intervals (an empty `out` means unsatisfiable).
-pub(super) unsafe fn zone_test_time_windows(
-    col: c_int,
-    z: &CSiftColPrune,
-    out: &mut Vec<(i64, i64)>,
-) -> bool {
+pub(super) unsafe fn zone_test_time_windows(col: c_int, z: &CSiftColPrune, out: &mut Vec<(i64, i64)>) -> bool {
     unsafe {
         out.clear();
         if z.any {
-            if !z.sip.is_null()
-                || !z.set.is_null()
-                || z.range_head > 0
-                || (z.npreds <= 0 && z.nkids <= 0)
-            {
+            if !z.sip.is_null() || !z.set.is_null() || z.range_head > 0 || (z.npreds <= 0 && z.nkids <= 0) {
                 return false;
             }
             if z.npreds > 0 && !z.preds.is_null() {
                 for k in 0..(z.npreds as usize) {
                     let mut ruse = false;
                     let (mut lo, mut hi) = (0i64, 0i64);
-                    let sat = sift_f2_time_window_leaf(
-                        col,
-                        z.preds.add(k),
-                        1,
-                        &mut ruse,
-                        &mut lo,
-                        &mut hi,
-                    );
+                    let sat = sift_f2_time_window_leaf(col, z.preds.add(k), 1, &mut ruse, &mut lo, &mut hi);
                     if !sat {
                         continue;
                     }
@@ -127,11 +112,7 @@ pub(super) unsafe fn zone_test_time_windows(
 /// Evaluates `SEC_TIME_DAYMASK` against `zone_tests` (including YoY `OR` date
 /// windows). Prunes granule `at` only when all branches of a `zone_test` miss
 /// the granule's daymask and the daymask column has no `col_delta`/exception.
-pub(super) unsafe fn daymask_zone_tests_skip(
-    pr: &CSiftF2PullPrune,
-    dm: *const CSiftDaymask,
-    at: u32,
-) -> bool {
+pub(super) unsafe fn daymask_zone_tests_skip(pr: &CSiftF2PullPrune, dm: *const CSiftDaymask, at: u32) -> bool {
     unsafe {
         if dm.is_null() || pr.nzone_tests <= 0 || pr.zone_tests.is_null() {
             return false;
@@ -143,9 +124,7 @@ pub(super) unsafe fn daymask_zone_tests_skip(
         let mut wins = Vec::new();
         for z in sift_pg_base::guard::opt_slice(pr.zone_tests, pr.nzone_tests.max(0) as usize) {
             if zone_test_time_windows(dm_col, z, &mut wins) {
-                let any_hit = wins
-                    .iter()
-                    .any(|&(lo, hi)| sift_daymask_overlaps(dm.cast(), at, lo, hi));
+                let any_hit = wins.iter().any(|&(lo, hi)| sift_daymask_overlaps(dm.cast(), at, lo, hi));
                 if !any_hit {
                     return true;
                 }
@@ -185,19 +164,14 @@ pub(super) unsafe fn subgran_prune_rows(
         {
             return Ok(true);
         }
-        let (s0, s1) = (
-            *km.sub_off.add(g as usize),
-            *km.sub_off.add((g + 1) as usize),
-        );
+        let (s0, s1) = (*km.sub_off.add(g as usize), *km.sub_off.add((g + 1) as usize));
         let nf = s1.saturating_sub(s0);
         if nf == 0 || nf != nrows.div_ceil(u32::from(SIFT_KEY_SUBGRAN_ROWS)) {
             return Ok(true);
         }
 
         let part_gen = crate::f2::storage::part::base::part_part_gen(pr.part);
-        let mut use_key = pr.npred > 0
-            && part_gen >= pr.keys.trusted_gen
-            && pr.plan.state == SIFT_KEY_PLAN_RANGES;
+        let mut use_key = pr.npred > 0 && part_gen >= pr.keys.trusted_gen && pr.plan.state == SIFT_KEY_PLAN_RANGES;
         if use_key {
             let spec = &(&*f).spec;
             let nsort = spec.nsort.max(0) as usize;
@@ -218,9 +192,7 @@ pub(super) unsafe fn subgran_prune_rows(
                 if pr.npred > 0 && !pr.pred.is_null() {
                     let mut ruse = false;
                     let (mut lo, mut hi) = (0i64, 0i64);
-                    let sat = sift_f2_time_window_leaf(
-                        tcol, pr.pred, pr.npred, &mut ruse, &mut lo, &mut hi,
-                    );
+                    let sat = sift_f2_time_window_leaf(tcol, pr.pred, pr.npred, &mut ruse, &mut lo, &mut hi);
                     if !sat {
                         sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
                             .fill(sift_pg_base::zero::FromZeros::new_zeroed());
@@ -231,10 +203,7 @@ pub(super) unsafe fn subgran_prune_rows(
                     }
                 }
                 if pr.nzone_tests > 0 && !pr.zone_tests.is_null() {
-                    for z in sift_pg_base::guard::opt_slice(
-                        pr.zone_tests,
-                        pr.nzone_tests.max(0) as usize,
-                    ) {
+                    for z in sift_pg_base::guard::opt_slice(pr.zone_tests, pr.nzone_tests.max(0) as usize) {
                         let mut wins = Vec::new();
                         if zone_test_time_windows(tcol, z, &mut wins) {
                             if wins.is_empty() {
@@ -273,9 +242,7 @@ pub(super) unsafe fn subgran_prune_rows(
             let off = ((s0 + fi) as usize) * stride;
             let sub_ptr = km.sub_base.add(off);
             let mut keep = true;
-            if use_key
-                && !{ sift_key_plan_overlaps(plan_ptr, sub_ptr, sub_ptr.add(kb), km.key_bytes) }
-            {
+            if use_key && !{ sift_key_plan_overlaps(plan_ptr, sub_ptr, sub_ptr.add(kb), km.key_bytes) } {
                 keep = false;
             }
             if keep && use_time {
@@ -322,10 +289,7 @@ pub(super) unsafe fn load_chunk_for_cfilt(
         let base_enc = cref.enc & SIFT_ENC_MASK;
         let framed_int = (cref.enc & SIFT_ENC_FRAMED) != 0
             && (cref.flags & SIFT_CHUNK_ALL_VALID) != 0
-            && matches!(
-                base_enc,
-                SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE
-            );
+            && matches!(base_enc, SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE);
         if framed_int && nrows > 0 {
             let nw = (nrows as usize).div_ceil(64);
             let nframes = nrows.div_ceil(GRANULE_FRAME_ROWS);
@@ -417,8 +381,7 @@ pub(super) unsafe fn eval_two_range_cfilt(
         let res = (|| -> Result<Option<bool>, sift_host::SiftError> {
             let nw = (nrows as usize).div_ceil(64);
             if ({ (&*c.ref_).flags } & SIFT_CHUNK_ALL_NULL) != 0 {
-                sift_pg_base::guard::opt_slice_mut(zmask, nw)
-                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                sift_pg_base::guard::opt_slice_mut(zmask, nw).fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 return Ok(Some(false));
             }
             if !c.validity.is_null() {
@@ -436,8 +399,7 @@ pub(super) unsafe fn eval_two_range_cfilt(
                     if hit {
                         sift_pg_base::guard::copy_opt(rows, zmask, nw);
                     } else {
-                        sift_pg_base::guard::opt_slice_mut(zmask, nw)
-                            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                        sift_pg_base::guard::opt_slice_mut(zmask, nw).fill(sift_pg_base::zero::FromZeros::new_zeroed());
                     }
                     Ok(Some(hit))
                 }
@@ -457,13 +419,8 @@ pub(super) unsafe fn eval_two_range_cfilt(
                                 let handle = &*rs.cast::<RsCcHandle>();
                                 let nw = (cnt as usize).div_ceil(64);
                                 let out = sift_pg_base::guard::opt_slice_mut(fdense, nw);
-                                let live_s = (!flive.is_null())
-                                    .then(|| sift_pg_base::guard::opt_slice(flive, nw));
-                                if handle
-                                    .chunk
-                                    .filter_live_two(lo1, hi1, lo2, hi2, live_s, out)
-                                    .is_err()
-                                {
+                                let live_s = (!flive.is_null()).then(|| sift_pg_base::guard::opt_slice(flive, nw));
+                                if handle.chunk.filter_live_two(lo1, hi1, lo2, hi2, live_s, out).is_err() {
                                     return SIFT_CFILT_UNSUPPORTED;
                                 }
                                 SIFT_CFILT_BITS

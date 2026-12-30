@@ -1,13 +1,13 @@
 use crate::abi::vec::SVEC_F64;
 use crate::win::frame::{
-    CSiftWinFrameBuf, frame_row_cell_ptr, frame_row_peer_grp, frame_row_tag, load_row,
-    load_row_meta, sift_r3_mcxt_reset,
+    CSiftWinFrameBuf, frame_row_cell_ptr, frame_row_peer_grp, frame_row_tag, load_row, load_row_meta,
+    sift_r3_mcxt_reset,
 };
 use crate::win::stream_abi::{
-    CSiftWinFrame, CSiftWinFuncSpec, CSiftWinNum, CSiftWinVal, CSiftWindowSpec, CWinI128, SWIN_AVG,
-    SWIN_COUNT, SWIN_COUNT_STAR, SWIN_CUME_DIST, SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG,
-    SWIN_LAST_VALUE, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK,
-    SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM, sift_win_avg_integer, win_f8_add,
+    CSiftWinFrame, CSiftWinFuncSpec, CSiftWinNum, CSiftWinVal, CSiftWindowSpec, CWinI128, SWIN_AVG, SWIN_COUNT,
+    SWIN_COUNT_STAR, SWIN_CUME_DIST, SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LAST_VALUE, SWIN_LEAD, SWIN_MAX,
+    SWIN_MIN, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK, SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM,
+    sift_win_avg_integer, win_f8_add,
 };
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -15,8 +15,8 @@ use sift_abi::float::f8_cmp;
 use sift_agg_exec::win::frame_math::{
     EXCL_NONE, FrameDesc, PeerRange, cume_dist, effective_frame as safe_effective_frame,
     frame_bounds as safe_frame_bounds, is_full_partition_agg as safe_is_full_partition_agg,
-    kth_included as safe_kth_included, last_included as safe_last_included, ntile_bucket,
-    percent_rank, row_excluded as safe_row_excluded,
+    kth_included as safe_kth_included, last_included as safe_last_included, ntile_bucket, percent_rank,
+    row_excluded as safe_row_excluded,
 };
 use sift_host::SiftError;
 #[inline]
@@ -44,10 +44,7 @@ const fn effective_frame(spec: &CSiftWindowSpec, fn_spec: &CSiftWinFuncSpec) -> 
 #[inline]
 fn peer_range_at(fb: &CSiftWinFrameBuf, g: u64) -> PeerRange {
     let p = unsafe { *fb.peers.add(g as usize) };
-    PeerRange {
-        start: p.start,
-        end: p.end,
-    }
+    PeerRange { start: p.start, end: p.end }
 }
 fn frame_bounds(fb: &CSiftWinFrameBuf, fr: FrameDesc, r: u64, g: u64) -> (i64, i64) {
     let peers_raw = if fb.npeers == 0 || fb.peers.is_null() {
@@ -58,20 +55,11 @@ fn frame_bounds(fb: &CSiftWinFrameBuf, fr: FrameDesc, r: u64, g: u64) -> (i64, i
     let mut stack_peers = [PeerRange::default(); 64];
     if peers_raw.len() <= stack_peers.len() {
         for (dst, src) in stack_peers.iter_mut().zip(peers_raw.iter()) {
-            *dst = PeerRange {
-                start: src.start,
-                end: src.end,
-            };
+            *dst = PeerRange { start: src.start, end: src.end };
         }
         return safe_frame_bounds(fb.nrows, &stack_peers[..peers_raw.len()], fr, r, g);
     }
-    let peers: Vec<PeerRange> = peers_raw
-        .iter()
-        .map(|p| PeerRange {
-            start: p.start,
-            end: p.end,
-        })
-        .collect();
+    let peers: Vec<PeerRange> = peers_raw.iter().map(|p| PeerRange { start: p.start, end: p.end }).collect();
     safe_frame_bounds(fb.nrows, &peers, fr, r, g)
 }
 #[inline]
@@ -145,11 +133,7 @@ unsafe fn eval_agg_range(
             }
             if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
                 if flt {
-                    sum_f = if cnt > 0 {
-                        win_f8_add(fn_spec, sum_f, cell.arg.as_f64())?
-                    } else {
-                        cell.arg.as_f64()
-                    };
+                    sum_f = if cnt > 0 { win_f8_add(fn_spec, sum_f, cell.arg.as_f64())? } else { cell.arg.as_f64() };
                 } else {
                     sum_i = sum_i.wrapping_add(i128::from(cell.arg.as_i64()));
                 }
@@ -162,11 +146,7 @@ unsafe fn eval_agg_range(
                     if if mn { c >= 0 } else { c <= 0 } {
                         mm = cell.arg;
                     }
-                } else if if mn {
-                    cell.arg.as_i64() < mm.as_i64()
-                } else {
-                    cell.arg.as_i64() > mm.as_i64()
-                } {
+                } else if if mn { cell.arg.as_i64() < mm.as_i64() } else { cell.arg.as_i64() > mm.as_i64() } {
                     mm = cell.arg;
                 }
             }
@@ -183,24 +163,15 @@ unsafe fn eval_agg_range(
         }
         *isnull = false;
         if fn_spec.kind == SWIN_SUM {
-            *out = if flt {
-                CSiftWinVal::from_f64(sum_f)
-            } else {
-                CSiftWinVal::from_i128(sum_i)
-            };
+            *out = if flt { CSiftWinVal::from_f64(sum_f) } else { CSiftWinVal::from_i128(sum_i) };
         } else if fn_spec.kind == SWIN_AVG {
             if flt {
                 *out = CSiftWinVal::from_f64(sum_f / (cnt as f64));
             } else {
                 let mut num = CSiftWinNum::default();
-                let sum128 = CWinI128 {
-                    lo: sum_i as u64,
-                    hi: (sum_i >> 64) as i64,
-                };
+                let sum128 = CWinI128 { lo: sum_i as u64, hi: (sum_i >> 64) as i64 };
                 if !sift_win_avg_integer(sum128, cnt, &mut num) {
-                    return Err(SiftError::invariant(
-                        "window: the average of integers does not fit",
-                    ));
+                    return Err(SiftError::invariant("window: the average of integers does not fit"));
                 }
                 *out = CSiftWinVal::from_num(num);
             }
@@ -242,11 +213,7 @@ unsafe fn init_ntile(
             let ff = &mut *fb.func.add(f);
             ff.ntile_null = pos >= fb.nrows;
             ff.ntile_start = pos;
-            ff.ntile_n = if ff.ntile_null {
-                0
-            } else {
-                (*frame_row_cell_ptr(cur, f)).arg.as_i64()
-            };
+            ff.ntile_n = if ff.ntile_null { 0 } else { (*frame_row_cell_ptr(cur, f)).arg.as_i64() };
         }
         let ff = &*fb.func.add(f);
         if !ff.ntile_null && ff.ntile_n <= 0 {
@@ -270,10 +237,7 @@ pub unsafe fn sift_rs_win_frame_finish(fb_ptr: *mut CSiftWinFrameBuf) -> Result<
         let (row0, scratch, part_cx) = (fb.cur, fb.scratch, fb.part_cx);
         load_row(fb, 0, row0, part_cx)?;
         let nf = fb.spec.n_funcs as usize;
-        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
-            .iter()
-            .enumerate()
-        {
+        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf).iter().enumerate() {
             let fr = effective_frame(&fb.spec, &fn_spec);
             if fn_spec.kind == SWIN_NTILE {
                 init_ntile(fb, f, &fn_spec, row0)?;
@@ -302,10 +266,7 @@ pub unsafe fn sift_rs_win_frame_finish(fb_ptr: *mut CSiftWinFrameBuf) -> Result<
     }
     Ok(())
 }
-pub unsafe fn sift_rs_win_frame_next(
-    fb_ptr: *mut CSiftWinFrameBuf,
-    out_row: *mut u8,
-) -> Result<bool, SiftError> {
+pub unsafe fn sift_rs_win_frame_next(fb_ptr: *mut CSiftWinFrameBuf, out_row: *mut u8) -> Result<bool, SiftError> {
     unsafe {
         let fb = &mut *fb_ptr;
         if !fb.finished {
@@ -329,10 +290,7 @@ pub unsafe fn sift_rs_win_frame_next(
         let nf = fb.spec.n_funcs as usize;
         let out_res = out_row.add(16).cast::<CSiftWinVal>();
         let flags = out_res.add(nf).cast::<bool>();
-        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
-            .iter()
-            .enumerate()
-        {
+        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf).iter().enumerate() {
             let mut val = CSiftWinVal::default();
             let (mut isnull, mut isnan_res) = (false, false);
             let peer = *fb.peers.add(g as usize);
@@ -347,11 +305,7 @@ pub unsafe fn sift_rs_win_frame_next(
                     if ff.ntile_null || r < ff.ntile_start {
                         isnull = true;
                     } else {
-                        val = CSiftWinVal::from_i64(ntile_bucket(
-                            p,
-                            ff.ntile_n as u64,
-                            r - ff.ntile_start,
-                        ));
+                        val = CSiftWinVal::from_i64(ntile_bucket(p, ff.ntile_n as u64, r - ff.ntile_start));
                     }
                 }
                 SWIN_LAG => {
@@ -390,16 +344,8 @@ pub unsafe fn sift_rs_win_frame_next(
                 }
                 SWIN_NTH_VALUE => {
                     let cell = *frame_row_cell_ptr(cur, f);
-                    let n_null = if fn_spec.nth_const {
-                        fn_spec.nth_null
-                    } else {
-                        cell.nth_null
-                    };
-                    let n_val = if fn_spec.nth_const {
-                        fn_spec.nth_val
-                    } else {
-                        cell.nth
-                    };
+                    let n_null = if fn_spec.nth_const { fn_spec.nth_null } else { cell.nth_null };
+                    let n_val = if fn_spec.nth_const { fn_spec.nth_val } else { cell.nth };
                     if n_null {
                         isnull = true;
                     } else if n_val <= 0 {
@@ -421,19 +367,7 @@ pub unsafe fn sift_rs_win_frame_next(
                         isnull = ff.full_null;
                     } else {
                         let (lo, hi) = frame_bounds(fb, fr, r, g);
-                        eval_agg_range(
-                            fb,
-                            f,
-                            &fn_spec,
-                            fr.exclude,
-                            lo,
-                            hi,
-                            r,
-                            g,
-                            scratch,
-                            &mut val,
-                            &mut isnull,
-                        )?;
+                        eval_agg_range(fb, f, &fn_spec, fr.exclude, lo, hi, r, g, scratch, &mut val, &mut isnull)?;
                     }
                 }
             }

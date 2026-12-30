@@ -3,35 +3,30 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
-use sift_pg_runtime::root::extent::{
-    SiftExtVec, SiftExtent, sift_ext_append, sift_ext_vec_add, sift_ext_vec_drain,
-};
+use sift_pg_runtime::root::extent::{SiftExtVec, SiftExtent, sift_ext_append, sift_ext_vec_add, sift_ext_vec_drain};
 use sift_pg_runtime::root::filter::{
     sift_filter_add_page, sift_filter_block, sift_filter_create, sift_filter_has, sift_filter_sb,
 };
 use sift_pg_runtime::root::format_ux::{
-    SiftUxOp, sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_fmt_ratio,
-    sift_fmt_size_summary, sift_ux_build_line, sift_ux_check_line, sift_ux_maintain_line,
-    sift_ux_should_emit_build, sift_ux_should_emit_timing, sift_ux_upgrade_line,
-    sift_ux_vacuum_line,
+    SiftUxOp, sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_fmt_ratio, sift_fmt_size_summary,
+    sift_ux_build_line, sift_ux_check_line, sift_ux_maintain_line, sift_ux_should_emit_build,
+    sift_ux_should_emit_timing, sift_ux_upgrade_line, sift_ux_vacuum_line,
 };
 use sift_pg_runtime::root::range::{
-    SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SiftBound, SiftComp, SiftRange,
-    sift_bound_clear, sift_bound_cmp, sift_bound_comp, sift_bound_depth, sift_bound_pack,
-    sift_bound_prefix_next, sift_bound_push_i64, sift_bound_push_key_i64, sift_bound_push_key_null,
-    sift_bound_push_tid, sift_bound_set_tid, sift_bound_tid, sift_bound_unpack, sift_prefix_range,
-    sift_range_apart, sift_range_contains, sift_range_overlap,
+    SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SiftBound, SiftComp, SiftRange, sift_bound_clear,
+    sift_bound_cmp, sift_bound_comp, sift_bound_depth, sift_bound_pack, sift_bound_prefix_next, sift_bound_push_i64,
+    sift_bound_push_key_i64, sift_bound_push_key_null, sift_bound_push_tid, sift_bound_set_tid, sift_bound_tid,
+    sift_bound_unpack, sift_prefix_range, sift_range_apart, sift_range_contains, sift_range_overlap,
 };
 use sift_pg_runtime::root::span::sift_rs_span_fail_msg;
 use sift_pg_runtime::root::tidbridge::{
-    SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidProbe, SiftTidRowLoc,
-    sift_tidbridge_add_page_mask, sift_tidbridge_add_rowloc, sift_tidbridge_add_score,
-    sift_tidbridge_add_tid, sift_tidbridge_bytes, sift_tidbridge_create, sift_tidbridge_reset,
+    SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidProbe, SiftTidRowLoc, sift_tidbridge_add_page_mask,
+    sift_tidbridge_add_rowloc, sift_tidbridge_add_score, sift_tidbridge_add_tid, sift_tidbridge_bytes,
+    sift_tidbridge_create, sift_tidbridge_reset,
 };
 use sift_pg_runtime::root::tidbridge_probe::{
-    sift_tidbridge_block_mask, sift_tidbridge_finalize, sift_tidbridge_from_docids,
-    sift_tidbridge_granule_may_match, sift_tidbridge_probe_sb, sift_tidbridge_probe_tid,
-    sift_tidbridge_probe_vec, sift_tidbridge_rowloc,
+    sift_tidbridge_block_mask, sift_tidbridge_finalize, sift_tidbridge_from_docids, sift_tidbridge_granule_may_match,
+    sift_tidbridge_probe_sb, sift_tidbridge_probe_tid, sift_tidbridge_probe_vec, sift_tidbridge_rowloc,
 };
 use sift_pg_runtime::root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS};
 
@@ -53,13 +48,7 @@ pub unsafe extern "C" fn sift_host_alloc(
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
     // SAFETY: valid layout.
-    let raw = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let raw = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     if raw.is_null() {
         return ptr::null_mut();
     }
@@ -100,11 +89,7 @@ pub unsafe extern "C" fn sift_host_realloc(
     unsafe {
         let dst = sift_host_alloc(ptr::null_mut(), tracker, new_bytes, 16, false, err);
         if !dst.is_null() {
-            ptr::copy_nonoverlapping(
-                ptr_in.cast::<u8>(),
-                dst.cast::<u8>(),
-                old_bytes.min(new_bytes),
-            );
+            ptr::copy_nonoverlapping(ptr_in.cast::<u8>(), dst.cast::<u8>(), old_bytes.min(new_bytes));
             sift_host_free(ptr_in);
         }
         dst
@@ -141,16 +126,9 @@ fn cbuf_str(buf: &[c_char]) -> &str {
 
 #[test]
 fn extent_vec_add_append_drain() {
-    let mut v = SiftExtVec {
-        ext: ptr::null_mut(),
-        n: 0,
-        cap: 0,
-    };
+    let mut v = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
     for i in 0..20u32 {
-        let e = SiftExtent {
-            start: i * 10,
-            nblocks: 5,
-        };
+        let e = SiftExtent { start: i * 10, nblocks: 5 };
         // SAFETY: valid pointers.
         unsafe { sift_ext_vec_add(&mut v, &e) };
     }
@@ -164,10 +142,7 @@ fn extent_vec_add_append_drain() {
     assert_eq!(v.n, 0);
     assert_eq!(ndst, 20);
 
-    let extra = [SiftExtent {
-        start: 999,
-        nblocks: 3,
-    }];
+    let extra = [SiftExtent { start: 999, nblocks: 3 }];
     // SAFETY: valid pointers.
     unsafe { sift_ext_append(&mut dst, &mut ndst, extra.as_ptr(), 1) };
     assert_eq!(ndst, 21);
@@ -241,10 +216,7 @@ fn format_ux_quantities_and_lines() {
         sift_ux_check_line(buf.as_mut_ptr(), buf.len(), &op);
         assert!(cbuf_str(&buf).contains("1,000 rows verified"));
     }
-    let up = SiftUxOp {
-        format_before: c"1.x".as_ptr(),
-        ..op
-    };
+    let up = SiftUxOp { format_before: c"1.x".as_ptr(), ..op };
     // SAFETY: valid buffer and `up`.
     unsafe {
         sift_ux_upgrade_line(buf.as_mut_ptr(), buf.len(), &up);
@@ -254,11 +226,7 @@ fn format_ux_quantities_and_lines() {
 
 #[test]
 fn range_bounds_and_weighted_interval_scheduling() {
-    let mut a = SiftBound {
-        len: 0,
-        ncomp: 0,
-        bytes: [0; 38],
-    };
+    let mut a = SiftBound { len: 0, ncomp: 0, bytes: [0; 38] };
     let mut b = a;
     // SAFETY: valid pointers.
     unsafe {
@@ -282,21 +250,13 @@ fn range_bounds_and_weighted_interval_scheduling() {
         assert!(sift_bound_tid(&b, &mut tid));
         assert_eq!(tid, 77);
 
-        let mut pref = SiftBound {
-            len: 0,
-            ncomp: 0,
-            bytes: [0; 38],
-        };
+        let mut pref = SiftBound { len: 0, ncomp: 0, bytes: [0; 38] };
         assert!(sift_bound_push_key_null(&mut pref, SIFT_KEY_NULLS_FIRST));
         let mut next = pref;
         assert!(sift_bound_prefix_next(&pref, &mut next));
         assert!(sift_bound_cmp(&pref, &next) < 0);
 
-        let mut p2 = SiftBound {
-            len: 0,
-            ncomp: 0,
-            bytes: [0; 38],
-        };
+        let mut p2 = SiftBound { len: 0, ncomp: 0, bytes: [0; 38] };
         assert!(sift_bound_push_key_i64(&mut p2, 10, SIFT_KEY_DESC));
         let mut pr = SiftRange { lo: p2, hi: p2 };
         sift_prefix_range(&p2, 2, &mut pr);
@@ -305,28 +265,15 @@ fn range_bounds_and_weighted_interval_scheduling() {
     }
 
     let make_b = |v: i64| {
-        let mut x = SiftBound {
-            len: 0,
-            ncomp: 0,
-            bytes: [0; 38],
-        };
+        let mut x = SiftBound { len: 0, ncomp: 0, bytes: [0; 38] };
         // SAFETY: local `SiftBound`.
         unsafe { sift_bound_push_i64(&mut x, v) };
         x
     };
     let ranges = [
-        SiftRange {
-            lo: make_b(1),
-            hi: make_b(3),
-        },
-        SiftRange {
-            lo: make_b(2),
-            hi: make_b(5),
-        },
-        SiftRange {
-            lo: make_b(4),
-            hi: make_b(6),
-        },
+        SiftRange { lo: make_b(1), hi: make_b(3) },
+        SiftRange { lo: make_b(2), hi: make_b(5) },
+        SiftRange { lo: make_b(4), hi: make_b(6) },
     ];
     let weights = [10u64, 15, 10];
     let mut out = [0u32; 3];
@@ -341,10 +288,7 @@ fn span_fail_message_and_filter_and_tidbridge() {
     let mut msg: [c_char; 128] = [0; 128];
     // SAFETY: valid pointers.
     unsafe { sift_rs_span_fail_msg(c"u32".as_ptr(), 4, 2, msg.as_mut_ptr(), msg.len()) };
-    assert_eq!(
-        cbuf_str(&msg),
-        "corrupt data: a read of u32 needs 4 bytes, 2 are left"
-    );
+    assert_eq!(cbuf_str(&msg), "corrupt data: a read of u32 needs 4 bytes, 2 are left");
 
     // SAFETY: valid test allocator.
     unsafe {
@@ -367,18 +311,10 @@ fn span_fail_message_and_filter_and_tidbridge() {
 
     // SAFETY: valid test allocator.
     unsafe {
-        let br = sift_tidbridge_create(
-            ptr::null_mut(),
-            1024 * 1024,
-            SIFT_TBR_HAS_SCORES | SIFT_TBR_HAS_ROWLOC,
-        );
+        let br = sift_tidbridge_create(ptr::null_mut(), 1024 * 1024, SIFT_TBR_HAS_SCORES | SIFT_TBR_HAS_ROWLOC);
         let k1 = (5u64 << 16) | 3;
         let k2 = (5u64 << 16) | 19;
-        let loc1 = SiftTidRowLoc {
-            local_g: 7,
-            part_slot: 2,
-            row_ord: 11,
-        };
+        let loc1 = SiftTidRowLoc { local_g: 7, part_slot: 2, row_ord: 11 };
         sift_tidbridge_add_score(br, k1, 1.5);
         sift_tidbridge_add_rowloc(br, k1, loc1);
         sift_tidbridge_add_score(br, k2, 2.25);
@@ -386,18 +322,12 @@ fn span_fail_message_and_filter_and_tidbridge() {
         sift_tidbridge_finalize(br);
 
         let mut sc = 0.0f32;
-        assert_eq!(
-            sift_tidbridge_probe_tid(br, k1, &mut sc),
-            SiftTidProbe::Exact
-        );
+        assert_eq!(sift_tidbridge_probe_tid(br, k1, &mut sc), SiftTidProbe::Exact);
         assert_eq!(sc, 1.5);
         let mut got_loc = SiftTidRowLoc::default();
         assert!(sift_tidbridge_rowloc(br, k1, &mut got_loc));
         assert_eq!(got_loc, loc1);
-        assert_eq!(
-            sift_tidbridge_probe_tid(br, (5u64 << 16) | 4, ptr::null_mut()),
-            SiftTidProbe::No
-        );
+        assert_eq!(sift_tidbridge_probe_tid(br, (5u64 << 16) | 4, ptr::null_mut()), SiftTidProbe::No);
 
         let sb = sift_tidbridge_probe_sb(br, 0);
         assert!(!sb.is_null());
@@ -410,14 +340,8 @@ fn span_fail_message_and_filter_and_tidbridge() {
         let tids = [k1, (5u64 << 16) | 4, k2];
         let mut live_out = [0u64; 1];
         let mut scores_out = [0.0f32; 3];
-        let kept = sift_tidbridge_probe_vec(
-            br,
-            tids.as_ptr(),
-            ptr::null(),
-            3,
-            live_out.as_mut_ptr(),
-            scores_out.as_mut_ptr(),
-        );
+        let kept =
+            sift_tidbridge_probe_vec(br, tids.as_ptr(), ptr::null(), 3, live_out.as_mut_ptr(), scores_out.as_mut_ptr());
         assert_eq!(kept, 2);
         assert_eq!(live_out[0], 0b101);
         assert_eq!(scores_out[0], 1.5);
@@ -431,17 +355,11 @@ fn span_fail_message_and_filter_and_tidbridge() {
         let br2 = sift_tidbridge_create(ptr::null_mut(), 1024 * 1024, 0);
         sift_tidbridge_add_page_mask(br2, 5, pm.as_ptr());
         sift_tidbridge_finalize(br2);
-        assert_eq!(
-            sift_tidbridge_probe_tid(br2, (5u64 << 16) | 5, ptr::null_mut()),
-            SiftTidProbe::Exact
-        );
+        assert_eq!(sift_tidbridge_probe_tid(br2, (5u64 << 16) | 5, ptr::null_mut()), SiftTidProbe::Exact);
 
         let docs = [0u64, 1, 100];
         let br3 = sift_tidbridge_from_docids(ptr::null_mut(), docs.as_ptr(), 3, 100);
-        assert_eq!(
-            sift_tidbridge_probe_tid(br3, (1u64 << 16) | 1, ptr::null_mut()),
-            SiftTidProbe::Exact
-        );
+        assert_eq!(sift_tidbridge_probe_tid(br3, (1u64 << 16) | 1, ptr::null_mut()), SiftTidProbe::Exact);
         for b in [br, br2, br3] {
             sift_host_free((*b).sbs.cast());
             sift_host_free((*b).pages.cast());
@@ -464,9 +382,7 @@ fn span_fail_message_and_filter_and_tidbridge() {
 #[test]
 fn pg_only_pure_algorithms() {
     use sift_pg_runtime::root::cache::limit::sift_cache_auto_cap_kb;
-    use sift_pg_runtime::root::col::cluster::{
-        SiftClusterZone, SiftLeafClust, sift_col_leaf_clustering,
-    };
+    use sift_pg_runtime::root::col::cluster::{SiftClusterZone, SiftLeafClust, sift_col_leaf_clustering};
     use sift_pg_runtime::root::col::dictcache_api::sift_cdict_parsed_bytes;
     use sift_pg_runtime::root::col::source_fold::sift_rs_srcfold_and_gate;
     use sift_pg_runtime::root::col::suggest::{
@@ -479,21 +395,9 @@ fn pg_only_pure_algorithms() {
     assert_eq!(sift_cdict_parsed_bytes(100, 10), 340);
 
     let mut za = [
-        SiftClusterZone {
-            order: 2,
-            lo: 10.0,
-            hi: 15.0,
-        },
-        SiftClusterZone {
-            order: 1,
-            lo: 0.0,
-            hi: 5.0,
-        },
-        SiftClusterZone {
-            order: 3,
-            lo: 20.0,
-            hi: 25.0,
-        },
+        SiftClusterZone { order: 2, lo: 10.0, hi: 15.0 },
+        SiftClusterZone { order: 1, lo: 0.0, hi: 5.0 },
+        SiftClusterZone { order: 3, lo: 20.0, hi: 25.0 },
     ];
     let mut lc = SiftLeafClust {
         n: 0,

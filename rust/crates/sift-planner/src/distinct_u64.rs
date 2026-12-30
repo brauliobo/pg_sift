@@ -42,12 +42,7 @@ pub struct SiftDuStats {
 }
 
 /// Shared open-addressing rehash for any entry type `T` with empty predicate and hash function.
-pub fn rehash_entries<T: Copy>(
-    dst: &mut [T],
-    src: &[T],
-    is_empty: impl Fn(&T) -> bool,
-    hash_of: impl Fn(&T) -> u64,
-) {
+pub fn rehash_entries<T: Copy>(dst: &mut [T], src: &[T], is_empty: impl Fn(&T) -> bool, hash_of: impl Fn(&T) -> u64) {
     if dst.is_empty() {
         return;
     }
@@ -111,22 +106,14 @@ pub struct DistinctU64Core {
 
 impl DistinctU64Core {
     pub fn new(budget: u64) -> Self {
-        Self {
-            key: vec![0u64; DU64_FIRST_CAP],
-            count: 0,
-            budget,
-            has_zero: false,
-        }
+        Self { key: vec![0u64; DU64_FIRST_CAP], count: 0, budget, has_zero: false }
     }
 
     #[inline]
     fn next_cap(&self) -> usize {
         let cap = self.key.len();
         let mult = if cap >= DU64_WIDE_FROM
-            && (cap as u64)
-                .saturating_mul(5)
-                .saturating_mul(size_of::<u64>() as u64)
-                <= self.budget
+            && (cap as u64).saturating_mul(5).saturating_mul(size_of::<u64>() as u64) <= self.budget
         {
             4
         } else {

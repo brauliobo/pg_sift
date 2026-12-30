@@ -1,8 +1,8 @@
 use super::bsort::sift_bsort_end;
 use super::bsort_cursor::sift_rs_bsort_get_slot;
 use super::rank::{
-    CRankKeyInit, RankKeyState, RankState, kind_from_u32, rank_fill, rank_free,
-    sift_apc_rank_clear_slot, sift_apc_rank_store_tuple,
+    CRankKeyInit, RankKeyState, RankState, kind_from_u32, rank_fill, rank_free, sift_apc_rank_clear_slot,
+    sift_apc_rank_store_tuple,
 };
 use crate::hooks::{explain_group, explain_int, explain_text, explain_uint};
 use core::ffi::{c_char, c_int, c_void};
@@ -119,11 +119,7 @@ pub unsafe fn sift_rs_rank_new(
 pub unsafe extern "C" fn sift_rs_rank_drop(ptr: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RankState>()) };
 }
-pub unsafe fn sift_rs_rank_exec(
-    st: *mut RankState,
-    forward: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_rank_exec(st: *mut RankState, forward: bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let ex = &mut *st;
         if !ex.done {
@@ -243,16 +239,8 @@ pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: &mut CRankExp
         let mut info = CRankExplainInfo {
             done: ex.done,
             has_ts: !ex.ts.is_null(),
-            ts_spilled: if !ex.ts.is_null() {
-                super::bsort::sift_bsort_spilled(ex.ts)
-            } else {
-                false
-            },
-            ts_spilled_bytes: if !ex.ts.is_null() {
-                super::bsort::sift_bsort_spilled_bytes(ex.ts)
-            } else {
-                0
-            },
+            ts_spilled: if !ex.ts.is_null() { super::bsort::sift_bsort_spilled(ex.ts) } else { false },
+            ts_spilled_bytes: if !ex.ts.is_null() { super::bsort::sift_bsort_spilled_bytes(ex.ts) } else { 0 },
             why_code: ex.why_code,
             prefix_keys: ex.prefix_keys,
             nkeys: ex.keys.len() as i32,
@@ -268,11 +256,7 @@ pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: &mut CRankExp
         *out = info;
     }
 }
-pub unsafe extern "C" fn sift_tgv_rank_begin(
-    node: *mut sift_abi::PgNode,
-    estate: *mut PgExecutorState,
-    eflags: c_int,
-) {
+pub unsafe extern "C" fn sift_tgv_rank_begin(node: *mut sift_abi::PgNode, estate: *mut PgExecutorState, eflags: c_int) {
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut init = [CRankKeyInit {
@@ -287,14 +271,7 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
                 ssup: ptr::null_mut(),
             }; RANK_MAX_KEYS];
             let mut inputs = RankInputs::default();
-            st_try!(sift_rank_begin_pg(
-                node,
-                estate,
-                eflags,
-                init.as_mut_ptr(),
-                &mut inputs,
-                eb
-            ));
+            st_try!(sift_rank_begin_pg(node, estate, eflags, init.as_mut_ptr(), &mut inputs, eb));
             let rs = sift_rs_rank_new(
                 inputs.parent.cast(),
                 inputs.context,
@@ -306,19 +283,11 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
                 inputs.random,
                 opt_slice(init.as_ptr(), inputs.nkeys.max(0) as usize),
             );
-            sift_rank_own(
-                node.cast(),
-                inputs.parent.cast(),
-                rs.cast(),
-                sift_rs_rank_drop,
-                eb,
-            )
+            sift_rank_own(node.cast(), inputs.parent.cast(), rs.cast(), sift_rs_rank_drop, eb)
         });
     }
 }
-pub unsafe extern "C" fn sift_tgv_rank_exec(
-    node: *mut sift_abi::PgNode,
-) -> *mut sift_abi::HostSlot {
+pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut sift_abi::PgNode) -> *mut sift_abi::HostSlot {
     let mut slot = ptr::null_mut();
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
@@ -342,12 +311,7 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut sift_abi::PgNode) {
             let mut reuse = false;
             st_try!(sift_rank_rescan_pg(node, &mut reuse, eb));
             let mut rewound = false;
-            st_try!(sift_rs_rank_rescan(
-                sift_rank_state(node.cast()).cast(),
-                reuse,
-                &mut rewound,
-                eb
-            ));
+            st_try!(sift_rs_rank_rescan(sift_rank_state(node.cast()).cast(), reuse, &mut rewound, eb));
             if !rewound {
                 st_try!(sift_rank_rescan_child(node, eb));
             }
@@ -368,13 +332,7 @@ unsafe fn rank_explain_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut analyze, mut text_fmt) = (false, false);
-        sift_pg_base::host_result!(sift_rank_explain_keys(
-            node,
-            ancestors.cast(),
-            es,
-            &mut analyze,
-            &mut text_fmt
-        ))?;
+        sift_pg_base::host_result!(sift_rank_explain_keys(node, ancestors.cast(), es, &mut analyze, &mut text_fmt))?;
         let mut info = CRankExplainInfo {
             done: false,
             has_ts: false,
@@ -393,16 +351,8 @@ unsafe fn rank_explain_inner(
             return Ok(());
         }
         if info.has_ts {
-            let m = if info.ts_spilled {
-                c"External block sort"
-            } else {
-                c"Block sort"
-            };
-            let why = if info.why_code == 1 {
-                c"memory"
-            } else {
-                c"distinct values"
-            };
+            let m = if info.ts_spilled { c"External block sort" } else { c"Block sort" };
+            let why = if info.why_code == 1 { c"memory" } else { c"distinct values" };
             sift_pg_base::host_result!(explain_text(es, c"Sort Method".as_ptr(), m.as_ptr()))?;
             sift_pg_base::host_result!(explain_text(es, c"Sort Fallback".as_ptr(), why.as_ptr()))?;
             return sift_pg_base::host_result!(explain_uint(
@@ -413,29 +363,16 @@ unsafe fn rank_explain_inner(
             ));
         }
         if info.prefix_keys < info.nkeys {
-            sift_pg_base::host_result!(explain_text(
-                es,
-                c"Sort Method".as_ptr(),
-                c"Value ranks (prefix)".as_ptr()
-            ))?;
+            sift_pg_base::host_result!(explain_text(es, c"Sort Method".as_ptr(), c"Value ranks (prefix)".as_ptr()))?;
             sift_pg_base::host_result!(explain_int(
                 es,
                 c"Prefix Sort Keys".as_ptr(),
                 ptr::null(),
                 i64::from(info.prefix_keys)
             ))?;
-            sift_pg_base::host_result!(explain_uint(
-                es,
-                c"Tie Groups".as_ptr(),
-                ptr::null(),
-                info.ntie_groups
-            ))?;
+            sift_pg_base::host_result!(explain_uint(es, c"Tie Groups".as_ptr(), ptr::null(), info.ntie_groups))?;
         } else {
-            sift_pg_base::host_result!(explain_text(
-                es,
-                c"Sort Method".as_ptr(),
-                c"Value ranks".as_ptr()
-            ))?;
+            sift_pg_base::host_result!(explain_text(es, c"Sort Method".as_ptr(), c"Value ranks".as_ptr()))?;
         }
         let nk = (info.nkeys.max(0) as usize).min(RANK_MAX_KEYS);
         if text_fmt {
@@ -466,18 +403,9 @@ unsafe fn rank_explain_inner(
                 let lbl = format!("Key {}\0", i + 1);
                 let lp = lbl.as_ptr().cast::<c_char>();
                 if info.key_kind[i] == 0 {
-                    sift_pg_base::host_result!(explain_uint(
-                        es,
-                        lp,
-                        ptr::null(),
-                        u64::from(info.key_nd[i])
-                    ))?;
+                    sift_pg_base::host_result!(explain_uint(es, lp, ptr::null(), u64::from(info.key_nd[i])))?;
                 } else {
-                    let txt = if info.key_kind[i] == 4 {
-                        c"raw"
-                    } else {
-                        c"direct"
-                    };
+                    let txt = if info.key_kind[i] == 4 { c"raw" } else { c"direct" };
                     sift_pg_base::host_result!(explain_text(es, lp, txt.as_ptr()))?;
                 }
             }

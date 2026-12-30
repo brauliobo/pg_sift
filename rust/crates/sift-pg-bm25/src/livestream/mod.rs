@@ -1,8 +1,7 @@
 use super::host::{pg_mcxt_delete, pg_pfree};
 use super::seg_abi::{
-    CDocCache, CDocIndex, CDocMap, CDocSet, CLive2, CSBDocs, CSiftDocChunk, CSiftDocSBRef,
-    CSiftSegSink, CSiftSegment, SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_MAX_FIELDS,
-    SIFT_SB_PAGES,
+    CDocCache, CDocIndex, CDocMap, CDocSet, CLive2, CSBDocs, CSiftDocChunk, CSiftDocSBRef, CSiftSegSink, CSiftSegment,
+    SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_MAX_FIELDS, SIFT_SB_PAGES,
 };
 use crate::SiftTermInfo;
 use core::ffi::{c_int, c_void};
@@ -16,8 +15,8 @@ mod doccache;
 mod stream;
 use cursor::term_close;
 pub use cursor::{
-    sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_cursor_posting,
-    sift_rs_r3_seg_cursor_term, sift_rs_r3_seg_live_stats,
+    sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_cursor_posting, sift_rs_r3_seg_cursor_term,
+    sift_rs_r3_seg_live_stats,
 };
 pub use doccache::{sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw};
 pub use stream::{sift_rs_r3_seg_readers, sift_rs_r3_seg_stream};

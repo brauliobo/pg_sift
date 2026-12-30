@@ -1,38 +1,33 @@
 use crate::f2::cube::abi::{
-    SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SCOPE_DIMS_CAP,
-    SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SLA_BINS,
-    SIFT_SLA_FLOAT, SiftMeasMaskC, SiftOptWritersC, SiftScopeCubeAccC, SiftScopeCubeHeaderC,
-    SiftScopeDimC, SiftScopeLeafAggC, SiftScopeNeedMaskC, SiftScopeRollupDefC, SiftScopeSectionC,
-    SiftScopeShapeC, sift_f2a_bytes_read, sift_f2a_meta_rollups_info, sift_f2a_section_len,
+    SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP,
+    SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SiftMeasMaskC, SiftOptWritersC,
+    SiftScopeCubeAccC, SiftScopeCubeHeaderC, SiftScopeDimC, SiftScopeLeafAggC, SiftScopeNeedMaskC, SiftScopeRollupDefC,
+    SiftScopeSectionC, SiftScopeShapeC, sift_f2a_bytes_read, sift_f2a_meta_rollups_info, sift_f2a_section_len,
 };
 use crate::f2::cube::cube::{
-    scube_init_group_inner, sift_dim_size, sift_scube_dset_append, sift_scube_dset_ids,
-    sift_scube_free, sift_scube_sort,
+    scube_init_group_inner, sift_dim_size, sift_scube_dset_append, sift_scube_dset_ids, sift_scube_free,
+    sift_scube_sort,
 };
 use crate::f2::cube::dayblock::{SIFT_AGG_USECS_PER_DAY, sift_test_scope_force_dense};
 use crate::f2::cube::extrema::{
-    dim_rec, i128_from_a8, i128_to_a8, leaf_at, leaf_flags, mm_andnot, mm_any, mm_low_bits, mm_or,
-    mm_popcount, mm_set, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_m_mut, rec_size,
-    shape_bin_ord,
+    dim_rec, i128_from_a8, i128_to_a8, leaf_at, leaf_flags, mm_andnot, mm_any, mm_low_bits, mm_or, mm_popcount, mm_set,
+    mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_m_mut, rec_size, shape_bin_ord,
 };
 use crate::f2::cube::opt_stream::{
-    opt_stream_append_inner, opt_stream_read_frame_inner, put_dim_sparse_vec, put_dset_frame_vec,
-    put_group_frame_vec, put_one_dset_vec, sift_opt_dset_present_mask, sift_opt_get_dim_head,
-    sift_opt_get_dim_meas_tail, sift_opt_get_dim_sparse, sift_opt_get_dset_frame,
-    sift_opt_get_extrema, sift_opt_get_group_frame, sift_opt_get_one_dset,
-    sift_opt_group_present_mask, sift_opt_skip_dim_sparse,
+    opt_stream_append_inner, opt_stream_read_frame_inner, put_dim_sparse_vec, put_dset_frame_vec, put_group_frame_vec,
+    put_one_dset_vec, sift_opt_dset_present_mask, sift_opt_get_dim_head, sift_opt_get_dim_meas_tail,
+    sift_opt_get_dim_sparse, sift_opt_get_dset_frame, sift_opt_get_extrema, sift_opt_get_group_frame,
+    sift_opt_get_one_dset, sift_opt_group_present_mask, sift_opt_skip_dim_sparse,
 };
 use crate::f2::cube::wire::{
-    SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_EXT_WIRE_TOP2_FULL,
-    SIFT_SCUBE_COLUMNS, SIFT_SCUBE_COMPACT, SIFT_SCUBE_DIM_BINS, SIFT_SCUBE_DSET_FRAME,
-    SIFT_SCUBE_EXTERNAL_DSETS, SIFT_SCUBE_EXTERNAL_GROUPS, SIFT_SCUBE_EXTREMA_COUNTS,
-    SIFT_SCUBE_EXTREMA_TOP2, SIFT_SCUBE_FLOAT_BITS, SIFT_SCUBE_HAS_DSETS, SIFT_SCUBE_HAS_ROLLUP,
-    SIFT_SCUBE_KNOWN, SIFT_SCUBE_LZ4, SIFT_SCUBE_LZ4_MIN, SIFT_SCUBE_MINMAX,
-    SIFT_SCUBE_NULL_LEAVES, SIFT_SCUBE_SPARSE_DIM, WireCurC, cube_has_exact_counts,
-    cube_has_ext_top2, ext_top2_min_rows, ext_wire_mode, get_leaf_ext_counts, get_leaf_ext_top2,
-    get_time_counts, lz4_decompress_exact, lz4_try_compress, put_leaf_ext_counts,
-    put_leaf_ext_top2, put_mm, put_pod, put_time_counts, put_u8, put_var, require_lz4,
-    scope_inner_lz4, si_append, wire_mm_len, wire_unzig, wire_unzig128,
+    SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_EXT_WIRE_TOP2_FULL, SIFT_SCUBE_COLUMNS,
+    SIFT_SCUBE_COMPACT, SIFT_SCUBE_DIM_BINS, SIFT_SCUBE_DSET_FRAME, SIFT_SCUBE_EXTERNAL_DSETS,
+    SIFT_SCUBE_EXTERNAL_GROUPS, SIFT_SCUBE_EXTREMA_COUNTS, SIFT_SCUBE_EXTREMA_TOP2, SIFT_SCUBE_FLOAT_BITS,
+    SIFT_SCUBE_HAS_DSETS, SIFT_SCUBE_HAS_ROLLUP, SIFT_SCUBE_KNOWN, SIFT_SCUBE_LZ4, SIFT_SCUBE_LZ4_MIN,
+    SIFT_SCUBE_MINMAX, SIFT_SCUBE_NULL_LEAVES, SIFT_SCUBE_SPARSE_DIM, WireCurC, cube_has_exact_counts,
+    cube_has_ext_top2, ext_top2_min_rows, ext_wire_mode, get_leaf_ext_counts, get_leaf_ext_top2, get_time_counts,
+    lz4_decompress_exact, lz4_try_compress, put_leaf_ext_counts, put_leaf_ext_top2, put_mm, put_pod, put_time_counts,
+    put_u8, put_var, require_lz4, scope_inner_lz4, si_append, wire_mm_len, wire_unzig, wire_unzig128,
 };
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
@@ -68,8 +63,7 @@ fn put_null_leaves(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) -> SiftMeasMaskC {
     if !mm_any(nulls) {
         return SiftMeasMaskC::default();
     }
-    let hdr_cost =
-        wire_mm_len(nulls, nmeas) + wire_mm_len(floats, nmeas) + wire_mm_len(bins, nmeas);
+    let hdr_cost = wire_mm_len(nulls, nmeas) + wire_mm_len(floats, nmeas) + wire_mm_len(bins, nmeas);
     let saved = 5 * mm_popcount(nulls) + 8 * mm_popcount(floats) + 5 * mm_popcount(bins);
     if hdr_cost >= saved {
         return SiftMeasMaskC::default();
@@ -79,11 +73,7 @@ fn put_null_leaves(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) -> SiftMeasMaskC {
     put_mm(out, bins, nmeas);
     nulls
 }
-fn get_null_leaves(
-    c: &mut WireCurC,
-    h: &SiftScopeCubeHeaderC,
-    s: &mut SiftScopeShapeC,
-) -> SiftMeasMaskC {
+fn get_null_leaves(c: &mut WireCurC, h: &SiftScopeCubeHeaderC, s: &mut SiftScopeShapeC) -> SiftMeasMaskC {
     if (h.flags & SIFT_SCUBE_NULL_LEAVES) == 0 {
         return SiftMeasMaskC::default();
     }
@@ -91,10 +81,7 @@ fn get_null_leaves(
     let nulls = c.get_mm(nmeas);
     let floats = c.get_mm(nmeas);
     let bins = c.get_mm(nmeas);
-    if !mm_any(nulls)
-        || mm_any(mm_andnot(nulls, mm_low_bits(nmeas)))
-        || mm_any(mm_andnot(mm_or(floats, bins), nulls))
-    {
+    if !mm_any(nulls) || mm_any(mm_andnot(nulls, mm_low_bits(nmeas))) || mm_any(mm_andnot(mm_or(floats, bins), nulls)) {
         c.bad = true;
     }
     s.float_meas = floats;
@@ -118,12 +105,7 @@ fn get_leaf(
     l.zflags = u16::from(c.get_u8());
     l.nnull = c.get_var();
     {
-        sift_opt_get_extrema(
-            c,
-            &mut l.min,
-            &mut l.max,
-            float_bits && (l.zflags & SIFT_SLA_FLOAT) != 0,
-        );
+        sift_opt_get_extrema(c, &mut l.min, &mut l.max, float_bits && (l.zflags & SIFT_SLA_FLOAT) != 0);
     }
     l.sum = i128_to_a8(wire_unzig128(c.get_var128()));
     if (l.zflags & SIFT_SLA_FLOAT) != 0 {
@@ -140,13 +122,7 @@ fn get_leaf(
     }
 }
 fn put_time_compact(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
-    sift_f2_cube::wire_codec::encode_time_compact(
-        out,
-        a.has_time,
-        a.time_min,
-        a.time_max,
-        SIFT_AGG_USECS_PER_DAY,
-    );
+    sift_f2_cube::wire_codec::encode_time_compact(out, a.has_time, a.time_min, a.time_max, SIFT_AGG_USECS_PER_DAY);
 }
 fn get_time_compact(c: &mut WireCurC, has_time: &mut bool, tmin: &mut i64, tmax: &mut i64) {
     let tag = c.get_u8();
@@ -268,12 +244,7 @@ pub(crate) unsafe fn scube_write_ex_vec(
         let ext_top2 = ext_counts && cube_has_ext_top2(a, top2_min_rows);
         let ext_mode = (if ext_counts { SIFT_EXT_WIRE_COUNTS } else { 0 })
             | (if ext_top2 {
-                SIFT_EXT_WIRE_TOP2
-                    | (if top2_min_rows <= 2 {
-                        SIFT_EXT_WIRE_TOP2_FULL
-                    } else {
-                        0
-                    })
+                SIFT_EXT_WIRE_TOP2 | (if top2_min_rows <= 2 { SIFT_EXT_WIRE_TOP2_FULL } else { 0 })
             } else {
                 0
             });
@@ -292,12 +263,7 @@ pub(crate) unsafe fn scube_write_ex_vec(
             flags |= SIFT_SCUBE_MINMAX;
         }
         if a.shape.ndsets > 0 {
-            flags |= SIFT_SCUBE_HAS_DSETS
-                | if ext_dsets {
-                    SIFT_SCUBE_EXTERNAL_DSETS
-                } else {
-                    SIFT_SCUBE_DSET_FRAME
-                };
+            flags |= SIFT_SCUBE_HAS_DSETS | if ext_dsets { SIFT_SCUBE_EXTERNAL_DSETS } else { SIFT_SCUBE_DSET_FRAME };
         }
         if a.shape.nrollups > 0 {
             flags |= SIFT_SCUBE_HAS_ROLLUP;
@@ -325,9 +291,7 @@ pub(crate) unsafe fn scube_write_ex_vec(
             comp_len: raw.len() as u32,
             row_count: a.row_count,
         };
-        let packed = if size_of::<SiftScopeCubeHeaderC>() + raw.len() >= SIFT_SCUBE_LZ4_MIN
-            && scope_inner_lz4()
-        {
+        let packed = if size_of::<SiftScopeCubeHeaderC>() + raw.len() >= SIFT_SCUBE_LZ4_MIN && scope_inner_lz4() {
             lz4_try_compress(&raw)
         } else {
             None
@@ -357,10 +321,7 @@ pub(crate) unsafe fn scube_write_ex_vec(
             put_u8(&mut chdr, h.nleaf_aggs as u8);
             put_u8(&mut chdr, ((h.ndims as u8) << 4) | (h.nrollups as u8));
             put_var(&mut chdr, h.row_count);
-            if (cflags
-                & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
-                != 0
-            {
+            if (cflags & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0 {
                 put_var(&mut chdr, craw.len() as u64);
             }
             if chdr.len() + craw.len() < size_of::<SiftScopeCubeHeaderC>() + clen {
@@ -377,16 +338,8 @@ pub(crate) unsafe fn scube_write_ex_vec(
             }
         }
         if ext_dsets || ext_groups {
-            let dmask = if ext_dsets {
-                sift_opt_dset_present_mask(a)
-            } else {
-                0
-            };
-            let gmask = if ext_groups {
-                sift_opt_group_present_mask(a)
-            } else {
-                0
-            };
+            let dmask = if ext_dsets { sift_opt_dset_present_mask(a) } else { 0 };
+            let gmask = if ext_groups { sift_opt_group_present_mask(a) } else { 0 };
             put_u8(out, dmask);
             put_pod(out, &gmask);
             let opt_ref = &mut *opt;

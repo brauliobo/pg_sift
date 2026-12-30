@@ -11,8 +11,8 @@ use sift_pg_base::c::{CAbiHost, sift_host_colz_available, sift_host_colz_bound};
 use sift_shred::hash::crc32c;
 use sift_table_f2::row::{
     SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_INLINE_MAX, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS,
-    SIFT_ROW_PACK_SAMPLE_BLOCKS, SIFT_ROW_PACK_SHARE_PERCENT, SIFT_ROW_PACK_VER,
-    SIFT_RPACK_CODEC_LZ4, SIFT_RPACK_CODEC_RAW, SIFT_RPACK_FLAG_HAS_WIDE, SIFT_RPACK_FLAG_NONE,
+    SIFT_ROW_PACK_SAMPLE_BLOCKS, SIFT_ROW_PACK_SHARE_PERCENT, SIFT_ROW_PACK_VER, SIFT_RPACK_CODEC_LZ4,
+    SIFT_RPACK_CODEC_RAW, SIFT_RPACK_FLAG_HAS_WIDE, SIFT_RPACK_FLAG_NONE,
 };
 pub const RPACK_NO_VALUE: u32 = u32::MAX;
 pub static BLOCKS_READ: AtomicU64 = AtomicU64::new(0);
@@ -20,8 +20,8 @@ pub static ROWS_READ: AtomicU64 = AtomicU64::new(0);
 pub static EXTERNAL_CELLS: AtomicU64 = AtomicU64::new(0);
 static SHARE_PERCENT: AtomicI32 = AtomicI32::new(SIFT_ROW_PACK_SHARE_PERCENT as i32);
 pub use sift_table_f2::row_pack_abi_types::{
-    SiftRowPackBlkC, SiftRowPackBlockEntryC, SiftRowPackBlockEntryV2C, SiftRowPackCellC,
-    SiftRowPackColC, SiftRowPackHdrC,
+    SiftRowPackBlkC, SiftRowPackBlockEntryC, SiftRowPackBlockEntryV2C, SiftRowPackCellC, SiftRowPackColC,
+    SiftRowPackHdrC,
 };
 /// C-ABI mirror of `SiftRowPackRow` in `src/table/f2/row/pack.c`.
 #[repr(C)]
@@ -61,10 +61,7 @@ pub fn column_valid(c: &SiftRowPackColC) -> bool {
 }
 #[inline]
 pub fn raw_len_max(ncols: usize, nrows: u32) -> u64 {
-    let row = 8u64
-        + null_bytes(ncols) as u64
-        + 2
-        + (ncols as u64) * (2 + SIFT_ROW_PACK_INLINE_MAX as u64);
+    let row = 8u64 + null_bytes(ncols) as u64 + 2 + (ncols as u64) * (2 + SIFT_ROW_PACK_INLINE_MAX as u64);
     (u64::from(nrows) + 1) * 4 + u64::from(nrows) * row
 }
 #[inline]
@@ -95,11 +92,7 @@ fn col_is_null(col: &SiftColInC, r: usize) -> bool {
         if !isn {
             return false;
         }
-        if col.tag.is_null() {
-            true
-        } else {
-            *col.tag.add(r) == 0
-        }
+        if col.tag.is_null() { true } else { *col.tag.add(r) == 0 }
     }
 }
 #[inline]
@@ -153,10 +146,8 @@ unsafe fn row_pack_build_inner(
             return Ok(false);
         }
         let (nrows, ncols) = (r.nrows as usize, r.ncols as usize);
-        let (col_ins, tids) = (
-            sift_pg_base::guard::opt_slice(r.cols, ncols),
-            sift_pg_base::guard::opt_slice(r.tid, nrows),
-        );
+        let (col_ins, tids) =
+            (sift_pg_base::guard::opt_slice(r.cols, ncols), sift_pg_base::guard::opt_slice(r.tid, nrows));
         let mut cols = Vec::with_capacity(ncols);
         for col in col_ins {
             let mut pc = SiftRowPackColC {
@@ -287,11 +278,7 @@ unsafe fn row_pack_build_inner(
                     use_comp = true;
                 }
             }
-            let payload = if use_comp {
-                comp_buf.as_slice()
-            } else {
-                raw.as_slice()
-            };
+            let payload = if use_comp { comp_buf.as_slice() } else { raw.as_slice() };
             let crc = block_crc(&base, payload);
             entries.push(SiftRowPackBlockEntryV2C { base, crc32c: crc });
             if section.len() + payload.len() + 8 >= MAX_ALLOC_SIZE {
@@ -316,11 +303,7 @@ unsafe fn row_pack_build_inner(
             si_reset(dst.cast());
             return Ok(false);
         }
-        let flags = if has_wide {
-            SIFT_RPACK_FLAG_HAS_WIDE
-        } else {
-            SIFT_RPACK_FLAG_NONE
-        };
+        let flags = if has_wide { SIFT_RPACK_FLAG_HAS_WIDE } else { SIFT_RPACK_FLAG_NONE };
         section[0..4].copy_from_slice(&SIFT_ROW_PACK_MAGIC.to_le_bytes());
         section[4..6].copy_from_slice(&SIFT_ROW_PACK_VER.to_le_bytes());
         section[6..8].copy_from_slice(&flags.to_le_bytes());
@@ -344,11 +327,7 @@ unsafe fn row_pack_build_inner(
             section[o + 16..o + 20].copy_from_slice(&e2.crc32c.to_le_bytes());
         }
         let st = si_append(dst, &section);
-        if st.is_ok() {
-            Ok(true)
-        } else {
-            Err(SiftError::from_err_buf(st, &SiftErrBuf::default()))
-        }
+        if st.is_ok() { Ok(true) } else { Err(SiftError::from_err_buf(st, &SiftErrBuf::default())) }
     }
 }
 pub extern "C" fn sift_rs_row_pack_set_policy(pct: c_int) -> c_int {

@@ -3,9 +3,8 @@
 
 use crate::preagg::source_rank::{preagg_dict_dim, preagg_month_dim, preagg_trunc_stride};
 pub use crate::two_preagg::comp_exec::{
-    STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_COL,
-    STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_MINMAX, STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG,
-    STWO_AGG_FACT_AVG, STWO_AGG_FACT_NONNULL,
+    STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR,
+    STWO_AGG_ELEM_MINMAX, STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG, STWO_AGG_FACT_AVG, STWO_AGG_FACT_NONNULL,
 };
 
 /// `SIFT_DERIVED_LEAF_BASE` from `src/col/f2/preagg/v2.h`.
@@ -109,14 +108,7 @@ pub fn derived_outputs_match(
             return false;
         }
         let cu = col as usize;
-        let out = output_for_col(
-            jexpr_elem_slot,
-            jexpr_dead_pay,
-            resid_dead_pay,
-            plan_out_attnum,
-            hdr_out_attnum,
-            cu,
-        );
+        let out = output_for_col(jexpr_elem_slot, jexpr_dead_pay, resid_dead_pay, plan_out_attnum, hdr_out_attnum, cu);
         let pay = jexpr_dead_pay.get(j).copied().map_or(-1, dead_slot);
         if out < 0
             || pay < 0
@@ -129,14 +121,7 @@ pub fn derived_outputs_match(
         }
     }
     for (c, &raw_leaf) in elem_raw_leaf.iter().enumerate() {
-        let out = output_for_col(
-            jexpr_elem_slot,
-            jexpr_dead_pay,
-            resid_dead_pay,
-            plan_out_attnum,
-            hdr_out_attnum,
-            c,
-        );
+        let out = output_for_col(jexpr_elem_slot, jexpr_dead_pay, resid_dead_pay, plan_out_attnum, hdr_out_attnum, c);
         let pay = resid_dead_pay.get(c).copied().map_or(-1, dead_slot);
         if pay >= 0 && (out < 0 || output_for_pay(plan_out_attnum, hdr_out_attnum, pay) != out) {
             return false;
@@ -168,14 +153,7 @@ pub fn derived_list_elem_leaf(
     col: usize,
 ) -> i32 {
     let out = if mapped {
-        output_for_col(
-            jexpr_elem_slot,
-            jexpr_dead_pay,
-            resid_dead_pay,
-            plan_out_attnum,
-            hdr_out_attnum,
-            col,
-        )
+        output_for_col(jexpr_elem_slot, jexpr_dead_pay, resid_dead_pay, plan_out_attnum, hdr_out_attnum, col)
     } else {
         -1
     };
@@ -301,15 +279,8 @@ pub fn bind_derived_dims(
     nn_cands: &[NnCheckCubeCand<'_>],
     cdim_dst: &mut [i32],
 ) -> Option<BindDimsResult> {
-    let want_kind = if inp.is_map {
-        SIFT_PCUBE_ELEMENTS
-    } else {
-        SIFT_PCUBE_KIND
-    };
-    let must_dims = inp.inner_elem_dims
-        | inp.elem_where_cols
-        | inp.mapped_elem_where_cols
-        | inp.mapped_null_elem_mask;
+    let want_kind = if inp.is_map { SIFT_PCUBE_ELEMENTS } else { SIFT_PCUBE_KIND };
+    let must_dims = inp.inner_elem_dims | inp.elem_where_cols | inp.mapped_elem_where_cols | inp.mapped_null_elem_mask;
     let opt_nn_dims = inp.mapped_notnull_elem_mask & !must_dims;
     let non_single_dims = inp.elem_where_multi_cols
         | inp.mapped_elem_multi_in_cols
@@ -329,22 +300,14 @@ pub fn bind_derived_dims(
     let mut gran_nn_mask = 0u64;
     let mut bound_mask = 0u32;
 
-    let nel = inp
-        .elem_leaves
-        .len()
-        .min(inp.elem_vtypes.len())
-        .min(cdim_dst.len());
+    let nel = inp.elem_leaves.len().min(inp.elem_vtypes.len()).min(cdim_dst.len());
     for (c, slot) in cdim_dst.iter_mut().take(nel).enumerate() {
         *slot = -1;
         if ((req_dims >> (c as u32)) & 1) == 0 {
             continue;
         }
         let vt = inp.elem_vtypes[c];
-        let want = if vt == SVEC_STRVIEW {
-            SIFT_PDIM_DICT32
-        } else {
-            SIFT_PDIM_INT64
-        };
+        let want = if vt == SVEC_STRVIEW { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
         let d = find_cube_dim(inp.dim_leaves, inp.elem_leaves[c]);
         if d < 0 {
             if ((opt_nn_dims >> (c as u32)) & 1) != 0 {
@@ -359,34 +322,20 @@ pub fn bind_derived_dims(
         }
         *slot = d;
         bound_mask |= 1u32 << (d as u32);
-        if ((inp.inner_elem_dims >> (c as u32)) & 1) == 0
-            && ((non_single_dims >> (c as u32)) & 1) != 0
-        {
+        if ((inp.inner_elem_dims >> (c as u32)) & 1) == 0 && ((non_single_dims >> (c as u32)) & 1) != 0 {
             elem_only = true;
         }
     }
 
     let (nn_check_cube, nn_check_dim_mask) = if gran_nn_mask != 0 {
-        let (k, mask) = bind_nn_check_cube(
-            part_flags,
-            want_kind,
-            gran_nn_mask,
-            inp.elem_leaves,
-            nn_cands,
-        )?;
+        let (k, mask) = bind_nn_check_cube(part_flags, want_kind, gran_nn_mask, inp.elem_leaves, nn_cands)?;
         (k as i32, mask)
     } else {
         (-1, 0)
     };
 
-    let key_dim = if inp.is_map {
-        find_cube_dim(
-            inp.dim_leaves,
-            inp.elem_leaves.first().copied().unwrap_or(-1),
-        )
-    } else {
-        -1
-    };
+    let key_dim =
+        if inp.is_map { find_cube_dim(inp.dim_leaves, inp.elem_leaves.first().copied().unwrap_or(-1)) } else { -1 };
 
     let mut nf_dim = -1i32;
     let per_fact = (inp.cd_flags & SIFT_PCUBE_PER_FACT) != 0;
@@ -412,11 +361,9 @@ pub fn bind_derived_dims(
         }
     }
 
-    let reads_lookup = (inp.inner_elem_dims
-        | inp.mapped_elem_where_cols
-        | inp.mapped_notnull_elem_mask
-        | inp.mapped_null_elem_mask)
-        != 0;
+    let reads_lookup =
+        (inp.inner_elem_dims | inp.mapped_elem_where_cols | inp.mapped_notnull_elem_mask | inp.mapped_null_elem_mask)
+            != 0;
     Some(BindDimsResult {
         key_dim,
         nf_dim,
@@ -479,10 +426,7 @@ pub fn bind_derived_agg_item(
             }
         }
         STWO_AGG_DIM_COUNT => {
-            if fact_agg_blocked
-                || item.ecol < 0
-                || cdim.get(item.ecol as usize).copied().unwrap_or(-1) < 0
-            {
+            if fact_agg_blocked || item.ecol < 0 || cdim.get(item.ecol as usize).copied().unwrap_or(-1) < 0 {
                 return None;
             }
         }
@@ -586,9 +530,7 @@ fn validate_bin_pred(
         return false;
     }
     let idx = (bin_meas - 1) as usize;
-    meas_leaves
-        .get(idx)
-        .is_some_and(|&ml| i32::from(ml) == bin_phys_leaf)
+    meas_leaves.get(idx).is_some_and(|&ml| i32::from(ml) == bin_phys_leaf)
 }
 
 /// Checks whether a cube's calendar grain makes it unusable for the query's `month_leaf`
@@ -611,9 +553,10 @@ pub fn cal_grain_unusable(
     if month_phys < 0 {
         return false;
     }
-    dim_leaves.iter().zip(dim_kinds.iter()).any(|(&dl, &dk)| {
-        i32::from(dl) == month_phys && (dk == SIFT_PDIM_MONTH || preagg_trunc_stride(dk) != 0)
-    })
+    dim_leaves
+        .iter()
+        .zip(dim_kinds.iter())
+        .any(|(&dl, &dk)| i32::from(dl) == month_phys && (dk == SIFT_PDIM_MONTH || preagg_trunc_stride(dk) != 0))
 }
 
 /// One date sub-span in a combined month + day preagg scan.
@@ -633,19 +576,11 @@ pub fn build_month_day_spans(
     boundary_hi: &[i32],
 ) -> ([MonthDaySubSpan; 3], usize) {
     let mut spans = [MonthDaySubSpan::default(); 3];
-    spans[0] = MonthDaySubSpan {
-        lo: interior_lo,
-        hi: interior_hi,
-        want_month: true,
-    };
+    spans[0] = MonthDaySubSpan { lo: interior_lo, hi: interior_hi, want_month: true };
     let mut n = 1usize;
     let nb = boundary_lo.len().min(boundary_hi.len()).min(2);
     for i in 0..nb {
-        spans[n] = MonthDaySubSpan {
-            lo: boundary_lo[i],
-            hi: boundary_hi[i],
-            want_month: false,
-        };
+        spans[n] = MonthDaySubSpan { lo: boundary_lo[i], hi: boundary_hi[i], want_month: false };
         n += 1;
     }
     (spans, n)
@@ -654,11 +589,7 @@ pub fn build_month_day_spans(
 /// Checks whether a part without any matching cube represents a permanent schema
 /// incompatibility (`two_preagg_derived.c:bind_payload`).
 #[inline]
-pub fn check_derived_schema_incompat(
-    outer_dims: u64,
-    elem_raw_leaf: &[i32],
-    elem_phys_leaf: &[i32],
-) -> bool {
+pub fn check_derived_schema_incompat(outer_dims: u64, elem_raw_leaf: &[i32], elem_phys_leaf: &[i32]) -> bool {
     let n = elem_raw_leaf.len().min(elem_phys_leaf.len());
     for c in 0..n {
         if ((outer_dims >> (c as u32)) & 1) != 0 && elem_raw_leaf[c] >= 0 && elem_phys_leaf[c] < 0 {

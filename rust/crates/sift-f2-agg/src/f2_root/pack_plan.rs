@@ -16,12 +16,7 @@ const fn maxalign(len: u32) -> u32 {
 /// `page_payload / 2`.
 ///
 /// Writes surviving input indices (sorted by `from_blk`) into `keep_out` and returns the count.
-pub fn filter_pack_candidates(
-    from_blks: &[u32],
-    lens: &[u16],
-    page_payload: u32,
-    keep_dst: &mut [i32],
-) -> usize {
+pub fn filter_pack_candidates(from_blks: &[u32], lens: &[u16], page_payload: u32, keep_dst: &mut [i32]) -> usize {
     let n = from_blks.len().min(lens.len());
     let mut order: Vec<usize> = (0..n).collect();
     sift_host::sort::sort_by_key(&mut order[..], |&i| from_blks[i]);
@@ -30,9 +25,8 @@ pub fn filter_pack_candidates(
     let mut keep = 0usize;
     for grp in order[..n].chunk_by(|&a, &b| from_blks[a] == from_blks[b]) {
         let from_i = from_blks[grp[0]];
-        let live = grp.iter().fold(SIFT_PACKED_PAGE_HDR_BYTES, |acc, &idx| {
-            acc.saturating_add(maxalign(u32::from(lens[idx])))
-        });
+        let live =
+            grp.iter().fold(SIFT_PACKED_PAGE_HDR_BYTES, |acc, &idx| acc.saturating_add(maxalign(u32::from(lens[idx]))));
         if from_i == INVALID_BLOCK_NUMBER || live < half_payload {
             for &idx in grp {
                 if keep < keep_dst.len() {
@@ -80,11 +74,7 @@ pub fn group_pack_slots(part_ids: &[u64], groups_dst: &mut [PackSlotGroup]) -> u
         if ng >= groups_dst.len() {
             break;
         }
-        let mut g = PackSlotGroup {
-            part_id: part_ids[i],
-            slots: [0; SIFT_PACKED_MAX_SLOTS],
-            n: 0,
-        };
+        let mut g = PackSlotGroup { part_id: part_ids[i], slots: [0; SIFT_PACKED_MAX_SLOTS], n: 0 };
         for j in i..n {
             if !grouped[j] && part_ids[j] == part_ids[i] {
                 grouped[j] = true;
@@ -117,8 +107,7 @@ pub fn plan_next_pack_batch(
         }
         let slice_start = start_at + n;
         let slice_end = slice_start + bn;
-        if slice_end > from_blks.len() || count_source_pages(&from_blks[slice_start..slice_end]) < 2
-        {
+        if slice_end > from_blks.len() || count_source_pages(&from_blks[slice_start..slice_end]) < 2 {
             break;
         }
         n += bn;
@@ -128,13 +117,7 @@ pub fn plan_next_pack_batch(
 }
 
 /// Computes `PackBin` `(used, n)` summaries from candidate lengths and assigned bin indices.
-pub fn summarize_pack_bins(
-    lens: &[u16],
-    assigned: &[i32],
-    nbins: usize,
-    used_dst: &mut [u32],
-    counts_dst: &mut [i32],
-) {
+pub fn summarize_pack_bins(lens: &[u16], assigned: &[i32], nbins: usize, used_dst: &mut [u32], counts_dst: &mut [i32]) {
     for b in 0..nbins.min(used_dst.len()).min(counts_dst.len()) {
         used_dst[b] = SIFT_PACKED_PAGE_HDR_BYTES;
         counts_dst[b] = 0;
@@ -190,11 +173,7 @@ pub fn match_swap_candidates(
             matched_dst[nupd] = PackSwapMatch {
                 slot_idx: slot,
                 live_part_idx: p as i32,
-                release_blk: if cand_from[s] == INVALID_BLOCK_NUMBER {
-                    blk
-                } else {
-                    INVALID_BLOCK_NUMBER
-                },
+                release_blk: if cand_from[s] == INVALID_BLOCK_NUMBER { blk } else { INVALID_BLOCK_NUMBER },
             };
             nupd += 1;
         }

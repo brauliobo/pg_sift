@@ -7,8 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
-    TIMESTAMPTZOID,
+    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub use sift_col_api::kll::{CSiftF2KllCols, SIFT_F2_KLL_MAX_COLS};
@@ -64,47 +63,24 @@ unsafe fn sift_r3_kll_part_read_section(
 ) -> Result<(*mut u8, u64, u64), SiftError> {
     unsafe {
         let part_gen = (&*part).hdr.part_gen;
-        let (len, out_ptr) =
-            sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(len_out, ptr_out), err| {
-                crate::host::f2_part::sift_r3_part_read_section(
-                    rel,
-                    part.cast(),
-                    0x020C,
-                    len_out,
-                    ptr_out,
-                    err,
-                )
-            })?;
+        let (len, out_ptr) = sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(len_out, ptr_out), err| {
+            crate::host::f2_part::sift_r3_part_read_section(rel, part.cast(), 0x020C, len_out, ptr_out, err)
+        })?;
         Ok((out_ptr.cast(), len, part_gen))
     }
 }
-use crate::host::f2_store::{
-    sift_r3_kll_damage_data, sift_r3_kll_parse_sketch_cols, sift_r3_kll_resolve_index_col,
-};
+use crate::host::f2_store::{sift_r3_kll_damage_data, sift_r3_kll_parse_sketch_cols, sift_r3_kll_resolve_index_col};
 pub fn sift_f2_kll_type_ok(typid: u32) -> bool {
     matches!(
         typid,
-        INT2OID
-            | INT4OID
-            | INT8OID
-            | FLOAT4OID
-            | FLOAT8OID
-            | NUMERICOID
-            | DATEOID
-            | TIMESTAMPOID
-            | TIMESTAMPTZOID
+        INT2OID | INT4OID | INT8OID | FLOAT4OID | FLOAT8OID | NUMERICOID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
 unsafe fn parse_kll_spec_cols(
     spec: *const c_char,
 ) -> Result<([SiftKllSpecCol; 2 * SIFT_F2_KLL_MAX_COLS], u32), SiftError> {
-    let mut cols = [SiftKllSpecCol {
-        name: ptr::null(),
-        len: 0,
-        k: 0,
-        kll: false,
-        quoted: false,
-    }; 2 * SIFT_F2_KLL_MAX_COLS];
+    let mut cols =
+        [SiftKllSpecCol { name: ptr::null(), len: 0, k: 0, kll: false, quoted: false }; 2 * SIFT_F2_KLL_MAX_COLS];
     let mut n = 0u32;
     unsafe { sift_r3_kll_parse_sketch_cols(spec, cols.as_mut_ptr(), &mut n) }?;
     Ok((cols, n))
@@ -125,9 +101,7 @@ pub unsafe extern "C" fn sift_f2_kll_columns(
     out: *mut CSiftF2KllCols,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            sift_rs_f2_kll_columns(index, r.cast(), sketches, out)
-        });
+        sift_pg_base::pg::frame::pg_result(index, || sift_rs_f2_kll_columns(index, r.cast(), sketches, out));
     }
 }
 pub unsafe fn sift_rs_f2_kll_columns(
@@ -158,11 +132,7 @@ pub unsafe extern "C" fn sift_f2_kll_begin(
     cols: *const CSiftF2KllCols,
     part_gen: u64,
 ) -> *mut CSiftF2KllBuild {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_f2_kll_begin(cxt, cols, part_gen, out)
-        })
-    }
+    unsafe { pg_global::result_out(ptr::null_mut(), |out| sift_rs_f2_kll_begin(cxt, cols, part_gen, out)) }
 }
 pub unsafe fn sift_rs_f2_kll_begin(
     cxt: *mut HostMemCtx,
@@ -172,53 +142,23 @@ pub unsafe fn sift_rs_f2_kll_begin(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let b_ptr = sift_host_alloc(
-            cxt,
-            ptr::null_mut(),
-            core::mem::size_of::<CSiftF2KllBuild>(),
-            8,
-            false,
-            &mut eb,
-        )
-        .cast::<CSiftF2KllBuild>();
+        let b_ptr = sift_host_alloc(cxt, ptr::null_mut(), core::mem::size_of::<CSiftF2KllBuild>(), 8, false, &mut eb)
+            .cast::<CSiftF2KllBuild>();
         if b_ptr.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
+            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let c = &*cols;
         let count = c.n.max(1) as usize;
-        let sk_ptr = sift_host_alloc(
-            cxt,
-            ptr::null_mut(),
-            count * core::mem::size_of::<SiftKll>(),
-            8,
-            false,
-            &mut eb,
-        )
-        .cast::<SiftKll>();
+        let sk_ptr = sift_host_alloc(cxt, ptr::null_mut(), count * core::mem::size_of::<SiftKll>(), 8, false, &mut eb)
+            .cast::<SiftKll>();
         if sk_ptr.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
+            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let slots = opt_slice_mut(sk_ptr.cast::<MaybeUninit<SiftKll>>(), c.n.max(0) as usize);
-        if !c.initialize(slots, part_gen, |slot, k, seed| {
-            sift_kll_init_seeded(slot.as_mut_ptr(), k, seed, cxt)
-        }) {
-            return Err(SiftError::invariant(
-                "sift: sketch parameter k out of range",
-            ));
+        if !c.initialize(slots, part_gen, |slot, k, seed| sift_kll_init_seeded(slot.as_mut_ptr(), k, seed, cxt)) {
+            return Err(SiftError::invariant("sift: sketch parameter k out of range"));
         }
-        b_ptr.write(CSiftF2KllBuild {
-            cxt,
-            n: c.n,
-            col: c.col.as_ptr(),
-            typid: c.typid.as_ptr(),
-            sk: sk_ptr,
-        });
+        b_ptr.write(CSiftF2KllBuild { cxt, n: c.n, col: c.col.as_ptr(), typid: c.typid.as_ptr(), sk: sk_ptr });
         out.write(b_ptr);
         Ok(())
     }
@@ -298,11 +238,7 @@ pub unsafe fn sift_f2_kll_add_granule(
                         nulls.as_mut_ptr(),
                     )?;
                 }
-                let scale = if scales.is_null() {
-                    0
-                } else {
-                    *scales.add(idx)
-                };
+                let scale = if scales.is_null() { 0 } else { *scales.add(idx) };
                 let present = present_values(&values[..nrows], &nulls).copied();
                 add_values(present, float, typid, scale, |v| {
                     sift_kll_add(sk, v);
@@ -333,24 +269,12 @@ pub unsafe fn sift_rs_f2_kll_add_section(
         let inputs: Vec<_> = opt_slice(br.col, n)
             .iter()
             .zip(opt_slice_mut(br.sk, n))
-            .map(|(&col, sketch)| SiftKllSecIn {
-                col,
-                granule: SIFT_KLL_WHOLE_PART,
-                sketch,
-            })
+            .map(|(&col, sketch)| SiftKllSecIn { col, granule: SIFT_KLL_WHOLE_PART, sketch })
             .collect();
         let mut len = 0u32;
         let sec = sift_kll_sec_build(&inputs, inputs.len() as u32, br.cxt, &mut len);
         if !sec.is_null() {
-            crate::host::f2_part::sift_part_add_section(
-                secs.cast(),
-                nsec,
-                0x020C,
-                0,
-                sec,
-                u64::from(len),
-                false,
-            );
+            crate::host::f2_part::sift_part_add_section(secs.cast(), nsec, 0x020C, 0, sec, u64::from(len), false);
         }
         Ok(())
     }
@@ -369,10 +293,7 @@ unsafe fn load_section(
             let st = sift_r3_kll_damage_data(rel, part_gen, &mut eb);
             return Err(SiftError::from_err_buf(st, &eb));
         }
-        Ok(Some(CSiftF2KllSec {
-            data,
-            len: len as u32,
-        }))
+        Ok(Some(CSiftF2KllSec { data, len: len as u32 }))
     }
 }
 pub unsafe fn sift_f2_kll_load(
@@ -381,9 +302,7 @@ pub unsafe fn sift_f2_kll_load(
     out: *mut CSiftF2KllSec,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |found| {
-            sift_rs_f2_kll_load(rel, part.cast(), out, found)
-        })
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |found| sift_rs_f2_kll_load(rel, part.cast(), out, found))
     }
 }
 pub unsafe fn sift_rs_f2_kll_load(
@@ -401,22 +320,11 @@ pub unsafe fn sift_rs_f2_kll_load(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_kll_merge_col(
-    sec: *const CSiftF2KllSec,
-    col: u16,
-    dst: *mut SiftKll,
-) -> bool {
+pub unsafe fn sift_f2_kll_merge_col(sec: *const CSiftF2KllSec, col: u16, dst: *mut SiftKll) -> bool {
     let (mut blob, mut len, mut n) = (ptr::null(), 0u32, 0u64);
     unsafe {
-        sift_kll_sec_find(
-            (*sec).data,
-            (*sec).len,
-            col,
-            SIFT_KLL_WHOLE_PART,
-            &mut blob,
-            &mut len,
-            &mut n,
-        ) && sift_kll_merge_wire(dst, blob, len)
+        sift_kll_sec_find((*sec).data, (*sec).len, col, SIFT_KLL_WHOLE_PART, &mut blob, &mut len, &mut n)
+            && sift_kll_merge_wire(dst, blob, len)
     }
 }
 pub unsafe fn sift_rs_f2_kll_merge_part(
@@ -444,28 +352,15 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         let cols = opt_slice(br.col, n);
         let ok = cols.iter().all(|&col| {
             let (mut blob, mut len, mut cnt) = (ptr::null(), 0u32, 0u64);
-            sift_kll_sec_find(
-                sec.data,
-                sec.len,
-                col,
-                SIFT_KLL_WHOLE_PART,
-                &mut blob,
-                &mut len,
-                &mut cnt,
-            )
+            sift_kll_sec_find(sec.data, sec.len, col, SIFT_KLL_WHOLE_PART, &mut blob, &mut len, &mut cnt)
         });
-        let merged = !ok
-            || cols
-                .iter()
-                .zip(opt_slice_mut(br.sk, n))
-                .all(|(&col, sk)| sift_f2_kll_merge_col(&sec, col, sk));
+        let merged =
+            !ok || cols.iter().zip(opt_slice_mut(br.sk, n)).all(|(&col, sk)| sift_f2_kll_merge_col(&sec, col, sk));
         if !sec.data.is_null() {
             sift_host_free(sec.data);
         }
         if !merged {
-            return Err(SiftError::invariant(
-                "sift: a quantile sketch checked is missing",
-            ));
+            return Err(SiftError::invariant("sift: a quantile sketch checked is missing"));
         }
         *ok_out = ok;
         Ok(())

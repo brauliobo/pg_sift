@@ -1,7 +1,7 @@
 #[cfg(feature = "testing")]
 use crate::col::pg_prim::{
-    sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
-    sift_cpg_srf_init, sift_cpg_tuple_form_datum,
+    sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_srf_init,
+    sift_cpg_tuple_form_datum,
 };
 use crate::common::host_out;
 #[cfg(feature = "testing")]
@@ -60,11 +60,8 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
         *out_d = 0;
         #[cfg(feature = "testing")]
         {
-            let (relid, is_table, att) = (
-                sift_cpg_arg_oid(fcinfo, 0),
-                sift_cpg_arg_bool(fcinfo, 1),
-                sift_cpg_arg_i32(fcinfo, 2),
-            );
+            let (relid, is_table, att) =
+                (sift_cpg_arg_oid(fcinfo, 0), sift_cpg_arg_bool(fcinfo, 1), sift_cpg_arg_i32(fcinfo, 2));
             match which {
                 0 => {
                     let mut info = TestF1OpsInfoC::default();
@@ -75,16 +72,8 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                         info.lead_att as isize as usize,
                         info.key_leaf as isize as usize,
                         usize::from(info.has_unnest),
-                        if info.has_cube {
-                            info.cube_dim as isize as usize
-                        } else {
-                            (-1isize) as usize
-                        },
-                        if info.has_cube {
-                            info.cube_meas as isize as usize
-                        } else {
-                            (-1isize) as usize
-                        },
+                        if info.has_cube { info.cube_dim as isize as usize } else { (-1isize) as usize },
+                        if info.has_cube { info.cube_meas as isize as usize } else { (-1isize) as usize },
                     ];
                     let nulls = [false; 7];
                     sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
@@ -95,36 +84,20 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                     ))?;
                 }
                 1 => {
-                    let (desc, nf, k) = (
-                        sift_cpg_arg_bool(fcinfo, 3),
-                        sift_cpg_arg_bool(fcinfo, 4),
-                        sift_cpg_arg_i32(fcinfo, 5),
-                    );
+                    let (desc, nf, k) =
+                        (sift_cpg_arg_bool(fcinfo, 3), sift_cpg_arg_bool(fcinfo, 4), sift_cpg_arg_i32(fcinfo, 5));
                     let has_gt = !sift_cpg_arg_isnull(fcinfo, 6);
-                    let gt = if has_gt {
-                        sift_cpg_arg_i64(fcinfo, 6)
-                    } else {
-                        0
-                    };
-                    sift_cpg_test_f1_topn_exec(
-                        fcinfo, relid, is_table, att, desc, nf, k, has_gt, gt,
-                    )?;
+                    let gt = if has_gt { sift_cpg_arg_i64(fcinfo, 6) } else { 0 };
+                    sift_cpg_test_f1_topn_exec(fcinfo, relid, is_table, att, desc, nf, k, has_gt, gt)?;
                 }
                 2 => {
-                    let (group_att, left, recordset) = (
-                        sift_cpg_arg_i32(fcinfo, 3),
-                        sift_cpg_arg_bool(fcinfo, 4),
-                        sift_cpg_arg_bool(fcinfo, 5),
-                    );
-                    sift_cpg_test_f1_unnest_exec(
-                        fcinfo, relid, is_table, att, group_att, left, recordset,
-                    )?;
+                    let (group_att, left, recordset) =
+                        (sift_cpg_arg_i32(fcinfo, 3), sift_cpg_arg_bool(fcinfo, 4), sift_cpg_arg_bool(fcinfo, 5));
+                    sift_cpg_test_f1_unnest_exec(fcinfo, relid, is_table, att, group_att, left, recordset)?;
                 }
                 _ => {
                     let rsi: *mut sift_abi::handles::ReturnSetInfo =
-                        host_out(ptr::null_mut(), |output, err| {
-                            sift_cpg_srf_init(fcinfo, output, err)
-                        })?;
+                        host_out(ptr::null_mut(), |output, err| sift_cpg_srf_init(fcinfo, output, err))?;
                     let (mut blks, mut offs, mut nt) = (ptr::null_mut(), ptr::null_mut(), 0i32);
                     let mut filter = ptr::null_mut();
                     sift_cpg_test_f1_match_extract_tids(
@@ -137,15 +110,11 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                         &mut filter,
                     )?;
                     let n = nt.max(0) as usize;
-                    let mut pairs: Vec<(u32, u16)> =
-                        (0..n).map(|i| (*blks.add(i), *offs.add(i))).collect();
+                    let mut pairs: Vec<(u32, u16)> = (0..n).map(|i| (*blks.add(i), *offs.add(i))).collect();
                     pairs.sort_unstable();
                     let s_blks: Vec<u32> = pairs.iter().map(|p| p.0).collect();
                     let s_offs: Vec<u16> = pairs.iter().map(|p| p.1).collect();
-                    let mut actx = AddPageCtx {
-                        f: filter,
-                        err: None,
-                    };
+                    let mut actx = AddPageCtx { f: filter, err: None };
                     sift_rs_eng_group_tids_by_block(
                         s_blks.as_ptr(),
                         s_offs.as_ptr(),

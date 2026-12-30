@@ -3,8 +3,8 @@ use core::ptr;
 use sift_abi::bytes::u64_at;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::c::{
-    sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc,
-    sift_host_stringinfo_append, sift_host_stringinfo_len, sift_host_stringinfo_reset,
+    sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc, sift_host_stringinfo_append,
+    sift_host_stringinfo_len, sift_host_stringinfo_reset,
 };
 #[inline]
 pub unsafe fn host_alloc(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {

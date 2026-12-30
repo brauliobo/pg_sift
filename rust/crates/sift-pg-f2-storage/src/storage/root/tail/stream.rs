@@ -1,8 +1,6 @@
 use crate::f2::manifest::batch::sift_rs_mf_batch_put;
 use crate::f2::manifest::mf::io::{CSiftSourceCursor, CSiftSourcePage};
-use crate::f2::manifest::mf::rt_owners::{
-    batch_begin_inner, batch_publish_inner, sift_manifest_batch_end,
-};
+use crate::f2::manifest::mf::rt_owners::{batch_begin_inner, batch_publish_inner, sift_manifest_batch_end};
 use crate::f2::manifest::mf::rt_parts::{sift_source_begin, sift_source_close, source_next_inner};
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::storage::abi::base::pg_free;
@@ -84,17 +82,10 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
         *n_out = 0;
         *highest_out = 0;
         *reads_out = 0;
-        let rem = if (*e).nparts > offset.max(0) as u32 {
-            ((*e).nparts - offset.max(0) as u32) as i32
-        } else {
-            0
-        };
+        let rem = if (*e).nparts > offset.max(0) as u32 { ((*e).nparts - offset.max(0) as u32) as i32 } else { 0 };
         let mut cap = max_parts.min(rem).max(0) as usize;
-        let mut parts: *mut CSiftPartDesc = if cap > 0 {
-            pg_alloc_cur(cap * size_of::<CSiftPartDesc>(), false)?.cast()
-        } else {
-            ptr::null_mut()
-        };
+        let mut parts: *mut CSiftPartDesc =
+            if cap > 0 { pg_alloc_cur(cap * size_of::<CSiftPartDesc>(), false)?.cast() } else { ptr::null_mut() };
         let mut n = 0usize;
         let mut guard = SourceGuard::begin(e.cast());
         let mut blk = guard.cur.next;
@@ -109,8 +100,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
                 }
                 if n == cap {
                     let new_cap = (max_parts as usize).min((cap * 2).max(1));
-                    let new_buf: *mut CSiftPartDesc =
-                        pg_alloc_cur(new_cap * size_of::<CSiftPartDesc>(), false)?.cast();
+                    let new_buf: *mut CSiftPartDesc = pg_alloc_cur(new_cap * size_of::<CSiftPartDesc>(), false)?.cast();
                     if !parts.is_null() && n > 0 {
                         sift_pg_base::guard::copy_opt(parts, new_buf, n);
                         pg_free(parts);
@@ -118,11 +108,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
                     parts = new_buf;
                     cap = new_cap;
                 }
-                sift_pg_base::guard::copy_opt(
-                    (&raw const page.parts[i]).cast::<CSiftPartDesc>(),
-                    parts.add(n),
-                    1,
-                );
+                sift_pg_base::guard::copy_opt((&raw const page.parts[i]).cast::<CSiftPartDesc>(), parts.add(n), 1);
                 n += 1;
             }
             blk = guard.next_blk();
@@ -144,15 +130,9 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
     unsafe {
         *committed_out = false;
         let mut key_sig = 0;
-        let epoch = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_tail_relist_begin(rel, output, &mut key_sig, eb)
-        })?;
-        let mut guard = RelistGuard {
-            rel,
-            batch: ptr::null_mut(),
-            epoch,
-            active: true,
-        };
+        let epoch =
+            sift_pg_base::guard::host_out(false, |output, eb| sift_tail_relist_begin(rel, output, &mut key_sig, eb))?;
+        let mut guard = RelistGuard { rel, batch: ptr::null_mut(), epoch, active: true };
         let (cur_ver, now) = find_key_ver_inner(rel, Some(&(*e).key_lo), true)?;
         if now.part_id == (*e).part_id && now.key_lo == (*e).key_lo && cur_ver == version {
             guard.batch = batch_begin_inner(rel, &now, version, key_sig)?;
@@ -202,20 +182,12 @@ pub unsafe fn tail_dv_copy_rs(
                     let dst = imgs.as_mut_ptr().add(j * BLCKSZ);
                     sift_pg_base::guard::copy_opt(pb.page, dst, BLCKSZ);
                     drop(pb);
-                    sift_f2_pg_page_expect_try(
-                        rel,
-                        dst,
-                        sblk,
-                        SiftPageType::Delvec as u16,
-                        dv_gen,
-                        SIFT_PART_ID_ANY,
-                    )?;
+                    sift_f2_pg_page_expect_try(rel, dst, sblk, SiftPageType::Delvec as u16, dv_gen, SIFT_PART_ID_ANY)?;
                     if idx == 0 && n > 1 && j == 0 {
                         sift_pg_base::guard::copy_opt(
                             to.add(1).cast::<u8>(),
                             dst.add(SIFT_PAGE_DATA_OFFSET + DV_HDR_BYTES),
-                            ((n - 1).max(0) as usize)
-                                * size_of::<crate::f2::storage::abi::base::CExtent>(),
+                            ((n - 1).max(0) as usize) * size_of::<crate::f2::storage::abi::base::CExtent>(),
                         );
                     }
                 }

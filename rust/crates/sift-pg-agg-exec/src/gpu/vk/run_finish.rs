@@ -1,12 +1,10 @@
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::cache::{job_release, job_resident, reap_tabs, revive};
 use crate::gpu::vk::job::{Batch, CancelFn, Plan, plan_free, plan_job, slot_abandon};
-use crate::gpu::vk::mem::{
-    account_job_host, fail, host_alloc_fits, now_ms, sift_vk_sums_finite, write_cstr,
-};
+use crate::gpu::vk::mem::{account_job_host, fail, host_alloc_fits, now_ms, sift_vk_sums_finite, write_cstr};
 use crate::gpu::vk::run::{
-    CS, FINISH_COMPACT, RunCtx, SRW, TR, barrier, copy_buffer, dispatch, ensure_buffers,
-    publish_tab, read_result, run_scan, settle_all, submit, trim_job_buffers, wait_slot,
+    CS, FINISH_COMPACT, RunCtx, SRW, TR, barrier, copy_buffer, dispatch, ensure_buffers, publish_tab, read_result,
+    run_scan, settle_all, submit, trim_job_buffers, wait_slot,
 };
 use core::cmp::Ordering;
 use core::ptr;
@@ -29,40 +27,22 @@ const fn cand_null(c: &GpuCandidate) -> bool {
 fn cand_cmp(a: &GpuCandidate, b: &GpuCandidate, desc: bool, nulls_first: bool) -> Ordering {
     let (an, bn) = (cand_null(a), cand_null(b));
     if an != bn {
-        return if an == nulls_first {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if an == nulls_first { Ordering::Less } else { Ordering::Greater };
     }
     if !an && a.key != b.key {
-        return if (a.key > b.key) == desc {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
+        return if (a.key > b.key) == desc { Ordering::Less } else { Ordering::Greater };
     }
     a.tag.cmp(&b.tag)
 }
-fn run_slot_pass(
-    rc: &mut RunCtx<'_>,
-    record: impl FnOnce(&SiftVk, VkHandle, VkHandle, &SiftVkJob, &Plan),
-) -> bool {
+fn run_slot_pass(rc: &mut RunCtx<'_>, record: impl FnOnce(&SiftVk, VkHandle, VkHandle, &SiftVkJob, &Plan)) -> bool {
     let sidx = rc.last_slot;
     let ccb = rc.vk.slot[sidx].ccb;
     let ds = rc.vk.slot[sidx].ds;
     let bi = crate::gpu::vk::run::one_shot_begin_info();
-    let cp = VkBufferCopy {
-        src_offset: 0,
-        dst_offset: 0,
-        size: 64,
-    };
-    let (Some(reset_cb), Some(begin_cb), Some(copy_cb), Some(end_cb)) = (
-        rc.vk.fns.reset_cb,
-        rc.vk.fns.begin_cb,
-        rc.vk.fns.cmd_copy_buf,
-        rc.vk.fns.end_cb,
-    ) else {
+    let cp = VkBufferCopy { src_offset: 0, dst_offset: 0, size: 64 };
+    let (Some(reset_cb), Some(begin_cb), Some(copy_cb), Some(end_cb)) =
+        (rc.vk.fns.reset_cb, rc.vk.fns.begin_cb, rc.vk.fns.cmd_copy_buf, rc.vk.fns.end_cb)
+    else {
         return false;
     };
     if rc.vk.fns.cmd_fill_buf.is_none() || rc.vk.fns.cmd_bind_ds.is_none() {
@@ -98,16 +78,7 @@ fn topk_pass(rc: &mut RunCtx<'_>) -> bool {
             fill_cb(ccb, vk.res.b, TK_STATE_WORD * 8, 10 * 8, 0);
             fill_cb(ccb, vk.out.b, 0, TK_BINS * 8, 0);
             barrier(vk, ccb, TR, VK_ACCESS_TRANSFER_WRITE_BIT, CS, SRW);
-            bind_ds(
-                ccb,
-                VK_PIPELINE_BIND_POINT_COMPUTE,
-                vk.pl,
-                0,
-                1,
-                &ds,
-                0,
-                ptr::null(),
-            );
+            bind_ds(ccb, VK_PIPELINE_BIND_POINT_COMPUTE, vk.pl, 0, 1, &ds, 0, ptr::null());
             dispatch(vk, ccb, vk.pipe[PL_HT_TOPK], 1, &[3, 0, 0, 0]);
             barrier(vk, ccb, CS, SRW, CS, SRW);
             for c in 0..job.topk.ncomp {
@@ -185,23 +156,8 @@ fn compact_result(rc: &mut RunCtx<'_>) -> bool {
         unsafe {
             fill_cb(cb, vk.res.b, (SIFT_VK_RES_NCOMP as u64) * 8, 8, 0);
             barrier(vk, cb, CS | TR, SRW | VK_ACCESS_TRANSFER_WRITE_BIT, CS, SRW);
-            bind_ds(
-                cb,
-                VK_PIPELINE_BIND_POINT_COMPUTE,
-                vk.pl,
-                0,
-                1,
-                &ds,
-                0,
-                ptr::null(),
-            );
-            dispatch(
-                vk,
-                cb,
-                vk.pipe[PL_COMPACT],
-                AGG_WGS_MAX,
-                &[FINISH_COMPACT, 0, 0, 0],
-            );
+            bind_ds(cb, VK_PIPELINE_BIND_POINT_COMPUTE, vk.pl, 0, 1, &ds, 0, ptr::null());
+            dispatch(vk, cb, vk.pipe[PL_COMPACT], AGG_WGS_MAX, &[FINISH_COMPACT, 0, 0, 0]);
         }
     })
 }
@@ -227,21 +183,12 @@ fn hash_groups(rc: &mut RunCtx<'_>, overflow: bool) -> u32 {
         }
         if overflow {
             let off = u64::from(SIFT_VK_RES_ACC_OFF) * 8;
-            let cp = VkBufferCopy {
-                src_offset: off,
-                dst_offset: off,
-                size: u64::from(rc.plan.retry_words) * 8,
-            };
+            let cp = VkBufferCopy { src_offset: off, dst_offset: off, size: u64::from(rc.plan.retry_words) * 8 };
             let (res_b, rhost_b) = (rc.vk.res, rc.vk.rhost);
             if !copy_buffer(rc.vk, &res_b, &rhost_b, &[cp], rc.cancelled) {
                 return SIFT_VK_FAIL;
             }
-            rc.res.retry = rc
-                .vk
-                .rhost
-                .map
-                .cast::<u64>()
-                .add(SIFT_VK_RES_ACC_OFF as usize);
+            rc.res.retry = rc.vk.rhost.map.cast::<u64>().add(SIFT_VK_RES_ACC_OFF as usize);
             rc.res.retry_words = rc.plan.retry_words;
             return SIFT_VK_PARTIAL;
         }
@@ -270,11 +217,7 @@ fn finish_result(rc: &mut RunCtx<'_>) -> u32 {
         if rc.job.mode == SIFT_VK_UNGROUPED || rc.job.mode == SIFT_VK_DENSE {
             rc.res.acc = h.add(8);
             rc.res.acc_words = rc.plan.acc_words;
-            rc.res.ngroups = if rc.job.mode == SIFT_VK_DENSE {
-                rc.plan.groups
-            } else {
-                1
-            };
+            rc.res.ngroups = if rc.job.mode == SIFT_VK_DENSE { rc.plan.groups } else { 1 };
             return SIFT_VK_OK;
         }
         if rc.job.mode == SIFT_VK_HASH && rc.job.finish == SIFT_VK_FIN_TOPK {
@@ -335,10 +278,7 @@ fn stash_cands(vk: &mut SiftVk, job: &SiftVkJob, keep: usize, src: &[GpuCandidat
     let prev = (vk.topn_buf.len() * 8) as u64;
     if (vk.topn_buf.len() / 2) < cap {
         if !host_alloc_fits(vk, Some(job), need, prev) {
-            write_cstr(
-                &mut vk.err,
-                "the top-N candidates exceed the host memory budget",
-            );
+            write_cstr(&mut vk.err, "the top-N candidates exceed the host memory budget");
             return false;
         }
         vk.topn_buf.resize(cap * 2, 0);
@@ -420,9 +360,7 @@ fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
     }
 }
 fn run_status(rc: &mut RunCtx<'_>, mut st: u32) -> u32 {
-    if (st == SIFT_VK_OK || st == SIFT_VK_PARTIAL)
-        && !unsafe { sift_vk_sums_finite(rc.job, rc.res) }
-    {
+    if (st == SIFT_VK_OK || st == SIFT_VK_PARTIAL) && !unsafe { sift_vk_sums_finite(rc.job, rc.res) } {
         write_cstr(&mut rc.vk.err, "a sum of floats is not finite");
         st = SIFT_VK_NONFINITE;
     }
@@ -433,10 +371,7 @@ fn run_status(rc: &mut RunCtx<'_>, mut st: u32) -> u32 {
     }
     if st == SIFT_VK_OK && rc.vk.test_timeout {
         rc.vk.usable = false;
-        write_cstr(
-            &mut rc.vk.err,
-            "a submission did not finish in time (injected)",
-        );
+        write_cstr(&mut rc.vk.err, "a submission did not finish in time (injected)");
         st = SIFT_VK_TIMEOUT;
     }
     if st != SIFT_VK_OK {
@@ -473,11 +408,7 @@ pub unsafe extern "C" fn sift_vk_run(
         }
         v.cancel = false;
         if v.inflight && !settle_all(v) {
-            return if v.lost {
-                SIFT_VK_LOST
-            } else {
-                SIFT_VK_TIMEOUT
-            };
+            return if v.lost { SIFT_VK_LOST } else { SIFT_VK_TIMEOUT };
         }
         v.done_batch = v.batch;
         let mut rbuf = core::mem::take(&mut v.rbuf);
@@ -495,10 +426,7 @@ pub unsafe extern "C" fn sift_vk_run(
             let n = orig_job.ngran as usize;
             let need = (n * core::mem::size_of::<SiftVkGranule>()) as u64;
             if !host_alloc_fits(v, Some(orig_job), need, 0) {
-                write_cstr(
-                    &mut v.err,
-                    "the sampled granule array exceeds the host memory budget",
-                );
+                write_cstr(&mut v.err, "the sampled granule array exceeds the host memory budget");
                 return SIFT_VK_FAIL;
             }
             let src = crate::guard::opt_slice(orig_job.gran, n);
@@ -519,11 +447,7 @@ pub unsafe extern "C" fn sift_vk_run(
             ordered_job.gran = sample_vec.as_ptr();
             ordered_job.tab.strided = 1;
         }
-        let active_job = if !sample_vec.is_empty() {
-            &ordered_job
-        } else {
-            orig_job
-        };
+        let active_job = if !sample_vec.is_empty() { &ordered_job } else { orig_job };
         let mut plan = Plan::default();
         if !plan_job(v, active_job, &mut plan) {
             plan_free(v, &mut plan);

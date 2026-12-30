@@ -5,25 +5,20 @@ use crate::dml::c_prims::ptr_at;
 use crate::dml::core::wbuf_page_rs;
 use crate::dml::leaf::CSiftTblSeg;
 use crate::guard::call_host;
-use crate::host::{
-    sift_rs_r3_check_step, sift_rs_r3_extension_lock, sift_rs_r3_meta_resolve_major,
-};
+use crate::host::{sift_rs_r3_check_step, sift_rs_r3_extension_lock, sift_rs_r3_meta_resolve_major};
 use crate::keycols::sift_rs_col_key_attr;
 use crate::pg::mcxt::mcxt_current;
 use crate::reader::meta::{sift_rs_src_def_leaf, sift_src_leaf_stats};
-use crate::reader::unit::{
-    sift_rs_f1_unit_head, sift_rs_f1_unit_hist, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows,
-};
+use crate::reader::unit::{sift_rs_f1_unit_head, sift_rs_f1_unit_hist, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows};
 use crate::root::cluster::sift_rs_col_zone_point;
 use crate::scan::read::ops::{
-    sift_rs_col_lane_n, sift_rs_col_leaf_windowed, sift_rs_col_read, sift_rs_col_read_rows,
-    sift_rs_col_row_tids, sift_rs_col_tids, sift_rs_col_unit_dict_match,
-    sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index, sift_rs_col_unit_index_find,
+    sift_rs_col_lane_n, sift_rs_col_leaf_windowed, sift_rs_col_read, sift_rs_col_read_rows, sift_rs_col_row_tids,
+    sift_rs_col_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index,
+    sift_rs_col_unit_index_find,
 };
 use crate::scan::source::ops::{
-    SiftRsColBeginZonesArgs, sift_col_drop_batches, sift_rs_col_add_batches,
-    sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next, sift_rs_col_open_table,
-    sift_rs_col_sel_all,
+    SiftRsColBeginZonesArgs, sift_col_drop_batches, sift_rs_col_add_batches, sift_rs_col_begin_zones,
+    sift_rs_col_close, sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
 };
 use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
 use crate::seg::core_exports::{sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys};
@@ -38,8 +33,8 @@ use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::{
     sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live,
-    sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit,
-    sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
+    sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit, sift_rs_srcsel_vet,
+    sift_rs_srcsel_vet_needed, sift_srcsel_init,
 };
 use crate::table::common::pg_alloc_in;
 use crate::track::track::sift_rs_col_track_rechain;
@@ -158,16 +153,11 @@ pub struct VersionRange {
     pub low: u64,
     pub high: u64,
 }
-pub fn version_range(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-) -> Result<VersionRange, SiftError> {
+pub fn version_range(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> Result<VersionRange, SiftError> {
     let (mut lo, mut hi) = (0u32, 0u32);
     // SAFETY: `seg` is a valid segment handle.
     unsafe { sift_rs_cseg_ver_range(seg, &mut lo, &mut hi)? };
-    Ok(VersionRange {
-        low: u64::from(lo),
-        high: u64::from(hi),
-    })
+    Ok(VersionRange { low: u64::from(lo), high: u64::from(hi) })
 }
 
 #[derive(Debug, Default)]
@@ -175,17 +165,11 @@ pub struct Cube {
     pub data: *mut u8,
     pub length: u64,
 }
-pub fn cube(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    u: u64,
-) -> Result<Cube, SiftError> {
+pub fn cube(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u64) -> Result<Cube, SiftError> {
     let mut len = 0u32;
     // SAFETY: `seg` is a valid segment handle.
     let out = unsafe { cseg_cube_impl(seg, u as u32, &mut len)? };
-    Ok(Cube {
-        data: out.cast::<u8>().cast_mut(),
-        length: u64::from(len),
-    })
+    Ok(Cube { data: out.cast::<u8>().cast_mut(), length: u64::from(len) })
 }
 
 #[derive(Debug, Default)]
@@ -201,20 +185,8 @@ pub fn zone_point(
 ) -> Result<ZonePoint, SiftError> {
     let (mut pt, mut ok) = (0.0f64, false);
     // SAFETY: `segs_ptr` points to `nseg` segment entries.
-    unsafe {
-        sift_rs_col_zone_point(
-            segs_ptr,
-            nseg as c_int,
-            c as c_int,
-            units as i64,
-            &mut pt,
-            &mut ok,
-        )?
-    };
-    Ok(ZonePoint {
-        found: u64::from(ok),
-        bits: pt.to_bits(),
-    })
+    unsafe { sift_rs_col_zone_point(segs_ptr, nseg as c_int, c as c_int, units as i64, &mut pt, &mut ok)? };
+    Ok(ZonePoint { found: u64::from(ok), bits: pt.to_bits() })
 }
 
 #[derive(Debug, Default)]
@@ -229,8 +201,5 @@ pub fn selection_unit(
     let (mut nrow, mut ok) = (0u32, false);
     // SAFETY: `a` and `cu` are valid selection and unit pointers.
     unsafe { sift_rs_srcsel_unit(a, cu, &mut nrow, &mut ok)? };
-    Ok(SelectionUnit {
-        found: u64::from(ok),
-        rows: u64::from(nrow),
-    })
+    Ok(SelectionUnit { found: u64::from(ok), rows: u64::from(nrow) })
 }

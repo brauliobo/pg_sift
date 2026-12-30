@@ -30,8 +30,7 @@ unsafe extern "C" {
     static mut sift_col_probe_dead: i64;
 }
 use crate::leaf::segment_callbacks::{
-    sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel,
-    sift_r3_probe_read_key,
+    sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel, sift_r3_probe_read_key,
 };
 #[inline]
 fn seg_keyed(seg: &SiftColSegmentC) -> bool {
@@ -68,11 +67,7 @@ fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, S
         let seg = pr.seg;
         let s = &*seg;
         let keyed = seg_keyed(s);
-        let u = if keyed {
-            0
-        } else {
-            sift_r3_cseg_unit_of_sb(seg, blk >> SIFT_SB_SHIFT)
-        };
+        let u = if keyed { 0 } else { sift_r3_cseg_unit_of_sb(seg, blk >> SIFT_SB_SHIFT) };
         if u >= s.nsb {
             return Ok(ptr::null());
         }
@@ -109,8 +104,7 @@ pub(crate) unsafe fn probe_open_impl(
         let dead = if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
             if gr.pdead.is_null() {
                 let count = if seg_keyed(s) { 1 } else { s.nsb as usize };
-                gr.pdead =
-                    host_alloc(s.mcxt, count.max(1) * size_of::<ProbeDead>(), 8, true).cast();
+                gr.pdead = host_alloc(s.mcxt, count.max(1) * size_of::<ProbeDead>(), 8, true).cast();
             }
             gr.pdead.cast::<ProbeDead>()
         } else {
@@ -120,15 +114,7 @@ pub(crate) unsafe fn probe_open_impl(
         let d = &*(*s.schema).cols.add((col % ncols) as usize);
         let two = d.col_type == SIFT_COLT_INT2;
         let wide = !two && d.col_type != SIFT_COLT_INT4 && d.col_type != SIFT_COLT_DATE;
-        let pr = Box::new(SegmentHeapProbe {
-            rel,
-            seg,
-            dead,
-            nblocks,
-            att: gr.hatt,
-            wide,
-            two,
-        });
+        let pr = Box::new(SegmentHeapProbe { rel, seg, dead, nblocks, att: gr.hatt, wide, two });
         Ok(Box::into_raw(pr).cast())
     }
 }
@@ -138,11 +124,7 @@ pub unsafe fn probe_close_impl(h: *mut SegmentHeapProbe) -> Result<(), SiftError
     };
     unsafe { sift_r3_probe_close_rel(pr.rel) }
 }
-pub(crate) unsafe fn probe_key_impl(
-    h: *mut SegmentHeapProbe,
-    addr: u64,
-    key: *mut i64,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn probe_key_impl(h: *mut SegmentHeapProbe, addr: u64, key: *mut i64) -> Result<bool, SiftError> {
     unsafe {
         let pr = &*h.cast::<SegmentHeapProbe>();
         let blk = (addr >> 16) as u32;
@@ -186,12 +168,7 @@ pub(crate) unsafe fn sift_rs_probe_open(
     Ok(())
 }
 pub use self::probe_close_impl as sift_rs_probe_close;
-pub unsafe fn sift_rs_probe_key(
-    h: *mut c_void,
-    addr: u64,
-    key: *mut i64,
-    out: &mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_probe_key(h: *mut c_void, addr: u64, key: *mut i64, out: &mut bool) -> Result<(), SiftError> {
     let ok = unsafe { probe_key_impl(h.cast(), addr, key)? };
     *out = ok;
     Ok(())

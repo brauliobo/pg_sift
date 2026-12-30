@@ -11,11 +11,7 @@ pub(crate) const SCOPE_DIM_GROUPS: u32 = 4096;
 #[inline]
 pub const fn gen_map_capacity(expected: u32) -> u32 {
     let target = expected.saturating_mul(2);
-    if target <= 16 {
-        16
-    } else {
-        target.next_power_of_two()
-    }
+    if target <= 16 { 16 } else { target.next_power_of_two() }
 }
 
 #[inline]
@@ -77,17 +73,8 @@ pub struct IntDimCardTracker {
 
 impl IntDimCardTracker {
     pub fn new(allow_wide: bool) -> Self {
-        let limit = if allow_wide {
-            SCOPE_DIM_GROUPS
-        } else {
-            DIM_MAX_CARD
-        };
-        Self {
-            limit,
-            seen: Vec::with_capacity(DIM_MAX_CARD as usize),
-            ht: None,
-            ndist: 0,
-        }
+        let limit = if allow_wide { SCOPE_DIM_GROUPS } else { DIM_MAX_CARD };
+        Self { limit, seen: Vec::with_capacity(DIM_MAX_CARD as usize), ht: None, ndist: 0 }
     }
 
     #[inline]
@@ -146,8 +133,7 @@ impl IntDimCardTracker {
 
     /// Evaluates the final cardinality acceptance rule from `int_dim_card`.
     pub fn finish(&self, allow_wide: bool, nonnull: u64, nnull: u64) -> Option<u32> {
-        if self.ndist == 0 || (!allow_wide && nonnull >= 32 && u64::from(self.ndist) * 4 > nonnull)
-        {
+        if self.ndist == 0 || (!allow_wide && nonnull >= 32 && u64::from(self.ndist) * 4 > nonnull) {
             return None;
         }
         Some(self.ndist + u32::from(nnull > 0))
@@ -155,10 +141,6 @@ impl IntDimCardTracker {
 }
 
 /// Binary-searches a sorted dictionary of `n` byte slices provided by `get(idx)`.
-pub fn plan_dict_binary_search<'a>(
-    n: usize,
-    get: impl Fn(usize) -> &'a [u8],
-    target: &[u8],
-) -> Option<usize> {
+pub fn plan_dict_binary_search<'a>(n: usize, get: impl Fn(usize) -> &'a [u8], target: &[u8]) -> Option<usize> {
     sift_host::sort::binary_search_usize(0, n, |mid| get(mid).cmp(target)).ok()
 }

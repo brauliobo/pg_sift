@@ -1,10 +1,9 @@
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
 use crate::guard::opt_slice;
 use crate::store::relocate::{
-    RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents,
-    load_shift_pieces, pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish,
-    sift_f1s_dir_snap_chain_segs, sift_f1s_test_shrink_gate_try, sift_f1s_wt_release_try,
-    sift_f1s_wt_reserve_below_try,
+    RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents, load_shift_pieces,
+    pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish, sift_f1s_dir_snap_chain_segs,
+    sift_f1s_test_shrink_gate_try, sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
 };
 use crate::store::shims::sift_f1s_imm_extents_rs;
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
@@ -35,15 +34,10 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
         }
         sift_f1s_test_shrink_gate_try()?;
         let mut parts = if newhdr != INVALID_BLOCK_NUMBER {
-            let (p, _) =
-                pack_shift_pieces(nextents, &pieces, keep, maxblocks, |want, min_b, limit| {
-                    let (got, blk) = sift_f1s_wt_reserve_below_try(wt, want, min_b, limit)?;
-                    if blk == INVALID_BLOCK_NUMBER {
-                        Ok(None)
-                    } else {
-                        Ok(Some((blk, got)))
-                    }
-                })?;
+            let (p, _) = pack_shift_pieces(nextents, &pieces, keep, maxblocks, |want, min_b, limit| {
+                let (got, blk) = sift_f1s_wt_reserve_below_try(wt, want, min_b, limit)?;
+                if blk == INVALID_BLOCK_NUMBER { Ok(None) } else { Ok(Some((blk, got))) }
+            })?;
             p
         } else {
             Vec::new()
@@ -79,13 +73,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
     unsafe {
         let (mut segs_ptr, mut nsegs) = (ptr::null(), 0i32);
         let (mut chain_ptr, mut nchain) = (ptr::null(), 0i32);
-        sift_f1s_dir_snap_chain_segs(
-            snap.cast(),
-            &mut segs_ptr,
-            &mut nsegs,
-            &mut chain_ptr,
-            &mut nchain,
-        );
+        sift_f1s_dir_snap_chain_segs(snap.cast(), &mut segs_ptr, &mut nsegs, &mut chain_ptr, &mut nchain);
         let segs_slice = opt_slice(segs_ptr, nsegs.max(0) as usize);
         let mut segs = Vec::new();
         for s in segs_slice {
@@ -100,22 +88,9 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
             } else {
                 Vec::new()
             };
-            let ndata = ext_vec.len()
-                - if ext_vec.last().is_some_and(|e| e.start == s.header_blk) {
-                    1
-                } else {
-                    2
-                };
-            let end = ext_vec
-                .iter()
-                .map(|e| e.start + e.nblocks)
-                .max()
-                .unwrap_or(0);
-            segs.push(ShrinkSeg {
-                ext: ext_vec,
-                ndata,
-                end,
-            });
+            let ndata = ext_vec.len() - if ext_vec.last().is_some_and(|e| e.start == s.header_blk) { 1 } else { 2 };
+            let end = ext_vec.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
+            segs.push(ShrinkSeg { ext: ext_vec, ndata, end });
         }
         sift_host::sort::sort_unstable_by_key(&mut segs[..], |b| core::cmp::Reverse(b.end));
         let chain = if nchain > 0 && !chain_ptr.is_null() {
@@ -155,10 +130,7 @@ fn shrink_seg_fits(free: &mut [CSiftFreeExtent], s: &ShrinkSeg, keep: u32) -> bo
     let mut pieces = Vec::new();
     for (x, &e) in s.ext.iter().enumerate() {
         if x != s.ndata && e.start + e.nblocks > keep {
-            pieces.push(ShiftPiece {
-                run: e,
-                ext: if x < s.ndata { x as i32 } else { -1 },
-            });
+            pieces.push(ShiftPiece { run: e, ext: if x < s.ndata { x as i32 } else { -1 } });
         }
     }
     sift_host::sort::sort_unstable_by(&mut pieces[..], &mut |a, b| {
@@ -205,11 +177,7 @@ pub(crate) fn sift_store_shrink_fits(l: &RsShrinkLayout, keep: u32, chain_spare:
         }
     }
     let chain = lay.chain.iter().filter(|&&b| b >= keep).count();
-    let need = if chain > 0 {
-        (chain * 2 + chain_spare as usize).min(lay.chain.len() + 1)
-    } else {
-        0
-    };
+    let need = if chain > 0 { (chain * 2 + chain_spare as usize).min(lay.chain.len() + 1) } else { 0 };
     for _ in 0..need {
         if shrink_take(&mut free, 1, 1, keep).is_none() {
             return false;

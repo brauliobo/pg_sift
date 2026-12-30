@@ -30,9 +30,7 @@ pub struct TwoGranSet {
 
 impl TwoGranSet {
     pub fn new() -> Self {
-        Self {
-            entries: HashSet::with_capacity(64),
-        }
+        Self { entries: HashSet::with_capacity(64) }
     }
 
     pub fn add(&mut self, relid: u32, part_gen: u64, granule: u32) {
@@ -41,13 +39,10 @@ impl TwoGranSet {
 
     pub fn contains(&self, relid: u32, part_gen: u64, is_whole_part: bool, granule: u32) -> bool {
         if is_whole_part {
-            self.entries
-                .contains(&(relid, part_gen, TWO_GRAN_WHOLE_PART))
+            self.entries.contains(&(relid, part_gen, TWO_GRAN_WHOLE_PART))
         } else {
             self.entries.contains(&(relid, part_gen, granule))
-                || self
-                    .entries
-                    .contains(&(relid, part_gen, TWO_GRAN_WHOLE_PART))
+                || self.entries.contains(&(relid, part_gen, TWO_GRAN_WHOLE_PART))
         }
     }
 
@@ -97,11 +92,7 @@ pub fn comp_index_build(
                 }
             }
         }
-        let fval = if comp_filter_dim < 16 {
-            c_keys[comp_filter_dim]
-        } else {
-            0
-        };
+        let fval = if comp_filter_dim < 16 { c_keys[comp_filter_dim] } else { 0 };
         let mut at = (comp_index_hash(nm, &keys[..ndims.min(16)], fval) as usize) & mask;
         while slots[at] >= 0 {
             at = (at + 1) & mask;
@@ -150,12 +141,7 @@ pub fn comp_index_probe(
 }
 
 /// Looks up a target hash in the 4-slot per-fact enum table (`two_preagg_comp_count` enum path).
-pub fn enum_hash_slot_count(
-    hashes: &[u64; 4],
-    cnts: &[u32; 4],
-    nn_cnts: Option<&[u32; 4]>,
-    target: u64,
-) -> u64 {
+pub fn enum_hash_slot_count(hashes: &[u64; 4], cnts: &[u32; 4], nn_cnts: Option<&[u32; 4]>, target: u64) -> u64 {
     for s in 0..4 {
         if hashes[s] == target {
             return match nn_cnts {
@@ -301,17 +287,10 @@ pub fn two_need_nn_elems(
         return false;
     }
     let nn_m1 = (nn_meas + 1) as u8;
-    let n = agg_src
-        .len()
-        .min(agg_has_bin.len())
-        .min(agg_fclause.len())
-        .min(pb_meas.len())
-        .min(pb_dist_mode.len());
+    let n = agg_src.len().min(agg_has_bin.len()).min(agg_fclause.len()).min(pb_meas.len()).min(pb_dist_mode.len());
     for j in 0..n {
         let src = agg_src[j];
-        if (src == STWO_AGG_BIN_COUNT || (src == STWO_AGG_DIST_ATTR && agg_has_bin[j]))
-            && bin_meas != nn_m1
-        {
+        if (src == STWO_AGG_BIN_COUNT || (src == STWO_AGG_DIST_ATTR && agg_has_bin[j])) && bin_meas != nn_m1 {
             return true;
         }
         if matches!(
@@ -380,15 +359,7 @@ pub struct NullSubBinVerifyArgs {
 /// kept (`A ∩ B = ∅`) for a `STWO_AGG_BIN_COUNT` aggregate with 6-bit `mask`
 /// (`0..5` = value bins, bit `5` = NULL bin).
 pub fn verify_null_sub_bin_action(
-    NullSubBinVerifyArgs {
-        fcnt0,
-        bins0,
-        n1,
-        bins1,
-        s_fcnt,
-        nonnull_bins,
-        mask,
-    }: NullSubBinVerifyArgs,
+    NullSubBinVerifyArgs { fcnt0, bins0, n1, bins1, s_fcnt, nonnull_bins, mask }: NullSubBinVerifyArgs,
 ) -> NullSubBinAction {
     let a = two_bin_count_sum(&bins0, mask, fcnt0);
     let b = two_bin_count_sum(&bins1, mask, n1);
@@ -504,15 +475,8 @@ pub fn classify_null_sub_exact_count(exact_count: u64, a: u64) -> NullSubOverrid
 
 /// Looks up a sparse `(cell, agg)` exact bin-count override.
 #[inline]
-pub fn lookup_null_sub_bin_override(
-    overrides: &[NullSubBinOverride],
-    cell: u32,
-    agg: u8,
-) -> Option<u64> {
-    overrides
-        .iter()
-        .find(|o| o.cell == cell && o.agg == agg)
-        .map(|o| o.exact_count)
+pub fn lookup_null_sub_bin_override(overrides: &[NullSubBinOverride], cell: u32, agg: u8) -> Option<u64> {
+    overrides.iter().find(|o| o.cell == cell && o.agg == agg).map(|o| o.exact_count)
 }
 
 /// Per-review score average accumulator matching `pag_fact_add_f8_rs` / `sift_r3_pg_live_elem_finish_facts`
@@ -548,11 +512,7 @@ impl NullSubFactAvg {
         } else {
             let t = self.sum + v;
             if t.is_finite() {
-                self.comp += if self.sum.abs() >= v.abs() {
-                    (self.sum - t) + v
-                } else {
-                    (v - t) + self.sum
-                };
+                self.comp += if self.sum.abs() >= v.abs() { (self.sum - t) + v } else { (v - t) + self.sum };
                 self.sum = t;
             } else {
                 let n1 = f64::from(self.count - 1);
@@ -597,12 +557,7 @@ impl NullSubFactAvg {
 
 /// Returns true iff a review with Arm 0 bin `bin0` and Arm 1 bin `bin1` belongs to `A \ B`.
 #[inline]
-pub fn null_sub_review_in_a_minus_b(
-    bin0: usize,
-    bin1: usize,
-    mask: u8,
-    require_nonnull: bool,
-) -> bool {
+pub fn null_sub_review_in_a_minus_b(bin0: usize, bin1: usize, mask: u8, require_nonnull: bool) -> bool {
     let in_a = (!require_nonnull || bin0 < 5) && ((mask >> bin0) & 1) != 0;
     let in_b = (!require_nonnull || bin1 < 5) && ((mask >> bin1) & 1) != 0;
     in_a && !in_b
@@ -625,12 +580,7 @@ pub fn two_init_dist_slots(
     set_slot.fill(-1);
     let mut nsets = 0usize;
     let max_sets = dst_dim.len().min(dst_bin.len()).min(dst_cap.len());
-    for j in 0..naggs
-        .min(dist_mode.len())
-        .min(dist_idx.len())
-        .min(bin_mask.len())
-        .min(dist_cap.len())
-    {
+    for j in 0..naggs.min(dist_mode.len()).min(dist_idx.len()).min(bin_mask.len()).min(dist_cap.len()) {
         if dist_mode[j] != DIST_SRC_LIST {
             continue;
         }
@@ -657,14 +607,7 @@ pub fn two_init_dist_slots(
 }
 
 /// Evaluates whether a contiguous distinct-payload span `[lo, hi)` is worth reading in one I/O.
-pub fn two_dist_span_ok(
-    lo: u64,
-    hi: u64,
-    used: u64,
-    budget: u64,
-    blcksz: u64,
-    max_alloc: u64,
-) -> u64 {
+pub fn two_dist_span_ok(lo: u64, hi: u64, used: u64, budget: u64, blcksz: u64, max_alloc: u64) -> u64 {
     if used == 0 || hi < lo {
         return 0;
     }
@@ -707,13 +650,7 @@ pub fn two_ctx_needs_hybrid_month(
 /// Checks if a two-level aggregate plan is multiplicity-invariant (`plan_mult_invariant`).
 pub fn two_plan_mult_invariant(agg_src: &[u8]) -> bool {
     !agg_src.iter().any(|&s| {
-        matches!(
-            s,
-            STWO_AGG_ELEM_SUM
-                | STWO_AGG_ELEM_SUM_AVG
-                | STWO_AGG_ELEM_CNT_STAR
-                | STWO_AGG_ELEM_CNT_COL
-        )
+        matches!(s, STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_SUM_AVG | STWO_AGG_ELEM_CNT_STAR | STWO_AGG_ELEM_CNT_COL)
     })
 }
 
@@ -728,9 +665,5 @@ pub fn two_join_zero_key_ok(mode: u32, has_on: bool, nrows: u32, npay: i32) -> b
     if (mode != SAGG_J_INNER_EQUI && mode != SAGG_J_SEMI_EQUI) || has_on {
         return false;
     }
-    if mode == SAGG_J_INNER_EQUI {
-        nrows == 1
-    } else {
-        nrows != 0
-    }
+    if mode == SAGG_J_INNER_EQUI { nrows == 1 } else { nrows != 0 }
 }

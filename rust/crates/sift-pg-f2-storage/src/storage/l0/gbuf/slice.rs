@@ -4,9 +4,9 @@ use crate::f2::storage::granule::part::CLazyGranule;
 use crate::f2::storage::granule::part::read_exports::sift_r3_lazy_granule_load;
 use crate::f2::storage::l0::del::delete::sift_r3_del_part_section;
 use crate::f2::storage::l0::gbuf::{
-    CByteRange, CGbufPtr, SEC_GRANULES, SIFT_GBUF_SLICE_BATCH_BYTES, SIFT_IOS_MAINT_SEQ,
-    SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD, sift_r3_gb_granule_open_part_try,
-    sift_r3_gb_part_read_bytes_no_page_try, sift_r3_gb_part_read_ranges_no_page_try,
+    CByteRange, CGbufPtr, SEC_GRANULES, SIFT_GBUF_SLICE_BATCH_BYTES, SIFT_IOS_MAINT_SEQ, SIFT_IOS_SELECTIVE,
+    SIFT_PAGE_PAYLOAD, sift_r3_gb_granule_open_part_try, sift_r3_gb_part_read_bytes_no_page_try,
+    sift_r3_gb_part_read_ranges_no_page_try,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::guard::call_host;
@@ -24,8 +24,7 @@ struct SliceReq {
 }
 #[inline]
 fn slice_prefix_len(base: u64, hdrlen: u32, data_len: u32) -> u32 {
-    let rem_page =
-        (SIFT_PAGE_PAYLOAD as u64) - ((base + hdrlen as u64 - 1) % (SIFT_PAGE_PAYLOAD as u64)) - 1;
+    let rem_page = (SIFT_PAGE_PAYLOAD as u64) - ((base + hdrlen as u64 - 1) % (SIFT_PAGE_PAYLOAD as u64)) - 1;
     hdrlen + ((data_len - hdrlen) as u64).min(rem_page) as u32
 }
 fn alloc_in(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
@@ -45,11 +44,7 @@ fn read_slice_batch(
         if reqs.len() == 1 {
             let r = reqs[0];
             let buf = alloc_in(cx.cast(), r.len as usize, false)?;
-            let have = if r.off < prefix_len {
-                r.len.min(prefix_len - r.off)
-            } else {
-                0
-            };
+            let have = if r.off < prefix_len { r.len.min(prefix_len - r.off) } else { 0 };
             if have > 0 {
                 sift_pg_base::guard::copy_opt(rec.add(r.off as usize), buf, have as usize);
             }
@@ -58,11 +53,7 @@ fn read_slice_batch(
                 let rem = r.len - have;
                 call_host(|eb| {
                     if maint {
-                        let one = CByteRange {
-                            off: gran_base + r.off as u64 + have as u64,
-                            len: rem,
-                            dst_off: 0,
-                        };
+                        let one = CByteRange { off: gran_base + r.off as u64 + have as u64, len: rem, dst_off: 0 };
                         sift_r3_gb_part_read_ranges_no_page_try(
                             rel,
                             part,
@@ -95,11 +86,7 @@ fn read_slice_batch(
         let mut stage_len = 0u64;
         let mut read_bytes = 0u64;
         for (i, r) in reqs.iter().enumerate() {
-            have[i] = if r.off < prefix_len {
-                r.len.min(prefix_len - r.off)
-            } else {
-                0
-            };
+            have[i] = if r.off < prefix_len { r.len.min(prefix_len - r.off) } else { 0 };
             dst_off[i] = stage_len as u32;
             if have[i] < r.len {
                 let rem = r.len - have[i];
@@ -116,11 +103,7 @@ fn read_slice_batch(
         let mut total_read = 0u64;
         if !ranges.is_empty() {
             stage = alloc_in(cx.cast(), stage_len as usize, false)?;
-            let mode = if maint {
-                SIFT_IOS_MAINT_SEQ
-            } else {
-                SIFT_IOS_SELECTIVE
-            };
+            let mode = if maint { SIFT_IOS_MAINT_SEQ } else { SIFT_IOS_SELECTIVE };
             call_host(|eb| {
                 sift_r3_gb_part_read_ranges_no_page_try(
                     rel,
@@ -191,11 +174,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
                 continue;
             }
             if !reqs.iter().any(|x| x.chunk == c as usize) {
-                reqs.push(SliceReq {
-                    chunk: c as usize,
-                    off: r.off,
-                    len: r.len,
-                });
+                reqs.push(SliceReq { chunk: c as usize, off: r.off, len: r.len });
             }
         }
         if reqs.is_empty() {
@@ -223,17 +202,8 @@ pub(crate) fn gbuf_ensure_chunks_impl(
         Ok(bytes_read)
     }
 }
-pub unsafe fn sift_f2_gbuf_ensure_chunks(
-    p_0: *mut HostRel,
-    p_1: *mut c_void,
-    p_2: *const c_int,
-    p_3: c_int,
-) -> u64 {
-    unsafe {
-        pg_result_out(p_0, 0, |out| {
-            sift_r3_gbuf_ensure_chunks(p_0, p_1, p_2, p_3, out)
-        })
-    }
+pub unsafe fn sift_f2_gbuf_ensure_chunks(p_0: *mut HostRel, p_1: *mut c_void, p_2: *const c_int, p_3: c_int) -> u64 {
+    unsafe { pg_result_out(p_0, 0, |out| sift_r3_gbuf_ensure_chunks(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_r3_gbuf_ensure_chunks(
     rel: *mut HostRel,
@@ -250,10 +220,7 @@ pub unsafe fn sift_f2_gbuf_load_maint(rel: *mut HostRel, gb_p: *mut c_void) -> *
     unsafe { pg_result(rel, || sift_r3_gbuf_load_maint(rel, gb_p)) };
     gb_p
 }
-pub unsafe fn sift_r3_gbuf_load_maint(
-    rel: *mut HostRel,
-    gb_p: *mut c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_gbuf_load_maint(rel: *mut HostRel, gb_p: *mut c_void) -> Result<(), SiftError> {
     let gb = CGbufPtr(gb_p.cast());
     unsafe { *gb.maint_io() = true };
     let nc = unsafe { *gb.nchunks() } as usize;
@@ -261,12 +228,7 @@ pub unsafe fn sift_r3_gbuf_load_maint(
     let _ = gbuf_ensure_chunks_impl(rel, gb, chunks.as_ptr(), nc as i32)?;
     Ok(())
 }
-pub unsafe fn sift_f2_gbuf_init_sliced(
-    p_0: *mut HostRel,
-    p_1: *mut c_void,
-    p_2: *const bool,
-    p_3: bool,
-) {
+pub unsafe fn sift_f2_gbuf_init_sliced(p_0: *mut HostRel, p_1: *mut c_void, p_2: *const bool, p_3: bool) {
     unsafe { pg_result(p_0, || sift_r3_gbuf_init_sliced(p_0, p_1, p_2, p_3)) };
 }
 pub unsafe fn sift_r3_gbuf_init_sliced(
@@ -293,43 +255,19 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         };
         if gs.is_null() || data_off + data_len as u64 > gs_len || hdrlen > data_len {
             let gid = gb.granule_id();
-            return Err(corrupt_err(format!(
-                "Granule {gid} of the part is outside its section."
-            )));
+            return Err(corrupt_err(format!("Granule {gid} of the part is outside its section.")));
         }
         let base = gs_off + data_off;
         let (remote, wide) = (part_ref.remote.cast_const(), part_ref.wide.cast_const());
-        let prefix = if remote.is_null() && wide.is_null() {
-            slice_prefix_len(base, hdrlen, data_len)
-        } else {
-            hdrlen
-        };
+        let prefix = if remote.is_null() && wide.is_null() { slice_prefix_len(base, hdrlen, data_len) } else { hdrlen };
         let hdr_buf = alloc_in(gb.cx().cast(), prefix as usize, false)?;
         call_host(|eb| {
-            sift_r3_gb_part_read_bytes_no_page_try(
-                rel,
-                part.cast(),
-                base,
-                prefix as u64,
-                hdr_buf.cast(),
-                eb,
-            )
+            sift_r3_gb_part_read_bytes_no_page_try(rel, part.cast(), base, prefix as u64, hdr_buf.cast(), eb)
         })?;
-        let chunk_slices = alloc_in(
-            gb.cx().cast(),
-            (nchunks as usize) * core::mem::size_of::<*mut c_char>(),
-            true,
-        )?
-        .cast::<*mut c_char>();
+        let chunk_slices = alloc_in(gb.cx().cast(), (nchunks as usize) * core::mem::size_of::<*mut c_char>(), true)?
+            .cast::<*mut c_char>();
         let mut view = <CGranuleView as FromZeros>::new_zeroed();
-        sift_r3_gb_granule_open_part_try(
-            rel,
-            part.cast(),
-            hdr_buf.cast(),
-            data_len,
-            gd,
-            &mut view,
-        )?;
+        sift_r3_gb_granule_open_part_try(rel, part.cast(), hdr_buf.cast(), data_len, gd, &mut view)?;
         {
             view.chunks = chunk_slices.cast();
             *gb.rec() = hdr_buf.cast();

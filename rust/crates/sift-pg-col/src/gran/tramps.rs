@@ -4,15 +4,14 @@ use crate::host::types::CGranuleDesc as PartGranuleDesc;
 use crate::{host::f2_part::sift_exc_reader_close, host::f2_part::sift_rs_granule_tids_head};
 use crate::{
     host::f2_part::sift_r3_cfilt_compile, host::f2_part::sift_r3_dict_pred_prepare,
-    host::f2_part::sift_r3_fsst_pred_prepare,
-    host::f2_part::sift_r3_granule_filter_compressed_live,
+    host::f2_part::sift_r3_fsst_pred_prepare, host::f2_part::sift_r3_granule_filter_compressed_live,
     host::f2_part::sift_r3_granule_filter_compressed_live_ex,
 };
 use crate::{host::f2_part::sift_r3_cfstr_bits_live, host::f2_part::sift_r3_cfstr_bits_live_in};
 use crate::{
-    host::f2_part::sift_r3_chunk_dict, host::f2_part::sift_r3_chunk_exc_mask,
-    host::f2_part::sift_r3_chunk_f8, host::f2_part::sift_r3_chunk_f8_sel,
-    host::f2_part::sift_r3_chunk_nonnull_rows, host::f2_part::sift_r3_chunk_strs_own,
+    host::f2_part::sift_r3_chunk_dict, host::f2_part::sift_r3_chunk_exc_mask, host::f2_part::sift_r3_chunk_f8,
+    host::f2_part::sift_r3_chunk_f8_sel, host::f2_part::sift_r3_chunk_nonnull_rows,
+    host::f2_part::sift_r3_chunk_strs_own,
 };
 use crate::{host::f2_part::sift_r3_chunk_put, host::f2_part::sift_r3_put_cc_ints};
 use crate::{
@@ -40,9 +39,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::{
-    SiftCfiltPred, SiftChunk, SiftChunkOpts, SiftColIn, SiftColPred, SiftDictEnc,
-    SiftDictPredCache, SiftFfiFrame, SiftFsstChunk, SiftGranVecCursor, SiftGranuleView,
-    SiftLazyGranule, SiftPart, SiftRows, SiftStrMemo, SiftVariantExcStream, SiftVec,
+    SiftCfiltPred, SiftChunk, SiftChunkOpts, SiftColIn, SiftColPred, SiftDictEnc, SiftDictPredCache, SiftFfiFrame,
+    SiftFsstChunk, SiftGranVecCursor, SiftGranuleView, SiftLazyGranule, SiftPart, SiftRows, SiftStrMemo,
+    SiftVariantExcStream, SiftVec,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 sift_pg_base::pg_extern! {
@@ -63,25 +62,12 @@ pub unsafe fn gran_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: *mut Host
             sift_ffi_frame_pop(frame.as_mut_ptr());
         }
         if st != SiftStatus::Ok {
-            sift_gran_raise(
-                rel,
-                if scoped {
-                    ptr::null_mut()
-                } else {
-                    frame.as_mut_ptr().cast()
-                },
-                st,
-                &eb,
-            );
+            sift_gran_raise(rel, if scoped { ptr::null_mut() } else { frame.as_mut_ptr().cast() }, st, &eb);
         }
     }
 }
 #[inline]
-pub unsafe fn gran_ret<T, F: FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus>(
-    rel: *mut HostRel,
-    init: T,
-    f: F,
-) -> T {
+pub unsafe fn gran_ret<T, F: FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, init: T, f: F) -> T {
     let mut out = init;
     unsafe { gran_call(rel, |eb| f(&mut out, eb)) };
     out
@@ -116,9 +102,8 @@ pub unsafe extern "C" fn sift_granule_exc_payload(
 ) -> *const c_char {
     unsafe {
         let mut er = CExcReader::default();
-        let p = gran_result_out(ptr::null_mut(), ptr::null(), |go| {
-            sift_rs_granule_exc_payload_in(v, c, i, &mut er, l, go)
-        });
+        let p =
+            gran_result_out(ptr::null_mut(), ptr::null(), |go| sift_rs_granule_exc_payload_in(v, c, i, &mut er, l, go));
         sift_exc_reader_close(&mut er);
         p
     }
@@ -135,16 +120,10 @@ pub unsafe extern "C" fn sift_granule_visit_wide(
     a: *mut c_void,
 ) -> bool {
     unsafe {
-        gran_result_out(ptr::null_mut(), false, |go| {
-            sift_rs_granule_visit_wide(v, c0, c1, co, r0, r1, vi, a, go)
-        })
+        gran_result_out(ptr::null_mut(), false, |go| sift_rs_granule_visit_wide(v, c0, c1, co, r0, r1, vi, a, go))
     }
 }
-pub unsafe fn sift_part_read_gdesc(
-    r: *mut sift_abi::HostRel,
-    p: *const c_void,
-    g: u32,
-) -> PartGranuleDesc {
+pub unsafe fn sift_part_read_gdesc(r: *mut sift_abi::HostRel, p: *const c_void, g: u32) -> PartGranuleDesc {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(r.cast(), PartGranuleDesc::default(), |go| {
             sift_r3_part_read_gdesc(r.cast(), p.cast(), g, go)
@@ -159,9 +138,7 @@ pub unsafe extern "C" fn sift_lazy_granule_open_desc(
     lg: *mut SiftLazyGranule,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(r.cast(), || {
-            sift_r3_lazy_granule_open_desc(r, p.cast(), g, gd, lg.cast())
-        })
+        sift_pg_base::pg::frame::pg_result(r.cast(), || sift_r3_lazy_granule_open_desc(r, p.cast(), g, gd, lg.cast()))
     };
 }
 pub unsafe extern "C" fn sift_lazy_granule_load(
@@ -171,9 +148,7 @@ pub unsafe extern "C" fn sift_lazy_granule_load(
     n: c_int,
 ) -> u64 {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(r.cast(), 0, |go| {
-            sift_r3_lazy_granule_load(r, lg.cast(), ch, n, go)
-        })
+        sift_pg_base::pg::frame::pg_result_out(r.cast(), 0, |go| sift_r3_lazy_granule_load(r, lg.cast(), ch, n, go))
     }
 }
 pub unsafe extern "C" fn sift_lazy_granule_load_framed(
@@ -200,9 +175,7 @@ pub unsafe extern "C" fn sift_lazy_granule_open_batch(
     b: *mut SiftLazyGranule,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(r.cast(), || {
-            sift_r3_lazy_granule_open_batch(r, p.cast(), d, g, n, b.cast())
-        })
+        sift_pg_base::pg::frame::pg_result(r.cast(), || sift_r3_lazy_granule_open_batch(r, p.cast(), d, g, n, b.cast()))
     };
 }
 pub unsafe extern "C" fn sift_lazy_granule_open(
@@ -223,16 +196,7 @@ pub unsafe extern "C" fn sift_part_rows_in_memory(
 ) -> *mut SiftPart {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |go| {
-            sift_r3_part_write_rows(
-                rel,
-                part_id,
-                0,
-                0,
-                tier,
-                rows.cast(),
-                core::ptr::from_mut(go).cast(),
-                d,
-            )
+            sift_r3_part_write_rows(rel, part_id, 0, 0, tier, rows.cast(), core::ptr::from_mut(go).cast(), d)
         })
     }
 }

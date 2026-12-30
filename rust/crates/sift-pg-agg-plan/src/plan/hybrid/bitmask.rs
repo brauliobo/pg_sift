@@ -6,9 +6,9 @@ pub use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_planner::hybrid_scan::{
-    HybridStringVerdict, SIFT_OFFMASK_WORDS, hybrid_array_output_type, hybrid_ascii_lower,
-    hybrid_classify_string_lit, hybrid_has_non_ascii, hybrid_has_upper_or_high,
-    hybrid_match_page_next, hybrid_table_output_type, hybrid_type_usable,
+    HybridStringVerdict, SIFT_OFFMASK_WORDS, hybrid_array_output_type, hybrid_ascii_lower, hybrid_classify_string_lit,
+    hybrid_has_non_ascii, hybrid_has_upper_or_high, hybrid_match_page_next, hybrid_table_output_type,
+    hybrid_type_usable,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,17 +40,9 @@ pub struct CHybridParHdr {
 pub const fn sift_hybrid_tid_of_core(key: u64) -> CItemPointerData {
     let blk = (key >> 16) as u32;
     let off = (key & 0xFFFF) as u16;
-    CItemPointerData {
-        bi_hi: (blk >> 16) as u16,
-        bi_lo: (blk & 0xFFFF) as u16,
-        ip_posid: off,
-    }
+    CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: (blk & 0xFFFF) as u16, ip_posid: off }
 }
-pub unsafe extern "C" fn sift_match_page_next(
-    pm: *mut CSiftPageMatch,
-    word: *mut c_int,
-    key: *mut u64,
-) -> bool {
+pub unsafe extern "C" fn sift_match_page_next(pm: *mut CSiftPageMatch, word: *mut c_int, key: *mut u64) -> bool {
     unsafe {
         let (pm_ref, w_ref) = (&mut *pm, &mut *word);
         if let Some(k) = hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, w_ref) {
@@ -62,23 +54,14 @@ pub unsafe extern "C" fn sift_match_page_next(
     }
 }
 fn iter_next_page(it: *mut sift_abi::PgNode, pm: &mut CSiftPageMatch) -> Result<bool, SiftError> {
-    Ok(exec::iter_next(
-        (it) as usize as u64,
-        ((pm as *mut CSiftPageMatch).cast::<c_void>()) as usize as u64,
-    )? != 0)
+    Ok(exec::iter_next((it) as usize as u64, ((pm as *mut CSiftPageMatch).cast::<c_void>()) as usize as u64)? != 0)
 }
-pub unsafe fn match_keys_next_impl(
-    mk: *mut CSiftMatchKeys,
-    key: *mut u64,
-    score: *mut f32,
-) -> Result<bool, SiftError> {
+pub unsafe fn match_keys_next_impl(mk: *mut CSiftMatchKeys, key: *mut u64, score: *mut f32) -> Result<bool, SiftError> {
     unsafe {
         *score = 0.0;
         let mk_ref = &mut *mk;
         loop {
-            if let Some(k) =
-                hybrid_match_page_next(&mut mk_ref.pm.offmask, mk_ref.pm.blk, &mut mk_ref.word)
-            {
+            if let Some(k) = hybrid_match_page_next(&mut mk_ref.pm.offmask, mk_ref.pm.blk, &mut mk_ref.word) {
                 *key = k;
                 return Ok(true);
             }
@@ -104,12 +87,7 @@ pub unsafe fn match_pages_next_impl(
         Ok(true)
     }
 }
-pub fn hybrid_usable_output_core(
-    is_table: bool,
-    typid: u32,
-    col_flags: u32,
-    bad_flags: u32,
-) -> bool {
+pub fn hybrid_usable_output_core(is_table: bool, typid: u32, col_flags: u32, bad_flags: u32) -> bool {
     if is_table {
         return hybrid_table_output_type(typid);
     }
@@ -249,16 +227,8 @@ pub unsafe fn hybrid_eval_string_core(
 ) -> c_int {
     unsafe {
         let n = len as usize;
-        let src_s = if n == 0 || src.is_null() {
-            &[]
-        } else {
-            crate::guard::opt_slice(src.cast::<u8>(), n)
-        };
-        let dst_s = if n == 0 {
-            &mut []
-        } else {
-            crate::guard::opt_slice_mut(dst.cast::<u8>(), n)
-        };
+        let src_s = if n == 0 || src.is_null() { &[] } else { crate::guard::opt_slice(src.cast::<u8>(), n) };
+        let dst_s = if n == 0 { &mut [] } else { crate::guard::opt_slice_mut(dst.cast::<u8>(), n) };
         if fold {
             hybrid_ascii_lower(src_s, dst_s);
         } else if n > 0 {
@@ -270,11 +240,7 @@ pub unsafe fn hybrid_eval_string_core(
         } else {
             sift_planner::hybrid_scan::SIFT_LIKE_EQUAL
         };
-        let lit_slice = if litlen == 0 {
-            &[]
-        } else {
-            crate::guard::opt_slice(dst.cast::<u8>(), litlen as usize)
-        };
+        let lit_slice = if litlen == 0 { &[] } else { crate::guard::opt_slice(dst.cast::<u8>(), litlen as usize) };
         *litlen_out = litlen;
         match hybrid_classify_string_lit(is_ieq, fold, shape, lit_slice) {
             HybridStringVerdict::ToHeap => 1,
@@ -288,11 +254,8 @@ pub unsafe fn hybrid_eval_string_core(
     }
 }
 pub unsafe fn hybrid_iin_elem_class_core(s: *const c_char, len: u32) -> c_int {
-    let bytes = if len == 0 || s.is_null() {
-        &[]
-    } else {
-        unsafe { crate::guard::opt_slice(s.cast::<u8>(), len as usize) }
-    };
+    let bytes =
+        if len == 0 || s.is_null() { &[] } else { unsafe { crate::guard::opt_slice(s.cast::<u8>(), len as usize) } };
     if hybrid_has_non_ascii(bytes) {
         1
     } else if hybrid_has_upper_or_high(bytes) {

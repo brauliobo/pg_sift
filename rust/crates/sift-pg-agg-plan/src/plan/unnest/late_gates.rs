@@ -5,8 +5,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 use sift_host::SiftError;
-pub type CLateGateCb =
-    unsafe fn(*mut sift_abi::PgNode, u32, u64, u64, c_int, *mut u64, *mut SiftErrBuf) -> SiftStatus;
+pub type CLateGateCb = unsafe fn(*mut sift_abi::PgNode, u32, u64, u64, c_int, *mut u64, *mut SiftErrBuf) -> SiftStatus;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 enum LateGatesOp {
@@ -39,10 +38,7 @@ impl LateGateHost for PgLateGates {
     fn node(&mut self, n: PgPtr) -> Result<GateNode, SiftError> {
         let [kind, kids, len] = self.call(LateGatesOp::OpNode as u32, n)?;
         let kids = unsafe { opt_slice(crate::pg::u64_const::<u64>(kids), len as usize) }.to_vec();
-        Ok(GateNode {
-            kind: KINDS[kind as usize],
-            kids,
-        })
+        Ok(GateNode { kind: KINDS[kind as usize], kids })
     }
     fn reads_late(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         Ok(self.call(LateGatesOp::OpReadsLate as u32, n)?[0] != 0)

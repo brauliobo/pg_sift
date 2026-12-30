@@ -1,17 +1,13 @@
 use crate::abi::vec::SVEC_F64;
 use crate::win::stream_abi::{
-    CSiftWinFuncSpec, CSiftWinVal, RollingState, SIFT_WIN_FRAME_UNBOUNDED, SWIN_AVG, SWIN_COUNT,
-    SWIN_COUNT_STAR, SWIN_FIRST_VALUE, SWIN_MAX, SWIN_MIN, SWIN_SUM, win_f8_add,
+    CSiftWinFuncSpec, CSiftWinVal, RollingState, SIFT_WIN_FRAME_UNBOUNDED, SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR,
+    SWIN_FIRST_VALUE, SWIN_MAX, SWIN_MIN, SWIN_SUM, win_f8_add,
 };
 use sift_abi::float::f8_cmp;
 use sift_agg_exec::win::frame_math::{rolling_ring_bytes, rolling_ring_cap};
 #[inline]
 pub const fn rolling_needed_cap(fn_spec: &CSiftWinFuncSpec) -> u32 {
-    rolling_ring_cap(
-        fn_spec.frame_start,
-        fn_spec.frame_end,
-        SIFT_WIN_FRAME_UNBOUNDED,
-    )
+    rolling_ring_cap(fn_spec.frame_start, fn_spec.frame_end, SIFT_WIN_FRAME_UNBOUNDED)
 }
 #[inline]
 pub const fn rolling_bytes(fn_spec: &CSiftWinFuncSpec) -> u64 {
@@ -112,22 +108,14 @@ pub unsafe fn rolling_eval(
                 let sl = ((lo + step) & mask) as usize;
                 if rb_null[sl] == 0 {
                     let val = rb_val[sl];
-                    sum = if cnt > 0 {
-                        win_f8_add(fn_spec, sum, val.as_f64())?
-                    } else {
-                        val.as_f64()
-                    };
+                    sum = if cnt > 0 { win_f8_add(fn_spec, sum, val.as_f64())? } else { val.as_f64() };
                     cnt += 1;
                 }
             }
             if cnt == 0 {
                 return Ok(false);
             }
-            *out = CSiftWinVal::from_f64(if fn_spec.kind == SWIN_AVG {
-                sum / (cnt as f64)
-            } else {
-                sum
-            });
+            *out = CSiftWinVal::from_f64(if fn_spec.kind == SWIN_AVG { sum / (cnt as f64) } else { sum });
             return Ok(true);
         }
         if rs.win_hi < lo {
@@ -146,11 +134,7 @@ pub unsafe fn rolling_eval(
             let cur = rb_val[sl];
             match fn_spec.kind {
                 SWIN_SUM | SWIN_AVG if flt => {
-                    rs.sum_f = if rs.count > 0 {
-                        win_f8_add(fn_spec, rs.sum_f, cur.as_f64())?
-                    } else {
-                        cur.as_f64()
-                    };
+                    rs.sum_f = if rs.count > 0 { win_f8_add(fn_spec, rs.sum_f, cur.as_f64())? } else { cur.as_f64() };
                 }
                 SWIN_SUM | SWIN_AVG => {
                     rs.sum_i = rs.sum_i.wrapping_add(i128::from(cur.as_i64()));
@@ -203,11 +187,7 @@ pub unsafe fn rolling_eval(
             return Ok(false);
         }
         if fn_spec.kind == SWIN_SUM {
-            *out = if flt {
-                CSiftWinVal::from_f64(rs.sum_f)
-            } else {
-                CSiftWinVal::from_i128(rs.sum_i)
-            };
+            *out = if flt { CSiftWinVal::from_f64(rs.sum_f) } else { CSiftWinVal::from_i128(rs.sum_i) };
             return Ok(true);
         }
         if fn_spec.kind == SWIN_AVG {

@@ -14,18 +14,11 @@ pub unsafe fn sift_f2a_scope_write_borrow(
         let out = &*out;
         let f: unsafe extern "C" fn(*mut u8, *const SiftScopeSectionC, u64, u64) -> bool =
             crate::cast_fn_ptr(out.borrow);
-        Ok(sift_pg_base::pg::pg_try_call(|| {
-            f(out.arg.cast(), sec, off, len)
-        })?)
+        Ok(sift_pg_base::pg::pg_try_call(|| f(out.arg.cast(), sec, off, len))?)
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_l0_dir_debug_log(
-    em: *const SiftEmitC,
-    visited: u32,
-    memberships: u64,
-    entry_hash: u64,
-) {
+pub unsafe fn sift_f2a_l0_dir_debug_log(em: *const SiftEmitC, visited: u32, memberships: u64, entry_hash: u64) {
     #[cfg(feature = "testing")]
     unsafe {
         let mut a_index0: i64 = Default::default();
@@ -103,10 +96,7 @@ pub unsafe fn sift_f2a_map_meas_write(
         let maps = map_meas.cast::<sift_pg_f2_storage::storage::cube::meas::CMapMeasures>();
 
         *wrote_out = write_meas_if((&*maps).n > 0, || {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_map_meas_write(
-                buf.cast(),
-                maps,
-            )
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_map_meas_write(buf.cast(), maps)
         })?;
         Ok(())
     }
@@ -121,10 +111,7 @@ pub unsafe fn sift_f2a_base_bins_write(
     unsafe {
         let m = (&*bins).bin_meas.w;
         *wrote_out = write_meas_if((m[0] | m[1]) != 0, || {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_base_bins_write(
-                buf.cast(),
-                bins,
-            )
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_base_bins_write(buf.cast(), bins)
         })?;
         Ok(())
     }
@@ -139,10 +126,7 @@ pub unsafe fn sift_f2a_list_meas_write(
         let lists = list_meas.cast::<sift_pg_f2_storage::storage::cube::meas::CListMeasures>();
 
         *wrote_out = write_meas_if((&*lists).n > 0, || {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_write(
-                buf.cast(),
-                lists,
-            )
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_write(buf.cast(), lists)
         })?;
         Ok(())
     }
@@ -178,10 +162,7 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
         let wbuf = ma_ptr1;
         let raw = palloc(blk.max(1) as usize, false);
         if raw.is_null() {
-            return Err(crate::err_of(
-                SiftStatus::ErrOom,
-                "spill stream palloc failed",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrOom, "spill stream palloc failed"));
         }
         let mut compressed: *mut c_char = ptr::null_mut();
         let mut capacity: usize = 0;
@@ -233,23 +214,12 @@ pub unsafe fn sift_f2a_join_call_ref_fn(
     unsafe {
         crate::call_host_ptr(|err| {
             let mut p3: *mut u8 = out.cast();
-            cube::sift_pg_cube_sift_scope_gran_ref(
-                fn_ptr,
-                arg,
-                (&raw const rf).cast(),
-                (&raw mut p3).cast(),
-                err,
-            )
+            cube::sift_pg_cube_sift_scope_gran_ref(fn_ptr, arg, (&raw const rf).cast(), (&raw mut p3).cast(), err)
         })
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_src_map_gidx(
-    part_gidx_map: *const u32,
-    npart_gidx_map: u32,
-    gidx_shift: u32,
-    gidx: u32,
-) -> u32 {
+pub unsafe fn sift_f2a_src_map_gidx(part_gidx_map: *const u32, npart_gidx_map: u32, gidx_shift: u32, gidx: u32) -> u32 {
     unsafe {
         if part_gidx_map.is_null() {
             return gidx.wrapping_add(gidx_shift);
@@ -309,8 +279,7 @@ pub unsafe fn sift_f2a_scope_merge_granules(job: *const SiftScopeMergeJobC) -> u
         if j.nparts == 0 {
             return 0;
         }
-        let last =
-            &sift_pg_base::guard::opt_slice(j.parts, j.nparts as usize)[(j.nparts - 1) as usize];
+        let last = &sift_pg_base::guard::opt_slice(j.parts, j.nparts as usize)[(j.nparts - 1) as usize];
         last.base_granule_idx + last.ngranules
     }
 }
@@ -350,11 +319,7 @@ pub unsafe fn sift_f2a_merge_spec_info(
         *source_out = sp.source.cast();
         *schema_hash_out = sp.schema_hash;
         *meta_epoch_out = sp.meta_epoch;
-        sift_pg_base::guard::copy_opt(
-            sp.stamps_u32.as_ptr().cast::<u8>(),
-            stamps_out.cast::<u8>(),
-            72,
-        );
+        sift_pg_base::guard::copy_opt(sp.stamps_u32.as_ptr().cast::<u8>(), stamps_out.cast::<u8>(), 72);
         *absorbed_out = sp.absorbed;
         *nrows_out = sp.nrows;
         *legacy_f2_out = sp.legacy_f2;
@@ -374,11 +339,7 @@ pub unsafe fn sift_f2a_slc_merge(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *has_out = sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::root::scope_api::sift_slc_merge(
-                srcs.cast(),
-                nsrc,
-                buf.cast(),
-            )
+            sift_pg_f2_storage::storage::root::scope_api::sift_slc_merge(srcs.cast(), nsrc, buf.cast())
         })?;
         Ok(())
     }
@@ -387,8 +348,7 @@ pub unsafe fn sift_f2a_slc_merge(
 pub unsafe fn sift_f2a_par_plan_next_order_init(plan: *mut SiftScopeParMergePlanC) {
     unsafe {
         core::sync::atomic::AtomicU32::from_ptr(
-            plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, next_order))
-                .cast(),
+            plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, next_order)).cast(),
         )
         .store(0, core::sync::atomic::Ordering::Relaxed);
     }
@@ -399,10 +359,7 @@ sift_pg_base::pg_plain_fns! {
 #[inline]
 pub unsafe fn sift_f2a_par_plan_spin_init(plan: *mut SiftScopeParMergePlanC) {
     unsafe {
-        sift_cf2_rt_spin_init(
-            plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, pool_lock))
-                .cast(),
-        );
+        sift_cf2_rt_spin_init(plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, pool_lock)).cast());
     }
 }
 #[inline]
@@ -501,17 +458,13 @@ pub unsafe fn sift_f2a_handoff_finish(
     len_out: *mut SiftHandoffLenC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let len = sift_pg_base::pg::pg_try_call(|| {
-            crate::scope::store::cow::api::sift_handoff_finish(hw.cast())
-        })?;
+        let len = sift_pg_base::pg::pg_try_call(|| crate::scope::store::cow::api::sift_handoff_finish(hw.cast()))?;
         *len_out.cast::<crate::scope::store::spill_handoff::CSiftHandoffLen>() = len;
         Ok(())
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_handoff_writer_abort(
-    hw: *mut crate::f2::scope::store::spill_handoff::CSiftHandoffWriter,
-) {
+pub unsafe fn sift_f2a_handoff_writer_abort(hw: *mut crate::f2::scope::store::spill_handoff::CSiftHandoffWriter) {
     unsafe {
         let w = &mut *hw;
         sift_buffile_close_unwind(ptr::from_mut(&mut w.file).cast());
@@ -532,13 +485,7 @@ pub unsafe fn sift_f2a_handoff_reader_open(
     };
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::scope::store::cow::api::sift_handoff_reader_open(
-                hr,
-                slot_shm.cast(),
-                hlen,
-                fs,
-                name,
-            )
+            crate::scope::store::cow::api::sift_handoff_reader_open(hr, slot_shm.cast(), hlen, fs, name)
         })
     }
 }
@@ -546,9 +493,7 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_handoff_read(hr: *mut c_void, off: u64, len: u64, dst: *mut u8) -> Result<(), sift_host::SiftError> => sift_pg_base::pg::pg_try_call(|| { crate::scope::store::cow::api::sift_handoff_read(hr, off, len, dst) });
 }
 #[inline]
-pub unsafe fn sift_f2a_handoff_reader_close(
-    hr: *mut crate::scope::store::spill_handoff::CSiftHandoffReader,
-) {
+pub unsafe fn sift_f2a_handoff_reader_close(hr: *mut crate::scope::store::spill_handoff::CSiftHandoffReader) {
     unsafe {
         crate::f2::scope::store::cow::api::sift_handoff_reader_close(hr);
     }
@@ -557,22 +502,17 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_handoff_delete_file(fs: *mut sift_abi::PgSharedFileSet, name: *const c_char) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_buf_file_delete_file_set(fs.cast(), name.cast(), err) });
 }
 #[inline]
-pub unsafe fn sift_f2a_merge_job_range_done(
-    job: *const SiftScopeMergeJobC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2a_merge_job_range_done(job: *const SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let f: unsafe extern "C" fn() = crate::cast_fn_ptr((&*job).range_done);
         sift_pg_base::pg::pg_try_call(|| f())
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_merge_job_await_ranges(
-    job: *const SiftScopeMergeJobC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2a_merge_job_await_ranges(job: *const SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job_ref = &*job;
-        let f: unsafe extern "C" fn(*const SiftScopeMergeJobC, *mut u8) =
-            crate::cast_fn_ptr(job_ref.await_ranges);
+        let f: unsafe extern "C" fn(*const SiftScopeMergeJobC, *mut u8) = crate::cast_fn_ptr(job_ref.await_ranges);
         sift_pg_base::pg::pg_try_call(|| f(job, job_ref.range_arg.cast()))
     }
 }

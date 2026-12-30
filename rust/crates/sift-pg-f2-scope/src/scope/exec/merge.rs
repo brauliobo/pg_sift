@@ -64,10 +64,7 @@ fn encode_payload(
         let d0bytes = core::mem::size_of_val(dset_ids[0]);
         let d1bytes = core::mem::size_of_val(dset_ids[1]);
         buf.reserve(size_of::<ScopeCubePayHdr>() + lbytes + d0bytes + d1bytes);
-        let hdr_bytes = sift_pg_base::guard::opt_slice(
-            (&raw const hdr).cast::<u8>(),
-            size_of::<ScopeCubePayHdr>(),
-        );
+        let hdr_bytes = sift_pg_base::guard::opt_slice((&raw const hdr).cast::<u8>(), size_of::<ScopeCubePayHdr>());
         buf.extend_from_slice(hdr_bytes);
         if lbytes > 0 {
             let lb = crate::guard::opt_slice(leaf.as_ptr().cast::<u8>(), lbytes);
@@ -75,17 +72,13 @@ fn encode_payload(
         }
         for ids in dset_ids {
             if !ids.is_empty() {
-                let ib =
-                    crate::guard::opt_slice(ids.as_ptr().cast::<u8>(), core::mem::size_of_val(ids));
+                let ib = crate::guard::opt_slice(ids.as_ptr().cast::<u8>(), core::mem::size_of_val(ids));
                 buf.extend_from_slice(ib);
             }
         }
     }
 }
-fn take_dset(
-    cube: &SiftScopeCubeAccC,
-    src_d: u32,
-) -> Result<(bool, Vec<i64>), sift_host::SiftError> {
+fn take_dset(cube: &SiftScopeCubeAccC, src_d: u32) -> Result<(bool, Vec<i64>), sift_host::SiftError> {
     unsafe {
         if src_d >= u32::from(cube.shape.ndsets) {
             return Ok((true, Vec::new()));
@@ -98,11 +91,8 @@ fn take_dset(
         if ds.overflow {
             return Ok((true, Vec::new()));
         }
-        let (n, ids_ptr) = if ds.sorted != ds.n {
-            pg_merge_scube_distinct(cube, src_d)?
-        } else {
-            (ds.n, ds.ids as *const i64)
-        };
+        let (n, ids_ptr) =
+            if ds.sorted != ds.n { pg_merge_scube_distinct(cube, src_d)? } else { (ds.n, ds.ids as *const i64) };
         if n == 0 || ids_ptr.is_null() {
             return Ok((false, Vec::new()));
         }
@@ -138,12 +128,7 @@ pub(super) fn read_scope_agg_items(
     let aggs = sv
         .agg_descs()
         .into_iter()
-        .map(|ad| ScopeAggPlanItem {
-            kind: ad.kind,
-            fclause: ad.fclause,
-            attno: ad.attno,
-            is_map: ad.is_map,
-        })
+        .map(|ad| ScopeAggPlanItem { kind: ad.kind, fclause: ad.fclause, attno: ad.attno, is_map: ad.is_map })
         .collect();
     (info, aggs)
 }
@@ -152,20 +137,11 @@ pub unsafe fn sift_rs_scope_merge_begin(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let (info, aggs) = read_scope_agg_items(spec);
     let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
-    let plan = plan_scope_merge_shape(
-        info.by_member,
-        info.map_each,
-        &info.map_slots[..nmap],
-        &aggs,
-    );
+    let plan = plan_scope_merge_shape(info.by_member, info.map_each, &info.map_slots[..nmap], &aggs);
     let has_key = info.by_key || info.by_member;
     let key_type = if info.by_member { 20 } else { info.key_type }; // INT8OID = 20
     let (key_len, key_byval, budget, pg_ctx) = unsafe { pg_merge_ctx_new(has_key, key_type) }?;
-    let shape = SiftScopeShapeC {
-        nmeas: plan.nmeas,
-        ndsets: plan.ndsets,
-        ..SiftScopeShapeC::default()
-    };
+    let shape = SiftScopeShapeC { nmeas: plan.nmeas, ndsets: plan.ndsets, ..SiftScopeShapeC::default() };
     let state = Box::new(ScopeMergeState {
         pg_ctx: pg_ctx.cast(),
         rows: Vec::new(),
@@ -215,11 +191,7 @@ pub unsafe fn sift_rs_scope_merge_add(
                 let (ovf, ids) = take_dset(c, 1)?;
                 dset_ovf[1] = ovf;
                 dset_ids[1] = ids;
-            } else if d1m >= 0
-                && (d1m as u16) < c.shape.nmeas
-                && !c.leaf.is_null()
-                && c.shape.ndsets >= 1
-            {
+            } else if d1m >= 0 && (d1m as u16) < c.shape.nmeas && !c.leaf.is_null() && c.shape.ndsets >= 1 {
                 let lf = &*c.leaf.add(d1m as usize);
                 if (lf.zflags & SIFT_SLA_SKIP) == 0 && lf.nnull == 0 {
                     let (ovf, ids) = take_dset(c, 0)?;
@@ -267,23 +239,8 @@ pub unsafe fn sift_rs_scope_merge_add(
         }
         if m.spilled {
             let mut pay = Vec::new();
-            encode_payload(
-                nmeas,
-                c.row_count,
-                1,
-                dset_ovf,
-                [&dset_ids[0], &dset_ids[1]],
-                &leaf,
-                &mut pay,
-            );
-            return pg_merge_sort_put(
-                m.pg_ctx.cast(),
-                m.has_key,
-                key,
-                month,
-                pay.as_ptr(),
-                pay.len(),
-            );
+            encode_payload(nmeas, c.row_count, 1, dset_ovf, [&dset_ids[0], &dset_ids[1]], &leaf, &mut pay);
+            return pg_merge_sort_put(m.pg_ctx.cast(), m.has_key, key, month, pay.as_ptr(), pay.len());
         }
         let (copied_key, key_extra_bytes) = if m.has_key && !m.key_byval {
             pg_merge_copy_key(m.pg_ctx.cast(), false, key, m.key_len)?
@@ -319,14 +276,7 @@ pub unsafe fn sift_rs_scope_merge_add(
                     &row.leaf,
                     &mut pay,
                 );
-                pg_merge_sort_put(
-                    m.pg_ctx.cast(),
-                    m.has_key,
-                    row.key,
-                    row.month,
-                    pay.as_ptr(),
-                    pay.len(),
-                )?;
+                pg_merge_sort_put(m.pg_ctx.cast(), m.has_key, row.key, row.month, pay.as_ptr(), pay.len())?;
             }
             m.used_bytes = 0;
             pg_merge_reset_buf(m.pg_ctx.cast());
@@ -364,11 +314,7 @@ fn emit_spilled(
             };
             let pay = sift_pg_base::guard::opt_slice(pay_ptr, pay_len);
             let mut hdr = ScopeCubePayHdr::default();
-            sift_pg_base::guard::copy_opt(
-                pay.as_ptr(),
-                (&raw mut hdr).cast::<u8>(),
-                size_of::<ScopeCubePayHdr>(),
-            );
+            sift_pg_base::guard::copy_opt(pay.as_ptr(), (&raw mut hdr).cast::<u8>(), size_of::<ScopeCubePayHdr>());
             let mut row_cube = SiftScopeCubeAccC::default();
             let st = pg_merge_scube_init(&mut row_cube, m.shape);
             if st.is_err() {
@@ -400,17 +346,8 @@ fn emit_spilled(
                     }
                 } else if dlen > 0 {
                     let mut tmp = vec![0i64; dlen];
-                    sift_pg_base::guard::copy_opt(
-                        pay.as_ptr().add(doff),
-                        tmp.as_mut_ptr().cast::<u8>(),
-                        dbytes,
-                    );
-                    let st = pg_merge_scube_dset_append(
-                        &mut row_cube,
-                        d as u32,
-                        tmp.as_ptr(),
-                        hdr.ndset[d],
-                    );
+                    sift_pg_base::guard::copy_opt(pay.as_ptr().add(doff), tmp.as_mut_ptr().cast::<u8>(), dbytes);
+                    let st = pg_merge_scube_dset_append(&mut row_cube, d as u32, tmp.as_ptr(), hdr.ndset[d]);
                     if st.is_err() {
                         crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                         if have {
@@ -449,15 +386,7 @@ fn emit_spilled(
                 continue;
             }
             if have {
-                let st = pg_merge_emit_cb(
-                    emit_fn.cast(),
-                    arg,
-                    cur_key,
-                    cur_month,
-                    &mut cube,
-                    nkeys_out,
-                    cur_nkeys,
-                );
+                let st = pg_merge_emit_cb(emit_fn.cast(), arg, cur_key, cur_month, &mut cube, nkeys_out, cur_nkeys);
                 pg_merge_reset_grp(m.pg_ctx.cast());
                 if st.is_err() {
                     crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
@@ -481,15 +410,7 @@ fn emit_spilled(
             have = true;
         }
         if have {
-            let st = pg_merge_emit_cb(
-                emit_fn.cast(),
-                arg,
-                cur_key,
-                cur_month,
-                &mut cube,
-                nkeys_out,
-                cur_nkeys,
-            );
+            let st = pg_merge_emit_cb(emit_fn.cast(), arg, cur_key, cur_month, &mut cube, nkeys_out, cur_nkeys);
             st?;
         }
         Ok(())
@@ -507,12 +428,9 @@ fn build_row_cube(
         if nmeas > 0 && !cube.leaf.is_null() {
             sift_pg_base::guard::copy_opt(row.leaf.as_ptr(), cube.leaf, nmeas);
         }
-        if let Err(e) = fill_cube_dsets(
-            &mut cube,
-            shape.ndsets,
-            row.dset_overflow,
-            [&row.dset_ids[0], &row.dset_ids[1]],
-        ) {
+        if let Err(e) =
+            fill_cube_dsets(&mut cube, shape.ndsets, row.dset_overflow, [&row.dset_ids[0], &row.dset_ids[1]])
+        {
             crate::f2::scope::exec::run::pg::scube_free(&mut cube);
             return Err(e);
         }
@@ -600,15 +518,7 @@ fn emit_in_memory(
                 }
             }
             rest = tail;
-            pg_merge_emit_cb(
-                emit_fn.cast(),
-                arg,
-                first.key,
-                first.month,
-                &mut cube,
-                nkeys_out,
-                nkeys,
-            )?;
+            pg_merge_emit_cb(emit_fn.cast(), arg, first.key, first.month, &mut cube, nkeys_out, nkeys)?;
         }
         Ok(())
     }

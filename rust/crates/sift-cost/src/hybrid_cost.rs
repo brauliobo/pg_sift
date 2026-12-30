@@ -135,8 +135,7 @@ fn score_cost(e: &HybridEst, hits: f64) -> f64 {
 
 #[inline]
 fn text_cost(e: &HybridEst, hits: f64, postings_share: f64, ranks: bool) -> f64 {
-    e.postings * postings_share.min(1.0) * HYB_POSTING
-        + if ranks { score_cost(e, hits) } else { 0.0 }
+    e.postings * postings_share.min(1.0) * HYB_POSTING + if ranks { score_cost(e, hits) } else { 0.0 }
 }
 
 #[inline]
@@ -157,25 +156,16 @@ fn gives_rows(e: &HybridEst) -> bool {
 fn bridge_pass(e: &HybridEst, hits: f64, kept: f64, passes: f64, granules: f64) -> f64 {
     let rpg = e.rows / e.granules.max(1.0);
     let read = granules * hybrid_granule_hit(hits / (granules * rpg).max(1.0), rpg) * rpg;
-    let row_op = if e.host == HybridHost::Table {
-        HYB_TABLE_BATCH_ROW
-    } else {
-        HYB_TID_DECODE
-    } + if e.has_col_quals { HYB_F2_ROW } else { 0.0 };
-    hits * HYB_BRIDGE_ADD
-        + kept * HYB_B_HIT
-        + passes * (e.granules * HYB_TIX_GRANULE + read * row_op)
+    let row_op = if e.host == HybridHost::Table { HYB_TABLE_BATCH_ROW } else { HYB_TID_DECODE }
+        + if e.has_col_quals { HYB_F2_ROW } else { 0.0 };
+    hits * HYB_BRIDGE_ADD + kept * HYB_B_HIT + passes * (e.granules * HYB_TIX_GRANULE + read * row_op)
 }
 
 fn cost_col_to_bm25(e: &HybridEst) -> f64 {
     let rpg = e.rows / e.granules.max(1.0);
     let kept = e.rows * e.sel_col;
     let matched = kept * e.sel_bm25;
-    let wanted = if e.limit > 0.0 {
-        matched.min(e.limit)
-    } else {
-        matched
-    };
+    let wanted = if e.limit > 0.0 { matched.min(e.limit) } else { matched };
     let scan = e.col_granules * rpg * HYB_F2_ROW;
     let pages = (e.heap_blocks * SIFT_BLK_PAGES).max(1.0);
     let posting_share = (kept / pages).min(1.0);
@@ -185,65 +175,25 @@ fn cost_col_to_bm25(e: &HybridEst) -> f64 {
     } else {
         bridge_pass(e, matched, matched, 1.0, e.col_granules)
             + matched * HYB_PAYLOAD_ROW
-            + if e.has_residual {
-                matched * e.row_fetch
-            } else {
-                0.0
-            }
+            + if e.has_residual { matched * e.row_fetch } else { 0.0 }
     };
-    let verify = if !e.agg_mode {
-        wanted * e.row_fetch
-    } else {
-        fold
-    };
-    let point_extra = if e.agg_mode && kept <= SIFT_TIDB_POINT_MAX {
-        matched * HYB_POINT_TID
-    } else {
-        0.0
-    };
+    let verify = if !e.agg_mode { wanted * e.row_fetch } else { fold };
+    let point_extra = if e.agg_mode && kept <= SIFT_TIDB_POINT_MAX { matched * HYB_POINT_TID } else { 0.0 };
     HYB_SETUP + e.bm25_dict_cost + scan + kept * HYB_A_KEPT + search + verify + point_extra
 }
 
 fn cost_bm25_to_col(e: &HybridEst) -> f64 {
     let matched = e.rows * e.sel_bm25;
     let point = matched <= SIFT_TIDB_POINT_MAX;
-    let hits = if e.ranked && e.limit > 0.0 {
-        matched.min(2.0 * e.limit / e.sel_col.max(1e-6))
-    } else {
-        matched
-    };
+    let hits = if e.ranked && e.limit > 0.0 { matched.min(2.0 * e.limit / e.sel_col.max(1e-6)) } else { matched };
     let kept = hits * e.sel_col;
     let need_fetch = !e.covered || e.has_residual || gives_rows(e) || (point && !e.agg_mode);
-    let fetch = if need_fetch {
-        (if e.limit > 0.0 {
-            kept.min(e.limit)
-        } else {
-            kept
-        }) * e.row_fetch
-    } else {
-        0.0
-    };
-    let vis = if fetch > 0.0 || e.host == HybridHost::Table {
-        0.0
-    } else {
-        vet_cost(e, kept)
-    };
-    let passes = if e.ranked && e.limit > 0.0 {
-        HYB_B_PASSES
-    } else {
-        1.0
-    };
-    let sort = if e.ranked && !e.agg_mode {
-        kept * kept.max(2.0).log2() * HYB_SORT_CMP
-    } else {
-        0.0
-    };
+    let fetch = if need_fetch { (if e.limit > 0.0 { kept.min(e.limit) } else { kept }) * e.row_fetch } else { 0.0 };
+    let vis = if fetch > 0.0 || e.host == HybridHost::Table { 0.0 } else { vet_cost(e, kept) };
+    let passes = if e.ranked && e.limit > 0.0 { HYB_B_PASSES } else { 1.0 };
+    let sort = if e.ranked && !e.agg_mode { kept * kept.max(2.0).log2() * HYB_SORT_CMP } else { 0.0 };
     if point {
-        return HYB_SETUP
-            + e.bm25_dict_cost
-            + text_cost(e, matched, 1.0, true)
-            + matched * HYB_POINT_TID
-            + fetch;
+        return HYB_SETUP + e.bm25_dict_cost + text_cost(e, matched, 1.0, true) + matched * HYB_POINT_TID + fetch;
     }
     HYB_SETUP
         + e.bm25_dict_cost
@@ -257,25 +207,11 @@ fn cost_bm25_to_col(e: &HybridEst) -> f64 {
 
 fn cost_standard(e: &HybridEst) -> f64 {
     let matched = e.rows * e.sel_bm25;
-    let fetched = if e.ranked && e.limit > 0.0 {
-        matched.min(e.limit / e.sel_col.max(1e-6))
-    } else {
-        matched
-    };
-    let text_first =
-        text_cost(e, fetched, fetched / matches_est(e), scores_hits(e)) + fetched * e.row_fetch;
-    let probe = (e.probe_rows + 1.0) * e.row_fetch
-        + if scores_hits(e) {
-            score_cost(e, e.probe_rows + 1.0)
-        } else {
-            0.0
-        };
-    e.bm25_dict_cost
-        + if e.probeable {
-            text_first.min(probe)
-        } else {
-            text_first
-        }
+    let fetched = if e.ranked && e.limit > 0.0 { matched.min(e.limit / e.sel_col.max(1e-6)) } else { matched };
+    let text_first = text_cost(e, fetched, fetched / matches_est(e), scores_hits(e)) + fetched * e.row_fetch;
+    let probe =
+        (e.probe_rows + 1.0) * e.row_fetch + if scores_hits(e) { score_cost(e, e.probe_rows + 1.0) } else { 0.0 };
+    e.bm25_dict_cost + if e.probeable { text_first.min(probe) } else { text_first }
 }
 
 /// Returns `true` when `cost < costs.standard * SIFT_HYB_WIN` (`sift_hybrid_beats`).
@@ -286,39 +222,22 @@ pub fn hybrid_beats(cost: f64, costs: &HybridCosts) -> bool {
 
 /// Chooses the winning hybrid direction vs the standard plan (`sift_hybrid_choose`).
 pub fn hybrid_choose(e: &HybridEst) -> HybridDecision {
-    let mut c = HybridCosts {
-        col_to_bm25: f64::MAX,
-        bm25_to_col: f64::MAX,
-        standard: cost_standard(e),
-    };
+    let mut c = HybridCosts { col_to_bm25: f64::MAX, bm25_to_col: f64::MAX, standard: cost_standard(e) };
     let bounded = e.limit > 0.0 || e.hit_budget <= 0.0;
     let quals = e.has_col_quals || e.sel_acl < 1.0;
 
-    if quals
-        && (!scores_hits(e)
-            || bounded
-            || e.rows * e.sel_col * e.sel_bm25 * HYB_HIT_BYTES <= e.hit_budget)
-    {
+    if quals && (!scores_hits(e) || bounded || e.rows * e.sel_col * e.sel_bm25 * HYB_HIT_BYTES <= e.hit_budget) {
         c.col_to_bm25 = cost_col_to_bm25(e);
     }
-    let dir_b_eligible = if quals {
-        e.covered || e.host == HybridHost::Col
-    } else {
-        (e.agg_mode || e.wide_scan) && e.covered
-    };
-    if dir_b_eligible
-        && (!scores_hits(e) || bounded || e.rows * e.sel_bm25 * HYB_HIT_BYTES <= e.hit_budget)
-    {
+    let dir_b_eligible =
+        if quals { e.covered || e.host == HybridHost::Col } else { (e.agg_mode || e.wide_scan) && e.covered };
+    if dir_b_eligible && (!scores_hits(e) || bounded || e.rows * e.sel_bm25 * HYB_HIT_BYTES <= e.hit_budget) {
         c.bm25_to_col = cost_bm25_to_col(e);
     }
 
     let dir = if hybrid_beats(c.col_to_bm25, &c) || hybrid_beats(c.bm25_to_col, &c) {
         if c.col_to_bm25 == c.bm25_to_col {
-            if e.sel_col <= e.sel_bm25 {
-                HybridDir::ColToBm25
-            } else {
-                HybridDir::Bm25ToCol
-            }
+            if e.sel_col <= e.sel_bm25 { HybridDir::ColToBm25 } else { HybridDir::Bm25ToCol }
         } else if c.col_to_bm25 < c.bm25_to_col {
             HybridDir::ColToBm25
         } else {
@@ -341,11 +260,7 @@ pub fn hybrid_both_apply(e: &HybridEst) -> bool {
 pub fn hybrid_pick(e: &HybridEst) -> HybridDir {
     let d = hybrid_choose(e);
     if d.costs.col_to_bm25 == d.costs.bm25_to_col {
-        if e.sel_col <= e.sel_bm25 {
-            HybridDir::ColToBm25
-        } else {
-            HybridDir::Bm25ToCol
-        }
+        if e.sel_col <= e.sel_bm25 { HybridDir::ColToBm25 } else { HybridDir::Bm25ToCol }
     } else if d.costs.col_to_bm25 < d.costs.bm25_to_col {
         HybridDir::ColToBm25
     } else {
@@ -377,9 +292,5 @@ pub fn hybrid_or_cost(e: &HybridEst) -> f64 {
 pub fn hybrid_or_agg_cost(e: &HybridEst) -> f64 {
     let rpg = e.rows / e.granules.max(1.0);
     let matched = e.rows * e.sel_bm25;
-    HYB_SETUP
-        + e.bm25_dict_cost
-        + e.col_granules * rpg * HYB_F2_ROW
-        + e.postings * HYB_POSTING
-        + matched * e.heap_fetch
+    HYB_SETUP + e.bm25_dict_cost + e.col_granules * rpg * HYB_F2_ROW + e.postings * HYB_POSTING + matched * e.heap_fetch
 }

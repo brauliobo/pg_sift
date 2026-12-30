@@ -13,10 +13,7 @@ pub struct RsFstBuilder {
 use crate::consts::{SQ_FUZZY, SQ_REGEX};
 use sift_pg_base::abi::consts::{SQ_PREFIX, SQ_WILDCARD};
 pub fn sift_rs_fst_builder_new() -> *mut RsFstBuilder {
-    Box::into_raw(Box::new(RsFstBuilder {
-        inner: FstBuilder::new(),
-        hash_fn: None,
-    }))
+    Box::into_raw(Box::new(RsFstBuilder { inner: FstBuilder::new(), hash_fn: None }))
 }
 pub unsafe fn sift_rs_fst_builder_drop(b: *mut RsFstBuilder) {
     unsafe { sift_pg_base::guard::drop_raw_box(b) };
@@ -33,13 +30,9 @@ pub unsafe fn sift_rs_fst_builder_add(
     val: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let builder = b
-            .as_mut()
-            .ok_or_else(|| SiftError::invalid("sift fst: null builder"))?;
+        let builder = b.as_mut().ok_or_else(|| SiftError::invalid("sift fst: null builder"))?;
         if len < 1 || term.is_null() {
-            return Err(SiftError::invariant(format!(
-                "sift fst: invalid term len {len}"
-            )));
+            return Err(SiftError::invariant(format!("sift fst: invalid term len {len}")));
         }
         let slice = opt_slice(term.cast::<u8>(), len.max(0) as usize);
         if let Some(hf) = builder.hash_fn {
@@ -91,12 +84,7 @@ pub unsafe fn sift_rs_fst_builder_take_chunk(
         crate::guard::export_vec_parts(builder.inner.take_chunk(), out_ptr, out_len, out_cap);
     }
 }
-pub unsafe fn sift_rs_fst_open_mem(
-    data: *const u8,
-    len: u64,
-    out: *mut SiftFst,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_fst_open_mem(data: *const u8, len: u64, out: *mut SiftFst, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             if out.is_null() {
@@ -104,11 +92,7 @@ pub unsafe fn sift_rs_fst_open_mem(
             }
             let bytes = opt_slice(data, len as usize);
             let view = FstView::open_slice(bytes)?;
-            *out = SiftFst {
-                data,
-                len: view.body_len() as u64,
-                root_off: view.root_off(),
-            };
+            *out = SiftFst { data, len: view.body_len() as u64, root_off: view.root_off() };
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -122,12 +106,7 @@ unsafe fn fst_as_view<'a>(fst: *const SiftFst) -> Option<FstView<'a>> {
         Some(FstView::from_parts(body, f.root_off))
     }
 }
-pub unsafe fn sift_fst_lookup(
-    fst: &SiftFst,
-    term: *const c_char,
-    len: c_int,
-    val: &mut u64,
-) -> bool {
+pub unsafe fn sift_fst_lookup(fst: &SiftFst, term: *const c_char, len: c_int, val: &mut u64) -> bool {
     unsafe {
         if len < 0 {
             return false;
@@ -177,13 +156,7 @@ pub unsafe fn sift_rs_fst_scan_collect(
                 SQ_FUZZY => {
                     let headlen = (node.headlen.max(0) as usize).min(text.len());
                     let tail = opt_slice(node.tail, node.ntail.max(0) as usize);
-                    view.scan_fuzzy_u32(
-                        &text[..headlen],
-                        tail,
-                        node.fuzzy.clamp(0, 255) as u8,
-                        field_opt,
-                        &mut visitor,
-                    )
+                    view.scan_fuzzy_u32(&text[..headlen], tail, node.fuzzy.clamp(0, 255) as u8, field_opt, &mut visitor)
                 }
                 _ => false,
             };
@@ -192,8 +165,7 @@ pub unsafe fn sift_rs_fst_scan_collect(
             }
             if !blocks.is_empty() {
                 let nbytes = blocks.len() * core::mem::size_of::<u64>();
-                let dst =
-                    crate::host_alloc_checked(core::ptr::null_mut(), nbytes, false)?.cast::<u64>();
+                let dst = crate::host_alloc_checked(core::ptr::null_mut(), nbytes, false)?.cast::<u64>();
                 sift_pg_base::guard::write_slice(dst, blocks.as_ref());
                 *out_blocks = dst;
                 *out_count = blocks.len();

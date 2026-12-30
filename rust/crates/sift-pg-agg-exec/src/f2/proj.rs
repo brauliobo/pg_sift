@@ -19,8 +19,7 @@ use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_agg::proj::ProjPredOp;
 
 pub use sift_pg_base::abi::consts::{
-    SIFT_CHINT_ASTEXT, SIFT_CHINT_UUID, SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX,
-    SIFT_PROJ_LAYOUT_MAX, SIFT_PROJ_MAX_COLS,
+    SIFT_CHINT_ASTEXT, SIFT_CHINT_UUID, SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_PROJ_LAYOUT_MAX, SIFT_PROJ_MAX_COLS,
 };
 
 pub const SPO_LT: u8 = 0;
@@ -33,16 +32,16 @@ pub const PROJ_IN: u8 = sift_pg_base::abi::consts_shared::SPO_IN as u8;
 pub use PROJ_IN as SPO_IN;
 pub const PROJ_IS_NULL: u8 = sift_pg_base::abi::consts_shared::SPO_IS_NULL as u8;
 pub use PROJ_IS_NULL as SPO_IS_NULL;
-pub use sift_agg_exec::f2_proj_abi_types::{CSiftAggProjChoice, CSiftAggProjCost, CSiftAggProjPred, CSiftAggSortUse, CSiftKeyCol, CSiftProjLink, CSiftProjPartServe, SPO_IS_NOT_NULL, SPS_BASE, SPW_COUNT, SRV_END, SRV_SKIP, SRV_TAKE};
-
+pub use sift_agg_exec::f2_proj_abi_types::{
+    CSiftAggProjChoice, CSiftAggProjCost, CSiftAggProjPred, CSiftAggSortUse, CSiftKeyCol, CSiftProjLink,
+    CSiftProjPartServe, SPO_IS_NOT_NULL, SPS_BASE, SPW_COUNT, SRV_END, SRV_SKIP, SRV_TAKE,
+};
 
 pub use sift_pg_base::abi::consts::{SIFT_KK_FLOAT8, SIFT_KK_INT8, SIFT_KK_TEXT, SIFT_KK_UUID};
 
 pub use sift_pg_base::abi::consts::{
-    SIFT_KEY_PRED_EQ, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_IN, SIFT_KEY_PRED_LE,
-    SIFT_KEY_PRED_LT,
+    SIFT_KEY_PRED_EQ, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_IN, SIFT_KEY_PRED_LE, SIFT_KEY_PRED_LT,
 };
-
 
 /// C-ABI mirror of `SiftCell` (`src/col/f2/preagg/v2.h`).
 pub use sift_pg_base::abi::sift_types::CSiftCell;
@@ -70,10 +69,8 @@ pub struct CSiftProjPred {
 }
 
 pub use sift_pg_base::abi::agg_types::{
-    CSiftProjColumn, CSiftProjColumns, CSiftProjKey, CSiftProjLayoutCol, CSiftProjPartSpec,
-    CSiftProjSpec,
+    CSiftProjColumn, CSiftProjColumns, CSiftProjKey, CSiftProjLayoutCol, CSiftProjPartSpec, CSiftProjSpec,
 };
-
 
 /// C-ABI mirror of `SiftAggProjQuery` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
@@ -89,8 +86,6 @@ pub struct CSiftAggProjQuery {
 }
 sift_pg_base::from_zeros!(CSiftAggProjQuery);
 
-
-
 /// C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`).
 pub use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
@@ -103,7 +98,6 @@ pub struct CSiftProjParts {
     pub links: *mut CSiftProjLink,
     pub nlinks: c_int,
 }
-
 
 /// C-ABI mirror of `SiftAggProjCand` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
@@ -127,9 +121,6 @@ pub struct CSiftAggProjInput {
     pub ncand: c_int,
     pub cand: *const CSiftAggProjCand,
 }
-
-
-
 
 /// C-ABI mirror of `SiftKeySpec` (`src/col/f2/key/marks.h`).
 #[repr(C)]
@@ -192,9 +183,7 @@ const _: () = {
 
 #[inline]
 pub const fn same_order(a: CSiftProjKey, b: CSiftProjKey, backward: bool) -> bool {
-    a.leaf == b.leaf
-        && a.desc == (b.desc != backward)
-        && (a.notnull || a.nulls_first == (b.nulls_first != backward))
+    a.leaf == b.leaf && a.desc == (b.desc != backward) && (a.notnull || a.nulls_first == (b.nulls_first != backward))
 }
 
 fn matches_order(
@@ -210,10 +199,7 @@ fn matches_order(
     let norder = q.norder.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     for i in 0..norder {
         if j < eqs {
-            j += order.key[j..eqs]
-                .iter()
-                .take_while(|k| k.leaf != q.order[i].leaf)
-                .count();
+            j += order.key[j..eqs].iter().take_while(|k| k.leaf != q.order[i].leaf).count();
         }
         if j >= nkeys || !same_order(q.order[i], order.key[j], backward) {
             return (false, includes_in);
@@ -230,18 +216,9 @@ fn matches_order(
 ///
 /// # Safety
 /// `order` and `q` must be valid readable pointers.
-pub unsafe fn sift_agg_sort_use(
-    order: *const CSiftProjSpec,
-    q: *const CSiftAggProjQuery,
-) -> CSiftAggSortUse {
-    let mut out = CSiftAggSortUse {
-        prefix: 0,
-        prefix_sel: 1.0,
-        order: false,
-        backward: false,
-        in_merge: false,
-        in_key_idx: 0,
-    };
+pub unsafe fn sift_agg_sort_use(order: *const CSiftProjSpec, q: *const CSiftAggProjQuery) -> CSiftAggSortUse {
+    let mut out =
+        CSiftAggSortUse { prefix: 0, prefix_sel: 1.0, order: false, backward: false, in_merge: false, in_key_idx: 0 };
     if order.is_null() || q.is_null() {
         return out;
     }
@@ -260,9 +237,7 @@ pub unsafe fn sift_agg_sort_use(
         let mut hit: Option<&CSiftAggProjPred> = None;
         for p in &qr.pred[..npred] {
             if p.leaf == ord.key[k].leaf
-                && (p.op == ProjPredOp::Eq as u8
-                    || p.op == ProjPredOp::Range as u8
-                    || p.op == ProjPredOp::In as u8)
+                && (p.op == ProjPredOp::Eq as u8 || p.op == ProjPredOp::Range as u8 || p.op == ProjPredOp::In as u8)
             {
                 hit = Some(p);
                 break;
@@ -295,11 +270,7 @@ pub unsafe fn sift_agg_sort_use(
     out
 }
 
-fn proj_match_sort(
-    p: &CSiftProjSpec,
-    cols: &CSiftProjColumns,
-    q: &CSiftAggProjQuery,
-) -> Option<CSiftAggSortUse> {
+fn proj_match_sort(p: &CSiftProjSpec, cols: &CSiftProjColumns, q: &CSiftAggProjQuery) -> Option<CSiftAggSortUse> {
     let nread = q.nread.clamp(0, (SIFT_PROJ_MAX_COLS * 2) as i32) as usize;
     let nkeys = p.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     let ninc = p.ninclude.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
@@ -322,11 +293,7 @@ fn proj_match_sort(
     }
     // SAFETY: `p` and `q` are valid references.
     let use_info = unsafe { sift_agg_sort_use(p, q) };
-    if use_info.prefix > 0 || use_info.order {
-        Some(use_info)
-    } else {
-        None
-    }
+    if use_info.prefix > 0 || use_info.order { Some(use_info) } else { None }
 }
 
 /// Picks the best sort projection among `spec[0..n]` (`sift_agg_proj_pick_sort`).
@@ -399,30 +366,20 @@ fn stream_cost(input: &CSiftAggProjInput, q: &CSiftAggProjQuery, s: &StreamCostI
         + c.cpu_tuple * scanned
         + c.cpu_operator * scanned * f64::from(s.width + 1);
     if q.norder > 0 && !s.order_ok {
-        let sort_term = if q.limit >= 0 {
-            out * ((q.limit as f64) + 2.0).log2()
-        } else {
-            2.0 * out * (out + 2.0).log2()
-        };
+        let sort_term =
+            if q.limit >= 0 { out * ((q.limit as f64) + 2.0).log2() } else { 2.0 * out * (out + 2.0).log2() };
         cost += c.cpu_operator * sort_term;
     }
     cost
 }
 
 fn find_proj_part(parts: &[CSiftPartDesc], part_gen: u64) -> Option<&CSiftPartDesc> {
-    parts
-        .binary_search_by_key(&part_gen, |p| p.part_gen)
-        .ok()
-        .map(|i| &parts[i])
+    parts.binary_search_by_key(&part_gen, |p| p.part_gen).ok().map(|i| &parts[i])
 }
 
 fn first_proj_link(links: &[CSiftProjLink], src_gen: u64) -> Option<usize> {
     let idx = links.partition_point(|l| l.src_gen < src_gen);
-    if idx < links.len() && links[idx].src_gen == src_gen {
-        Some(idx)
-    } else {
-        None
-    }
+    if idx < links.len() && links[idx].src_gen == src_gen { Some(idx) } else { None }
 }
 
 fn base_cost(
@@ -436,11 +393,7 @@ fn base_cost(
         rows: 0.0,
         bytes: 0.0,
         col_frac: (f64::from(q.nread.max(1)) / f64::from(input.ncols.max(1))).min(1.0),
-        prune: if input.base_order.is_null() {
-            1.0
-        } else {
-            use_info.prefix_sel
-        },
+        prune: if input.base_order.is_null() { 1.0 } else { use_info.prefix_sel },
         order_ok: use_info.order,
         width: q.npred,
     };
@@ -476,11 +429,7 @@ fn sort_cost(
             crate::guard::opt_slice(c.serve, base.len()),
         );
 
-        let denom_cols = if spec.all_columns {
-            input.ncols
-        } else {
-            spec.nkeys + spec.ninclude
-        };
+        let denom_cols = if spec.all_columns { input.ncols } else { spec.nkeys + spec.ninclude };
         let cfrac = (f64::from(q.nread.max(1)) / f64::from(denom_cols.max(1))).min(1.0);
         let mut cost = 0.0f64;
         let mut served_rows = 0.0f64;
@@ -528,10 +477,7 @@ pub unsafe fn sift_agg_proj_choose(
 ) -> CSiftAggProjChoice {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut ch = CSiftAggProjChoice {
-            cand: -1,
-            ..CSiftAggProjChoice::default()
-        };
+        let mut ch = CSiftAggProjChoice { cand: -1, ..CSiftAggProjChoice::default() };
         if input.is_null() || cols.is_null() {
             return ch;
         }
@@ -541,22 +487,14 @@ pub unsafe fn sift_agg_proj_choose(
         }
         let (q, cols_ref) = (&*inp.q, &*cols);
         let nbase = inp.nbase.max(0) as usize;
-        let base = if nbase == 0 || inp.base.is_null() {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(inp.base, nbase)
-        };
+        let base = if nbase == 0 || inp.base.is_null() { &[][..] } else { crate::guard::opt_slice(inp.base, nbase) };
 
         let mut base_use = if inp.base_order.is_null() {
-            CSiftAggSortUse {
-                prefix_sel: 1.0,
-                ..CSiftAggSortUse::default()
-            }
+            CSiftAggSortUse { prefix_sel: 1.0, ..CSiftAggSortUse::default() }
         } else {
             sift_agg_sort_use(inp.base_order, inp.q)
         };
-        base_use.order =
-            base_use.order && !base_use.in_merge && !base_use.backward && inp.nbase <= 1;
+        base_use.order = base_use.order && !base_use.in_merge && !base_use.backward && inp.nbase <= 1;
 
         let (bc, _) = base_cost(inp, q, base, None, &base_use);
         ch.base_cost = bc;
@@ -564,11 +502,7 @@ pub unsafe fn sift_agg_proj_choose(
         ch.cost = best;
 
         let ncand = inp.ncand.max(0) as usize;
-        let cands = if ncand == 0 || inp.cand.is_null() {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(inp.cand, ncand)
-        };
+        let cands = if ncand == 0 || inp.cand.is_null() { &[][..] } else { crate::guard::opt_slice(inp.cand, ncand) };
         for (k, c) in cands.iter().enumerate() {
             if c.spec.is_null() {
                 continue;

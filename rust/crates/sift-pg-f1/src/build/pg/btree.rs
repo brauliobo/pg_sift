@@ -1,20 +1,17 @@
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::{
-    ERRCODE_PROGRAM_LIMIT_EXCEEDED, ParallelWorker, RootDescriptor, RootFormat, RootPage,
-};
+use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, ParallelWorker, RootDescriptor, RootFormat, RootPage};
 use crate::abi::src::INDEX_MAX_KEYS;
 use crate::build::BtCostsC;
 #[cfg(feature = "testing")]
 use crate::build::choose::sift_rs_pick_sim_bytes;
 use crate::build::choose::{
     PickSimResultC, sift_rs_bld_clamp_us, sift_rs_bld_key_type_ordered, sift_rs_bld_price_files,
-    sift_rs_pick_sim_entries, sift_rs_pick_sim_entry, sift_rs_pick_sim_finish,
-    sift_rs_pick_sim_new,
+    sift_rs_pick_sim_entries, sift_rs_pick_sim_entry, sift_rs_pick_sim_finish, sift_rs_pick_sim_new,
 };
 use crate::build::open_orch::{sift_rs_colb_key_leaf, sift_rs_colb_key_of};
 use crate::build::pg::ops::{
-    ColBuild, INVALID_BLOCK_NUMBER, build_env_info, col_rel_info, pg_cbatch_add, pg_make_row,
-    pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub, pg_rel_nblocks,
+    ColBuild, INVALID_BLOCK_NUMBER, build_env_info, col_rel_info, pg_cbatch_add, pg_make_row, pg_mem_assert_within,
+    pg_mem_budget, pg_mem_init_sub, pg_rel_nblocks,
 };
 use crate::build::pg::run::{colb_flush_batch, colb_report_rows, colb_write_run};
 use crate::build::pg::spill::colb_spill_price;
@@ -22,8 +19,8 @@ use crate::core::batch::{SiftColRowC, sift_cbatch_create};
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, mcxt_allocated, mcxt_create,
-    mcxt_delete, mcxt_reset, pg_error, pstrdup, rel_meta_info,
+    ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, mcxt_allocated, mcxt_create, mcxt_delete,
+    mcxt_reset, pg_error, pstrdup, rel_meta_info,
 };
 use crate::store::eng::sift_colk_aim_rows;
 use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
@@ -94,13 +91,8 @@ pub(super) unsafe fn btree_probe_next_cb(data: *mut ProbeFeed, _pb: *mut c_void)
 }
 unsafe fn probe_read_us(rel: *mut HostRel, blk: &[u32]) -> Result<f64, SiftError> {
     unsafe {
-        let mut feed = ProbeFeed {
-            blk: blk.as_ptr(),
-            n: blk.len(),
-            next: 0,
-        };
-        let rb =
-            pg::scan_get_access_strategy(true, rel, false, ptr::from_mut(&mut feed).cast(), 0)?;
+        let mut feed = ProbeFeed { blk: blk.as_ptr(), n: blk.len(), next: 0 };
+        let rb = pg::scan_get_access_strategy(true, rel, false, ptr::from_mut(&mut feed).cast(), 0)?;
         let (strat, st) = (rb.0, rb.1);
         let rt0 = pg::instr_time_set_current(0, false, 0);
         let (bef_reads, t0) = (rt0.0, rt0.1);
@@ -110,13 +102,7 @@ unsafe fn probe_read_us(rel: *mut HostRel, blk: &[u32]) -> Result<f64, SiftError
                 if !rn.1 {
                     break;
                 }
-                pg::read_stream_end(
-                    true,
-                    false,
-                    rn.0,
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                )?;
+                pg::read_stream_end(true, false, rn.0, core::ptr::null_mut(), core::ptr::null_mut())?;
             }
             Ok(())
         })();
@@ -138,11 +124,7 @@ unsafe fn seq_probe_us(rel: *mut HostRel) -> Result<f64, SiftError> {
     unsafe {
         let nb = pg_rel_nblocks(rel)?;
         let n = (nb / 4).min(512) as usize;
-        let first = if n > 0 {
-            prng_range(0, u64::from(nb - n as u32)) as u32
-        } else {
-            0
-        };
+        let first = if n > 0 { prng_range(0, u64::from(nb - n as u32)) as u32 } else { 0 };
         let blk: Vec<u32> = (0..n).map(|i| first + i as u32).collect();
         probe_read_us(rel, &blk)
     }
@@ -162,17 +144,10 @@ unsafe fn colb_btree_costs(heap: *mut HostRel) -> Result<BtCostsC, SiftError> {
     unsafe {
         #[cfg(feature = "testing")]
         {
-            let rv =
-                f64::from_bits(crate::build::sift_test_col_pick_random_us.load(Ordering::Relaxed));
-            let sv =
-                f64::from_bits(crate::build::sift_test_col_pick_seq_us.load(Ordering::Relaxed));
+            let rv = f64::from_bits(crate::build::sift_test_col_pick_random_us.load(Ordering::Relaxed));
+            let sv = f64::from_bits(crate::build::sift_test_col_pick_seq_us.load(Ordering::Relaxed));
             if rv >= 0.0 && sv >= 0.0 {
-                return Ok(BtCostsC {
-                    random_us: rv,
-                    seq_us: sv,
-                    measured: false,
-                    _pad: [0; 7],
-                });
+                return Ok(BtCostsC { random_us: rv, seq_us: sv, measured: false, _pad: [0; 7] });
             }
         }
         let nb = pg_rel_nblocks(heap)?;
@@ -185,27 +160,11 @@ unsafe fn colb_btree_costs(heap: *mut HostRel) -> Result<BtCostsC, SiftError> {
         let rd = probe_read_us(heap, &blk)?;
         let seq_us = sift_rs_bld_clamp_us(sq);
         let random_us = sift_rs_bld_clamp_us(rd).max(seq_us);
-        Ok(BtCostsC {
-            random_us,
-            seq_us,
-            measured: true,
-            _pad: [0; 7],
-        })
+        Ok(BtCostsC { random_us, seq_us, measured: true, _pad: [0; 7] })
     }
 }
 fn pg_datum_copy(val: usize, byval: bool, attlen: i32) -> Result<usize, SiftError> {
-    let r = unsafe {
-        pg::f4_datum(
-            val as u64,
-            false,
-            0.0,
-            false,
-            core::ptr::null_mut(),
-            0,
-            byval,
-            attlen,
-        )
-    }?;
+    let r = unsafe { pg::f4_datum(val as u64, false, 0.0, false, core::ptr::null_mut(), 0, byval, attlen) }?;
     Ok(r as usize)
 }
 #[allow(clippy::too_many_arguments)]
@@ -244,8 +203,7 @@ pub(crate) unsafe fn colb_btree_best(
                             let cblks = env.nbuffers as u32;
                             #[cfg(feature = "testing")]
                             let cblks = {
-                                let ov = crate::build::sift_test_col_pick_cache_blocks
-                                    .load(Ordering::Relaxed);
+                                let ov = crate::build::sift_test_col_pick_cache_blocks.load(Ordering::Relaxed);
                                 if ov >= 0 { ov as u32 } else { cblks }
                             };
                             let sim = sift_rs_pick_sim_new(cblks);
@@ -260,8 +218,7 @@ pub(crate) unsafe fn colb_btree_best(
                             let mut bound: Vec<BtBound> = Vec::with_capacity(512);
                             let rstr = pg::bulk_strategy()?;
                             let strat = rstr;
-                            let rbuf =
-                                pg::bt_get_endpoint(true, bt.cast(), 0, core::ptr::null_mut())?;
+                            let rbuf = pg::bt_get_endpoint(true, bt.cast(), 0, core::ptr::null_mut())?;
                             let (mut cur_buf, mut valid, mut pg) = (rbuf.0, rbuf.1, rbuf.2);
                             let (mut next_blk, mut is_leaf) = (rbuf.3, rbuf.4);
                             let (mut first_off, mut max_off) = (rbuf.5, rbuf.6);
@@ -270,8 +227,7 @@ pub(crate) unsafe fn colb_btree_best(
                                     for off in first_off..=max_off {
                                         let ent = sift_rs_pick_sim_entries(&*sim);
                                         let want_key = ent >= next_sample;
-                                        let rit =
-                                            pg::page_get_item_id(pg, off, want_key, bt.cast());
+                                        let rit = pg::page_get_item_id(pg, off, want_key, bt.cast());
                                         if rit.0 {
                                             continue;
                                         }
@@ -288,20 +244,15 @@ pub(crate) unsafe fn colb_btree_best(
                                                     true
                                                 };
                                                 if gt {
-                                                    let kcopy =
-                                                        pg_datum_copy(key, attbyval, attlen)?;
-                                                    bound.push(BtBound {
-                                                        key: kcopy,
-                                                        before: ent,
-                                                    });
+                                                    let kcopy = pg_datum_copy(key, attbyval, attlen)?;
+                                                    bound.push(BtBound { key: kcopy, before: ent });
                                                 }
                                             }
                                         }
                                         if rit.2 {
                                             let np = rit.3;
                                             for pi in 0..np {
-                                                let rp =
-                                                    pg::item_pointer_get_block_number(rit.1, pi);
+                                                let rp = pg::item_pointer_get_block_number(rit.1, pi);
                                                 sift_rs_pick_sim_entry(&mut *sim, rp);
                                             }
                                         } else {
@@ -334,10 +285,8 @@ pub(crate) unsafe fn colb_btree_best(
                             pg::release_strategy(strat);
                             #[cfg(feature = "testing")]
                             {
-                                let wb = mcxt_allocated(cx, true) as usize
-                                    + sift_rs_pick_sim_bytes(&*sim);
-                                crate::build::sift_test_col_pick_walk_bytes
-                                    .store(wb as i32, Ordering::Relaxed);
+                                let wb = mcxt_allocated(cx, true) as usize + sift_rs_pick_sim_bytes(&*sim);
+                                crate::build::sift_test_col_pick_walk_bytes.store(wb as i32, Ordering::Relaxed);
                             }
                             let mut sr = PickSimResultC {
                                 entries: 0,
@@ -347,30 +296,19 @@ pub(crate) unsafe fn colb_btree_best(
                                 seq_blocks: 0.0,
                                 btree_us: 0.0,
                             };
-                            sift_rs_pick_sim_finish(
-                                sim,
-                                bt_blks,
-                                f64::from(participants),
-                                &price.cost,
-                                &mut sr,
-                            );
+                            sift_rs_pick_sim_finish(sim, bt_blks, f64::from(participants), &price.cost, &mut sr);
                             let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
                             let nm_copy = pstrdup(btm.name)?;
                             let mut out_bounds = Vec::with_capacity(bound.len());
                             for bd in &bound {
-                                out_bounds.push(BtBound {
-                                    key: pg_datum_copy(bd.key, attbyval, attlen)?,
-                                    before: bd.before,
-                                });
+                                out_bounds
+                                    .push(BtBound { key: pg_datum_copy(bd.key, attbyval, attlen)?, before: bd.before });
                             }
                             #[cfg(feature = "testing")]
                             {
-                                crate::build::sift_test_col_pick_entries
-                                    .store(sr.entries as i32, Ordering::Relaxed);
-                                crate::build::sift_test_col_pick_blocks
-                                    .store(sr.blocks as i32, Ordering::Relaxed);
-                                crate::build::sift_test_col_pick_reads
-                                    .store(sr.reads as i32, Ordering::Relaxed);
+                                crate::build::sift_test_col_pick_entries.store(sr.entries as i32, Ordering::Relaxed);
+                                crate::build::sift_test_col_pick_blocks.store(sr.blocks as i32, Ordering::Relaxed);
+                                crate::build::sift_test_col_pick_reads.store(sr.reads as i32, Ordering::Relaxed);
                                 crate::build::sift_test_col_pick_random
                                     .store(sr.random_reads as i32, Ordering::Relaxed);
                             }
@@ -451,8 +389,7 @@ pub(crate) unsafe fn colb_btree_candidates(
         let def = &*(*cr.schema).cols.add(leaf as usize);
         let im = rel_meta_info(index)?;
         let attno = *im.indkey.add((def.attno - 1) as usize);
-        let plain =
-            (def.path.is_null() || (*def.path == 0)) && (def.flags & SIFT_COLD_DERIVED) == 0;
+        let plain = (def.path.is_null() || (*def.path == 0)) && (def.flags & SIFT_COLD_DERIVED) == 0;
         let typid = if attno > 0 {
             let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap).try_run()?;
             let rbt = pg::scan_get_base_type(core::ptr::null_mut(), rtd.u32s_0, true)?;
@@ -465,11 +402,7 @@ pub(crate) unsafe fn colb_btree_candidates(
         }
         let ropc = pg::scan_get_base_type(core::ptr::null_mut(), typid, true)?;
         let opc = ropc.1;
-        let opc_fam = if opc != 0 {
-            pg::get_opclass_family(opc)?
-        } else {
-            0
-        };
+        let opc_fam = if opc != 0 { pg::get_opclass_family(opc)? } else { 0 };
         let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
         let mut found = Vec::new();
         for oid in sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) {
@@ -479,9 +412,7 @@ pub(crate) unsafe fn colb_btree_candidates(
             let gate_open = crate::build::sift_test_col_btree_gate_open.load(Ordering::Relaxed);
             #[cfg(not(feature = "testing"))]
             let gate_open = false;
-            let ord = rbt.2
-                && (gate_open
-                    || (rbt.3 == i32::from(attno) && rbt.4 == 0 && opc != 0 && opc_fam == rbt.5));
+            let ord = rbt.2 && (gate_open || (rbt.3 == i32::from(attno) && rbt.4 == 0 && opc != 0 && opc_fam == rbt.5));
             let keep = ord && rbt.6;
             if keep {
                 found.push(oid);
@@ -523,10 +454,7 @@ fn feed_peek(f: &mut BtFeed) -> Result<bool, SiftError> {
     f.have = true;
     Ok(true)
 }
-pub(super) unsafe fn btree_feed_next_cb(
-    arg: *mut BtFeed,
-    pb: *mut BtRunHdr,
-) -> Result<u32, SiftError> {
+pub(super) unsafe fn btree_feed_next_cb(arg: *mut BtFeed, pb: *mut BtRunHdr) -> Result<u32, SiftError> {
     unsafe {
         let f = &mut *arg.cast::<BtFeed>();
         if !feed_peek(f)? {
@@ -585,21 +513,15 @@ pub(crate) unsafe fn colb_btree_scan(
                 next_off: 0,
                 max_per_page,
             };
-            let rst = pg::scan_get_access_strategy(
-                false,
-                heap,
-                true,
-                ptr::from_mut(&mut feed).cast(),
-                btrun_sz as u64,
-            )?;
+            let rst =
+                pg::scan_get_access_strategy(false, heap, true, ptr::from_mut(&mut feed).cast(), btrun_sz as u64)?;
             let stream = rst.1;
             b.spill_tried = true;
             b.spill_final = true;
             let mut aim = sift_colk_aim_rows(b.index);
             if aim == 0 && b.heap_pages > 0 {
                 let lim = f1_limit_get(c"unit_rows".as_ptr(), SIFT_COL_UNIT_MAX_ROWS as i64) as f64;
-                aim = ((b.total_rows as f64 / f64::from(b.heap_pages) * f64::from(SIFT_SB_PAGES))
-                    .min(lim)) as u32;
+                aim = ((b.total_rows as f64 / f64::from(b.heap_pages) * f64::from(SIFT_SB_PAGES)).min(lim)) as u32;
             }
             b.spill_aim = aim;
             if let Some(r) = rg {
@@ -644,29 +566,17 @@ pub(crate) unsafe fn colb_btree_scan(
                         if !rhot {
                             continue;
                         }
-                        let root = CItemPointerData {
-                            bi_hi: (blk >> 16) as u16,
-                            bi_lo: (blk & 0xFFFF) as u16,
-                            ip_posid: off,
-                        };
+                        let root =
+                            CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: (blk & 0xFFFF) as u16, ip_posid: off };
                         let mut row = SiftColRowC::default();
-                        pg_make_row(
-                            b.r.cr,
-                            &root,
-                            vals.as_ptr(),
-                            isnull.as_ptr(),
-                            &mut row,
-                            b.tmpcxt,
-                        )?;
+                        pg_make_row(b.r.cr, &root, vals.as_ptr(), isnull.as_ptr(), &mut row, b.tmpcxt)?;
                         let v = &*row.val.add(kleaf as usize);
                         let t = v.isnull || v.overflow;
                         let kv = if t { 0 } else { sift_rs_colb_key_of(&*kdef, v) };
                         let same = kstart && t == ktail && kv == kval;
                         let bn = (*b.batch).nrows;
                         let flush = if same {
-                            bn >= 1024
-                                && bn % 1024 == 0
-                                && (mcxt_allocated(b.heldcxt, true) as usize) > b.run_cap
+                            bn >= 1024 && bn % 1024 == 0 && (mcxt_allocated(b.heldcxt, true) as usize) > b.run_cap
                         } else {
                             bn >= 2048
                         };
@@ -692,13 +602,7 @@ pub(crate) unsafe fn colb_btree_scan(
                     {
                         let _ = pg::exec_clear_tuple(slot.cast());
 
-                        let _ = pg::read_stream_end(
-                            true,
-                            false,
-                            buf,
-                            core::ptr::null_mut(),
-                            core::ptr::null_mut(),
-                        );
+                        let _ = pg::read_stream_end(true, false, buf, core::ptr::null_mut(), core::ptr::null_mut());
                     }
                     if let Some(r) = rg {
                         if r.unit_limit > 0 && b.unit_base > r.unit_limit {
@@ -709,9 +613,7 @@ pub(crate) unsafe fn colb_btree_scan(
                                     r.unit_limit.wrapping_sub(r.unit_base)
                                 ),
                                 None,
-                                Some(
-                                    "Drop the btree and build again: the key ranges number their units themselves.",
-                                ),
+                                Some("Drop the btree and build again: the key ranges number their units themselves."),
                             );
                         }
                     }
@@ -739,8 +641,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 (*b.batch).keyed = true;
                 (*b.batch).unsorted = true;
                 if r.unit_limit > 0 && b.unit_base > r.unit_limit {
-                    return
-                    pg_error(
+                    return pg_error(
                         ERRCODE_PROGRAM_LIMIT_EXCEEDED,
                         &format!(
                             "sift_col build: a range of the btree needs more units than the {} reserved for it",
@@ -749,7 +650,7 @@ pub(crate) unsafe fn colb_btree_scan(
                         None,
                         Some("Drop the btree and build again: the key ranges number their units themselves."),
                     )
-                .map(|()| 0.0);
+                    .map(|()| 0.0);
                 }
             }
             #[cfg(feature = "testing")]
@@ -769,14 +670,9 @@ pub(crate) unsafe fn colb_btree_scan(
 pub unsafe extern "C" fn sift_col_build_define_gucs() {
     let _ = unsafe { pg::define_custom_enum_variable() };
 }
-pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(
-    seg: *mut sift_abi::handles::DsmSegment,
-    toc: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     unsafe {
-        pg_global::result(|| {
-            crate::build::pg::par_build::sift_r3_bld_btree_worker_exec(seg.cast(), toc)
-        });
+        pg_global::result(|| crate::build::pg::par_build::sift_r3_bld_btree_worker_exec(seg.cast(), toc));
     }
 }
 pub(crate) use crate::build::btree_reuse::btree_old_pgclass_cb;

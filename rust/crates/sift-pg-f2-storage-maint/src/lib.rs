@@ -14,27 +14,25 @@ mod guard {
 #[cfg(feature = "host-pg")]
 pub mod storage {
     pub use sift_pg_f2_storage::storage::{
-        abi, build, codec, col_delta, common, cube, derived, exports, granule, l0, leaf, lookup,
-        meta, ops_vtables, part, preagg, root, source_root, store,
+        abi, build, codec, col_delta, common, cube, derived, exports, granule, l0, leaf, lookup, meta, ops_vtables,
+        part, preagg, root, source_root, store,
     };
     pub mod compact {
         pub use sift_pg_f2_storage::storage::compact::{
-            core, corr_row, dict, digest, epoch, exec, hybrid, lineage, plan, sink, skip,
-            vac_req_seal, vacuum_vm, walk, xform,
+            core, corr_row, dict, digest, epoch, exec, hybrid, lineage, plan, sink, skip, vac_req_seal, vacuum_vm,
+            walk, xform,
         };
         pub mod vac_orch;
         pub mod vac_run;
         pub mod runner {
             pub use sift_pg_f2_storage::storage::compact::runner::part_io;
             pub use sift_pg_f2_storage::storage::compact::runner::{
-                CCompactDead, adopt_api, batch_api, compact_api, drop_api, f2cv_op, f2cv_vac_op,
-                hybrid, online, par_api, pg_leaves, pg_try, plan_api, rust_deps, sink, write,
-                xform_lineage_api, xform_log_api, xform_rcache_api,
+                CCompactDead, adopt_api, batch_api, compact_api, drop_api, f2cv_op, f2cv_vac_op, hybrid, online,
+                par_api, pg_leaves, pg_try, plan_api, rust_deps, sink, write, xform_lineage_api, xform_log_api,
+                xform_rcache_api,
             };
             pub mod vac {
-                pub use sift_pg_f2_storage::storage::compact::runner::vac::{
-                    req_plan_api, run_types,
-                };
+                pub use sift_pg_f2_storage::storage::compact::runner::vac::{req_plan_api, run_types};
                 #[cfg(feature = "testing")]
                 pub mod pg_leaves_test;
                 pub mod pg_leaves {
@@ -47,9 +45,7 @@ pub mod storage {
                 pub mod maint_api {
                     #[cfg(feature = "testing")]
                     pub use super::maint_step::sift_f2v_has_sub_l2_parts;
-                    pub use super::maint_step::{
-                        sift_f2_maint_note_flushes, sift_f2_maint_step, sift_f2_rescan_rel,
-                    };
+                    pub use super::maint_step::{sift_f2_maint_note_flushes, sift_f2_maint_step, sift_f2_rescan_rel};
                     pub use sift_pg_f2_storage::storage::compact::runner::vac::maint_api::*;
                 }
                 pub mod par_api;
@@ -62,9 +58,7 @@ pub mod storage {
     #[cfg(feature = "testing")]
     pub mod test_sql;
     pub mod tier {
-        pub use sift_pg_f2_storage::storage::tier::{
-            build_anchor, core, misc, obj, obj_parse, page, vac,
-        };
+        pub use sift_pg_f2_storage::storage::tier::{build_anchor, core, misc, obj, obj_parse, page, vac};
         pub mod cache;
         pub mod cache_api;
         pub mod cache_batch;

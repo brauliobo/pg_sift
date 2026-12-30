@@ -4,13 +4,12 @@ use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_maint::step_acct::{
-    EvalRequestWorkerArgs, META_FAILURES_MASK, StayLoopPolicy, StepAccountant,
-    classify_unconnected, eval_request_worker, f1_in_kind_backoff, f1_retry_at_us,
-    maint_blocker_slug, page_write_cost, switch_segments,
+    EvalRequestWorkerArgs, META_FAILURES_MASK, StayLoopPolicy, StepAccountant, classify_unconnected,
+    eval_request_worker, f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
 };
 use sift_maint::step_policy::{
-    BackendRelHold, BackendRelHoldTable, DrainHoldStack, REL_HELD_MAX, StepLockWatch,
-    classify_pg_step_error, kind_backoff_ms, step_uses_row_exclusive_lock,
+    BackendRelHold, BackendRelHoldTable, DrainHoldStack, REL_HELD_MAX, StepLockWatch, classify_pg_step_error,
+    kind_backoff_ms, step_uses_row_exclusive_lock,
 };
 use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_DEFER_STARVE_US, SIFT_TIER_P2};
 use sift_pg_base::abi::engine::CSiftSegEntry;
@@ -37,14 +36,9 @@ pub unsafe fn sift_rs_maint_classify_pg_error(
         (false, false, false)
     } else {
         let s = unsafe { CStr::from_ptr(message) }.to_string_lossy();
-        (
-            s.contains("quarantined"),
-            s.contains("relocation"),
-            s.contains("differs from build"),
-        )
+        (s.contains("quarantined"), s.contains("relocation"), s.contains("differs from build"))
     };
-    let (skip, step, transient) =
-        classify_pg_step_error(sqlerrcode, has_quar, has_reloc, has_build_mismatch);
+    let (skip, step, transient) = classify_pg_step_error(sqlerrcode, has_quar, has_reloc, has_build_mismatch);
     *skip_out = skip as u32;
     *step_out = step as u32;
     transient
@@ -61,17 +55,9 @@ pub struct CBackendRelHold {
     pub _pad: [u8; 7],
 }
 pub fn sift_rs_vac_holds_push(db: u32, rel: u32, subxid: u32) -> c_int {
-    REL_HOLDS.with(|t| {
-        match t.borrow_mut().push(BackendRelHold {
-            db,
-            rel,
-            subxid,
-            sweep_seq: 0,
-            settled: false,
-        }) {
-            Some(idx) => idx as i32,
-            None => -1,
-        }
+    REL_HOLDS.with(|t| match t.borrow_mut().push(BackendRelHold { db, rel, subxid, sweep_seq: 0, settled: false }) {
+        Some(idx) => idx as i32,
+        None => -1,
     })
 }
 pub fn sift_rs_vac_holds_set_seq(idx: c_int, seq: u64) {
@@ -107,13 +93,7 @@ pub unsafe fn sift_rs_vac_holds_drain(min_subxid: u32, out: *mut CBackendRelHold
     }
     n as i32
 }
-pub fn sift_rs_vac_holds_end(
-    db: u32,
-    rel: u32,
-    succeeded: bool,
-    keep_hold: bool,
-    sweep_seq_out: &mut u64,
-) -> bool {
+pub fn sift_rs_vac_holds_end(db: u32, rel: u32, succeeded: bool, keep_hold: bool, sweep_seq_out: &mut u64) -> bool {
     REL_HOLDS.with(|t| {
         if let Some(seq) = t.borrow_mut().end_rel(db, rel, succeeded, keep_hold) {
             *sweep_seq_out = seq;
@@ -143,11 +123,7 @@ pub unsafe extern "C" fn sift_maint_rescan_database(m: *mut sift_abi::HostMaintT
         sift_maint_end(m);
     }
 }
-pub unsafe fn sift_rs_maint_build_matches(
-    build: *const c_char,
-    local_build: *const c_char,
-    max_len: usize,
-) -> bool {
+pub unsafe fn sift_rs_maint_build_matches(build: *const c_char, local_build: *const c_char, max_len: usize) -> bool {
     unsafe {
         if build.is_null() || local_build.is_null() {
             return false;
@@ -295,10 +271,7 @@ pub fn sift_rs_maint_stay_next_nap(
     yielded: bool,
     nap_out: &mut i64,
 ) -> bool {
-    let mut pol = StayLoopPolicy {
-        look_ms: *look_ms_io,
-        idle: *idle_io,
-    };
+    let mut pol = StayLoopPolicy { look_ms: *look_ms_io, idle: *idle_io };
     let res = pol.next_nap(worked, last_res, left_ms, yielded);
     *look_ms_io = pol.look_ms;
     *idle_io = pol.idle;
@@ -355,12 +328,8 @@ pub unsafe fn sift_rs_maint_switch_segments(
         if !segs.is_null() && !out.is_empty() {
             sift_pg_base::guard::write_slice(segs, out.as_ref());
         }
-        *ndocs_io = (*ndocs_io)
-            .wrapping_sub(outcome.sub_ndocs)
-            .wrapping_add(outcome.add_ndocs);
-        *sum_dl_io = (*sum_dl_io)
-            .wrapping_sub(outcome.sub_sum_dl)
-            .wrapping_add(outcome.add_sum_dl);
+        *ndocs_io = (*ndocs_io).wrapping_sub(outcome.sub_ndocs).wrapping_add(outcome.add_ndocs);
+        *sum_dl_io = (*sum_dl_io).wrapping_sub(outcome.sub_sum_dl).wrapping_add(outcome.add_sum_dl);
         *new_len_out = outcome.new_len as i32;
         *insert_at_out = outcome.insert_at as i32;
         !outcome.overflow
@@ -431,54 +400,25 @@ pub fn sift_rs_maint_acct_can_write(
     cur_wal: u64,
     commit: bool,
 ) -> bool {
-    STEP_ACCT.with(|a| {
-        a.borrow_mut()
-            .can_write(budget, bytes, indivisible, started, cur_wal, commit)
-    })
+    STEP_ACCT.with(|a| a.borrow_mut().can_write(budget, bytes, indivisible, started, cur_wal, commit))
 }
 pub fn sift_rs_maint_acct_skip_of(outcome: u32) -> u32 {
     STEP_ACCT.with(|a| a.borrow().skip_of(outcome))
 }
-pub fn sift_rs_maint_acct_finalize_outcome(
-    raw_outcome: u32,
-    lock_yielded: bool,
-    cap_yielded: bool,
-) -> u32 {
-    STEP_ACCT.with(|a| {
-        a.borrow_mut()
-            .finalize_outcome(raw_outcome, lock_yielded, cap_yielded)
-    })
+pub fn sift_rs_maint_acct_finalize_outcome(raw_outcome: u32, lock_yielded: bool, cap_yielded: bool) -> u32 {
+    STEP_ACCT.with(|a| a.borrow_mut().finalize_outcome(raw_outcome, lock_yielded, cap_yielded))
 }
 pub fn sift_rs_maint_acct_take_last_yielded() -> bool {
     STEP_ACCT.with(|a| a.borrow_mut().take_last_yielded())
 }
-pub fn sift_rs_maint_page_write_cost(
-    pages: u64,
-    needs_wal: bool,
-    blcksz: u64,
-    xlog_image: u64,
-) -> u64 {
+pub fn sift_rs_maint_page_write_cost(pages: u64, needs_wal: bool, blcksz: u64, xlog_image: u64) -> u64 {
     page_write_cost(pages, needs_wal, blcksz, xlog_image)
 }
-pub fn sift_rs_maint_classify_unconnected(
-    terminated: bool,
-    db_valid: bool,
-    sqlstate: c_int,
-) -> u32 {
+pub fn sift_rs_maint_classify_unconnected(terminated: bool, db_valid: bool, sqlstate: c_int) -> u32 {
     classify_unconnected(terminated, db_valid, sqlstate) as u32
 }
-pub fn sift_rs_maint_f1_backoff_ms(
-    meta_flags: u32,
-    naptime_ms: i64,
-    p0_drain: bool,
-    backoff_limit_ms: i64,
-) -> i64 {
-    kind_backoff_ms(
-        meta_flags & META_FAILURES_MASK,
-        naptime_ms,
-        p0_drain,
-        backoff_limit_ms,
-    )
+pub fn sift_rs_maint_f1_backoff_ms(meta_flags: u32, naptime_ms: i64, p0_drain: bool, backoff_limit_ms: i64) -> i64 {
+    kind_backoff_ms(meta_flags & META_FAILURES_MASK, naptime_ms, p0_drain, backoff_limit_ms)
 }
 pub fn sift_rs_maint_f1_retry_at(
     maint_requested_at: i64,
@@ -487,13 +427,7 @@ pub fn sift_rs_maint_f1_retry_at(
     p0_drain: bool,
     backoff_limit_ms: i64,
 ) -> i64 {
-    f1_retry_at_us(
-        maint_requested_at,
-        meta_flags,
-        naptime_ms,
-        p0_drain,
-        backoff_limit_ms,
-    )
+    f1_retry_at_us(maint_requested_at, meta_flags, naptime_ms, p0_drain, backoff_limit_ms)
 }
 pub fn sift_rs_maint_f1_in_backoff(
     now_us: i64,
@@ -503,14 +437,7 @@ pub fn sift_rs_maint_f1_in_backoff(
     p0_drain: bool,
     backoff_limit_ms: i64,
 ) -> bool {
-    f1_in_kind_backoff(
-        now_us,
-        maint_requested_at,
-        meta_flags,
-        naptime_ms,
-        p0_drain,
-        backoff_limit_ms,
-    )
+    f1_in_kind_backoff(now_us, maint_requested_at, meta_flags, naptime_ms, p0_drain, backoff_limit_ms)
 }
 pub fn sift_maint_step_lock_reset() {
     STEP_WATCH.with(|w| w.borrow_mut().reset());

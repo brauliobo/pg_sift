@@ -4,24 +4,16 @@ pub use crate::par::derive::CSiftStrRef;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_agg_exec::par::threads_pack::{
-    UnpackedAcc, decode_dist_keys, par_add_leaf_slot, par_distinct_why_code, unpack_dist_accs,
-    unpack_grp_accs, unpack_grp_keys, unpack_pin_fold_accs, unpack_pin_word_keys,
+    UnpackedAcc, decode_dist_keys, par_add_leaf_slot, par_distinct_why_code, unpack_dist_accs, unpack_grp_accs,
+    unpack_grp_keys, unpack_pin_fold_accs, unpack_pin_word_keys,
 };
 #[inline]
-fn copy_str_keys(
-    nku: usize,
-    strs_mask: u32,
-    rs: &[CSiftStrRef],
-    so: &mut [CSiftAggStrIn],
-) -> [u32; 64] {
+fn copy_str_keys(nku: usize, strs_mask: u32, rs: &[CSiftStrRef], so: &mut [CSiftAggStrIn]) -> [u32; 64] {
     let mut slens = [0u32; 64];
     for i in 0..nku {
         slens[i] = rs[i].len;
         if ((u64::from(strs_mask) >> i) & 1) != 0 {
-            so[i] = CSiftAggStrIn {
-                p: rs[i].p,
-                len: rs[i].len,
-            };
+            so[i] = CSiftAggStrIn { p: rs[i].p, len: rs[i].len };
         }
     }
     slens
@@ -89,24 +81,10 @@ pub unsafe fn sift_rs_par_decode_dkeys(
 ) -> u64 {
     let nku = nk.max(0) as usize;
     let kwu = ds_kw.max(0) as usize;
-    let (kt, rks, ko, so) = unsafe {
-        (
-            ktext,
-            opt_slice(rk, kwu),
-            crate::guard::opt_slice_mut(key_out, nku),
-            str_out,
-        )
-    };
+    let (kt, rks, ko, so) = unsafe { (ktext, opt_slice(rk, kwu), crate::guard::opt_slice_mut(key_out, nku), str_out) };
     let (nl, text_slot) = decode_dist_keys(kt, dist_knulls, kwu, rks, str_len, ko);
     if let Some(i) = text_slot {
-        so[i] = CSiftAggStrIn {
-            p: if str_ptr.is_null() {
-                c"".as_ptr().cast::<u8>()
-            } else {
-                str_ptr
-            },
-            len: str_len,
-        };
+        so[i] = CSiftAggStrIn { p: if str_ptr.is_null() { c"".as_ptr().cast::<u8>() } else { str_ptr }, len: str_len };
     }
     nl
 }
@@ -135,16 +113,7 @@ pub fn sift_rs_par_unpack_dist_accs(
         } else {
             (ptr::null(), 0)
         };
-        ao[j] = CSiftAggAccIn {
-            n: u.n,
-            v0: u.v0,
-            v1: u.v1,
-            str_ptr: sp,
-            len: sl,
-            fsum: false,
-            _pad: [0; 3],
-            aux: 0,
-        };
+        ao[j] = CSiftAggAccIn { n: u.n, v0: u.v0, v1: u.v1, str_ptr: sp, len: sl, fsum: false, _pad: [0; 3], aux: 0 };
     }
 }
 pub unsafe fn sift_rs_par_add_leaf(
@@ -163,11 +132,7 @@ pub unsafe fn sift_rs_par_add_leaf(
     }
     let cap_u = cap.max(0) as usize;
     let (ls, cs, nl_ref) = unsafe {
-        (
-            crate::guard::opt_slice_mut(leaves, cap_u),
-            crate::guard::opt_slice_mut(codes, cap_u),
-            &mut *nleaves,
-        )
+        (crate::guard::opt_slice_mut(leaves, cap_u), crate::guard::opt_slice_mut(codes, cap_u), &mut *nleaves)
     };
     let mut n = (*nl_ref).max(0) as usize;
     let Some(idx) = par_add_leaf_slot(ls, cs, &mut n, leaf, use_codes) else {
@@ -222,14 +187,8 @@ pub unsafe fn sift_rs_par_pin_fold_word_keys(
     str_out: &mut [CSiftAggStrIn],
 ) -> u64 {
     let nku = nk.max(0) as usize;
-    let (rk, rs, ko, so) = unsafe {
-        (
-            opt_slice(row_keys, nku),
-            row_strs,
-            crate::guard::opt_slice_mut(key_out, nku),
-            str_out,
-        )
-    };
+    let (rk, rs, ko, so) =
+        unsafe { (opt_slice(row_keys, nku), row_strs, crate::guard::opt_slice_mut(key_out, nku), str_out) };
     let slens = copy_str_keys(nku, strs_mask, rs, so);
     unpack_pin_word_keys(nku, strs_mask, rk, &slens[..nku], ko)
 }

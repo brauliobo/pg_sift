@@ -2,13 +2,12 @@ use super::backend;
 use super::backend::query;
 use super::card::const_array_len_rs;
 use super::cost::{
-    card_group_estimate_rs, card_leaf_rs, cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs,
-    lookups_guess_rs,
+    card_group_estimate_rs, card_leaf_rs, cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs, lookups_guess_rs,
 };
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_first, list_len, list_member_ptr,
-    list_nth, node_tag, pg_copy_object, pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_first, list_len, list_member_ptr, list_nth, node_tag,
+    pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::plan::consts::{F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE};
@@ -114,10 +113,7 @@ fn cte_keys_clause(
     }
     Ok(None)
 }
-fn subquery_limit(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-) -> f64 {
+fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo) -> f64 {
     if rel.is_null() {
         return -1.0;
     }
@@ -142,21 +138,14 @@ fn subquery_limit(
     }
     let spi = query::planner_info(sub);
     let qi = query::query_info(spi.parse);
-    if qi.limit_option != LIMIT_OPTION_COUNT
-        || qi.limit_count.is_null()
-        || node_tag(qi.limit_count) != TAG_CONST
-    {
+    if qi.limit_option != LIMIT_OPTION_COUNT || qi.limit_count.is_null() || node_tag(qi.limit_count) != TAG_CONST {
         return -1.0;
     }
     let ci = query::const_info(qi.limit_count);
     if ci.is_null != 0 || (ci.typid as u32 != INT8OID && ci.typid as u32 != INT4OID) {
         return -1.0;
     }
-    if ci.integer >= 0 {
-        ci.integer as f64
-    } else {
-        -1.0
-    }
+    if ci.integer >= 0 { ci.integer as f64 } else { -1.0 }
 }
 pub(super) fn join_key_share_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -173,8 +162,7 @@ pub(super) fn join_key_share_rs(
     }
     let fri = query::rel_info(fact.cast());
     if let Some((cl, keys)) = cte_keys_clause(root, dim, dvi.attno as i16, fvar)? {
-        let sa =
-            pg::clause_selectivity(root.cast(), cl, fri.relid as i64, 0, core::ptr::null_mut())?;
+        let sa = pg::clause_selectivity(root.cast(), cl, fri.relid as i64, 0, core::ptr::null_mut())?;
         return Ok((sa, keys));
     }
     let dri = query::rel_info(dim.cast());
@@ -186,10 +174,7 @@ pub(super) fn join_key_share_rs(
     let sa = pg::variable_stats(root.cast(), fvar.cast_mut(), 0, 0.0)?;
     Ok(((keys / sa.distinct_count.max(1.0)).min(1.0), keys))
 }
-fn off_key_quals(
-    rel: *mut sift_abi::HostRelOptInfo,
-    lead: i16,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid;
     let rli = query::rel_lists(rel.cast());
@@ -239,8 +224,7 @@ pub(super) fn off_key_sel_rs(
             }
         }
     }
-    let sa =
-        pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
+    let sa = pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
     Ok(sa.min(cap))
 }
 pub fn off_key_prune_rs(
@@ -252,8 +236,7 @@ pub fn off_key_prune_rs(
     let lead = lead_heap_att_rs(ix)?;
     let rest = off_key_quals(rel, lead)?;
     let ri = query::rel_info(rel.cast());
-    let sa =
-        pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
+    let sa = pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
     let sel = sa.min(cap);
     let prune = index_prune_rs(root, rel, ix, rest.cast())?.min(cap);
     Ok((prune, sel))
@@ -265,21 +248,12 @@ pub fn stat_int_span_rs(
 ) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
     let stats = pg::variable_range(root.cast(), v.cast_mut(), u64::from(require_unique))?;
     if stats.found != 0 {
-        Ok(Some((
-            stats.lo,
-            stats.hi,
-            stats.distinct_count,
-            stats.default_estimate != 0,
-        )))
+        Ok(Some((stats.lo, stats.hi, stats.distinct_count, stats.default_estimate != 0)))
     } else {
         Ok(None)
     }
 }
-pub(super) fn base_lead_att(
-    relid: u32,
-    table: bool,
-    index: *mut sift_abi::HostIndexOptInfo,
-) -> Result<i16, SiftError> {
+pub(super) fn base_lead_att(relid: u32, table: bool, index: *mut sift_abi::HostIndexOptInfo) -> Result<i16, SiftError> {
     if table {
         Ok(backend::sift_range::index_paths::table_lead(u64::from(relid))? as i16)
     } else {
@@ -295,13 +269,7 @@ pub(super) fn stat_int_span(
         return Ok((true, lo, hi, ndv, default));
     }
     let stats = pg::variable_stats(root.cast(), var.cast_mut(), 0, 0.0)?;
-    Ok((
-        false,
-        i64::MAX,
-        i64::MIN,
-        stats.distinct_count,
-        stats.default_estimate != 0,
-    ))
+    Ok((false, i64::MAX, i64::MIN, stats.distinct_count, stats.default_estimate != 0))
 }
 pub(crate) fn export_lookups_guess(
     r: *mut sift_abi::PgNode,
@@ -311,14 +279,7 @@ pub(crate) fn export_lookups_guess(
     n: c_int,
     ir: f64,
 ) -> Result<f64, SiftError> {
-    Ok(lookups_guess_rs(
-        r.cast(),
-        l,
-        at.cast(),
-        lk.cast(),
-        i64::from(n) as usize,
-        ir,
-    )?)
+    Ok(lookups_guess_rs(r.cast(), l, at.cast(), lk.cast(), i64::from(n) as usize, ir)?)
 }
 pub(crate) fn export_cte_root(
     r: *mut sift_abi::PgNode,
@@ -326,10 +287,7 @@ pub(crate) fn export_cte_root(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(cte_root_rs(r.cast(), t).cast())
 }
-pub(super) fn export_card_leaf(
-    ix: *mut sift_abi::HostIndexOptInfo,
-    c: c_int,
-) -> Result<i64, SiftError> {
+pub(super) fn export_card_leaf(ix: *mut sift_abi::HostIndexOptInfo, c: c_int) -> Result<i64, SiftError> {
     Ok(card_leaf_rs(ix, i64::from(c) as i32)? as i64)
 }
 pub(super) fn export_card_group_est(

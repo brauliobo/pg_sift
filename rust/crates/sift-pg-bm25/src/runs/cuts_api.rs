@@ -1,16 +1,13 @@
 use crate::host::{
-    alloc_typed, check_interrupts_err, host_in_temp_mcxt, pg_alloc_res, pg_spool_close,
-    spool_budget, spool_export, spool_read, spool_rewind, spool_seek, spool_shared_named,
-    spool_write, unwrap_or_raise,
+    alloc_typed, check_interrupts_err, host_in_temp_mcxt, pg_alloc_res, pg_spool_close, spool_budget, spool_export,
+    spool_read, spool_rewind, spool_seek, spool_shared_named, spool_write, unwrap_or_raise,
 };
 #[cfg(feature = "testing")]
 use crate::host::{pg_mcxt_current, pg_mem_sample};
 use crate::runs::entry::CSiftRunPlan;
 #[cfg(feature = "testing")]
 use crate::runs::entry::pg_mcxt_allocated;
-use crate::runs::entry::{
-    pg_spool_delete, run_open_read_res, runs_open_and_begin, runs_run_release,
-};
+use crate::runs::entry::{pg_spool_delete, run_open_read_res, runs_open_and_begin, runs_run_release};
 use crate::runs::{
     CMergeOut, CRunIO, CSiftRun, CSiftTermCut, sift_rs_r3_runs_cuts, sift_rs_r3_runs_merge_docs,
     sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_seek_range,
@@ -83,11 +80,7 @@ pub unsafe fn sift_runs_cuts(
             let offsets = spool_shared_named(first_run.arena, first_run.fileset, name)?;
             let run_list = opt_slice(runs, nr);
             let wins_sl = opt_slice_mut(wins, nr * 2048);
-            for (i, (io, &run)) in opt_slice_mut(ios, nr)
-                .iter_mut()
-                .zip(run_list.iter())
-                .enumerate()
-            {
+            for (i, (io, &run)) in opt_slice_mut(ios, nr).iter_mut().zip(run_list.iter()).enumerate() {
                 open_samples(io, wins_sl[i * 2048..].as_mut_ptr(), run, pool, plan)?;
             }
             spool_rewind(pool)?;
@@ -122,11 +115,8 @@ pub unsafe fn sift_runs_cuts(
                     plan.disk += 1;
                 }
                 plan.decodes += u64::from(ioi.nsmp);
-                plan.reads += if ioi.slice_end != 0 {
-                    bytes - (ioi.slice_end - ioi.phys_off)
-                } else {
-                    ioi.phys_off - r.trailer
-                };
+                plan.reads +=
+                    if ioi.slice_end != 0 { bytes - (ioi.slice_end - ioi.phys_off) } else { ioi.phys_off - r.trailer };
                 plan.trailer += bytes;
             }
             for &r in run_list {
@@ -141,10 +131,9 @@ pub unsafe fn sift_runs_cuts(
             }
             #[cfg(feature = "testing")]
             {
-                plan.peak = plan.peak.max(
-                    merge_peak
-                        + sift_pg_core::sys::runtime::spool::sift_spool_resident(plan.starts),
-                ) + size_of::<CSiftRunPlan>();
+                plan.peak =
+                    plan.peak.max(merge_peak + sift_pg_core::sys::runtime::spool::sift_spool_resident(plan.starts))
+                        + size_of::<CSiftRunPlan>();
             }
             Ok(ncuts)
         });
@@ -196,11 +185,7 @@ pub unsafe fn sift_runs_write_range(
                     opt_slice(starts, nruns.max(0) as usize),
                     lo,
                 )?;
-                let mut mo = CMergeOut {
-                    sw: rw.cast(),
-                    budget,
-                    ..CMergeOut::default()
-                };
+                let mut mo = CMergeOut { sw: rw.cast(), budget, ..CMergeOut::default() };
                 sift_rs_r3_runs_merge_terms(rd, nruns, positions, &mut mo, hi)
             })();
             for &run in opt_slice(runs, nruns.max(0) as usize) {

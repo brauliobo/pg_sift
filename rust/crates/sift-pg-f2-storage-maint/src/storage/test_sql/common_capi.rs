@@ -1,13 +1,10 @@
 use super::common::*;
 use crate::f2::storage::abi::base::pg_alloc;
 pub use crate::f2::storage::abi::consts::{F2_NCOLS, F2T_PART_COMPACT, F2T_SPLIT_LOCK_BLKNO};
-use crate::f2::storage::abi::structs::{
-    CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::test_sql::host::{
-    REL_OPEN_COL_INDEX, REL_OPEN_INDEX, RelGuard, arg_array_copy, arg_oid, arg_raw, err_msg,
-    err_null,
+    REL_OPEN_COL_INDEX, REL_OPEN_INDEX, RelGuard, arg_array_copy, arg_oid, arg_raw, err_msg, err_null,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -24,11 +21,7 @@ pub unsafe extern "C" fn f2t_key(v: i64, out: *mut u8) {
 pub unsafe extern "C" fn f2t_tid(base: i64, i: c_int) -> u64 {
     make_tid(base, i)
 }
-unsafe fn open_rel_capi(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    lockmode: c_int,
-    open_kind: i64,
-) -> *mut c_void {
+unsafe fn open_rel_capi(fcinfo: *mut sift_abi::HostCallInfo, lockmode: c_int, open_kind: i64) -> *mut c_void {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -54,11 +47,7 @@ pub unsafe extern "C" fn f2t_open_col_index(
     unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_COL_INDEX).cast() }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_arg_bound(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    n: c_int,
-    buf: *mut u8,
-) -> *const u8 {
+pub unsafe extern "C" fn f2t_arg_bound(fcinfo: *mut sift_abi::HostCallInfo, n: c_int, buf: *mut u8) -> *const u8 {
     unsafe {
         pg_global::call_out(buf.cast_const(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -71,11 +60,7 @@ pub unsafe extern "C" fn f2t_arg_bound(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_arg_gens(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    argno: c_int,
-    ng: *mut c_int,
-) -> *mut u64 {
+pub unsafe extern "C" fn f2t_arg_gens(fcinfo: *mut sift_abi::HostCallInfo, argno: c_int, ng: *mut c_int) -> *mut u64 {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -88,12 +73,7 @@ pub unsafe extern "C" fn f2t_arg_gens(
                     return Err(err_null("sift: generations array must not contain nulls"));
                 }
                 let n = vals.len();
-                let mem = pg_alloc(
-                    ptr::null_mut(),
-                    n.max(1) * core::mem::size_of::<u64>(),
-                    false,
-                )
-                .cast::<u64>();
+                let mem = pg_alloc(ptr::null_mut(), n.max(1) * core::mem::size_of::<u64>(), false).cast::<u64>();
                 if n > 0 {
                     sift_pg_base::guard::copy_opt(vals.as_ptr(), mem, n);
                 }
@@ -122,12 +102,8 @@ pub unsafe extern "C" fn f2t_find_parts(
                 if cnt == 0 {
                     *out = ptr::null_mut();
                 } else {
-                    let mem = pg_alloc(
-                        ptr::null_mut(),
-                        cnt * core::mem::size_of::<CSiftPartDesc>(),
-                        false,
-                    )
-                    .cast::<CSiftPartDesc>();
+                    let mem = pg_alloc(ptr::null_mut(), cnt * core::mem::size_of::<CSiftPartDesc>(), false)
+                        .cast::<CSiftPartDesc>();
                     sift_pg_base::guard::copy_opt(parts.as_ptr(), mem, cnt);
                     *out = mem;
                 }
@@ -136,11 +112,7 @@ pub unsafe extern "C" fn f2t_find_parts(
         })
     }
 }
-pub unsafe extern "C" fn f2t_find_gen(
-    parts: *mut CSiftPartDesc,
-    n: c_int,
-    pgen: u64,
-) -> *mut CSiftPartDesc {
+pub unsafe extern "C" fn f2t_find_gen(parts: *mut CSiftPartDesc, n: c_int, pgen: u64) -> *mut CSiftPartDesc {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -163,12 +135,8 @@ pub unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CSiftPart) -> 
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let rows = dir_rows_vec(rel, p)?;
-                let mem = pg_alloc(
-                    ptr::null_mut(),
-                    rows.len().max(1) * core::mem::size_of::<u16>(),
-                    false,
-                )
-                .cast::<u16>();
+                let mem =
+                    pg_alloc(ptr::null_mut(), rows.len().max(1) * core::mem::size_of::<u16>(), false).cast::<u16>();
                 sift_pg_base::guard::write_slice(mem, rows.as_ref());
                 *out = mem;
                 Ok(())
@@ -178,9 +146,7 @@ pub unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CSiftPart) -> 
 }
 pub unsafe extern "C" fn f2t_check_compact_locks(rel: *mut sift_abi::HostRel, part_id: u64) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            crate::guard::run_ffi(eb, || check_compact_locks_rs(rel, part_id))
-        });
+        pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, || check_compact_locks_rs(rel, part_id)));
     }
 }
 #[unsafe(no_mangle)]

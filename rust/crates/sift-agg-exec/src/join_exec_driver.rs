@@ -84,12 +84,7 @@ pub fn decode_join_plan_ints(
         dst_inner[i] = ints[base] != 0;
         dst_resno[i] = ints[base + 1] as i16;
     }
-    Some(JoinPlanHeader {
-        join_type,
-        est_build_bytes,
-        nkeys,
-        nout,
-    })
+    Some(JoinPlanHeader { join_type, est_build_bytes, nkeys, nout })
 }
 
 /// Computes the next buffer capacity for `load_side` (`src/agg/join/join.c`).
@@ -100,11 +95,7 @@ pub const fn grow_side_buf_cap(cur_cap: usize, need_len: usize, max_alloc: usize
         return cur_cap;
     }
     let doubled = cur_cap.saturating_mul(2);
-    let capped = if doubled < max_alloc {
-        doubled
-    } else {
-        max_alloc
-    };
+    let capped = if doubled < max_alloc { doubled } else { max_alloc };
     if need_len > capped { need_len } else { capped }
 }
 

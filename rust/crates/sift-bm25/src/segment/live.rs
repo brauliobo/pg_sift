@@ -27,9 +27,7 @@ impl Live2BoundEntry {
         let mut blk = [0u8; SIFT_BLKS_PER_SB];
         blk.copy_from_slice(&src[16..32]);
         Self {
-            post_off: u64::from_le_bytes([
-                src[0], src[1], src[2], src[3], src[4], src[5], src[6], src[7],
-            ]),
+            post_off: u64::from_le_bytes([src[0], src[1], src[2], src[3], src[4], src[5], src[6], src[7]]),
             sb: u32::from_le_bytes([src[8], src[9], src[10], src[11]]),
             pad: u32::from_le_bytes([src[12], src[13], src[14], src[15]]),
             blk,

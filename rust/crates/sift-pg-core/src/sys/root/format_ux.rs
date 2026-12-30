@@ -3,9 +3,8 @@ use core::ffi::{CStr, c_char};
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_maint::format_ux::{
-    UxOpView, format_build_line, format_check_line, format_maintain_line, format_upgrade_line,
-    format_vacuum_line, should_emit_build, took_long, write_bytes, write_count, write_duration,
-    write_ratio, write_size_summary,
+    UxOpView, format_build_line, format_check_line, format_maintain_line, format_upgrade_line, format_vacuum_line,
+    should_emit_build, took_long, write_bytes, write_count, write_duration, write_ratio, write_size_summary,
 };
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
@@ -95,11 +94,7 @@ fn with_ux_line(
     };
     write_buf(buf, len, &text)
 }
-pub unsafe extern "C" fn sift_fmt_duration(
-    buf: *mut c_char,
-    len: usize,
-    usecs: i64,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_fmt_duration(buf: *mut c_char, len: usize, usecs: i64) -> *const c_char {
     let mut s = String::new();
     write_duration(&mut s, usecs);
     write_buf(buf, len, &s)
@@ -114,12 +109,7 @@ pub unsafe extern "C" fn sift_fmt_count(buf: *mut c_char, len: usize, n: u64) ->
     write_count(&mut s, n);
     write_buf(buf, len, &s)
 }
-pub unsafe extern "C" fn sift_fmt_ratio(
-    buf: *mut c_char,
-    len: usize,
-    heap_bytes: u64,
-    bytes: u64,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_fmt_ratio(buf: *mut c_char, len: usize, heap_bytes: u64, bytes: u64) -> *const c_char {
     let mut s = String::new();
     let _ = write_ratio(&mut s, heap_bytes, bytes);
     write_buf(buf, len, &s)
@@ -141,49 +131,23 @@ pub extern "C" fn sift_ux_should_emit_build(
     chose_by_itself: bool,
     changed_format: bool,
 ) -> bool {
-    should_emit_build(
-        elapsed_us,
-        rows,
-        chose_by_itself,
-        changed_format,
-        quiet_build_notice(),
-    )
+    should_emit_build(elapsed_us, rows, chose_by_itself, changed_format, quiet_build_notice())
 }
 pub extern "C" fn sift_ux_should_emit_timing(elapsed_us: i64) -> bool {
     took_long(elapsed_us, quiet_build_notice())
 }
-pub unsafe extern "C" fn sift_ux_build_line(
-    buf: *mut c_char,
-    len: usize,
-    op: *const SiftUxOp,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_ux_build_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
     with_ux_line(buf, len, op, format_build_line)
 }
-pub unsafe extern "C" fn sift_ux_vacuum_line(
-    buf: *mut c_char,
-    len: usize,
-    op: *const SiftUxOp,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_ux_vacuum_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
     with_ux_line(buf, len, op, format_vacuum_line)
 }
-pub unsafe extern "C" fn sift_ux_maintain_line(
-    buf: *mut c_char,
-    len: usize,
-    op: *const SiftUxOp,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_ux_maintain_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
     with_ux_line(buf, len, op, format_maintain_line)
 }
-pub unsafe extern "C" fn sift_ux_upgrade_line(
-    buf: *mut c_char,
-    len: usize,
-    op: *const SiftUxOp,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_ux_upgrade_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
     with_ux_line(buf, len, op, format_upgrade_line)
 }
-pub unsafe extern "C" fn sift_ux_check_line(
-    buf: *mut c_char,
-    len: usize,
-    op: *const SiftUxOp,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_ux_check_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
     with_ux_line(buf, len, op, format_check_line)
 }

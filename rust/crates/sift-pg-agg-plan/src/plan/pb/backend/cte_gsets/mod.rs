@@ -5,34 +5,27 @@ pub mod cte_dependencies;
 pub mod gsets;
 use super::{bridge, op_d, pb_cb};
 use crate::guard;
-use crate::hooks::{
-    sift_derived_predicate_ok, sift_is_score_expr, sift_stats_index_advice, sift_store_ops_for_oid,
-};
+use crate::hooks::{sift_derived_predicate_ok, sift_is_score_expr, sift_stats_index_advice, sift_store_ops_for_oid};
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_source_close, sift_agg_source_open};
 use crate::ile::periodic_text::sift_agg_text_match;
 use crate::ile::safety::agg_aggref_raises;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::exports::{
-    sift_cte_collect_deferred_fences, sift_cte_hit_deferred_fences,
-    sift_cte_hoist_in_body_and_deps, sift_cte_needs_materialization, sift_cte_prepare_filters,
-    sift_cte_prepare_safe_queries, sift_cte_readers_raise_alike, sift_cte_restore_deferred_fences,
-    sift_cte_same_join_order, sift_cte_scope_key, sift_cte_swapped_join_order,
-    sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs, sift_cte_tuplestore_cost,
+    sift_cte_collect_deferred_fences, sift_cte_hit_deferred_fences, sift_cte_hoist_in_body_and_deps,
+    sift_cte_needs_materialization, sift_cte_prepare_filters, sift_cte_prepare_safe_queries,
+    sift_cte_readers_raise_alike, sift_cte_restore_deferred_fences, sift_cte_same_join_order, sift_cte_scope_key,
+    sift_cte_swapped_join_order, sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs, sift_cte_tuplestore_cost,
     sift_cte_wrap_deferred_fences, sift_cte_wrap_rte_offset_zero,
 };
 use crate::plan::cte::scan;
-use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, node_tags, struct_size,
-};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, node_tags, struct_size};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::externs::deparse_expression;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::set_pointers;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, pg};
-use crate::plan::rewrites::plan::{
-    sift_agg_add_group_path, sift_agg_compile_head, sift_agg_outputs_as_written,
-};
+use crate::plan::rewrites::plan::{sift_agg_add_group_path, sift_agg_compile_head, sift_agg_outputs_as_written};
 use crate::plan::rewrites::union_collapse::sift_agg_union_cte_collapse;
 use crate::plan::scope::col_keys::sift_scope_word_type;
 use crate::plan::scope::keymap::sift_keymap_column_refusal;
@@ -88,12 +81,7 @@ pub unsafe extern "C" fn advice_qual_mut(
             if tg == 8 || tg == 27 {
                 q.valid = false;
             }
-            out = (pg::mutate_expr(
-                n.cast(),
-                advice_qual_mut as *mut sift_abi::PgNode,
-                ctx.cast(),
-            )?)
-            .cast();
+            out = (pg::mutate_expr(n.cast(), advice_qual_mut as *mut sift_abi::PgNode, ctx.cast())?).cast();
             Ok(())
         });
         if rc != SiftStatus::Ok {
@@ -134,14 +122,11 @@ pub(crate) fn walk_statement(statement: *mut sift_abi::PgNode) -> Result<bool, S
 pub(crate) fn statement_flags(p: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let b0 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 0, true)?);
     let b1 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 1, true)?);
-    let b2 =
-        crate::plan::host::invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, p)?;
+    let b2 = crate::plan::host::invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, p)?;
     let b3 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(14), 0, true)?);
     Ok(b0 | (b1 << 1) | (b2 << 2) | (b3 << 3))
 }
-pub(crate) fn copy_reader(
-    pp: crate::plan::pb::cte::PlannerParams,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn copy_reader(pp: crate::plan::pb::cte::PlannerParams) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ap = crate::plan::host::operations::ApPlanHooks::default();
     ap.set_p_slice(0, &[pp.parse, pp.query_string.cast_mut(), pp.bound_params]);
     ap.kind = pp.cursor_options as i64;
@@ -168,27 +153,16 @@ pub(crate) fn init_walk(
     fd_set_ptr(w, FD_CTEWALK_TOP, query);
     fd_set(w, FD_CTEWALK_SCOPE_ONLY, u64::from(scope_only));
     fd_set_ptr(w, FD_CTEWALK_PROOF_CX, ptr::null_mut::<sift_abi::PgNode>());
-    fd_set_ptr(
-        w,
-        FD_CTEWALK_FOLDED_CACHE,
-        ptr::null_mut::<sift_abi::PgNode>(),
-    );
+    fd_set_ptr(w, FD_CTEWALK_FOLDED_CACHE, ptr::null_mut::<sift_abi::PgNode>());
     let uc = fd_get(w, FD_CTEWALK_UNION_COLLAPSED);
     let km = fd_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED);
     if uc != 0 && !km.is_null() {
         let _ = pg::free_list(km)?;
-        let nkm = unsafe {
-            pg_try_call(|| {
-                (sift_cte_prepare_filters(query.cast(), false)).cast::<sift_abi::PgNode>()
-            })
-        }?;
+        let nkm =
+            unsafe { pg_try_call(|| (sift_cte_prepare_filters(query.cast(), false)).cast::<sift_abi::PgNode>()) }?;
         fd_set_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED, nkm);
     }
-    let ap = crate::plan::host::operations::ApPlanHooks {
-        query: query.cast(),
-        sql: w.cast(),
-        ..Default::default()
-    };
+    let ap = crate::plan::host::operations::ApPlanHooks { query: query.cast(), sql: w.cast(), ..Default::default() };
     Ok(op_d(3, 1, ap)?.query.cast())
 }
 pub(crate) struct ReadCteResult {
@@ -203,11 +177,7 @@ pub(crate) fn read_cte(
     rd: *mut sift_abi::PgNode,
     wk: *mut sift_abi::PgNode,
 ) -> Result<Option<ReadCteResult>, SiftError> {
-    if crate::plan::host::client::contains_ptr(
-        field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(),
-        cte,
-    ) != 0
-    {
+    if crate::plan::host::client::contains_ptr(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(), cte) != 0 {
         return Ok(None);
     }
     if sift_plan_ir::cte::policy_driver::run_keep_shared_non_scope_dim(
@@ -234,13 +204,7 @@ pub(crate) fn read_cte(
         arr_rw(bc, 4, i as u64, true, ec);
         arr_rw(be, 4, i as u64, true, ex);
     }
-    Ok(Some(ReadCteResult {
-        bc,
-        be,
-        body: field_pointer(cte, FD_COMMONTABLEEXPR_CTEQUERY),
-        copies,
-        count: n,
-    }))
+    Ok(Some(ReadCteResult { bc, be, body: field_pointer(cte, FD_COMMONTABLEEXPR_CTEQUERY), copies, count: n }))
 }
 pub(crate) fn inline_cte(
     q: *mut sift_abi::PgNode,
@@ -292,15 +256,8 @@ pub(crate) fn inline_cte(
         && !(rcnt_i > 1 && pagg)
         && b_ct == 1
         && b_rm == 0
-        && unsafe {
-            pg_try_call(|| {
-                u64::from(sift_cte_needs_materialization(
-                    body.cast(),
-                    r_dp.cast(),
-                    rcnt_i > 1,
-                ))
-            })
-        }? == 0
+        && unsafe { pg_try_call(|| u64::from(sift_cte_needs_materialization(body.cast(), r_dp.cast(), rcnt_i > 1))) }?
+            == 0
         && (r_sc != 0 || r_map != 0)
         && rcnt_i <= mc
     {
@@ -335,11 +292,7 @@ pub(crate) fn inline_cte(
                         crate::plan::bridge::pg_ast::from_ptr(b_so),
                     )?);
             let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
-            let fj_ptr = if !w_jo.is_null() {
-                fd_addr(wk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED)
-            } else {
-                ptr::null_mut()
-            };
+            let fj_ptr = if !w_jo.is_null() { fd_addr(wk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED) } else { ptr::null_mut() };
             sh = unsafe {
                 pg_try_call(|| {
                     u64::from(sift_cte_readers_raise_alike(
@@ -409,24 +362,14 @@ pub(crate) fn inline_cte(
     }
     let mut rf = false;
     if sh || sk {
-        fd_set(
-            wk,
-            FD_CTEWALK_FOUND,
-            (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64,
-        );
-        fd_set(
-            wk,
-            FD_CTEWALK_SCOPE_KEYS,
-            (fd_get(wk, FD_CTEWALK_SCOPE_KEYS) as i64 + i64::from(sk)) as u64,
-        );
+        fd_set(wk, FD_CTEWALK_FOUND, (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64);
+        fd_set(wk, FD_CTEWALK_SCOPE_KEYS, (fd_get(wk, FD_CTEWALK_SCOPE_KEYS) as i64 + i64::from(sk)) as u64);
         fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 2);
         if sh {
             let sq2 = pg::append(field_pointer(wk, FD_CTEWALK_SAFE_QUERIES), body)?;
-            let km2 =
-                pg::concat_unique(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED), bar.cast())?;
+            let km2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED), bar.cast())?;
             let fr2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_FENCE_RTES), fn_.cast())?;
-            let df2 =
-                pg::concat_unique(field_pointer(wk, FD_CTEWALK_DEFERRED_FENCE_RTES), df.cast())?;
+            let df2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_DEFERRED_FENCE_RTES), df.cast())?;
             let hr2 = pg::append(field_pointer(wk, FD_CTEWALK_HOIST_READS), rd)?;
             set_pointers(
                 wk,
@@ -442,13 +385,7 @@ pub(crate) fn inline_cte(
     } else if mat {
         fd_set_batch(
             wk,
-            [
-                (
-                    FD_CTEWALK_FOUND,
-                    (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64,
-                ),
-                (FD_CTEWALK_MATERIALIZED_AGG, 1),
-            ],
+            [(FD_CTEWALK_FOUND, (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64), (FD_CTEWALK_MATERIALIZED_AGG, 1)],
         );
         fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 1);
     } else if w_sl != 0 && le {
@@ -456,10 +393,7 @@ pub(crate) fn inline_cte(
         fd_set_batch(
             wk,
             [
-                (
-                    FD_CTEWALK_FOUND,
-                    (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64,
-                ),
+                (FD_CTEWALK_FOUND, (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64),
                 (FD_CTEWALK_MATERIALIZED_LATERAL, 1),
                 (FD_CTEWALK_SHARED_LATERAL_NAMES, (sln) as usize as u64),
             ],
@@ -491,11 +425,7 @@ pub(crate) fn inline_cte(
                 let ec = fd_get(e, FD_CTECOPIES_COPIES);
                 let er_ = fd_ptr(e, FD_CTECOPIES_READ);
                 let cur = fd_get(er_, FD_CTEREAD_EXPANDED_COPIES) as i64;
-                fd_set(
-                    er_,
-                    FD_CTEREAD_EXPANDED_COPIES,
-                    (cur + (copies as i64 - 1) * (ec as i64)) as u64,
-                );
+                fd_set(er_, FD_CTEREAD_EXPANDED_COPIES, (cur + (copies as i64 - 1) * (ec as i64)) as u64);
             }
         }
     }

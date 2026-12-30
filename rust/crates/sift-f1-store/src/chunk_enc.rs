@@ -2,8 +2,8 @@
 //! encoding, and bitmap/tag serialization (`#![forbid(unsafe_code)]`).
 
 use crate::abi_consts::{
-    SIFT_COLENC_FOR, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NAN,
-    SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW,
+    SIFT_COLENC_FOR, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NAN, SIFT_COLZ_NOSUM,
+    SIFT_COLZ_OVERFLOW,
 };
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLTAG_JNULL};
 use sift_codec::f8_from_key;
@@ -35,11 +35,7 @@ pub const fn words_of(n: u32) -> usize {
 
 #[inline]
 pub const fn zone_jnull(kmask: u32) -> u32 {
-    if ((kmask >> SIFT_COLTAG_JNULL) & 1) != 0 {
-        SIFT_COLZ_JNULL
-    } else {
-        0
-    }
+    if ((kmask >> SIFT_COLTAG_JNULL) & 1) != 0 { SIFT_COLZ_JNULL } else { 0 }
 }
 
 #[inline]
@@ -50,17 +46,8 @@ fn bit_is_set(words: Option<&[u64]>, idx: usize) -> bool {
     }
 }
 
-pub fn zone_keys_slice(
-    key: &[i64],
-    nulls: Option<&[u64]>,
-    ovf: Option<&[u64]>,
-    n: u32,
-    store: u8,
-) -> ChunkZoneSummary {
-    let mut z = ChunkZoneSummary {
-        nvals: n,
-        ..ChunkZoneSummary::default()
-    };
+pub fn zone_keys_slice(key: &[i64], nulls: Option<&[u64]>, ovf: Option<&[u64]>, n: u32, store: u8) -> ChunkZoneSummary {
+    let mut z = ChunkZoneSummary { nvals: n, ..ChunkZoneSummary::default() };
     let mut mn = i64::MAX;
     let mut mx = i64::MIN;
     let (mut carry, mut sum, mut nnull) = (0i64, 0u64, 0u32);
@@ -115,12 +102,8 @@ pub fn istr_zone_slice(
     bytes: &[u8],
     str_prefix: impl Fn(&[u8]) -> i64,
 ) -> ChunkZoneSummary {
-    let mut z = ChunkZoneSummary {
-        nvals: n,
-        flags: SIFT_COLZ_INLINE,
-        set: [u64::MAX; 4],
-        ..ChunkZoneSummary::default()
-    };
+    let mut z =
+        ChunkZoneSummary { nvals: n, flags: SIFT_COLZ_INLINE, set: [u64::MAX; 4], ..ChunkZoneSummary::default() };
     let mut mn = i64::MAX;
     let mut mx = i64::MIN;
     for i in 0..(n as usize) {
@@ -187,12 +170,7 @@ pub fn put_bitmap_slice(out: &mut Vec<u8>, bits: Option<&[u64]>, n: u32) {
     }
 }
 
-pub fn put_tags_slice(
-    out: &mut Vec<u8>,
-    ovf: Option<&[u64]>,
-    otag: Option<&[u8]>,
-    tags_len: usize,
-) {
+pub fn put_tags_slice(out: &mut Vec<u8>, ovf: Option<&[u64]>, otag: Option<&[u8]>, tags_len: usize) {
     let at = out.len();
     out.resize(at + tags_len, 0);
     let (Some(ovf), Some(otag)) = (ovf, otag) else {

@@ -1,14 +1,12 @@
 use super::{CFullTransactionId, INVALID_TXID, txid_is_normal, txid_precedes};
 pub(crate) use crate::crt::host::runtime::{
-    sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc, sift_r3_host_xid_foreign_status,
-    sift_r3_host_xid_mvcc_status,
+    sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc, sift_r3_host_xid_foreign_status, sift_r3_host_xid_mvcc_status,
 };
 use crate::pg::externs::sift_r3_host_read_next_fxid;
 pub use sift_pg_table::types::SIFT_XID_CACHE_SIZE;
 const SIFT_XID_CACHE_PROBES: usize = 4;
 use crate::abi::consts::{
-    SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
-    SIFT_XSTAT_COMMITTED,
+    SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING, SIFT_XSTAT_COMMITTED,
 };
 use sift_abi::xid::XID_STATUS_RUNNING as SIFT_XSTAT_RUNNING;
 pub use sift_pg_table::types::{CXidCache, CXidHorizonCache, CXidSlot};
@@ -63,10 +61,7 @@ pub unsafe extern "C" fn sift_xid_cache_status(c: *mut CXidCache, xid: u32) -> i
             let idx = slot_of(&mut c.slots, xid);
             if c.slots[idx].xid != xid {
                 let st = sift_r3_host_xid_mvcc_status(xid, c.snap, c.has_own_xid);
-                c.slots[idx] = CXidSlot {
-                    xid,
-                    status: st as u8,
-                };
+                c.slots[idx] = CXidSlot { xid, status: st as u8 };
             }
             c.last_status = c.slots[idx].status;
             c.last_xid = xid;
@@ -74,10 +69,7 @@ pub unsafe extern "C" fn sift_xid_cache_status(c: *mut CXidCache, xid: u32) -> i
         i32::from(c.last_status)
     }
 }
-pub unsafe extern "C" fn sift_xid_horizon_init(
-    c: *mut CXidHorizonCache,
-    horizon: CFullTransactionId,
-) {
+pub unsafe extern "C" fn sift_xid_horizon_init(c: *mut CXidHorizonCache, horizon: CFullTransactionId) {
     unsafe {
         sift_pg_base::zero::zero_slice(c, 1);
         let value = sift_r3_host_read_next_fxid();
@@ -97,18 +89,11 @@ pub unsafe extern "C" fn sift_xid_horizon_status(c: *mut CXidHorizonCache, xid: 
         let st = if status == SIFT_XSTAT_RUNNING {
             SIFT_H_RUNNING
         } else if status == SIFT_XSTAT_COMMITTED {
-            if xid_fxid_at(c.next.value, xid) < c.horizon.value {
-                SIFT_H_COMMITTED_OLD
-            } else {
-                SIFT_H_COMMITTED_NEW
-            }
+            if xid_fxid_at(c.next.value, xid) < c.horizon.value { SIFT_H_COMMITTED_OLD } else { SIFT_H_COMMITTED_NEW }
         } else {
             SIFT_H_ABORTED
         };
-        c.slots[idx] = CXidSlot {
-            xid,
-            status: st as u8,
-        };
+        c.slots[idx] = CXidSlot { xid, status: st as u8 };
     }
     i32::from(c.slots[idx].status)
 }

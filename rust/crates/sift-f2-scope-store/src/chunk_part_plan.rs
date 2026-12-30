@@ -3,12 +3,11 @@
 use crate::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_f2_wire::abi_consts::derived_cube::{
-    L1_NODE_SIZE, L2_ROOT_SIZE, SIFT_L1_REL_OFF, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
-    SIFT_L2_REL_OFF,
+    L1_NODE_SIZE, L2_ROOT_SIZE, SIFT_L1_REL_OFF, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF,
 };
 use sift_f2_wire::abi_consts::wire::{
-    SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2,
-    SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_SEC_FOOTER_OFF64,
+    SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR,
+    SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_SEC_FOOTER_OFF64,
 };
 use sift_host::SiftError;
 
@@ -101,36 +100,15 @@ pub fn le_u32(b: &[u8], off: usize) -> u32 {
 
 #[inline]
 pub fn le_u64(b: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
-    ])
+    u64::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]])
 }
 
 #[inline]
 pub fn le_i64(b: &[u8], off: usize) -> i64 {
-    i64::from_le_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
-    ])
+    i64::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]])
 }
 
-fn lower_bound_u32(
-    n: u32,
-    mut pred: impl FnMut(u32) -> Result<bool, SiftError>,
-) -> Result<u32, SiftError> {
+fn lower_bound_u32(n: u32, mut pred: impl FnMut(u32) -> Result<bool, SiftError>) -> Result<u32, SiftError> {
     Ok(sift_host::sort::try_partition_point_u64(0, u64::from(n), |mid| pred(mid as u32))? as u32)
 }
 
@@ -172,10 +150,7 @@ pub fn key_off_in_sec_with(
     match sp.sec.tag {
         SEC_SCOPE_L2 => {
             let mut r = [0u8; L2_ROOT_SIZE as usize];
-            read_at(
-                kl.l2_roots_base + u64::from(key_ord) * u64::from(L2_ROOT_SIZE),
-                &mut r,
-            )?;
+            read_at(kl.l2_roots_base + u64::from(key_ord) * u64::from(L2_ROOT_SIZE), &mut r)?;
             let flags = le_u32(&r, 28);
             let all_cube_off = le_u32(&r, 48);
             let res1_1 = le_u64(&r, 96);
@@ -189,21 +164,14 @@ pub fn key_off_in_sec_with(
         SEC_SCOPE_L1 | SEC_SCOPE_TOPK | SEC_SCOPE_MONTHMAP => {
             for k in key_ord..kl.nkeys {
                 let mut r = [0u8; L2_ROOT_SIZE as usize];
-                read_at(
-                    kl.l2_roots_base + u64::from(k) * u64::from(L2_ROOT_SIZE),
-                    &mut r,
-                )?;
+                read_at(kl.l2_roots_base + u64::from(k) * u64::from(L2_ROOT_SIZE), &mut r)?;
                 let found = match sp.sec.tag {
                     SEC_SCOPE_L1 => {
                         let (l1_first, l1_count) = (le_u32(&r, 20), le_u32(&r, 24));
                         if l1_count > 0 && l1_first < kl.l1_nnodes {
                             let mut nd = [0u8; L1_NODE_SIZE as usize];
-                            read_at(
-                                kl.l1_descs_base + u64::from(l1_first) * u64::from(L1_NODE_SIZE),
-                                &mut nd,
-                            )?;
-                            let (node_id, nd_flags, ref_off) =
-                                (le_u32(&nd, 0), le_u32(&nd, 12), le_u32(&nd, 56));
+                            read_at(kl.l1_descs_base + u64::from(l1_first) * u64::from(L1_NODE_SIZE), &mut nd)?;
+                            let (node_id, nd_flags, ref_off) = (le_u32(&nd, 0), le_u32(&nd, 12), le_u32(&nd, 56));
                             Some(if (nd_flags & SIFT_L1_REL_OFF) != 0 && kl.l1_off64 {
                                 let mut hi_b = [0u8; 4];
                                 read_at(kl.l1_hi_base + u64::from(node_id) * 4, &mut hi_b)?;
@@ -217,9 +185,8 @@ pub fn key_off_in_sec_with(
                     }
                     SEC_SCOPE_TOPK => ((le_u32(&r, 28) & SIFT_L2_HAS_TOPK) != 0)
                         .then(|| (u64::from(le_u32(&r, 76)) << 32) | u64::from(le_u32(&r, 64))),
-                    _ => ((le_u32(&r, 28) & SIFT_L2_HAS_MONTHMAP) != 0).then(|| {
-                        ((le_u64(&r, 96) & 0xFFFF_FFFF) << 32) | u64::from(le_u32(&r, 68))
-                    }),
+                    _ => ((le_u32(&r, 28) & SIFT_L2_HAS_MONTHMAP) != 0)
+                        .then(|| ((le_u64(&r, 96) & 0xFFFF_FFFF) << 32) | u64::from(le_u32(&r, 68))),
                 };
                 if let Some(off) = found {
                     return Ok(off.min(sp.payload_len));
@@ -235,17 +202,11 @@ pub fn key_off_in_sec_with(
             };
             let mut buf = [0u8; 64];
             let lo = lower_bound_u32(sp.nrec, |mid| {
-                read_at(
-                    sp.recs_off + u64::from(mid) * (rec_sz as u64),
-                    &mut buf[..rec_sz],
-                )?;
+                read_at(sp.recs_off + u64::from(mid) * (rec_sz as u64), &mut buf[..rec_sz])?;
                 Ok(le_u32(&buf, 0) < key_ord)
             })?;
             if lo < sp.nrec {
-                read_at(
-                    sp.recs_off + u64::from(lo) * (rec_sz as u64),
-                    &mut buf[..rec_sz],
-                )?;
+                read_at(sp.recs_off + u64::from(lo) * (rec_sz as u64), &mut buf[..rec_sz])?;
                 return Ok(le_u64(&buf, off_field).min(sp.payload_len));
             }
             Ok(sp.payload_len)
@@ -281,21 +242,9 @@ pub fn emit_byte_split(
     }
     let mut pos = 0u64;
     for j in 0..n {
-        let b_end = if j + 1 == n {
-            len
-        } else {
-            (((nb * u64::from(j + 1)) / u64::from(n)) * chunk_b).min(len)
-        };
-        segs[usize::from(nsegs)] = CScopeStreamSeg {
-            off: off + pos,
-            len: b_end - pos,
-            k0,
-            k1,
-            has_keys,
-            pad0: 0,
-            reused: 0,
-            pad1: 0,
-        };
+        let b_end = if j + 1 == n { len } else { (((nb * u64::from(j + 1)) / u64::from(n)) * chunk_b).min(len) };
+        segs[usize::from(nsegs)] =
+            CScopeStreamSeg { off: off + pos, len: b_end - pos, k0, k1, has_keys, pad0: 0, reused: 0, pad1: 0 };
         nsegs += 1;
         pos = b_end;
     }
@@ -313,13 +262,7 @@ pub fn footer_rec_size(tag: u16) -> u32 {
     }
 }
 
-pub fn emit_footer_split(
-    segs: &mut [CScopeStreamSeg],
-    mut nsegs: u16,
-    sp: &SecPlan,
-    mut n: u32,
-    eff_max: u64,
-) -> u16 {
+pub fn emit_footer_split(segs: &mut [CScopeStreamSeg], mut nsegs: u16, sp: &SecPlan, mut n: u32, eff_max: u64) -> u16 {
     let foff = sp.sec.off + sp.payload_len;
     let flen = sp.footer_len;
     let rec_size = footer_rec_size(sp.sec.tag);
@@ -345,11 +288,7 @@ pub fn emit_footer_split(
     let mut pos = 0u64;
     for j in 0..nchunks {
         let r1 = u64::from(sp.nrec).min((j + 1) * stride);
-        let b_end = if j + 1 == nchunks {
-            flen
-        } else {
-            (recs_rel + r1 * u64::from(rec_size)).min(flen)
-        };
+        let b_end = if j + 1 == nchunks { flen } else { (recs_rel + r1 * u64::from(rec_size)).min(flen) };
         if b_end > pos && b_end - pos > eff_max {
             return emit_byte_split(segs, nsegs, foff, flen, n, eff_max, 0, 0, false);
         }
@@ -358,11 +297,7 @@ pub fn emit_footer_split(
     pos = 0;
     for j in 0..nchunks {
         let r1 = u64::from(sp.nrec).min((j + 1) * stride);
-        let b_end = if j + 1 == nchunks {
-            flen
-        } else {
-            (recs_rel + r1 * u64::from(rec_size)).min(flen)
-        };
+        let b_end = if j + 1 == nchunks { flen } else { (recs_rel + r1 * u64::from(rec_size)).min(flen) };
         if b_end <= pos {
             continue;
         }
@@ -394,14 +329,7 @@ fn plan_key_bins_with(
         if cap == 0 {
             return Ok(None);
         }
-        bins[0] = KeyBin {
-            k0: 0,
-            k1: kl.nkeys,
-            b0: 0,
-            b1: sp.payload_len,
-            slots: 1,
-            oversize_key: false,
-        };
+        bins[0] = KeyBin { k0: 0, k1: kl.nkeys, b0: 0, b1: sp.payload_len, slots: 1, oversize_key: false };
         return Ok(Some((1, 1)));
     }
     let mut k = 0u32;
@@ -416,26 +344,15 @@ fn plan_key_bins_with(
             if nb >= cap || (total_slots as usize) + 1 > cap {
                 return Ok(None);
             }
-            bins[nb] = KeyBin {
-                k0: k,
-                k1: kl.nkeys,
-                b0: off,
-                b1: sp.payload_len,
-                slots: 1,
-                oversize_key: false,
-            };
+            bins[nb] = KeyBin { k0: k, k1: kl.nkeys, b0: off, b1: sp.payload_len, slots: 1, oversize_key: false };
             nb += 1;
             total_slots += 1;
             break;
         }
-        let lo = sift_host::sort::try_partition_point_u64(
-            u64::from(k) + 1,
-            u64::from(kl.nkeys) + 1,
-            |mid| {
-                let moff = key_off_in_sec_with(kl, sp, mid as u32, read_at)?.max(off);
-                Ok(moff - off <= eff_max)
-            },
-        )? as u32
+        let lo = sift_host::sort::try_partition_point_u64(u64::from(k) + 1, u64::from(kl.nkeys) + 1, |mid| {
+            let moff = key_off_in_sec_with(kl, sp, mid as u32, read_at)?.max(off);
+            Ok(moff - off <= eff_max)
+        })? as u32
             - 1;
         if lo > k {
             let next_off = key_off_in_sec_with(kl, sp, lo, read_at)?.clamp(off, sp.payload_len);
@@ -446,14 +363,7 @@ fn plan_key_bins_with(
             if nb >= cap || (total_slots as usize) + 1 > cap {
                 return Ok(None);
             }
-            bins[nb] = KeyBin {
-                k0: k,
-                k1: lo,
-                b0: off,
-                b1: next_off,
-                slots: 1,
-                oversize_key: false,
-            };
+            bins[nb] = KeyBin { k0: k, k1: lo, b0: off, b1: next_off, slots: 1, oversize_key: false };
             nb += 1;
             total_slots += 1;
             k = lo;
@@ -465,14 +375,7 @@ fn plan_key_bins_with(
             if nb >= cap || (total_slots as usize) + (sub as usize) > cap {
                 return Ok(None);
             }
-            bins[nb] = KeyBin {
-                k0: k,
-                k1: k + 1,
-                b0: off,
-                b1: next_off,
-                slots: sub,
-                oversize_key: klen > eff_max,
-            };
+            bins[nb] = KeyBin { k0: k, k1: k + 1, b0: off, b1: next_off, slots: sub, oversize_key: klen > eff_max };
             nb += 1;
             total_slots += sub;
             k += 1;
@@ -509,11 +412,8 @@ pub fn emit_key_bin_with(
     for j in 0..slots {
         let k0 = bin.k0 + ((u64::from(nkeys) * u64::from(j)) / u64::from(slots)) as u32;
         let k1 = bin.k0 + ((u64::from(nkeys) * u64::from(j + 1)) / u64::from(slots)) as u32;
-        let next_b = if j + 1 == slots {
-            bin.b1
-        } else {
-            key_off_in_sec_with(kl, sp, k1, &mut read_at)?.clamp(cur_b, bin.b1)
-        };
+        let next_b =
+            if j + 1 == slots { bin.b1 } else { key_off_in_sec_with(kl, sp, k1, &mut read_at)?.clamp(cur_b, bin.b1) };
         segs[usize::from(nsegs)] = CScopeStreamSeg {
             off: sp.sec.off + cur_b,
             len: next_b - cur_b,
@@ -552,9 +452,7 @@ pub fn plan_stream_items_with(
         if plan.key_split {
             let cap = SIFT_SCOPE_CTREE_MAX_CHUNKS - all_bins.len();
             let mut tmp = vec![KeyBin::default(); cap];
-            let Some((min_s, nb)) =
-                plan_key_bins_with(kl, plan, eff_max, &mut tmp, cap, &mut read_at)?
-            else {
+            let Some((min_s, nb)) = plan_key_bins_with(kl, plan, eff_max, &mut tmp, cap, &mut read_at)? else {
                 return Ok(None);
             };
             if (nfixed as usize) + (min_s as usize) > SIFT_SCOPE_CTREE_MAX_CHUNKS {
@@ -566,16 +464,8 @@ pub fn plan_stream_items_with(
             let boost_l2 = !stable && plan.sec.tag == SEC_SCOPE_L2;
             for (b, &kb) in tmp.iter().enumerate().take(nb as usize) {
                 let blen = kb.b1 - kb.b0;
-                let max_s = if kb.oversize_key {
-                    kb.slots
-                } else {
-                    kb.k1 - kb.k0
-                };
-                let weight = if boost_l2 {
-                    blen.saturating_mul(4)
-                } else {
-                    blen
-                };
+                let max_s = if kb.oversize_key { kb.slots } else { kb.k1 - kb.k0 };
+                let weight = if boost_l2 { blen.saturating_mul(4) } else { blen };
                 if items.len() >= SIFT_SCOPE_CTREE_MAX_CHUNKS {
                     return Ok(None);
                 }
@@ -592,13 +482,9 @@ pub fn plan_stream_items_with(
                 let frec = footer_rec_size(plan.sec.tag);
                 let mut fmax = fmin;
                 let two_pages = 2 * SIFT_PAGE_PAYLOAD;
-                if split_footers && frec > 0 && plan.nrec > 1 && plan.footer_len > two_pages as u64
-                {
+                if split_footers && frec > 0 && plan.nrec > 1 && plan.footer_len > two_pages as u64 {
                     let by_chunk = ceil_div_u64(plan.footer_len, two_pages as u64);
-                    fmax = fmin.max(
-                        u64::from(plan.nrec).min(by_chunk.min(SIFT_SCOPE_CTREE_MAX_CHUNKS as u64))
-                            as u32,
-                    );
+                    fmax = fmin.max(u64::from(plan.nrec).min(by_chunk.min(SIFT_SCOPE_CTREE_MAX_CHUNKS as u64)) as u32);
                 }
                 if (nfixed as usize) + (fmin as usize) > SIFT_SCOPE_CTREE_MAX_CHUNKS
                     || items.len() >= SIFT_SCOPE_CTREE_MAX_CHUNKS
@@ -606,19 +492,11 @@ pub fn plan_stream_items_with(
                     return Ok(None);
                 }
                 plan.footer_chunks = fmin;
-                let mut fw = if stable {
-                    u64::from(plan.nrec).max(1)
-                } else {
-                    plan.footer_len
-                };
+                let mut fw = if stable { u64::from(plan.nrec).max(1) } else { plan.footer_len };
                 if plan.sec.tag == SEC_SCOPE_L2 && fw <= u64::MAX / 4 {
                     fw *= 4;
                 }
-                items.push(PlanItem {
-                    bytes: fw,
-                    target: SlotTarget::SecFooter(i),
-                    max_slots: fmax,
-                });
+                items.push(PlanItem { bytes: fw, target: SlotTarget::SecFooter(i), max_slots: fmax });
                 nfixed += fmin;
             }
         } else if plan.span_end > plan.sec.off {
@@ -630,19 +508,13 @@ pub fn plan_stream_items_with(
                 return Ok(None);
             }
             plan.chunks = smin;
-            let max_slots = if plan.sec.tag == SEC_SCOPE_L0_SLICE || plan.sec.tag == SEC_SCOPE_TOPK
-            {
-                ceil_div_u64(slen, SIFT_SCOPE_CHUNK_BYTES as u64)
-                    .min(SIFT_SCOPE_CTREE_MAX_CHUNKS as u64) as u32
+            let max_slots = if plan.sec.tag == SEC_SCOPE_L0_SLICE || plan.sec.tag == SEC_SCOPE_TOPK {
+                ceil_div_u64(slen, SIFT_SCOPE_CHUNK_BYTES as u64).min(SIFT_SCOPE_CTREE_MAX_CHUNKS as u64) as u32
             } else {
                 smin
             };
             items.push(PlanItem {
-                bytes: if stable {
-                    u64::from(kl.nkeys).max(1)
-                } else {
-                    slen
-                },
+                bytes: if stable { u64::from(kl.nkeys).max(1) } else { slen },
                 target: SlotTarget::SecWhole(i),
                 max_slots,
             });

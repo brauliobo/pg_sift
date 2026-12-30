@@ -94,15 +94,7 @@ pub trait GenSortHost {
     fn acc_aux(&mut self, sid: u32) -> Result<Option<i64>, SiftError>;
     fn pct_disc_pos(&mut self, frac: f64, n: i64) -> Result<i64, SiftError>;
     fn pct_positions(&mut self, frac: f64, n: i64) -> Result<(i64, i64), SiftError>;
-    fn pct_interpolate(
-        &mut self,
-        frac: f64,
-        n: i64,
-        lo: i64,
-        hi: i64,
-        a: f64,
-        b: f64,
-    ) -> Result<f64, SiftError>;
+    fn pct_interpolate(&mut self, frac: f64, n: i64, lo: i64, hi: i64, a: f64, b: f64) -> Result<f64, SiftError>;
     fn keep_f8_result(&mut self, sid: u32, val: f64) -> Result<(), SiftError>;
     fn bsort_next_slot(&mut self) -> Result<Option<u32>, SiftError>;
     fn slot_weighted_pair(&mut self) -> Result<(i64, u64), SiftError>;
@@ -171,11 +163,7 @@ impl GenSortState {
             cut_n,
         }: NewArgs,
     ) -> Self {
-        let td_max = if raw_f8 {
-            ((mem_bytes / (32 * 1024)).clamp(1, 128)) as u32
-        } else {
-            0
-        };
+        let td_max = if raw_f8 { ((mem_bytes / (32 * 1024)).clamp(1, 128)) as u32 } else { 0 };
         Self {
             weighted,
             pct_cont,
@@ -208,11 +196,7 @@ impl GenSortState {
         Ok(())
     }
 
-    fn raw_f8_fallback(
-        &mut self,
-        host: &mut impl GenSortHost,
-        skip: Option<&[bool]>,
-    ) -> Result<(), SiftError> {
+    fn raw_f8_fallback(&mut self, host: &mut impl GenSortHost, skip: Option<&[bool]>) -> Result<(), SiftError> {
         host.bsort_begin_raw()?;
         if self.raw_file_n > 0 {
             host.raw_file_rewind()?;
@@ -240,12 +224,7 @@ impl GenSortState {
     }
 
     /// Inserts one `float8` percentile value in `raw_f8` mode.
-    pub fn put_raw_f8(
-        &mut self,
-        host: &mut impl GenSortHost,
-        sid: u32,
-        val: f64,
-    ) -> Result<(), SiftError> {
+    pub fn put_raw_f8(&mut self, host: &mut impl GenSortHost, sid: u32, val: f64) -> Result<(), SiftError> {
         let rec = PctF8Rec { sid, pad: 0, val };
         if !self.td_active {
             return host.bsort_put_raw(rec);
@@ -256,9 +235,7 @@ impl GenSortState {
             return host.bsort_put_raw(rec);
         }
         if sid >= self.td_cap {
-            let nc = (if self.td_cap > 0 { self.td_cap * 2 } else { 8 })
-                .max(sid + 1)
-                .min(self.td_max);
+            let nc = (if self.td_cap > 0 { self.td_cap * 2 } else { 8 }).max(sid + 1).min(self.td_max);
             self.td_init.resize(nc as usize, false);
             self.td_cap = nc;
             host.td_ensure_init(sid, nc)?;
@@ -319,12 +296,7 @@ impl GenSortState {
         Ok(())
     }
 
-    fn filter_td_chunk(
-        bg: &mut [TdBandGroup],
-        recs: &[PctF8Rec],
-        band: &mut Vec<PctF8Rec>,
-        max_cap: usize,
-    ) {
+    fn filter_td_chunk(bg: &mut [TdBandGroup], recs: &[PctF8Rec], band: &mut Vec<PctF8Rec>, max_cap: usize) {
         for &r in recs {
             let sid = r.sid as usize;
             if sid >= bg.len() {
@@ -351,11 +323,7 @@ impl GenSortState {
         if ng == 0 || (self.raw_buf.is_empty() && self.raw_file_n == 0) {
             return self.reset_td(host);
         }
-        let qc = if self.pct_desc {
-            1.0 - self.fraction
-        } else {
-            self.fraction
-        };
+        let qc = if self.pct_desc { 1.0 - self.fraction } else { self.fraction };
         let ql = (qc - 0.015).max(0.0);
         let qh = (qc + 0.015).min(1.0);
         let max_cap = ((self.mem_bytes / 4) / 16).max(2048) as usize;
@@ -382,21 +350,9 @@ impl GenSortState {
                 (t, t)
             } else {
                 let (lo, hi) = host.pct_positions(self.fraction, n)?;
-                if self.pct_desc {
-                    (n - 1 - hi, n - 1 - lo)
-                } else {
-                    (lo, hi)
-                }
+                if self.pct_desc { (n - 1 - hi, n - 1 - lo) } else { (lo, hi) }
             };
-            *slot = TdBandGroup {
-                active: true,
-                overflow: false,
-                v_lo,
-                v_hi,
-                t_lo,
-                t_hi,
-                below: 0,
-            };
+            *slot = TdBandGroup { active: true, overflow: false, v_lo, v_hi, t_lo, t_hi, below: 0 };
         }
         let mut band = Vec::new();
         if self.raw_file_n > 0 {
@@ -419,10 +375,7 @@ impl GenSortState {
         let mut need_fb = false;
         for sid in 0..ng {
             let st = pos;
-            pos += band[pos..]
-                .iter()
-                .take_while(|v| v.sid == sid as u32)
-                .count();
+            pos += band[pos..].iter().take_while(|v| v.sid == sid as u32).count();
             let g = bg[sid];
             if !g.active {
                 continue;
@@ -574,14 +527,7 @@ impl GenSortState {
             } else {
                 false
             };
-            if !cut_keeps(
-                self.cut_kind,
-                i64::from(self.cut_n),
-                sp,
-                &mut seen,
-                &mut rank,
-                &mut values,
-            ) {
+            if !cut_keeps(self.cut_kind, i64::from(self.cut_n), sp, &mut seen, &mut rank, &mut values) {
                 continue;
             }
             host.advance_current(sid)?;

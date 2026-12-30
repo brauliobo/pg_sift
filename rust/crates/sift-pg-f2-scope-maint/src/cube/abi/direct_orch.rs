@@ -1,9 +1,8 @@
 use super::{
-    SIFT_MPOST_PART_COARSE, SiftBuildViewC, SiftEntityMonthAccC, SiftMpostWriterC,
-    SiftRefreshJobSnapC, SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeGranMaskC,
-    SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopePoolC,
-    SiftScopeSectionC, SiftScopeWriteC, StringInfoDataC, sift_f2a_bld_view, sift_f2a_bytes_view,
-    sift_f2a_pcw_pools_fields, sift_f2a_rjob_get, sift_f2a_scpool_read_fn,
+    SIFT_MPOST_PART_COARSE, SiftBuildViewC, SiftEntityMonthAccC, SiftMpostWriterC, SiftRefreshJobSnapC,
+    SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeGranMaskC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
+    SiftScopePartMapEntryC, SiftScopePoolC, SiftScopeSectionC, SiftScopeWriteC, StringInfoDataC, sift_f2a_bld_view,
+    sift_f2a_bytes_view, sift_f2a_pcw_pools_fields, sift_f2a_rjob_get, sift_f2a_scpool_read_fn,
     sift_f2a_scpool_write_cb_fn,
 };
 use crate::f2::cube::abi::pg::cube_reads;
@@ -70,11 +69,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
         }
         let use_scratch = bs.scratch.is_null();
         *use_scratch_out = use_scratch;
-        bs.output = if use_scratch {
-            scratch_out
-        } else {
-            j.spec.scratch
-        };
+        bs.output = if use_scratch { scratch_out } else { j.spec.scratch };
         *out_write_ptr = bs.output;
     }
 }
@@ -101,8 +96,7 @@ pub(crate) unsafe fn sift_f2a_compact_check_defer(
         }
         #[cfg(feature = "testing")]
         if !stats.is_null() {
-            (*stats.cast::<crate::scope::store::stats_test::CScopeBuildStatsIn>())
-                .internal_rebuild_reason = reason;
+            (*stats.cast::<crate::scope::store::stats_test::CScopeBuildStatsIn>()).internal_rebuild_reason = reason;
         }
         #[cfg(not(feature = "testing"))]
         let _ = stats;
@@ -129,47 +123,17 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
         let h = &mut *rsrc_buf;
         *bs = *sp;
         bs.flags |= (&*old).hdr.flags
-            & (super::SIFT_SMETA_ENTITY_MONTH
-                | super::SIFT_SMETA_EM_DAY_MASKS
-                | super::SIFT_SMETA_L1_MEAS_ONLY);
-        h.rs = F2aRemapSrcC {
-            inner: src_v,
-            runs,
-            nruns,
-        };
+            & (super::SIFT_SMETA_ENTITY_MONTH | super::SIFT_SMETA_EM_DAY_MASKS | super::SIFT_SMETA_L1_MEAS_ONLY);
+        h.rs = F2aRemapSrcC { inner: src_v, runs, nruns };
         h.rsrc = super::SiftScopeGranSourceC {
             arg: (&raw mut h.rs).cast(),
             head: super::f2a_cb_ptr(6),
-            cube: if src.cube.is_null() {
-                ptr::null()
-            } else {
-                super::f2a_cb_ptr(7)
-            },
-            tail_ring: if src.tail_ring.is_null() {
-                ptr::null()
-            } else {
-                super::f2a_cb_ptr(8)
-            },
-            rows: if src.rows.is_null() {
-                ptr::null()
-            } else {
-                super::f2a_cb_ptr(9)
-            },
-            runs: if src.runs.is_null() {
-                ptr::null()
-            } else {
-                super::f2a_cb_ptr(10)
-            },
-            member_mask: if src.member_mask.is_null() {
-                ptr::null()
-            } else {
-                super::f2a_cb_ptr(11)
-            },
-            part_preagg: if src.part_preagg.is_null() {
-                ptr::null()
-            } else {
-                super::f2a_cb_ptr(12)
-            },
+            cube: if src.cube.is_null() { ptr::null() } else { super::f2a_cb_ptr(7) },
+            tail_ring: if src.tail_ring.is_null() { ptr::null() } else { super::f2a_cb_ptr(8) },
+            rows: if src.rows.is_null() { ptr::null() } else { super::f2a_cb_ptr(9) },
+            runs: if src.runs.is_null() { ptr::null() } else { super::f2a_cb_ptr(10) },
+            member_mask: if src.member_mask.is_null() { ptr::null() } else { super::f2a_cb_ptr(11) },
+            part_preagg: if src.part_preagg.is_null() { ptr::null() } else { super::f2a_cb_ptr(12) },
         };
         *mat_out = ptr::null_mut();
         let pr = (&*pm).probe.cast::<crate::cube::abi::SiftScopePairProbeC>();
@@ -185,15 +149,9 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_compact_note_rebuild(
-    stats: *mut HostScopeBuildStats,
-    reason: *const c_char,
-) {
+pub(crate) unsafe fn sift_f2a_compact_note_rebuild(stats: *mut HostScopeBuildStats, reason: *const c_char) {
     unsafe {
-        cube_reads::sift_pg_cube_read_internal_rebuild(
-            stats.cast(),
-            reason.cast::<core::ffi::c_void>().cast_mut(),
-        )
+        cube_reads::sift_pg_cube_read_internal_rebuild(stats.cast(), reason.cast::<core::ffi::c_void>().cast_mut())
     };
 }
 #[inline]
@@ -205,10 +163,7 @@ pub(crate) unsafe fn sift_f2a_rdep_begin(
         let rb = palloc(core::mem::size_of::<crate::shared::SiftRdepBuilder>(), true)
             .cast::<crate::shared::SiftRdepBuilder>();
         if rb.is_null() {
-            return Err(crate::err_of(
-                SiftStatus::ErrOom,
-                "rdep builder palloc failed",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrOom, "rdep builder palloc failed"));
         }
         crate::host::sift_rdep_builder_init(rb, crate::host::sift_r3_current_mcxt(), max_bytes);
         *handle_out = rb.cast();
@@ -224,13 +179,7 @@ pub(crate) unsafe fn sift_f2a_rdep_add(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rb = handle;
-        crate::host::sift_rdep_add_i64(
-            rb,
-            sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
-            0,
-            member,
-            part_idx,
-        );
+        crate::host::sift_rdep_add_i64(rb, sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER, 0, member, part_idx);
         *overflow_out = (&*rb).overflow;
     }
     Ok(())
@@ -245,11 +194,8 @@ pub(crate) unsafe fn sift_f2a_rdep_finish(
     unsafe {
         let rb = handle;
         let mut len = 0u64;
-        let mut out = if nparts > 0 {
-            crate::host::sift_rdep_builder_finish(rb, nparts, &mut len)
-        } else {
-            ptr::null_mut()
-        };
+        let mut out =
+            if nparts > 0 { crate::host::sift_rdep_builder_finish(rb, nparts, &mut len) } else { ptr::null_mut() };
         crate::host::sift_rdep_builder_free(rb);
         pfree(rb);
         if !out.is_null() && len > u64::from(u32::MAX) {
@@ -320,13 +266,7 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void) -> Result<(), sift
     let mut entry_sort = core::ptr::null_mut();
     let mut sort_budget = core::ptr::null_mut();
     unsafe {
-        sift_f2a_pcw_pools_fields(
-            p.cast(),
-            &mut blob_pool,
-            &mut dir_pool,
-            &mut entry_sort,
-            &mut sort_budget,
-        );
+        sift_f2a_pcw_pools_fields(p.cast(), &mut blob_pool, &mut dir_pool, &mut entry_sort, &mut sort_budget);
         crate::f2::cube::pool::sort::sift_scpool_close(blob_pool.cast());
         crate::f2::cube::pool::sort::sift_scsort_close(entry_sort.cast());
     }
@@ -380,9 +320,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = get_bld_view(b);
-        crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(
-            *v.em_ptr, member, month_id, 0, cube,
-        )
+        crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(*v.em_ptr, member, month_id, 0, cube)
     }
 }
 #[inline]
@@ -413,11 +351,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
                 *v.caller_ptr,
             )
         } else {
-            let (lo, hi) = if h.member.has_min_max {
-                (h.member.min, h.member.max)
-            } else {
-                (i64::MIN, i64::MAX)
-            };
+            let (lo, hi) = if h.member.has_min_max { (h.member.min, h.member.max) } else { (i64::MIN, i64::MAX) };
             crate::f2::cube::mpost::sift_mpost_note_coarse(&mut *mp, pid, lo, hi);
             Ok(())
         }
@@ -437,11 +371,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
             *v.run_granules += ngranules;
         }
         *v.in_granule = false;
-        if commit_stats {
-            crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_enforce_budget(b)
-        } else {
-            Ok(())
-        }
+        if commit_stats { crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_enforce_budget(b) } else { Ok(()) }
     }
 }
 pub(crate) unsafe fn sift_f2a_rjob_subbuild(
@@ -473,22 +403,14 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
             &mut out_write,
         );
         if use_scratch {
-            crate::f2::cube::pool::sift_rs_f2a_scpool_init(
-                scratch_pool,
-                ptr::null_mut(),
-                pool_inline,
-            )?;
+            crate::f2::cube::pool::sift_rs_f2a_scpool_init(scratch_pool, ptr::null_mut(), pool_inline)?;
             scratch_out.append = sift_f2a_scpool_write_cb_fn();
             scratch_out.arg = scratch_pool.cast();
             scratch_out.read = sift_f2a_scpool_read_fn();
             out_write = &raw mut scratch_out;
         }
         let mut b = ptr::null_mut();
-        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
-            bs_buf.as_ptr().cast(),
-            j.sub,
-            &mut b,
-        )?;
+        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(bs_buf.as_ptr().cast(), j.sub, &mut b)?;
         crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, j.old)?;
         let base_order_s = sift_pg_base::guard::opt_slice(j.base_order, j.nparts as usize);
         for o in 0..j.nparts as usize {
@@ -504,10 +426,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
                 &mut pb,
             )?;
             if pb != pe.base_granule_idx {
-                return Err(crate::err_of(
-                    SiftStatus::ErrCorruptIndex,
-                    "scope refresh: part base granule mismatch",
-                ));
+                return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "scope refresh: part base granule mismatch"));
             }
             if !j.part_phys_first.is_null() {
                 crate::f2::cube::build::sift_rs_f2a_scope_build_set_last_phys_first(
@@ -518,11 +437,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         }
         crate::f2::cube::build::sift_rs_f2a_scope_build_set_mask(&mut *b, mask);
         crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass_list(b, src, j.pass, j.npass)?;
-        crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
-            b,
-            ptr::null_mut(),
-            stats,
-        )?;
+        crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, ptr::null_mut(), stats)?;
         if !stats.is_null() {
             sift_f2a_rjob_add_sub_granules(stats, j.sub_granules);
         }
@@ -557,11 +472,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
             if pe.part_gen == 0 {
                 continue;
             }
-            runs.push(F2aRemapRunC {
-                new_base: cur,
-                old_base: pe.base_granule_idx,
-                ngranules: pe.ngranules,
-            });
+            runs.push(F2aRemapRunC { new_base: cur, old_base: pe.base_granule_idx, ngranules: pe.ngranules });
             cur += pe.ngranules;
         }
         let mut bs_buf = [0u64; 512];
@@ -584,18 +495,9 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         }?;
         let use_pm = if mat.is_null() { pm } else { mat };
         let mut b = ptr::null_mut();
-        {
-            crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
-                bs_buf.as_ptr().cast(),
-                use_pm,
-                &mut b,
-            )
-        }?;
+        { crate::f2::cube::build::sift_rs_f2a_scope_build_begin(bs_buf.as_ptr().cast(), use_pm, &mut b) }?;
         { crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, old) }?;
-        for (i, &pe) in { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
-            .iter()
-            .enumerate()
-        {
+        for (i, &pe) in { sift_pg_base::guard::opt_slice(parts, nparts as usize) }.iter().enumerate() {
             if pe.part_gen == 0 {
                 continue;
             }
@@ -619,11 +521,8 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
                 }
             }
         }
-        {
-            crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass2(b, rsrc_buf.as_ptr().cast())
-        }?;
-        let st =
-            crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, out, stats);
+        { crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass2(b, rsrc_buf.as_ptr().cast()) }?;
+        let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, out, stats);
         if !mat.is_null() {
             let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat);
         }
@@ -668,10 +567,8 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
             *out_len = 0;
         }
         let (wr, dlen) = (&*w, (&*dsec).len);
-        let max_bytes = (dlen
-            .saturating_mul(4)
-            .saturating_add(u64::from(wr.nparts) * 1024))
-        .clamp(256u64 << 10, 32u64 << 20);
+        let max_bytes =
+            (dlen.saturating_mul(4).saturating_add(u64::from(wr.nparts) * 1024)).clamp(256u64 << 10, 32u64 << 20);
         let mut rdep_h = ptr::null_mut();
         { sift_f2a_rdep_begin(max_bytes, &mut rdep_h) }?;
         let mut overflow = false;
@@ -688,28 +585,18 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                 if overflow {
                     break;
                 }
-                let blk = &sift_pg_base::guard::opt_slice(wr.blocks, (wr.nblocks) as usize)
-                    [(p.block_first + b) as usize];
+                let blk =
+                    &sift_pg_base::guard::opt_slice(wr.blocks, (wr.nblocks) as usize)[(p.block_first + b) as usize];
                 let mut owned = ptr::null_mut();
                 let mut raw = ptr::null();
-                let st_v = sift_f2a_bytes_view(
-                    dsec,
-                    blk.data_off,
-                    u64::from(blk.data_len),
-                    &mut owned,
-                    &mut raw,
-                );
+                let st_v = sift_f2a_bytes_view(dsec, blk.data_off, u64::from(blk.data_len), &mut owned, &mut raw);
                 if st_v.is_err() {
                     let mut tmp_p = ptr::null_mut();
                     let mut tmp_l = 0u64;
                     let _ = sift_f2a_rdep_finish(rdep_h.cast(), 0, &mut tmp_p, &mut tmp_l);
                     return st_v;
                 }
-                let mut cur = WireCurC {
-                    p: raw,
-                    end: raw.add(blk.data_len as usize),
-                    bad: false,
-                };
+                let mut cur = WireCurC { p: raw, end: raw.add(blk.data_len as usize), bad: false };
                 let mut cur_mem = blk.first_member;
                 for i in 0..blk.nmembers {
                     if cur.bad || overflow {
@@ -728,9 +615,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                         let _ = sift_f2a_rdep_finish(rdep_h.cast(), 0, &mut tmp_p, &mut tmp_l);
                         return st_a;
                     }
-                    if !crate::f2::cube::mpost::serialize::sift_f2a_mpost_skip_gran_list(
-                        &mut cur, wr.use_v2,
-                    ) {
+                    if !crate::f2::cube::mpost::serialize::sift_f2a_mpost_skip_gran_list(&mut cur, wr.use_v2) {
                         break;
                     }
                 }
@@ -750,14 +635,8 @@ unsafe fn add_part_owned_at(
     idx: usize,
     base_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let pid = if part_ids.is_empty() {
-        0
-    } else {
-        part_ids[idx]
-    };
+    let pid = if part_ids.is_empty() { 0 } else { part_ids[idx] };
     unsafe {
-        crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-            &mut *b, part_gen, ngranules, pid, base_out,
-        )
+        crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(&mut *b, part_gen, ngranules, pid, base_out)
     }
 }

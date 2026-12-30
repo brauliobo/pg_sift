@@ -26,8 +26,7 @@ pub unsafe fn sift_rs_skip_query(
             return Ok(());
         }
         let rr = &*r;
-        let q = pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipQuery>(), true)
-            .cast::<CSkipQuery>();
+        let q = pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipQuery>(), true).cast::<CSkipQuery>();
         if q.is_null() {
             return Err(oom_err());
         }
@@ -44,8 +43,7 @@ pub unsafe fn sift_rs_skip_query(
             qr.ent[SkipKind::IntBitset64 as usize] = find_entry(rr, pr.col, SkipKind::IntBitset64);
             qr.ent[SkipKind::ExactSet as usize] = find_entry(rr, pr.col, SkipKind::ExactSet);
             if (pr.op == (SIFT_COL_CMP_IN as i32) || pr.op == (SIFT_COL_CMP_NOTIN as i32))
-                && (qr.ent[SkipKind::IntBitset64 as usize] >= 0
-                    || qr.ent[SkipKind::ExactSet as usize] >= 0)
+                && (qr.ent[SkipKind::IntBitset64 as usize] >= 0 || qr.ent[SkipKind::ExactSet as usize] >= 0)
             {
                 sift_f2d_pred_i64_set_try(ps, p.cast(), &mut qr.ivals, &mut qr.nivals)?;
                 if qr.ivals.is_null() {
@@ -79,8 +77,7 @@ pub unsafe fn sift_rs_skip_query(
                     || pr.op == (SIFT_COL_CMP_PREFIX as i32))
                 && !undecided
             {
-                qr.ent[SkipKind::DictBitset as usize] =
-                    find_entry(rr, pr.col, SkipKind::DictBitset);
+                qr.ent[SkipKind::DictBitset as usize] = find_entry(rr, pr.col, SkipKind::DictBitset);
                 if qr.ent[SkipKind::DictBitset as usize] >= 0 {
                     qr.dict = dict;
                 }
@@ -113,10 +110,7 @@ pub unsafe fn sift_rs_skip_query(
             } else {
                 matches!(
                     pr.op as u32,
-                    SIFT_COL_CMP_EQ
-                        | SIFT_COL_CMP_PREFIX
-                        | SIFT_COL_CMP_CONTAINS
-                        | SIFT_COL_CMP_SUFFIX
+                    SIFT_COL_CMP_EQ | SIFT_COL_CMP_PREFIX | SIFT_COL_CMP_CONTAINS | SIFT_COL_CMP_SUFFIX
                 ) && !undecided
             };
             if tri_ok {
@@ -130,11 +124,7 @@ pub unsafe fn sift_rs_skip_query(
                 } else {
                     sift_pg_base::guard::opt_slice(sptr, v0.len as usize)
                 };
-                qr.ntri = windows(
-                    sbytes,
-                    pr.op == (SIFT_COL_CMP_ICONTAINS as i32),
-                    &mut qr.tri,
-                );
+                qr.ntri = windows(sbytes, pr.op == (SIFT_COL_CMP_ICONTAINS as i32), &mut qr.tri);
                 if qr.ntri == 0 {
                     qr.ent[SkipKind::TrigramSb as usize] = -1;
                 }
@@ -206,22 +196,14 @@ pub unsafe fn sift_rs_skip_probe_kind(
             let to = data_off + u64::from(g_to);
             let len = to.saturating_sub(from);
             if to <= from || to > rr.sec.len || (len as usize) > PG_MAX_ALLOC_SIZE {
-                return Err(corrupt_err(
-                    "A payload of the skipping indexes of the part lies outside it.",
-                ));
+                return Err(corrupt_err("A payload of the skipping indexes of the part lies outside it."));
             }
             let pay_ptr = if (len as usize) > SKIP_SPAN_BYTES {
                 if len > rr.buf_cap {
                     rr.buf = if rr.buf.is_null() {
                         pg_alloc(rr.cx, len as usize, false)
                     } else {
-                        sift_host_realloc(
-                            rr.buf.cast(),
-                            ptr::null_mut(),
-                            len as usize,
-                            ptr::null_mut(),
-                        )
-                        .cast::<u8>()
+                        sift_host_realloc(rr.buf.cast(), ptr::null_mut(), len as usize, ptr::null_mut()).cast::<u8>()
                     };
                     if rr.buf.is_null() {
                         return Err(oom_err());
@@ -250,10 +232,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     let lim = (g + 4).min(ng);
                     for j in (g + 2)..=lim {
                         let next = data_off + u64::from(*m.off.add(j as usize));
-                        if next < end
-                            || (next - from) > (SKIP_SPAN_BYTES as u64)
-                            || next > rr.sec.len
-                        {
+                        if next < end || (next - from) > (SKIP_SPAN_BYTES as u64) || next > rr.sec.len {
                             break;
                         }
                         end = next;

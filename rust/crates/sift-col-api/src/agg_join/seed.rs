@@ -46,20 +46,12 @@ pub(crate) const SD_EXT_STAR_BUDGET: u32 = 212;
 
 #[inline]
 const fn payload_before(mode: u32, d: i32, dim: i32) -> bool {
-    d == SERIES_DIM
-        || (d < dim
-            && matches!(
-                mode,
-                JM_INNER_EQUI | JM_LEFT_EQUI | JM_RANGE_SMALL | JM_RANGE_LEFT
-            ))
+    d == SERIES_DIM || (d < dim && matches!(mode, JM_INNER_EQUI | JM_LEFT_EQUI | JM_RANGE_SMALL | JM_RANGE_LEFT))
 }
 
 #[inline]
 fn dim_payload_ok(dim_modes: &[u32], c_dim: i32, cur_dim: i32) -> bool {
-    let mode = usize::try_from(c_dim)
-        .ok()
-        .and_then(|idx| dim_modes.get(idx).copied())
-        .unwrap_or(0);
+    let mode = usize::try_from(c_dim).ok().and_then(|idx| dim_modes.get(idx).copied()).unwrap_or(0);
     payload_before(mode, c_dim, cur_dim)
 }
 
@@ -87,12 +79,7 @@ fn values_rte_of<H: JoinHost>(
     Ok(Some((rti, vlist, nrows)))
 }
 
-fn values_period_disjoint<H: JoinHost>(
-    h: &H,
-    root: u64,
-    sh: u64,
-    d: usize,
-) -> Result<bool, H::Error> {
+fn values_period_disjoint<H: JoinHost>(h: &H, root: u64, sh: u64, d: usize) -> Result<bool, H::Error> {
     let jd = h.shape_dim(sh, d)?;
     if jd.mode != JM_RANGE_SMALL && jd.mode != JM_RANGE_LEFT {
         return Ok(false);
@@ -111,21 +98,12 @@ fn values_period_disjoint<H: JoinHost>(
     if tc == 0 {
         return Ok(false);
     }
-    if dk.kexpr != 0
-        && (h.contain_volatile(dk.kexpr)?
-            || h.pg_op(AggJoinOp::PgexprPlanOk, 0, dk.kexpr, 0)?[0] == 0)
-    {
+    if dk.kexpr != 0 && (h.contain_volatile(dk.kexpr)? || h.pg_op(AggJoinOp::PgexprPlanOk, 0, dk.kexpr, 0)?[0] == 0) {
         return Ok(false);
     }
     let mut ranges: Vec<u64> = Vec::new();
     for row in h.list_ptrs(vlist)? {
-        let ev = h.ext_u64(
-            SD_EXT_VALUES_RANGE_EVAL,
-            root,
-            row,
-            1,
-            &[rti as u64, dk.kexpr, key_att as u64],
-        )?;
+        let ev = h.ext_u64(SD_EXT_VALUES_RANGE_EVAL, root, row, 1, &[rti as u64, dk.kexpr, key_att as u64])?;
         match ev[0] {
             1 => continue, // NULL or empty range
             2 => {
@@ -155,17 +133,7 @@ fn values_period_disjoint<H: JoinHost>(
             return Err(e);
         }
         for pair in ranges.windows(2) {
-            if h.ext(
-                SD_EXT_RANGE_CMP_OVERLAP,
-                tc,
-                pair[0],
-                1,
-                &[pair[1]],
-                &[],
-                &mut [],
-            )?[0]
-                != 0
-            {
+            if h.ext(SD_EXT_RANGE_CMP_OVERLAP, tc, pair[0], 1, &[pair[1]], &[], &mut [])?[0] != 0 {
                 return Ok(false);
             }
         }
@@ -203,15 +171,7 @@ fn values_equi_unique<H: JoinHost>(h: &H, root: u64, sh: u64, d: usize) -> Resul
             2 => {
                 let dval = cell[1];
                 for &prev in &vals {
-                    if h.ext_u64(
-                        SD_EXT_VALUES_EQUI_EVAL,
-                        eq_fn,
-                        dk.kcoll as u64,
-                        -1,
-                        &[prev, dval],
-                    )?[0]
-                        != 0
-                    {
+                    if h.ext_u64(SD_EXT_VALUES_EQUI_EVAL, eq_fn, dk.kcoll as u64, -1, &[prev, dval])?[0] != 0 {
                         return Ok(false);
                     }
                 }
@@ -236,15 +196,7 @@ fn ext_dim_key<H: JoinHost>(
     extra_flag: i32,
     in_u64: &[u64],
 ) -> Result<[u64; 4], H::Error> {
-    h.ext(
-        op,
-        plan,
-        sh,
-        ((d as i32) << 8) | (k as i32) | extra_flag,
-        in_u64,
-        &[],
-        &mut [],
-    )
+    h.ext(op, plan, sh, ((d as i32) << 8) | (k as i32) | extra_flag, in_u64, &[], &mut [])
 }
 
 pub fn seed_dims<H: JoinHost>(
@@ -256,19 +208,11 @@ pub fn seed_dims<H: JoinHost>(
     allow_tests: bool,
 ) -> Result<bool, H::Error> {
     let hdr = h.shape_hdr(sh)?;
-    let init = h.ext_u64(
-        SD_EXT_INIT_EXT,
-        plan,
-        sh,
-        if allow_tests { 1 } else { 0 },
-        &[extra],
-    )?;
+    let init = h.ext_u64(SD_EXT_INIT_EXT, plan, sh, if allow_tests { 1 } else { 0 }, &[extra])?;
     if init[0] == 0 {
         return Ok(false);
     }
-    let dim_modes: Vec<_> = (0..hdr.nd)
-        .map(|d| Ok(h.shape_dim(sh, d)?.mode))
-        .collect::<Result<_, _>>()?;
+    let dim_modes: Vec<_> = (0..hdr.nd).map(|d| Ok(h.shape_dim(sh, d)?.mode)).collect::<Result<_, _>>()?;
     let mut ext_no_fanout = true;
     let mut ext_on_keeps_fact = false;
     let budget = h.ext0(SD_EXT_STAR_BUDGET, 0, 0, hdr.nd as i32)?[0];
@@ -277,27 +221,19 @@ pub fn seed_dims<H: JoinHost>(
         let jd = h.shape_dim(sh, d)?;
         let jd_rels = h.bms_read(jd.rels_bms)?;
         let is_singleton = jd_rels.is_singleton();
-        let unique_keys = if jd.key_relid != 0 {
-            h.ext0(SD_EXT_UNIQUE_ON_KEYS, root, sh, d as i32)?[0] != 0
-        } else {
-            false
-        };
+        let unique_keys =
+            if jd.key_relid != 0 { h.ext0(SD_EXT_UNIQUE_ON_KEYS, root, sh, d as i32)?[0] != 0 } else { false };
         let dim_at_most_one = star_filters(jd.mode)
             || values_period_disjoint(h, root, sh, d)?
             || ((jd.mode == JM_INNER_EQUI || jd.mode == JM_LEFT_EQUI)
                 && (if jd.lateral {
                     !jd.ranked
                 } else {
-                    (jd.key_relid != 0 && is_singleton && unique_keys)
-                        || values_equi_unique(h, root, sh, d)?
+                    (jd.key_relid != 0 && is_singleton && unique_keys) || values_equi_unique(h, root, sh, d)?
                 }));
         let first_row = jd.lateral && !jd.probed;
-        let at_most_one = jd.mode == JM_LEFT_EQUI
-            && (if jd.lateral {
-                !jd.ranked
-            } else {
-                jd.key_relid != 0 && unique_keys
-            });
+        let at_most_one =
+            jd.mode == JM_LEFT_EQUI && (if jd.lateral { !jd.ranked } else { jd.key_relid != 0 && unique_keys });
         ext_no_fanout &= dim_at_most_one;
         ext_on_keeps_fact |= jd.on_list != 0 && star_keeps_fact(jd.mode);
 
@@ -336,16 +272,7 @@ pub fn seed_dims<H: JoinHost>(
                 if k == 0 {
                     ftype0 = fty;
                 }
-                let _ = ext_dim_key(
-                    h,
-                    SD_EXT_SEED_KEY_EXPR,
-                    plan,
-                    sh,
-                    d,
-                    k,
-                    1 << 16,
-                    &[sk[2], dk.probe, fty as u64],
-                )?;
+                let _ = ext_dim_key(h, SD_EXT_SEED_KEY_EXPR, plan, sh, d, k, 1 << 16, &[sk[2], dk.probe, fty as u64])?;
             } else {
                 let pc = ext_dim_key(h, SD_EXT_PROBE_COL, plan, sh, d, k, 0, &[dk.probe])?;
                 if pc[0] == 0 {
@@ -381,16 +308,8 @@ pub fn seed_dims<H: JoinHost>(
         if jd.nkeys == 1 && !jd.lateral {
             let dk0 = h.shape_dim_key(sh, d, 0)?;
             if dk0.kexpr == 0 && !dk0.null_safe {
-                let (_, sp, spr) = dim_dense_bytes(
-                    h,
-                    root,
-                    jd.rel_ptr,
-                    jd.mode,
-                    jd.nkeys as i32,
-                    dk0.key_var,
-                    ftype0,
-                    budget,
-                )?;
+                let (_, sp, spr) =
+                    dim_dense_bytes(h, root, jd.rel_ptr, jd.mode, jd.nkeys as i32, dk0.key_var, ftype0, budget)?;
                 span = sp;
                 sparse = spr;
             }
@@ -421,8 +340,7 @@ pub fn seed_dims<H: JoinHost>(
 
 #[inline]
 const fn rcol_raises(jleaf: i32, jtype: bool, typid: u32, jint: bool, jmember: i32) -> bool {
-    (jleaf > 0 && !jtype && (typid == FLOAT8OID || typid == FLOAT4OID || typid == BOOLOID || jint))
-        || jmember > 0
+    (jleaf > 0 && !jtype && (typid == FLOAT8OID || typid == FLOAT4OID || typid == BOOLOID || jint)) || jmember > 0
 }
 
 fn rcol_in_expr<H: JoinHost>(h: &H, n: u64, attno: i32) -> Result<bool, H::Error> {
@@ -474,19 +392,9 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
     }
     let quals_first = h.rinfos_raise(root, fact_bri)?;
     let empty_reads = if elem_semi && nmain == 0 {
-        if quals_first || elem_fn != ELEM_UNNEST || has_elem_array {
-            EMPTY_ALL
-        } else {
-            EMPTY_NONE
-        }
+        if quals_first || elem_fn != ELEM_UNNEST || has_elem_array { EMPTY_ALL } else { EMPTY_NONE }
     } else if quals_first && nmain > 0 {
-        h.ext_u64(
-            SD_EXT_SPEC_EXT_INFO,
-            root,
-            out_rel,
-            2,
-            &[fact_relid as u64, elem_rels],
-        )?[0] as u32
+        h.ext_u64(SD_EXT_SPEC_EXT_INFO, root, out_rel, 2, &[fact_relid as u64, elem_rels])?[0] as u32
     } else {
         EMPTY_NONE
     };
@@ -526,13 +434,7 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
     }
 
     let probe_empty = if key_raises && ndims > 0 {
-        h.ext_u64(
-            SD_EXT_SPEC_EXT_INFO,
-            root,
-            out_rel,
-            3,
-            &[fact_relid as u64, elem_rels],
-        )?[0] as u32
+        h.ext_u64(SD_EXT_SPEC_EXT_INFO, root, out_rel, 3, &[fact_relid as u64, elem_rels])?[0] as u32
     } else {
         EMPTY_NONE
     };
@@ -555,12 +457,7 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
         plan,
         fact_rel,
         4,
-        &[
-            commit_flags,
-            nmain as u64,
-            empty_reads as u64,
-            probe_empty as u64,
-        ],
+        &[commit_flags, nmain as u64, empty_reads as u64, probe_empty as u64],
     )?;
     Ok(x)
 }

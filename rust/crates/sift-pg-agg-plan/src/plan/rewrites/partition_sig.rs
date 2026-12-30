@@ -63,20 +63,13 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
             s.extend_from_slice(&h0.to_le_bytes());
             s.extend_from_slice(&h1.to_le_bytes());
         } else {
-            let nm: u16 = if !p.tab_att.is_null() {
-                p.sch.natts as u16
-            } else {
-                0
-            };
+            let nm: u16 = if !p.tab_att.is_null() { p.sch.natts as u16 } else { 0 };
             s.extend_from_slice(&nm.to_le_bytes());
             if nm != 0 {
                 s.extend_from_slice(opt_slice(p.tab_att.cast(), usize::from(nm) * 2));
             }
             if !p.sch.att_opfamily.is_null() && p.sch.natts > 0 {
-                s.extend_from_slice(opt_slice(
-                    p.sch.att_opfamily.add(1).cast(),
-                    p.sch.natts.max(0) as usize * 4,
-                ));
+                s.extend_from_slice(opt_slice(p.sch.att_opfamily.add(1).cast(), p.sch.natts.max(0) as usize * 4));
             }
         }
         for i in 0..natts {
@@ -113,25 +106,11 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
             s.extend_from_slice(opt_slice(p.sch.leaf_hints, ncols));
         }
         if fl[5] != 0 {
-            let n = if !p.colrel.is_null() {
-                nodes::column_relation(p.colrel.cast())[1] as i32
-            } else {
-                p.sch.natts
-            };
+            let n = if !p.colrel.is_null() { nodes::column_relation(p.colrel.cast())[1] as i32 } else { p.sch.natts };
             s.extend_from_slice(&n.to_le_bytes());
-            if n > 0
-                && !p.leaves.first.is_null()
-                && !p.leaves.nleaves.is_null()
-                && !p.leaves.json.is_null()
-            {
-                s.extend_from_slice(opt_slice(
-                    p.leaves.first.add(1).cast(),
-                    n.max(0) as usize * 4,
-                ));
-                s.extend_from_slice(opt_slice(
-                    p.leaves.nleaves.add(1).cast(),
-                    n.max(0) as usize * 4,
-                ));
+            if n > 0 && !p.leaves.first.is_null() && !p.leaves.nleaves.is_null() && !p.leaves.json.is_null() {
+                s.extend_from_slice(opt_slice(p.leaves.first.add(1).cast(), n.max(0) as usize * 4));
+                s.extend_from_slice(opt_slice(p.leaves.nleaves.add(1).cast(), n.max(0) as usize * 4));
                 s.extend_from_slice(opt_slice(p.leaves.json.add(1).cast(), n.max(0) as usize));
             }
         }

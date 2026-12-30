@@ -5,8 +5,7 @@
 //! between `nthreads = 1` and `nthreads = 4` for `pack_opt_subs` / `pack_route_subs`.
 
 use sift_f2_scope_store::chunk_wire::{
-    OptPackStep, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_RAW_BIT, opt_pack_window_slots,
-    partition_opt_pack_windows,
+    OptPackStep, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_RAW_BIT, opt_pack_window_slots, partition_opt_pack_windows,
 };
 use sift_f2_wire::page::crc32c;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -58,13 +57,7 @@ fn run_windowed_pack(
     let mut ents = Vec::with_capacity(blocks.len());
     let mut raw_off = 0u64;
     for b in blocks {
-        ents.push(SynthOptEnt {
-            raw_off,
-            blob_off: 0,
-            raw_len: b.len() as u32,
-            comp_len: 0,
-            crc: 0,
-        });
+        ents.push(SynthOptEnt { raw_off, blob_off: 0, raw_len: b.len() as u32, comp_len: 0, crc: 0 });
         raw_off += b.len() as u64;
     }
 
@@ -90,8 +83,7 @@ fn run_windowed_pack(
                     }
                 } else {
                     let next = AtomicUsize::new(0);
-                    let mut buckets: Vec<Vec<(usize, u32, Vec<u8>)>> =
-                        (0..workers).map(|_| Vec::new()).collect();
+                    let mut buckets: Vec<Vec<(usize, u32, Vec<u8>)>> = (0..workers).map(|_| Vec::new()).collect();
                     std::thread::scope(|s| {
                         for bucket in &mut buckets {
                             let next_ref = &next;
@@ -140,14 +132,8 @@ fn opt_pack_window_slots_and_partition_invariants() {
     let cap = SIFT_SCOPE_CHUNK_BYTES + 1024;
     let slots = opt_pack_window_slots(10_000, budget, SIFT_SCOPE_CHUNK_BYTES, cap, 16);
     assert!(slots >= 1 && slots <= 10_000);
-    assert_eq!(
-        opt_pack_window_slots(0, budget, SIFT_SCOPE_CHUNK_BYTES, cap, 16),
-        0
-    );
-    assert_eq!(
-        opt_pack_window_slots(5, 1024, SIFT_SCOPE_CHUNK_BYTES, cap, 16),
-        1
-    );
+    assert_eq!(opt_pack_window_slots(0, budget, SIFT_SCOPE_CHUNK_BYTES, cap, 16), 0);
+    assert_eq!(opt_pack_window_slots(5, 1024, SIFT_SCOPE_CHUNK_BYTES, cap, 16), 1);
 
     let reused = [false, false, false, true, false, false, true, true, false];
     let steps = partition_opt_pack_windows(&reused, 2);
@@ -168,18 +154,8 @@ fn opt_pack_window_slots_and_partition_invariants() {
 #[test]
 fn opt_pack_parallel_nthreads_1_vs_4_byte_identical_and_faster() {
     let nblocks = 128usize;
-    let blocks: Vec<Vec<u8>> = (0..nblocks)
-        .map(|i| {
-            synth_block(
-                i,
-                if i + 1 == nblocks {
-                    12_345
-                } else {
-                    SIFT_SCOPE_CHUNK_BYTES
-                },
-            )
-        })
-        .collect();
+    let blocks: Vec<Vec<u8>> =
+        (0..nblocks).map(|i| synth_block(i, if i + 1 == nblocks { 12_345 } else { SIFT_SCOPE_CHUNK_BYTES })).collect();
     let reused: Vec<bool> = (0..nblocks).map(|i| i % 17 == 5).collect();
     let max_slots = 32usize;
 
@@ -193,7 +169,5 @@ fn opt_pack_parallel_nthreads_1_vs_4_byte_identical_and_faster() {
 
     assert_eq!(ents_1, ents_4);
     assert_eq!(blob_1, blob_4);
-    eprintln!(
-        "[bench] opt_pack_window_parity: blocks={nblocks} nthreads=1 ({d1_ns}ns) vs nthreads=4 ({d4_ns}ns)"
-    );
+    eprintln!("[bench] opt_pack_window_parity: blocks={nblocks} nthreads=1 ({d1_ns}ns) vs nthreads=4 ({d4_ns}ns)");
 }

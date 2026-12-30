@@ -1,40 +1,40 @@
+/// Exact C ABI mirror of `SiftChunkRef` (16 bytes).
+pub(crate) use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 pub(crate) use crate::f2::preagg::api::abi::CColSchema;
-pub(crate) use crate::scope::store::pg::{
-    sift_pg_bad_opt_err, sift_pg_build_set_list_cube, sift_pg_col_value_lanes, sift_pg_decode_cols,
-    sift_pg_f2_delta_attnum, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_read_open,
-    sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_granule_tags_exact,
-    sift_pg_list_append_int, sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str,
-    sift_pg_list_len, sift_pg_list_meas_slots, sift_pg_mm_match_list, sift_pg_mm_sort_begin,
-    sift_pg_mm_sort_finish_all, sift_pg_mm_sort_put_rec, sift_pg_part_dict_load,
-    sift_pg_preagg_part_open, sift_pg_pred_filter, sift_pg_pred_init, sift_pg_pred_slab,
-    sift_pg_pred_want, sift_pg_pull_var_attnos, sift_pg_rel_indkey_find, sift_pg_rel_is_index,
-    sift_pg_rowbuf_is_group, sift_pg_scope_spec_at, sift_pg_slot_leaf_exact,
-    sift_pg_slot_phys_direct, sift_pg_split_ident, sift_pg_store_is_table,
-    sift_pg_unsupported_member_err, sift_pg_utf8_valid, sift_pg_view_open_project,
-};
-use crate::scope::store::structs::CScopeCfg;
-pub(crate) use crate::shared::CColDef;
-use core::mem::{offset_of, size_of};
-use sift_abi::ffi::CSiftGranuleDesc;
-pub(crate) use sift_f2_scope_store::store_cfg_structs_records::{CColRelScope, CPreaggCubesPrefix, CScopeMeasureOption};
 /// Exact C ABI mirror of `SiftScopeOptions` (56 bytes).
 pub(crate) use crate::f2::scope::store::abi::CScopeOptions;
 pub(crate) use crate::f2::scope::store::structs::CScopeKeyDecl;
-pub(crate) use sift_pg_f2_storage::host::CF2Store;
+pub(crate) use crate::scope::store::pg::{
+    sift_pg_bad_opt_err, sift_pg_build_set_list_cube, sift_pg_col_value_lanes, sift_pg_decode_cols,
+    sift_pg_f2_delta_attnum, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_read_open,
+    sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_granule_tags_exact, sift_pg_list_append_int,
+    sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len, sift_pg_list_meas_slots,
+    sift_pg_mm_match_list, sift_pg_mm_sort_begin, sift_pg_mm_sort_finish_all, sift_pg_mm_sort_put_rec,
+    sift_pg_part_dict_load, sift_pg_preagg_part_open, sift_pg_pred_filter, sift_pg_pred_init, sift_pg_pred_slab,
+    sift_pg_pred_want, sift_pg_pull_var_attnos, sift_pg_rel_indkey_find, sift_pg_rel_is_index, sift_pg_rowbuf_is_group,
+    sift_pg_scope_spec_at, sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct, sift_pg_split_ident,
+    sift_pg_store_is_table, sift_pg_unsupported_member_err, sift_pg_utf8_valid, sift_pg_view_open_project,
+};
+use crate::scope::store::structs::CScopeCfg;
 /// Exact C ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
 pub(crate) use crate::shared::CBuildSharedCodecs;
+pub(crate) use crate::shared::CColDef;
+/// Exact C ABI mirror of `SiftGranuleHeader` (16 bytes, flexible `chunks[]` follows).
+/// Exact C ABI mirror of `SiftGranuleView` (64 bytes).
+pub(crate) use crate::shared::CGranuleView;
 /// Exact C ABI mirror of `SiftP1ScopeCol` (312 bytes).
 pub(crate) use crate::shared::CP1ScopeCol;
 /// Exact C ABI mirror of `SiftPartDict` (40 bytes).
 pub(crate) use crate::shared::CPartDict;
 /// Exact C ABI mirror of `SiftRowBuf` (272 bytes).
 pub(crate) use crate::shared::CRowBuf;
+use core::mem::{offset_of, size_of};
+use sift_abi::ffi::CSiftGranuleDesc;
+pub(crate) use sift_f2_scope_store::store_cfg_structs_records::{
+    CColRelScope, CPreaggCubesPrefix, CScopeMeasureOption,
+};
+pub(crate) use sift_pg_f2_storage::host::CF2Store;
 pub(crate) use sift_pg_f2_storage::host::CScopeMapMeasures;
-/// Exact C ABI mirror of `SiftChunkRef` (16 bytes).
-pub(crate) use crate::abi::sift_types::SiftChunkRef as CChunkRef;
-/// Exact C ABI mirror of `SiftGranuleHeader` (16 bytes, flexible `chunks[]` follows).
-/// Exact C ABI mirror of `SiftGranuleView` (64 bytes).
-pub(crate) use crate::shared::CGranuleView;
 /// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
 #[repr(C)]
 pub(crate) struct CF2sGranView {
@@ -98,11 +98,7 @@ pub(crate) unsafe fn sift_f2_def_map_key(d: *const CColDef) -> bool {
 #[inline]
 pub(crate) fn base_measures_of(cfg: &CScopeCfgFull) -> i32 {
     unsafe {
-        let mn = if cfg.map_meas.is_null() {
-            0
-        } else {
-            i32::from((*cfg.map_meas).n)
-        };
+        let mn = if cfg.map_meas.is_null() { 0 } else { i32::from((*cfg.map_meas).n) };
         let ln = sift_pg_list_meas_slots(cfg.list_meas) as i32;
         i32::from(cfg.shape.nmeas) - mn - ln
     }

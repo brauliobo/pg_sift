@@ -12,14 +12,7 @@ pub(crate) const DIST_SRC_LIST: u8 = 3;
 
 /// Evaluates fraction of a granule's time span covered by `[slo[s], shi[s]]`
 /// (`map_preagg_emit.c:map_time_frac`).
-pub fn map_time_fraction(
-    slo: &[i64],
-    shi: &[i64],
-    has_zone: bool,
-    zmin: i64,
-    zmax: i64,
-    znnull: u32,
-) -> (f64, bool) {
+pub fn map_time_fraction(slo: &[i64], shi: &[i64], has_zone: bool, zmin: i64, zmax: i64, znnull: u32) -> (f64, bool) {
     let n = slo.len().min(shi.len());
     if n == 0 {
         return (1.0, false);
@@ -51,11 +44,7 @@ pub fn map_time_fraction(
                 covers = true;
             }
         }
-        let frac = if gdays > 0.0 {
-            (ov / gdays).min(1.0)
-        } else {
-            1.0
-        };
+        let frac = if gdays > 0.0 { (ov / gdays).min(1.0) } else { 1.0 };
         return (frac, covers);
     }
     if all_hi >= all_lo {
@@ -89,11 +78,7 @@ pub fn map_match_fraction(
             (f64::from(cnt) / zspan).min(1.0)
         } else {
             let span = ((mem_max - mem_min) as f64) + 1.0;
-            let mut kf = if span > 0.0 {
-                ((mem_nkeys as f64) / span).min(1.0)
-            } else {
-                1.0
-            };
+            let mut kf = if span > 0.0 { ((mem_nkeys as f64) / span).min(1.0) } else { 1.0 };
             if has_mem_zone && mz_max >= mz_min {
                 let zspan = ((mz_max - mz_min) as f64) + 1.0;
                 kf = kf.max(1.0 / zspan);
@@ -155,8 +140,7 @@ pub fn map_budget_rec_rejects(
     if !rej_all_blocks && (rej_time_frac <= 0.0 || cur_time_frac < rej_time_frac * 0.75) {
         return false;
     }
-    rec_nbytes >= rej_part_nbytes / 2
-        && (rec_nbytes as f64) * (rej_work / (rej_part_nbytes as f64)) >= budget * 2.0
+    rec_nbytes >= rej_part_nbytes / 2 && (rec_nbytes as f64) * (rej_work / (rej_part_nbytes as f64)) >= budget * 2.0
 }
 
 /// Checks whether granule wire length `wlen` is rejected by a prior directory-level budget rejection
@@ -180,8 +164,7 @@ pub fn map_budget_dir_rejects(
     {
         return false;
     }
-    wlen >= rej_wlen / 2
-        && (wlen as f64) * (rej_work / (rej_wlen as f64)) >= rspec_max_stored_work * 2.0
+    wlen >= rej_wlen / 2 && (wlen as f64) * (rej_work / (rej_wlen as f64)) >= rspec_max_stored_work * 2.0
 }
 
 /// Inputs for estimating pruned cell count of one candidate cube during pre-open budget screening
@@ -222,74 +205,39 @@ pub fn preopen_estimate_cells(inp: PreopenCubeEstInput) -> PreopenCubeEstOut {
     let mbc = f64::from(inp.min_block_cells);
     if inp.eff_prunable == 0 {
         if inp.ld >= 0 && inp.match_frac > 0.0 && inp.match_frac < 1.0 {
-            PreopenCubeEstOut {
-                est_cells: pruned_cells(nc, inp.match_frac, 0.0),
-                all_blocks: false,
-                cube_tf: 0.0,
-            }
+            PreopenCubeEstOut { est_cells: pruned_cells(nc, inp.match_frac, 0.0), all_blocks: false, cube_tf: 0.0 }
         } else {
-            PreopenCubeEstOut {
-                est_cells: nc,
-                all_blocks: true,
-                cube_tf: 0.0,
-            }
+            PreopenCubeEstOut { est_cells: nc, all_blocks: true, cube_tf: 0.0 }
         }
     } else if inp.eff_prunable == 1
-        && ((inp.rd == 0 && inp.time_frac > 0.0 && inp.time_frac < 1.0)
-            || (inp.ld == 0 && inp.hull_frac > 0.0))
+        && ((inp.rd == 0 && inp.time_frac > 0.0 && inp.time_frac < 1.0) || (inp.ld == 0 && inp.hull_frac > 0.0))
     {
-        let (est_cells, all_blocks) =
-            if inp.ld == 0 && inp.in_zone_keys > 0 && inp.in_zone_keys <= inp.vec_len {
-                let block_frac = if inp.min_block_cells > 0 {
-                    (f64::from(inp.in_zone_keys) * mbc / nc).min(1.0)
-                } else {
-                    inp.hull_frac
-                };
-                (pruned_cells(nc, inp.hull_frac.min(block_frac), mbc), false)
+        let (est_cells, all_blocks) = if inp.ld == 0 && inp.in_zone_keys > 0 && inp.in_zone_keys <= inp.vec_len {
+            let block_frac =
+                if inp.min_block_cells > 0 { (f64::from(inp.in_zone_keys) * mbc / nc).min(1.0) } else { inp.hull_frac };
+            (pruned_cells(nc, inp.hull_frac.min(block_frac), mbc), false)
+        } else {
+            let semi_frac =
+                if inp.key_frac > 0.0 && inp.key_frac < inp.hull_frac { inp.hull_frac } else { inp.match_frac };
+            let frac = if inp.rd == 0 {
+                inp.time_frac
+            } else if semi_frac > 0.0 && semi_frac < 1.0 {
+                inp.hull_frac.min(semi_frac)
             } else {
-                let semi_frac = if inp.key_frac > 0.0 && inp.key_frac < inp.hull_frac {
-                    inp.hull_frac
-                } else {
-                    inp.match_frac
-                };
-                let frac = if inp.rd == 0 {
-                    inp.time_frac
-                } else if semi_frac > 0.0 && semi_frac < 1.0 {
-                    inp.hull_frac.min(semi_frac)
-                } else {
-                    inp.hull_frac
-                };
-                (
-                    pruned_cells(nc, frac, mbc),
-                    inp.ld == 0 && inp.hull_frac >= 0.9,
-                )
+                inp.hull_frac
             };
-        PreopenCubeEstOut {
-            est_cells,
-            all_blocks,
-            cube_tf: if inp.rd == 0 { inp.time_frac } else { 0.0 },
-        }
-    } else if (inp.eff_prunable & 1) == 0
-        && inp.rd > 0
-        && inp.time_frac > 0.0
-        && inp.time_frac < 1.0
-    {
+            (pruned_cells(nc, frac, mbc), inp.ld == 0 && inp.hull_frac >= 0.9)
+        };
+        PreopenCubeEstOut { est_cells, all_blocks, cube_tf: if inp.rd == 0 { inp.time_frac } else { 0.0 } }
+    } else if (inp.eff_prunable & 1) == 0 && inp.rd > 0 && inp.time_frac > 0.0 && inp.time_frac < 1.0 {
         let frac = if inp.ld >= 0 && inp.match_frac > 0.0 && inp.match_frac < 1.0 {
             inp.time_frac.min(inp.match_frac)
         } else {
             inp.time_frac
         };
-        PreopenCubeEstOut {
-            est_cells: pruned_cells(nc, frac, mbc),
-            all_blocks: false,
-            cube_tf: inp.time_frac,
-        }
+        PreopenCubeEstOut { est_cells: pruned_cells(nc, frac, mbc), all_blocks: false, cube_tf: inp.time_frac }
     } else {
-        PreopenCubeEstOut {
-            est_cells: mbc,
-            all_blocks: false,
-            cube_tf: 0.0,
-        }
+        PreopenCubeEstOut { est_cells: mbc, all_blocks: false, cube_tf: 0.0 }
     }
 }
 
@@ -313,11 +261,7 @@ pub fn map_read_spec_agg_masks(
     let mut dim_mask = dim_mask_in;
     let mut meas_mask = 0u16;
     let mut dist_mask = 0u64;
-    let nb = if cd_bin_meas != 0 {
-        SIFT_PAG_NBINS + 1
-    } else {
-        1
-    };
+    let nb = if cd_bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
     for (j, &m) in meas.iter().enumerate() {
         if (0..SIFT_PREAGG_MAX_MEAS).contains(&m) {
             meas_mask |= 1u16 << (m as u32);
@@ -335,11 +279,7 @@ pub fn map_read_spec_agg_masks(
             let bm = bin_mask.get(j).copied().unwrap_or(0);
             for b in 0..nb {
                 if !bin_direct || cd_bin_meas == 0 || ((bm >> b) & 1) != 0 {
-                    let slot = if cd_bin_meas != 0 {
-                        (dv as usize) * (SIFT_PAG_NBINS + 1) + b
-                    } else {
-                        dv as usize
-                    };
+                    let slot = if cd_bin_meas != 0 { (dv as usize) * (SIFT_PAG_NBINS + 1) + b } else { dv as usize };
                     if slot < 64 {
                         dist_mask |= 1u64 << slot;
                     }

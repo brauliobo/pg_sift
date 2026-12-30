@@ -1,6 +1,5 @@
 use super::super::{
-    SIFT_FIB64, page_get_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree,
-    sift_tid_block_bit, try_alloc,
+    SIFT_FIB64, page_get_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree, sift_tid_block_bit, try_alloc,
 };
 use super::*;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
@@ -17,10 +16,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /* ---- remap map ---- */
 #[inline]
 fn slot_cmp(a: &CSiftCdRemap, b: &CSiftCdRemap) -> Ordering {
-    a.part_gen
-        .cmp(&b.part_gen)
-        .then_with(|| a.granule_id.cmp(&b.granule_id))
-        .then_with(|| a.row.cmp(&b.row))
+    a.part_gen.cmp(&b.part_gen).then_with(|| a.granule_id.cmp(&b.granule_id)).then_with(|| a.row.cmp(&b.row))
 }
 #[inline]
 fn new_cmp(a: &CSiftCdRemap, b: &CSiftCdRemap) -> Ordering {
@@ -28,9 +24,7 @@ fn new_cmp(a: &CSiftCdRemap, b: &CSiftCdRemap) -> Ordering {
 }
 #[inline]
 fn slot_home(ht_mask: u32, part_gen: u64, granule_id: u32, row: u16) -> u32 {
-    let key = part_gen
-        .wrapping_mul(SIFT_FIB64)
-        .wrapping_add((u64::from(granule_id) << 16) | u64::from(row));
+    let key = part_gen.wrapping_mul(SIFT_FIB64).wrapping_add((u64::from(granule_id) << 16) | u64::from(row));
     (sift_fmix64(key) as u32) & ht_mask
 }
 #[inline]
@@ -63,11 +57,7 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
             let cx = sift_r3_current_mcxt();
             m.parts = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
             m.grans = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
-            (
-                opt_slice(m.slot, n),
-                opt_slice_mut(m.parts, n),
-                opt_slice_mut(m.grans, n),
-            )
+            (opt_slice(m.slot, n), opt_slice_mut(m.parts, n), opt_slice_mut(m.grans, n))
         };
         for (i, r) in slots.iter().enumerate() {
             if m.nparts == 0 || parts[(m.nparts - 1) as usize].part_gen != r.part_gen {
@@ -78,10 +68,7 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
                 || grans[(m.ngrans - 1) as usize].part_gen != r.part_gen
                 || grans[(m.ngrans - 1) as usize].granule_id != r.granule_id
             {
-                grans[m.ngrans as usize] = CSiftCdSummary {
-                    granule_id: r.granule_id,
-                    ..CSiftCdSummary::default()
-                };
+                grans[m.ngrans as usize] = CSiftCdSummary { granule_id: r.granule_id, ..CSiftCdSummary::default() };
                 m.ngrans += 1;
             }
             summary_add(&mut parts[(m.nparts - 1) as usize], r, i as i32);
@@ -96,11 +83,7 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
             let cx = sift_r3_current_mcxt();
             m.slot_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
             m.new_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
-            (
-                opt_slice_mut(m.slot_ht, cap as usize),
-                opt_slice_mut(m.new_ht, cap as usize),
-                opt_slice(m.by_new, n),
-            )
+            (opt_slice_mut(m.slot_ht, cap as usize), opt_slice_mut(m.new_ht, cap as usize), opt_slice(m.by_new, n))
         };
         for (i, (sr, nr)) in slots.iter().zip(by_new).enumerate() {
             let mut h = slot_home(m.ht_mask, sr.part_gen, sr.granule_id, sr.row);
@@ -127,17 +110,12 @@ pub unsafe fn sift_rs_cd_remap_build(
         let _f = || {
             let mut v: Vec<CSiftCdRemap> = Vec::new();
             let mut seq = 0u32;
-            let mut recs =
-                Box::new(<CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed());
+            let mut recs = Box::new(<CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed());
             for i in 0..ch.npages as usize {
                 let page_ptr = ch.arena.add(i * BLCKSZ);
                 let buf = &*page_ptr.cast::<[u8; BLCKSZ]>();
-                let first = buf
-                    .as_ptr()
-                    .add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>());
-                let end = buf
-                    .as_ptr()
-                    .add(SIFT_PAGE_DATA_OFFSET + page_get_used(buf) as usize);
+                let first = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>());
+                let end = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + page_get_used(buf) as usize);
                 sift_col_delta_recs_init_hdrs(&mut *recs, first, end);
                 let recs_ref = &mut *recs;
                 let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
@@ -161,12 +139,9 @@ pub unsafe fn sift_rs_cd_remap_build(
                 *out = ptr::null_mut();
                 return Ok(());
             }
-            sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| {
-                slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq))
-            });
+            sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq)));
             let cx = sift_r3_current_mcxt();
-            let map_ptr: *mut CSiftCdRemapMap =
-                try_alloc(cx, size_of::<CSiftCdRemapMap>(), true, false)?.cast();
+            let map_ptr: *mut CSiftCdRemapMap = try_alloc(cx, size_of::<CSiftCdRemapMap>(), true, false)?.cast();
             let map = &mut *map_ptr;
             map.slot = try_alloc(cx, v.len() * size_of::<CSiftCdRemap>(), false, false)?.cast();
             let mut m = 0usize;
@@ -179,9 +154,7 @@ pub unsafe fn sift_rs_cd_remap_build(
             map.n = m as i32;
             map.by_new = try_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast();
             sift_pg_base::guard::copy_opt(map.slot, map.by_new, m);
-            sift_host::sort::sort_unstable_by(opt_slice_mut(map.by_new, m), &mut |a, b| {
-                new_cmp(a, b)
-            });
+            sift_host::sort::sort_unstable_by(opt_slice_mut(map.by_new, m), &mut |a, b| new_cmp(a, b));
             remap_index(map)?;
             *out = map_ptr;
             Ok(())
@@ -206,10 +179,7 @@ pub(crate) unsafe fn sift_cd_remap_free(m: *mut CSiftCdRemapMap) {
         sift_r3_pfree(m);
     }
 }
-pub(crate) unsafe fn sift_cd_remap_by_new(
-    m: *const CSiftCdRemapMap,
-    tid: u64,
-) -> *const CSiftCdRemap {
+pub(crate) unsafe fn sift_cd_remap_by_new(m: *const CSiftCdRemapMap, tid: u64) -> *const CSiftCdRemap {
     unsafe {
         let Some(map) = m.as_ref() else {
             return ptr::null();
@@ -217,11 +187,7 @@ pub(crate) unsafe fn sift_cd_remap_by_new(
         let by_new = opt_slice(map.by_new, map.n.max(0) as usize);
         if map.new_ht.is_null() {
             let a = by_new.partition_point(|r| r.new_tid <= tid);
-            return if a > 0 && by_new[a - 1].new_tid == tid {
-                ptr::from_ref(&by_new[a - 1])
-            } else {
-                ptr::null()
-            };
+            return if a > 0 && by_new[a - 1].new_tid == tid { ptr::from_ref(&by_new[a - 1]) } else { ptr::null() };
         }
         let new_ht = opt_slice(map.new_ht, (map.ht_mask as usize) + 1);
         let mut latest: *const CSiftCdRemap = ptr::null();
@@ -240,24 +206,13 @@ pub(crate) unsafe fn sift_cd_remap_by_new(
         latest
     }
 }
-pub(crate) unsafe fn sift_cd_remap_new_tid(
-    m: *const CSiftCdRemapMap,
-    part_gen: u64,
-    granule_id: u32,
-    row: u16,
-) -> u64 {
+pub(crate) unsafe fn sift_cd_remap_new_tid(m: *const CSiftCdRemapMap, part_gen: u64, granule_id: u32, row: u16) -> u64 {
     unsafe {
         let Some(map) = m.as_ref() else {
             return 0;
         };
         let slots = opt_slice(map.slot, map.n.max(0) as usize);
-        let key = CSiftCdRemap {
-            part_gen,
-            granule_id,
-            row,
-            new_tid: 0,
-            seq: 0,
-        };
+        let key = CSiftCdRemap { part_gen, granule_id, row, new_tid: 0, seq: 0 };
         if !map.slot_ht.is_null() {
             let slot_ht = opt_slice(map.slot_ht, (map.ht_mask as usize) + 1);
             let mut h = slot_home(map.ht_mask, part_gen, granule_id, row);
@@ -274,11 +229,7 @@ pub(crate) unsafe fn sift_cd_remap_new_tid(
             }
         }
         let a = slots.partition_point(|r| slot_cmp(r, &key) == Ordering::Less);
-        if a < slots.len() && slot_cmp(&slots[a], &key) == Ordering::Equal {
-            slots[a].new_tid
-        } else {
-            0
-        }
+        if a < slots.len() && slot_cmp(&slots[a], &key) == Ordering::Equal { slots[a].new_tid } else { 0 }
     }
 }
 pub(crate) unsafe fn sift_cd_remap_supersedes(
@@ -291,23 +242,12 @@ pub(crate) unsafe fn sift_cd_remap_supersedes(
     let now = unsafe { sift_cd_remap_new_tid(m, part_gen, granule_id, row) };
     now != 0 && now != raw_tid
 }
-fn summary_find_slice(
-    summaries: &[CSiftCdSummary],
-    part_gen: u64,
-    granule_id: u32,
-) -> Option<&CSiftCdSummary> {
-    let a = summaries.partition_point(|s| {
-        s.part_gen < part_gen || (s.part_gen == part_gen && s.granule_id < granule_id)
-    });
-    summaries
-        .get(a)
-        .filter(|s| s.part_gen == part_gen && s.granule_id == granule_id)
+fn summary_find_slice(summaries: &[CSiftCdSummary], part_gen: u64, granule_id: u32) -> Option<&CSiftCdSummary> {
+    let a =
+        summaries.partition_point(|s| s.part_gen < part_gen || (s.part_gen == part_gen && s.granule_id < granule_id));
+    summaries.get(a).filter(|s| s.part_gen == part_gen && s.granule_id == granule_id)
 }
-unsafe fn summed_in_dirty(
-    m: &CSiftCdRemapMap,
-    s: Option<&CSiftCdSummary>,
-    ds: *const c_void,
-) -> bool {
+unsafe fn summed_in_dirty(m: &CSiftCdRemapMap, s: Option<&CSiftCdSummary>, ds: *const c_void) -> bool {
     let Some(sr) = s else {
         return false;
     };
@@ -316,19 +256,13 @@ unsafe fn summed_in_dirty(
             return false;
         }
         let slots = opt_slice(m.slot, m.n.max(0) as usize);
-        slots[sr.first as usize..(sr.first + sr.n) as usize]
-            .iter()
-            .any(|r| {
-                let blk = (r.new_tid >> 16) as u32;
-                sift_vm_dirty_overlaps(ds.cast(), blk, blk)
-            })
+        slots[sr.first as usize..(sr.first + sr.n) as usize].iter().any(|r| {
+            let blk = (r.new_tid >> 16) as u32;
+            sift_vm_dirty_overlaps(ds.cast(), blk, blk)
+        })
     }
 }
-pub(crate) unsafe fn sift_cd_remap_part_in_dirty(
-    m: *const CSiftCdRemapMap,
-    part_gen: u64,
-    ds: *const c_void,
-) -> bool {
+pub(crate) unsafe fn sift_cd_remap_part_in_dirty(m: *const CSiftCdRemapMap, part_gen: u64, ds: *const c_void) -> bool {
     unsafe {
         let Some(map) = m.as_ref() else {
             return false;
@@ -396,9 +330,5 @@ pub(crate) fn sift_cd_remap_cursor_new_tid(cur: &mut CSiftCdRemapCursor, row: u1
     while c.pos < c.end && slots[c.pos as usize].row < row {
         c.pos += 1;
     }
-    if c.pos < c.end && slots[c.pos as usize].row == row {
-        slots[c.pos as usize].new_tid
-    } else {
-        0
-    }
+    if c.pos < c.end && slots[c.pos as usize].row == row { slots[c.pos as usize].new_tid } else { 0 }
 }

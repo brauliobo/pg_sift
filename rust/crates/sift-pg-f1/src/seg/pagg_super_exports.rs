@@ -5,9 +5,9 @@ use crate::core::{SIFT_COLZ_CONST, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::pagg::types::{SIFT_CAGG_SUMSQ_OVF, SIFT_SUPER_LEAF_OK, SiftCAggC, SiftCSuperLeafC};
 use crate::seg::core::seg_read_impl;
 use crate::seg::pagg_super::{
-    SiftCSbSpanC, SuperPart, cseg_super_count_impl, seg_keyed, super_at_impl, super_blob,
-    super_dset_mask_impl, super_has_rollup_impl, super_header, super_leaf_ok, super_pm_off,
-    super_range_impl, super_sets_part, unit_pagemasks_impl,
+    SiftCSbSpanC, SuperPart, cseg_super_count_impl, seg_keyed, super_at_impl, super_blob, super_dset_mask_impl,
+    super_has_rollup_impl, super_header, super_leaf_ok, super_pm_off, super_range_impl, super_sets_part,
+    unit_pagemasks_impl,
 };
 use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
@@ -17,11 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-pub unsafe fn sift_rs_cseg_super_fan(
-    seg: *mut SiftColSegmentC,
-    out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_cseg_super_fan(seg: *mut SiftColSegmentC, out: *mut u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let h = super_header(seg)?;
@@ -31,20 +27,14 @@ pub unsafe fn sift_rs_cseg_super_fan(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_cseg_super_keyed(
-    seg: *mut SiftColSegmentC,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cseg_super_keyed(seg: *mut SiftColSegmentC, out: *mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = super_header(seg)?;
         *out = h.as_ref().is_some_and(|hr| hr.magic == SUPER_KMAGIC);
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cseg_super_count(
-    seg: *mut SiftColSegmentC,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cseg_super_count(seg: *mut SiftColSegmentC, out: &mut u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = cseg_super_count_impl(seg)?;
         *out = n;
@@ -145,15 +135,9 @@ pub unsafe fn sift_rs_cseg_sb_spans(
                 } else if has_super {
                     let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
                     unit_pagemasks_impl(seg, u as u32, 1, pm.as_mut_ptr())?;
-                    r.push(SiftCSbSpanC {
-                        lo: (pm[0] as u32) / sb_pages,
-                        hi: ((pm[0] >> 32) as u32) / sb_pages,
-                    });
+                    r.push(SiftCSbSpanC { lo: (pm[0] as u32) / sb_pages, hi: ((pm[0] >> 32) as u32) / sb_pages });
                 } else {
-                    r.push(SiftCSbSpanC {
-                        lo: 0,
-                        hi: u32::MAX,
-                    });
+                    r.push(SiftCSbSpanC { lo: 0, hi: u32::MAX });
                 }
             }
             if keyed {
@@ -172,8 +156,7 @@ pub unsafe fn sift_rs_cseg_sb_spans(
                 }
             }
             let n = merged.len();
-            let dst: *mut SiftCSbSpanC =
-                host_alloc(s.mcxt, n.max(1) * size_of::<SiftCSbSpanC>(), 4, false).cast();
+            let dst: *mut SiftCSbSpanC = host_alloc(s.mcxt, n.max(1) * size_of::<SiftCSbSpanC>(), 4, false).cast();
             if n > 0 {
                 sift_pg_base::guard::copy_opt(merged.as_ptr(), dst, n);
             }
@@ -229,8 +212,7 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
                     || if (l.flags & SIFT_SUPER_LEAF_OK) != 0 {
                         l.nnull > l.nvals
                             || (l.nnull < l.nvals && l.min > l.max)
-                            || ((l.flags & SIFT_CAGG_SUMSQ_OVF) != 0
-                                && (l.sumsq_lo != 0 || l.sumsq_hi != 0))
+                            || ((l.flags & SIFT_CAGG_SUMSQ_OVF) != 0 && (l.sumsq_lo != 0 || l.sumsq_hi != 0))
                             || (def.store == SIFT_COLS_STR
                                 && (l.sum_lo != 0
                                     || l.sum_hi != 0
@@ -238,17 +220,10 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
                                     || l.sumsq_hi != 0
                                     || l.flags != SIFT_SUPER_LEAF_OK))
                     } else {
-                        l.flags != 0
-                            || l.zflags != 0
-                            || l.nvals != 0
-                            || l.nnull != 0
-                            || l.sum_lo != 0
-                            || l.sum_hi != 0
+                        l.flags != 0 || l.zflags != 0 || l.nvals != 0 || l.nnull != 0 || l.sum_lo != 0 || l.sum_hi != 0
                     };
                 if bad {
-                    return Err(seg_corrupt(format!(
-                        "The summary of leaf {col} in superunit {i} is malformed."
-                    )));
+                    return Err(seg_corrupt(format!("The summary of leaf {col} in superunit {i} is malformed.")));
                 }
             }
             sleaf_sl[c] = blk;
@@ -264,14 +239,8 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
             min: r.min,
             max: r.max,
             sum_f: 0.0,
-            sum: SiftW128C {
-                lo: r.sum_lo,
-                hi: r.sum_hi as i64,
-            },
-            sumsq: SiftW128C {
-                lo: r.sumsq_lo,
-                hi: r.sumsq_hi as i64,
-            },
+            sum: SiftW128C { lo: r.sum_lo, hi: r.sum_hi as i64 },
+            sumsq: SiftW128C { lo: r.sumsq_lo, hi: r.sumsq_hi as i64 },
             zflags: r.zflags,
             flags: r.flags & SIFT_CAGG_SUMSQ_OVF,
             has_sums: def.store == SIFT_COLS_INT,

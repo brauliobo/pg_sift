@@ -8,26 +8,18 @@ unsafe fn sift_lookup_raw_decode(
     h: *mut CSiftLookupRawHdr,
     dict: *mut CPartDict,
 ) -> *const c_char {
-    unsafe {
-        sift_pg_f2_scope::preagg::pdl::lookup::sift_lookup_raw_decode(
-            sec,
-            len,
-            ncols,
-            h.cast(),
-            dict.cast(),
-        )
-    }
+    unsafe { sift_pg_f2_scope::preagg::pdl::lookup::sift_lookup_raw_decode(sec, len, ncols, h.cast(), dict.cast()) }
 }
 use crate::source::check_sections::{
-    F2RsAuxHooksC, F2RsAuxPartC, F2RsAuxSchemaOutC, sift_f2rs_aux_check_absent,
-    sift_f2rs_aux_check_builtin, sift_f2rs_aux_schema,
+    F2RsAuxHooksC, F2RsAuxPartC, F2RsAuxSchemaOutC, sift_f2rs_aux_check_absent, sift_f2rs_aux_check_builtin,
+    sift_f2rs_aux_schema,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_agg::f2_root::check_sections::{
-    SEC_DICTS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_TID_INDEX, SEC_TID_OFFSETS,
-    SEC_VARIANT_EXC, SEC_VERS, SEC_ZONES,
+    SEC_DICTS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
+    SEC_ZONES,
 };
 use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
@@ -41,9 +33,8 @@ use sift_pg_f2_scope::preagg::meta::sift_preagg_cell_counts_validate;
 use sift_pg_f2_storage::consts::SEC_KEY_MARKS;
 use sift_pg_f2_storage::storage::abi::base::CPartDict;
 use sift_pg_f2_storage::storage::abi::consts::{
-    SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_GRANULE_TSTRIDE, SEC_LOOKUP_DEPS,
-    SEC_LOOKUP_RAW_CUBE, SEC_LOOKUP_ROUTE, SEC_MERGEABLE_STATS, SEC_PREAGG_CELL_COUNTS,
-    SEC_SCHEMA_DEFAULTS, SEC_TIME_DAYMASK,
+    SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_GRANULE_TSTRIDE, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE,
+    SEC_LOOKUP_ROUTE, SEC_MERGEABLE_STATS, SEC_PREAGG_CELL_COUNTS, SEC_SCHEMA_DEFAULTS, SEC_TIME_DAYMASK,
 };
 use sift_pg_f2_storage::storage::l0::vers_codec::sift_vers_v2_validate;
 use sift_pg_f2_storage::storage::meta::daymask::sift_daymask_verify;
@@ -61,8 +52,7 @@ const SIFT_PREAGG_V2_PACKED_VERSION: u16 = 4;
 const SIFT_PREAGG_SKETCH_VERSION: u16 = 6;
 pub use sift_pg_f2_storage::host::{CSiftAuxPart, CSiftAuxSchema};
 use sift_pg_f2_storage::storage::abi::consts::{
-    SIFT_DEFAULTS_OK, SIFT_KLL_K_MAX, SIFT_KLL_K_MIN, SIFT_PSK_HLL32, SIFT_PSK_KLL,
-    SIFT_PSK_KLL_TIMESTAMP,
+    SIFT_DEFAULTS_OK, SIFT_KLL_K_MAX, SIFT_KLL_K_MIN, SIFT_PSK_HLL32, SIFT_PSK_KLL, SIFT_PSK_KLL_TIMESTAMP,
 };
 /// C-ABI mirror of `SiftLookupRawHdr` in `src/col/f2/journal.h` (40 bytes).
 #[repr(C)]
@@ -97,10 +87,7 @@ unsafe fn hook_vers_v2(sec: *const u8, len: u64, rows: u64) -> *const c_char {
     unsafe { sift_vers_v2_validate(sec.cast(), len, rows) }
 }
 unsafe fn hook_dist_packed(ref_bytes: *const u8, set: *const u8, _len: u32) -> bool {
-    unsafe {
-        sift_preagg_distinct_unpack(ref_bytes.cast(), set, ptr::null_mut(), ptr::null_mut(), 0)
-            != u32::MAX
-    }
+    unsafe { sift_preagg_distinct_unpack(ref_bytes.cast(), set, ptr::null_mut(), ptr::null_mut(), 0) != u32::MAX }
 }
 unsafe fn hook_sketch_spec(spec_bytes: *const u8, ncols: u16) -> bool {
     let b = unsafe { crate::guard::opt_slice(spec_bytes, 8) };
@@ -114,18 +101,9 @@ unsafe fn hook_sketch_spec(spec_bytes: *const u8, ncols: u16) -> bool {
     if leaf >= ncols || pad != 0 || !(SIFT_PSK_HLL32..=SIFT_PSK_KLL_TIMESTAMP).contains(&kind) {
         return false;
     }
-    if kind < SIFT_PSK_KLL {
-        k == 0
-    } else {
-        (SIFT_KLL_K_MIN..=SIFT_KLL_K_MAX).contains(&k)
-    }
+    if kind < SIFT_PSK_KLL { k == 0 } else { (SIFT_KLL_K_MIN..=SIFT_KLL_K_MAX).contains(&k) }
 }
-unsafe fn hook_preagg_compat(
-    version: u16,
-    ngranules: u32,
-    cd_raw: *const u8,
-    sketches_off_out: *mut u64,
-) -> bool {
+unsafe fn hook_preagg_compat(version: u16, ngranules: u32, cd_raw: *const u8, sketches_off_out: *mut u64) -> bool {
     unsafe {
         if !cd_raw.is_null() && !sketches_off_out.is_null() {
             let cd = ptr::read_unaligned(cd_raw.cast::<SiftPreaggCubeDesc>());
@@ -137,12 +115,7 @@ unsafe fn hook_preagg_compat(
             || version >= SIFT_PREAGG_SKETCH_VERSION
     }
 }
-unsafe fn hook_unpack_group_hdr(
-    version: u16,
-    raw: *const u8,
-    null_mask_out: *mut u16,
-    keys_out: *mut i64,
-) {
+unsafe fn hook_unpack_group_hdr(version: u16, raw: *const u8, null_mask_out: *mut u16, keys_out: *mut i64) {
     unsafe {
         let is_legacy = (SIFT_PREAGG_V2_VERSION..=SIFT_PREAGG_V2_PACKED_VERSION).contains(&version);
         if !is_legacy {
@@ -162,13 +135,7 @@ unsafe fn hook_unpack_group_hdr(
     }
 }
 unsafe fn hook_sketch_blob(is_hll: bool, blob: *const u8, len: u32) -> bool {
-    unsafe {
-        if is_hll {
-            sift_hll_check(blob, len)
-        } else {
-            sift_kll_check(blob, len)
-        }
-    }
+    unsafe { if is_hll { sift_hll_check(blob, len) } else { sift_kll_check(blob, len) } }
 }
 unsafe fn hook_unpack_gran(
     is_soa: bool,
@@ -180,10 +147,7 @@ unsafe fn hook_unpack_gran(
     gc_out: *mut u32,
 ) -> bool {
     unsafe {
-        let (cd, bytes) = (
-            ptr::read_unaligned(cd_raw.cast::<SiftPreaggCubeDesc>()),
-            opt_slice(raw, raw_len as usize),
-        );
+        let (cd, bytes) = (ptr::read_unaligned(cd_raw.cast::<SiftPreaggCubeDesc>()), opt_slice(raw, raw_len as usize));
         let mut unpacked: Vec<u8> = Vec::new();
         let res = if is_soa {
             soa_gran_unpack_projected_into(&cd, bytes, None, |need| {
@@ -239,11 +203,7 @@ fn check_tstride(sec: &[u8], ngranules: u32) -> Option<&'static CStr> {
     for g in 0..=u64::from(h_ng) {
         let pos = 8 + (g as usize) * 4;
         let off = u32::from_ne_bytes([sec[pos], sec[pos + 1], sec[pos + 2], sec[pos + 3]]);
-        if off < prev
-            || off > total_strides
-            || (g == 0 && off != 0)
-            || (g == u64::from(h_ng) && off != total_strides)
-        {
+        if off < prev || off > total_strides || (g == 0 && off != 0) || (g == u64::from(h_ng) && off != total_strides) {
             return Some(c"the time strides of the granules do not ascend from 0 to their total");
         }
         prev = off;
@@ -272,14 +232,8 @@ pub unsafe extern "C" fn sift_aux_schema(
     len: u64,
     s: *mut CSiftAuxSchema,
 ) -> *const c_char {
-    let mut out = F2RsAuxSchemaOutC {
-        ncols: 0,
-        nsort: 0,
-        sort_cols: [0; 8],
-        sort_flags: [0; 8],
-        has_ids: false,
-        ids_off: 0,
-    };
+    let mut out =
+        F2RsAuxSchemaOutC { ncols: 0, nsort: 0, sort_cols: [0; 8], sort_flags: [0; 8], has_ids: false, ids_off: 0 };
     unsafe {
         let err = sift_f2rs_aux_schema((*p).ncols, sec, len, &mut out);
         if !err.is_null() {
@@ -289,11 +243,7 @@ pub unsafe extern "C" fn sift_aux_schema(
         (*s).nsort = out.nsort;
         (*s).sort_cols = out.sort_cols;
         (*s).sort_flags = out.sort_flags;
-        (*s).ids = if out.has_ids {
-            sec.add(out.ids_off as usize).cast()
-        } else {
-            ptr::null()
-        };
+        (*s).ids = if out.has_ids { sec.add(out.ids_off as usize).cast() } else { ptr::null() };
     }
     ptr::null()
 }
@@ -316,18 +266,14 @@ pub unsafe extern "C" fn sift_aux_check(
         let part = &*p;
         let bytes = sec.cast::<u8>();
         match tag {
-            SEC_DICTS | SEC_VERS | SEC_TID_INDEX | SEC_TID_OFFSETS | SEC_ZONES | SEC_PREAGG
-            | SEC_RANGE_ZONES | SEC_VARIANT_EXC | SEC_POINT => {
+            SEC_DICTS | SEC_VERS | SEC_TID_INDEX | SEC_TID_OFFSETS | SEC_ZONES | SEC_PREAGG | SEC_RANGE_ZONES
+            | SEC_VARIANT_EXC | SEC_POINT => {
                 let pc = aux_part_c(part);
                 sift_f2rs_aux_check_builtin(&pc, tag, bytes, len, &AUX_HOOKS)
             }
             SEC_PREAGG_CELL_COUNTS => {
                 let ok = sift_preagg_cell_counts_validate(sec.cast(), len, ptr::null_mut(), 0);
-                if ok {
-                    ptr::null()
-                } else {
-                    c"preagg cell counts section is malformed".as_ptr()
-                }
+                if ok { ptr::null() } else { c"preagg cell counts section is malformed".as_ptr() }
             }
             SEC_DERIVED_LIST => {
                 let mut h = [0u8; 168];
@@ -388,8 +334,7 @@ pub unsafe extern "C" fn sift_aux_check(
             }
             SEC_KEY_MARKS => {
                 if part.km_spec.is_null() {
-                    return c"the part has key marks and its sort order has no key they can be of"
-                        .as_ptr();
+                    return c"the part has key marks and its sort order has no key they can be of".as_ptr();
                 }
                 sift_key_marks_verify(sec, len, part.km_spec.cast(), part.ngranules)
             }

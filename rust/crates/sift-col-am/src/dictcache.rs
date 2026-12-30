@@ -24,11 +24,7 @@ pub struct RelLoc {
 impl RelLoc {
     #[inline]
     pub const fn from_key(k: &DictKey) -> Self {
-        Self {
-            spc_oid: k.spc_oid,
-            db_oid: k.db_oid,
-            rel_number: k.rel_number,
-        }
+        Self { spc_oid: k.spc_oid, db_oid: k.db_oid, rel_number: k.rel_number }
     }
 }
 
@@ -97,10 +93,7 @@ impl DictCacheState {
     }
 
     pub fn oldest_tick(&self) -> u64 {
-        self.eligible
-            .keys()
-            .next()
-            .map_or(u64::MAX, |&(tick, _)| tick)
+        self.eligible.keys().next().map_or(u64::MAX, |&(tick, _)| tick)
     }
 
     /// Detaches an entry by ID. Returns `(cx, should_delete_immediately)`.
@@ -208,11 +201,7 @@ impl DictCacheState {
     }
 
     /// Looks up `key`, increments its pin count, removes it from `eligible`, and returns `(id, obj)`.
-    pub fn pin_lookup(
-        &mut self,
-        key: &DictKey,
-        tick_fn: impl FnOnce() -> u64,
-    ) -> Option<(u64, usize)> {
+    pub fn pin_lookup(&mut self, key: &DictKey, tick_fn: impl FnOnce() -> u64) -> Option<(u64, usize)> {
         let &id = self.entries.get(key)?;
         let e = self.by_id.get_mut(&id)?;
         let was_zero = e.pins == 0;
@@ -227,35 +216,13 @@ impl DictCacheState {
     }
 
     /// Inserts a newly pinned entry and returns its assigned `id`.
-    pub fn insert_pinned(
-        &mut self,
-        key: DictKey,
-        cx: usize,
-        obj: usize,
-        size: usize,
-        tick: u64,
-    ) -> u64 {
+    pub fn insert_pinned(&mut self, key: DictKey, cx: usize, obj: usize, size: usize, tick: u64) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         let seq = self.bump_seq();
-        self.by_id.insert(
-            id,
-            DictEnt {
-                key,
-                cx,
-                obj,
-                size,
-                pins: 1,
-                stale: false,
-                used: tick,
-                seq,
-            },
-        );
+        self.by_id.insert(id, DictEnt { key, cx, obj, size, pins: 1, stale: false, used: tick, seq });
         self.entries.insert(key, id);
-        self.by_rel
-            .entry(RelLoc::from_key(&key))
-            .or_default()
-            .insert(key);
+        self.by_rel.entry(RelLoc::from_key(&key)).or_default().insert(key);
         self.cache_bytes = self.cache_bytes.wrapping_add(size);
         id
     }
@@ -268,9 +235,8 @@ impl DictCacheState {
         let mut to_delete = Vec::new();
         for k in keys {
             if let Some(&id) = self.entries.get(&k) {
-                let drop_it = self.by_id.get(&id).is_some_and(|e| {
-                    e.pins == 0 && keep.is_none_or(|g| !g.contains(&e.key.gen_id))
-                });
+                let drop_it =
+                    self.by_id.get(&id).is_some_and(|e| e.pins == 0 && keep.is_none_or(|g| !g.contains(&e.key.gen_id)));
                 if drop_it {
                     let cx = self.unlink_and_drop_id(id);
                     if cx != 0 {

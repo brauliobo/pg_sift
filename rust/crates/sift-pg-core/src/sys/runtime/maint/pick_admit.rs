@@ -1,7 +1,7 @@
 use crate::sys::runtime::maint::pick::{
-    CAdmission, CDeferDbs, CLAIM_SLOTS, DB_SLOTS, HeapFrontier, db_dir_find_raw, db_held_raw,
-    db_index, db_worker_count_raw, defer_starved, index_claims, index_databases, is_derived_incr,
-    older, rel_held_raw, slot_free, slot_runnable, stepped,
+    CAdmission, CDeferDbs, CLAIM_SLOTS, DB_SLOTS, HeapFrontier, db_dir_find_raw, db_held_raw, db_index,
+    db_worker_count_raw, defer_starved, index_claims, index_databases, is_derived_incr, older, rel_held_raw, slot_free,
+    slot_runnable, stepped,
 };
 use crate::sys::runtime::maint::sched::{CMaintShmemView, CMaintSlot};
 use sift_maint::sched::heaps::HeapKind;
@@ -86,8 +86,7 @@ pub unsafe fn sift_rs_maint_due_soon_idx(v: &CMaintShmemView, db: u32, horizon: 
             if ready > 0 {
                 return true;
             }
-            return *view.ndelay > 0
-                && (*view.slot.add(*view.delay_heap as usize)).not_before <= horizon;
+            return *view.ndelay > 0 && (*view.slot.add(*view.delay_heap as usize)).not_before <= horizon;
         }
         let slots = sift_pg_base::guard::opt_slice(view.slot, MAINT_SLOTS);
         let check = |i: usize| -> bool {
@@ -116,12 +115,7 @@ pub unsafe fn sift_rs_maint_due_soon_idx(v: &CMaintShmemView, db: u32, horizon: 
     }
 }
 /// Earliest `not_before` in `(now, horizon)` among runnable delayed slots for `db`, or `0` if none.
-pub unsafe fn sift_rs_maint_next_due_us(
-    v: &CMaintShmemView,
-    db: u32,
-    now: i64,
-    horizon: i64,
-) -> i64 {
+pub unsafe fn sift_rs_maint_next_due_us(v: &CMaintShmemView, db: u32, now: i64, horizon: i64) -> i64 {
     unsafe {
         let view = &*v;
         let ndelay = (*view.ndelay as usize).min(MAINT_SLOTS);
@@ -178,12 +172,7 @@ pub unsafe fn sift_rs_maint_next_due_us(
         best
     }
 }
-pub unsafe fn sift_rs_maint_needs_worker(
-    v: &CMaintShmemView,
-    db: u32,
-    allow_cold: bool,
-    now: i64,
-) -> bool {
+pub unsafe fn sift_rs_maint_needs_worker(v: &CMaintShmemView, db: u32, allow_cold: bool, now: i64) -> bool {
     unsafe {
         let view = &*v;
         if db_held_raw(view, db, now) {
@@ -247,11 +236,7 @@ pub unsafe fn sift_rs_maint_needs_worker(
         runnable > workers
     }
 }
-pub unsafe fn sift_rs_maint_pick_derived_incr(
-    v: &CMaintShmemView,
-    now: i64,
-    defer: *const CDeferDbs,
-) -> i32 {
+pub unsafe fn sift_rs_maint_pick_derived_incr(v: &CMaintShmemView, now: i64, defer: *const CDeferDbs) -> i32 {
     unsafe {
         let view = &*v;
         if *view.nqueued == 0 || view.max_derived_workers <= 0 {
@@ -273,8 +258,7 @@ pub unsafe fn sift_rs_maint_pick_derived_incr(
         for &s_u16 in sift_pg_base::guard::opt_slice(view.queued, nq) {
             let i = usize::from(s_u16);
             let s = &slots[i];
-            if !is_derived_incr(view, s) || !slot_free(view, slots, &claims, mask, i, 0, true, now)
-            {
+            if !is_derived_incr(view, s) || !slot_free(view, slots, &claims, mask, i, 0, true, now) {
                 continue;
             }
             if let Some(def) = defer_ref
@@ -303,11 +287,7 @@ pub unsafe fn sift_rs_maint_admission(v: &CMaintShmemView, now: i64, a: *mut CAd
         adm.mask = index_claims(&*v, Some(&mut adm.claims), &mut adm.derived_avail);
     }
 }
-pub unsafe fn sift_rs_maint_admission_blocker(
-    v: &CMaintShmemView,
-    a: *const CAdmission,
-    i: i32,
-) -> u32 {
+pub unsafe fn sift_rs_maint_admission_blocker(v: &CMaintShmemView, a: *const CAdmission, i: i32) -> u32 {
     if a.is_null() || i < 0 || (i as usize) >= MAINT_SLOTS {
         return SkipReason::None as u32;
     }

@@ -83,11 +83,7 @@ pub fn td_classify_above_join(
         }
         JOIN_KIND_MERGE => {
             if td_outer {
-                let kind = if merge_sorts_outer {
-                    TdEmptyKind::All
-                } else {
-                    TdEmptyKind::Unsafe
-                };
+                let kind = if merge_sorts_outer { TdEmptyKind::All } else { TdEmptyKind::Unsafe };
                 return (kind, false);
             }
             if !merge_has_innersort_and_clauses {
@@ -109,12 +105,7 @@ pub fn td_classify_above_join(
 ///
 /// Edge `a -> b` is bit `b` set in `after[a]`. Writes permutation into `order` and inverse
 /// positions into `pos`. Returns `false` if a cycle exists.
-pub fn topo_sort_main_dims(
-    nmain: usize,
-    after: &[u32],
-    order: &mut [i32],
-    pos: &mut [i32],
-) -> bool {
+pub fn topo_sort_main_dims(nmain: usize, after: &[u32], order: &mut [i32], pos: &mut [i32]) -> bool {
     let mut indeg = [0i32; 32];
     let mut used = [false; 32];
     for &edges in after.iter().take(nmain) {
@@ -153,10 +144,7 @@ pub fn td_schedule_dims(
 ) -> Option<i32> {
     let mut after = [0u32; 32];
     after[..nmain].copy_from_slice(&base_after[..nmain]);
-    let nt = pre_masks
-        .len()
-        .min(has_post_drop.len())
-        .min(stages_dst.len());
+    let nt = pre_masks.len().min(has_post_drop.len()).min(stages_dst.len());
     for t in 0..nt {
         if !has_post_drop[t] {
             continue;

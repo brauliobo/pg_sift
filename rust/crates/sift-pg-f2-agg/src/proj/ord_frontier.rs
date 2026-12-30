@@ -1,7 +1,6 @@
 use crate::leaf::pg_req::{
-    expr, f2_palloc_in, scan, sift_f2as_bounds_wanted, sift_f2as_entry_time, sift_f2as_note_parts,
-    sift_f2as_part_time, sift_f2as_part_wanted, sift_f2as_scan_bound, sift_f2as_scan_stat,
-    sift_f2as_select_entry, sift_f2as_slab_wanted,
+    expr, f2_palloc_in, scan, sift_f2as_bounds_wanted, sift_f2as_entry_time, sift_f2as_note_parts, sift_f2as_part_time,
+    sift_f2as_part_wanted, sift_f2as_scan_bound, sift_f2as_scan_stat, sift_f2as_select_entry, sift_f2as_slab_wanted,
 };
 use crate::scan::frontier::{CFrontierPartInfo, CFrontierWalkView};
 use crate::scan::layout::ScanState;
@@ -9,9 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::manifest::core::sift_manifest_overlaps;
-use sift_pg_f2_storage::storage::abi::structs::{
-    CSiftF2Rel, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
-};
+use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_table::types::CPlanSnapshot;
 /* ---- Frontier walk_begin & partition_step ---- */
 pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
@@ -26,22 +23,13 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
     unsafe {
         let state = &mut *s.cast::<ScanState>();
         let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
-        if scan::sift_pg_f2scan_f2_rel(rel.cast(), (&raw mut fr_ptr1).cast(), err) != SiftStatus::Ok
-        {
+        if scan::sift_pg_f2scan_f2_rel(rel.cast(), (&raw mut fr_ptr1).cast(), err) != SiftStatus::Ok {
             return 0;
         }
         let f = &*fr_ptr1.cast::<CSiftF2Rel>();
         let (bound, bleaf) = crate::scan::frontier::frontier_bound(s);
-        let lo = if state.keys.hull.has_lo {
-            (&raw mut state.keys.hull.lo).cast::<u8>()
-        } else {
-            ptr::null_mut()
-        };
-        let hi = if state.keys.hull.has_hi {
-            (&raw mut state.keys.hull.hi).cast::<u8>()
-        } else {
-            ptr::null_mut()
-        };
+        let lo = if state.keys.hull.has_lo { (&raw mut state.keys.hull.lo).cast::<u8>() } else { ptr::null_mut() };
+        let hi = if state.keys.hull.has_hi { (&raw mut state.keys.hull.hi).cast::<u8>() } else { ptr::null_mut() };
         let mut tails = (*plan.cast::<CPlanSnapshot>()).tails.cast::<u8>();
         if tails.is_null() {
             let mut hr_ptr3: *mut u8 = core::ptr::null_mut();
@@ -80,23 +68,14 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
             total += (*plists.add(i as usize)).nparts;
         }
         let mut str_ptr1: *mut u8 = core::ptr::null_mut();
-        if scan::sift_pg_f2scan_f2_staged_index(
-            staged.cast_mut(),
-            (&raw mut str_ptr1).cast(),
-            nstaged,
-            err,
-        ) != SiftStatus::Ok
+        if scan::sift_pg_f2scan_f2_staged_index(staged.cast_mut(), (&raw mut str_ptr1).cast(), nstaged, err)
+            != SiftStatus::Ok
         {
             return 0;
         }
         let lead_key = f.nkey > 0 && i32::from(f.key_cols[0]) == bleaf;
         let sf0 = f.spec.sort_flags[0];
-        let tslot = f
-            .spec
-            .time_cols
-            .iter()
-            .position(|&col| col == bleaf + 1)
-            .map_or(-1, |i| i as c_int);
+        let tslot = f.spec.time_cols.iter().position(|&col| col == bleaf + 1).map_or(-1, |i| i as c_int);
         *out = CFrontierWalkView {
             bound,
             bleaf,
@@ -130,8 +109,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
     unsafe {
         let state = &mut *s.cast::<ScanState>();
         let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
-        if scan::sift_pg_f2scan_f2_rel(rel.cast(), (&raw mut fr_ptr1).cast(), err) != SiftStatus::Ok
-        {
+        if scan::sift_pg_f2scan_f2_rel(rel.cast(), (&raw mut fr_ptr1).cast(), err) != SiftStatus::Ok {
             return 0;
         }
         let f_rel = &mut *fr_ptr1.cast::<CSiftF2Rel>();
@@ -143,17 +121,8 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let list = &*snapshot.partlists.add(pi as usize);
         let nparts: c_int = list.nparts;
         let lparts: *const CSiftPartDesc = list.parts;
-        let hi = if state.keys.hull.has_hi {
-            (&raw mut state.keys.hull.hi).cast::<u8>()
-        } else {
-            ptr::null_mut()
-        };
-        if !sift_manifest_overlaps(
-            e_ref.key_lo.as_ptr(),
-            e_ref.key_hi.as_ptr(),
-            ptr::null(),
-            hi,
-        ) {
+        let hi = if state.keys.hull.has_hi { (&raw mut state.keys.hull.hi).cast::<u8>() } else { ptr::null_mut() };
+        if !sift_manifest_overlaps(e_ref.key_lo.as_ptr(), e_ref.key_hi.as_ptr(), ptr::null(), hi) {
             return -1;
         }
         let mut win = [0u8; 40];
@@ -168,11 +137,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         if sift_f2as_select_entry(&mut sel, err) != SiftStatus::Ok || !sel.selected {
             return 0;
         }
-        let mut etr = expr::F2AsEntryTime {
-            entry: sel.entry,
-            window: win.as_mut_ptr().cast(),
-            ..Default::default()
-        };
+        let mut etr = expr::F2AsEntryTime { entry: sel.entry, window: win.as_mut_ptr().cast(), ..Default::default() };
         let mut lbr = expr::F2AsBoundsWanted {
             bounds: sel.view,
             keys: (&raw mut state.keys).cast(),
@@ -180,12 +145,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
             spec: (&raw mut f_rel.spec).cast(),
             ..Default::default()
         };
-        let mut mnr = expr::F2AsNoteParts {
-            count: 1,
-            force: false,
-            relation: rel.cast(),
-            parts: sel.entry.cast(),
-        };
+        let mut mnr = expr::F2AsNoteParts { count: 1, force: false, relation: rel.cast(), parts: sel.entry.cast() };
         if sift_f2as_entry_time(&mut etr, err) != SiftStatus::Ok
             || sift_f2as_bounds_wanted(&mut lbr, err) != SiftStatus::Ok
             || sift_f2as_note_parts(&mut mnr, err) != SiftStatus::Ok
@@ -195,10 +155,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let in_window = etr.matches;
         let slab_ok = lbr.wanted;
         if !in_window && !slab_ok {
-            let mut st1 = expr::F2AsScanStat {
-                statistic: 2,
-                ..Default::default()
-            };
+            let mut st1 = expr::F2AsScanStat { statistic: 2, ..Default::default() };
             let _ = sift_f2as_scan_stat(&mut st1, err);
             st1.statistic = 3;
             st1.amount = nparts.max(0) as u64;
@@ -245,11 +202,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                     err,
                 );
                 if !px.is_null() {
-                    let _ = scan::sift_pg_f2scan_pdel_idx_release(
-                        px.cast(),
-                        crate::common::host_arg(staged_px),
-                        err,
-                    );
+                    let _ = scan::sift_pg_f2scan_pdel_idx_release(px.cast(), crate::common::host_arg(staged_px), err);
                 }
                 if st != SiftStatus::Ok {
                     return 0;
@@ -259,13 +212,8 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         if nparts <= 0 {
             return 0;
         }
-        let arr = f2_palloc_in(
-            ptr::null_mut(),
-            nparts as usize * size_of::<CFrontierPartInfo>(),
-            false,
-            err,
-        )
-        .cast::<core::mem::MaybeUninit<CFrontierPartInfo>>();
+        let arr = f2_palloc_in(ptr::null_mut(), nparts as usize * size_of::<CFrontierPartInfo>(), false, err)
+            .cast::<core::mem::MaybeUninit<CFrontierPartInfo>>();
         if crate::common::err_failed(err) {
             return 0;
         }
@@ -286,28 +234,16 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
             let wanted = pwr.wanted;
             let mut in_t = false;
             if wanted && in_window {
-                let mut ptr_r = expr::F2AsPartTime {
-                    part: pwr.window,
-                    window: win.as_mut_ptr().cast(),
-                    ..Default::default()
-                };
+                let mut ptr_r =
+                    expr::F2AsPartTime { part: pwr.window, window: win.as_mut_ptr().cast(), ..Default::default() };
                 let _ = sift_f2as_part_time(&mut ptr_r, err);
                 in_t = ptr_r.matches;
             }
             if wanted && !in_t {
-                let mut st1 = expr::F2AsScanStat {
-                    statistic: 3,
-                    amount: 1,
-                };
+                let mut st1 = expr::F2AsScanStat { statistic: 3, amount: 1 };
                 let _ = sift_f2as_scan_stat(&mut st1, err);
             }
-            entry.write(CFrontierPartInfo {
-                desc: d,
-                has_col_delta: hcd,
-                cd_flags,
-                wanted,
-                in_time: in_t,
-            });
+            entry.write(CFrontierPartInfo { desc: d, has_col_delta: hcd, cd_flags, wanted, in_time: in_t });
         }
         *pinfo_out = arr.cast();
         *nparts_out = nparts;

@@ -66,11 +66,7 @@ pub fn find_sb<S: TidBridgeSbView>(sbs: &[S], sb: u32) -> Option<usize> {
 }
 
 /// Locates page index for `blk` inside finalized `sbs`.
-pub(crate) fn locate_page_idx<S: TidBridgeSbView>(
-    sbs: &[S],
-    sb_shift: u32,
-    blk: u32,
-) -> (TidProbeState, usize) {
+pub(crate) fn locate_page_idx<S: TidBridgeSbView>(sbs: &[S], sb_shift: u32, blk: u32) -> (TidProbeState, usize) {
     let sb_pages = 1usize << sb_shift;
     let pg = (blk as usize) & (sb_pages - 1);
     let Some(si) = find_sb(sbs, blk >> sb_shift) else {
@@ -153,11 +149,7 @@ pub(crate) fn page_range_any(mask: &[u64], lo: u32, hi: u32) -> bool {
     while p <= hi {
         let word = mask[(p / 64) as usize] >> (p & 63);
         let span = (hi - p).min(63 - (p & 63)) + 1;
-        let sel = if span == 64 {
-            u64::MAX
-        } else {
-            (1u64 << span) - 1
-        };
+        let sel = if span == 64 { u64::MAX } else { (1u64 << span) - 1 };
         if (word & sel) != 0 {
             return true;
         }
@@ -181,11 +173,7 @@ pub fn granule_may_match<S: TidBridgeSbView>(
     tid_max: u64,
     blk_bloom: u64,
 ) -> bool {
-    if sbs.is_empty()
-        || tid_max < min_tid
-        || tid_min > max_tid
-        || (blk_bloom & blk_bloom_union) == 0
-    {
+    if sbs.is_empty() || tid_max < min_tid || tid_min > max_tid || (blk_bloom & blk_bloom_union) == 0 {
         return false;
     }
     let sb_pages = 1u32 << sb_shift;
@@ -199,16 +187,8 @@ pub fn granule_may_match<S: TidBridgeSbView>(
             break;
         }
         if (s.sb_blk_bloom() & blk_bloom) != 0 {
-            let pg_lo = if s.sb_id() == sb_lo {
-                blk_lo & (sb_pages - 1)
-            } else {
-                0
-            };
-            let pg_hi = if s.sb_id() == sb_hi {
-                blk_hi & (sb_pages - 1)
-            } else {
-                sb_pages - 1
-            };
+            let pg_lo = if s.sb_id() == sb_lo { blk_lo & (sb_pages - 1) } else { 0 };
+            let pg_hi = if s.sb_id() == sb_hi { blk_hi & (sb_pages - 1) } else { sb_pages - 1 };
             if page_range_any(s.page_mask(), pg_lo, pg_hi) {
                 return true;
             }
@@ -234,9 +214,7 @@ pub fn extract_block_mask<S: TidBridgeSbView, P: TidBridgePageView>(
     let active = (s.page_mask()[b / per_word] >> shift) & sel;
     let lossy = (s.lossy_mask()[b / per_word] >> shift) & sel;
     let mut todo = active;
-    let mut idx = (s.first_page_idx()
-        + exact_before_mask(s.page_mask(), s.lossy_mask(), b * blk_pages))
-        as usize;
+    let mut idx = (s.first_page_idx() + exact_before_mask(s.page_mask(), s.lossy_mask(), b * blk_pages)) as usize;
 
     while todo != 0 {
         let pg = todo.trailing_zeros() as usize;
@@ -362,8 +340,7 @@ pub fn probe_vec_slices<S: TidBridgeSbView, P: TidBridgePageView>(
             page_idx = pg;
         }
         if state == TidProbeState::Exact
-            && let Some(rank) =
-                page_has_offset(&pages[page_idx], array_pool, bm_pool, (t & 0xFFFF) as usize)
+            && let Some(rank) = page_has_offset(&pages[page_idx], array_pool, bm_pool, (t & 0xFFFF) as usize)
         {
             if let (Some(sc_in), Some(sc_out)) = (scores, score_dst.as_deref_mut()) {
                 sc_out[r] = sc_in[(pages[page_idx].side_off() + rank) as usize];

@@ -28,22 +28,14 @@ use crate::soa::pack::SIFT_SOA_FACT_VALID_MASK;
 use crate::soa::pack::bins_pick_elide;
 use crate::soa::pack::bins_track_elide;
 use crate::soa::prune::SoaDecodeStats;
-use crate::soa_read::aos::{
-    AosCellLayout, DecodeScratch, ensure_aos_bins_flat, ensure_aos_meas_flat,
-};
+use crate::soa_read::aos::{AosCellLayout, DecodeScratch, ensure_aos_bins_flat, ensure_aos_meas_flat};
 use crate::soa_read::{DecodedStreamEntry, ensure_aos_bins, ensure_aos_meas};
 use crate::wire::{
-    MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggMeasure,
-    SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
-    SIFT_PREAGG_MAX_MEAS, Span, corrupt, put_varint,
+    MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggMeasure, SIFT_PAG_ENUM_SLOTS,
+    SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PREAGG_MAX_MEAS, Span, corrupt, put_varint,
 };
 
-pub(crate) fn pack_fact_columns(
-    cd: &PreaggCubeDesc,
-    cells: &[PreaggCell],
-    rows: &[u64],
-    out: &mut Vec<u8>,
-) {
+pub(crate) fn pack_fact_columns(cd: &PreaggCubeDesc, cells: &[PreaggCell], rows: &[u64], out: &mut Vec<u8>) {
     let n = cells.len();
     let has_enum = (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0;
     let has_enum_nn = (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0;
@@ -295,10 +287,8 @@ fn read_fact_meas_modes(
     for (m, slot) in modes.iter_mut().enumerate().take(nmeas) {
         let mode = sp.read_u8().ok_or_else(|| corrupt("fact meas mode"))?;
         if mode > SIFT_SOA_FACT_MODE_FULL
-            || (matches!(
-                mode,
-                SIFT_SOA_FACT_MODE_ALIAS_ELEM | SIFT_SOA_FACT_MODE_MIXED
-            ) && !cd.meas_kind_at(m).is_some_and(MeasKind::is_float))
+            || (matches!(mode, SIFT_SOA_FACT_MODE_ALIAS_ELEM | SIFT_SOA_FACT_MODE_MIXED)
+                && !cd.meas_kind_at(m).is_some_and(MeasKind::is_float))
         {
             return Err(corrupt("invalid fact meas mode"));
         }
@@ -324,11 +314,7 @@ fn read_fact_bins_header(sp: &mut Span<'_>) -> Result<(u8, Option<usize>), SiftE
     Ok((fbins_mode, elide_b))
 }
 
-fn read_fact_enum_header(
-    sp: &mut Span<'_>,
-    n: usize,
-    has_enum_nn: bool,
-) -> Result<(u8, u8, Vec<u64>), SiftError> {
+fn read_fact_enum_header(sp: &mut Span<'_>, n: usize, has_enum_nn: bool) -> Result<(u8, u8, Vec<u64>), SiftError> {
     let slot_mask = sp.read_u8().ok_or_else(|| corrupt("fact enum slot_mask"))?;
     if slot_mask == 0 || (slot_mask >> SIFT_PAG_ENUM_SLOTS) != 0 {
         return Err(corrupt("invalid fact enum slot_mask"));
@@ -342,15 +328,12 @@ fn read_fact_enum_header(
     } else {
         0
     };
-    let dict_n = sp
-        .read_varint32()
-        .ok_or_else(|| corrupt("fact enum dict_n"))? as usize;
+    let dict_n = sp.read_varint32().ok_or_else(|| corrupt("fact enum dict_n"))? as usize;
     if dict_n > n * SIFT_PAG_ENUM_SLOTS || dict_n > sp.remaining() / 8 {
         return Err(corrupt("invalid fact enum dict size"));
     }
-    let dict: Vec<_> = (0..dict_n)
-        .map(|_| sp.read_u64_le().ok_or_else(|| corrupt("fact enum dict")))
-        .collect::<Result<_, _>>()?;
+    let dict: Vec<_> =
+        (0..dict_n).map(|_| sp.read_u64_le().ok_or_else(|| corrupt("fact enum dict"))).collect::<Result<_, _>>()?;
     Ok((slot_mask, nn_eq_cnt_mask, dict))
 }
 
@@ -363,8 +346,8 @@ fn with_scratch_eq_mask(
     body: impl FnOnce(&mut Span<'_>, &[u8], usize, &mut DecodeScratch) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let mut eq_bm = core::mem::take(&mut scratch.bm2);
-    let res = read_mixed_eq_mask_into(sp, n, &mut eq_bm, bm_err, inv_err)
-        .and_then(|ndiff| body(sp, &eq_bm, ndiff, scratch));
+    let res =
+        read_mixed_eq_mask_into(sp, n, &mut eq_bm, bm_err, inv_err).and_then(|ndiff| body(sp, &eq_bm, ndiff, scratch));
     scratch.bm2 = eq_bm;
     res
 }
@@ -384,14 +367,7 @@ impl FactStreams<'_> {
         )
     }
     fn ensure_bins(&mut self, cells: &mut [PreaggCell]) -> Result<(), SiftError> {
-        ensure_aos_bins(
-            self.entries,
-            self.payload,
-            self.verified,
-            self.stats,
-            cells,
-            self.decoded_bins,
-        )
+        ensure_aos_bins(self.entries, self.payload, self.verified, self.stats, cells, self.decoded_bins)
     }
     fn ensure_meas_flat(
         &mut self,
@@ -494,12 +470,8 @@ pub(crate) fn unpack_fact_columns(
                     }
                 }
                 SIFT_SOA_FACT_MODE_MIXED => {
-                    let (eq_bm, ndiff) = read_mixed_eq_mask(
-                        &mut sp,
-                        n,
-                        "fact meas eq_bm",
-                        "invalid mixed fact meas mask",
-                    )?;
+                    let (eq_bm, ndiff) =
+                        read_mixed_eq_mask(&mut sp, n, "fact meas eq_bm", "invalid mixed fact meas mask")?;
                     streams.ensure_meas(m, cells)?;
                     let mut pms = vec![PreaggMeasure::default(); ndiff];
                     if !unpack_float_meas(&mut sp, ndiff, None, &mut pms) {
@@ -538,12 +510,7 @@ pub(crate) fn unpack_fact_columns(
                 }
             }
             SIFT_SOA_FACT_MODE_MIXED => {
-                let (eq_bm, ndiff) = read_mixed_eq_mask(
-                    &mut sp,
-                    n,
-                    "fact bins eq_bm",
-                    "invalid mixed fact bins mask",
-                )?;
+                let (eq_bm, ndiff) = read_mixed_eq_mask(&mut sp, n, "fact bins eq_bm", "invalid mixed fact bins mask")?;
                 streams.ensure_bins(cells)?;
                 for (i, c) in cells.iter_mut().enumerate() {
                     if eq_bm[i] != 0 {
@@ -602,24 +569,15 @@ pub(crate) fn unpack_fact_columns(
         let (slot_mask, nn_eq_cnt_mask, dict) = read_fact_enum_header(&mut sp, n, has_enum_nn)?;
         let mut codes = vec![0u64; n];
         let mut cnts = vec![0u64; n];
-        let mut nns = if has_enum_nn {
-            vec![0u64; n]
-        } else {
-            Vec::new()
-        };
+        let mut nns = if has_enum_nn { vec![0u64; n] } else { Vec::new() };
         for s in 0..SIFT_PAG_ENUM_SLOTS {
             if (slot_mask & (1u8 << s)) == 0 {
                 continue;
             }
-            if !get_sub_vec(&mut sp, n, false, &mut codes)
-                || !get_sub_vec(&mut sp, n, false, &mut cnts)
-            {
+            if !get_sub_vec(&mut sp, n, false, &mut codes) || !get_sub_vec(&mut sp, n, false, &mut cnts) {
                 return Err(corrupt("invalid fact enum code/cnt stream"));
             }
-            if has_enum_nn
-                && (nn_eq_cnt_mask & (1u8 << s)) == 0
-                && !get_sub_vec(&mut sp, n, false, &mut nns)
-            {
+            if has_enum_nn && (nn_eq_cnt_mask & (1u8 << s)) == 0 && !get_sub_vec(&mut sp, n, false, &mut nns) {
                 return Err(corrupt("invalid fact enum nn stream"));
             }
             for (i, c) in cells.iter_mut().enumerate() {
@@ -627,19 +585,11 @@ pub(crate) fn unpack_fact_columns(
                     return Err(corrupt("fact enum code out of range"));
                 }
                 let ee = c.fact_enum.get_or_insert_with(PreaggElemEnum::default);
-                ee.hash[s] = if codes[i] > 0 {
-                    dict[(codes[i] as usize) - 1]
-                } else {
-                    0
-                };
+                ee.hash[s] = if codes[i] > 0 { dict[(codes[i] as usize) - 1] } else { 0 };
                 ee.cnt[s] = cnts[i] as u32;
                 if has_enum_nn {
                     let nn_arr = c.fact_enum_nn.get_or_insert([0; SIFT_PAG_ENUM_SLOTS]);
-                    nn_arr[s] = if (nn_eq_cnt_mask & (1u8 << s)) != 0 {
-                        cnts[i] as u32
-                    } else {
-                        nns[i] as u32
-                    };
+                    nn_arr[s] = if (nn_eq_cnt_mask & (1u8 << s)) != 0 { cnts[i] as u32 } else { nns[i] as u32 };
                 }
             }
         }

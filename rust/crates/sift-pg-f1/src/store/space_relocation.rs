@@ -9,23 +9,20 @@ pub(crate) mod prelude {
     pub(crate) use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
     pub(crate) use crate::host::{sift_mem_budget_bytes, sift_mem_init_sub};
     pub(crate) use crate::host::{
-        sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans,
-        sift_rs_r3_store_segment_blocks_since,
+        sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans, sift_rs_r3_store_segment_blocks_since,
     };
     pub(crate) use crate::lane::ops::{lane_hdr_ptr, lane_head_ptr};
     pub(crate) use crate::seg::core_exports::sift_cseg_dir_units;
     pub(crate) use crate::store::eng::tbl_seg_load_rs;
     pub(crate) use crate::store::fl::try_store_free_stats;
     pub(crate) use crate::store::host::{
-        GetCurrentTimestamp, MemoryContextDelete, PG_ACCESS_EXCLUSIVE_LOCK, PG_BUF_SHARE,
-        PG_ELEVEL_ERROR, PG_ROW_EXCLUSIVE_LOCK, PG_SHARE_UPDATE_EXCLUSIVE_LOCK, RecoveryInProgress,
-        SIFT_ACTIVE_LOCK_BLKNO, SIFT_LOAD_LOCK_BLKNO, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA,
-        SIFT_PT_WBUFHEADER, SIFT_WBUFPAGE_PJDIR, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK,
-        UnlockRelationOid, UnlockReleaseBuffer, UnregisterSnapshot, bms_free, current_mcxt,
-        page_set_used, raise_ereport, rel_info, rel_name_string, sift_cseg_close,
-        sift_cseg_live_rows, sift_cseg_preagg_bytes, sift_cseg_ver_range, sift_maint_standby_info,
-        sift_maint_unlock, sift_maintenance_busy, sift_tbl_seg_unfrozen, switch_mcxt, unlock_page,
-        visit_phase,
+        GetCurrentTimestamp, MemoryContextDelete, PG_ACCESS_EXCLUSIVE_LOCK, PG_BUF_SHARE, PG_ELEVEL_ERROR,
+        PG_ROW_EXCLUSIVE_LOCK, PG_SHARE_UPDATE_EXCLUSIVE_LOCK, RecoveryInProgress, SIFT_ACTIVE_LOCK_BLKNO,
+        SIFT_LOAD_LOCK_BLKNO, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_WBUFPAGE_PJDIR,
+        STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK, UnlockRelationOid, UnlockReleaseBuffer, UnregisterSnapshot, bms_free,
+        current_mcxt, page_set_used, raise_ereport, rel_info, rel_name_string, sift_cseg_close, sift_cseg_live_rows,
+        sift_cseg_preagg_bytes, sift_cseg_ver_range, sift_maint_standby_info, sift_maint_unlock, sift_maintenance_busy,
+        sift_tbl_seg_unfrozen, switch_mcxt, unlock_page, visit_phase,
     };
     pub(crate) use crate::store::host::{
         try_check_interrupts, try_cond_lock_page, try_lock_page, try_raise_ereport, try_rel_nblocks,
@@ -59,27 +56,32 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_core::sys::root::format_ux::sift_fmt_bytes;
 }
 use self::prelude::*;
+pub(crate) use crate::abi::consts::{SIFT_API_COL, SIFT_API_TABLE};
+pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_CHECK_WHOLE};
+pub(crate) use crate::abi::consts::{SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED};
+pub(crate) use crate::abi::consts_shared::SIFT_API_BM25;
+pub(crate) use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
+pub(crate) use crate::bm25::pg_b::maint::SIFT_JOB_PROMOTE;
+pub(crate) use crate::consts::SHRINK_BLOCKED_BY_LOCK;
+pub(crate) use crate::consts::{SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF};
+pub(crate) use crate::consts::{SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCallback, StoreLock};
-pub(crate) use crate::store::inspect_ops::{
-    f1i_verify_run_rs, f1s_orphan_sweep_rs, insp_cb_dispatch,
-};
+pub(crate) use crate::store::inspect_ops::{f1i_verify_run_rs, f1s_orphan_sweep_rs, insp_cb_dispatch};
 pub use crate::store::space_steps::f1s_run_move_step_rs;
 pub(crate) use crate::store::space_steps::{
     f1s_run_chain_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     space_step_cb_dispatch,
 };
-use sift_pg_base::pg_leaf;
-pub(crate) use sift_f1_store::store_space_relocation_records::{CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS, PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN, PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SHRINK_BLOCKED_BY_STANDBY, SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SIFT_SHRINK_SNAPSHOT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE, STORE_JOB_REWRITE, ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE, ST_META_BYTES, ST_UTIL_PCT, ShrinkNote, SpaceChainArg, StoreMaintenanceResult};
-pub(crate) use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
+pub(crate) use sift_f1_store::store_space_relocation_records::{
+    CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS, PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL,
+    PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN, PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SHRINK_BLOCKED_BY_STANDBY,
+    SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SIFT_SHRINK_SNAPSHOT, ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS,
+    ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE, ST_META_BYTES, ST_UTIL_PCT, STATUS_GRANULES_COLUMN,
+    STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE, STORE_JOB_REWRITE, ShrinkNote, SpaceChainArg,
+    StoreMaintenanceResult,
+};
 pub(crate) use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
-pub(crate) use crate::consts::SHRINK_BLOCKED_BY_LOCK;
-pub(crate) use crate::abi::consts::{SIFT_API_COL, SIFT_API_TABLE};
-pub(crate) use crate::abi::consts_shared::SIFT_API_BM25;
-pub(crate) use crate::bm25::pg_b::maint::SIFT_JOB_PROMOTE;
-pub(crate) use crate::consts::{SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
-pub(crate) use crate::abi::consts::{SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED};
-pub(crate) use crate::consts::{SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF};
-pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_CHECK_WHOLE};
+use sift_pg_base::pg_leaf;
 /* PartRow column indices (`src/core/scan_types.h`) */
 /* StatusRow column indices */
 pub(crate) use crate::abi::consts_shared::ST_NCOLS;
@@ -241,16 +243,9 @@ pub(crate) unsafe fn f1s_remap_page_rs(
             ptr::write_unaligned(h.cast::<u64>(), generation);
             ptr::write_unaligned(h.add(128).cast::<u32>(), ndata as u32);
             if ndata > 0 {
-                sift_pg_base::guard::copy_opt(
-                    data_ext,
-                    h.add(132).cast::<CSiftExtent>(),
-                    ndata.max(0) as usize,
-                );
+                sift_pg_base::guard::copy_opt(data_ext, h.add(132).cast::<CSiftExtent>(), ndata.max(0) as usize);
             }
-            page_set_used(
-                raw_page,
-                (132 + ndata.max(0) as usize * size_of::<CSiftExtent>()) as u32,
-            );
+            page_set_used(raw_page, (132 + ndata.max(0) as usize * size_of::<CSiftExtent>()) as u32);
             let live_np = ptr::read_unaligned(h.add(48).cast::<u32>());
             if live_np > 0 {
                 let lf = ptr::read_unaligned(h.add(44).cast::<u32>());
@@ -274,9 +269,7 @@ pub(crate) unsafe fn f1s_remap_page_rs(
                 let mut ga = pg_leaf!(InspectRuntime; n0: 23, b0: v2);
                 ga.read();
                 let init_b = ga.n1 as usize;
-                let ents = raw_page
-                    .add(SIFT_PAGE_DATA_OFFSET + init_b)
-                    .cast::<CPairJournalPageSummaryV1>();
+                let ents = raw_page.add(SIFT_PAGE_DATA_OFFSET + init_b).cast::<CPairJournalPageSummaryV1>();
                 visit_phase(8);
                 for k in 0..hd.nrecs as usize {
                     let e = &mut *ents.add(k);
@@ -296,18 +289,11 @@ pub(crate) unsafe fn f1s_remap_page_rs(
 }
 pub(crate) fn cut_lock_mode(rel: *mut sift_abi::HostRel) -> i64 {
     let ri = rel_info(rel);
-    if ri.is_index && ri.indisready_false {
-        STORE_EXCLUSIVE_LOCK
-    } else {
-        PG_ACCESS_EXCLUSIVE_LOCK
-    }
+    if ri.is_index && ri.indisready_false { STORE_EXCLUSIVE_LOCK } else { PG_ACCESS_EXCLUSIVE_LOCK }
 }
 pub(crate) fn f1s_online_fallback_possible(rel: *mut sift_abi::HostRel) -> bool {
     let ri = rel_info(rel);
-    ri.is_index
-        && cut_lock_mode(rel) == PG_ACCESS_EXCLUSIVE_LOCK
-        && !ri.file_is_new
-        && !unsafe { RecoveryInProgress() }
+    ri.is_index && cut_lock_mode(rel) == PG_ACCESS_EXCLUSIVE_LOCK && !ri.file_is_new && !unsafe { RecoveryInProgress() }
 }
 pub(crate) fn cut_say_truncated_rs(
     rel: *mut sift_abi::HostRel,
@@ -330,9 +316,7 @@ pub(crate) fn cut_say_truncated_rs(
 pub(crate) fn cut_say_relocated_rs(rel: *mut sift_abi::HostRel, elevel: i32, bytes: u64) {
     let rname = rel_name_string(rel);
     let sz = fmt_bytes_str(bytes);
-    let msg = format!(
-        "index \"{rname}\": relocated {sz} from the end of the file into lower free extents"
-    );
+    let msg = format!("index \"{rname}\": relocated {sz} from the end of the file into lower free extents");
     let _ = try_raise_ereport(i64::from(elevel), 0, &msg, None, None);
 }
 pub(crate) fn cut_say_skipped_rs(
@@ -350,10 +334,7 @@ pub(crate) fn cut_say_skipped_rs(
     let (code, detail) = match why {
         SKIP_STANDBY => (
             SHRINK_BLOCKED_BY_STANDBY,
-            format!(
-                "not truncating while a standby streams: {blocks} free blocks ({}) stay",
-                fmt_blk(blocks)
-            ),
+            format!("not truncating while a standby streams: {blocks} free blocks ({}) stay", fmt_blk(blocks)),
         ),
         SKIP_LOCK => (
             SHRINK_BLOCKED_BY_LOCK,
@@ -371,10 +352,7 @@ pub(crate) fn cut_say_skipped_rs(
         ),
         SKIP_SNAPSHOT => (
             SIFT_SHRINK_SNAPSHOT,
-            format!(
-                "{blocks} free blocks ({}) stay, held by a snapshot that may still read them",
-                fmt_blk(blocks)
-            ),
+            format!("{blocks} free blocks ({}) stay, held by a snapshot that may still read them", fmt_blk(blocks)),
         ),
         _ => return SHRINK_BLOCKED_BY_LOCK,
     };
@@ -398,20 +376,12 @@ pub(crate) unsafe extern "C" fn stamp_shrink_cb(m: *mut c_void, arg: *mut c_void
         true
     }
 }
-pub(crate) fn f1s_note_shrink_rs(
-    rel: *mut sift_abi::HostRel,
-    why: u16,
-    shrunk: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn f1s_note_shrink_rs(rel: *mut sift_abi::HostRel, why: u16, shrunk: bool) -> Result<(), SiftError> {
     unsafe {
         if !rel_info(rel).is_index || RecoveryInProgress() {
             return Ok(());
         }
-        let mut n = ShrinkNote {
-            why,
-            _pad: [0; 6],
-            shrunk: if shrunk { GetCurrentTimestamp() } else { 0 },
-        };
+        let mut n = ShrinkNote { why, _pad: [0; 6], shrunk: if shrunk { GetCurrentTimestamp() } else { 0 } };
         if n.why == SIFT_SHRINK_OPEN {
             let fs = try_store_free_stats(rel)?;
             let nblks = try_rel_nblocks(rel)?;
@@ -422,11 +392,7 @@ pub(crate) fn f1s_note_shrink_rs(
         try_meta_update(rel, stamp_shrink_cb, ptr::from_mut(&mut n).cast())
     }
 }
-pub(crate) fn cut_lock_try_rs(
-    rel: *mut sift_abi::HostRel,
-    mode: i64,
-    nowait: bool,
-) -> Result<(bool, i32), SiftError> {
+pub(crate) fn cut_lock_try_rs(rel: *mut sift_abi::HostRel, mode: i64, nowait: bool) -> Result<(bool, i32), SiftError> {
     unsafe {
         let mut qa = InspectLimits::default();
         qa.read();
@@ -468,11 +434,7 @@ pub(crate) unsafe fn f1s_lock_for_cut_rs(
             return Ok((STORE_NO_LOCK as i32, 0, true));
         }
         let (got, waited) = cut_lock_try_rs(rel, m, nowait)?;
-        Ok((
-            if got { m as i32 } else { STORE_NO_LOCK as i32 },
-            waited,
-            false,
-        ))
+        Ok((if got { m as i32 } else { STORE_NO_LOCK as i32 }, waited, false))
     }
 }
 pub(crate) unsafe fn f1s_cut_lock_rs(

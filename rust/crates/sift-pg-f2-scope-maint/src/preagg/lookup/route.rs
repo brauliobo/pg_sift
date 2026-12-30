@@ -1,6 +1,5 @@
 use crate::host::{
-    sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent, sift_rdep_validate,
-    sift_rdep_validate_header,
+    sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent, sift_rdep_validate, sift_rdep_validate_header,
 };
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -9,8 +8,8 @@ const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C; // "LKRT"
 const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
 pub use sift_pg_f2_storage::host::SiftPlanBudget;
 const _: () = assert!(size_of::<SiftPlanBudget>() == 24);
-pub use sift_f2_preagg::lookup_route_wire_types::{SiftLookupRouteHdr};
 use crate::host::maxalign64 as align8;
+pub use sift_f2_preagg::lookup_route_wire_types::SiftLookupRouteHdr;
 pub unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -> bool {
     let Some(b) = (unsafe { budget.as_mut() }) else {
         return false;
@@ -45,10 +44,7 @@ pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) ->
             {
                 return c"the lookup routing reverse postings lie outside the section".as_ptr();
             }
-            return sift_rdep_validate_header(
-                    (sec.byte_add(h.rdep_off as usize)).cast(),
-                    u64::from(h.rdep_len),
-                );
+            return sift_rdep_validate_header((sec.byte_add(h.rdep_off as usize)).cast(), u64::from(h.rdep_len));
         }
         if h.rdep_off != 0 || gens_end > len {
             return c"the lookup routing directory offsets are invalid".as_ptr();
@@ -74,10 +70,7 @@ pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64
             prev = cur;
         }
         if h.rdep_len > 0 {
-            return sift_rdep_validate(
-                (sec.byte_add(h.rdep_off as usize)).cast(),
-                u64::from(h.rdep_len),
-            );
+            return sift_rdep_validate((sec.byte_add(h.rdep_off as usize)).cast(), u64::from(h.rdep_len));
         }
         ptr::null()
     }

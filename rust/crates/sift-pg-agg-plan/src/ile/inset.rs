@@ -1,11 +1,9 @@
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
-use crate::hooks::{
-    sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup, sift_rs_agg_inset_types_ok,
-};
+use crate::hooks::{sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup, sift_rs_agg_inset_types_ok};
 use crate::ile::pg::{
-    TAG_CONST, TAG_PARAM, TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type,
-    list_first, list_len, list_nth, node_tag, pg_alloc_in, pg_free, u64_ptr,
+    TAG_CONST, TAG_PARAM, TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type, list_first, list_len,
+    list_nth, node_tag, pg_alloc_in, pg_free, u64_ptr,
 };
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
@@ -18,16 +16,10 @@ use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 /* ---- 1. Inset & array helpers ---- */
-pub fn inset_index_impl(
-    keep: *mut sift_abi::HostMemCtx,
-    s: *mut CSiftAggInSet,
-) -> Result<(), SiftError> {
+pub fn inset_index_impl(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) -> Result<(), SiftError> {
     unsafe { host_result!(sift_rs_agg_inset_index(keep, s)) }
 }
-pub unsafe extern "C" fn sift_agg_inset_index(
-    keep: *mut sift_abi::HostMemCtx,
-    s: *mut CSiftAggInSet,
-) {
+pub unsafe extern "C" fn sift_agg_inset_index(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) {
     ile_pg_entry!((), { inset_index_impl(keep, s) })
 }
 pub unsafe extern "C" fn sift_agg_array_elems(
@@ -94,13 +86,9 @@ pub fn array_ints_impl(
         let el = u64_ptr::<u64>(dw[0]);
         let nl = u64_ptr::<bool>(dw[1]);
         let cnt = dw[2] as i32;
-        let v =
-            pg_alloc_in(keep, (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
+        let v = pg_alloc_in(keep, (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
         let mut out = 0usize;
-        let (el_s, nl_s) = (
-            opt_slice(el, cnt.max(0) as usize),
-            opt_slice(nl, cnt.max(0) as usize),
-        );
+        let (el_s, nl_s) = (opt_slice(el, cnt.max(0) as usize), opt_slice(nl, cnt.max(0) as usize));
         for i in 0..el_s.len() {
             if !nl_s[i] {
                 let k = leaf::integer_key(t, el_s[i])? as i64;
@@ -128,18 +116,7 @@ pub unsafe extern "C" fn sift_agg_array_ints(
     vals: *mut *const i64,
     n: *mut c_int,
 ) -> bool {
-    ile_pg_entry!(false, {
-        array_ints_impl(
-            keep,
-            arr.cast(),
-            vartype,
-            params.cast(),
-            estate,
-            allow_unbound,
-            vals,
-            n,
-        )
-    })
+    ile_pg_entry!(false, { array_ints_impl(keep, arr.cast(), vartype, params.cast(), estate, allow_unbound, vals, n,) })
 }
 pub unsafe extern "C" fn sift_agg_inset_of(
     keep: *mut sift_abi::HostMemCtx,
@@ -152,8 +129,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
     unsafe {
         ile_pg_entry!(false, {
             let sa = if node_tag(clause.cast()) == TAG_RESTRICTINFO {
-                u64_ptr::<sift_abi::PgNode>(native::restriction_raw(clause as *mut _)?[0])
-                    .cast_const()
+                u64_ptr::<sift_abi::PgNode>(native::restriction_raw(clause as *mut _)?[0]).cast_const()
             } else {
                 clause.cast()
             };
@@ -228,14 +204,7 @@ pub unsafe extern "C" fn sift_agg_text_cost(
         let sel = native::selectivity_f64(root as *mut _, quals as *mut _, rw[0])?;
         let dc = native::dict_cost_f64(text as *mut _, queries as *mut _)?;
         Ok(unsafe {
-            crate::hooks::sift_rs_agg_text_cost_calc(
-                tuples,
-                g.granule_rows,
-                sel,
-                dc,
-                g.cpu_operator_cost,
-                touch,
-            )
+            crate::hooks::sift_rs_agg_text_cost_calc(tuples, g.granule_rows, sel, dc, g.cpu_operator_cost, touch)
         })
     })
 }

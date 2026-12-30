@@ -68,10 +68,7 @@ pub unsafe fn sift_rs_wmemo_find(
 }
 pub fn sift_rs_wmemo_check(name: &[u8], lim: u64) -> bool {
     let h = fnv1a_64(name);
-    lock_unpoison(&WMEMO)
-        .map
-        .get(&h)
-        .is_some_and(|e| e.name.as_ref() == name && e.memo.nterms > lim)
+    lock_unpoison(&WMEMO).map.get(&h).is_some_and(|e| e.name.as_ref() == name && e.memo.nterms > lim)
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_wmemo_store(
@@ -85,12 +82,8 @@ pub unsafe fn sift_rs_wmemo_store(
     tick: u64,
     stress: bool,
 ) {
-    let (key, mb) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice(name, len),
-            sift_pg_base::guard::opt_slice(all_mb, nsegs),
-        )
-    };
+    let (key, mb) =
+        unsafe { (sift_pg_base::guard::opt_slice(name, len), sift_pg_base::guard::opt_slice(all_mb, nsegs)) };
     let h = fnv1a_64(key);
     let entry_bytes = core::mem::size_of::<MemoEntry>() + nsegs + len;
     let mut cache = lock_unpoison(&WMEMO);
@@ -103,12 +96,7 @@ pub unsafe fn sift_rs_wmemo_store(
         MemoEntry {
             used: tick,
             bytes: entry_bytes,
-            memo: SiftWideMemo {
-                df_blend,
-                nterms,
-                theta: f32::NEG_INFINITY,
-                k: 0,
-            },
+            memo: SiftWideMemo { df_blend, nterms, theta: f32::NEG_INFINITY, k: 0 },
             all_mb: mb.to_vec().into_boxed_slice(),
             name: key.to_vec().into_boxed_slice(),
         },

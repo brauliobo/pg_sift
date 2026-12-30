@@ -1,10 +1,10 @@
+use crate::abi::consts::MAX_MERGE_FANIN;
 use core::cmp::Ordering;
 use core::ffi::c_char;
-use crate::abi::consts::MAX_MERGE_FANIN;
 pub use sift_bm25::seg_read_plan::{
-    BLOB_POSTING_BYTES, CSegReadPlan, CTermCut, DICT_ENTRY_BYTES, SIFT_MAX_TERM_BYTES,
-    cmp_terms, sift_rs_merge_term_bytes, sift_rs_seg_postings, sift_rs_seg_read_plan_add,
-    sift_rs_seg_read_plan_docs, sift_rs_seg_read_plan_fits, sift_rs_shrink_work_docs,
+    BLOB_POSTING_BYTES, CSegReadPlan, CTermCut, DICT_ENTRY_BYTES, SIFT_MAX_TERM_BYTES, cmp_terms,
+    sift_rs_merge_term_bytes, sift_rs_seg_postings, sift_rs_seg_read_plan_add, sift_rs_seg_read_plan_docs,
+    sift_rs_seg_read_plan_fits, sift_rs_shrink_work_docs,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -30,9 +30,7 @@ pub unsafe fn runs_choose_cuts(
         for s in samples.iter() {
             total = total.wrapping_add(s.vol);
         }
-        let nranges = (target as u64)
-            .min(total / min_bytes.max(1))
-            .min(nall as u64) as usize;
+        let nranges = (target as u64).min(total / min_bytes.max(1)).min(nall as u64) as usize;
         if nranges < 2 {
             return 0;
         }
@@ -46,17 +44,16 @@ pub unsafe fn runs_choose_cuts(
             if ncuts >= nranges - 1 {
                 break;
             }
-            let take =
-                if acc.saturating_mul(nranges as u64) < total.saturating_mul((ncuts + 1) as u64) {
-                    false
-                } else if ncuts > 0 {
-                    let prev = &*cuts.add(ncuts - 1);
-                    let ps = &prev.term[..(prev.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)];
-                    let cs = sift_pg_base::guard::opt_slice(s.term, s.len.max(0) as usize);
-                    cmp_terms(cs, ps) == Ordering::Greater
-                } else {
-                    true
-                };
+            let take = if acc.saturating_mul(nranges as u64) < total.saturating_mul((ncuts + 1) as u64) {
+                false
+            } else if ncuts > 0 {
+                let prev = &*cuts.add(ncuts - 1);
+                let ps = &prev.term[..(prev.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)];
+                let cs = sift_pg_base::guard::opt_slice(s.term, s.len.max(0) as usize);
+                cmp_terms(cs, ps) == Ordering::Greater
+            } else {
+                true
+            };
             if take {
                 let len = (s.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES);
                 let dst = &mut *cuts.add(ncuts);
@@ -84,8 +81,7 @@ pub struct SiftRsSegReadPlanAdmitArgs<'a0, 'a1, 'a2, 'a3> {
 }
 impl core::fmt::Debug for SiftRsSegReadPlanAdmitArgs<'_, '_, '_, '_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsSegReadPlanAdmitArgs")
-            .finish_non_exhaustive()
+        f.debug_struct("SiftRsSegReadPlanAdmitArgs").finish_non_exhaustive()
     }
 }
 pub unsafe fn sift_rs_seg_read_plan_admit(
@@ -111,12 +107,7 @@ pub unsafe fn sift_rs_seg_read_plan_admit(
         let nu = n as usize;
         let los = sb_los;
         let his = sb_his;
-        let mut full = CSegReadPlan {
-            inputs: 0,
-            depth: 0,
-            nedges: 0,
-            edges: [0; 2 * MAX_MERGE_FANIN],
-        };
+        let mut full = CSegReadPlan { inputs: 0, depth: 0, nedges: 0, edges: [0; 2 * MAX_MERGE_FANIN] };
         for i in 0..nu {
             sift_rs_seg_read_plan_add(&mut full, los[i], his[i], seg_input_bytes);
         }
@@ -130,12 +121,7 @@ pub unsafe fn sift_rs_seg_read_plan_admit(
         }
         for w in (0..=mw).rev() {
             let budget = budget_for(w + 1);
-            let mut plan = CSegReadPlan {
-                inputs: 0,
-                depth: 0,
-                nedges: 0,
-                edges: [0; 2 * MAX_MERGE_FANIN],
-            };
+            let mut plan = CSegReadPlan { inputs: 0, depth: 0, nedges: 0, edges: [0; 2 * MAX_MERGE_FANIN] };
             let mut k = 0usize;
             for idx in 0..nu {
                 sift_rs_seg_read_plan_add(&mut plan, los[idx], his[idx], seg_input_bytes);
@@ -165,10 +151,7 @@ pub unsafe fn sift_rs_runs_note_term(
 ) {
     unsafe {
         *maxdf = (*maxdf).max(df);
-        *maxblob = (*maxblob).max(
-            df.saturating_mul(BLOB_POSTING_BYTES)
-                .saturating_add(posbytes),
-        );
+        *maxblob = (*maxblob).max(df.saturating_mul(BLOB_POSTING_BYTES).saturating_add(posbytes));
         *dict = (*dict).saturating_add((len.max(0) as u64).saturating_add(DICT_ENTRY_BYTES));
     }
 }

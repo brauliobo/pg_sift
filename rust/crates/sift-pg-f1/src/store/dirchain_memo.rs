@@ -44,10 +44,7 @@ fn memo_bytes(segs_len: usize, leaf_len: usize, inner_len: usize, blocks_len: us
 pub extern "C" fn sift_rs_f1_dirchain_memo_oldest() -> u64 {
     CHAIN_MEMO.with(|cell| {
         let c = cell.borrow();
-        c.lru
-            .front()
-            .and_then(|k| c.map.get(k))
-            .map_or(u64::MAX, |e| e.used)
+        c.lru.front().and_then(|k| c.map.get(k)).map_or(u64::MAX, |e| e.used)
     })
 }
 pub extern "C" fn sift_rs_f1_dirchain_memo_evict() -> bool {
@@ -94,19 +91,7 @@ pub(crate) fn memo_keep(
         let mut c = cell.borrow_mut();
         let first = !c.registered;
         c.registered = true;
-        c.map.insert(
-            loc,
-            DirMemoEntry {
-                root,
-                version,
-                used: tick,
-                segs,
-                nall,
-                inner,
-                leaf,
-                blocks,
-            },
-        );
+        c.map.insert(loc, DirMemoEntry { root, version, used: tick, segs, nall, inner, leaf, blocks });
         c.lru.push_back(loc);
         first
     });
@@ -145,32 +130,13 @@ pub(crate) fn memo_find_ptrs(
     version: u64,
 ) -> Option<(*const CSiftSegEntry, i32, *const u32, i32)> {
     memo_lookup(index, root, version, |e| {
-        (
-            e.segs.as_ptr(),
-            e.segs.len() as i32,
-            e.blocks.as_ptr(),
-            e.blocks.len() as i32,
-        )
+        (e.segs.as_ptr(), e.segs.len() as i32, e.blocks.as_ptr(), e.blocks.len() as i32)
     })
 }
 pub(crate) fn memo_find_clone(
     index: *mut sift_abi::HostRel,
     root: u32,
     version: u64,
-) -> Option<(
-    Vec<CSiftSegEntry>,
-    u32,
-    Vec<CSiftDirInner>,
-    Vec<CSiftChainRef>,
-    Vec<u32>,
-)> {
-    memo_lookup(index, root, version, |e| {
-        (
-            e.segs.clone(),
-            e.nall,
-            e.inner.clone(),
-            e.leaf.clone(),
-            e.blocks.clone(),
-        )
-    })
+) -> Option<(Vec<CSiftSegEntry>, u32, Vec<CSiftDirInner>, Vec<CSiftChainRef>, Vec<u32>)> {
+    memo_lookup(index, root, version, |e| (e.segs.clone(), e.nall, e.inner.clone(), e.leaf.clone(), e.blocks.clone()))
 }

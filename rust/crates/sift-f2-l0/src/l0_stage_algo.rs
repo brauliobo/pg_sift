@@ -19,9 +19,7 @@ pub(crate) const fn del_slot(cap: u32, tid: u64) -> usize {
 /// Computes power-of-two delete hash table capacity for `ndels` entries.
 #[inline]
 pub fn del_htab_cap(ndels: u32) -> u32 {
-    (ndels.saturating_mul(2))
-        .max(DEL_HTAB_MIN)
-        .next_power_of_two()
+    (ndels.saturating_mul(2)).max(DEL_HTAB_MIN).next_power_of_two()
 }
 
 /// Inserts delete index `i` (`0`-based) with key `tid` into `htab`.
@@ -103,11 +101,7 @@ pub fn stage_tid_htab_cap(live: u32) -> u32 {
 
 /// Inserts `(tid, part_idx, row_idx)` into a linear-probing stage TID slot table.
 /// Returns `(slot_index, consumed_empty_slot)`.
-pub fn stage_tid_htab_find_insert(
-    len: usize,
-    tid: u64,
-    part_idx_at: impl Fn(usize) -> u32,
-) -> (usize, bool) {
+pub fn stage_tid_htab_find_insert(len: usize, tid: u64, part_idx_at: impl Fn(usize) -> u32) -> (usize, bool) {
     let mask = len - 1;
     let mut h = (fmix64(tid) as u32 as usize) & mask;
     loop {
@@ -165,11 +159,7 @@ pub fn stage_tid_htab_has(len: usize, tid: u64, slot_at: impl Fn(usize) -> (u64,
 
 /// Finds the canonical last staged row `(part_idx, row_idx)` for `tid`
 /// (smallest `part_idx`, largest `row_idx` within that partition).
-pub fn stage_tid_htab_last_row(
-    len: usize,
-    tid: u64,
-    slot_at: impl Fn(usize) -> (u64, u32, u32),
-) -> Option<(u32, u32)> {
+pub fn stage_tid_htab_last_row(len: usize, tid: u64, slot_at: impl Fn(usize) -> (u64, u32, u32)) -> Option<(u32, u32)> {
     if len == 0 {
         return None;
     }
@@ -197,9 +187,7 @@ pub fn stage_tid_htab_last_row(
 /// Computes power-of-two capacity for the staged partition hash table.
 #[inline]
 pub fn stage_part_htab_cap(nparts: usize) -> u32 {
-    ((nparts as u32).saturating_mul(4))
-        .max(16)
-        .next_power_of_two()
+    ((nparts as u32).saturating_mul(4)).max(16).next_power_of_two()
 }
 
 /// Populates open-addressing partition hash table (`1`-based indices) from `part_id_at`.
@@ -279,8 +267,5 @@ pub fn stage_del_run_extent(
 /// Groups contiguous equal `subxid` runs in `subxids`, returning `(subxid, count)` pairs
 /// for `sift_derived_queue_change`.
 pub fn stage_subxid_runs(subxids: &[u32]) -> Vec<(u32, usize)> {
-    subxids
-        .chunk_by(|a, b| a == b)
-        .map(|grp| (grp[0], grp.len()))
-        .collect()
+    subxids.chunk_by(|a, b| a == b).map(|grp| (grp[0], grp.len())).collect()
 }

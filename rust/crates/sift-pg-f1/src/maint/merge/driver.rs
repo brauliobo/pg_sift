@@ -7,26 +7,21 @@ use crate::consts::{SIFT_MERGE_FANIN, SIFT_SEG_UNIT};
 use crate::maint::inspect_orch::sift_rs_maint_buf_rows;
 use crate::maint::merge::exec::merge_segments_simple;
 use crate::maint::merge::orch::{
-    sift_rs_maint_force_min_ok, sift_rs_maint_pick_ov_runs, sift_rs_maint_switch_bounds,
-    sift_rs_maint_use_partitions,
+    sift_rs_maint_force_min_ok, sift_rs_maint_pick_ov_runs, sift_rs_maint_switch_bounds, sift_rs_maint_use_partitions,
 };
 use crate::maint::orch::{
     sift_rs_maint_clean_apart, sift_rs_maint_keep_overlays, sift_rs_maint_rewrite_due_tally,
     sift_rs_maint_scope_chained, sift_rs_maint_wbuf_read_due,
 };
-use crate::maint::pick::{
-    sift_rs_maint_cheapest_window, sift_rs_maint_merge_settled, sift_rs_maint_segs_settle,
-};
+use crate::maint::pick::{sift_rs_maint_cheapest_window, sift_rs_maint_merge_settled, sift_rs_maint_segs_settle};
 use crate::maint::pick_orch::{
-    OverlayEvC, RewriteViewC, RollStepC, sift_rs_maint_all_part, sift_rs_maint_mostly_dead,
-    sift_rs_maint_overlay_set, sift_rs_maint_pick_big_overlays_view,
-    sift_rs_maint_pick_rewrite_view,
+    OverlayEvC, RewriteViewC, RollStepC, sift_rs_maint_all_part, sift_rs_maint_mostly_dead, sift_rs_maint_overlay_set,
+    sift_rs_maint_pick_big_overlays_view, sift_rs_maint_pick_rewrite_view,
 };
 use crate::maint::{
-    MAINT_FORCE_BOUNDED, MAINT_OVERLAY_ASKED, MAINT_PART_KB, MAINT_PASS_BYTES, MAINT_PASS_GEN,
-    MAINT_REDECIDED, SIFT_COL_AUTO_MERGE_BUFFER_PCT, SIFT_COL_AUTO_MERGE_FRAGMENTATION,
-    maint_after_build, maint_merge_workers, sift_rs_maint_is_partition, sift_rs_maint_merge_parts,
-    sift_rs_maint_overlay_worth,
+    MAINT_FORCE_BOUNDED, MAINT_OVERLAY_ASKED, MAINT_PART_KB, MAINT_PASS_BYTES, MAINT_PASS_GEN, MAINT_REDECIDED,
+    SIFT_COL_AUTO_MERGE_BUFFER_PCT, SIFT_COL_AUTO_MERGE_FRAGMENTATION, maint_after_build, maint_merge_workers,
+    sift_rs_maint_is_partition, sift_rs_maint_merge_parts, sift_rs_maint_overlay_worth,
 };
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::root::verify_orch::SiftDirPartC;
@@ -47,8 +42,7 @@ const MERGE_PER_INPUT_BYTES: usize = 196_608;
 pub(crate) use crate::consts::ROLL_PIECES;
 use crate::maint::merge::dispatch as merge;
 use crate::maint::merge::hooks::{
-    sift_cpg_mrg_mostly_dead_cb, sift_cpg_mrg_same_tier_cb, sift_cpg_mrg_spans_cb,
-    sift_cpg_mrg_wbuf_decoded_cb,
+    sift_cpg_mrg_mostly_dead_cb, sift_cpg_mrg_same_tier_cb, sift_cpg_mrg_spans_cb, sift_cpg_mrg_wbuf_decoded_cb,
 };
 pub(crate) struct MrgEnv {
     pub relid: u32,
@@ -109,12 +103,7 @@ pub(crate) fn pass_limit(env: &MrgEnv) -> u64 {
     }
     (env.maint_mem as u64) * 16
 }
-fn buf_share_due(
-    index: *mut HostRel,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
-    rows: u64,
-) -> Result<bool, SiftError> {
+fn buf_share_due(index: *mut HostRel, segs: *const SiftSegEntry, nsegs: c_int, rows: u64) -> Result<bool, SiftError> {
     let mut buf = 0u64;
     unsafe { sift_rs_maint_buf_rows(index, opt_slice(segs, nsegs.max(0) as usize), &mut buf) }?;
     let pct = f64::from_bits(SIFT_COL_AUTO_MERGE_BUFFER_PCT.load(Ordering::Relaxed));
@@ -140,15 +129,7 @@ fn clean_apart(
         let scx = c.cast::<HostMemCtx>();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
         let mut apart = false;
-        let res = sift_rs_maint_clean_apart(
-            index,
-            scx,
-            sel,
-            n,
-            vac_cap,
-            sift_cpg_mrg_spans_cb,
-            &mut apart,
-        );
+        let res = sift_rs_maint_clean_apart(index, scx, sel, n, vac_cap, sift_cpg_mrg_spans_cb, &mut apart);
         drop(_old_mcxt);
         let _ = host_mcxt_delete(scx);
         res?;
@@ -221,11 +202,7 @@ pub(crate) fn pick_rewrite_impl(
                 (env.maint_mem / 1024) as c_int,
                 env.max_wal_mb,
                 env.is_index && env.key_cut,
-                if env.is_index && env.key_cut {
-                    env.cut_leaf
-                } else {
-                    0
-                },
+                if env.is_index && env.key_cut { env.cut_leaf } else { 0 },
                 dir_units,
                 pass_limit(env),
                 par_bytes(),
@@ -267,9 +244,7 @@ pub(crate) fn pick_merge_impl(
         }
         .max(0) as usize;
         let par_budget = merge::environment(index, p_workers as i64)?.maint_mem;
-        let fan = ((par_budget * 2 / 5 / MERGE_PER_INPUT_BYTES)
-            .max(2)
-            .min(env.fanin_limit)) as c_int;
+        let fan = ((par_budget * 2 / 5 / MERGE_PER_INPUT_BYTES).max(2).min(env.fanin_limit)) as c_int;
         use_partitions(segs, nsegs, env);
         MAINT_FORCE_BOUNDED.store(false, Ordering::Relaxed);
         let wm_kb = (env.maint_mem / 1024) as c_int;
@@ -284,11 +259,7 @@ pub(crate) fn pick_merge_impl(
                 #[cfg(feature = "testing")]
                 let kb = {
                     let skb = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(Ordering::Relaxed);
-                    if kb == 0 && kc && skb > 0 && !maint_after_build.load(Ordering::Relaxed) {
-                        skb as u64
-                    } else {
-                        kb
-                    }
+                    if kb == 0 && kc && skb > 0 && !maint_after_build.load(Ordering::Relaxed) { skb as u64 } else { kb }
                 };
                 let min_ok = sift_rs_maint_force_min_ok(
                     index,
@@ -377,18 +348,10 @@ pub(crate) fn pick_merge_impl(
                 || clean_apart(index, nsegs, sel, n, env.vac_cap)?
             {
                 let nb = pick_big_overlays_impl(index, snap, env, sel)?;
-                n = if nb > 0 {
-                    nb
-                } else {
-                    merge_pick(snap.cast(), false, true)?
-                };
+                n = if nb > 0 { nb } else { merge_pick(snap.cast(), false, true)? };
             }
         }
-        Ok(if n > fan {
-            sift_rs_maint_cheapest_window(sel, n, fan)
-        } else {
-            n
-        })
+        Ok(if n > fan { sift_rs_maint_cheapest_window(sel, n, fan) } else { n })
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -405,11 +368,7 @@ pub(crate) fn merge_switch_impl(
     known: *const [u8; SIFT_BOUND_BYTES],
 ) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
-    let pn = if crate::maint::sift_test_col_record_partitions.load(Ordering::Relaxed) {
-        pn
-    } else {
-        0
-    };
+    let pn = if crate::maint::sift_test_col_record_partitions.load(Ordering::Relaxed) { pn } else { 0 };
     let mut docs: i64 = 0;
     for i in 0..(nout.max(0) as usize) {
         docs += unsafe { (*out_segs.add(i)).ndocs } as i64;
@@ -445,9 +404,7 @@ pub(crate) fn merge_switch_impl(
     )?;
     if nout >= n {
         let env = read_env(index)?;
-        unsafe {
-            sift_rs_maint_segs_settle(env.relid, (env.maint_mem / 1024) as c_int, out_segs, nout)
-        };
+        unsafe { sift_rs_maint_segs_settle(env.relid, (env.maint_mem / 1024) as c_int, out_segs, nout) };
     }
     Ok(())
 }
@@ -468,8 +425,7 @@ fn scope_pick_impl(
         if !force {
             sift_rs_maint_keep_overlays(fam_segs, fam_nsegs);
         }
-        let mut n = merge::pick(index, fam, force, sel.cast(), false)
-            .inspect_err(|_| dir_free(fam.cast()))? as c_int;
+        let mut n = merge::pick(index, fam, force, sel.cast(), false).inspect_err(|_| dir_free(fam.cast()))? as c_int;
         let wm_kb = (env.maint_mem / 1024) as c_int;
         if force && n > 1 {
             let settled = sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n);
@@ -569,12 +525,7 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
                 }
             }
             let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
-            let nout = merge_segments_simple(
-                index,
-                sel.as_ptr(),
-                n,
-                if pkb > 0 { (pkb as u64) * 1024 } else { 0 },
-            )?;
+            let nout = merge_segments_simple(index, sel.as_ptr(), n, if pkb > 0 { (pkb as u64) * 1024 } else { 0 })?;
             prog |= nout < n;
             break;
         }
@@ -584,10 +535,7 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
     res?;
     Ok(prog)
 }
-pub unsafe fn sift_rs_maint_wbuf_read_due_idx(
-    index: *mut HostRel,
-    out_due: *mut bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_maint_wbuf_read_due_idx(index: *mut HostRel, out_due: *mut bool) -> Result<(), SiftError> {
     unsafe {
         let env = read_env(index)?;
         let (snap, segs, nsegs, meta) = dir_read(index, false)?;
@@ -634,22 +582,14 @@ pub unsafe fn sift_rs_maint_mostly_dead_idx(
         sift_rs_maint_mostly_dead(index, e, mcxt, env.dead_pct, out_dead)
     }
 }
-pub unsafe fn sift_rs_maint_rewrite_due_idx(
-    index: *mut HostRel,
-    out_why: *mut *const c_char,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *const c_char) -> Result<(), SiftError> {
     unsafe {
         let env = read_env(index)?;
         MAINT_PASS_BYTES.store(0, Ordering::Relaxed);
         MAINT_PASS_GEN.store(0, Ordering::Relaxed);
         MAINT_OVERLAY_ASKED.store(false, Ordering::Relaxed);
         MAINT_REDECIDED.store(false, Ordering::Relaxed);
-        let ac = merge::allocate(
-            c"sift_col rewrite due".as_ptr().cast(),
-            env.maint_mem as u64,
-            1,
-            false,
-        )?;
+        let ac = merge::allocate(c"sift_col rewrite due".as_ptr().cast(), env.maint_mem as u64, 1, false)?;
         let cx = ac.allocation.cast::<HostMemCtx>();
         let mt = ac.tracker;
         let (snap, segs, nsegs, _) = dir_read(index, true)?;
@@ -664,11 +604,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
             let (mut ev, mut ov_ok) = (OverlayEvC::default(), false);
             sift_rs_maint_overlay_set(
                 env.is_index && env.key_cut,
-                if env.is_index && env.key_cut {
-                    env.cut_leaf
-                } else {
-                    0
-                },
+                if env.is_index && env.key_cut { env.cut_leaf } else { 0 },
                 env.max_wal_mb,
                 &*v,
                 take.as_mut_ptr(),
@@ -676,24 +612,10 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
                 &mut ov_ok,
             )?;
             let ax = merge::rewrite_stats(index, snap)?;
-            let merge::RewriteStatsResult {
-                scans_paid,
-                covered,
-                shared,
-                shared_listed,
-            } = ax;
+            let merge::RewriteStatsResult { scans_paid, covered, shared, shared_listed } = ax;
             let ov_due = ov_ok
-                && sift_rs_maint_overlay_worth(
-                    scans_paid as f64,
-                    ev.forced,
-                    ev.n,
-                    ev.rows,
-                    ev.units,
-                    ev.sum,
-                    ev.cover,
-                );
-            let (mut rows, mut listed, mut dirty, mut over_listed, mut stale) =
-                (0u64, 0u64, 0u64, 0u64, false);
+                && sift_rs_maint_overlay_worth(scans_paid as f64, ev.forced, ev.n, ev.rows, ev.units, ev.sum, ev.cover);
+            let (mut rows, mut listed, mut dirty, mut over_listed, mut stale) = (0u64, 0u64, 0u64, 0u64, false);
             sift_rs_maint_rewrite_due_tally(
                 &*v,
                 part,
@@ -711,16 +633,9 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
                 c"dirty units".as_ptr()
             } else if ko >= 2 {
                 c"key ranges overlap".as_ptr()
-            } else if covered > 0
-                && (!part || over_listed > 0)
-                && (listed as f64) >= frag * (covered as f64)
-            {
+            } else if covered > 0 && (!part || over_listed > 0) && (listed as f64) >= frag * (covered as f64) {
                 c"fragmented units".as_ptr()
-            } else if after_b
-                && env.key_cut
-                && shared > 1
-                && (shared_listed as f64) >= frag * (shared as f64)
-            {
+            } else if after_b && env.key_cut && shared > 1 && (shared_listed as f64) >= frag * (shared as f64) {
                 c"fragmented units".as_ptr()
             } else if ov_due {
                 MAINT_OVERLAY_ASKED.store(true, Ordering::Relaxed);

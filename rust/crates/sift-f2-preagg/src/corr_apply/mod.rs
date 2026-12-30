@@ -17,12 +17,11 @@ use crate::reader::{BytesPartSource, PreaggPartReader};
 use crate::soa::pack::SoaPackOptions;
 use crate::spec::{date_month, trunc_stride, trunc_value};
 use crate::wire::{
-    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum,
-    PreaggGroupHdr, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT,
-    SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_MULT_SAT, SIFT_PDIST_OVERFLOW,
-    SIFT_PDIST_PATCHED, SIFT_PDIST_SAT_TOUCHED, SIFT_PGRP_DIST_OVERFLOW, SIFT_PREAGG_MAX_CUBES,
-    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, enum_hash, key_cmp,
+    DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum, PreaggGroupHdr,
+    PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
+    SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK,
+    SIFT_PDIST_MULT_SAT, SIFT_PDIST_OVERFLOW, SIFT_PDIST_PATCHED, SIFT_PDIST_SAT_TOUCHED, SIFT_PGRP_DIST_OVERFLOW,
+    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, enum_hash, key_cmp,
 };
 
 pub(crate) const SIFT_CORR_VAL_NULL: u8 = 0x01;
@@ -99,9 +98,10 @@ fn parse_corr_row(payload: &[u8], off: u32, len: u32) -> Option<(Vec<CorrVal>, &
 
 fn find_val(vals: &[CorrVal], leaf: u16, elem_idx: Option<u32>) -> Option<CorrVal> {
     match elem_idx {
-        None => vals.iter().copied().find(|v| {
-            v.leaf == leaf && (v.isnull & (SIFT_CORR_VAL_GROUP | SIFT_CORR_VAL_CHILD)) == 0
-        }),
+        None => vals
+            .iter()
+            .copied()
+            .find(|v| v.leaf == leaf && (v.isnull & (SIFT_CORR_VAL_GROUP | SIFT_CORR_VAL_CHILD)) == 0),
         Some(target) => {
             let mut seen = 0u32;
             for &v in vals {
@@ -208,30 +208,17 @@ fn corr_matches(c: &CorrRecord, filters: &[CorrFilter], g: u32, by_granule: bool
                 continue;
             }
         }
-        return if f.reject_dv && (c.flags & SIFT_XFORM_CORR_F_DV) != 0 {
-            -1
-        } else {
-            1
-        };
+        return if f.reject_dv && (c.flags & SIFT_XFORM_CORR_F_DV) != 0 { -1 } else { 1 };
     }
     0
 }
 
-fn corr_dist_add_one(
-    ref_in: PreaggDistRef,
-    bytes: &[u8],
-    val: i64,
-    dst_dist: &mut Vec<u8>,
-) -> Option<PreaggDistRef> {
+fn corr_dist_add_one(ref_in: PreaggDistRef, bytes: &[u8], val: i64, dst_dist: &mut Vec<u8>) -> Option<PreaggDistRef> {
     let mode = ref_in.mode & SIFT_PDIST_MODE_MASK;
     if mode == SIFT_PDIST_OVERFLOW {
         return None;
     }
-    let mut pairs = if mode == SIFT_PDIST_EMPTY {
-        Vec::new()
-    } else {
-        decode_int_distinct(&ref_in, bytes).ok()?
-    };
+    let mut pairs = if mode == SIFT_PDIST_EMPTY { Vec::new() } else { decode_int_distinct(&ref_in, bytes).ok()? };
     match pairs.binary_search_by_key(&val, |&(v, _)| v) {
         Ok(idx) => {
             if pairs[idx].1 == SIFT_PDIST_MULT_SAT {
@@ -293,12 +280,7 @@ fn corr_dist_apply(
     }
 }
 
-fn apply_elem_enum(
-    cell: &mut PreaggCell,
-    v: Option<CorrVal>,
-    strs: &[u8],
-    is_add: bool,
-) -> Option<Option<usize>> {
+fn apply_elem_enum(cell: &mut PreaggCell, v: Option<CorrVal>, strs: &[u8], is_add: bool) -> Option<Option<usize>> {
     let v = v?;
     if (v.isnull & SIFT_CORR_VAL_NULL) != 0 {
         return Some(None);
@@ -344,9 +326,10 @@ fn apply_one_row_cell(
         *key_slot = corr_decode_dim(cd, d, dicts, v, strs, &mut null_mask)?;
     }
     let ndims = usize::from(cd.ndims);
-    let cell_idx = match cells.iter().position(|c| {
-        key_cmp(c.hdr.dim_null_mask, &c.hdr.keys, null_mask, &keys, ndims) == Ordering::Equal
-    }) {
+    let cell_idx = match cells
+        .iter()
+        .position(|c| key_cmp(c.hdr.dim_null_mask, &c.hdr.keys, null_mask, &keys, ndims) == Ordering::Equal)
+    {
         Some(idx) => idx,
         None if is_add => {
             let mut c = PreaggCell::empty_for_cube(cd);
@@ -377,10 +360,7 @@ fn apply_one_row_cell(
         if let Some(pos) = list.iter().position(|a| a.cell_idx == cell_idx) {
             pos
         } else {
-            list.push(FactAcc {
-                cell_idx,
-                ..FactAcc::default()
-            });
+            list.push(FactAcc { cell_idx, ..FactAcc::default() });
             list.len() - 1
         }
     });
@@ -450,14 +430,8 @@ fn apply_one_row_cell(
         if (v.isnull & SIFT_CORR_VAL_NULL) != 0 {
             continue;
         }
-        let slot = if cd.bin_meas != 0 {
-            d * (SIFT_PAG_NBINS + 1) + bin_idx
-        } else {
-            d
-        };
-        if slot >= cell.dists.len()
-            || !corr_dist_apply(reader, local_dist, &mut cell.dists[slot], v.val, is_add)
-        {
+        let slot = if cd.bin_meas != 0 { d * (SIFT_PAG_NBINS + 1) + bin_idx } else { d };
+        if slot >= cell.dists.len() || !corr_dist_apply(reader, local_dist, &mut cell.dists[slot], v.val, is_add) {
             return None;
         }
     }
@@ -472,20 +446,11 @@ pub(crate) fn neumaier_accum(sum: &mut f64, comp: &mut f64, nonfinite: &mut bool
         return;
     }
     let t = *sum + v;
-    *comp += if sum.abs() >= v.abs() {
-        (*sum - t) + v
-    } else {
-        (v - t) + *sum
-    };
+    *comp += if sum.abs() >= v.abs() { (*sum - t) + v } else { (v - t) + *sum };
     *sum = t;
 }
 
-fn update_fact_acc(
-    cd: &PreaggCubeDesc,
-    fa: &mut FactAcc,
-    vals: &[CorrVal],
-    elem_idx: Option<u32>,
-) -> bool {
+fn update_fact_acc(cd: &PreaggCubeDesc, fa: &mut FactAcc, vals: &[CorrVal], elem_idx: Option<u32>) -> bool {
     for m in 0..usize::from(cd.nmeasures) {
         let Some(v) = find_val(vals, cd.meas_leaf[m], elem_idx) else {
             return false;
@@ -512,12 +477,7 @@ fn update_fact_acc(
     true
 }
 
-fn flush_fact_accs(
-    cd: &PreaggCubeDesc,
-    cells: &mut [PreaggCell],
-    rfa: &[FactAcc],
-    is_add: bool,
-) -> bool {
+fn flush_fact_accs(cd: &PreaggCubeDesc, cells: &mut [PreaggCell], rfa: &[FactAcc], is_add: bool) -> bool {
     for a in rfa {
         let cell = &mut cells[a.cell_idx];
         if is_add {
@@ -579,8 +539,7 @@ pub fn apply_corrections_section(
         allow_seek,
     }: ApplyCorrectionsSectionArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Option<Vec<u8>> {
-    let mut reader =
-        PreaggPartReader::open(BytesPartSource::new(pa_data.to_vec()), dicts.len(), 0).ok()?;
+    let mut reader = PreaggPartReader::open(BytesPartSource::new(pa_data.to_vec()), dicts.len(), 0).ok()?;
     let hdr_flags = reader.hdr().flags;
     let ncubes = usize::from(reader.hdr().ncubes);
     if ncubes == 0 || ncubes > SIFT_PREAGG_MAX_CUBES || reader.hdr().ngranules != ngranules {
@@ -593,17 +552,12 @@ pub fn apply_corrections_section(
         }
         for d in 0..usize::from(cd.ndims) {
             let dk = cd.dim_kind_at(d)?;
-            if !matches!(dk, DimKind::Int64 | DimKind::Dict32 | DimKind::Month)
-                && trunc_stride(dk) == 0
-            {
+            if !matches!(dk, DimKind::Int64 | DimKind::Dict32 | DimKind::Month) && trunc_stride(dk) == 0 {
                 return None;
             }
         }
         for m in 0..usize::from(cd.nmeasures) {
-            if !matches!(
-                cd.meas_kind_at(m)?,
-                MeasKind::Int64 | MeasKind::F4 | MeasKind::F8
-            ) {
+            if !matches!(cd.meas_kind_at(m)?, MeasKind::Int64 | MeasKind::F4 | MeasKind::F8) {
                 return None;
             }
         }
@@ -625,11 +579,7 @@ pub fn apply_corrections_section(
             let orig_len = cells.len();
 
             for pass in 0..2 {
-                let want = if pass == 0 {
-                    SIFT_XFORM_CORR_PREAGG_ADD
-                } else {
-                    SIFT_XFORM_CORR_PREAGG_SUB
-                };
+                let want = if pass == 0 { SIFT_XFORM_CORR_PREAGG_ADD } else { SIFT_XFORM_CORR_PREAGG_SUB };
                 let is_add = want == SIFT_XFORM_CORR_PREAGG_ADD;
                 for c in corrs {
                     if c.kind != want {
@@ -693,13 +643,7 @@ pub fn apply_corrections_section(
             let ndims = usize::from(cd.ndims);
             if cells.len() > orig_len && cells.len() > 1 {
                 sift_host::sort::sort_by(&mut cells[..], &mut |a, b| {
-                    key_cmp(
-                        a.hdr.dim_null_mask,
-                        &a.hdr.keys,
-                        b.hdr.dim_null_mask,
-                        &b.hdr.keys,
-                        ndims,
-                    )
+                    key_cmp(a.hdr.dim_null_mask, &a.hdr.keys, b.hdr.dim_null_mask, &b.hdr.keys, ndims)
                 });
             }
             let mut live_cells = Vec::with_capacity(cells.len());
@@ -716,14 +660,9 @@ pub fn apply_corrections_section(
                     if (dref.mode & SIFT_PDIST_SAT_TOUCHED) != 0 {
                         return None;
                     }
-                    if mode == crate::wire::SIFT_PDIST_INLINE_I64
-                        || mode == crate::wire::SIFT_PDIST_INLINE_U32
-                    {
+                    if mode == crate::wire::SIFT_PDIST_INLINE_I64 || mode == crate::wire::SIFT_PDIST_INLINE_U32 {
                         dref.mode = mode;
-                    } else if mode == SIFT_PDIST_EMPTY
-                        || mode == SIFT_PDIST_OVERFLOW
-                        || dref.len == 0
-                    {
+                    } else if mode == SIFT_PDIST_EMPTY || mode == SIFT_PDIST_OVERFLOW || dref.len == 0 {
                         dref.off = out_dist.len() as u32;
                         dref.len = 0;
                         dref.mode = mode;
@@ -736,9 +675,7 @@ pub fn apply_corrections_section(
                             let e = s.checked_add(usize::from(dref.len))?;
                             local_dist.get(s..e)?.to_vec()
                         } else {
-                            reader
-                                .read_dist_span(u64::from(dref.off), u64::from(dref.len))
-                                .ok()?
+                            reader.read_dist_span(u64::from(dref.off), u64::from(dref.len)).ok()?
                         };
                         let off = out_dist.len() as u32;
                         out_dist.extend_from_slice(&dbytes);
@@ -762,11 +699,7 @@ pub fn apply_corrections_section(
         &all_granules,
         hdr_flags,
         &out_dist,
-        SoaPackOptions {
-            allow_soa: true,
-            allow_v9_seek: allow_seek,
-            allow_rollup_elide: true,
-        },
+        SoaPackOptions { allow_soa: true, allow_v9_seek: allow_seek, allow_rollup_elide: true },
     )
     .ok()
 }
@@ -814,8 +747,7 @@ pub fn patch_contrib_sections(
         return None;
     }
     let ncols = prior.dicts.len();
-    let mut pr =
-        PreaggPartReader::open(BytesPartSource::new(prior.sec_bytes.to_vec()), ncols, 0).ok()?;
+    let mut pr = PreaggPartReader::open(BytesPartSource::new(prior.sec_bytes.to_vec()), ncols, 0).ok()?;
     let hdr_flags = pr.hdr().flags;
     let ncubes = usize::from(pr.hdr().ncubes);
     if ncubes == 0 || ncubes > SIFT_PREAGG_MAX_CUBES || pr.hdr().ngranules != 1 {
@@ -835,9 +767,7 @@ pub fn patch_contrib_sections(
 
     let mut added_readers = Vec::with_capacity(added.len());
     for a in added {
-        let r =
-            PreaggPartReader::open(BytesPartSource::new(a.sec_bytes.to_vec()), a.dicts.len(), 0)
-                .ok()?;
+        let r = PreaggPartReader::open(BytesPartSource::new(a.sec_bytes.to_vec()), a.dicts.len(), 0).ok()?;
         if usize::from(r.hdr().ncubes) != ncubes || r.hdr().ngranules != 1 {
             return None;
         }
@@ -845,9 +775,7 @@ pub fn patch_contrib_sections(
     }
     let mut retired_readers = Vec::with_capacity(retired.len());
     for t in retired {
-        let r =
-            PreaggPartReader::open(BytesPartSource::new(t.sec_bytes.to_vec()), t.dicts.len(), 0)
-                .ok()?;
+        let r = PreaggPartReader::open(BytesPartSource::new(t.sec_bytes.to_vec()), t.dicts.len(), 0).ok()?;
         if usize::from(r.hdr().ncubes) != ncubes || r.hdr().ngranules != 1 {
             return None;
         }
@@ -863,8 +791,7 @@ pub fn patch_contrib_sections(
         }
         let mut cells: Vec<PreaggCell> = base_slice.to_vec();
         let ndims = usize::from(cd.ndims);
-        let mut idx_map: HashMap<(u16, [i64; SIFT_PREAGG_MAX_DIMS]), usize> =
-            HashMap::with_capacity(cells.len());
+        let mut idx_map: HashMap<(u16, [i64; SIFT_PREAGG_MAX_DIMS]), usize> = HashMap::with_capacity(cells.len());
         for (i, c) in cells.iter().enumerate() {
             let mut ks = [0i64; SIFT_PREAGG_MAX_DIMS];
             ks[..ndims].copy_from_slice(&c.hdr.keys[..ndims]);
@@ -918,13 +845,7 @@ pub fn patch_contrib_sections(
         cells.retain(|c| c.hdr.row_count > 0);
         if cells.len() > 1 {
             sift_host::sort::sort_by(&mut cells[..], &mut |a, b| {
-                key_cmp(
-                    a.hdr.dim_null_mask,
-                    &a.hdr.keys,
-                    b.hdr.dim_null_mask,
-                    &b.hdr.keys,
-                    ndims,
-                )
+                key_cmp(a.hdr.dim_null_mask, &a.hdr.keys, b.hdr.dim_null_mask, &b.hdr.keys, ndims)
             });
         }
         cd.max_groups_per_gran = cells.len() as u32;
@@ -938,11 +859,7 @@ pub fn patch_contrib_sections(
         &all_granules,
         hdr_flags,
         &[],
-        SoaPackOptions {
-            allow_soa: true,
-            allow_v9_seek: allow_seek,
-            allow_rollup_elide: true,
-        },
+        SoaPackOptions { allow_soa: true, allow_v9_seek: allow_seek, allow_rollup_elide: true },
     )
     .ok()
 }
@@ -963,18 +880,10 @@ pub const fn synopsis_cube_wire_size(
     }
     let nc = ncubes as usize;
     if nc == 0 {
-        return if tail_len == hdr_len && (version == 1 || version == 2 || version == 3) {
-            v3_sz
-        } else {
-            0
-        };
+        return if tail_len == hdr_len && (version == 1 || version == 2 || version == 3) { v3_sz } else { 0 };
     }
     if version == 1 {
-        if tail_len == hdr_len + nc * base_cell_sz {
-            base_cell_sz
-        } else {
-            0
-        }
+        if tail_len == hdr_len + nc * base_cell_sz { base_cell_sz } else { 0 }
     } else if version == 2 {
         if tail_len == hdr_len + nc * v2_sz {
             v2_sz

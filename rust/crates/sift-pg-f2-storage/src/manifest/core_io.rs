@@ -2,12 +2,10 @@ use crate::manifest::{CSiftExtent, page_mut, page_ref, write_out_slice};
 use core::ffi::c_char;
 use sift_f2_fsm::coalesce::{extents_contain_block, sort_extents_and_max_end};
 use sift_f2_manifest::block_walk::{
-    c_block_kind_extent_name, c_block_kind_label, dedup_sorted_blocks, lost_pool_blocks,
-    mark_pool_seen,
+    c_block_kind_extent_name, c_block_kind_label, dedup_sorted_blocks, lost_pool_blocks, mark_pool_seen,
 };
 use sift_f2_manifest::io::{
-    SiftBlockReq, extent_stream_next_range, extent_stream_next_req, extent_stream_seek,
-    max_block_no,
+    SiftBlockReq, extent_stream_next_range, extent_stream_next_req, extent_stream_seek, max_block_no,
 };
 use sift_f2_manifest::meta::{meta_seal_buf, page_seal_buf, page_sum_ok_buf};
 use sift_f2_manifest::vm_page::{
@@ -33,11 +31,8 @@ pub unsafe fn sift_rs_ios_next_req(
         if reqs.is_null() || nreqs == 0 {
             return false;
         }
-        let (Some(cur), Some(idx_out), Some(blk_out)) = (
-            req_cursor.as_mut(),
-            out_req_idx.as_mut(),
-            out_blkno.as_mut(),
-        ) else {
+        let (Some(cur), Some(idx_out), Some(blk_out)) = (req_cursor.as_mut(), out_req_idx.as_mut(), out_blkno.as_mut())
+        else {
             return false;
         };
         let slice = sift_pg_base::guard::opt_slice(reqs, nreqs as usize);
@@ -66,12 +61,9 @@ pub unsafe fn sift_rs_ios_next_range(
         if extents.is_null() || pagestart.is_null() || nextents == 0 {
             return false;
         }
-        let (Some(ec), Some(cl), Some(idx_out), Some(blk_out)) = (
-            ext_cursor.as_mut(),
-            cur_lpage.as_mut(),
-            out_req_idx.as_mut(),
-            out_blkno.as_mut(),
-        ) else {
+        let (Some(ec), Some(cl), Some(idx_out), Some(blk_out)) =
+            (ext_cursor.as_mut(), cur_lpage.as_mut(), out_req_idx.as_mut(), out_blkno.as_mut())
+        else {
             return false;
         };
         let (exts, ps) = (
@@ -88,9 +80,7 @@ pub unsafe fn sift_rs_ios_next_range(
         let starts_slice = [exts[cur].start];
         let ps_slice = [ps[cur]];
         let mut local_cursor = 0usize;
-        let Some(meta) =
-            extent_stream_next_range(&starts_slice, &ps_slice, &mut local_cursor, cl, end_lpage)
-        else {
+        let Some(meta) = extent_stream_next_range(&starts_slice, &ps_slice, &mut local_cursor, cl, end_lpage) else {
             return false;
         };
         *ec = cur as u32;
@@ -139,9 +129,7 @@ pub unsafe fn sift_rs_bulk_run_sort_extents(
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(max_dst) = out_max_end.as_mut() else {
-            return Err(SiftError::invalid(
-                "sift_rs_bulk_run_sort_extents: out_max_end must not be null",
-            ));
+            return Err(SiftError::invalid("sift_rs_bulk_run_sort_extents: out_max_end must not be null"));
         };
         if n <= 0 || extents.is_null() {
             *max_dst = 0;
@@ -190,12 +178,7 @@ pub(crate) unsafe fn sift_rs_vm_page_nonzero_words(page: *const u8) -> i32 {
     };
     vm_page_nonzero_words(buf) as i32
 }
-pub(crate) unsafe fn sift_rs_vm_page_or(
-    page: *mut u8,
-    word_idx: *const u16,
-    bit_or: *const u64,
-    nwords: i32,
-) {
+pub(crate) unsafe fn sift_rs_vm_page_or(page: *mut u8, word_idx: *const u16, bit_or: *const u64, nwords: i32) {
     unsafe {
         if nwords <= 0 || word_idx.is_null() || bit_or.is_null() {
             return;
@@ -221,11 +204,7 @@ pub(crate) unsafe fn sift_rs_vm_page_clear(page: *mut u8, vblock: u32, flags: u8
         vm_page_clear_block(buf, vblock, flags);
     }
 }
-pub(crate) unsafe fn sift_rs_vm_page_clear_words(
-    page: *mut u8,
-    words: *const u64,
-    nwords: usize,
-) -> bool {
+pub(crate) unsafe fn sift_rs_vm_page_clear_words(page: *mut u8, words: *const u64, nwords: usize) -> bool {
     unsafe {
         if words.is_null() || nwords == 0 {
             return false;
@@ -300,13 +279,5 @@ pub unsafe fn sift_rs_block_walk_lost_pool(
     out_n: &mut u32,
 ) -> Result<(), SiftError> {
     let blks = lost_pool_blocks(pool_lo, pool_mask, pool_seen, pool_span, high_water);
-    unsafe {
-        write_out_slice(
-            &blks,
-            out,
-            out_cap as usize,
-            out_n,
-            "sift_rs_block_walk_lost_pool",
-        )
-    }
+    unsafe { write_out_slice(&blks, out, out_cap as usize, out_n, "sift_rs_block_walk_lost_pool") }
 }

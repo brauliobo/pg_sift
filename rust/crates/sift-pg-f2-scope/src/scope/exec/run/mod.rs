@@ -19,22 +19,18 @@ pub mod topk;
 pub mod topk_fetch;
 pub mod window;
 use crate::f2::scope::common::Datum;
-use crate::f2::scope::exec::lookup_prep::{
-    sift_f2_scope_lookup_free, sift_rs_scope_lookup_prepare,
-};
+use crate::f2::scope::exec::lookup_prep::{sift_f2_scope_lookup_free, sift_rs_scope_lookup_prepare};
 use crate::f2::scope::exec::merge::{
-    sift_rs_scope_merge_begin, sift_rs_scope_merge_emit_counted, sift_scope_merge_dset1_meas,
-    sift_scope_merge_free,
+    sift_rs_scope_merge_begin, sift_rs_scope_merge_emit_counted, sift_scope_merge_dset1_meas, sift_scope_merge_free,
 };
 use crate::scope::exec::run::core::{
     apply_period_shift, month_window, scope_key_datum, scope_key_list, verify_member_cover,
 };
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
-    css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
-    plan_keymap, rel_close, rel_info, rel_open, release_relation, repeatable_read_state,
-    scope_close, scope_open_summary, scube_free, scube_none, start_memory_tracking, state_tail,
-    tz_is_utc,
+    css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, plan_keymap,
+    rel_close, rel_info, rel_open, release_relation, repeatable_read_state, scope_close, scope_open_summary,
+    scube_free, scube_none, start_memory_tracking, state_tail, tz_is_utc,
 };
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use ::core::ffi::c_void;
@@ -83,10 +79,7 @@ impl Default for OpenSource {
             kr_nulls: Vec::new(),
             keys_read: 0,
             dim_prepared: false,
-            dx: abi::CSiftScopeDimExec {
-                joins: ptr::null_mut(),
-                filters: ptr::null_mut(),
-            },
+            dx: abi::CSiftScopeDimExec { joins: ptr::null_mut(), filters: ptr::null_mut() },
             dim_ext: abi::CSiftScopeDimExt {
                 use_ext: false,
                 joins: ptr::null_mut(),
@@ -145,24 +138,13 @@ unsafe fn open_nth_source(
             }
             let cm = css_meta(st_ptr);
             let layout = abi::scope_input_layout(spec, cm.nps, -1);
-            let rel_ps = if layout.ps_key_rel >= 0 {
-                list_nth(cm.ps_list.cast(), layout.ps_key_rel)
-            } else {
-                ptr::null_mut()
-            };
-            let Some(kl) = scope_key_list(
-                st.key.cast(),
-                st.key_type,
-                spec.key_array,
-                rel_ps,
-                st.km,
-                cm.ec,
-                spec.nkey_rel_groups,
-            )?
+            let rel_ps =
+                if layout.ps_key_rel >= 0 { list_nth(cm.ps_list.cast(), layout.ps_key_rel) } else { ptr::null_mut() };
+            let Some(kl) =
+                scope_key_list(st.key.cast(), st.key_type, spec.key_array, rel_ps, st.km, cm.ec, spec.nkey_rel_groups)?
             else {
                 st.fallback =
-                    c"the relations joined to the scope key give more keys than the summary is read for"
-                        .as_ptr();
+                    c"the relations joined to the scope key give more keys than the summary is read for".as_ptr();
                 return Ok(false);
             };
             os.keys = kl.keys;
@@ -270,11 +252,7 @@ unsafe fn read_one_source(
             }
             let sv = ScopeViewBorrowed::from_scope(sc);
             let keys_bound = sp.key_given || sp.key_rel;
-            st.nkeys = if keys_bound || sp.topk {
-                os.keys.len() as i64
-            } else {
-                i64::from(sv.nkeys())
-            };
+            st.nkeys = if keys_bound || sp.topk { os.keys.len() as i64 } else { i64::from(sv.nkeys()) };
             if overflow && sp.nkey_rel_groups > 0 && !sp.by_key {
                 st.fallback = c"dimension groups exceed the scope limit".as_ptr();
                 st.sc = ptr::null_mut();
@@ -360,16 +338,8 @@ unsafe fn read_open_sources(
 ) -> Result<bool, SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
-        let saved = SavedSource {
-            spec: st.spec,
-            rel: st.rel,
-            km: st.km,
-        };
-        let merge = if opened.len() != 1 {
-            sift_rs_scope_merge_begin(spec)?
-        } else {
-            ptr::null_mut()
-        };
+        let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
+        let merge = if opened.len() != 1 { sift_rs_scope_merge_begin(spec)? } else { ptr::null_mut() };
         st.merge = merge;
         st.w_cur = w;
         let mut ok = true;
@@ -401,17 +371,16 @@ unsafe fn read_open_sources(
         let res = if ok && !merge.is_null() {
             let d1m = sift_scope_merge_dset1_meas(merge.cast());
             st.dset1_meas = d1m;
-            sift_rs_scope_merge_emit_counted(merge.cast(), ptr::null(), st_ptr, ptr::null_mut())
-                .and_then(|()| {
-                    if d1m != -2
-                        && !st.inexact
-                        && st.nrows == 0
-                        && SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar())
-                    {
-                        emit_row(st_ptr, 0, 0, &*scube_none())?;
-                    }
-                    Ok(!st.inexact)
-                })
+            sift_rs_scope_merge_emit_counted(merge.cast(), ptr::null(), st_ptr, ptr::null_mut()).and_then(|()| {
+                if d1m != -2
+                    && !st.inexact
+                    && st.nrows == 0
+                    && SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar())
+                {
+                    emit_row(st_ptr, 0, 0, &*scube_none())?;
+                }
+                Ok(!st.inexact)
+            })
         } else {
             if !merge.is_null() {
                 sift_scope_merge_free(merge.cast());
@@ -425,11 +394,7 @@ unsafe fn read_open_sources(
     }
 }
 
-unsafe fn close_sources(
-    st_ptr: *mut PgCustomScanState,
-    saved: SavedSource,
-    opened: &mut [OpenSource],
-) {
+unsafe fn close_sources(st_ptr: *mut PgCustomScanState, saved: SavedSource, opened: &mut [OpenSource]) {
     unsafe {
         let st = state_tail(st_ptr);
         for os in opened.iter_mut() {
@@ -490,10 +455,7 @@ unsafe fn finish_run(
     }
 }
 
-unsafe fn scope_run_impl(
-    st_ptr: *mut PgCustomScanState,
-    estate: *mut PgExecutorState,
-) -> Result<(), SiftError> {
+unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutorState) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
         let spec_p = st.spec;
@@ -544,20 +506,16 @@ unsafe fn scope_run_impl(
                     st.hi_type.add(p * spec.nhi as usize),
                 );
                 if !month_window(cm.ec, spec, lo_p, lo_t, hi_p, hi_t, win)? {
-                    fallback = c"the time window has a NULL or infinite bound, or spans more months than the cubes are worth".as_ptr();
+                    fallback =
+                        c"the time window has a NULL or infinite bound, or spans more months than the cubes are worth"
+                            .as_ptr();
                     from_summary = false;
                 }
             }
             if from_summary && nscopes > 0 {
                 let span = union_window_spans(&wins);
-                let saved = SavedSource {
-                    spec: st.spec,
-                    rel: st.rel,
-                    km: st.km,
-                };
-                let mut opened: Vec<OpenSource> = (0..(nscopes as usize))
-                    .map(|_| OpenSource::default())
-                    .collect();
+                let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
+                let mut opened: Vec<OpenSource> = (0..(nscopes as usize)).map(|_| OpenSource::default()).collect();
                 let mut nopened = 0usize;
                 let _open_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(open_cx);
                 let mut run_res: Result<(), SiftError> = Ok(());
@@ -636,8 +594,7 @@ unsafe fn scope_run_impl(
                         }
                         st.period = p as i32;
                         apply_period_shift(st.scopes.cast(), st.spec, p as i32);
-                        match read_open_sources(st_ptr, spec_p.cast(), &mut opened[..nopened], win)
-                        {
+                        match read_open_sources(st_ptr, spec_p.cast(), &mut opened[..nopened], win) {
                             Ok(ok) => from_summary = ok,
                             Err(e) => {
                                 run_res = Err(e);

@@ -15,11 +15,7 @@ pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
             return 0;
         }
         if !tier_is_cold(opt.tier) {
-            return if sift_host_colz_available(SIFT_CC_ALG_LZ4) {
-                i32::from(SIFT_CC_ALG_LZ4)
-            } else {
-                0
-            };
+            return if sift_host_colz_available(SIFT_CC_ALG_LZ4) { i32::from(SIFT_CC_ALG_LZ4) } else { 0 };
         }
         if opt.alg > 0 {
             return opt.alg;
@@ -47,17 +43,10 @@ fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
         let mut zout = [0u8; SIFT_F8_BSS_SAMPLE * 8 + 256];
         let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_BSS_WIN);
         sift_f2d_gran_bss_encode_f8(samp.as_ptr(), sn, bss.as_mut_ptr());
-        let zlen = host_colz_compress(
-            alg,
-            0,
-            bss.as_ptr().cast(),
-            (sn as usize) * 8,
-            zout.as_mut_ptr().cast(),
-            zout.len(),
-        );
+        let zlen =
+            host_colz_compress(alg, 0, bss.as_ptr().cast(), (sn as usize) * 8, zout.as_mut_ptr().cast(), zout.len());
         if zlen > 0 {
-            ((zlen - zlen.min(SIFT_F8_BSS_FRAME)) as u64) * (nn as u64) / (sn as u64)
-                + SIFT_F8_BSS_FRAME as u64
+            ((zlen - zlen.min(SIFT_F8_BSS_FRAME)) as u64) * (nn as u64) / (sn as u64) + SIFT_F8_BSS_FRAME as u64
         } else {
             u64::MAX
         }
@@ -65,35 +54,19 @@ fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
 }
 fn f8_select_plan(vals: *const f64, nn: u32, opt: &CChunkOpts, is_f4: bool) -> F8Plan {
     unsafe {
-        let tz =
-            sift_codec::alprd_trailing_zeros(sift_pg_base::guard::opt_slice(vals, nn as usize));
+        let tz = sift_codec::alprd_trailing_zeros(sift_pg_base::guard::opt_slice(vals, nn as usize));
         let raw_cap = (nn as u64) * 8 * 95 / 100;
         let mut samp = [0.0f64; SIFT_F8_SAMPLE];
         let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_SAMPLE_WIN);
-        let walg = if tier_is_cold(opt.tier) {
-            wrap_alg(opt)
-        } else {
-            0
-        };
+        let walg = if tier_is_cold(opt.tier) { wrap_alg(opt) } else { 0 };
         let est_alp = sift_codec::est_alp(&samp[..sn as usize], nn, is_f4);
         let est_rd = sift_codec::est_alprd(&samp, sn, nn, tz);
         let est_bss = f8_est_bss(vals, nn, walg);
         let (primary, fallback) = choose_f8_picks(est_alp, est_rd, est_bss, raw_cap, walg != 0);
-        F8Plan {
-            primary,
-            fallback,
-            tz,
-            raw_cap,
-        }
+        F8Plan { primary, fallback, tz, raw_cap }
     }
 }
-fn put_alp_rd(
-    s: &mut CStringInfoData,
-    vals: &[f64],
-    _nn: c_int,
-    tz: i32,
-    raw_cap: u64,
-) -> Result<bool, SiftError> {
+fn put_alp_rd(s: &mut CStringInfoData, vals: &[f64], _nn: c_int, tz: i32, raw_cap: u64) -> Result<bool, SiftError> {
     let Some(sel) = sift_codec::float::alprd_select_best(vals, tz as u8) else {
         return Ok(false);
     };
@@ -120,38 +93,18 @@ fn put_alp(
 ) -> Result<bool, SiftError> {
     unsafe {
         let keys = scope_alloc_t::<i64>(nn.max(1) as usize, false)?;
-        for (slot, &v) in opt_slice_mut(keys, nn as usize)
-            .iter_mut()
-            .zip(opt_slice(vals, nn as usize))
-        {
+        for (slot, &v) in opt_slice_mut(keys, nn as usize).iter_mut().zip(opt_slice(vals, nn as usize)) {
             *slot = col_f8_key(v);
         }
         let npatch = sift_alp_npatch(vals, keys, nn);
-        let mut pol = SiftCcPolicy {
-            mode: 0,
-            alg: 0,
-            level: 0,
-            explicit_encs: 0,
-            encs: 0,
-            fast_decode: 0,
-        };
+        let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
         cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
-        let mut blob = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
+        let mut blob = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         let r = (|| {
             sb_init(&mut blob)?;
             let kind = if is_f4 { SIFT_CC_F4 } else { SIFT_CC_F8 };
             cc_encode_to_sb(&mut blob, kind, keys, nn as u32, &pol, None)?;
-            let patch_len = if npatch == 0 {
-                0
-            } else {
-                maxalign_u64((npatch as u64) * 4) + (npatch as u64) * 8
-            };
+            let patch_len = if npatch == 0 { 0 } else { maxalign_u64((npatch as u64) * 4) + (npatch as u64) * 8 };
             let ok = 8 + (blob.len as u64) + patch_len < raw_cap;
             if ok {
                 host_result!(sift_r3_alp_put_try(s, &blob, vals, keys, nn, npatch))?;
@@ -183,13 +136,7 @@ fn put_f8_pick(
                 Ok(true)
             }
             F8Pick::AlpRd => {
-                if !put_alp_rd(
-                    s,
-                    opt_slice(vals, nn.max(0) as usize),
-                    nn,
-                    plan.tz as i32,
-                    plan.raw_cap,
-                )? {
+                if !put_alp_rd(s, opt_slice(vals, nn.max(0) as usize), nn, plan.tz as i32, plan.raw_cap)? {
                     return Ok(false);
                 }
                 rf.enc |= SIFT_CENC_ALP_RD;
@@ -234,12 +181,7 @@ pub(super) fn put_f8(
         let plan = if nn >= 8 {
             f8_select_plan(vals, nn as u32, opt, is_f4)
         } else {
-            F8Plan {
-                primary: F8Pick::Raw,
-                fallback: F8Pick::Raw,
-                tz: 0,
-                raw_cap: 0,
-            }
+            F8Plan { primary: F8Pick::Raw, fallback: F8Pick::Raw, tz: 0, raw_cap: 0 }
         };
         let r = (|| {
             if !put_f8_pick(s, plan.primary, vals, nn, &plan, rf, opt, is_f4)? {
@@ -259,11 +201,7 @@ pub(super) fn wrap_chunk(
     deep: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let min_len = if probe {
-            SIFT_WRAP_HOT_MIN
-        } else {
-            SIFT_WRAP_MIN
-        };
+        let min_len = if probe { SIFT_WRAP_HOT_MIN } else { SIFT_WRAP_MIN };
         if alg <= 0
             || body.len < min_len
             || (body.len as u32) > SIFT_CHUNK_RAW_MAX
@@ -280,21 +218,14 @@ pub(super) fn wrap_chunk(
             if probe {
                 let mut clen = host_colz_compress(alg, 0, body.data.cast(), 512, buf.cast(), cap);
                 if clen == 0 || clen > 512 - 512 / 4 {
-                    clen = host_colz_compress(
-                        alg,
-                        0,
-                        body.data.add(body.len as usize - 512).cast(),
-                        512,
-                        buf.cast(),
-                        cap,
-                    );
+                    clen =
+                        host_colz_compress(alg, 0, body.data.add(body.len as usize - 512).cast(), 512, buf.cast(), cap);
                 }
                 if clen == 0 || clen > 512 - 512 / 4 {
                     return Ok(());
                 }
             }
-            let clen =
-                host_colz_compress(alg, 0, body.data.cast(), body.len as usize, buf.cast(), cap);
+            let clen = host_colz_compress(alg, 0, body.data.cast(), body.len as usize, buf.cast(), cap);
             let blen = body.len as usize;
             let thresh = blen - if deep { blen * 2 / 25 } else { blen / 8 };
             if clen != 0 && 8 + clen <= thresh {
@@ -342,11 +273,7 @@ pub(super) fn put_key_present(
                 let neg_bytes = 2 * (n - npresent) as u32;
                 rf.enc |= SIFT_ENC_KEY_HAS_MASK;
                 let h = if list_bytes <= neg_bytes && list_bytes <= bitmap_bytes {
-                    CKeyPresentHdr {
-                        mode: SIFT_KP_ARRAY16,
-                        count: npresent as u16,
-                        npresent: npresent as u32,
-                    }
+                    CKeyPresentHdr { mode: SIFT_KP_ARRAY16, count: npresent as u16, npresent: npresent as u32 }
                 } else if neg_bytes <= bitmap_bytes {
                     CKeyPresentHdr {
                         mode: SIFT_KP_NEG_ARRAY16,
@@ -354,17 +281,9 @@ pub(super) fn put_key_present(
                         npresent: npresent as u32,
                     }
                 } else {
-                    CKeyPresentHdr {
-                        mode: SIFT_KP_BITMAP,
-                        count: n as u16,
-                        npresent: npresent as u32,
-                    }
+                    CKeyPresentHdr { mode: SIFT_KP_BITMAP, count: n as u16, npresent: npresent as u32 }
                 };
-                sb_append_raw(
-                    s,
-                    (&raw const h).cast::<u8>(),
-                    core::mem::size_of::<CKeyPresentHdr>(),
-                )?;
+                sb_append_raw(s, (&raw const h).cast::<u8>(), core::mem::size_of::<CKeyPresentHdr>())?;
                 if h.mode == SIFT_KP_BITMAP {
                     put_flags_bitmap(s, flags.as_ptr(), n, false, false)?;
                 } else {
@@ -409,9 +328,7 @@ pub(crate) fn chunk_put_unwrapped_impl(
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
     if n < 0 || n > SIFT_GRANULE_ROWS as i32 {
-        return Err(invalid_err(format!(
-            "sift: a chunk holds {n} values, past the {SIFT_GRANULE_ROWS} of a granule"
-        )));
+        return Err(invalid_err(format!("sift: a chunk holds {n} values, past the {SIFT_GRANULE_ROWS} of a granule")));
     }
     let nn = put_validity(out, col.isnull, n, rf)?;
     if has_tags(col, n) {
@@ -448,24 +365,12 @@ pub(crate) fn chunk_put_impl(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    let mut out = CStringInfoData {
-        data: ptr::null_mut(),
-        len: 0,
-        maxlen: 0,
-        cursor: 0,
-        pad: 0,
-    };
+    let mut out = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     sb_init(&mut out)?;
     let r = (|| {
         chunk_put_unwrapped_impl(&mut out, ptr::null_mut(), col, n, rf, opt)?;
         if wrappable(rf.enc) && !(col.hint == SIFT_CHINT_UUID && tier_is_cold(opt.tier)) {
-            wrap_chunk(
-                &mut out,
-                wrap_alg(opt),
-                rf,
-                !tier_is_cold(opt.tier),
-                opt.tier == SIFT_TIER_COLD_L2,
-            )?;
+            wrap_chunk(&mut out, wrap_alg(opt), rf, !tier_is_cold(opt.tier), opt.tier == SIFT_TIER_COLD_L2)?;
         }
         sb_append_raw(body, out.data.cast::<u8>(), out.len as usize)
     })();

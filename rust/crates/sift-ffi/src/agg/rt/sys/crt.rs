@@ -1,12 +1,10 @@
 use sift_pg_agg_plan::hooks::SysCrtHooks;
 pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
-    cachebudget_evict_sift_cache_limit_bytes:
-        crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes,
+    cachebudget_evict_sift_cache_limit_bytes: crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes,
     sift_cache_register: crate::sys::crt::cachebudget_evict::sift_cache_register,
     cachebudget_evict_sift_cache_tick: crate::sys::crt::cachebudget_evict::sift_cache_tick,
     sift_cache_used_in_xact: crate::sys::crt::cachebudget_evict::sift_cache_used_in_xact,
-    cachebudget_ops_sift_cache_delete_context:
-        crate::sys::crt::cachebudget_ops::sift_cache_delete_context,
+    cachebudget_ops_sift_cache_delete_context: crate::sys::crt::cachebudget_ops::sift_cache_delete_context,
     sift_syscache_register: crate::sys::crt::dispatch::sift_syscache_register,
     sift_xact_touch: crate::sys::crt::dispatch::sift_xact_touch,
     core_clear_saved_err: |a0| {
@@ -49,60 +47,36 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     #[cfg(feature = "testing")]
     sift_mem_assert_within: crate::sys::crt::test::mem_leak::sift_mem_assert_within,
     sift_rs_vx_ext_str_concat: |bcx, d, a, b, strict, act, n, fail_at| unsafe {
-        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_concat(
-            crate::sys::crt::vexpr_ext::SiftRsVxExtStrConcatArgs {
-                bcx,
-                d,
-                a,
-                b,
-                strict,
-                act,
-                n,
-                fail_at,
-            },
-        )
+        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_concat(crate::sys::crt::vexpr_ext::SiftRsVxExtStrConcatArgs {
+            bcx,
+            d,
+            a,
+            b,
+            strict,
+            act,
+            n,
+            fail_at,
+        })
     },
-    sift_rs_vx_ext_str_unary: |bcx,
-                               d,
-                               a,
-                               upper,
-                               c_ctype,
-                               ascii_ok,
-                               act,
-                               n,
-                               fail_at,
-                               slow_ctx,
-                               slow_cb,
-                               err| unsafe {
-        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_unary(
-            crate::sys::crt::vexpr_ext::SiftRsVxExtStrUnaryArgs {
-                bcx,
-                d,
-                a,
-                upper,
-                c_ctype,
-                ascii_ok,
-                act,
-                n,
-                fail_at,
-                slow_ctx,
-                slow_cb,
-                err,
-            },
-        )
+    sift_rs_vx_ext_str_unary: |bcx, d, a, upper, c_ctype, ascii_ok, act, n, fail_at, slow_ctx, slow_cb, err| unsafe {
+        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_unary(crate::sys::crt::vexpr_ext::SiftRsVxExtStrUnaryArgs {
+            bcx,
+            d,
+            a,
+            upper,
+            c_ctype,
+            ascii_ok,
+            act,
+            n,
+            fail_at,
+            slow_ctx,
+            slow_cb,
+            err,
+        })
     },
     sift_rs_vx_ext_substr_masks: |d, a, st, ln, has_cnt, act, n, chk_out| unsafe {
         crate::sys::crt::vexpr_ext::sift_rs_vx_ext_substr_masks(
-            crate::sys::crt::vexpr_ext::SiftRsVxExtSubstrMasksArgs {
-                d,
-                a,
-                st,
-                ln,
-                has_cnt,
-                act,
-                n,
-                chk_out,
-            },
+            crate::sys::crt::vexpr_ext::SiftRsVxExtSubstrMasksArgs { d, a, st, ln, has_cnt, act, n, chk_out },
         )
     },
     core_tranche_new: crate::sys::crt::vis_dsm::core_tranche_new,

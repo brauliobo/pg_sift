@@ -4,8 +4,7 @@
 //! `ShadowDiskLifecycle` driving `sift_host::ShadowDisk` invariants.
 
 use sift_host::{
-    AllocatedExtent, BlockNo, BlockOwnerKind, CommitProof, ExtentRange, LeasedPage,
-    QuarantinedExtent, SiftError,
+    AllocatedExtent, BlockNo, BlockOwnerKind, CommitProof, ExtentRange, LeasedPage, QuarantinedExtent, SiftError,
 };
 
 use crate::wire::SIFT_FSM_NCLASSES;
@@ -30,11 +29,7 @@ pub trait BlockLifecycleHooks {
     fn on_free_quarantined_block(&self, blk: BlockNo);
     fn on_retire_internal_page(&self, blk: BlockNo) -> Result<(), SiftError>;
     fn on_mark_new_free_blocks(&self, range: ExtentRange) -> Result<(), SiftError>;
-    fn on_sweep_orphan_block(
-        &self,
-        blk: BlockNo,
-        quarantine_xid: Option<u64>,
-    ) -> Result<(), SiftError>;
+    fn on_sweep_orphan_block(&self, blk: BlockNo, quarantine_xid: Option<u64>) -> Result<(), SiftError>;
     fn physical_nblocks(&self, fallback: u32) -> u32;
 }
 
@@ -98,11 +93,7 @@ impl BlockLifecycleHooks for NoopLifecycle {
     }
 
     #[inline]
-    fn on_sweep_orphan_block(
-        &self,
-        _blk: BlockNo,
-        _quarantine_xid: Option<u64>,
-    ) -> Result<(), SiftError> {
+    fn on_sweep_orphan_block(&self, _blk: BlockNo, _quarantine_xid: Option<u64>) -> Result<(), SiftError> {
         Ok(())
     }
 

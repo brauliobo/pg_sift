@@ -9,9 +9,8 @@ use core::ffi::CStr;
 
 use sift_f2_agg::f2_root::check_aux_preagg::check_preagg;
 use sift_f2_agg::f2_root::check_chunks::{
-    VAL_F8, VAL_INT, VAL_NONE, VAL_STR, check_f8_zone_values, check_fsst_integrity,
-    check_int_zone_values, check_key_present_rows, check_list_len_body, check_zone_header_meta,
-    chunk_val_class,
+    VAL_F8, VAL_INT, VAL_NONE, VAL_STR, check_f8_zone_values, check_fsst_integrity, check_int_zone_values,
+    check_key_present_rows, check_list_len_body, check_zone_header_meta, chunk_val_class,
 };
 use sift_f2_agg::f2_root::check_sections::AuxExternalHooks;
 use sift_f2_agg::f2_root::check_sections::AuxGranDesc;
@@ -30,41 +29,38 @@ use sift_f2_agg::f2_root::check_sections::check_variant_exc;
 use sift_f2_agg::f2_root::check_sections::check_zones;
 use sift_f2_agg::key_buf::KeyPart;
 use sift_f2_agg::map_preagg::emit_cost::{
-    PreopenCubeEstInput, cube_dims_superset, map_budget_dir_rejects, map_budget_rec_rejects,
-    map_match_fraction, map_time_fraction, preopen_estimate_cells,
+    PreopenCubeEstInput, cube_dims_superset, map_budget_dir_rejects, map_budget_rec_rejects, map_match_fraction,
+    map_time_fraction, preopen_estimate_cells,
 };
 use sift_f2_agg::map_preagg::kmap::{
-    KmapInjectiveSet, StarChainDistinct, canonical_f64_distinct_bits, cube_has_dist_leaf,
-    enum_aggs_count_only, enum_dict_all_collision_free, enum_hash_collision_free, enum_hash_count,
-    i64_zone_slice, in_zone_bounds, pag_enum_hash,
+    KmapInjectiveSet, StarChainDistinct, canonical_f64_distinct_bits, cube_has_dist_leaf, enum_aggs_count_only,
+    enum_dict_all_collision_free, enum_hash_collision_free, enum_hash_count, i64_zone_slice, in_zone_bounds,
+    pag_enum_hash,
 };
 use sift_f2_agg::preagg::cost_model::{
-    MapCostShareIn, PriceCubeBaseIn, compute_map_cost_shares, price_matched_cube_base,
-    scale_preagg_cube_stats, stored_equiv_rows_calc,
+    MapCostShareIn, PriceCubeBaseIn, compute_map_cost_shares, price_matched_cube_base, scale_preagg_cube_stats,
+    stored_equiv_rows_calc,
 };
 use sift_f2_agg::preagg::plan_live::{
-    LookupPlanState, collect_live_delta_masks, comp_index_hash, find_dict_str_code,
-    find_unused_dim, lookup_elem_leaf_covered, match_companion_dims,
+    LookupPlanState, collect_live_delta_masks, comp_index_hash, find_dict_str_code, find_unused_dim,
+    lookup_elem_leaf_covered, match_companion_dims,
 };
 use sift_f2_agg::preagg_pred::{
-    VqSpan, vq_absent_zone_flags, vq_eval_zone, vq_interval_verdict, vq_merge_spans,
-    vq_ranges_implied, vq_span_apply_op, zone_all_float, zone_all_int,
+    VqSpan, vq_absent_zone_flags, vq_eval_zone, vq_interval_verdict, vq_merge_spans, vq_ranges_implied,
+    vq_span_apply_op, zone_all_float, zone_all_int,
 };
 use sift_f2_agg::scan::fill_vec::{
-    any_null_slice, fill_key_presence_i64, mask_andnot_popcount, pack_valid_and_nan_bits,
-    popcount_mask_rows, widen_scores_f32_to_f64,
+    any_null_slice, fill_key_presence_i64, mask_andnot_popcount, pack_valid_and_nan_bits, popcount_mask_rows,
+    widen_scores_f32_to_f64,
 };
-use sift_f2_agg::scan::source_merge::{
-    compare_sort_keys, cover_zone_update_minmax, slice_bitmask_words,
-};
+use sift_f2_agg::scan::source_merge::{compare_sort_keys, cover_zone_update_minmax, slice_bitmask_words};
 use sift_f2_agg::two_preagg::cohort::{
-    RollupCellIndex, WholeGenSet, cohort_worth_stored_decision, dist_ref_capacity,
-    eval_stored_arm_cubes, live_data_blocks, match_pair_rollup_dims, plan_kinds_month_only,
-    whole_month_days,
+    RollupCellIndex, WholeGenSet, cohort_worth_stored_decision, dist_ref_capacity, eval_stored_arm_cubes,
+    live_data_blocks, match_pair_rollup_dims, plan_kinds_month_only, whole_month_days,
 };
 use sift_f2_agg::two_preagg::par_reduce::{
-    can_worker_reduce_keys, fill_dense_sel_mask, filter_bin_aggs, group_dist_aggs, month_in_plan,
-    scale_f64_acc, scale_i128_parts, two_preagg_gran_bytes,
+    can_worker_reduce_keys, fill_dense_sel_mask, filter_bin_aggs, group_dist_aggs, month_in_plan, scale_f64_acc,
+    scale_i128_parts, two_preagg_gran_bytes,
 };
 use sift_f2_agg::two_preagg::worker_pool::{
     RawAggAcc, RawTwoKey, ReducedCell, TwoParWorkerState, compute_native_keys_mask,
@@ -84,13 +80,7 @@ impl AuxExternalHooks for NoopAuxHooks {
     fn check_sketch_blob(&mut self, _is_hll: bool, _blob: &[u8]) -> bool {
         true
     }
-    fn unpack_byte_dir_gran(
-        &mut self,
-        _is_soa: bool,
-        _cd_raw: &[u8],
-        _raw: &[u8],
-        _out: &mut Vec<u8>,
-    ) -> Option<u32> {
+    fn unpack_byte_dir_gran(&mut self, _is_soa: bool, _cd_raw: &[u8], _raw: &[u8], _out: &mut Vec<u8>) -> Option<u32> {
         None
     }
 }
@@ -98,11 +88,7 @@ impl AuxExternalHooks for NoopAuxHooks {
 #[test]
 fn check_aux_and_chunks_validation() {
     let dir = [
-        AuxGranDesc {
-            data_len: 256,
-            nrows: 10,
-            flags: 0,
-        },
+        AuxGranDesc { data_len: 256, nrows: 10, flags: 0 },
         AuxGranDesc {
             data_len: 256,
             nrows: 20,
@@ -162,10 +148,7 @@ fn check_aux_and_chunks_validation() {
     assert_eq!(chunk_val_class(21), VAL_STR);
     assert_eq!(chunk_val_class(99), VAL_NONE);
     assert!(check_fsst_integrity(3, 2, Some(&[0, 10]), &[0, 4, 10], &[4, 6, 2], 12).is_ok());
-    assert_eq!(
-        check_fsst_integrity(3, 2, Some(&[0, 99]), &[0, 4, 10], &[4, 6, 2], 12),
-        Err((1, 2))
-    );
+    assert_eq!(check_fsst_integrity(3, 2, Some(&[0, 99]), &[0, 4, 10], &[4, 6, 2], 12), Err((1, 2)));
     let mut lb = vec![0u8; 16];
     lb[0..4].copy_from_slice(&5u32.to_ne_bytes());
     lb[4..8].copy_from_slice(&12u32.to_ne_bytes());
@@ -173,17 +156,9 @@ fn check_aux_and_chunks_validation() {
     lb[12..16].copy_from_slice(&12u32.to_ne_bytes());
     assert_eq!(check_list_len_body(5, &lb, 12, 8192, &[0, 12]), 0);
     assert!(check_key_present_rows(10, 3, 10, 3, &[0b0000_0111, 0]).is_ok());
-    assert_eq!(
-        check_key_present_rows(10, 3, 10, 3, &[0b0000_0111, 0b0000_0100]),
-        Err((1, 0))
-    );
+    assert_eq!(check_key_present_rows(10, 3, 10, 3, &[0b0000_0111, 0b0000_0100]), Err((1, 0)));
     assert!(check_int_zone_values(0, 1, 9, &[3, 1, 9]));
-    assert!(check_f8_zone_values(
-        1 << 5 | (1 << 24),
-        1.0,
-        5.0,
-        &[1.0, 5.0]
-    ));
+    assert!(check_f8_zone_values(1 << 5 | (1 << 24), 1.0, 5.0, &[1.0, 5.0]));
     assert_eq!(check_zone_header_meta(2, 0, 0, 10, 8), 0);
 
     let _ = NoopAuxHooks;
@@ -193,40 +168,26 @@ fn check_aux_and_chunks_validation() {
 fn preagg_pred_cost_and_plan_live() {
     assert!(zone_all_float(1, 5.0, 5.0, 5.0, 1 << 5, 0));
     assert!(zone_all_int(4, &[10], 1, 10, 0, 0)); // LE 10
-    let mut sp = VqSpan {
-        lo: i64::MIN,
-        hi: i64::MAX,
-    };
+    let mut sp = VqSpan { lo: i64::MIN, hi: i64::MAX };
     assert!(vq_span_apply_op(&mut sp, 6, 10)); // GE 10
     assert!(vq_span_apply_op(&mut sp, 4, 20)); // LE 20
     assert_eq!((sp.lo, sp.hi), (10, 20));
-    let mut sps = [
-        VqSpan { lo: 10, hi: 20 },
-        VqSpan { lo: 5, hi: 12 },
-        VqSpan { lo: 30, hi: 40 },
-    ];
+    let mut sps = [VqSpan { lo: 10, hi: 20 }, VqSpan { lo: 5, hi: 12 }, VqSpan { lo: 30, hi: 40 }];
     let m = vq_merge_spans(&mut sps);
     assert_eq!(m, 2);
     assert_eq!(sps[0], VqSpan { lo: 5, hi: 20 });
     assert!(vq_ranges_implied(&[5], &[20], &[6], &[19], true, true));
     assert_eq!(vq_interval_verdict(&[5], &[20], 10, 15, true), 2);
     assert_eq!(vq_absent_zone_flags(true, (1 << 1) | (1 << 7)), 2);
-    assert_eq!(
-        vq_eval_zone(false, false, &[5], &[20], true, false, 0, 10, 15, 0, true),
-        2
-    );
+    assert_eq!(vq_eval_zone(false, false, &[5], &[20], true, false, 0, 10, 15, 0, true), 2);
 
     let (tf, covers) = map_time_fraction(&[10], &[20], true, 10, 20, 0);
     assert!(covers && (tf - 1.0).abs() < 1e-9);
     assert!(map_match_fraction(0.5, true, 0, 99, 10, true, 0, 99, None) > 0.0);
     assert!(cube_dims_superset(2, &[1, 2], &[1, 2], 2, &[1], &[1]));
     assert!(!cube_dims_superset(2, &[1, 2], &[1, 2], 2, &[2], &[2]));
-    assert!(!map_budget_rec_rejects(
-        false, 0, 0.0, false, 1.0, 1.0, 100, 10.0
-    ));
-    assert!(!map_budget_dir_rejects(
-        false, 0, 0.0, false, 0, 0, 10.0, 100
-    ));
+    assert!(!map_budget_rec_rejects(false, 0, 0.0, false, 1.0, 1.0, 100, 10.0));
+    assert!(!map_budget_dir_rejects(false, 0, 0.0, false, 0, 0, 10.0, 100));
     let est = preopen_estimate_cells(PreopenCubeEstInput {
         ncells: 100,
         min_block_cells: 16,
@@ -261,19 +222,7 @@ fn preagg_pred_cost_and_plan_live() {
     assert_eq!(mm, 0b101);
 
     let mut scaled = [sift_f2_agg::preagg::cost_model::ScaledCubeStats::default(); 1];
-    scale_preagg_cube_stats(
-        true,
-        1000,
-        500,
-        100,
-        &[100],
-        &[20.0],
-        &[64],
-        &[2],
-        0.5,
-        true,
-        &mut scaled,
-    );
+    scale_preagg_cube_stats(true, 1000, 500, 100, &[100], &[20.0], &[64], &[2], 0.5, true, &mut scaled);
     assert!(scaled[0].est_cells > 0.0);
     assert!(stored_equiv_rows_calc(10.0, 8192.0, 0.0, 0.0, 2.0, 1.0, 8192.0) > 0.0);
     let pb = price_matched_cube_base(PriceCubeBaseIn {
@@ -322,17 +271,12 @@ fn preagg_pred_cost_and_plan_live() {
 
     let mut rows = [0u16; 8];
     let mut app = [0u16; 8];
-    let (n, na, _) =
-        collect_live_delta_masks(&[0], &[0b10], &[0b100], None, 8, &mut rows, Some(&mut app))
-            .unwrap();
+    let (n, na, _) = collect_live_delta_masks(&[0], &[0b10], &[0b100], None, 8, &mut rows, Some(&mut app)).unwrap();
     assert_eq!((n, na), (2, 1));
     assert_eq!(find_dict_str_code(&[0, 2, 5], b"hifoo", b"foo"), 1);
     assert_eq!(find_unused_dim(&[10, 20], &[1, 2], 1, 20, 2), 1);
     let mut dm = [-1i32; 2];
-    assert_eq!(
-        match_companion_dims(2, &[10], &[1], 2, &[10, 99], &[1, 2], 6, 99, 2, &mut dm),
-        Some(1)
-    );
+    assert_eq!(match_companion_dims(2, &[10], &[1], 2, &[10, 99], &[1, 2], 6, 99, 2, &mut dm), Some(1));
     assert_ne!(comp_index_hash(0, &[1, 2], 3), 0);
 }
 
@@ -340,14 +284,8 @@ fn preagg_pred_cost_and_plan_live() {
 fn two_preagg_cohort_kmap_worker_and_scan_merge() {
     // 2024-01-01 to 2024-03-31 = 91 whole-month days (2024 is leap year: 31+29+31)
     let jan1_2024 = 24 * 365 + 6; // 2000,2004,2008,2012,2016,2020 = 6 leap days
-    assert_eq!(
-        whole_month_days(f64::from(jan1_2024), f64::from(jan1_2024 + 90)),
-        91.0
-    );
-    assert_eq!(
-        whole_month_days(f64::from(jan1_2024 + 5), f64::from(jan1_2024 + 90)),
-        60.0
-    );
+    assert_eq!(whole_month_days(f64::from(jan1_2024), f64::from(jan1_2024 + 90)), 91.0);
+    assert_eq!(whole_month_days(f64::from(jan1_2024 + 5), f64::from(jan1_2024 + 90)), 60.0);
     assert!(plan_kinds_month_only(&[1, 4, 2]));
     assert!(!plan_kinds_month_only(&[4, 5]));
     assert!(live_data_blocks(16384.0, 8192.0, 100.0, 2.0, 8192.0) > 0.0);
@@ -367,25 +305,10 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
         &mut aw,
         &mut ap
     ));
-    assert!(cohort_worth_stored_decision(
-        100_000.0, 500.0, 0.5, 1.0, 0.0, 2.0, 10.0, 90.0, 90.0, 0, 1
-    ));
+    assert!(cohort_worth_stored_decision(100_000.0, 500.0, 0.5, 1.0, 0.0, 2.0, 10.0, 90.0, 90.0, 0, 1));
 
-    let (dm, _pm) = match_pair_rollup_dims(
-        14,
-        0,
-        [0, 0],
-        &[10, 20],
-        &[1, 2],
-        14,
-        0,
-        [0, 0],
-        &[10],
-        &[1],
-        14,
-        1,
-    )
-    .expect("pair rollup dims");
+    let (dm, _pm) = match_pair_rollup_dims(14, 0, [0, 0], &[10, 20], &[1, 2], 14, 0, [0, 0], &[10], &[1], 14, 1)
+        .expect("pair rollup dims");
     let mut ridx = RollupCellIndex::new(1, 2);
     ridx.insert_rollup(0, 0, &[42]);
     ridx.add_fcnt(2, 0, &[42, 7], 1, &dm, 5);
@@ -411,30 +334,20 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
         true,
         |_, key| {
             key.push(KeyPart::Word(1));
-            Some(ReducedCell {
-                valid: 1,
-                keys: &rk,
-                accs: &ra,
-            })
+            Some(ReducedCell { valid: 1, keys: &rk, accs: &ra })
         },
         |_j, dst, src| {
             dst[0] = dst[0].wrapping_add(src[0]);
         },
     );
     assert!(reduced && wp.ngroups == 1 && wp.reduced_cells == 2 && wp.raw_accs[0][0] == 4);
-    assert_eq!(
-        compute_native_keys_mask(false, false, -1, 0, 1, &[0, -1], &[], &[]),
-        0b11
-    );
+    assert_eq!(compute_native_keys_mask(false, false, -1, 0, 1, &[0, -1], &[], &[]), 0b11);
 
     // kmap + enum + dim
     assert_ne!(pag_enum_hash(b"abc"), 0);
     assert!(enum_hash_collision_free(&[0, 3, 6], b"abcdef", b"abc").is_some());
     assert!(enum_dict_all_collision_free(&[0, 3, 6], b"abcdef"));
-    assert_eq!(
-        enum_hash_count(&[1, 2, 3, 4], &[10, 20, 30, 40], None, 3),
-        30
-    );
+    assert_eq!(enum_hash_count(&[1, 2, 3, 4], &[10, 20, 30, 40], None, 3), 30);
     assert!(enum_aggs_count_only(&[0, 1], 0, 1, 2));
     assert!(cube_has_dist_leaf(5, &[5], &[]));
     assert_eq!(in_zone_bounds(&[1, 5, 10, 20], 4, 12), (5, 10));
@@ -454,11 +367,7 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
     assert_eq!(sel, [u64::MAX, 1]);
     assert_eq!(scale_i128_parts(10, 0, 3), (30, 0));
     assert!(scale_f64_acc(2.0, 0.0, false, 3).is_some());
-    assert!(
-        two_preagg_gran_bytes(
-            10, 4, 4, 1, 8, false, 8, 0, 4, false, 0, 1, 32, 8, 64, 16, 1024
-        ) > 0
-    );
+    assert!(two_preagg_gran_bytes(10, 4, 4, 1, 8, false, 8, 0, 4, false, 0, 1, 32, 8, 64, 16, 1024) > 0);
     assert!(can_worker_reduce_keys(&[2], &[100], 100, 950));
     let mut seen = [false; 2];
     let mut grp = [0i32; 2];
@@ -483,17 +392,10 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
     assert!(any_null_slice(&[false, true]));
     let mut v = [0u64; 1];
     let mut nan = [0u64; 1];
-    let (_all_v, has_n, bad_n) =
-        pack_valid_and_nan_bits(&[false, true], None, false, &mut v, &mut nan);
+    let (_all_v, has_n, bad_n) = pack_valid_and_nan_bits(&[false, true], None, false, &mut v, &mut nan);
     assert!(!has_n && !bad_n && v[0] == 1);
     let mut out_p = [0i64; 3];
-    fill_key_presence_i64(
-        Some(&[true, false, true]),
-        &[false, true, true],
-        None,
-        6,
-        &mut out_p,
-    );
+    fill_key_presence_i64(Some(&[true, false, true]), &[false, true, true], None, 6, &mut out_p);
     assert_eq!(out_p, [1, 0, 1]);
     // Regression: SIFT_COLTAG_ROOTKEY (9) must report present=1; SIFT_COLTAG_NONE (6) and 0 report 0.
     fill_key_presence_i64(None, &[true, true, true], Some(&[0, 6, 9]), 6, &mut out_p);
@@ -544,11 +446,7 @@ fn check_preagg_accepts_16_dim_null_mask_and_rejects_out_of_range_bit() {
         sec
     };
 
-    let dir = [AuxGranDesc {
-        data_len: 256,
-        nrows: 1,
-        flags: 0,
-    }];
+    let dir = [AuxGranDesc { data_len: 256, nrows: 1, flags: 0 }];
     let view = AuxPartView {
         ngranules: 1,
         ncols: 16,

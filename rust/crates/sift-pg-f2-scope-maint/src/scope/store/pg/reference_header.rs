@@ -10,12 +10,7 @@ pub(crate) unsafe fn sift_pg_scope_am_ref_header(
     let mut has_ref = false;
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            has_ref = crate::scope::store::am_rt::sift_scope_am_ref_header(
-                st.cast(),
-                sref,
-                hdr.cast(),
-                found_out,
-            )
+            has_ref = crate::scope::store::am_rt::sift_scope_am_ref_header(st.cast(), sref, hdr.cast(), found_out)
         })
     }?;
     Ok(has_ref)

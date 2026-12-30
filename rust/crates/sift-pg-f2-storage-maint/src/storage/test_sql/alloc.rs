@@ -1,28 +1,23 @@
 use crate::f2::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta,
-    sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_abort_quiet,
-    sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
+    CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta, sift_rs_uncommitted_guard_track_extents,
+    sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
 };
 use crate::f2::manifest::fsm::shrink::{CSiftTailShrinkResult, sift_rs_fsm_tail_shrink};
 use crate::f2::manifest::slab_reclaim_api::CAtomicFsmRecycleCounters;
 use crate::f2::storage::abi::base::{CColPred, CColValue, CExtent, SEC_ZONES, pg_free};
 use crate::f2::storage::abi::granule::{CStrCell, CZone, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftPartSpec};
-use crate::f2::storage::granule::core::{
-    sift_rs_granule_ints, sift_rs_granule_strs_range, sift_rs_granule_tids_head,
-};
+use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_strs_range, sift_rs_granule_tids_head};
 use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
 use crate::f2::storage::test_sql::common::{
-    col_meta_read, enc_label, find_gen_rs, find_parts_rs, fsm_check_rs, gen_row,
-    granule_chunk_refs, make_test_spec, make_tid, manifest_check, open_idx_share_nolock,
-    open_part_granule_rs, part_granule_dir_rs, part_open_rs, part_read_sec_bytes_rs,
-    part_read_tids_rs, part_section_rs,
+    col_meta_read, enc_label, find_gen_rs, find_parts_rs, fsm_check_rs, gen_row, granule_chunk_refs, make_test_spec,
+    make_tid, manifest_check, open_idx_share_nolock, open_part_granule_rs, part_granule_dir_rs, part_open_rs,
+    part_read_sec_bytes_rs, part_read_tids_rs, part_section_rs,
 };
 use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 use crate::f2::storage::test_sql::host::{
-    F2T_FORMAT2_MAJOR, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i32,
-    arg_i64, arg_opt_bool, arg_string, d_bool, d_i32, d_i64, datum_record, err_msg, pg_xact_ctx,
-    rel_info, srf_begin, srf_put,
+    F2T_FORMAT2_MAJOR, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_bytes, arg_i32, arg_i64, arg_opt_bool,
+    arg_string, d_bool, d_i32, d_i64, datum_record, err_msg, pg_xact_ctx, rel_info, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::c_int;
@@ -43,12 +38,7 @@ unsafe extern "C" {
 pub(super) fn slab_spec(rel: *mut HostRel) -> Result<CSiftPartSpec, SiftError> {
     let info = rel_info(rel, true)?;
     if info.is_col_index && info.resolved_major == F2T_FORMAT2_MAJOR {
-        let c = requests::Storage {
-            relation: (rel).cast(),
-            kind: 1,
-            ..Default::default()
-        }
-        .run()?;
+        let c = requests::Storage { relation: (rel).cast(), kind: 1, ..Default::default() }.run()?;
         return Ok(unsafe { (*c.store.cast::<CSiftF2Rel>()).spec });
     }
     Ok(make_test_spec(false))
@@ -56,10 +46,7 @@ pub(super) fn slab_spec(rel: *mut HostRel) -> Result<CSiftPartSpec, SiftError> {
 pub fn sql_f2_alloc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mut e = CExtent::default();
-    let mut c = requests::Allocate {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    };
+    let mut c = requests::Allocate { relation: (rel.raw()).cast(), ..Default::default() };
     c.blocks = i64::from(arg_i32(fcinfo, 1)?);
     c.extent = (&raw mut e).cast();
     c.call()?;
@@ -70,10 +57,7 @@ pub fn sql_f2_alloc_below(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let rsi = srf_begin(fcinfo)?;
     let mut ext = [CExtent::default(); F2T_FSM_NCLASSES + 1];
-    let mut c = requests::AllocateBelow {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    };
+    let mut c = requests::AllocateBelow { relation: (rel.raw()).cast(), ..Default::default() };
     c.blocks = arg_i64(fcinfo, 1)? as u64;
     c.limit = arg_i64(fcinfo, 2)? as u64;
     c.exact = false;
@@ -91,10 +75,7 @@ pub fn sql_f2_alloc_stream(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
     let rsi = srf_begin(fcinfo)?;
     let nblocks = arg_i64(fcinfo, 1)? as u64;
     let mut ext = vec![CExtent::default(); nblocks as usize + 1];
-    let mut c = requests::AllocateStream {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    };
+    let mut c = requests::AllocateStream { relation: (rel.raw()).cast(), ..Default::default() };
     c.blocks = nblocks;
     c.extents = ext.as_mut_ptr().cast();
     c.capacity = ext.len() as i64;
@@ -107,11 +88,7 @@ pub fn sql_f2_alloc_stream(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 }
 pub fn sql_f2_meta_alloc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let c = requests::AllocateMeta {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    }
-    .run()?;
+    let c = requests::AllocateMeta { relation: (rel.raw()).cast(), ..Default::default() }.run()?;
     Ok(SqlRet::i64(c.block as i64))
 }
 pub fn sql_f2_release(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -128,12 +105,8 @@ pub fn sql_f2_release(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     } else {
         0
     };
-    let ext: Vec<CExtent> = (0..n)
-        .map(|i| CExtent {
-            start: start + i as u32,
-            nblocks: if split { 1 } else { cnt },
-        })
-        .collect();
+    let ext: Vec<CExtent> =
+        (0..n).map(|i| CExtent { start: start + i as u32, nblocks: if split { 1 } else { cnt } }).collect();
     requests::Release {
         relation: (rel.raw()).cast(),
         extents: (ext.as_ptr().cast_mut()).cast(),
@@ -147,42 +120,25 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let ext = [
-            CExtent {
-                start: arg_i64(fcinfo, 1)? as u32,
-                nblocks: 31,
-            },
-            CExtent {
-                start: arg_i64(fcinfo, 2)? as u32,
-                nblocks: 1,
-            },
+            CExtent { start: arg_i64(fcinfo, 1)? as u32, nblocks: 31 },
+            CExtent { start: arg_i64(fcinfo, 2)? as u32, nblocks: 1 },
         ];
-        let mut guard: Box<CSiftUncommittedGuard> =
-            Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
+        let mut guard: Box<CSiftUncommittedGuard> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
-        let track_res =
-            sift_rs_uncommitted_guard_track_extents(&mut *guard, ext.as_ptr(), ext.len() as c_int);
+        let track_res = sift_rs_uncommitted_guard_track_extents(&mut *guard, ext.as_ptr(), ext.len() as c_int);
         if let Err(e) = track_res {
             sift_uncommitted_guard_disarm(&mut *guard);
             return Err(e);
         }
-        let mut rc = requests::ReleaseUnpublished {
-            relation: (rel.raw()).cast(),
-            guard: (&raw mut *guard).cast(),
-            mode: 2,
-        };
+        let mut rc =
+            requests::ReleaseUnpublished { relation: (rel.raw()).cast(), guard: (&raw mut *guard).cast(), mode: 2 };
         let first = rc.call();
         let res = if first.is_err() {
             let ok = guard.next == 1 && !guard.ext.is_null() && { (*guard.ext).nblocks < 31 };
             if !ok {
-                Err(err_msg(
-                    "the interrupted release must have one partial extent left",
-                ))
+                Err(err_msg("the interrupted release must have one partial extent left"))
             } else {
-                requests::ReleaseUnpublished {
-                    mode: 3,
-                    ..Default::default()
-                }
-                .run()?;
+                requests::ReleaseUnpublished { mode: 3, ..Default::default() }.run()?;
                 rc.call()
             }
         } else {
@@ -193,18 +149,14 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         Ok(SqlRet::Void)
     }
 }
-pub fn sql_f2_release_uncommitted(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<SqlRet, SiftError> {
+pub fn sql_f2_release_uncommitted(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-        let mut guard: Box<CSiftUncommittedGuard> =
-            Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
+        let mut guard: Box<CSiftUncommittedGuard> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
         let mut blk = INVALID_BLOCK_NUMBER;
-        let res = (0..arg_i32(fcinfo, 1)?).try_for_each(|_| {
-            sift_rs_uncommitted_guard_alloc_meta(&mut *guard, rel.raw(), &mut blk)
-        });
+        let res = (0..arg_i32(fcinfo, 1)?)
+            .try_for_each(|_| sift_rs_uncommitted_guard_alloc_meta(&mut *guard, rel.raw(), &mut blk));
         sift_uncommitted_guard_abort_quiet(&mut *guard);
         res?;
         Ok(SqlRet::Void)
@@ -213,64 +165,35 @@ pub fn sql_f2_release_uncommitted(
 pub fn sql_f2_epoch_unwind(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let enter = arg_bool(fcinfo, 1)?;
-    let c = requests::Epoch {
-        relation: (rel.raw()).cast(),
-        enter,
-        ..Default::default()
-    }
-    .run()?;
-    let ok = if enter {
-        c.epoch != 0
-    } else {
-        c.epoch == u64::MAX
-    };
+    let c = requests::Epoch { relation: (rel.raw()).cast(), enter, ..Default::default() }.run()?;
+    let ok = if enter { c.epoch != 0 } else { c.epoch == u64::MAX };
     Ok(SqlRet::bool(ok))
 }
 pub fn sql_f2_reclaim(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let c = requests::Reclaim {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    }
-    .run()?;
+    let c = requests::Reclaim { relation: (rel.raw()).cast(), ..Default::default() }.run()?;
     Ok(SqlRet::i64(c.count as i64))
 }
 pub fn sql_f2_reclaim_batch(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    requests::ReclaimBatch {
-        relation: (rel.raw()).cast(),
-    }
-    .run()?;
+    requests::ReclaimBatch { relation: (rel.raw()).cast() }.run()?;
     Ok(SqlRet::Void)
 }
 pub fn sql_f2_sweep(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let c = requests::Sweep {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    }
-    .run()?;
+    let c = requests::Sweep { relation: (rel.raw()).cast(), ..Default::default() }.run()?;
     Ok(SqlRet::i64(c.count as i64))
 }
 pub fn sql_f2_extend_file(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let blocks = arg_i64(fcinfo, 1)?;
-    requests::Buffer {
-        relation: (rel.raw()).cast(),
-        mode: 5,
-        block: blocks as u64,
-        ..Default::default()
-    }
-    .run()?;
+    requests::Buffer { relation: (rel.raw()).cast(), mode: 5, block: blocks as u64, ..Default::default() }.run()?;
     Ok(SqlRet::i64(blocks))
 }
 pub fn sql_f2_bulk_extent(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mut e = CExtent::default();
-    let mut c = requests::BulkExtent {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    };
+    let mut c = requests::BulkExtent { relation: (rel.raw()).cast(), ..Default::default() };
     c.blocks = arg_i32(fcinfo, 1)? as u32 as u64;
     c.extent = (&raw mut e).cast();
     c.call()?;
@@ -300,26 +223,13 @@ pub fn sql_f2_tail_shrink(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 pub fn sql_f2_tail_relocate(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_col_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let step = arg_opt_bool(fcinfo, 1)?.unwrap_or(false);
-    let mut bc = requests::Maintenance {
-        relation: (rel.raw()).cast(),
-        phase: 0,
-        ..Default::default()
-    };
+    let mut bc = requests::Maintenance { relation: (rel.raw()).cast(), phase: 0, ..Default::default() };
     bc.step = step;
     bc.call()?;
     let trace = bc.progress;
-    let mut rc = requests::Maintenance {
-        relation: (rel.raw()).cast(),
-        phase: 1,
-        ..Default::default()
-    };
+    let mut rc = requests::Maintenance { relation: (rel.raw()).cast(), phase: 1, ..Default::default() };
     let run_res = rc.call();
-    let mut ec = requests::Maintenance {
-        phase: 2,
-        progress: trace,
-        step,
-        ..Default::default()
-    };
+    let mut ec = requests::Maintenance { phase: 2, progress: trace, step, ..Default::default() };
     let _ = ec.call();
     run_res?;
     Ok(SqlRet::i64(i64::from(rel_info(rel.raw(), false)?.nblocks)))
@@ -329,16 +239,8 @@ pub fn sql_f2_part_blocks(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     let rsi = srf_begin(fcinfo)?;
     let (_, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     for p in &parts {
-        let v = [
-            d_i64(p.part_gen as i64),
-            d_i64(i64::from(p.header_blk)),
-            d_i64(i64::from(p.dv_blk)),
-        ];
-        srf_put(
-            rsi.cast(),
-            &v,
-            &[false, false, p.dv_blk == INVALID_BLOCK_NUMBER],
-        )?;
+        let v = [d_i64(p.part_gen as i64), d_i64(i64::from(p.header_blk)), d_i64(i64::from(p.dv_blk))];
+        srf_put(rsi.cast(), &v, &[false, false, p.dv_blk == INVALID_BLOCK_NUMBER])?;
     }
     Ok(SqlRet::Void)
 }
@@ -387,9 +289,7 @@ pub fn sql_f2_fsm_recycle_stats(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<
             c.dir_scans.load(Ordering::Relaxed),
         )
     };
-    SqlRet::text(&format!(
-        "slabs={sl} suffix={sf} pages={pg} rehomed={rh} scans={sc}"
-    ))
+    SqlRet::text(&format!("slabs={sl} suffix={sf} pages={pg} rehomed={rh} scans={sc}"))
 }
 pub fn sql_f2_encs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
@@ -417,12 +317,7 @@ pub fn sql_f2_encs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                     if !out.is_empty() {
                         out.push(' ');
                     }
-                    out.push_str(&format!(
-                        "{}:{}*{}",
-                        c as i32 - 1,
-                        enc_label(e as u16),
-                        counts[c][e]
-                    ));
+                    out.push_str(&format!("{}:{}*{}", c as i32 - 1, enc_label(e as u16), counts[c][e]));
                 }
             }
         }
@@ -434,18 +329,9 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let rel = open_idx_share_nolock(fcinfo)?;
         let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
         let leaf = arg_i32(fcinfo, 3)?;
-        let op = if arg_i32(fcinfo, 4)? == 0 {
-            F2T_COL_CMP_EQ
-        } else {
-            F2T_COL_CMP_IN
-        };
+        let op = if arg_i32(fcinfo, 4)? == 0 { F2T_COL_CMP_EQ } else { F2T_COL_CMP_IN };
         let lit = arg_bytes(fcinfo, 5)?;
-        let rc = requests::Storage {
-            relation: (rel.raw()).cast(),
-            kind: 0,
-            ..Default::default()
-        }
-        .run()?;
+        let rc = requests::Storage { relation: (rel.raw()).cast(), kind: 0, ..Default::default() }.run()?;
         let col_def = &*(*rc.schema.cast::<CF2tColSchema>()).cols.add(leaf as usize);
         let mut val: CColValue = sift_pg_base::zero::FromZeros::new_zeroed();
         val.v_bits = lit.as_ptr() as usize as u64;
@@ -467,8 +353,7 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             let ng = (*part).hdr.ngranules;
             for g in 0..ng {
                 let mut zb = [0u8; size_of::<CZone>()];
-                let off =
-                    ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
+                let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
                 part_read_sec_bytes_rs(rel.raw(), part, &zs, off, &mut zb)?;
                 let z = ptr::read_unaligned(zb.as_ptr().cast::<CZone>());
                 flags |= z.flags;
@@ -533,8 +418,7 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 let str_bad = s[r].isnull != esn
                     || (!esn
                         && (s[r].len as usize != es.len() || {
-                            sift_pg_base::guard::opt_slice(s[r].p.cast::<u8>(), s[r].len as usize)
-                                != es.as_bytes()
+                            sift_pg_base::guard::opt_slice(s[r].p.cast::<u8>(), s[r].len as usize) != es.as_bytes()
                         }));
                 let is_bad = tids[r] != tids2[r]
                     || tids[r] != make_tid(tid_base, idx as i32)

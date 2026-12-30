@@ -44,11 +44,7 @@ pub unsafe fn sift_col_delta_ops_init(o: *mut CSiftColDeltaOps, v: *mut c_void) 
 }
 fn cdi_retry_recycled(r: *mut c_void, b: u32, s: u64, v: u64) -> Result<(), SiftError> {
     if unsafe { sift_standby_recycled(r.cast(), b, s, v) } {
-        cd_report_err(
-            r.cast(),
-            3,
-            c"a column delta page was recycled during the scan, retry".as_ptr(),
-        )?;
+        cd_report_err(r.cast(), 3, c"a column delta page was recycled during the scan, retry".as_ptr())?;
     }
     Ok(())
 }
@@ -79,9 +75,7 @@ unsafe extern "C" fn cdi_read_pg_cb(c: *mut c_void, b: u32, dst: *mut c_char) ->
     unsafe {
         let d = &mut *c.cast::<CSiftColDeltaDiskReader>();
         let rel = d.rel;
-        crate::common::tbl_pg_void(rel, || {
-            cdi_read_typed_rs(d, SIFT_PT_COL_DELTA, b, dst, true)
-        });
+        crate::common::tbl_pg_void(rel, || cdi_read_typed_rs(d, SIFT_PT_COL_DELTA, b, dst, true));
         ptr::null()
     }
 }
@@ -89,37 +83,19 @@ unsafe extern "C" fn cdi_read_dir_cb(c: *mut c_void, b: u32, dst: *mut c_char) -
     unsafe {
         let d = &mut *c.cast::<CSiftColDeltaDiskReader>();
         let rel = d.rel;
-        crate::common::tbl_pg_void(rel, || {
-            cdi_read_typed_rs(d, SIFT_PT_COL_DELTA_DIR, b, dst, false)
-        });
+        crate::common::tbl_pg_void(rel, || cdi_read_typed_rs(d, SIFT_PT_COL_DELTA_DIR, b, dst, false));
         if !d.head_mask.is_null() {
-            let h_fl = dst
-                .byte_add(SIFT_PAGE_HDR_SIZE + 6)
-                .cast::<u16>()
-                .read_unaligned();
-            let h_cm = dst
-                .byte_add(SIFT_PAGE_HDR_SIZE + 28)
-                .cast::<u32>()
-                .read_unaligned();
-            *d.head_mask = if (h_fl & SIFT_CDDIR_CHAIN_MASK) != 0 {
-                h_cm
-            } else {
-                u32::MAX
-            };
+            let h_fl = dst.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>().read_unaligned();
+            let h_cm = dst.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>().read_unaligned();
+            *d.head_mask = if (h_fl & SIFT_CDDIR_CHAIN_MASK) != 0 { h_cm } else { u32::MAX };
             d.head_mask = ptr::null_mut();
         }
         ptr::null()
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_disk_reader(
-    d: *mut CSiftColDeltaDiskReader,
-) -> CSiftColDeltaPageReader {
-    CSiftColDeltaPageReader {
-        read: cdi_read_pg_cb,
-        read_dir: cdi_read_dir_cb,
-        ctx: d.cast(),
-    }
+pub unsafe extern "C" fn sift_col_delta_disk_reader(d: *mut CSiftColDeltaDiskReader) -> CSiftColDeltaPageReader {
+    CSiftColDeltaPageReader { read: cdi_read_pg_cb, read_dir: cdi_read_dir_cb, ctx: d.cast() }
 }
 /* ---- 4. IO / Plan / Stage (`cd_io.rs`) ---- */
 pub unsafe fn cdi_head_mask_read_try(
@@ -128,11 +104,7 @@ pub unsafe fn cdi_head_mask_read_try(
     o_p: *mut CHeadMaskInfo,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (d, tv, o) = (
-            &mut *d_p.cast::<CSiftColDeltaDiskReader>(),
-            &*tv_p.cast::<CSiftPartTailView>(),
-            &mut *o_p,
-        );
+        let (d, tv, o) = (&mut *d_p.cast::<CSiftColDeltaDiskReader>(), &*tv_p.cast::<CSiftPartTailView>(), &mut *o_p);
         *o = FromZeros::new_zeroed();
         if tv.cd_mask != 0 {
             o.has_tv_mask = true;
@@ -147,11 +119,7 @@ pub unsafe fn cdi_head_mask_read_try(
             let mut blk = [0u8; 8192];
             cdi_read_typed_rs(
                 d,
-                if dir {
-                    SIFT_PT_COL_DELTA_DIR
-                } else {
-                    SIFT_PT_COL_DELTA
-                },
+                if dir { SIFT_PT_COL_DELTA_DIR } else { SIFT_PT_COL_DELTA },
                 a.delta_head_blkno,
                 blk.as_mut_ptr().cast(),
                 false,
@@ -189,9 +157,7 @@ fn cdi_read_cap_rs(
         if tv.has_col_delta
             && !pr.is_null()
             && (*pr).attnum_bloom != 0
-            && (sift_col_delta_head_mask(&mut d, ptr::from_ref(tv).cast())
-                & cd_chain_mask((*pr).attnum_bloom))
-                == 0
+            && (sift_col_delta_head_mask(&mut d, ptr::from_ref(tv).cast()) & cd_chain_mask((*pr).attnum_bloom)) == 0
         {
             return Ok(false);
         }
@@ -216,10 +182,7 @@ fn cdi_read_cap_rs(
                 cdi_retry_recycled(rel.cast(), a.delta_head_blkno, st, smv)?;
             }
             let ws = sift_pg_base::cstr::cstr_lossy(why);
-            return Err(cd_corrupt_err(
-                rel,
-                &format!("{ws} (partition {}).", e.part_id),
-            ));
+            return Err(cd_corrupt_err(rel, &format!("{ws} (partition {}).", e.part_id)));
         }
         Ok(true)
     }
@@ -255,11 +218,7 @@ fn cdi_load_pruned_rs(
             pg,
             ptr::from_mut(&mut tv),
         ) {
-            cd_report_err(
-                rel,
-                3,
-                c"column delta anchor moved during read, retry".as_ptr(),
-            )?;
+            cd_report_err(rel, 3, c"column delta anchor moved during read, retry".as_ptr())?;
         }
         cdi_read_cap_rs(rel, &now, &tv, smv, pr, c)
     }
@@ -301,14 +260,8 @@ pub unsafe fn cdi_read_captured_try(
     o: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let res = cdi_read_cap_rs(
-            r.cast(),
-            &*e.cast::<CSiftPartitionEntry>(),
-            &*tv.cast::<CSiftPartTailView>(),
-            smv,
-            p,
-            c,
-        )?;
+        let res =
+            cdi_read_cap_rs(r.cast(), &*e.cast::<CSiftPartitionEntry>(), &*tv.cast::<CSiftPartTailView>(), smv, p, c)?;
         *o = res;
         Ok(())
     }
@@ -353,11 +306,7 @@ pub unsafe fn cdi_load_map_pruned_try(
         };
         let mut m: *mut c_void = ptr::null_mut();
         if loaded {
-            let mut so = CdiSettledOps {
-                vis: v.cast(),
-                last: 0,
-                unsettled: false,
-            };
+            let mut so = CdiSettledOps { vis: v.cast(), last: 0, unsettled: false };
             let ops = col_delta_ops_make(ptr::from_mut(&mut so).cast(), cdi_settled_vis_cb);
             let mut why = ptr::null();
             m = sift_col_delta_build_part_map(
@@ -372,10 +321,7 @@ pub unsafe fn cdi_load_map_pruned_try(
             if !why.is_null() {
                 let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
                 let pid = (*e.cast::<CSiftPartitionEntry>()).part_id;
-                return Err(cd_corrupt_err(
-                    r.cast(),
-                    &format!("{ws} (partition {pid})."),
-                ));
+                return Err(cd_corrupt_err(r.cast(), &format!("{ws} (partition {pid}).")));
             }
             sift_pg_base::guard::write_opt(set, !so.unsettled);
         }
@@ -428,25 +374,15 @@ pub unsafe fn cdi_plan_try(
     plan_p: *mut CSiftColDeltaPlan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (store, loc, plan) = (
-            &*store_p,
-            &*loc_p.cast::<CSiftF2Loc>(),
-            &mut *plan_p.cast::<CSiftColDeltaPlan>(),
-        );
+        let (store, loc, plan) = (&*store_p, &*loc_p.cast::<CSiftF2Loc>(), &mut *plan_p.cast::<CSiftColDeltaPlan>());
         *plan = FromZeros::new_zeroed();
         let x = tbl_extra(&*store_p);
         let mut ts = ptr::null_mut();
         sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
         let stg = crate::leaf::cd_stage_get_cd(ts)?;
-        let mut o_io = CSiftF2PgIo {
-            p1: old_sl,
-            ..Default::default()
-        };
+        let mut o_io = CSiftF2PgIo { p1: old_sl, ..Default::default() };
         d_op(1, &mut o_io)?;
-        let mut n_io = CSiftF2PgIo {
-            p1: nw_sl,
-            ..Default::default()
-        };
+        let mut n_io = CSiftF2PgIo { p1: nw_sl, ..Default::default() };
         d_op(1, &mut n_io)?;
         let ov_ptr = o_io.p2.cast::<usize>();
         let on_ptr = o_io.p3.cast::<bool>();
@@ -530,12 +466,9 @@ pub unsafe fn cdi_plan_try(
                 &mut found,
             )?;
             if found && (cur.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                chain_pages =
-                    u32::from(sift_manifest_read_col_delta(rel, ptr::from_ref(&cur).cast()).npages);
+                chain_pages = u32::from(sift_manifest_read_col_delta(rel, ptr::from_ref(&cur).cast()).npages);
             } else if (loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                chain_pages = u32::from(
-                    sift_manifest_read_col_delta(rel, ptr::from_ref(&loc.entry).cast()).npages,
-                );
+                chain_pages = u32::from(sift_manifest_read_col_delta(rel, ptr::from_ref(&loc.entry).cast()).npages);
             }
         }
         let _ = cd_txn_stage_get_host(ts.cast());
@@ -594,9 +527,7 @@ pub unsafe fn cdi_stage_plan_try(
             plan.nchanged,
         );
         if n == 0 {
-            return Err(SiftError::invariant(
-                "an admitted column delta does not fit a record",
-            ));
+            return Err(SiftError::invariant("an admitted column delta does not fit a record"));
         }
         let stg = cd_txn_stage_get_host(ts.cast());
         if !stg.is_null() {
@@ -605,14 +536,7 @@ pub unsafe fn cdi_stage_plan_try(
                 cdf_flush_rs(rel, ts, false, false)?;
             }
         }
-        cdf_stage_rs(
-            ts,
-            plan.part_id,
-            plan.key_lo.as_ptr(),
-            plan.manifest_gen,
-            rec.as_ptr(),
-            plan.target.tid,
-        )?;
+        cdf_stage_rs(ts, plan.part_id, plan.key_lo.as_ptr(), plan.manifest_gen, rec.as_ptr(), plan.target.tid)?;
         Ok(())
     }
 }
@@ -625,11 +549,7 @@ pub unsafe fn cdi_fresh_entry_try(
     let mut found = false;
     unsafe { sift_r3_del_manifest_find_entry_try(rel, pid, klo, o, &mut found) }?;
     if !found {
-        cd_report_err(
-            ptr::null_mut(),
-            4,
-            c"sift: partition is not in the manifest".as_ptr(),
-        )?;
+        cd_report_err(ptr::null_mut(), 4, c"sift: partition is not in the manifest".as_ptr())?;
     }
     Ok(())
 }

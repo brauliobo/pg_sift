@@ -1,20 +1,19 @@
 use crate::c::sift_host_limit_get;
 use crate::hooks::{
-    explain_int, explain_text, explain_uint, mcxt_delete, mcxt_reset, ord_work_mem_bytes,
-    sift_agg_sweep_lead_col,
+    explain_int, explain_text, explain_uint, mcxt_delete, mcxt_reset, ord_work_mem_bytes, sift_agg_sweep_lead_col,
 };
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 use crate::plan::order::bsort::{
-    CSiftBlockSort, sift_bsort_end, sift_bsort_spilled, sift_bsort_stats,
-    sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,
+    CSiftBlockSort, sift_bsort_end, sift_bsort_spilled, sift_bsort_stats, sift_rs_bsort_begin_tuple,
+    sift_rs_bsort_finish, sift_rs_bsort_put_slot,
 };
 use crate::plan::order::bsort_cursor::sift_rs_bsort_get_slot;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftStatus};
 use sift_col_am::osa::{
-    GroupOrderSweepEligibleArgs, group_order_column_spread_ok, group_order_explain_text,
-    group_order_sort_attnos, group_order_sweep_eligible,
+    GroupOrderSweepEligibleArgs, group_order_column_spread_ok, group_order_explain_text, group_order_sort_attnos,
+    group_order_sweep_eligible,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_sweep::CSiftAggSweepLead;
@@ -42,10 +41,7 @@ pub struct SiftAggOrder {
     econtext: *mut PgExprContext,
     groups: u64,
 }
-fn expr_of(
-    spec: &CSiftAggSpec,
-    idx: usize,
-) -> Result<*mut sift_abi::handles::Expr, sift_host::SiftError> {
+fn expr_of(spec: &CSiftAggSpec, idx: usize) -> Result<*mut sift_abi::handles::Expr, sift_host::SiftError> {
     if spec.ord_expr.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -69,12 +65,7 @@ unsafe fn sort_begin(o: &mut SiftAggOrder) -> Result<(), SiftError> {
             coll[i] = spec.ord[i].collid;
             nf[i] = spec.ord[i].nulls_first;
         }
-        group_order_sort_attnos(
-            o.natts,
-            &has_expr[..nord],
-            &ord_pos[..nord],
-            &mut att[..nord],
-        );
+        group_order_sort_attnos(o.natts, &has_expr[..nord], &ord_pos[..nord], &mut att[..nord]);
         let lim = { sift_host_limit_get(c"bsort_bytes".as_ptr(), (MAX_ALLOC_SIZE / 4) as i64) };
         let wm = ord_work_mem_bytes() as u64;
         let budget = wm.min(lim.max(0) as u64);
@@ -105,12 +96,7 @@ unsafe fn sort_groups(
     unsafe {
         sort_begin(o)?;
         let row_cx = crate::guard::host_out(ptr::null_mut(), |context, eb| {
-            sift_apc_rank_cxt_new(
-                o.cx.cast(),
-                c"sift agg group order row".as_ptr(),
-                context,
-                eb,
-            )
+            sift_apc_rank_cxt_new(o.cx.cast(), c"sift agg group order row".as_ptr(), context, eb)
         })?;
         let nord = (&*o.spec).nord;
         let result = (|| -> Result<(), SiftError> {
@@ -201,10 +187,7 @@ pub unsafe extern "C" fn sift_agg_order_run(
     }
     out
 }
-pub unsafe extern "C" fn sift_agg_order_next(
-    o: *mut SiftAggOrder,
-    slot: *mut sift_abi::HostSlot,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut sift_abi::HostSlot) -> bool {
     let mut got = false;
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
@@ -212,13 +195,7 @@ pub unsafe extern "C" fn sift_agg_order_next(
             loop {
                 let mut has = false;
                 if !ord.sort.is_null() {
-                    st_try!(sift_rs_bsort_get_slot(
-                        ord.sort,
-                        true,
-                        ord.out_slot.cast(),
-                        &mut has,
-                        eb
-                    ));
+                    st_try!(sift_rs_bsort_get_slot(ord.sort, true, ord.out_slot.cast(), &mut has, eb));
                 }
                 if has {
                     break;
@@ -228,11 +205,7 @@ pub unsafe extern "C" fn sift_agg_order_next(
                     return SiftStatus::Ok;
                 }
                 let mut next_result: *mut u8 = core::ptr::null_mut();
-                st_try!(vx::sift_vx_next(
-                    ord.sweep.cast(),
-                    (&raw mut next_result).cast(),
-                    eb
-                ));
+                st_try!(vx::sift_vx_next(ord.sweep.cast(), (&raw mut next_result).cast(), eb));
                 let g = next_result;
                 if g.is_null() {
                     got = false;
@@ -242,26 +215,13 @@ pub unsafe extern "C" fn sift_agg_order_next(
                     sift_bsort_end(ord.sort);
                     ord.sort = ptr::null_mut();
                 }
-                st_try!(crate::guard::result_to_status(
-                    eb,
-                    sort_groups(ord, slot.cast(), None, g.cast(), true)
-                ));
+                st_try!(crate::guard::result_to_status(eb, sort_groups(ord, slot.cast(), None, g.cast(), true)));
                 let mut done_spills: u64 = Default::default();
-                st_try!(vx::sift_vx_done(
-                    ord.sweep.cast(),
-                    g.cast(),
-                    &raw mut done_spills,
-                    eb
-                ));
+                st_try!(vx::sift_vx_done(ord.sweep.cast(), g.cast(), &raw mut done_spills, eb));
                 ord.batches += 1;
                 ord.spills = done_spills;
             }
-            st_try!(vx::sift_vx_slot(
-                ord.out_slot.cast(),
-                slot.cast(),
-                i64::from(ord.natts),
-                eb
-            ));
+            st_try!(vx::sift_vx_slot(ord.out_slot.cast(), slot.cast(), i64::from(ord.natts), eb));
             got = true;
             SiftStatus::Ok
         });
@@ -280,13 +240,7 @@ pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
             if !ord.sort.is_null() {
                 sift_bsort_end(ord.sort);
             }
-            vx::sift_vx_end(
-                ord.sweep.cast(),
-                ord.in_slot.cast(),
-                ord.out_slot.cast(),
-                ord.econtext.cast(),
-                eb,
-            )
+            vx::sift_vx_end(ord.sweep.cast(), ord.in_slot.cast(), ord.out_slot.cast(), ord.econtext.cast(), eb)
         });
     }
 }
@@ -309,11 +263,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             };
             let mut meta_indexed: bool = Default::default();
             let mut meta_limit: f64 = Default::default();
-            st_try!(vx::sift_vx_meta(
-                src.cast_mut(),
-                &raw mut meta_indexed,
-                &raw mut meta_limit
-            ));
+            st_try!(vx::sift_vx_meta(src.cast_mut(), &raw mut meta_indexed, &raw mut meta_limit));
             let has_index = meta_indexed;
             let hash_limit = meta_limit;
             if !group_order_sweep_eligible(GroupOrderSweepEligibleArgs {
@@ -352,9 +302,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                     eb
                 ));
                 lead.value_rows = spread_freq;
-                if spread_found
-                    && !group_order_column_spread_ok(spread_distinct as f32, spread_rows as f64)
-                {
+                if spread_found && !group_order_column_spread_ok(spread_distinct as f32, spread_rows as f64) {
                     return SiftStatus::Ok;
                 }
             }
@@ -390,12 +338,7 @@ unsafe fn explain_groups_inner(
         let mut explain_text_format: bool = Default::default();
         let mut explain_verbose: bool = Default::default();
         crate::guard::call_host(|_| {
-            vx::sift_vx_explain(
-                es,
-                &raw mut explain_analyze,
-                &raw mut explain_text_format,
-                &raw mut explain_verbose,
-            )
+            vx::sift_vx_explain(es, &raw mut explain_analyze, &raw mut explain_text_format, &raw mut explain_verbose)
         })?;
         if !explain_analyze {
             return Ok(());
@@ -429,11 +372,7 @@ unsafe fn explain_groups_inner(
                 for (lbl, val, is_int) in [
                     (c"Groups Sorted".as_ptr(), ord.groups, false),
                     (c"Group Sort Key Count".as_ptr(), sp.nord as u64, true),
-                    (
-                        c"Group Output Batches".as_ptr(),
-                        u64::from(ord.batches),
-                        false,
-                    ),
+                    (c"Group Output Batches".as_ptr(), u64::from(ord.batches), false),
                     (c"Group Hash Table Spills".as_ptr(), spills, false),
                 ] {
                     if is_int {
@@ -447,11 +386,7 @@ unsafe fn explain_groups_inner(
         }
         let mut line = group_order_explain_text(ord.groups, sp.nord, ord.batches, spills);
         line.push('\0');
-        host_result!(explain_text(
-                es,
-                c"Group Order".as_ptr(),
-                line.as_ptr().cast::<c_char>(),
-            ))
+        host_result!(explain_text(es, c"Group Order".as_ptr(), line.as_ptr().cast::<c_char>(),))
     }
 }
 pub unsafe extern "C" fn sift_agg_explain_groups(

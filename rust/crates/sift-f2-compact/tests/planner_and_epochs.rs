@@ -17,20 +17,8 @@ fn make_key(v: u64) -> [u8; 40] {
 fn hybrid_class_closure_handles_overlap_mix_and_small_neighbours() {
     let mut items = vec![
         // Part 0: g0 [10..20] clean, g1 [30..40] clean, g2 [50..60] small neighbour of g3
-        HybClassItem {
-            part_idx: 0,
-            granule: 0,
-            lo: make_key(10),
-            hi: make_key(20),
-            ..HybClassItem::default()
-        },
-        HybClassItem {
-            part_idx: 0,
-            granule: 1,
-            lo: make_key(30),
-            hi: make_key(40),
-            ..HybClassItem::default()
-        },
+        HybClassItem { part_idx: 0, granule: 0, lo: make_key(10), hi: make_key(20), ..HybClassItem::default() },
+        HybClassItem { part_idx: 0, granule: 1, lo: make_key(30), hi: make_key(40), ..HybClassItem::default() },
         HybClassItem {
             part_idx: 0,
             granule: 2,
@@ -48,21 +36,12 @@ fn hybrid_class_closure_handles_overlap_mix_and_small_neighbours() {
             ..HybClassItem::default()
         },
         // Part 1: overlaps Part 0 g1 [35..45] -> triggers cross-part mix rewrite!
-        HybClassItem {
-            part_idx: 1,
-            granule: 0,
-            lo: make_key(35),
-            hi: make_key(45),
-            ..HybClassItem::default()
-        },
+        HybClassItem { part_idx: 1, granule: 0, lo: make_key(35), hi: make_key(45), ..HybClassItem::default() },
     ];
     hyb_class_close(&mut items, 9);
     assert!(!items[0].rewrite, "disjoint g0 must stay pass-through");
     assert!(items[1].rewrite, "g1 overlapped by part 1 must rewrite");
     assert!(items[4].rewrite, "part 1 overlapping g1 must rewrite");
-    assert!(
-        items[2].rewrite,
-        "small neighbour g2 of rewritten g3 must rewrite"
-    );
+    assert!(items[2].rewrite, "small neighbour g2 of rewritten g3 must rewrite");
     assert!(items[3].rewrite, "explicitly dirty g3 must rewrite");
 }

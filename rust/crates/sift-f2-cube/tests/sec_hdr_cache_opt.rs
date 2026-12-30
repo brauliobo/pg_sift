@@ -38,24 +38,13 @@ fn decode_footer_bytes(buf: &[u8; 16], sec_len: u64, rec_sz: u64) -> Option<Synt
     let count = u32::from_le_bytes(buf[0..4].try_into().ok()?);
     let flags = u32::from_le_bytes(buf[4..8].try_into().ok()?);
     let pool = u64::from_le_bytes(buf[8..16].try_into().ok()?);
-    let extra = if (flags & 1) != 0 {
-        u64::from(count) * 4
-    } else {
-        0
-    };
-    let need = u64::from(count)
-        .saturating_mul(rec_sz)
-        .saturating_add(extra)
-        .saturating_add(16);
+    let extra = if (flags & 1) != 0 { u64::from(count) * 4 } else { 0 };
+    let need = u64::from(count).saturating_mul(rec_sz).saturating_add(extra).saturating_add(16);
     if need > sec_len || pool > sec_len {
         return None;
     }
     let recs_off = sec_len - 16 - extra - u64::from(count) * rec_sz;
-    if recs_off >= pool {
-        Some(SyntheticFooter { count, recs_off })
-    } else {
-        None
-    }
+    if recs_off >= pool { Some(SyntheticFooter { count, recs_off }) } else { None }
 }
 
 fn encode_footer_bytes(count: u32, pool: u64) -> [u8; 16] {
@@ -110,11 +99,7 @@ fn sec_hdr_cache_hit_rate_invalidation_and_bounds() {
     }
 
     let hit_rate = (cache.hits() as f64) / ((cache.hits() + cache.misses()) as f64);
-    assert!(
-        hit_rate >= 0.99,
-        "expected >=99% hit rate on 8 hot sections, got {:.4}",
-        hit_rate
-    );
+    assert!(hit_rate >= 0.99, "expected >=99% hit rate on 8 hot sections, got {:.4}", hit_rate);
     assert_eq!(miss_reads, cache.misses() as usize);
     assert!(cache.len() <= SEC_HDR_CACHE_CAP);
 
@@ -122,66 +107,21 @@ fn sec_hdr_cache_hit_rate_invalidation_and_bounds() {
     let base_key = sections[0].0;
     assert!(cache.get(base_key).is_some());
     let mutated = [
-        (
-            "sec_p",
-            SecHdrKey {
-                sec_p: base_key.sec_p + 16,
-                ..base_key
-            },
-        ),
-        (
-            "sec_arg",
-            SecHdrKey {
-                sec_arg: base_key.sec_arg + 16,
-                ..base_key
-            },
-        ),
-        (
-            "sec_off",
-            SecHdrKey {
-                sec_off: base_key.sec_off + 8,
-                ..base_key
-            },
-        ),
-        (
-            "sec_len",
-            SecHdrKey {
-                sec_len: base_key.sec_len + 16,
-                ..base_key
-            },
-        ),
-        (
-            "meta_epoch",
-            SecHdrKey {
-                meta_epoch: base_key.meta_epoch + 1,
-                ..base_key
-            },
-        ),
-        (
-            "tag",
-            SecHdrKey {
-                tag: base_key.tag + 8,
-                ..base_key
-            },
-        ),
+        ("sec_p", SecHdrKey { sec_p: base_key.sec_p + 16, ..base_key }),
+        ("sec_arg", SecHdrKey { sec_arg: base_key.sec_arg + 16, ..base_key }),
+        ("sec_off", SecHdrKey { sec_off: base_key.sec_off + 8, ..base_key }),
+        ("sec_len", SecHdrKey { sec_len: base_key.sec_len + 16, ..base_key }),
+        ("meta_epoch", SecHdrKey { meta_epoch: base_key.meta_epoch + 1, ..base_key }),
+        ("tag", SecHdrKey { tag: base_key.tag + 8, ..base_key }),
     ];
     for (field, mk) in mutated {
-        assert!(
-            cache.get(mk).is_none(),
-            "mutating {field} must miss cache immediately"
-        );
+        assert!(cache.get(mk).is_none(), "mutating {field} must miss cache immediately");
     }
 
     // Eviction stays strictly bounded at SEC_HDR_CACHE_CAP (32 slots).
     for i in 0..256u64 {
         let k = SecHdrKey::new(0, 0x2000_0000, i * 128, 4096 + i, i, 24);
-        cache.insert(
-            k,
-            SyntheticFooter {
-                count: i as u32,
-                recs_off: i * 16,
-            },
-        );
+        cache.insert(k, SyntheticFooter { count: i as u32, recs_off: i * 16 });
     }
     assert!(cache.len() <= SEC_HDR_CACHE_CAP);
     cache.clear();
@@ -276,14 +216,7 @@ struct SyntheticCube {
 
 impl SyntheticCube {
     fn new() -> Self {
-        Self {
-            row_count: 0,
-            sum_m1: 0,
-            sum_m2: 0,
-            min_m1: i64::MAX,
-            max_m1: i64::MIN,
-            dim1_bins: [0; 16],
-        }
+        Self { row_count: 0, sum_m1: 0, sum_m2: 0, min_m1: i64::MAX, max_m1: i64::MIN, dim1_bins: [0; 16] }
     }
 
     fn add_row(&mut self, m1: i64, m2: i64, dim1: usize) {
@@ -345,11 +278,7 @@ struct EncodedL1Node {
     months: Vec<(i32, Vec<u8>, usize)>,
 }
 
-fn build_synthetic_l1_nodes(
-    host: &TestLz4Host,
-    n_nodes: usize,
-    months_per_node: usize,
-) -> Vec<EncodedL1Node> {
+fn build_synthetic_l1_nodes(host: &TestLz4Host, n_nodes: usize, months_per_node: usize) -> Vec<EncodedL1Node> {
     let mut rng = SplitMix64(0xDEAD_BEEF_CAFE_0001);
     let mut nodes = Vec::with_capacity(n_nodes);
     for ni in 0..n_nodes {
@@ -374,11 +303,7 @@ fn build_synthetic_l1_nodes(
     nodes
 }
 
-fn decode_node_months(
-    host: &TestLz4Host,
-    node: &EncodedL1Node,
-    decomp_count: &mut usize,
-) -> Vec<(i32, SyntheticCube)> {
+fn decode_node_months(host: &TestLz4Host, node: &EncodedL1Node, decomp_count: &mut usize) -> Vec<(i32, SyntheticCube)> {
     let mut out = Vec::with_capacity(node.months.len());
     for (mid, comp, raw_len) in &node.months {
         let mut raw = vec![0u8; *raw_len];
@@ -391,9 +316,7 @@ fn decode_node_months(
 
 fn merge_month_map(dst: &mut BTreeMap<i32, SyntheticCube>, src: &BTreeMap<i32, SyntheticCube>) {
     for (&mid, cube) in src {
-        dst.entry(mid)
-            .or_insert_with(SyntheticCube::new)
-            .merge(cube);
+        dst.entry(mid).or_insert_with(SyntheticCube::new).merge(cube);
     }
 }
 
@@ -409,10 +332,7 @@ fn l2_from_l1_fused_coalesce_parity_and_bench() {
     let mut l2_before: BTreeMap<i32, SyntheticCube> = BTreeMap::new();
     for node in &nodes {
         for (mid, cube) in decode_node_months(&host, node, &mut decomp_2pass) {
-            l2_before
-                .entry(mid)
-                .or_insert_with(SyntheticCube::new)
-                .merge(&cube);
+            l2_before.entry(mid).or_insert_with(SyntheticCube::new).merge(&cube);
         }
     }
     let mut coal_before: Vec<BTreeMap<i32, SyntheticCube>> = Vec::new();
@@ -420,10 +340,7 @@ fn l2_from_l1_fused_coalesce_parity_and_bench() {
         let mut c_months: BTreeMap<i32, SyntheticCube> = BTreeMap::new();
         for node in chunk {
             for (mid, cube) in decode_node_months(&host, node, &mut decomp_2pass) {
-                c_months
-                    .entry(mid)
-                    .or_insert_with(SyntheticCube::new)
-                    .merge(&cube);
+                c_months.entry(mid).or_insert_with(SyntheticCube::new).merge(&cube);
             }
         }
         coal_before.push(c_months);
@@ -439,10 +356,7 @@ fn l2_from_l1_fused_coalesce_parity_and_bench() {
         let mut c_months: BTreeMap<i32, SyntheticCube> = BTreeMap::new();
         for node in chunk {
             for (mid, cube) in decode_node_months(&host, node, &mut decomp_1pass) {
-                c_months
-                    .entry(mid)
-                    .or_insert_with(SyntheticCube::new)
-                    .merge(&cube);
+                c_months.entry(mid).or_insert_with(SyntheticCube::new).merge(&cube);
             }
         }
         merge_month_map(&mut l2_after, &c_months);

@@ -4,9 +4,9 @@ use sift_host::SiftError;
 
 use crate::caps::SiftDerivedLinkHeader;
 use crate::epoch_wire::{
-    DERIVED_ROOT_V3_DIAG_VERSION, DERIVED_ROOT_V3_HAS_DIAG, DERIVED_ROOT_V3_KNOWN_FLAGS,
-    LOOKUP_CERT_BYTES, SIFT_PART_DESC_WIRE_SIZE, SiftConnStamp, SiftDerivedResumeCursor,
-    SiftDerivedWatermark, V4_FLAG_LEAF_HASH, V4_LEAF_FLAG_LZ4,
+    DERIVED_ROOT_V3_DIAG_VERSION, DERIVED_ROOT_V3_HAS_DIAG, DERIVED_ROOT_V3_KNOWN_FLAGS, LOOKUP_CERT_BYTES,
+    SIFT_PART_DESC_WIRE_SIZE, SiftConnStamp, SiftDerivedResumeCursor, SiftDerivedWatermark, V4_FLAG_LEAF_HASH,
+    V4_LEAF_FLAG_LZ4,
 };
 
 // ---------------------------------------------------------------------------
@@ -125,19 +125,15 @@ impl V4LeafContentHasher {
 
     #[inline]
     pub const fn new() -> Self {
-        Self {
-            state: Self::SEED,
-            count: 0,
-        }
+        Self { state: Self::SEED, count: 0 }
     }
 
     #[inline]
     pub fn push_record(&mut self, raw: &[u8; 384]) {
         let mut h = self.state;
         for chunk in raw.chunks_exact(8) {
-            let w = u64::from_le_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]);
+            let w =
+                u64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]);
             h = sift_abi::hash::fold64(h, w);
         }
         self.state = h;

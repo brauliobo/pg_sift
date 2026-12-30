@@ -1,17 +1,14 @@
 use crate::f2::storage::abi::granule::{
-    CChunk, CFrameRef, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell, GRANULE_FRAME_ROWS,
-    SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, cc_cap32,
-    chunk_row_valid, sift_cc_close, sift_chunk_close, sift_chunk_rank, sift_chunk_rank_advance,
-    sift_chunk_release_strs, sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_sel_try,
-    sift_f2d_gran_cc_decode_u32_try, sift_f2d_gran_cc_min_max, sift_f2d_gran_chunk_dict_try,
-    sift_f2d_gran_chunk_fixed16_sel_try, sift_f2d_gran_chunk_open_try,
-    sift_f2d_gran_chunk_str_one_try, sift_f2d_gran_chunk_strs_try,
+    CChunk, CFrameRef, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell, GRANULE_FRAME_ROWS, SIFT_CENC_DICT_CODE,
+    SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, cc_cap32, chunk_row_valid, sift_cc_close,
+    sift_chunk_close, sift_chunk_rank, sift_chunk_rank_advance, sift_chunk_release_strs,
+    sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_u32_try,
+    sift_f2d_gran_cc_min_max, sift_f2d_gran_chunk_dict_try, sift_f2d_gran_chunk_fixed16_sel_try,
+    sift_f2d_gran_chunk_open_try, sift_f2d_gran_chunk_str_one_try, sift_f2d_gran_chunk_strs_try,
     sift_f2d_gran_dict_stat_code_u32, sift_f2d_scope_alloc, sift_f2d_scope_free,
 };
 use crate::f2::storage::common::corrupt_err;
-use crate::f2::storage::granule::core::{
-    sift_exc_reader_close, sift_exc_reader_tag, sift_rs_exc_reader_open,
-};
+use crate::f2::storage::granule::core::{sift_exc_reader_close, sift_exc_reader_tag, sift_rs_exc_reader_open};
 use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
 use crate::f2::storage::granule::frame::{
     sift_chunk_framed, sift_rs_frame_strs, sift_rs_frames_f8, sift_rs_frames_strs_sel,
@@ -82,9 +79,7 @@ pub unsafe fn sift_rs_granule_dict_code(
         sift_pg_base::guard::run_ffi(err, || {
             let dn = (*d).n;
             if v < 0 || v >= i64::from(dn) {
-                return Err(corrupt_err(
-                    "sift: a dictionary code is past its dictionary",
-                ));
+                return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
             }
             *code_out = v as u32;
             Ok(())
@@ -106,17 +101,13 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
                 let mut mx = 0i64;
                 sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx);
                 if mn < 0 || mx >= i64::from(max_val) {
-                    return Err(corrupt_err(
-                        "sift: a dictionary code is past its dictionary",
-                    ));
+                    return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                 }
                 sift_f2d_gran_dict_stat_code_u32();
                 sift_pg_base::host_result!(sift_f2d_gran_cc_decode_u32_try(cc, out))?;
                 let decoded = opt_slice(out, nvals as usize);
                 if decoded.iter().copied().max().unwrap_or(0) >= max_val {
-                    return Err(corrupt_err(
-                        "sift: a dictionary code is past its dictionary",
-                    ));
+                    return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                 }
             }
             Ok(())
@@ -160,8 +151,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
             if nn == 0 {
                 if nrows > 0 {
                     sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(true);
-                    sift_pg_base::guard::opt_slice_mut(codes, nrows)
-                        .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                    sift_pg_base::guard::opt_slice_mut(codes, nrows).fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 }
                 return Ok(());
             }
@@ -171,8 +161,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
             if cap >= need_nn && cap >= need0 {
                 sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, codes)?;
                 if nn == nrows {
-                    sift_pg_base::guard::opt_slice_mut(isnull, nrows)
-                        .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                    sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 } else {
                     let codes = sift_pg_base::guard::opt_slice_mut(codes, nrows);
                     let isnull = sift_pg_base::guard::opt_slice_mut(isnull, nrows);
@@ -192,8 +181,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                 let mut vals = vec![0u32; cc_cap32(nn)];
                 sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, vals.as_mut_ptr())?;
                 if nn == nrows {
-                    sift_pg_base::guard::opt_slice_mut(isnull, nrows)
-                        .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                    sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(sift_pg_base::zero::FromZeros::new_zeroed());
                     sift_pg_base::guard::copy_opt(vals.as_ptr(), codes, nrows);
                 } else {
                     let codes = sift_pg_base::guard::opt_slice_mut(codes, nrows);
@@ -269,14 +257,11 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                 let mut mx = 0i64;
                 sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx);
                 if mn < 0 || mx >= i64::from(dn) {
-                    return Err(corrupt_err(
-                        "sift: a dictionary code is past its dictionary",
-                    ));
+                    return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                 }
                 let rslice = opt_slice(runs, nruns.max(0) as usize);
                 let codes = sift_pg_base::guard::opt_slice_mut(codes, cr.nrows as usize);
-                let valid =
-                    sift_pg_base::guard::opt_slice_mut(valid, (cr.nrows as usize).div_ceil(64));
+                let valid = sift_pg_base::guard::opt_slice_mut(valid, (cr.nrows as usize).div_ceil(64));
                 let mut tmp = [0i64; 1024 + 16];
                 let mut cur_word: c_int = 0;
                 let mut cur_rank: c_int = 0;
@@ -298,27 +283,15 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                             ))?;
                             for (i, &val) in tmp.iter().enumerate().take(cnt as usize) {
                                 if val < 0 || val >= i64::from(dn) {
-                                    return Err(corrupt_err(
-                                        "sift: a dictionary code is past its dictionary",
-                                    ));
+                                    return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                                 }
                                 let pos = (at as usize) + i;
                                 codes[pos] = val as u32;
                                 valid[pos >> 6] |= 1u64 << (pos & 63);
                             }
                         } else {
-                            let k0 = sift_chunk_rank_advance(
-                                &*cr,
-                                &mut cur_word,
-                                &mut cur_rank,
-                                at as i32,
-                            );
-                            let k1 = sift_chunk_rank_advance(
-                                &*cr,
-                                &mut cur_word,
-                                &mut cur_rank,
-                                (at + cnt) as i32,
-                            );
+                            let k0 = sift_chunk_rank_advance(&*cr, &mut cur_word, &mut cur_rank, at as i32);
+                            let k1 = sift_chunk_rank_advance(&*cr, &mut cur_word, &mut cur_rank, (at + cnt) as i32);
                             if k1 > k0 {
                                 sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(
                                     cc.cast(),
@@ -333,9 +306,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                         let val = tmp[j];
                                         j += 1;
                                         if val < 0 || val >= i64::from(dn) {
-                                            return Err(corrupt_err(
-                                                "sift: a dictionary code is past its dictionary",
-                                            ));
+                                            return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                                         }
                                         codes[pos] = val as u32;
                                         valid[pos >> 6] |= 1u64 << (pos & 63);
@@ -399,11 +370,7 @@ pub unsafe fn sift_rs_granule_point_strs(
             for (j, &raw_row) in opt_slice(rows, nr).iter().enumerate() {
                 let row = c_int::from(raw_row);
                 let isnull = !chunk_row_valid(cr, row);
-                out[j] = CStrCell {
-                    p: ptr::null(),
-                    len: 0,
-                    isnull,
-                };
+                out[j] = CStrCell { p: ptr::null(), len: 0, isnull };
                 if !isnull {
                     let rk = sift_chunk_rank_advance(cr, &mut word, &mut rank, row);
                     k.push(rk as u32);
@@ -411,17 +378,13 @@ pub unsafe fn sift_rs_granule_point_strs(
             }
             let m = k.len();
             if m > 0 {
-                let framed_str = (cr.enc == SIFT_CENC_STR_BLOCK || cr.enc == SIFT_CENC_STR_FSST)
-                    && sift_chunk_framed(cr);
+                let framed_str =
+                    (cr.enc == SIFT_CENC_STR_BLOCK || cr.enc == SIFT_CENC_STR_FSST) && sift_chunk_framed(cr);
                 let sparse = framed_str
                     || ((cr.enc == SIFT_CENC_STR_FSST || cr.enc == SIFT_CENC_FIXED16)
                         && (m as u32) * 4 < k[m - 1] - k[0] + 1);
                 let base = if sparse { 0 } else { k[0] };
-                let span = if sparse {
-                    m
-                } else {
-                    (k[m - 1] - k[0] + 1) as usize
-                };
+                let span = if sparse { m } else { (k[m - 1] - k[0] + 1) as usize };
                 let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
                 let mut l_arr: Vec<u32> = vec![0u32; span];
                 if sparse && cr.enc == SIFT_CENC_STR_FSST {
@@ -541,9 +504,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                     let val = vals[i];
                     i += 1;
                     if val < 0 || val >= i64::from(dn) {
-                        return Err(corrupt_err(
-                            "sift: a dictionary code is past its dictionary",
-                        ));
+                        return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                     }
                     codes[j] = val as u32;
                 }
@@ -570,11 +531,7 @@ pub unsafe fn sift_rs_granule_frame_ref(
         let framed = sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row));
         if framed {
             let k = sift_chunk_rank(&*cr, c_int::from(row)) as u32;
-            *ref_out = CFrameRef {
-                frame: k / GRANULE_FRAME_ROWS,
-                row: (k % GRANULE_FRAME_ROWS) as u16,
-                _pad: 0,
-            };
+            *ref_out = CFrameRef { frame: k / GRANULE_FRAME_ROWS, row: (k % GRANULE_FRAME_ROWS) as u16, _pad: 0 };
         }
         sift_chunk_release_strs(cr);
         *framed_out = framed;

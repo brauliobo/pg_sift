@@ -3,8 +3,8 @@ use crate::consts::{ERR_PROGRAM_LIMIT, INDEX_MAX_KEYS};
 use crate::entry::wbuf::sift_rs_bm25_unpack_doc_terms;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::index_access::build::progress::{
-    attr_src_alloc_rs, attr_src_close_rs, doc_deconstruct_array_rs, doctext_close_rs,
-    doctext_wcx_reset_rs, table_open_rs,
+    attr_src_alloc_rs, attr_src_close_rs, doc_deconstruct_array_rs, doctext_close_rs, doctext_wcx_reset_rs,
+    table_open_rs,
 };
 use crate::index_access::host::system::*;
 use crate::index_access::index_support::{doc_key_to_text_rs, doctext_open_rs};
@@ -26,10 +26,7 @@ const KNOB_NO_HEAP_POSITIONS: c_int = 1;
 const PHASE_BM25_ATTR_SOURCE: c_int = 5;
 #[inline]
 pub(crate) fn is_intlike(typid: u32) -> bool {
-    matches!(
-        typid,
-        BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-    )
+    matches!(typid, BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 pub(crate) fn keys_doc_impl(
     keys: *mut c_void,
@@ -231,14 +228,7 @@ pub(crate) fn attr_array_set_impl(
     let u = sift_bm25::wbuf_pack::attr_sort_dedup(&mut vals);
     let cx = unsafe { bm25a_mcxt_current() };
     let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |raw, eb| unsafe {
-        bm25a_palloc_try(
-            cx,
-            vals.len() * core::mem::size_of::<i64>(),
-            false,
-            false,
-            raw,
-            eb,
-        )
+        bm25a_palloc_try(cx, vals.len() * core::mem::size_of::<i64>(), false, false, raw, eb)
     })?;
     let dst = unsafe {
         {
@@ -251,21 +241,10 @@ pub(crate) fn attr_array_set_impl(
     *out_set = raw.cast::<i64>();
     Ok(u as c_int)
 }
-pub(crate) fn build_attr_layout(
-    index: *mut HostRel,
-    types_out: &mut [u32; SIFT_ATTR_MAXCOLS],
-) -> u16 {
+pub(crate) fn build_attr_layout(index: *mut HostRel, types_out: &mut [u32; SIFT_ATTR_MAXCOLS]) -> u16 {
     let mut attnos = [0i16; SIFT_ATTR_MAXCOLS];
     let (mut _nkey, mut ncols) = (0, 0);
-    unsafe {
-        bm25a_attr_index_inc_types(
-            index,
-            types_out.as_mut_ptr(),
-            attnos.as_mut_ptr(),
-            &mut _nkey,
-            &mut ncols,
-        )
-    };
+    unsafe { bm25a_attr_index_inc_types(index, types_out.as_mut_ptr(), attnos.as_mut_ptr(), &mut _nkey, &mut ncols) };
     let mut layout = ncols as u16;
     for c in 0..(ncols.max(0) as usize).min(SIFT_ATTR_MAXCOLS) {
         if is_intlike(types_out[c]) {
@@ -328,17 +307,7 @@ fn attr_src_impl(
     let mut attnos = [0i16; SIFT_ATTR_MAXCOLS];
     let mut types = [0u32; SIFT_ATTR_MAXCOLS];
     let mut ncols = 0;
-    unsafe {
-        attr_src_alloc_rs(
-            wt,
-            mcxt,
-            &mut heap,
-            &mut slot,
-            attnos.as_mut_ptr(),
-            types.as_mut_ptr(),
-            &mut ncols,
-        )
-    }?;
+    unsafe { attr_src_alloc_rs(wt, mcxt, &mut heap, &mut slot, attnos.as_mut_ptr(), types.as_mut_ptr(), &mut ncols) }?;
     if ncols <= 0 {
         return Ok(ptr::null_mut());
     }
@@ -348,23 +317,9 @@ fn attr_src_impl(
         intlike[c] = is_intlike(types[c]);
     }
     let raw_src = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        bm25a_palloc_try(
-            mcxt,
-            core::mem::size_of::<CSiftAttrSrc>(),
-            true,
-            false,
-            output,
-            eb,
-        )
+        bm25a_palloc_try(mcxt, core::mem::size_of::<CSiftAttrSrc>(), true, false, output, eb)
     })?;
-    let state_ptr = Box::into_raw(Box::new(HeapAttrState {
-        heap,
-        slot,
-        ncols,
-        attnos,
-        types,
-        intlike,
-    }));
+    let state_ptr = Box::into_raw(Box::new(HeapAttrState { heap, slot, ncols, attnos, types, intlike }));
     unsafe {
         *raw_src.cast::<CSiftAttrSrc>() = CSiftAttrSrc {
             ncols,
@@ -401,15 +356,7 @@ pub(crate) fn doc_next_impl(c: *mut c_void) -> Result<bool, SiftError> {
         }
         unsafe {
             sift_rs_bm25_unpack_doc_terms(payload, plen, terms);
-            bm25a_doccursor_set(
-                c.cast(),
-                true,
-                head.key,
-                head.dl,
-                head.nterms,
-                terms,
-                maxterms,
-            );
+            bm25a_doccursor_set(c.cast(), true, head.key, head.dl, head.nterms, terms, maxterms);
         }
         return Ok(true);
     }
@@ -459,12 +406,7 @@ fn doctext_snapshot(dt: *mut c_void, st: &mut Bm25aDocTextState) -> Result<(), S
     unsafe { bm25a_doctext_set_state(dt, st) };
     Ok(())
 }
-fn doctext_fetch(
-    dt: *mut c_void,
-    st: &mut Bm25aDocTextState,
-    blk: u32,
-    off: u16,
-) -> Result<bool, SiftError> {
+fn doctext_fetch(dt: *mut c_void, st: &mut Bm25aDocTextState, blk: u32, off: u16) -> Result<bool, SiftError> {
     let mut ok = false;
     unsafe { bm25a_doctext_fetch_any_try(dt, blk, off, &mut ok) }?;
     if ok {
@@ -484,17 +426,8 @@ fn doctext_fetch(
     Ok(ok)
 }
 fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> {
-    let (mut saved_key, mut saved_any, mut _maxt, mut _terms) =
-        (0u64, false, 0u32, ptr::null_mut());
-    unsafe {
-        bm25a_doccursor_meta(
-            c.cast(),
-            &mut saved_key,
-            &mut saved_any,
-            &mut _maxt,
-            &mut _terms,
-        )
-    };
+    let (mut saved_key, mut saved_any, mut _maxt, mut _terms) = (0u64, false, 0u32, ptr::null_mut());
+    unsafe { bm25a_doccursor_meta(c.cast(), &mut saved_key, &mut saved_any, &mut _maxt, &mut _terms) };
     let limit = bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 4;
     let mut st = Bm25aDocTextState::default();
     unsafe { bm25a_doctext_get_state(dt, &mut st) };
@@ -548,14 +481,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
         }
         let (mut pt_cx, mut keys, mut _an) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         unsafe {
-            bm25a_doctext_form_datum_try(
-                dt,
-                values.as_mut_ptr(),
-                isnull.as_mut_ptr(),
-                &mut pt_cx,
-                &mut keys,
-                &mut _an,
-            )
+            bm25a_doctext_form_datum_try(dt, values.as_mut_ptr(), isnull.as_mut_ptr(), &mut pt_cx, &mut keys, &mut _an)
         }?;
         let (t, ukey_opt) = with_mcxt(pt_cx, || {
             let u = keys_unique_impl(keys, values.as_ptr(), isnull.as_ptr())?;
@@ -563,14 +489,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
             Ok((t, u))
         })?;
         let added = unsafe {
-            bm25a_doctext_window_store_try(
-                dt,
-                doc_idx,
-                false,
-                t,
-                ukey_opt.unwrap_or(0),
-                ukey_opt.is_some(),
-            )?
+            bm25a_doctext_window_store_try(dt, doc_idx, false, t, ukey_opt.unwrap_or(0), ukey_opt.is_some())?
         };
         bytes += added;
     }
@@ -602,15 +521,7 @@ fn doctext_terms_impl(
         let (mut unread, mut t, mut ukey, mut has_ukey, mut an) =
             (false, ptr::null_mut(), 0u64, false, ptr::null_mut());
         unsafe {
-            bm25a_doctext_window_take(
-                dt,
-                idx,
-                &mut unread,
-                &mut t,
-                &mut ukey,
-                &mut has_ukey,
-                &mut an,
-            );
+            bm25a_doctext_window_take(dt, idx, &mut unread, &mut t, &mut ukey, &mut has_ukey, &mut an);
         }
         if !unread {
             if t.is_null() {
@@ -618,16 +529,7 @@ fn doctext_terms_impl(
             }
             let (mut tp, mut tl) = (ptr::null(), 0);
             unsafe { bm25a_text_slice(t, &mut tp, &mut tl) };
-            analyze_and_emit(
-                an,
-                tp,
-                tl,
-                has_ukey.then_some(ukey),
-                terms_out,
-                nterms_out,
-                dl_out,
-                len_out,
-            )?;
+            analyze_and_emit(an, tp, tl, has_ukey.then_some(ukey), terms_out, nterms_out, dl_out, len_out)?;
             return Ok(true);
         }
     }
@@ -639,26 +541,10 @@ fn doctext_terms_impl(
     let mut isnull = [false; INDEX_MAX_KEYS];
     let (mut pt_cx, mut keys, mut an) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     unsafe {
-        bm25a_doctext_form_datum_try(
-            dt,
-            values.as_mut_ptr(),
-            isnull.as_mut_ptr(),
-            &mut pt_cx,
-            &mut keys,
-            &mut an,
-        )
+        bm25a_doctext_form_datum_try(dt, values.as_mut_ptr(), isnull.as_mut_ptr(), &mut pt_cx, &mut keys, &mut an)
     }?;
     with_mcxt(pt_cx, || {
-        row_terms_impl(
-            an,
-            keys,
-            values.as_ptr(),
-            isnull.as_ptr(),
-            terms_out,
-            nterms_out,
-            dl_out,
-            len_out,
-        )
+        row_terms_impl(an, keys, values.as_ptr(), isnull.as_ptr(), terms_out, nterms_out, dl_out, len_out)
     })
 }
 #[inline]
@@ -722,16 +608,7 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     pg_call(index, || {
         let mut values = [0u64; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
-        unsafe {
-            bm25a_doc_slot_values_try(
-                heap,
-                info,
-                slot,
-                estate,
-                values.as_mut_ptr(),
-                isnull.as_mut_ptr(),
-            )
-        }?;
+        unsafe { bm25a_doc_slot_values_try(heap, info, slot, estate, values.as_mut_ptr(), isnull.as_mut_ptr()) }?;
         let cx = unsafe { bm25a_mcxt_current() };
         let keys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
             bm25a_palloc_try(cx, 4096, true, false, output, eb)
@@ -761,15 +638,8 @@ pub unsafe fn sift_bm25_keys_unique(
         }
     })
 }
-pub fn sift_attr_array_set(
-    d: u64,
-    max_n: c_int,
-    out_set: &mut *mut i64,
-    any_null: &mut bool,
-) -> c_int {
-    pg_call(ptr::null_mut(), || {
-        attr_array_set_impl(d, max_n, out_set, any_null)
-    })
+pub fn sift_attr_array_set(d: u64, max_n: c_int, out_set: &mut *mut i64, any_null: &mut bool) -> c_int {
+    pg_call(ptr::null_mut(), || attr_array_set_impl(d, max_n, out_set, any_null))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_attr_src(

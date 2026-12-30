@@ -1,7 +1,6 @@
 use crate::leaf::pg::{CSiftPlanPartList, cd_patch_iter_empty, cd_patch_next, key_row_present};
 use crate::sink::slice::{
-    OFF_E, OFF_ENT, OFF_GM, OFF_GV, OFF_LIST, OFF_N, OFF_PI, OFF_PLAN, OFF_POISON,
-    SIFT_CDCOL_GROUP_REPLACE, pf, pspec,
+    OFF_E, OFF_ENT, OFF_GM, OFF_GV, OFF_LIST, OFF_N, OFF_PI, OFF_PLAN, OFF_POISON, SIFT_CDCOL_GROUP_REPLACE, pf, pspec,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -64,12 +63,7 @@ pub(crate) unsafe fn pull_poison_group_patches(p: *mut CSiftF2Pull) {
         }
     }
 }
-pub(crate) unsafe fn rowbuf_payload(
-    rb: *const CSiftRowBuf,
-    c: c_int,
-    at: u32,
-    len_out: *mut u32,
-) -> *const c_char {
+pub(crate) unsafe fn rowbuf_payload(rb: *const CSiftRowBuf, c: c_int, at: u32, len_out: *mut u32) -> *const c_char {
     unsafe {
         let r = &*rb;
         let (cu, au) = (c as usize, at as usize);
@@ -92,10 +86,8 @@ pub(crate) unsafe fn rowbuf_key_present(rb: *const CSiftRowBuf, c: c_int, at: u3
         let r = &*rb;
         let (cu, au) = (c as usize, at as usize);
         let isnull = opt_slice(opt_slice(r.isnull, cu + 1)[cu], au + 1)[au];
-        let tag = opt_slice(r.tag, cu + 1)
-            .get(cu)
-            .and_then(|&col| opt_slice(col, au + 1).get(au).copied())
-            .unwrap_or(0);
+        let tag =
+            opt_slice(r.tag, cu + 1).get(cu).and_then(|&col| opt_slice(col, au + 1).get(au).copied()).unwrap_or(0);
         key_row_present(isnull, tag)
     }
 }
@@ -111,8 +103,7 @@ pub(crate) unsafe fn child_can_dict(p: *const CSiftF2Pull, leaf: c_int) -> bool 
     if (leaf + 1) as u16 >= hdr.nchunks {
         return false;
     }
-    let chunks_ptr: *const sift_pg_base::abi::sift_types::SiftChunkRef =
-        unsafe { gv.hdr.add(1).cast() };
+    let chunks_ptr: *const sift_pg_base::abi::sift_types::SiftChunkRef = unsafe { gv.hdr.add(1).cast() };
     let flags = unsafe { opt_slice(chunks_ptr, usize::from(hdr.nchunks))[(leaf + 1) as usize].flags };
     if (flags & crate::leaf::pg::SIFT_CHUNK_HAS_OVERFLOW) != 0 {
         return false;

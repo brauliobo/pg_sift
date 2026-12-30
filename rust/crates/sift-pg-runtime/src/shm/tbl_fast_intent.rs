@@ -4,9 +4,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_table::leaf::lock::CSiftRowLockShmLayout;
-pub use sift_pg_table::types::{
-    CEscModes, CFastBitmap, CFastIntent, CFastLayoutView, CFastProc, CPartEscEntry,
-};
+pub use sift_pg_table::types::{CEscModes, CFastBitmap, CFastIntent, CFastLayoutView, CFastProc, CPartEscEntry};
 pub(crate) use sift_pg_table::types::{FAST_PER_PROC, FAST_WORDS};
 use sift_shm::RelFileLocator;
 #[inline]
@@ -53,8 +51,7 @@ unsafe fn slot_write(v: &CFastLayoutView, p: &CFastProc, j: usize, mode: u32) {
         let pn = v.my_procno as usize;
         let shard = pn % SIFT_FAST_SHARDS;
         let batch = pn / (64 * SIFT_FAST_SHARDS);
-        let active =
-            &opt_slice(v.active, v.active_words as usize)[batch * SIFT_FAST_SHARDS + shard].bits;
+        let active = &opt_slice(v.active, v.active_words as usize)[batch * SIFT_FAST_SHARDS + shard].bits;
         let bit = 1u64 << (j % 64);
         let proc_bit = 1u64 << ((pn / SIFT_FAST_SHARDS) % 64);
         let before = i.mode.load(Ordering::Relaxed);
@@ -192,22 +189,14 @@ pub unsafe fn sift_fast_intent_release_all(s: *mut CSiftRowLockShmLayout) {
         }
     }
 }
-pub unsafe fn sift_esc_coarse_enter(
-    s: *mut CSiftRowLockShmLayout,
-    loc: *const RelFileLocator,
-    part_id: u64,
-) {
+pub unsafe fn sift_esc_coarse_enter(s: *mut CSiftRowLockShmLayout, loc: *const RelFileLocator, part_id: u64) {
     unsafe {
         let v = layout_view(s);
         let st = stripe_of(loc, part_id);
         (*v.esc_coarse_active[st]).fetch_add(1, Ordering::AcqRel);
     }
 }
-pub unsafe fn sift_esc_coarse_leave(
-    s: *mut CSiftRowLockShmLayout,
-    loc: *const RelFileLocator,
-    part_id: u64,
-) {
+pub unsafe fn sift_esc_coarse_leave(s: *mut CSiftRowLockShmLayout, loc: *const RelFileLocator, part_id: u64) {
     unsafe {
         let v = layout_view(s);
         let st = stripe_of(loc, part_id);
@@ -289,12 +278,7 @@ pub unsafe fn sift_fast_intent_conflict(
         0
     }
 }
-unsafe fn holder_in_the_way(
-    v: &CFastLayoutView,
-    loc: *const RelFileLocator,
-    part_id: u64,
-    want: CEscModes,
-) -> u32 {
+unsafe fn holder_in_the_way(v: &CFastLayoutView, loc: *const RelFileLocator, part_id: u64, want: CEscModes) -> u32 {
     unsafe {
         let si = (sift_fi_host_stripe_of(loc, part_id) as usize) & (SIFT_ESC_STRIPES - 1);
         let cap = v.esc_buckets as usize;
@@ -303,9 +287,7 @@ unsafe fn holder_in_the_way(
         sift_shm_host_lwlock_acq(v.esc_lock[si].cast(), false);
         let n = (*v.esc_n[si] as usize).min(cap);
         for e in opt_slice(v.esc_entries[si], n) {
-            if e.part_id == part_id
-                && e.locator == target_loc
-                && sift_fi_host_coarse_conflicts(want, u32::from(e.mode))
+            if e.part_id == part_id && e.locator == target_loc && sift_fi_host_coarse_conflicts(want, u32::from(e.mode))
             {
                 hits.push(e.top_xid);
             }
@@ -331,11 +313,7 @@ pub unsafe fn sift_esc_in_the_way(
         if xid == 0 {
             xid = sift_fast_intent_conflict(s, loc, part_id, want);
         }
-        if xid != 0 || part_id == SIFT_ESC_PART_ALL {
-            xid
-        } else {
-            holder_in_the_way(&v, loc, SIFT_ESC_PART_ALL, want)
-        }
+        if xid != 0 || part_id == SIFT_ESC_PART_ALL { xid } else { holder_in_the_way(&v, loc, SIFT_ESC_PART_ALL, want) }
     }
 }
 pub unsafe fn sift_esc_dir_reap(s: *mut CSiftRowLockShmLayout, si: u32) {
@@ -351,10 +329,7 @@ pub unsafe fn sift_esc_dir_reap(s: *mut CSiftRowLockShmLayout, si: u32) {
             xids.push(e.top_xid);
         }
         sift_shm_host_lwlock_rel(v.esc_lock[siu].cast());
-        let dead: Vec<u32> = xids
-            .into_iter()
-            .filter(|&x| !sift_fi_host_xid_in_progress(x))
-            .collect();
+        let dead: Vec<u32> = xids.into_iter().filter(|&x| !sift_fi_host_xid_in_progress(x)).collect();
         if dead.is_empty() {
             return;
         }
@@ -370,11 +345,7 @@ pub unsafe fn sift_esc_dir_reap(s: *mut CSiftRowLockShmLayout, si: u32) {
         sift_shm_host_lwlock_rel(v.esc_lock[siu].cast());
     }
 }
-pub unsafe fn sift_esc_dir_drop(
-    s: *mut CSiftRowLockShmLayout,
-    loc: *const RelFileLocator,
-    db: u32,
-) {
+pub unsafe fn sift_esc_dir_drop(s: *mut CSiftRowLockShmLayout, loc: *const RelFileLocator, db: u32) {
     if s.is_null() {
         return;
     }
@@ -410,11 +381,7 @@ pub unsafe fn sift_esc_buckets(s: *const CSiftRowLockShmLayout) -> u32 {
 pub unsafe fn sift_esc_dir_cap(s: *const CSiftRowLockShmLayout) -> u32 {
     let cap = unsafe { sift_esc_buckets(s) };
     let test_cap = sift_fi_host_test_esc_buckets();
-    if test_cap > 0 {
-        cap.min(test_cap as u32)
-    } else {
-        cap
-    }
+    if test_cap > 0 { cap.min(test_cap as u32) } else { cap }
 }
 pub fn sift_fast_intent_bytes() -> usize {
     let nprocs = sift_fi_host_nprocs().max(0) as usize;
@@ -423,9 +390,7 @@ pub fn sift_fast_intent_bytes() -> usize {
 }
 pub unsafe fn sift_esc_entries(s: *mut CSiftRowLockShmLayout, si: u32) -> *mut CPartEscEntry {
     unsafe {
-        let base = s
-            .byte_add(sift_fi_host_layout_size() + sift_fast_intent_bytes())
-            .cast::<CPartEscEntry>();
+        let base = s.byte_add(sift_fi_host_layout_size() + sift_fast_intent_bytes()).cast::<CPartEscEntry>();
         let buckets = sift_fi_host_layout_buckets(s) as usize;
         base.add((si as usize) * buckets)
     }
@@ -442,16 +407,12 @@ pub unsafe fn sift_fast_intent_set(
     unsafe { sift_rs_fast_intent_set(s, loc, part_id, slot, mode as u32, epoch, xid) }
 }
 use crate::abi::consts::SIFT_ESC_PART_ALL;
-use crate::pg::externs::{
-    sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
-};
+use crate::pg::externs::{sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 use crate::table::leaf::lock::{
-    fi_coarse_conflicts as sift_fi_host_coarse_conflicts,
-    fi_esc_buckets_default as sift_fi_host_esc_buckets_default,
-    fi_intent_conflicts as sift_fi_host_intent_conflicts,
-    fi_layout_buckets as sift_fi_host_layout_buckets, fi_layout_size as sift_fi_host_layout_size,
-    fi_nprocs as sift_fi_host_nprocs, fi_stripe_of as sift_fi_host_stripe_of,
-    fi_test_esc_buckets as sift_fi_host_test_esc_buckets, fi_view as sift_fi_host_view,
-    fi_xid_in_progress as sift_fi_host_xid_in_progress,
+    fi_coarse_conflicts as sift_fi_host_coarse_conflicts, fi_esc_buckets_default as sift_fi_host_esc_buckets_default,
+    fi_intent_conflicts as sift_fi_host_intent_conflicts, fi_layout_buckets as sift_fi_host_layout_buckets,
+    fi_layout_size as sift_fi_host_layout_size, fi_nprocs as sift_fi_host_nprocs,
+    fi_stripe_of as sift_fi_host_stripe_of, fi_test_esc_buckets as sift_fi_host_test_esc_buckets,
+    fi_view as sift_fi_host_view, fi_xid_in_progress as sift_fi_host_xid_in_progress,
     fi_xid_is_current as sift_fi_host_xid_is_current,
 };

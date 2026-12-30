@@ -1,11 +1,11 @@
 use crate::hooks::{
-    SiftRsUnElemEvalChunksArgs, SiftRsUnRowTestOneArgs, SiftRsUnRowTestsEvalMaskArgs,
-    sift_clause_eval, sift_gather_width, sift_rs_un_elem_eval_chunks, sift_rs_un_row_test_one,
-    sift_rs_un_row_tests_buf_drop, sift_rs_un_row_tests_buf_new, sift_rs_un_row_tests_eval_mask,
+    SiftRsUnElemEvalChunksArgs, SiftRsUnRowTestOneArgs, SiftRsUnRowTestsEvalMaskArgs, sift_clause_eval,
+    sift_gather_width, sift_rs_un_elem_eval_chunks, sift_rs_un_row_test_one, sift_rs_un_row_tests_buf_drop,
+    sift_rs_un_row_tests_buf_new, sift_rs_un_row_tests_eval_mask,
 };
 use crate::plan::abi::unnest::{
-    BOOLEAN_EQUAL_OPERATOR, CSiftAggPgIn, OR_EXPR, SIFT_AGG_ELEM_VATT, SIFT_AGG_MAX_COLS,
-    SIFT_AGG_XFLAG_VATT, SIFT_AGG_XPARTS, SPK_STR, batch_sel_zero, sift_vec_zero,
+    BOOLEAN_EQUAL_OPERATOR, CSiftAggPgIn, OR_EXPR, SIFT_AGG_ELEM_VATT, SIFT_AGG_MAX_COLS, SIFT_AGG_XFLAG_VATT,
+    SIFT_AGG_XPARTS, SPK_STR, batch_sel_zero, sift_vec_zero,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SPO_EQ;
@@ -16,13 +16,11 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    lappend, list_first, list_len, list_make1, list_nth, make_bool_expr, mcxt_alloc, mcxt_repalloc,
-    node_inspect, rs_own,
+    lappend, list_first, list_len, list_make1, list_nth, make_bool_expr, mcxt_alloc, mcxt_repalloc, node_inspect,
+    rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
-use crate::plan::unnest::test_dim_exec::{
-    DimTestRes, dim_test_bind_inner, dim_test_eval_inner, dim_test_open_inner,
-};
+use crate::plan::unnest::test_dim_exec::{DimTestRes, dim_test_bind_inner, dim_test_eval_inner, dim_test_open_inner};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -32,8 +30,8 @@ use sift_abi::pg::FIRST_NORMAL_OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
-    CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_MAX_FCOLS, SIFT_AGG_RESID_COLS,
-    SIFT_AGG_XELEM_COLS, SIFT_AGG_XTESTS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
+    CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_MAX_FCOLS, SIFT_AGG_RESID_COLS, SIFT_AGG_XELEM_COLS,
+    SIFT_AGG_XTESTS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred};
@@ -76,9 +74,7 @@ pub struct SiftAggRowTests {
     row_idx: [u32; VEC_LEN],
     rs_buf: *mut c_void,
 }
-pub fn unnest_or_arms_inner(
-    arms: *mut sift_abi::PgList,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn unnest_or_arms_inner(arms: *mut sift_abi::PgList) -> Result<*mut sift_abi::PgNode, SiftError> {
     if list_len(arms.cast_const().cast())? == 1 {
         list_first(arms.cast_const().cast())
     } else {
@@ -92,8 +88,7 @@ unsafe fn elem_eval_open_exec(
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<*mut SiftAggElemEval, SiftError> {
     unsafe {
-        let ee =
-            &mut *mcxt_alloc(cx, size_of::<SiftAggElemEval>(), true)?.cast::<SiftAggElemEval>();
+        let ee = &mut *mcxt_alloc(cx, size_of::<SiftAggElemEval>(), true)?.cast::<SiftAggElemEval>();
         let quals_iter = crate::plan::unnest::host::list_ptrs(quals.cast());
         let nsteps = quals_iter.len() as c_int;
         ee.cx = cx;
@@ -110,27 +105,12 @@ unsafe fn elem_eval_open_exec(
                 let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
                 for i in 0..nin as usize {
                     st.pcol[i] = ints_iter.next().unwrap_or(0);
-                    pin[i] = CSiftAggPgIn {
-                        typid: ints_iter.next().unwrap_or(0) as u32,
-                        scale: 0,
-                    };
+                    pin[i] = CSiftAggPgIn { typid: ints_iter.next().unwrap_or(0) as u32, scale: 0 };
                 }
-                st.pg = pgexpr_open(
-                    cx,
-                    ptr::null_mut(),
-                    list_first(q.cast())?,
-                    nin,
-                    pin.as_ptr(),
-                )?
-                .cast();
+                st.pg = pgexpr_open(cx, ptr::null_mut(), list_first(q.cast())?, nin, pin.as_ptr())?.cast();
             } else {
-                let Some((clause, cols, nvec)) = unnest_elem_clause_exec_inner(
-                    cx,
-                    list_make1(q)?.cast(),
-                    params.cast(),
-                    estate,
-                    false,
-                )?
+                let Some((clause, cols, nvec)) =
+                    unnest_elem_clause_exec_inner(cx, list_make1(q)?.cast(), params.cast(), estate, false)?
                 else {
                     return Err(SiftError::invariant(
                         "the clause of the element of the aggregate scan of an unnest compiled when it was planned",
@@ -203,8 +183,8 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
                 if !st.pg.is_null() {
                     return Ok(false);
                 }
-                for grp in st.clause.pred[..st.clause.npred as usize]
-                    .chunk_by(|a, b| a.group != 0 && a.group == b.group)
+                for grp in
+                    st.clause.pred[..st.clause.npred as usize].chunk_by(|a, b| a.group != 0 && a.group == b.group)
                 {
                     let mut gmask = 0u8;
                     for pr in grp {
@@ -270,13 +250,9 @@ unsafe fn eval_step_cb(
                 let mut in_v = [sift_vec_zero(); SIFT_AGG_MAX_COLS];
                 let mut inp = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_COLS];
                 for i in 0..nin as usize {
-                    let e =
-                        &crate::guard::opt_slice(ev, st.pcol[i] as usize + 1)[st.pcol[i] as usize];
+                    let e = &crate::guard::opt_slice(ev, st.pcol[i] as usize + 1)[st.pcol[i] as usize];
                     in_v[i] = CSiftVec {
-                        data: e
-                            .data
-                            .byte_add(at as usize * sift_gather_width(e.r#type))
-                            .cast(),
+                        data: e.data.byte_add(at as usize * sift_gather_width(e.r#type)).cast(),
                         valid: e.valid.add((at / 64) as usize),
                         sel: ptr::null_mut(),
                         len: cnt as u16,
@@ -309,31 +285,15 @@ unsafe fn eval_step_cb(
             } else {
                 let mut bits = [0u64; SIFT_VEC_WORDS];
                 for v in 0..st.nvec as usize {
-                    let e =
-                        &crate::guard::opt_slice(ev, st.ecol[v] as usize + 1)[st.ecol[v] as usize];
+                    let e = &crate::guard::opt_slice(ev, st.ecol[v] as usize + 1)[st.ecol[v] as usize];
                     ee.r#in[v] = *e;
-                    ee.r#in[v].data = e
-                        .data
-                        .byte_add(at as usize * sift_gather_width(e.r#type))
-                        .cast();
-                    ee.r#in[v].valid = if e.valid.is_null() {
-                        ptr::null_mut()
-                    } else {
-                        e.valid.add((at / 64) as usize)
-                    };
+                    ee.r#in[v].data = e.data.byte_add(at as usize * sift_gather_width(e.r#type)).cast();
+                    ee.r#in[v].valid =
+                        if e.valid.is_null() { ptr::null_mut() } else { e.valid.add((at / 64) as usize) };
                     ee.r#in[v].len = cnt as u16;
                 }
-                sift_clause_eval(
-                    &st.clause,
-                    ee.inp.as_ptr(),
-                    cnt,
-                    ptr::null(),
-                    bits.as_mut_ptr(),
-                );
-                for (word, mask) in crate::guard::opt_slice_mut(chunk, words)
-                    .iter_mut()
-                    .zip(bits)
-                {
+                sift_clause_eval(&st.clause, ee.inp.as_ptr(), cnt, ptr::null(), bits.as_mut_ptr());
+                for (word, mask) in crate::guard::opt_slice_mut(chunk, words).iter_mut().zip(bits) {
                     *word &= mask;
                 }
             }
@@ -454,20 +414,9 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
             if tq_len > 3 {
                 let fourth = list_nth(tq.cast(), 3)?;
                 if !fourth.is_null() {
-                    let fifth = if tq_len > 4 {
-                        list_nth(tq.cast(), 4)?
-                    } else {
-                        ptr::null_mut()
-                    };
-                    t.dim_res[k] = dim_test_open_inner(
-                        cx,
-                        x,
-                        ext.test[k].dim,
-                        ext.test[k].ndims,
-                        fourth,
-                        fifth.cast(),
-                        params,
-                    )?;
+                    let fifth = if tq_len > 4 { list_nth(tq.cast(), 4)? } else { ptr::null_mut() };
+                    t.dim_res[k] =
+                        dim_test_open_inner(cx, x, ext.test[k].dim, ext.test[k].ndims, fourth, fifth.cast(), params)?;
                 }
             }
         }
@@ -520,8 +469,7 @@ unsafe fn eval_part_cb(
             } else {
                 let start = (lo / 64) as usize;
                 let end = hi.div_ceil(64) as usize;
-                sift_pg_base::guard::opt_slice_mut(keep.add(start), end.saturating_sub(start))
-                    .fill(u64::MAX);
+                sift_pg_base::guard::opt_slice_mut(keep.add(start), end.saturating_sub(start)).fill(u64::MAX);
             }
             Ok(())
         })
@@ -717,14 +665,7 @@ fn part_equalities(
                 && c.i32s[2] == 0
                 && qn.u32s[0] < FIRST_NORMAL_OID
             {
-                if (crate::plan::host::pg::join_support(
-                    u64::from(qn.u32s[0]),
-                    u64::from(v.u32s[0]),
-                )?
-                .flags
-                    & 2)
-                    != 0
-                {
+                if (crate::plan::host::pg::join_support(u64::from(qn.u32s[0]), u64::from(v.u32s[0]))?.flags & 2) != 0 {
                     eqs = lappend(eqs.cast(), q)?.cast();
                 }
             }

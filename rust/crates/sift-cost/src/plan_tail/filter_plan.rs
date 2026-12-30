@@ -52,42 +52,24 @@ fn truth_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
         return Ok(c);
     }
     let has = btype == PT_BT_IS_TRUE || btype == PT_BT_IS_NOT_FALSE;
-    let negator = if has {
-        PT_OID_INVALID
-    } else {
-        h.expr_op_meta(op.opno)?[0]
-    };
+    let negator = if has { PT_OID_INVALID } else { h.expr_op_meta(op.opno)?[0] };
     if !has && negator == PT_OID_INVALID {
         return Ok(c);
     }
     let a0 = h.list_nth(op.args, 0)?;
     let a1 = h.list_nth(op.args, 1)?;
-    let (x, k) = if h.tag(a0)? == PT_TAG_CONST {
-        (a1, a0)
-    } else {
-        (a0, a1)
-    };
+    let (x, k) = if h.tag(a0)? == PT_TAG_CONST { (a1, a0) } else { (a0, a1) };
     if h.tag(x)? != PT_TAG_VAR || h.tag(k)? != PT_TAG_CONST || h.const_info(k)?.isnull {
         return Ok(c);
     }
     let xv = h.var_info(x)?;
-    if xv.varattno <= 0
-        || h.ext1(
-            FL_EXT_PLAN_OP,
-            xv.varattno as u64,
-            FilterPlanOp::VattFlags as i32,
-        )? != 0
-    {
+    if xv.varattno <= 0 || h.ext1(FL_EXT_PLAN_OP, xv.varattno as u64, FilterPlanOp::VattFlags as i32)? != 0 {
         return Ok(c);
     }
     let test = if has {
         op_node
     } else {
-        h.build_opclause(
-            (negator & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32),
-            a0,
-            a1,
-        )?
+        h.build_opclause((negator & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32), a0, a1)?
     };
     if btype == PT_BT_IS_TRUE || btype == PT_BT_IS_FALSE {
         return Ok(test);
@@ -117,11 +99,7 @@ fn truth_distribute<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
         let dt = truth_distribute(h, t)?;
         arms = h.lappend(arms, dt)?;
     }
-    let out_op = if (bi[0] == PT_BOOL_AND) != swaps {
-        PT_BOOL_AND
-    } else {
-        PT_BOOL_OR
-    };
+    let out_op = if (bi[0] == PT_BOOL_AND) != swaps { PT_BOOL_AND } else { PT_BOOL_OR };
     Ok(h.build_bool(out_op, arms)?)
 }
 
@@ -130,10 +108,7 @@ fn case_const_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
         return Ok(c);
     }
     let op = h.op_info(c)?;
-    if h.list_len(op.args)? != 2
-        || op.resulttype != PT_OID_BOOL
-        || h.expr_op_props(op.opno, 0, 0)?[0] == 0
-    {
+    if h.list_len(op.args)? != 2 || op.resulttype != PT_OID_BOOL || h.expr_op_props(op.opno, 0, 0)?[0] == 0 {
         return Ok(c);
     }
     let a0 = h.list_nth(op.args, 0)?;
@@ -161,11 +136,7 @@ fn case_const_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     if cthen.isnull || (ci[2] != 0 && h.tag(ci[2])? != PT_TAG_CONST) {
         return Ok(c);
     }
-    let funcid = if op.opfuncid != PT_OID_INVALID {
-        op.opfuncid
-    } else {
-        h.expr_op_meta(op.opno)?[2]
-    };
+    let funcid = if op.opfuncid != PT_OID_INVALID { op.opfuncid } else { h.expr_op_meta(op.opno)?[2] };
     if funcid == PT_OID_INVALID {
         return Ok(c);
     }
@@ -174,22 +145,14 @@ fn case_const_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
         return Ok(c);
     }
     let fc_pack = (funcid & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32);
-    let (lt, rt) = if swapped {
-        (ki.value, cthen.value)
-    } else {
-        (cthen.value, ki.value)
-    };
+    let (lt, rt) = if swapped { (ki.value, cthen.value) } else { (cthen.value, ki.value) };
     if h.expr_call2_bool(fc_pack, lt, rt)? == 0 {
         return Ok(c);
     }
     if ci[2] != 0 {
         let celse = h.const_info(ci[2])?;
         if !celse.isnull {
-            let (le, re) = if swapped {
-                (ki.value, celse.value)
-            } else {
-                (celse.value, ki.value)
-            };
+            let (le, re) = if swapped { (ki.value, celse.value) } else { (celse.value, ki.value) };
             if h.expr_call2_bool(fc_pack, le, re)? != 0 {
                 return Ok(c);
             }
@@ -199,13 +162,7 @@ fn case_const_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
 }
 
 fn members_qual<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
-    let r = h.ext0(
-        FL_EXT_PLAN_OP,
-        c,
-        0,
-        0,
-        FilterPlanOp::MembersQualParts as i32,
-    )?;
+    let r = h.ext0(FL_EXT_PLAN_OP, c, 0, 0, FilterPlanOp::MembersQualParts as i32)?;
     let (mut quals, rest, tests) = (r[0], r[1], r[2]);
     if quals == 0 || (rest != 0 && tests == 0) {
         return Ok(0);
@@ -315,10 +272,7 @@ pub(crate) fn run_tests_bool_qual<H: PlanTailHost>(h: &H, clause: u64) -> Result
 }
 
 /// Entrypoint for `native_filter_quals`.
-pub(crate) fn run_native_filter_quals<H: PlanTailHost>(
-    h: &H,
-    filter: u64,
-) -> Result<u64, H::Error> {
+pub(crate) fn run_native_filter_quals<H: PlanTailHost>(h: &H, filter: u64) -> Result<u64, H::Error> {
     let _ = h.ext0(FL_EXT_PLAN_OP, 1, 0, 0, FilterPlanOp::SetInFilter as i32)?;
     if h.tag(filter)? == PT_TAG_BOOL {
         let op = h.read_bool(filter)?[0];

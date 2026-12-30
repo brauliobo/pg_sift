@@ -20,13 +20,7 @@ fn lookup_dict_prefetch_btree_score_and_read_helpers() {
 
     let mut bnull = [false; 3];
     let mut bval = [0i64; 3];
-    extract_bypass_column(
-        Some(&[false, true, true]),
-        Some(&[0, 0, 7]),
-        3,
-        &mut bnull,
-        &mut bval,
-    );
+    extract_bypass_column(Some(&[false, true, true]), Some(&[0, 0, 7]), 3, &mut bnull, &mut bval);
     assert_eq!(bnull, [false, true, false]);
     assert_eq!(bval, [1, 0, 1]);
 
@@ -51,14 +45,6 @@ fn lookup_dict_prefetch_btree_score_and_read_helpers() {
 
     let mask = lookup_hdr_attrs_mask(1, 2, 0, 1, 3, 0);
     assert_eq!(mask, 0b111);
-    assert!(lookup_ref_outputs_match(
-        2,
-        [Some(b"x"), None],
-        [Some(b"x"), None]
-    ));
-    assert!(!lookup_ref_outputs_match(
-        2,
-        [Some(b"x"), None],
-        [Some(b"x"), Some(b"y")]
-    ));
+    assert!(lookup_ref_outputs_match(2, [Some(b"x"), None], [Some(b"x"), None]));
+    assert!(!lookup_ref_outputs_match(2, [Some(b"x"), None], [Some(b"x"), Some(b"y")]));
 }

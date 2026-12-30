@@ -29,10 +29,7 @@ unsafe fn arena_init_raw(a: &mut CShmArena, slab: *mut u8, cap: usize) {
 }
 #[inline]
 pub(crate) unsafe fn arena_alloc_raw(arena: &mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    let pad = (arena.base as usize)
-        .wrapping_add(arena.used)
-        .wrapping_neg()
-        & (align - 1);
+    let pad = (arena.base as usize).wrapping_add(arena.used).wrapping_neg() & (align - 1);
     let need = match pad.checked_add(n) {
         Some(v) if v <= arena.cap.saturating_sub(arena.used) => v,
         _ => return ptr::null_mut(),
@@ -80,15 +77,7 @@ pub unsafe extern "C" fn sift_errlatch_post(latch: *mut CShmErrLatch, err: *cons
     // SAFETY: Only the winner writes the payload. Readers wait for the release store.
     unsafe {
         let state = &(*latch).state;
-        if state
-            .compare_exchange(
-                LATCH_IDLE,
-                LATCH_WRITING,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            )
-            .is_err()
-        {
+        if state.compare_exchange(LATCH_IDLE, LATCH_WRITING, Ordering::Relaxed, Ordering::Relaxed).is_err() {
             return false;
         }
         (&raw mut (*latch).first).write(err.read());
@@ -111,13 +100,7 @@ pub unsafe extern "C" fn sift_errlatch_get(latch: *const CShmErrLatch, err: *mut
         true
     }
 }
-pub unsafe extern "C" fn sift_err_fill(
-    err: *mut CShmErr,
-    code: u32,
-    arg0: u32,
-    arg1: u32,
-    msg: *const c_char,
-) {
+pub unsafe extern "C" fn sift_err_fill(err: *mut CShmErr, code: u32, arg0: u32, arg1: u32, msg: *const c_char) {
     let Some(err) = (unsafe { err.as_mut() }) else {
         return;
     };
@@ -203,13 +186,7 @@ unsafe fn topk_sift_down(tk: *const CParTopK, mut i: u32) {
             if left < n && better(topk_elem(tk, worst).cast(), topk_elem(tk, left).cast(), ctx) {
                 worst = left;
             }
-            if right < n
-                && better(
-                    topk_elem(tk, worst).cast(),
-                    topk_elem(tk, right).cast(),
-                    ctx,
-                )
-            {
+            if right < n && better(topk_elem(tk, worst).cast(), topk_elem(tk, right).cast(), ctx) {
                 worst = right;
             }
             if worst == i {
@@ -255,22 +232,13 @@ pub unsafe extern "C" fn sift_par_topk_init(
             elem_size,
             k,
             n: 0,
-            str_arena: CShmArena {
-                base: ptr::null_mut(),
-                cap: 0,
-                used: 0,
-                high_water: 0,
-            },
+            str_arena: CShmArena { base: ptr::null_mut(), cap: 0, used: 0, high_water: 0 },
             better,
             store,
             ctx,
         };
         let slot = arena_alloc0_raw(a, total_bytes, ARENA_ALIGN);
-        let str_ptr = if str_bytes > 0 {
-            arena_alloc_raw(&mut *a, str_bytes, ARENA_ALIGN)
-        } else {
-            ptr::null_mut()
-        };
+        let str_ptr = if str_bytes > 0 { arena_alloc_raw(&mut *a, str_bytes, ARENA_ALIGN) } else { ptr::null_mut() };
         tk.slot = slot;
         if slot.is_null() || (str_bytes > 0 && str_ptr.is_null()) {
             return false;
@@ -407,20 +375,12 @@ pub fn sift_bound_i64(key: u64, desc: bool) -> i64 {
 }
 pub extern "C" fn sift_bound_key_f32(v: f32) -> u64 {
     let u = v.to_bits();
-    let k = if (u & 0x8000_0000) != 0 {
-        !u
-    } else {
-        u | 0x8000_0000
-    };
+    let k = if (u & 0x8000_0000) != 0 { !u } else { u | 0x8000_0000 };
     u64::from(k)
 }
 pub extern "C" fn sift_bound_f32(key: u64) -> f32 {
     let u = key as u32;
-    let bits = if (u & 0x8000_0000) != 0 {
-        u & 0x7fff_ffff
-    } else {
-        !u
-    };
+    let bits = if (u & 0x8000_0000) != 0 { u & 0x7fff_ffff } else { !u };
     f32::from_bits(bits)
 }
 #[repr(C)]
@@ -529,9 +489,7 @@ pub unsafe extern "C" fn sift_radix_init(o: *mut CRadixOut, a: *mut CShmArena) {
     *o = sift_pg_base::zero::FromZeros::new_zeroed();
     o.arena = a;
     let scaled = a_ref.cap / (RADIX_PARTS * 8);
-    let clamped = scaled
-        .max(RADIX_BLOCK_FIRST as usize)
-        .min(RADIX_BLOCK_MAX as usize);
+    let clamped = scaled.max(RADIX_BLOCK_FIRST as usize).min(RADIX_BLOCK_MAX as usize);
     o.block_max = clamped as u32;
 }
 unsafe fn radix_stream_reserve(o: &mut CRadixOut, p: usize, len: u32) -> *mut u8 {
@@ -541,15 +499,10 @@ unsafe fn radix_stream_reserve(o: &mut CRadixOut, p: usize, len: u32) -> *mut u8
         let st = &mut o.st[p];
         let mut b = st.tail;
         if b.is_null() || (&*b).cap.saturating_sub((&*b).used) < len {
-            let grow = if b.is_null() {
-                RADIX_BLOCK_FIRST
-            } else {
-                (&*b).cap.saturating_mul(2).min(block_max)
-            };
+            let grow = if b.is_null() { RADIX_BLOCK_FIRST } else { (&*b).cap.saturating_mul(2).min(block_max) };
             let cap = len.max(grow);
             let hdr_sz = core::mem::size_of::<CRadixBlock>();
-            let nb = arena_alloc_raw(&mut *arena, hdr_sz + cap as usize, ARENA_ALIGN)
-                .cast::<CRadixBlock>();
+            let nb = arena_alloc_raw(&mut *arena, hdr_sz + cap as usize, ARENA_ALIGN).cast::<CRadixBlock>();
             if nb.is_null() {
                 return ptr::null_mut();
             }
@@ -571,11 +524,7 @@ unsafe fn radix_stream_reserve(o: &mut CRadixOut, p: usize, len: u32) -> *mut u8
         b.add(1).cast::<u8>().add(off as usize)
     }
 }
-pub unsafe extern "C" fn sift_radix_reserve_flush(
-    o: *mut CRadixOut,
-    p: u32,
-    len: u32,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_radix_reserve_flush(o: *mut CRadixOut, p: u32, len: u32) -> *mut c_void {
     let pi = p as usize;
     let Some(o) = (unsafe { o.as_mut() }) else {
         return ptr::null_mut();

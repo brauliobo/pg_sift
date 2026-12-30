@@ -41,13 +41,7 @@ pub trait CdCovItem: Copy {
     fn flags(self) -> u16;
     fn granules(self) -> u64;
     fn set_granules(&mut self, granules: u64);
-    fn from_parts(
-        part_gen: u64,
-        word_no: u32,
-        page_ordinal: u16,
-        flags: u16,
-        granules: u64,
-    ) -> Self;
+    fn from_parts(part_gen: u64, word_no: u32, page_ordinal: u16, flags: u16, granules: u64) -> Self;
 }
 
 /// Safe native representation of a 24-byte `SiftCdCoverage` item.
@@ -86,20 +80,8 @@ impl CdCovItem for CdCoverage {
         self.granules = granules;
     }
     #[inline]
-    fn from_parts(
-        part_gen: u64,
-        word_no: u32,
-        page_ordinal: u16,
-        flags: u16,
-        granules: u64,
-    ) -> Self {
-        Self {
-            part_gen,
-            word_no,
-            page_ordinal,
-            flags,
-            granules,
-        }
+    fn from_parts(part_gen: u64, word_no: u32, page_ordinal: u16, flags: u16, granules: u64) -> Self {
+        Self { part_gen, word_no, page_ordinal, flags, granules }
     }
 }
 
@@ -140,12 +122,7 @@ pub struct CovHdr {
 impl CovHdr {
     #[inline]
     pub fn decode_le(b: &[u8]) -> Self {
-        Self {
-            magic: u32_at(b, 0),
-            ncov: u32_at(b, 4),
-            cov_crc: u32_at(b, 8),
-            flags: u32_at(b, 12),
-        }
+        Self { magic: u32_at(b, 0), ncov: u32_at(b, 4), cov_crc: u32_at(b, 8), flags: u32_at(b, 12) }
     }
 
     #[inline]
@@ -218,26 +195,14 @@ pub fn cov_sort_merge<T: CdCovItem>(cov: &mut [T]) -> usize {
 }
 
 /// Binary searches sorted `cov` for exact `(part_gen, word_no, page_ord)`.
-pub fn cov_find_exact<T: CdCovItem>(
-    cov: &[T],
-    part_gen: u64,
-    word_no: u32,
-    page_ord: u16,
-) -> Option<usize> {
-    cov.binary_search_by_key(&(part_gen, word_no, page_ord), |c| {
-        (c.part_gen(), c.word_no(), c.page_ordinal())
-    })
-    .ok()
+pub fn cov_find_exact<T: CdCovItem>(cov: &[T], part_gen: u64, word_no: u32, page_ord: u16) -> Option<usize> {
+    cov.binary_search_by_key(&(part_gen, word_no, page_ord), |c| (c.part_gen(), c.word_no(), c.page_ordinal())).ok()
 }
 
 /// Finds the contiguous range of items matching `part_gen` in sorted `cov`.
 pub fn cov_for_gen_range<T: CdCovItem>(cov: &[T], part_gen: u64) -> Range<usize> {
     let start = cov.partition_point(|c| c.part_gen() < part_gen);
-    let end = start
-        + cov[start..]
-            .iter()
-            .take_while(|c| c.part_gen() == part_gen)
-            .count();
+    let end = start + cov[start..].iter().take_while(|c| c.part_gen() == part_gen).count();
     start..end
 }
 
@@ -251,10 +216,7 @@ pub fn cov_granule_dirty<T: CdCovItem>(cov: &[T], part_gen: u64, granule_id: u32
     let word_no = granule_id >> 6;
     let bit = 1u64 << (granule_id & 63);
     let idx = slice.partition_point(|c| c.word_no() < word_no);
-    slice[idx..]
-        .iter()
-        .take_while(|c| c.word_no() == word_no)
-        .any(|c| (c.granules() & bit) != 0)
+    slice[idx..].iter().take_while(|c| c.word_no() == word_no).any(|c| (c.granules() & bit) != 0)
 }
 
 /// Marks `wanted[ord] = 1` for every delta page covering `(part_gen, granule_lo..=granule_hi)`.
@@ -281,11 +243,7 @@ pub fn cov_mark_pages<T: CdCovItem>(
     let slice = &cov[range];
     let wlo = granule_lo >> 6;
     let whi = granule_hi >> 6;
-    let lo = if by_granule {
-        slice.partition_point(|c| c.word_no() < wlo)
-    } else {
-        0
-    };
+    let lo = if by_granule { slice.partition_point(|c| c.word_no() < wlo) } else { 0 };
     let mut marked = 0usize;
     for &item in &slice[lo..] {
         let mut mask = item.granules();
@@ -332,13 +290,7 @@ pub fn cov_extract_records<T: CdCovItem>(buf: &[u8], page_ordinal: u16, dst: &mu
                 break;
             }
         }
-        dst[n] = T::from_parts(
-            part_gen,
-            granule_id >> 6,
-            page_ordinal,
-            0,
-            1u64 << (granule_id & 63),
-        );
+        dst[n] = T::from_parts(part_gen, granule_id >> 6, page_ordinal, 0, 1u64 << (granule_id & 63));
         n += 1;
         off += rec_bytes;
     }
@@ -375,11 +327,7 @@ pub fn cov_page_offsets(page: &[u8]) -> Option<(usize, usize)> {
     let h = DirHdr::decode_le(&page[PAGE_DATA_OFF..]);
     let ch_off = PAGE_DATA_OFF + DIR_HDR_SIZE + (h.nentries as usize) * DIR_ENTRY_SIZE;
     let items_off = ch_off + COV_HDR_SIZE;
-    if items_off <= page.len() {
-        Some((ch_off, items_off))
-    } else {
-        None
-    }
+    if items_off <= page.len() { Some((ch_off, items_off)) } else { None }
 }
 
 /// Validates a CDDIR v2 page's coverage header, byte length, CRC32C, and ordinals.
@@ -458,11 +406,7 @@ fn write_page_cov_items(page: &mut [u8], cov_off: usize, items: &[CdCoverage]) -
         let off = cov_off + i * COV_ITEM_SIZE;
         item.encode_le(&mut page[off..off + COV_ITEM_SIZE]);
     }
-    if items.is_empty() {
-        0
-    } else {
-        crc32c(&page[cov_off..cov_off + items.len() * COV_ITEM_SIZE])
-    }
+    if items.is_empty() { 0 } else { crc32c(&page[cov_off..cov_off + items.len() * COV_ITEM_SIZE]) }
 }
 
 /// Checks whether widening the last entry on a CDDIR v2 page by `batch_bytes` fits.
@@ -518,9 +462,7 @@ pub fn cov_page_widen_last(page: &mut [u8], batch_bytes: &[u8]) -> bool {
     let mut items = Vec::with_capacity((orig_ncov + nadd).min(max_cov));
     read_page_cov_items(page, cov_off, orig_ncov, &mut items);
     for item in &add[..nadd] {
-        if let Some(pos) =
-            cov_find_exact(&items[..orig_ncov], item.part_gen, item.word_no, last_ord)
-        {
+        if let Some(pos) = cov_find_exact(&items[..orig_ncov], item.part_gen, item.word_no, last_ord) {
             items[pos].granules |= item.granules;
         } else {
             if items.len() >= max_cov {
@@ -570,16 +512,12 @@ pub fn cov_page_append(
     let old_ch = CovHdr::decode_le(&page[old_ch_off..]);
     let old_ncov = old_ch.ncov as usize;
     let old_cov_bytes = old_ncov * COV_ITEM_SIZE;
-    let total_need =
-        (new_ch_off - PAGE_DATA_OFF) + COV_HDR_SIZE + (old_ncov + ncov) * COV_ITEM_SIZE;
+    let total_need = (new_ch_off - PAGE_DATA_OFF) + COV_HDR_SIZE + (old_ncov + ncov) * COV_ITEM_SIZE;
     if total_need > PAGE_PAYLOAD {
         return false;
     }
     // Shift existing coverage block right to make room for new directory entries.
-    page.copy_within(
-        old_ch_off..old_ch_off + COV_HDR_SIZE + old_cov_bytes,
-        new_ch_off,
-    );
+    page.copy_within(old_ch_off..old_ch_off + COV_HDR_SIZE + old_cov_bytes, new_ch_off);
     // Copy new directory entries.
     let add_ent_len = n_entries * DIR_ENTRY_SIZE;
     page[old_ch_off..old_ch_off + add_ent_len].copy_from_slice(&ent_bytes[..add_ent_len]);
@@ -606,12 +544,7 @@ pub fn cov_page_append(
         }
     }
     h.encode_le(&mut page[PAGE_DATA_OFF..PAGE_DATA_OFF + DIR_HDR_SIZE]);
-    let new_ch = CovHdr {
-        magic: SIFT_CDCOV_MAGIC,
-        ncov: total_cov as u32,
-        cov_crc: crc,
-        flags: 0,
-    };
+    let new_ch = CovHdr { magic: SIFT_CDCOV_MAGIC, ncov: total_cov as u32, cov_crc: crc, flags: 0 };
     new_ch.encode_le(&mut page[new_ch_off..new_ch_off + COV_HDR_SIZE]);
     let used = (dst_cov_off - PAGE_DATA_OFF) + total_cov * COV_ITEM_SIZE;
     page_set_used(page, used);
@@ -619,17 +552,9 @@ pub fn cov_page_append(
 }
 
 /// Encodes a 16-byte `SiftParCdViewHdr` in little-endian wire order.
-pub fn par_cdview_encode_hdr(
-    nentries: u32,
-    ncov: u32,
-    cov_complete: bool,
-) -> [u8; PAR_CDVIEW_HDR_SIZE] {
+pub fn par_cdview_encode_hdr(nentries: u32, ncov: u32, cov_complete: bool) -> [u8; PAR_CDVIEW_HDR_SIZE] {
     let mut out = [0u8; PAR_CDVIEW_HDR_SIZE];
-    let flags = if cov_complete {
-        SIFT_PAR_CDVIEW_COV_COMPLETE
-    } else {
-        0
-    };
+    let flags = if cov_complete { SIFT_PAR_CDVIEW_COV_COMPLETE } else { 0 };
     put_u32_at(&mut out, 0, SIFT_PAR_CDVIEW_MAGIC);
     put_u32_at(&mut out, 4, nentries);
     put_u32_at(&mut out, 8, ncov);

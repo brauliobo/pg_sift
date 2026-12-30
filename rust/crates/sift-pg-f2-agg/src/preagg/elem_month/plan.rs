@@ -53,29 +53,23 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
         }
         if trunc_is_date(kind) {
             if kind == SIFT_PDIM_DATE_DAY {
-                let (Some(tlo), Some(thi)) =
-                    (calendar_date_timestamp(dlo), calendar_date_timestamp(dhi))
-                else {
+                let (Some(tlo), Some(thi)) = (calendar_date_timestamp(dlo), calendar_date_timestamp(dhi)) else {
                     return false;
                 };
                 *lo_out = tlo;
                 *hi_out = thi;
                 return true;
             }
-            if kind == SIFT_PDIM_DATE_MONTH
-                && dlo >= SIFT_PAG_MONTH_DAY_MIN
-                && dhi <= SIFT_PAG_MONTH_DAY_MAX
-            {
+            if kind == SIFT_PDIM_DATE_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX {
                 let (mut ok1, mut ok2) = (false, false);
                 let mlo = sift_agg_preagg_month_start_date(pag_date_month(dlo as i32), &mut ok1);
                 let mhi = sift_agg_preagg_month_start_date(pag_date_month(dhi as i32), &mut ok2);
                 if !ok1 || !ok2 {
                     return false;
                 }
-                let (Some(tlo), Some(thi)) = (
-                    calendar_date_timestamp(i64::from(mlo)),
-                    calendar_date_timestamp(i64::from(mhi)),
-                ) else {
+                let (Some(tlo), Some(thi)) =
+                    (calendar_date_timestamp(i64::from(mlo)), calendar_date_timestamp(i64::from(mhi)))
+                else {
                     return false;
                 };
                 *lo_out = tlo;
@@ -84,8 +78,7 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
             }
             return false;
         }
-        if kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX
-        {
+        if kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX {
             *lo_out = i64::from(pag_date_month(dlo as i32));
             *hi_out = i64::from(pag_date_month(dhi as i32));
             return true;
@@ -122,11 +115,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
             nmonths: 0,
             months: ptr::null_mut(),
         };
-        let dleaf = if date_leaf >= 0 {
-            date_leaf
-        } else {
-            range_leaf
-        };
+        let dleaf = if date_leaf >= 0 { date_leaf } else { range_leaf };
         if o.is_null() || cd.is_null() || dleaf < 0 || month_dim < 0 {
             return false;
         }
@@ -155,15 +144,8 @@ pub unsafe fn sift_agg_preagg_partial_months(
         }
         let mut part_z = SiftZone::default();
         let (mut z, mut empty) = (ptr::null(), false);
-        if !sift_agg_preagg_load_range_zone(
-            o,
-            pcx,
-            phys,
-            pb.cast(),
-            &mut part_z,
-            &mut z,
-            &mut empty,
-        ) || empty
+        if !sift_agg_preagg_load_range_zone(o, pcx, phys, pb.cast(), &mut part_z, &mut z, &mut empty)
+            || empty
             || z.is_null()
         {
             return false;
@@ -181,11 +163,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
         if i64::from(z_mhi) - i64::from(z_mlo) > 4096 {
             return false;
         }
-        let rdim_nrng = if rdim.is_null() {
-            0
-        } else {
-            crate::abi_readers::rdim_nrng(rdim)
-        };
+        let rdim_nrng = if rdim.is_null() { 0 } else { crate::abi_readers::rdim_nrng(rdim) };
         if !rdim.is_null()
             && !match_rows.is_null()
             && !match_cap.is_null()
@@ -202,16 +180,8 @@ pub unsafe fn sift_agg_preagg_partial_months(
             let m_hi = i64::from(pag_month_first_day(m + 1)) - 1;
             let (mut m_empty, mut boundary) = (false, false);
             for k in 0..npred.max(0) as usize {
-                let cls = if pred_class.is_null() {
-                    SIFT_PPRED_UNRESOLVED
-                } else {
-                    *pred_class.add(k)
-                };
-                let has_pdim = if pred_dim.is_null() {
-                    false
-                } else {
-                    *pred_dim.add(k) >= 0
-                };
+                let cls = if pred_class.is_null() { SIFT_PPRED_UNRESOLVED } else { *pred_class.add(k) };
+                let has_pdim = if pred_dim.is_null() { false } else { *pred_dim.add(k) >= 0 };
                 if cls != SIFT_PPRED_UNRESOLVED || has_pdim {
                     continue;
                 }
@@ -284,12 +254,7 @@ struct TzTruncCacheEntry {
 }
 impl TzTruncCacheEntry {
     const fn empty() -> Self {
-        Self {
-            tz: 0,
-            d0: 0,
-            stride: 0,
-            ok: false,
-        }
+        Self { tz: 0, d0: 0, stride: 0, ok: false }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -322,8 +287,7 @@ fn cal_start_date_slow(tz: usize, slot: usize, d0: i32, stride: i64) -> bool {
 #[inline(always)]
 pub(crate) fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
     let tz = unsafe { ptr::read_volatile(&raw const session_timezone) } as usize;
-    let slot = (((d0 as u32).wrapping_mul(0x9E37_79B1)) ^ (stride as u32)) as usize
-        & (TZ_TRUNC_CACHE_LEN - 1);
+    let slot = (((d0 as u32).wrapping_mul(0x9E37_79B1)) ^ (stride as u32)) as usize & (TZ_TRUNC_CACHE_LEN - 1);
     if tz != 0 {
         let hit = TZ_TRUNC_CACHE.with(|c| {
             let e = c.borrow()[slot];
@@ -458,11 +422,7 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
             let valid = range_gather(dim, pay, row + 1, v, 0..VEC_LEN)?;
             v.all_valid = valid;
             let rv = *rvalid.add(i);
-            sift_pg_base::guard::opt_slice_mut(rv, VEC_WORDS).fill(if valid {
-                u64::MAX
-            } else {
-                0
-            });
+            sift_pg_base::guard::opt_slice_mut(rv, VEC_WORDS).fill(if valid { u64::MAX } else { 0 });
         }
         Ok(())
     }

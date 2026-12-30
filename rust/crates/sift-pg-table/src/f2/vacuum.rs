@@ -5,9 +5,9 @@ use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::f2_vac_orch::{
-    F2VacFullHost, F2VacSettleHost, F2VacStageHost, SIFT_MAINT_WINDOW, SettlePartsList,
-    VacRelstatsCurrent, VacRelstatsNew, VacRunInit, VacStageItemMeta, VacStagePartMeta,
-    run_vac_full, run_vac_settle, run_vac_stage, select_granule_dead_rows, vac_relstats_dirty,
+    F2VacFullHost, F2VacSettleHost, F2VacStageHost, SIFT_MAINT_WINDOW, SettlePartsList, VacRelstatsCurrent,
+    VacRelstatsNew, VacRunInit, VacStageItemMeta, VacStagePartMeta, run_vac_full, run_vac_settle, run_vac_stage,
+    select_granule_dead_rows, vac_relstats_dirty,
 };
 const SIFT_VAC_ROW_BYTES: u64 = 64;
 const SIFT_VAC_EXPANSION: u64 = 8;
@@ -60,8 +60,7 @@ pub struct CVacSettlePart {
     pub needs_compact: bool,
 }
 use crate::leaf::vac::{
-    VacPartInfo, vac_compact_dead_due, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
-    vac_io_try, vac_part_info,
+    VacPartInfo, vac_compact_dead_due, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable, vac_io_try, vac_part_info,
 };
 #[inline]
 unsafe fn read_vac_part_info(d: *const c_void) -> VacPartInfo {
@@ -82,16 +81,9 @@ impl F2VacStageHost for PgVacHost {
         self.io(1, &mut io)?;
         Ok(io.i0)
     }
-    fn stage_classify_next(
-        &mut self,
-        metas: &mut Vec<VacStagePartMeta>,
-    ) -> Result<bool, SiftError> {
+    fn stage_classify_next(&mut self, metas: &mut Vec<VacStagePartMeta>) -> Result<bool, SiftError> {
         let mut buf = [CVacPartMeta::default(); 256];
-        let mut io = CVacIo {
-            i0: buf.len() as i32,
-            p: buf.as_mut_ptr().cast(),
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { i0: buf.len() as i32, p: buf.as_mut_ptr().cast(), ..CVacIo::default() };
         self.io(2, &mut io)?;
         metas.clear();
         if !io.b0 {
@@ -119,11 +111,7 @@ impl F2VacStageHost for PgVacHost {
             i0: if finish { -1 } else { keep_flags.len() as i32 },
             b0: maint,
             b1: compat,
-            cp: if finish {
-                ptr::null()
-            } else {
-                keep_flags.as_ptr().cast()
-            },
+            cp: if finish { ptr::null() } else { keep_flags.as_ptr().cast() },
             ..CVacIo::default()
         };
         self.io(3, &mut io)?;
@@ -140,46 +128,20 @@ impl F2VacStageHost for PgVacHost {
         if !io.b0 {
             return Ok(None);
         }
-        Ok(Some(VacStageItemMeta {
-            same_gen: io.b1,
-            nbytes: io.a,
-            part_mem: io.b,
-        }))
+        Ok(Some(VacStageItemMeta { same_gen: io.b1, nbytes: io.a, part_mem: io.b }))
     }
     fn stage_grp_write(&mut self) -> Result<(), SiftError> {
         let mut io = CVacIo::default();
         self.io(6, &mut io)
     }
-    fn stage_flush_window(
-        &mut self,
-        bytes: u64,
-        count: i32,
-        rem: &mut u64,
-        final_win: bool,
-    ) -> Result<(), SiftError> {
-        let mut io = CVacIo {
-            i0: count,
-            a: bytes,
-            b: *rem,
-            b0: final_win,
-            ..CVacIo::default()
-        };
+    fn stage_flush_window(&mut self, bytes: u64, count: i32, rem: &mut u64, final_win: bool) -> Result<(), SiftError> {
+        let mut io = CVacIo { i0: count, a: bytes, b: *rem, b0: final_win, ..CVacIo::default() };
         self.io(7, &mut io)?;
         *rem = io.b;
         Ok(())
     }
-    fn stage_batch_publish(
-        &mut self,
-        left: &mut u64,
-        rem: u64,
-        plan: &mut bool,
-    ) -> Result<(), SiftError> {
-        let mut io = CVacIo {
-            a: *left,
-            b: rem,
-            b0: *plan,
-            ..CVacIo::default()
-        };
+    fn stage_batch_publish(&mut self, left: &mut u64, rem: u64, plan: &mut bool) -> Result<(), SiftError> {
+        let mut io = CVacIo { a: *left, b: rem, b0: *plan, ..CVacIo::default() };
         self.io(8, &mut io)?;
         *left = io.a;
         *plan = io.b0;
@@ -198,18 +160,8 @@ impl F2VacSettleHost for PgVacHost {
         self.io(11, &mut io)?;
         Ok(io.b0)
     }
-    fn settle_try_stage(
-        &mut self,
-        left: &mut u64,
-        plan: &mut bool,
-        def: &mut bool,
-    ) -> Result<bool, SiftError> {
-        let mut io = CVacIo {
-            a: *left,
-            b0: *plan,
-            b1: *def,
-            ..CVacIo::default()
-        };
+    fn settle_try_stage(&mut self, left: &mut u64, plan: &mut bool, def: &mut bool) -> Result<bool, SiftError> {
+        let mut io = CVacIo { a: *left, b0: *plan, b1: *def, ..CVacIo::default() };
         self.io(12, &mut io)?;
         *left = io.a;
         *plan = io.b0;
@@ -225,10 +177,7 @@ impl F2VacSettleHost for PgVacHost {
         self.io(14, &mut io)
     }
     fn settle_cmp_planned(&mut self, left: &mut u64) -> Result<(), SiftError> {
-        let mut io = CVacIo {
-            a: *left,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { a: *left, ..CVacIo::default() };
         self.io(15, &mut io)?;
         *left = io.a;
         Ok(())
@@ -285,13 +234,7 @@ impl F2VacFullHost for PgVacHost {
     fn vac_begin(&mut self) -> Result<VacRunInit, SiftError> {
         let mut io = CVacIo::default();
         self.io(20, &mut io)?;
-        Ok(VacRunInit {
-            nparts: io.i0,
-            old_fx: io.a,
-            rewrite_budget: io.b,
-            use_window: io.b0,
-            skip_indexes: io.b1,
-        })
+        Ok(VacRunInit { nparts: io.i0, old_fx: io.a, rewrite_budget: io.b, use_window: io.b0, skip_indexes: io.b1 })
     }
     fn vac_step_spent(&mut self) -> Result<bool, SiftError> {
         let mut io = CVacIo::default();
@@ -299,10 +242,7 @@ impl F2VacFullHost for PgVacHost {
         Ok(io.b0)
     }
     fn vac_collect_part(&mut self, part_idx: i32) -> Result<(), SiftError> {
-        let mut io = CVacIo {
-            i0: part_idx,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { i0: part_idx, ..CVacIo::default() };
         self.io(22, &mut io)
     }
     fn vac_flush_orphans(&mut self) -> Result<(bool, bool), SiftError> {
@@ -312,10 +252,7 @@ impl F2VacFullHost for PgVacHost {
         Ok((io.b0, io.b1))
     }
     fn vac_part_oldest(&mut self, part_idx: i32) -> Result<u64, SiftError> {
-        let mut io = CVacIo {
-            i0: part_idx,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { i0: part_idx, ..CVacIo::default() };
         self.io(24, &mut io)?;
         Ok(io.a)
     }
@@ -334,28 +271,17 @@ impl F2VacFullHost for PgVacHost {
         Ok(Some(defs[..part_idxs.len()].to_vec()))
     }
     fn vac_settle_one(&mut self, part_idx: i32, rl: &mut u64) -> Result<bool, SiftError> {
-        let mut io = CVacIo {
-            i0: part_idx,
-            a: *rl,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { i0: part_idx, a: *rl, ..CVacIo::default() };
         self.io(26, &mut io)?;
         *rl = io.a;
         Ok(io.b0)
     }
     fn vac_progress_vacuumed(&mut self, done: i32, total: i32) -> Result<(), SiftError> {
-        let mut io = CVacIo {
-            i0: done,
-            i1: total,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { i0: done, i1: total, ..CVacIo::default() };
         self.io(27, &mut io)
     }
     fn vac_checkpoint(&mut self, pub_fx: u64) -> Result<(), SiftError> {
-        let mut io = CVacIo {
-            a: pub_fx,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { a: pub_fx, ..CVacIo::default() };
         self.io(28, &mut io)
     }
     fn vac_say_deferred(&mut self) -> Result<(), SiftError> {
@@ -363,11 +289,7 @@ impl F2VacFullHost for PgVacHost {
         self.io(29, &mut io)
     }
     fn vac_post_settle(&mut self, idef: bool, asw: bool) -> Result<bool, SiftError> {
-        let mut io = CVacIo {
-            b0: idef,
-            b1: asw,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { b0: idef, b1: asw, ..CVacIo::default() };
         self.io(30, &mut io)?;
         Ok(io.b0)
     }
@@ -376,27 +298,16 @@ impl F2VacFullHost for PgVacHost {
         self.io(31, &mut io)
     }
     fn vac_truncate_report(&mut self, rdef: bool) -> Result<bool, SiftError> {
-        let mut io = CVacIo {
-            b0: rdef,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { b0: rdef, ..CVacIo::default() };
         self.io(32, &mut io)?;
         Ok(io.b0)
     }
     fn vac_fini(&mut self, vok: bool) -> Result<(), SiftError> {
-        let mut io = CVacIo {
-            b0: vok,
-            ..CVacIo::default()
-        };
+        let mut io = CVacIo { b0: vok, ..CVacIo::default() };
         self.io(33, &mut io)
     }
 }
-pub unsafe fn sift_rs_vac_needs_compaction(
-    d: *const c_void,
-    target: u64,
-    dead_scale: f64,
-    keep_dead: bool,
-) -> bool {
+pub unsafe fn sift_rs_vac_needs_compaction(d: *const c_void, target: u64, dead_scale: f64, keep_dead: bool) -> bool {
     let info = unsafe { read_vac_part_info(d) };
     if (info.ext_flags & u32::from(SIFT_PART_EXT_REMOTE)) != 0 {
         return false;
@@ -407,9 +318,7 @@ pub unsafe fn sift_rs_vac_needs_compaction(
 }
 pub unsafe fn sift_rs_vac_part_mem(d: *const c_void) -> u64 {
     let info = unsafe { read_vac_part_info(d) };
-    info.nrows
-        .saturating_mul(SIFT_VAC_ROW_BYTES)
-        .max(info.nbytes.saturating_mul(SIFT_VAC_EXPANSION))
+    info.nrows.saturating_mul(SIFT_VAC_ROW_BYTES).max(info.nbytes.saturating_mul(SIFT_VAC_EXPANSION))
 }
 pub fn sift_rs_vac_cutoff_fx(next: u64, xid: u32) -> u64 {
     let epoch = (next >> 32) as u32;
@@ -527,22 +436,7 @@ pub extern "C" fn sift_rs_f2_vac_relstats_dirty(
     mxid_precedes: bool,
 ) -> bool {
     vac_relstats_dirty(
-        VacRelstatsCurrent {
-            relpages,
-            reltuples,
-            relallvisible,
-            relallfrozen,
-            relfrozenxid,
-        },
-        VacRelstatsNew {
-            nb,
-            live,
-            av,
-            af,
-            check_allfrozen,
-            fx,
-            oldest_mxid,
-            mxid_precedes,
-        },
+        VacRelstatsCurrent { relpages, reltuples, relallvisible, relallfrozen, relfrozenxid },
+        VacRelstatsNew { nb, live, av, af, check_allfrozen, fx, oldest_mxid, mxid_precedes },
     )
 }

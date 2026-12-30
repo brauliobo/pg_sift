@@ -115,23 +115,23 @@ impl SiftPartTailPageData {
 
     #[inline]
     pub(crate) const fn wire_size(&self) -> usize {
-        if self.version == SIFT_PART_TAIL_VER_LEGACY {
-            Self::LEGACY_WIRE_SIZE
-        } else {
-            Self::WIRE_SIZE
-        }
+        if self.version == SIFT_PART_TAIL_VER_LEGACY { Self::LEGACY_WIRE_SIZE } else { Self::WIRE_SIZE }
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < Self::LEGACY_WIRE_SIZE {
-            return Err(SiftError::corrupt_index("SiftPartTailPageData truncated")
-                .with_detail(format!("len={}", bytes.len())));
+            return Err(
+                SiftError::corrupt_index("SiftPartTailPageData truncated").with_detail(format!("len={}", bytes.len()))
+            );
         }
         let version = le::u16_at(bytes, 4);
         let l0_bounds = if version >= SIFT_PART_TAIL_VER {
             if bytes.len() < Self::WIRE_SIZE {
-                return Err(SiftError::corrupt_index("PTAL v2 payload truncated")
-                    .with_detail(format!("len={} < {}", bytes.len(), Self::WIRE_SIZE)));
+                return Err(SiftError::corrupt_index("PTAL v2 payload truncated").with_detail(format!(
+                    "len={} < {}",
+                    bytes.len(),
+                    Self::WIRE_SIZE
+                )));
             }
             SiftL0Bounds::decode(&bytes[88..208])?
         } else {
@@ -197,13 +197,7 @@ pub struct SiftManifestScopeRef {
 
 impl Default for SiftManifestScopeRef {
     fn default() -> Self {
-        Self {
-            scope_ord: 0,
-            flags: 0,
-            pad: 0,
-            header_blk: BlockNo::INVALID.as_u32(),
-            meta_gen: 0,
-        }
+        Self { scope_ord: 0, flags: 0, pad: 0, header_blk: BlockNo::INVALID.as_u32(), meta_gen: 0 }
     }
 }
 

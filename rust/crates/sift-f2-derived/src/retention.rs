@@ -28,11 +28,7 @@ pub fn positions(parts: impl Iterator<Item = u64>, gens: &[u64]) -> Vec<usize> {
 pub fn newest_xid(parts: impl Iterator<Item = PartAge>) -> u64 {
     parts
         .map(|p| {
-            let wrote = if u32::from(p.flags) & SIFT_PART_FLAG_UNFROZEN != 0 {
-                p.max_xid
-            } else {
-                0
-            };
+            let wrote = if u32::from(p.flags) & SIFT_PART_FLAG_UNFROZEN != 0 { p.max_xid } else { 0 };
             p.dv_max_xid.max(wrote)
         })
         .max()

@@ -26,9 +26,7 @@ pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
     r: *const c_void,
     ord_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::object::meta::sift_rs_f2a_scope_root_ordinal(meta, r.cast(), ord_out)
-    }
+    unsafe { crate::f2::cube::object::meta::sift_rs_f2a_scope_root_ordinal(meta, r.cast(), ord_out) }
 }
 pub(crate) use crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range as sift_f2a_scope_stream_range;
 pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
@@ -62,15 +60,10 @@ pub(crate) unsafe fn sift_f2a_scpool_append_section(
     off: u64,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::pool::sort::sift_rs_f2a_scpool_append_section(p, sec.cast(), off, len)
-    }
+    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scpool_append_section(p, sec.cast(), off, len) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_attach_budget(
-    p: *mut crate::cube::abi::SiftScopePoolC,
-    budget: *mut c_void,
-) {
+pub(crate) unsafe fn sift_f2a_scpool_attach_budget(p: *mut crate::cube::abi::SiftScopePoolC, budget: *mut c_void) {
     unsafe { crate::f2::cube::pool::sift_scpool_attach_budget(p, budget.cast()) }
 }
 #[inline]
@@ -99,24 +92,18 @@ pub(crate) unsafe fn sift_f2a_scsort_finish(
     unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scsort_finish(s.cast(), out) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_scsort_put(
-    s: *mut c_void,
-    rec: *const c_void,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2a_scsort_put(s: *mut c_void, rec: *const c_void) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scsort_put(s.cast(), rec) }
 }
 pub(crate) use crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_copy_parts as sift_f2a_v3_copy_parts;
 pub(crate) use crate::f2::cube::native_v3_read::query::{
-    sift_rs_f2a_v3_excl_cube as sift_f2a_v3_excl_cube,
-    sift_rs_f2a_v3_excl_months as sift_f2a_v3_excl_months,
+    sift_rs_f2a_v3_excl_cube as sift_f2a_v3_excl_cube, sift_rs_f2a_v3_excl_months as sift_f2a_v3_excl_months,
     sift_rs_f2a_v3_excl_year_cube as sift_f2a_v3_excl_year_cube,
 };
 pub(crate) use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_cube_needs as sift_f2a_v3_key_cube_needs;
 pub(crate) use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_year_cube as sift_f2a_v3_key_year_cube;
 #[inline]
-pub(crate) unsafe fn sift_f2a_em_drop(
-    a: *mut SiftEntityMonthAccC,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2a_em_drop(a: *mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::cube::ent_month::run_writer::sift_em_drop(a) };
     Ok(())
 }
@@ -140,11 +127,7 @@ pub(crate) unsafe fn sift_f2a_monthmap_buckets(
     nmonths: u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut got = 0u32;
-    unsafe {
-        crate::f2::cube::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
-            meta, r, out, nmonths, &mut got,
-        )
-    }
+    unsafe { crate::f2::cube::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(meta, r, out, nmonths, &mut got) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_l2_find(
@@ -155,13 +138,8 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
     let mut found = false;
     unsafe {
         let mut ptr_out = core::ptr::null();
-        let st = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
-            meta,
-            key,
-            out,
-            core::ptr::null_mut(),
-            &mut ptr_out,
-        );
+        let st =
+            crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(meta, key, out, core::ptr::null_mut(), &mut ptr_out);
         if st.is_ok() {
             found = !ptr_out.is_null();
             if !ptr_out.is_null() && ptr_out != out.cast_const() {
@@ -187,10 +165,7 @@ pub(crate) unsafe fn sift_f2a_scpool_close(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_section(
-    p: *const crate::cube::abi::SiftScopePoolC,
-    out: *mut SiftScopeSectionC,
-) {
+pub(crate) unsafe fn sift_f2a_scpool_section(p: *const crate::cube::abi::SiftScopePoolC, out: *mut SiftScopeSectionC) {
     unsafe { *out = crate::f2::cube::pool::sort::sift_scpool_section(p) };
 }
 #[inline]

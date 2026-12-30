@@ -1,13 +1,9 @@
 use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEY_HEAD, SIFT_KEYTAB_NONE};
 use crate::group::cmp::CSiftArena;
-use crate::host::{
-    sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash,
-};
+use crate::host::{sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash};
 use crate::par::distinct::{CSiftParDistinct, DistOut, DistWorker};
 use crate::par::group::CSiftRadixOut;
-use crate::par::keytab::{
-    CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_keytab_init, sift_keytab_intern_hashed,
-};
+use crate::par::keytab::{CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_keytab_init, sift_keytab_intern_hashed};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -56,11 +52,7 @@ unsafe fn keytab_intern_of(t: &mut CSiftKeyTab, e: *const u64) -> u32 {
         };
         if (*t).direct_n != 0 {
             let at = (*k.w).wrapping_sub((*t).direct_lo);
-            if at < u64::from((*t).direct_n) {
-                at as u32
-            } else {
-                SIFT_KEYTAB_NONE
-            }
+            if at < u64::from((*t).direct_n) { at as u32 } else { SIFT_KEYTAB_NONE }
         } else {
             sift_keytab_intern_hashed(t, &k)
         }
@@ -75,16 +67,8 @@ unsafe fn dist_mm_offer_borrow(s: *mut u64, is_max: bool, p: *const u8, len: u32
         } else {
             let cur_len = (cur_len1 - 1) as usize;
             let cur_p = crate::abi::pg_leaves::u64_p::<u8>(*s).cast_const();
-            let a = if len == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(p, len as usize)
-            };
-            let b = if cur_len == 0 {
-                &[]
-            } else {
-                crate::guard::opt_slice(cur_p, cur_len)
-            };
+            let a = if len == 0 { &[] } else { crate::guard::opt_slice(p, len as usize) };
+            let b = if cur_len == 0 { &[] } else { crate::guard::opt_slice(cur_p, cur_len) };
             if is_max { a > b } else { a < b }
         };
         if better {
@@ -116,30 +100,17 @@ impl P2 {
                 bound += (*worker_ptr(d, v)).raw.st[part as usize].nrec;
             }
             let grouped = d.grouped;
-            let cap_max = if grouped {
-                4 * DIST_PART_MAX
-            } else {
-                DIST_PART_MAX
-            };
+            let cap_max = if grouped { 4 * DIST_PART_MAX } else { DIST_PART_MAX };
             let want = (bound.min(cap_max) * 2).max(DIST_FIRST_CAP);
             self.cap = want.next_power_of_two();
             if grouped {
                 self.pairs = (*self.work)
-                    .alloc(
-                        (self.cap as usize) * size_of::<CSiftDuPair>(),
-                        SIFT_ARENA_ALIGN,
-                        true,
-                    )
+                    .alloc((self.cap as usize) * size_of::<CSiftDuPair>(), SIFT_ARENA_ALIGN, true)
                     .cast::<CSiftDuPair>();
                 !self.pairs.is_null()
             } else {
-                self.flat = (*self.work)
-                    .alloc(
-                        (self.cap as usize) * size_of::<u64>(),
-                        SIFT_ARENA_ALIGN,
-                        true,
-                    )
-                    .cast::<u64>();
+                self.flat =
+                    (*self.work).alloc((self.cap as usize) * size_of::<u64>(), SIFT_ARENA_ALIGN, true).cast::<u64>();
                 !self.flat.is_null()
             }
         }
@@ -149,11 +120,7 @@ impl P2 {
         unsafe {
             if (*self.d).grouped {
                 let n = (*self.work)
-                    .alloc(
-                        (ncap as usize) * size_of::<CSiftDuPair>(),
-                        SIFT_ARENA_ALIGN,
-                        true,
-                    )
+                    .alloc((ncap as usize) * size_of::<CSiftDuPair>(), SIFT_ARENA_ALIGN, true)
                     .cast::<CSiftDuPair>();
                 if n.is_null() {
                     return false;
@@ -161,9 +128,7 @@ impl P2 {
                 sift_du64g_rehash(n.cast(), ncap, self.pairs.cast(), self.cap);
                 self.pairs = n;
             } else {
-                let n = (*self.work)
-                    .alloc((ncap as usize) * size_of::<u64>(), SIFT_ARENA_ALIGN, true)
-                    .cast::<u64>();
+                let n = (*self.work).alloc((ncap as usize) * size_of::<u64>(), SIFT_ARENA_ALIGN, true).cast::<u64>();
                 if n.is_null() {
                     return false;
                 }
@@ -189,11 +154,7 @@ impl P2 {
             for v in 0..nw {
                 let w = worker_ptr(&*self.d, v);
                 self.src = w;
-                let radix: *const CSiftRadixOut = if agg {
-                    ptr::addr_of!((*w).agg)
-                } else {
-                    ptr::addr_of!((*w).raw)
-                };
+                let radix: *const CSiftRadixOut = if agg { ptr::addr_of!((*w).agg) } else { ptr::addr_of!((*w).raw) };
                 let ok = sift_radix_scan(radix.cast(), part, Some(cb), self_ptr);
                 if !ok {
                     return false;
@@ -229,9 +190,8 @@ unsafe extern "C" fn text_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
         let src_vals = &(*p.src).vals;
         let bytes = crate::guard::opt_slice(data, (len as usize) & !7);
         for chunk in bytes.chunks_exact(8) {
-            let code = u64::from_le_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]);
+            let code =
+                u64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]);
             if keytab_intern_of(&mut p.v2, keytab_at(src_vals, code as u32)) == SIFT_KEYTAB_NONE {
                 return false;
             }
@@ -282,11 +242,7 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
         let (direct, vstr) = (d.direct, d.sp.vstr);
         let as_written = direct && !vstr;
         let pay_last = dist_pay_last(d);
-        let tab: &CSiftKeyTab = if direct {
-            &(*worker_ptr(d, p.t)).keys
-        } else {
-            &p.k2
-        };
+        let tab: &CSiftKeyTab = if direct { &(*worker_ptr(d, p.t)).keys } else { &p.k2 };
         let distinct = keytab_pay(tab, keytab_at(tab, 0)).add(pay_last);
         let (step, src_keys, src_vals) = (tab.ew as usize, &src.keys, &src.vals);
         let total = len as usize;
@@ -296,20 +252,13 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
                 return false;
             }
             let mut tile = [CSiftDuPair::default(); DIST_TILE];
-            sift_pg_base::guard::copy_opt(
-                data.add(off),
-                tile.as_mut_ptr().cast::<u8>(),
-                m * size_of::<CSiftDuPair>(),
-            );
+            sift_pg_base::guard::copy_opt(data.add(off), tile.as_mut_ptr().cast::<u8>(), m * size_of::<CSiftDuPair>());
             if !as_written {
                 for dst_p in &mut tile[..m] {
                     let rp = *dst_p;
                     let kid = rp.gid1 - 1;
-                    let g = if direct {
-                        kid
-                    } else {
-                        *keytab_pay(src_keys, keytab_at(src_keys, kid)).add(pay_last) as u32
-                    };
+                    let g =
+                        if direct { kid } else { *keytab_pay(src_keys, keytab_at(src_keys, kid)).add(pay_last) as u32 };
                     let mut v = rp.val;
                     if vstr {
                         let vid = keytab_intern_of(&mut p.v2, keytab_at(src_vals, v as u32));
@@ -318,15 +267,10 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
                         }
                         v = u64::from(vid);
                     }
-                    *dst_p = CSiftDuPair {
-                        val: v,
-                        gid1: g + 1,
-                        h32: du64_pair_hash(v, g) as u32,
-                    };
+                    *dst_p = CSiftDuPair { val: v, gid1: g + 1, h32: du64_pair_hash(v, g) as u32 };
                 }
             }
-            let fresh =
-                sift_du64g_dedup_bucket(p.pairs.cast(), p.cap, tile.as_mut_ptr().cast(), m as u32);
+            let fresh = sift_du64g_dedup_bucket(p.pairs.cast(), p.cap, tile.as_mut_ptr().cast(), m as u32);
             for item in tile.iter().take(fresh as usize) {
                 let idx = (item.gid1 - 1) as usize * step;
                 *distinct.add(idx) += 1;
@@ -355,11 +299,7 @@ fn keys_out(p: &P2) -> bool {
             let o = &mut *o;
             o.next = ptr::null_mut();
             o.n = p.k2.count;
-            sift_pg_base::guard::copy_opt(
-                p.k2.ent.cast::<u8>(),
-                o_raw.cast::<u8>().add(size_of::<DistOut>()),
-                bytes,
-            );
+            sift_pg_base::guard::copy_opt(p.k2.ent.cast::<u8>(), o_raw.cast::<u8>().add(size_of::<DistOut>()), bytes);
             let w = &mut *worker_ptr(&*p.d, p.t);
             if w.out.is_null() {
                 w.out = o;
@@ -371,22 +311,13 @@ fn keys_out(p: &P2) -> bool {
         true
     }
 }
-pub unsafe fn sift_dist_phase2(
-    d_raw: *mut CSiftParDistinct,
-    t: c_int,
-    part: u32,
-    work: *mut CSiftArena,
-) -> bool {
+pub unsafe fn sift_dist_phase2(d_raw: *mut CSiftParDistinct, t: c_int, part: u32, work: *mut CSiftArena) -> bool {
     unsafe {
         let d_ptr = d_raw;
         let d = &*d_ptr;
         let zero_tab = CSiftKeyTab {
             a: ptr::null_mut(),
-            sh: CSiftKeyShape {
-                kw: 0,
-                str_col: false,
-                npay: 0,
-            },
+            sh: CSiftKeyShape { kw: 0, str_col: false, npay: 0 },
             borrow: false,
             ew: 0,
             payoff: 0,

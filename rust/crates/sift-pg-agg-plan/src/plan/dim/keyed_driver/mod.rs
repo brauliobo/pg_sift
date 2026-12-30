@@ -2,9 +2,7 @@
 pub mod run;
 use core::ffi::{c_char, c_void};
 pub use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
-use sift_agg_vexpr::dim_cache_keyed::{
-    ConnStamp, KEYED_INLINE_CAP, KeyedLocalCache, RelLoc, ScopeKey, ScopeSlot,
-};
+use sift_agg_vexpr::dim_cache_keyed::{ConnStamp, KEYED_INLINE_CAP, KeyedLocalCache, RelLoc, ScopeKey, ScopeSlot};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CShmKeyedScopeKey {
@@ -88,8 +86,7 @@ pub struct CShmKeyedProbeKey {
     pub key_len: u32,
     pub pad: u32,
 }
-const _: () =
-    assert!(size_of::<CShmKeyedProbeKey>() == 3 * size_of::<u64>() + 2 * size_of::<u32>());
+const _: () = assert!(size_of::<CShmKeyedProbeKey>() == 3 * size_of::<u64>() + 2 * size_of::<u32>());
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CShmKeyedProbeVal {
@@ -101,13 +98,7 @@ pub struct CShmKeyedProbeVal {
 }
 impl Default for CShmKeyedProbeVal {
     fn default() -> Self {
-        Self {
-            key_len: 0,
-            row_len: 0,
-            has_row: 0,
-            pad: [0; 3],
-            data: [0; KEYED_INLINE_CAP],
-        }
+        Self { key_len: 0, row_len: 0, has_row: 0, pad: [0; 3], data: [0; KEYED_INLINE_CAP] }
     }
 }
 #[repr(C)]
@@ -135,30 +126,14 @@ pub unsafe fn keyed_local_drop(p: *mut sift_abi::PgNode) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<KeyedLocalCache>()) };
 }
 fn rel_loc_from_c(v: CRelFileLocator) -> RelLoc {
-    RelLoc {
-        spc_oid: v.spc_oid,
-        db_oid: v.db_oid,
-        rel_number: v.rel_number,
-    }
+    RelLoc { spc_oid: v.spc_oid, db_oid: v.db_oid, rel_number: v.rel_number }
 }
 fn rel_loc_to_c(v: RelLoc) -> CRelFileLocator {
-    CRelFileLocator {
-        spc_oid: v.spc_oid,
-        db_oid: v.db_oid,
-        rel_number: v.rel_number,
-    }
+    CRelFileLocator { spc_oid: v.spc_oid, db_oid: v.db_oid, rel_number: v.rel_number }
 }
 fn conn_stamp_from_c(v: CSiftConnStamp) -> ConnStamp {
-    ConnStamp {
-        lineage: v.lineage,
-        xmin: v.xmin,
-        reserved: v.reserved,
-    }
+    ConnStamp { lineage: v.lineage, xmin: v.xmin, reserved: v.reserved }
 }
 fn conn_stamp_to_c(v: ConnStamp) -> CSiftConnStamp {
-    CSiftConnStamp {
-        lineage: v.lineage,
-        xmin: v.xmin,
-        reserved: v.reserved,
-    }
+    CSiftConnStamp { lineage: v.lineage, xmin: v.xmin, reserved: v.reserved }
 }

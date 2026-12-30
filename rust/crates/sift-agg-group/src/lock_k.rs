@@ -17,11 +17,7 @@ pub struct LockSet {
 
 impl LockSet {
     pub const fn new() -> Self {
-        Self {
-            built: false,
-            usable: false,
-            vals: Vec::new(),
-        }
+        Self { built: false, usable: false, vals: Vec::new() }
     }
 
     #[inline]

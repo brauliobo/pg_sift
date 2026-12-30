@@ -71,8 +71,7 @@ pub unsafe fn osa_mode_count_run(
     kept_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let t = (tbl.cast::<ModeTable>().as_mut())
-            .ok_or_else(|| SiftError::invalid("null ModeTable"))?;
+        let t = (tbl.cast::<ModeTable>().as_mut()).ok_or_else(|| SiftError::invalid("null ModeTable"))?;
         let mut host = CModeHost(PgHost::new(ctx, cb));
         let kept = t.count_pair(&mut host, sid, value, count)?;
         if let Some(p) = kept_out.as_mut() {
@@ -81,13 +80,8 @@ pub unsafe fn osa_mode_count_run(
         Ok(())
     }
 }
-pub unsafe fn osa_mode_spill_run(
-    tbl: *mut ModeTable,
-    ctx: *mut c_void,
-    cb: PgOpCb,
-) -> Result<(), SiftError> {
-    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }
-        .ok_or_else(|| SiftError::invalid("null ModeTable"))?;
+pub unsafe fn osa_mode_spill_run(tbl: *mut ModeTable, ctx: *mut c_void, cb: PgOpCb) -> Result<(), SiftError> {
+    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::invalid("null ModeTable"))?;
     let mut host = CModeHost(PgHost::new(ctx, cb));
     t.spill(&mut host)
 }
@@ -97,8 +91,7 @@ pub unsafe fn osa_mode_finish_run(
     cb: PgOpCb,
     nsid: u32,
 ) -> Result<(), SiftError> {
-    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }
-        .ok_or_else(|| SiftError::invalid("null ModeTable"))?;
+    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::invalid("null ModeTable"))?;
     let mut host = CModeHost(PgHost::new(ctx, cb));
     t.finish(&mut host, nsid)
 }
@@ -153,12 +146,7 @@ pub fn osa_ship_new_inner(nsid: u32) -> *mut c_void {
 pub unsafe fn osa_ship_drop_inner(ptr: *mut OsaShipState) {
     unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
-pub unsafe fn osa_ship_take_hdr_inner(
-    tail: &[u8],
-    dst_v1_io: *mut u64,
-    nsid_io: *mut u32,
-    sid_out: *mut u32,
-) -> u32 {
+pub unsafe fn osa_ship_take_hdr_inner(tail: &[u8], dst_v1_io: *mut u64, nsid_io: *mut u32, sid_out: *mut u32) -> u32 {
     unsafe {
         let hdr = tail;
         let npairs = u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);

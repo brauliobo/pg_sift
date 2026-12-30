@@ -1,15 +1,13 @@
 use super::keys_src::*;
 use super::native;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, INDEX_MAX_KEYS};
-use crate::abi::consts::{
-    PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_RESULT,
-};
+use crate::abi::consts::{PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_RESULT};
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, index_opt_keys, list_first,
-    list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_free, u64_ptr,
+    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, index_opt_keys, list_first, list_len, list_nth,
+    node_tag, nodes_equal, opexpr_binary, pg_free, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
@@ -51,10 +49,7 @@ pub unsafe fn sift_agg_var_nonnull(
         let relid = pg_fields::relid(rte.cast()) as u32;
         if (rfl & 0xff) as u32 == RTE_RELATION
             && ((rfl >> 16) & 1) == 0
-            && matches!(
-                ((rfl >> 8) & 0xff) as u32,
-                RELKIND_RELATION | RELKIND_MATVIEW
-            )
+            && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW)
             && att_not_null_impl(relid, c_int::from(vatt))?
             && native::relation_bool(11, u64::from(relid), i64::from(vatt) as u64)?
         {
@@ -100,11 +95,8 @@ fn ukey_is(
         return Ok(false);
     }
     Ok(key.opno != 0
-        && native_ast::strategy(u32::from(key.opno), u32::from(opf))? as i32
-            == BTEQUAL_STRATEGY_NUMBER
-        && (coll == 0
-            || key.collid == coll
-            || native_ast::deterministic(u32::from(key.collid))? != 0))
+        && native_ast::strategy(u32::from(key.opno), u32::from(opf))? as i32 == BTEQUAL_STRATEGY_NUMBER
+        && (coll == 0 || key.collid == coll || native_ast::deterministic(u32::from(key.collid))? != 0))
 }
 pub fn unique_index_on(
     relid: u32,
@@ -135,8 +127,7 @@ pub fn unique_index_on(
             && nkeyatts > 0
             && nkeyatts <= max_keys
             && (fl & 32) != 0
-            && (pred.is_null()
-                || native::scan_cost_bool(8, pred, quals as *mut sift_abi::PgNode, 0, 0, 0, 0)?);
+            && (pred.is_null() || native::scan_cost_bool(8, pred, quals as *mut sift_abi::PgNode, 0, 0, 0, 0)?);
         if usable {
             let exprs = native::relation_ptr(4, idx, 0)?;
             if !exprs.is_null() {
@@ -156,11 +147,7 @@ pub fn unique_index_on(
             let mut ok = true;
             for n in 0..(nkeyatts as usize) {
                 let attno = ik[n];
-                let e = if attno == 0 {
-                    list_nth(exprs, ec_idx)
-                } else {
-                    ptr::null_mut()
-                };
+                let e = if attno == 0 { list_nth(exprs, ec_idx) } else { ptr::null_mut() };
                 let lim = (nkey + nord).min(keys.len());
                 let mut k = lim;
                 for (i, key) in keys[..lim].iter().enumerate() {
@@ -171,9 +158,7 @@ pub fn unique_index_on(
                 }
                 if k == lim
                     || ((k >= nkey || keys[k].null_safe)
-                        && (attno == 0
-                            || (!nulls_not_dist
-                                && !att_not_null_impl(indrelid, c_int::from(attno))?)))
+                        && (attno == 0 || (!nulls_not_dist && !att_not_null_impl(indrelid, c_int::from(attno))?)))
                 {
                     ok = false;
                     break;
@@ -217,12 +202,7 @@ pub unsafe extern "C" fn sift_agg_unique_key(
 pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u32) -> bool {
     ile_pg_entry!(false, {
         let v = native::var_ptr(1, i64::from(attno) as u64, 0, -1i32 as i64 as u64, 0, 0)?;
-        let k = [CSiftAggKey {
-            expr: v.cast(),
-            opno,
-            collid: 0,
-            null_safe: true,
-        }];
+        let k = [CSiftAggKey { expr: v.cast(), opno, collid: 0, null_safe: true }];
         unique_index_on(relid, 1, 1, 0, &k, ptr::null(), 1)
     })
 }
@@ -255,29 +235,13 @@ pub unsafe extern "C" fn sift_agg_unique_key_under(
                 && node_tag(e) != TAG_CONST
                 && native_ast::volatile(e.cast())? == 0
             {
-                all.push(CSiftAggKey {
-                    expr: e.cast(),
-                    opno,
-                    collid: ic,
-                    null_safe: false,
-                });
+                all.push(CSiftAggKey { expr: e.cast(), opno, collid: ic, null_safe: false });
             }
         }
-        unique_index_on(
-            relid,
-            varno,
-            all.len(),
-            0,
-            &all,
-            quals,
-            INDEX_MAX_KEYS as i32,
-        )
+        unique_index_on(relid, varno, all.len(), 0, &all, quals, INDEX_MAX_KEYS as i32)
     })
 }
-pub fn rel_unique_on_impl(
-    rel: *const sift_abi::PgNode,
-    keys: &[CSiftAggKey],
-) -> Result<bool, SiftError> {
+pub fn rel_unique_on_impl(rel: *const sift_abi::PgNode, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
     let rw = native::rel_info_raw(rel as *mut _)?;
     let relid = rw[0] as u32;
     let br = u64_ptr::<c_void>(rw[6]);
@@ -326,26 +290,16 @@ pub fn rel_unique_on_impl(
         let nnd = (fl & 8) != 0;
         let ix_rel_id = native::rel_info_raw((iw[6]) as *mut _)?[0] as u32;
         let (opfs, colls, iks) = unsafe {
-            (
-                opt_slice(u64_ptr::<u32>(iw[4]), nk),
-                opt_slice(u64_ptr::<u32>(iw[5]), nk),
-                index_opt_keys(iw[7], nk),
-            )
+            (opt_slice(u64_ptr::<u32>(iw[4]), nk), opt_slice(u64_ptr::<u32>(iw[5]), nk), index_opt_keys(iw[7], nk))
         };
         let (mut ec_idx, mut all_ok) = (0i32, true);
         for k in 0..nk {
             let att = iks[k] as i16;
-            let e = if att == 0 {
-                list_nth(exprs.cast_const().cast(), ec_idx)
-            } else {
-                ptr::null_mut()
-            };
+            let e = if att == 0 { list_nth(exprs.cast_const().cast(), ec_idx) } else { ptr::null_mut() };
             let mut ok = false;
             for key in keys {
                 if ukey_is(key, ix_rel_id, att, e, opfs[k], colls[k])?
-                    && (!key.null_safe
-                        || nnd
-                        || (att > 0 && native::bitmap_bool(nn_atts, 1, i64::from(att) as u64)?))
+                    && (!key.null_safe || nnd || (att > 0 && native::bitmap_bool(nn_atts, 1, i64::from(att) as u64)?))
                 {
                     ok = true;
                     break;
@@ -356,9 +310,7 @@ pub fn rel_unique_on_impl(
                     if patt == att
                         && native_ast::strategy(u32::from(pop), (u64::from(opfs[k])) as u32)? as i32
                             == BTEQUAL_STRATEGY_NUMBER
-                        && (pcoll == 0
-                            || pcoll == colls[k]
-                            || native_ast::deterministic(u32::from(pcoll))? != 0)
+                        && (pcoll == 0 || pcoll == colls[k] || native_ast::deterministic(u32::from(pcoll))? != 0)
                     {
                         ok = true;
                         break;
@@ -455,23 +407,9 @@ pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
             continue;
         }
         let ic = pg_fields::op_collation(cl.cast()) as u32;
-        keys.push(CSiftAggKey {
-            expr: l.cast(),
-            opno,
-            collid: ic,
-            null_safe: false,
-        });
+        keys.push(CSiftAggKey { expr: l.cast(), opno, collid: ic, null_safe: false });
     }
-    Ok(!keys.is_empty()
-        && unique_index_on(
-            relid,
-            1,
-            keys.len(),
-            0,
-            &keys,
-            ptr::null(),
-            INDEX_MAX_KEYS as i32,
-        )?)
+    Ok(!keys.is_empty() && unique_index_on(relid, 1, keys.len(), 0, &keys, ptr::null(), INDEX_MAX_KEYS as i32)?)
 }
 pub unsafe fn sift_agg_rel_unique_in_bound(
     rel: *const c_void,

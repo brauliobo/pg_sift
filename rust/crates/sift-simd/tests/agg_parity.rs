@@ -8,14 +8,7 @@ static REBIND_LOCK: Mutex<()> = Mutex::new(());
 
 const EDGE_LENS: &[usize] = &[0, 1, 7, 15, 16, 17, 31, 32, 33, 63, 64, 65, 255, 256, 1025];
 
-const ALL_OPS: &[CmpOp] = &[
-    CmpOp::Eq,
-    CmpOp::Ne,
-    CmpOp::Lt,
-    CmpOp::Le,
-    CmpOp::Gt,
-    CmpOp::Ge,
-];
+const ALL_OPS: &[CmpOp] = &[CmpOp::Eq, CmpOp::Ne, CmpOp::Lt, CmpOp::Le, CmpOp::Gt, CmpOp::Ge];
 
 fn rng_u64(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -28,15 +21,7 @@ fn rng_u64(state: &mut u64) -> u64 {
 #[test]
 fn cmp_and_in_set_parity() {
     let det = detect_cpu();
-    let f64_targets = [
-        -f64::INFINITY,
-        -1.5,
-        -0.0,
-        0.0,
-        1.5,
-        f64::INFINITY,
-        f64::NAN,
-    ];
+    let f64_targets = [-f64::INFINITY, -1.5, -0.0, 0.0, 1.5, f64::INFINITY, f64::NAN];
 
     for &n in EDGE_LENS {
         let nw = n.div_ceil(64);
@@ -195,16 +180,8 @@ fn sum_and_minmax_parity() {
                     // SAFETY: `det.detected >= SIFT_SIMD_AVX2`.
                     unsafe {
                         assert_eq!(agg::sum_i64_avx2(&v64, m), si_sc, "sum_i64 avx2 n={n}");
-                        assert_eq!(
-                            agg::sum_f64_avx2(&vf64, m, 1.25).to_bits(),
-                            sf_sc.to_bits(),
-                            "sum_f64 avx2 n={n}"
-                        );
-                        assert_eq!(
-                            agg::minmax_i64_avx2(&v64, m),
-                            mmi_sc,
-                            "minmax_i64 avx2 n={n}"
-                        );
+                        assert_eq!(agg::sum_f64_avx2(&vf64, m, 1.25).to_bits(), sf_sc.to_bits(), "sum_f64 avx2 n={n}");
+                        assert_eq!(agg::minmax_i64_avx2(&v64, m), mmi_sc, "minmax_i64 avx2 n={n}");
                         let mmf_v = agg::minmax_f64_avx2(&vf64, m);
                         match (mmf_v, mmf_sc) {
                             (None, None) => {}
@@ -220,10 +197,7 @@ fn sum_and_minmax_parity() {
                     // SAFETY: `det.detected >= SIFT_SIMD_AVX512`.
                     unsafe {
                         assert_eq!(agg::sum_i64_avx512(&v64, m), si_sc);
-                        assert_eq!(
-                            agg::sum_f64_avx512(&vf64, m, 1.25).to_bits(),
-                            sf_sc.to_bits()
-                        );
+                        assert_eq!(agg::sum_f64_avx512(&vf64, m, 1.25).to_bits(), sf_sc.to_bits());
                         assert_eq!(agg::minmax_i64_avx512(&v64, m), mmi_sc);
                     }
                 }
@@ -269,23 +243,11 @@ fn hash_crc32c_and_ht_parity() {
     for &n in EDGE_LENS {
         let mut s = 0x30000 + n as u64;
         let v64: Vec<i64> = (0..n).map(|_| rng_u64(&mut s) as i64).collect();
-        let sel: Vec<u16> = if n == 0 {
-            Vec::new()
-        } else {
-            (0..n)
-                .map(|_| (rng_u64(&mut s) as usize % n) as u16)
-                .collect()
-        };
+        let sel: Vec<u16> =
+            if n == 0 { Vec::new() } else { (0..n).map(|_| (rng_u64(&mut s) as usize % n) as u16).collect() };
         let bytes: Vec<u8> = (0..n).map(|_| rng_u64(&mut s) as u8).collect();
-        let ctrl: Vec<u8> = (0..n)
-            .map(|i| {
-                if i == n.saturating_sub(1) {
-                    0x85
-                } else {
-                    (rng_u64(&mut s) & 0x7F) as u8
-                }
-            })
-            .collect();
+        let ctrl: Vec<u8> =
+            (0..n).map(|i| if i == n.saturating_sub(1) { 0x85 } else { (rng_u64(&mut s) & 0x7F) as u8 }).collect();
 
         for mix in [false, true] {
             for use_sel in [false, true] {
@@ -349,10 +311,8 @@ fn hash_crc32c_and_ht_parity() {
     }
 
     // ht_match16 parity
-    let group: [u8; 16] = [
-        0x00, 0x81, 0x82, 0x00, 0xFF, 0x81, 0x7F, 0x80, 0x00, 0x81, 0xAA, 0xBB, 0xCC, 0x81, 0x00,
-        0xFF,
-    ];
+    let group: [u8; 16] =
+        [0x00, 0x81, 0x82, 0x00, 0xFF, 0x81, 0x7F, 0x80, 0x00, 0x81, 0xAA, 0xBB, 0xCC, 0x81, 0x00, 0xFF];
     for needle in [0x00u8, 0x81, 0xFF, 0x42] {
         let sc = agg::ht_match16_scalar(&group, needle);
         rebind_mode(SimdMode::Scalar);
@@ -372,11 +332,7 @@ fn crc32c_ref_bytewise(mut crc: u32, bytes: &[u8]) -> u32 {
     for &b in bytes {
         crc ^= u32::from(b);
         for _ in 0..8 {
-            crc = if (crc & 1) != 0 {
-                (crc >> 1) ^ 0x82F6_3B78
-            } else {
-                crc >> 1
-            };
+            crc = if (crc & 1) != 0 { (crc >> 1) ^ 0x82F6_3B78 } else { crc >> 1 };
         }
     }
     crc
@@ -401,10 +357,7 @@ fn crc32c_exhaustive_lengths_alignment_and_incremental() {
             expected[i % 3] = crc32c_ref_bytewise(expected[i % 3], &word);
         }
         let first = sift_abi::bytes::u64_at(&buf, 1);
-        assert_eq!(
-            agg::crc32c_key_lanes(seeds, first, &buf[9..9 + n]),
-            expected
-        );
+        assert_eq!(agg::crc32c_key_lanes(seeds, first, &buf[9..9 + n]), expected);
     }
 
     // Exhaustive lengths 0..=4096 with varying unaligned start offsets 0..16
@@ -414,11 +367,7 @@ fn crc32c_exhaustive_lengths_alignment_and_incremental() {
         let seed = (len as u32).wrapping_mul(0x9E37_79B1) ^ !0u32;
         let expected = crc32c_ref_bytewise(seed, slice);
 
-        assert_eq!(
-            agg::crc32c_update_scalar(seed, slice),
-            expected,
-            "scalar mismatch len={len} align={align}"
-        );
+        assert_eq!(agg::crc32c_update_scalar(seed, slice), expected, "scalar mismatch len={len} align={align}");
 
         #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
         if (det.flags & SIFT_CPU_SSE42) != 0 {
@@ -430,14 +379,7 @@ fn crc32c_exhaustive_lengths_alignment_and_incremental() {
 
     // Large 64 KiB + unaligned blocks (matching SIFT_SEC_BLOCK_SIZE) and multi-chunk updates
     let big: Vec<u8> = (0..(65536 + 19)).map(|_| rng_u64(&mut s) as u8).collect();
-    for &(off, len) in &[
-        (0, 1535),
-        (0, 1536),
-        (0, 1537),
-        (3, 3072),
-        (7, 8192),
-        (5, 65536),
-    ] {
+    for &(off, len) in &[(0, 1535), (0, 1536), (0, 1537), (3, 3072), (7, 8192), (5, 65536)] {
         let slice = &big[off..off + len];
         let expected = !crc32c_ref_bytewise(!0u32, slice);
         for mode in [SimdMode::Scalar, SimdMode::Sse42, SimdMode::Auto] {
@@ -477,9 +419,7 @@ fn agg_hash_core_and_wide_batch_match_scalar() {
     let mut want_hashes = Vec::new();
     for len in 0usize..=96 {
         let start = buf.len() as u32;
-        let bytes: Vec<u8> = (0..len)
-            .map(|i| ((i * 37 + len * 13 + 7) & 0xFF) as u8)
-            .collect();
+        let bytes: Vec<u8> = (0..len).map(|i| ((i * 37 + len * 13 + 7) & 0xFF) as u8).collect();
         buf.extend_from_slice(&bytes);
         let null_mask = (len as u64) * 0x101;
         let mut w0_arr = [0u8; 8];
@@ -488,9 +428,7 @@ fn agg_hash_core_and_wide_batch_match_scalar() {
         let w0 = u64::from_le_bytes(w0_arr);
         let rest = if len > 8 { &bytes[8..] } else { &[] };
         let [c0, c1, c2] = crc32c_key_lanes([HASH_S0, HASH_S1, HASH_S2], w0, rest);
-        let expected_core = hash1(
-            (((c1 as u64) << 32) | (c0 as u64)) ^ (c2 as u64).wrapping_mul(FIB64) ^ (len as u64),
-        );
+        let expected_core = hash1((((c1 as u64) << 32) | (c0 as u64)) ^ (c2 as u64).wrapping_mul(FIB64) ^ (len as u64));
         if let Some(hw) = agg_hash_core_hw(w0, rest, len as u32) {
             assert_eq!(hw, expected_core, "agg_hash_core_hw mismatch at len={len}");
         }

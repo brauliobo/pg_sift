@@ -19,13 +19,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
         let (rr, qr) = (&*r, &*q);
         let mut added = SiftScopeCubeAccC::default();
         let mut has_added = false;
-        let st = sift_f2a_ent_added_cube(
-            e,
-            rr.scope_key,
-            span_month(qr.month),
-            &raw mut added,
-            &mut has_added,
-        );
+        let st = sift_f2a_ent_added_cube(e, rr.scope_key, span_month(qr.month), &raw mut added, &mut has_added);
         if !st.is_ok() {
             if have {
                 sift_scube_free(out);
@@ -119,16 +113,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
             ));
         }
         let qr = &*q;
-        let add_s = if nadded > 0 {
-            sift_pg_base::guard::opt_slice(added, nadded as usize)
-        } else {
-            &[]
-        };
-        let rem_s = if nremoved > 0 {
-            sift_pg_base::guard::opt_slice(removed, nremoved as usize)
-        } else {
-            &[]
-        };
+        let add_s = if nadded > 0 { sift_pg_base::guard::opt_slice(added, nadded as usize) } else { &[] };
+        let rem_s = if nremoved > 0 { sift_pg_base::guard::opt_slice(removed, nremoved as usize) } else { &[] };
         let mut all = Vec::with_capacity(add_s.len() + rem_s.len());
         all.extend_from_slice(add_s);
         all.extend_from_slice(rem_s);
@@ -180,13 +166,10 @@ pub(crate) unsafe fn fetch_member_cubes(
 ) -> Result<(*mut SiftScopeCubeAccC, Vec<bool>), sift_host::SiftError> {
     unsafe {
         let n = ids.len();
-        let cubes =
-            palloc(n.max(1) * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
+        let cubes = palloc(n.max(1) * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
         let mut has = vec![false; n.max(1)];
         if n > 0 {
-            if let Err(e) =
-                sift_f2a_ent_member_cubes(e, ids.as_ptr(), n as u32, month, cubes, has.as_mut_ptr())
-            {
+            if let Err(e) = sift_f2a_ent_member_cubes(e, ids.as_ptr(), n as u32, month, cubes, has.as_mut_ptr()) {
                 pfree(cubes);
                 return Err(e);
             }

@@ -29,17 +29,16 @@ use sift_f2_agg::scan::plan::sort_plan_residual_read_rows;
 use sift_f2_agg::scan::plan::sort_plan_store_att;
 use sift_f2_agg::scan::plan::vec_dict_cap;
 use sift_f2_agg::two_preagg::derived_bind::{
-    BindAggItem, BindDimsInput, MonthDaySubSpan, NnCheckCubeCand, SAGG_C_F64, SAGG_SUM,
-    SIFT_DERIVED_LEAF_BASE, SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND,
-    SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_DIST_ATTR,
-    STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_SUM, STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, SVEC_I64,
-    SVEC_STRVIEW, bind_derived_agg_item, bind_derived_dims, bind_nn_check_cube,
-    build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat, dead_slot,
+    BindAggItem, BindDimsInput, MonthDaySubSpan, NnCheckCubeCand, SAGG_C_F64, SAGG_SUM, SIFT_DERIVED_LEAF_BASE,
+    SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4,
+    STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_SUM,
+    STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, SVEC_I64, SVEC_STRVIEW, bind_derived_agg_item, bind_derived_dims,
+    bind_nn_check_cube, build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat, dead_slot,
     derived_list_elem_leaf, derived_outputs_match, output_for_col, output_for_pay,
 };
 use sift_f2_agg::unnest::dict_pair::{
-    DictPairSlot, UDM_PAIR_HT_CAP, compute_dict_map_needs, compute_dict_use_budget,
-    dict_pair_finish_batch, dict_pair_lookup_batch, gather_1key_dim_matches, gather_u32_indexed,
+    DictPairSlot, UDM_PAIR_HT_CAP, compute_dict_map_needs, compute_dict_use_budget, dict_pair_finish_batch,
+    dict_pair_lookup_batch, gather_1key_dim_matches, gather_u32_indexed,
 };
 
 #[test]
@@ -47,43 +46,15 @@ fn derived_bind_outputs_dims_aggs_and_spans() {
     assert_eq!(dead_slot(-1), -1);
     assert_eq!(dead_slot(3), 3);
     assert_eq!(output_for_pay(&[10, 20], &[20, 30], 1), 0);
-    assert_eq!(
-        output_for_col(&[0], &[1], &[-1, -1], &[10, 20], &[20], 0),
-        0
-    );
-    assert!(derived_outputs_match(
-        &[0],
-        &[1],
-        &[-1, -1],
-        &[10, 20],
-        &[20],
-        &[5],
-        0,
-        &[5, 6],
-        &[5, 6]
-    ));
-    assert_eq!(
-        derived_list_elem_leaf(true, 5, 5, &[0], &[1], &[-1], &[10, 20], &[20], 0),
-        SIFT_DERIVED_LEAF_BASE
-    );
-    assert_eq!(
-        derived_list_elem_leaf(false, 5, 11, &[0], &[1], &[-1], &[10, 20], &[20], 0),
-        11
-    );
+    assert_eq!(output_for_col(&[0], &[1], &[-1, -1], &[10, 20], &[20], 0), 0);
+    assert!(derived_outputs_match(&[0], &[1], &[-1, -1], &[10, 20], &[20], &[5], 0, &[5, 6], &[5, 6]));
+    assert_eq!(derived_list_elem_leaf(true, 5, 5, &[0], &[1], &[-1], &[10, 20], &[20], 0), SIFT_DERIVED_LEAF_BASE);
+    assert_eq!(derived_list_elem_leaf(false, 5, 11, &[0], &[1], &[-1], &[10, 20], &[20], 0), 11);
 
-    let nn_cands = [NnCheckCubeCand {
-        flags: SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT,
-        has_bytes: true,
-        dim_leaves: &[5, 6],
-    }];
+    let nn_cands =
+        [NnCheckCubeCand { flags: SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT, has_bytes: true, dim_leaves: &[5, 6] }];
     assert_eq!(
-        bind_nn_check_cube(
-            SIFT_PAG_HAS_DIM_NULLS_ANY,
-            SIFT_PCUBE_KIND,
-            0b10,
-            &[5, 6],
-            &nn_cands
-        ),
+        bind_nn_check_cube(SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PCUBE_KIND, 0b10, &[5, 6], &nn_cands),
         Some((0, 0b10))
     );
 
@@ -140,10 +111,7 @@ fn derived_bind_outputs_dims_aggs_and_spans() {
     assert_eq!(ok_sum, Some((1, 63)));
     assert_eq!(
         bind_derived_agg_item(
-            &BindAggItem {
-                src: STWO_AGG_FACT_COUNT,
-                ..Default::default()
-            },
+            &BindAggItem { src: STWO_AGG_FACT_COUNT, ..Default::default() },
             true,
             true,
             true,
@@ -181,11 +149,7 @@ fn derived_bind_outputs_dims_aggs_and_spans() {
     );
     assert_eq!(
         bind_derived_agg_item(
-            &BindAggItem {
-                src: STWO_AGG_DIM_COUNT,
-                ecol: 0,
-                ..Default::default()
-            },
+            &BindAggItem { src: STWO_AGG_DIM_COUNT, ecol: 0, ..Default::default() },
             false,
             false,
             true,
@@ -201,12 +165,7 @@ fn derived_bind_outputs_dims_aggs_and_spans() {
     );
     assert_eq!(
         bind_derived_agg_item(
-            &BindAggItem {
-                src: STWO_AGG_ELEM_CNT_STAR,
-                outer_kind: SAGG_SUM,
-                agg_fclause: 1,
-                ..Default::default()
-            },
+            &BindAggItem { src: STWO_AGG_ELEM_CNT_STAR, outer_kind: SAGG_SUM, agg_fclause: 1, ..Default::default() },
             false,
             true,
             true,
@@ -222,11 +181,7 @@ fn derived_bind_outputs_dims_aggs_and_spans() {
     );
     assert_eq!(
         bind_derived_agg_item(
-            &BindAggItem {
-                src: STWO_AGG_FACT_AVG,
-                meas_phys_leaf: 20,
-                ..Default::default()
-            },
+            &BindAggItem { src: STWO_AGG_FACT_AVG, meas_phys_leaf: 20, ..Default::default() },
             false,
             false,
             false,
@@ -269,22 +224,8 @@ fn derived_bind_outputs_dims_aggs_and_spans() {
 
     let (spans, nsp) = build_month_day_spans(100, 200, &[90, 201], &[99, 210]);
     assert_eq!(nsp, 3);
-    assert_eq!(
-        spans[0],
-        MonthDaySubSpan {
-            lo: 100,
-            hi: 200,
-            want_month: true
-        }
-    );
-    assert_eq!(
-        spans[2],
-        MonthDaySubSpan {
-            lo: 201,
-            hi: 210,
-            want_month: false
-        }
-    );
+    assert_eq!(spans[0], MonthDaySubSpan { lo: 100, hi: 200, want_month: true });
+    assert_eq!(spans[2], MonthDaySubSpan { lo: 201, hi: 210, want_month: false });
     assert!(check_derived_schema_incompat(0b11, &[1, 2], &[1, 2]));
     assert!(!check_derived_schema_incompat(0b11, &[1, 2], &[1, -1]));
     let _ = SIFT_PCUBE_ELEMENTS;
@@ -296,22 +237,15 @@ fn scan_plan_topn_and_unnest_dict_pair() {
     assert_eq!(leaf_json_tag(SIFT_COLT_TEXT), SIFT_COLTAG_STRING);
     assert_eq!(leaf_json_tag(4), SIFT_COLTAG_NUMBER);
 
-    assert_eq!(
-        vec_dict_cap(false, 0, 4, 2, SAGG_COUNT_DISTINCT),
-        AGG_DCAP_DIST
-    );
+    assert_eq!(vec_dict_cap(false, 0, 4, 2, SAGG_COUNT_DISTINCT), AGG_DCAP_DIST);
     assert_eq!(vec_dict_cap(false, 0, 4, 2, SAGG_COUNT), AGG_DCAP_COUNT);
     assert_eq!(vec_dict_cap(false, 4, 4, 2, 0), AGG_DCAP_FILTER);
     assert_eq!(vec_dict_cap(true, 0, 4, 2, SAGG_COUNT), AGG_DCAP_BLOCK);
 
     let sc = agg_scan_shortcuts(
-        false, false, false, false, false, true, false, false, false, true, false, false, 0, false,
-        true,
+        false, false, false, false, false, true, false, false, false, true, false, false, 0, false, true,
     );
-    assert_eq!(
-        sc,
-        SC_STAT | SC_CUBES | SC_PREAGG | SC_PAR | SC_PIN | SC_DICT
-    );
+    assert_eq!(sc, SC_STAT | SC_CUBES | SC_PREAGG | SC_PAR | SC_PIN | SC_DICT);
 
     let mut dst = [0u64; 2];
     copy_vet_slice_mask(&[u64::MAX, u64::MAX], 64, 5, &mut dst);
@@ -319,8 +253,7 @@ fn scan_plan_topn_and_unnest_dict_pair() {
 
     let (rr, ok) = sort_plan_residual_read_rows(100, 5000.0, true, 0.01, 1e-6, 100_000.0);
     assert!(ok && (rr - 10_000.0).abs() < 1e-6);
-    let (scost, tcost) =
-        sort_plan_path_costs(true, false, 10.0, 50.0, 0.0025, 0.01, 0.2, 0.0, 0.0, 4.0);
+    let (scost, tcost) = sort_plan_path_costs(true, false, 10.0, 50.0, 0.0025, 0.01, 0.2, 0.0, 0.0, 4.0);
     assert!((scost - 0.35).abs() < 1e-9);
     assert!((tcost - (0.35 + 0.5 + 10.0)).abs() < 1e-9);
     assert_eq!(sort_plan_store_att(false, 5, &[3, 7], 7), 2);
@@ -429,27 +362,12 @@ fn scan_plan_topn_and_unnest_dict_pair() {
     gather_u32_indexed(&[10, 20, 30], &[2, 0, 1], &mut dst_u);
     assert_eq!(dst_u, [30, 10, 20]);
     let mut dm_out = [0u32; 2];
-    assert!(gather_1key_dim_matches(
-        &[5, 6],
-        &[0, 1],
-        &[0, 1],
-        &mut dm_out
-    ));
+    assert!(gather_1key_dim_matches(&[5, 6], &[0, 1], &[0, 1], &mut dm_out));
     assert_eq!(dm_out, [5, 6]);
 
     let mut fact_need = [false; 3];
-    let need_e0 = compute_dict_map_needs(
-        3,
-        true,
-        false,
-        false,
-        &[false, true, false],
-        &[0, 3],
-        &[],
-        &[],
-        &[],
-        &mut fact_need,
-    );
+    let need_e0 =
+        compute_dict_map_needs(3, true, false, false, &[false, true, false], &[0, 3], &[], &[], &[], &mut fact_need);
     assert!(need_e0);
     assert_eq!(fact_need, [true, true, false]);
     assert!(compute_dict_use_budget(10, 16, 64, 24, &[8], &[0], &[true]) > 0);

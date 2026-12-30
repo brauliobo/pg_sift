@@ -155,13 +155,11 @@ impl CompressionAlgo {
             "zstd" => Ok(Self::Zstd(None)),
             _ => {
                 if let Some(lvl_str) = t.strip_prefix("zstd:") {
-                    let lvl: i32 = lvl_str.parse().map_err(|_| {
-                        SiftError::invalid(format!("invalid zstd compression level \"{lvl_str}\""))
-                    })?;
+                    let lvl: i32 = lvl_str
+                        .parse()
+                        .map_err(|_| SiftError::invalid(format!("invalid zstd compression level \"{lvl_str}\"")))?;
                     if !(1..=22).contains(&lvl) {
-                        return Err(SiftError::invalid(format!(
-                            "zstd level {lvl} out of range 1..=22"
-                        )));
+                        return Err(SiftError::invalid(format!("zstd level {lvl} out of range 1..=22")));
                     }
                     Ok(Self::Zstd(Some(lvl)))
                 } else {

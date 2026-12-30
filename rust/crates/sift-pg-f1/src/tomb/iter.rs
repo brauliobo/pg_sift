@@ -2,10 +2,9 @@ use crate::common::host_out;
 use crate::common::{invariant_err, pg_alloc_u8 as pg_alloc, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::tomb::runtime::{
-    CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombWalk, CTombSortRunCur, sift_dv_decode,
-    sift_dv_slots_of, sift_f1lt_srun_cur_chunk_try, sift_f1lt_srun_cur_init_try,
-    sift_f1lt_srun_cur_next_try, sift_f1lt_srun_cur_peek_try, sift_f1lt_srun_cur_seek_try,
-    tomb_flatten_inner,
+    CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombWalk, CTombSortRunCur, sift_dv_decode, sift_dv_slots_of,
+    sift_f1lt_srun_cur_chunk_try, sift_f1lt_srun_cur_init_try, sift_f1lt_srun_cur_next_try,
+    sift_f1lt_srun_cur_peek_try, sift_f1lt_srun_cur_seek_try, tomb_flatten_inner,
 };
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::tomb::as_tomb_slice;
@@ -14,9 +13,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_maint::tomb::{
-    SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY, run_heap_build, run_heap_sift_down,
-};
+use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY, run_heap_build, run_heap_sift_down};
 use sift_maint::tomb_alg::find_tomb_run;
 use sift_pg_base::host_result;
 /* ---- Iterators (`iter.c`) ---- */
@@ -26,60 +23,29 @@ fn key_enter_inner(w: &mut CSiftTombKeyWalk) -> Result<(), SiftError> {
         w.arr = ptr::null();
         w.n = 0;
         if w.stage < t.spilled.nruns {
-            sift_pg_base::host_result!(sift_f1lt_srun_cur_seek_try(
-                &mut w.cur, &t.spilled, w.stage, w.key
-            ))?;
+            sift_pg_base::host_result!(sift_f1lt_srun_cur_seek_try(&mut w.cur, &t.spilled, w.stage, w.key))?;
         } else if w.stage == t.spilled.nruns {
-            let (lo, cnt) =
-                find_tomb_run(as_tomb_slice(opt_slice(t.ents, t.nents as usize)), w.key);
+            let (lo, cnt) = find_tomb_run(as_tomb_slice(opt_slice(t.ents, t.nents as usize)), w.key);
             w.arr = if cnt > 0 { t.ents.add(lo) } else { ptr::null() };
             w.n = cnt as u32;
         } else {
-            let (lo, cnt) = find_tomb_run(
-                as_tomb_slice(opt_slice(t.recent, t.nrecent as usize)),
-                w.key,
-            );
-            w.arr = if cnt > 0 {
-                t.recent.add(lo)
-            } else {
-                ptr::null()
-            };
+            let (lo, cnt) = find_tomb_run(as_tomb_slice(opt_slice(t.recent, t.nrecent as usize)), w.key);
+            w.arr = if cnt > 0 { t.recent.add(lo) } else { ptr::null() };
             w.n = cnt as u32;
         }
         Ok(())
     }
 }
-unsafe fn init_empty_run_cur(
-    cxt: *mut HostMemCtx,
-    has_runs: bool,
-) -> Result<CTombSortRunCur, SiftError> {
-    let mut cur = CTombSortRunCur {
-        run: ptr::null(),
-        recsz: 0,
-        _pad: 0,
-        pos: 0,
-        blkno: 0,
-        blk: ptr::null_mut(),
-    };
+unsafe fn init_empty_run_cur(cxt: *mut HostMemCtx, has_runs: bool) -> Result<CTombSortRunCur, SiftError> {
+    let mut cur = CTombSortRunCur { run: ptr::null(), recsz: 0, _pad: 0, pos: 0, blkno: 0, blk: ptr::null_mut() };
     if has_runs {
         unsafe {
-            host_result!(sift_f1lt_srun_cur_init_try(
-                &mut cur,
-                ptr::null(),
-                -1,
-                size_of::<CSiftTomb>() as u32,
-                cxt
-            ))
+            host_result!(sift_f1lt_srun_cur_init_try(&mut cur, ptr::null(), -1, size_of::<CSiftTomb>() as u32, cxt))
         }?;
     }
     Ok(cur)
 }
-unsafe fn emit_tomb_ptr(
-    ptr: *const CSiftTomb,
-    n: u32,
-    n_out: *mut u32,
-    out: *mut *const CSiftTomb,
-) {
+unsafe fn emit_tomb_ptr(ptr: *const CSiftTomb, n: u32, n_out: *mut u32, out: *mut *const CSiftTomb) {
     unsafe {
         if let Some(no) = n_out.as_mut() {
             *no = n;
@@ -101,16 +67,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
             let wk = w.as_mut().ok_or_else(|| invariant_err("null key walk"))?;
             let log = t.as_ref().ok_or_else(|| invariant_err("null tomb log"))?;
             let cur = init_empty_run_cur(cxt, log.spilled.nruns > 0)?;
-            *wk = CSiftTombKeyWalk {
-                t,
-                key,
-                stage: 0,
-                _pad0: 0,
-                cur,
-                arr: ptr::null(),
-                n: 0,
-                _pad1: 0,
-            };
+            *wk = CSiftTombKeyWalk { t, key, stage: 0, _pad0: 0, cur, arr: ptr::null(), n: 0, _pad1: 0 };
             key_enter_inner(wk)
         };
         crate::guard::run_ffi(err, _f)
@@ -122,9 +79,8 @@ fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTomb, Sif
         loop {
             if w.stage < nruns {
                 loop {
-                    let rp: *const c_void = host_out(ptr::null(), |output, err| {
-                        sift_f1lt_srun_cur_peek_try(&mut w.cur, output, err)
-                    })?;
+                    let rp: *const c_void =
+                        host_out(ptr::null(), |output, err| sift_f1lt_srun_cur_peek_try(&mut w.cur, output, err))?;
                     if rp.is_null() {
                         break;
                     }
@@ -178,39 +134,21 @@ pub unsafe extern "C" fn sift_tomb_key_end(w: *mut CSiftTombKeyWalk) {
 }
 unsafe fn walk_head_key(cur: *mut CTombSortRunCur, r: u32) -> Result<u64, SiftError> {
     unsafe {
-        let rp: *const c_void = host_out(ptr::null(), |output, err| {
-            sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
-        })?;
+        let rp: *const c_void =
+            host_out(ptr::null(), |output, err| sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err))?;
         Ok((*rp.cast::<CSiftTomb>()).key)
     }
 }
-pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(
-    w: *mut CSiftTombWalk,
-    t: *mut CSiftTombLog,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(w: *mut CSiftTombWalk, t: *mut CSiftTombLog) -> Result<(), SiftError> {
     unsafe {
         let wk = w.as_mut().ok_or_else(|| invariant_err("null tomb walk"))?;
         let log = t.as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
         tomb_flatten_inner(log)?;
         let nruns = log.spilled.nruns;
         let alloc_runs = (nruns as usize).max(1);
-        let cur = pg_alloc(
-            ptr::null_mut(),
-            alloc_runs * size_of::<CTombSortRunCur>(),
-            true,
-        )?
-        .cast::<CTombSortRunCur>();
+        let cur = pg_alloc(ptr::null_mut(), alloc_runs * size_of::<CTombSortRunCur>(), true)?.cast::<CTombSortRunCur>();
         let heap = pg_alloc(ptr::null_mut(), alloc_runs * size_of::<u32>(), true)?.cast::<u32>();
-        *wk = CSiftTombWalk {
-            t,
-            cur,
-            i: 0,
-            _pad0: 0,
-            copy: CSiftTomb::default(),
-            heap,
-            nheap: 0,
-            _pad1: 0,
-        };
+        *wk = CSiftTombWalk { t, cur, i: 0, _pad0: 0, copy: CSiftTomb::default(), heap, nheap: 0, _pad1: 0 };
         let mut keys_cache = vec![0u64; nruns as usize];
         for r in 0..nruns {
             host_result!(sift_f1lt_srun_cur_init_try(
@@ -220,9 +158,8 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(
                 size_of::<CSiftTomb>() as u32,
                 ptr::null_mut()
             ))?;
-            let rp: *const c_void = host_out(ptr::null(), |output, err| {
-                sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
-            })?;
+            let rp: *const c_void =
+                host_out(ptr::null(), |output, err| sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err))?;
             if !rp.is_null() {
                 keys_cache[r as usize] = (*rp.cast::<CSiftTomb>()).key;
                 *heap.add(wk.nheap as usize) = r;
@@ -257,14 +194,12 @@ fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, SiftErr
             return Ok(ptr::null_mut());
         }
         let from_u = from as u32;
-        let rp: *const c_void = host_out(ptr::null(), |output, err| {
-            sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)
-        })?;
+        let rp: *const c_void =
+            host_out(ptr::null(), |output, err| sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err))?;
         w.copy = *rp.cast::<CSiftTomb>();
         host_result!(sift_f1lt_srun_cur_next_try(w.cur.add(from_u as usize)))?;
-        let next_rp: *const c_void = host_out(ptr::null(), |output, err| {
-            sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)
-        })?;
+        let next_rp: *const c_void =
+            host_out(ptr::null(), |output, err| sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err))?;
         if next_rp.is_null() {
             w.nheap -= 1;
             *w.heap = *w.heap.add(w.nheap as usize);
@@ -332,33 +267,23 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_next_rec(
         bsl[0] = *first;
         let e2 = tomb_walk_next_inner(wk)?;
         let Some(second) = e2.as_ref() else {
-            return Err(invariant_err(
-                "sift: a deletion record of the tombstone log is cut short",
-            ));
+            return Err(invariant_err("sift: a deletion record of the tombstone log is cut short"));
         };
         if second.kind != SIFT_TOMB_DVEC_BODY {
-            return Err(invariant_err(
-                "sift: a deletion record of the tombstone log is cut short",
-            ));
+            return Err(invariant_err("sift: a deletion record of the tombstone log is cut short"));
         }
         bsl[1] = *second;
         let want = sift_dv_slots_of(buf, SIFT_TOMB_CAP as u32);
         if want == 0 || (want as usize) > SIFT_TOMB_CAP {
-            return Err(invariant_err(
-                "sift: a deletion record of the tombstone log is damaged",
-            ));
+            return Err(invariant_err("sift: a deletion record of the tombstone log is damaged"));
         }
         for slot in bsl.iter_mut().take(want as usize).skip(2) {
             let ek = tomb_walk_next_inner(wk)?;
             let Some(rec) = ek.as_ref() else {
-                return Err(invariant_err(
-                    "sift: a deletion record of the tombstone log is cut short",
-                ));
+                return Err(invariant_err("sift: a deletion record of the tombstone log is cut short"));
             };
             if rec.kind != SIFT_TOMB_DVEC_BODY {
-                return Err(invariant_err(
-                    "sift: a deletion record of the tombstone log is cut short",
-                ));
+                return Err(invariant_err("sift: a deletion record of the tombstone log is cut short"));
             }
             *slot = *rec;
         }
@@ -397,12 +322,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_begin(
         let it = e.as_mut().ok_or_else(|| invariant_err("null tomb each"))?;
         let log = t.as_ref().ok_or_else(|| invariant_err("null tomb log"))?;
         let cur = init_empty_run_cur(cxt, log.spilled.nruns > 0)?;
-        *it = CSiftTombEach {
-            t,
-            arrays: 0,
-            run: 0,
-            cur,
-        };
+        *it = CSiftTombEach { t, arrays: 0, run: 0, cur };
         Ok(())
     }
 }
@@ -413,13 +333,8 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
 ) -> Result<(), SiftError> {
     unsafe {
         let it = e.as_mut().ok_or_else(|| invariant_err("null tomb each"))?;
-        let log =
-            it.t.as_ref()
-                .ok_or_else(|| invariant_err("null tomb log"))?;
-        let mem_arrays = [
-            (log.ents as *const CSiftTomb, log.nents),
-            (log.recent, log.nrecent),
-        ];
+        let log = it.t.as_ref().ok_or_else(|| invariant_err("null tomb log"))?;
+        let mem_arrays = [(log.ents as *const CSiftTomb, log.nents), (log.recent, log.nrecent)];
         while (it.arrays as usize) < mem_arrays.len() {
             let (arr, len) = mem_arrays[it.arrays as usize];
             it.arrays += 1;
@@ -431,17 +346,10 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
         while it.run < log.spilled.nruns {
             let run_idx = it.run;
             if it.cur.run.is_null() {
-                sift_pg_base::host_result!(sift_f1lt_srun_cur_seek_try(
-                    &mut it.cur,
-                    &log.spilled,
-                    run_idx,
-                    0
-                ))?;
+                sift_pg_base::host_result!(sift_f1lt_srun_cur_seek_try(&mut it.cur, &log.spilled, run_idx, 0))?;
             }
             let mut chunk = ptr::null();
-            let n = host_out(0u32, |output, eb| {
-                sift_f1lt_srun_cur_chunk_try(&mut it.cur, output, &mut chunk, eb)
-            })?;
+            let n = host_out(0u32, |output, eb| sift_f1lt_srun_cur_chunk_try(&mut it.cur, output, &mut chunk, eb))?;
             if !chunk.is_null() {
                 emit_tomb_ptr(chunk.cast(), n, n_out, out);
                 return Ok(());
@@ -487,9 +395,7 @@ pub(crate) unsafe fn sift_rs_f1_dv_next(
             if have == 2 {
                 want = sift_dv_slots_of(slots.as_ptr(), SIFT_TOMB_CAP as u32) as usize;
                 if want == 0 || want > SIFT_TOMB_CAP {
-                    return Err(invariant_err(
-                        "sift: a deletion record of the tombstone log is damaged",
-                    ));
+                    return Err(invariant_err("sift: a deletion record of the tombstone log is damaged"));
                 }
             }
         }
@@ -500,9 +406,7 @@ pub(crate) unsafe fn sift_rs_f1_dv_next(
             return Ok(());
         }
         if have != want {
-            return Err(invariant_err(
-                "sift: a deletion record of the tombstone log is cut short",
-            ));
+            return Err(invariant_err("sift: a deletion record of the tombstone log is cut short"));
         }
         sift_dv_decode(slots.as_ptr(), have as u32, r.cast());
         if let Some(o) = out.as_mut() {

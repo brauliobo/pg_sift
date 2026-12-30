@@ -1,9 +1,13 @@
+pub use crate::f2::storage::abi::consts::SIFT_MSTATS_JOINT_MAX;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-pub use sift_f2_part::meta_mstats_abi_types::{SIFT_MCOL_HAS_HIST, SIFT_MCOL_HAS_MCV, SIFT_MCOL_HAS_NDV, SIFT_MCOL_HIST_REST, SIFT_MCOL_IS_HASH, SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_MAGIC, SIFT_MSTATS_MCV_MAX, SIFT_MSTATS_VERSION, SiftMStatsCol, SiftMStatsHdr, SiftMStatsJoint, SiftMStatsMcv};
+pub use sift_f2_part::meta_mstats_abi_types::{
+    SIFT_MCOL_HAS_HIST, SIFT_MCOL_HAS_MCV, SIFT_MCOL_HAS_NDV, SIFT_MCOL_HIST_REST, SIFT_MCOL_IS_HASH,
+    SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_MAGIC, SIFT_MSTATS_MCV_MAX, SIFT_MSTATS_VERSION,
+    SiftMStatsCol, SiftMStatsHdr, SiftMStatsJoint, SiftMStatsMcv,
+};
 pub(crate) use sift_pg_col::host::types::mix64;
 pub use sift_pg_col::host::types::{SIFT_MSTATS_NDV_REGS, SiftMStatsNdv};
-pub use crate::f2::storage::abi::consts::SIFT_MSTATS_JOINT_MAX;
 /// C-ABI mirror of `SiftMStats` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -17,13 +21,7 @@ pub struct SiftMStatsC {
 sift_pg_base::from_zeros!(SiftMStatsC);
 impl SiftMStatsC {
     pub fn zero() -> Self {
-        Self {
-            base: ptr::null(),
-            len: 0,
-            hdr: SiftMStatsHdr::default(),
-            cols: ptr::null(),
-            joints: ptr::null(),
-        }
+        Self { base: ptr::null(), len: 0, hdr: SiftMStatsHdr::default(), cols: ptr::null(), joints: ptr::null() }
     }
 }
 /// C-ABI mirror of `SiftMStatsHistSrc` in `src/col/f2/portable.h`.
@@ -129,8 +127,7 @@ pub unsafe extern "C" fn sift_mstats_open(
             return c"the mergeable statistics have flags this build does not know".as_ptr();
         }
         if hdr.ncols != ncols || (ngranules != 0 && hdr.ngranules != ngranules) {
-            return c"the mergeable statistics are of another schema or part than the one read"
-                .as_ptr();
+            return c"the mergeable statistics are of another schema or part than the one read".as_ptr();
         }
         if usize::from(hdr.njoints) > SIFT_MSTATS_JOINT_MAX {
             return c"the mergeable statistics have more joint pairs than allowed".as_ptr();
@@ -144,13 +141,7 @@ pub unsafe extern "C" fn sift_mstats_open(
         let base = blob.cast::<u8>();
         let cols = base.add(core::mem::size_of::<SiftMStatsHdr>());
         let joints = cols.add(usize::from(hdr.ncols) * core::mem::size_of::<SiftMStatsCol>());
-        let local = SiftMStatsC {
-            base,
-            len,
-            hdr,
-            cols,
-            joints,
-        };
+        let local = SiftMStatsC { base, len, hdr, cols, joints };
         for c in 0..usize::from(hdr.ncols) {
             let mc = sift_mstats_col_get(&local, c as i32);
             if usize::from(mc.n_mcv) > SIFT_MSTATS_MCV_MAX
@@ -188,11 +179,8 @@ pub unsafe extern "C" fn sift_mstats_open(
             if mj.col_a >= hdr.ncols || mj.col_b >= hdr.ncols || mj.col_a == mj.col_b {
                 return c"the mergeable statistics joint pair names an invalid column".as_ptr();
             }
-            if u64::from(mj.ndv_off) < dir_end
-                || !range_ok(u64::from(mj.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len)
-            {
-                return c"the mergeable statistics joint NDV sketch lies outside the section"
-                    .as_ptr();
+            if u64::from(mj.ndv_off) < dir_end || !range_ok(u64::from(mj.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len) {
+                return c"the mergeable statistics joint NDV sketch lies outside the section".as_ptr();
             }
         }
         if !ms.is_null() {
@@ -207,10 +195,7 @@ pub unsafe extern "C" fn sift_mstats_col_get(ms: *const SiftMStatsC, c: i32) -> 
     }
     unsafe {
         ptr::read_unaligned(
-            (*ms)
-                .cols
-                .add((c as usize) * core::mem::size_of::<SiftMStatsCol>())
-                .cast::<SiftMStatsCol>(),
+            (*ms).cols.add((c as usize) * core::mem::size_of::<SiftMStatsCol>()).cast::<SiftMStatsCol>(),
         )
     }
 }
@@ -223,11 +208,7 @@ pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: &mut Sift
         if (mc.flags & SIFT_MCOL_HAS_NDV) == 0 || mc.ndv_off == 0 {
             return false;
         }
-        sift_pg_base::guard::copy_opt(
-            (*ms).base.add(mc.ndv_off as usize),
-            out.reg.as_mut_ptr(),
-            SIFT_MSTATS_NDV_REGS,
-        );
+        sift_pg_base::guard::copy_opt((*ms).base.add(mc.ndv_off as usize), out.reg.as_mut_ptr(), SIFT_MSTATS_NDV_REGS);
         true
     }
 }
@@ -247,19 +228,13 @@ pub unsafe extern "C" fn sift_mstats_col_mcvs(
         }
         let n = i32::from(mc.n_mcv).min(max_out);
         for i in 0..(n as usize) {
-            let src = (*ms)
-                .base
-                .add((mc.mcv_off as usize) + i * core::mem::size_of::<SiftMStatsMcv>());
+            let src = (*ms).base.add((mc.mcv_off as usize) + i * core::mem::size_of::<SiftMStatsMcv>());
             ptr::write(out.add(i), ptr::read_unaligned(src.cast::<SiftMStatsMcv>()));
         }
         n
     }
 }
-pub unsafe extern "C" fn sift_mstats_col_hist(
-    ms: *const SiftMStatsC,
-    c: i32,
-    fences_out: *mut i64,
-) -> i32 {
+pub unsafe extern "C" fn sift_mstats_col_hist(ms: *const SiftMStatsC, c: i32, fences_out: *mut i64) -> i32 {
     unsafe {
         if ms.is_null() || fences_out.is_null() {
             return 0;
@@ -269,11 +244,7 @@ pub unsafe extern "C" fn sift_mstats_col_hist(
             return 0;
         }
         let nf = usize::from(mc.n_hist) + 1;
-        sift_pg_base::guard::copy_opt(
-            (*ms).base.add(mc.hist_off as usize),
-            fences_out.cast::<u8>(),
-            nf * 8,
-        );
+        sift_pg_base::guard::copy_opt((*ms).base.add(mc.hist_off as usize), fences_out.cast::<u8>(), nf * 8);
         i32::from(mc.n_hist)
     }
 }
@@ -283,18 +254,11 @@ pub unsafe fn sift_mstats_joint_get(ms: *const SiftMStatsC, j: i32) -> SiftMStat
     }
     unsafe {
         ptr::read_unaligned(
-            (*ms)
-                .joints
-                .add((j as usize) * core::mem::size_of::<SiftMStatsJoint>())
-                .cast::<SiftMStatsJoint>(),
+            (*ms).joints.add((j as usize) * core::mem::size_of::<SiftMStatsJoint>()).cast::<SiftMStatsJoint>(),
         )
     }
 }
-pub unsafe fn sift_mstats_joint_ndv(
-    ms: *const SiftMStatsC,
-    j: i32,
-    out: &mut SiftMStatsNdv,
-) -> bool {
+pub unsafe fn sift_mstats_joint_ndv(ms: *const SiftMStatsC, j: i32, out: &mut SiftMStatsNdv) -> bool {
     unsafe {
         if ms.is_null() {
             return false;
@@ -303,11 +267,7 @@ pub unsafe fn sift_mstats_joint_ndv(
         if mj.ndv_off == 0 {
             return false;
         }
-        sift_pg_base::guard::copy_opt(
-            (*ms).base.add(mj.ndv_off as usize),
-            out.reg.as_mut_ptr(),
-            SIFT_MSTATS_NDV_REGS,
-        );
+        sift_pg_base::guard::copy_opt((*ms).base.add(mj.ndv_off as usize), out.reg.as_mut_ptr(), SIFT_MSTATS_NDV_REGS);
         true
     }
 }
@@ -326,15 +286,7 @@ pub unsafe fn sift_mstats_hist_src(
             rows -= unsafe { (*mcvs.add(i)).count } as f64;
         }
     }
-    SiftMStatsHistSrc {
-        fences,
-        nb: nb as u8,
-        rest,
-        rows: rows.max(0.0),
-        weight,
-        mcvs,
-        n_mcv,
-    }
+    SiftMStatsHistSrc { fences, nb: nb as u8, rest, rows: rows.max(0.0), weight, mcvs, n_mcv }
 }
 fn hist_point(s: &SiftMStatsHistSrc, val_or_hash: u64, rest: bool, kept: &[u64]) -> bool {
     s.rest && !(rest && kept.contains(&val_or_hash))

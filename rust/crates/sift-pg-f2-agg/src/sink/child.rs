@@ -1,17 +1,16 @@
 use crate::common::{call_eb, host_alloc_in};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read,
-    sift_f2as_pg_gran_str_codes, sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load,
-    sift_f2as_pg_vec_cursor_decode, sift_f2as_pg_vec_cursor_open,
+    CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read, sift_f2as_pg_gran_str_codes,
+    sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_vec_cursor_decode,
+    sift_f2as_pg_vec_cursor_open,
 };
 use crate::sink::patch::{child_can_dict, pull_granule_answered, pull_read_ahead_prefetch};
 use crate::sink::slice::{
-    CPullGroup, CSiftArrayLayout, OFF_AHEAD, OFF_AHEAD_AT, OFF_AHEAD_N, OFF_CHILD_CUR, OFF_CHUNKS,
-    OFF_E, OFF_G, OFF_GCX, OFF_GCX_GEN, OFF_GRP, OFF_GV, OFF_INDEX, OFF_L0_HEAD, OFF_LG, OFF_N,
-    OFF_NCHILD_CUR, OFF_POISON, OFF_PRUNE, OFF_RB, OFF_SNAP, OFF_STATS, SIFT_F2_PULL_MAX_CHILD,
-    SIFT_GRAN_VEC_CURSOR_SIZE, STAT_AIO_BATCHES, STAT_AIO_BLOCKS, STAT_CHILD_CHUNKS,
-    STAT_CHILD_DICT_GRANULES, STAT_CHILD_DICT_SPARSE, STAT_CHILD_STR_GRANULES,
+    CPullGroup, CSiftArrayLayout, OFF_AHEAD, OFF_AHEAD_AT, OFF_AHEAD_N, OFF_CHILD_CUR, OFF_CHUNKS, OFF_E, OFF_G,
+    OFF_GCX, OFF_GCX_GEN, OFF_GRP, OFF_GV, OFF_INDEX, OFF_L0_HEAD, OFF_LG, OFF_N, OFF_NCHILD_CUR, OFF_POISON,
+    OFF_PRUNE, OFF_RB, OFF_SNAP, OFF_STATS, SIFT_F2_PULL_MAX_CHILD, SIFT_GRAN_VEC_CURSOR_SIZE, STAT_AIO_BATCHES,
+    STAT_AIO_BLOCKS, STAT_CHILD_CHUNKS, STAT_CHILD_DICT_GRANULES, STAT_CHILD_DICT_SPARSE, STAT_CHILD_STR_GRANULES,
     STAT_CHILD_STREAMS_SKIPPED, pf, pf_mut, pspec, pull_field, pull_spec, pull_stat_add,
 };
 use core::ffi::{c_int, c_void};
@@ -88,22 +87,18 @@ unsafe fn decode_child_codes(p: *mut CSiftF2Pull, g: c_int, c: c_int) -> Result<
         }
         let code_bytes = ((n as usize) * size_of::<u32>()).max(1) + VEC_PAD;
         let codes = host_alloc_in(gcx, code_bytes, VEC_ALIGN, true).cast::<u32>();
-        let dict = host_alloc_in(ptr::null_mut(), size_of::<CSiftGranuleDict>(), 8, true)
-            .cast::<CSiftGranuleDict>();
+        let dict = host_alloc_in(ptr::null_mut(), size_of::<CSiftGranuleDict>(), 8, true).cast::<CSiftGranuleDict>();
         if codes.is_null() || dict.is_null() {
             return Ok(false);
         }
         let vwords = (n as usize).div_ceil(64) + 1;
-        let valid =
-            host_alloc_in(ptr::null_mut(), vwords * size_of::<u64>(), 8, true).cast::<u64>();
+        let valid = host_alloc_in(ptr::null_mut(), vwords * size_of::<u64>(), 8, true).cast::<u64>();
         if valid.is_null() {
             return Ok(false);
         }
         let gv = p.byte_add(OFF_GV).cast();
         if !gr.every_elem && run_elems.saturating_mul(2) < n {
-            if !call_eb(|eb| {
-                sift_f2as_pg_gran_str_codes(gv, leaf, gr.runs, gr.nruns, codes, valid.cast(), dict, eb)
-            })? {
+            if !call_eb(|eb| sift_f2as_pg_gran_str_codes(gv, leaf, gr.runs, gr.nruns, codes, valid.cast(), dict, eb))? {
                 return Ok(false);
             }
             let dict_ref = &mut *dict;
@@ -117,9 +112,7 @@ unsafe fn decode_child_codes(p: *mut CSiftF2Pull, g: c_int, c: c_int) -> Result<
         if isnull.is_null() {
             return Ok(false);
         }
-        if !call_eb(|eb| {
-            sift_f2as_pg_gran_str_codes(gv, leaf, ptr::null(), 0, codes, isnull.cast(), dict, eb)
-        })? {
+        if !call_eb(|eb| sift_f2as_pg_gran_str_codes(gv, leaf, ptr::null(), 0, codes, isnull.cast(), dict, eb))? {
             return Ok(false);
         }
         let dict_ref = &mut *dict;
@@ -135,12 +128,7 @@ unsafe fn decode_child_codes(p: *mut CSiftF2Pull, g: c_int, c: c_int) -> Result<
         Ok(true)
     }
 }
-unsafe fn decode_child_vec(
-    p: *mut CSiftF2Pull,
-    g: c_int,
-    c: c_int,
-    vtype: u32,
-) -> Result<(), SiftError> {
+unsafe fn decode_child_vec(p: *mut CSiftF2Pull, g: c_int, c: c_int, vtype: u32) -> Result<(), SiftError> {
     unsafe {
         let (gu, cu) = (g as usize, c as usize);
         let child_spec = opt_slice(pspec(p).group, gu + 1)[gu].child[cu];
@@ -152,8 +140,7 @@ unsafe fn decode_child_vec(
             let vwords = n.div_ceil(64) + 1;
             let tmp_data = host_alloc_in(ptr::null_mut(), VEC_LEN * es + VEC_PAD, VEC_ALIGN, false);
             let out_data = host_alloc_in(ptr::null_mut(), n * es + VEC_PAD, VEC_ALIGN, false);
-            let out_valid =
-                host_alloc_in(ptr::null_mut(), vwords * size_of::<u64>(), 8, true).cast::<u64>();
+            let out_valid = host_alloc_in(ptr::null_mut(), vwords * size_of::<u64>(), 8, true).cast::<u64>();
             if tmp_data.is_null() || out_data.is_null() || out_valid.is_null() {
                 return Ok(());
             }
@@ -164,11 +151,7 @@ unsafe fn decode_child_vec(
         };
         let (lay, tmp_data, out_data, out_valid, vwords) = lay;
         let zero_cells = |from: usize, to: usize, pad: usize| {
-            opt_slice_mut(
-                out_data.add(from * es),
-                to.saturating_sub(from) * es + pad,
-            )
-            .fill(0);
+            opt_slice_mut(out_data.add(from * es), to.saturating_sub(from) * es + pad).fill(0);
         };
         let mut filled = 0usize;
         let mut tv = [0u64; VEC_WORDS];
@@ -191,9 +174,7 @@ unsafe fn decode_child_vec(
             let ncur_ptr = pf_mut::<c_int>(p, OFF_NCHILD_CUR);
             let cur_idx = *ncur_ptr;
             *ncur_ptr = cur_idx + 1;
-            let ccur = pf::<*mut u8>(p, OFF_CHILD_CUR)
-                .add((cur_idx as usize) * SIFT_GRAN_VEC_CURSOR_SIZE)
-                .cast();
+            let ccur = pf::<*mut u8>(p, OFF_CHILD_CUR).add((cur_idx as usize) * SIFT_GRAN_VEC_CURSOR_SIZE).cast();
             let gv = p.byte_add(OFF_GV).cast();
             call_eb(|eb| {
                 sift_f2as_pg_vec_cursor_open(gv, ptr::null_mut(), child_spec.leaf, vtype, ccur, false, eb);
@@ -252,36 +233,21 @@ unsafe fn decode_child_kinds(p: *mut CSiftF2Pull, g: c_int, c: c_int) -> Result<
         if value.is_null() {
             return Ok(());
         }
-        let kind = host_alloc_in(
-            ptr::null_mut(),
-            (n * size_of::<i64>()).max(1) + VEC_PAD,
-            VEC_ALIGN,
-            true,
-        )
-        .cast::<i64>();
+        let kind =
+            host_alloc_in(ptr::null_mut(), (n * size_of::<i64>()).max(1) + VEC_PAD, VEC_ALIGN, true).cast::<i64>();
         let tag = host_alloc_in(ptr::null_mut(), n.max(1), 1, false);
         if kind.is_null() || tag.is_null() {
             return Ok(());
         }
         let gv = p.byte_add(OFF_GV).cast();
         call_eb(|eb| sift_f2as_pg_gran_read(gv, leaf, 2, tag.cast(), ptr::null_mut(), 0, eb))?;
-        let (val_sl, tag_sl, kind_sl) = (
-            opt_slice(value, n.div_ceil(64)),
-            opt_slice(tag, n),
-            opt_slice_mut(kind, n),
-        );
+        let (val_sl, tag_sl, kind_sl) = (opt_slice(value, n.div_ceil(64)), opt_slice(tag, n), opt_slice_mut(kind, n));
         for e in 0..n {
             let is_val = ((val_sl[e >> 6] >> (e & 63)) & 1) != 0;
             kind_sl[e] = elem_kind_val(!is_val, tag_sl[e], SIFT_COLTAG_JNULL);
         }
         let words = n.div_ceil(64);
-        let valid = host_alloc_in(
-            ptr::null_mut(),
-            (words + 1) * size_of::<u64>(),
-            VEC_ALIGN,
-            true,
-        )
-        .cast::<u64>();
+        let valid = host_alloc_in(ptr::null_mut(), (words + 1) * size_of::<u64>(), VEC_ALIGN, true).cast::<u64>();
         if !valid.is_null() && words > 0 {
             opt_slice_mut(valid.cast::<u8>(), words * size_of::<u64>()).fill(0xff);
         }
@@ -291,10 +257,7 @@ unsafe fn decode_child_kinds(p: *mut CSiftF2Pull, g: c_int, c: c_int) -> Result<
         Ok(())
     }
 }
-pub(crate) unsafe fn pull_decode_children_impl(
-    p: *mut CSiftF2Pull,
-    g: c_int,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn pull_decode_children_impl(p: *mut CSiftF2Pull, g: c_int) -> Result<(), SiftError> {
     unsafe {
         let gu = g as usize;
         let sg = &opt_slice(pspec(p).group, gu + 1)[gu];
@@ -315,11 +278,7 @@ pub(crate) unsafe fn pull_decode_children_impl(
             } else if dict && decode_child_codes(p, g, c)? {
                 pull_stat_add(p, STAT_CHILD_DICT_GRANULES, 1);
             } else {
-                let vt = if dict {
-                    SVEC_STRVIEW
-                } else {
-                    sg.child[cu].vec_type
-                };
+                let vt = if dict { SVEC_STRVIEW } else { sg.child[cu].vec_type };
                 decode_child_vec(p, g, c, vt)?;
                 if dict {
                     pull_stat_add(p, STAT_CHILD_STR_GRANULES, 1);
@@ -334,11 +293,8 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut CSiftF2Pull) -> Result<(), 
         let spec = pspec(p);
         let ngroups = spec.ngroups.max(0) as usize;
         let groups = opt_slice(spec.group, ngroups);
-        let (grp_arr, chunks, p_n) = (
-            pf::<*mut CPullGroup>(p, OFF_GRP),
-            pf::<*mut c_int>(p, OFF_CHUNKS),
-            pf::<u32>(p, OFF_N),
-        );
+        let (grp_arr, chunks, p_n) =
+            (pf::<*mut CPullGroup>(p, OFF_GRP), pf::<*mut c_int>(p, OFF_CHUNKS), pf::<u32>(p, OFF_N));
         let chunks_mu: *mut MaybeUninit<c_int> = chunks.cast();
         let chunks_sl = opt_slice_mut(chunks_mu, ngroups * SIFT_F2_PULL_MAX_CHILD);
         let mut nc = 0i32;
@@ -363,13 +319,8 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut CSiftF2Pull) -> Result<(), 
             };
             if has_layout && sg.image == 0 && n_elems > 0 && nruns == 0 && sg.nchild > 0 {
                 pull_stat_add(p, STAT_CHILD_STREAMS_SKIPPED, 1);
-                let offs = host_alloc_in(
-                    ptr::null_mut(),
-                    ((p_n as usize) + 1) * size_of::<u32>(),
-                    4,
-                    true,
-                )
-                .cast::<u32>();
+                let offs =
+                    host_alloc_in(ptr::null_mut(), ((p_n as usize) + 1) * size_of::<u32>(), 4, true).cast::<u32>();
                 let gr = &mut opt_slice_mut(grp_arr, ngroups)[gu];
                 gr.lay = CSiftArrayLayout {
                     n_parents: p_n,
@@ -392,10 +343,7 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut CSiftF2Pull) -> Result<(), 
         Ok(())
     }
 }
-pub(crate) unsafe fn pull_read_slab_impl(
-    p: *mut CSiftF2Pull,
-    f: &CSiftF2Rel,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn pull_read_slab_impl(p: *mut CSiftF2Pull, f: &CSiftF2Rel) -> Result<bool, SiftError> {
     unsafe {
         let ncols = f.ncols.max(1) as usize;
         let mut want = vec![false; ncols];

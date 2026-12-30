@@ -1,30 +1,22 @@
 use crate::cd::api::sift_col_delta_sorted_gens;
 use crate::cd::api_io::CSiftColDeltaDiskReader;
-use crate::cd::compact::{
-    CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource, CSiftColDeltaRemap,
-};
+use crate::cd::compact::{CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource, CSiftColDeltaRemap};
 use crate::cd::delta_events::{
-    FoldIdxGranReq, FoldIdxGranStateReq, sift_col_delta_fold_idx_gran,
-    sift_col_delta_fold_idx_gran_slice, sift_col_delta_fold_idx_gran_state,
-    sift_col_delta_fold_idx_new, sift_col_delta_fold_idx_part_digest,
+    FoldIdxGranReq, FoldIdxGranStateReq, sift_col_delta_fold_idx_gran, sift_col_delta_fold_idx_gran_slice,
+    sift_col_delta_fold_idx_gran_state, sift_col_delta_fold_idx_new, sift_col_delta_fold_idx_part_digest,
     sift_col_delta_fold_idx_reset,
 };
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftExtent};
 use crate::cd::fold_engine::{FoldOpenScanReq, sift_rs_fold_open_scan};
 use crate::cd::fold_idx::{
-    SiftRsFoldIdx, sift_col_delta_fold_idx_has_part, sift_rs_fold_apply_row_tids,
-    sift_rs_fold_idx_gran_patches,
+    SiftRsFoldIdx, sift_col_delta_fold_idx_has_part, sift_rs_fold_apply_row_tids, sift_rs_fold_idx_gran_patches,
 };
-use crate::cd::fold_store::{
-    sift_rs_fold_store_leaf_apply, sift_rs_fold_store_leaf_keys, sift_rs_fold_store_lookup,
-};
+use crate::cd::fold_store::{sift_rs_fold_store_leaf_apply, sift_rs_fold_store_leaf_keys, sift_rs_fold_store_lookup};
 use crate::cd::orch::{
     sift_col_delta_chain_out_disk, sift_col_delta_chain_out_feed, sift_col_delta_chain_out_free,
     sift_col_delta_disk_abort, sift_col_delta_disk_finish,
 };
-use crate::cd::trail::{
-    sift_rs_trail_free, sift_rs_trail_info, sift_rs_trail_open, sift_rs_trail_read_page,
-};
+use crate::cd::trail::{sift_rs_trail_free, sift_rs_trail_info, sift_rs_trail_open, sift_rs_trail_read_page};
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::SIFT_CDLA_INDEXED_DIR;
 use crate::host::{patch_next, sift_col_delta_patches_all};
@@ -60,11 +52,7 @@ impl Default for Trail {
                 snap_manifest_ver: 0,
                 head_mask: ptr::null_mut(),
             },
-            reader: CSiftColDeltaPageReader {
-                read: dummy_read,
-                read_dir: dummy_read,
-                ctx: ptr::null_mut(),
-            },
+            reader: CSiftColDeltaPageReader { read: dummy_read, read_dir: dummy_read, ctx: ptr::null_mut() },
             rs: ptr::null_mut(),
             npages: 0,
             last_page: ptr::null(),
@@ -129,8 +117,7 @@ pub use crate::leaf::cd_fold::cd_rel_is_index as sift_pg_cd_rel_is_index;
 #[cfg(feature = "testing")]
 pub use crate::leaf::cd_fold::cd_test_classify_bytes as sift_pg_cd_test_classify_bytes;
 pub use crate::leaf::cd_fold::{
-    cd_trail_read_blk_try as sift_pg_cd_trail_read_blk_try,
-    cd_xlog_pages_written as sift_pg_cd_xlog_pages_written,
+    cd_trail_read_blk_try as sift_pg_cd_trail_read_blk_try, cd_xlog_pages_written as sift_pg_cd_xlog_pages_written,
 };
 pub unsafe fn trail_read_blk_cb(
     ctx: *mut c_void,
@@ -165,12 +152,8 @@ impl Trail {
         unsafe {
             t.rel = rel;
             t.part_id = pid;
-            t.disk = CSiftColDeltaDiskReader {
-                rel,
-                part_id: pid as u32,
-                snap_manifest_ver: 0,
-                head_mask: ptr::null_mut(),
-            };
+            t.disk =
+                CSiftColDeltaDiskReader { rel, part_id: pid as u32, snap_manifest_ver: 0, head_mask: ptr::null_mut() };
             t.reader = sift_col_delta_disk_reader(&mut t.disk);
             if !why.is_null() {
                 sift_pg_cd_corrupt_why(rel, why, pid);
@@ -221,49 +204,22 @@ pub unsafe fn trail_open_anchor(
         t.finish(rel, pid, a, pre, w, (e, db, nd))
     }
 }
-pub unsafe fn trail_open(
-    t: &mut Trail,
-    rel: *mut HostRel,
-    entry: *const c_void,
-    pre: Option<&Trail>,
-) -> bool {
+pub unsafe fn trail_open(t: &mut Trail, rel: *mut HostRel, entry: *const c_void, pre: Option<&Trail>) -> bool {
     *t = Trail::default();
     let mut a = crate::cd::xlog::CSiftColDeltaAnchor::default();
     let (mut en, mut db, mut nd, mut has) = (ptr::null_mut(), ptr::null_mut(), 0, false);
     unsafe {
-        let w = sift_col_delta_safe_cddir_open(
-            rel,
-            entry.cast(),
-            &mut a,
-            &mut en,
-            &mut db,
-            &mut nd,
-            &mut has,
-        );
+        let w = sift_col_delta_safe_cddir_open(rel, entry.cast(), &mut a, &mut en, &mut db, &mut nd, &mut has);
         has && a.delta_head_blkno != u32::MAX
             && a.npages > 0
-            && t.finish(
-                rel,
-                sift_pg_cd_entry_part_id(entry.cast()),
-                a,
-                pre,
-                w,
-                (en, db, nd),
-            )
+            && t.finish(rel, sift_pg_cd_entry_part_id(entry.cast()), a, pre, w, (en, db, nd))
     }
 }
-pub unsafe extern "C" fn trail_page_at_cb(
-    ctx: *mut c_void,
-    i: c_int,
-    fs: *mut u32,
-    nr: *mut u32,
-) -> *const c_char {
+pub unsafe extern "C" fn trail_page_at_cb(ctx: *mut c_void, i: c_int, fs: *mut u32, nr: *mut u32) -> *const c_char {
     unsafe {
         let t_ptr = ctx.cast::<Trail>();
         let (rel, rs, part_id) = ((*t_ptr).rel, (*t_ptr).rs, (*t_ptr).part_id);
-        let pr = crate::common::tbl_pg_val(rel, || {
-            sift_rs_trail_read_page(rs.cast(), i, trail_read_blk_cb, ctx)
-        });
+        let pr = crate::common::tbl_pg_val(rel, || sift_rs_trail_read_page(rs.cast(), i, trail_read_blk_cb, ctx));
         sift_pg_base::guard::write_opt(nr, pr.nrec);
         sift_pg_base::guard::write_opt(fs, pr.first_seq);
         if !pr.why.is_null() {
@@ -309,12 +265,8 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
     ng: c_int,
     hz: CFullTransactionId,
 ) -> *mut c_void {
-    let (mut store, mut ncols, mut cx, mut hc) =
-        (ptr::null_mut(), 0, ptr::null_mut(), ptr::null_mut());
-    let mut c_hz = CSiftColDeltaHorizon {
-        ctx: ptr::null_mut(),
-        status: dummy_hz,
-    };
+    let (mut store, mut ncols, mut cx, mut hc) = (ptr::null_mut(), 0, ptr::null_mut(), ptr::null_mut());
+    let mut c_hz = CSiftColDeltaHorizon { ctx: ptr::null_mut(), status: dummy_hz };
     let (mut parts_copy, mut pre_entry) = (ptr::null_mut(), ptr::null_mut());
     unsafe {
         sift_pg_cd_fo_env_open(crate::leaf::cd_fold::CdFoEnvOpenReq {
@@ -365,11 +317,8 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
         if trail_open(&mut (*f_ptr).trail, rel, e, None) {
             let live = sift_col_delta_sorted_gens(parts, np);
             let mut why = ptr::null();
-            let (gens_ptr, ngens, npages) = (
-                (*f_ptr).gens.as_ptr(),
-                (*f_ptr).gens.len() as c_int,
-                (*f_ptr).trail.npages,
-            );
+            let (gens_ptr, ngens, npages) =
+                ((*f_ptr).gens.as_ptr(), (*f_ptr).gens.len() as c_int, (*f_ptr).trail.npages);
             let idx = sift_col_delta_fold_idx_new(gens_ptr, ngens, npages);
             (*f_ptr).idx = idx;
             let trail_rs = (*f_ptr).trail.rs;
@@ -416,11 +365,7 @@ unsafe extern "C" fn fold_state_drop(ptr: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn dummy_hz(
-    _: *mut crate::types::CXidHorizonCache,
-    _: u32,
-    _: *mut u64,
-) -> c_int {
+pub unsafe extern "C" fn dummy_hz(_: *mut crate::types::CXidHorizonCache, _: u32, _: *mut u64) -> c_int {
     0
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_leaves(fold: *mut FoldState) -> *const bool {
@@ -440,11 +385,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_folds_part(fold: *mut FoldState, pg: u64
     }
 }
 fn fo_active_trail(f: &mut FoldState) -> *mut Trail {
-    if f.trail.npages > 0 {
-        &raw mut f.trail
-    } else {
-        &raw mut f.pre
-    }
+    if f.trail.npages > 0 { &raw mut f.trail } else { &raw mut f.pre }
 }
 #[inline]
 fn fo_pos_and_trail(f: &mut FoldState, pg: u64) -> (*mut Trail, c_int, c_int) {
@@ -474,11 +415,7 @@ fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> *const 
         }
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_folds_gran(
-    fold: *mut FoldState,
-    pg: u64,
-    gid: u32,
-) -> bool {
+pub unsafe extern "C" fn sift_tbl_cd_fo_folds_gran(fold: *mut FoldState, pg: u64, gid: u32) -> bool {
     unsafe {
         let f = &mut *fold;
         let gm = fo_gran_map(f, pg, gid, false);
@@ -592,8 +529,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
             // Bound fold-window scratch memory on dense granules by applying patches in
             // row-ordinal slices of <= FOLD_WIN_MAX_PATCHES and resetting wcx afterward.
             let est_rows = r0.saturating_add(nrows).max(8192);
-            let step = ((u64::from(est_rows)
-                * u64::from(sift_table_f2::col_delta::FOLD_WIN_MAX_PATCHES))
+            let step = ((u64::from(est_rows) * u64::from(sift_table_f2::col_delta::FOLD_WIN_MAX_PATCHES))
                 / u64::from(gpatches))
             .clamp(128, 2048) as u32;
             let end = r0.saturating_add(nrows);
@@ -622,13 +558,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
         apply_gm(f, gm);
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(
-    fold: *mut FoldState,
-    pg: u64,
-    gid: u32,
-    tids: *mut u64,
-    n: u32,
-) {
+pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(fold: *mut FoldState, pg: u64, gid: u32, tids: *mut u64, n: u32) {
     unsafe {
         if !sift_tbl_cd_fo_folds_part(fold, pg) {
             return;
@@ -638,13 +568,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(
         sift_rs_fold_apply_row_tids(gm.cast(), tids, n);
     }
 }
-unsafe extern "C" fn fo_pl_at_cb(
-    c: *mut c_void,
-    tid: u64,
-    pg: *mut u64,
-    g: *mut u32,
-    r: *mut u16,
-) -> bool {
+unsafe extern "C" fn fo_pl_at_cb(c: *mut c_void, tid: u64, pg: *mut u64, g: *mut u32, r: *mut u16) -> bool {
     unsafe {
         sift_pg_cd_phase_visit(7);
         let mut found = false;
@@ -710,10 +634,7 @@ pub unsafe fn fo_carry_plan(
                 }
             }
         }
-        let rm = CSiftColDeltaRemap {
-            ctx: plan.want,
-            locate: fo_pl_at_cb,
-        };
+        let rm = CSiftColDeltaRemap { ctx: plan.want, locate: fo_pl_at_cb };
         sift_col_delta_chain_out_feed(f.out, plan, src, next, &rm);
         true
     }

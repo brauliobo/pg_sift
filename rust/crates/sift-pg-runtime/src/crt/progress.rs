@@ -1,13 +1,10 @@
-use super::{
-    PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch,
-};
+use super::{PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch};
 pub use crate::abi::consts::{SIFT_JOB_NONE, SIFT_JOB_ROLLUP};
 pub(crate) use crate::crt::host::cache_prog::{
-    sift_r3_host_my_db, sift_r3_host_my_pid, sift_r3_host_prog_phase_count,
-    sift_r3_host_prog_read_io, sift_r3_host_prog_register_hooks, sift_r3_host_prog_rel_start_info,
-    sift_r3_host_prog_resource_count, sift_r3_host_prog_slots_limit, sift_r3_host_prog_table_find,
-    sift_r3_host_prog_table_try, sift_r3_host_prog_test_off, sift_r3_host_spin_lock,
-    sift_r3_host_spin_unlock,
+    sift_r3_host_my_db, sift_r3_host_my_pid, sift_r3_host_prog_phase_count, sift_r3_host_prog_read_io,
+    sift_r3_host_prog_register_hooks, sift_r3_host_prog_rel_start_info, sift_r3_host_prog_resource_count,
+    sift_r3_host_prog_slots_limit, sift_r3_host_prog_table_find, sift_r3_host_prog_table_try,
+    sift_r3_host_prog_test_off, sift_r3_host_spin_lock, sift_r3_host_spin_unlock,
 };
 pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
 use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
@@ -16,8 +13,8 @@ use core::ffi::c_char;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_host::SiftError;
 pub use sift_maint::progress_abi_types::{
-    CBoundValue, CProgressHandle, CProgressHeaderData, CProgressHistory, CProgressRow,
-    CProgressSample, CProgressSlotData, CRelStartInfo, PublishMode, SlockT, same_operation,
+    CBoundValue, CProgressHandle, CProgressHeaderData, CProgressHistory, CProgressRow, CProgressSample,
+    CProgressSlotData, CRelStartInfo, PublishMode, SlockT, same_operation,
 };
 pub use sift_maint::progress_consts::*;
 use sift_maint::progress_snapshot::snapshot_slot;
@@ -82,11 +79,7 @@ impl ProgressLocal {
     }
     #[inline]
     pub fn active_idx(&self) -> Option<usize> {
-        if self.omitted > 0 || self.depth == 0 {
-            None
-        } else {
-            Some(self.depth - 1)
-        }
+        if self.omitted > 0 || self.depth == 0 { None } else { Some(self.depth - 1) }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -185,9 +178,7 @@ pub(crate) fn sift_progress_visit(
         let row = unsafe {
             let slot = &raw mut (*p).slots[i].data;
             let version = AtomicU64::from_ptr(&raw mut (*slot).version);
-            snapshot_slot(version, loss, epoch, || {
-                ((*slot).row.handle.generation != 0).then(|| (*slot).row)
-            })
+            snapshot_slot(version, loss, epoch, || ((*slot).row.handle.generation != 0).then(|| (*slot).row))
         };
         if let Some(row) = row
             && row.db == my_db
@@ -226,9 +217,7 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
             samp.io = phase_io;
             samp.spills = 0;
         }
-        if same_operation(r, f.row.handle)
-            && r.participants[f.ordinal].seq < f.row.participants[f.ordinal].seq
-        {
+        if same_operation(r, f.row.handle) && r.participants[f.ordinal].seq < f.row.participants[f.ordinal].seq {
             let version = AtomicU64::from_ptr(&raw mut (*s).data.version);
             write_begin(version);
             if f.ordinal == 0 {
@@ -274,8 +263,7 @@ pub(crate) fn pause_active(st: &mut ProgressLocal) {
         sift_r3_host_prog_read_io(io13.as_mut_ptr(), &mut xlog_pages);
         let phase_count = sift_r3_host_prog_phase_count();
         let f = &mut st.frames[idx];
-        let in_build = f.row.phase == phase_count
-            && (f.row.job == SIFT_JOB_NONE || f.row.job == SIFT_JOB_ROLLUP);
+        let in_build = f.row.phase == phase_count && (f.row.job == SIFT_JOB_NONE || f.row.job == SIFT_JOB_ROLLUP);
         let ord = f.ordinal;
         if in_build {
             let delta = xlog_pages.wrapping_sub(f.xlog_pages).wrapping_mul(8192);
@@ -325,19 +313,10 @@ pub(crate) fn release_frame(success: bool) {
         let phase_count = sift_r3_host_prog_phase_count();
         let (row_copy, name_copy, since, should_notice) = {
             let f = &mut st.frames[idx];
-            f.row.participants[f.ordinal].state = if success {
-                PROGRESS_COMPLETE
-            } else {
-                PROGRESS_FAILED
-            };
-            let mode = if f.ordinal != 0 {
-                PublishMode::CheckpointOnly
-            } else {
-                PublishMode::RetireOperation
-            };
+            f.row.participants[f.ordinal].state = if success { PROGRESS_COMPLETE } else { PROGRESS_FAILED };
+            let mode = if f.ordinal != 0 { PublishMode::CheckpointOnly } else { PublishMode::RetireOperation };
             publish_frame(f, mode);
-            let want_notice =
-                success && f.ordinal == 0 && f.row.label[0] != 0 && f.row.phase == phase_count;
+            let want_notice = success && f.ordinal == 0 && f.row.label[0] != 0 && f.row.phase == phase_count;
             (f.row, f.name, f.since, want_notice)
         };
         let ord = st.frames[idx].ordinal;
@@ -349,11 +328,7 @@ pub(crate) fn release_frame(success: bool) {
         }
         st.depth -= 1;
         resume_active(&mut st);
-        if should_notice {
-            Some((row_copy, name_copy, since))
-        } else {
-            None
-        }
+        if should_notice { Some((row_copy, name_copy, since)) } else { None }
     });
     if let Some((row, name, since)) = notice_info {
         unsafe { sift_progress_notice(&row, name.as_ptr(), since, core::ptr::null()) };
@@ -377,10 +352,7 @@ pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
             st.last.truncated = true;
             return None;
         }
-        let parent_gen = st
-            .active_idx()
-            .map(|i| st.frames[i].row.handle.generation)
-            .unwrap_or(0);
+        let parent_gen = st.active_idx().map(|i| st.frames[i].row.handle.generation).unwrap_or(0);
         let had_active = st.active_idx().is_some();
         let idx = st.depth;
         st.depth += 1;
@@ -483,9 +455,7 @@ pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
                 let sum = sift_progress_sum(&f.row);
                 let mut workers_active = false;
                 for i in 1..PROGRESS_PARTICIPANTS {
-                    if f.row.participants[i].pid != 0
-                        && f.row.participants[i].state != PROGRESS_COMPLETE
-                    {
+                    if f.row.participants[i].pid != 0 && f.row.participants[i].state != PROGRESS_COMPLETE {
                         workers_active = true;
                     }
                 }
@@ -581,10 +551,6 @@ pub(crate) fn sift_rs_r3_progress_subxact(is_abort: bool, sub: u32, parent: u32)
 pub fn sift_progress_last() -> *const CProgressHistory {
     PROG.with(|cell| {
         let st = cell.borrow();
-        if st.depth == 0 {
-            &*st.last as *const CProgressHistory
-        } else {
-            core::ptr::null()
-        }
+        if st.depth == 0 { &*st.last as *const CProgressHistory } else { core::ptr::null() }
     })
 }

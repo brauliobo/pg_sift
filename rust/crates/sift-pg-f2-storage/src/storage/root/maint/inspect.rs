@@ -5,9 +5,8 @@ use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_plan_cache_get};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::root::tail::prims::{
-    SIFT_PART_EXT_REMOTE, SIFT_SCOPEREF_HELD, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_part_open_desc_try,
-    sift_f2s3_tail_scope_root_read_try,
+    SIFT_PART_EXT_REMOTE, SIFT_SCOPEREF_HELD, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_current,
+    sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_scope_root_read_try,
 };
 use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -27,11 +26,7 @@ use crate::f2::consts::{SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 #[inline]
 const fn payload_pages(bytes: u64) -> u64 {
-    if bytes == 0 {
-        0
-    } else {
-        bytes.div_ceil(PAGE_PAYLOAD_BYTES)
-    }
+    if bytes == 0 { 0 } else { bytes.div_ceil(PAGE_PAYLOAD_BYTES) }
 }
 pub use sift_pg_base::abi::shared_types::CSiftIndexStats;
 #[repr(C)]
@@ -81,13 +76,7 @@ struct Census {
 }
 impl Census {
     fn new(nleaf: usize, exact: bool) -> Self {
-        Self {
-            bytes: [0u64; CAT_COUNT],
-            cols: 0,
-            inline_bytes: 0,
-            leaf: vec![0u64; nleaf],
-            exact,
-        }
+        Self { bytes: [0u64; CAT_COUNT], cols: 0, inline_bytes: 0, leaf: vec![0u64; nleaf], exact }
     }
     fn add_column(&mut self, col: usize, enc: u16, len: u64) {
         self.cols += len;
@@ -99,10 +88,9 @@ impl Census {
     }
 }
 use super::prims::{
-    insp_begin_census, insp_cd_npages, insp_derived_parts, insp_end_census, insp_open,
-    insp_part_open_raw, insp_scope_lens, sift_f2s3_insp_close, sift_f2s3_insp_emit_breakdown_try,
-    sift_f2s3_insp_emit_sections_try, sift_f2s3_insp_gran_exact_try,
-    sift_f2s3_insp_granules_run_try, sift_f2s3_insp_pages_exact_try,
+    insp_begin_census, insp_cd_npages, insp_derived_parts, insp_end_census, insp_open, insp_part_open_raw,
+    insp_scope_lens, sift_f2s3_insp_close, sift_f2s3_insp_emit_breakdown_try, sift_f2s3_insp_emit_sections_try,
+    sift_f2s3_insp_gran_exact_try, sift_f2s3_insp_granules_run_try, sift_f2s3_insp_pages_exact_try,
     sift_f2s3_insp_shrink_detail_try,
 };
 pub(crate) fn sift_f2s3_insp_chunk_cat_rs(enc: u16) -> c_int {
@@ -112,10 +100,7 @@ pub(crate) fn sift_f2s3_insp_page_cat_rs(ptype: u16) -> c_int {
     page_category(ptype) as i32
 }
 pub(crate) fn sift_f2s3_insp_cat_name_rs(k: c_int) -> *const c_char {
-    usize::try_from(k)
-        .ok()
-        .and_then(|i| NAMES.get(i))
-        .map_or(c"".as_ptr(), |s| s.as_ptr())
+    usize::try_from(k).ok().and_then(|i| NAMES.get(i)).map_or(c"".as_ptr(), |s| s.as_ptr())
 }
 pub(crate) unsafe fn sift_f2s3_insp_block_cause_rs(
     blocks: u64,
@@ -125,11 +110,7 @@ pub(crate) unsafe fn sift_f2s3_insp_block_cause_rs(
     blocker: *const c_char,
     tail_blocker_name: *const c_char,
 ) -> *const c_char {
-    let b = if blocker.is_null() {
-        ""
-    } else {
-        unsafe { CStr::from_ptr(blocker) }.to_str().unwrap_or("")
-    };
+    let b = if blocker.is_null() { "" } else { unsafe { CStr::from_ptr(blocker) }.to_str().unwrap_or("") };
     if (blocks > 0 && vacuum_reading) || b == "structural_reader" {
         return c"vacuum_read".as_ptr();
     }
@@ -195,10 +176,7 @@ unsafe fn scope_bytes(
             (Category::ScopeL2, sl.l2),
             (Category::ScopeDayblocks, sl.dayblocks),
             (Category::ScopeTopk, sl.topk),
-            (
-                Category::ScopeMonthmap,
-                if sl.has_cow { 0 } else { sl.monthmap },
-            ),
+            (Category::ScopeMonthmap, if sl.has_cow { 0 } else { sl.monthmap }),
         ];
         if sl.total_len > 0 {
             for (cat, len) in levels {
@@ -211,11 +189,7 @@ unsafe fn scope_bytes(
         Ok(())
     }
 }
-unsafe fn stream_bytes(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    c: &mut Census,
-) -> Result<u64, SiftError> {
+unsafe fn stream_bytes(rel: *mut HostRel, part: *const CSiftPart, c: &mut Census) -> Result<u64, SiftError> {
     unsafe {
         let pv = crate::f2::storage::abi::PartViewRef::from_ref(&*part);
         let hdr = pv.hdr();
@@ -277,12 +251,7 @@ struct DerivedCensusCtx<'a> {
     pages: u64,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn census_derived_cb(
-    rel: *mut HostRel,
-    part_id: u64,
-    d: *const CSiftPartDesc,
-    arg: *mut c_void,
-) {
+unsafe extern "C" fn census_derived_cb(rel: *mut HostRel, part_id: u64, d: *const CSiftPartDesc, arg: *mut c_void) {
     unsafe {
         let ctx = &mut *arg.cast::<DerivedCensusCtx<'_>>();
         if ctx.err.is_some() {
@@ -312,22 +281,14 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
         let mut nents: c_int = 0;
         let res = (|| -> Result<u64, SiftError> {
             let live_pages = if info.is_derived {
-                let mut dctx = DerivedCensusCtx {
-                    c,
-                    pages: 0,
-                    err: None,
-                };
+                let mut dctx = DerivedCensusCtx { c, pages: 0, err: None };
                 insp_derived_parts(rel, census_derived_cb, (&raw mut dctx).cast())?;
                 if let Some(e) = dctx.err {
                     return Err(e);
                 }
                 dctx.pages
             } else {
-                let mr = crate::f2::storage::root::pg_prims::mf_read_range(
-                    rel,
-                    ptr::null(),
-                    ptr::null(),
-                )?;
+                let mr = crate::f2::storage::root::pg_prims::mf_read_range(rel, ptr::null(), ptr::null())?;
                 all_ents = mr.entries;
                 nents = mr.n;
                 let mut lp = 0u64;
@@ -349,9 +310,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                     sift_f2s3_tail_mf_scopes_try(rel, fm.high_water, &mut nscopes, &mut scopes)?;
                     for i in 0..usize::try_from(nscopes).unwrap_or(0) {
                         let sc = &*scopes.add(i);
-                        if (sc.flags & SIFT_SCOPEREF_HELD) != 0
-                            && sc.header_blk != INVALID_BLOCK_NUMBER
-                        {
+                        if (sc.flags & SIFT_SCOPEREF_HELD) != 0 && sc.header_blk != INVALID_BLOCK_NUMBER {
                             let part = insp_part_open_raw(rel, sc.header_blk, sc.meta_gen)?;
                             lp += stream_bytes(rel, part, c)?;
                         }
@@ -365,8 +324,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
             };
             if c.exact {
                 let data_pages = sift_f2s3_insp_pages_exact_try(rel, fm.nblocks, &mut c.bytes)?;
-                c.bytes[Category::FsmFree as usize] +=
-                    data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
+                c.bytes[Category::FsmFree as usize] += data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
             } else {
                 let mut delta_pages = 0u64;
                 let nu = usize::try_from(nents).unwrap_or(0);
@@ -379,8 +337,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                 let nb = u64::from(fm.nblocks);
                 c.bytes[Category::FsmFree as usize] += fm.free_blocks * (BLCKSZ as u64);
                 c.bytes[Category::ColDelta as usize] += delta_pages * (BLCKSZ as u64);
-                c.bytes[Category::ManifestMeta as usize] +=
-                    nb.saturating_sub(used) * (BLCKSZ as u64);
+                c.bytes[Category::ManifestMeta as usize] += nb.saturating_sub(used) * (BLCKSZ as u64);
             }
             Ok(u64::from(fm.nblocks) * (BLCKSZ as u64))
         })();
@@ -431,25 +388,11 @@ pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
 ) -> usize {
     unsafe {
         with_insp_rel(relid, false, |info| {
-            let nleaf = if info.is_col {
-                usize::try_from(info.ncols).unwrap_or(0)
-            } else {
-                0
-            };
+            let nleaf = if info.is_col { usize::try_from(info.ncols).unwrap_or(0) } else { 0 };
             let mut c = Census::new(nleaf, exact);
             let _ = size_census(info, &mut c)?;
-            let leaf_ptr = if c.leaf.is_empty() {
-                ptr::null()
-            } else {
-                c.leaf.as_ptr()
-            };
-            sift_f2s3_insp_emit_sections_try(
-                fcinfo,
-                info.rel,
-                leaf_ptr,
-                nleaf as i32,
-                c.bytes.as_ptr(),
-            )?;
+            let leaf_ptr = if c.leaf.is_empty() { ptr::null() } else { c.leaf.as_ptr() };
+            sift_f2s3_insp_emit_sections_try(fcinfo, info.rel, leaf_ptr, nleaf as i32, c.bytes.as_ptr())?;
             Ok(0usize)
         })
     }
@@ -467,19 +410,10 @@ pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    relid: u32,
-) -> usize {
+pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) -> usize {
     unsafe {
         with_insp_rel(relid, true, |info| {
-            sift_f2s3_insp_granules_run_try(
-                fcinfo,
-                info.rel,
-                info.is_proj,
-                info.is_derived,
-                info.major,
-            )?;
+            sift_f2s3_insp_granules_run_try(fcinfo, info.rel, info.is_proj, info.is_derived, info.major)?;
             Ok(0usize)
         })
     }

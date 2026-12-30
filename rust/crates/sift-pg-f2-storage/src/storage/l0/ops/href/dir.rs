@@ -1,12 +1,7 @@
 use crate::storage::l0::ops::href::*;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
-    let (r, sl) = unsafe {
-        (
-            &mut *ctx.cast::<DirReadCtx>(),
-            sift_pg_base::guard::opt_slice(refs, n as usize),
-        )
-    };
+    let (r, sl) = unsafe { (&mut *ctx.cast::<DirReadCtx>(), sift_pg_base::guard::opt_slice(refs, n as usize)) };
     r.refs.extend_from_slice(sl);
 }
 pub(crate) fn href_chain_read_impl(
@@ -52,11 +47,8 @@ pub(crate) fn href_chain_read_impl(
             if !dr.why.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let rbuf = scope_alloc(
-                dr.refs.len().max(1) * core::mem::size_of::<CL0HeapRef>(),
-                false,
-            )?
-            .cast::<CL0HeapRef>();
+            let rbuf =
+                scope_alloc(dr.refs.len().max(1) * core::mem::size_of::<CL0HeapRef>(), false)?.cast::<CL0HeapRef>();
             if !dr.refs.is_empty() {
                 sift_pg_base::guard::copy_opt(dr.refs.as_ptr(), rbuf, dr.refs.len());
             }
@@ -103,8 +95,7 @@ pub(crate) fn href_chain_read_impl(
             *n_out = 0;
             return Ok(ptr::null_mut());
         }
-        let out = scope_alloc(total.max(1) * core::mem::size_of::<CL0HeapRef>(), false)?
-            .cast::<CL0HeapRef>();
+        let out = scope_alloc(total.max(1) * core::mem::size_of::<CL0HeapRef>(), false)?.cast::<CL0HeapRef>();
         let mut pos = 0usize;
         for (_, v) in segs.iter().rev() {
             if !v.is_empty() {
@@ -186,17 +177,7 @@ pub unsafe fn sift_r3_l0_href_append(
             let mut applied = 0u32;
             let mut hot = SIFT_L0_NOT_HOT;
             if hot_ok {
-                sift_r3_l0_hot_refs(
-                    rel,
-                    part_id,
-                    key_lo,
-                    key_hi,
-                    refs,
-                    n,
-                    bounds,
-                    &mut applied,
-                    &mut hot,
-                )?;
+                sift_r3_l0_hot_refs(rel, part_id, key_lo, key_hi, refs, n, bounds, &mut applied, &mut hot)?;
             }
             let mut res = 0;
             if sift_r3_l0h_hot_result(hot, &mut res) {
@@ -221,14 +202,7 @@ pub unsafe fn sift_r3_l0_href_append(
                 return Err(e);
             }
             if hot_ok {
-                let route = match sift_r3_l0_settle(
-                    rel,
-                    part_id,
-                    key_lo,
-                    entry.as_ptr().cast(),
-                    true,
-                    busy,
-                ) {
+                let route = match sift_r3_l0_settle(rel, part_id, key_lo, entry.as_ptr().cast(), true, busy) {
                     Ok(v) => v,
                     Err(e) => {
                         sift_r3_l0_part_lock_release(rel, part_id, 0);
@@ -261,13 +235,8 @@ pub unsafe fn sift_r3_l0_href_append(
             }
             if flush_cold && n < SIFT_L0_MICRO_MIN as u32 {
                 let mut is_dir = false;
-                let check_res = sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir).and_then(|()| {
-                    if is_dir {
-                        Ok(false)
-                    } else {
-                        sift_r3_l0h_slab_is_href_try(rel, head)
-                    }
-                });
+                let check_res = sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)
+                    .and_then(|()| if is_dir { Ok(false) } else { sift_r3_l0h_slab_is_href_try(rel, head) });
                 let is_href = match check_res {
                     Ok(v) => v,
                     Err(e) => {

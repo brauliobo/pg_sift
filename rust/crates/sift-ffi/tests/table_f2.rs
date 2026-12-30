@@ -8,74 +8,66 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_table::am::col_opts::{
     CSiftKeyOrderItem, sift_col_paths_auto, sift_rs_col_key_cut_strip, sift_rs_col_paths_strip,
-    sift_rs_col_sketch_validate, sift_rs_col_sql_requires_maintain, sift_rs_key_order_parse,
-    sift_skip_index_syntax,
+    sift_rs_col_sketch_validate, sift_rs_col_sql_requires_maintain, sift_rs_key_order_parse, sift_skip_index_syntax,
 };
 use sift_pg_table::am::utility::{
-    sift_rs_util_defer_add, sift_rs_util_defer_begin, sift_rs_util_defer_count,
-    sift_rs_util_defer_end, sift_rs_util_reindex_begin, sift_rs_util_reindex_count,
-    sift_rs_util_reindex_end, sift_rs_util_reindex_remove, sift_rs_util_reindex_snapshot,
-    sift_rs_util_reindex_track, sift_rs_util_val_find, sift_rs_util_val_forget,
+    sift_rs_util_defer_add, sift_rs_util_defer_begin, sift_rs_util_defer_count, sift_rs_util_defer_end,
+    sift_rs_util_reindex_begin, sift_rs_util_reindex_count, sift_rs_util_reindex_end, sift_rs_util_reindex_remove,
+    sift_rs_util_reindex_snapshot, sift_rs_util_reindex_track, sift_rs_util_val_find, sift_rs_util_val_forget,
     sift_rs_util_val_remember,
 };
 use sift_pg_table::am::vac::sift_rs_tbl_f2_fetch_cost;
 use sift_pg_table::am::vac::sift_rs_tbl_vacuum_tid_limit;
 use sift_pg_table::am::vm_clear_orphan::{
     COrphanCount, CSiftVmOrphanSeen, sift_rs_vm_clear_batch_hit, sift_rs_vm_clear_batch_invalidate,
-    sift_rs_vm_clear_batch_mark, sift_rs_vm_clear_release, sift_rs_vm_counts_stored,
-    sift_rs_vm_merge_ranges, sift_rs_vm_orphan_add_val, sift_rs_vm_orphan_clear_val,
-    sift_rs_vm_orphan_hash, sift_rs_vm_orphan_read_val, sift_rs_vm_record_locked,
+    sift_rs_vm_clear_batch_mark, sift_rs_vm_clear_release, sift_rs_vm_counts_stored, sift_rs_vm_merge_ranges,
+    sift_rs_vm_orphan_add_val, sift_rs_vm_orphan_clear_val, sift_rs_vm_orphan_hash, sift_rs_vm_orphan_read_val,
+    sift_rs_vm_record_locked,
 };
 use sift_pg_table::am::vm_recycle::{
-    CSiftVblkRelPool, CSiftVblkResv, CSiftVblkRun, CSiftVmClearRange, SIFT_VBLK_MAX_RESV,
-    SIFT_VBLK_RUNS_PER_REL, sift_rs_vm_recycle_compute_gaps, sift_rs_vm_recycle_hash64,
-    sift_rs_vm_recycle_pool_confirm, sift_rs_vm_recycle_pool_pop,
-    sift_rs_vm_recycle_pool_push_batch, sift_rs_vm_recycle_resv_floor_snap, sift_rs_vm_resv_clear,
-    sift_rs_vm_resv_set, sift_rs_vm_resv_take_exit,
+    CSiftVblkRelPool, CSiftVblkResv, CSiftVblkRun, CSiftVmClearRange, SIFT_VBLK_MAX_RESV, SIFT_VBLK_RUNS_PER_REL,
+    sift_rs_vm_recycle_compute_gaps, sift_rs_vm_recycle_hash64, sift_rs_vm_recycle_pool_confirm,
+    sift_rs_vm_recycle_pool_pop, sift_rs_vm_recycle_pool_push_batch, sift_rs_vm_recycle_resv_floor_snap,
+    sift_rs_vm_resv_clear, sift_rs_vm_resv_set, sift_rs_vm_resv_take_exit,
 };
 use sift_pg_table::am::wal::{
-    sift_rs_tbl_wal_action, sift_rs_tbl_wal_check_size, sift_rs_tbl_wal_desc,
-    sift_rs_tbl_wal_identify, sift_rs_tbl_wal_info_byte, sift_rs_tbl_wal_validate,
+    sift_rs_tbl_wal_action, sift_rs_tbl_wal_check_size, sift_rs_tbl_wal_desc, sift_rs_tbl_wal_identify,
+    sift_rs_tbl_wal_info_byte, sift_rs_tbl_wal_validate,
 };
 use sift_pg_table::cd::dir_cov::{
-    sift_cddir_cov_extract_records, sift_cddir_cov_for_gen, sift_cddir_cov_granule_dirty,
-    sift_cddir_cov_mark_pages, sift_cddir_cov_sort_merge,
+    sift_cddir_cov_extract_records, sift_cddir_cov_for_gen, sift_cddir_cov_granule_dirty, sift_cddir_cov_mark_pages,
+    sift_cddir_cov_sort_merge,
 };
 use sift_pg_table::cd::epq::{
-    CSiftColDeltaLast, sift_epq_ack_drop, sift_epq_ack_drop_unscoped, sift_epq_ack_matches,
-    sift_epq_ack_scope_id, sift_rs_epq_ack_record, sift_rs_epq_reset_xact, sift_rs_epq_scope_alloc,
-    sift_rs_epq_scope_enter, sift_rs_epq_scope_leave,
+    CSiftColDeltaLast, sift_epq_ack_drop, sift_epq_ack_drop_unscoped, sift_epq_ack_matches, sift_epq_ack_scope_id,
+    sift_rs_epq_ack_record, sift_rs_epq_reset_xact, sift_rs_epq_scope_alloc, sift_rs_epq_scope_enter,
+    sift_rs_epq_scope_leave,
 };
 use sift_pg_table::cd::fold_idx::{
-    CSiftColDeltaPatch, sift_col_delta_fold_idx_has_part, sift_col_delta_patch_bits,
-    sift_rs_fold_idx_add, sift_rs_fold_idx_drop, sift_rs_fold_idx_new, sift_rs_fold_idx_win_probe,
+    CSiftColDeltaPatch, sift_col_delta_fold_idx_has_part, sift_col_delta_patch_bits, sift_rs_fold_idx_add,
+    sift_rs_fold_idx_drop, sift_rs_fold_idx_new, sift_rs_fold_idx_win_probe,
 };
 use sift_pg_table::cd::foreign::{
-    CSiftColDeltaEntryHdr, SiftRsForeignPrepareArgs, sift_col_delta_foreign_forget,
-    sift_rs_foreign_begin_follow, sift_rs_foreign_finish, sift_rs_foreign_keep,
-    sift_rs_foreign_prepare, sift_rs_foreign_scan_writers,
+    CSiftColDeltaEntryHdr, SiftRsForeignPrepareArgs, sift_col_delta_foreign_forget, sift_rs_foreign_begin_follow,
+    sift_rs_foreign_finish, sift_rs_foreign_keep, sift_rs_foreign_prepare, sift_rs_foreign_scan_writers,
 };
 use sift_pg_table::cd::watch::sift_rs_col_delta_watch_matches_fields;
 use sift_pg_table::col_delta_abi::{CSiftCdCoverage, CSiftColDeltaWatch};
 use sift_pg_table::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
 use sift_pg_table::lock::mxid::{
-    sift_ask_committed, sift_ask_gone, sift_ask_must, sift_mx_has, sift_rs_ask_running,
-    sift_rs_hold_add, sift_rs_hold_conflict, sift_rs_hold_held_mode, sift_rs_lock_2pc_mode,
-    sift_rs_mx_status_of,
+    sift_ask_committed, sift_ask_gone, sift_ask_must, sift_mx_has, sift_rs_ask_running, sift_rs_hold_add,
+    sift_rs_hold_conflict, sift_rs_hold_held_mode, sift_rs_lock_2pc_mode, sift_rs_mx_status_of,
 };
 use sift_pg_table::lock::spec::{
-    SIFT_SPEC_ACTIVE, SIFT_SPEC_ENDED, SIFT_SPEC_NONE, sift_rowlock_range_bounds,
-    sift_rowlock_stage_range, sift_rs_rowlock_dirty_probe_entry, sift_rs_rowlock_peek_entry,
-    sift_spec_aborted, sift_spec_end, sift_spec_flushed, sift_spec_probe, sift_spec_stage,
-    sift_spec_succeeded,
+    SIFT_SPEC_ACTIVE, SIFT_SPEC_ENDED, SIFT_SPEC_NONE, sift_rowlock_range_bounds, sift_rowlock_stage_range,
+    sift_rs_rowlock_dirty_probe_entry, sift_rs_rowlock_peek_entry, sift_spec_aborted, sift_spec_end, sift_spec_flushed,
+    sift_spec_probe, sift_spec_stage, sift_spec_succeeded,
 };
-use sift_pg_table::lock::spill::{
-    sift_rowlock_spill_can_write, sift_rowlock_spill_has_runs, sift_rs_esc_eff_caps,
-};
+use sift_pg_table::lock::spill::{sift_rowlock_spill_can_write, sift_rowlock_spill_has_runs, sift_rs_esc_eff_caps};
 use sift_pg_table::lock::touched::{
-    sift_rs_touched_add_by, sift_touched_at, sift_touched_count, sift_touched_forget,
-    sift_touched_promote, sift_touched_remove, sift_touched_reset, sift_touched_staged_count,
-    sift_touched_sub_close, sift_touched_sub_first, sift_touched_sub_of,
+    sift_rs_touched_add_by, sift_touched_at, sift_touched_count, sift_touched_forget, sift_touched_promote,
+    sift_touched_remove, sift_touched_reset, sift_touched_staged_count, sift_touched_sub_close, sift_touched_sub_first,
+    sift_touched_sub_of,
 };
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
@@ -100,13 +92,7 @@ pub unsafe extern "C" fn sift_host_alloc(
         return ptr::null_mut();
     };
     // SAFETY: `layout` has non-zero size and power-of-two alignment.
-    let p = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let p = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     p.cast::<c_void>()
 }
 
@@ -180,33 +166,20 @@ fn lock_spec_touched_spill_and_mxid() {
         sift_spec_stage(&mut entry, 100, 77);
         let mut xmin = 0u32;
         let mut tok = 0u32;
-        assert_eq!(
-            sift_spec_probe(&mut entry, true, &mut xmin, &mut tok),
-            SIFT_SPEC_ACTIVE
-        );
+        assert_eq!(sift_spec_probe(&mut entry, true, &mut xmin, &mut tok), SIFT_SPEC_ACTIVE);
         assert_eq!((xmin, tok), (100, 77));
         assert!(sift_spec_succeeded(&mut entry));
         sift_spec_flushed(&mut entry);
-        assert_eq!(
-            sift_spec_probe(&mut entry, false, &mut xmin, &mut tok),
-            SIFT_SPEC_NONE
-        );
+        assert_eq!(sift_spec_probe(&mut entry, false, &mut xmin, &mut tok), SIFT_SPEC_NONE);
         sift_spec_stage(&mut entry, 100, 99);
-        assert_eq!(
-            sift_spec_probe(&mut entry, false, &mut xmin, &mut tok),
-            SIFT_SPEC_ENDED
-        );
+        assert_eq!(sift_spec_probe(&mut entry, false, &mut xmin, &mut tok), SIFT_SPEC_ENDED);
         sift_spec_end(&mut entry, 100);
         sift_spec_aborted(&mut entry);
 
         let b1 = sift_rowlock_range_bounds(1, 5);
         assert!(sift_rowlock_stage_range(&mut entry, 100, b1));
         sift_spec_stage(&mut entry, 100, 0);
-        assert!(sift_rowlock_stage_range(
-            &mut entry,
-            100,
-            sift_rowlock_range_bounds(6, 10)
-        ));
+        assert!(sift_rowlock_stage_range(&mut entry, 100, sift_rowlock_range_bounds(6, 10)));
         assert_eq!(entry.updated_tid, sift_rowlock_range_bounds(1, 10));
         let mut stok = 0u32;
         let mut upd = 0u32;
@@ -222,9 +195,7 @@ fn lock_spec_touched_spill_and_mxid() {
     let key2 = RowLockKey::new(loc, (3u64 << 16) | 8);
     // SAFETY: pointers are valid.
     unsafe {
-        for (row, part, sub, expected) in
-            [(&key, 1, 1, true), (&key, 1, 1, false), (&key2, 0, 2, true)]
-        {
+        for (row, part, sub, expected) in [(&key, 1, 1, true), (&key, 1, 1, false), (&key2, 0, 2, true)] {
             assert!(sift_rs_touched_add_by(row, part, 100, sub, false, None, &mut added).is_ok());
             assert_eq!(added, expected);
         }
@@ -282,12 +253,7 @@ fn lock_spec_touched_spill_and_mxid() {
             gone_fxid: 0,
             gone: false,
         },
-        seen: CSiftMxMembers {
-            mx: 0,
-            members: ptr::null_mut(),
-            running: ptr::null_mut(),
-            n: 0,
-        },
+        seen: CSiftMxMembers { mx: 0, members: ptr::null_mut(), running: ptr::null_mut(), n: 0 },
         grown: 0,
         grown_from: 0,
         grown_first: 0,
@@ -302,19 +268,9 @@ fn lock_spec_touched_spill_and_mxid() {
     // SAFETY: all pointers are valid stack locals.
     unsafe {
         assert!(!sift_mx_has(&out.seen, 5));
-        assert!(sift_rs_hold_add(
-            &mut e2,
-            1,
-            100,
-            1,
-            &mut out,
-            cur_xid_is_100
-        ));
+        assert!(sift_rs_hold_add(&mut e2, 1, 100, 1, &mut out, cur_xid_is_100));
         assert_eq!(sift_rs_hold_held_mode(&e2, cur_xid_is_100), 1);
-        assert_eq!(
-            sift_rs_hold_conflict(&mut e2, 3, &out.seen, &mut out.ask, cur_xid_is_100),
-            0
-        );
+        assert_eq!(sift_rs_hold_conflict(&mut e2, 3, &out.seen, &mut out.ask, cur_xid_is_100), 0);
         assert!(sift_rs_ask_running(&mut out.ask, 200, cur_xid_is_100));
         assert!(sift_ask_must(&out.ask));
         assert!(!sift_ask_committed(&out.ask, 200));
@@ -326,11 +282,7 @@ fn lock_spec_touched_spill_and_mxid() {
 fn col_delta_epq_watch_cov_fold_and_foreign() {
     let loc = RelFileLocator::new(1663, 10, 99);
     sift_rs_epq_reset_xact();
-    let seen = CSiftColDeltaLast {
-        found: true,
-        xid: 55,
-        cid: 3,
-    };
+    let seen = CSiftColDeltaLast { found: true, xid: 55, cid: 3 };
     // SAFETY: valid pointers.
     unsafe {
         assert!(sift_rs_epq_ack_record(&loc, 10, 1, &seen));
@@ -355,20 +307,8 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
         assert!(!sift_rs_col_delta_watch_matches_fields(&w, 1, 2, 3, 4, 1));
     }
     let mut cov = [
-        CSiftCdCoverage {
-            part_gen: 7,
-            word_no: 0,
-            page_ordinal: 1,
-            flags: 0,
-            granules: 1u64 << 2,
-        },
-        CSiftCdCoverage {
-            part_gen: 7,
-            word_no: 0,
-            page_ordinal: 1,
-            flags: 0,
-            granules: 1u64 << 5,
-        },
+        CSiftCdCoverage { part_gen: 7, word_no: 0, page_ordinal: 1, flags: 0, granules: 1u64 << 2 },
+        CSiftCdCoverage { part_gen: 7, word_no: 0, page_ordinal: 1, flags: 0, granules: 1u64 << 5 },
     ];
     let merged = sift_cddir_cov_sort_merge(&mut cov);
     assert_eq!(merged, 1);
@@ -377,16 +317,8 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
         let mut cnt = 0u32;
         assert!(!sift_cddir_cov_for_gen(cov.as_ptr(), merged, 7, &mut cnt).is_null());
         assert_eq!(cnt, 1);
-        assert!(sift_cddir_cov_granule_dirty(
-            opt_slice(cov.as_ptr(), merged as usize),
-            7,
-            5
-        ));
-        assert!(!sift_cddir_cov_granule_dirty(
-            opt_slice(cov.as_ptr(), merged as usize),
-            7,
-            3
-        ));
+        assert!(sift_cddir_cov_granule_dirty(opt_slice(cov.as_ptr(), merged as usize), 7, 5));
+        assert!(!sift_cddir_cov_granule_dirty(opt_slice(cov.as_ptr(), merged as usize), 7, 3));
         let mut wanted = [0u8; 4];
         assert_eq!(
             sift_cddir_cov_mark_pages(
@@ -402,10 +334,7 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
         );
         assert_eq!(wanted, [0, 1, 0, 0]);
         let mut empty_out = [CSiftCdCoverage::default(); 4];
-        assert_eq!(
-            sift_cddir_cov_extract_records(&[], 0, opt_slice_mut(empty_out.as_mut_ptr(), 4),),
-            0
-        );
+        assert_eq!(sift_cddir_cov_extract_records(&[], 0, opt_slice_mut(empty_out.as_mut_ptr(), 4),), 0);
     }
 
     // FoldIdx
@@ -418,19 +347,9 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
         assert!(sift_col_delta_fold_idx_has_part(idx, 0));
         let mut win_hi = 0u32;
         let mut win_map: *mut c_void = ptr::null_mut();
-        assert_eq!(
-            sift_rs_fold_idx_win_probe(idx, 0, 5, false, &mut win_hi, &mut win_map),
-            0
-        );
+        assert_eq!(sift_rs_fold_idx_win_probe(idx, 0, 5, false, &mut win_hi, &mut win_map), 0);
         assert_eq!(win_hi, 6);
-        let patch = CSiftColDeltaPatch {
-            row_ordinal: 0,
-            attnum: 1,
-            flags: 0,
-            tag: 0,
-            vlen: 0,
-            val_bits: 12345,
-        };
+        let patch = CSiftColDeltaPatch { row_ordinal: 0, attnum: 1, flags: 0, tag: 0, vlen: 0, val_bits: 12345 };
         assert_eq!(sift_col_delta_patch_bits(&patch), 12345);
         sift_rs_fold_idx_drop(idx.cast::<c_void>());
     }
@@ -468,11 +387,7 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
             xmin: 60,
             cid: 1,
         };
-        let h2 = CSiftColDeltaEntryHdr {
-            tid_off: 2,
-            row_ordinal: 1,
-            ..h1
-        };
+        let h2 = CSiftColDeltaEntryHdr { tid_off: 2, row_ordinal: 1, ..h1 };
         sift_rs_foreign_keep(&h1);
         sift_rs_foreign_keep(&h2);
         sift_rs_foreign_finish(true, sorted, &fw, 1, true, 101);
@@ -483,11 +398,7 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
             unsafe { *ctx.cast::<u32>() += 1 };
             false
         }
-        sift_rs_foreign_scan_writers(
-            (1u64 << 16) | 2,
-            count_cb,
-            (&mut seen_count as *mut u32).cast::<c_void>(),
-        );
+        sift_rs_foreign_scan_writers((1u64 << 16) | 2, count_cb, (&mut seen_count as *mut u32).cast::<c_void>());
         assert_eq!(seen_count, 1);
         sift_col_delta_foreign_forget(&loc);
     }
@@ -506,10 +417,7 @@ fn vm_vac_col_am_wal_and_utility() {
         runs: [CSiftVblkRun::default(); SIFT_VBLK_RUNS_PER_REL],
         resv: [CSiftVblkResv::default(); SIFT_VBLK_MAX_RESV],
     };
-    let gaps = [
-        CSiftVmClearRange { lo: 10, hi: 15 },
-        CSiftVmClearRange { lo: 2, hi: 5 },
-    ];
+    let gaps = [CSiftVmClearRange { lo: 10, hi: 15 }, CSiftVmClearRange { lo: 2, hi: 5 }];
     // SAFETY: valid pointers.
     unsafe {
         assert_ne!(sift_rs_vm_recycle_hash64(&loc), 0);
@@ -550,16 +458,10 @@ fn vm_vac_col_am_wal_and_utility() {
     }
 
     // VM clear, orphan, counts, vacuum, cost
-    let mut ranges = [
-        CSiftVmClearRange { lo: 5, hi: 8 },
-        CSiftVmClearRange { lo: 1, hi: 4 },
-    ];
+    let mut ranges = [CSiftVmClearRange { lo: 5, hi: 8 }, CSiftVmClearRange { lo: 1, hi: 4 }];
     // SAFETY: valid pointers.
     unsafe {
-        assert_eq!(
-            sift_rs_vm_merge_ranges(opt_slice_mut(ranges.as_mut_ptr(), 2), 2),
-            1
-        );
+        assert_eq!(sift_rs_vm_merge_ranges(opt_slice_mut(ranges.as_mut_ptr(), 2), 2), 1);
         assert_eq!(ranges[0], CSiftVmClearRange { lo: 1, hi: 8 });
         assert!(sift_rs_vm_record_locked(&loc, 3));
         assert!(!sift_rs_vm_record_locked(&loc, 3));
@@ -572,32 +474,20 @@ fn vm_vac_col_am_wal_and_utility() {
         sift_rs_vm_clear_release(true, notify_noop);
 
         assert_ne!(sift_rs_vm_orphan_hash(10, 77), 0);
-        let cnt = COrphanCount {
-            orphans: AtomicU32::new(0),
-            swept: AtomicU32::new(0),
-            made: 42,
-        };
+        let cnt = COrphanCount { orphans: AtomicU32::new(0), swept: AtomicU32::new(0), made: 42 };
         sift_rs_vm_orphan_add_val(&cnt);
         let mut seen = CSiftVmOrphanSeen::default();
         sift_rs_vm_orphan_read_val(&cnt, &mut seen);
         assert_eq!((seen.orphans, seen.swept, seen.made), (1, false, 42));
         assert!(sift_rs_vm_orphan_clear_val(&cnt, &seen));
     }
-    assert!(sift_rs_vm_counts_stored(
-        1, 1, 3, 10, 5, 20, true, true, 10, 5, 20, 1, 4
-    ));
-    assert_eq!(
-        sift_rs_tbl_vacuum_tid_limit(false, false, 0, 1000, 1),
-        u64::MAX
-    );
+    assert!(sift_rs_vm_counts_stored(1, 1, 3, 10, 5, 20, true, true, 10, 5, 20, 1, 4));
+    assert_eq!(sift_rs_tbl_vacuum_tid_limit(false, false, 0, 1000, 1), u64::MAX);
     assert!(sift_rs_tbl_f2_fetch_cost(true, 100.0, 4, false) == 0.0);
     assert!(sift_rs_tbl_f2_fetch_cost(false, 100.0, 4, true) > 0.0);
 
     // col_am options & sql ACL
-    let mut items = [CSiftKeyOrderItem {
-        name: ptr::null_mut(),
-        flags: 0,
-    }; 8];
+    let mut items = [CSiftKeyOrderItem { name: ptr::null_mut(), flags: 0 }; 8];
     let mut nitems = 0;
     let mut syn_err: *const c_char = ptr::null();
     let mut eb = SiftErrBuf::default();
@@ -620,14 +510,8 @@ fn vm_vac_col_am_wal_and_utility() {
         assert!(sift_skip_index_syntax(c"a: bloom, b: trigram".as_ptr()).is_null());
         assert!(!sift_skip_index_syntax(c"a: bad".as_ptr()).is_null());
         assert!(sift_col_paths_auto(c"auto: a".as_ptr()));
-        assert_eq!(
-            CStr::from_ptr(sift_rs_col_paths_strip(c"auto: x.y".as_ptr())),
-            c"x.y"
-        );
-        assert_eq!(
-            CStr::from_ptr(sift_rs_col_key_cut_strip(c"auto: k1".as_ptr())),
-            c" k1"
-        );
+        assert_eq!(CStr::from_ptr(sift_rs_col_paths_strip(c"auto: x.y".as_ptr())), c"x.y");
+        assert_eq!(CStr::from_ptr(sift_rs_col_key_cut_strip(c"auto: k1".as_ptr())), c" k1");
         let flags = [true, false];
         let ks = [200u16, 0u16];
         assert!(sift_rs_col_sketch_validate(2, flags.as_ptr(), ks.as_ptr()).is_ok());
@@ -651,22 +535,11 @@ fn vm_vac_col_am_wal_and_utility() {
     unsafe {
         assert_eq!(CStr::from_ptr(sift_rs_tbl_wal_identify(0x10)), c"UPDATE");
         assert!(sift_rs_tbl_wal_validate(0x00, hdr_bytes.as_ptr(), 24));
-        let dlen = sift_rs_tbl_wal_desc(
-            0x00,
-            opt_slice(hdr_bytes.as_ptr(), 24),
-            24,
-            desc_buf.as_mut_ptr(),
-            desc_buf.len(),
-        );
+        let dlen =
+            sift_rs_tbl_wal_desc(0x00, opt_slice(hdr_bytes.as_ptr(), 24), 24, desc_buf.as_mut_ptr(), desc_buf.len());
         assert!(dlen > 0);
-        assert_eq!(
-            CStr::from_ptr(desc_buf.as_ptr()),
-            c"rel 1663/10/42 new 4 old 0 bytes"
-        );
-        assert_eq!(
-            sift_rs_tbl_wal_check_size(c"t".as_ptr(), 100, 50, &mut eb),
-            SiftStatus::Ok
-        );
+        assert_eq!(CStr::from_ptr(desc_buf.as_ptr()), c"rel 1663/10/42 new 4 old 0 bytes");
+        assert_eq!(sift_rs_tbl_wal_check_size(c"t".as_ptr(), 100, 50, &mut eb), SiftStatus::Ok);
     }
 
     // Utility state machines

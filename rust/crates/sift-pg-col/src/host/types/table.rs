@@ -73,12 +73,7 @@ pub struct StringInfoDataC {
 sift_pg_base::from_zeros!(StringInfoDataC);
 impl Default for StringInfoDataC {
     fn default() -> Self {
-        Self {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-        }
+        Self { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 }
     }
 }
 /// C-ABI mirror of `typedef __int128 sift_w128 __attribute__((aligned(8)))`.
@@ -94,17 +89,16 @@ pub struct SiftW128C {
 impl SiftW128C {
     #[inline]
     pub fn from_i128(v: i128) -> Self {
-        Self {
-            lo: v as u64,
-            hi: (v >> 64) as i64,
-        }
+        Self { lo: v as u64, hi: (v >> 64) as i64 }
     }
     #[inline]
     pub fn to_i128(self) -> i128 {
         ((self.hi as i128) << 64) | i128::from(self.lo)
     }
 }
-pub use sift_col_api::types_table_abi_types::{DICT_BLOCK, DICT_BLOCK_HEAD, SIFT_KTAB_MEAS, SiftCGOrdHdrC, SiftCStrPosC, SiftSegEntryC};
+pub use sift_col_api::types_table_abi_types::{
+    DICT_BLOCK, DICT_BLOCK_HEAD, SIFT_KTAB_MEAS, SiftCGOrdHdrC, SiftCStrPosC, SiftSegEntryC,
+};
 #[cfg(feature = "host-pg")]
 pub use sift_col_api::types_table_wire_types::{CJrnlCoversInfo, CParentKey, CScanKeyView, CVxidConflict};
 #[cfg(feature = "host-pg")]
@@ -214,14 +208,8 @@ pub struct SiftColDictC {
     pub id: u64,
     pub order: Option<unsafe extern "C" fn(octx: *const c_void, rows: u64) -> *const u32>,
     pub octx: *const c_void,
-    pub get: Option<
-        unsafe extern "C" fn(
-            gctx: *const c_void,
-            code: u32,
-            len: *mut u32,
-            buf: *mut c_char,
-        ) -> *const c_char,
-    >,
+    pub get:
+        Option<unsafe extern "C" fn(gctx: *const c_void, code: u32, len: *mut u32, buf: *mut c_char) -> *const c_char>,
     pub gctx: *const c_void,
 }
 sift_pg_base::from_zeros!(SiftColDictC);
@@ -257,11 +245,7 @@ pub struct SiftCDictLookC {
         nvals: c_int,
         lut: *mut u64,
     ) -> u32,
-    pub str_fn: unsafe extern "C" fn(
-        look: *const SiftCDictLookC,
-        code: u32,
-        len: *mut u32,
-    ) -> *const c_char,
+    pub str_fn: unsafe extern "C" fn(look: *const SiftCDictLookC, code: u32, len: *mut u32) -> *const c_char,
 }
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColIn` in `src/col/granule/granule.h`.

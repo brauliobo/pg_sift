@@ -47,11 +47,11 @@ const F8_EXACT_INT: f64 = 9_007_199_254_740_992.0;
 #[inline]
 pub fn chunk_val_class(enc: u16) -> u8 {
     match enc {
-        CENC_INT_FOR | CENC_INT_DELTA | CENC_INT_CONST | CENC_RLE | CENC_NUM64 | CENC_BOOL_BITS
-        | CENC_LIST_LEN | CENC_KEY_PRESENT | CENC_ALL_NULL => VAL_INT,
+        CENC_INT_FOR | CENC_INT_DELTA | CENC_INT_CONST | CENC_RLE | CENC_NUM64 | CENC_BOOL_BITS | CENC_LIST_LEN
+        | CENC_KEY_PRESENT | CENC_ALL_NULL => VAL_INT,
         CENC_FLOAT_RAW | CENC_ALP | CENC_ALP_RD | CENC_FLOAT_BSS => VAL_F8,
-        CENC_STR_INLINE | CENC_STR_BLOCK | CENC_STR_FSST | CENC_DICT_CODE | CENC_STR_VIEW
-        | CENC_UUID16 | CENC_NUM128 | CENC_INTERVAL16 | CENC_FIXED16 | CENC_STR_PROMO => VAL_STR,
+        CENC_STR_INLINE | CENC_STR_BLOCK | CENC_STR_FSST | CENC_DICT_CODE | CENC_STR_VIEW | CENC_UUID16
+        | CENC_NUM128 | CENC_INTERVAL16 | CENC_FIXED16 | CENC_STR_PROMO => VAL_STR,
         _ => VAL_NONE,
     }
 }
@@ -98,11 +98,7 @@ pub fn check_list_len_body(
     }
     let h0 = u32::from_ne_bytes([body[0], body[1], body[2], body[3]]);
     let h1 = u32::from_ne_bytes([body[4], body[5], body[6], body[7]]);
-    if h0 != nrows
-        || h1 != layout_nelems
-        || layout_nelems > max_gran_rows
-        || block_elem_off.len() < nb
-    {
+    if h0 != nrows || h1 != layout_nelems || layout_nelems > max_gran_rows || block_elem_off.len() < nb {
         return 2;
     }
     for (i, &want) in block_elem_off.iter().take(nb).enumerate() {
@@ -201,13 +197,7 @@ pub fn check_f8_zone_values(z_flags: u32, z_fmin: f64, z_fmax: f64, vals: &[f64]
 /// Verifies zone null count and key-presence flags against chunk header.
 /// Returns `0` ok, `1` null count mismatch, `2` key presence mismatch.
 #[inline]
-pub fn check_zone_header_meta(
-    z_nnull: u32,
-    z_flags: u32,
-    enc: u16,
-    nrows: u32,
-    nnonnull: u32,
-) -> u8 {
+pub fn check_zone_header_meta(z_nnull: u32, z_flags: u32, enc: u16, nrows: u32, nnonnull: u32) -> u8 {
     if z_nnull != nrows.wrapping_sub(nnonnull) {
         return 1;
     }

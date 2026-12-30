@@ -1,19 +1,18 @@
 use crate::am::util::{
-    brin_check_leaf, check_alter_deps_leaf, has_brin_idx, make_inh_alter,
-    prepare_drop_indexes_leaf, run_prepare_leaf,
+    brin_check_leaf, check_alter_deps_leaf, has_brin_idx, make_inh_alter, prepare_drop_indexes_leaf, run_prepare_leaf,
 };
 use crate::am::utility::{
-    defer_derived_begin, defer_derived_drain, rebind_read, rebind_rebuilt,
-    refresh_deferred_derived, wake_built_index, wake_reindex_begin, wake_reindex_end,
+    defer_derived_begin, defer_derived_drain, rebind_read, rebind_rebuilt, refresh_deferred_derived, wake_built_index,
+    wake_reindex_begin, wake_reindex_end,
 };
 use crate::am::utility_ddl::{check_brin_violation, derived_ddl_dispatch};
 use crate::common::{
-    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str,
-    raise_pg_err, tbl_pg_val, tbl_pg_void,
+    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val,
+    tbl_pg_void,
 };
 use crate::f2::leaf::{
-    Q_REL_NAME, Q_REL_NS, Q_UTIL_GET_VAC_WK, Q_UTIL_NODE_TAG, Q_UTIL_SET_VAC_WK,
-    sift_cache_discard_all, sift_index_retirement_begin, sift_tbl_is_table, tbl_q, tbl_q_cstr,
+    Q_REL_NAME, Q_REL_NS, Q_UTIL_GET_VAC_WK, Q_UTIL_NODE_TAG, Q_UTIL_SET_VAC_WK, sift_cache_discard_all,
+    sift_index_retirement_begin, sift_tbl_is_table, tbl_q, tbl_q_cstr,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -30,11 +29,7 @@ struct UtilityState {
 }
 impl Default for UtilityState {
     fn default() -> Self {
-        Self {
-            rewriting: false,
-            vacuum_full_rewrite: false,
-            prepared_drop: ptr::null(),
-        }
+        Self { rewriting: false, vacuum_full_rewrite: false, prepared_drop: ptr::null() }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -70,13 +65,8 @@ pub fn rewrite_source_impl(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError
     let name = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     let rel_ns = tbl_q(Q_REL_NS, rel.cast(), ptr::null(), 0) as u32;
     let Some(HostRelId(cand)) = resolve_rewrite_source(true, name, rel_ns, |HostRelId(id)| {
-        let nsp = crate::f2::pg::rel_namespace(id)
-            .map(|value| value as u64)
-            .ok()? as u32;
-        let is_sift = crate::f2::pg::is_sift_table(id)
-            .map(|value| value as u64)
-            .ok()?
-            != 0;
+        let nsp = crate::f2::pg::rel_namespace(id).map(|value| value as u64).ok()? as u32;
+        let is_sift = crate::f2::pg::is_sift_table(id).map(|value| value as u64).ok()? != 0;
         Some((nsp, is_sift))
     }) else {
         return Ok(INVALID_OID);
@@ -86,11 +76,7 @@ pub fn rewrite_source_impl(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError
 pub unsafe fn sift_tbl_rewrite_source(rel: *mut sift_abi::HostRel) -> u32 {
     unsafe { tbl_pg_val(rel, || rewrite_source_impl(rel)) }
 }
-pub unsafe extern "C" fn sift_check_alter_table_deps(
-    parse: *mut sift_abi::PgNode,
-    named: u32,
-    lock: c_int,
-) {
+pub unsafe extern "C" fn sift_check_alter_table_deps(parse: *mut sift_abi::PgNode, named: u32, lock: c_int) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             if named == INVALID_OID || parse.is_null() {
@@ -135,12 +121,7 @@ impl Drop for UtilityFinallyGuard {
         if self.wake_reindex {
             wake_reindex_end();
         }
-        let _ = tbl_q(
-            Q_UTIL_SET_VAC_WK,
-            ptr::null(),
-            ptr::null(),
-            i64::from(self.prev_workers),
-        );
+        let _ = tbl_q(Q_UTIL_SET_VAC_WK, ptr::null(), ptr::null(), i64::from(self.prev_workers));
         UTIL_STATE.with(|c| *c.borrow_mut() = self.prev_state);
     }
 }
@@ -175,21 +156,14 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
                     defer_derived,
                     deferred_out: &raw mut deferred_derived,
                 };
-                let _ = tbl_q(
-                    Q_UTIL_SET_VAC_WK,
-                    ptr::null(),
-                    ptr::null(),
-                    i64::from(pre.vacuum_parallel),
-                );
+                let _ = tbl_q(Q_UTIL_SET_VAC_WK, ptr::null(), ptr::null(), i64::from(pre.vacuum_parallel));
                 UTIL_STATE.with(|c| {
                     let mut s = c.borrow_mut();
                     s.rewriting = prev_state.rewriting || pre.rewrites_tables;
                     s.prepared_drop = pre.drop_ptr;
                     s.vacuum_full_rewrite = prev_state.vacuum_full_rewrite || pre.is_vacuum_full;
                 });
-                crate::f2::pg::utility_next(
-                    pstmt, query, params, env, dest, qc, readonly, context,
-                )?;
+                crate::f2::pg::utility_next(pstmt, query, params, env, dest, qc, readonly, context)?;
             }
             rebind_rebuilt(&rebuilt)?;
             refresh_deferred_derived(&deferred_derived)?;
@@ -209,11 +183,7 @@ pub unsafe extern "C" fn sift_tbl_wake_oids(oids: *const u32, n: c_int) {
     };
 }
 fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftError> {
-    let inh = if !pre.relids.is_null() {
-        make_inh_alter(parse)?
-    } else {
-        ptr::null_mut()
-    };
+    let inh = if !pre.relids.is_null() { make_inh_alter(parse)? } else { ptr::null_mut() };
     if pre.reindex || pre.is_concurrent_drop_index {
         unsafe { sift_index_retirement_begin() };
     }
@@ -222,9 +192,8 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
     }
     crate::f2::tuple::prepare_connect(parse)?;
     for (id, ops) in unsafe {
-        sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast()).zip(
-            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()),
-        )
+        sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()))
     } {
         let s = if id == pre.named { parse } else { inh.cast() };
         if !s.is_null() && tbl_q(Q_UTIL_NODE_TAG, s, ptr::null(), 0) == 1 {
@@ -264,23 +233,16 @@ fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
     res
 }
 fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftError> {
-    let inh = if !pre.relids.is_null() {
-        make_inh_alter(parse)?
-    } else {
-        ptr::null_mut()
-    };
+    let inh = if !pre.relids.is_null() { make_inh_alter(parse)? } else { ptr::null_mut() };
     let tag = tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0);
     if tag == 3 {
-        let cr = core::ptr::with_exposed_provenance_mut::<u8>(crate::f2::ast::create_partition(
-            parse.cast(),
-        )? as usize);
+        let cr = core::ptr::with_exposed_provenance_mut::<u8>(crate::f2::ast::create_partition(parse.cast())? as usize);
         if !cr.is_null() {
             check_part_pub_leaf(cr.cast())?;
         }
     } else if tag == 1 {
         let info = crate::f2::ast::alter_stmt(parse.cast())?;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(info.commands.cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(info.commands.cast()) } {
             let ci = crate::f2::ast::alter_command(item.cast())?;
             if ci.kind == 9 && !ci.partition.is_null() {
                 check_part_pub_leaf(ci.partition)?;
@@ -291,17 +253,12 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
         unsafe { sift_cache_discard_all() };
     }
     for (id, fallback_ops) in unsafe {
-        sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast()).zip(
-            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()),
-        )
+        sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()))
     } {
         let s = if id == pre.named { parse } else { inh.cast() };
         let r = crate::f2::pg::open_relation(id, 0)?;
-        let ops = if unsafe { sift_tbl_is_table(r) } {
-            crate::f2::pg::format_ops(r)?
-        } else {
-            fallback_ops.cast()
-        };
+        let ops = if unsafe { sift_tbl_is_table(r) } { crate::f2::pg::format_ops(r)? } else { fallback_ops.cast() };
         let res = crate::f2::pg::ddl_after(ops, r, s.cast());
         let _ = crate::f2::pg::close_relation(r, 0);
         res?;

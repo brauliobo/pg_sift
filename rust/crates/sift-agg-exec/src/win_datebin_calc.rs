@@ -37,10 +37,7 @@ pub fn validate_datebin_stride(origin: i64, month: i32, day: i32, time_us: i64) 
     } else if month != 0 {
         (SDB_STRIDE_MONTHS, 0)
     } else {
-        match i64::from(day)
-            .checked_mul(USECS_PER_DAY)
-            .and_then(|d| d.checked_add(time_us))
-        {
+        match i64::from(day).checked_mul(USECS_PER_DAY).and_then(|d| d.checked_add(time_us)) {
             None => (SDB_INTERVAL_RANGE, 0),
             Some(us) if us <= 0 => (SDB_STRIDE_NOT_POSITIVE, 0),
             Some(us) => (SDB_OK_CODE, us),

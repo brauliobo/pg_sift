@@ -78,13 +78,7 @@ impl RowTestsScratch {
 
 /// Initializes a 1024-element chunk mask for `[lo, hi)` starting at 64-aligned `at`.
 #[inline]
-pub fn init_chunk_mask(
-    lo: u32,
-    hi: u32,
-    at: u32,
-    active: Option<&[u64]>,
-    chunk: &mut [u64; VEC_WORDS],
-) -> (u32, u32) {
+pub fn init_chunk_mask(lo: u32, hi: u32, at: u32, active: Option<&[u64]>, chunk: &mut [u64; VEC_WORDS]) -> (u32, u32) {
     let cnt = (VEC_LEN as u32).min(hi.saturating_sub(at));
     let words = cnt.div_ceil(64);
     let base_w = (at / 64) as usize;
@@ -154,11 +148,7 @@ pub fn rebase_offsets(src: &[u32], dst: &mut [u32]) -> (u32, u32, u32) {
 /// Returns `Ok(true)` if an element passed, `Ok(false)` if none passed and no late error occurred,
 /// or `Err(elem_idx)` if element `elem_idx` had a late error before any element passed.
 #[inline]
-pub fn find_first_pass_or_late_err(
-    keep: &[u64],
-    nel: u32,
-    late_has_err: Option<&[bool]>,
-) -> Result<bool, u32> {
+pub fn find_first_pass_or_late_err(keep: &[u64], nel: u32, late_has_err: Option<&[bool]>) -> Result<bool, u32> {
     for e in 0..nel {
         let w = (e / 64) as usize;
         let bit = ((keep[w] >> (e & 63)) & 1) != 0;
@@ -176,12 +166,7 @@ pub fn find_first_pass_or_late_err(
 
 /// Builds the initial `obs_mask` of matched active rows for `filter_lookup_on`.
 #[inline]
-pub fn build_matched_mask(
-    bs_mask: &[u64],
-    words: usize,
-    matches: &[u32],
-    obs_mask: &mut [u64],
-) -> u64 {
+pub fn build_matched_mask(bs_mask: &[u64], words: usize, matches: &[u32], obs_mask: &mut [u64]) -> u64 {
     let mut pending = 0u64;
     for w in 0..words {
         let mut m = 0u64;
@@ -225,11 +210,7 @@ pub fn advance_lookup_on_retry(
                 continue;
             }
             let cur = matches[r];
-            let nxt = if dense || cur == 0 {
-                0
-            } else {
-                next_chain[(cur - 1) as usize]
-            };
+            let nxt = if dense || cur == 0 { 0 } else { next_chain[(cur - 1) as usize] };
             matches[r] = nxt;
             if nxt != 0 {
                 retry |= 1u64 << bit;

@@ -13,10 +13,7 @@ pub(crate) const COLT_INT8: i32 = 4;
 
 /// Formats `name.k1.k2` for a JSONB leaf path; returns `None` if any key contains `.[]*#`.
 pub fn format_leaf_path(name: &str, keys: &[&str]) -> Option<String> {
-    let special = |k: &&str| {
-        k.bytes()
-            .any(|b| matches!(b, b'.' | b'[' | b']' | b'*' | b'#'))
-    };
+    let special = |k: &&str| k.bytes().any(|b| matches!(b, b'.' | b'[' | b']' | b'*' | b'#'));
     (!keys.iter().any(special)).then(|| keys.iter().fold(name.to_owned(), |path, k| path + "." + k))
 }
 
@@ -42,12 +39,7 @@ pub const fn float_int_eligible(
     iv: i64,
 ) -> bool {
     const MAX_EXACT: i64 = 1i64 << 53;
-    containment
-        && !is_table
-        && store == COLS_F8
-        && doc_attno < ixpr_vatt
-        && iv >= -MAX_EXACT
-        && iv <= MAX_EXACT
+    containment && !is_table && store == COLS_F8 && doc_attno < ixpr_vatt && iv >= -MAX_EXACT && iv <= MAX_EXACT
 }
 
 /// Action to emit for one scalar JSONB value in `lower_scalar`.
@@ -108,9 +100,7 @@ pub const fn classify_scalar_lower(
             }
         }
         3 => {
-            if num_int_ok
-                && float_int_eligible(containment, is_table, store, doc_attno, ixpr_vatt, num_iv)
-            {
+            if num_int_ok && float_int_eligible(containment, is_table, store, doc_attno, ixpr_vatt, num_iv) {
                 ScalarLowerAction::FloatIntMember
             } else if int_leaf && num_int_ok && leaf_int_in_range(col_type, num_iv) {
                 ScalarLowerAction::IntHeld
@@ -146,32 +136,16 @@ pub fn plan_path_exists_arms(
     let mut arms = Vec::with_capacity(6);
     match lit_kind {
         b'z' => {
-            arms.push(PathCaseArm {
-                json_type: "null",
-                kind: 0,
-                const_val: !ne,
-            });
-            arms.push(PathCaseArm {
-                json_type: "array",
-                kind: 0,
-                const_val: ne,
-            });
-            arms.push(PathCaseArm {
-                json_type: "object",
-                kind: 0,
-                const_val: ne,
-            });
+            arms.push(PathCaseArm { json_type: "null", kind: 0, const_val: !ne });
+            arms.push(PathCaseArm { json_type: "array", kind: 0, const_val: ne });
+            arms.push(PathCaseArm { json_type: "object", kind: 0, const_val: ne });
         }
         b's' | b'b' => {
             if !text_leaf {
                 return None;
             }
             arms.push(PathCaseArm {
-                json_type: if lit_kind == b's' {
-                    "string"
-                } else {
-                    "boolean"
-                },
+                json_type: if lit_kind == b's' { "string" } else { "boolean" },
                 kind: 1,
                 const_val: false,
             });
@@ -180,16 +154,8 @@ pub fn plan_path_exists_arms(
             if !int_leaf || !num_int_ok || !leaf_int_in_range(col_type, num_iv) {
                 return None;
             }
-            arms.push(PathCaseArm {
-                json_type: "number",
-                kind: 2,
-                const_val: false,
-            });
-            arms.push(PathCaseArm {
-                json_type: "number",
-                kind: 0,
-                const_val: ne,
-            });
+            arms.push(PathCaseArm { json_type: "number", kind: 2, const_val: false });
+            arms.push(PathCaseArm { json_type: "number", kind: 0, const_val: ne });
         }
     }
     let own_type = match lit_kind {
@@ -200,11 +166,7 @@ pub fn plan_path_exists_arms(
     };
     for &sc in &SCALARS {
         if sc != own_type {
-            arms.push(PathCaseArm {
-                json_type: sc,
-                kind: 0,
-                const_val: ne && (lit_kind == b'z' || sc == "null"),
-            });
+            arms.push(PathCaseArm { json_type: sc, kind: 0, const_val: ne && (lit_kind == b'z' || sc == "null") });
         }
     }
     Some(arms)
@@ -232,11 +194,7 @@ pub const fn classify_null_test_fold(
     arg_discardable: bool,
 ) -> NullFoldAction {
     if is_direct_notnull_var {
-        return if direct_is_not_null {
-            NullFoldAction::ConstTrue
-        } else {
-            NullFoldAction::ConstFalse
-        };
+        return if direct_is_not_null { NullFoldAction::ConstTrue } else { NullFoldAction::ConstFalse };
     }
     if !arg_is_nonrow_nulltest {
         return NullFoldAction::None;

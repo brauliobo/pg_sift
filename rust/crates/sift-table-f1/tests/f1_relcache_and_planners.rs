@@ -8,8 +8,7 @@ fn make_wbuf_page(gen_id: u64, nrows: u16, flags: u16, slot1: u16, inline_len: u
     let special = (SIFT_RS_BLCKSZ - 16) as u16;
     pg[14..16].copy_from_slice(&special.to_le_bytes());
     pg[16..18].copy_from_slice(&special.to_le_bytes());
-    pg[special as usize..special as usize + 2]
-        .copy_from_slice(&(SiftPageType::WbufData as u16).to_le_bytes());
+    pg[special as usize..special as usize + 2].copy_from_slice(&(SiftPageType::WbufData as u16).to_le_bytes());
     pg[special as usize + 8..special as usize + 16].copy_from_slice(&gen_id.to_le_bytes());
     let data = &mut pg[24..special as usize];
     data[4..6].copy_from_slice(&nrows.to_le_bytes());
@@ -61,11 +60,7 @@ fn inline_row_cannot_be_longer_than_its_stored_bytes() {
         (9000, SIFT_TBL_REC_OVF, 0, true),
     ] {
         let page = page_with_row_len(row_len, flags, inline_len);
-        assert_eq!(
-            find_page_rec_offset(&page, 42, 1).is_ok(),
-            found,
-            "row_len {row_len} flags {flags}"
-        );
+        assert_eq!(find_page_rec_offset(&page, 42, 1).is_ok(), found, "row_len {row_len} flags {flags}");
     }
 }
 
@@ -78,10 +73,7 @@ fn minimal_tuple_length_matches_its_bytes() {
     };
     assert!(check_minimal_tuple(&tuple(32, 32)).is_ok());
     for (stated, held) in [(33, 32), (8192, 32), (31, 32), (8, 8)] {
-        assert!(
-            check_minimal_tuple(&tuple(stated, held)).is_err(),
-            "stated {stated} held {held}"
-        );
+        assert!(check_minimal_tuple(&tuple(stated, held)).is_err(), "stated {stated} held {held}");
     }
     assert!(check_minimal_tuple(&[]).is_err());
 }

@@ -1,7 +1,5 @@
 use crate::abi::consts::SIFT_TBL_REC_DEAD;
-use crate::dml::mvcc::{
-    CSiftTblDel, CSiftTblRowVer, sift_tbl_del_state, sift_tbl_visible, sift_tbl_xid_removable,
-};
+use crate::dml::mvcc::{CSiftTblDel, CSiftTblRowVer, sift_tbl_del_state, sift_tbl_visible, sift_tbl_xid_removable};
 use sift_abi::HostRel;
 use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_table_f1::mvcc::DelState;
@@ -36,15 +34,11 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
             break;
         }
         c.index -= 1;
-        c.first = c
-            .first
-            .wrapping_sub(seg_slice[c.index as usize].npages as u32);
+        c.first = c.first.wrapping_sub(seg_slice[c.index as usize].npages as u32);
         c.transitions += 1;
         c.comparisons += 1;
     }
-    while (c.index as usize) < seg_slice.len()
-        && ordinal >= c.first + seg_slice[c.index as usize].npages as u32
-    {
+    while (c.index as usize) < seg_slice.len() && ordinal >= c.first + seg_slice[c.index as usize].npages as u32 {
         c.first += seg_slice[c.index as usize].npages as u32;
         c.index += 1;
         c.transitions += 1;
@@ -57,11 +51,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     *page_idx_out = ordinal - c.first;
     true
 }
-pub(crate) fn sift_rs_f1_scan_find_vblock_seg(
-    segs: &[CSiftTblScanSeg],
-    nseg: i32,
-    vblock: u32,
-) -> i32 {
+pub(crate) fn sift_rs_f1_scan_find_vblock_seg(segs: &[CSiftTblScanSeg], nseg: i32, vblock: u32) -> i32 {
     if nseg <= 0 || segs.is_empty() {
         return -1;
     }
@@ -77,12 +67,7 @@ pub(crate) fn sift_rs_f1_scan_find_vblock_seg(
     })
     .map_or(-1, |mid| mid as i32)
 }
-pub(crate) fn sift_rs_f1_analyze_group_vblock(
-    ranges: &[u64],
-    nranges: i32,
-    mut n: u64,
-    vblock_out: &mut u32,
-) -> bool {
+pub(crate) fn sift_rs_f1_analyze_group_vblock(ranges: &[u64], nranges: i32, mut n: u64, vblock_out: &mut u32) -> bool {
     if nranges <= 0 || ranges.is_empty() {
         return false;
     }
@@ -132,8 +117,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
     unsafe {
         let (mut del, mut latest) = (*first, 0u32);
         loop {
-            let gone = (del.state == DelState::Deleted as i32
-                || del.state == DelState::Updated as i32)
+            let gone = (del.state == DelState::Deleted as i32 || del.state == DelState::Updated as i32)
                 && sift_tbl_xid_removable(rel, del.xid);
             if !gone {
                 *xid_out = latest;
@@ -164,11 +148,7 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
     unsafe {
         let r = &*rv;
         let verdict = if mvcc {
-            if sift_tbl_visible(rel, st, snap, rv) {
-                BUILD_LIVE
-            } else {
-                BUILD_SKIP
-            }
+            if sift_tbl_visible(rel, st, snap, rv) { BUILD_LIVE } else { BUILD_SKIP }
         } else {
             let mut skip = false;
             if r.xmin >= FIRST_NORMAL_XID {
@@ -182,9 +162,7 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
                             if anyvisible {
                                 return Ok(BUILD_LIVE);
                             }
-                            sift_pg_base::guard::call_host(|eb| {
-                                sift_t1_xact_wait_try(rel, r.xmin, eb)
-                            })?;
+                            sift_pg_base::guard::call_host(|eb| sift_t1_xact_wait_try(rel, r.xmin, eb))?;
                             if !sift_t1_xid_did_commit(r.xmin) {
                                 skip = true;
                             }
@@ -225,8 +203,6 @@ pub(crate) fn sift_rs_f1_gscan_win_rows(point: bool, work_mem_bytes: u64, natts:
     }
     let cols = natts.max(1) as u64;
     let raw = work_mem_bytes / WIN_SHARE / WIN_ROW_BYTES / cols;
-    let clamped = raw
-        .max(WIN_MIN_ROWS as u64)
-        .min(SIFT_COL_UNIT_MAX_ROWS as u64) as u32;
+    let clamped = raw.max(WIN_MIN_ROWS as u64).min(SIFT_COL_UNIT_MAX_ROWS as u64) as u32;
     clamped & !63u32
 }

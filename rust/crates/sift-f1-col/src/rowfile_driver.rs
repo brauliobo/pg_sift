@@ -109,23 +109,10 @@ pub struct RowFileDriver<B> {
 
 impl<B: RowBuf> RowFileDriver<B> {
     pub fn new(block: usize, mem: bool, has_file: bool, versions: bool, blk: B) -> Self {
-        Self {
-            block,
-            mem,
-            has_file,
-            versions,
-            bytes: 0,
-            reading: false,
-            blk,
-            at: 0,
-            blocks: VecDeque::new(),
-        }
+        Self { block, mem, has_file, versions, bytes: 0, reading: false, blk, at: 0, blocks: VecDeque::new() }
     }
 
-    pub(crate) fn flush_block<H: RowFileHost<Buf = B>>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<(), SiftError> {
+    pub(crate) fn flush_block<H: RowFileHost<Buf = B>>(&mut self, host: &mut H) -> Result<(), SiftError> {
         if self.blk.is_empty() {
             return Ok(());
         }
@@ -139,11 +126,7 @@ impl<B: RowBuf> RowFileDriver<B> {
                 stored = clen as u32;
             }
         }
-        let payload = if stored < raw {
-            &packed.as_slice()[..stored as usize]
-        } else {
-            self.blk.as_slice()
-        };
+        let payload = if stored < raw { &packed.as_slice()[..stored as usize] } else { self.blk.as_slice() };
         let mut hdr = [0u8; 8];
         hdr[0..4].copy_from_slice(&raw.to_ne_bytes());
         hdr[4..8].copy_from_slice(&stored.to_ne_bytes());
@@ -153,10 +136,7 @@ impl<B: RowBuf> RowFileDriver<B> {
         } else if self.mem {
             let mut data = self.blk.empty();
             data.push_slice(payload)?;
-            self.blocks.push_back(MemBlock {
-                raw: raw as usize,
-                data,
-            });
+            self.blocks.push_back(MemBlock { raw: raw as usize, data });
         }
         self.bytes += 8 + u64::from(stored);
         self.blk.resize(0)
@@ -198,15 +178,10 @@ impl<B: RowBuf> RowFileDriver<B> {
         if host.decompress(host.alg(), packed, self.blk.as_mut_slice())? {
             return Ok(());
         }
-        Err(SiftError::invariant(format!(
-            "sift_col build: a block of {what} does not decompress"
-        )))
+        Err(SiftError::invariant(format!("sift_col build: a block of {what} does not decompress")))
     }
 
-    fn load_next_block<H: RowFileHost<Buf = B>>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<bool, SiftError> {
+    fn load_next_block<H: RowFileHost<Buf = B>>(&mut self, host: &mut H) -> Result<bool, SiftError> {
         if self.mem {
             let Some(m) = self.blocks.pop_front() else {
                 return Ok(false);

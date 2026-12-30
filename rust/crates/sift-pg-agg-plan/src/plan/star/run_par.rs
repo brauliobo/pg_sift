@@ -11,11 +11,7 @@ pub struct CStarRunParView {
 }
 #[inline]
 unsafe fn run_view(r: *const sift_abi::PgNode) -> CStarRunParView {
-    let mut v = CStarRunParView {
-        ndims: 0,
-        dim: core::ptr::null_mut(),
-        found: core::ptr::null_mut(),
-    };
+    let mut v = CStarRunParView { ndims: 0, dim: core::ptr::null_mut(), found: core::ptr::null_mut() };
     unsafe { crate::plan::star::host::sift_star_host_run_view(r.cast(), (&raw mut v).cast()) };
     v
 }
@@ -27,11 +23,7 @@ fn dim_flat_bytes(v: &CStarRunParView, d: usize) -> u64 {
             return sift_agg_found_flat_bytes(f.cast());
         }
         let dim = v.dim.add(d);
-        if !(*dim).lazy.is_null() {
-            0
-        } else {
-            sift_star_dim_flat_bytes(&*dim)
-        }
+        if !(*dim).lazy.is_null() { 0 } else { sift_star_dim_flat_bytes(&*dim) }
     }
 }
 pub unsafe fn sift_agg_star_flat_bytes(r: *const sift_abi::handles::SiftAggStarRun) -> u64 {
@@ -43,10 +35,7 @@ pub unsafe fn sift_agg_star_flat_bytes(r: *const sift_abi::handles::SiftAggStarR
     }
     bytes
 }
-pub unsafe fn sift_agg_star_flat_write(
-    r: *const sift_abi::handles::SiftAggStarRun,
-    dst: *mut c_char,
-) -> u64 {
+pub unsafe fn sift_agg_star_flat_write(r: *const sift_abi::handles::SiftAggStarRun, dst: *mut c_char) -> u64 {
     unsafe {
         let v = run_view(r.cast());
         let ndims = v.ndims as usize;

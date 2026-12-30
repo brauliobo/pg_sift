@@ -1,10 +1,9 @@
 use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
-    copy_predicate, copy_relname, pg_env, pg_list_free, pg_list_len, pg_list_nth, plan_rel_info,
-    pp_agg_pgexpr_vars, pp_derived_plan_base_oid, pp_index_close, pp_index_open, pp_lookup_relid,
-    rel_info, rel_schema, sift_pg_pp_collect_query_rels, sift_pg_pp_node_view,
-    sift_pg_pp_note_stat,
+    copy_predicate, copy_relname, pg_env, pg_list_free, pg_list_len, pg_list_nth, plan_rel_info, pp_agg_pgexpr_vars,
+    pp_derived_plan_base_oid, pp_index_close, pp_index_open, pp_lookup_relid, rel_info, rel_schema,
+    sift_pg_pp_collect_query_rels, sift_pg_pp_node_view, sift_pg_pp_note_stat,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
 use crate::common::call_eb;
@@ -126,11 +125,7 @@ unsafe extern "C" fn lookup_glob_gone(arg: *mut c_void) {
     });
 }
 unsafe fn ensure_glob_slot(glob: usize, cx: *mut sift_abi::HostMemCtx) -> Result<usize, SiftError> {
-    let existing = with_caches(|pc| {
-        pc.slots
-            .iter()
-            .position(|s| s.as_ref().is_some_and(|x| x.glob == glob))
-    });
+    let existing = with_caches(|pc| pc.slots.iter().position(|s| s.as_ref().is_some_and(|x| x.glob == glob)));
     if let Some(idx) = existing {
         return Ok(idx);
     }
@@ -145,11 +140,7 @@ unsafe fn ensure_glob_slot(glob: usize, cx: *mut sift_abi::HostMemCtx) -> Result
     Ok(with_caches(|pc| {
         let idx = pc.next_slot & 3;
         pc.next_slot = pc.next_slot.wrapping_add(1);
-        pc.slots[idx] = Some(LookupCacheSlot {
-            glob,
-            state: LookupPlanState::new(),
-            cands: HashMap::new(),
-        });
+        pc.slots[idx] = Some(LookupCacheSlot { glob, state: LookupPlanState::new(), cands: HashMap::new() });
         idx
     }))
 }
@@ -162,10 +153,9 @@ unsafe fn lookup_level_ensure(
 ) -> Result<(), SiftError> {
     unsafe {
         let fresh = with_caches(|pc| {
-            pc.slots[slot_idx].as_ref().is_some_and(|s| {
-                s.state
-                    .level_is_fresh(level as usize, parse as usize, rtable_len)
-            })
+            pc.slots[slot_idx]
+                .as_ref()
+                .is_some_and(|s| s.state.level_is_fresh(level as usize, parse as usize, rtable_len))
         });
         if fresh {
             sift_pg_pp_note_stat(2);
@@ -173,8 +163,7 @@ unsafe fn lookup_level_ensure(
         }
         let Some(mut tmp) = with_caches(|pc| {
             let s = pc.slots[slot_idx].as_mut()?;
-            s.state
-                .level_reset(level as usize, parse as usize, rtable_len);
+            s.state.level_reset(level as usize, parse as usize, rtable_len);
             Some(core::mem::replace(&mut s.state, LookupPlanState::new()))
         }) else {
             return Ok(());
@@ -228,10 +217,7 @@ pub(super) unsafe fn lookup_rels_match(
         lookup_level_ensure(slot_idx, top, top_parse, top_rtlen, true)?;
         let (mut f0, mut f1) = with_caches(|pc| {
             pc.slots[slot_idx].as_ref().map_or((false, false), |s| {
-                (
-                    s.state.level_has_relid(top as usize, relid0),
-                    s.state.level_has_relid(top as usize, relid1),
-                )
+                (s.state.level_has_relid(top as usize, relid0), s.state.level_has_relid(top as usize, relid1))
             })
         });
         if f0 && f1 {
@@ -241,11 +227,8 @@ pub(super) unsafe fn lookup_rels_match(
             if q.is_null() {
                 continue;
             }
-            let covered = with_caches(|pc| {
-                pc.slots[slot_idx]
-                    .as_ref()
-                    .is_some_and(|s| s.state.is_covered(q as usize, rtlen))
-            });
+            let covered =
+                with_caches(|pc| pc.slots[slot_idx].as_ref().is_some_and(|s| s.state.is_covered(q as usize, rtlen)));
             if covered {
                 sift_pg_pp_note_stat(2);
                 continue;
@@ -253,10 +236,7 @@ pub(super) unsafe fn lookup_rels_match(
             lookup_level_ensure(slot_idx, level, q, rtlen, false)?;
             let (h0, h1) = with_caches(|pc| {
                 pc.slots[slot_idx].as_ref().map_or((false, false), |s| {
-                    (
-                        s.state.level_has_relid(level as usize, relid0),
-                        s.state.level_has_relid(level as usize, relid1),
-                    )
+                    (s.state.level_has_relid(level as usize, relid0), s.state.level_has_relid(level as usize, relid1))
                 })
             });
             f0 |= h0;
@@ -268,11 +248,7 @@ pub(super) unsafe fn lookup_rels_match(
         Ok(false)
     }
 }
-unsafe fn find_lookup_raw(
-    schema: *const SiftColSchema,
-    group_leaf: c_int,
-    name: *const c_char,
-) -> c_int {
+unsafe fn find_lookup_raw(schema: *const SiftColSchema, group_leaf: c_int, name: *const c_char) -> c_int {
     unsafe {
         let Some(sc) = schema.as_ref() else {
             return -1;
@@ -293,11 +269,7 @@ unsafe fn find_lookup_raw(
                 && col.kind == SIFT_COLK_SCALAR
                 && col.lane == 0
                 && (col.flags & SIFT_COLD_DERIVED) == 0;
-            let pstr = if ok && !col.path.is_null() {
-                CStr::from_ptr(col.path).to_str().unwrap_or("")
-            } else {
-                ""
-            };
+            let pstr = if ok && !col.path.is_null() { CStr::from_ptr(col.path).to_str().unwrap_or("") } else { "" };
             col_tuples.push((c_int::from(col.parent), ok, pstr));
         }
         find_lookup_raw_leaf(gpath, name_s, &col_tuples)
@@ -360,10 +332,7 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
         return -1;
     }
     unsafe {
-        for (i, d) in sift_pg_base::guard::opt_slice(sc.cols, sc.ncols.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, d) in sift_pg_base::guard::opt_slice(sc.cols, sc.ncols.max(0) as usize).iter().enumerate() {
             let has_path = !d.path.is_null() && *d.path != 0;
             if c_int::from(d.attno) == c.attno && !has_path {
                 return i as c_int;
@@ -385,26 +354,17 @@ unsafe fn lookup_col_match(
         if c.derive > 0 {
             let d = &spec.derive[(c.derive - 1) as usize];
             if d.kind == SVD_PG_EXPR {
-                let mut it: Box<CSiftAggPgItem> =
-                    Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
-                sift_agg_pgexpr_item(
-                    ptr::from_ref(spec),
-                    ptr::from_ref(d),
-                    ptr::from_mut(it.as_mut()),
-                );
+                let mut it: Box<CSiftAggPgItem> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
+                sift_agg_pgexpr_item(ptr::from_ref(spec), ptr::from_ref(d), ptr::from_mut(it.as_mut()));
                 for j in 0..(it.nin.max(0) as usize) {
-                    if lookup_col_match(spec, pc, schema, &it.col[j], leaf_fn, want_all, check_attr)
-                        != want_all
-                    {
+                    if lookup_col_match(spec, pc, schema, &it.col[j], leaf_fn, want_all, check_attr) != want_all {
                         return !want_all;
                     }
                 }
                 return want_all;
             }
             for j in 0..(d.ncond.max(0) as usize) {
-                if lookup_col_match(spec, pc, schema, &d.cond[j], leaf_fn, want_all, check_attr)
-                    != want_all
-                {
+                if lookup_col_match(spec, pc, schema, &d.cond[j], leaf_fn, want_all, check_attr) != want_all {
                     return !want_all;
                 }
             }
@@ -412,11 +372,7 @@ unsafe fn lookup_col_match(
         }
         if c.src == SAGG_SRC_ELEM {
             let e = &(*spec.ext).elem;
-            let leaf = if c.slot >= 0 && c.slot < e.ncols {
-                e.col_leaf[c.slot as usize]
-            } else {
-                -1
-            };
+            let leaf = if c.slot >= 0 && c.slot < e.ncols { e.col_leaf[c.slot as usize] } else { -1 };
             return leaf_fn(pc, leaf);
         }
         if check_attr && c.src == SAGG_SRC_ATTR {
@@ -454,8 +410,7 @@ unsafe fn lookup_expr_match(
             if ridx >= 0 && ridx < x.nrcol {
                 let rc = &x.rcol[ridx as usize];
                 if rc.src == SAGG_SRC_ELEM
-                    && lookup_col_match(spec, pc, schema, rc, leaf_fn, want_all, check_attr)
-                        != want_all
+                    && lookup_col_match(spec, pc, schema, rc, leaf_fn, want_all, check_attr) != want_all
                 {
                     res = !want_all;
                     break;
@@ -484,15 +439,7 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
         }
         let resid = (*spec.ext).resid;
         for r in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(resid.cast()) {
-            if lookup_expr_match(
-                spec,
-                pc,
-                ptr::null(),
-                r.cast_const().cast(),
-                cand_leaf_is_key,
-                false,
-                false,
-            )? {
+            if lookup_expr_match(spec, pc, ptr::null(), r.cast_const().cast(), cand_leaf_is_key, false, false)? {
                 return Ok(false);
             }
         }
@@ -531,15 +478,7 @@ pub(super) unsafe fn lookup_dims_cover(
             }
         }
         for r in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.resid.cast()) {
-            if !lookup_expr_match(
-                spec,
-                pc,
-                schema,
-                r.cast_const().cast(),
-                cand_leaf_covered,
-                true,
-                true,
-            )? {
+            if !lookup_expr_match(spec, pc, schema, r.cast_const().cast(), cand_leaf_covered, true, true)? {
                 return Ok(false);
             }
         }
@@ -585,8 +524,7 @@ pub(super) unsafe fn load_cand_lookup(
             flags.push(cd.flags);
             leaves.push(&cd.dim_leaf[..usize::from(cd.ndims)]);
         }
-        let (mask, overall) =
-            analyze_lookup_cubes(entry.lookup_ncols, entry.lookup_raw_leaf, &flags, &leaves);
+        let (mask, overall) = analyze_lookup_cubes(entry.lookup_ncols, entry.lookup_raw_leaf, &flags, &leaves);
         entry.lookup_out_mask = mask;
         entry.has_overall_rollup = overall;
         Ok(())
@@ -624,9 +562,7 @@ pub(super) unsafe fn plan_cand_get(
                 }
                 pc.memo_cands.get(&key).cloned()
             } else if let Some(slot_idx) = slot_opt {
-                pc.slots[slot_idx]
-                    .as_ref()
-                    .and_then(|s| s.cands.get(&key).cloned())
+                pc.slots[slot_idx].as_ref().and_then(|s| s.cands.get(&key).cloned())
             } else {
                 None
             }
@@ -641,18 +577,10 @@ pub(super) unsafe fn plan_cand_get(
                 }
                 e
             } else {
-                PreaggPlanCand {
-                    inval: env.inval,
-                    cid: env.cid,
-                    ..PreaggPlanCand::default()
-                }
+                PreaggPlanCand { inval: env.inval, cid: env.cid, ..PreaggPlanCand::default() }
             }
         } else {
-            PreaggPlanCand {
-                inval: env.inval,
-                cid: env.cid,
-                ..PreaggPlanCand::default()
-            }
+            PreaggPlanCand { inval: env.inval, cid: env.cid, ..PreaggPlanCand::default() }
         };
         let index = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
         if index.is_null() {

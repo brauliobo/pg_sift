@@ -1,7 +1,7 @@
 use crate::f2::scope::unnest::two::outer::STREAM_MAX_AGGS;
 use crate::f2::scope::unnest::two::par_fold::{
-    ContKind, SIFT_VEC_WORDS, STREAM_PAR_OVERFLOW, SlotState, StreamParState, fold_batch,
-    pg_two_par_call_serial, pg_two_par_emit_result, pg_two_par_pool_start, vec_valid_at,
+    ContKind, SIFT_VEC_WORDS, STREAM_PAR_OVERFLOW, SlotState, StreamParState, fold_batch, pg_two_par_call_serial,
+    pg_two_par_emit_result, pg_two_par_pool_start, vec_valid_at,
 };
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
@@ -208,11 +208,7 @@ impl StreamParState {
         if unsafe { *self.rejected_ptr } {
             return Ok(None);
         }
-        let inflight = self
-            .queue_mu
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .inflight;
+        let inflight = self.queue_mu.lock().unwrap_or_else(|e| e.into_inner()).inflight;
         if inflight >= self.nslots {
             self.reclaim(self.nslots - 1)?;
         }
@@ -236,14 +232,7 @@ impl StreamParState {
         self.stage_idx = next_idx;
         if !self.started {
             let self_ptr = (&raw mut *self).cast();
-            unsafe {
-                pg_two_par_pool_start(
-                    self.threads as i32,
-                    stream_work_cb,
-                    stream_stop_cb,
-                    self_ptr,
-                )
-            }?;
+            unsafe { pg_two_par_pool_start(self.threads as i32, stream_work_cb, stream_stop_cb, self_ptr) }?;
             self.started = true;
         }
         {
@@ -281,19 +270,12 @@ impl StreamParState {
                 dst.rows[i] = i as u16;
             }
             for k in 0..nkeys {
-                let typid = if ((self.coded >> k) & 1) != 0 {
-                    20
-                } else {
-                    self.info.key_typid[k]
-                };
+                let typid = if ((self.coded >> k) & 1) != 0 { 20 } else { self.info.key_typid[k] };
                 for i in 0..n_u {
                     let sr = src.rows[ts + i];
                     if vec_valid_at(&src.keyvec[k], sr) {
-                        dst.key_data[k][i] = crate::scope::unnest::two_plan::spine::two_stream_word(
-                            &src.keyvec[k],
-                            typid,
-                            sr,
-                        );
+                        dst.key_data[k][i] =
+                            crate::scope::unnest::two_plan::spine::two_stream_word(&src.keyvec[k], typid, sr);
                         dst.key_valid[k][i >> 6] |= 1u64 << (i & 63);
                     }
                 }
@@ -324,16 +306,8 @@ impl StreamParState {
     }
     pub(crate) fn publish_stage(&mut self, keep_tail: bool) -> Result<(), SiftError> {
         let cur = self.stage_idx;
-        let ncomplete = if keep_tail {
-            self.pool[cur].nfacts - 1
-        } else {
-            self.pool[cur].nfacts
-        };
-        let tail_start = if keep_tail {
-            self.pool[cur].fact[usize::from(ncomplete)]
-        } else {
-            self.pool[cur].nrows
-        };
+        let ncomplete = if keep_tail { self.pool[cur].nfacts - 1 } else { self.pool[cur].nfacts };
+        let tail_start = if keep_tail { self.pool[cur].fact[usize::from(ncomplete)] } else { self.pool[cur].nrows };
         if ncomplete == 0 || tail_start == 0 {
             return Ok(());
         }
@@ -475,18 +449,13 @@ impl StreamParState {
                 b.rows[base + i] = (base + i) as u16;
             }
             for k in 0..(self.info.nkeys as usize) {
-                let typid = if ((self.coded >> k) & 1) != 0 {
-                    20
-                } else {
-                    self.info.key_typid[k]
-                };
+                let typid = if ((self.coded >> k) & 1) != 0 { 20 } else { self.info.key_typid[k] };
                 let kv = &**keys.add(k);
                 for i in 0..cnt {
                     let sr = rows[r0 + i];
                     let dr = base + i;
                     if vec_valid_at(kv, sr) {
-                        b.key_data[k][dr] =
-                            crate::scope::unnest::two_plan::spine::two_stream_word(kv, typid, sr);
+                        b.key_data[k][dr] = crate::scope::unnest::two_plan::spine::two_stream_word(kv, typid, sr);
                         b.key_valid[k][dr >> 6] |= 1u64 << (dr & 63);
                     }
                 }
@@ -502,8 +471,7 @@ impl StreamParState {
                         let dr = base + i;
                         if vec_valid_at(av, sr) {
                             if ((self.info.averages >> j) & 1) != 0 {
-                                b.arg_data[j][dr] =
-                                    av.data.cast::<f64>().add(usize::from(sr)).read_unaligned();
+                                b.arg_data[j][dr] = av.data.cast::<f64>().add(usize::from(sr)).read_unaligned();
                             }
                             b.arg_valid[j][dr >> 6] |= 1u64 << (dr & 63);
                         }

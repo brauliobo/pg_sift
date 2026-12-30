@@ -25,7 +25,8 @@ pub fn opt_limit(name: &core::ffi::CStr, default_val: i64) -> i64 {
     }
 }
 pub use sift_pg_col::host::types::CSiftKeyOrderItem;
-const KEY_ORDER_SYNTAX: &core::ffi::CStr = c"a list of column names, each with an optional ASC or DESC and NULLS FIRST or NULLS LAST ('group, key' for two)";
+const KEY_ORDER_SYNTAX: &core::ffi::CStr =
+    c"a list of column names, each with an optional ASC or DESC and NULLS FIRST or NULLS LAST ('group, key' for two)";
 #[inline]
 fn last_word(s: &[u8]) -> Option<(&[u8], &[u8])> {
     let mut b = s.len();
@@ -82,13 +83,8 @@ fn parse_key_order_item(raw: &[u8], table: bool) -> Result<Option<(String, u8)>,
     if name.is_empty() || !rest.is_empty() {
         return Ok(None);
     }
-    let nf = if nulls_said {
-        nulls_first
-    } else {
-        desc && !table
-    };
-    let flags = (if desc { SIFT_KEY_DESC as u8 } else { 0 })
-        | (if nf { SIFT_KEY_NULLS_FIRST as u8 } else { 0 });
+    let nf = if nulls_said { nulls_first } else { desc && !table };
+    let flags = (if desc { SIFT_KEY_DESC as u8 } else { 0 }) | (if nf { SIFT_KEY_NULLS_FIRST as u8 } else { 0 });
     Ok(Some((name, flags)))
 }
 pub unsafe fn sift_rs_key_order_parse(
@@ -104,14 +100,9 @@ pub unsafe fn sift_rs_key_order_parse(
             *syntax_err_out = ptr::null();
             cstr_bytes(text)
         };
-        let max_cols = opt_limit(
-            if table {
-                c"tbl_key_order_cols"
-            } else {
-                c"key_order_cols"
-            },
-            SIFT_KEY_ORDER_MAX as i64,
-        ) as usize;
+        let max_cols =
+            opt_limit(if table { c"tbl_key_order_cols" } else { c"key_order_cols" }, SIFT_KEY_ORDER_MAX as i64)
+                as usize;
         let mut count = 0usize;
         let mut rest = bytes;
         loop {
@@ -142,10 +133,7 @@ pub unsafe fn sift_rs_key_order_parse(
                 return Ok(());
             };
             let c_name = host_strdup_bytes(ptr::null_mut(), name.as_bytes());
-            items.add(count).write(CSiftKeyOrderItem {
-                name: c_name,
-                flags,
-            });
+            items.add(count).write(CSiftKeyOrderItem { name: c_name, flags });
             count += 1;
             *n_out = count as i32;
             if split >= rest.len() {
@@ -202,10 +190,7 @@ pub unsafe fn sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char {
             return c"".as_ptr();
         }
         if bytes.starts_with(b"auto:") {
-            let off = 5 + bytes[5..]
-                .iter()
-                .position(|&b| b != b' ')
-                .unwrap_or(bytes.len() - 5);
+            let off = 5 + bytes[5..].iter().position(|&b| b != b' ').unwrap_or(bytes.len() - 5);
             return opt.add(off);
         }
         opt
@@ -236,12 +221,7 @@ pub unsafe fn sift_rs_col_sketch_validate(
         ));
     }
     let k_max = opt_limit(c"kll_k_max", SIFT_KLL_K_MAX as i64) as u32;
-    let (flags, ks) = unsafe {
-        (
-            opt_slice(kll_flags, n as usize),
-            opt_slice(k_vals, n as usize),
-        )
-    };
+    let (flags, ks) = unsafe { (opt_slice(kll_flags, n as usize), opt_slice(k_vals, n as usize)) };
     let mut nkll = 0u32;
     for (&is_kll, &k_val) in flags.iter().zip(ks.iter()) {
         if is_kll {

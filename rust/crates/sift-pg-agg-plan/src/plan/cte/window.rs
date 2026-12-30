@@ -23,10 +23,7 @@ impl CteWindowHost for PgCteHost {
         pg::planner_replaces(to_ptr(n).cast())
     }
     fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(from_ptr(pg::sort_expression(
-            to_ptr(sgc).cast(),
-            to_ptr(tlist).cast(),
-        )?))
+        Ok(from_ptr(pg::sort_expression(to_ptr(sgc).cast(), to_ptr(tlist).cast())?))
     }
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
         pg::safe_quals(to_ptr(quals).cast(), flags)

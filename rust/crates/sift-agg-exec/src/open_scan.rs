@@ -22,8 +22,8 @@ const NUMERIC_OID: u32 = 1700;
 const JSONB_OID: u32 = 3802;
 
 use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
-    SVEC_F64, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SVEC_F64, SVEC_I64,
+    SVEC_NUM64, SVEC_STRVIEW,
 };
 
 use sift_abi::agg::JSON_LEAF_VIRTUAL_ATT as SIFT_AGG_JLEAF_VATT;
@@ -54,11 +54,7 @@ pub(crate) fn agg_class_of_typid(typid: u32) -> u32 {
 /// Computes `sift_agg_col_class(c)`.
 #[must_use]
 pub fn col_class(typid: u32, scale: i32) -> u32 {
-    if scale == SIFT_AGG_SCALE_DATUM || typid == JSONB_OID {
-        SAGG_C_DATUM
-    } else {
-        agg_class_of_typid(typid)
-    }
+    if scale == SIFT_AGG_SCALE_DATUM || typid == JSONB_OID { SAGG_C_DATUM } else { agg_class_of_typid(typid) }
 }
 
 /// Computes `sift_agg_col_batch_attno(c)`.
@@ -82,11 +78,7 @@ pub fn col_batch_attno(
         return SIFT_AGG_JMEMBER_VATT + 2 * (jmember - 1) + i32::from(jsonb_cast);
     }
     let base = if jtype {
-        if typid == BOOL_OID {
-            SIFT_AGG_JPRES_VATT
-        } else {
-            SIFT_AGG_JTYPE_VATT
-        }
+        if typid == BOOL_OID { SIFT_AGG_JPRES_VATT } else { SIFT_AGG_JTYPE_VATT }
     } else if jint {
         SIFT_AGG_JINT_VATT
     } else if typid == FLOAT8_OID || typid == FLOAT4_OID {
@@ -115,14 +107,7 @@ pub fn open_scan_col_ok(attno: i32, src: u32, jleaf: i32, derive: i32, typid: u3
 
 /// Returns whether an aggregate call is supported by `sift_agg_open_scan_ok`.
 #[must_use]
-pub fn open_scan_agg_ok(
-    kind: u32,
-    fclause: i32,
-    nxcols: i32,
-    arg_ok: bool,
-    arg2_attno: i32,
-    arg2_ok: bool,
-) -> bool {
+pub fn open_scan_agg_ok(kind: u32, fclause: i32, nxcols: i32, arg_ok: bool, arg2_attno: i32, arg2_ok: bool) -> bool {
     if kind == SAGG_GEN_PG || kind == SAGG_OSA || kind == SAGG_STRING_AGG || fclause != 0 {
         return false;
     }
@@ -157,11 +142,7 @@ pub struct BatchColSet {
 impl BatchColSet {
     #[must_use]
     pub fn new(cap: usize) -> Self {
-        Self {
-            cap: cap.min(OPEN_SCAN_MAX_COLS),
-            entries: [(0, 0, 0); OPEN_SCAN_MAX_COLS + 1],
-            len: 0,
-        }
+        Self { cap: cap.min(OPEN_SCAN_MAX_COLS), entries: [(0, 0, 0); OPEN_SCAN_MAX_COLS + 1], len: 0 }
     }
 
     /// Inserts `(attno, jmember, cls)` if not already present and within `cap`.

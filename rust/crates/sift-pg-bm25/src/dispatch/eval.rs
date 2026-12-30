@@ -43,20 +43,14 @@ pub(crate) unsafe fn eval_mtab_inc(
 ) -> *mut CWbufTermEnt {
     unsafe {
         if (*mtab_slot).is_null() {
-            let raw = Box::into_raw(Box::new(RsWbufMtab {
-                map: HashMap::with_capacity(64),
-            }))
-            .cast();
+            let raw = Box::into_raw(Box::new(RsWbufMtab { map: HashMap::with_capacity(64) })).cast();
             rs_register_drop(mcxt, raw, drop_wbuf_mtab);
             *mtab_slot = raw.cast();
         }
         let tab = &mut **mtab_slot;
         let mut k = [0u8; SIFT_MAX_TERM_BYTES + 1];
         sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_MAX_TERM_BYTES + 1);
-        let ent = tab
-            .map
-            .entry(k)
-            .or_insert_with(|| Box::new(CWbufTermEnt { term: k, df: 0 }));
+        let ent = tab.map.entry(k).or_insert_with(|| Box::new(CWbufTermEnt { term: k, df: 0 }));
         if set_mode {
             ent.df = delta;
         } else {
@@ -65,11 +59,7 @@ pub(crate) unsafe fn eval_mtab_inc(
         &raw mut **ent
     }
 }
-pub(crate) unsafe fn eval_mtab_dump(
-    mtab: *mut RsWbufMtab,
-    out: *mut CWbufTermEnt,
-    cap: c_int,
-) -> c_int {
+pub(crate) unsafe fn eval_mtab_dump(mtab: *mut RsWbufMtab, out: *mut CWbufTermEnt, cap: c_int) -> c_int {
     unsafe {
         if mtab.is_null() || cap <= 0 {
             return 0;
@@ -118,8 +108,7 @@ pub(crate) unsafe fn eval_dir_nsegs(dir: *const c_void) -> c_int {
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1
-            as c_int
+        unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1 as c_int
     }
 }
 #[inline]
@@ -135,10 +124,9 @@ pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSe
     }
     #[cfg(not(feature = "host-pg"))]
     {
-        let base =
-            unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }
-                .p1
-                .cast::<SiftSegEntry>();
+        let base = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }
+            .p1
+            .cast::<SiftSegEntry>();
         unsafe { base.add(i as usize) }
     }
 }
@@ -212,16 +200,11 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
                 crate::bm25::sift_dir_read_memo(index)
             }
             #[cfg(not(feature = "host-pg"))]
-            if !dir.is_null() {
-                embed_dir_copy(dir.cast())
-            } else {
-                embed_dir_read_memo(index)
-            }
+            if !dir.is_null() { embed_dir_copy(dir.cast()) } else { embed_dir_read_memo(index) }
         })?;
         let mut cfg = SiftAnalyzerConfig::default();
         pg_analyzer_cfg_from_index(index, &raw mut cfg)?;
-        pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index, p1: dir_ptr, u0: u64::from(cfg.hash))
-            .try_call()?;
+        pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index, p1: dir_ptr, u0: u64::from(cfg.hash)).try_call()?;
         let analyzer = sift_analyzer_create(&raw const cfg, mcxt).cast();
         let nsegs = eval_dir_nsegs(dir_ptr.cast()).max(1) as usize;
         let priv_segs = alloc_typed(mcxt, nsegs, true, false)?;
@@ -272,9 +255,7 @@ pub(crate) unsafe fn eval_cs_append(
     item: *mut c_void,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    unsafe {
-        pg_leaf!(crate::dispatch::Bm25Query; i0: 1, p0: list_ptr, p1: item, p2: cx).try_call()
-    }
+    unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 1, p0: list_ptr, p1: item, p2: cx).try_call() }
 }
 #[inline]
 pub(crate) unsafe fn eval_call_next_range(
@@ -286,11 +267,7 @@ pub(crate) unsafe fn eval_call_next_range(
     unsafe { host_try(|| cb(arg, lo, hi)) }
 }
 #[inline]
-pub(crate) unsafe fn eval_vis_sb_mask(
-    vis: *mut c_void,
-    sb: u32,
-    allvis: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn eval_vis_sb_mask(vis: *mut c_void, sb: u32, allvis: *mut u64) -> Result<(), SiftError> {
     unsafe {
         host_try(|| {
             #[cfg(feature = "host-pg")]
@@ -301,11 +278,7 @@ pub(crate) unsafe fn eval_vis_sb_mask(
     }
 }
 #[inline]
-pub(crate) unsafe fn eval_vis_filter_page(
-    vis: *mut c_void,
-    blk: u32,
-    offmask: *mut u64,
-) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn eval_vis_filter_page(vis: *mut c_void, blk: u32, offmask: *mut u64) -> Result<c_int, SiftError> {
     unsafe {
         host_try(|| {
             #[cfg(feature = "host-pg")]
@@ -321,12 +294,7 @@ pub(crate) unsafe fn eval_vis_filter_page(
 }
 #[inline]
 pub(crate) unsafe fn eval_call_verify(
-    cb: unsafe extern "C" fn(
-        *mut c_void,
-        *mut CItemPointerData,
-        bool,
-        *mut *mut sift_abi::handles::Varlena,
-    ) -> bool,
+    cb: unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut sift_abi::handles::Varlena) -> bool,
     arg: *mut c_void,
     tid: *mut CItemPointerData,
     need_doc: bool,
@@ -377,9 +345,7 @@ pub(crate) unsafe fn eval_call_page_step(
 pub(crate) unsafe fn eval_wbuf_bloom_has(bloom: *const u64, nwords: c_int, hash: u32) -> bool {
     #[cfg(feature = "host-pg")]
     {
-        unsafe {
-            crate::entry::helpers::wbuf_bloom_has_rs(opt_slice(bloom, nwords.max(0) as usize), hash)
-        }
+        unsafe { crate::entry::helpers::wbuf_bloom_has_rs(opt_slice(bloom, nwords.max(0) as usize), hash) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -411,9 +377,7 @@ pub(crate) unsafe fn eval_wbuf_open(
     #[cfg(feature = "host-pg")]
     unsafe {
         let mut out = ptr::null_mut();
-        crate::planner_maintenance::wread::wbuf_open_st(
-            index, entry, mcxt, filter, arg, need_pos, &mut out,
-        )?;
+        crate::planner_maintenance::wread::wbuf_open_st(index, entry, mcxt, filter, arg, need_pos, &mut out)?;
         Ok(out)
     }
     #[cfg(not(feature = "host-pg"))]
@@ -423,10 +387,7 @@ pub(crate) unsafe fn eval_wbuf_open(
     }
 }
 #[inline]
-pub(crate) unsafe fn eval_wbuf_next(
-    r: *mut c_void,
-    doc: *mut CSiftWbufDoc,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn eval_wbuf_next(r: *mut c_void, doc: *mut CSiftWbufDoc) -> Result<bool, SiftError> {
     #[cfg(feature = "host-pg")]
     unsafe {
         let mut out = false;
@@ -453,15 +414,7 @@ pub(crate) unsafe fn eval_wbuf_finish(
     unsafe {
         #[cfg(feature = "host-pg")]
         {
-            crate::planner_maintenance::wread::wbuf_finish_st(
-                r.cast(),
-                note_walked,
-                fields,
-                fdocs,
-                fsum,
-                ndocs,
-                sum_dl,
-            )
+            crate::planner_maintenance::wread::wbuf_finish_st(r.cast(), note_walked, fields, fdocs, fsum, ndocs, sum_dl)
         }
         #[cfg(not(feature = "host-pg"))]
         {
@@ -513,11 +466,8 @@ pub(crate) unsafe fn rank_bridge_intersect_pages(
     fs_pages: *const u64,
     out: *mut u64,
 ) -> bool {
-    unsafe {
-        pg_leaf!(crate::dispatch::Bm25Query; i0: 3, p0: bsb.cast_mut(), p1: fs_pages.cast_mut(), p2: out)
-        .run()
-    }
-    .b0
+    unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 3, p0: bsb.cast_mut(), p1: fs_pages.cast_mut(), p2: out).run() }
+        .b0
 }
 #[inline]
 pub(crate) unsafe fn rank_hitspill_begin(
@@ -527,8 +477,7 @@ pub(crate) unsafe fn rank_hitspill_begin(
 ) -> Result<*mut c_void, SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::entry::cache_api::hitspill_begin(mcxt, work_mem_kb, ordered) }
-            .map(|p| p.cast())
+        unsafe { crate::entry::cache_api::hitspill_begin(mcxt, work_mem_kb, ordered) }.map(|p| p.cast())
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -537,12 +486,7 @@ pub(crate) unsafe fn rank_hitspill_begin(
     }
 }
 #[inline]
-pub(crate) unsafe fn rank_hitspill_put(
-    s: *mut c_void,
-    key: u64,
-    root: u64,
-    score: f32,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn rank_hitspill_put(s: *mut c_void, key: u64, root: u64, score: f32) -> Result<(), SiftError> {
     #[cfg(feature = "host-pg")]
     {
         unsafe { crate::entry::cache_api::hitspill_put(s.cast(), key, root, score) }
@@ -603,10 +547,7 @@ pub(crate) fn runs_visit_finish() {
 }
 #[inline]
 pub(crate) unsafe fn runs_test_merge_term(nterms: u32, df: u64) -> Result<(), SiftError> {
-    unsafe {
-        pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 1, u0: u64::from(nterms), u1: df)
-            .try_call()
-    }
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 1, u0: u64::from(nterms), u1: df).try_call() }
 }
 #[inline]
 pub(crate) unsafe fn runs_report_progress(

@@ -13,12 +13,12 @@ use sift_host::SiftError;
 
 use crate::epoch::{CompactCut, bounds_hold, epoch_of_part, part_aged};
 use crate::strays::{
-    EpochFilter, EpochItem, PartEpoch, PlanHooks, PlanPhase, Strays, attach_l2_overlaps,
-    l2_dead_bytes_due, plan_overlap, strays_of,
+    EpochFilter, EpochItem, PartEpoch, PlanHooks, PlanPhase, Strays, attach_l2_overlaps, l2_dead_bytes_due,
+    plan_overlap, strays_of,
 };
 use crate::tiered::{
-    SIFT_COMPACT_SMALL_MIN, SIFT_HYBRID_PART_MAX_BYTES, SIFT_L2_TARGET_PARTS, SIFT_MAX_PART_LEVEL,
-    dead_due, part_is_cold, part_plannable, pick_tiered,
+    SIFT_COMPACT_SMALL_MIN, SIFT_HYBRID_PART_MAX_BYTES, SIFT_L2_TARGET_PARTS, SIFT_MAX_PART_LEVEL, dead_due,
+    part_is_cold, part_plannable, pick_tiered,
 };
 
 const BLCKSZ_U64: u64 = 8192;
@@ -168,10 +168,7 @@ pub(crate) fn select_join_run<P: CompactPartView>(
 }
 
 /// Orders part indices into epoch-sorted [`EpochItem`] slices.
-pub(crate) fn order_epoch_items<P: CompactPartView>(
-    parts: &[P],
-    pe: &[PartEpoch],
-) -> Vec<EpochItem> {
+pub(crate) fn order_epoch_items<P: CompactPartView>(parts: &[P], pe: &[PartEpoch]) -> Vec<EpochItem> {
     let mut items: Vec<EpochItem> = parts
         .iter()
         .enumerate()
@@ -251,11 +248,8 @@ pub(crate) fn pick_all_epoch_group<P: CompactPartView>(
     pure: bool,
     budget: u64,
 ) -> Option<Vec<usize>> {
-    let mut at: Vec<usize> = slice
-        .iter()
-        .map(|it| it.index)
-        .filter(|&i| (parts[i].ext_flags() & SIFT_PART_EXT_REMOTE) == 0)
-        .collect();
+    let mut at: Vec<usize> =
+        slice.iter().map(|it| it.index).filter(|&i| (parts[i].ext_flags() & SIFT_PART_EXT_REMOTE) == 0).collect();
     let taken = fit_smallest_generic(parts, &mut at, budget, if pure { 2 } else { 1 });
     if taken > 1 || (taken == 1 && (!pure || parts[at[0]].ndead() > 0)) {
         at.truncate(taken);
@@ -276,10 +270,7 @@ pub(crate) fn parts_overlap(a: &SiftPartDesc, b: &SiftPartDesc) -> bool {
 pub fn compact_candidates(parts: &[SiftPartDesc], dead_rewrite_pct: u64) -> Vec<u64> {
     parts
         .iter()
-        .filter(|p| {
-            p.nrows > 0
-                && u128::from(p.ndead) * 100 >= u128::from(p.nrows) * u128::from(dead_rewrite_pct)
-        })
+        .filter(|p| p.nrows > 0 && u128::from(p.ndead) * 100 >= u128::from(p.nrows) * u128::from(dead_rewrite_pct))
         .map(|p| p.part_gen)
         .collect()
 }
@@ -299,16 +290,10 @@ fn part_is_joinable(d: &SiftPartDesc, rewrites: bool) -> bool {
 
 #[inline]
 fn part_is_unsettled_small(d: &SiftPartDesc) -> bool {
-    (d.flags & (SIFT_PART_FLAG_UNFROZEN as u16)) != 0
-        && is_part_small(u16::from(d.level), u32::from(d.flags), d.nbytes)
+    (d.flags & (SIFT_PART_FLAG_UNFROZEN as u16)) != 0 && is_part_small(u16::from(d.level), u32::from(d.flags), d.nbytes)
 }
 
-pub(crate) fn fit_budget(
-    parts: &[SiftPartDesc],
-    idxs: &[usize],
-    budget: u64,
-    minimum: usize,
-) -> usize {
+pub(crate) fn fit_budget(parts: &[SiftPartDesc], idxs: &[usize], budget: u64, minimum: usize) -> usize {
     let mut bytes = 0u64;
     let mut taken = 0usize;
     for (idx, &pi) in idxs.iter().enumerate() {
@@ -322,22 +307,13 @@ pub(crate) fn fit_budget(
     taken
 }
 
-pub(crate) fn fit_smallest(
-    parts: &[SiftPartDesc],
-    idxs: &mut [usize],
-    budget: u64,
-    minimum: usize,
-) -> usize {
+pub(crate) fn fit_smallest(parts: &[SiftPartDesc], idxs: &mut [usize], budget: u64, minimum: usize) -> usize {
     sift_host::sort::sort_by_key(&mut idxs[..], |&i| parts[i].nbytes);
     fit_budget(parts, idxs, budget, minimum)
 }
 
 fn settled_bytes(parts: &[SiftPartDesc], cold: bool) -> u64 {
-    parts
-        .iter()
-        .filter(|p| p.level > 0 && part_plannable(p, p.level, cold))
-        .map(|p| p.nbytes)
-        .sum()
+    parts.iter().filter(|p| p.level > 0 && part_plannable(p, p.level, cold)).map(|p| p.nbytes).sum()
 }
 
 pub(crate) fn add_group_ex(
@@ -375,13 +351,7 @@ pub(crate) fn add_group_ex(
     for j in hosted {
         gens.push(parts[j].part_gen);
     }
-    out.push(CompactGroup {
-        gens,
-        output_bytes,
-        join: is_join,
-        drain_l1: false,
-        keep_level,
-    });
+    out.push(CompactGroup { gens, output_bytes, join: is_join, drain_l1: false, keep_level });
     out.len() - 1
 }
 
@@ -397,40 +367,23 @@ fn plan_join(
     hooks: &mut impl PlanHooks,
 ) -> Result<bool, SiftError> {
     let rewrites = strays.is_some();
-    let target = if rewrites {
-        budget
-    } else {
-        SIFT_COMPACT_FLOOR_BYTES
-    };
+    let target = if rewrites { budget } else { SIFT_COMPACT_FLOOR_BYTES };
     let count = ef.map_or(parts.len(), |f| f.items.len());
     let mut idxs = Vec::new();
     for j in 0..count {
         let i = ef.map_or(j, |f| f.items[j].index);
-        if !taken[i]
-            && part_plannable(&parts[i], level, cold)
-            && part_is_joinable(&parts[i], rewrites)
-        {
+        if !taken[i] && part_plannable(&parts[i], level, cold) && part_is_joinable(&parts[i], rewrites) {
             idxs.push(i);
         }
     }
-    sift_host::sort::sort_by(&mut idxs[..], &mut |&a, &b| {
-        parts[a].key_lo.cmp(&parts[b].key_lo)
-    });
+    sift_host::sort::sort_by(&mut idxs[..], &mut |&a, &b| parts[a].key_lo.cmp(&parts[b].key_lo));
     let mut skipped = false;
     let mut i = 0usize;
     while i != idxs.len() {
         let fit = select_join_run(parts, &idxs, i, target, budget);
         if fit > 1 {
             if hooks.group_joinable(&idxs[i..i + fit])? {
-                add_group_ex(
-                    out,
-                    parts,
-                    &idxs[i..i + fit],
-                    true,
-                    false,
-                    strays.as_deref_mut(),
-                    hooks,
-                );
+                add_group_ex(out, parts, &idxs[i..i + fit], true, false, strays.as_deref_mut(), hooks);
             } else {
                 skipped = true;
             }
@@ -447,18 +400,10 @@ fn bucket_part_is_dead(
     hooks: &impl PlanHooks,
 ) -> bool {
     let rewrite_dead = chain.is_some_and(|c| c.rewrite_dead);
-    let pct = chain
-        .map(|c| c.policy.dead_rewrite_pct)
-        .filter(|&p| p > 0)
-        .unwrap_or_else(|| hooks.dead_rewrite_pct());
+    let pct = chain.map(|c| c.policy.dead_rewrite_pct).filter(|&p| p > 0).unwrap_or_else(|| hooks.dead_rewrite_pct());
     let due = match chain {
-        Some(c) if c.policy.l0_threshold != 0 => {
-            dead_due(part.ndead, part.nrows, c.policy.dead_scale)
-        }
-        _ => {
-            part.nrows > 0
-                && u128::from(part.ndead) * 100 >= u128::from(part.nrows) * u128::from(pct)
-        }
+        Some(c) if c.policy.l0_threshold != 0 => dead_due(part.ndead, part.nrows, c.policy.dead_scale),
+        _ => part.nrows > 0 && u128::from(part.ndead) * 100 >= u128::from(part.nrows) * u128::from(pct),
     };
     (if rewrite_dead { part.ndead > 0 } else { due })
         && (mode == CompactMode::Foreground
@@ -485,8 +430,7 @@ fn plan_bucket(
     let rewrites = strays.is_some();
     let keep_dead = chain.is_some_and(|c| c.keep_dead);
     let mode = chain.map_or(CompactMode::Foreground, |c| c.mode);
-    let dead_only = ((mode == CompactMode::Autovacuum || mode == CompactMode::Light)
-        && level == SIFT_MAX_PART_LEVEL)
+    let dead_only = ((mode == CompactMode::Autovacuum || mode == CompactMode::Light) && level == SIFT_MAX_PART_LEVEL)
         || (mode == CompactMode::Background && level == 0);
     let bhold = bounds_hold(cut, chain.map_or(0, |c| c.dirty_time));
     let allow_reorder = chain.is_none_or(|c| c.allow_overlap_reorder);
@@ -494,17 +438,7 @@ fn plan_bucket(
     if !rewrites
         && !dead_only
         && level == SIFT_MAX_PART_LEVEL
-        && plan_overlap(
-            out,
-            parts,
-            cold,
-            budget,
-            ef,
-            Some(taken),
-            allow_reorder,
-            mode,
-            hooks,
-        )?
+        && plan_overlap(out, parts, cold, budget, ef, Some(taken), allow_reorder, mode, hooks)?
     {
         return Ok(());
     }
@@ -516,20 +450,14 @@ fn plan_bucket(
     for j in 0..bucket_len {
         let i = ef.map_or(j, |f| f.items[j].index);
         if part_plannable(&parts[i], level, cold) {
-            if level == 1
-                || !is_part_consolidated(u16::from(parts[i].level), u32::from(parts[i].flags))
-            {
+            if level == 1 || !is_part_consolidated(u16::from(parts[i].level), u32::from(parts[i].flags)) {
                 count += 1;
             }
             if rewrites {
                 if part_is_unsettled_small(&parts[i]) {
                     small += 1;
                 }
-            } else if is_part_small(
-                u16::from(parts[i].level),
-                u32::from(parts[i].flags),
-                parts[i].nbytes,
-            ) {
+            } else if is_part_small(u16::from(parts[i].level), u32::from(parts[i].flags), parts[i].nbytes) {
                 small += 1;
             }
             level_bytes = level_bytes.saturating_add(parts[i].nbytes);
@@ -580,8 +508,7 @@ fn plan_bucket(
                 is_part_small(u16::from(p.level), u32::from(p.flags), p.nbytes)
             };
         if needs_rewrite
-            || (all
-                && (level == 1 || !is_part_consolidated(u16::from(p.level), u32::from(p.flags))))
+            || (all && (level == 1 || !is_part_consolidated(u16::from(p.level), u32::from(p.flags))))
             || take_small
         {
             taken[i] = true;
@@ -608,15 +535,7 @@ fn plan_bucket(
         } else {
             let fit = fit_smallest(parts, &mut at, budget, 1);
             if fit > 0 {
-                add_group_ex(
-                    out,
-                    parts,
-                    &at[..fit],
-                    false,
-                    false,
-                    strays.as_deref_mut(),
-                    hooks,
-                );
+                add_group_ex(out, parts, &at[..fit], false, false, strays.as_deref_mut(), hooks);
             }
         }
     }
@@ -640,10 +559,7 @@ fn plan_bucket(
                     output = output.saturating_add(part_output_bytes(p));
                 }
             }
-            if l2_small.len() > SIFT_L2_TARGET_PARTS
-                && bytes < SIFT_COMPACT_FLOOR_BYTES
-                && bytes <= budget
-            {
+            if l2_small.len() > SIFT_L2_TARGET_PARTS && bytes < SIFT_COMPACT_FLOOR_BYTES && bytes <= budget {
                 let gi = add_group_ex(out, parts, &l2_small, false, false, None, hooks);
                 out[gi].output_bytes = output;
             }
@@ -701,9 +617,7 @@ fn plan_groups(
     let mut maxlevel = parts.iter().map(|p| p.level).max().unwrap_or(0);
     let epoch_mode = cut.is_some_and(CompactCut::has_epochs);
     let bhold = bounds_hold(cut, chain.map_or(0, |c| c.dirty_time));
-    let fold_set: HashSet<u64> = chain
-        .map(|c| c.fold_gens.iter().copied().collect())
-        .unwrap_or_default();
+    let fold_set: HashSet<u64> = chain.map(|c| c.fold_gens.iter().copied().collect()).unwrap_or_default();
 
     let pe: Option<Vec<PartEpoch>> = cut.filter(|c| c.has_epochs()).map(|c| {
         let has_flag = if c.slot == 0 {
@@ -735,8 +649,7 @@ fn plan_groups(
         Vec::new()
     };
     let mut taken = vec![false; nparts];
-    let mut strays =
-        before_gens.map(|bg| strays_of(parts, bg, pe.as_deref(), budget, &mut taken, hooks));
+    let mut strays = before_gens.map(|bg| strays_of(parts, bg, pe.as_deref(), budget, &mut taken, hooks));
     let mut out = Vec::new();
 
     let buckets = if epoch_mode {
@@ -751,11 +664,7 @@ fn plan_groups(
     let mut l1_end = 0usize;
     let is_light = chain.is_some_and(|c| c.mode == CompactMode::Light);
     for tier in 0..2 * (usize::from(maxlevel) + 1) {
-        let level = if is_light {
-            maxlevel - (tier / 2) as u8
-        } else {
-            (tier / 2) as u8
-        };
+        let level = if is_light { maxlevel - (tier / 2) as u8 } else { (tier / 2) as u8 };
         let cold = (tier % 2) == 1;
         if !epoch_mode || level == 0 {
             plan_bucket(
@@ -829,8 +738,7 @@ pub fn plan_compact_with_hooks(
     chain: Option<&CompactChain>,
     hooks: &mut impl PlanHooks,
 ) -> Result<Vec<CompactGroup>, SiftError> {
-    let before_gens: Option<HashSet<u64>> =
-        before.map(|bf| bf.iter().map(|p| p.part_gen).collect());
+    let before_gens: Option<HashSet<u64>> = before.map(|bf| bf.iter().map(|p| p.part_gen).collect());
     plan_groups(parts, budget, cut, chain, before_gens.as_ref(), hooks)
 }
 
@@ -849,18 +757,10 @@ pub fn plan_compact_all_with_hooks(
     let pe: Vec<PartEpoch> = parts
         .iter()
         .map(|p| match epoch_cut {
-            None => PartEpoch {
-                pure: true,
-                straddles: false,
-                ep: 0,
-            },
+            None => PartEpoch { pure: true, straddles: false, ep: 0 },
             Some(c) => {
                 let ep = epoch_of_part(p, c, true);
-                PartEpoch {
-                    pure: ep.is_some(),
-                    straddles: false,
-                    ep: ep.unwrap_or(0),
-                }
+                PartEpoch { pure: ep.is_some(), straddles: false, ep: ep.unwrap_or(0) }
             }
         })
         .collect();
@@ -872,12 +772,7 @@ pub fn plan_compact_all_with_hooks(
         hooks.on_phase(PlanPhase::EpochEnd);
         let end = epoch_end(&items, start);
         let pure = items[start].pure;
-        let ef = EpochFilter {
-            pe: &pe,
-            items: &items[start..end],
-            l2: &[],
-            closed: false,
-        };
+        let ef = EpochFilter { pe: &pe, items: &items[start..end], l2: &[], closed: false };
         if pure
             && plan_overlap(
                 &mut out,

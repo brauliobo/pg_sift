@@ -1,9 +1,7 @@
 use super::caches::CSiftScopeSpan;
 use super::{host_palloc, host_pfree};
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
-use crate::scope::store::over::core::{
-    CSiftF2ScopeCell, CSiftScopeNewest, sift_f2b_hook_key_runs, span_empty,
-};
+use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftScopeNewest, sift_f2b_hook_key_runs, span_empty};
 use crate::scope::store::over::dv::sift_f2b_hook_sc_parts;
 use core::cmp::Reverse;
 use core::ffi::c_void;
@@ -25,9 +23,8 @@ const _: () = assert!(size_of::<CSiftF2ScopeAdded>() == 24);
 use super::query_rt::sift_f2b_hook_added_rowset;
 use super::query_rt::sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys;
 use crate::scope::store::delta::rt::{
-    sift_f2b_hook_added_cells_group, sift_f2b_hook_added_keys_info,
-    sift_f2b_hook_added_keyset_info, sift_f2b_hook_added_keyset_member_apply,
-    sift_f2b_hook_added_keyset_member_pm, sift_f2b_hook_added_keyset_time,
+    sift_f2b_hook_added_cells_group, sift_f2b_hook_added_keys_info, sift_f2b_hook_added_keyset_info,
+    sift_f2b_hook_added_keyset_member_apply, sift_f2b_hook_added_keyset_member_pm, sift_f2b_hook_added_keyset_time,
     sift_f2b_hook_added_run_time_null, sift_f2b_hook_added_top_ring_info,
 };
 /* ---- 1. added_keys.c ---- */
@@ -115,8 +112,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             let member_ids = {
                 let mut __ho_val = ptr::null();
                 let output = &mut __ho_val;
-                (sift_f2b_hook_added_keyset_member_pm(p.cast(), mr, &mut nmembers, output))
-                    .map(|()| __ho_val)
+                (sift_f2b_hook_added_keyset_member_pm(p.cast(), mr, &mut nmembers, output)).map(|()| __ho_val)
             }?;
             if member_ids.is_null() {
                 return Ok(());
@@ -215,18 +211,9 @@ pub unsafe fn sift_rs_f2b_added_null_time(
         for &run in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
             let (mut first, mut last) = (0u32, 0u32);
             let mut time_null = ptr::null();
-            sift_f2b_hook_added_run_time_null(
-                added.cast(),
-                run,
-                &mut first,
-                &mut last,
-                &mut time_null,
-            );
+            sift_f2b_hook_added_run_time_null(added.cast(), run, &mut first, &mut last, &mut time_null);
             if !time_null.is_null() && last > first {
-                let sl = sift_pg_base::guard::opt_slice(
-                    time_null.add(first as usize),
-                    (last - first) as usize,
-                );
+                let sl = sift_pg_base::guard::opt_slice(time_null.add(first as usize), (last - first) as usize);
                 if sl.contains(&1u8) {
                     has_null = true;
                     break;
@@ -241,18 +228,9 @@ pub unsafe fn sift_rs_f2b_added_null_time(
 fn read_added_keys_info(
     p: &crate::scope::store::structs::CScopeParts,
 ) -> (u32, usize, *const u8, u32, *const i64, *const u32) {
-    let mut out = (
-        0u32,
-        0usize,
-        ptr::null::<u8>(),
-        0u32,
-        ptr::null::<i64>(),
-        ptr::null::<u32>(),
-    );
+    let mut out = (0u32, 0usize, ptr::null::<u8>(), 0u32, ptr::null::<i64>(), ptr::null::<u32>());
     unsafe {
-        sift_f2b_hook_added_keys_info(
-            p, &mut out.0, &mut out.1, &mut out.2, &mut out.3, &mut out.4, &mut out.5,
-        );
+        sift_f2b_hook_added_keys_info(p, &mut out.0, &mut out.1, &mut out.2, &mut out.3, &mut out.4, &mut out.5);
     }
     out
 }
@@ -266,17 +244,14 @@ pub unsafe fn sift_rs_f2b_added_keys(
             *keys = ptr::null_mut();
             *n_out = 0;
             let p = sift_f2b_hook_sc_parts(sc.cast());
-            let (nkey_edits, stride, edits_ptr, ankeys, key_val, key_off) =
-                read_added_keys_info(&*p);
+            let (nkey_edits, stride, edits_ptr, ankeys, key_val, key_off) = read_added_keys_info(&*p);
             let count = nkey_edits as usize + ankeys as usize;
             if count == 0 {
                 return Ok(());
             }
             let mut buf: Vec<i64> = Vec::with_capacity(count);
             for i in 0..(nkey_edits as usize) {
-                buf.push(core::ptr::read_unaligned(
-                    edits_ptr.add(i * stride).cast::<i64>(),
-                ));
+                buf.push(core::ptr::read_unaligned(edits_ptr.add(i * stride).cast::<i64>()));
             }
             let (key_values, offsets) = (
                 crate::guard::opt_slice(key_val, ankeys as usize),
@@ -319,15 +294,8 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         if a.is_null() || n == 0 {
             return Ok(());
         }
-        let (mut nrings, mut val, mut vnull, mut run_first, mut src, mut g, mut row) = (
-            0i32,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-        );
+        let (mut nrings, mut val, mut vnull, mut run_first, mut src, mut g, mut row) =
+            (0i32, ptr::null(), ptr::null(), ptr::null(), ptr::null(), ptr::null(), ptr::null());
         sift_f2b_hook_added_top_ring_info(
             &*p,
             ring,
@@ -373,13 +341,8 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
                 heap_offer(&mut heap, cap_n, v);
             }
         }
-        let cut = if heap.len() < cap_n {
-            i64::MIN
-        } else {
-            heap[0]
-        };
-        let mut picked: Vec<CSiftF2ScopeAdded> =
-            Vec::with_capacity((heap.len().max(1) + 16).min(ADDED_MAX_MAX));
+        let cut = if heap.len() < cap_n { i64::MIN } else { heap[0] };
+        let mut picked: Vec<CSiftF2ScopeAdded> = Vec::with_capacity((heap.len().max(1) + 16).min(ADDED_MAX_MAX));
         let mut overflowed = false;
         'outer: for (i, (&v, &is_null)) in values() {
             if is_null == 0 && v >= cut && v >= lo && v <= hi {
@@ -388,18 +351,8 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
                     break 'outer;
                 }
                 let (s_val, g_val) = (*src.add(i as usize), *g.add(i as usize));
-                let row_val = if (s_val & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
-                    i
-                } else {
-                    *row.add(i as usize)
-                };
-                picked.push(CSiftF2ScopeAdded {
-                    time: v,
-                    src: s_val,
-                    g: g_val,
-                    row: row_val,
-                    pad: 0,
-                });
+                let row_val = if (s_val & SIFT_F2S_SRC_CACHED_SLAB) != 0 { i } else { *row.add(i as usize) };
+                picked.push(CSiftF2ScopeAdded { time: v, src: s_val, g: g_val, row: row_val, pad: 0 });
             }
         }
         host_pfree(runs as *mut u8);
@@ -408,8 +361,8 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             return Ok(());
         }
         sift_host::sort::sort_by_key(&mut picked[..], |a| Reverse(a.time));
-        let out_ptr = host_palloc(picked.len().max(1) * size_of::<CSiftF2ScopeAdded>(), false)?
-            as *mut CSiftF2ScopeAdded;
+        let out_ptr =
+            host_palloc(picked.len().max(1) * size_of::<CSiftF2ScopeAdded>(), false)? as *mut CSiftF2ScopeAdded;
         sift_pg_base::guard::write_slice(out_ptr, picked.as_ref());
         *out = out_ptr;
         *count_out = picked.len() as u32;
@@ -433,11 +386,7 @@ pub unsafe fn sift_rs_f2b_added_cells(
             let rp = rows.add(k);
             order.push(rp);
             let r = &*rp;
-            as_rows.push(CSiftScopeNewest {
-                time: r.time,
-                gidx: 0,
-                row_ord: r.row,
-            });
+            as_rows.push(CSiftScopeNewest { time: r.time, gidx: 0, row_ord: r.row });
         }
         sift_host::sort::sort_by_key(&mut order[..], |&ptr| {
             let r = &*ptr;

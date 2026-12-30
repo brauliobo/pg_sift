@@ -1,17 +1,14 @@
 use crate::host::unwrap_or_raise;
 use crate::query_api::checked_call;
-use crate::seg_abi::{
-    CDocMap, CSiftAttrBlock, CSiftAttrSrc, CSiftDocChunk, CSiftScoreRef, CSiftSegment,
-};
+use crate::seg_abi::{CDocMap, CSiftAttrBlock, CSiftAttrSrc, CSiftDocChunk, CSiftScoreRef, CSiftSegment};
 use crate::segment::{
-    docmap_rs, indexed_rs, loaded_rs, seg_docs_next_rs, seg_page_rs, seg_sb_dirty_rs,
-    sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr, sift_rs_r3_seg_open,
+    docmap_rs, indexed_rs, loaded_rs, seg_docs_next_rs, seg_page_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_ncols,
+    sift_rs_r3_seg_block_attr, sift_rs_r3_seg_open,
 };
 use crate::writer::{
-    CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_adopt_fst,
-    sift_rs_r3_segw_adopt_range, sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin,
-    sift_rs_r3_segw_begin_range, sift_rs_r3_segw_begin_term, sift_rs_r3_segw_captured_attrs,
-    sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish,
+    CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_adopt_fst, sift_rs_r3_segw_adopt_range,
+    sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin, sift_rs_r3_segw_begin_range, sift_rs_r3_segw_begin_term,
+    sift_rs_r3_segw_captured_attrs, sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish,
     sift_rs_r3_segw_finish_docs, sift_rs_r3_segw_range_entry, sift_rs_r3_segw_receive_term,
 };
 use crate::{SiftSegEntry, SiftTermInfo};
@@ -79,9 +76,7 @@ pub unsafe fn sift_segw_begin_range(
     mcxt: *mut HostMemCtx,
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
-    unwrap_or_raise(unsafe {
-        sift_rs_r3_segw_begin_range(post, ent, None, ptr::null_mut(), ref_p, mcxt, f21)
-    })
+    unwrap_or_raise(unsafe { sift_rs_r3_segw_begin_range(post, ent, None, ptr::null_mut(), ref_p, mcxt, f21) })
 }
 pub unsafe fn sift_segw_begin_emit(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
@@ -91,9 +86,7 @@ pub unsafe fn sift_segw_begin_emit(
     mcxt: *mut HostMemCtx,
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
-    unwrap_or_raise(unsafe {
-        sift_rs_r3_segw_begin_range(sw, ptr::null_mut(), emit, arg, ref_p, mcxt, f21)
-    })
+    unwrap_or_raise(unsafe { sift_rs_r3_segw_begin_range(sw, ptr::null_mut(), emit, arg, ref_p, mcxt, f21) })
 }
 pub unsafe fn sift_segw_receive_term(
     w: *mut CSiftSegmentWriter,
@@ -103,22 +96,12 @@ pub unsafe fn sift_segw_receive_term(
     read_cb: unsafe extern "C" fn(*mut c_void, *mut c_void, usize),
     arg: *mut c_void,
 ) {
-    unwrap_or_raise(unsafe {
-        sift_rs_r3_segw_receive_term(w, term.cast::<u8>(), len, info, read_cb, arg)
-    });
+    unwrap_or_raise(unsafe { sift_rs_r3_segw_receive_term(w, term.cast::<u8>(), len, info, read_cb, arg) });
 }
-pub unsafe fn sift_segw_adopt_fst(
-    w: *mut CSiftSegmentWriter,
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    estimate: u64,
-) {
+pub unsafe fn sift_segw_adopt_fst(w: *mut CSiftSegmentWriter, sp: *mut sift_abi::handles::SiftAggSpec, estimate: u64) {
     unsafe { sift_rs_r3_segw_adopt_fst(w, sp, estimate) };
 }
-pub unsafe fn sift_segw_range_entry(
-    ent: *mut c_void,
-    term: *mut c_char,
-    info: &mut SiftTermInfo,
-) -> c_int {
+pub unsafe fn sift_segw_range_entry(ent: *mut c_void, term: *mut c_char, info: &mut SiftTermInfo) -> c_int {
     unwrap_or_raise(unsafe { sift_rs_r3_segw_range_entry(ent, term.cast::<u8>(), info) })
 }
 pub unsafe fn sift_segw_adopt_range(
@@ -164,11 +147,7 @@ pub unsafe extern "C" fn loaded(seg: *mut CSiftSegment, dc: *const CSiftDocChunk
 pub unsafe extern "C" fn indexed(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
     unwrap_or_raise(unsafe { indexed_rs(&mut *seg, &*dc) })
 }
-pub unsafe extern "C" fn sift_seg_docs_next(
-    seg: *mut CSiftSegment,
-    sb: u32,
-    dc: *mut CSiftDocChunk,
-) -> bool {
+pub unsafe extern "C" fn sift_seg_docs_next(seg: *mut CSiftSegment, sb: u32, dc: *mut CSiftDocChunk) -> bool {
     unwrap_or_raise(unsafe { seg_docs_next_rs(&mut *seg, sb, &mut *dc) })
 }
 pub unsafe fn sift_seg_docs(seg: *mut CSiftSegment, sb: u32, dc: &mut CSiftDocChunk) -> bool {

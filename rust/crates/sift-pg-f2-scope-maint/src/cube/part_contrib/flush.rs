@@ -1,8 +1,6 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn pcw_pools_fields(
-    p: *mut c_void,
-) -> (*mut c_void, *mut c_void, *mut c_void, *mut c_void) {
+pub(super) unsafe fn pcw_pools_fields(p: *mut c_void) -> (*mut c_void, *mut c_void, *mut c_void, *mut c_void) {
     let (mut blob, mut dir, mut sort) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     let mut budget = ptr::null_mut();
     unsafe { sift_f2a_pcw_pools_fields(p.cast(), &mut blob, &mut dir, &mut sort, &mut budget) };
@@ -27,18 +25,9 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         let (mut blob_sec, mut dir_off, mut is_v3, mut lo) = (ptr::null(), 0u64, false, 0u32);
         let mut hi = 0u32;
         if !cur.is_null() {
-            pcontrib_cursor_span(
-                &mut *cur,
-                src_ord,
-                &mut blob_sec,
-                &mut dir_off,
-                &mut is_v3,
-                &mut lo,
-                &mut hi,
-            )?;
+            pcontrib_cursor_span(&mut *cur, src_ord, &mut blob_sec, &mut dir_off, &mut is_v3, &mut lo, &mut hi)?;
         } else {
-            let (bs_v, doff, v3, l, h) =
-                crate::f2::cube::native_v3_read::v3_contrib_span_info(src, src_ord)?;
+            let (bs_v, doff, v3, l, h) = crate::f2::cube::native_v3_read::v3_contrib_span_info(src, src_ord)?;
             blob_sec = bs_v;
             dir_off = doff;
             is_v3 = v3;
@@ -84,15 +73,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         }
         for i in lo..hi {
             let (mut pid, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
-            sift_rs_f2a_v3_contrib_entry_at(
-                src,
-                is_v3,
-                dir_off,
-                i,
-                &mut pid,
-                &mut cube_off,
-                &mut cube_len,
-            )?;
+            sift_rs_f2a_v3_contrib_entry_at(src, is_v3, dir_off, i, &mut pid, &mut cube_off, &mut cube_len)?;
             if !sift_u64_in_sorted(skip_parts, nskip, pid) {
                 sift_rs_f2a_pcw_copy_section(w, dst_ord, pid, blob_sec, cube_off, cube_len)?;
             }
@@ -177,13 +158,8 @@ unsafe fn pcw_merge_group(
                 }
             };
             let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-            let st = sift_f2a_bytes_view(
-                ptr::from_ref(src_sec),
-                e.cube_off,
-                u64::from(e.cube_len),
-                &mut owned,
-                &mut bytes,
-            );
+            let st =
+                sift_f2a_bytes_view(ptr::from_ref(src_sec), e.cube_off, u64::from(e.cube_len), &mut owned, &mut bytes);
             if !st.is_ok() {
                 drop(_mcxt);
                 sift_f2a_mcxt_reset(merge_cx);
@@ -209,30 +185,18 @@ unsafe fn pcw_merge_group(
                 return if !st.is_ok() {
                     st
                 } else {
-                    Err(crate::err_of(
-                        SiftStatus::ErrInvariant,
-                        "scope part contrib: damaged contribution blob",
-                    ))
+                    Err(crate::err_of(SiftStatus::ErrInvariant, "scope part contrib: damaged contribution blob"))
                 };
             }
         }
         let mut buf = crate::f2::cube::stringinfo_new(1024);
-        let st = sift_rs_f2a_pcontrib_encode_state(
-            all,
-            months,
-            &mut excl,
-            ptr::from_mut(&mut buf).cast::<c_void>(),
-        );
+        let st = sift_rs_f2a_pcontrib_encode_state(all, months, &mut excl, ptr::from_mut(&mut buf).cast::<c_void>());
         if !st.is_ok() {
             drop(_mcxt);
             sift_f2a_mcxt_reset(merge_cx);
             return st;
         }
-        let st = sift_f2a_scpool_append(
-            dst,
-            buf.data.cast::<c_void>().cast_const().cast(),
-            buf.len as u64,
-        );
+        let st = sift_f2a_scpool_append(dst, buf.data.cast::<c_void>().cast_const().cast(), buf.len as u64);
         drop(_mcxt);
         sift_f2a_mcxt_reset(merge_cx);
         st?;
@@ -252,19 +216,10 @@ unsafe fn pcw_append_dir_and_seal(
 ) -> Result<SiftScopeSectionC, sift_host::SiftError> {
     unsafe {
         let dir_off = sift_f2a_scpool_len(blob.cast());
-        let hdr = SiftScopePartContribHdrC {
-            magic: SIFT_PART_CONTRIB_MAGIC,
-            nentries,
-            dir_off,
-        };
+        let hdr = SiftScopePartContribHdrC { magic: SIFT_PART_CONTRIB_MAGIC, nentries, dir_off };
         let mut dir_sec = crate::f2::cube::empty_section();
         sift_f2a_scpool_section(dir.cast(), &mut dir_sec);
-        let mut st = sift_f2a_scpool_append_section(
-            blob.cast(),
-            ptr::from_ref(&dir_sec).cast(),
-            0,
-            dir_sec.len,
-        );
+        let mut st = sift_f2a_scpool_append_section(blob.cast(), ptr::from_ref(&dir_sec).cast(), 0, dir_sec.len);
         if st.is_ok() {
             st = sift_f2a_scpool_append(
                 blob.cast(),
@@ -313,8 +268,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
             return st_close;
         }
         let mut sorted = crate::f2::cube::empty_section();
-        let used_sorted_dir =
-            plan == sift_f2_cube::pcontrib_order::PcontribFinishPlan::SortedCompact;
+        let used_sorted_dir = plan == sift_f2_cube::pcontrib_order::PcontribFinishPlan::SortedCompact;
         if used_sorted_dir {
             sift_f2a_scpool_seal(old_dir.cast())?;
             sift_f2a_scpool_section(old_dir.cast(), &mut sorted);
@@ -333,8 +287,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
             &mut dst_p,
         )?;
         let (dst_blob, dst_dir, _dst_sort, _dst_budget) = pcw_pools_fields(dst_p);
-        (*dst_blob.cast::<SiftScopePoolC>()).borrow_source =
-            (*old_blob.cast::<SiftScopePoolC>()).borrow_source;
+        (*dst_blob.cast::<SiftScopePoolC>()).borrow_source = (*old_blob.cast::<SiftScopePoolC>()).borrow_source;
         let out_dir = if used_sorted_dir { dst_dir } else { old_dir };
         let out_dir_cx = if used_sorted_dir { dst_cx } else { old_cx };
         sift_f2a_scpool_init(out_dir, out_dir_cx, wr.pool_inline)?;

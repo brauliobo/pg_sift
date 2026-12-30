@@ -6,22 +6,17 @@ pub use crate::f2::storage::common::check_interrupts;
 pub(crate) use crate::f2::storage::tier::cache_api::{
     sift_tier_cache_quota_add, sift_tier_quota_recalibrate, sift_tier_quota_total,
 };
-pub(crate) use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SiftTierErrC, write_tier_err,
-};
+pub(crate) use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SiftTierErrC, write_tier_err};
 pub(crate) use crate::f2::storage::tier::fc_api::{
-    sift_fc_directory_ready, sift_fc_shm_insert_loc, sift_fc_shm_pin_loc, sift_fc_shm_register_dir,
-    sift_fc_shm_remove, sift_fc_shm_unpin, sift_fc_sweep_dead_tmp_files,
+    sift_fc_directory_ready, sift_fc_shm_insert_loc, sift_fc_shm_pin_loc, sift_fc_shm_register_dir, sift_fc_shm_remove,
+    sift_fc_shm_unpin, sift_fc_sweep_dead_tmp_files,
 };
 use crate::f2::storage::tier::nvmeseg::{CFcLoc, nvme_recover_incremental_rs};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use sift_f2_tier::cache::{
-    chunk_hash, format_chunk_path, parse_chk_filename, parse_hex_shard, quota_evict_local_cap,
-};
+use sift_f2_tier::cache::{chunk_hash, format_chunk_path, parse_chk_filename, parse_hex_shard, quota_evict_local_cap};
 use sift_f2_tier::cache_engine::{
-    CACHE_FDS, CHUNK_TRAILER_LEN, CacheEntry, ChunkKey, FoundChunk, TierCacheEngine,
-    validate_cache_open_args,
+    CACHE_FDS, CHUNK_TRAILER_LEN, CacheEntry, ChunkKey, FoundChunk, TierCacheEngine, validate_cache_open_args,
 };
 use sift_f2_tier::crypto::fnv1a_dir_hash;
 use sift_f2_tier::nvmeseg::parse_tmp_pid;
@@ -92,10 +87,7 @@ pub(crate) struct TierCacheHost {
 }
 impl TierCacheHost {
     fn new(budget: u64, chunk_bytes: u32) -> Self {
-        Self {
-            engine: TierCacheEngine::new(budget, chunk_bytes),
-            files: core::array::from_fn(|_| None),
-        }
+        Self { engine: TierCacheEngine::new(budget, chunk_bytes), files: core::array::from_fn(|_| None) }
     }
     pub(crate) fn close_fd_slot(&mut self, slot_idx: usize) {
         if self.files[slot_idx].take().is_some() {
@@ -116,11 +108,7 @@ impl Drop for TierCacheHost {
 }
 pub(crate) use crate::pg::externs::kill;
 pub(crate) fn c_dir_str(dir: &[c_char; 480]) -> String {
-    let bytes: Vec<u8> = dir
-        .iter()
-        .take_while(|&&b| b != 0)
-        .map(|&b| b as u8)
-        .collect();
+    let bytes: Vec<u8> = dir.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 pub(crate) unsafe fn host_mut<'a>(c: *const CSiftTierCache) -> &'a mut TierCacheHost {
@@ -143,10 +131,7 @@ pub(crate) fn unlink_evicted_victim(v: &CFcEvicted) {
     }
     let dir = c_dir_str(&v.dir);
     let sh = (chunk_hash(v.hash_hi, v.hash_lo, v.idx) >> 24) as u8;
-    let path = format!(
-        "{dir}/{sh:02x}/{:016x}{:016x}-{:08x}.chk",
-        v.hash_hi, v.hash_lo, v.idx
-    );
+    let path = format!("{dir}/{sh:02x}/{:016x}{:016x}-{:08x}.chk", v.hash_hi, v.hash_lo, v.idx);
     let _ = fs::remove_file(path);
 }
 pub(crate) fn fc_shm_unpin_unlink(dir_hash: u64, hi: u64, lo: u64, idx: u32) {
@@ -163,11 +148,7 @@ pub(crate) fn drop_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, key: 
     if let Some(s) = fd_slot {
         host.close_fd_slot(s);
     }
-    let can_unlink = if c.use_shm {
-        sift_fc_shm_remove(c.dir_hash, e.key.0, e.key.1, e.key.2)
-    } else {
-        true
-    };
+    let can_unlink = if c.use_shm { sift_fc_shm_remove(c.dir_hash, e.key.0, e.key.1, e.key.2) } else { true };
     if can_unlink && e.seg_id == 0 {
         let dir = c_dir_str(&c.dir);
         let path = format_chunk_path(&dir, e.key.0, e.key.1, e.key.2);
@@ -180,12 +161,7 @@ pub(crate) fn drop_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, key: 
 }
 pub(crate) fn publish_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, e: CacheEntry) {
     let mut victims = [CFcEvicted::default(); 16];
-    let loc = CFcLoc {
-        bytes: e.bytes,
-        seg_id: e.seg_id,
-        seg_off: e.seg_off,
-        payload_crc: e.payload_crc,
-    };
+    let loc = CFcLoc { bytes: e.bytes, seg_id: e.seg_id, seg_off: e.seg_off, payload_crc: e.payload_crc };
     let nv = unsafe {
         let n = sift_fc_shm_insert_loc(
             c.dir_hash,
@@ -231,11 +207,7 @@ pub(crate) fn adopt_peer(
     }
     false
 }
-pub(crate) fn evict_down_to(
-    c: &mut CSiftTierCache,
-    host: &mut TierCacheHost,
-    bytes: u64,
-) -> Result<(), SiftError> {
+pub(crate) fn evict_down_to(c: &mut CSiftTierCache, host: &mut TierCacheHost, bytes: u64) -> Result<(), SiftError> {
     while host.engine.stats.resident_bytes > bytes {
         check_interrupts()?;
         let Some(k) = host.engine.lru_key() else {
@@ -277,11 +249,8 @@ pub(crate) fn lock_cache_dir_ex(dir: &str, tier_err: *mut SiftTierErrC) -> Optio
             Ok(f) => f,
             Err(e) => {
                 {
-                    let _ = write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        &format!("locking the cache directory {dir}: {e}"),
-                    );
+                    let _ =
+                        write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("locking the cache directory {dir}: {e}"));
                 }
                 return None;
             }
@@ -289,11 +258,7 @@ pub(crate) fn lock_cache_dir_ex(dir: &str, tier_err: *mut SiftTierErrC) -> Optio
         if flock(root.as_raw_fd(), LOCK_EX) != 0 {
             let e = std::io::Error::last_os_error();
             {
-                let _ = write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_IO,
-                    &format!("locking the cache directory {dir}: {e}"),
-                );
+                let _ = write_tier_err(tier_err, SIFT_TIER_E_IO, &format!("locking the cache directory {dir}: {e}"));
             }
             return None;
         }
@@ -324,27 +289,14 @@ fn adopt_shard(
                 if host.engine.find((hi, lo, idx)).is_some() {
                     continue;
                 }
-                let mtime_ns = meta
-                    .mtime()
-                    .saturating_mul(1_000_000_000)
-                    .saturating_add(meta.mtime_nsec());
-                found.push(FoundChunk {
-                    hi,
-                    lo,
-                    idx,
-                    bytes: (sz - CHUNK_TRAILER_LEN) as u32,
-                    mtime_ns,
-                });
+                let mtime_ns = meta.mtime().saturating_mul(1_000_000_000).saturating_add(meta.mtime_nsec());
+                found.push(FoundChunk { hi, lo, idx, bytes: (sz - CHUNK_TRAILER_LEN) as u32, mtime_ns });
             }
         }
     }
     Ok(())
 }
-fn adopt_shards(
-    c: &mut CSiftTierCache,
-    host: &mut TierCacheHost,
-    initial: bool,
-) -> Result<(), SiftError> {
+fn adopt_shards(c: &mut CSiftTierCache, host: &mut TierCacheHost, initial: bool) -> Result<(), SiftError> {
     let dir = c_dir_str(&c.dir);
     let mut found = Vec::new();
     if initial {
@@ -370,11 +322,7 @@ fn adopt_shards(
     }
     evict_for_quota(c, host, 0, false)
 }
-pub(crate) fn sync_directory(
-    c: &mut CSiftTierCache,
-    host: &mut TierCacheHost,
-    initial: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn sync_directory(c: &mut CSiftTierCache, host: &mut TierCacheHost, initial: bool) -> Result<(), SiftError> {
     let dir = c_dir_str(&c.dir);
     if let Ok(root) = File::open(&dir) {
         if unsafe { flock(root.as_raw_fd(), LOCK_EX | LOCK_NB) } == 0 {
@@ -392,12 +340,8 @@ pub(crate) fn evict_for_quota(
 ) -> Result<(), SiftError> {
     unsafe {
         let total = sift_tier_quota_total(c);
-        let Some(local_cap) = quota_evict_local_cap(
-            total,
-            host.engine.stats.resident_bytes,
-            c.budget,
-            extra_bytes,
-        ) else {
+        let Some(local_cap) = quota_evict_local_cap(total, host.engine.stats.resident_bytes, c.budget, extra_bytes)
+        else {
             return Ok(());
         };
         evict_down_to(c, host, local_cap)?;
@@ -410,11 +354,7 @@ pub(crate) fn evict_for_quota(
         Ok(())
     }
 }
-pub(crate) fn record_fetched(
-    c: &mut CSiftTierCache,
-    host: &mut TierCacheHost,
-    bytes: u64,
-) -> Result<(), SiftError> {
+pub(crate) fn record_fetched(c: &mut CSiftTierCache, host: &mut TierCacheHost, bytes: u64) -> Result<(), SiftError> {
     let need_sync = host.engine.record_fetched(bytes, c.use_shm);
     evict_for_quota(c, host, 0, true)?;
     if need_sync {
@@ -459,11 +399,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_init(
 ) -> Result<(), SiftError> {
     unsafe {
         ok_out.write(false);
-        let dir_s = if dir.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(dir).to_str().unwrap_or("")
-        };
+        let dir_s = if dir.is_null() { "" } else { CStr::from_ptr(dir).to_str().unwrap_or("") };
         if let Err(msg) = validate_cache_open_args(dir_s.len(), budget_bytes, chunk_bytes) {
             {
                 let _ = write_tier_err(tier_err, SIFT_TIER_E_ARG, msg);
@@ -510,8 +446,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_init(
             }
         };
         if ok {
-            host.engine.stats.evictions =
-                host.engine.stats.evictions.wrapping_add(cache.st.evictions);
+            host.engine.stats.evictions = host.engine.stats.evictions.wrapping_add(cache.st.evictions);
             sync_stats(cache, &host.engine);
             cache.engine = Box::into_raw(host).cast();
             ok_out.write(true);

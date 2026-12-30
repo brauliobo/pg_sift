@@ -15,9 +15,7 @@ const SIFT_PIN_WIN_SLOTS_MAX: usize = 64;
 pub(super) const SIFT_PIN_RECORD_MAX: usize = 32 << 20;
 const SIFT_PIN_ITEMS_MAX: usize = 1 << 22;
 pub(super) const SIFT_GRANULE_READ_BATCH: usize = 8;
-pub(super) use crate::f2::storage::abi::consts::{
-    SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
-};
+pub(super) use crate::f2::storage::abi::consts::{SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPinSlot {
@@ -83,13 +81,11 @@ pub struct PinWin {
 }
 pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_pin_slot_decode_view_a, sift_f2s3_pin_slot_err_serial, sift_f2s3_pin_slot_mask_and,
-    sift_f2s3_pin_slot_part_preds, sift_f2s3_pin_win_attach_part_try,
-    sift_f2s3_pin_win_check_gran_try, sift_f2s3_pin_win_drain_batch_try,
-    sift_f2s3_pin_win_feed_try, sift_f2s3_pin_win_gran_len, sift_f2s3_pin_win_init_cx_try,
-    sift_f2s3_pin_win_json_has_kinds, sift_f2s3_pin_win_read_tids_try,
+    sift_f2s3_pin_slot_part_preds, sift_f2s3_pin_win_attach_part_try, sift_f2s3_pin_win_check_gran_try,
+    sift_f2s3_pin_win_drain_batch_try, sift_f2s3_pin_win_feed_try, sift_f2s3_pin_win_gran_len,
+    sift_f2s3_pin_win_init_cx_try, sift_f2s3_pin_win_json_has_kinds, sift_f2s3_pin_win_read_tids_try,
     sift_f2s3_pin_win_release_part, sift_f2s3_pin_win_replay_try, sift_f2s3_pin_win_scan_cx_swap,
-    sift_f2s3_pin_win_table_preds_try, sift_f2s3_pin_win_take_check_try,
-    sift_f2s3_pin_win_take_table_try,
+    sift_f2s3_pin_win_table_preds_try, sift_f2s3_pin_win_take_check_try, sift_f2s3_pin_win_take_table_try,
 };
 unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
     unsafe {
@@ -122,10 +118,8 @@ pub unsafe extern "C" fn sift_pin_win_new(
                         want[lf as usize] = true;
                     }
                 }
-                let slots = Box::new(
-                    [<CPinSlot as sift_pg_base::zero::FromZeros>::new_zeroed();
-                        SIFT_PIN_WIN_SLOTS_MAX],
-                );
+                let slots =
+                    Box::new([<CPinSlot as sift_pg_base::zero::FromZeros>::new_zeroed(); SIFT_PIN_WIN_SLOTS_MAX]);
                 let raw = Box::into_raw(Box::new(PinWin {
                     cx: ptr::null_mut(),
                     rel,
@@ -157,8 +151,7 @@ pub unsafe extern "C" fn sift_pin_win_new(
                 }));
                 let mut cx = ptr::null_mut();
                 let mut ceb = SiftErrBuf::default();
-                let st =
-                    sift_f2s3_pin_win_init_cx_try(raw.cast(), pin_win_drop_cb, &mut cx, &mut ceb);
+                let st = sift_f2s3_pin_win_init_cx_try(raw.cast(), pin_win_drop_cb, &mut cx, &mut ceb);
                 if st != SiftStatus::Ok {
                     sift_pg_base::guard::drop_raw_box(raw);
                     return Err(err_from_buf(st, &ceb));
@@ -241,12 +234,7 @@ unsafe fn list_granule(
         let mut data_len = 0u32;
         let mut ok = false;
         let mut has_zone = false;
-        let mut z = CSiftZone {
-            lo_bits: 0,
-            hi_bits: 0,
-            nnull: 0,
-            flags: SIFT_ZONE_NONE,
-        };
+        let mut z = CSiftZone { lo_bits: 0, hi_bits: 0, nnull: 0, flags: SIFT_ZONE_NONE };
         sift_f2s3_pin_win_check_gran_try(
             rel,
             schema,
@@ -279,7 +267,8 @@ unsafe fn list_granule(
             host,
             &mut c_part,
             &mut part_gen,
-            &mut pp_cf))?;
+            &mut pp_cf
+        ))?;
         let part_idx = if let Some(last) = w.parts.last()
             && last.pp_cf == pp_cf.cast()
             && last.host == host
@@ -289,13 +278,7 @@ unsafe fn list_granule(
             (w.parts.len() - 1) as u32
         } else {
             let idx = w.parts.len() as u32;
-            w.parts.push(PinPartEntry {
-                c_part: c_part.cast(),
-                pin,
-                part_gen,
-                pp_cf: pp_cf.cast(),
-                host,
-            });
+            w.parts.push(PinPartEntry { c_part: c_part.cast(), pin, part_gen, pp_cf: pp_cf.cast(), host });
             idx
         };
         let dec = if !decided.is_null() && npreds > 0 {
@@ -323,15 +306,7 @@ unsafe fn list_granule(
                 znull = z.nnull;
             }
         }
-        w.jobs.push(PinJob {
-            part: part_idx,
-            granule: g,
-            decided: dec,
-            zone_ok,
-            zmin,
-            zmax,
-            znull,
-        });
+        w.jobs.push(PinJob { part: part_idx, granule: g, decided: dec, zone_ok, zmin, zmax, znull });
         w.rows += u64::from(nrows);
         let _ = size_of::<CVariantExcSummary>;
         Ok(true)
@@ -375,7 +350,8 @@ pub unsafe extern "C" fn sift_pin_win_take(
                         &mut ok,
                         &mut preds,
                         &mut npreds,
-                        &mut tids_unneeded))?;
+                        &mut tids_unneeded
+                    ))?;
                     if !ok {
                         return Ok(());
                     }
@@ -452,9 +428,8 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
             run_ffi(eb, || {
                 let mut pp_buf = [0u8; 256];
                 let mut ok = false;
-                let (last_same, last_cf) = wr.parts.last().map_or((false, ptr::null()), |p| {
-                    (p.host == host && p.pin == pin, p.pp_cf)
-                });
+                let (last_same, last_cf) =
+                    wr.parts.last().map_or((false, ptr::null()), |p| (p.host == host && p.pin == pin, p.pp_cf));
                 sift_f2s3_pin_win_take_table_try(
                     wr.cx,
                     rel,
@@ -512,18 +487,11 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
                 let sl_idx = (item % wr.nslots) as usize;
                 let need = sift_f2s3_pin_win_gran_len(pt.pin, job.granule);
                 let new_cap = if wr.slots[sl_idx].slab_cap < need {
-                    sift_f2_agg::f2_root::par_pin_state::pin_win_next_slab_cap(
-                        wr.slots[sl_idx].slab_cap,
-                        need,
-                    )
+                    sift_f2_agg::f2_root::par_pin_state::pin_win_next_slab_cap(wr.slots[sl_idx].slab_cap, need)
                 } else {
                     0
                 };
-                let dec_ptr = if job.decided.is_empty() {
-                    ptr::null()
-                } else {
-                    job.decided.as_ptr()
-                };
+                let dec_ptr = if job.decided.is_empty() { ptr::null() } else { job.decided.as_ptr() };
                 sift_f2s3_pin_win_feed_try(
                     wr.cx,
                     wr.rel,

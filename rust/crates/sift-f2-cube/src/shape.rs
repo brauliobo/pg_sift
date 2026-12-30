@@ -25,9 +25,7 @@ pub use sift_abi::pg::USECS_PER_DAY;
 // Calendar / timestamp bucketing (exact parity with cube.c & dayblock.c)
 // ---------------------------------------------------------------------------
 
-use sift_abi::calendar::{
-    civil_from_days as abi_civil_from_days, days_from_civil as abi_days_from_civil, floor_div,
-};
+use sift_abi::calendar::{civil_from_days as abi_civil_from_days, days_from_civil as abi_days_from_civil, floor_div};
 
 #[inline]
 const fn civil_from_days(z_in: i64) -> (i64, i32) {
@@ -60,20 +58,12 @@ pub const fn scope_month_first(month_id: i32) -> i64 {
 
 #[inline]
 pub const fn scope_month_start(month_id: i32) -> i64 {
-    if month_id >= scope_month_of(i64::MAX) {
-        i64::MAX
-    } else {
-        scope_month_first(month_id)
-    }
+    if month_id >= scope_month_of(i64::MAX) { i64::MAX } else { scope_month_first(month_id) }
 }
 
 #[inline]
 pub const fn scope_month_end(month_id: i32) -> i64 {
-    if month_id >= scope_month_of(i64::MAX) {
-        i64::MAX
-    } else {
-        scope_month_first(month_id + 1)
-    }
+    if month_id >= scope_month_of(i64::MAX) { i64::MAX } else { scope_month_first(month_id + 1) }
 }
 
 #[inline]
@@ -179,11 +169,7 @@ pub const fn ext_pack_delta(p: u32) -> u32 {
 
 #[inline]
 pub const fn ext_pack_make(delta: u32, cnt: u8) -> u32 {
-    if cnt == 0 || delta == 0 || delta > SIFT_EXT_TOP2_DELTA_MAX {
-        0
-    } else {
-        ((cnt as u32) << 24) | delta
-    }
+    if cnt == 0 || delta == 0 || delta > SIFT_EXT_TOP2_DELTA_MAX { 0 } else { ((cnt as u32) << 24) | delta }
 }
 
 #[inline]
@@ -246,9 +232,7 @@ pub(crate) const fn ext_cnt8_add(a: u8, b: u64) -> u8 {
     if a == 0 || b == 0 {
         return 0;
     }
-    if a == SIFT_EXT_TOP2_CNT_SAT
-        || b >= SIFT_EXT_TOP2_CNT_SAT as u64
-        || (a as u64) + b >= SIFT_EXT_TOP2_CNT_SAT as u64
+    if a == SIFT_EXT_TOP2_CNT_SAT || b >= SIFT_EXT_TOP2_CNT_SAT as u64 || (a as u64) + b >= SIFT_EXT_TOP2_CNT_SAT as u64
     {
         SIFT_EXT_TOP2_CNT_SAT
     } else {
@@ -266,11 +250,7 @@ pub(crate) const fn ext_pack_from(dir: i32, primary: i64, runner: i64, cnt: u8) 
     } else {
         (runner as u64).wrapping_sub(primary as u64)
     };
-    if d == 0 || d > SIFT_EXT_TOP2_DELTA_MAX as u64 {
-        0
-    } else {
-        ((cnt as u32) << 24) | (d as u32)
-    }
+    if d == 0 || d > SIFT_EXT_TOP2_DELTA_MAX as u64 { 0 } else { ((cnt as u32) << 24) | (d as u32) }
 }
 
 #[inline]
@@ -284,11 +264,7 @@ fn cmp_i32(ord: Ordering) -> i32 {
 
 #[inline]
 pub(crate) fn meas_cmp_raw(is_float: bool, x: i64, y: i64) -> Ordering {
-    if is_float {
-        f8_cmp(f64::from_bits(x as u64), f64::from_bits(y as u64))
-    } else {
-        x.cmp(&y)
-    }
+    if is_float { f8_cmp(f64::from_bits(x as u64), f64::from_bits(y as u64)) } else { x.cmp(&y) }
 }
 
 pub(crate) fn ext_merge_side2_raw(
@@ -322,11 +298,7 @@ pub(crate) fn ext_merge_side2_raw(
     let src_known2 = src_has2 || src_single;
     let step = |base: i64, pack: u32| -> i64 {
         let delta = u64::from(ext_pack_delta(pack));
-        if dir > 0 {
-            (base as u64).wrapping_sub(delta) as i64
-        } else {
-            (base as u64).wrapping_add(delta) as i64
-        }
+        if dir > 0 { (base as u64).wrapping_sub(delta) as i64 } else { (base as u64).wrapping_add(delta) as i64 }
     };
     let d2v = if dst_has2 { step(*d1, *dp2) } else { 0 };
     let s2v = if src_has2 { step(s1, sp2) } else { 0 };
@@ -429,12 +401,8 @@ pub fn ext_merge2_raw(
     }
     let dst_single = *dmin == *dmax;
     let src_single = smin == smax;
-    ext_merge_side2_raw(
-        false, -1, dst_single, src_single, dmin, dmin_c, dmin2_p, smin, smin_c, smin2_p,
-    );
-    ext_merge_side2_raw(
-        false, 1, dst_single, src_single, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p,
-    );
+    ext_merge_side2_raw(false, -1, dst_single, src_single, dmin, dmin_c, dmin2_p, smin, smin_c, smin2_p);
+    ext_merge_side2_raw(false, 1, dst_single, src_single, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p);
 }
 
 #[cold]
@@ -484,13 +452,7 @@ fn ext_add_one_int_slow(
 }
 
 #[inline]
-fn ext_add_one_int_side<const IS_MAX: bool>(
-    v: i64,
-    dst_single: bool,
-    d1: &mut i64,
-    dc1: &mut u32,
-    dp2: &mut u32,
-) {
+fn ext_add_one_int_side<const IS_MAX: bool>(v: i64, dst_single: bool, d1: &mut i64, dc1: &mut u32, dp2: &mut u32) {
     let (dir, old) = (if IS_MAX { 1 } else { -1 }, *d1);
     if if IS_MAX { v > old } else { v < old } {
         let old_dc1 = *dc1;
@@ -505,18 +467,11 @@ fn ext_add_one_int_side<const IS_MAX: bool>(
     } else {
         let dc2 = ext_pack_cnt(*dp2);
         if dc2 == 0 {
-            *dp2 = if dst_single {
-                ext_pack_from(dir, old, v, 1)
-            } else {
-                0
-            };
+            *dp2 = if dst_single { ext_pack_from(dir, old, v, 1) } else { 0 };
         } else {
             let delta = u64::from(ext_pack_delta(*dp2));
-            let d2v = if IS_MAX {
-                (old as u64).wrapping_sub(delta) as i64
-            } else {
-                (old as u64).wrapping_add(delta) as i64
-            };
+            let d2v =
+                if IS_MAX { (old as u64).wrapping_sub(delta) as i64 } else { (old as u64).wrapping_add(delta) as i64 };
             if if IS_MAX { v > d2v } else { v < d2v } {
                 *dp2 = ext_pack_from(dir, old, v, 1);
             } else if v == d2v {
@@ -622,22 +577,8 @@ pub fn time_merge(
     smin_c: u64,
     smax_c: u64,
 ) {
-    let mut dst = TimeAcc {
-        has: *has_time,
-        min: *tmin,
-        max: *tmax,
-        nn: *tnn,
-        min_cnt: *tmin_c,
-        max_cnt: *tmax_c,
-    };
-    dst.merge_from(TimeAcc {
-        has: shas,
-        min: smin,
-        max: smax,
-        nn: snn,
-        min_cnt: smin_c,
-        max_cnt: smax_c,
-    });
+    let mut dst = TimeAcc { has: *has_time, min: *tmin, max: *tmax, nn: *tnn, min_cnt: *tmin_c, max_cnt: *tmax_c };
+    dst.merge_from(TimeAcc { has: shas, min: smin, max: smax, nn: snn, min_cnt: smin_c, max_cnt: smax_c });
     *has_time = dst.has;
     *tmin = dst.min;
     *tmax = dst.max;

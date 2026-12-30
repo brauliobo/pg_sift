@@ -4,13 +4,9 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::meta::MetaPage;
 use sift_f2_manifest::part_tail::{decode_part_tail_page, l0_bounds_contains, l0_bounds_widen};
-use sift_f2_manifest::scopedir::{
-    format_scope_dir_page, merge_scope_refs, read_scope_dir, scope_dir_has_blocks_from,
-};
+use sift_f2_manifest::scopedir::{format_scope_dir_page, merge_scope_refs, read_scope_dir, scope_dir_has_blocks_from};
 use sift_f2_manifest::tierdir::{find_tier, find_tier_batch, read_tier_dir};
-use sift_f2_manifest::wire::{
-    SiftColMetaPageData, SiftL0Bounds, SiftManifestScopeRef, SiftTierPartRef,
-};
+use sift_f2_manifest::wire::{SiftColMetaPageData, SiftL0Bounds, SiftManifestScopeRef, SiftTierPartRef};
 use sift_host::{BlockNo, SiftError};
 fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
     unsafe {
@@ -20,14 +16,7 @@ fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
         let bytes = core::mem::size_of_val(items);
         let align = core::mem::align_of::<T>();
         let mut eb = SiftErrBuf::default();
-        let raw = sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            bytes,
-            align,
-            false,
-            &mut eb,
-        );
+        let raw = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, align, false, &mut eb);
         if raw.is_null() {
             let st = SiftStatus::from_u32(eb.status);
             let st = if st.is_ok() { SiftStatus::ErrOom } else { st };
@@ -48,11 +37,7 @@ unsafe fn require_rel_meta<'a>(
         .ok_or_else(|| SiftError::invalid(format!("{fn_name}: meta pointer must not be null")))?;
     Ok((rel_h, m))
 }
-unsafe fn write_host_vec<T: Copy>(
-    items: &[T],
-    out_ptr: *mut *mut T,
-    out_len: *mut i32,
-) -> Result<(), SiftError> {
+unsafe fn write_host_vec<T: Copy>(items: &[T], out_ptr: *mut *mut T, out_len: *mut i32) -> Result<(), SiftError> {
     let ptr_out = host_alloc_copy(items)?;
     unsafe {
         *out_ptr = ptr_out;
@@ -71,9 +56,7 @@ pub unsafe fn sift_rs_scopedir_read(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_nscopes.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_scopedir_read: output pointers must not be null",
-            ));
+            return Err(SiftError::invalid("sift_rs_scopedir_read: output pointers must not be null"));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_scopedir_read")?;
         let res = read_scope_dir(&CAbiHost, rel_h, m)?;
@@ -88,18 +71,12 @@ pub unsafe fn sift_rs_scopedir_read(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scopedir_from(
-    rel: *mut HostRel,
-    lo: u32,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_scopedir_from(rel: *mut HostRel, lo: u32, out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let rel_h = require_rel(rel, "sift_rs_scopedir_from")?;
             let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
-            let has_high =
-                scope_dir_has_blocks_from(&CAbiHost, rel_h, &meta.data, BlockNo::new(lo))?;
+            let has_high = scope_dir_has_blocks_from(&CAbiHost, rel_h, &meta.data, BlockNo::new(lo))?;
             *out = has_high;
             Ok(())
         };
@@ -116,18 +93,9 @@ pub unsafe fn sift_rs_scopedir_format_page(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let page = page_mut(img, "sift_rs_scopedir_format_page")?;
-        let slice = if n <= 0 || refs.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(refs, n.max(0) as usize)
-        };
-        format_scope_dir_page(
-            page,
-            generation,
-            manifest_version,
-            BlockNo::new(next_blk),
-            slice,
-        )
+        let slice =
+            if n <= 0 || refs.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) };
+        format_scope_dir_page(page, generation, manifest_version, BlockNo::new(next_blk), slice)
     }
 }
 
@@ -153,11 +121,7 @@ pub unsafe fn sift_rs_scopedir_merge(
         } else {
             sift_pg_base::guard::opt_slice(updates, nupdates.max(0) as usize)
         };
-        let exp = if expect.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(expect, upd.len()))
-        };
+        let exp = if expect.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(expect, upd.len())) };
         match merge_scope_refs(ex, upd, exp)? {
             None => {
                 *out_applied = false;
@@ -185,9 +149,7 @@ pub unsafe fn sift_rs_tierdir_read(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_ntier.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_tierdir_read: output pointers must not be null",
-            ));
+            return Err(SiftError::invalid("sift_rs_tierdir_read: output pointers must not be null"));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_read")?;
         let res = read_tier_dir(&CAbiHost, rel_h, m)?;
@@ -202,9 +164,7 @@ pub unsafe fn sift_rs_tierdir_blocks(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_nblocks.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_tierdir_blocks: output pointers must not be null",
-            ));
+            return Err(SiftError::invalid("sift_rs_tierdir_blocks: output pointers must not be null"));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_blocks")?;
         let res = read_tier_dir(&CAbiHost, rel_h, m)?;
@@ -275,14 +235,7 @@ pub unsafe fn sift_rs_tierdir_find_batch(
     }
 }
 fn zero_l0_bounds() -> SiftL0Bounds {
-    SiftL0Bounds {
-        time_min: [0, 0],
-        time_max: [0, 0],
-        key_lo: [0u8; 40],
-        key_hi: [0u8; 40],
-        flags: 0,
-        key_sig: 0,
-    }
+    SiftL0Bounds { time_min: [0, 0], time_max: [0, 0], key_lo: [0u8; 40], key_hi: [0u8; 40], flags: 0, key_sig: 0 }
 }
 pub unsafe fn sift_l0_bounds_widen(
     has_existing: bool,

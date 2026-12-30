@@ -9,27 +9,23 @@ pub mod stream;
 use self::collect::{slab_run_start, tail_collect};
 use self::move_ops::{tail_move_below, tail_move_pieces};
 use self::prims::{
-    CTail, CTailPart, CTailRelSnap, CTailResume, PIECES_MOVED, PIECES_NO_ROOM,
-    SIFT_TAIL_MAX_PIECES, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_alloc_below_try,
-    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_meta_hw, sift_f2s3_tail_rel_snap_try,
-    sift_f2s3_tail_stats_ptr, sift_f2s3_tail_write_pref_cb_try, sift_tail_cursor_get,
-    sift_tail_cursor_set, sift_tail_refresh,
+    CTail, CTailPart, CTailRelSnap, CTailResume, PIECES_MOVED, PIECES_NO_ROOM, SIFT_TAIL_MAX_PIECES,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_alloc_below_try, sift_f2s3_tail_mcxt_bytes,
+    sift_f2s3_tail_meta_hw, sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_write_pref_cb_try,
+    sift_tail_cursor_get, sift_tail_cursor_set, sift_tail_refresh,
 };
 use self::rehome::run_rehome_impl;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
-use crate::f2::storage::root::pg_prims::{
-    pace_pay, sift_f2_pg_horizon_vac_begin_try, vac_delay_point,
-};
+use crate::f2::storage::root::pg_prims::{pace_pay, sift_f2_pg_horizon_vac_begin_try, vac_delay_point};
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::{
-    sift_horizon_vacuum_read_end, sift_lease_gen_cursor, sift_maint_standby_streams,
-    sift_mem_release_os,
+    sift_horizon_vacuum_read_end, sift_lease_gen_cursor, sift_maint_standby_streams, sift_mem_release_os,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::HostRel;
+use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_f2_wire::tail_pass::rehome::Stats;
 use sift_f2_wire::tail_pass::relocate;
 use sift_f2_wire::tail_pass::relocate::{Cursor, Holders, Host, Item, PiecesMove, Policy, Rewrite};
@@ -47,11 +43,7 @@ struct RelocateHost {
     tail: CTail,
 }
 impl RelocateHost {
-    unsafe fn new(
-        rel: *mut HostRel,
-        store: *const sift_pg_table::types::CSiftF2Store,
-        horizon: u64,
-    ) -> Self {
+    unsafe fn new(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, horizon: u64) -> Self {
         Self {
             rel,
             store,
@@ -133,7 +125,9 @@ impl<'t> Host<'t> for RelocateHost {
         unsafe { run_rehome_impl(self.rel) }
     }
     fn open_pass(&mut self) -> Result<(), SiftError> {
-        unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail relocate".as_ptr(), &mut self.pass)) }?;
+        unsafe {
+            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail relocate".as_ptr(), &mut self.pass))
+        }?;
         self.outer_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.pass) });
         Ok(())
     }
@@ -154,7 +148,9 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(())
     }
     fn open_run(&mut self) -> Result<(), SiftError> {
-        unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail move".as_ptr(), &mut self.move_cx)) }?;
+        unsafe {
+            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail move".as_ptr(), &mut self.move_cx))
+        }?;
         self.run_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.move_cx) });
         unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(self.rel)) }?;
         Ok(())
@@ -173,33 +169,19 @@ impl<'t> Host<'t> for RelocateHost {
             let s = self.snap()?;
             let slab_lo = slab_run_start(self.rel, s.high_water)?;
             let _pass_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.pass);
-            let t_res = tail_collect(
-                self.rel,
-                s.high_water,
-                s.nscopes,
-                slab_lo,
-                key,
-                ptr::null_mut(),
-            );
+            let t_res = tail_collect(self.rel, s.high_water, s.nscopes, slab_lo, key, ptr::null_mut());
             drop(_pass_mcxt);
             self.tail = t_res?;
             let n = usize::try_from(self.tail.n).unwrap_or(0);
-            let (span, part, item) = (
-                opt_slice(self.tail.span, n),
-                opt_slice(self.tail.part, n),
-                opt_slice(self.tail.item, n),
-            );
+            let (span, part, item) =
+                (opt_slice(self.tail.span, n), opt_slice(self.tail.part, n), opt_slice(self.tail.item, n));
             Ok(Holders {
                 high_water: s.high_water,
                 span: span.to_vec(),
                 part: part.iter().map(|p| p.as_part()).collect(),
                 item: item
                     .iter()
-                    .map(|i| Item {
-                        generation: i.generation,
-                        level: i.level,
-                        packed: i.packed,
-                    })
+                    .map(|i| Item { generation: i.generation, level: i.level, packed: i.packed })
                     .collect(),
                 slab_pins: self.tail.slab_pins,
                 complete: self.tail.complete,
@@ -210,18 +192,9 @@ impl<'t> Host<'t> for RelocateHost {
         unsafe { pg_mcxt_reset(self.move_cx) };
         Ok(())
     }
-    fn move_pieces(
-        &mut self,
-        at: usize,
-        cut: u32,
-        whole: Option<&Pick>,
-    ) -> Result<PiecesMove, SiftError> {
+    fn move_pieces(&mut self, at: usize, cut: u32, whole: Option<&Pick>) -> Result<PiecesMove, SiftError> {
         unsafe {
-            let (span, item, part) = (
-                &*self.tail.span.add(at),
-                &*self.tail.item.add(at),
-                &*self.tail.part.add(at),
-            );
+            let (span, item, part) = (&*self.tail.span.add(at), &*self.tail.item.add(at), &*self.tail.part.add(at));
             let rc = tail_move_pieces(self.rel, span.kind, item, part, cut, whole)?;
             Ok(match rc {
                 PIECES_MOVED => PiecesMove::Moved,
@@ -230,23 +203,10 @@ impl<'t> Host<'t> for RelocateHost {
             })
         }
     }
-    fn move_below(
-        &mut self,
-        at: usize,
-        pick: &Pick,
-        keep_dead: bool,
-    ) -> Result<Rewrite, SiftError> {
+    fn move_below(&mut self, at: usize, pick: &Pick, keep_dead: bool) -> Result<Rewrite, SiftError> {
         unsafe {
             let (span, item) = (&*self.tail.span.add(at), &*self.tail.item.add(at));
-            let (moved, rewritten) = tail_move_below(
-                self.rel,
-                self.store,
-                span,
-                item,
-                pick,
-                self.horizon,
-                keep_dead,
-            )?;
+            let (moved, rewritten) = tail_move_below(self.rel, self.store, span, item, pick, self.horizon, keep_dead)?;
             Ok(Rewrite { moved, rewritten })
         }
     }
@@ -296,11 +256,7 @@ pub unsafe fn sift_f2_tail_relocate_ex(
                 if step {
                     sift_tail_cursor_get(rel, &mut cursor);
                 }
-                let policy = Policy {
-                    skip_scope,
-                    keep_dead,
-                    skip_gen_from,
-                };
+                let policy = Policy { skip_scope, keep_dead, skip_gen_from };
                 let mut skipped = false;
                 let more = relocate::relocate(&mut host, policy, &mut cursor, &mut skipped)?;
                 if step {
@@ -346,11 +302,7 @@ pub unsafe fn sift_tail_write_below_cut(
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
                 let max = want_blocks.min(SIFT_TAIL_MAX_PIECES) as usize;
-                let mut ext: Vec<CExtent> = if max > 0 {
-                    vec![FromZeros::new_zeroed(); max]
-                } else {
-                    Vec::new()
-                };
+                let mut ext: Vec<CExtent> = if max > 0 { vec![FromZeros::new_zeroed(); max] } else { Vec::new() };
                 let mut n: c_int = 0;
                 if max > 0 {
                     sift_f2s3_tail_fsm_alloc_below_try(
@@ -364,8 +316,7 @@ pub unsafe fn sift_tail_write_below_cut(
                     )?;
                 }
                 let ext_ptr = if n > 0 { ext.as_ptr() } else { ptr::null() };
-                sift_pg_base::host_result!(sift_f2s3_tail_write_pref_cb_try(
-                    rel, ext_ptr, n, guard, write_fn, arg))?;
+                sift_pg_base::host_result!(sift_f2s3_tail_write_pref_cb_try(rel, ext_ptr, n, guard, write_fn, arg))?;
                 *out = n > 0;
                 Ok(())
             })

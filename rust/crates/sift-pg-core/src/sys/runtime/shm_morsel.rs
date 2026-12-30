@@ -1,8 +1,6 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_shm::morsel::{MORSEL_LANES, MorselQueue, atomic_raise_u64, lanes};
-pub use sift_shm::morsel::{
-    Morsel as CMorsel, MorselLane as CMorselLane, MorselLanePlan as CMorselLanePlan,
-};
+pub use sift_shm::morsel::{Morsel as CMorsel, MorselLane as CMorselLane, MorselLanePlan as CMorselLanePlan};
 /// Exact C-ABI layout matching `SiftMorselQueue` in `src/core/scan_types.h`
 /// (`PG_CACHE_LINE_SIZE == 128`):
 /// - `lanes` at offset 128 (32 * 128 = 4096 bytes -> ends at 4224)
@@ -50,12 +48,7 @@ pub unsafe fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: *const u32)
         publish_lanes(q, sift_pg_base::guard::opt_slice(lane_ends, n));
     }
 }
-pub unsafe fn sift_morsel_lane_plan_init(
-    p: *mut CMorselLanePlan,
-    n_lanes: u32,
-    total: u32,
-    total_work: u64,
-) {
+pub unsafe fn sift_morsel_lane_plan_init(p: *mut CMorselLanePlan, n_lanes: u32, total: u32, total_work: u64) {
     if !p.is_null() {
         unsafe { p.write(CMorselLanePlan::new(n_lanes, total, total_work)) };
     }
@@ -85,10 +78,8 @@ pub unsafe fn sift_rs_morsel_init_weighted(
     unsafe {
         let parts = sift_pg_base::guard::opt_slice(granules, n_parts as usize);
         let weights = sift_pg_base::guard::opt_slice(work, n_parts as usize);
-        let starts =
-            sift_pg_base::guard::opt_slice_mut((&raw mut (*q).part_start).cast(), parts.len() + 1);
-        let Some(mut plan) = CMorselLanePlan::for_parts(n_participants, parts, weights, starts)
-        else {
+        let starts = sift_pg_base::guard::opt_slice_mut((&raw mut (*q).part_start).cast(), parts.len() + 1);
+        let Some(mut plan) = CMorselLanePlan::for_parts(n_participants, parts, weights, starts) else {
             return false;
         };
         (&raw mut (*q).total).write(plan.total);
@@ -100,10 +91,7 @@ pub unsafe fn sift_rs_morsel_init_weighted(
         true
     }
 }
-pub unsafe fn with_morsel_queue<T>(
-    q: *mut CMorselQueue,
-    f: impl FnOnce(MorselQueue<'_>) -> T,
-) -> T {
+pub unsafe fn with_morsel_queue<T>(q: *mut CMorselQueue, f: impl FnOnce(MorselQueue<'_>) -> T) -> T {
     unsafe {
         let n_lanes = ((&raw const (*q).n_lanes).read() as usize).min(MORSEL_LANES);
         let n_parts = (&raw const (*q).n_parts).read() as usize;
@@ -112,19 +100,12 @@ pub unsafe fn with_morsel_queue<T>(
             active_mask: &*(&raw const (*q).active_mask),
             steal_hint: &*(&raw const (*q).steal_hint),
             lanes: sift_pg_base::guard::opt_slice((&raw const (*q).lanes).cast(), n_lanes),
-            part_start: sift_pg_base::guard::opt_slice(
-                (&raw const (*q).part_start).cast(),
-                n_parts + 1,
-            ),
+            part_start: sift_pg_base::guard::opt_slice((&raw const (*q).part_start).cast(), n_parts + 1),
         };
         f(queue)
     }
 }
-pub unsafe extern "C" fn sift_morsel_claim(
-    q: *mut CMorselQueue,
-    participant: u32,
-    m: *mut CMorsel,
-) -> bool {
+pub unsafe extern "C" fn sift_morsel_claim(q: *mut CMorselQueue, participant: u32, m: *mut CMorsel) -> bool {
     if q.is_null() || m.is_null() {
         return false;
     }

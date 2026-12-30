@@ -11,11 +11,7 @@ pub unsafe fn sift_compact_open_input(
     p_2: u32,
     p_3: &mut *mut sift_abi::HostMemCtx,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_compact_open_input(p_0, p_1, p_2, p_3, out)
-        })
-    }
+    unsafe { pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_compact_open_input(p_0, p_1, p_2, p_3, out)) }
 }
 pub unsafe fn sift_rs_compact_open_input(
     rel: *mut sift_abi::HostRel,
@@ -37,9 +33,7 @@ pub unsafe fn sift_compact_adopt_part_dicts(
     p_4: &mut *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     unsafe {
-        pg_result_out(p_0, core::ptr::null(), |out| {
-            sift_rs_compact_adopt_part_dicts(p_0, p_1, p_2, p_3, p_4, out)
-        })
+        pg_result_out(p_0, core::ptr::null(), |out| sift_rs_compact_adopt_part_dicts(p_0, p_1, p_2, p_3, p_4, out))
     }
 }
 pub unsafe fn sift_rs_compact_adopt_part_dicts(
@@ -57,9 +51,7 @@ pub unsafe fn sift_compact_release_part(
     p_1: *mut *mut CExtent,
     p_2: *mut c_int,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::global::result(|| sift_rs_compact_release_part(p_0, p_1, p_2))
-    };
+    unsafe { sift_pg_base::pg::frame::global::result(|| sift_rs_compact_release_part(p_0, p_1, p_2)) };
 }
 pub unsafe fn sift_rs_compact_release_part(
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -68,12 +60,7 @@ pub unsafe fn sift_rs_compact_release_part(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2d_compact_release_part_try(part, rel_ext, nrel) }
 }
-pub unsafe fn sift_compact_preagg_slack(
-    parts: *const u8,
-    nparts: c_int,
-    gens: &[u64],
-    _ngens: c_int,
-) -> u64 {
+pub unsafe fn sift_compact_preagg_slack(parts: *const u8, nparts: c_int, gens: &[u64], _ngens: c_int) -> u64 {
     unsafe {
         let gslice = gens;
         let (mut mine, mut all) = (0u64, 0u64);
@@ -87,16 +74,11 @@ pub unsafe fn sift_compact_preagg_slack(
                 }
             }
         }
-        SIFT_PAG_BUDGET_SLACK
-            .saturating_mul(mine)
-            .checked_div(all)
-            .unwrap_or(SIFT_PAG_BUDGET_SLACK)
+        SIFT_PAG_BUDGET_SLACK.saturating_mul(mine).checked_div(all).unwrap_or(SIFT_PAG_BUDGET_SLACK)
     }
 }
 pub unsafe fn sift_compact_release_outputs_dv(p_0: *mut sift_abi::HostRel, p_1: *const c_void) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_compact_release_outputs_dv(p_0, p_1))
-    };
+    unsafe { sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_compact_release_outputs_dv(p_0, p_1)) };
 }
 pub unsafe fn sift_rs_compact_release_outputs_dv(
     rel: *mut sift_abi::HostRel,
@@ -104,17 +86,8 @@ pub unsafe fn sift_rs_compact_release_outputs_dv(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::storage::l0::delvec::sift_r3_dv_release(rel, out.cast()) }
 }
-pub unsafe fn sift_compact_release_outputs(
-    p_0: *mut sift_abi::HostRel,
-    p_1: u64,
-    p_2: *mut u8,
-    p_3: c_int,
-) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(p_0, || {
-            sift_rs_compact_release_outputs(p_0, p_1, p_2, p_3)
-        })
-    };
+pub unsafe fn sift_compact_release_outputs(p_0: *mut sift_abi::HostRel, p_1: u64, p_2: *mut u8, p_3: c_int) {
+    unsafe { sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_compact_release_outputs(p_0, p_1, p_2, p_3)) };
 }
 pub unsafe fn sift_rs_compact_release_outputs(
     rel: *mut sift_abi::HostRel,
@@ -124,12 +97,7 @@ pub unsafe fn sift_rs_compact_release_outputs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2d_compact_release_outputs_try(rel, part_id, out, nout) }
 }
-pub unsafe fn sift_compact_release_outputs_quiet(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    out: *mut u8,
-    nout: c_int,
-) {
+pub unsafe fn sift_compact_release_outputs_quiet(rel: *mut sift_abi::HostRel, part_id: u64, out: *mut u8, nout: c_int) {
     if out.is_null() || nout <= 0 {
         return;
     }
@@ -149,18 +117,7 @@ pub unsafe fn sift_compact_join_outputs(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_compact_join_outputs(
-                rel,
-                part_id,
-                out,
-                slots,
-                n,
-                spec,
-                cut,
-                bounds_hold,
-                horizon,
-                res,
-            )
+            sift_rs_compact_join_outputs(rel, part_id, out, slots, n, spec, cut, bounds_hold, horizon, res)
         });
     }
 }
@@ -177,35 +134,13 @@ pub unsafe fn sift_rs_compact_join_outputs(
     horizon: u64,
     res: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2d_compact_join_outputs_try(
-            rel,
-            part_id,
-            out,
-            slots,
-            n,
-            spec,
-            cut,
-            bounds_hold,
-            horizon,
-            res,
-        )
-    }
+    unsafe { sift_f2d_compact_join_outputs_try(rel, part_id, out, slots, n, spec, cut, bounds_hold, horizon, res) }
 }
-pub unsafe fn sift_compact_drop_dead_outputs(
-    out: *mut u8,
-    nout: *mut c_int,
-    from: c_int,
-    es: *mut CSiftEpochSink,
-) {
+pub unsafe fn sift_compact_drop_dead_outputs(out: *mut u8, nout: *mut c_int, from: c_int, es: *mut CSiftEpochSink) {
     unsafe {
         let (n, esr) = (*nout, &*es.cast::<CSiftEpochSink>());
         let (nbuckets, mut live) = (esr.nbuckets, from);
-        let mut map = if nbuckets > 1 {
-            vec![0i32; (n - from).max(0) as usize]
-        } else {
-            Vec::new()
-        };
+        let mut map = if nbuckets > 1 { vec![0i32; (n - from).max(0) as usize] } else { Vec::new() };
         let out_p = out.cast::<CSiftPartDesc>();
         for i in from..n {
             let nr = (*out_p.add(i as usize)).nrows;
@@ -241,10 +176,7 @@ unsafe fn can_join_entries(a: *const u8, b: *const u8) -> bool {
         if !sift_f2d_partentry_idle(a.cast()) || !sift_f2d_partentry_idle(b.cast()) {
             return false;
         }
-        let (ar, br) = (
-            &*a.cast::<CSiftPartitionEntry>(),
-            &*b.cast::<CSiftPartitionEntry>(),
-        );
+        let (ar, br) = (&*a.cast::<CSiftPartitionEntry>(), &*b.cast::<CSiftPartitionEntry>());
         if ar.total_bytes.saturating_add(br.total_bytes) >= SIFT_PARTITION_MERGE_BYTES {
             return false;
         }
@@ -357,9 +289,7 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
         if !allow_micro && n > 1 && total_granules > 0 {
             let gran = sift_f2d_granule_rows();
             let packed = total_rows.div_ceil(gran);
-            if total_granules > packed + 1
-                && total_rows < total_granules * (gran / SIFT_JOIN_MICRO_GRAN_DIV)
-            {
+            if total_granules > packed + 1 && total_rows < total_granules * (gran / SIFT_JOIN_MICRO_GRAN_DIV) {
                 *ok_out = false;
                 return Ok(());
             }

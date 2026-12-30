@@ -1,31 +1,24 @@
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
-    SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NATIVE_V3, SIFT_SMETA_NULL_FILTERED,
-    SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftCubeKeyPlanC, SiftEmitC, SiftJoinSrcC,
-    SiftPartContribWriterC, SiftPcontribCursorC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
-    SiftScopeDirtyC, SiftScopeGranMaskC, SiftScopeGranRangeC, SiftScopeGranRefC,
-    SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePoolC,
-    SiftScopeSectionC, SiftSliceSwapC, StringInfoDataC, sift_f2a_allocset_create,
-    sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_phase_visit_refresh,
-    sift_f2a_ranked_ref_cb, sift_f2a_rjob_add_stats, sift_f2a_rjob_get,
-    sift_f2a_rjob_set_base_order, sift_f2a_rjob_spec_info, sift_f2a_rjob_subbuild,
-    sift_f2a_scope_node_at, sift_f2a_scope_ring_depth, sift_f2a_sec_cursor_cb,
-    sift_f2a_topk_read_blocks_fn,
+    SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_DUAL_EXCL,
+    SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NATIVE_V3,
+    SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftCubeKeyPlanC, SiftEmitC,
+    SiftJoinSrcC, SiftPartContribWriterC, SiftPcontribCursorC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
+    SiftScopeDirtyC, SiftScopeGranMaskC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL0SliceEntryC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC, SiftSliceSwapC,
+    StringInfoDataC, sift_f2a_allocset_create, sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
+    sift_f2a_phase_visit_refresh, sift_f2a_ranked_ref_cb, sift_f2a_rjob_add_stats, sift_f2a_rjob_get,
+    sift_f2a_rjob_set_base_order, sift_f2a_rjob_spec_info, sift_f2a_rjob_subbuild, sift_f2a_scope_node_at,
+    sift_f2a_scope_ring_depth, sift_f2a_sec_cursor_cb, sift_f2a_topk_read_blocks_fn,
 };
 use crate::f2::cube::assemble_em::{
-    sift_rs_f2a_refresh_part_local_em, sift_rs_f2a_refresh_partial_em,
-    sift_rs_f2a_refresh_try_patch,
+    sift_rs_f2a_refresh_part_local_em, sift_rs_f2a_refresh_partial_em, sift_rs_f2a_refresh_try_patch,
 };
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, sift_emit_stream_opt, sift_rs_f2a_emit_stream_begin,
-    sift_rs_f2a_emit_stream_finish,
+    SiftEmitStreamState, sift_emit_stream_opt, sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish,
 };
 use crate::f2::cube::ent_month_read::{sift_rs_f2a_em_has_unowned, sift_rs_f2a_em_merge_sections};
 use crate::f2::cube::join::{sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream};
-use crate::f2::cube::kept::{
-    sift_refresh_pool_inline, sift_rs_f2a_refresh_kept_load, sift_rs_f2a_refresh_kept_spool,
-};
+use crate::f2::cube::kept::{sift_refresh_pool_inline, sift_rs_f2a_refresh_kept_load, sift_rs_f2a_refresh_kept_spool};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -73,18 +66,9 @@ pub(super) unsafe fn peek_merge_step(
         let res = sift_pg_base::pg::check_interrupts();
         let take_left = ip >= snap.nplans
             || (has && {
-                buf.scope_key
-                    < sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize]
-                        .key
+                buf.scope_key < sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize].key
             });
-        Ok((
-            has,
-            PeekStep {
-                prev_cx,
-                res,
-                take_left,
-            },
-        ))
+        Ok((has, PeekStep { prev_cx, res, take_left }))
     }
 }
 pub(crate) unsafe fn join_key_plain(
@@ -123,9 +107,7 @@ pub(crate) unsafe fn merge_mpost_checked(
 ) -> Result<(), sift_host::SiftError> {
     let mut mpok = false;
     let st = unsafe {
-        crate::f2::cube::mpost_read::sift_rs_f2a_mpost_refresh_merge(
-            old, fresh, job, mp_pool, out_sec, &mut mpok,
-        )
+        crate::f2::cube::mpost_read::sift_rs_f2a_mpost_refresh_merge(old, fresh, job, mp_pool, out_sec, &mut mpok)
     };
     if st.is_ok() && !mpok {
         return Err(crate::err_of(
@@ -163,9 +145,8 @@ pub(super) unsafe fn copy_key_and_pcontrib(
 use crate::f2::cube::merge::scope_root_at;
 use crate::f2::cube::object::{
     sift_rs_f2a_scope_l0_cube_off, sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_meta_close,
-    sift_rs_f2a_scope_meta_ensure_topk, sift_rs_f2a_scope_meta_open_range,
-    sift_rs_f2a_scope_meta_trim, sift_rs_f2a_scope_node_refs, sift_rs_f2a_scope_root_ordinal,
-    sift_scope_null_filter_leaf,
+    sift_rs_f2a_scope_meta_ensure_topk, sift_rs_f2a_scope_meta_open_range, sift_rs_f2a_scope_meta_trim,
+    sift_rs_f2a_scope_node_refs, sift_rs_f2a_scope_root_ordinal, sift_scope_null_filter_leaf,
 };
 use crate::f2::cube::opt_stream::sift_rs_f2a_opt_writers_seed;
 use crate::f2::cube::pairmap::spm_key_ordinal_res;
@@ -175,9 +156,8 @@ use crate::f2::cube::part_contrib::{
     sift_scope_parts_base_order,
 };
 use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_borrow,
-    sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_entries, sift_scpool_close,
-    sift_scpool_section,
+    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_borrow, sift_rs_f2a_scpool_init,
+    sift_rs_f2a_scpool_init_entries, sift_scpool_close, sift_scpool_section,
 };
 use crate::f2::cube::repair_plan::sift_rs_f2a_plan_key_repair;
 use crate::f2::cube::row_delta::sift_scope_slice_swaps;
@@ -203,16 +183,11 @@ pub(crate) unsafe fn scope_slice_at(
             ));
         }
         if !mr.slices.is_null() {
-            *out =
-                sift_pg_base::guard::opt_slice(mr.slices, (mr.hdr.nl0_slices) as usize)[i as usize];
+            *out = sift_pg_base::guard::opt_slice(mr.slices, (mr.hdr.nl0_slices) as usize)[i as usize];
             return Ok(());
         }
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
-        crate::f2::cube::read_pod_into(
-            ptr::from_ref(&mr.l0),
-            mr.slices_off + u64::from(i) * esz,
-            out,
-        )
+        crate::f2::cube::read_pod_into(ptr::from_ref(&mr.l0), mr.slices_off + u64::from(i) * esz, out)
     }
 }
 unsafe fn bytes_dup(src: *const u8, len: usize) -> *mut u8 {
@@ -331,8 +306,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             if need > cap {
                 cap = (cap * 2).max(need);
                 pr.drop = repalloc_or_alloc(pr.drop.cast(), (cap as usize) * 4).cast::<u32>();
-                pr.dead_slices =
-                    repalloc_or_alloc(pr.dead_slices.cast(), (cap as usize) * 4).cast::<u32>();
+                pr.dead_slices = repalloc_or_alloc(pr.dead_slices.cast(), (cap as usize) * 4).cast::<u32>();
             }
             for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
                 if !is_dirty && (mask & (1u64 << q)) == 0 {
@@ -350,13 +324,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             sift_pg_base::guard::opt_slice_mut(pr.drop, pr.ndrop as usize).sort_unstable();
         }
         if !job.is_null() {
-            sift_f2a_rjob_add_stats(
-                &mut *job,
-                exact_grans,
-                after_part_grans,
-                u64::from(pr.ndrop),
-                0,
-            );
+            sift_f2a_rjob_add_stats(&mut *job, exact_grans, after_part_grans, u64::from(pr.ndrop), 0);
         }
         Ok(())
     }
@@ -385,12 +353,7 @@ impl SecCursor {
             wrapped: false,
         }
     }
-    unsafe fn wrap(
-        &mut self,
-        sec: *mut SiftScopeSectionC,
-        topk_blk_fn: *const c_void,
-        cb: *const c_void,
-    ) {
+    unsafe fn wrap(&mut self, sec: *mut SiftScopeSectionC, topk_blk_fn: *const c_void, cb: *const c_void) {
         let sr = unsafe { &mut *sec };
         if !sr.p.is_null() || sr.read.is_null() || sr.read == topk_blk_fn || sr.len == 0 {
             return;
@@ -419,10 +382,7 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
             let mut hit: Option<usize> = None;
             let mut victim = 0usize;
             for i in 0..SIFT_SCOPE_SPILL_SLOTS_DEFAULT {
-                if c.buf_len[i] > 0
-                    && off >= c.buf_off[i]
-                    && off < c.buf_off[i] + u64::from(c.buf_len[i])
-                {
+                if c.buf_len[i] > 0 && off >= c.buf_off[i] && off < c.buf_off[i] + u64::from(c.buf_len[i]) {
                     hit = Some(i);
                     break;
                 }
@@ -479,11 +439,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
             snap
         };
         let (pl, oldr, sub_nkeys) = (&*plan, &*snap.old, (&*snap.sub).nkeys);
-        let old_meta = if pl.from_overlay {
-            oldr.delta_overlay
-        } else {
-            snap.old
-        };
+        let old_meta = if pl.from_overlay { oldr.delta_overlay } else { snap.old };
         let old_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
         let src = [
             SiftJoinSrcC {
@@ -509,12 +465,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
                 kept_excl: pl.kept_excl,
             },
             {
-                let fsrc = SiftJoinSrcC {
-                    meta: fresh,
-                    root: froot,
-                    root_ord: u32::MAX,
-                    ..Default::default()
-                };
+                let fsrc = SiftJoinSrcC { meta: fresh, root: froot, root_ord: u32::MAX, ..Default::default() };
                 fsrc
             },
         ];
@@ -544,10 +495,7 @@ pub(crate) struct SliceRank {
     base: u32,
     live_old: u32,
 }
-pub(crate) unsafe fn sift_rs_f2a_ranked_ref(
-    arg: *mut SliceRank,
-    mut rf: SiftScopeGranRefC,
-) -> SiftScopeGranRefC {
+pub(crate) unsafe fn sift_rs_f2a_ranked_ref(arg: *mut SliceRank, mut rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
     unsafe {
         let r = &*arg;
         if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {

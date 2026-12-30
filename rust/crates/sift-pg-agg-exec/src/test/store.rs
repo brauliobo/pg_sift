@@ -2,28 +2,28 @@ use crate::abi::vec::CSiftStrView;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::test::leaves::{
-    check_attribute, check_bind, check_connect, check_disconnect, check_divide, check_estate,
-    check_execute, check_filter, check_free_estate, check_guards, check_hooks, check_input,
-    check_mcxt_create, check_mcxt_delete, check_output_info, check_qual, check_rel, check_restore,
-    check_rls, check_rows, check_store, check_upper, check_value,
+    check_attribute, check_bind, check_connect, check_disconnect, check_divide, check_estate, check_execute,
+    check_filter, check_free_estate, check_guards, check_hooks, check_input, check_mcxt_create, check_mcxt_delete,
+    check_output_info, check_qual, check_rel, check_restore, check_rls, check_rows, check_store, check_upper,
+    check_value,
 };
 use crate::test::pg::{
-    TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf,
-    make_i64_array, make_text_array, pg_datum_fmt, pg_palloc_aligned, pg_raise, read_i32_arr,
-    read_text_arr, srf_put, str_to_text_datum,
+    TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf, make_i64_array,
+    make_text_array, pg_datum_fmt, pg_palloc_aligned, pg_raise, read_i32_arr, read_text_arr, srf_put,
+    str_to_text_datum,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SVEC_BOOL,
-    SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SVEC_BOOL, SVEC_F64, SVEC_I32,
+    SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
 use sift_abi::pg::{FLOAT4OID, INT2OID};
+use sift_agg_exec::test_store_records::{CStoreAtt, CStoreStats, CardResult};
 use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 use std::sync::Mutex;
-use sift_agg_exec::test_store_records::{CStoreAtt, CStoreStats, CardResult};
 #[repr(C)]
 struct CStoreSchema {
     natts: c_int,
@@ -39,9 +39,7 @@ struct CStoreOpsHead {
     owns_rel: Option<unsafe extern "C" fn(u32, bool) -> bool>,
     schema: Option<unsafe extern "C" fn(u32, bool, *mut CStoreSchema) -> bool>,
     stats: Option<unsafe extern "C" fn(u32, bool, *mut CStoreStats) -> bool>,
-    open: Option<
-        unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void, bool) -> *mut CStoreSource,
-    >,
+    open: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void, bool) -> *mut CStoreSource>,
     leaf_holds: Option<unsafe extern "C" fn(u32, bool, c_int, c_int) -> bool>,
 }
 #[repr(C)]
@@ -59,16 +57,7 @@ sift_pg_base::from_zeros!(CStoreBatch);
 struct CStoreSource {
     next: Option<unsafe extern "C" fn(*mut CStoreSource, *mut CStoreBatch) -> bool>,
     skip: *const c_void,
-    fetch: Option<
-        unsafe extern "C" fn(
-            *mut CStoreSource,
-            u64,
-            *const i16,
-            c_int,
-            *mut u64,
-            *mut bool,
-        ) -> bool,
-    >,
+    fetch: Option<unsafe extern "C" fn(*mut CStoreSource, u64, *const i16, c_int, *mut u64, *mut bool) -> bool>,
     close: Option<unsafe extern "C" fn(*mut CStoreSource)>,
     _rest: [u8; 16],
 }
@@ -112,14 +101,8 @@ pub fn run_store_ops(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
             if att > 1 {
                 types.push(',');
             }
-            types.push_str(&format!(
-                "{}{}",
-                s.vec_type,
-                if s.is_wide { "w" } else { "" }
-            ));
-            let h = ops.leaf_holds.map_or(false, |f| {
-                f(relid, is_table, att as i32, store_att_class(s.vec_type))
-            });
+            types.push_str(&format!("{}{}", s.vec_type, if s.is_wide { "w" } else { "" }));
+            let h = ops.leaf_holds.map_or(false, |f| f(relid, is_table, att as i32, store_att_class(s.vec_type)));
             holds.push(if h { '1' } else { '0' });
         }
         let vals = [
@@ -143,10 +126,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
         let (_, q_null, _) = fc_arg(fcinfo, 3)?;
         let store_p = check_store(relid, is_table)?;
         if store_p.is_null() {
-            return Err(pg_raise(
-                0,
-                &format!("no storage format owns relation {relid}"),
-            ));
+            return Err(pg_raise(0, &format!("no storage format owns relation {relid}")));
         }
         let ops = &*store_p.cast::<CStoreOpsHead>();
         let _estate_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
@@ -162,14 +142,8 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
         for (i, &att) in want.iter().enumerate() {
             let sa = &*schema.atts.add((att - 1) as usize);
             let cls = store_att_class(sa.vec_type);
-            if !ops
-                .leaf_holds
-                .map_or(false, |f| f(relid, is_table, att, cls))
-            {
-                return Err(pg_raise(
-                    0,
-                    &format!("attribute {att} of relation {relid} is not a leaf"),
-                ));
+            if !ops.leaf_holds.map_or(false, |f| f(relid, is_table, att, cls)) {
+                return Err(pg_raise(0, &format!("attribute {att} of relation {relid} is not a leaf")));
             }
             let col = &mut (*inp).col[i];
             col.attno = att as i16;
@@ -185,17 +159,10 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
             let qatt = fc_i32(fcinfo, 3)?;
             let qval = fc_i64(fcinfo, 4)?;
             let sa = &*schema.atts.add((qatt - 1) as usize);
-            let key_att = if is_table {
-                qatt
-            } else {
-                i32::from((*inp).keys[(qatt - 1) as usize])
-            };
+            let key_att = if is_table { qatt } else { i32::from((*inp).keys[(qatt - 1) as usize]) };
             let qb = pg_palloc_aligned(41_616, 8, true)?;
             if !check_qual(sa.typid, qval, key_att, in_buf.cast(), qb.cast())? {
-                return Err(pg_raise(
-                    0,
-                    &format!("the engine does not compile the qual on attribute {qatt}"),
-                ));
+                return Err(pg_raise(0, &format!("the engine does not compile the qual on attribute {qatt}")));
             }
             qb
         } else {
@@ -247,21 +214,12 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                             _ => {
                                 let d = match v.r#type {
                                     SVEC_I32 => {
-                                        let x =
-                                            core::ptr::read_unaligned(v.data.cast::<i32>().add(r));
-                                        if sa.typid == INT2OID {
-                                            (x as i16) as u64
-                                        } else {
-                                            x as u64
-                                        }
+                                        let x = core::ptr::read_unaligned(v.data.cast::<i32>().add(r));
+                                        if sa.typid == INT2OID { (x as i16) as u64 } else { x as u64 }
                                     }
-                                    SVEC_I64 => {
-                                        core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
-                                            as u64
-                                    }
+                                    SVEC_I64 => core::ptr::read_unaligned(v.data.cast::<i64>().add(r)) as u64,
                                     SVEC_F64 => {
-                                        let fv =
-                                            core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
+                                        let fv = core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
                                         if sa.typid == FLOAT4OID {
                                             u64::from((fv as f32).to_bits())
                                         } else {
@@ -269,8 +227,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                                         }
                                     }
                                     SVEC_NUM64 => {
-                                        let iv =
-                                            core::ptr::read_unaligned(v.data.cast::<i64>().add(r));
+                                        let iv = core::ptr::read_unaligned(v.data.cast::<i64>().add(r));
                                         check_divide(iv, i32::from(v.scale))?
                                     }
                                     _ => core::ptr::read_unaligned(v.data.cast::<u64>().add(r)),
@@ -284,23 +241,12 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                 let row_arr = make_text_array(&row_strs)?;
                 let mut attnos: Vec<i16> = Vec::with_capacity(want.len());
                 for &att in &want {
-                    attnos.push(if is_table {
-                        att as i16
-                    } else {
-                        (*inp).keys[(att - 1) as usize]
-                    });
+                    attnos.push(if is_table { att as i16 } else { (*inp).keys[(att - 1) as usize] });
                 }
                 let mut fvals = vec![0u64; want.len()];
                 let mut fnulls = vec![false; want.len()];
                 let fetched_ok = (*src).fetch.map_or(false, |ff| {
-                    ff(
-                        src,
-                        tag,
-                        attnos.as_ptr(),
-                        want.len() as i32,
-                        fvals.as_mut_ptr(),
-                        fnulls.as_mut_ptr(),
-                    )
+                    ff(src, tag, attnos.as_ptr(), want.len() as i32, fvals.as_mut_ptr(), fnulls.as_mut_ptr())
                 });
                 let fetched_arr = if fetched_ok {
                     let mut fstrs = Vec::with_capacity(want.len());
@@ -320,13 +266,8 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                 } else {
                     None
                 };
-                let out_vals = [
-                    batch_num as u64,
-                    u64::from(b.n),
-                    tid_p as usize as u64,
-                    row_arr,
-                    fetched_arr.unwrap_or(0),
-                ];
+                let out_vals =
+                    [batch_num as u64, u64::from(b.n), tid_p as usize as u64, row_arr, fetched_arr.unwrap_or(0)];
                 let out_nulls = [false, false, false, false, fetched_arr.is_none()];
                 srf_put(rsi.cast(), &out_vals, &out_nulls)?;
             }
@@ -340,14 +281,8 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
     }
 }
 static BRIDGE_ENABLED: AtomicI32 = AtomicI32::new(0);
-static CARD_RESULT: Mutex<CardResult> = Mutex::new(CardResult {
-    npreds: 0,
-    nrest: 0,
-    replaced: false,
-    pg_rows: 0.0,
-    rows: 0.0,
-    calls: 0,
-});
+static CARD_RESULT: Mutex<CardResult> =
+    Mutex::new(CardResult { npreds: 0, nrest: 0, replaced: false, pg_rows: 0.0, rows: 0.0, calls: 0 });
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
     root: *mut sift_abi::HostPlannerInfo,
@@ -358,14 +293,7 @@ pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
 ) {
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
     if (en & 7) != 0 {
-        check_upper(
-            en,
-            root,
-            i64::from(stage),
-            input_rel.cast(),
-            output_rel.cast(),
-            extra,
-        );
+        check_upper(en, root, i64::from(stage), input_rel.cast(), output_rel.cast(), extra);
     }
 }
 #[unsafe(no_mangle)]
@@ -377,8 +305,7 @@ pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
 ) {
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
     if (en & 24) != 0
-        && let Ok((preds, rest, before, after, ok, found)) =
-            check_rel(en, root, rel.cast(), rte.cast(), u64::from(rti))
+        && let Ok((preds, rest, before, after, ok, found)) = check_rel(en, root, rel.cast(), rte.cast(), u64::from(rti))
         && found
         && let Ok(mut g) = CARD_RESULT.lock()
     {
@@ -451,11 +378,7 @@ pub fn run_agg_check(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
     let ordered = fc_bool(fcinfo, 3)?;
     check_connect()?;
     let plan = spi_run_lines(&format!("EXPLAIN (COSTS OFF) {sql}"), bridges)?;
-    let needle = if node.is_empty() {
-        "Custom Scan (Sift "
-    } else {
-        node.as_str()
-    };
+    let needle = if node.is_empty() { "Custom Scan (Sift " } else { node.as_str() };
     let found = plan.iter().any(|l| l.contains(needle));
     let mut with = spi_run_lines(&sql, bridges)?;
     let mut without = spi_run_lines(&sql, 0)?;
@@ -465,11 +388,7 @@ pub fn run_agg_check(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
     } else if node.is_empty() && found {
         "the plan has a node of the bridges".to_owned()
     } else if with.len() != without.len() {
-        format!(
-            "{} rows with the bridges, {} without",
-            with.len(),
-            without.len()
-        )
+        format!("{} rows with the bridges, {} without", with.len(), without.len())
     } else {
         if !ordered {
             with.sort();
@@ -517,12 +436,8 @@ fn filter_ids(
         vecs.push(v);
     }
     let mut bools = vec![([0u64; VEC_WORDS], [0u64; VEC_WORDS]); masks.len()];
-    let rows = unsafe {
-        crate::guard::opt_slice(
-            rows_ptr.cast::<*mut sift_abi::handles::HeapTupleData>(),
-            nrows as usize,
-        )
-    };
+    let rows =
+        unsafe { crate::guard::opt_slice(rows_ptr.cast::<*mut sift_abi::handles::HeapTupleData>(), nrows as usize) };
     let mut ids = Vec::new();
     for chunk in rows.chunks(VEC_LEN) {
         let attr = |row, key: i16| check_attribute(row, input.keys[key as usize - 1].into(), desc);
@@ -540,8 +455,7 @@ fn filter_ids(
                         unsafe { crate::host::sift_f4_datum_wide(d as usize) }.to_bits()
                     }
                     SVEC_NUM64 => crate::win::winx_glue::numeric_scaled(d, col.scale.into())?
-                        .ok_or_else(|| pg_raise(0, "invalid scaled numeric"))?
-                        as u64,
+                        .ok_or_else(|| pg_raise(0, "invalid scaled numeric"))? as u64,
                     _ if col.typid == INT2OID => d as i16 as u64,
                     _ => d,
                 };
@@ -566,13 +480,8 @@ fn filter_ids(
                 }
             }
         }
-        let mb: Vec<_> = bools
-            .iter()
-            .map(|(bits, valid)| CSiftVexprMaskIn {
-                bits: bits.as_ptr(),
-                valid: valid.as_ptr(),
-            })
-            .collect();
+        let mb: Vec<_> =
+            bools.iter().map(|(bits, valid)| CSiftVexprMaskIn { bits: bits.as_ptr(), valid: valid.as_ptr() }).collect();
         let mut batch: CStoreBatch = FromZeros::new_zeroed();
         batch.n = chunk.len() as u16;
         batch.col = vecs.as_ptr();
@@ -603,14 +512,7 @@ pub fn run_agg_filter(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
     let cs = CString::new(where_s).unwrap_or_default();
     let in_buf = pg_palloc_aligned(10_632, 8, true)?;
     let prog_buf = pg_palloc_aligned(41_616, 8, true)?;
-    let (id_att, ok) = check_filter(
-        indexoid,
-        cs.as_ptr().cast_mut(),
-        p_val,
-        p_null,
-        in_buf.cast(),
-        prog_buf.cast(),
-    )?;
+    let (id_att, ok) = check_filter(indexoid, cs.as_ptr().cast_mut(), p_val, p_null, in_buf.cast(), prog_buf.cast())?;
     if !ok {
         return Ok((0, true));
     }
@@ -619,15 +521,7 @@ pub fn run_agg_filter(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
     let mut keys = [0i16; 32];
     let tcx = check_mcxt_create()?;
     let (desc, rows, nrows) = check_rows(indexoid, tcx, estate, keys.as_mut_ptr())?;
-    let ids = filter_ids(
-        unsafe { &*in_buf.cast() },
-        prog_buf,
-        tcx,
-        desc,
-        rows,
-        nrows,
-        id_att,
-    )?;
+    let ids = filter_ids(unsafe { &*in_buf.cast() }, prog_buf, tcx, desc, rows, nrows, id_att)?;
     check_mcxt_delete(tcx)?;
     drop(_estate_mcxt);
     check_free_estate(estate)?;
@@ -646,14 +540,8 @@ pub fn run_agg_card(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, boo
     let _ = spi_run_lines(&format!("EXPLAIN (COSTS OFF) {sql}"), 16)?;
     check_disconnect()?;
     let r = CARD_RESULT.lock().map(|g| *g).unwrap_or_default();
-    let vals = [
-        r.npreds as u64,
-        r.nrest as u64,
-        u64::from(r.replaced),
-        r.pg_rows.to_bits(),
-        r.rows.to_bits(),
-        r.calls as u64,
-    ];
+    let vals =
+        [r.npreds as u64, r.nrest as u64, u64::from(r.replaced), r.pg_rows.to_bits(), r.rows.to_bits(), r.calls as u64];
     let nulls = [false; 6];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }

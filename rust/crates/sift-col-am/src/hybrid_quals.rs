@@ -2,8 +2,8 @@
 //! (`src/agg/hybrid/store_pg_ext.c`).
 
 use crate::pg::{
-    BT_EQ, BT_GT, BT_LT, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TAG_BOOLEXPR, TAG_CONST,
-    TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR, TEXTOID, VARCHAROID,
+    BT_EQ, BT_GT, BT_LT, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR,
+    TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR, TEXTOID, VARCHAROID,
 };
 use sift_host::SiftError;
 
@@ -133,10 +133,7 @@ fn std_exact(
     Ok(true)
 }
 
-fn op_pushable(
-    host: &impl HybridQualsHost,
-    op0: u64,
-) -> Result<Option<(i32, i32, bool, u64)>, SiftError> {
+fn op_pushable(host: &impl HybridQualsHost, op0: u64) -> Result<Option<(i32, i32, bool, u64)>, SiftError> {
     let op = host.commuted_op(op0)?;
     let (opno, args, opcoll) = host.op_info(op)?;
     let Some((l, r)) = host.list_pair(args)? else {
@@ -151,21 +148,13 @@ fn op_pushable(
         {
             return Ok(None);
         }
-        let kind = if opno == TEXT_EQ_OP {
-            SHQ_IEQ
-        } else {
-            SHQ_IPREFIX
-        };
+        let kind = if opno == TEXT_EQ_OP { SHQ_IEQ } else { SHQ_IPREFIX };
         return Ok(Some((kind, fcol, false, op0)));
     }
     let col = store_col_of(host, l)?;
     if col >= 0 {
         let typid = host.expr_type(host.peel(l)?)?;
-        if opno == TEXT_ICLIKE_OP
-            && is_text(typid)
-            && host.runtime_value(r)?
-            && host.coll_det(opcoll)?
-        {
+        if opno == TEXT_ICLIKE_OP && is_text(typid) && host.runtime_value(r)? && host.coll_det(opcoll)? {
             return Ok(Some((SHQ_IPREFIX, col, true, op)));
         }
         let strat = host.op_strat_for_col(opno, col)?;
@@ -181,16 +170,10 @@ fn op_pushable(
         if (opno == ARRAY_OVERLAP_OP || opno == ARRAY_CONTAINS_OP)
             && host.runtime_value(r)?
             && host.leaf_array_image(col)?
-            && (typid == INT4ARRAYOID
-                || typid == INT8ARRAYOID
-                || (typid == TEXTARRAYOID && host.coll_det(opcoll)?))
+            && (typid == INT4ARRAYOID || typid == INT8ARRAYOID || (typid == TEXTARRAYOID && host.coll_det(opcoll)?))
             && rtype == typid
         {
-            let kind = if opno == ARRAY_OVERLAP_OP {
-                SHQ_ARR_OVERLAP
-            } else {
-                SHQ_ARR_CONTAINS
-            };
+            let kind = if opno == ARRAY_OVERLAP_OP { SHQ_ARR_OVERLAP } else { SHQ_ARR_CONTAINS };
             return Ok(Some((kind, col, false, op)));
         }
         if (BT_LT..=BT_GT).contains(&strat)
@@ -204,9 +187,7 @@ fn op_pushable(
             && host.op_strat_for_col(neg, col)? == BT_EQ
             && host.type_usable(typid)
             && host.type_usable(rtype)
-            && (typid == rtype
-                || (is_int(typid) && is_int(rtype))
-                || (is_text(typid) && is_text(rtype)))
+            && (typid == rtype || (is_int(typid) && is_int(rtype)) || (is_text(typid) && is_text(rtype)))
             && std_exact(host, col, typid, opcoll, BT_EQ, r, false)?
         {
             return Ok(Some((SHQ_NE, col, false, op)));
@@ -239,11 +220,7 @@ pub fn run_hybrid_qual_pushable(
     match host.node_tag(clause)? {
         TAG_VAR | TAG_BOOLEXPR => {
             let op = host.bool_qual_to_op(clause)?;
-            if op == 0 {
-                Ok(None)
-            } else {
-                op_pushable(host, op)
-            }
+            if op == 0 { Ok(None) } else { op_pushable(host, op) }
         }
         TAG_OPEXPR => op_pushable(host, clause),
         TAG_NULLTEST => {
@@ -263,25 +240,12 @@ pub fn run_hybrid_qual_pushable(
                 let eq_op = if use_or { opno } else { host.negator(opno)? };
                 if eq_op == 0
                     || host.op_strat_for_col(eq_op, col)? != BT_EQ
-                    || !std_exact(
-                        host,
-                        col,
-                        host.expr_type(host.peel(l)?)?,
-                        scoll,
-                        BT_EQ,
-                        r,
-                        true,
-                    )?
+                    || !std_exact(host, col, host.expr_type(host.peel(l)?)?, scoll, BT_EQ, r, true)?
                     || !host.type_usable(host.elem_type(host.expr_type(r)?)?)
                 {
                     return Ok(None);
                 }
-                return Ok(Some((
-                    if use_or { SHQ_STD } else { SHQ_NOTIN },
-                    col,
-                    false,
-                    clause,
-                )));
+                return Ok(Some((if use_or { SHQ_STD } else { SHQ_NOTIN }, col, false, clause)));
             }
             if use_or {
                 let (fcol, farg0, fcoll) = folded_col_of(host, l)?;

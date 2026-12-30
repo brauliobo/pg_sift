@@ -23,11 +23,7 @@ pub fn part_prune_start_share(
     if !all_equal {
         return default_ineq_sel.max(one);
     }
-    if !has_array {
-        one
-    } else {
-        1.0 - (1.0 - one).powf(est_arr_len.max(1.0))
-    }
+    if !has_array { one } else { 1.0 - (1.0 - one).powf(est_arr_len.max(1.0)) }
 }
 
 /// Computes `limit + offset` with overflow checking for Top-K / locked-limit plans.
@@ -97,11 +93,7 @@ pub fn rows_index_walk_cost(
 ) -> (f64, f64, bool) {
     let walks = walked >= 0.0;
     let fed = if walks { walked.min(tuples) } else { rel_rows };
-    let mut scan = if walks {
-        open_cost + heap_fetch_cost
-    } else {
-        base_scan_cost
-    };
+    let mut scan = if walks { open_cost + heap_fetch_cost } else { base_scan_cost };
     if can_walk {
         scan += open_part_ops * cpu_op_cost;
     }

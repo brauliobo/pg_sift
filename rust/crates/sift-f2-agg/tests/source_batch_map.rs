@@ -4,8 +4,8 @@ use core::cmp::Ordering;
 
 use sift_f2_agg::scan::map_match::{MapRows, MapSlice, NO_ELEM, dict_code};
 use sift_f2_agg::scan::source_batch::{
-    BoundTest, IntZone, SortCell, UnscaledNumber, bound_tests, cmp_sort_cells, cover_valid,
-    fill_valid, fill_values, mark_numeric_nans, zone_excludes,
+    BoundTest, IntZone, SortCell, UnscaledNumber, bound_tests, cmp_sort_cells, cover_valid, fill_valid, fill_values,
+    mark_numeric_nans, zone_excludes,
 };
 
 #[test]
@@ -35,17 +35,9 @@ fn numeric_nulls_tagged_unsure_are_nans_and_tagged_numbers_are_refused() {
 
 #[test]
 fn zones_exclude_only_what_the_bounds_cannot_hold() {
-    let zone = IntZone {
-        min: 10,
-        max: 20,
-        nnull: 0,
-        unbounded: false,
-    };
+    let zone = IntZone { min: 10, max: 20, nnull: 0, unbounded: false };
     let all_null = IntZone { nnull: 5, ..zone };
-    let unbounded = IntZone {
-        unbounded: true,
-        ..zone
-    };
+    let unbounded = IntZone { unbounded: true, ..zone };
     for (z, lo, hi, excluded) in [
         (zone, Some(21), None, true),
         (zone, Some(20), None, false),
@@ -86,14 +78,7 @@ fn merged_rows_order_like_the_keys_of_a_part() {
 #[test]
 fn a_bound_tests_null_then_lower_then_upper() {
     let tests: Vec<_> = bound_tests(true, Some(1), Some(2)).collect();
-    assert_eq!(
-        tests,
-        [
-            BoundTest::IsNull,
-            BoundTest::AtLeast(1),
-            BoundTest::AtMost(2)
-        ]
-    );
+    assert_eq!(tests, [BoundTest::IsNull, BoundTest::AtLeast(1), BoundTest::AtMost(2)]);
     assert_eq!(bound_tests(false, None, None).count(), 0);
 }
 
@@ -107,11 +92,7 @@ fn a_map_member_takes_the_first_element_of_its_key_in_each_row() {
         key_null: &[false, false, false, true, false, false],
     };
     let (mut elem, mut lost, mut elems) = ([7u32; 4], [false; 4], [0u16; 4]);
-    let mut out = MapSlice {
-        elem: &mut elem,
-        lost: &mut lost,
-        elems: &mut elems,
-    };
+    let mut out = MapSlice { elem: &mut elem, lost: &mut lost, elems: &mut elems };
     let found = rows.match_keys(0, &[0b0111], true, &mut out, |e| keys[e] == "a");
     assert_eq!((found.n_elems, found.any), (1, true));
     assert_eq!(elems[0], 1);
@@ -121,17 +102,9 @@ fn a_map_member_takes_the_first_element_of_its_key_in_each_row() {
 
 #[test]
 fn a_key_test_collects_no_elements() {
-    let rows = MapRows {
-        parent_null: &[false],
-        offsets: &[0, 1],
-        key_null: &[false],
-    };
+    let rows = MapRows { parent_null: &[false], offsets: &[0, 1], key_null: &[false] };
     let (mut elem, mut lost, mut elems) = ([0u32], [false], [0u16]);
-    let mut out = MapSlice {
-        elem: &mut elem,
-        lost: &mut lost,
-        elems: &mut elems,
-    };
+    let mut out = MapSlice { elem: &mut elem, lost: &mut lost, elems: &mut elems };
     let found = rows.match_keys(0, &[1], false, &mut out, |_| true);
     assert_eq!((found.n_elems, found.any, elem[0]), (0, false, 0));
 }

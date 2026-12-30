@@ -9,11 +9,7 @@ use sift_pg_base::cpu::run_rebinds;
 pub use sift_pg_base::cpu::{sift_cpu, sift_cpu_register, sift_simd_level_name};
 static SIMD_GUC: AtomicI32 = AtomicI32::new(SIFT_SIMD_AUTO);
 unsafe extern "C" {
-    fn sift_host_register_simd_guc(
-        var: *mut c_int,
-        boot: c_int,
-        assign: unsafe extern "C" fn(c_int, *mut c_void),
-    );
+    fn sift_host_register_simd_guc(var: *mut c_int, boot: c_int, assign: unsafe extern "C" fn(c_int, *mut c_void));
 }
 fn apply_level() {
     let det = sift_cpu.detected.load(Ordering::Relaxed);

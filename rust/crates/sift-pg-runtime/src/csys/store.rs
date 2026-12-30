@@ -142,11 +142,7 @@ struct OpsRegistry {
 }
 impl OpsRegistry {
     const fn new() -> Self {
-        Self {
-            ops: [ptr::null(); SIFT_STORE_OPS_MAX],
-            len: 0,
-            any_am: false,
-        }
+        Self { ops: [ptr::null(); SIFT_STORE_OPS_MAX], len: 0, any_am: false }
     }
     fn refresh_any_am(&mut self) {
         self.any_am = false;
@@ -182,9 +178,7 @@ pub(crate) unsafe fn sift_rs_store_ops_register(ops: *const CStoreOps) -> Result
                 && order_ok
         };
         if !valid {
-            return Err(sift_store_host_raise_invariant(
-                c"sift: incomplete SiftStoreOps registration".as_ptr(),
-            ));
+            return Err(sift_store_host_raise_invariant(c"sift: incomplete SiftStoreOps registration".as_ptr()));
         }
         let overflow = STORE_OPS.with(|cell| {
             let mut reg = cell.borrow_mut();
@@ -205,9 +199,7 @@ pub(crate) unsafe fn sift_rs_store_ops_register(ops: *const CStoreOps) -> Result
             false
         });
         if overflow {
-            return Err(sift_store_host_raise_invariant(
-                c"sift: too many SiftStoreOps providers".as_ptr(),
-            ));
+            return Err(sift_store_host_raise_invariant(c"sift: too many SiftStoreOps providers".as_ptr()));
         }
         Ok(())
     }
@@ -248,17 +240,10 @@ pub extern "C" fn sift_store_ops_count() -> c_int {
 pub extern "C" fn sift_store_ops_at(i: c_int) -> *const CStoreOps {
     STORE_OPS.with(|cell| {
         let reg = cell.borrow();
-        if i < 0 || (i as usize) >= reg.len {
-            ptr::null()
-        } else {
-            reg.ops[i as usize]
-        }
+        if i < 0 || (i as usize) >= reg.len { ptr::null() } else { reg.ops[i as usize] }
     })
 }
-pub(crate) unsafe fn sift_rs_store_ops_for_oid(
-    relid: u32,
-    is_table: bool,
-) -> Result<*const CStoreOps, SiftError> {
+pub(crate) unsafe fn sift_rs_store_ops_for_oid(relid: u32, is_table: bool) -> Result<*const CStoreOps, SiftError> {
     unsafe {
         if relid == 0 {
             return Ok(ptr::null());
@@ -282,10 +267,7 @@ pub(crate) unsafe fn sift_rs_store_ops_for_oid(
         Ok(ptr::null())
     }
 }
-pub(crate) unsafe fn sift_rs_store_ops_require(
-    relid: u32,
-    is_table: bool,
-) -> Result<*const CStoreOps, SiftError> {
+pub(crate) unsafe fn sift_rs_store_ops_require(relid: u32, is_table: bool) -> Result<*const CStoreOps, SiftError> {
     unsafe {
         let ops = sift_rs_store_ops_for_oid(relid, is_table)?;
         if ops.is_null() {
@@ -315,11 +297,7 @@ unsafe fn order_intersect(
     let (ar, br) = unsafe { (&*a, &*b) };
     let mut o = *ar;
     o.scan_rows = both_ptr(ar.scan_rows, br.scan_rows);
-    o.rows_serves = if !o.scan_rows.is_null() {
-        ar.rows_serves & br.rows_serves
-    } else {
-        0
-    };
+    o.rows_serves = if !o.scan_rows.is_null() { ar.rows_serves & br.rows_serves } else { 0 };
     o.topn_open = both_ptr(ar.topn_open, br.topn_open);
     unsafe { alloc_copy(cx, o) }.map(|p| p as *const COrderOps)
 }

@@ -90,15 +90,8 @@ pub fn enum_hash_count(
 
 /// Checks whether every aggregate kind is count-only (`COUNT_STAR`, `COUNT_ROWS`, `GROUPING`).
 #[inline]
-pub fn enum_aggs_count_only(
-    kinds: &[u32],
-    count_star: u32,
-    count_rows: u32,
-    grouping: u32,
-) -> bool {
-    kinds
-        .iter()
-        .all(|&k| k == count_star || k == count_rows || k == grouping)
+pub fn enum_aggs_count_only(kinds: &[u32], count_star: u32, count_rows: u32, grouping: u32) -> bool {
+    kinds.iter().all(|&k| k == count_star || k == count_rows || k == grouping)
 }
 
 /// Checks whether `leaf` appears in `dim_leaves` or `dist_leaves` (`map_preagg_contract.c:cube_has_dist_leaf`).
@@ -156,10 +149,7 @@ pub struct StarChainDistinct {
 
 impl StarChainDistinct {
     pub fn with_capacity(cap: usize) -> Self {
-        Self {
-            seen: HashSet::with_capacity(cap),
-            row: KeyBuf::default(),
-        }
+        Self { seen: HashSet::with_capacity(cap), row: KeyBuf::default() }
     }
 
     pub fn insert_unique<'a>(&mut self, row: impl IntoIterator<Item = KeyPart<'a>>) -> bool {
@@ -184,10 +174,7 @@ pub struct KmapInjectiveSet {
 
 impl KmapInjectiveSet {
     pub fn with_capacity(cap: usize) -> Self {
-        Self {
-            seen: HashMap::with_capacity(cap),
-            key: KeyBuf::default(),
-        }
+        Self { seen: HashMap::with_capacity(cap), key: KeyBuf::default() }
     }
 
     /// Inserts `(row_ctx, key_vals) -> key_code`. Returns `false` on collision with a different `key_code`.
@@ -206,8 +193,7 @@ impl KmapInjectiveSet {
         for (d, &dk) in dim_keys.iter().enumerate() {
             if d != key_dim {
                 let null = (ctx_mask >> d) & 1 != 0;
-                self.key
-                    .push(KeyPart::Word(if null { 0 } else { dk as u64 }));
+                self.key.push(KeyPart::Word(if null { 0 } else { dk as u64 }));
             }
         }
         for v in key_vals {

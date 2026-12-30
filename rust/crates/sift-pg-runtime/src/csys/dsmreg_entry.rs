@@ -3,8 +3,8 @@ use crate::crt::entry::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use crate::crt::entry::{ERRCODE_CONFIG_LIMIT_EXCEEDED, PG_ERROR, core_ereport};
 use crate::crt::vis_dsm::dsm_host_code_id;
 use crate::csys::shm_dsmreg::{
-    SiftDsmInitFn, sift_dsm_why, sift_rs_dsm_attach, sift_rs_dsm_entry, sift_rs_dsm_find_build,
-    sift_rs_dsm_list, sift_rs_dsm_try, sift_rs_dsm_unmap, sift_rs_dsm_why_hint,
+    SiftDsmInitFn, sift_dsm_why, sift_rs_dsm_attach, sift_rs_dsm_entry, sift_rs_dsm_find_build, sift_rs_dsm_list,
+    sift_rs_dsm_try, sift_rs_dsm_unmap, sift_rs_dsm_why_hint,
 };
 #[cfg(feature = "testing")]
 use crate::csys::shm_dsmreg::{sift_rs_dsm_test_leak_user, sift_rs_dsm_test_magic};
@@ -15,33 +15,21 @@ use sift_pg_agg_abi::sys::crt_entry::EntryNamedSegment;
 use sift_pg_base::pg::frame::global as pg_global;
 use std::ffi::CString;
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dsm_try(
-    name: *const c_char,
-    size: usize,
-    init: SiftDsmInitFn,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_dsm_try(name: *const c_char, size: usize, init: SiftDsmInitFn) -> *mut c_void {
     let mut p = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| sift_rs_dsm_try(name, size, init, false, 0, &mut p, eb));
     }
     p
 }
-pub unsafe extern "C" fn sift_dsm_join(
-    name: *const c_char,
-    size: usize,
-    init: SiftDsmInitFn,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_dsm_join(name: *const c_char, size: usize, init: SiftDsmInitFn) -> *mut c_void {
     unsafe {
         let p = sift_dsm_try(name, size, init);
         if p.is_null() {
             let why = sift_pg_base::cstr::cstr_lossy(sift_dsm_why());
             let hp = sift_rs_dsm_why_hint();
             let msg = CString::new(format!("sift: {why}")).unwrap_or_default();
-            let hint = if !hp.is_null() {
-                Some(CStr::from_ptr(hp))
-            } else {
-                None
-            };
+            let hint = if !hp.is_null() { Some(CStr::from_ptr(hp)) } else { None };
             core_ereport(PG_ERROR, ERRCODE_CONFIG_LIMIT_EXCEEDED, &msg, hint, None);
         }
         p
@@ -75,21 +63,15 @@ pub unsafe extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
         pg_global::call(|eb| sift_rs_dsm_test_magic(magic, &mut was, &mut ok, eb));
         if !ok {
             let why = sift_pg_base::cstr::cstr_lossy(sift_dsm_why());
-            let msg = CString::new(format!(
-                "sift: the directory of the shared tables cannot be made: {why}"
-            ))
-            .unwrap_or_default();
+            let msg = CString::new(format!("sift: the directory of the shared tables cannot be made: {why}"))
+                .unwrap_or_default();
             core_ereport(PG_ERROR, 0, &msg, None, None);
         }
         was
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_dsm_test_register(
-    name: *const c_char,
-    size: usize,
-    init: SiftDsmInitFn,
-) {
+pub unsafe extern "C" fn sift_dsm_test_register(name: *const c_char, size: usize, init: SiftDsmInitFn) {
     let mut r = EntryNamedSegment::default();
     r.p0 = crate::ffi_ptr(name);
     r.u64s_0 = size as u64;
@@ -112,11 +94,7 @@ pub unsafe extern "C" fn sift_dsm_try_warm(
 pub unsafe fn sift_dsm_unmap(name: *const c_char, size: usize) {
     unsafe { pg_global::call(|eb| sift_rs_dsm_unmap(name, size, eb)) };
 }
-pub unsafe fn sift_dsm_find_build(
-    name: *const c_char,
-    build: *const c_char,
-    size: *mut usize,
-) -> *mut c_void {
+pub unsafe fn sift_dsm_find_build(name: *const c_char, build: *const c_char, size: *mut usize) -> *mut c_void {
     let mut p = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| sift_rs_dsm_find_build(name, build, size, &mut p, eb));
@@ -140,9 +118,7 @@ pub unsafe extern "C" fn sift_dsm_attach(
 ) -> *mut c_void {
     let mut p = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| {
-            sift_rs_dsm_attach(name, size, init, failed, what, guc, test_fail, &mut p, eb)
-        });
+        pg_global::call(|eb| sift_rs_dsm_attach(name, size, init, failed, what, guc, test_fail, &mut p, eb));
     }
     p
 }
@@ -157,19 +133,7 @@ pub unsafe extern "C" fn sift_dsm_entry(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_global::call(|eb| {
-            sift_rs_dsm_entry(
-                i,
-                others_only,
-                name,
-                build,
-                size,
-                handle,
-                users,
-                &mut ok,
-                eb,
-            )
-        });
+        pg_global::call(|eb| sift_rs_dsm_entry(i, others_only, name, build, size, handle, users, &mut ok, eb));
     }
     ok
 }

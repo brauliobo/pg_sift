@@ -1,7 +1,5 @@
 use super::*;
-use crate::common::{
-    PG_MAX_ALLOC_SIZE, fmix64, host_alloc_in, host_free_ptr, host_realloc_ptr, pg_f8_cmp,
-};
+use crate::common::{PG_MAX_ALLOC_SIZE, fmix64, host_alloc_in, host_free_ptr, host_realloc_ptr, pg_f8_cmp};
 #[cfg(feature = "testing")]
 use crate::proj::merge::proj_phase_visit as pred_phase_visit;
 use crate::source::predicate_sets::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
@@ -19,16 +17,11 @@ pub unsafe extern "C" fn sift_f2_pred_sets_new(cx: *mut HostMemCtx, n: c_int) ->
         sift_f2_pred_sets_alloc(cx, n, budget)
     }
 }
-pub unsafe extern "C" fn sift_f2_pred_sets_alloc(
-    cx: *mut HostMemCtx,
-    n: c_int,
-    budget: usize,
-) -> *mut CSiftPredSet {
+pub unsafe extern "C" fn sift_f2_pred_sets_alloc(cx: *mut HostMemCtx, n: c_int, budget: usize) -> *mut CSiftPredSet {
     unsafe {
         pred_phase_visit(13);
         let count = n.max(1) as usize;
-        let ps =
-            host_alloc_in(cx, count * size_of::<CSiftPredSet>(), 8, true).cast::<CSiftPredSet>();
+        let ps = host_alloc_in(cx, count * size_of::<CSiftPredSet>(), 8, true).cast::<CSiftPredSet>();
         let remaining = host_alloc_in(cx, size_of::<usize>(), 8, false).cast::<usize>();
         if ps.is_null() || remaining.is_null() {
             return ps;
@@ -153,11 +146,7 @@ fn unique_ints(vals: &mut [i64]) -> usize {
     }
     n
 }
-pub unsafe extern "C" fn sift_f2_pred_i64_set(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
-    n: *mut u32,
-) -> *const i64 {
+pub unsafe extern "C" fn sift_f2_pred_i64_set(ps: *mut CSiftPredSet, p: *const SiftColPred, n: *mut u32) -> *const i64 {
     unsafe {
         pred_phase_visit(12);
         if ps.is_null() || p.is_null() || n.is_null() {
@@ -273,42 +262,14 @@ unsafe fn pred_set_contains(
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn pred_in_i64_inner(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
-    v: i64,
-) -> bool {
-    unsafe {
-        pred_set_contains(
-            ps,
-            p,
-            ValKind::I64,
-            false,
-            Some(v),
-            || fmix64(v as u64),
-            |vj| vj.v.i == v,
-        )
-    }
+pub(crate) unsafe fn pred_in_i64_inner(ps: *mut CSiftPredSet, p: *const SiftColPred, v: i64) -> bool {
+    unsafe { pred_set_contains(ps, p, ValKind::I64, false, Some(v), || fmix64(v as u64), |vj| vj.v.i == v) }
 }
-pub unsafe extern "C" fn sift_f2_in_i64(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
-    v: i64,
-) -> bool {
+pub unsafe extern "C" fn sift_f2_in_i64(ps: *mut CSiftPredSet, p: *const SiftColPred, v: i64) -> bool {
     unsafe { pred_in_i64_inner(ps, p, v) }
 }
 pub unsafe fn sift_f2_in_f8(ps: *mut CSiftPredSet, p: *const SiftColPred, v: f64) -> bool {
-    unsafe {
-        pred_set_contains(
-            ps,
-            p,
-            ValKind::F8,
-            v.is_nan(),
-            None,
-            || f8_hash(v),
-            |vj| pg_f8_cmp(v, vj.v.f) == 0,
-        )
-    }
+    unsafe { pred_set_contains(ps, p, ValKind::F8, v.is_nan(), None, || f8_hash(v), |vj| pg_f8_cmp(v, vj.v.f) == 0) }
 }
 #[inline(always)]
 pub(crate) unsafe fn pred_in_str_inner(
@@ -350,12 +311,7 @@ unsafe fn pred_needle(
         tmp
     }
 }
-pub unsafe fn sift_f2_icontains_utf8(
-    collid: u32,
-    nd: *const CSiftLikeNeedle,
-    s: *const c_char,
-    len: u32,
-) -> bool {
+pub unsafe fn sift_f2_icontains_utf8(collid: u32, nd: *const CSiftLikeNeedle, s: *const c_char, len: u32) -> bool {
     unsafe {
         if nd.is_null() {
             return false;
@@ -364,14 +320,7 @@ pub unsafe fn sift_f2_icontains_utf8(
         if ndr.len == 0 {
             return true;
         }
-        sift_f2e_pg_icontains_utf8(
-            collid,
-            ndr.bytes,
-            ndr.len,
-            s,
-            len,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
+        sift_f2e_pg_icontains_utf8(collid, ndr.bytes, ndr.len, s, len, SiftErrBuf::uninit_header().as_mut_ptr())
     }
 }
 unsafe fn str_contains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
@@ -381,18 +330,11 @@ unsafe fn str_contains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char,
         (*nd).len == 0 || sift_like_find(nd.cast(), s.cast::<u8>(), len as usize) >= 0
     }
 }
-unsafe fn str_icontains(
-    ps: *mut CSiftPredSet,
-    p: &SiftColPred,
-    s: *const c_char,
-    len: u32,
-) -> bool {
+unsafe fn str_icontains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
     unsafe {
         let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, true, &mut tmp);
-        if p.collid == 0
-            || sift_f2e_pg_ctype_is_c(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
-        {
+        if p.collid == 0 || sift_f2e_pg_ctype_is_c(p.collid, SiftErrBuf::uninit_header().as_mut_ptr()) {
             return sift_like_find(nd.cast(), s.cast::<u8>(), len as usize) >= 0;
         }
         let lv = sift_like_test(nd.cast(), s.cast::<u8>(), len) as u32;
@@ -406,12 +348,7 @@ pub unsafe fn sift_f2_str_pred(p: *const SiftColPred, s: *const c_char, len: u32
     unsafe { sift_f2_str_pred_in(ptr::null_mut(), p, s, len) }
 }
 #[inline(always)]
-pub unsafe fn str_pred_in_inner(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
-    s: *const c_char,
-    len: u32,
-) -> bool {
+pub unsafe fn str_pred_in_inner(ps: *mut CSiftPredSet, p: *const SiftColPred, s: *const c_char, len: u32) -> bool {
     unsafe {
         if p.is_null() {
             return false;

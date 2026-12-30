@@ -15,19 +15,13 @@ pub struct SweepPlace {
 impl SweepPlace {
     #[inline]
     pub fn cmp_place(self, other: Self) -> core::cmp::Ordering {
-        self.tier
-            .cmp(&other.tier)
-            .then_with(|| self.u.cmp(&other.u))
+        self.tier.cmp(&other.tier).then_with(|| self.u.cmp(&other.u))
     }
 
     #[inline]
     pub fn as_f64(self) -> f64 {
         if self.tier != 1 {
-            if self.tier == 0 {
-                -SWEEP_FAR
-            } else {
-                SWEEP_FAR
-            }
+            if self.tier == 0 { -SWEEP_FAR } else { SWEEP_FAR }
         } else {
             ((self.u ^ (1u64 << 63)) as i64) as f64
         }
@@ -73,19 +67,9 @@ pub struct SweepPlan {
 pub fn places_of(desc: bool, a: i64, b: i64) -> (SweepPlace, f64, f64) {
     let ua = (a as u64) ^ (1u64 << 63);
     let ub = (b as u64) ^ (1u64 << 63);
-    let pa = SweepPlace {
-        tier: 1,
-        u: if desc { !ua } else { ua },
-    };
-    let pb = SweepPlace {
-        tier: 1,
-        u: if desc { !ub } else { ub },
-    };
-    let lo = if pa.cmp_place(pb) != core::cmp::Ordering::Greater {
-        pa
-    } else {
-        pb
-    };
+    let pa = SweepPlace { tier: 1, u: if desc { !ua } else { ua } };
+    let pb = SweepPlace { tier: 1, u: if desc { !ub } else { ub } };
+    let lo = if pa.cmp_place(pb) != core::cmp::Ordering::Greater { pa } else { pb };
     let da = pa.as_f64();
     let db = pb.as_f64();
     (lo, da.min(db), da.max(db))
@@ -118,34 +102,18 @@ pub fn sweep_pays(units: &mut [SweepUnit]) -> bool {
             }
         }
     }
-    let mut act = [Piece {
-        lo: 0.0,
-        hi: 0.0,
-        rows: 0.0,
-    }; SWEEP_ACTIVE];
+    let mut act = [Piece { lo: 0.0, hi: 0.0, rows: 0.0 }; SWEEP_ACTIVE];
     let (mut na, mut held, mut peak) = (0usize, 0.0f64, 0.0f64);
     for i in 0..units.len() {
-        let front = if i + 1 < units.len() {
-            units[i + 1].lo.as_f64()
-        } else {
-            SWEEP_FAR
-        };
+        let front = if i + 1 < units.len() { units[i + 1].lo.as_f64() } else { SWEEP_FAR };
         peak = peak.max(held + f64::from(units[i].rows + units[i].lrows));
         if na + 2 > SWEEP_ACTIVE {
             return false;
         }
-        act[na] = Piece {
-            lo: units[i].dlo,
-            hi: units[i].dhi,
-            rows: f64::from(units[i].rows),
-        };
+        act[na] = Piece { lo: units[i].dlo, hi: units[i].dhi, rows: f64::from(units[i].rows) };
         na += 1;
         if units[i].lrows > 0 {
-            act[na] = Piece {
-                lo: units[i].llo,
-                hi: units[i].lhi,
-                rows: f64::from(units[i].lrows),
-            };
+            act[na] = Piece { lo: units[i].llo, hi: units[i].lhi, rows: f64::from(units[i].lrows) };
             na += 1;
         }
         held = 0.0;
@@ -155,11 +123,7 @@ pub fn sweep_pays(units: &mut [SweepUnit]) -> bool {
             if e.hi < front {
                 continue;
             }
-            let frac = if front <= e.lo {
-                1.0
-            } else {
-                (e.hi - front) / (e.hi - e.lo)
-            };
+            let frac = if front <= e.lo { 1.0 } else { (e.hi - front) / (e.hi - e.lo) };
             held += e.rows * frac;
             act[k] = e;
             k += 1;
@@ -181,11 +145,7 @@ impl SweepPlan {
         if n_u < 2 {
             return None;
         }
-        units.sort_by(|x, y| {
-            x.lo.cmp_place(y.lo)
-                .then_with(|| x.ref_idx.cmp(&y.ref_idx))
-                .then_with(|| x.g.cmp(&y.g))
-        });
+        units.sort_by(|x, y| x.lo.cmp_place(y.lo).then_with(|| x.ref_idx.cmp(&y.ref_idx)).then_with(|| x.g.cmp(&y.g)));
         if !sweep_pays(&mut units) {
             return None;
         }
@@ -211,18 +171,12 @@ impl SweepPlan {
     #[inline]
     pub fn value_place(&self, v: i64) -> SweepPlace {
         let u = (v as u64) ^ (1u64 << 63);
-        SweepPlace {
-            tier: 1,
-            u: if self.desc { !u } else { u },
-        }
+        SweepPlace { tier: 1, u: if self.desc { !u } else { u } }
     }
 
     #[inline]
     pub fn null_place(&self) -> SweepPlace {
-        SweepPlace {
-            tier: if self.nulls_first { 0 } else { 2 },
-            u: 0,
-        }
+        SweepPlace { tier: if self.nulls_first { 0 } else { 2 }, u: 0 }
     }
 
     #[inline]
@@ -250,10 +204,7 @@ impl SweepPlan {
         let rem = n - emit;
         let est_open = if bu == self.read {
             1
-        } else if self.inexact_rows > 0
-            && self.read < self.units.len()
-            && !self.units[self.read].exact
-        {
+        } else if self.inexact_rows > 0 && self.read < self.units.len() && !self.units[self.read].exact {
             rem.min(self.inexact_rows)
         } else {
             1

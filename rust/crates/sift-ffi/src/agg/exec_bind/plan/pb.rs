@@ -60,26 +60,15 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     },
     #[cfg(feature = "host-pg")]
     sift_agg_window_open: |a0, a1, a2, a3, a4, a5| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_window_open(
-            a0,
-            a1.cast(),
-            a2,
-            a3.cast(),
-            a4.cast(),
-            a5.cast(),
-        )
-        .cast()
+        crate::agg::plan::pb::exports::join::sift_agg_window_open(a0, a1.cast(), a2, a3.cast(), a4.cast(), a5.cast())
+            .cast()
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_window_step: |a0| unsafe {
-        crate::agg::plan::pb::exports::join::sift_agg_window_step(a0.cast())
-    },
+    sift_agg_window_step: |a0| unsafe { crate::agg::plan::pb::exports::join::sift_agg_window_step(a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_datebin_raise: crate::agg::plan::pb::exports::join::sift_datebin_raise,
     #[cfg(feature = "host-pg")]
-    sift_numavg_datum: |a0| unsafe {
-        crate::agg::plan::pb::exports::join::sift_numavg_datum(a0.cast())
-    },
+    sift_numavg_datum: |a0| unsafe { crate::agg::plan::pb::exports::join::sift_numavg_datum(a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_text_qual_holds: crate::agg::plan::pb::misc::sift_text_qual_holds,
     #[cfg(feature = "host-pg")]

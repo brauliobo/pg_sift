@@ -3,8 +3,8 @@ use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    CSiftBatchFilter, ExprCbHeader, bms_add, bms_members, mcxt_delete, mcxt_reset, p_u64, pc_u64,
-    pg_call, pg_cfi, pg_node_tag, pg_var_info,
+    CSiftBatchFilter, ExprCbHeader, bms_add, bms_members, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_cfi,
+    pg_node_tag, pg_var_info,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -92,13 +92,7 @@ fn batch_reg_insert(
         return false;
     }
     let key = estate as usize;
-    let prod = CSiftBatchProducer {
-        ps: ps.cast(),
-        kind,
-        next: next.cast(),
-        reset: reset.cast(),
-        ctx: ctx.cast(),
-    };
+    let prod = CSiftBatchProducer { ps: ps.cast(), kind, next: next.cast(), reset: reset.cast(), ctx: ctx.cast() };
     BATCH_REGS.with(|regs| {
         let mut regs = regs.borrow_mut();
         if let Some(entry) = regs.iter_mut().find(|e| e.estate == key) {
@@ -109,10 +103,7 @@ fn batch_reg_insert(
             }
             false
         } else {
-            regs.push(EstateReg {
-                estate: key,
-                prods: vec![Box::new(prod)],
-            });
+            regs.push(EstateReg { estate: key, prods: vec![Box::new(prod)] });
             true
         }
     })
@@ -232,11 +223,7 @@ pub fn pipe_batch_init(
     desc: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     *b = sift_pg_base::zero::FromZeros::new_zeroed();
-    let natts = if !desc.is_null() {
-        (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize
-    } else {
-        0
-    };
+    let natts = if !desc.is_null() { (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize } else { 0 };
     b.desc = desc.cast();
     b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as i32;
     b.sel = join_host::aligned(cx, size_of::<CSiftBatchSel>() as u64)?.cast();
@@ -244,11 +231,7 @@ pub fn pipe_batch_init(
     if b.ncols == 0 {
         return Ok(());
     }
-    b.valid = join_host::context_zero(
-        cx,
-        (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64,
-    )?
-    .cast();
+    b.valid = join_host::context_zero(cx, (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64)?.cast();
     for c in 0..b.ncols as usize {
         let a = join_host::structs::tail::attribute(desc, c as u64)?;
         let typid = a[0] as u32;
@@ -306,31 +289,20 @@ pub fn batch_put_value(
             let dt = join_host::complex::tail::packed_bytes(d)?;
             let src = pc_u64::<u8>(dt.0);
             let len = dt.1 as u32;
-            let mut sv = CSiftStrView {
-                len,
-                prefix: [0u8; 4],
-                u: CSiftStrViewTail { tail: [0u8; 8] },
-            };
+            let mut sv = CSiftStrView { len, prefix: [0u8; 4], u: CSiftStrViewTail { tail: [0u8; 8] } };
             if len <= 12 {
                 let p = (len as usize).min(4);
                 if p > 0 {
                     sift_pg_base::guard::copy_opt(src, sv.prefix.as_mut_ptr(), p);
                 }
                 if len > 4 {
-                    sift_pg_base::guard::copy_opt(
-                        src.add(4),
-                        sv.u.tail.as_mut_ptr(),
-                        len as usize - 4,
-                    );
+                    sift_pg_base::guard::copy_opt(src.add(4), sv.u.tail.as_mut_ptr(), len as usize - 4);
                 }
             } else {
-                let copy =
-                    join_host::context_zero(core::ptr::null_mut(), u64::from(len))?.cast::<u8>();
+                let copy = join_host::context_zero(core::ptr::null_mut(), u64::from(len))?.cast::<u8>();
                 sift_pg_base::guard::copy_opt(src, copy, len as usize);
                 sift_pg_base::guard::copy_opt(copy, sv.prefix.as_mut_ptr(), 4);
-                sv.u = CSiftStrViewTail {
-                    ptr: copy.cast::<c_char>(),
-                };
+                sv.u = CSiftStrViewTail { ptr: copy.cast::<c_char>() };
             }
             let views = data.cast::<core::mem::MaybeUninit<CSiftStrView>>();
             crate::guard::opt_slice_mut(views, SIFT_VEC_LEN)[idx].write(sv);
@@ -340,10 +312,7 @@ pub fn batch_put_value(
         Ok(())
     }
 }
-pub fn pipe_batch_append_slot(
-    b: &mut CSiftPipeBatch,
-    slot: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {
         let r = b.nrows;
         if usize::from(r) >= SIFT_VEC_LEN {
@@ -357,8 +326,7 @@ pub fn pipe_batch_append_slot(
         for c in 0..b.ncols.max(0) as usize {
             let (is_null, val) = (nulls[c], vals[c] as u64);
             if !is_null {
-                crate::guard::opt_slice_mut(b.col[c].valid, SIFT_VEC_WORDS)[ri >> 6] |=
-                    1u64 << (ri & 63);
+                crate::guard::opt_slice_mut(b.col[c].valid, SIFT_VEC_WORDS)[ri >> 6] |= 1u64 << (ri & 63);
                 batch_put_value(
                     b.col[c].r#type,
                     b.col[c].data.cast(),
@@ -376,10 +344,7 @@ pub fn pipe_batch_append_slot(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_pipe_batch_append_slot(
-    b: *mut CSiftPipeBatch,
-    slot: *mut sift_abi::HostSlot,
-) {
+pub unsafe extern "C" fn sift_pipe_batch_append_slot(b: *mut CSiftPipeBatch, slot: *mut sift_abi::HostSlot) {
     pg_call(|| pipe_batch_append_slot(unsafe { &mut *b }, slot.cast()));
 }
 fn slot_col(b: &CSiftPipeBatch, row: u16, c: usize) -> Result<(usize, bool), SiftError> {
@@ -391,11 +356,7 @@ fn slot_col(b: &CSiftPipeBatch, row: u16, c: usize) -> Result<(usize, bool), Sif
     )?;
     Ok((d.0 as usize, d.1 != 0))
 }
-pub fn pipe_batch_slot_at(
-    b: &CSiftPipeBatch,
-    row: u16,
-    slot: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub fn pipe_batch_slot_at(b: &CSiftPipeBatch, row: u16, slot: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     write_slot(b, row, slot, 0..b.ncols.max(0) as usize, false)
 }
 fn write_slot(
@@ -409,10 +370,7 @@ fn write_slot(
     let sl = join_host::complex::tail::slot_values(slot, 0)?;
     let len = b.ncols.max(0) as usize;
     let (vals, nulls) = unsafe {
-        (
-            crate::guard::opt_slice_mut::<usize>(sl.0.cast(), len),
-            crate::guard::opt_slice_mut(sl.1.cast::<bool>(), len),
-        )
+        (crate::guard::opt_slice_mut::<usize>(sl.0.cast(), len), crate::guard::opt_slice_mut(sl.1.cast::<bool>(), len))
     };
     if clear {
         nulls.fill(true);
@@ -429,23 +387,14 @@ pub fn pipe_batch_slot_cols(
     cols: *mut sift_abi::PgNode,
     slot: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    write_slot(
-        b,
-        row,
-        slot,
-        bms_members(cols)?.into_iter().map(|i| i as usize),
-        true,
-    )
+    write_slot(b, row, slot, bms_members(cols)?.into_iter().map(|i| i as usize), true)
 }
 #[repr(C)]
 struct OuterColsCtx {
     hdr: ExprCbHeader,
     cols: u64,
 }
-pub fn cb_walk_outer_cols(
-    ctx: *mut sift_abi::PgNode,
-    node: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn cb_walk_outer_cols(ctx: *mut sift_abi::PgNode, node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
@@ -460,12 +409,8 @@ pub fn cb_walk_outer_cols(
     Ok(join_host::mutate(u64_p(node), core::ptr::from_mut(c).cast(), 1, &[])?[0] != 0)
 }
 pub fn batch_outer_cols(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ctx = OuterColsCtx {
-        hdr: ExprCbHeader {
-            step: |c, n| cb_walk_outer_cols(c, p_u64(n)).map(u64::from),
-        },
-        cols: 0,
-    };
+    let mut ctx =
+        OuterColsCtx { hdr: ExprCbHeader { step: |c, n| cb_walk_outer_cols(c, p_u64(n)).map(u64::from) }, cols: 0 };
     cb_walk_outer_cols((&raw mut ctx).cast(), expr)?;
     Ok(crate::pg::node_ptr(ctx.cols))
 }
@@ -520,20 +465,15 @@ pub fn batch_puller_init(
         if !p.prod.is_null() {
             return Ok(());
         }
-        if !unwrapped.is_null()
-            && ((join_host::structs::tail::plan_state(unwrapped)?.0 >> 19) & 1) != 0
-        {
+        if !unwrapped.is_null() && ((join_host::structs::tail::plan_state(unwrapped)?.0 >> 19) & 1) != 0 {
             let a = join_host::structs::tail::append_state(unwrapped)?;
             let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
             let nplans = a[0] as usize;
             if nplans > 0 && a[1] == 0 && a[2] == 0 && qual.is_null() {
                 p.narms = nplans as c_int;
                 p.union_arms = p_u64(a[3]);
-                p.arm_pullers = join_host::context_zero(
-                    cx,
-                    (nplans * size_of::<*mut CSiftBatchPuller>()) as u64,
-                )?
-                .cast();
+                p.arm_pullers =
+                    join_host::context_zero(cx, (nplans * size_of::<*mut CSiftBatchPuller>()) as u64)?.cast();
                 for i in 0..nplans {
                     let ap: *mut CSiftBatchPuller =
                         join_host::context_zero(cx, size_of::<CSiftBatchPuller>() as u64)?.cast();
@@ -569,8 +509,7 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         }
         if !p.arm_pullers.is_null() {
             while p.cur_arm < p.narms {
-                let arm = &mut *crate::guard::opt_slice(p.arm_pullers, p.narms as usize)
-                    [p.cur_arm as usize];
+                let arm = &mut *crate::guard::opt_slice(p.arm_pullers, p.narms as usize)[p.cur_arm as usize];
                 if batch_pull(arm, out)? {
                     if !arm.prod.is_null() {
                         p.batches_direct += 1;
@@ -609,10 +548,7 @@ pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
         if !p.prod.is_null() {
             let prod = &*p.prod;
             if !prod.reset.is_null() {
-                join_host::ext::tail::explain_with_callback(
-                    prod.reset as *mut sift_abi::PgNode,
-                    prod.ctx.cast(),
-                )?;
+                join_host::ext::tail::explain_with_callback(prod.reset as *mut sift_abi::PgNode, prod.ctx.cast())?;
             }
         }
         if !p.arm_pullers.is_null() {
@@ -635,11 +571,7 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
             sel.has_sel = false;
             sel.mask = [0u64; SIFT_VEC_WORDS];
             if batch.ncols > 0 && !batch.valid.is_null() {
-                sift_pg_base::guard::opt_slice_mut(
-                    batch.valid,
-                    batch.ncols.max(0) as usize * SIFT_VEC_WORDS,
-                )
-                .fill(0);
+                sift_pg_base::guard::opt_slice_mut(batch.valid, batch.ncols.max(0) as usize * SIFT_VEC_WORDS).fill(0);
             }
             for c in 0..batch.ncols as usize {
                 batch.col[c].len = 0;

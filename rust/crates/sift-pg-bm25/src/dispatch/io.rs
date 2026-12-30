@@ -8,9 +8,9 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;
 use sift_pg_core::bm25::simd::SiftGrp;
 use sift_pg_core::sys::runtime::spool::{
-    sift_spool_budget, sift_spool_close, sift_spool_delete, sift_spool_export,
-    sift_spool_limit_resident, sift_spool_open, sift_spool_pool, sift_spool_read,
-    sift_spool_rewind, sift_spool_seek, sift_spool_shared, sift_spool_write,
+    sift_spool_budget, sift_spool_close, sift_spool_delete, sift_spool_export, sift_spool_limit_resident,
+    sift_spool_open, sift_spool_pool, sift_spool_read, sift_spool_rewind, sift_spool_seek, sift_spool_shared,
+    sift_spool_write,
 };
 /* ---- Spool (direct C calls under pg_try) & LZ4 (op 21) ---- */
 crate::dispatch::bm25_res_fns! {
@@ -37,10 +37,7 @@ pub(crate) unsafe fn pg_spool_close(s: *mut c_void) {
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_spool_limit_resident(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    limit: usize,
-) {
+pub(crate) unsafe fn pg_spool_limit_resident(sp: *mut sift_abi::handles::SiftAggSpec, limit: usize) {
     let _ = unsafe { crate::dispatch::host_try(|| sift_spool_limit_resident(sp.cast(), limit)) };
 }
 #[inline]
@@ -50,9 +47,7 @@ pub(crate) unsafe fn pg_spool_delete(
     name: *const c_char,
     storage: CSiftSpoolRef,
 ) {
-    let _ = unsafe {
-        crate::dispatch::host_try(|| sift_spool_delete(arena.cast(), fileset.cast(), name, storage))
-    };
+    let _ = unsafe { crate::dispatch::host_try(|| sift_spool_delete(arena.cast(), fileset.cast(), name, storage)) };
 }
 #[inline]
 pub(crate) fn pg_lz4_supported() -> bool {
@@ -63,12 +58,7 @@ pub(crate) fn pg_lz4_bound(n: c_int) -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Lz4; i0: 1, i1: i64::from(n)).run() }.i1 as i32
 }
 #[inline]
-pub(crate) unsafe fn pg_lz4_compress(
-    src: *const u8,
-    dst: *mut u8,
-    src_len: c_int,
-    dst_cap: c_int,
-) -> c_int {
+pub(crate) unsafe fn pg_lz4_compress(src: *const u8, dst: *mut u8, src_len: c_int, dst_cap: c_int) -> c_int {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Lz4; i0: 2, p0: src.cast_mut(), p1: dst, i1: i64::from(src_len), i2: i64::from(dst_cap))
         .run()
@@ -76,12 +66,7 @@ pub(crate) unsafe fn pg_lz4_compress(
     .i3 as i32
 }
 #[inline]
-pub(crate) unsafe fn pg_lz4_decompress(
-    src: *const u8,
-    dst: *mut u8,
-    comp_len: c_int,
-    raw_len: c_int,
-) -> c_int {
+pub(crate) unsafe fn pg_lz4_decompress(src: *const u8, dst: *mut u8, comp_len: c_int, raw_len: c_int) -> c_int {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Lz4; i0: 3, p0: src.cast_mut(), p1: dst, i1: i64::from(comp_len), i2: i64::from(raw_len))
         .run()

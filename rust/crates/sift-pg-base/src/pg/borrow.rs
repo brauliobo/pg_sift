@@ -13,10 +13,7 @@ impl<'a, T> PgRef<'a, T> {
     /// SAFETY: A non-null pointer must address a readable, immutable T for 'a,
     /// including the complete tagged object for opaque PostgreSQL nodes.
     pub unsafe fn from_raw(ptr: *const T) -> Option<Self> {
-        NonNull::new(ptr.cast_mut()).map(|ptr| Self {
-            ptr,
-            borrow: PhantomData,
-        })
+        NonNull::new(ptr.cast_mut()).map(|ptr| Self { ptr, borrow: PhantomData })
     }
 
     pub fn as_ptr(&self) -> *const T {
@@ -49,11 +46,7 @@ impl<'a, T> PgListRef<'a, T> {
     pub unsafe fn from_raw(list: *const List) -> Self {
         // SAFETY: a non-null list has a readable header.
         let len = unsafe { pg_list_len(list) };
-        Self {
-            list,
-            len,
-            borrow: PhantomData,
-        }
+        Self { list, len, borrow: PhantomData }
     }
 
     pub fn len(&self) -> usize {

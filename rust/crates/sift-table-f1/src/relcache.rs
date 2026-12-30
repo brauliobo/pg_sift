@@ -18,8 +18,7 @@ use std::collections::HashMap;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f1_store::dml_leaf_abi_types::CSiftTblRec;
 use sift_f1_store::enc::{
-    SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_OVF, SIFT_TBL_REC_SPEC,
-    SIFT_TBL_ROW_MAX_INLINE,
+    SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_OVF, SIFT_TBL_REC_SPEC, SIFT_TBL_ROW_MAX_INLINE,
 };
 use sift_f1_store::wire::SiftPageType;
 use sift_host::SiftError;
@@ -80,10 +79,7 @@ impl<S, C> Default for F1RelCache<S, C> {
 impl<S, C> F1RelCache<S, C> {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-            retired: Vec::new(),
-        }
+        Self { entries: HashMap::new(), retired: Vec::new() }
     }
 
     #[must_use]
@@ -115,13 +111,7 @@ impl<S, C> F1RelCache<S, C> {
     ///   the entry is removed, and `None` is returned so the host allocates and
     ///   installs a fresh `SiftTblRel`.
     /// - Otherwise its LRU tick is updated to `tick` and `Some(state)` is returned.
-    pub fn lookup_or_retire(
-        &mut self,
-        relid: u32,
-        relnumber: u32,
-        has_amcache: bool,
-        tick: u64,
-    ) -> Option<S>
+    pub fn lookup_or_retire(&mut self, relid: u32, relnumber: u32, has_amcache: bool, tick: u64) -> Option<S>
     where
         S: Copy,
     {
@@ -145,13 +135,7 @@ impl<S, C> F1RelCache<S, C> {
 
     /// Installs a freshly created `SiftTblRel` entry for `relid`.
     pub fn install(&mut self, relid: u32, relnumber: u32, tick: u64, state: S, cxt: C) {
-        let ent = F1RelCacheEntry {
-            state,
-            cxt,
-            relnumber,
-            used: tick,
-            invalid: false,
-        };
+        let ent = F1RelCacheEntry { state, cxt, relnumber, used: tick, invalid: false };
         if let Some(prev) = self.entries.insert(relid, ent) {
             self.retired.push(prev.cxt);
         }
@@ -163,31 +147,21 @@ impl<S, C> F1RelCache<S, C> {
     where
         S: Copy,
     {
-        let mut plan = F1RelXactPlan {
-            delete_cxts: core::mem::take(&mut self.retired),
-            keep_states: Vec::new(),
-        };
-        let invalid_ids: Vec<u32> = self
-            .entries
-            .iter()
-            .filter_map(|(&id, e)| e.invalid.then_some(id))
-            .collect();
+        let mut plan = F1RelXactPlan { delete_cxts: core::mem::take(&mut self.retired), keep_states: Vec::new() };
+        let invalid_ids: Vec<u32> = self.entries.iter().filter_map(|(&id, e)| e.invalid.then_some(id)).collect();
         for id in invalid_ids {
             if let Some(e) = self.entries.remove(&id) {
                 plan.delete_cxts.push(e.cxt);
             }
         }
-        plan.keep_states
-            .extend(self.entries.values().map(|e| e.state));
+        plan.keep_states.extend(self.entries.values().map(|e| e.state));
         plan
     }
 
     /// Returns the least-recently-used tick among entries not used in the active
     /// transaction, or `u64::MAX` if no entry is evictable.
     pub fn oldest_evictable_tick(&self, used_in_xact: impl Fn(u64) -> bool) -> u64 {
-        self.oldest_evictable_key(used_in_xact)
-            .and_then(|id| self.entries.get(&id))
-            .map_or(u64::MAX, |e| e.used)
+        self.oldest_evictable_key(used_in_xact).and_then(|id| self.entries.get(&id)).map_or(u64::MAX, |e| e.used)
     }
 
     /// Evicts the least-recently-used entry not used in the active transaction,
@@ -210,9 +184,9 @@ impl<S, C> F1RelCache<S, C> {
             if used_in_xact(ent.used) {
                 continue;
             }
-            if best.is_none_or(|(best_id, best_tick)| {
-                ent.used < best_tick || (ent.used == best_tick && relid < best_id)
-            }) {
+            if best
+                .is_none_or(|(best_id, best_tick)| ent.used < best_tick || (ent.used == best_tick && relid < best_id))
+            {
                 best = Some((relid, ent.used));
             }
         }
@@ -229,11 +203,8 @@ impl<S, C> F1RelCache<S, C> {
 // ============================================================================
 
 pub fn overflow_piece(page: &[u8], generation: u64) -> Result<(&[u8], u32), SiftError> {
-    let invalid = || {
-        SiftError::corrupt_other_data(
-            "sift_table write buffer page is not a continuation page of an overflow row",
-        )
-    };
+    let invalid =
+        || SiftError::corrupt_other_data("sift_table write buffer page is not a continuation page of an overflow row");
     if page.len() < SIFT_RS_BLCKSZ || u16_at(page, PG_PD_UPPER_OFF) == 0 {
         return Err(invalid());
     }
@@ -265,11 +236,7 @@ pub fn overflow_piece(page: &[u8], generation: u64) -> Result<(&[u8], u32), Sift
 /// Returns `Ok(None)` when the page or slot holds no matching record,
 /// `Ok(Some(byte_off))` for a validated record offset from the start of `page`,
 /// or `Err(SiftError::CorruptOtherData)` on structural corruption.
-pub fn find_page_rec_offset(
-    page: &[u8],
-    generation: u64,
-    off: u32,
-) -> Result<Option<usize>, SiftError> {
+pub fn find_page_rec_offset(page: &[u8], generation: u64, off: u32) -> Result<Option<usize>, SiftError> {
     if page.len() < SIFT_RS_BLCKSZ {
         return Ok(None);
     }
@@ -342,11 +309,7 @@ pub fn check_minimal_tuple(tuple: &[u8]) -> Result<(), SiftError> {
 /// Computes the index into a `SiftTblVerPage`'s `(xmin, cmin)` arrays for
 /// 1-based TID offset `off`, returning `None` if `off` is absent from `offmask`.
 #[must_use]
-pub fn vers_offmask_rank(
-    offmask: &[u64; SIFT_OFFMASK_WORDS],
-    first: u32,
-    off: u32,
-) -> Option<usize> {
+pub fn vers_offmask_rank(offmask: &[u64; SIFT_OFFMASK_WORDS], first: u32, off: u32) -> Option<usize> {
     if off == 0 {
         return None;
     }
@@ -373,10 +336,7 @@ pub fn match_wbuf_gens(old_gens: &[u64], new_gens: &[u64]) -> Vec<i32> {
     for (idx, &g) in old_gens.iter().enumerate() {
         by_gen.insert(g, idx as i32);
     }
-    new_gens
-        .iter()
-        .map(|g| by_gen.get(g).copied().unwrap_or(-1))
-        .collect()
+    new_gens.iter().map(|g| by_gen.get(g).copied().unwrap_or(-1)).collect()
 }
 
 /// Plan for writing an overflow tuple across continuation `OVFDATA` pages.
@@ -388,16 +348,9 @@ pub struct F1OverflowPlan {
 
 /// Computes overflow page count and whether the row requires wide-row `TAIL` pages.
 #[must_use]
-pub const fn plan_overflow_write(
-    tuple_len: u32,
-    ovf_payload: u32,
-    wbuf_vcap: u32,
-) -> F1OverflowPlan {
+pub const fn plan_overflow_write(tuple_len: u32, ovf_payload: u32, wbuf_vcap: u32) -> F1OverflowPlan {
     let npg = tuple_len.div_ceil(ovf_payload);
-    F1OverflowPlan {
-        npg,
-        wide: npg >= wbuf_vcap,
-    }
+    F1OverflowPlan { npg, wide: npg >= wbuf_vcap }
 }
 
 /// Plan for appending one row record (`SiftTblRec` header + optional inline tuple).
@@ -422,11 +375,7 @@ pub const fn plan_append_rec(tuple_len: u32, token: u32) -> F1AppendRecPlan {
         tuple_len as u16
     };
     let need = align8(TBL_REC_HDR_SIZE + inline_len as usize);
-    F1AppendRecPlan {
-        flags,
-        inline_len,
-        need,
-    }
+    F1AppendRecPlan { flags, inline_len, need }
 }
 
 // ============================================================================
@@ -435,19 +384,10 @@ pub const fn plan_append_rec(tuple_len: u32, token: u32) -> F1AppendRecPlan {
 
 /// Computes remaining dead-run slots available within `budget` bytes.
 #[must_use]
-pub fn vac_runs_room(
-    dead_n: u64,
-    redir_n: u64,
-    runs_n: i32,
-    budget: u64,
-    tid_size: u64,
-    run_size: u64,
-) -> i32 {
+pub fn vac_runs_room(dead_n: u64, redir_n: u64, runs_n: i32, budget: u64, tid_size: u64, run_size: u64) -> i32 {
     let runs_u64 = runs_n.max(0) as u64;
-    let used = dead_n
-        .saturating_add(redir_n)
-        .saturating_mul(tid_size)
-        .saturating_add(runs_u64.saturating_mul(run_size));
+    let used =
+        dead_n.saturating_add(redir_n).saturating_mul(tid_size).saturating_add(runs_u64.saturating_mul(run_size));
     if used >= budget || run_size == 0 {
         return 0;
     }
@@ -478,11 +418,7 @@ pub const fn classify_copy_row(
         return F1CopyKeepAction::Vacuumed;
     }
     if del_state == SIFT_TBL_DEL_DELETED || del_state == SIFT_TBL_DEL_UPDATED {
-        if del_xid_precedes_oldest {
-            F1CopyKeepAction::Vacuumed
-        } else {
-            F1CopyKeepAction::RecentlyDead
-        }
+        if del_xid_precedes_oldest { F1CopyKeepAction::Vacuumed } else { F1CopyKeepAction::RecentlyDead }
     } else if del_state == SIFT_TBL_DEL_SELF {
         F1CopyKeepAction::RecentlyDead
     } else {
@@ -526,10 +462,7 @@ pub struct F1AutoDefragTickOutcome {
 /// Evaluates whether `sift_tbl_auto_defrag_tick` should request background
 /// maintenance and computes the updated watermark floors.
 #[must_use]
-pub fn eval_auto_defrag_tick(
-    prev: F1AutoDefragWatermark,
-    input: F1AutoDefragTickInput,
-) -> F1AutoDefragTickOutcome {
+pub fn eval_auto_defrag_tick(prev: F1AutoDefragWatermark, input: F1AutoDefragTickInput) -> F1AutoDefragTickOutcome {
     let writing = input.next_vblock != prev.defrag_vblock;
     let mut wm = prev;
     wm.defrag_vblock = input.next_vblock;
@@ -539,17 +472,11 @@ pub fn eval_auto_defrag_tick(
     let dead_wanted = input.tombs > wm.defrag_tombs && (input.tomb_pressure || input.dead_over);
     let nblocks_i64 = i64::from(input.nblocks);
     let space_wanted = !writing
-        && input.free_blocks.saturating_mul(100)
-            >= nblocks_i64.saturating_mul(i64::from(input.free_pct))
+        && input.free_blocks.saturating_mul(100) >= nblocks_i64.saturating_mul(i64::from(input.free_pct))
         && input.space_worth
         && input.free_blocks >= wm.defrag_free.saturating_add(nblocks_i64 / 32);
 
-    F1AutoDefragTickOutcome {
-        watermark: wm,
-        dead_wanted,
-        space_wanted,
-        request_maint: dead_wanted || space_wanted,
-    }
+    F1AutoDefragTickOutcome { watermark: wm, dead_wanted, space_wanted, request_maint: dead_wanted || space_wanted }
 }
 
 /// Determines whether a maintenance pass made progress (`pass_found_work`).
@@ -562,8 +489,5 @@ pub const fn pass_found_work(
     blocks_after: u32,
     pass_cleared: bool,
 ) -> bool {
-    promoted.saturating_add(merged) > 0
-        || merge_capped
-        || blocks_after < blocks_before
-        || pass_cleared
+    promoted.saturating_add(merged) > 0 || merge_capped || blocks_after < blocks_before || pass_cleared
 }

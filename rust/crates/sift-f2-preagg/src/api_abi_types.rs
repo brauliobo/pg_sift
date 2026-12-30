@@ -1,6 +1,6 @@
 //! Pure-Rust C-ABI value types and constants extracted from `sift-pg-f2-scope-maint` (`#![forbid(unsafe_code)]`).
 
-use core::mem::{size_of, offset_of};
+use core::mem::{offset_of, size_of};
 
 /// C-ABI mirror of `SiftPreaggStreamCaps` (`src/col/f2/journal.h`, 80 bytes).
 #[repr(C)]

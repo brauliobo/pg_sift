@@ -1,20 +1,18 @@
 use super::abi::{SIFT_SMETA_DUAL_EXCL, ScopeViewBorrowed, SpecView, to_f2b_span};
-use super::list_cube_dim::{
-    LcRunSetup, build_lc_arm_plans, emit_empty_lc_if_needed, fold_elem_arms, fold_pf_arms,
-    list_cube_dim_run, next_lc_scope_key, prepare_lc_run,
-};
 use super::dim_fetch::read_cube;
+use super::list_cube_dim::{
+    LcRunSetup, build_lc_arm_plans, emit_empty_lc_if_needed, fold_elem_arms, fold_pf_arms, list_cube_dim_run,
+    next_lc_scope_key, prepare_lc_run,
+};
 use super::time_member::read_member;
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::exec::run::core::{
-    PfreeGuard, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum,
-};
+use crate::scope::exec::run::core::{PfreeGuard, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
-    cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
-    scope_l2_find, scope_need, scope_root_at, scube_free, scube_none, state_tail,
+    cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, scope_l2_find,
+    scope_need, scope_root_at, scube_free, scube_none, state_tail,
 };
 use crate::scope::leaf::call_host_init;
 use crate::shared::SiftScopeCubeAccC;
@@ -22,8 +20,8 @@ use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
 use sift_f2_agg::scope::exec::{
-    LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT, LcAggAccC, LcCellC,
-    LcFilterDescC, LcGroupKeyC, ListCubeExecTable, SLC_FLT_EQ, SLC_FLT_NE, SLC_FLT_ROLLUP_ARM,
+    LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT, LcAggAccC, LcCellC, LcFilterDescC,
+    LcGroupKeyC, ListCubeExecTable, SLC_FLT_EQ, SLC_FLT_NE, SLC_FLT_ROLLUP_ARM,
 };
 use sift_f2_agg::scope::exec_ext::window_to_span;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_MONTH, scope_col_decode};
@@ -43,9 +41,7 @@ unsafe fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> 
         INT2OID => Ok((val.round_ties_even() as i16 as u16) as Datum),
         FLOAT4OID | NUMERICOID => {
             let op = if restype == FLOAT4OID { 1 } else { 2 };
-            call_host_init(0usize, |out, err| unsafe {
-                f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0, ptr::null(), out, err)
-            })
+            call_host_init(0usize, |out, err| unsafe { f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0, ptr::null(), out, err) })
         }
         _ => Ok(val.to_bits() as Datum),
     }
@@ -95,9 +91,8 @@ pub(super) unsafe fn lc_emit_group(
                 {
                     let acc = &aggs[ci];
                     let att = a.arg.attno;
-                    let is_count_out = att == LC_ATT_PF_FACT_COUNT
-                        || att == LC_ATT_PF_DISTINCT_MEMBER
-                        || att >= LC_ATT_PF_BIN_BASE;
+                    let is_count_out =
+                        att == LC_ATT_PF_FACT_COUNT || att == LC_ATT_PF_DISTINCT_MEMBER || att >= LC_ATT_PF_BIN_BASE;
                     if att == LC_ATT_PF_DISTINCT_MEMBER {
                         v[i] = dist_mem_cnt as Datum;
                     } else if is_count_out {
@@ -137,10 +132,7 @@ pub(super) unsafe fn lc_emit_group(
         res
     }
 }
-pub(super) unsafe fn build_lc_filters(
-    sp: &crate::shared::CScopeSpec,
-    dict: &[&[u8]],
-) -> Vec<LcFilterDescC> {
+pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[u8]]) -> Vec<LcFilterDescC> {
     let lc_filters = SpecView::new(sp).lc_filters();
     let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(lc_filters.len());
     for &lf in lc_filters {
@@ -153,18 +145,11 @@ pub(super) unsafe fn build_lc_filters(
                 let (s_p, s_len) = list_str(sp.lc_filter_vals.cast(), i32::from(lf.val_idx));
                 crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize)
             };
-            dict.iter()
-                .position(|&entry| entry == s_sl)
-                .map_or(-2, |idx| idx as i32)
+            dict.iter().position(|&entry| entry == s_sl).map_or(-2, |idx| idx as i32)
         } else {
             -1
         };
-        flts.push(LcFilterDescC {
-            str_idx: lf.str_idx,
-            op: lf.op,
-            is_where: lf.is_where != 0,
-            target_id: tid,
-        });
+        flts.push(LcFilterDescC { str_idx: lf.str_idx, op: lf.op, is_where: lf.is_where != 0, target_id: tid });
     }
     flts
 }
@@ -183,8 +168,7 @@ pub unsafe fn list_cube_run(
             return Ok(false);
         }
         let clean = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_clean(sc);
-        let Some(raw) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_read_raw(sc)
-        else {
+        let Some(raw) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_read_raw(sc) else {
             st.inexact = true;
             st.fallback = c"list cube section is missing or incomplete".as_ptr();
             return Ok(false);
@@ -200,18 +184,8 @@ pub unsafe fn list_cube_run(
         let Some(setup) = prepare_lc_run(sp, &reader, w, &mut st.inexact, &mut st.fallback) else {
             return Ok(false);
         };
-        let LcRunSetup {
-            gi,
-            is_day,
-            t_lo,
-            t_hi,
-            rollup_arms,
-            aggs,
-            need_pf,
-            need_elem,
-            pf_str_mask,
-            val_nn_vidx,
-        } = setup;
+        let LcRunSetup { gi, is_day, t_lo, t_hi, rollup_arms, aggs, need_pf, need_elem, pf_str_mask, val_nn_vidx } =
+            setup;
         let naggs = aggs.len();
         let Ok(base_dict) = reader.read_dict() else {
             st.inexact = true;
@@ -222,9 +196,7 @@ pub unsafe fn list_cube_run(
             if !rollup_arms.is_empty()
                 || (reader.groups[gi].complete & 2) != 0
                 || (val_nn_vidx.is_some()
-                    && aggs.iter().any(|a| {
-                        a.attno == LC_ATT_PF_FACT_COUNT || a.attno == LC_ATT_PF_DISTINCT_MEMBER
-                    }))
+                    && aggs.iter().any(|a| a.attno == LC_ATT_PF_FACT_COUNT || a.attno == LC_ATT_PF_DISTINCT_MEMBER))
             {
                 st.inexact = true;
                 st.fallback = c"list cube lookup group requires clean summary".as_ptr();
@@ -256,11 +228,7 @@ pub unsafe fn list_cube_run(
                 build_lc_arm_plans(sp, &reader, gi, pf_str_mask, &rollup_arms, &aggs, &flts);
             let mut tab = ListCubeExecTable::new(naggs.max(1));
             if !w.empty {
-                let niter = if bound {
-                    keys.len()
-                } else {
-                    reader.hdr.nkeys as usize
-                };
+                let niter = if bound { keys.len() } else { reader.hdr.nkeys as usize };
                 for ki in 0..niter {
                     check_interrupts_rs()?;
                     let Some(sk) = next_lc_scope_key(&reader, bound, keys, ki) else {
@@ -274,10 +242,8 @@ pub unsafe fn list_cube_run(
                             return Ok(false);
                         };
                         if !cells.is_empty() {
-                            let lc_cells: Vec<LcCellC> = cells
-                                .into_iter()
-                                .map(super::list_cube_dim::to_lc_cell)
-                                .collect();
+                            let lc_cells: Vec<LcCellC> =
+                                cells.into_iter().map(super::list_cube_dim::to_lc_cell).collect();
                             fold_elem_arms(
                                 &mut tab,
                                 sk,
@@ -335,15 +301,7 @@ pub unsafe fn list_cube_run(
             if !tab.keys.is_empty() {
                 for (i, gk) in tab.keys.iter().enumerate() {
                     let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
-                    lc_emit_group(
-                        st_ptr,
-                        gk,
-                        &tab.aggs[i * stride..(i + 1) * stride],
-                        dm,
-                        false,
-                        &dict,
-                        None,
-                    )?;
+                    lc_emit_group(st_ptr, gk, &tab.aggs[i * stride..(i + 1) * stride], dm, false, &dict, None)?;
                 }
             } else {
                 emit_empty_lc_if_needed(sp, &arms, stride, |gk, zeros| {
@@ -400,38 +358,34 @@ unsafe fn read_scope_op(
         let q_p = core::ptr::from_ref(q).cast();
         let (mut inexact, mut fallback) = (false, ptr::null());
         let ok = match op {
-            ScopeReadOp::Months(root, key) => {
-                crate::f2::scope::exec::read::sift_rs_scope_read_months(
-                    sc,
-                    sp_p,
-                    st.time_grain,
-                    !st.merge.is_null(),
-                    root.cast(),
-                    key,
-                    q_p,
-                    w,
-                    ptr::null(),
-                    st_ptr,
-                    &mut st.keys_read,
-                    &mut inexact,
-                    &mut fallback,
-                )?
-            }
-            ScopeReadOp::Merged(keys_ptr, nkeys) => {
-                crate::f2::scope::exec::read::sift_rs_scope_read_merged(
-                    sc,
-                    sp_p,
-                    keys_ptr,
-                    nkeys,
-                    q_p,
-                    w,
-                    ptr::null(),
-                    st_ptr,
-                    &mut st.keys_read,
-                    &mut st.merged_keys,
-                    &mut inexact,
-                )?
-            }
+            ScopeReadOp::Months(root, key) => crate::f2::scope::exec::read::sift_rs_scope_read_months(
+                sc,
+                sp_p,
+                st.time_grain,
+                !st.merge.is_null(),
+                root.cast(),
+                key,
+                q_p,
+                w,
+                ptr::null(),
+                st_ptr,
+                &mut st.keys_read,
+                &mut inexact,
+                &mut fallback,
+            )?,
+            ScopeReadOp::Merged(keys_ptr, nkeys) => crate::f2::scope::exec::read::sift_rs_scope_read_merged(
+                sc,
+                sp_p,
+                keys_ptr,
+                nkeys,
+                q_p,
+                w,
+                ptr::null(),
+                st_ptr,
+                &mut st.keys_read,
+                &mut st.merged_keys,
+                &mut inexact,
+            )?,
         };
         let st = state_tail(st_ptr);
         st.inexact |= inexact;
@@ -546,16 +500,8 @@ pub unsafe fn read_summary(
                     w,
                     keys[0],
                     None,
-                    if sp.member_rollup {
-                        Some(&mut rollup)
-                    } else {
-                        None
-                    },
-                    if sp.member_rollup {
-                        Some(&mut has_rollup)
-                    } else {
-                        None
-                    },
+                    if sp.member_rollup { Some(&mut rollup) } else { None },
+                    if sp.member_rollup { Some(&mut has_rollup) } else { None },
                     &mut st.keys_read,
                     &mut st.inexact,
                     &mut st.fallback,
@@ -605,14 +551,7 @@ pub unsafe fn read_summary(
                 st.cur_kr_nulls = grp.nulls;
                 st.dim_ext.cur_kr_nulls = grp.nulls;
                 if !sp.by_month {
-                    ok = read_merged_call(
-                        st_ptr,
-                        sc,
-                        grp.keys.as_ptr(),
-                        grp.keys.len() as u32,
-                        &q,
-                        w,
-                    )?;
+                    ok = read_merged_call(st_ptr, sc, grp.keys.as_ptr(), grp.keys.len() as u32, &q, w)?;
                 } else if sp.has_dim_usage {
                     let mut mt = SiftScopeMonthTableC::default();
                     crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
@@ -638,8 +577,7 @@ pub unsafe fn read_summary(
                     emit_res?;
                 } else {
                     let saved = st.merge;
-                    let km_ptr =
-                        crate::f2::scope::exec::merge::sift_rs_scope_merge_begin(st.spec.cast())?;
+                    let km_ptr = crate::f2::scope::exec::merge::sift_rs_scope_merge_begin(st.spec.cast())?;
                     st.merge = km_ptr;
                     let loop_res = read_grp_months(&grp.keys, &mut ok);
                     st.merge = saved;
@@ -708,24 +646,19 @@ pub unsafe fn read_summary(
                 break;
             }
             let mut rbuf = SiftScopeL2RootC::default();
-            let r = if i < n_meta {
-                scope_root_at(sv.meta_ptr(), i, &mut rbuf)?
+            let r = if i < n_meta { scope_root_at(sv.meta_ptr(), i, &mut rbuf)? } else { ptr::null() };
+            let (key, root) = if !r.is_null() && ak_rest.first().is_none_or(|&ak0| (*r).scope_key <= ak0) {
+                let k = (*r).scope_key;
+                i += 1;
+                if ak_rest.first() == Some(&k) {
+                    ak_rest = &ak_rest[1..];
+                }
+                (k, r)
             } else {
-                ptr::null()
+                let (&k, tail) = ak_rest.split_first().unwrap_or((&0, &[]));
+                ak_rest = tail;
+                (k, ptr::null())
             };
-            let (key, root) =
-                if !r.is_null() && ak_rest.first().is_none_or(|&ak0| (*r).scope_key <= ak0) {
-                    let k = (*r).scope_key;
-                    i += 1;
-                    if ak_rest.first() == Some(&k) {
-                        ak_rest = &ak_rest[1..];
-                    }
-                    (k, r)
-                } else {
-                    let (&k, tail) = ak_rest.split_first().unwrap_or((&0, &[]));
-                    ak_rest = tail;
-                    (k, ptr::null())
-                };
             if sp.by_month {
                 ok &= read_months_for(st_ptr, sc, root, key, &q, w)?;
             } else {

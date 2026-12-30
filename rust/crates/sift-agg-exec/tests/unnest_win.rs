@@ -4,10 +4,9 @@
 
 use sift_abi::hash::splitmix64;
 use sift_agg_exec::agg_tail::{
-    CellsKeyAction, array_elem_type_ok, cells_f2_classify_key, exists_types_compatible,
-    filter_dist_only_notnull, is_plain_date_col, par_groups_est_split, rdim_iv_pay_ok,
-    recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok, topn_partition_payload,
-    topn_tournament_rows, two_key_input_dim_ok,
+    CellsKeyAction, array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull,
+    is_plain_date_col, par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn,
+    test_dim_rcol_attr_ok, topn_partition_payload, topn_tournament_rows, two_key_input_dim_ok,
 };
 use sift_agg_exec::par::exec::RadixOutRec;
 use sift_agg_exec::par::exec::UnitZoneEntry;
@@ -86,41 +85,13 @@ fn par_exec_helpers_roundtrip() {
     assert!(cmp_i64(0, 5, 5));
     assert!(cmp_i64(2, 4, 5));
     let mut mask = [0b1111u64];
-    let nact = apply_int_qual_mask(
-        4,
-        &mut mask,
-        &[false, false, false, false],
-        None,
-        &[10, 20, 30, 40],
-        3,
-        20,
-    );
+    let nact = apply_int_qual_mask(4, &mut mask, &[false, false, false, false], None, &[10, 20, 30, 40], 3, 20);
     assert_eq!(nact, Some(2));
     assert_eq!(mask[0], 0b0011);
 
     let z = [
-        UnitZoneEntry {
-            min: 10,
-            max: 20,
-            rows: 0,
-            nnull: 0,
-            loose: 0,
-            lmin: 0,
-            lmax: 0,
-            exact: true,
-            vals: true,
-        },
-        UnitZoneEntry {
-            min: 5,
-            max: 30,
-            rows: 0,
-            nnull: 0,
-            loose: 0,
-            lmin: 0,
-            lmax: 0,
-            exact: true,
-            vals: true,
-        },
+        UnitZoneEntry { min: 10, max: 20, rows: 0, nnull: 0, loose: 0, lmin: 0, lmax: 0, exact: true, vals: true },
+        UnitZoneEntry { min: 5, max: 30, rows: 0, nnull: 0, loose: 0, lmin: 0, lmax: 0, exact: true, vals: true },
     ];
     assert_eq!(reduce_unit_zones(&z, false, false), Some(5));
     assert_eq!(reduce_unit_zones(&z, true, false), Some(30));
@@ -132,12 +103,8 @@ fn par_exec_helpers_roundtrip() {
     assert_eq!((na, nb), (2, 2));
     assert_eq!(par_col_ns(false, false, 10.0, 2.0), 2.0);
     assert!(par_text_key_ns(100.0) > 0.0);
-    assert!(par_threads_take(
-        false, true, true, false, false, 10.0, 20.0
-    ));
-    assert!(!par_threads_take(
-        true, true, true, false, false, 10.0, 20.0
-    ));
+    assert!(par_threads_take(false, true, true, false, false, 10.0, 20.0));
+    assert!(!par_threads_take(true, true, true, false, false, 10.0, 20.0));
     assert!(par_qual_int_types_ok(23, 23));
 
     // Verify unknown units (known == 0) sort before known units (known == 1).
@@ -174,14 +141,8 @@ fn unnest_test_and_plan_exec_helpers() {
     let mut dst = [0u32; 4];
     assert_eq!(rebase_offsets(&[66, 70, 75, 80], &mut dst), (64, 2, 16));
     assert_eq!(dst, [2, 6, 11, 16]);
-    assert_eq!(
-        find_first_pass_or_late_err(&[0b100], 3, Some(&[false, true, false])),
-        Err(1)
-    );
-    assert_eq!(
-        find_first_pass_or_late_err(&[0b100], 3, Some(&[false, false, false])),
-        Ok(true)
-    );
+    assert_eq!(find_first_pass_or_late_err(&[0b100], 3, Some(&[false, true, false])), Err(1));
+    assert_eq!(find_first_pass_or_late_err(&[0b100], 3, Some(&[false, false, false])), Ok(true));
 
     assert!(cells_vqual_array_oid_ok(23, 23, 1, 1));
     assert!(exec_has_count_rows(&[0, 20]));
@@ -189,10 +150,7 @@ fn unnest_test_and_plan_exec_helpers() {
     exec_rewrite_count_rows(&mut kinds);
     assert_eq!(kinds, [6, 2]);
     assert!(exec_path_avg_needs_check(1, 701, 3));
-    assert!(exec_path_avg_bounds_ok(
-        &[false, true],
-        &[1.0, f64::INFINITY]
-    ));
+    assert!(exec_path_avg_bounds_ok(&[false, true], &[1.0, f64::INFINITY]));
     assert!(!exec_path_avg_bounds_ok(&[false], &[f64::NAN]));
 }
 
@@ -202,10 +160,7 @@ fn unnest_leaf_and_agg_tail_helpers() {
     assert_eq!(image_arr_kind(23), 2);
     assert_eq!(number_cast_read(3451), 7);
     assert_eq!(numeric_cmp_op(1722, true), Some(4));
-    assert!(path_matches_unnest_group(
-        Some(b"doc.items[]"),
-        Some(b"items")
-    ));
+    assert!(path_matches_unnest_group(Some(b"doc.items[]"), Some(b"items")));
     assert!(path_matches_map_group(Some(b"doc.*"), None));
     assert!(path_matches_member_leaf(Some(b"doc.items.price"), b"price"));
     assert!(path_has_hash_key(Some(b"doc.#key")));
@@ -222,16 +177,11 @@ fn unnest_leaf_and_agg_tail_helpers() {
     assert_eq!(win_decode_frame_bits(fb), (true, 1, 2, 3, 1));
     assert!(win_finish_total_cost(10.0, 5.0, 100.0, 2, 1, 2, 1, 0.0, 0.01, 0.0025) > 10.0);
 
-    assert!(is_plain_date_col(
-        0, 0, 1, 0, 0, false, false, 0, false, 1082
-    ));
+    assert!(is_plain_date_col(0, 0, 1, 0, 0, false, false, 0, false, 1082));
     assert!(rdim_iv_pay_ok(0, 1, 0, 0, 0, 1186, 0, 5, 1, 1186));
     assert!(two_key_input_dim_ok(0, 1, 2, 0b100, 0, 16));
     assert!(filter_dist_only_notnull(1, &[1, 2], &[6, 2]));
-    assert_eq!(
-        cells_f2_classify_key(true, 0, -1, -1, 0, 1, 0, 0, true, false, false, false),
-        CellsKeyAction::Accept
-    );
+    assert_eq!(cells_f2_classify_key(true, 0, -1, -1, 0, 1, 0, 0, true, false, false, false), CellsKeyAction::Accept);
     assert_eq!(recfn_value_cast_fn(5, 701), 3449);
     assert_eq!(recfn_col_vec_type(1700, 6), 10);
     assert!(exists_types_compatible(23, 23, 20, 20));
@@ -242,9 +192,6 @@ fn unnest_leaf_and_agg_tail_helpers() {
     let mut kc = [0i32; 3];
     let mut po = [0i16; 3];
     let mut pp = [0i32; 3];
-    assert_eq!(
-        topn_partition_payload(&[1, 2, 3], &[2], &mut kc, &mut po, &mut pp),
-        2
-    );
+    assert_eq!(topn_partition_payload(&[1, 2, 3], &[2], &mut kc, &mut po, &mut pp), 2);
     assert_eq!(par_groups_est_split(1000, 4, 1024, 64), (250, 16));
 }

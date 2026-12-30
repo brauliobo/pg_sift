@@ -3,8 +3,8 @@ use super::{PG_JSONBOID, PG_TEXTOID, PG_VARCHAROID, cstr_opt, sift_vexpr_const_s
 use crate::c::{sift_host_alloc, sift_host_limit_get};
 use crate::guard::call_host;
 use crate::hooks::{
-    sift_in_set_build, sift_like_fold_ascii, sift_like_has_high, sift_like_needle_borrow,
-    sift_like_parse, sift_vexpr_compile, sift_vexpr_value_type, sift_vx_strview,
+    sift_in_set_build, sift_like_fold_ascii, sift_like_has_high, sift_like_needle_borrow, sift_like_parse,
+    sift_vexpr_compile, sift_vexpr_value_type, sift_vx_strview,
 };
 use crate::plan::expr::vector_runtime::CSiftVexprPat;
 use core::ffi::{c_char, c_int, c_void};
@@ -23,21 +23,14 @@ use sift_pg_agg_exec::shared::externs::vector as vx;
 use sift_pg_core::shred::SiftLikeNeedle;
 const PG_UNKNOWNOID: u32 = 705;
 use crate::plan::consts::{SVX_CONST, SVX_NULL, VEXPR_FLAG_NEGATE};
-use sift_pg_agg_exec::vexpr::types::{
-    SVX_JSONB_TEXT, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY,
-};
+use sift_pg_agg_exec::vexpr::types::{SVX_JSONB_TEXT, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY};
 const VEXPR_FLAG_ICASE: u16 = 128;
 const VEXPR_FLAG_REGEX: u16 = 256;
 use crate::plan::consts::SIFT_LIKE_OTHER;
 use sift_agg_vexpr::vexpr_plan::SPK_NUM;
 const SIFT_VEXPR_MAX_IN_ELEMS: i64 = 4096;
 use crate::abi::consts::MAX_ALLOC_SIZE;
-pub fn host_alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-) -> Result<*mut u8, SiftError> {
+pub fn host_alloc_in(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut out = core::ptr::null_mut();
     call_host(|eb| {
         let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, eb) };
@@ -50,11 +43,7 @@ pub fn host_alloc_in(
     })?;
     Ok(out)
 }
-pub fn str_const_raw(
-    keep: *mut HostMemCtx,
-    p: *const u8,
-    len: u32,
-) -> Result<*const CSiftStrView, SiftError> {
+pub fn str_const_raw(keep: *mut HostMemCtx, p: *const u8, len: u32) -> Result<*const CSiftStrView, SiftError> {
     unsafe {
         let sv = host_alloc_in(keep, size_of::<CSiftStrView>(), 16, true)?.cast::<CSiftStrView>();
         let bytes_ptr = if len > 12 {
@@ -192,8 +181,7 @@ impl ConvCtx {
         }
         let p_ptr = literal.arg.cast::<u8>().cast_const();
         let pl = literal.typid as u32;
-        let pat =
-            host_alloc_in(self.keep, size_of::<CSiftVexprPat>(), 0, true)?.cast::<CSiftVexprPat>();
+        let pat = host_alloc_in(self.keep, size_of::<CSiftVexprPat>(), 0, true)?.cast::<CSiftVexprPat>();
         let mut pattern_result = core::ptr::null_mut();
         let mut pattern_flags: i64 = Default::default();
         unsafe {
@@ -229,12 +217,7 @@ impl ConvCtx {
                         unsafe { sift_like_fold_ascii(lit.cast_const(), lit, ll as usize) };
                     }
                     unsafe {
-                        sift_like_needle_borrow(
-                            (&raw mut pr.nd).cast::<SiftLikeNeedle>(),
-                            lit.cast_const(),
-                            ll,
-                            ic,
-                        );
+                        sift_like_needle_borrow((&raw mut pr.nd).cast::<SiftLikeNeedle>(), lit.cast_const(), ll, ic);
                     }
                 }
             }
@@ -289,11 +272,7 @@ impl ConvCtx {
         let mut function_coll: u64 = Default::default();
         let mut function_variadic: bool = Default::default();
         call_host(|_| unsafe {
-            vx::sift_vx_function(
-                func_expr as *mut _,
-                &raw mut function_coll,
-                &raw mut function_variadic,
-            )
+            vx::sift_vx_function(func_expr as *mut _, &raw mut function_coll, &raw mut function_variadic)
         })?;
         let collid = function_coll as u32;
         let variadic = function_variadic;
@@ -322,11 +301,7 @@ impl ConvCtx {
         if kind == ExtFuncKind::Substr {
             let s = self.list_nth(args.cast(), 0)?;
             let st = self.list_nth(args.cast(), 1)?;
-            let ln = if nargs == 3 {
-                Some(self.list_nth(args.cast(), 2)?)
-            } else {
-                None
-            };
+            let ln = if nargs == 3 { Some(self.list_nth(args.cast(), 2)?) } else { None };
             if !is_txt_oid(self.node_base_type(s)?)
                 || self.node_base_type(st)? != PG_INT4OID
                 || (ln.is_some() && self.node_base_type(ln.unwrap_or(ptr::null()))? != PG_INT4OID)
@@ -335,18 +310,12 @@ impl ConvCtx {
             }
             let a = self.conv(s)?;
             let b = self.conv(st)?;
-            let c = if let Some(ln_e) = ln {
-                self.conv(ln_e)?
-            } else {
-                ptr::null_mut()
-            };
+            let c = if let Some(ln_e) = ln { self.conv(ln_e)? } else { ptr::null_mut() };
             if a.is_null()
                 || b.is_null()
                 || (ln.is_some() && c.is_null())
                 || unsafe {
-                    (*a).r#type != SVEC_STRVIEW
-                        || (*b).r#type != SVEC_I32
-                        || (!c.is_null() && (*c).r#type != SVEC_I32)
+                    (*a).r#type != SVEC_STRVIEW || (*b).r#type != SVEC_I32 || (!c.is_null() && (*c).r#type != SVEC_I32)
                 }
             {
                 return Ok(ptr::null_mut());
@@ -365,9 +334,7 @@ impl ConvCtx {
         }
         if kind == ExtFuncKind::Concat {
             let mut elements_items = core::ptr::null_mut();
-            call_host(|_| unsafe {
-                vx::sift_vx_elements(args as *mut _, i64::from(nargs), &raw mut elements_items)
-            })?;
+            call_host(|_| unsafe { vx::sift_vx_elements(args as *mut _, i64::from(nargs), &raw mut elements_items) })?;
             let el_list = elements_items;
             let mut length_count: i64 = Default::default();
             call_host(|_| unsafe { vx::sift_vx_length(el_list, &raw mut length_count) })?;
@@ -377,8 +344,7 @@ impl ConvCtx {
             }
             let mut acc: *mut CSiftVexprNode = ptr::null_mut();
             for raw_e in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(el_list.cast()) }
-                    .take(nel as usize)
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(el_list.cast()) }.take(nel as usize)
             {
                 let literal = inspect_literal(raw_e.cast(), 4)?;
                 let unwrapped = literal.arg;
@@ -444,8 +410,7 @@ impl ConvCtx {
         is_num: bool,
         is_f64: bool,
     ) -> Result<*mut sift_abi::PgNode, SiftError> {
-        let max_elems =
-            unsafe { sift_host_limit_get(c"vexpr_in_elems".as_ptr(), SIFT_VEXPR_MAX_IN_ELEMS) };
+        let max_elems = unsafe { sift_host_limit_get(c"vexpr_in_elems".as_ptr(), SIFT_VEXPR_MAX_IN_ELEMS) };
         let max_by_alloc = (MAX_ALLOC_SIZE / size_of::<CSiftPredValue>()) as i64;
         let mut array_isnull: bool = Default::default();
         let mut array_typid: u64 = Default::default();
@@ -474,8 +439,7 @@ impl ConvCtx {
         let elems_ptr = array_values.cast::<u64>();
         let nulls_ptr = array_flags.cast::<bool>();
         let set = host_alloc_in(self.keep, size_of::<CSiftInSet>(), 0, true)?.cast::<CSiftInSet>();
-        let vals = host_alloc_in(self.keep, n.max(1) * size_of::<CSiftPredValue>(), 0, false)?
-            .cast::<CSiftPredValue>();
+        let vals = host_alloc_in(self.keep, n.max(1) * size_of::<CSiftPredValue>(), 0, false)?.cast::<CSiftPredValue>();
         let sr = unsafe { &mut *set };
         sr.has_null = arr_isnull;
         sr.empty = !arr_isnull && n == 0;
@@ -487,11 +451,7 @@ impl ConvCtx {
                 sr.has_null = true;
             } else if is_num && sr.kind != SPK_NUM {
                 unsafe {
-                    sift_pg_base::host_result!(vx::sift_vx_add(
-                        set.cast(),
-                        datum,
-                        i64::from(scale),
-                    ))?;
+                    sift_pg_base::host_result!(vx::sift_vx_add(set.cast(), datum, i64::from(scale),))?;
                 }
             } else if is_num {
                 let mut numeric_copy_result: u64 = Default::default();
@@ -507,21 +467,13 @@ impl ConvCtx {
                 sr.has_nan |= numeric_copy_nan;
                 let idx = sr.n as usize;
                 sr.n += 1;
-                unsafe {
-                    *vals.add(idx) = CSiftPredValue {
-                        num: numeric_copy_result as usize,
-                    }
-                };
+                unsafe { *vals.add(idx) = CSiftPredValue { num: numeric_copy_result as usize } };
             } else {
                 let mut tmp: CSiftVexprNode = sift_pg_base::zero::FromZeros::new_zeroed();
                 unsafe { sift_vexpr_const_set(&mut tmp, elt, datum) };
                 let idx = sr.n as usize;
                 sr.n += 1;
-                let pv = if is_f64 {
-                    CSiftPredValue { f: tmp.f64_val }
-                } else {
-                    CSiftPredValue { i: tmp.i64_val }
-                };
+                let pv = if is_f64 { CSiftPredValue { f: tmp.f64_val } } else { CSiftPredValue { i: tmp.i64_val } };
                 unsafe { *vals.add(idx) = pv };
             }
         }
@@ -531,11 +483,7 @@ impl ConvCtx {
 }
 pub fn value_type_of(node: *const CSiftVexprNode) -> Option<(u32, c_int)> {
     let (mut xt, mut xs) = (0u32, 0);
-    if unsafe { sift_vexpr_value_type(node, &mut xt, &mut xs) } {
-        Some((xt, xs))
-    } else {
-        None
-    }
+    if unsafe { sift_vexpr_value_type(node, &mut xt, &mut xs) } { Some((xt, xs)) } else { None }
 }
 /// C-ABI mirror of `SiftAggVexpr` (`src/agg/vexpr.h`, size 41616).
 #[repr(C)]

@@ -1,18 +1,14 @@
 use super::prims::{
-    CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK,
-    SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS,
-    TAIL_PART, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_is_meta_try,
-    sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_mcxt_current,
-    sift_f2s3_tail_mf_commit_flag_try, sift_f2s3_tail_mf_leaf_from_try,
-    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try,
-    sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try,
-    sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
+    CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK, SIFT_PART_EXT_REMOTE,
+    SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS, TAIL_PART, partentry_disk_tail_blk,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_is_meta_try,
+    sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_commit_flag_try,
+    sift_f2s3_tail_mf_leaf_from_try, sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try,
+    sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try,
+    sift_f2s3_tail_visit,
 };
 use crate::f2::storage::abi::base::{CExtent, pg_free};
-use crate::f2::storage::abi::structs::{
-    CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents;
 use crate::f2::storage::part::base::read::sift_r3_part_blocks;
@@ -121,11 +117,7 @@ pub(super) unsafe fn admit_holder(t: &mut CTail, part: *const CSiftPart, extra: 
             return true;
         }
         let r = &mut *t.resume;
-        let nextlist = if part.is_null() {
-            0u64
-        } else {
-            u64::try_from((*part).nextlist_pages).unwrap_or(0)
-        };
+        let nextlist = if part.is_null() { 0u64 } else { u64::try_from((*part).nextlist_pages).unwrap_or(0) };
         let a = admit_holder_step(t.n, r.limit, r.blocks, nextlist, extra);
         if !a.admitted {
             r.incomplete = a.incomplete;
@@ -134,18 +126,13 @@ pub(super) unsafe fn admit_holder(t: &mut CTail, part: *const CSiftPart, extra: 
         a.admitted
     }
 }
-pub(super) unsafe fn part_blocks_try(
-    part: *const CSiftPart,
-) -> Result<(*mut Extent, usize), SiftError> {
+pub(super) unsafe fn part_blocks_try(part: *const CSiftPart) -> Result<(*mut Extent, usize), SiftError> {
     let mut ext = ptr::null_mut();
     let mut n: c_int = 0;
     unsafe { sift_r3_part_blocks(part, &mut n, &mut ext) }?;
     Ok((ext.cast::<Extent>(), usize::try_from(n).unwrap_or(0)))
 }
-unsafe fn dv_extents_try(
-    rel: *mut HostRel,
-    d: *const CSiftPartDesc,
-) -> Result<(*mut Extent, usize), SiftError> {
+unsafe fn dv_extents_try(rel: *mut HostRel, d: *const CSiftPartDesc) -> Result<(*mut Extent, usize), SiftError> {
     let mut ext = ptr::null_mut();
     let mut n: c_int = 0;
     unsafe { sift_r3_dv_extents(rel, d.cast(), &mut ext, &mut n) }?;
@@ -221,18 +208,12 @@ use super::collect_scopes::add_scopes;
 unsafe fn fsm_action_u64(rel: *mut HostRel, action: c_int, a: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
     let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_f2s3_tail_fsm_action_try(rel, action, a, 0, &mut out, ptr::null_mut(), &mut eb)
-    };
+    let st = unsafe { sift_f2s3_tail_fsm_action_try(rel, action, a, 0, &mut out, ptr::null_mut(), &mut eb) };
     crate::f2::storage::common::check_eb(st, &eb)?;
     Ok(out)
 }
 fn list_shape(list: &CTailList) -> AdmitList {
-    let head = if !list.parts.is_null() && list.nparts > 0 {
-        Some(unsafe { &*list.parts })
-    } else {
-        None
-    };
+    let head = if !list.parts.is_null() && list.nparts > 0 { Some(unsafe { &*list.parts }) } else { None };
     AdmitList {
         parts: list.entry.nparts,
         listed: list.nparts,
@@ -361,15 +342,9 @@ pub(super) unsafe fn tail_collect(
                                 break;
                             }
                             use crate::f2::storage::compact::runner::vac::{
-                                maint_api::SIFT_MK_COMPACT_PART,
-                                req_plan_api::sift_f2_maint_request,
+                                maint_api::SIFT_MK_COMPACT_PART, req_plan_api::sift_f2_maint_request,
                             };
-                            sift_f2_maint_request(
-                                rel,
-                                SIFT_MK_COMPACT_PART,
-                                e.part_id,
-                                e.key_lo.as_ptr(),
-                            );
+                            sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, e.part_id, e.key_lo.as_ptr());
                             if resuming {
                                 (*resume).incomplete = true;
                                 full = true;
@@ -447,11 +422,7 @@ pub(super) unsafe fn tail_collect(
                 }
             }
             t.complete = first && key[0] == 0 && all_lists;
-            let do_scopes = if resuming {
-                (*resume).directory_done
-            } else {
-                first
-            };
+            let do_scopes = if resuming { (*resume).directory_done } else { first };
             if do_scopes && nscopes > 0 {
                 add_scopes(rel, &mut t, high_water)?;
             }
@@ -464,11 +435,7 @@ pub(super) unsafe fn tail_collect(
         Ok(t)
     }
 }
-pub(super) unsafe fn tail_relist(
-    rel: *mut HostRel,
-    e: &CSiftPartitionEntry,
-    version: u64,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn tail_relist(rel: *mut HostRel, e: &CSiftPartitionEntry, version: u64) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(4);
         let mut committed = false;
@@ -476,11 +443,7 @@ pub(super) unsafe fn tail_relist(
         Ok(committed)
     }
 }
-pub(super) unsafe fn tail_rehome_manifest(
-    rel: *mut HostRel,
-    lo: u32,
-    t: &CTail,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn tail_rehome_manifest(rel: *mut HostRel, lo: u32, t: &CTail) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(5);
         let mut relist_reserved = false;
@@ -489,13 +452,9 @@ pub(super) unsafe fn tail_rehome_manifest(
         for list in lists {
             let e = &list.entry;
             let shape = list_shape(list);
-            let act = rehome_list_action(
-                list.highest,
-                partentry_disk_tail_blk(e),
-                list.path_hi,
-                lo,
-                shape.packed_swap(lo),
-            ) as u8;
+            let act =
+                rehome_list_action(list.highest, partentry_disk_tail_blk(e), list.path_hi, lo, shape.packed_swap(lo))
+                    as u8;
             if act == 0 {
                 continue;
             }
@@ -512,21 +471,9 @@ pub(super) unsafe fn tail_rehome_manifest(
                     return Ok(false);
                 }
             } else {
-                sift_f2s3_tail_mf_commit_flag_try(
-                    rel,
-                    e.part_id,
-                    e.key_lo.as_ptr(),
-                    act == 3,
-                    false,
-                )?;
+                sift_f2s3_tail_mf_commit_flag_try(rel, e.part_id, e.key_lo.as_ptr(), act == 3, false)?;
             }
-            sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(
-                rel,
-                3,
-                0,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut()))?;
+            sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(rel, 3, 0, 0, ptr::null_mut(), ptr::null_mut()))?;
         }
         if nlists > 0 && !t.resume.is_null() && (*t.resume).directory_done {
             let mut has_sdir = false;
@@ -540,7 +487,8 @@ pub(super) unsafe fn tail_rehome_manifest(
                     0,
                     0,
                     ptr::null_mut(),
-                    ptr::null_mut()))?;
+                    ptr::null_mut()
+                ))?;
             }
         }
         Ok(true)

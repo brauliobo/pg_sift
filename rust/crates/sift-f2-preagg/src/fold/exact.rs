@@ -5,10 +5,9 @@
 
 use crate::spec::{cube_dims_subset, date_month, trunc_stride, trunc_value};
 use crate::wire::{
-    DimKind, PreaggCubeDesc, PreaggMeasure, PreaggSketchSpec, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_KIND, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT, SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF,
-    SIFT_PM_HAS_PINF, SIFT_PM_IS_FLOAT, SIFT_PM_SUM_NEG_ZERO, SIFT_PM_SUM_OVERFLOW,
-    SIFT_PREAGG_MAX_MEAS,
+    DimKind, PreaggCubeDesc, PreaggMeasure, PreaggSketchSpec, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_KIND, SIFT_PCUBE_LIST,
+    SIFT_PCUBE_PER_FACT, SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF, SIFT_PM_IS_FLOAT, SIFT_PM_SUM_NEG_ZERO,
+    SIFT_PM_SUM_OVERFLOW, SIFT_PREAGG_MAX_MEAS,
 };
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::col::SIFT_COLTAG_JNULL;
@@ -98,16 +97,8 @@ impl<'a> FoldCol<'a> {
         if kind == DimKind::Month {
             return Some(i64::from(date_month(self.i[r] as i32)));
         }
-        let raw = if self.kind == SIFT_CELL_STR {
-            i64::from(self.dcode?[r])
-        } else {
-            self.i[r]
-        };
-        if trunc_stride(kind) != 0 {
-            trunc_value(kind, raw)
-        } else {
-            Some(raw)
-        }
+        let raw = if self.kind == SIFT_CELL_STR { i64::from(self.dcode?[r]) } else { self.i[r] };
+        if trunc_stride(kind) != 0 { trunc_value(kind, raw) } else { Some(raw) }
     }
 }
 
@@ -134,8 +125,7 @@ pub fn nan_fold(nan_next: [u8; 4], avg: bool, float4: bool, prev: f64, next: f64
     let op = (usize::from(avg) << 1) | usize::from(float4);
     let prev_sig = usize::from((prev.to_bits() & (1u64 << 51)) == 0);
     let next_sig = usize::from((next.to_bits() & (1u64 << 51)) == 0);
-    let keep_prev = prev.is_nan()
-        && (!next.is_nan() || ((nan_next[op] >> ((prev_sig << 1) | next_sig)) & 1) == 0);
+    let keep_prev = prev.is_nan() && (!next.is_nan() || ((nan_next[op] >> ((prev_sig << 1) | next_sig)) & 1) == 0);
     let pick = if keep_prev { prev } else { next };
     f64::from_bits(pick.to_bits() | (1u64 << 51))
 }
@@ -151,11 +141,7 @@ fn pm_nan_sum(pm: &PreaggMeasure) -> f64 {
 #[inline]
 fn pm_nan_avg(pm: &PreaggMeasure) -> f64 {
     let max_f = f64::from_bits(pm.words[3]);
-    let pick = if max_f.is_nan() {
-        max_f
-    } else {
-        pm_nan_sum(pm)
-    };
+    let pick = if max_f.is_nan() { max_f } else { pm_nan_sum(pm) };
     f64::from_bits(pick.to_bits() | (1u64 << 51))
 }
 
@@ -182,13 +168,7 @@ pub fn measure_add_f8_exact(pm: &mut PreaggMeasure, v: f64, float4: bool, nan_ne
 /// Adds finite `v` (the `n`-th sample, 1-based) to a Neumaier sum, switching to an
 /// overflow-safe running mean if `sum + v` overflows `f64`.
 #[inline]
-pub(crate) fn f8_running_sum_add(
-    sum: &mut f64,
-    comp: &mut f64,
-    overflow: &mut bool,
-    n: u32,
-    v: f64,
-) {
+pub(crate) fn f8_running_sum_add(sum: &mut f64, comp: &mut f64, overflow: &mut bool, n: u32, v: f64) {
     if *overflow {
         *sum += v / f64::from(n) - *sum / f64::from(n);
         return;
@@ -196,11 +176,7 @@ pub(crate) fn f8_running_sum_add(
     let t = *sum + v;
     if t.is_finite() {
         let s = *sum;
-        *comp += if s.abs() >= v.abs() {
-            (s - t) + v
-        } else {
-            (v - t) + s
-        };
+        *comp += if s.abs() >= v.abs() { (s - t) + v } else { (v - t) + s };
         *sum = t;
     } else {
         let prev_n = f64::from(n - 1);
@@ -248,11 +224,7 @@ impl FactSums {
             return;
         }
         if v.is_infinite() {
-            self.flags[m] |= if v > 0.0 {
-                SIFT_PM_HAS_PINF
-            } else {
-                SIFT_PM_HAS_NINF
-            };
+            self.flags[m] |= if v > 0.0 { SIFT_PM_HAS_PINF } else { SIFT_PM_HAS_NINF };
             return;
         }
         let mut ovf = (self.flags[m] & SIFT_PM_SUM_OVERFLOW) != 0;
@@ -274,18 +246,9 @@ impl FactSums {
             return f64::NAN;
         }
         if (fl & (SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF)) != 0 {
-            return if (fl & SIFT_PM_HAS_PINF) != 0 {
-                f64::INFINITY
-            } else {
-                f64::NEG_INFINITY
-            };
+            return if (fl & SIFT_PM_HAS_PINF) != 0 { f64::INFINITY } else { f64::NEG_INFINITY };
         }
-        f8_running_mean(
-            self.fsum[m],
-            self.fcomp[m],
-            (fl & SIFT_PM_SUM_OVERFLOW) != 0,
-            self.cnt[m],
-        )
+        f8_running_mean(self.fsum[m], self.fcomp[m], (fl & SIFT_PM_SUM_OVERFLOW) != 0, self.cnt[m])
     }
 }
 
@@ -389,13 +352,7 @@ fn cols_exact(
         }
     }
     !((cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0
-        && !tags_exact(
-            &cols[usize::from(cd.enum_leaf)],
-            len,
-            nrows,
-            nvals,
-            selected,
-        ))
+        && !tags_exact(&cols[usize::from(cd.enum_leaf)], len, nrows, nvals, selected))
 }
 
 pub(crate) fn elem_group_leaf(cd: &PreaggCubeDesc, cols: &[FoldCol<'_>]) -> usize {
@@ -439,17 +396,9 @@ pub(crate) fn cube_exact(
     cols_exact(cd, cols, len, nrows, nvals, selected)
 }
 
-pub(crate) fn sketch_exact(
-    spec: PreaggSketchSpec,
-    col: &FoldCol<'_>,
-    dict: Option<FoldDict<'_>>,
-    n: usize,
-) -> bool {
+pub(crate) fn sketch_exact(spec: PreaggSketchSpec, col: &FoldCol<'_>, dict: Option<FoldDict<'_>>, n: usize) -> bool {
     if let Some(tags) = col.tag
-        && tags
-            .iter()
-            .take(n)
-            .any(|&t| t != 0 && t != SIFT_COLTAG_JNULL)
+        && tags.iter().take(n).any(|&t| t != 0 && t != SIFT_COLTAG_JNULL)
     {
         return false;
     }
@@ -473,9 +422,7 @@ pub fn is_fact_rollup(cubes: &[PreaggCubeDesc], cd: &PreaggCubeDesc) -> bool {
         return false;
     }
     let mask = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT;
-    cubes.iter().any(|fine| {
-        (fine.flags & mask) == (cd.flags & mask)
-            && fine.ndims > cd.ndims
-            && cube_dims_subset(cd, fine)
-    })
+    cubes
+        .iter()
+        .any(|fine| (fine.flags & mask) == (cd.flags & mask) && fine.ndims > cd.ndims && cube_dims_subset(cd, fine))
 }

@@ -116,17 +116,10 @@ pub struct CMallinfo2 {
 #[derive(Debug)]
 pub struct SiftPreaggOps {
     pub keeps_cubes: unsafe extern "C" fn(u32, bool) -> bool,
-    pub answered: unsafe extern "C" fn(
-        u32,
-        bool,
-        *const sift_abi::handles::SiftAggSpec,
-        *mut sift_abi::PgList,
-    ) -> f64,
+    pub answered: unsafe extern "C" fn(u32, bool, *const sift_abi::handles::SiftAggSpec, *mut sift_abi::PgList) -> f64,
     pub stored_share: unsafe extern "C" fn(*const sift_abi::handles::SiftAggSpec) -> f64,
-    pub stored_read_cost: Option<
-        unsafe extern "C" fn(*const sift_abi::handles::SiftAggSpec, f64, f64, *mut u32) -> f64,
-    >,
-    pub cohort_worth_stored: Option<
-        unsafe extern "C" fn(*const *const sift_abi::handles::SiftAggSpec, i32, f64, f64) -> bool,
-    >,
+    pub stored_read_cost:
+        Option<unsafe extern "C" fn(*const sift_abi::handles::SiftAggSpec, f64, f64, *mut u32) -> f64>,
+    pub cohort_worth_stored:
+        Option<unsafe extern "C" fn(*const *const sift_abi::handles::SiftAggSpec, i32, f64, f64) -> bool>,
 }

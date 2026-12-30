@@ -1,47 +1,34 @@
 pub mod exports;
 mod io;
 use self::io::{cursor_cmp_col, load_chunk};
-pub(crate) use self::io::{
-    stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
-};
+pub(crate) use self::io::{stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl};
 use crate::c::{sift_host_buffile_seek, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::abi::granule_gp::{
-    SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress,
-};
+use crate::f2::storage::abi::granule_gp::{SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress};
 use crate::f2::storage::build::core::stage_abi::{
-    CStageScratchSlab, CStageSlice, CStageSliceCursorExt, CStageSliceHdr, SIFT_KEY_DESC,
-    SIFT_KEY_NULLS_FIRST, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID,
-    STAGE_COL_EMPTY, STAGE_COL_EMPTY_GROUP, STAGE_COL_HAS_TAG, STAGE_COL_HAS_XPAY, STAGE_ENC_CONST,
-    STAGE_ENC_U8, STAGE_ENC_U16, STAGE_ENC_U32, STAGE_SLICE_MAGIC, STAT_BUF_FILE_SEEKS,
-    STAT_CHUNKS_DECODED, STAT_VAL_PAYLOAD_DECODED, sift_r3_st_buffile_close_try,
-    sift_r3_st_buffile_read_try, sift_r3_st_chunk_cx, sift_r3_st_in_validation,
-    sift_r3_st_rowbuf_add_try, sift_r3_st_sb_enlarge_try, sift_r3_st_stats_add,
-    sift_r3_stage_buffile_tell, spec_int_keys,
+    CStageScratchSlab, CStageSlice, CStageSliceCursorExt, CStageSliceHdr, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
+    STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID, STAGE_COL_EMPTY, STAGE_COL_EMPTY_GROUP,
+    STAGE_COL_HAS_TAG, STAGE_COL_HAS_XPAY, STAGE_ENC_CONST, STAGE_ENC_U8, STAGE_ENC_U16, STAGE_ENC_U32,
+    STAGE_SLICE_MAGIC, STAT_BUF_FILE_SEEKS, STAT_CHUNKS_DECODED, STAT_VAL_PAYLOAD_DECODED,
+    sift_r3_st_buffile_close_try, sift_r3_st_buffile_read_try, sift_r3_st_chunk_cx, sift_r3_st_in_validation,
+    sift_r3_st_rowbuf_add_try, sift_r3_st_sb_enlarge_try, sift_r3_st_stats_add, sift_r3_stage_buffile_tell,
+    spec_int_keys,
 };
 use crate::f2::storage::build::core::{CStageColView, CStageSliceCursor};
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr};
-use crate::f2::storage::common::{
-    corrupt_err, host_realloc, maxalign, scope_alloc, scope_alloc_huge, scope_free,
-};
+use crate::f2::storage::common::{corrupt_err, host_realloc, maxalign, scope_alloc, scope_alloc_huge, scope_free};
 use crate::f2::storage::l0::rowbuf::{
-    CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
-    sift_r3_rb_repalloc_huge,
+    CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, sift_r3_rb_repalloc_huge,
 };
 pub use crate::storage::build::core::stage_cursor::exports::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_core::sys::root::range::{
-    SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
-    sift_bound_push_key_null, sift_bound_push_tid,
+    SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64, sift_bound_push_key_null,
+    sift_bound_push_tid,
 };
-pub(crate) fn stage_chunk_scratch_impl(
-    spec: &CPartSpec,
-    nrows: u32,
-    ndels: u32,
-    raw_len: u32,
-) -> usize {
+pub(crate) fn stage_chunk_scratch_impl(spec: &CPartSpec, nrows: u32, ndels: u32, raw_len: u32) -> usize {
     let (nc, nr, nd) = (spec.ncols as usize, nrows as usize, ndels as usize);
     maxalign(nc * core::mem::size_of::<CStageColView>())
         + maxalign(nr * SIFT_BOUND_BYTES)
@@ -49,11 +36,7 @@ pub(crate) fn stage_chunk_scratch_impl(
         + maxalign(nr * 4) * 2
         + maxalign(nd * core::mem::size_of::<CSliceStageDel>())
         + nc * (maxalign((nr + 1) * 4) + maxalign(nr * 24) + 64)
-        + if !spec.parent.is_null() {
-            (raw_len as usize) * 2
-        } else {
-            0
-        }
+        + if !spec.parent.is_null() { (raw_len as usize) * 2 } else { 0 }
         + 512
 }
 pub(crate) unsafe fn stage_group_parents_impl(
@@ -96,9 +79,7 @@ fn cursor_arena_alloc(cur: &mut CStageSliceCursor, bytes: usize) -> Result<*mut 
         let ovf = cur.scratch_ovf.cast::<CStageScratchSlab>();
         if ovf.is_null() || (*ovf).used + need > (*ovf).cap {
             let slab_cap = need.max(65536).max(cur.scratch_cap / 2);
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(
-                core::ptr::from_ref(cur).cast(),
-            ));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(core::ptr::from_ref(cur).cast()));
             let alloc_res = scope_alloc_huge(core::mem::size_of::<CStageScratchSlab>() + slab_cap);
             drop(_mcxt);
             let slab = alloc_res?.cast::<CStageScratchSlab>();
@@ -108,9 +89,7 @@ fn cursor_arena_alloc(cur: &mut CStageSliceCursor, bytes: usize) -> Result<*mut 
             cur.scratch_ovf = slab.cast();
         }
         let slab = cur.scratch_ovf.cast::<CStageScratchSlab>();
-        let p = slab
-            .cast::<u8>()
-            .add(core::mem::size_of::<CStageScratchSlab>() + (*slab).used);
+        let p = slab.cast::<u8>().add(core::mem::size_of::<CStageScratchSlab>() + (*slab).used);
         (*slab).used += need;
         cur.scratch_ovf_bytes += need;
         Ok(p)
@@ -122,12 +101,7 @@ fn cursor_seek(cur: &mut CStageSliceCursor) -> Result<(), SiftError> {
             return Ok(());
         }
         sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
-        buffile_seek_checked(
-            cur.spill_file,
-            cur.next_fileno,
-            cur.next_offset,
-            "sift: staged build spill seek failed",
-        )
+        buffile_seek_checked(cur.spill_file, cur.next_fileno, cur.next_offset, "sift: staged build spill seek failed")
     }
 }
 pub(crate) unsafe fn buffile_seek_checked(
@@ -139,22 +113,14 @@ pub(crate) unsafe fn buffile_seek_checked(
     unsafe { sift_pg_base::c::buffile_seek(file, fileno, offset, 0) }?;
     Ok(())
 }
-unsafe fn cursor_read_spill(
-    cur: &mut CStageSliceCursor,
-    dst: *mut u8,
-    mut n: usize,
-) -> Result<(), SiftError> {
+unsafe fn cursor_read_spill(cur: &mut CStageSliceCursor, dst: *mut u8, mut n: usize) -> Result<(), SiftError> {
     unsafe {
         let mut out = dst;
         while n > 0 {
             let avail = (cur.io_len - cur.io_pos) as usize;
             if avail > 0 {
                 let take = n.min(avail);
-                sift_pg_base::guard::copy_opt(
-                    cur.io_buf.cast::<u8>().add(cur.io_pos as usize),
-                    out,
-                    take,
-                );
+                sift_pg_base::guard::copy_opt(cur.io_buf.cast::<u8>().add(cur.io_pos as usize), out, take);
                 cur.io_pos += take as u32;
                 out = out.add(take);
                 n -= take;
@@ -162,22 +128,15 @@ unsafe fn cursor_read_spill(
                 cursor_seek(cur)?;
                 sift_pg_base::c::buffile_read_exact(cur.spill_file, out, n)?;
                 if !cur.owns_file {
-                    (cur.next_fileno, cur.next_offset) =
-                        sift_r3_stage_buffile_tell(cur.spill_file)?;
+                    (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(cur.spill_file)?;
                 }
                 return Ok(());
             } else {
                 cursor_seek(cur)?;
                 let mut got = 0usize;
-                sift_r3_st_buffile_read_try(
-                    cur.spill_file,
-                    cur.io_buf.cast(),
-                    cur.io_cap as usize,
-                    &mut got,
-                )?;
+                sift_r3_st_buffile_read_try(cur.spill_file, cur.io_buf.cast(), cur.io_cap as usize, &mut got)?;
                 if !cur.owns_file {
-                    (cur.next_fileno, cur.next_offset) =
-                        sift_r3_stage_buffile_tell(cur.spill_file)?;
+                    (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(cur.spill_file)?;
                 }
                 if got == 0 {
                     return Err(corrupt_err("sift: staged build spill truncated"));
@@ -202,12 +161,7 @@ unsafe fn take_bytes(p: &mut *const u8, end: *const u8, n: usize) -> Result<*con
     }
 }
 #[inline]
-unsafe fn read_bytes(
-    p: &mut *const u8,
-    end: *const u8,
-    dst: *mut u8,
-    n: usize,
-) -> Result<(), SiftError> {
+unsafe fn read_bytes(p: &mut *const u8, end: *const u8, dst: *mut u8, n: usize) -> Result<(), SiftError> {
     unsafe {
         let src = take_bytes(p, end, n)?;
         sift_pg_base::guard::copy_opt(src, dst, n);
@@ -266,12 +220,7 @@ unsafe fn decode_compact_ints(
         Ok(iv)
     }
 }
-unsafe fn decode_compact_u32s(
-    dst: *mut u32,
-    nvals: u32,
-    p: &mut *const u8,
-    end: *const u8,
-) -> Result<(), SiftError> {
+unsafe fn decode_compact_u32s(dst: *mut u32, nvals: u32, p: &mut *const u8, end: *const u8) -> Result<(), SiftError> {
     unsafe {
         let (nv, mut enc) = (nvals as usize, 0u8);
         read_bytes(p, end, &mut enc, 1)?;
@@ -356,11 +305,7 @@ unsafe fn decode_col_view(
             let xp = cursor_arena_alloc(cur, nv * 8)?.cast::<*const c_char>();
             sift_pg_base::guard::copy_opt(xraw, xlens.cast::<u8>(), nv * 4);
             for (i, &xl) in sift_pg_base::guard::opt_slice(xlens, nv).iter().enumerate() {
-                *xp.add(i) = if xl > 0 {
-                    take_bytes(p, end, xl as usize)?.cast()
-                } else {
-                    ptr::null()
-                };
+                *xp.add(i) = if xl > 0 { take_bytes(p, end, xl as usize)?.cast() } else { ptr::null() };
             }
             (*cur.cols.add(c)).xpay = xp;
             (*cur.cols.add(c)).xplen = xlens;

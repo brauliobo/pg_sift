@@ -9,20 +9,13 @@ unsafe fn len_open(out: &mut StringInfoDataC) -> u32 {
 fn len_close(out: &mut StringInfoDataC, at: u32) {
     unsafe {
         let len = (out.len as u32) - at - 4;
-        sift_pg_base::guard::copy_opt(
-            ptr::from_ref(&len).cast::<u8>(),
-            out.data.cast::<u8>().add(at as usize),
-            4,
-        );
+        sift_pg_base::guard::copy_opt(ptr::from_ref(&len).cast::<u8>(), out.data.cast::<u8>().add(at as usize), 4);
     }
 }
 unsafe fn put_u32(out: &mut StringInfoDataC, v: u32) {
     unsafe { strinfo_append(out, ptr::from_ref(&v).cast(), 4) };
 }
-unsafe fn put_cube(
-    out: &mut StringInfoDataC,
-    c: *const SiftScopeCubeAccC,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn put_cube(out: &mut StringInfoDataC, c: *const SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let at = len_open(out);
         let st = sift_rs_f2a_scube_dump(ptr::from_mut(out).cast(), c);
@@ -32,10 +25,7 @@ unsafe fn put_cube(
         st
     }
 }
-unsafe fn sday_dump(
-    out: &mut StringInfoDataC,
-    days: *const SiftScopeDayTableC,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn sday_dump(out: &mut StringInfoDataC, days: *const SiftScopeDayTableC) -> Result<(), sift_host::SiftError> {
     unsafe {
         if days.is_null() {
             return Ok(());
@@ -46,35 +36,20 @@ unsafe fn sday_dump(
         }
         let n = dr.n as usize;
         let nmeas = usize::from(dr.shape.nmeas);
-        strinfo_append(
-            out,
-            ptr::from_ref(&dr.shape).cast(),
-            size_of::<SiftScopeShapeC>(),
-        );
+        strinfo_append(out, ptr::from_ref(&dr.shape).cast(), size_of::<SiftScopeShapeC>());
         put_u32(out, dr.n);
         let entries = opt_slice(dr.e, n);
-        let dense = entries
-            .iter()
-            .enumerate()
-            .all(|(i, e)| e.slot as usize == i);
+        let dense = entries.iter().enumerate().all(|(i, e)| e.slot as usize == i);
         if dense {
             strinfo_append(out, dr.e.cast(), n * size_of::<SiftScopeDayEntryC>());
             if nmeas > 0 {
-                strinfo_append(
-                    out,
-                    dr.meas.cast(),
-                    n * nmeas * size_of::<SiftScopeLeafAggC>(),
-                );
+                strinfo_append(out, dr.meas.cast(), n * nmeas * size_of::<SiftScopeLeafAggC>());
             }
         } else {
             for (i, e) in entries.iter().enumerate() {
                 let mut ce = *e;
                 ce.slot = i as u32;
-                strinfo_append(
-                    out,
-                    ptr::from_ref(&ce).cast(),
-                    size_of::<SiftScopeDayEntryC>(),
-                );
+                strinfo_append(out, ptr::from_ref(&ce).cast(), size_of::<SiftScopeDayEntryC>());
             }
             if nmeas > 0 {
                 let mstride = nmeas * size_of::<SiftScopeLeafAggC>();
@@ -103,11 +78,7 @@ unsafe fn sday_undump(
         }
         let base = p.cast::<u8>();
         let mut dshape = SiftScopeShapeC::default();
-        sift_pg_base::guard::copy_opt(
-            base,
-            ptr::from_mut(&mut dshape).cast::<u8>(),
-            size_of::<SiftScopeShapeC>(),
-        );
+        sift_pg_base::guard::copy_opt(base, ptr::from_mut(&mut dshape).cast::<u8>(), size_of::<SiftScopeShapeC>());
         let mut nb = [0u8; 4];
         sift_pg_base::guard::copy_opt(base.add(size_of::<SiftScopeShapeC>()), nb.as_mut_ptr(), 4);
         let n = u32::from_ne_bytes(nb);
@@ -125,47 +96,27 @@ unsafe fn sday_undump(
         let Some(m_bytes) = nleaves.checked_mul(size_of::<SiftScopeLeafAggC>()) else {
             return Ok(false);
         };
-        if hdr_sz
-            .checked_add(e_bytes)
-            .and_then(|v| v.checked_add(m_bytes))
-            != Some(total)
-        {
+        if hdr_sz.checked_add(e_bytes).and_then(|v| v.checked_add(m_bytes)) != Some(total) {
             return Ok(false);
         }
         let mut entries = vec![SiftScopeDayEntryC::default(); nu];
         if e_bytes > 0 {
-            sift_pg_base::guard::copy_opt(
-                base.add(hdr_sz),
-                entries.as_mut_ptr().cast::<u8>(),
-                e_bytes,
-            );
+            sift_pg_base::guard::copy_opt(base.add(hdr_sz), entries.as_mut_ptr().cast::<u8>(), e_bytes);
         }
         if entries.iter().any(|e| e.slot >= n) {
             return Ok(false);
         }
         let mut leaves = if nleaves > 0 {
             let mut v = vec![SiftScopeLeafAggC::default(); nleaves];
-            sift_pg_base::guard::copy_opt(
-                base.add(hdr_sz + e_bytes),
-                v.as_mut_ptr().cast::<u8>(),
-                m_bytes,
-            );
+            sift_pg_base::guard::copy_opt(base.add(hdr_sz + e_bytes), v.as_mut_ptr().cast::<u8>(), m_bytes);
             v
         } else {
             Vec::new()
         };
         let tmp = SiftScopeDayTableC {
             shape: dshape,
-            e: if entries.is_empty() {
-                ptr::null_mut()
-            } else {
-                entries.as_mut_ptr()
-            },
-            meas: if leaves.is_empty() {
-                ptr::null_mut()
-            } else {
-                leaves.as_mut_ptr()
-            },
+            e: if entries.is_empty() { ptr::null_mut() } else { entries.as_mut_ptr() },
+            meas: if leaves.is_empty() { ptr::null_mut() } else { leaves.as_mut_ptr() },
             n,
             cap: n,
             ..SiftScopeDayTableC::default()
@@ -205,11 +156,7 @@ unsafe fn put_rings(out: &mut StringInfoDataC, ring: &[SiftTopKHeapC]) {
             strinfo_append(out, ptr::from_ref(&dropped).cast(), 1);
             strinfo_append(out, ptr::from_ref(&rq.excl_bits).cast(), 8);
             if rq.n > 0 {
-                strinfo_append(
-                    out,
-                    rq.e.cast(),
-                    size_of::<SiftScopeNewestC>() * (rq.n as usize),
-                );
+                strinfo_append(out, rq.e.cast(), size_of::<SiftScopeNewestC>() * (rq.n as usize));
             }
         }
     }
@@ -267,18 +214,11 @@ pub(super) unsafe fn put_key(
     }
     Ok(())
 }
-pub(super) unsafe fn rd_bytes(
-    r: &mut RawRd,
-    dst: *mut u8,
-    n: usize,
-) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn rd_bytes(r: &mut RawRd, dst: *mut u8, n: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rem = r.end.offset_from(r.p) as usize;
         if rem < n {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope build: a damaged run record",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: a damaged run record"));
         }
         if n > 0 {
             sift_pg_base::guard::copy_opt(r.p, dst, n);
@@ -297,10 +237,7 @@ unsafe fn rd_blob(r: &mut RawRd) -> Result<(*const c_char, u32), sift_host::Sift
         let len = rd_u32(r)?;
         let rem = r.end.offset_from(r.p) as usize;
         if rem < len as usize {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope build: a damaged run record",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: a damaged run record"));
         }
         let p = r.p.cast::<c_char>();
         r.p = r.p.add(len as usize);
@@ -324,10 +261,7 @@ unsafe fn rd_and_merge_cube(
         res
     }
 }
-unsafe fn fold_cube(
-    r: &mut RawRd,
-    dst: *mut SiftScopeCubeAccC,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn fold_cube(r: &mut RawRd, dst: *mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| {
             sift_rs_f2a_scube_merge(dst, c, ptr::null())
@@ -346,19 +280,14 @@ unsafe fn fold_tables(
         let nmonths = rd_u32(r)?;
         for _ in 0..nmonths {
             let mo_u = rd_u32(r)?;
-            rd_and_merge_cube(
-                r,
-                "scope build: a damaged month cube in a run record",
-                |c| sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c, ptr::null()),
-            )?;
+            rd_and_merge_cube(r, "scope build: a damaged month cube in a run record", |c| {
+                sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c, ptr::null())
+            })?;
         }
         let (p, len) = rd_blob(r)?;
         let ok = sday_undump(p, len, shape, days)?;
         if !ok {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope build: damaged days in a run record",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: damaged days in a run record"));
         }
         Ok(())
     }
@@ -373,10 +302,7 @@ pub unsafe fn sift_rs_f2a_key_tables_fold(
     next_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut r = RawRd {
-            p: p.cast::<u8>(),
-            end: end.cast::<u8>(),
-        };
+        let mut r = RawRd { p: p.cast::<u8>(), end: end.cast::<u8>() };
         let st = fold_tables(shape, &mut r, all, months, days);
         if st.is_ok() {
             *next_out = r.p.cast::<c_char>();
@@ -384,11 +310,7 @@ pub unsafe fn sift_rs_f2a_key_tables_fold(
         st
     }
 }
-unsafe fn fold_rings(
-    v: &SiftBuildViewC,
-    r: &mut RawRd,
-    k: &mut KeyAccC,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn fold_rings(v: &SiftBuildViewC, r: &mut RawRd, k: &mut KeyAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nrings = (*v.nrings) as usize;
         for q in 0..nrings {
@@ -435,27 +357,13 @@ pub(super) unsafe fn fold_key_body(
         let rn_len = u64::from(rk.nnodes) * (size_of::<NodeRecC>() as u64);
         let rem = r.end.offset_from(r.p) as u64;
         if rn_len > rem {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope build: damaged nodes in run",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: damaged nodes in run"));
         }
-        *run_nodes_out = SiftScopeSectionC {
-            p: r.p.cast::<c_char>(),
-            len: rn_len,
-            off: 0,
-            read: ptr::null(),
-            arg: ptr::null_mut(),
-        };
+        *run_nodes_out =
+            SiftScopeSectionC { p: r.p.cast::<c_char>(), len: rn_len, off: 0, read: ptr::null(), arg: ptr::null_mut() };
         r.p = r.p.add(rn_len as usize);
         let k_ref = &mut *k;
-        let mut st = fold_tables(
-            sp.shape,
-            r,
-            &mut k_ref.l2_all,
-            &mut k_ref.l2_months,
-            &mut k_ref.l2_days,
-        );
+        let mut st = fold_tables(sp.shape, r, &mut k_ref.l2_all, &mut k_ref.l2_months, &mut k_ref.l2_days);
         if st.is_ok() && rk.has_excl {
             st = sift_rs_f2a_sbld_ensure_excl(b, k);
             if st.is_ok() {
@@ -468,10 +376,7 @@ pub(super) unsafe fn fold_key_body(
         let narr = (&*k).narrivals;
         fold_mmap(r, k, narr)?;
         if r.p != r.end {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope build: a run record longer than its key",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: a run record longer than its key"));
         }
         let k_ref = &mut *k;
         k_ref.member_total += rk.member_total;
@@ -510,11 +415,7 @@ pub(super) unsafe fn fold_key(
             let mut node: NodeRecC = FromZeros::new_zeroed();
             sbld_node_at(&run_nodes, j, &mut node)?;
             node.first_arrival += narr;
-            sift_rs_f2a_scpool_append(
-                nodes,
-                ptr::from_ref(&node).cast(),
-                size_of::<NodeRecC>() as u64,
-            )?;
+            sift_rs_f2a_scpool_append(nodes, ptr::from_ref(&node).cast(), size_of::<NodeRecC>() as u64)?;
         }
         k_ref.narrivals += rk.narrivals;
         Ok(())

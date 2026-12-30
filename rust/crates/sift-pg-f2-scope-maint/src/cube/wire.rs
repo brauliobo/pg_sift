@@ -1,13 +1,12 @@
 use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress,
-    sift_host_lz4_decompress, sift_host_stringinfo_append,
+    sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress, sift_host_lz4_decompress,
+    sift_host_stringinfo_append,
 };
 pub use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
 use crate::f2::cube::abi::{SIFT_SLA_SKIP, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC};
 pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::extrema::{
-    dim_rec, leaf_at, meas_cmp_shape, mm_andnot, mm_any, mm_or, mm_set, mm_test, rec_ext_mut,
-    rec_m_mut,
+    dim_rec, leaf_at, meas_cmp_shape, mm_andnot, mm_any, mm_or, mm_set, mm_test, rec_ext_mut, rec_m_mut,
 };
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -15,15 +14,13 @@ use core::ptr;
 pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_f2_cube::wire_codec::{
-    SIFT_EXT_TOP2_DELTA_MAX, SIFT_EXT_TOP2_MAX_CNT, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2,
-    SIFT_EXT_WIRE_TOP2_FULL, SIFT_SCUBE_COLUMNS, SIFT_SCUBE_COMPACT, SIFT_SCUBE_DIM_BINS,
-    SIFT_SCUBE_DSET_FRAME, SIFT_SCUBE_EXTERNAL_DSETS, SIFT_SCUBE_EXTERNAL_GROUPS,
-    SIFT_SCUBE_EXTREMA_COUNTS, SIFT_SCUBE_EXTREMA_TOP2, SIFT_SCUBE_FLOAT_BITS,
-    SIFT_SCUBE_HAS_DSETS, SIFT_SCUBE_HAS_ROLLUP, SIFT_SCUBE_KNOWN, SIFT_SCUBE_LZ4,
-    SIFT_SCUBE_LZ4_MIN, SIFT_SCUBE_MINMAX, SIFT_SCUBE_NULL_LEAVES, SIFT_SCUBE_SPARSE_DIM,
-    encode_time_compact, encode_time_counts, ext_pack_cnt, ext_pack_delta, ext_pack_make,
-    ext_want_top2_bound, ext_wire_mode, put_u8, put_var, put_var128, varint_len, wire_unzig,
-    wire_unzig128, wire_zig, wire_zig128,
+    SIFT_EXT_TOP2_DELTA_MAX, SIFT_EXT_TOP2_MAX_CNT, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_EXT_WIRE_TOP2_FULL,
+    SIFT_SCUBE_COLUMNS, SIFT_SCUBE_COMPACT, SIFT_SCUBE_DIM_BINS, SIFT_SCUBE_DSET_FRAME, SIFT_SCUBE_EXTERNAL_DSETS,
+    SIFT_SCUBE_EXTERNAL_GROUPS, SIFT_SCUBE_EXTREMA_COUNTS, SIFT_SCUBE_EXTREMA_TOP2, SIFT_SCUBE_FLOAT_BITS,
+    SIFT_SCUBE_HAS_DSETS, SIFT_SCUBE_HAS_ROLLUP, SIFT_SCUBE_KNOWN, SIFT_SCUBE_LZ4, SIFT_SCUBE_LZ4_MIN,
+    SIFT_SCUBE_MINMAX, SIFT_SCUBE_NULL_LEAVES, SIFT_SCUBE_SPARSE_DIM, encode_time_compact, encode_time_counts,
+    ext_pack_cnt, ext_pack_delta, ext_pack_make, ext_want_top2_bound, ext_wire_mode, put_u8, put_var, put_var128,
+    varint_len, wire_unzig, wire_unzig128, wire_zig, wire_zig128,
 };
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
@@ -35,19 +32,11 @@ pub struct WireCurC {
 impl WireCurC {
     #[inline]
     pub fn from_raw(p: *const c_char, len: usize) -> Self {
-        Self {
-            p,
-            end: if len == 0 { p } else { p.wrapping_add(len) },
-            bad: false,
-        }
+        Self { p, end: if len == 0 { p } else { p.wrapping_add(len) }, bad: false }
     }
     #[inline]
     pub fn avail(&self) -> usize {
-        if self.end >= self.p {
-            unsafe { self.end.offset_from(self.p) as usize }
-        } else {
-            0
-        }
+        if self.end >= self.p { unsafe { self.end.offset_from(self.p) as usize } } else { 0 }
     }
     #[inline]
     pub fn rem(&self) -> usize {
@@ -147,9 +136,7 @@ impl WireCurC {
     }
     #[inline]
     pub fn get_mm(&mut self, nmeas: u32) -> SiftMeasMaskC {
-        SiftMeasMaskC {
-            w: [self.get_var(), if nmeas > 64 { self.get_var() } else { 0 }],
-        }
+        SiftMeasMaskC { w: [self.get_var(), if nmeas > 64 { self.get_var() } else { 0 }] }
     }
 }
 #[inline]
@@ -167,8 +154,7 @@ pub fn put_mm(out: &mut Vec<u8>, m: SiftMeasMaskC, nmeas: u32) {
 }
 #[inline]
 pub fn put_pod<T: Copy>(out: &mut Vec<u8>, val: &T) {
-    let bytes =
-        unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(val).cast::<u8>(), size_of::<T>()) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(val).cast::<u8>(), size_of::<T>()) };
     out.extend_from_slice(bytes);
 }
 #[inline]
@@ -176,25 +162,18 @@ pub unsafe fn si_append(si: *mut c_void, data: &[u8]) -> Result<(), sift_host::S
     if data.is_empty() {
         return Ok(());
     }
-    crate::call_host_ptr(|err| unsafe {
-        sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), err)
-    })
+    crate::call_host_ptr(|err| unsafe { sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), err) })
 }
 #[inline]
 pub fn scope_inner_lz4() -> bool {
-    unsafe {
-        sift_host_colz_available(SIFT_CC_ALG_LZ4) && !sift_host_colz_available(SIFT_CC_ALG_ZSTD)
-    }
+    unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) && !sift_host_colz_available(SIFT_CC_ALG_ZSTD) }
 }
 #[inline]
 pub fn require_lz4() -> Result<(), sift_host::SiftError> {
     if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
         Ok(())
     } else {
-        Err(crate::err_of(
-            SiftStatus::ErrUnsupported,
-            "pg_sift was built without lz4 support",
-        ))
+        Err(crate::err_of(SiftStatus::ErrUnsupported, "pg_sift was built without lz4 support"))
     }
 }
 pub fn lz4_try_compress(src: &[u8]) -> Option<Vec<u8>> {
@@ -209,14 +188,8 @@ pub fn lz4_try_compress(src: &[u8]) -> Option<Vec<u8>> {
         let mut dst = vec![0u8; cap];
         let mut out_len = 0usize;
         let mut eb = SiftErrBuf::uninit_header();
-        let st = sift_host_lz4_compress(
-            src.as_ptr(),
-            src.len(),
-            dst.as_mut_ptr(),
-            dst.len(),
-            &mut out_len,
-            eb.as_mut_ptr(),
-        );
+        let st =
+            sift_host_lz4_compress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut out_len, eb.as_mut_ptr());
         if st.is_ok() && out_len > 0 && out_len < src.len() {
             dst.truncate(out_len);
             Some(dst)
@@ -230,25 +203,13 @@ pub fn lz4_decompress_exact(src: &[u8], dst: &mut [u8]) -> bool {
         return true;
     }
     let mut eb = SiftErrBuf::uninit_header();
-    let st = unsafe {
-        sift_host_lz4_decompress(
-            src.as_ptr(),
-            src.len(),
-            dst.as_mut_ptr(),
-            dst.len(),
-            eb.as_mut_ptr(),
-        )
-    };
+    let st = unsafe { sift_host_lz4_decompress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), eb.as_mut_ptr()) };
     st.is_ok()
 }
 /* ---- extrema_wire.h helpers ---- */
 #[inline]
 pub const fn ext_top2_min_rows(ext_mode: u8) -> u32 {
-    if (ext_mode & SIFT_EXT_WIRE_TOP2_FULL) != 0 {
-        2
-    } else {
-        SIFT_EXT_TOP2_MIN_ROWS
-    }
+    if (ext_mode & SIFT_EXT_WIRE_TOP2_FULL) != 0 { 2 } else { SIFT_EXT_TOP2_MIN_ROWS }
 }
 fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> bool {
     unsafe {
@@ -258,11 +219,7 @@ fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> 
         let ndims = usize::from(a.shape.ndims);
         let ndall = ndims + usize::from(a.shape.nrollups);
         for i in 0..ndall {
-            let d = if i < ndims {
-                &a.dim[i]
-            } else {
-                &a.rollup[i - ndims]
-            };
+            let d = if i < ndims { &a.dim[i] } else { &a.rollup[i - ndims] };
             let nk = u32::from(d.nk);
             for g in 0..d.ngroups {
                 let rec = dim_rec(&a.shape, d, g);
@@ -274,13 +231,8 @@ fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> 
                     let (nn, ext) = (gm_s[m].nn, ge_s[m]);
                     let hit = if check_top2 {
                         nn >= u64::from(top2_min)
-                            && (ext_want_top2_bound(
-                                u64::from(ext.min_cnt),
-                                u64::from(ext_pack_cnt(ext.min2_pack)),
-                            ) || ext_want_top2_bound(
-                                u64::from(ext.max_cnt),
-                                u64::from(ext_pack_cnt(ext.max2_pack)),
-                            ))
+                            && (ext_want_top2_bound(u64::from(ext.min_cnt), u64::from(ext_pack_cnt(ext.min2_pack)))
+                                || ext_want_top2_bound(u64::from(ext.max_cnt), u64::from(ext_pack_cnt(ext.max2_pack))))
                     } else {
                         nn > 0 && (ext.min_cnt == 0 || ext.max_cnt == 0)
                     };
@@ -322,10 +274,7 @@ pub fn cube_has_exact_counts(a: &SiftScopeCubeAccC) -> bool {
     }
     for m in 0..u32::from(a.shape.nmeas) {
         let l = leaf_at(a, m);
-        if a.row_count > l.nnull
-            && (l.zflags & SIFT_SLA_SKIP) == 0
-            && (l.min_cnt == 0 || l.max_cnt == 0)
-        {
+        if a.row_count > l.nnull && (l.zflags & SIFT_SLA_SKIP) == 0 && (l.min_cnt == 0 || l.max_cnt == 0) {
             return false;
         }
     }
@@ -341,15 +290,7 @@ fn wire_get_cnt_p2(c: &mut WireCurC) -> u64 {
     v + 2
 }
 pub fn put_time_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
-    encode_time_counts(
-        out,
-        a.has_time,
-        a.time_nn,
-        a.time_min,
-        a.time_max,
-        a.time_min_cnt,
-        a.time_max_cnt,
-    );
+    encode_time_counts(out, a.has_time, a.time_nn, a.time_min, a.time_max, a.time_min_cnt, a.time_max_cnt);
 }
 pub fn get_time_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
     if !a.has_time {
@@ -380,10 +321,7 @@ pub fn put_leaf_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
     let (mut min_mask, mut max_mask) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
     for m in 0..u32::from(a.shape.nmeas) {
         let l = leaf_at(a, m);
-        if a.row_count <= l.nnull
-            || (l.zflags & SIFT_SLA_SKIP) != 0
-            || meas_cmp_shape(&a.shape, m, l.min, l.max) == 0
-        {
+        if a.row_count <= l.nnull || (l.zflags & SIFT_SLA_SKIP) != 0 || meas_cmp_shape(&a.shape, m, l.min, l.max) == 0 {
             continue;
         }
         if l.min_cnt >= 2 {
@@ -423,11 +361,7 @@ pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
                 continue;
             }
             if meas_cmp_shape(&a.shape, m, l.min, l.max) == 0 {
-                let v = if nn <= u64::from(u32::MAX) {
-                    nn as u32
-                } else {
-                    0
-                };
+                let v = if nn <= u64::from(u32::MAX) { nn as u32 } else { 0 };
                 l.min_cnt = v;
                 l.max_cnt = v;
             } else {
@@ -542,9 +476,7 @@ pub fn get_leaf_ext_top2(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
         if c.bad {
             break;
         }
-        let l = unsafe {
-            &mut sift_pg_base::guard::opt_slice_mut(a.leaf, (nmeas) as usize)[m as usize]
-        };
+        let l = unsafe { &mut sift_pg_base::guard::opt_slice_mut(a.leaf, (nmeas) as usize)[m as usize] };
         let nn = a.row_count.saturating_sub(l.nnull);
         if mm_test(min2_mask, m) {
             get_top2_pack(c, nn.saturating_sub(u64::from(l.min_cnt)), &mut l.min2_pack);
@@ -559,20 +491,14 @@ fn dim_ext_nonconst(a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, fill_const
         let (mut nnc, nk) = (0u32, u32::from(d.nk));
         for g in 0..d.ngroups {
             let rec = dim_rec(&a.shape, d, g);
-            let (nn, ext) = (
-                (*rec_m_mut(rec, nk).add(m as usize)).nn,
-                &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
-            );
+            let (nn, ext) =
+                ((*rec_m_mut(rec, nk).add(m as usize)).nn, &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize));
             if nn == 0 {
                 continue;
             }
             if meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 if fill_const {
-                    let v = if nn <= u64::from(u32::MAX) {
-                        nn as u32
-                    } else {
-                        0
-                    };
+                    let v = if nn <= u64::from(u32::MAX) { nn as u32 } else { 0 };
                     ext.min_cnt = v;
                     ext.max_cnt = v;
                 }
@@ -625,13 +551,7 @@ pub fn put_dim_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScop
         }
     }
 }
-pub fn get_dim_ext_counts_nnc(
-    c: &mut WireCurC,
-    a: &SiftScopeCubeAccC,
-    d: &SiftScopeDimC,
-    m: u32,
-    nnc: u32,
-) {
+pub fn get_dim_ext_counts_nnc(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, nnc: u32) {
     unsafe {
         if nnc == 0 {
             return;
@@ -649,8 +569,7 @@ pub fn get_dim_ext_counts_nnc(
         c.get_bytes(bits);
         let gs = crate::f2::cube::extrema::rec_size(&a.shape, nk);
         let mi = m as usize;
-        let m_off = (nk as usize + 1) * size_of::<i64>()
-            + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>();
+        let m_off = (nk as usize + 1) * size_of::<i64>() + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>();
         let e_off = (nk as usize + 1) * size_of::<i64>()
             + usize::from(a.shape.nmeas) * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>()
             + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupExtC>();
@@ -660,30 +579,15 @@ pub fn get_dim_ext_counts_nnc(
             if c.bad {
                 break;
             }
-            let nn = (&*rec
-                .byte_add(m_off)
-                .cast::<crate::f2::cube::abi::SiftScopeGroupMC>())
-                .nn;
-            let ext = &mut *rec
-                .add(e_off)
-                .cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
+            let nn = (&*rec.byte_add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn;
+            let ext = &mut *rec.add(e_off).cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
             rec = rec.add(gs);
             if nn == 0 || ext.min == ext.max || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
-            let lo = if ((bits[(k * 2) >> 3] >> ((k * 2) & 7)) & 1) != 0 {
-                wire_get_cnt_p2(c)
-            } else {
-                1
-            };
-            let hi = if ((bits[(k * 2 + 1) >> 3] >> ((k * 2 + 1) & 7)) & 1) != 0 {
-                wire_get_cnt_p2(c)
-            } else {
-                1
-            };
-            if !c.bad
-                && (lo > u64::from(u32::MAX) || hi > u64::from(u32::MAX) || lo > nn || hi > nn - lo)
-            {
+            let lo = if ((bits[(k * 2) >> 3] >> ((k * 2) & 7)) & 1) != 0 { wire_get_cnt_p2(c) } else { 1 };
+            let hi = if ((bits[(k * 2 + 1) >> 3] >> ((k * 2 + 1) & 7)) & 1) != 0 { wire_get_cnt_p2(c) } else { 1 };
+            if !c.bad && (lo > u64::from(u32::MAX) || hi > u64::from(u32::MAX) || lo > nn || hi > nn - lo) {
                 c.bad = true;
             }
             ext.min_cnt = lo as u32;
@@ -740,13 +644,7 @@ pub fn skip_dim_ext_top2(c: &mut WireCurC, ngroups: u32) {
         }
     }
 }
-pub fn put_dim_ext_top2(
-    out: &mut Vec<u8>,
-    a: &SiftScopeCubeAccC,
-    d: &SiftScopeDimC,
-    m: u32,
-    top2_min: u32,
-) {
+pub fn put_dim_ext_top2(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, top2_min: u32) {
     unsafe {
         if mm_test(a.shape.float_meas, m) {
             put_var(out, 0);
@@ -760,13 +658,9 @@ pub fn put_dim_ext_top2(
             if nn < u64::from(top2_min) || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
-            if ext_want_top2_bound(
-                u64::from(ext.min_cnt),
-                u64::from(ext_pack_cnt(ext.min2_pack)),
-            ) || ext_want_top2_bound(
-                u64::from(ext.max_cnt),
-                u64::from(ext_pack_cnt(ext.max2_pack)),
-            ) {
+            if ext_want_top2_bound(u64::from(ext.min_cnt), u64::from(ext_pack_cnt(ext.min2_pack)))
+                || ext_want_top2_bound(u64::from(ext.max_cnt), u64::from(ext_pack_cnt(ext.max2_pack)))
+            {
                 n += 1;
             }
         }
@@ -782,13 +676,8 @@ pub fn put_dim_ext_top2(
             if nn < u64::from(top2_min) || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
-            let sb = u8::from(ext_want_top2_bound(
-                u64::from(ext.min_cnt),
-                u64::from(ext_pack_cnt(ext.min2_pack)),
-            )) | (u8::from(ext_want_top2_bound(
-                u64::from(ext.max_cnt),
-                u64::from(ext_pack_cnt(ext.max2_pack)),
-            )) << 1);
+            let sb = u8::from(ext_want_top2_bound(u64::from(ext.min_cnt), u64::from(ext_pack_cnt(ext.min2_pack))))
+                | (u8::from(ext_want_top2_bound(u64::from(ext.max_cnt), u64::from(ext_pack_cnt(ext.max2_pack)))) << 1);
             if sb == 0 {
                 continue;
             }
@@ -824,23 +713,13 @@ pub fn get_dim_ext_top2(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDi
                 return;
             }
             let rec = dim_rec(&a.shape, d, g as u32);
-            let (nn, ext) = (
-                (*rec_m_mut(rec, nk).add(m as usize)).nn,
-                &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
-            );
+            let (nn, ext) =
+                ((*rec_m_mut(rec, nk).add(m as usize)).nn, &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize));
             if (sb & 1) != 0 {
-                get_top2_pack(
-                    c,
-                    nn.saturating_sub(u64::from(ext.min_cnt)),
-                    &mut ext.min2_pack,
-                );
+                get_top2_pack(c, nn.saturating_sub(u64::from(ext.min_cnt)), &mut ext.min2_pack);
             }
             if (sb & 2) != 0 {
-                get_top2_pack(
-                    c,
-                    nn.saturating_sub(u64::from(ext.max_cnt)),
-                    &mut ext.max2_pack,
-                );
+                get_top2_pack(c, nn.saturating_sub(u64::from(ext.max_cnt)), &mut ext.max2_pack);
             }
         }
     }

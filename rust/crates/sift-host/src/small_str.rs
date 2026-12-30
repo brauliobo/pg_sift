@@ -28,10 +28,7 @@ impl Default for SmallStr {
 impl SmallStr {
     #[inline]
     pub const fn new() -> Self {
-        Self(Storage::Inline {
-            buf: [0; INLINE_CAP],
-            len: 0,
-        })
+        Self(Storage::Inline { buf: [0; INLINE_CAP], len: 0 })
     }
 
     #[inline]
@@ -42,10 +39,7 @@ impl SmallStr {
         if bytes.len() <= INLINE_CAP && bytes.is_ascii() {
             let mut buf = [0u8; INLINE_CAP];
             buf[..bytes.len()].copy_from_slice(bytes);
-            return Self(Storage::Inline {
-                buf,
-                len: bytes.len() as u8,
-            });
+            return Self(Storage::Inline { buf, len: bytes.len() as u8 });
         }
         match core::str::from_utf8(bytes) {
             Ok(s) => Self::from_str_checked(s),
@@ -59,10 +53,7 @@ impl SmallStr {
         if bytes.len() <= INLINE_CAP {
             let mut buf = [0u8; INLINE_CAP];
             buf[..bytes.len()].copy_from_slice(bytes);
-            Self(Storage::Inline {
-                buf,
-                len: bytes.len() as u8,
-            })
+            Self(Storage::Inline { buf, len: bytes.len() as u8 })
         } else {
             Self(Storage::Heap(s.to_owned()))
         }
@@ -79,9 +70,7 @@ impl SmallStr {
     #[inline]
     pub fn as_str(&self) -> &str {
         match &self.0 {
-            Storage::Inline { buf, len } => {
-                core::str::from_utf8(&buf[..usize::from(*len)]).unwrap_or("")
-            }
+            Storage::Inline { buf, len } => core::str::from_utf8(&buf[..usize::from(*len)]).unwrap_or(""),
             Storage::Heap(s) => s.as_str(),
         }
     }
@@ -192,11 +181,7 @@ impl From<&str> for SmallStr {
 impl From<String> for SmallStr {
     #[inline]
     fn from(s: String) -> Self {
-        if s.len() <= INLINE_CAP {
-            Self::from_str_checked(&s)
-        } else {
-            Self(Storage::Heap(s))
-        }
+        if s.len() <= INLINE_CAP { Self::from_str_checked(&s) } else { Self(Storage::Heap(s)) }
     }
 }
 

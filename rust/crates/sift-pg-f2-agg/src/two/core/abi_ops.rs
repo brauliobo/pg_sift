@@ -26,43 +26,23 @@ pub unsafe fn pag_fact_meas(
     grp: *const CSiftPreaggGroupHdr,
     m: c_int,
 ) -> *const CSiftPreaggMeasure {
-    unsafe {
-        grp.byte_add(cd.fact_offset() + size_of::<u64>())
-            .cast::<CSiftPreaggMeasure>()
-            .add(m as usize)
-    }
+    unsafe { grp.byte_add(cd.fact_offset() + size_of::<u64>()).cast::<CSiftPreaggMeasure>().add(m as usize) }
 }
 #[inline]
-pub unsafe fn pag_bins(
-    cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-) -> *const [u32; 5] {
+pub unsafe fn pag_bins(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const [u32; 5] {
     unsafe { pag_measure(grp, c_int::from(cd.nmeasures)).cast::<[u32; 5]>() }
 }
 #[inline]
-pub unsafe fn pag_fact_bins(
-    cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-) -> *const [u32; 5] {
+pub unsafe fn pag_fact_bins(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const [u32; 5] {
     unsafe { pag_fact_meas(cd, grp, c_int::from(cd.nmeasures)).cast::<[u32; 5]>() }
 }
 #[inline]
-pub unsafe fn pag_fact_enum(
-    cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-) -> *const CSiftPreaggElemEnum {
-    unsafe {
-        pag_fact_bins(cd, grp)
-            .byte_add(cd.bins_size())
-            .cast::<CSiftPreaggElemEnum>()
-    }
+pub unsafe fn pag_fact_enum(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const CSiftPreaggElemEnum {
+    unsafe { pag_fact_bins(cd, grp).byte_add(cd.bins_size()).cast::<CSiftPreaggElemEnum>() }
 }
 const _: () = assert!(size_of::<CSiftPreaggElemEnum>() == 48);
 #[inline]
-pub unsafe fn pag_fact_enum_nn(
-    cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-) -> *const [u32; 4] {
+pub unsafe fn pag_fact_enum_nn(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const [u32; 4] {
     unsafe { pag_fact_enum(cd, grp).add(1).cast::<[u32; 4]>() }
 }
 #[inline]
@@ -72,14 +52,8 @@ pub unsafe fn pag_dist_ref(
     d: c_int,
     b: c_int,
 ) -> *const CSiftPreaggDistRef {
-    let base = cd.fact_offset()
-        + cd.fact_size()
-        + (cd.nsketches as usize) * size_of::<CSiftPreaggSketchRef>();
-    let slot = if cd.bin_meas != 0 {
-        (d as usize) * 6 + (b as usize)
-    } else {
-        d as usize
-    };
+    let base = cd.fact_offset() + cd.fact_size() + (cd.nsketches as usize) * size_of::<CSiftPreaggSketchRef>();
+    let slot = if cd.bin_meas != 0 { (d as usize) * 6 + (b as usize) } else { d as usize };
     unsafe { grp.byte_add(base).cast::<CSiftPreaggDistRef>().add(slot) }
 }
 #[inline]
@@ -90,31 +64,21 @@ pub unsafe fn two_preagg_cell_fcnt(
 ) -> u64 {
     unsafe {
         if pb.nn_meas >= 0 {
-            let m = if pb.is_list {
-                pag_fact_meas(cd, grp, pb.nn_meas)
-            } else {
-                pag_measure(grp, pb.nn_meas)
-            };
+            let m = if pb.is_list { pag_fact_meas(cd, grp, pb.nn_meas) } else { pag_measure(grp, pb.nn_meas) };
             return (&*m).count_nonnull;
         }
         let grpr = &*grp;
         if pb.is_list && (cd.flags & SIFT_PCUBE_PER_FACT) == 0 {
             return grpr.row_count;
         }
-        if pb.is_list {
-            pag_fact_count(cd, grp)
-        } else {
-            grpr.row_count
-        }
+        if pb.is_list { pag_fact_count(cd, grp) } else { grpr.row_count }
     }
 }
 #[inline]
 pub const fn agg_class(typid: u32) -> u32 {
     match typid {
         TWO_PG_INT2OID | TWO_PG_INT4OID | TWO_PG_DATEOID => TWO_SAGG_C_I32,
-        TWO_PG_INT8OID | TWO_PG_TIMESTAMPOID | TWO_PG_TIMESTAMPTZOID | TWO_PG_NUMERICOID => {
-            TWO_SAGG_C_I64
-        }
+        TWO_PG_INT8OID | TWO_PG_TIMESTAMPOID | TWO_PG_TIMESTAMPTZOID | TWO_PG_NUMERICOID => TWO_SAGG_C_I64,
         TWO_PG_FLOAT4OID | TWO_PG_FLOAT8OID => TWO_SAGG_C_F64,
         TWO_PG_BOOLOID => TWO_SAGG_C_BOOL,
         TWO_PG_TEXTOID | TWO_PG_VARCHAROID => TWO_SAGG_C_TEXT,
@@ -154,11 +118,7 @@ pub const fn stored_slot(record: *const SiftDerivedRecord, g: u32) -> u32 {
         return g;
     }
     let rec = unsafe { &*record };
-    let off = if (rec.link.flags & TWO_DERIVED_PAYLOAD_SLICE) != 0 {
-        rec.payload_slice & 0xFFFF
-    } else {
-        0
-    };
+    let off = if (rec.link.flags & TWO_DERIVED_PAYLOAD_SLICE) != 0 { rec.payload_slice & 0xFFFF } else { 0 };
     off.wrapping_add(g.wrapping_sub(rec.granule))
 }
 #[inline]
@@ -204,19 +164,14 @@ pub fn record_unit(
     } else {
         rec.part.ngranules
     };
-    if ((rec.link.flags & TWO_DERIVED_PART_PARTIALS) != 0
-        || (rec.link.flags & TWO_DERIVED_BATCH_DV) == 0)
+    if ((rec.link.flags & TWO_DERIVED_PART_PARTIALS) != 0 || (rec.link.flags & TWO_DERIVED_BATCH_DV) == 0)
         && rec.granule == 0
         && span == d.ngranules
     {
         return if d.ngranules == 1 { 3 } else { 1 };
     }
     if st.ledger.header.link_mode == TWO_DERIVED_GRANULE_LINKS {
-        return if rec.part.ngranules == 1 && d.ngranules == 1 {
-            3
-        } else {
-            2
-        };
+        return if rec.part.ngranules == 1 && d.ngranules == 1 { 3 } else { 2 };
     }
     if rec.part.ngranules == 1 && d.ngranules == 1 {
         return 3;
@@ -230,10 +185,7 @@ pub fn record_unit(
     0
 }
 #[inline]
-pub(crate) fn offer_read_gen(
-    record: Option<&SiftDerivedRecord>,
-    offer: &crate::views::OfferView<'_>,
-) -> u64 {
+pub(crate) fn offer_read_gen(record: Option<&SiftDerivedRecord>, offer: &crate::views::OfferView<'_>) -> u64 {
     record.map_or_else(|| offer.read_gen(), |rec| rec.link.derived_gen)
 }
 #[inline]
@@ -257,12 +209,7 @@ pub fn offer_reads_partials(
         return true;
     }
     let dv_cur = (rec.link.flags & TWO_DERIVED_UNSETTLED_DV) == 0
-        && rec.link.src_dv_gen
-            == if d.dv_blk == u32::MAX {
-                0
-            } else {
-                u64::from(d.dv_gen)
-            }
+        && rec.link.src_dv_gen == if d.dv_blk == u32::MAX { 0 } else { u64::from(d.dv_gen) }
         && u64::from(rec.link.src_ndead) == d.ndead;
     record_unit(stored, record, core::ptr::from_ref(d).cast()) == 1
         && (st.ledger.header.link_mode == TWO_DERIVED_GRANULE_LINKS
@@ -283,11 +230,7 @@ pub fn record_covers_offer(
     }
 }
 #[inline]
-pub fn dead_baked(
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
-    o: &CSiftF2GranOffer,
-) -> bool {
+pub fn dead_baked(stored: *const CSiftPreaggStored, record: *const SiftDerivedRecord, o: &CSiftF2GranOffer) -> bool {
     if stored.is_null() || record.is_null() {
         return false;
     }
@@ -320,27 +263,14 @@ pub fn apply_lookup_cert(
 ) {
     unsafe {
         let rec_r = record.as_ref();
-        let rec_has_lookup = rec_r.is_some_and(|r| {
-            (r.link.flags & (TWO_DERIVED_GRANULE_PAYLOAD | TWO_DERIVED_LOOKUP_STAMPS)) != 0
-        });
+        let rec_has_lookup =
+            rec_r.is_some_and(|r| (r.link.flags & (TWO_DERIVED_GRANULE_PAYLOAD | TWO_DERIVED_LOOKUP_STAMPS)) != 0);
         let led_r = ledger.as_ref().filter(|l| l.lookup_certified);
         if let Some(l) = led_r {
-            apply_lookup_stamp_pair(
-                &l.certified_lookup,
-                entity_stamp,
-                lookup_stamp,
-                !rec_has_lookup,
-            );
+            apply_lookup_stamp_pair(&l.certified_lookup, entity_stamp, lookup_stamp, !rec_has_lookup);
         }
-        if rec_has_lookup
-            && let Some(r) = rec_r
-        {
-            apply_lookup_stamp_pair(
-                &r.lookup_stamp,
-                entity_stamp,
-                lookup_stamp,
-                led_r.is_none(),
-            );
+        if rec_has_lookup && let Some(r) = rec_r {
+            apply_lookup_stamp_pair(&r.lookup_stamp, entity_stamp, lookup_stamp, led_r.is_none());
         }
     }
 }
@@ -368,11 +298,7 @@ pub fn vstr_bytes(kv: &CTwoKeyValue) -> (*const u8, u32) {
     let base = kv.words.as_ptr().cast::<u8>();
     unsafe {
         let len = base.cast::<u32>().read();
-        let ptr = if len <= 12 {
-            base.add(4)
-        } else {
-            base.add(8).cast::<*const u8>().read()
-        };
+        let ptr = if len <= 12 { base.add(4) } else { base.add(8).cast::<*const u8>().read() };
         (ptr, len)
     }
 }
@@ -410,11 +336,7 @@ pub fn physical_cost(
     let io_work = cube_bytes / 144.0;
     let base_work = uncovered_rows + boundary_rows + fallback_work;
     let tie = (ndims as f64) * 0.01 + (cell_size as f64) * 0.0001;
-    let empty_pen = if cube_bytes <= 0.0 && est_cells <= 0.0 {
-        1e12
-    } else {
-        0.0
-    };
+    let empty_pen = if cube_bytes <= 0.0 && est_cells <= 0.0 { 1e12 } else { 0.0 };
     empty_pen + base_work + io_work + est_cells + tie
 }
 #[inline]
@@ -445,15 +367,10 @@ pub fn reads_for_aggs(
         if (0..TWO_MAX_MEAS as c_int).contains(&m) {
             let bit = 1u32 << (m as u32);
             reads.meas |= bit;
-            if matches!(
-                a.kind,
-                TWO_SAGG_MIN | TWO_SAGG_MAX | TWO_SAGG_BOOL_OR | TWO_SAGG_BOOL_AND
-            ) {
+            if matches!(a.kind, TWO_SAGG_MIN | TWO_SAGG_MAX | TWO_SAGG_BOOL_OR | TWO_SAGG_BOOL_AND) {
                 reads.minmax |= bit;
             }
-            if matches!(a.kind, TWO_SAGG_SUM | TWO_SAGG_AVG)
-                && agg_class(a.arg.typid) == TWO_SAGG_C_F64
-            {
+            if matches!(a.kind, TWO_SAGG_SUM | TWO_SAGG_AVG) && agg_class(a.arg.typid) == TWO_SAGG_C_F64 {
                 reads.float_sum |= bit;
             }
         }
@@ -473,14 +390,10 @@ pub unsafe fn star_pay_null(dim: &CSiftStarDim, pay: usize, i: u32) -> bool {
     unsafe {
         if dim.dense {
             let wi = iu >> 6;
-            opt_slice(dim.dnull[pay], wi + 1)
-                .get(wi)
-                .is_some_and(|&w| ((w >> (i & 63)) & 1) != 0)
+            opt_slice(dim.dnull[pay], wi + 1).get(wi).is_some_and(|&w| ((w >> (i & 63)) & 1) != 0)
         } else {
             let idx = (dim.shape.nkeys as usize) + pay;
-            opt_slice(dim.null[idx], iu + 1)
-                .get(iu)
-                .is_some_and(|&v| v != 0)
+            opt_slice(dim.null[idx], iu + 1).get(iu).is_some_and(|&v| v != 0)
         }
     }
 }
@@ -489,18 +402,13 @@ pub unsafe fn star_pay_bits(dim: &CSiftStarDim, pay: usize, i: u32) -> u64 {
     let iu = i as usize;
     unsafe {
         if dim.dense {
-            let w = if dim.shape.pcls[pay] == SSC_INT && dim.shape.pwidth[pay] != 0 {
-                dim.shape.pwidth[pay]
-            } else {
-                8
-            };
+            let w =
+                if dim.shape.pcls[pay] == SSC_INT && dim.shape.pwidth[pay] != 0 { dim.shape.pwidth[pay] } else { 8 };
             let p = dim.dpay[pay];
             match w {
                 1 => {
                     let p8: *const i8 = p.cast();
-                    opt_slice(p8, iu + 1)
-                        .get(iu)
-                        .map_or(0, |&v| i64::from(v) as u64)
+                    opt_slice(p8, iu + 1).get(iu).map_or(0, |&v| i64::from(v) as u64)
                 }
                 2 => i64::from(core::ptr::read_unaligned(p.cast::<i16>().add(iu))) as u64,
                 4 => i64::from(core::ptr::read_unaligned(p.cast::<i32>().add(iu))) as u64,
@@ -517,10 +425,7 @@ pub unsafe fn star_pay_len(dim: &CSiftStarDim, pay: usize, i: u32) -> u32 {
     let iu = i as usize;
     unsafe {
         if dim.dense {
-            opt_slice(dim.dlen[pay], iu + 1)
-                .get(iu)
-                .copied()
-                .unwrap_or(0)
+            opt_slice(dim.dlen[pay], iu + 1).get(iu).copied().unwrap_or(0)
         } else {
             let idx = (dim.shape.nkeys as usize) + pay;
             opt_slice(dim.len[idx], iu + 1).get(iu).copied().unwrap_or(0)
@@ -544,8 +449,7 @@ struct CDerivedListHdrView {
 }
 const _: () = {
     assert!(
-        size_of::<CDerivedListHdrView>()
-            == size_of::<sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr>()
+        size_of::<CDerivedListHdrView>() == size_of::<sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr>()
     );
     assert!(offset_of!(CDerivedListHdrView, entity_stamp) == 40);
     assert!(offset_of!(CDerivedListHdrView, lookup_relid) == 56);
@@ -558,9 +462,7 @@ const _: () = {
     assert!(offset_of!(CDerivedListHdrView, out_attnum) == 116);
 };
 #[inline]
-fn dlh_view(
-    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
-) -> &CDerivedListHdrView {
+fn dlh_view(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> &CDerivedListHdrView {
     unsafe { &*ptr::from_ref(h).cast::<CDerivedListHdrView>() }
 }
 #[inline]
@@ -600,9 +502,7 @@ pub unsafe fn dlh_lookup_stamp_mut(
     unsafe { &raw mut (&mut *h.cast::<CDerivedListHdrView>()).lookup_stamp }
 }
 #[inline]
-pub unsafe fn dlh_lookup_relid(
-    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
-) -> u32 {
+pub unsafe fn dlh_lookup_relid(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> u32 {
     dlh_view(h).lookup_relid
 }
 #[inline]
@@ -610,15 +510,11 @@ pub unsafe fn dlh_fk_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerive
     i32::from(dlh_view(h).fk_leaf)
 }
 #[inline]
-pub unsafe fn dlh_list_group1(
-    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
-) -> i32 {
+pub unsafe fn dlh_list_group1(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
     i32::from(dlh_view(h).list_group1)
 }
 #[inline]
-pub unsafe fn dlh_bypass_leaf(
-    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
-) -> i32 {
+pub unsafe fn dlh_bypass_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
     i32::from(dlh_view(h).bypass_leaf)
 }
 #[inline]
@@ -626,16 +522,12 @@ pub unsafe fn dlh_n_out(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedL
     usize::from(dlh_view(h).n_out).min(2)
 }
 #[inline]
-pub unsafe fn dlh_raw_key_leaf(
-    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
-) -> [i32; 2] {
+pub unsafe fn dlh_raw_key_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> [i32; 2] {
     let a = dlh_view(h).raw_key_leaf;
     [i32::from(a[0]), i32::from(a[1])]
 }
 #[inline]
-pub unsafe fn dlh_out_attnum(
-    h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
-) -> [i16; 2] {
+pub unsafe fn dlh_out_attnum(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> [i16; 2] {
     dlh_view(h).out_attnum
 }
 pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
@@ -644,8 +536,7 @@ pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
     }
     let mut buf = [ptr::null_mut::<u8>(); 64];
     unsafe {
-        let n =
-            crate::two::core::pg::sift_f2pg_two_list_copy(list, false, buf.as_mut_ptr().cast(), 64);
+        let n = crate::two::core::pg::sift_f2pg_two_list_copy(list, false, buf.as_mut_ptr().cast(), 64);
         if n <= 0 {
             return Vec::new();
         }
@@ -741,8 +632,7 @@ unsafe fn two_cd_filter_rs(
             return;
         }
         let (cdr, u) = (&*cd, &*ctx.u);
-        let reads_sketches =
-            (&*ptr::from_ref(reads).cast::<crate::preagg::live::CLiveReads>()).sketches;
+        let reads_sketches = (&*ptr::from_ref(reads).cast::<crate::preagg::live::CLiveReads>()).sketches;
         if st.inputs.is_null()
             || st.binding.store.is_null()
             || st.has_lookup
@@ -857,14 +747,8 @@ pub unsafe fn alloc_typed_mcxt<T>(
     err: &mut sift_abi::SiftErrBuf,
 ) -> *mut T {
     unsafe {
-        crate::two::core::pg::sift_f2pg_two_mcxt_alloc(
-            cx,
-            count * core::mem::size_of::<T>(),
-            align,
-            zero,
-            err,
-        )
-        .cast::<T>()
+        crate::two::core::pg::sift_f2pg_two_mcxt_alloc(cx, count * core::mem::size_of::<T>(), align, zero, err)
+            .cast::<T>()
     }
 }
 pub unsafe fn apply_dlp_lookup_cert(

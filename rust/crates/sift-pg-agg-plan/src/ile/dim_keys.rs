@@ -1,20 +1,18 @@
 use super::native;
 use super::safety::{index_complete_impl, rel_security_ok_impl};
 use crate::abi::consts::{
-    BMS_SINGLETON, JOIN_SEMI, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RELOPT_BASEREL,
-    RTE_RELATION, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR,
+    BMS_SINGLETON, JOIN_SEMI, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RELOPT_BASEREL, RTE_RELATION,
+    SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR,
 };
 use crate::abi::consts::{BTREE_AM_OID, RELKIND_INDEX};
 use crate::hooks::{pg_fields, pg_special_vars};
-use crate::hooks::{
-    sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff, sift_rs_dim_sample_params,
-};
+use crate::hooks::{sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff, sift_rs_dim_sample_params};
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH,
-    TAG_INDEX_SCAN, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR,
-    children_of, copy_object, expr_type, list_append, list_concat, list_first, list_len, list_nth,
-    node_tag, nodes_equal, opexpr_binary, pg_globals, saop_or_binary, u64_ptr,
+    TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_INDEX_SCAN, TAG_PARAM,
+    TAG_PLACEHOLDER_VAR, TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, children_of, copy_object, expr_type, list_append,
+    list_concat, list_first, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, saop_or_binary,
+    u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
@@ -43,10 +41,7 @@ const DIM_TAG_APPEND: i32 = 88;
 const TAG_HASH_JOIN: i32 = 89;
 const TAG_MERGE_JOIN: i32 = 90;
 const TAG_NEST_LOOP: i32 = 91;
-fn fact_key_list(
-    fact: *const sift_abi::PgNode,
-    attno: i16,
-) -> Result<*const sift_abi::PgNode, SiftError> {
+fn fact_key_list(fact: *const sift_abi::PgNode, attno: i16) -> Result<*const sift_abi::PgNode, SiftError> {
     let fw = native::rel_info_raw(fact as *mut _)?;
     let fact_id = fw[0] as u32;
     let br = u64_ptr::<c_void>(fw[6]);
@@ -94,10 +89,8 @@ fn cheapest_index_path(
     let bw = native::join_path_raw(2, best, 0, 0, 0, 0, 0, 0, 0)?;
     let mut cost = f64::from_bits(bw[4]);
     let g = pg_globals()?;
-    let pg17_all_dis =
-        (bw[0] & 4) != 0 && !g.enable_indexscan && !g.enable_bitmapscan && !g.enable_indexonlyscan;
-    let used_pg17_dis =
-        native::join_path_bool(3, root, rel, u64::from(pg17_all_dis), 0, 0, 0, 0, 0)?;
+    let pg17_all_dis = (bw[0] & 4) != 0 && !g.enable_indexscan && !g.enable_bitmapscan && !g.enable_indexonlyscan;
+    let used_pg17_dis = native::join_path_bool(3, root, rel, u64::from(pg17_all_dis), 0, 0, 0, 0, 0)?;
     if used_pg17_dis {
         cost = f64::from_bits(bw[2]);
     }
@@ -125,10 +118,7 @@ fn cheapest_index_path(
     }
     Ok(found)
 }
-fn indexed_tbl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
+fn indexed_tbl(root: *mut sift_abi::HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     let rw = native::rel_info_raw(rel as *mut _)?;
     let ixs = native::rel_paths_raw(rel as *mut _)?[0];
     if (rw[3] & 1) == 0 || ixs == 0 {
@@ -154,9 +144,7 @@ pub unsafe fn sift_agg_dim_path(
         for p in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plist).cast()) {
             let pw = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?;
             let b_cost = f64::from_bits(native::join_path_raw(2, best, 0, 0, 0, 0, 0, 0, 0)?[4]);
-            if (pw[0] & 3) == 0
-                && (!serial_plan(best.cast_const().cast())? || f64::from_bits(pw[4]) < b_cost)
-            {
+            if (pw[0] & 3) == 0 && (!serial_plan(best.cast_const().cast())? || f64::from_bits(pw[4]) < b_cost) {
                 best = p.cast();
             }
         }
@@ -169,10 +157,7 @@ pub unsafe fn sift_agg_dim_path(
             && ((rfl >> 16) & 1) == 0
             && ((rfl >> 18) & 1) == 0
             && d2[5] == 0
-            && matches!(
-                ((rfl >> 8) & 0xff) as u32,
-                RELKIND_RELATION | RELKIND_MATVIEW
-            )
+            && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW)
         {
             let seq = native::join_path_ptr(4, root, dim, 0, 0, 0, 0, 0, 0)?;
             if (leaf::compare_costs(seq, best.cast_const().cast())? as i64) < 0 {
@@ -181,10 +166,7 @@ pub unsafe fn sift_agg_dim_path(
         }
         if native::scan_cost_bool(10, best, ptr::null_mut(), 0, 0, 0, 0)?
             || !indexed_tbl(root, dim)?
-            || !matches!(
-                mode,
-                SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI
-            )
+            || !matches!(mode, SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI)
         {
             return Ok(best);
         }
@@ -223,11 +205,7 @@ pub unsafe fn sift_agg_dim_path(
             let nd = native::distinct_f64(root as *mut _, kk as *mut _, (1) != 0, false)?;
             if nd > 0.0 && f64::from(count) <= nd * 0.5 {
                 conds = list_append(conds, cond)?;
-            } else if nd == 0.0
-                && g.enable_indexscan
-                && d2[5] == 0
-                && rel_security_ok_impl(root, dim)?
-            {
+            } else if nd == 0.0 && g.enable_indexscan && d2[5] == 0 && rel_security_ok_impl(root, dim)? {
                 let relid = pg_fields::relid(rte.cast()) as u32;
                 let cutoff = sift_rs_dim_sample_cutoff(f64::from_bits(dw[4]));
                 let ixs = u64_ptr::<c_void>(native::rel_paths_raw(dim as *mut _)?[0]);
@@ -244,8 +222,7 @@ pub unsafe fn sift_agg_dim_path(
                     let (ic0, opf0) = (*u64_ptr::<u32>(ix5[5]), *u64_ptr::<u32>(ix5[4]));
                     if (ix3[3] as i64 as i16) != kk_att
                         || ic0 != kk_coll
-                        || native_ast::strategy(u32::from(sa_opno), u32::from(opf0))? as i32
-                            != BTEQUAL_STRATEGY_NUMBER
+                        || native_ast::strategy(u32::from(sa_opno), u32::from(opf0))? as i32 != BTEQUAL_STRATEGY_NUMBER
                     {
                         continue;
                     }
@@ -268,15 +245,13 @@ pub unsafe fn sift_agg_dim_path(
                         f64::from(count)
                     };
                     if entries < cutoff {
-                        let ipw =
-                            native::copy_index_raw(ix, 4, cond, root.cast(), entries.to_bits())?;
+                        let ipw = native::copy_index_raw(ix, 4, cond, root.cast(), entries.to_bits())?;
                         let ip = u64_ptr::<c_void>(ipw[0]);
                         let per_tup = f64::from_bits(ipw[1]);
                         let pinfo = native::join_path_raw(2, ip, 0, 0, 0, 0, 0, 0, 0)?;
                         let ix_rel_pages = native::rel_info_raw((ix5[6]) as *mut _)?[1] as u32;
-                        let cold = crate::plan::pb::core::sift_agg_cold_share(f64::from(
-                            ix_rel_pages + (ix3[2] as u32),
-                        ));
+                        let cold =
+                            crate::plan::pb::core::sift_agg_cold_share(f64::from(ix_rel_pages + (ix3[2] as u32)));
                         let new_tot = sift_rs_dim_key_path_cost(
                             f64::from_bits(pinfo[1]),
                             f64::from_bits(pinfo[4]),
@@ -388,18 +363,14 @@ pub unsafe fn sift_agg_dim_keys_join(
     }
     let nd = s.nd.clamp(0, 16) as usize;
     for d in 0..nd {
-        if !matches!(
-            s.dim[d].mode,
-            SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI
-        ) {
+        if !matches!(s.dim[d].mode, SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI) {
             return Ok(());
         }
     }
     for d in 0..nd {
         let jd = s.dim[d];
         if !keyed_dim(s, &jd)?
-            || crate::pg::node_ptr(native::join_path_raw(2, jd.path, 0, 0, 0, 0, 0, 0, 0)?[7])
-                != jd.rel.cast()
+            || crate::pg::node_ptr(native::join_path_raw(2, jd.path, 0, 0, 0, 0, 0, 0, 0)?[7]) != jd.rel.cast()
             || native::scan_cost_bool(10, jd.path, ptr::null_mut(), 0, 0, 0, 0)?
             || !indexed_tbl(root, jd.rel.cast())?
         {
@@ -441,19 +412,13 @@ pub unsafe fn sift_agg_dim_keys_join(
         let f2 = native::join_path_raw(0, from, 0, 0, 0, 0, 0, 0, 0)?;
         let rte = copy_object(native::rte_ptr(root as *mut _, fw[0])?)?;
         let rfl = native_ast::rte_flags(rte.cast())?;
-        if (rfl & 0xff) as u32 != RTE_RELATION
-            || ((rfl >> 16) & 1) != 0
-            || ((rfl >> 17) & 1) != 0
-            || f2[5] != 0
-        {
+        if (rfl & 0xff) as u32 != RTE_RELATION || ((rfl >> 16) & 1) != 0 || ((rfl >> 17) & 1) != 0 || f2[5] != 0 {
             continue;
         }
         let fbr = u64_ptr::<c_void>(fw[6]);
         let mut quals: *mut PgList = ptr::null_mut();
         let mut ok = true;
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fbr).cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fbr).cast()) } {
             let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
             let c = copy_object(cl.cast_const().cast())?;
             if foreign_walk(c)? || native_ast::volatile(c.cast())? != 0 {
@@ -468,20 +433,9 @@ pub unsafe fn sift_agg_dim_keys_join(
         }
         let fk_att = ((pg_fields::var_info(fk.cast()) >> 16) & 0xffff) as i16;
         let fk_tm = native_ast::typmod(fk.cast())?;
-        let mv = native::var_ptr(
-            1,
-            i64::from(fk_att) as u64,
-            u64::from(fk_t),
-            fk_tm,
-            u64::from(fk_c),
-            0,
-        )?;
+        let mv = native::var_ptr(1, i64::from(fk_att) as u64, u64::from(fk_t), fk_tm, u64::from(fk_c), 0)?;
         let te = native::state_ptr(mv, 8, 1, c"key".as_ptr() as *mut sift_abi::PgNode, 0)?;
-        let qn = if quals.is_null() {
-            0
-        } else {
-            native_ast::explicit(quals.cast())?
-        };
+        let qn = if quals.is_null() { 0 } else { native_ast::explicit(quals.cast())? };
         let tl = list_append(ptr::null_mut(), te)?;
         let perms = leaf::copy_permissions(root, rte)?;
         if perms != 0 {
@@ -514,9 +468,7 @@ pub unsafe fn sift_agg_dim_keys_plan(
     root: *mut sift_abi::HostPlannerInfo,
     dim_paths: *const PgList,
 ) -> Result<(), sift_host::SiftError> {
-    for path in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((dim_paths).cast()) }
-    {
+    for path in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((dim_paths).cast()) } {
         let rel = u64_ptr::<c_void>(native::join_path_raw(2, path, 0, 0, 0, 0, 0, 0, 0)?[7]);
         let rw = fields::relation((rel).cast());
         if rw[3] != u64::from(RTE_RELATION) || rw[2] == 0 {
@@ -531,13 +483,8 @@ pub unsafe fn sift_agg_dim_keys_plan(
     }
     Ok(())
 }
-fn find_tlist_expr(
-    tl: *const PgList,
-    e: *const sift_abi::PgNode,
-) -> Result<Option<i32>, SiftError> {
-    for (i, te) in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) }.enumerate()
-    {
+fn find_tlist_expr(tl: *const PgList, e: *const sift_abi::PgNode) -> Result<Option<i32>, SiftError> {
+    for (i, te) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) }.enumerate() {
         let te_ex = pg_fields::target_expr(te.cast()).cast::<c_void>();
         if nodes_equal(te_ex.cast_const().cast(), e)? {
             return Ok(Some(i as i32 + 1));
@@ -568,14 +515,13 @@ fn push_key_to_leaves(
             let sub = native::state_ptr(plan, 1, 0, ptr::null_mut(), 0)?;
             push_key_to_leaves(sub, col_idx, fact, fatt)
         }
-        DIM_TAG_AGG | DIM_TAG_UNIQUE | DIM_TAG_SORT | DIM_TAG_MATERIAL | DIM_TAG_LIMIT
-        | DIM_TAG_HASH => push_key_to_leaves(lt.cast(), col_idx, fact, fatt),
+        DIM_TAG_AGG | DIM_TAG_UNIQUE | DIM_TAG_SORT | DIM_TAG_MATERIAL | DIM_TAG_LIMIT | DIM_TAG_HASH => {
+            push_key_to_leaves(lt.cast(), col_idx, fact, fatt)
+        }
         DIM_TAG_APPEND => {
             let aps = native::state_ptr(plan, 1, 0, ptr::null_mut(), 0)?;
             let mut any = false;
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((aps).cast()) }
-            {
+            for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((aps).cast()) } {
                 any |= push_key_to_leaves(item, col_idx, fact, fatt)?;
             }
             Ok(any)
@@ -598,17 +544,13 @@ fn push_key_to_leaves(
                 }
             }
             if !lt.is_null() {
-                let ltl = u64_ptr::<sift_abi::PgNode>(
-                    native::state_raw(lt.cast(), 0, 0, ptr::null_mut(), 0)?[0],
-                );
+                let ltl = u64_ptr::<sift_abi::PgNode>(native::state_raw(lt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
                 if let Some(sp) = find_tlist_expr(ltl.cast(), tle_ex.cast_const().cast())? {
                     return push_key_to_leaves(lt.cast(), sp, fact, fatt);
                 }
             }
             if !rt.is_null() {
-                let rtl = u64_ptr::<sift_abi::PgNode>(
-                    native::state_raw(rt.cast(), 0, 0, ptr::null_mut(), 0)?[0],
-                );
+                let rtl = u64_ptr::<sift_abi::PgNode>(native::state_raw(rt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
                 if let Some(sp) = find_tlist_expr(rtl.cast(), tle_ex.cast_const().cast())? {
                     return push_key_to_leaves(rt.cast(), sp, fact, fatt);
                 }
@@ -623,9 +565,7 @@ fn push_key_to_leaves(
             if !sa.is_null() {
                 let sa_args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(sa.cast()));
                 let a0 = list_first(sa_args.cast_const().cast());
-                if dt == pg_fields::var_type(a0.cast()) as u32
-                    && dc == pg_fields::var_collation(a0.cast()) as u32
-                {
+                if dt == pg_fields::var_type(a0.cast()) as u32 && dc == pg_fields::var_collation(a0.cast()) as u32 {
                     let pair = native::expression_ptr(
                         copy_object(tle_ex.cast_const().cast())?,
                         13,
@@ -638,9 +578,7 @@ fn push_key_to_leaves(
                 let fw = native::rel_info_raw(fact as *mut _)?;
                 let fid = fw[0] as u32;
                 let fbr = u64_ptr::<c_void>(fw[6]);
-                for item in unsafe {
-                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fbr).cast())
-                } {
+                for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fbr).cast()) } {
                     let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
                     let Some((l, r, _, _)) = opexpr_binary(cl.cast_const().cast()) else {
                         continue;
@@ -668,11 +606,7 @@ fn push_key_to_leaves(
                     {
                         continue;
                     }
-                    let pair = native::expression_ptr(
-                        copy_object(tle_ex.cast_const().cast())?,
-                        13,
-                        copy_object(k)?,
-                    )?;
+                    let pair = native::expression_ptr(copy_object(tle_ex.cast_const().cast())?, 13, copy_object(k)?)?;
                     ex = native::copy_index_ptr(cl, 1, pair, ptr::null_mut(), 0)?;
                     break;
                 }
@@ -687,9 +621,7 @@ fn push_key_to_leaves(
             if lt.is_null() {
                 return Ok(false);
             }
-            let ltl = u64_ptr::<sift_abi::PgNode>(
-                native::state_raw(lt.cast(), 0, 0, ptr::null_mut(), 0)?[0],
-            );
+            let ltl = u64_ptr::<sift_abi::PgNode>(native::state_raw(lt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
             if let Some(sp) = find_tlist_expr(ltl.cast(), tle_ex.cast_const().cast())? {
                 return push_key_to_leaves(lt.cast(), sp, fact, fatt);
             }
@@ -705,11 +637,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
 ) {
     unsafe {
         ile_pg_entry!((), {
-            let mut toid = if fact_oid != 0 {
-                leaf::index_relation(fact_oid)? as u32
-            } else {
-                0
-            };
+            let mut toid = if fact_oid != 0 { leaf::index_relation(fact_oid)? as u32 } else { 0 };
             if toid == 0 {
                 toid = fact_oid;
             }
@@ -739,9 +667,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
             let ex = &*x;
             let nd = ex.ndims.clamp(0, 16) as usize;
             for (d, plan) in
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_plans.cast())
-                    .take(nd)
-                    .enumerate()
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_plans.cast()).take(nd).enumerate()
             {
                 let xd = &ex.dim[d];
                 if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
@@ -765,15 +691,9 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
                         )?;
                         let im = native::relation_raw(15, idx, 0)?;
                         let natts = im[2] as i32;
-                        fatt = if xd.fatt[k] <= natts {
-                            *u64_ptr::<i16>(im[4]).add((xd.fatt[k] - 1) as usize)
-                        } else {
-                            0
-                        };
-                        leaf::close_index(
-                            idx,
-                            sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64,
-                        )?;
+                        fatt =
+                            if xd.fatt[k] <= natts { *u64_ptr::<i16>(im[4]).add((xd.fatt[k] - 1) as usize) } else { 0 };
+                        leaf::close_index(idx, sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64)?;
                     }
                     if fatt > 0 {
                         let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;

@@ -305,11 +305,7 @@ impl TransformEventWire {
     /// Encodes `TRME` v1 or v2 with exact 8-byte alignment before `col_digests[]` and CRC32C.
     pub fn encode(&self) -> Result<Vec<u8>, SiftError> {
         let is_v2 = self.hdr.version == SIFT_TRANSFORM_VERSION_V2 || !self.col_digests.is_empty();
-        let version = if is_v2 {
-            SIFT_TRANSFORM_VERSION_V2
-        } else {
-            SIFT_TRANSFORM_VERSION
-        };
+        let version = if is_v2 { SIFT_TRANSFORM_VERSION_V2 } else { SIFT_TRANSFORM_VERSION };
         if version == SIFT_TRANSFORM_VERSION && !self.col_digests.is_empty() {
             return Err(SiftError::invalid("TRME v1 cannot carry col_digests"));
         }
@@ -320,19 +316,10 @@ impl TransformEventWire {
             + (self.states.len() as u64) * (SiftTransformState::WIRE_SIZE as u64)
             + (self.dicts.len() as u64) * (SiftTransformDict::WIRE_SIZE as u64)
             + (self.codes.len() as u64) * 4;
-        let col_off = if self.col_digests.is_empty() {
-            base_need
-        } else {
-            align8(base_need)
-        };
-        let total_u64 =
-            col_off + (self.col_digests.len() as u64) * (SiftTransformColDigest::WIRE_SIZE as u64);
-        let total_u32 = u32::try_from(total_u64).map_err(|_| {
-            SiftError::limit(
-                "TRME event exceeds u32 byte limit",
-                "Split compaction batch.",
-            )
-        })?;
+        let col_off = if self.col_digests.is_empty() { base_need } else { align8(base_need) };
+        let total_u64 = col_off + (self.col_digests.len() as u64) * (SiftTransformColDigest::WIRE_SIZE as u64);
+        let total_u32 = u32::try_from(total_u64)
+            .map_err(|_| SiftError::limit("TRME event exceeds u32 byte limit", "Split compaction batch."))?;
         let mut out = vec![0u8; total_u32 as usize];
         let mut hdr = self.hdr;
         hdr.magic = SIFT_TRANSFORM_EVENT_MAGIC;
@@ -373,32 +360,21 @@ impl TransformEventWire {
         if hdr.magic != SIFT_TRANSFORM_EVENT_MAGIC
             || (hdr.version != SIFT_TRANSFORM_VERSION && hdr.version != SIFT_TRANSFORM_VERSION_V2)
         {
-            return Err(
-                SiftError::corrupt_index("The transformation event header is invalid.")
-                    .with_detail(format!("magic=0x{:08x} version={}", hdr.magic, hdr.version)),
-            );
+            return Err(SiftError::corrupt_index("The transformation event header is invalid.")
+                .with_detail(format!("magic=0x{:08x} version={}", hdr.magic, hdr.version)));
         }
         if hdr.version == SIFT_TRANSFORM_VERSION && hdr.ncol_digests != 0 {
-            return Err(SiftError::corrupt_index(
-                "The transformation event header has invalid v1 digest count.",
-            )
-            .with_detail(format!("ncol_digests={}", hdr.ncol_digests)));
+            return Err(SiftError::corrupt_index("The transformation event header has invalid v1 digest count.")
+                .with_detail(format!("ncol_digests={}", hdr.ncol_digests)));
         }
         if u64::from(hdr.bytes) != raw.len() as u64 {
-            return Err(SiftError::corrupt_index(
-                "The transformation event byte length does not match.",
-            )
-            .with_detail(format!("header={} actual={}", hdr.bytes, raw.len())));
+            return Err(SiftError::corrupt_index("The transformation event byte length does not match.")
+                .with_detail(format!("header={} actual={}", hdr.bytes, raw.len())));
         }
         let computed = crc32c(&raw[TRME_CRC_FROM..]);
         if computed != hdr.crc32c {
-            return Err(SiftError::corrupt_index(
-                "The transformation event checksum does not match.",
-            )
-            .with_detail(format!(
-                "stored=0x{:08x} computed=0x{computed:08x}",
-                hdr.crc32c
-            )));
+            return Err(SiftError::corrupt_index("The transformation event checksum does not match.")
+                .with_detail(format!("stored=0x{:08x} computed=0x{computed:08x}", hdr.crc32c)));
         }
 
         let sz0 = u64::from(hdr.nsrc) * (SiftTransformPart::WIRE_SIZE as u64);
@@ -414,24 +390,14 @@ impl TransformEventWire {
             .and_then(|v| v.checked_add(sz3))
             .and_then(|v| v.checked_add(sz4))
             .and_then(|v| v.checked_add(sz5))
-            .ok_or_else(|| {
-                SiftError::corrupt_index("The transformation event payload size overflows.")
-            })?;
-        let col_off = if hdr.ncol_digests > 0 {
-            align8(base_need)
-        } else {
-            base_need
-        };
+            .ok_or_else(|| SiftError::corrupt_index("The transformation event payload size overflows."))?;
+        let col_off = if hdr.ncol_digests > 0 { align8(base_need) } else { base_need };
         let need = col_off
             .checked_add(u64::from(hdr.ncol_digests) * (SiftTransformColDigest::WIRE_SIZE as u64))
-            .ok_or_else(|| {
-                SiftError::corrupt_index("The transformation event payload size overflows.")
-            })?;
+            .ok_or_else(|| SiftError::corrupt_index("The transformation event payload size overflows."))?;
         if need != raw.len() as u64 {
-            return Err(SiftError::corrupt_index(
-                "The transformation event payload size does not match counts.",
-            )
-            .with_detail(format!("need={need} actual={}", raw.len())));
+            return Err(SiftError::corrupt_index("The transformation event payload size does not match counts.")
+                .with_detail(format!("need={need} actual={}", raw.len())));
         }
 
         let mut at = SiftTransformEvent::WIRE_SIZE;
@@ -442,9 +408,7 @@ impl TransformEventWire {
         let dicts: Vec<SiftTransformDict> = le::decode_vec(raw, &mut at, hdr.ndicts as usize)?;
         for d in &dicts {
             if u64::from(d.code_off) + u64::from(d.ncodes) > u64::from(hdr.ncodes) {
-                return Err(SiftError::corrupt_index(
-                    "The transformation event dictionary remap is out of range.",
-                ));
+                return Err(SiftError::corrupt_index("The transformation event dictionary remap is out of range."));
             }
         }
         let mut codes = Vec::with_capacity(hdr.ncodes as usize);
@@ -462,26 +426,14 @@ impl TransformEventWire {
             for st in &states {
                 if (st.flags & (SIFT_XFORM_STATE_GRAN_FOLD | SIFT_XFORM_STATE_COL_LINEAGE)) != 0 {
                     let (coff, ccnt) = xform_state_unpack_cols(st.delta_hash_hi);
-                    if st.src_idx >= hdr.nsrc
-                        || u64::from(coff) + u64::from(ccnt) > u64::from(hdr.ncol_digests)
-                    {
+                    if st.src_idx >= hdr.nsrc || u64::from(coff) + u64::from(ccnt) > u64::from(hdr.ncol_digests) {
                         return Err(SiftError::corrupt_index(
-                            "The transformation event column digest slice is out of range."
-                                .to_owned(),
+                            "The transformation event column digest slice is out of range.".to_owned(),
                         ));
                     }
                 }
             }
         }
-        Ok(Self {
-            hdr,
-            srcs,
-            outs,
-            runs,
-            states,
-            dicts,
-            codes,
-            col_digests,
-        })
+        Ok(Self { hdr, srcs, outs, runs, states, dicts, codes, col_digests })
     }
 }

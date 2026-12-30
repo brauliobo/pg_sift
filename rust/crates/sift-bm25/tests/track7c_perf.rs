@@ -48,13 +48,7 @@ struct CaptureInvHost {
 
 impl CaptureInvHost {
     fn new() -> Self {
-        Self {
-            docs_seen: 0,
-            cur_term: Vec::new(),
-            cur_haspos: false,
-            cur_postings: Vec::new(),
-            terms: BTreeMap::new(),
-        }
+        Self { docs_seen: 0, cur_term: Vec::new(), cur_haspos: false, cur_postings: Vec::new(), terms: BTreeMap::new() }
     }
 }
 
@@ -169,18 +163,9 @@ fn inv_driver_promote_equivalence_and_bench() {
         }
         let dl16 = dl.min(u32::from(u16::MAX)) as u16;
         for &(tid, tf, ref pos_bytes) in &chosen {
-            reference.entry(vocab[tid].0.clone()).or_default().push((
-                key,
-                tf,
-                dl16,
-                pos_bytes.clone(),
-            ));
+            reference.entry(vocab[tid].0.clone()).or_default().push((key, tf, dl16, pos_bytes.clone()));
         }
-        docs.push(SynthDoc {
-            key,
-            dl,
-            entries: chosen,
-        });
+        docs.push(SynthDoc { key, dl, entries: chosen });
     }
 
     let mut ib = InvDriver::new(64 << 20, true, 1_000_000, 1 << 28, 60_000);
@@ -200,18 +185,7 @@ fn inv_driver_promote_equivalence_and_bench() {
             });
         }
         ib.resolve_only(&mut inputs);
-        ib.add_attrs(
-            &mut host,
-            doc.key,
-            &mut inputs,
-            doc.dl,
-            &[],
-            0,
-            60_000,
-            1_000_000,
-            1 << 30,
-        )
-        .unwrap();
+        ib.add_attrs(&mut host, doc.key, &mut inputs, doc.dl, &[], 0, 60_000, 1_000_000, 1 << 30).unwrap();
     }
     let elapsed = t0.elapsed();
     let ns_per_doc = elapsed.as_nanos() as f64 / NDOCS as f64;
@@ -299,12 +273,7 @@ fn wbuf_reader_driver_pos_parity_and_bench() {
             let tidx = (d * 13 + j * 7) % vocab.len();
             let tf = ((j % 3) + 1) as u8;
             pos_bytes += pb.len() as u32;
-            terms.push(WbufPackTerm {
-                hash: vocab[tidx].1,
-                tf,
-                term: &vocab[tidx].0,
-                pos: pb.as_slice(),
-            });
+            terms.push(WbufPackTerm { hash: vocab[tidx].1, tf, term: &vocab[tidx].0, pos: pb.as_slice() });
         }
         let used = wbuf_pack_piece_into(
             &mut scratch,
@@ -333,19 +302,7 @@ fn wbuf_reader_driver_pos_parity_and_bench() {
         pages.push((cur_page, 0));
     }
 
-    type DocSummary = (
-        [u8; 6],
-        u16,
-        u8,
-        bool,
-        bool,
-        u32,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-    );
+    type DocSummary = ([u8; 6], u16, u8, bool, bool, u32, usize, usize, usize, usize, usize);
 
     let run_scan = |need_pos: bool| -> (Vec<DocSummary>, usize, usize, u64, std::time::Duration) {
         let mut host = SliceWbufHost::new(pages.clone());

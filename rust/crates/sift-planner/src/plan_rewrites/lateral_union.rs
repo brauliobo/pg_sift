@@ -4,10 +4,9 @@
 //! and implements short-circuit-aware expression mutation (`sift_agg_short_mutator`).
 
 use super::{
-    BR_MAKE_EXPR, BR_NODE_META, BR_READ_NODE, BR_WALK_COLLECT, INT4_EQ_OP, NT_CONST, NT_DISTINCT,
-    NT_LIST, NT_OP, NT_VAR, PlanHost, PlanHostOps, QF_HAS_CTES, QF_HAS_LIMIT, QF_HAS_OFFSET,
-    QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SORT, QF_SELECT, RTE_F_LATERAL, RTE_K_FUNCTION,
-    RTE_K_SUBQUERY, RTE_K_VALUES,
+    BR_MAKE_EXPR, BR_NODE_META, BR_READ_NODE, BR_WALK_COLLECT, INT4_EQ_OP, NT_CONST, NT_DISTINCT, NT_LIST, NT_OP,
+    NT_VAR, PlanHost, PlanHostOps, QF_HAS_CTES, QF_HAS_LIMIT, QF_HAS_OFFSET, QF_HAS_ROWMARKS, QF_HAS_SETOPS,
+    QF_HAS_SORT, QF_SELECT, RTE_F_LATERAL, RTE_K_FUNCTION, RTE_K_SUBQUERY, RTE_K_VALUES,
 };
 use sift_abi::pg::{BOOLOID, INT4OID};
 
@@ -42,13 +41,7 @@ pub(crate) const SK_JSON: u64 = 7;
 pub(crate) const SK_LEAF: u64 = 8;
 
 /// Checks lateral union distinct-matrix and output-cell budgets.
-pub fn lateral_union_within_budget(
-    narms: i64,
-    ncols: i64,
-    ngroup: i64,
-    is_all: bool,
-    max_distinct: i64,
-) -> bool {
+pub fn lateral_union_within_budget(narms: i64, ncols: i64, ngroup: i64, is_all: bool, max_distinct: i64) -> bool {
     if narms <= 0 || ncols <= 0 || max_distinct <= 0 {
         return false;
     }
@@ -58,48 +51,23 @@ pub fn lateral_union_within_budget(
     !(!is_all && (narms.saturating_mul(narms - 1) / 2).saturating_mul(ngroup) > max_distinct)
 }
 
-fn by_arm_case<H: PlanHost>(
-    host: &H,
-    vals: &[u64],
-    typid: u32,
-    collid: u32,
-) -> Result<u64, H::Error> {
+fn by_arm_case<H: PlanHost>(host: &H, vals: &[u64], typid: u32, collid: u32) -> Result<u64, H::Error> {
     let n = vals.len();
     let mut payload = Vec::with_capacity(3 + n.saturating_sub(1) * 2);
     payload.push(u64::from(typid));
     payload.push(u64::from(collid));
     payload.push(*vals.last().unwrap_or(&0));
     for (k, &res) in vals[..n.saturating_sub(1)].iter().enumerate() {
-        let iv = host.br(
-            BR_MAKE_EXPR,
-            0,
-            0,
-            0,
-            &[u64::from(INT4OID), 0],
-            &[1, 1, -1, 0],
-            &mut [],
-        )?[0];
+        let iv = host.br(BR_MAKE_EXPR, 0, 0, 0, &[u64::from(INT4OID), 0], &[1, 1, -1, 0], &mut [])?[0];
         let kc = host.br0(BR_MAKE_EXPR, (k + 1) as u64, 1, 0)?[0];
-        let eq = host.br(
-            BR_MAKE_EXPR,
-            iv,
-            3,
-            0,
-            &[u64::from(INT4_EQ_OP), u64::from(BOOLOID), kc, 0],
-            &[],
-            &mut [],
-        )?[0];
+        let eq = host.br(BR_MAKE_EXPR, iv, 3, 0, &[u64::from(INT4_EQ_OP), u64::from(BOOLOID), kc, 0], &[], &mut [])?[0];
         payload.push(eq);
         payload.push(res);
     }
     Ok(host.br(BR_MAKE_EXPR, 0, 5, 0, &payload, &[], &mut [])?[0])
 }
 
-fn build_distinct_keep<H: PlanHost>(
-    host: &H,
-    cols: &[Vec<u64>],
-    top: u64,
-) -> Result<u64, H::Error> {
+fn build_distinct_keep<H: PlanHost>(host: &H, cols: &[Vec<u64>], top: u64) -> Result<u64, H::Error> {
     let ti = host.ext0(LU_BUILD_DISTINCT_KEEP, top, 0, 0)?;
     let (col_colls, gclauses) = (ti[0], ti[1]);
     let ng = host.len_of(gclauses)?;
@@ -124,12 +92,7 @@ fn build_distinct_keep<H: PlanHost>(
                     lhs,
                     3,
                     1,
-                    &[
-                        u64::from(eqops[c]),
-                        u64::from(BOOLOID),
-                        rhs,
-                        u64::from(colls[c]),
-                    ],
+                    &[u64::from(eqops[c]), u64::from(BOOLOID), rhs, u64::from(colls[c])],
                     &[],
                     &mut [],
                 )?[0];
@@ -142,12 +105,7 @@ fn build_distinct_keep<H: PlanHost>(
     by_arm_case(host, &keep, BOOLOID, 0)
 }
 
-fn union_of_rows<H: PlanHost>(
-    host: &H,
-    sub: u64,
-    max_arms: i64,
-    max_distinct: i64,
-) -> Result<u64, H::Error> {
+fn union_of_rows<H: PlanHost>(host: &H, sub: u64, max_arms: i64, max_distinct: i64) -> Result<u64, H::Error> {
     let sh = host.query_head(sub)?;
     let bad = QF_HAS_SORT | QF_HAS_LIMIT | QF_HAS_OFFSET | QF_HAS_CTES | QF_HAS_ROWMARKS;
     if (sh.flags & QF_HAS_SETOPS) == 0 || (sh.flags & bad) != 0 {
@@ -187,17 +145,11 @@ fn union_of_rows<H: PlanHost>(
             return Ok(0);
         }
         let nc = host.len_of(c)?;
-        let row: Vec<_> = (0..nc)
-            .map(|i| Ok(host.nth_ptr(c, i)?))
-            .collect::<Result<_, _>>()?;
+        let row: Vec<_> = (0..nc).map(|i| Ok(host.nth_ptr(c, i)?)).collect::<Result<_, _>>()?;
         cols_vecs.push(row);
         cols_list = host.push_ptr(cols_list, c)?;
     }
-    let keep = if !is_all {
-        build_distinct_keep(host, &cols_vecs, top)?
-    } else {
-        0
-    };
+    let keep = if !is_all { build_distinct_keep(host, &cols_vecs, top)? } else { 0 };
     let ti = host.ext0(LU_BUILD_DISTINCT_KEEP, top, 0, 4)?;
     let (col_types, col_colls) = (ti[0], ti[1]);
     let mut col_cases = Vec::with_capacity(ncols as usize);
@@ -232,12 +184,7 @@ fn raising_resnos<H: PlanHost>(host: &H, arms_q: u64) -> Result<Vec<i32>, H::Err
     Ok(out)
 }
 
-fn walk_lateral<H: PlanHost>(
-    host: &H,
-    q: u64,
-    max_arms: i64,
-    max_distinct: i64,
-) -> Result<bool, H::Error> {
+fn walk_lateral<H: PlanHost>(host: &H, q: u64, max_arms: i64, max_distinct: i64) -> Result<bool, H::Error> {
     if q == 0 {
         return Ok(false);
     }
@@ -264,15 +211,7 @@ fn walk_lateral<H: PlanHost>(
                     vals.push(cp);
                 }
                 let ce = by_arm_case(host, &vals, ur[2] as u32, ur[3] as u32)?;
-                host.ext(
-                    LU_BUILD_NUMBERED,
-                    0,
-                    rte_ptr,
-                    1,
-                    &[0, ne as u64, ce],
-                    &[],
-                    &mut [],
-                )?[0]
+                host.ext(LU_BUILD_NUMBERED, 0, rte_ptr, 1, &[0, ne as u64, ce], &[], &mut [])?[0]
             } else {
                 0
             }
@@ -432,12 +371,7 @@ fn expr_matches_vatt<H: PlanHost>(host: &H, orig: u64, cur: u64) -> Result<bool,
     }
 }
 
-fn distinct_tree_has_expr<H: PlanHost>(
-    host: &H,
-    n: u64,
-    expr: u64,
-    found: &mut bool,
-) -> Result<bool, H::Error> {
+fn distinct_tree_has_expr<H: PlanHost>(host: &H, n: u64, expr: u64, found: &mut bool) -> Result<bool, H::Error> {
     if n == 0 {
         return Ok(false);
     }
@@ -479,9 +413,7 @@ fn distinct_tree_has_expr<H: PlanHost>(
         }
         return Ok(true);
     }
-    if (expr == 0 && nd[0] == 1 && nd[1] as u32 == BOOLOID)
-        || (expr != 0 && expr_matches_vatt(host, n, expr)?)
-    {
+    if (expr == 0 && nd[0] == 1 && nd[1] as u32 == BOOLOID) || (expr != 0 && expr_matches_vatt(host, n, expr)?) {
         *found = true;
         return Ok(true);
     }
@@ -499,11 +431,7 @@ fn distinct_tree_has_expr<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_is_lateral_arm_case`.
-pub(crate) fn run_is_lateral_arm_case<H: PlanHost>(
-    host: &H,
-    root: u64,
-    cx: u64,
-) -> Result<bool, H::Error> {
+pub(crate) fn run_is_lateral_arm_case<H: PlanHost>(host: &H, root: u64, cx: u64) -> Result<bool, H::Error> {
     if root == 0 {
         return Ok(false);
     }
@@ -556,11 +484,7 @@ pub(crate) fn run_is_lateral_arm_case<H: PlanHost>(
         }
         let is_keep = host.nodes_equal(jcx, cx)?;
         for m in 1..n {
-            let keep_m = if m < n - 1 {
-                host.br0(BR_READ_NODE, host.nth_ptr(jci[2], m)?, 2, 0)?[1]
-            } else {
-                jci[3]
-            };
+            let keep_m = if m < n - 1 { host.br0(BR_READ_NODE, host.nth_ptr(jci[2], m)?, 2, 0)?[1] } else { jci[3] };
             let arm_m = if is_keep {
                 0
             } else if m < n - 1 {
@@ -626,11 +550,7 @@ fn collect_uncond<H: PlanHost>(host: &H, n: u64, out: &mut Vec<u64>) -> Result<(
     }
 }
 
-fn branch_needs_short<H: PlanHost>(
-    host: &H,
-    branch: u64,
-    uncond: &[u64],
-) -> Result<bool, H::Error> {
+fn branch_needs_short<H: PlanHost>(host: &H, branch: u64, uncond: &[u64]) -> Result<bool, H::Error> {
     if branch == 0 || !host.may_raise(branch)? {
         return Ok(false);
     }
@@ -640,17 +560,8 @@ fn branch_needs_short<H: PlanHost>(
     Ok(host.ext(LU_MASK_RAISES, branch, 0, 0, uncond, &[], &mut [])?[0] != 0)
 }
 
-fn call_short_branch<H: PlanHost>(
-    host: &H,
-    branch: u64,
-    in_short: i32,
-    uncond: &[u64],
-) -> Result<u64, H::Error> {
-    let inc = if in_short == 0 && !branch_needs_short(host, branch, uncond)? {
-        0
-    } else {
-        1
-    };
+fn call_short_branch<H: PlanHost>(host: &H, branch: u64, in_short: i32, uncond: &[u64]) -> Result<u64, H::Error> {
+    let inc = if in_short == 0 && !branch_needs_short(host, branch, uncond)? { 0 } else { 1 };
     Ok(host.ext_u64(LU_CALL_FN, branch, 0, inc)?)
 }
 
@@ -676,12 +587,7 @@ fn walk_short_list<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_short_mutator`.
-pub(crate) fn run_short_mutator<H: PlanHost>(
-    host: &H,
-    node: u64,
-    root: u64,
-    in_short: i32,
-) -> Result<u64, H::Error> {
+pub(crate) fn run_short_mutator<H: PlanHost>(host: &H, node: u64, root: u64, in_short: i32) -> Result<u64, H::Error> {
     let si = host.ext0(LU_SHORT_INFO, node, 0, 0)?;
     match si[0] {
         SK_CASE => {
@@ -723,15 +629,7 @@ pub(crate) fn run_short_mutator<H: PlanHost>(
             payload.push(new_arg);
             payload.push(new_def);
             payload.extend_from_slice(&when_pairs);
-            Ok(host.ext(
-                LU_BUILD_SHORT_NODE,
-                node,
-                0,
-                SK_CASE as i32,
-                &payload,
-                &[],
-                &mut [],
-            )?[0])
+            Ok(host.ext(LU_BUILD_SHORT_NODE, node, 0, SK_CASE as i32, &payload, &[], &mut [])?[0])
         }
         SK_COALESCE | SK_AND_OR => {
             let mut uncond = Vec::new();
@@ -754,15 +652,7 @@ pub(crate) fn run_short_mutator<H: PlanHost>(
             }
             let la = walk_short_list(host, si[1], true, in_short, &uncond)?;
             let ra = walk_short_list(host, si[2], true, in_short, &uncond)?;
-            Ok(host.ext(
-                LU_BUILD_SHORT_NODE,
-                node,
-                0,
-                SK_ROWCOMPARE as i32,
-                &[la, ra],
-                &[],
-                &mut [],
-            )?[0])
+            Ok(host.ext(LU_BUILD_SHORT_NODE, node, 0, SK_ROWCOMPARE as i32, &[la, ra], &[], &mut [])?[0])
         }
         SK_JSON => {
             let mut uncond = Vec::new();
@@ -773,16 +663,8 @@ pub(crate) fn run_short_mutator<H: PlanHost>(
             let fmt = host.ext1(LU_CALL_FN, si[1])?;
             let pspec = call_short_branch(host, si[2], in_short, &uncond)?;
             let pvals = walk_short_list(host, si[3], false, in_short, &uncond)?;
-            let on_empty = if jextra[0] != 0 {
-                call_short_branch(host, jextra[1], in_short, &uncond)?
-            } else {
-                0
-            };
-            let on_error = if jextra[2] != 0 {
-                call_short_branch(host, jextra[3], in_short, &uncond)?
-            } else {
-                0
-            };
+            let on_empty = if jextra[0] != 0 { call_short_branch(host, jextra[1], in_short, &uncond)? } else { 0 };
+            let on_error = if jextra[2] != 0 { call_short_branch(host, jextra[3], in_short, &uncond)? } else { 0 };
             Ok(host.ext(
                 LU_BUILD_SHORT_NODE,
                 node,

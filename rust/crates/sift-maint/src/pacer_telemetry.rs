@@ -91,10 +91,7 @@ pub struct CPacerSnapshot {
 }
 
 pub fn spin_lock(l: &AtomicBool) {
-    while l
-        .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
-        .is_err()
-    {
+    while l.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
         core::hint::spin_loop();
     }
 }
@@ -129,22 +126,14 @@ pub fn telemetry_counters_init(t: &PacerTelemetry) {
 }
 
 pub fn slot_activity(s: &PacerDbSlot) -> u64 {
-    let mut ts =
-        s.fg.last_fg_ts
-            .load(Ordering::Relaxed)
-            .max(s.w.last_sample_ts.load(Ordering::Relaxed));
+    let mut ts = s.fg.last_fg_ts.load(Ordering::Relaxed).max(s.w.last_sample_ts.load(Ordering::Relaxed));
     for st in &s.w.starved_at {
         ts = ts.max(st.load(Ordering::Relaxed));
     }
     ts
 }
 
-pub fn find_or_alloc_db_slot(
-    t: &PacerTelemetry,
-    db: u32,
-    start: usize,
-    create: bool,
-) -> Option<&PacerDbSlot> {
+pub fn find_or_alloc_db_slot(t: &PacerTelemetry, db: u32, start: usize, create: bool) -> Option<&PacerDbSlot> {
     let mut empty: Option<&PacerDbSlot> = None;
     let mut victim: Option<(&PacerDbSlot, u32, u64)> = None;
     for k in 0..PACER_DB_SLOTS_CAP {
@@ -166,10 +155,7 @@ pub fn find_or_alloc_db_slot(
         return None;
     }
     if let Some(e) = empty {
-        match e
-            .db
-            .compare_exchange(0, db, Ordering::AcqRel, Ordering::Acquire)
-        {
+        match e.db.compare_exchange(0, db, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => return Some(e),
             Err(cur) if cur == db => return Some(e),
             Err(_) => {}
@@ -182,10 +168,7 @@ pub fn find_or_alloc_db_slot(
             return Some(s);
         }
         if cur == 0 {
-            match s
-                .db
-                .compare_exchange(0, db, Ordering::AcqRel, Ordering::Acquire)
-            {
+            match s.db.compare_exchange(0, db, Ordering::AcqRel, Ordering::Acquire) {
                 Ok(_) => return Some(s),
                 Err(v) if v == db => return Some(s),
                 Err(_) => {}
@@ -193,10 +176,7 @@ pub fn find_or_alloc_db_slot(
         }
     }
     if let Some((v, vdb, _)) = victim {
-        if v.db
-            .compare_exchange(vdb, db, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
+        if v.db.compare_exchange(vdb, db, Ordering::AcqRel, Ordering::Acquire).is_ok() {
             slot_counters_init(&v.fg, &v.w);
             fence(Ordering::Release);
             return Some(v);

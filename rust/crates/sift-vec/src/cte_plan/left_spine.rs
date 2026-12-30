@@ -2,9 +2,9 @@
 //! qual, and lateral-after-body evaluators (`src/agg/plan/cte_read_left.c`).
 
 use crate::cte_plan::{
-    QF_CTES, QF_DISTINCT, QF_FROM_ONE, QF_FROM_ONE_FN, QF_FROM_ONE_JOIN, QF_GROUP, QF_GSETS,
-    QF_HAS_AGGS, QF_HAS_JT, QF_HAVING, QF_JT_QUALS, QF_LIMIT, QF_MOD_CTE, QF_OFFSET, QF_RLS,
-    QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
+    QF_CTES, QF_DISTINCT, QF_FROM_ONE, QF_FROM_ONE_FN, QF_FROM_ONE_JOIN, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT,
+    QF_HAVING, QF_JT_QUALS, QF_LIMIT, QF_MOD_CTE, QF_OFFSET, QF_RLS, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS,
+    QF_TARGET_SRFS, QF_WINDOW,
 };
 
 /// Spine proof modes matching `SiftCteSpineProof`.
@@ -53,15 +53,7 @@ pub fn spine_hop_query_step(q_flags: u64, proof: u8) -> u8 {
         return SPINE_ACT_HALT_FAIL;
     }
     if need_multi
-        && (q_flags
-            & (QF_HAS_AGGS
-                | QF_GROUP
-                | QF_GSETS
-                | QF_WINDOW
-                | QF_DISTINCT
-                | QF_SUBLINKS
-                | QF_ROWMARKS))
-            != 0
+        && (q_flags & (QF_HAS_AGGS | QF_GROUP | QF_GSETS | QF_WINDOW | QF_DISTINCT | QF_SUBLINKS | QF_ROWMARKS)) != 0
     {
         return SPINE_ACT_HALT_FAIL;
     }
@@ -94,14 +86,7 @@ pub fn const_pair_matches(
 /// duplicate status `is_dup`.
 ///
 /// Returns `(ok, should_append_lhs)`.
-pub fn ec_conjunct_step(
-    flags: u8,
-    kind: u8,
-    f: u32,
-    varlevelsup: i32,
-    varattno: i32,
-    is_dup: bool,
-) -> (bool, bool) {
+pub fn ec_conjunct_step(flags: u8, kind: u8, f: u32, varlevelsup: i32, varattno: i32, is_dup: bool) -> (bool, bool) {
     let allow_expr_eq = (flags & EC_ALLOW_EXPR_EQ) != 0;
     let level0_only = (flags & EC_LEVEL0_ONLY) != 0;
     let allow_is_null = (flags & EC_ALLOW_IS_NULL) != 0;
@@ -116,12 +101,7 @@ pub fn ec_conjunct_step(
     }
     if kind == EC_KIND_NULLTEST {
         let nt_ok = (f & ECF_NT_IS_NOT_NULL) != 0 || (allow_is_null && (f & ECF_NT_IS_NULL) != 0);
-        if !nt_ok
-            || (f & ECF_NT_ARGISROW) != 0
-            || (f & ECF_LHS_IS_VAR) == 0
-            || varlevelsup != 0
-            || varattno <= 0
-        {
+        if !nt_ok || (f & ECF_NT_ARGISROW) != 0 || (f & ECF_LHS_IS_VAR) == 0 || varlevelsup != 0 || varattno <= 0 {
             return (false, false);
         }
         if allow_is_null {

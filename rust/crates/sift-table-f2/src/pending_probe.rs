@@ -23,12 +23,7 @@ struct PageRange {
     hi: u64,
 }
 
-const EMPTY: PageRange = PageRange {
-    blk: u32::MAX,
-    held: 0,
-    lo: u64::MAX,
-    hi: 0,
-};
+const EMPTY: PageRange = PageRange { blk: u32::MAX, held: 0, lo: u64::MAX, hi: 0 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -60,11 +55,7 @@ pub struct PendingProbe {
 
 fn page_range(blk: u32, recs: &[PendDelRec], nrecs: u16) -> Result<PageRange, PageFault> {
     let held = recs.len();
-    let mut range = PageRange {
-        blk,
-        held: u16::try_from(held).map_err(|_| PageFault::Count)?,
-        ..EMPTY
-    };
+    let mut range = PageRange { blk, held: u16::try_from(held).map_err(|_| PageFault::Count)?, ..EMPTY };
     let mut rest = &recs[..held];
     let mut count = 0u64;
     while let Some((&rec, tail)) = rest.split_first() {
@@ -101,12 +92,7 @@ fn page_range(blk: u32, recs: &[PendDelRec], nrecs: u16) -> Result<PageRange, Pa
 
 impl PendingProbe {
     /// Pages arrive in chain order from the head.
-    pub fn push_page(
-        &mut self,
-        blk: u32,
-        recs: &[PendDelRec],
-        nrecs: u16,
-    ) -> Result<(), PageFault> {
+    pub fn push_page(&mut self, blk: u32, recs: &[PendDelRec], nrecs: u16) -> Result<(), PageFault> {
         self.leaves.push(page_range(blk, recs, nrecs)?);
         Ok(())
     }
@@ -122,11 +108,7 @@ impl PendingProbe {
         self.leaves = Vec::new();
         for i in (1..self.width).rev() {
             let (a, b) = (self.tree[2 * i], self.tree[2 * i + 1]);
-            self.tree[i] = PageRange {
-                lo: a.lo.min(b.lo),
-                hi: a.hi.max(b.hi),
-                ..EMPTY
-            };
+            self.tree[i] = PageRange { lo: a.lo.min(b.lo), hi: a.hi.max(b.hi), ..EMPTY };
         }
     }
 
@@ -153,10 +135,7 @@ impl PendingProbe {
             };
             if self.loaded != Some(range.blk) {
                 self.loading = range.blk;
-                return Step::Load {
-                    blk: range.blk,
-                    held: range.held,
-                };
+                return Step::Load { blk: range.blk, held: range.held };
             }
             self.at = usize::from(range.held);
         }
@@ -174,10 +153,7 @@ impl PendingProbe {
                 continue;
             }
             let mut pair = [PendDelRec::default(); 2];
-            pair[0] = PendDelRec {
-                tid: (rec.tid & !PD_TID_RUN) + offset,
-                ..rec
-            };
+            pair[0] = PendDelRec { tid: (rec.tid & !PD_TID_RUN) + offset, ..rec };
             let count = if rec.tid & PD_TID_UPDATED != 0 { 2 } else { 1 };
             if count == 2 {
                 pair[1].tid = next.tid + offset;

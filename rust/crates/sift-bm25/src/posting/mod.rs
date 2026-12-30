@@ -34,11 +34,7 @@ pub(crate) const SIFT_LIST_RESTART_STEP: usize = SIFT_LIST_BLOCK * SIFT_LIST_RES
 #[inline]
 pub(crate) const fn list_restart_count(df: u32) -> usize {
     let d = df as usize;
-    if d > SIFT_LIST_RESTART_STEP {
-        (d - 1) / SIFT_LIST_RESTART_STEP
-    } else {
-        0
-    }
+    if d > SIFT_LIST_RESTART_STEP { (d - 1) / SIFT_LIST_RESTART_STEP } else { 0 }
 }
 
 /// Format 2.1 fixed 128-doc BMW block header (4 bytes, `SiftBmw128`).
@@ -62,11 +58,7 @@ impl SiftBmw128 {
     }
 
     pub fn from_le_bytes(src: [u8; 4]) -> Self {
-        Self {
-            max_tf: src[0],
-            flags: src[1],
-            min_dl: u16::from_le_bytes([src[2], src[3]]),
-        }
+        Self { max_tf: src[0], flags: src[1], min_dl: u16::from_le_bytes([src[2], src[3]]) }
     }
 }
 

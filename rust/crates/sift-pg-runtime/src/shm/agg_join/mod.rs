@@ -10,13 +10,10 @@ use sift_host::SiftError;
 use sift_pg_agg_plan::plan::join::pg::{p_u64, pc_u64, u64_p};
 #[inline]
 pub(crate) unsafe fn list_first<T>(list: *const core::ffi::c_void) -> *mut T {
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<T>(list.cast()).next() }
-        .unwrap_or(core::ptr::null_mut())
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<T>(list.cast()).next() }.unwrap_or(core::ptr::null_mut())
 }
 #[inline]
-pub(crate) unsafe fn list_iter<T>(
-    list: *const core::ffi::c_void,
-) -> sift_pg_base::pg::ast::PgListPtrIter<T> {
+pub(crate) unsafe fn list_iter<T>(list: *const core::ffi::c_void) -> sift_pg_base::pg::ast::PgListPtrIter<T> {
     unsafe { sift_pg_base::pg::ast::list_iter_ptr::<T>(list.cast()) }
 }
 pub unsafe fn invoke_ext(
@@ -30,48 +27,17 @@ pub unsafe fn invoke_ext(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (n_u64, n_i32, n_u8) = (in_u64.len() as i32, in_i32.len() as i32, io_u8.len() as i32);
-    let (in_u64, in_i32, io_u8, out) = (
-        in_u64.as_ptr(),
-        in_i32.as_ptr(),
-        io_u8.as_mut_ptr(),
-        out.as_mut_ptr(),
-    );
-    unsafe {
-        cb(
-            ctx.cast(),
-            op,
-            a,
-            b,
-            c,
-            in_u64,
-            n_u64,
-            in_i32,
-            n_i32,
-            io_u8,
-            n_u8,
-            out,
-            eb,
-        )
-    }
+    let (in_u64, in_i32, io_u8, out) = (in_u64.as_ptr(), in_i32.as_ptr(), io_u8.as_mut_ptr(), out.as_mut_ptr());
+    unsafe { cb(ctx.cast(), op, a, b, c, in_u64, n_u64, in_i32, n_i32, io_u8, n_u8, out, eb) }
 }
 #[derive(Copy, Clone)]
 pub(crate) enum JoinExtCtx {
     None,
-    ForClauseC {
-        fn_ptr: u64,
-        arg: u64,
-    },
-    ForClauseRs {
-        fn_ptr: fn(u64, *mut sift_abi::PgNode) -> Result<bool, SiftError>,
-        arg: *mut sift_abi::PgNode,
-    },
-    PeriodPlaceRs {
-        fn_ptr: fn(u64, u64, u64) -> Result<bool, SiftError>,
-    },
+    ForClauseC { fn_ptr: u64, arg: u64 },
+    ForClauseRs { fn_ptr: fn(u64, *mut sift_abi::PgNode) -> Result<bool, SiftError>, arg: *mut sift_abi::PgNode },
+    PeriodPlaceRs { fn_ptr: fn(u64, u64, u64) -> Result<bool, SiftError> },
 }
-pub(crate) const HOST: PgJoinHost = PgJoinHost {
-    ctx: JoinExtCtx::None,
-};
+pub(crate) const HOST: PgJoinHost = PgJoinHost { ctx: JoinExtCtx::None };
 pub(crate) struct PgJoinHost {
     pub ctx: JoinExtCtx,
 }
@@ -169,8 +135,7 @@ impl JoinHost for PgJoinHost {
             return Ok(sift_col_api::agg_join::host::PathInfo::default());
         }
         let p = pc_u64::<sift_pg_sys::Path>(path);
-        let (code, sub, scan) =
-            sift_pg_agg_plan::plan::host::join::complex::jpg_path_tag_and_sub(p.cast());
+        let (code, sub, scan) = sift_pg_agg_plan::plan::host::join::complex::jpg_path_tag_and_sub(p.cast());
         // SAFETY: `p` is a live PostgreSQL `Path`.
         let (pi, par, ps, pa, pk) = unsafe {
             (
@@ -225,15 +190,7 @@ impl JoinHost for PgJoinHost {
             260..=269 => pairs::handle_jp_ext(op, a, b, c, in_u64, in_i32),
             280..=288 => dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
             300..=307 => seed::handle_er_ext(op, p_u64(a), p_u64(b), c, in_u64, in_i32),
-            _ => crate::shm::agg_join::pg::handle_shared_ext(
-                self.ctx,
-                op,
-                p_u64(a),
-                p_u64(b),
-                c,
-                in_u64,
-                in_i32,
-            ),
+            _ => crate::shm::agg_join::pg::handle_shared_ext(self.ctx, op, p_u64(a), p_u64(b), c, in_u64, in_i32),
         }
     }
 }

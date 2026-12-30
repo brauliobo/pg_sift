@@ -140,10 +140,7 @@ impl<T> PgBackendLazy<T> {
     /// Creates an uninitialized lazy cell backed by `init`.
     #[inline]
     pub const fn new(init: fn() -> T) -> Self {
-        Self {
-            cell: OnceCell::new(),
-            init,
-        }
+        Self { cell: OnceCell::new(), init }
     }
 
     #[inline]
@@ -253,9 +250,7 @@ impl<T> PgBackendLazy<RefCell<T>> {
 
 impl<T: fmt::Debug> fmt::Debug for PgBackendLazy<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("PgBackendLazy")
-            .field(&self.cell.get())
-            .finish()
+        f.debug_tuple("PgBackendLazy").field(&self.cell.get()).finish()
     }
 }
 

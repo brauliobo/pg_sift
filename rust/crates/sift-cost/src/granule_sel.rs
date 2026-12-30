@@ -47,11 +47,7 @@ impl Default for GranuleSel {
 #[inline]
 fn tail_mask(nrows: u32, word: usize) -> u64 {
     let rem = nrows - (word as u32) * 64;
-    if rem >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << rem) - 1
-    }
+    if rem >= 64 { u64::MAX } else { (1u64 << rem) - 1 }
 }
 
 #[inline]
@@ -90,11 +86,7 @@ pub fn granule_sel_compose(
         mut out_live,
     }: GranuleSelComposeArgs<'_, '_, '_, '_, '_>,
 ) -> GranuleSel {
-    let mut out = GranuleSel {
-        nrows,
-        snapshot_exact,
-        ..GranuleSel::default()
-    };
+    let mut out = GranuleSel { nrows, snapshot_exact, ..GranuleSel::default() };
     if nrows == 0 {
         out.kind = GranuleSelKind::Empty;
         out.scope_covered = true;
@@ -139,12 +131,7 @@ pub fn granule_sel_compose(
         out.kind = GranuleSelKind::Empty;
         return out;
     }
-    if nselected == nrows
-        && snapshot_exact
-        && out.pred_covered
-        && out.scope_covered
-        && out.text_covered
-    {
+    if nselected == nrows && snapshot_exact && out.pred_covered && out.scope_covered && out.text_covered {
         out.kind = GranuleSelKind::All;
         out.derived_covered = derived_ok;
         return out;

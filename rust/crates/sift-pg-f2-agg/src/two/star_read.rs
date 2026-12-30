@@ -1,14 +1,13 @@
 pub(crate) use crate::leaf::ops::{sift_f2e_pg_two_star_in_values, sift_f2e_pg_two_star_read_view};
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
-    SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, calendar_date_timestamp,
-    pag_date_month,
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_INT64,
+    SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, calendar_date_timestamp, pag_date_month,
 };
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::{sift_agg_preagg_apply_pred_bound, sift_agg_preagg_tighten_bound};
 use crate::two::core::abi::{
-    CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_DIST_SRC_LIST, TWO_MAX_AGGS, TWO_MAX_KEYS,
-    TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, TWO_STAR_MAX_KEYS, TWO_XELEM_COLS,
+    CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_DIST_SRC_LIST, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY,
+    TWO_STAR_MAX_DIMS, TWO_STAR_MAX_KEYS, TWO_XELEM_COLS,
 };
 use crate::two::shared::cache::TwoSharedScanState;
 use core::ffi::{c_int, c_void};
@@ -287,9 +286,7 @@ unsafe fn apply_range_dim_spans(
             let (klo, khi) = if kind == SIFT_PDIM_INT64 {
                 (lo, hi)
             } else if kind == TWO_PDIM_DATE_DAY {
-                let (Some(tlo), Some(thi)) =
-                    (calendar_date_timestamp(lo), calendar_date_timestamp(hi))
-                else {
+                let (Some(tlo), Some(thi)) = (calendar_date_timestamp(lo), calendar_date_timestamp(hi)) else {
                     return;
                 };
                 (tlo, thi)
@@ -299,10 +296,7 @@ unsafe fn apply_range_dim_spans(
                 {
                     return;
                 }
-                (
-                    i64::from(pag_date_month(lo as i32)),
-                    i64::from(pag_date_month(hi as i32)),
-                )
+                (i64::from(pag_date_month(lo as i32)), i64::from(pag_date_month(hi as i32)))
             };
             if klo <= khi {
                 spans.push((klo, khi));
@@ -323,16 +317,7 @@ unsafe fn apply_range_dim_spans(
             }
         }
         spans.truncate(w + 1);
-        sift_agg_preagg_tighten_bound(
-            spec,
-            rd,
-            false,
-            true,
-            true,
-            spans[0].0,
-            true,
-            spans[spans.len() - 1].1,
-        );
+        sift_agg_preagg_tighten_bound(spec, rd, false, true, true, spans[0].0, true, spans[spans.len() - 1].1);
         let b = &mut spec.dim_bound[rdu];
         if spans.len() >= 2 && spans.len() <= usize::from(u16::MAX) && b.nspans == 0 {
             scratch.range_lo.clear();
@@ -402,16 +387,10 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
         }
         let ctxr = &*ctx.cast::<CTwoPreaggCtx>();
         let rows_pass = (*o).rows_pass;
-        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<CSiftPreaggReadSpec>())
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<CSiftPreaggReadSpec>()).fill(0);
         let (cdr, spr) = (&*cd, &mut *spec);
         if !rows_pass {
-            let mut sv = CTwoStarReadView {
-                pred: ptr::null(),
-                npred: 0,
-                pred_dim: ptr::null(),
-                dict: ptr::null(),
-            };
+            let mut sv = CTwoStarReadView { pred: ptr::null(), npred: 0, pred_dim: ptr::null(), dict: ptr::null() };
             sift_f2e_pg_two_star_read_view(ctx, &mut sv);
             if sv.npred > 0 && !sv.pred.is_null() && !sv.pred_dim.is_null() {
                 let preds = sift_pg_base::guard::opt_slice(sv.pred, sv.npred as usize);
@@ -429,8 +408,7 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
                         && p.nvals > 1
                         && p.nvals <= c_int::from(u16::MAX)
                     {
-                        let (vals, nsp) =
-                            sift_f2e_pg_two_star_in_values(ctx, k as i32, p.vals, p.nvals);
+                        let (vals, nsp) = sift_f2e_pg_two_star_in_values(ctx, k as i32, p.vals, p.nvals);
                         if !vals.is_null() {
                             b.nspans = nsp;
                             b.span_lo = vals;

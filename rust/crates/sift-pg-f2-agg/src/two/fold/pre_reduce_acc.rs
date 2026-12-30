@@ -1,13 +1,12 @@
 use super::par::{
-    SIFT_PM_SPECIAL_MASK, cell_bin_count_sum, fsum_put_finite, fsum_shift_down,
-    group_acc_of_f64_sum_finite, two_try_meas_acc,
+    SIFT_PM_SPECIAL_MASK, cell_bin_count_sum, fsum_put_finite, fsum_shift_down, group_acc_of_f64_sum_finite,
+    two_try_meas_acc,
 };
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
-    CTwoCompIndex, CTwoPartBind, CTwoPreaggCtx, NullSubBinOverride, pag_fact_meas, pag_measure,
-    two_preagg_cell_fcnt,
+    CTwoCompIndex, CTwoPartBind, CTwoPreaggCtx, NullSubBinOverride, pag_fact_meas, pag_measure, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::two_preagg_comp_count;
 use crate::two::core::pg::sift_f2pg_two_acc_combine;
@@ -15,9 +14,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SAGG_AVG;
 use sift_f2_agg::two_preagg::comp_exec::{
-    STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR,
-    STWO_AGG_ELEM_MINMAX, STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG, STWO_AGG_FACT_AVG,
-    STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL,
+    STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_MINMAX,
+    STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG, STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL,
 };
 use sift_f2_agg::two_preagg::fold_engine::{
     SAGG_C_F64, SAGG_COUNT_DISTINCT, SAGG_SUM, SIFT_AGG_FSUM_COUNT_MASK, TwoAggDesc,
@@ -106,25 +104,13 @@ fn add_u64_to_i128(dst: &mut CAggAcc, v: u64, n_add: i64) {
 }
 
 #[inline(always)]
-unsafe fn add_count_or_dist(
-    d: &mut CAggAcc,
-    val: u64,
-    is_dist_id: bool,
-    op: u8,
-    nan: u8,
-    is_new: bool,
-) {
+unsafe fn add_count_or_dist(d: &mut CAggAcc, val: u64, is_dist_id: bool, op: u8, nan: u8, is_new: bool) {
     if is_dist_id && op == 2 {
         d.v0 = d.v0.wrapping_add(val);
     } else if op == 1 {
         d.n += val as i64;
     } else {
-        let tmp = CAggAcc {
-            n: val as i64,
-            v0: if is_dist_id { val } else { 0 },
-            v1: 0,
-            aux: 0,
-        };
+        let tmp = CAggAcc { n: val as i64, v0: if is_dist_id { val } else { 0 }, v1: 0, aux: 0 };
         if is_new {
             *d = tmp;
         } else {
@@ -192,11 +178,7 @@ pub(super) unsafe fn accumulate_cell_direct(
         let grpr = &*grp;
         let fcnt = two_preagg_cell_fcnt(cdr, pb, grp);
         let meas_ptr = |m: c_int| {
-            if pb.is_list {
-                pag_fact_meas(cdr, grp, m)
-            } else {
-                pag_measure(grp, m)
-            }
+            if pb.is_list { pag_fact_meas(cdr, grp, m) } else { pag_measure(grp, m) }
         };
         let mut bins_cached: *const [u32; 5] = ptr::null();
         for &aj in active_aggs {
@@ -249,26 +231,11 @@ pub(super) unsafe fn accumulate_cell_direct(
                         null_sub_overrides,
                         &mut bins_cached,
                     );
-                    add_sum_or_count(
-                        d,
-                        sum,
-                        fcnt,
-                        desc.outer_kind == SAGG_SUM,
-                        is_dist_id,
-                        op,
-                        nan,
-                        is_new,
-                    );
+                    add_sum_or_count(d, sum, fcnt, desc.outer_kind == SAGG_SUM, is_dist_id, op, nan, is_new);
                 }
-                STWO_AGG_FACT_AVG
-                | STWO_AGG_ELEM_SUM
-                | STWO_AGG_ELEM_MINMAX
-                | STWO_AGG_ELEM_SUM_AVG => {
-                    let pm = if desc.src == STWO_AGG_FACT_AVG {
-                        meas_ptr(desc.meas)
-                    } else {
-                        pag_measure(grp, desc.meas)
-                    };
+                STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG => {
+                    let pm =
+                        if desc.src == STWO_AGG_FACT_AVG { meas_ptr(desc.meas) } else { pag_measure(grp, desc.meas) };
                     let pmr = &*pm;
                     if desc.arg_cls == SAGG_C_F64
                         && !exact_float
@@ -283,19 +250,14 @@ pub(super) unsafe fn accumulate_cell_direct(
                             continue;
                         }
                         let fv = pmr.u.f;
-                        if fv.sum_hi.is_finite()
-                            && fv.sum_lo.is_finite()
-                            && ((d.n as u64) & FSUM_NAN_BIT) == 0
-                        {
+                        if fv.sum_hi.is_finite() && fv.sum_lo.is_finite() && ((d.n as u64) & FSUM_NAN_BIT) == 0 {
                             let cnt = if desc.src == STWO_AGG_ELEM_SUM_AVG {
                                 (*meas_ptr(desc.meas)).count_nonnull
                             } else {
                                 pmr.count_nonnull
                             };
                             if is_new || d.n == 0 {
-                                group_acc_of_f64_sum_finite(
-                                    fv.sum_hi, fv.sum_lo, cnt as i64, false, d,
-                                );
+                                group_acc_of_f64_sum_finite(fv.sum_hi, fv.sum_lo, cnt as i64, false, d);
                             } else {
                                 fsum_put_finite(d, fv.sum_hi);
                                 if fv.sum_lo != 0.0 {
@@ -313,8 +275,7 @@ pub(super) unsafe fn accumulate_cell_direct(
                     if desc.src == STWO_AGG_ELEM_SUM_AVG {
                         let fnn = (*meas_ptr(desc.meas)).count_nonnull;
                         if desc.arg_cls == SAGG_C_F64 && !exact_float {
-                            tmp.n = (((tmp.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK)
-                                | (fnn & SIFT_AGG_FSUM_COUNT_MASK))
+                            tmp.n = (((tmp.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | (fnn & SIFT_AGG_FSUM_COUNT_MASK))
                                 as i64;
                         } else {
                             tmp.n = fnn as i64;

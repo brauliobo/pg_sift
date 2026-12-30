@@ -1,8 +1,8 @@
 use crate::abi::ws::{
-    JSON_EXTRACT_INEXACT, JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SCL_OBJECT, SCL_SCALAR,
-    SCV_CODE, SCV_F64, SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC,
-    agg_json_exc_raise_try, agg_json_exc_read_try, const_val, f8_exact_int, list_last_str,
-    list_length, list_path_prefix_eq_try, member_payload_try, sift_shred_held_int,
+    JSON_EXTRACT_INEXACT, JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64,
+    SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC, agg_json_exc_raise_try, agg_json_exc_read_try,
+    const_val, f8_exact_int, list_last_str, list_length, list_path_prefix_eq_try, member_payload_try,
+    sift_shred_held_int,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
@@ -40,10 +40,7 @@ unsafe fn bit_at(bits: *const u64, i: u32) -> bool {
 }
 fn child_of(lay: &SiftSrcLayoutC, group: c_int, name: &[u8]) -> c_int {
     unsafe {
-        for (i, l) in (opt_slice(lay.leaf, lay.nleaves.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
+        for (i, l) in (opt_slice(lay.leaf, lay.nleaves.max(0) as usize)).iter().enumerate() {
             if l.parent == group {
                 let nm = CStr::from_ptr(l.name.as_ptr()).to_bytes();
                 if nm == name {
@@ -56,19 +53,11 @@ fn child_of(lay: &SiftSrcLayoutC, group: c_int, name: &[u8]) -> c_int {
 }
 #[inline]
 fn is_value_leaf(l: &SiftSrcLeafC) -> bool {
-    if l.vtype == SCV_F64 {
-        l.typid == FLOAT8OID && !l.astext
-    } else {
-        l.vtype == SCV_CODE && l.typid == TEXTOID
-    }
+    if l.vtype == SCV_F64 { l.typid == FLOAT8OID && !l.astext } else { l.vtype == SCV_CODE && l.typid == TEXTOID }
 }
 #[inline]
 fn make_vstr(ptr: *const c_char, len: u32) -> SiftStrViewC {
-    let mut sv = SiftStrViewC {
-        len,
-        prefix: [0; 4],
-        u: [0; 8],
-    };
+    let mut sv = SiftStrViewC { len, prefix: [0; 4], u: [0; 8] };
     let (l, p) = (len as usize, ptr as *const u8);
     unsafe {
         let pfx = l.min(4);
@@ -147,15 +136,9 @@ pub unsafe fn sift_f1_put_f8_int(
         }
     }
 }
-pub unsafe fn sift_f1_num_match_payload(
-    wanted: *const sift_abi::handles::Const,
-    pay: *const c_char,
-    len: u32,
-) -> i64 {
+pub unsafe fn sift_f1_num_match_payload(wanted: *const sift_abi::handles::Const, pay: *const c_char, len: u32) -> i64 {
     let mut num = 0i64;
-    let ok = unsafe {
-        sift_shred_held_int(pay, len, &mut num) && num == (const_val(wanted.cast()) as i64)
-    };
+    let ok = unsafe { sift_shred_held_int(pay, len, &mut num) && num == (const_val(wanted.cast()) as i64) };
     i64::from(ok)
 }
 pub unsafe fn sift_rs_f1_member_value_leaf(
@@ -171,11 +154,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
             let l = &*lay_ref.leaf.add(g as usize);
             let key = child_of(lay_ref, g, b"key");
             let value = child_of(lay_ref, g, b"value");
-            if l.kind != SCL_OBJECT
-                || l.attno != att
-                || l.parent >= 0
-                || list_length(l.path.cast()) != plen - 1
-            {
+            if l.kind != SCL_OBJECT || l.attno != att || l.parent >= 0 || list_length(l.path.cast()) != plen - 1 {
                 continue;
             }
             let eq = list_path_prefix_eq_try(path, l.path.cast())?;
@@ -183,10 +162,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
                 continue;
             }
             if key >= 0 && value >= 0 {
-                let (kl, vl) = (
-                    &*lay_ref.leaf.add(key as usize),
-                    &*lay_ref.leaf.add(value as usize),
-                );
+                let (kl, vl) = (&*lay_ref.leaf.add(key as usize), &*lay_ref.leaf.add(value as usize));
                 if kl.vtype == SCV_CODE && vl.kind == SCL_SCALAR && !vl.wide && is_value_leaf(vl) {
                     *out = value;
                     return Ok(());
@@ -230,10 +206,7 @@ pub(crate) unsafe fn f1_member_new_impl(
         Ok(m)
     }
 }
-pub(crate) unsafe fn f1_member_unit_impl(
-    m: &mut SiftF1MemberC,
-    read: *const SiftSrcVecC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_member_unit_impl(m: &mut SiftF1MemberC, read: *const SiftSrcVecC) -> Result<(), SiftError> {
     unsafe {
         for p in 0..3 {
             m.vec[p] = read.add(m.slot[p] as usize);
@@ -287,11 +260,7 @@ fn row_element(m: &SiftF1MemberC, o: u32) -> (bool, i64) {
             if bit_at(val.ovf, e) {
                 return (false, -1);
             }
-            let el = if val.isnull.is_null() || *val.isnull.add(e as usize) == 0 {
-                i64::from(e)
-            } else {
-                -2
-            };
+            let el = if val.isnull.is_null() || *val.isnull.add(e as usize) == 0 { i64::from(e) } else { -2 };
             return (true, el);
         }
         (true, -1)
@@ -332,17 +301,10 @@ pub(crate) unsafe fn f1_member_put_impl(
             return Ok(());
         }
         if m.text && el >= 0 {
-            let (code, sv) = (
-                ptr::read_unaligned(val.data.cast::<u32>().add(el as usize)),
-                &mut *data.add(n as usize),
-            );
+            let (code, sv) = (ptr::read_unaligned(val.data.cast::<u32>().add(el as usize)), &mut *data.add(n as usize));
             f1_strview_impl(cx, sv, &*val.dict, code)?;
         } else if m.text {
-            *data.add(n as usize) = SiftStrViewC {
-                len: 0,
-                prefix: [0; 4],
-                u: [0; 8],
-            };
+            *data.add(n as usize) = SiftStrViewC { len: 0, prefix: [0; 4], u: [0; 8] };
         } else if m.typid != FLOAT8OID {
             let mut poisoned = false;
             ptr::write_unaligned(data.cast::<i64>().add(n as usize), 0);
@@ -410,11 +372,7 @@ pub unsafe fn sift_rs_f1_member_doc(
             *out = true;
             return Ok(());
         }
-        let mut v = SiftAggJsonValueC {
-            text: ptr::null(),
-            tlen: 0,
-            value: 0,
-        };
+        let mut v = SiftAggJsonValueC { text: ptr::null(), tlen: 0, value: 0 };
         let x = agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx, &mut v)?;
         if x == JSON_EXTRACT_RAISES as c_int {
             *raises.add((n >> 6) as usize) |= 1u64 << (n & 63);
@@ -427,25 +385,15 @@ pub unsafe fn sift_rs_f1_member_doc(
         if mr.text {
             *data.add(n as usize) = make_vstr(v.text, v.tlen);
         } else if mr.typid == FLOAT8OID {
-            ptr::write_unaligned(
-                data.cast::<f64>().add(n as usize),
-                f64::from_bits(v.value as u64),
-            );
+            ptr::write_unaligned(data.cast::<f64>().add(n as usize), f64::from_bits(v.value as u64));
         } else {
-            ptr::write_unaligned(
-                data.cast::<i64>().add(n as usize),
-                sift_f1_datum_int(mr.typid, v.value),
-            );
+            ptr::write_unaligned(data.cast::<i64>().add(n as usize), sift_f1_datum_int(mr.typid, v.value));
         }
         *out = true;
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f1_member_raise(
-    mr: &SiftF1MemberC,
-    doc: usize,
-    cx: *mut HostMemCtx,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         if let Some((pay, plen)) = fetch_member_payload(doc, mr.path, cx)? {
             agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx)?;

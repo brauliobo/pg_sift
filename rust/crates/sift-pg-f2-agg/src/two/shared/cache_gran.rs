@@ -3,31 +3,28 @@ use crate::common::err_failed;
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::elem::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
-    sift_agg_preagg_cube_has_month_dim, sift_agg_preagg_date_bounds_month_viable,
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, sift_agg_preagg_cube_has_month_dim,
+    sift_agg_preagg_date_bounds_month_viable,
 };
 use crate::preagg::source_plan::sift_preagg_cube_has_cal_leaf;
 use crate::two::core::abi::{
-    CInterval, CSiftPreaggStored, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx,
-    TWO_DATEBIN_MONTH, TWO_KEY_ATTR, TWO_KEY_ELEM, TWO_KEY_MONTH, TWO_KEY_SHIFTED_MONTH,
-    TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_PG_BLCKSZ,
-    TWO_PG_MAX_ALLOC, TWO_PREAGG_PART, TWO_SVEC_BOOL, TWO_SVEC_I32, TWO_SVEC_STRVIEW, cell_day,
-    is_any_month_dim, pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref, resolve_key_kind,
-    vstr_make,
+    CInterval, CSiftPreaggStored, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx, TWO_DATEBIN_MONTH,
+    TWO_KEY_ATTR, TWO_KEY_ELEM, TWO_KEY_MONTH, TWO_KEY_SHIFTED_MONTH, TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY,
+    TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC, TWO_PREAGG_PART, TWO_SVEC_BOOL,
+    TWO_SVEC_I32, TWO_SVEC_STRVIEW, cell_day, is_any_month_dim, pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref,
+    resolve_key_kind, vstr_make,
 };
 use crate::two::core::comp::two_preagg_build_comp_index;
 use crate::two::core::pg::{
-    sift_f2pg_two_dist_span_read, sift_f2pg_two_list_copy, sift_f2pg_two_pfree,
-    sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc,
+    sift_f2pg_two_dist_span_read, sift_f2pg_two_list_copy, sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg,
+    sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc,
 };
 use crate::two::fold::par::{TwoDistSet, TwoFoldGran, two_preagg_cal_key};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_agg::two_preagg::comp_exec::{two_ctx_needs_hybrid_month, two_dist_span_ok};
-use sift_f2_agg::two_preagg::shared_coord::{
-    SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey,
-};
+use sift_f2_agg::two_preagg::shared_coord::{SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
@@ -40,19 +37,12 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
     read_gen: u64,
     read_slot: u32,
 ) -> Result<*mut TwoSharedSel, SiftError> {
-    if ctx.shared.is_null()
-        || !ctx.eev.is_null()
-        || !ctx.sp.entity_star.is_null()
-        || gran.ncells == 0
-    {
+    if ctx.shared.is_null() || !ctx.eev.is_null() || !ctx.sp.entity_star.is_null() || gran.ncells == 0 {
         return Ok(ptr::null_mut());
     }
     unsafe {
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
-        let mapped_nn = ctx
-            .ext
-            .as_ref()
-            .map_or(0, |e| e.mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask);
+        let mapped_nn = ctx.ext.as_ref().map_or(0, |e| e.mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask);
         let sk = SharedSelKey {
             gran: SharedGranKey {
                 relid: sift_f2pg_two_rel_id(read_rel),
@@ -76,21 +66,8 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
         let nc = gran.ncells as usize;
         let mut pass = vec![false; nc];
         let mut sel = vec![0u32; nc];
-        let nsel = two_preagg_filter_cells(
-            ctx,
-            o,
-            cd,
-            gran.cells,
-            gran.ncells,
-            pass.as_mut_ptr(),
-            sel.as_mut_ptr(),
-        )?;
-        let s = Box::into_raw(Box::new(TwoSharedSel {
-            refs: 1,
-            nsel,
-            pass,
-            sel,
-        }));
+        let nsel = two_preagg_filter_cells(ctx, o, cd, gran.cells, gran.ncells, pass.as_mut_ptr(), sel.as_mut_ptr())?;
+        let s = Box::into_raw(Box::new(TwoSharedSel { refs: 1, nsel, pass, sel }));
         sh.caches.sel_put(sk, s as usize);
         Ok(s)
     }
@@ -145,13 +122,7 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
         let mut sc = Box::new(TwoSharedComp {
             refs: 1,
             gran: comp_gran,
-            ix: CTwoCompIndex {
-                cd: ptr::null(),
-                gran: ptr::null(),
-                mask: 0,
-                _pad: 0,
-                slots: ptr::null_mut(),
-            },
+            ix: CTwoCompIndex { cd: ptr::null(), gran: ptr::null(), mask: 0, _pad: 0, slots: ptr::null_mut() },
         });
         preagg_span_ref(sc.gran.span);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sh.span_cx);
@@ -195,11 +166,8 @@ unsafe fn two_preagg_shared_dim_get(
         }
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
         let ext = ctx.ext.as_ref();
-        let month_unit = if is_month {
-            ext.map_or(TWO_MUNIT_MONTH as u8, |e| e.month_unit as u8)
-        } else {
-            TWO_MUNIT_MONTH as u8
-        };
+        let month_unit =
+            if is_month { ext.map_or(TWO_MUNIT_MONTH as u8, |e| e.month_unit as u8) } else { TWO_MUNIT_MONTH as u8 };
         let month_shifted = is_month && ext.is_some_and(|e| e.month_shifted);
         let shift = if month_shifted {
             ext.map_or_else(CInterval::default, |e| e.month_const_iv)
@@ -248,11 +216,8 @@ unsafe fn two_preagg_shared_dim_get(
                 if !two_preagg_cal_key(pb, grp, ctx.ext, false, 0, ptr::null(), &mut val) {
                     continue;
                 }
-                vals[cu].words[0] = if u32::from(vec_type) == TWO_SVEC_I32 {
-                    (val as i32 as u32) as u64
-                } else {
-                    val as u64
-                };
+                vals[cu].words[0] =
+                    if u32::from(vec_type) == TWO_SVEC_I32 { (val as i32 as u32) as u64 } else { val as u64 };
                 valid[cu] = 1;
             } else {
                 let value = if cdr.dim_kind[du] == TWO_PDIM_DATE_DAY {
@@ -264,10 +229,8 @@ unsafe fn two_preagg_shared_dim_get(
                     let dict = &pb.dict[du];
                     let offs = opt_slice(dict.d.off, dict.d.n as usize + 1);
                     let idx = usize::try_from(value).ok();
-                    let (Some(&o0), Some(&o1)) = (
-                        idx.and_then(|j| offs.get(j)),
-                        idx.and_then(|j| offs.get(j + 1)),
-                    ) else {
+                    let (Some(&o0), Some(&o1)) = (idx.and_then(|j| offs.get(j)), idx.and_then(|j| offs.get(j + 1)))
+                    else {
                         ok = false;
                         break;
                     };
@@ -282,12 +245,7 @@ unsafe fn two_preagg_shared_dim_get(
                 valid[cu] = 1;
             }
         }
-        let sd = Box::into_raw(Box::new(TwoSharedDim {
-            refs: 1,
-            ok,
-            vals,
-            valid,
-        }));
+        let sd = Box::into_raw(Box::new(TwoSharedDim { refs: 1, ok, vals, valid }));
         sh.caches.dim_put(dk, sd as usize);
         sd
     }
@@ -355,11 +313,8 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         if (used == 0 && nvalues == 0) || nvalues.max(1) * 8 > TWO_PG_MAX_ALLOC {
             return Ok(ptr::null_mut());
         }
-        let bytes: *mut u8 = if used > 0 {
-            sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span)?
-        } else {
-            ptr::null_mut()
-        };
+        let bytes: *mut u8 =
+            if used > 0 { sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span)? } else { ptr::null_mut() };
         let mut sets = vec![TwoDistSet::default(); gran.ncells as usize];
         let mut values = vec![0i64; nvalues.max(1) as usize];
         let mut off = 0u32;
@@ -367,22 +322,10 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
             let c = sselr.sel[si];
             let grp = pag_group(cdr, gran.cells, c);
             let dref = &*pag_dist_ref(cdr, grp, c_int::from(dim), c_int::from(bin));
-            decode_dist_ref_set(
-                dref,
-                bytes,
-                lo,
-                cap,
-                values.as_mut_ptr(),
-                &mut sets[c as usize],
-                &mut off,
-            );
+            decode_dist_ref_set(dref, bytes, lo, cap, values.as_mut_ptr(), &mut sets[c as usize], &mut off);
         }
         sift_f2pg_two_pfree(bytes.cast());
-        let sd = Box::into_raw(Box::new(TwoSharedDist {
-            refs: 1,
-            sets,
-            values,
-        }));
+        let sd = Box::into_raw(Box::new(TwoSharedDist { refs: 1, sets, values }));
         sh.caches.dist_put(dk, sd as usize);
         Ok(sd)
     }
@@ -450,16 +393,8 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
     if st.granularity != TWO_PREAGG_PART || st.plan_layout.ncubes <= 0 {
         return true;
     }
-    let target_stride = if ctx.cal_stride != 0 {
-        ctx.cal_stride
-    } else {
-        TWO_DATEBIN_MONTH
-    };
-    let date_source = if ctx.cal_stride != 0 {
-        ctx.cal_date_source
-    } else {
-        true
-    };
+    let target_stride = if ctx.cal_stride != 0 { ctx.cal_stride } else { TWO_DATEBIN_MONTH };
+    let date_source = if ctx.cal_stride != 0 { ctx.cal_date_source } else { true };
     unsafe {
         let u = &*ctx.u;
         let rdim: *const u8 = if ctx.range_dim >= 0
@@ -471,9 +406,7 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
         };
         for c in 0..(st.plan_layout.ncubes as usize) {
             let cd = &st.plan_layout.cube[c];
-            if ctx.month_leaf >= 0
-                && !sift_preagg_cube_has_cal_leaf(cd, ctx.month_leaf, target_stride, date_source)
-            {
+            if ctx.month_leaf >= 0 && !sift_preagg_cube_has_cal_leaf(cd, ctx.month_leaf, target_stride, date_source) {
                 continue;
             }
             let mut cube_ok = true;
@@ -503,10 +436,7 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
         false
     }
 }
-pub(crate) unsafe fn two_preagg_prune_stored_static(
-    ctx: &mut CTwoPreaggCtx,
-    host: *mut sift_abi::HostRel,
-) -> bool {
+pub(crate) unsafe fn two_preagg_prune_stored_static(ctx: &mut CTwoPreaggCtx, host: *mut sift_abi::HostRel) -> bool {
     if ctx.stored.is_null() {
         return true;
     }

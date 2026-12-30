@@ -17,8 +17,7 @@ pub struct SiftRsStarLazyMatchIndexKeysAtArgs {
 }
 impl core::fmt::Debug for SiftRsStarLazyMatchIndexKeysAtArgs {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsStarLazyMatchIndexKeysAtArgs")
-            .finish_non_exhaustive()
+        f.debug_struct("SiftRsStarLazyMatchIndexKeysAtArgs").finish_non_exhaustive()
     }
 }
 pub unsafe fn sift_rs_star_lazy_match_index_keys_at(
@@ -67,12 +66,5 @@ pub fn sift_rs_star_lazy_const_op_ok(
     op_inputcollid: u32,
     opcode: u32,
 ) -> bool {
-    lazy_const_op_matches(
-        opno,
-        strategy,
-        bt_equal_strategy,
-        indcollation,
-        op_inputcollid,
-        opcode,
-    )
+    lazy_const_op_matches(opno, strategy, bt_equal_strategy, indcollation, op_inputcollid, opcode)
 }

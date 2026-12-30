@@ -1,14 +1,9 @@
 use sift_codec::fsst::{FSST_ESCAPE, FsstTable};
-use sift_codec::fsst_c_table::{
-    SiftFsst, index_table, load_le_bytes, longest_code, set_symbol, write_rust_table_to_c,
-};
+use sift_codec::fsst_c_table::{SiftFsst, index_table, load_le_bytes, longest_code, set_symbol, write_rust_table_to_c};
 
 #[test]
 fn fsst_c_table_longest_match_and_fallback() {
-    let mut t = SiftFsst {
-        nsym: 3,
-        ..SiftFsst::default()
-    };
+    let mut t = SiftFsst { nsym: 3, ..SiftFsst::default() };
     set_symbol(&mut t, 0, b"a");
     set_symbol(&mut t, 1, b"ab");
     set_symbol(&mut t, 2, b"abcd");

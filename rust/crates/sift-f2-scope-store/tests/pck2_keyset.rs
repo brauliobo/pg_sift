@@ -1,6 +1,4 @@
-use sift_f2_scope_store::pck2_keyset::{
-    KeyMemberSet, PCK2_KEY_INDEX_MAX_MEMBERS, PCK2_KEY_INDEX_MAX_SPAN,
-};
+use sift_f2_scope_store::pck2_keyset::{KeyMemberSet, PCK2_KEY_INDEX_MAX_MEMBERS, PCK2_KEY_INDEX_MAX_SPAN};
 
 #[test]
 fn empty_and_single_variants() {
@@ -28,35 +26,17 @@ fn bitset_variant_handles_negative_and_boundary_members() {
     let probes = [-101, -100, -50, -1, 0, 63, 64, 65, 128, 129];
     let mut keep = vec![false; probes.len()];
     set.probe_slice(&probes, &mut keep);
-    assert_eq!(
-        keep,
-        vec![
-            false, true, false, true, true, true, true, false, true, false
-        ]
-    );
+    assert_eq!(keep, vec![false, true, false, true, true, true, true, false, true, false]);
 }
 
 #[test]
 fn hash32_variant_handles_u32_max_sentinel() {
     let members = [10i64, 100_000, i64::from(u32::MAX)];
     let set = KeyMemberSet::from_sorted_members(&members);
-    assert!(matches!(
-        set,
-        KeyMemberSet::Hash32 {
-            has_sentinel: true,
-            ..
-        }
-    ));
+    assert!(matches!(set, KeyMemberSet::Hash32 { has_sentinel: true, .. }));
     assert!(set.byte_size() > 0);
 
-    let probes = [
-        -1,
-        0,
-        10,
-        100_000,
-        i64::from(u32::MAX),
-        i64::from(u32::MAX) + 1,
-    ];
+    let probes = [-1, 0, 10, 100_000, i64::from(u32::MAX), i64::from(u32::MAX) + 1];
     let mut keep = vec![false; probes.len()];
     set.probe_slice(&probes, &mut keep);
     assert_eq!(keep, vec![false, false, true, true, true, false]);
@@ -66,13 +46,7 @@ fn hash32_variant_handles_u32_max_sentinel() {
 fn hash64_variant_handles_negative_and_u64_max_sentinel() {
     let members = [i64::MIN, -1i64, 0, 1i64 << 40, i64::MAX];
     let set = KeyMemberSet::from_sorted_members(&members);
-    assert!(matches!(
-        set,
-        KeyMemberSet::Hash64 {
-            has_sentinel: true,
-            ..
-        }
-    ));
+    assert!(matches!(set, KeyMemberSet::Hash64 { has_sentinel: true, .. }));
     assert!(set.byte_size() > 0);
 
     let probes = [i64::MIN, -2, -1, 0, 1, 1i64 << 40, i64::MAX];
@@ -99,11 +73,7 @@ fn too_large_and_interrupt_propagation() {
     let mut calls = 0usize;
     let err = single.probe_slice_with(&probes, &mut keep, || {
         calls += 1;
-        if calls == 2 {
-            Err("interrupted")
-        } else {
-            Ok(())
-        }
+        if calls == 2 { Err("interrupted") } else { Ok(()) }
     });
     assert_eq!(err, Err("interrupted"));
     assert_eq!(calls, 2);

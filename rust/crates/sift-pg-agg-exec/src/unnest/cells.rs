@@ -1,33 +1,24 @@
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::{
-    CSiftAggCall, CSiftAggExt, CSiftAggSpec, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS,
-    SIFT_STAR_MAX_KEYS,
+    CSiftAggCall, CSiftAggExt, CSiftAggSpec, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 use crate::common::agg_class_of_oid;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::c_int;
 use sift_agg_exec::unnest::plan::{
-    CellsDimMeta, SAGG_J_RANGE_SMALL, SAGG_SRC_ELEM, cells_agg_ok, cells_attr_col_ok,
-    cells_filter_dims_f2_ok, cells_filter_dims_ok, leaf_stored_type, two_fact_probe_ok,
+    CellsDimMeta, SAGG_J_RANGE_SMALL, SAGG_SRC_ELEM, cells_agg_ok, cells_attr_col_ok, cells_filter_dims_f2_ok,
+    cells_filter_dims_ok, leaf_stored_type, two_fact_probe_ok,
 };
 pub fn sift_rs_un_leaf_type(kind: u32, lane: c_int, flags: u32, store: u32, col_type: u32) -> u32 {
     leaf_stored_type(kind, lane, flags, store, col_type)
 }
-pub unsafe fn sift_agg_cells_agg_ok(
-    spec: *const CSiftAggSpec,
-    a: *const CSiftAggCall,
-    allow_f2: bool,
-) -> bool {
+pub unsafe fn sift_agg_cells_agg_ok(spec: *const CSiftAggSpec, a: *const CSiftAggCall, allow_f2: bool) -> bool {
     unsafe {
         if spec.is_null() || a.is_null() {
             return false;
         }
         let (sp, call, exact_float) = (&*spec, &*a, &sift_agg_exact_float);
-        let (has_ext, elem_fn) = if sp.ext.is_null() {
-            (false, 0)
-        } else {
-            (true, (*sp.ext).elem.r#fn)
-        };
+        let (has_ext, elem_fn) = if sp.ext.is_null() { (false, 0) } else { (true, (*sp.ext).elem.r#fn) };
         let cls = agg_class_of_oid(call.arg.typid);
         cells_agg_ok(
             call.kind,
@@ -58,8 +49,7 @@ pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64
             let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
             for a in aggs {
                 let c = &a.arg;
-                if c.src == SAGG_SRC_ELEM && c.slot >= 0 && (c.slot as usize) < SIFT_AGG_XELEM_COLS
-                {
+                if c.src == SAGG_SRC_ELEM && c.slot >= 0 && (c.slot as usize) < SIFT_AGG_XELEM_COLS {
                     mask |= 1u64 << (c.slot as u32);
                 }
             }
@@ -67,8 +57,7 @@ pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64
         if !sp.key.is_null() && sp.nkeys > 0 {
             let keys = crate::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize);
             for k in keys {
-                if k.derive == 0 && k.src == SAGG_SRC_ELEM && k.slot >= 0 && (k.slot as usize) < 64
-                {
+                if k.derive == 0 && k.src == SAGG_SRC_ELEM && k.slot >= 0 && (k.slot as usize) < 64 {
                     mask |= 1u64 << (k.slot as u32);
                 }
             }
@@ -119,9 +108,7 @@ pub unsafe fn sift_agg_cells_filter_dims(x: *const CSiftAggExt) -> bool {
     }
     let ext = unsafe { &*x };
     let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
-    let metas: Vec<CellsDimMeta> = (0..nd)
-        .map(|d| dim_to_meta(ext, d, ext.dim[d].ftype, ext.dim[d].ktype))
-        .collect();
+    let metas: Vec<CellsDimMeta> = (0..nd).map(|d| dim_to_meta(ext, d, ext.dim[d].ftype, ext.dim[d].ktype)).collect();
     cells_filter_dims_ok(&metas)
 }
 pub unsafe fn sift_rs_un_filter_dims_f2(
@@ -164,11 +151,7 @@ pub unsafe fn sift_rs_un_filter_dims_f2(
         true
     }
 }
-pub unsafe fn sift_rs_un_attr_col_ok(
-    k: *const CSiftAggCol,
-    is_native: bool,
-    allow_bool: bool,
-) -> bool {
+pub unsafe fn sift_rs_un_attr_col_ok(k: *const CSiftAggCol, is_native: bool, allow_bool: bool) -> bool {
     if k.is_null() {
         return false;
     }

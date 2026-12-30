@@ -8,29 +8,23 @@ use sift_pg_f1::core::mirror::{
     MirrorHeaderC, MirrorRangeC, seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate,
 };
 use sift_pg_f1::core::misc_state::{
-    SiftKeyRangeC, sift_rs_f1_key_range_build, sift_rs_f1_maint_tick_due,
-    sift_rs_f1_track_made_before, sift_rs_f1_track_made_push, sift_rs_f1_wbuf_xst_cached,
-    sift_rs_f1_wbuf_xst_store, wbuf_xst_forget,
+    SiftKeyRangeC, sift_rs_f1_key_range_build, sift_rs_f1_maint_tick_due, sift_rs_f1_track_made_before,
+    sift_rs_f1_track_made_push, sift_rs_f1_wbuf_xst_cached, sift_rs_f1_wbuf_xst_store, wbuf_xst_forget,
 };
 use sift_pg_f1::core::order_bound::{
-    BoundKeyC, sift_colk_bound_order, sift_colk_cut_near, sift_colk_slice_bound,
-    sift_colk_unit_rows,
+    BoundKeyC, sift_colk_bound_order, sift_colk_cut_near, sift_colk_slice_bound, sift_colk_unit_rows,
 };
 use sift_pg_f1::core::tbl_cost::{
     sift_rs_f1_tbl_bitmap_price, sift_rs_f1_tbl_index_price, sift_rs_f1_tbl_seq_cost_add,
     sift_rs_f1_tbl_window_distinct,
 };
 use sift_pg_f1::core::wide::{
-    SiftW128C, sift_col_decimal_to_w128, sift_col_numimg_digits, sift_col_numimg_from_text,
-    sift_col_numimg_to_text, sift_col_numimg_valid, sift_col_w128_to_decimal,
+    SiftW128C, sift_col_decimal_to_w128, sift_col_numimg_digits, sift_col_numimg_from_text, sift_col_numimg_to_text,
+    sift_col_numimg_valid, sift_col_w128_to_decimal,
 };
-use sift_pg_f1::core::xstamp::{
-    SiftXStampC, SiftXWaitC, sift_xstamp_pack, sift_xstamp_union, sift_xwait_note,
-};
+use sift_pg_f1::core::xstamp::{SiftXStampC, SiftXWaitC, sift_xstamp_pack, sift_xstamp_union, sift_xwait_note};
 use sift_pg_f1::pagg::super_leaf::sift_cpagg_super_leaf;
-use sift_pg_f1::pagg::types::{
-    SiftCAggC, SiftCSuperLeafC, sift_cpagg_cal_cell, sift_cpagg_cal_key_ok,
-};
+use sift_pg_f1::pagg::types::{SiftCAggC, SiftCSuperLeafC, sift_cpagg_cal_cell, sift_cpagg_cal_key_ok};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -52,9 +46,7 @@ fn wide_decimal_w128_and_numimg_roundtrip() {
     let mut img = [0u8; 64];
     let mut dscale = 0i32;
     // SAFETY: valid C string literal and 64-byte output buffer.
-    let ilen = unsafe {
-        sift_col_numimg_from_text(c"-987654.3210".as_ptr(), img.as_mut_ptr(), &mut dscale)
-    };
+    let ilen = unsafe { sift_col_numimg_from_text(c"-987654.3210".as_ptr(), img.as_mut_ptr(), &mut dscale) };
     assert!(ilen > 0);
     assert_eq!(dscale, 4);
     // SAFETY: `img` holds `ilen` initialized bytes.
@@ -62,15 +54,7 @@ fn wide_decimal_w128_and_numimg_roundtrip() {
 
     let mut out = [0; 64];
     // SAFETY: `img` and `out` are valid for their lengths.
-    let olen = unsafe {
-        sift_col_numimg_to_text(
-            img.as_ptr(),
-            ilen,
-            dscale,
-            out.as_mut_ptr(),
-            out.len() as u32,
-        )
-    };
+    let olen = unsafe { sift_col_numimg_to_text(img.as_ptr(), ilen, dscale, out.as_mut_ptr(), out.len() as u32) };
     assert!(olen > 0);
     // SAFETY: `sift_col_numimg_to_text` NUL-terminates `out`.
     let rendered = unsafe { core::ffi::CStr::from_ptr(out.as_ptr()) }.to_str();
@@ -157,11 +141,7 @@ fn calendar_super_leaf_and_codes_below_work() {
 
 #[test]
 fn xstamp_order_bound_tbl_cost_and_contains1() {
-    let mut wait = SiftXWaitC {
-        top: 100,
-        n: 0,
-        xid: [0; 64],
-    };
+    let mut wait = SiftXWaitC { top: 100, n: 0, xid: [0; 64] };
     // SAFETY: `wait` is a valid mutable `SiftXWaitC`.
     assert!(unsafe { sift_xwait_note(&mut wait, 98) });
     // SAFETY: `wait` is a valid mutable `SiftXWaitC`.
@@ -182,20 +162,8 @@ fn xstamp_order_bound_tbl_cost_and_contains1() {
     assert_ne!(s1.open, 0);
 
     let bk = [
-        BoundKeyC {
-            k: [10, i64::MIN, i64::MIN],
-            nul: [false; 3],
-            has_tid: false,
-            tid: 0,
-            rows: 100,
-        },
-        BoundKeyC {
-            k: [20, i64::MIN, i64::MIN],
-            nul: [false; 3],
-            has_tid: false,
-            tid: 0,
-            rows: 100,
-        },
+        BoundKeyC { k: [10, i64::MIN, i64::MIN], nul: [false; 3], has_tid: false, tid: 0, rows: 100 },
+        BoundKeyC { k: [20, i64::MIN, i64::MIN], nul: [false; 3], has_tid: false, tid: 0, rows: 100 },
     ];
     let cmp_ord =
         // SAFETY: pointers refer to valid `BoundKeyC` elements.
@@ -224,11 +192,7 @@ fn xstamp_order_bound_tbl_cost_and_contains1() {
 fn mirror_and_misc_state_work() {
     let mut blk = [0u8; 64];
     let payload = *b"0123456789abcdef";
-    let r = MirrorRangeC {
-        off: 100,
-        len: 16,
-        at: 40,
-    };
+    let r = MirrorRangeC { off: 100, len: 16, at: 40 };
     blk[40..56].copy_from_slice(&payload);
     blk[24..32].copy_from_slice(&r.off.to_le_bytes());
     blk[32..36].copy_from_slice(&r.len.to_le_bytes());
@@ -286,9 +250,7 @@ fn mirror_and_misc_state_work() {
     // SAFETY: all-zero `SiftKeyRangeC` is valid.
     let mut kr: SiftKeyRangeC = FromZeros::new_zeroed();
     // SAFETY: `cut` has 1 entry and `kr` is writable.
-    assert!(unsafe {
-        sift_rs_f1_key_range_build(cut.as_ptr(), 1, Some(stub_leaf_keys), ptr::null(), &mut kr)
-    });
+    assert!(unsafe { sift_rs_f1_key_range_build(cut.as_ptr(), 1, Some(stub_leaf_keys), ptr::null(), &mut kr) });
     assert_eq!(kr.keys.lo.ncomp, 1);
     assert!(!kr.shared);
 }

@@ -10,8 +10,8 @@ use super::*;
 use crate::f2::cube::abi::{SiftScopeBaseBinsC, SiftScopeMetaC, SiftScopeNeedMaskC};
 use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_ensure_topk};
 use crate::scope::store::cfg::maps::{
-    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_maps_possible, sift_f2s_plain_leaf,
-    sift_f2s_ring_kind, sift_f2s_supported,
+    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_maps_possible, sift_f2s_plain_leaf, sift_f2s_ring_kind,
+    sift_f2s_supported,
 };
 use crate::scope::store::cfg::structs::{
     CScopeCfgFull, CScopeMapMeasures, sift_pg_scope_spec_at, sift_pg_store_is_table,
@@ -20,9 +20,8 @@ use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 use crate::scope::store::lineage::api::sift_f2s_dims_layout;
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::pg::{
-    sift_pg_w4_close_reader, sift_pg_w4_index_close_nolock, sift_pg_w4_plan_map_put,
-    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w4_try_index_open,
-    sift_pg_w4_xs_fallback,
+    sift_pg_w4_close_reader, sift_pg_w4_index_close_nolock, sift_pg_w4_plan_map_put, sift_pg_w4_rel_close_nolock,
+    sift_pg_w4_table_close_nolock, sift_pg_w4_try_index_open, sift_pg_w4_xs_fallback,
 };
 use core::mem::size_of;
 use core::ptr;
@@ -115,8 +114,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
         let mut cached_maps: CScopeMapMeasures = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut dims_layout: CScopeLayoutFull = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut base_bins: SiftScopeBaseBinsC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let (mut has_base_bins, mut summary_gen, mut topk, mut rings) =
-            (false, 0u64, 0i32, ptr::null_mut());
+        let (mut has_base_bins, mut summary_gen, mut topk, mut rings) = (false, 0u64, 0i32, ptr::null_mut());
         let mut have_meta = if owner != rel.cast() {
             sift_scope_plan_synopsis_fill_layout(
                 rel.cast(),
@@ -135,15 +133,11 @@ pub unsafe fn sift_f2_scope_layout_storage(
         };
         if !have_meta {
             let (mut plan, mut owner_plan) = (ptr::null::<u8>(), ptr::null::<u8>());
-            crate::pg_result(rel.cast(), || {
-                sift_pg_w4_plan_cache_get(rel.cast(), &mut plan)
-            });
+            crate::pg_result(rel.cast(), || sift_pg_w4_plan_cache_get(rel.cast(), &mut plan));
             if owner == rel.cast() {
                 owner_plan = plan;
             } else {
-                crate::pg_result(owner.cast(), || {
-                    sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan)
-                });
+                crate::pg_result(owner.cast(), || sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan));
             }
             let sref = sift_scope_storage_ref(storage_ptr, plan.cast(), ord);
             if !sref.is_null() {
@@ -159,9 +153,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                     (&raw mut base_bins).cast(),
                 ) {
                     have_meta = true;
-                    if !sift_pg_store_is_table(store_ptr.cast())
-                        || schema_hash == (*store.schema).hash
-                    {
+                    if !sift_pg_store_is_table(store_ptr.cast()) || schema_hash == (*store.schema).hash {
                         if sift_f2s_maps_possible(store_ptr.cast(), (&raw const sc).cast()) {
                             let _ = sift_f2s_bind_maps(
                                 (&raw mut sc).cast(),
@@ -198,8 +190,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                 return Ok(());
                             }
                             have_meta = true;
-                            let mut meta: SiftScopeMetaC =
-                                sift_pg_base::zero::FromZeros::new_zeroed();
+                            let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
                             sift_f2_scope_open_ref(
                                 owner.cast(),
                                 sref2,
@@ -208,10 +199,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                             );
                             let meta_res: Result<(), sift_host::SiftError> = (|| {
                                 if schema_matches_store(store_ptr, &meta) {
-                                    if sift_f2s_maps_possible(
-                                        store_ptr.cast(),
-                                        (&raw const sc).cast(),
-                                    ) {
+                                    if sift_f2s_maps_possible(store_ptr.cast(), (&raw const sc).cast()) {
                                         sift_pg_base::guard::copy_opt(
                                             (&raw const meta.map_meas).cast::<u8>(),
                                             (&raw mut cached_maps).cast::<u8>(),
@@ -229,16 +217,11 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                         (&raw mut dims_layout).cast(),
                                     );
                                     dims_layout.has_entity_month =
-                                        (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0
-                                            && meta.entity_month.len > 0;
-                                    dims_layout.has_em_day_masks = dims_layout.has_entity_month
-                                        && (meta.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
-                                    dims_layout.has_dsets =
-                                        (meta.hdr.flags & SIFT_SMETA_DSETS) != 0;
-                                    sift_f2s_list_cube_layout(
-                                        (&raw const meta).cast(),
-                                        (&raw mut dims_layout).cast(),
-                                    );
+                                        (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
+                                    dims_layout.has_em_day_masks =
+                                        dims_layout.has_entity_month && (meta.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
+                                    dims_layout.has_dsets = (meta.hdr.flags & SIFT_SMETA_DSETS) != 0;
+                                    sift_f2s_list_cube_layout((&raw const meta).cast(), (&raw mut dims_layout).cast());
                                     has_base_bins = meta.has_base_bins;
                                     sift_pg_base::guard::copy_opt(
                                         meta.base_bins.as_ptr().cast::<u8>(),
@@ -276,8 +259,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                     has_base_bins,
                                     &base_bins,
                                 )
-                            })(
-                            );
+                            })();
                             sift_scope_meta_close(&mut meta);
                             meta_res
                         })();
@@ -309,36 +291,24 @@ pub unsafe fn sift_f2_scope_layout_storage(
         out.ring_cols = rings;
         out.topk = topk;
         out.member_col = i32::from((*cols.add(sc.member_leaf as usize)).attno);
-        out.time_col = if sc.time_leaf >= 0 {
-            i32::from((*cols.add(sc.time_leaf as usize)).attno)
-        } else {
-            0
-        };
+        out.time_col = if sc.time_leaf >= 0 { i32::from((*cols.add(sc.time_leaf as usize)).attno) } else { 0 };
         out.has_entity_month = dims_layout.has_entity_month;
         out.has_em_day_masks = dims_layout.has_em_day_masks;
         out.has_dsets = dims_layout.has_dsets;
         out.nmeas = i32::from(sc.shape.nmeas);
-        out.float_meas = CSiftMeasMask {
-            w: sc.shape.float_meas.w,
-        };
+        out.float_meas = CSiftMeasMask { w: sc.shape.float_meas.w };
         out.ndims = dims_layout.ndims;
         out.nrollups = dims_layout.nrollups;
         out.nlist_cubes = dims_layout.nlist_cubes;
         out.dims = dims_layout.dims;
         out.rollups = dims_layout.rollups;
         out.list_cubes = dims_layout.list_cubes;
-        let bin_mask = CSiftMeasMask {
-            w: sc.shape.bin_meas.w,
-        };
+        let bin_mask = CSiftMeasMask { w: sc.shape.bin_meas.w };
         for m in 0..usize::from(sc.shape.nmeas).min(SIFT_SCOPE_MEAS_CAP) {
             let lf = sc.meas_leaf[m];
             let cd = &*cols.add(lf as usize);
             out.meas_col[m] = i32::from(cd.attno);
-            out.meas_path[m] = if sc.path_meas.test(m as u32) {
-                lf + 1
-            } else {
-                0
-            };
+            out.meas_path[m] = if sc.path_meas.test(m as u32) { lf + 1 } else { 0 };
             out.meas_scale[m] = cd.scale as i8;
             if bin_mask.test(m as u32) {
                 out.bin_meas.set(m as u32);
@@ -368,11 +338,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
         true
     }
 }
-pub(crate) unsafe fn sift_f2_scope_layout(
-    rel: *mut HostRel,
-    ord: i32,
-    out: *mut CScopeLayoutFull,
-) -> bool {
+pub(crate) unsafe fn sift_f2_scope_layout(rel: *mut HostRel, ord: i32, out: *mut CScopeLayoutFull) -> bool {
     let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
     unsafe { sift_f2_scope_layout_storage(&st, ord, out) }
 }

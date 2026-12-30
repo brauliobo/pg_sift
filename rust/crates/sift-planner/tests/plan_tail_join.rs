@@ -1,6 +1,6 @@
 use sift_abi::pg::{
-    BTLESS_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, DATEOID, FLOAT4OID, FLOAT8OID, INT4OID,
-    INT8OID, INVALID_OID, NUMERICOID, TEXTOID,
+    BTLESS_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, INVALID_OID,
+    NUMERICOID, TEXTOID,
 };
 use sift_planner::join::pair_period::PG_DATE_LAST_FINITE_DAY;
 use sift_planner::join::pair_period::pair_flag_attno_valid;
@@ -81,37 +81,12 @@ fn func_name_and_date_op_classifiers() {
         assert_eq!(pt_date_op_kind(oid), want);
     }
 
-    assert!(pt_is_plain_count_agg(
-        0,
-        PG_AGGKIND_NORMAL,
-        PG_F_COUNT_STAR,
-        INT8OID
-    ));
-    assert!(pt_is_plain_count_agg(
-        0,
-        PG_AGGKIND_NORMAL,
-        PG_F_COUNT_ANY,
-        INT8OID
-    ));
-    assert!(!pt_is_plain_count_agg(
-        1,
-        PG_AGGKIND_NORMAL,
-        PG_F_COUNT_STAR,
-        INT8OID
-    ));
+    assert!(pt_is_plain_count_agg(0, PG_AGGKIND_NORMAL, PG_F_COUNT_STAR, INT8OID));
+    assert!(pt_is_plain_count_agg(0, PG_AGGKIND_NORMAL, PG_F_COUNT_ANY, INT8OID));
+    assert!(!pt_is_plain_count_agg(1, PG_AGGKIND_NORMAL, PG_F_COUNT_STAR, INT8OID));
     assert!(!pt_is_plain_count_agg(0, b'o', PG_F_COUNT_STAR, INT8OID));
-    assert!(!pt_is_plain_count_agg(
-        0,
-        PG_AGGKIND_NORMAL,
-        PG_F_DATE_PLI,
-        INT8OID
-    ));
-    assert!(!pt_is_plain_count_agg(
-        0,
-        PG_AGGKIND_NORMAL,
-        PG_F_COUNT_STAR,
-        INT4OID
-    ));
+    assert!(!pt_is_plain_count_agg(0, PG_AGGKIND_NORMAL, PG_F_DATE_PLI, INT8OID));
+    assert!(!pt_is_plain_count_agg(0, PG_AGGKIND_NORMAL, PG_F_COUNT_STAR, INT4OID));
 }
 
 #[test]
@@ -126,59 +101,29 @@ fn notnull_relkind_and_date_shift_placement() {
 
     assert_eq!(
         plan_date_shift_keys(2, 32, 0, DATEOID, false, true, 0, SAGG_SRC_DIM, false),
-        Some(DateShiftKeyPlan {
-            append_base: true,
-            append_shift: true,
-        })
+        Some(DateShiftKeyPlan { append_base: true, append_shift: true })
     );
-    assert_eq!(
-        plan_date_shift_keys(31, 32, 0, DATEOID, false, true, 0, SAGG_SRC_DIM, false),
-        None
-    );
+    assert_eq!(plan_date_shift_keys(31, 32, 0, DATEOID, false, true, 0, SAGG_SRC_DIM, false), None);
     assert_eq!(
         plan_date_shift_keys(31, 32, 0, DATEOID, true, true, 0, SAGG_SRC_DIM, false),
-        Some(DateShiftKeyPlan {
-            append_base: false,
-            append_shift: true,
-        })
+        Some(DateShiftKeyPlan { append_base: false, append_shift: true })
     );
-    assert_eq!(
-        plan_date_shift_keys(0, 32, 1, DATEOID, false, false, 0, 0, false),
-        None
-    );
-    assert_eq!(
-        plan_date_shift_keys(0, 32, 0, INT4OID, false, false, 0, 0, false),
-        None
-    );
-    assert_eq!(
-        plan_date_shift_keys(0, 32, 0, DATEOID, false, true, 0, 0, false),
-        None
-    );
+    assert_eq!(plan_date_shift_keys(0, 32, 1, DATEOID, false, false, 0, 0, false), None);
+    assert_eq!(plan_date_shift_keys(0, 32, 0, INT4OID, false, false, 0, 0, false), None);
+    assert_eq!(plan_date_shift_keys(0, 32, 0, DATEOID, false, true, 0, 0, false), None);
 }
 
 #[test]
 fn filter_presence_fcol_and_freg_decisions() {
     assert_eq!(plan_presence_qual(false, false, false, 0), Some(true));
-    assert_eq!(
-        plan_presence_qual(false, false, true, PG_BOOLTEST_IS_TRUE),
-        Some(true)
-    );
-    assert_eq!(
-        plan_presence_qual(false, false, true, PG_BOOLTEST_IS_NOT_TRUE),
-        Some(false)
-    );
+    assert_eq!(plan_presence_qual(false, false, true, PG_BOOLTEST_IS_TRUE), Some(true));
+    assert_eq!(plan_presence_qual(false, false, true, PG_BOOLTEST_IS_NOT_TRUE), Some(false));
     assert_eq!(plan_presence_qual(false, false, true, 2), None);
     assert_eq!(plan_presence_qual(true, false, false, 0), None);
-    assert_eq!(
-        plan_presence_qual(true, true, true, PG_BOOLTEST_IS_NOT_TRUE),
-        Some(false)
-    );
+    assert_eq!(plan_presence_qual(true, true, true, PG_BOOLTEST_IS_NOT_TRUE), Some(false));
 
     assert!(is_xflag_vatt(true, SIFT_AGG_XFLAG_VATT));
-    assert!(is_xflag_vatt(
-        true,
-        SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS - 1
-    ));
+    assert!(is_xflag_vatt(true, SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS - 1));
     assert!(!is_xflag_vatt(true, SIFT_AGG_XFLAG_VATT - 1));
     assert!(!is_xflag_vatt(true, SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS));
     assert!(!is_xflag_vatt(false, SIFT_AGG_XFLAG_VATT));
@@ -194,51 +139,23 @@ fn filter_presence_fcol_and_freg_decisions() {
 
 #[test]
 fn rows_out_slots_and_dim_wide_ref_planning() {
-    let k0 = DimKeyId {
-        src: SAGG_SRC_DIM,
-        dim: 0,
-        slot: 0,
-        attno: 0,
-    };
-    let k1 = DimKeyId {
-        src: SAGG_SRC_DIM,
-        dim: 1,
-        slot: 2,
-        attno: 0,
-    };
+    let k0 = DimKeyId { src: SAGG_SRC_DIM, dim: 0, slot: 0, attno: 0 };
+    let k1 = DimKeyId { src: SAGG_SRC_DIM, dim: 1, slot: 2, attno: 0 };
     assert_eq!(upsert_dim_key_slot(&[k0], 32, k0), Some((0, false)));
     assert_eq!(upsert_dim_key_slot(&[k0], 32, k1), Some((1, true)));
     assert_eq!(upsert_dim_key_slot(&[k0], 1, k1), None);
 
-    assert_eq!(
-        upsert_unbinned_col_key(3, 32, &[0], true, |k| k == 0 || k == 2),
-        Some((2, false))
-    );
-    assert_eq!(
-        upsert_unbinned_col_key(2, 32, &[0], false, |k| k == 0),
-        None
-    );
-    assert_eq!(
-        upsert_unbinned_col_key(2, 32, &[0], true, |k| k == 0),
-        Some((2, true))
-    );
+    assert_eq!(upsert_unbinned_col_key(3, 32, &[0], true, |k| k == 0 || k == 2), Some((2, false)));
+    assert_eq!(upsert_unbinned_col_key(2, 32, &[0], false, |k| k == 0), None);
+    assert_eq!(upsert_unbinned_col_key(2, 32, &[0], true, |k| k == 0), Some((2, true)));
     assert_eq!(upsert_unbinned_col_key(32, 32, &[], true, |_| false), None);
 
     assert_eq!(plan_dim_wide_ref_slot(0, -1, &[], &[], 0, 8), None);
     assert_eq!(plan_dim_wide_ref_slot(3, 8, &[], &[], 0, 8), None);
     assert_eq!(plan_dim_wide_ref_slot(3, -1, &[(3, 0)], &[], 0, 8), None);
-    assert_eq!(
-        plan_dim_wide_ref_slot(3, -1, &[(3, 2)], &[(4, 0), (5, 0)], 0b10, 8),
-        Some((1, false))
-    );
-    assert_eq!(
-        plan_dim_wide_ref_slot(3, -1, &[(1, 0)], &[(2, 0)], 0, 8),
-        Some((1, true))
-    );
-    assert_eq!(
-        plan_dim_wide_ref_slot(3, -1, &[], &[(2, 0), (4, 0)], 0, 2),
-        None
-    );
+    assert_eq!(plan_dim_wide_ref_slot(3, -1, &[(3, 2)], &[(4, 0), (5, 0)], 0b10, 8), Some((1, false)));
+    assert_eq!(plan_dim_wide_ref_slot(3, -1, &[(1, 0)], &[(2, 0)], 0, 8), Some((1, true)));
+    assert_eq!(plan_dim_wide_ref_slot(3, -1, &[], &[(2, 0), (4, 0)], 0, 2), None);
 }
 
 #[test]
@@ -250,35 +167,19 @@ fn shared_reduce_coercion_planning() {
 
     assert_eq!(
         plan_avg_outer_coercion(FLOAT8OID, FLOAT8OID),
-        AvgOuterPlan {
-            num_cast: AvgNumCast::None,
-            den_to_float8: true,
-            zero_is_float8: true,
-        }
+        AvgOuterPlan { num_cast: AvgNumCast::None, den_to_float8: true, zero_is_float8: true }
     );
     assert_eq!(
         plan_avg_outer_coercion(FLOAT4OID, FLOAT8OID),
-        AvgOuterPlan {
-            num_cast: AvgNumCast::Float4ToFloat8,
-            den_to_float8: true,
-            zero_is_float8: true,
-        }
+        AvgOuterPlan { num_cast: AvgNumCast::Float4ToFloat8, den_to_float8: true, zero_is_float8: true }
     );
     assert_eq!(
         plan_avg_outer_coercion(INT8OID, NUMERICOID),
-        AvgOuterPlan {
-            num_cast: AvgNumCast::CoerceToNumeric,
-            den_to_float8: false,
-            zero_is_float8: false,
-        }
+        AvgOuterPlan { num_cast: AvgNumCast::CoerceToNumeric, den_to_float8: false, zero_is_float8: false }
     );
     assert_eq!(
         plan_avg_outer_coercion(NUMERICOID, NUMERICOID),
-        AvgOuterPlan {
-            num_cast: AvgNumCast::None,
-            den_to_float8: false,
-            zero_is_float8: false,
-        }
+        AvgOuterPlan { num_cast: AvgNumCast::None, den_to_float8: false, zero_is_float8: false }
     );
 }
 
@@ -287,23 +188,14 @@ fn join_pair_and_period_bounds_planning() {
     assert!(pair_flag_attno_valid(SIFT_AGG_XFLAG_VATT, 1));
     assert!(!pair_flag_attno_valid(SIFT_AGG_XFLAG_VATT, 0));
     assert!(!pair_flag_attno_valid(SIFT_AGG_XFLAG_VATT + 3, 3));
-    assert!(!pair_flag_attno_valid(
-        SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS,
-        32
-    ));
+    assert!(!pair_flag_attno_valid(SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS, 32));
     assert_eq!(pair_resid_slot_plan(4, 16, Some(2)), Some((2, false)));
     assert_eq!(pair_resid_slot_plan(4, 16, None), Some((4, true)));
     assert_eq!(pair_resid_slot_plan(16, 16, None), None);
 
-    assert!(!pair_need_block(
-        false, 0.0, false, false, false, false, false
-    ));
-    assert!(pair_need_block(
-        false, 0.1, false, false, false, false, false
-    ));
-    assert!(pair_need_block(
-        false, 0.0, false, false, false, true, false
-    ));
+    assert!(!pair_need_block(false, 0.0, false, false, false, false, false));
+    assert!(pair_need_block(false, 0.1, false, false, false, false, false));
+    assert!(pair_need_block(false, 0.0, false, false, false, true, false));
 
     let p_int4 = plan_bounds_range(INT4OID, true, true);
     assert_eq!(p_int4.date_last_finite_day, PG_DATE_LAST_FINITE_DAY);

@@ -19,19 +19,11 @@ struct UnitPool {
     tick: u64,
 }
 unsafe impl Send for UnitPool {}
-static UNIT_POOL: Mutex<UnitPool> = Mutex::new(UnitPool {
-    cx: ptr::null_mut(),
-    spares: Vec::new(),
-    tick: 0,
-});
+static UNIT_POOL: Mutex<UnitPool> = Mutex::new(UnitPool { cx: ptr::null_mut(), spares: Vec::new(), tick: 0 });
 use crate::leaf::segment_callbacks::sift_r3_unit_cache_init;
 pub extern "C" fn sift_rs_unit_spare_oldest() -> u64 {
     let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-    if pool.spares.is_empty() {
-        u64::MAX
-    } else {
-        pool.tick
-    }
+    if pool.spares.is_empty() { u64::MAX } else { pool.tick }
 }
 pub extern "C" fn sift_rs_unit_spare_evict_one() -> bool {
     let popped = {
@@ -115,11 +107,7 @@ pub(crate) unsafe fn cseg_unit_room_impl(
                 for i in 0..last {
                     let cap = pool.spares[i].cap;
                     let pick = pool.spares[best].cap;
-                    if if pick < need {
-                        cap > pick
-                    } else {
-                        cap >= need && cap < pick
-                    } {
+                    if if pick < need { cap > pick } else { cap >= need && cap < pick } {
                         best = i;
                     }
                 }

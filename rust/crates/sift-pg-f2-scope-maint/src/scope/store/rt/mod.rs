@@ -2,58 +2,50 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod calls;
 use crate::f2::cube::abi::{
-    SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
-    SiftScopeParMergePlanC, SiftScopePartMapEntryC, SiftScopePartSwapC, SiftScopeSectionC,
-    SiftScopeWriteC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_scope_part_at,
-    sift_f2a_scope_root_at, sift_f2a_scope_write,
+    SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopeParMergePlanC,
+    SiftScopePartMapEntryC, SiftScopePartSwapC, SiftScopeSectionC, SiftScopeWriteC, StringInfoDataC,
+    sift_f2a_bytes_read, sift_f2a_scope_part_at, sift_f2a_scope_root_at, sift_f2a_scope_write,
 };
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 pub(crate) use crate::f2::preagg::pdl::derived_am::sift_derived_refresh_mode;
 use crate::host::{
-    sift_mem_budget_bytes, sift_mem_delete_release, sift_mem_end, sift_mem_init_sub,
-    sift_mem_raw_bytes, sift_mem_used, sift_par_barrier_finish, sift_par_barrier_join,
-    sift_par_barrier_leave, sift_progress_build, sift_progress_build_inputs,
-    sift_progress_build_unit, sift_progress_checkpoint, sift_progress_in_build,
+    sift_mem_budget_bytes, sift_mem_delete_release, sift_mem_end, sift_mem_init_sub, sift_mem_raw_bytes, sift_mem_used,
+    sift_par_barrier_finish, sift_par_barrier_join, sift_par_barrier_leave, sift_progress_build,
+    sift_progress_build_inputs, sift_progress_build_unit, sift_progress_checkpoint, sift_progress_in_build,
 };
 use crate::scope::store::abi::{
-    CDerivedBuild, CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CMemTracker,
-    CScopeBuildSpec, CScopeStorageFull,
+    CDerivedBuild, CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CMemTracker, CScopeBuildSpec, CScopeStorageFull,
 };
 pub(crate) use crate::scope::store::pg::{
-    clear_rebuild_reason, record_dirty_members, record_fallback_reason, record_folded_rows,
-    record_full_build, record_granule_visits, record_lineage_replay, record_parallel_workers,
-    record_rebuilt_partitions, record_scope_build, sift_pg_dsa_get_addr, sift_pg_fsm_note_orphans,
-    sift_pg_horizon_vac_begin, sift_pg_mcxt_create_exact, sift_pg_part_open_desc,
-    sift_pg_part_read_sec, sift_pg_plan_cache_get, sift_pg_rel_is_index, sift_pg_rel_locator,
-    sift_pg_rel_oid, sift_pg_scope_njournals, sift_pg_scope_spec_at, sift_pg_snap_unregister,
-    sift_pg_temp_file_limit, sift_pg_uncommitted_track_part_guard, sift_pg_w4_scope_am_options,
-    sift_pg_w4_table_close_nolock, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_col_meta_ro_compat,
-    sift_pg_w6a_derived_identity, sift_pg_w6a_derived_ledger_read,
-    sift_pg_w6a_derived_note_unusable, sift_pg_w6a_derived_scope_root,
-    sift_pg_w6a_err_budget_small, sift_pg_w6a_index_info_read, sift_pg_w6a_journals_validate,
-    sift_pg_w6a_lock_heap_nowait, sift_pg_w6a_part_blocks_add, sift_pg_w6a_part_blocks_init,
-    sift_pg_w6a_plan_ensure_hydrated, sift_pg_w6a_plan_has_l0, sift_pg_w6a_plan_memo_ctx,
-    sift_pg_w6a_rel_is_tbl_am, sift_pg_w6a_scope_resolve_start, sift_pg_w6a_scope_take,
-    sift_pg_w6a_unlock_heap, sift_pg_w6a_validate_index_shape, sift_pg_w6b_alloc_huge,
+    clear_rebuild_reason, record_dirty_members, record_fallback_reason, record_folded_rows, record_full_build,
+    record_granule_visits, record_lineage_replay, record_parallel_workers, record_rebuilt_partitions,
+    record_scope_build, sift_pg_dsa_get_addr, sift_pg_fsm_note_orphans, sift_pg_horizon_vac_begin,
+    sift_pg_mcxt_create_exact, sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_plan_cache_get,
+    sift_pg_rel_is_index, sift_pg_rel_locator, sift_pg_rel_oid, sift_pg_scope_njournals, sift_pg_scope_spec_at,
+    sift_pg_snap_unregister, sift_pg_temp_file_limit, sift_pg_uncommitted_track_part_guard,
+    sift_pg_w4_scope_am_options, sift_pg_w4_table_close_nolock, sift_pg_w6a_bridge_cv_cancel,
+    sift_pg_w6a_col_meta_ro_compat, sift_pg_w6a_derived_identity, sift_pg_w6a_derived_ledger_read,
+    sift_pg_w6a_derived_note_unusable, sift_pg_w6a_derived_scope_root, sift_pg_w6a_err_budget_small,
+    sift_pg_w6a_index_info_read, sift_pg_w6a_journals_validate, sift_pg_w6a_lock_heap_nowait,
+    sift_pg_w6a_part_blocks_add, sift_pg_w6a_part_blocks_init, sift_pg_w6a_plan_ensure_hydrated,
+    sift_pg_w6a_plan_has_l0, sift_pg_w6a_plan_memo_ctx, sift_pg_w6a_rel_is_tbl_am, sift_pg_w6a_scope_resolve_start,
+    sift_pg_w6a_scope_take, sift_pg_w6a_unlock_heap, sift_pg_w6a_validate_index_shape, sift_pg_w6b_alloc_huge,
     sift_pg_w6b_buffile_close, sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_create_temp,
     sift_pg_w6b_buffile_delete_fs, sift_pg_w6b_buffile_open_fs, sift_pg_w6b_build_stats_ptr,
-    sift_pg_w6b_commit_scope_move, sift_pg_w6b_crc32c_step, sift_pg_w6b_current_resowner,
-    sift_pg_w6b_fsm_reclaim, sift_pg_w6b_granule_progress, sift_pg_w6b_index_close_share,
-    sift_pg_w6b_index_open_share, sift_pg_w6b_is_autovacuum, sift_pg_w6b_is_in_parallel_mode,
-    sift_pg_w6b_latest_snapshot, sift_pg_w6b_limit_build_mem_min, sift_pg_w6b_limit_granule_rows,
-    sift_pg_w6b_log_refresh_fallback, sift_pg_w6b_lz4r_open, sift_pg_w6b_lz4w_finish,
-    sift_pg_w6b_lz4w_init, sift_pg_w6b_maint_request_refresh, sift_pg_w6b_manifest_read_scopes,
-    sift_pg_w6b_max_par_maint_workers, sift_pg_w6b_mcxt_set_parent,
-    sift_pg_w6b_opt_stream_v2_allowed, sift_pg_w6b_pace_pay, sift_pg_w6b_par_barrier_event,
-    sift_pg_w6b_par_enter, sift_pg_w6b_par_launch, sift_pg_w6b_par_setup,
-    sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit, sift_pg_w6b_pool_detach_register,
-    sift_pg_w6b_progress_incr_part_done, sift_pg_w6b_progress_par_incr_part,
-    sift_pg_w6b_progress_set_parts_total, sift_pg_w6b_rel_uses_local_bufs,
-    sift_pg_w6b_repalloc_huge, sift_pg_w6b_scan_progress, sift_pg_w6b_scope_keystores,
-    sift_pg_w6b_settled_manifest, sift_pg_w6b_sfs_attach, sift_pg_w6b_sfs_init,
-    sift_pg_w6b_table_open_fact_nowait, sift_pg_w6b_tbl_flush_and_fold, sift_pg_w6b_top_xact_mcxt,
-    sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest, sift_pg_w6b_tx_snapshot,
-    sift_pg_w6b_unreg_snap_owner, sift_pg_w6b_vacuum_delay_point,
+    sift_pg_w6b_commit_scope_move, sift_pg_w6b_crc32c_step, sift_pg_w6b_current_resowner, sift_pg_w6b_fsm_reclaim,
+    sift_pg_w6b_granule_progress, sift_pg_w6b_index_close_share, sift_pg_w6b_index_open_share,
+    sift_pg_w6b_is_autovacuum, sift_pg_w6b_is_in_parallel_mode, sift_pg_w6b_latest_snapshot,
+    sift_pg_w6b_limit_build_mem_min, sift_pg_w6b_limit_granule_rows, sift_pg_w6b_log_refresh_fallback,
+    sift_pg_w6b_lz4r_open, sift_pg_w6b_lz4w_finish, sift_pg_w6b_lz4w_init, sift_pg_w6b_maint_request_refresh,
+    sift_pg_w6b_manifest_read_scopes, sift_pg_w6b_max_par_maint_workers, sift_pg_w6b_mcxt_set_parent,
+    sift_pg_w6b_opt_stream_v2_allowed, sift_pg_w6b_pace_pay, sift_pg_w6b_par_barrier_event, sift_pg_w6b_par_enter,
+    sift_pg_w6b_par_launch, sift_pg_w6b_par_setup, sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit,
+    sift_pg_w6b_pool_detach_register, sift_pg_w6b_progress_incr_part_done, sift_pg_w6b_progress_par_incr_part,
+    sift_pg_w6b_progress_set_parts_total, sift_pg_w6b_rel_uses_local_bufs, sift_pg_w6b_repalloc_huge,
+    sift_pg_w6b_scan_progress, sift_pg_w6b_scope_keystores, sift_pg_w6b_settled_manifest, sift_pg_w6b_sfs_attach,
+    sift_pg_w6b_sfs_init, sift_pg_w6b_table_open_fact_nowait, sift_pg_w6b_tbl_flush_and_fold,
+    sift_pg_w6b_top_xact_mcxt, sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest,
+    sift_pg_w6b_tx_snapshot, sift_pg_w6b_unreg_snap_owner, sift_pg_w6b_vacuum_delay_point,
 };
 use crate::scope::store::pg_leaf::{sift_pg_derived_append, sift_pg_stringinfo_init};
 use crate::shared::SiftPartDesc;
@@ -91,11 +83,7 @@ pub(crate) unsafe fn sift_pg_w6b_meta_resolve_minor(rel: *mut HostRel) -> i32 {
     i32::from(unsafe { sift_meta_resolve_minor(rel) })
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mem_init_maint(
-    mem: *mut CMemTracker,
-    name: *const c_char,
-    cx: *mut HostMemCtx,
-) {
+pub(crate) unsafe fn sift_pg_w6b_mem_init_maint(mem: *mut CMemTracker, name: *const c_char, cx: *mut HostMemCtx) {
     unsafe { sift_mem_init(mem.cast(), name, cx, false, 2, 1, 1) };
 }
 #[inline]
@@ -123,13 +111,7 @@ pub(crate) unsafe fn sift_pg_w6b_lz4r_close(r: *mut c_void) {
     unsafe { crate::scope::store::cow::api::sift_lz4r_close(r) };
 }
 #[inline]
-pub(crate) fn sift_pg_w6b_build_span(
-    total: u32,
-    who: i32,
-    np: i32,
-    first_out: &mut u32,
-    end_out: &mut u32,
-) {
+pub(crate) fn sift_pg_w6b_build_span(total: u32, who: i32, np: i32, first_out: &mut u32, end_out: &mut u32) {
     let (tot, w, n) = (u64::from(total), who as u64, np as u64);
     let (size, extra) = (tot / n, tot % n);
     let first = size * w + extra.min(w);
@@ -138,9 +120,7 @@ pub(crate) fn sift_pg_w6b_build_span(
     *end_out = end as u32;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_part_is_packed_or_remote(
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> bool {
+pub(crate) unsafe fn sift_pg_w6b_part_is_packed_or_remote(part: *const sift_pg_col::host::types::CSiftPart) -> bool {
     let base = part.cast::<u8>();
     unsafe { *base.add(172) != 0 || !(*base.add(176).cast::<*const c_void>()).is_null() }
 }
@@ -194,9 +174,7 @@ pub(crate) unsafe fn open_temp_mcxt(
     let mut cx = core::ptr::null_mut();
     let old = unsafe {
         let cur = crate::scope::store::pg_leaf::sift_host_current_mcxt();
-        pg_rs_call(rel, |eb| {
-            crate::scope::store::pg_leaf::sift_pg_mcxt_create(cur, name, false, &mut cx, eb)
-        });
+        pg_rs_call(rel, |eb| crate::scope::store::pg_leaf::sift_pg_mcxt_create(cur, name, false, &mut cx, eb));
         sift_pg_base::pg::PgMcxtGuard::switch(cx)
     };
     (cx, old)
@@ -226,17 +204,8 @@ pub(crate) unsafe fn scope_part_at(
     out
 }
 #[inline]
-pub(crate) unsafe fn scope_bytes_read(
-    s: *const SiftScopeSectionC,
-    off: u64,
-    len: usize,
-    dst: *mut c_void,
-) {
-    unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_f2a_bytes_read(s, off, len as u64, dst.cast())
-        })
-    };
+pub(crate) unsafe fn scope_bytes_read(s: *const SiftScopeSectionC, off: u64, len: usize, dst: *mut c_void) {
+    unsafe { crate::pg_try_fn(core::ptr::null_mut(), || sift_f2a_bytes_read(s, off, len as u64, dst.cast())) };
 }
 #[inline]
 pub(crate) unsafe fn scope_write(sw: *mut SiftScopeWriteC, data: *const c_void, len: u64) {
@@ -269,19 +238,13 @@ pub(crate) unsafe fn parts_allow_part_align(
             ndistinct += 1;
         }
     }
-    ndistinct <= 8
-        || total_grans
-            >= u64::from(ndistinct) * crate::scope::store::abi::SIFT_SCOPE_PART_ALIGN_GRANS as u64
+    ndistinct <= 8 || total_grans >= u64::from(ndistinct) * crate::scope::store::abi::SIFT_SCOPE_PART_ALIGN_GRANS as u64
 }
 #[inline]
 pub(crate) fn close_probe(pm: &SiftScopePairMapC) {
     unsafe {
         if !pm.probe.is_null() {
-            let close_fn = *(pm
-                .probe
-                .cast::<u8>()
-                .add(56)
-                .cast::<Option<unsafe extern "C" fn(*mut c_void)>>());
+            let close_fn = *(pm.probe.cast::<u8>().add(56).cast::<Option<unsafe extern "C" fn(*mut c_void)>>());
             let arg = *(pm.probe.cast::<*mut c_void>());
             if let Some(f) = close_fn {
                 f(arg);
@@ -291,10 +254,7 @@ pub(crate) fn close_probe(pm: &SiftScopePairMapC) {
 }
 /* ---- Direct Rust wrappers replacing redundant C trampolines ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_derived_same_base(
-    a: *const CDerivedLinkHeader,
-    b: *const CDerivedLinkHeader,
-) -> bool {
+pub(crate) unsafe fn sift_pg_w6a_derived_same_base(a: *const CDerivedLinkHeader, b: *const CDerivedLinkHeader) -> bool {
     unsafe { crate::f2::preagg::derived::demand::sift_derived_same_base(a.cast(), b.cast()) }
 }
 #[inline]
@@ -343,11 +303,7 @@ pub(crate) fn sift_pg_w6b_mem_raw_maint() -> u64 {
     sift_mem_raw_bytes(2) as u64
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_par_barrier_join(
-    m: *mut c_void,
-    b: *mut c_void,
-    pcxt: *mut c_void,
-) {
+pub(crate) unsafe fn sift_pg_w6b_par_barrier_join(m: *mut c_void, b: *mut c_void, pcxt: *mut c_void) {
     unsafe { sift_par_barrier_join(m.cast(), b.cast(), pcxt.cast()) };
 }
 #[inline]
@@ -384,13 +340,10 @@ pub(crate) unsafe fn sift_pg_w6a_uncommitted_track(
 #[inline]
 pub(crate) fn sift_pg_w6b_mem_pool_cap(budget: u64, div: i32) -> usize {
     let share = budget / (div.max(1) as u64);
-    share
-        .min(((crate::scope::store::MAX_ALLOC_SIZE / 2) - 1) as u64)
-        .max(sift_abi::pg::BLCKSZ as u64) as usize
+    share.min(((crate::scope::store::MAX_ALLOC_SIZE / 2) - 1) as u64).max(sift_abi::pg::BLCKSZ as u64) as usize
 }
 pub(crate) use crate::host::{
-    sift_horizon_vacuum_read_end as sift_pg_horizon_vac_end,
-    sift_horizon_vacuum_read_end as sift_pg_w4_horizon_end,
+    sift_horizon_vacuum_read_end as sift_pg_horizon_vac_end, sift_horizon_vacuum_read_end as sift_pg_w4_horizon_end,
 };
 pub(crate) use crate::scope::store::pg::sift_pg_part_move_tail as sift_pg_w6b_part_move_tail;
 pub(crate) use crate::scope::store::rt::calls::*;

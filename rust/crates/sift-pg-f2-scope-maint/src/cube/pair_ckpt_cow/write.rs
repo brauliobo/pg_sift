@@ -61,10 +61,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             let ci_end = if !has_next {
                 p.changed.len()
             } else {
-                ci + p.changed[ci..]
-                    .iter()
-                    .take_while(|&&m| m < next_blk.first_member)
-                    .count()
+                ci + p.changed[ci..].iter().take_while(|&&m| m < next_blk.first_member).count()
             };
             if ci_end == ci {
                 let mut out_blk = blk;
@@ -85,11 +82,8 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 }
                 if nblocks == bcap {
                     bcap = if bcap == 0 { 16 } else { bcap * 2 };
-                    blocks = repalloc_or_alloc(
-                        blocks.cast(),
-                        (bcap as usize) * size_of::<SiftPairBlockV2C>(),
-                    )
-                    .cast::<SiftPairBlockV2C>();
+                    blocks = repalloc_or_alloc(blocks.cast(), (bcap as usize) * size_of::<SiftPairBlockV2C>())
+                        .cast::<SiftPairBlockV2C>();
                 }
                 blocks.add(nblocks as usize).write(out_blk);
                 nblocks += 1;
@@ -102,8 +96,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             let (mut oi, mut cj) = (0usize, ci);
             let (mut new_mem, mut new_pairs) = (0u64, 0u64);
             while oi < (dec.nmembers as usize) || cj < ci_end {
-                if oi < (dec.nmembers as usize) && (cj == ci_end || dec.members[oi] < p.changed[cj])
-                {
+                if oi < (dec.nmembers as usize) && (cj == ci_end || dec.members[oi] < p.changed[cj]) {
                     let r0 = dec.run_off[oi] as usize;
                     let r1 = dec.run_off[oi + 1] as usize;
                     status = cow_stage_emit_member(
@@ -187,11 +180,7 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
         let p = &mut *arg.cast::<CowOverlayState>();
         if !p.has_mat {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.mcxt);
-            let st = sift_f2a_scpool_init(
-                p.mat_pool.as_mut_ptr().cast(),
-                p.mcxt,
-                SIFT_SCOPE_POOL_INLINE,
-            );
+            let st = sift_f2a_scpool_init(p.mat_pool.as_mut_ptr().cast(), p.mcxt, SIFT_SCOPE_POOL_INLINE);
             if !st.is_ok() {
                 drop(_mcxt);
                 return st;
@@ -240,8 +229,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
         ch.sort_unstable();
         ch.dedup();
         let mcxt = sift_host_current_mcxt();
-        let repeat =
-            (h.flags & SIFT_PCK2_MULT) != 0 || (!edits.is_null() && { sift_spm_has_repeat(edits) });
+        let repeat = (h.flags & SIFT_PCK2_MULT) != 0 || (!edits.is_null() && { sift_spm_has_repeat(edits) });
         let nkeys = hint_nkeys + if !edits.is_null() { (&*edits).nkeys } else { 0 };
         let state = CowOverlayState {
             owner: ptr::null_mut(),
@@ -260,8 +248,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
         };
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(mcxt, state)?;
         (&mut *raw).owner = owner;
-        let st =
-            sift_f2a_cow_init_probe(raw.cast(), h.nmembers as u32, nkeys, h.npairs, repeat, out);
+        let st = sift_f2a_cow_init_probe(raw.cast(), h.nmembers as u32, nkeys, h.npairs, repeat, out);
         if !st.is_ok() {
             sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }
@@ -273,11 +260,7 @@ struct TouchedSet {
     seen: HashSet<i64>,
     err: Option<sift_host::SiftError>,
 }
-pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(
-    pm: *const SiftScopePairMapC,
-    m: i64,
-    arg: *mut c_void,
-) {
+pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(pm: *const SiftScopePairMapC, m: i64, arg: *mut c_void) {
     unsafe {
         let ts = &mut *arg.cast::<TouchedSet>();
         if ts.err.is_some() {
@@ -301,10 +284,7 @@ unsafe fn collect_cow_touched_keys(
     lo: u32,
     hi: u32,
 ) -> Result<Vec<i64>, sift_host::SiftError> {
-    let mut ts = TouchedSet {
-        seen: HashSet::with_capacity(64),
-        err: None,
-    };
+    let mut ts = TouchedSet { seen: HashSet::with_capacity(64), err: None };
     let ts_ptr = ptr::from_mut(&mut ts).cast();
     unsafe { sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr) }?;
     if let Some(e) = ts.err {
@@ -383,24 +363,9 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (ndr, pmr) = (&*nd, &*pm);
-        let mut c = NodeEntCtx {
-            old,
-            nd,
-            ents,
-            n,
-            cap,
-            have_last: false,
-            last: 0,
-            err: None,
-        };
+        let mut c = NodeEntCtx { old, nd, ents, n, cap, have_last: false, last: 0, err: None };
         let mut used_lazy = false;
-        sift_f2a_cow_probe_scan_range(
-            pm,
-            ndr.member_lo,
-            ndr.member_hi,
-            ptr::from_mut(&mut c).cast(),
-            &mut used_lazy,
-        )?;
+        sift_f2a_cow_probe_scan_range(pm, ndr.member_lo, ndr.member_hi, ptr::from_mut(&mut c).cast(), &mut used_lazy)?;
         if used_lazy {
             if let Some(e) = c.err {
                 return Err(e);

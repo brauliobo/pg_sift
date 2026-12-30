@@ -5,8 +5,8 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::asof::{CSiftAsofBatch, sift_asof_stats};
 use crate::plan::join::pg::{JoinScanStep, u64_p};
 use crate::plan::join::pg::{
-    cscan_end_owned, list_first, list_make_ptrs, mcxt_create_small, mcxt_delete, mcxt_reset,
-    opt_cstr, pg_cfi, pg_own_box,
+    cscan_end_owned, list_first, list_make_ptrs, mcxt_create_small, mcxt_delete, mcxt_reset, opt_cstr, pg_cfi,
+    pg_own_box,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -61,11 +61,7 @@ struct AggAsofState {
     dvals: Vec<u64>,
     dnulls: Vec<bool>,
 }
-fn vec_int_slice<'a>(
-    v: &'a CSiftVec,
-    n: usize,
-    words: usize,
-) -> (IntColSlice<'a>, Option<&'a [u64]>) {
+fn vec_int_slice<'a>(v: &'a CSiftVec, n: usize, words: usize) -> (IntColSlice<'a>, Option<&'a [u64]>) {
     unsafe {
         let col = {
             match v.r#type {
@@ -80,18 +76,11 @@ fn vec_int_slice<'a>(
                 }),
             }
         };
-        let valid = if v.all_valid || v.valid.is_null() {
-            None
-        } else {
-            Some(opt_slice(v.valid, words))
-        };
+        let valid = if v.all_valid || v.valid.is_null() { None } else { Some(opt_slice(v.valid, words)) };
         (col, valid)
     }
 }
-pub fn cb_dim_next(
-    ctx: *mut sift_abi::PgNode,
-    out_ptr: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn cb_dim_next(ctx: *mut sift_abi::PgNode, out_ptr: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe {
         let f = &mut *ctx.cast::<DimFeed>();
         loop {
@@ -105,11 +94,7 @@ pub fn cb_dim_next(
             let cols = opt_slice(f.b.col, f.ncols);
             let (kcol, kval) = vec_int_slice(&cols[f.kslot], nr, iw);
             let (tcol, tval) = vec_int_slice(&cols[f.tslot], nr, iw);
-            let mask_opt = if f.b.mask.is_null() {
-                None
-            } else {
-                Some(opt_slice(f.b.mask, iw))
-            };
+            let mask_opt = if f.b.mask.is_null() { None } else { Some(opt_slice(f.b.mask, iw)) };
             let n = asof_pack_dim_batch(
                 u32::from(n_raw),
                 mask_opt,
@@ -138,13 +123,7 @@ pub fn cb_dim_next(
         }
     }
 }
-fn dim_values(
-    f: &DimFeed,
-    row: u32,
-    values: &mut [u64],
-    nulls: &mut [bool],
-    retain: bool,
-) -> Result<(), SiftError> {
+fn dim_values(f: &DimFeed, row: u32, values: &mut [u64], nulls: &mut [bool], retain: bool) -> Result<(), SiftError> {
     let cols = unsafe { opt_slice(f.b.col, f.ncols) };
     for i in 0..f.nvalues {
         let v = &cols[f.at[i]];
@@ -176,10 +155,7 @@ pub fn cb_dim_retain(ctx: *mut sift_abi::PgNode, tag: u64) -> Result<(), SiftErr
     }
     Ok(())
 }
-fn extract_kt(
-    st: &AggAsofState,
-    slot: *mut sift_abi::PgNode,
-) -> Result<(i64, bool, i64, bool), SiftError> {
+fn extract_kt(st: &AggAsofState, slot: *mut sift_abi::PgNode) -> Result<(i64, bool, i64, bool), SiftError> {
     let kt = st.hdr[10] as u32;
     let tt = st.hdr[11] as u32;
     let sl = join_host::complex::tail::slot_values(slot, 1)?;
@@ -188,12 +164,7 @@ fn extract_kt(
     let ki = (st.hdr[8] - 1) as usize;
     let ti = (st.hdr[9] - 1) as usize;
     let len = ki.max(ti) + 1;
-    let (nulls, vals) = unsafe {
-        (
-            crate::guard::opt_slice(nulls, len),
-            crate::guard::opt_slice(vals, len),
-        )
-    };
+    let (nulls, vals) = unsafe { (crate::guard::opt_slice(nulls, len), crate::guard::opt_slice(vals, len)) };
     let (kn, tn, kv, tv) = (nulls[ki], nulls[ti], vals[ki], vals[ti]);
     let k = if kn {
         0
@@ -221,36 +192,28 @@ fn merge_open(st: &mut AggAsofState, estate: *mut sift_abi::PgNode) -> Result<()
     join_host::ext::tail::source((&raw mut inp).cast(), rel, if ist { 1 } else { 3 }, &[])?[0];
     join_host::close_relation_handle(rel)?;
     let make_dim_var = |att: i32, ty: i32| {
-        join_host::complex::make_var(1, att as u64, ty as u32 as u64, (-1i32) as u32 as u64, 0)
-            .map(|v| v[0])
+        join_host::complex::make_var(1, att as u64, ty as u32 as u64, (-1i32) as u32 as u64, 0).map(|v| v[0])
     };
     let kv = make_dim_var(st.hdr[6], st.hdr[10])?;
     let tv = make_dim_var(st.hdr[7], st.hdr[11])?;
     let kslot = join_host::ext::input_add_var((&raw mut inp).cast(), kv)? as i64 as i32;
     let tslot = join_host::ext::input_add_var((&raw mut inp).cast(), tv)? as i64 as i32;
     if kslot < 0 || tslot < 0 {
-        return Err(SiftError::invariant(format!(
-            "the asof join of relation {ioid} does not read its keys"
-        )));
+        return Err(SiftError::invariant(format!("the asof join of relation {ioid} does not read its keys")));
     }
     let mut feed: Box<DimFeed> = Box::new(FromZeros::new_zeroed());
     feed.kslot = kslot as usize;
     feed.tslot = tslot as usize;
     feed.nvalues = st.nfetch;
     if st.nfetch > 0 {
-        let dim_oid = if ist {
-            u64::from(ioid)
-        } else {
-            join_host::index_relation(u64::from(ioid))?
-        };
+        let dim_oid = if ist { u64::from(ioid) } else { join_host::index_relation(u64::from(ioid))? };
         let dim = join_host::open_table(dim_oid)?;
         let desc = crate::pg::node_ptr(join_host::structs::tail::relation_info(dim)?[1]);
         for i in 0..st.nfetch {
             let attno = st.fetch[i];
             let a = join_host::structs::tail::attribute(desc, (attno - 1) as u64)?;
-            let fv = crate::pg::node_ptr(
-                join_host::complex::make_var(1, i64::from(attno) as u64, a[0], a[1], a[2])?[0],
-            );
+            let fv =
+                crate::pg::node_ptr(join_host::complex::make_var(1, i64::from(attno) as u64, a[0], a[1], a[2])?[0]);
             let sl = join_host::ext::input_add_value((&raw mut inp).cast(), fv)? as i64 as i32;
             if sl < 0 {
                 return Err(SiftError::invariant(format!(
@@ -266,12 +229,8 @@ fn merge_open(st: &mut AggAsofState, estate: *mut sift_abi::PgNode) -> Result<()
     feed.ncols = inp.ncols as usize;
     feed.src = join_host::ext::rel_open(estate, (&raw mut inp).cast())?;
     let fptr = (&raw mut *feed).cast::<c_void>();
-    st.stream = join_host::ext::run_parallel_join(
-        st.cx,
-        st.hdr[0] as u32 as u64,
-        u64::from(st.hdr[1] != 0),
-        fptr.cast(),
-    )?;
+    st.stream =
+        join_host::ext::run_parallel_join(st.cx, st.hdr[0] as u32 as u64, u64::from(st.hdr[1] != 0), fptr.cast())?;
     st.feed = Some(feed);
     Ok(())
 }
@@ -330,10 +289,7 @@ fn merge_row(
     let nfact = (u64_p(fsl.3)) as usize;
     let nout = st.hdr[12].max(0) as usize;
     let (dvals, dnulls): (&[u64], &[bool]) = if use_saved {
-        let f = st
-            .feed
-            .as_ref()
-            .map(|b| (&b.saved[..st.nfetch], &b.saved_null[..st.nfetch]));
+        let f = st.feed.as_ref().map(|b| (&b.saved[..st.nfetch], &b.saved_null[..st.nfetch]));
         f.unwrap_or((&[], &[]))
     } else {
         (&st.dvals[..st.nfetch], &st.dnulls[..st.nfetch])
@@ -360,11 +316,7 @@ fn merge_row(
     }
     Ok(!join_host::store_virtual(scan_slot)?[0].is_null())
 }
-fn asof_release(
-    st: &mut AggAsofState,
-    scan_slot: *mut sift_abi::PgNode,
-    drop_slots: bool,
-) -> Result<(), SiftError> {
+fn asof_release(st: &mut AggAsofState, scan_slot: *mut sift_abi::PgNode, drop_slots: bool) -> Result<(), SiftError> {
     merge_close(st)?;
     if !st.rest.is_null() {
         join_host::flush_scan(st.rest)?;
@@ -402,11 +354,7 @@ pub fn asof_cscan_exec(
                 let ia: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).collect();
                 let mut hdr = [0i32; 13];
                 hdr.copy_from_slice(&ia[..13]);
-                let fps = join_host::init_node(
-                    list_first(p2.2.cast())?.cast(),
-                    a,
-                    i64::from(flags) as u64,
-                )?;
+                let fps = join_host::init_node(list_first(p2.2.cast())?.cast(), a, i64::from(flags) as u64)?;
                 join_host::structs::tail::update_state(node, list_make_ptrs(&[u64_p(fps)])?, 1)?[0];
                 let nout = hdr[12].max(0) as usize;
                 let mut dim = vec![false; nout.max(1)];
@@ -472,11 +420,7 @@ pub fn asof_cscan_exec(
                         if !eof {
                             if act == 1 {
                                 let qcx = join_host::structs::tail::executor(estate, 0)?.0;
-                                st.cx = join_host::create_context(
-                                    qcx,
-                                    c"sift agg run".as_ptr().cast(),
-                                )?
-                                .cast();
+                                st.cx = join_host::create_context(qcx, c"sift agg run".as_ptr().cast())?.cast();
                                 st.row_cx = mcxt_create_small(st.cx.cast(), c"sift agg tuple")?;
                                 join_host::copy_slot(st.first, st.cur_slot)?;
                             }
@@ -494,9 +438,7 @@ pub fn asof_cscan_exec(
                                     let tn_ptr = join_host::format_type(u64::from(typs[i]))?;
                                     let tn = (opt_cstr(tn_ptr.cast::<c_char>())).unwrap_or("?");
                                     return Err(SiftError::unsupported(
-                                        format!(
-                                            "could not identify a less-than operator for type {tn}"
-                                        ),
+                                        format!("could not identify a less-than operator for type {tn}"),
                                         "Create a default btree operator class for the type.",
                                     ));
                                 }
@@ -557,28 +499,15 @@ pub fn asof_cscan_exec(
             JoinScanStep::Explain => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 let st = &*cs[2].cast::<AggAsofState>();
-                join_host::ext::tail::explain_index(
-                    b,
-                    st.hdr[3] as u32 as u64,
-                    u64::from(st.hdr[5] != 0),
-                )?;
+                join_host::ext::tail::explain_index(b, st.hdr[3] as u32 as u64, u64::from(st.hdr[5] != 0))?;
                 let dir_c = if AsofExecDriver::dir_label(st.hdr[0] as u32) == "Backward" {
                     c"Backward".as_ptr()
                 } else {
                     c"Forward".as_ptr()
                 };
                 join_host::explain_text(b, c"Match Direction", dir_c)?;
-                join_host::explain(
-                    b,
-                    c"Strict Match".as_ptr().cast(),
-                    1,
-                    &[u64::from(st.hdr[1] != 0)],
-                )?[0];
-                let live = if !st.stream.is_null() {
-                    Some(*sift_asof_stats(st.stream.cast()))
-                } else {
-                    None
-                };
+                join_host::explain(b, c"Strict Match".as_ptr().cast(), 1, &[u64::from(st.hdr[1] != 0)])?[0];
+                let live = if !st.stream.is_null() { Some(*sift_asof_stats(st.stream.cast())) } else { None };
                 let (s, show) = st.drv.explain_stats(live);
                 if show {
                     join_host::ext::tail::explain_count(b, c"Fact Rows", s.fact_rows)?;

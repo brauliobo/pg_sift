@@ -2,25 +2,24 @@ use crate::chunk::sift_grp_and_count;
 use crate::consts::{ERR_INVALID_PARAM, LIMIT_FACET_CHUNK_SBS};
 use crate::guard::opt_slice;
 use crate::index_access::facet_access::{
-    facet_fwd_close_rs, facet_fwd_open_rs, facet_fwd_visit_rs, facet_rls_close_rs,
-    facet_rls_spi_rs, facet_sort_kb_rs, facet_srf_init_rs,
+    facet_fwd_close_rs, facet_fwd_open_rs, facet_fwd_visit_rs, facet_rls_close_rs, facet_rls_spi_rs, facet_sort_kb_rs,
+    facet_srf_init_rs,
 };
 use crate::index_access::facet_exec::{
     facet_dict_terms_rs, facet_eval_chunk_rs, facet_fseg_close_all_rs, facet_fseg_dict_begin_rs,
-    facet_fseg_dict_next_rs, facet_fseg_open_all_rs, facet_fseg_page_live_rs,
-    facet_fseg_post_close_rs, facet_fseg_post_open_rs, facet_fseg_probe_end_rs,
-    facet_fseg_probe_sb_rs, facet_fseg_term_info_rs, facet_state_bind_rs, facet_state_open_rs,
+    facet_fseg_dict_next_rs, facet_fseg_open_all_rs, facet_fseg_page_live_rs, facet_fseg_post_close_rs,
+    facet_fseg_post_open_rs, facet_fseg_probe_end_rs, facet_fseg_probe_sb_rs, facet_fseg_term_info_rs,
+    facet_state_bind_rs, facet_state_open_rs,
 };
 use crate::index_access::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
 use crate::index_access::host::build::{
-    bm25a_facet_fseg_post_seek_try, bm25a_facet_rls_open_try, bm25a_facet_rls_version_try,
-    bm25a_facet_stat_inc, bm25a_facet_state_close,
+    bm25a_facet_fseg_post_seek_try, bm25a_facet_rls_open_try, bm25a_facet_rls_version_try, bm25a_facet_stat_inc,
+    bm25a_facet_state_close,
 };
 use crate::index_access::host::system::{
-    Bm25aFuncArgs, bm25a_budget_check_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
-    bm25a_index_close, bm25a_limit, bm25a_mcxt_current, bm25a_mcxt_delete,
-    bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_phase_visit, bm25a_rel_nblocks_try,
-    bm25a_table_close, bm25a_text_slice, bm25a_work_mem_kb,
+    Bm25aFuncArgs, bm25a_budget_check_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect, bm25a_index_close,
+    bm25a_limit, bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_phase_visit,
+    bm25a_rel_nblocks_try, bm25a_table_close, bm25a_text_slice, bm25a_work_mem_kb,
 };
 use crate::index_access::{check_interrupts, pg_ereport, status_from_err, with_mcxt};
 use core::ffi::{c_int, c_void};
@@ -46,9 +45,7 @@ const VISIT_COUNT_FORWARD: c_int = 5;
 const VISIT_COUNT_DICT: c_int = 6;
 const VISIT_OPEN_STREAMS: c_int = 7;
 /* ---- Row-Level Security (RLS) batcher ---- */
-pub(crate) struct FacetRlsState<
-    F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>,
-> {
+pub(crate) struct FacetRlsState<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> {
     rls_ctx: *mut c_void,
     pages: Vec<QueuedPage>,
     nbits: u32,
@@ -67,14 +64,7 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Facet
         if ctx.is_null() {
             return Ok(None);
         }
-        Ok(Some(Self {
-            rls_ctx: ctx,
-            pages: Vec::new(),
-            nbits: 0,
-            passed: 0,
-            stopped: false,
-            emit,
-        }))
+        Ok(Some(Self { rls_ctx: ctx, pages: Vec::new(), nbits: 0, passed: 0, stopped: false, emit }))
     }
     fn decide(&mut self) -> Result<(), SiftError> {
         if self.pages.is_empty() {
@@ -84,32 +74,21 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Facet
             rls_ctx: *mut c_void,
             emit: &'a mut G,
         }
-        impl<G: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> RlsHost
-            for PgRlsHost<'_, G>
-        {
+        impl<G: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> RlsHost for PgRlsHost<'_, G> {
             fn visible_version(&mut self, blk: u32, offset: u16) -> Result<u64, SiftError> {
                 let v = unsafe { bm25a_facet_rls_version_try(self.rls_ctx, blk, offset) }?;
                 Ok(v)
             }
             fn readable(&mut self, versions: &mut [u64]) -> Result<usize, SiftError> {
                 let mut n = 0usize;
-                unsafe {
-                    facet_rls_spi_rs(self.rls_ctx, versions.as_mut_ptr(), versions.len(), &mut n)
-                }?;
+                unsafe { facet_rls_spi_rs(self.rls_ctx, versions.as_mut_ptr(), versions.len(), &mut n) }?;
                 Ok(n)
             }
-            fn emit(
-                &mut self,
-                blk: u32,
-                mask: &[u64; SIFT_OFFMASK_WORDS],
-            ) -> Result<bool, SiftError> {
+            fn emit(&mut self, blk: u32, mask: &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError> {
                 (self.emit)(blk, mask)
             }
         }
-        let mut host = PgRlsHost {
-            rls_ctx: self.rls_ctx,
-            emit: &mut self.emit,
-        };
+        let mut host = PgRlsHost { rls_ctx: self.rls_ctx, emit: &mut self.emit };
         let res = decide_batch(&mut host, &self.pages)?;
         self.passed += res.passed as i64;
         self.stopped = res.stopped;
@@ -117,11 +96,7 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Facet
         self.nbits = 0;
         Ok(())
     }
-    pub(crate) fn queue_page(
-        &mut self,
-        blk: u32,
-        mask: &[u64; SIFT_OFFMASK_WORDS],
-    ) -> Result<bool, SiftError> {
+    pub(crate) fn queue_page(&mut self, blk: u32, mask: &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError> {
         if self.stopped {
             return Ok(false);
         }
@@ -144,9 +119,7 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Facet
         Ok(passed)
     }
 }
-impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Drop
-    for FacetRlsState<F>
-{
+impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Drop for FacetRlsState<F> {
     fn drop(&mut self) {
         if !self.rls_ctx.is_null() {
             unsafe { facet_rls_close_rs(self.rls_ctx) };
@@ -173,14 +146,7 @@ fn view_to_grp(st: &FacetChunkState, v: ViewRef) -> Option<SiftGrp> {
         ViewRef::Query(i) => {
             let q = &st.qsb[i];
             let rows = st.query_rows_for(i);
-            Some(SiftGrp {
-                gid: q.sb,
-                w: 64,
-                base: 0,
-                n: 0,
-                pages: q.pages,
-                off: rows.as_ptr().cast::<u8>(),
-            })
+            Some(SiftGrp { gid: q.sb, w: 64, base: 0, n: 0, pages: q.pages, off: rows.as_ptr().cast::<u8>() })
         }
         ViewRef::Filtered(s, i) => st.views[s][i].as_ref().map(|lv| SiftGrp {
             gid: lv.sb,
@@ -236,9 +202,7 @@ fn build_view_for(
         },
         |page| {
             let mut live = [0u64; 8];
-            unsafe {
-                facet_fseg_page_live_rs(fsegs.cast(), seg as c_int, page, live.as_mut_ptr())
-            }?;
+            unsafe { facet_fseg_page_live_rs(fsegs.cast(), seg as c_int, page, live.as_mut_ptr()) }?;
             Ok(live)
         },
     );
@@ -258,13 +222,7 @@ impl FacetSession {
     }
     fn ensure_reduce(&mut self, partial: bool, source_kb: c_int) -> Result<(), SiftError> {
         if self.reduce.is_none() {
-            self.reduce = Some(FacetReduceState::begin(
-                self.mcxt,
-                self.rsinfo,
-                self.lim,
-                partial,
-                source_kb,
-            )?);
+            self.reduce = Some(FacetReduceState::begin(self.mcxt, self.rsinfo, self.lim, partial, source_kb)?);
         }
         Ok(())
     }
@@ -295,10 +253,7 @@ impl FacetSession {
         let fsegs = self.fsegs;
         let wm = bm25a_work_mem_kb().max(0) as usize;
         if let Some(extra_need) =
-            self.fc
-                .prepare_segments(&dirty_flags[..ns], wm, |fc, s, i, cb| {
-                    build_view_for(fc, fsegs, s, i, cb)
-                })?
+            self.fc.prepare_segments(&dirty_flags[..ns], wm, |fc, s, i, cb| build_view_for(fc, fsegs, s, i, cb))?
         {
             facet_budget_check(self.fc.mem_bytes() + extra_need)?;
         }
@@ -321,17 +276,7 @@ impl FacetSession {
             for (blk, off) in tids {
                 check_interrupts()?;
                 let mut tlen = 0;
-                unsafe {
-                    facet_fwd_visit_rs(
-                        fwd,
-                        fst.cast(),
-                        self.tmpcx,
-                        blk,
-                        off,
-                        term_buf.as_mut_ptr(),
-                        &mut tlen,
-                    )
-                }?;
+                unsafe { facet_fwd_visit_rs(fwd, fst.cast(), self.tmpcx, blk, off, term_buf.as_mut_ptr(), &mut tlen) }?;
                 if tlen > 0 {
                     self.emit_term(&term_buf[..(tlen as usize)], 1)?;
                 }
@@ -344,21 +289,16 @@ impl FacetSession {
     fn count_dict(&mut self, fst: *mut c_void, dir_nsegs: c_int) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_COUNT_DICT);
         bm25a_facet_stat_inc(STAT_DICT_CHUNKS, 1);
-        let cutoff = if self.fc.chunk_cut {
-            self.fc.cutoff_sb
-        } else {
-            u32::MAX
-        };
+        let cutoff = if self.fc.chunk_cut { self.fc.cutoff_sb } else { u32::MAX };
         if self.nseg < dir_nsegs {
             let mut hits: Vec<Vec<u8>> = Vec::new();
             let fc_ref = &self.fc;
-            self.buffer
-                .count(fst.cast(), cutoff, self.sort_kb, |key, term| {
-                    if fc_ref.query_has_key(key) {
-                        hits.push(term.to_vec());
-                    }
-                    Ok(())
-                })?;
+            self.buffer.count(fst.cast(), cutoff, self.sort_kb, |key, term| {
+                if fc_ref.query_has_key(key) {
+                    hits.push(term.to_vec());
+                }
+                Ok(())
+            })?;
             for t in hits {
                 self.ensure_reduce(true, 0)?;
                 self.emit_term(&t, 1)?;
@@ -377,14 +317,10 @@ impl FacetSession {
             ns,
             |seg| {
                 let (mut tp, mut tl, mut more) = (ptr::null(), 0, false);
-                unsafe {
-                    facet_fseg_dict_next_rs(fsegs.cast(), seg as c_int, &mut tp, &mut tl, &mut more)
-                }?;
+                unsafe { facet_fseg_dict_next_rs(fsegs.cast(), seg as c_int, &mut tp, &mut tl, &mut more) }?;
                 if more {
                     bm25a_facet_stat_inc(STAT_TERMS, 1);
-                    Ok(Some(
-                        unsafe { opt_slice(tp.cast::<u8>(), tl.max(0) as usize) }.to_vec(),
-                    ))
+                    Ok(Some(unsafe { opt_slice(tp.cast::<u8>(), tl.max(0) as usize) }.to_vec()))
                 } else {
                     Ok(None)
                 }
@@ -393,13 +329,7 @@ impl FacetSession {
                 check_interrupts()?;
                 let (mut is_inline, mut keys_ptr, mut df) = (false, ptr::null(), 0u32);
                 unsafe {
-                    facet_fseg_term_info_rs(
-                        fsegs.cast(),
-                        seg as c_int,
-                        &mut is_inline,
-                        &mut keys_ptr,
-                        &mut df,
-                    );
+                    facet_fseg_term_info_rs(fsegs.cast(), seg as c_int, &mut is_inline, &mut keys_ptr, &mut df);
                 }
                 if is_inline {
                     let keys = unsafe { opt_slice(keys_ptr, df as usize) };
@@ -492,11 +422,7 @@ impl FacetSession {
                 cb: &'a mut dyn FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>,
                 err: Option<SiftError>,
             }
-            unsafe extern "C" fn page_trampoline(
-                arg: *mut c_void,
-                blk: u32,
-                offmask: *const u64,
-            ) -> bool {
+            unsafe extern "C" fn page_trampoline(arg: *mut c_void, blk: u32, offmask: *const u64) -> bool {
                 let ctx = unsafe { &mut *(arg.cast::<PageCtx<'_>>()) };
                 let mut m = [0u64; SIFT_OFFMASK_WORDS];
                 m.copy_from_slice(unsafe { opt_slice(offmask, SIFT_OFFMASK_WORDS) });
@@ -520,10 +446,7 @@ impl FacetSession {
                     Ok(true)
                 }
             };
-            let mut pctx = PageCtx {
-                cb: &mut page_fn,
-                err: None,
-            };
+            let mut pctx = PageCtx { cb: &mut page_fn, err: None };
             let mut total = sift_pg_base::guard::host_out(0i64, |total, eb| unsafe {
                 facet_eval_chunk_rs(
                     self.heap,
@@ -583,9 +506,7 @@ impl FacetSession {
                         break;
                     }
                     if fst.is_null() {
-                        unsafe {
-                            facet_state_open_rs(self.findex, self.mcxt, &mut fst, &mut dir_nsegs)
-                        }?;
+                        unsafe { facet_state_open_rs(self.findex, self.mcxt, &mut fst, &mut dir_nsegs) }?;
                     }
                     let mut use_forward = self.want_forward(fst, lo_sb)?;
                     if !use_forward {
@@ -598,11 +519,7 @@ impl FacetSession {
                     let nqsb = self.fc.qsb.len() as u64;
                     let cutoff_sb = self.fc.cutoff_sb;
                     if use_forward || chunk_cut {
-                        let skb = if chunk_cut && self.nseg < dir_nsegs {
-                            self.sort_kb
-                        } else {
-                            0
-                        };
+                        let skb = if chunk_cut && self.nseg < dir_nsegs { self.sort_kb } else { 0 };
                         self.ensure_reduce(true, skb)?;
                     }
                     bm25a_facet_stat_inc(STAT_CHUNKS, 1);
@@ -623,9 +540,7 @@ impl FacetSession {
                         break;
                     }
                     if cutoff_sb <= lo_sb {
-                        return Err(SiftError::invariant(format!(
-                            "sift.facets chunk made no progress at sb {lo_sb}"
-                        )));
+                        return Err(SiftError::invariant(format!("sift.facets chunk made no progress at sb {lo_sb}")));
                     }
                     lo_sb = cutoff_sb;
                     unsafe { bm25a_mcxt_reset(self.chunkcx) };
@@ -660,18 +575,9 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
         if args.isnull[0] || args.isnull[1] || args.isnull[2] {
             return Ok(());
         }
-        let lim = if args.isnull[3] {
-            -1i64
-        } else {
-            i64::from(args.vals[3] as i32)
-        };
+        let lim = if args.isnull[3] { -1i64 } else { i64::from(args.vals[3] as i32) };
         if !args.isnull[3] && lim < 0 {
-            return Err(pg_ereport(
-                ERR_INVALID_PARAM,
-                "the limit must not be negative",
-                None,
-                None,
-            ));
+            return Err(pg_ereport(ERR_INVALID_PARAM, "the limit must not be negative", None, None));
         }
         let nulls = !args.isnull[4] && (args.vals[4] != 0);
         let q_text = bm25a_datum_detoast_text_try(args.vals[2])?;
@@ -682,30 +588,19 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
         let mcxt = super::create_child_mcxt(cur_cx, c"sift facets", true)?;
         let chunkcx = super::create_child_mcxt(mcxt, c"sift facet chunk", true)?;
         let tmpcx = super::create_child_mcxt(mcxt, c"sift facet value", true)?;
-        let (index, findex, heap) = match crate::index_access::facet_access::facet_open_check_rs(
-            args.vals[0] as u32,
-            args.vals[1] as u32,
-        ) {
-            Ok(v) => v,
-            Err(e) => {
-                bm25a_mcxt_delete(mcxt);
-                return Err(e);
-            }
-        };
+        let (index, findex, heap) =
+            match crate::index_access::facet_access::facet_open_check_rs(args.vals[0] as u32, args.vals[1] as u32) {
+                Ok(v) => v,
+                Err(e) => {
+                    bm25a_mcxt_delete(mcxt);
+                    return Err(e);
+                }
+            };
         let run_res = (|| {
             if lim == 0 {
                 return Ok(());
             }
-            if try_f2_facets(
-                args.rsinfo,
-                heap,
-                index,
-                findex,
-                &query_bytes,
-                lim,
-                nulls,
-                mcxt,
-            )? {
+            if try_f2_facets(args.rsinfo, heap, index, findex, &query_bytes, lim, nulls, mcxt)? {
                 return Ok(());
             }
             let chunk_sbs = bm25a_limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;

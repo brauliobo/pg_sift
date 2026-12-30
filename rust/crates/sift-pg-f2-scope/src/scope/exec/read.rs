@@ -1,6 +1,4 @@
-use crate::f2::scope::common::{
-    SIFT_SCOPE_NO_MONTH, ScopeSpecInfo, check_interrupts_rs, read_spec_info,
-};
+use crate::f2::scope::common::{SIFT_SCOPE_NO_MONTH, ScopeSpecInfo, check_interrupts_rs, read_spec_info};
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::shared::SiftScopeCubeAccC;
 use core::ffi::c_void;
@@ -67,33 +65,20 @@ pub unsafe fn sift_rs_scope_read_months(
             if win.ranged && (mo < win.first || mo > win.last) {
                 continue;
             }
-            if info.time_type == DATEOID
-                && info.month_utc
-                && !pg_scope_date_utc_safe(GRAIN_MONTH, mo)
-            {
+            if info.time_type == DATEOID && info.month_utc && !pg_scope_date_utc_safe(GRAIN_MONTH, mo) {
                 if !months_ptr.is_null() {
                     crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
                 }
                 pg_scope_set_fallback(
                     fallback,
-                    c"the months of the summary are those of UTC, not of the session time zone"
-                        .as_ptr(),
+                    c"the months of the summary are those of UTC, not of the session time zone".as_ptr(),
                 );
                 *inexact = true;
                 return Ok(false);
             }
             let mut cube = SiftScopeCubeAccC::default();
             let mut got = false;
-            let res = pg_scope_window_month_cube(
-                sc,
-                key,
-                q.cast(),
-                &*w,
-                mo,
-                &mut cube,
-                inexact,
-                &mut got,
-            );
+            let res = pg_scope_window_month_cube(sc, key, q.cast(), &*w, mo, &mut cube, inexact, &mut got);
             if let Err(e) = res {
                 if !months_ptr.is_null() {
                     crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
@@ -213,21 +198,8 @@ pub unsafe fn sift_rs_scope_read_merged(
             *keys_read = keys_read.wrapping_add(1);
             let mut c = SiftScopeCubeAccC::default();
             let mut got = false;
-            let root_ptr: *const u8 = if has_root {
-                scratch.as_ptr().cast()
-            } else {
-                ptr::null()
-            };
-            let st = pg_scope_read_cube_cb(
-                sc,
-                root_ptr.cast(),
-                key,
-                q.cast(),
-                w,
-                &mut c,
-                inexact,
-                &mut got,
-            );
+            let root_ptr: *const u8 = if has_root { scratch.as_ptr().cast() } else { ptr::null() };
+            let st = pg_scope_read_cube_cb(sc, root_ptr.cast(), key, q.cast(), w, &mut c, inexact, &mut got);
             if let Err(e) = st {
                 if any {
                     crate::f2::scope::exec::run::pg::scube_free(&mut all);
@@ -269,8 +241,7 @@ pub unsafe fn sift_rs_scope_read_merged(
             crate::f2::scope::exec::run::pg::scube_free(&mut all);
             st?;
         } else {
-            let is_scalar = crate::f2::scope::exec::views::SpecView::from_opaque(sp)
-                .is_some_and(|v| v.is_scalar());
+            let is_scalar = crate::f2::scope::exec::views::SpecView::from_opaque(sp).is_some_and(|v| v.is_scalar());
             if is_scalar {
                 pg_scope_add_row_cb(add_row, add_arg, scube_none(), 0, 0)?;
             }

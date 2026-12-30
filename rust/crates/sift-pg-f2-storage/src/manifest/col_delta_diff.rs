@@ -80,11 +80,7 @@ pub(crate) fn sift_f2_att_diff(
 }
 pub(crate) fn sift_f2_pred_move(old_in: bool, new_in: bool) -> c_int {
     if old_in {
-        if new_in {
-            SIFT_PRED_BOTH
-        } else {
-            SIFT_PRED_EXITED
-        }
+        if new_in { SIFT_PRED_BOTH } else { SIFT_PRED_EXITED }
     } else if new_in {
         SIFT_PRED_ENTERED
     } else {
@@ -105,8 +101,7 @@ fn cell_same(kind: u32, a: &CSiftCell, b: &CSiftCell) -> bool {
             if len == 0 {
                 return true;
             }
-            return sift_pg_base::guard::opt_slice(a.xp, len)
-                == sift_pg_base::guard::opt_slice(b.xp, len);
+            return sift_pg_base::guard::opt_slice(a.xp, len) == sift_pg_base::guard::opt_slice(b.xp, len);
         }
         if a.isnull {
             return true;
@@ -158,9 +153,7 @@ unsafe fn sift_f2_leaf_diff(
             }
             if p >= 0 {
                 let g = p as usize;
-                let (Some(ng), Some(og), Some(&group_kind)) =
-                    (newc.get(g), oldc.get(g), kinds.get(g))
-                else {
+                let (Some(ng), Some(og), Some(&group_kind)) = (newc.get(g), oldc.get(g), kinds.get(g)) else {
                     res.rejected = true;
                     continue;
                 };
@@ -168,10 +161,7 @@ unsafe fn sift_f2_leaf_diff(
                 let same_len = cell_same(group_kind, og, ng);
                 let mut same_elems = true;
                 if same_len && n > 0 {
-                    let (old, new) = (
-                        opt_slice(oe, n.max(0) as usize),
-                        opt_slice(ne, n.max(0) as usize),
-                    );
+                    let (old, new) = (opt_slice(oe, n.max(0) as usize), opt_slice(ne, n.max(0) as usize));
                     same_elems = old.iter().zip(new).all(|(a, b)| cell_same(kind, a, b));
                 }
                 if !same_len || !same_elems {
@@ -215,8 +205,7 @@ pub(crate) fn sift_f2_col_delta_admit_index(
         return false;
     }
     let cols_fit = total_leaves >= SIFT_COL_DELTA_MIN_LIVE_ATTRS
-        && nchanged_leaves
-            <= (total_leaves * SIFT_COL_DELTA_MAX_RATIO_NUM / SIFT_COL_DELTA_MAX_RATIO_DEN).max(1);
+        && nchanged_leaves <= (total_leaves * SIFT_COL_DELTA_MAX_RATIO_NUM / SIFT_COL_DELTA_MAX_RATIO_DEN).max(1);
     if !cols_fit {
         return false;
     }
@@ -251,11 +240,8 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     continue;
                 }
                 let attno = (a + 1) as i32;
-                let has_group = jsonb
-                    && cols
-                        .iter()
-                        .zip(parent)
-                        .any(|(col, &p)| c_int::from(col.attno) == attno && p >= 0);
+                let has_group =
+                    jsonb && cols.iter().zip(parent).any(|(col, &p)| c_int::from(col.attno) == attno && p >= 0);
                 if has_group {
                     let mut tmp = vec![0u8; SIFT_COL_DELTA_MAX_PAYLOAD];
                     let encode = |buf: &mut [u8], cells: &[CSiftCell], elems: &[*mut CSiftCell]| {
@@ -265,8 +251,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                         gr.rejected = true;
                         break;
                     };
-                    let Some(first) = cols.iter().position(|col| c_int::from(col.attno) == attno)
-                    else {
+                    let Some(first) = cols.iter().position(|col| c_int::from(col.attno) == attno) else {
                         gr.rejected = true;
                         break;
                     };
@@ -282,23 +267,13 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     write_slice(buf, &tmp[..len]);
                     let idx = gr.nchanged as usize;
                     gr.leaf[idx] = first as i16;
-                    gr.cell[idx] = CSiftCell {
-                        s: buf.cast(),
-                        slen: len as u32,
-                        isnull: false,
-                        ..CSiftCell::default()
-                    };
+                    gr.cell[idx] = CSiftCell { s: buf.cast(), slen: len as u32, isnull: false, ..CSiftCell::default() };
                     gr.group_replace[idx] = true;
                     gr.nchanged += 1;
                 } else {
-                    let want_att: Vec<_> = cols
-                        .iter()
-                        .map(|col| c_int::from(col.attno) == attno)
-                        .collect();
+                    let want_att: Vec<_> = cols.iter().map(|col| c_int::from(col.attno) == attno).collect();
                     let sub = sift_f2_leaf_diff(kinds, parent, &want_att, oc, oe, nc, ne);
-                    if sub.rejected
-                        || (gr.nchanged + sub.nchanged) as usize > SIFT_F2_DIFF_MAX_LEAVES
-                    {
+                    if sub.rejected || (gr.nchanged + sub.nchanged) as usize > SIFT_F2_DIFF_MAX_LEAVES {
                         gr.rejected = true;
                         break;
                     }
@@ -315,11 +290,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
         out.key_changed = key_cols.iter().any(|&key| {
             let c = usize::from(key);
             want.get(c).copied().unwrap_or(false)
-                && kinds
-                    .get(c)
-                    .zip(oc.get(c))
-                    .zip(nc.get(c))
-                    .is_some_and(|((&kind, o), n)| !cell_same(kind, o, n))
+                && kinds.get(c).zip(oc.get(c)).zip(nc.get(c)).is_some_and(|((&kind, o), n)| !cell_same(kind, o, n))
         });
         for i in 0..out.leaves.nchanged as usize {
             let lf = out.leaves.leaf[i] as usize;

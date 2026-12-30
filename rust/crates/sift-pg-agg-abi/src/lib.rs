@@ -102,9 +102,7 @@ pub use sift_pg_core::sys::common as sys_common;
 #[cfg(feature = "host-pg")]
 const _: () = {
     use core::mem::{align_of, offset_of, size_of};
-    use sift_pg_agg_exec::{
-        distinct::dict_seen, group::dist, shared::exec_vexpr_expr_str, win::partsort,
-    };
+    use sift_pg_agg_exec::{distinct::dict_seen, group::dist, shared::exec_vexpr_expr_str, win::partsort};
     use sift_pg_col::host::types;
     macro_rules! check_view {
         ($view:ty, $layout:ty, [$($field:ident),+]) => {
@@ -116,36 +114,17 @@ const _: () = {
     check_view!(
         acc::ScopeKey,
         exec_vexpr_expr_str::CSiftAggCol,
-        [
-            attno, typid, scale, jleaf, jmember, jtype, jsonb_cast, jint, src, dim, slot, derive,
-            collid
-        ]
+        [attno, typid, scale, jleaf, jmember, jtype, jsonb_cast, jint, src, dim, slot, derive, collid]
     );
-    check_view!(
-        acc::CSiftAggCall,
-        agg::CSiftAggCall,
-        [arg, arg2, xcol, fclause, sep]
-    );
-    check_view!(
-        acc::CSiftAggSpec,
-        agg::CSiftAggSpec,
-        [key, agg, set_mask, derive, topk]
-    );
+    check_view!(acc::CSiftAggCall, agg::CSiftAggCall, [arg, arg2, xcol, fclause, sep]);
+    check_view!(acc::CSiftAggSpec, agg::CSiftAggSpec, [key, agg, set_mask, derive, topk]);
     check_view!(
         acc_par_derive::ParColView,
         sift_pg_base::abi::shared_types::CColView,
         [i, f, s, slen, isnull, tag, dcode, dict]
     );
-    check_view!(
-        core_sip_pg::SipBatch,
-        partsort::CSiftAggBatch,
-        [n, col, mask, tag]
-    );
-    check_view!(
-        core_sip_pg::CSiftAggSource,
-        partsort::CSiftAggSource,
-        [next, skip, fetch, close]
-    );
+    check_view!(core_sip_pg::SipBatch, partsort::CSiftAggBatch, [n, col, mask, tag]);
+    check_view!(core_sip_pg::CSiftAggSource, partsort::CSiftAggSource, [next, skip, fetch, close]);
     check_view!(
         sift_pg_agg_exec::gpu::dict::PaddedDictView,
         sift_pg_col::f2::gpu_plan::CSiftGpuDictView,
@@ -156,9 +135,7 @@ const _: () = {
     check_view!(
         types::SiftVec,
         types::agg::CSiftVec,
-        [
-            data, valid, sel, len, all_valid, dense, scale, dict, nan, typid, typlen, typbyval
-        ]
+        [data, valid, sel, len, all_valid, dense, scale, dict, nan, typid, typlen, typbyval]
     );
     assert!(offset_of!(types::SiftVec, vtype) == offset_of!(types::agg::CSiftVec, r#type));
 };

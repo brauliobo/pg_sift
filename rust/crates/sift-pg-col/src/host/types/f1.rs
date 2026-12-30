@@ -65,9 +65,14 @@ pub struct SiftColWTestC {
     pub nan_passes: bool,
     pub shape_tail: [u8; 15],
 }
-pub use sift_col_api::types_f1_wire_types::{MAINT_HALF, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
+pub use sift_col_api::types_f1_wire_types::{
+    MAINT_HALF, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS,
+};
 #[cfg(feature = "host-pg")]
-pub use sift_col_api::types_f1_wire_types::{SIFT_PJ_TAG_WORDS, SIFT_TOMB_DELETE, SIFT_TOMB_TAG_MAX, SetsLeafC, SiftColSBRefC, SiftConnGenC, SiftDirPartC, SiftSectionRefC, SuperHeaderC, VersUnitC};
+pub use sift_col_api::types_f1_wire_types::{
+    SIFT_PJ_TAG_WORDS, SIFT_TOMB_DELETE, SIFT_TOMB_TAG_MAX, SetsLeafC, SiftColSBRefC, SiftConnGenC, SiftDirPartC,
+    SiftSectionRefC, SuperHeaderC, VersUnitC,
+};
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftConnSpecs` (72 bytes).
 #[repr(C)]
@@ -349,8 +354,7 @@ pub struct SiftColFillC {
     pub batch: Option<unsafe extern "C" fn(*mut SiftColFillC, *mut SiftColBatchC)>,
     pub stamp: Option<unsafe extern "C" fn(*const SiftColFillC, c_int) -> SiftConnStampC>,
     pub scope_journals: Option<unsafe extern "C" fn(*const SiftColFillC, c_int) -> c_int>,
-    pub scope_stamp:
-        Option<unsafe extern "C" fn(*const SiftColFillC, c_int, c_int) -> SiftConnStampC>,
+    pub scope_stamp: Option<unsafe extern "C" fn(*const SiftColFillC, c_int, c_int) -> SiftConnStampC>,
     pub end: Option<unsafe extern "C" fn(*mut SiftColFillC)>,
 }
 #[cfg(feature = "host-pg")]
@@ -387,11 +391,7 @@ sift_pg_base::from_zeros!(SiftBoundC);
 impl From<SiftBound> for SiftBoundC {
     #[inline]
     fn from(b: SiftBound) -> Self {
-        Self {
-            len: b.len,
-            ncomp: b.ncomp,
-            bytes: b.bytes,
-        }
+        Self { len: b.len, ncomp: b.ncomp, bytes: b.bytes }
     }
 }
 pub const SIFT_PAGG_MAX_MEAS: usize = 8;

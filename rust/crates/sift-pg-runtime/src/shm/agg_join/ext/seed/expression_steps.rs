@@ -13,10 +13,7 @@ pub fn cb_walk_subplan_may_vary(ctx: *mut u8, n: u64) -> Result<bool, SiftError>
     let w = unsafe { &mut *ctx.cast::<RescanWalk>() };
     if tag == 3 {
         let pkind = (join_host::structs::parameter(n, ptr::null_mut())?[0] & 0xffff_ffff) as u32;
-        if pkind == 1
-            && (w.depth == 0
-                || join_host::ext::tail::initplan_of(w.root.cast(), p_u64(n))?.is_null())
-        {
+        if pkind == 1 && (w.depth == 0 || join_host::ext::tail::initplan_of(w.root.cast(), p_u64(n))?.is_null()) {
             return Ok(true);
         }
     }
@@ -28,9 +25,7 @@ pub fn cb_walk_subplan_may_vary(ctx: *mut u8, n: u64) -> Result<bool, SiftError>
             return Ok(true);
         }
         let subroots = join_host::complex::tail::planned_subplans(w.root.cast())?.0;
-        let Some(sub) =
-            (unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(subroots.cast(), plan_id - 1) })
-        else {
+        let Some(sub) = (unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(subroots.cast(), plan_id - 1) }) else {
             return Ok(true);
         };
         if sub.is_null() {
@@ -72,12 +67,7 @@ pub fn cb_mutate_strip_covered(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64
     }
     let c = unsafe { &*ctx.cast::<CoveredArmCtx>() };
     if pg_node_tag(p_u64(n))? == 16
-        && sift_col_api::agg_join::empty_reads::arm_case_covered(
-            &HOST,
-            u64_p(c.root),
-            n,
-            u64_p(c.rcx),
-        )?
+        && sift_col_api::agg_join::empty_reads::arm_case_covered(&HOST, u64_p(c.root), n, u64_p(c.rcx))?
     {
         let cx = join_host::structs::case_expr(p_u64(n))?;
         let casetype = cx[3] as u32;
@@ -96,19 +86,14 @@ pub(super) fn values_cell_const(row: *mut u8, att: i32) -> Result<*mut u8, SiftE
     if att < 1 {
         return Ok(ptr::null_mut());
     }
-    let Some(mut cell) =
-        (unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(row.cast(), (att - 1) as usize) })
+    let Some(mut cell) = (unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(row.cast(), (att - 1) as usize) })
     else {
         return Ok(ptr::null_mut());
     };
     while pg_node_tag(cell.cast())? == 6 {
         cell = p_u64(join_host::relabeltype_arg(cell.cast())?);
     }
-    Ok(if pg_node_tag(cell.cast())? == 2 {
-        cell.cast()
-    } else {
-        ptr::null_mut::<c_void>().cast()
-    })
+    Ok(if pg_node_tag(cell.cast())? == 2 { cell.cast() } else { ptr::null_mut::<c_void>().cast() })
 }
 pub fn cb_mutate_subst_values(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, SiftError> {
     let c = unsafe { &mut *ctx.cast::<ValuesSubstCtx>() };

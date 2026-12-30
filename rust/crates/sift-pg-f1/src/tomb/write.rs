@@ -2,20 +2,15 @@ use crate::c::sift_host_free;
 use crate::guard::{opt_slice, run_ffi};
 use crate::lane::lane::sift_rs_f1_blocks_to_extents;
 use crate::store::shims::{
-    sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
-    sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try,
-    sift_f1tw_rewrite_finish_hdr_try, sift_f1tw_rewrite_flush_page_try, sift_f1tw_rewrite_keep_try,
-    sift_f1tw_tomb_corrupt_try, sift_f1tw_unlock,
+    sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try, sift_f1tw_rewrite_alloc_hdr_try,
+    sift_f1tw_rewrite_drain_and_publish_try, sift_f1tw_rewrite_finish_hdr_try, sift_f1tw_rewrite_flush_page_try,
+    sift_f1tw_rewrite_keep_try, sift_f1tw_tomb_corrupt_try, sift_f1tw_unlock,
 };
 use crate::store::store::sift_rs_f1_dir_reload;
 use crate::store::types::CSiftExtent;
 use crate::tomb::abi::{CSiftTombLog, CSiftTombWalk};
-use crate::tomb::iter::{
-    sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next_rec, sift_tomb_walk_end,
-};
-use crate::tomb::runtime::{
-    sift_rs_f1_tomb_flatten, sift_rs_f1_tomb_sync, sift_tomb_find_seg, tomb_reset,
-};
+use crate::tomb::iter::{sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next_rec, sift_tomb_walk_end};
+use crate::tomb::runtime::{sift_rs_f1_tomb_flatten, sift_rs_f1_tomb_sync, sift_tomb_find_seg, tomb_reset};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -87,17 +82,12 @@ pub unsafe fn tomb_journal_make_summary(
     let sl = unsafe { opt_slice(entries, n as usize) };
     CPairJournalPageSummaryV1::from_rs(build_journal_summary(block, next, as_tomb_slice(sl)))
 }
-pub unsafe fn sift_rs_f1_tomb_chan_same(
-    old: *const CSiftTombChan,
-    neu: *const CSiftTombChan,
-) -> bool {
+pub unsafe fn sift_rs_f1_tomb_chan_same(old: *const CSiftTombChan, neu: *const CSiftTombChan) -> bool {
     unsafe {
         let (Some(o), Some(n)) = (old.as_ref(), neu.as_ref()) else {
             return false;
         };
-        tomb_chan_same(
-            o.flags, o.base_xid, o.witness, n.flags, n.base_xid, n.witness,
-        )
+        tomb_chan_same(o.flags, o.base_xid, o.witness, n.flags, n.base_xid, n.witness)
     }
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -183,9 +173,7 @@ fn rewrite_dv_inner(
                     kept += u64::from(nrec);
                 }
                 ent = ptr::null_mut();
-                unsafe {
-                    sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent)
-                }?;
+                unsafe { sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent) }?;
             }
             unsafe {
                 sift_f1tw_rewrite_flush_page_try(
@@ -200,8 +188,7 @@ fn rewrite_dv_inner(
             }
         }
         drop(_we);
-        let fresh =
-            unsafe { sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st)? };
+        let fresh = unsafe { sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st)? };
         let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel, &old)? };
         let last_seen = unsafe { (*t).last };
         if last_seen == INVALID_BLOCK_NUMBER {
@@ -213,10 +200,9 @@ fn rewrite_dv_inner(
             }
         }
         let mut nbuilt: c_int = 0;
-        let built: *mut CSiftExtent =
-            sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
-                sift_rs_f1_blocks_to_extents(bl, nb2, old.header_blk, &mut nbuilt, output)
-            })?;
+        let built: *mut CSiftExtent = sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
+            sift_rs_f1_blocks_to_extents(bl, nb2, old.header_blk, &mut nbuilt, output)
+        })?;
         struct BuiltDrop(*mut CSiftExtent);
         impl Drop for BuiltDrop {
             fn drop(&mut self) {
@@ -240,9 +226,8 @@ fn rewrite_dv_inner(
             sift_f1tw_unlock(rel, true);
             continue;
         }
-        let total_kept = unsafe {
-            sift_f1tw_rewrite_drain_and_publish_try(rel, t, &old2, &fresh, built, nbuilt, kept)?
-        };
+        let total_kept =
+            unsafe { sift_f1tw_rewrite_drain_and_publish_try(rel, t, &old2, &fresh, built, nbuilt, kept)? };
         return Ok(total_kept);
     }
 }

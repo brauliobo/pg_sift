@@ -1,39 +1,25 @@
 use crate::preagg::pdl::derived_am::*;
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_check_base_alter(
-    heap: *mut sift_abi::HostRel,
-    base: *mut sift_abi::HostRel,
-) {
+pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut sift_abi::HostRel, base: *mut sift_abi::HostRel) {
     pg_call(|| {
         let mut cb = |base_rel: *mut c_void, oid: u32| -> Result<(), SiftError> {
-            let derived =
-                sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
+            let derived = sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
             let ops = derived_ops_rs(derived.cast())?;
             let mut cand = derived_bound_rs(heap, derived.cast(), base_rel.cast())?;
             let why_str: Option<String> = if cand.rel.is_null() {
                 Some("the new base definition no longer covers the derived index".to_owned())
             } else if !(unsafe { (*ops).base_error }).is_null() {
                 let p = call_ops_base_error(ops, heap, derived.cast(), &cand)?;
-                if p.is_null() {
-                    None
-                } else {
-                    Some(unsafe { cstr_to_str(p) }.to_owned())
-                }
+                if p.is_null() { None } else { Some(unsafe { cstr_to_str(p) }.to_owned()) }
             } else if unsafe { (*ops).prepare }.is_some() {
                 if call_ops_prepare(ops, heap, derived.cast(), &cand, false)?.is_null() {
-                    Some(
-                        "the new base definition does not satisfy the derived index requirements"
-                            .to_owned(),
-                    )
+                    Some("the new base definition does not satisfy the derived index requirements".to_owned())
                 } else {
                     None
                 }
             } else if !(unsafe { (*ops).validate }).is_null() {
                 if !call_ops_validate(ops, derived.cast(), &cand, false)? {
-                    Some(
-                        "the new base definition does not satisfy the derived index requirements"
-                            .to_owned(),
-                    )
+                    Some("the new base definition does not satisfy the derived index requirements".to_owned())
                 } else {
                     None
                 }
@@ -74,8 +60,7 @@ pub fn sift_derived_flush_requests() {
         sift_pdl_pg_push_active_snapshot(core::ptr::null_mut())?;
         let res = (|| -> Result<(), SiftError> {
             loop {
-                let base =
-                    sift_pdl_pg_try_relation_open(u64::from(demand.base), PDL_ACCESS_SHARE_LOCK)?;
+                let base = sift_pdl_pg_try_relation_open(u64::from(demand.base), PDL_ACCESS_SHARE_LOCK)?;
                 if !base.is_null() {
                     let r = (|| -> Result<(), SiftError> {
                         if demand.journal {
@@ -87,14 +72,7 @@ pub fn sift_derived_flush_requests() {
                             let changes = demand.changes;
                             let dirty = demand.dirty;
                             let mut cb = |b: *mut c_void, oid: u32| {
-                                request_derived_index(
-                                    b.cast(),
-                                    oid,
-                                    changes,
-                                    dirty,
-                                    &mut live,
-                                    &mut have_live,
-                                )
+                                request_derived_index(b.cast(), oid, changes, dirty, &mut live, &mut have_live)
                             };
                             let _ = visit_derived_deps(base.cast(), Some(&mut cb))?;
                         }

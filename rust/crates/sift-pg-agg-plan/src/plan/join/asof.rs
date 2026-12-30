@@ -2,13 +2,10 @@ use crate::plan::bridge::support::opt_slice;
 use crate::plan::common::{c_slice, c_slice_mut};
 use core::ffi::{c_int, c_void};
 pub use sift_planner::join::exec::{
-    AsofCursor, CSiftAsofHit, CSiftAsofSpec, CSiftAsofStats, SIFT_ASOF_ACT_DONE,
-    SIFT_ASOF_ACT_ERR_DIM_ORDER, SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_BATCH,
-    SIFT_ASOF_ACT_NEED_RETAIN, SIFT_ASOF_BACKWARD,
+    AsofCursor, CSiftAsofHit, CSiftAsofSpec, CSiftAsofStats, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
+    SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_BATCH, SIFT_ASOF_ACT_NEED_RETAIN, SIFT_ASOF_BACKWARD,
 };
-use sift_planner::join::exec::{
-    AsofMatchArraysArgs, asof_match_arrays, asof_probe_begin, asof_probe_step,
-};
+use sift_planner::join::exec::{AsofMatchArraysArgs, asof_match_arrays, asof_probe_begin, asof_probe_step};
 /// C-ABI mirror of `SiftAsofBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -149,16 +146,7 @@ pub struct SiftAsofMatchArraysArgs {
     pub hits: *mut CSiftAsofHit,
 }
 pub unsafe fn sift_asof_match_arrays(
-    SiftAsofMatchArraysArgs {
-        spec,
-        dim_ptr,
-        nfact,
-        key,
-        ts,
-        key_valid,
-        ts_valid,
-        hits,
-    }: SiftAsofMatchArraysArgs,
+    SiftAsofMatchArraysArgs { spec, dim_ptr, nfact, key, ts, key_valid, ts_valid, hits }: SiftAsofMatchArraysArgs,
 ) {
     unsafe {
         let dim = &*dim_ptr;

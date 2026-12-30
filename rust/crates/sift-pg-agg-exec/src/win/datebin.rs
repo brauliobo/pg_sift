@@ -1,7 +1,11 @@
 use crate::abi::vec::{CSiftBatchSel, CSiftI128, CSiftInterval16, SVEC_I32};
+pub use crate::consts::{
+    SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN, SWX_SUM, SWX_VAR_POP,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::sweep::state::SDB_OK;
 use crate::win::tseries::{CSiftDateBin, sift_datebin_batch_run, sift_datebin_row};
+pub use crate::win::tseries::{CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt};
 use core::ffi::{c_char, c_int};
 use sift_agg_exec::numavg_exact_pg;
 use sift_agg_exec::win_datebin_calc::{
@@ -9,11 +13,6 @@ use sift_agg_exec::win_datebin_calc::{
     calendar_date_timestamp, timestamp_to_calendar_date, ts_finite, validate_datebin_stride,
 };
 pub use sift_agg_exec::win_datebin_wire_types::{CSiftNumAvg, CSiftWinxStats, SWX_RANK, SWX_ROW_NUMBER};
-pub use crate::consts::{
-    SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN, SWX_SUM,
-    SWX_VAR_POP,
-};
-pub use crate::win::tseries::{CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt};
 /// C-ABI mirror of `SiftWinxVal` (`src/agg/engine.h`, size 144, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
@@ -77,11 +76,7 @@ pub fn sift_datebin_init(b: &mut CSiftDateBin, stride: &CSiftInterval16, origin:
     db.stride_status = st;
     db.stride_us = stride_us;
 }
-pub unsafe extern "C" fn sift_datebin_one(
-    b: *const CSiftDateBin,
-    mut ts: i64,
-    out: *mut i64,
-) -> u32 {
+pub unsafe extern "C" fn sift_datebin_one(b: *const CSiftDateBin, mut ts: i64, out: *mut i64) -> u32 {
     unsafe {
         let db = &*b;
         if db.date_source {
@@ -91,15 +86,7 @@ pub unsafe extern "C" fn sift_datebin_one(
             }
         }
         if !ts_finite(ts) {
-            let res = if db.out_date {
-                if ts > 0 {
-                    i64::from(i32::MAX)
-                } else {
-                    i64::from(i32::MIN)
-                }
-            } else {
-                ts
-            };
+            let res = if db.out_date { if ts > 0 { i64::from(i32::MAX) } else { i64::from(i32::MIN) } } else { ts };
             *out = res;
             return SDB_OK;
         }
@@ -152,21 +139,14 @@ pub unsafe extern "C" fn sift_datebin_batch(
 pub extern "C" fn sift_datebin_message(s: u32) -> *const c_char {
     match s {
         SDB_ORIGIN_RANGE => c"origin out of range".as_ptr(),
-        SDB_STRIDE_MONTHS => {
-            c"timestamps cannot be binned into intervals containing months or years".as_ptr()
-        }
+        SDB_STRIDE_MONTHS => c"timestamps cannot be binned into intervals containing months or years".as_ptr(),
         SDB_INTERVAL_RANGE => c"interval out of range".as_ptr(),
         SDB_STRIDE_NOT_POSITIVE => c"stride must be greater than zero".as_ptr(),
         SDB_TS_RANGE => c"timestamp out of range".as_ptr(),
         _ => c"".as_ptr(),
     }
 }
-pub fn sift_numavg_exact(
-    sum: CSiftI128,
-    count: u64,
-    sum_scale: c_int,
-    out: &mut CSiftNumAvg,
-) -> bool {
+pub fn sift_numavg_exact(sum: CSiftI128, count: u64, sum_scale: c_int, out: &mut CSiftNumAvg) -> bool {
     let s = (((sum.hi as u64 as u128) << 64) | u128::from(sum.lo)) as i128;
     let (rscale, res) = numavg_exact_pg(s, count, sum_scale);
     match res {
@@ -182,14 +162,7 @@ pub fn sift_numavg_exact(
             true
         }
         None => {
-            *out = CSiftNumAvg {
-                ok: false,
-                neg: false,
-                _pad0: [0; 6],
-                mag: [0, 0],
-                scale: rscale,
-                _pad1: 0,
-            };
+            *out = CSiftNumAvg { ok: false, neg: false, _pad0: [0; 6], mag: [0, 0], scale: rscale, _pad1: 0 };
             false
         }
     }

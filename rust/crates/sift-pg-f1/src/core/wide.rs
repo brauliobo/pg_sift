@@ -3,14 +3,10 @@ use crate::guard::opt_slice_mut;
 pub use crate::table::col::ktab::SiftW128C;
 use core::ffi::{CStr, c_char, c_int};
 use sift_f1_col::wide_codec::{
-    NumImgDigits, SIFT_W128_BAD, SIFT_W128_OK, decimal_to_w128, numimg_digits, numimg_from_text,
-    numimg_to_text, numimg_valid, w128_to_decimal,
+    NumImgDigits, SIFT_W128_BAD, SIFT_W128_OK, decimal_to_w128, numimg_digits, numimg_from_text, numimg_to_text,
+    numimg_valid, w128_to_decimal,
 };
-pub unsafe extern "C" fn sift_col_decimal_to_w128(
-    txt: *const c_char,
-    scale: c_int,
-    out: *mut SiftW128C,
-) -> c_int {
+pub unsafe extern "C" fn sift_col_decimal_to_w128(txt: *const c_char, scale: c_int, out: *mut SiftW128C) -> c_int {
     unsafe {
         if txt.is_null() || out.is_null() {
             return SIFT_W128_BAD;
@@ -25,22 +21,14 @@ pub unsafe extern "C" fn sift_col_decimal_to_w128(
         }
     }
 }
-pub unsafe extern "C" fn sift_col_w128_to_decimal(
-    v: SiftW128C,
-    scale: c_int,
-    buf: *mut c_char,
-) -> c_int {
+pub unsafe extern "C" fn sift_col_w128_to_decimal(v: SiftW128C, scale: c_int, buf: *mut c_char) -> c_int {
     if buf.is_null() {
         return 0;
     }
     let dst = unsafe { crate::guard::opt_slice_mut(buf.cast::<u8>(), 48) };
     w128_to_decimal(v.to_i128(), scale, dst) as i32
 }
-pub unsafe extern "C" fn sift_col_numimg_from_text(
-    txt: *const c_char,
-    out: *mut u8,
-    dscale: *mut i32,
-) -> u32 {
+pub unsafe extern "C" fn sift_col_numimg_from_text(txt: *const c_char, out: *mut u8, dscale: *mut i32) -> u32 {
     unsafe {
         if txt.is_null() || out.is_null() || dscale.is_null() {
             return 0;
@@ -71,12 +59,7 @@ pub unsafe extern "C" fn sift_col_numimg_to_text(
     if img.is_null() || buf.is_null() {
         return 0;
     }
-    let (raw, dst) = unsafe {
-        (
-            opt_slice(img, len as usize),
-            opt_slice_mut(buf.cast::<u8>(), cap as usize),
-        )
-    };
+    let (raw, dst) = unsafe { (opt_slice(img, len as usize), opt_slice_mut(buf.cast::<u8>(), cap as usize)) };
     numimg_to_text(raw, dscale, dst)
 }
 pub unsafe fn sift_col_numimg_digits(
@@ -103,11 +86,7 @@ pub unsafe fn sift_col_numimg_digits(
         match numimg_digits(raw, out) {
             NumImgDigits::InvalidOrSpecial => 0,
             NumImgDigits::Zero => 1,
-            NumImgDigits::Finite {
-                neg: n_val,
-                exp10: e_val,
-                nd: nd_val,
-            } => {
+            NumImgDigits::Finite { neg: n_val, exp10: e_val, nd: nd_val } => {
                 *exp10 = e_val;
                 *neg = n_val;
                 *nd = nd_val;

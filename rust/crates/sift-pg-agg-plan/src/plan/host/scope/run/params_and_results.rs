@@ -30,54 +30,30 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             {
                 a.action = 0;
             } else {
-                *a = crate::plan::host::operations::ApStarPlan::default().with_u(&[
-                    1,
-                    ad,
-                    u64::from(an),
-                ]);
+                *a = crate::plan::host::operations::ApStarPlan::default().with_u(&[1, ad, u64::from(an)]);
             }
             Ok(true)
         }
         2 => {
-            let mut ra = crate::plan::host::operations::ApStarPlan {
-                action: 2,
-                value: a.value,
-                ..Default::default()
-            };
+            let mut ra = crate::plan::host::operations::ApStarPlan { action: 2, value: a.value, ..Default::default() };
             operations::pg_star_plan(&mut ra)?;
-            let [tfn_id, ffn, cfn, sfn, dfn, tty] = [
-                ra.action,
-                ra.value,
-                ra.flags,
-                ra.serialize_fn,
-                ra.deserialize_fn,
-                ra.transition_type,
-            ];
+            let [tfn_id, ffn, cfn, sfn, dfn, tty] =
+                [ra.action, ra.value, ra.flags, ra.serialize_fn, ra.deserialize_fn, ra.transition_type];
             let ti = pg::type_layout(tty as u32)?;
             let (tl, bv) = (ti.len, ti.byval != 0);
             let is_vol = |oid: u64| -> Result<bool, SiftError> {
-                Ok(oid != 0
-                    && (unsafe { pg_try_call(|| (func_volatile((oid) as u32)) as i64 as u64) }?
-                        as u8)
-                        == b'v')
+                Ok(oid != 0 && (unsafe { pg_try_call(|| (func_volatile((oid) as u32)) as i64 as u64) }? as u8) == b'v')
             };
             let is_ps = |oid: u64| -> Result<bool, SiftError> {
-                Ok(oid == 0
-                    || (unsafe { pg_try_call(|| (func_parallel((oid) as u32)) as i64 as u64) }?
-                        as u8)
-                        == b's')
+                Ok(oid == 0 || (unsafe { pg_try_call(|| (func_parallel((oid) as u32)) as i64 as u64) }? as u8) == b's')
             };
             let agg_oid = a.value;
             let vol = is_vol(tfn_id)? || is_vol(ffn)?;
-            let par =
-                is_ps(agg_oid)? && is_ps(tfn_id)? && is_ps(cfn)? && is_ps(sfn)? && is_ps(dfn)?;
-            let pgcat =
-                unsafe { pg_try_call(|| (get_func_namespace((agg_oid) as u32)) as u64) }? == 11;
+            let par = is_ps(agg_oid)? && is_ps(tfn_id)? && is_ps(cfn)? && is_ps(sfn)? && is_ps(dfn)?;
+            let pgcat = unsafe { pg_try_call(|| (get_func_namespace((agg_oid) as u32)) as u64) }? == 11;
             let osa = !a.plan.is_null()
-                && crate::plan::host::invoke::bool_ptr(
-                    sift_agg_osa_shippable as *mut sift_abi::PgNode,
-                    a.plan.cast(),
-                )? != 0;
+                && crate::plan::host::invoke::bool_ptr(sift_agg_osa_shippable as *mut sift_abi::PgNode, a.plan.cast())?
+                    != 0;
             a.action = u64::from(vol)
                 | (u64::from(cfn != 0) << 1)
                 | (u64::from(is_polymorphic(tty as u32)) << 2)
@@ -89,10 +65,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 | (u64::from(!bv && tl <= 0) << 8)
                 | (u64::from(osa) << 9);
             a.plan = if pgcat {
-                (unsafe {
-                    pg_try_call(|| (get_func_name((agg_oid) as u32)).cast::<sift_abi::PgNode>())
-                }?)
-                .cast()
+                (unsafe { pg_try_call(|| (get_func_name((agg_oid) as u32)).cast::<sift_abi::PgNode>()) }?).cast()
             } else {
                 ptr::null_mut()
             };
@@ -111,30 +84,14 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 -1
             } else if a.value != 0 {
                 let ml = fd_ptr(jb, FD_SIFTJSONBOPS_MEMBER_LEAF);
-                if !ml.is_null() {
-                    invoke::int_u32_int_ptr(ml, rid, a.kind as u64, a.input.cast())? as i64
-                } else {
-                    -1
-                }
+                if !ml.is_null() { invoke::int_u32_int_ptr(ml, rid, a.kind as u64, a.input.cast())? as i64 } else { -1 }
             } else {
                 let kl = fd_ptr(jb, FD_SIFTJSONBOPS_KEY_LEAF);
-                let oid = if !tbl.is_null() {
-                    rid
-                } else {
-                    fd_get(ix, FD_INDEXOPTINFO_INDEXOID)
-                };
-                invoke::int_u32_bool_int_ptr(
-                    kl,
-                    oid,
-                    u64::from(!tbl.is_null()),
-                    a.kind as u64,
-                    a.input.cast(),
-                )? as i64
+                let oid = if !tbl.is_null() { rid } else { fd_get(ix, FD_INDEXOPTINFO_INDEXOID) };
+                invoke::int_u32_bool_int_ptr(kl, oid, u64::from(!tbl.is_null()), a.kind as u64, a.input.cast())? as i64
             };
             let d = if leaf >= 0 {
-                let lvs = unsafe {
-                    pg_try_call(|| (sift_agg_rel_leaves(rel.cast())).cast::<sift_abi::PgNode>())
-                }?;
+                let lvs = unsafe { pg_try_call(|| (sift_agg_rel_leaves(rel.cast())).cast::<sift_abi::PgNode>()) }?;
                 u2p(fd_get(lvs, FD_SIFTCOLSCHEMA_COLS) + (leaf as u64) * struct_size(SZ_SIFTCOLDEF))
             } else {
                 ptr::null_mut()
@@ -176,10 +133,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 | (u64::from(ic != 0) << 7)
                 | (u64::from(has_k) << 8);
             let dpack = if !d.is_null() {
-                (dkind & 0xFF)
-                    | ((dstore & 0xFF) << 8)
-                    | ((dtype & 0xFFFF) << 16)
-                    | ((dflags & 0xFFFF_FFFF) << 32)
+                (dkind & 0xFF) | ((dstore & 0xFF) << 8) | ((dtype & 0xFFFF) << 16) | ((dflags & 0xFFFF_FFFF) << 32)
             } else {
                 0
             };
@@ -195,24 +149,16 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let kind = int_val(q.cast(), 0);
             let att = int_val(q.cast(), 1);
             let ops = unsafe {
-                pg_try_call(|| {
-                    (sift_store_ops_require((a.value) as u32, a.flags != 0))
-                        .cast::<sift_abi::PgNode>()
-                })
+                pg_try_call(|| (sift_store_ops_require((a.value) as u32, a.flags != 0)).cast::<sift_abi::PgNode>())
             }?;
             let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
             let kl = field_pointer(jb, FD_SIFTJSONBOPS_KEY_LEAF);
-            let key = if kind == 3 {
-                ptr::null_mut()
-            } else {
-                field_pointer(list_node(q.cast(), 2), FD_STRING_SVAL)
-            };
+            let key = if kind == 3 { ptr::null_mut() } else { field_pointer(list_node(q.cast(), 2), FD_STRING_SVAL) };
             let leaf: i64 = if !key.is_null() {
                 let dup = copy_string(key.cast())?;
                 let snode = pg::make_string(dup, 0)?;
                 let l1 = pg::list1(snode)?;
-                invoke::int_u32_bool_int_ptr(kl, a.value, u64::from(a.flags != 0), att as u64, l1)?
-                    as i64
+                invoke::int_u32_bool_int_ptr(kl, a.value, u64::from(a.flags != 0), att as u64, l1)? as i64
             } else {
                 int_val(q.cast(), 2)
             };
@@ -222,15 +168,9 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 *nk_ptr = cur + 1;
                 cur as u64
             };
-            let sk = a
-                .input
-                .wrapping_byte_add((idx * struct_size(SZ_SCANKEYDATA)) as usize);
+            let sk = a.input.wrapping_byte_add((idx * struct_size(SZ_SCANKEYDATA)) as usize);
             unsafe {
-                sift_pg_base::guard::opt_slice_mut(
-                    sk.cast::<u8>(),
-                    struct_size(SZ_SCANKEYDATA) as usize,
-                )
-                .fill(0);
+                sift_pg_base::guard::opt_slice_mut(sk.cast::<u8>(), struct_size(SZ_SCANKEYDATA) as usize).fill(0);
             }
             let (strat, arg) = if key.is_null() {
                 let st = int_val(q.cast(), 3) as u64;
@@ -271,9 +211,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
         11 if a.kind == 3 => {
             let cr = a.input;
             if a.attribute == 3 {
-                let opc = unsafe {
-                    pg_try_call(|| (GetDefaultOpClass((23) as u32, (403) as u32)) as u64)
-                }?;
+                let opc = unsafe { pg_try_call(|| (GetDefaultOpClass((23) as u32, (403) as u32)) as u64) }?;
                 let fam = unsafe { pg_try_call(|| (get_opclass_family((opc) as u32)) as u64) }?;
                 let oa = pg::operator_strategy(a.value, fam)?;
                 a.action = oa;
@@ -283,8 +221,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 let natts = fd_get(a.plan.cast_const().cast(), FD_SIFTSTORESCHEMA_NATTS) as i64;
                 let att = a.flags as i64;
                 let af = fd_ptr(a.plan.cast_const().cast(), FD_SIFTSTORESCHEMA_ATT_FIRST);
-                let in_st =
-                    att > 0 && att <= natts && (arr_rw(af, 4, att as u64, false, 1) as i64) >= 0;
+                let in_st = att > 0 && att <= natts && (arr_rw(af, 4, att as u64, false, 1) as i64) >= 0;
                 let ex = in_st
                     && crate::plan::host::invoke::bool_ptr_i16(
                         sift_store_table_col_exact as *mut sift_abi::PgNode,
@@ -321,8 +258,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     true,
                 ];
                 v[0] = (pg_try_call(|| {
-                    (cstring_to_text_with_len(a.statement.cast(), (a.count) as i32))
-                        .cast::<sift_abi::PgNode>()
+                    (cstring_to_text_with_len(a.statement.cast(), (a.count) as i32)).cast::<sift_abi::PgNode>()
                 })?) as usize as u64;
                 v[1] = u64::from(a.flags != 0);
                 if !a.store.is_null() {
@@ -330,8 +266,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 }
                 if !a.descriptor.is_null() {
                     v[3] = (pg_try_call(|| {
-                        (cstring_to_text_with_len(a.descriptor.cast(), (a.hash) as i32))
-                            .cast::<sift_abi::PgNode>()
+                        (cstring_to_text_with_len(a.descriptor.cast(), (a.hash) as i32)).cast::<sift_abi::PgNode>()
                     })?) as usize as u64;
                 }
                 if cc > 4 && !a.context.is_null() {
@@ -368,11 +303,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 Ok(true)
             }
             (1, 4) => {
-                let cat = if a.flags != 0 {
-                    c"limit".as_ptr()
-                } else {
-                    c"semantic".as_ptr()
-                };
+                let cat = if a.flags != 0 { c"limit".as_ptr() } else { c"semantic".as_ptr() };
                 let v = [
                     (cstr_to_text(a.statement.cast())?) as usize as u64,
                     (cstr_to_text(cat as *mut sift_abi::PgNode)?) as usize as u64,
@@ -453,17 +384,9 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 let slots = ra.query.cast::<LegsMemoSlot>();
                 for i in 0..4 {
                     let s = &mut *slots.add(i);
-                    if !s.cx.is_null()
-                        && s.gen_id == g
-                        && s.index == a.flags as u32
-                        && s.scope == a.kind as c_int
-                    {
+                    if !s.cx.is_null() && s.gen_id == g && s.index == a.flags as u32 && s.scope == a.kind as c_int {
                         s.used = pg_try_call(|| (sift_cache_tick()) as u64)?;
-                        sift_pg_base::guard::copy_opt(
-                            s.legs.as_ptr(),
-                            a.query.cast::<SiftScopeLeg>(),
-                            2,
-                        );
+                        sift_pg_base::guard::copy_opt(s.legs.as_ptr(), a.query.cast::<SiftScopeLeg>(), 2);
                         *a = crate::plan::host::operations::ApPlanHooks::default()
                             .with_u(&[1, g])
                             .with_i(&[i64::from(s.n)]);
@@ -474,11 +397,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 Ok(true)
             }
             (2, 6) => {
-                sift_pg_base::guard::opt_slice_mut(
-                    a.sql.cast::<u8>(),
-                    2 * mem::size_of::<SiftScopeLeg>(),
-                )
-                .fill(0);
+                sift_pg_base::guard::opt_slice_mut(a.sql.cast::<u8>(), 2 * mem::size_of::<SiftScopeLeg>()).fill(0);
                 let n = crate::plan::host::invoke::int_ptr_int_ptr(
                     sift_scope_legs_find as *mut sift_abi::PgNode,
                     a.query.cast(),
@@ -492,9 +411,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     ..Default::default()
                 };
                 operations::pg_plan_hooks(&mut ra)?;
-                *a = crate::plan::host::operations::ApPlanHooks::default()
-                    .with_u(&[ra.action])
-                    .with_i(&[n]);
+                *a = crate::plan::host::operations::ApPlanHooks::default().with_u(&[ra.action]).with_i(&[n]);
                 Ok(true)
             }
             (2, 7) => {
@@ -510,10 +427,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     .cast::<sift_abi::PgNode>()
                 })?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-                let mut cp = [
-                    *a.query.cast::<SiftScopeLeg>(),
-                    *a.query.cast::<SiftScopeLeg>().add(1),
-                ];
+                let mut cp = [*a.query.cast::<SiftScopeLeg>(), *a.query.cast::<SiftScopeLeg>().add(1)];
                 for leg in cp.iter_mut().take(a.index as usize) {
                     leg.pred = pg::ast_copy(leg.pred.cast())?.cast();
                     leg.via_pred = pg::ast_copy(leg.via_pred.cast())?.cast();
@@ -526,36 +440,20 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     s.n = a.index as c_int;
                     s.legs = cp;
                 } else {
-                    sift_pg_base::guard::opt_slice_mut(
-                        s.legs.as_mut_ptr().cast::<u8>(),
-                        mem::size_of_val(&s.legs),
-                    )
-                    .fill(0);
+                    sift_pg_base::guard::opt_slice_mut(s.legs.as_mut_ptr().cast::<u8>(), mem::size_of_val(&s.legs))
+                        .fill(0);
                     s.index = 0;
                     s.n = 0;
                 }
                 Ok(true)
             }
             (3, 4) => {
-                let ctes = fd_ptr(
-                    field_pointer(a.statement, FD_CTEWALK_MEMO)
-                        .cast_const()
-                        .cast(),
-                    FD_SCANMEMO_CTES,
-                );
-                let k = CteKey {
-                    owner: a.query.cast_const().cast(),
-                    cte: a.sql.cast_const().cast(),
-                };
+                let ctes = fd_ptr(field_pointer(a.statement, FD_CTEWALK_MEMO).cast_const().cast(), FD_SCANMEMO_CTES);
+                let k = CteKey { owner: a.query.cast_const().cast(), cte: a.sql.cast_const().cast() };
                 a.action = u64::from(
                     !pg_try_call(|| {
-                        (hash_search(
-                            ctes.cast(),
-                            (&raw const k).cast(),
-                            (0) as i32,
-                            core::ptr::null_mut(),
-                        ))
-                        .cast::<sift_abi::PgNode>()
+                        (hash_search(ctes.cast(), (&raw const k).cast(), (0) as i32, core::ptr::null_mut()))
+                            .cast::<sift_abi::PgNode>()
                     })?
                     .is_null(),
                 );
@@ -564,11 +462,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             (4, 2) => {
                 let q = a.query;
                 let (np, nv) = (a.flags as usize, a.count as usize);
-                sift_pg_base::guard::opt_slice_mut(
-                    q.cast::<u8>(),
-                    struct_size(SZ_SIFTAGGCARDQUERY) as usize,
-                )
-                .fill(0);
+                sift_pg_base::guard::opt_slice_mut(q.cast::<u8>(), struct_size(SZ_SIFTAGGCARDQUERY) as usize).fill(0);
                 let preds = fd_addr(q.cast(), FD_SIFTAGGCARDQUERY_PREDS);
                 let eq = fd_addr(q.cast(), FD_SIFTAGGCARDQUERY_EQ);
                 let vals = if nv > 0 {
@@ -581,11 +475,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 fd_set_ptr(q.cast(), FD_SIFTAGGCARDQUERY_Q_PREDS, preds);
                 fd_set(q.cast(), FD_SIFTAGGCARDQUERY_Q_NPREDS, np as u64);
                 fd_set(q.cast(), FD_SIFTAGGCARDQUERY_Q_LEAD_COL, (-1i64) as u64);
-                fd_set(
-                    q.cast(),
-                    FD_SIFTAGGCARDQUERY_Q_HAS_UNCOVERED,
-                    u64::from(!a.store.is_null()),
-                );
+                fd_set(q.cast(), FD_SIFTAGGCARDQUERY_Q_HAS_UNCOVERED, u64::from(!a.store.is_null()));
                 fd_set_ptr(q.cast(), FD_SIFTAGGCARDQUERY_REST, a.store);
                 fd_set_ptr(q.cast(), FD_SIFTAGGCARDQUERY_VALS, vals);
                 fd_set(q.cast(), FD_SIFTAGGCARDQUERY_NVALS, nv as u64);
@@ -600,11 +490,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     arr_rw(eq, 8, i as u64, true, eq_i);
                     let [off, cnt] = *offs.add(i);
                     if cnt > 0 {
-                        fd_set(
-                            dst.cast(),
-                            FD_SIFTCARDPRED_VALS,
-                            p2u(vals) + (off * 8) as u64,
-                        );
+                        fd_set(dst.cast(), FD_SIFTCARDPRED_VALS, p2u(vals) + (off * 8) as u64);
                         fd_set(dst.cast(), FD_SIFTCARDPRED_NVALS, cnt as u64);
                     }
                 }
@@ -613,9 +499,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             (4, 3) => {
                 let g3 = snapshot::planner_constants();
                 let dsz = ((g3.store_sizes >> 32) & 0xFFFF) as usize;
-                let deriv = fd_addr(a.sql.cast(), FD_SIFTAGGSPEC_DERIVE)
-                    .cast::<u8>()
-                    .add(a.kind as usize * dsz);
+                let deriv = fd_addr(a.sql.cast(), FD_SIFTAGGSPEC_DERIVE).cast::<u8>().add(a.kind as usize * dsz);
                 let mut item = [0u64; 1024];
                 pg_try_call(|| {
                     sift_agg_pgexpr_item(a.sql.cast(), deriv.cast(), item.as_mut_ptr().cast());
@@ -625,10 +509,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 let mut rd = a.statement;
                 let fliha = i64::from(consts::FIRST_LOW_INVALID_HEAP_ATT);
                 let col_sz = struct_size(SZ_SIFTAGGCOL) as usize;
-                let cols_base = item
-                    .as_ptr()
-                    .cast::<u8>()
-                    .add(mem::size_of::<SiftAggPgItemHdr>());
+                let cols_base = item.as_ptr().cast::<u8>().add(mem::size_of::<SiftAggPgItemHdr>());
                 for j in 0..hdr.nin as usize {
                     let c = cols_base.add(j * col_sz).cast::<c_void>();
                     let src = fd_get(c.cast(), FD_SIFTAGGCOL_SRC);
@@ -650,30 +531,17 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
 fn int_val(q: *mut sift_abi::PgNode, i: i64) -> i64 {
     inspect::integer_value(list_node(q.cast(), i).cast()) as i64
 }
-fn put_values(
-    a: &crate::plan::host::operations::ApPlanHooks,
-    v: &[u64],
-    n: &[bool],
-) -> Result<(), SiftError> {
+fn put_values(a: &crate::plan::host::operations::ApPlanHooks, v: &[u64], n: &[bool]) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| {
-            tuplestore_putvalues(
-                a.query.cast(),
-                a.sql.cast(),
-                v.as_ptr() as *mut _,
-                n.as_ptr().cast_mut(),
-            );
+            tuplestore_putvalues(a.query.cast(), a.sql.cast(), v.as_ptr() as *mut _, n.as_ptr().cast_mut());
         })
     }?;
     Ok(())
 }
 
 fn plan_hook(hook: u64) -> Result<crate::plan::host::operations::ApPlanHooks, SiftError> {
-    let mut ra = crate::plan::host::operations::ApPlanHooks {
-        action: 2,
-        hook,
-        ..Default::default()
-    };
+    let mut ra = crate::plan::host::operations::ApPlanHooks { action: 2, hook, ..Default::default() };
     operations::pg_plan_hooks(&mut ra)?;
     Ok(ra)
 }

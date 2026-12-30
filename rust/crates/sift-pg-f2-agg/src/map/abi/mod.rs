@@ -10,8 +10,8 @@ use sift_pg_agg_exec::compat::agg1_exec_ffi::CSiftAggBudget;
 pub use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 pub use sift_pg_f2_scope::shared::{
-    CMapAttrKey, CMapBind, CMapDimBind, CMapDimCtx, CMapElemBind, CMapJExpr, CMapPreaggVqual,
-    CMapPredBind, CMapReqBind, CMapReqLeaf, CMapStoredPartCache, MAP_REQ_CAP,
+    CMapAttrKey, CMapBind, CMapDimBind, CMapDimCtx, CMapElemBind, CMapJExpr, CMapPreaggVqual, CMapPredBind,
+    CMapReqBind, CMapReqLeaf, CMapStoredPartCache, MAP_REQ_CAP,
 };
 pub use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -223,9 +223,5 @@ pub(crate) unsafe fn budget_release(b: *mut CSiftAggBudget, comp: usize, bytes: 
 }
 #[inline]
 pub(crate) const fn zone_const(z: &SiftZone, nrows: u32) -> Option<i64> {
-    if z.nnull == nrows {
-        None
-    } else {
-        Some(z.min_bits as i64)
-    }
+    if z.nnull == nrows { None } else { Some(z.min_bits as i64) }
 }

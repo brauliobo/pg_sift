@@ -1,12 +1,9 @@
 use super::layout::ScanState;
-use crate::common::{
-    err_failed, host_alloc_in, sift_f2e_pg_pdel_idx_has, sift_host_pg_mcxt_delete,
-};
+use crate::common::{err_failed, host_alloc_in, sift_f2e_pg_pdel_idx_has, sift_host_pg_mcxt_delete};
 use crate::leaf::pg::{
-    CF2Batch, CSiftLazyGranule, SIFT_COL_TID_IDX, sift_f2agg_mcxt_create,
-    sift_f2as_pg_call_f2_sink, sift_f2as_pg_dv_mask64, sift_f2as_pg_err_raise,
-    sift_f2as_pg_gran_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
-    sift_f2as_pg_part_tail_read_ver, sift_f2as_pg_pfree, sift_f2as_pg_pin_aux,
+    CF2Batch, CSiftLazyGranule, SIFT_COL_TID_IDX, sift_f2agg_mcxt_create, sift_f2as_pg_call_f2_sink,
+    sift_f2as_pg_dv_mask64, sift_f2as_pg_err_raise, sift_f2as_pg_gran_read, sift_f2as_pg_lazy_gran_load,
+    sift_f2as_pg_lazy_gran_open, sift_f2as_pg_part_tail_read_ver, sift_f2as_pg_pfree, sift_f2as_pg_pin_aux,
     sift_f2as_pg_pin_exc, sift_r3_pg_cache_delete_context,
 };
 use crate::scan::verdict::sift_f2_row_verdict;
@@ -18,19 +15,15 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
-    SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NOTNULL,
 };
-use sift_abi::format::{
-    SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
-};
+use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::scan::{RescanBound, rescan_rows_window};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
-use sift_pg_f2_storage::storage::abi::structs::{
-    CSiftF2PartPin, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
-};
+use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use sift_pg_table::col::api::SiftColSchema;
 const RC_SLOTS: usize = 64;
@@ -107,8 +100,8 @@ struct RowCmpVal {
     v0: i64,
 }
 use crate::leaf::pg_context::{
-    sift_r3_pg_bms_add, sift_r3_pg_bms_copy, sift_r3_pg_bms_equal, sift_r3_pg_bms_free,
-    sift_r3_pg_cache_adopt_in, sift_r3_pg_mcxt_bytes, sift_r3_pg_mcxt_parent,
+    sift_r3_pg_bms_add, sift_r3_pg_bms_copy, sift_r3_pg_bms_equal, sift_r3_pg_bms_free, sift_r3_pg_cache_adopt_in,
+    sift_r3_pg_mcxt_bytes, sift_r3_pg_mcxt_parent,
 };
 use sift_pg_f2_storage::storage::root::plan::cost::sift_f2_integer_leaf;
 unsafe fn rescan_part_drop(pin: *mut c_void, err: &mut SiftErrBuf) {
@@ -140,11 +133,7 @@ unsafe fn read_rescan_begin_view(s: *const c_void, f_raw: *const c_void) -> Resc
         RescanBeginView {
             eligible,
             nkey: f.nkey,
-            key0: if f.nkey > 0 {
-                c_int::from(f.key_cols[0])
-            } else {
-                -1
-            },
+            key0: if f.nkey > 0 { c_int::from(f.key_cols[0]) } else { -1 },
             sort_flag0,
             scan_cx: state.cx,
             rescan: state.rescan,
@@ -172,10 +161,7 @@ fn tid_at(gr: &RcGranule, r: usize) -> u64 {
         if gr.tid_wide {
             core::ptr::read_unaligned(gr.tid.cast::<u64>().add(r))
         } else {
-            gr.tid_base
-                .wrapping_add(u64::from(core::ptr::read_unaligned(
-                    gr.tid.cast::<u32>().add(r),
-                )))
+            gr.tid_base.wrapping_add(u64::from(core::ptr::read_unaligned(gr.tid.cast::<u32>().add(r))))
         }
     }
 }
@@ -290,8 +276,7 @@ unsafe fn tids_keep(cx: *mut HostMemCtx, gr: &mut RcGranule, tv: &[u64]) -> bool
     }
     gr.tid_base = lo;
     gr.tid_wide = hi.saturating_sub(lo) > u64::from(u32::MAX);
-    let Some(tp) = (unsafe { keep_wide_or_narrow(cx, gr.tid_wide, tv, |t| (t - lo) as u32) })
-    else {
+    let Some(tp) = (unsafe { keep_wide_or_narrow(cx, gr.tid_wide, tv, |t| (t - lo) as u32) }) else {
         return false;
     };
     gr.tid = tp;
@@ -323,8 +308,7 @@ pub(crate) unsafe fn rescan_begin_impl(
             if err_failed(err) || cx.is_null() {
                 return ptr::null_mut();
             }
-            sc_ptr =
-                host_alloc_in(cx, size_of::<SiftRescanScan>(), 8, true).cast::<SiftRescanScan>();
+            sc_ptr = host_alloc_in(cx, size_of::<SiftRescanScan>(), 8, true).cast::<SiftRescanScan>();
             if sc_ptr.is_null() {
                 return ptr::null_mut();
             }
@@ -386,11 +370,7 @@ pub(crate) unsafe fn rescan_begin_impl(
             bound_pred(sc, cols, pr);
         }
         for rb in &state.rowcmp[..bv.nrowcmp.max(0) as usize] {
-            let rcv = RowCmpVal {
-                op: rb.op as u8,
-                isnull: rb.vals[0].isnull,
-                v0: rb.vals[0].i,
-            };
+            let rcv = RowCmpVal { op: rb.op as u8, isnull: rb.vals[0].isnull, v0: rb.vals[0].i };
             if rcv.isnull {
                 continue;
             }
@@ -469,8 +449,7 @@ pub(crate) unsafe fn rescan_part_ok_impl(
                     want_bloom |= 1u64 << (((root + 1) as u32) & 63);
                 }
                 if ok_leaves {
-                    let mut vis: sift_pg_table::types::CSiftTblVis =
-                        sift_pg_base::zero::FromZeros::new_zeroed();
+                    let mut vis: sift_pg_table::types::CSiftTblVis = sift_pg_base::zero::FromZeros::new_zeroed();
                     if crate::leaf::pg_req::scan::sift_pg_f2scan_tbl_f2_vis_begin(
                         (&raw mut vis).cast(),
                         rel,
@@ -524,11 +503,7 @@ pub(crate) unsafe fn rescan_part_ok_impl(
         !err_failed(err) && nexc == 0
     }
 }
-unsafe fn slot_for(
-    rp: &mut SiftRescanPart,
-    g: u32,
-    leaves: *const sift_abi::PgBitmapset,
-) -> (usize, bool) {
+unsafe fn slot_for(rp: &mut SiftRescanPart, g: u32, leaves: *const sift_abi::PgBitmapset) -> (usize, bool) {
     let mut victim = 0usize;
     for i in 0..RC_SLOTS {
         let gr = &rp.slot[i];
@@ -549,16 +524,11 @@ unsafe fn fill_granule(
     err: &mut SiftErrBuf,
 ) -> *mut RcGranule {
     unsafe {
-        let cx = sift_f2agg_mcxt_create(
-            ptr::null_mut(),
-            c"sift cache f2 rescan granule".as_ptr(),
-            err,
-        );
+        let cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift cache f2 rescan granule".as_ptr(), err);
         if err_failed(err) || cx.is_null() {
             return ptr::null_mut();
         }
-        let tmp_cx =
-            sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 rescan decode".as_ptr(), err);
+        let tmp_cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 rescan decode".as_ptr(), err);
         if err_failed(err) || tmp_cx.is_null() {
             sift_host_pg_mcxt_delete(cx, err);
             return ptr::null_mut();
@@ -591,23 +561,9 @@ unsafe fn fill_granule(
         let mut nulls: *mut bool = ptr::null_mut();
         if !err_failed(err) {
             tids = (host_alloc_in(tmp_cx, nu.max(1) * size_of::<u64>(), 8, false)).cast();
-            vals = (host_alloc_in(
-                tmp_cx,
-                nu.max(1) * nleaf.max(1) * size_of::<i64>(),
-                8,
-                false,
-            ))
-            .cast();
+            vals = (host_alloc_in(tmp_cx, nu.max(1) * nleaf.max(1) * size_of::<i64>(), 8, false)).cast();
             nulls = (host_alloc_in(tmp_cx, nu.max(1) * nleaf.max(1), 1, false)).cast();
-            sift_f2as_pg_gran_read(
-                gv.as_ptr().cast(),
-                0,
-                0,
-                tids.cast(),
-                ptr::null_mut(),
-                0,
-                err,
-            );
+            sift_f2as_pg_gran_read(gv.as_ptr().cast(), 0, 0, tids.cast(), ptr::null_mut(), 0, err);
             for (i, &lf) in sc_leaves.iter().enumerate() {
                 if err_failed(err) {
                     break;
@@ -657,12 +613,7 @@ unsafe fn fill_granule(
             if !ok {
                 break;
             }
-            ok = col_keep(
-                cx,
-                rc,
-                opt_slice(vals.add(i * nu), nu),
-                opt_slice(nulls.add(i * nu), nu),
-            );
+            ok = col_keep(cx, rc, opt_slice(vals.add(i * nu), nu), opt_slice(nulls.add(i * nu), nu));
         }
         if !tmp_cx.is_null() {
             sift_host_pg_mcxt_delete(tmp_cx, err);
@@ -700,13 +651,11 @@ pub(crate) unsafe fn rescan_granule_impl(
         };
         if rp_raw.is_null() {
             let pin_cx = (&*f2_part_pin).cx;
-            let rcx =
-                sift_f2agg_mcxt_create(pin_cx, c"sift cache f2 rescan granules".as_ptr(), err);
+            let rcx = sift_f2agg_mcxt_create(pin_cx, c"sift cache f2 rescan granules".as_ptr(), err);
             if err_failed(err) || rcx.is_null() {
                 return;
             }
-            rp_raw = host_alloc_in(pin_cx, size_of::<SiftRescanPart>(), 8, true)
-                .cast::<SiftRescanPart>();
+            rp_raw = host_alloc_in(pin_cx, size_of::<SiftRescanPart>(), 8, true).cast::<SiftRescanPart>();
             if rp_raw.is_null() {
                 return;
             }
@@ -773,8 +722,7 @@ pub(crate) unsafe fn rescan_granule_impl(
             |idx| col_at(key_col, idx),
         );
         if sc.tid.is_null() {
-            sc.tid =
-                host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<u64>(), 8, false).cast::<u64>();
+            sc.tid = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<u64>(), 8, false).cast::<u64>();
             sc.none = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS, 1, true).cast::<bool>();
         }
         let tid_s = opt_slice_mut(sc.tid, hi);
@@ -786,8 +734,7 @@ pub(crate) unsafe fn rescan_granule_impl(
         let views_s = opt_slice_mut(sc.views, (&*schema).ncols.max(0) as usize);
         for ((c, val_slot), &leaf) in gr_cols.iter().zip(vals_s).zip(leaves_s) {
             if val_slot.is_null() {
-                *val_slot = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<i64>(), 8, false)
-                    .cast::<i64>();
+                *val_slot = host_alloc_in(sc.cx, SIFT_GRANULE_ROWS * size_of::<i64>(), 8, false).cast::<i64>();
             }
             let dsts = opt_slice_mut(*val_slot, hi);
             for (r, dst) in dsts.iter_mut().enumerate().skip(lo) {
@@ -813,9 +760,8 @@ pub(crate) unsafe fn rescan_granule_impl(
         let mut dead = [0u64; SIFT_DV_MASK_WORDS];
         let npreds = state.npred;
         let dg = sift_f2as_pg_pin_aux(rel, f2_part_pin, 1, g, err);
-        let has_dead = !err_failed(err)
-            && !dg.is_null()
-            && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
+        let has_dead =
+            !err_failed(err) && !dg.is_null() && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
         if err_failed(err) {
             if !kept {
                 sift_host_pg_mcxt_delete(gr_copy.cx, err);
@@ -842,8 +788,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                         ptr::null_mut(),
                         0,
                         c"a qual of the aggregate cannot be decided on the stored values".as_ptr(),
-                        c"Run the statement with sift.enable_agg = off: the heap decides such a qual."
-                            .as_ptr(),
+                        c"Run the statement with sift.enable_agg = off: the heap decides such a qual.".as_ptr(),
                         err,
                     );
                     break;

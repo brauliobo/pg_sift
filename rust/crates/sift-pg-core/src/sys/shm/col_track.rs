@@ -37,11 +37,7 @@ struct TrackCache {
 }
 impl TrackCache {
     fn new() -> Self {
-        Self {
-            generation: 1,
-            messages: 0,
-            entries: HashMap::new(),
-        }
+        Self { generation: 1, messages: 0, entries: HashMap::new() }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -76,12 +72,10 @@ pub fn sift_rs_col_track_get(
             st.generation += 1;
         }
         let gen_now = st.generation;
-        let entry = st.entries.entry(trigger).or_insert_with(|| {
-            Box::new(CColTrackEntry {
-                trigger,
-                ..CColTrackEntry::default()
-            })
-        });
+        let entry = st
+            .entries
+            .entry(trigger)
+            .or_insert_with(|| Box::new(CColTrackEntry { trigger, ..CColTrackEntry::default() }));
         let needs = entry.generation != gen_now;
         let ptr: *mut CColTrackEntry = entry.as_mut();
         *out_needs_refresh = needs;

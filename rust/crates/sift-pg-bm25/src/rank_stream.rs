@@ -2,13 +2,12 @@ use super::eval_abi::{CSiftPlan, EN_AND, EN_LEAF, sum_ub_slack};
 use super::host::check_interrupts_err;
 use super::kernels::{SiftTopK, sift_kern, sift_kern_topk_theta};
 use super::rank_abi::{
-    CUnit, LeafBoundCur, RANK_SEED, RankSeg, Ranker, RkTerm, SIFT_POST_WINDOW, SIFT_RM_CONJUNCTIVE,
-    UnitStream, rank_apply_live_bounds, rank_group_bound, rank_par_nplanned, rank_post_window_seek,
-    rank_stat_inc, rank_visit_phase, term_blk_bounds,
+    CUnit, LeafBoundCur, RANK_SEED, RankSeg, Ranker, RkTerm, SIFT_POST_WINDOW, SIFT_RM_CONJUNCTIVE, UnitStream,
+    rank_apply_live_bounds, rank_group_bound, rank_par_nplanned, rank_post_window_seek, rank_stat_inc,
+    rank_visit_phase, term_blk_bounds,
 };
 use super::rank_bounds::{
-    cand_iter_init_rs, cand_iter_next_rs, cand_sb_count_rs, leaf_bound_at_rs, unit_cmp_rs,
-    unit_make_rs,
+    cand_iter_init_rs, cand_iter_next_rs, cand_sb_count_rs, leaf_bound_at_rs, unit_cmp_rs, unit_make_rs,
 };
 use super::seg_abi::{CSiftSegment, SIFT_BLKS_PER_SB};
 use core::ffi::c_int;
@@ -76,11 +75,7 @@ unsafe fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm], target: u32) 
                 if g < target {
                     pos = gb_lower(t, pos, target);
                     c.tpos[i] = pos;
-                    g = if pos < t.ngb {
-                        (*rank_group_bound(t, pos)).gid
-                    } else {
-                        u32::MAX
-                    };
+                    g = if pos < t.ngb { (*rank_group_bound(t, pos)).gid } else { u32::MAX };
                 }
                 if g < min_g {
                     min_g = g;
@@ -132,9 +127,7 @@ unsafe fn gb_seed_entry(
     let mut mb = bound;
     if hlb && t.post_off != u64::MAX {
         let mut eff = [0u8; SIFT_BLKS_PER_SB];
-        if unsafe {
-            rank_apply_live_bounds(seg, t.post_off, gid, blk_bound.as_ptr(), eff.as_mut_ptr())
-        } {
+        if unsafe { rank_apply_live_bounds(seg, t.post_off, gid, blk_bound.as_ptr(), eff.as_mut_ptr()) } {
             mb = max_blk_bound(&eff);
         }
     }
@@ -167,10 +160,7 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
     let mut cur = Vec::new();
     let (mut seg_ub, mut seg_ub_d, mut dead) = (0.0f32, 0.0f64, false);
     unsafe {
-        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize).iter().enumerate() {
             if !l.scoring {
                 continue;
             }
@@ -192,11 +182,7 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
         }
         sift_host::sort::sort_by(&mut cur[..], &mut |a, b| {
             if a.lmax != b.lmax {
-                if a.lmax < b.lmax {
-                    core::cmp::Ordering::Less
-                } else {
-                    core::cmp::Ordering::Greater
-                }
+                if a.lmax < b.lmax { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
             } else {
                 a.leaf.cmp(&b.leaf)
             }
@@ -252,19 +238,9 @@ fn term_win_max_bound(t: &RkTerm, wi: u32) -> c_int {
     if t.gb.is_null() {
         return unsafe { crate::posting_api::sift_post_window_max_bound(t.pc.cast(), wi) };
     }
-    if (wi as usize) < t.win_max.len() {
-        c_int::from(t.win_max[wi as usize])
-    } else {
-        -1
-    }
+    if (wi as usize) < t.win_max.len() { c_int::from(t.win_max[wi as usize]) } else { -1 }
 }
-unsafe fn lbcur_skip_windows(
-    c: &mut LeafBoundCur,
-    terms: &[RkTerm],
-    other_max: f64,
-    slack: f64,
-    theta: f32,
-) -> bool {
+unsafe fn lbcur_skip_windows(c: &mut LeafBoundCur, terms: &[RkTerm], other_max: f64, slack: f64, theta: f32) -> bool {
     if theta == f32::NEG_INFINITY || c.cur_gid == u32::MAX {
         return false;
     }
@@ -283,10 +259,7 @@ unsafe fn lbcur_skip_windows(
                         }
                         let wi = (pos as u32) / SIFT_POST_WINDOW as u32;
                         let wm = term_win_max_bound(t, wi);
-                        if wm < 0
-                            || (other_max + f64::from(t.ubw * (wm as f32))) * slack
-                                > f64::from(theta)
-                        {
+                        if wm < 0 || (other_max + f64::from(t.ubw * (wm as f32))) * slack > f64::from(theta) {
                             break;
                         }
                         pos = (((wi + 1) * SIFT_POST_WINDOW as u32) as i32).min(t.ngb);
@@ -310,12 +283,7 @@ unsafe fn lbcur_skip_windows(
     }
     false
 }
-unsafe fn stream_aligned_gid(
-    st: &mut UnitStream,
-    terms: &[RkTerm],
-    nleaves: c_int,
-    theta: f32,
-) -> u32 {
+unsafe fn stream_aligned_gid(st: &mut UnitStream, terms: &[RkTerm], nleaves: c_int, theta: f32) -> u32 {
     let slack = sum_ub_slack(nleaves);
     unsafe {
         loop {
@@ -350,13 +318,9 @@ unsafe fn stream_union_gid(
 ) -> Result<u32, SiftError> {
     let slack = sum_ub_slack(nleaves);
     if st.pivot > 0 && st.below * slack > f64::from(theta) {
-        return Err(SiftError::invariant(
-            "sift: threshold of a search fell below pivot",
-        ));
+        return Err(SiftError::invariant("sift: threshold of a search fell below pivot"));
     }
-    while st.pivot + 1 < st.cur.len()
-        && (st.below + f64::from(st.cur[st.pivot].lmax)) * slack <= f64::from(theta)
-    {
+    while st.pivot + 1 < st.cur.len() && (st.below + f64::from(st.cur[st.pivot].lmax)) * slack <= f64::from(theta) {
         st.below += f64::from(st.cur[st.pivot].lmax);
         st.pivot += 1;
     }
@@ -413,10 +377,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
         let push_seed = |ent: &mut Vec<(f32, u32, u32)>, e: (f32, u32, u32)| {
             if ent.len() < RANK_SEED {
                 ent.push(e);
-            } else if let Some((wi, _)) = ent
-                .iter()
-                .enumerate()
-                .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
+            } else if let Some((wi, _)) = ent.iter().enumerate().min_by(|a, b| a.1.0.total_cmp(&b.1.0))
                 && e.0 > ent[wi].0
             {
                 ent[wi] = e;
@@ -460,15 +421,9 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                 if r.seg[s].stream.is_none() {
                     r.seg[s].stream = Some(make_stream(p, &r.seg[s], r.mode));
                 }
-                let has_req = r.seg[s]
-                    .stream
-                    .as_ref()
-                    .is_some_and(|st| !st.req.is_empty());
+                let has_req = r.seg[s].stream.as_ref().is_some_and(|st| !st.req.is_empty());
                 if has_req {
-                    let mut st = r.seg[s]
-                        .stream
-                        .take()
-                        .unwrap_or_else(|| make_stream(p, &r.seg[s], r.mode));
+                    let mut st = r.seg[s].stream.take().unwrap_or_else(|| make_stream(p, &r.seg[s], r.mode));
                     if !st.dead {
                         let terms = &r.seg[s].term;
                         for c in &mut st.cur {
@@ -483,11 +438,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                                 valid = false;
                                 break;
                             }
-                            lo = if lo == u32::MAX {
-                                c.cur_gid
-                            } else {
-                                lo.max(c.cur_gid)
-                            };
+                            lo = if lo == u32::MAX { c.cur_gid } else { lo.max(c.cur_gid) };
                             let mut chi = 0u32;
                             for j in 0..c.nterms {
                                 let t = &terms[c.first_term + j];
@@ -503,12 +454,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                             let hlb = r.seg[s].has_live_bounds;
                             r.ubp.resize(nl, None);
                             for _ in 0..SEED_CONJ_SAMPLES {
-                                let gid = stream_aligned_gid(
-                                    &mut st,
-                                    terms,
-                                    p.nleaves,
-                                    f32::NEG_INFINITY,
-                                );
+                                let gid = stream_aligned_gid(&mut st, terms, p.nleaves, f32::NEG_INFINITY);
                                 if gid == u32::MAX {
                                     break;
                                 }
@@ -545,8 +491,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                     if t.gb.is_null() {
                         let nwin = crate::posting_api::sift_post_window_count(t.pc.cast());
                         for wi in 0..nwin {
-                            let wm =
-                                crate::posting_api::sift_post_window_max_bound(t.pc.cast(), wi);
+                            let wm = crate::posting_api::sift_post_window_max_bound(t.pc.cast(), wi);
                             if wm <= 0 {
                                 continue;
                             }
@@ -559,8 +504,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                                     if wseed[q].0 < wseed[w].0
                                         || (wseed[q].0 == wseed[w].0
                                             && (wseed[q].1 > wseed[w].1
-                                                || (wseed[q].1 == wseed[w].1
-                                                    && wseed[q].2 > wseed[w].2)))
+                                                || (wseed[q].1 == wseed[w].1 && wseed[q].2 > wseed[w].2)))
                                     {
                                         w = q;
                                     }
@@ -573,10 +517,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                         continue;
                     }
                     for gb in sift_pg_base::guard::opt_slice(t.gb, t.ngb.max(0) as usize) {
-                        push_seed(
-                            &mut ent,
-                            gb_seed_entry(seg, hlb, t, s, gb.bound, gb.gid, &gb.blk_bound),
-                        );
+                        push_seed(&mut ent, gb_seed_entry(seg, hlb, t, s, gb.bound, gb.gid, &gb.blk_bound));
                     }
                 }
             }
@@ -589,10 +530,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
             let hi = (lo + SIFT_POST_WINDOW as u32).min(t.ngb as u32);
             for g in lo..hi {
                 let b = &*rank_group_bound(t, g as i32);
-                push_seed(
-                    &mut ent,
-                    gb_seed_entry(seg, hlb, t, s, b.bound, b.gid, &b.blk_bound),
-                );
+                push_seed(&mut ent, gb_seed_entry(seg, hlb, t, s, b.bound, b.gid, &b.blk_bound));
             }
         }
         sift_host::sort::sort_by_key(&mut ent[..], |&(_, s, gid)| (s, gid));
@@ -681,9 +619,8 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
                 {
                     st.seed_i += 1;
                 }
-                let seeded = st.seed_i < st.seed.len()
-                    && st.seed[st.seed_i].0 == s as i32
-                    && st.seed[st.seed_i].1 == gid;
+                let seeded =
+                    st.seed_i < st.seed.len() && st.seed[st.seed_i].0 == s as i32 && st.seed[st.seed_i].1 == gid;
                 let made = if seeded {
                     None
                 } else if inv {
@@ -762,16 +699,8 @@ pub(crate) fn rank_par_seg_plan_rs(r: &Ranker) -> (i64, c_int) {
         if nsegs <= 0 {
             return (0, 1);
         }
-        let nplanned = if !r.par.is_null() {
-            rank_par_nplanned(r.par.cast())
-        } else {
-            1
-        };
-        let nchunks = if nsegs < 4 * nplanned {
-            ((4 * nplanned + nsegs - 1) / nsegs).clamp(1, 16)
-        } else {
-            1
-        };
+        let nplanned = if !r.par.is_null() { rank_par_nplanned(r.par.cast()) } else { 1 };
+        let nchunks = if nsegs < 4 * nplanned { ((4 * nplanned + nsegs - 1) / nsegs).clamp(1, 16) } else { 1 };
         (i64::from(nsegs) * i64::from(nchunks), nchunks)
     }
 }

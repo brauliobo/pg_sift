@@ -1,6 +1,6 @@
 use super::coalesce::{
-    CoalesceCarriedRunsArgs, coalesce_carried_runs, copy_lookup_deps_section,
-    stamp_lookup_hdr_from_view, write_relinked_part,
+    CoalesceCarriedRunsArgs, coalesce_carried_runs, copy_lookup_deps_section, stamp_lookup_hdr_from_view,
+    write_relinked_part,
 };
 use super::*;
 use crate::f2::preagg::api::build_read::dict_enc_set_items;
@@ -9,9 +9,8 @@ use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_f2_preagg::merge_plan::{
-    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate,
-    SMALL_PAYLOAD_REPACK_MIN_COUNT, carried_run_coalesce_allowed, carried_run_est_bytes,
-    is_small_payload_fragmented, plan_carried_run_coalesce,
+    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate, SMALL_PAYLOAD_REPACK_MIN_COUNT,
+    carried_run_coalesce_allowed, carried_run_est_bytes, is_small_payload_fragmented, plan_carried_run_coalesce,
 };
 use sift_pg_base::zero::FromZeros;
 unsafe fn rewrite_granule_run(
@@ -40,11 +39,8 @@ unsafe fn rewrite_granule_run(
         let ncols = spec_ref.plan.ncols as usize;
         let base_ref = (run.rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
         let sp = sift_part_open_desc(index, &run.rec.part, SIFT_DERIVED_PART_ID).cast::<CPart>();
-        let dlp = if !spec_ref.lookup.decl.is_null() {
-            sift_derived_list_open(index, sp.cast())
-        } else {
-            ptr::null_mut()
-        };
+        let dlp =
+            if !spec_ref.lookup.decl.is_null() { sift_derived_list_open(index, sp.cast()) } else { ptr::null_mut() };
         let pp: *const CPreaggPart = if !dlp.is_null() {
             (*dlp).preagg.cast()
         } else {
@@ -58,25 +54,17 @@ unsafe fn rewrite_granule_run(
         let mut dw: *mut crate::shared::SiftLookupDepsWriter = ptr::null_mut();
         let mut ok = false;
         'work: {
-            if pp.is_null()
-                || u64::from(run.slot_off) + u64::from(run.span) > u64::from((*pp).hdr.ngranules)
-            {
+            if pp.is_null() || u64::from(run.slot_off) + u64::from(run.span) > u64::from((*pp).hdr.ngranules) {
                 break 'work;
             }
             #[cfg(feature = "testing")]
-            if sift_test_fail_relink_rewrite > 0
-                && run.out_gran + 1 >= (sift_test_fail_relink_rewrite as u32)
-            {
+            if sift_test_fail_relink_rewrite > 0 && run.out_gran + 1 >= (sift_test_fail_relink_rewrite as u32) {
                 break 'work;
             }
             let base_dicts = host_alloc_array::<*mut SiftDictEnc>(ncols, true);
             let mut derived_dicts: [*mut SiftDictEnc; 2] = [ptr::null_mut(); 2];
             let codes = host_alloc_array::<*const u32>(ncols, true);
-            let input = PreaggMergeInput {
-                part: sp,
-                codes,
-                derived_codes: [ptr::null(); 2],
-            };
+            let input = PreaggMergeInput { part: sp, codes, derived_codes: [ptr::null(); 2] };
             let mp = CPreaggMergePart {
                 rel: index,
                 part: pp,
@@ -107,13 +95,7 @@ unsafe fn rewrite_granule_run(
                     if bd.is_null() {
                         break 'work;
                     }
-                    let cm = sift_compact_lineage_dict_map(
-                        lin,
-                        run.src_idx,
-                        leaf as u16,
-                        &mut unmapped,
-                        &mut ncodes,
-                    );
+                    let cm = sift_compact_lineage_dict_map(lin, run.src_idx, leaf as u16, &mut unmapped, &mut ncodes);
                     *input.codes.add(ul) = cm;
                     if unmapped {
                         break 'work;
@@ -142,8 +124,7 @@ unsafe fn rewrite_granule_run(
                 dicts.derived = derived_dicts.as_ptr().cast();
             }
             let mut pa_len = 0u64;
-            let mut pa =
-                sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_GRANULE as i32, &dicts, &mut pa_len);
+            let mut pa = sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_GRANULE as i32, &dicts, &mut pa_len);
             if pa.is_null() {
                 break 'work;
             }
@@ -210,11 +191,7 @@ unsafe fn rewrite_granule_run(
                 } else {
                     ptr::null_mut()
                 };
-                let spec_sig = sift_lookup_spec_sig(
-                    hdr.lk_attr_attnum,
-                    hdr.lk_key_attnum[0],
-                    hdr.lk_key_attnum[1],
-                );
+                let spec_sig = sift_lookup_spec_sig(hdr.lk_attr_attnum, hdr.lk_key_attnum[0], hdr.lk_key_attnum[1]);
                 if run.route_changed && cache.is_null() {
                     break 'work;
                 }
@@ -270,10 +247,8 @@ unsafe fn rewrite_granule_run(
                                 recompute_routes: run.route_changed,
                             });
                             if !cache.is_null() {
-                                let scratch = (*cache
-                                    .cast::<crate::f2::preagg::lookup::orch::CDerivedListCache>(
-                                ))
-                                .scratch_cx;
+                                let scratch =
+                                    (*cache.cast::<crate::f2::preagg::lookup::orch::CDerivedListCache>()).scratch_cx;
                                 MemoryContextReset(scratch.cast());
                             }
                         }
@@ -287,12 +262,7 @@ unsafe fn rewrite_granule_run(
                     ..CSecInput::default()
                 };
             }
-            if !base_ref
-                && !sift_part_section(
-                    sp.cast(),
-                    sift_f2_wire::tags::SiftSectionTag::SecDicts as u16,
-                )
-                .is_null()
+            if !base_ref && !sift_part_section(sp.cast(), sift_f2_wire::tags::SiftSectionTag::SecDicts as u16).is_null()
             {
                 let mut dlen = 0u64;
                 let ddata = sift_part_read_section(
@@ -323,12 +293,7 @@ unsafe fn rewrite_granule_run(
                 | SIFT_DERIVED_PAYLOAD_SLICE
                 | SIFT_DERIVED_GRANULE_PAYLOAD
                 | SIFT_DERIVED_PART_PARTIALS);
-            out.link.flags |= SIFT_DERIVED_BATCH_DV
-                | if deps_refs {
-                    SIFT_DERIVED_LOOKUP_REFS
-                } else {
-                    0
-                };
+            out.link.flags |= SIFT_DERIVED_BATCH_DV | if deps_refs { SIFT_DERIVED_LOOKUP_REFS } else { 0 };
             out.granule = run.out_gran;
             out.payload_slice = 0;
             write_relinked_part(index, guard, &mut pin, &mut out, dw);
@@ -479,15 +444,11 @@ struct RewriteStageCtx {
     runs: *mut CMergeGranRun,
     nruns: c_int,
 }
-unsafe extern "C" fn rewrite_stage_cb(
-    stage_guard: *mut sift_abi::HostBuildGuard,
-    arg: *mut c_void,
-) -> bool {
+unsafe extern "C" fn rewrite_stage_cb(stage_guard: *mut sift_abi::HostBuildGuard, arg: *mut c_void) -> bool {
     unsafe {
         let ctx = &mut *arg.cast::<RewriteStageCtx>();
         let outer = sift_f2c_current_mem_ctx();
-        let scratch =
-            sift_mem_allocset_create(outer.cast(), c"sift preagg relink rewrite".as_ptr());
+        let scratch = sift_mem_allocset_create(outer.cast(), c"sift preagg relink rewrite".as_ptr());
         let mut ok = true;
         for i in 0..(ctx.nruns as usize) {
             let r = ctx.runs.add(i);
@@ -580,20 +541,8 @@ unsafe fn relink_granules(
         let mut dir: *const CSiftGranuleDesc = ptr::null();
         if any_rewrite {
             dir = sift_part_granule_dir(base_ref.rel, base_part.cast());
-            let mut sctx = RewriteStageCtx {
-                index,
-                base,
-                spec,
-                desc,
-                base_part,
-                dir,
-                lin,
-                previous,
-                corrs,
-                build,
-                runs,
-                nruns,
-            };
+            let mut sctx =
+                RewriteStageCtx { index, base, spec, desc, base_part, dir, lin, previous, corrs, build, runs, nruns };
             if !sift_host_with_stage_guard(
                 index,
                 derived_build_guard_ptr(build),
@@ -615,16 +564,13 @@ unsafe fn relink_granules(
             let candidates: Vec<CarriedRunCandidate> = run_slice
                 .iter()
                 .map(|r| {
-                    let est_bytes =
-                        carried_run_est_bytes(r.rec.part.nbytes, r.rec.part.ngranules, r.span);
+                    let est_bytes = carried_run_est_bytes(r.rec.part.nbytes, r.rec.part.ngranules, r.span);
                     let eligible = !r.dirty
                         && !r.needs_rewrite
                         && r.rec.link.derived_gen != 0
                         && r.rec.part.ngranules == 1
                         && r.span == 1
-                        && (r.rec.link.flags
-                            & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_HAS_WHERE_EXC))
-                            == 0;
+                        && (r.rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_HAS_WHERE_EXC)) == 0;
                     if eligible && est_bytes < COALESCE_RUN_MAX_BYTES {
                         tiny_count += 1;
                         tiny_bytes = tiny_bytes.saturating_add(est_bytes);
@@ -738,14 +684,7 @@ unsafe fn relink_granules(
                 sift_derived_append(build.cast(), &r.out_rec);
                 sift_derived_progress_copied(build, r.out_rec.part.nrows);
             } else {
-                sift_merge_emit_carried_run(
-                    base_ref.rel.cast(),
-                    base_part.cast(),
-                    desc,
-                    &mut dir,
-                    r,
-                    build,
-                );
+                sift_merge_emit_carried_run(base_ref.rel.cast(), base_part.cast(), desc, &mut dir, r, build);
             }
             idx += 1;
         }
@@ -791,19 +730,7 @@ pub(crate) unsafe fn relink_or_lookup_merge(
             );
         }
         if !ok && !by_granule && !spec_ref.lookup.decl.is_null() {
-            ok = merge_lookup_parts(
-                heap,
-                index,
-                base,
-                spec,
-                src,
-                part,
-                lin,
-                folded_gs,
-                relevant_fold,
-                previous,
-                build,
-            );
+            ok = merge_lookup_parts(heap, index, base, spec, src, part, lin, folded_gs, relevant_fold, previous, build);
             if ok {
                 sift_derived_progress_copied(build, (*src).part.nrows);
             }

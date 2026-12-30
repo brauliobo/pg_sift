@@ -81,11 +81,7 @@ pub fn splice_cells_in_place(
                 let code = read_i64_le(cell, key_off) as u64;
                 if lc >= SIFT_DERIVED_LEAF_BASE {
                     let idx = (lc - SIFT_DERIVED_LEAF_BASE) as usize;
-                    let dmap = rc
-                        .derived_codes
-                        .get(idx)
-                        .and_then(|o| *o)
-                        .ok_or(SpliceCellErr::MissingDerivedCode)?;
+                    let dmap = rc.derived_codes.get(idx).and_then(|o| *o).ok_or(SpliceCellErr::MissingDerivedCode)?;
                     if code >= dmap.len() as u64 {
                         return Err(SpliceCellErr::MissingDerivedCode);
                     }
@@ -115,17 +111,9 @@ pub fn splice_cells_in_place(
             let mode = cell[roff + 6];
 
             let col_map: Option<(usize, &[u32])> = if let Some(rc) = remap {
-                let di = if cube.bin_meas != 0 {
-                    d / (SIFT_PAG_NBINS + 1)
-                } else {
-                    d
-                };
+                let di = if cube.bin_meas != 0 { d / (SIFT_PAG_NBINS + 1) } else { d };
                 let lc = cube.dist_leaf[di] as usize;
-                if lc < rc.ncols && !rc.map_identity[lc] {
-                    rc.code_maps[lc].map(|m| (lc, m))
-                } else {
-                    None
-                }
+                if lc < rc.ncols && !rc.map_identity[lc] { rc.code_maps[lc].map(|m| (lc, m)) } else { None }
             } else {
                 None
             };
@@ -134,11 +122,7 @@ pub fn splice_cells_in_place(
                 if let Some((lc, cmap)) = col_map {
                     let code = off as u64;
                     if code >= cmap.len() as u64 {
-                        return Err(SpliceCellErr::MissingDictCode {
-                            col: lc,
-                            code,
-                            map_n: cmap.len() as u32,
-                        });
+                        return Err(SpliceCellErr::MissingDictCode { col: lc, code, map_n: cmap.len() as u32 });
                     }
                     cell[roff..roff + 4].copy_from_slice(&cmap[off].to_le_bytes());
                 }
@@ -149,9 +133,7 @@ pub fn splice_cells_in_place(
             }
             if src_dist_off == 0
                 || src_dist_off > src_sec.len()
-                || off
-                    .checked_add(len)
-                    .is_none_or(|e| e > src_sec.len() - src_dist_off)
+                || off.checked_add(len).is_none_or(|e| e > src_sec.len() - src_dist_off)
                 || ((mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_U32_LIST && !len.is_multiple_of(4))
             {
                 return Err(SpliceCellErr::InvalidDistRange);
@@ -165,18 +147,12 @@ pub fn splice_cells_in_place(
                 continue;
             };
             if mode == SIFT_PDIST_U32_LIST {
-                let remapped = remap_distinct_u32_list(src_bytes, cmap)
-                    .ok_or(SpliceCellErr::MissingDistListCode)?;
+                let remapped = remap_distinct_u32_list(src_bytes, cmap).ok_or(SpliceCellErr::MissingDistListCode)?;
                 cell[roff..roff + 4].copy_from_slice(&new_off.to_le_bytes());
                 dist_append.extend_from_slice(&remapped);
             } else if mode == SIFT_PDIST_DICT_BM {
-                match remap_distinct_bitmap(
-                    src_bytes,
-                    cmap,
-                    SIFT_PAG_DIST_LIST_MAX as usize,
-                    SIFT_PAG_DIST_BM_BITS,
-                )
-                .ok_or(SpliceCellErr::MissingDistBitmapCode)?
+                match remap_distinct_bitmap(src_bytes, cmap, SIFT_PAG_DIST_LIST_MAX as usize, SIFT_PAG_DIST_BM_BITS)
+                    .ok_or(SpliceCellErr::MissingDistBitmapCode)?
                 {
                     RemappedDist::U32List(buf) => {
                         cell[roff..roff + 4].copy_from_slice(&new_off.to_le_bytes());
@@ -225,48 +201,28 @@ pub struct PreaggBudgetState {
 impl PreaggBudgetState {
     #[inline]
     pub const fn new(slack: u64) -> Self {
-        Self {
-            data: 0,
-            elem_data: 0,
-            used: [0, 0],
-            used_exempt: 0,
-            slack,
-            cap: 0,
-        }
+        Self { data: 0, elem_data: 0, used: [0, 0], used_exempt: 0, slack, cap: 0 }
     }
 
     #[inline]
     pub fn add_granule(&mut self, bytes: u64, nrows: u32, ncols: usize) {
         self.data = self.data.saturating_add(bytes.max(u64::from(nrows) * 8));
-        self.elem_data = self
-            .elem_data
-            .saturating_add(bytes.max(u64::from(nrows) * (ncols.max(1) as u64) * 4));
+        self.elem_data = self.elem_data.saturating_add(bytes.max(u64::from(nrows) * (ncols.max(1) as u64) * 4));
     }
 
     #[inline]
     pub const fn fits(&self, elements: bool, bytes: u64) -> bool {
-        let data = if elements && self.elem_data > self.data {
-            self.elem_data
-        } else {
-            self.data
-        };
+        let data = if elements && self.elem_data > self.data { self.elem_data } else { self.data };
         let slot = self.used[elements as usize];
         slot.saturating_add(bytes) <= (data / 100) * SIFT_PAG_BUDGET_PERCENT + self.slack
-            && self.used[0]
-                .saturating_add(self.used[1])
-                .saturating_add(self.used_exempt)
-                .saturating_add(bytes)
+            && self.used[0].saturating_add(self.used[1]).saturating_add(self.used_exempt).saturating_add(bytes)
                 <= SIFT_PAG_AGG_CAP
     }
 
     #[inline]
     pub const fn exempt_fits(&self, add_bytes: u64) -> bool {
         let scaled = (self.data / 100) * SIFT_PAG_EXPLICIT_PCT;
-        let mut cap = if scaled > SIFT_PAG_EXPLICIT_SLACK {
-            scaled
-        } else {
-            SIFT_PAG_EXPLICIT_SLACK
-        };
+        let mut cap = if scaled > SIFT_PAG_EXPLICIT_SLACK { scaled } else { SIFT_PAG_EXPLICIT_SLACK };
         if cap > SIFT_PAG_AGG_CAP {
             cap = SIFT_PAG_AGG_CAP;
         }

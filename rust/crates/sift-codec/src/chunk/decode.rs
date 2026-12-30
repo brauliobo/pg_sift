@@ -4,9 +4,8 @@
 use sift_host::SiftError;
 
 use crate::kernels::{
-    alp_f4, alp_f8, alp_f8_i32, alp_keys_f4, alp_keys_f8, f8_from_keys, forbit_at,
-    forbit_range_i64, rle_expand32, scale32, scale64, unpack32_bytes_delta_i64,
-    unpack32_bytes_delta_u32, unpack32_bytes_i64, unpack32_bytes_u32,
+    alp_f4, alp_f8, alp_f8_i32, alp_keys_f4, alp_keys_f8, f8_from_keys, forbit_at, forbit_range_i64, rle_expand32,
+    scale32, scale64, unpack32_bytes_delta_i64, unpack32_bytes_delta_u32, unpack32_bytes_i64, unpack32_bytes_u32,
 };
 use crate::{P10_F4, P10_F8, corrupt, f8_from_key, f8_key, read_i64_le};
 
@@ -33,9 +32,7 @@ fn forbyte_map<T>(s: &[u8], b: u8, n: usize, dst: &mut [T], map: impl Fn(u64) ->
         }
         4 => {
             for (d, chunk) in dst[..n].iter_mut().zip(s[..n * 4].chunks_exact(4)) {
-                *d = map(u64::from(u32::from_le_bytes([
-                    chunk[0], chunk[1], chunk[2], chunk[3],
-                ])));
+                *d = map(u64::from(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])));
             }
         }
         8 => {
@@ -76,12 +73,7 @@ pub(super) fn read_dbyte_one<const B: usize>(chunk: &[u8; B]) -> u32 {
 #[inline(always)]
 pub(super) fn read_dbyte_quad<const B: usize>(chunks: &[[u8; B]; 4]) -> [u32; 4] {
     match B {
-        1 => [
-            u32::from(chunks[0][0]),
-            u32::from(chunks[1][0]),
-            u32::from(chunks[2][0]),
-            u32::from(chunks[3][0]),
-        ],
+        1 => [u32::from(chunks[0][0]), u32::from(chunks[1][0]), u32::from(chunks[2][0]), u32::from(chunks[3][0])],
         2 => [
             u32::from(u16::from_le_bytes([chunks[0][0], chunks[0][1]])),
             u32::from(u16::from_le_bytes([chunks[1][0], chunks[1][1]])),
@@ -89,12 +81,9 @@ pub(super) fn read_dbyte_quad<const B: usize>(chunks: &[[u8; B]; 4]) -> [u32; 4]
             u32::from(u16::from_le_bytes([chunks[3][0], chunks[3][1]])),
         ],
         3 => [
-            u32::from_le_bytes([chunks[0][0], chunks[0][1], chunks[0][2], chunks[1][0]])
-                & 0x00FF_FFFF,
-            u32::from_le_bytes([chunks[1][0], chunks[1][1], chunks[1][2], chunks[2][0]])
-                & 0x00FF_FFFF,
-            u32::from_le_bytes([chunks[2][0], chunks[2][1], chunks[2][2], chunks[3][0]])
-                & 0x00FF_FFFF,
+            u32::from_le_bytes([chunks[0][0], chunks[0][1], chunks[0][2], chunks[1][0]]) & 0x00FF_FFFF,
+            u32::from_le_bytes([chunks[1][0], chunks[1][1], chunks[1][2], chunks[2][0]]) & 0x00FF_FFFF,
+            u32::from_le_bytes([chunks[2][0], chunks[2][1], chunks[2][2], chunks[3][0]]) & 0x00FF_FFFF,
             u32::from_le_bytes([chunks[2][2], chunks[3][0], chunks[3][1], chunks[3][2]]) >> 8,
         ],
         _ => [
@@ -167,29 +156,12 @@ fn dbyte_prefix_i64(words: &[u8], b: u8, first: i64, add: i64, dst: &mut [i64]) 
         return;
     };
     *head = first;
-    dbyte_prefix_dispatch(
-        &words[usize::from(b)..],
-        b,
-        first as u64,
-        add as u64,
-        tail,
-        |r| r as i64,
-    );
+    dbyte_prefix_dispatch(&words[usize::from(b)..], b, first as u64, add as u64, tail, |r| r as i64);
 }
 
 #[inline]
-fn delta_block(
-    nd: &CcNode<'_>,
-    words: &[u8],
-    chk: &[u8],
-    b: u32,
-    dst: &mut [i64],
-) -> Result<(), SiftError> {
-    let first = if b > 0 {
-        read_i64_le(chk, ((b - 1) as usize) * 8)?
-    } else {
-        nd.base
-    };
+fn delta_block(nd: &CcNode<'_>, words: &[u8], chk: &[u8], b: u32, dst: &mut [i64]) -> Result<(), SiftError> {
+    let first = if b > 0 { read_i64_le(chk, ((b - 1) as usize) * 8)? } else { nd.base };
     let blk_off = (b as usize) * 32 * usize::from(nd.w) * 4;
     unpack32_bytes_delta_i64(&words[blk_off..], u32::from(nd.w), first, nd.mind, dst);
     Ok(())
@@ -199,11 +171,7 @@ fn dbyte_block(nd: &CcNode<'_>, b: u32, run: &mut [i64]) -> Result<(), SiftError
     let bw = usize::from(nd.b);
     let words = nd.words_slice()?;
     let start = ((b * CC_DBYTE_BLOCK) as usize) * bw;
-    let first = if b > 0 {
-        read_i64_le(nd.chk_slice()?, ((b - 1) as usize) * 8)?
-    } else {
-        nd.base
-    };
+    let first = if b > 0 { read_i64_le(nd.chk_slice()?, ((b - 1) as usize) * 8)? } else { nd.base };
     dbyte_prefix_i64(&words[start..], nd.b, first, nd.mind, run);
     Ok(())
 }
@@ -260,12 +228,7 @@ fn bss_get(nd: &CcNode<'_>, i: u32) -> Result<i64, SiftError> {
 }
 
 #[inline]
-fn small_buf<'a, T: Copy>(
-    stack: &'a mut [T; 64],
-    heap: &'a mut Vec<T>,
-    len: usize,
-    zero: T,
-) -> &'a mut [T] {
+fn small_buf<'a, T: Copy>(stack: &'a mut [T; 64], heap: &'a mut Vec<T>, len: usize, zero: T) -> &'a mut [T] {
     if len <= stack.len() {
         &mut stack[..len]
     } else {
@@ -288,13 +251,7 @@ pub(crate) fn nd_u32(nd: &CcNode<'_>, sub: i64, dst: &mut [u32]) -> Result<(), S
             forbyte_u32(nd.words_slice()?, nd.b, n, off, dst);
         }
         CcTag::Delta => {
-            unpack32_bytes_delta_u32(
-                nd.words_slice()?,
-                u32::from(nd.w),
-                off,
-                nd.mind as u32,
-                &mut dst[..n],
-            );
+            unpack32_bytes_delta_u32(nd.words_slice()?, u32::from(nd.w), off, nd.mind as u32, &mut dst[..n]);
         }
         CcTag::Rle => {
             let nruns = nd.nruns as usize;
@@ -343,13 +300,7 @@ pub(crate) fn nd_u32(nd: &CcNode<'_>, sub: i64, dst: &mut [u32]) -> Result<(), S
         CcTag::DeltaByte => {
             let words = nd.words_slice()?;
             dst[0] = off;
-            dbyte_prefix_u32(
-                &words[usize::from(nd.b)..],
-                nd.b,
-                off,
-                nd.mind as u32,
-                &mut dst[1..n],
-            );
+            dbyte_prefix_u32(&words[usize::from(nd.b)..], nd.b, off, nd.mind as u32, &mut dst[1..n]);
         }
         CcTag::Bss => {
             bss_decode_u32(nd, off, dst)?;
@@ -382,13 +333,7 @@ pub(crate) fn nd_i64(nd: &CcNode<'_>, dst: &mut [i64]) -> Result<(), SiftError> 
             forbyte_i64(nd.words_slice()?, nd.b, n, nd.base, dst);
         }
         CcTag::Delta => {
-            unpack32_bytes_delta_i64(
-                nd.words_slice()?,
-                u32::from(nd.w),
-                nd.base,
-                nd.mind,
-                &mut dst[..n],
-            );
+            unpack32_bytes_delta_i64(nd.words_slice()?, u32::from(nd.w), nd.base, nd.mind, &mut dst[..n]);
         }
         CcTag::Rle => {
             let nruns = nd.nruns as usize;
@@ -493,11 +438,8 @@ pub(super) fn nd_f8(nd: &CcNode<'_>, dst: &mut [f64]) -> Result<(), SiftError> {
     match nd.tag {
         CcTag::Wrap => nd_f8(nd.child_a()?, dst),
         CcTag::Alp => {
-            let f8_fn = if nd.dmin >= i64::from(i32::MIN) && nd.dmax <= i64::from(i32::MAX) {
-                alp_f8_i32
-            } else {
-                alp_f8
-            };
+            let f8_fn =
+                if nd.dmin >= i64::from(i32::MIN) && nd.dmax <= i64::from(i32::MAX) { alp_f8_i32 } else { alp_f8 };
             decode_alp_full(nd, &mut dst[..n], f8_fn, alp_f4, f8_from_key)
         }
         _ => {
@@ -533,31 +475,18 @@ pub(super) fn nd_get(nd: &CcNode<'_>, i: u32) -> Result<i64, SiftError> {
         CcTag::Delta => {
             let blk = i / 1024;
             let upto = i % 1024;
-            let first = if blk > 0 {
-                read_i64_le(nd.chk_slice()?, ((blk - 1) as usize) * 8)?
-            } else {
-                nd.base
-            };
+            let first = if blk > 0 { read_i64_le(nd.chk_slice()?, ((blk - 1) as usize) * 8)? } else { nd.base };
             if upto == 0 {
                 return Ok(first);
             }
             let len = (upto + 1) as usize;
             let mut run = [0i64; 1024];
             let blk_off = (blk as usize) * 32 * usize::from(nd.w) * 4;
-            unpack32_bytes_delta_i64(
-                &nd.words_slice()?[blk_off..],
-                u32::from(nd.w),
-                first,
-                nd.mind,
-                &mut run[..len],
-            );
+            unpack32_bytes_delta_i64(&nd.words_slice()?[blk_off..], u32::from(nd.w), first, nd.mind, &mut run[..len]);
             Ok(run[upto as usize])
         }
         CcTag::Rle => {
-            let r = nd
-                .rstart
-                .partition_point(|&start| start <= i)
-                .saturating_sub(1);
+            let r = nd.rstart.partition_point(|&start| start <= i).saturating_sub(1);
             nd_get(nd.child_a()?, r as u32)
         }
         CcTag::Dict => {
@@ -622,8 +551,7 @@ pub(super) fn cc_node_range(nd: &CcNode<'_>, s: u32, dst: &mut [i64]) -> Result<
                     delta_block(nd, words, chk, b, &mut dst[i as usize..i as usize + take])?;
                 } else {
                     delta_block(nd, words, chk, b, &mut run[..upto as usize])?;
-                    dst[i as usize..i as usize + take]
-                        .copy_from_slice(&run[lo as usize..lo as usize + take]);
+                    dst[i as usize..i as usize + take].copy_from_slice(&run[lo as usize..lo as usize + take]);
                 }
                 i += upto - lo;
             }
@@ -642,18 +570,14 @@ pub(super) fn cc_node_range(nd: &CcNode<'_>, s: u32, dst: &mut [i64]) -> Result<
                     dbyte_block(nd, b, &mut dst[i as usize..i as usize + take])?;
                 } else {
                     dbyte_block(nd, b, &mut run[..upto as usize])?;
-                    dst[i as usize..i as usize + take]
-                        .copy_from_slice(&run[lo as usize..lo as usize + take]);
+                    dst[i as usize..i as usize + take].copy_from_slice(&run[lo as usize..lo as usize + take]);
                 }
                 i += upto - lo;
             }
             Ok(())
         }
         CcTag::Rle => {
-            let r0 = nd
-                .rstart
-                .partition_point(|&start| start <= s)
-                .saturating_sub(1);
+            let r0 = nd.rstart.partition_point(|&start| start <= s).saturating_sub(1);
             let mut r1 = r0;
             while r1 + 1 < nd.nruns as usize && nd.rstart[r1 + 1] < s + len {
                 r1 += 1;

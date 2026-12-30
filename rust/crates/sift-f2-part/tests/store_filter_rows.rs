@@ -59,131 +59,22 @@ fn granule_verdicts() {
     use {SkipAnswer as S, StorePrune as P, ZoneAnswer as Z};
     // patches, zone, admits, skip, ndyn => verdict, decided, excepted, probes
     let cases = [
-        (
-            None,
-            Z::NoRow,
-            true,
-            S::MayMatch,
-            0,
-            P::Zone,
-            false,
-            false,
-            0,
-        ),
-        (
-            None,
-            Z::EveryRow,
-            true,
-            S::Prune,
-            0,
-            P::Keep,
-            true,
-            false,
-            0,
-        ),
-        (
-            None,
-            Z::SomeRows,
-            false,
-            S::Prune,
-            0,
-            P::Zone,
-            false,
-            false,
-            0,
-        ),
-        (
-            None,
-            Z::SomeRows,
-            true,
-            S::Prune,
-            0,
-            P::Skip,
-            false,
-            false,
-            1,
-        ),
-        (
-            None,
-            Z::NoZones,
-            true,
-            S::PruneBloom,
-            0,
-            P::Bloom,
-            false,
-            false,
-            1,
-        ),
-        (
-            None,
-            Z::SomeRows,
-            true,
-            S::AllMatch,
-            0,
-            P::Keep,
-            true,
-            false,
-            1,
-        ),
-        (
-            Some(1),
-            Z::NoRow,
-            false,
-            S::Prune,
-            0,
-            P::Keep,
-            false,
-            true,
-            0,
-        ),
-        (
-            Some(2),
-            Z::SomeRows,
-            false,
-            S::MayMatch,
-            0,
-            P::Keep,
-            false,
-            false,
-            1,
-        ),
-        (
-            None,
-            Z::SomeRows,
-            true,
-            S::MayMatch,
-            1,
-            P::Skip,
-            false,
-            false,
-            1,
-        ),
+        (None, Z::NoRow, true, S::MayMatch, 0, P::Zone, false, false, 0),
+        (None, Z::EveryRow, true, S::Prune, 0, P::Keep, true, false, 0),
+        (None, Z::SomeRows, false, S::Prune, 0, P::Zone, false, false, 0),
+        (None, Z::SomeRows, true, S::Prune, 0, P::Skip, false, false, 1),
+        (None, Z::NoZones, true, S::PruneBloom, 0, P::Bloom, false, false, 1),
+        (None, Z::SomeRows, true, S::AllMatch, 0, P::Keep, true, false, 1),
+        (Some(1), Z::NoRow, false, S::Prune, 0, P::Keep, false, true, 0),
+        (Some(2), Z::SomeRows, false, S::MayMatch, 0, P::Keep, false, false, 1),
+        (None, Z::SomeRows, true, S::MayMatch, 1, P::Skip, false, false, 1),
     ];
-    let leaves = [SiftPruneLeaf {
-        att_bit: 1,
-        phys_col: 0,
-        has_query: true,
-    }];
+    let leaves = [SiftPruneLeaf { att_bit: 1, phys_col: 0, has_query: true }];
     for (patches, zone, admits, skip, ndyn, want, decided, excepted, probes) in cases {
-        let mut facts = Facts {
-            patches,
-            zone,
-            admits,
-            skip,
-            probed: 0,
-        };
-        let shape = PruneShape {
-            leaves: &leaves,
-            nzones: 1,
-            ndyn,
-            all_patched: false,
-            point_excluded: false,
-        };
+        let mut facts = Facts { patches, zone, admits, skip, probed: 0 };
+        let shape = PruneShape { leaves: &leaves, nzones: 1, ndyn, all_patched: false, point_excluded: false };
         let (mut d, mut e) = ([true], [true]);
-        assert_eq!(
-            prune_granule(&mut facts, &shape, &mut d, &mut e).unwrap(),
-            want
-        );
+        assert_eq!(prune_granule(&mut facts, &shape, &mut d, &mut e).unwrap(), want);
         assert_eq!((d[0], e[0], facts.probed), (decided, excepted, probes));
     }
 }
@@ -210,10 +101,7 @@ impl DynGranule for Dyn {
         Ok(self.subcol)
     }
     fn zone(&mut self, _: i32) -> Res<Option<DynZoneTypes>> {
-        Ok(Some(DynZoneTypes {
-            type_mask: self.types,
-            has_float: false,
-        }))
+        Ok(Some(DynZoneTypes { type_mask: self.types, has_float: false }))
     }
     fn str_may_match(&mut self, _: usize, _: i32) -> Res<bool> {
         Ok(self.point)
@@ -234,87 +122,23 @@ fn dynamic_zone_verdicts() {
     let one = vec![A::Other, A::Jsonb];
     // atts, part attno, subcol, types, range, point, test => verdict
     let cases = [
-        (
-            &one,
-            2,
-            Some(0),
-            INT,
-            false,
-            true,
-            DynTest::I64Eq(1),
-            P::Zone,
-        ),
-        (
-            &one,
-            2,
-            Some(0),
-            INT,
-            true,
-            false,
-            DynTest::I64Eq(1),
-            P::Skip,
-        ),
-        (
-            &one,
-            2,
-            Some(0),
-            INT,
-            true,
-            false,
-            DynTest::I64Range(1, 2),
-            P::Keep,
-        ),
+        (&one, 2, Some(0), INT, false, true, DynTest::I64Eq(1), P::Zone),
+        (&one, 2, Some(0), INT, true, false, DynTest::I64Eq(1), P::Skip),
+        (&one, 2, Some(0), INT, true, false, DynTest::I64Range(1, 2), P::Keep),
         (&one, 2, Some(0), STR, true, false, DynTest::StrEq, P::Skip),
-        (
-            &one,
-            2,
-            Some(0),
-            STR | INT,
-            false,
-            false,
-            DynTest::StrEq,
-            P::Keep,
-        ),
+        (&one, 2, Some(0), STR | INT, false, false, DynTest::StrEq, P::Keep),
         (&one, 2, None, INT, true, true, DynTest::StrEq, P::Zone),
         (&one, 1, None, INT, true, true, DynTest::StrEq, P::Keep),
         (&one, 0, None, INT, true, true, DynTest::StrEq, P::Zone),
     ];
     for (atts, part, subcol, types, range, point, test, want) in cases {
-        let mut host = Dyn {
-            atts: atts.clone(),
-            subcol,
-            types,
-            range,
-            point,
-        };
-        let q = DynQual {
-            attno: 2,
-            test,
-            guarded_num: false,
-            unambig_str: false,
-        };
-        assert_eq!(
-            prune_dyn_granule(&mut host, &[q], part, true, false).unwrap(),
-            want
-        );
+        let mut host = Dyn { atts: atts.clone(), subcol, types, range, point };
+        let q = DynQual { attno: 2, test, guarded_num: false, unambig_str: false };
+        assert_eq!(prune_dyn_granule(&mut host, &[q], part, true, false).unwrap(), want);
     }
-    let mut dropped = Dyn {
-        atts: vec![A::Dropped, A::Jsonb],
-        subcol: None,
-        types: INT,
-        range: true,
-        point: true,
-    };
-    let q = DynQual {
-        attno: 2,
-        test: DynTest::StrEq,
-        guarded_num: false,
-        unambig_str: false,
-    };
-    assert_eq!(
-        prune_dyn_granule(&mut dropped, &[q], 0, true, false).unwrap(),
-        P::Keep
-    );
+    let mut dropped = Dyn { atts: vec![A::Dropped, A::Jsonb], subcol: None, types: INT, range: true, point: true };
+    let q = DynQual { attno: 2, test: DynTest::StrEq, guarded_num: false, unambig_str: false };
+    assert_eq!(prune_dyn_granule(&mut dropped, &[q], 0, true, false).unwrap(), P::Keep);
 }
 
 /// Predicate `k` rejects `no[k]` and cannot decide `maybe[k]`.
@@ -338,32 +162,14 @@ impl RowEval for Rows {
     }
     fn eval(&mut self, k: usize, _: usize, rows: u64) -> Res<RowAnswer> {
         self.seen.push((k, rows));
-        Ok(RowAnswer {
-            no: self.no[k] & rows,
-            maybe: self.maybe[k] & rows,
-        })
+        Ok(RowAnswer { no: self.no[k] & rows, maybe: self.maybe[k] & rows })
     }
 }
 
 fn run(may_refine: bool, emit_maybe: bool, relaxed: bool) -> (bool, u64, u64, Vec<(usize, u64)>) {
-    let mut host = Rows {
-        cand: 0b1111,
-        no: [0b0001, 0b0010],
-        maybe: [0b0100, 0],
-        seen: Vec::new(),
-    };
-    let preds = [
-        RowPred {
-            decided: false,
-            relaxed,
-        },
-        RowPred::default(),
-    ];
-    let shape = RowShape {
-        nrows: 4,
-        may_refine,
-        emit_maybe,
-    };
+    let mut host = Rows { cand: 0b1111, no: [0b0001, 0b0010], maybe: [0b0100, 0], seen: Vec::new() };
+    let preds = [RowPred { decided: false, relaxed }, RowPred::default()];
+    let shape = RowShape { nrows: 4, may_refine, emit_maybe };
     let (mut live, mut maybe) = ([u64::MAX], [0]);
     let ok = eval_undecided(&mut host, shape, &preds, &mut live, &mut maybe).unwrap();
     (ok, live[0], maybe[0], host.seen)
@@ -395,16 +201,11 @@ impl PointRows for Sparse {
 
 #[test]
 fn point_index_candidates() {
-    for (rows, any, want) in [
-        (Some(0), false, [0, 0]),
-        (Some(2), true, [1 << 3, 1 << 1]),
-        (None, true, [u64::MAX, 0b11_1111]),
-    ] {
+    for (rows, any, want) in
+        [(Some(0), false, [0, 0]), (Some(2), true, [1 << 3, 1 << 1]), (None, true, [u64::MAX, 0b11_1111])]
+    {
         let mut mask = [7u64; 2];
-        assert_eq!(
-            point_candidates(&mut Sparse(rows), 70, &mut mask).unwrap(),
-            any
-        );
+        assert_eq!(point_candidates(&mut Sparse(rows), 70, &mut mask).unwrap(), any);
         assert_eq!(mask, want);
     }
 }

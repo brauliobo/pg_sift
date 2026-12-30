@@ -1,11 +1,9 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use sift_f2_scope_store::fuse_plan::{
-    FuseSpecHoldCheck, compute_flush_order, fuse_can_use_phase3_shards, fuse_header_layout,
-    fuse_spec_holds, plan_dim_pack_layout, verify_fuse_parts_covered,
+    FuseSpecHoldCheck, compute_flush_order, fuse_can_use_phase3_shards, fuse_header_layout, fuse_spec_holds,
+    plan_dim_pack_layout, verify_fuse_parts_covered,
 };
-use sift_f2_scope_store::refresh_exec::{
-    compute_rebuild_steps, plan_refresh_object, stamps_differ,
-};
+use sift_f2_scope_store::refresh_exec::{compute_rebuild_steps, plan_refresh_object, stamps_differ};
 pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
     hdr_base_off: usize,
     scope_elem_size: usize,
@@ -19,8 +17,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
 ) -> bool {
     unsafe {
         let pbs = pair_bytes;
-        let Some((offs, lens_off, total)) =
-            fuse_header_layout(hdr_base_off, scope_elem_size, n, max_p, pbs, max_alloc)
+        let Some((offs, lens_off, total)) = fuse_header_layout(hdr_base_off, scope_elem_size, n, max_p, pbs, max_alloc)
         else {
             return false;
         };
@@ -83,7 +80,7 @@ pub(crate) fn sift_rs_f2b_fuse_parts_covered(
     let seen: Vec<(u64, u32)> = sg.iter().copied().zip(sn.iter().copied()).collect();
     verify_fuse_parts_covered(mg, mn, &seen)
 }
-pub use sift_f2_scope_store::store_fuse_refresh_wire_types::{F2bFuseSpecHoldC};
+pub use sift_f2_scope_store::store_fuse_refresh_wire_types::F2bFuseSpecHoldC;
 pub(crate) fn sift_rs_f2b_fuse_spec_holds(c: &F2bFuseSpecHoldC) -> bool {
     fuse_spec_holds(&FuseSpecHoldCheck {
         excl: c.excl,
@@ -117,21 +114,10 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_can_use_phase3(
     merge_parts_bytes: *const u8,
     byte_len: usize,
 ) -> bool {
-    if !(has_sfs
-        && has_dsa
-        && phase3_ready
-        && merge_active
-        && merge_parts_valid
-        && merge_nparts == nparts)
-    {
+    if !(has_sfs && has_dsa && phase3_ready && merge_active && merge_parts_valid && merge_nparts == nparts) {
         return false;
     }
-    let (a, b) = unsafe {
-        (
-            opt_slice(parts_bytes, byte_len),
-            opt_slice(merge_parts_bytes, byte_len),
-        )
-    };
+    let (a, b) = unsafe { (opt_slice(parts_bytes, byte_len), opt_slice(merge_parts_bytes, byte_len)) };
     fuse_can_use_phase3_shards(
         has_sfs,
         has_dsa,
@@ -161,11 +147,7 @@ pub(crate) fn sift_rs_f2b_refresh_rebuild_steps(entry_bytes: &[u64], cap: u64) -
     let sl = entry_bytes;
     compute_rebuild_steps(sl, cap)
 }
-pub(crate) fn sift_rs_f2b_refresh_stamps_differ(
-    fresh_raw: &[[u8; 16]],
-    old_raw: &[[u8; 16]],
-    nj: u32,
-) -> bool {
+pub(crate) fn sift_rs_f2b_refresh_stamps_differ(fresh_raw: &[[u8; 16]], old_raw: &[[u8; 16]], nj: u32) -> bool {
     let n = nj as usize;
     let (a, b) = (fresh_raw, old_raw);
     stamps_differ(a, b, n)

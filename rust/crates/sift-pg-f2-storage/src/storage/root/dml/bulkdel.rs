@@ -78,8 +78,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
         let stats = if !stats_in.is_null() {
             stats_in
         } else {
-            crate::f2::storage::common::pg_alloc_cur(size_of::<CIndexBulkDeleteResult>(), true)?
-                .cast()
+            crate::f2::storage::common::pg_alloc_cur(size_of::<CIndexBulkDeleteResult>(), true)?.cast()
         };
         let mut guard = BulkDelGuard {
             irel: irel.cast(),
@@ -112,11 +111,8 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 )
             })?;
             let cs = hearing;
-            let (sw_ok, w0, w1) = if origin != 0 {
-                trk_swap_witness(heaprel.cast(), irel.cast())?
-            } else {
-                (false, 0, 0)
-            };
+            let (sw_ok, w0, w1) =
+                if origin != 0 { trk_swap_witness(heaprel.cast(), irel.cast())? } else { (false, 0, 0) };
             if origin != 0 && sw_ok && w0 == w1 {
                 witness = w0;
                 seal = cs;
@@ -161,42 +157,25 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                     );
                 }
                 if seal {
-                    crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(
-                        irel.cast(),
-                        witness,
-                        origin != 0,
-                    );
+                    crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(irel.cast(), witness, origin != 0);
                 }
                 if origin != 0 && own_trig != 0 {
                     sift_pg_col::track::swap::sift_rs_col_hear_defer_swap(origin, irel.cast())?;
                 }
-                let jrnl_on =
-                    crate::f2::storage::root::journal::identity::peek_bound_att(irel.cast())? != 0;
+                let jrnl_on = crate::f2::storage::root::journal::identity::peek_bound_att(irel.cast())? != 0;
                 if jrnl_on && !seal && origin != 0 {
-                    crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(
-                        irel.cast(),
-                        0,
-                        true,
-                    );
+                    crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(irel.cast(), 0, true);
                 }
                 if seal && origin != 0 {
-                    let xc =
-                        sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
-                            sift_f2s3_jrnl_xid_info_try(false, true, false, output, eb)
-                        })?;
-                    meta_edit_inner(
-                        irel.cast(),
-                        MetaEdit::Probed {
-                            witness,
-                            xid: xc.top_xid,
-                        },
-                    )?;
+                    let xc = sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
+                        sift_f2s3_jrnl_xid_info_try(false, true, false, output, eb)
+                    })?;
+                    meta_edit_inner(irel.cast(), MetaEdit::Probed { witness, xid: xc.top_xid })?;
                 }
                 if jrnl_on {
-                    let xc =
-                        sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
-                            sift_f2s3_jrnl_xid_info_try(false, false, false, output, eb)
-                        })?;
+                    let xc = sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
+                        sift_f2s3_jrnl_xid_info_try(false, false, false, output, eb)
+                    })?;
                     sift_f2s3_jrnl_raise_trim_try(irel.cast(), xc.next_xid)?;
                 }
             }

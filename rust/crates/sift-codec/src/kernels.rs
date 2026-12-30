@@ -40,22 +40,14 @@ pub const fn cc_words(n: u32, w: u32) -> usize {
     let rows = (n as u64).div_ceil(32);
     let full = (rows / 32) * 32 * (w as u64);
     let rem = rows % 32;
-    let tail = if rem != 0 {
-        32 * (rem * (w as u64)).div_ceil(32)
-    } else {
-        0
-    };
+    let tail = if rem != 0 { 32 * (rem * (w as u64)).div_ceil(32) } else { 0 };
     (full + tail) as usize
 }
 
 /// Stride in `u32` words for a block of `r` rows (`1..=32`) at bit-width `w`.
 #[inline]
 pub const fn pack_stride(r: u32, w: u32) -> usize {
-    if r == 32 {
-        32 * (w as usize)
-    } else {
-        32 * (((r as usize) * (w as usize)).div_ceil(32))
-    }
+    if r == 32 { 32 * (w as usize) } else { 32 * (((r as usize) * (w as usize)).div_ceil(32)) }
 }
 
 /// Clears padding bits past bit `n` in `bits`.
@@ -94,11 +86,7 @@ fn for_each_bit_window(mut from: u32, to: u32, mut f: impl FnMut(usize, u64)) {
         let w = (from / 64) as usize;
         let lo = from % 64;
         let cnt = (to - from).min(64 - lo);
-        let m = if cnt == 64 {
-            u64::MAX
-        } else {
-            ((1u64 << cnt) - 1) << lo
-        };
+        let m = if cnt == 64 { u64::MAX } else { ((1u64 << cnt) - 1) << lo };
         f(w, m);
         from += cnt;
     }
@@ -192,12 +180,7 @@ fn extract_32_row(w0: &[u32; 32], w1: Option<&[u32; 32]>, s: u32, mask: u32, out
 }
 
 #[inline]
-fn for_each_byte_row(
-    src_bytes: &[u8],
-    w: u32,
-    rows: u32,
-    mut on_row: impl FnMut(usize, &[u32; 32]),
-) {
+fn for_each_byte_row(src_bytes: &[u8], w: u32, rows: u32, mut on_row: impl FnMut(usize, &[u32; 32])) {
     debug_assert!((1..=32).contains(&w));
     let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
     let mut byte_off = 0usize;
@@ -231,13 +214,7 @@ fn for_each_byte_row(
 }
 
 #[inline]
-fn unpack32_bytes_map<T: Copy>(
-    src_bytes: &[u8],
-    w: u32,
-    base: T,
-    dst: &mut [T],
-    mut f: impl FnMut(u32) -> T,
-) {
+fn unpack32_bytes_map<T: Copy>(src_bytes: &[u8], w: u32, base: T, dst: &mut [T], mut f: impl FnMut(u32) -> T) {
     let n = dst.len();
     if n == 0 {
         return;
@@ -279,10 +256,7 @@ fn unpack32_bytes_delta_map<T: Copy>(
     for_each_byte_row(src_bytes, w, rows_for(n as u32), |r, vals| {
         let off = r * 32;
         let skip = usize::from(r == 0);
-        for (d, &v) in dst[off + skip..(off + 32).min(n)]
-            .iter_mut()
-            .zip(vals[skip..].iter())
-        {
+        for (d, &v) in dst[off + skip..(off + 32).min(n)].iter_mut().zip(vals[skip..].iter()) {
             run = run.wrapping_add(u64::from(v)).wrapping_add(add);
             *d = store(run);
         }
@@ -297,32 +271,16 @@ pub fn unpack32_bytes_u32(src_bytes: &[u8], w: u32, base: u32, dst: &mut [u32]) 
 /// Zero-allocation vertical 32-lane bit-unpacker directly into `dst[..n]` (`i64`).
 pub(crate) fn unpack32_bytes_i64(src_bytes: &[u8], w: u32, base: i64, dst: &mut [i64]) {
     let base_u = base as u64;
-    unpack32_bytes_map(src_bytes, w, base, dst, |v| {
-        base_u.wrapping_add(u64::from(v)) as i64
-    });
+    unpack32_bytes_map(src_bytes, w, base, dst, |v| base_u.wrapping_add(u64::from(v)) as i64);
 }
 
 /// Zero-allocation fused vertical bit-unpack + 32-bit prefix sum directly into `dst[..n]`.
-pub(crate) fn unpack32_bytes_delta_u32(
-    src_bytes: &[u8],
-    w: u32,
-    first: u32,
-    add: u32,
-    dst: &mut [u32],
-) {
-    unpack32_bytes_delta_map(src_bytes, w, u64::from(first), u64::from(add), dst, |r| {
-        r as u32
-    });
+pub(crate) fn unpack32_bytes_delta_u32(src_bytes: &[u8], w: u32, first: u32, add: u32, dst: &mut [u32]) {
+    unpack32_bytes_delta_map(src_bytes, w, u64::from(first), u64::from(add), dst, |r| r as u32);
 }
 
 /// Zero-allocation fused vertical bit-unpack + 64-bit prefix sum directly into `dst[..n]`.
-pub(crate) fn unpack32_bytes_delta_i64(
-    src_bytes: &[u8],
-    w: u32,
-    first: i64,
-    add: i64,
-    dst: &mut [i64],
-) {
+pub(crate) fn unpack32_bytes_delta_i64(src_bytes: &[u8], w: u32, first: i64, add: i64, dst: &mut [i64]) {
     unpack32_bytes_delta_map(src_bytes, w, first as u64, add as u64, dst, |r| r as i64);
 }
 
@@ -378,13 +336,7 @@ pub(crate) fn unpack_delta_range_i64(
     });
 }
 
-pub fn filter_vertical_rows(
-    src: &[u8],
-    width: u32,
-    rows: u32,
-    out: &mut [u64],
-    matches: impl Fn(u32) -> bool,
-) {
+pub fn filter_vertical_rows(src: &[u8], width: u32, rows: u32, out: &mut [u64], matches: impl Fn(u32) -> bool) {
     if width == 0 {
         let mask = if matches(0) { u64::MAX } else { 0 };
         out[..(rows as usize).div_ceil(2)].fill(mask);
@@ -407,14 +359,7 @@ pub fn filter_vertical_rows(
 ///
 /// Sets bit `i` in `bits` iff `val[i].wrapping_sub(lo) <= span` for `i < rows * 32`.
 /// Writes `ceil(rows / 2)` words to `bits`.
-pub fn unpack_range32_bytes(
-    src_bytes: &[u8],
-    w: u32,
-    rows: u32,
-    lo: u32,
-    span: u32,
-    bits: &mut [u64],
-) {
+pub fn unpack_range32_bytes(src_bytes: &[u8], w: u32, rows: u32, lo: u32, span: u32, bits: &mut [u64]) {
     filter_vertical_rows(src_bytes, w, rows, bits, |x| x.wrapping_sub(lo) <= span);
 }
 
@@ -469,11 +414,7 @@ pub(crate) fn forbit_range_i64(words: &[u8], w: u32, base: i64, start: u32, dst:
             let hi_shift = 32 - sh;
             let hi_off = (group_word + 32 + lane) * 4;
             let hi_bytes = &words[hi_off..hi_off + take * 4];
-            for ((d, lc), hc) in dst_slice
-                .iter_mut()
-                .zip(lo_bytes.chunks_exact(4))
-                .zip(hi_bytes.chunks_exact(4))
-            {
+            for ((d, lc), hc) in dst_slice.iter_mut().zip(lo_bytes.chunks_exact(4)).zip(hi_bytes.chunks_exact(4)) {
                 let lo = u32::from_le_bytes([lc[0], lc[1], lc[2], lc[3]]);
                 let hi = u32::from_le_bytes([hc[0], hc[1], hc[2], hc[3]]);
                 let val = ((lo >> sh) | (hi << hi_shift)) & mask;
@@ -508,16 +449,7 @@ pub(crate) fn i64_stats_delta(v: &[i64]) -> CcStats {
     let n = v.len();
     if n <= 1 {
         let val = v.first().copied().unwrap_or(0);
-        return CcStats {
-            min: val,
-            max: val,
-            range: 0,
-            dmin: 0,
-            dmax: 0,
-            drange: 0,
-            nruns: n as u32,
-            same: n == 1,
-        };
+        return CcStats { min: val, max: val, range: 0, dmin: 0, dmax: 0, drange: 0, nruns: n as u32, same: n == 1 };
     }
     let (mut lo0, mut hi0, mut lo1, mut hi1) = (v[0], v[0], v[0], v[0]);
     let (mut dlo0, mut dhi0, mut dlo1, mut dhi1) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
@@ -539,8 +471,7 @@ pub(crate) fn i64_stats_delta(v: &[i64]) -> CcStats {
         runs += u32::from(d0 != 0) + u32::from(d1 != 0) + u32::from(d2 != 0) + u32::from(d3 != 0);
         prev = c3;
     }
-    let (mut lo, mut hi, mut dlo, mut dhi) =
-        (lo0.min(lo1), hi0.max(hi1), dlo0.min(dlo1), dhi0.max(dhi1));
+    let (mut lo, mut hi, mut dlo, mut dhi) = (lo0.min(lo1), hi0.max(hi1), dlo0.min(dlo1), dhi0.max(dhi1));
     for &cur in rem {
         let d = (cur as u64).wrapping_sub(prev as u64) as i64;
         lo = lo.min(cur);
@@ -691,11 +622,7 @@ pub(crate) fn f8_from_keys(keys: &[i64], dst: &mut [f64]) {
 
 #[inline]
 fn range_le_bytes<const W: usize>(src: &[u8], n: u32, lo: u64, span: u64, bits: &mut [u64]) {
-    let mask = if W == 8 {
-        u64::MAX
-    } else {
-        (1u64 << (W * 8)) - 1
-    };
+    let mask = if W == 8 { u64::MAX } else { (1u64 << (W * 8)) - 1 };
     let (l, s) = (lo & mask, span & mask);
     for (chunk64, out) in src[..(n as usize) * W].chunks(64 * W).zip(bits) {
         let mut m = 0u64;
@@ -773,9 +700,7 @@ pub(crate) fn range_i64(src: &[i64], lo: i64, hi: i64, bits: &mut [u64]) {
 pub(crate) fn read_lsb_bits(p: &[u8], at: u64, w: u8) -> u64 {
     let byte = (at >> 3) as usize;
     let acc = if let Some(chunk) = p.get(byte..byte + 8) {
-        u64::from_le_bytes([
-            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-        ])
+        u64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]])
     } else {
         let avail = p.len().saturating_sub(byte).min(8);
         let mut buf = [0u8; 8];

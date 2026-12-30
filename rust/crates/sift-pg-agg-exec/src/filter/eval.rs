@@ -1,6 +1,4 @@
-use crate::abi::vec::{
-    SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, host_alloc_in,
-};
+use crate::abi::vec::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, host_alloc_in};
 use crate::c::sift_host_hash_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
@@ -9,8 +7,8 @@ use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use sift_abi::HostMemCtx;
 use sift_agg_exec::filter::{
-    ScalarCol, cmp_i64, eval_dict32_lut_mask, eval_null_pred_mask, eval_scalar_cmp_mask,
-    init_active_mask, intersect_mask_live, mark_all_valid_rows, op_holds,
+    ScalarCol, cmp_i64, eval_dict32_lut_mask, eval_null_pred_mask, eval_scalar_cmp_mask, init_active_mask,
+    intersect_mask_live, mark_all_valid_rows, op_holds,
 };
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_shape_holds};
@@ -97,18 +95,11 @@ use crate::abi::host_shims::{sift_host_numeric_cmp, sift_host_numeric_hash};
 fn pred_value(v: &VecView<'_>, r: usize, kind: u32) -> CSiftPredValue {
     match kind {
         SPK_F64 => CSiftPredValue { f: v.f64s()[r] },
-        SPK_WIDE => CSiftPredValue {
-            wide_raw: v.wide_raws()[r],
-        },
+        SPK_WIDE => CSiftPredValue { wide_raw: v.wide_raws()[r] },
         SPK_NUM => CSiftPredValue { num: v.usizes()[r] },
         SPK_STR => {
             let bytes = v.str_at(r);
-            CSiftPredValue {
-                s: CSiftPredStr {
-                    bytes: bytes.as_ptr(),
-                    len: bytes.len() as u32,
-                },
-            }
+            CSiftPredValue { s: CSiftPredStr { bytes: bytes.as_ptr(), len: bytes.len() as u32 } }
         }
         _ => CSiftPredValue { i: v.int_at(r) },
     }
@@ -248,9 +239,7 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
             }
             return false;
         }
-        vals[..n]
-            .binary_search_by(|cand| value_cmp(kind, cand, value).cmp(&0))
-            .is_ok()
+        vals[..n].binary_search_by(|cand| value_cmp(kind, cand, value).cmp(&0)).is_ok()
     }
 }
 pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> bool {
@@ -294,9 +283,7 @@ fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
     }
     let bytes = v.str_at(r);
     if p.op == SPO_LIKE {
-        return unsafe {
-            sift_like_shape_holds(p.like, &p.needle, bytes.as_ptr(), bytes.len() as u32)
-        };
+        return unsafe { sift_like_shape_holds(p.like, &p.needle, bytes.as_ptr(), bytes.len() as u32) };
     }
     let eq = bytes.len() == p.s.len as usize
         && (bytes.is_empty() || {
@@ -337,20 +324,12 @@ fn eval_dict32_fast(
     }
     let mut lut = [0u8; 4096];
     let mut matches = 0usize;
-    let target = if !is_set && p.s.len > 0 {
-        unsafe { crate::guard::opt_slice(p.s.bytes, p.s.len as usize) }
-    } else {
-        &[]
-    };
+    let target =
+        if !is_set && p.s.len > 0 { unsafe { crate::guard::opt_slice(p.s.bytes, p.s.len as usize) } } else { &[] };
     for (c, slot) in lut.iter_mut().enumerate().take(dn) {
         let bytes = dict.entry(c);
         let hit = if is_set {
-            let pv = CSiftPredValue {
-                s: CSiftPredStr {
-                    bytes: bytes.as_ptr(),
-                    len: bytes.len() as u32,
-                },
-            };
+            let pv = CSiftPredValue { s: CSiftPredStr { bytes: bytes.as_ptr(), len: bytes.len() as u32 } };
             in_set_has(&p.set, &pv)
         } else {
             bytes == target
@@ -366,16 +345,7 @@ fn eval_dict32_fast(
         }
         return true;
     }
-    eval_dict32_lut_mask(
-        words,
-        v.raw().all_valid,
-        valid,
-        codes,
-        &lut[..dn],
-        neg,
-        out,
-        any,
-    );
+    eval_dict32_lut_mask(words, v.raw().all_valid, valid, codes, &lut[..dn], neg, out, any);
     true
 }
 #[unsafe(no_mangle)]
@@ -396,29 +366,15 @@ pub unsafe extern "C" fn sift_clause_eval(
             init_active_mask(n_rows, act, &mut res);
             (cl, n_rows, words, res)
         };
-        let npred = (cl.npred as usize)
-            .min(SIFT_CLAUSE_MAX_PREDS)
-            .min(cl.pred.len());
-        for group_preds in cl
-            .pred
-            .get(..npred)
-            .unwrap_or_default()
-            .chunk_by(|a, b| a.group != 0 && a.group == b.group)
+        let npred = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS).min(cl.pred.len());
+        for group_preds in cl.pred.get(..npred).unwrap_or_default().chunk_by(|a, b| a.group != 0 && a.group == b.group)
         {
             let mut any = [0u64; VEC_WORDS];
             for p in group_preds {
                 let v = VecView::with_len(&*(*vecs.add(p.vec as usize)), n_rows);
                 let (valid, nan) = (v.valid(), v.nan());
                 if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
-                    eval_null_pred_mask(
-                        words,
-                        v.raw().all_valid,
-                        valid,
-                        nan,
-                        p.op == SPO_NOT_NULL,
-                        &res,
-                        &mut any,
-                    );
+                    eval_null_pred_mask(words, v.raw().all_valid, valid, nan, p.op == SPO_NOT_NULL, &res, &mut any);
                 } else if nan.is_none()
                     && p.kind == SPK_STR
                     && v.ty() == SVEC_DICT32
@@ -436,8 +392,7 @@ pub unsafe extern "C" fn sift_clause_eval(
                 {
                 } else if nan.is_none()
                     && p.op <= FILTER_SPO_GE
-                    && ((p.kind == SPK_INT
-                        && matches!(v.ty(), SVEC_I32 | SVEC_I64 | SVEC_NUM64 | SVEC_BOOL))
+                    && ((p.kind == SPK_INT && matches!(v.ty(), SVEC_I32 | SVEC_I64 | SVEC_NUM64 | SVEC_BOOL))
                         || (p.kind == SPK_F64 && v.ty() == SVEC_F64))
                 {
                     let col = match v.ty() {
@@ -446,17 +401,7 @@ pub unsafe extern "C" fn sift_clause_eval(
                         SVEC_BOOL => ScalarCol::Bool(v.u8s()),
                         _ => ScalarCol::F64(v.f64s()),
                     };
-                    eval_scalar_cmp_mask(
-                        words,
-                        v.raw().all_valid,
-                        valid,
-                        col,
-                        p.op,
-                        p.i,
-                        p.f,
-                        &res,
-                        &mut any,
-                    );
+                    eval_scalar_cmp_mask(words, v.raw().all_valid, valid, col, p.op, p.i, p.f, &res, &mut any);
                 } else {
                     for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {
                         let mut rows = rw & !*aw;
@@ -495,12 +440,7 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
         if let Some(cur_pred) = cl.pred.get(idx_u)
             && cur_pred.group != 0
         {
-            while group_start > 0
-                && cl
-                    .pred
-                    .get(group_start - 1)
-                    .is_some_and(|p| p.group == cur_pred.group)
-            {
+            while group_start > 0 && cl.pred.get(group_start - 1).is_some_and(|p| p.group == cur_pred.group) {
                 group_start -= 1;
             }
         }
@@ -517,9 +457,7 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
         if group_start < idx_u {
             let (mut or_pre, cnt) = (*cl, idx_u - group_start);
             or_pre.npred = cnt as i32;
-            if let (Some(dst_p), Some(src_p)) =
-                (or_pre.pred.get_mut(..cnt), cl.pred.get(group_start..idx_u))
-            {
+            if let (Some(dst_p), Some(src_p)) = (or_pre.pred.get_mut(..cnt), cl.pred.get(group_start..idx_u)) {
                 dst_p.copy_from_slice(src_p);
             }
             let mut or_true = [0u64; VEC_WORDS];
@@ -541,10 +479,7 @@ pub unsafe extern "C" fn sift_clause_union_rows(
     out: *mut u64,
 ) {
     unsafe {
-        let (act, dst) = (
-            crate::guard::opt_slice(active, VEC_WORDS),
-            crate::guard::opt_slice_mut(out, VEC_WORDS),
-        );
+        let (act, dst) = (crate::guard::opt_slice(active, VEC_WORDS), crate::guard::opt_slice_mut(out, VEC_WORDS));
         if (gates & all_true) != 0 {
             dst.copy_from_slice(act);
             return;
@@ -555,13 +490,7 @@ pub unsafe extern "C" fn sift_clause_union_rows(
             let ci = gates.trailing_zeros() as usize;
             gates &= gates - 1;
             bits.fill(0);
-            sift_clause_eval(
-                clauses.add(ci),
-                vecs,
-                n_raw,
-                core::ptr::null(),
-                bits.as_mut_ptr(),
-            );
+            sift_clause_eval(clauses.add(ci), vecs, n_raw, core::ptr::null(), bits.as_mut_ptr());
             for w in 0..VEC_WORDS {
                 dst[w] |= bits[w] & act[w];
             }

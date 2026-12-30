@@ -7,9 +7,7 @@ use core::ptr;
 use sift_abi::format::SIFT_PCUBE_KIND;
 pub use sift_pg_f2_scope::shared::CSiftPreaggBindLayout;
 pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
-};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict, sift_f2_zone_verdict};
 use sift_pg_table::col::api::SiftColSchema;
 #[inline]
 pub(crate) fn offer_pred_set(o: &CSiftF2GranOffer, k: usize) -> *mut CSiftPredSet {
@@ -55,19 +53,12 @@ pub unsafe fn sift_preagg_cube_covers_preds(
             return false;
         }
         let cols = (*sc).cols;
-        let ps = if npred <= 0 || preds.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(preds, npred as usize)
-        };
+        let ps =
+            if npred <= 0 || preds.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(preds, npred as usize) };
         let (mut uncovered, mut decided_ok) = (0i32, true);
         let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
         for (k, p) in ps.iter().enumerate() {
-            let phys = if !o.is_null() {
-                (*o).offer_leaf(p.col)
-            } else {
-                p.col
-            };
+            let phys = if !o.is_null() { (*o).offer_leaf(p.col) } else { p.col };
             let d = cols.add(p.col as usize);
             let mut in_cube = sift_f2e_pg_bms_is_member(k as i32, implied);
             for dim in 0..ndims {
@@ -94,16 +85,9 @@ pub unsafe fn sift_preagg_cube_covers_preds(
                     }
                     if !or.gd.is_null() {
                         if !or.zones.is_null() {
-                            let zexc = if or.exceptions.is_null() {
-                                false
-                            } else {
-                                *or.exceptions.add(k)
-                            };
-                            let pset: *mut u8 = if !psets.is_null() {
-                                psets.add(k).cast()
-                            } else {
-                                offer_pred_set(or, k).cast()
-                            };
+                            let zexc = if or.exceptions.is_null() { false } else { *or.exceptions.add(k) };
+                            let pset: *mut u8 =
+                                if !psets.is_null() { psets.add(k).cast() } else { offer_pred_set(or, k).cast() };
                             let z = *or.zones.add(k);
                             if z.is_null() {
                                 decided_ok = false;
@@ -128,10 +112,7 @@ pub unsafe fn sift_preagg_cube_covers_preds(
         uncovered == 0 || (!o.is_null() && decided_ok)
     }
 }
-pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
-    q: *const CSiftPreaggPlanPredQuery,
-    c: c_int,
-) -> bool {
+pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(q: *const CSiftPreaggPlanPredQuery, c: c_int) -> bool {
     unsafe {
         if q.is_null() || c < 0 {
             return false;
@@ -159,18 +140,11 @@ pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
         if all_pass {
             return true;
         }
-        let have_decided = if o.is_null() {
-            false
-        } else {
-            !(*o).decided.is_null() && (*o).npreds == qr.npred
-        };
+        let have_decided = if o.is_null() { false } else { !(*o).decided.is_null() && (*o).npreds == qr.npred };
         let have_zones = if o.is_null() || have_decided {
             false
         } else {
-            !(*o).zones.is_null()
-                && (*o).preds == qr.preds
-                && (*o).npreds == qr.npred
-                && !(*o).gd.is_null()
+            !(*o).zones.is_null() && (*o).preds == qr.preds && (*o).npreds == qr.npred && !(*o).gd.is_null()
         };
         let (mut uncovered, mut decided_ok) = (0i32, true);
         if sift_preagg_cube_covers_preds(
@@ -184,11 +158,7 @@ pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
             &mut uncovered,
             &mut decided_ok,
         ) {
-            if qr.reject_all_uncovered_without_zones
-                && !have_decided
-                && !have_zones
-                && uncovered == qr.npred
-            {
+            if qr.reject_all_uncovered_without_zones && !have_decided && !have_zones && uncovered == qr.npred {
                 return false;
             }
             return true;

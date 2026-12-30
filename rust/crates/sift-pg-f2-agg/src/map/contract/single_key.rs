@@ -3,9 +3,7 @@ use crate::map::dim::init::{sift_pg_map_list_free, sift_pg_map_list_nth};
 use crate::map::emit::part::sift_pg_map_list_len;
 use core::ffi::c_int;
 use sift_abi::SiftErrBuf;
-use sift_f2_agg::preagg::source_rank::{
-    SingleKeyMapAgg, SingleKeyMapRef, classify_single_key_map_query,
-};
+use sift_f2_agg::preagg::source_rank::{SingleKeyMapAgg, SingleKeyMapRef, classify_single_key_map_query};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
@@ -27,11 +25,9 @@ unsafe fn jmember_single_key(spec: *const CSiftAggSpec, jmember: c_int) -> Optio
         return None;
     }
     unsafe {
-        let mp = sift_pg_f2_storage::storage::leaf::preaggregate::AggMemberPath::new(
-            jmember,
-            crate::common::host_arg(spec),
-        )
-        .query();
+        let mp =
+            sift_pg_f2_storage::storage::leaf::preaggregate::AggMemberPath::new(jmember, crate::common::host_arg(spec))
+                .query();
         let path = mp.arg0;
         if path.is_null() {
             return None;
@@ -39,8 +35,7 @@ unsafe fn jmember_single_key(spec: *const CSiftAggSpec, jmember: c_int) -> Optio
         let plen = sift_pg_map_list_len(path.cast());
         let out = if plen == 1 {
             let elem = sift_pg_map_list_nth(path.cast(), 0);
-            let sv =
-                sift_pg_f2_storage::storage::leaf::primitives::StrVal::new(elem.cast()).query();
+            let sv = sift_pg_f2_storage::storage::leaf::primitives::StrVal::new(elem.cast()).query();
             if sv.arg0.is_null() {
                 None
             } else {
@@ -87,11 +82,7 @@ pub(super) unsafe fn clause_implies_val_notnull(
             return false;
         }
         let mut cl: CSiftClause = FromZeros::new_zeroed();
-        crate::common::or_err(
-            err,
-            crate::leaf::ops::sift_pg_map_bind_filter_clause(spec.cast(), fidx, &mut cl),
-            (),
-        );
+        crate::common::or_err(err, crate::leaf::ops::sift_pg_map_bind_filter_clause(spec.cast(), fidx, &mut cl), ());
         if err_failed(err) {
             return false;
         }
@@ -146,8 +137,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
             if c.jleaf <= 0 && c.jmember <= 0 {
                 return true;
             }
-            if c.src != SAGG_SRC_ATTR || c.derive != 0 || c.jtype || c.jleaf <= 0 || c.jmember <= 0
-            {
+            if c.src != SAGG_SRC_ATTR || c.derive != 0 || c.jtype || c.jleaf <= 0 || c.jmember <= 0 {
                 return false;
             }
             let vl = c.jleaf - 1;
@@ -186,11 +176,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
         }
         let refs: Vec<SingleKeyMapRef<'_>> = raw_refs
             .iter()
-            .map(|(p, vl, _, kb)| SingleKeyMapRef {
-                parent_group_leaf: *p,
-                value_leaf: *vl,
-                member_key: kb.as_slice(),
-            })
+            .map(|(p, vl, _, kb)| SingleKeyMapRef { parent_group_leaf: *p, value_leaf: *vl, member_key: kb.as_slice() })
             .collect();
         let mut aggs = Vec::with_capacity(sr.naggs as usize);
         for a in sift_pg_base::guard::opt_slice(sr.agg, sr.naggs as usize) {
@@ -200,13 +186,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
                 && a.arg.jleaf == val_leaf + 1
                 && a.arg.jmember == target_jmember;
             let filter_implies_val_notnull = if a.fclause > 0 {
-                let ok = clause_implies_val_notnull(
-                    spec,
-                    a.fclause - 1,
-                    val_leaf + 1,
-                    target_jmember,
-                    err,
-                );
+                let ok = clause_implies_val_notnull(spec, a.fclause - 1, val_leaf + 1, target_jmember, err);
                 if err_failed(err) {
                     return None;
                 }
@@ -214,11 +194,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
             } else {
                 false
             };
-            aggs.push(SingleKeyMapAgg {
-                kind: a.kind,
-                uses_extracted_val,
-                filter_implies_val_notnull,
-            });
+            aggs.push(SingleKeyMapAgg { kind: a.kind, uses_extracted_val, filter_implies_val_notnull });
         }
         let matched = classify_single_key_map_query(&refs, &aggs, false)?;
         Some(SingleKeyMapSpec {

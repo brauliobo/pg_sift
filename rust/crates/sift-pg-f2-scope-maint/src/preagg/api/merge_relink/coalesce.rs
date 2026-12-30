@@ -5,14 +5,9 @@ use crate::f2::preagg::common::host_alloc_array;
 use crate::preagg::ops::SiftPartDictC;
 use sift_f2_preagg::merge_plan::{CoalesceGroup, carried_run_coalesce_allowed};
 
-pub(super) unsafe fn stamp_lookup_hdr_from_view(
-    hdr: &mut CDerivedListHdr,
-    lv: *const CDerivedListBuildView,
-) {
+pub(super) unsafe fn stamp_lookup_hdr_from_view(hdr: &mut CDerivedListHdr, lv: *const CDerivedListBuildView) {
     unsafe {
-        let st = (&(*lv).stamps_raw)
-            .as_ptr()
-            .cast::<crate::preagg::derived::abi::SiftConnStamp>();
+        let st = (&(*lv).stamps_raw).as_ptr().cast::<crate::preagg::derived::abi::SiftConnStamp>();
         let (s0, s1) = (*st, *st.add(1));
         hdr.entity_stamp_lineage = s0.lineage;
         hdr.entity_stamp_xmin = s0.xmin;
@@ -37,20 +32,10 @@ pub(super) unsafe fn copy_lookup_deps_section(
         let mut deps_sec = CSecInput::default();
         let mut rdep_buf = [0u8; 64];
         let rdep_budget = ((8u64 << 20).min(budget / 4)) * 2;
-        sift_rdep_builder_init(
-            rdep_buf.as_mut_ptr().cast(),
-            sift_f2c_current_mem_ctx(),
-            rdep_budget,
-        );
+        sift_rdep_builder_init(rdep_buf.as_mut_ptr().cast(), sift_f2c_current_mem_ctx(), rdep_budget);
         let dw = sift_deps_writer_begin(ngranules, hdr, budget);
         copy_slots(dw, rdep_buf.as_mut_ptr().cast());
-        sift_deps_writer_finish(
-            dw,
-            ngranules,
-            rdep_buf.as_mut_ptr().cast(),
-            &mut deps_sec,
-            deps_refs,
-        );
+        sift_deps_writer_finish(dw, ngranules, rdep_buf.as_mut_ptr().cast(), &mut deps_sec, deps_refs);
         sift_rdep_builder_free(rdep_buf.as_mut_ptr().cast());
         if !deps_sec.data.is_null() || deps_sec.fill.is_some() {
             sections[*nsections as usize] = deps_sec;
@@ -125,22 +110,16 @@ pub(super) unsafe fn coalesce_carried_runs(
             return false;
         }
         let ncols = (*spec).plan.ncols as usize;
-        let mut dlps: Vec<*mut SiftDerivedListPart> = if has_lookup {
-            vec![ptr::null_mut(); n]
-        } else {
-            Vec::new()
-        };
+        let mut dlps: Vec<*mut SiftDerivedListPart> = if has_lookup { vec![ptr::null_mut(); n] } else { Vec::new() };
         let mut dw: *mut crate::shared::SiftLookupDepsWriter = ptr::null_mut();
         let mut ok = false;
         'work: {
             let base_dicts = host_alloc_array::<*mut SiftDictEnc>(ncols, true);
             let inputs = host_alloc_array::<PreaggMergeInput>(n, false);
             let mps = host_alloc_array::<CPreaggMergePart>(n, false);
-            let src_parts =
-                host_alloc_array::<*const sift_pg_col::host::types::CSiftPart>(n, false);
+            let src_parts = host_alloc_array::<*const sift_pg_col::host::types::CSiftPart>(n, false);
             for (i, r) in slice.iter().enumerate() {
-                let sp =
-                    sift_part_open_desc(index, &r.rec.part, SIFT_DERIVED_PART_ID).cast::<CPart>();
+                let sp = sift_part_open_desc(index, &r.rec.part, SIFT_DERIVED_PART_ID).cast::<CPart>();
                 let pp: *const CPreaggPart = if has_lookup {
                     let dlp = sift_derived_list_open(index, sp.cast());
                     dlps[i] = dlp;
@@ -159,18 +138,12 @@ pub(super) unsafe fn coalesce_carried_runs(
                     };
                     sift_preagg_part_open_section(index, sp.cast(), tag)
                 };
-                if pp.is_null()
-                    || u64::from(r.slot_off) + u64::from(r.span) > u64::from((*pp).hdr.ngranules)
-                {
+                if pp.is_null() || u64::from(r.slot_off) + u64::from(r.span) > u64::from((*pp).hdr.ngranules) {
                     break 'work;
                 }
                 let codes = host_alloc_array::<*const u32>(ncols, true);
                 *src_parts.add(i) = sp.cast();
-                inputs.add(i).write(PreaggMergeInput {
-                    part: sp,
-                    codes,
-                    derived_codes: [ptr::null(); 2],
-                });
+                inputs.add(i).write(PreaggMergeInput { part: sp, codes, derived_codes: [ptr::null(); 2] });
                 mps.add(i).write(CPreaggMergePart {
                     rel: index,
                     part: pp,
@@ -195,13 +168,7 @@ pub(super) unsafe fn coalesce_carried_runs(
                     }
                     for (i, r) in slice.iter().enumerate() {
                         let (mut unmapped, mut ncodes) = (false, 0u32);
-                        let cm = sift_compact_lineage_dict_map(
-                            lin,
-                            r.src_idx,
-                            leaf as u16,
-                            &mut unmapped,
-                            &mut ncodes,
-                        );
+                        let cm = sift_compact_lineage_dict_map(lin, r.src_idx, leaf as u16, &mut unmapped, &mut ncodes);
                         if unmapped {
                             break 'work;
                         }
@@ -258,22 +225,12 @@ pub(super) unsafe fn coalesce_carried_runs(
             }
             let dicts = SiftPreaggMergeDictsC {
                 base: base_dicts.cast(),
-                derived: if has_lookup {
-                    derived_dicts.as_ptr().cast()
-                } else {
-                    ptr::null()
-                },
+                derived: if has_lookup { derived_dicts.as_ptr().cast() } else { ptr::null() },
                 ncols: (*spec).plan.ncols,
                 nderived,
             };
             let mut pa_len = 0u64;
-            let pa = sift_preagg_merge_parts(
-                mps,
-                n as c_int,
-                SIFT_PREAGG_GRANULE as i32,
-                &dicts,
-                &mut pa_len,
-            );
+            let pa = sift_preagg_merge_parts(mps, n as c_int, SIFT_PREAGG_GRANULE as i32, &dicts, &mut pa_len);
             if pa.is_null() {
                 break 'work;
             }
@@ -310,11 +267,7 @@ pub(super) unsafe fn coalesce_carried_runs(
                 ) {
                     break 'work;
                 }
-                let spec_sig = sift_lookup_spec_sig(
-                    hdr.lk_attr_attnum,
-                    hdr.lk_key_attnum[0],
-                    hdr.lk_key_attnum[1],
-                );
+                let spec_sig = sift_lookup_spec_sig(hdr.lk_attr_attnum, hdr.lk_key_attnum[0], hdr.lk_key_attnum[1]);
                 dw = copy_lookup_deps_section(
                     group.total_span,
                     &hdr,
@@ -370,16 +323,8 @@ pub(super) unsafe fn coalesce_carried_runs(
                 | SIFT_DERIVED_PART_PARTIALS
                 | SIFT_DERIVED_BASE_DICT_REF);
             out.link.flags |= SIFT_DERIVED_BATCH_DV
-                | if group.base_dict_ref {
-                    SIFT_DERIVED_BASE_DICT_REF
-                } else {
-                    0
-                }
-                | if deps_refs {
-                    SIFT_DERIVED_LOOKUP_REFS
-                } else {
-                    0
-                };
+                | if group.base_dict_ref { SIFT_DERIVED_BASE_DICT_REF } else { 0 }
+                | if deps_refs { SIFT_DERIVED_LOOKUP_REFS } else { 0 };
             out.granule = first_out_gran;
             out.payload_slice = 0;
             write_relinked_part(index, guard, &mut pin, &mut out, dw);

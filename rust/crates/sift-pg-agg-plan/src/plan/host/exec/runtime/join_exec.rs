@@ -42,15 +42,7 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
         }
         3 => {
             a.action = unsafe {
-                pg_try_call(|| {
-                    u64::from(tuplesort_gettupleslot(
-                        p0.cast(),
-                        true,
-                        false,
-                        p1.cast(),
-                        ptr::null_mut(),
-                    ))
-                })
+                pg_try_call(|| u64::from(tuplesort_gettupleslot(p0.cast(), true, false, p1.cast(), ptr::null_mut())))
             }?
         }
         4 => {
@@ -71,15 +63,8 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
             ]);
         }
         6 => {
-            a.action = unsafe {
-                pg_try_call(|| {
-                    u64::from(planstate_tree_walker_impl(
-                        p0.cast(),
-                        p1.cast(),
-                        a.input.cast(),
-                    ))
-                })
-            }?
+            a.action =
+                unsafe { pg_try_call(|| u64::from(planstate_tree_walker_impl(p0.cast(), p1.cast(), a.input.cast()))) }?
         }
         7 => match a.kind {
             1 => {
@@ -88,33 +73,17 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
             2 => {
                 unsafe {
                     pg_try_call(|| {
-                        ExplainPropertyInteger(
-                            p1.cast(),
-                            scope_in_p(ctx, 0).cast(),
-                            (in_u(1)) as i64,
-                            p0.cast(),
-                        )
+                        ExplainPropertyInteger(p1.cast(), scope_in_p(ctx, 0).cast(), (in_u(1)) as i64, p0.cast())
                     })
                 }?;
             }
             _ => {
                 unsafe {
-                    pg_try_call(|| {
-                        ExplainPropertyUInteger(
-                            p1.cast(),
-                            scope_in_p(ctx, 0).cast(),
-                            in_u(1),
-                            p0.cast(),
-                        )
-                    })
+                    pg_try_call(|| ExplainPropertyUInteger(p1.cast(), scope_in_p(ctx, 0).cast(), in_u(1), p0.cast()))
                 }?;
             }
         },
-        8 => {
-            a.join = unsafe {
-                pg_try_call(|| sift_mem_allocset_exact_create(p0.cast(), p1.cast()).cast())
-            }?
-        }
+        8 => a.join = unsafe { pg_try_call(|| sift_mem_allocset_exact_create(p0.cast(), p1.cast()).cast()) }?,
         9 => {
             let rt = field_pointer(a.join, FD_ESTATE_ES_RANGE_TABLE);
             let rte = list_node(rt.cast(), a.tag as i64 - 1);
@@ -124,10 +93,7 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
             let ops = a.join;
             if a.kind == 0 {
                 let mut pidx = 0u32;
-                let fp = fd_ptr(
-                    field_pointer(ops, FD_SIFTSTOREOPS_CONN).cast_const().cast(),
-                    FD_SIFTCONNOPS_CONN,
-                );
+                let fp = fd_ptr(field_pointer(ops, FD_SIFTSTOREOPS_CONN).cast_const().cast(), FD_SIFTCONNOPS_CONN);
                 let [a2, a3, a4] = [in_u(2), in_u(3), in_u(4)];
                 a.kind = invoke::int_ptr_ptr_i16_u32_i16_ptr(
                     fp,
@@ -141,10 +107,7 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
                 a.action = u64::from(pidx);
             } else if a.kind == 1 {
                 let mut bf = false;
-                let fp = fd_ptr(
-                    field_pointer(ops, FD_SIFTSTOREOPS_CONN).cast_const().cast(),
-                    FD_SIFTCONNOPS_PROOF,
-                );
+                let fp = fd_ptr(field_pointer(ops, FD_SIFTSTOREOPS_CONN).cast_const().cast(), FD_SIFTCONNOPS_PROOF);
                 a.join = (invoke::ptr_ptr_int_ptr_ptr(
                     fp,
                     scope_in_p(ctx, 0),
@@ -212,18 +175,12 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
                 if nrt > 0 {
                     unsafe {
                         pg_try_call(|| {
-                            ExecIndexEvalRuntimeKeys(
-                                scope_in_p(ctx, 2).cast(),
-                                rtkeys.cast(),
-                                (nrt as u64) as i32,
-                            )
+                            ExecIndexEvalRuntimeKeys(scope_in_p(ctx, 2).cast(), rtkeys.cast(), (nrt as u64) as i32)
                         })
                     }?;
                 }
                 let rtr = unsafe {
-                    pg_try_call(|| {
-                        sift_agg_scope_router(scope_in_p(ctx, 0).cast()) as *mut sift_abi::PgNode
-                    })
+                    pg_try_call(|| sift_agg_scope_router(scope_in_p(ctx, 0).cast()) as *mut sift_abi::PgNode)
                 }?;
                 invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
                     field_pointer(zn.cast_const().cast(), FD_SIFTZONEOPS_SCAN_RUN),
@@ -261,10 +218,7 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
                     a.timestamp,
                 )?;
             } else {
-                invoke::void_ptr(
-                    field_pointer(a.join.cast_const().cast(), FD_SIFTAGGSOURCE_CLOSE),
-                    p0.cast(),
-                )?;
+                invoke::void_ptr(field_pointer(a.join.cast_const().cast(), FD_SIFTAGGSOURCE_CLOSE), p0.cast())?;
             }
         }
         _ => return Ok(false),

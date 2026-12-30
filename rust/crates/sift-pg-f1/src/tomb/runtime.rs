@@ -18,12 +18,11 @@ use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_XID};
 use sift_host::SiftError;
 use sift_maint::tomb::{
-    SIFT_TOMB_CAP, chain_step_is_cycle, compute_sync_budget, grow_cap, mark_hot_offsets,
-    plan_tomb_merge, scan_tomb_batch, tomb_followed_dup,
+    SIFT_TOMB_CAP, chain_step_is_cycle, compute_sync_budget, grow_cap, mark_hot_offsets, plan_tomb_merge,
+    scan_tomb_batch, tomb_followed_dup,
 };
 use sift_maint::tomb_alg::{
-    drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort,
-    tomb_run_in_range,
+    drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort, tomb_run_in_range,
 };
 pub(crate) fn tomb_corrupt(rel: *mut HostRel, detail: &str) -> SiftError {
     if let Err(e) = crate::tomb::ops::tomb_corrupt_rs(rel, detail) {
@@ -55,8 +54,7 @@ pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const SiftDirSnapshot) -> *con
     }
 }
 pub unsafe fn sift_tomb_empty(t: *const CSiftTombLog) -> bool {
-    unsafe { t.as_ref() }
-        .is_none_or(|log| log.nents.saturating_add(log.nrecent) == 0 && log.spilled.nruns == 0)
+    unsafe { t.as_ref() }.is_none_or(|log| log.nents.saturating_add(log.nrecent) == 0 && log.spilled.nruns == 0)
 }
 pub unsafe fn sift_tomb_has_hot(t: *const CSiftTombLog) -> bool {
     unsafe { t.as_ref() }.is_some_and(|log| !log.hotm.is_null() || log.hotspilled.nruns > 0)
@@ -92,9 +90,7 @@ pub unsafe fn tomb_reset(t: *mut CSiftTombLog, e: *const CSiftSegEntry) {
         let Some(log) = t.as_mut() else {
             return;
         };
-        let (generation, hdr) = e.as_ref().map_or((0, INVALID_BLOCK_NUMBER), |seg| {
-            (seg.generation, seg.header_blk)
-        });
+        let (generation, hdr) = e.as_ref().map_or((0, INVALID_BLOCK_NUMBER), |seg| (seg.generation, seg.header_blk));
         tomb_unread_inner(log, generation, hdr);
         log.foldable = 0;
         log.foldable_dv = 0;
@@ -163,11 +159,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_flatten(t: *mut CSiftTombLog) -> Result<(),
 fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     unsafe {
         tomb_flatten_inner(t)?;
-        sift_pg_base::host_result!(sift_f1lt_srun_add_try(
-            &mut t.spilled,
-            t.ents.cast(),
-            u64::from(t.nents)
-        ))?;
+        sift_pg_base::host_result!(sift_f1lt_srun_add_try(&mut t.spilled, t.ents.cast(), u64::from(t.nents)))?;
         pg_free(t.ents);
         t.ents = ptr::null_mut();
         t.nents = 0;
@@ -178,21 +170,16 @@ fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn tomb_add_inner(
-    t: &mut CSiftTombLog,
-    batch: &mut [CSiftTomb],
-    limit: u64,
-) -> Result<(), SiftError> {
+fn tomb_add_inner(t: &mut CSiftTombLog, batch: &mut [CSiftTomb], limit: u64) -> Result<(), SiftError> {
     unsafe {
         let mut hot_err: Option<SiftError> = None;
-        let (dvecs, dv_oldest) =
-            scan_tomb_batch(as_tomb_slice(batch), t.dv_oldest, |succ, pred| {
-                if hot_err.is_none()
-                    && let Err(e) = sift_f1lt_hotm_enter_try(&mut t.hotm, t.cxt, succ, pred)
-                {
-                    hot_err = Some(e);
-                }
-            });
+        let (dvecs, dv_oldest) = scan_tomb_batch(as_tomb_slice(batch), t.dv_oldest, |succ, pred| {
+            if hot_err.is_none()
+                && let Err(e) = sift_f1lt_hotm_enter_try(&mut t.hotm, t.cxt, succ, pred)
+            {
+                hot_err = Some(e);
+            }
+        });
         if let Some(e) = hot_err {
             return Err(e);
         }
@@ -257,24 +244,12 @@ unsafe fn tomb_sync_hdr_inner(
         t.head = info.head;
         t.dir_head = info.dir_head;
         t.dir_tail = info.dir_tail;
-        t.chan = if info.has_chan {
-            info.chan
-        } else {
-            CSiftTombChan::default()
-        };
+        t.chan = if info.has_chan { info.chan } else { CSiftTombChan::default() };
         t.keys_cover = info.keys_cover;
-        t.keys = if info.keys_cover {
-            info.keys
-        } else {
-            CSiftTombKeys::default()
-        };
+        t.keys = if info.keys_cover { info.keys } else { CSiftTombKeys::default() };
         t.append_gen = e.generation;
         t.append_tail = info.tail;
-        let start_blk = if t.last != INVALID_BLOCK_NUMBER {
-            t.last
-        } else {
-            info.head
-        };
+        let start_blk = if t.last != INVALID_BLOCK_NUMBER { t.last } else { info.head };
         Ok(Some((e_ptr, info.nentries, start_blk, false)))
     }
 }
@@ -287,15 +262,7 @@ pub(crate) fn spilled_range_inner(
         t.nfound = 0;
         if t.spilled.nruns > 0 {
             let found_p = host_out(t.found.cast(), |output, eb| {
-                sift_f1lt_srun_range_try(
-                    &t.spilled,
-                    lo,
-                    hi,
-                    output,
-                    &mut t.nfound,
-                    &mut t.capfound,
-                    eb,
-                )
+                sift_f1lt_srun_range_try(&t.spilled, lo, hi, output, &mut t.nfound, &mut t.capfound, eb)
             })?;
             t.found = found_p.cast::<CSiftTomb>();
         }
@@ -307,10 +274,7 @@ pub(crate) fn spilled_range_inner(
 }
 fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, c_int), SiftError> {
     unsafe {
-        let (m_sl, r_sl) = (
-            opt_slice(t.ents, t.nents as usize),
-            opt_slice(t.recent, t.nrecent as usize),
-        );
+        let (m_sl, r_sl) = (opt_slice(t.ents, t.nents as usize), opt_slice(t.recent, t.nrecent as usize));
         let (m_lo, nm) = find_tomb_run(as_tomb_slice(m_sl), key);
         let (r_lo, nr) = find_tomb_run(as_tomb_slice(r_sl), key);
         if t.spilled.nruns > 0 {
@@ -319,11 +283,7 @@ fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, 
             if (total as u32) > t.capfound {
                 let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 16);
                 let mut fp = t.found.cast();
-                sift_f1lt_regrow_huge_try(
-                    t.cxt,
-                    &mut fp,
-                    (new_cap as usize) * size_of::<CSiftTomb>(),
-                )?;
+                sift_f1lt_regrow_huge_try(t.cxt, &mut fp, (new_cap as usize) * size_of::<CSiftTomb>())?;
                 t.found = fp.cast::<CSiftTomb>();
                 t.capfound = new_cap;
             }
@@ -341,11 +301,7 @@ fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, 
         }
         let total = nm + nr;
         if nr == 0 {
-            let ptr_m = if nm > 0 {
-                t.ents.add(m_lo)
-            } else {
-                ptr::null()
-            };
+            let ptr_m = if nm > 0 { t.ents.add(m_lo) } else { ptr::null() };
             return Ok((ptr_m, total as i32));
         }
         if nm == 0 {
@@ -353,8 +309,7 @@ fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, 
         }
         if (total as u32) > t.caprun {
             let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 8);
-            let nb = pg_alloc(t.cxt, (new_cap as usize) * size_of::<CSiftTomb>(), false)?
-                .cast::<CSiftTomb>();
+            let nb = pg_alloc(t.cxt, (new_cap as usize) * size_of::<CSiftTomb>(), false)?.cast::<CSiftTomb>();
             pg_free(t.run);
             t.run = nb;
             t.caprun = new_cap;
@@ -386,8 +341,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         let log = t.as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
         let (mut cache_lim, mut work_kb, mut maint_kb) = (0u64, 0u64, 0u64);
         sift_f1lt_sync_mem_params(&mut cache_lim, &mut work_kb, &mut maint_kb);
-        let budget =
-            compute_sync_budget(cache_lim, work_kb, maint_kb, log.written, maint, log.spill);
+        let budget = compute_sync_budget(cache_lim, work_kb, maint_kb, log.written, maint, log.spill);
         let Some((e_ptr, n, mut blk, pub_mode)) = tomb_sync_hdr_inner(rel, log, dir)? else {
             return Ok(());
         };
@@ -398,10 +352,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         if n < log.synced {
             return Err(tomb_corrupt(
                 rel,
-                &format!(
-                    "The tombstone log header counts {} entries, {} were read before.",
-                    n, log.synced
-                ),
+                &format!("The tombstone log header counts {} entries, {} were read before.", n, log.synced),
             ));
         }
         if n == log.synced {
@@ -415,44 +366,27 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         }
         let mut cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
         let mut scope_ptr = ptr::null_mut();
-        let mut batch_ptr: *mut CSiftTomb =
-            sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
-                sift_f1lt_sync_batch_begin_try(budget.batch_budget, cap, &mut scope_ptr, output)
-            })?;
+        let mut batch_ptr: *mut CSiftTomb = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
+            sift_f1lt_sync_batch_begin_try(budget.batch_budget, cap, &mut scope_ptr, output)
+        })?;
         let _batch_guard = SyncBatchGuard(scope_ptr);
         let (mut nb, mut synced, mut last, mut lc) = (0u32, log.synced, log.last, log.lastcnt);
         let mut vis = 0u32;
-        let mut rd = CSiftTombPageRead {
-            next: INVALID_BLOCK_NUMBER,
-            nent: 0,
-            entries: [CSiftTomb::default(); SIFT_TOMB_CAP],
-        };
+        let mut rd =
+            CSiftTombPageRead { next: INVALID_BLOCK_NUMBER, nent: 0, entries: [CSiftTomb::default(); SIFT_TOMB_CAP] };
         while blk != INVALID_BLOCK_NUMBER {
             let from = if blk == last { lc } else { 0 };
-            sift_f1lt_read_tomb_page_try(
-                rel,
-                seg.generation,
-                blk,
-                from,
-                pub_mode && !maint,
-                n - synced,
-                &mut rd,
-            )?;
+            sift_f1lt_read_tomb_page_try(rel, seg.generation, blk, from, pub_mode && !maint, n - synced, &mut rd)?;
             vis = vis.saturating_add(1);
             if vis > 4096 {
-                let nblks = host_out(0u32, |output, err| {
-                    sift_f1lt_rel_nblocks_try(rel, output, err)
-                })?;
+                let nblks = host_out(0u32, |output, err| sift_f1lt_rel_nblocks_try(rel, output, err))?;
                 if chain_step_is_cycle(vis, nblks, 4096) {
                     return Err(tomb_corrupt(rel, "The tombstone pages form a loop."));
                 }
             }
             let count = rd.nent.saturating_sub(from);
             if nb.saturating_add(count) > cap {
-                cap = cap
-                    .saturating_mul(2)
-                    .max(nb.saturating_add(rd.nent))
-                    .max(64);
+                cap = cap.saturating_mul(2).max(nb.saturating_add(rd.nent)).max(64);
                 sift_f1lt_sync_batch_grow_try(scope_ptr, &mut batch_ptr, cap)?;
             }
             for i in 0..count as usize {
@@ -503,10 +437,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_find(
     res_out: *mut *const CSiftTomb,
 ) -> Result<(), SiftError> {
     unsafe {
-        let log = t
-            .cast_mut()
-            .as_mut()
-            .ok_or_else(|| invariant_err("null tomb log"))?;
+        let log = t.cast_mut().as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
         let (p, n) = tomb_find_inner(log, key)?;
         {
             if let Some(o) = n_out.as_mut() {
@@ -526,22 +457,13 @@ pub(crate) unsafe fn sift_rs_f1_tomb_any(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let log = t
-            .cast_mut()
-            .as_mut()
-            .ok_or_else(|| invariant_err("null tomb log"))?;
-        let hit = tomb_run_in_range(
-            as_tomb_slice(opt_slice(log.ents, log.nents as usize)),
-            lo,
-            hi,
-        ) || tomb_run_in_range(
-            as_tomb_slice(opt_slice(log.recent, log.nrecent as usize)),
-            lo,
-            hi,
-        ) || {
-            let (sp, ns) = spilled_range_inner(log, lo, hi)?;
-            tomb_run_in_range(as_tomb_slice(opt_slice(sp, ns as usize)), lo, hi)
-        };
+        let log = t.cast_mut().as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
+        let hit = tomb_run_in_range(as_tomb_slice(opt_slice(log.ents, log.nents as usize)), lo, hi)
+            || tomb_run_in_range(as_tomb_slice(opt_slice(log.recent, log.nrecent as usize)), lo, hi)
+            || {
+                let (sp, ns) = spilled_range_inner(log, lo, hi)?;
+                tomb_run_in_range(as_tomb_slice(opt_slice(sp, ns as usize)), lo, hi)
+            };
         if let Some(o) = out.as_mut() {
             *o = hit;
         }
@@ -605,10 +527,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_offsets(
         if pos.is_null() {
             crate::tomb::tomb::sift_tomb_hot_probes.fetch_add(1, Ordering::Relaxed);
         }
-        let log = t
-            .cast_mut()
-            .as_mut()
-            .ok_or_else(|| invariant_err("null tomb log"))?;
+        let log = t.cast_mut().as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
         let mask_sl = opt_slice_mut(mask, SIFT_OFFMASK_WORDS);
         let lo = u64::from(block) << 16;
         let hi = lo | 0xFFFF;
@@ -618,25 +537,21 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_offsets(
             opt_slice(log.ents, log.nents as usize),
             opt_slice(log.recent, log.nrecent as usize),
         );
-        let mut scan_arr =
-            |arr: &[CSiftTomb], pos_slot: Option<&mut u32>| -> Result<(), SiftError> {
-                if arr.is_empty() {
-                    return Ok(());
-                }
-                let from = if let Some(p) = pos_slot {
-                    let g = tomb_gallop(as_tomb_slice(arr), *p as usize, lo);
-                    *p = g as u32;
-                    g
-                } else {
-                    find_tomb_run(as_tomb_slice(arr), lo).0
-                };
-                mark_hot_offsets(as_tomb_slice(arr), from, hi, mask_sl).map_err(|(off, blk)| {
-                    tomb_corrupt(
-                        rel,
-                        &format!("The log names the heap offset {off} of block {blk}."),
-                    )
-                })
+        let mut scan_arr = |arr: &[CSiftTomb], pos_slot: Option<&mut u32>| -> Result<(), SiftError> {
+            if arr.is_empty() {
+                return Ok(());
+            }
+            let from = if let Some(p) = pos_slot {
+                let g = tomb_gallop(as_tomb_slice(arr), *p as usize, lo);
+                *p = g as u32;
+                g
+            } else {
+                find_tomb_run(as_tomb_slice(arr), lo).0
             };
+            mark_hot_offsets(as_tomb_slice(arr), from, hi, mask_sl).map_err(|(off, blk)| {
+                tomb_corrupt(rel, &format!("The log names the heap offset {off} of block {blk}."))
+            })
+        };
         scan_arr(sp_sl, None)?;
         if pos.is_null() {
             scan_arr(m_sl, None)?;

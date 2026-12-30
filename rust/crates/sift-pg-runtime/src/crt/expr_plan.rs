@@ -1,8 +1,8 @@
 use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
 use super::host_cb::{pg_node_list, with_pg_children};
 use sift_col_am::expr_plan::{
-    ExprPlanHost, run_cache_ok, run_case_count_pred, run_coal_plan_init, run_collect_vars,
-    run_leader_only, run_pgexpr_exec, run_plan_ok, run_strip_zero_interval,
+    ExprPlanHost, run_cache_ok, run_case_count_pred, run_coal_plan_init, run_collect_vars, run_leader_only,
+    run_pgexpr_exec, run_plan_ok, run_strip_zero_interval,
 };
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::s1::ast;
@@ -35,37 +35,25 @@ impl ExprPlanHost for PgExprPlanHost {
         if n == 0 {
             return Ok(sift_host::StackVec::new());
         }
-        if matches!(
-            native_ast::tag(n as *const _),
-            1 | 2 | 3 | 15 | 35 | 36 | 37
-        ) {
+        if matches!(native_ast::tag(n as *const _), 1 | 2 | 3 | 15 | 35 | 36 | 37) {
             return Ok(sift_host::StackVec::new());
         }
         let mut out = sift_host::StackVec::new();
         if sift_pg_agg_plan::plan::host::client::try_expr_children_fast(nptr(n), false, &mut out) {
             return Ok(out);
         }
-        with_pg_children(n, 0, 0, false, |items| {
-            Ok(sift_host::StackVec::from_slice(items))
-        })
+        with_pg_children(n, 0, 0, false, |items| Ok(sift_host::StackVec::from_slice(items)))
     }
     fn var_info(&self, v: u64) -> Result<(u32, i16, u32), SiftError> {
         let p = native_ast::var_info(v as *const _);
-        Ok((
-            (p & 0xffff) as u32,
-            ((p >> 16) & 0xffff) as i16,
-            ((p >> 32) & 0xffff) as u32,
-        ))
+        Ok(((p & 0xffff) as u32, ((p >> 16) & 0xffff) as i16, ((p >> 32) & 0xffff) as u32))
     }
     fn const_info(&self, c: u64) -> Result<(u32, bool, i64), SiftError> {
         let p = native_ast::const_info(c as *const _);
         let ty = p as u32;
         let isnull = ((p >> 32) & 1) != 0;
-        let val = if !isnull && (ty == 21 || ty == 23 || ty == 20) {
-            native_ast::const_int(c as *const _) as i64
-        } else {
-            0
-        };
+        let val =
+            if !isnull && (ty == 21 || ty == 23 || ty == 20) { native_ast::const_int(c as *const _) as i64 } else { 0 };
         Ok((ty, isnull, val))
     }
     fn param_info(&self, p: u64) -> Result<(u32, i32), SiftError> {
@@ -73,16 +61,10 @@ impl ExprPlanHost for PgExprPlanHost {
         Ok(((x & 0xff) as u32, ((x >> 8) & 0xffff) as i32))
     }
     fn op_info(&self, o: u64) -> Result<(u32, u64), SiftError> {
-        Ok((
-            native_ast::opcode(o as *const _)? as u32,
-            native_ast::op_args(o as *const _),
-        ))
+        Ok((native_ast::opcode(o as *const _)? as u32, native_ast::op_args(o as *const _)))
     }
     fn func_info(&self, f: u64) -> Result<(u32, u64), SiftError> {
-        Ok((
-            native_ast::function(f as *const _) as u32,
-            native_ast::func_args(f as *const _),
-        ))
+        Ok((native_ast::function(f as *const _) as u32, native_ast::func_args(f as *const _)))
     }
     fn case_info(&self, ce: u64) -> Result<(u64, u64, u64), SiftError> {
         Ok((
@@ -92,22 +74,13 @@ impl ExprPlanHost for PgExprPlanHost {
         ))
     }
     fn casewhen_info(&self, cw: u64) -> Result<(u64, u64), SiftError> {
-        Ok((
-            native_ast::when_expr(cw as *const _),
-            native_ast::when_result(cw as *const _),
-        ))
+        Ok((native_ast::when_expr(cw as *const _), native_ast::when_result(cw as *const _)))
     }
     fn coalesce_info(&self, ce: u64) -> Result<(u64, u32), SiftError> {
-        Ok((
-            native_ast::coalesce_args(ce as *const _),
-            native_ast::coalesce_type(ce as *const _) as u32,
-        ))
+        Ok((native_ast::coalesce_args(ce as *const _), native_ast::coalesce_type(ce as *const _) as u32))
     }
     fn relabel_info(&self, rl: u64) -> Result<(u64, u32), SiftError> {
-        Ok((
-            ast::relabel_argument(nptr(rl))?,
-            ast::relabel_type(nptr(rl))? as u32,
-        ))
+        Ok((ast::relabel_argument(nptr(rl))?, ast::relabel_type(nptr(rl))? as u32))
     }
     fn is_zero_interval(&self, c: u64) -> Result<bool, SiftError> {
         Ok(ast::interval_constant(nptr(c))? != 0)
@@ -157,11 +130,7 @@ pub fn expr_collect_vars(expr: u64, relid: u32, elem_relid: u32) -> Result<(u64,
     for v in vars {
         copied.push(native_ast::copy(v as *const _)?);
     }
-    let list = if copied.is_empty() {
-        0
-    } else {
-        pg_node_list(&copied, false)?
-    };
+    let list = if copied.is_empty() { 0 } else { pg_node_list(&copied, false)? };
     Ok((list, ok))
 }
 pub fn expr_leader_only(root: u64, node: u64) -> Result<bool, SiftError> {

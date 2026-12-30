@@ -4,13 +4,10 @@ pub use self::exports::sift_r3_part_write_joined;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
-use crate::f2::storage::granule::part::write::{
-    part_add_tstride_section_impl, sift_part_add_section,
-};
+use crate::f2::storage::granule::part::write::{part_add_tstride_section_impl, sift_part_add_section};
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::granule::part::{
-    CTStrideHeader, CTimeStride, gd_data_len, gd_data_off, gd_nrows, part_flags, part_ncols,
-    part_ngranules,
+    CTStrideHeader, CTimeStride, gd_data_len, gd_data_off, gd_nrows, part_flags, part_ncols, part_ngranules,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::part::base::read::sift_part_section;
@@ -48,11 +45,9 @@ fn read_sec(
 ) -> Result<*mut u8, SiftError> {
     let mut out = ptr::null_mut();
     unsafe {
-        sift_pg_base::host_result!(
-            crate::f2::storage::part::base::read::sift_r3_part_read_section(
-                rel, p, tag, len, &mut out
-            )
-        )
+        sift_pg_base::host_result!(crate::f2::storage::part::base::read::sift_r3_part_read_section(
+            rel, p, tag, len, &mut out
+        ))
     }?;
     Ok(out.cast())
 }
@@ -71,23 +66,16 @@ fn join_section(
     }
     Ok(sec)
 }
-fn join_tstride(
-    rel: *mut HostRel,
-    p: *const sift_pg_col::host::types::CSiftPart,
-) -> Result<*const c_char, SiftError> {
+fn join_tstride(rel: *mut HostRel, p: *const sift_pg_col::host::types::CSiftPart) -> Result<*const c_char, SiftError> {
     let mut len = 0u64;
     let pts = read_sec(rel, p, SEC_GRANULE_TSTRIDE, &mut len)?.cast::<c_char>();
     if pts.is_null() {
-        return Err(corrupt_err(
-            "The part lacks the time stride index a join of parts copies.",
-        ));
+        return Err(corrupt_err("The part lacks the time stride index a join of parts copies."));
     }
     let wrong = unsafe { sift_r3_gpw_tstride_check(pts, len, part_ngranules(p)) };
     if !wrong.is_null() {
         let msg = unsafe { CStr::from_ptr(wrong) }.to_string_lossy();
-        return Err(corrupt_err(format!(
-            "The time stride index of the part does not hold its granules: {msg}."
-        )));
+        return Err(corrupt_err(format!("The time stride index of the part does not hold its granules: {msg}.")));
     }
     Ok(pts)
 }
@@ -110,14 +98,9 @@ fn joined_time_bounds(
     tmin: &mut [i64; SIFT_MANIFEST_TIME_COLS],
     tmax: &mut [i64; SIFT_MANIFEST_TIME_COLS],
 ) -> u32 {
-    let mut flags =
-        (pdesc_flags(sdesc) as u32) & (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD);
+    let mut flags = (pdesc_flags(sdesc) as u32) & (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD);
     for s in 0..SIFT_MANIFEST_TIME_COLS {
-        let has = if s == 0 {
-            SIFT_PART_FLAG_HAS_TIME0
-        } else {
-            SIFT_PART_FLAG_HAS_TIME1
-        };
+        let has = if s == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
         let mut all = true;
         tmin[s] = i64::MAX;
         tmax[s] = i64::MIN;
@@ -150,22 +133,17 @@ fn join_tid_hash(
         sift_pg_base::host_result!(sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len))?;
         for (i, &p) in sources.iter().enumerate() {
             let mut pdir = ptr::null_mut();
-            sift_pg_base::host_result!(
-                crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
-                    rel, p, &mut pdir
-                )
-            )?;
+            sift_pg_base::host_result!(crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
+                rel, p, &mut pdir
+            ))?;
             let png = part_ngranules(p);
             for g in 0..png {
                 let mut tids = ptr::null_mut();
-                sift_pg_base::host_result!(
-                    crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
-                        rel, p, pdir, g, &mut tids
-                    )
-                )?;
+                sift_pg_base::host_result!(crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
+                    rel, p, pdir, g, &mut tids
+                ))?;
                 let nr = gd_nrows(dir.add((first[i] + g) as usize));
-                let res =
-                    sift_pg_base::host_result!(sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr));
+                let res = sift_pg_base::host_result!(sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr));
                 scope_free(tids);
                 res?;
             }
@@ -317,11 +295,8 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                         out.cast::<u8>(),
                         real as usize,
                     );
-                    sift_pg_base::guard::opt_slice_mut(
-                        out.add(real as usize).cast::<u8>(),
-                        (take - real) as usize,
-                    )
-                    .fill(0);
+                    sift_pg_base::guard::opt_slice_mut(out.add(real as usize).cast::<u8>(), (take - real) as usize)
+                        .fill(0);
                 } else {
                     sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), take as usize).fill(0);
                 }

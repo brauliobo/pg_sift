@@ -47,8 +47,7 @@ use crate::transforms::{plan_adaptive_keys, plan_union_collapse};
 use crate::unnest::plan_unnest_agg;
 
 use sift_plan_ir::{
-    HookStage, PlanAction, PlanDecision, QueryFlags, QueryIr, RefusalTrace, StoreCatalogSnapshot,
-    UpperKind,
+    HookStage, PlanAction, PlanDecision, QueryFlags, QueryIr, RefusalTrace, StoreCatalogSnapshot, UpperKind,
 };
 use sift_scope_plan::{ScopePlanChoice, plan_scope};
 
@@ -83,11 +82,7 @@ impl Default for PlannerConfig {
 }
 
 /// Top-level pure-Rust planner entrypoint (`QueryIr -> PlanDecision`).
-pub fn plan_query(
-    ir: &QueryIr,
-    catalog: &StoreCatalogSnapshot,
-    cfg: &PlannerConfig,
-) -> PlanDecision {
+pub fn plan_query(ir: &QueryIr, catalog: &StoreCatalogSnapshot, cfg: &PlannerConfig) -> PlanDecision {
     let mut decision = PlanDecision::empty();
     let mut trace = RefusalTrace::new();
 
@@ -173,9 +168,7 @@ pub fn plan_query(
                     decision.diagnostics.scope_checks += 1;
                     if let ScopePlanChoice::ScopeTopK(topk) = plan_scope(ir, catalog) {
                         trace.mark_used("scope_topk");
-                        decision.push_action(PlanAction::AddCustomPath(
-                            sift_plan_ir::CustomPathSpec::ScopeTopK(topk),
-                        ));
+                        decision.push_action(PlanAction::AddCustomPath(sift_plan_ir::CustomPathSpec::ScopeTopK(topk)));
                     }
                 }
                 plan_topn_rows(ir, catalog, cfg, &mut decision, &mut trace);

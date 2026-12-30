@@ -63,11 +63,7 @@ pub(crate) struct FdSlot {
 pub use sift_abi::ffi::CSiftSectionRef as BatchGetRange;
 
 /// Validates `sift_tier_cache_open_ext` arguments.
-pub fn validate_cache_open_args(
-    dir_len: usize,
-    budget_bytes: u64,
-    chunk_bytes: u32,
-) -> Result<(), &'static str> {
+pub fn validate_cache_open_args(dir_len: usize, budget_bytes: u64, chunk_bytes: u32) -> Result<(), &'static str> {
     if chunk_bytes < 4096
         || !chunk_bytes.is_multiple_of(4096)
         || chunk_bytes > SIFT_TIER_MAX_RUN_BYTES
@@ -193,11 +189,7 @@ impl TierCacheEngine {
             mtime_sec: 0,
             fresh: false,
         };
-        let node = LruNode {
-            entry,
-            prev: None,
-            next: None,
-        };
+        let node = LruNode { entry, prev: None, next: None };
         let idx = if let Some(slot) = self.free_nodes.pop() {
             self.nodes[slot] = node;
             slot
@@ -213,10 +205,7 @@ impl TierCacheEngine {
             self.push_front(idx);
         }
         self.local_gen = self.local_gen.wrapping_add(1);
-        self.stats.resident_bytes = self
-            .stats
-            .resident_bytes
-            .wrapping_add(u64::from(bytes) + CHUNK_TRAILER_LEN);
+        self.stats.resident_bytes = self.stats.resident_bytes.wrapping_add(u64::from(bytes) + CHUNK_TRAILER_LEN);
         self.stats.resident_chunks = self.stats.resident_chunks.wrapping_add(1);
         idx
     }
@@ -249,10 +238,8 @@ impl TierCacheEngine {
         self.free_nodes.push(idx);
         let fd = self.take_fd_for(key);
         self.local_gen = self.local_gen.wrapping_add(1);
-        self.stats.resident_bytes = self
-            .stats
-            .resident_bytes
-            .saturating_sub(u64::from(entry.bytes) + CHUNK_TRAILER_LEN);
+        self.stats.resident_bytes =
+            self.stats.resident_bytes.saturating_sub(u64::from(entry.bytes) + CHUNK_TRAILER_LEN);
         self.stats.resident_chunks = self.stats.resident_chunks.saturating_sub(1);
         Some((entry, fd))
     }
@@ -378,11 +365,7 @@ impl TierCacheEngine {
 
     pub fn install_fd(&mut self, slot_idx: usize, key: ChunkKey, fd: i32) {
         self.fd_clock = self.fd_clock.wrapping_add(1);
-        self.fds[slot_idx] = FdSlot {
-            key: Some(key),
-            fd,
-            used: self.fd_clock,
-        };
+        self.fds[slot_idx] = FdSlot { key: Some(key), fd, used: self.fd_clock };
     }
 
     pub(crate) fn take_fd_for(&mut self, key: ChunkKey) -> Option<i32> {
@@ -451,9 +434,7 @@ pub fn try_append_batch_get(
         None => (false, 0),
     };
     let add = u64::from(len) + if join { gap } else { 0 };
-    if (!join && gets.len() == FETCH_BATCH_MAX)
-        || cur_bytes.saturating_add(add) > u64::from(SIFT_TIER_MAX_RUN_BYTES)
-    {
+    if (!join && gets.len() == FETCH_BATCH_MAX) || cur_bytes.saturating_add(add) > u64::from(SIFT_TIER_MAX_RUN_BYTES) {
         return None;
     }
     if join {
@@ -461,10 +442,7 @@ pub fn try_append_batch_get(
             prev.len += gap + u64::from(len);
         }
     } else {
-        gets.push(BatchGetRange {
-            off,
-            len: u64::from(len),
-        });
+        gets.push(BatchGetRange { off, len: u64::from(len) });
     }
     Some(add)
 }
@@ -498,10 +476,7 @@ pub fn prime_target_chunk(
         if root_len == 0 {
             return None;
         }
-        (
-            (root_off / cb) as u32,
-            ((root_off + u64::from(root_len) - 1) / cb) as u32,
-        )
+        ((root_off / cb) as u32, ((root_off + u64::from(root_len) - 1) / cb) as u32)
     } else {
         (0u32, 0u32)
     };

@@ -1,18 +1,14 @@
 use super::{
-    CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs, SiftDerivedListBuild,
-    sift_derived_cache_entity, sift_derived_cache_prefetch_entities, sift_derived_cache_probe,
+    CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs, SiftDerivedListBuild, sift_derived_cache_entity,
+    sift_derived_cache_prefetch_entities, sift_derived_cache_probe,
 };
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
 use crate::f2::storage::lookup::codecs::sift_lookup_elem_str;
-use crate::f2::storage::lookup::deps_writer::{
-    sift_deps_writer_max_bytes, sift_deps_writer_used_bytes,
-};
+use crate::f2::storage::lookup::deps_writer::{sift_deps_writer_max_bytes, sift_deps_writer_used_bytes};
 use crate::f2::storage::lookup::raw_remap::CDerivedLookupKey;
 use crate::guard::opt_slice;
-use crate::host::{
-    SiftColIn, SiftDictEnc, sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash,
-};
+use crate::host::{SiftColIn, SiftDictEnc, sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -20,12 +16,7 @@ use sift_abi::agg::SIFT_CELL_STR;
 use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
 use sift_f2_part::lookup::cache::{GranuleRefDeduper, derive_granule_tags_ok};
 use sift_f2_scope_store::dims_decode::key_row_present;
-pub(super) unsafe fn dict_intern(
-    b: &mut SiftDerivedListBuild,
-    i: usize,
-    p: *const c_char,
-    len: u32,
-) -> Option<u32> {
+pub(super) unsafe fn dict_intern(b: &mut SiftDerivedListBuild, i: usize, p: *const c_char, len: u32) -> Option<u32> {
     unsafe {
         let (db, sl) = (&mut *b.dict[i], opt_slice(p.cast::<u8>(), len as usize));
         match db.intern(sl) {
@@ -40,8 +31,7 @@ pub(super) unsafe fn dict_intern(
 pub(super) unsafe fn refs_init(refs: &mut LookupRefs, cx: *mut sift_abi::HostMemCtx) {
     *refs = sift_pg_base::zero::FromZeros::new_zeroed();
     refs.complete = true;
-    if let Ok((d, _)) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, GranuleRefDeduper::new()) }
-    {
+    if let Ok((d, _)) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, GranuleRefDeduper::new()) } {
         refs.deduper = d;
     }
 }
@@ -63,8 +53,7 @@ pub(super) unsafe fn remember_ref(
             (!p.is_null()).then(|| opt_slice(p.cast::<u8>(), l as usize))
         };
         let opt_s = |s: *const DerivedStrHdr| -> Option<&[u8]> {
-            s.as_ref()
-                .map(|hdr| opt_slice(s.add(1).cast::<u8>(), hdr.len as usize))
+            s.as_ref().map(|hdr| opt_slice(s.add(1).cast::<u8>(), hdr.len as usize))
         };
         let ded = &mut *refs.deduper;
         let added = ded.record(
@@ -81,13 +70,7 @@ pub(super) unsafe fn remember_ref(
             return;
         }
         sift_gran_deps_add_fk(&raw mut refs.deps, fk);
-        sift_rdep_add_i64(
-            &raw mut b.rdep,
-            SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
-            b.spec64,
-            fk,
-            g,
-        );
+        sift_rdep_add_i64(&raw mut b.rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, b.spec64, fk, g);
         if !key.attribute.is_null() {
             let mh = sift_map_key_hash(
                 b.spec_sig,
@@ -134,11 +117,7 @@ pub(super) unsafe fn derive_granule(
         let fk_ptr = cols.add(meta.fk as usize);
         let fk = &*fk_ptr;
         let list = &*cols.add(meta.group as usize);
-        let flag_ptr = if meta.bypass >= 0 {
-            cols.add(meta.bypass as usize)
-        } else {
-            ptr::null()
-        };
+        let flag_ptr = if meta.bypass >= 0 { cols.add(meta.bypass as usize) } else { ptr::null() };
         let flag = flag_ptr.as_ref();
         let eoff = opt_slice(list.eoff, nr + 1);
         let base = eoff[0];
@@ -168,8 +147,7 @@ pub(super) unsafe fn derive_granule(
                 continue;
             }
             let tag = flag_tag.get(row).copied().unwrap_or(0);
-            let bypass =
-                flag.is_some() && key_row_present(flag_null.get(row).copied().unwrap_or(false), tag);
+            let bypass = flag.is_some() && key_row_present(flag_null.get(row).copied().unwrap_or(false), tag);
             let fk_null = fk_null_s.get(row).copied().unwrap_or(false);
             let row_lo = eoff[row];
             let row_hi = eoff[row + 1];
@@ -177,10 +155,7 @@ pub(super) unsafe fn derive_granule(
                 *dependent = true;
             }
             let mut attr: *const DerivedStrHdr = ptr::null();
-            if !bypass
-                && !fk_null
-                && !sift_derived_cache_entity(c, fk_i_s[row], (&raw mut attr).cast())
-            {
+            if !bypass && !fk_null && !sift_derived_cache_entity(c, fk_i_s[row], (&raw mut attr).cast()) {
                 return false;
             }
             for e in (row_lo - base)..(row_hi - base) {
@@ -194,18 +169,8 @@ pub(super) unsafe fn derive_granule(
                         break;
                     }
                     let rl = meta.raw[i] as usize;
-                    let rdict = if dicts.is_null() {
-                        ptr::null()
-                    } else {
-                        *dicts.add(rl)
-                    };
-                    let _ = sift_lookup_elem_str(
-                        &*cols.add(rl),
-                        rdict,
-                        e,
-                        &mut key.keys[i],
-                        &mut key.lengths[i],
-                    );
+                    let rdict = if dicts.is_null() { ptr::null() } else { *dicts.add(rl) };
+                    let _ = sift_lookup_elem_str(&*cols.add(rl), rdict, e, &mut key.keys[i], &mut key.lengths[i]);
                 }
                 let mut scratch = CDerivedLookupEntry::default();
                 let mut entry_ptr: *mut CDerivedLookupEntry = ptr::null_mut();
@@ -271,47 +236,26 @@ pub(super) unsafe fn derive_granule_ok(
 ) -> bool {
     let nr = usize::try_from(nrows).unwrap_or(0);
     unsafe {
-        let sel = if selected.is_null() {
-            None
-        } else {
-            Some(opt_slice(selected, nr))
-        };
+        let sel = if selected.is_null() { None } else { Some(opt_slice(selected, nr)) };
         let eoff_ptr = (*cols.add(meta.group as usize)).eoff;
         let eoff = opt_slice(eoff_ptr, nr + 1);
-        let nelems = eoff
-            .get(nr)
-            .copied()
-            .unwrap_or(0)
-            .saturating_sub(eoff.first().copied().unwrap_or(0)) as usize;
+        let nelems = eoff.get(nr).copied().unwrap_or(0).saturating_sub(eoff.first().copied().unwrap_or(0)) as usize;
         let row_tag = |idx: c_int| -> Option<&[u8]> {
             if idx < 0 {
                 return None;
             }
             let tp = (*cols.add(idx as usize)).tag;
-            if tp.is_null() {
-                None
-            } else {
-                Some(opt_slice(tp, nr))
-            }
+            if tp.is_null() { None } else { Some(opt_slice(tp, nr)) }
         };
         let elem_tag = |idx: c_int| -> Option<&[u8]> {
             if idx < 0 {
                 return None;
             }
             let tp = (*cols.add(idx as usize)).tag;
-            if tp.is_null() {
-                None
-            } else {
-                Some(opt_slice(tp, nelems))
-            }
+            if tp.is_null() { None } else { Some(opt_slice(tp, nelems)) }
         };
-        let t_arr = [
-            row_tag(meta.fk),
-            row_tag(meta.group),
-            row_tag(meta.bypass),
-            elem_tag(meta.raw[0]),
-            elem_tag(meta.raw[1]),
-        ];
+        let t_arr =
+            [row_tag(meta.fk), row_tag(meta.group), row_tag(meta.bypass), elem_tag(meta.raw[0]), elem_tag(meta.raw[1])];
         derive_granule_tags_ok(nr, sel, eoff, t_arr)
     }
 }

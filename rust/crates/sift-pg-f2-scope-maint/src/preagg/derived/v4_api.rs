@@ -1,16 +1,11 @@
 use crate::c::sift_host_colz_available;
 use crate::f2::preagg::pdl::derived_run::{
-    sift_derived_guard_handle_err, sift_derived_guard_in_parallel,
-    sift_derived_read_root_branches_raw,
+    sift_derived_guard_handle_err, sift_derived_guard_in_parallel, sift_derived_read_root_branches_raw,
 };
-use crate::f2::preagg::pdl::derived_run::{
-    sift_derived_guard_run_direct, sift_derived_guard_run_subxact,
-};
+use crate::f2::preagg::pdl::derived_run::{sift_derived_guard_run_direct, sift_derived_guard_run_subxact};
 use crate::host::{host_alloc_bytes, sift_index_quarantined, sift_quarantine_planned};
 use crate::preagg::derived::abi::{DerivedBranchEntry, GRANULE_DIR_LEVELS, SiftDerivedLedger};
-use crate::preagg::derived::io::{
-    sift_rs_derived_v4_dir_write_cow, sift_rs_derived_v4_dir_write_stream,
-};
+use crate::preagg::derived::io::{sift_rs_derived_v4_dir_write_cow, sift_rs_derived_v4_dir_write_stream};
 use crate::preagg::derived_ledger_api::dir::derived_tree_shape_levels;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -89,10 +84,8 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             return root;
         }
         let has_old = !previous.is_null() && (*previous).v4 && (*previous).nleaves > 0;
-        let validate = below == INVALID_BLOCK_NUMBER
-            && has_old
-            && !led.input.is_null()
-            && led.input == (*previous).input;
+        let validate =
+            below == INVALID_BLOCK_NUMBER && has_old && !led.input.is_null() && led.input == (*previous).input;
         let mut root_branches: *mut DerivedBranchEntry = ptr::null_mut();
         let mut nroot: c_int = 0;
         if !out_p.is_null() {
@@ -118,18 +111,9 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             );
             if levels > 1 {
                 nroot = count[(levels - 2) as usize];
-                root_branches = host_alloc_bytes(
-                    (nroot.max(1) as usize) * size_of::<DerivedBranchEntry>(),
-                    false,
-                )
-                .cast::<DerivedBranchEntry>();
-                sift_derived_v4_read_root_branches(
-                    index,
-                    previous_ref.root_blk,
-                    0,
-                    root_branches,
-                    nroot,
-                );
+                root_branches = host_alloc_bytes((nroot.max(1) as usize) * size_of::<DerivedBranchEntry>(), false)
+                    .cast::<DerivedBranchEntry>();
+                sift_derived_v4_read_root_branches(index, previous_ref.root_blk, 0, root_branches, nroot);
             }
         }
         crate::pg_result(index, || {

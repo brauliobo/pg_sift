@@ -1,14 +1,12 @@
 use super::conv::ConvCtx;
 use super::string_lowering::value_type_of;
-use super::{
-    VxInspect, cstr_opt, vx_date_coerced, vx_text_const, vx_unwrap_const, vx_zone_resolve,
-};
+use super::{VxInspect, cstr_opt, vx_date_coerced, vx_text_const, vx_unwrap_const, vx_zone_resolve};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_agg_vexpr::vexpr_plan::{
-    BinaryPlan, FuncPlan, SVEC_BOOL, SVEC_DATUM, SVX_ABS, SVX_CAST, SVX_CMP, SVX_NEG,
-    VEXPR_FLAG_EXPLICIT_TZ, plan_any_set, plan_binary, plan_calendar, plan_func, plan_unary_neg,
+    BinaryPlan, FuncPlan, SVEC_BOOL, SVEC_DATUM, SVX_ABS, SVX_CAST, SVX_CMP, SVX_NEG, VEXPR_FLAG_EXPLICIT_TZ,
+    plan_any_set, plan_binary, plan_calendar, plan_func, plan_unary_neg,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
@@ -28,25 +26,13 @@ impl ConvCtx {
                 return self.jsonb_exists_node(info.args.cast_const().cast(), info.detail);
             }
             if info.detail == 2 {
-                let ext_n = self.ext_op_node(
-                    info.args.cast_const().cast(),
-                    info.detail,
-                    info.coll,
-                    info.name,
-                )?;
+                let ext_n = self.ext_op_node(info.args.cast_const().cast(), info.detail, info.coll, info.name)?;
                 if !ext_n.is_null() {
                     return Ok(ext_n);
                 }
                 let l = self.list_nth(info.args.cast(), 0)?;
                 let r = self.list_nth(info.args.cast(), 1)?;
-                let plan = plan_binary(
-                    name,
-                    info.typid,
-                    info.base,
-                    info.result,
-                    info.coll,
-                    distinct,
-                );
+                let plan = plan_binary(name, info.typid, info.base, info.result, info.coll, distinct);
                 if plan == BinaryPlan::Reject {
                     return Ok(ptr::null_mut());
                 }
@@ -146,11 +132,7 @@ impl ConvCtx {
         let Some(plan) = plan_calendar(word, trunc, dc_typid, !exp_zone.is_null(), utc) else {
             return Ok(ptr::null_mut());
         };
-        let src = if !dc_arg.is_null() {
-            dc_arg.cast_const()
-        } else {
-            arg1.cast()
-        };
+        let src = if !dc_arg.is_null() { dc_arg.cast_const() } else { arg1.cast() };
         let a = self.conv(src.cast())?;
         if a.is_null() {
             return Ok(ptr::null_mut());
@@ -173,11 +155,7 @@ impl ConvCtx {
         }
         Ok(n)
     }
-    pub fn any_node(
-        &mut self,
-        e: *const PgNode,
-        info: &VxInspect,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
+    pub fn any_node(&mut self, e: *const PgNode, info: &VxInspect) -> Result<*mut CSiftVexprNode, SiftError> {
         let Some(op_name) = (unsafe { cstr_opt(info.name) }) else {
             return Ok(ptr::null_mut());
         };
@@ -206,11 +184,7 @@ impl ConvCtx {
         }
         Ok(out)
     }
-    pub fn func_node(
-        &mut self,
-        e: *const PgNode,
-        info: &VxInspect,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
+    pub fn func_node(&mut self, e: *const PgNode, info: &VxInspect) -> Result<*mut CSiftVexprNode, SiftError> {
         unsafe {
             let Some(name) = cstr_opt(info.name) else {
                 return Ok(ptr::null_mut());
@@ -219,14 +193,9 @@ impl ConvCtx {
                 return self.jsonb_exists_node(info.args.cast_const().cast(), info.detail);
             }
             if name == "date_trunc" || name == "extract" {
-                return self.calendar_node(
-                    info.args.cast_const().cast(),
-                    info.detail,
-                    name.starts_with('d'),
-                );
+                return self.calendar_node(info.args.cast_const().cast(), info.detail, name.starts_with('d'));
             }
-            let ext_n =
-                self.ext_func_node(e, info.args.cast_const().cast(), info.detail, info.name)?;
+            let ext_n = self.ext_func_node(e, info.args.cast_const().cast(), info.detail, info.name)?;
             if !ext_n.is_null() {
                 return Ok(ext_n);
             }

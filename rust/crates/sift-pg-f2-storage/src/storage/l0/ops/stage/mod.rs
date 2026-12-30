@@ -5,42 +5,34 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{
-    STAGE_TID_TOMB, stage_tid_htab_cap, stage_tid_htab_find_exact, stage_tid_htab_find_insert,
-    stage_tid_htab_has, stage_tid_htab_last_row,
+    STAGE_TID_TOMB, stage_tid_htab_cap, stage_tid_htab_find_exact, stage_tid_htab_find_insert, stage_tid_htab_has,
+    stage_tid_htab_last_row,
 };
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn rb_alloc_typed<T>(
-    cx: *mut HostMemCtx,
-    count: usize,
-    zero: bool,
-) -> Result<*mut T, SiftError> {
+pub(crate) unsafe fn rb_alloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
     Ok(unsafe { sift_r3_rb_alloc(cx, count * core::mem::size_of::<T>(), zero, false)? }.cast::<T>())
 }
-use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc, scope_free,
-};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
 use crate::f2::storage::l0::ops::stage::del::{
-    sift_r3_stage_del_end_sub, sift_r3_stage_del_stream, sift_stage_del_index_add,
-    stage_del_index_reset_impl,
+    sift_r3_stage_del_end_sub, sift_r3_stage_del_stream, sift_stage_del_index_add, stage_del_index_reset_impl,
 };
 use crate::f2::storage::l0::ops::stage::flush::{
-    sift_r3_stage_bulk_check, sift_r3_stage_conflict_in, sift_r3_stage_del_pages,
-    sift_r3_stage_flush_deletes, sift_r3_stage_flush_rows,
+    sift_r3_stage_bulk_check, sift_r3_stage_conflict_in, sift_r3_stage_del_pages, sift_r3_stage_flush_deletes,
+    sift_r3_stage_flush_rows,
 };
 use crate::f2::storage::l0::ops::stage::part::{
-    sift_r3_stage_drain_updates, sift_r3_stage_part_get, sift_r3_stage_part_mark_dropped,
-    sift_r3_stage_part_trim_tail, sift_r3_stage_queue_update, sift_stage_updates_end_sub,
+    sift_r3_stage_drain_updates, sift_r3_stage_part_get, sift_r3_stage_part_mark_dropped, sift_r3_stage_part_trim_tail,
+    sift_r3_stage_queue_update, sift_stage_updates_end_sub,
 };
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, CStageBy, CStageDel, CStagePart, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS,
-    SIZEOF_SIFT_CELL, rb_mem_bytes, rb_n, rb_tid, sift_r3_l0_bms_free, sift_r3_l0_bms_is_member,
-    sift_r3_l0_mem_release_os, sift_r3_l0_rowbuf_drop_at_try, sift_r3_l0_rowbuf_drop_if_try,
-    sift_r3_l0_rowbuf_free, sift_vis_deleted, spec_ncols, st_cx, st_del_htab_cap_mut,
-    st_del_htab_slot, st_dels, st_dels_disordered_mut, st_ndels_mut, st_ndropped_mut,
-    st_nparts_mut, st_part_htab_mask_mut, st_part_htab_slot, st_parts_slot, st_row_source, st_spec,
-    st_sub_max_mut, st_updates_slot,
+    CL0Bounds, CStageBy, CStageDel, CStagePart, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS, SIZEOF_SIFT_CELL, rb_mem_bytes,
+    rb_n, rb_tid, sift_r3_l0_bms_free, sift_r3_l0_bms_is_member, sift_r3_l0_mem_release_os,
+    sift_r3_l0_rowbuf_drop_at_try, sift_r3_l0_rowbuf_drop_if_try, sift_r3_l0_rowbuf_free, sift_vis_deleted, spec_ncols,
+    st_cx, st_del_htab_cap_mut, st_del_htab_slot, st_dels, st_dels_disordered_mut, st_ndels_mut, st_ndropped_mut,
+    st_nparts_mut, st_part_htab_mask_mut, st_part_htab_slot, st_parts_slot, st_row_source, st_spec, st_sub_max_mut,
+    st_updates_slot,
 };
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_ctx_delete};
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
@@ -76,10 +68,7 @@ unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
     }
     unsafe { opt_slice(a, n) == opt_slice(b, n) }
 }
-pub(crate) unsafe fn same_part_spec(
-    a_ptr: *const sift_pg_base::abi::CSiftPartSpec,
-    b_ptr: *const CPartSpec,
-) -> bool {
+pub(crate) unsafe fn same_part_spec(a_ptr: *const sift_pg_base::abi::CSiftPartSpec, b_ptr: *const CPartSpec) -> bool {
     unsafe {
         let a = &*a_ptr.cast::<CPartSpec>();
         let b = &*b_ptr;
@@ -102,21 +91,13 @@ pub(crate) unsafe fn same_part_spec(
             && same_bytes_opt(a.map_key.cast(), b.map_key.cast(), nc)
             && same_bytes_opt(a.parent.cast(), b.parent.cast(), nc * 2)
             && same_bytes_opt(a.col_ids.cast(), b.col_ids.cast(), nci * 16)
-            && same_bytes_opt(
-                a.defaults.cast(),
-                b.defaults.cast(),
-                a.defaults_len as usize,
-            )
+            && same_bytes_opt(a.defaults.cast(), b.defaults.cast(), a.defaults_len as usize)
     }
 }
 #[inline]
 pub unsafe fn sift_r3_stg_bulk_budget() -> u64 {
     let wm = unsafe { sift_r3_stg_work_mem_bytes() };
-    wm.max(crate::host::sift_mem_budget_bytes(
-        sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(),
-        1,
-        4,
-    ) as u64)
+    wm.max(crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 4) as u64)
 }
 #[inline]
 pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(
@@ -128,22 +109,14 @@ pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|_err| {
         unsafe {
-            *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_sub(
-                rb, sub, parent, ordered,
-            );
+            *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_sub(rb, sub, parent, ordered);
         }
         SiftStatus::Ok
     })
 }
 #[inline]
-pub unsafe fn sift_r3_stg_rowbuf_drops_move_last(
-    rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-) -> bool {
-    unsafe {
-        (*rb.cast::<crate::f2::storage::abi::structs::CSiftRowBuf>())
-            .estart
-            .is_null()
-    }
+pub unsafe fn sift_r3_stg_rowbuf_drops_move_last(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> bool {
+    unsafe { (*rb.cast::<crate::f2::storage::abi::structs::CSiftRowBuf>()).estart.is_null() }
 }
 #[inline]
 pub unsafe fn sift_r3_stg_rowbuf_has_wide(
@@ -159,10 +132,8 @@ pub unsafe fn sift_r3_stg_rowbuf_has_wide(
             return false;
         }
         for c in 0..r.ncols.max(0) as usize {
-            if (!r.parent.is_null() && *r.parent.add(c) >= 0) || { *r.tag.add(c) }.is_null() || {
-                *r.xpay.add(c)
-            }
-            .is_null()
+            if (!r.parent.is_null() && *r.parent.add(c) >= 0) || { *r.tag.add(c) }.is_null() || { *r.xpay.add(c) }
+                .is_null()
             {
                 continue;
             }
@@ -200,11 +171,10 @@ use crate::f2::storage::col_delta::srv_stage::{
 };
 use crate::f2::storage::compact::runner::rust_deps::sift_fsm_note_orphans;
 pub use crate::f2::storage::l0::ops::pg::stage::{
-    sift_r3_stg_alloc_new_try, sift_r3_stg_bulk_when_loading_try,
-    sift_r3_stg_check_ser_conflict_try, sift_r3_stg_define_gucs, sift_r3_stg_host_event_try,
-    sift_r3_stg_host_holds_in, sift_r3_stg_note_sub_scan, sift_r3_stg_open_rel_for_del_try,
-    sift_r3_stg_pop_active_snap, sift_r3_stg_push_active_snap_try, sift_r3_stg_quarantine_skips,
-    sift_r3_stg_rel_close, sift_r3_stg_stage_rel_open_try, sift_r3_stg_update_pool_ptr,
+    sift_r3_stg_alloc_new_try, sift_r3_stg_bulk_when_loading_try, sift_r3_stg_check_ser_conflict_try,
+    sift_r3_stg_define_gucs, sift_r3_stg_host_event_try, sift_r3_stg_host_holds_in, sift_r3_stg_note_sub_scan,
+    sift_r3_stg_open_rel_for_del_try, sift_r3_stg_pop_active_snap, sift_r3_stg_push_active_snap_try,
+    sift_r3_stg_quarantine_skips, sift_r3_stg_rel_close, sift_r3_stg_stage_rel_open_try, sift_r3_stg_update_pool_ptr,
     sift_r3_stg_update_pool_reset, sift_r3_stg_update_pool_set_budget, sift_r3_stg_work_mem_bytes,
 };
 #[inline]
@@ -262,11 +232,7 @@ fn stage_of(rel: *mut HostRel) -> *mut HostTransactionStage {
         st
     }
 }
-unsafe fn is_dropped_cb(
-    _rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    r: c_int,
-    arg: *mut c_void,
-) -> bool {
+unsafe fn is_dropped_cb(_rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
     unsafe { sift_r3_l0_bms_is_member(arg.cast(), r) }
 }
 fn stage_compact(st: *mut HostTransactionStage) -> Result<(), SiftError> {
@@ -292,11 +258,7 @@ fn stage_compact(st: *mut HostTransactionStage) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn flush_stage_rows_impl(
-    rel: *mut HostRel,
-    st: *mut HostTransactionStage,
-    at_end: bool,
-) -> Result<(), SiftError> {
+fn flush_stage_rows_impl(rel: *mut HostRel, st: *mut HostTransactionStage, at_end: bool) -> Result<(), SiftError> {
     unsafe {
         if *st_total_rows_mut(st) > 0 {
             sift_r3_stg_check_ser_conflict_try(rel)?;
@@ -329,9 +291,7 @@ fn flush_rows_and_deletes_impl(
 }
 fn free_stage(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     unsafe {
-        let _ = {
-            sift_r3_stage_drain_updates(ptr::null_mut(), st)
-        };
+        let _ = { sift_r3_stage_drain_updates(ptr::null_mut(), st) };
         if !st_host_stage(st).is_null() {
             sift_r3_stg_host_event_try(ptr::null_mut(), st, SIFT_STAGE_FREE, 0, 0)?;
         }
@@ -363,11 +323,7 @@ fn tid_htab_put(st: *mut HostTransactionStage, tid: u64, part_idx: u32, row_idx:
         if was_empty {
             *st_tid_htab_used_mut(st) += 1;
         }
-        slots[h] = CStageTidSlot {
-            tid,
-            part_idx,
-            row_idx,
-        };
+        slots[h] = CStageTidSlot { tid, part_idx, row_idx };
         *st_tid_htab_live_mut(st) += 1;
     }
 }
@@ -383,11 +339,8 @@ fn tid_htab_build(st: *mut HostTransactionStage) -> Result<(), SiftError> {
         };
         let ht: *mut CStageTidSlot = rb_alloc_typed(st_cx(st), cap as usize, false)?;
         {
-            sift_pg_base::guard::opt_slice_mut(
-                ht.cast::<u8>(),
-                (cap as usize) * core::mem::size_of::<CStageTidSlot>(),
-            )
-            .fill(0xFF);
+            sift_pg_base::guard::opt_slice_mut(ht.cast::<u8>(), (cap as usize) * core::mem::size_of::<CStageTidSlot>())
+                .fill(0xFF);
             *st_tid_htab_slot(st) = ht;
             *st_tid_htab_mask_mut(st) = cap - 1;
             *st_tid_htab_used_mut(st) = 0;
@@ -413,12 +366,7 @@ fn tid_htab_ensure(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn tid_htab_find(
-    st: *mut HostTransactionStage,
-    tid: u64,
-    part_idx: u32,
-    row_idx: u32,
-) -> *mut CStageTidSlot {
+fn tid_htab_find(st: *mut HostTransactionStage, tid: u64, part_idx: u32, row_idx: u32) -> *mut CStageTidSlot {
     unsafe {
         let ht = *st_tid_htab_slot(st);
         let len = (*st_tid_htab_mask_mut(st) as usize) + 1;
@@ -442,9 +390,7 @@ fn tid_last_row(st: *const HostTransactionStage, tid: u64) -> Option<(u32, u32)>
     unsafe {
         let len = (*st_tid_htab_mask_mut(st.cast_mut()) as usize) + 1;
         let slots = raw_slice(*st_tid_htab_slot(st.cast_mut()), len);
-        stage_tid_htab_last_row(slots.len(), tid, |i| {
-            (slots[i].tid, slots[i].part_idx, slots[i].row_idx)
-        })
+        stage_tid_htab_last_row(slots.len(), tid, |i| (slots[i].tid, slots[i].part_idx, slots[i].row_idx))
     }
 }
 fn part_holds_in(p: &CStagePart, lo: u64, hi: u64) -> bool {
@@ -523,11 +469,7 @@ fn stage_row_impl(
         let have = rb_n(rb) > 0;
         if st_row_source(st) == SIFT_STAGE_HEAP_REFS && rb_ncols(rb) == 0 {
             {
-                let b = sift_l0_bounds_widen(
-                    have,
-                    (&raw const (*p).l0_bounds).cast(),
-                    row_bounds.cast(),
-                );
+                let b = sift_l0_bounds_widen(have, (&raw const (*p).l0_bounds).cast(), row_bounds.cast());
                 sift_pg_base::guard::copy_opt(
                     (&raw const b).cast::<u8>(),
                     (&raw mut (*p).l0_bounds).cast::<u8>(),
@@ -536,16 +478,8 @@ fn stage_row_impl(
             }
         } else {
             {
-                let rb_b = crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells(
-                    st_spec(st),
-                    key,
-                    cells,
-                );
-                let b = sift_l0_bounds_widen(
-                    have,
-                    (&raw const (*p).l0_bounds).cast(),
-                    (&raw const rb_b).cast(),
-                );
+                let rb_b = crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells(st_spec(st), key, cells);
+                let b = sift_l0_bounds_widen(have, (&raw const (*p).l0_bounds).cast(), (&raw const rb_b).cast());
                 sift_pg_base::guard::copy_opt(
                     (&raw const b).cast::<u8>(),
                     (&raw mut (*p).l0_bounds).cast::<u8>(),
@@ -553,20 +487,9 @@ fn stage_row_impl(
                 );
             }
         }
-        let __r = (|| {
-            sift_r3_rowbuf_add(
-                rb.cast(),
-                tid,
-                xmin,
-                cmin,
-                sub,
-                key,
-                cells.cast(),
-                elem.cast(),
-            )
-        })();
+        let __r = (|| sift_r3_rowbuf_add(rb.cast(), tid, xmin, cmin, sub, key, cells.cast(), elem.cast()))();
         drop(_mcxt);
-__r?;
+        __r?;
         {
             let sm = st_sub_max_mut(st);
             if sub > *sm {
@@ -584,11 +507,7 @@ __r?;
         bound_stages(ptr::null())
     }
 }
-fn stage_row_added_impl(
-    st: *mut HostTransactionStage,
-    p: *mut CStagePart,
-    tid: u64,
-) -> Result<(), SiftError> {
+fn stage_row_added_impl(st: *mut HostTransactionStage, p: *mut CStagePart, tid: u64) -> Result<(), SiftError> {
     unsafe {
         let rb = (*p).rb;
         let row = rb_n(rb) - 1;

@@ -1,12 +1,11 @@
 use super::super::abi::{
-    SiftScopeCubeAccC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
-    SiftScopeNeedMaskC, SiftScopeSectionC,
+    SiftScopeCubeAccC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC,
+    SiftScopeSectionC,
 };
 use super::super::object::{
-    sift_rs_f2a_scope_gidx_part, sift_rs_f2a_scope_key_cube,
-    sift_rs_f2a_scope_key_cube_mask_stored, sift_rs_f2a_scope_key_dayrange_cube_stored,
-    sift_rs_f2a_scope_key_refs, sift_rs_f2a_scope_key_year_cube, sift_rs_f2a_scope_l2_find_ord,
-    sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_ensure_topk,
+    sift_rs_f2a_scope_gidx_part, sift_rs_f2a_scope_key_cube, sift_rs_f2a_scope_key_cube_mask_stored,
+    sift_rs_f2a_scope_key_dayrange_cube_stored, sift_rs_f2a_scope_key_refs, sift_rs_f2a_scope_key_year_cube,
+    sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_ensure_topk,
     sift_rs_f2a_scope_meta_open_range, sift_rs_f2a_scope_node_cube, sift_rs_f2a_scope_node_refs,
     sift_rs_f2a_scope_slice_cube,
 };
@@ -19,37 +18,16 @@ pub unsafe extern "C" fn sift_scope_meta_close(m: *mut SiftScopeMetaC) {
 pub(crate) unsafe fn sift_scope_meta_ensure_topk(m: *mut SiftScopeMetaC) -> bool {
     unsafe { rs_out(false, |o| sift_rs_f2a_scope_meta_ensure_topk(m, o)) }
 }
-pub(crate) unsafe fn sift_scope_meta_open_range(
-    m: *mut SiftScopeMetaC,
-    obj: &SiftScopeSectionC,
-    flags: u32,
-) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            sift_rs_f2a_scope_meta_open_range(m, obj, flags, o)
-        })
-    }
+pub(crate) unsafe fn sift_scope_meta_open_range(m: *mut SiftScopeMetaC, obj: &SiftScopeSectionC, flags: u32) -> bool {
+    unsafe { rs_out(false, |o| sift_rs_f2a_scope_meta_open_range(m, obj, flags, o)) }
 }
-pub unsafe fn sift_scope_meta_open_ex(
-    m: *mut SiftScopeMetaC,
-    base: *const c_char,
-    len: u64,
-    flags: u32,
-) -> bool {
+pub unsafe fn sift_scope_meta_open_ex(m: *mut SiftScopeMetaC, base: *const c_char, len: u64, flags: u32) -> bool {
     unsafe {
-        let s = SiftScopeSectionC {
-            p: base,
-            len,
-            ..Default::default()
-        };
+        let s = SiftScopeSectionC { p: base, len, ..Default::default() };
         sift_scope_meta_open_range(m, &s, flags)
     }
 }
-pub unsafe extern "C" fn sift_scope_meta_open(
-    m: *mut SiftScopeMetaC,
-    base: *const c_char,
-    len: u64,
-) -> bool {
+pub unsafe extern "C" fn sift_scope_meta_open(m: *mut SiftScopeMetaC, base: *const c_char, len: u64) -> bool {
     unsafe { sift_scope_meta_open_ex(m, base, len, 0) }
 }
 pub unsafe fn sift_scope_l2_find_ord(
@@ -58,11 +36,7 @@ pub unsafe fn sift_scope_l2_find_ord(
     out: *mut SiftScopeL2RootC,
     ord_out: *mut u32,
 ) -> *const SiftScopeL2RootC {
-    unsafe {
-        rs_out(ptr::null(), |o| {
-            sift_rs_f2a_scope_l2_find_ord(m, scope_key, out, ord_out, o)
-        })
-    }
+    unsafe { rs_out(ptr::null(), |o| sift_rs_f2a_scope_l2_find_ord(m, scope_key, out, ord_out, o)) }
 }
 pub unsafe extern "C" fn sift_scope_l2_find(
     m: *const SiftScopeMetaC,
@@ -77,11 +51,7 @@ pub unsafe extern "C" fn sift_scope_gidx_part(
     part_gen: *mut u64,
     granule_id: *mut u32,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            sift_rs_f2a_scope_gidx_part(m, gidx, part_gen, granule_id, o)
-        })
-    }
+    unsafe { rs_out(false, |o| sift_rs_f2a_scope_gidx_part(m, gidx, part_gen, granule_id, o)) }
 }
 pub unsafe extern "C" fn sift_scope_node_refs(
     m: *const SiftScopeMetaC,
@@ -104,11 +74,7 @@ pub unsafe fn sift_scope_key_cube_mask_stored(
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, o)
-        })
-    }
+    unsafe { rs_out(false, |o| sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, o)) }
 }
 pub unsafe extern "C" fn sift_scope_key_cube(
     m: *const SiftScopeMetaC,
@@ -127,11 +93,7 @@ pub unsafe extern "C" fn sift_scope_node_cube(
     unsafe { rs_out(false, |o| sift_rs_f2a_scope_node_cube(m, n, month, out, o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) fn sift_scope_slice_cube(
-    m: &SiftScopeMetaC,
-    slice_id: u32,
-    out: &mut SiftScopeCubeAccC,
-) -> bool {
+pub(crate) fn sift_scope_slice_cube(m: &SiftScopeMetaC, slice_id: u32, out: &mut SiftScopeCubeAccC) -> bool {
     unsafe { rs_out(false, |o| sift_rs_f2a_scope_slice_cube(m, slice_id, out, o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -142,11 +104,7 @@ pub(crate) unsafe fn sift_scope_key_year_cube(
     distinct: bool,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            sift_rs_f2a_scope_key_year_cube(m, key_ord, year, distinct, out, o)
-        })
-    }
+    unsafe { rs_out(false, |o| sift_rs_f2a_scope_key_year_cube(m, key_ord, year, distinct, out, o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_scope_key_dayrange_cube_stored(
@@ -156,9 +114,5 @@ pub unsafe fn sift_scope_key_dayrange_cube_stored(
     hi_day: i32,
     out: *mut SiftScopeCubeAccC,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            sift_rs_f2a_scope_key_dayrange_cube_stored(m, key_ord, lo_day, hi_day, out, o)
-        })
-    }
+    unsafe { rs_out(false, |o| sift_rs_f2a_scope_key_dayrange_cube_stored(m, key_ord, lo_day, hi_day, out, o)) }
 }

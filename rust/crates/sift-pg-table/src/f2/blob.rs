@@ -18,23 +18,15 @@ pub struct CSiftTblBlobRefHdr {
     pub page_gen: u64,
 }
 const _: () = assert!(core::mem::size_of::<CSiftTblBlobRefHdr>() == 32);
-use crate::leaf::aux::{
-    blob_decompress_datum_try, blob_ext_vec_add_try, blob_read_extents_try, damage_other,
-};
-use crate::leaf::page_smp::{
-    blob_reclaim_visit_try, blob_spill_rows_try as sift_r3_blob_spill_rows_try,
-};
+use crate::leaf::aux::{blob_decompress_datum_try, blob_ext_vec_add_try, blob_read_extents_try, damage_other};
+use crate::leaf::page_smp::{blob_reclaim_visit_try, blob_spill_rows_try as sift_r3_blob_spill_rows_try};
 fn ref_is_inline(h: &CSiftTblBlobRefHdr) -> bool {
     (h.flags & SIFT_BLOB_FLAG_INLINE) != 0
 }
 fn ref_expected_size(h: &CSiftTblBlobRefHdr) -> usize {
     core::mem::size_of::<CSiftTblBlobRefHdr>()
         + usize::from(h.nextents) * core::mem::size_of::<CSiftExtent>()
-        + if ref_is_inline(h) {
-            h.stored_len as usize
-        } else {
-            0
-        }
+        + if ref_is_inline(h) { h.stored_len as usize } else { 0 }
 }
 fn decode_checked_ref(
     rel: *mut HostRel,
@@ -43,11 +35,7 @@ fn decode_checked_ref(
 ) -> Result<(CSiftTblBlobRefHdr, Vec<CSiftExtent>, Vec<u8>), sift_host::SiftError> {
     unsafe {
         let rname = cstr_str(sift_r3_host_rel_name(rel));
-        let bad = || {
-            damage_other(&format!(
-                "table \"{rname}\" holds a damaged reference to a wide value"
-            ))
-        };
+        let bad = || damage_other(&format!("table \"{rname}\" holds a damaged reference to a wide value"));
         if ref_bytes.is_null() || (ref_len as usize) < core::mem::size_of::<CSiftTblBlobRefHdr>() {
             return Err(bad());
         }
@@ -66,8 +54,7 @@ fn decode_checked_ref(
             || (hdr.flags & !(SIFT_BLOB_FLAG_LZ4 | SIFT_BLOB_FLAG_INLINE)) != 0
             || ((hdr.flags & SIFT_BLOB_FLAG_LZ4) == 0 && hdr.raw_len != hdr.stored_len)
             || (ref_len as usize) != ref_expected_size(&hdr)
-            || (ref_is_inline(&hdr)
-                && (hdr.nextents != 0 || hdr.stored_len > SIFT_TBL_WIDE_THRESHOLD))
+            || (ref_is_inline(&hdr) && (hdr.nextents != 0 || hdr.stored_len > SIFT_TBL_WIDE_THRESHOLD))
         {
             return Err(bad());
         }
@@ -83,11 +70,8 @@ fn decode_checked_ref(
             exts.push(ext);
             off += core::mem::size_of::<CSiftExtent>();
         }
-        let inline_bytes = if ref_is_inline(&hdr) {
-            bytes[off..off + hdr.stored_len as usize].to_vec()
-        } else {
-            Vec::new()
-        };
+        let inline_bytes =
+            if ref_is_inline(&hdr) { bytes[off..off + hdr.stored_len as usize].to_vec() } else { Vec::new() };
         Ok((hdr, exts, inline_bytes))
     }
 }
@@ -123,18 +107,14 @@ pub unsafe fn sift_rs_tbl_blob_read(
             )?;
             if done != u64::from(hdr.stored_len) {
                 let rname = cstr_str(sift_r3_host_rel_name(rel));
-                return Err(damage_other(&format!(
-                    "a wide value of table \"{rname}\" fails its checksum"
-                )));
+                return Err(damage_other(&format!("a wide value of table \"{rname}\" fails its checksum")));
             }
             buf
         };
         let crc = sift_crc32c(stored.as_ptr().cast(), hdr.stored_len as usize);
         if crc != hdr.crc32c {
             let rname = cstr_str(sift_r3_host_rel_name(rel));
-            return Err(damage_other(&format!(
-                "a wide value of table \"{rname}\" fails its checksum"
-            )));
+            return Err(damage_other(&format!("a wide value of table \"{rname}\" fails its checksum")));
         }
         blob_decompress_datum_try(
             rel,

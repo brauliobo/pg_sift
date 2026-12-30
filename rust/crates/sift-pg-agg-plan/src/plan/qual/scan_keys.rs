@@ -2,8 +2,8 @@ use crate::c::sift_host_free;
 use crate::hooks::{sift_datebin_init, sift_datebin_one};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
-    const_fields, list_first, list_len, list_nth, node_kind, param_fields, pg_str_eq_ci,
-    sift_agg_param_value, sift_f4_datum_wide, strip_relabel_node,
+    const_fields, list_first, list_len, list_nth, node_kind, param_fields, pg_str_eq_ci, sift_agg_param_value,
+    sift_f4_datum_wide, strip_relabel_node,
 };
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
@@ -13,8 +13,8 @@ use crate::plan::qual::time_bounds::{
 use core::ffi::{c_char, c_int};
 use sift_abi::ffi::CSiftInterval16;
 use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TEXTOID,
-    TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY,
+    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TEXTOID, TIMESTAMPOID,
+    TIMESTAMPTZOID, USECS_PER_DAY,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
@@ -22,14 +22,11 @@ use sift_plan_ir::agg2_time_bounds::{END_TIMESTAMP, MIN_TIMESTAMP, TimeInterval}
 pub const SIFT_TB_DATE_MIN: i64 = -2_451_545; // DATETIME_MIN_JULIAN (0) - POSTGRES_EPOCH_JDATE (2451545)
 pub const SIFT_TB_DATE_TS_MAX: i64 = 109_203_528 - 2_451_545 - 1; // TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1
 pub const SIFT_TB_MAX_DEPTH: usize = 6;
+pub use crate::plan::consts::{F_DATE_MII, F_DATE_PLI, F_TIMESTAMPTZ_MI_INTERVAL, F_TIMESTAMPTZ_PL_INTERVAL};
 pub use crate::plan::consts::{
-    F_DATE_MII, F_DATE_PLI, F_TIMESTAMPTZ_MI_INTERVAL, F_TIMESTAMPTZ_PL_INTERVAL,
-};
-pub use crate::plan::consts::{
-    F_DATE_PART_TEXT_DATE, F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ,
-    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
-    F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT, F_EXTRACT_TEXT_DATE,
-    F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
+    F_DATE_PART_TEXT_DATE, F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ, F_DATE_TIMESTAMP,
+    F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT,
+    F_EXTRACT_TEXT_DATE, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
 };
 pub use crate::plan::consts::{SAGG_E_OBJECT_KEYS, SDB_OK};
 pub const F_TIMESTAMP_PL_INTERVAL: u32 = 2032;
@@ -39,16 +36,9 @@ pub use crate::plan::consts::{F_INTEGER_PL_DATE, F_INTERVAL_PL_TIMESTAMPTZ};
 pub const F_DATE_BIN_INTERVAL_TIMESTAMP_TIMESTAMP: u32 = 6177;
 pub const F_DATE_BIN_INTERVAL_TIMESTAMPTZ_TIMESTAMPTZ: u32 = 6178;
 pub fn tb_not_finite(t: u32, v: i64) -> bool {
-    if t == DATEOID {
-        v == i64::from(i32::MIN) || v == i64::from(i32::MAX)
-    } else {
-        v == i64::MIN || v == i64::MAX
-    }
+    if t == DATEOID { v == i64::from(i32::MIN) || v == i64::from(i32::MAX) } else { v == i64::MIN || v == i64::MAX }
 }
-pub fn tb_eval_const(
-    n: *const sift_abi::PgNode,
-    params: *const sift_abi::PgNode,
-) -> Option<(u32, usize)> {
+pub fn tb_eval_const(n: *const sift_abi::PgNode, params: *const sift_abi::PgNode) -> Option<(u32, usize)> {
     let n = strip_relabel_node(n);
     if n.is_null() {
         return None;
@@ -106,11 +96,7 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
             return Ok(Some((val as i64, false)));
         }
         if typid == FLOAT4OID || typid == FLOAT8OID {
-            let d = if typid == FLOAT4OID {
-                sift_f4_datum_wide(val)
-            } else {
-                f64::from_bits(val as u64)
-            };
+            let d = if typid == FLOAT4OID { sift_f4_datum_wide(val) } else { f64::from_bits(val as u64) };
             let (mut y, mut frac) = (0i64, false);
             return Ok(sift_rs_tb_parse_year_f64(d, &mut y, &mut frac).then_some((y, frac)));
         }
@@ -126,11 +112,8 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         Ok(None)
     }
 }
-pub fn tb_text_const_cstring(
-    node: *const sift_abi::PgNode,
-) -> Result<Option<(usize, *mut c_char)>, SiftError> {
-    let Some(datum) = crate::plan::bridge::support::text_const_datum(strip_relabel_node(node))
-    else {
+pub fn tb_text_const_cstring(node: *const sift_abi::PgNode) -> Result<Option<(usize, *mut c_char)>, SiftError> {
+    let Some(datum) = crate::plan::bridge::support::text_const_datum(strip_relabel_node(node)) else {
         return Ok(None);
     };
     let s = planner::text_datum_get_cstring(datum)?;
@@ -179,16 +162,7 @@ pub fn tb_extract_year_init(
     };
     let inner = list_nth(args, 1);
     let (mut has_lo, mut has_hi, mut ylo, mut yhi) = (false, false, 0i64, 0i64);
-    let plan = sift_rs_tb_extract_year_plan(
-        arg_type,
-        strat,
-        y,
-        has_frac,
-        &mut has_lo,
-        &mut ylo,
-        &mut has_hi,
-        &mut yhi,
-    );
+    let plan = sift_rs_tb_extract_year_plan(arg_type, strat, y, has_frac, &mut has_lo, &mut ylo, &mut has_hi, &mut yhi);
     if plan == 0 {
         return Ok(None);
     }
@@ -213,10 +187,7 @@ pub fn tb_extract_year_init(
     Ok(Some((inner, ti)))
 }
 pub fn tb_call_trunc(funcid: u32, unit_d: usize, tz_d: usize, v: i64) -> Result<i64, SiftError> {
-    Ok(
-        planner::datum_get_timestamp(v, 0, 0, 0, u64::from(funcid), unit_d as u64, tz_d as u64, 0)?
-            .1,
-    )
+    Ok(planner::datum_get_timestamp(v, 0, 0, 0, u64::from(funcid), unit_d as u64, tz_d as u64, 0)?.1)
 }
 pub fn tb_trunc_bucket(
     funcid: u32,
@@ -231,10 +202,7 @@ pub fn tb_trunc_bucket(
         return Ok(None);
     }
     let fl = tb_call_trunc(funcid, unit_d, tz_d, val)?;
-    if tb_not_finite(TIMESTAMPOID, fl)
-        || fl < MIN_TIMESTAMP + USECS_PER_DAY
-        || fl > END_TIMESTAMP - 1 - margin_hi
-    {
+    if tb_not_finite(TIMESTAMPOID, fl) || fl < MIN_TIMESTAMP + USECS_PER_DAY || fl > END_TIMESTAMP - 1 - margin_hi {
         return Ok(None);
     }
     let (nxt, _) = planner::datum_get_timestamp(
@@ -267,17 +235,12 @@ pub fn tb_peel_trunc(
     unsafe {
         let mut tz_d = 0usize;
         let nargs = list_len(args);
-        let next = if funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && ti.typ == TIMESTAMPOID && nargs == 2
-        {
+        let next = if funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && ti.typ == TIMESTAMPOID && nargs == 2 {
             list_nth(args, 1)
-        } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ && ti.typ == TIMESTAMPTZOID && nargs == 2
-        {
+        } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ && ti.typ == TIMESTAMPTZOID && nargs == 2 {
             ti.tz_dependent = true;
             list_nth(args, 1)
-        } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT
-            && ti.typ == TIMESTAMPTZOID
-            && nargs == 3
-        {
+        } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT && ti.typ == TIMESTAMPTZOID && nargs == 3 {
             let tzc = strip_relabel_node(list_nth(args, 2));
             if tzc.is_null() || node_kind(tzc) != 2 {
                 return Ok(None);
@@ -313,15 +276,7 @@ pub fn tb_peel_trunc(
             return Ok(Some(next));
         }
         let align = |v: &mut i64| -> Result<bool, SiftError> {
-            let Some((fl, nxt)) = tb_trunc_bucket(
-                funcid,
-                unit_d,
-                tz_d,
-                (month, day, time),
-                margin_lo,
-                margin_hi,
-                *v,
-            )?
+            let Some((fl, nxt)) = tb_trunc_bucket(funcid, unit_d, tz_d, (month, day, time), margin_lo, margin_hi, *v)?
             else {
                 return Ok(false);
             };
@@ -383,10 +338,9 @@ pub fn tb_peel_datebin(
     if db.stride_status != SDB_OK {
         return Ok(None);
     }
-    let (Some(slo), Some(shi)) = (
-        MIN_TIMESTAMP.checked_add(db.stride_us),
-        (END_TIMESTAMP - 1).checked_sub(db.stride_us),
-    ) else {
+    let (Some(slo), Some(shi)) =
+        (MIN_TIMESTAMP.checked_add(db.stride_us), (END_TIMESTAMP - 1).checked_sub(db.stride_us))
+    else {
         return Ok(None);
     };
     if slo > shi {
@@ -397,9 +351,7 @@ pub fn tb_peel_datebin(
     if ti.empty {
         return Ok(Some(next));
     }
-    if (ti.has_lo && !tb_ceil_datebin(&db, &mut ti.lo))
-        || (ti.has_hi && !tb_ceil_datebin(&db, &mut ti.hi))
-    {
+    if (ti.has_lo && !tb_ceil_datebin(&db, &mut ti.lo)) || (ti.has_hi && !tb_ceil_datebin(&db, &mut ti.hi)) {
         return Ok(None);
     }
     if ti.has_lo && ti.has_hi && ti.lo >= ti.hi {
@@ -407,12 +359,7 @@ pub fn tb_peel_datebin(
     }
     Ok(Some(next))
 }
-fn date_bounds(
-    ti: &mut TimeInterval,
-    lower: i64,
-    upper: i64,
-    mode: u64,
-) -> Result<bool, SiftError> {
+fn date_bounds(ti: &mut TimeInterval, lower: i64, upper: i64, mode: u64) -> Result<bool, SiftError> {
     let lo = planner::date_to_ts(lower, mode)?;
     let hi = planner::date_to_ts(upper, mode)?;
     if lo.1 != 0 || hi.1 != 0 {
@@ -433,10 +380,7 @@ pub fn tb_peel_cast(
     let next = list_first(args);
     if funcid == F_DATE_TIMESTAMP && ti.typ == DATEOID {
         if ti.may_raise {
-            let (lo, hi) = (
-                ti.safe_lo.max(SIFT_TB_DATE_MIN),
-                (ti.safe_hi + 1).min(SIFT_TB_DATE_TS_MAX),
-            );
+            let (lo, hi) = (ti.safe_lo.max(SIFT_TB_DATE_MIN), (ti.safe_hi + 1).min(SIFT_TB_DATE_TS_MAX));
             if !date_bounds(ti, lo, hi, 1)? {
                 return Ok(None);
             }
@@ -463,10 +407,7 @@ pub fn tb_peel_cast(
     if funcid == F_DATE_TIMESTAMPTZ && ti.typ == DATEOID {
         ti.tz_dependent = true;
         if ti.may_raise {
-            let (lo, hi) = (
-                (ti.safe_lo + 1).max(SIFT_TB_DATE_MIN + 1),
-                ti.safe_hi.min(SIFT_TB_DATE_TS_MAX - 1),
-            );
+            let (lo, hi) = ((ti.safe_lo + 1).max(SIFT_TB_DATE_MIN + 1), ti.safe_hi.min(SIFT_TB_DATE_TS_MAX - 1));
             if !date_bounds(ti, lo, hi, 2)? {
                 return Ok(None);
             }

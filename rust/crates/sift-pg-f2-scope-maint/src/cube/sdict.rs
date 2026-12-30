@@ -1,7 +1,6 @@
 use crate::c::sift_host_hash_bytes;
 use crate::f2::cube::abi::{
-    SiftScopeDictC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_meta_dict_info,
-    sift_f2a_section_len,
+    SiftScopeDictC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_meta_dict_info, sift_f2a_section_len,
 };
 use crate::f2::cube::{palloc_in, pfree, regrow_in};
 use core::ffi::{c_char, c_void};
@@ -9,8 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::read_mask::{
-    DictProbeResult, sdict_find_empty_slot, sdict_probe_slots, sdict_rehash_into,
-    sdict_validate_entry,
+    DictProbeResult, sdict_find_empty_slot, sdict_probe_slots, sdict_rehash_into, sdict_validate_entry,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -66,14 +64,9 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
         };
         if dr.n == dr.cap {
             let cap = if dr.cap == 0 { 64 } else { dr.cap * 2 };
-            dr.str_arr = regrow_in(
-                dr.mcxt,
-                dr.str_arr.cast(),
-                (cap as usize) * size_of::<*mut c_char>(),
-            )
-            .cast::<*mut c_char>();
-            dr.len =
-                regrow_in(dr.mcxt, dr.len.cast(), (cap as usize) * size_of::<u32>()).cast::<u32>();
+            dr.str_arr =
+                regrow_in(dr.mcxt, dr.str_arr.cast(), (cap as usize) * size_of::<*mut c_char>()).cast::<*mut c_char>();
+            dr.len = regrow_in(dr.mcxt, dr.len.cast(), (cap as usize) * size_of::<u32>()).cast::<u32>();
             dr.cap = cap;
         }
         if (dr.n + 1) * 2 > dr.nslot {
@@ -112,10 +105,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
         };
         let off_sz: u64 = if wide { 8 } else { 4 };
         if 4u64 + (u64::from(n) + 1) * off_sz > slen {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope object: invalid dictionary size",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: invalid dictionary size"));
         }
         if code >= n {
             *out_ptr = ptr::null();
@@ -136,10 +126,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
         sift_f2a_bytes_view(sec, byte_off, u64::from(sl), owned, out_ptr)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_dict_count(
-    m: *const c_void,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_scope_dict_count(m: *const c_void, out: &mut u32) -> Result<(), sift_host::SiftError> {
     let mut sec = ptr::null();
     let mut wide = false;
     unsafe {
@@ -166,11 +153,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
     let mut n = 0u32;
     let target = unsafe {
         sift_rs_f2a_scope_dict_count(m, &mut n)?;
-        if len == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize)
-        }
+        if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize) }
     };
     for code in 0..n {
         let mut owned = ptr::null_mut();
@@ -184,8 +167,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
             }
             let eq = !p.is_null()
                 && clen == len
-                && (len == 0
-                    || sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) == target);
+                && (len == 0 || sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) == target);
             if !owned.is_null() {
                 pfree(owned);
             }

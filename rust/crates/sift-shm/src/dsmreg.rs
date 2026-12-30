@@ -126,11 +126,7 @@ impl DsmDir {
     /// fills `out_indices` with every warm-retained slot belonging to `build`
     /// and returns `Some(count)`. Returns `None` if any backend still maps an
     /// entry of `build`.
-    pub fn collect_idle_warm_build(
-        &self,
-        build: &[u8],
-        dst_indices: &mut [usize; DSM_DIR_ENTRIES],
-    ) -> Option<usize> {
+    pub fn collect_idle_warm_build(&self, build: &[u8], dst_indices: &mut [usize; DSM_DIR_ENTRIES]) -> Option<usize> {
         let mut n = 0usize;
         for (i, e) in self.ent.iter().enumerate() {
             if e.handle == DSM_HANDLE_INVALID || cbuf_bytes(&e.build) != build {
@@ -207,10 +203,7 @@ pub fn test_dsm_fail_matches(spec: &str, table_name: &str, is_bgworker: bool) ->
                 return false;
             }
         } else {
-            let take = rest
-                .iter()
-                .take_while(|&&b| b != b',' && !b.is_ascii_whitespace())
-                .count();
+            let take = rest.iter().take_while(|&&b| b != b',' && !b.is_ascii_whitespace()).count();
             for &b in &rest[..take] {
                 if b == b'"' {
                     return false;

@@ -3,37 +3,30 @@ pub(crate) mod prelude {
     pub(crate) use crate::common::LockedBuf;
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::core::dirpart::{sift_dirpart_leave, sift_dirpart_open};
-    pub(crate) use crate::core::freelist_profile::{
-        SPACE_EXCLUSIVE, SPACE_LIMIT, sift_rs_free_profile_build,
-    };
+    pub(crate) use crate::core::freelist_profile::{SPACE_EXCLUSIVE, SPACE_LIMIT, sift_rs_free_profile_build};
     pub(crate) use crate::lane::live::seg_read_header_used_rs;
     pub(crate) use crate::lane::ops::segs_have_layout;
     pub(crate) use crate::store::dirchain::{
-        CSiftDirEntries, SiftRsF1DirchainReadArgs, sift_dir_flat_max,
-        sift_dirchain_entries_release, sift_rs_f1_dirchain_entries, sift_rs_f1_dirchain_load,
-        sift_rs_f1_dirchain_read,
+        CSiftDirEntries, SiftRsF1DirchainReadArgs, sift_dir_flat_max, sift_dirchain_entries_release,
+        sift_rs_f1_dirchain_entries, sift_rs_f1_dirchain_load, sift_rs_f1_dirchain_read,
     };
     pub(crate) use crate::store::dirchain_write::sift_rs_f1_dirchain_write;
     pub(crate) use crate::store::eng::dirpart_arrange_rs;
     pub(crate) use crate::store::freelist::{CFreePageView, CFreePlan};
     pub(crate) use crate::store::freelist_ops::{apply_free, sift_rs_f1_prepare_free};
     pub(crate) use crate::store::host::{
-        CSiftXlog, FIRST_DATA_BLKNO, GENERIC_XLOG_FULL_IMAGE, MAX_GENERIC_XLOG_PAGES,
-        META_PAGE_TYPE, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
-        PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO,
-        SIFT_PT_DATA, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
-        UnlockReleaseBuffer, buf_page_info, page_init_img, page_set_used, rel_info,
-        rel_name_string, switch_mcxt,
+        CSiftXlog, FIRST_DATA_BLKNO, GENERIC_XLOG_FULL_IMAGE, MAX_GENERIC_XLOG_PAGES, META_PAGE_TYPE, PG_BUF_EXCL,
+        PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, SIFT_DIRECTORY_BLKNO,
+        SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
+        UnlockReleaseBuffer, buf_page_info, page_init_img, page_set_used, rel_info, rel_name_string, switch_mcxt,
     };
     pub(crate) use crate::store::host::{
-        try_check_page, try_log_pages, try_raise_damage_index, try_raise_ereport,
-        try_raise_store_corrupt, try_read_buf, try_read_checked_meta_or_dir, try_rel_nblocks,
-        try_xlog_abort, try_xlog_edit_one, try_xlog_finish, try_xlog_register, try_xlog_start,
+        try_check_page, try_log_pages, try_raise_damage_index, try_raise_ereport, try_raise_store_corrupt,
+        try_read_buf, try_read_checked_meta_or_dir, try_rel_nblocks, try_xlog_abort, try_xlog_edit_one,
+        try_xlog_finish, try_xlog_register, try_xlog_start,
     };
     pub(crate) use crate::store::space::CFreeStats;
-    pub(crate) use crate::store::store::{
-        sift_rs_f1_check_dir_payload, sift_rs_f1_check_meta_payload,
-    };
+    pub(crate) use crate::store::store::{sift_rs_f1_check_dir_payload, sift_rs_f1_check_meta_payload};
     pub(crate) use crate::store::types::{
         CSiftChainRef, CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftFreeExtent, CSiftSegEntry,
     };
@@ -59,20 +52,18 @@ pub(crate) mod prelude {
     pub(crate) use sift_pg_core::sys::root::range::{sift_bound_unpack, sift_range_span};
 }
 pub(crate) use crate::store::abi::{
-    f1c_dir_has_page_rs, f1c_err_format_newer_rs, f1c_err_live_corrupt_rs,
-    f1c_err_no_free_below_rs, f1c_fl_walk_rs, f1c_init_new_pages_rs, f1c_live_rewrite_page_rs,
-    f1c_meta_peek_rs, f1c_meta_set_fl_hwm_rs, f1c_meta_upgrade_bm25_f21_rs, f1c_new_gen_rs,
-    f1c_ref_span_rs, f1c_rekey_layout_rs, f1c_write_fl_chain_rs, f1c_write_new_pages_rs,
+    f1c_dir_has_page_rs, f1c_err_format_newer_rs, f1c_err_live_corrupt_rs, f1c_err_no_free_below_rs, f1c_fl_walk_rs,
+    f1c_init_new_pages_rs, f1c_live_rewrite_page_rs, f1c_meta_peek_rs, f1c_meta_set_fl_hwm_rs,
+    f1c_meta_upgrade_bm25_f21_rs, f1c_new_gen_rs, f1c_ref_span_rs, f1c_rekey_layout_rs, f1c_write_fl_chain_rs,
+    f1c_write_new_pages_rs,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::store::directory_exports::f1c_test_sigkill_rs;
 pub(crate) use crate::store::directory_exports::{sift_dir_copy, sift_dir_version_peek};
-pub use crate::store::directory_exports::{
-    sift_dir_free, sift_store_space_exclusive, sift_wal_flush_inserted,
-};
+pub use crate::store::directory_exports::{sift_dir_free, sift_store_space_exclusive, sift_wal_flush_inserted};
 pub(crate) use crate::store::fl::{
-    f1c_apply_free_page, f1c_extend_rs, f1c_lock_meta_rs, f1c_meta_hwm_head, f1c_take_free_rs,
-    store_free_below_rs, store_free_profile_rs,
+    f1c_apply_free_page, f1c_extend_rs, f1c_lock_meta_rs, f1c_meta_hwm_head, f1c_take_free_rs, store_free_below_rs,
+    store_free_profile_rs,
 };
 pub use crate::store::fl::{freelist_walk_rs, store_free_stats_rs};
 use crate::store::host::{StoreCallback, StoreWal};
@@ -175,13 +166,7 @@ pub(crate) unsafe fn dir_is_chained(dpage: *const u8) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn copy_meta_into(snap: &mut CSiftDirSnapshot, mpage: *const u8, used: u32) {
-    unsafe {
-        sift_pg_base::guard::copy_opt(
-            mpage.add(SIFT_PAGE_DATA_OFFSET),
-            snap.meta.as_mut_ptr(),
-            SIFT_META_SIZE,
-        )
-    };
+    unsafe { sift_pg_base::guard::copy_opt(mpage.add(SIFT_PAGE_DATA_OFFSET), snap.meta.as_mut_ptr(), SIFT_META_SIZE) };
     if (used as usize) < SIFT_META_SIZE {
         snap.meta[SIFT_META_BASE_SIZE..].fill(0);
     }
@@ -199,30 +184,19 @@ fn lock_checked_special(
     Ok(guard.into_raw().0)
 }
 pub(crate) fn try_lock_meta(index: *mut sift_abi::HostRel, mode: i32) -> Result<i32, SiftError> {
-    lock_checked_special(
-        index,
-        SIFT_METAPAGE_BLKNO,
-        META_PAGE_TYPE,
-        mode,
-        |p, used| unsafe {
-            sift_rs_f1_check_meta_payload(
-                index,
-                p,
-                used,
-                SIFT_META_FORMAT_SIZE as u32,
-                SIFT_META_BASE_SIZE as u32,
-                SIFT_META_SIZE as u32,
-                SIFT_FORMAT_MINOR,
-            )
-        },
-    )
+    lock_checked_special(index, SIFT_METAPAGE_BLKNO, META_PAGE_TYPE, mode, |p, used| unsafe {
+        sift_rs_f1_check_meta_payload(
+            index,
+            p,
+            used,
+            SIFT_META_FORMAT_SIZE as u32,
+            SIFT_META_BASE_SIZE as u32,
+            SIFT_META_SIZE as u32,
+            SIFT_FORMAT_MINOR,
+        )
+    })
 }
-pub fn lock_meta_rs(
-    index: *mut sift_abi::HostRel,
-    mode: i32,
-    buf_out: &mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub fn lock_meta_rs(index: *mut sift_abi::HostRel, mode: i32, buf_out: &mut i32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             *buf_out = try_lock_meta(index, mode)?;
@@ -231,18 +205,11 @@ pub fn lock_meta_rs(
     }
 }
 pub(crate) fn try_lock_dir(index: *mut sift_abi::HostRel, mode: i32) -> Result<i32, SiftError> {
-    lock_checked_special(
-        index,
-        SIFT_DIRECTORY_BLKNO,
-        SIFT_PT_DIRECTORY,
-        mode,
-        |p, used| unsafe { sift_rs_f1_check_dir_payload(index, p, used) },
-    )
+    lock_checked_special(index, SIFT_DIRECTORY_BLKNO, SIFT_PT_DIRECTORY, mode, |p, used| unsafe {
+        sift_rs_f1_check_dir_payload(index, p, used)
+    })
 }
-pub(crate) fn try_lock_dir_alone(
-    index: *mut sift_abi::HostRel,
-    mode: i32,
-) -> Result<i32, SiftError> {
+pub(crate) fn try_lock_dir_alone(index: *mut sift_abi::HostRel, mode: i32) -> Result<i32, SiftError> {
     unsafe {
         let nblks = try_rel_nblocks(index)?;
         if nblks <= SIFT_DIRECTORY_BLKNO {
@@ -265,16 +232,8 @@ pub(crate) fn try_lock_dir_alone(
     }
 }
 fn promote_corrupt_index(index: *mut sift_abi::HostRel, err: SiftError) -> SiftError {
-    if let sift_host::SiftErrorKind::CorruptIndex {
-        ref msg,
-        ref detail,
-    } = *err
-    {
-        let det = if detail.is_empty() {
-            None
-        } else {
-            Some(detail.as_str())
-        };
+    if let sift_host::SiftErrorKind::CorruptIndex { ref msg, ref detail } = *err {
+        let det = if detail.is_empty() { None } else { Some(detail.as_str()) };
         if let Err(e) = try_raise_damage_index(index, msg, det, None) {
             return e;
         }
@@ -294,11 +253,7 @@ pub(crate) fn try_dir_read(
         let d = dir_ptr(d_info.page);
         let version = ptr::read_unaligned(d.cast::<u32>());
         let d_nsegs = i32::from(ptr::read_unaligned(d.add(4).cast::<u16>()));
-        let root = if dir_is_chained(d) {
-            ptr::read_unaligned(d.add(8).cast::<u32>())
-        } else {
-            0
-        };
+        let root = if dir_is_chained(d) { ptr::read_unaligned(d.add(8).cast::<u32>()) } else { 0 };
         let mut ents = CSiftDirEntries {
             segs: d.add(8).cast(),
             nsegs: d_nsegs,
@@ -350,8 +305,7 @@ pub(crate) fn try_dir_read(
             drop(mb);
             return Err(promote_corrupt_index(index, e));
         }
-        let sz = size_of::<CSiftDirSnapshot>()
-            + (ents.nsegs.max(0) as usize) * size_of::<CSiftSegEntry>();
+        let sz = size_of::<CSiftDirSnapshot>() + (ents.nsegs.max(0) as usize) * size_of::<CSiftSegEntry>();
         let raw = match crate::common::pg_alloc_aligned(ptr::null_mut(), sz, 8, false) {
             Ok(p) => p,
             Err(e) => {
@@ -381,11 +335,7 @@ pub(crate) fn try_dir_read(
             snap.chain = cp.cast();
         }
         if ents.nsegs > 0 {
-            sift_pg_base::guard::copy_opt(
-                ents.segs,
-                snap.segs_mut_ptr(),
-                ents.nsegs.max(0) as usize,
-            );
+            sift_pg_base::guard::copy_opt(ents.segs, snap.segs_mut_ptr(), ents.nsegs.max(0) as usize);
         }
         sift_dirchain_entries_release(&mut ents);
         Ok(snap)
@@ -452,13 +402,9 @@ pub(crate) fn try_meta_update(
         let mut xs = try_xlog_start(index)?;
         let mp = try_xlog_register(&mut xs, mb.buf, 0)?;
         if buf_page_info(mb.buf).used < SIFT_META_SIZE as u32 {
-            sift_pg_base::zero::zero_slice(
-                meta_ptr(mp).add(SIFT_META_BASE_SIZE),
-                SIFT_META_SIZE - SIFT_META_BASE_SIZE,
-            );
+            sift_pg_base::zero::zero_slice(meta_ptr(mp).add(SIFT_META_BASE_SIZE), SIFT_META_SIZE - SIFT_META_BASE_SIZE);
         }
-        let a = match pg_leaf!(StoreCallback; p2: arg, p1: meta_ptr(mp), p0: fn_cb as *mut u8, n1: 0, n0: 10)
-            .try_run()
+        let a = match pg_leaf!(StoreCallback; p2: arg, p1: meta_ptr(mp), p0: fn_cb as *mut u8, n1: 0, n0: 10).try_run()
         {
             Ok(a) => a,
             Err(e) => {

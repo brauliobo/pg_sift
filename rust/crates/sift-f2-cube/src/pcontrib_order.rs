@@ -46,10 +46,7 @@ pub struct PcontribOrderState {
 impl PcontribOrderState {
     #[inline]
     pub const fn from_pad(pad: [u8; 3]) -> Self {
-        Self {
-            mode: pad[0],
-            flags: pad[1],
-        }
+        Self { mode: pad[0], flags: pad[1] }
     }
 
     #[inline]
@@ -73,12 +70,7 @@ impl PcontribOrderState {
 
     /// Updates ordering state on each pushed `(key_ord, part_id)` entry.
     #[inline]
-    pub fn observe_push(
-        &mut self,
-        prev: Option<(u32, u64)>,
-        key_ord: u32,
-        part_id: u64,
-    ) -> PcontribPushAction {
+    pub fn observe_push(&mut self, prev: Option<(u32, u64)>, key_ord: u32, part_id: u64) -> PcontribPushAction {
         if self.mode == PCW_MODE_SORT {
             return PcontribPushAction::PushToSort;
         }
@@ -273,13 +265,7 @@ impl EmCopySpanCoalescer {
     /// *before* flushing any returned span.
     /// Returns `(span_to_flush, entry_dst_off)`.
     #[inline]
-    pub fn push(
-        &mut self,
-        src_idx: usize,
-        src_off: u64,
-        len: u64,
-        cur_written_off: u64,
-    ) -> (Option<EmCopySpan>, u64) {
+    pub fn push(&mut self, src_idx: usize, src_off: u64, len: u64, cur_written_off: u64) -> (Option<EmCopySpan>, u64) {
         if let Some(p) = &mut self.pending {
             if p.src_idx == src_idx && p.src_off + p.len == src_off {
                 let entry_dst = p.dst_off + p.len;
@@ -288,20 +274,10 @@ impl EmCopySpanCoalescer {
             }
             let flushed = *p;
             let next_dst = flushed.dst_off + flushed.len;
-            *p = EmCopySpan {
-                src_idx,
-                src_off,
-                len,
-                dst_off: next_dst,
-            };
+            *p = EmCopySpan { src_idx, src_off, len, dst_off: next_dst };
             return (Some(flushed), next_dst);
         }
-        self.pending = Some(EmCopySpan {
-            src_idx,
-            src_off,
-            len,
-            dst_off: cur_written_off,
-        });
+        self.pending = Some(EmCopySpan { src_idx, src_off, len, dst_off: cur_written_off });
         (None, cur_written_off)
     }
 
@@ -335,11 +311,7 @@ impl ViaGroupRun {
 
     #[inline]
     pub fn with_cap(cap: usize) -> Self {
-        Self {
-            ents: Vec::new(),
-            cap,
-            materialized: true,
-        }
+        Self { ents: Vec::new(), cap, materialized: true }
     }
 
     #[inline]

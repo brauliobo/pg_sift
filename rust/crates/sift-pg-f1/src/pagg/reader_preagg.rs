@@ -49,8 +49,7 @@ pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrc
     if sp.off {
         return;
     }
-    out.dsets
-        .copy_from_slice(&sp.dsets[..SIFT_SRC_CAL as usize]);
+    out.dsets.copy_from_slice(&sp.dsets[..SIFT_SRC_CAL as usize]);
     for c in 0..SIFT_COL_MAX_COLS {
         if (out.npres as usize) >= SIFT_SRC_MAX_DIMS {
             break;

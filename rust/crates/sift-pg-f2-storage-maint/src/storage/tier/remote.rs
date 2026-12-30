@@ -5,21 +5,17 @@ pub(crate) use crate::f2::storage::tier::cache_api::{
     sift_tier_cache_slot_gen, sift_tier_cache_stage_abort, sift_tier_cache_stage_commit,
 };
 pub(crate) use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC,
-    write_tier_err,
+    SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
 use crate::f2::storage::tier::io::sift_tier_key_ok;
 pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
-pub(crate) use crate::f2::storage::tier::obj_parse::{
-    sift_tier_obj_parse_v2_idx_block, sift_tier_ranges_cover,
-};
+pub(crate) use crate::f2::storage::tier::obj_parse::{sift_tier_obj_parse_v2_idx_block, sift_tier_ranges_cover};
 use crate::f2::storage::tier::policy::op_dispatch::sift_r3_cache_read_staged_try;
 pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_pf_read_try;
 use crate::f2::storage::tier::prefetch::{CRemoteRange, CTierVia, sift_tier_pf_close};
 use crate::f2::storage::tier::upload::{
-    CRemoteIdxEntry, CRemoteRootMeta, CTierIdxLeafCache, CTierReadStage, CTierRemote, cstr_str,
-    header_names_ref, sift_tier_obj_parse_header, sift_tier_obj_parse_tail,
-    sift_tier_obj_parse_v2_root, stream_base,
+    CRemoteIdxEntry, CRemoteRootMeta, CTierIdxLeafCache, CTierReadStage, CTierRemote, cstr_str, header_names_ref,
+    sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_obj_parse_v2_root, stream_base,
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
@@ -51,11 +47,7 @@ fn cache_read_staged(
         )
     }
 }
-fn remote_load_v2(
-    via: &CTierVia,
-    r: &mut CTierRemote,
-    tier_err: *mut SiftTierErrC,
-) -> Result<c_int, SiftError> {
+fn remote_load_v2(via: &CTierVia, r: &mut CTierRemote, tier_err: *mut SiftTierErrC) -> Result<c_int, SiftError> {
     unsafe {
         let root_off = u64::from_le_bytes(r.ref_data.tail[0..8].try_into().unwrap_or([0; 8]));
         let root_len = u32::from_le_bytes(r.ref_data.tail[8..12].try_into().unwrap_or([0; 4]));
@@ -71,15 +63,7 @@ fn remote_load_v2(
         }
         let mut root = vec![0u8; root_len as usize];
         let mut stage = CTierReadStage::default();
-        let mut rc = cache_read_staged(
-            via,
-            r,
-            root_off,
-            u64::from(root_len),
-            root.as_mut_ptr(),
-            &mut stage,
-            tier_err,
-        )?;
+        let mut rc = cache_read_staged(via, r, root_off, u64::from(root_len), root.as_mut_ptr(), &mut stage, tier_err)?;
         let mut rmeta = CRemoteRootMeta::default();
         if rc == SIFT_TIER_OK {
             rc = sift_tier_obj_parse_v2_root(
@@ -117,11 +101,7 @@ fn remote_load_v2(
         Ok(rc)
     }
 }
-fn remote_load(
-    via: &CTierVia,
-    r: &mut CTierRemote,
-    tier_err: *mut SiftTierErrC,
-) -> Result<c_int, SiftError> {
+fn remote_load(via: &CTierVia, r: &mut CTierRemote, tier_err: *mut SiftTierErrC) -> Result<c_int, SiftError> {
     unsafe {
         if (r.ref_data.flags & SIFT_TIER_OBJ_V2) != 0 {
             return remote_load_v2(via, r, tier_err);
@@ -136,8 +116,7 @@ fn remote_load(
         }
         let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
         let mut stage = CTierReadStage::default();
-        let mut rc =
-            cache_read_staged(via, r, 0, hdr_sz, first.as_mut_ptr(), &mut stage, tier_err)?;
+        let mut rc = cache_read_staged(via, r, 0, hdr_sz, first.as_mut_ptr(), &mut stage, tier_err)?;
         if rc == SIFT_TIER_OK {
             rc = sift_tier_obj_parse_header(first.as_ptr().cast(), &mut r.hdr, tier_err);
         }
@@ -146,13 +125,7 @@ fn remote_load(
             rc = header_names_ref(&r.hdr, &r.ref_data, ks, tier_err);
         }
         if rc != SIFT_TIER_OK {
-            sift_tier_cache_stage_abort(
-                via.cache.cast(),
-                (&raw const r.ref_data),
-                &mut stage,
-                0,
-                hdr_sz,
-            );
+            sift_tier_cache_stage_abort(via.cache.cast(), (&raw const r.ref_data), &mut stage, 0, hdr_sz);
             return Ok(rc);
         }
         sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage);
@@ -172,35 +145,16 @@ fn remote_load(
             }
         }
         if rc != SIFT_TIER_OK {
-            sift_tier_cache_stage_abort(
-                via.cache.cast(),
-                (&raw const r.ref_data),
-                &mut stage,
-                hdr_sz,
-                img_len,
-            );
+            sift_tier_cache_stage_abort(via.cache.cast(), (&raw const r.ref_data), &mut stage, hdr_sz, img_len);
             return Ok(rc);
         }
         sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage);
         let tail_len = r.hdr.total_len - r.hdr.footer_off;
         let mut tail = vec![0u8; tail_len as usize];
         stage = CTierReadStage::default();
-        rc = cache_read_staged(
-            via,
-            r,
-            r.hdr.footer_off,
-            tail_len,
-            tail.as_mut_ptr(),
-            &mut stage,
-            tier_err,
-        )?;
+        rc = cache_read_staged(via, r, r.hdr.footer_off, tail_len, tail.as_mut_ptr(), &mut stage, tier_err)?;
         if rc == SIFT_TIER_OK {
-            rc = sift_tier_obj_parse_tail(
-                &r.hdr,
-                tail.as_ptr().cast(),
-                (&raw mut r.ranges).cast(),
-                tier_err,
-            );
+            rc = sift_tier_obj_parse_tail(&r.hdr, tail.as_ptr().cast(), (&raw mut r.ranges).cast(), tier_err);
         }
         if rc == SIFT_TIER_OK {
             sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage);
@@ -260,23 +214,13 @@ fn verify_run_ranges(
         let start = r_first.off;
         let bytes = r_last.off + u64::from(r_last.len) - start;
         let direct = from == start && to - from == bytes;
-        let mut owned_buf = if direct {
-            Vec::new()
-        } else {
-            vec![0u8; bytes as usize]
-        };
+        let mut owned_buf = if direct { Vec::new() } else { vec![0u8; bytes as usize] };
         let whole_ptr = if direct { dst } else { owned_buf.as_mut_ptr() };
         let base = stream_base(r);
         let mut stage = CTierReadStage::default();
-        let mut rc =
-            cache_read_staged(via, r, base + start, bytes, whole_ptr, &mut stage, tier_err)?;
+        let mut rc = cache_read_staged(via, r, base + start, bytes, whole_ptr, &mut stage, tier_err)?;
         let whole_s = opt_slice(whole_ptr, bytes as usize);
-        for (i, &g) in ranges
-            .iter()
-            .enumerate()
-            .skip(first as usize)
-            .take((last - first + 1) as usize)
-        {
+        for (i, &g) in ranges.iter().enumerate().skip(first as usize).take((last - first + 1) as usize) {
             if rc != SIFT_TIER_OK {
                 break;
             }
@@ -296,12 +240,7 @@ fn verify_run_ranges(
             if track_gen {
                 let vgen = opt_slice_mut(r.verified_gen, r.hdr.nranges as usize);
                 if !vgen.is_empty() {
-                    for (i, &g) in ranges
-                        .iter()
-                        .enumerate()
-                        .skip(first as usize)
-                        .take((last - first + 1) as usize)
-                    {
+                    for (i, &g) in ranges.iter().enumerate().skip(first as usize).take((last - first + 1) as usize) {
                         let sg = sift_tier_cache_slot_gen(
                             via.cache.cast(),
                             (&raw const r.ref_data),
@@ -318,13 +257,7 @@ fn verify_run_ranges(
                 sift_pg_base::guard::write_slice(dst, &whole_s[from_off..from_off + copy_len]);
             }
         } else {
-            sift_tier_cache_stage_abort(
-                via.cache.cast(),
-                (&raw const r.ref_data),
-                &mut stage,
-                base + start,
-                bytes,
-            );
+            sift_tier_cache_stage_abort(via.cache.cast(), (&raw const r.ref_data), &mut stage, base + start, bytes);
         }
         Ok(rc)
     }
@@ -442,16 +375,12 @@ pub(crate) fn remote_read_impl(
             return Ok(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
-                &format!(
-                    "the range [{off}, +{len}) is outside the stream of {} bytes",
-                    r.hdr.stream_len
-                ),
+                &format!("the range [{off}, +{len}) is outside the stream of {} bytes", r.hdr.stream_len),
             ));
         }
         if !r.pf.is_null() {
             let mut handled = false;
-            let pst =
-                sift_r3_pf_read_try(r.pf.cast(), off, len, dst.cast(), &mut handled, tier_err)?;
+            let pst = sift_r3_pf_read_try(r.pf.cast(), off, len, dst.cast(), &mut handled, tier_err)?;
             if handled {
                 return Ok(pst);
             }
@@ -498,9 +427,7 @@ pub(crate) fn remote_read_impl(
                     let (mut last, mut end) = (i, ri.off + u64::from(ri.len));
                     for cand in (i + 1)..(first + n) {
                         let rn = leaf_s[cand as usize];
-                        if rn.off != end
-                            || end + u64::from(rn.len) - ri.off > u64::from(SIFT_TIER_MAX_RUN_BYTES)
-                        {
+                        if rn.off != end || end + u64::from(rn.len) - ri.off > u64::from(SIFT_TIER_MAX_RUN_BYTES) {
                             break;
                         }
                         last = cand;
@@ -564,8 +491,7 @@ pub(crate) fn remote_read_impl(
             let rc = if verified {
                 let base = stream_base(r);
                 let mut stage = CTierReadStage::default();
-                let mut rc_v =
-                    cache_read_staged(via, r, base + at, to - at, out_p, &mut stage, tier_err)?;
+                let mut rc_v = cache_read_staged(via, r, base + at, to - at, out_p, &mut stage, tier_err)?;
                 if rc_v == SIFT_TIER_OK && stage.had_miss {
                     sift_tier_cache_stage_abort(
                         via.cache.cast(),
@@ -578,9 +504,7 @@ pub(crate) fn remote_read_impl(
                     if vgen.len() > last as usize {
                         vgen[i as usize..=last as usize].fill(0);
                     }
-                    rc_v = verify_run_ranges(
-                        via, r, rem_ranges, i, last, true, at, to, out_p, tier_err,
-                    )?;
+                    rc_v = verify_run_ranges(via, r, rem_ranges, i, last, true, at, to, out_p, tier_err)?;
                 } else if rc_v != SIFT_TIER_OK {
                     sift_tier_cache_stage_abort(
                         via.cache.cast(),
@@ -605,10 +529,7 @@ pub(crate) fn remote_read_impl(
             return Ok(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_CORRUPT,
-                &format!(
-                    "bytes {at} to {} of the stream of object {ks} are in no range with a checksum",
-                    off + len
-                ),
+                &format!("bytes {at} to {} of the stream of object {ks} are in no range with a checksum", off + len),
             ));
         }
         Ok(SIFT_TIER_OK)
@@ -620,12 +541,7 @@ pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
         if !rem.pf.is_null() {
             sift_tier_pf_close(rem.pf);
         }
-        for ptr_free in [
-            rem.image.cast::<u8>(),
-            rem.ranges.cast(),
-            rem.verified_gen.cast(),
-            rem.root_entries.cast(),
-        ] {
+        for ptr_free in [rem.image.cast::<u8>(), rem.ranges.cast(), rem.verified_gen.cast(), rem.root_entries.cast()] {
             sift_pg_base::guard::free_opt(ptr_free);
         }
         for slot in &rem.leaf_cache {
@@ -648,11 +564,7 @@ pub unsafe fn sift_rs_tier_remote_open(
         out_r.write(ptr::null_mut());
         if !sift_tier_key_ok(key) {
             let ks = cstr_str(key);
-            rc_out.write(write_tier_err(
-                tier_err,
-                SIFT_TIER_E_ARG,
-                &format!("{ks} is not an object name"),
-            ));
+            rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name")));
             return Ok(());
         }
         let raw = pg_alloc_cur(size_of::<CTierRemote>(), true)?.cast::<CTierRemote>();

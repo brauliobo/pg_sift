@@ -59,11 +59,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         }
         let nedit = edr.nadded + edr.nremoved;
         let try_patch = if edr.exact && nedit <= SIFT_SCOPE_PATCH_MEMBERS {
-            if r.is_null() {
-                true
-            } else {
-                parts_clean(m, &*r, e)?
-            }
+            if r.is_null() { true } else { parts_clean(m, &*r, e)? }
         } else {
             false
         };
@@ -76,16 +72,9 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
                 scube_init_inner(out, shape)?;
             }
             let mut patch_res = 0u32;
-            if let Err(e) = sift_f2a_scope_cube_patch(
-                out,
-                qr,
-                e,
-                edr.added,
-                edr.nadded,
-                edr.removed,
-                edr.nremoved,
-                &mut patch_res,
-            ) {
+            if let Err(e) =
+                sift_f2a_scope_cube_patch(out, qr, e, edr.added, edr.nadded, edr.removed, edr.nremoved, &mut patch_res)
+            {
                 sift_scube_free(out);
                 return Err(e);
             }
@@ -183,13 +172,8 @@ unsafe fn key_granules_slice(
         let mut got = 0u32;
         sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got)?;
         let want = span_granules(m, r, span, nrefs)?;
-        let unfilt = if q.is_null() {
-            false
-        } else {
-            (&*q).unfiltered_excl
-        };
-        let want_filter =
-            (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !unfilt;
+        let unfilt = if q.is_null() { false } else { (&*q).unfiltered_excl };
+        let want_filter = (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !unfilt;
         let mut read = 0u32;
         for w in want {
             let gidx = refs[w as usize].global_granule_idx;
@@ -253,10 +237,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if span.all {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope slice: a span of the time leaf",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope slice: a span of the time leaf"));
         }
         if span_empty(&span) {
             return Ok(0);

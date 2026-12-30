@@ -26,11 +26,7 @@ const fn align_up(v: usize, a: usize) -> usize {
 }
 #[inline]
 pub const fn sift_rs_par_mq_size_for(n_workers: c_int) -> usize {
-    if n_workers >= SIFT_RADIX_MQ_WIDE_WORKERS {
-        SIFT_RADIX_MQ_WIDE_SIZE
-    } else {
-        SIFT_RADIX_MQ_SIZE
-    }
+    if n_workers >= SIFT_RADIX_MQ_WIDE_WORKERS { SIFT_RADIX_MQ_WIDE_SIZE } else { SIFT_RADIX_MQ_SIZE }
 }
 pub fn sift_rs_par_coord_size_custom(
     coord_sizeof: usize,
@@ -73,11 +69,7 @@ pub unsafe fn sift_rs_radix_take_chunk(
             return SIFT_RADIX_NO_CHUNK;
         }
         if *pn == *pe {
-            let batch = if max_chunks >= SIFT_RADIX_BATCH_POOL * n_participants {
-                SIFT_RADIX_CHUNK_BATCH
-            } else {
-                1
-            };
+            let batch = if max_chunks >= SIFT_RADIX_BATCH_POOL * n_participants { SIFT_RADIX_CHUNK_BATCH } else { 1 };
             let got = (*next_free_chunk).fetch_add(batch, Ordering::SeqCst);
             *pn = got;
             *pe = got.saturating_add(batch);
@@ -127,11 +119,7 @@ pub unsafe fn sift_rs_radix_reserve_fast(
 pub fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32 {
     size_of::<CSiftAggDistRec>() as u32
         + if plen >= PLEN_BIG { 4 } else { 0 }
-        + if (flags & AGGREC_DIST_FUSED) != 0 {
-            8
-        } else {
-            0
-        }
+        + if (flags & AGGREC_DIST_FUSED) != 0 { 8 } else { 0 }
 }
 #[derive(Debug)]
 pub struct SiftRsDistFillValueArgs {
@@ -146,17 +134,7 @@ pub struct SiftRsDistFillValueArgs {
     pub plen: u32,
 }
 pub unsafe fn sift_rs_dist_fill_value(
-    SiftRsDistFillValueArgs {
-        rec,
-        rlen,
-        flags,
-        slot,
-        hash,
-        value,
-        mask,
-        prefix,
-        plen,
-    }: SiftRsDistFillValueArgs,
+    SiftRsDistFillValueArgs { rec, rlen, flags, slot, hash, value, mask, prefix, plen }: SiftRsDistFillValueArgs,
 ) {
     unsafe {
         let h = CSiftAggDistRec {
@@ -209,10 +187,7 @@ pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const sift_abi::PgNode) -> bool 
                 ptr::read_unaligned(call.add(CALL_OFF_ARG + COL_OFF_TYPID).cast::<u32>()),
                 ptr::read_unaligned(call.add(CALL_OFF_ARG + COL_OFF_SCALE).cast::<i32>()),
             );
-            let is_dist = matches!(
-                kind,
-                SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-            );
+            let is_dist = matches!(kind, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT);
             if is_dist {
                 if kind != SAGG_COUNT_DISTINCT || nxcols != 0 || scale == SIFT_AGG_SCALE_DATUM {
                     return false;

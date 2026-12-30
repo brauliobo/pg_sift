@@ -81,16 +81,14 @@ pub(crate) fn place_v3_branch_at<H: DerivedPageHost>(
             *reused += 1;
             pages[lvl_off + at] = ob;
             host.note_v3_branch_summary();
-            seps[lvl_off + at] =
-                crate::dir_codec::summarize_v3_branch(&seps[child_base..child_base + n], ob);
+            seps[lvl_off + at] = crate::dir_codec::summarize_v3_branch(&seps[child_base..child_base + n], ob);
             return Ok(None);
         }
     }
     let blk = host.alloc_meta()?;
     pages[lvl_off + at] = blk;
     host.note_v3_branch_summary();
-    seps[lvl_off + at] =
-        crate::dir_codec::summarize_v3_branch(&seps[child_base..child_base + n], blk);
+    seps[lvl_off + at] = crate::dir_codec::summarize_v3_branch(&seps[child_base..child_base + n], blk);
     Ok(Some(blk))
 }
 
@@ -110,10 +108,7 @@ pub trait DerivedRecStream {
 }
 
 /// Builds and seals a `SIFT_PT_DERIVED_LINK` page containing `payload`.
-pub(crate) fn seal_derived_page(
-    generation: u64,
-    payload: &[u8],
-) -> Result<[u8; BLCKSZ], SiftError> {
+pub(crate) fn seal_derived_page(generation: u64, payload: &[u8]) -> Result<[u8; BLCKSZ], SiftError> {
     let mut img = [0u8; BLCKSZ];
     let mut pw = PageWriter::init(&mut img, SiftPageType::DerivedLink, generation, 0);
     pw.write_payload_at(0, payload)?;
@@ -129,8 +124,7 @@ pub(crate) fn open_derived_page<'a>(
     what: &str,
 ) -> Result<&'a [u8], SiftError> {
     let pr = PageReader::open(raw).map_err(|_| corrupt_blk(blk, what))?;
-    pr.expect(SiftPageType::DerivedLink, expected_gen, 0)
-        .map_err(|_| corrupt_blk(blk, what))?;
+    pr.expect(SiftPageType::DerivedLink, expected_gen, 0).map_err(|_| corrupt_blk(blk, what))?;
     if !pr.sum_ok() {
         return Err(corrupt_blk(blk, what));
     }
@@ -161,12 +155,7 @@ pub(crate) fn flush_batch<H: DerivedPageHost>(
 #[inline]
 pub(crate) fn rec_key_fields(raw: &[u8; 384]) -> (u64, u64, u32, u32) {
     if let Ok(r) = crate::record::DerivedRecord::decode(raw) {
-        return (
-            r.link.src_gen,
-            r.link.derived_gen,
-            r.granule,
-            r.granule_span(),
-        );
+        return (r.link.src_gen, r.link.derived_gen, r.granule, r.granule_span());
     }
     let src_gen = u64::from_le_bytes(raw[0..8].try_into().unwrap_or([0; 8]));
     let derived_gen = u64::from_le_bytes(raw[8..16].try_into().unwrap_or([0; 8]));

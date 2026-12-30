@@ -1,7 +1,6 @@
 pub(crate) use crate::c::sift_host_pin_heap;
 use crate::f2::storage::abi::base::{
-    pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
-    sift_f2d_repalloc_huge,
+    pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_repalloc_huge,
 };
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -14,30 +13,27 @@ use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 pub use crate::host::sift_part_lock_acquire;
 pub(crate) use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
-    CSiftLineageFoldBuf, sift_derived_request_for_base, sift_maint_step_active,
-    sift_maint_worker_budget_bytes, sift_mem_budget_bytes, sift_mem_end, sift_mem_init_sub,
-    sift_mem_used,
+    CSiftLineageFoldBuf, sift_derived_request_for_base, sift_maint_step_active, sift_maint_worker_budget_bytes,
+    sift_mem_budget_bytes, sift_mem_end, sift_mem_init_sub, sift_mem_used,
 };
 use crate::storage::compact::runner::compact_api::sift_compact_batch_write;
 use crate::storage::compact::runner::pg_try::{
-    CSiftCompactBatch, CSiftCompactChunk, CommitLockGuard, DepHintGuard, McxtOwnedGuard,
-    McxtSwitchGuard, PG_EXCLUSIVE_LOCK, PageLockGuard, PartLockGuard, SIFT_BLCKSZ,
-    SIFT_BUDGET_MAINT_MEM, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_MAX_PART_LEVEL, SIFT_PART_CHANGE,
-    pg_try, pg_try_void, run_pg_call, sift_f2c_compact_visit, sift_f2c_interrupts_hold,
+    CSiftCompactBatch, CSiftCompactChunk, CommitLockGuard, DepHintGuard, McxtOwnedGuard, McxtSwitchGuard,
+    PG_EXCLUSIVE_LOCK, PageLockGuard, PartLockGuard, SIFT_BLCKSZ, SIFT_BUDGET_MAINT_MEM, SIFT_F2_LINEAGE_LOCK_BLKNO,
+    SIFT_MAX_PART_LEVEL, SIFT_PART_CHANGE, pg_try, pg_try_void, run_pg_call, sift_f2c_compact_visit,
+    sift_f2c_interrupts_hold,
 };
 use crate::storage::compact::runner::rust_deps::{
-    sift_col_meta_maybe_upgrade_24, sift_fsm_meta_pool_drain, sift_manifest_batch_begin,
-    sift_manifest_batch_end, sift_manifest_batch_publish, sift_manifest_batch_put,
-    sift_manifest_batch_retire, sift_manifest_batch_set_scope_ref,
+    sift_col_meta_maybe_upgrade_24, sift_fsm_meta_pool_drain, sift_manifest_batch_begin, sift_manifest_batch_end,
+    sift_manifest_batch_publish, sift_manifest_batch_put, sift_manifest_batch_retire,
+    sift_manifest_batch_set_scope_ref,
 };
 use crate::storage::compact::runner::xform_lineage_api::{
-    SiftTransformDraftCaptureGenericArgs, sift_transform_collect_inline_inputs,
-    sift_transform_draft_add_folds, sift_transform_draft_capture_generic,
-    sift_transform_draft_clone,
+    SiftTransformDraftCaptureGenericArgs, sift_transform_collect_inline_inputs, sift_transform_draft_add_folds,
+    sift_transform_draft_capture_generic, sift_transform_draft_clone,
 };
 use crate::storage::compact::runner::xform_log_api::{
-    sift_transform_abort, sift_transform_commit, sift_transform_dep_hint_begin,
-    sift_transform_prepare_batch,
+    sift_transform_abort, sift_transform_commit, sift_transform_dep_hint_begin, sift_transform_prepare_batch,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -61,24 +57,13 @@ pub unsafe fn sift_f2s_bridge_begin(
     outputs: *const CSiftPartDesc,
     nnew: c_int,
 ) -> c_int {
-    unsafe {
-        crate::host::sift_f2s_bridge_begin(
-            rel,
-            part_id,
-            inputs.cast(),
-            stride,
-            nold,
-            outputs.cast(),
-            nnew,
-        )
-    }
+    unsafe { crate::host::sift_f2s_bridge_begin(rel, part_id, inputs.cast(), stride, nold, outputs.cast(), nnew) }
 }
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_bridge_slot_push, sift_f2c_bridge_slots_finish, sift_f2c_compact_note,
 };
 use sift_pg_core::sys::runtime::spool::{
-    sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind,
-    sift_spool_write,
+    sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind, sift_spool_write,
 };
 fn batch_output_budget(entry: *const CSiftPartitionEntry) -> usize {
     let est_parts = if !entry.is_null() {
@@ -88,9 +73,7 @@ fn batch_output_budget(entry: *const CSiftPartitionEntry) -> usize {
         0
     };
     let maint_budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
-    est_parts
-        .saturating_mul(size_of::<CSiftPartDesc>())
-        .min(maint_budget)
+    est_parts.saturating_mul(size_of::<CSiftPartDesc>()).min(maint_budget)
 }
 pub unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64) {
     unsafe {
@@ -101,8 +84,7 @@ pub unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64) 
         let ksig = sift_f2_spec_key_sig(br.spec);
         br.list = sift_manifest_batch_begin(br.rel, br.entry, version, ksig).cast();
         br.outputs = sift_spool_budget(batch_output_budget(br.entry)).cast();
-        br.xform_cx =
-            sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift compact xform".as_ptr());
+        br.xform_cx = sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift compact xform".as_ptr());
     }
 }
 unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) {
@@ -114,9 +96,7 @@ unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) 
             br.xforms = if br.xforms.is_null() {
                 pg_alloc(ptr::null_mut(), bytes, true).cast()
             } else {
-                sift_f2d_repalloc_huge(br.xforms.cast(), bytes)
-                    .unwrap_or(ptr::null_mut())
-                    .cast()
+                sift_f2d_repalloc_huge(br.xforms.cast(), bytes).unwrap_or(ptr::null_mut()).cast()
             };
         }
         *br.xforms.add(br.nxforms as usize) = dr;
@@ -175,8 +155,7 @@ pub unsafe fn sift_compact_batch_record_xform(
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(br.xform_cx);
         let mut promoted = ptr::null_mut();
-        let nprom =
-            sift_transform_collect_inline_inputs(br.rel, inputs, stride, nold, &mut promoted);
+        let nprom = sift_transform_collect_inline_inputs(br.rel, inputs, stride, nold, &mut promoted);
         for i in 0..nprom.max(0) as usize {
             batch_push_xform(&mut *b, *promoted.add(i));
         }
@@ -189,24 +168,15 @@ pub unsafe fn sift_compact_batch_record_xform(
         sift_transform_draft_free(draft);
     }
 }
-unsafe fn stage_outputs(
-    br: &mut CSiftCompactBatch,
-    rr: &mut CSiftCompactChunk,
-    res: &mut CSiftCompactResult,
-) {
+unsafe fn stage_outputs(br: &mut CSiftCompactBatch, rr: &mut CSiftCompactChunk, res: &mut CSiftCompactResult) {
     unsafe {
         sift_f2c_compact_visit(32);
         res.nparts_out = rr.nout;
         for i in 0..rr.nout.max(0) as usize {
             let d = &mut *rr.out.add(i);
             sift_manifest_batch_put(br.list.cast(), d);
-            br.plan_rewrites |= d.level == SIFT_MAX_PART_LEVEL as u8
-                || (d.flags & SIFT_PART_FLAG_UNFROZEN as u16) != 0;
-            sift_spool_write(
-                br.outputs.cast(),
-                ptr::from_ref(d).cast(),
-                size_of::<CSiftPartDesc>(),
-            );
+            br.plan_rewrites |= d.level == SIFT_MAX_PART_LEVEL as u8 || (d.flags & SIFT_PART_FLAG_UNFROZEN as u16) != 0;
+            sift_spool_write(br.outputs.cast(), ptr::from_ref(d).cast(), size_of::<CSiftPartDesc>());
             d.header_blk = INVALID_BLOCK_NUMBER;
         }
         rr.nout = 0;
@@ -227,12 +197,7 @@ impl Drop for StageCleanupGuard {
         unsafe {
             sift_derived_list_view_end((*self.run).derived.as_mut_ptr().cast());
             sift_f2c_interrupts_hold(true);
-            sift_compact_release_outputs_quiet(
-                self.rel,
-                self.id,
-                (*self.run).out.cast(),
-                (*self.run).nout,
-            );
+            sift_compact_release_outputs_quiet(self.rel, self.id, (*self.run).out.cast(), (*self.run).nout);
             sift_f2c_interrupts_hold(false);
             sift_mem_end(self.mem);
         }
@@ -253,13 +218,7 @@ pub unsafe fn sift_compact_batch_stage_try(
         let mem_ptr = &raw mut mem;
         let (run_cx, run) = pg_try(move || {
             let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
-            sift_mem_init_sub(
-                mem_ptr,
-                c"f2_compact".as_ptr(),
-                cx,
-                true,
-                sift_maint_worker_budget_bytes(2, 1),
-            );
+            sift_mem_init_sub(mem_ptr, c"f2_compact".as_ptr(), cx, true, sift_maint_worker_budget_bytes(2, 1));
             let r = pg_alloc(cx, size_of::<CSiftCompactChunk>(), true).cast::<CSiftCompactChunk>();
             (cx, r)
         })?;
@@ -285,9 +244,7 @@ pub unsafe fn sift_compact_batch_stage_try(
         Ok(if done { res.bytes_out } else { 0 })
     }
 }
-pub unsafe fn sift_compact_batch_publish_try(
-    b: *mut CSiftCompactBatch,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_compact_batch_publish_try(b: *mut CSiftCompactBatch) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let rel = (*b).rel;
         let br = &mut *b;
@@ -311,15 +268,8 @@ pub unsafe fn sift_compact_batch_publish_try(
         };
         let part_id = (*br.entry).part_id;
         let _part_lock = if bg {
-            let got = pg_try(move || {
-                sift_part_lock_acquire(
-                    rel,
-                    part_id as u32,
-                    SIFT_PART_CHANGE,
-                    PG_EXCLUSIVE_LOCK,
-                    true,
-                )
-            })?;
+            let got =
+                pg_try(move || sift_part_lock_acquire(rel, part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK, true))?;
             if !got {
                 return Ok(false);
             }
@@ -333,22 +283,14 @@ pub unsafe fn sift_compact_batch_publish_try(
         } else {
             None
         };
-        let _commit_lock = if _lineage_lock.is_some() {
-            CommitLockGuard::acquire()
-        } else {
-            None
-        };
+        let _commit_lock = if _lineage_lock.is_some() { CommitLockGuard::acquire() } else { None };
         let ok = pg_try(move || {
             let br2 = &mut *b;
             if br2.nxforms > 0 {
                 br2.xform_prep = sift_transform_prepare_batch(br2.rel, br2.xforms, br2.nxforms);
                 if br2.xform_prep.active {
                     if br2.xform_prep.nold_ext > 0 {
-                        sift_manifest_batch_retire(
-                            br2.list.cast(),
-                            br2.xform_prep.old_ext,
-                            br2.xform_prep.nold_ext,
-                        );
+                        sift_manifest_batch_retire(br2.list.cast(), br2.xform_prep.old_ext, br2.xform_prep.nold_ext);
                     }
                     sift_manifest_batch_set_scope_ref(br2.list, &br2.xform_prep.sref);
                 }
@@ -366,9 +308,7 @@ pub unsafe fn sift_compact_batch_publish_try(
         Ok(true)
     }
 }
-pub unsafe fn sift_compact_batch_publish(
-    b: *mut CSiftCompactBatch,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let rel = (*b).rel;
         let _ = rel;
@@ -386,9 +326,7 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
             pg_try_void(move || sift_f2c_bridge_slots_finish(slots.cast(), committed))?;
             if !br.committed {
                 let caller = sift_f2d_current_mcxt();
-                let cx = pg_try(move || {
-                    sift_mem_allocset_create(caller, c"sift vacuum abandon".as_ptr())
-                })?;
+                let cx = pg_try(move || sift_mem_allocset_create(caller, c"sift vacuum abandon".as_ptr()))?;
                 let _cx_owned = McxtOwnedGuard::new(cx, false);
                 let _sw = McxtSwitchGuard::switch(cx);
                 let part_id = (*br.entry).part_id;
@@ -401,20 +339,11 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
                     let step = size_of::<CSiftPartDesc>();
                     for _ in (0..total).step_by(step) {
                         let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-                        sift_spool_read(
-                            outputs.cast(),
-                            (&raw mut d).cast(),
-                            size_of::<CSiftPartDesc>(),
-                        );
+                        sift_spool_read(outputs.cast(), (&raw mut d).cast(), size_of::<CSiftPartDesc>());
                         if d.header_blk == INVALID_BLOCK_NUMBER {
                             sift_compact_release_outputs_dv(rel, (&raw const d).cast());
                         } else {
-                            sift_compact_release_outputs_quiet(
-                                rel,
-                                part_id,
-                                (&raw mut d).cast(),
-                                1,
-                            );
+                            sift_compact_release_outputs_quiet(rel, part_id, (&raw mut d).cast(), 1);
                         }
                         sift_f2d_mcxt_reset(cx);
                     }

@@ -27,12 +27,8 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
 ) -> bool {
     unsafe {
         let spec_m = spec.cast_mut();
-        let mut a9 = leaf::preaggregate::AggSpecNvec::new(
-            9,
-            ptr::null_mut(),
-            ptr::null_mut::<u8>().cast(),
-            spec_m.cast(),
-        );
+        let mut a9 =
+            leaf::preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut::<u8>().cast(), spec_m.cast());
         let _ = pg_try(|eb| a9.call(eb));
         let nfcols = a9.index0;
         let nflt = a9.index1 as usize;
@@ -50,8 +46,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let arg_p = alloc(nvec * size_of::<*mut CSiftVec>(), 0, true);
         let cl_p = alloc(nflt.max(1) * clause_sz, 0, true);
         let ok_p = alloc(nflt.max(1) * size_of::<bool>(), 0, true);
-        if vec_p.is_null() || val_p.is_null() || arg_p.is_null() || cl_p.is_null() || ok_p.is_null()
-        {
+        if vec_p.is_null() || val_p.is_null() || arg_p.is_null() || cl_p.is_null() || ok_p.is_null() {
             return false;
         }
         let fr = &mut *f;
@@ -63,11 +58,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let vecs = opt_slice_mut(fr.vec, nfcols.max(0) as usize);
         let argvecs = opt_slice_mut(fr.argvec, nvec);
         for (c, v) in vecs.iter_mut().enumerate() {
-            let data = alloc(
-                SIFT_VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
-                SIFT_VEC_ALIGN,
-                false,
-            );
+            let data = alloc(SIFT_VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false);
             if data.is_null() {
                 return false;
             }
@@ -75,12 +66,8 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
             argvecs[fvec + c] = ptr::from_mut(v);
         }
         let clause_ok = opt_slice_mut(fr.clause_ok, nflt);
-        for (k, (ok_slot, flt_expr)) in clause_ok
-            .iter_mut()
-            .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
-                filter_list.cast(),
-            ))
-            .enumerate()
+        for (k, (ok_slot, flt_expr)) in
+            clause_ok.iter_mut().zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(filter_list.cast())).enumerate()
         {
             let mut ba = leaf::preaggregate::AggClauseBind::new(
                 flt_expr.cast(),
@@ -96,13 +83,8 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_clause_npred(
-    clauses: *const sift_abi::PgList,
-    fidx: c_int,
-) -> c_int {
-    let a = unsafe {
-        leaf::preaggregate::Kind::new(1, 2, fidx, -1, crate::common::host_arg(clauses)).query()
-    };
+pub(crate) unsafe fn sift_f2e_pg_clause_npred(clauses: *const sift_abi::PgList, fidx: c_int) -> c_int {
+    let a = unsafe { leaf::preaggregate::Kind::new(1, 2, fidx, -1, crate::common::host_arg(clauses)).query() };
     a.index0
 }
 
@@ -114,9 +96,7 @@ pub(crate) unsafe fn sift_f2e_pg_clause_pred_at(
     group_out: &mut c_int,
     vec_out: &mut c_int,
 ) {
-    let a = unsafe {
-        leaf::preaggregate::Kind::new(1, 2, fidx, p, crate::common::host_arg(clauses)).query()
-    };
+    let a = unsafe { leaf::preaggregate::Kind::new(1, 2, fidx, p, crate::common::host_arg(clauses)).query() };
     *pred_ptr_out = a.arg0;
     *group_out = a.index1;
     *vec_out = a.index2;
@@ -124,14 +104,8 @@ pub(crate) unsafe fn sift_f2e_pg_clause_pred_at(
 
 pub(crate) unsafe fn sift_f2e_pg_pred_info(pred: *const c_void, out: &mut CFilterPredInfo) {
     let a = unsafe {
-        leaf::preaggregate::Kind {
-            oid0: 1,
-            index0: 2,
-            flag0: true,
-            arg0: pred.cast_mut(),
-            ..Default::default()
-        }
-        .query()
+        leaf::preaggregate::Kind { oid0: 1, index0: 2, flag0: true, arg0: pred.cast_mut(), ..Default::default() }
+            .query()
     };
     *out = CFilterPredInfo {
         op: a.oid0,
@@ -147,15 +121,8 @@ pub(crate) unsafe fn sift_f2e_pg_pred_info(pred: *const c_void, out: &mut CFilte
     };
 }
 
-pub(crate) unsafe fn sift_f2e_pg_pred_set_val(
-    pred: *const c_void,
-    idx: u32,
-    is_int: bool,
-    out: *mut SiftColValue,
-) {
-    let _a = unsafe {
-        leaf::preaggregate::Set::new(idx, is_int, crate::common::host_arg(pred), out.cast()).query()
-    };
+pub(crate) unsafe fn sift_f2e_pg_pred_set_val(pred: *const c_void, idx: u32, is_int: bool, out: *mut SiftColValue) {
+    let _a = unsafe { leaf::preaggregate::Set::new(idx, is_int, crate::common::host_arg(pred), out.cast()).query() };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_schema_defs(
@@ -168,11 +135,7 @@ pub(crate) unsafe fn sift_f2e_pg_schema_defs(
     *ndefs_out = sc.ncols;
 }
 
-pub(crate) unsafe fn sift_f2e_pg_col_def_flags(
-    d: *const SiftColDef,
-    is_wide_out: &mut bool,
-    has_path_out: &mut bool,
-) {
+pub(crate) unsafe fn sift_f2e_pg_col_def_flags(d: *const SiftColDef, is_wide_out: &mut bool, has_path_out: &mut bool) {
     let a = unsafe { leaf::preaggregate::ColDefIsWide::new(crate::common::host_arg(d)).query() };
     *is_wide_out = a.flag0;
     *has_path_out = a.flag1;
@@ -187,11 +150,7 @@ pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
     let (pa_m, pb_m) = (pa.cast_mut(), pb.cast_mut());
     let a0 = unsafe { leaf::preaggregate::Spec::new(pa_m, pb_m.cast()).query() };
     let a2 = unsafe { leaf::preaggregate::Vec::new(pa_m).query() };
-    let mut info = CFilterAggBindInfo {
-        fc: a0.arg2.cast(),
-        first: a2.arg9.cast(),
-        ..Default::default()
-    };
+    let mut info = CFilterAggBindInfo { fc: a0.arg2.cast(), first: a2.arg9.cast(), ..Default::default() };
     if !pb.is_null() {
         let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb_m.cast()).query() };
         info.has_cond_streams = a1.flag0;
@@ -265,9 +224,7 @@ pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
     res_mask: &mut u64,
     agg_mode: &mut *const u8,
 ) {
-    let a1 = unsafe {
-        leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), crate::common::host_arg(pb)).query()
-    };
+    let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), crate::common::host_arg(pb)).query() };
     *cd = core::ptr::with_exposed_provenance::<CSiftPreaggCubeDesc>(a1.value2 as usize);
     *fcol_dim = a1.arg7.cast();
     *dict = a1.arg2.cast();
@@ -350,12 +307,8 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     if !failed && heap == base.cast() && !plan_ptr.is_null() {
         let mut st_a = leaf::primitives::F2StoreOpen223::new(base.cast());
         if pg_try(|eb| unsafe { st_a.call(eb) }).is_ok() {
-            let mut sv = leaf::preaggregate::F2SlabView::new(
-                base.cast(),
-                st_a.arg0.cast(),
-                plan_ptr.cast(),
-                scratch.cast(),
-            );
+            let mut sv =
+                leaf::preaggregate::F2SlabView::new(base.cast(), st_a.arg0.cast(), plan_ptr.cast(), scratch.cast());
             if pg_try(|eb| unsafe { sv.call(eb) }).is_ok() {
                 plan_ptr = sv.arg0;
             } else {
@@ -366,16 +319,8 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
         }
     }
     if !failed && let Some(plan) = unsafe { crate::views::PlanView::from_raw(plan_ptr.cast()) } {
-        let mut sm = leaf::primitives::F2StoreOpen {
-            flag0: true,
-            arg0: base.cast(),
-            ..Default::default()
-        };
-        let schema = if pg_try(|eb| unsafe { sm.call(eb) }).is_ok() {
-            sm.arg1
-        } else {
-            ptr::null_mut()
-        };
+        let mut sm = leaf::primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
+        let schema = if pg_try(|eb| unsafe { sm.call(eb) }).is_ok() { sm.arg1 } else { ptr::null_mut() };
         let store_m = store.cast_mut();
         for (p, part_e) in plan.partitions().iter().enumerate() {
             if sampled >= 64 || failed {
@@ -426,19 +371,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                         let fidx = mask.trailing_zeros() as c_int;
                         mask &= mask - 1;
                         let nrows = u32::from(gdirs[g as usize].nrows);
-                        if !unsafe {
-                            check_fn(
-                                f,
-                                first,
-                                schema.cast(),
-                                base.cast(),
-                                part.cast(),
-                                zs,
-                                g,
-                                nrows,
-                                fidx,
-                            )
-                        } {
+                        if !unsafe { check_fn(f, first, schema.cast(), base.cast(), part.cast(), zs, g, nrows, fidx) } {
                             all_empty = false;
                             break;
                         }
@@ -453,11 +386,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     }
     drop(_mcxt);
     let _ = pg_try(|eb| unsafe { sift_host_pg_mcxt_delete(scratch, eb) });
-    if failed || sampled == 0 {
-        1.0
-    } else {
-        (residual as f64) / (sampled as f64)
-    }
+    if failed || sampled == 0 { 1.0 } else { (residual as f64) / (sampled as f64) }
 }
 
 pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(

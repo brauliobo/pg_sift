@@ -1,16 +1,13 @@
 use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_decompress,
-    sift_host_zstd_compress, sift_host_zstd_decompress,
+    sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_decompress, sift_host_zstd_compress,
+    sift_host_zstd_decompress,
 };
 use crate::host::sift_colz_compress;
 use crate::scope::store::dj_rt::{
-    sift_f2b_hook_dj_corrupt, sift_f2b_hook_dj_open_attach, sift_f2b_hook_dj_read_sec,
-    sift_f2b_hook_dj_sec_info, sift_f2b_hook_dj_verify_finish, sift_f2b_hook_dj_write_base_info,
-    sift_f2b_hook_dj_write_commit,
+    sift_f2b_hook_dj_corrupt, sift_f2b_hook_dj_open_attach, sift_f2b_hook_dj_read_sec, sift_f2b_hook_dj_sec_info,
+    sift_f2b_hook_dj_verify_finish, sift_f2b_hook_dj_write_base_info, sift_f2b_hook_dj_write_commit,
 };
-use crate::scope::store::{
-    CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, host_palloc, host_pfree,
-};
+use crate::scope::store::{CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, host_palloc, host_pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -19,8 +16,8 @@ use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_journal::{
     SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_KNOWN_FLAGS, SIFT_SCOPE_DJ_LZ4,
-    SIFT_SCOPE_DJ_MAX_RAW_BYTES, SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD,
-    dj_needs_out_of_line, dj_write_exceeds_budget,
+    SIFT_SCOPE_DJ_MAX_RAW_BYTES, SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD, dj_needs_out_of_line,
+    dj_write_exceeds_budget,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
@@ -68,45 +65,24 @@ fn decode_dj_payload_palloc(
         let mut eb = SiftErrBuf::default();
         if (hdr.flags & (SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0 {
             let is_zstd = (hdr.flags & SIFT_SCOPE_DJ_ZSTD) != 0;
-            let alg = if is_zstd {
-                i32::from(SIFT_CC_ALG_ZSTD)
-            } else {
-                i32::from(SIFT_CC_ALG_LZ4)
-            };
+            let alg = if is_zstd { i32::from(SIFT_CC_ALG_ZSTD) } else { i32::from(SIFT_CC_ALG_LZ4) };
             let mut comp = vec![0u8; (hdr.comp_len as usize).max(1)];
-            if let Err(e) = sift_f2b_hook_dj_read_sec(
-                rel,
-                part,
-                hdr_sz,
-                u64::from(hdr.comp_len),
-                comp.as_mut_ptr().cast(),
-            ) {
+            if let Err(e) =
+                sift_f2b_hook_dj_read_sec(rel, part, hdr_sz, u64::from(hdr.comp_len), comp.as_mut_ptr().cast())
+            {
                 host_pfree(raw_ptr);
                 return Err(e);
             }
-            if let Err(e) = crate::scope::store::chunk::tree_read::sift_f2b_hook_colz_require(
-                alg,
-                c"scope delta journal".as_ptr(),
-            ) {
+            if let Err(e) =
+                crate::scope::store::chunk::tree_read::sift_f2b_hook_colz_require(alg, c"scope delta journal".as_ptr())
+            {
                 host_pfree(raw_ptr);
                 return Err(e);
             }
             let dst_st = if is_zstd {
-                sift_host_zstd_decompress(
-                    comp.as_ptr(),
-                    hdr.comp_len as usize,
-                    raw_ptr,
-                    raw_len,
-                    &mut eb,
-                )
+                sift_host_zstd_decompress(comp.as_ptr(), hdr.comp_len as usize, raw_ptr, raw_len, &mut eb)
             } else {
-                sift_host_lz4_decompress(
-                    comp.as_ptr(),
-                    hdr.comp_len as usize,
-                    raw_ptr,
-                    raw_len,
-                    &mut eb,
-                )
+                sift_host_lz4_decompress(comp.as_ptr(), hdr.comp_len as usize, raw_ptr, raw_len, &mut eb)
             };
             if dst_st != SiftStatus::Ok {
                 host_pfree(raw_ptr);
@@ -117,9 +93,7 @@ fn decode_dj_payload_palloc(
                 host_pfree(raw_ptr);
                 return Ok(ptr::null_mut());
             }
-            if let Err(e) =
-                sift_f2b_hook_dj_read_sec(rel, part, hdr_sz, u64::from(hdr.raw_len), raw_ptr.cast())
-            {
+            if let Err(e) = sift_f2b_hook_dj_read_sec(rel, part, hdr_sz, u64::from(hdr.raw_len), raw_ptr.cast()) {
                 host_pfree(raw_ptr);
                 return Err(e);
             }
@@ -161,8 +135,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_open(
     let ok = {
         let mut __ho_val = false;
         let output = &mut __ho_val;
-        (unsafe { sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m.cast(), flags, output) })
-            .map(|()| __ho_val)
+        (unsafe { sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m.cast(), flags, output) }).map(|()| __ho_val)
     }?;
     *ok_out = ok;
     Ok(())
@@ -174,19 +147,11 @@ pub(crate) unsafe fn sift_rs_f2b_dj_verify(
     unsafe {
         let mut hdr = CScopeDeltaJournalHdr::default();
         if !read_dj_hdr_inner(rel, part, &mut hdr)? {
-            return sift_f2b_hook_dj_corrupt(
-                rel,
-                part.cast(),
-                c"Invalid scope delta journal header.".as_ptr(),
-            );
+            return sift_f2b_hook_dj_corrupt(rel, part.cast(), c"Invalid scope delta journal header.".as_ptr());
         }
         let raw = decode_dj_payload_palloc(rel, part, &hdr)?;
         if raw.is_null() {
-            return sift_f2b_hook_dj_corrupt(
-                rel,
-                part.cast(),
-                c"Damaged scope delta journal payload.".as_ptr(),
-            );
+            return sift_f2b_hook_dj_corrupt(rel, part.cast(), c"Damaged scope delta journal payload.".as_ptr());
         }
         sift_f2b_hook_dj_verify_finish(rel, part.cast(), &raw const hdr, raw)
     }
@@ -212,13 +177,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         }
         let (mut base_gen, mut base_blk, mut base_nbytes64) = (0u64, INVALID_BLOCK_NUMBER, 0u64);
         let mut ok = false;
-        sift_f2b_hook_dj_write_base_info(
-            old.cast(),
-            &mut base_gen,
-            &mut base_blk,
-            &mut base_nbytes64,
-            &mut ok,
-        );
+        sift_f2b_hook_dj_write_base_info(old.cast(), &mut base_gen, &mut base_blk, &mut base_nbytes64, &mut ok);
         if !ok || base_blk == INVALID_BLOCK_NUMBER || base_gen == 0 {
             *wrote_out = false;
             return Ok(());
@@ -230,11 +189,8 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         let has_zstd = sift_host_colz_available(SIFT_CC_ALG_ZSTD);
         let has_lz4 = !has_zstd && sift_host_colz_available(SIFT_CC_ALG_LZ4);
         if has_zstd || has_lz4 {
-            let (alg, flag) = if has_zstd {
-                (SIFT_CC_ALG_ZSTD, SIFT_SCOPE_DJ_ZSTD)
-            } else {
-                (SIFT_CC_ALG_LZ4, SIFT_SCOPE_DJ_LZ4)
-            };
+            let (alg, flag) =
+                if has_zstd { (SIFT_CC_ALG_ZSTD, SIFT_SCOPE_DJ_ZSTD) } else { (SIFT_CC_ALG_LZ4, SIFT_SCOPE_DJ_LZ4) };
             let cap = sift_host_colz_bound(alg, raw_slice.len());
             let mut tmp = vec![0u8; cap.max(1)];
             let mut clen = 0usize;
@@ -276,12 +232,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         let hdr = CScopeDeltaJournalHdr {
             magic: SIFT_SCOPE_DELTA_MAGIC,
             version: SIFT_SCOPE_DELTA_VER,
-            flags: comp_flag
-                | if out_of_line {
-                    SIFT_SCOPE_DJ_OUT_OF_LINE
-                } else {
-                    0
-                },
+            flags: comp_flag | if out_of_line { SIFT_SCOPE_DJ_OUT_OF_LINE } else { 0 },
             base_part_gen: base_gen,
             base_header_blk: base_blk,
             base_nbytes: base_nbytes64.min(u64::from(u32::MAX)) as u32,
@@ -293,10 +244,8 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
             reserved: [if out_of_line { base_nbytes64 } else { 0 }, 0],
         };
         let mut buf = Vec::with_capacity(sec_len as usize);
-        let hdr_bytes = sift_pg_base::guard::opt_slice(
-            (&raw const hdr).cast::<u8>(),
-            size_of::<CScopeDeltaJournalHdr>(),
-        );
+        let hdr_bytes =
+            sift_pg_base::guard::opt_slice((&raw const hdr).cast::<u8>(), size_of::<CScopeDeltaJournalHdr>());
         buf.extend_from_slice(hdr_bytes);
         buf.extend_from_slice(payload);
         sift_f2b_hook_dj_write_commit(

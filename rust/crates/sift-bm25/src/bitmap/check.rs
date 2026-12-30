@@ -5,9 +5,9 @@ use sift_host::SiftError;
 
 use crate::bitmap::blob::ef_decode;
 use crate::bitmap::{
-    PACKED_TYPE, SIFT_BLOB_GROUPED, SIFT_BLOB_LIST, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES,
-    SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SiftTid, ef_highs, ef_l, ef_lows, group_width_ok,
-    grouped_table_bytes, packed_bytes, packed_w_of, popcount,
+    PACKED_TYPE, SIFT_BLOB_GROUPED, SIFT_BLOB_LIST, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES, SIFT_LIST_BLOCK,
+    SIFT_LIST_OB_MAX, SiftTid, ef_highs, ef_l, ef_lows, group_width_ok, grouped_table_bytes, packed_bytes, packed_w_of,
+    popcount,
 };
 use crate::varint::get_varint_n;
 
@@ -142,15 +142,10 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
         if plen > (blob.len() - tables) as u64 {
             return corrupt("GROUPED payload overruns the blob");
         }
-        if wtf
-            && (blob.len() - tables - plen as usize) < 9 * (ng as usize) + (n as usize).div_ceil(2)
-        {
+        if wtf && (blob.len() - tables - plen as usize) < 9 * (ng as usize) + (n as usize).div_ceil(2) {
             return corrupt("GROUPED payload overruns the blob");
         }
-        if read_poff(0) != 0
-            || read_u32(base_off) != 0
-            || read_u32(base_off + 4 * (ng as usize)) != n
-        {
+        if read_poff(0) != 0 || read_u32(base_off) != 0 || read_u32(base_off + 4 * (ng as usize)) != n {
             return corrupt("GROUPED offsets do not start at zero and end at the count");
         }
         let payload = &blob[tables..];
@@ -164,11 +159,7 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
             prev_gid = gid;
             let ctype = (k & 0xFF) as u8;
             let packed = ctype >= PACKED_TYPE;
-            let w = if packed {
-                packed_w_of(ctype)
-            } else {
-                usize::from(ctype & 0x7F)
-            };
+            let w = if packed { packed_w_of(ctype) } else { usize::from(ctype & 0x7F) };
             if !group_width_ok(w) {
                 return corrupt("GROUPED group width is invalid");
             }
@@ -195,11 +186,7 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
                     } else {
                         u32::from_le_bytes([gp[4 * i], gp[4 * i + 1], gp[4 * i + 2], gp[4 * i + 3]])
                     };
-                    let (pg, o) = if es == 2 {
-                        (e >> 8, e & 0xFF)
-                    } else {
-                        (e >> 16, e & 0xFFFF)
-                    };
+                    let (pg, o) = if es == 2 { (e >> 8, e & 0xFF) } else { (e >> 16, e & 0xFFFF) };
                     if (o as usize) >= 8 * w || (pg as usize) >= SIFT_GROUP_PAGES {
                         return corrupt("GROUPED array entry lies outside its page bitmap");
                     }
@@ -269,9 +256,7 @@ fn check_packed(p: &[u8], n: u32, w: usize) -> Result<(), SiftError> {
             }
         }
         if (v as usize) >= 8 * w || (k && v <= prev) {
-            return corrupt(
-                "GROUPED packed offsets are outside their page bitmap or not ascending",
-            );
+            return corrupt("GROUPED packed offsets are outside their page bitmap or not ascending");
         }
         prev = v;
         k = ((last[i >> 3] >> (i & 7)) & 1) == 0;
@@ -287,8 +272,8 @@ pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
     let ob = u32::from(blob[1]);
     let lim = 1u64 << (32 + ob);
     let wtf = ((blob[0] >> 4) & SIFT_F_TF) != 0;
-    let (n64, used) = get_varint_n(&blob[2..])
-        .ok_or_else(|| SiftError::corrupt_data("LIST header overruns the blob"))?;
+    let (n64, used) =
+        get_varint_n(&blob[2..]).ok_or_else(|| SiftError::corrupt_data("LIST header overruns the blob"))?;
     let n = u32::try_from(n64).map_err(|_| SiftError::corrupt_data("LIST count exceeds u32"))?;
     let mut pos = 2 + used;
     if wtf {
@@ -301,17 +286,15 @@ pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
     let mut prev = 0u64;
     for i in (0..n).step_by(SIFT_LIST_BLOCK) {
         let cnt = (n - i).min(SIFT_LIST_BLOCK as u32);
-        let (d, dlen) = get_varint_n(&blob[pos..])
-            .ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
+        let (d, dlen) =
+            get_varint_n(&blob[pos..]).ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
         pos += dlen;
-        let (u1, ulen) = get_varint_n(&blob[pos..])
-            .ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
+        let (u1, ulen) =
+            get_varint_n(&blob[pos..]).ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
         pos += ulen;
         let x0 = prev.saturating_add(d);
         if u1 + 1 < u64::from(cnt) || x0.saturating_add(u1) >= lim {
-            return Err(SiftError::corrupt_data(
-                "LIST block header is out of bounds",
-            ));
+            return Err(SiftError::corrupt_data("LIST block header is out of bounds"));
         }
         let u = u1 + 1;
         let l = ef_l(u, cnt);

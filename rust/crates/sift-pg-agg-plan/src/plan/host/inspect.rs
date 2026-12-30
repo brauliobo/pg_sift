@@ -8,11 +8,7 @@ use sift_pg_sys as pg;
 pub(crate) fn path_outer(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
     unsafe {
         let param = pg::pg_path_param(p.cast());
-        if param.is_null() {
-            ptr::null_mut()
-        } else {
-            pg::pg_param_outer(param).cast()
-        }
+        if param.is_null() { ptr::null_mut() } else { pg::pg_param_outer(param).cast() }
     }
 }
 pub(crate) fn simple_rel(p: *const sift_abi::PgNode, i: i64) -> *mut sift_abi::PgNode {
@@ -57,7 +53,9 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn sift_ap_part_count(p: *const c_void) -> u64;
 }
-pub(crate) use sift_plan_ir::host_inspect_records::{ApIndexRelation, ApInterval, ApPartKey, ApRelation, ApStoreFeatures, Attribute};
+pub(crate) use sift_plan_ir::host_inspect_records::{
+    ApIndexRelation, ApInterval, ApPartKey, ApRelation, ApStoreFeatures, Attribute,
+};
 unsafe extern "C" {
     fn sift_ap_part_key(p: *const c_void, idx: i64) -> ApPartKey;
 }
@@ -93,21 +91,14 @@ pub(crate) fn tuple_attr(desc: *const sift_abi::PgNode, idx: i64) -> Attribute {
     unsafe {
         let n = pg::pg_tupdesc_natts(desc.cast()) as u64;
         if idx as u64 >= n {
-            return Attribute {
-                ty: 0,
-                typmod: 0,
-                collation: 0,
-                flags: n << 32,
-            };
+            return Attribute { ty: 0, typmod: 0, collation: 0, flags: n << 32 };
         }
         let attr = pg::pg_tupdesc_full_attr(desc.cast(), idx as usize);
         Attribute {
             ty: pg::pg_att_type(attr) as u64,
             typmod: pg::pg_att_typmod(attr) as u64,
             collation: pg::pg_att_collation(attr) as u64,
-            flags: (n << 32)
-                | ((pg::pg_att_byval(attr) as u64) << 16)
-                | pg::pg_att_len(attr) as u16 as u64,
+            flags: (n << 32) | ((pg::pg_att_byval(attr) as u64) << 16) | pg::pg_att_len(attr) as u16 as u64,
         }
     }
 }
@@ -115,11 +106,7 @@ pub(crate) fn relation_attr(p: *const sift_abi::PgNode, idx: i64) -> Attribute {
     let desc = relation_desc(p);
     unsafe {
         let attr = pg::pg_tupdesc_full_attr(desc.cast(), (idx - 1) as usize);
-        let generated = attr
-            .byte_add(pg::pg_layout().att_generated)
-            .cast::<u8>()
-            .read()
-            == b's';
+        let generated = attr.byte_add(pg::pg_layout().att_generated).cast::<u8>().read() == b's';
         Attribute {
             ty: pg::pg_att_type(attr) as u64,
             typmod: pg::pg_att_typmod(attr) as u64,
@@ -134,32 +121,15 @@ unsafe extern "C" {
     fn sift_ap_struct_size(id: u64) -> u64;
 }
 pub(crate) fn upper_target(p: *const sift_abi::PgNode, i: u64) -> u64 {
-    unsafe {
-        u64_p(
-            p.byte_add(pg::pg_layout().planner_upper)
-                .cast::<*mut sift_abi::PgNode>()
-                .add(i as usize)
-                .read(),
-        )
-    }
+    unsafe { u64_p(p.byte_add(pg::pg_layout().planner_upper).cast::<*mut sift_abi::PgNode>().add(i as usize).read()) }
 }
 pub(crate) fn append_rel(p: *const sift_abi::PgNode, i: u64) -> *mut sift_abi::PgNode {
     unsafe {
-        p.byte_add(pg::pg_layout().planner_append)
-            .cast::<*mut *mut sift_abi::PgNode>()
-            .read()
-            .add(i as usize)
-            .read()
+        p.byte_add(pg::pg_layout().planner_append).cast::<*mut *mut sift_abi::PgNode>().read().add(i as usize).read()
     }
 }
 pub(crate) fn partition_rel(p: *const sift_abi::PgNode, i: u64) -> *mut sift_abi::PgNode {
-    unsafe {
-        (pg::pg_relopt_parts(p.cast())
-            .add(i as usize)
-            .read()
-            .cast::<c_void>())
-        .cast()
-    }
+    unsafe { (pg::pg_relopt_parts(p.cast()).add(i as usize).read().cast::<c_void>()).cast() }
 }
 pub(crate) fn group_entry(p: *const sift_abi::PgNode) -> u64 {
     unsafe {

@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::distinct::exact::{
-    CSiftDistinctFullStats, DIST_MIN_BUDGET, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP,
-    RsDistinct, SIFT_DIST_CACHE_BYTES, dist_group_bytes, dist_unpack,
+    CSiftDistinctFullStats, DIST_MIN_BUDGET, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP, RsDistinct,
+    SIFT_DIST_CACHE_BYTES, dist_group_bytes, dist_unpack,
 };
 use crate::host::{sift_bsort_end, sift_bsort_spilled_bytes, sift_rs_bsort_next_raw};
 use crate::par::distinct::CSiftDistCache;
@@ -17,10 +17,7 @@ pub struct SpillReadBuf {
 }
 impl SpillReadBuf {
     pub fn new() -> Self {
-        Self {
-            ptr: ptr::null_mut(),
-            cap: 0,
-        }
+        Self { ptr: ptr::null_mut(), cap: 0 }
     }
     pub unsafe fn next_rec(
         &mut self,
@@ -29,16 +26,7 @@ impl SpillReadBuf {
     ) -> Result<Option<(u64, &[u8])>, sift_host::SiftError> {
         unsafe {
             let (mut tag, mut len, mut found, mut _ci) = (0u64, 0u32, false, false);
-            spill_get(
-                spill,
-                part,
-                &mut tag,
-                &mut self.ptr,
-                &mut self.cap,
-                &mut len,
-                &mut found,
-                &mut _ci,
-            )?;
+            spill_get(spill, part, &mut tag, &mut self.ptr, &mut self.cap, &mut len, &mut found, &mut _ci)?;
             if !found {
                 return Ok(None);
             }
@@ -59,12 +47,7 @@ impl BsortGuard {
     pub unsafe fn next_raw<'a>(&self) -> Result<Option<&'a [u8]>, sift_host::SiftError> {
         unsafe {
             let (mut rptr, mut rlen, mut has_row) = (ptr::null(), 0u32, false);
-            sift_pg_base::host_result!(sift_rs_bsort_next_raw(
-                self.0,
-                &mut rptr,
-                &mut rlen,
-                &mut has_row
-            ))?;
+            sift_pg_base::host_result!(sift_rs_bsort_next_raw(self.0, &mut rptr, &mut rlen, &mut has_row))?;
             if !has_row {
                 return Ok(None);
             }
@@ -82,11 +65,7 @@ impl Drop for BsortGuard {
         }
     }
 }
-pub unsafe fn sift_rs_distinct_create(
-    cx: *mut HostMemCtx,
-    budget: u64,
-    has_emit: bool,
-) -> *mut RsDistinct {
+pub unsafe fn sift_rs_distinct_create(cx: *mut HostMemCtx, budget: u64, has_emit: bool) -> *mut RsDistinct {
     Box::into_raw(Box::new(RsDistinct::new(cx, 0, budget, has_emit)))
 }
 pub unsafe fn sift_rs_distinct_drop(p: *mut RsDistinct) {
@@ -104,18 +83,12 @@ pub unsafe fn sift_rs_distinct_drop_mem(p: *mut RsDistinct) {
 pub unsafe fn sift_rs_distinct_set_budget(p: *mut RsDistinct, budget: u64) {
     unsafe { (*p).budget = budget.max(DIST_MIN_BUDGET) };
 }
-pub unsafe fn sift_rs_distinct_visit_values(
-    p: *mut RsDistinct,
-    slots: *const u64,
-    nwords: u32,
-    has_visit: bool,
-) {
+pub unsafe fn sift_rs_distinct_visit_values(p: *mut RsDistinct, slots: *const u64, nwords: u32, has_visit: bool) {
     unsafe {
         let d = &mut *p;
         d.value_slots.clear();
         if !slots.is_null() && nwords > 0 {
-            d.value_slots
-                .extend_from_slice(crate::guard::opt_slice(slots, nwords as usize));
+            d.value_slots.extend_from_slice(crate::guard::opt_slice(slots, nwords as usize));
         }
         d.has_value_visit = has_visit;
     }
@@ -127,11 +100,7 @@ pub(crate) unsafe fn distinct_add(
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
     let d = unsafe { &mut *p };
-    let bytes = if len > 0 {
-        unsafe { crate::guard::opt_slice(key, len as usize) }
-    } else {
-        &[]
-    };
+    let bytes = if len > 0 { unsafe { crate::guard::opt_slice(key, len as usize) } } else { &[] };
     d.add_key(slot, bytes)
 }
 pub unsafe fn sift_rs_distinct_reset(p: *mut RsDistinct) {
@@ -142,12 +111,7 @@ pub unsafe fn sift_rs_distinct_reset(p: *mut RsDistinct) {
     }
     d.resident = DIST_NO_PART;
     for c in &mut d.cache {
-        *c = CSiftDistCache {
-            hash: 0,
-            tag: 0,
-            len1: 0,
-            bytes: [0; SIFT_DIST_CACHE_BYTES],
-        };
+        *c = CSiftDistCache { hash: 0, tag: 0, len1: 0, bytes: [0; SIFT_DIST_CACHE_BYTES] };
     }
     d.finished = false;
     if d.tab.len() > DIST_RESET_CAP {
@@ -214,16 +178,8 @@ pub unsafe extern "C" fn dist_packed_cmp(
         if c != core::cmp::Ordering::Equal {
             return c as i32;
         }
-        let gla = if d.has_emit {
-            dist_group_bytes(&ka[4..])
-        } else {
-            0
-        };
-        let glb = if d.has_emit {
-            dist_group_bytes(&kb[4..])
-        } else {
-            0
-        };
+        let gla = if d.has_emit { dist_group_bytes(&ka[4..]) } else { 0 };
+        let glb = if d.has_emit { dist_group_bytes(&kb[4..]) } else { 0 };
         let ha = d.group_hash_of(&ka[4..4 + gla]);
         let hb = d.group_hash_of(&kb[4..4 + glb]);
         if ha != hb {

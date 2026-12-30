@@ -16,33 +16,12 @@ fn derived_cap_yield_respects_active_p0_capacity() {
 #[test]
 fn derived_amortization_scales_with_ledger_and_budget() {
     assert_eq!(derived_step_work_floor(0, 0), (1, DERIVED_STEP_MIN_BYTES));
-    assert_eq!(
-        derived_step_work_floor(49_000, 32 * 1024 * 1024),
-        (64, 49_000 * 384 / 4)
-    );
-    assert!(!derived_step_amortized(
-        49_000,
-        1,
-        16 * 1024,
-        0,
-        32 * 1024 * 1024
-    ));
+    assert_eq!(derived_step_work_floor(49_000, 32 * 1024 * 1024), (64, 49_000 * 384 / 4));
+    assert!(!derived_step_amortized(49_000, 1, 16 * 1024, 0, 32 * 1024 * 1024));
     assert!(derived_step_amortized(49_000, 64, 0, 0, 32 * 1024 * 1024));
-    assert!(derived_step_amortized(
-        49_000,
-        1,
-        5 * 1024 * 1024,
-        0,
-        32 * 1024 * 1024
-    ));
-    assert!(!derived_runtime_yield_amortized(
-        16 * 1024,
-        32 * 1024 * 1024
-    ));
-    assert!(derived_runtime_yield_amortized(
-        4 * 1024 * 1024,
-        32 * 1024 * 1024
-    ));
+    assert!(derived_step_amortized(49_000, 1, 5 * 1024 * 1024, 0, 32 * 1024 * 1024));
+    assert!(!derived_runtime_yield_amortized(16 * 1024, 32 * 1024 * 1024));
+    assert!(derived_runtime_yield_amortized(4 * 1024 * 1024, 32 * 1024 * 1024));
     assert!(derived_runtime_yield_amortized(0, 0));
 }
 

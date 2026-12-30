@@ -1,7 +1,5 @@
 use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
-use crate::f2::storage::abi::base::{
-    CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc, sift_f2d_rel_locator,
-};
+use crate::f2::storage::abi::base::{CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc, sift_f2d_rel_locator};
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -67,16 +65,7 @@ impl MetaPlanCache {
         for _ in 0..META_PLAN_CACHE_SLOTS {
             slots.push(MetaPlanSlot::empty());
         }
-        Self {
-            slots,
-            depth: 0,
-            epoch: 1,
-            glob: 0,
-            inval: 0,
-            cid: 0,
-            xact_cc: 0,
-            subxid: 0,
-        }
+        Self { slots, depth: 0, epoch: 1, glob: 0, inval: 0, cid: 0, xact_cc: 0, subxid: 0 }
     }
     #[inline]
     fn bucket_idx(loc: CRelFileLocator) -> usize {
@@ -104,9 +93,7 @@ sift_pg_base::pg_backend_local! {
     static META_PLAN: RefCell<MetaPlanCache> = RefCell::new(MetaPlanCache::new());
 }
 use crate::f2::manifest::mf::rt_read::sift_struct_read_active;
-use crate::f2::storage::root::stor::{
-    sift_f2d_meta_cache_stamp, sift_f2d_meta_read_tail_inline_uncached_try,
-};
+use crate::f2::storage::root::stor::{sift_f2d_meta_cache_stamp, sift_f2d_meta_read_tail_inline_uncached_try};
 #[inline]
 unsafe fn sift_f2d_meta_base_size(m: *const u8) -> usize {
     unsafe { (*m.cast::<SiftColMetaPageData>()).base_size() }
@@ -116,12 +103,7 @@ unsafe fn sift_f2d_meta_struct_size(m: *const u8) -> u16 {
     unsafe { (*m.cast::<SiftColMetaPageData>()).common.struct_size }
 }
 #[inline]
-unsafe fn sift_f2d_meta_common_fields(
-    m: *const u8,
-    major: &mut u16,
-    minor: &mut u16,
-    compat: &mut u64,
-) {
+unsafe fn sift_f2d_meta_common_fields(m: *const u8, major: &mut u16, minor: &mut u16, compat: &mut u64) {
     let p = unsafe { &*m.cast::<SiftColMetaPageData>() };
     *major = p.common.format_major;
     *minor = p.common.format_minor;
@@ -137,13 +119,9 @@ unsafe fn sift_f2d_meta_set_common(m: *mut u8, minor: u16, compat: u64) {
 unsafe fn sift_f2d_meta_inline_ptr(page: *const u8, n_out: &mut c_int) -> *const u8 {
     unsafe {
         let m = &*page.add(PAGE_DATA_OFF).cast::<SiftColMetaPageData>();
-        let ih = &*page
-            .add(PAGE_DATA_OFF + usize::from(m.inline_off))
-            .cast::<SiftMetaInlineHeader>();
+        let ih = &*page.add(PAGE_DATA_OFF + usize::from(m.inline_off)).cast::<SiftMetaInlineHeader>();
         *n_out = c_int::from(ih.n_inline_parts);
-        (ih as *const SiftMetaInlineHeader)
-            .cast::<u8>()
-            .add(ih.parts_off as usize)
+        (ih as *const SiftMetaInlineHeader).cast::<u8>().add(ih.parts_off as usize)
     }
 }
 #[inline]
@@ -177,11 +155,7 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
                 status: SIFT_FMT_KNOWN,
                 major,
                 minor,
-                flags: if (state_flags & SIFT_F2_META_PREFIX_QUARANTINED) != 0 {
-                    SIFT_META_QUARANTINED
-                } else {
-                    0
-                },
+                flags: if (state_flags & SIFT_F2_META_PREFIX_QUARANTINED) != 0 { SIFT_META_QUARANTINED } else { 0 },
                 magic: 0,
                 used: 0,
             };
@@ -209,11 +183,7 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
                     if ni > 0 && !ents_ptr.is_null() {
                         let bytes = ni * PART_ENTRY_SIZE;
                         slot.inline_ents.resize(bytes, 0);
-                        sift_pg_base::guard::copy_opt(
-                            ents_ptr,
-                            slot.inline_ents.as_mut_ptr(),
-                            bytes,
-                        );
+                        sift_pg_base::guard::copy_opt(ents_ptr, slot.inline_ents.as_mut_ptr(), bytes);
                     }
                     slot.n_inline = ni;
                     slot.has_inline = true;
@@ -230,9 +200,7 @@ unsafe fn with_meta_plan_slot(
     skip_struct_read: bool,
     f: impl FnOnce(&MetaPlanSlot) -> bool,
 ) -> bool {
-    if locator.is_null()
-        || META_PLAN_DEPTH.with(Cell::get) <= 0
-        || (skip_struct_read && sift_f2d_struct_read_active())
+    if locator.is_null() || META_PLAN_DEPTH.with(Cell::get) <= 0 || (skip_struct_read && sift_f2d_struct_read_active())
     {
         return false;
     }
@@ -300,11 +268,7 @@ pub extern "C" fn sift_meta_plan_cache_begin_glob(glob: *const c_void) {
         let mut cache = cell.borrow_mut();
         if cache.depth == 0 {
             let (inval, cid, xact_cc, subxid) = sift_f2d_meta_cache_stamp();
-            if inval != cache.inval
-                || cid != cache.cid
-                || xact_cc != cache.xact_cc
-                || subxid != cache.subxid
-            {
+            if inval != cache.inval || cid != cache.cid || xact_cc != cache.xact_cc || subxid != cache.subxid {
                 cache.epoch = cache.epoch.wrapping_add(1);
                 cache.inval = inval;
                 cache.cid = cid;
@@ -354,10 +318,7 @@ pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRe
         crate::f2::storage::root::cache::invalidate_meta_memo(unsafe { *locator });
     }
 }
-pub unsafe fn sift_col_meta_plan_cache_peek(
-    locator: *const CRelFileLocator,
-    out: *mut CMetaPeek,
-) -> bool {
+pub unsafe fn sift_col_meta_plan_cache_peek(locator: *const CRelFileLocator, out: *mut CMetaPeek) -> bool {
     if out.is_null() {
         return false;
     }
@@ -414,16 +375,7 @@ pub unsafe extern "C" fn sift_col_meta_read_tail(
     tail_cap: usize,
     tail_len_out: *mut usize,
 ) -> SiftColMetaPageData {
-    unsafe {
-        sift_col_meta_read_tail_inline(
-            rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            tail_buf,
-            tail_cap,
-            tail_len_out,
-        )
-    }
+    unsafe { sift_col_meta_read_tail_inline(rel, ptr::null_mut(), ptr::null_mut(), tail_buf, tail_cap, tail_len_out) }
 }
 pub unsafe fn sift_rs_col_meta_read_tail_inline(
     rel: *mut HostRel,
@@ -504,19 +456,13 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
         sift_f2d_meta_common_fields(m, &mut major, &mut minor, &mut compat);
         if !wire.is_null() && syn_bytes > 0 && base_end + syn_bytes <= SIFT_PAGE_PAYLOAD {
             if crc_from > 0 && syn_bytes >= crc_from {
-                let crc = crc32c(sift_pg_base::guard::opt_slice(
-                    wire.add(crc_from),
-                    syn_bytes - crc_from,
-                ));
+                let crc = crc32c(sift_pg_base::guard::opt_slice(wire.add(crc_from), syn_bytes - crc_from));
                 ptr::write_unaligned(wire.add(crc_off).cast::<u32>(), crc);
             }
             sift_pg_base::guard::copy_opt(wire, m.add(base_end), syn_bytes);
             if prev_size > base_end + syn_bytes {
-                sift_pg_base::guard::opt_slice_mut(
-                    m.add(base_end + syn_bytes),
-                    prev_size - (base_end + syn_bytes),
-                )
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                sift_pg_base::guard::opt_slice_mut(m.add(base_end + syn_bytes), prev_size - (base_end + syn_bytes))
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
             compat = (compat & !clear_mask) | set_flag;
             if set_flag == SIFT_F24_PLANNER_COST_SYNOPSIS && minor < SIFT_F2_FMT_2_4 {

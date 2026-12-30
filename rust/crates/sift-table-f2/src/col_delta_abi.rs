@@ -90,19 +90,7 @@ impl crate::col_delta::dir_cov::CdCovItem for CSiftCdCoverage {
         self.granules = granules;
     }
     #[inline]
-    fn from_parts(
-        part_gen: u64,
-        word_no: u32,
-        page_ordinal: u16,
-        flags: u16,
-        granules: u64,
-    ) -> Self {
-        Self {
-            part_gen,
-            word_no,
-            page_ordinal,
-            flags,
-            granules,
-        }
+    fn from_parts(part_gen: u64, word_no: u32, page_ordinal: u16, flags: u16, granules: u64) -> Self {
+        Self { part_gen, word_no, page_ordinal, flags, granules }
     }
 }

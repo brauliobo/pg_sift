@@ -5,9 +5,9 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::scope_plan::spec_codec::{
-    ScopeSpecExtra, ScopeSpecHeader, SpecAggWire, SpecCodecError, SpecIntervalWire,
-    SpecKeyGroupWire, SpecLcFilterWire, SpecLookupGroupWire, SpecLookupJoinWire, SpecLookupKeyWire,
-    SpecTopkDimWire, pack_spec_extra, pack_spec_ints, unpack_spec_extra, unpack_spec_ints,
+    ScopeSpecExtra, ScopeSpecHeader, SpecAggWire, SpecCodecError, SpecIntervalWire, SpecKeyGroupWire, SpecLcFilterWire,
+    SpecLookupGroupWire, SpecLookupJoinWire, SpecLookupKeyWire, SpecTopkDimWire, pack_spec_extra, pack_spec_ints,
+    unpack_spec_extra, unpack_spec_ints,
 };
 const SIFT_SCOPE_LAYOUT_LC_STR: usize = 3;
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
@@ -15,8 +15,7 @@ const SCOPE_MAX_LC_FILTERS: usize = 16;
 use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
 pub use crate::f2::scope::exec::run::abi::{CPgInterval as CScopeInterval, CScopeTopkDim};
 pub use crate::shared::{
-    CScopeKeyGroup, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin, CScopeLookupKey,
-    CScopeSpec,
+    CScopeKeyGroup, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin, CScopeLookupKey, CScopeSpec,
 };
 fn codec_err_cstr(e: SpecCodecError) -> *const c_char {
     match e {
@@ -94,43 +93,21 @@ fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
     pack_spec_ints(&h, cols, bounds, &aggs)
 }
 fn to_key_group_wire(g: CScopeKeyGroup) -> SpecKeyGroupWire {
-    SpecKeyGroupWire {
-        typid: g.r#type,
-        coll: g.coll,
-    }
+    SpecKeyGroupWire { typid: g.r#type, coll: g.coll }
 }
 fn to_topk_dim_wire(d: &CScopeTopkDim) -> SpecTopkDimWire {
-    SpecTopkDimWire {
-        left: d.left,
-        pk_index: d.pk_index,
-        fk_col: d.fk_col,
-        fk_att: d.fk_att,
-        fk_type: d.fk_type,
-    }
+    SpecTopkDimWire { left: d.left, pk_index: d.pk_index, fk_col: d.fk_col, fk_att: d.fk_att, fk_type: d.fk_type }
 }
 fn to_interval_wire(iv: &CScopeInterval) -> SpecIntervalWire {
-    SpecIntervalWire {
-        month: iv.month,
-        day: iv.day,
-        time: iv.time,
-    }
+    SpecIntervalWire { month: iv.month, day: iv.day, time: iv.time }
 }
 fn to_lookup_join_wire(j: &CScopeLookupJoin) -> SpecLookupJoinWire {
     let nk = (j.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS);
     let mut keys = Vec::with_capacity(nk);
     for k in &j.keys[..nk] {
-        keys.push(SpecLookupKeyWire {
-            kind: k.kind,
-            dim: k.dim,
-            typid: k.r#type,
-            coll: k.coll,
-        });
+        keys.push(SpecLookupKeyWire { kind: k.kind, dim: k.dim, typid: k.r#type, coll: k.coll });
     }
-    SpecLookupJoinWire {
-        left: j.left,
-        nout: j.nout,
-        keys,
-    }
+    SpecLookupJoinWire { left: j.left, nout: j.nout, keys }
 }
 fn to_lookup_group_wire(g: &CScopeLookupGroup) -> SpecLookupGroupWire {
     SpecLookupGroupWire {
@@ -143,12 +120,7 @@ fn to_lookup_group_wire(g: &CScopeLookupGroup) -> SpecLookupGroupWire {
     }
 }
 fn to_lc_filter_wire(f: CScopeListCubeFilter) -> SpecLcFilterWire {
-    SpecLcFilterWire {
-        str_idx: f.str_idx,
-        op: f.op,
-        is_where: f.is_where,
-        val_idx: f.val_idx,
-    }
+    SpecLcFilterWire { str_idx: f.str_idx, op: f.op, is_where: f.is_where, val_idx: f.val_idx }
 }
 fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
     extra.nkey_rel_key_groups = s.nkey_rel_key_groups;
@@ -192,24 +164,13 @@ fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
             },
             {
                 let ptr: *const CScopeInterval = s.period_shift.cast();
-                opt_slice(
-                    ptr,
-                    if s.has_period_shift {
-                        s.nperiods.max(0) as usize
-                    } else {
-                        0
-                    },
-                )
+                opt_slice(ptr, if s.has_period_shift { s.nperiods.max(0) as usize } else { 0 })
             },
             opt_slice(s.lookups, s.nlookups.max(0) as usize),
             opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize),
         )
     };
-    let ns = if s.map_each {
-        s.nmap_active.max(1) as usize
-    } else {
-        0
-    };
+    let ns = if s.map_each { s.nmap_active.max(1) as usize } else { 0 };
     let mut extra = ScopeSpecExtra {
         key_rel_groups: kr.iter().copied().map(to_key_group_wire).collect(),
         topk_dims: td.iter().map(to_topk_dim_wire).collect(),
@@ -217,10 +178,8 @@ fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
         period_shifts: ps.iter().map(to_interval_wire).collect(),
         lookups: lk.iter().map(to_lookup_join_wire).collect(),
         lookup_groups: lg.iter().map(to_lookup_group_wire).collect(),
-        bin_band_masks: s.bin_band_masks[..(s.nbin_bands.max(0) as usize).min(SCOPE_MAX_BIN_BANDS)]
-            .to_vec(),
-        lc_group_str: s.lc_group_str[..(s.lc_ngroup_strs as usize).min(SIFT_SCOPE_LAYOUT_LC_STR)]
-            .to_vec(),
+        bin_band_masks: s.bin_band_masks[..(s.nbin_bands.max(0) as usize).min(SCOPE_MAX_BIN_BANDS)].to_vec(),
+        lc_group_str: s.lc_group_str[..(s.lc_ngroup_strs as usize).min(SIFT_SCOPE_LAYOUT_LC_STR)].to_vec(),
         lc_filters: s.lc_filters[..(s.lc_nfilters as usize).min(SCOPE_MAX_LC_FILTERS)]
             .iter()
             .copied()
@@ -240,25 +199,11 @@ unsafe fn write_i32_vec(v: &[i32], dst: *mut i32, cap: c_int) -> c_int {
     }
     v.len() as i32
 }
-pub unsafe extern "C" fn sift_rs_scope_spec_pack_prim(
-    s: *const CScopeSpec,
-    dst: *mut i32,
-    cap: c_int,
-) -> c_int {
-    unsafe {
-        s.as_ref()
-            .map_or(0, |r| write_i32_vec(&build_primary_vec(r), dst, cap))
-    }
+pub unsafe extern "C" fn sift_rs_scope_spec_pack_prim(s: *const CScopeSpec, dst: *mut i32, cap: c_int) -> c_int {
+    unsafe { s.as_ref().map_or(0, |r| write_i32_vec(&build_primary_vec(r), dst, cap)) }
 }
-pub unsafe extern "C" fn sift_rs_scope_spec_pack_extra(
-    s: *const CScopeSpec,
-    dst: *mut i32,
-    cap: c_int,
-) -> c_int {
-    unsafe {
-        s.as_ref()
-            .map_or(0, |r| write_i32_vec(&build_extra_vec(r), dst, cap))
-    }
+pub unsafe extern "C" fn sift_rs_scope_spec_pack_extra(s: *const CScopeSpec, dst: *mut i32, cap: c_int) -> c_int {
+    unsafe { s.as_ref().map_or(0, |r| write_i32_vec(&build_extra_vec(r), dst, cap)) }
 }
 pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_hdr(
     ints: *const i32,
@@ -394,10 +339,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
         sp.nkey_rel_key_groups = ex.nkey_rel_key_groups;
         sp.ntopk_dims = ex.topk_dims.len() as i32;
         for (i, g) in ex.key_rel_groups.iter().enumerate() {
-            *kr_buf.add(i) = CScopeKeyGroup {
-                r#type: g.typid,
-                coll: g.coll,
-            };
+            *kr_buf.add(i) = CScopeKeyGroup { r#type: g.typid, coll: g.coll };
         }
         for (k, d) in ex.topk_dims.iter().enumerate() {
             *td_buf.add(k) = CScopeTopkDim {
@@ -426,11 +368,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
         }
         sp.has_period_shift = ex.has_period_shift;
         for (i, iv) in ex.period_shifts.iter().enumerate() {
-            *ps_buf.add(i) = CScopeInterval {
-                time: iv.time,
-                day: iv.day,
-                month: iv.month,
-            };
+            *ps_buf.add(i) = CScopeInterval { time: iv.time, day: iv.day, month: iv.month };
         }
         sp.has_member_cover = ex.has_member_cover;
         sp.has_member_rel = ex.has_member_rel;
@@ -475,12 +413,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
         let nlgs = ex.lc_group_str.len().min(SIFT_SCOPE_LAYOUT_LC_STR);
         sp.lc_group_str[..nlgs].copy_from_slice(&ex.lc_group_str[..nlgs]);
         for (dst, f) in sp.lc_filters.iter_mut().zip(ex.lc_filters.iter()) {
-            *dst = CScopeListCubeFilter {
-                str_idx: f.str_idx,
-                op: f.op,
-                is_where: f.is_where,
-                val_idx: f.val_idx,
-            };
+            *dst = CScopeListCubeFilter { str_idx: f.str_idx, op: f.op, is_where: f.is_where, val_idx: f.val_idx };
         }
         sp.cover_scope_ix = ex.cover_scope_ix;
         sp.cover_scope_ord = ex.cover_scope_ord;

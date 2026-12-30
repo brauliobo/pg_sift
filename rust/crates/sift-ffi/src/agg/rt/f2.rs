@@ -13,19 +13,15 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a3: i64,
             a4: *mut usize,
         ) -> bool {
-            unsafe {
-                crate::f2::agg::source::pred_ext::sift_arr_query_add(a0.cast(), a1, a2, a3, a4)
-            }
+            unsafe { crate::f2::agg::source::pred_ext::sift_arr_query_add(a0.cast(), a1, a2, a3, a4) }
         }
         sift_arr_query_add
     },
     sift_agg_proj_sort_offered: |a0| unsafe {
         crate::f2::agg::source::store_ops_prefetch::sift_agg_proj_sort_offered(a0.cast())
     },
-    sift_agg_preagg_granule_cells:
-        crate::f2::agg::stats::card_mstats::sift_agg_preagg_granule_cells,
-    sift_agg_preagg_has_elem_distinct:
-        crate::f2::agg::two::preagg::sift_agg_preagg_has_elem_distinct,
+    sift_agg_preagg_granule_cells: crate::f2::agg::stats::card_mstats::sift_agg_preagg_granule_cells,
+    sift_agg_preagg_has_elem_distinct: crate::f2::agg::two::preagg::sift_agg_preagg_has_elem_distinct,
     sift_derived_plan_base_oid: crate::f2::preagg::pdl::derived_bind::sift_derived_plan_base_oid,
     sift_derived_predicate_ok: crate::f2::preagg::pdl::derived_run::sift_derived_predicate_ok,
     sift_rs_scope_spec_pack_extra: {
@@ -34,9 +30,7 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a1: *mut i32,
             a2: core::ffi::c_int,
         ) -> core::ffi::c_int {
-            unsafe {
-                crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_pack_extra(a0.cast(), a1, a2)
-            }
+            unsafe { crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_pack_extra(a0.cast(), a1, a2) }
         }
         sift_rs_scope_spec_pack_extra
     },
@@ -46,9 +40,7 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a1: *mut i32,
             a2: core::ffi::c_int,
         ) -> core::ffi::c_int {
-            unsafe {
-                crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_pack_prim(a0.cast(), a1, a2)
-            }
+            unsafe { crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_pack_prim(a0.cast(), a1, a2) }
         }
         sift_rs_scope_spec_pack_prim
     },
@@ -80,10 +72,8 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
         }
         sift_rs_scope_spec_unpack_extra_body
     },
-    sift_rs_scope_spec_unpack_extra_counts:
-        crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_extra_counts,
-    sift_rs_scope_spec_unpack_prim_body:
-        crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_body,
+    sift_rs_scope_spec_unpack_extra_counts: crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_extra_counts,
+    sift_rs_scope_spec_unpack_prim_body: crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_body,
     sift_rs_scope_spec_unpack_prim_hdr: {
         unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_hdr(
             a0: *const i32,
@@ -91,14 +81,7 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a2: *mut core::ffi::c_void,
             a3: *mut core::ffi::c_int,
         ) -> *const core::ffi::c_char {
-            unsafe {
-                crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_hdr(
-                    a0,
-                    a1,
-                    a2.cast(),
-                    a3,
-                )
-            }
+            unsafe { crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_hdr(a0, a1, a2.cast(), a3) }
         }
         sift_rs_scope_spec_unpack_prim_hdr
     },

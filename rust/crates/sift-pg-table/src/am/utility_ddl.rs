@@ -1,7 +1,7 @@
 use crate::am::util::{
     alter_idx_leaf_step, alter_idx_lock_col_leaf, alter_idx_lock_part_leaf, alter_idx_scan_leaf,
-    alter_tree_finish_leaf, alter_tree_step_leaf, ddl_indexes_leaf, evtrig_info_leaf,
-    oid_action_leaf, prepare_drop_indexes_leaf,
+    alter_tree_finish_leaf, alter_tree_step_leaf, ddl_indexes_leaf, evtrig_info_leaf, oid_action_leaf,
+    prepare_drop_indexes_leaf,
 };
 use crate::am::utility::wake_built_index;
 use crate::common::{INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
@@ -55,20 +55,13 @@ fn alter_derived_tree(
     }
     alter_tree_finish_leaf(oid, rebind)
 }
-fn alter_index_options(
-    stmt: *mut sift_abi::handles::AlterTableStmt,
-    before: bool,
-) -> Result<(), SiftError> {
+fn alter_index_options(stmt: *mut sift_abi::handles::AlterTableStmt, before: bool) -> Result<(), SiftError> {
     let sc = alter_idx_scan_leaf(stmt.cast())?;
     if !sc.has_opts {
         return Ok(());
     }
     if before && sc.track_lock != 0 && sc.relid != INVALID_OID && sc.is_col_am && sc.owns {
-        let lock = if sc.track_lock == 2 {
-            LOCK_ACCESS_EXCL
-        } else {
-            LOCK_SHARE_ROW_EXCL
-        };
+        let lock = if sc.track_lock == 2 { LOCK_ACCESS_EXCL } else { LOCK_SHARE_ROW_EXCL };
         return alter_idx_lock_col_leaf(stmt.cast(), lock);
     }
     if sc.relid == INVALID_OID || !sc.is_derived {
@@ -140,12 +133,8 @@ pub fn derived_ddl_dispatch(
             let mut ix: Vec<u32> = Vec::new();
             ddl_indexes_leaf(c"CREATE INDEX".as_ptr(), &mut ix)?;
             for oid in ix {
-                let is_part = oid_action_leaf(
-                    3,
-                    oid,
-                    ev.is_derived && ev.inh,
-                    (usize::from(ev.is_derived) as *mut u8).cast(),
-                )?;
+                let is_part =
+                    oid_action_leaf(3, oid, ev.is_derived && ev.inh, (usize::from(ev.is_derived) as *mut u8).cast())?;
                 if is_part || ev.concurrent {
                     wake_built_index(oid)?;
                 }
@@ -171,9 +160,7 @@ pub fn check_brin_violation(violation: c_int, relname: *const c_char) -> Result<
             let name = cstr_str(relname);
             return Err(raise_pg_err(
                 TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                &format!(
-                    "cannot set access method of table \"{name}\" to sift_table while it has a BRIN index"
-                ),
+                &format!("cannot set access method of table \"{name}\" to sift_table while it has a BRIN index"),
                 None,
                 Some("Drop the BRIN index first, or keep the table on heap."),
             ));

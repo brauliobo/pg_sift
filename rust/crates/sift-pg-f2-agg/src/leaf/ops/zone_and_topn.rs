@@ -17,18 +17,13 @@ pub(crate) unsafe fn zones_init_input(
         let mut rm = leaf::primitives::RelationGetDescr::new(host.cast());
         pg_try(|eb| rm.call(eb))?;
         let tbl = rm.index1 as u8 != b'i';
-        let mut init =
-            leaf::custom_scan::AggInputInitRel::new(!tbl, in_out.cast(), host.cast());
+        let mut init = leaf::custom_scan::AggInputInitRel::new(!tbl, in_out.cast(), host.cast());
         pg_try(|eb| init.call(eb))?;
         let es = if !spec.is_null() {
             let sp = &*spec;
             if !sp.exec.is_null() {
                 let ps = *sp.exec.cast::<*mut c_void>();
-                if !ps.is_null() {
-                    *ps.cast::<*mut c_void>().add(2)
-                } else {
-                    ptr::null_mut()
-                }
+                if !ps.is_null() { *ps.cast::<*mut c_void>().add(2) } else { ptr::null_mut() }
             } else {
                 ptr::null_mut()
             }
@@ -88,12 +83,8 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
                 )
             })?;
         }
-        let mut ro = leaf::preaggregate::AggRangesOf::new(
-            clause.cast_mut(),
-            params.cast(),
-            in_p.cast(),
-            set_out.cast(),
-        );
+        let mut ro =
+            leaf::preaggregate::AggRangesOf::new(clause.cast_mut(), params.cast(), in_p.cast(), set_out.cast());
         pg_try(|eb| ro.call(eb))?;
         Ok((ro.flag0, has_or))
     }
@@ -119,11 +110,8 @@ pub(crate) unsafe fn src_index_par_plan(
         let scan = is.arg0;
         let mut rs = leaf::preaggregate::IndexRescan::new(scan.cast());
         pg_try(|eb| rs.call(eb))?;
-        let mut sr = leaf::custom_scan::F2ScanSetScopeRouter::new(
-            scan.cast(),
-            ptr::null_mut::<u8>().cast(),
-            out.cast(),
-        );
+        let mut sr =
+            leaf::custom_scan::F2ScanSetScopeRouter::new(scan.cast(), ptr::null_mut::<u8>().cast(), out.cast());
         pg_try(|eb| sr.call(eb))?;
         let mut es = leaf::custom_scan::IndexEndscan::new(scan.cast());
         pg_try(|eb| es.call(eb))?;
@@ -179,9 +167,7 @@ pub(crate) fn sift_pg_topn_phase_and_cap(which: c_int) -> u32 {
         return cap;
     }
     if (1..=3).contains(&which) {
-        let mut a = leaf::primitives::LeafAPhaseVisit {
-            index0: 64 + which,
-        };
+        let mut a = leaf::primitives::LeafAPhaseVisit { index0: 64 + which };
         unsafe { a.call(ptr::null_mut()) };
     }
     0

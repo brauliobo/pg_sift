@@ -20,13 +20,7 @@ fn packed_widths_and_tails() {
                 assert_eq!(value, raw.wrapping_add(129));
             }
             data.pop();
-            assert!(!decode_u64(
-                SIFT_SOA_CODEC_FOR_BP,
-                &data,
-                n,
-                false,
-                &mut vec![0; n]
-            ));
+            assert!(!decode_u64(SIFT_SOA_CODEC_FOR_BP, &data, n, false, &mut vec![0; n]));
         }
     }
 }
@@ -40,13 +34,7 @@ fn delta_widths_wrap_across_block_boundaries() {
             let mut data = vec![1, 5, width as u8];
             data.extend((0..(width * (n - 1)).div_ceil(8)).map(|i| (i * 37 + 173) as u8));
             let mut out = vec![0; n];
-            assert!(decode_u64(
-                SIFT_SOA_CODEC_DELTA_FOR,
-                &data,
-                n,
-                true,
-                &mut out
-            ));
+            assert!(decode_u64(SIFT_SOA_CODEC_DELTA_FOR, &data, n, true, &mut out));
             let mut expected = u64::MAX;
             assert_eq!(out[0], expected);
             for (i, &value) in out[1..].iter().enumerate() {
@@ -93,11 +81,7 @@ fn dense_float_extrema_round_trip() {
         let measures: Vec<_> = (1..=257)
             .map(|i| {
                 let x = f64::from(i);
-                let mut pm = PreaggMeasure {
-                    count_nonnull: 2,
-                    flags: SIFT_PM_IS_FLOAT,
-                    ..Default::default()
-                };
+                let mut pm = PreaggMeasure { count_nonnull: 2, flags: SIFT_PM_IS_FLOAT, ..Default::default() };
                 pm.set_float_parts(x * 2.0, 0.0, x - spread, x + spread);
                 pm
             })
@@ -106,12 +90,7 @@ fn dense_float_extrema_round_trip() {
         pack_float_meas(&measures, None, &mut wire);
         let mut span = Span::new(&wire);
         let mut decoded = vec![PreaggMeasure::default(); measures.len()];
-        assert!(unpack_float_meas(
-            &mut span,
-            measures.len(),
-            None,
-            &mut decoded
-        ));
+        assert!(unpack_float_meas(&mut span, measures.len(), None, &mut decoded));
         assert!(span.is_empty());
         assert_eq!(decoded, measures);
     }
@@ -119,9 +98,7 @@ fn dense_float_extrema_round_trip() {
 
 #[test]
 fn sparse_decode_matches_full_for_all_widths_and_codecs() {
-    use sift_f2_preagg::soa::codec::{
-        SIFT_SOA_CODEC_DELTA_FOR, decode_u64_sparse, encode_u64,
-    };
+    use sift_f2_preagg::soa::codec::{SIFT_SOA_CODEC_DELTA_FOR, decode_u64_sparse, encode_u64};
 
     // 1. Every bit-width 0..=64 for FOR_BP and DELTA_FOR
     for width in 0usize..=64 {
@@ -130,23 +107,11 @@ fn sparse_decode_matches_full_for_all_widths_and_codecs() {
             data.extend((0..(width * n).div_ceil(8)).map(|i| (i * 37 + 173) as u8));
             let mut full = vec![0u64; n];
             assert!(decode_u64(SIFT_SOA_CODEC_FOR_BP, &data, n, false, &mut full));
-            let sels: &[Vec<u32>] = &[
-                vec![],
-                vec![0],
-                vec![(n - 1) as u32],
-                (0..n as u32).step_by(7).collect(),
-                (0..n as u32).collect(),
-            ];
+            let sels: &[Vec<u32>] =
+                &[vec![], vec![0], vec![(n - 1) as u32], (0..n as u32).step_by(7).collect(), (0..n as u32).collect()];
             for sel in sels {
                 let mut got = vec![0u64; sel.len()];
-                assert!(decode_u64_sparse(
-                    SIFT_SOA_CODEC_FOR_BP,
-                    &data,
-                    n,
-                    false,
-                    sel,
-                    &mut got
-                ));
+                assert!(decode_u64_sparse(SIFT_SOA_CODEC_FOR_BP, &data, n, false, sel, &mut got));
                 let expected: Vec<u64> = sel.iter().map(|&i| full[i as usize]).collect();
                 assert_eq!(got, expected, "FOR_BP width={width} n={n} sel={sel:?}");
             }
@@ -154,37 +119,17 @@ fn sparse_decode_matches_full_for_all_widths_and_codecs() {
                 let mut ddata = vec![1, 5, width as u8];
                 ddata.extend((0..(width * (n - 1)).div_ceil(8)).map(|i| (i * 53 + 19) as u8));
                 let mut dfull = vec![0u64; n];
-                assert!(decode_u64(
-                    SIFT_SOA_CODEC_DELTA_FOR,
-                    &ddata,
-                    n,
-                    true,
-                    &mut dfull
-                ));
+                assert!(decode_u64(SIFT_SOA_CODEC_DELTA_FOR, &ddata, n, true, &mut dfull));
                 for sel in sels {
                     let mut got = vec![0u64; sel.len()];
-                    assert!(decode_u64_sparse(
-                        SIFT_SOA_CODEC_DELTA_FOR,
-                        &ddata,
-                        n,
-                        true,
-                        sel,
-                        &mut got
-                    ));
+                    assert!(decode_u64_sparse(SIFT_SOA_CODEC_DELTA_FOR, &ddata, n, true, sel, &mut got));
                     let expected: Vec<u64> = sel.iter().map(|&i| dfull[i as usize]).collect();
                     assert_eq!(got, expected, "DELTA_FOR width={width} n={n} sel={sel:?}");
                 }
             }
             // Truncated payload must be rejected by sparse decoder too.
             data.pop();
-            assert!(!decode_u64_sparse(
-                SIFT_SOA_CODEC_FOR_BP,
-                &data,
-                n,
-                false,
-                &[0],
-                &mut [0]
-            ));
+            assert!(!decode_u64_sparse(SIFT_SOA_CODEC_FOR_BP, &data, n, false, &[0], &mut [0]));
         }
     }
 
@@ -193,42 +138,14 @@ fn sparse_decode_matches_full_for_all_widths_and_codecs() {
         ("omit", false, vec![0; 80]),
         ("const_u", false, vec![42_000; 80]),
         ("const_s", true, vec![(-777i64) as u64; 80]),
-        (
-            "rle_u",
-            false,
-            (0..80).map(|i| ((i / 10) * 13 + 5) as u64).collect(),
-        ),
-        (
-            "rle_s",
-            true,
-            (0..80)
-                .map(|i| (((i / 8) as i64 - 5) * 100) as u64)
-                .collect(),
-        ),
-        (
-            "delta_step",
-            false,
-            (0..80).map(|i| 10_000 + (i as u64) * 3).collect(),
-        ),
-        (
-            "width_exc",
-            false,
-            (0..80)
-                .map(|i| if i % 17 == 3 { 1u64 << 45 } else { (i % 9) as u64 })
-                .collect(),
-        ),
+        ("rle_u", false, (0..80).map(|i| ((i / 10) * 13 + 5) as u64).collect()),
+        ("rle_s", true, (0..80).map(|i| (((i / 8) as i64 - 5) * 100) as u64).collect()),
+        ("delta_step", false, (0..80).map(|i| 10_000 + (i as u64) * 3).collect()),
+        ("width_exc", false, (0..80).map(|i| if i % 17 == 3 { 1u64 << 45 } else { (i % 9) as u64 }).collect()),
         (
             "width_exc_s",
             true,
-            (0..80)
-                .map(|i| {
-                    if i % 19 == 5 {
-                        (-(1i64 << 40)) as u64
-                    } else {
-                        ((i % 7) as i64 - 3) as u64
-                    }
-                })
-                .collect(),
+            (0..80).map(|i| if i % 19 == 5 { (-(1i64 << 40)) as u64 } else { ((i % 7) as i64 - 3) as u64 }).collect(),
         ),
     ];
     let sel = [0u32, 3, 5, 17, 20, 39, 63, 64, 79];
@@ -236,16 +153,10 @@ fn sparse_decode_matches_full_for_all_widths_and_codecs() {
         let mut wire = Vec::new();
         let codec = encode_u64(vals, *is_signed, true, &mut wire);
         let mut full = vec![0u64; vals.len()];
-        assert!(
-            decode_u64(codec, &wire, vals.len(), *is_signed, &mut full),
-            "{name} full"
-        );
+        assert!(decode_u64(codec, &wire, vals.len(), *is_signed, &mut full), "{name} full");
         assert_eq!(&full, vals, "{name} full values");
         let mut sparse = vec![0u64; sel.len()];
-        assert!(
-            decode_u64_sparse(codec, &wire, vals.len(), *is_signed, &sel, &mut sparse),
-            "{name} sparse"
-        );
+        assert!(decode_u64_sparse(codec, &wire, vals.len(), *is_signed, &sel, &mut sparse), "{name} sparse");
         let expected: Vec<u64> = sel.iter().map(|&i| vals[i as usize]).collect();
         assert_eq!(sparse, expected, "{name} sparse values");
     }
@@ -257,8 +168,8 @@ fn sparse_dist_and_float_aos_decode_matches_full_decode() {
     use sift_f2_preagg::soa::prune::{DimBound, PreaggReadSpec};
     use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
     use sift_f2_preagg::wire::{
-        DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef,
-        SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW,
+        DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, SIFT_PDIST_INLINE_I64,
+        SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW,
     };
 
     let mut cd = PreaggCubeDesc {
@@ -306,45 +217,20 @@ fn sparse_dist_and_float_aos_decode_matches_full_decode() {
         bs.n[2] = (c.hdr.row_count - 1) as u32;
         c.bins = Some(bs);
         // Dist 0: all INLINE_U32
-        c.dists[0] = PreaggDistRef {
-            off: (i as u32) + 100,
-            len: 0,
-            mode: SIFT_PDIST_INLINE_U32,
-            count: 1,
-        };
+        c.dists[0] = PreaggDistRef { off: (i as u32) + 100, len: 0, mode: SIFT_PDIST_INLINE_U32, count: 1 };
         // Dist 1: all INLINE_I64 (signed offsets)
-        c.dists[1] = PreaggDistRef {
-            off: (-(i as i32) - 5) as u32,
-            len: 0,
-            mode: SIFT_PDIST_INLINE_I64,
-            count: 1,
-        };
+        c.dists[1] = PreaggDistRef { off: (-(i as i32) - 5) as u32, len: 0, mode: SIFT_PDIST_INLINE_I64, count: 1 };
         // Dist 2: mixed modes + sparse bitmap
         if i % 3 == 0 {
             c.dists[2] = if i % 6 == 0 {
-                PreaggDistRef {
-                    off: (i * 11) as u32,
-                    len: 16,
-                    mode: SIFT_PDIST_OVERFLOW,
-                    count: 4,
-                }
+                PreaggDistRef { off: (i * 11) as u32, len: 16, mode: SIFT_PDIST_OVERFLOW, count: 4 }
             } else {
-                PreaggDistRef {
-                    off: (i * 3) as u32,
-                    len: 0,
-                    mode: SIFT_PDIST_INLINE_U32,
-                    count: 1,
-                }
+                PreaggDistRef { off: (i * 3) as u32, len: 0, mode: SIFT_PDIST_INLINE_U32, count: 1 }
             };
         }
         // Dist 3: very sparse (only present on i == 10 and i == 100, so selective query hits 0!)
         if i == 10 || i == 100 {
-            c.dists[3] = PreaggDistRef {
-                off: 999,
-                len: 0,
-                mode: SIFT_PDIST_INLINE_U32,
-                count: 1,
-            };
+            c.dists[3] = PreaggDistRef { off: 999, len: 0, mode: SIFT_PDIST_INLINE_U32, count: 1 };
         }
         cells.push(c);
     }
@@ -363,10 +249,7 @@ fn sparse_dist_and_float_aos_decode_matches_full_decode() {
         let csize = full_buf.len() / n;
 
         // Test sparse selection that hits 0 cells in dist[3] and a small subset across blocks.
-        let mut spec = PreaggReadSpec {
-            bound_mask: 1u16 << 1,
-            ..PreaggReadSpec::default()
-        };
+        let mut spec = PreaggReadSpec { bound_mask: 1u16 << 1, ..PreaggReadSpec::default() };
         spec.dim_bound[1] = DimBound {
             has_lo: true,
             has_hi: true,

@@ -1,16 +1,15 @@
 use super::backend;
 use super::backend::query;
 use super::misc::{
-    hybrid_par_can_parallel_rs, hybrid_par_shape_ok_rs, scope_memo_evict_oldest_rs,
-    scope_memo_oldest_rs, scope_memo_publish_rs, slice_cuts_rs, text_qual_of_rs,
+    hybrid_par_can_parallel_rs, hybrid_par_shape_ok_rs, scope_memo_evict_oldest_rs, scope_memo_oldest_rs,
+    scope_memo_publish_rs, slice_cuts_rs, text_qual_of_rs,
 };
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
-    PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL,
-    PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND, PB_TAG_SORT as TAG_SORT,
-    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_AND,
-    TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET,
-    TAG_RESULT, TAG_WINDOWAGG, list_nth, node_tag, pg_mcxt_delete, pg_mcxt_reset,
+    PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
+    PB_TAG_SORT as TAG_SORT, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_AND,
+    TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET, TAG_RESULT, TAG_WINDOWAGG,
+    list_nth, node_tag, pg_mcxt_delete, pg_mcxt_reset,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
@@ -60,9 +59,8 @@ pub fn plan_top_arm_used_rs(p: *const sift_abi::PgNode, arm: u32) -> bool {
         pe.children
     } else {
         match tag {
-            TAG_AGG | TAG_GROUP | TAG_SORT | TAG_INCSORT | TAG_LIMIT | TAG_RESULT
-            | TAG_WINDOWAGG | TAG_PROJECTSET | TAG_UNIQUE | TAG_MATERIAL | TAG_GATHER
-            | TAG_GATHER_MERGE => return plan_top_arm_used_rs(lefttree, arm),
+            TAG_AGG | TAG_GROUP | TAG_SORT | TAG_INCSORT | TAG_LIMIT | TAG_RESULT | TAG_WINDOWAGG | TAG_PROJECTSET
+            | TAG_UNIQUE | TAG_MATERIAL | TAG_GATHER | TAG_GATHER_MERGE => return plan_top_arm_used_rs(lefttree, arm),
             TAG_APPEND | TAG_MERGE_APPEND => {
                 let pe = query::tail::plan_extra(p);
                 pe.children
@@ -143,41 +141,24 @@ fn collect_derived_node(
     } else if tag == TAG_SUBQUERY_SCAN {
         let pe = query::tail::plan_extra(plan);
         collect_derived_node(pe.children, subplans, scratch, oids, ams)?;
-    } else if tag == TAG_APPEND
-        || tag == TAG_MERGE_APPEND
-        || tag == TAG_BITMAP_AND
-        || tag == TAG_BITMAP_OR
-    {
+    } else if tag == TAG_APPEND || tag == TAG_MERGE_APPEND || tag == TAG_BITMAP_AND || tag == TAG_BITMAP_OR {
         let pe = query::tail::plan_extra(plan);
         kids = pe.children;
     }
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((kids).cast()) } {
         collect_derived_node(item, subplans, scratch, oids, ams)?;
     }
-    for sp in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((init_plan).cast()) }
-    {
+    for sp in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((init_plan).cast()) } {
         let plan_id = query::node_fields::subplan_id(sp) as i32;
         if plan_id > 0 {
-            collect_derived_node(
-                list_nth(subplans.cast(), plan_id - 1),
-                subplans,
-                scratch,
-                oids,
-                ams,
-            )?;
+            collect_derived_node(list_nth(subplans.cast(), plan_id - 1), subplans, scratch, oids, ams)?;
         }
     }
     collect_derived_node(lefttree, subplans, scratch, oids, ams)?;
     collect_derived_node(righttree, subplans, scratch, oids, ams)
 }
-pub fn stmt_collect_derived_rs(
-    ps: *const sift_abi::PgNode,
-) -> Result<(Vec<u32>, Vec<u32>), SiftError> {
-    let scratch = pg::create_context(
-        core::ptr::null_mut(),
-        c"sift explain derived".as_ptr().cast(),
-    )?;
+pub fn stmt_collect_derived_rs(ps: *const sift_abi::PgNode) -> Result<(Vec<u32>, Vec<u32>), SiftError> {
+    let scratch = pg::create_context(core::ptr::null_mut(), c"sift explain derived".as_ptr().cast())?;
     let mut oids = Vec::new();
     let mut ams = Vec::new();
     let psi = query::tail::pstmt_info(ps);
@@ -185,9 +166,7 @@ pub fn stmt_collect_derived_rs(
     let subplans = psi.subplans;
     let res = (|| -> Result<(), SiftError> {
         collect_derived_node(plan_tree, subplans, scratch.cast(), &mut oids, &mut ams)?;
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((subplans).cast()) }
-        {
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((subplans).cast()) } {
             collect_derived_node(item, subplans, scratch.cast(), &mut oids, &mut ams)?;
         }
         Ok(())
@@ -257,10 +236,7 @@ pub(super) fn place_date_shift_key_rs(
                 0,
             ]),
             3 => Ok([
-                u64_p(backend::run::path_properties::append_quals(
-                    crate::pg::node_ptr(a),
-                    crate::pg::node_ptr(b),
-                )?),
+                u64_p(backend::run::path_properties::append_quals(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?),
                 0,
                 0,
                 0,
@@ -330,8 +306,7 @@ pub(super) fn export_hybrid_par_can_par(
     rk: bool,
     k: i64,
 ) -> Result<u64, SiftError> {
-    hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql.cast(), cl.cast())
-        .map(u64::from)
+    hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql.cast(), cl.cast()).map(u64::from)
 }
 pub(super) fn export_text_qual_of(
     cl: *mut sift_abi::PgNode,
@@ -339,17 +314,9 @@ pub(super) fn export_text_qual_of(
     co: *mut sift_abi::PgNode,
     ri: u32,
 ) -> Result<u64, SiftError> {
-    Ok(u64::from(text_qual_of_rs(
-        cl.cast_const().cast(),
-        ri,
-        q,
-        co.cast(),
-    )?))
+    Ok(u64::from(text_qual_of_rs(cl.cast_const().cast(), ri, q, co.cast())?))
 }
-pub(super) fn export_scope_memo_publish(
-    s: *mut sift_abi::PgNode,
-    cx: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub(super) fn export_scope_memo_publish(s: *mut sift_abi::PgNode, cx: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(scope_memo_publish_rs(s.cast(), cx.cast())?))
 }
 pub(super) fn export_scope_memo_oldest(ctx: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

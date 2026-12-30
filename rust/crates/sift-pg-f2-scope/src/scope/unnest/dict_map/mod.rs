@@ -2,8 +2,7 @@ pub mod emit;
 pub mod slot;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::{
-    sift_f2rs_unnest_dict_map_needs, sift_f2rs_unnest_dict_use_budget, sift_gather_width,
-    sift_rs_star_probe,
+    sift_f2rs_unnest_dict_map_needs, sift_f2rs_unnest_dict_use_budget, sift_gather_width, sift_rs_star_probe,
 };
 use crate::shared::{CSiftAggExt, CSiftBatchSel, CSiftStrView, CSiftVec, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
@@ -150,11 +149,7 @@ pub(super) unsafe fn copy_cell(
             da.cast::<usize>().add(di).write_unaligned(dst_d);
         } else {
             let w = sift_gather_width(t);
-            sift_pg_base::guard::copy_opt(
-                sa.cast::<u8>().add(si * w),
-                da.cast::<u8>().add(di * w),
-                w,
-            );
+            sift_pg_base::guard::copy_opt(sa.cast::<u8>().add(si * w), da.cast::<u8>().add(di * w), w);
         }
         Ok(())
     }
@@ -179,9 +174,7 @@ fn is_elem0_key(x: &CSiftAggExt, d: usize, k: usize) -> Option<(u32, *mut c_void
 }
 fn is_attr_key(xd: &crate::shared::CSiftAggXDim, k: usize) -> bool {
     let c = unnest_class_of_oid(xd.ftype[k]);
-    xd.kx[k] == 0
-        && xd.fsrc[k] == UN_SRC_ATTR
-        && (c == UN_CLS_I32 || c == UN_CLS_I64 || c == UN_CLS_BOOL)
+    xd.kx[k] == 0 && xd.fsrc[k] == UN_SRC_ATTR && (c == UN_CLS_I32 || c == UN_CLS_I64 || c == UN_CLS_BOOL)
 }
 fn dict_dim_keys(u: &CUnRun, d: usize) -> Option<(c_int, c_int)> {
     let x = unsafe { &*u.x };
@@ -206,8 +199,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
             return Ok(());
         }
         let cx = crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
-            let ptr =
-                sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 unnest dict map".as_ptr(), err);
+            let ptr = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 unnest dict map".as_ptr(), err);
             if ptr.is_null() {
                 status_from_err(err)
             } else {
@@ -262,11 +254,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
             }
             let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
             sift_agg_pgexpr_item(u.spec, d, &mut *it);
-            if it.nin == 1
-                && it.col[0].src == UN_SRC_ELEM
-                && it.col[0].slot == 0
-                && it.col[0].derive == 0
-            {
+            if it.nin == 1 && it.col[0].src == UN_SRC_ELEM && it.col[0].slot == 0 && it.col[0].derive == 0 {
                 let vt = sift_agg_pgexpr_vec_type(u.spec, d);
                 let (mut tl, mut tbv) = (0i16, false);
                 let mut tal: core::ffi::c_char = 0;
@@ -326,8 +314,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
             }
         }
         let nvec = spec_nvec(spec);
-        let mut direct: Vec<i32> =
-            Vec::with_capacity((spec.nkeys as usize) + nvec + (spec.nderive as usize) * 4 + 1);
+        let mut direct: Vec<i32> = Vec::with_capacity((spec.nkeys as usize) + nvec + (spec.nderive as usize) * 4 + 1);
         for i in 0..(spec.nkeys.max(0) as usize) {
             direct.push(*p.key_slot.add(i));
         }
@@ -373,11 +360,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
             direct.len() as i32,
             fslots.as_ptr(),
             nfslots,
-            if has_on_dim {
-                p.rslot.as_ptr()
-            } else {
-                ptr::null()
-            },
+            if has_on_dim { p.rslot.as_ptr() } else { ptr::null() },
             if has_on_dim { x.nrcol } else { 0 },
             p.rslot.as_ptr(),
             x.nrcol,
@@ -395,8 +378,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
 }
 pub(crate) fn dict_close_inner(u: &mut CUnRun) {
     unsafe {
-        let Some(mut dm) = sift_pg_base::guard::take_raw_box(u.dict_map.cast::<UnDictMapState>())
-        else {
+        let Some(mut dm) = sift_pg_base::guard::take_raw_box(u.dict_map.cast::<UnDictMapState>()) else {
             return;
         };
         u.dict_map = ptr::null_mut();
@@ -463,11 +445,7 @@ pub(crate) unsafe fn use_dict_inner(
         while m != 0 && (ndims as usize) < UN_STAR_MAX_DIMS {
             let d = m.trailing_zeros() as usize;
             m &= m - 1;
-            dk_w[ndims as usize] = if !dm.dims[d].dim_kexpr.is_null() {
-                dm.dims[d].dim_kwidth as u64
-            } else {
-                0
-            };
+            dk_w[ndims as usize] = if !dm.dims[d].dim_kexpr.is_null() { dm.dims[d].dim_kwidth as u64 } else { 0 };
             d1k[ndims as usize] = dm.dims[d].dim_1key;
             ndims += 1;
         }
@@ -509,24 +487,10 @@ pub(crate) unsafe fn use_dict_inner(
         dm.seen = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap, 0, true)?.cast();
         for k in 0..nd {
             if dm.drv[k].active {
-                dm.drv[k].data = pg_alloc_rs(
-                    dm.gcx,
-                    ptr::null_mut(),
-                    0,
-                    cap * dm.drv[k].width + UN_VEC_PAD,
-                    UN_VEC_ALIGN,
-                    true,
-                )?
-                .cast();
-                dm.drv[k].valid = pg_alloc_rs(
-                    dm.gcx,
-                    ptr::null_mut(),
-                    0,
-                    words * size_of::<u64>(),
-                    0,
-                    true,
-                )?
-                .cast();
+                dm.drv[k].data =
+                    pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap * dm.drv[k].width + UN_VEC_PAD, UN_VEC_ALIGN, true)?
+                        .cast();
+                dm.drv[k].valid = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, words * size_of::<u64>(), 0, true)?.cast();
             }
         }
         let mut bm = dm.dim_mask;
@@ -535,40 +499,18 @@ pub(crate) unsafe fn use_dict_inner(
             bm &= bm - 1;
             let dd = &mut dm.dims[d];
             if !dd.dim_kexpr.is_null() {
-                dd.kexpr_data = pg_alloc_rs(
-                    dm.gcx,
-                    ptr::null_mut(),
-                    0,
-                    cap * dd.dim_kwidth + UN_VEC_PAD,
-                    UN_VEC_ALIGN,
-                    true,
-                )?
-                .cast();
-                dd.kexpr_valid = pg_alloc_rs(
-                    dm.gcx,
-                    ptr::null_mut(),
-                    0,
-                    words * size_of::<u64>(),
-                    0,
-                    true,
-                )?
-                .cast();
+                dd.kexpr_data =
+                    pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap * dd.dim_kwidth + UN_VEC_PAD, UN_VEC_ALIGN, true)?
+                        .cast();
+                dd.kexpr_valid = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, words * size_of::<u64>(), 0, true)?.cast();
             }
             if dd.dim_1key {
-                dd.dim_row =
-                    pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap * size_of::<u32>(), 0, true)?
-                        .cast();
+                dd.dim_row = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap * size_of::<u32>(), 0, true)?.cast();
                 dd.dim_multi = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap, 0, true)?.cast();
             } else {
-                dd.pair_ht = pg_alloc_rs(
-                    dm.gcx,
-                    ptr::null_mut(),
-                    0,
-                    UDM_PAIR_HT_CAP * size_of::<CUnDictPairSlot>(),
-                    0,
-                    true,
-                )?
-                .cast();
+                dd.pair_ht =
+                    pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, UDM_PAIR_HT_CAP * size_of::<CUnDictPairSlot>(), 0, true)?
+                        .cast();
                 dd.pair_used = 0;
             }
         }
@@ -596,9 +538,7 @@ pub(crate) unsafe fn eval_expr_on_todo(
 ) -> Result<(), sift_host::SiftError> {
     let todo_sl = unsafe { sift_pg_base::guard::opt_slice(todo, ntodo as usize) };
     let dict_sv_s = unsafe { sift_pg_base::guard::opt_slice(dict_sv, dict_n as usize) };
-    let dst_valid_s = unsafe {
-        sift_pg_base::guard::opt_slice_mut(dst_valid, (dict_n as usize + 1).div_ceil(64) + 1)
-    };
+    let dst_valid_s = unsafe { sift_pg_base::guard::opt_slice_mut(dst_valid, (dict_n as usize + 1).div_ceil(64) + 1) };
     for batch in todo_sl.chunks(VEC_LEN) {
         let cnt = batch.len();
         let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
@@ -625,35 +565,17 @@ pub(crate) unsafe fn eval_expr_on_todo(
         let ovec = unsafe { &(&*out).vec };
         let ov_valid = unsafe { sift_pg_base::guard::opt_slice(ovec.valid, cnt.div_ceil(64)) };
         for (i, &code) in batch.iter().enumerate() {
-            let ok =
-                ovec.all_valid || ov_valid.is_empty() || ((ov_valid[i >> 6] >> (i & 63)) & 1) != 0;
+            let ok = ovec.all_valid || ov_valid.is_empty() || ((ov_valid[i >> 6] >> (i & 63)) & 1) != 0;
             if ok {
                 let code = code as usize;
-                unsafe {
-                    copy_cell(
-                        dst_cx,
-                        vtype,
-                        typlen,
-                        typbyval,
-                        dst_data.cast(),
-                        code,
-                        ovec.data.cast(),
-                        i,
-                    )
-                }?;
+                unsafe { copy_cell(dst_cx, vtype, typlen, typbyval, dst_data.cast(), code, ovec.data.cast(), i) }?;
                 dst_valid_s[code >> 6] |= 1u64 << (code & 63);
             }
         }
     }
     Ok(())
 }
-pub(crate) unsafe fn probe_1key_todo(
-    u: &mut CUnRun,
-    dm: &mut UnDictMapState,
-    d: usize,
-    todo: *const u32,
-    ntodo: u32,
-) {
+pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize, todo: *const u32, ntodo: u32) {
     unsafe {
         let dim_p = (&*u.pipe).dim[d];
         let (dim, dref) = (&*dim_p, &*dm.dict);
@@ -685,11 +607,8 @@ pub(crate) unsafe fn probe_1key_todo(
                 kvec.r#type = SVEC_STRVIEW;
                 kvec.data = key_sv.as_mut_ptr().cast();
             } else {
-                let dst = if dd.dim_ktype == SVEC_STRVIEW {
-                    key_sv.as_mut_ptr().cast::<u8>()
-                } else {
-                    key_buf.as_mut_ptr()
-                };
+                let dst =
+                    if dd.dim_ktype == SVEC_STRVIEW { key_sv.as_mut_ptr().cast::<u8>() } else { key_buf.as_mut_ptr() };
                 for (i, &code_u32) in batch.iter().enumerate() {
                     let code = code_u32 as usize;
                     active[i >> 6] |= 1u64 << (i & 63);
@@ -723,8 +642,7 @@ pub(crate) unsafe fn probe_1key_todo(
                 let code = code_u32 as usize;
                 let row = match_buf[i];
                 dim_row_s[code] = row;
-                dim_multi_s[code] =
-                    u8::from(!dim.unique_keys && row != 0 && dim_next_s[(row - 1) as usize] != 0);
+                dim_multi_s[code] = u8::from(!dim.unique_keys && row != 0 && dim_next_s[(row - 1) as usize] != 0);
             }
         }
     }
@@ -736,11 +654,8 @@ pub(crate) unsafe fn resolve_todo_all(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (nd, dn) = ((&*u.spec).nderive.max(0) as usize, (&*dm.dict).n);
-        let pgouts = sift_pg_base::guard::opt_slice_mut(
-            u.em.pgout
-                .cast::<sift_pg_agg_exec::vexpr::expr_str::CSiftVxOut>(),
-            nd,
-        );
+        let pgouts =
+            sift_pg_base::guard::opt_slice_mut(u.em.pgout.cast::<sift_pg_agg_exec::vexpr::expr_str::CSiftVxOut>(), nd);
         for (k, pgout_k) in pgouts.iter_mut().enumerate() {
             if dm.drv[k].active {
                 let dr = dm.drv[k];
@@ -774,20 +689,7 @@ pub(crate) unsafe fn resolve_todo_all(
                     dm.dims[d].kexpr_valid,
                 );
                 let kout = dm.dims[d].dim_kout.as_mut_ptr().cast();
-                eval_expr_on_todo(
-                    dm.gcx,
-                    pg,
-                    kt,
-                    tl,
-                    tbv,
-                    dm.dict_sv,
-                    dn,
-                    dm.todo.as_ptr(),
-                    ntodo,
-                    kd,
-                    kv,
-                    kout,
-                )?;
+                eval_expr_on_todo(dm.gcx, pg, kt, tl, tbv, dm.dict_sv, dn, dm.todo.as_ptr(), ntodo, kd, kv, kout)?;
             }
             if dm.dims[d].dim_1key {
                 probe_1key_todo(u, dm, d, dm.todo.as_ptr(), ntodo);
@@ -797,9 +699,7 @@ pub(crate) unsafe fn resolve_todo_all(
     }
 }
 pub unsafe fn sift_rs_unnest_dict_open(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe { dict_open_inner(&mut *u.cast::<CUnRun>()) }
-    })
+    sift_pg_base::ffi_guard!(err, { unsafe { dict_open_inner(&mut *u.cast::<CUnRun>()) } })
 }
 pub unsafe fn sift_f2_unnest_dict_close(u: *mut CUnRun) {
     if !u.is_null() {
@@ -808,10 +708,7 @@ pub unsafe fn sift_f2_unnest_dict_close(u: *mut CUnRun) {
 }
 impl core::fmt::Debug for UnDictDim {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("UnDictDim")
-            .field("active", &self.active)
-            .field("dim_1key", &self.dim_1key)
-            .finish()
+        f.debug_struct("UnDictDim").field("active", &self.active).field("dim_1key", &self.dim_1key).finish()
     }
 }
 impl core::fmt::Debug for UnDictMapState {

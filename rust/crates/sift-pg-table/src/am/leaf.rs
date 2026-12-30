@@ -86,8 +86,7 @@ pub fn slot_values_rs(
         let ext = crate::f2::leaf_fast::external_attr(i as i64, eff_desc.cast(), d)? != 0;
         if ext {
             if vals == base_vals {
-                vals = pg_alloc_in(ptr::null_mut(), natts * core::mem::size_of::<u64>(), false)?
-                    .cast();
+                vals = pg_alloc_in(ptr::null_mut(), natts * core::mem::size_of::<u64>(), false)?.cast();
                 unsafe { sift_pg_base::guard::copy_opt(base_vals, vals, natts) };
             }
             let det = crate::f2::pg::detoast_external(d as usize)? as u64;
@@ -217,11 +216,7 @@ pub fn detoast_slot_tuple_rs(
     let base_a = crate::f2::pg::slot_attrs(slot.cast())?;
     let base_vals = base_a.values;
     let vals = slot_values_rs(ptr::null_mut(), slot)?;
-    let extra = if vals == base_vals.cast() {
-        ptr::null_mut()
-    } else {
-        vals
-    };
+    let extra = if vals == base_vals.cast() { ptr::null_mut() } else { vals };
     let res = crate::f2::pg::minimal_tuple(rel, slot.cast(), extra.cast());
     if !extra.is_null() {
         slot_values_free_rs(ptr::null_mut(), slot, vals);
@@ -244,9 +239,7 @@ pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_paths_trg_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> *mut HeapTupleData {
+pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallInfo) -> *mut HeapTupleData {
     unsafe {
         let mut old_id: u32 = INVALID_OID;
         let mut new_id: u32 = INVALID_OID;
@@ -311,8 +304,7 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
                     let name_cstr: *const c_char = item.name.cast();
                     let stored = config_get_rs(relid, name_cstr)?;
                     let mut setting: *const c_char = ptr::null();
-                    let def =
-                        crate::f2::pg::option_default(ops, name_cstr, (&raw mut setting).cast())?;
+                    let def = crate::f2::pg::option_default(ops, name_cstr, (&raw mut setting).cast())?;
                     crate::f2::tuple::put_option(
                         fcinfo.cast(),
                         stored.cast(),

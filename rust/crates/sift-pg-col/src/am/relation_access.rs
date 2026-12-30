@@ -1,32 +1,27 @@
 pub use crate::abi::consts::{
-    ACCESS_SHARE_LOCK, NO_LOCK, SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SIFT_FMT_KNOWN,
-    SIFT_META_QUARANTINED,
+    ACCESS_SHARE_LOCK, NO_LOCK, SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SIFT_FMT_KNOWN, SIFT_META_QUARANTINED,
 };
 use crate::admin::{CR3CacheRow, CR3ShmNote, CSiftIxScan};
 pub use crate::am::connection_journal::{
-    cm_col_ops, cm_in_service_major, sift_r3_conn_collect_serving_cands_try,
-    sift_r3_conn_format_major_try, sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
-    sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,
-    sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try, sift_r3_conn_jrnl_unchanged_try,
-    sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try, sift_r3_conn_rel_is_f1_index_try,
-    sift_r3_conn_rel_name_try, sift_r3_conn_resolve_parent_rel_try,
+    cm_col_ops, cm_in_service_major, sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try,
+    sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try, sift_r3_conn_jrnl_covers_info_try,
+    sift_r3_conn_jrnl_inserted_rows_try, sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try,
+    sift_r3_conn_jrnl_unchanged_try, sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try,
+    sift_r3_conn_rel_is_f1_index_try, sift_r3_conn_rel_name_try, sift_r3_conn_resolve_parent_rel_try,
     sift_r3_conn_route_format1_precheck_try, sift_r3_conn_snap_xmin, sift_r3_conn_specs_try,
     sift_r3_conn_table_close_nolock_try,
 };
 pub use crate::am::index_maintenance::{
-    CostEstimateOut, cm_peek_format, sift_r3_col_ambeginscan_run_try,
-    sift_r3_col_ambulkdelete_run_try, sift_r3_col_amcanreturn_run_try,
-    sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
-    sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try,
-    sift_r3_col_ops_buildphasename_try, sift_r3_col_ops_first_build_phase,
-    sift_r3_col_vacuum_stats_try, sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try,
-    sift_r3_lock_child_relid_try, sift_r3_lock_collect_auto_parents_try,
-    sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try,
-    sift_r3_lock_db_has_extension_try, sift_r3_lock_evtrig_parsetree,
-    sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me, sift_r3_lock_is_plain_heap_am_try,
-    sift_r3_lock_is_plain_heap_try, sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index,
-    sift_r3_lock_prelock_parent_try, sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname,
-    sift_r3_lock_unlock_oid_try, sift_r3_lock_wait_for_lockers_try,
+    CostEstimateOut, cm_peek_format, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
+    sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
+    sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
+    sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try, sift_r3_lock_build_ops_info_try,
+    sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try, sift_r3_lock_collect_auto_parents_try,
+    sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,
+    sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me,
+    sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try, sift_r3_lock_log_waiting_try,
+    sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try, sift_r3_lock_rel_name_try,
+    sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try, sift_r3_lock_wait_for_lockers_try,
 };
 pub use crate::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 use crate::leaves::access;
@@ -40,11 +35,10 @@ use sift_pg_base::host_result;
 pub const COL_FORMAT2_MAJOR: u16 = 2;
 pub use crate::host::table::sift_r3_raise_err_try;
 pub use crate::pg_prim::{
-    sift_cpg_arg_bool, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
-    sift_cpg_cstr_to_text, sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open,
-    sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_kind, sift_cpg_rel_must_exist,
-    sift_cpg_rel_name, sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_rel_open,
-    sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close,
+    sift_cpg_arg_bool, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_cstr_to_text,
+    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_close,
+    sift_cpg_rel_kind, sift_cpg_rel_must_exist, sift_cpg_rel_name, sift_cpg_rel_nblocks, sift_cpg_rel_oid,
+    sift_cpg_rel_open, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close,
     sift_cpg_table_open,
 };
 #[inline]
@@ -64,9 +58,7 @@ pub(crate) unsafe fn create_cur_mcxt(name: &core::ffi::CStr) -> Result<*mut Host
         sift_cpg_mcxt_create(sift_cpg_mcxt_current(), name.as_ptr(), true, o, eb)
     })
 }
-pub use sift_pg_base::pg::mcxt::{
-    mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch,
-};
+pub use sift_pg_base::pg::mcxt::{mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch};
 unsafe extern "C" {
     pub fn sift_col_options(index: *mut HostRel) -> *const SiftColOptions;
 }
@@ -165,10 +157,7 @@ pub unsafe fn sift_r3_cache_kind_next(idx: c_int, row_out: *mut CR3CacheRow, fou
         }
     }
 }
-pub unsafe fn sift_r3_cache_stats_put(
-    fcinfo: *mut HostCallInfo,
-    row: *const CR3CacheRow,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_cache_stats_put(fcinfo: *mut HostCallInfo, row: *const CR3CacheRow) -> Result<(), SiftError> {
     unsafe {
         let r = &*row;
         let s_scope = crate::pg_prim::cstr_to_text_z(r.scope)?;
@@ -183,9 +172,7 @@ pub unsafe fn sift_r3_cache_stats_put(
             r.bytes_budget as usize,
             r.standby_bypassed as usize,
         ];
-        let nulls: [bool; 8] = [
-            false, false, !r.counted, !r.counted, false, !r.sized, false, !r.standby,
-        ];
+        let nulls: [bool; 8] = [false, false, !r.counted, !r.counted, false, !r.sized, false, !r.standby];
         let rsi = access::sift_cm_call_info(fcinfo.cast(), 0).result_info;
         host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))
     }
@@ -200,16 +187,7 @@ pub unsafe fn sift_r3_shm_put_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut vals = [0usize; 8];
-        let nulls = [
-            false,
-            true,
-            !has_size,
-            true,
-            true,
-            true,
-            false,
-            reason.is_null(),
-        ];
+        let nulls = [false, true, !has_size, true, true, true, false, reason.is_null()];
         vals[0] = crate::pg_prim::cstr_to_text_z(name)?;
         if has_size {
             vals[2] = size as usize;
@@ -230,12 +208,8 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
     unsafe {
         let h_oid = host_out(0u32, |o, eb| sift_cpg_rel_must_exist(heap_oid, o, eb))?;
         let i_oid = host_out(0u32, |o, eb| sift_cpg_rel_must_exist(index_oid, o, eb))?;
-        let heap = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_rel_open(h_oid, ACCESS_SHARE_LOCK, o, eb)
-        })?;
-        let idx = match host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_rel_open(i_oid, ACCESS_SHARE_LOCK, o, eb)
-        }) {
+        let heap = host_out(ptr::null_mut(), |o, eb| sift_cpg_rel_open(h_oid, ACCESS_SHARE_LOCK, o, eb))?;
+        let idx = match host_out(ptr::null_mut(), |o, eb| sift_cpg_rel_open(i_oid, ACCESS_SHARE_LOCK, o, eb)) {
             Ok(v) => v,
             Err(e) => {
                 sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
@@ -243,31 +217,15 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
             }
         };
         let info = cm_rel_info(idx);
-        let res = if sift_cpg_rel_kind(idx) as u8 != b'i'
-            || !info.is_col
-            || info.heap_oid != sift_cpg_rel_oid(heap)
-        {
+        let res = if sift_cpg_rel_kind(idx) as u8 != b'i' || !info.is_col || info.heap_oid != sift_cpg_rel_oid(heap) {
             let iname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(idx));
             let hname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(heap));
-            let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
-                "\"{iname}\" is not a sift_col index of \"{hname}\""
-            ));
-            host_result!(sift_r3_raise_err_try(
-                8,
-                msg.as_ptr(),
-                ptr::null(),
-                ptr::null()
-            ))
-            .map(|()| false)
+            let msg =
+                sift_pg_base::cstr::cstring_lossy(std::format!("\"{iname}\" is not a sift_col index of \"{hname}\""));
+            host_result!(sift_r3_raise_err_try(8, msg.as_ptr(), ptr::null(), ptr::null())).map(|()| false)
         } else {
             host_out(false, |o, eb| {
-                access::sift_cm_proj_filter_served_pg(
-                    heap.cast(),
-                    idx.cast(),
-                    filter as *mut _,
-                    o,
-                    eb,
-                )
+                access::sift_cm_proj_filter_served_pg(heap.cast(), idx.cast(), filter as *mut _, o, eb)
             })
         };
         sift_cpg_rel_close(idx, ACCESS_SHARE_LOCK);
@@ -287,17 +245,12 @@ pub unsafe fn sift_r3_proj_source_qualname(source: u32) -> Result<*mut c_char, S
     })
     .map(|p| p.cast())
 }
-pub unsafe fn sift_r3_ix_att_pos_pg(
-    ix: *mut sift_abi::HostRel,
-    att: i16,
-) -> Result<c_int, SiftError> {
+pub unsafe fn sift_r3_ix_att_pos_pg(ix: *mut sift_abi::HostRel, att: i16) -> Result<c_int, SiftError> {
     unsafe {
         let info = cm_rel_info(ix);
         for i in 0..info.natts as usize {
             if *info.keys.add(i) == att {
-                let ok = host_out(false, |o, eb| {
-                    access::sift_cm_ix_att_pos_pg(ix.cast(), (i + 1) as i64, o, eb)
-                })?;
+                let ok = host_out(false, |o, eb| access::sift_cm_ix_att_pos_pg(ix.cast(), (i + 1) as i64, o, eb))?;
                 return Ok(if ok { (i + 1) as c_int } else { 0 });
             }
         }
@@ -307,12 +260,8 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
 pub unsafe fn sift_r3_col_format1_only_try(index: *mut HostRel) -> Result<bool, SiftError> {
     unsafe {
         let hoid = cm_rel_info(index).heap_oid;
-        let heap = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_table_open(hoid, ACCESS_SHARE_LOCK, o, eb)
-        })?;
-        let res = host_out(false, |o, eb| {
-            crate::host::table::sift_rs_conn_route_format1(heap, index, o, eb)
-        });
+        let heap = host_out(ptr::null_mut(), |o, eb| sift_cpg_table_open(hoid, ACCESS_SHARE_LOCK, o, eb))?;
+        let res = host_out(false, |o, eb| crate::host::table::sift_rs_conn_route_format1(heap, index, o, eb));
         sift_cpg_table_close(heap, NO_LOCK);
         res
     }
@@ -320,11 +269,7 @@ pub unsafe fn sift_r3_col_format1_only_try(index: *mut HostRel) -> Result<bool, 
 pub unsafe fn sift_r3_col_reset_test_workers() {
     unsafe { crate::am::relation_access::sift_cm_reset_workers() };
 }
-pub unsafe fn sift_r3_col_quarantine_skips_try(
-    index: *mut HostRel,
-    skip_kind: c_int,
-    out_skip: &mut bool,
-) {
+pub unsafe fn sift_r3_col_quarantine_skips_try(index: *mut HostRel, skip_kind: c_int, out_skip: &mut bool) {
     unsafe { *out_skip = crate::host::agg::sift_quarantine_skips(index, skip_kind as u32) };
 }
 unsafe extern "C" {

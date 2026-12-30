@@ -50,10 +50,7 @@ impl CondTerm {
             .then_with(|| self.val_kind.cmp(&other.val_kind))
             .then_with(|| {
                 if self.val_kind == CondValKind::Str {
-                    self.str_val
-                        .len()
-                        .cmp(&other.str_val.len())
-                        .then_with(|| self.str_val.cmp(&other.str_val))
+                    self.str_val.len().cmp(&other.str_val.len()).then_with(|| self.str_val.cmp(&other.str_val))
                 } else {
                     self.val_i64.cmp(&other.val_i64)
                 }
@@ -70,9 +67,7 @@ pub struct CondPred {
 
 impl CondPred {
     pub fn canonicalize(&mut self) {
-        sift_host::sort::sort_by(&mut self.terms[..], &mut |a, b| {
-            CondTerm::cmp_canonical(a, b)
-        });
+        sift_host::sort::sort_by(&mut self.terms[..], &mut |a, b| CondTerm::cmp_canonical(a, b));
         let mut h = fmix64((self.terms.len() as u64).wrapping_add(0xA24B_AED4_963E_E407));
         for t in &self.terms {
             h = fold64(h, u64::from(t.leaf));

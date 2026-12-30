@@ -93,22 +93,14 @@ pub unsafe fn pg_slot_getattr(
     att: i32,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, u64, bool) {
-    let (status, result) =
-        unsafe { custom_scan::SlotGetattr::new(att, slot.cast()).with_status(err) };
+    let (status, result) = unsafe { custom_scan::SlotGetattr::new(att, slot.cast()).with_status(err) };
     (status, result.value0, result.flag0)
 }
 #[inline]
-pub unsafe fn pg_init_expr_at(
-    exprs: *const PgList,
-    idx: i32,
-    ps: *mut sift_abi::handles::PlanState,
-) -> *mut c_void {
+pub unsafe fn pg_init_expr_at(exprs: *const PgList, idx: i32, ps: *mut sift_abi::handles::PlanState) -> *mut c_void {
     unsafe {
         let e = pg_list_nth(exprs, idx);
-        custom_scan::ExecInitExpr::new(e.cast(), ps.cast())
-            .query()
-            .arg0
-            .cast()
+        custom_scan::ExecInitExpr::new(e.cast(), ps.cast()).query().arg0.cast()
     }
 }
 pub unsafe fn pg_create_small_mcxt(
@@ -116,10 +108,8 @@ pub unsafe fn pg_create_small_mcxt(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, *mut HostMemCtx) {
-    let (status, result) = unsafe {
-        primitives::AllocSetContextCreateInternal::new(parent.cast(), name.cast_mut())
-            .with_status(err)
-    };
+    let (status, result) =
+        unsafe { primitives::AllocSetContextCreateInternal::new(parent.cast(), name.cast_mut()).with_status(err) };
     (status, result.arg0.cast())
 }
 pub unsafe fn pg_bind_single_pred(
@@ -129,13 +119,11 @@ pub unsafe fn pg_bind_single_pred(
 ) -> Option<preaggregate::Kind> {
     unsafe {
         use preaggregate::{AggClauseBind, AggSpecNvec, Kind};
-        let (_, info) =
-            AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.cast_mut()).with_status(err);
+        let (_, info) = AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.cast_mut()).with_status(err);
         let mut clause = vec![0u8; info.value0 as usize];
         let expr = pg_list_nth(info.arg1.cast(), fidx);
         let (status, bound) =
-            AggClauseBind::new(expr.cast(), spec.cast_mut(), clause.as_mut_ptr().cast())
-                .with_status(err);
+            AggClauseBind::new(expr.cast(), spec.cast_mut(), clause.as_mut_ptr().cast()).with_status(err);
         if status != SiftStatus::Ok || !bound.flag0 {
             return None;
         }
@@ -160,11 +148,7 @@ unsafe extern "C" {
     #[link_name = "sift_f2agg_context_parent"]
     pub fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
     #[link_name = "sift_f2agg_context_huge"]
-    pub fn pg_mcxt_alloc_huge(
-        cx: *mut HostMemCtx,
-        size: usize,
-        err: *mut SiftErrBuf,
-    ) -> *mut c_void;
+    pub fn pg_mcxt_alloc_huge(cx: *mut HostMemCtx, size: usize, err: *mut SiftErrBuf) -> *mut c_void;
     #[link_name = "sift_f2agg_resize"]
     pub fn pg_repalloc(ptr: *mut c_void, size: usize, err: *mut SiftErrBuf) -> *mut c_void;
 }
@@ -179,18 +163,9 @@ pub unsafe fn pg_mcxt_alloc(
     const ALLOC_ZERO: i32 = 0x04;
     match unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let ctx = if cx.is_null() {
-                sift_pg_base::pg::mcxt_current()
-            } else {
-                cx
-            };
+            let ctx = if cx.is_null() { sift_pg_base::pg::mcxt_current() } else { cx };
             if align != 0 {
-                sift_pg_base::pg::server::MemoryContextAllocAligned(
-                    ctx,
-                    size,
-                    align,
-                    if zero { ALLOC_ZERO } else { 0 },
-                )
+                sift_pg_base::pg::server::MemoryContextAllocAligned(ctx, size, align, if zero { ALLOC_ZERO } else { 0 })
             } else if zero {
                 sift_pg_base::pg::server::MemoryContextAllocZero(ctx, size)
             } else {
@@ -206,14 +181,8 @@ pub unsafe fn pg_mcxt_alloc(
     }
 }
 #[inline]
-pub unsafe fn pg_repalloc0(
-    ptr_val: *mut c_void,
-    old: usize,
-    size: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    let p =
-        unsafe { sift_pg_base::c::sift_host_realloc(ptr_val.cast(), ptr::null_mut(), size, err) };
+pub unsafe fn pg_repalloc0(ptr_val: *mut c_void, old: usize, size: usize, err: *mut SiftErrBuf) -> *mut c_void {
+    let p = unsafe { sift_pg_base::c::sift_host_realloc(ptr_val.cast(), ptr::null_mut(), size, err) };
     if !p.is_null() && size > old {
         unsafe { sift_pg_base::guard::opt_slice_mut(p.add(old), size - old).fill(0) };
     }
@@ -228,11 +197,7 @@ pub unsafe fn pg_pfree(ptr_val: *mut c_void) {
 #[inline]
 pub unsafe fn pg_register_reset(cx: *mut HostMemCtx, callback: *mut c_void) {
     unsafe {
-        let ctx = if cx.is_null() {
-            sift_pg_base::pg::mcxt_current()
-        } else {
-            cx
-        };
+        let ctx = if cx.is_null() { sift_pg_base::pg::mcxt_current() } else { cx };
         sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(ctx, callback.cast());
     }
 }
@@ -277,31 +242,24 @@ pub unsafe fn pg_placeholder_datum(
             if st != SiftStatus::Ok || !eok {
                 return (st, 0);
             }
-            let (status, array) =
-                primitives::ConstructArray::new((&raw mut d).cast(), elem, 1).with_status(err);
+            let (status, array) = primitives::ConstructArray::new((&raw mut d).cast(), elem, 1).with_status(err);
             return (status, array.value0);
         }
         if typid == 25 || typid == 1043 || (typid == 17 && non_empty_text) {
             let use_a = (typid == 25 || typid == 1043) && non_empty_text;
             let text = if use_a { c"a" } else { c"" };
             let (status, datum) =
-                primitives::CstringToText::new(i32::from(use_a), text.as_ptr().cast_mut())
-                    .with_status(err);
+                primitives::CstringToText::new(i32::from(use_a), text.as_ptr().cast_mut()).with_status(err);
             return (status, datum.value0);
         }
         if typid == 2950 {
             let p = pg_mcxt_alloc(ptr::null_mut(), 16, 0, true, err);
-            let st = if p.is_null() {
-                SiftStatus::ErrOom
-            } else {
-                SiftStatus::Ok
-            };
+            let st = if p.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok };
             return (st, p as usize as u64);
         }
         if typid == 1700 && non_empty_text {
             let mut datum = 0u64;
-            let status =
-                primitives::relations::sift_pg_f2agg_direct_function_call1_33_4_5(&mut datum, err);
+            let status = primitives::relations::sift_pg_f2agg_direct_function_call1_33_4_5(&mut datum, err);
             return (status, datum);
         }
         let (status, info) = primitives::GetTyplenbyvalalign::new(typid).with_status(err);

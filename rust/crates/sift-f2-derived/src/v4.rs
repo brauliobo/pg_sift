@@ -10,9 +10,9 @@
 //!    `ledger_dir_v4_write.c:143` in-place scratch-overwrite corruption impossible.
 
 use sift_f2_wire::epoch_wire::{
-    DERIVED_SLICE_FULL_PART, DERIVED_SLICE_HAS_STAMPS, DERIVED_SLICE_NO_PART, DerivedCompactPart,
-    DerivedV4LeafHeader, LOOKUP_CERT_BYTES, SIFT_PART_DESC_WIRE_SIZE, SiftConnStamp,
-    SiftDerivedSliceRecord, V4_LEAF_CAP, V4_LEAF_FLAG_LZ4, V4_LEAF_LZ4_CAP,
+    DERIVED_SLICE_FULL_PART, DERIVED_SLICE_HAS_STAMPS, DERIVED_SLICE_NO_PART, DerivedCompactPart, DerivedV4LeafHeader,
+    LOOKUP_CERT_BYTES, SIFT_PART_DESC_WIRE_SIZE, SiftConnStamp, SiftDerivedSliceRecord, V4_LEAF_CAP, V4_LEAF_FLAG_LZ4,
+    V4_LEAF_LZ4_CAP,
 };
 use sift_host::{Host, SiftError};
 
@@ -112,20 +112,11 @@ impl V4LeafPack {
     }
 
     pub(crate) fn raw_bytes(&self) -> usize {
-        raw_bytes_for(
-            self.slices.len(),
-            self.compact.len(),
-            self.full.len(),
-            self.stamps.len(),
-        )
+        raw_bytes_for(self.slices.len(), self.compact.len(), self.full.len(), self.stamps.len())
     }
 
     pub(crate) fn disk_bytes(&self) -> usize {
-        if self.has_lz4 {
-            self.committed_lz4.len()
-        } else {
-            self.raw_bytes()
-        }
+        if self.has_lz4 { self.committed_lz4.len() } else { self.raw_bytes() }
     }
 
     fn serialize_prefix_into(
@@ -139,37 +130,13 @@ impl V4LeafPack {
         let need = raw_bytes_for(ns, nc, nf, nst);
         raw.resize(need, 0);
         let mut off = 0usize;
-        encode_packed(
-            raw,
-            &mut off,
-            &self.slices[..ns],
-            SiftDerivedSliceRecord::WIRE_SIZE,
-            |x, b| x.encode(b),
-        )?;
-        encode_packed(
-            raw,
-            &mut off,
-            &self.compact[..nc],
-            DerivedCompactPart::WIRE_SIZE,
-            |x, b| x.encode(b),
-        )?;
-        encode_packed(
-            raw,
-            &mut off,
-            &self.full[..nf],
-            SIFT_PART_DESC_WIRE_SIZE,
-            |x, b| x.encode(b),
-        )?;
-        encode_packed(
-            raw,
-            &mut off,
-            &self.stamps[..nst],
-            LOOKUP_CERT_BYTES,
-            |st, b| {
-                st[0].encode(&mut b[..16])?;
-                st[1].encode(&mut b[16..32])
-            },
-        )?;
+        encode_packed(raw, &mut off, &self.slices[..ns], SiftDerivedSliceRecord::WIRE_SIZE, |x, b| x.encode(b))?;
+        encode_packed(raw, &mut off, &self.compact[..nc], DerivedCompactPart::WIRE_SIZE, |x, b| x.encode(b))?;
+        encode_packed(raw, &mut off, &self.full[..nf], SIFT_PART_DESC_WIRE_SIZE, |x, b| x.encode(b))?;
+        encode_packed(raw, &mut off, &self.stamps[..nst], LOOKUP_CERT_BYTES, |st, b| {
+            st[0].encode(&mut b[..16])?;
+            st[1].encode(&mut b[16..32])
+        })?;
         Ok(())
     }
 
@@ -189,10 +156,7 @@ impl V4LeafPack {
             return false;
         }
         let (nc, nf, nst) = marks[ns - 1];
-        if self
-            .serialize_prefix_into(ns, nc, nf, nst, raw_buf)
-            .is_err()
-        {
+        if self.serialize_prefix_into(ns, nc, nf, nst, raw_buf).is_err() {
             return false;
         }
         if raw_buf.is_empty() {
@@ -315,20 +279,11 @@ impl V4LeafPack {
         allow_lz4: bool,
         exact_only: bool,
     ) -> Result<usize, SiftError> {
-        let V4PackScratch {
-            pack,
-            raw_buf,
-            lz4_buf,
-            marks,
-        } = scratch;
+        let V4PackScratch { pack, raw_buf, lz4_buf, marks } = scratch;
         pack.clear();
         marks.clear();
 
-        let max_n = if allow_lz4 {
-            V4_LEAF_LZ4_CAP
-        } else {
-            V4_LEAF_CAP
-        };
+        let max_n = if allow_lz4 { V4_LEAF_LZ4_CAP } else { V4_LEAF_CAP };
         if exact_only && raws.len() > max_n {
             return Ok(0);
         }
@@ -337,12 +292,7 @@ impl V4LeafPack {
 
         for r in &raws[..limit] {
             let rec = DerivedRecord::decode(r)?;
-            let prev = (
-                pack.slices.len(),
-                pack.compact.len(),
-                pack.full.len(),
-                pack.stamps.len(),
-            );
+            let prev = (pack.slices.len(), pack.compact.len(), pack.full.len(), pack.stamps.len());
             if !pack.try_push_meta(&rec) {
                 break;
             }
@@ -399,13 +349,9 @@ impl V4LeafPack {
         let body_len = self.disk_bytes();
         let total = DerivedV4LeafHeader::WIRE_SIZE + body_len;
         if dst.len() < total {
-            return Err(SiftError::invalid(format!(
-                "V4 leaf emit buffer too short: {} < {total}",
-                dst.len()
-            )));
+            return Err(SiftError::invalid(format!("V4 leaf emit buffer too short: {} < {total}", dst.len())));
         }
-        self.header()
-            .encode(&mut dst[..DerivedV4LeafHeader::WIRE_SIZE])?;
+        self.header().encode(&mut dst[..DerivedV4LeafHeader::WIRE_SIZE])?;
         if self.has_lz4 {
             dst[DerivedV4LeafHeader::WIRE_SIZE..total].copy_from_slice(&self.committed_lz4);
         } else {
@@ -451,9 +397,7 @@ fn decode_v4_slice(
 
     if s.part_slot == DERIVED_SLICE_NO_PART {
         if (s.slice_flags & DERIVED_SLICE_FULL_PART) != 0 {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blkno} has an invalid Format 2.5 slice part slot."
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {blkno} has an invalid Format 2.5 slice part slot.")));
         }
     } else if (s.slice_flags & DERIVED_SLICE_FULL_PART) != 0 {
         if s.part_slot >= nfull {
@@ -472,8 +416,7 @@ fn decode_v4_slice(
             .with_detail(format!("slot={} ncompact={ncompact}", s.part_slot)));
         }
         let off = usize::from(s.part_slot) * DerivedCompactPart::WIRE_SIZE;
-        let cp =
-            DerivedCompactPart::decode(&compact_base[off..off + DerivedCompactPart::WIRE_SIZE])?;
+        let cp = DerivedCompactPart::decode(&compact_base[off..off + DerivedCompactPart::WIRE_SIZE])?;
         out.part = PartDesc::from_compact(s.derived_gen, s.nrows_lo, cp);
     }
 
@@ -513,35 +456,27 @@ fn prepare_v4_leaf<'a, C: Lz4Codec + ?Sized>(
     n: usize,
 ) -> Result<(DerivedV4LeafHeader, PreparedBody<'a>, usize), SiftError> {
     if payload.len() < DerivedV4LeafHeader::WIRE_SIZE || n > V4_LEAF_LZ4_CAP {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {blkno} has a truncated Format 2.5 derived leaf."
-        ))
-        .with_detail(format!("payload_len={} n={n}", payload.len())));
+        return Err(SiftError::corrupt_index(format!("Block {blkno} has a truncated Format 2.5 derived leaf."))
+            .with_detail(format!("payload_len={} n={n}", payload.len())));
     }
     let hdr = DerivedV4LeafHeader::decode(payload)?;
-    let raw_need = hdr.raw_body_bytes(n).ok_or_else(|| {
-        SiftError::corrupt_index(format!("Block {blkno} Format 2.5 leaf size overflow."))
-    })?;
+    let raw_need = hdr
+        .raw_body_bytes(n)
+        .ok_or_else(|| SiftError::corrupt_index(format!("Block {blkno} Format 2.5 leaf size overflow.")))?;
     let body_slice = &payload[DerivedV4LeafHeader::WIRE_SIZE..];
     if (hdr.flags & V4_LEAF_FLAG_LZ4) != 0 {
         if raw_need == 0 || body_slice.is_empty() {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blkno} has an empty LZ4 Format 2.5 derived leaf."
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {blkno} has an empty LZ4 Format 2.5 derived leaf.")));
         }
         let mut raw = vec![0u8; raw_need];
         codec.lz4_decompress(body_slice, &mut raw).map_err(|_| {
-            SiftError::corrupt_index(format!(
-                "Block {blkno} has a corrupted LZ4 Format 2.5 derived leaf."
-            ))
+            SiftError::corrupt_index(format!("Block {blkno} has a corrupted LZ4 Format 2.5 derived leaf."))
         })?;
         Ok((hdr, PreparedBody::Decompressed(raw), payload.len()))
     } else {
         let total = DerivedV4LeafHeader::WIRE_SIZE
             .checked_add(raw_need)
-            .ok_or_else(|| {
-                SiftError::corrupt_index(format!("Block {blkno} Format 2.5 leaf payload overflow."))
-            })?;
+            .ok_or_else(|| SiftError::corrupt_index(format!("Block {blkno} Format 2.5 leaf payload overflow.")))?;
         if n > V4_LEAF_CAP || total > payload.len() {
             return Err(SiftError::corrupt_index(format!(
                 "Block {blkno} has a Format 2.5 derived leaf payload overflow."
@@ -561,10 +496,8 @@ pub(crate) fn decode_v4_leaf_one<C: Lz4Codec + ?Sized>(
     idx: usize,
 ) -> Result<DerivedRecord, SiftError> {
     if n == 0 || idx >= n || n > V4_LEAF_LZ4_CAP {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {blkno} has an invalid Format 2.5 derived leaf index."
-        ))
-        .with_detail(format!("idx={idx} n={n}")));
+        return Err(SiftError::corrupt_index(format!("Block {blkno} has an invalid Format 2.5 derived leaf index."))
+            .with_detail(format!("idx={idx} n={n}")));
     }
     let (hdr, body, _) = prepare_v4_leaf(codec, blkno, payload, n)?;
     let raw = body.as_slice();
@@ -572,9 +505,7 @@ pub(crate) fn decode_v4_leaf_one<C: Lz4Codec + ?Sized>(
     let compact_end = slices_end + usize::from(hdr.ncompact) * DerivedCompactPart::WIRE_SIZE;
     let full_end = compact_end + usize::from(hdr.nfull) * SIFT_PART_DESC_WIRE_SIZE;
     let slice_off = idx * SiftDerivedSliceRecord::WIRE_SIZE;
-    let s = SiftDerivedSliceRecord::decode(
-        &raw[slice_off..slice_off + SiftDerivedSliceRecord::WIRE_SIZE],
-    )?;
+    let s = SiftDerivedSliceRecord::decode(&raw[slice_off..slice_off + SiftDerivedSliceRecord::WIRE_SIZE])?;
     decode_v4_slice(
         blkno,
         &s,
@@ -608,10 +539,7 @@ pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
     match mode {
         V4LeafReadMode::VerifyOnly => {
             if n == 0 {
-                return Ok(V4LeafDecodeResult {
-                    used_bytes,
-                    first_src_gen: None,
-                });
+                return Ok(V4LeafDecodeResult { used_bytes, first_src_gen: None });
             }
             let s0 = SiftDerivedSliceRecord::decode(&raw[..SiftDerivedSliceRecord::WIRE_SIZE])?;
             let rec0 = decode_v4_slice(
@@ -624,19 +552,14 @@ pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
                 stamps_base,
                 hdr.nstamps,
             )?;
-            Ok(V4LeafDecodeResult {
-                used_bytes,
-                first_src_gen: Some(rec0.link.src_gen),
-            })
+            Ok(V4LeafDecodeResult { used_bytes, first_src_gen: Some(rec0.link.src_gen) })
         }
         V4LeafReadMode::DecodeAll(out) => {
             out.reserve(n);
             let mut first_src_gen = None;
             for i in 0..n {
                 let off = i * SiftDerivedSliceRecord::WIRE_SIZE;
-                let s = SiftDerivedSliceRecord::decode(
-                    &raw[off..off + SiftDerivedSliceRecord::WIRE_SIZE],
-                )?;
+                let s = SiftDerivedSliceRecord::decode(&raw[off..off + SiftDerivedSliceRecord::WIRE_SIZE])?;
                 let rec = decode_v4_slice(
                     blkno,
                     &s,
@@ -652,10 +575,7 @@ pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
                 }
                 out.push(rec);
             }
-            Ok(V4LeafDecodeResult {
-                used_bytes,
-                first_src_gen,
-            })
+            Ok(V4LeafDecodeResult { used_bytes, first_src_gen })
         }
     }
 }

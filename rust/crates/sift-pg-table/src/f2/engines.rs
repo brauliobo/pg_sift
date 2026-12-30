@@ -3,13 +3,12 @@ use core::ffi::{c_int, c_void};
 pub use sift_abi::ffi::CSiftExtent as CExtent;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::ddl_vac_engine::{
-    CurColSpec, F2SnapKey, F2VacDeadBatch, PartColId, SIFT_DV_MASK_WORDS, VacPartInput,
-    analyze_block_granule_range, build_col_map_plan, coalesce_tid_block_runs, ddl_is_time_oid,
-    filter_vblock_granule_rows, plan_compact_chunks, scan_next_selected, slice_blob_extents,
-    snap_key_matches,
+    CurColSpec, F2SnapKey, F2VacDeadBatch, PartColId, SIFT_DV_MASK_WORDS, VacPartInput, analyze_block_granule_range,
+    build_col_map_plan, coalesce_tid_block_runs, ddl_is_time_oid, filter_vblock_granule_rows, plan_compact_chunks,
+    scan_next_selected, slice_blob_extents, snap_key_matches,
 };
-use std::collections::HashMap;
 pub use sift_table_am::f2_engines_abi_types::{CColMapEntry, CCurColSpec, CPartColId, CVacPartInput};
+use std::collections::HashMap;
 sift_pg_base::pg_backend_local! {
     static F2_SNAP_KEYS: RefCell<HashMap<usize, F2SnapKey>> = RefCell::new(HashMap::new());
 }
@@ -23,22 +22,13 @@ pub unsafe fn sift_rs_f2_ddl_col_map_plan(
     has_missing_out: *mut bool,
 ) {
     unsafe {
-        let (ids_s, cur_s, ent_out, lop_out) = (
-            ids,
-            cur,
-            entries_out,
-            opt_slice_mut(leaf_of_phys_out, nids.max(0) as usize),
-        );
+        let (ids_s, cur_s, ent_out, lop_out) =
+            (ids, cur, entries_out, opt_slice_mut(leaf_of_phys_out, nids.max(0) as usize));
         let pids: Vec<PartColId> = ids_s.iter().map(PartColId::from).collect();
         let cspecs: Vec<CurColSpec> = cur_s.iter().map(CurColSpec::from).collect();
         let (entries, lop, has_missing) = build_col_map_plan(&pids, &cspecs);
         for (d, s) in ent_out.iter_mut().zip(&entries) {
-            *d = CColMapEntry {
-                phys_col: s.phys_col,
-                phys_kind: s.phys_kind,
-                old_scale: s.old_scale,
-                mode: s.mode,
-            };
+            *d = CColMapEntry { phys_col: s.phys_col, phys_kind: s.phys_kind, old_scale: s.old_scale, mode: s.mode };
         }
         lop_out.copy_from_slice(&lop);
         sift_pg_base::guard::write_opt(has_missing_out, has_missing);
@@ -53,12 +43,7 @@ pub fn sift_rs_f2_vac_batch_new() -> *mut F2VacDeadBatch {
 pub unsafe fn sift_rs_f2_vac_batch_free(b: *mut F2VacDeadBatch) {
     unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
-pub unsafe fn sift_rs_f2_vac_batch_push(
-    b: *mut F2VacDeadBatch,
-    tids: *const u64,
-    n: u32,
-    max_tids: u32,
-) -> u32 {
+pub unsafe fn sift_rs_f2_vac_batch_push(b: *mut F2VacDeadBatch, tids: *const u64, n: u32, max_tids: u32) -> u32 {
     if b.is_null() {
         return 0;
     }
@@ -166,12 +151,7 @@ pub unsafe fn sift_rs_f2_snap_key_check(fetch_ptr: *const c_void, inp: F2SnapKey
     let mvcc = snap_type == snap_mvcc;
     let mut xids = Vec::new();
     if mvcc {
-        let (xs, sxs) = unsafe {
-            (
-                opt_slice(xip, xcnt as usize),
-                opt_slice(subxip, nsub.max(0) as usize),
-            )
-        };
+        let (xs, sxs) = unsafe { (opt_slice(xip, xcnt as usize), opt_slice(subxip, nsub.max(0) as usize)) };
         xids.reserve(xs.len() + sxs.len());
         xids.extend_from_slice(xs);
         xids.extend_from_slice(sxs);
@@ -206,12 +186,7 @@ pub fn sift_rs_f2_snap_key_drop(fetch_ptr: *const c_void) {
         });
     }
 }
-pub unsafe fn sift_rs_f2_scan_next_sel(
-    sel: *const u64,
-    nrows: c_int,
-    cur_r: c_int,
-    step: c_int,
-) -> c_int {
+pub unsafe fn sift_rs_f2_scan_next_sel(sel: *const u64, nrows: c_int, cur_r: c_int, step: c_int) -> c_int {
     if sel.is_null() {
         return -1;
     }
@@ -219,13 +194,7 @@ pub unsafe fn sift_rs_f2_scan_next_sel(
     arr.copy_from_slice(unsafe { opt_slice(sel, SIFT_DV_MASK_WORDS) });
     scan_next_selected(&arr, nrows, cur_r, step)
 }
-pub fn sift_rs_f2_analyze_blk_range(
-    total: u64,
-    blk: u32,
-    nblocks: u32,
-    lo_out: &mut u64,
-    hi_out: &mut u64,
-) -> bool {
+pub fn sift_rs_f2_analyze_blk_range(total: u64, blk: u32, nblocks: u32, lo_out: &mut u64, hi_out: &mut u64) -> bool {
     let (lo, hi) = analyze_block_granule_range(total, blk, nblocks);
     *lo_out = lo;
     *hi_out = hi;
@@ -244,11 +213,7 @@ pub unsafe fn sift_rs_f2_page_filter_rows(
     let (ts, want, r_out, o_out) = unsafe {
         (
             opt_slice(tids, usize::from(nrows)),
-            if offs.is_null() {
-                None
-            } else {
-                Some(opt_slice(offs, no.max(0) as usize))
-            },
+            if offs.is_null() { None } else { Some(opt_slice(offs, no.max(0) as usize)) },
             opt_slice_mut(rows_out, usize::from(nrows)),
             opt_slice_mut(offs_out, usize::from(nrows)),
         )
@@ -278,12 +243,7 @@ pub fn sift_rs_f2_blob_slice_extents(
     }
     n as i32
 }
-pub fn sift_rs_f2_dml_coalesce_tids(
-    tids: &[u64],
-    n: c_int,
-    lo_out: &mut [u64],
-    hi_out: &mut [u64],
-) -> c_int {
+pub fn sift_rs_f2_dml_coalesce_tids(tids: &[u64], n: c_int, lo_out: &mut [u64], hi_out: &mut [u64]) -> c_int {
     let _nu = n.max(0) as usize;
     let (ts, lo, hi) = (tids, lo_out, hi_out);
     let runs = coalesce_tid_block_runs(ts);

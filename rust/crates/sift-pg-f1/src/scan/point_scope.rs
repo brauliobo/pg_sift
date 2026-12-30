@@ -7,9 +7,8 @@ use crate::core::ctest::SiftColPredC;
 use crate::core::unit_read::sift_cunit_find_rows;
 use crate::scan::source::sift_col_sel_count;
 use crate::scan::{
-    ColUnitC, SIFT_COLO_NOWBUF, SIFT_CUNIT_UNKNOWN, SIFT_CWBUF_LOOKUP_MAX, bit_set, bit_test,
-    scope_columns_try, scope_groups_try, scope_key_pairs_try, scope_members_try,
-    sift_cpg_rel_nblocks,
+    ColUnitC, SIFT_COLO_NOWBUF, SIFT_CUNIT_UNKNOWN, SIFT_CWBUF_LOOKUP_MAX, bit_set, bit_test, scope_columns_try,
+    scope_groups_try, scope_key_pairs_try, scope_members_try, sift_cpg_rel_nblocks,
 };
 use crate::seg::SiftColSegmentC;
 use crate::table::col::api::SiftColDef;
@@ -18,9 +17,8 @@ use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, block_sb, def_has_ki
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_DATE, SIFT_COLT_INT2,
-    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
-    SIFT_COLT_UUID,
+    SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
+    SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
 };
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
@@ -33,10 +31,7 @@ pub unsafe fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     let slice = unsafe { crate::guard::opt_slice_mut(a, len) };
     slice.sort();
 }
-pub unsafe fn sift_col_point_tids(
-    src: *const crate::abi::src::SiftColSourceC,
-    n: *mut u32,
-) -> *const u64 {
+pub unsafe fn sift_col_point_tids(src: *const crate::abi::src::SiftColSourceC, n: *mut u32) -> *const u64 {
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
         *n = sp.nptid;
@@ -85,14 +80,8 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
         *n_out = 0;
         *out = ptr::null_mut();
         let sp = src as *mut SiftColSourceC;
-        let (flags, index, heap, schema, src_mcxt, dir) = (
-            (*sp).flags,
-            (*sp).index,
-            (*sp).heap,
-            (*sp).schema,
-            (*sp).mcxt,
-            (*sp).dir,
-        );
+        let (flags, index, heap, schema, src_mcxt, dir) =
+            ((*sp).flags, (*sp).index, (*sp).heap, (*sp).schema, (*sp).mcxt, (*sp).dir);
         if (flags & SIFT_COLO_NOWBUF) == 0 {
             return Ok(());
         }
@@ -126,8 +115,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
             });
         }
         if !all.is_empty() {
-            let dst = pg_alloc(mcxt, all.len() * size_of::<CItemPointerData>(), 8, false)?
-                as *mut CItemPointerData;
+            let dst = pg_alloc(mcxt, all.len() * size_of::<CItemPointerData>(), 8, false)? as *mut CItemPointerData;
             sift_pg_base::guard::write_slice(dst, all.as_ref());
             *n_out = all.len() as u32;
             *out = dst;
@@ -172,12 +160,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
             let want = (max - n).min(buf.len() as u32);
             let mut got = 0u32;
             let st = crate::guard::run_ffi(&mut eb, || {
-                crate::seg::points_stream::sift_rs_cseg_point_stream_next(
-                    c.ps.cast(),
-                    buf.as_mut_ptr(),
-                    want,
-                    &mut got,
-                )
+                crate::seg::points_stream::sift_rs_cseg_point_stream_next(c.ps.cast(), buf.as_mut_ptr(), want, &mut got)
             });
             if !st.is_ok() {
                 (*sp).pstream = pstream;
@@ -192,9 +175,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                     let u = crate::seg::core::sift_cseg_unit_of_sb(seg, sb);
                     if u == SIFT_CUNIT_UNKNOWN {
                         (*sp).pstream = pstream;
-                        return Err(invariant_err(
-                            "sift_col: the addresses of a segment cut by key name no unit",
-                        ));
+                        return Err(invariant_err("sift_col: the addresses of a segment cut by key name no unit"));
                     }
                     let kept = u < nsb && bit_test(c.pkept, u);
                     if !kept {
@@ -233,10 +214,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
         Ok(())
     }
 }
-pub(crate) unsafe fn select_point_rows(
-    cu: &ColUnitC,
-    sel: &mut SiftColSelC,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn select_point_rows(cu: &ColUnitC, sel: &mut SiftColSelC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let arena = (*cu.src.cast::<SiftColSourceC>()).arena;
         let nw = sel.nwords as usize;
@@ -328,9 +306,7 @@ pub unsafe fn sift_rs_scope_groups(
     out: *mut *mut i64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::call_host(|__err| {
-            scope_groups_try(heap, index, ord, km, snap, keys, nkeys, n, out, __err)
-        })
+        sift_pg_base::guard::call_host(|__err| scope_groups_try(heap, index, ord, km, snap, keys, nkeys, n, out, __err))
     }?;
     Ok(())
 }

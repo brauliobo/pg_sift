@@ -14,10 +14,7 @@ pub struct PlanCycleMemo<V> {
 
 impl<V: Copy> PlanCycleMemo<V> {
     pub fn new() -> Self {
-        Self {
-            epoch: 0,
-            entries: HashMap::new(),
-        }
+        Self { epoch: 0, entries: HashMap::new() }
     }
 
     /// Looks up `(spc, db, rel)` in `epoch`, clearing stale entries if `epoch` changed.
@@ -27,9 +24,7 @@ impl<V: Copy> PlanCycleMemo<V> {
             self.epoch = epoch;
             return None;
         }
-        self.entries
-            .get(&key)
-            .and_then(|&(e_inval, e_cid, val)| (e_inval == inval && e_cid == cid).then_some(val))
+        self.entries.get(&key).and_then(|&(e_inval, e_cid, val)| (e_inval == inval && e_cid == cid).then_some(val))
     }
 
     /// Stores `val` for `(spc, db, rel)` at `(epoch, inval, cid)`.
@@ -165,8 +160,7 @@ pub fn should_keep_card_view(
     if !m.card_built {
         return (false, card_ver);
     }
-    let all_reused =
-        m.new_npartitions == m.old_npartitions && reused.iter().take(m.old_npartitions).all(|&r| r);
+    let all_reused = m.new_npartitions == m.old_npartitions && reused.iter().take(m.old_npartitions).all(|&r| r);
     let new_live = m.new_total_rows.saturating_sub(m.new_total_dead);
     if !m.card_view_present {
         return (new_live == 0, card_ver);
@@ -222,9 +216,7 @@ pub fn match_next_scope_maps(
     let mut k = 0usize;
     let nold = old_loaded.len().min(old_ords.len()).min(old_gens.len());
     for i in 0..new_ords.len().min(new_gens.len()).min(dst_old_idx.len()) {
-        k += (k..nold)
-            .take_while(|&idx| !old_loaded[idx] || old_ords[idx] < new_ords[i])
-            .count();
+        k += (k..nold).take_while(|&idx| !old_loaded[idx] || old_ords[idx] < new_ords[i]).count();
         if k < nold && old_ords[k] == new_ords[i] && old_gens[k] == new_gens[i] {
             dst_old_idx[i] = k as i32;
             k += 1;
@@ -245,11 +237,7 @@ pub struct PlanPartFpEntry {
 }
 
 /// Computes `(parts_fp, visibility_fp, total_parts_visited)` matching `cache.c:fingerprint`.
-pub fn fingerprint_plan_parts(
-    part_ids: &[u64],
-    nparts_per_part: &[u32],
-    parts: &[PlanPartFpEntry],
-) -> (u64, u64, u64) {
+pub fn fingerprint_plan_parts(part_ids: &[u64], nparts_per_part: &[u32], parts: &[PlanPartFpEntry]) -> (u64, u64, u64) {
     let mut v = 0u64;
     let mut h = sift_fmix64(part_ids.len() as u64);
     let mut off = 0usize;
@@ -320,11 +308,7 @@ pub fn scope_ord_position<T>(scopes: &[T], ord: i32, ord_of: impl Fn(&T) -> u16)
         i32::from(ord_of(s)) < ord
     });
     steps += 1;
-    let pos = if lo < scopes.len() && i32::from(ord_of(&scopes[lo])) == ord {
-        lo as i32
-    } else {
-        -1
-    };
+    let pos = if lo < scopes.len() && i32::from(ord_of(&scopes[lo])) == ord { lo as i32 } else { -1 };
     (pos, steps)
 }
 

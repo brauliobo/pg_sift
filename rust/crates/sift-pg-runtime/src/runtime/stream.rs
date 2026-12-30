@@ -70,14 +70,7 @@ unsafe fn sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64 {
     // SAFETY: reads `sw->pos` via embedded host leaf.
     unsafe {
         let mut pos = 0u64;
-        let _ = sift_util_embed_stream_op(
-            3,
-            crate::ffi_ptr(sw),
-            ptr::null(),
-            0,
-            &mut pos,
-            ptr::null_mut(),
-        );
+        let _ = sift_util_embed_stream_op(3, crate::ffi_ptr(sw), ptr::null(), 0, &mut pos, ptr::null_mut());
         pos
     }
 }
@@ -101,17 +94,12 @@ unsafe fn sw_write_try(
 }
 
 #[inline]
-unsafe fn wt_write_page_impl(
-    wt: *mut sift_abi::HostWriteTarget,
-    page: *mut u8,
-) -> Result<u32, sift_host::SiftError> {
+unsafe fn wt_write_page_impl(wt: *mut sift_abi::HostWriteTarget, page: *mut u8) -> Result<u32, sift_host::SiftError> {
     #[cfg(feature = "host-pg")]
     return unsafe { crate::crt::host::io_stream::wt_write_page_try(wt, page.cast::<c_char>()) };
     #[cfg(not(feature = "host-pg"))]
-    crate::guard::host_out(0u64, |blk, eb| unsafe {
-        sift_util_embed_stream_op(0, wt.cast(), page.cast(), 0, blk, eb)
-    })
-    .map(|blk| blk as u32)
+    crate::guard::host_out(0u64, |blk, eb| unsafe { sift_util_embed_stream_op(0, wt.cast(), page.cast(), 0, blk, eb) })
+        .map(|blk| blk as u32)
 }
 
 #[inline]
@@ -138,9 +126,7 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
 ) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let used = (SIFT_SEGHDR_EXTENTS_OFF as u64)
-            + u64::from(n) * (SIFT_EXTENT_SIZE as u64)
-            + u64::from(extralen);
+        let used = (SIFT_SEGHDR_EXTENTS_OFF as u64) + u64::from(n) * (SIFT_EXTENT_SIZE as u64) + u64::from(extralen);
         if used > SIFT_PAGE_PAYLOAD as u64 {
             let mut msg = StackFmt::<256>::new();
             let _ = write!(
@@ -162,11 +148,7 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
         ptr::write_unaligned(hdr.add(SIFT_SEGHDR_NEXTENTS_OFF).cast::<u32>(), n);
         let ext_bytes = (n as usize) * SIFT_EXTENT_SIZE;
         if ext_bytes > 0 {
-            sift_pg_base::guard::copy_opt(
-                ext.cast::<u8>(),
-                hdr.add(SIFT_SEGHDR_EXTENTS_OFF),
-                ext_bytes,
-            );
+            sift_pg_base::guard::copy_opt(ext.cast::<u8>(), hdr.add(SIFT_SEGHDR_EXTENTS_OFF), ext_bytes);
         }
         if extralen > 0 {
             sift_pg_base::guard::copy_opt(
@@ -176,10 +158,7 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
             );
         }
         let pd_lower = (SIFT_PAGE_DATA_OFFSET + (used as usize)) as u16;
-        ptr::write_unaligned(
-            page.0.as_mut_ptr().add(PG_PD_LOWER_OFF).cast::<u16>(),
-            pd_lower,
-        );
+        ptr::write_unaligned(page.0.as_mut_ptr().add(PG_PD_LOWER_OFF).cast::<u16>(), pd_lower);
 
         match wt_write_page_impl(wt, page.0.as_mut_ptr()) {
             Ok(blk) => blk,
@@ -192,10 +171,7 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
 ///
 /// # Safety
 /// `sw` must point to a valid `SiftStreamWriter`.
-pub unsafe extern "C" fn sift_sw_align(
-    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    align: usize,
-) {
+pub unsafe extern "C" fn sift_sw_align(sw: *mut sift_pg_base::abi::engine::CStreamWriter, align: usize) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if align == 0 || (align & (align - 1)) != 0 || align > SIFT_SIMD_ALIGN {
@@ -208,8 +184,7 @@ pub unsafe extern "C" fn sift_sw_align(
         while !done {
             let pos = sw_tell(sw.cast_const());
             let used = (pos % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-            let (pad, is_done) =
-                stream_align_step(used, align, SIFT_PAGE_PAYLOAD, SIFT_PAGE_DATA_OFFSET);
+            let (pad, is_done) = stream_align_step(used, align, SIFT_PAGE_PAYLOAD, SIFT_PAGE_DATA_OFFSET);
             done = is_done;
             if let Err(e) = sw_write_try(sw, zeros.as_ptr(), pad) {
                 raise_sift_err(e);
@@ -230,9 +205,7 @@ unsafe fn sw_write_file_inner(
         let mut buf = vec![0u8; SPOOL_CHUNK];
         while len > 0 {
             let n = len.min(SPOOL_CHUNK as u64) as usize;
-            sift_pg_base::guard::call_host(|eb| {
-                sift_host_buffile_read_exact(file, buf.as_mut_ptr(), n, eb)
-            })?;
+            sift_pg_base::guard::call_host(|eb| sift_host_buffile_read_exact(file, buf.as_mut_ptr(), n, eb))?;
             sw_write_try(sw, buf.as_ptr().cast(), n)?;
             len -= n as u64;
         }

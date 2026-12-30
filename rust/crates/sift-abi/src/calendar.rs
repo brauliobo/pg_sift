@@ -12,11 +12,7 @@ const DAYS_TO_1970: i64 = 719_468;
 #[inline]
 pub const fn floor_div(a: i64, b: i64) -> i64 {
     let q = a / b;
-    if a % b != 0 && (a < 0) != (b < 0) {
-        q - 1
-    } else {
-        q
-    }
+    if a % b != 0 && (a < 0) != (b < 0) { q - 1 } else { q }
 }
 
 /// `(year, month 1..=12, day 1..=31)` of a day count since 1970-01-01.

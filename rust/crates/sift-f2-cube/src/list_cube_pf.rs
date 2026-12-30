@@ -9,9 +9,8 @@ use sift_host::{Host, SiftError};
 
 use crate::le;
 use crate::list_cube::{
-    SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL, SLC_KEY_ENTRY_SIZE,
-    SiftScopeListCubeKeyEntry, append_key_payload, bsearch_key_dir, decompress_key_slice,
-    fold_val_sample,
+    SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL, SLC_KEY_ENTRY_SIZE, SiftScopeListCubeKeyEntry,
+    append_key_payload, bsearch_key_dir, decompress_key_slice, fold_val_sample,
 };
 
 pub const SIFT_SLC_VER_V2: u16 = 2;
@@ -62,10 +61,7 @@ impl SiftScopeListCubePfGroup {
         Ok(Self {
             val_has_null: [b[0], b[1]],
             has_bins: [b[2], b[3]],
-            bin_cut: [
-                [le::f64_at(b, 8), le::f64_at(b, 16)],
-                [le::f64_at(b, 24), le::f64_at(b, 32)],
-            ],
+            bin_cut: [[le::f64_at(b, 8), le::f64_at(b, 16)], [le::f64_at(b, 24), le::f64_at(b, 32)]],
         })
     }
 }
@@ -194,12 +190,7 @@ pub(crate) struct SlcPfCellAcc {
     pub(crate) members: HashSet<i64>,
 }
 
-pub(crate) fn fold_pf_cell(
-    acc: &mut SlcPfCellAcc,
-    nval: usize,
-    src_members: &[i64],
-    c: &SiftScopeListCubePfCell,
-) {
+pub(crate) fn fold_pf_cell(acc: &mut SlcPfCellAcc, nval: usize, src_members: &[i64], c: &SiftScopeListCubePfCell) {
     let nval_c = nval.min(SIFT_SLC_MAX_VAL);
     acc.fact_count += c.fact_count;
     for &ord in &c.member_ords {
@@ -237,11 +228,7 @@ pub(crate) fn encode_pf_members<'a>(
     }
     let mut members: Vec<i64> = mem_set.into_iter().collect();
     members.sort_unstable();
-    let mem_idx: HashMap<i64, u32> = members
-        .iter()
-        .enumerate()
-        .map(|(idx, &m)| (m, idx as u32))
-        .collect();
+    let mem_idx: HashMap<i64, u32> = members.iter().enumerate().map(|(idx, &m)| (m, idx as u32)).collect();
     raw.extend_from_slice(&(members.len() as u32).to_le_bytes());
     for &m in &members {
         raw.extend_from_slice(&m.to_le_bytes());
@@ -261,11 +248,7 @@ pub(crate) fn build_pf_cell_fields(
     for (v, slot) in val_fact_sum.iter_mut().enumerate().take(SIFT_SLC_MAX_VAL) {
         *slot = acc.val_fact_sum[v] + acc.val_fact_comp[v];
     }
-    let mut member_ords: Vec<u32> = acc
-        .members
-        .iter()
-        .filter_map(|m| mem_idx.get(m).copied())
-        .collect();
+    let mut member_ords: Vec<u32> = acc.members.iter().filter_map(|m| mem_idx.get(m).copied()).collect();
     member_ords.sort_unstable();
     SiftScopeListCubePfCell {
         group_idx,
@@ -327,11 +310,7 @@ pub(crate) fn pf_masks_for_nstr(nstr: usize) -> &'static [u8] {
     }
 }
 
-pub(crate) type PfLocalGroup = (
-    [i32; SIFT_SLC_MAX_STR],
-    [u32; SIFT_SLC_MAX_VAL],
-    [f64; SIFT_SLC_MAX_VAL],
-);
+pub(crate) type PfLocalGroup = ([i32; SIFT_SLC_MAX_STR], [u32; SIFT_SLC_MAX_VAL], [f64; SIFT_SLC_MAX_VAL]);
 
 pub(crate) fn pf_group_fact_elems(
     mask: u8,
@@ -402,11 +381,7 @@ pub(crate) fn pf_fold_fact_acc(
 
 impl PfBuilder {
     pub(crate) fn new(ngroups: usize) -> Self {
-        Self {
-            groups: vec![SiftScopeListCubePfGroup::default(); ngroups],
-            cells: HashMap::new(),
-            active: false,
-        }
+        Self { groups: vec![SiftScopeListCubePfGroup::default(); ngroups], cells: HashMap::new(), active: false }
     }
 
     pub(crate) fn set_group_bins(&mut self, group_idx: u8, val_idx: usize, cuts: [f64; 2]) {
@@ -447,13 +422,7 @@ impl PfBuilder {
         for &mask in masks {
             pf_group_fact_elems(mask, nval_c, elem_str_ids, elem_vals, &mut local);
             for &(msid, vcnt, vsum) in &local {
-                let key = SlcPfCellKey {
-                    scope_key,
-                    group_idx,
-                    str_mask: mask,
-                    day,
-                    str_id: msid,
-                };
+                let key = SlcPfCellKey { scope_key, group_idx, str_mask: mask, day, str_id: msid };
                 let acc = self.cells.entry(key).or_default();
                 if !pf_fold_fact_acc(acc, member_id, nval_c, &pf_grp, &vcnt, &vsum) {
                     return false;
@@ -491,13 +460,7 @@ impl PfBuilder {
             let sk = grp[0].0.scope_key;
             raw.clear();
             encode_pf_key_cells(grp, &mut raw);
-            kdir.push(append_key_payload(
-                &raw,
-                sk,
-                grp.len() as u32,
-                host,
-                &mut payload,
-            ));
+            kdir.push(append_key_payload(&raw, sk, grp.len() as u32, host, &mut payload));
         }
         write_pf_trailer(&self.groups, &kdir, &payload, out);
         Ok(())
@@ -539,25 +502,14 @@ impl<'a> PfReader<'a> {
         let key_dir_off = groups_off + usize::from(ngroups) * SLPF_GROUP_SIZE;
         let payload_off = key_dir_off + (nkeys as usize) * SLC_KEY_ENTRY_SIZE;
         if payload_off > end_off {
-            return Err(SiftError::corrupt_data(
-                "SLPF offsets exceed section length",
-            ));
+            return Err(SiftError::corrupt_data("SLPF offsets exceed section length"));
         }
         let mut groups = Vec::with_capacity(usize::from(ngroups));
         for g in 0..usize::from(ngroups) {
             let at = groups_off + g * SLPF_GROUP_SIZE;
-            groups.push(SiftScopeListCubePfGroup::decode(
-                &bytes[at..at + SLPF_GROUP_SIZE],
-            )?);
+            groups.push(SiftScopeListCubePfGroup::decode(&bytes[at..at + SLPF_GROUP_SIZE])?);
         }
-        Ok(Self {
-            bytes,
-            groups,
-            nkeys,
-            key_dir_off,
-            payload_off,
-            end_off,
-        })
+        Ok(Self { bytes, groups, nkeys, key_dir_off, payload_off, end_off })
     }
 
     pub(crate) fn key_entry(&self, idx: u32) -> Result<SiftScopeListCubeKeyEntry, SiftError> {
@@ -599,13 +551,10 @@ impl<'a> PfReader<'a> {
         if mem_end > raw.len() {
             return Err(SiftError::corrupt_data("truncated SLPF members"));
         }
-        let members: Vec<_> = (0..nmembers)
-            .map(|i| le::i64_at(raw, off + i * 8))
-            .collect();
+        let members: Vec<_> = (0..nmembers).map(|i| le::i64_at(raw, off + i * 8)).collect();
         off = mem_end;
-        let cells: Vec<_> = (0..ke.ncells)
-            .map(|_| SiftScopeListCubePfCell::decode(raw, &mut off))
-            .collect::<Result<_, _>>()?;
+        let cells: Vec<_> =
+            (0..ke.ncells).map(|_| SiftScopeListCubePfCell::decode(raw, &mut off)).collect::<Result<_, _>>()?;
         Ok(Some(SiftScopeListCubePfKey { members, cells }))
     }
 }

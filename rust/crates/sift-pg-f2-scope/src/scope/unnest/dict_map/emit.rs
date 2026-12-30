@@ -1,15 +1,10 @@
-use crate::f2::scope::unnest::dict_map::{
-    UnDictMapState, dict_cache_valid, resolve_todo_all, use_dict_inner,
-};
+use crate::f2::scope::unnest::dict_map::{UnDictMapState, dict_cache_valid, resolve_todo_all, use_dict_inner};
 use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::two::stream_core::{
-    gather_fixed, resolve_codes, sift_rs_unnest_dict_scatter_keep,
-};
+use crate::f2::scope::unnest::two::stream_core::{gather_fixed, resolve_codes, sift_rs_unnest_dict_scatter_keep};
 use crate::host::{
-    sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup,
-    sift_f2rs_unnest_gather_1key, sift_f2rs_unnest_gather_u32, sift_gather_width,
-    sift_rs_mask_has_nan, sift_rs_pipe_is_pure, sift_rs_pipe_run_pg, sift_rs_pipe_run_pure,
-    sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather, sift_vec_gather_nan,
+    sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup, sift_f2rs_unnest_gather_1key,
+    sift_f2rs_unnest_gather_u32, sift_gather_width, sift_rs_mask_has_nan, sift_rs_pipe_is_pure, sift_rs_pipe_run_pg,
+    sift_rs_pipe_run_pure, sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather, sift_vec_gather_nan,
 };
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec};
 use core::mem::size_of;
@@ -31,9 +26,7 @@ pub(crate) unsafe fn dict_begin_batch(
         }
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
         let stream = b.elem.cast::<CSiftF2ElemStream>().as_ref();
-        let Some(es) =
-            stream.filter(|es| es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null())
-        else {
+        let Some(es) = stream.filter(|es| es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null()) else {
             dm.batch_active = false;
             return Ok(());
         };
@@ -59,10 +52,7 @@ pub(crate) unsafe fn dict_elem_keep(
             return Ok(());
         }
         let es = &*b.elem.cast::<CSiftF2ElemStream>();
-        if es.child_type[0] != SVEC_DICT32
-            || es.child_dict[0].is_null()
-            || sift_agg_elem_eval_cols(u.eev) != 1
-        {
+        if es.child_type[0] != SVEC_DICT32 || es.child_dict[0].is_null() || sift_agg_elem_eval_cols(u.eev) != 1 {
             return Ok(());
         }
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
@@ -83,10 +73,8 @@ pub(crate) unsafe fn dict_elem_keep(
                 true,
             )?
             .cast::<CSiftStrView>();
-            let sv_valid = pg_alloc_rs(u.bcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?
-                .cast::<u64>();
-            dm.dict_keep = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?
-                .cast::<u64>();
+            let sv_valid = pg_alloc_rs(u.bcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?.cast::<u64>();
+            dm.dict_keep = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?.cast::<u64>();
             let sv_s = opt_slice_mut(sv, nent);
             let sv_valid_s = opt_slice_mut(sv_valid, kw);
             let dict_sv_s = opt_slice(dm.dict_sv, dref.n as usize);
@@ -105,15 +93,8 @@ pub(crate) unsafe fn dict_elem_keep(
         }
         let words = ((es.n_elems as usize).div_ceil(64) + 1) as u32;
         if words > dm.batch_keep_cap {
-            dm.batch_keep = pg_alloc_rs(
-                dm.cx,
-                ptr::null_mut(),
-                0,
-                (words as usize) * size_of::<u64>(),
-                0,
-                true,
-            )?
-            .cast();
+            dm.batch_keep =
+                pg_alloc_rs(dm.cx, ptr::null_mut(), 0, (words as usize) * size_of::<u64>(), 0, true)?.cast();
             dm.batch_keep_cap = words;
         }
         sift_rs_unnest_dict_scatter_keep(
@@ -161,23 +142,13 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
         out0.r#type = SVEC_STRVIEW;
     }
 }
-fn bind_elem0_dict(
-    u: &mut CUnRun,
-    dm: &mut UnDictMapState,
-    elem0: &CSiftVec,
-    m: u32,
-    all_valid: bool,
-) {
+fn bind_elem0_dict(u: &mut CUnRun, dm: &mut UnDictMapState, elem0: &CSiftVec, m: u32, all_valid: bool) {
     let slot0 = u.ncols as usize;
     unsafe {
         let out0 = &mut *opt_slice(u.em.out, slot0 + 1)[slot0];
         *out0 = FromZeros::new_zeroed();
         out0.data = dm.codes_out.as_mut_ptr().cast();
-        out0.valid = if all_valid {
-            ptr::null_mut()
-        } else {
-            opt_slice(u.em.out_valid, slot0 + 1)[slot0]
-        };
+        out0.valid = if all_valid { ptr::null_mut() } else { opt_slice(u.em.out_valid, slot0 + 1)[slot0] };
         out0.len = m as u16;
         out0.all_valid = all_valid;
         out0.dense = true;
@@ -239,15 +210,9 @@ unsafe fn resolve_2key_matches(
                 if dd.dim_kexpr.is_null() {
                     ms[j] = dict_sv_s[uniq_code[j] as usize];
                 } else {
-                    let dst = if dd.dim_ktype == SVEC_STRVIEW {
-                        ms.as_mut_ptr().cast::<u8>()
-                    } else {
-                        mk.as_mut_ptr()
-                    };
+                    let dst = if dd.dim_ktype == SVEC_STRVIEW { ms.as_mut_ptr().cast::<u8>() } else { mk.as_mut_ptr() };
                     sift_pg_base::guard::copy_opt(
-                        dd.kexpr_data
-                            .cast::<u8>()
-                            .byte_add((uniq_code[j] as usize) * dd.dim_kwidth),
+                        dd.kexpr_data.cast::<u8>().byte_add((uniq_code[j] as usize) * dd.dim_kwidth),
                         dst.byte_add(j * dd.dim_kwidth),
                         dd.dim_kwidth,
                     );
@@ -259,22 +224,13 @@ unsafe fn resolve_2key_matches(
             va.len = nuniq as u16;
             va.all_valid = true;
             va.dense = true;
-            let mut ve = CSiftVec {
-                len: nuniq as u16,
-                all_valid: true,
-                dense: true,
-                ..Default::default()
-            };
+            let mut ve = CSiftVec { len: nuniq as u16, all_valid: true, dense: true, ..Default::default() };
             if dd.dim_kexpr.is_null() {
                 ve.r#type = SVEC_STRVIEW;
                 ve.data = ms.as_mut_ptr().cast();
             } else {
                 ve.r#type = dd.dim_ktype;
-                ve.data = if dd.dim_ktype == SVEC_STRVIEW {
-                    ms.as_mut_ptr().cast()
-                } else {
-                    mk.as_mut_ptr().cast()
-                };
+                ve.data = if dd.dim_ktype == SVEC_STRVIEW { ms.as_mut_ptr().cast() } else { mk.as_mut_ptr().cast() };
                 if dd.dim_ktype == SVEC_DATUM {
                     ve.typid = (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype;
                 }
@@ -370,9 +326,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         for i in 0..em_ncols {
             if dm.fact_need[i] {
                 let out_i = gather_fact_col(u, fact, i, m);
-                if nan_refused[i]
-                    && sift_rs_mask_has_nan((&*out_i).nan, u.obs.mask.as_ptr(), u.obs.n_raw)
-                {
+                if nan_refused[i] && sift_rs_mask_has_nan((&*out_i).nan, u.obs.mask.as_ptr(), u.obs.n_raw) {
                     return Err(crate::err_of_hint(
                         SiftStatus::ErrUnsupported,
                         "a numeric NaN cannot be used by this aggregate on the stored values",
@@ -557,9 +511,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             Ok(())
         } else {
             crate::call_host_ptr(|err| {
-                crate::guard::run_ffi(err, || {
-                    sift_rs_pipe_run_pg(u.pipe, u.em.out.cast(), (&raw mut u.obs).cast())
-                })
+                crate::guard::run_ffi(err, || sift_rs_pipe_run_pg(u.pipe, u.em.out.cast(), (&raw mut u.obs).cast()))
             })
         };
         if pre_mask != 0 {

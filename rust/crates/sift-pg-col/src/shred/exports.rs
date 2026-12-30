@@ -4,15 +4,14 @@ use crate::shred::abi::SIFT_SHRED_SKIP;
 #[cfg(not(feature = "host-pg"))]
 use crate::shred::core::{shred_bool_impl, shred_null_impl, shred_number_impl, shred_string_impl};
 use crate::{
-    shred::abi::CSiftShred, shred::abi::CSiftShredDoc, shred::abi::CSiftShredLimits,
-    shred::abi::N_LEAF, shred::abi::N_OBJ, shred::abi::ctx_delete, shred::abi::is_numeric,
-    shred::abi::pay_hash,
+    shred::abi::CSiftShred, shred::abi::CSiftShredDoc, shred::abi::CSiftShredLimits, shred::abi::N_LEAF,
+    shred::abi::N_OBJ, shred::abi::ctx_delete, shred::abi::is_numeric, shred::abi::pay_hash,
 };
 #[cfg(feature = "host-pg")]
 use crate::{
-    shred::abi::SIFT_SHRED_OVERFLOW, shred::abi::SIFT_SHRED_OVF_SHAPE,
-    shred::abi::SIFT_SHRED_T_ELEM, shred::abi::SIFT_SHRED_T_LEAF, shred::abi::SIFT_SHRED_T_LIST,
-    shred::abi::SIFT_SHRED_T_NONE, shred::abi::SIFT_SHRED_T_OBJECT,
+    shred::abi::SIFT_SHRED_OVERFLOW, shred::abi::SIFT_SHRED_OVF_SHAPE, shred::abi::SIFT_SHRED_T_ELEM,
+    shred::abi::SIFT_SHRED_T_LEAF, shred::abi::SIFT_SHRED_T_LIST, shred::abi::SIFT_SHRED_T_NONE,
+    shred::abi::SIFT_SHRED_T_OBJECT,
 };
 #[cfg(feature = "host-pg")]
 use crate::{shred::core::flag_leaves, shred::core::list_set};
@@ -58,8 +57,7 @@ pub unsafe extern "C" fn sift_shred_leave(sh: *mut CSiftShred) {
             if let Some(pg) = grps.get(node.pgroup as usize) {
                 let p = (pg.n - 1) as usize;
                 if let Some(gr) = grps.get_mut(node.group as usize)
-                    && let Some(end_slot) =
-                        sift_pg_base::guard::opt_slice_mut(gr.end, p + 1).get_mut(p)
+                    && let Some(end_slot) = sift_pg_base::guard::opt_slice_mut(gr.end, p + 1).get_mut(p)
                 {
                     *end_slot = gr.n;
                 }
@@ -82,8 +80,7 @@ pub unsafe extern "C" fn sift_shred_object_keys(sh: *const CSiftShred) -> c_int 
         if sh.nframes <= 0 {
             return 0;
         }
-        let Some(f) = sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)
-            .get((sh.nframes - 1) as usize)
+        let Some(f) = sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize).get((sh.nframes - 1) as usize)
         else {
             return 0;
         };
@@ -91,22 +88,15 @@ pub unsafe extern "C" fn sift_shred_object_keys(sh: *const CSiftShred) -> c_int 
         if n.kind == N_OBJ { n.nmembers } else { 0 }
     }
 }
-pub unsafe extern "C" fn sift_shred_object_key(
-    sh: *const CSiftShred,
-    i: c_int,
-    len: *mut c_int,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_shred_object_key(sh: *const CSiftShred, i: c_int, len: *mut c_int) -> *const c_char {
     unsafe {
         let sh = &*sh;
-        let Some(f) = sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)
-            .get((sh.nframes - 1) as usize)
+        let Some(f) = sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize).get((sh.nframes - 1) as usize)
         else {
             return ptr::null();
         };
         let n = &*f.node;
-        let Some(m) =
-            sift_pg_base::guard::opt_slice(n.members, n.nmembers.max(0) as usize).get(i as usize)
-        else {
+        let Some(m) = sift_pg_base::guard::opt_slice(n.members, n.nmembers.max(0) as usize).get(i as usize) else {
             return ptr::null();
         };
         *len = m.len;
@@ -114,10 +104,7 @@ pub unsafe extern "C" fn sift_shred_object_key(
     }
 }
 pub unsafe extern "C" fn sift_shred_wants_number(sh: *const CSiftShred) -> bool {
-    unsafe {
-        sift_pg_base::view::opt_ref(peek_target(&*sh))
-            .is_some_and(|t| t.kind == N_LEAF && is_numeric(t.ty))
-    }
+    unsafe { sift_pg_base::view::opt_ref(peek_target(&*sh)).is_some_and(|t| t.kind == N_LEAF && is_numeric(t.ty)) }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_shred_target(sh: *const CSiftShred, id: &mut c_int) -> c_int {
@@ -134,8 +121,7 @@ pub unsafe fn sift_shred_target(sh: *const CSiftShred, id: &mut c_int) -> c_int 
             N_OBJ => {
                 *id = t.group;
                 if sh.nframes > 0
-                    && (&*sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)
-                        [(sh.nframes - 1) as usize]
+                    && (&*sift_pg_base::guard::opt_slice(sh.frames, sh.nframes as usize)[(sh.nframes - 1) as usize]
                         .node)
                         .kind
                         != N_OBJ
@@ -219,16 +205,11 @@ pub unsafe fn sift_shred_pay(
         if !p.ptr.is_null() {
             p.ptr
         } else {
-            sift_pg_base::guard::opt_slice(doc.paytext, doc.npaytext as usize)[p.off as usize..]
-                .as_ptr()
+            sift_pg_base::guard::opt_slice(doc.paytext, doc.npaytext as usize)[p.off as usize..].as_ptr()
         }
     }
 }
-pub unsafe extern "C" fn sift_shred_expand_parents(
-    doc: *const CSiftShredDoc,
-    g: c_int,
-    parent: *mut u32,
-) {
+pub unsafe extern "C" fn sift_shred_expand_parents(doc: *const CSiftShredDoc, g: c_int, parent: *mut u32) {
     unsafe {
         let doc = &*doc;
         let gu = g as usize;
@@ -316,11 +297,7 @@ pub unsafe extern "C" fn sift_shred_begin(sh: *mut CSiftShred) {
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_key(
-    sh: *mut CSiftShred,
-    key: *const c_char,
-    len: c_int,
-) -> c_int {
+pub unsafe extern "C" fn sift_shred_key(sh: *mut CSiftShred, key: *const c_char, len: c_int) -> c_int {
     unsafe { shred_key_impl(sh, key, len) }.unwrap_or(SIFT_SHRED_SKIP)
 }
 #[cfg(not(feature = "host-pg"))]

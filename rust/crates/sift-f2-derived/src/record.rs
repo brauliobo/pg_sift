@@ -2,9 +2,7 @@
 //! manipulation, repack evaluation, and `Arc`-backed `DerivedCubeBinding`
 //! eliminating `borrowed: bool` UAFs (Blueprint Section 3.1).
 
-use sift_f2_wire::caps::{
-    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE, SiftDerivedLinkEntry,
-};
+use sift_f2_wire::caps::{SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE, SiftDerivedLinkEntry};
 use sift_f2_wire::epoch_wire::{
     DerivedCompactPart, SIFT_DERIVED_RECORD_WIRE_SIZE, SIFT_PART_DESC_WIRE_SIZE, SiftConnStamp,
 };
@@ -24,8 +22,7 @@ pub const SIFT_DERIVED_CONTRIB_GEN_BASE: u64 = 1u64 << 62;
 pub const SIFT_DERIVED_GLOBAL_GEN: u64 = u64::MAX;
 pub const SIFT_LOOKUP_ROUTE_SRC_GEN: u64 = SIFT_DERIVED_GLOBAL_GEN - 2;
 pub const SIFT_LOOKUP_ROUTE_MAX_LEAVES: u64 = 64;
-pub const SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN: u64 =
-    SIFT_LOOKUP_ROUTE_SRC_GEN - SIFT_LOOKUP_ROUTE_MAX_LEAVES + 1;
+pub const SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN: u64 = SIFT_LOOKUP_ROUTE_SRC_GEN - SIFT_LOOKUP_ROUTE_MAX_LEAVES + 1;
 
 #[inline]
 pub const fn is_lookup_route_gen(generation: u64) -> bool {
@@ -132,11 +129,7 @@ impl PartDesc {
 
     /// Converts a compact V4 descriptor back into a full 312-byte `PartDesc`
     /// matching `v4_decode_slice()` in `src/col/f2/derived/ledger_dir_v4.c`.
-    pub(crate) const fn from_compact(
-        derived_gen: u64,
-        nrows_lo: u32,
-        cp: DerivedCompactPart,
-    ) -> Self {
+    pub(crate) const fn from_compact(derived_gen: u64, nrows_lo: u32, cp: DerivedCompactPart) -> Self {
         let mut out = Self::zero();
         out.part_gen = derived_gen;
         out.level = cp.level;
@@ -151,8 +144,7 @@ impl PartDesc {
         out.nbytes = cp.nbytes as u64;
         out.ngranules = cp.ngranules as u32;
         out.section_flags = cp.section_flags as u32;
-        if (out.section_flags & SIFT_PART_DESC_EXACT_MASK) != 0
-            && (out.section_flags & SIFT_PART_DESC_VARIANT_EXC) == 0
+        if (out.section_flags & SIFT_PART_DESC_EXACT_MASK) != 0 && (out.section_flags & SIFT_PART_DESC_VARIANT_EXC) == 0
         {
             out.variant_exact_mask = u64::MAX;
         }
@@ -237,23 +229,18 @@ impl DerivedRecord {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < Self::WIRE_SIZE {
-            return Err(
-                SiftError::corrupt_index("DerivedRecord truncated").with_detail(format!(
-                    "need {} bytes, got {}",
-                    Self::WIRE_SIZE,
-                    bytes.len()
-                )),
-            );
+            return Err(SiftError::corrupt_index("DerivedRecord truncated").with_detail(format!(
+                "need {} bytes, got {}",
+                Self::WIRE_SIZE,
+                bytes.len()
+            )));
         }
         Ok(Self {
             link: SiftDerivedLinkEntry::decode(&bytes[0..32])?,
             part: PartDesc::decode(&bytes[32..344])?,
             granule: u32_at(bytes, 344),
             payload_slice: u32_at(bytes, 348),
-            lookup_stamp: [
-                SiftConnStamp::decode(&bytes[352..368])?,
-                SiftConnStamp::decode(&bytes[368..384])?,
-            ],
+            lookup_stamp: [SiftConnStamp::decode(&bytes[352..368])?, SiftConnStamp::decode(&bytes[368..384])?],
         })
     }
 
@@ -277,11 +264,7 @@ impl DerivedRecord {
 
     #[inline]
     pub const fn slice_offset(&self) -> u32 {
-        if self.is_slice() {
-            self.payload_slice & 0xFFFF
-        } else {
-            0
-        }
+        if self.is_slice() { self.payload_slice & 0xFFFF } else { 0 }
     }
 
     #[inline]
@@ -296,8 +279,7 @@ impl DerivedRecord {
     }
 
     pub(crate) fn stamps_nonzero(&self) -> bool {
-        self.lookup_stamp[0] != SiftConnStamp::default()
-            || self.lookup_stamp[1] != SiftConnStamp::default()
+        self.lookup_stamp[0] != SiftConnStamp::default() || self.lookup_stamp[1] != SiftConnStamp::default()
     }
 }
 

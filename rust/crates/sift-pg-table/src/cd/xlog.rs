@@ -2,9 +2,8 @@ use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::dir_cov_pg::{CSiftCdCoverage, CSiftColDeltaDirEntry, SIFT_CDDIR_MAX_ENTRIES};
 use crate::common::{SIFT_XL_CDDIR_NEW_PAGE, pg_alloc_in};
 use crate::host::{
-    sift_f2_pg_buf_blkno, sift_f2_pg_buf_page, sift_f2_pg_rel_needs_wal,
-    sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
-    sift_part_append_counter, sift_part_cd_append_counter,
+    sift_f2_pg_buf_blkno, sift_f2_pg_buf_page, sift_f2_pg_rel_needs_wal, sift_f2_pg_xlog_finish_try,
+    sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try, sift_part_append_counter, sift_part_cd_append_counter,
 };
 use crate::leaf::cd::helpers::{sift_rs_cddir_apply_both, sift_rs_cdxl_apply};
 use core::ffi::{c_int, c_void};
@@ -16,8 +15,10 @@ use std::ffi::CString;
 const SIFT_XL_CDDIR_HAS_TAIL: u16 = 1 << 1;
 use crate::common::{SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV};
 const SIFT_XL_CDDIR_KNOWN: u16 = 0x01FF;
-pub use sift_table_f2::cd_xlog_abi_types::{CSiftColDeltaAnchor, CSiftXlCdAppend, CSiftXlCddirAppend, CSiftXlCddirNewHdr};
 use crate::leaf::cd_disk::{cdxl_damage_try, cdxl_part_gen_at};
+pub use sift_table_f2::cd_xlog_abi_types::{
+    CSiftColDeltaAnchor, CSiftXlCdAppend, CSiftXlCddirAppend, CSiftXlCddirNewHdr,
+};
 unsafe extern "C" {
     fn sift_r3_cdxl_rec_info(
         r: *mut sift_abi::handles::XLogReaderState,
@@ -34,9 +35,7 @@ sift_pg_base::pg_status! {
 }
 fn raise_damage(msg: &str) -> sift_host::SiftError {
     let c_msg = CString::new(msg).unwrap_or_default();
-    unsafe { cdxl_damage_try(c_msg.as_ptr()) }
-        .err()
-        .unwrap_or_else(|| sift_host::SiftError::invariant(msg))
+    unsafe { cdxl_damage_try(c_msg.as_ptr()) }.err().unwrap_or_else(|| sift_host::SiftError::invariant(msg))
 }
 pub unsafe fn sift_rs_col_delta_xlog_append(
     rel: *mut HostRel,
@@ -86,42 +85,25 @@ pub unsafe fn sift_rs_col_delta_append_redo(r: *mut c_void) -> Result<(), sift_h
         if single {
             let min_len = (size_of::<u64>() + size_of::<CSiftColDeltaEntryHdr>()) as u32;
             if len < min_len {
-                return Err(raise_damage(&format!(
-                    "sift single column delta append record of {len} bytes"
-                )));
+                return Err(raise_damage(&format!("sift single column delta append record of {len} bytes")));
             }
-            let (xid, rec_ptr) = (
-                ptr::read_unaligned(data.cast::<u64>()),
-                data.add(size_of::<u64>()),
-            );
+            let (xid, rec_ptr) = (ptr::read_unaligned(data.cast::<u64>()), data.add(size_of::<u64>()));
             let h = ptr::read_unaligned(rec_ptr.cast::<CSiftColDeltaEntryHdr>());
             let payload_ok = u32::from(h.rec_bytes) == len - (size_of::<u64>() as u32) && {
                 crate::host::sift_col_delta_rec_check(rec_ptr, u32::from(h.rec_bytes)).is_null()
             };
             if !payload_ok {
-                return Err(raise_damage(
-                    "sift single column delta append record with invalid payload",
-                ));
+                return Err(raise_damage("sift single column delta append record with invalid payload"));
             }
-            sift_pg_base::host_result!(sift_r3_cdxl_redo_apply_try(
-                r,
-                true,
-                xid,
-                rec_ptr,
-                ptr::null()
-            ))?;
+            sift_pg_base::host_result!(sift_r3_cdxl_redo_apply_try(r, true, xid, rec_ptr, ptr::null()))?;
             return Ok(());
         }
         if (len as usize) < size_of::<CSiftXlCdAppend>() {
-            return Err(raise_damage(&format!(
-                "sift column delta append record of {len} bytes"
-            )));
+            return Err(raise_damage(&format!("sift column delta append record of {len} bytes")));
         }
         let rec = ptr::read_unaligned(data.cast::<CSiftXlCdAppend>());
         if (len as usize) != size_of::<CSiftXlCdAppend>() + (rec.nbytes as usize) {
-            return Err(raise_damage(&format!(
-                "sift column delta append record of {len} bytes"
-            )));
+            return Err(raise_damage(&format!("sift column delta append record of {len} bytes")));
         }
         let b = CSiftColDeltaBatch {
             bytes: data.add(size_of::<CSiftXlCdAppend>()).cast_mut(),
@@ -143,10 +125,7 @@ pub unsafe fn sift_rs_col_delta_append_redo(r: *mut c_void) -> Result<(), sift_h
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_col_delta_append_desc(
-    buf: *mut u8,
-    r: *mut sift_abi::handles::XLogReaderState,
-) {
+pub unsafe extern "C" fn sift_col_delta_append_desc(buf: *mut u8, r: *mut sift_abi::handles::XLogReaderState) {
     unsafe {
         let mut single = false;
         let mut data = ptr::null();
@@ -161,21 +140,10 @@ pub unsafe extern "C" fn sift_col_delta_append_desc(
             let rec = ptr::read_unaligned(data.cast::<CSiftXlCdAppend>());
             format!(
                 "bytes {} entries {} part_gen {} granules {}-{} flags 0x{:04X} dir_flags 0x{:04X}",
-                rec.nbytes,
-                rec.nentries,
-                rec.part_gen,
-                rec.granule_lo,
-                rec.granule_hi,
-                rec.page_flags,
-                rec.dir_flags
+                rec.nbytes, rec.nentries, rec.part_gen, rec.granule_lo, rec.granule_hi, rec.page_flags, rec.dir_flags
             )
         };
-        let _ = crate::c::sift_host_stringinfo_append(
-            buf.cast(),
-            msg.as_ptr(),
-            msg.len(),
-            &mut SiftErrBuf::default(),
-        );
+        let _ = crate::c::sift_host_stringinfo_append(buf.cast(), msg.as_ptr(), msg.len(), &mut SiftErrBuf::default());
     }
 }
 pub unsafe fn sift_rs_cddir_xlog_append(
@@ -191,13 +159,7 @@ pub unsafe fn sift_rs_cddir_xlog_append(
     unsafe {
         let mut loc = sift_abi::ffi::CRelFileLocator::default();
         let mut flags = 0u8;
-        crate::leaf::sift_f2_pg_rel_info(
-            rel,
-            &mut loc,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut flags,
-        );
+        crate::leaf::sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), &mut flags);
         let rec_ref = &*rec;
         let is_new = (rec_ref.flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
         let has_tail = (rec_ref.flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
@@ -220,9 +182,7 @@ pub unsafe fn sift_rs_cddir_xlog_append(
             sift_f2_pg_xlog_finish_try(&mut x)?;
         } else {
             sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_r3_cdxl_cddir_append_try(
-                    rel, dbuf, tbuf, rec, newhdr, ents, cov, ncov, output, eb,
-                )
+                sift_r3_cdxl_cddir_append_try(rel, dbuf, tbuf, rec, newhdr, ents, cov, ncov, output, eb)
             })?;
         }
         if has_tail {
@@ -241,9 +201,7 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
         let (mut dummy, mut data, mut len) = (false, ptr::null(), 0u32);
         sift_r3_cdxl_rec_info(r.cast(), &mut dummy, &mut data, &mut len);
         if (len as usize) < size_of::<CSiftXlCddirAppend>() {
-            return Err(raise_damage(&format!(
-                "sift cddir append record of {len} bytes"
-            )));
+            return Err(raise_damage(&format!("sift cddir append record of {len} bytes")));
         }
         let rec = ptr::read_unaligned(data.cast::<CSiftXlCddirAppend>());
         let is_new = (rec.flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
@@ -265,9 +223,8 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
         } else {
             core::mem::offset_of!(CSiftXlCddirNewHdr, prefix)
         };
-        let mut need = size_of::<CSiftXlCddirAppend>()
-            + if is_new { hdr_size } else { 0 }
-            + usize::from(rec.nentries) * 32;
+        let mut need =
+            size_of::<CSiftXlCddirAppend>() + if is_new { hdr_size } else { 0 } + usize::from(rec.nentries) * 32;
         let mut ncov = 0u32;
         if v2_cov {
             if (len as usize) < need + size_of::<u32>() {
@@ -280,9 +237,7 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
             need += size_of::<u32>() + (ncov as usize) * 24;
         }
         if (len as usize) != need {
-            return Err(raise_damage(&format!(
-                "sift cddir append record of {len} bytes (expected {need})"
-            )));
+            return Err(raise_damage(&format!("sift cddir append record of {len} bytes (expected {need})")));
         }
         let mut cursor = data.add(size_of::<CSiftXlCddirAppend>());
         let mut nh_val = CSiftXlCddirNewHdr::default();
@@ -313,21 +268,12 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
         } else {
             Vec::new()
         };
-        let cov = if cov_buf.is_empty() {
-            ptr::null()
-        } else {
-            cov_buf.as_ptr().cast()
-        };
-        sift_pg_base::host_result!(sift_r3_cdxl_cddir_redo_apply_try(
-            r, &rec, nh_ptr, ents, cov, ncov
-        ))?;
+        let cov = if cov_buf.is_empty() { ptr::null() } else { cov_buf.as_ptr().cast() };
+        sift_pg_base::host_result!(sift_r3_cdxl_cddir_redo_apply_try(r, &rec, nh_ptr, ents, cov, ncov))?;
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_cddir_xlog_append_desc(
-    buf: *mut u8,
-    r: *mut sift_abi::handles::XLogReaderState,
-) {
+pub unsafe extern "C" fn sift_cddir_xlog_append_desc(buf: *mut u8, r: *mut sift_abi::handles::XLogReaderState) {
     unsafe {
         let mut dummy = false;
         let mut data = ptr::null();
@@ -337,17 +283,9 @@ pub unsafe extern "C" fn sift_cddir_xlog_append_desc(
             format!("short record of {len} bytes")
         } else {
             let rec = ptr::read_unaligned(data.cast::<CSiftXlCddirAppend>());
-            format!(
-                "prev {} nentries {} flags 0x{:04X}",
-                rec.prev_total_delta_pages, rec.nentries, rec.flags
-            )
+            format!("prev {} nentries {} flags 0x{:04X}", rec.prev_total_delta_pages, rec.nentries, rec.flags)
         };
-        let _ = crate::c::sift_host_stringinfo_append(
-            buf.cast(),
-            msg.as_ptr(),
-            msg.len(),
-            &mut SiftErrBuf::default(),
-        );
+        let _ = crate::c::sift_host_stringinfo_append(buf.cast(), msg.as_ptr(), msg.len(), &mut SiftErrBuf::default());
     }
 }
 pub unsafe fn sift_rs_col_delta_sorted_gens(

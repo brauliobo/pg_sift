@@ -1,14 +1,12 @@
 use super::misc::{exec_begin_res, exec_rebind_vqual_res, exec_reset_res};
 use super::{
-    SIFT_STAR_MAX_DIMS, SSO_SCAN, pg_alloc_cx, pg_free, pg_gucs, pg_lappend, pg_list_free,
-    pg_list_len, pg_list_make2, pg_mcxt_create,
+    SIFT_STAR_MAX_DIMS, SSO_SCAN, pg_alloc_cx, pg_free, pg_gucs, pg_lappend, pg_list_free, pg_list_len, pg_list_make2,
+    pg_mcxt_create,
 };
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use crate::c::{sift_host_hash_bytes_ext, sift_host_limit_get};
 use crate::hooks::{sift_agg_rows_end, sift_agg_rows_source};
-use crate::hooks::{
-    sift_agg_spec_path_avgs, sift_agg_topk_run_end, sift_cache_cx_bytes, sift_mem_release_os,
-};
+use crate::hooks::{sift_agg_spec_path_avgs, sift_agg_topk_run_end, sift_cache_cx_bytes, sift_mem_release_os};
 use crate::plan::consts::{SAGG_EMPTY_FIRST, SSO_DONE_INT as SSO_DONE};
 use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_free, sift_agg_group_next};
 use crate::plan::join::batch_pipe::sift_batch_unregister;
@@ -24,10 +22,7 @@ use sift_pg_agg_abi::externs::{
     sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
 };
 use sift_pg_agg_abi::group::CSiftAggGroup;
-pub fn agg_parallel(
-    st: *mut sift_abi::PgNode,
-    par: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn agg_parallel(st: *mut sift_abi::PgNode, par: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if par.is_null() {
         return Ok(false);
     }
@@ -88,12 +83,10 @@ fn bind_params_local(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
         for k in 0..(m.sources.max(0)) {
             if crate::plan::node::snapshot::source_keys(st, k)?.1 > 0 {
                 if rtkeys_cx.is_null() {
-                    rtkeys_cx =
-                        pg_mcxt_create(0, m.query_context.cast(), c"sift agg rtkeys")?.cast();
+                    rtkeys_cx = pg_mcxt_create(0, m.query_context.cast(), c"sift agg rtkeys")?.cast();
                     crate::plan::node::snapshot::set_keys_context(st, rtkeys_cx)?;
                 }
-                let _old_mcxt =
-                    sift_pg_base::pg::PgMcxtGuard::switch(rtkeys_cx.cast::<HostMemCtx>());
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rtkeys_cx.cast::<HostMemCtx>());
                 let eres = ca::runtime(false, true, false, st, ptr::null_mut(), k);
                 drop(_old_mcxt);
                 eres?;
@@ -106,27 +99,17 @@ fn bind_params_local(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 pub fn exec_begin_init(a: &mut CExecArgs) -> Result<(), SiftError> {
     let st = a.st;
     let gucs = pg_gucs()?;
-    let spec = ca::init_scan(
-        st.cast(),
-        a.ptr_a.cast(),
-        a.i32_a,
-        gucs.value0,
-        gucs.value3,
-        gucs.value4,
-    )?
-    .cast::<CSiftAggSpec>();
+    let spec = ca::init_scan(st.cast(), a.ptr_a.cast(), a.i32_a, gucs.value0, gucs.value3, gucs.value4)?
+        .cast::<CSiftAggSpec>();
     exec_begin_res(spec, st.cast())?;
     a.ptr_b = spec.cast();
     Ok(())
 }
-pub fn exec_run_prep(
-    a: &mut CExecArgs,
-) -> Result<Option<sift_pg_base::pg::PgMcxtGuard>, SiftError> {
+pub fn exec_run_prep(a: &mut CExecArgs) -> Result<Option<sift_pg_base::pg::PgMcxtGuard>, SiftError> {
     unsafe {
         let st = a.st;
         let info = crate::plan::node::snapshot::runtime_keys(st.cast())?;
-        let qcx_guard =
-            sift_pg_base::pg::PgMcxtGuard::switch(info.query_context.cast::<HostMemCtx>());
+        let qcx_guard = sift_pg_base::pg::PgMcxtGuard::switch(info.query_context.cast::<HostMemCtx>());
         bind_params_local(st.cast())?;
         crate::plan::node::snapshot::enter_sources(st.cast(), a.ptr_a.cast())?;
         let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
@@ -196,8 +179,7 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pass_cx);
                     let pres: Result<(), SiftError> = (|| {
                         if so == SSO_SCAN {
-                            let op =
-                                crate::plan::node::snapshot::star_budget(st.cast(), snap.budget)?;
+                            let op = crate::plan::node::snapshot::star_budget(st.cast(), snap.budget)?;
                             ca::bind_star(pass == 1 && op.one_pass, st.cast(), a.ptr_a.cast())?;
                             ca::scan_rows(st.cast(), a.ptr_a.cast(), star, a.i32_a)?;
                         }
@@ -229,9 +211,7 @@ pub fn exec_run_rows_finish(a: &mut CExecArgs) -> Result<(), SiftError> {
             let tnull = pg_alloc_cx(gcx.cast(), naggs * size_of::<bool>(), 1, false)?;
             sift_agg_group_finish(rf.group.cast());
             if !sift_agg_group_next(rf.group.cast(), totals.cast(), tnull.cast()) {
-                return Err(SiftError::invariant(
-                    "the aggregates of the whole set of a row Top-N have no row",
-                ));
+                return Err(SiftError::invariant("the aggregates of the whole set of a row Top-N have no row"));
             }
             ca::set_totals(st.cast(), totals.cast(), tnull.cast())?;
         }
@@ -294,11 +274,7 @@ pub fn exec_end_stats_and_teardown(a: &mut CExecArgs) -> Result<(), SiftError> {
             let rm = crate::plan::node::snapshot::run_state(st.cast())?;
             if !rm.group.is_null() {
                 let mut sb = 0u64;
-                crate::hooks::sift_agg_group_spill_stats(
-                    rm.group.cast_const().cast(),
-                    &mut a.u64_a,
-                    &mut sb,
-                );
+                crate::hooks::sift_agg_group_spill_stats(rm.group.cast_const().cast(), &mut a.u64_a, &mut sb);
             }
             if !snap.star.is_null() {
                 let sc = crate::plan::node::snapshot::star_counts(st.cast())?;
@@ -315,14 +291,7 @@ pub fn exec_end_stats_and_teardown(a: &mut CExecArgs) -> Result<(), SiftError> {
             }
             super::direct::fuse_detach(st.cast())?;
             if !snap.pg_fallback.is_null() {
-                ca::rescan_node(
-                    false,
-                    true,
-                    false,
-                    st.cast(),
-                    snap.pg_fallback,
-                    ptr::null_mut(),
-                )?;
+                ca::rescan_node(false, true, false, st.cast(), snap.pg_fallback, ptr::null_mut())?;
             }
             for item in crate::plan::node::pg_list_ptrs(n0.children.cast()) {
                 ca::rescan_node(false, true, false, st.cast(), item, ptr::null_mut())?;
@@ -345,14 +314,7 @@ pub fn exec_rescan(a: &mut CExecArgs) -> Result<(), SiftError> {
         super::direct::star_close(st.cast())?;
     }
     if !snap.pg_fallback.is_null() {
-        ca::rescan_node(
-            true,
-            false,
-            false,
-            st.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?;
+        ca::rescan_node(true, false, false, st.cast(), ptr::null_mut(), ptr::null_mut())?;
     }
     exec_reset_res(snap.spec.cast::<CSiftAggSpec>())?;
     crate::plan::node::snapshot::reset_run(st.cast())?;
@@ -380,11 +342,7 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
         let (nsources, query_cxt) = (info.sources, info.query_context);
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
         let p1 = crate::plan::node::snapshot::plan_details(n0.plan)?;
-        let ndims = if spec.ext.is_null() {
-            0
-        } else {
-            (&*spec.ext).ndims
-        };
+        let ndims = if spec.ext.is_null() { 0 } else { (&*spec.ext).ndims };
         let paths = if nsources > 0 && (pg_list_len(p1.chain_or_operators.cast())? as i32) > ndims {
             super::misc::sift_agg_numeric_paths(spec_ptr)
         } else {
@@ -434,16 +392,12 @@ pub fn exec_begin_star_and_tail(a: &mut CExecArgs) -> Result<(), SiftError> {
             let mut cps = n0.children;
             let ndims = ext.ndims.max(0) as usize;
             if ndims > SIFT_STAR_MAX_DIMS {
-                return Err(SiftError::invariant(
-                    "a star join has more dimensions than the planner allows",
-                ));
+                return Err(SiftError::invariant("a star join has more dimensions than the planner allows"));
             }
             if leader_reads {
-                for (d, pl) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-                    p1.chain_or_operators.cast(),
-                )
-                .take(ndims)
-                .enumerate()
+                for (d, pl) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(p1.chain_or_operators.cast())
+                    .take(ndims)
+                    .enumerate()
                 {
                     let ia = ca::init_child(
                         (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 && ext.dim[d].probed,
@@ -457,19 +411,11 @@ pub fn exec_begin_star_and_tail(a: &mut CExecArgs) -> Result<(), SiftError> {
                 ca::custom_op(false, false, false, true, st.cast(), cps)?;
             }
             let empty_first = leader_reads && ext.empty_reads == SAGG_EMPTY_FIRST;
-            ca::star_init(
-                empty_first,
-                st.cast(),
-                a.ptr_a.cast(),
-                children.as_mut_ptr().cast(),
-            )?;
+            ca::star_init(empty_first, st.cast(), a.ptr_a.cast(), children.as_mut_ptr().cast())?;
             crate::plan::node::snapshot::star_budget(st.cast(), snap.budget)?;
         }
-        let path_avgs = if snap.fallback.is_null() && snap.sources > 0 {
-            sift_agg_spec_path_avgs(snap.spec.cast())
-        } else {
-            0
-        };
+        let path_avgs =
+            if snap.fallback.is_null() && snap.sources > 0 { sift_agg_spec_path_avgs(snap.spec.cast()) } else { 0 };
         ca::set_avgs(st.cast(), path_avgs)?;
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
         a.flag_a = !a.flag_a && (n0.outside_probe || spec.par_strategy != 0);
@@ -505,18 +451,8 @@ pub fn exec_register_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
         let spec = &*snap.spec.cast::<CSiftAggSpec>();
         let quals = pg_list_make2(spec.indexqual.cast(), spec.jsonqual.cast())?;
-        let text_ptr = ca::rewrite(
-            false,
-            false,
-            false,
-            true,
-            quals.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            0,
-        )?
-        .cast::<c_char>();
+        let text_ptr = ca::rewrite(false, false, false, true, quals.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0)?
+            .cast::<c_char>();
         let text_len = sift_pg_base::cstr::cstr_bytes(text_ptr).len();
         let sig = sift_host_hash_bytes_ext(text_ptr.cast::<u8>(), text_len, 0);
         pg_list_free(quals)?;
@@ -524,15 +460,7 @@ pub fn exec_register_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         let ps = crate::plan::node::snapshot::parts_signature(st.cast())?;
         let parts_sig = if spec.nparts > 0 { ps.signature } else { 0 };
         let cp_ok = ca::fuse_params(st.cast(), a.ptr_a.cast())?;
-        ca::explain_only(
-            !cp_ok,
-            st.cast(),
-            a.ptr_a.cast(),
-            a.i32_a,
-            parts_sig,
-            sig,
-            a.u32_a,
-        )?;
+        ca::explain_only(!cp_ok, st.cast(), a.ptr_a.cast(), a.i32_a, parts_sig, sig, a.u32_a)?;
         ca::describe_scan(st.cast(), a.ptr_a.cast())
     }
 }

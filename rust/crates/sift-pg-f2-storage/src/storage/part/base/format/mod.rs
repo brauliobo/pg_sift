@@ -3,10 +3,9 @@ use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::wide_write::{sift_wide_should_write, wide_write_impl};
 use crate::f2::storage::part::base::{
-    CSecDirEntry, CWideMeta, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM,
-    SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
-    part_extents, part_extlist_pages, part_header_blk, part_nextlist_pages, part_part_gen,
-    part_part_id, part_total_extents, sift_r3_part_crc32c,
+    CSecDirEntry, CWideMeta, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_FLAG_BLOCKED,
+    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, part_extents, part_extlist_pages,
+    part_header_blk, part_nextlist_pages, part_part_gen, part_part_id, part_total_extents, sift_r3_part_crc32c,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -25,14 +24,13 @@ pub(crate) unsafe fn bulk_finish_with_point(
     }
 }
 use crate::f2::storage::common::{
-    corrupt_err, invalid_err, limit_err, maxalign_u64, range_within, scope_alloc, scope_free,
-    unsupported_err,
+    corrupt_err, invalid_err, limit_err, maxalign_u64, range_within, scope_alloc, scope_free, unsupported_err,
 };
 use crate::f2::storage::granule::part::write_abi::{
-    CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS,
-    SEC_DERIVED_LIST, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL,
-    SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS,
-    SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
+    CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_DICTS,
+    SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL, SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG,
+    SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS,
+    SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 #[inline]
@@ -42,11 +40,7 @@ fn relname_str(rel: *mut HostRel) -> String {
             return String::new();
         }
         let p = sift_r3_pf_relname(rel);
-        if p.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(p).to_string_lossy().into_owned()
-        }
+        if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
     }
 }
 fn fits_header_page(secs: &[CSecInput]) -> bool {
@@ -96,8 +90,7 @@ fn extent_reserve(secs: &[CSecInput]) -> u64 {
             stream += maxalign_u64(s.len);
         }
     }
-    u64::from(SIFT_INLINE_EXTENT_RESERVE)
-        .min(payload_pages(stream) * core::mem::size_of::<CExtent>() as u64)
+    u64::from(SIFT_INLINE_EXTENT_RESERVE).min(payload_pages(stream) * core::mem::size_of::<CExtent>() as u64)
 }
 
 fn init_part_hdr(
@@ -114,20 +107,12 @@ fn init_part_hdr(
 ) {
     let secdir_off = core::mem::size_of::<CPartHeaderData>() as u32;
     let extents_off = secdir_off + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
-    let inline_meta_off = if inline_bytes > 0 {
-        extents_off + ninline * core::mem::size_of::<CExtent>() as u32
-    } else {
-        0
-    };
+    let inline_meta_off =
+        if inline_bytes > 0 { extents_off + ninline * core::mem::size_of::<CExtent>() as u32 } else { 0 };
     h.magic = SIFT_PARTHDR_MAGIC;
     h.version = version;
     h.nsec = nsec as u16;
-    h.flags = pin.flags
-        | if inline_stream {
-            SIFT_PART_FLAG_INLINE_STREAM
-        } else {
-            0
-        };
+    h.flags = pin.flags | if inline_stream { SIFT_PART_FLAG_INLINE_STREAM } else { 0 };
     h.part_gen = pin.part_gen;
     h.part_id = pin.part_id;
     h.level = pin.level;
@@ -206,13 +191,7 @@ fn write_stream_impl(
                         }
                         let to = pdata.add((lo - from) as usize);
                         if let Some(fill) = secs[i].fill {
-                            sift_r3_pf_call_fill_try(
-                                fill,
-                                secs[i].fill_arg,
-                                lo - dir[i].off,
-                                hi - lo,
-                                to,
-                            )?;
+                            sift_r3_pf_call_fill_try(fill, secs[i].fill_arg, lo - dir[i].off, hi - lo, to)?;
                             crc[i] = sift_r3_pf_crc_comp(crc[i], to.cast(), (hi - lo) as usize);
                         } else {
                             sift_pg_base::guard::copy_opt(
@@ -244,11 +223,7 @@ fn write_stream_impl(
         for i in 0..nsec {
             if secs[i].fill.is_some() {
                 let fin = sift_r3_pf_crc_fin(crc[i]);
-                dir[i].crc32c = if (secs[i].flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
-                    0
-                } else {
-                    fin
-                };
+                dir[i].crc32c = if (secs[i].flags & SIFT_SEC_FLAG_NO_CRC) != 0 { 0 } else { fin };
             }
         }
         Ok(())
@@ -273,8 +248,8 @@ pub(crate) fn part_write_header_page_impl(
 ) -> Result<(), SiftError> {
     let mut img = [0u64; BLCKSZ / 8];
     let page = img.as_mut_ptr().cast::<c_char>();
-    let fixed = core::mem::size_of::<CPartHeaderData>() as u32
-        + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
+    let fixed =
+        core::mem::size_of::<CPartHeaderData>() as u32 + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
     unsafe {
         sift_r3_pf_page_init_part(page, SIFT_PT_PARTHDR as u16, pin.part_gen, pin.part_id);
         let pdata = sift_r3_pf_page_data(page);
@@ -298,10 +273,7 @@ pub(crate) fn part_write_header_page_impl(
                 (ninline as usize) * core::mem::size_of::<CExtent>(),
             );
         }
-        for (i, s) in sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, s) in sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize).iter().enumerate() {
             if !s.inline_in_header {
                 continue;
             }
@@ -314,11 +286,7 @@ pub(crate) fn part_write_header_page_impl(
                     d.crc32c = sift_r3_part_crc32c(dst.cast(), s.len as usize);
                 }
             } else if s.len > 0 {
-                sift_pg_base::guard::copy_opt(
-                    s.data.cast::<u8>(),
-                    dst.cast::<u8>(),
-                    s.len as usize,
-                );
+                sift_pg_base::guard::copy_opt(s.data.cast::<u8>(), dst.cast::<u8>(), s.len as usize);
             }
         }
         sift_pg_base::guard::copy_opt(
@@ -326,19 +294,13 @@ pub(crate) fn part_write_header_page_impl(
             pdata.add(h.secdir_off as usize).cast::<u8>(),
             (nsec.max(0) as usize) * core::mem::size_of::<CSecDirEntry>(),
         );
-        sift_r3_pf_page_set_used(
-            page,
-            fixed + ninline * core::mem::size_of::<CExtent>() as u32 + inline_bytes,
-        );
+        sift_r3_pf_page_set_used(page, fixed + ninline * core::mem::size_of::<CExtent>() as u32 + inline_bytes);
         sift_r3_pf_page_seal(page);
         sift_r3_pf_write_hdr_xlog_try(rel, hdr_blk, page)?;
     }
     Ok(())
 }
-pub(crate) fn part_write_version_impl(
-    rel: *mut HostRel,
-    fmt21_flags: u32,
-) -> Result<u16, SiftError> {
+pub(crate) fn part_write_version_impl(rel: *mut HostRel, fmt21_flags: u32) -> Result<u16, SiftError> {
     if !rel.is_null() {
         let minor = unsafe { sift_r3_pf_meta_minor_try(rel)? };
         if minor >= SIFT_F2_FMT_2_4 {
@@ -351,11 +313,7 @@ pub(crate) fn part_write_version_impl(
             return Ok(SIFT_PARTHDR_VERSION_2_1);
         }
     }
-    Ok(if fmt21_flags != 0 {
-        SIFT_PARTHDR_VERSION_2_1
-    } else {
-        SIFT_PARTHDR_VERSION_2_0
-    })
+    Ok(if fmt21_flags != 0 { SIFT_PARTHDR_VERSION_2_1 } else { SIFT_PARTHDR_VERSION_2_0 })
 }
 pub(crate) fn part_admit_impl(
     rel: *mut HostRel,
@@ -388,15 +346,11 @@ fn parse_part_impl(
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     unsafe {
         if (used as usize) < core::mem::size_of::<CPartHeaderData>() {
-            return Err(corrupt_err(format!(
-                "Block {header_blk}: the header of the part has the wrong magic."
-            )));
+            return Err(corrupt_err(format!("Block {header_blk}: the header of the part has the wrong magic.")));
         }
         let h = &*payload.cast::<CPartHeaderData>();
         if h.magic != SIFT_PARTHDR_MAGIC {
-            return Err(corrupt_err(format!(
-                "Block {header_blk}: the header of the part has the wrong magic."
-            )));
+            return Err(corrupt_err(format!("Block {header_blk}: the header of the part has the wrong magic.")));
         }
         if h.version < SIFT_PARTHDR_VERSION_2_0 || h.version > SIFT_PARTHDR_VERSION_2_4 {
             let rn = relname_str(rel);
@@ -433,20 +387,13 @@ fn parse_part_impl(
             || u64::from(h.extents_off) != u64::from(h.secdir_off) + u64::from(h.nsec) * sec_sz
             || h.ninline_extents > h.total_extents
             || u64::from(h.extents_off) + u64::from(h.ninline_extents) * ext_sz > u64::from(used)
-            || !range_within(
-                h.inline_meta_off as u64,
-                h.inline_meta_len as u64,
-                used as u64,
-            )
+            || !range_within(h.inline_meta_off as u64, h.inline_meta_len as u64, used as u64)
             || (h.total_extents > h.ninline_extents) != (h.extlist_blk != INVALID_BLOCK_NUMBER)
             || (remote && h.total_extents != 0)
             || (!remote && (h.fmt21_flags & SIFT_PART_F21_WIDE) != 0 && h.total_extents == 0)
-            || ((h.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
-                && (h.total_extents != 0 || h.stream_bytes != 0))
+            || ((h.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 && (h.total_extents != 0 || h.stream_bytes != 0))
         {
-            return Err(corrupt_err(format!(
-                "Block {header_blk}: the header of the part is inconsistent."
-            )));
+            return Err(corrupt_err(format!("Block {header_blk}: the header of the part is inconsistent.")));
         }
         let p = scope_alloc(SIZEOF_SIFT_PART, true)?;
         let secdir = payload.add(h.secdir_off as usize).cast::<CSecDirEntry>();
@@ -474,8 +421,7 @@ fn parse_part_impl(
                     "Install the pg_sift release that wrote the index.",
                 ));
             }
-            if !sift_f2_wire::tags::section_known(s.tag) && (s.flags & SIFT_SEC_FLAG_REQUIRED) != 0
-            {
+            if !sift_f2_wire::tags::section_known(s.tag) && (s.flags & SIFT_SEC_FLAG_REQUIRED) != 0 {
                 let rn = relname_str(rel);
                 return Err(unsupported_err(
                     format!(
@@ -486,40 +432,25 @@ fn parse_part_impl(
                 ));
             }
             if !sift_f2_wire::tags::section_flags_allowed(s.tag, s.flags)
-                || ((s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0
-                    && (h.fmt21_flags & SIFT_PART_F21_SEC_COMP) == 0)
-                || ((s.flags & SIFT_SEC_FLAG_BLOCKED) != 0
-                    && (h.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) == 0)
+                || ((s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 && (h.fmt21_flags & SIFT_PART_F21_SEC_COMP) == 0)
+                || ((s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 && (h.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) == 0)
             {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} has invalid flags 0x{:x}.",
-                    s.tag, s.flags
-                )));
+                return Err(corrupt_err(format!("Section 0x{:04x} has invalid flags 0x{:x}.", s.tag, s.flags)));
             }
             let ok_range = if inl {
                 s.off >= h.inline_meta_off as u64
-                    && range_within(
-                        s.off - h.inline_meta_off as u64,
-                        s.len,
-                        h.inline_meta_len as u64,
-                    )
+                    && range_within(s.off - h.inline_meta_off as u64, s.len, h.inline_meta_len as u64)
             } else {
                 (h.flags & SIFT_PART_FLAG_INLINE_STREAM) == 0
                     && (s.off % 8) == 0
                     && range_within(s.off, s.len, h.stream_bytes)
             };
             if !ok_range {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} of the part lies outside its bytes.",
-                    s.tag
-                )));
+                return Err(corrupt_err(format!("Section 0x{:04x} of the part lies outside its bytes.", s.tag)));
             }
         }
-        let exts = scope_alloc(
-            (h.total_extents.max(1) as usize) * core::mem::size_of::<CExtent>(),
-            false,
-        )?
-        .cast::<CExtent>();
+        let exts =
+            scope_alloc((h.total_extents.max(1) as usize) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
         *part_extents_mut(p) = exts;
         if h.ninline_extents > 0 {
             sift_pg_base::guard::copy_opt(
@@ -601,27 +532,17 @@ fn open_packed_impl(
             }
         }
         if at < 0 {
-            return Err(corrupt_err(format!(
-                "Block {blk}: the packed page has no slot for part {part_gen}."
-            )));
+            return Err(corrupt_err(format!("Block {blk}: the packed page has no slot for part {part_gen}.")));
         }
         let s = &pp.slots[at as usize];
         if (s.off as usize) < core::mem::size_of::<CPackedPageData>()
             || (s.off % 8) != 0
             || (s.off as u32) + (s.len as u32) > (pp.used_end as u32)
         {
-            return Err(corrupt_err(format!(
-                "Block {blk}: slot {at} of the packed page lies outside its bytes."
-            )));
+            return Err(corrupt_err(format!("Block {blk}: slot {at} of the packed page lies outside its bytes.")));
         }
         let (mut len, mut payload) = (0u32, ptr::null_mut());
-        sift_r3_pf_pack_read_try(
-            rel.cast(),
-            s,
-            pdata.add(s.off as usize),
-            &mut len,
-            &mut payload,
-        )?;
+        sift_r3_pf_pack_read_try(rel.cast(), s, pdata.add(s.off as usize), &mut len, &mut payload)?;
         let p = parse_part_impl(rel, payload, len, blk, part_gen, s.part_id, false)?;
         if ((*part_hdr_mut(p.cast())).flags & SIFT_PART_FLAG_INLINE_STREAM) == 0 {
             return Err(corrupt_err(format!(
@@ -643,9 +564,7 @@ fn open_at_impl(
         let mut img = [0u64; BLCKSZ / 8];
         let page = img.as_mut_ptr().cast::<c_char>();
         sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, header_blk, page))?;
-        if sift_r3_pf_page_layout_ok(page)
-            && sift_r3_pf_page_opaque_type(page) == SIFT_PT_PACKED_PART
-        {
+        if sift_r3_pf_page_layout_ok(page) && sift_r3_pf_page_opaque_type(page) == SIFT_PT_PACKED_PART {
             return open_packed_impl(rel, page, header_blk, part_gen, slot_hint);
         }
         if slot_hint >= 0 {
@@ -653,35 +572,14 @@ fn open_at_impl(
                 "Block {header_blk}: the descriptor names a packed slot, the page is not a packed page."
             )));
         }
-        sift_r3_pf_page_expect_try(
-            rel,
-            page,
-            header_blk,
-            SIFT_PT_PARTHDR as u16,
-            part_gen,
-            SIFT_PART_ID_ANY,
-        )?;
+        sift_r3_pf_page_expect_try(rel, page, header_blk, SIFT_PT_PARTHDR as u16, part_gen, SIFT_PART_ID_ANY)?;
         if !sift_r3_pf_page_sum_ok(page) {
-            return Err(corrupt_err(format!(
-                "Block {header_blk}: the header of the part has the wrong checksum."
-            )));
+            return Err(corrupt_err(format!("Block {header_blk}: the header of the part has the wrong checksum.")));
         }
         let used = sift_r3_pf_page_get_used(page);
         let payload = scope_alloc((used as usize).max(1), false)?.cast::<c_char>();
-        sift_pg_base::guard::copy_opt(
-            sift_r3_pf_page_data(page).cast::<u8>(),
-            payload.cast::<u8>(),
-            used as usize,
-        );
-        parse_part_impl(
-            rel,
-            payload,
-            used,
-            header_blk,
-            part_gen,
-            sift_r3_pf_page_opaque_part_id(page),
-            false,
-        )
+        sift_pg_base::guard::copy_opt(sift_r3_pf_page_data(page).cast::<u8>(), payload.cast::<u8>(), used as usize);
+        parse_part_impl(rel, payload, used, header_blk, part_gen, sift_r3_pf_page_opaque_part_id(page), false)
     }
 }
 fn add_piece(ext: *mut CExtent, next: &mut c_int, start: u32, nblocks: u32) {

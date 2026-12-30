@@ -5,9 +5,7 @@ use crate::manifest::fsm::rt_release::{
     alloc_meta_page_top_inner, release_unpublished_inner, sift_fsm_release_unpublished_blocks_quiet,
 };
 use crate::manifest::mf::io::*;
-use crate::manifest::pg_io::{
-    BUFFER_LOCK_SHARE, CSiftRetire, PgBuf, sift_f2_pg_page_expect_try, sift_f2_pg_rel_name,
-};
+use crate::manifest::pg_io::{BUFFER_LOCK_SHARE, CSiftRetire, PgBuf, sift_f2_pg_page_expect_try, sift_f2_pg_rel_name};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -27,11 +25,7 @@ pub(crate) struct MfCreated {
 }
 impl MfCreated {
     pub fn new() -> Self {
-        Self {
-            blks: Vec::new(),
-            staged: ptr::null_mut(),
-            pending: 0,
-        }
+        Self { blks: Vec::new(), staged: ptr::null_mut(), pending: 0 }
     }
     pub fn alloc_page(&mut self, rel: *mut HostRel) -> Result<u32, SiftError> {
         let blk = match unsafe { sift_mf_pg_take_preferred_page_try(rel) }? {
@@ -59,12 +53,7 @@ impl MfCreated {
             sift_owner_stats.alloc_pages += p1.saturating_sub(p0);
             sift_owner_stats.alloc_wal += w1.saturating_sub(w0);
             self.pending = blk;
-            let _ = sift_mf_pg_spool_op_try(
-                1,
-                &mut self.staged,
-                (&raw const blk).cast_mut().cast(),
-                size_of::<u32>(),
-            )?;
+            let _ = sift_mf_pg_spool_op_try(1, &mut self.staged, (&raw const blk).cast_mut().cast(), size_of::<u32>())?;
             self.pending = 0;
             Ok(blk)
         }
@@ -87,19 +76,13 @@ impl MfCreated {
             let mut n = 1i32;
             unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, &self.pending, &mut n) };
         }
-        if let Ok(mut left) =
-            unsafe { sift_mf_pg_spool_op_try(2, &mut self.staged, ptr::null_mut(), 0) }
-        {
+        if let Ok(mut left) = unsafe { sift_mf_pg_spool_op_try(2, &mut self.staged, ptr::null_mut(), 0) } {
             let mut blocks = [0u32; 64];
             let max_bytes = blocks.len() * size_of::<u32>();
             while left > 0 {
                 let bytes = (left as usize).min(max_bytes);
                 let mut n = (bytes / size_of::<u32>()) as i32;
-                if unsafe {
-                    sift_mf_pg_spool_op_try(3, &mut self.staged, blocks.as_mut_ptr().cast(), bytes)
-                }
-                .is_err()
-                {
+                if unsafe { sift_mf_pg_spool_op_try(3, &mut self.staged, blocks.as_mut_ptr().cast(), bytes) }.is_err() {
                     break;
                 }
                 unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, blocks.as_ptr(), &mut n) };
@@ -112,17 +95,9 @@ impl MfCreated {
         if !self.blks.is_empty() {
             let mut n = self.blks.len() as i32;
             if quiet {
-                unsafe {
-                    sift_fsm_release_unpublished_blocks_quiet(rel, self.blks.as_ptr(), &mut n)
-                };
+                unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, self.blks.as_ptr(), &mut n) };
             } else {
-                let _ = release_unpublished_inner(
-                    rel,
-                    true,
-                    self.blks.as_ptr(),
-                    ptr::null_mut(),
-                    &mut n,
-                );
+                let _ = release_unpublished_inner(rel, true, self.blks.as_ptr(), ptr::null_mut(), &mut n);
             }
             self.blks.truncate(n.max(0) as usize);
         }
@@ -276,11 +251,7 @@ pub const fn is_tail_backed(e: &SiftPartitionEntry) -> bool {
 }
 #[inline]
 pub const fn disk_tail_blk(e: &SiftPartitionEntry) -> u32 {
-    if is_tail_backed(e) {
-        e.pend_del_blk
-    } else {
-        INVALID_BLOCK_NUMBER
-    }
+    if is_tail_backed(e) { e.pend_del_blk } else { INVALID_BLOCK_NUMBER }
 }
 #[inline]
 pub fn encode_tail(e: &mut SiftPartitionEntry, tail_blk: u32) {
@@ -290,11 +261,7 @@ pub fn encode_tail(e: &mut SiftPartitionEntry, tail_blk: u32) {
 }
 #[inline]
 pub fn older_active(a: u64, xid: u64) -> u64 {
-    if xid >= 3 && (a == 0 || xid < a) {
-        xid
-    } else {
-        a
-    }
+    if xid >= 3 && (a == 0 || xid < a) { xid } else { a }
 }
 #[inline]
 pub fn entry_pack_count(e: &SiftPartitionEntry) -> u32 {
@@ -302,9 +269,7 @@ pub fn entry_pack_count(e: &SiftPartitionEntry) -> u32 {
     if count != 0 {
         count - 1
     } else {
-        e.nparts
-            .saturating_sub(u32::from(e.l0_count))
-            .min(SIFT_PACKED_MIN_BATCH as u32)
+        e.nparts.saturating_sub(u32::from(e.l0_count)).min(SIFT_PACKED_MIN_BATCH as u32)
     }
 }
 pub fn read_image_inner(
@@ -388,10 +353,7 @@ impl ScratchMcxtGuard {
     pub fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
         let cx = unsafe { sift_mf_pg_mcxt_create_try(name.as_ptr()) }?;
         let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        Ok(Self {
-            _guard: Some(guard),
-            cx,
-        })
+        Ok(Self { _guard: Some(guard), cx })
     }
     pub fn aside(name: &core::ffi::CStr) -> Result<Self, SiftError> {
         let cx = unsafe { sift_mf_pg_mcxt_create_try(name.as_ptr()) }?;
@@ -414,17 +376,9 @@ pub unsafe fn free_opt<T>(p: *mut T) {
 }
 #[inline]
 pub unsafe fn owner_root_ref(page: *const u8) -> &'static SiftOwnerRoot {
-    unsafe {
-        &*page
-            .add(SIFT_PAGE_DATA_OFFSET + size_of::<SiftColMetaPageData>())
-            .cast::<SiftOwnerRoot>()
-    }
+    unsafe { &*page.add(SIFT_PAGE_DATA_OFFSET + size_of::<SiftColMetaPageData>()).cast::<SiftOwnerRoot>() }
 }
 #[inline]
 pub unsafe fn owner_root_mut<'a>(page: *mut u8) -> &'a mut SiftOwnerRoot {
-    unsafe {
-        &mut *page
-            .add(SIFT_PAGE_DATA_OFFSET + size_of::<SiftColMetaPageData>())
-            .cast::<SiftOwnerRoot>()
-    }
+    unsafe { &mut *page.add(SIFT_PAGE_DATA_OFFSET + size_of::<SiftColMetaPageData>()).cast::<SiftOwnerRoot>() }
 }

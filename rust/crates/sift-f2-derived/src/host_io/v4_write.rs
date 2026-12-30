@@ -6,10 +6,9 @@
 mod plan;
 
 use sift_f2_wire::epoch_wire::{
-    DERIVED_DIR_V4_MAGIC, DIR_HEADER, DerivedBranchEntry, DerivedRootV4, GRANULE_DIR_LEVELS,
-    SiftDerivedEpoch, SiftDerivedResumeCursor, SiftDerivedWatermark, V4_BRANCH_CAP,
-    V4_BRANCH_CAP_V2, V4_BRANCH_ENTRY_V2_BYTES, V4_FLAG_LEAF_HASH, V4_LEAF_LZ4_CAP,
-    V4_LEAF_PAYLOAD, V4_ROOT_LEAF_PAYLOAD, v4_leaf_content_hash,
+    DERIVED_DIR_V4_MAGIC, DIR_HEADER, DerivedBranchEntry, DerivedRootV4, GRANULE_DIR_LEVELS, SiftDerivedEpoch,
+    SiftDerivedResumeCursor, SiftDerivedWatermark, V4_BRANCH_CAP, V4_BRANCH_CAP_V2, V4_BRANCH_ENTRY_V2_BYTES,
+    V4_FLAG_LEAF_HASH, V4_LEAF_LZ4_CAP, V4_LEAF_PAYLOAD, V4_ROOT_LEAF_PAYLOAD, v4_leaf_content_hash,
 };
 use sift_f2_wire::page::{BLCKSZ, MAX_GENERIC_XLOG_PAGES, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
@@ -23,9 +22,8 @@ use plan::{OldLayoutCtx, PlannedV4Leaf, pack_raw_records_scratch, plan_v4_layout
 
 use super::epochs::{OldEpochTree, write_epoch_tree_io};
 use super::{
-    DerivedPageHost, DerivedRecReader, DerivedRecStream, append_inline_epochs_bytes,
-    encode_v3_root_wire, flush_batch, make_leaf_sep, open_derived_page, rec_key_fields,
-    seal_derived_page,
+    DerivedPageHost, DerivedRecReader, DerivedRecStream, append_inline_epochs_bytes, encode_v3_root_wire, flush_batch,
+    make_leaf_sep, open_derived_page, rec_key_fields, seal_derived_page,
 };
 
 const DERIVED_ROOT_V4_BYTES: usize = 112;
@@ -103,11 +101,7 @@ fn build_v4_leaf_page(
     generation: u64,
 ) -> Result<[u8; BLCKSZ], SiftError> {
     let extra = if is_root { DERIVED_ROOT_V4_BYTES } else { 0 };
-    let stamps = if is_root {
-        inline_epoch_bytes(&validated)
-    } else {
-        0
-    };
+    let stamps = if is_root { inline_epoch_bytes(&validated) } else { 0 };
     let mut payload = Vec::with_capacity(DIR_HEADER + extra + packed_bytes.len() + stamps);
     payload.extend_from_slice(&DERIVED_DIR_V4_MAGIC.to_le_bytes());
     payload.extend_from_slice(&0u16.to_le_bytes());
@@ -143,11 +137,7 @@ fn build_v4_branch_page(
     generation: u64,
 ) -> Result<[u8; BLCKSZ], SiftError> {
     let use_v2 = (v4_flags & V4_FLAG_LEAF_HASH) != 0;
-    let stride = if use_v2 {
-        V4_BRANCH_ENTRY_V2_BYTES
-    } else {
-        BRANCH_ENTRY_BYTES
-    };
+    let stride = if use_v2 { V4_BRANCH_ENTRY_V2_BYTES } else { BRANCH_ENTRY_BYTES };
     let extra = if is_root { DERIVED_ROOT_V4_BYTES } else { 0 };
     let mut payload = Vec::with_capacity(DIR_HEADER + extra + entries.len() * stride);
     payload.extend_from_slice(&DERIVED_DIR_V4_MAGIC.to_le_bytes());
@@ -158,9 +148,7 @@ fn build_v4_branch_page(
     payload.extend_from_slice(&ordinal.to_le_bytes());
     if is_root {
         payload.extend_from_slice(&meta.link_header_bytes);
-        payload.extend_from_slice(&encode_v4_root(
-            meta, validated, ep_levels, v4_flags, ep_pages,
-        ));
+        payload.extend_from_slice(&encode_v4_root(meta, validated, ep_levels, v4_flags, ep_pages));
     } else {
         payload.extend_from_slice(&[0u8; 48]);
     }
@@ -187,12 +175,7 @@ struct OldV4BranchMeta {
     leaf_seps: Option<Vec<(u64, u64)>>,
 }
 
-fn parse_v2_branch_hashes(
-    payload: &[u8],
-    extra: usize,
-    hashes: &mut Vec<u64>,
-    seps: &mut Vec<(u64, u64)>,
-) -> bool {
+fn parse_v2_branch_hashes(payload: &[u8], extra: usize, hashes: &mut Vec<u64>, seps: &mut Vec<(u64, u64)>) -> bool {
     if payload.len() < DIR_HEADER + extra {
         return false;
     }
@@ -213,31 +196,22 @@ fn parse_v2_branch_hashes(
     true
 }
 
-fn load_old_v4_meta<H: DerivedPageHost>(
-    host: &mut H,
-    o: &OldV4Dir<'_>,
-) -> Result<OldV4BranchMeta, SiftError> {
+fn load_old_v4_meta<H: DerivedPageHost>(host: &mut H, o: &OldV4Dir<'_>) -> Result<OldV4BranchMeta, SiftError> {
     let mut old_flags = 0u16;
     let mut root_raw = [0u8; BLCKSZ];
     let mut has_root = false;
     if o.root_blk != INVALID_BLOCK_NUMBER && host.read_page(o.root_blk, &mut root_raw).is_ok() {
         if let Ok(payload) = open_derived_page(&root_raw, o.root_blk, 0, "old V4 directory root")
             && payload.len() >= DIR_HEADER + DERIVED_ROOT_V4_BYTES
-            && u32::from_le_bytes(payload[0..4].try_into().unwrap_or([0; 4]))
-                == DERIVED_DIR_V4_MAGIC
+            && u32::from_le_bytes(payload[0..4].try_into().unwrap_or([0; 4])) == DERIVED_DIR_V4_MAGIC
         {
             old_flags = u16::from_le_bytes([payload[DIR_HEADER + 106], payload[DIR_HEADER + 107]]);
             has_root = true;
         }
     }
     let has_leaf_hash = (old_flags & V4_FLAG_LEAF_HASH) != 0;
-    let fan = if has_leaf_hash {
-        V4_BRANCH_CAP_V2
-    } else {
-        V4_BRANCH_CAP
-    };
-    let (oc, oo, ol, _on) =
-        compute_tree_shape_levels(fan as i32, GRANULE_DIR_LEVELS, o.leaf_ends.len() as i32)?;
+    let fan = if has_leaf_hash { V4_BRANCH_CAP_V2 } else { V4_BRANCH_CAP };
+    let (oc, oo, ol, _on) = compute_tree_shape_levels(fan as i32, GRANULE_DIR_LEVELS, o.leaf_ends.len() as i32)?;
     let levels = ol as usize;
 
     let mut leaf_hashes = None;
@@ -280,15 +254,7 @@ fn load_old_v4_meta<H: DerivedPageHost>(
         }
     }
 
-    Ok(OldV4BranchMeta {
-        v4_flags: old_flags,
-        fan,
-        count: oc,
-        offset: oo,
-        levels,
-        leaf_hashes,
-        leaf_seps,
-    })
+    Ok(OldV4BranchMeta { v4_flags: old_flags, fan, count: oc, offset: oo, levels, leaf_hashes, leaf_seps })
 }
 
 type OldBranchShape<'a> = (&'a [i32], &'a [i32], usize, usize, &'a [u32]);
@@ -323,16 +289,14 @@ fn write_v4_branches<H: DerivedPageHost>(
         for at in 0..lvl_cnt {
             let child_base = offset[level - 1] as usize + at * fan;
             let n = fan.min(count[level - 1] as usize - at * fan);
-            let old_view = old_shape
-                .as_ref()
-                .map(|(oc, oo, ol, ofan, ob)| super::OldBranchView {
-                    v3: true,
-                    levels: *ol,
-                    fan: *ofan,
-                    count: oc,
-                    offset: oo,
-                    blocks: ob,
-                });
+            let old_view = old_shape.as_ref().map(|(oc, oo, ol, ofan, ob)| super::OldBranchView {
+                v3: true,
+                levels: *ol,
+                fan: *ofan,
+                count: oc,
+                offset: oo,
+                blocks: ob,
+            });
             let Some(blk) = super::place_v3_branch_at(
                 host,
                 levels,
@@ -402,18 +366,12 @@ fn write_single_v4_root_leaf<H: DerivedPageHost, C: Lz4Codec>(
         ep_blocks = ep.pages;
     }
     let root_blk = host.alloc_meta()?;
-    let img = build_v4_leaf_page(
-        meta, packed, bytes, 0, true, validated, ep_levels, ep_pages, generation,
-    )?;
+    let img = build_v4_leaf_page(meta, packed, bytes, 0, true, validated, ep_levels, ep_pages, generation)?;
     host.write_pages(&[root_blk], &[img])?;
     let mut blocks = Vec::with_capacity(1 + ep_blocks.len());
     blocks.push(root_blk);
     blocks.extend_from_slice(&ep_blocks);
-    Ok(V4DirWriteOut {
-        root_blk,
-        blocks,
-        reused_pages: 0,
-    })
+    Ok(V4DirWriteOut { root_blk, blocks, reused_pages: 0 })
 }
 
 /// Streams a sorted bsort record source directly into a Format 2.5 V4 directory
@@ -438,36 +396,22 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
     validated.head = INVALID_BLOCK_NUMBER;
 
     while read_n != meta.nrecords || !window.is_empty() {
-        let leaf_lim = if leaf_blks.is_empty() && pending_blks.is_empty() {
-            V4_ROOT_LEAF_PAYLOAD
-        } else {
-            V4_LEAF_PAYLOAD
-        };
-        let need = V4_LEAF_LZ4_CAP
-            .saturating_sub(window.len())
-            .min(meta.nrecords.saturating_sub(read_n) as usize);
+        let leaf_lim =
+            if leaf_blks.is_empty() && pending_blks.is_empty() { V4_ROOT_LEAF_PAYLOAD } else { V4_LEAF_PAYLOAD };
+        let need = V4_LEAF_LZ4_CAP.saturating_sub(window.len()).min(meta.nrecords.saturating_sub(read_n) as usize);
         for _ in 0..need {
             let Some(rec) = stream.next_raw()? else {
-                return Err(SiftError::corrupt_index(
-                    "truncated sorted granule directory stream",
-                ));
+                return Err(SiftError::corrupt_index("truncated sorted granule directory stream"));
             };
             window.push(rec);
             read_n += 1;
         }
-        let (packed, bytes) =
-            pack_raw_records_scratch(&mut scratch, &window, leaf_lim, allow_lz4, lz4)?;
+        let (packed, bytes) = pack_raw_records_scratch(&mut scratch, &window, leaf_lim, allow_lz4, lz4)?;
         let first_gen = rec_key_fields(&window[0]).0 as u32;
         let last = window[packed - 1];
-        let is_single_root = leaf_blks.is_empty()
-            && pending_blks.is_empty()
-            && packed == window.len()
-            && read_n == meta.nrecords;
-        let leaf_hash = if is_single_root {
-            0
-        } else {
-            v4_leaf_content_hash(&window[..packed])
-        };
+        let is_single_root =
+            leaf_blks.is_empty() && pending_blks.is_empty() && packed == window.len() && read_n == meta.nrecords;
+        let leaf_hash = if is_single_root { 0 } else { v4_leaf_content_hash(&window[..packed]) };
         window.drain(0..packed);
 
         if is_single_root {
@@ -486,9 +430,7 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
 
         let blk = host.alloc_meta()?;
         pending_blks.push(blk);
-        pending_imgs.push(build_v4_leaf_page(
-            meta, packed, &bytes, first_gen, false, validated, 0, 0, generation,
-        )?);
+        pending_imgs.push(build_v4_leaf_page(meta, packed, &bytes, first_gen, false, validated, 0, 0, generation)?);
         leaf_blks.push(blk);
         leaf_seps.push(make_leaf_sep(meta.link_mode, &last, blk, packed));
         leaf_hashes.push(leaf_hash);
@@ -514,15 +456,7 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
     let mut ep_levels = 0u16;
     let mut ep_pages = 0u32;
     if validated.count > 0 {
-        let ep = write_epoch_tree_io(
-            host,
-            lz4,
-            meta.epochs,
-            None,
-            generation,
-            INVALID_BLOCK_NUMBER,
-            allow_lz4,
-        )?;
+        let ep = write_epoch_tree_io(host, lz4, meta.epochs, None, generation, INVALID_BLOCK_NUMBER, allow_lz4)?;
         validated.head = ep.root_blk;
         ep_levels = ep.levels;
         ep_pages = ep.npages;
@@ -551,21 +485,12 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
     )?;
     let root_blk = pages[npages - 1];
     pages.extend_from_slice(&ep_blocks);
-    Ok(V4DirWriteOut {
-        root_blk,
-        blocks: pages,
-        reused_pages: reused,
-    })
+    Ok(V4DirWriteOut { root_blk, blocks: pages, reused_pages: reused })
 }
 
 /// Writes a Format 2.5 V4 derived directory with CoW leaf/branch/EpochTree reuse
 /// (`sift_derived_v4_dir_write` in `ledger_dir_v4_write.c`).
-pub fn write_v4_dir_io<
-    H: DerivedPageHost,
-    R: DerivedRecReader,
-    P: DerivedRecReader,
-    C: Lz4Codec,
->(
+pub fn write_v4_dir_io<H: DerivedPageHost, R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
     host: &mut H,
     cur: &mut R,
     mut prev_rec: Option<&mut P>,
@@ -576,11 +501,7 @@ pub fn write_v4_dir_io<
     below: u32,
     allow_lz4: bool,
 ) -> Result<V4DirWriteOut, SiftError> {
-    let old_meta = if let Some(o) = old {
-        Some((o, load_old_v4_meta(host, &o)?))
-    } else {
-        None
-    };
+    let old_meta = if let Some(o) = old { Some((o, load_old_v4_meta(host, &o)?)) } else { None };
     let validate = old.is_some_and(|o| o.validate_only && below == INVALID_BLOCK_NUMBER);
     let mut scratch = V4PackScratch::default();
     let planned = if let Some(o) = old
@@ -613,15 +534,7 @@ pub fn write_v4_dir_io<
             }),
             _ => None,
         };
-        plan_v4_layout(
-            cur,
-            prev_arg,
-            meta.nrecords,
-            meta.link_mode,
-            allow_lz4,
-            lz4,
-            &mut scratch,
-        )?
+        plan_v4_layout(cur, prev_arg, meta.nrecords, meta.link_mode, allow_lz4, lz4, &mut scratch)?
     };
 
     let (out_v4_flags, out_fan) = if validate && let Some((_, om)) = &old_meta {
@@ -655,14 +568,9 @@ pub fn write_v4_dir_io<
                 allow_lz4,
             );
         }
-        let buf: Vec<_> = (0..meta.nrecords)
-            .map(|i| cur.get_raw(i))
-            .collect::<Result<_, _>>()?;
-        let (packed, bytes) =
-            pack_raw_records_scratch(&mut scratch, &buf, V4_ROOT_LEAF_PAYLOAD, allow_lz4, lz4)?;
-        return write_single_v4_root_leaf(
-            host, lz4, meta, packed, &bytes, old_ep, generation, below, allow_lz4,
-        );
+        let buf: Vec<_> = (0..meta.nrecords).map(|i| cur.get_raw(i)).collect::<Result<_, _>>()?;
+        let (packed, bytes) = pack_raw_records_scratch(&mut scratch, &buf, V4_ROOT_LEAF_PAYLOAD, allow_lz4, lz4)?;
+        return write_single_v4_root_leaf(host, lz4, meta, packed, &bytes, old_ep, generation, below, allow_lz4);
     }
 
     let mut ep_blocks = Vec::new();
@@ -693,11 +601,7 @@ pub fn write_v4_dir_io<
         let mut pending_blks = Vec::with_capacity(MAX_GENERIC_XLOG_PAGES);
         let mut pending_imgs = Vec::with_capacity(MAX_GENERIC_XLOG_PAGES);
         for (at, leaf) in planned.iter().enumerate() {
-            let start = if at == 0 {
-                0
-            } else {
-                planned[at - 1].end as usize
-            };
+            let start = if at == 0 { 0 } else { planned[at - 1].end as usize };
             let n = leaf.end as usize - start;
             hashes[offset[0] as usize + at] = leaf.content_hash;
             if leaf.reused
@@ -707,8 +611,7 @@ pub fn write_v4_dir_io<
                 let ob = o.blocks[om.offset[0] as usize + wu];
                 reused += 1;
                 pages[offset[0] as usize + at] = ob;
-                seps[offset[0] as usize + at] =
-                    make_leaf_sep(meta.link_mode, &leaf.last_raw, ob, n);
+                seps[offset[0] as usize + at] = make_leaf_sep(meta.link_mode, &leaf.last_raw, ob, n);
                 continue;
             }
             let bytes = match leaf.packed.as_deref() {
@@ -721,17 +624,7 @@ pub fn write_v4_dir_io<
             pages[offset[0] as usize + at] = blk;
             seps[offset[0] as usize + at] = make_leaf_sep(meta.link_mode, &leaf.last_raw, blk, n);
             pending_blks.push(blk);
-            pending_imgs.push(build_v4_leaf_page(
-                meta,
-                n,
-                bytes,
-                leaf.first_gen,
-                false,
-                validated,
-                0,
-                0,
-                generation,
-            )?);
+            pending_imgs.push(build_v4_leaf_page(meta, n, bytes, leaf.first_gen, false, validated, 0, 0, generation)?);
             if pending_blks.len() == MAX_GENERIC_XLOG_PAGES {
                 flush_batch(host, &mut pending_blks, &mut pending_imgs)?;
             }
@@ -739,15 +632,8 @@ pub fn write_v4_dir_io<
         flush_batch(host, &mut pending_blks, &mut pending_imgs)?;
     }
 
-    let old_branch_arg = old_meta.as_ref().map(|(o, om)| {
-        (
-            om.count.as_slice(),
-            om.offset.as_slice(),
-            om.levels,
-            om.fan,
-            o.blocks,
-        )
-    });
+    let old_branch_arg =
+        old_meta.as_ref().map(|(o, om)| (om.count.as_slice(), om.offset.as_slice(), om.levels, om.fan, o.blocks));
     write_v4_branches(
         host,
         meta,
@@ -770,9 +656,5 @@ pub fn write_v4_dir_io<
     )?;
     let root_blk = pages[npages - 1];
     pages.extend_from_slice(&ep_blocks);
-    Ok(V4DirWriteOut {
-        root_blk,
-        blocks: pages,
-        reused_pages: reused,
-    })
+    Ok(V4DirWriteOut { root_blk, blocks: pages, reused_pages: reused })
 }

@@ -7,8 +7,7 @@ use sift_abi::align::align8_u64;
 pub use sift_gpu::SiftVkKey as CSiftVkKey;
 pub use sift_gpu::wire_abi_types::{CSiftVkAgg, CSiftVkTabKey, CSiftVkTimes};
 use sift_gpu::{
-    SIFT_GPU_NOT_THERE, SIFT_GPU_SLOTS, SIFT_VK_ACT_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS,
-    SIFT_VK_MAXKEYS,
+    SIFT_GPU_NOT_THERE, SIFT_GPU_SLOTS, SIFT_VK_ACT_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS,
 };
 pub use sift_pg_col::f2::gpu_chunk::CSiftVkChunk;
 pub use sift_pg_col::f2::gpu_plan::CSiftVkGranule;
@@ -329,14 +328,7 @@ pub unsafe fn sift_gpu_wire_pack_slice(
                     base: ch.base,
                     data_off: doff,
                 };
-                wire_emit(
-                    stage,
-                    p0,
-                    p1,
-                    &mut pos,
-                    (&raw const wc).cast::<u8>(),
-                    size_of::<CSiftGpuWireChunk>() as u64,
-                );
+                wire_emit(stage, p0, p1, &mut pos, (&raw const wc).cast::<u8>(), size_of::<CSiftGpuWireChunk>() as u64);
             }
         }
         let mut dead_off = dead_base;
@@ -350,49 +342,19 @@ pub unsafe fn sift_gpu_wire_pack_slice(
             };
             let mut cols = [u32::MAX; SIFT_VK_MAXCOLS];
             for (c, slot) in cols.iter_mut().enumerate() {
-                let ch = if c < ncols as usize {
-                    sg.col[c]
-                } else {
-                    ptr::null()
-                };
+                let ch = if c < ncols as usize { sg.col[c] } else { ptr::null() };
                 if !ch.is_null() {
                     *slot = k;
                     k += 1;
                 }
             }
-            let wg = CSiftGpuWireGran {
-                id: sg.id,
-                nrows: sg.nrows,
-                dead_off: d_off,
-                col: cols,
-            };
-            wire_emit(
-                stage,
-                p0,
-                p1,
-                &mut pos,
-                (&raw const wg).cast::<u8>(),
-                size_of::<CSiftGpuWireGran>() as u64,
-            );
+            let wg = CSiftGpuWireGran { id: sg.id, nrows: sg.nrows, dead_off: d_off, col: cols };
+            wire_emit(stage, p0, p1, &mut pos, (&raw const wg).cast::<u8>(), size_of::<CSiftGpuWireGran>() as u64);
         }
         wire_emit(stage, p0, p1, &mut pos, job.ops.cast(), ops_bytes);
-        wire_emit(
-            stage,
-            p0,
-            p1,
-            &mut pos,
-            ptr::null(),
-            align8_u64(ops_bytes) - ops_bytes,
-        );
+        wire_emit(stage, p0, p1, &mut pos, ptr::null(), align8_u64(ops_bytes) - ops_bytes);
         wire_emit(stage, p0, p1, &mut pos, job.pool.cast(), pool_bytes);
-        wire_emit(
-            stage,
-            p0,
-            p1,
-            &mut pos,
-            ptr::null(),
-            align8_u64(pool_bytes) - pool_bytes,
-        );
+        wire_emit(stage, p0, p1, &mut pos, ptr::null(), align8_u64(pool_bytes) - pool_bytes);
         for g in 0..(ngran as usize) {
             let dead_ptr = (*job.gran.add(g)).dead;
             if !dead_ptr.is_null() {

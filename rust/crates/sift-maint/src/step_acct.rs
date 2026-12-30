@@ -230,9 +230,7 @@ impl StepAccountant {
         if self.skip != SkipReason::None as u32 {
             return self.skip;
         }
-        if self.budget_exhausted
-            && (outcome == StepOutcome::More as u32 || outcome == StepOutcome::Deferred as u32)
-        {
+        if self.budget_exhausted && (outcome == StepOutcome::More as u32 || outcome == StepOutcome::Deferred as u32) {
             return SkipReason::BudgetExhausted as u32;
         }
         if outcome == StepOutcome::Busy as u32 {
@@ -245,12 +243,7 @@ impl StepAccountant {
     }
 
     /// Normalizes the raw step outcome after yield and transient-skip checks (`paced_step`).
-    pub fn finalize_outcome(
-        &mut self,
-        raw_outcome: u32,
-        lock_yielded: bool,
-        cap_yielded: bool,
-    ) -> u32 {
+    pub fn finalize_outcome(&mut self, raw_outcome: u32, lock_yielded: bool, cap_yielded: bool) -> u32 {
         self.last_yielded = lock_yielded || cap_yielded;
         let mut r = raw_outcome;
         if lock_yielded && (r == StepOutcome::More as u32 || r == StepOutcome::Deferred as u32) {
@@ -302,19 +295,13 @@ pub const fn page_write_cost(pages: u64, needs_wal: bool, blcksz: u64, xlog_imag
 }
 
 /// Classifies why a background maintenance worker exited before connecting (`unconnected_why`).
-pub const fn classify_unconnected(
-    terminated: bool,
-    db_valid: bool,
-    connect_sqlstate: i32,
-) -> UnconnectedReason {
+pub const fn classify_unconnected(terminated: bool, db_valid: bool, connect_sqlstate: i32) -> UnconnectedReason {
     const UNDEFINED_DATABASE: i32 = pg_sqlstate(b"3D000");
     const OBJECT_NOT_IN_PREREQ: i32 = pg_sqlstate(b"55000");
     if terminated {
         return UnconnectedReason::Terminated;
     }
-    if !db_valid
-        && (connect_sqlstate == UNDEFINED_DATABASE || connect_sqlstate == OBJECT_NOT_IN_PREREQ)
-    {
+    if !db_valid && (connect_sqlstate == UNDEFINED_DATABASE || connect_sqlstate == OBJECT_NOT_IN_PREREQ) {
         return UnconnectedReason::DbGone;
     }
     UnconnectedReason::Failed
@@ -336,11 +323,7 @@ pub const fn maint_blocker_slug(
     if !has_table || (launcher_registered && launcher_val == 0) {
         return Some("launcher_unavailable");
     }
-    let async_off = if launcher_registered {
-        launcher_async == 0
-    } else {
-        reset_async_off
-    };
+    let async_off = if launcher_registered { launcher_async == 0 } else { reset_async_off };
     if async_off {
         return Some("async_disabled");
     }
@@ -359,12 +342,7 @@ pub const fn f1_retry_at_us(
     p0_drain: bool,
     backoff_limit_ms: i64,
 ) -> i64 {
-    let ms = kind_backoff_ms(
-        meta_flags & META_FAILURES_MASK,
-        naptime_ms,
-        p0_drain,
-        backoff_limit_ms,
-    );
+    let ms = kind_backoff_ms(meta_flags & META_FAILURES_MASK, naptime_ms, p0_drain, backoff_limit_ms);
     maint_requested_at.saturating_add(ms.saturating_mul(1_000))
 }
 
@@ -379,14 +357,7 @@ pub const fn f1_in_kind_backoff(
     backoff_limit_ms: i64,
 ) -> bool {
     (meta_flags & META_FAILURES_MASK) != 0
-        && now_us
-            < f1_retry_at_us(
-                maint_requested_at,
-                meta_flags,
-                naptime_ms,
-                p0_drain,
-                backoff_limit_ms,
-            )
+        && now_us < f1_retry_at_us(maint_requested_at, meta_flags, naptime_ms, p0_drain, backoff_limit_ms)
 }
 
 #[derive(Debug)]
@@ -415,31 +386,13 @@ pub const fn eval_request_worker(
     }: EvalRequestWorkerArgs,
 ) -> (bool, i64) {
     let backed_off = if stays || p0 {
-        f1_in_kind_backoff(
-            now_us,
-            maint_requested_at,
-            meta_flags,
-            naptime_ms,
-            p0,
-            backoff_limit_ms,
-        )
+        f1_in_kind_backoff(now_us, maint_requested_at, meta_flags, naptime_ms, p0, backoff_limit_ms)
     } else {
-        let ms = kind_backoff_ms(
-            meta_flags & META_FAILURES_MASK,
-            naptime_ms,
-            false,
-            backoff_limit_ms,
-        );
+        let ms = kind_backoff_ms(meta_flags & META_FAILURES_MASK, naptime_ms, false, backoff_limit_ms);
         now_us.saturating_sub(maint_requested_at) < ms.saturating_mul(1_000)
     };
     let retry_at = if backed_off && (meta_flags & META_FAILURES_MASK) != 0 && !index_out {
-        f1_retry_at_us(
-            maint_requested_at,
-            meta_flags,
-            naptime_ms,
-            p0,
-            backoff_limit_ms,
-        )
+        f1_retry_at_us(maint_requested_at, meta_flags, naptime_ms, p0, backoff_limit_ms)
     } else {
         0
     };
@@ -461,25 +414,12 @@ impl Default for StayLoopPolicy {
 
 impl StayLoopPolicy {
     pub const fn new() -> Self {
-        Self {
-            look_ms: 100,
-            idle: 0,
-        }
+        Self { look_ms: 100, idle: 0 }
     }
 
     /// Evaluates one stay-loop round. Returns `Some(nap_ms)` to keep staying, or `None` to exit.
-    pub fn next_nap(
-        &mut self,
-        worked: bool,
-        last_res: u32,
-        left_ms: i64,
-        yielded: bool,
-    ) -> Option<i64> {
-        self.idle = if worked || last_res == STEP_RES_BUSY {
-            0
-        } else {
-            self.idle + 1
-        };
+    pub fn next_nap(&mut self, worked: bool, last_res: u32, left_ms: i64, yielded: bool) -> Option<i64> {
+        self.idle = if worked || last_res == STEP_RES_BUSY { 0 } else { self.idle + 1 };
         if last_res == STEP_RES_FAILED || left_ms <= 0 || self.idle >= 2 || yielded {
             return None;
         }

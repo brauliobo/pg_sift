@@ -5,7 +5,9 @@ pub use sift_f2_derived::pdl_consts::*;
 /* ---- PG & Sift constants (prefixed to avoid no-sift-abi-redecl collisions) ---- */
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 /* ---- ABI mirrors of Sift structs specific to pdl_pg ---- */
-pub use sift_f2_preagg::pdl_abi_types::{CPdlDependEdge, CPdlDerivedOptions, CPdlJournalIdentity, CPdlMetaPeek, CPdlPreaggIndexOptions, CPdlRefreshPolicy};
+pub use sift_f2_preagg::pdl_abi_types::{
+    CPdlDependEdge, CPdlDerivedOptions, CPdlJournalIdentity, CPdlMetaPeek, CPdlPreaggIndexOptions, CPdlRefreshPolicy,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlListLookupResolved {
@@ -70,12 +72,7 @@ pub struct CPdlPathMeasure {
 const _: () = assert!(size_of::<CPdlPathMeasure>() == 16);
 impl Default for CPdlPathMeasure {
     fn default() -> Self {
-        Self {
-            name: ptr::null(),
-            func: 0,
-            fact: false,
-            _pad: [0; 3],
-        }
+        Self { name: ptr::null(), func: 0, fact: false, _pad: [0; 3] }
     }
 }
 #[repr(C)]
@@ -201,9 +198,5 @@ pub(crate) fn sift_derived_meta_has_dir_rs(compat_flags: u64) -> bool {
 #[inline]
 pub(crate) fn sift_preagg_trunc_stride_rs(kind: i32) -> i64 {
     use crate::f2::consts::STRIDES;
-    if (5..=18).contains(&kind) {
-        STRIDES[((kind - 5) as usize) % 7]
-    } else {
-        0
-    }
+    if (5..=18).contains(&kind) { STRIDES[((kind - 5) as usize) % 7] } else { 0 }
 }

@@ -32,12 +32,7 @@ pub struct CScanMemo {
 }
 impl Default for CScanMemo {
     fn default() -> Self {
-        Self {
-            ctes: ptr::null_mut(),
-            rels: ptr::null_mut(),
-            names: ptr::null_mut(),
-            with_queries: ptr::null_mut(),
-        }
+        Self { ctes: ptr::null_mut(), rels: ptr::null_mut(), names: ptr::null_mut(), with_queries: ptr::null_mut() }
     }
 }
 /// Mirror of `ScanDiscovery` (`src/agg/expr/pg.h`).
@@ -94,9 +89,7 @@ pub fn cte_plan_query_op(
     q: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut out = 0;
-    planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_cte_plan_root(pctx, q.cast(), &raw mut out, e)
-    })?;
+    planner::call_host(|e| unsafe { planner::sift_pg_plan_cte_plan_root(pctx, q.cast(), &raw mut out, e) })?;
     Ok(crate::pg::node_ptr(out))
 }
 pub fn cte_prepare_variant(
@@ -163,17 +156,7 @@ pub fn plan_kept_dimensions(
         let mut qi = [0u64; 8];
         let _ = query_fields(parse, qi.as_mut_ptr().cast());
         let agg_scope = (qi[1] & 65536) != 0;
-        let dim = cte_plan_dim_alt(
-            pctx,
-            dimensions,
-            parse,
-            dw,
-            agg_scope,
-            dcx,
-            ptr::null_mut(),
-            plain_out,
-            plain_cx,
-        )?;
+        let dim = cte_plan_dim_alt(pctx, dimensions, parse, dw, agg_scope, dcx, ptr::null_mut(), plain_out, plain_cx)?;
         if !dim.is_null() {
             return Ok(dim);
         }
@@ -181,25 +164,8 @@ pub fn plan_kept_dimensions(
         let (memo, join_origins) = (walker.memo, walker.join_origins);
         let mut w = CCteWalk::with_memo(memo);
         w.join_origins = join_origins;
-        let (kept_q, cx) = cte_prepare_variant(
-            parse,
-            caller,
-            c"sift kept dimensions plan",
-            true,
-            false,
-            &mut w,
-        )?;
-        let kept = cte_plan_dim_alt(
-            pctx,
-            kept_q,
-            parse,
-            &mut w,
-            false,
-            cx,
-            ptr::null_mut(),
-            plain_out,
-            plain_cx,
-        )?;
+        let (kept_q, cx) = cte_prepare_variant(parse, caller, c"sift kept dimensions plan", true, false, &mut w)?;
+        let kept = cte_plan_dim_alt(pctx, kept_q, parse, &mut w, false, cx, ptr::null_mut(), plain_out, plain_cx)?;
         if kept.is_null() {
             *kept_done = !w.full_join_order_needed;
         }
@@ -299,9 +265,7 @@ pub fn plan_statement_impl(
                         if (has_or || has_func) && sift_agg_rel_scannable(relid) {
                             if has_or {
                                 planner::pg_try(|| {
-                                    crate::plan::tail::key_push::sift_agg_normalize_or_membership(
-                                        parse.cast(),
-                                    )
+                                    crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.cast())
                                 })?;
                             }
                             if has_func && sift_json_build_object_calls(parse.cast()) {
@@ -318,15 +282,9 @@ pub fn plan_statement_impl(
         let mut rels_u = 0;
         planner::call_host(|e| planner::sift_pg_plan_cte_scan_memo_table(&raw mut rels_u, e))?;
         memo.rels = crate::pg::node_ptr(rels_u);
-        let mut discovery = CScanDiscovery {
-            memo: &mut memo,
-            scannable: false,
-            has_cte: false,
-            _pad: [0; 6],
-        };
-        let disc_res = planner::call_host(|e| {
-            planner::sift_pg_plan_cte_discover_scans(parse, (&raw mut discovery).cast(), e)
-        });
+        let mut discovery = CScanDiscovery { memo: &mut memo, scannable: false, has_cte: false, _pad: [0; 6] };
+        let disc_res =
+            planner::call_host(|e| planner::sift_pg_plan_cte_discover_scans(parse, (&raw mut discovery).cast(), e));
         if disc_res.is_err() || !discovery.scannable {
             planner::hash_destroy(memo.rels);
             disc_res?;
@@ -339,16 +297,11 @@ pub fn plan_statement_impl(
         let mut plain: *mut sift_abi::PgNode = ptr::null_mut();
         let mut best: *mut sift_abi::PgNode = ptr::null_mut();
         let run_res = (|| -> Result<(), SiftError> {
-            planner::pg_try(|| {
-                crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.cast())
-            })?;
+            planner::pg_try(|| crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.cast()))?;
             let has_cte = discovery.has_cte;
             let mut postgres: *mut sift_abi::PgNode = ptr::null_mut();
             if has_cte && cmd == CMD_SELECT {
-                let jo = planner::pg_try(|| {
-                    crate::plan::cte::exports::sift_cte_mark_join_origins(parse)
-                })?
-                .cast_const();
+                let jo = planner::pg_try(|| crate::plan::cte::exports::sift_cte_mark_join_origins(parse))?.cast_const();
                 w.join_origins = jo;
                 dw.join_origins = jo;
                 if !jo.is_null() {
@@ -358,14 +311,10 @@ pub fn plan_statement_impl(
             }
             if cmd == CMD_SELECT {
                 if has_cte || (fl & 8) != 0 || query_has_lateral_rte(qi[2]) {
-                    planner::pg_try(|| {
-                        crate::plan::cte::exports::sift_agg_drop_unused_laterals(parse)
-                    })?;
+                    planner::pg_try(|| crate::plan::cte::exports::sift_agg_drop_unused_laterals(parse))?;
                 }
                 if has_cte || (fl & 8) != 0 || (fl & 32) != 0 {
-                    planner::pg_try(|| {
-                        crate::plan::cte::exports::sift_agg_plain_grouping_sets(parse)
-                    })?;
+                    planner::pg_try(|| crate::plan::cte::exports::sift_agg_plain_grouping_sets(parse))?;
                 }
             }
             if cmd == CMD_SELECT && sift_json_build_object_calls(parse.cast()) {
@@ -376,12 +325,8 @@ pub fn plan_statement_impl(
                 return Ok(());
             }
             if cmd == CMD_SELECT && (has_cte || (fl & 8) != 0 || (fl & 32) != 0) {
-                if planner::pg_try(|| {
-                    crate::plan::cte::exports::sift_agg_prune_grouping_sets(parse)
-                })? {
-                    planner::pg_try(|| {
-                        crate::plan::cte::exports::sift_agg_plain_grouping_sets(parse)
-                    })?;
+                if planner::pg_try(|| crate::plan::cte::exports::sift_agg_prune_grouping_sets(parse))? {
+                    planner::pg_try(|| crate::plan::cte::exports::sift_agg_plain_grouping_sets(parse))?;
                 }
             }
             crate::plan::host::snapshot::bump_ast_memo_gen();
@@ -471,10 +416,7 @@ pub fn plan_statement_impl(
                 }
             }
             if has_cte && cmd == CMD_SELECT && !agg_force && dw.lateral_share_eligible {
-                lcx = planner::mem_allocset_create(
-                    caller.cast(),
-                    c"sift shared lateral cte plan".as_ptr(),
-                )?;
+                lcx = planner::mem_allocset_create(caller.cast(), c"sift shared lateral cte plan".as_ptr())?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lcx.cast());
                 planner::call_host(|e| planner::sift_pg_plan_sift_plan_count(e))?;
                 lat = planner::copy_object(parse)?;
@@ -527,14 +469,8 @@ pub fn plan_statement_impl(
                     {
                         best = plain;
                     } else {
-                        let (a_q, a_cx) = cte_prepare_variant(
-                            parse,
-                            caller.cast(),
-                            c"sift rewritten plan",
-                            has_cte,
-                            false,
-                            &mut w,
-                        )?;
+                        let (a_q, a_cx) =
+                            cte_prepare_variant(parse, caller.cast(), c"sift rewritten plan", has_cte, false, &mut w)?;
                         alt = a_q;
                         cx = a_cx;
                         if w.full_join_order_needed || dw.full_join_order_needed {
@@ -566,10 +502,7 @@ pub fn plan_statement_impl(
                 }
             }
             if !lat.is_null() {
-                if sift_cte_plan_has_repeated_lateral_work(
-                    best,
-                    (&raw const memo) as *mut sift_abi::PgNode,
-                ) {
+                if sift_cte_plan_has_repeated_lateral_work(best, (&raw const memo) as *mut sift_abi::PgNode) {
                     let mut best_u = u64_p(plain);
                     planner::call_host(|e| {
                         planner::sift_pg_plan_cte_plan_lateral_share_alternative(
@@ -603,10 +536,7 @@ pub fn plan_statement_impl(
         run_res?;
         if !dw.join_origins.is_null() {
             planner::pg_try(|| {
-                crate::plan::cte::exports::sift_cte_restore_join_origins(
-                    best,
-                    dw.join_origins.cast_mut(),
-                )
+                crate::plan::cte::exports::sift_cte_restore_join_origins(best, dw.join_origins.cast_mut())
             })?;
         }
         Ok(best)

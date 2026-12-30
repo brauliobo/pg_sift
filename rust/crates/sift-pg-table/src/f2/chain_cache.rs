@@ -1,9 +1,7 @@
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::sift_f2_inval_hits;
 pub use crate::host::{sift_cache_commit, sift_cache_room};
-use crate::host::{
-    sift_cache_delete_context, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
-};
+use crate::host::{sift_cache_delete_context, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -11,8 +9,8 @@ use sift_abi::HostRel;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
 use sift_shm::RelFileLocator;
 use sift_table_am::chain_cache::{
-    CHAIN_INVALID_BLOCK, CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp,
-    ChainSlot, FitsMemo, PdHeadMemo, eval_chain_fits_fast, eval_chain_fits_rows,
+    CHAIN_INVALID_BLOCK, CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp, ChainSlot, FitsMemo,
+    PdHeadMemo, eval_chain_fits_fast, eval_chain_fits_rows,
 };
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CPageStamp {
@@ -24,22 +22,12 @@ pub struct CPageStamp {
 }
 impl From<CPageStamp> for ChainPageStamp {
     fn from(s: CPageStamp) -> Self {
-        Self {
-            blk: s.blk,
-            page_gen: s.page_gen,
-            lsn: s.lsn,
-            used: s.used,
-            crc: s.crc,
-        }
+        Self { blk: s.blk, page_gen: s.page_gen, lsn: s.lsn, used: s.used, crc: s.crc }
     }
 }
 #[inline]
 fn to_cache_loc(loc: RelFileLocator) -> CacheRelLocator {
-    CacheRelLocator {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-    }
+    CacheRelLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
 type HostSlot = ChainSlot<*mut u8, *mut u8>;
 type HostCache = ChainCacheCore<*mut u8, *mut u8>;
@@ -47,9 +35,8 @@ sift_pg_base::pg_backend_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
 use crate::leaf::cache::{
-    cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try, cc_cd_follow_try,
-    cc_cd_watch_matches, cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try,
-    cc_rel_info, cc_stamp_read_try, cc_tv_info,
+    cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try, cc_cd_follow_try, cc_cd_watch_matches,
+    cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try, cc_rel_info, cc_stamp_read_try, cc_tv_info,
 };
 #[inline]
 fn delete_slot_cx(slot: Option<HostSlot>) {
@@ -78,10 +65,7 @@ pub fn sift_rs_cc_uncached_gone(is_cd: bool) {
     });
 }
 pub extern "C" fn sift_rs_cc_oldest(_ctx: *mut c_void) -> u64 {
-    CC.with(|c| {
-        c.borrow()
-            .oldest_evictable_tick(|t| sift_cache_used_in_xact(t))
-    })
+    CC.with(|c| c.borrow().oldest_evictable_tick(|t| sift_cache_used_in_xact(t)))
 }
 pub extern "C" fn sift_rs_cc_evict_one(_ctx: *mut c_void) -> bool {
     let victim = CC.with(|c| c.borrow_mut().evict_one(|t| sift_cache_used_in_xact(t)));
@@ -112,20 +96,13 @@ unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const u8) -> CcRelInfo {
         appends: raw.appends,
     }
 }
-fn find_ready_chain_slot(
-    key: &ChainKey,
-    is_cd: bool,
-    mgen_match: Option<u64>,
-) -> Option<(bool, HostSlot)> {
+fn find_ready_chain_slot(key: &ChainKey, is_cd: bool, mgen_match: Option<u64>) -> Option<(bool, HostSlot)> {
     let lookup = CC.with(|c| c.borrow_mut().find_ready(key, is_cd, mgen_match));
     delete_slot_cx(lookup.dropped_unready);
     lookup.found
 }
 pub extern "C" fn sift_rs_cc_invalidate(hashvalue: u32) {
-    let removed = CC.with(|c| {
-        c.borrow_mut()
-            .invalidate_matching(|rh| unsafe { sift_f2_inval_hits(rh, hashvalue) })
-    });
+    let removed = CC.with(|c| c.borrow_mut().invalidate_matching(|rh| unsafe { sift_f2_inval_hits(rh, hashvalue) }));
     for s in removed {
         delete_slot_cx(Some(s));
     }
@@ -143,15 +120,7 @@ pub unsafe fn sift_rs_pend_del_log(
             info.tail_or_pd
         } else {
             let memo_hit = if !info.recovery {
-                CC.with(|c| {
-                    c.borrow().pd_memo_lookup(
-                        info.loc,
-                        info.part_id,
-                        info.tail_or_pd,
-                        info.mgen,
-                        info.appends,
-                    )
-                })
+                CC.with(|c| c.borrow().pd_memo_lookup(info.loc, info.part_id, info.tail_or_pd, info.mgen, info.appends))
             } else {
                 None
             };
@@ -181,11 +150,7 @@ pub unsafe fn sift_rs_pend_del_log(
             *out = ptr::null();
             return Ok(());
         }
-        let key = ChainKey {
-            part_id: info.part_id,
-            loc: info.loc,
-            head: pd_head,
-        };
+        let key = ChainKey { part_id: info.part_id, loc: info.loc, head: pd_head };
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, false, Some(info.mgen)) {
             if found.is_probe {
                 cc_pd_set_probe_rel(found.log, rel);
@@ -219,22 +184,13 @@ pub unsafe fn sift_rs_pend_del_log(
             }
             let dropped = CC.with(|c| {
                 let mut st = c.borrow_mut();
-                if is_uncached {
-                    st.take_uncached(false)
-                } else {
-                    st.remove_slot(&key)
-                }
+                if is_uncached { st.take_uncached(false) } else { st.remove_slot(&key) }
             });
             delete_slot_cx(dropped);
         }
         let loaded = cc_pd_load_try(rel, entry, pd_head)?;
-        let (cx, log_ptr, stamp, is_probe, stable) = (
-            loaded.cx,
-            loaded.log,
-            loaded.stamp,
-            loaded.is_probe,
-            loaded.stable,
-        );
+        let (cx, log_ptr, stamp, is_probe, stable) =
+            (loaded.cx, loaded.log, loaded.stamp, loaded.is_probe, loaded.stable);
         let slot = HostSlot {
             key,
             cx: cx.cast(),
@@ -249,11 +205,8 @@ pub unsafe fn sift_rs_pend_del_log(
             checked_epoch: epoch,
             tick: 0,
         };
-        let ret_ptr = if !stable || is_probe {
-            install_uncached(false, slot)
-        } else {
-            cc_commit_or_uncached(false, slot)
-        };
+        let ret_ptr =
+            if !stable || is_probe { install_uncached(false, slot) } else { cc_commit_or_uncached(false, slot) };
         *out = ret_ptr;
         Ok(())
     }
@@ -316,11 +269,7 @@ pub unsafe fn sift_rs_col_delta_log_fits(
             });
             if has_any {
                 let info = read_cc_rel_info(rel, entry);
-                let key = ChainKey {
-                    part_id: info.part_id,
-                    loc: info.loc,
-                    head: CHAIN_INVALID_BLOCK,
-                };
+                let key = ChainKey { part_id: info.part_id, loc: info.loc, head: CHAIN_INVALID_BLOCK };
                 let (d1, d2) = CC.with(|c| {
                     let mut st = c.borrow_mut();
                     let d1 = st.remove_slot(&key);
@@ -353,11 +302,7 @@ pub unsafe fn sift_rs_col_delta_log(
             cc_tv_info(tv, &mut ts);
             (info, ts)
         };
-        let key = ChainKey {
-            part_id: info.part_id,
-            loc: info.loc,
-            head: CHAIN_INVALID_BLOCK,
-        };
+        let key = ChainKey { part_id: info.part_id, loc: info.loc, head: CHAIN_INVALID_BLOCK };
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, true, None) {
             if found.tail_seq == tail_seq
                 && found.appends == appends
@@ -419,11 +364,7 @@ pub unsafe fn sift_rs_col_delta_log(
             }
             let dropped = CC.with(|c| {
                 let mut st = c.borrow_mut();
-                if is_uncached {
-                    st.take_uncached(true)
-                } else {
-                    st.remove_slot(&key)
-                }
+                if is_uncached { st.take_uncached(true) } else { st.remove_slot(&key) }
             });
             delete_slot_cx(dropped);
         }

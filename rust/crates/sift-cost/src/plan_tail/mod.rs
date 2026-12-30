@@ -72,31 +72,20 @@ fn set_out(out: &mut [u64], i: usize, val: u64) {
     }
 }
 
-fn dispatch_single<H: PlanTailHost>(
-    entry: u32,
-    h: &H,
-    args: &[u64],
-) -> Result<Option<u64>, H::Error> {
+fn dispatch_single<H: PlanTailHost>(entry: u32, h: &H, args: &[u64]) -> Result<Option<u64>, H::Error> {
     let (a0, a1, a2) = (arg(args, 0), arg(args, 1), arg(args, 2));
     let v = match entry {
         PT_ENTRY_ALL_SUBLINK_REWRITE => u64::from(all_rewrite::run_all_sublink_rewrite(h, a0)?),
         PT_ENTRY_HAVING_TO_WHERE => u64::from(all_rewrite::run_having_to_where(h, a0)?),
         PT_ENTRY_HAVING_FILTER_PUSH => u64::from(having_filter::run_having_filter_push(h, a0)?),
-        PT_ENTRY_CTE_PRUNE_RESTATED => u64::from(lineage::run_cte_drop_restated_at(
-            h,
-            a0,
-            a1,
-            a2 as i64 as i32,
-        )?),
+        PT_ENTRY_CTE_PRUNE_RESTATED => u64::from(lineage::run_cte_drop_restated_at(h, a0, a1, a2 as i64 as i32)?),
         PT_ENTRY_CTE_LINEAGE_REWRITE => u64::from(lineage::run_cte_lineage_rewrite(h, a0)?),
         PT_ENTRY_PLACE_DATE_SHIFT => u64::from(date_shift::run_place_date_shift_key(h, a0, a1)?),
         PT_ENTRY_KEY_PUSH => u64::from(key_push::run_key_push(h, a0)?),
         PT_ENTRY_MARK_JOIN_UNNEST => u64::from(mark_join::run_mark_join_unnest(h, a0, a1 != 0)?),
         PT_ENTRY_IMPLIED_QUAL => prednorm::run_implied_qual(h, a0, a1)?,
         PT_ENTRY_DISTINCT_TESTS => prednorm::run_distinct_tests(h, a0)?,
-        PT_ENTRY_ADAPTIVE_KEY_PLAN => {
-            adaptive_keys::run_try_adaptive_key_plan(h, a0, a1, a2, arg(args, 3))?
-        }
+        PT_ENTRY_ADAPTIVE_KEY_PLAN => adaptive_keys::run_try_adaptive_key_plan(h, a0, a1, a2, arg(args, 3))?,
         PT_ENTRY_SHARED_FLATTEN_VARS => shared_reduce::flatten_join_vars(h, a0, a1)?,
         PT_ENTRY_SHARED_FACT_REDUCE => u64::from(shared_reduce::run_shared_fact_reduce(h, a0)?),
         PT_ENTRY_FILTER_TESTS_BOOL => filter_plan::run_tests_bool_qual(h, a0)?,
@@ -104,9 +93,7 @@ fn dispatch_single<H: PlanTailHost>(
         PT_ENTRY_PH_NULLED => u64::from(placeholder::run_nulled_placeholder(h, a0, a1)?),
         PT_ENTRY_PH_UNWRAP => placeholder::run_placeholder_unwrap(h, a0, a1)?,
         PT_ENTRY_PH_ABOVE_JOIN => placeholder::below_join_as_null(h, a0)?,
-        PT_ENTRY_ORDER_PATHLIST => {
-            order_plan::run_order_pathlist(h, a0, a1, a2, arg(args, 3), arg(args, 4))?
-        }
+        PT_ENTRY_ORDER_PATHLIST => order_plan::run_order_pathlist(h, a0, a1, a2, arg(args, 3), arg(args, 4))?,
         PT_ENTRY_ROWS_WINDOW_AGGS => rows_topn::run_rows_window_aggs(h, a0)?,
         PT_ENTRY_ROWS_OUTPUTS => u64::from(rows_topn::run_rows_outputs(h)?),
         PT_ENTRY_SUBPATH_HAS_GATHER => u64::from(path_hooks::subpath_has_gather(h, a0)?),
@@ -123,9 +110,7 @@ fn dispatch_single<H: PlanTailHost>(
             arg(args, 7),
             arg(args, 8) != 0,
         )?,
-        PT_ENTRY_PRICE_DISTINCT_SORTS => {
-            u64::from(path_hooks::run_price_distinct_sorts(h, a0, a1)?)
-        }
+        PT_ENTRY_PRICE_DISTINCT_SORTS => u64::from(path_hooks::run_price_distinct_sorts(h, a0, a1)?),
         PT_ENTRY_INVERT_PARENTS => u64::from(path_hooks::run_invert_parents(h, a0)?),
         PT_ENTRY_DISTINCT_KEY_PRESENCE => u64::from(path_hooks::run_distinct_key_presence(h, a0)?),
         _ => return Ok(None),
@@ -134,12 +119,7 @@ fn dispatch_single<H: PlanTailHost>(
 }
 
 /// Executes one plan-tail entry in safe Rust.
-pub fn run_plan_tail_entry<H: PlanTailHost>(
-    entry: u32,
-    h: &H,
-    args: &[u64],
-    out: &mut [u64],
-) -> Result<(), H::Error> {
+pub fn run_plan_tail_entry<H: PlanTailHost>(entry: u32, h: &H, args: &[u64], out: &mut [u64]) -> Result<(), H::Error> {
     if let Some(v) = dispatch_single(entry, h, args)? {
         set_out(out, 0, v);
         return Ok(());

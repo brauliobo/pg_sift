@@ -1,11 +1,7 @@
 use crate::common::sift_host_pg_mcxt_delete;
-use crate::consts::{
-    SIFT_DERIVED_READY, SIFT_PAR_PART_L0_SLAB, SIFT_PSYN_HAS_CUBE_STATS, SIFT_PSYN_HAS_FAMILY_META,
-};
+use crate::consts::{SIFT_DERIVED_READY, SIFT_PAR_PART_L0_SLAB, SIFT_PSYN_HAS_CUBE_STATS, SIFT_PSYN_HAS_FAMILY_META};
 use crate::preagg::cost_hdr::CPreaggCubeStatsCache;
-use crate::scan::unit_zones::{
-    CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule,
-};
+use crate::scan::unit_zones::{CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -17,14 +13,10 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_f2_scope::preagg::derived::abi::{
-    SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
-};
+use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use sift_pg_f2_storage::consts::SIFT_DERIVED_GLOBAL_GEN;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap;
-use sift_pg_f2_storage::storage::abi::consts::{
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PREAGG_MAX_CUBES,
-};
+use sift_pg_f2_storage::storage::abi::consts::{SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PREAGG_MAX_CUBES};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
@@ -50,10 +42,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
             let ncubes = sa.oid1 as usize;
             let sample_bytes = sa.value0;
             *syn_flags_out = flags;
-            if (flags & SIFT_PSYN_HAS_CUBE_STATS as u32) != 0
-                && ncubes > 0
-                && ncubes <= SIFT_PREAGG_MAX_CUBES
-            {
+            if (flags & SIFT_PSYN_HAS_CUBE_STATS as u32) != 0 && ncubes > 0 && ncubes <= SIFT_PREAGG_MAX_CUBES {
                 stats_out.ncubes = ncubes as c_int;
                 for k in 0..ncubes {
                     let mut ca = leaf::preaggregate::Cube::new(1, k as u32, syn_m.cast());
@@ -68,10 +57,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 stats_out.valid = true;
             }
             if (flags & SIFT_PSYN_HAS_FAMILY_META) != 0 {
-                let mut fa = leaf::preaggregate::PreaggCostSynopsisToFamilyMeta::new(
-                    syn_m.cast(),
-                    fm_ptr.cast(),
-                );
+                let mut fa = leaf::preaggregate::PreaggCostSynopsisToFamilyMeta::new(syn_m.cast(), fm_ptr.cast());
                 pg_try(|eb| fa.call(eb))?;
             }
             return Ok(());
@@ -115,15 +101,11 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 read_directory_sample(index, meta, &raw mut l2, &raw mut sample)?;
                 have_sample = sample.link.derived_gen != 0;
             } else {
-                let mut lr = leaf::preaggregate::DerivedLedgerRead::new(
-                    index.cast(),
-                    meta_m.cast(),
-                    (&raw mut l2).cast(),
-                );
+                let mut lr =
+                    leaf::preaggregate::DerivedLedgerRead::new(index.cast(), meta_m.cast(), (&raw mut l2).cast());
                 pg_try(|eb| lr.call(eb))?;
-                let read_sample = |record: *mut SiftDerivedRecord| {
-                    record.as_ref().copied().filter(|r| r.link.derived_gen != 0)
-                };
+                let read_sample =
+                    |record: *mut SiftDerivedRecord| record.as_ref().copied().filter(|r| r.link.derived_gen != 0);
                 let mut record = read_sample(global_record(&raw mut l2)?);
                 for i in 0..l2.n {
                     if record.is_some() {
@@ -138,26 +120,19 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 }
             }
             if have_sample {
-                let mut po = leaf::preaggregate::PartOpenDesc::new(
-                    true,
-                    index.cast(),
-                    (&raw mut sample.part).cast(),
-                );
+                let mut po = leaf::preaggregate::PartOpenDesc::new(true, index.cast(), (&raw mut sample.part).cast());
                 pg_try(|eb| po.call(eb))?;
                 if !po.arg0.is_null() {
-                    let mut so =
-                        leaf::preaggregate::PreaggSummaryOpen::new(index.cast(), po.arg0.cast());
+                    let mut so = leaf::preaggregate::PreaggSummaryOpen::new(index.cast(), po.arg0.cast());
                     pg_try(|eb| so.call(eb))?;
                     let pp = so.arg0;
                     if !pp.is_null() {
-                        let ppr = &*pp
-                            .cast::<sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart>();
+                        let ppr = &*pp.cast::<sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart>();
                         let ncubes = usize::from(ppr.hdr.ncubes);
                         if ncubes > 0 && ncubes <= SIFT_PREAGG_MAX_CUBES {
                             stats_out.ncubes = ncubes as c_int;
                             for k in 0..ncubes {
-                                let mut cst =
-                                    crate::two::core::abi::CSiftPreaggCubeStats::default();
+                                let mut cst = crate::two::core::abi::CSiftPreaggCubeStats::default();
                                 let mut cs = leaf::preaggregate::PreaggPartCubeStats::new(
                                     k as c_int,
                                     pp.cast(),
@@ -203,21 +178,15 @@ unsafe fn accum_part_family_meta(
         if rr.link.derived_gen == 0 || rr.part.header_blk == INVALID_BLOCK_NUMBER {
             return Ok(false);
         }
-        let mut po = leaf::preaggregate::PartOpenDesc::new(
-            true,
-            index.cast(),
-            crate::common::host_arg((&raw const rr.part)),
-        );
+        let mut po =
+            leaf::preaggregate::PartOpenDesc::new(true, index.cast(), crate::common::host_arg((&raw const rr.part)));
         pg_try(|eb| po.call(eb))?;
         if po.arg0.is_null() {
             return Ok(false);
         }
         let mut pm = [0u8; 4096];
-        let mut rd = leaf::preaggregate::PreaggFamilyMetaRead::new(
-            index.cast(),
-            po.arg0.cast(),
-            pm.as_mut_ptr().cast(),
-        );
+        let mut rd =
+            leaf::preaggregate::PreaggFamilyMetaRead::new(index.cast(), po.arg0.cast(), pm.as_mut_ptr().cast());
         pg_try(|eb| rd.call(eb))?;
         if !rd.flag0 {
             return Ok(false);
@@ -226,8 +195,7 @@ unsafe fn accum_part_family_meta(
         pg_try(|eb| sh.call(eb))?;
         let mut sc = leaf::preaggregate::PreaggFamilyMetaScale::new(sh.cost0, pm.as_mut_ptr().cast());
         pg_try(|eb| sc.call(eb))?;
-        let mut ac =
-            leaf::preaggregate::PreaggFamilyMetaAccum::new(out.cast(), pm.as_mut_ptr().cast());
+        let mut ac = leaf::preaggregate::PreaggFamilyMetaAccum::new(out.cast(), pm.as_mut_ptr().cast());
         pg_try(|eb| ac.call(eb))?;
         Ok(true)
     }
@@ -280,20 +248,14 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                     read_directory_sample(index, meta, &raw mut ledger, &raw mut sample)?;
                     has = accum_part_family_meta(index, &raw const sample, fm_ptr)?;
                     if has && nlinks > 1 {
-                        let mut sc = leaf::preaggregate::PreaggFamilyMetaScale::new(
-                            f64::from(nlinks),
-                            fm_ptr.cast(),
-                        );
+                        let mut sc = leaf::preaggregate::PreaggFamilyMetaScale::new(f64::from(nlinks), fm_ptr.cast());
                         pg_try(|eb| sc.call(eb))?;
                     }
                 }
             } else {
                 let mut fl: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut lr = leaf::preaggregate::DerivedLedgerRead::new(
-                    index.cast(),
-                    meta_m.cast(),
-                    (&raw mut fl).cast(),
-                );
+                let mut lr =
+                    leaf::preaggregate::DerivedLedgerRead::new(index.cast(), meta_m.cast(), (&raw mut fl).cast());
                 pg_try(|eb| lr.call(eb))?;
                 if is_global {
                     let record = global_record(&raw mut fl)?;
@@ -301,14 +263,11 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                 } else {
                     let (mut total_parts, mut probed, mut sampled) = (0u32, 0u32, 0u32);
                     for i in 0..fl.n {
-                        let mut item: SiftDerivedRecord =
-                            sift_pg_base::zero::FromZeros::new_zeroed();
-                        let Some(rec) = ledger_record(&raw mut fl, &raw mut item, i)?.as_ref()
-                        else {
+                        let mut item: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
+                        let Some(rec) = ledger_record(&raw mut fl, &raw mut item, i)?.as_ref() else {
                             continue;
                         };
-                        if rec.link.derived_gen == 0 || rec.part.header_blk == INVALID_BLOCK_NUMBER
-                        {
+                        if rec.link.derived_gen == 0 || rec.part.header_blk == INVALID_BLOCK_NUMBER {
                             continue;
                         }
                         total_parts += 1;
@@ -365,10 +324,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
         if attno <= 0 || i32::from(attno) > rm.index0 {
             return Ok(false);
         }
-        let mut sm = leaf::primitives::F2StoreOpen {
-            arg0: host,
-            ..Default::default()
-        };
+        let mut sm = leaf::primitives::F2StoreOpen { arg0: host, ..Default::default() };
         pg_try(|eb| sm.call(eb))?;
         let schema = &*sm.arg1.cast::<SiftColSchema>();
         let first: *const c_int = sm.arg2.cast();
@@ -395,10 +351,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
             if (u32::from(hdr_flags) & SIFT_PAR_PART_L0_SLAB as u32) != 0 {
                 let mut l0 = leaf::preaggregate::L0SlabRows::new(l0_head, part_id as i32, host);
                 pg_try(|eb| l0.call(eb))?;
-                *cur = CSiftUnitZone {
-                    rows: l0.value0.min(u64::from(u32::MAX)) as u32,
-                    ..Default::default()
-                };
+                *cur = CSiftUnitZone { rows: l0.value0.min(u64::from(u32::MAX)) as u32, ..Default::default() };
             } else {
                 let mut pn = leaf::preaggregate::F2PinHold {
                     oid1: part_id as u32,
@@ -425,11 +378,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                 for (j, dst) in dsts.iter_mut().enumerate() {
                     let g = g_base + j as u32;
                     let ex = leaf::preaggregate::F2ExcHas::new(g, nexc, leaf, exc).query();
-                    let zp = if z.is_null() {
-                        ptr::null()
-                    } else {
-                        z.add(g as usize)
-                    };
+                    let zp = if z.is_null() { ptr::null() } else { z.add(g as usize) };
                     *dst = sift_rs_unit_zone_from_granule(zp, u32::from(gdirs[g as usize].nrows), ex.flag0);
                 }
                 if !z.is_null() && (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
@@ -450,8 +399,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                     loop {
                         let mut nx = leaf::preaggregate::Next::new(rd_buf.as_mut_ptr().cast());
                         if pg_try(|eb| nx.call(eb)).is_err() {
-                            let _cl =
-                                leaf::preaggregate::Close::new(rd_buf.as_mut_ptr().cast()).query();
+                            let _cl = leaf::preaggregate::Close::new(rd_buf.as_mut_ptr().cast()).query();
                             let _uh = leaf::preaggregate::F2PinUnhold::new(pin.cast()).query();
                             return Ok(false);
                         }
@@ -462,11 +410,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                             let dst = cur.add((gm.granule_id - g_base) as usize);
                             for pt in opt_slice(gm.patches, gm.npatches as usize) {
                                 if i32::from(pt.attnum) - 1 == leaf {
-                                    sift_rs_unit_zone_apply_patch(
-                                        dst,
-                                        pt.flags,
-                                        pt.val_bits as i64,
-                                    );
+                                    sift_rs_unit_zone_apply_patch(dst, pt.flags, pt.val_bits as i64);
                                 }
                             }
                         }

@@ -3,17 +3,14 @@
 use std::collections::BTreeSet;
 
 use crate::cte::read_eval::{
-    TlistRaiseEntry, eval_expr_refs_rtis, eval_tlist_raising, postagg_mat_dep_eligible,
-    quiet_own_raises_eligible,
+    TlistRaiseEntry, eval_expr_refs_rtis, eval_tlist_raising, postagg_mat_dep_eligible, quiet_own_raises_eligible,
 };
-use crate::cte::read_eval_driver::{
-    CteReadEvalHost, append_fence_rtis, bms_to_set, run_body_filters,
-};
+use crate::cte::read_eval_driver::{CteReadEvalHost, append_fence_rtis, bms_to_set, run_body_filters};
 use crate::pg_ast::{
-    PG_JOIN_INNER, PG_JOIN_LEFT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF,
-    PG_NODE_VAR, PG_Q_HAS_AGGS, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_HAVING, PG_Q_HAS_SETOPS,
-    PG_Q_HAS_SORT, PG_Q_SELECT, PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_RELATION,
-    PG_RTE_SEC_QUALS, PG_RTE_SUBQUERY, PgPtr, PgVarInfo, list_ptrs, rte_at,
+    PG_JOIN_INNER, PG_JOIN_LEFT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF, PG_NODE_VAR,
+    PG_Q_HAS_AGGS, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_HAVING, PG_Q_HAS_SETOPS, PG_Q_HAS_SORT, PG_Q_SELECT,
+    PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_RELATION, PG_RTE_SEC_QUALS, PG_RTE_SUBQUERY, PgPtr, PgVarInfo,
+    list_ptrs, rte_at,
 };
 
 fn cte_projects_plain_column<H: CteReadEvalHost>(
@@ -30,12 +27,7 @@ fn cte_projects_plain_column<H: CteReadEvalHost>(
     if resjunk || host.node_kind(expr) != PG_NODE_VAR {
         return Ok(false);
     }
-    let PgVarInfo {
-        varno,
-        varattno: attno,
-        levelsup,
-        ..
-    } = host.var_info(expr);
+    let PgVarInfo { varno, varattno: attno, levelsup, .. } = host.var_info(expr);
     let Some(rte) = (levelsup == 0).then(|| rte_at(host, q, varno)).flatten() else {
         return Ok(false);
     };
@@ -51,22 +43,12 @@ fn cte_projects_plain_column<H: CteReadEvalHost>(
     let sqi = host.query_info(sub);
     let plain = (sqi.flags & PG_Q_SELECT) != 0
         && (sqi.flags & PG_Q_HAS_SETOPS) == 0
-        && cte_projects_plain_column(
-            host,
-            sub,
-            sub_stack,
-            host.te_by_resno(sqi.tlist, attno),
-            depth + 1,
-        )?;
+        && cte_projects_plain_column(host, sub, sub_stack, host.te_by_resno(sqi.tlist, attno), depth + 1)?;
     host.list_free(sub_stack);
     Ok(plain)
 }
 
-fn cte_projects_derived<H: CteReadEvalHost>(
-    host: &mut H,
-    body: PgPtr,
-    parents_tf: PgPtr,
-) -> Result<bool, H::Error> {
+fn cte_projects_derived<H: CteReadEvalHost>(host: &mut H, body: PgPtr, parents_tf: PgPtr) -> Result<bool, H::Error> {
     let mut stack = PgPtr::default();
     for p in list_ptrs(host, parents_tf) {
         stack = host.list_cons(p, stack)?;
@@ -83,10 +65,7 @@ fn cte_projects_derived<H: CteReadEvalHost>(
     Ok(derived)
 }
 
-fn subq_has_lateral_jsonb_srf<H: CteReadEvalHost>(
-    host: &mut H,
-    subq: PgPtr,
-) -> Result<bool, H::Error> {
+fn subq_has_lateral_jsonb_srf<H: CteReadEvalHost>(host: &mut H, subq: PgPtr) -> Result<bool, H::Error> {
     if subq.is_none() {
         return Ok(false);
     }
@@ -107,11 +86,7 @@ fn subq_has_lateral_jsonb_srf<H: CteReadEvalHost>(
     Ok(false)
 }
 
-fn tree_join_quals_raise<H: CteReadEvalHost>(
-    host: &mut H,
-    chk: PgPtr,
-    n: PgPtr,
-) -> Result<bool, H::Error> {
+fn tree_join_quals_raise<H: CteReadEvalHost>(host: &mut H, chk: PgPtr, n: PgPtr) -> Result<bool, H::Error> {
     if n.is_none() {
         return Ok(false);
     }
@@ -167,16 +142,8 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
 
     let strip_float = !where_raises || uncond || exact_where;
     let strip_having = strip_float && (!where_raises || (uncond && grouped_bounds));
-    let (chk, raw_tlist, raw_having, stripped) = host.prepare_chk_query(
-        f,
-        stack,
-        owner,
-        body,
-        name,
-        strip_float,
-        where_raises,
-        strip_having,
-    )?;
+    let (chk, raw_tlist, raw_having, stripped) =
+        host.prepare_chk_query(f, stack, owner, body, name, strip_float, where_raises, strip_having)?;
     if strip_float && where_raises {
         *where_float_fold = stripped;
     }
@@ -198,8 +165,7 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
         if rte.kind == PG_RTE_FUNCTION {
             let fn_raises = host.rte_fn_raises(chk, rte_ptr)?;
             let fns = rte.aux;
-            let exact_srf = if let Some(fn0) = exact_where.then(|| host.list_single(fns)).flatten()
-            {
+            let exact_srf = if let Some(fn0) = exact_where.then(|| host.list_single(fns)).flatten() {
                 host.rtf_is_jsonb_srf(fn0)?
             } else {
                 false
@@ -256,9 +222,7 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
             if subq_has_lateral_jsonb_srf(host, qr.subquery)? {
                 jsonb_rtis.insert(rti);
             }
-        } else if rte.kind == PG_RTE_JOIN
-            && (rte.jtype == PG_JOIN_LEFT || rte.jtype == PG_JOIN_INNER)
-        {
+        } else if rte.kind == PG_RTE_JOIN && (rte.jtype == PG_JOIN_LEFT || rte.jtype == PG_JOIN_INNER) {
             if !jsonb_rtis.is_empty() {
                 jsonb_rtis.insert(rti);
             }
@@ -287,12 +251,7 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
         }
     }
 
-    if host.sorts_or_having_raises(
-        chk,
-        raw_having,
-        !where_raises && uncond && grouped_bounds,
-        where_raises,
-    )? {
+    if host.sorts_or_having_raises(chk, raw_having, !where_raises && uncond && grouped_bounds, where_raises)? {
         return Ok(false);
     }
 
@@ -325,15 +284,9 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
             let (_, te_expr) = host.te_kept_and_expr(chk_tles[i], true, PgPtr::default());
             let (_, raw_expr) = host.te_kept_and_expr(raw_tles[i], true, PgPtr::default());
             let (_, orig_expr) = host.te_kept_and_expr(fq_tles[i], true, PgPtr::default());
-            let p =
-                host.inspect_tlist_entry(chk, te_expr, raw_expr, orig_expr, skip_plain_agg, false)?;
-            let (refs_reach, only_jsonb_ok) = eval_expr_refs_rtis(
-                &p.vnos,
-                &reach_rtis,
-                &jsonb_rtis,
-                p.has_planner_replaces,
-                p.has_outer_vars,
-            );
+            let p = host.inspect_tlist_entry(chk, te_expr, raw_expr, orig_expr, skip_plain_agg, false)?;
+            let (refs_reach, only_jsonb_ok) =
+                eval_expr_refs_rtis(&p.vnos, &reach_rtis, &jsonb_rtis, p.has_planner_replaces, p.has_outer_vars);
             entries.push(TlistRaiseEntry {
                 expr_may_raise: p.may_raise,
                 raw_has_preagg_raise: p.preagg_raise,
@@ -382,21 +335,13 @@ pub fn run_postagg_mat_dep_ok<H: CteReadEvalHost>(
     if !postagg_mat_dep_eligible(fq.flags, sorts_r, gb_ok) {
         return Ok(false);
     }
-    let (chk, raw_tlist, _, _) =
-        host.prepare_chk_query(f, stack, owner, body, name, true, where_raises, false)?;
+    let (chk, raw_tlist, _, _) = host.prepare_chk_query(f, stack, owner, body, name, true, where_raises, false)?;
     let chk_tl = host.list_items(host.query_info(chk).tlist);
     let raw_tl = host.list_items(raw_tlist);
     for (&cte, &rte) in chk_tl.iter().zip(&raw_tl) {
         let (_, te_expr) = host.te_kept_and_expr(cte, true, PgPtr::default());
         let (_, raw_expr) = host.te_kept_and_expr(rte, true, PgPtr::default());
-        let p = host.inspect_tlist_entry(
-            chk,
-            te_expr,
-            raw_expr,
-            PgPtr::default(),
-            false,
-            where_raises,
-        )?;
+        let p = host.inspect_tlist_entry(chk, te_expr, raw_expr, PgPtr::default(), false, where_raises)?;
         if p.may_raise && p.preagg_raise {
             return Ok(false);
         }

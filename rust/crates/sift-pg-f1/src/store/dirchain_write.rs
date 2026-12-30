@@ -5,13 +5,10 @@ use crate::guard::opt_slice;
 use crate::store::dirchain::{leaf_cap, root_cap};
 use crate::store::freelist::{alloc_blocks_below_rs, alloc_blocks_rs, free_blocks_below_rs};
 use crate::store::shims::{
-    sift_f1c_err_no_free_below_try, sift_f1c_init_page_image, sift_f1c_set_page_used,
-    sift_f1c_write_new_pages_try,
+    sift_f1c_err_no_free_below_try, sift_f1c_init_page_image, sift_f1c_set_page_used, sift_f1c_write_new_pages_try,
 };
 use crate::store::store::rel_name;
-use crate::store::types::{
-    CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftDirPart, CSiftExtent, CSiftSegEntry,
-};
+use crate::store::types::{CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftDirPart, CSiftExtent, CSiftSegEntry};
 use core::mem::size_of;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
@@ -93,29 +90,17 @@ impl ChainOut {
         let slot = self.npending;
         self.pending_blks[slot] = blk;
 
-        sift_f1c_init_page_image(
-            self.pending_imgs[slot].as_mut_ptr(),
-            ptype as u16,
-            self.version,
-        );
+        sift_f1c_init_page_image(self.pending_imgs[slot].as_mut_ptr(), ptype as u16, self.version);
         self.npending += 1;
         Ok((blk, slot))
     }
-    fn put_leaf(
-        &mut self,
-        segs: &[CSiftSegEntry],
-        g: &[CSiftDirPart],
-        a: usize,
-        b: usize,
-    ) -> Result<(), SiftError> {
+    fn put_leaf(&mut self, segs: &[CSiftSegEntry], g: &[CSiftDirPart], a: usize, b: usize) -> Result<(), SiftError> {
         let (blk, slot) = self.alloc_page(SiftPageType::DirLeaf)?;
         let first = g[a].first;
         let leaf_n = g[b - 1].first + g[b - 1].n - first;
         let img = &mut self.pending_imgs[slot];
-        img[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + 4]
-            .copy_from_slice(&leaf_n.to_le_bytes());
-        img[SIFT_PAGE_DATA_OFFSET + 4..SIFT_PAGE_DATA_OFFSET + 8]
-            .copy_from_slice(&0u32.to_le_bytes());
+        img[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + 4].copy_from_slice(&leaf_n.to_le_bytes());
+        img[SIFT_PAGE_DATA_OFFSET + 4..SIFT_PAGE_DATA_OFFSET + 8].copy_from_slice(&0u32.to_le_bytes());
         let dst_off = SIFT_PAGE_DATA_OFFSET + 8;
         let byte_len = (leaf_n as usize) * size_of::<CSiftSegEntry>();
         unsafe {
@@ -164,24 +149,15 @@ impl ChainOut {
         }
         Ok(())
     }
-    fn put_refs(
-        &mut self,
-        refs: &[CSiftChainRef],
-        from: usize,
-        to: usize,
-        level: u32,
-    ) -> Result<u32, SiftError> {
+    fn put_refs(&mut self, refs: &[CSiftChainRef], from: usize, to: usize, level: u32) -> Result<u32, SiftError> {
         let (blk, slot) = self.alloc_page(SiftPageType::DirRoot)?;
         let nrefs = (to - from) as u32;
         let nsegs: u32 = refs[from..to].iter().map(|r| u32::from(r.n)).sum();
         let img = &mut self.pending_imgs[slot];
         img[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + 4].copy_from_slice(&nrefs.to_le_bytes());
-        img[SIFT_PAGE_DATA_OFFSET + 4..SIFT_PAGE_DATA_OFFSET + 8]
-            .copy_from_slice(&nsegs.to_le_bytes());
-        img[SIFT_PAGE_DATA_OFFSET + 8..SIFT_PAGE_DATA_OFFSET + 12]
-            .copy_from_slice(&level.to_le_bytes());
-        img[SIFT_PAGE_DATA_OFFSET + 12..SIFT_PAGE_DATA_OFFSET + 16]
-            .copy_from_slice(&0u32.to_le_bytes());
+        img[SIFT_PAGE_DATA_OFFSET + 4..SIFT_PAGE_DATA_OFFSET + 8].copy_from_slice(&nsegs.to_le_bytes());
+        img[SIFT_PAGE_DATA_OFFSET + 8..SIFT_PAGE_DATA_OFFSET + 12].copy_from_slice(&level.to_le_bytes());
+        img[SIFT_PAGE_DATA_OFFSET + 12..SIFT_PAGE_DATA_OFFSET + 16].copy_from_slice(&0u32.to_le_bytes());
         let dst_off = SIFT_PAGE_DATA_OFFSET + 16;
         let byte_len = (nrefs as usize) * size_of::<CSiftChainRef>();
         unsafe {
@@ -194,12 +170,7 @@ impl ChainOut {
         }
         Ok(blk)
     }
-    fn put_interiors(
-        &mut self,
-        inner: &mut Vec<CSiftChainRef>,
-        from: usize,
-        to: usize,
-    ) -> Result<(), SiftError> {
+    fn put_interiors(&mut self, inner: &mut Vec<CSiftChainRef>, from: usize, to: usize) -> Result<(), SiftError> {
         let n = to - from;
         let rcap = root_cap() as usize;
         let pages = n.div_ceil(rcap);
@@ -231,19 +202,11 @@ fn fresh_groups(g: &mut Vec<CSiftDirPart>, a: usize, b: usize) {
     for i in 0..pieces {
         let start = a + ((b - a) * i) / pieces;
         let end = a + ((b - a) * (i + 1)) / pieces;
-        g.push(CSiftDirPart {
-            lineage: 0,
-            first: start as u32,
-            n: (end - start) as u32,
-            lo: [0u8; SIFT_BOUND_BYTES],
-        });
+        g.push(CSiftDirPart { lineage: 0, first: start as u32, n: (end - start) as u32, lo: [0u8; SIFT_BOUND_BYTES] });
     }
 }
 fn find_gen(by_gen: &[GenPos], generation: u64) -> Option<usize> {
-    by_gen
-        .binary_search_by_key(&generation, |gp| gp.generation)
-        .ok()
-        .map(|idx| by_gen[idx].pos)
+    by_gen.binary_search_by_key(&generation, |gp| gp.generation).ok().map(|idx| by_gen[idx].pos)
 }
 fn dir_groups(
     old_leaves: &[CSiftChainRef],
@@ -268,12 +231,7 @@ fn dir_groups(
             && segs[hit..hit + rn] == oldsegs[off..off + rn]
         {
             fresh_groups(&mut g, pos, hit);
-            g.push(CSiftDirPart {
-                lineage: 0,
-                first: hit as u32,
-                n: rn as u32,
-                lo: [0u8; SIFT_BOUND_BYTES],
-            });
+            g.push(CSiftDirPart { lineage: 0, first: hit as u32, n: rn as u32, lo: [0u8; SIFT_BOUND_BYTES] });
             pos = hit + rn;
         }
         off += rn;
@@ -329,18 +287,12 @@ fn plan_keep(
     let (mut off, mut ref0) = (0usize, 0usize);
     for grp in old_leaves.chunk_by(|a, b| a.blk == b.blk) {
         let blk0 = grp[0].blk;
-        let mut l = OldLeaf {
-            ref0,
-            nref: grp.len(),
-            g0: -1,
-            size: 0,
-            keep: !(below != INVALID_BLOCK_NUMBER && blk0 >= below),
-        };
+        let mut l =
+            OldLeaf { ref0, nref: grp.len(), g0: -1, size: 0, keep: !(below != INVALID_BLOCK_NUMBER && blk0 >= below) };
         for (idx, ol) in grp.iter().enumerate() {
             let rn = usize::from(ol.n);
             let at = if l.keep {
-                group_of(g, by_gen, segs, &oldsegs[off..off + rn], ol)
-                    .map_or(-1isize, |v| v as isize)
+                group_of(g, by_gen, segs, &oldsegs[off..off + rn], ol).map_or(-1isize, |v| v as isize)
             } else {
                 -1
             };
@@ -371,8 +323,7 @@ fn plan_keep(
             }
             let left = open_entries(g, keep_ref, l.g0 - 1, -1);
             let right = open_entries(g, keep_ref, l.g0 + l.nref as isize, 1);
-            let absorbed =
-                (left > 0 && left + l.size <= lcap) || (right > 0 && right + l.size <= lcap);
+            let absorbed = (left > 0 && left + l.size <= lcap) || (right > 0 && right + l.size <= lcap);
             if (left == 0 && right == 0) || (l.size * 2 >= lcap && !absorbed) {
                 continue;
             }
@@ -424,11 +375,7 @@ fn chain_pages_needed(
     }
     let (mut pos, mut npages, mut nkept) = (0usize, 0usize, 0usize);
     for (j, oi) in old_inner.iter().enumerate() {
-        let next_leaf0 = if j + 1 < old_inner.len() {
-            old_inner[j + 1].leaf0
-        } else {
-            old_leaves.len() as u32
-        };
+        let next_leaf0 = if j + 1 < old_inner.len() { old_inner[j + 1].leaf0 } else { old_leaves.len() as u32 };
         let m = (next_leaf0 - oi.leaf0) as usize;
         let found = leaf_to_g[oi.leaf0 as usize];
         let matched = m * 2 >= rcap
@@ -471,11 +418,7 @@ fn put_top(
     let mut at = vec![-1isize; old_inner.len()];
     let (mut pos, mut npages) = (0usize, 0usize);
     for (j, oi) in old_inner.iter().enumerate() {
-        let next_leaf0 = if j + 1 < old_inner.len() {
-            old_inner[j + 1].leaf0
-        } else {
-            old_leaves.len() as u32
-        };
+        let next_leaf0 = if j + 1 < old_inner.len() { old_inner[j + 1].leaf0 } else { old_leaves.len() as u32 };
         let m = (next_leaf0 - oi.leaf0) as usize;
         let first_leaf = &old_leaves[oi.leaf0 as usize];
         let key = (u64::from(first_leaf.blk) << 32) | u64::from(first_leaf.at);
@@ -498,10 +441,7 @@ fn put_top(
     }
     if npages > rcap {
         return Err(limit_err(
-            format!(
-                "sift index \"{}\" cannot hold {n} segments",
-                rel_name(o.index)
-            ),
+            format!("sift index \"{}\" cannot hold {n} segments", rel_name(o.index)),
             "",
             "Run sift.merge() on the index.",
         ));
@@ -511,11 +451,7 @@ fn put_top(
     for (j, oi) in old_inner.iter().enumerate() {
         if at[j] >= 0 {
             let f = at[j] as usize;
-            let next_leaf0 = if j + 1 < old_inner.len() {
-                old_inner[j + 1].leaf0
-            } else {
-                old_leaves.len() as u32
-            };
+            let next_leaf0 = if j + 1 < old_inner.len() { old_inner[j + 1].leaf0 } else { old_leaves.len() as u32 };
             let m = (next_leaf0 - oi.leaf0) as usize;
             o.put_interiors(&mut inner, pos, f)?;
             inner.push(oi.r);
@@ -557,33 +493,15 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
         } else {
             (None, &[][..], &[][..], &[][..], &[][..])
         };
-        let mut by_gen: Vec<GenPos> = seg_slice
-            .iter()
-            .enumerate()
-            .map(|(i, s)| GenPos {
-                generation: s.generation,
-                pos: i,
-            })
-            .collect();
+        let mut by_gen: Vec<GenPos> =
+            seg_slice.iter().enumerate().map(|(i, s)| GenPos { generation: s.generation, pos: i }).collect();
         sift_host::sort::sort_unstable_by_key(&mut by_gen[..], |gp| gp.generation);
-        let head = if !part_slice.is_empty() {
-            part_slice[0].first as usize
-        } else {
-            seg_slice.len()
-        };
+        let head = if !part_slice.is_empty() { part_slice[0].first as usize } else { seg_slice.len() };
         let g = dir_groups(old_leaves, old_segs, seg_slice, &by_gen, head, part_slice);
         let mut keep_ref = vec![-1i32; g.len()];
         let mut rewrite_below = below;
         if old_ref.is_some() {
-            plan_keep(
-                old_leaves,
-                old_segs,
-                seg_slice,
-                &by_gen,
-                &g,
-                rewrite_below,
-                &mut keep_ref,
-            );
+            plan_keep(old_leaves, old_segs, seg_slice, &by_gen, &g, rewrite_below, &mut keep_ref);
         }
         let mut o = ChainOut::new(index, metabuf, version, below);
         if below != INVALID_BLOCK_NUMBER {
@@ -602,15 +520,7 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
                 rewrite_below = INVALID_BLOCK_NUMBER;
                 keep_ref.fill(-1);
                 if old_ref.is_some() {
-                    plan_keep(
-                        old_leaves,
-                        old_segs,
-                        seg_slice,
-                        &by_gen,
-                        &g,
-                        rewrite_below,
-                        &mut keep_ref,
-                    );
+                    plan_keep(old_leaves, old_segs, seg_slice, &by_gen, &g, rewrite_below, &mut keep_ref);
                 }
             }
         }
@@ -632,22 +542,12 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
             o.put_leaves(seg_slice, &g, i, j)?;
             i = j;
         }
-        let rootblk = put_top(
-            &mut o,
-            seg_slice.len(),
-            old_leaves,
-            old_inner,
-            rewrite_below,
-            &mut kept_inner,
-        )?;
+        let rootblk = put_top(&mut o, seg_slice.len(), old_leaves, old_inner, rewrite_below, &mut kept_inner)?;
         o.flush()?;
         if let Some(oc) = old_ref {
             let push = |blk: u32| {
                 let idx = *nrelease as usize;
-                *release.add(idx) = CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
-                };
+                *release.add(idx) = CSiftExtent { start: blk, nblocks: 1 };
                 *nrelease = (idx + 1) as i32;
             };
             push(oc.root);

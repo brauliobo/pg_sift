@@ -5,9 +5,8 @@ use core::ffi::c_int;
 pub use sift_pg_base::abi::consts::SIFT_SPEC_NONE;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
-    RowLockEntry, SpecProbe, rowlock_dirty_probe_entry, rowlock_peek_entry, rowlock_range_bounds,
-    rowlock_stage_range, spec_aborted, spec_end, spec_flushed, spec_probe, spec_stage,
-    spec_succeeded,
+    RowLockEntry, SpecProbe, rowlock_dirty_probe_entry, rowlock_peek_entry, rowlock_range_bounds, rowlock_stage_range,
+    spec_aborted, spec_end, spec_flushed, spec_probe, spec_stage, spec_succeeded,
 };
 pub const SIFT_SPEC_ENDED: c_int = 2;
 pub unsafe fn sift_spec_stage(e: *mut RowLockEntry, inserter: u64, token: u32) {
@@ -28,12 +27,7 @@ pub unsafe fn sift_spec_aborted(e: *mut RowLockEntry) {
         spec_aborted(entry);
     }
 }
-pub unsafe fn sift_spec_probe(
-    e: *mut RowLockEntry,
-    inserter_running: bool,
-    xmin: &mut u32,
-    token: &mut u32,
-) -> c_int {
+pub unsafe fn sift_spec_probe(e: *mut RowLockEntry, inserter_running: bool, xmin: &mut u32, token: &mut u32) -> c_int {
     unsafe {
         let Some(entry) = e.as_mut() else {
             return SIFT_SPEC_NONE;
@@ -41,10 +35,7 @@ pub unsafe fn sift_spec_probe(
         match spec_probe(entry, inserter_running) {
             SpecProbe::None => SIFT_SPEC_NONE,
             SpecProbe::Ended => SIFT_SPEC_ENDED,
-            SpecProbe::Active {
-                xmin: x,
-                token: tok,
-            } => {
+            SpecProbe::Active { xmin: x, token: tok } => {
                 *xmin = x;
                 *token = tok;
                 SIFT_SPEC_ACTIVE
@@ -66,11 +57,7 @@ pub unsafe fn sift_rowlock_stage_range(e: *mut RowLockEntry, xid: u64, bounds: u
 pub unsafe fn sift_rs_rowlock_peek_entry(e: *const RowLockEntry) -> CSiftRowLockPeek {
     unsafe { e.as_ref() }.map_or_else(crate::common::CSiftRowLockPeek::default, |entry| {
         let p = rowlock_peek_entry(entry);
-        CSiftRowLockPeek {
-            locker: p.locker,
-            delta_xid: p.delta_xid,
-            delta_cid: p.delta_cid,
-        }
+        CSiftRowLockPeek { locker: p.locker, delta_xid: p.delta_xid, delta_cid: p.delta_cid }
     })
 }
 pub unsafe fn sift_rs_rowlock_dirty_probe_entry(
@@ -84,10 +71,7 @@ pub unsafe fn sift_rs_rowlock_dirty_probe_entry(
         *updater_out = upd;
     }
 }
-pub unsafe fn sift_rs_rowlock_staged_collect(
-    loc: *const RelFileLocator,
-    out_tids: &mut [u64],
-) -> u32 {
+pub unsafe fn sift_rs_rowlock_staged_collect(loc: *const RelFileLocator, out_tids: &mut [u64]) -> u32 {
     let (Some(&loc_ref), dst) = (unsafe { (loc.as_ref(), out_tids) }) else {
         return 0;
     };

@@ -7,10 +7,9 @@ use std::collections::BTreeSet;
 use sift_host::SiftError;
 
 use crate::exists_plan::{
-    EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, EX_JQ_KEEP, EX_JQ_REJECT, EX_REL_PLAIN,
-    ExDateRangeIr, ExEcIr, ExExtendPrecheckArgs, ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr,
-    ExTestDimIr, ExTestKeyIr, ExValidateTestDimsArgs, ex_classify_sub_rels,
-    ex_disjoint_date_ranges, ex_extend_precheck, ex_main_unique, ex_plain_sub_ok,
+    EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, EX_JQ_KEEP, EX_JQ_REJECT, EX_REL_PLAIN, ExDateRangeIr, ExEcIr,
+    ExExtendPrecheckArgs, ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr, ExValidateTestDimsArgs,
+    ex_classify_sub_rels, ex_disjoint_date_ranges, ex_extend_precheck, ex_main_unique, ex_plain_sub_ok,
     ex_route_join_qual, ex_star_preserves_dim, ex_sub_counts_check, ex_validate_test_dims,
 };
 
@@ -91,12 +90,7 @@ pub type ExMainDimsMeta = (bool, Vec<(ExMainDimIr, Vec<ExDateRangeIr>)>);
 pub trait ExistsPlanHost {
     fn extend_meta(&mut self, is_td: bool) -> Result<ExExtendMeta, SiftError>;
     fn sub_meta(&mut self, plan_id: i32) -> Result<ExSubMeta, SiftError>;
-    fn init_elem_and_map(
-        &mut self,
-        is_td: bool,
-        elem_id: u32,
-        lat_ids: &[u32],
-    ) -> Result<bool, SiftError>;
+    fn init_elem_and_map(&mut self, is_td: bool, elem_id: u32, lat_ids: &[u32]) -> Result<bool, SiftError>;
     fn elem_base_quals(&mut self, is_td: bool, elem_id: u32) -> Result<bool, SiftError>;
     fn rel_join_quals(
         &mut self,
@@ -105,11 +99,7 @@ pub trait ExistsPlanHost {
         left_flags: &[bool],
     ) -> Result<Vec<ExClauseMeta>, SiftError>;
     fn push_root_resid(&mut self, is_td: bool, ri: ExPtr) -> Result<bool, SiftError>;
-    fn rel_on_and_base_clauses(
-        &mut self,
-        rel_id: u32,
-        is_left: bool,
-    ) -> Result<ExRelClauses, SiftError>;
+    fn rel_on_and_base_clauses(&mut self, rel_id: u32, is_left: bool) -> Result<ExRelClauses, SiftError>;
     fn add_one_dim(
         &mut self,
         is_td: bool,
@@ -151,9 +141,7 @@ pub fn ex_run_extend<H: ExistsPlanHost>(h: &mut H, is_td: bool) -> Result<bool, 
     if !ex_plain_sub_ok(sm.query_ok, sm.volatile, &sm.ecs) {
         return Ok(false);
     }
-    let Some((elem_id, lat_ids, left_flags)) =
-        ex_classify_sub_rels(&sm.rels, &sm.sjs, sm.max_relid)
-    else {
+    let Some((elem_id, lat_ids, left_flags)) = ex_classify_sub_rels(&sm.rels, &sm.sjs, sm.max_relid) else {
         return Ok(false);
     };
     match ex_sub_counts_check(is_td, m.sh_nd, lat_ids.len()) {
@@ -167,12 +155,8 @@ pub fn ex_run_extend<H: ExistsPlanHost>(h: &mut H, is_td: bool) -> Result<bool, 
     if !h.init_elem_and_map(is_td, elem_id, &lat_ids)? {
         return Ok(false);
     }
-    let plain_ids: Vec<u32> = sm
-        .rels
-        .iter()
-        .filter(|r| r.kind == EX_REL_PLAIN && lat_ids.contains(&r.relid))
-        .map(|r| r.relid)
-        .collect();
+    let plain_ids: Vec<u32> =
+        sm.rels.iter().filter(|r| r.kind == EX_REL_PLAIN && lat_ids.contains(&r.relid)).map(|r| r.relid).collect();
     let mut ok = h.elem_base_quals(is_td, elem_id)?;
     if ok {
         let mut seen = BTreeSet::new();
@@ -258,12 +242,7 @@ pub fn ex_run_extend<H: ExistsPlanHost>(h: &mut H, is_td: bool) -> Result<bool, 
             vars: &post.vars,
         }));
     }
-    let _ = (
-        EX_J_INNER_EQUI,
-        EX_J_LEFT_EQUI,
-        EX_J_RANGE_SMALL,
-        ex_star_preserves_dim(0),
-    );
+    let _ = (EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, ex_star_preserves_dim(0));
     Ok(true)
 }
 

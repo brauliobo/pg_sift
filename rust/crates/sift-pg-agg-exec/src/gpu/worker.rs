@@ -1,26 +1,24 @@
 use crate::gpu::slot::{
-    SIFT_GPU_S_FREE, SIFT_GPU_S_PAGE, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING,
-    SIFT_GPU_S_SUBMITTED, SIFT_GPU_W_READY, sift_gpu_slot_abandon, sift_gpu_slot_finish,
-    sift_gpu_slot_move, sift_gpu_slot_set, sift_gpu_worker_alive, sift_gpu_worker_fresh,
-    sift_r3_gpu_set_latch, sift_rs_gpu_slot_handoff, sift_rs_gpu_slot_wait,
+    SIFT_GPU_S_FREE, SIFT_GPU_S_PAGE, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING, SIFT_GPU_S_SUBMITTED, SIFT_GPU_W_READY,
+    sift_gpu_slot_abandon, sift_gpu_slot_finish, sift_gpu_slot_move, sift_gpu_slot_set, sift_gpu_worker_alive,
+    sift_gpu_worker_fresh, sift_r3_gpu_set_latch, sift_rs_gpu_slot_handoff, sift_rs_gpu_slot_wait,
 };
 use crate::gpu::wire::{
-    CSiftGpuShm, CSiftGpuSlot, CSiftGpuWireChunk, CSiftGpuWireGran, CSiftGpuWireJob, CSiftVkCaps,
-    CSiftVkChunk, CSiftVkGranule, CSiftVkJob, CSiftVkResult, sift_gpu_wire_pack_slice,
+    CSiftGpuShm, CSiftGpuSlot, CSiftGpuWireChunk, CSiftGpuWireGran, CSiftGpuWireJob, CSiftVkCaps, CSiftVkChunk,
+    CSiftVkGranule, CSiftVkJob, CSiftVkResult, sift_gpu_wire_pack_slice,
 };
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_gpu::shm::{
-    GpuSlotState, GpuWorkerState, SIFT_GPU_NOT_THERE, SIFT_GPU_SHM_VERSION, SIFT_GPU_SLOTS,
-    SIFT_GPU_STAGE_BYTES, pack_slot_word, slot_word_gen, slot_word_state,
+    GpuSlotState, GpuWorkerState, SIFT_GPU_NOT_THERE, SIFT_GPU_SHM_VERSION, SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES,
+    pack_slot_word, slot_word_gen, slot_word_state,
 };
 use sift_gpu::vk_types::SIFT_VK_MAXCOLS;
 use sift_gpu::worker_proto::{
-    EnsureWorkerAction, SIFT_GPU_SHM_WIRE_MAGIC, ensure_worker_action, resident_out_off,
-    result_fits_host_budget, result_total_bytes, slot_exit_should_lose, stage_page_len,
-    status_has_data, worker_idle_action,
+    EnsureWorkerAction, SIFT_GPU_SHM_WIRE_MAGIC, ensure_worker_action, resident_out_off, result_fits_host_budget,
+    result_total_bytes, slot_exit_should_lose, stage_page_len, status_has_data, worker_idle_action,
 };
 use sift_host::SiftError;
 const SIFT_GPU_W_STOPPED: u32 = 0;
@@ -52,9 +50,7 @@ pub unsafe fn sift_rs_gpu_shm_init(shm: *mut CSiftGpuShm) {
         sift_pg_base::guard::opt_slice_mut(shm.cast::<u8>(), size_of::<CSiftGpuShm>()).fill(0);
         (*shm).magic = SIFT_GPU_SHM_WIRE_MAGIC;
         (*shm).version = SIFT_GPU_SHM_VERSION;
-        (*shm)
-            .worker_state
-            .store(SIFT_GPU_W_STOPPED, Ordering::Relaxed);
+        (*shm).worker_state.store(SIFT_GPU_W_STOPPED, Ordering::Relaxed);
         (*shm).worker_pid.store(0, Ordering::Relaxed);
         (*shm).heartbeat_us.store(0, Ordering::Relaxed);
         (*shm).failed_at_us.store(0, Ordering::Relaxed);
@@ -84,11 +80,8 @@ pub unsafe fn sift_rs_gpu_wire_unpack(
         let (nchunks, ngran) = (w.nchunks as usize, w.ngran as usize);
         for k in 0..nchunks {
             let src = &*wc.add(k);
-            let bytes: *const u8 = if src.data_off == SIFT_GPU_NOT_THERE {
-                ptr::null()
-            } else {
-                stage.add(src.data_off as usize).cast()
-            };
+            let bytes: *const u8 =
+                if src.data_off == SIFT_GPU_NOT_THERE { ptr::null() } else { stage.add(src.data_off as usize).cast() };
             ptr::write(
                 chunks.add(k),
                 CSiftVkChunk {
@@ -120,15 +113,7 @@ pub unsafe fn sift_rs_gpu_wire_unpack(
             } else {
                 stage.add(src.dead_off as usize).cast::<u32>()
             };
-            ptr::write(
-                grans.add(g),
-                CSiftVkGranule {
-                    id: src.id,
-                    nrows: src.nrows,
-                    dead,
-                    col,
-                },
-            );
+            ptr::write(grans.add(g), CSiftVkGranule { id: src.id, nrows: src.nrows, dead, col });
         }
         ptr::write(
             job_out,
@@ -172,10 +157,7 @@ pub unsafe fn sift_rs_gpu_worker_claim(shm: *mut CSiftGpuShm, my_pid: u32) -> bo
     unsafe {
         let pid = (*shm).worker_pid.load(Ordering::Relaxed);
         (pid == 0 || !sift_gpu_worker_alive(shm))
-            && (*shm)
-                .worker_pid
-                .compare_exchange(pid, my_pid, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok()
+            && (*shm).worker_pid.compare_exchange(pid, my_pid, Ordering::SeqCst, Ordering::SeqCst).is_ok()
     }
 }
 pub unsafe fn sift_rs_gpu_worker_settle(shm: *mut CSiftGpuShm, to: u32) -> bool {
@@ -183,12 +165,7 @@ pub unsafe fn sift_rs_gpu_worker_settle(shm: *mut CSiftGpuShm, to: u32) -> bool 
         return false;
     }
     fence(Ordering::Release);
-    unsafe {
-        (*shm)
-            .worker_state
-            .compare_exchange(SIFT_GPU_W_STARTING, to, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-    }
+    unsafe { (*shm).worker_state.compare_exchange(SIFT_GPU_W_STARTING, to, Ordering::SeqCst, Ordering::SeqCst).is_ok() }
 }
 pub unsafe fn sift_rs_gpu_worker_abandon_start(shm: *mut CSiftGpuShm) -> bool {
     if shm.is_null() {
@@ -198,12 +175,7 @@ pub unsafe fn sift_rs_gpu_worker_abandon_start(shm: *mut CSiftGpuShm) -> bool {
         !sift_gpu_worker_alive(shm)
             && (*shm)
                 .worker_state
-                .compare_exchange(
-                    SIFT_GPU_W_STARTING,
-                    SIFT_GPU_W_STOPPED,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                )
+                .compare_exchange(SIFT_GPU_W_STARTING, SIFT_GPU_W_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
     }
 }
@@ -217,19 +189,11 @@ pub unsafe fn sift_rs_gpu_worker_exit_cleanup(
         return;
     }
     unsafe {
-        let owner = (*shm)
-            .worker_pid
-            .compare_exchange(my_pid, 0, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok();
+        let owner = (*shm).worker_pid.compare_exchange(my_pid, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok();
         let stopping = owner
             && (*shm)
                 .worker_state
-                .compare_exchange(
-                    SIFT_GPU_W_READY,
-                    SIFT_GPU_W_STOPPING,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                )
+                .compare_exchange(SIFT_GPU_W_READY, SIFT_GPU_W_STOPPING, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok();
         for i in 0..SIFT_GPU_SLOTS {
             let s = ptr::addr_of_mut!((*shm).slot[i]);
@@ -244,11 +208,7 @@ pub unsafe fn sift_rs_gpu_worker_exit_cleanup(
                     continue;
                 }
                 (*s).status = SIFT_VK_LOST;
-                write_cstr_buf(
-                    (*s).error.as_mut_ptr(),
-                    (*s).error.len(),
-                    b"the GPU worker ended",
-                );
+                write_cstr_buf((*s).error.as_mut_ptr(), (*s).error.len(), b"the GPU worker ended");
                 let _ = sift_gpu_slot_move(s, g, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING);
                 let _ = sift_gpu_slot_move(s, g, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING);
                 sift_gpu_slot_finish(s, g, SIFT_GPU_S_RUNNING);
@@ -256,9 +216,7 @@ pub unsafe fn sift_rs_gpu_worker_exit_cleanup(
         }
         if stopping {
             fence(Ordering::Release);
-            (*shm)
-                .worker_state
-                .store(SIFT_GPU_W_STOPPED, Ordering::Relaxed);
+            (*shm).worker_state.store(SIFT_GPU_W_STOPPED, Ordering::Relaxed);
         } else if owner {
             let _ = sift_rs_gpu_worker_settle(shm, SIFT_GPU_W_STOPPED);
         }
@@ -339,11 +297,8 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
         (*s).res = *r;
         (*s).status = status;
         if status_has_data(status) {
-            let srcs = [
-                (r.acc.cast::<c_char>(), acc),
-                (r.cand.cast::<c_char>(), cand),
-                (r.retry.cast::<c_char>(), retry),
-            ];
+            let srcs =
+                [(r.acc.cast::<c_char>(), acc), (r.cand.cast::<c_char>(), cand), (r.retry.cast::<c_char>(), retry)];
             let (stage_cap, mut left) = (SIFT_GPU_STAGE_BYTES as u64, acc + cand + retry);
             let mut used = 0u64;
             for (src, total) in srcs {
@@ -351,11 +306,7 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
                 let mut off = 0u64;
                 while rem > 0 {
                     let n = stage_page_len(off, total, used, stage_cap);
-                    sift_pg_base::guard::copy_opt(
-                        src.add(off as usize),
-                        stage.add(used as usize),
-                        n as usize,
-                    );
+                    sift_pg_base::guard::copy_opt(src.add(off as usize), stage.add(used as usize), n as usize);
                     off += n;
                     rem -= n;
                     left -= n;
@@ -370,8 +321,7 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
                     }
                 }
             }
-        } else if status != SIFT_VK_PROG_ERROR && status != SIFT_VK_NEED_BYTES && !vk_err.is_null()
-        {
+        } else if status != SIFT_VK_PROG_ERROR && status != SIFT_VK_NEED_BYTES && !vk_err.is_null() {
             let bytes = CStr::from_ptr(vk_err).to_bytes();
             write_cstr_buf((*s).error.as_mut_ptr(), (*s).error.len(), bytes);
         }
@@ -381,11 +331,7 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
 pub fn sift_rs_gpu_worker_idle_action(now_us: i64, last_job_us: i64, released: bool) -> u32 {
     worker_idle_action(now_us, last_job_us, released) as u32
 }
-pub unsafe fn sift_rs_gpu_worker_poll_slot(
-    shm: *mut CSiftGpuShm,
-    slot_idx: c_int,
-    gen_out: &mut u32,
-) -> u32 {
+pub unsafe fn sift_rs_gpu_worker_poll_slot(shm: *mut CSiftGpuShm, slot_idx: c_int, gen_out: &mut u32) -> u32 {
     if shm.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
         return 0;
     }
@@ -403,11 +349,7 @@ pub unsafe fn sift_rs_gpu_worker_poll_slot(
         2
     }
 }
-pub unsafe fn sift_rs_gpu_ensure_worker_step(
-    shm: *mut CSiftGpuShm,
-    now_us: u64,
-    waited_ms: c_int,
-) -> u32 {
+pub unsafe fn sift_rs_gpu_ensure_worker_step(shm: *mut CSiftGpuShm, now_us: u64, waited_ms: c_int) -> u32 {
     if shm.is_null() {
         return EnsureWorkerAction::Timeout as u32;
     }
@@ -415,22 +357,13 @@ pub unsafe fn sift_rs_gpu_ensure_worker_step(
         let raw_st = (*shm).worker_state.load(Ordering::Relaxed);
         fence(Ordering::Acquire);
         let st = GpuWorkerState::from_u32(raw_st);
-        let fresh = if matches!(st, GpuWorkerState::Ready) {
-            sift_gpu_worker_fresh(shm)
-        } else {
-            false
-        };
+        let fresh = if matches!(st, GpuWorkerState::Ready) { sift_gpu_worker_fresh(shm) } else { false };
         let failed_at = (*shm).failed_at_us.load(Ordering::Relaxed);
         let act = ensure_worker_action(st, fresh, failed_at, now_us, waited_ms);
         if matches!(act, EnsureWorkerAction::ClaimAndRegister) {
             let claimed = (*shm)
                 .worker_state
-                .compare_exchange(
-                    raw_st,
-                    SIFT_GPU_W_STARTING,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                )
+                .compare_exchange(raw_st, SIFT_GPU_W_STARTING, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok();
             return if claimed {
                 EnsureWorkerAction::ClaimAndRegister as u32
@@ -455,11 +388,7 @@ pub unsafe fn sift_rs_gpu_fill_request(
         (*s).kind = kind;
         (*s).cache_mb = cache_mb;
         (*s).software = software;
-        let bytes = if device.is_null() {
-            &[][..]
-        } else {
-            CStr::from_ptr(device).to_bytes()
-        };
+        let bytes = if device.is_null() { &[][..] } else { CStr::from_ptr(device).to_bytes() };
         write_cstr_buf((*s).device.as_mut_ptr(), (*s).device.len(), bytes);
     }
 }
@@ -523,29 +452,15 @@ pub unsafe fn sift_rs_gpu_submit_paged(
                 return Ok(());
             }
             if off >= total {
-                write_cstr_buf(
-                    err_buf,
-                    err_cap,
-                    b"the GPU worker asked for a page past the end of the job",
-                );
+                write_cstr_buf(err_buf, err_cap, b"the GPU worker asked for a page past the end of the job");
                 *ok_out = false;
                 return Ok(());
             }
             let n = stage_page_len(off, total, 0, stage_cap);
-            sift_gpu_wire_pack_slice(
-                stage.cast::<u8>(),
-                off,
-                off + n,
-                ptr::addr_of!((*s).job),
-                job,
-            );
+            sift_gpu_wire_pack_slice(stage.cast::<u8>(), off, off + n, ptr::addr_of!((*s).job), job);
             off += n;
             if !sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING) {
-                write_cstr_buf(
-                    err_buf,
-                    err_cap,
-                    b"the GPU worker dropped the job while it was paged",
-                );
+                write_cstr_buf(err_buf, err_cap, b"the GPU worker dropped the job while it was paged");
                 *ok_out = false;
                 return Ok(());
             }
@@ -572,10 +487,6 @@ pub unsafe fn sift_rs_gpu_slot_fail_wire_limit(s: *mut CSiftGpuSlot) {
     }
     unsafe {
         (*s).status = SIFT_VK_FAIL;
-        write_cstr_buf(
-            (*s).error.as_mut_ptr(),
-            (*s).error.len(),
-            b"the job exceeds the wire transfer limit",
-        );
+        write_cstr_buf((*s).error.as_mut_ptr(), (*s).error.len(), b"the job exceeds the wire transfer limit");
     }
 }

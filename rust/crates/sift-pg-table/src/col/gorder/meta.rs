@@ -12,26 +12,19 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
-    SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+    SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
+    SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
 use sift_col_api::schema::SIFT_COLD_LOSSY;
 use sift_pg_base::guard::opt_slice;
 use sift_table_f2::col_gorder_meta_records::{
-    SIFT_CGORD_L_AUTO, SIFT_CGORD_OL_COMPACT, SIFT_CGORD_PAY_BLOCK, SIFT_CGORD_PAY_PROBES,
-    SIFT_CGORD_PAY_UNIT_BITS, SIFT_CGORD_PAY_UNIT_BLOCKS,
+    SIFT_CGORD_L_AUTO, SIFT_CGORD_OL_COMPACT, SIFT_CGORD_PAY_BLOCK, SIFT_CGORD_PAY_PROBES, SIFT_CGORD_PAY_UNIT_BITS,
+    SIFT_CGORD_PAY_UNIT_BLOCKS,
 };
 pub use sift_table_f2::col_gorder_meta_records::{
-    SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE,
-    SiftCGOrdPayC,
+    SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE, SiftCGOrdPayC,
 };
-pub type SiftCStrCmp = unsafe extern "C" fn(
-    a: *const c_char,
-    la: u32,
-    b: *const c_char,
-    lb: u32,
-    collid: u32,
-) -> c_int;
+pub type SiftCStrCmp = unsafe extern "C" fn(a: *const c_char, la: u32, b: *const c_char, lb: u32, collid: u32) -> c_int;
 #[unsafe(no_mangle)]
 pub static sift_cgord_strcmp: core::sync::atomic::AtomicPtr<core::ffi::c_void> =
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
@@ -41,24 +34,19 @@ fn load_cgord_strcmp() -> Option<SiftCStrCmp> {
 }
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_gorder_seek: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(false);
+pub static sift_test_col_gorder_seek: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_gorder_rows: core::sync::atomic::AtomicI32 =
-    core::sync::atomic::AtomicI32::new(0);
+pub static sift_test_col_gorder_rows: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_gorder_ends: core::sync::atomic::AtomicI32 =
-    core::sync::atomic::AtomicI32::new(0);
+pub static sift_test_col_gorder_ends: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_gorder_choice: core::sync::atomic::AtomicI32 =
-    core::sync::atomic::AtomicI32::new(0);
+pub static sift_test_col_gorder_choice: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_test_col_gorder_noskip: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(false);
+pub static sift_test_col_gorder_noskip: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// C-ABI mirror of `SiftCGOrdZones` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -99,10 +87,7 @@ pub unsafe fn sift_cgord_leaf_numeric(s: *const SiftColSchema, d: *const SiftCol
     }
     unsafe { (*d).col_type == SIFT_COLT_NUMERIC && sift_crun_leaf_ok(s, d) }
 }
-pub unsafe extern "C" fn sift_cgord_leaf_array_ok(
-    s: *const SiftColSchema,
-    d: *const SiftColDef,
-) -> bool {
+pub unsafe extern "C" fn sift_cgord_leaf_array_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     unsafe {
         if d.is_null() {
             return false;
@@ -113,11 +98,7 @@ pub unsafe extern "C" fn sift_cgord_leaf_array_ok(
         let dr = &*d;
         let has_path = def_has_path(dr);
         let is_text = sift_cgord_leaf_text(d);
-        dr.kind == SIFT_COLK_SCALAR
-            && dr.parent < 0
-            && !has_path
-            && (dr.flags & SIFT_COLD_LOSSY) == 0
-            && is_text
+        dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && !has_path && (dr.flags & SIFT_COLD_LOSSY) == 0 && is_text
     }
 }
 pub unsafe fn sift_cgord_leaf_time(d: *const SiftColDef) -> bool {
@@ -125,10 +106,7 @@ pub unsafe fn sift_cgord_leaf_time(d: *const SiftColDef) -> bool {
         return false;
     }
     let col_type = unsafe { (*d).col_type };
-    matches!(
-        col_type,
-        SIFT_COLT_DATE | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ
-    )
+    matches!(col_type, SIFT_COLT_DATE | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ)
 }
 pub fn sift_cgord_layout_pick(want: u8, _nvals: u32) -> c_int {
     if want == SIFT_CGORD_OL_WHOLE {
@@ -145,9 +123,7 @@ fn parse_layout_word(word: &str) -> Result<u8, String> {
         "whole" => Ok(SIFT_CGORD_OL_WHOLE),
         "compact" => Ok(SIFT_CGORD_OL_COMPACT),
         "sequence" => Err("the layout sequence is not built in this version".to_owned()),
-        other => Err(format!(
-            "unknown layout \"{other}\" (auto, whole or compact)"
-        )),
+        other => Err(format!("unknown layout \"{other}\" (auto, whole or compact)")),
     }
 }
 pub unsafe fn sift_cgord_layout_parse(
@@ -221,11 +197,7 @@ pub unsafe fn sift_cgord_layout_parse(
             }
             if !s.is_null() && !want.is_null() {
                 let sr = &*s;
-                for (c, &is_on) in on
-                    .iter()
-                    .enumerate()
-                    .take((sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS))
-                {
+                for (c, &is_on) in on.iter().enumerate().take((sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS)) {
                     if is_on {
                         if seen[c] {
                             let cname = String::from_utf8_lossy(cstr_bytes(*names.add(c)));
@@ -262,10 +234,7 @@ pub unsafe extern "C" fn sift_cgord_str_order(
                 return result;
             }
         }
-        cmp_bytes(
-            opt_slice(a.cast::<u8>(), la as usize),
-            opt_slice(b.cast::<u8>(), lb as usize),
-        )
+        cmp_bytes(opt_slice(a.cast::<u8>(), la as usize), opt_slice(b.cast::<u8>(), lb as usize))
     }
 }
 pub unsafe fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32) -> *mut u32 {
@@ -324,13 +293,7 @@ pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
     if nsb == 0 || zr.min.is_null() || zr.max.is_null() || zr.nvals.is_null() {
         return;
     }
-    let (mins, maxs, nvs) = unsafe {
-        (
-            opt_slice(zr.min, nsb),
-            opt_slice(zr.max, nsb),
-            opt_slice(zr.nvals, nsb),
-        )
-    };
+    let (mins, maxs, nvs) = unsafe { (opt_slice(zr.min, nsb), opt_slice(zr.max, nsb), opt_slice(zr.nvals, nsb)) };
     let mut lo = i64::MAX;
     let mut hi = i64::MIN;
     let mut nv = 0.0f64;
@@ -346,8 +309,7 @@ pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
     }
     let (mut units, mut blocks, mut probes) = (0.0f64, 0.0f64, 0u32);
     for t in 0..SIFT_CGORD_PAY_PROBES {
-        let start =
-            ((2 * (t as u64) + 1) * (nsb as u64) / (2 * SIFT_CGORD_PAY_PROBES as u64)) as usize;
+        let start = ((2 * (t as u64) + 1) * (nsb as u64) / (2 * SIFT_CGORD_PAY_PROBES as u64)) as usize;
         let Some(u0) = (start..nsb).find(|&u| nvs[u] != 0) else {
             continue;
         };
@@ -358,8 +320,7 @@ pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
                 let width = (maxs[u] as f64) - (mins[u] as f64) + 1.0;
                 n += 1.0;
                 bl += SIFT_CGORD_PAY_UNIT_BLOCKS
-                    + f64::from(nvs[u]) * approx_lg2(width).max(1.0) / 8.0 / 8192.0
-                        * SIFT_CGORD_PAY_UNIT_BITS;
+                    + f64::from(nvs[u]) * approx_lg2(width).max(1.0) / 8.0 / 8192.0 * SIFT_CGORD_PAY_UNIT_BITS;
             }
         }
         units += n;
@@ -372,22 +333,11 @@ pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
     let p_f = f64::from(probes);
     let (out_units, out_blocks) = (units / p_f, blocks / p_f);
     let (saved, range) = (out_blocks * SIFT_CGORD_PAY_BLOCK, (hi as f64) - (lo as f64));
-    let dup = if range + 1.0 < nv {
-        nv / (range + 1.0)
-    } else {
-        1.0
-    };
-    let bits = approx_lg2(1.0 + range / nv)
-        + 2.0
-        + (approx_lg2(zr.rows.max(2) as f64) + 2.5 - approx_lg2(dup)).max(1.0);
+    let dup = if range + 1.0 < nv { nv / (range + 1.0) } else { 1.0 };
+    let bits =
+        approx_lg2(1.0 + range / nv) + 2.0 + (approx_lg2(zr.rows.max(2) as f64) + 2.5 - approx_lg2(dup)).max(1.0);
     let bytes = nv * bits / 8.0;
-    *out = SiftCGOrdPayC {
-        units: out_units,
-        blocks: out_blocks,
-        saved,
-        bytes,
-        complete: saved > bytes,
-    };
+    *out = SiftCGOrdPayC { units: out_units, blocks: out_blocks, saved, bytes, complete: saved > bytes };
 }
 pub fn sift_cgord_ends() -> u32 {
     #[cfg(feature = "testing")]
@@ -402,9 +352,7 @@ pub fn sift_cgord_ends() -> u32 {
 pub fn sift_cgord_rows() -> u32 {
     #[cfg(feature = "testing")]
     {
-        if sift_test_col_gorder_rows.load(core::sync::atomic::Ordering::Relaxed)
-            == SIFT_CGORD_ROWS as i32
-        {
+        if sift_test_col_gorder_rows.load(core::sync::atomic::Ordering::Relaxed) == SIFT_CGORD_ROWS as i32 {
             return SIFT_CGORD_ROWS;
         }
     }

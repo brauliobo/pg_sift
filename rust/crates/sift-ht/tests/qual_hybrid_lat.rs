@@ -5,37 +5,33 @@ use std::collections::BTreeMap;
 
 use sift_host::SiftError;
 use sift_ht::hybrid_plan::{
-    HYB_DIR_ADAPTIVE, HYB_DIR_BM25_TO_COL, HYB_DIR_NONE, HYB_DIR_OR, HYB_FMT_2_1, HYB_OID_INT4,
-    HYB_OID_NUMERIC, HYB_OID_TEXT, HYB_OID_TEXTARRAY, HYB_SELF_CTID_ATTNO, HybAggChoiceIn,
-    HybEstInput, HybIndexCand, HybScanChoiceIn, hyb_build_est, hyb_col_holds, hyb_decide_agg_path,
-    hyb_decide_scan_path, hyb_key_set_cap, hyb_or_cols_readable, hyb_pick_best_col_index,
-    hyb_wide_scan_ok,
+    HYB_DIR_ADAPTIVE, HYB_DIR_BM25_TO_COL, HYB_DIR_NONE, HYB_DIR_OR, HYB_FMT_2_1, HYB_OID_INT4, HYB_OID_NUMERIC,
+    HYB_OID_TEXT, HYB_OID_TEXTARRAY, HYB_SELF_CTID_ATTNO, HybAggChoiceIn, HybEstInput, HybIndexCand, HybScanChoiceIn,
+    hyb_build_est, hyb_col_holds, hyb_decide_agg_path, hyb_decide_scan_path, hyb_key_set_cap, hyb_or_cols_readable,
+    hyb_pick_best_col_index, hyb_wide_scan_ok,
 };
 use sift_ht::jsonb_qual::{
-    JQ_MODE_CHAIN, JQ_MODE_MEMBER_TEXT, JQ_MODE_QUAL, JQ_MODE_READ, JQ_RES_EXISTS, JQ_RES_MEMBER,
-    JQ_RES_TYPE, JQF_EXISTS, JQF_OBJ_FIELD, JQF_OBJ_FIELD_TEXT, JQF_TEXTEQ, JQF_TYPEOF, JQN_CONST,
-    JQN_OP, JQN_VAR, JQNF_COLL_DET, JqHost, JqNodeId, JqNodeView, jq_eval,
+    JQ_MODE_CHAIN, JQ_MODE_MEMBER_TEXT, JQ_MODE_QUAL, JQ_MODE_READ, JQ_RES_EXISTS, JQ_RES_MEMBER, JQ_RES_TYPE,
+    JQF_EXISTS, JQF_OBJ_FIELD, JQF_OBJ_FIELD_TEXT, JQF_TEXTEQ, JQF_TYPEOF, JQN_CONST, JQN_OP, JQN_VAR, JQNF_COLL_DET,
+    JqHost, JqNodeId, JqNodeView, jq_eval,
 };
 use sift_ht::jsonb_rules::{
-    JQ_ALL_TYPE_MASK, JQ_BT_IS_FALSE, JQ_BT_IS_NOT_FALSE, JQ_BT_IS_UNKNOWN, JQ_COLK_SCALAR,
-    JQ_COLS_F8, JQ_COLS_INT, JQ_COLS_STR, JQ_COLT_INT4, JQ_IXPR_VATT, JQ_JF8_VATT, JQ_JMEMBER_VATT,
-    JQ_JPRES_VATT, JQ_JTYPE_VATT, JQ_OID_BOOL, JQ_OID_FLOAT8, JQ_OID_INT4, JQ_OID_INT8,
-    JQ_OID_JSONB, JQ_OID_TEXT, JQ_PRES_ACT_AND_NOT_DOC_IS_NOT_NULL, JQ_PRES_ACT_CONST_FALSE,
-    JQ_PRES_ACT_DOC_IS_NULL, JQ_PRES_ACT_NONE, JQ_PRES_ACT_OR_DOC_IS_NULL, JQ_PRES_ACT_RETURN_PRES,
-    JqLeafMeta, JsonbColIr, JsonbMemberLeafCheckArgs, jsonb_doc_att, jsonb_group_ok,
-    jsonb_leaf_reads, jsonb_member_leaf_check, jsonb_object_key, jsonb_presence_action,
-    jsonb_text_unambiguous, jsonb_type_bit, jsonb_type_clash, jsonb_vars_vatt_ok,
+    JQ_ALL_TYPE_MASK, JQ_BT_IS_FALSE, JQ_BT_IS_NOT_FALSE, JQ_BT_IS_UNKNOWN, JQ_COLK_SCALAR, JQ_COLS_F8, JQ_COLS_INT,
+    JQ_COLS_STR, JQ_COLT_INT4, JQ_IXPR_VATT, JQ_JF8_VATT, JQ_JMEMBER_VATT, JQ_JPRES_VATT, JQ_JTYPE_VATT, JQ_OID_BOOL,
+    JQ_OID_FLOAT8, JQ_OID_INT4, JQ_OID_INT8, JQ_OID_JSONB, JQ_OID_TEXT, JQ_PRES_ACT_AND_NOT_DOC_IS_NOT_NULL,
+    JQ_PRES_ACT_CONST_FALSE, JQ_PRES_ACT_DOC_IS_NULL, JQ_PRES_ACT_NONE, JQ_PRES_ACT_OR_DOC_IS_NULL,
+    JQ_PRES_ACT_RETURN_PRES, JqLeafMeta, JsonbColIr, JsonbMemberLeafCheckArgs, jsonb_doc_att, jsonb_group_ok,
+    jsonb_leaf_reads, jsonb_member_leaf_check, jsonb_object_key, jsonb_presence_action, jsonb_text_unambiguous,
+    jsonb_type_bit, jsonb_type_clash, jsonb_vars_vatt_ok,
 };
 use sift_ht::lateral_plan::{
-    LAT_J_LEFT_EQUI, LAT_ORD_HEAP, LAT_ORD_INDEX, LAT_ORD_REJECT, LAT_PICK_PROBED, LAT_PICK_REJECT,
-    LAT_PICK_UNKEYED, LAT_Q_GATE, LAT_Q_REJECT, LAT_Q_REST, LAT_Q_TIE_0, LAT_Q_TIE_1,
-    LAT_ROLE_ELEM, LAT_ROLE_FACT, LAT_ROLE_NONE, LAT_SCAN_BITMAP_IDX, LAT_SCAN_INDEX, LAT_SCAN_SEQ,
-    LAT_SF_BASIC_OK, LAT_SF_HAS_OFFSET, LAT_SF_HAS_SORT, LAT_SF_RTE_OK, LAT_STRAT_DISTINCT_HEAP,
-    LAT_STRAT_DISTINCT_IDX, LAT_STRAT_RANKED, LAT_STRAT_REJECT, LAT_STRAT_UNIQUE, LatChooseDimArgs,
-    LatNativeOrderArgs, LatQualIr, LatShapeIn, LatSideIr, LatUnreadLeftArgs, lat_check_shape,
-    lat_choose_dim, lat_classify_qual, lat_dim_load, lat_dim_strategy, lat_keyed_path_cost,
-    lat_native_order, lat_pick_gate_key, lat_skip_keyed, lat_ties_finalize, lat_unread_left,
-    lat_validate_dim_keys,
+    LAT_J_LEFT_EQUI, LAT_ORD_HEAP, LAT_ORD_INDEX, LAT_ORD_REJECT, LAT_PICK_PROBED, LAT_PICK_REJECT, LAT_PICK_UNKEYED,
+    LAT_Q_GATE, LAT_Q_REJECT, LAT_Q_REST, LAT_Q_TIE_0, LAT_Q_TIE_1, LAT_ROLE_ELEM, LAT_ROLE_FACT, LAT_ROLE_NONE,
+    LAT_SCAN_BITMAP_IDX, LAT_SCAN_INDEX, LAT_SCAN_SEQ, LAT_SF_BASIC_OK, LAT_SF_HAS_OFFSET, LAT_SF_HAS_SORT,
+    LAT_SF_RTE_OK, LAT_STRAT_DISTINCT_HEAP, LAT_STRAT_DISTINCT_IDX, LAT_STRAT_RANKED, LAT_STRAT_REJECT,
+    LAT_STRAT_UNIQUE, LatChooseDimArgs, LatNativeOrderArgs, LatQualIr, LatShapeIn, LatSideIr, LatUnreadLeftArgs,
+    lat_check_shape, lat_choose_dim, lat_classify_qual, lat_dim_load, lat_dim_strategy, lat_keyed_path_cost,
+    lat_native_order, lat_pick_gate_key, lat_skip_keyed, lat_ties_finalize, lat_unread_left, lat_validate_dim_keys,
 };
 
 #[derive(Default)]
@@ -54,12 +50,7 @@ impl JqHost for MockJqHost {
     fn array_text(&mut self, _arr: JqNodeId, _idx: usize) -> Result<Option<Vec<u8>>, SiftError> {
         Ok(None)
     }
-    fn leaf_meta(
-        &mut self,
-        _doc: JqNodeId,
-        _keys: &[Vec<u8>],
-        _member: bool,
-    ) -> Result<JqLeafMeta, SiftError> {
+    fn leaf_meta(&mut self, _doc: JqNodeId, _keys: &[Vec<u8>], _member: bool) -> Result<JqLeafMeta, SiftError> {
         Ok(self.meta)
     }
 }
@@ -87,39 +78,13 @@ fn test_jsonb_rules_and_ast_eval() {
 
     assert_eq!(jsonb_doc_att(true, 2, &[0, 1, 3], &[], &[]), 2);
     assert_eq!(jsonb_doc_att(true, 1, &[0, 1, 3], &[], &[]), 0);
-    assert_eq!(
-        jsonb_doc_att(false, 5, &[], &[3, 5], &[false, false, true]),
-        2
-    );
-    assert_eq!(
-        jsonb_doc_att(false, JQ_IXPR_VATT + 1, &[], &[0], &[false, true]),
-        1
-    );
+    assert_eq!(jsonb_doc_att(false, 5, &[], &[3, 5], &[false, false, true]), 2);
+    assert_eq!(jsonb_doc_att(false, JQ_IXPR_VATT + 1, &[], &[0], &[false, true]), 1);
 
-    assert!(jsonb_leaf_reads(
-        JQ_COLS_INT,
-        JQ_COLT_INT4,
-        true,
-        true,
-        true,
-        JQ_OID_INT8
-    ));
-    assert!(!jsonb_leaf_reads(
-        JQ_COLS_INT,
-        JQ_COLT_INT4,
-        true,
-        true,
-        true,
-        JQ_OID_INT4 - 2
-    ));
+    assert!(jsonb_leaf_reads(JQ_COLS_INT, JQ_COLT_INT4, true, true, true, JQ_OID_INT8));
+    assert!(!jsonb_leaf_reads(JQ_COLS_INT, JQ_COLT_INT4, true, true, true, JQ_OID_INT4 - 2));
     assert!(jsonb_group_ok(JQ_COLK_SCALAR, JQ_COLS_STR, 0, true, true));
-    assert!(!jsonb_group_ok(
-        JQ_COLK_SCALAR,
-        JQ_COLS_STR,
-        0x0002,
-        true,
-        true
-    ));
+    assert!(!jsonb_group_ok(JQ_COLK_SCALAR, JQ_COLS_STR, 0x0002, true, true));
 
     let mchk = jsonb_member_leaf_check(JsonbMemberLeafCheckArgs {
         is_table: false,
@@ -136,22 +101,13 @@ fn test_jsonb_rules_and_ast_eval() {
     });
     assert!(mchk.ok && mchk.clear_path && !mchk.jint);
 
-    assert_eq!(
-        jsonb_presence_action(false, 0, false, false, false, false, false),
-        JQ_PRES_ACT_RETURN_PRES
-    );
-    assert_eq!(
-        jsonb_presence_action(true, JQ_BT_IS_UNKNOWN, false, true, true, true, true),
-        JQ_PRES_ACT_NONE
-    );
+    assert_eq!(jsonb_presence_action(false, 0, false, false, false, false, false), JQ_PRES_ACT_RETURN_PRES);
+    assert_eq!(jsonb_presence_action(true, JQ_BT_IS_UNKNOWN, false, true, true, true, true), JQ_PRES_ACT_NONE);
     assert_eq!(
         jsonb_presence_action(true, JQ_BT_IS_NOT_FALSE, false, true, false, true, true),
         JQ_PRES_ACT_DOC_IS_NULL
     );
-    assert_eq!(
-        jsonb_presence_action(false, 0, true, true, true, false, true),
-        JQ_PRES_ACT_CONST_FALSE
-    );
+    assert_eq!(jsonb_presence_action(false, 0, true, true, true, false, true), JQ_PRES_ACT_CONST_FALSE);
     assert_eq!(
         jsonb_presence_action(true, JQ_BT_IS_NOT_FALSE, false, false, false, true, true),
         JQ_PRES_ACT_OR_DOC_IS_NULL
@@ -161,36 +117,12 @@ fn test_jsonb_rules_and_ast_eval() {
         JQ_PRES_ACT_AND_NOT_DOC_IS_NOT_NULL
     );
 
-    assert!(!jsonb_vars_vatt_ok(
-        false,
-        true,
-        JQ_JF8_VATT + 1,
-        JQ_OID_BOOL,
-        false
-    ));
-    assert!(jsonb_vars_vatt_ok(
-        true,
-        true,
-        JQ_JMEMBER_VATT + 2,
-        JQ_OID_FLOAT8,
-        true
-    ));
+    assert!(!jsonb_vars_vatt_ok(false, true, JQ_JF8_VATT + 1, JQ_OID_BOOL, false));
+    assert!(jsonb_vars_vatt_ok(true, true, JQ_JMEMBER_VATT + 2, JQ_OID_FLOAT8, true));
 
     let cols = [
-        JsonbColIr {
-            jleaf: 3,
-            jmember: 0,
-            typid: JQ_OID_FLOAT8,
-            jtype: false,
-            jint: false,
-        },
-        JsonbColIr {
-            jleaf: 3,
-            jmember: 0,
-            typid: JQ_OID_TEXT,
-            jtype: true,
-            jint: false,
-        },
+        JsonbColIr { jleaf: 3, jmember: 0, typid: JQ_OID_FLOAT8, jtype: false, jint: false },
+        JsonbColIr { jleaf: 3, jmember: 0, typid: JQ_OID_TEXT, jtype: true, jint: false },
     ];
     assert!(jsonb_type_clash(&cols, &[]));
     assert!(jsonb_type_clash(&cols[..1], &[JQ_JTYPE_VATT + 2]));
@@ -210,15 +142,7 @@ fn test_jsonb_rules_and_ast_eval() {
         },
         ..MockJqHost::default()
     };
-    host.nodes.insert(
-        1,
-        JqNodeView {
-            raw: JqNodeId(1),
-            kind: JQN_VAR,
-            typid: JQ_OID_JSONB,
-            ..JqNodeView::default()
-        },
-    );
+    host.nodes.insert(1, JqNodeView { raw: JqNodeId(1), kind: JQN_VAR, typid: JQ_OID_JSONB, ..JqNodeView::default() });
     host.nodes.insert(
         2,
         JqNodeView {
@@ -305,84 +229,30 @@ fn test_jsonb_rules_and_ast_eval() {
         },
     );
 
-    let r = jq_eval(&mut host, JQ_MODE_MEMBER_TEXT, 0, JqNodeId(3))
-        .unwrap()
-        .unwrap();
+    let r = jq_eval(&mut host, JQ_MODE_MEMBER_TEXT, 0, JqNodeId(3)).unwrap().unwrap();
     assert_eq!(r.kind, JQ_RES_MEMBER);
     assert_eq!(r.keys, vec![b"city".to_vec()]);
-    let ch = jq_eval(&mut host, JQ_MODE_CHAIN, 0, JqNodeId(3))
-        .unwrap()
-        .unwrap();
+    let ch = jq_eval(&mut host, JQ_MODE_CHAIN, 0, JqNodeId(3)).unwrap().unwrap();
     assert_eq!(ch.doc, JqNodeId(1));
-    let rd = jq_eval(&mut host, JQ_MODE_READ, 0, JqNodeId(3))
-        .unwrap()
-        .unwrap();
+    let rd = jq_eval(&mut host, JQ_MODE_READ, 0, JqNodeId(3)).unwrap().unwrap();
     assert_eq!(rd.leaf, 4);
-    let ex = jq_eval(&mut host, JQ_MODE_QUAL, 0, JqNodeId(4))
-        .unwrap()
-        .unwrap();
+    let ex = jq_eval(&mut host, JQ_MODE_QUAL, 0, JqNodeId(4)).unwrap().unwrap();
     assert_eq!(ex.kind, JQ_RES_EXISTS);
-    let ty = jq_eval(&mut host, JQ_MODE_QUAL, 0, JqNodeId(8))
-        .unwrap()
-        .unwrap();
+    let ty = jq_eval(&mut host, JQ_MODE_QUAL, 0, JqNodeId(8)).unwrap().unwrap();
     assert_eq!(ty.kind, JQ_RES_TYPE);
     assert_eq!(ty.mask, jsonb_type_bit(b"string"));
 }
 
 #[test]
 fn test_hybrid_plan_decisions() {
-    assert!(hyb_col_holds(
-        false,
-        HYB_SELF_CTID_ATTNO,
-        0,
-        false,
-        false,
-        false,
-        false
-    ));
-    assert!(hyb_col_holds(
-        false,
-        1,
-        HYB_OID_NUMERIC,
-        true,
-        false,
-        true,
-        false
-    ));
-    assert!(hyb_col_holds(
-        false,
-        1,
-        HYB_OID_TEXTARRAY,
-        true,
-        false,
-        false,
-        true
-    ));
-    assert!(!hyb_col_holds(
-        true,
-        1,
-        HYB_OID_INT4,
-        true,
-        false,
-        false,
-        false
-    ));
+    assert!(hyb_col_holds(false, HYB_SELF_CTID_ATTNO, 0, false, false, false, false));
+    assert!(hyb_col_holds(false, 1, HYB_OID_NUMERIC, true, false, true, false));
+    assert!(hyb_col_holds(false, 1, HYB_OID_TEXTARRAY, true, false, false, true));
+    assert!(!hyb_col_holds(true, 1, HYB_OID_INT4, true, false, false, false));
 
     let cands = [
-        HybIndexCand {
-            pushed: 1,
-            held: 2,
-            ncols: 4,
-            covers: false,
-            lead: false,
-        },
-        HybIndexCand {
-            pushed: 1,
-            held: 3,
-            ncols: 3,
-            covers: true,
-            lead: true,
-        },
+        HybIndexCand { pushed: 1, held: 2, ncols: 4, covers: false, lead: false },
+        HybIndexCand { pushed: 1, held: 3, ncols: 3, covers: true, lead: true },
     ];
     assert_eq!(hyb_pick_best_col_index(false, &cands), Some(1));
     assert_eq!(hyb_pick_best_col_index(true, &cands), Some(1));
@@ -390,10 +260,7 @@ fn test_hybrid_plan_decisions() {
     assert!(!hyb_wide_scan_ok(0, true, false, 2));
     assert_eq!(hyb_key_set_cap(true, 100, 4096), 99);
     assert!(hyb_key_set_cap(false, 0, 65536) > 1000);
-    assert!(hyb_or_cols_readable(
-        &[HYB_SELF_CTID_ATTNO, 1, 2],
-        &[0, HYB_OID_INT4, HYB_OID_TEXT]
-    ));
+    assert!(hyb_or_cols_readable(&[HYB_SELF_CTID_ATTNO, 1, 2], &[0, HYB_OID_INT4, HYB_OID_TEXT]));
 
     let calc = hyb_build_est(&HybEstInput {
         has_quals: true,
@@ -440,11 +307,8 @@ fn test_hybrid_plan_decisions() {
         ..HybAggChoiceIn::default()
     });
     assert!(ac.emit_serial && ac.par_dir == HYB_DIR_OR && ac.groups == 100.0);
-    let ac_ref = hyb_decide_agg_path(&HybAggChoiceIn {
-        search_key_first: true,
-        dir: HYB_DIR_NONE,
-        ..HybAggChoiceIn::default()
-    });
+    let ac_ref =
+        hyb_decide_agg_path(&HybAggChoiceIn { search_key_first: true, dir: HYB_DIR_NONE, ..HybAggChoiceIn::default() });
     assert!(ac_ref.refuse_search);
 }
 
@@ -475,28 +339,9 @@ fn test_lateral_plan_rules() {
         ..LatQualIr::default()
     });
     assert_eq!(tie0, LAT_Q_TIE_0);
-    assert_eq!(
-        lat_classify_qual(&LatQualIr {
-            local: true,
-            ..LatQualIr::default()
-        }),
-        LAT_Q_REST
-    );
-    assert_eq!(
-        lat_classify_qual(&LatQualIr {
-            up1: true,
-            gate_lift_ok: true,
-            ..LatQualIr::default()
-        }),
-        LAT_Q_GATE
-    );
-    assert_eq!(
-        lat_classify_qual(&LatQualIr {
-            deeper: true,
-            ..LatQualIr::default()
-        }),
-        LAT_Q_REJECT
-    );
+    assert_eq!(lat_classify_qual(&LatQualIr { local: true, ..LatQualIr::default() }), LAT_Q_REST);
+    assert_eq!(lat_classify_qual(&LatQualIr { up1: true, gate_lift_ok: true, ..LatQualIr::default() }), LAT_Q_GATE);
+    assert_eq!(lat_classify_qual(&LatQualIr { deeper: true, ..LatQualIr::default() }), LAT_Q_REJECT);
     assert_eq!(
         lat_classify_qual(&LatQualIr {
             up2: true,
@@ -570,26 +415,11 @@ fn test_lateral_plan_rules() {
         LAT_ORD_REJECT
     );
 
-    assert_eq!(
-        lat_dim_strategy(false, true, true, false, false, true, LAT_ORD_HEAP),
-        LAT_STRAT_REJECT
-    );
-    assert_eq!(
-        lat_dim_strategy(true, false, false, false, false, false, LAT_ORD_HEAP),
-        LAT_STRAT_UNIQUE
-    );
-    assert_eq!(
-        lat_dim_strategy(false, false, false, false, true, true, LAT_ORD_HEAP),
-        LAT_STRAT_RANKED
-    );
-    assert_eq!(
-        lat_dim_strategy(false, false, false, false, false, true, LAT_ORD_INDEX),
-        LAT_STRAT_DISTINCT_IDX
-    );
-    assert_eq!(
-        lat_dim_strategy(false, false, false, false, false, true, LAT_ORD_HEAP),
-        LAT_STRAT_DISTINCT_HEAP
-    );
+    assert_eq!(lat_dim_strategy(false, true, true, false, false, true, LAT_ORD_HEAP), LAT_STRAT_REJECT);
+    assert_eq!(lat_dim_strategy(true, false, false, false, false, false, LAT_ORD_HEAP), LAT_STRAT_UNIQUE);
+    assert_eq!(lat_dim_strategy(false, false, false, false, true, true, LAT_ORD_HEAP), LAT_STRAT_RANKED);
+    assert_eq!(lat_dim_strategy(false, false, false, false, false, true, LAT_ORD_INDEX), LAT_STRAT_DISTINCT_IDX);
+    assert_eq!(lat_dim_strategy(false, false, false, false, false, true, LAT_ORD_HEAP), LAT_STRAT_DISTINCT_HEAP);
     assert!(lat_unread_left(LatUnreadLeftArgs {
         mode: LAT_J_LEFT_EQUI,
         is_subquery: true,
@@ -642,24 +472,8 @@ fn test_lateral_plan_rules() {
         }),
         LAT_PICK_PROBED
     );
-    assert_eq!(
-        lat_pick_gate_key(true, &[false, false], &[LAT_ROLE_ELEM, LAT_ROLE_FACT]),
-        1
-    );
-    assert!(lat_validate_dim_keys(
-        2,
-        &[LAT_ROLE_FACT, 1],
-        &[true, false],
-        &[false, true]
-    ));
-    assert!(!lat_validate_dim_keys(
-        1,
-        &[LAT_ROLE_NONE],
-        &[true],
-        &[true]
-    ));
-    assert_eq!(
-        lat_keyed_path_cost(50.0, 100.0, 10.0, 2.0, 0.5),
-        (50.0, 135.0)
-    );
+    assert_eq!(lat_pick_gate_key(true, &[false, false], &[LAT_ROLE_ELEM, LAT_ROLE_FACT]), 1);
+    assert!(lat_validate_dim_keys(2, &[LAT_ROLE_FACT, 1], &[true, false], &[false, true]));
+    assert!(!lat_validate_dim_keys(1, &[LAT_ROLE_NONE], &[true], &[true]));
+    assert_eq!(lat_keyed_path_cost(50.0, 100.0, 10.0, 2.0, 0.5), (50.0, 135.0));
 }

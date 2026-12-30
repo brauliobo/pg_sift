@@ -160,17 +160,9 @@ pub use crate::meas_mask::get_varint_u64_checked as varint_get;
 
 /// Encodes up to 3 optional byte slices into a canonical composite key
 /// (`sift_rdep_encode_composite`).
-pub fn encode_composite_key(
-    p0: Option<&[u8]>,
-    p1: Option<&[u8]>,
-    p2: Option<&[u8]>,
-) -> Result<Vec<u8>, SiftError> {
+pub fn encode_composite_key(p0: Option<&[u8]>, p1: Option<&[u8]>, p2: Option<&[u8]>) -> Result<Vec<u8>, SiftError> {
     let parts = [p0, p1, p2];
-    let need: usize = 12
-        + parts
-            .iter()
-            .filter_map(|p| p.map(<[u8]>::len))
-            .sum::<usize>();
+    let need: usize = 12 + parts.iter().filter_map(|p| p.map(<[u8]>::len)).sum::<usize>();
     if need > RDEP_MAX_CANON_KEY {
         return Err(invalid("RDEP composite canonical key exceeds 65535 bytes"));
     }
@@ -209,12 +201,7 @@ pub struct RdepBuilder {
 
 impl RdepBuilder {
     pub fn new(max_bytes: u64) -> Self {
-        Self {
-            recs: Vec::new(),
-            max_bytes,
-            approx_bytes: 0,
-            overflow: false,
-        }
+        Self { recs: Vec::new(), max_bytes, approx_bytes: 0, overflow: false }
     }
 
     #[inline]
@@ -257,13 +244,7 @@ impl RdepBuilder {
             return;
         }
         self.approx_bytes += add;
-        self.recs.push(RdepRec {
-            domain,
-            binding_id,
-            key_hash,
-            key,
-            slice_id,
-        });
+        self.recs.push(RdepRec { domain, binding_id, key_hash, key, slice_id });
     }
 
     /// Serializes the `RDEP` v1 directory, selecting the smallest posting
@@ -298,8 +279,7 @@ impl RdepBuilder {
             let key_off = if first.key.is_empty() {
                 0
             } else {
-                let off = u32::try_from(kbuf.len())
-                    .map_err(|_| invalid("RDEP key buffer overflows u32"))?;
+                let off = u32::try_from(kbuf.len()).map_err(|_| invalid("RDEP key buffer overflows u32"))?;
                 kbuf.extend_from_slice(&first.key);
                 off
             };
@@ -321,8 +301,7 @@ impl RdepBuilder {
         let key_data_off = entries_off + entries.len() * RdepEntry::WIRE_SIZE;
         let post_data_off = rup8(key_data_off + kbuf.len());
         let total = rup8(post_data_off + pbuf.len());
-        let total_u32 =
-            u32::try_from(total).map_err(|_| invalid("RDEP total_bytes overflows u32"))?;
+        let total_u32 = u32::try_from(total).map_err(|_| invalid("RDEP total_bytes overflows u32"))?;
 
         let hdr = RdepDirHdr {
             magic: SIFT_RDEP_MAGIC,
@@ -348,10 +327,7 @@ impl RdepBuilder {
 }
 
 fn same_key(a: &RdepRec, b: &RdepRec) -> bool {
-    a.domain == b.domain
-        && a.binding_id == b.binding_id
-        && a.key_hash == b.key_hash
-        && a.key == b.key
+    a.domain == b.domain && a.binding_id == b.binding_id && a.key_hash == b.key_hash && a.key == b.key
 }
 
 fn next_run(slices: &[u32], idx: &mut usize) -> (u32, u32) {
@@ -366,11 +342,7 @@ fn next_run(slices: &[u32], idx: &mut usize) -> (u32, u32) {
     (start, end)
 }
 
-fn encode_posting(
-    slices: &[u32],
-    entry: &mut RdepEntry,
-    post: &mut Vec<u8>,
-) -> Result<(), SiftError> {
+fn encode_posting(slices: &[u32], entry: &mut RdepEntry, post: &mut Vec<u8>) -> Result<(), SiftError> {
     if slices.len() == 1 {
         entry.enc = SIFT_RDEP_ENC_SINGLETON;
         entry.post_off = slices[0];
@@ -398,8 +370,7 @@ fn encode_posting(
     let nbytes = (nbits as usize).div_ceil(8);
     let bm_sz = varint_size(u64::from(base)) + varint_size(u64::from(nbits)) + nbytes;
 
-    let start_off =
-        u32::try_from(post.len()).map_err(|_| invalid("RDEP posting buffer overflows u32"))?;
+    let start_off = u32::try_from(post.len()).map_err(|_| invalid("RDEP posting buffer overflows u32"))?;
     entry.post_off = start_off;
 
     if bm_ok && bm_sz <= delta_sz && bm_sz <= runs_sz {
@@ -433,11 +404,7 @@ fn encode_posting(
     Ok(())
 }
 
-fn decode_posting(
-    e: &RdepEntry,
-    post_base: &[u8],
-    mut cb: impl FnMut(u32),
-) -> Result<(), SiftError> {
+fn decode_posting(e: &RdepEntry, post_base: &[u8], mut cb: impl FnMut(u32)) -> Result<(), SiftError> {
     if e.enc == SIFT_RDEP_ENC_SINGLETON {
         if e.post_len != 0 {
             return Err(corrupt("RDEP singleton posting has non-zero post_len"));
@@ -445,13 +412,7 @@ fn decode_posting(
         cb(e.post_off);
         return Ok(());
     }
-    if e.post_len == 0
-        || !range_within(
-            u64::from(e.post_off),
-            u64::from(e.post_len),
-            post_base.len() as u64,
-        )
-    {
+    if e.post_len == 0 || !range_within(u64::from(e.post_off), u64::from(e.post_len), post_base.len() as u64) {
         return Err(corrupt("RDEP posting slice out of bounds"));
     }
     let slice = &post_base[e.post_off as usize..(e.post_off + e.post_len) as usize];
@@ -459,19 +420,15 @@ fn decode_posting(
 
     match e.enc {
         SIFT_RDEP_ENC_DELTA => {
-            let cnt = varint_get(slice, &mut pos)
-                .filter(|&c| c > 0)
-                .ok_or_else(|| corrupt("RDEP delta count malformed"))?;
+            let cnt =
+                varint_get(slice, &mut pos).filter(|&c| c > 0).ok_or_else(|| corrupt("RDEP delta count malformed"))?;
             let mut prev = 0u64;
             for i in 0..cnt {
-                let d = varint_get(slice, &mut pos)
-                    .ok_or_else(|| corrupt("RDEP delta entry truncated"))?;
+                let d = varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP delta entry truncated"))?;
                 prev = if i == 0 {
                     d
                 } else {
-                    prev.checked_add(1)
-                        .and_then(|v| v.checked_add(d))
-                        .ok_or_else(|| corrupt("RDEP delta overflow"))?
+                    prev.checked_add(1).and_then(|v| v.checked_add(d)).ok_or_else(|| corrupt("RDEP delta overflow"))?
                 };
                 if prev > u64::from(u32::MAX) {
                     return Err(corrupt("RDEP delta slice_id exceeds u32"));
@@ -484,15 +441,12 @@ fn decode_posting(
             Ok(())
         }
         SIFT_RDEP_ENC_RUNS => {
-            let nruns = varint_get(slice, &mut pos)
-                .filter(|&c| c > 0)
-                .ok_or_else(|| corrupt("RDEP runs count malformed"))?;
+            let nruns =
+                varint_get(slice, &mut pos).filter(|&c| c > 0).ok_or_else(|| corrupt("RDEP runs count malformed"))?;
             let mut prev = 0u64;
             for r in 0..nruns {
-                let gap =
-                    varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP run gap truncated"))?;
-                let rlen_m1 =
-                    varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP run len truncated"))?;
+                let gap = varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP run gap truncated"))?;
+                let rlen_m1 = varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP run len truncated"))?;
                 let start = if r == 0 {
                     gap
                 } else {
@@ -500,9 +454,7 @@ fn decode_posting(
                         .and_then(|v| v.checked_add(gap))
                         .ok_or_else(|| corrupt("RDEP run start overflow"))?
                 };
-                let rlen = rlen_m1
-                    .checked_add(1)
-                    .ok_or_else(|| corrupt("RDEP run length overflow"))?;
+                let rlen = rlen_m1.checked_add(1).ok_or_else(|| corrupt("RDEP run length overflow"))?;
                 if start > u64::from(u32::MAX) || rlen > u64::from(u32::MAX) - start + 1 {
                     return Err(corrupt("RDEP run exceeds u32"));
                 }
@@ -517,11 +469,9 @@ fn decode_posting(
             Ok(())
         }
         SIFT_RDEP_ENC_BITMAP => {
-            let base =
-                varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP bitmap base truncated"))?;
-            let nbits = varint_get(slice, &mut pos)
-                .filter(|&b| b > 0)
-                .ok_or_else(|| corrupt("RDEP bitmap nbits malformed"))?;
+            let base = varint_get(slice, &mut pos).ok_or_else(|| corrupt("RDEP bitmap base truncated"))?;
+            let nbits =
+                varint_get(slice, &mut pos).filter(|&b| b > 0).ok_or_else(|| corrupt("RDEP bitmap nbits malformed"))?;
             let nbytes = nbits.div_ceil(8);
             if (slice.len() - pos) as u64 != nbytes
                 || base > u64::from(u32::MAX)
@@ -605,9 +555,8 @@ impl<'a> RdepDir<'a> {
         key_hash: u64,
         canon: Option<&[u8]>,
     ) -> Result<Vec<u32>, SiftError> {
-        let lo = self.entries.partition_point(|e| {
-            (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash)
-        });
+        let lo =
+            self.entries.partition_point(|e| (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash));
         let mut out = Vec::new();
         for e in &self.entries[lo..] {
             if (e.domain, e.binding_id, e.key_hash) != (domain, binding_id, key_hash) {
@@ -631,15 +580,9 @@ impl<'a> RdepDir<'a> {
 
     /// Looks up all slice IDs matching `(domain, binding_id, key_hash)` regardless of canonical key bytes
     /// (matching `sift_rdep_lookup_hash(..., canon=NULL, 0)`).
-    pub fn lookup_hash_any_key(
-        &self,
-        domain: u8,
-        binding_id: u64,
-        key_hash: u64,
-    ) -> Result<Vec<u32>, SiftError> {
-        let lo = self.entries.partition_point(|e| {
-            (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash)
-        });
+    pub fn lookup_hash_any_key(&self, domain: u8, binding_id: u64, key_hash: u64) -> Result<Vec<u32>, SiftError> {
+        let lo =
+            self.entries.partition_point(|e| (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash));
         let mut out = Vec::new();
         for e in &self.entries[lo..] {
             if (e.domain, e.binding_id, e.key_hash) != (domain, binding_id, key_hash) {
@@ -674,11 +617,7 @@ fn for_each_run(slices: &[u32], mut f: impl FnMut(u64, u64)) {
     let mut r = 0u64;
     while i != slices.len() {
         let (start, end) = next_run(slices, &mut i);
-        let gap = if r == 0 {
-            u64::from(start)
-        } else {
-            u64::from(start - prev_end - 1)
-        };
+        let gap = if r == 0 { u64::from(start) } else { u64::from(start - prev_end - 1) };
         f(gap, u64::from(end - start - 1));
         prev_end = end;
         r += 1;

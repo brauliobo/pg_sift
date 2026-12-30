@@ -61,12 +61,10 @@ unsafe fn sec_key_bound(
             lo = scan_end;
         }
     }
-    Ok(
-        sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
-            let ko = read_ko(mid as u32)?;
-            Ok(ko < key_ord || (upper && ko == key_ord))
-        })? as u32,
-    )
+    Ok(sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
+        let ko = read_ko(mid as u32)?;
+        Ok(ko < key_ord || (upper && ko == key_ord))
+    })? as u32)
 }
 pub(super) unsafe fn patch_desc_section(
     out: *mut SiftScopeWriteC,
@@ -82,24 +80,8 @@ pub(super) unsafe fn patch_desc_section(
     unsafe {
         let (mut old_nrec, mut pat_nrec, mut old_roff, mut old_pool) = (0u32, 0u32, 0u64, 0u64);
         let (mut pat_roff, mut pat_pool, mut ok1, mut ok2) = (0u64, 0u64, false, false);
-        read_sec_footer(
-            old_sec,
-            rec_size,
-            &mut old_nrec,
-            &mut old_roff,
-            &mut old_pool,
-            None,
-            &mut ok1,
-        )?;
-        read_sec_footer(
-            pat_sec,
-            rec_size,
-            &mut pat_nrec,
-            &mut pat_roff,
-            &mut pat_pool,
-            None,
-            &mut ok2,
-        )?;
+        read_sec_footer(old_sec, rec_size, &mut old_nrec, &mut old_roff, &mut old_pool, None, &mut ok1)?;
+        read_sec_footer(pat_sec, rec_size, &mut pat_nrec, &mut pat_roff, &mut pat_pool, None, &mut ok2)?;
         if !ok1 || !ok2 {
             return Err(crate::err_of(
                 SiftStatus::ErrCorruptOtherData,
@@ -109,28 +91,18 @@ pub(super) unsafe fn patch_desc_section(
         let mut s = 0u64;
         sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
         let (mut delta, mut pool) = (0u64, 0u64);
-        emit_concat_pool(
-            out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool,
-        )?;
+        emit_concat_pool(out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool)?;
         let rsz = u64::from(rec_size);
         let (mut new_nrec, mut cur, mut pi) = (0u32, 0u32, 0u32);
-        let stream_old_recs = |out: &mut SiftScopeWriteC,
-                               from: u32,
-                               count: u32,
-                               out_n: &mut u32|
-         -> Result<(), sift_host::SiftError> {
-            if count == 0 {
-                return Ok(());
-            }
-            sift_rs_f2a_scope_stream_range(
-                out,
-                old_sec,
-                old_roff + u64::from(from) * rsz,
-                u64::from(count) * rsz,
-            )?;
-            *out_n += count;
-            Ok(())
-        };
+        let stream_old_recs =
+            |out: &mut SiftScopeWriteC, from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
+                if count == 0 {
+                    return Ok(());
+                }
+                sift_rs_f2a_scope_stream_range(out, old_sec, old_roff + u64::from(from) * rsz, u64::from(count) * rsz)?;
+                *out_n += count;
+                Ok(())
+            };
         let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
         for ip in 0..snap.nplans {
             let ord = plans_s[ip as usize].old_ord;
@@ -152,16 +124,10 @@ pub(super) unsafe fn patch_desc_section(
                         c.cube_off += delta;
                     })?;
                 } else {
-                    patch_copy_rec::<SiftScopeDayBlockEntryC>(
-                        pat_sec,
-                        pat_roff,
-                        idx,
-                        &mut *out,
-                        |e| {
-                            e.key_ord = ord;
-                            e.off += delta;
-                        },
-                    )?;
+                    patch_copy_rec::<SiftScopeDayBlockEntryC>(pat_sec, pat_roff, idx, &mut *out, |e| {
+                        e.key_ord = ord;
+                        e.off += delta;
+                    })?;
                 }
                 new_nrec += 1;
                 pi = idx + 1;
@@ -244,62 +210,35 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
         if old_nentries == 0 && pat_nentries == 0 {
             return Ok(());
         }
-        let append_or_borrow = |sec: *const SiftScopeSectionC,
-                                off: u64,
-                                len: u64|
-         -> Result<(), sift_host::SiftError> {
-            if len == 0 {
-                return Ok(());
-            }
-            let mut borrowed = false;
-            sift_rs_f2a_scpool_borrow(pc_pool, sec, off, len, &mut borrowed)?;
-            if borrowed {
-                Ok(())
-            } else {
-                sift_rs_f2a_scpool_append_section(pc_pool, sec, off, len)
-            }
-        };
+        let append_or_borrow =
+            |sec: *const SiftScopeSectionC, off: u64, len: u64| -> Result<(), sift_host::SiftError> {
+                if len == 0 {
+                    return Ok(());
+                }
+                let mut borrowed = false;
+                sift_rs_f2a_scpool_borrow(pc_pool, sec, off, len, &mut borrowed)?;
+                if borrowed { Ok(()) } else { sift_rs_f2a_scpool_append_section(pc_pool, sec, off, len) }
+            };
         append_or_borrow(&oldr.part_cubes, 0, old_blob_len)?;
         let pc_delta = (&*pc_pool).len;
         append_or_borrow(pat_sec, 0, pat_blob_len)?;
         let dir_off = (&*pc_pool).len;
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
         let (mut out_n, mut cur, mut pi) = (0u32, 0u32, 0u32);
-        let append_old_entries =
-            |from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
-                if count == 0 {
-                    return Ok(());
-                }
-                append_or_borrow(
-                    &oldr.key_part_route,
-                    old_dir_off + u64::from(from) * esz,
-                    u64::from(count) * esz,
-                )?;
-                *out_n += count;
-                Ok(())
-            };
+        let append_old_entries = |from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
+            if count == 0 {
+                return Ok(());
+            }
+            append_or_borrow(&oldr.key_part_route, old_dir_off + u64::from(from) * esz, u64::from(count) * esz)?;
+            *out_n += count;
+            Ok(())
+        };
         let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
         for ip in 0..snap.nplans {
             let ord = plans_s[ip as usize].old_ord;
             if old_nentries > 0 {
-                let lo = sec_key_bound(
-                    &oldr.key_part_route,
-                    old_dir_off,
-                    cur,
-                    old_nentries,
-                    esz as u32,
-                    ord,
-                    false,
-                )?;
-                let hi = sec_key_bound(
-                    &oldr.key_part_route,
-                    old_dir_off,
-                    lo,
-                    old_nentries,
-                    esz as u32,
-                    ord,
-                    true,
-                )?;
+                let lo = sec_key_bound(&oldr.key_part_route, old_dir_off, cur, old_nentries, esz as u32, ord, false)?;
+                let hi = sec_key_bound(&oldr.key_part_route, old_dir_off, lo, old_nentries, esz as u32, ord, true)?;
                 append_old_entries(cur, lo.saturating_sub(cur), &mut out_n)?;
                 cur = hi;
             }
@@ -321,11 +260,7 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
         }
         append_old_entries(cur, old_nentries.saturating_sub(cur), &mut out_n)?;
         if out_n > 0 {
-            let hdr = SiftScopePartContribHdrC {
-                magic: SIFT_PART_CONTRIB_MAGIC,
-                nentries: out_n,
-                dir_off,
-            };
+            let hdr = SiftScopePartContribHdrC { magic: SIFT_PART_CONTRIB_MAGIC, nentries: out_n, dir_off };
             sift_rs_f2a_scpool_append(
                 pc_pool,
                 ptr::from_ref(&hdr).cast(),

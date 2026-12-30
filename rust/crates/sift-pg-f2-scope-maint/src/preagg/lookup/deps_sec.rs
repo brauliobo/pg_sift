@@ -1,23 +1,18 @@
 use crate::host::{
-    sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_rdep_validate,
-    sift_rdep_validate_header,
+    sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_rdep_validate, sift_rdep_validate_header,
 };
 use crate::preagg::lookup::deps::{
-    SiftDerivedListPart, SiftLookupDepsHdr, SiftLookupDepsSlot, align8, deps_slot_validate,
-    deps_spec_valid,
+    SiftDerivedListPart, SiftLookupDepsHdr, SiftLookupDepsSlot, align8, deps_slot_validate, deps_spec_valid,
 };
 #[cfg(feature = "testing")]
 use crate::preagg::sift_preagg_refresh_stats;
-use crate::preagg::{
-    F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_V2_POOLED_VAL, F2C_PV_LDEP_V2_VALIDATE, f2c_phase_visit,
-};
+use crate::preagg::{F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_V2_POOLED_VAL, F2C_PV_LDEP_V2_VALIDATE, f2c_phase_visit};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_derived::lookup::{
-    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS,
-    SIFT_LDEP_HDR_REFS_POOLED, SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION,
-    SIFT_LOOKUP_DEPS_VERSION_V2,
+    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED,
+    SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2,
 };
 pub(crate) unsafe fn validate_hdr_impl(
     sec: *const c_void,
@@ -30,10 +25,8 @@ pub(crate) unsafe fn validate_hdr_impl(
         let Some(h) = crate::preagg::read_sec_pod::<SiftLookupDepsHdr>(sec, len) else {
             return Err(c"the lookup dependencies header is truncated".as_ptr());
         };
-        let known_flags = SIFT_LDEP_HDR_BYPASS_ONLY
-            | SIFT_LDEP_HDR_HAS_REFS
-            | SIFT_LDEP_HDR_HAS_RDEP
-            | SIFT_LDEP_HDR_REFS_POOLED;
+        let known_flags =
+            SIFT_LDEP_HDR_BYPASS_ONLY | SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED;
         if h.magic != SIFT_LOOKUP_DEPS_MAGIC
             || (h.version != SIFT_LOOKUP_DEPS_VERSION && h.version != SIFT_LOOKUP_DEPS_VERSION_V2)
             || (h.flags & !known_flags) != 0
@@ -49,9 +42,7 @@ pub(crate) unsafe fn validate_hdr_impl(
             && (h.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0
             && h.directory_off == 0
         {
-            if (h.flags
-                & (SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED))
-                != 0
+            if (h.flags & (SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED)) != 0
                 || h.data_bytes != 0
                 || len != size_of::<SiftLookupDepsHdr>() as u64
             {
@@ -132,11 +123,10 @@ pub unsafe fn sift_deps_sec_validate_header(
         {
             sift_preagg_refresh_stats.deps_sec_validations += 1;
         }
-        let (h, dir_end, _, _, bypass_only) =
-            match validate_hdr_impl(sec, len, ngranules, expected_spec, false) {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
+        let (h, dir_end, _, _, bypass_only) = match validate_hdr_impl(sec, len, ngranules, expected_spec, false) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
         if bypass_only {
             return ptr::null();
         }
@@ -154,8 +144,7 @@ unsafe fn validated_dependencies(
         {
             sift_preagg_refresh_stats.deps_sec_validations += 1;
         }
-        let (h, dir_end, payload_end, pool_nstrings, bypass_only) =
-            validate_hdr_impl(sec, len, ngranules, 0, true)?;
+        let (h, dir_end, payload_end, pool_nstrings, bypass_only) = validate_hdr_impl(sec, len, ngranules, 0, true)?;
         if bypass_only {
             return Ok(h);
         }
@@ -166,14 +155,10 @@ unsafe fn validated_dependencies(
         let sec_slice = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), len as usize);
         let slot_sz = core::mem::size_of::<SiftLookupDepsSlot>();
         let slots_off = (h.directory_off as usize).min(sec_slice.len());
-        let slots_end = slots_off
-            .saturating_add((ngranules as usize).saturating_mul(slot_sz))
-            .min(sec_slice.len());
+        let slots_end = slots_off.saturating_add((ngranules as usize).saturating_mul(slot_sz)).min(sec_slice.len());
         for chunk in sec_slice[slots_off..slots_end].chunks_exact(slot_sz) {
             let s = chunk.as_ptr().cast::<SiftLookupDepsSlot>().read_unaligned();
-            if let Some(err) =
-                deps_slot_validate(sec_slice, &s, h.version, h.flags, dir_end, payload_end)
-            {
+            if let Some(err) = deps_slot_validate(sec_slice, &s, h.version, h.flags, dir_end, payload_end) {
                 return Err(err.as_ptr());
             }
             if (h.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 && s.refs_len > 0 {
@@ -192,11 +177,7 @@ unsafe fn validated_dependencies(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_deps_sec_validate(
-    sec: *const c_void,
-    len: u64,
-    ngranules: u32,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_deps_sec_validate(sec: *const c_void, len: u64, ngranules: u32) -> *const c_char {
     unsafe { sift_deps_sec_validate_spec(sec, len, ngranules, 0) }
 }
 pub unsafe extern "C" fn sift_deps_sec_validate_spec(

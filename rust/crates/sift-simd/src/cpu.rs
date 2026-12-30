@@ -6,19 +6,15 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub use sift_abi::{
-    SIFT_CPU_ARM_CRC32, SIFT_CPU_ARM_DOTPROD, SIFT_CPU_ARM_SVE, SIFT_CPU_ARM_SVE2, SIFT_CPU_AVX2,
-    SIFT_CPU_AVX512, SIFT_CPU_AVX512_VBMI, SIFT_CPU_AVX512_VBMI2, SIFT_CPU_AVX512_VPOPCNT,
-    SIFT_CPU_BMI2, SIFT_CPU_BMI2_FAST, SIFT_CPU_NEON, SIFT_CPU_POPCNT, SIFT_CPU_SSE42,
-    SIFT_CPU_X86_V3, SIFT_CPU_X86_V4, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON,
-    SIFT_SIMD_SCALAR, SiftRsCpu,
+    SIFT_CPU_ARM_CRC32, SIFT_CPU_ARM_DOTPROD, SIFT_CPU_ARM_SVE, SIFT_CPU_ARM_SVE2, SIFT_CPU_AVX2, SIFT_CPU_AVX512,
+    SIFT_CPU_AVX512_VBMI, SIFT_CPU_AVX512_VBMI2, SIFT_CPU_AVX512_VPOPCNT, SIFT_CPU_BMI2, SIFT_CPU_BMI2_FAST,
+    SIFT_CPU_NEON, SIFT_CPU_POPCNT, SIFT_CPU_SSE42, SIFT_CPU_X86_V3, SIFT_CPU_X86_V4, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512,
+    SIFT_SIMD_NEON, SIFT_SIMD_SCALAR, SiftRsCpu,
 };
 
 /// Top SIMD level rank on the current architecture.
-pub const SIFT_SIMD_TOP: u32 = if cfg!(all(target_arch = "aarch64", target_feature = "neon")) {
-    SIFT_SIMD_NEON
-} else {
-    SIFT_SIMD_AVX512
-};
+pub const SIFT_SIMD_TOP: u32 =
+    if cfg!(all(target_arch = "aarch64", target_feature = "neon")) { SIFT_SIMD_NEON } else { SIFT_SIMD_AVX512 };
 
 /// Parsed `sift.simd` runtime selection mode.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
@@ -69,11 +65,7 @@ impl SimdMode {
 pub const fn simd_level_name(level: u32) -> &'static str {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        if level >= SIFT_SIMD_NEON {
-            "neon"
-        } else {
-            "scalar"
-        }
+        if level >= SIFT_SIMD_NEON { "neon" } else { "scalar" }
     }
     #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
@@ -88,12 +80,7 @@ pub const fn simd_level_name(level: u32) -> &'static str {
 /// Returns `true` for AMD Family `0x17` (Zen 1 / Zen 2), where `PDEP`/`PEXT`
 /// are microcoded (~250 cycles) and `SIFT_CPU_BMI2_FAST` must be cleared.
 #[inline]
-pub const fn is_amd_slow_pdep(
-    vendor_ebx: u32,
-    vendor_ecx: u32,
-    vendor_edx: u32,
-    leaf1_eax: u32,
-) -> bool {
+pub const fn is_amd_slow_pdep(vendor_ebx: u32, vendor_ecx: u32, vendor_edx: u32, leaf1_eax: u32) -> bool {
     const AMD_EBX: u32 = 0x6874_7541; // "Auth"
     const AMD_EDX: u32 = 0x6974_6E65; // "enti"
     const AMD_ECX: u32 = 0x444D_4163; // "cAMD"
@@ -209,12 +196,7 @@ pub fn detect_flags() -> u32 {
         }
         flags
     }
-    #[cfg(all(
-        not(feature = "simd-none"),
-        not(miri),
-        target_arch = "aarch64",
-        target_os = "linux"
-    ))]
+    #[cfg(all(not(feature = "simd-none"), not(miri), target_arch = "aarch64", target_os = "linux"))]
     {
         const AT_HWCAP: core::ffi::c_ulong = 16;
         const AT_HWCAP2: core::ffi::c_ulong = 26;
@@ -247,12 +229,7 @@ pub fn detect_flags() -> u32 {
         }
         flags
     }
-    #[cfg(all(
-        not(feature = "simd-none"),
-        not(miri),
-        target_arch = "aarch64",
-        target_os = "macos"
-    ))]
+    #[cfg(all(not(feature = "simd-none"), not(miri), target_arch = "aarch64", target_os = "macos"))]
     {
         SIFT_CPU_NEON | SIFT_CPU_ARM_CRC32 | SIFT_CPU_ARM_DOTPROD
     }
@@ -266,12 +243,7 @@ pub fn detect_flags() -> u32 {
     {
         SIFT_CPU_NEON
     }
-    #[cfg(all(
-        not(feature = "simd-none"),
-        not(miri),
-        not(target_arch = "x86_64"),
-        not(target_arch = "aarch64")
-    ))]
+    #[cfg(all(not(feature = "simd-none"), not(miri), not(target_arch = "x86_64"), not(target_arch = "aarch64")))]
     {
         0
     }
@@ -284,29 +256,14 @@ pub const fn level_from_flags(flags: u32) -> u32 {
         let _ = flags;
         SIFT_SIMD_SCALAR
     }
-    #[cfg(all(
-        not(feature = "simd-none"),
-        target_arch = "aarch64",
-        target_feature = "neon"
-    ))]
+    #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64", target_feature = "neon"))]
     {
-        if (flags & SIFT_CPU_NEON) != 0 {
-            SIFT_SIMD_NEON
-        } else {
-            SIFT_SIMD_SCALAR
-        }
+        if (flags & SIFT_CPU_NEON) != 0 { SIFT_SIMD_NEON } else { SIFT_SIMD_SCALAR }
     }
-    #[cfg(all(
-        not(feature = "simd-none"),
-        not(all(target_arch = "aarch64", target_feature = "neon"))
-    ))]
+    #[cfg(all(not(feature = "simd-none"), not(all(target_arch = "aarch64", target_feature = "neon"))))]
     {
         let avx2 = SIFT_CPU_AVX2 | SIFT_CPU_BMI2 | SIFT_CPU_POPCNT;
-        let avx512 = avx2
-            | SIFT_CPU_AVX512
-            | SIFT_CPU_AVX512_VPOPCNT
-            | SIFT_CPU_AVX512_VBMI
-            | SIFT_CPU_AVX512_VBMI2;
+        let avx512 = avx2 | SIFT_CPU_AVX512 | SIFT_CPU_AVX512_VPOPCNT | SIFT_CPU_AVX512_VBMI | SIFT_CPU_AVX512_VBMI2;
 
         if (flags & avx512) == avx512 {
             SIFT_SIMD_AVX512
@@ -322,11 +279,7 @@ pub const fn level_from_flags(flags: u32) -> u32 {
 pub fn detect_cpu() -> SiftRsCpu {
     let flags = detect_flags();
     let detected = level_from_flags(flags);
-    SiftRsCpu {
-        flags,
-        detected,
-        active: detected,
-    }
+    SiftRsCpu { flags, detected, active: detected }
 }
 
 /// Atomic mirror of `SiftRsCpu` updated once at `sift_rs_init()` and whenever
@@ -391,10 +344,7 @@ impl CpuState {
                 let cap = SIFT_SIMD_AVX2;
                 (cap.min(cpu.detected), (cpu.flags & SIFT_CPU_SSE42) != 0)
             }
-            SimdMode::Avx512 => (
-                SIFT_SIMD_TOP.min(cpu.detected),
-                (cpu.flags & SIFT_CPU_SSE42) != 0,
-            ),
+            SimdMode::Avx512 => (SIFT_SIMD_TOP.min(cpu.detected), (cpu.flags & SIFT_CPU_SSE42) != 0),
             SimdMode::Neon => {
                 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
                 let cap = SIFT_SIMD_NEON;
@@ -414,11 +364,7 @@ impl CpuState {
     #[inline]
     pub fn snapshot(&self) -> SiftRsCpu {
         let active = self.active.load(Ordering::Acquire);
-        SiftRsCpu {
-            flags: self.flags.load(Ordering::Relaxed),
-            detected: self.detected.load(Ordering::Relaxed),
-            active,
-        }
+        SiftRsCpu { flags: self.flags.load(Ordering::Relaxed), detected: self.detected.load(Ordering::Relaxed), active }
     }
 
     #[inline]
@@ -446,8 +392,7 @@ impl CpuState {
         }
         let active = self.active.load(Ordering::Acquire);
         active >= SIFT_SIMD_AVX2
-            && (self.flags.load(Ordering::Relaxed)
-                & (SIFT_CPU_AVX2 | SIFT_CPU_BMI2 | SIFT_CPU_POPCNT))
+            && (self.flags.load(Ordering::Relaxed) & (SIFT_CPU_AVX2 | SIFT_CPU_BMI2 | SIFT_CPU_POPCNT))
                 == (SIFT_CPU_AVX2 | SIFT_CPU_BMI2 | SIFT_CPU_POPCNT)
     }
 

@@ -69,9 +69,7 @@ impl MpostLayoutIndex {
                 span_count: 0,
             });
             sum.ngranules = sum.ngranules.wrapping_add(e.ngranules);
-            sum.gen_hash = sum.gen_hash.wrapping_mul(MPOST_GEN_HASH_MUL)
-                ^ e.part_gen
-                ^ (u64::from(e.ngranules) << 32);
+            sum.gen_hash = sum.gen_hash.wrapping_mul(MPOST_GEN_HASH_MUL) ^ e.part_gen ^ (u64::from(e.ngranules) << 32);
             sum.span_count += 1;
         }
 
@@ -109,11 +107,7 @@ impl MpostLayoutIndex {
             }
         }
 
-        Self {
-            by_pid,
-            spans,
-            live_pids,
-        }
+        Self { by_pid, spans, live_pids }
     }
 
     /// Sorted ascending unique live `part_id`s.
@@ -191,9 +185,11 @@ pub fn classify_mpost_merge_sources(
 
     for (src_idx, parts) in sources.iter().enumerate() {
         for (part_idx, sp) in parts.iter().enumerate() {
-            seen.entry(sp.part_id)
-                .and_modify(|e| e.0 = e.0.saturating_add(1))
-                .or_insert((1, src_idx as u32, part_idx as u32));
+            seen.entry(sp.part_id).and_modify(|e| e.0 = e.0.saturating_add(1)).or_insert((
+                1,
+                src_idx as u32,
+                part_idx as u32,
+            ));
         }
     }
 
@@ -207,24 +203,15 @@ pub fn classify_mpost_merge_sources(
         };
         let action = if cnt == 1 {
             let sp = sources[src_idx as usize][part_idx as usize];
-            if sp.ngranules == sum.ngranules
-                && sp.part_gen_hash == sum.gen_hash
-                && sp.is_v2 == target_v2
-            {
-                MpostMergeAction::Verbatim {
-                    source_idx: src_idx,
-                    part_idx,
-                }
+            if sp.ngranules == sum.ngranules && sp.part_gen_hash == sum.gen_hash && sp.is_v2 == target_v2 {
+                MpostMergeAction::Verbatim { source_idx: src_idx, part_idx }
             } else {
                 MpostMergeAction::DecodeMerge
             }
         } else {
             MpostMergeAction::DecodeMerge
         };
-        plan.push(MpostMergePlanEntry {
-            part_id: pid,
-            action,
-        });
+        plan.push(MpostMergePlanEntry { part_id: pid, action });
     }
     plan
 }

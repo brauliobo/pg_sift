@@ -1,9 +1,7 @@
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_cost::hybrid_cost::{
-    HybridCosts, HybridDir, HybridEst, hybrid_beats, hybrid_choose, hybrid_pick,
-};
 pub use sift_cost::hybrid_chooser_abi_types::{SiftHybridCosts, SiftHybridEst};
+use sift_cost::hybrid_cost::{HybridCosts, HybridDir, HybridEst, hybrid_beats, hybrid_choose, hybrid_pick};
 #[inline]
 const fn dir_to_c(dir: HybridDir) -> c_int {
     match dir {
@@ -18,14 +16,7 @@ pub unsafe fn sift_hybrid_beats(cost: f64, costs: *const SiftHybridCosts) -> boo
     let Some(c) = (unsafe { costs.as_ref() }) else {
         return false;
     };
-    hybrid_beats(
-        cost,
-        &HybridCosts {
-            col_to_bm25: c.col_to_bm25,
-            bm25_to_col: c.bm25_to_col,
-            standard: c.standard,
-        },
-    )
+    hybrid_beats(cost, &HybridCosts { col_to_bm25: c.col_to_bm25, bm25_to_col: c.bm25_to_col, standard: c.standard })
 }
 pub unsafe fn sift_hybrid_choose(est: *const SiftHybridEst, costs: *mut SiftHybridCosts) -> c_int {
     unsafe {

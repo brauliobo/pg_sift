@@ -9,8 +9,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::vm_plan::{
-    SIFT_TBL_OFFMASK_WORDS, SIFT_TBL_ROWS_PER_VBLOCK, SIFT_VM_BLOCKS_PER_PAGE,
-    SIFT_VM_BLOCKS_PER_WORD, SIFT_VM_WORDS_PER_PAGE, vm_words_mark,
+    SIFT_TBL_OFFMASK_WORDS, SIFT_TBL_ROWS_PER_VBLOCK, SIFT_VM_BLOCKS_PER_PAGE, SIFT_VM_BLOCKS_PER_WORD,
+    SIFT_VM_WORDS_PER_PAGE, vm_words_mark,
 };
 use crate::vm_sweep::SIFT_VM_LOCK_SLOTS;
 
@@ -83,28 +83,15 @@ pub const fn granule_holds_all_tids(tid_min: u64, tid_max: u64, nrows: u16) -> b
 
 /// Marks the `[lo, hi]` offsets of `vb` covered by a dense granule `[tid_min, tid_max]`
 /// into `seen[0..SIFT_TBL_OFFMASK_WORDS]`.
-pub fn mark_dense_vblock_seen(
-    tid_min: u64,
-    tid_max: u64,
-    vb: u32,
-    seen: &mut [u64; SIFT_TBL_OFFMASK_WORDS],
-) {
+pub fn mark_dense_vblock_seen(tid_min: u64, tid_max: u64, vb: u32, seen: &mut [u64; SIFT_TBL_OFFMASK_WORDS]) {
     let vn = tid_min >> 16;
     let vx = tid_max >> 16;
     let vb64 = u64::from(vb);
     if vb64 < vn || vb64 > vx {
         return;
     }
-    let lo = if vb64 == vn {
-        (tid_min & 0xFFFF) as u32
-    } else {
-        1
-    };
-    let hi = if vb64 == vx {
-        (tid_max & 0xFFFF) as u32
-    } else {
-        u32::from(SIFT_TBL_ROWS_PER_VBLOCK)
-    };
+    let lo = if vb64 == vn { (tid_min & 0xFFFF) as u32 } else { 1 };
+    let hi = if vb64 == vx { (tid_max & 0xFFFF) as u32 } else { u32::from(SIFT_TBL_ROWS_PER_VBLOCK) };
     for bit in lo.saturating_sub(1)..hi {
         let w = (bit / 64) as usize;
         if w < SIFT_TBL_OFFMASK_WORDS {
@@ -128,11 +115,7 @@ pub struct F2OrphanBatch {
 impl F2OrphanBatch {
     #[must_use]
     pub fn new(limit: u64) -> Self {
-        Self {
-            limit,
-            deferred: false,
-            admitted: HashSet::new(),
-        }
+        Self { limit, deferred: false, admitted: HashSet::new() }
     }
 
     pub fn take(&mut self, tid: u64) -> bool {
@@ -157,8 +140,7 @@ pub fn vm_clear_ranges_stripe_mask(ranges: &[(u32, u32)]) -> u32 {
     let mut mask = 0u32;
     for &(lo, hi) in ranges {
         let from = u64::from(lo) / SIFT_VM_BLOCKS_PER_WORD;
-        let count =
-            (u64::from(hi) / SIFT_VM_BLOCKS_PER_WORD - from + 1).min(SIFT_VM_LOCK_SLOTS as u64);
+        let count = (u64::from(hi) / SIFT_VM_BLOCKS_PER_WORD - from + 1).min(SIFT_VM_LOCK_SLOTS as u64);
         for w in 0..count {
             let stp = ((from + w) % (SIFT_VM_LOCK_SLOTS as u64)) as u32;
             mask |= 1u32 << stp;
@@ -169,9 +151,7 @@ pub fn vm_clear_ranges_stripe_mask(ranges: &[(u32, u32)]) -> u32 {
 
 /// Groups merged `[lo, hi]` clear ranges into per-VM-page `(base, words[1021])` batches.
 #[must_use]
-pub fn vm_clear_ranges_page_batches(
-    ranges: &[(u32, u32)],
-) -> Vec<(u64, [u64; SIFT_VM_WORDS_PER_PAGE])> {
+pub fn vm_clear_ranges_page_batches(ranges: &[(u32, u32)]) -> Vec<(u64, [u64; SIFT_VM_WORDS_PER_PAGE])> {
     let mut out = Vec::new();
     let mut next = 0u64;
     let mut rest = ranges;
@@ -210,28 +190,12 @@ pub struct AlterIdxOptEval {
 
 /// Classifies one option name & optional string value for `alter_index_options_c`.
 #[must_use]
-pub fn classify_alter_index_opt(
-    name: &str,
-    arg_val: Option<&str>,
-    is_maint: bool,
-) -> AlterIdxOptEval {
+pub fn classify_alter_index_opt(name: &str, arg_val: Option<&str>, is_maint: bool) -> AlterIdxOptEval {
     if is_maint {
-        return AlterIdxOptEval {
-            is_maint: true,
-            ..Default::default()
-        };
+        return AlterIdxOptEval { is_maint: true, ..Default::default() };
     }
     let is_base = name == "base";
-    let track_changes_lock = if name == "track_changes" {
-        if arg_val == Some("off") { 2 } else { 1 }
-    } else {
-        0
-    };
+    let track_changes_lock = if name == "track_changes" { if arg_val == Some("off") { 2 } else { 1 } } else { 0 };
     let sets_def = !is_base && name != "refresh" && name != "populate";
-    AlterIdxOptEval {
-        is_maint: false,
-        sets_rebind: is_base,
-        sets_def,
-        track_changes_lock,
-    }
+    AlterIdxOptEval { is_maint: false, sets_rebind: is_base, sets_def, track_changes_lock }
 }

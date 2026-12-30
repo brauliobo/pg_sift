@@ -26,11 +26,7 @@ impl<'a> PreaggSchemaView<'a> {
     /// whose `cols` array outlives `'a`.
     #[inline]
     pub unsafe fn from_ptr(ptr: *const CColSchema) -> Option<Self> {
-        if ptr.is_null() {
-            None
-        } else {
-            Some(Self(unsafe { &*ptr }))
-        }
+        if ptr.is_null() { None } else { Some(Self(unsafe { &*ptr })) }
     }
 
     #[inline]
@@ -76,11 +72,7 @@ impl<'a> PlanSnapshotView<'a> {
     /// whose partition arrays outlive `'a`.
     #[inline]
     pub unsafe fn from_ptr(ptr: *const CPlanSnapshot) -> Option<Self> {
-        if ptr.is_null() {
-            None
-        } else {
-            Some(Self(unsafe { &*ptr }))
-        }
+        if ptr.is_null() { None } else { Some(Self(unsafe { &*ptr })) }
     }
 
     #[inline]

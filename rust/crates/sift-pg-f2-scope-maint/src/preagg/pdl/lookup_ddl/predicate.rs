@@ -39,11 +39,7 @@ pub unsafe extern "C" fn sift_list_lookup_predicate(
         Ok(ok)
     })
 }
-pub unsafe extern "C" fn sift_list_lookup_open_index(
-    oid: u32,
-    ddl: bool,
-    index: *mut *mut sift_abi::HostRel,
-) -> bool {
+pub unsafe extern "C" fn sift_list_lookup_open_index(oid: u32, ddl: bool, index: *mut *mut sift_abi::HostRel) -> bool {
     pg_call_val(|| {
         let (ok, rel) = list_lookup_open_index_rs(oid, ddl)?;
         if ok {

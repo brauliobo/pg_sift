@@ -40,16 +40,9 @@ unsafe fn read_dist_via_cb(
     dref: PreaggDistRef,
 ) -> Result<Vec<u8>, SiftError> {
     unsafe {
-        let cref = SiftPreaggDistRef {
-            off: dref.off,
-            len: dref.len,
-            mode: dref.mode,
-            count: dref.count,
-        };
+        let cref = SiftPreaggDistRef { off: dref.off, len: dref.len, mode: dref.mode, count: dref.count };
         let (mut ptr_out, mut need_free) = (core::ptr::null(), false);
-        crate::f2::preagg::common::try_host_status(|eb| {
-            dist_read(io_ctx, &cref, &mut ptr_out, &mut need_free, eb)
-        })?;
+        crate::f2::preagg::common::try_host_status(|eb| dist_read(io_ctx, &cref, &mut ptr_out, &mut need_free, eb))?;
         if ptr_out.is_null() || dref.len == 0 {
             return Ok(Vec::new());
         }
@@ -95,12 +88,7 @@ pub(crate) unsafe fn sift_rs_preagg_merge_groups_new(
         let sk_r: Vec<PreaggSketchSpec> = if nsk > 0 && !sketches.is_null() {
             opt_slice(sketches, nsk)
                 .iter()
-                .map(|s| PreaggSketchSpec {
-                    leaf: s.leaf,
-                    kind: s.kind,
-                    k: s.k,
-                    pad: s.pad,
-                })
+                .map(|s| PreaggSketchSpec { leaf: s.leaf, kind: s.kind, k: s.k, pad: s.pad })
                 .collect()
         } else {
             Vec::new()
@@ -127,11 +115,7 @@ pub(crate) unsafe fn sift_rs_preagg_merge_granule(
     unsafe {
         let st = &mut *handle.cast::<MergeGroupsState>();
         let total = (ncells as usize) * st.cd.cell_size();
-        let raw_slice = if total == 0 || cells_raw.is_null() {
-            &[][..]
-        } else {
-            opt_slice(cells_raw, total)
-        };
+        let raw_slice = if total == 0 || cells_raw.is_null() { &[][..] } else { opt_slice(cells_raw, total) };
         let remap_cb = |leaf: u16, code: u32| -> u32 {
             match remap {
                 Some(f) => f(remap_arg, leaf, code),
@@ -141,9 +125,7 @@ pub(crate) unsafe fn sift_rs_preagg_merge_granule(
         let dict_cb = |leaf: u16| -> Option<u32> { merge_dict_len(dicts, leaf) };
         let mut read_sketch_cb = |off: u32, len: u32| -> Result<Vec<u8>, SiftError> {
             let mut ptr_out = core::ptr::null();
-            crate::f2::preagg::common::try_host_status(|eb| {
-                sketch_read(io_ctx, off, len, &mut ptr_out, eb)
-            })?;
+            crate::f2::preagg::common::try_host_status(|eb| sketch_read(io_ctx, off, len, &mut ptr_out, eb))?;
             if ptr_out.is_null() || len == 0 {
                 return Ok(Vec::new());
             }
@@ -151,17 +133,10 @@ pub(crate) unsafe fn sift_rs_preagg_merge_granule(
             free_fn(ptr_out as *mut _);
             Ok(v)
         };
-        let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {
-            read_dist_via_cb(dist_read, free_fn, io_ctx, dref)
-        };
-        let ok = st.merge_granule(
-            raw_slice,
-            ncells as usize,
-            &remap_cb,
-            &dict_cb,
-            &mut read_sketch_cb,
-            &mut read_dist_cb,
-        )?;
+        let mut read_dist_cb =
+            |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> { read_dist_via_cb(dist_read, free_fn, io_ctx, dref) };
+        let ok =
+            st.merge_granule(raw_slice, ncells as usize, &remap_cb, &dict_cb, &mut read_sketch_cb, &mut read_dist_cb)?;
         if !ngroups_out.is_null() {
             *ngroups_out = st.ngroups();
         }
@@ -181,13 +156,7 @@ pub unsafe fn sift_rs_preagg_merge_emit_groups(
         let dist_buf = &mut *dist;
         let dict_cb = |leaf: u16| -> Option<u32> { merge_dict_len(dicts, leaf) };
         let (mut cells_bytes, mut dist_bytes) = (Vec::new(), Vec::new());
-        let emitted = st.emit_groups(
-            &dict_cb,
-            cells_buf.len,
-            dist_buf.len,
-            &mut cells_bytes,
-            &mut dist_bytes,
-        );
+        let emitted = st.emit_groups(&dict_cb, cells_buf.len, dist_buf.len, &mut cells_bytes, &mut dist_bytes);
         if emitted.is_some() {
             let ok1 = cells_bytes.is_empty() || part_buf_append(cells_buf, &cells_bytes);
             let ok2 = dist_bytes.is_empty() || part_buf_append(dist_buf, &dist_bytes);
@@ -214,14 +183,9 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
         let cd = &mut *cd;
         let (cd_r, dist_base) = (*cd, dist_out.len as u32);
         let total = (ncells as usize) * cd_r.cell_size();
-        let raw_slice = if total == 0 || cells_raw.is_null() {
-            &[][..]
-        } else {
-            opt_slice(cells_raw, total)
-        };
-        let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {
-            read_dist_via_cb(dist_read, free_fn, io_ctx, dref)
-        };
+        let raw_slice = if total == 0 || cells_raw.is_null() { &[][..] } else { opt_slice(cells_raw, total) };
+        let mut read_dist_cb =
+            |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> { read_dist_via_cb(dist_read, free_fn, io_ctx, dref) };
         let (mut c_bytes, mut d_bytes) = (Vec::new(), Vec::new());
         let res = pack_subtracted_cells(
             &cd_r,
@@ -278,12 +242,7 @@ pub struct SiftPlannedGranRunC {
     pub _pad: [u8; 2],
 }
 fn lineage_source(s: &SiftCompactLineageSrcC) -> LineageSrcMeta {
-    LineageSrcMeta {
-        src_gen: s.src_gen,
-        dv_gen: s.dv_gen,
-        ndead: s.ndead,
-        ngranules: s.ngranules,
-    }
+    LineageSrcMeta { src_gen: s.src_gen, dv_gen: s.dv_gen, ndead: s.ndead, ngranules: s.ngranules }
 }
 pub(crate) unsafe fn sift_rs_preagg_build_gran_runs<H: MergeRunHost>(
     sources: &[SiftCompactLineageSrcC],
@@ -308,31 +267,18 @@ pub(crate) unsafe fn sift_rs_preagg_build_gran_runs<H: MergeRunHost>(
         let src_vec: Vec<LineageSrcMeta> = sources.iter().map(lineage_source).collect();
         let gmap_vec: Vec<LineageGranMeta> = gmap
             .iter()
-            .map(|g| LineageGranMeta {
-                src_idx: g.src_idx,
-                src_granule: g.src_granule,
-                flags: g.flags,
-            })
+            .map(|g| LineageGranMeta { src_idx: g.src_idx, src_granule: g.src_granule, flags: g.flags })
             .collect();
         let bloom_opt = (!gran_att_bloom.is_null()).then(|| opt_slice(gran_att_bloom, ng as usize));
-        let folded_opt =
-            (!folded_flags.is_null()).then(|| opt_slice(folded_flags, nfolded as usize));
-        let opts = MergeRunPlanOpts {
-            has_lookup,
-            has_corrs_complete,
-            relevant_fold,
-            spec_att_bloom,
-            write_ceiling,
-        };
+        let folded_opt = (!folded_flags.is_null()).then(|| opt_slice(folded_flags, nfolded as usize));
+        let opts = MergeRunPlanOpts { has_lookup, has_corrs_complete, relevant_fold, spec_att_bloom, write_ceiling };
         let res = build_gran_runs(host, &src_vec, &gmap_vec, bloom_opt, folded_opt, opts)?;
         match res {
             Some((planned, any_rw)) if planned.len() <= runs_cap as usize => {
                 let out = opt_slice_mut(runs_out, planned.len());
                 for (dst, r) in out.iter_mut().zip(planned.iter()) {
                     *dst = SiftPlannedGranRunC {
-                        rec_ptr: r
-                            .rec_slot
-                            .map_or(core::ptr::null(), |idx| rec_ptr_of(host, idx)),
+                        rec_ptr: r.rec_slot.map_or(core::ptr::null(), |idx| rec_ptr_of(host, idx)),
                         src_gen: r.src_gen,
                         src_idx: r.src_idx,
                         src_gran: r.src_gran,

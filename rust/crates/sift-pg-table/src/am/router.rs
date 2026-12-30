@@ -1,6 +1,5 @@
 use crate::common::{
-    INVALID_OID, TABLE_ERR_WRONG_OBJECT_TYPE, cstr_str, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr,
-    tbl_pg_val, tbl_pg_void,
+    INVALID_OID, TABLE_ERR_WRONG_OBJECT_TYPE, cstr_str, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q_cstr};
 use crate::f2::ops_vtable::{SiftTableFormatOps, sift_tbl_v2_ops};
@@ -8,9 +7,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
-use sift_table_am::dispatch::{
-    CatalogForgetTarget, TableFormatMajor, catalog_forget_targets, new_file_major,
-};
+use sift_table_am::dispatch::{CatalogForgetTarget, TableFormatMajor, catalog_forget_targets, new_file_major};
 const ACCESS_EXCL_LOCK: i64 = 8;
 use crate::host::sift_new_relation_format_major;
 use sift_pg_base::abi::consts::SIFT_FMT_EMPTY;
@@ -28,12 +25,7 @@ fn table_format_ops_table() -> [(u16, *const SiftTableFormatOps); 2] {
 #[inline]
 pub fn tbl_ops_ptr(major: u16) -> Result<*const SiftTableFormatOps, SiftError> {
     let table = table_format_ops_table();
-    crate::common::router_ops_or_err(
-        "sift_table",
-        major,
-        &table,
-        "Install the pg_sift release that wrote the table.",
-    )
+    crate::common::router_ops_or_err("sift_table", major, &table, "Install the pg_sift release that wrote the table.")
 }
 pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
     for target in catalog_forget_targets(tier) {
@@ -74,9 +66,7 @@ pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
         })
     };
 }
-pub unsafe extern "C" fn sift_tbl_new_file_ops(
-    rel: *mut sift_abi::HostRel,
-) -> *const SiftTableFormatOps {
+pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *const SiftTableFormatOps {
     unsafe {
         tbl_pg_cptr(rel, || {
             let from = crate::am::utility_pg::rewrite_source_impl(rel)?;
@@ -90,10 +80,7 @@ pub unsafe extern "C" fn sift_tbl_new_file_ops(
                 let _ = crate::f2::pg::close_relation(old_rel, 0);
                 let _ = ops;
                 let old_raw = major;
-                match (
-                    TableFormatMajor::from_u16(req_raw),
-                    TableFormatMajor::from_u16(old_raw),
-                ) {
+                match (TableFormatMajor::from_u16(req_raw), TableFormatMajor::from_u16(old_raw)) {
                     (Ok(req), Ok(old)) => new_file_major(req, Some(old)).as_u16(),
                     _ => req_raw.max(old_raw),
                 }
@@ -162,8 +149,7 @@ fn oid_is_f2_pair(relid: u32) -> Result<(bool, bool), SiftError> {
     let mut f2 = false;
     if is_s {
         let r = crate::f2::pg::open_table(relid, 0)?;
-        f2 = unsafe { sift_tbl_is_table(r) }
-            && crate::f2::tuple::resolve_major(r)? == u64::from(SIFT_FORMAT2_MAJOR);
+        f2 = unsafe { sift_tbl_is_table(r) } && crate::f2::tuple::resolve_major(r)? == u64::from(SIFT_FORMAT2_MAJOR);
         let _ = crate::f2::pg::close_table(r, 0);
     }
     Ok((f2, is_s))

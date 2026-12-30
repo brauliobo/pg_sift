@@ -41,11 +41,7 @@ impl ExtraDsets {
         }
     }
 
-    pub(crate) unsafe fn apply_to(
-        &self,
-        sc_ptr: *const CScopeHandle,
-        out_ptr: *mut SiftScopeCubeAccC,
-    ) {
+    pub(crate) unsafe fn apply_to(&self, sc_ptr: *const CScopeHandle, out_ptr: *mut SiftScopeCubeAccC) {
         unsafe {
             let sc = &*sc_ptr;
             let p = &*sc.entity.arg;
@@ -56,12 +52,7 @@ impl ExtraDsets {
                 if self.overflow[d] {
                     sift_scube_dset_append(out_ptr, d as u32, ptr::null(), 1);
                 } else if !self.ids[d].is_empty() {
-                    sift_scube_dset_append(
-                        out_ptr,
-                        d as u32,
-                        self.ids[d].as_ptr(),
-                        self.ids[d].len() as u32,
-                    );
+                    sift_scube_dset_append(out_ptr, d as u32, self.ids[d].as_ptr(), self.ids[d].len() as u32);
                 }
             }
         }
@@ -150,12 +141,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
             return Ok(());
         }
         let sc = &*sc_ptr;
-        let span = SiftScopeSpanC {
-            lo,
-            hi,
-            all: false,
-            hi_open: false,
-        };
+        let span = SiftScopeSpanC { lo, hi, all: false, hi_open: false };
         let (cubes, mut has) = fetch_member_cubes((&raw const sc.entity).cast(), &all, span)?;
         let n = all.len();
         let mut sub_q = *q_ptr.cast::<SiftScopeQueryNeedsC>();
@@ -171,12 +157,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
                 if at < n && has[at] {
                     sift_scube_flatten_leaves(cubes.add(at));
                     let mut sub_ok = false;
-                    let st = sift_rs_f2a_scope_cube_take_out(
-                        out_ptr,
-                        cubes.add(at),
-                        &sub_q,
-                        &mut sub_ok,
-                    );
+                    let st = sift_rs_f2a_scope_cube_take_out(out_ptr, cubes.add(at), &sub_q, &mut sub_ok);
                     if st.is_err() {
                         status = st;
                         break;

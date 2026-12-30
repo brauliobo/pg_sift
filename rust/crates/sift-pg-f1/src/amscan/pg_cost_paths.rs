@@ -12,8 +12,7 @@ use crate::host::sift_rs_col_is_scope_journal;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, index_close, index_open, list_at, list_free, list_len, list_pair, opt_str,
-    palloc_cur,
+    ACCESS_SHARE_LOCK, index_close, index_open, list_at, list_free, list_len, list_pair, opt_str, palloc_cur,
 };
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::table::col_am::preds::sift_rs_col_handed_sel;
@@ -39,12 +38,7 @@ struct SetMemoEntry {
 }
 impl Default for SetMemoEntry {
     fn default() -> Self {
-        Self {
-            arr: ptr::null_mut(),
-            arr_sz: 0,
-            keys: ptr::null_mut(),
-            nkeys: 0,
-        }
+        Self { arr: ptr::null_mut(), arr_sz: 0, keys: ptr::null_mut(), nkeys: 0 }
     }
 }
 struct SetMemoState {
@@ -124,8 +118,7 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
                 for i in 0..st.used {
                     let e = st.entries[i];
                     if e.arr_sz == arr_sz
-                        && crate::guard::opt_slice(e.arr, arr_sz)
-                            == crate::guard::opt_slice(arr_ptr, arr_sz)
+                        && crate::guard::opt_slice(e.arr, arr_sz) == crate::guard::opt_slice(arr_ptr, arr_sz)
                     {
                         return Some((e.keys, e.nkeys));
                     }
@@ -140,11 +133,7 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
         let el = rd.4.cast::<usize>();
         let nl = rd.5.cast::<bool>();
         let n = rd.6.max(0) as usize;
-        let alloc_cx = if !cx.is_null() {
-            cx
-        } else {
-            crate::root::pg_callbacks::cur_mcxt()
-        };
+        let alloc_cx = if !cx.is_null() { cx } else { crate::root::pg_callbacks::cur_mcxt() };
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(alloc_cx);
         let vals_res = palloc_cur(n.max(1) * size_of::<i64>(), false);
         drop(_old_mcxt);
@@ -178,12 +167,7 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
                     let mut st = cell.borrow_mut();
                     if st.used < 4 {
                         let idx = st.used;
-                        st.entries[idx] = SetMemoEntry {
-                            arr: arr_copy,
-                            arr_sz,
-                            keys: vals,
-                            nkeys: m as i32,
-                        };
+                        st.entries[idx] = SetMemoEntry { arr: arr_copy, arr_sz, keys: vals, nkeys: m as i32 };
                         st.used += 1;
                     }
                 });
@@ -223,11 +207,7 @@ unsafe fn clause_range(
     let ctype = ri.1;
     let cval = ri.6;
     let ltype = unsafe { pg::expr_type(left.cast()) }?;
-    let rtype = if tag == TAG_OPER_EXPR {
-        ctype
-    } else {
-        unsafe { pg::get_element_type(ctype) }?
-    };
+    let rtype = if tag == TAG_OPER_EXPR { ctype } else { unsafe { pg::get_element_type(ctype) }? };
     let rx = unsafe { pg::xtime_pair(ltype, rtype, false, 0, 0) }?;
     if rx.0 {
         if tag != TAG_OPER_EXPR {
@@ -254,12 +234,7 @@ unsafe fn clause_range(
     }
     let ra = unsafe { pg::datum_get_array_type_p(cval, false) }?;
     let et = ra.1;
-    if strat != BT_EQUAL
-        || !matches!(
-            et,
-            INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-        )
-    {
+    if strat != BT_EQUAL || !matches!(et, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID) {
         return Ok(false);
     }
     let (keys, nk) = sorted_keys(cval, et)?;
@@ -419,10 +394,8 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 let leaf = *first_ptr.add(1);
                 let pagg = rcr.p4.cast::<SiftCPaggSpecC>();
                 o.is_ordered = true;
-                o.ordered_whole = pair
-                    || (leaf >= 0
-                        && !pagg.is_null()
-                        && (*pagg).glayout[leaf as usize] == F1_CGORD_OL_WHOLE);
+                o.ordered_whole =
+                    pair || (leaf >= 0 && !pagg.is_null() && (*pagg).glayout[leaf as usize] == F1_CGORD_OL_WHOLE);
                 o.ordered_groups = if pair && !rp.1.is_null() {
                     1.0
                 } else if pair {
@@ -445,11 +418,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             o.z = z0.cast();
             index_close(irel, ACCESS_SHARE_LOCK)?;
             irel_open = false;
-            o.ios_var_cols = if o.is_index_only {
-                ios_var_columns(&rii, &rrel)?
-            } else {
-                0
-            };
+            o.ios_var_cols = if o.is_index_only { ios_var_columns(&rii, &rrel)? } else { 0 };
             let rroot = pg::query_info(root);
             let ic_list = rp.1;
             if rroot.7 {
@@ -458,8 +427,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ric.1.cast()) {
                         let rri = pg::pseudoconstant(ri);
                         if pg::f1a1_exec_param_of_parent(rri.0.cast(), root)? {
-                            o.rescan =
-                                0.9 * (rrel.8 * env.seq_page_cost + rrel.9 * env.cpu_tuple_cost);
+                            o.rescan = 0.9 * (rrel.8 * env.seq_page_cost + rrel.9 * env.cpu_tuple_cost);
                         }
                     }
                 }
@@ -486,11 +454,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     let cl = rri.0;
                     let ci = node_inspect(cl.cast());
                     let tag = ci.0;
-                    let opno = if tag == TAG_OPER_EXPR || tag == TAG_SAO_EXPR {
-                        ci.1
-                    } else {
-                        0
-                    };
+                    let opno = if tag == TAG_OPER_EXPR || tag == TAG_SAO_EXPR { ci.1 } else { 0 };
                     let q = &mut *qs.add(qi);
                     qi += 1;
                     q.col = col;
@@ -500,11 +464,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     q.is_sao = tag == TAG_SAO_EXPR;
                     q.is_nulltest = tag == TAG_NULL_TEST;
                     q.use_or = q.is_sao && ci.4;
-                    q.strategy = if opno != 0 {
-                        pg::get_op_opfamily_strategy(opno, opf)? as i32
-                    } else {
-                        0
-                    };
+                    q.strategy = if opno != 0 { pg::get_op_opfamily_strategy(opno, opf)? as i32 } else { 0 };
                     q.is_prefix = q.is_op && prefix_clause(ci.3.cast(), q.strategy)?;
                     let rcs = pg::clause_selectivity(root, ri.cast(), rrel.6)?;
                     q.sel = rcs;
@@ -516,26 +476,12 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     };
                     if !o.z.is_null() {
                         let zref = &*o.z;
-                        if leaf >= 0
-                            && leaf < zref.ncols
-                            && !(*zref.lo.add(leaf as usize)).is_null()
-                        {
+                        if leaf >= 0 && leaf < zref.ncols && !(*zref.lo.add(leaf as usize)).is_null() {
                             let mut set_p = ptr::null();
-                            q.has_range = clause_range(
-                                root,
-                                opf,
-                                cl.cast(),
-                                &mut q.lo,
-                                &mut q.hi,
-                                &mut set_p,
-                                &mut q.nset,
-                            )?;
+                            q.has_range =
+                                clause_range(root, opf, cl.cast(), &mut q.lo, &mut q.hi, &mut set_p, &mut q.nset)?;
                             q.set = set_p;
-                            if !q.has_range
-                                && q.is_op
-                                && list_len(ci.3.cast()) == 2
-                                && q.strategy == BT_EQUAL
-                            {
+                            if !q.has_range && q.is_op && list_len(ci.3.cast()) == 2 && q.strategy == BT_EQUAL {
                                 let (p0, p1) = list_pair(ci.3.cast());
                                 let a0 = node_inspect(p0.cast());
                                 let a1 = node_inspect(p1.cast());

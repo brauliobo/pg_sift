@@ -1,6 +1,5 @@
 use crate::abi::vec::{
-    SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_INTERVAL, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW,
-    SVEC_UUID,
+    SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_INTERVAL, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;

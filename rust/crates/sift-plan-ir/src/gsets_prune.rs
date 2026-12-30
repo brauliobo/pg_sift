@@ -63,32 +63,16 @@ pub enum GsetExprIr {
 /// Compact join-tree node for `collect_rti_quals`.
 #[derive(Clone, Debug)]
 pub enum GsetJoinNode {
-    RangeTblRef {
-        rti: u32,
-    },
-    From {
-        children: Vec<u32>,
-        qual: Option<u32>,
-    },
-    Join {
-        kind: GsetJoinKind,
-        larg: u32,
-        rarg: u32,
-        qual: Option<u32>,
-    },
+    RangeTblRef { rti: u32 },
+    From { children: Vec<u32>, qual: Option<u32> },
+    Join { kind: GsetJoinKind, larg: u32, rarg: u32, qual: Option<u32> },
 }
 
 /// Compact set-operation node for `union_all_setop_has_rti`.
 #[derive(Clone, Debug)]
 pub enum GsetSetOpNode {
-    RangeTblRef {
-        rti: u32,
-    },
-    SetOp {
-        is_union_all: bool,
-        larg: u32,
-        rarg: u32,
-    },
+    RangeTblRef { rti: u32 },
+    SetOp { is_union_all: bool, larg: u32, rarg: u32 },
 }
 
 /// RTE descriptor inside one `GsetQueryIr`.
@@ -102,14 +86,8 @@ pub struct GsetRteIr {
 /// Relevant RTE kinds for demand propagation.
 #[derive(Clone, Debug)]
 pub enum GsetRteKind {
-    Subquery {
-        query_id: u32,
-    },
-    Cte {
-        name: String,
-        levelsup: u32,
-        self_reference: bool,
-    },
+    Subquery { query_id: u32 },
+    Cte { name: String, levelsup: u32, self_reference: bool },
     Other,
 }
 
@@ -268,10 +246,7 @@ impl GsetPruneGraph {
                 }
                 GsetBoolOp::Not => {
                     if let [arg_id] = args.as_slice()
-                        && let Some(GsetExprIr::NullTest {
-                            is_not_null: false,
-                            arg,
-                        }) = self.exprs.get(*arg_id as usize)
+                        && let Some(GsetExprIr::NullTest { is_not_null: false, arg }) = self.exprs.get(*arg_id as usize)
                     {
                         self.expr_null_if_var_null(*arg, rti, &mut out);
                     }
@@ -307,12 +282,7 @@ impl GsetPruneGraph {
                 }
                 false
             }
-            GsetJoinNode::Join {
-                kind,
-                larg,
-                rarg,
-                qual,
-            } => {
+            GsetJoinNode::Join { kind, larg, rarg, qual } => {
                 if self.collect_rti_quals(*larg, rti, quals) {
                     if let Some(q) = qual
                         && matches!(kind, GsetJoinKind::Inner | GsetJoinKind::Right)
@@ -345,11 +315,7 @@ impl GsetPruneGraph {
                 }
                 true
             }
-            GsetSetOpNode::SetOp {
-                is_union_all,
-                larg,
-                rarg,
-            } => {
+            GsetSetOpNode::SetOp { is_union_all, larg, rarg } => {
                 *is_union_all
                     && self.union_all_setop_has_rti(*larg, rti, found)
                     && self.union_all_setop_has_rti(*rarg, rti, found)
@@ -361,17 +327,10 @@ impl GsetPruneGraph {
         if q.window_partitions.is_empty() {
             return false;
         }
-        q.window_partitions
-            .iter()
-            .all(|parts| !parts.is_empty() && parts.contains(&(rti, attno)))
+        q.window_partitions.iter().all(|parts| !parts.is_empty() && parts.contains(&(rti, attno)))
     }
 
-    fn rti_demanded_notnull(
-        &self,
-        demands: &HashMap<u32, BTreeSet<i16>>,
-        reader_id: u32,
-        rti: u32,
-    ) -> BTreeSet<i16> {
+    fn rti_demanded_notnull(&self, demands: &HashMap<u32, BTreeSet<i16>>, reader_id: u32, rti: u32) -> BTreeSet<i16> {
         let mut demanded = BTreeSet::new();
         let Some(reader) = self.queries.get(reader_id as usize) else {
             return demanded;
@@ -379,12 +338,7 @@ impl GsetPruneGraph {
         if !reader.is_select || rti < 1 || rti > reader.n_rtes {
             return demanded;
         }
-        if reader
-            .rtes
-            .iter()
-            .find(|r| r.rti == rti)
-            .is_some_and(|r| r.has_security_quals)
-        {
+        if reader.rtes.iter().find(|r| r.rti == rti).is_some_and(|r| r.has_security_quals) {
             return demanded;
         }
 
@@ -429,8 +383,7 @@ impl GsetPruneGraph {
                 }
                 if te.plain_var_rti == rti
                     && te.plain_var_attno > 0
-                    && (!reader.has_window_funcs
-                        || Self::window_isolates_var(reader, rti, te.plain_var_attno))
+                    && (!reader.has_window_funcs || Self::window_isolates_var(reader, rti, te.plain_var_attno))
                 {
                     demanded.insert(te.plain_var_attno);
                 }
@@ -477,18 +430,13 @@ impl GsetPruneGraph {
 
         // Preserve PostgreSQL's parser invariant: every groupClause ref must appear in some kept set.
         for &gref in &q.group_clause_refs {
-            let covered = kept_indices
-                .iter()
-                .any(|&idx| q.expanded_sets[idx as usize].contains(&gref));
+            let covered = kept_indices.iter().any(|&idx| q.expanded_sets[idx as usize].contains(&gref));
             if !covered {
                 return None;
             }
         }
 
-        Some(GsetPruneAction {
-            query_id: qid,
-            kept_set_indices: kept_indices,
-        })
+        Some(GsetPruneAction { query_id: qid, kept_set_indices: kept_indices })
     }
 
     fn scan_rtable_for_cte(
@@ -505,12 +453,7 @@ impl GsetPruneGraph {
             return;
         };
         for rte in &q.rtes {
-            let GsetRteKind::Cte {
-                name,
-                levelsup,
-                self_reference,
-            } = &rte.kind
-            else {
+            let GsetRteKind::Cte { name, levelsup, self_reference } = &rte.kind else {
                 continue;
             };
             if *self_reference || *levelsup != depth || name != cte_name {
@@ -549,30 +492,14 @@ impl GsetPruneGraph {
         };
         for rte in &q.rtes {
             if let GsetRteKind::Subquery { query_id } = rte.kind {
-                self.visit_cte_reader_subquery(
-                    demands,
-                    query_id,
-                    cte_name,
-                    depth + 1,
-                    found,
-                    aborted,
-                    demand,
-                );
+                self.visit_cte_reader_subquery(demands, query_id, cte_name, depth + 1, found, aborted, demand);
                 if *aborted {
                     return;
                 }
             }
         }
         for &sub_qid in &q.sublink_queries {
-            self.visit_cte_reader_subquery(
-                demands,
-                sub_qid,
-                cte_name,
-                depth + 1,
-                found,
-                aborted,
-                demand,
-            );
+            self.visit_cte_reader_subquery(demands, sub_qid, cte_name, depth + 1, found, aborted, demand);
             if *aborted {
                 return;
             }
@@ -580,15 +507,7 @@ impl GsetPruneGraph {
         if walk_ctes {
             for cte in &q.ctes {
                 if let Some(body_qid) = cte.body_query_id {
-                    self.visit_cte_reader_subquery(
-                        demands,
-                        body_qid,
-                        cte_name,
-                        depth + 1,
-                        found,
-                        aborted,
-                        demand,
-                    );
+                    self.visit_cte_reader_subquery(demands, body_qid, cte_name, depth + 1, found, aborted, demand);
                     if *aborted {
                         return;
                     }
@@ -631,41 +550,16 @@ impl GsetPruneGraph {
         let mut aborted = false;
         let mut demand: Option<BTreeSet<i16>> = None;
 
-        self.scan_rtable_for_cte(
-            demands,
-            owner_id,
-            &cte.name,
-            0,
-            &mut found,
-            &mut aborted,
-            &mut demand,
-        );
+        self.scan_rtable_for_cte(demands, owner_id, &cte.name, 0, &mut found, &mut aborted, &mut demand);
         if !aborted {
-            self.find_cte_readers(
-                demands,
-                owner_id,
-                &cte.name,
-                0,
-                false,
-                &mut found,
-                &mut aborted,
-                &mut demand,
-            );
+            self.find_cte_readers(demands, owner_id, &cte.name, 0, false, &mut found, &mut aborted, &mut demand);
         }
         for later in &owner.ctes[cte_idx + 1..] {
             if aborted {
                 break;
             }
             if let Some(body_qid) = later.body_query_id {
-                self.visit_cte_reader_subquery(
-                    demands,
-                    body_qid,
-                    &cte.name,
-                    1,
-                    &mut found,
-                    &mut aborted,
-                    &mut demand,
-                );
+                self.visit_cte_reader_subquery(demands, body_qid, &cte.name, 1, &mut found, &mut aborted, &mut demand);
             }
         }
         if aborted || found == 0 || found != cte.refcount {

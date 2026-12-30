@@ -2,17 +2,12 @@
 //! bulk-run state machines (`sift-f2-fsm`).
 
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};
-use sift_f2_fsm::slab::{
-    SlabDirectory, slab_init, slab_mark_allocated,
-};
+use sift_f2_fsm::slab::{SlabDirectory, slab_init, slab_mark_allocated};
 use sift_f2_fsm::slab_reclaim::{
-    build_relocated_chain_page, pending_meta_reclaimable_blocks, plan_host_move,
-    plan_sparse_repack_floor, plan_tail_slab_move, slabs_drop_in_table, slabs_idle_from_table,
-    spills_into_empty_tail_slab,
+    build_relocated_chain_page, pending_meta_reclaimable_blocks, plan_host_move, plan_sparse_repack_floor,
+    plan_tail_slab_move, slabs_drop_in_table, slabs_idle_from_table, spills_into_empty_tail_slab,
 };
-use sift_f2_fsm::wire::{
-    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SiftFsmExtent,
-};
+use sift_f2_fsm::wire::{INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SiftFsmExtent};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::BlockNo;
 
@@ -26,20 +21,8 @@ fn slab_reclaim_host_move_tail_and_idle_drop() {
     let idle = slabs_idle_from_table(&slabs, mf, BlockNo::new(96), false, true, false);
     assert_eq!(idle.len(), 1);
     assert_eq!((idle[0].start, idle[0].nblocks), (72, 24));
-    assert!(!spills_into_empty_tail_slab(
-        &slabs,
-        BlockNo::new(96),
-        mf,
-        &idle,
-        31
-    ));
-    assert!(spills_into_empty_tail_slab(
-        &slabs,
-        BlockNo::new(96),
-        mf,
-        &idle,
-        32
-    ));
+    assert!(!spills_into_empty_tail_slab(&slabs, BlockNo::new(96), mf, &idle, 31));
+    assert!(spills_into_empty_tail_slab(&slabs, BlockNo::new(96), mf, &idle, 32));
 
     slabs_drop_in_table(&mut slabs, &mut mf, &idle);
     assert_eq!(slabs.len(), 2);
@@ -62,10 +45,7 @@ fn slab_reclaim_host_move_tail_and_idle_drop() {
     let mut old_host = slab_init(BlockNo::new(300), 16).expect("host");
     slab_mark_allocated(&mut old_host, BlockNo::new(300)).expect("host page");
     let lower = slab_init(BlockNo::new(100), 16).expect("lower");
-    let cp = FsmChainPage {
-        chain: 0,
-        slabs: vec![old_host, lower],
-    };
+    let cp = FsmChainPage { chain: 0, slabs: vec![old_host, lower] };
     let mut dir = SlabDirectory {
         page_blks: vec![BlockNo::new(1), BlockNo::new(300)],
         chain_pages: vec![cp],
@@ -77,33 +57,22 @@ fn slab_reclaim_host_move_tail_and_idle_drop() {
     assert_eq!(mv.owner_blk, BlockNo::new(300));
     assert_eq!(mv.target_start, BlockNo::new(100));
 
-    let rebuilt = build_relocated_chain_page(
-        &dir.chain_pages[0].slabs,
-        0,
-        BlockNo::new(300),
-        1,
-        BlockNo::new(100),
-    )
-    .expect("rebuilt chain page");
+    let rebuilt = build_relocated_chain_page(&dir.chain_pages[0].slabs, 0, BlockNo::new(300), 1, BlockNo::new(100))
+        .expect("rebuilt chain page");
     assert_eq!(rebuilt.slabs[0].start, 100);
     assert_eq!(rebuilt.slabs[1].start, 300);
     assert_eq!(plan_sparse_repack_floor(&dir, &root), None);
 
     // Pending meta reclaimable blocks.
     assert_eq!(pending_meta_reclaimable_blocks(4, true, 16, 4, 20, 4), 16);
-    assert_eq!(
-        pending_meta_reclaimable_blocks(2, true, 32, 10, 20, 4),
-        32 - 8
-    );
+    assert_eq!(pending_meta_reclaimable_blocks(2, true, 32, 10, 20, 4), 32 - 8);
     assert_eq!(pending_meta_reclaimable_blocks(0, true, 16, 4, 20, 4), 0);
 }
 
 #[test]
 fn repack_lists_skips_wal_snapshot_conflict_under_exclusive_lock() {
     use core::cell::RefCell;
-    use sift_f2_fsm::repack::{
-        RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, repack_lists,
-    };
+    use sift_f2_fsm::repack::{RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, repack_lists};
     use sift_host::SiftError;
 
     struct MockHost {
@@ -133,12 +102,7 @@ fn repack_lists_skips_wal_snapshot_conflict_under_exclusive_lock() {
         fn quarantine_lag(&self, _held: u64) -> Result<u64, SiftError> {
             Ok(INVALID_FULL_XID)
         }
-        fn bridge_fenced(
-            &self,
-            _start: u32,
-            _nblocks: u32,
-            _safexid: u64,
-        ) -> Result<bool, SiftError> {
+        fn bridge_fenced(&self, _start: u32, _nblocks: u32, _safexid: u64) -> Result<bool, SiftError> {
             Ok(false)
         }
         fn wal_snapshot_conflict(&self, max_matured: u64) -> Result<(), SiftError> {
@@ -176,13 +140,7 @@ fn repack_lists_skips_wal_snapshot_conflict_under_exclusive_lock() {
         let mut q_buf = [0u8; BLCKSZ];
         q.encode_into(&mut q_buf, true).expect("encode q");
 
-        MockHost {
-            root: root_buf,
-            q_blk,
-            q_page: q_buf,
-            hw: 40,
-            conflicts: RefCell::new(Vec::new()),
-        }
+        MockHost { root: root_buf, q_blk, q_page: q_buf, hw: 40, conflicts: RefCell::new(Vec::new()) }
     };
 
     let base_env = RepackEnv {
@@ -201,8 +159,7 @@ fn repack_lists_skips_wal_snapshot_conflict_under_exclusive_lock() {
     };
 
     let host_online = make_host();
-    let (freed, _) =
-        repack_lists(&host_online, &base_env, true, RepackMode::Reclaim).expect("online");
+    let (freed, _) = repack_lists(&host_online, &base_env, true, RepackMode::Reclaim).expect("online");
     assert_eq!(freed, 8);
     assert_eq!(*host_online.conflicts.borrow(), vec![500]);
 
@@ -243,40 +200,25 @@ fn rehome_sparse_lists_bounds_list_next_under_lsn_churn() {
         }
         fn list_next(&self, _cls: i32, blk: u32) -> Result<u32, SiftError> {
             self.list_next_calls.set(self.list_next_calls.get() + 1);
-            if blk < L {
-                Ok(blk + 1)
-            } else {
-                Ok(INVALID_BLK)
-            }
+            if blk < L { Ok(blk + 1) } else { Ok(INVALID_BLK) }
         }
         fn rehome_list_page(&self, _cls: i32, _prev: u32, blk: u32) -> Result<u32, SiftError> {
             Ok(blk)
         }
     }
 
-    let host = CountingSparseHost {
-        lsn: Cell::new(100),
-        list_next_calls: Cell::new(0),
-    };
+    let host = CountingSparseHost { lsn: Cell::new(100), list_next_calls: Cell::new(0) };
     let mut cache = SparseCursorCache::new();
-    let loc = RelLocator {
-        spc_oid: 1,
-        db_oid: 2,
-        rel_number: 3,
-    };
+    let loc = RelLocator { spc_oid: 1, db_oid: 2, rel_number: 3 };
 
     // Advance cursor deep into the 512-page list across 4 steady calls (skip -> 256).
     let mut max_steady = 0u32;
     for _ in 0..4 {
         host.list_next_calls.set(0);
-        let _ = rehome_sparse_lists(&mut cache, loc, &host, MAX_PAGES, SCAN_MAX)
-            .expect("steady rehome");
+        let _ = rehome_sparse_lists(&mut cache, loc, &host, MAX_PAGES, SCAN_MAX).expect("steady rehome");
         let calls = host.list_next_calls.get();
         max_steady = max_steady.max(calls);
-        assert!(
-            calls <= SCAN_MAX,
-            "steady call exceeded scan_max: {calls} > {SCAN_MAX}"
-        );
+        assert!(calls <= SCAN_MAX, "steady call exceeded scan_max: {calls} > {SCAN_MAX}");
     }
 
     // Now increment root_lsn between calls so cur.root_lsn != lsn triggers catch-up.
@@ -284,14 +226,10 @@ fn rehome_sparse_lists_bounds_list_next_under_lsn_churn() {
     for step in 0..8 {
         host.lsn.set(200 + step);
         host.list_next_calls.set(0);
-        let _ = rehome_sparse_lists(&mut cache, loc, &host, MAX_PAGES, SCAN_MAX)
-            .expect("churn rehome");
+        let _ = rehome_sparse_lists(&mut cache, loc, &host, MAX_PAGES, SCAN_MAX).expect("churn rehome");
         let calls = host.list_next_calls.get();
         max_churn = max_churn.max(calls);
-        assert!(
-            calls <= SCAN_MAX,
-            "lsn-churn step {step} exceeded scan_max: {calls} > {SCAN_MAX}"
-        );
+        assert!(calls <= SCAN_MAX, "lsn-churn step {step} exceeded scan_max: {calls} > {SCAN_MAX}");
     }
     eprintln!(
         "rehome_sparse_lists_bench: L={L} scan_max={SCAN_MAX} max_steady_list_next={max_steady} max_churn_list_next={max_churn}"
@@ -363,17 +301,9 @@ fn online_reclaim_coalesced_scan_drops_chain_reads_from_3x_to_1x_and_0x() {
             64 * 1024 * 1024
         }
         fn pin_heap(&self) {}
-        fn read_page(
-            &self,
-            _rel: RelHandle,
-            blk: u32,
-            dst: &mut [u8; BLCKSZ],
-        ) -> Result<(), SiftError> {
+        fn read_page(&self, _rel: RelHandle, blk: u32, dst: &mut [u8; BLCKSZ]) -> Result<(), SiftError> {
             self.chain_reads.set(self.chain_reads.get() + 1);
-            let src = self
-                .pages
-                .get(&blk)
-                .ok_or_else(|| SiftError::invalid(format!("missing page {blk}")))?;
+            let src = self.pages.get(&blk).ok_or_else(|| SiftError::invalid(format!("missing page {blk}")))?;
             dst[..BLCKSZ].copy_from_slice(src);
             Ok(())
         }
@@ -389,12 +319,7 @@ fn online_reclaim_coalesced_scan_drops_chain_reads_from_3x_to_1x_and_0x() {
         fn lz4_decompress(&self, _src: &[u8], _dst: &mut [u8]) -> Result<(), SiftError> {
             Err(SiftError::invalid("unused"))
         }
-        fn zstd_compress(
-            &self,
-            _src: &[u8],
-            _level: i32,
-            _dst: &mut [u8],
-        ) -> Result<usize, SiftError> {
+        fn zstd_compress(&self, _src: &[u8], _level: i32, _dst: &mut [u8]) -> Result<usize, SiftError> {
             Err(SiftError::invalid("unused"))
         }
         fn zstd_decompress(&self, _src: &[u8], _dst: &mut [u8]) -> Result<(), SiftError> {
@@ -431,20 +356,14 @@ fn online_reclaim_coalesced_scan_drops_chain_reads_from_3x_to_1x_and_0x() {
             slab_mark_allocated(&mut s, BlockNo::new(b)).expect("chain alloc");
         }
         free_total += 3;
-        let cp = FsmChainPage {
-            chain: chain_starts.get(idx + 1).copied().unwrap_or(0),
-            slabs: vec![s],
-        };
+        let cp = FsmChainPage { chain: chain_starts.get(idx + 1).copied().unwrap_or(0), slabs: vec![s] };
         let mut buf = [0u8; BLCKSZ];
         cp.encode_into(&mut buf, true).expect("encode chain");
         pages.insert(start, buf);
     }
     root.meta.meta_free_count = free_total; // 36 > reserve(16) + min_trim(8)
 
-    let host = CountingChainHost {
-        pages,
-        chain_reads: Cell::new(0),
-    };
+    let host = CountingChainHost { pages, chain_reads: Cell::new(0) };
     let rel = RelHandle::null();
     let loc = RelLocator::new(1, 2, 3);
     let hw = 4096u32;
@@ -464,8 +383,7 @@ fn online_reclaim_coalesced_scan_drops_chain_reads_from_3x_to_1x_and_0x() {
     // Coalesced call 1 (cold cache / changed root): exactly 1x chain walk (4 reads).
     let mut neg_cache = OnlineReclaimNegativeCache::new();
     host.chain_reads.set(0);
-    let p1 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache)
-        .expect("p1");
+    let p1 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache).expect("p1");
     let coalesced_cold_reads = host.chain_reads.get();
     assert_eq!(coalesced_cold_reads, 4);
     assert!(p1.scanned);
@@ -476,8 +394,7 @@ fn online_reclaim_coalesced_scan_drops_chain_reads_from_3x_to_1x_and_0x() {
 
     // Coalesced call 2 (unchanged root_lsn & hw): 0x chain reads!
     host.chain_reads.set(0);
-    let p2 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache)
-        .expect("p2");
+    let p2 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache).expect("p2");
     let coalesced_warm_reads = host.chain_reads.get();
     assert_eq!(coalesced_warm_reads, 0);
     assert!(!p2.scanned);
@@ -485,8 +402,7 @@ fn online_reclaim_coalesced_scan_drops_chain_reads_from_3x_to_1x_and_0x() {
     // Coalesced call 3 (root_lsn advanced with identical chain_stamp/meta_free_count): 1x chain walk (4 reads).
     root.page_lsn = 501;
     host.chain_reads.set(0);
-    let p3 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache)
-        .expect("p3");
+    let p3 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache).expect("p3");
     let coalesced_changed_reads = host.chain_reads.get();
     assert_eq!(coalesced_changed_reads, 4);
     assert!(p3.scanned);
@@ -513,10 +429,7 @@ fn pick_free_slab_owner_prefers_lowest_start_and_ignores_skip_hint_when_bloated(
     let mut c1_host = slab_init(BlockNo::new(5000), 64).expect("c1_host");
     slab_mark_allocated(&mut c1_host, BlockNo::new(5000)).expect("c1_host blk");
     slab_mark_allocated(&mut c1_host, BlockNo::new(5001)).expect("c1_host used");
-    let cp1 = FsmChainPage {
-        chain: 1000,
-        slabs: vec![c1_host],
-    };
+    let cp1 = FsmChainPage { chain: 1000, slabs: vec![c1_host] };
     let mut cp1_buf = [0u8; BLCKSZ];
     cp1.encode_into(&mut cp1_buf, true).expect("encode cp1");
 
@@ -524,10 +437,7 @@ fn pick_free_slab_owner_prefers_lowest_start_and_ignores_skip_hint_when_bloated(
     let mut c2_host = slab_init(BlockNo::new(1000), 64).expect("c2_host");
     slab_mark_allocated(&mut c2_host, BlockNo::new(1000)).expect("c2_host blk");
     slab_mark_allocated(&mut c2_host, BlockNo::new(1001)).expect("c2_host used");
-    let cp2 = FsmChainPage {
-        chain: 0,
-        slabs: vec![c2_host],
-    };
+    let cp2 = FsmChainPage { chain: 0, slabs: vec![c2_host] };
     let mut cp2_buf = [0u8; BLCKSZ];
     cp2.encode_into(&mut cp2_buf, true).expect("encode cp2");
 
@@ -539,9 +449,7 @@ fn pick_free_slab_owner_prefers_lowest_start_and_ignores_skip_hint_when_bloated(
     pages.insert(1000u32, cp2_buf);
 
     let (owner, slab_idx, new_hint) =
-        pick_free_slab_owner(&root_buf, true, 5000, |blk| Ok(pages[&blk]))
-            .expect("pick")
-            .expect("some owner");
+        pick_free_slab_owner(&root_buf, true, 5000, |blk| Ok(pages[&blk])).expect("pick").expect("some owner");
     assert_eq!(owner, 1000, "must pick lowest-start slab owner, ignoring skip_hint");
     assert_eq!(slab_idx, 0);
     assert_eq!(new_hint, 0, "must reset skip_hint when meta_free_count > 256");
@@ -566,28 +474,22 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
     root.slabs.push(r1);
 
     let mut next_start = 512u32;
-    let mut alloc_slab =
-        |nblocks: u32, used_prefix: u32, pin_tail: bool| -> sift_f2_fsm::wire::SiftFsmSlab {
-            let mut s = slab_init(BlockNo::new(next_start), nblocks).expect("slab");
-            for b in next_start..(next_start + used_prefix) {
-                slab_mark_allocated(&mut s, BlockNo::new(b)).expect("alloc");
-            }
-            if pin_tail {
-                slab_mark_allocated(&mut s, BlockNo::new(next_start + nblocks - 1))
-                    .expect("tail alloc");
-            }
-            next_start += nblocks + 64;
-            s
-        };
+    let mut alloc_slab = |nblocks: u32, used_prefix: u32, pin_tail: bool| -> sift_f2_fsm::wire::SiftFsmSlab {
+        let mut s = slab_init(BlockNo::new(next_start), nblocks).expect("slab");
+        for b in next_start..(next_start + used_prefix) {
+            slab_mark_allocated(&mut s, BlockNo::new(b)).expect("alloc");
+        }
+        if pin_tail {
+            slab_mark_allocated(&mut s, BlockNo::new(next_start + nblocks - 1)).expect("tail alloc");
+        }
+        next_start += nblocks + 64;
+        s
+    };
 
     // 14 additional root slabs (total 16 root slabs): interior trimmable (n=32, used=10 -> 68% free)
     // and empty interior slabs.
     for i in 0..14 {
-        let s = if i % 2 == 0 {
-            alloc_slab(64, 0, false)
-        } else {
-            alloc_slab(32, 10, false)
-        };
+        let s = if i % 2 == 0 { alloc_slab(64, 0, false) } else { alloc_slab(32, 10, false) };
         root.slabs.push(s);
     }
 
@@ -624,14 +526,8 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
     let mut dir = SlabDirectory {
         page_blks: vec![BlockNo::new(1), BlockNo::new(cp1_blk), BlockNo::new(cp2_blk)],
         chain_pages: vec![
-            FsmChainPage {
-                chain: cp2_blk,
-                slabs: cp1_slabs,
-            },
-            FsmChainPage {
-                chain: 0,
-                slabs: cp2_slabs,
-            },
+            FsmChainPage { chain: cp2_blk, slabs: cp1_slabs },
+            FsmChainPage { chain: 0, slabs: cp2_slabs },
         ],
         index: Vec::new(),
         chain_dirty: vec![false, false],
@@ -652,18 +548,11 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
 
     // 1. Cross-page host move must find a lower slab across dir for cp1/cp2 host.
     let hm = plan_host_move(&dir, &root);
-    assert!(
-        hm.is_some(),
-        "plan_host_move must find a lower slab across dir for an empty chain host"
-    );
+    assert!(hm.is_some(), "plan_host_move must find a lower slab across dir for an empty chain host");
 
     // 2. Relaxed suffix trims must trim 32-block and 64-block interior slabs with >=25% free.
     let trims = plan_suffix_trims(&dir, &root, hw, 400);
-    assert!(
-        trims.len() >= 50,
-        "expected >=50 interior suffix trims with relaxed threshold, got {}",
-        trims.len()
-    );
+    assert!(trims.len() >= 50, "expected >=50 interior suffix trims with relaxed threshold, got {}", trims.len());
 
     // 3. Simulate full reclaim: recycle empty slabs + trim suffixes + evacuate sparse interior
     // slabs into lower slabs, then assert >95% of initial free_slab bloat is reclaimed.
@@ -675,21 +564,14 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
             if !empties.is_empty() {
                 for v in empties {
                     if v.owner_blk.as_u32() == 1 {
-                        if let Some(pos) = r.slabs.iter().position(|s| s.start == v.start.as_u32())
-                        {
+                        if let Some(pos) = r.slabs.iter().position(|s| s.start == v.start.as_u32()) {
                             r.slabs.remove(pos);
                             r.meta.meta_free_count -= v.nblocks;
                             progress = true;
                         }
-                    } else if let Some(p_idx) = d
-                        .page_blks
-                        .iter()
-                        .skip(1)
-                        .position(|&b| b == v.owner_blk)
-                    {
+                    } else if let Some(p_idx) = d.page_blks.iter().skip(1).position(|&b| b == v.owner_blk) {
                         let cp = &mut d.chain_pages[p_idx];
-                        if let Some(pos) = cp.slabs.iter().position(|s| s.start == v.start.as_u32())
-                        {
+                        if let Some(pos) = cp.slabs.iter().position(|s| s.start == v.start.as_u32()) {
                             cp.slabs.remove(pos);
                             r.meta.meta_free_count -= v.nblocks;
                             progress = true;
@@ -714,17 +596,8 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
                             r.meta.meta_free_count -= trim;
                             progress = true;
                         }
-                    } else if let Some(p_idx) = d
-                        .page_blks
-                        .iter()
-                        .skip(1)
-                        .position(|&b| b == v.owner_blk)
-                    {
-                        if let Some(s) = d.chain_pages[p_idx]
-                            .slabs
-                            .iter_mut()
-                            .find(|s| s.start == v.start.as_u32())
-                        {
+                    } else if let Some(p_idx) = d.page_blks.iter().skip(1).position(|&b| b == v.owner_blk) {
+                        if let Some(s) = d.chain_pages[p_idx].slabs.iter_mut().find(|s| s.start == v.start.as_u32()) {
                             apply(s);
                             r.meta.meta_free_count -= trim;
                             progress = true;
@@ -744,10 +617,7 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
     dir.reindex(&root);
     let cut = sift_f2_fsm::slab_reclaim::plan_sparse_interior_slabs(&dir, &root)
         .expect("plan_sparse_interior_slabs must return a cut when bloated");
-    assert!(
-        cut.as_u32() > root.slabs[1].start,
-        "cut must lie above kept root slabs"
-    );
+    assert!(cut.as_u32() > root.slabs[1].start, "cut must lie above kept root slabs");
     let cut_raw = cut.as_u32();
     for cp in &mut dir.chain_pages {
         for (idx, s) in cp.slabs.iter_mut().enumerate() {
@@ -769,10 +639,7 @@ fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
 
     // After reclamation, plan_sparse_interior_slabs must return None (no longer bloated).
     dir.reindex(&root);
-    assert_eq!(
-        sift_f2_fsm::slab_reclaim::plan_sparse_interior_slabs(&dir, &root),
-        None
-    );
+    assert_eq!(sift_f2_fsm::slab_reclaim::plan_sparse_interior_slabs(&dir, &root), None);
 
     let final_free = count_free(&dir, &root);
     let reclaimed_pct = ((initial_free - final_free) as f64) * 100.0 / (initial_free as f64);

@@ -15,16 +15,8 @@ pub(crate) fn add_write_cells(detoasts: u64, leaves: u64) {
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_f2s3_write_cells_take_rs(reset: bool, det_out: &mut u64, lvs_out: &mut u64) {
-    let d = if reset {
-        WRITE_DETOASTS.swap(0, Ordering::Relaxed)
-    } else {
-        WRITE_DETOASTS.load(Ordering::Relaxed)
-    };
-    let l = if reset {
-        WRITE_LEAVES.swap(0, Ordering::Relaxed)
-    } else {
-        WRITE_LEAVES.load(Ordering::Relaxed)
-    };
+    let d = if reset { WRITE_DETOASTS.swap(0, Ordering::Relaxed) } else { WRITE_DETOASTS.load(Ordering::Relaxed) };
+    let l = if reset { WRITE_LEAVES.swap(0, Ordering::Relaxed) } else { WRITE_LEAVES.load(Ordering::Relaxed) };
     *det_out = d;
     *lvs_out = l;
 }
@@ -131,12 +123,7 @@ unsafe fn setup_target(
         t.index = c.index_oid;
         let spec = c.spec;
         let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(
-                idx,
-                spec.cast(),
-                output,
-                eb,
-            )
+            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, spec.cast(), output, eb)
         })?;
         t.stage = st;
         t.cells = c.cells;
@@ -145,11 +132,7 @@ unsafe fn setup_target(
         t.journal_att = c.journal_att;
         if !t.plain {
             let mut e = leaf::RootPrepareTrack::default();
-            {
-                crate::guard::call_host(|eb| {
-                    leaf::f2r_prepare_track(cx, idx.cast(), heap, &mut e, eb)
-                })
-            }?;
+            { crate::guard::call_host(|eb| leaf::f2r_prepare_track(cx, idx.cast(), heap, &mut e, eb)) }?;
             t.info = e.info;
             t.estate = e.estate;
             t.slot = e.slot;
@@ -200,21 +183,12 @@ unsafe fn stage_for_target(
     is_update: bool,
 ) -> Result<(), sift_host::SiftError> {
     use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_take_update;
-    use crate::f2::storage::l0::ops::{
-        CStageBy, SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_delete,
-    };
+    use crate::f2::storage::l0::ops::{CStageBy, SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_delete};
     let mut errctx = [0u64; 25];
     let mut oc = leaf::RootStageOpen::default();
     unsafe {
         crate::guard::call_host(|eb| {
-            leaf::f2r_stage_open(
-                td,
-                errctx.as_mut_ptr().cast(),
-                tid_ptr,
-                t.index,
-                &mut oc,
-                eb,
-            )
+            leaf::f2r_stage_open(td, errctx.as_mut_ptr().cast(), tid_ptr, t.index, &mut oc, eb)
         })
     }?;
     let idx = oc.idx;
@@ -232,32 +206,15 @@ unsafe fn stage_for_target(
             unsafe { leaf::f2r_stage_close(self.idx, self.errctx.cast()) };
         }
     }
-    let _cg = CloseGuard {
-        idx: idx.cast(),
-        errctx: errctx.as_mut_ptr().cast(),
-    };
+    let _cg = CloseGuard { idx: idx.cast(), errctx: errctx.as_mut_ptr().cast() };
     let mut key = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
-    let (held, _) = unsafe {
-        extract_leaf_call(
-            t,
-            td,
-            tid_ptr,
-            idx.cast(),
-            key.as_mut_ptr(),
-            ptr::null_mut(),
-            false,
-        )?
-    };
+    let (held, _) = unsafe { extract_leaf_call(t, td, tid_ptr, idx.cast(), key.as_mut_ptr(), ptr::null_mut(), false)? };
     let mut staged = false;
     if is_update {
         let mut by = CStageBy::default();
         let mut queued = false;
         sift_r3_stage_take_update(t.stage, next_tid_u64, &mut by, &mut queued)?;
-        let kept = if queued {
-            by.unchanged
-        } else {
-            unsafe { sift_f2s3_trk_unchanged_take_rs(idx.cast(), next_ip) }
-        };
+        let kept = if queued { by.unchanged } else { unsafe { sift_f2s3_trk_unchanged_take_rs(idx.cast(), next_ip) } };
         let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
         let mut has_range = false;
         if held {
@@ -277,11 +234,7 @@ unsafe fn stage_for_target(
                     td,
                     idx.cast(),
                     t.stage,
-                    if has_range {
-                        (&raw mut range).cast()
-                    } else {
-                        ptr::null_mut()
-                    },
+                    if has_range { (&raw mut range).cast() } else { ptr::null_mut() },
                     diff_cx,
                     t.info,
                     t.estate,
@@ -300,9 +253,8 @@ unsafe fn stage_for_target(
         if queued && !staged {
             let mut nkey = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
             let mut rb = CL0Bounds::default();
-            let (ok, has_rb) = unsafe {
-                extract_leaf_call(t, td, next_ip, idx.cast(), nkey.as_mut_ptr(), &mut rb, true)?
-            };
+            let (ok, has_rb) =
+                unsafe { extract_leaf_call(t, td, next_ip, idx.cast(), nkey.as_mut_ptr(), &mut rb, true)? };
             if !ok {
                 return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"XX000",
@@ -328,22 +280,10 @@ unsafe fn stage_for_target(
     }
     if !staged && held {
         let mut fc = leaf::RootFlushDelete::default();
-        unsafe {
-            sift_pg_base::host_result!(leaf::f2r_flush_delete(
-                idx.cast(),
-                t.stage,
-                tid_u64,
-                &mut fc
-            ))
-        }?;
+        unsafe { sift_pg_base::host_result!(leaf::f2r_flush_delete(idx.cast(), t.stage, tid_u64, &mut fc)) }?;
         let cur_xid = fc.xid;
         let sub_id = fc.subid;
-        let by = CStageBy {
-            xid: cur_xid,
-            cid: cmax,
-            sub: sub_id,
-            ..CStageBy::default()
-        };
+        let by = CStageBy { xid: cur_xid, cid: cmax, sub: sub_id, ..CStageBy::default() };
         call_host(|eb| unsafe { sift_r3_stage_delete(t.stage, key.as_ptr(), tid_u64, by, eb) })?;
     }
     Ok(())
@@ -368,9 +308,7 @@ impl Drop for BusyGuard {
         }
     }
 }
-pub(super) unsafe fn trk_trigger_rust(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = sift_pg_base::guard::host_out(leaf::RootTrigger::default(), |output, eb| {
             leaf::f2r_trigger(fcinfo, output, eb)
@@ -413,10 +351,9 @@ pub(super) unsafe fn trk_trigger_rust(
         let mut cur_cx = ptr::null_mut();
         let mut ctx_ptr: *mut TrackCtxRs = old_state.cast();
         if !ctx_ptr.is_null() && (*ctx_ptr).busy {
-            let rc = sift_pg_base::guard::host_out(
-                leaf::RootRecursiveTrack::default(),
-                |output, eb| leaf::f2r_recursive_track(output, eb),
-            )?;
+            let rc = sift_pg_base::guard::host_out(leaf::RootRecursiveTrack::default(), |output, eb| {
+                leaf::f2r_recursive_track(output, eb)
+            })?;
             cur_cx = rc.old;
             let boxed = Box::new(TrackCtxRs {
                 cid: 0,
@@ -458,17 +395,13 @@ pub(super) unsafe fn trk_trigger_rust(
             leaf::f2r_publish_track(entry, ctx_ptr.cast(), trk_ctx_release_cb);
         }
         (*ctx_ptr).busy = true;
-        let _guard = BusyGuard {
-            ctx: ctx_ptr,
-            entry,
-            mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx.cast())),
-        };
+        let _guard =
+            BusyGuard { ctx: ctx_ptr, entry, mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx.cast())) };
         let ctx = &mut *ctx_ptr;
         if ctx.generation == 0 {
-            let lc =
-                sift_pg_base::guard::host_out(leaf::RootLiveTarget::default(), |output, eb| {
-                    leaf::f2r_live_target(entry_index, output, eb)
-                })?;
+            let lc = sift_pg_base::guard::host_out(leaf::RootLiveTarget::default(), |output, eb| {
+                leaf::f2r_live_target(entry_index, output, eb)
+            })?;
             let live = lc.live;
             if live {
                 let idx = lc.idx;
@@ -484,10 +417,9 @@ pub(super) unsafe fn trk_trigger_rust(
                     if cand == entry_index {
                         continue;
                     }
-                    let cc = sift_pg_base::guard::host_out(
-                        leaf::RootCopyTarget::default(),
-                        |output, eb| leaf::f2r_copy_target(cand, output, eb),
-                    )?;
+                    let cc = sift_pg_base::guard::host_out(leaf::RootCopyTarget::default(), |output, eb| {
+                        leaf::f2r_copy_target(cand, output, eb)
+                    })?;
                     let cr = cc.idx;
                     if cr.is_null() {
                         continue;
@@ -525,13 +457,7 @@ pub(super) unsafe fn trk_trigger_rust(
             }
             for cp in &ctx.copies {
                 if cp.journal_att != 0 {
-                    journal_ended_inner(
-                        cp.index,
-                        cp.journal_att,
-                        tg_rel.cast(),
-                        trig_tup.cast(),
-                        new_tup.cast(),
-                    )?;
+                    journal_ended_inner(cp.index, cp.journal_att, tg_rel.cast(), trig_tup.cast(), new_tup.cast())?;
                 }
             }
             let tc = sift_pg_base::guard::host_out(leaf::RootChainTid::default(), |output, eb| {
@@ -540,22 +466,10 @@ pub(super) unsafe fn trk_trigger_rust(
             if !tc.heap_only {
                 let tid_buf = [tc.hi, tc.lo, tc.offset];
                 if ctx.own.index != 0 {
-                    stage_for_target(
-                        &ctx.own,
-                        ctx.diff_cx,
-                        td.cast(),
-                        tid_buf.as_ptr().cast(),
-                        is_update,
-                    )?;
+                    stage_for_target(&ctx.own, ctx.diff_cx, td.cast(), tid_buf.as_ptr().cast(), is_update)?;
                 }
                 for cp in &ctx.copies {
-                    stage_for_target(
-                        cp,
-                        ctx.diff_cx,
-                        td.cast(),
-                        tid_buf.as_ptr().cast(),
-                        is_update,
-                    )?;
+                    stage_for_target(cp, ctx.diff_cx, td.cast(), tid_buf.as_ptr().cast(), is_update)?;
                 }
             }
         }
@@ -577,10 +491,9 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
             match id {
                 #[cfg(feature = "testing")]
                 2 => {
-                    let c = sift_pg_base::guard::host_out(
-                        leaf::RootTestInitHash::default(),
-                        |output, eb| leaf::f2r_test_init_hash(fcinfo, output, eb),
-                    )?;
+                    let c = sift_pg_base::guard::host_out(leaf::RootTestInitHash::default(), |output, eb| {
+                        leaf::f2r_test_init_hash(fcinfo, output, eb)
+                    })?;
                     let idx = c.idx;
                     let init_hash = c.hash;
                     let m = read_meta_inner(idx.cast())?;
@@ -599,10 +512,9 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 }
                 #[cfg(feature = "testing")]
                 4 | 5 => {
-                    let c = sift_pg_base::guard::host_out(
-                        leaf::RootTestSeal::default(),
-                        |output, eb| leaf::f2r_test_seal(fcinfo, id == 5, output, eb),
-                    )?;
+                    let c = sift_pg_base::guard::host_out(leaf::RootTestSeal::default(), |output, eb| {
+                        leaf::f2r_test_seal(fcinfo, id == 5, output, eb)
+                    })?;
                     if c.is_null {
                         *isnull = true;
                         return Ok(());
@@ -624,30 +536,19 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                         5 => c"gone",
                         _ => c"other",
                     };
-                    sift_pg_base::host_result!(crate::f2::storage::root::maint::sql::f2e_text(
-                        name.as_ptr(),
-                        out
-                    ))?;
+                    sift_pg_base::host_result!(crate::f2::storage::root::maint::sql::f2e_text(name.as_ptr(), out))?;
                 }
                 #[cfg(feature = "testing")]
                 6 => {
-                    let c = sift_pg_base::guard::host_out(
-                        leaf::RootTestTrackXid::default(),
-                        |output, eb| leaf::f2r_test_track_xid(fcinfo, output, eb),
-                    )?;
+                    let c = sift_pg_base::guard::host_out(leaf::RootTestTrackXid::default(), |output, eb| {
+                        leaf::f2r_test_track_xid(fcinfo, output, eb)
+                    })?;
                     let idx = c.idx;
                     let heap = c.heap;
                     let snap = c.snap;
                     let m = read_meta_inner(idx.cast());
                     let heard = m.as_ref().ok().and_then(|_| {
-                        super::track::track_readiness_ver(
-                            idx.cast(),
-                            heap,
-                            snap,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                        )
-                        .ok()
+                        super::track::track_readiness_ver(idx.cast(), heap, snap, ptr::null_mut(), ptr::null_mut()).ok()
                     });
                     leaf::f2r_index_close(idx.cast(), true);
                     leaf::f2r_close_heap(heap);

@@ -28,11 +28,7 @@ pub const fn vec_word_count(n_raw: u16) -> usize {
 #[inline]
 pub(crate) const fn tail_word_mask(n_raw: u16) -> u64 {
     let rem = (n_raw as usize) & 63;
-    if rem == 0 {
-        u64::MAX
-    } else {
-        (1u64 << rem) - 1
-    }
+    if rem == 0 { u64::MAX } else { (1u64 << rem) - 1 }
 }
 
 /// 64-byte aligned 2048-bit row mask. Invariant: bits `>= len` are zero.
@@ -49,9 +45,7 @@ impl Default for BitMask2048 {
 }
 
 impl BitMask2048 {
-    pub const ZERO: Self = Self {
-        words: [0u64; VEC_WORDS],
-    };
+    pub const ZERO: Self = Self { words: [0u64; VEC_WORDS] };
 
     /// Creates a mask with all bits in `0..n_raw` set and all bits `>= n_raw` cleared.
     pub fn all_set(n_raw: u16) -> Self {
@@ -117,9 +111,7 @@ impl BitMask2048 {
             return 0;
         }
         let mut total = bits::bits_count(&self.words[..nw - 1]);
-        total += u64::from(popcount_u64(
-            self.words[nw - 1] & tail_word_mask(clamped as u16),
-        ));
+        total += u64::from(popcount_u64(self.words[nw - 1] & tail_word_mask(clamped as u16)));
         total as u16
     }
 
@@ -142,23 +134,9 @@ impl BitMask2048 {
     pub fn iter_ones(&self, n_raw: u16) -> BitMaskIter<'_> {
         let clamped = usize::from(n_raw).min(VEC_LEN);
         let nw = clamped.div_ceil(64);
-        let first = if nw > 0 {
-            self.words[0]
-                & if nw == 1 {
-                    tail_word_mask(clamped as u16)
-                } else {
-                    u64::MAX
-                }
-        } else {
-            0
-        };
-        BitMaskIter {
-            words: &self.words,
-            nw,
-            tail: tail_word_mask(clamped as u16),
-            word_idx: 0,
-            cur: first,
-        }
+        let first =
+            if nw > 0 { self.words[0] & if nw == 1 { tail_word_mask(clamped as u16) } else { u64::MAX } } else { 0 };
+        BitMaskIter { words: &self.words, nw, tail: tail_word_mask(clamped as u16), word_idx: 0, cur: first }
     }
 }
 
@@ -182,11 +160,7 @@ impl Iterator for BitMaskIter<'_> {
             if self.word_idx >= self.nw {
                 return None;
             }
-            let mask = if self.word_idx + 1 == self.nw {
-                self.tail
-            } else {
-                u64::MAX
-            };
+            let mask = if self.word_idx + 1 == self.nw { self.tail } else { u64::MAX };
             self.cur = self.words[self.word_idx] & mask;
         }
         let tz = self.cur.trailing_zeros() as u16;
@@ -277,11 +251,7 @@ impl Num256 {
 
     #[inline]
     pub const fn to_i128(&self) -> Option<i128> {
-        if self.fits_i128() {
-            Some((((self.0[1] as u128) << 64) | (self.0[0] as u128)) as i128)
-        } else {
-            None
-        }
+        if self.fits_i128() { Some((((self.0[1] as u128) << 64) | (self.0[0] as u128)) as i128) } else { None }
     }
 
     pub const fn wrapping_neg(&self) -> Self {
@@ -301,11 +271,7 @@ impl Num256 {
         let a_neg = self.is_negative();
         let b_neg = rhs.is_negative();
         let r_neg = (out[3] as i64) < 0;
-        if a_neg == b_neg && r_neg != a_neg {
-            None
-        } else {
-            Some(Self(out))
-        }
+        if a_neg == b_neg && r_neg != a_neg { None } else { Some(Self(out)) }
     }
 }
 
@@ -346,10 +312,7 @@ impl Uuid16 {
     pub const fn to_bytes(self) -> [u8; 16] {
         let h = self.hi.to_be_bytes();
         let l = self.lo.to_be_bytes();
-        [
-            h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], l[0], l[1], l[2], l[3], l[4], l[5],
-            l[6], l[7],
-        ]
+        [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7]]
     }
 }
 

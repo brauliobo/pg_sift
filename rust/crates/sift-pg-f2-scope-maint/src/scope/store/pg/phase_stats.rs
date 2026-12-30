@@ -14,11 +14,9 @@ use crate::scope::store::slot_rt;
 use crate::scope::store::stats_test;
 #[cfg(feature = "testing")]
 use crate::scope::store::stats_test::{
-    sift_f2_scope_decoded_partition_count, sift_f2_scope_note_dirty,
-    sift_f2_scope_note_fallback_reason, sift_f2_scope_note_folded_rows,
-    sift_f2_scope_note_full_build, sift_f2_scope_note_granule_visits,
-    sift_f2_scope_note_lineage_replay, sift_f2_scope_note_par_workers,
-    sift_f2_scope_note_rebuilt_partitions,
+    sift_f2_scope_decoded_partition_count, sift_f2_scope_note_dirty, sift_f2_scope_note_fallback_reason,
+    sift_f2_scope_note_folded_rows, sift_f2_scope_note_full_build, sift_f2_scope_note_granule_visits,
+    sift_f2_scope_note_lineage_replay, sift_f2_scope_note_par_workers, sift_f2_scope_note_rebuilt_partitions,
 };
 use crate::scope::store::structs::CScopeParts;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -265,13 +263,7 @@ pub(crate) fn sift_pg_w6b_build_stats_ptr() -> *mut sift_abi::HostScopeBuildStat
 }
 /* ---- Pure Rust CRC32C / UTF8 / List / BMS Helpers ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_crc32c_step(
-    crc: u32,
-    data: *const c_void,
-    len: usize,
-    init: bool,
-    fin: bool,
-) -> u32 {
+pub(crate) unsafe fn sift_pg_w6b_crc32c_step(crc: u32, data: *const c_void, len: usize, init: bool, fin: bool) -> u32 {
     unsafe {
         let mut c = if init { !0u32 } else { crc };
         if len > 0 && !data.is_null() {
@@ -368,11 +360,7 @@ pub(crate) fn sift_pg_w5a_in_xact_xid() -> bool {
 pub(crate) fn sift_pg_w6a_top_fxid() -> u64 {
     unsafe {
         let fx = sift_pg_base::pg::externs::GetTopFullTransactionIdIfAny();
-        if fx != 0 {
-            fx
-        } else {
-            sift_pg_base::pg::externs::ReadNextFullTransactionId()
-        }
+        if fx != 0 { fx } else { sift_pg_base::pg::externs::ReadNextFullTransactionId() }
     }
 }
 pub(crate) fn sift_pg_w6a_cur_subxid() -> u32 {
@@ -405,9 +393,7 @@ pub(crate) fn sift_pg_w6b_par_barrier_event() -> u32 {
     if e != 0 {
         return e;
     }
-    let e = unsafe {
-        sift_pg_base::pg::externs::WaitEventExtensionNew(c"SiftScopeParBarrier".as_ptr())
-    };
+    let e = unsafe { sift_pg_base::pg::externs::WaitEventExtensionNew(c"SiftScopeParBarrier".as_ptr()) };
     EV.store(e, core::sync::atomic::Ordering::Relaxed);
     e
 }
@@ -434,9 +420,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mcxt_of(ptr: *const crate::scope::store::structs::CScopeParts) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr as *mut _);
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_mcxt_parent(
-    cx: *mut sift_abi::HostMemCtx,
-) -> *mut sift_abi::HostMemCtx {
+pub(crate) unsafe fn sift_pg_mcxt_parent(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     unsafe {
         let mut a_p0 = core::ptr::null_mut();
 
@@ -445,10 +429,7 @@ pub(crate) unsafe fn sift_pg_mcxt_parent(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mcxt_set_parent(
-    cx: *mut sift_abi::HostMemCtx,
-    parent: *mut sift_abi::HostMemCtx,
-) {
+pub(crate) unsafe fn sift_pg_w6b_mcxt_set_parent(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostMemCtx) {
     unsafe {
         sift_pg_base::pg::externs::MemoryContextSetParent(cx, parent);
     }
@@ -460,10 +441,7 @@ pub(crate) unsafe fn sift_pg_snap_unregister(snap: *mut sift_abi::HostSnap) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(
-    snap: *mut sift_abi::HostSnap,
-    owner: *mut c_void,
-) {
+pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(snap: *mut sift_abi::HostSnap, owner: *mut c_void) {
     unsafe {
         reads::sift_f2s_pg_unregister_snapshot_from_owner(snap.cast(), owner.cast());
     }
@@ -476,10 +454,7 @@ pub(crate) unsafe fn sift_pg_w5a_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> 
         }
         let layout = sift_pg_sys::pg_layout();
 
-        snap.cast::<u8>()
-            .byte_add(layout.snap_type)
-            .cast::<i32>()
-            .read()
+        snap.cast::<u8>().byte_add(layout.snap_type).cast::<i32>().read()
             == sift_pg_base::abi::consts_shared::SNAPSHOT_MVCC
     }
 }
@@ -500,20 +475,11 @@ pub(crate) unsafe fn sift_pg_w5b_snap_fields(
         *xmin = sift_pg_sys::pg_snap_xmin(snap.cast());
         *xmax = sift_pg_sys::pg_snap_xmax(snap.cast());
         *curcid = sift_pg_sys::pg_snap_cid(snap.cast());
-        *xcnt = base
-            .byte_add(layout.snap_xcnt)
-            .cast::<u32>()
-            .read_unaligned();
-        *subxcnt = base
-            .byte_add(layout.snap_subxcnt)
-            .cast::<i32>()
-            .read_unaligned();
+        *xcnt = base.byte_add(layout.snap_xcnt).cast::<u32>().read_unaligned();
+        *subxcnt = base.byte_add(layout.snap_subxcnt).cast::<i32>().read_unaligned();
         *subovf = base.byte_add(layout.snap_overflow).cast::<bool>().read();
         *xip = base.byte_add(layout.snap_xip).cast::<*const u32>().read();
-        *subxip = base
-            .byte_add(layout.snap_subxip)
-            .cast::<*const u32>()
-            .read();
+        *subxip = base.byte_add(layout.snap_subxip).cast::<*const u32>().read();
     }
 }
 sift_pg_base::pg_plain_fns! {
@@ -576,17 +542,11 @@ pub(crate) unsafe fn sift_pg_scope_spec_at(rel: *mut HostRel, ord: i32) -> *cons
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(
-    rel: *mut HostRel,
-    slot_out: &mut i32,
-    unit_out: &mut i64,
-) -> bool {
+pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(rel: *mut HostRel, slot_out: &mut i32, unit_out: &mut i64) -> bool {
     {
         let mut a_i0: i64 = 0;
         let mut a_i1: i64 = 0;
-        let ok = unsafe {
-            reads::sift_f2s_pg_w5b_f2_rel_time_info(rel.cast(), &raw mut a_i0, &raw mut a_i1) != 0
-        };
+        let ok = unsafe { reads::sift_f2s_pg_w5b_f2_rel_time_info(rel.cast(), &raw mut a_i0, &raw mut a_i1) != 0 };
         if ok {
             *slot_out = a_i0 as i32;
             *unit_out = a_i1;
@@ -672,11 +632,7 @@ pub(crate) unsafe fn sift_pg_w5a_store_f2_rel(store: *const CF2Store, out: *mut 
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_f2_rel_key_info(
-    f: *const c_void,
-    nkey_out: &mut i32,
-    key_col0_out: &mut i32,
-) {
+pub(crate) unsafe fn sift_pg_f2_rel_key_info(f: *const c_void, nkey_out: &mut i32, key_col0_out: &mut i32) {
     unsafe {
         let mut a_i0: i64 = 0;
         let mut a_i1: i64 = 0;
@@ -690,11 +646,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_part_header_blk(part: *const types::CSiftPart) -> u32 => (*part).header_blk;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(
-    part: *mut types::CSiftPart,
-    rp: *mut c_void,
-    mask: u8,
-) {
+pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(part: *mut types::CSiftPart, rp: *mut c_void, mask: u8) {
     unsafe {
         let mut a_p2 = core::ptr::null_mut();
         let mut a_u2: u64 = 0;

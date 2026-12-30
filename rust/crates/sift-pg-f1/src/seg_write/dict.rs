@@ -1,12 +1,9 @@
 use crate::abi::bm::{
-    DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT, DICTS_MAGIC, SIFT_BUDGET_MAINT_MEM,
-    SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_TSIG,
-    SiftSectionRefC, sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write,
-    sift_r3_sw_write_file, sift_sw_tell,
+    DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT, DICTS_MAGIC, SIFT_BUDGET_MAINT_MEM, SIFT_COL_FORMAT_DICTIDX,
+    SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_TSIG, SiftSectionRefC, sift_r3_mcxt_current,
+    sift_r3_si_init, sift_r3_sw_write, sift_r3_sw_write_file, sift_sw_tell,
 };
-use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_mem_budget_bytes,
-};
+use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_mem_budget_bytes};
 use crate::common::{check_host_st, zero_si};
 use crate::core::f1_limit;
 use crate::host::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
@@ -34,10 +31,7 @@ pub(crate) fn segw_dict_uncached(w: &ColSegWriter, c: usize, pct: i32) -> bool {
 fn tsig_wanted(w: &ColSegWriter, c: usize) -> bool {
     let d = unsafe { &**w.dict.add(c) };
     let min_bytes = (f1_limit(c"dict_tsig_min", CDICT_TSIG_MIN_KB).max(0) as usize) * 1024;
-    if w.setting < SIFT_COL_FORMAT_PRESENCE as u8
-        || d.nbytes < min_bytes
-        || d.nbytes < 5 * (d.n as usize)
-    {
+    if w.setting < SIFT_COL_FORMAT_PRESENCE as u8 || d.nbytes < min_bytes || d.nbytes < 5 * (d.n as usize) {
         return false;
     }
     segw_dict_uncached(w, c, 100)
@@ -56,16 +50,8 @@ fn serialize_dict(
     one: &mut StringInfoDataC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut form = if w.dform.is_null() {
-            0u32
-        } else {
-            u32::from(*w.dform.add(c))
-        };
-        let pol = if w.pol.is_null() {
-            ptr::null()
-        } else {
-            w.pol.add(c)
-        };
+        let mut form = if w.dform.is_null() { 0u32 } else { u32::from(*w.dform.add(c)) };
+        let pol = if w.pol.is_null() { ptr::null() } else { w.pol.add(c) };
         let d = &mut **w.dict.add(c);
         if plan.extra[c] != usize::MAX && plan.blocks && !plan.asked[c] {
             if plan.extra[c] <= plan.budget || tsig_wanted(w, c) {
@@ -84,11 +70,7 @@ fn serialize_dict(
                         core::ptr::from_mut(one).cast(),
                         crate::guard::opt_slice(alt.data.cast::<u8>(), alt.len.max(0) as usize),
                     );
-                    let fmt = if d.lz4_blocks {
-                        SIFT_COL_FORMAT_TSIG
-                    } else {
-                        SIFT_COL_FORMAT_DICTIDX
-                    };
+                    let fmt = if d.lz4_blocks { SIFT_COL_FORMAT_TSIG } else { SIFT_COL_FORMAT_DICTIDX };
                     w.format = w.format.max(fmt);
                 }
                 host_free(alt.data);
@@ -108,8 +90,7 @@ fn serialize_dict(
         if form == DICT_BLOCKS {
             w.format = w.format.max(SIFT_COL_FORMAT_DICTIDX);
         }
-        d.tsig = (form == DICT_BLOCKS || form == DICT_LOOKUP || form == DICT_LOOKUP_COUNT)
-            && tsig_wanted(w, c);
+        d.tsig = (form == DICT_BLOCKS || form == DICT_LOOKUP || form == DICT_LOOKUP_COUNT) && tsig_wanted(w, c);
         if d.tsig {
             w.format = w.format.max(SIFT_COL_FORMAT_TSIG);
         }
@@ -171,10 +152,7 @@ impl Drop for DictSpool {
         }
     }
 }
-pub(crate) fn segw_write_dicts(
-    w: &mut ColSegWriter,
-    sec: &mut SiftSectionRefC,
-) -> Result<(), SiftError> {
+pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) -> Result<(), SiftError> {
     unsafe {
         let ncols = (*w.schema).ncols as usize;
         let hdr_bytes_len = 2 * size_of::<u32>() + ncols * size_of::<u64>();
@@ -192,10 +170,7 @@ pub(crate) fn segw_write_dicts(
             blocks: w.setting >= SIFT_COL_FORMAT_DICTIDX && !w.inexact,
         };
         let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
-        for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols).iter().enumerate() {
             if !dptr.is_null() {
                 let uncached = segw_dict_uncached(w, c, 100);
                 (*dptr).scan = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && uncached;
@@ -203,18 +178,11 @@ pub(crate) fn segw_write_dicts(
             }
         }
         if plan.blocks {
-            for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols)
-                .iter()
-                .enumerate()
-            {
+            for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols).iter().enumerate() {
                 if dptr.is_null() || (*dptr).n < min_lookup {
                     plan.extra[c] = usize::MAX;
                 } else {
-                    let pol = if w.pol.is_null() {
-                        ptr::null()
-                    } else {
-                        w.pol.add(c)
-                    };
+                    let pol = if w.pol.is_null() { ptr::null() } else { w.pol.add(c) };
                     plan.extra[c] = sift_cdict_blocks_extra(dptr, pol, &mut plan.compact[c]);
                 }
                 plan.asked[c] = !w.dform.is_null() && *w.dform.add(c) != 0;
@@ -223,12 +191,7 @@ pub(crate) fn segw_write_dicts(
         }
         plan.budget /= CDICT_BLOCKS_BUDGET_DENOM;
         let spool_limit = sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1) / 4;
-        let mut spool = DictSpool {
-            mem: Vec::new(),
-            file: ptr::null_mut(),
-            limit: spool_limit,
-            total: 0,
-        };
+        let mut spool = DictSpool { mem: Vec::new(), file: ptr::null_mut(), limit: spool_limit, total: 0 };
         let mut one = zero_si();
         let cur = sift_r3_mcxt_current();
         sift_r3_si_init(cur, &mut one)?;
@@ -247,8 +210,7 @@ pub(crate) fn segw_write_dicts(
                 si_reset((&raw mut one).cast());
                 serialize_dict(w, c, &mut plan, &mut one)?;
                 if one.len > 0 {
-                    let slice =
-                        crate::guard::opt_slice(one.data.cast::<u8>(), one.len.max(0) as usize);
+                    let slice = crate::guard::opt_slice(one.data.cast::<u8>(), one.len.max(0) as usize);
                     spool.write(slice)?;
                 }
             }

@@ -17,25 +17,20 @@ pub fn coalesce_extents(mut extents: Vec<ExtentRange>) -> Result<Vec<ExtentRange
             let last_end = u64::from(last.start.as_u32()) + u64::from(last.nblocks);
             let next_start = u64::from(ext.start.as_u32());
             if next_start < last_end {
-                return Err(SiftError::corrupt_index(format!(
-                    "Free extents overlap at block {}.",
-                    ext.start.as_u32()
-                ))
-                .with_detail(format!(
-                    "previous [{}, +{}) overlaps [{}, +{})",
-                    last.start.as_u32(),
-                    last.nblocks,
-                    ext.start.as_u32(),
-                    ext.nblocks
-                )));
+                return Err(SiftError::corrupt_index(format!("Free extents overlap at block {}.", ext.start.as_u32()))
+                    .with_detail(format!(
+                        "previous [{}, +{}) overlaps [{}, +{})",
+                        last.start.as_u32(),
+                        last.nblocks,
+                        ext.start.as_u32(),
+                        ext.nblocks
+                    )));
             }
             if next_start == last_end {
                 let merged = last_end
                     .checked_add(u64::from(ext.nblocks))
                     .and_then(|e| u32::try_from(e - u64::from(last.start.as_u32())).ok())
-                    .ok_or_else(|| {
-                        SiftError::corrupt_index("Coalesced free extent overflows u32")
-                    })?;
+                    .ok_or_else(|| SiftError::corrupt_index("Coalesced free extent overflows u32"))?;
                 last.nblocks = merged;
                 continue;
             }
@@ -53,13 +48,7 @@ pub fn cut_into_classes(run: ExtentRange) -> Vec<(usize, ExtentRange)> {
     while left > 0 {
         let cls = class_floor(left);
         let len = class_blocks(cls);
-        out.push((
-            cls,
-            ExtentRange {
-                start: BlockNo::new(start),
-                nblocks: len,
-            },
-        ));
+        out.push((cls, ExtentRange { start: BlockNo::new(start), nblocks: len }));
         start += len;
         left -= u64::from(len);
     }
@@ -162,10 +151,7 @@ impl MergeSplitPlan {
             while left > 0 {
                 let cls = class_floor(left);
                 let n = class_blocks(cls);
-                old_idx += sorted_listed[old_idx..]
-                    .iter()
-                    .take_while(|e| e.start.as_u32() < start)
-                    .count();
+                old_idx += sorted_listed[old_idx..].iter().take_while(|e| e.start.as_u32() < start).count();
                 if old_idx < sorted_listed.len()
                     && sorted_listed[old_idx].start.as_u32() == start
                     && sorted_listed[old_idx].nblocks == n
@@ -185,10 +171,7 @@ impl MergeSplitPlan {
 pub fn release_guard_check_batch(extents: &[ExtentRange]) -> Result<(), SiftError> {
     for &e in extents {
         let end = u64::from(e.start.as_u32()) + u64::from(e.nblocks);
-        if e.nblocks == 0
-            || e.start.as_u32() <= SIFT_FSM_BLKNO
-            || end > u64::from(SIFT_F2_LOCK_FLOOR)
-        {
+        if e.nblocks == 0 || e.start.as_u32() <= SIFT_FSM_BLKNO || end > u64::from(SIFT_F2_LOCK_FLOOR) {
             return Err(SiftError::corrupt_index(format!(
                 "A release of {} blocks at block {} is not a range of blocks that can be freed.",
                 e.nblocks,
@@ -202,10 +185,7 @@ pub fn release_guard_check_batch(extents: &[ExtentRange]) -> Result<(), SiftErro
         for w in sorted.windows(2) {
             let prev_end = u64::from(w[0].start.as_u32()) + u64::from(w[0].nblocks);
             if prev_end > u64::from(w[1].start.as_u32()) {
-                return Err(SiftError::corrupt_index(format!(
-                    "A release names block {} twice.",
-                    w[1].start.as_u32()
-                )));
+                return Err(SiftError::corrupt_index(format!("A release names block {} twice.", w[1].start.as_u32())));
             }
         }
     }
@@ -214,10 +194,7 @@ pub fn release_guard_check_batch(extents: &[ExtentRange]) -> Result<(), SiftErro
 
 /// Double-free guard checking that none of `extents` overlaps any block already
 /// present in free lists, MVCC quarantine, or structural queue (`check_unheld`).
-pub fn release_guard_check_unheld(
-    extents: &[ExtentRange],
-    existing_held: &[ExtentRange],
-) -> Result<(), SiftError> {
+pub fn release_guard_check_unheld(extents: &[ExtentRange], existing_held: &[ExtentRange]) -> Result<(), SiftError> {
     release_guard_check_batch(extents)?;
     if existing_held.is_empty() || extents.is_empty() {
         return Ok(());
@@ -228,8 +205,7 @@ pub fn release_guard_check_unheld(
     for &e in extents {
         let e_start = u64::from(e.start.as_u32());
         let e_end = e_start + u64::from(e.nblocks);
-        let idx =
-            held.partition_point(|h| u64::from(h.start.as_u32()) + u64::from(h.nblocks) <= e_start);
+        let idx = held.partition_point(|h| u64::from(h.start.as_u32()) + u64::from(h.nblocks) <= e_start);
         if idx < held.len() && u64::from(held[idx].start.as_u32()) < e_end {
             return Err(SiftError::corrupt_index(format!(
                 "A release of block {} frees a block that is free or queued already (duplicate release of block {}).",
@@ -247,10 +223,7 @@ pub fn release_guard_check_unheld(
 
 /// Sorts extents by ascending `start`, checks `end <= max_block_number`, and
 /// returns the maximum `end` across all extents (`bulk_run.c:extend_run_extents`).
-pub fn sort_extents_and_max_end(
-    extents: &mut [(u32, u32)],
-    max_block_number: u32,
-) -> Result<u32, SiftError> {
+pub fn sort_extents_and_max_end(extents: &mut [(u32, u32)], max_block_number: u32) -> Result<u32, SiftError> {
     sift_host::sort::sort_by_key(&mut extents[..], |e| e.0);
     let mut max_end = 0u32;
     for &(start, nblocks) in extents.iter() {
@@ -268,7 +241,5 @@ pub fn sort_extents_and_max_end(
 
 /// Returns `true` if `blk` falls within any `(start, nblocks)` extent (`sift_bulk_run_fresh`).
 pub fn extents_contain_block(extents: &[(u32, u32)], blk: u32) -> bool {
-    extents
-        .iter()
-        .any(|&(start, nblocks)| blk >= start && blk - start < nblocks)
+    extents.iter().any(|&(start, nblocks)| blk >= start && blk - start < nblocks)
 }

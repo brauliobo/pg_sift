@@ -26,17 +26,10 @@ fn bms_empty<H: PlanTailHost>(h: &H, b: u64) -> Result<bool, H::Error> {
 }
 
 fn bms_singleton<H: PlanTailHost>(h: &H, b: u64) -> Result<Option<u32>, H::Error> {
-    if h.bitmap_membership(b)? == BMS_SINGLETON {
-        Ok(Some(h.bitmap_first(b)? as u32))
-    } else {
-        Ok(None)
-    }
+    if h.bitmap_membership(b)? == BMS_SINGLETON { Ok(Some(h.bitmap_first(b)? as u32)) } else { Ok(None) }
 }
 
-fn ph_join_list<H: PlanTailHost>(
-    h: &H,
-    root: u64,
-) -> Result<sift_host::StackVec<u64, 16>, H::Error> {
+fn ph_join_list<H: PlanTailHost>(h: &H, root: u64) -> Result<sift_host::StackVec<u64, 16>, H::Error> {
     let list = h.ext1(PH_EXT_OP, root, PlaceholderOp::JoinInfoList as i32)?;
     h.list_collect(list)
 }
@@ -51,9 +44,7 @@ fn elem_left_join<H: PlanTailHost>(h: &H, root: u64, oj: u32) -> Result<bool, H:
                 if r < 0 {
                     break;
                 }
-                if h.ext2(PH_EXT_OP, root, r as u64, PlaceholderOp::RtKind as i32)?
-                    == PT_RK_FUNCTION
-                {
+                if h.ext2(PH_EXT_OP, root, r as u64, PlaceholderOp::RtKind as i32)? == PT_RK_FUNCTION {
                     return Ok(true);
                 }
             }
@@ -122,8 +113,7 @@ pub fn run_nulled_placeholder<H: PlanTailHost>(h: &H, n: u64, root: u64) -> Resu
             } else {
                 false
             };
-            if !single_ok && !input_nulled_by(h, root, n, oj)? && !one_rel_placeholder(h, root, n)?
-            {
+            if !single_ok && !input_nulled_by(h, root, n, oj)? && !one_rel_placeholder(h, root, n)? {
                 return Ok(true);
             }
         }
@@ -137,11 +127,7 @@ pub fn run_nulled_placeholder<H: PlanTailHost>(h: &H, n: u64, root: u64) -> Resu
 }
 
 /// Entrypoint for `sift_agg_placeholder_unwrap`.
-pub fn run_placeholder_unwrap<H: PlanTailHost>(
-    h: &H,
-    root: u64,
-    mut n: u64,
-) -> Result<u64, H::Error> {
+pub fn run_placeholder_unwrap<H: PlanTailHost>(h: &H, root: u64, mut n: u64) -> Result<u64, H::Error> {
     while n != 0 && h.tag(n)? == PT_TAG_PHV {
         let oj = h.ext2(PH_EXT_OP, root, n, PlaceholderOp::OuterNulling as i32)?;
         if !bms_empty(h, oj)? && !input_nulled_by(h, root, n, oj)? {
@@ -173,12 +159,7 @@ struct PhContents {
     outer: bool,
 }
 
-fn kept_dims_join<H: PlanTailHost>(
-    h: &H,
-    c: &PhContents,
-    phv: u64,
-    oj: u64,
-) -> Result<bool, H::Error> {
+fn kept_dims_join<H: PlanTailHost>(h: &H, c: &PhContents, phv: u64, oj: u64) -> Result<bool, H::Error> {
     if !c.has_preserved_dim || !input_nulled_by(h, c.root, phv, oj)? {
         return Ok(false);
     }
@@ -228,10 +209,7 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
     }
     if h.tag(n)? != PT_TAG_PHV {
         let kids = h.walk_children(n, 1, 0)?;
-        let out: Vec<_> = (kids)
-            .into_iter()
-            .map(|k| Ok(contents_mutator(h, k, c)?))
-            .collect::<Result<_, _>>()?;
+        let out: Vec<_> = (kids).into_iter().map(|k| Ok(contents_mutator(h, k, c)?)).collect::<Result<_, _>>()?;
         return h.mutate_children(n, &out);
     }
     let phexpr = h.read_phv(n)?[0];
@@ -241,15 +219,7 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
         return Ok(e);
     }
     if h.ext2(PH_EXT_OP, c.root, n, PlaceholderOp::IsExpr as i32)? != 0 {
-        return Ok(h.ext(
-            PH_EXT_OP,
-            c.root,
-            n,
-            e,
-            PlaceholderOp::AddNulling as i32,
-            &[ojs],
-            &[],
-        )?[0]);
+        return Ok(h.ext(PH_EXT_OP, c.root, n, e, PlaceholderOp::AddNulling as i32, &[ojs], &[])?[0]);
     }
     if kept_dims_join(h, c, n, ojs)? {
         if scan_side(h, c, n)? {
@@ -297,11 +267,7 @@ fn init_contents<H: PlanTailHost>(h: &H, key: bool, outer: bool) -> Result<PhCon
     let rel_relids = m[2];
     let elem_relids = m[3] & !(1u64 << 63);
     let has_preserved_dim = (m[3] >> 63) != 0;
-    let scan_relids = if elem_relids != 0 {
-        h.bitmap_union(rel_relids, elem_relids)?
-    } else {
-        rel_relids
-    };
+    let scan_relids = if elem_relids != 0 { h.bitmap_union(rel_relids, elem_relids)? } else { rel_relids };
     Ok(PhContents {
         root,
         relid,
@@ -317,20 +283,14 @@ fn init_contents<H: PlanTailHost>(h: &H, key: bool, outer: bool) -> Result<PhCon
 }
 
 /// Entrypoint for `sift_agg_placeholder_values`.
-pub(crate) fn run_placeholder_values<H: PlanTailHost>(
-    h: &H,
-    n: u64,
-) -> Result<(bool, u64), H::Error> {
+pub(crate) fn run_placeholder_values<H: PlanTailHost>(h: &H, n: u64) -> Result<(bool, u64), H::Error> {
     let mut c = init_contents(h, false, false)?;
     let out = contents_mutator(h, n, &mut c)?;
     Ok((c.ok, out))
 }
 
 /// Entrypoint for `sift_agg_placeholder_key`.
-pub(crate) fn run_placeholder_key<H: PlanTailHost>(
-    h: &H,
-    n: u64,
-) -> Result<(bool, u64, bool), H::Error> {
+pub(crate) fn run_placeholder_key<H: PlanTailHost>(h: &H, n: u64) -> Result<(bool, u64, bool), H::Error> {
     let mut c = init_contents(h, true, false)?;
     let out = contents_mutator(h, n, &mut c)?;
     if !c.ok {

@@ -1,29 +1,21 @@
 use crate::f2::consts::INVALID_BLK;
 use crate::f2::manifest::col_delta_idx::CColView;
-use crate::f2::manifest::col_delta_idx::patch::exports::{
-    sift_cdi_gran_group_leaves, sift_rs_cdi_schema_parent,
-};
+use crate::f2::manifest::col_delta_idx::patch::exports::{sift_cdi_gran_group_leaves, sift_rs_cdi_schema_parent};
 use crate::f2::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
 use crate::f2::storage::abi::consts::{
-    SIFT_L0_BATCH_BYTES_OFF, SIFT_L0_BATCH_FLAGS_OFF, SIFT_L0_BATCH_KEY_HI_OFF,
-    SIFT_L0_BATCH_KEY_LO_OFF, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR, SIFT_L0_SLAB_HDR,
-    SIFT_TIDPROBE_NO,
+    SIFT_L0_BATCH_BYTES_OFF, SIFT_L0_BATCH_FLAGS_OFF, SIFT_L0_BATCH_KEY_HI_OFF, SIFT_L0_BATCH_KEY_LO_OFF,
+    SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR, SIFT_L0_SLAB_HDR, SIFT_TIDPROBE_NO,
 };
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2::storage::build::scan::sparse_gran::{
-    F2DeferredLoadCtx, F2GroupLoadCtx, gran_remaps,
-};
+use crate::f2::storage::build::scan::sparse_gran::{F2DeferredLoadCtx, F2GroupLoadCtx, gran_remaps};
 use crate::f2::storage::build::scan::types::{
-    CGranuleView, CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, FLG_HAS_CD, FLG_HAS_SINK,
-    FLG_KEYS_IN_OR_MULTI, FLG_SINK_DEFERRED, FLG_TID_RANGE, GSTAT_BYTES_DEC, SIFT_COL_TID_IDX,
-    SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, V_MAYBE, V_YES, rel_key_sig, sift_scan_pg_gran_stat,
-    sift_scan_pg_misc_cb, sift_scan_pg_pdel_has,
+    CGranuleView, CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, FLG_HAS_CD, FLG_HAS_SINK, FLG_KEYS_IN_OR_MULTI,
+    FLG_SINK_DEFERRED, FLG_TID_RANGE, GSTAT_BYTES_DEC, SIFT_COL_TID_IDX, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, V_MAYBE,
+    V_YES, rel_key_sig, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_pdel_has,
 };
-use crate::f2::storage::build::scan::{
-    load_payload_chunks_impl, scan_emit_impl, sift_f2_scan_active_rows,
-};
+use crate::f2::storage::build::scan::{load_payload_chunks_impl, scan_emit_impl, sift_f2_scan_active_rows};
 use crate::f2::storage::col_delta::srv_scan::{sift_cdi_map_granule, sift_cdi_map_patch};
 use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
 use crate::f2::storage::common::{pg_alloc_cur, scope_free};
@@ -39,8 +31,8 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_f2_l0::scan_algo::{
-    active_rows_sparse, collect_unloaded_leaf_chunks, compute_deferred_active_mask,
-    extract_mask_rows, slab_batch_page_has_overlap, slab_href_any_wanted,
+    active_rows_sparse, collect_unloaded_leaf_chunks, compute_deferred_active_mask, extract_mask_rows,
+    slab_batch_page_has_overlap, slab_href_any_wanted,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
@@ -57,29 +49,18 @@ unsafe fn slab_href_wanted(
         (sift_r3_l0_href_refs(rel, e.part_id, l0_head, &mut n, &mut refs_ptr))?;
         let refs = opt_slice(refs_ptr, n as usize);
         let tids: Vec<u64> = refs.iter().map(|r| r.ctid.to_u64()).collect();
-        let blks: Vec<u32> = refs
-            .iter()
-            .map(|r| (u32::from(r.ctid.bi_hi) << 16) | u32::from(r.ctid.bi_lo))
-            .collect();
+        let blks: Vec<u32> = refs.iter().map(|r| (u32::from(r.ctid.bi_hi) << 16) | u32::from(r.ctid.bi_lo)).collect();
         if !refs_ptr.is_null() {
             scope_free(refs_ptr);
         }
-        Ok(slab_href_any_wanted(
-            &tids,
-            &blks,
-            info.flag(FLG_TID_RANGE),
-            info.tid_lo,
-            info.tid_hi,
-            |tid| {
-                if info.bridge.is_null() {
-                    true
-                } else {
-                    let mut score = 0.0f32;
-                    (sift_tidbridge_probe_tid(info.bridge.cast(), tid, &mut score) as i32)
-                        != SIFT_TIDPROBE_NO
-                }
-            },
-        ))
+        Ok(slab_href_any_wanted(&tids, &blks, info.flag(FLG_TID_RANGE), info.tid_lo, info.tid_hi, |tid| {
+            if info.bridge.is_null() {
+                true
+            } else {
+                let mut score = 0.0f32;
+                (sift_tidbridge_probe_tid(info.bridge.cast(), tid, &mut score) as i32) != SIFT_TIDPROBE_NO
+            }
+        }))
     }
 }
 unsafe fn slab_batch_chain_wanted(
@@ -93,12 +74,8 @@ unsafe fn slab_batch_chain_wanted(
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         let mut any = false;
         while blk != INVALID_BLK {
-            let (bad, link_blk, used, nbatches) = super::op_dispatch::scan_read_l0_slab_page(
-                rel,
-                (*e).part_id as u32,
-                blk,
-                &mut page_buf,
-            )?;
+            let (bad, link_blk, used, nbatches) =
+                super::op_dispatch::scan_read_l0_slab_page(rel, (*e).part_id as u32, blk, &mut page_buf)?;
             if bad {
                 return Ok(true);
             }
@@ -136,19 +113,10 @@ pub(crate) unsafe fn slab_wanted_impl(
     tv: *const CSiftPartTailView,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let l0_head = if tv.is_null() {
-            INVALID_BLK
-        } else {
-            (*tv).l0_head
-        };
+        let l0_head = if tv.is_null() { INVALID_BLK } else { (*tv).l0_head };
         let info = CScanPgInfo::load(s);
         let key_sig = rel_key_sig(rel);
-        if !sift_f2_l0_bounds_wanted(
-            tv.cast(),
-            info.keys_ptr.cast(),
-            info.time_ptr.cast(),
-            key_sig,
-        ) {
+        if !sift_f2_l0_bounds_wanted(tv.cast(), info.keys_ptr.cast(), info.time_ptr.cast(), key_sig) {
             return Ok(false);
         }
         let (pid, mut is_dir) = ((*e).part_id, false);
@@ -192,11 +160,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             let nc_sch = (*d.schema).ncols.max(0) as usize;
             let mut leaf_vec: Vec<c_int> = opt_slice(leaves, nleaves.max(0) as usize).to_vec();
             let mut full_decode = false;
-            let gm = if d.has_cdi {
-                sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g)
-            } else {
-                ptr::null()
-            };
+            let gm = if d.has_cdi { sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g) } else { ptr::null() };
             if !gm.is_null() {
                 let has_children = crate::f2::storage::abi::ColSchemaRef::from_ptr(d.schema)
                     .is_some_and(|sv| sv.cols().iter().any(|c| c.parent >= 0));
@@ -222,24 +186,11 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             if !full_decode {
                 let nu = d.n.max(0) as usize;
                 let nw = nu.div_ceil(64);
-                let m_opt = if !mask.is_null() && n == d.n {
-                    Some(opt_slice(mask, nw))
-                } else {
-                    None
-                };
-                let l_opt = if d.live.is_null() {
-                    None
-                } else {
-                    Some(opt_slice(d.live, nw))
-                };
-                let mb_opt = if d.maybe.is_null() {
-                    None
-                } else {
-                    Some(opt_slice(d.maybe, nw))
-                };
+                let m_opt = if !mask.is_null() && n == d.n { Some(opt_slice(mask, nw)) } else { None };
+                let l_opt = if d.live.is_null() { None } else { Some(opt_slice(d.live, nw)) };
+                let mb_opt = if d.maybe.is_null() { None } else { Some(opt_slice(d.maybe, nw)) };
                 let mut active = [0u64; 130];
-                let (has_m, use_keep, cnt) =
-                    compute_deferred_active_mask(m_opt, l_opt, mb_opt, nu, &mut active);
+                let (has_m, use_keep, cnt) = compute_deferred_active_mask(m_opt, l_opt, mb_opt, nu, &mut active);
                 if has_m && cnt > 0 {
                     let eff = if use_keep {
                         &active[..]
@@ -248,15 +199,10 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     } else {
                         l_opt.unwrap_or(&active[..])
                     };
-                    nrows =
-                        active_rows_sparse(eff, cnt, nu, &mut arows[..SIFT_POINT_ROWS_MAX]) as i32;
+                    nrows = active_rows_sparse(eff, cnt, nu, &mut arows[..SIFT_POINT_ROWS_MAX]) as i32;
                 }
             }
-            let rows_ptr = if nrows > 0 {
-                arows.as_ptr()
-            } else {
-                ptr::null()
-            };
+            let rows_ptr = if nrows > 0 { arows.as_ptr() } else { ptr::null() };
             let loaded = opt_slice((*d.lg).loaded, nc_sch + 1);
             let chunks = collect_unloaded_leaf_chunks(
                 &leaf_vec,
@@ -274,11 +220,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     continue;
                 }
                 let lu = leaf as usize;
-                let mut mop = CScanOp {
-                    schema: d.schema,
-                    k: leaf,
-                    ..Default::default()
-                };
+                let mut mop = CScanOp { schema: d.schema, k: leaf, ..Default::default() };
                 sift_scan_pg_misc_cb(5, &mut mop);
                 if (*d.views.add(lu)).isnull.is_null() {
                     let mut want_dict = false;
@@ -294,8 +236,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         d.schema, d.v, d.views, leaf, d.n, want_dict, mop.b1, rows_ptr, nrows,
                     )?;
                     if !info.grans.is_null() {
-                        let bdec =
-                            sift_f2_colview_decoded_bytes(d.views.add(lu), d.n, rows_ptr, nrows);
+                        let bdec = sift_f2_colview_decoded_bytes(d.views.add(lu), d.n, rows_ptr, nrows);
                         sift_scan_pg_gran_stat(d.s, GSTAT_BYTES_DEC, bdec);
                     }
                     any_decoded = true;
@@ -306,29 +247,14 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     )?;
                 }
             }
-            if any_decoded
-                && !gm.is_null()
-                && (full_decode || ((*gm).attnum_bloom & decoded_bloom) != 0)
-            {
-                let _ = sift_cdi_map_patch(
-                    (*d.pp).cd_map.cast(),
-                    d.schema,
-                    d.g,
-                    d.views,
-                    ptr::null_mut(),
-                    d.n,
-                    d.gcx,
-                );
+            if any_decoded && !gm.is_null() && (full_decode || ((*gm).attnum_bloom & decoded_bloom) != 0) {
+                let _ = sift_cdi_map_patch((*d.pp).cd_map.cast(), d.schema, d.g, d.views, ptr::null_mut(), d.n, d.gcx);
             }
             Ok(())
         });
     }
 }
-pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
-    ctx: *mut c_void,
-    leaves: *const c_int,
-    nleaves: c_int,
-) {
+pub(crate) unsafe fn sift_rs_scan_group_load_leaves(ctx: *mut c_void, leaves: *const c_int, nleaves: c_int) {
     unsafe {
         let g = &*ctx.cast::<F2GroupLoadCtx>();
         run_pg(g.rel, || {
@@ -388,16 +314,8 @@ pub(crate) unsafe fn load_decode_payload(
 ) -> Result<bool, SiftError> {
     unsafe {
         let defer = info.flag(FLG_HAS_SINK) && info.flag(FLG_SINK_DEFERRED);
-        let nrows = if defer {
-            0
-        } else {
-            sift_f2_scan_active_rows(mask, nlive, n, arows.as_mut_ptr())
-        };
-        let rows_ptr = if nrows > 0 {
-            arows.as_ptr()
-        } else {
-            ptr::null()
-        };
+        let nrows = if defer { 0 } else { sift_f2_scan_active_rows(mask, nlive, n, arows.as_mut_ptr()) };
+        let rows_ptr = if nrows > 0 { arows.as_ptr() } else { ptr::null() };
         let mut hit = false;
         if defer {
             if payload_tids && !(*(*lg).loaded.add(SIFT_COL_TID_IDX as usize)) {
@@ -405,17 +323,11 @@ pub(crate) unsafe fn load_decode_payload(
             }
         } else {
             load_payload_chunks_impl(rel, s, lg, payload_tids)?;
-            super::op_dispatch_ops::scan_decode_views(
-                s, schema, v, None, n, rows_ptr, nrows, views,
-            )?;
+            super::op_dispatch_ops::scan_decode_views(s, schema, v, None, n, rows_ptr, nrows, views)?;
         }
         if payload_tids {
             *tids_out = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false)?.cast();
-            let lim = if info.rowwin_fwd && !info.flag(FLG_HAS_CD) {
-                sift_f2_scan_rows_to(mask, n)
-            } else {
-                n
-            };
+            let lim = if info.rowwin_fwd && !info.flag(FLG_HAS_CD) { sift_f2_scan_rows_to(mask, n) } else { n };
             super::op_dispatch_ops::scan_granule_tids_head(v, lim, *tids_out)?;
         }
         if !gm.is_null() {
@@ -425,24 +337,13 @@ pub(crate) unsafe fn load_decode_payload(
                 }
                 hit = gran_remaps(gm.cast()) && !px.is_null();
             } else {
-                let mut gl = F2GroupLoadCtx {
-                    rel,
-                    schema,
-                    lg,
-                    v,
-                    views,
-                    n,
-                };
+                let mut gl = F2GroupLoadCtx { rel, schema, lg, v, views, n };
                 super::op_dispatch_ops::scan_cdi_patch_granule(
                     schema,
                     gcx,
                     gm.cast(),
                     views,
-                    if payload_tids {
-                        *tids_out
-                    } else {
-                        ptr::null_mut()
-                    },
+                    if payload_tids { *tids_out } else { ptr::null_mut() },
                     n,
                     true,
                     &raw mut gl,
@@ -489,16 +390,7 @@ pub(crate) unsafe fn emit_deferred_batch(
         gcx,
         outer_cx,
     };
-    super::op_dispatch_ops::scan_emit_batch(
-        s,
-        views,
-        tids,
-        sink_live,
-        sink_maybe,
-        &raw mut dctx,
-        n,
-        has_cdi,
-    )
+    super::op_dispatch_ops::scan_emit_batch(s, views, tids, sink_live, sink_maybe, &raw mut dctx, n, has_cdi)
 }
 pub(crate) unsafe fn emit_rows_mask(
     s: *mut sift_abi::HostF2Scan,
@@ -527,14 +419,7 @@ pub(crate) unsafe fn emit_rows_mask(
         );
         for i in 0..cnt {
             let r = rows[i] as usize;
-            scan_emit_impl(
-                s,
-                schema,
-                ts[r],
-                if yes[i] { V_YES as i32 } else { V_MAYBE as i32 },
-                views,
-                r as i32,
-            )?;
+            scan_emit_impl(s, schema, ts[r], if yes[i] { V_YES as i32 } else { V_MAYBE as i32 }, views, r as i32)?;
         }
         Ok(())
     }

@@ -7,12 +7,10 @@ use sift_host::SiftError;
 
 use crate::SIFT_MAX_FIELDS;
 use crate::wbuf_codec::{
-    WBUF_DOC_HDR_SIZE, WBUF_POS_HAS_EMPTY, WBUF_POS_LEN_MASK, wbuf_fdl_bytes, wbuf_pos_bmap_bytes,
-    wbuf_rec_raw_size,
+    WBUF_DOC_HDR_SIZE, WBUF_POS_HAS_EMPTY, WBUF_POS_LEN_MASK, wbuf_fdl_bytes, wbuf_pos_bmap_bytes, wbuf_rec_raw_size,
 };
 use crate::wbuf_read::{
-    SIFT_WBUF_CONT, SIFT_WBUF_DELETED, SIFT_WBUF_FIELDDL, SIFT_WBUF_POS, wbuf_decode_pos_lens,
-    wbuf_parse_rec,
+    SIFT_WBUF_CONT, SIFT_WBUF_DELETED, SIFT_WBUF_FIELDDL, SIFT_WBUF_POS, wbuf_decode_pos_lens, wbuf_parse_rec,
 };
 
 const SIFT_WBUFPAGE_SPANS: u16 = 0x0002;
@@ -74,21 +72,10 @@ impl WbufReaderDriver {
     }
 
     pub fn with_need_pos(seg_gen: u64, need_pos: bool) -> Self {
-        Self {
-            seg_gen,
-            need_pos,
-            ..Self::default()
-        }
+        Self { seg_gen, need_pos, ..Self::default() }
     }
 
-    pub fn note_page(
-        &mut self,
-        ndocs: u64,
-        sum_dl: u64,
-        skipped: bool,
-        nfdocs: u64,
-        sum_fdl: &[u32],
-    ) {
+    pub fn note_page(&mut self, ndocs: u64, sum_dl: u64, skipped: bool, nfdocs: u64, sum_fdl: &[u32]) {
         self.ndocs += ndocs;
         self.sum_dl += sum_dl;
         if !skipped {
@@ -101,20 +88,11 @@ impl WbufReaderDriver {
         }
     }
 
-    fn append_piece(
-        &mut self,
-        rec: &[u8],
-        has_pos: &mut bool,
-        decode_pos: bool,
-    ) -> Result<(), SiftError> {
+    fn append_piece(&mut self, rec: &[u8], has_pos: &mut bool, decode_pos: bool) -> Result<(), SiftError> {
         let flags = u16_at(rec, 6);
         let nterms = usize::from(u16_at(rec, 8));
         let termbytes = usize::from(u16_at(rec, 12));
-        let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 {
-            usize::from(u16_at(rec, 14))
-        } else {
-            0
-        };
+        let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 { usize::from(u16_at(rec, 14)) } else { 0 };
         let hash_off = WBUF_DOC_HDR_SIZE + wbuf_fdl_bytes(nfields);
         let tf_off = hash_off + nterms * 4;
         let len_off = tf_off + nterms;
@@ -126,8 +104,7 @@ impl WbufReaderDriver {
         }
         self.atf.extend_from_slice(&rec[tf_off..tf_off + nterms]);
         self.alen.extend_from_slice(&rec[len_off..len_off + nterms]);
-        self.aterms
-            .extend_from_slice(&rec[terms_off..terms_off + termbytes]);
+        self.aterms.extend_from_slice(&rec[terms_off..terms_off + termbytes]);
 
         if decode_pos && (flags & SIFT_WBUF_POS) != 0 {
             let base = wbuf_rec_raw_size(nterms, termbytes, nfields);
@@ -137,14 +114,8 @@ impl WbufReaderDriver {
             let pd_off = base + 2 + wbuf_pos_bmap_bytes(nterms, has_empty);
             let prev = self.aposlen.len();
             self.aposlen.resize(prev + nterms, 0);
-            wbuf_decode_pos_lens(
-                rec,
-                nterms,
-                nfields,
-                termbytes,
-                Some(&mut self.aposlen[prev..prev + nterms]),
-            )
-            .map_err(corrupt)?;
+            wbuf_decode_pos_lens(rec, nterms, nfields, termbytes, Some(&mut self.aposlen[prev..prev + nterms]))
+                .map_err(corrupt)?;
             if pb > 0 {
                 self.apos.extend_from_slice(&rec[pd_off..pd_off + pb]);
             }
@@ -155,10 +126,7 @@ impl WbufReaderDriver {
     }
 
     /// Reads the next logical document (reassembling continuation pieces across pages if needed).
-    pub fn next_doc<H: WbufPageHost>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<Option<DecodedWbufDoc>, SiftError> {
+    pub fn next_doc<H: WbufPageHost>(&mut self, host: &mut H) -> Result<Option<DecodedWbufDoc>, SiftError> {
         loop {
             if self.pos >= self.used {
                 let Some((used, pflags, has_nextblk)) = host.next_page(false)? else {
@@ -176,10 +144,7 @@ impl WbufReaderDriver {
             let rec = &recs[rec_start..rec_start + parsed.size];
             let flags = u16_at(rec, 6);
             if (flags & SIFT_WBUF_CONT) != 0 {
-                return Err(corrupt(format!(
-                    "A continuation record of segment {} has no first piece.",
-                    self.seg_gen
-                )));
+                return Err(corrupt(format!("A continuation record of segment {} has no first piece.", self.seg_gen)));
             }
             let mut tid_bytes = [0u8; 6];
             tid_bytes.copy_from_slice(&rec[0..6]);
@@ -188,15 +153,10 @@ impl WbufReaderDriver {
             let termbytes = usize::from(u16_at(rec, 12));
             let deleted = (flags & SIFT_WBUF_DELETED) != 0;
             let mut has_pos = (flags & SIFT_WBUF_POS) != 0;
-            let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 {
-                u16_at(rec, 14) as u8
-            } else {
-                0
-            };
+            let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 { u16_at(rec, 14) as u8 } else { 0 };
             self.pos += parsed.size;
 
-            if self.pos < self.used || (self.pflags & SIFT_WBUFPAGE_SPANS) == 0 || !self.has_nextblk
-            {
+            if self.pos < self.used || (self.pflags & SIFT_WBUFPAGE_SPANS) == 0 || !self.has_nextblk {
                 let nf_u = usize::from(nfields);
                 let fdl_off = rec_start + WBUF_DOC_HDR_SIZE;
                 let hash_off = fdl_off + wbuf_fdl_bytes(nf_u);
@@ -208,14 +168,8 @@ impl WbufReaderDriver {
                 has_pos = decode_pos;
                 if decode_pos {
                     self.aposlen.resize(nterms, 0);
-                    wbuf_decode_pos_lens(
-                        rec,
-                        nterms,
-                        nf_u,
-                        termbytes,
-                        Some(&mut self.aposlen[..nterms]),
-                    )
-                    .map_err(corrupt)?;
+                    wbuf_decode_pos_lens(rec, nterms, nf_u, termbytes, Some(&mut self.aposlen[..nterms]))
+                        .map_err(corrupt)?;
                     let base = wbuf_rec_raw_size(nterms, termbytes, nf_u);
                     let hdr = u16_at(rec, base);
                     let has_empty = (hdr & WBUF_POS_HAS_EMPTY) != 0;

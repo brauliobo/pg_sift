@@ -10,9 +10,9 @@ use sift_pg_f2_storage::storage::codec::blob::{
     sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes,
 };
 use sift_pg_f2_storage::storage::codec::core::{
-    sift_rs_cc_decode, sift_rs_cc_decode_f8, sift_rs_cc_decode_head, sift_rs_cc_decode_off32,
-    sift_rs_cc_decode_sel, sift_rs_cc_decode_u32, sift_rs_cc_drop, sift_rs_cc_filter_live,
-    sift_rs_cc_filter_member_live, sift_rs_cc_get, sift_rs_cc_open, sift_rs_cc_sum,
+    sift_rs_cc_decode, sift_rs_cc_decode_f8, sift_rs_cc_decode_head, sift_rs_cc_decode_off32, sift_rs_cc_decode_sel,
+    sift_rs_cc_decode_u32, sift_rs_cc_drop, sift_rs_cc_filter_live, sift_rs_cc_filter_member_live, sift_rs_cc_get,
+    sift_rs_cc_open, sift_rs_cc_sum,
 };
 use sift_pg_f2_storage::storage::codec::shred_spec::{CSiftShredSpec, sift_rs_shred_spec_parse};
 const SHRED_LIMIT_HINT: &str = "Reduce the number or length of shredded paths in the paths option.";
@@ -92,11 +92,7 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
     m: u32,
     dst: *mut i64,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs| {
-            sift_rs_cc_decode_sel(rs, idx, m, dst)
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_decode_sel(rs, idx, m, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_get_a(
     a: *mut CShmArena,
@@ -105,11 +101,7 @@ pub unsafe extern "C" fn sift_cc_get_a(
     row: u32,
     key: *mut i64,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs| {
-            crate::guard::call_host(|eb| sift_rs_cc_get(rs, row, key, eb))
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| crate::guard::call_host(|eb| sift_rs_cc_get(rs, row, key, eb))) }
 }
 pub unsafe extern "C" fn sift_cc_decode_off32_a(
     a: *mut CShmArena,
@@ -118,11 +110,7 @@ pub unsafe extern "C" fn sift_cc_decode_off32_a(
     dst: *mut u32,
     fits: *mut bool,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs| {
-            sift_rs_cc_decode_off32(rs, dst, fits)
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_decode_off32(rs, dst, fits)) }
 }
 pub unsafe extern "C" fn sift_cc_filter_a(
     a: *mut CShmArena,
@@ -132,11 +120,7 @@ pub unsafe extern "C" fn sift_cc_filter_a(
     hi: i64,
     bits: *mut u64,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs| {
-            sift_rs_cc_filter_live(rs, lo, hi, ptr::null(), bits)
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_filter_live(rs, lo, hi, ptr::null(), bits)) }
 }
 pub unsafe extern "C" fn sift_cc_filter_member_a(
     a: *mut CShmArena,
@@ -146,11 +130,7 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
     nmember: u32,
     bits: *mut u64,
 ) -> bool {
-    unsafe {
-        cc_call_a(a, err, c.cast(), |rs| {
-            sift_rs_cc_filter_member_live(rs, member, nmember, ptr::null(), bits)
-        })
-    }
+    unsafe { cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_filter_member_live(rs, member, nmember, ptr::null(), bits)) }
 }
 pub unsafe extern "C" fn sift_cc_sum_a(
     a: *mut CShmArena,
@@ -162,9 +142,7 @@ pub unsafe extern "C" fn sift_cc_sum_a(
 ) -> bool {
     unsafe {
         let (mut s, mut cnt) = (0i64, 0u64);
-        let ok = cc_call_a(a, err, c.cast(), |rs| {
-            sift_rs_cc_sum(rs, bits, &mut s, &mut cnt)
-        });
+        let ok = cc_call_a(a, err, c.cast(), |rs| sift_rs_cc_sum(rs, bits, &mut s, &mut cnt));
         if ok {
             sift_pg_base::guard::write_opt(sum, s);
             sift_pg_base::guard::write_opt(count, cnt);
@@ -208,9 +186,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
         }
         let o = op.cast::<u32>();
         let b = bp.cast::<c_char>();
-        let st2 = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap)
-        });
+        let st2 = crate::guard::run_ffi(&mut eb, || sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap));
         if !st2.is_ok() {
             fill_worker_err(err, st2, &eb);
             return false;

@@ -1,7 +1,5 @@
 use sift_abi::handles::{SiftAggParNode, SiftAggParSummary};
-pub use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{
-    sift_hbytes_init, sift_hbytes_put, sift_hbytes_room,
-};
+pub use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{sift_hbytes_init, sift_hbytes_put, sift_hbytes_room};
 pub unsafe extern "C" fn sift_agg_par_run_end(a0: *mut core::ffi::c_void) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_exec::sift_agg_par_run_end(a0.cast()) }
 }
@@ -10,15 +8,10 @@ pub unsafe extern "C" fn sift_agg_par_run_new(
     a1: *const core::ffi::c_void,
     a2: *mut core::ffi::c_void,
 ) -> *mut core::ffi::c_void {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_exec::sift_agg_par_run_new(a0, a1.cast(), a2)
-            .cast()
-    }
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_exec::sift_agg_par_run_new(a0, a1.cast(), a2).cast() }
 }
 pub unsafe extern "C" fn sift_agg_par_engine_end(a0: *mut core::ffi::c_void) {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_fold_merge::sift_agg_par_engine_end(a0.cast())
-    }
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_fold_merge::sift_agg_par_engine_end(a0.cast()) }
 }
 pub unsafe extern "C" fn sift_agg_par_engine_make(
     a0: *mut core::ffi::c_void,
@@ -45,32 +38,16 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
         )
     }
 }
-pub unsafe extern "C" fn sift_agg_par_node_summary(
-    a0: *const SiftAggParNode,
-    a1: *mut SiftAggParSummary,
-) {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_summary(
-            a0.cast(),
-            a1.cast(),
-        )
-    }
+pub unsafe extern "C" fn sift_agg_par_node_summary(a0: *const SiftAggParNode, a1: *mut SiftAggParSummary) {
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_summary(a0.cast(), a1.cast()) }
 }
-pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::{
-    sift_agg_par_participants, sift_agg_par_shape_fill,
-};
+pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::{sift_agg_par_participants, sift_agg_par_shape_fill};
 pub unsafe extern "C" fn sift_agg_par_launched(
     a0: *mut core::ffi::c_void,
     a1: *mut sift_abi::HostMemCtx,
     a2: *mut sift_pg_agg_abi::pwt_abi_par::CSiftParMemBudget,
 ) {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_node_exec::sift_agg_par_launched(
-            a0.cast(),
-            a1,
-            a2,
-        )
-    }
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node_exec::sift_agg_par_launched(a0.cast(), a1, a2) }
 }
 pub unsafe extern "C" fn sift_agg_threads_price(
     a0: *mut sift_abi::HostPlannerInfo,
@@ -164,12 +141,8 @@ pub use sift_pg_agg_exec::compat::agg_pwt_ffi::topn_plan::{
     sift_agg_topn_bound, sift_agg_topn_desc, sift_agg_topn_explain,
 };
 pub unsafe fn sift_agg_par_node_attached(a0: *const sift_abi::PgNode) -> bool {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(a0.cast())
-    }
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(a0.cast()) }
 }
 pub unsafe fn sift_agg_par_node_set_alone(a0: *mut sift_abi::PgNode, a1: bool) {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(a0.cast(), a1)
-    }
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(a0.cast(), a1) }
 }

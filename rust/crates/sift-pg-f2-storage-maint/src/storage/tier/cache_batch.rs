@@ -1,10 +1,9 @@
 use crate::f2::storage::tier::cache::{
-    CSiftTierCache, PHASE_NEXT_CHUNK, PHASE_READ_BATCH, PHASE_SCATTER_CHUNK, check_interrupts,
-    drop_entry, evict_for_quota, host_mut, record_fetched, sift_tier_phase_visit, sync_stats,
+    CSiftTierCache, PHASE_NEXT_CHUNK, PHASE_READ_BATCH, PHASE_SCATTER_CHUNK, check_interrupts, drop_entry,
+    evict_for_quota, host_mut, record_fetched, sift_tier_phase_visit, sync_stats,
 };
 use crate::f2::storage::tier::cache_io::{
-    be_get, be_get_batch, ensure_chunk_fd, lookup_chunk, serve_hit, sift_r3_be_has_get_batch,
-    stage_push, store_chunk,
+    be_get, be_get_batch, ensure_chunk_fd, lookup_chunk, serve_hit, sift_r3_be_has_get_batch, stage_push, store_chunk,
 };
 use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
 use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
@@ -36,26 +35,12 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
         let host = host_mut(c);
         let (cache, r) = (&mut *c, &*ref_p);
         let creqs = opt_slice(reqs, nreqs.max(0) as usize);
-        let treqs: Vec<TierReadReq> = creqs
-            .iter()
-            .map(|q| TierReadReq {
-                off: q.off,
-                len: q.len,
-            })
-            .collect();
+        let treqs: Vec<TierReadReq> = creqs.iter().map(|q| TierReadReq { off: q.off, len: q.len }).collect();
         for q in &treqs {
             if q.len > 0 && (q.off > r.byte_len || q.len > r.byte_len - q.off) {
-                let ks = if key.is_null() {
-                    ""
-                } else {
-                    CStr::from_ptr(key).to_str().unwrap_or("")
-                };
+                let ks = if key.is_null() { "" } else { CStr::from_ptr(key).to_str().unwrap_or("") };
                 {
-                    let _ = write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_ARG,
-                        &format!("a read is outside object {ks}"),
-                    );
+                    let _ = write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("a read is outside object {ks}"));
                     rc_out.write(SIFT_TIER_E_ARG);
                 }
                 return Ok(());
@@ -91,22 +76,14 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
                 let clen = chunk_bytes_of(cb, r.byte_len, cidx32);
                 if lookup_chunk(cache, host, hi, lo, r.byte_len, cidx32)? {
                     hit_buf.resize(clen as usize, 0);
-                    if serve_hit(
-                        cache,
-                        host,
-                        (hi, lo, cidx32),
-                        0,
-                        &mut hit_buf[..clen as usize],
-                        &mut scratch,
-                    )? {
+                    if serve_hit(cache, host, (hi, lo, cidx32), 0, &mut hit_buf[..clen as usize], &mut scratch)? {
                         scatter(cb, cidx32, &hit_buf[..clen as usize]);
                         at = next_c(cb, cidx + 1);
                         continue;
                     }
                     drop_entry(cache, host, (hi, lo, cidx32));
                 }
-                let Some(added) = try_append_batch_get(&mut plans, cb, off, clen, batch_bytes)
-                else {
+                let Some(added) = try_append_batch_get(&mut plans, cb, off, clen, batch_bytes) else {
                     break;
                 };
                 batch_bytes += added;
@@ -120,17 +97,11 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
                 let cgets: Vec<CTierRangeGet> = plans
                     .iter()
                     .zip(bufs.iter_mut())
-                    .map(|(p, b)| CTierRangeGet {
-                        key,
-                        off: p.off,
-                        len: p.len,
-                        dst: b.as_mut_ptr().cast(),
-                    })
+                    .map(|(p, b)| CTierRangeGet { key, off: p.off, len: p.len, dst: b.as_mut_ptr().cast() })
                     .collect();
                 rc = be_get_batch(be, &cgets, tier_err)?;
                 if rc == SIFT_TIER_OK {
-                    host.engine.stats.coalesced_batches =
-                        host.engine.stats.coalesced_batches.wrapping_add(1);
+                    host.engine.stats.coalesced_batches = host.engine.stats.coalesced_batches.wrapping_add(1);
                 }
             } else {
                 for (p, b) in plans.iter().zip(bufs.iter_mut()) {
@@ -159,10 +130,8 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
                         }
                     }
                 }
-                host.engine.stats.fetches =
-                    host.engine.stats.fetches.wrapping_add(plans.len() as u64);
-                host.engine.stats.fetched_bytes =
-                    host.engine.stats.fetched_bytes.wrapping_add(batch_bytes);
+                host.engine.stats.fetches = host.engine.stats.fetches.wrapping_add(plans.len() as u64);
+                host.engine.stats.fetched_bytes = host.engine.stats.fetched_bytes.wrapping_add(batch_bytes);
                 sync_stats(cache, &host.engine);
                 if stage.is_null() {
                     record_fetched(cache, host, batch_bytes)?;
@@ -199,18 +168,12 @@ pub(crate) unsafe fn sift_rs_tier_cache_prime(
                 TierRefTail::V2(v2) => (v2.root_off, v2.root_len),
                 _ => (0, 0),
             };
-            let Some((first, clen)) =
-                prime_target_chunk(cache.chunk_bytes, is_v2, root_off, root_len, r.byte_len)
+            let Some((first, clen)) = prime_target_chunk(cache.chunk_bytes, is_v2, root_off, root_len, r.byte_len)
             else {
                 continue;
             };
             if !lookup_chunk(cache, host, r.obj_hash[0], r.obj_hash[1], r.byte_len, first)? {
-                items.push((
-                    i,
-                    first,
-                    u64::from(first) * u64::from(cache.chunk_bytes),
-                    clen,
-                ));
+                items.push((i, first, u64::from(first) * u64::from(cache.chunk_bytes), clen));
                 total_bytes = total_bytes.saturating_add(u64::from(clen));
             }
         }
@@ -221,16 +184,8 @@ pub(crate) unsafe fn sift_rs_tier_cache_prime(
         {
             return Ok(());
         }
-        evict_for_quota(
-            cache,
-            host,
-            total_bytes.saturating_add((count as u64) * CHUNK_TRAILER_LEN),
-            true,
-        )?;
-        let mut bufs: Vec<Vec<u8>> = items
-            .iter()
-            .map(|&(_, _, _, len)| vec![0u8; len as usize])
-            .collect();
+        evict_for_quota(cache, host, total_bytes.saturating_add((count as u64) * CHUNK_TRAILER_LEN), true)?;
+        let mut bufs: Vec<Vec<u8>> = items.iter().map(|&(_, _, _, len)| vec![0u8; len as usize]).collect();
         let rc = if count == 1 {
             be_get(be, kslice[items[0].0], items[0].2, &mut bufs[0], tier_err)?
         } else {
@@ -265,8 +220,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_prime(
             }
             host.engine.stats.misses = host.engine.stats.misses.wrapping_add(count as u64);
             host.engine.stats.fetches = host.engine.stats.fetches.wrapping_add(count as u64);
-            host.engine.stats.fetched_bytes =
-                host.engine.stats.fetched_bytes.wrapping_add(total_bytes);
+            host.engine.stats.fetched_bytes = host.engine.stats.fetched_bytes.wrapping_add(total_bytes);
             sync_stats(cache, &host.engine);
             record_fetched(cache, host, total_bytes)?;
         }

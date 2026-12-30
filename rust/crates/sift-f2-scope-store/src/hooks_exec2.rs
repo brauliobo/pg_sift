@@ -65,10 +65,7 @@ pub fn verify_absorbed_subset(absorbed_rows: &[u16], dg_rows: &[u16]) -> Option<
 
 /// Two-pointer sorted merge diff between old and new absorbed cells
 /// (`sift_f2b_hook_absorb_deltas_run`), returning packed `(granule << 16) | row` keys.
-pub fn diff_absorbed_cells(
-    old_cells: &[AbsorbedCellRec],
-    new_cells: &[AbsorbedCellRec],
-) -> Vec<u64> {
+pub fn diff_absorbed_cells(old_cells: &[AbsorbedCellRec], new_cells: &[AbsorbedCellRec]) -> Vec<u64> {
     let mut moved = Vec::new();
     let (mut wi, mut ni) = (0usize, 0usize);
     while wi != old_cells.len() || ni != new_cells.len() {
@@ -79,16 +76,9 @@ pub fn diff_absorbed_cells(
         } else {
             let a = &old_cells[wi];
             let b = &new_cells[ni];
-            a.granule
-                .cmp(&b.granule)
-                .then_with(|| a.attnum.cmp(&b.attnum))
-                .then_with(|| a.row.cmp(&b.row))
+            a.granule.cmp(&b.granule).then_with(|| a.attnum.cmp(&b.attnum)).then_with(|| a.row.cmp(&b.row))
         };
-        let c = if ord != core::cmp::Ordering::Greater {
-            &old_cells[wi]
-        } else {
-            &new_cells[ni]
-        };
+        let c = if ord != core::cmp::Ordering::Greater { &old_cells[wi] } else { &new_cells[ni] };
         if ord != core::cmp::Ordering::Equal
             || old_cells[wi].flags != new_cells[ni].flags
             || old_cells[wi].val != new_cells[ni].val
@@ -142,11 +132,8 @@ pub fn cow_select_unretained_extents(
     part_gen: u64,
     first_gen: u64,
 ) -> Vec<u32> {
-    let keep_set: HashSet<(u32, u64)> = keep
-        .iter()
-        .filter(|e| e.len != 0)
-        .map(|e| (e.header_blk, e.chunk_gen))
-        .collect();
+    let keep_set: HashSet<(u32, u64)> =
+        keep.iter().filter(|e| e.len != 0).map(|e| (e.header_blk, e.chunk_gen)).collect();
     let mut drop_idx = Vec::new();
     for (i, e) in extents.iter().enumerate() {
         if e.len == 0 {
@@ -176,12 +163,7 @@ pub fn cow_validate_root_hdr(
     ext_bytes: u64,
     sec_len: u64,
 ) -> u8 {
-    if magic != expected_magic
-        || nextents < min_ext
-        || nextents > max_ext
-        || first_gen == 0
-        || owner_gen == 0
-    {
+    if magic != expected_magic || nextents < min_ext || nextents > max_ext || first_gen == 0 || owner_gen == 0 {
         return 1;
     }
     if hdr_bytes + u64::from(nextents) * ext_bytes > sec_len {
@@ -234,16 +216,12 @@ pub fn plan_v3_partition_scan(
     l2_only: bool,
     max_part_gen: u64,
 ) -> V3ScanPlan {
-    let mut plan = V3ScanPlan {
-        mr_dirty: vec![false; mr.len()],
-        ..Default::default()
-    };
+    let mut plan = V3ScanPlan { mr_dirty: vec![false; mr.len()], ..Default::default() };
     let mut old_seen = vec![false; pdirs.len()];
     let mut mr_pidx: Vec<Option<usize>> = vec![None; mr.len()];
 
     for (k, me) in mr.iter().enumerate() {
-        let forced =
-            !force_pids_sorted.is_empty() && force_pids_sorted.binary_search(&me.part_id).is_ok();
+        let forced = !force_pids_sorted.is_empty() && force_pids_sorted.binary_search(&me.part_id).is_ok();
         if let Ok(pi) = pdirs.binary_search_by_key(&me.part_id, |p| p.partition_id) {
             old_seen[pi] = true;
             mr_pidx[k] = Some(pi);
@@ -287,8 +265,7 @@ pub fn plan_v3_partition_scan(
         }
         for (p, pd) in pdirs.iter().enumerate() {
             if !old_seen[p] && pd.generation_runs_count > 0 {
-                plan.read_batches
-                    .push((pd.generation_runs_off, pd.generation_runs_count as u32));
+                plan.read_batches.push((pd.generation_runs_off, pd.generation_runs_count as u32));
             }
         }
     }
@@ -419,11 +396,7 @@ pub fn match_granule_member_batch(
 
 /// Classifies retired generations for `sift_f2b_hook_readiness_eval_uncached`.
 /// Returns `(retired_gens, need_bridge_check)`.
-pub fn classify_readiness_retired(
-    live_gens: &[u64],
-    meta_gens: &[u64],
-    npartitions: i32,
-) -> (Vec<u64>, bool) {
+pub fn classify_readiness_retired(live_gens: &[u64], meta_gens: &[u64], npartitions: i32) -> (Vec<u64>, bool) {
     let live: HashSet<u64> = live_gens.iter().copied().collect();
     let mut retired = Vec::new();
     let mut nint = 0u32;
@@ -483,19 +456,12 @@ pub fn select_delta_patch_rows(
         if leaf >= 0 && (leaf as usize) < ncols {
             patched_leaves[leaf as usize] = true;
         }
-        let take = if att == 0 {
-            has_px
-        } else {
-            leaf >= 0 && (leaf as usize) < ncols && want[leaf as usize]
-        };
+        let take = if att == 0 { has_px } else { leaf >= 0 && (leaf as usize) < ncols && want[leaf as usize] };
         if take {
             sel[row_ord as usize] = true;
         }
     }
-    let rows: Vec<_> = (sel.iter().enumerate())
-        .into_iter()
-        .filter_map(|(ri, &s)| (s).then(|| ri as u16))
-        .collect();
+    let rows: Vec<_> = (sel.iter().enumerate()).into_iter().filter_map(|(ri, &s)| (s).then(|| ri as u16)).collect();
     Ok(rows)
 }
 
@@ -551,11 +517,7 @@ pub fn scope_refs_cas_match(cur: &[ScopeRefId], expect: &[ScopeRefId]) -> bool {
     for &ex in expect {
         match by_ord.get(&ex.scope_ord) {
             Some(&c) => {
-                if ex.flags == 0
-                    || c.flags != ex.flags
-                    || c.header_blk != ex.header_blk
-                    || c.meta_gen != ex.meta_gen
-                {
+                if ex.flags == 0 || c.flags != ex.flags || c.header_blk != ex.header_blk || c.meta_gen != ex.meta_gen {
                     return false;
                 }
             }
@@ -572,18 +534,11 @@ pub fn scope_refs_cas_match(cur: &[ScopeRefId], expect: &[ScopeRefId]) -> bool {
 /// Pairs superseded `old` refs against updated `refs` (both sorted by `scope_ord`),
 /// returning `(old_idx, new_idx)` pairs whose blocks should be released
 /// (`sift_f2b_hook_commit_scopes_run`).
-pub fn scope_refs_superseded_pairs(
-    old: &[ScopeRefId],
-    refs: &[ScopeRefId],
-    held_flag: u8,
-) -> Vec<(usize, usize)> {
+pub fn scope_refs_superseded_pairs(old: &[ScopeRefId], refs: &[ScopeRefId], held_flag: u8) -> Vec<(usize, usize)> {
     let mut pairs = Vec::new();
     let mut j = 0usize;
     for (i, o) in old.iter().enumerate() {
-        j += refs[j..]
-            .iter()
-            .take_while(|v| v.scope_ord < o.scope_ord)
-            .count();
+        j += refs[j..].iter().take_while(|v| v.scope_ord < o.scope_ord).count();
         if j == refs.len()
             || refs[j].scope_ord != o.scope_ord
             || (o.flags & held_flag) == 0
@@ -662,9 +617,5 @@ pub fn pair_cache_entry_bytes(
     let nm = (nmembers as usize).max(1);
     let nkey = (nkeys as usize).max(1);
     let np = (npairs as usize).max(1);
-    pair_map_size
-        + 8 * (nm + nkey)
-        + 8 * (nmembers as usize + 1)
-        + 4 * np
-        + 8 * (nk as usize + nunk as usize)
+    pair_map_size + 8 * (nm + nkey) + 8 * (nmembers as usize + 1) + 4 * np + 8 * (nk as usize + nunk as usize)
 }

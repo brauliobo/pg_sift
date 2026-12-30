@@ -2,9 +2,9 @@ use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
 use crate::abi::par::{PWT_TAG_RELABEL, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, fast_budget_close, fast_budget_join,
-    fast_budget_leave, fast_disabled, float_overflow_error, node_fields, node_tag, pg_realloc,
-    pwt_pg_entry, repalloc_huge_try, sift_pwt_finalize, sift_pwt_invariant, u64_p,
+    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, fast_budget_close, fast_budget_join, fast_budget_leave,
+    fast_disabled, float_overflow_error, node_fields, node_tag, pg_realloc, pwt_pg_entry, repalloc_huge_try,
+    sift_pwt_finalize, sift_pwt_invariant, u64_p,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
@@ -58,20 +58,9 @@ pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> u
                 need / 1024,
                 PG_MAX_ALLOC_SIZE / 1024
             );
-            pwt_pg_entry::<()>(|| {
-                Err(ereport_err(
-                    0,
-                    &msg,
-                    None,
-                    Some("Use shorter or fewer key and value columns."),
-                ))
-            });
+            pwt_pg_entry::<()>(|| Err(ereport_err(0, &msg, None, Some("Use shorter or fewer key and value columns."))));
         }
-        let doubled = if cap > PG_MAX_ALLOC_SIZE / 2 {
-            PG_MAX_ALLOC_SIZE
-        } else {
-            cap * 2
-        };
+        let doubled = if cap > PG_MAX_ALLOC_SIZE / 2 { PG_MAX_ALLOC_SIZE } else { cap * 2 };
         need.max(doubled).min(PG_MAX_ALLOC_SIZE)
     }
 }
@@ -98,11 +87,7 @@ pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
 #[inline]
 pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
     unsafe {
-        pwt_pg_entry(|| {
-            crate::abi::pg_leaves::c_try(|| {
-                crate::shared::externs::sift_f2e_pg_collate_is_c(collid)
-            })
-        })
+        pwt_pg_entry(|| crate::abi::pg_leaves::c_try(|| crate::shared::externs::sift_f2e_pg_collate_is_c(collid)))
     }
 }
 #[inline]
@@ -113,11 +98,7 @@ pub unsafe fn sift_collation_deterministic(collid: u32) -> bool {
             crate::guard::call_host(|eb| {
                 ok = crate::pg::externs::sift_f2e_pg_collation_deterministic(collid, eb);
                 let raw = (*eb).status;
-                if raw == 0 {
-                    sift_abi::SiftStatus::Ok
-                } else {
-                    sift_abi::SiftStatus::from_u32(raw)
-                }
+                if raw == 0 { sift_abi::SiftStatus::Ok } else { sift_abi::SiftStatus::from_u32(raw) }
             })?;
             Ok(ok)
         })
@@ -175,11 +156,9 @@ pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
         }
         if need > b.cap {
             let base = b.cap.max(1024);
-            let ncap = core::iter::successors(Some(base), |&c| {
-                Some(if c <= usize::MAX / 2 { c * 2 } else { need })
-            })
-            .find(|&c| c >= need)
-            .unwrap_or(need);
+            let ncap = core::iter::successors(Some(base), |&c| Some(if c <= usize::MAX / 2 { c * 2 } else { need }))
+                .find(|&c| c >= need)
+                .unwrap_or(need);
             b.cap = ncap;
             b.buf = if b.buf.is_null() {
                 MemoryContextAllocExtended(b.cx, b.cap, MCXT_ALLOC_HUGE).cast()
@@ -187,11 +166,7 @@ pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
                 crate::common::pg_run(ptr::null_mut(), || repalloc_huge_try(b.buf.cast(), b.cap))
             };
         }
-        let at = if b.buf.is_null() {
-            ptr::null_mut()
-        } else {
-            b.buf.add(b.len)
-        };
+        let at = if b.buf.is_null() { ptr::null_mut() } else { b.buf.add(b.len) };
         at
     }
 }
@@ -224,19 +199,9 @@ pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
         if need > u64::from(b.cap) {
             if need > (PG_MAX_ALLOC_SIZE as u64) {
                 let msg = format!("a key of {} bytes is over 1 GB", need);
-                pwt_pg_entry::<()>(|| {
-                    Err(ereport_err(
-                        0,
-                        &msg,
-                        None,
-                        Some("Group by or count a shorter value."),
-                    ))
-                });
+                pwt_pg_entry::<()>(|| Err(ereport_err(0, &msg, None, Some("Group by or count a shorter value."))));
             }
-            let cap = (u64::from(b.cap) * 2)
-                .max(need)
-                .max(64)
-                .min(PG_MAX_ALLOC_SIZE as u64) as u32;
+            let cap = (u64::from(b.cap) * 2).max(need).max(64).min(PG_MAX_ALLOC_SIZE as u64) as u32;
             b.cap = cap;
             b.buf = if b.buf.is_null() {
                 MemoryContextAlloc(b.cx, cap as usize).cast()
@@ -277,13 +242,7 @@ struct DistCacheEntry {
     bytes: [u8; SIFT_DIST_CACHE_BYTES],
 }
 #[inline]
-pub unsafe fn sift_dist_cache_seen(
-    cache: *mut c_void,
-    hash: u64,
-    tag: u32,
-    bytes: *const c_void,
-    len: u32,
-) -> bool {
+pub unsafe fn sift_dist_cache_seen(cache: *mut c_void, hash: u64, tag: u32, bytes: *const c_void, len: u32) -> bool {
     let n = len as usize;
     if n > SIFT_DIST_CACHE_BYTES {
         return false;
@@ -291,11 +250,7 @@ pub unsafe fn sift_dist_cache_seen(
     unsafe {
         let idx = (hash as usize) & (SIFT_DIST_CACHE_SLOTS - 1);
         let e = &mut *cache.cast::<DistCacheEntry>().add(idx);
-        let inp = if n == 0 {
-            &[]
-        } else {
-            crate::guard::opt_slice(bytes.cast::<u8>(), n)
-        };
+        let inp = if n == 0 { &[] } else { crate::guard::opt_slice(bytes.cast::<u8>(), n) };
         if e.len1 == len + 1 && e.hash == hash && e.tag == tag && e.bytes[..n] == *inp {
             return true;
         }
@@ -336,8 +291,7 @@ pub unsafe fn sift_ht_ext(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64)
         if h.inline_ext {
             s.agg_raw.as_ptr().cast_mut()
         } else {
-            h.ext_slab
-                .add((s.ext_idx as usize) * (h.ext_stride as usize))
+            h.ext_slab.add((s.ext_idx as usize) * (h.ext_stride as usize))
         }
     }
 }
@@ -347,11 +301,7 @@ pub(crate) struct WideKeyHdr {
     bytes: [u8; 0],
 }
 #[inline]
-pub unsafe fn sift_ht_wide_key(
-    _ht: *const CSiftSaltedHT,
-    slot: *const CSiftAggSlot64,
-    len: *mut u32,
-) -> *const u8 {
+pub unsafe fn sift_ht_wide_key(_ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64, len: *mut u32) -> *const u8 {
     unsafe {
         let r = crate::abi::pg_leaves::u64_p::<WideKeyHdr>((*slot).key[0]).cast_const();
         *len = (*r).len;
@@ -401,12 +351,7 @@ pub fn sift_agg_nan_op(c: &CSiftAggCall) -> u32 {
 }
 #[inline]
 const fn acc_from_c(a: &CAggAcc) -> Acc {
-    Acc {
-        n: a.n,
-        v0: a.v0,
-        v1: a.v1,
-        aux: a.aux,
-    }
+    Acc { n: a.n, v0: a.v0, v1: a.v1, aux: a.aux }
 }
 #[inline]
 pub unsafe fn sift_agg_acc_combine(op: u32, nan: u32, d: &mut CAggAcc, src: &CAggAcc) {
@@ -441,8 +386,7 @@ pub unsafe fn group_dist_valued(g: *const CSiftAggGroup, slot: u32) -> bool {
 pub unsafe fn group_dist_fast(set: *const CAggSet, k: u32) -> bool {
     unsafe {
         let ds = &(*set).dstate;
-        ds.phase == DIST_PHASE_FAST
-            && (ds.tier.is_null() || *ds.tier.add(k as usize) != DIST_TIER_MOVED)
+        ds.phase == DIST_PHASE_FAST && (ds.tier.is_null() || *ds.tier.add(k as usize) != DIST_TIER_MOVED)
     }
 }
 #[inline]
@@ -489,8 +433,7 @@ pub unsafe fn sift_agg_spec_source_attno(s: &CSiftAggSpec, source: c_int, attno:
             && i32::from(attno) <= s.part_ncols
             && !s.part_attno.is_null()
         {
-            *s.part_attno
-                .add((source as usize) * (s.part_ncols as usize) + (attno as usize) - 1)
+            *s.part_attno.add((source as usize) * (s.part_ncols as usize) + (attno as usize) - 1)
         } else {
             attno
         }

@@ -1,8 +1,6 @@
 //! Pure-Rust C-ABI value structs for progress reporting (`#![forbid(unsafe_code)]`).
 
-use crate::progress_consts::{
-    IO_COUNT, PROGRESS_CELLS, PROGRESS_HISTORY, PROGRESS_PARTICIPANTS,
-};
+use crate::progress_consts::{IO_COUNT, PROGRESS_CELLS, PROGRESS_HISTORY, PROGRESS_PARTICIPANTS};
 use core::ffi::c_char;
 
 #[cfg(target_arch = "x86_64")]
@@ -28,18 +26,12 @@ pub struct CBoundValue {
 impl CBoundValue {
     #[inline]
     pub const fn known(v: u64) -> Self {
-        Self {
-            value: v,
-            known: true,
-        }
+        Self { value: v, known: true }
     }
 
     #[inline]
     pub const fn unknown() -> Self {
-        Self {
-            value: 0,
-            known: false,
-        }
+        Self { value: 0, known: false }
     }
 }
 
@@ -176,12 +168,7 @@ pub struct CProgressHistory {
 
 impl Default for CProgressHistory {
     fn default() -> Self {
-        Self {
-            sub: 0,
-            count: 0,
-            truncated: false,
-            rows: [CProgressRow::default(); PROGRESS_HISTORY],
-        }
+        Self { sub: 0, count: 0, truncated: false, rows: [CProgressRow::default(); PROGRESS_HISTORY] }
     }
 }
 

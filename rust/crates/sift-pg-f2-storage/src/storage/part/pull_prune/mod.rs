@@ -1,13 +1,11 @@
-use crate::f2::storage::abi::base::{
-    CPartDesc, CVariantExcSummary, pg_alloc, sift_f2d_part_section,
-};
+use crate::f2::storage::abi::base::{CPartDesc, CVariantExcSummary, pg_alloc, sift_f2d_part_section};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, CZone};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::common::oom_err;
 use crate::f2::storage::part::prune::{
-    CF2TimeWin, SiftRsF2GranuleSpansArgs, sift_f2_entry_meets_time, sift_f2_entry_overlaps,
-    sift_f2_l0_bounds_wanted, sift_f2_part_meets_time, sift_f2_part_overlaps, sift_f2_time_window,
-    sift_f2_time_window_leaf, sift_rs_f2_granule_spans, sift_rs_f2_key_set,
+    CF2TimeWin, SiftRsF2GranuleSpansArgs, sift_f2_entry_meets_time, sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted,
+    sift_f2_part_meets_time, sift_f2_part_overlaps, sift_f2_time_window, sift_f2_time_window_leaf,
+    sift_rs_f2_granule_spans, sift_rs_f2_key_set,
 };
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use core::ffi::{c_int, c_void};
@@ -17,8 +15,8 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub mod abi;
 use crate::f2::storage::abi::consts::{
-    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS,
-    SIFT_CFILT_WORDS, SIFT_PARTENTRY_HAS_COL_DELTA,
+    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_WORDS,
+    SIFT_PARTENTRY_HAS_COL_DELTA,
 };
 use abi::*;
 const Z_NONE: c_int = 1;
@@ -31,17 +29,17 @@ use crate::f2::storage::abi::consts::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_PART_DIC
 const SIFT_PRED_SET_SIZE: usize = 88;
 use crate::f2::consts::SEC_ZONES;
 use crate::f2::storage::build::metadata_hooks::{
-    sift_f2d_cdi_exceptions_try, sift_f2d_cfilt_compile, sift_f2d_elem_dict_none_try,
-    sift_f2d_granule_filter_live_try, sift_f2d_skip_kind_is_bloom, sift_f2d_zone_verdict_try,
+    sift_f2d_cdi_exceptions_try, sift_f2d_cfilt_compile, sift_f2d_elem_dict_none_try, sift_f2d_granule_filter_live_try,
+    sift_f2d_skip_kind_is_bloom, sift_f2d_zone_verdict_try,
 };
 use crate::f2::storage::build::pruning_hooks::{
-    sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try, sift_f2d_pin_daymask_try,
-    sift_f2d_pin_exc_try, sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves,
-    sift_f2d_router_part_ngranules, sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
+    sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try, sift_f2d_pin_daymask_try, sift_f2d_pin_exc_try,
+    sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves, sift_f2d_router_part_ngranules,
+    sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
 };
 use crate::f2::storage::root::stor::{
-    sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mask_and_gran,
-    sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
+    sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mask_and_gran, sift_f2d_mf_read_col_delta_flags_try,
+    sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
 };
 fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> bool {
     if exc.is_null() || n <= 0 {
@@ -52,11 +50,7 @@ fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> b
     s.binary_search_by_key(&key, |e| (e.granule, e.col)).is_ok()
 }
 fn pr_has_exc(pr: &CSiftF2PullPrune, g: u32, leaf: c_int, is_key_exists: bool) -> bool {
-    if is_key_exists {
-        exc_names(pr.patch, pr.npatch, g, leaf)
-    } else {
-        exc_names(pr.exc, pr.nexc, g, leaf)
-    }
+    if is_key_exists { exc_names(pr.patch, pr.npatch, g, leaf) } else { exc_names(pr.exc, pr.nexc, g, leaf) }
 }
 pub unsafe fn sift_rs_f2_pull_prune_begin(
     pr: *mut CSiftF2PullPrune,
@@ -83,12 +77,8 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         if npred == 0 {
             return Ok(());
         }
-        let cf = pg_alloc(
-            ptr::null_mut(),
-            (npred as usize) * core::mem::size_of::<CSiftCfiltPred>(),
-            false,
-        )
-        .cast::<CSiftCfiltPred>();
+        let cf = pg_alloc(ptr::null_mut(), (npred as usize) * core::mem::size_of::<CSiftCfiltPred>(), false)
+            .cast::<CSiftCfiltPred>();
         let cf_ok = pg_alloc(ptr::null_mut(), npred as usize, false).cast::<bool>();
         if cf.is_null() || cf_ok.is_null() {
             return Err(oom_err());
@@ -108,24 +98,14 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         let win_ptr = ptr::from_mut(&mut prr.win);
         let plan_ptr = ptr::from_mut(&mut prr.plan).cast();
         let mut ks_ok = false;
-        sift_pg_base::host_result!(sift_rs_f2_key_set(
-            index,
-            f.cast(),
-            pred,
-            npred,
-            keys_ptr,
-            &mut ks_ok
-        ))?;
+        sift_pg_base::host_result!(sift_rs_f2_key_set(index, f.cast(), pred, npred, keys_ptr, &mut ks_ok))?;
         let tw_ok = ks_ok && sift_f2_time_window(f.cast(), pred, npred, win_ptr);
         sift_f2d_key_plan_try(f.cast(), cols.cast(), pred, npred, keys_ptr, plan_ptr)?;
         prr.possible = tw_ok && prr.plan.state != 1;
         Ok(())
     }
 }
-pub unsafe fn sift_f2_time_window_clean_flags(
-    anchor_flags: u16,
-    w: *const CF2TimeWin,
-) -> CF2TimeWin {
+pub unsafe fn sift_f2_time_window_clean_flags(anchor_flags: u16, w: *const CF2TimeWin) -> CF2TimeWin {
     let mut clean = unsafe { *w };
     clean.ruse[0] &= (anchor_flags & SIFT_CDLA_DIRTY_TIME0) == 0;
     clean.ruse[1] &= (anchor_flags & SIFT_CDLA_DIRTY_TIME1) == 0;
@@ -165,16 +145,8 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         }
         let index = prr.index;
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
-            index,
-            e.cast(),
-            ptr::from_mut(&mut tv).cast(),
-        )?;
-        let cd_flags = if tv.has_col_delta {
-            tv.col_delta.flags
-        } else {
-            0
-        };
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(index, e.cast(), ptr::from_mut(&mut tv).cast())?;
+        let cd_flags = if tv.has_col_delta { tv.col_delta.flags } else { 0 };
         let win_ptr = ptr::from_ref(&prr.win);
         let clean = sift_f2_time_window_clean_flags(cd_flags, win_ptr);
         let f = sift_f2d_f2_rel(index);
@@ -199,10 +171,7 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
             let mut clean = CF2TimeWin::default();
             sift_rs_f2_time_window_clean(prr.index, e.cast(), win_ptr, &mut clean)?;
             let keys = ptr::from_ref(&prr.keys);
-            if !prr.possible
-                || !sift_f2_part_overlaps(d.cast(), keys)
-                || !sift_f2_part_meets_time(d.cast(), &clean)
-            {
+            if !prr.possible || !sift_f2_part_overlaps(d.cast(), keys) || !sift_f2_part_meets_time(d.cast(), &clean) {
                 *prune_out = true;
                 return Ok(());
             }

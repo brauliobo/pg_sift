@@ -8,8 +8,7 @@ use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::guard::opt_slice;
 
 use crate::host::types::{
-    CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec,
-    SiftColSchema,
+    CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec, SiftColSchema,
 };
 use crate::scope_options::{SiftRsScopeRelView, SiftRsScopeSpecView};
 
@@ -33,11 +32,7 @@ impl<'a> ColSchemaView<'a> {
     pub unsafe fn from_ref(schema: &'a SiftColSchema) -> Self {
         let ncols = schema.ncols.max(0) as usize;
         let ngroups = schema.ngroups.max(0) as usize;
-        let off_len = if schema.child_off.is_null() {
-            0
-        } else {
-            ngroups.saturating_add(1)
-        };
+        let off_len = if schema.child_off.is_null() { 0 } else { ngroups.saturating_add(1) };
         // SAFETY: caller guarantees `child_off` is valid for `ngroups + 1` entries when non-null.
         let child_off = unsafe { opt_slice(schema.child_off, off_len) };
         let nchildren = child_off.last().copied().unwrap_or(0).max(0) as usize;
@@ -68,16 +63,11 @@ impl<'a> ColSchemaView<'a> {
     /// Returns the child column indices for group `group`, or an empty slice if out of bounds.
     #[inline]
     pub fn group_children(&self, group: usize) -> &'a [i16] {
-        let (Some(&lo), Some(&hi)) = (self.child_off.get(group), self.child_off.get(group + 1))
-        else {
+        let (Some(&lo), Some(&hi)) = (self.child_off.get(group), self.child_off.get(group + 1)) else {
             return &[];
         };
         let (s, e) = (lo.max(0) as usize, hi.max(0) as usize);
-        if e <= s {
-            &[]
-        } else {
-            self.children.get(s..e).unwrap_or(&[])
-        }
+        if e <= s { &[] } else { self.children.get(s..e).unwrap_or(&[]) }
     }
 
     /// Returns the column descriptor at `idx`, if in bounds.

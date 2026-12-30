@@ -8,9 +8,9 @@ use sift_host::SiftError;
 
 use crate::SIFT_MAX_TERM_BYTES;
 use crate::dict::{
-    SIFT_DICT_BLOCK, SIFT_DICT_PACKED, SIFT_DICT_POS2, SIFT_DICT_ROOT_FANOUT, SIFT_INLINE_MAX,
-    SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS,
-    SIFT_TERM_POS2, SIFT_TERM_POS64, dict_unpack_key,
+    SIFT_DICT_BLOCK, SIFT_DICT_PACKED, SIFT_DICT_POS2, SIFT_DICT_ROOT_FANOUT, SIFT_INLINE_MAX, SIFT_TERM_ALL_TF1,
+    SIFT_TERM_BMW128, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_POS2, SIFT_TERM_POS64,
+    dict_unpack_key,
 };
 use crate::varint::get_varint_n;
 
@@ -21,16 +21,13 @@ fn corrupt_dict(detail: String) -> SiftError {
 
 #[inline]
 fn get_v64(data: &[u8]) -> Result<(u64, usize), SiftError> {
-    get_varint_n(data)
-        .ok_or_else(|| corrupt_dict("Truncated varint in a dictionary block.".to_owned()))
+    get_varint_n(data).ok_or_else(|| corrupt_dict("Truncated varint in a dictionary block.".to_owned()))
 }
 
 #[inline]
 fn get_v32(data: &[u8]) -> Result<(u32, usize), SiftError> {
     let (v, n) = get_v64(data)?;
-    u32::try_from(v)
-        .map(|u| (u, n))
-        .map_err(|_| corrupt_dict(format!("Dictionary value {v} is past 32 bits.")))
+    u32::try_from(v).map(|u| (u, n)).map_err(|_| corrupt_dict(format!("Dictionary value {v} is past 32 bits.")))
 }
 
 /// Validates dictionary section geometry on open, returning `nblocks`.
@@ -75,10 +72,7 @@ pub(crate) struct DictBlockHead {
 /// Parses a dictionary block header from `buf`.
 pub(crate) fn decode_block_head(buf: &[u8], off: u64) -> Result<DictBlockHead, SiftError> {
     if buf.len() < 4 {
-        return Err(corrupt_dict(format!(
-            "Block at {off} has length {}.",
-            buf.len()
-        )));
+        return Err(corrupt_dict(format!("Block at {off} has length {}.", buf.len())));
     }
     let b2 = buf[2];
     let (post, used) = get_v64(&buf[3..])?;
@@ -134,10 +128,7 @@ pub(crate) fn decode_block_entry(
 ) -> Result<Option<(DecodedTermMeta, usize)>, SiftError> {
     if cur.left == 0 {
         if !rem.is_empty() {
-            return Err(corrupt_dict(format!(
-                "Dictionary block has {} trailing bytes.",
-                rem.len()
-            )));
+            return Err(corrupt_dict(format!("Dictionary block has {} trailing bytes.", rem.len())));
         }
         return Ok(None);
     }
@@ -166,11 +157,7 @@ pub(crate) fn decode_block_entry(
         pos = 2;
         (sh, sf)
     };
-    if shared > cur.term_len
-        || shared + suffix > SIFT_MAX_TERM_BYTES
-        || suffix == 0
-        || rem.len() - pos < suffix + 2
-    {
+    if shared > cur.term_len || shared + suffix > SIFT_MAX_TERM_BYTES || suffix == 0 || rem.len() - pos < suffix + 2 {
         return Err(corrupt_dict(format!(
             "Dictionary entry with prefix {shared} and suffix {suffix} after a term of {} bytes.",
             cur.term_len
@@ -213,26 +200,15 @@ pub(crate) fn decode_block_entry(
 
     if (info.flags & SIFT_TERM_INLINE) != 0 {
         if info.df < 1 || (info.df as usize) > SIFT_INLINE_MAX {
-            return Err(corrupt_dict(format!(
-                "Inline term with df {} and flags {}.",
-                info.df, info.flags
-            )));
+            return Err(corrupt_dict(format!("Inline term with df {} and flags {}.", info.df, info.flags)));
         }
         let (first, u1) = get_v64(&rem[pos..])?;
         pos += u1;
-        info.inline_keys[0] = if cur.packed {
-            dict_unpack_key(first)
-        } else {
-            first
-        };
+        info.inline_keys[0] = if cur.packed { dict_unpack_key(first) } else { first };
         if info.df > 1 {
             let (v, u2) = get_v64(&rem[pos..])?;
             pos += u2;
-            info.inline_keys[1] = if cur.packed {
-                dict_unpack_key(first + v)
-            } else {
-                info.inline_keys[0] + v
-            };
+            info.inline_keys[1] = if cur.packed { dict_unpack_key(first + v) } else { info.inline_keys[0] + v };
         }
         if (info.flags & SIFT_TERM_ALL_TF1) != 0 {
             for slot in info.inline_tf.iter_mut().take(info.df as usize) {
@@ -263,18 +239,12 @@ pub(crate) fn decode_block_entry(
     pos += u1;
     info.post_len = post_len;
     if !cur.fmt64 && info.post_len > u64::from(u32::MAX) {
-        return Err(corrupt_dict(format!(
-            "Dictionary posting length {} is past 32 bits.",
-            info.post_len
-        )));
+        return Err(corrupt_dict(format!("Dictionary posting length {} is past 32 bits.", info.post_len)));
     }
     let (side, u2) = get_v64(&rem[pos..])?;
     pos += u2;
     if side > info.post_len {
-        return Err(corrupt_dict(format!(
-            "Sidecar of {side} bytes in a term blob of {}.",
-            info.post_len
-        )));
+        return Err(corrupt_dict(format!("Sidecar of {side} bytes in a term blob of {}.", info.post_len)));
     }
     info.codec_len = info.post_len - side;
     if (info.flags & SIFT_TERM_ALL_TF1) == 0 {
@@ -286,10 +256,7 @@ pub(crate) fn decode_block_entry(
         let (v, u4) = get_v64(&rem[pos..])?;
         pos += u4;
         if v == 0 || v > info.post_len - info.codec_len {
-            return Err(corrupt_dict(format!(
-                "Position stream of {v} bytes in a term blob of {}.",
-                info.post_len
-            )));
+            return Err(corrupt_dict(format!("Position stream of {v} bytes in a term blob of {}.", info.post_len)));
         }
         info.pos_len = v;
         if cur.pos2 {

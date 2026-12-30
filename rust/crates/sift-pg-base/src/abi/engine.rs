@@ -10,8 +10,8 @@ use sift_abi::ffi::{CSiftExtent, CSiftExtent as CExtent, CStringInfoData};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 pub use sift_host::engine_abi_types::{
-    CMetaPeek, CSegEntry, CSiftCpu, CSiftSpoolPool, CSiftSpoolRef, CSrRange, SiftLive2BoundsHdrC,
-    SiftLive2HeaderDataC, SiftTidBridgePending, SiftTidRowLoc,
+    CMetaPeek, CSegEntry, CSiftCpu, CSiftSpoolPool, CSiftSpoolRef, CSrRange, SiftLive2BoundsHdrC, SiftLive2HeaderDataC,
+    SiftTidBridgePending, SiftTidRowLoc,
 };
 const _: () = assert!(core::mem::size_of::<CAtomicSiftCpu>() == core::mem::size_of::<CSiftCpu>());
 #[repr(C)]

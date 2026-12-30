@@ -1,8 +1,7 @@
 use sift_f2_compact::compact_exec::{
-    AdoptDelRec, FilterRowOutcome, bits_dead, classify_filter_row, collect_set_bit_rows,
-    compute_final_flush_levels, compute_granule_ends, group_par_join_buckets, keep_meanwhile_entry,
-    keep_unsettled_entry, plan_par_compaction, plan_write_outputs, run_adopt_deletes,
-    sink_flush_due_should_flush,
+    AdoptDelRec, FilterRowOutcome, bits_dead, classify_filter_row, collect_set_bit_rows, compute_final_flush_levels,
+    compute_granule_ends, group_par_join_buckets, keep_meanwhile_entry, keep_unsettled_entry, plan_par_compaction,
+    plan_write_outputs, run_adopt_deletes, sink_flush_due_should_flush,
 };
 use sift_f2_compact::vac::orch::CleanStampCheck;
 use sift_f2_compact::vac::orch::SIFT_MK_COMPACT_L2;
@@ -56,18 +55,7 @@ fn compact_exec_bits_filter_plan_par_and_adopt() {
     assert!(keep_unsettled_entry(Some(&words), None, 0, 100, 1));
     assert!(!keep_unsettled_entry(Some(&words), Some(&words), 0, 100, 1));
 
-    let recs = [
-        AdoptDelRec {
-            tid: 11,
-            xmax: 50,
-            cmax: 1,
-        },
-        AdoptDelRec {
-            tid: 22,
-            xmax: 0,
-            cmax: 0,
-        },
-    ];
+    let recs = [AdoptDelRec { tid: 11, xmax: 50, cmax: 1 }, AdoptDelRec { tid: 22, xmax: 0, cmax: 0 }];
     let mut applied = Vec::new();
     let ok = run_adopt_deletes(
         &recs,
@@ -104,37 +92,16 @@ fn compact_exec_bits_filter_plan_par_and_adopt() {
     .expect("ok");
     assert!(!amb);
 
-    assert_eq!(
-        classify_filter_row(false, true, 10, 0),
-        FilterRowOutcome::Drop {
-            dead: true,
-            aborted: false,
-        }
-    );
-    assert_eq!(
-        classify_filter_row(false, false, 2, 0),
-        FilterRowOutcome::KeepAsIs
-    );
-    assert_eq!(
-        classify_filter_row(false, false, 10, 4),
-        FilterRowOutcome::Drop {
-            dead: false,
-            aborted: true,
-        }
-    );
+    assert_eq!(classify_filter_row(false, true, 10, 0), FilterRowOutcome::Drop { dead: true, aborted: false });
+    assert_eq!(classify_filter_row(false, false, 2, 0), FilterRowOutcome::KeepAsIs);
+    assert_eq!(classify_filter_row(false, false, 10, 4), FilterRowOutcome::Drop { dead: false, aborted: true });
     assert_eq!(
         classify_filter_row(true, true, 10, 1),
-        FilterRowOutcome::KeepFreeze {
-            mark_settled: false,
-            strip_xid: true,
-        }
+        FilterRowOutcome::KeepFreeze { mark_settled: false, strip_xid: true }
     );
     assert_eq!(
         classify_filter_row(true, false, 10, 4),
-        FilterRowOutcome::KeepFreeze {
-            mark_settled: true,
-            strip_xid: false,
-        }
+        FilterRowOutcome::KeepFreeze { mark_settled: true, strip_xid: false }
     );
 
     let wp = plan_write_outputs(
@@ -158,20 +125,12 @@ fn compact_exec_bits_filter_plan_par_and_adopt() {
 
     assert_eq!(compute_granule_ends(&[10, 25], 35), vec![10, 35]);
 
-    assert!(sink_flush_due_should_flush(
-        1024, 2048, 2048, 512, 0, 1, 100, 8192
-    ));
-    assert!(!sink_flush_due_should_flush(
-        100, 500, 4096, 512, 0, 1, 100, 8192
-    ));
+    assert!(sink_flush_due_should_flush(1024, 2048, 2048, 512, 0, 1, 100, 8192));
+    assert!(!sink_flush_due_should_flush(100, 500, 4096, 512, 0, 1, 100, 8192));
 
     let par = plan_par_compaction(100, 4, 4, 8, false, false, true, 1 << 30, 128, 312);
     assert!(par.is_some());
-    let buckets = group_par_join_buckets(
-        &[100, 200, 300, 400],
-        &[Some(1), Some(1), Some(1), Some(2)],
-        true,
-    );
+    let buckets = group_par_join_buckets(&[100, 200, 300, 400], &[Some(1), Some(1), Some(1), Some(2)], true);
     assert_eq!(buckets, vec![vec![0, 1, 2]]);
 }
 
@@ -209,16 +168,8 @@ impl VacSealHost for MockSealHost {
 #[test]
 fn vac_request_queue_seal_and_plan_helpers() {
     let mut q = MaintReqQueue::new();
-    let k1 = AskedKey {
-        rel: 10,
-        kind: SIFT_MK_COMPACT_PART,
-        part_id: 1,
-    };
-    let k2 = AskedKey {
-        rel: 10,
-        kind: SIFT_MK_SCOPE_REFRESH,
-        part_id: 0,
-    };
+    let k1 = AskedKey { rel: 10, kind: SIFT_MK_COMPACT_PART, part_id: 1 };
+    let k2 = AskedKey { rel: 10, kind: SIFT_MK_SCOPE_REFRESH, part_id: 0 };
     assert!(q.insert_or_merge(k1, 1, vec![1, 2], |a, b| a[0] |= b[0]));
     assert!(!q.insert_or_merge(k1, 1, vec![4, 2], |a, b| a[0] |= b[0]));
     assert!(q.insert_or_merge(k2, 1, vec![9], |_, _| {}));
@@ -233,18 +184,8 @@ fn vac_request_queue_seal_and_plan_helpers() {
     assert!(q.is_empty());
 
     let parts = [
-        SealPartSummary {
-            part_gen: 1,
-            header_blk: 10,
-            dv_blk: INVALID_BLK,
-            flags: 0,
-        },
-        SealPartSummary {
-            part_gen: 2,
-            header_blk: 20,
-            dv_blk: 30,
-            flags: SIFT_PART_FLAG_ALL_VISIBLE as u16,
-        },
+        SealPartSummary { part_gen: 1, header_blk: 10, dv_blk: INVALID_BLK, flags: 0 },
+        SealPartSummary { part_gen: 2, header_blk: 20, dv_blk: 30, flags: SIFT_PART_FLAG_ALL_VISIBLE as u16 },
         SealPartSummary {
             part_gen: 3,
             header_blk: 40,
@@ -263,9 +204,7 @@ fn vac_request_queue_seal_and_plan_helpers() {
     let scan = scan_unsealed_parts(&mut host, &parts).expect("scan");
     assert!(scan.needs_commit);
     assert_eq!(scan.sealable, vec![(1, 10)]);
-    let nupd =
-        apply_settle_or_seal_parts(&mut host, &parts, true, &[], true, false, &scan.sealable)
-            .expect("apply");
+    let nupd = apply_settle_or_seal_parts(&mut host, &parts, true, &[], true, false, &scan.sealable).expect("apply");
     assert_eq!(nupd, 2);
     assert_eq!(host.marked, vec![0]);
     assert_eq!(host.recorded, vec![0, 1]);
@@ -278,29 +217,16 @@ fn vac_request_queue_seal_and_plan_helpers() {
     .expect("settled");
     assert!(l0_ok);
     assert_eq!(l0_sel, vec![0, 1, 2, 3, 4, 5, 6, 7, 9]);
-    let hopeless =
-        find_hopeless_light_groups(2, 0, &[(true, 1, 10), (false, 1, 20)], &[(10, true)]);
+    let hopeless = find_hopeless_light_groups(2, 0, &[(true, 1, 10), (false, 1, 20)], &[(10, true)]);
     assert_eq!(hopeless.len(), 2);
 }
 
 #[test]
 fn vac_orch_and_run_exec_decisions() {
-    assert_eq!(
-        maint_later_of(SIFT_MSTEP_DONE, SIFT_MSTEP_MORE),
-        SIFT_MSTEP_MORE
-    );
-    assert_eq!(
-        maint_later_of(SIFT_MSTEP_DEFERRED, SIFT_MSTEP_BUSY),
-        SIFT_MSTEP_BUSY
-    );
-    assert_ne!(
-        maint_job_of(SIFT_MK_SLAB_FLUSH),
-        maint_job_of(SIFT_MK_TAIL_SHRINK)
-    );
-    assert_eq!(
-        maint_job_of(SIFT_MK_COMPACT_PART),
-        maint_job_of(SIFT_MK_COMPACT_L2)
-    );
+    assert_eq!(maint_later_of(SIFT_MSTEP_DONE, SIFT_MSTEP_MORE), SIFT_MSTEP_MORE);
+    assert_eq!(maint_later_of(SIFT_MSTEP_DEFERRED, SIFT_MSTEP_BUSY), SIFT_MSTEP_BUSY);
+    assert_ne!(maint_job_of(SIFT_MK_SLAB_FLUSH), maint_job_of(SIFT_MK_TAIL_SHRINK));
+    assert_eq!(maint_job_of(SIFT_MK_COMPACT_PART), maint_job_of(SIFT_MK_COMPACT_L2));
 
     let (l0, scale) = resolve_compact_policy(0, -1.0, 20, 10);
     assert_eq!(l0, 0);
@@ -324,21 +250,7 @@ fn vac_orch_and_run_exec_decisions() {
         reusable_blocks: 0,
         cut_at: 0,
     };
-    assert!(clean_stamp_matches(
-        &chk,
-        5,
-        10,
-        1,
-        2,
-        0,
-        1,
-        100,
-        0,
-        0,
-        0,
-        false,
-        INVALID_BLK
-    ));
+    assert!(clean_stamp_matches(&chk, 5, 10, 1, 2, 0, 1, 100, 0, 0, 0, false, INVALID_BLK));
 
     let (reloc, _skip_cur) = vac_tail_reloc_decision(1, true, 0, 200, 1000, 0.0, 0, 0, 0, false, 0);
     assert!(reloc);
@@ -356,17 +268,9 @@ fn vac_orch_and_run_exec_decisions() {
         flags: 0,
         ..Default::default()
     }];
-    assert_eq!(
-        scan_clean_maint_entries(&entries, INVALID_BLK, 1),
-        Some(false)
-    );
-    assert_eq!(
-        merge_vac_run_step(SIFT_MSTEP_DONE, SIFT_MSTEP_DEFERRED),
-        SIFT_MSTEP_DEFERRED
-    );
-    assert!(eval_lookup_compact_owed(
-        true, true, true, false, false, false, 0, false, false, 0, 0
-    ));
+    assert_eq!(scan_clean_maint_entries(&entries, INVALID_BLK, 1), Some(false));
+    assert_eq!(merge_vac_run_step(SIFT_MSTEP_DONE, SIFT_MSTEP_DEFERRED), SIFT_MSTEP_DEFERRED);
+    assert!(eval_lookup_compact_owed(true, true, true, false, false, false, 0, false, false, 0, 0));
 
     let mut written = 0u64;
     let mut progress = false;

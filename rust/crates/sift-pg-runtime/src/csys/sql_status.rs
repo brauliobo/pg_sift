@@ -1,29 +1,33 @@
 use crate::abi::consts::SIFT_FORMAT_MINOR;
 use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
+pub use crate::abi::consts_shared::ST_NCOLS;
 pub(crate) use crate::crt::host::sql::{
     sift_sql_host_derived_base_oid, sift_sql_host_derived_status, sift_sql_host_free_c_buf,
     sift_sql_host_inspect_status, sift_sql_host_l0_backlog_due_rel, sift_sql_host_may_inspect,
     sift_sql_host_percent_datum, sift_sql_host_ratio_datum, sift_sql_host_rel_nblocks,
     sift_sql_host_relation_close_share, sift_sql_host_scratch_create, sift_sql_host_scratch_reset,
-    sift_sql_host_status_active_indexes, sift_sql_host_status_collect_candidates,
-    sift_sql_host_status_emit_row, sift_sql_host_status_guarded, sift_sql_host_status_peek_and_ops,
-    sift_sql_host_table_options_unapplied_rel, sift_sql_host_text_datum,
-    sift_sql_host_try_open_listed,
+    sift_sql_host_status_active_indexes, sift_sql_host_status_collect_candidates, sift_sql_host_status_emit_row,
+    sift_sql_host_status_guarded, sift_sql_host_status_peek_and_ops, sift_sql_host_table_options_unapplied_rel,
+    sift_sql_host_text_datum, sift_sql_host_try_open_listed,
 };
 use crate::csys::sql_api::{
-    CApiRel, CApiSpace, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_FMT_BAD, SIFT_FMT_EMPTY,
-    SIFT_FMT_OTHER, api_am_is_derived, sift_api_am_name, sift_rs_api_space,
+    CApiRel, CApiSpace, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_OTHER,
+    api_am_is_derived, sift_api_am_name, sift_rs_api_space,
 };
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::engine::MAINT_FAILURES_COLUMN as ST_MAINT_FAILURES;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
+pub use sift_maint::csys_sql_status_records::CStatusCandidate;
+use sift_maint::csys_sql_status_records::{
+    ST_AM, ST_B_PER_ROW, ST_COMPRESSION_RATIO, ST_DEAD_PCT, ST_DEAD_ROWS, ST_DIRTY_ROWS, ST_FORMAT_MAJOR,
+    ST_FORMAT_MINOR, ST_FORMAT_NOTE, ST_FREE_BYTES, ST_HEAP_BYTES, ST_LAST_SHRINK_AT, ST_LIVE_ROWS, ST_MAINT_RUNNING,
+    ST_QUARANTINE_REASON, ST_QUARANTINED, ST_RELATION, ST_REUSABLE_BYTES, ST_SHRINK_BLOCKED_BY, ST_SIZE_BYTES,
+    ST_STATE, ST_TABLE_NAME, ST_VBLOCKS_LEFT,
+};
 use sift_pg_base::pg::PgMemCtx;
-use sift_maint::csys_sql_status_records::{ST_AM, ST_B_PER_ROW, ST_COMPRESSION_RATIO, ST_DEAD_PCT, ST_DEAD_ROWS, ST_DIRTY_ROWS, ST_FORMAT_MAJOR, ST_FORMAT_MINOR, ST_FORMAT_NOTE, ST_FREE_BYTES, ST_HEAP_BYTES, ST_LAST_SHRINK_AT, ST_LIVE_ROWS, ST_MAINT_RUNNING, ST_QUARANTINED, ST_QUARANTINE_REASON, ST_RELATION, ST_REUSABLE_BYTES, ST_SHRINK_BLOCKED_BY, ST_SIZE_BYTES, ST_STATE, ST_TABLE_NAME, ST_VBLOCKS_LEFT};
-pub use sift_maint::csys_sql_status_records::{CStatusCandidate};
-use sift_abi::engine::MAINT_FAILURES_COLUMN as ST_MAINT_FAILURES;
-pub use crate::abi::consts_shared::ST_NCOLS;
 /// Exact C-ABI mirror of `StatusRow` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -45,11 +49,7 @@ impl CStatusResult {
         self.nulls[col] = false;
     }
 }
-fn put_text_checked(
-    row: &mut CStatusResult,
-    col: usize,
-    s: *const c_char,
-) -> Result<(), SiftError> {
+fn put_text_checked(row: &mut CStatusResult, col: usize, s: *const c_char) -> Result<(), SiftError> {
     row.put(col, unsafe { sift_sql_host_text_datum(s)? });
     Ok(())
 }
@@ -59,11 +59,7 @@ fn row_begin(row: &mut CStatusResult, c: &CStatusCandidate) -> Result<(), SiftEr
     row.put(ST_TABLE_NAME, c.heap as usize);
     put_text_checked(row, ST_AM, sift_api_am_name(c.am))
 }
-fn fill_heap_bytes(
-    row: &mut CStatusResult,
-    c: &CStatusCandidate,
-    size: i64,
-) -> Result<(), SiftError> {
+fn fill_heap_bytes(row: &mut CStatusResult, c: &CStatusCandidate, size: i64) -> Result<(), SiftError> {
     unsafe {
         if c.heap == c.relid {
             return Ok(());
@@ -77,20 +73,12 @@ fn fill_heap_bytes(
         let heap_bytes = nblks? * (BLCKSZ as i64);
         row.put(ST_HEAP_BYTES, heap_bytes as usize);
         if size > 0 {
-            row.put(
-                ST_COMPRESSION_RATIO,
-                sift_sql_host_ratio_datum(heap_bytes.max(0) as u64, size as u64)?,
-            );
+            row.put(ST_COMPRESSION_RATIO, sift_sql_host_ratio_datum(heap_bytes.max(0) as u64, size as u64)?);
         }
         Ok(())
     }
 }
-fn fill_common(
-    row: &mut CStatusResult,
-    c: &CStatusCandidate,
-    r: &CApiRel,
-    sp: &CApiSpace,
-) -> Result<(), SiftError> {
+fn fill_common(row: &mut CStatusResult, c: &CStatusCandidate, r: &CApiRel, sp: &CApiSpace) -> Result<(), SiftError> {
     unsafe {
         let (size, live) = (sp.relation_blocks * (BLCKSZ as i64), sp.rows - sp.dead_rows);
         row.put(ST_LIVE_ROWS, live as usize);
@@ -99,24 +87,15 @@ fn fill_common(
             row.put(ST_DIRTY_ROWS, sp.buffered_rows as usize);
         }
         if sp.rows > 0 {
-            row.put(
-                ST_DEAD_PCT,
-                sift_sql_host_percent_datum(sp.dead_rows.max(0) as u64, sp.rows as u64)?,
-            );
+            row.put(ST_DEAD_PCT, sift_sql_host_percent_datum(sp.dead_rows.max(0) as u64, sp.rows as u64)?);
         }
         row.put(ST_SIZE_BYTES, size as usize);
         fill_heap_bytes(row, c, size)?;
         if live > 0 {
-            row.put(
-                ST_B_PER_ROW,
-                sift_sql_host_ratio_datum(size.max(0) as u64, live as u64)?,
-            );
+            row.put(ST_B_PER_ROW, sift_sql_host_ratio_datum(size.max(0) as u64, live as u64)?);
         }
         row.put(ST_FREE_BYTES, (sp.free_blocks * (BLCKSZ as i64)) as usize);
-        row.put(
-            ST_REUSABLE_BYTES,
-            (sp.reusable_blocks * (BLCKSZ as i64)) as usize,
-        );
+        row.put(ST_REUSABLE_BYTES, (sp.reusable_blocks * (BLCKSZ as i64)) as usize);
         if r.am == SIFT_API_TABLE {
             row.put(ST_VBLOCKS_LEFT, sp.vblocks_left as usize);
         }
@@ -148,10 +127,7 @@ fn put_format(
     }
     let formatted: String;
     let note_ptr: *const c_char = if r.peek.status == SIFT_FMT_OTHER {
-        formatted = format!(
-            "Format {}.{}, written by a newer release\0",
-            r.peek.major, r.peek.minor
-        );
+        formatted = format!("Format {}.{}, written by a newer release\0", r.peek.major, r.peek.minor);
         formatted.as_ptr() as *const c_char
     } else if r.peek.status == SIFT_FMT_BAD {
         c"block 0 is not a metapage of pg_sift".as_ptr()
@@ -159,18 +135,12 @@ fn put_format(
         c"empty".as_ptr()
     } else if !inspect_note.is_null() {
         if r.am == SIFT_API_COL && r.peek.major == SIFT_FORMAT_MAJOR && is_scope_journal {
-            formatted = format!(
-                "Format {}.{} (stays in Format 1)\0",
-                r.peek.major, r.peek.minor
-            );
+            formatted = format!("Format {}.{} (stays in Format 1)\0", r.peek.major, r.peek.minor);
             formatted.as_ptr() as *const c_char
         } else {
             inspect_note
         }
-    } else if r.am == SIFT_API_BM25
-        && r.peek.major == SIFT_FORMAT_MAJOR
-        && r.peek.minor >= SIFT_FORMAT_MINOR
-    {
+    } else if r.am == SIFT_API_BM25 && r.peek.major == SIFT_FORMAT_MAJOR && r.peek.minor >= SIFT_FORMAT_MINOR {
         formatted = format!("Format {}.{} (current)\0", r.peek.major, r.peek.minor);
         formatted.as_ptr() as *const c_char
     } else {
@@ -189,10 +159,7 @@ fn state_of(busy: bool, failures: i64) -> *const c_char {
         c"ready".as_ptr()
     }
 }
-pub(crate) unsafe fn sift_rs_status_one(
-    cand: &CStatusCandidate,
-    row: *mut CStatusResult,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_rs_status_one(cand: &CStatusCandidate, row: *mut CStatusResult) -> Result<bool, SiftError> {
     unsafe {
         let (c, row) = (cand, &mut *row);
         if !sift_sql_host_may_inspect(c.heap)? {
@@ -200,11 +167,7 @@ pub(crate) unsafe fn sift_rs_status_one(
         }
         row_begin(row, c)?;
         if !c.valid {
-            let state = if c.building {
-                c"building".as_ptr()
-            } else {
-                c"invalid".as_ptr()
-            };
+            let state = if c.building { c"building".as_ptr() } else { c"invalid".as_ptr() };
             put_text_checked(row, ST_STATE, state)?;
             return Ok(true);
         }
@@ -245,10 +208,7 @@ pub(crate) unsafe fn sift_rs_status_one(
                 }
             }
         }
-        let mut r = CApiRel {
-            am: c.am,
-            ..CApiRel::default()
-        };
+        let mut r = CApiRel { am: c.am, ..CApiRel::default() };
         let (rel, rel_busy) = match sift_sql_host_try_open_listed(c.relid) {
             Ok(v) => v,
             Err(e) => {
@@ -269,23 +229,14 @@ pub(crate) unsafe fn sift_rs_status_one(
             let (compat, index_quar, quar_reason, inspect_note, is_scope_journal) =
                 sift_sql_host_status_peek_and_ops(&mut r);
             let size = sift_sql_host_rel_nblocks(r.rel)? * (BLCKSZ as i64);
-            let quarantined = (r.peek.status != SIFT_FMT_BAD
-                && (r.peek.flags & SIFT_META_QUARANTINED) != 0)
-                || index_quar;
+            let quarantined =
+                (r.peek.status != SIFT_FMT_BAD && (r.peek.flags & SIFT_META_QUARANTINED) != 0) || index_quar;
             row.put(ST_QUARANTINED, quarantined as usize);
             if quarantined && !quar_reason.is_null() {
                 put_text_checked(row, ST_QUARANTINE_REASON, quar_reason)?;
             }
-            if r.peek.status == SIFT_FMT_OTHER
-                || r.peek.status == SIFT_FMT_BAD
-                || quarantined
-                || !compat
-            {
-                let state = if quarantined {
-                    c"quarantined".as_ptr()
-                } else {
-                    c"invalid".as_ptr()
-                };
+            if r.peek.status == SIFT_FMT_OTHER || r.peek.status == SIFT_FMT_BAD || quarantined || !compat {
+                let state = if quarantined { c"quarantined".as_ptr() } else { c"invalid".as_ptr() };
                 put_text_checked(row, ST_STATE, state)?;
                 row.put(ST_SIZE_BYTES, size as usize);
             } else if derived {
@@ -302,11 +253,8 @@ pub(crate) unsafe fn sift_rs_status_one(
                 if !r.inspect.is_null() {
                     sift_sql_host_inspect_status(row, &r, &sp)?;
                 }
-                let failures = if row.nulls[ST_MAINT_FAILURES] {
-                    0i64
-                } else {
-                    (row.v[ST_MAINT_FAILURES] as i32) as i64
-                };
+                let failures =
+                    if row.nulls[ST_MAINT_FAILURES] { 0i64 } else { (row.v[ST_MAINT_FAILURES] as i32) as i64 };
                 put_text_checked(row, ST_STATE, state_of(sp.busy, failures))?;
             }
             put_format(row, &r, size, inspect_note, is_scope_journal)
@@ -414,8 +362,7 @@ pub(crate) unsafe fn sift_rs_derived_lag(relid: u32) -> Result<Option<usize>, Si
             derived_lag: ptr::null(),
             check_derived_lag: true,
         };
-        if sift_sql_host_status_guarded(&cand, &mut row, scratch_raw)? && !row.derived_lag.is_null()
-        {
+        if sift_sql_host_status_guarded(&cand, &mut row, scratch_raw)? && !row.derived_lag.is_null() {
             return Ok(Some(sift_sql_host_text_datum(row.derived_lag)?));
         }
         Ok(None)

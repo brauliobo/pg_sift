@@ -224,11 +224,7 @@ pub trait ScopeHostExt: ScopeHost {
     }
 
     fn stag(&self, n: u64) -> Result<u64, Self::Error> {
-        Ok(if n == 0 {
-            ST_NULL
-        } else {
-            self.node_tag(n, 0)?[0]
-        })
+        Ok(if n == 0 { ST_NULL } else { self.node_tag(n, 0)?[0] })
     }
 
     fn strip_relabel(&self, n: u64) -> Result<(u64, u64), Self::Error> {

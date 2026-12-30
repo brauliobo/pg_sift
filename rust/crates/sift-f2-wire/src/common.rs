@@ -82,11 +82,7 @@ impl FrontierBound {
             return self.nulls_first;
         }
         if self.ties {
-            if self.desc {
-                best_val < self.value
-            } else {
-                best_val > self.value
-            }
+            if self.desc { best_val < self.value } else { best_val > self.value }
         } else if self.desc {
             best_val <= self.value
         } else {
@@ -125,9 +121,7 @@ impl LineageFoldedRow {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, sift_host::SiftError> {
         if bytes.len() < Self::WIRE_SIZE {
-            return Err(sift_host::SiftError::corrupt_index(
-                "truncated SiftLineageFoldedRow",
-            ));
+            return Err(sift_host::SiftError::corrupt_index("truncated SiftLineageFoldedRow"));
         }
         Ok(Self {
             old_gen: le::u64_at(bytes, 0),

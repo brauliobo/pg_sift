@@ -48,11 +48,9 @@ impl SipFilter {
     pub fn new(est_ndv: u64, max_bytes: usize) -> Self {
         let clamped_bytes = max_bytes.clamp(SIP_MIN_BLOCKS * 32, SIP_MAX_BYTES);
         let max_blocks = (clamped_bytes / 32).max(SIP_MIN_BLOCKS);
-        let target_blocks = ((est_ndv as usize).saturating_mul(12) / 256)
-            .next_power_of_two()
-            .clamp(SIP_MIN_BLOCKS, max_blocks);
-        let sbbf = Sbbf::new(target_blocks as u32)
-            .unwrap_or_else(|_| Sbbf::with_capacity(est_ndv.max(1), 12));
+        let target_blocks =
+            ((est_ndv as usize).saturating_mul(12) / 256).next_power_of_two().clamp(SIP_MIN_BLOCKS, max_blocks);
+        let sbbf = Sbbf::new(target_blocks as u32).unwrap_or_else(|_| Sbbf::with_capacity(est_ndv.max(1), 12));
         Self {
             state_flags: 0,
             exact_open: true,
@@ -152,9 +150,7 @@ impl SipFilter {
         if (self.state_flags & SIP_FLAG_EMPTY) != 0 {
             return false;
         }
-        if (self.state_flags & SIP_FLAG_HAS_RANGE) != 0
-            && (key < self.min_key || key > self.max_key)
-        {
+        if (self.state_flags & SIP_FLAG_HAS_RANGE) != 0 && (key < self.min_key || key > self.max_key) {
             return false;
         }
         if (self.state_flags & SIP_FLAG_HAS_EXACT) != 0 {

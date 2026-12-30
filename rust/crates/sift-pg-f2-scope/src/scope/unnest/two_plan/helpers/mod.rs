@@ -10,17 +10,15 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two::outer::{
-    COuterPlanMeta, CStreamParValue, CTwoCovBatchView, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
-    StreamOuterDistinct, StreamOuterGroup,
+    COuterPlanMeta, CStreamParValue, CTwoCovBatchView, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, StreamOuterDistinct,
+    StreamOuterGroup,
 };
 use crate::f2::scope::unnest::two::par_fold::{CStreamParPlanInfo, vec_valid_at};
 use crate::f2::scope::unnest::two_plan::spine::{
-    fsum_add_acc, fsum_count_acc, fsum_value_unchecked_acc, outer_datum_word, spine_probe,
-    two_cov_find, two_stream_word,
+    fsum_add_acc, fsum_count_acc, fsum_value_unchecked_acc, outer_datum_word, spine_probe, two_cov_find,
+    two_stream_word,
 };
-use crate::f2::scope::unnest::two_plan::{
-    StreamOuterPlan, StreamPlan, sift_agg_genkeys_datum, t_pg_detoast_str,
-};
+use crate::f2::scope::unnest::two_plan::{StreamOuterPlan, StreamPlan, sift_agg_genkeys_datum, t_pg_detoast_str};
 use crate::host::sift_clause_eval;
 use sift_f2_agg::unnest::two_stream_exec::is_outer_int_type;
 
@@ -63,17 +61,11 @@ pub(crate) unsafe fn two_outer_plan_meta(
         meta.spine_proj_keys = sp.proj_keys.as_ptr();
         meta.spine_proj_valid = sp.proj_valid.as_ptr();
     }
-    for (k, key_c) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (k, key_c) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }.iter().enumerate() {
         meta.outer_key_type[k] = key_c.typid;
         meta.key_source[k] = p.key_source[k];
     }
-    for (j, a) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (j, a) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }.iter().enumerate() {
         meta.outer_agg_arg_attno[j] = a.arg.attno;
         meta.outer_agg_arg_type[j] = a.arg.typid;
         // SAGG_SUM / SAGG_AVG on float8 use SIFT_NAN_ACC8 = 0
@@ -195,20 +187,12 @@ pub(crate) unsafe fn two_outer_fill_outputs(
                 let is_n = ((kv >> s) & 1) == 0;
                 out.nulls[i] = is_n;
                 if !is_n && d.is_int {
-                    let w = if !dw_s.is_empty() {
-                        dw_s[s]
-                    } else {
-                        two_stream_word(&*words_s[s], d.typid, row)
-                    };
+                    let w = if !dw_s.is_empty() { dw_s[s] } else { two_stream_word(&*words_s[s], d.typid, row) };
                     out.values[i] = w as usize;
                 }
             } else {
                 let is_n = ((av_valid >> s) & 1) == 0;
-                let val = if d.is_avg {
-                    av_s[s].avg.to_bits() as usize
-                } else {
-                    av_s[s].count as usize
-                };
+                let val = if d.is_avg { av_s[s].avg.to_bits() as usize } else { av_s[s].count as usize };
                 out.nulls[i] = is_n;
                 out.values[i] = val;
             }
@@ -253,9 +237,7 @@ unsafe fn build_kvecs(
             let vt = vec_type_of_oid(t);
             let src = p.key_source[k];
             let mut av = true;
-            let data = storage[k * VEC_LEN..][..VEC_LEN]
-                .as_mut_ptr()
-                .cast::<c_void>();
+            let data = storage[k * VEC_LEN..][..VEC_LEN].as_mut_ptr().cast::<c_void>();
             #[inline(always)]
             unsafe fn fill_kvec_col<T: Copy>(
                 groups: &[StreamOuterGroup],
@@ -291,28 +273,12 @@ unsafe fn build_kvecs(
                 Ok(())
             }
             match vt {
-                SVEC_I32 => fill_kvec_col(
-                    groups,
-                    gidx,
-                    n,
-                    k,
-                    &mut kvalid[k],
-                    &mut av,
-                    data.cast::<i32>(),
-                    0,
-                    |w| Ok(w as i32),
-                )?,
-                SVEC_BOOL => fill_kvec_col(
-                    groups,
-                    gidx,
-                    n,
-                    k,
-                    &mut kvalid[k],
-                    &mut av,
-                    data.cast::<u8>(),
-                    0,
-                    |w| Ok(u8::from(w != 0)),
-                )?,
+                SVEC_I32 => {
+                    fill_kvec_col(groups, gidx, n, k, &mut kvalid[k], &mut av, data.cast::<i32>(), 0, |w| Ok(w as i32))?
+                }
+                SVEC_BOOL => fill_kvec_col(groups, gidx, n, k, &mut kvalid[k], &mut av, data.cast::<u8>(), 0, |w| {
+                    Ok(u8::from(w != 0))
+                })?,
                 SVEC_STRVIEW => {
                     let mut codes_seen = [-1i64; 64];
                     let mut views = [CSiftStrView::empty(); 64];
@@ -344,42 +310,20 @@ unsafe fn build_kvecs(
                         },
                     )?
                 }
-                SVEC_DATUM => fill_kvec_col(
-                    groups,
-                    gidx,
-                    n,
-                    k,
-                    &mut kvalid[k],
-                    &mut av,
-                    data.cast::<Datum>(),
-                    0,
-                    |w| {
+                SVEC_DATUM => {
+                    fill_kvec_col(groups, gidx, n, k, &mut kvalid[k], &mut av, data.cast::<Datum>(), 0, |w| {
                         Ok(if w < 0 {
                             p.lit_datum[(-w - 1) as usize]
                         } else {
                             sift_agg_genkeys_datum(codes.cast(), c_int::from(src), w)
                         })
-                    },
-                )?,
-                _ => fill_kvec_col(
-                    groups,
-                    gidx,
-                    n,
-                    k,
-                    &mut kvalid[k],
-                    &mut av,
-                    data.cast::<i64>(),
-                    0,
-                    Ok,
-                )?,
+                    })?
+                }
+                _ => fill_kvec_col(groups, gidx, n, k, &mut kvalid[k], &mut av, data.cast::<i64>(), 0, Ok)?,
             }
             kvecs[k] = CSiftVec {
                 data: data.cast(),
-                valid: if av {
-                    ptr::null_mut()
-                } else {
-                    kvalid[k].as_mut_ptr()
-                },
+                valid: if av { ptr::null_mut() } else { kvalid[k].as_mut_ptr() },
                 sel: ptr::null_mut(),
                 len: n as u16,
                 all_valid: av,
@@ -524,11 +468,7 @@ pub(crate) unsafe fn two_outer_emit_table(
                 }
                 if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
                     let mut dv = CSiftVec::default();
-                    dv.data = if is_i32 {
-                        dbuf_i32.as_mut_ptr().cast()
-                    } else {
-                        dbuf_i64.as_mut_ptr().cast()
-                    };
+                    dv.data = if is_i32 { dbuf_i32.as_mut_ptr().cast() } else { dbuf_i64.as_mut_ptr().cast() };
                     dv.len = n as u16;
                     dv.all_valid = true;
                     dv.dense = true;
@@ -570,11 +510,7 @@ pub(crate) unsafe fn two_outer_mark_spine(p_raw: *const StreamOuterPlan, matched
     }
 }
 
-pub(crate) unsafe fn two_cov_batch_view(
-    u_raw: *mut CUnRun,
-    b_raw: *const CSiftF2ExtBatch,
-    out: &mut CTwoCovBatchView,
-) {
+pub(crate) unsafe fn two_cov_batch_view(u_raw: *mut CUnRun, b_raw: *const CSiftF2ExtBatch, out: &mut CTwoCovBatchView) {
     *out = CTwoCovBatchView::default();
     let (u, b) = unsafe { (&mut *u_raw, &*b_raw) };
     if u.two_cov.is_null() || b.part.is_null() || u.cov_date_col < 0 {
@@ -627,8 +563,7 @@ pub(crate) unsafe fn two_par_plan_info(
     out.exact_float = ef;
     out.work_mem_bytes = wm_kb * 1024;
     out.hash_mem_bytes = hm_b;
-    out.max_rows =
-        unsafe { crate::c::sift_host_limit_get(c"float_sum_rows".as_ptr(), 137_438_953_472) };
+    out.max_rows = unsafe { crate::c::sift_host_limit_get(c"float_sum_rows".as_ptr(), 137_438_953_472) };
     out.outer_aggs_ok = true;
     for ag in unsafe { opt_slice(outer.agg, outer.naggs.max(0) as usize) } {
         let k = ag.kind;
@@ -641,10 +576,7 @@ pub(crate) unsafe fn two_par_plan_info(
             out.outer_aggs_ok = false;
         }
     }
-    for (j, ag) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (j, ag) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }.iter().enumerate() {
         if ag.kind == sift_abi::agg::SAGG_AVG {
             out.averages |= 1u32 << j;
         }
@@ -652,10 +584,7 @@ pub(crate) unsafe fn two_par_plan_info(
     if let Some(op) = unsafe { op_raw.as_ref() } {
         out.outer_disjoint = op.disjoint;
     }
-    for (k, kc) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (k, kc) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }.iter().enumerate() {
         out.key_typid[k] = kc.typid;
     }
     out.roots = plan.roots;
@@ -701,18 +630,10 @@ pub(crate) fn two_par_finalize(
     let mut av = 0u32;
     for j in 0..naggs {
         let avg = ((averages >> j) & 1) != 0;
-        let n = if avg {
-            fsum_count_acc(&acc[j])
-        } else {
-            acc[j].n
-        };
+        let n = if avg { fsum_count_acc(&acc[j]) } else { acc[j].n };
         if avg {
             out_agg[j] = CStreamParValue {
-                avg: if n == 0 {
-                    0.0
-                } else {
-                    (fsum_value_unchecked_acc(&acc[j]) + 0.0) / (n as f64)
-                },
+                avg: if n == 0 { 0.0 } else { (fsum_value_unchecked_acc(&acc[j]) + 0.0) / (n as f64) },
             };
         } else {
             out_agg[j] = CStreamParValue { count: n };
@@ -774,11 +695,7 @@ pub(crate) unsafe fn two_par_eval_filters(
         let mut nf = 0usize;
         let mut push_row = |row: u16| {
             let v = vec_valid_at(id_v, row);
-            let id = if v {
-                two_stream_word(id_v, id_type, row)
-            } else {
-                0
-            };
+            let id = if v { two_stream_word(id_v, id_type, row) } else { 0 };
             if nf == 0 || v != fvalid_s[nf - 1] || id != fid_s[nf - 1] {
                 fstart_s[nf] = n as u16;
                 fid_s[nf] = id;
@@ -826,10 +743,7 @@ pub(crate) unsafe fn pg_two_par_clone_outer_plan(
     };
     Ok(())
 }
-pub(crate) unsafe fn pg_two_par_fold_partials(
-    fold: *mut u8,
-    disjoint: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn pg_two_par_fold_partials(fold: *mut u8, disjoint: u32) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::scope::unnest::two_plan::helpers::two_par_fold_partials(fold, disjoint) };
     Ok(())
 }
@@ -839,11 +753,7 @@ pub(crate) unsafe fn pg_two_par_pool_start(
     stop_fn: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::scope::unnest::two_plan::helpers::two_par_pool_start(
-            threads, work_fn, stop_fn, arg,
-        )
-    };
+    unsafe { crate::f2::scope::unnest::two_plan::helpers::two_par_pool_start(threads, work_fn, stop_fn, arg) };
     Ok(())
 }
 
@@ -889,13 +799,7 @@ pub(crate) fn pg_two_par_finalize(
     out_valid: &mut u32,
 ) {
     let na = naggs.max(0) as usize;
-    crate::f2::scope::unnest::two_plan::helpers::two_par_finalize(
-        acc,
-        na,
-        averages,
-        out_agg,
-        &mut *out_valid,
-    );
+    crate::f2::scope::unnest::two_plan::helpers::two_par_finalize(acc, na, averages, out_agg, &mut *out_valid);
 }
 pub(crate) unsafe fn pg_two_par_emit_result(
     emit_cb: unsafe fn(*mut c_void, i32, u16, *const *mut CSiftVec, u32, *const usize, u32),

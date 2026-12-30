@@ -1,6 +1,4 @@
-pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_sample_family_meta,
-};
+pub(crate) use crate::leaf::ops::{sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_sample_family_meta};
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
 use core::ffi::{c_int, c_void};
 use sift_pg_f2_storage::storage::leaf;
@@ -81,11 +79,7 @@ impl HdrCache {
         let prev = self.entries[su].prev;
         let next = self.entries[su].next;
         let is_cold = self.entries[su].queue == HDR_Q_COLD;
-        let q = if is_cold {
-            &mut self.cold
-        } else {
-            &mut self.hot
-        };
+        let q = if is_cold { &mut self.cold } else { &mut self.hot };
         if prev >= 0 {
             self.entries[prev as usize].next = next;
         } else {
@@ -102,11 +96,7 @@ impl HdrCache {
     }
     fn push_front(&mut self, qid: u8, slot: i8) {
         let su = slot as usize;
-        let q = if qid == HDR_Q_COLD {
-            &mut self.cold
-        } else {
-            &mut self.hot
-        };
+        let q = if qid == HDR_Q_COLD { &mut self.cold } else { &mut self.hot };
         self.entries[su].prev = -1;
         self.entries[su].next = q.head;
         if q.head >= 0 {
@@ -130,14 +120,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let key = read_cost_hdr_key(index, meta);
-        let CostHdrKey {
-            hdr_bytes,
-            fm_bytes,
-            loc,
-            link_blk,
-            nlinks,
-            link_gen,
-        } = key;
+        let CostHdrKey { hdr_bytes, fm_bytes, loc, link_blk, nlinks, link_gen } = key;
         if find_matching_entry(&key, true, |e| {
             if e.header.len() != hdr_bytes {
                 return false;
@@ -153,15 +136,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
         let mut fm = vec![0u8; fm_bytes];
         let mut stats = CPreaggCubeStatsCache::default();
         let mut syn_flags = 0u32;
-        sift_f2e_pg_cost_hdr_load_miss(
-            index,
-            meta,
-            syn,
-            &mut hdr,
-            &mut stats,
-            &mut syn_flags,
-            &mut fm,
-        )?;
+        sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, &mut hdr, &mut stats, &mut syn_flags, &mut fm)?;
         sift_pg_base::guard::copy_opt(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
         *stats_out = stats;
         *hit_out = false;
@@ -227,29 +202,18 @@ unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdr
     CostHdrKey {
         hdr_bytes: link.header_size as usize,
         fm_bytes: link.family_size as usize,
-        loc: CRelFileLocator {
-            spc_oid: rel.oid3,
-            db_oid: rel.oid4,
-            rel_number: rel.oid5,
-        },
+        loc: CRelFileLocator { spc_oid: rel.oid3, db_oid: rel.oid4, rel_number: rel.oid5 },
         link_blk: link.block,
         nlinks: link.links,
         link_gen: link.generation,
     }
 }
-fn find_matching_entry(
-    key: &CostHdrKey,
-    promote_hot: bool,
-    read: impl FnOnce(&CacheEntry) -> bool,
-) -> bool {
+fn find_matching_entry(key: &CostHdrKey, promote_hot: bool, read: impl FnOnce(&CacheEntry) -> bool) -> bool {
     let Ok(mut guard) = HDR_CACHE.lock() else {
         return false;
     };
     let cache = guard.get_or_insert_with(HdrCache::new);
-    let Some(i) = cache.entries[..cache.nused]
-        .iter()
-        .position(|e| key.matches(e))
-    else {
+    let Some(i) = cache.entries[..cache.nused].iter().position(|e| key.matches(e)) else {
         return false;
     };
     let hit = read(&cache.entries[i]);
@@ -298,10 +262,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
         *has_out = has;
         if let Ok(mut guard) = HDR_CACHE.lock() {
             let cache = guard.get_or_insert_with(HdrCache::new);
-            if let Some(e) = cache.entries[..cache.nused]
-                .iter_mut()
-                .find(|e| key.matches(e))
-            {
+            if let Some(e) = cache.entries[..cache.nused].iter_mut().find(|e| key.matches(e)) {
                 e.family_meta = if has { fm } else { Vec::new() };
                 e.has_family_meta = has;
                 e.family_meta_global = is_global;

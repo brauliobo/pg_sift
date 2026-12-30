@@ -195,10 +195,7 @@ impl SvecMut<'_> {
                 dst[8..].copy_from_slice(&words[1].to_ne_bytes());
             }
             Self::Num128(xs) => {
-                xs.get_mut(row)?.write(CSiftI128 {
-                    lo: words[0],
-                    hi: words[1] as i64,
-                });
+                xs.get_mut(row)?.write(CSiftI128 { lo: words[0], hi: words[1] as i64 });
             }
             Self::Interval(xs) => {
                 let [a, b, c, d, e, f, g, h] = words[1].to_ne_bytes();

@@ -32,12 +32,9 @@ pub fn sample_range_blocks(
     let iu = u64::from(i);
     let start = (iu * u64::from(pages) / r) as u32;
     let end = ((iu + 1) * u64::from(pages) / r) as u32;
-    let budget = (((iu + 1) * u64::from(page_budget) / r)
-        .saturating_sub(iu * u64::from(page_budget) / r)) as u32;
-    let est_pages = ((f64::from(capacity) * f64::from(pages))
-        / (f64::from(ranges) * tuples.max(1.0)))
-    .ceil()
-    .max(1.0) as u32;
+    let budget = (((iu + 1) * u64::from(page_budget) / r).saturating_sub(iu * u64::from(page_budget) / r)) as u32;
+    let est_pages =
+        ((f64::from(capacity) * f64::from(pages)) / (f64::from(ranges) * tuples.max(1.0))).ceil().max(1.0) as u32;
     let len = end.saturating_sub(start).min(budget).min(est_pages);
     (start, len)
 }
@@ -54,11 +51,7 @@ pub struct AutoCandSummary {
 }
 
 /// Picks `(entity_idx, time_idx)` from pre-aggregated candidate summaries (`-1` if none).
-pub fn pick_auto_order_summary(
-    cands: &[AutoCandSummary],
-    rows: u32,
-    catalog_only: bool,
-) -> (i32, i32) {
+pub fn pick_auto_order_summary(cands: &[AutoCandSummary], rows: u32, catalog_only: bool) -> (i32, i32) {
     let mut best_e: i32 = -1;
     let mut top_e = -1.0f64;
     let mut best_t: i32 = -1;
@@ -74,10 +67,7 @@ pub fn pick_auto_order_summary(
         }
         let score = if catalog_only {
             if c.is_fk { 1.0 } else { -1.0 }
-        } else if c.nn >= rows / 2
-            && c.ndv >= 2
-            && (f64::from(c.nn) / f64::from(c.ndv)) >= F2_AUTO_ROWS_PER_ENTITY
-        {
+        } else if c.nn >= rows / 2 && c.ndv >= 2 && (f64::from(c.nn) / f64::from(c.ndv)) >= F2_AUTO_ROWS_PER_ENTITY {
             (if c.is_entity { 1_000_000.0 } else { 0.0 }) + f64::from(c.ndv)
         } else {
             -1.0
@@ -102,12 +92,7 @@ pub const fn tier_of_level(level: u8) -> u32 {
 
 /// Selects up to `k` most frequent encodings from `counts` (breaking ties by lowest encoding code).
 /// Writes encoding IDs to `out_enc` and counts to `out_cnt`, returning the number written.
-pub fn top_k_encodings(
-    counts: &[u64],
-    k: usize,
-    dst_enc: &mut [u16],
-    dst_cnt: &mut [u64],
-) -> usize {
+pub fn top_k_encodings(counts: &[u64], k: usize, dst_enc: &mut [u16], dst_cnt: &mut [u64]) -> usize {
     let limit = k.min(dst_enc.len()).min(dst_cnt.len());
     let mut used = [false; ENC_SLOTS];
     let n = counts.len().min(ENC_SLOTS);

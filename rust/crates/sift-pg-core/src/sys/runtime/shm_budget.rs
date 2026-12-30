@@ -1,11 +1,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_shm::budget::{ADMIT_SOFT_PCT, AdmitState};
 pub fn sift_rs_admit_limit_bytes(max_kb: i32) -> usize {
-    if max_kb > 0 {
-        (max_kb as usize).saturating_mul(1024)
-    } else {
-        0
-    }
+    if max_kb > 0 { (max_kb as usize).saturating_mul(1024) } else { 0 }
 }
 pub fn sift_rs_admit_pressure(limit: u64, used: u64, extra: u64) -> u8 {
     if limit == 0 {
@@ -15,11 +11,7 @@ pub fn sift_rs_admit_pressure(limit: u64, used: u64, extra: u64) -> u8 {
         return AdmitState::Deny as u8;
     }
     let soft = (limit / 100).saturating_mul(ADMIT_SOFT_PCT);
-    if used.saturating_add(extra) >= soft {
-        AdmitState::Spill as u8
-    } else {
-        AdmitState::Ok as u8
-    }
+    if used.saturating_add(extra) >= soft { AdmitState::Spill as u8 } else { AdmitState::Ok as u8 }
 }
 pub unsafe fn sift_rs_admit_sub_sat(counter: *mut u64, bytes: u64) {
     if counter.is_null() || bytes == 0 {
@@ -27,12 +19,9 @@ pub unsafe fn sift_rs_admit_sub_sat(counter: *mut u64, bytes: u64) {
     }
     let atom = unsafe { &*counter.cast::<AtomicU64>() };
     let mut cur = atom.load(Ordering::Acquire);
-    while let Err(actual) = atom.compare_exchange_weak(
-        cur,
-        cur.saturating_sub(bytes),
-        Ordering::AcqRel,
-        Ordering::Acquire,
-    ) {
+    while let Err(actual) =
+        atom.compare_exchange_weak(cur, cur.saturating_sub(bytes), Ordering::AcqRel, Ordering::Acquire)
+    {
         cur = actual;
     }
 }

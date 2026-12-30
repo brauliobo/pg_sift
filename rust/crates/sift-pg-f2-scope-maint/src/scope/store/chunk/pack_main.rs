@@ -1,14 +1,14 @@
 use crate::c::{sift_host_colz_available, sift_host_colz_bound};
 use crate::f2::consts::{
-    SEC_SCOPE_DICT, SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_KEY_PART_ROUTE,
-    SEC_SCOPE_KEYDIR, SEC_SCOPE_LAZY_GROUPS, SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_OPT_DIR,
-    SEC_SCOPE_PAIR_CKPT_V2, SEC_SCOPE_PART_CONTRIB, SEC_SCOPE_PART_CUBES,
+    SEC_SCOPE_DICT, SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_KEY_PART_ROUTE, SEC_SCOPE_KEYDIR,
+    SEC_SCOPE_LAZY_GROUPS, SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_OPT_DIR, SEC_SCOPE_PAIR_CKPT_V2,
+    SEC_SCOPE_PART_CONTRIB, SEC_SCOPE_PART_CUBES,
 };
 use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
 use crate::host::sift_colz_compress;
 use crate::scope::store::chunk::pack::{
-    SIFT_SCOPE_DERIVED_LEVEL, choose_nchunks, estimate_packed, hot_chunks, pack_single_blob,
-    pack_stream_chunks, sift_f2b_hook_write_stopped, stream_level, write_chunk,
+    SIFT_SCOPE_DERIVED_LEVEL, choose_nchunks, estimate_packed, hot_chunks, pack_single_blob, pack_stream_chunks,
+    sift_f2b_hook_write_stopped, stream_level, write_chunk,
 };
 use crate::scope::store::chunk::part::{
     sift_rs_f2b_partition_stream_ex, sift_rs_f2b_preserve_stream, sift_rs_f2b_read_footer_meta,
@@ -23,16 +23,14 @@ use crate::scope::store::chunk::tree_types::{
 };
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::{
-    CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_ENT_ROUTE,
-    SEC_SCOPE_HDR, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_MONTHMAP,
-    SIFT_PAGE_PAYLOAD, SIFT_SCOPE_SECTIONS_CAP,
+    CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_HDR,
+    SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_MONTHMAP, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_SECTIONS_CAP,
 };
 use core::ffi::c_void;
 use core::ptr;
 use sift_f2_scope_store::chunk_wire::{
-    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_CTREE_MAGIC,
-    SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
-    SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_PREBUILT_HDR_PAD,
+    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_CTREE_MAGIC, SIFT_SCOPE_CTREE_MAX_CHUNKS,
+    SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT, SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_PREBUILT_HDR_PAD,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
@@ -49,39 +47,25 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
         let mm = src.monthmap;
         let lo = off.max(mm.raw_off);
         let hi = (off + len).min(mm.raw_off + mm.raw_len);
-        let _ =
-            crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst.cast());
+        let _ = crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst.cast());
         if hi > lo {
-            sift_pg_base::guard::opt_slice_mut(
-                dst.cast::<u8>().add((lo - off) as usize),
-                (hi - lo) as usize,
-            )
-            .fill(0);
+            sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>().add((lo - off) as usize), (hi - lo) as usize).fill(0);
         }
     }
 }
 use crate::scope::store::{scope_write_bytes, scope_write_slice};
-fn scope_write_val<T: Copy>(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    v: &T,
-) -> Result<(), SiftError> {
+fn scope_write_val<T: Copy>(out: *mut crate::cube::abi::SiftScopeWriteC, v: &T) -> Result<(), SiftError> {
     scope_write_slice(out, core::slice::from_ref(v))
 }
 pub(crate) fn out_len_of(out: *const crate::cube::abi::SiftScopeWriteC) -> u64 {
     let (len, _, _, _) = crate::scope::store::scope_write_meta(out);
     len
 }
-fn raw_read_bytes(
-    obj: *const CSiftScopeSection,
-    off: u64,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
+fn raw_read_bytes(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     if dst.is_empty() {
         return Ok(());
     }
-    unsafe {
-        crate::scope::store::read_section_into(obj, off, dst.len() as u64, dst.as_mut_ptr().cast())
-    }
+    unsafe { crate::scope::store::read_section_into(obj, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
 }
 pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
     raw_obj: *const CSiftScopeSection,
@@ -122,9 +106,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         let mut nspans_i = -1i32;
         sift_rs_f2b_plane_spans(raw_obj, spans.as_mut_ptr(), &mut nspans_i)?;
         if nspans_i < 0 {
-            return Err(SiftError::corrupt_index(
-                "scope summary: invalid chunk layout",
-            ));
+            return Err(SiftError::corrupt_index("scope summary: invalid chunk layout"));
         }
         let nspans = nspans_i as usize;
         let spans_s = &spans[..nspans];
@@ -178,18 +160,11 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 mh_nkeys = le_u32(&mh, 16);
             }
             if has_mark && e.tag == SEC_SCOPE_MONTHMAP {
-                monthmap = CScopePackedRange {
-                    raw_off: e.off,
-                    raw_len: e.len,
-                    blob_off: 0,
-                    blob_len: 0,
-                };
+                monthmap = CScopePackedRange { raw_off: e.off, raw_len: e.len, blob_off: 0, blob_len: 0 };
             }
             if e.tag == SEC_SCOPE_L1 {
                 let (mut nr, mut ro, mut pl, mut o64) = (0u32, 0u64, 0u64, false);
-                let ok = sift_rs_f2b_read_footer_meta(
-                    raw_obj, e, 104, &mut nr, &mut ro, &mut pl, &mut o64,
-                )?;
+                let ok = sift_rs_f2b_read_footer_meta(raw_obj, e, 104, &mut nr, &mut ro, &mut pl, &mut o64)?;
                 if ok {
                     kl.l1_descs_base = ro;
                     kl.l1_nnodes = nr;
@@ -201,15 +176,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 cold_end = e.off;
                 have_cold_end = true;
                 let (mut nr, mut ro, mut pl) = (0u32, 0u64, 0u64);
-                let ok = sift_rs_f2b_read_footer_meta(
-                    raw_obj,
-                    e,
-                    104,
-                    &mut nr,
-                    &mut ro,
-                    &mut pl,
-                    ptr::null_mut(),
-                )?;
+                let ok = sift_rs_f2b_read_footer_meta(raw_obj, e, 104, &mut nr, &mut ro, &mut pl, ptr::null_mut())?;
                 if ok {
                     kl.l2_roots_base = ro;
                 }
@@ -229,15 +196,9 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             }
             if has_mark
                 && have_em
-                && (e.tag == SEC_SCOPE_MEMBER_KEYS
-                    || (e.tag == SEC_SCOPE_PAIR_CKPT_V2 && e.len >= 48))
+                && (e.tag == SEC_SCOPE_MEMBER_KEYS || (e.tag == SEC_SCOPE_PAIR_CKPT_V2 && e.len >= 48))
             {
-                pair_data = e.off
-                    + if e.tag == SEC_SCOPE_PAIR_CKPT_V2 {
-                        48
-                    } else {
-                        32
-                    };
+                pair_data = e.off + if e.tag == SEC_SCOPE_PAIR_CKPT_V2 { 48 } else { 32 };
             }
             if !have_route
                 && matches!(
@@ -254,21 +215,14 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 route_start = e.off;
                 have_route = true;
             }
-            if matches!(
-                e.tag,
-                SEC_SCOPE_MEMBER_POSTINGS | SEC_SCOPE_PART_CONTRIB | SEC_SCOPE_KEY_PART_ROUTE
-            ) && pair_data != 0
+            if matches!(e.tag, SEC_SCOPE_MEMBER_POSTINGS | SEC_SCOPE_PART_CONTRIB | SEC_SCOPE_KEY_PART_ROUTE)
+                && pair_data != 0
                 && route_start < pair_data
             {
                 route_start = e.off;
                 have_route = true;
             }
-            let mk_rng = |o: u64, l: u64| CScopePackedRange {
-                raw_off: o,
-                raw_len: l,
-                blob_off: 0,
-                blob_len: 0,
-            };
+            let mk_rng = |o: u64, l: u64| CScopePackedRange { raw_off: o, raw_len: l, blob_off: 0, blob_len: 0 };
             match e.tag {
                 SEC_SCOPE_DSET_STREAMS => dset_rng = mk_rng(e.off, e.len),
                 SEC_SCOPE_LAZY_GROUPS => lazy_rng = mk_rng(e.off, e.len),
@@ -278,11 +232,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         }
         let mut cth = CScopeChunkTreeHdr {
             magic: SIFT_SCOPE_CTREE_MAGIC,
-            version: if opt_dir_rng.raw_len > 0 {
-                SIFT_SCOPE_CTREE_VER_OPT_SPLIT
-            } else {
-                SIFT_SCOPE_CTREE_VER
-            },
+            version: if opt_dir_rng.raw_len > 0 { SIFT_SCOPE_CTREE_VER_OPT_SPLIT } else { SIFT_SCOPE_CTREE_VER },
             ..CScopeChunkTreeHdr::default()
         };
         let opt_start = if dset_rng.raw_len > 0 {
@@ -316,27 +266,19 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         let em_raw_len = route_start - em_start;
         let route_raw_len = opt_start - route_start;
         kl.nkeys = mh_nkeys;
-        let max_chunks = if has_mark {
-            (SIFT_SCOPE_CTREE_MAX_CHUNKS as u32).min(128u32.max(kl.nkeys / 8))
-        } else {
-            128
-        };
+        let max_chunks =
+            if has_mark { (SIFT_SCOPE_CTREE_MAX_CHUNKS as u32).min(128u32.max(kl.nkeys / 8)) } else { 128 };
         let target: u16 = if !old_ctree.is_null() && {
             let oct = &*old_ctree;
             oct.hdr.nchunks > 1
                 && usize::from(oct.hdr.nchunks) <= SIFT_SCOPE_CTREE_MAX_CHUNKS
-                && (oct.nextents > 0
-                    || !oct.cow.is_null()
-                    || (raw_len >= oct.rawlen / 2 && raw_len <= oct.rawlen * 2))
+                && (oct.nextents > 0 || !oct.cow.is_null() || (raw_len >= oct.rawlen / 2 && raw_len <= oct.rawlen * 2))
         } {
             (*old_ctree).hdr.nchunks
         } else {
             let hc = hot_chunks(raw_obj, cold_end, hot_data_len, spans_s)?;
             let mut t = choose_nchunks(hc, cold_data_len, max_chunks);
-            if t > 1
-                && kl.nkeys > 1
-                && hot_data_len + cold_data_len >= 16 * (SIFT_SCOPE_CHUNK_BYTES as u64)
-            {
+            if t > 1 && kl.nkeys > 1 && hot_data_len + cold_data_len >= 16 * (SIFT_SCOPE_CHUNK_BYTES as u64) {
                 t = (SIFT_SCOPE_CTREE_MAX_CHUNKS as u32).min(t.max(128));
             }
             t as u16
@@ -347,31 +289,24 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         let mut hot_cap = chunk_max_raw;
         let wide_keys = has_mark && hot_data_len > u64::from(kl.nkeys) * (SIFT_PAGE_PAYLOAD as u64);
         if wide_keys && old_ctree.is_null() {
-            cold_target =
-                u64::from(target).min(1 + cold_data_len / (SIFT_SCOPE_CHUNK_BYTES as u64)) as u16;
-            hot_target =
-                u64::from(target).min(1 + hot_data_len / (SIFT_SCOPE_CHUNK_BYTES as u64)) as u16;
+            cold_target = u64::from(target).min(1 + cold_data_len / (SIFT_SCOPE_CHUNK_BYTES as u64)) as u16;
+            hot_target = u64::from(target).min(1 + hot_data_len / (SIFT_SCOPE_CHUNK_BYTES as u64)) as u16;
         }
-        if ref_reused
-            && old_ctree.is_null()
-            && hot_data_len + cold_data_len >= SIFT_SCOPE_COW_SAMPLE_MIN
-        {
+        if ref_reused && old_ctree.is_null() && hot_data_len + cold_data_len >= SIFT_SCOPE_COW_SAMPLE_MIN {
             let cold_est = estimate_packed(raw_obj, 0, cold_data_len, cold_end, spans_s)?;
             let hot_est = estimate_packed(raw_obj, cold_end, hot_data_len, cold_end, spans_s)?;
             let half = SIFT_SCOPE_COW_TARGET_PACKED / 2;
             let packed_cap = SIFT_SCOPE_COW_TARGET_PACKED + (2u64 << 20);
-            cold_cap = u128::from(chunk_max_raw).min(
-                u128::from(cold_data_len) * u128::from(packed_cap) / u128::from(cold_est.max(1)),
-            ) as u64;
+            cold_cap = u128::from(chunk_max_raw)
+                .min(u128::from(cold_data_len) * u128::from(packed_cap) / u128::from(cold_est.max(1)))
+                as u64;
             hot_cap = u128::from(chunk_max_raw)
                 .min(u128::from(hot_data_len) * u128::from(packed_cap) / u128::from(hot_est.max(1)))
                 as u64;
             cold_target = (SIFT_SCOPE_CTREE_MAX_CHUNKS as u64)
-                .min(((cold_est + half) / SIFT_SCOPE_COW_TARGET_PACKED).max(1))
-                as u16;
+                .min(((cold_est + half) / SIFT_SCOPE_COW_TARGET_PACKED).max(1)) as u16;
             hot_target = (SIFT_SCOPE_CTREE_MAX_CHUNKS as u64)
-                .min(((hot_est + half) / SIFT_SCOPE_COW_TARGET_PACKED).max(1))
-                as u16;
+                .min(((hot_est + half) / SIFT_SCOPE_COW_TARGET_PACKED).max(1)) as u16;
         }
         let stable_cow = ref_reused || has_mark_reused;
         let split_footers = has_mark;
@@ -429,38 +364,15 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             )?;
             if stable_cow && old_has_ext_or_cow {
                 let cur = *nsegs;
-                sift_rs_f2b_preserve_stream(
-                    raw_obj,
-                    old_ctree.cast(),
-                    hot,
-                    segs.as_mut_ptr(),
-                    cur,
-                    nsegs,
-                )?;
+                sift_rs_f2b_preserve_stream(raw_obj, old_ctree.cast(), hot, segs.as_mut_ptr(), cur, nsegs)?;
             }
             Ok(())
         };
         if !direct_hot {
-            part_and_preserve(
-                true,
-                cold_end,
-                hot_hdr_start,
-                hot_target,
-                hot_cap,
-                &mut hot_segs,
-                &mut nhot_segs,
-            )?;
+            part_and_preserve(true, cold_end, hot_hdr_start, hot_target, hot_cap, &mut hot_segs, &mut nhot_segs)?;
         }
         if !direct_cold {
-            part_and_preserve(
-                false,
-                0,
-                cold_end,
-                cold_target,
-                cold_cap,
-                &mut cold_segs,
-                &mut ncold_segs,
-            )?;
+            part_and_preserve(false, 0, cold_end, cold_target, cold_cap, &mut cold_segs, &mut ncold_segs)?;
         }
         let nchunks = nhot_segs.max(ncold_segs).max(1);
         let mut chunks = vec![
@@ -543,11 +455,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         let mut hot_hdr_buf = vec![0u8; (hot_hdr_raw_len as usize).max(1)];
         let dpart = (dict_start - hot_hdr_start) as usize;
         raw_read_bytes(raw_obj, hot_hdr_start, &mut hot_hdr_buf[..dpart])?;
-        raw_read_bytes(
-            raw_obj,
-            tail_start,
-            &mut hot_hdr_buf[dpart..hot_hdr_raw_len as usize],
-        )?;
+        raw_read_bytes(raw_obj, tail_start, &mut hot_hdr_buf[dpart..hot_hdr_raw_len as usize])?;
         let hot_hdr_crc = crc32c(&hot_hdr_buf[..hot_hdr_raw_len as usize]);
         let mut hot_lz4: Vec<u8> = Vec::new();
         let mut lz4_len = 0usize;
@@ -576,14 +484,10 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         cth.hot_hdr_crc = hot_hdr_crc;
         scope_write_bytes(out, hdr_payload)?;
         if reserve_hot_hdr && hot_hdr_raw_len > hdr_payload.len() as u64 {
-            let pad = (hot_hdr_raw_len - hdr_payload.len() as u64)
-                .min(SIFT_SCOPE_PREBUILT_HDR_PAD as u64) as usize;
+            let pad = (hot_hdr_raw_len - hdr_payload.len() as u64).min(SIFT_SCOPE_PREBUILT_HDR_PAD as u64) as usize;
             scope_write_bytes(out, &vec![0u8; pad])?;
         }
-        let mut cold_in = ScopeColdInput {
-            raw: raw_obj,
-            monthmap,
-        };
+        let mut cold_in = ScopeColdInput { raw: raw_obj, monthmap };
         let masked = CSiftScopeSection {
             p: ptr::null(),
             len: raw_len,
@@ -606,11 +510,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             && opt_dir_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES as u64
             && dict_raw_len <= SIFT_SCOPE_CHUNK_BYTES as u64
         {
-            let dict_bound = if dict_raw_len > 0 {
-                dict_raw_len + 4 + 16
-            } else {
-                0
-            };
+            let dict_bound = if dict_raw_len > 0 { dict_raw_len + 4 + 16 } else { 0 };
             let (compact, whole_crc) = pack_single_blob(
                 cold_src,
                 0,
@@ -641,8 +541,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 packed_compact = true;
                 #[cfg(feature = "testing")]
                 {
-                    let st =
-                        crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
+                    let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
                     (*st).last_total_chunks = 1;
                     (*st).scope_chunks_rewritten += 1;
                 }
@@ -665,11 +564,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 if !is_hot {
                     cth.cold_stream_off = out_len_of(out);
                 }
-                let lvl = if has_mark {
-                    SIFT_SCOPE_DERIVED_LEVEL
-                } else {
-                    stream_level(data_len)
-                };
+                let lvl = if has_mark { SIFT_SCOPE_DERIVED_LEVEL } else { stream_level(data_len) };
                 if !pack_stream_chunks(
                     src_obj,
                     out,

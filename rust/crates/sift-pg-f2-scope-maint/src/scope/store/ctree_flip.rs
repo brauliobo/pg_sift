@@ -2,15 +2,13 @@ use super::host_palloc;
 use super::impact_members::CScopeKeyRangeChunk;
 use super::state::{CSiftScopePartMapEntry, alloc_copy_host};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::scope::store::chunk::tree_types::{
-    CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange,
-};
+use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange};
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
 use sift_f2_scope_store::ctree_flip_exec::{
     CtreeChunkWire, CtreeHdrWire, KEY_RANGE_CHUNK_BYTES, PLANE_SPAN_BYTES, PackedRangeWire,
-    fast_flip_build_rewrite_prefix, fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span,
-    handoff_gen_stays, mpost_extract_v3_partmap, parse_ctree_directory, validate_ctree_hdr_prefix,
+    fast_flip_build_rewrite_prefix, fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span, handoff_gen_stays,
+    mpost_extract_v3_partmap, parse_ctree_directory, validate_ctree_hdr_prefix,
 };
 /// Exact C ABI mirror of `F2bFlipSpan` (24 bytes) in `f2b_pg_hooks12_ext.c`.
 #[derive(Copy, Clone, Debug, Default)]
@@ -56,20 +54,10 @@ fn to_chunk_wire(c: &CScopeKeyRangeChunk) -> CtreeChunkWire {
     }
 }
 fn to_pr_wire(p: &CScopePackedRange) -> PackedRangeWire {
-    PackedRangeWire {
-        raw_off: p.raw_off,
-        raw_len: p.raw_len,
-        blob_off: p.blob_off,
-        blob_len: p.blob_len,
-    }
+    PackedRangeWire { raw_off: p.raw_off, raw_len: p.raw_len, blob_off: p.blob_off, blob_len: p.blob_len }
 }
 fn from_pr_wire(p: PackedRangeWire) -> CScopePackedRange {
-    CScopePackedRange {
-        raw_off: p.raw_off,
-        raw_len: p.raw_len,
-        blob_off: p.blob_off,
-        blob_len: p.blob_len,
-    }
+    CScopePackedRange { raw_off: p.raw_off, raw_len: p.raw_len, blob_off: p.blob_off, blob_len: p.blob_len }
 }
 pub(crate) fn sift_rs_f2b_ctree_validate_hdr(
     first: &[u8],
@@ -117,8 +105,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
                 return Ok(());
             };
             let nc = usize::from(reader.hdr.nchunks);
-            let chunks_ptr = host_palloc(nc * size_of::<CScopeKeyRangeChunk>(), false)?
-                .cast::<CScopeKeyRangeChunk>();
+            let chunks_ptr = host_palloc(nc * size_of::<CScopeKeyRangeChunk>(), false)?.cast::<CScopeKeyRangeChunk>();
             reader.rawlen = reader.hdr.raw_total_len;
             reader.nspans = nspans;
             if nspans > 0 {
@@ -216,14 +203,8 @@ pub(crate) fn sift_rs_f2b_fast_flip_find_hdr(
     min_hdr_len: u64,
     off_out: &mut u64,
 ) -> bool {
-    let Some(off) = fast_flip_find_meta_hdr_in_hraw(
-        hraw,
-        hot_hdr_start,
-        dict_start,
-        tail_start,
-        rawlen,
-        min_hdr_len,
-    ) else {
+    let Some(off) = fast_flip_find_meta_hdr_in_hraw(hraw, hot_hdr_start, dict_start, tail_start, rawlen, min_hdr_len)
+    else {
         return false;
     };
     *off_out = off as u64;
@@ -249,11 +230,8 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
             opt_slice(reader.chunks, usize::from(reader.hdr.nchunks)),
         );
         let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
-        let (dr, lr, orng) = (
-            to_pr_wire(&reader.dset_stream),
-            to_pr_wire(&reader.lazy_groups),
-            to_pr_wire(&reader.opt_dir),
-        );
+        let (dr, lr, orng) =
+            (to_pr_wire(&reader.dset_stream), to_pr_wire(&reader.lazy_groups), to_pr_wire(&reader.opt_dir));
         let Some(plan) = fast_flip_build_rewrite_prefix(
             &hdr,
             raw_spans,
@@ -281,11 +259,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
         let pfx_ptr = alloc_copy_host(&plan.pfx)?;
         let dst_sp = opt_slice_mut(spans_out, plan.spans.len());
         for (d, s) in dst_sp.iter_mut().zip(plan.spans.iter()) {
-            *d = CF2bFlipSpan {
-                dst: s.dst_off,
-                src: s.old_off,
-                len: s.len,
-            };
+            *d = CF2bFlipSpan { dst: s.dst_off, src: s.old_off, len: s.len };
         }
         *pfx_out = pfx_ptr;
         *pfx_len_out = plan.pfx.len() as u64;

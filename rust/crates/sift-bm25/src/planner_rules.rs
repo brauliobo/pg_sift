@@ -35,10 +35,7 @@ const PG_JOIN_ANTI: i32 = 5;
 #[inline]
 #[must_use]
 pub const fn attr_is_int_type(oid: u32) -> bool {
-    matches!(
-        oid,
-        BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-    )
+    matches!(oid, BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 
 /// True for date/timestamp INCLUDE column types (`planner/attr.c:date_type`).
@@ -101,9 +98,7 @@ pub const fn attr_semi_sj_safe(
                 !(rel_in_min_rh || rel_in_syn_rh || dim_in_min_rh || dim_in_syn_rh)
             }
         }
-        PG_JOIN_LEFT | PG_JOIN_ANTI => {
-            !(rel_in_min_rh || rel_in_syn_rh || dim_in_min_rh || dim_in_syn_rh)
-        }
+        PG_JOIN_LEFT | PG_JOIN_ANTI => !(rel_in_min_rh || rel_in_syn_rh || dim_in_min_rh || dim_in_syn_rh),
         PG_JOIN_FULL => {
             !(rel_in_min_lh
                 || rel_in_syn_lh
@@ -153,11 +148,7 @@ pub fn post_returning_score_idx(resname: &[u8]) -> Option<i32> {
 #[must_use]
 pub fn tie_limit_rows(count: i64, offset: i64, max_hint: i64) -> Option<i64> {
     let rows = count.checked_add(offset)?;
-    if rows > 0 && rows <= max_hint {
-        Some(rows)
-    } else {
-        None
-    }
+    if rows > 0 && rows <= max_hint { Some(rows) } else { None }
 }
 
 /// Computes the clamped `k` for `tie_hybrid_scan`, or `None` if ineligible.
@@ -173,13 +164,7 @@ pub fn tie_hybrid_k(dir: i32, ranked: bool, k: i32, rows: i64) -> Option<i32> {
 /// Eligibility check for `ranked_scan` in `planner/ties.c`.
 #[inline]
 #[must_use]
-pub const fn tie_ranked_scan_ok(
-    mode: i32,
-    k: i64,
-    late: i64,
-    has_keyops: bool,
-    has_qual: bool,
-) -> bool {
+pub const fn tie_ranked_scan_ok(mode: i32, k: i64, late: i64, has_keyops: bool, has_qual: bool) -> bool {
     mode == SIFT_MODE_RANKED && k > 0 && late == 0 && !has_keyops && !has_qual
 }
 
@@ -187,11 +172,7 @@ pub const fn tie_ranked_scan_ok(
 #[inline]
 #[must_use]
 pub fn planner_late_quals_k(asked: i64, k: i64, docs: f64) -> Option<i64> {
-    if asked > k && docs > 4.0 * (asked as f64) {
-        Some(asked)
-    } else {
-        None
-    }
+    if asked > k && docs > 4.0 * (asked as f64) { Some(asked) } else { None }
 }
 
 /// Deduplicates `group_cols` preserving first-seen order and checks every `target_cols` entry
@@ -251,17 +232,8 @@ pub fn cscan_start_plan(
     k: i64,
     limit_hint_max: i64,
 ) -> (bool, i64) {
-    let late = mode == SIFT_MODE_RANKED
-        && nkeys == 0
-        && has_quals
-        && late_rows > 0
-        && !secure
-        && !parallel;
-    let kheld = if k > 0 {
-        (k.saturating_add(1)).min(limit_hint_max)
-    } else {
-        KEYED_INITIAL_ROWS
-    };
+    let late = mode == SIFT_MODE_RANKED && nkeys == 0 && has_quals && late_rows > 0 && !secure && !parallel;
+    let kheld = if k > 0 { (k.saturating_add(1)).min(limit_hint_max) } else { KEYED_INITIAL_ROWS };
     (late, kheld)
 }
 
@@ -331,8 +303,7 @@ pub fn cscan_accum_totals(
 #[must_use]
 pub fn step_stamp_failure_meta(flags: u32, failures_total: u32) -> (u32, u32) {
     let failures = flags & SIFT_META_FAILURES_MASK;
-    let next_flags =
-        (flags & !SIFT_META_FAILURES_MASK) | (failures + 1).min(SIFT_META_FAILURES_MASK);
+    let next_flags = (flags & !SIFT_META_FAILURES_MASK) | (failures + 1).min(SIFT_META_FAILURES_MASK);
     let next_total = failures_total.saturating_add(1).min(u32::MAX - 1);
     (next_flags, next_total)
 }

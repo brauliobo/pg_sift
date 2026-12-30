@@ -438,43 +438,39 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<433> = sift_pg_ba
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg_testing: sift_pg_base::FnTable<15> =
-    sift_pg_base::FnTable([
-        crate::storage::codec::cfilt::types::sift_cfilt_stat_add as *const (),
-        crate::storage::codec::cfilt::types::sift_cfilt_stat_framed_begin as *const (),
-        crate::storage::codec::cfilt::types::sift_cfilt_stat_framed_end as *const (),
-        crate::storage::codec::cfilt::types::sift_cfilt_stat_read_local as *const (),
-        crate::storage::codec::cfilt::types::sift_cfilt_stat_set_hook as *const (),
-        crate::storage::compact::runner::adopt_api::sift_compact_test_delete_aborted as *const (),
-        crate::storage::compact::runner::adopt_api::sift_compact_test_delete_first as *const (),
-        crate::manifest::vm_xlog_rt::sift_rs_cf2_test_sql as *const (),
-        crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_f2_claim_route as *const (),
-        crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_f2_compact_step as *const (),
-        crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_f2_maint_enqueue_part
-            as *const (),
-        crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_f2_policy as *const (),
-        crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_transform_log_stats
-            as *const (),
-        crate::storage::root::stor::xform::sift_rs_test_uniq_shm_fill as *const (),
-        crate::storage::root::stor::xform::sift_rs_test_uniq_shm_reserve_one as *const (),
-    ]);
+pub static sift_vtbl_f2_storage_host_pg_testing: sift_pg_base::FnTable<15> = sift_pg_base::FnTable([
+    crate::storage::codec::cfilt::types::sift_cfilt_stat_add as *const (),
+    crate::storage::codec::cfilt::types::sift_cfilt_stat_framed_begin as *const (),
+    crate::storage::codec::cfilt::types::sift_cfilt_stat_framed_end as *const (),
+    crate::storage::codec::cfilt::types::sift_cfilt_stat_read_local as *const (),
+    crate::storage::codec::cfilt::types::sift_cfilt_stat_set_hook as *const (),
+    crate::storage::compact::runner::adopt_api::sift_compact_test_delete_aborted as *const (),
+    crate::storage::compact::runner::adopt_api::sift_compact_test_delete_first as *const (),
+    crate::manifest::vm_xlog_rt::sift_rs_cf2_test_sql as *const (),
+    crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_f2_claim_route as *const (),
+    crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_f2_compact_step as *const (),
+    crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_f2_maint_enqueue_part as *const (),
+    crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_f2_policy as *const (),
+    crate::storage::compact::runner::vac::pg_leaves::sift_rs_test_transform_log_stats as *const (),
+    crate::storage::root::stor::xform::sift_rs_test_uniq_shm_fill as *const (),
+    crate::storage::root::stor::xform::sift_rs_test_uniq_shm_reserve_one as *const (),
+]);
 
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_compact_exec_core: sift_pg_base::FnTable<14> =
-    sift_pg_base::FnTable([
-        crate::storage::compact::runner::plan_api::sift_compact_candidates as *const (),
-        crate::storage::compact::runner::plan_api::sift_compact_plan_chained_cut as *const (),
-        crate::storage::compact::runner::vac::maint_api::sift_f2_compact_policy as *const (),
-        crate::storage::compact::runner::vac::maint_api::sift_f2_l0_crowded as *const (),
-        crate::storage::compact::runner::vac::maint_api::sift_f2_maint_note_flushes as *const (),
-        crate::storage::compact::runner::vac::maint_api::sift_f2_maint_note_parts as *const (),
-        crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step as *const (),
-        crate::storage::compact::runner::vac::maint_api::sift_f2_request_tail_if_due as *const (),
-        crate::storage::compact::runner::vac::maint_api::sift_f2_rescan_rel as *const (),
-        crate::storage::compact::runner::vac::par_api::sift_vm_dirty_build as *const (),
-        crate::storage::compact::runner::vac::par_api::sift_vm_dirty_capture as *const (),
-        crate::storage::compact::runner::vac::run_api::sift_f2_fold_due as *const (),
-        crate::storage::compact::runner::vac::run_api::sift_f2_vacuum_run as *const (),
-        crate::storage::compact::runner::vac::run_api::sift_f2_vacuum_run_step as *const (),
-    ]);
+pub static sift_vtbl_f2_storage_storage_compact_exec_core: sift_pg_base::FnTable<14> = sift_pg_base::FnTable([
+    crate::storage::compact::runner::plan_api::sift_compact_candidates as *const (),
+    crate::storage::compact::runner::plan_api::sift_compact_plan_chained_cut as *const (),
+    crate::storage::compact::runner::vac::maint_api::sift_f2_compact_policy as *const (),
+    crate::storage::compact::runner::vac::maint_api::sift_f2_l0_crowded as *const (),
+    crate::storage::compact::runner::vac::maint_api::sift_f2_maint_note_flushes as *const (),
+    crate::storage::compact::runner::vac::maint_api::sift_f2_maint_note_parts as *const (),
+    crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step as *const (),
+    crate::storage::compact::runner::vac::maint_api::sift_f2_request_tail_if_due as *const (),
+    crate::storage::compact::runner::vac::maint_api::sift_f2_rescan_rel as *const (),
+    crate::storage::compact::runner::vac::par_api::sift_vm_dirty_build as *const (),
+    crate::storage::compact::runner::vac::par_api::sift_vm_dirty_capture as *const (),
+    crate::storage::compact::runner::vac::run_api::sift_f2_fold_due as *const (),
+    crate::storage::compact::runner::vac::run_api::sift_f2_vacuum_run as *const (),
+    crate::storage::compact::runner::vac::run_api::sift_f2_vacuum_run_step as *const (),
+]);

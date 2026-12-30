@@ -5,15 +5,13 @@ use core::mem::size_of;
 use core::ptr;
 pub use sift_pg_base::abi::agg_types::{SiftAdaptiveFilter, SiftConjunctInit, SiftConjunctState};
 use sift_vec::adapt::{
-    AFILT_ALPHA, AFILT_EPOCH, AFILT_EXPLORE, AFILT_HYSTERESIS, AFILT_SAMPLE, AFILT_W_IO_COLD,
-    AFILT_W_IO_WARM, AFILT_WARMUP, AFILT_WINDOW, CostClass, cost_class_ns,
+    AFILT_ALPHA, AFILT_EPOCH, AFILT_EXPLORE, AFILT_HYSTERESIS, AFILT_SAMPLE, AFILT_W_IO_COLD, AFILT_W_IO_WARM,
+    AFILT_WARMUP, AFILT_WINDOW, CostClass, cost_class_ns,
 };
 #[inline]
 fn slot_rank(st: &[SiftConjunctState], order: &[c_int], pos: usize, w_io: f64) -> f64 {
     let s = &st[order[pos] as usize];
-    let shared_col = order[..pos]
-        .iter()
-        .any(|&prev| st[prev as usize].col == s.col);
+    let shared_col = order[..pos].iter().any(|&prev| st[prev as usize].col == s.col);
     let io = if shared_col { 0.0 } else { s.io };
     (s.cpu + w_io * io) / (1.0 - s.pass).max(0.01)
 }
@@ -26,11 +24,7 @@ fn reorder_and_cluster(
     reorders: &mut u32,
 ) {
     let n = st.len();
-    let w_io = if io_cold {
-        AFILT_W_IO_COLD
-    } else {
-        AFILT_W_IO_WARM
-    };
+    let w_io = if io_cold { AFILT_W_IO_COLD } else { AFILT_W_IO_WARM };
     let mut a = 0usize;
     while let Some(&end) = seg_end[..n].get(a) {
         let b = (end as usize).min(n);
@@ -46,10 +40,7 @@ fn reorder_and_cluster(
         }
         for pos in a..b {
             let target_col = st[order[pos] as usize].col;
-            if let Some(rel) = order[(pos + 2).min(b)..b]
-                .iter()
-                .position(|&s| st[s as usize].col == target_col)
-            {
+            if let Some(rel) = order[(pos + 2).min(b)..b].iter().position(|&s| st[s as usize].col == target_col) {
                 let q = pos + 2 + rel;
                 let moved = order[q];
                 order.copy_within((pos + 1)..q, pos + 2);
@@ -74,25 +65,15 @@ pub fn sift_cost_class_ns(c: c_int) -> f64 {
     };
     cost_class_ns(cls)
 }
-pub unsafe fn sift_afilt_init(
-    af: *mut SiftAdaptiveFilter,
-    init: *const SiftConjunctInit,
-    n: c_int,
-    io_cold: bool,
-) {
+pub unsafe fn sift_afilt_init(af: *mut SiftAdaptiveFilter, init: *const SiftConjunctInit, n: c_int, io_cold: bool) {
     unsafe {
         let Some(af_ref) = af.as_mut() else {
             return;
         };
         let alloc_n = n.max(1) as usize;
-        let order =
-            host_alloc_in(ptr::null_mut(), alloc_n * 4 * size_of::<c_int>(), true).cast::<c_int>();
-        let st = host_alloc_in(
-            ptr::null_mut(),
-            alloc_n * size_of::<SiftConjunctState>(),
-            true,
-        )
-        .cast::<SiftConjunctState>();
+        let order = host_alloc_in(ptr::null_mut(), alloc_n * 4 * size_of::<c_int>(), true).cast::<c_int>();
+        let st =
+            host_alloc_in(ptr::null_mut(), alloc_n * size_of::<SiftConjunctState>(), true).cast::<SiftConjunctState>();
         let n_u = n.max(0) as usize;
         let (cur, seg_start, seg_end) = if order.is_null() {
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
@@ -144,11 +125,7 @@ fn borrow_bufs(af: &mut SiftAdaptiveFilter) -> Option<AfiltBufs<'_>> {
         }
     })
 }
-pub unsafe fn sift_afilt_reset(
-    af: *mut SiftAdaptiveFilter,
-    init: *const SiftConjunctInit,
-    io_cold: bool,
-) {
+pub unsafe fn sift_afilt_reset(af: *mut SiftAdaptiveFilter, init: *const SiftConjunctInit, io_cold: bool) {
     unsafe {
         let Some(af_ref) = af.as_mut() else {
             return;
@@ -181,11 +158,7 @@ pub unsafe fn sift_afilt_reset(
         let mut i = 0usize;
         while let Some(first) = bufs.st[..n].get(i) {
             let j = if first.barrier_group == 0 {
-                i + 1
-                    + bufs.st[i + 1..n]
-                        .iter()
-                        .take_while(|s| s.barrier_group == 0)
-                        .count()
+                i + 1 + bufs.st[i + 1..n].iter().take_while(|s| s.barrier_group == 0).count()
             } else {
                 i + 1
             };
@@ -194,14 +167,7 @@ pub unsafe fn sift_afilt_reset(
             i = j;
         }
         let mut ignored = 0u32;
-        reorder_and_cluster(
-            bufs.st,
-            bufs.order,
-            bufs.seg_end,
-            io_cold,
-            1.0,
-            &mut ignored,
-        );
+        reorder_and_cluster(bufs.st, bufs.order, bufs.seg_end, io_cold, 1.0, &mut ignored);
         bufs.cur.copy_from_slice(bufs.order);
     }
 }
@@ -230,14 +196,9 @@ pub unsafe fn sift_afilt_record(
         if slot < 0 || slot >= af_ref.n || rows_in == 0 || af_ref.st.is_null() {
             return;
         }
-        let s =
-            &mut sift_pg_base::guard::opt_slice_mut(af_ref.st, af_ref.n as usize)[slot as usize];
+        let s = &mut sift_pg_base::guard::opt_slice_mut(af_ref.st, af_ref.n as usize)[slot as usize];
         let blend = |old: f64, sample: f64, seen: bool| {
-            if seen {
-                old + AFILT_ALPHA * (sample - old)
-            } else {
-                sample
-            }
+            if seen { old + AFILT_ALPHA * (sample - old) } else { sample }
         };
         let r_in = f64::from(rows_in);
         s.pass = blend(s.pass, f64::from(rows_out) / r_in, s.seen);
@@ -261,8 +222,7 @@ pub unsafe fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int) {
         if slot < 0 || slot >= af_ref.n || af_ref.st.is_null() {
             return;
         }
-        sift_pg_base::guard::opt_slice_mut(af_ref.st, af_ref.n as usize)[slot as usize]
-            .total_skipped += 1;
+        sift_pg_base::guard::opt_slice_mut(af_ref.st, af_ref.n as usize)[slot as usize].total_skipped += 1;
     }
 }
 pub unsafe fn sift_afilt_dense(af: *const SiftAdaptiveFilter) -> bool {
@@ -284,17 +244,9 @@ pub unsafe fn sift_afilt_granule_done(af: *mut SiftAdaptiveFilter, survived: boo
     if let Some(bufs) = borrow_bufs(af_ref) {
         let n = bufs.st.len();
         let should_resort = granules_seen == AFILT_WARMUP
-            || (granules_seen > AFILT_WARMUP
-                && (granules_seen - AFILT_WARMUP).is_multiple_of(AFILT_EPOCH));
+            || (granules_seen > AFILT_WARMUP && (granules_seen - AFILT_WARMUP).is_multiple_of(AFILT_EPOCH));
         if should_resort {
-            reorder_and_cluster(
-                bufs.st,
-                bufs.order,
-                bufs.seg_end,
-                io_cold,
-                AFILT_HYSTERESIS,
-                &mut n_reorders,
-            );
+            reorder_and_cluster(bufs.st, bufs.order, bufs.seg_end, io_cold, AFILT_HYSTERESIS, &mut n_reorders);
         }
         bufs.cur.copy_from_slice(bufs.order);
         if n > 1 && granules_seen.is_multiple_of(AFILT_EXPLORE) {

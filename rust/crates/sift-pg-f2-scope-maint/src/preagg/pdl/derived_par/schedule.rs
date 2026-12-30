@@ -31,11 +31,7 @@ pub(super) fn run_schedule(
         }
         let body_res = (|| -> Result<(), SiftError> {
             if workers > 0 {
-                let snapshot = if !info.is_null() {
-                    ptr::null_mut()
-                } else {
-                    sift_pdl_pg_active_snapshot_set()?
-                };
+                let snapshot = if !info.is_null() { ptr::null_mut() } else { sift_pdl_pg_active_snapshot_set()? };
                 crate::host::sift_f2_journal_flush();
                 let pe = sift_pdl_pg_par_enter(u64::from(concurrent))?;
                 ldr = pe;
@@ -91,17 +87,10 @@ pub(super) fn run_schedule(
             if !ldr.is_null() {
                 sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
             }
-            let participants = if !ldr.is_null() {
-                (lf[4] as i32) + 1
-            } else {
-                1
-            };
+            let participants = if !ldr.is_null() { (lf[4] as i32) + 1 } else { 1 };
             s.participants = participants;
             if !ldr.is_null() {
-                sift_pdl_pg_par_barrier_await(
-                    i64::from(participants),
-                    (&raw mut s.leader.phase).cast(),
-                )?;
+                sift_pdl_pg_par_barrier_await(i64::from(participants), (&raw mut s.leader.phase).cast())?;
             }
             let win = if !ldr.is_null() {
                 lf[0] as *mut CClaimWindow
@@ -113,8 +102,7 @@ pub(super) fn run_schedule(
             let win_ref = &mut *win;
             win_ref.n = 0;
             win_ref.link_mode = (*s.build).ledger.header.link_mode;
-            win_ref.budget =
-                crate::host::sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, participants, 1);
+            win_ref.budget = crate::host::sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, participants, 1);
             if !ldr.is_null() {
                 s.leader.arena = (lf[1] as *mut u8).cast();
                 sift_pdl_pg_spool_arena_init((lf[1] as *mut u8).cast(), CLAIM_BYTES as u64)?;
@@ -129,10 +117,7 @@ pub(super) fn run_schedule(
             }
             #[cfg(feature = "testing")]
             {
-                let out = (*s.build)
-                    .ledger
-                    .output
-                    .cast::<crate::f2::preagg::derived_ledger_api::CDerivedOutput>();
+                let out = (*s.build).ledger.output.cast::<crate::f2::preagg::derived_ledger_api::CDerivedOutput>();
                 if !out.is_null() {
                     let out = &*out;
                     let spill = if !out.sort.is_null() {
@@ -144,9 +129,7 @@ pub(super) fn run_schedule(
                         crate::host::sift_f2_build_add_derived_temp(spill);
                     }
                     if pdl_spool_spilled(out.pending) {
-                        crate::host::sift_f2_build_add_derived_temp(pdl_spool_temp_bytes(
-                            out.pending,
-                        ));
+                        crate::host::sift_f2_build_add_derived_temp(pdl_spool_temp_bytes(out.pending));
                     }
                     use crate::f2::scope::store::pg_leaf::debug1_str;
                     let build = &*s.build;
@@ -220,20 +203,13 @@ pub(crate) unsafe fn sift_derived_schedule(
             schedule.leader.spec = spec;
             schedule.build = build;
             schedule.progress = !info.is_null();
-            schedule.vst.limit = if !info.is_null() {
-                u64::MAX
-            } else {
-                (*build).budget
-            };
+            schedule.vst.limit = if !info.is_null() { u64::MAX } else { (*build).budget };
             let mut read_buf = [0u64; 3]; // sizeof(SiftStructRead) == 24, 8-byte aligned
             sift_pdl_pg_struct_read_begin((*base).rel.cast(), read_buf.as_mut_ptr().cast())?;
             let mut scheduled = false;
             let body_res = (|| -> Result<(), SiftError> {
                 let mut walk_buf = [0u64; 6]; // sizeof(SiftManifestWalk) == 48, 8-byte aligned
-                sift_pdl_pg_manifest_walk_open(
-                    read_buf.as_mut_ptr().cast(),
-                    walk_buf.as_mut_ptr().cast(),
-                )?;
+                sift_pdl_pg_manifest_walk_open(read_buf.as_mut_ptr().cast(), walk_buf.as_mut_ptr().cast())?;
                 let more = sift_pg_base::pg::pg_try_call(|| {
                     crate::host::sift_manifest_walk_partitions(
                         walk_buf.as_ptr().cast(),
@@ -252,8 +228,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                     pw as i32
                 };
                 let walk_rel = *(walk_buf.as_ptr().cast::<*mut c_void>());
-                let walk_ver =
-                    core::ptr::read_unaligned(walk_buf.as_ptr().cast::<u8>().add(32).cast::<u64>());
+                let walk_ver = core::ptr::read_unaligned(walk_buf.as_ptr().cast::<u8>().add(32).cast::<u64>());
                 let meta_ok = sift_pdl_pg_buffer_is_valid(walk_rel)?;
                 let mut rp = SiftScheduleRunPlanC::default();
                 let schedule = &mut *s;

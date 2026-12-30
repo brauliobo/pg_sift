@@ -134,11 +134,7 @@ pub fn children_of(
 }
 #[inline]
 pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        None
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_str().ok()
-    }
+    if p.is_null() { None } else { unsafe { CStr::from_ptr(p) }.to_str().ok() }
 }
 #[inline]
 pub fn pg_free(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
@@ -150,12 +146,7 @@ pub fn pg_free(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 #[inline]
 pub fn pg_globals() -> Result<PgGlobals, SiftError> {
     let w = native::cost_params_raw()?;
-    let [
-        cpu_operator_cost,
-        cpu_tuple_cost,
-        seq_page_cost,
-        granule_rows,
-    ] = [w[0], w[1], w[2], w[3]].map(f64::from_bits);
+    let [cpu_operator_cost, cpu_tuple_cost, seq_page_cost, granule_rows] = [w[0], w[1], w[2], w[3]].map(f64::from_bits);
     let flag = |bit: u32| (w[4] & (1u64 << bit)) != 0;
     Ok(PgGlobals {
         cpu_operator_cost,
@@ -184,9 +175,7 @@ pub struct PgGlobals {
     pub max_parallel_workers_per_gather: i32,
 }
 #[inline]
-pub fn opexpr_binary(
-    n: *const sift_abi::PgNode,
-) -> Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)> {
+pub fn opexpr_binary(n: *const sift_abi::PgNode) -> Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)> {
     if n.is_null() || node_tag(n) != TAG_OPEXPR {
         return None;
     }
@@ -210,9 +199,7 @@ pub unsafe fn write_opt_pair(val: Option<(i64, i64)>, lo_out: *mut i64, hi_out: 
     true
 }
 #[inline]
-pub fn saop_or_binary(
-    n: *const sift_abi::PgNode,
-) -> Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)> {
+pub fn saop_or_binary(n: *const sift_abi::PgNode) -> Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)> {
     if n.is_null() || node_tag(n) != TAG_SCALAR_ARRAY_OP {
         return None;
     }
@@ -222,12 +209,7 @@ pub fn saop_or_binary(
         return None;
     }
     let coll = native_ast::scalar_collation(n.cast()) as u32;
-    Some((
-        list_nth(args.cast_const().cast(), 0),
-        list_nth(args.cast_const().cast(), 1),
-        s0 as u32,
-        coll,
-    ))
+    Some((list_nth(args.cast_const().cast(), 0), list_nth(args.cast_const().cast(), 1), s0 as u32, coll))
 }
 pub fn make_subquery_dim_rel(
     root: *mut sift_abi::HostPlannerInfo,
@@ -237,17 +219,7 @@ pub fn make_subquery_dim_rel(
     sub: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     leaf::cost_target(root, target)?;
-    native::make_ptr(
-        8,
-        6,
-        template.cast_mut(),
-        u64::from(relid),
-        1,
-        target,
-        sub,
-        0,
-        core::ptr::null_mut(),
-    )
+    native::make_ptr(8, 6, template.cast_mut(), u64::from(relid), 1, target, sub, 0, core::ptr::null_mut())
 }
 #[inline]
 pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
@@ -257,12 +229,7 @@ pub use crate::plan::consts::TAG_LIST_INT as TAG_LIST;
 pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::*;
-pub(super) fn remap_var(
-    var: *mut sift_abi::PgNode,
-    relation: Option<u64>,
-    attribute: Option<u64>,
-    level: Option<u64>,
-) {
+pub(super) fn remap_var(var: *mut sift_abi::PgNode, relation: Option<u64>, attribute: Option<u64>, level: Option<u64>) {
     if let Some(id) = relation {
         fd_set(var, FD_VAR_VARNO, id);
         fd_set(var, FD_VAR_VARNOSYN, id);
@@ -277,18 +244,10 @@ pub(super) fn remap_var(
     fd_set_ptr(var, FD_VAR_VARNULLINGRELS, core::ptr::null_mut::<c_void>());
 }
 pub(super) fn reset_subquery(rte: *mut sift_abi::PgNode) {
-    fd_set(
-        rte,
-        FD_RANGETBLENTRY_RTEKIND,
-        crate::plan::consts::RTE_SUBQUERY_WORD,
-    );
+    fd_set(rte, FD_RANGETBLENTRY_RTEKIND, crate::plan::consts::RTE_SUBQUERY_WORD);
     fd_set(rte, FD_RANGETBLENTRY_RELID, 0);
     fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, 0);
-    fd_set_ptr(
-        rte,
-        FD_RANGETBLENTRY_SUBQUERY,
-        core::ptr::null_mut::<c_void>(),
-    );
+    fd_set_ptr(rte, FD_RANGETBLENTRY_SUBQUERY, core::ptr::null_mut::<c_void>());
     fd_set(rte, FD_RANGETBLENTRY_LATERAL, 0);
 }
 pub fn list_nth(l: *const sift_abi::PgNode, idx: i32) -> *mut sift_abi::PgNode {
@@ -310,10 +269,7 @@ pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
 pub fn copy_object(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(u64_ptr(native_ast::copy(n.cast())?))
 }
-pub fn nodes_equal(
-    a: *const sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn nodes_equal(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(native_ast::equal(a.cast(), b.cast())? != 0)
 }
 pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
@@ -328,19 +284,11 @@ pub fn list_append_int(l: *mut PgList, v: i32) -> Result<*mut PgList, SiftError>
 pub fn list_concat(a: *mut PgList, b: *const PgList) -> Result<*mut PgList, SiftError> {
     Ok(native::concat_ptr(a as *mut _, b as *mut _)?.cast())
 }
-pub fn pg_alloc_in(
-    cx: *mut HostMemCtx,
-    sz: usize,
-    zero: bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn pg_alloc_in(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
 }
 pub(super) fn raise_cte_level(rte: *mut sift_abi::PgNode, by: u64) {
-    fd_set(
-        rte,
-        FD_RANGETBLENTRY_CTELEVELSUP,
-        fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP) + by,
-    );
+    fd_set(rte, FD_RANGETBLENTRY_CTELEVELSUP, fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP) + by);
 }
 pub(super) fn set_join_quals(query: *mut sift_abi::PgNode, quals: *mut sift_abi::PgNode) {
     fd_set_ptr(fd_ptr(query, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, quals);

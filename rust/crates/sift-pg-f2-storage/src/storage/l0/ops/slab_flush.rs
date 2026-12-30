@@ -2,27 +2,21 @@ use crate::f2::consts::{PART_LOCK_CHANGE, PART_LOCK_FLUSH};
 use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::ops::hot::{hot_flush_impl, lock_range_impl};
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS,
-    SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i,
-    cell_isnull, cell_tag, sift_f2_spec_key_sig, sift_l0_bounds_contains, sift_r3_l0_bound_set_tid,
-    sift_r3_l0_hot_is_dir_try, sift_r3_l0_manifest_find_key_try, sift_r3_l0_manifest_lock_part_try,
-    sift_r3_l0_manifest_route_check_try, sift_r3_l0_note_slab_flush,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0,
+    SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i, cell_isnull, cell_tag, sift_f2_spec_key_sig,
+    sift_l0_bounds_contains, sift_r3_l0_bound_set_tid, sift_r3_l0_hot_is_dir_try, sift_r3_l0_manifest_find_key_try,
+    sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_note_slab_flush,
     sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_held, sift_r3_l0_part_lock_release,
-    sift_r3_l0_part_tail_read_try, sift_r3_l0_part_tail_widen_bounds_try,
-    sift_r3_l0_post_flush_try, sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_slab_flush_cold_try,
-    sift_r3_l0_slab_is_href_try, spec_kinds, spec_ncols, spec_nsort, spec_time_cols,
+    sift_r3_l0_part_tail_read_try, sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_post_flush_try,
+    sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_slab_flush_cold_try, sift_r3_l0_slab_is_href_try, spec_kinds,
+    spec_ncols, spec_nsort, spec_time_cols,
 };
 use crate::f2::storage::l0::uniq::pe_part_id;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-pub unsafe fn sift_l0_bounds_set_keys(
-    b: &mut CL0Bounds,
-    key_sig: u32,
-    lo: *const u8,
-    hi: *const u8,
-) {
+pub unsafe fn sift_l0_bounds_set_keys(b: &mut CL0Bounds, key_sig: u32, lo: *const u8, hi: *const u8) {
     unsafe {
         b.flags |= SIFT_L0B_HAS_KEYS;
         b.key_sig = key_sig;
@@ -32,9 +26,7 @@ pub unsafe fn sift_l0_bounds_set_keys(
         sift_r3_l0_bound_set_tid(b.key_hi.as_mut_ptr(), SIFT_BOUND_TID_MAX);
     }
 }
-pub unsafe fn sift_l0_bounds_empty_known(
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-) -> CL0Bounds {
+pub unsafe fn sift_l0_bounds_empty_known(spec: *const sift_pg_base::abi::CSiftPartSpec) -> CL0Bounds {
     let mut b = CL0Bounds::default();
     if spec.is_null() {
         return b;
@@ -100,13 +92,7 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
     unsafe {
         let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
         let mut tv = [0u64; 36];
-        sift_r3_l0_part_tail_read_try(
-            rel,
-            entry.cast(),
-            &mut l0_head,
-            &mut bounds,
-            tv.as_mut_ptr().cast(),
-        )?;
+        sift_r3_l0_part_tail_read_try(rel, entry.cast(), &mut l0_head, &mut bounds, tv.as_mut_ptr().cast())?;
         if l0_head == INVALID_BLOCK_NUMBER {
             *out = true;
             return Ok(());
@@ -160,33 +146,17 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
         let mut entry = [0u64; 24];
         let head: u32;
         loop {
-            sift_r3_l0_manifest_lock_part_try(
-                rel,
-                &mut part_id,
-                &mut key_lo,
-                entry.as_mut_ptr().cast(),
-            )?;
+            sift_r3_l0_manifest_lock_part_try(rel, &mut part_id, &mut key_lo, entry.as_mut_ptr().cast())?;
             let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
             let mut tv = [0u64; 36];
-            if let Err(e) = read_part_tail(
-                rel,
-                entry.as_ptr().cast(),
-                &mut l0_head,
-                &mut bounds,
-                tv.as_mut_ptr().cast(),
-            ) {
+            if let Err(e) =
+                read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut bounds, tv.as_mut_ptr().cast())
+            {
                 sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
                 return Err(e);
             }
-            if l0_head != INVALID_BLOCK_NUMBER
-                && (first_seen == INVALID_BLOCK_NUMBER || l0_head == first_seen)
-            {
-                let got_flush = match sift_r3_l0_part_lock_acquire_try(
-                    rel,
-                    part_id,
-                    PART_LOCK_FLUSH,
-                    true,
-                ) {
+            if l0_head != INVALID_BLOCK_NUMBER && (first_seen == INVALID_BLOCK_NUMBER || l0_head == first_seen) {
+                let got_flush = match sift_r3_l0_part_lock_acquire_try(rel, part_id, PART_LOCK_FLUSH, true) {
                     Ok(v) => v,
                     Err(e) => {
                         sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
@@ -199,9 +169,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
                 }
             }
             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-            if l0_head == INVALID_BLOCK_NUMBER
-                || (first_seen != INVALID_BLOCK_NUMBER && l0_head != first_seen)
-            {
+            if l0_head == INVALID_BLOCK_NUMBER || (first_seen != INVALID_BLOCK_NUMBER && l0_head != first_seen) {
                 *out = false;
                 return Ok(());
             }
@@ -256,21 +224,9 @@ pub(crate) fn hot_widen_bounds_impl(
         let mut entry = [0u64; 24];
         let mut tv = [0u64; 36];
         let (mut l0_head, mut cur_b) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
-        let ok = sift_r3_l0_manifest_route_check_try(
-            rel,
-            part_id,
-            key_lo,
-            key_hi,
-            entry.as_mut_ptr().cast(),
-        )?;
+        let ok = sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast())?;
         if ok {
-            read_part_tail(
-                rel,
-                entry.as_ptr().cast(),
-                &mut l0_head,
-                &mut cur_b,
-                tv.as_mut_ptr().cast(),
-            )?;
+            read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut cur_b, tv.as_mut_ptr().cast())?;
             if l0_head == dir && sift_l0_bounds_contains((&raw const cur_b).cast(), bounds.cast()) {
                 return Ok(true);
             }
@@ -279,20 +235,9 @@ pub(crate) fn hot_widen_bounds_impl(
             return Ok(false);
         }
         let res = (|| -> Result<bool, SiftError> {
-            read_part_tail(
-                rel,
-                entry.as_ptr().cast(),
-                &mut l0_head,
-                &mut cur_b,
-                tv.as_mut_ptr().cast(),
-            )?;
+            read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut cur_b, tv.as_mut_ptr().cast())?;
             if l0_head == dir {
-                sift_r3_l0_part_tail_widen_bounds_try(
-                    rel,
-                    entry.as_ptr().cast(),
-                    tv.as_ptr().cast(),
-                    bounds,
-                )?;
+                sift_r3_l0_part_tail_widen_bounds_try(rel, entry.as_ptr().cast(), tv.as_ptr().cast(), bounds)?;
             }
             Ok(l0_head == dir)
         })();

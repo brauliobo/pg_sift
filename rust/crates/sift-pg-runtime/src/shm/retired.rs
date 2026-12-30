@@ -1,12 +1,9 @@
 use crate::abi::consts::SIFT_RETIRED_SHARDS;
 pub(crate) use crate::crt::host::shm::{
-    sift_shm_host_loc_hash, sift_shm_host_retired_ovf_attach, sift_shm_host_retired_shard,
-    sift_shm_host_retired_view,
+    sift_shm_host_loc_hash, sift_shm_host_retired_ovf_attach, sift_shm_host_retired_shard, sift_shm_host_retired_view,
 };
 use crate::pg::externs::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
-use crate::shm::dhash::{
-    sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_mutate, sift_shm_dhash_take,
-};
+use crate::shm::dhash::{sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_mutate, sift_shm_dhash_take};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -15,8 +12,7 @@ use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 use sift_shm::RelFileLocator;
 use sift_shm::slot_math::{
-    RETIRED_LEASE_PAGES, RETIRED_SLOTS, retired_hash64, retired_shard_of as pure_retired_shard_of,
-    retired_slot_index,
+    RETIRED_LEASE_PAGES, RETIRED_SLOTS, retired_hash64, retired_shard_of as pure_retired_shard_of, retired_slot_index,
 };
 pub const SIFT_LEASE_PAGES: usize = RETIRED_LEASE_PAGES;
 const SIFT_RETIRED_PER_SHARD: usize = RETIRED_SLOTS / SIFT_RETIRED_SHARDS;
@@ -79,11 +75,7 @@ unsafe extern "C" fn retired_ovf_put_cb(val: *mut c_void, created: bool, arg: *m
         } else {
             let keep = ctx.n.min((SIFT_LEASE_PAGES as i32) - v.n);
             if keep > 0 {
-                sift_pg_base::guard::copy_opt(
-                    ctx.pages,
-                    v.pages.as_mut_ptr().add(v.n as usize),
-                    keep as usize,
-                );
+                sift_pg_base::guard::copy_opt(ctx.pages, v.pages.as_mut_ptr().add(v.n as usize), keep as usize);
             }
             v.n += keep;
             if keep < ctx.n {
@@ -92,14 +84,8 @@ unsafe extern "C" fn retired_ovf_put_cb(val: *mut c_void, created: bool, arg: *m
         }
     }
 }
-unsafe extern "C" fn retired_ovf_match_db(
-    key: *const c_void,
-    _val: *const c_void,
-    arg: *mut c_void,
-) -> bool {
-    unsafe {
-        (&*key.cast::<RelFileLocator>()).db_oid == core::ptr::read_unaligned(arg.cast::<u32>())
-    }
+unsafe extern "C" fn retired_ovf_match_db(key: *const c_void, _val: *const c_void, arg: *mut c_void) -> bool {
+    unsafe { (&*key.cast::<RelFileLocator>()).db_oid == core::ptr::read_unaligned(arg.cast::<u32>()) }
 }
 pub(crate) unsafe fn sift_retired_pool_put(
     pools: *mut u8,
@@ -144,11 +130,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
             let slot = &mut *same;
             let keep = n.min((SIFT_LEASE_PAGES as i32) - slot.n);
             if keep > 0 {
-                sift_pg_base::guard::copy_opt(
-                    pages,
-                    slot.pages.as_mut_ptr().add(slot.n as usize),
-                    keep as usize,
-                );
+                sift_pg_base::guard::copy_opt(pages, slot.pages.as_mut_ptr().add(slot.n as usize), keep as usize);
             }
             slot.n += keep;
             *sh_seq = (*sh_seq).wrapping_add(1);
@@ -185,12 +167,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
         if need_overflow {
             let ovf_loc = sift_shm_host_retired_ovf_attach(pools, true);
             if !ovf_loc.is_null() {
-                let mut ctx = CRetiredOvfPutCtx {
-                    overflow_count: v.overflow_count,
-                    pages,
-                    n,
-                    discarded_self: false,
-                };
+                let mut ctx = CRetiredOvfPutCtx { overflow_count: v.overflow_count, pages, n, discarded_self: false };
                 if sift_shm_dhash_mutate(
                     ovf_loc,
                     loc.cast(),
@@ -213,11 +190,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
         has_discarded
     }
 }
-pub(crate) unsafe fn sift_retired_pool_take(
-    pools: *mut u8,
-    loc: *const RelFileLocator,
-    pages: *mut u32,
-) -> i32 {
+pub(crate) unsafe fn sift_retired_pool_take(pools: *mut u8, loc: *const RelFileLocator, pages: *mut u32) -> i32 {
     unsafe {
         let v = pools_view(pools);
         let l = *loc;
@@ -234,12 +207,7 @@ pub(crate) unsafe fn sift_retired_pool_take(
             return -1;
         }
         let mut ovf: CRetiredOverflowVal = FromZeros::new_zeroed();
-        if !sift_shm_dhash_take(
-            ovf_loc,
-            loc.cast(),
-            retired_hash64(&l),
-            (&raw mut ovf).cast::<c_void>(),
-        ) {
+        if !sift_shm_dhash_take(ovf_loc, loc.cast(), retired_hash64(&l), (&raw mut ovf).cast::<c_void>()) {
             return -1;
         }
         ovf_count.fetch_sub(1, Ordering::Relaxed);
@@ -295,8 +263,7 @@ pub(crate) unsafe fn sift_retired_pool_forget(pools: *mut u8, loc: *const RelFil
         let ovf_count = &*v.overflow_count;
         if ovf_count.load(Ordering::Relaxed) > 0 {
             let ovf_loc = sift_shm_host_retired_ovf_attach(pools, false);
-            if !ovf_loc.is_null() && sift_shm_dhash_delete(ovf_loc, loc.cast(), retired_hash64(&l))
-            {
+            if !ovf_loc.is_null() && sift_shm_dhash_delete(ovf_loc, loc.cast(), retired_hash64(&l)) {
                 ovf_count.fetch_sub(1, Ordering::Relaxed);
             }
         }
@@ -328,11 +295,8 @@ pub(crate) unsafe fn sift_retired_pool_forget_db(pools: *mut u8, db: u32) {
             let ovf_loc = sift_shm_host_retired_ovf_attach(pools, false);
             if !ovf_loc.is_null() {
                 let mut db_copy = db;
-                let removed = sift_shm_dhash_delete_if(
-                    ovf_loc,
-                    retired_ovf_match_db,
-                    (&raw mut db_copy).cast::<c_void>(),
-                );
+                let removed =
+                    sift_shm_dhash_delete_if(ovf_loc, retired_ovf_match_db, (&raw mut db_copy).cast::<c_void>());
                 if removed > 0 {
                     ovf_count.fetch_sub(removed as u32, Ordering::Relaxed);
                 }

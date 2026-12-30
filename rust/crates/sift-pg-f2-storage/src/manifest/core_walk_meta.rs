@@ -7,13 +7,11 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_manifest::block_walk_ops::{
-    WalkChainSpec, check_page_expect, default_known_compat, validate_meta_compat,
-    validate_store_open_meta, walk_allocator_blocks, walk_check_and_decode_tail,
-    walk_journal_blocks, walk_linked_chain, walk_partdir_all, walk_partlist_chain_blks,
+    WalkChainSpec, check_page_expect, default_known_compat, validate_meta_compat, validate_store_open_meta,
+    walk_allocator_blocks, walk_check_and_decode_tail, walk_journal_blocks, walk_linked_chain, walk_partdir_all,
+    walk_partlist_chain_blks,
 };
-use sift_f2_manifest::inspect::{
-    f2_build_phase_name, f2_codec_class, io_stream_mode_policy, vm_xlog_identify,
-};
+use sift_f2_manifest::inspect::{f2_build_phase_name, f2_codec_class, io_stream_mode_policy, vm_xlog_identify};
 use sift_f2_manifest::vm_page::{vm_page_filter_set, vm_page_redo_set_payload};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_wire::page::BLCKSZ;
@@ -23,17 +21,13 @@ fn cstr_of_walk_why(why: &'static str) -> *const c_char {
         "a chain page is not what its link says, or the chain loops" => {
             c"a chain page is not what its link says, or the chain loops".as_ptr()
         }
-        "a page reference lies past the end of the file" => {
-            c"a page reference lies past the end of the file".as_ptr()
-        }
+        "a page reference lies past the end of the file" => c"a page reference lies past the end of the file".as_ptr(),
         "a chain is a shard directory" => c"a chain is a shard directory".as_ptr(),
         "the directory of the partitions has more levels than the format" => {
             c"the directory of the partitions has more levels than the format".as_ptr()
         }
         "a part list chain loops" => c"a part list chain loops".as_ptr(),
-        "a part list page is not the partition's" => {
-            c"a part list page is not the partition's".as_ptr()
-        }
+        "a part list page is not the partition's" => c"a part list page is not the partition's".as_ptr(),
         "a partition lists other parts than its entry counts" => {
             c"a partition lists other parts than its entry counts".as_ptr()
         }
@@ -89,14 +83,7 @@ pub unsafe fn sift_rs_bw_walk_chain(
         unsupported_flags: unsupported,
     };
     let mut blks = Vec::new();
-    let res = walk_linked_chain(
-        head,
-        nblocks,
-        spec,
-        |blk| read_raw_page(rel, blk),
-        check_c_interrupts,
-        &mut blks,
-    )?;
+    let res = walk_linked_chain(head, nblocks, spec, |blk| read_raw_page(rel, blk), check_c_interrupts, &mut blks)?;
     Ok(finish_walk_blks(emit_ctx, kind, blks, res))
 }
 
@@ -149,10 +136,7 @@ pub unsafe fn sift_rs_bw_read_tail(
     nblocks: u32,
 ) -> Result<(Option<CSiftPartTailView>, *const c_char), sift_host::SiftError> {
     if blk >= nblocks {
-        return Ok((
-            None,
-            cstr_of_walk_why("a page reference lies past the end of the file"),
-        ));
+        return Ok((None, cstr_of_walk_why("a page reference lies past the end of the file")));
     }
     let page = read_raw_page(rel, blk)?;
     match walk_check_and_decode_tail(&page, blk, part_id) {
@@ -171,10 +155,7 @@ pub unsafe fn sift_rs_bw_walk_journal(
         return Ok((true, ptr::null()));
     }
     if jrnl_blk >= nblocks {
-        return Ok((
-            false,
-            cstr_of_walk_why("a page reference lies past the end of the file"),
-        ));
+        return Ok((false, cstr_of_walk_why("a page reference lies past the end of the file")));
     }
     let page = read_raw_page(rel, jrnl_blk)?;
     let (blks, res) = match walk_journal_blocks(&page, jrnl_blk) {
@@ -211,28 +192,11 @@ pub unsafe fn sift_rs_f2_validate_store_meta(
 ) -> Result<(), sift_host::SiftError> {
     let (buf, rname, ident) = unsafe {
         let buf = page_ref(page, "sift_rs_f2_validate_store_meta")?;
-        let rname = if rel_name.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(rel_name).to_str().unwrap_or("")
-        };
-        let ident = if index_ident.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(index_ident).to_str().unwrap_or("")
-        };
+        let rname = if rel_name.is_null() { "" } else { CStr::from_ptr(rel_name).to_str().unwrap_or("") };
+        let ident = if index_ident.is_null() { "" } else { CStr::from_ptr(index_ident).to_str().unwrap_or("") };
         (buf, rname, ident)
     };
-    validate_store_open_meta(
-        buf,
-        am_kind,
-        min_size,
-        default_known_compat(),
-        for_write,
-        rname,
-        is_table,
-        ident,
-    )
+    validate_store_open_meta(buf, am_kind, min_size, default_known_compat(), for_write, rname, is_table, ident)
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_rs_f2_check_meta_compat(
@@ -242,20 +206,8 @@ pub(crate) unsafe fn sift_rs_f2_check_meta_compat(
     known_compat: u64,
     for_write: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let rname = unsafe {
-        if rel_name.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(rel_name).to_str().unwrap_or("")
-        }
-    };
-    validate_meta_compat(
-        rname,
-        compat_flags,
-        ro_compat_flags,
-        known_compat,
-        for_write,
-    )
+    let rname = unsafe { if rel_name.is_null() { "" } else { CStr::from_ptr(rel_name).to_str().unwrap_or("") } };
+    validate_meta_compat(rname, compat_flags, ro_compat_flags, known_compat, for_write)
 }
 /* ---- Progress and VM Xlog FFI (`progress.c`, `vm_xlog.c`) ---- */
 pub extern "C" fn sift_f2_ambuildphasename(phase: i64) -> *const c_char {
@@ -298,20 +250,14 @@ pub(crate) unsafe fn sift_rs_vm_filter_set(
         let Ok(buf) = page_ref(page, "sift_rs_vm_filter_set") else {
             return (0, false);
         };
-        let (f_idx, f_bits, blank) =
-            vm_page_filter_set(buf, opt_slice(word_idx, n), opt_slice(bit_or, n));
+        let (f_idx, f_bits, blank) = vm_page_filter_set(buf, opt_slice(word_idx, n), opt_slice(bit_or, n));
         let cnt = f_idx.len().min(idx_dst.len()).min(bits_dst.len());
         idx_dst[..cnt].copy_from_slice(&f_idx[..cnt]);
         bits_dst[..cnt].copy_from_slice(&f_bits[..cnt]);
         (cnt as i32, blank)
     }
 }
-pub(crate) unsafe fn sift_rs_vm_redo_set(
-    page: *mut u8,
-    nwords: u16,
-    payload: *const u8,
-    payload_len: usize,
-) -> i32 {
+pub(crate) unsafe fn sift_rs_vm_redo_set(page: *mut u8, nwords: u16, payload: *const u8, payload_len: usize) -> i32 {
     let (buf, bytes) = unsafe {
         let Ok(buf) = page_mut(page, "sift_rs_vm_redo_set") else {
             return i32::from(u16::MAX) + 1;

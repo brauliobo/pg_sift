@@ -25,21 +25,10 @@ unsafe extern "C" {
     pub(super) fn sift_leaf_close_hash(h: *mut u8);
     pub(super) fn sift_leaf_hash_slot(h: *mut u8, tup: *mut u8) -> *mut u8;
     pub(super) fn sift_leaf_install(set: *mut u8);
-    pub(crate) fn sift_leaf_text(
-        datum: u64,
-        ptr: *mut *const u8,
-        len: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub(crate) fn sift_leaf_text(datum: u64, ptr: *mut *const u8, len: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_leaf_nvec(spec: *const u8) -> i32;
     pub(super) fn sift_leaf_takes(g: *const u8, call: *const u8, row: u16) -> bool;
-    pub(super) fn sift_leaf_needs_check(
-        g: *const u8,
-        set: *const u8,
-        bytes: u64,
-        near_limit: bool,
-        cap: u16,
-    ) -> bool;
+    pub(super) fn sift_leaf_needs_check(g: *const u8, set: *const u8, bytes: u64, near_limit: bool, cap: u16) -> bool;
     pub(super) fn sift_leaf_bytes(set: *const u8) -> u64;
 }
 pub(crate) fn try_pg<T>(call: impl FnOnce() -> T) -> Result<T, sift_host::SiftError> {
@@ -50,10 +39,7 @@ pub(crate) fn try_pg<T>(call: impl FnOnce() -> T) -> Result<T, sift_host::SiftEr
         result
     }
 }
-pub(crate) fn try_out<T>(
-    call: impl FnOnce() -> T,
-    write: impl FnOnce(T),
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn try_out<T>(call: impl FnOnce() -> T, write: impl FnOnce(T)) -> Result<(), sift_host::SiftError> {
     try_pg(call).map(write)
 }
 #[inline]
@@ -61,13 +47,9 @@ pub(super) unsafe fn try_pg_err<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> Sift
     unsafe { crate::common::status(try_pg(f), err) }
 }
 #[inline]
-pub(crate) unsafe fn buffile_create_temp(
-    interxact: bool,
-) -> Result<*mut sift_abi::HostBufFile, sift_host::SiftError> {
+pub(crate) unsafe fn buffile_create_temp(interxact: bool) -> Result<*mut sift_abi::HostBufFile, sift_host::SiftError> {
     let mut bf = core::ptr::null_mut();
-    crate::guard::call_host(|eb| unsafe {
-        crate::c::sift_host_buffile_create_temp(interxact, &mut bf, eb)
-    })?;
+    crate::guard::call_host(|eb| unsafe { crate::c::sift_host_buffile_create_temp(interxact, &mut bf, eb) })?;
     Ok(bf)
 }
 #[inline]
@@ -93,7 +75,5 @@ pub(crate) unsafe fn buffile_seek(
     offset: i64,
     whence: i32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::call_host(|eb| unsafe {
-        crate::c::sift_host_buffile_seek(f, fileno, offset, whence, eb)
-    })
+    crate::guard::call_host(|eb| unsafe { crate::c::sift_host_buffile_seek(f, fileno, offset, whence, eb) })
 }

@@ -80,10 +80,7 @@ pub fn widen_scores_f32_to_f64(scores: &[f32], out: &mut [f64]) {
 #[inline]
 pub fn popcount_mask_rows(mask: &[u64], n: usize) -> u64 {
     let words = n.div_ceil(64).min(mask.len());
-    mask[..words]
-        .iter()
-        .map(|&w| u64::from(w.count_ones()))
-        .sum()
+    mask[..words].iter().map(|&w| u64::from(w.count_ones())).sum()
 }
 
 /// Clears `gone` bits from `mask` across `n` rows and returns the remaining active row count

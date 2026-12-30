@@ -30,29 +30,16 @@ impl pg::CteRead for PgCteHost {
     fn cte_fields(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
         let cq = fd_ptr(crate::pg::node_ptr(a), FD_CTE_QUERY);
         let cname = fd_ptr(crate::pg::node_ptr(a), FD_CTE_NAME);
-        let name_eq = b != 0
-            && crate::plan::cte::leaf::cstr_eq_u64(
-                cname,
-                fd_ptr(crate::pg::node_ptr(b), FD_RTE_CTENAME),
-            );
+        let name_eq =
+            b != 0 && crate::plan::cte::leaf::cstr_eq_u64(cname, fd_ptr(crate::pg::node_ptr(b), FD_RTE_CTENAME));
         let flags = u64::from(fd_get(crate::pg::node_ptr(a), FD_CTE_REC) == 0)
             | (u64::from(node_tags(cq).1 == NK_QUERY) << 1)
             | (u64::from(name_eq) << 3);
-        Ok([
-            flags,
-            u64_p(cq),
-            fd_get(crate::pg::node_ptr(a), FD_CTE_REFCOUNT),
-            u64_p(cname),
-        ])
+        Ok([flags, u64_p(cq), fd_get(crate::pg::node_ptr(a), FD_CTE_REFCOUNT), u64_p(cname)])
     }
     fn from_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         let fp = crate::pg::u64_const::<c_void>(a);
-        Ok([
-            u64_p(read::from_list(fp)),
-            u64_p(read::from_quals(fp)),
-            0,
-            0,
-        ])
+        Ok([u64_p(read::from_list(fp)), u64_p(read::from_quals(fp)), 0, 0])
     }
     fn null_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         let nt = read::null_test(crate::pg::node_ptr(a));

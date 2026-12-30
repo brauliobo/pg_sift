@@ -1,20 +1,17 @@
 pub(crate) use crate::abi::consts::{SCV_I32, SCV_I64};
 use crate::abi::src::SiftF1SrcC;
-use crate::abi::ws::{
-    SiftAggJsonValueC, SiftF1ScanC, SiftSrcBoundC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC,
-};
+use crate::abi::ws::{SiftAggJsonValueC, SiftF1ScanC, SiftSrcBoundC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC};
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
-    SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::{
-    F1ParScan, SiftAggFuseCohort, SiftAggGroup, SiftAggScanArm, SiftAggScanStats, SiftAggSpec,
-    SiftF1ReaderOps, SiftStoreQuals,
+    F1ParScan, SiftAggFuseCohort, SiftAggGroup, SiftAggScanArm, SiftAggScanStats, SiftAggSpec, SiftF1ReaderOps,
+    SiftStoreQuals,
 };
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -68,16 +65,7 @@ pub(crate) unsafe fn rd_begin_try(
     prune: *const SiftSrcPruneC,
     nprune: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::reader_begin(
-            rd,
-            src,
-            u64::from(sb_lo),
-            u64::from(sb_hi),
-            prune.cast(),
-            i64::from(nprune),
-        )
-    }
+    unsafe { pg::reader_begin(rd, src, u64::from(sb_lo), u64::from(sb_hi), prune.cast(), i64::from(nprune)) }
 }
 pub(crate) unsafe fn rd_filter_types_try(
     rd: *const SiftF1ReaderOps,
@@ -89,15 +77,7 @@ pub(crate) unsafe fn rd_filter_types_try(
     known: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        pg::reader_filter_types(
-            rd,
-            src,
-            unit.cast(),
-            i64::from(leaf),
-            u64::from(types),
-            bits.cast(),
-            known.cast(),
-        )
+        pg::reader_filter_types(rd, src, unit.cast(), i64::from(leaf), u64::from(types), bits.cast(), known.cast())
     }
 }
 #[inline]
@@ -144,15 +124,7 @@ pub(crate) unsafe fn agg_json_exc_read_try(
     v: *mut SiftAggJsonValueC,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe {
-        pg::agg_json_exception_raise(
-            false,
-            u64::from(typid),
-            jsonb_cast,
-            pay,
-            u64::from(plen),
-            cx.cast(),
-            v.cast(),
-        )
+        pg::agg_json_exception_raise(false, u64::from(typid), jsonb_cast, pay, u64::from(plen), cx.cast(), v.cast())
     }?;
     Ok(c as i64 as c_int)
 }
@@ -193,19 +165,14 @@ pub(crate) unsafe fn rd_open_try(
     cx: *mut HostMemCtx,
     view: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
-    pg::run(|err| unsafe {
-        pg::raw::reader_open(rd, heap, index.cast(), snap, cx.cast(), view, err)
-    })
+    pg::run(|err| unsafe { pg::raw::reader_open(rd, heap, index.cast(), snap, cx.cast(), view, err) })
 }
 #[inline]
 pub(crate) unsafe fn rd_view_size(rd: *const SiftF1ReaderOps, src: *mut u8) -> usize {
     let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
     unsafe { (ops.view_size)(src.cast()) }
 }
-pub(crate) unsafe fn rd_close_try(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn rd_close_try(rd: *const SiftF1ReaderOps, src: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe { pg::reader_close(rd, src) }
 }
 #[inline]
@@ -228,9 +195,7 @@ pub(crate) unsafe fn rd_zone_try(
     leaf: c_int,
     z: *mut SiftSrcZoneC,
 ) -> Result<(), SiftError> {
-    pg::run(|err| unsafe {
-        pg::raw::reader_zone(rd, src, unit.cast(), i64::from(leaf), z.cast(), err)
-    })
+    pg::run(|err| unsafe { pg::raw::reader_zone(rd, src, unit.cast(), i64::from(leaf), z.cast(), err) })
 }
 pub(crate) unsafe fn rd_layout_try(
     rd: *const SiftF1ReaderOps,
@@ -275,9 +240,7 @@ pub(crate) unsafe fn rd_read_try(
     leaf: c_int,
     vec: *mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    pg::run(|err| unsafe {
-        pg::raw::reader_read(rd, src, unit.cast(), i64::from(leaf), vec.cast(), err)
-    })
+    pg::run(|err| unsafe { pg::raw::reader_read(rd, src, unit.cast(), i64::from(leaf), vec.cast(), err) })
 }
 pub(crate) unsafe fn rd_tids_try(
     rd: *const SiftF1ReaderOps,
@@ -295,11 +258,7 @@ pub(crate) unsafe fn rd_select(rd: *const SiftF1ReaderOps, src: *mut u8, keep: *
     unsafe { (ops.select)(src.cast(), keep) };
 }
 #[inline]
-pub(crate) unsafe fn rd_elems(
-    rd: *const SiftF1ReaderOps,
-    src: *mut u8,
-    elems: *const SiftColPruneC,
-) {
+pub(crate) unsafe fn rd_elems(rd: *const SiftF1ReaderOps, src: *mut u8, elems: *const SiftColPruneC) {
     let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
     if let Some(f) = ops.elems {
         unsafe { f(src.cast(), elems) };
@@ -309,11 +268,7 @@ pub(crate) unsafe fn rd_elems(
 pub(crate) unsafe fn col_rel_first_att(index: *mut HostRel, attno: i16) -> c_int {
     unsafe { pg::reader_col_rel(index.cast(), i64::from(attno)) as i64 as c_int }
 }
-pub(crate) unsafe fn par_morsel_begin_try(
-    s: *mut F1ParScan,
-    view: *const u64,
-    nview: u32,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn par_morsel_begin_try(s: *mut F1ParScan, view: *const u64, nview: u32) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::fold_begin(s, u64::from(nview), view.cast(), err) })
 }
 pub(crate) unsafe fn par_morsel_try(
@@ -338,10 +293,7 @@ pub(crate) unsafe fn zone_compile_quals_try(
     pg::run(|err| unsafe { pg::raw::parallel_open(cx.cast(), heap, indexqual, err) })
 }
 #[inline]
-pub(crate) unsafe fn zone_bind_quals(
-    q: *mut SiftStoreQuals,
-    econtext: *mut sift_abi::PgExprContext,
-) {
+pub(crate) unsafe fn zone_bind_quals(q: *mut SiftStoreQuals, econtext: *mut sift_abi::PgExprContext) {
     unsafe { pg::ecxt_estate(q, econtext) };
 }
 #[allow(clippy::too_many_arguments)]

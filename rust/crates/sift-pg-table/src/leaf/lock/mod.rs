@@ -1,45 +1,38 @@
 use crate::common::{sift_f2_pg_tranche, sift_tbl_f2_pg_log};
 use sift_pg_base::pg::externs::{
-    sift_r3_host_read_next_fxid, sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_alloc_nooom,
-    sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
+    sift_r3_host_read_next_fxid, sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_alloc_nooom, sift_shm_host_lwlock_acq,
+    sift_shm_host_lwlock_rel,
 };
 use sift_pg_base::zero::FromZeros;
 mod tier1;
 use crate::cd::epq::sift_epq_ack_scope_id;
 use crate::common::{
-    CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk, LW_EXCLUSIVE, LW_SHARED, SIFT_ASK_MAX,
-    SIFT_PD_TID_MASK, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_PARTITIONS, SIFT_SPEC_ACTIVE,
-    TM_BEING_MODIFIED, TM_OK, TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS,
+    CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk, LW_EXCLUSIVE, LW_SHARED, SIFT_ASK_MAX, SIFT_PD_TID_MASK,
+    SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_PARTITIONS, SIFT_SPEC_ACTIVE, TM_BEING_MODIFIED, TM_OK,
+    TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS,
 };
 use crate::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version;
 use crate::host::{
-    sift_cache_charge, sift_dsm_why, sift_esc_buckets, sift_esc_entries, sift_fast_intent_bytes,
-    sift_fast_intent_init, sift_r3_stage_flush, sift_rs_dsm_find_build, sift_rs_dsm_try,
-    sift_subxact_callback, sift_xact_callback,
+    sift_cache_charge, sift_dsm_why, sift_esc_buckets, sift_esc_entries, sift_fast_intent_bytes, sift_fast_intent_init,
+    sift_r3_stage_flush, sift_rs_dsm_find_build, sift_rs_dsm_try, sift_subxact_callback, sift_xact_callback,
 };
 pub use crate::leaf::lock::tier1::*;
 use crate::leaf::slot_fetch::sift_f2_slot_note_epq_ack;
 use crate::leaf::{
-    CSiftF2PgIo, d_op, d2_op, lock_2pc_acquire, lock_2pc_present_host, lock_2pc_probe_host,
-    lock_mx_grow, lock_mx_read, sift_f2_pg_point, sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty,
-    sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
+    CSiftF2PgIo, d_op, d2_op, lock_2pc_acquire, lock_2pc_present_host, lock_2pc_probe_host, lock_mx_grow, lock_mx_read,
+    sift_f2_pg_point, sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
 };
 use crate::lock::api::sift_tbl_rowlock_probe_staged;
 use crate::lock::esc::{sift_esc_prepared_locks_possible, sift_esc_stripe_of};
 use crate::lock::mxid::{sift_rs_lock_2pc_mode, sift_rs_mx_status_of};
 use crate::lock::ovf_hash::CStripeView;
 use crate::lock::row::CItemPointer;
-use crate::lock::tier1::{
-    sift_tbl_rowlock_find_locked, sift_tbl_rowlock_map, sift_tbl_rowlock_unlock,
-};
+use crate::lock::tier1::{sift_tbl_rowlock_find_locked, sift_tbl_rowlock_map, sift_tbl_rowlock_unlock};
 use crate::lock::tier1_xact::{sift_tbl_rowlock_subxact_cb, sift_tbl_rowlock_xact_callback};
 use crate::row::orch::{
-    row_delta_ack_inner, row_locked_result_inner, row_part_count_inner, row_state_at_inner,
-    sift_row_state_result,
+    row_delta_ack_inner, row_locked_result_inner, row_part_count_inner, row_state_at_inner, sift_row_state_result,
 };
-use crate::types::{
-    CEscModes, CFastBitmap, CFastLayoutView, CFastProc, CPartEscEntry, CSiftPartitionEntry,
-};
+use crate::types::{CEscModes, CFastBitmap, CFastLayoutView, CFastProc, CPartEscEntry, CSiftPartitionEntry};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -54,8 +47,7 @@ use sift_table_f2::lock::tier1::{RowLockEntry, RowLockKey};
 const SIFT_ROWLOCK_CHUNK_BYTES: usize = 8192;
 use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
 use crate::host::{
-    sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id, sift_shm_host_lwlock_try,
-    sift_shm_host_mcxt_delete,
+    sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id, sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete,
 };
 use sift_pg_base::abi::consts_shared::{SIFT_ESC_STRIPES, SIFT_FAST_SHARDS};
 #[repr(C)]
@@ -169,9 +161,7 @@ pub unsafe fn sift_rowlock_txn_cx() -> *mut sift_abi::HostMemCtx {
     let mut cx = ESC_TXN_CX.get();
     if cx.is_null() {
         let top = unsafe { sift_f2_pg_top_xact_cx() };
-        if let Ok(new_cx) =
-            crate::leaf::alloc_mcxt(top.cast(), c"sift f2 row locks of the transaction")
-        {
+        if let Ok(new_cx) = crate::leaf::alloc_mcxt(top.cast(), c"sift f2 row locks of the transaction") {
             cx = new_cx.cast();
         }
         if !cx.is_null() {
@@ -182,10 +172,7 @@ pub unsafe fn sift_rowlock_txn_cx() -> *mut sift_abi::HostMemCtx {
     cx.cast()
 }
 pub unsafe fn sift_rowlock_table_init(t_raw: *mut CSiftRowLockTable, tranche: c_int) {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(t_raw.cast::<u8>(), size_of::<CSiftRowLockTable>())
-            .fill(0)
-    };
+    unsafe { sift_pg_base::guard::opt_slice_mut(t_raw.cast::<u8>(), size_of::<CSiftRowLockTable>()).fill(0) };
     let t = unsafe { &mut *t_raw };
     for i in 0..SIFT_ROWLOCK_PARTITIONS {
         unsafe {
@@ -198,9 +185,7 @@ pub unsafe fn sift_rowlock_table_init(t_raw: *mut CSiftRowLockTable, tranche: c_
 fn esc_table_bytes() -> usize {
     size_of::<CSiftRowLockShmLayout>()
         + sift_fast_intent_bytes()
-        + SIFT_ESC_STRIPES
-            * (unsafe { sift_esc_buckets(ptr::null()) } as usize)
-            * size_of::<CPartEscEntry>()
+        + SIFT_ESC_STRIPES * (unsafe { sift_esc_buckets(ptr::null()) } as usize) * size_of::<CPartEscEntry>()
         + 128
 }
 unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
@@ -209,9 +194,7 @@ unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
         let s_raw = aligned as *mut CSiftRowLockShmLayout;
         let rtr = unsafe { sift_f2_pg_tranche(-1, c"sift_rowlock".as_ptr()) };
         let etr = unsafe { sift_f2_pg_tranche(-1, c"sift_lock_esc".as_ptr()) };
-        unsafe {
-            sift_pg_base::guard::opt_slice_mut(s_raw.cast::<u8>(), esc_table_bytes() - 128).fill(0)
-        };
+        unsafe { sift_pg_base::guard::opt_slice_mut(s_raw.cast::<u8>(), esc_table_bytes() - 128).fill(0) };
         let s = unsafe { &mut *s_raw };
         s.esc_buckets = unsafe { sift_esc_buckets(ptr::null()) };
         unsafe { sift_rowlock_table_init(ptr::from_mut(&mut s.rows).cast(), rtr) };
@@ -258,9 +241,7 @@ fn lock_modes_conflict(a: c_int, b: c_int) -> bool {
         (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8),
         (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8),
     ];
-    (a as usize) < CONFLICTS.len()
-        && (b as usize) < CONFLICTS.len()
-        && (CONFLICTS[a as usize] & (1u16 << b)) != 0
+    (a as usize) < CONFLICTS.len() && (b as usize) < CONFLICTS.len() && (CONFLICTS[a as usize] & (1u16 << b)) != 0
 }
 /* ---- Stage / dirty-snap / 2PC / MultiXact / Ask / Hold ---- */
 pub unsafe fn lock_dirty_snap_apply(
@@ -273,23 +254,13 @@ pub unsafe fn lock_dirty_snap_apply(
 ) {
     let (mut xmin, mut xmax, mut cur_tok) = (0u32, 0u32, 0u32);
     unsafe {
-        sift_f2_pg_snap_info(
-            snap.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut xmin,
-            &mut xmax,
-            &mut cur_tok,
-        );
+        sift_f2_pg_snap_info(snap.cast(), ptr::null_mut(), ptr::null_mut(), &mut xmin, &mut xmax, &mut cur_tok);
     }
     if !apply {
         unsafe {
             sift_f2_pg_snap_set_dirty(snap.cast(), xmin, xmax, tok);
-            *part_id_out = if !entry.is_null() {
-                (*entry.cast::<CSiftPartitionEntry>()).part_id
-            } else {
-                SIFT_ESC_PART_ALL
-            };
+            *part_id_out =
+                if !entry.is_null() { (*entry.cast::<CSiftPartitionEntry>()).part_id } else { SIFT_ESC_PART_ALL };
         }
     } else {
         let fl = unsafe { sift_f2_pg_xid_flags(updater) };
@@ -298,13 +269,7 @@ pub unsafe fn lock_dirty_snap_apply(
         }
     }
 }
-pub fn lock_2pc_acquire_try(
-    dbid: u32,
-    relid: u32,
-    tid: u64,
-    lockmode: c_int,
-    first: bool,
-) -> Result<(), SiftError> {
+pub fn lock_2pc_acquire_try(dbid: u32, relid: u32, tid: u64, lockmode: c_int, first: bool) -> Result<(), SiftError> {
     lock_2pc_acquire(dbid, relid, tid, lockmode, first)
 }
 pub fn lock_2pc_present(dbid: u32, relid: u32) -> bool {
@@ -318,60 +283,28 @@ pub unsafe fn lock_2pc_probe(
     tmfd: *mut CTmFailureData,
 ) -> Result<c_int, SiftError> {
     let lm = sift_rs_lock_2pc_mode(mode);
-    Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, tmfd.cast())? {
-        TM_BEING_MODIFIED
-    } else {
-        TM_OK
-    })
+    Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, tmfd.cast())? { TM_BEING_MODIFIED } else { TM_OK })
 }
 pub unsafe fn wait_staged(rel: *mut HostRel, tid: u64, snap: *mut sift_abi::HostSnap) -> bool {
     let mut xmin = 0u32;
     let mut token = 0u32;
     unsafe { sift_f2_pg_point(c"sift-staged-unwritten".as_ptr()) };
-    if unsafe { sift_tbl_rowlock_probe_staged(rel, tid, &mut xmin, &mut token) } != SIFT_SPEC_ACTIVE
-    {
+    if unsafe { sift_tbl_rowlock_probe_staged(rel, tid, &mut xmin, &mut token) } != SIFT_SPEC_ACTIVE {
         return false;
     }
     unsafe { sift_f2_pg_snap_set_dirty(snap.cast(), xmin, 0, token) };
     true
 }
 pub unsafe fn staged_stub(slot: *mut sift_abi::HostSlot, tid: u64) {
-    let mut info = CSiftF2PgIo {
-        p1: slot.cast(),
-        ..Default::default()
-    };
+    let mut info = CSiftF2PgIo { p1: slot.cast(), ..Default::default() };
     let _ = d2_op(1, &mut info);
-    let _ = d2_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: slot.cast(),
-            a: 1,
-            ..Default::default()
-        },
-    );
+    let _ = d2_op(2, &mut CSiftF2PgIo { p1: slot.cast(), a: 1, ..Default::default() });
     let natts = info.a as usize;
     if natts > 0 && !info.cp0.is_null() {
-        unsafe {
-            sift_pg_base::guard::opt_slice_mut(info.cp0.cast::<u8>().cast_mut(), natts).fill(1)
-        };
+        unsafe { sift_pg_base::guard::opt_slice_mut(info.cp0.cast::<u8>().cast_mut(), natts).fill(1) };
     }
-    let _ = d_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: slot.cast(),
-            u0: tid,
-            a: info.c,
-            ..Default::default()
-        },
-    );
-    let _ = d2_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: slot.cast(),
-            a: 5,
-            ..Default::default()
-        },
-    );
+    let _ = d_op(2, &mut CSiftF2PgIo { p1: slot.cast(), u0: tid, a: info.c, ..Default::default() });
+    let _ = d2_op(2, &mut CSiftF2PgIo { p1: slot.cast(), a: 5, ..Default::default() });
 }
 pub unsafe fn mx_free(m: &mut CSiftMxMembers) {
     if !m.members.is_null() {
@@ -389,16 +322,7 @@ pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), SiftE
     m.n = lock_mx_read(mx, ptr::from_mut(&mut m.members).cast())?;
     if m.n > 0 {
         let mut eb = SiftErrBuf::default();
-        let raw = unsafe {
-            sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                m.n as usize,
-                1,
-                false,
-                &mut eb,
-            )
-        };
+        let raw = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), m.n as usize, 1, false, &mut eb) };
         if raw.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
@@ -442,11 +366,7 @@ pub unsafe fn ask_answer_try(a: *mut CSiftXidAsk) -> Result<(), SiftError> {
     ask.rounds += 1;
     Ok(())
 }
-pub unsafe fn hold_do_try(
-    o_p: *mut CSiftHoldOutside,
-    mode: c_int,
-    grow: *mut c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn hold_do_try(o_p: *mut CSiftHoldOutside, mode: c_int, grow: *mut c_void) -> Result<(), SiftError> {
     crate::leaf::check_interrupts()?;
     let o = unsafe { &mut *o_p };
     if o.answer {

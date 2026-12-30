@@ -98,16 +98,8 @@ pub fn resolve_compact_policy(
     store_dead_rewrite_pct: i32,
     guc_dead_rewrite_pct: i32,
 ) -> (i32, f64) {
-    let pct = if store_dead_rewrite_pct > 0 {
-        store_dead_rewrite_pct
-    } else {
-        guc_dead_rewrite_pct
-    };
-    let dead_scale = if raw_dead_scale < 0.0 {
-        f64::from(pct) / 100.0
-    } else {
-        raw_dead_scale
-    };
+    let pct = if store_dead_rewrite_pct > 0 { store_dead_rewrite_pct } else { guc_dead_rewrite_pct };
+    let dead_scale = if raw_dead_scale < 0.0 { f64::from(pct) / 100.0 } else { raw_dead_scale };
     (raw_l0_threshold, dead_scale)
 }
 
@@ -156,14 +148,7 @@ pub struct VacMaintCursor {
 
 impl Default for VacMaintCursor {
     fn default() -> Self {
-        Self {
-            key_lo: [0; 40],
-            retry: 0,
-            active: false,
-            rewind: false,
-            compact: 0,
-            compact_part: 0,
-        }
+        Self { key_lo: [0; 40], retry: 0, active: false, rewind: false, compact: 0, compact_part: 0 }
     }
 }
 
@@ -183,13 +168,8 @@ pub(crate) struct CompactWalkCtx {
 /// Host abstraction for `compact_walk` (`maint.c`).
 pub trait CompactWalkHost {
     fn visit(&mut self, _visit: CompactVisit) {}
-    fn read_batch(&mut self, whole: bool, key_lo: &[u8; 40])
-    -> Result<Vec<VacPartInfo>, SiftError>;
-    fn find_fresh(
-        &mut self,
-        part_id: u64,
-        key_lo: &[u8; 40],
-    ) -> Result<Option<VacPartInfo>, SiftError>;
+    fn read_batch(&mut self, whole: bool, key_lo: &[u8; 40]) -> Result<Vec<VacPartInfo>, SiftError>;
+    fn find_fresh(&mut self, part_id: u64, key_lo: &[u8; 40]) -> Result<Option<VacPartInfo>, SiftError>;
     fn settle_due(&mut self, e: &VacPartInfo) -> Result<bool, SiftError>;
     fn fold_pages(&mut self, e: &VacPartInfo) -> Result<u32, SiftError>;
     fn partition_dead_due(&mut self, e: &VacPartInfo) -> Result<bool, SiftError>;
@@ -238,11 +218,7 @@ pub(crate) fn run_compact_walk<H: CompactWalkHost>(
             }
             host.maint_stage_scan(i as i32, n as i32);
             let before = *written;
-            let mut compact = if cursor.compact_part == e.part_id {
-                cursor.compact
-            } else {
-                0
-            };
+            let mut compact = if cursor.compact_part == e.part_id { cursor.compact } else { 0 };
             if settle {
                 compact |= SIFT_COMPACT_SETTLE_L0;
             }
@@ -255,31 +231,24 @@ pub(crate) fn run_compact_walk<H: CompactWalkHost>(
                     compact |= SIFT_COMPACT_REWRITE_DEAD;
                 }
             }
-            let pressed = ctx.backpressure
-                && ctx.claim_tier >= SIFT_TIER_P2
-                && cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
-            let (mut step, mut here) = if (ctx.claim_kind == SIFT_MK_COMPACT_PART
-                && cdpages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES)
-                || pressed
-            {
-                let (st, cd_w, h) = host.fold_high_cd(&e)?;
-                if cd_w > 0 || h {
-                    (SIFT_MSTEP_MORE, true)
+            let pressed =
+                ctx.backpressure && ctx.claim_tier >= SIFT_TIER_P2 && cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
+            let (mut step, mut here) =
+                if (ctx.claim_kind == SIFT_MK_COMPACT_PART && cdpages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES) || pressed {
+                    let (st, cd_w, h) = host.fold_high_cd(&e)?;
+                    if cd_w > 0 || h { (SIFT_MSTEP_MORE, true) } else { (st, h) }
+                } else if ctx.claim_tier == SIFT_TIER_P1
+                    && ctx.worker_paced
+                    && e.l0_count < ctx.l0_threshold
+                    && !(!ctx.keep_dead && host.single_dead_l0(&e)?)
+                    && !(e.l0_count >= 2 && host.l0_crowded()?)
+                    && host.pacer_defer_p2()?
+                {
+                    host.maint_skip(SIFT_SKIP_PACER_OLTP);
+                    (SIFT_MSTEP_DEFERRED, false)
                 } else {
-                    (st, h)
-                }
-            } else if ctx.claim_tier == SIFT_TIER_P1
-                && ctx.worker_paced
-                && e.l0_count < ctx.l0_threshold
-                && !(!ctx.keep_dead && host.single_dead_l0(&e)?)
-                && !(e.l0_count >= 2 && host.l0_crowded()?)
-                && host.pacer_defer_p2()?
-            {
-                host.maint_skip(SIFT_SKIP_PACER_OLTP);
-                (SIFT_MSTEP_DEFERRED, false)
-            } else {
-                host.compact_partition(&e, compact, written)?
-            };
+                    host.compact_partition(&e, compact, written)?
+                };
 
             *progress |= here;
             if *written > before || here {
@@ -309,11 +278,7 @@ pub(crate) fn run_compact_walk<H: CompactWalkHost>(
             }
             if step == SIFT_MSTEP_MORE || (whole && target.part_id != 0 && e.key_hi[0] != 0) {
                 if whole {
-                    cursor.key_lo = if step == SIFT_MSTEP_MORE {
-                        e.key_lo
-                    } else {
-                        e.key_hi
-                    };
+                    cursor.key_lo = if step == SIFT_MSTEP_MORE { e.key_lo } else { e.key_hi };
                     cursor.active = true;
                 }
                 return Ok(SIFT_MSTEP_MORE);
@@ -383,11 +348,7 @@ pub trait VacCompactPartHost {
         progress: &mut bool,
     ) -> Result<(bool, u64, i32), SiftError>;
     fn post_group_cleanup(&mut self, bytes_out: u64);
-    fn check_post_more_and_l2(
-        &mut self,
-        progress: bool,
-        written: u64,
-    ) -> Result<(bool, bool), SiftError>;
+    fn check_post_more_and_l2(&mut self, progress: bool, written: u64) -> Result<(bool, bool), SiftError>;
     fn request_l2(&mut self) -> Result<(), SiftError>;
 }
 
@@ -400,27 +361,18 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
     progress: &mut bool,
 ) -> Result<i32, SiftError> {
     let mut r = SIFT_MSTEP_DONE;
-    let rewrite =
-        if !ctx.keep_dead && (ctx.all || (ctx.compact_flags & SIFT_COMPACT_REWRITE_DEAD) != 0) {
-            SIFT_COMPACT_PURGE_DEAD
-        } else {
-            SIFT_COMPACT_TRY_JOIN
-        };
+    let rewrite = if !ctx.keep_dead && (ctx.all || (ctx.compact_flags & SIFT_COMPACT_REWRITE_DEAD) != 0) {
+        SIFT_COMPACT_PURGE_DEAD
+    } else {
+        SIFT_COMPACT_TRY_JOIN
+    };
     let mut saw_unsettled = false;
     let mut saw_lock_busy = false;
     let ngroups = groups.len();
 
     for (k, g) in groups.iter().enumerate() {
-        let action = if g.is_join {
-            SIFT_COMPACT_JOIN_ONLY
-        } else {
-            rewrite
-        };
-        let allowed = if ctx.l0_only {
-            g.drains_l0
-        } else {
-            g.runs_in_mode
-        };
+        let action = if g.is_join { SIFT_COMPACT_JOIN_ONLY } else { rewrite };
+        let allowed = if ctx.l0_only { g.drains_l0 } else { g.runs_in_mode };
         if !allowed {
             if ctx.l0_only && ctx.paced && r == SIFT_MSTEP_DONE {
                 host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
@@ -442,18 +394,12 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
             }
             continue;
         }
-        if *written >= ctx.budget
-            || (ctx.paced && *written > 0 && host.pacer_should_yield(ctx.paced_tier)?)
-        {
+        if *written >= ctx.budget || (ctx.paced && *written > 0 && host.pacer_should_yield(ctx.paced_tier)?) {
             return Ok(SIFT_MSTEP_MORE);
         }
         if !host.can_rewrite(g.output_bytes, g.n)? {
             return Ok(
-                if !ctx.paced
-                    || *written > 0
-                    || *progress
-                    || (ctx.spent > 0 && g.output_bytes <= ctx.output_budget)
-                {
+                if !ctx.paced || *written > 0 || *progress || (ctx.spent > 0 && g.output_bytes <= ctx.output_budget) {
                     SIFT_MSTEP_MORE
                 } else if r == SIFT_MSTEP_DONE {
                     SIFT_MSTEP_DEFERRED
@@ -463,8 +409,7 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
             );
         }
         host.maint_stage_write(k as i32, ngroups as i32);
-        let (mut ok, mut bytes_out, mut fail_reason) =
-            host.compact_group(g.index, action, g.keep_level, progress)?;
+        let (mut ok, mut bytes_out, mut fail_reason) = host.compact_group(g.index, action, g.keep_level, progress)?;
         if !ok
             && fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV
             && action == SIFT_COMPACT_PURGE_DEAD
@@ -472,8 +417,7 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
             && g.n >= SIFT_COMPACT_L0_FANOUT as i32
             && g.is_l0_group
         {
-            let res2 =
-                host.compact_group(g.index, SIFT_COMPACT_TRY_JOIN, g.keep_level, progress)?;
+            let res2 = host.compact_group(g.index, SIFT_COMPACT_TRY_JOIN, g.keep_level, progress)?;
             ok = res2.0;
             bytes_out = res2.1;
             fail_reason = res2.2;
@@ -503,11 +447,7 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
         if ctx.paced {
             host.maint_skip_until(SIFT_SKIP_UNSETTLED_DV, ctx.horizon_u64);
         }
-        r = if ctx.l0_count >= SIFT_COMPACT_L0_FANOUT {
-            SIFT_MSTEP_BUSY
-        } else {
-            SIFT_MSTEP_DEFERRED
-        };
+        r = if ctx.l0_count >= SIFT_COMPACT_L0_FANOUT { SIFT_MSTEP_BUSY } else { SIFT_MSTEP_DEFERRED };
     }
 
     if r == SIFT_MSTEP_DONE && ctx.paced {
@@ -592,8 +532,7 @@ pub fn vac_tail_reloc_decision(
 ) -> (bool, bool) {
     let bloated = quarantine_released
         || (reusable >= SIFT_FSM_PIN_MIN_BLOCKS
-            && reusable.saturating_mul(100)
-                >= u64::from(high_water).saturating_mul(SIFT_TAIL_RELOCATE_PCT));
+            && reusable.saturating_mul(100) >= u64::from(high_water).saturating_mul(SIFT_TAIL_RELOCATE_PCT));
     let append_work = mode == SIFT_F2_VACUUM_MAINTAIN
         && tuples_removed == 0.0
         && meta_before_dead == 0
@@ -619,17 +558,9 @@ pub struct FlushNoteDecision {
     pub urgency: u32,
 }
 
-pub const fn eval_flush_note(
-    l0_count: u32,
-    l0_threshold: u32,
-    settle_min: u32,
-) -> FlushNoteDecision {
+pub const fn eval_flush_note(l0_count: u32, l0_threshold: u32, settle_min: u32) -> FlushNoteDecision {
     let urgent = l0_count > l0_threshold;
-    let tier = if l0_count >= SIFT_COMPACT_L0_MAX {
-        SIFT_TIER_P0
-    } else {
-        SIFT_MAINT_TIER_DEFAULT
-    };
+    let tier = if l0_count >= SIFT_COMPACT_L0_MAX { SIFT_TIER_P0 } else { SIFT_MAINT_TIER_DEFAULT };
     FlushNoteDecision {
         request_settle: l0_count >= settle_min,
         waits: !urgent && l0_count > 0,

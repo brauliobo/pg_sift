@@ -123,7 +123,10 @@ pub struct CSiftL0Flush {
     pub flush_now_pages: u32,
     pub _pad1: u32,
 }
-pub use sift_f2_wire::abi_structs_abi_types::{CSiftByteRange, CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftDerivedListHdr, CSiftPreaggSecHdr, CSiftTransformEvent, CSiftTransformState};
+pub use sift_f2_wire::abi_structs_abi_types::{
+    CSiftByteRange, CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftDerivedListHdr, CSiftPreaggSecHdr,
+    CSiftTransformEvent, CSiftTransformState,
+};
 /// C-ABI mirror of `StageColView` (`src/col/f2/l0/shard_dir.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -354,8 +357,8 @@ pub struct CSiftTransformEventView {
 }
 sift_pg_base::from_zeros!(CSiftTransformEventView);
 pub use sift_pg_table::types::{
-    CSiftColSchema, CSiftF2HostOpsPrefix, CSiftF2Rel, CSiftF2Store, CSiftF2StoreOpts, CSiftKeyPlan,
-    CSiftMarkRange, CSiftPartTailView,
+    CSiftColSchema, CSiftF2HostOpsPrefix, CSiftF2Rel, CSiftF2Store, CSiftF2StoreOpts, CSiftKeyPlan, CSiftMarkRange,
+    CSiftPartTailView,
 };
 const _: () = assert!(core::mem::size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(core::mem::size_of::<CSiftColIn>() == 120);

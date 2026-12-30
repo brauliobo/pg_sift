@@ -28,9 +28,7 @@ pub fn pack_sorted_doc_payload(
     let with_pos = poslens.is_some();
     let stride = if with_pos { PACK_TERM_POS } else { PACK_TERM };
     let tbytes: usize = lens.iter().map(|&l| usize::from(l)).sum();
-    let pbytes: usize = poslens
-        .map(|pl| pl.iter().map(|&p| usize::from(p)).sum())
-        .unwrap_or(0);
+    let pbytes: usize = poslens.map(|pl| pl.iter().map(|&p| usize::from(p)).sum()).unwrap_or(0);
     let total = PACK_PAYLOAD_HEAD + nterms * stride + tbytes + pbytes;
     dst.clear();
     dst.reserve(total);
@@ -71,8 +69,7 @@ pub fn unpack_sorted_doc_head(payload: &[u8]) -> Option<UnpackedDocHead> {
         return None;
     }
     let key = u64::from_be_bytes([
-        payload[0], payload[1], payload[2], payload[3], payload[4], payload[5], payload[6],
-        payload[7],
+        payload[0], payload[1], payload[2], payload[3], payload[4], payload[5], payload[6], payload[7],
     ]);
     let dl = u16::from_ne_bytes([payload[12], payload[13]]);
     let raw_nterms = u32::from_ne_bytes([payload[14], payload[15], payload[16], payload[17]]);
@@ -89,14 +86,7 @@ pub fn unpack_sorted_doc_head(payload: &[u8]) -> Option<UnpackedDocHead> {
             tbytes += usize::from(payload[PACK_PAYLOAD_HEAD + i * stride]);
         }
     }
-    Some(UnpackedDocHead {
-        key,
-        dl,
-        nterms,
-        has_pos,
-        text_off,
-        pos_off: text_off + tbytes,
-    })
+    Some(UnpackedDocHead { key, dl, nterms, has_pos, text_off, pos_off: text_off + tbytes })
 }
 
 /// Lightweight metadata of one segment for smallest-tier merge selection (`step.c:pick_smallest`).
@@ -163,11 +153,7 @@ pub fn pick_smallest_tier_segs(
             j += 1;
         }
         let has_higher = j < n && seg_rel_tier(imm[j], floor_bytes, floor_docs, fanin) != tier;
-        let min_k = if has_higher && vacuum_segments > 1 && !any_dirty {
-            cap_k
-        } else {
-            2
-        };
+        let min_k = if has_higher && vacuum_segments > 1 && !any_dirty { cap_k } else { 2 };
         if picked.len() >= min_k {
             return picked;
         }
@@ -186,25 +172,13 @@ pub const fn merge_hard_cap(
     dict_max: u64,
     temp_file_limit_kb: i64,
 ) -> u64 {
-    let eff_mcap = if f21 && mcap == default_cap {
-        f21_cap
-    } else {
-        mcap
-    };
-    let lim_bd = if blob_max < dict_max {
-        blob_max
-    } else {
-        dict_max
-    };
+    let eff_mcap = if f21 && mcap == default_cap { f21_cap } else { mcap };
+    let lim_bd = if blob_max < dict_max { blob_max } else { dict_max };
     let mut cap = if eff_mcap < lim_bd { eff_mcap } else { lim_bd };
     if temp_file_limit_kb >= 0 {
         let half_tmp = (temp_file_limit_kb as u64) * 512;
         let min_tmp = 4u64 << 20;
-        let tmp_cap = if half_tmp > min_tmp {
-            half_tmp
-        } else {
-            min_tmp
-        };
+        let tmp_cap = if half_tmp > min_tmp { half_tmp } else { min_tmp };
         if tmp_cap < cap {
             cap = tmp_cap;
         }

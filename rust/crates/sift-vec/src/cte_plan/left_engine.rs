@@ -4,18 +4,16 @@
 use std::collections::BTreeSet;
 
 use crate::cte_plan::left_spine::{
-    SPINE_ACT_CONTINUE, SPINE_ACT_SERIES, SPINE_ACT_TARGET_SERIES, SPINE_PROOF_DISTINCT,
-    SPINE_PROOF_NONEMPTY, const_pair_matches, spine_hop_query_step,
+    SPINE_ACT_CONTINUE, SPINE_ACT_SERIES, SPINE_ACT_TARGET_SERIES, SPINE_PROOF_DISTINCT, SPINE_PROOF_NONEMPTY,
+    const_pair_matches, spine_hop_query_step,
 };
 use crate::cte_plan::pg::{
-    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SELF_REF, RF_VALUES_NONEMPTY, RK_CTE,
-    RK_GROUP, RK_SUBQUERY, RK_VALUES, TAG_CONST, TAG_DISTINCT, TAG_NOT, TAG_OP, TAG_REF, TAG_SETOP,
-    TAG_VAR,
+    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SELF_REF, RF_VALUES_NONEMPTY, RK_CTE, RK_GROUP,
+    RK_SUBQUERY, RK_VALUES, TAG_CONST, TAG_DISTINCT, TAG_NOT, TAG_OP, TAG_REF, TAG_SETOP, TAG_VAR,
 };
 use crate::cte_plan::{
-    QF_DISTINCT, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING,
-    QF_JT_QUALS, QF_LIMIT, QF_OFFSET, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS,
-    QF_TARGET_SRFS, QF_WINDOW,
+    QF_DISTINCT, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING, QF_JT_QUALS, QF_LIMIT,
+    QF_OFFSET, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
 };
 
 pub use crate::cte_plan::left_lat_engine::run_from_contains_rti;
@@ -39,57 +37,26 @@ pub(crate) struct ConstInfo {
 
 fn read_const<H: PgAstHost>(h: &mut H, ptr: u64) -> Result<ConstInfo, H::Error> {
     let f = h.ast().const_fields(ptr)?;
-    Ok(ConstInfo {
-        ptr,
-        is_null: f[0] != 0,
-        typid: f[1] as u32,
-    })
+    Ok(ConstInfo { ptr, is_null: f[0] != 0, typid: f[1] as u32 })
 }
 
-fn consts_equal<H: PgAstHost>(
-    h: &mut H,
-    allow_null_eq: bool,
-    a: ConstInfo,
-    b: ConstInfo,
-) -> Result<bool, H::Error> {
+fn consts_equal<H: PgAstHost>(h: &mut H, allow_null_eq: bool, a: ConstInfo, b: ConstInfo) -> Result<bool, H::Error> {
     if a.is_null || b.is_null {
-        return Ok(const_pair_matches(
-            allow_null_eq,
-            a.is_null,
-            a.typid,
-            b.is_null,
-            b.typid,
-            false,
-        ));
+        return Ok(const_pair_matches(allow_null_eq, a.is_null, a.typid, b.is_null, b.typid, false));
     }
     let eq = h.ast().equal(a.ptr, b.ptr)?;
-    Ok(const_pair_matches(
-        allow_null_eq,
-        false,
-        a.typid,
-        false,
-        b.typid,
-        eq,
-    ))
+    Ok(const_pair_matches(allow_null_eq, false, a.typid, false, b.typid, eq))
 }
 
 /// Safe-Rust implementation of `values_multi_nonempty`.
-pub(crate) fn run_values_multi<H: PgAstHost>(
-    h: &mut H,
-    rte: u64,
-    tracked: &[i32],
-) -> Result<bool, H::Error> {
+pub(crate) fn run_values_multi<H: PgAstHost>(h: &mut H, rte: u64, tracked: &[i32]) -> Result<bool, H::Error> {
     if tracked.is_empty() || rte == 0 {
         return Ok(false);
     }
     let ri = h.ast().rte_fields(rte)?;
     let vlists = ri[1];
     let nrows = h.list_len(vlists)?;
-    if nrows < 2
-        || h.ast().volatile(vlists)?
-        || h.ast().replaces(vlists)?
-        || h.ast().outer_ref(vlists)?
-    {
+    if nrows < 2 || h.ast().volatile(vlists)? || h.ast().replaces(vlists)? || h.ast().outer_ref(vlists)? {
         return Ok(false);
     }
     for &att in tracked {
@@ -155,11 +122,7 @@ pub fn run_rte_subquery<H: PgAstHost>(
             for cte in h.list_items(ctes)? {
                 let ci = h.ast().cte_fields(cte, ri[3])?;
                 let cf = ci[0];
-                if (cf & 8) != 0
-                    && (cf & 1) != 0
-                    && (cf & 2) != 0
-                    && (!inline_only || h.cte_inlined(cte)?)
-                {
+                if (cf & 8) != 0 && (cf & 1) != 0 && (cf & 2) != 0 && (!inline_only || h.cte_inlined(cte)?) {
                     let sub = ci[1];
                     let mut next = Vec::with_capacity(stack.len() - lvl + 1);
                     next.push(sub);
@@ -213,11 +176,7 @@ pub fn run_left_nonempty_walk<H: PgAstHost>(
         let act = spine_hop_query_step(qi[0], proof);
         if act == SPINE_ACT_TARGET_SERIES || act == SPINE_ACT_SERIES {
             let tr: Vec<i32> = tracked.iter().copied().collect();
-            let outer = if cur_stack.len() > 1 {
-                &cur_stack[1..]
-            } else {
-                &[]
-            };
+            let outer = if cur_stack.len() > 1 { &cur_stack[1..] } else { &[] };
             let r = h.ext(
                 LEXT_SERIES,
                 q,
@@ -309,20 +268,13 @@ pub fn run_grouped_setop<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `grouped_barrier_query`.
-pub fn run_grouped_barrier<H: PgAstHost>(
-    h: &mut H,
-    sub: u64,
-    stack: &[u64],
-    depth: i32,
-) -> Result<bool, H::Error> {
+pub fn run_grouped_barrier<H: PgAstHost>(h: &mut H, sub: u64, stack: &[u64], depth: i32) -> Result<bool, H::Error> {
     if depth > 16 || sub == 0 {
         return Ok(false);
     }
     let qi = h.qinfo(sub)?;
     let qf = qi[0];
-    if (qf & QF_SELECT) == 0
-        || (qf & (QF_TARGET_SRFS | QF_WINDOW | QF_LIMIT | QF_OFFSET | QF_ROWMARKS)) != 0
-    {
+    if (qf & QF_SELECT) == 0 || (qf & (QF_TARGET_SRFS | QF_WINDOW | QF_LIMIT | QF_OFFSET | QF_ROWMARKS)) != 0 {
         return Ok(false);
     }
     if (qf & QF_SETOP) != 0 {
@@ -388,20 +340,8 @@ pub fn run_projection_source<H: PgAstHost>(
     let Some((sub, sub_stack)) = run_rte_subquery(h, q, stack, rti, false)? else {
         return Ok(false);
     };
-    let outer = if sub_stack.len() > 1 {
-        &sub_stack[1..]
-    } else {
-        &[]
-    };
-    let r = h.ext(
-        LEXT_PROJ_SOURCE_SUB,
-        sub,
-        u64::from(cross),
-        0,
-        outer,
-        &[],
-        &mut [],
-    )?;
+    let outer = if sub_stack.len() > 1 { &sub_stack[1..] } else { &[] };
+    let r = h.ext(LEXT_PROJ_SOURCE_SUB, sub, u64::from(cross), 0, outer, &[], &mut [])?;
     Ok(r[0] != 0)
 }
 
@@ -582,11 +522,7 @@ pub(crate) fn run_resolve_const_col<H: PgAstHost>(
     let Some(c) = run_resolve_const_expr(h, q, stack, tf[0], depth)? else {
         return Ok(None);
     };
-    if (qi[0] & QF_GSETS) == 0 || c.is_null {
-        Ok(Some(c))
-    } else {
-        Ok(None)
-    }
+    if (qi[0] & QF_GSETS) == 0 || c.is_null { Ok(Some(c)) } else { Ok(None) }
 }
 
 /// Safe-Rust implementation of `conjunct_is_tautology`.
@@ -632,12 +568,7 @@ pub(crate) fn run_conjunct_tautology<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `sift_cte_left_spine_ok`.
-pub fn run_left_spine_ok<H: PgAstHost>(
-    h: &mut H,
-    q: u64,
-    stack: &[u64],
-    j: u64,
-) -> Result<bool, H::Error> {
+pub fn run_left_spine_ok<H: PgAstHost>(h: &mut H, q: u64, stack: &[u64], j: u64) -> Result<bool, H::Error> {
     if j == 0 {
         return Ok(false);
     }
@@ -649,11 +580,7 @@ pub fn run_left_spine_ok<H: PgAstHost>(
     let Some(fq) = h.fold_spine(quals)? else {
         return Ok(false);
     };
-    if h.ast().outer_ref(fq)?
-        || h.ast().replaces(fq)?
-        || h.ast().volatile(fq)?
-        || h.ast().may_raise(fq)?
-    {
+    if h.ast().outer_ref(fq)? || h.ast().replaces(fq)? || h.ast().volatile(fq)? || h.ast().may_raise(fq)? {
         return Ok(false);
     }
     // Check right grouped barrier

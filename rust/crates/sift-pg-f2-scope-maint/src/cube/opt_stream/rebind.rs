@@ -14,18 +14,11 @@ pub fn sift_opt_get_extrema(cr: &mut WireCurC, mn: &mut i64, mx: &mut i64, float
         *mx = v2;
     }
 }
-unsafe fn parse_dim_meta(
-    cr: &mut WireCurC,
-    ar: &mut SiftScopeCubeAccC,
-    i: u32,
-) -> Option<(*mut SiftScopeDimC, u64)> {
+unsafe fn parse_dim_meta(cr: &mut WireCurC, ar: &mut SiftScopeCubeAccC, i: u32) -> Option<(*mut SiftScopeDimC, u64)> {
     unsafe {
         let ndims = u32::from(ar.shape.ndims);
-        let d_ptr: *mut SiftScopeDimC = if i < ndims {
-            &mut ar.dim[i as usize]
-        } else {
-            &mut ar.rollup[(i - ndims) as usize]
-        };
+        let d_ptr: *mut SiftScopeDimC =
+            if i < ndims { &mut ar.dim[i as usize] } else { &mut ar.rollup[(i - ndims) as usize] };
         if i >= ndims {
             let def = &mut ar.shape.rollup[(i - ndims) as usize];
             def.nd = cr.get_u8();
@@ -53,11 +46,7 @@ unsafe fn parse_dim_meta(
         Some((d_ptr, ng))
     }
 }
-pub unsafe fn sift_opt_get_dim_head(
-    c: &mut WireCurC,
-    a: *mut SiftScopeCubeAccC,
-    i: u32,
-) -> *mut SiftScopeDimC {
+pub unsafe fn sift_opt_get_dim_head(c: &mut WireCurC, a: *mut SiftScopeCubeAccC, i: u32) -> *mut SiftScopeDimC {
     unsafe {
         let (cr, ar) = (c, &mut *a);
         let Some((d_ptr, ng)) = parse_dim_meta(cr, ar, i) else {
@@ -73,11 +62,7 @@ pub unsafe fn sift_opt_get_dim_head(
             let mut rec = dref.groups;
             let mut prev = 0i64;
             for g in 0..(ng as u32) {
-                let key = if g == 0 {
-                    wire_unzig(cr.get_var())
-                } else {
-                    prev.wrapping_add(cr.get_var() as i64)
-                };
+                let key = if g == 0 { wire_unzig(cr.get_var()) } else { prev.wrapping_add(cr.get_var() as i64) };
                 ptr::write_unaligned(rec.cast::<i64>(), key);
                 prev = key;
                 rec = rec.add(gs);
@@ -244,12 +229,7 @@ pub unsafe fn sift_opt_skip_dim_sparse(
 }
 #[inline]
 unsafe fn rec_group_nn(rec: *mut c_char, m_off: usize) -> u64 {
-    unsafe {
-        (*rec
-            .add(m_off)
-            .cast::<crate::f2::cube::abi::SiftScopeGroupMC>())
-        .nn
-    }
+    unsafe { (*rec.add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn }
 }
 pub unsafe fn sift_opt_get_dim_meas_tail(
     c: *mut WireCurC,
@@ -273,9 +253,7 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
             if cr.bad {
                 break;
             }
-            let gm = &mut *rec
-                .add(m_off)
-                .cast::<crate::f2::cube::abi::SiftScopeGroupMC>();
+            let gm = &mut *rec.add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>();
             rec = rec.add(gs);
             if gm.nn == 0 {
                 continue;
@@ -302,9 +280,7 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
                     break;
                 }
                 let nn = rec_group_nn(rec, m_off);
-                let ext = &mut *rec
-                    .add(e_off)
-                    .cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
+                let ext = &mut *rec.add(e_off).cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
                 rec = rec.add(gs);
                 if nn == 0 {
                     continue;
@@ -312,11 +288,7 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
                 sift_opt_get_extrema(cr, &mut ext.min, &mut ext.max, flt_wire);
                 if want_counts {
                     if ext.min == ext.max || meas_cmp_shape(&ar.shape, m, ext.min, ext.max) == 0 {
-                        let v = if nn <= u64::from(u32::MAX) {
-                            nn as u32
-                        } else {
-                            0
-                        };
+                        let v = if nn <= u64::from(u32::MAX) { nn as u32 } else { 0 };
                         ext.min_cnt = v;
                         ext.max_cnt = v;
                     } else {
@@ -337,8 +309,7 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
             } else {
                 let lay = crate::f2::cube::cubewire::fold::DimRecLayout::new(&ar.shape, nk);
                 let b_off = lay.b_base
-                    + (shape_bin_ord(&ar.shape, m) as usize)
-                        * size_of::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
+                    + (shape_bin_ord(&ar.shape, m) as usize) * size_of::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
                 for b in 0..5 {
                     if cr.bad {
                         break;
@@ -349,9 +320,7 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
                             break;
                         }
                         let nn = rec_group_nn(rec, m_off);
-                        let bp = rec
-                            .add(b_off)
-                            .cast::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
+                        let bp = rec.add(b_off).cast::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
                         rec = rec.add(gs);
                         if nn == 0 {
                             continue;
@@ -379,8 +348,8 @@ pub unsafe fn sift_opt_get_dim_sparse(
     unsafe {
         use crate::f2::cube::abi::{SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC};
         use crate::f2::cube::cubewire::fold::{
-            DimRecLayout, fast_get_extrema, fast_get_f64, init_ext_entry, read_dim_bins_buf,
-            read_ext_counts_for_diff, read_sparse_nns, slice_or_vec,
+            DimRecLayout, fast_get_extrema, fast_get_f64, init_ext_entry, read_dim_bins_buf, read_ext_counts_for_diff,
+            read_sparse_nns, slice_or_vec,
         };
         let d = sift_opt_get_dim_head(&mut *c, a, i);
         if d.is_null() {
@@ -400,11 +369,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
         let nns = slice_or_vec(&mut stack_nns, &mut heap_nns, ng_u, 0u64);
         let mut stack_diff = [0u32; 256];
         let mut heap_diff = Vec::new();
-        let diff_g = if ar.shape.minmax {
-            slice_or_vec(&mut stack_diff, &mut heap_diff, ng_u, 0u32)
-        } else {
-            &mut []
-        };
+        let diff_g = if ar.shape.minmax { slice_or_vec(&mut stack_diff, &mut heap_diff, ng_u, 0u32) } else { &mut [] };
         let mut stack_bins = [[0u64; 5]; 256];
         let mut heap_bins = Vec::new();
         let want_counts = (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0;
@@ -426,21 +391,8 @@ pub unsafe fn sift_opt_get_dim_sparse(
                 }
             }
             if !mm_test(want_meas, m) {
-                let nn_cnt = if mode == 1 {
-                    u64::from(dr.ngroups)
-                } else {
-                    count_nn_bits(nn_bits, dr.ngroups)
-                };
-                skip_dim_meas_after_mode(
-                    cr,
-                    ar,
-                    dr.ngroups,
-                    m,
-                    nn_cnt,
-                    wire_dim_bins,
-                    float_bits,
-                    ext_mode,
-                );
+                let nn_cnt = if mode == 1 { u64::from(dr.ngroups) } else { count_nn_bits(nn_bits, dr.ngroups) };
+                skip_dim_meas_after_mode(cr, ar, dr.ngroups, m, nn_cnt, wire_dim_bins, float_bits, ext_mode);
                 continue;
             }
             let Some(nn_cnt) = read_sparse_nns(cr, mode, nn_bits, nns) else {
@@ -478,18 +430,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
                     if nn != 0 {
                         let (mn, mx) = fast_get_extrema(cr, flt_wire);
                         let ext = &mut *rec.add(e_off).cast::<SiftScopeGroupExtC>();
-                        init_ext_entry(
-                            &ar.shape,
-                            m,
-                            g,
-                            nn,
-                            mn,
-                            mx,
-                            want_counts,
-                            ext,
-                            diff_g,
-                            &mut nnc,
-                        );
+                        init_ext_entry(&ar.shape, m, g, nn, mn, mx, want_counts, ext, diff_g, &mut nnc);
                     }
                     rec = rec.add(gs);
                 }
@@ -593,10 +534,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
     unsafe {
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
         if !scube_read_header_inner(sec, off, len, &mut h, &mut hlen)? {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope opt rebind: truncated or invalid cube",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: truncated or invalid cube"));
         }
         let (owned, bytes) = crate::f2::cube::bytes_view(sec, off, u64::from(len))?;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
@@ -613,10 +551,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                         sift_scube_free(&mut c);
                     }
                     Ok(false) => {
-                        status = Err(crate::err_of(
-                            SiftStatus::ErrInvariant,
-                            "scope opt rebind: damaged inline cube",
-                        ));
+                        status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: damaged inline cube"));
                     }
                     Err(e) => status = Err(e),
                 }
@@ -629,10 +564,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                     sift_scube_free(&mut c);
                 }
                 Ok(false) => {
-                    status = Err(crate::err_of(
-                        SiftStatus::ErrInvariant,
-                        "scope opt rebind: damaged external cube",
-                    ));
+                    status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: damaged external cube"));
                 }
                 Err(e) => status = Err(e),
             }
@@ -646,16 +578,10 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
             }
             let body_end = hlen + h.comp_len;
             if !src_ext || body_end > len {
-                status = Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope opt rebind: invalid external cube framing",
-                ));
+                status =
+                    Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: invalid external cube framing"));
             } else if let Some((dmask, gmask, dord, gord)) =
-                crate::f2::cube::cubewire::read::decode_ext_tail(
-                    bytes.add(body_end as usize),
-                    len - body_end,
-                    h.flags,
-                )
+                crate::f2::cube::cubewire::read::decode_ext_tail(bytes.add(body_end as usize), len - body_end, h.flags)
             {
                 let body = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), body_end as usize);
                 out.extend_from_slice(body);
@@ -685,10 +611,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                     );
                 }
             } else {
-                status = Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope opt rebind: malformed external reference",
-                ));
+                status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: malformed external reference"));
             }
         }
         if !owned.is_null() {
@@ -710,11 +633,8 @@ unsafe fn rebind_one_opt_frame(
         let (mut fbuf, mut flen) = (ptr::null_mut(), 0u32);
         match opt_stream_read_frame_inner(src, magic, ord, is_dset, false, &mut fbuf, &mut flen) {
             Ok(true) => {
-                let fsl = if flen == 0 {
-                    &[][..]
-                } else {
-                    sift_pg_base::guard::opt_slice(fbuf.cast::<u8>(), flen as usize)
-                };
+                let fsl =
+                    if flen == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(fbuf.cast::<u8>(), flen as usize) };
                 let app = opt_stream_append_inner(dst_stream, fsl);
                 pfree(fbuf);
                 match app {
@@ -771,10 +691,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
         let mut cur_len = crate::c::sift_host_stringinfo_len(blk.cast()) as u32;
         let mut out_buf = Vec::new();
         for cell in &mut cells {
-            if cell.cube_len == orig_all_len
-                && orig_all_len > 0
-                && cbase + u64::from(cell.cube_off) == orig_all_abs
-            {
+            if cell.cube_len == orig_all_len && orig_all_len > 0 && cbase + u64::from(cell.cube_off) == orig_all_abs {
                 cell.cube_off = new_all_rel;
                 cell.cube_len = new_all_len;
                 continue;
@@ -782,14 +699,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
             let cat = cur_len;
             let before = out_buf.len();
             if cell.cube_len > 0 {
-                opt_rebind_cube_vec(
-                    &mut out_buf,
-                    src,
-                    sec,
-                    cbase + u64::from(cell.cube_off),
-                    cell.cube_len,
-                    opt,
-                )?;
+                opt_rebind_cube_vec(&mut out_buf, src, sec, cbase + u64::from(cell.cube_off), cell.cube_len, opt)?;
             }
             let wrote = (out_buf.len() - before) as u32;
             cell.cube_off = cat;

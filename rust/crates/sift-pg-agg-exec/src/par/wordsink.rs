@@ -4,8 +4,7 @@ use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict};
 use crate::c::sift_host_limit_get;
 use crate::common::agg_class_of_oid;
 use crate::consts::{
-    INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR,
-    SAGG_SUM,
+    INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM,
 };
 use crate::par::group::{CSiftParGroupBatch, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::{CSiftParGroupSpec, CSiftStrRef};
@@ -75,19 +74,14 @@ pub unsafe fn sift_par_word_shape(
             return false;
         }
         let (naggs, nkeys) = (sp.naggs, sp.nkeys);
-        let max_keys =
-            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
+        let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         if !(1..=(SIFT_PAR_WORD_AGGS as i32)).contains(&naggs) || nkeys > max_keys {
             return false;
         }
-        sift_pg_base::guard::opt_slice_mut(sh_raw.cast::<u8>(), size_of::<CSiftParWordShape>())
-            .fill(0);
+        sift_pg_base::guard::opt_slice_mut(sh_raw.cast::<u8>(), size_of::<CSiftParWordShape>()).fill(0);
         sh.nk = nkeys;
         let mut strs = 0u32;
-        for (i, c) in sift_pg_base::guard::opt_slice(sp.key, nkeys.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, c) in sift_pg_base::guard::opt_slice(sp.key, nkeys.max(0) as usize).iter().enumerate() {
             if !plain_col(c, via) {
                 return false;
             }
@@ -99,13 +93,9 @@ pub unsafe fn sift_par_word_shape(
             }
         }
         sh.gs.strs = strs;
-        let max_sum =
-            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
+        let max_sum = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let mut nsum = 0i32;
-        for (j, a) in sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (j, a) in sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize).iter().enumerate() {
             sh.n_slot[j] = -1;
             sh.v_slot[j] = -1;
             if a.fclause != 0 || a.nxcols != 0 {
@@ -122,19 +112,11 @@ pub unsafe fn sift_par_word_shape(
             if a.kind != SAGG_COUNT && !(sums && (typid == INT2OID || typid == INT4OID)) {
                 return false;
             }
-            sh.slot[nsum as usize] = CSiftParWordSlot {
-                agg: j as i32,
-                valid: true,
-                _pad0: [0; 3],
-            };
+            sh.slot[nsum as usize] = CSiftParWordSlot { agg: j as i32, valid: true, _pad0: [0; 3] };
             sh.n_slot[j] = nsum as i8;
             nsum += 1;
             if sums {
-                sh.slot[nsum as usize] = CSiftParWordSlot {
-                    agg: j as i32,
-                    valid: false,
-                    _pad0: [0; 3],
-                };
+                sh.slot[nsum as usize] = CSiftParWordSlot { agg: j as i32, valid: false, _pad0: [0; 3] };
                 sh.v_slot[j] = nsum as i8;
                 nsum += 1;
             }
@@ -172,32 +154,17 @@ pub unsafe fn sift_rs_par_words_new(sh_raw: *const CSiftParWordShape, cap: u32) 
         slot_agg.push(slot.agg as usize);
         slot_valid.push(slot.valid);
     }
-    let key = core::array::from_fn(|j| {
-        if j < gs_nk && ((strs >> j) & 1) == 0 {
-            vec![0u64; cap_u]
-        } else {
-            Vec::new()
-        }
-    });
+    let key =
+        core::array::from_fn(|j| if j < gs_nk && ((strs >> j) & 1) == 0 { vec![0u64; cap_u] } else { Vec::new() });
     let str_ref = core::array::from_fn(|j| {
         if j < gs_nk && ((strs >> j) & 1) != 0 {
-            vec![
-                CSiftStrRef {
-                    p: ptr::null(),
-                    len: 0
-                };
-                cap_u
-            ]
+            vec![CSiftStrRef { p: ptr::null(), len: 0 }; cap_u]
         } else {
             Vec::new()
         }
     });
     let inl = core::array::from_fn(|j| {
-        if j < gs_nk && ((strs >> j) & 1) != 0 {
-            vec![0u8; cap_u * INLINE_BYTES]
-        } else {
-            Vec::new()
-        }
+        if j < gs_nk && ((strs >> j) & 1) != 0 { vec![0u8; cap_u * INLINE_BYTES] } else { Vec::new() }
     });
     let sum = (0..nsum).map(|_| vec![0u64; cap_u]).collect();
     Box::into_raw(Box::new(RsParWords {
@@ -259,10 +226,7 @@ pub unsafe fn sift_rs_par_words_sink(
                     let v = VecView::with_len(&*(*keyvec.add(j)), usize::from(sel.n_raw));
                     if ((w.strs >> j) & 1) != 0 {
                         if !v.is_valid(r) {
-                            w.str_ref[j][idx] = CSiftStrRef {
-                                p: ptr::null(),
-                                len: SIFT_STR_NULL,
-                            };
+                            w.str_ref[j][idx] = CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL };
                         } else {
                             let bytes = match v.typed_lane(r) {
                                 Some(SvecSlice::Dict32(codes)) => {
@@ -283,15 +247,9 @@ pub unsafe fn sift_rs_par_words_sink(
                                 let off = idx * INLINE_BYTES;
                                 w.inl[j][off..off + bytes.len()].copy_from_slice(bytes);
                                 let ptr_in = w.inl[j].as_ptr().add(off);
-                                w.str_ref[j][idx] = CSiftStrRef {
-                                    p: ptr_in,
-                                    len: blen,
-                                };
+                                w.str_ref[j][idx] = CSiftStrRef { p: ptr_in, len: blen };
                             } else {
-                                w.str_ref[j][idx] = CSiftStrRef {
-                                    p: bytes.as_ptr(),
-                                    len: blen,
-                                };
+                                w.str_ref[j][idx] = CSiftStrRef { p: bytes.as_ptr(), len: blen };
                             }
                         }
                     } else {
@@ -340,13 +298,7 @@ pub unsafe fn sift_rs_par_words_refused(p: *const RsParWords, err: *mut c_void) 
     unsafe {
         let w = &*p.cast::<RsParWords>();
         if w.serial {
-            sift_err_fill(
-                err.cast(),
-                SIFT_ERR_SERIAL,
-                0,
-                0,
-                c"the NULL key word is the scan's".as_ptr(),
-            );
+            sift_err_fill(err.cast(), SIFT_ERR_SERIAL, 0, 0, c"the NULL key word is the scan's".as_ptr());
             return true;
         }
         if w.full {
@@ -363,24 +315,11 @@ pub unsafe fn sift_rs_par_words_refused(p: *const RsParWords, err: *mut c_void) 
     }
 }
 pub unsafe fn sift_rs_par_words_out(p: *const RsParWords, out_raw: *mut CSiftParGroupBatch) {
-    let (w, out) = unsafe {
-        (
-            &*p.cast::<RsParWords>(),
-            &mut *out_raw.cast::<CSiftParGroupBatch>(),
-        )
-    };
+    let (w, out) = unsafe { (&*p.cast::<RsParWords>(), &mut *out_raw.cast::<CSiftParGroupBatch>()) };
     out.n = w.n as u32;
     for j in 0..SIFT_PAR_GROUP_MAX_KEYS {
-        out.key[j] = if w.key[j].is_empty() {
-            ptr::null()
-        } else {
-            w.key[j].as_ptr()
-        };
-        out.str_vals[j] = if w.str_ref[j].is_empty() {
-            ptr::null()
-        } else {
-            w.str_ref[j].as_ptr()
-        };
+        out.key[j] = if w.key[j].is_empty() { ptr::null() } else { w.key[j].as_ptr() };
+        out.str_vals[j] = if w.str_ref[j].is_empty() { ptr::null() } else { w.str_ref[j].as_ptr() };
     }
     for m in 0..w.nsum {
         out.arg[m] = w.sum[m].as_ptr();

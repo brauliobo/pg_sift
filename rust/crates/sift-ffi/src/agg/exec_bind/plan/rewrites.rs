@@ -7,8 +7,7 @@ pub const PLAN_REWRITES: PlanRewritesHooks = PlanRewritesHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_explain_index: crate::agg::plan::rewrites::path_build::sift_agg_explain_index,
     #[cfg(feature = "host-pg")]
-    sift_agg_make_parallel_path:
-        crate::agg::plan::rewrites::path_build::sift_agg_make_parallel_path,
+    sift_agg_make_parallel_path: crate::agg::plan::rewrites::path_build::sift_agg_make_parallel_path,
     #[cfg(feature = "host-pg")]
     sift_agg_make_path: crate::agg::plan::rewrites::path_build::sift_agg_make_path,
     #[cfg(feature = "host-pg")]

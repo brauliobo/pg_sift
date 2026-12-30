@@ -2,21 +2,17 @@ use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::core_io::sift_f2_block_label;
 use crate::f2::manifest::fsm::page::sift_fsm_root_seal;
 use crate::f2::manifest::fsm::rt_chain::sift_fsm_dir_free;
-use crate::f2::manifest::fsm::rt_release::{
-    meta_pool_drain_inner, reclaim_rel_inner, release_inner,
-};
+use crate::f2::manifest::fsm::rt_release::{meta_pool_drain_inner, reclaim_rel_inner, release_inner};
 use crate::f2::manifest::fsm::slab_sweep::{
-    CRsRelLocator, sift_rs_fsm_alloc_touch_drain, sift_rs_fsm_alloc_touch_subxact,
-    sift_rs_fsm_alloc_touch_track,
+    CRsRelLocator, sift_rs_fsm_alloc_touch_drain, sift_rs_fsm_alloc_touch_subxact, sift_rs_fsm_alloc_touch_track,
 };
 use crate::f2::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, PgXlog, SIFT_FSM_BLKNO, SIFT_PT_FSM_META,
-    pg_call_res, rel_nblocks, sift_f2_pg_cur_subxid, sift_f2_pg_in_xact, sift_f2_pg_log,
-    sift_f2_pg_next_fxid, sift_f2_pg_orphan_hints_get, sift_f2_pg_page_expect_try,
-    sift_f2_pg_phase_visit, sift_f2_pg_recovery, sift_f2_pg_register_alloc_cbs,
-    sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_locator, sift_f2_pg_rel_name,
-    sift_f2_pg_standby_streams, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_unlock,
-    sift_f2_pg_sweep_walk_try, sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, PgXlog, SIFT_FSM_BLKNO, SIFT_PT_FSM_META, pg_call_res,
+    rel_nblocks, sift_f2_pg_cur_subxid, sift_f2_pg_in_xact, sift_f2_pg_log, sift_f2_pg_next_fxid,
+    sift_f2_pg_orphan_hints_get, sift_f2_pg_page_expect_try, sift_f2_pg_phase_visit, sift_f2_pg_recovery,
+    sift_f2_pg_register_alloc_cbs, sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_locator, sift_f2_pg_rel_name,
+    sift_f2_pg_standby_streams, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_unlock, sift_f2_pg_sweep_walk_try,
+    sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
 };
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
@@ -25,8 +21,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_f2_fsm::pages::FsmRootPage;
 use sift_f2_fsm::sweep::{
-    OrphanHintSnapshot, OrphanHints, RelLocator, SweepAbortReason, SweepAccumulator, SweepPlan,
-    check_orphans_safe,
+    OrphanHintSnapshot, OrphanHints, RelLocator, SweepAbortReason, SweepAccumulator, SweepPlan, check_orphans_safe,
 };
 use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmMetaPageData, SiftFsmSlab};
 use sift_f2_manifest::wire::SiftColMetaPageData;
@@ -64,12 +59,7 @@ fn log_pg(level: i32, msg: &str) {
 }
 #[inline]
 fn fsm_meta_ref(root: &[u8; BLCKSZ]) -> &SiftFsmMetaPageData {
-    unsafe {
-        &*root
-            .as_ptr()
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftFsmMetaPageData>()
-    }
+    unsafe { &*root.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftFsmMetaPageData>() }
 }
 pub(crate) unsafe fn sift_fsm_swept_clean_forget(loc: *const CRelFileLocator) {
     if !loc.is_null() {
@@ -82,9 +72,7 @@ unsafe extern "C" fn alloc_xact_cb_rs(event: i32) {
     unsafe { sift_rs_fsm_alloc_touch_drain(clear_only, Some(note_orphans_rs_cb)) };
 }
 unsafe extern "C" fn alloc_subxact_cb_rs(is_abort: bool, my_subid: u32, parent_subid: u32) {
-    unsafe {
-        sift_rs_fsm_alloc_touch_subxact(is_abort, my_subid, parent_subid, Some(note_orphans_rs_cb))
-    };
+    unsafe { sift_rs_fsm_alloc_touch_subxact(is_abort, my_subid, parent_subid, Some(note_orphans_rs_cb)) };
 }
 unsafe extern "C" fn alloc_exit_cb_rs(clear_only: bool) {
     unsafe { sift_rs_fsm_alloc_touch_drain(clear_only, Some(note_orphans_rs_cb)) };
@@ -109,13 +97,7 @@ pub unsafe extern "C" fn sift_fsm_track_alloc(rel: *mut sift_abi::HostRel) {
     }
 }
 fn orphan_hint_read(loc: CRelFileLocator) -> OrphanHintSnapshot {
-    orphan_hints_ref().map_or(
-        OrphanHintSnapshot {
-            slot_seen: 0,
-            overflow_seen: 0,
-        },
-        |t| t.read(to_rel_loc(loc)),
-    )
+    orphan_hints_ref().map_or(OrphanHintSnapshot { slot_seen: 0, overflow_seen: 0 }, |t| t.read(to_rel_loc(loc)))
 }
 pub unsafe extern "C" fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
     let Some(l) = (unsafe { loc.as_ref() }) else {
@@ -141,10 +123,7 @@ pub unsafe fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) -> bool {
                 return Ok(false);
             }
             let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE)?;
-            let meta = &*buf
-                .page
-                .add(SIFT_PAGE_DATA_OFFSET)
-                .cast::<SiftFsmMetaPageData>();
+            let meta = &*buf.page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftFsmMetaPageData>();
             let life = shm_life();
             Ok(life == 0 || meta.swept_start != life)
         })
@@ -165,9 +144,7 @@ fn mark_swept_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let root_buf = lock_and_check_root(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let root = x.register_owned(root_buf, 0)?;
     unsafe {
-        let m = &mut *root
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftFsmMetaPageData>();
+        let m = &mut *root.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftFsmMetaPageData>();
         m.swept_start = shm_life();
         m.pool_lo = 0;
         m.pool_mask = 0;
@@ -201,17 +178,10 @@ struct SweepPass {
 }
 impl SweepPass {
     fn high_water(&self) -> u32 {
-        unsafe { ptr::read_unaligned(self.meta_bytes.as_ptr().cast::<SiftColMetaPageData>()) }
-            .high_water
+        unsafe { ptr::read_unaligned(self.meta_bytes.as_ptr().cast::<SiftColMetaPageData>()) }.high_water
     }
 }
-unsafe extern "C" fn sweep_emit_cb(
-    ctx: *mut c_void,
-    kind: u32,
-    _generation: u64,
-    start: u32,
-    nblocks: u32,
-) {
+unsafe extern "C" fn sweep_emit_cb(ctx: *mut c_void, kind: u32, _generation: u64, start: u32, nblocks: u32) {
     sift_pg_base::ffi_catch_or!((), {
         let s = unsafe { &mut *ctx.cast::<SweepPass>() };
         let k = kind as usize;
@@ -276,28 +246,18 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
             acc.record(0, start, nblocks);
         }
         match acc.finish(hw, &slab_vals)? {
-            SweepPlan::Complete {
-                orphans,
-                total_blocks,
-            } => {
-                pass.orphans = orphans
-                    .into_iter()
-                    .map(|r| (r.start.as_u32(), r.nblocks))
-                    .collect();
+            SweepPlan::Complete { orphans, total_blocks } => {
+                pass.orphans = orphans.into_iter().map(|r| (r.start.as_u32(), r.nblocks)).collect();
                 pass.blocks = total_blocks;
             }
             SweepPlan::Aborted(reason) => {
                 let msg = match reason {
-                    SweepAbortReason::OverlappingNames => {
-                        "two names, or a name and a free list, overlap"
-                    }
+                    SweepAbortReason::OverlappingNames => "two names, or a name and a free list, overlap",
                     SweepAbortReason::PastHighWater => "a name lies past the high-water mark",
                     SweepAbortReason::UnexplainedMajorityOrphans => {
                         "the orphans are over half of the index and no restart or failed writer explains them"
                     }
-                    SweepAbortReason::SecondWalkDisagreed => {
-                        "a second walk named other extents or orphans"
-                    }
+                    SweepAbortReason::SecondWalkDisagreed => "a second walk named other extents or orphans",
                 };
                 pass.why = Some(msg.to_owned());
             }
@@ -316,13 +276,11 @@ fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
             let hw = s.high_water();
             let root_swept = fsm_meta_ref(&s.root).swept_start;
             if s.blocks.saturating_mul(100) > u64::from(hw).saturating_mul(50) {
-                if check_orphans_safe(hw, s.blocks, root_swept, shm_life(), hinted, || true)
-                    .is_err()
-                {
+                if check_orphans_safe(hw, s.blocks, root_swept, shm_life(), hinted, || true).is_err() {
                     s.why = Some(
-                    "the orphans are over half of the index and no restart or failed writer explains them"
-                        .to_owned(),
-                );
+                        "the orphans are over half of the index and no restart or failed writer explains them"
+                            .to_owned(),
+                    );
                     complete = false;
                 } else {
                     let t = run_sweep_walk(rel)?;
@@ -345,10 +303,7 @@ fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
         let relname = rel_name_str(rel);
         if !complete {
             let why = s.why.as_deref().unwrap_or("unknown");
-            log_pg(
-                0,
-                &format!("sift index \"{relname}\": the orphan sweep gave up: {why}"),
-            );
+            log_pg(0, &format!("sift index \"{relname}\": the orphan sweep gave up: {why}"));
             return Ok(0);
         }
         let (blocks, mut parts) = (s.blocks, Vec::new());
@@ -368,25 +323,15 @@ fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
             ),
         );
         if blocks > 0 {
-            let safexid = if sift_f2_pg_standby_streams() {
-                sift_f2_pg_next_fxid()
-            } else {
-                0
-            };
+            let safexid = if sift_f2_pg_standby_streams() { sift_f2_pg_next_fxid() } else { 0 };
             sift_f2_pg_phase_visit(10);
-            let exts: Vec<CSiftExtent> = s
-                .orphans
-                .iter()
-                .map(|&(start, nblocks)| CSiftExtent { start, nblocks })
-                .collect();
+            let exts: Vec<CSiftExtent> =
+                s.orphans.iter().map(|&(start, nblocks)| CSiftExtent { start, nblocks }).collect();
             for chunk in exts.chunks(SIFT_FSM_PAGE_CAP) {
                 release_inner(rel, chunk, safexid)?;
             }
             let _ = reclaim_rel_inner(rel, false, false)?;
-            log_pg(
-                1,
-                &format!("sift index \"{relname}\": the orphan sweep freed {blocks} blocks"),
-            );
+            log_pg(1, &format!("sift index \"{relname}\": the orphan sweep freed {blocks} blocks"));
         }
         let remembered = sift_f2_pg_swept_clean_op(&loc, 2);
         if blocks > 0 || fsm_meta_ref(&s.root).pool_mask != 0 || !remembered {

@@ -1,24 +1,22 @@
 use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
 use crate::crt::host::cb_sql::{
-    PREV_GUARD_START, PREV_OA_HOOK, cache_assign_cb, cache_reclaim_cb, cache_xact_cb, entry_finish,
-    entry_start, forget_del_files, forget_sub_files, guard_exec_start, index_retire_begin,
-    index_retire_xact, object_access, per_node, per_plan, subxact_entry, xact_entry,
+    PREV_GUARD_START, PREV_OA_HOOK, cache_assign_cb, cache_reclaim_cb, cache_xact_cb, entry_finish, entry_start,
+    forget_del_files, forget_sub_files, guard_exec_start, index_retire_begin, index_retire_xact, object_access,
+    per_node, per_plan, subxact_entry, xact_entry,
 };
 use crate::crt::host::leaf::op_par;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, CParCommonHead, CSiftParLeader, CSiftParWorker,
-    DefineCustomIntVariable, DefineCustomStringVariable, ExecutorFinish_hook, ExecutorRun_hook,
-    ExecutorStart_hook, GUC_DISALLOW_IN_AUTO_FILE, GUC_DISALLOW_IN_FILE, GUC_NO_RESET,
-    GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS,
+    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, CParCommonHead, CSiftParLeader, CSiftParWorker, DefineCustomIntVariable,
+    DefineCustomStringVariable, ExecutorFinish_hook, ExecutorRun_hook, ExecutorStart_hook, GUC_DISALLOW_IN_AUTO_FILE,
+    GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS,
     IsTransactionState, MAX_KILOBYTES, PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET, ROW_EXCLUSIVE_LOCK,
-    RegisterSubXactCallback, RegisterXactCallback, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
-    SIFT_MAINT_MAX_WORKERS, SetConfigOption, create_upper_paths_hook, object_access_hook,
-    planner_hook, set_join_pathlist_hook, set_rel_pathlist_hook, sift_backend_cache_kb,
-    sift_col_track_init, sift_library_build, sift_log_min_duration, sift_maint_assign_max_workers,
-    sift_maint_aux_workers, sift_max_maint_workers_val, sift_max_server_memory_usage,
-    sift_r3_before_hooks, sift_r3_pg_explain_init, sift_r3_pg_rel_info_hook_sync,
-    sift_r3_session_build_val, sift_r3_sift_hooks, sift_shared_cache_kb, table_close,
+    RegisterSubXactCallback, RegisterXactCallback, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_MAINT_MAX_WORKERS,
+    SetConfigOption, create_upper_paths_hook, object_access_hook, planner_hook, set_join_pathlist_hook,
+    set_rel_pathlist_hook, sift_backend_cache_kb, sift_col_track_init, sift_library_build, sift_log_min_duration,
+    sift_maint_assign_max_workers, sift_maint_aux_workers, sift_max_maint_workers_val, sift_max_server_memory_usage,
+    sift_r3_before_hooks, sift_r3_pg_explain_init, sift_r3_pg_rel_info_hook_sync, sift_r3_session_build_val,
+    sift_r3_sift_hooks, sift_shared_cache_kb, table_close,
 };
 #[cfg(feature = "testing")]
 use crate::crt::host::pg_syms::{ProcessUtility_hook, on_proc_exit};
@@ -76,22 +74,14 @@ pub(crate) unsafe fn wrk_reg_bgw(
 }
 pub(crate) fn wrk_subject_db() -> Result<*mut core::ffi::c_char, SiftError> {
     unsafe {
-        let db =
-            crate::crt::host::pg_syms::get_database_name(crate::crt::host::pg_syms::MyDatabaseId);
-        if db.is_null() {
-            pg::sift_crt_pg_strdup(c"db".as_ptr())
-        } else {
-            Ok(db)
-        }
+        let db = crate::crt::host::pg_syms::get_database_name(crate::crt::host::pg_syms::MyDatabaseId);
+        if db.is_null() { pg::sift_crt_pg_strdup(c"db".as_ptr()) } else { Ok(db) }
     }
 }
 pub(crate) fn par_enter(a_u0: u64) -> Result<*mut HostParallelLeader, SiftError> {
     unsafe {
-        let rl = &mut *pg::sift_crt_pg_alloc_zero(
-            ptr::null_mut(),
-            mem::size_of::<CR3ParLeader>() as u64,
-        )?
-        .cast::<CR3ParLeader>();
+        let rl = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CR3ParLeader>() as u64)?
+            .cast::<CR3ParLeader>();
         rl.pushed_active = pg::sift_crt_pg_push_snapshot()?;
         rl.pub_ldr.snapshot = pg::sift_crt_pg_worker_snapshot(u64::from(a_u0 != 0))?.cast();
         let _ = pg::sift_crt_pg_enter_parallel()?;
@@ -112,19 +102,11 @@ pub(crate) unsafe fn par_setup(
         let (worker, snapshot) = (a_p1, a_p2);
         let (shared_sz, parts_sz, nworkers) = (a_u0 as usize, a_u1 as usize, a_i0 as c_int);
         let (mut wal_bytes, mut buffer_bytes) = (0u64, 0u64);
-        ldr.pcxt = pg::sift_crt_pg_parallel_create(
-            worker.cast(),
-            i64::from(nworkers),
-            &mut wal_bytes,
-            &mut buffer_bytes,
-        )?
-        .cast();
+        ldr.pcxt =
+            pg::sift_crt_pg_parallel_create(worker.cast(), i64::from(nworkers), &mut wal_bytes, &mut buffer_bytes)?
+                .cast();
         let (wal_bytes, buffer_bytes) = (wal_bytes as usize, buffer_bytes as usize);
-        let snap_sz = if snapshot.is_null() {
-            0
-        } else {
-            pg::sift_crt_pg_snapshot_space(snapshot.cast())? as usize
-        };
+        let snap_sz = if snapshot.is_null() { 0 } else { pg::sift_crt_pg_snapshot_space(snapshot.cast())? as usize };
         let prog = progress_ops::sift_progress_plan(nworkers);
         let mut szs = [0usize; 6];
         let mut nchunks = 0usize;
@@ -142,12 +124,8 @@ pub(crate) unsafe fn par_setup(
         }
         push_sz(wal_bytes);
         push_sz(buffer_bytes);
-        let ok = pg::sift_crt_pg_parallel_init(
-            ldr.pcxt.cast(),
-            szs.as_mut_ptr().cast(),
-            nchunks as u64,
-            nchunks as i64,
-        )?;
+        let ok =
+            pg::sift_crt_pg_parallel_init(ldr.pcxt.cast(), szs.as_mut_ptr().cast(), nchunks as u64, nchunks as i64)?;
         if ok == 0 {
             crate::crt::progress_ops::sift_progress_launched(0);
             par_end(a_p0);
@@ -157,11 +135,8 @@ pub(crate) unsafe fn par_setup(
             pg::sift_crt_pg_toc_insert(ldr.pcxt.cast(), key, bytes as u64)
         };
         if prog.slot >= 0 {
-            *alloc_ins(
-                SIFT_PAR_KEY_PROGRESS,
-                mem::size_of::<progress::CProgressHandle>(),
-            )?
-            .cast::<progress::CProgressHandle>() = prog;
+            *alloc_ins(SIFT_PAR_KEY_PROGRESS, mem::size_of::<progress::CProgressHandle>())?
+                .cast::<progress::CProgressHandle>() = prog;
         }
         ldr.shared = alloc_ins(SIFT_PAR_KEY_SHARED, shared_sz)?.cast();
         ldr.parts = alloc_ins(SIFT_PAR_KEY_PARTS, parts_sz)?.cast();
@@ -178,8 +153,7 @@ pub(crate) unsafe fn par_launch_wrk(a_p0: *mut HostParallelLeader) -> Result<c_i
     unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
         let common = &mut *ldr.shared.cast::<CParCommonHead>();
-        ldr.paced =
-            crate::crt::host::pg_syms::sift_f2_pace_capture(common.pace.as_mut_ptr().cast());
+        ldr.paced = crate::crt::host::pg_syms::sift_f2_pace_capture(common.pace.as_mut_ptr().cast());
         let n = pg::sift_crt_pg_parallel_launch(ldr.pcxt.cast())? as c_int;
         progress_ops::sift_progress_launched(n);
         #[cfg(feature = "testing")]
@@ -216,11 +190,7 @@ pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader) -> Result<(), SiftE
             let nw = *ldr.pcxt.cast::<u8>().add(28).cast::<c_int>() as usize;
             let mut worker_wal = 0u64;
             for i in 0..nw {
-                let ac = match pg::sift_crt_pg_instr_accum(
-                    ldr.bufferusage.cast(),
-                    ldr.walusage.cast(),
-                    i as i64,
-                ) {
+                let ac = match pg::sift_crt_pg_instr_accum(ldr.bufferusage.cast(), ldr.walusage.cast(), i as i64) {
                     Ok(v) => v,
                     Err(e) => {
                         progress_ops::sift_progress_resume();
@@ -295,11 +265,7 @@ pub(crate) unsafe fn par_wrk_begin(a_p0: *mut u8, a_p1: *mut u8) -> Result<(), S
             w.indexlock = ACCESS_SHARE_LOCK;
             w.info = ptr::null_mut();
         } else if c.indexrelid == 0 {
-            w.heaplock = if c.heaplock != 0 {
-                c.heaplock
-            } else {
-                ROW_EXCLUSIVE_LOCK
-            };
+            w.heaplock = if c.heaplock != 0 { c.heaplock } else { ROW_EXCLUSIVE_LOCK };
             w.heap = crate::crt::host::open_table(c.heaprelid, w.heaplock)?.cast();
             w.index = ptr::null_mut();
             w.info = ptr::null_mut();
@@ -310,10 +276,8 @@ pub(crate) unsafe fn par_wrk_begin(a_p0: *mut u8, a_p1: *mut u8) -> Result<(), S
                 w.indexlock = 0;
                 w.info = ptr::null_mut();
             } else {
-                w.index =
-                    crate::crt::host::leaf::op::open_index_lock(c.indexrelid, w.indexlock)?.cast();
-                w.info =
-                    pg::sift_crt_pg_build_info(w.index.cast(), u64::from(c.isconcurrent))?.cast();
+                w.index = crate::crt::host::leaf::op::open_index_lock(c.indexrelid, w.indexlock)?.cast();
+                w.info = pg::sift_crt_pg_build_info(w.index.cast(), u64::from(c.isconcurrent))?.cast();
             }
         }
         w.restored = !snap_raw.is_null();
@@ -328,10 +292,7 @@ pub(crate) unsafe fn par_wrk_begin(a_p0: *mut u8, a_p1: *mut u8) -> Result<(), S
             && !kp.is_null()
         {
             let h = *kp.cast::<progress::CProgressHandle>();
-            progress_ops::sift_progress_attach(
-                h,
-                crate::crt::host::pg_syms::ParallelWorkerNumber + 1,
-            );
+            progress_ops::sift_progress_attach(h, crate::crt::host::pg_syms::ParallelWorkerNumber + 1);
         }
         Ok(())
     }
@@ -342,13 +303,9 @@ pub(crate) unsafe fn par_wrk_end(a_p0: *mut u8) {
         crate::crt::host::pg_syms::sift_f2_pace_detach_parallel();
         progress_ops::sift_progress_detach();
         if !w.toc.is_null() {
-            let toc_lk = |key: u64| -> *mut u8 {
-                pg::sift_crt_pg_toc_lookup(w.toc.cast(), key, 1).unwrap_or(ptr::null_mut())
-            };
-            let (bu, wu) = (
-                toc_lk(SIFT_PAR_KEY_BUFFERUSAGE),
-                toc_lk(SIFT_PAR_KEY_WALUSAGE),
-            );
+            let toc_lk =
+                |key: u64| -> *mut u8 { pg::sift_crt_pg_toc_lookup(w.toc.cast(), key, 1).unwrap_or(ptr::null_mut()) };
+            let (bu, wu) = (toc_lk(SIFT_PAR_KEY_BUFFERUSAGE), toc_lk(SIFT_PAR_KEY_WALUSAGE));
             if !bu.is_null() && !wu.is_null() {
                 let _ = pg::sift_crt_pg_instr_end(bu.cast(), wu.cast());
             }
@@ -395,28 +352,23 @@ pub(crate) fn init_explain() {
 pub(crate) fn init_build_guard() {
     unsafe {
         DefineCustomStringVariable(
-                    c"sift.session_build".as_ptr(),
-                    c"The build of pg_sift this session loaded; its parallel workers must run the same one.".as_ptr(),
-                    ptr::null(),
-                    &raw mut sift_r3_session_build_val,
-                    c"".as_ptr(),
-                    PGC_SUSET,
-                    GUC_NO_SHOW_ALL
-                        | GUC_NOT_IN_SAMPLE
-                        | GUC_NO_RESET
-                        | GUC_NO_RESET_ALL
-                        | GUC_DISALLOW_IN_FILE
-                        | GUC_DISALLOW_IN_AUTO_FILE,
-                    Some(pg::sift_crt_pg_session_check),
-                    None,
-                    None,
-                );
-        SetConfigOption(
             c"sift.session_build".as_ptr(),
-            sift_library_build(),
+            c"The build of pg_sift this session loaded; its parallel workers must run the same one.".as_ptr(),
+            ptr::null(),
+            &raw mut sift_r3_session_build_val,
+            c"".as_ptr(),
             PGC_SUSET,
-            PGC_S_OVERRIDE,
+            GUC_NO_SHOW_ALL
+                | GUC_NOT_IN_SAMPLE
+                | GUC_NO_RESET
+                | GUC_NO_RESET_ALL
+                | GUC_DISALLOW_IN_FILE
+                | GUC_DISALLOW_IN_AUTO_FILE,
+            Some(pg::sift_crt_pg_session_check),
+            None,
+            None,
         );
+        SetConfigOption(c"sift.session_build".as_ptr(), sift_library_build(), PGC_SUSET, PGC_S_OVERRIDE);
         PREV_GUARD_START.with(|c| c.set(ExecutorStart_hook));
         ExecutorStart_hook = Some(guard_exec_start);
     }
@@ -426,8 +378,7 @@ pub(crate) fn init_census() {
     unsafe {
         DefineCustomIntVariable(
             c"sift.test_mem_census_kb".as_ptr(),
-            c"Log a memory census line when kept memory grows by at least this many kB (-1: off)."
-                .as_ptr(),
+            c"Log a memory census line when kept memory grows by at least this many kB (-1: off).".as_ptr(),
             ptr::null(),
             &raw mut crate::crt::host::pg_syms::sift_r3_census_kb_val,
             -1,
@@ -616,19 +567,19 @@ pub(crate) fn init_shm_budget() {
                     None,
                 );
         DefineCustomIntVariable(
-                    c"sift.max_server_memory_usage".as_ptr(),
-                    c"Cluster-wide memory admission cap across per-backend caches and operators (0: unbounded).".as_ptr(),
-                    c"Triggers spill/backpressure above 80% and refuses new cache growth at 100% before OOM.".as_ptr(),
-                    &raw mut sift_max_server_memory_usage,
-                    0,
-                    0,
-                    MAX_KILOBYTES,
-                    PGC_SUSET,
-                    GUC_UNIT_KB,
-                    None,
-                    Some(crate::crt::host::cb_sql::shm_max_mem_assign_cb),
-                    None,
-                );
+            c"sift.max_server_memory_usage".as_ptr(),
+            c"Cluster-wide memory admission cap across per-backend caches and operators (0: unbounded).".as_ptr(),
+            c"Triggers spill/backpressure above 80% and refuses new cache growth at 100% before OOM.".as_ptr(),
+            &raw mut sift_max_server_memory_usage,
+            0,
+            0,
+            MAX_KILOBYTES,
+            PGC_SUSET,
+            GUC_UNIT_KB,
+            None,
+            Some(crate::crt::host::cb_sql::shm_max_mem_assign_cb),
+            None,
+        );
         #[cfg(feature = "testing")]
         DefineCustomBoolVariable(
             c"sift.enable_shared_cache".as_ptr(),

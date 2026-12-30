@@ -2,27 +2,24 @@ pub mod dict;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::{CColIn, CPartBuf};
 use crate::f2::storage::abi::granule::{
-    CChunkOpts, CChunkRef, CGranulePartDict, CStringInfoData, GRANULE_FRAME_ROWS,
-    SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE,
-    sift_f2d_gran_part_buf_zero,
+    CChunkOpts, CChunkRef, CGranulePartDict, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_FSST_CHECKPOINT_MAGIC,
+    SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, sift_f2d_gran_part_buf_zero,
 };
 use crate::f2::storage::abi::granule_gp::{
     CChunkSplice, CChunkSplices, CR3DictEnc, SIFT_CELL_STR, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16,
-    SIFT_CENC_INTERVAL16, SIFT_CENC_NUM128, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
-    SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHINT_AUTO,
-    SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM128, SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
-    SIFT_CHUNK_WIDE_STR_MIN, SIFT_DICT_PART_MAX, SIFT_ENC_FRAMED, SIFT_ENC_PART_DICT,
+    SIFT_CENC_INTERVAL16, SIFT_CENC_NUM128, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE,
+    SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHINT_AUTO, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM128, SIFT_CHINT_UUID,
+    SIFT_CHINT_VIEW, SIFT_CHUNK_WIDE_STR_MIN, SIFT_DICT_PART_MAX, SIFT_ENC_FRAMED, SIFT_ENC_PART_DICT,
     SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_fsst_train, sift_r3_alloc_aligned,
     sift_r3_fsst_put_table_try, sift_r3_sb_char, tier_is_cold,
 };
 use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, invalid_err, limit_err, scope_alloc, scope_alloc_huge, scope_alloc_t,
-    scope_free,
+    MAX_ALLOC_SIZE, invalid_err, limit_err, scope_alloc, scope_alloc_huge, scope_alloc_t, scope_free,
 };
 use crate::f2::storage::granule::enc::{
-    cc_blob_put_impl, cc_policy_tier_impl, chunk_put_unwrapped_impl, put_cc_ints_impl, sb_append,
-    sb_append_raw, sb_free, sb_init, sb_pad8,
+    cc_blob_put_impl, cc_policy_tier_impl, chunk_put_unwrapped_impl, put_cc_ints_impl, sb_append, sb_append_raw,
+    sb_free, sb_init, sb_pad8,
 };
 use crate::f2::storage::granule::frame::sift_rs_frames_put;
 use core::ffi::{c_char, c_int};
@@ -44,19 +41,11 @@ const UUID_PREFIX_MAX: usize = 8;
 #[inline]
 pub(crate) fn xp_len(col: &CColIn, i: usize) -> u32 {
     let xp = col_in_xplen(col);
-    if xp.is_null() {
-        0
-    } else {
-        unsafe { *xp.add(i) }
-    }
+    if xp.is_null() { 0 } else { unsafe { *xp.add(i) } }
 }
 #[inline]
 unsafe fn slice_of<'a>(p: *const c_char, len: u32) -> &'a [u8] {
-    if len == 0 || p.is_null() {
-        &[]
-    } else {
-        unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) }
-    }
+    if len == 0 || p.is_null() { &[] } else { unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) } }
 }
 fn cc_encode_strs_to_sb(
     out: &mut CStringInfoData,
@@ -81,9 +70,7 @@ fn cc_encode_strs_to_sb(
             out_len: &mut len_out,
             out_cap: &mut cap_out,
         });
-        crate::f2::storage::granule::enc::finish_cc_encode_buf(
-            out, result, ptr_out, len_out, cap_out,
-        )?;
+        crate::f2::storage::granule::enc::finish_cc_encode_buf(out, result, ptr_out, len_out, cap_out)?;
         Ok(used_dict)
     }
 }
@@ -175,23 +162,9 @@ pub(crate) fn put_dict(
                 sb_append_raw(&mut bytes, sp.cast::<u8>(), sl)?;
                 off[d + 1] = bytes.len as u32;
             }
-            let mut pol = SiftCcPolicy {
-                mode: 0,
-                alg: 0,
-                level: 0,
-                explicit_encs: 0,
-                encs: 0,
-                fast_decode: 0,
-            };
+            let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
             cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
-            let _ = cc_encode_strs_to_sb(
-                &mut blob,
-                off.as_ptr(),
-                bytes.data,
-                nd as u32,
-                &pol,
-                ptr::null(),
-            )?;
+            let _ = cc_encode_strs_to_sb(&mut blob, off.as_ptr(), bytes.data, nd as u32, &pol, ptr::null())?;
             let hdr: [u32; 2] = [nd as u32, 0];
             sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
             let _ = cc_blob_put_impl(s, &blob)?;
@@ -245,21 +218,12 @@ fn put_block_frames(
         sift_rs_frames_put(s, nn, |frame, first, count| {
             let start = first as usize;
             let base = offsets[start];
-            let off: Vec<_> = offsets[start..=start + count as usize]
-                .iter()
-                .map(|v| v - base)
-                .collect();
+            let off: Vec<_> = offsets[start..=start + count as usize].iter().map(|v| v - base).collect();
             let mut blob = crate::f2::storage::granule::enc::sb_zeroed();
             sb_init(&mut blob)?;
-            let result = cc_encode_strs_to_sb(
-                &mut blob,
-                off.as_ptr(),
-                bytes.add(base as usize),
-                count as u32,
-                pol,
-                ptr::null(),
-            )
-            .and_then(|_| cc_blob_put_impl(frame, &blob).map(|_| ()));
+            let result =
+                cc_encode_strs_to_sb(&mut blob, off.as_ptr(), bytes.add(base as usize), count as u32, pol, ptr::null())
+                    .and_then(|_| cc_blob_put_impl(frame, &blob).map(|_| ()));
             sb_free(&mut blob);
             result
         })
@@ -287,11 +251,7 @@ pub(crate) fn put_block(
                 off[k] = total as u32;
             }
         }
-        let max_ok = if opt.framed {
-            total <= u32::MAX as u64
-        } else {
-            total < MAX_ALLOC_SIZE as u64
-        };
+        let max_ok = if opt.framed { total <= u32::MAX as u64 } else { total < MAX_ALLOC_SIZE as u64 };
         if !max_ok {
             return Err(invalid_err(format!("string block has {total} bytes")));
         }
@@ -306,64 +266,29 @@ pub(crate) fn put_block(
             if isnull.is_empty() || !isnull[i] {
                 let sl = len[i] as usize;
                 if sl > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        p[i].cast::<u8>(),
-                        bytes.cast::<u8>().add(off[k2] as usize),
-                        sl,
-                    );
+                    sift_pg_base::guard::copy_opt(p[i].cast::<u8>(), bytes.cast::<u8>().add(off[k2] as usize), sl);
                 }
                 k2 += 1;
             }
         }
-        let mut pol = SiftCcPolicy {
-            mode: 0,
-            alg: 0,
-            level: 0,
-            explicit_encs: 0,
-            encs: 0,
-            fast_decode: 0,
-        };
+        let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
         cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
         let res: Result<u16, SiftError> = (|| {
             if opt.framed {
                 put_block_frames(s, nn, &off, bytes, &pol)?;
                 return Ok(SIFT_ENC_FRAMED);
             }
-            let mut blob = CStringInfoData {
-                data: ptr::null_mut(),
-                len: 0,
-                maxlen: 0,
-                cursor: 0,
-                pad: 0,
-            };
+            let mut blob = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
             sb_init(&mut blob)?;
             let mut mods = 0u16;
             let r2: Result<u16, SiftError> = (|| {
-                let _ = cc_encode_strs_to_sb(
-                    &mut blob,
-                    off.as_ptr(),
-                    bytes.cast_const(),
-                    nn as u32,
-                    &pol,
-                    ptr::null(),
-                )?;
+                let _ =
+                    cc_encode_strs_to_sb(&mut blob, off.as_ptr(), bytes.cast_const(), nn as u32, &pol, ptr::null())?;
                 if !opt.cdict.is_null() {
-                    let mut zblob = CStringInfoData {
-                        data: ptr::null_mut(),
-                        len: 0,
-                        maxlen: 0,
-                        cursor: 0,
-                        pad: 0,
-                    };
+                    let mut zblob = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
                     sb_init(&mut zblob)?;
-                    let zr = cc_encode_strs_to_sb(
-                        &mut zblob,
-                        off.as_ptr(),
-                        bytes.cast_const(),
-                        nn as u32,
-                        &pol,
-                        opt.cdict,
-                    );
+                    let zr =
+                        cc_encode_strs_to_sb(&mut zblob, off.as_ptr(), bytes.cast_const(), nn as u32, &pol, opt.cdict);
                     match zr {
                         Ok(used) if used && zblob.len < blob.len => {
                             sb_free(&mut blob);
@@ -378,13 +303,7 @@ pub(crate) fn put_block(
                     }
                 }
                 if opt.framed_large && nn >= (GRANULE_FRAME_ROWS * 2) as i32 && total >= 16384 {
-                    let mut framed = CStringInfoData {
-                        data: ptr::null_mut(),
-                        len: 0,
-                        maxlen: 0,
-                        cursor: 0,
-                        pad: 0,
-                    };
+                    let mut framed = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
                     sb_init(&mut framed)?;
                     let result = put_block_frames(&mut framed, nn, &off, bytes, &pol);
                     if let Err(error) = result {
@@ -491,18 +410,9 @@ pub(crate) fn put_fsst(
     }
 }
 #[inline]
-pub(crate) fn fsst_beats_block(
-    fsst_len: usize,
-    block_len: usize,
-    tier: c_int,
-    block_framed: bool,
-) -> bool {
+pub(crate) fn fsst_beats_block(fsst_len: usize, block_len: usize, tier: c_int, block_framed: bool) -> bool {
     if tier == SIFT_TIER_COLD_L2 {
-        if block_framed {
-            (fsst_len as u64) * 100 <= (block_len as u64) * 105
-        } else {
-            fsst_len <= block_len
-        }
+        if block_framed { (fsst_len as u64) * 100 <= (block_len as u64) * 105 } else { fsst_len <= block_len }
     } else {
         block_len * 4 > fsst_len * 3
     }
@@ -522,12 +432,7 @@ pub(crate) fn put_cold_strs(
         let mods = put_block(&mut block, col.s, col.slen, col.isnull, n, nn, opt)?;
         let use_fsst = opt.alg >= 0
             && put_fsst(&mut fsst, col, n, nn, opt)?
-            && fsst_beats_block(
-                fsst.len as usize,
-                block.len as usize,
-                opt.tier,
-                (mods & SIFT_ENC_FRAMED) != 0,
-            );
+            && fsst_beats_block(fsst.len as usize, block.len as usize, opt.tier, (mods & SIFT_ENC_FRAMED) != 0);
         if use_fsst {
             sb_append_raw(s, fsst.data.cast::<u8>(), fsst.len as usize)?;
             Ok(SIFT_CENC_STR_FSST)
@@ -562,23 +467,14 @@ pub(crate) fn put_part_fsst(
         let (mut total, mut k) = (0u32, 0usize);
         for i in 0..n as usize {
             if col.isnull.is_null() || !*col.isnull.add(i) {
-                let cl = sift_fsst_encode(
-                    opt.fsst.cast(),
-                    *col.s.add(i),
-                    *col.slen.add(i),
-                    enc.add(total as usize),
-                );
+                let cl = sift_fsst_encode(opt.fsst.cast(), *col.s.add(i), *col.slen.add(i), enc.add(total as usize));
                 coded[k] = cl as i64;
                 total += cl;
                 k += 1;
             }
         }
         let pays = (total as u64) * 100 <= raw * 92;
-        let r = if pays {
-            put_fsst_payload(s, [raw as u32, total], &coded, enc, nn, opt)
-        } else {
-            Ok(())
-        };
+        let r = if pays { put_fsst_payload(s, [raw as u32, total], &coded, enc, nn, opt) } else { Ok(()) };
         scope_free(enc);
         r?;
         Ok(pays)
@@ -597,19 +493,10 @@ pub(crate) fn put_view(
         let isnull = opt_slice(isnull, n as usize);
         let len = opt_slice(len, n as usize);
         let vbytes = (nn as usize) * 16;
-        let views = crate::f2::storage::common::alloc_ptr(|eb| {
-            sift_r3_alloc_aligned(vbytes.max(16), 16, eb)
-        })?
-        .cast::<u8>();
-        sift_pg_base::guard::opt_slice_mut(views, vbytes)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-        let mut heap = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
+        let views =
+            crate::f2::storage::common::alloc_ptr(|eb| sift_r3_alloc_aligned(vbytes.max(16), 16, eb))?.cast::<u8>();
+        sift_pg_base::guard::opt_slice_mut(views, vbytes).fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        let mut heap = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         let r = (|| {
             sb_init(&mut heap)?;
             let mut k = 0usize;

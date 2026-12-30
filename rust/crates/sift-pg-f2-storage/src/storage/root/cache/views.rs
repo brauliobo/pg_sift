@@ -1,8 +1,7 @@
 use super::{
     CPlanCardPart, CSiftPlanSnapshot, sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try,
-    sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read,
-    sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_plan_card_replace,
-    sift_plan_snapshot_account,
+    sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read, sift_f2s3_cache_scope_map_sizeof,
+    sift_f2s3_cache_scope_map_write, sift_plan_card_replace, sift_plan_snapshot_account,
 };
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::leaf;
@@ -11,9 +10,7 @@ use crate::f2::storage::source_root::sift_f2rs_scope_ord_position;
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{
-    SiftCardStatsView, SiftF2ScopeLayout, SiftScopeBaseBins, SiftScopeMapMeasures,
-};
+use sift_abi::handles::{SiftCardStatsView, SiftF2ScopeLayout, SiftScopeBaseBins, SiftScopeMapMeasures};
 fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
     unsafe {
         let mut steps = 0u64;
@@ -22,16 +19,11 @@ fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
         pos
     }
 }
-pub unsafe extern "C" fn sift_plan_card_built(
-    snap: *const CSiftPlanSnapshot,
-    schema_hash: u32,
-) -> bool {
+pub unsafe extern "C" fn sift_plan_card_built(snap: *const CSiftPlanSnapshot, schema_hash: u32) -> bool {
     let s = unsafe { &*snap };
     s.card_built && s.card_schema_hash == schema_hash
 }
-pub unsafe extern "C" fn sift_plan_card_get(
-    snap: *const CSiftPlanSnapshot,
-) -> *const SiftCardStatsView {
+pub unsafe extern "C" fn sift_plan_card_get(snap: *const CSiftPlanSnapshot) -> *const SiftCardStatsView {
     unsafe { (*snap).card_view.cast() }
 }
 pub unsafe extern "C" fn sift_plan_card_put(
@@ -140,12 +132,7 @@ pub unsafe fn sift_plan_scope_map_put(
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
                     let mut p = ptr::null_mut();
-                    sift_f2s3_tail_mcxt_alloc_in_try(
-                        sr.cx.cast(),
-                        (n as usize) * elem_sz,
-                        true,
-                        &mut p,
-                    )?;
+                    sift_f2s3_tail_mcxt_alloc_in_try(sr.cx.cast(), (n as usize) * elem_sz, true, &mut p)?;
                     sr.scope_maps = p;
                     sr.nscope_maps = n;
                     Ok(())
@@ -238,13 +225,6 @@ pub unsafe fn sift_plan_preagg_set_cov(
     cov: f64,
 ) {
     unsafe {
-        sift_f2s3_cache_preagg_set_cov(
-            (*snap).preagg.cast(),
-            part_gen,
-            header_blk,
-            schema_hash,
-            cube,
-            cov,
-        );
+        sift_f2s3_cache_preagg_set_cov((*snap).preagg.cast(), part_gen, header_blk, schema_hash, cube, cov);
     }
 }

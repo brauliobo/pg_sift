@@ -1,6 +1,5 @@
 use super::decl::{
-    SIFT_COLK_GROUP, SiftColDef, SiftColSchema, c_col_to_safe_meta, c_schema_to_safe, cstr_str,
-    host_alloc_cstr,
+    SIFT_COLK_GROUP, SiftColDef, SiftColSchema, c_col_to_safe_meta, c_schema_to_safe, cstr_str, host_alloc_cstr,
 };
 use super::soa_pack::SiftPreaggSketchSpec;
 use crate::f2::preagg::common::host_alloc_array;
@@ -8,8 +7,8 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_f2_preagg::path::{
-    ListLookupDecl, MeasureFn, PreaggPathMeasure, PreaggPathSpec, dimension_kind, filter_kind,
-    validate_paths, validate_sketch_path,
+    ListLookupDecl, MeasureFn, PreaggPathMeasure, PreaggPathSpec, dimension_kind, filter_kind, validate_paths,
+    validate_sketch_path,
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_DIMS;
 /// C-ABI mirror of `SiftListLookupDecl` in `src/col/api/predicate.h`.
@@ -67,11 +66,7 @@ pub struct SiftPreaggPaths {
 }
 #[inline]
 unsafe fn opt_cstr(p: *const c_char) -> Option<String> {
-    if p.is_null() {
-        None
-    } else {
-        Some(unsafe { cstr_str(p) }.to_owned())
-    }
+    if p.is_null() { None } else { Some(unsafe { cstr_str(p) }.to_owned()) }
 }
 fn measure_fn_from_u32(v: u32) -> MeasureFn {
     match v {
@@ -160,14 +155,8 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
             let list_lookup = sp.list_lookup.as_ref().map(|ll| ListLookupDecl {
                 list_path: opt_cstr(ll.list_path.cast_const()),
                 fk: cstr_str(ll.fk.cast_const()).to_owned(),
-                raw: [
-                    opt_cstr(ll.raw[0].cast_const()),
-                    opt_cstr(ll.raw[1].cast_const()),
-                ],
-                out: [
-                    opt_cstr(ll.out[0].cast_const()),
-                    opt_cstr(ll.out[1].cast_const()),
-                ],
+                raw: [opt_cstr(ll.raw[0].cast_const()), opt_cstr(ll.raw[1].cast_const())],
+                out: [opt_cstr(ll.out[0].cast_const()), opt_cstr(ll.out[1].cast_const())],
                 bypass: opt_cstr(ll.bypass.cast_const()),
             });
             PreaggPathSpec {
@@ -207,10 +196,7 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
             bucket: resolved.bucket.map_or(-1, |b| b as i32),
             enum_leaf: resolved.enum_leaf.map_or(-1, |e| e as i32),
             fk: resolved.fk.map_or(-1, |f| f as i32),
-            raw: [
-                resolved.raw[0].map_or(-1, |r| r as i32),
-                resolved.raw[1].map_or(-1, |r| r as i32),
-            ],
+            raw: [resolved.raw[0].map_or(-1, |r| r as i32), resolved.raw[1].map_or(-1, |r| r as i32)],
             bypass: resolved.bypass.map_or(-1, |b| b as i32),
         };
         ptr::null()
@@ -231,12 +217,7 @@ pub unsafe extern "C" fn sift_preagg_sketch_path(
         let grp = (group >= 0).then_some(group as usize);
         match validate_sketch_path(&schema, grp, nm, kll, k) {
             Ok(spec) => {
-                *out = SiftPreaggSketchSpec {
-                    leaf: spec.leaf,
-                    kind: spec.kind,
-                    k: spec.k,
-                    pad: spec.pad,
-                };
+                *out = SiftPreaggSketchSpec { leaf: spec.leaf, kind: spec.kind, k: spec.k, pad: spec.pad };
                 ptr::null()
             }
             Err(e) => host_alloc_cstr(&e.to_string()),

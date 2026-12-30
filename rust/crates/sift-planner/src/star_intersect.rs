@@ -153,11 +153,7 @@ impl<'a> StarIntersectPlan<'a> {
                 continue;
             }
             for e in (d + 1)..nd {
-                if !self.dims[e].eligible
-                    || dominated[e]
-                    || self.dims[e].nkeys < 2
-                    || !self.same_key_set(d, e)
-                {
+                if !self.dims[e].eligible || dominated[e] || self.dims[e].nkeys < 2 || !self.same_key_set(d, e) {
                     continue;
                 }
                 if self.dims[e].ndistinct < self.dims[d].ndistinct {

@@ -6,18 +6,14 @@ use core::ptr;
 use sift_col_api::agg_join::{common, dim_guard, dim_guard_tree};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt;
-use sift_pg_agg_plan::plan::abi::join::{
-    CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS,
-};
+use sift_pg_agg_plan::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_agg_plan::plan::join::pg::{
-    OID_DATE, OID_TEXT, list_append, list_free, list_len, list_make_ptrs, p_u64, pc_u64,
-    pg_copy_object, pg_equal, pg_expr_type, pg_node_tag,
+    OID_DATE, OID_TEXT, list_append, list_free, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_equal,
+    pg_expr_type, pg_node_tag,
 };
-use sift_planner::join::order_plan::{
-    TdClassifyAboveJoinArgs, td_classify_above_join, td_schedule_dims,
-};
+use sift_planner::join::order_plan::{TdClassifyAboveJoinArgs, td_classify_above_join, td_schedule_dims};
 use sift_planner::join::pair_period::plan_bounds_range;
 const BT_EQ: i64 = 3;
 pub(crate) fn handle_rels_ext(op: u32, a: *mut u8, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
@@ -45,11 +41,7 @@ pub(crate) fn handle_rels_ext(op: u32, a: *mut u8, b: u64, c: i32) -> Result<[u6
             } else {
                 let child = join_host::structs::relation_partitions(p_u64(b), c as u64)?[0];
                 out[0] = child;
-                out[1] = if child != 0 {
-                    join_host::structs::relation(p_u64(child))?[0] >> 32
-                } else {
-                    0
-                };
+                out[1] = if child != 0 { join_host::structs::relation(p_u64(child))?[0] >> 32 } else { 0 };
             }
         }
         122 => {
@@ -76,11 +68,7 @@ pub(crate) fn handle_rels_ext(op: u32, a: *mut u8, b: u64, c: i32) -> Result<[u6
                 if (cp[0] & 1) != 0 {
                     let priv0 = unsafe { super::super::list_first::<c_void>(p_u64(cp[2])) };
                     let spec = join_host::ext::spec_unpack(priv0.cast(), ptr::null_mut())?;
-                    rows = if join_host::ext::has_numeric_paths(spec)? != 0 {
-                        0.0
-                    } else {
-                        f64::from_bits(rows_bits)
-                    };
+                    rows = if join_host::ext::has_numeric_paths(spec)? != 0 { 0.0 } else { f64::from_bits(rows_bits) };
                     join_host::ext::tail::spec_free(spec)?;
                 } else if (cp[0] & 6) != 0 {
                     rows = f64::from_bits(rows_bits);
@@ -97,10 +85,7 @@ pub(crate) fn handle_rels_ext(op: u32, a: *mut u8, b: u64, c: i32) -> Result<[u6
                             join_host::structs::tail::path_keys(a.cast())?[1],
                         ];
                     }
-                    2 => {
-                        out[0] = list_len(p_u64(join_host::structs::tail::path_keys(a.cast())?[1]))?
-                            as u64
-                    }
+                    2 => out[0] = list_len(p_u64(join_host::structs::tail::path_keys(a.cast())?[1]))? as u64,
                     _ => out[0] = join_host::structs::tail::path_costs(a.cast())?[0],
                 }
             }
@@ -120,22 +105,10 @@ fn mk_cmp(ty: u32, strategy: i32, a: *mut u8, b: *mut u8) -> Result<u64, SiftErr
     let cb = p_u64::<u8>(pg_copy_object(b.cast())?);
     join_host::complex::boolean_operator(opno, ca.cast(), cb.cast()).map(|out| u64_p(out[0]))
 }
-fn mk_range_call(
-    ctor: u32,
-    range: u32,
-    lo: *mut u8,
-    hi: *mut u8,
-    flags: &[u8],
-) -> Result<*mut u8, SiftError> {
-    join_host::text_datum(
-        u64::from(ctor),
-        u64::from(range),
-        lo.cast(),
-        hi.cast(),
-        crate::ffi_ptr(flags.as_ptr()),
-    )
-    .map(|out| out[0])
-    .map(|p| p.cast())
+fn mk_range_call(ctor: u32, range: u32, lo: *mut u8, hi: *mut u8, flags: &[u8]) -> Result<*mut u8, SiftError> {
+    join_host::text_datum(u64::from(ctor), u64::from(range), lo.cast(), hi.cast(), crate::ffi_ptr(flags.as_ptr()))
+        .map(|out| out[0])
+        .map(|p| p.cast())
 }
 fn mk_date(d: i32) -> Result<*mut u8, SiftError> {
     join_host::make_const(u64::from(OID_DATE), 4, d as i64 as u64, 1).map(|out| out[0].cast())
@@ -152,22 +125,12 @@ fn build_bounds_range_ast(
     let plan = plan_bounds_range(ty, lo_inc, hi_inc);
     let mut upper = p_u64::<u8>(pg_copy_object(hi_of.cast())?);
     if plan.int_max_nullif_width != 0 {
-        let max_val: i64 = if plan.int_max_nullif_width == 4 {
-            i64::from(i32::MAX)
-        } else {
-            i64::MAX
-        };
-        let cmax = join_host::make_const(
-            u64::from(ty),
-            plan.int_max_nullif_width as u64,
-            max_val as u64,
-            1,
-        )?[0];
+        let max_val: i64 = if plan.int_max_nullif_width == 4 { i64::from(i32::MAX) } else { i64::MAX };
+        let cmax = join_host::make_const(u64::from(ty), plan.int_max_nullif_width as u64, max_val as u64, 1)?[0];
         let opf = join_host::complex::type_cache(u64::from(ty))?.0;
         let opno = join_host::family_member(opf, u64::from(ty), u64::from(ty), BT_EQ as u64)?;
         let chi = p_u64::<u8>(pg_copy_object(hi_of.cast())?);
-        upper =
-            join_host::complex::null_if_expression(opno, chi.cast(), cmax, u64::from(ty))?.cast();
+        upper = join_host::complex::null_if_expression(opno, chi.cast(), cmax, u64::from(ty))?.cast();
     }
     let mut arms: Vec<*mut u8> = Vec::with_capacity(7);
     let defres = join_host::null_const(u64::from(range_oid))?;
@@ -205,8 +168,7 @@ fn build_bounds_range_ast(
     arms.push(res);
     let _ = OID_TEXT;
     let arms_n: Vec<*mut sift_abi::PgNode> = arms.iter().map(|p| p.cast()).collect();
-    join_host::complex::build_expr(u64::from(range_oid), ptr::null_mut(), 1, &arms_n)
-        .map(|out| out[0].cast())
+    join_host::complex::build_expr(u64::from(range_oid), ptr::null_mut(), 1, &arms_n).map(|out| out[0].cast())
 }
 pub(crate) fn handle_period_ext(
     ctx: JoinExtCtx,
@@ -226,15 +188,7 @@ pub(crate) fn handle_period_ext(
                 d.probe[0] = pc_u64(in_u64[1]);
                 d.key[0] = if !kexpr.is_null() {
                     let kt = pg_expr_type(kexpr.cast())?;
-                    pc_u64(
-                        join_host::complex::make_var(
-                            in_u64[2],
-                            0,
-                            u64::from(kt),
-                            (-1i32) as u32 as u64,
-                            0,
-                        )?[0],
-                    )
+                    pc_u64(join_host::complex::make_var(in_u64[2], 0, u64::from(kt), (-1i32) as u32 as u64, 0)?[0])
                 } else {
                     pc_u64(in_u64[2])
                 };
@@ -255,11 +209,7 @@ pub(crate) fn handle_period_ext(
                     out[0] = join_host::actual_clauses(a.cast())?;
                 } else {
                     let quals = in_u64[0];
-                    out[0] = join_host::ext::planned_expr_may_raise_after(
-                        a.cast(),
-                        p_u64(b),
-                        p_u64(quals),
-                    )?;
+                    out[0] = join_host::ext::planned_expr_may_raise_after(a.cast(), p_u64(b), p_u64(quals))?;
                     list_free(quals)?;
                 }
             }
@@ -352,10 +302,7 @@ fn pk_lead_matches_expr(pathkeys: *mut u8, expr: *mut u8) -> Result<bool, SiftEr
         return Ok(true);
     }
     for em in unsafe { super::super::list_iter::<c_void>(p_u64(eci[1])) } {
-        if pg_equal(
-            p_u64(join_host::structs::member(em.cast())?[0]),
-            expr.cast(),
-        )? {
+        if pg_equal(p_u64(join_host::structs::member(em.cast())?[0]), expr.cast())? {
             return Ok(true);
         }
     }
@@ -389,13 +336,7 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
         let pq2 = join_host::structs::query_limits(pq)?;
         let pq3 = join_host::structs::query_tree(pq)?;
         let ptf = f64::from_bits(join_host::structs::planner_costs(pr.cast())?[0]);
-        if pq1[1] != 0
-            || pq1[3] != 0
-            || pq1[2] != 0
-            || ((pq0[0] >> 9) & 1) != 0
-            || pq2[1] != 0
-            || ptf > 0.0
-        {
+        if pq1[1] != 0 || pq1[3] != 0 || pq1[2] != 0 || ((pq0[0] >> 9) & 1) != 0 || pq2[1] != 0 || ptf > 0.0 {
             return Ok(gp);
         }
         if pq2[3] != 0 {
@@ -441,9 +382,7 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
         if pq1[0] != 0 {
             let sgc = unsafe { super::super::list_first::<c_void>(p_u64(pq1[0])) };
             let tle = join_host::structs::sort_group(sgc.cast(), pq0[2])?[1];
-            let rti =
-                join_host::rangetblref_rtindex(unsafe { super::super::list_first(pq3[1].cast()) })?
-                    as u32;
+            let rti = join_host::rangetblref_rtindex(unsafe { super::super::list_first(pq3[1].cast()) })? as u32;
             if tle.is_null() {
                 return Ok(gp);
             }
@@ -464,9 +403,7 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
     let gp_list = p_u64::<c_void>(gp);
     let mut cheapest = ptr::null_mut::<c_void>();
     for p in unsafe { super::super::list_iter::<c_void>(gp_list) } {
-        if cheapest.is_null()
-            || (join_host::compare_paths(p.cast(), cheapest.cast(), 0, &[])?[0] as i64) < 0
-        {
+        if cheapest.is_null() || (join_host::compare_paths(p.cast(), cheapest.cast(), 0, &[])?[0] as i64) < 0 {
             cheapest = p;
         }
     }
@@ -547,28 +484,23 @@ pub(crate) fn handle_td_ext(
                     0
                 };
                 let other_unparam = join_host::complex::tail::path_info(other.cast())?[3] == 0;
-                let pne =
-                    other_unparam && dim_guard::join_dim_provably_non_empty(&HOST, a, jp, co)?;
-                let (mut hof, mut scov, mut odne, mut mso, mut mhi) =
-                    (false, false, false, false, false);
+                let pne = other_unparam && dim_guard::join_dim_provably_non_empty(&HOST, a, jp, co)?;
+                let (mut hof, mut scov, mut odne, mut mso, mut mhi) = (false, false, false, false, false);
                 if jk == 1 {
                     let hp = join_host::structs::tail::hash_path(p_u64(jp))?;
                     hof = hp[1] != 0;
                     if td_outer && !keeps_td && !pne && !hof && jd != 0 {
-                        scov =
-                            dim_guard_tree::shape_strict_clauses_cover(&HOST, a, jd, hp[0], true)?;
+                        scov = dim_guard_tree::shape_strict_clauses_cover(&HOST, a, jd, hp[0], true)?;
                     }
                     if !td_outer && !keeps_td && hof {
-                        odne =
-                            other_unparam && dim_guard::dim_provably_non_empty(&HOST, a, co, true)?;
+                        odne = other_unparam && dim_guard::dim_provably_non_empty(&HOST, a, co, true)?;
                     }
                 } else if jk == 2 {
                     let mp = join_host::structs::tail::merge_path(p_u64(jp))?;
                     mso = mp[1] != 0;
                     mhi = mp[2] != 0 && mp[0] != 0;
                     if !td_outer && !keeps_td && mhi && !pne && jd != 0 {
-                        scov =
-                            dim_guard_tree::shape_strict_clauses_cover(&HOST, a, jd, mp[0], false)?;
+                        scov = dim_guard_tree::shape_strict_clauses_cover(&HOST, a, jd, mp[0], false)?;
                     }
                 }
                 let (mode, any_row) = td_classify_above_join(TdClassifyAboveJoinArgs {
@@ -597,15 +529,9 @@ pub(crate) fn handle_td_ext(
                     let o: *mut u8 = p_u64(in_u64[0]);
                     let no_lim = q2[1] == 0 && tf <= 0.0;
                     out[0] = u64::from(no_lim);
-                    out[1] = if b != 0 && no_lim {
-                        td_upper_useful_paths(a, b)?
-                    } else {
-                        0
-                    };
+                    out[1] = if b != 0 && no_lim { td_upper_useful_paths(a, b)? } else { 0 };
                     let partial_paths = |rel: *mut u8| -> Result<u64, SiftError> {
-                        if !rel.is_null()
-                            && ((join_host::structs::relation(rel.cast())?[0] >> 19) & 1) != 0
-                        {
+                        if !rel.is_null() && ((join_host::structs::relation(rel.cast())?[0] >> 19) & 1) != 0 {
                             Ok(join_host::structs::relation_paths(rel.cast())?[1])
                         } else {
                             Ok(0)
@@ -622,11 +548,7 @@ pub(crate) fn handle_td_ext(
                             && q1[2] == 0
                             && ((q0[0] >> 9) & 1) == 0,
                     );
-                    out[2] = if b != 0 {
-                        join_host::structs::relation_paths(p_u64(b))?[0]
-                    } else {
-                        0
-                    };
+                    out[2] = if b != 0 { join_host::structs::relation_paths(p_u64(b))?[0] } else { 0 };
                 }
             }
             224 => {

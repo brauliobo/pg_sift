@@ -21,17 +21,7 @@ fn wire_struct_sizes_and_roundtrips_match_c_spec() {
         put_varint(&mut buf, v);
         assert_eq!(get_varint64_n(&buf), Some((v, buf.len())));
     }
-    for &s in &[
-        0i64,
-        -1,
-        1,
-        -2,
-        2,
-        i32::MIN as i64,
-        i32::MAX as i64,
-        i64::MIN,
-        i64::MAX,
-    ] {
+    for &s in &[0i64, -1, 1, -2, 2, i32::MIN as i64, i32::MAX as i64, i64::MIN, i64::MAX] {
         assert_eq!(unzigzag(zigzag(s)), s);
     }
     for &v in &[0u32, 1, 0x12_3456, 0xFF_FFFF] {
@@ -44,12 +34,7 @@ fn wire_struct_sizes_and_roundtrips_match_c_spec() {
     assert_ne!(term_hash64(b"hospitality"), term_hash64(b"hospitaliti"));
 
     // BND2 FNV-1a checksum sensitivity
-    let mut e = Live2BoundEntry {
-        post_off: 4096,
-        sb: 7,
-        pad: 0,
-        blk: [120; 16],
-    };
+    let mut e = Live2BoundEntry { post_off: 4096, sb: 7, pad: 0, blk: [120; 16] };
     let c1 = live2_bounds_checksum(&[e]);
     assert_eq!(c1, fnv1a_32(&e.to_le_bytes()));
     e.blk[5] = 119;

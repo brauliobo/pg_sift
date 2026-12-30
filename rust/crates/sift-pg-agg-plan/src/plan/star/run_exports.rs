@@ -5,9 +5,9 @@ use crate::plan::s1::host::s1_pg_call;
 use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_open};
 use crate::plan::star::run::exec::{star_build_dim, star_open_impl, star_record_and_pair};
 use crate::plan::star::run::{
-    CSiftAggStarRun, CSiftStarIntersectIn, star_budget_for, star_dim_budget_impl, star_dim_lim,
-    star_dim_split, star_filters_fact_impl, star_free_dim, star_guards_ok_impl,
-    star_joins_none_impl, star_shape_preserves_dim, star_skip_dim, star_streams_nulls,
+    CSiftAggStarRun, CSiftStarIntersectIn, star_budget_for, star_dim_budget_impl, star_dim_lim, star_dim_split,
+    star_filters_fact_impl, star_free_dim, star_guards_ok_impl, star_joins_none_impl, star_shape_preserves_dim,
+    star_skip_dim, star_streams_nulls,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -28,26 +28,16 @@ pub unsafe extern "C" fn sift_agg_star_begin(
 ) -> *mut CSiftAggStarRun {
     unsafe {
         s1_pg_call(ptr::null_mut(), || {
-            let r_u64 = crate::plan::host::pg::context_zero(
-                cx.cast(),
-                size_of::<CSiftAggStarRun>() as u64,
-            )?;
+            let r_u64 = crate::plan::host::pg::context_zero(cx.cast(), size_of::<CSiftAggStarRun>() as u64)?;
             let r = &mut *r_u64.cast::<CSiftAggStarRun>();
             r.x = x;
             r.css = css.cast();
             r.deferred = -1;
             r.first = first;
             r.qcx = cx.cast();
-            r.cx = crate::plan::host::pg::create_context(
-                cx.cast(),
-                c"sift agg star dimensions".as_ptr().cast(),
-            )?
-            .cast();
-            r.rowcx = crate::plan::host::pg::create_context(
-                cx.cast(),
-                c"sift agg star row".as_ptr().cast(),
-            )?
-            .cast();
+            r.cx =
+                crate::plan::host::pg::create_context(cx.cast(), c"sift agg star dimensions".as_ptr().cast())?.cast();
+            r.rowcx = crate::plan::host::pg::create_context(cx.cast(), c"sift agg star row".as_ptr().cast())?.cast();
             let _ = star_leaves::mem_init((&raw mut r.mt).cast(), r.cx.cast())?;
             let ndims = (*x).ndims;
             r.budget = (star_leaves::hash_limit()? / 2).max(4096 * (ndims.max(1) as u64));
@@ -75,11 +65,7 @@ pub unsafe extern "C" fn sift_agg_star_fact(
         s1_pg_call((), || {
             let r = &mut *r;
             r.fact_src = src;
-            if star_leaves::found_serves(
-                spec as *mut sift_abi::PgNode,
-                fact as *mut sift_abi::PgNode,
-            )? != 0
-            {
+            if star_leaves::found_serves(spec as *mut sift_abi::PgNode, fact as *mut sift_abi::PgNode)? != 0 {
                 r.fact = *fact;
             }
             let (sp, f) = (&*spec, &*fact);
@@ -93,8 +79,7 @@ pub unsafe extern "C" fn sift_agg_star_fact(
                     && sp.route.is_null()
                     && sp.text_indexoid == 0
                 {
-                    r.unfiltered_fact_rows =
-                        f64::from_bits(star_leaves::heap_live_rows((f.heap).cast())?);
+                    r.unfiltered_fact_rows = f64::from_bits(star_leaves::heap_live_rows((f.heap).cast())?);
                 }
             }
             Ok(())
@@ -111,10 +96,7 @@ pub unsafe fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bool {
             let x = &*(*r).x;
             for d in 0..(x.ndims as usize) {
                 if star_shape_preserves_dim(x.dim[d].mode)
-                    || star_leaves::star_run_aggstarrun_ps_fields_2_2(
-                        r as *mut sift_abi::PgNode,
-                        d as u64,
-                    )? != 0
+                    || star_leaves::star_run_aggstarrun_ps_fields_2_2(r as *mut sift_abi::PgNode, d as u64)? != 0
                 {
                     return Ok(false);
                 }
@@ -123,11 +105,7 @@ pub unsafe fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_found_col(
-    r: *const CSiftAggStarRun,
-    d: c_int,
-    col: *mut c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_star_found_col(r: *const CSiftAggStarRun, d: c_int, col: *mut c_void) -> bool {
     unsafe {
         s1_pg_call(false, || {
             let f = (*r).found[d as usize];
@@ -152,11 +130,7 @@ pub unsafe extern "C" fn sift_agg_star_open(r: *mut CSiftAggStarRun, pass: u32, 
         s1_pg_call(0u32, || {
             let prefer_lazy = (pass & SIFT_STAR_OPEN_PREFER_LAZY) != 0;
             let real_pass = pass & !SIFT_STAR_OPEN_PREFER_LAZY;
-            (*r).deferred = if prefer_lazy {
-                STAR_DEFERRED_PREFER_LAZY
-            } else {
-                -1
-            };
+            (*r).deferred = if prefer_lazy { STAR_DEFERRED_PREFER_LAZY } else { -1 };
             Ok(star_open_impl(r.cast(), real_pass, scans)? as u32)
         })
     }
@@ -223,13 +197,7 @@ pub unsafe extern "C" fn sift_agg_star_dim_ps(r: *const CSiftAggStarRun, d: c_in
     if r.is_null() || d < 0 {
         return ptr::null_mut();
     }
-    unsafe {
-        if d < (*(*r).x).ndims {
-            (*r).ps[d as usize]
-        } else {
-            ptr::null_mut()
-        }
-    }
+    unsafe { if d < (*(*r).x).ndims { (*r).ps[d as usize] } else { ptr::null_mut() } }
 }
 pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> *const c_void {
     if r.is_null() {
@@ -237,11 +205,7 @@ pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> 
     }
     unsafe {
         s1_pg_call(ptr::null(), || {
-            Ok(
-                star_leaves::aggstarrun_css_fields(r as *mut sift_abi::PgNode)?
-                    .cast_const()
-                    .cast(),
-            )
+            Ok(star_leaves::aggstarrun_css_fields(r as *mut sift_abi::PgNode)?.cast_const().cast())
         })
     }
 }
@@ -297,25 +261,15 @@ pub unsafe extern "C" fn sift_agg_star_attach(r: *const CSiftAggStarRun, p: *mut
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_star_dim_try(
-    r: *const CSiftAggStarRun,
-    d: c_int,
-) -> *const CSiftStarDim {
+pub unsafe extern "C" fn sift_agg_star_dim_try(r: *const CSiftAggStarRun, d: c_int) -> *const CSiftStarDim {
     if r.is_null() {
         return ptr::null();
     }
     let r = unsafe { &*r };
     let du = d as usize;
-    if r.have[du] && r.found[du].is_null() && !star_dim_lim(r, du) {
-        &raw const r.dim[du]
-    } else {
-        ptr::null()
-    }
+    if r.have[du] && r.found[du].is_null() && !star_dim_lim(r, du) { &raw const r.dim[du] } else { ptr::null() }
 }
-pub unsafe extern "C" fn sift_agg_star_dim(
-    r: *const CSiftAggStarRun,
-    d: c_int,
-) -> *const CSiftStarDim {
+pub unsafe extern "C" fn sift_agg_star_dim(r: *const CSiftAggStarRun, d: c_int) -> *const CSiftStarDim {
     unsafe {
         s1_pg_call(ptr::null(), || {
             if r.is_null() {
@@ -328,11 +282,7 @@ pub unsafe extern "C" fn sift_agg_star_dim(
                     "Increase work_mem or run the statement with sift.enable_agg = off.",
                 ));
             }
-            Ok(if rr.have[du] && rr.found[du].is_null() {
-                &raw const rr.dim[du]
-            } else {
-                ptr::null()
-            })
+            Ok(if rr.have[du] && rr.found[du].is_null() { &raw const rr.dim[du] } else { ptr::null() })
         })
     }
 }
@@ -450,11 +400,7 @@ pub unsafe fn sift_agg_star_close(r: *mut CSiftAggStarRun) {
             }
             r.deferred = -1;
             r.pair_empty = false;
-            let _ = star_leaves::budget_update(
-                r.exec_budget.cast(),
-                (&raw mut r.tracked_dim).cast(),
-                0,
-            )?;
+            let _ = star_leaves::budget_update(r.exec_budget.cast(), (&raw mut r.tracked_dim).cast(), 0)?;
             let _ = crate::plan::host::pg::reset_context(r.cx.cast())?;
             let _ = star_leaves::mem_trim_os(u64::from(had_radix), r.bytes.max(cxb))?;
             Ok(())

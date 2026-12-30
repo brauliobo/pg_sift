@@ -9,9 +9,7 @@ pub(crate) use crate::compact_exec::SIFT_H_COMMITTED_OLD;
 pub use crate::hybrid::SIFT_KEY_BYTES_MAX;
 use sift_f2_wire::page::crc32c;
 
-use crate::tiered::{
-    SIFT_HYBRID_PART_MAX_BYTES, SIFT_HYBRID_PART_TARGET_BYTES, SIFT_MAX_PART_LEVEL,
-};
+use crate::tiered::{SIFT_HYBRID_PART_MAX_BYTES, SIFT_HYBRID_PART_TARGET_BYTES, SIFT_MAX_PART_LEVEL};
 
 pub(crate) const SIFT_KK_BOOL: u8 = 1;
 pub(crate) const SIFT_KK_INT2: u8 = 2;
@@ -29,8 +27,7 @@ pub(crate) const SIFT_H_COMMITTED_NEW: i32 = 2;
 
 pub(crate) const SIFT_TSTRIDE_ROWS: usize = 256;
 pub use sift_abi::format::{
-    SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT,
-    SIFT_ZONE_NONE,
+    SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_NONE,
 };
 pub(crate) const SIFT_ENC_KEY_ALL_PRESENT: u16 = 0x0800;
 pub(crate) const SIFT_ENC_KEY_ALL_ABSENT: u16 = 0x1000;
@@ -68,11 +65,7 @@ pub fn choose_subrange_splits(
     let ng = data_lens.len().min(key_los.len()).min(key_his.len());
     let kb = (key_bytes as usize).min(SIFT_KEY_BYTES_MAX);
     let lkb = lead_key_prefix_len(nkey_cols, lead_kind, key_bytes).min(SIFT_KEY_BYTES_MAX);
-    let total: u64 = data_lens
-        .iter()
-        .take(ng)
-        .map(|&l| align8_u64(u64::from(l)))
-        .sum();
+    let total: u64 = data_lens.iter().take(ng).map(|&l| align8_u64(u64::from(l))).sum();
     if total <= SIFT_HYBRID_PART_TARGET_BYTES || ng < 2 || max_cuts == 0 {
         return Vec::new();
     }
@@ -131,10 +124,7 @@ pub fn hybrid_parts_disjoint(
     if n <= 1 {
         return true;
     }
-    if flags[..n]
-        .iter()
-        .any(|&f| (u32::from(f) & SIFT_PART_FLAG_UNKEYED) != 0)
-    {
+    if flags[..n].iter().any(|&f| (u32::from(f) & SIFT_PART_FLAG_UNKEYED) != 0) {
         return false;
     }
     let mut ord: Vec<usize> = (0..n).collect();
@@ -272,10 +262,7 @@ pub fn match_interleave_rew_lineage(
     if aborted_dropped != 0 || cross_granule {
         return Vec::new();
     }
-    if !items
-        .iter()
-        .all(|it| !(it.rewrite && it.live_rows > 0 && !it.rows_in_epoch))
-    {
+    if !items.iter().all(|it| !(it.rewrite && it.live_rows > 0 && !it.rows_in_epoch)) {
         return Vec::new();
     }
     let kb = (key_bytes as usize).min(SIFT_KEY_BYTES_MAX);
@@ -347,12 +334,7 @@ pub fn compute_zone_int(vals: &[i64], isnull: Option<&[u8]>, enc: u16) -> ZoneIn
     if (enc & SIFT_ENC_KEY_ALL_PRESENT) != 0 {
         flags |= SIFT_ZONE_KEY_ALL_PRESENT;
     }
-    ZoneIntOut {
-        flags,
-        nnull,
-        min,
-        max,
-    }
+    ZoneIntOut { flags, nnull, min, max }
 }
 
 /// Computes zone-map summary for a float64 column slice (`hybrid_encode.c`).
@@ -393,12 +375,7 @@ pub fn compute_zone_f8(vals: &[f64], isnull: Option<&[u8]>, enc: u16) -> ZoneF8O
     if (enc & SIFT_ENC_KEY_ALL_PRESENT) != 0 {
         flags |= SIFT_ZONE_KEY_ALL_PRESENT;
     }
-    ZoneF8Out {
-        flags,
-        nnull,
-        fmin,
-        fmax,
-    }
+    ZoneF8Out { flags, nnull, fmin, fmax }
 }
 
 /// Computes per-256-row time strides `(time_min, time_max)` (`hybrid_encode.c`).
@@ -442,27 +419,16 @@ pub fn classify_granule_xids(xmin: &[u32], cmin: &[u32]) -> GranuleXidSummary {
     for &x in &xmin[..cnt] {
         if xid_is_normal(x) {
             all_frozen = false;
-            lo = if lo != 0 && xid_precedes(lo, x) {
-                lo
-            } else {
-                x
-            };
+            lo = if lo != 0 && xid_precedes(lo, x) { lo } else { x };
             hi = if hi != 0 && xid_follows(hi, x) { hi } else { x };
         }
     }
     if all_frozen || cnt == 0 {
-        return GranuleXidSummary {
-            all_frozen: true,
-            single_xact: false,
-            lo_xid: 0,
-            hi_xid: 0,
-            single_cmin: 0,
-        };
+        return GranuleXidSummary { all_frozen: true, single_xact: false, lo_xid: 0, hi_xid: 0, single_cmin: 0 };
     }
     let first_x = xmin[0];
     let first_c = cmin[0];
-    let same_x =
-        (0..cnt).all(|r| xid_is_normal(xmin[r]) && xmin[r] == first_x && cmin[r] == first_c);
+    let same_x = (0..cnt).all(|r| xid_is_normal(xmin[r]) && xmin[r] == first_x && cmin[r] == first_c);
     GranuleXidSummary {
         all_frozen: false,
         single_xact: same_x,
@@ -540,20 +506,12 @@ pub fn build_remap_granule_layout(
     } else {
         None
     };
-    Some(RemapLayoutOut {
-        data_len: pos as u32,
-        crc32c: crc,
-        tid_end,
-        record,
-    })
+    Some(RemapLayoutOut { data_len: pos as u32, crc32c: crc, tid_end, record })
 }
 
 /// Merges derived-list string dictionaries into one deduplicated sorted wire blob plus
 /// per-source code remap tables (`merge_dict` in `hybrid_lookup.c`).
-pub fn merge_derived_dicts(
-    sources: &[Vec<&[u8]>],
-    budget_bytes: u64,
-) -> Option<(Vec<u8>, Vec<Vec<u32>>)> {
+pub fn merge_derived_dicts(sources: &[Vec<&[u8]>], budget_bytes: u64) -> Option<(Vec<u8>, Vec<Vec<u32>>)> {
     let total: usize = sources.iter().map(Vec::len).sum();
     if (total as u64) > budget_bytes / 24 {
         return None;
@@ -674,19 +632,13 @@ pub fn cubes_read_str_codes(
         if (flags[k] & PCUBE_ELEM_ENUM) != 0 && enum_leaves[k] == col {
             return true;
         }
-        if dims[k]
-            .iter()
-            .any(|&(leaf, kind)| leaf == col && kind != PDIM_NULLFLAG)
-        {
+        if dims[k].iter().any(|&(leaf, kind)| leaf == col && kind != PDIM_NULLFLAG) {
             return true;
         }
         if dists[k].contains(&col) {
             return true;
         }
-        if sketches[k]
-            .iter()
-            .any(|&(leaf, kind)| kind == PSK_HLL_BYTES && leaf == col)
-        {
+        if sketches[k].iter().any(|&(leaf, kind)| kind == PSK_HLL_BYTES && leaf == col) {
             return true;
         }
     }
@@ -780,11 +732,7 @@ pub enum HybridRemapStore {
 /// Decide whether to cache a remapped pass granule in memory or spill it to a
 /// temporary file (75% memory-budget threshold: `mem_used < (budget * 3) / 4`).
 #[inline]
-pub const fn hybrid_remap_store_policy(
-    has_mem_tracker: bool,
-    mem_used: usize,
-    budget: usize,
-) -> HybridRemapStore {
+pub const fn hybrid_remap_store_policy(has_mem_tracker: bool, mem_used: usize, budget: usize) -> HybridRemapStore {
     if has_mem_tracker && mem_used < (budget.saturating_mul(3)) / 4 {
         HybridRemapStore::CacheInMem
     } else {
@@ -806,10 +754,7 @@ pub struct HybridSpillCursor {
 impl HybridSpillCursor {
     #[inline]
     pub const fn new() -> Self {
-        Self {
-            next_off: 0,
-            granules_spilled: 0,
-        }
+        Self { next_off: 0, granules_spilled: 0 }
     }
 
     /// Reserve `data_len` sequential bytes and return the starting offset.
@@ -824,9 +769,6 @@ impl HybridSpillCursor {
     /// Split a sequential byte offset into PostgreSQL `BufFileSeek` `(fileno, offset)`.
     #[inline]
     pub const fn seek_pos(off: u64) -> (i32, i64) {
-        (
-            (off >> HYBRID_BUFFILE_SEG_SHIFT) as i32,
-            (off & HYBRID_BUFFILE_SEG_MASK) as i64,
-        )
+        ((off >> HYBRID_BUFFILE_SEG_SHIFT) as i32, (off & HYBRID_BUFFILE_SEG_MASK) as i64)
     }
 }

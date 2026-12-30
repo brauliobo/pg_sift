@@ -1,7 +1,5 @@
 use super::mm_test;
-use super::two_level::{
-    InnerCol, ST_AGGREF, ST_BOOLEXPR, ST_OPEXPR, ST_VAR, addr_ptr, resolve_sub_var,
-};
+use super::two_level::{InnerCol, ST_AGGREF, ST_BOOLEXPR, ST_OPEXPR, ST_VAR, addr_ptr, resolve_sub_var};
 use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{CScopePlan, pg_regrow_array, plain_agg_col};
 use crate::plan::consts::OID_INT8;
@@ -64,10 +62,7 @@ fn parse_measure_bins(measures: &str, path: &str) -> Option<[f64; 2]> {
             continue;
         };
         let lhs_t = lhs.trim();
-        let path_ok = lhs_t == path
-            || lhs_t
-                .strip_suffix(path)
-                .is_some_and(|pref| pref.ends_with('.'));
+        let path_ok = lhs_t == path || lhs_t.strip_suffix(path).is_some_and(|pref| pref.ends_with('.'));
         if !path_ok {
             continue;
         }
@@ -259,10 +254,7 @@ unsafe fn compile_outer_agg(
                 let arg = nodes::target_entry_fields(list_first(af.0)?)?.0;
                 let arg_col = resolve_sub_var(arg, sub_rti, cols)?;
                 if has_distinct {
-                    if ak.0 == 0
-                        || kind != SAGG_COUNT_DISTINCT
-                        || !matches!(arg_col, Some(InnerCol::FactId))
-                    {
+                    if ak.0 == 0 || kind != SAGG_COUNT_DISTINCT || !matches!(arg_col, Some(InnerCol::FactId)) {
                         return Ok(false);
                     }
                 } else if ak.0 == 0
@@ -276,11 +268,7 @@ unsafe fn compile_outer_agg(
                 return Ok(false);
             }
             call.kind = SAGG_COUNT;
-            call.arg = plain_agg_col(
-                LC_ATT_PF_BIN_BASE + i32::from(vidx) * 32 + i32::from(bmask),
-                OID_INT8,
-                0,
-            );
+            call.arg = plain_agg_col(LC_ATT_PF_BIN_BASE + i32::from(vidx) * 32 + i32::from(bmask), OID_INT8, 0);
             call.fclause = i32::from(has_distinct);
         } else if is_star {
             call.kind = SAGG_COUNT;
@@ -300,11 +288,7 @@ unsafe fn compile_outer_agg(
                 return Ok(false);
             };
             match (kind, has_distinct, ic) {
-                (
-                    SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX | SAGG_COUNT,
-                    false,
-                    InnerCol::FactAvg(vidx),
-                ) => {
+                (SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX | SAGG_COUNT, false, InnerCol::FactAvg(vidx)) => {
                     call.kind = kind;
                     call.arg = plain_agg_col(LC_ATT_PF_VAL_BASE + i32::from(vidx), FLOAT8OID, 0);
                     call.fclause = 0;
@@ -319,8 +303,7 @@ unsafe fn compile_outer_agg(
                     call.arg = plain_agg_col(att, OID_INT8, 0);
                     call.fclause = fclause;
                 }
-                (SAGG_COUNT_DISTINCT, true, InnerCol::FactId)
-                | (SAGG_COUNT, false, InnerCol::FactId) => {
+                (SAGG_COUNT_DISTINCT, true, InnerCol::FactId) | (SAGG_COUNT, false, InnerCol::FactId) => {
                     call.kind = SAGG_COUNT;
                     call.arg = plain_agg_col(LC_ATT_PF_FACT_COUNT, OID_INT8, 0);
                     call.fclause = i32::from(has_distinct);
@@ -375,9 +358,9 @@ where
         if t == ST_VAR {
             let pl = &*p;
             return match resolve_sub_var(node, sub_rti, cols)? {
-                Some(InnerCol::LcStr(sidx)) => Ok(
-                    pl.spec.lc_group_str[..usize::from(pl.spec.lc_ngroup_strs)].contains(&sidx),
-                ),
+                Some(InnerCol::LcStr(sidx)) => {
+                    Ok(pl.spec.lc_group_str[..usize::from(pl.spec.lc_ngroup_strs)].contains(&sidx))
+                }
                 Some(InnerCol::FactDim(_)) => Ok(pl.spec.ngroup_dims > 0),
                 Some(InnerCol::Period(_)) => Ok(pl.spec.nperiods > 0),
                 Some(InnerCol::Month) => Ok(pl.spec.by_month),

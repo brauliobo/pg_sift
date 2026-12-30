@@ -5,16 +5,14 @@ use super::abi::{
 use super::time_member::{key_months, take_cube};
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{
-    Datum, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
-    check_interrupts_rs,
+    Datum, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, check_interrupts_rs,
 };
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::over::core::CSiftF2sSink;
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, date_utc_bucket_safe};
 use crate::scope::exec::run::pg::{
-    EntityOp, f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_key_cube,
-    scope_root_ordinal_checked, scope_window_cube, scube_distinct, scube_dset_ids,
-    scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
+    EntityOp, f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_key_cube, scope_root_ordinal_checked,
+    scope_window_cube, scube_distinct, scube_dset_ids, scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
 };
 use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
 use core::ptr;
@@ -23,8 +21,8 @@ use sift_f2_agg::scope::exec::{GRAIN_DAY, GRAIN_WEEK};
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, dist_window_split};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{
-    SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, scope_day_end, scope_day_of, scope_day_start,
-    scope_month_end, scope_month_first,
+    SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, scope_day_end, scope_day_of, scope_day_start, scope_month_end,
+    scope_month_first,
 };
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -160,18 +158,11 @@ where
                 return Ok(if !w.ranged { all_rows == 0 } else { true });
             }
             if !w.ranged || !w.has_lo {
-                c_lo = if all.time_min >= SAFE_MIN {
-                    scope_day_start(scope_day_of(all.time_min))
-                } else {
-                    all.time_min
-                };
+                c_lo =
+                    if all.time_min >= SAFE_MIN { scope_day_start(scope_day_of(all.time_min)) } else { all.time_min };
             }
             if !w.ranged || w.hi_max {
-                c_hi = if all.time_max <= SAFE_MAX {
-                    scope_day_end(scope_day_of(all.time_max))
-                } else {
-                    i64::MAX
-                };
+                c_hi = if all.time_max <= SAFE_MAX { scope_day_end(scope_day_of(all.time_max)) } else { i64::MAX };
             }
             scube_free(&mut all);
         }
@@ -211,24 +202,15 @@ where
         if *inexact {
             return Ok(false);
         }
-        let span = ScopeSpanC {
-            all: false,
-            hi_open: false,
-            lo: scope_day_start(d_lo),
-            hi: scope_day_end(d_hi),
-        };
+        let span = ScopeSpanC { all: false, hi_open: false, lo: scope_day_start(d_lo), hi: scope_day_end(d_hi) };
         let ndays = (d_hi - d_lo + 1) as u32;
         let cfg = (*sv.parts_ptr()).sc;
         let mut gone = SinkGuard(CSiftF2sSink::days(&*cfg, d_lo, ndays)?);
         let mut added = SinkGuard(CSiftF2sSink::days(&*cfg, d_lo, ndays)?);
         let f2b_span = to_f2b_span(span);
         let mut ok = !sv.any_dirty()
-            || crate::scope::store::over::dv::sift_rs_f2b_gone_sink(
-                sv.parts_ptr(),
-                key,
-                f2b_span,
-                &mut gone.0,
-            )? != SIFT_GONE_ABORT as i32;
+            || crate::scope::store::over::dv::sift_rs_f2b_gone_sink(sv.parts_ptr(), key, f2b_span, &mut gone.0)?
+                != SIFT_GONE_ABORT as i32;
         if ok && sv.has_added_cube() {
             crate::scope::store::over::core::sift_rs_f2b_rowset_sink(
                 sv.parts_ptr(),
@@ -241,11 +223,7 @@ where
         let group_emit = grain == GRAIN_WEEK || sp.month_shifted;
         let is_v3_pl = if key_ord != u32::MAX && m.delta_overlay.is_null() {
             let mut pl = false;
-            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_is_part_local(
-                sv.meta_ptr(),
-                key_ord,
-                &mut pl,
-            )?;
+            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_is_part_local(sv.meta_ptr(), key_ord, &mut pl)?;
             pl
         } else {
             false
@@ -305,39 +283,22 @@ where
                     let mut have = false;
                     let step_res = (|| -> Result<(), SiftError> {
                         if w.ranged && (ds < c_lo || de > c_hi) {
-                            have = scope_window_cube(
-                                sc,
-                                key,
-                                &q,
-                                c_lo.max(ds),
-                                c_hi.min(de),
-                                &mut acc,
-                            )?;
+                            have = scope_window_cube(sc, key, &q, c_lo.max(ds), c_hi.min(de), &mut acc)?;
                             if have {
                                 scube_flatten_leaves(&mut acc);
                             }
                         } else {
-                            let idx = if batched_v3 {
-                                (d - d_lo) as usize
-                            } else {
-                                (d - lo) as usize
-                            };
+                            let idx = if batched_v3 { (d - d_lo) as usize } else { (d - lo) as usize };
                             for slot_idx in [idx, slot_stride + idx] {
                                 if has[slot_idx] {
                                     has[slot_idx] = false;
                                     take_cube(&mut acc, &mut have, &mut day[slot_idx], true)?;
                                 }
                             }
-                            let gc = crate::f2::scope::store::over::core::sift_f2s_sink_take(
-                                &mut gone.0,
-                                d,
-                            )
-                            .cast::<SiftScopeCubeAccC>();
-                            let ac = crate::f2::scope::store::over::core::sift_f2s_sink_take(
-                                &mut added.0,
-                                d,
-                            )
-                            .cast::<SiftScopeCubeAccC>();
+                            let gc = crate::f2::scope::store::over::core::sift_f2s_sink_take(&mut gone.0, d)
+                                .cast::<SiftScopeCubeAccC>();
+                            let ac = crate::f2::scope::store::over::core::sift_f2s_sink_take(&mut added.0, d)
+                                .cast::<SiftScopeCubeAccC>();
                             if !gc.is_null() {
                                 let take_res = if have {
                                     scube_flatten_leaves(gc);
@@ -368,20 +329,12 @@ where
                         if ok && have && acc.row_count > 0 {
                             in_days = in_days.wrapping_add(acc.row_count);
                             if group_emit {
-                                let bk = if grain == GRAIN_WEEK {
-                                    scope_week_day(d)
-                                } else {
-                                    d
-                                };
+                                let bk = if grain == GRAIN_WEEK { scope_week_day(d) } else { d };
                                 if !bucket_ok(sp, grain, bk)? {
                                     *inexact = true;
                                     ok = false;
                                 } else {
-                                    let out_datum = if sp.month_shifted {
-                                        bucket_datum(sp, grain, bk)?
-                                    } else {
-                                        0
-                                    };
+                                    let out_datum = if sp.month_shifted { bucket_datum(sp, grain, bk)? } else { 0 };
                                     let same = has_pend
                                         && if sp.month_shifted {
                                             if sp.month_type == DATEOID {
@@ -435,11 +388,7 @@ where
             }
         }
         let final_res = if has_pend {
-            let r = if loop_res.is_ok() && ok {
-                emit(&pend_acc, key, pend_bucket)
-            } else {
-                loop_res
-            };
+            let r = if loop_res.is_ok() && ok { emit(&pend_acc, key, pend_bucket) } else { loop_res };
             scube_free(&mut pend_acc);
             r
         } else {
@@ -451,11 +400,7 @@ where
         if !ok {
             return Ok(false);
         }
-        Ok(if !w.ranged && have_all {
-            in_days == all_rows
-        } else {
-            true
-        })
+        Ok(if !w.ranged && have_all { in_days == all_rows } else { true })
     }
 }
 
@@ -491,17 +436,9 @@ pub unsafe fn dist_check(
             {
                 return Ok(false);
             }
-            let null_key = if dict {
-                SIFT_SCOPE_DIM_DICT_NULL
-            } else {
-                SIFT_SCOPE_DIM_NULL
-            };
-            let has_null = !crate::f2::cube::cube::sift_scube_group(
-                c as *const SiftScopeCubeAccC,
-                m as u32,
-                null_key,
-            )
-            .is_null();
+            let null_key = if dict { SIFT_SCOPE_DIM_DICT_NULL } else { SIFT_SCOPE_DIM_NULL };
+            let has_null =
+                !crate::f2::cube::cube::sift_scube_group(c as *const SiftScopeCubeAccC, m as u32, null_key).is_null();
             if has_null && a.arg.typid == INT8OID {
                 return Ok(false);
             }
@@ -510,9 +447,7 @@ pub unsafe fn dist_check(
         }
         if sp.by_member {
             if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL {
-                if (m as u32) >= u32::from(c.shape.nmeas)
-                    || ((*c.leaf.add(m as usize)).zflags & SIFT_SLA_SKIP) != 0
-                {
+                if (m as u32) >= u32::from(c.shape.nmeas) || ((*c.leaf.add(m as usize)).zflags & SIFT_SLA_SKIP) != 0 {
                     return Ok(false);
                 }
                 *val_out = u64::from(c.row_count > (*c.leaf.add(m as usize)).nnull);
@@ -528,9 +463,7 @@ pub unsafe fn dist_check(
             *val_out = u64::from(scube_distinct(c, 0));
             return Ok(true);
         }
-        if (m as u32) >= u32::from(c.shape.nmeas)
-            || ((*c.leaf.add(m as usize)).zflags & SIFT_SLA_SKIP) != 0
-        {
+        if (m as u32) >= u32::from(c.shape.nmeas) || ((*c.leaf.add(m as usize)).zflags & SIFT_SLA_SKIP) != 0 {
             return Ok(false);
         }
         if c.shape.ndsets >= 2 && m == dset1_meas {
@@ -567,8 +500,7 @@ pub unsafe fn dist_check(
         let Some(dp) = dist_window_split(sp.by_month, w.as_ref(), grain, month) else {
             return Ok(false);
         };
-        if (dp.has_whole
-            && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 || meta.entity_month.len == 0))
+        if (dp.has_whole && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 || meta.entity_month.len == 0))
             || (dp.nedges > 0 && !sv.has_members_cubes())
         {
             return Ok(false);
@@ -610,8 +542,7 @@ pub unsafe fn dist_check(
             }
         }
         if dp.nedges > 0 && !rem.is_empty() {
-            let mut cubes: Vec<SiftScopeCubeAccC> =
-                vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+            let mut cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
             for e in 0..(dp.nedges as usize) {
                 if rem.is_empty() {

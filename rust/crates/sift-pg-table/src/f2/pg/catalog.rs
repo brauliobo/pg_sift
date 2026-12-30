@@ -4,8 +4,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{AlterTableStmt, DefElem, RangeVar, SiftCheck};
 use sift_pg_base::pg::externs::{
-    LockRelationOid, RelationGetIndexList, find_inheritance_children, get_relname_relid,
-    try_table_open,
+    LockRelationOid, RelationGetIndexList, find_inheritance_children, get_relname_relid, try_table_open,
 };
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
 
@@ -22,17 +21,9 @@ unsafe extern "C" {
         callback: Option<unsafe extern "C" fn(*const RangeVar, u32, u32, *mut u8)>,
         callback_arg: *mut u8,
     ) -> u32;
-    fn RangeVarCallbackOwnsRelation(
-        relation: *const RangeVar,
-        relid: u32,
-        oldrelid: u32,
-        arg: *mut u8,
-    );
+    fn RangeVarCallbackOwnsRelation(relation: *const RangeVar, relid: u32, oldrelid: u32, arg: *mut u8);
     fn makeRangeVarFromNameList(names: *mut sift_abi::PgList) -> *mut RangeVar;
-    fn stringToQualifiedNameList(
-        string: *const c_char,
-        escontext: *mut sift_abi::PgNode,
-    ) -> *mut sift_abi::PgList;
+    fn stringToQualifiedNameList(string: *const c_char, escontext: *mut sift_abi::PgNode) -> *mut sift_abi::PgList;
     fn defGetBoolean(def: *mut DefElem) -> bool;
     fn defGetInt32(def: *mut DefElem) -> i32;
     #[link_name = "has_subclass"]

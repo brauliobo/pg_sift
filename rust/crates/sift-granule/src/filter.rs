@@ -22,12 +22,7 @@ pub struct ColDef {
 impl ColDef {
     #[inline]
     pub const fn simple(store: ColStore) -> Self {
-        Self {
-            store,
-            parent: -1,
-            lane: 0,
-            wide: false,
-        }
+        Self { store, parent: -1, lane: 0, wide: false }
     }
 }
 
@@ -91,11 +86,6 @@ pub struct ColPred {
 
 impl ColPred {
     pub fn is_null(col: usize) -> Self {
-        Self {
-            col,
-            op: ColOp::IsNull,
-            vals: Vec::new(),
-            utf8_ic: false,
-        }
+        Self { col, op: ColOp::IsNull, vals: Vec::new(), utf8_ic: false }
     }
 }

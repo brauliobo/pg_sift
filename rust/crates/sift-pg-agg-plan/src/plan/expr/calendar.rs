@@ -1,8 +1,7 @@
 use crate::guard::opt_slice;
 use core::ffi::c_int;
 use sift_agg_vexpr::cal::{
-    VxField, VxUnit, ZoneOff, ZonePiece, vcal_date_to_ts, vcal_date_trunc, vcal_extract_date,
-    vcal_extract_ts,
+    VxField, VxUnit, ZoneOff, ZonePiece, vcal_date_to_ts, vcal_date_trunc, vcal_extract_date, vcal_extract_ts,
 };
 use sift_vec::{BitMask2048, VEC_LEN, vec_word_count};
 fn load_mask(chk: *const u64, n: u16) -> BitMask2048 {
@@ -22,10 +21,7 @@ unsafe fn build_zone(from: *const i64, off: *const i64, n_pieces: c_int) -> Opti
     let n = n_pieces as usize;
     let (fs, os) = unsafe { (opt_slice(from, n), opt_slice(off, n)) };
     Some(ZoneOff::from_pieces(
-        fs.iter()
-            .zip(os)
-            .map(|(&from_us, &offset_us)| ZonePiece { from_us, offset_us })
-            .collect(),
+        fs.iter().zip(os).map(|(&from_us, &offset_us)| ZonePiece { from_us, offset_us }).collect(),
     ))
 }
 fn unit_from_c(u: c_int) -> VxUnit {
@@ -71,10 +67,7 @@ pub unsafe fn sift_rs_vcal_date_to_ts(
         if count == 0 || d.is_null() || a.is_null() {
             return -1;
         }
-        let (src, dst) = (
-            crate::guard::opt_slice(a, count),
-            crate::guard::opt_slice_mut(d, count),
-        );
+        let (src, dst) = (crate::guard::opt_slice(a, count), crate::guard::opt_slice_mut(d, count));
         let mask = load_mask(chk, count as u16);
         let zone = build_zone(zone_from, zone_off, zone_n);
         vcal_date_to_ts(src, count as u16, zone.as_ref(), &mask, dst).map_or(-1, |r| r as c_int)
@@ -92,16 +85,7 @@ pub struct SiftRsVcalDateTruncArgs {
     pub chk: *const u64,
 }
 pub unsafe fn sift_rs_vcal_date_trunc(
-    SiftRsVcalDateTruncArgs {
-        d,
-        a,
-        n,
-        unit,
-        zone_from,
-        zone_off,
-        zone_n,
-        chk,
-    }: SiftRsVcalDateTruncArgs,
+    SiftRsVcalDateTruncArgs { d, a, n, unit, zone_from, zone_off, zone_n, chk }: SiftRsVcalDateTruncArgs,
 ) -> c_int {
     unsafe {
         let count = usize::from(n).min(VEC_LEN);
@@ -113,15 +97,8 @@ pub unsafe fn sift_rs_vcal_date_trunc(
         let dst = crate::guard::opt_slice_mut(d, count);
         let mask = load_mask(chk, count as u16);
         let zone = build_zone(zone_from, zone_off, zone_n);
-        vcal_date_trunc(
-            &input[..count],
-            count as u16,
-            unit_from_c(unit),
-            zone.as_ref(),
-            &mask,
-            dst,
-        )
-        .map_or(-1, |r| r as c_int)
+        vcal_date_trunc(&input[..count], count as u16, unit_from_c(unit), zone.as_ref(), &mask, dst)
+            .map_or(-1, |r| r as c_int)
     }
 }
 #[derive(Debug)]

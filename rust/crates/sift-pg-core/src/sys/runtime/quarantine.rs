@@ -3,17 +3,13 @@ use core::cell::RefCell;
 use core::ffi::{CStr, c_char};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 pub use sift_quarantine::c_entry::{C_QUAR_REASON_LEN, CQuarEntry, CQuarKey};
-use sift_quarantine::fsm::{
-    QuarGuardDecision, QuarPersistAction, evaluate_guard, evaluate_persistence,
-};
+use sift_quarantine::fsm::{QuarGuardDecision, QuarPersistAction, evaluate_guard, evaluate_persistence};
 use sift_quarantine::shm::{
-    QuarBackendState, QuarSlot, local_find_reason, local_has_confirmed, local_is_persisted,
-    quarantine_cost_estimate, reap_local_slice, shm_alloc_slot, shm_find, shm_find_raw,
-    shm_unindex, slot_for_slice, spill_has, spill_try_add, spill_try_del, take_entry_slot,
+    QuarBackendState, QuarSlot, local_find_reason, local_has_confirmed, local_is_persisted, quarantine_cost_estimate,
+    reap_local_slice, shm_alloc_slot, shm_find, shm_find_raw, shm_unindex, slot_for_slice, spill_has, spill_try_add,
+    spill_try_del, take_entry_slot,
 };
-use sift_quarantine::types::{
-    QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL, QuarKey as RsQuarKey, QuarSkip,
-};
+use sift_quarantine::types::{QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL, QuarKey as RsQuarKey, QuarSkip};
 use std::collections::HashSet;
 const WARN_INTERVAL_US: i64 = 60 * 1_000_000;
 #[repr(C)]
@@ -39,8 +35,7 @@ impl CQuarShmView {
     }
     #[inline]
     fn load_nspill(&self) -> usize {
-        (unsafe { &*self.nspill.cast::<AtomicU32>() }.load(Ordering::Acquire) as usize)
-            .min(QUAR_SPILL)
+        (unsafe { &*self.nspill.cast::<AtomicU32>() }.load(Ordering::Acquire) as usize).min(QUAR_SPILL)
     }
     #[inline]
     fn bump_changed(&self, delta: i32) {
@@ -108,19 +103,12 @@ pub unsafe fn sift_rs_quar_find(v: *const CQuarShmView, key: *const CQuarKey) ->
         let (Some(view), Some(k)) = (v.as_ref(), key.as_ref()) else {
             return -1;
         };
-        let (index, entries, nused) = (
-            opt_slice(view.index, QUAR_HASH_SLOTS),
-            opt_slice(view.entry, QUAR_ENTRIES),
-            usize::from(*view.nused),
-        );
+        let (index, entries, nused) =
+            (opt_slice(view.index, QUAR_HASH_SLOTS), opt_slice(view.entry, QUAR_ENTRIES), usize::from(*view.nused));
         shm_find(index, entries, nused, view.max_entries, k.to_rs()).map_or(-1, |idx| idx as i32)
     }
 }
-pub unsafe fn sift_rs_quar_publish(
-    v: *const CQuarShmView,
-    local: *mut CQuarEntry,
-    recovery: bool,
-) -> bool {
+pub unsafe fn sift_rs_quar_publish(v: *const CQuarShmView, local: *mut CQuarEntry, recovery: bool) -> bool {
     unsafe {
         if v.is_null() || local.is_null() {
             return false;
@@ -163,12 +151,7 @@ pub unsafe fn sift_rs_quar_publish(
         any_unpub
     }
 }
-pub unsafe fn sift_rs_quar_reap(
-    v: *const CQuarShmView,
-    local: *mut CQuarEntry,
-    gone: &[CQuarEntry],
-    n: i32,
-) {
+pub unsafe fn sift_rs_quar_reap(v: *const CQuarShmView, local: *mut CQuarEntry, gone: &[CQuarEntry], n: i32) {
     unsafe {
         if local.is_null() || gone.is_empty() || n <= 0 {
             return;
@@ -204,11 +187,7 @@ pub unsafe fn sift_rs_quar_reap(
         }
     }
 }
-pub unsafe fn sift_rs_quar_record_local(
-    local: *mut CQuarEntry,
-    rec: &mut CQuarEntry,
-    recovery: bool,
-) {
+pub unsafe fn sift_rs_quar_record_local(local: *mut CQuarEntry, rec: &mut CQuarEntry, recovery: bool) {
     if local.is_null() {
         return;
     }
@@ -272,11 +251,8 @@ pub unsafe fn sift_rs_quar_mark_persisted(
         };
         let rk = k.to_rs();
         let _ = view.spill_del(rk);
-        let (index, entries, nused) = (
-            opt_slice_mut(view.index, QUAR_HASH_SLOTS),
-            opt_slice_mut(view.entry, QUAR_ENTRIES),
-            &mut *view.nused,
-        );
+        let (index, entries, nused) =
+            (opt_slice_mut(view.index, QUAR_HASH_SLOTS), opt_slice_mut(view.entry, QUAR_ENTRIES), &mut *view.nused);
         let Some(idx) = shm_alloc_slot(index, entries, nused, view.max_entries, rk) else {
             return;
         };
@@ -308,11 +284,8 @@ pub unsafe fn sift_rs_quar_mark_unflaggable(v: *const CQuarShmView, key: *const 
         let (Some(view), Some(k)) = (v.as_ref(), key.as_ref()) else {
             return;
         };
-        let (index, entries, nused) = (
-            opt_slice(view.index, QUAR_HASH_SLOTS),
-            opt_slice_mut(view.entry, QUAR_ENTRIES),
-            usize::from(*view.nused),
-        );
+        let (index, entries, nused) =
+            (opt_slice(view.index, QUAR_HASH_SLOTS), opt_slice_mut(view.entry, QUAR_ENTRIES), usize::from(*view.nused));
         if let Some(idx) = shm_find(index, entries, nused, view.max_entries, k.to_rs()) {
             entries[idx].unflaggable = true;
         }
@@ -320,20 +293,13 @@ pub unsafe fn sift_rs_quar_mark_unflaggable(v: *const CQuarShmView, key: *const 
 }
 fn eval_mark_due(view: &CQuarShmView, rk: RsQuarKey, now_us: i64, stamp_asked: bool) -> bool {
     let (index, entries, nused) = unsafe {
-        (
-            opt_slice(view.index, QUAR_HASH_SLOTS),
-            opt_slice_mut(view.entry, QUAR_ENTRIES),
-            usize::from(*view.nused),
-        )
+        (opt_slice(view.index, QUAR_HASH_SLOTS), opt_slice_mut(view.entry, QUAR_ENTRIES), usize::from(*view.nused))
     };
     let idx = shm_find(index, entries, nused, view.max_entries, rk);
     let rs_entry = idx.map(|i| entries[i].as_fsm_entry());
     let in_spill = idx.is_none() && spill_has(&view.spill_keys(view.load_nspill()), rk);
     let (_, action) = evaluate_persistence(rs_entry.as_ref(), in_spill, false, false, now_us);
-    let due = matches!(
-        action,
-        QuarPersistAction::ScheduleMark | QuarPersistAction::RetryMark
-    );
+    let due = matches!(action, QuarPersistAction::ScheduleMark | QuarPersistAction::RetryMark);
     if stamp_asked
         && due
         && let Some(i) = idx
@@ -342,11 +308,7 @@ fn eval_mark_due(view: &CQuarShmView, rk: RsQuarKey, now_us: i64, stamp_asked: b
     }
     due
 }
-pub unsafe fn sift_rs_quar_ask_due(
-    v: *const CQuarShmView,
-    key: *const CQuarKey,
-    now_us: i64,
-) -> bool {
+pub unsafe fn sift_rs_quar_ask_due(v: *const CQuarShmView, key: *const CQuarKey, now_us: i64) -> bool {
     unsafe {
         let (Some(view), Some(k)) = (v.as_ref(), key.as_ref()) else {
             return true;
@@ -396,14 +358,9 @@ pub unsafe fn sift_rs_quar_cache_refresh(v: *const CQuarShmView) {
         };
         let (cur_gen, entries, spill) = {
             let cur_gen = (*view.generation.cast::<AtomicU64>()).load(Ordering::Acquire);
-            let limit = usize::from(*view.nused)
-                .min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
+            let limit = usize::from(*view.nused).min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
             let ns = view.load_nspill();
-            (
-                cur_gen,
-                opt_slice(view.entry, limit),
-                opt_slice(view.spill, ns),
-            )
+            (cur_gen, opt_slice(view.entry, limit), opt_slice(view.spill, ns))
         };
         CONFIRMED_CACHE.with(|cell| {
             let mut cache = cell.borrow_mut();
@@ -425,9 +382,7 @@ pub unsafe fn sift_rs_quar_cache_has(key: *const CQuarKey) -> bool {
     CONFIRMED_CACHE.with(|c| c.borrow().keys.contains(k))
 }
 pub fn sift_rs_quar_warn_due(relid: u32, now_us: i64) -> bool {
-    WARN_SEEN.with(|cell| {
-        crate::guard::warn_due_in_slots(&mut *cell.borrow_mut(), relid, now_us, WARN_INTERVAL_US)
-    })
+    WARN_SEEN.with(|cell| crate::guard::warn_due_in_slots(&mut *cell.borrow_mut(), relid, now_us, WARN_INTERVAL_US))
 }
 pub unsafe fn sift_rs_quar_local_confirmed(local: *const CQuarEntry, key: *const CQuarKey) -> bool {
     unsafe {
@@ -485,26 +440,17 @@ pub fn sift_rs_quar_is_damaged(sqlerrcode: i32) -> bool {
 pub fn sift_rs_quar_consume_damage(sqlerrcode: i32) -> bool {
     BACKEND_STATE.with(|s| s.borrow_mut().consume_damage_caught(sqlerrcode))
 }
-pub unsafe fn sift_rs_quar_enqueue_ask(
-    index_oid: u32,
-    key: *const CQuarKey,
-    subject: *const c_char,
-) -> bool {
+pub unsafe fn sift_rs_quar_enqueue_ask(index_oid: u32, key: *const CQuarKey, subject: *const c_char) -> bool {
     unsafe {
         let Some(k) = key.as_ref() else {
             return false;
         };
-        let subj = if subject.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(subject).to_string_lossy().into_owned()
-        };
+        let subj =
+            if subject.is_null() { String::new() } else { CStr::from_ptr(subject).to_string_lossy().into_owned() };
         BACKEND_STATE.with(|s| s.borrow_mut().enqueue_ask(index_oid, k.to_rs(), subj))
     }
 }
-pub unsafe fn sift_rs_quar_drain_asks(
-    cb: Option<unsafe extern "C" fn(u32, *const CQuarKey, *const c_char)>,
-) {
+pub unsafe fn sift_rs_quar_drain_asks(cb: Option<unsafe extern "C" fn(u32, *const CQuarKey, *const c_char)>) {
     let items = BACKEND_STATE.with(|s| s.borrow_mut().drain_asks());
     let Some(f) = cb else {
         return;

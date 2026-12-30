@@ -19,12 +19,7 @@ pub struct AnalyzePlan {
 }
 
 #[must_use]
-pub fn analyze_plan(
-    segs: &[CSiftTblScanSeg],
-    next_vblock: u64,
-    ndocs: u64,
-    stat_target: i32,
-) -> AnalyzePlan {
+pub fn analyze_plan(segs: &[CSiftTblScanSeg], next_vblock: u64, ndocs: u64, stat_target: i32) -> AnalyzePlan {
     let (mut at, mut ranges) = (0u64, Vec::with_capacity(segs.len() + 1));
     let spans = segs.iter().map(|s| (s.vbase, s.vbase + u64::from(s.vcap)));
     for (start, end) in spans.chain([(next_vblock, next_vblock)]) {
@@ -46,10 +41,7 @@ pub fn analyze_thin_mask(vblock: u32, keep: u32, max_off: u32, mask: &mut [u64])
     mask[..(max_off as usize).div_ceil(64)].fill(0);
     let salt = u64::from(vblock).wrapping_mul(40_503);
     for off in 0..max_off as usize {
-        let mix = (off as u64 + 1)
-            .wrapping_mul(2_654_435_761)
-            .wrapping_add(salt)
-            .wrapping_mul(SIFT_FIB64);
+        let mix = (off as u64 + 1).wrapping_mul(2_654_435_761).wrapping_add(salt).wrapping_mul(SIFT_FIB64);
         if (mix >> 40).is_multiple_of(u64::from(keep.max(1))) {
             mask[off / 64] |= 1u64 << (off % 64);
         }
@@ -133,23 +125,14 @@ pub struct WideDict {
 impl WideDict {
     #[must_use]
     pub fn new(limit: usize, unit_rows: u32) -> Self {
-        Self {
-            limit,
-            unit_rows,
-            codes: HashMap::with_capacity(64),
-            offsets: vec![0],
-            bytes: Vec::with_capacity(4096),
-        }
+        Self { limit, unit_rows, codes: HashMap::with_capacity(64), offsets: vec![0], bytes: Vec::with_capacity(4096) }
     }
 
     pub fn intern(&mut self, value: &[u8], column: &str) -> Result<u32, SiftError> {
         if let Some(&code) = self.codes.get(value) {
             return Ok(code);
         }
-        let end = self
-            .bytes
-            .len()
-            .saturating_add(value.len().max(1).next_multiple_of(8));
+        let end = self.bytes.len().saturating_add(value.len().max(1).next_multiple_of(8));
         if end > self.limit {
             return Err(SiftError::limit(
                 format!(

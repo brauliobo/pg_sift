@@ -1,12 +1,11 @@
 use crate::abi::par::{
-    CMemoryContextCallback, CSiftAggParDsmHdr, CSiftAggParNode, CSiftMorsel, CSiftMorselLanePlan,
-    CSiftMorselQueue, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_CMP_GT,
+    CMemoryContextCallback, CSiftAggParDsmHdr, CSiftAggParNode, CSiftMorsel, CSiftMorselLanePlan, CSiftMorselQueue,
+    CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_CMP_GT,
 };
 use crate::abi::pg_leaves::{
-    BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, invariant_check, mcxt_alloc,
-    ordering_op_properties, palloc, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_mem_fits,
-    sift_spool_arena_init, sift_spool_delete, sift_spool_export, sift_spool_open,
-    sift_spool_shared,
+    BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, invariant_check, mcxt_alloc, ordering_op_properties,
+    palloc, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_mem_fits, sift_spool_arena_init, sift_spool_delete,
+    sift_spool_export, sift_spool_open, sift_spool_shared,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftF2Bound, CSiftSpoolArena, CSiftSpoolRef, CSiftStoreParOps};
@@ -23,12 +22,10 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::runtime::shm_morsel::{
-    sift_morsel_lane_plan_add, sift_morsel_lane_plan_finish, sift_morsel_lane_plan_init,
-    sift_morsel_set_lanes,
+    sift_morsel_lane_plan_add, sift_morsel_lane_plan_finish, sift_morsel_lane_plan_init, sift_morsel_set_lanes,
 };
 use sift_pg_core::sys::runtime::spool::{
-    sift_spool_arena_size, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_seek,
-    sift_spool_write,
+    sift_spool_arena_size, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_seek, sift_spool_write,
 };
 const UNITS_ARENA_MAX_BYTES: usize = 1024 * 1024;
 const UNIT_ZONE_SIZE: usize = 56;
@@ -91,8 +88,7 @@ unsafe fn units_arena(u: *mut UnitsHdr) -> *mut CSiftSpoolArena {
 }
 fn spec_zord(sp: &CSiftAggSpec) -> Result<Option<(bool, bool, i16)>, SiftError> {
     unsafe {
-        if !sp.rows || (sp.par_strategy as u32) != SAGG_P_ROWS || sp.rows_unbounded || sp.ntopk <= 0
-        {
+        if !sp.rows || (sp.par_strategy as u32) != SAGG_P_ROWS || sp.rows_unbounded || sp.ntopk <= 0 {
             return Ok(None);
         }
         let k0 = &*sp.key.add(sp.topk_item[0].pos as usize);
@@ -128,16 +124,9 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                 c_try(|| sift_spool_write(w.dead, pg.staged_dead.cast(), bytes))?;
             }
             for i in 0..pg.nrefs {
-                let rf = pg
-                    .refs
-                    .byte_add((i as usize) * pg.ref_bytes)
-                    .cast::<CSiftParPartHdr>();
+                let rf = pg.refs.byte_add((i as usize) * pg.ref_bytes).cast::<CSiftParPartHdr>();
                 let mut h = *rf;
-                let mut rec = UnitRecHdr {
-                    start: u.all.ngranules,
-                    known: 0,
-                    best_val: 0,
-                };
+                let mut rec = UnitRecHdr { start: u.all.ngranules, known: 0, best_val: 0 };
                 if h.ngranules == 0 {
                     continue;
                 }
@@ -149,10 +138,7 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                         Some("Set max_parallel_workers_per_gather to zero."),
                     ));
                 }
-                invariant_check(
-                    u.nrefs == 0 || u.width == pg.ref_bytes,
-                    "parallel sources share a descriptor width",
-                )?;
+                invariant_check(u.nrefs == 0 || u.width == pg.ref_bytes, "parallel sources share a descriptor width")?;
                 if w.zone_order
                     && let Some(zones_fn) = (*w.ops).zones
                 {
@@ -170,11 +156,7 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                     if h.ngranules > w.zcap {
                         let nc = h.ngranules.max(w.zcap.saturating_mul(2));
                         let sz = (nc as usize) * UNIT_ZONE_SIZE;
-                        w.zbuf = if !w.zbuf.is_null() {
-                            pg_realloc(w.zbuf, sz)?.cast()
-                        } else {
-                            palloc(sz)?.cast()
-                        };
+                        w.zbuf = if !w.zbuf.is_null() { pg_realloc(w.zbuf, sz)?.cast() } else { palloc(sz)?.cast() };
                         w.zcap = nc;
                     }
                     if c_try(|| zones_fn(w.scan, &raw const one, w.attno, w.zbuf.cast()))? {
@@ -201,11 +183,7 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                 })?;
                 u.width = pg.ref_bytes;
                 u.all.ngranules += h.ngranules;
-                u.total_work += if h.est_work != 0 {
-                    h.est_work
-                } else {
-                    u64::from(h.ngranules)
-                };
+                u.total_work += if h.est_work != 0 { h.est_work } else { u64::from(h.ngranules) };
                 u.nrefs += 1;
             }
             Ok(())
@@ -216,10 +194,7 @@ unsafe extern "C" fn delete_units_cb(arg: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(7);
-            let u = (*arg.cast::<CSiftAggParNode>())
-                .plan
-                .refs
-                .cast::<UnitsHdr>();
+            let u = (*arg.cast::<CSiftAggParNode>()).plan.refs.cast::<UnitsHdr>();
             if !u.is_null() {
                 let fs = (*u).files.as_mut_ptr().cast::<sift_abi::handles::FileSet>();
                 c_try(|| FileSetDeleteAll(fs))?;
@@ -242,11 +217,8 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                 None => (false, false, false),
             };
             let has_hdr = !(*pn).hdr.is_null();
-            let fixed_base = if has_hdr {
-                0
-            } else {
-                sift_agg_par_leader_bytes(pn) + (((*pn).nsources as usize) + 1) * 8
-            };
+            let fixed_base =
+                if has_hdr { 0 } else { sift_agg_par_leader_bytes(pn) + (((*pn).nsources as usize) + 1) * 8 };
             let acap = sift_agg_exec::par::exec::stream_units_arena_cap(
                 zord,
                 has_hdr,
@@ -298,10 +270,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             if !sift_mem_fits(budget, fixed, (*pn).plan_window) {
                 return Err(ereport_err(
                     0,
-                    &format!(
-                        "parallel aggregate cannot reserve {} bytes for scan planning",
-                        (*pn).plan_window
-                    ),
+                    &format!("parallel aggregate cannot reserve {} bytes for scan planning", (*pn).plan_window),
                     None,
                     Some("Increase work_mem or disable parallel aggregation."),
                 ));
@@ -309,14 +278,9 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             let fs = (*u).files.as_mut_ptr().cast::<sift_abi::handles::FileSet>();
             c_try(|| FileSetInit(fs))?;
             if (*pn).cleanup.func.is_none() {
-                (*pn).cleanup = CMemoryContextCallback {
-                    func: Some(delete_units_cb),
-                    arg: pn.cast(),
-                    next: ptr::null_mut(),
-                };
-                c_try(|| {
-                    MemoryContextRegisterResetCallback((*pn).mcx, (&raw mut (*pn).cleanup).cast())
-                })?;
+                (*pn).cleanup =
+                    CMemoryContextCallback { func: Some(delete_units_cb), arg: pn.cast(), next: ptr::null_mut() };
+                c_try(|| MemoryContextRegisterResetCallback((*pn).mcx, (&raw mut (*pn).cleanup).cast()))?;
             }
             c_try(|| sift_spool_arena_init(ar, acap))?;
             w.refs = c_try(|| sift_spool_shared(ar, fs.cast(), c"refs".as_ptr()))?;
@@ -337,15 +301,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                 w.scan = sc;
                 w.zone_order = sz.is_some();
                 w.attno = sz.map_or(0, |(_, _, a)| a);
-                c_try(|| {
-                    stream_fn(
-                        sc,
-                        src.router,
-                        budget - fixed,
-                        Some(write_page_cb),
-                        (&raw mut w).cast(),
-                    )
-                })?;
+                c_try(|| stream_fn(sc, src.router, budget - fixed, Some(write_page_cb), (&raw mut w).cast()))?;
                 staged[k + 1] = sift_spool_len(w.dead) / 8;
                 c_try(|| end_fn(sc))?;
             }
@@ -365,13 +321,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                         sift_spool_read(inp, raw.as_mut_ptr().cast(), tot);
                         sift_spool_close(inp);
                     })?;
-                    sift_rs_par_sort_stream_units(
-                        raw.as_ptr(),
-                        sorted.as_mut_ptr(),
-                        stride,
-                        u_r.nrefs,
-                        zd,
-                    );
+                    sift_rs_par_sort_stream_units(raw.as_ptr(), sorted.as_mut_ptr(), stride, u_r.nrefs, zd);
                     c_try(|| {
                         sift_spool_delete(ar, fs.cast(), c"refs".as_ptr(), rref);
                         let out = sift_spool_shared(ar, fs.cast(), c"refs".as_ptr());
@@ -417,12 +367,7 @@ pub unsafe fn sift_agg_par_stream_rebalance(h: *mut CSiftAggParDsmHdr, q: *mut C
             let refs = c_try(|| sift_spool_open(ar, fs.cast(), c"refs".as_ptr(), u_r.refs))?;
             let stride = (size_of::<UnitRecHdr>() + u_r.width) as u64;
             let mut pl = CSiftMorselLanePlan::default();
-            sift_morsel_lane_plan_init(
-                (&raw mut pl).cast(),
-                (*q).n_lanes,
-                (*q).total,
-                u_r.total_work,
-            );
+            sift_morsel_lane_plan_init((&raw mut pl).cast(), (*q).n_lanes, (*q).total, u_r.total_work);
             for i in 0..u_r.nrefs {
                 let mut ph = CSiftParPartHdr::default();
                 let pos = i * stride + (size_of::<UnitRecHdr>() as u64);
@@ -479,11 +424,7 @@ pub unsafe fn sift_agg_par_reader_close(r: *mut CSiftAggParReader) {
         });
     }
 }
-unsafe extern "C" fn read_cdview_cb(
-    arg: *mut c_void,
-    off: u32,
-    mcxt: *mut HostMemCtx,
-) -> *mut c_void {
+unsafe extern "C" fn read_cdview_cb(arg: *mut c_void, off: u32, mcxt: *mut HostMemCtx) -> *mut c_void {
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(10);
@@ -513,17 +454,15 @@ unsafe extern "C" fn contains_dead_cb(arg: *mut c_void, id: u64) -> bool {
         pwt_pg_entry(|| {
             phase_visit(11);
             let m = &*arg.cast::<UMember>();
-            Ok(
-                sift_host::sort::try_binary_search_u64(m.start, m.end, |mid| {
-                    let mut v = 0u64;
-                    c_try(|| {
-                        sift_spool_seek(m.dead.cast(), mid * 8);
-                        sift_spool_read(m.dead, (&raw mut v).cast(), 8);
-                    })?;
-                    Ok(v.cmp(&id))
-                })?
-                .is_ok(),
-            )
+            Ok(sift_host::sort::try_binary_search_u64(m.start, m.end, |mid| {
+                let mut v = 0u64;
+                c_try(|| {
+                    sift_spool_seek(m.dead.cast(), mid * 8);
+                    sift_spool_read(m.dead, (&raw mut v).cast(), 8);
+                })?;
+                Ok(v.cmp(&id))
+            })?
+            .is_ok())
         })
     }
 }
@@ -547,15 +486,9 @@ pub unsafe fn sift_agg_par_begin_unit(
                 return c_try(|| mb(sc, d, n));
             }
             let m = &mut *palloc(size_of::<UMember>())?.cast::<UMember>();
-            *m = UMember {
-                dead: (*r).dead,
-                start: s0,
-                end: s1,
-            };
-            let mbs =
-                sift_pg_base::guard::require_cb(ops_r.morsel_begin_stream, "morsel_begin_stream")?;
-            let cb = (m.start != m.end)
-                .then_some(contains_dead_cb as unsafe extern "C" fn(*mut c_void, u64) -> bool);
+            *m = UMember { dead: (*r).dead, start: s0, end: s1 };
+            let mbs = sift_pg_base::guard::require_cb(ops_r.morsel_begin_stream, "morsel_begin_stream")?;
+            let cb = (m.start != m.end).then_some(contains_dead_cb as unsafe extern "C" fn(*mut c_void, u64) -> bool);
             c_try(|| mbs(sc, cb, ptr::from_mut(m).cast()))?;
             if let Some(set_cdv) = ops_r.morsel_set_cdview {
                 c_try(|| set_cdv(sc, Some(read_cdview_cb), r.cast()))?;
@@ -577,10 +510,7 @@ pub unsafe fn sift_agg_par_read_unit(
             *unit = *rng;
             if r.is_null() {
                 rng.n = 0;
-                return Ok(base
-                    .add((rng.part as usize) * (*h).part_ref_bytes)
-                    .cast::<CSiftParPartHdr>()
-                    .cast_const());
+                return Ok(base.add((rng.part as usize) * (*h).part_ref_bytes).cast::<CSiftParPartHdr>().cast_const());
             }
             let r = &mut *r;
             let u = &*base.cast::<UnitsHdr>();

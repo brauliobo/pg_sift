@@ -89,10 +89,6 @@ pub struct CSiftF2Counts {
 impl From<CSiftColDeltaLast> for crate::col_delta::EpqAckLast {
     #[inline]
     fn from(v: CSiftColDeltaLast) -> Self {
-        Self {
-            found: v.found,
-            xid: v.xid,
-            cid: v.cid,
-        }
+        Self { found: v.found, xid: v.xid, cid: v.cid }
     }
 }

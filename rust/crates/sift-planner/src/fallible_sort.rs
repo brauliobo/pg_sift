@@ -150,12 +150,7 @@ where
 
 /// Merges two adjacent sorted runs `left` and `right` into `dst` (which must have length
 /// `left.len() + right.len()`).
-pub fn merge_sorted_slices<T: Copy>(
-    left: &[T],
-    right: &[T],
-    dst: &mut [T],
-    mut cmp: impl FnMut(&T, &T) -> i32,
-) {
+pub fn merge_sorted_slices<T: Copy>(left: &[T], right: &[T], dst: &mut [T], mut cmp: impl FnMut(&T, &T) -> i32) {
     let (mut l, mut r) = (left, right);
     let mut k = 0usize;
     while let (Some(&lv), Some(&rv)) = (l.first(), r.first()) {

@@ -39,9 +39,8 @@ pub use common::*;
 pub mod legacy_fsm {
     pub use super::common::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse};
     pub use super::{
-        aux as manifest_aux, col_delta_batch as col_delta_batch_ffi, core as manifest_core,
-        fsm::core as fsm_core, fsm::rt_sweep as fsm_rt_sweep, journal_pack as journal_pack_ffi,
-        mf::rt_read as mf_rt_read,
+        aux as manifest_aux, col_delta_batch as col_delta_batch_ffi, core as manifest_core, fsm::core as fsm_core,
+        fsm::rt_sweep as fsm_rt_sweep, journal_pack as journal_pack_ffi, mf::rt_read as mf_rt_read,
     };
 }
 pub mod legacy_r3 {

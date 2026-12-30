@@ -20,11 +20,7 @@ pub trait PointRows {
 
 /// `sift_store_init_point_cands` for a part with candidates: false when the
 /// granule holds none.
-pub fn point_candidates(
-    host: &mut impl PointRows,
-    n: usize,
-    candidates: &mut [u64],
-) -> Result<bool, SiftError> {
+pub fn point_candidates(host: &mut impl PointRows, n: usize, candidates: &mut [u64]) -> Result<bool, SiftError> {
     candidates.fill(0);
     match host.point_rows()? {
         Some(0) => Ok(false),
@@ -85,11 +81,7 @@ pub struct RowShape {
 }
 
 /// True when every row left passes every undecided predicate.
-fn refine_all(
-    host: &mut impl RowEval,
-    preds: &[RowPred],
-    may_refine: bool,
-) -> Result<bool, SiftError> {
+fn refine_all(host: &mut impl RowEval, preds: &[RowPred], may_refine: bool) -> Result<bool, SiftError> {
     let undecided = preds.iter().enumerate().filter(|(_, p)| !p.decided);
     if !may_refine {
         return Ok(undecided.count() == 0);
@@ -103,12 +95,7 @@ fn refine_all(
 
 /// The rows of `rows` that pass every undecided predicate, and those of them
 /// some predicate could not decide.
-fn verdict_word(
-    host: &mut impl RowEval,
-    preds: &[RowPred],
-    word: usize,
-    rows: u64,
-) -> Result<RowAnswer, SiftError> {
+fn verdict_word(host: &mut impl RowEval, preds: &[RowPred], word: usize, rows: u64) -> Result<RowAnswer, SiftError> {
     let mut alive = rows;
     let mut unsure = 0u64;
     for (k, p) in preds.iter().enumerate().filter(|(_, p)| !p.decided) {
@@ -121,10 +108,7 @@ fn verdict_word(
             unsure |= a.maybe;
         }
     }
-    Ok(RowAnswer {
-        no: rows & !alive,
-        maybe: alive & unsure,
-    })
+    Ok(RowAnswer { no: rows & !alive, maybe: alive & unsure })
 }
 
 /// `sift_store_eval_undecided`: false when a row cannot be decided and the scan
@@ -148,11 +132,7 @@ pub fn eval_undecided(
     let exact = refine_all(host, preds, shape.may_refine)?;
     for w in words(shape.nrows) {
         let rows = host.candidates(w)?;
-        let a = if exact {
-            RowAnswer::default()
-        } else {
-            verdict_word(host, preds, w, rows)?
-        };
+        let a = if exact { RowAnswer::default() } else { verdict_word(host, preds, w, rows)? };
         if a.maybe != 0 && !shape.emit_maybe {
             return Ok(false);
         }

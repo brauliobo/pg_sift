@@ -110,11 +110,7 @@ pub fn unnest_expand(
         } else {
             cur.in_parent = true;
             cur.emitted = false;
-            if opt_bit_at(doc_valid, p) {
-                offsets[p as usize]
-            } else {
-                to
-            }
+            if opt_bit_at(doc_valid, p) { offsets[p as usize] } else { to }
         };
         let mut emitted = cur.emitted;
         if let Some(em) = elem_mask {
@@ -261,8 +257,7 @@ pub fn unnest_elem_mask(
         }
         let from = offsets[p as usize];
         let to = offsets[(p + 1) as usize];
-        let keep_parent =
-            from < to && opt_bit_at(doc_valid, p) && !(poison.is_some() && opt_bit_at(poison, p));
+        let keep_parent = from < to && opt_bit_at(doc_valid, p) && !(poison.is_some() && opt_bit_at(poison, p));
         if keep_parent {
             for w in (from >> 6)..=((to - 1) >> 6) {
                 let em = elem_mask.map_or(!0u64, |m| m[w as usize]);
@@ -288,17 +283,14 @@ pub struct UnnestCountCodesArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
 }
 /// Counts selected elements in `[lo, hi)` directly into a 1D or 2D dictionary-code cell table.
 pub fn unnest_count_codes(
-    UnnestCountCodesArgs {
-        code0,
-        valid0,
-        code1,
-        valid1,
-        ncodes1,
-        sel,
-        lo,
-        hi,
-        cells,
-    }: UnnestCountCodesArgs<'_, '_, '_, '_, '_, '_>,
+    UnnestCountCodesArgs { code0, valid0, code1, valid1, ncodes1, sel, lo, hi, cells }: UnnestCountCodesArgs<
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+    >,
 ) {
     if lo >= hi {
         return;
@@ -310,11 +302,7 @@ pub fn unnest_count_codes(
         while bits != 0 {
             let e = w * 64 + bits.trailing_zeros();
             bits &= bits - 1;
-            let s0 = if opt_bit_at(valid0, e) {
-                code0[e as usize] + 1
-            } else {
-                0
-            };
+            let s0 = if opt_bit_at(valid0, e) { code0[e as usize] + 1 } else { 0 };
             let s1 = match code1 {
                 Some(c1) if opt_bit_at(valid1, e) => c1[e as usize] + 1,
                 _ => 0,

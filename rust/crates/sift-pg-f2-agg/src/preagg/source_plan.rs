@@ -54,11 +54,7 @@ pub unsafe fn sift_f2rs_late_stats_read(shared: *mut u64, reset: bool, out: *mut
         for (i, slot) in dst.iter_mut().enumerate() {
             // SAFETY: `shared + i` points to a DSM `pg_atomic_uint64`.
             let atom = unsafe { AtomicU64::from_ptr(shared.add(i)) };
-            *slot = if reset {
-                atom.swap(0, Ordering::Relaxed)
-            } else {
-                atom.load(Ordering::Relaxed)
-            };
+            *slot = if reset { atom.swap(0, Ordering::Relaxed) } else { atom.load(Ordering::Relaxed) };
         }
     } else {
         dst.copy_from_slice(&LOCAL_LATE_STATS.snapshot(reset));
@@ -146,11 +142,7 @@ pub(crate) fn sift_preagg_fallback_slug(reason: u32) -> *const c_char {
     if reason == 0 {
         return ptr::null();
     }
-    SLUGS
-        .get(reason as usize)
-        .copied()
-        .unwrap_or(c"unknown")
-        .as_ptr()
+    SLUGS.get(reason as usize).copied().unwrap_or(c"unknown").as_ptr()
 }
 
 /// Direct C-ABI export replacing `sift_preagg_cube_has_cal_leaf` in `preagg_source.c`.
@@ -166,11 +158,5 @@ pub unsafe fn sift_preagg_cube_has_cal_leaf(
     // SAFETY: `cd` is non-null.
     let cdr = cd;
     let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-    cube_has_cal_leaf(
-        &cdr.dim_leaf[..nd],
-        &cdr.dim_kind[..nd],
-        leaf,
-        target_stride,
-        date_source,
-    )
+    cube_has_cal_leaf(&cdr.dim_leaf[..nd], &cdr.dim_kind[..nd], leaf, target_stride, date_source)
 }

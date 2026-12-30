@@ -6,8 +6,8 @@ use crate::core::ctest::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS};
 use crate::host::{sift_cseg_dict_asked, sift_cseg_dict_nokeep, sift_cseg_dict_spent};
 use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{
-    cdict_hash_cb, cdict_hash_pos, cdict_hash_slot, cdict_hash_slots, cseg_dict_impl,
-    cseg_dict_perm_read_impl, dict_count_nb, look_code_str_impl, seg_dict_look_impl,
+    cdict_hash_cb, cdict_hash_pos, cdict_hash_slot, cdict_hash_slots, cseg_dict_impl, cseg_dict_perm_read_impl,
+    dict_count_nb, look_code_str_impl, seg_dict_look_impl,
 };
 use crate::seg::{DICT_BLOCK, DICT_PARSE_COST, DictLookC, SiftColSegmentC, seg_corrupt};
 use crate::table::col::api::SIFT_COLS_STR;
@@ -155,26 +155,17 @@ pub unsafe fn sift_rs_cseg_dict_verify_hash(
     unsafe {
         let l = seg_dict_look_impl(seg, col)?;
         let Some(lr) = l.as_ref() else {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} has no hash."
-            )));
+            return Err(seg_corrupt(format!("The dictionary of leaf {col} has no hash.")));
         };
         if lr.hash_at == 0 {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} has no hash."
-            )));
+            return Err(seg_corrupt(format!("The dictionary of leaf {col} has no hash.")));
         }
         let n = (&*d).n;
         let ns = cdict_hash_slots(n);
         let cb = cdict_hash_cb(n);
         let mut slot = vec![0u32; ns as usize];
 
-        seg_read_impl(
-            seg,
-            lr.hash_at,
-            (ns as usize) * 4,
-            slot.as_mut_ptr().cast(),
-        )?;
+        seg_read_impl(seg, lr.hash_at, (ns as usize) * 4, slot.as_mut_ptr().cast())?;
         let used = slot.iter().filter(|&&x| x != 0).count() as u32;
         if used != n {
             return Err(seg_corrupt(format!(
@@ -191,9 +182,7 @@ pub unsafe fn sift_rs_cseg_dict_verify_hash(
                 i = if i + 1 == ns { 0 } else { i + 1 };
             }
             if slot[i as usize] == 0 {
-                return Err(seg_corrupt(format!(
-                    "The hash of the dictionary of leaf {col} does not hold code {c}."
-                )));
+                return Err(seg_corrupt(format!("The hash of the dictionary of leaf {col} does not hold code {c}.")));
             }
         }
         Ok(())
@@ -240,12 +229,7 @@ pub unsafe fn sift_rs_cseg_dict_count_check(
         }
         let mut last = [0u32; 2];
 
-        seg_read_impl(
-            seg,
-            l.cum_at + u64::from(nb) * 8,
-            8,
-            last.as_mut_ptr().cast(),
-        )?;
+        seg_read_impl(seg, l.cum_at + u64::from(nb) * 8, 8, last.as_mut_ptr().cast())?;
         if last[0] != cum {
             return Err(seg_corrupt(format!(
                 "The row counts of the dictionary of leaf {col} end at {} rows, not the {cum} they add up to.",
@@ -317,9 +301,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_count(
         let c0 = look_cum(&*l, from)?;
         let c1 = look_cum(&*l, to)?;
         if c1 < c0 || u64::from(c1) > (&*seg).entry.ndocs {
-            return Err(seg_corrupt(format!(
-                "The row counts of the dictionary of leaf {col} are not ascending."
-            )));
+            return Err(seg_corrupt(format!("The row counts of the dictionary of leaf {col} are not ascending.")));
         }
 
         *rows = u64::from(c1 - c0);
@@ -355,9 +337,8 @@ pub unsafe fn sift_rs_cseg_dict_search(
         if !l.is_null() {
             let lr = &mut *l;
             let nokeep = sift_cseg_dict_nokeep(seg.cast(), col);
-            let can_in_place = lr.searchable
-                || lr.hash_at != 0
-                || (colop_scans(op) && lr.blocked && (lr.sig_at != 0 || nokeep));
+            let can_in_place =
+                lr.searchable || lr.hash_at != 0 || (colop_scans(op) && lr.blocked && (lr.sig_at != 0 || nokeep));
             if can_in_place {
                 let parse_cost = u64::from(lr.n) * DICT_PARSE_COST;
                 let under_cost = if lr.hash_at != 0 {
@@ -404,8 +385,7 @@ pub unsafe fn sift_rs_cseg_dict_tsig_check(
                 "The dictionary of leaf {col} has trigram signatures in a segment of column format 1.{fmt}."
             )));
         }
-        let bytes =
-            (lr.n.div_ceil(DICT_BLOCK as u32) as usize) * (((1u32 << lr.sig_lg) / 8) as usize);
+        let bytes = (lr.n.div_ceil(DICT_BLOCK as u32) as usize) * (((1u32 << lr.sig_lg) / 8) as usize);
         let mut want = vec![0u8; bytes];
         let mut have = vec![0u8; bytes];
 
@@ -458,14 +438,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
             tag: 0,
         };
         let mut p = 0u32;
-        let _ = look_contains(
-            &mut *l,
-            SIFT_COL_CMP_CONTAINS as i32,
-            &c,
-            1,
-            lut.as_mut_ptr(),
-            &mut p,
-        )?;
+        let _ = look_contains(&mut *l, SIFT_COL_CMP_CONTAINS as i32, &c, 1, lut.as_mut_ptr(), &mut p)?;
 
         *passed = p;
         *total = n.div_ceil(DICT_BLOCK as u32);

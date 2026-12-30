@@ -1,14 +1,12 @@
 use crate::f2::scope::common::{SIFT_SCOPE_DIMS_CAP, SIFT_SDIM_DICT, SIFT_SDIM_INT};
 use crate::scope::store::cfg::structs::{
-    CGranuleView, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_strs,
-    sift_pg_granule_tags_exact, sift_pg_slot_phys_direct,
+    CGranuleView, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_granule_tags_exact,
+    sift_pg_slot_phys_direct,
 };
 use crate::scope::store::list::cube::{SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
-use sift_f2_cube::list_cube_dim::{
-    SLCD_KIND_INT, SLCD_KIND_TEXT, SiftScopeListCubeDimDesc, SlcDimVal,
-};
+use sift_f2_cube::list_cube_dim::{SLCD_KIND_INT, SLCD_KIND_TEXT, SiftScopeListCubeDimDesc, SlcDimVal};
 use sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder;
 
 pub(crate) struct SlcDimConfig {
@@ -43,11 +41,7 @@ impl SlcDimConfig {
                 leaf: i32::from(desc.leaf),
             });
         }
-        if descs.is_empty() {
-            None
-        } else {
-            Some(Self { descs })
-        }
+        if descs.is_empty() { None } else { Some(Self { descs }) }
     }
 
     pub(crate) fn configure_builder(&self, b: &mut RsListCubeBuilder) {
@@ -58,16 +52,8 @@ impl SlcDimConfig {
 }
 
 enum GranuleDimCol {
-    Int {
-        dim_idx: u8,
-        vals: Vec<i64>,
-        nulls: Vec<bool>,
-    },
-    Text {
-        dim_idx: u8,
-        arena: Vec<u8>,
-        spans: Vec<Option<(usize, usize)>>,
-    },
+    Int { dim_idx: u8, vals: Vec<i64>, nulls: Vec<bool> },
+    Text { dim_idx: u8, arena: Vec<u8>, spans: Vec<Option<(usize, usize)>> },
 }
 
 pub(crate) struct GranuleDimValues {
@@ -98,14 +84,9 @@ impl GranuleDimValues {
                     let mut vals = vec![0i64; nr];
                     let mut nulls = vec![false; nr];
                     sift_pg_granule_ints(v, phys, vals.as_mut_ptr(), nulls.as_mut_ptr())?;
-                    GranuleDimCol::Int {
-                        dim_idx: d.dim_idx,
-                        vals,
-                        nulls,
-                    }
+                    GranuleDimCol::Int { dim_idx: d.dim_idx, vals, nulls }
                 } else {
-                    let mut cells: Vec<CSiftStrCell> =
-                        vec![sift_pg_base::zero::FromZeros::new_zeroed(); nr];
+                    let mut cells: Vec<CSiftStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nr];
                     sift_pg_granule_strs(v, phys, cells.as_mut_ptr())?;
                     let mut arena = Vec::new();
                     let mut spans = Vec::with_capacity(nr);
@@ -115,20 +96,13 @@ impl GranuleDimValues {
                         } else if cell.len == 0 || cell.p.is_null() {
                             spans.push(Some((0, 0)));
                         } else {
-                            let s = sift_pg_base::guard::opt_slice(
-                                cell.p.cast::<u8>(),
-                                cell.len as usize,
-                            );
+                            let s = sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize);
                             let off = arena.len();
                             arena.extend_from_slice(s);
                             spans.push(Some((off, arena.len())));
                         }
                     }
-                    GranuleDimCol::Text {
-                        dim_idx: d.dim_idx,
-                        arena,
-                        spans,
-                    }
+                    GranuleDimCol::Text { dim_idx: d.dim_idx, arena, spans }
                 };
                 if !sift_pg_granule_tags_exact(v, phys, nr as u32)? {
                     if let Some(bld) = b.inner_mut() {
@@ -159,19 +133,11 @@ impl GranuleDimValues {
         let mut dim_vals: Vec<(u8, SlcDimVal<'_>)> = Vec::with_capacity(self.cols.len());
         for col in &self.cols {
             match col {
-                GranuleDimCol::Int {
-                    dim_idx,
-                    vals,
-                    nulls,
-                } => {
+                GranuleDimCol::Int { dim_idx, vals, nulls } => {
                     let opt = if nulls[row] { None } else { Some(vals[row]) };
                     dim_vals.push((*dim_idx, SlcDimVal::Int(opt)));
                 }
-                GranuleDimCol::Text {
-                    dim_idx,
-                    arena,
-                    spans,
-                } => {
+                GranuleDimCol::Text { dim_idx, arena, spans } => {
                     let opt = spans[row].map(|(s, e)| &arena[s..e]);
                     dim_vals.push((*dim_idx, SlcDimVal::Text(opt)));
                 }

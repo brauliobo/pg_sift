@@ -4,14 +4,12 @@ use sift_abi::align::align8;
 use sift_host::{Host, SiftError};
 
 use crate::kernels::{
-    CcStats, bit_words, bits_of, bytes_for, cc_words, delta_u32, i64_stats_delta, pack32, rows_for,
-    sub_base_u32,
+    CcStats, bit_words, bits_of, bytes_for, cc_words, delta_u32, i64_stats_delta, pack32, rows_for, sub_base_u32,
 };
 use crate::policy::{CcMode, CcPolicy};
 use crate::{
-    CC_ALP_EMAX_F4, CC_ALP_EMAX_F8, CC_HDRLEN, CC_MAGIC, CC_MAXDEPTH, CC_MAXROWS, CC_NHDR,
-    CC_VERSION, CCF_OFF32, P10_F4, P10_F8, check_policy_host, f8_from_key, f8_key, fib64,
-    put_i64_le, put_u32_le, term_hash,
+    CC_ALP_EMAX_F4, CC_ALP_EMAX_F8, CC_HDRLEN, CC_MAGIC, CC_MAXDEPTH, CC_MAXROWS, CC_NHDR, CC_VERSION, CCF_OFF32,
+    P10_F4, P10_F8, check_policy_host, f8_from_key, f8_key, fib64, put_i64_le, put_u32_le, term_hash,
 };
 
 use super::cold::{cc_cold_active, cc_cold_leaf, emit_wrap, wrap_choose_buf};
@@ -49,10 +47,7 @@ fn emit_words(out: &mut Vec<u8>, n: u32, w: u32, sc: &mut EncScratch) {
     let base = out.len();
     let raw_bytes = nwords * 4;
     out.resize(base + align8(raw_bytes), 0);
-    for (dst, &word) in out[base..base + raw_bytes]
-        .chunks_exact_mut(4)
-        .zip(packed.iter())
-    {
+    for (dst, &word) in out[base..base + raw_bytes].chunks_exact_mut(4).zip(packed.iter()) {
         dst.copy_from_slice(&word.to_le_bytes());
     }
 }
@@ -159,20 +154,13 @@ fn alp_build<H: Host>(
     sc: &mut EncScratch,
 ) -> Option<Vec<u8>> {
     let n = keys.len();
-    let emax = if kind == CcKind::F8 {
-        CC_ALP_EMAX_F8
-    } else {
-        CC_ALP_EMAX_F4
-    };
+    let emax = if kind == CcKind::F8 { CC_ALP_EMAX_F8 } else { CC_ALP_EMAX_F4 };
     let step = if n > 64 { n / 64 } else { 1 };
     let nsample = (0..n).step_by(step).count() as u32;
     let mut best_ok = 0u32;
     let mut best_e = 0usize;
     for e in 0..=emax {
-        let cnt = (0..n)
-            .step_by(step)
-            .filter(|&idx| alp_digit(kind, keys[idx], e).is_some())
-            .count() as u32;
+        let cnt = (0..n).step_by(step).filter(|&idx| alp_digit(kind, keys[idx], e).is_some()).count() as u32;
         if cnt > best_ok {
             best_ok = cnt;
             best_e = e;
@@ -223,29 +211,9 @@ fn alp_build<H: Host>(
     }
     let mut cd = Vec::new();
     let mut cp = Vec::new();
-    enc_node_with_stats(
-        pol,
-        CcKind::Int,
-        host,
-        &mut cd,
-        &dig,
-        None,
-        depth - 1,
-        role,
-        sc,
-    );
+    enc_node_with_stats(pol, CcKind::Int, host, &mut cd, &dig, None, depth - 1, role, sc);
     if nexc > 0 {
-        enc_node_with_stats(
-            pol,
-            CcKind::Int,
-            host,
-            &mut cp,
-            &pos,
-            None,
-            depth - 1,
-            CcRole::Cold,
-            sc,
-        );
+        enc_node_with_stats(pol, CcKind::Int, host, &mut cp, &pos, None, depth - 1, CcRole::Cold, sc);
     }
     let mut cand = Vec::with_capacity(32 + cd.len() + cp.len() + nexc * 8);
     put_head(&mut cand, CcTag::Alp, best_e as u8, nexc as u32);
@@ -294,28 +262,8 @@ fn rle_build<H: Host>(
     }
     let mut cv = Vec::new();
     let mut cl = Vec::new();
-    enc_node_with_stats(
-        pol,
-        CcKind::Int,
-        host,
-        &mut cv,
-        &rv,
-        None,
-        depth - 1,
-        role,
-        sc,
-    );
-    enc_node_with_stats(
-        pol,
-        CcKind::Int,
-        host,
-        &mut cl,
-        &rl,
-        None,
-        depth - 1,
-        role,
-        sc,
-    );
+    enc_node_with_stats(pol, CcKind::Int, host, &mut cv, &rv, None, depth - 1, role, sc);
+    enc_node_with_stats(pol, CcKind::Int, host, &mut cl, &rl, None, depth - 1, role, sc);
     put_pair(CcTag::Rle, rv.len() as u32, &cv, &cl)
 }
 
@@ -468,10 +416,7 @@ fn distinct_sorted(v: &[i64], st: &CcStats, limit: usize) -> Option<(Vec<i64>, V
         out.push(val);
         rank[orig_id as usize] = new_rank as i64;
     }
-    let codes = codes_u16
-        .into_iter()
-        .map(|c| rank[usize::from(c)])
-        .collect();
+    let codes = codes_u16.into_iter().map(|c| rank[usize::from(c)]).collect();
     Some((out, codes))
 }
 
@@ -488,11 +433,7 @@ fn dict_build<H: Host>(
     if rbits <= 1 {
         return None;
     }
-    let bits_cap = if rbits > 16 {
-        65_536
-    } else {
-        1usize << (rbits - 1)
-    };
+    let bits_cap = if rbits > 16 { 65_536 } else { 1usize << (rbits - 1) };
     let limit = (v.len() / 2).min(65_536).min(bits_cap);
     if limit < 2 {
         return None;
@@ -503,28 +444,8 @@ fn dict_build<H: Host>(
     }
     let mut cd = Vec::new();
     let mut cc = Vec::new();
-    enc_node_with_stats(
-        pol,
-        CcKind::Int,
-        host,
-        &mut cd,
-        &dv,
-        None,
-        depth - 1,
-        CcRole::Cold,
-        sc,
-    );
-    enc_node_with_stats(
-        pol,
-        CcKind::Int,
-        host,
-        &mut cc,
-        &codes,
-        None,
-        depth - 1,
-        role,
-        sc,
-    );
+    enc_node_with_stats(pol, CcKind::Int, host, &mut cd, &dv, None, depth - 1, CcRole::Cold, sc);
+    enc_node_with_stats(pol, CcKind::Int, host, &mut cc, &codes, None, depth - 1, role, sc);
     Some(put_pair(CcTag::Dict, dv.len() as u32, &cd, &cc))
 }
 
@@ -582,26 +503,12 @@ fn scale_build<H: Host>(
     let mn = st.min as u64;
     let q: Vec<i64> = if g.is_power_of_two() {
         let sh = g.trailing_zeros();
-        v.iter()
-            .map(|&val| ((val as u64).wrapping_sub(mn) >> sh) as i64)
-            .collect()
+        v.iter().map(|&val| ((val as u64).wrapping_sub(mn) >> sh) as i64).collect()
     } else {
-        v.iter()
-            .map(|&val| ((val as u64).wrapping_sub(mn) / g) as i64)
-            .collect()
+        v.iter().map(|&val| ((val as u64).wrapping_sub(mn) / g) as i64).collect()
     };
     let mut child = Vec::new();
-    enc_node_with_stats(
-        pol,
-        CcKind::Int,
-        host,
-        &mut child,
-        &q,
-        None,
-        depth - 1,
-        role,
-        sc,
-    );
+    enc_node_with_stats(pol, CcKind::Int, host, &mut child, &q, None, depth - 1, role, sc);
     let mut cand = Vec::with_capacity(24 + child.len());
     put_head(&mut cand, CcTag::Scale, 0, child.len() as u32);
     put_i64_le(&mut cand, st.min);
@@ -719,10 +626,7 @@ fn enc_node_with_stats<H: Host>(
     let mut best_node: Option<Vec<u8>> = None;
 
     if depth > 0 && n >= 8 {
-        if best_size > 3 * CC_NHDR
-            && pol.enc_allowed(CcTag::Rle)
-            && u64::from(st.nruns) * 2 <= u64::from(n)
-        {
+        if best_size > 3 * CC_NHDR && pol.enc_allowed(CcTag::Rle) && u64::from(st.nruns) * 2 <= u64::from(n) {
             let cand = rle_build(pol, host, v, st.nruns, depth, role, sc);
             offer_candidate(&mut best_size, &mut best_node, cand);
         }
@@ -847,17 +751,7 @@ pub fn encode_chunk<H: Host>(
 
     let body_start = out.len();
     let mut sc = EncScratch::default();
-    let inner = enc_node_with_stats(
-        *pol,
-        kind,
-        host,
-        out,
-        v_slice,
-        pre_st,
-        CC_MAXDEPTH - 1,
-        CcRole::Hot,
-        &mut sc,
-    );
+    let inner = enc_node_with_stats(*pol, kind, host, out, v_slice, pre_st, CC_MAXDEPTH - 1, CcRole::Hot, &mut sc);
 
     let check = term_hash(&out[hdr_start..]);
     put_u32_le(out, check);

@@ -126,11 +126,7 @@ pub fn run_tail_reloc<H: VacTailHost>(
     }
     let merged = mode != SIFT_F2_VACUUM_MERGE_ALL && so_far.scopes_refreshed > 0;
     out.lock_skipped = h.relocate_tail(merged, skip_current)?;
-    if mode == SIFT_F2_VACUUM_MAINTAIN
-        && !h.step_spent()?
-        && !h.quarantine_bp()?
-        && h.rehome_due()?
-    {
+    if mode == SIFT_F2_VACUUM_MAINTAIN && !h.step_spent()? && !h.quarantine_bp()? && h.rehome_due()? {
         h.fsm_reclaim()?;
         if h.pack_tails()? > 0 {
             h.drain_meta_pool()?;

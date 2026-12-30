@@ -6,13 +6,10 @@ use sift_host::{BlockNo, SiftError};
 
 use crate::bounds::{SIFT_BOUND_BYTES, bound_cmp, bound_inf};
 use crate::partlist::{fold_add, format_partlist_checkpoint_page};
-use crate::partlist_stream::{
-    SourceDeltaInfo, apply_source_delta_edit, extract_source_window, summarize_source_delta,
-};
+use crate::partlist_stream::{SourceDeltaInfo, apply_source_delta_edit, extract_source_window, summarize_source_delta};
 use crate::wire::{
-    SIFT_PART_FLAG_PACKED_SLOT, SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_MAX_DEPTH,
-    SIFT_PARTLIST_FLAG_DELTA, SIFT_PARTLIST_HDR_SIZE, SiftColDeltaAnchor, SiftManifestScopeRef,
-    SiftPartDesc, SiftPartitionEntry, part_pack_slot,
+    SIFT_PART_FLAG_PACKED_SLOT, SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_MAX_DEPTH, SIFT_PARTLIST_FLAG_DELTA,
+    SIFT_PARTLIST_HDR_SIZE, SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry, part_pack_slot,
 };
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
@@ -67,16 +64,8 @@ impl SourceCursorState {
             check_interrupts()?;
             let checkpoint = self.next != INVALID_BLK;
             let newer = if checkpoint { self.depth } else { self.add - 1 };
-            let blk = if checkpoint {
-                self.next
-            } else {
-                self.deltas[newer].block
-            };
-            let cur_gen = if checkpoint {
-                self.generation
-            } else {
-                self.deltas[newer].generation
-            };
+            let blk = if checkpoint { self.next } else { self.deltas[newer].block };
+            let cur_gen = if checkpoint { self.generation } else { self.deltas[newer].generation };
 
             if !checkpoint && self.deltas[newer].adds == 0 {
                 self.add -= 1;
@@ -102,9 +91,7 @@ impl SourceCursorState {
             let is_delta = page_is_delta(img_ref);
             if checkpoint && is_delta {
                 if self.checkpoint || self.depth >= max_deltas {
-                    return Err(SiftError::corrupt_index(format!(
-                        "Block {blk} has an invalid delta chain."
-                    )));
+                    return Err(SiftError::corrupt_index(format!("Block {blk} has an invalid delta chain.")));
                 }
                 on_delta();
                 let (d, next_blk, prev_gen) = summarize_source_delta(blk, cur_gen, img_ref)?;
@@ -121,13 +108,8 @@ impl SourceCursorState {
             }
 
             let first = self.ordinal;
-            let (mut parts, total, next_blk, low, high) = extract_source_window(
-                img_ref,
-                blk,
-                checkpoint,
-                usize::from(self.offset),
-                SIFT_SOURCE_PAGE_PARTS,
-            )?;
+            let (mut parts, total, next_blk, low, high) =
+                extract_source_window(img_ref, blk, checkpoint, usize::from(self.offset), SIFT_SOURCE_PAGE_PARTS)?;
             self.offset = self.offset.saturating_add(parts.len() as u16);
             if usize::from(self.offset) == total {
                 if checkpoint {
@@ -169,10 +151,7 @@ impl SourceCursorState {
 
         for d in &self.deltas {
             if d.drops != 0 || d.updates != 0 {
-                return Err(SiftError::corrupt_index(format!(
-                    "Block {} edits an unknown part.",
-                    d.block
-                )));
+                return Err(SiftError::corrupt_index(format!("Block {} edits an unknown part.", d.block)));
             }
         }
         if self.ordinal != entry.nparts {
@@ -196,18 +175,11 @@ fn page_is_delta(page: &[u8; BLCKSZ]) -> bool {
     (crate::le::u16_at(payload, 6) & SIFT_PARTLIST_FLAG_DELTA) != 0
 }
 
-fn validate_partlist_header(
-    page: &[u8; BLCKSZ],
-    blk: u32,
-    part_id: u64,
-    expect_gen: u64,
-) -> Result<(), SiftError> {
+fn validate_partlist_header(page: &[u8; BLCKSZ], blk: u32, part_id: u64, expect_gen: u64) -> Result<(), SiftError> {
     let reader = sift_f2_wire::page::PageReader::open(page)?;
     let payload = reader.payload();
     let hdr = crate::wire::SiftPartListPageData::decode(payload).map_err(|_| {
-        SiftError::corrupt_index(format!(
-            "Block {blk}: the part list of partition {part_id} has mismatched header."
-        ))
+        SiftError::corrupt_index(format!("Block {blk}: the part list of partition {part_id} has mismatched header."))
     })?;
     if hdr.part_id != part_id || hdr.manifest_gen != expect_gen {
         return Err(SiftError::corrupt_index(format!(
@@ -288,18 +260,12 @@ impl ManifestBatchState {
     ) -> Result<(u32, [u8; BLCKSZ]), SiftError> {
         let first = self.current == INVALID_BLK;
         if first {
-            let blk = alloc_first.ok_or_else(|| {
-                SiftError::invariant("first batch flush requires allocated block")
-            })?;
+            let blk = alloc_first.ok_or_else(|| SiftError::invariant("first batch flush requires allocated block"))?;
             self.after.manifest_blk = blk;
             self.current = blk;
         }
         let write_blk = self.current;
-        let anchor = if first && self.anchor.has_chain() {
-            Some(&self.anchor)
-        } else {
-            None
-        };
+        let anchor = if first && self.anchor.has_chain() { Some(&self.anchor) } else { None };
         let mut img = [0u8; BLCKSZ];
         format_partlist_checkpoint_page(
             &mut img,
@@ -319,11 +285,7 @@ impl ManifestBatchState {
             self.vectors.push((input.dv_blk, dv_len));
         }
         if (input.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
-            self.packed.push((
-                input.part_gen,
-                input.header_blk,
-                part_pack_slot(input.flags),
-            ));
+            self.packed.push((input.part_gen, input.header_blk, part_pack_slot(input.flags)));
         }
     }
 
@@ -347,23 +309,16 @@ pub fn split_empty_entries(
     first_id: u64,
 ) -> Result<Vec<SiftPartitionEntry>, SiftError> {
     if manifest_version != 1 || initial.part_id != 1 {
-        return Err(SiftError::invariant(
-            "sift: expected a newly initialized manifest",
-        ));
+        return Err(SiftError::invariant("sift: expected a newly initialized manifest"));
     }
     let mut out = Vec::with_capacity(keys.len() + 1);
     out.push(*initial);
     for (i, key) in keys.iter().enumerate() {
         let Some(prev) = out.last_mut() else {
-            return Err(SiftError::invariant(
-                "split_empty_entries: missing initial partition",
-            ));
+            return Err(SiftError::invariant("split_empty_entries: missing initial partition"));
         };
-        if bound_cmp(key, &prev.key_lo) != core::cmp::Ordering::Greater || !bound_inf(&prev.key_hi)
-        {
-            return Err(SiftError::invariant(
-                "sift: invalid initial partition bounds",
-            ));
+        if bound_cmp(key, &prev.key_lo) != core::cmp::Ordering::Greater || !bound_inf(&prev.key_hi) {
+            return Err(SiftError::invariant("sift: invalid initial partition bounds"));
         }
         prev.key_hi = *key;
         let mut next = *initial;

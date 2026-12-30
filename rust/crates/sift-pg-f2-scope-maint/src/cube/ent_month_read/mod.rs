@@ -1,20 +1,15 @@
 use crate::f2::cube::abi::{
-    EM_FENCE, EmKeyC, EmOutC, SIFT_EM_DM_WIDE_LEN, SIFT_ENT_MONTH_MAGIC, SIFT_SCOPE_MEAS_CAP,
-    SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, SIFT_SMETA_ENTITY_MONTH, SiftEmDayMasksC, SiftMeasMaskC,
-    SiftScopeCubeAccC, SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC, SiftScopeMetaC,
-    SiftScopePoolBudgetC, SiftScopeSectionC, SiftScopeShapeC, StringInfoDataC, sift_f2a_bytes_read,
-    sift_f2a_bytes_view, sift_f2a_em_default_pool_limit, sift_f2a_merge_job_em_metas,
-    sift_f2a_phase_visit_em_read, sift_f2a_scope_meta_fit, sift_f2a_scope_stream_range,
-    sift_f2a_scope_write, sift_f2a_scope_write_pad, sift_f2a_scpool_append,
-    sift_f2a_scpool_attach_budget, sift_f2a_scpool_close, sift_f2a_scpool_init,
-    sift_f2a_scpool_stream_and_close, sift_f2a_write_len,
+    EM_FENCE, EmKeyC, EmOutC, SIFT_EM_DM_WIDE_LEN, SIFT_ENT_MONTH_MAGIC, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH,
+    SIFT_SLA_SKIP, SIFT_SMETA_ENTITY_MONTH, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC, SiftScopeMetaC, SiftScopePoolBudgetC, SiftScopeSectionC,
+    SiftScopeShapeC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_em_default_pool_limit,
+    sift_f2a_merge_job_em_metas, sift_f2a_phase_visit_em_read, sift_f2a_scope_meta_fit, sift_f2a_scope_stream_range,
+    sift_f2a_scope_write, sift_f2a_scope_write_pad, sift_f2a_scpool_append, sift_f2a_scpool_attach_budget,
+    sift_f2a_scpool_close, sift_f2a_scpool_init, sift_f2a_scpool_stream_and_close, sift_f2a_write_len,
 };
-use crate::f2::cube::cube::{
-    sift_rs_f2a_scube_merge, sift_scope_shape_compatible, sift_scube_free,
-};
+use crate::f2::cube::cube::{sift_rs_f2a_scube_merge, sift_scope_shape_compatible, sift_scube_free};
 use crate::f2::cube::cubewire::{
-    scube_fold_bytes_into, sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_read_leaf_nn,
-    sift_rs_f2a_scube_write,
+    scube_fold_bytes_into, sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_read_leaf_nn, sift_rs_f2a_scube_write,
 };
 use crate::f2::cube::dirty::mm_zero;
 use crate::f2::cube::ent_month_day::{
@@ -62,13 +57,11 @@ sift_pg_base::pg_backend_local! {
 pub mod cursor;
 pub(crate) mod merge_sec;
 pub use cursor::{
-    sift_rs_f2a_scope_entity_month_cube, sift_rs_f2a_scope_entity_month_presence,
-    sift_rs_f2a_scope_entity_months,
+    sift_rs_f2a_scope_entity_month_cube, sift_rs_f2a_scope_entity_month_presence, sift_rs_f2a_scope_entity_months,
 };
 pub(crate) use merge_sec::{
-    sift_rs_f2a_em_merge_filtered, sift_rs_f2a_em_merge_filtered_parts,
-    sift_rs_f2a_em_merge_range_budget, sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_split,
-    sift_rs_f2a_em_stitch,
+    sift_rs_f2a_em_merge_filtered, sift_rs_f2a_em_merge_filtered_parts, sift_rs_f2a_em_merge_range_budget,
+    sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch,
 };
 const EM_SEC_BATCH: usize = 64;
 #[inline]
@@ -106,12 +99,7 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
         eor.pools_open = true;
         let buf = palloc(1024, false).cast::<c_char>();
         sift_pg_base::guard::write_opt(buf, 0);
-        eor.scratch = StringInfoDataC {
-            data: buf,
-            len: 0,
-            maxlen: 1024,
-            cursor: 0,
-        };
+        eor.scratch = StringInfoDataC { data: buf, len: 0, maxlen: 1024, cursor: 0 };
         Ok(())
     }
 }
@@ -149,9 +137,7 @@ fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
         let cached = eo.pad0;
         if cached > 0
             && cached <= eo.npart_ids
-            && sift_pg_base::guard::opt_slice(eo.part_ids, (eo.npart_ids) as usize)
-                [(cached - 1) as usize]
-                == part_id
+            && sift_pg_base::guard::opt_slice(eo.part_ids, (eo.npart_ids) as usize)[(cached - 1) as usize] == part_id
         {
             return cached;
         }
@@ -163,13 +149,7 @@ fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
                 return slot;
             }
         }
-        crate::f2::cube::pg_vec_push(
-            &mut eo.part_ids,
-            &mut eo.npart_ids,
-            &mut eo.cap_part_ids,
-            16,
-            part_id,
-        );
+        crate::f2::cube::pg_vec_push(&mut eo.part_ids, &mut eo.npart_ids, &mut eo.cap_part_ids, 16, part_id);
         eo.pad0 = eo.npart_ids;
         eo.npart_ids
     }
@@ -253,11 +233,7 @@ pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC) -> Result<(), sift_host
         let entries_off = stream_and_close(eor.entries_pool.as_mut_ptr().cast())?;
         eor.pools_open = false;
         if eor.npart_ids > 0 {
-            sift_f2a_scope_write(
-                eor.out,
-                eor.part_ids.cast(),
-                u64::from(eor.npart_ids) * (size_of::<u64>() as u64),
-            )?;
+            sift_f2a_scope_write(eor.out, eor.part_ids.cast(), u64::from(eor.npart_ids) * (size_of::<u64>() as u64))?;
         }
         let hdr = SiftScopeEntityMonthHeaderC {
             magic: SIFT_ENT_MONTH_MAGIC,
@@ -285,17 +261,8 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
         return Ok(());
     }
     let cache_key = if sr.p.is_null() && sr.off > 0 {
-        let key = SecHdrKey::new(
-            sr.p.addr(),
-            sr.arg.addr(),
-            sr.off,
-            sr.len,
-            0,
-            sr.read.addr() as u64,
-        );
-        if let Some(hit) =
-            EM_HDR_CACHE.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.get(key)))
-        {
+        let key = SecHdrKey::new(sr.p.addr(), sr.arg.addr(), sr.off, sr.len, 0, sr.read.addr() as u64);
+        if let Some(hit) = EM_HDR_CACHE.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.get(key))) {
             *hr = hit;
             *ok_out = true;
             return Ok(());
@@ -314,8 +281,7 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
         && hr.entries_off <= body_end
         && u64::from(hr.nfences) * (size_of::<i64>() as u64) <= body_end - hr.fences_off
         && ent_bytes <= body_end - hr.entries_off
-        && u64::from(hr.npart_ids) * (size_of::<u64>() as u64)
-            <= body_end - hr.entries_off - ent_bytes;
+        && u64::from(hr.npart_ids) * (size_of::<u64>() as u64) <= body_end - hr.entries_off - ent_bytes;
     if ok && let Some(key) = cache_key {
         let val = *hr;
         EM_HDR_CACHE.with(|c| {
@@ -327,18 +293,14 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
     *ok_out = ok;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_em_has_parts(
-    sec: *const SiftScopeSectionC,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_has_parts(sec: *const SiftScopeSectionC) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
         sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok)?;
         Ok(ok && hdr.npart_ids > 0)
     }
 }
-pub unsafe fn sift_rs_f2a_em_has_unowned(
-    sec: *const SiftScopeSectionC,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_has_unowned(sec: *const SiftScopeSectionC) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut hdr = SiftScopeEntityMonthHeaderC::default();
         let mut ok = false;
@@ -518,10 +480,7 @@ pub(crate) unsafe fn em_clear_leaf_top2(acc: *mut SiftScopeCubeAccC) {
         }
     }
 }
-unsafe fn em_merge_cube(
-    acc: *mut SiftScopeCubeAccC,
-    c: *mut SiftScopeCubeAccC,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn em_merge_cube(acc: *mut SiftScopeCubeAccC, c: *mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let compat = sift_scope_shape_compatible(&(&*acc).shape, &(&*c).shape);
         if !compat {

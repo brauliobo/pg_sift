@@ -43,23 +43,21 @@ unsafe fn first_true(
     probe: ZoneProbe,
 ) -> Result<u32, sift_host::SiftError> {
     let zsz = core::mem::size_of::<CZone>() as u64;
-    Ok(
-        sift_host::sort::try_partition_point_usize(0, ng as usize, |mid| {
-            let mut z = CZone::default();
-            let off = ((col as u64) * u64::from(ng) + (mid as u64)) * zsz;
-            unsafe {
-                sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                    rel,
-                    part,
-                    zs,
-                    off,
-                    zsz,
-                    ptr::from_mut(&mut z).cast()
-                ))
-            }?;
-            Ok(!eval_zone_probe(probe, &z, k, flags))
-        })? as u32,
-    )
+    Ok(sift_host::sort::try_partition_point_usize(0, ng as usize, |mid| {
+        let mut z = CZone::default();
+        let off = ((col as u64) * u64::from(ng) + (mid as u64)) * zsz;
+        unsafe {
+            sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
+                rel,
+                part,
+                zs,
+                off,
+                zsz,
+                ptr::from_mut(&mut z).cast()
+            ))
+        }?;
+        Ok(!eval_zone_probe(probe, &z, k, flags))
+    })? as u32)
 }
 pub unsafe extern "C" fn sift_f2_granule_spans(
     p_0: *mut sift_abi::HostRel,
@@ -99,17 +97,7 @@ pub struct SiftRsF2GranuleSpansArgs<'a0> {
     pub err: &'a0 mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_f2_granule_spans(
-    SiftRsF2GranuleSpansArgs {
-        rel,
-        part,
-        f,
-        ks,
-        plan,
-        out,
-        cx,
-        n_out,
-        err,
-    }: SiftRsF2GranuleSpansArgs<'_>,
+    SiftRsF2GranuleSpansArgs { rel, part, f, ks, plan, out, cx, n_out, err }: SiftRsF2GranuleSpansArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -124,12 +112,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
             let in_key = part_gen >= ksr.trusted_gen;
             let km = if in_key && plan_state == SIFT_KEY_PLAN_RANGES {
                 let mut kmp = ptr::null();
-                crate::f2::storage::part::marks::sift_rs_part_key_marks(
-                    rel,
-                    part.cast_mut(),
-                    f.cast(),
-                    &mut kmp,
-                )?;
+                crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, part.cast_mut(), f.cast(), &mut kmp)?;
                 kmp
             } else {
                 ptr::null()
@@ -164,8 +147,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
             let fr = &*f;
             let spec = ptr::from_ref(&fr.spec).cast();
             let int_keys = sift_f2d_spec_int_keys(spec);
-            let zok = !zs.is_null()
-                && (&*zs).len == ncols * u64::from(ng) * (core::mem::size_of::<CZone>() as u64);
+            let zok = !zs.is_null() && (&*zs).len == ncols * u64::from(ng) * (core::mem::size_of::<CZone>() as u64);
             if int_keys == 0 || !in_key || !zok {
                 *spans = [0, ng];
                 *n_out = 1;
@@ -184,8 +166,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
                     zbytes,
                     zones.as_mut_ptr().cast()
                 ))?;
-                let vals =
-                    sift_pg_base::guard::opt_slice(ksr.extra.in_vals, ksr.n_in_vals as usize);
+                let vals = sift_pg_base::guard::opt_slice(ksr.extra.in_vals, ksr.n_in_vals as usize);
                 let desc = (ksr.flags & SIFT_KEY_DESC) != 0;
                 let mut n = 0usize;
                 let mut at = 0usize;
@@ -198,11 +179,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
                     if at == vals.len() {
                         break;
                     }
-                    if if desc {
-                        vals[at] < z.min
-                    } else {
-                        vals[at] > z.max
-                    } {
+                    if if desc { vals[at] < z.min } else { vals[at] > z.max } {
                         continue;
                     }
                     if n == 0 || (*spans.add(n - 1))[1] != g {
@@ -220,51 +197,15 @@ pub unsafe fn sift_rs_f2_granule_spans(
                 let mut g0 = 0u32;
                 let mut g1 = ng;
                 if kr.null_only && (lead_flags & SIFT_KEY_NULLS_FIRST) != 0 {
-                    g1 = first_true(
-                        rel,
-                        part,
-                        zs,
-                        ng,
-                        lead_col,
-                        kr,
-                        lead_flags,
-                        ZoneProbe::HoldsNoNulls,
-                    )?;
+                    g1 = first_true(rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::HoldsNoNulls)?;
                 } else if kr.null_only {
-                    g0 = first_true(
-                        rel,
-                        part,
-                        zs,
-                        ng,
-                        lead_col,
-                        kr,
-                        lead_flags,
-                        ZoneProbe::HoldsNulls,
-                    )?;
+                    g0 = first_true(rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::HoldsNulls)?;
                 } else if kr.has_lo || kr.has_hi {
                     if kr.has_lo {
-                        g0 = first_true(
-                            rel,
-                            part,
-                            zs,
-                            ng,
-                            lead_col,
-                            kr,
-                            lead_flags,
-                            ZoneProbe::ReachesRange,
-                        )?;
+                        g0 = first_true(rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::ReachesRange)?;
                     }
                     if kr.has_hi {
-                        g1 = first_true(
-                            rel,
-                            part,
-                            zs,
-                            ng,
-                            lead_col,
-                            kr,
-                            lead_flags,
-                            ZoneProbe::PassesRange,
-                        )?;
+                        g1 = first_true(rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::PassesRange)?;
                     }
                 }
                 if g0 >= g1 {
@@ -291,13 +232,7 @@ pub unsafe extern "C" fn sift_f2_time_window_leaf(
     hi: *mut i64,
 ) -> bool {
     unsafe {
-        let mut r = LeadRange {
-            lo: i64::MIN,
-            hi: i64::MAX,
-            ints_only: false,
-            null_only: false,
-            nan: false,
-        };
+        let mut r = LeadRange { lo: i64::MIN, hi: i64::MAX, ints_only: false, null_only: false, nan: false };
         let pslice = if npreds <= 0 || preds.is_null() {
             &[]
         } else {
@@ -325,15 +260,7 @@ pub unsafe extern "C" fn sift_f2_time_window(
         *wr = CF2TimeWin::default();
         let tcols = (*f.cast::<CSiftF2Rel>()).spec.time_cols;
         for (s, &tc) in tcols.iter().enumerate().take(SIFT_MANIFEST_TIME_COLS) {
-            if tc > 0
-                && !sift_f2_time_window_leaf(
-                    tc - 1,
-                    preds,
-                    npreds,
-                    &mut wr.ruse[s],
-                    &mut wr.lo[s],
-                    &mut wr.hi[s],
-                )
+            if tc > 0 && !sift_f2_time_window_leaf(tc - 1, preds, npreds, &mut wr.ruse[s], &mut wr.lo[s], &mut wr.hi[s])
             {
                 return false;
             }
@@ -346,13 +273,7 @@ fn time_meets(tmin: i64, tmax: i64, lo: i64, hi: i64) -> bool {
     tmin <= tmax && tmax >= lo && tmin <= hi
 }
 #[inline]
-fn bounds_meet_time(
-    flags: u32,
-    bits: [u32; 2],
-    tmin: [i64; 2],
-    tmax: [i64; 2],
-    wr: &CF2TimeWin,
-) -> bool {
+fn bounds_meet_time(flags: u32, bits: [u32; 2], tmin: [i64; 2], tmax: [i64; 2], wr: &CF2TimeWin) -> bool {
     for (s, &bit) in bits.iter().enumerate() {
         if wr.ruse[s] && (flags & bit) != 0 && !time_meets(tmin[s], tmax[s], wr.lo[s], wr.hi[s]) {
             return false;
@@ -360,23 +281,11 @@ fn bounds_meet_time(
     }
     true
 }
-pub unsafe extern "C" fn sift_f2_entry_meets_time(
-    e: *const SiftPartitionEntry,
-    w: *const CF2TimeWin,
-) -> bool {
+pub unsafe extern "C" fn sift_f2_entry_meets_time(e: *const SiftPartitionEntry, w: *const CF2TimeWin) -> bool {
     let (wr, er) = unsafe { (&*w, &*e.cast::<CSiftPartitionEntry>()) };
-    bounds_meet_time(
-        er.flags,
-        [SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1],
-        er.time_min,
-        er.time_max,
-        wr,
-    )
+    bounds_meet_time(er.flags, [SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1], er.time_min, er.time_max, wr)
 }
-pub unsafe extern "C" fn sift_f2_part_meets_time(
-    d: *const CSiftPartDesc,
-    w: *const CF2TimeWin,
-) -> bool {
+pub unsafe extern "C" fn sift_f2_part_meets_time(d: *const CSiftPartDesc, w: *const CF2TimeWin) -> bool {
     let (wr, dr) = unsafe { (&*w, &*d.cast::<CSiftPartDesc>()) };
     bounds_meet_time(
         u32::from(dr.flags),
@@ -412,19 +321,14 @@ pub unsafe extern "C" fn sift_f2_l0_bounds_wanted(
             let wr = &*win;
             let bits = [SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1];
             for (s, &bit) in bits.iter().enumerate() {
-                if wr.ruse[s]
-                    && (flags & bit) != 0
-                    && !time_meets(b.time_min[s], b.time_max[s], wr.lo[s], wr.hi[s])
-                {
+                if wr.ruse[s] && (flags & bit) != 0 && !time_meets(b.time_min[s], b.time_max[s], wr.lo[s], wr.hi[s]) {
                     return false;
                 }
             }
         }
         if !keys.is_null() && (flags & SIFT_L0B_HAS_KEYS) != 0 {
             let ksr = &*keys;
-            if b.key_sig == key_sig
-                && (ksr.n_in_vals > 0 || ksr.n > 1 || ksr.hull.has_lo || ksr.hull.has_hi)
-            {
+            if b.key_sig == key_sig && (ksr.n_in_vals > 0 || ksr.n > 1 || ksr.hull.has_lo || ksr.hull.has_hi) {
                 let mut bd: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                 bd.part_gen = u64::MAX;
                 bd.key_lo = b.key_lo;
@@ -456,11 +360,7 @@ pub unsafe extern "C" fn sift_f2_rel_cut(f: *const SiftF2Rel) -> CCompactCut {
         at: time_hot_cut(tu),
         tier: true,
         _pad1: [0; 3],
-        epoch_kind: if tu != 0 {
-            fr.epoch_kind
-        } else {
-            SIFT_EPOCH_NONE
-        },
+        epoch_kind: if tu != 0 { fr.epoch_kind } else { SIFT_EPOCH_NONE },
         epoch_mult: (fr.epoch_mult as i32).max(1),
         _pad2: 0,
         time_unit: tu,
@@ -476,11 +376,7 @@ pub unsafe extern "C" fn sift_f2_store_cut(s: *const SiftF2Store) -> CCompactCut
         at: if hot { time_hot_cut(tu) } else { i64::MIN },
         tier: hot,
         _pad1: [0; 3],
-        epoch_kind: if tu != 0 {
-            sr.epoch_kind
-        } else {
-            SIFT_EPOCH_NONE
-        },
+        epoch_kind: if tu != 0 { sr.epoch_kind } else { SIFT_EPOCH_NONE },
         epoch_mult: (sr.epoch_mult as i32).max(1),
         _pad2: 0,
         time_unit: tu,

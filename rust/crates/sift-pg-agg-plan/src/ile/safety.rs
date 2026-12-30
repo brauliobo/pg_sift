@@ -3,13 +3,12 @@ use super::native;
 use crate::abi::consts::RTE_RELATION;
 use crate::hooks::pg_fields;
 use crate::hooks::{
-    agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe,
-    sift_rs_rls_memo_evict, sift_rs_rls_memo_get, sift_rs_rls_memo_put,
+    agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe, sift_rs_rls_memo_evict,
+    sift_rs_rls_memo_get, sift_rs_rls_memo_put,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_FUNCEXPR, TAG_RANGETBLREF, TAG_VAR, expr_type, list_append, list_first, list_len, node_tag,
-    u64_ptr,
+    TAG_FUNCEXPR, TAG_RANGETBLREF, TAG_VAR, expr_type, list_append, list_first, list_len, node_tag, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::join::pg::u64_p;
@@ -27,9 +26,7 @@ const TYPTYPE_BASE: u64 = b'b' as u64;
 const TYPTYPE_RANGE: u64 = b'r' as u64;
 use crate::abi::consts::RLS_ENABLED;
 const RLS_NONE: u64 = 0;
-use crate::plan::consts::{
-    F_AVG_FLOAT4, F_AVG_FLOAT8, F_SUM_FLOAT8_OID as F_SUM_FLOAT8, F_SUM_NUMERIC,
-};
+use crate::plan::consts::{F_AVG_FLOAT4, F_AVG_FLOAT8, F_SUM_FLOAT8_OID as F_SUM_FLOAT8, F_SUM_NUMERIC};
 const F_AVG_NUMERIC: u32 = 2103;
 const F_JSON_AGG: u32 = 3175;
 const F_JSON_AGG_STRICT: u32 = 6276;
@@ -60,15 +57,11 @@ fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
     if t < FIRST_NORMAL_OID && leaf::type_kind(t)? == TYPTYPE_RANGE {
         t = leaf::range_subtype(t)? as u32;
     }
-    Ok(t < FIRST_NORMAL_OID
-        && leaf::type_kind(t)? == TYPTYPE_BASE
-        && (native_ast::type_flags(u32::from(t))? & 1) == 0)
+    Ok(t < FIRST_NORMAL_OID && leaf::type_kind(t)? == TYPTYPE_BASE && (native_ast::type_flags(u32::from(t))? & 1) == 0)
 }
 fn cmp_raises(t: u32, sgc: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let w = fields::sort_group((sgc.cast_mut()).cast());
-    Ok(!builtin_scalar(t)?
-        || (w[0] as u32) >= FIRST_NORMAL_OID
-        || (w[1] as u32) >= FIRST_NORMAL_OID)
+    Ok(!builtin_scalar(t)? || (w[0] as u32) >= FIRST_NORMAL_OID || (w[1] as u32) >= FIRST_NORMAL_OID)
 }
 pub fn cast_raises_impl(c: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let w = native::coercion_raw(c as *mut _)?;
@@ -79,8 +72,7 @@ pub fn cast_raises_impl(c: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(res_t != TEXTOID || !builtin_scalar(expr_type(u64_ptr(w[0]))?)?)
 }
 pub fn sort_raises_impl(clauses: *mut PgList, tlist: *mut PgList) -> Result<bool, SiftError> {
-    for sgc in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) }
-    {
+    for sgc in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
         let ex = u64_ptr::<sift_abi::PgNode>(native_ast::sort_expr(sgc.cast(), tlist.cast())?);
         if cmp_raises(expr_type(ex.cast_const().cast())?, sgc)? {
             return Ok(true);
@@ -99,9 +91,8 @@ fn set_op_sorts_raise(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let ct = u64_ptr::<c_void>(w[0]);
     let gc = u64_ptr::<c_void>(w[1]);
     for (oid, grp) in unsafe {
-        sift_pg_base::pg::ast::list_iter_oid(ct.cast()).zip(sift_pg_base::pg::ast::list_iter_ptr::<
-            sift_abi::PgNode,
-        >(gc.cast()))
+        sift_pg_base::pg::ast::list_iter_oid(ct.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(gc.cast()))
     } {
         if cmp_raises(oid, grp)? {
             return Ok(true);
@@ -140,8 +131,7 @@ pub fn aggref_raises_impl(a: *const sift_abi::PgNode) -> Result<bool, SiftError>
     let aw = fields::aggregate((a.cast_mut()).cast());
     let args = u64_ptr::<c_void>(aw[3]);
     let arg = if list_len(args.cast_const().cast()) == 1 {
-        pg_fields::target_expr((list_first(args.cast_const().cast())) as *const _)
-            .cast::<sift_abi::PgNode>()
+        pg_fields::target_expr((list_first(args.cast_const().cast())) as *const _).cast::<sift_abi::PgNode>()
     } else {
         ptr::null_mut()
     };
@@ -166,10 +156,8 @@ pub fn aggref_raises_impl(a: *const sift_abi::PgNode) -> Result<bool, SiftError>
             || node_tag(arg) != TAG_VAR
             || (native_ast::typmod(arg.cast())? as i64 as i32) < VARHDRSZ);
     }
-    if (fnoid == F_JSON_AGG || fnoid == F_JSON_AGG_STRICT) && !variadic && !star && !args.is_null()
-    {
-        let mut args_iter =
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) };
+    if (fnoid == F_JSON_AGG || fnoid == F_JSON_AGG_STRICT) && !variadic && !star && !args.is_null() {
+        let mut args_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) };
         let te0 = args_iter.next().unwrap_or(ptr::null_mut());
         let mut one = (pg_fields::target_info(te0.cast()) & 1) == 0;
         for arg in args_iter {
@@ -183,9 +171,7 @@ pub fn aggref_raises_impl(a: *const sift_abi::PgNode) -> Result<bool, SiftError>
 pub unsafe extern "C" fn agg_aggref_raises(a: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { aggref_raises_impl(a) })
 }
-pub unsafe fn agg_aggref_trans_raises(
-    a: *const sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn agg_aggref_trans_raises(a: *const sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
     let fnoid = pg_fields::agg_info(a.cast()) as u32;
     if fnoid != F_SUM_NUMERIC && fnoid != F_AVG_NUMERIC {
         return aggref_raises_impl(a);
@@ -204,14 +190,8 @@ pub fn winfunc_raises_impl(w: *const sift_abi::PgNode) -> Result<bool, SiftError
         return Ok(false);
     }
     let args = u64_ptr::<c_void>(ww[2]);
-    if (fid == F_JSON_AGG || fid == F_JSON_AGG_STRICT)
-        && ww[1] == 0
-        && list_len(args.cast_const().cast()) == 1
-    {
-        return Ok(!json_value_type_safe(
-            expr_type(list_first(args.cast_const().cast()))?,
-            false,
-        ));
+    if (fid == F_JSON_AGG || fid == F_JSON_AGG_STRICT) && ww[1] == 0 && list_len(args.cast_const().cast()) == 1 {
+        return Ok(!json_value_type_safe(expr_type(list_first(args.cast_const().cast()))?, false));
     }
     Ok(agg_fn_raises(fid))
 }
@@ -224,11 +204,7 @@ struct RlsPlanCache {
 
 impl RlsPlanCache {
     const fn new() -> Self {
-        Self {
-            depth: 0,
-            len: 0,
-            entries: [(0, 0, 0); 64],
-        }
+        Self { depth: 0, len: 0, entries: [(0, 0, 0); 64] }
     }
 
     #[inline]
@@ -366,10 +342,7 @@ pub fn root_rte_has_rls_impl(
     }
     rte_has_rls_impl(parse.cast_const().cast(), rte, true)
 }
-pub unsafe extern "C" fn agg_rte_has_rls(
-    root: *mut sift_abi::HostPlannerInfo,
-    rte: *const sift_abi::PgNode,
-) -> bool {
+pub unsafe extern "C" fn agg_rte_has_rls(root: *mut sift_abi::HostPlannerInfo, rte: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { root_rte_has_rls_impl(root, rte) })
 }
 pub fn rel_security_ok_impl(
@@ -434,9 +407,7 @@ pub(super) struct PlanMemo<K: Copy + Eq, const N: usize> {
 
 impl<K: Copy + Eq, const N: usize> PlanMemo<K, N> {
     pub(super) const fn new(zero: K) -> Self {
-        Self {
-            slots: [(0, zero, false); N],
-        }
+        Self { slots: [(0, zero, false); N] }
     }
 
     #[inline]
@@ -481,8 +452,7 @@ pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
 /* ---- 3. safety_expr & safety primitives ---- */
 pub fn rinfos_may_raise_impl(rinfos: *const PgList) -> Result<bool, SiftError> {
     let mut r = false;
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) }
-    {
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) } {
         let riw = native::restriction_raw(item)?;
         if (riw[6] & 1) == 0 && node_may_raise_impl(u64_ptr(riw[0]))? {
             r = true;
@@ -498,9 +468,7 @@ pub unsafe extern "C" fn agg_planned_qual_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     n: *mut sift_abi::PgNode,
 ) -> bool {
-    ile_pg_entry!(true, {
-        planned_expr_may_raise_after_impl(root, n, ptr::null_mut())
-    })
+    ile_pg_entry!(true, { planned_expr_may_raise_after_impl(root, n, ptr::null_mut()) })
 }
 pub(crate) fn planned_rinfos_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,

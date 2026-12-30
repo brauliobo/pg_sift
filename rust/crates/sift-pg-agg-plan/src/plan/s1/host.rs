@@ -24,9 +24,7 @@ pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>
     out
 }
 #[inline]
-pub unsafe fn s1_pg_ptr(
-    f: impl FnOnce() -> Result<*mut sift_abi::PgNode, SiftError>,
-) -> *mut sift_abi::PgNode {
+pub unsafe fn s1_pg_ptr(f: impl FnOnce() -> Result<*mut sift_abi::PgNode, SiftError>) -> *mut sift_abi::PgNode {
     unsafe { s1_pg_call(ptr::null_mut(), f) }
 }
 #[inline]
@@ -36,21 +34,13 @@ pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
         return Ok(v);
     }
     let out = ast::special_varnos()?;
-    let v = (
-        (out.0 & 0xffff_ffff) as u32,
-        (out.0 >> 32) as u32,
-        out.1 as u32,
-    );
+    let v = ((out.0 & 0xffff_ffff) as u32, (out.0 >> 32) as u32, out.1 as u32);
     let _ = VARS.set(v);
     Ok(v)
 }
 pub use sift_pg_agg_exec::shared::plan::s1::{S1Io, handle, s1_enter};
 pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
-    if ty == 20 {
-        pg_make_i64_const(0)
-    } else {
-        pg_make_const(1700, 0, -1, -1, false, false, 0, true)
-    }
+    if ty == 20 { pg_make_i64_const(0) } else { pg_make_const(1700, 0, -1, -1, false, false, 0, true) }
 }
 #[derive(Debug)]
 pub struct PgMakeOpArgs {
@@ -63,21 +53,8 @@ pub struct PgMakeOpArgs {
     pub lt: u32,
     pub rt: u32,
 }
-pub fn pg_make_op(
-    PgMakeOpArgs {
-        opno,
-        restype,
-        l,
-        r,
-        collid,
-        name,
-        lt,
-        rt,
-    }: PgMakeOpArgs,
-) -> Result<u64, SiftError> {
-    let nptr = name.map_or(ptr::null_mut::<sift_abi::PgNode>(), |s| {
-        s.as_ptr() as *mut sift_abi::PgNode
-    });
+pub fn pg_make_op(PgMakeOpArgs { opno, restype, l, r, collid, name, lt, rt }: PgMakeOpArgs) -> Result<u64, SiftError> {
+    let nptr = name.map_or(ptr::null_mut::<sift_abi::PgNode>(), |s| s.as_ptr() as *mut sift_abi::PgNode);
     Ok(ast::make_operator(
         u64::from(opno),
         u64::from(restype),
@@ -97,18 +74,12 @@ fn run_s1(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let r = io
-                .as_mut()
-                .ok_or_else(|| SiftError::invalid("s1_dispatch: null io"))?;
+            let r = io.as_mut().ok_or_else(|| SiftError::invalid("s1_dispatch: null io"))?;
             f(entry, r)
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_s1_call(
-    entry: u32,
-    io: *mut S1Io,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_s1_call(entry: u32, io: *mut S1Io, err: *mut SiftErrBuf) -> SiftStatus {
     run_s1(entry, io, err, |e, r| match e {
         86 => hooks::renumber_vars_entry(r),
         117 => batch::residual_next_entry(r),

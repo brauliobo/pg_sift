@@ -9,9 +9,9 @@ use crate::plan::hybrid::chooser;
 pub use crate::plan::hybrid::quals::hybrid_open;
 use crate::plan::hybrid::quals::{eval_quals, map_var_step};
 use crate::plan::hybrid::state::{
-    CSiftHybridBatch, CSiftHybridScan, CSiftHybridStats, RustHybState, SIFT_HYB_COL_TO_BM25,
-    SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, hyb_explain_bool, hyb_explain_text, hyb_matches_ptr,
-    hyb_plan_recheck_needed, hyb_run_stats, hyb_shell_ptrs, hyb_state_detach, hyb_state_ptr,
+    CSiftHybridBatch, CSiftHybridScan, CSiftHybridStats, RustHybState, SIFT_HYB_COL_TO_BM25, SIFT_HYB_HOST_TABLE,
+    SIFT_HYB_OR, hyb_explain_bool, hyb_explain_text, hyb_matches_ptr, hyb_plan_recheck_needed, hyb_run_stats,
+    hyb_shell_ptrs, hyb_state_detach, hyb_state_ptr,
 };
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::S1Io;
@@ -38,8 +38,7 @@ const fn dir_to_u32(d: HybridDir) -> u32 {
 }
 pub fn hybrid_close(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let ptr = hyb_state_ptr(sh)?;
-    let (heapslot, text_index, store_index) =
-        unsafe { ((*ptr).heapslot, (*ptr).text_index, (*ptr).store_index) };
+    let (heapslot, text_index, store_index) = unsafe { ((*ptr).heapslot, (*ptr).text_index, (*ptr).store_index) };
     let _ = pg::drop_slot(heapslot)?;
     let _ = exec::index_close(text_index)?;
     if store_index != 0 {
@@ -47,24 +46,11 @@ pub fn hybrid_close(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     }
     hyb_state_detach(sh)
 }
-pub fn has_store_quals(
-    sh: *mut sift_abi::PgNode,
-    ptr: *mut RustHybState,
-) -> Result<bool, SiftError> {
+pub fn has_store_quals(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<bool, SiftError> {
     let (is_table, ops, tq, nscan, nextp) = unsafe {
-        (
-            (*ptr).is_table,
-            crate::pg::node_ptr((*ptr).ops),
-            (*ptr).table_quals,
-            (*ptr).nscan,
-            (*ptr).ext_preds.len(),
-        )
+        ((*ptr).is_table, crate::pg::node_ptr((*ptr).ops), (*ptr).table_quals, (*ptr).nscan, (*ptr).ext_preds.len())
     };
-    if is_table {
-        Ok(exec::table_has_predicates(sh, ops, tq)? != 0)
-    } else {
-        Ok(nscan > 0 || nextp > 0)
-    }
+    if is_table { Ok(exec::table_has_predicates(sh, ops, tq)? != 0) } else { Ok(nscan > 0 || nextp > 0) }
 }
 pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     unsafe {
@@ -72,11 +58,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         let work_mem_kb = p[19] as i64;
         let (cxt, heap, dir) = {
             (*ptr).started = true;
-            (
-                crate::pg::node_ptr((*ptr).cxt),
-                crate::pg::node_ptr((*ptr).heap),
-                (*ptr).dir,
-            )
+            (crate::pg::node_ptr((*ptr).cxt), crate::pg::node_ptr((*ptr).heap), (*ptr).dir)
         };
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast());
         let _ = exec::lock_relation_predicate(sh, heap)?;
@@ -123,27 +105,12 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             let io_out = exec::plan_bind(ist, bq.as_ptr() as *mut sift_abi::PgNode, nq, 0)?;
             io_out
         } else if adaptive || dir != SIFT_HYB_COL_TO_BM25 || par_b_only {
-            let io_out = exec::plan_bind(
-                ist,
-                bq.as_ptr() as *mut sift_abi::PgNode,
-                nq,
-                SIFT_BIND_SCORE,
-            )?;
+            let io_out = exec::plan_bind(ist, bq.as_ptr() as *mut sift_abi::PgNode, nq, SIFT_BIND_SCORE)?;
             io_out
         } else {
             core::ptr::null_mut()
         };
-        let (
-            nhint,
-            nhrt,
-            hint_keys,
-            hint_rtkeys,
-            nexists,
-            est_rows,
-            mut key_scale,
-            scan_keys,
-            mut nscan,
-        ) = {
+        let (nhint, nhrt, hint_keys, hint_rtkeys, nexists, est_rows, mut key_scale, scan_keys, mut nscan) = {
             (*ptr).chunk_cxt = chunk_cxt;
             (*ptr).ist = ist;
             (*ptr).bound_queries = bq;
@@ -162,8 +129,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         };
         let plan_docs = crate::plan::hybrid::state::hyb_plan_docs(plan)?;
         if !or_col_empty && nhint > 0 {
-            let pays =
-                (!adaptive && dir == SIFT_HYB_COL_TO_BM25) || plan_docs > SIFT_TIDB_POINT_MAX;
+            let pays = (!adaptive && dir == SIFT_HYB_COL_TO_BM25) || plan_docs > SIFT_TIDB_POINT_MAX;
             if pays && nhrt > 0 {
                 let _ = exec::runtime_keys(rt_ec, hint_rtkeys, nhrt as u32 as u64)?;
             }
@@ -171,13 +137,8 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             for k in 0..nhint {
                 let cap = (&(*ptr).hint_caps)[k as usize];
                 let n = if pays {
-                    let sk =
-                        exec::scan_key_info(sh, hint_keys, k as u64, core::ptr::null_mut(), 0)?;
-                    if (sk.0 & SK_ISNULL) == 0 {
-                        sk.1 as i32
-                    } else {
-                        i32::MAX
-                    }
+                    let sk = exec::scan_key_info(sh, hint_keys, k as u64, core::ptr::null_mut(), 0)?;
+                    if (sk.0 & SK_ISNULL) == 0 { sk.1 as i32 } else { i32::MAX }
                 } else {
                     i32::MAX
                 };
@@ -195,10 +156,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             (*ptr).key_scale = key_scale;
         }
         if plan.is_null() && !has_store_quals(sh, ptr)? {
-            let (bq_p, bq_n) = (
-                (*ptr).bound_queries.as_mut_ptr().cast::<c_void>(),
-                (*ptr).bound_queries.len() as u64,
-            );
+            let (bq_p, bq_n) = ((*ptr).bound_queries.as_mut_ptr().cast::<c_void>(), (*ptr).bound_queries.len() as u64);
             let io_out = exec::plan_bind(ist, bq_p.cast(), bq_n, SIFT_BIND_SCORE)?;
             (*ptr).plan = (io_out) as usize as u64;
         }
@@ -219,13 +177,8 @@ pub fn hybrid_bind_candidates(
             (*ptr).bound_queries.len() as u64,
         );
         if plan == 0 {
-            let io_out = exec::plan_bind_bridge(
-                ist,
-                bq_p.cast(),
-                bq_n,
-                bridge,
-                if scored { SIFT_BIND_SCORE } else { 0 },
-            )?;
+            let io_out =
+                exec::plan_bind_bridge(ist, bq_p.cast(), bq_n, bridge, if scored { SIFT_BIND_SCORE } else { 0 })?;
             plan = (io_out) as usize as u64;
             (*ptr).plan = plan;
         } else {
@@ -312,11 +265,7 @@ pub fn hybrid_unscored_plan(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> 
             (*ptr).bound_queries.len() as u64,
         );
         let io_out = (exec::plan_bind(ist, bq_p.cast(), bq_n, 0)?) as usize as u64;
-        let new_plan = if hyb_plan_recheck_needed(io_out) {
-            scored_plan
-        } else {
-            io_out
-        };
+        let new_plan = if hyb_plan_recheck_needed(io_out) { scored_plan } else { io_out };
         (*ptr).plan = new_plan;
         Ok(())
     }
@@ -337,22 +286,10 @@ fn scan_struct_of(
             snap: st.snap.cast(),
             keys: st.scan_keys.cast(),
             nkeys: st.nscan,
-            ext_preds: if st.ext_preds.is_empty() {
-                ptr::null()
-            } else {
-                st.ext_preds.as_ptr()
-            },
+            ext_preds: if st.ext_preds.is_empty() { ptr::null() } else { st.ext_preds.as_ptr() },
             n_ext_preds: st.ext_preds.len() as i32,
-            leaves: if with_leaves && !st.leaves.is_empty() {
-                st.leaves.as_ptr()
-            } else {
-                ptr::null()
-            },
-            nleaves: if with_leaves {
-                st.leaves.len() as i32
-            } else {
-                0
-            },
+            leaves: if with_leaves && !st.leaves.is_empty() { st.leaves.as_ptr() } else { ptr::null() },
+            nleaves: if with_leaves { st.leaves.len() as i32 } else { 0 },
             bridge: br.cast_const().cast(),
             granules_seen: gs as *mut u64,
             granules_skipped: gsk as *mut u64,
@@ -378,12 +315,7 @@ fn survey_granules(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<
     }
     let scan = scan_struct_of(ptr, core::ptr::null_mut(), &mut gs, &mut gsk, &mut ps);
     let mut sio_f: [f64; 4] = [0.0; 4];
-    exec::survey_rows(
-        sh,
-        ops,
-        (&raw const scan) as *mut sift_abi::PgNode,
-        &mut sio_f,
-    )?;
+    exec::survey_rows(sh, ops, (&raw const scan) as *mut sift_abi::PgNode, &mut sio_f)?;
     Ok(sio_f[0])
 }
 pub fn hybrid_runtime_route(sh: *mut sift_abi::PgNode, agg: bool) -> Result<bool, SiftError> {
@@ -392,18 +324,10 @@ pub fn hybrid_runtime_route(sh: *mut sift_abi::PgNode, agg: bool) -> Result<bool
         let work_mem_kb = p[19] as i64;
         let has_sq = has_store_quals(sh, ptr)?;
         let state = &*ptr;
-        let (plan, is_table, adaptive, covered) = (
-            crate::pg::node_ptr(state.plan),
-            state.is_table,
-            state.adaptive,
-            state.covered,
-        );
-        let (residual, scored, priced_quals, ranked) = (
-            state.residual,
-            state.scored,
-            state.priced_quals,
-            state.plan_ranked,
-        );
+        let (plan, is_table, adaptive, covered) =
+            (crate::pg::node_ptr(state.plan), state.is_table, state.adaptive, state.covered);
+        let (residual, scored, priced_quals, ranked) =
+            (state.residual, state.scored, state.priced_quals, state.plan_ranked);
         let (cur_dir, host, est, key_scale) = (state.dir, state.host, state.est, state.key_scale);
         let heap = crate::pg::node_ptr(state.heap);
         let has_plan = !plan.is_null();
@@ -414,19 +338,11 @@ pub fn hybrid_runtime_route(sh: *mut sift_abi::PgNode, agg: bool) -> Result<bool
         } else {
             (1.0, 0.0)
         };
-        let surv = if !is_table && has_sq && !(has_plan && docs == 0.0) {
-            survey_granules(sh, ptr)?
-        } else {
-            1.0
-        };
+        let surv = if !is_table && has_sq && !(has_plan && docs == 0.0) { survey_granules(sh, ptr)? } else { 1.0 };
         let mut picked = cur_dir;
         if adaptive && !(has_plan && docs == 0.0) && !(!is_table && has_sq && surv == 0.0) {
             let granules = est[1].max(1.0);
-            let col_granules = if is_table {
-                granules.min(est[2])
-            } else {
-                granules.min(surv)
-            };
+            let col_granules = if is_table { granules.min(est[2]) } else { granules.min(surv) };
             let raw_sel = if !priced_quals.is_null() {
                 let mut bio_f: [f64; 4] = [0.0; 4];
                 exec::bound_selectivity(sh, heap, priced_quals, &mut bio_f)?;
@@ -437,20 +353,12 @@ pub fn hybrid_runtime_route(sh: *mut sift_abi::PgNode, agg: bool) -> Result<bool
             let gran_sel = if has_sq { col_granules / granules } else { 1.0 };
             let sel_col = 1.0f64.min((raw_sel * key_scale).min(gran_sel));
             let he = HybridEst {
-                host: if host == SIFT_HYB_HOST_TABLE {
-                    HybridHost::Table
-                } else {
-                    HybridHost::Col
-                },
+                host: if host == SIFT_HYB_HOST_TABLE { HybridHost::Table } else { HybridHost::Col },
                 rows: est[0],
                 granules,
                 col_granules,
                 heap_fetch: est[3],
-                row_fetch: if host == SIFT_HYB_HOST_TABLE {
-                    SIFT_HYB_TABLE_ROW
-                } else {
-                    est[3]
-                },
+                row_fetch: if host == SIFT_HYB_HOST_TABLE { SIFT_HYB_TABLE_ROW } else { est[3] },
                 sel_col,
                 sel_bm25: 1.0f64.min(docs / est[0].max(1.0)),
                 postings: est_postings.max(docs),
@@ -472,17 +380,16 @@ pub fn hybrid_runtime_route(sh: *mut sift_abi::PgNode, agg: bool) -> Result<bool
             };
             picked = dir_to_u32(hybrid_pick(&he));
         }
-        let r =
-            hybrid_runtime_route_decide(sift_planner::hybrid_scan::HybridRuntimeRouteDecideArgs {
-                has_plan,
-                plan_docs: docs,
-                is_table,
-                has_store_quals: has_sq,
-                surv_granules: surv,
-                adaptive,
-                cur_dir,
-                picked_dir: picked,
-            });
+        let r = hybrid_runtime_route_decide(sift_planner::hybrid_scan::HybridRuntimeRouteDecideArgs {
+            has_plan,
+            plan_docs: docs,
+            is_table,
+            has_store_quals: has_sq,
+            surv_granules: surv,
+            adaptive,
+            cur_dir,
+            picked_dir: picked,
+        });
         (*ptr).empty = r.empty;
         (*ptr).dir = r.new_dir;
         if r.resolved {
@@ -491,11 +398,7 @@ pub fn hybrid_runtime_route(sh: *mut sift_abi::PgNode, agg: bool) -> Result<bool
         Ok(r.proceed)
     }
 }
-pub fn hybrid_heap_check(
-    sh: *mut sift_abi::PgNode,
-    key: u64,
-    quals: bool,
-) -> Result<bool, SiftError> {
+pub fn hybrid_heap_check(sh: *mut sift_abi::PgNode, key: u64, quals: bool) -> Result<bool, SiftError> {
     let ptr = hyb_state_ptr(sh)?;
     let f = exec::fetch_visible(sh, key)?;
     if f.0 == 0 {
@@ -544,11 +447,7 @@ pub fn hybrid_heap_check(
     if !res_st.is_null() && pg::exec_qual(res_st, qual_ec, core::ptr::null_mut())? == 0 {
         return Ok(false);
     }
-    Ok(
-        hints_exact
-            || ex_st.is_null()
-            || pg::exec_qual(ex_st, qual_ec, core::ptr::null_mut())? != 0,
-    )
+    Ok(hints_exact || ex_st.is_null() || pg::exec_qual(ex_st, qual_ec, core::ptr::null_mut())? != 0)
 }
 pub fn hybrid_or_remember(sh: *mut sift_abi::PgNode, key: u64) -> Result<(), SiftError> {
     let ptr = hyb_state_ptr(sh)?;
@@ -567,10 +466,7 @@ fn tid_to_key(tid: CItemPointerData) -> u64 {
     let blk = (u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo);
     (blk << 16) | u64::from(tid.ip_posid)
 }
-pub fn hybrid_rest_row(
-    sh: *mut sift_abi::PgNode,
-    tid_ptr: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn hybrid_rest_row(sh: *mut sift_abi::PgNode, tid_ptr: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         let key0 = tid_to_key(*tid_ptr.cast::<CItemPointerData>());
@@ -601,10 +497,7 @@ pub fn hybrid_rest_row(
         Ok(heap_quals.is_null() || pg::exec_qual(heap_quals, qual_ec, core::ptr::null_mut())? == 0)
     }
 }
-pub fn hybrid_recheck_tid(
-    sh: *mut sift_abi::PgNode,
-    tid_ptr: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn hybrid_recheck_tid(sh: *mut sift_abi::PgNode, tid_ptr: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let ptr = hyb_state_ptr(sh)?;
     let (chunk_cxt, plan) = unsafe { ((*ptr).chunk_cxt, (*ptr).plan) };
     Ok(exec::recheck_row(sh, tid_ptr, chunk_cxt as usize as u64, plan, 1)? != 0)
@@ -641,11 +534,7 @@ pub fn hybrid_next_candidate(
         }
     }
 }
-pub fn hybrid_next_hit(
-    sh: *mut sift_abi::PgNode,
-    key_out: *mut u64,
-    score_out: *mut f32,
-) -> Result<bool, SiftError> {
+pub fn hybrid_next_hit(sh: *mut sift_abi::PgNode, key_out: *mut u64, score_out: *mut f32) -> Result<bool, SiftError> {
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         let rank = crate::pg::node_ptr((*ptr).rank);
@@ -666,15 +555,7 @@ pub fn hybrid_explain_strategy(
 ) -> Result<(), SiftError> {
     let ptr = hyb_state_ptr(sh)?;
     let (dir, adaptive, resolved, point, is_table, pushed_quals, cs) = unsafe {
-        (
-            (*ptr).dir,
-            (*ptr).adaptive,
-            (*ptr).resolved,
-            (*ptr).point,
-            (*ptr).is_table,
-            (*ptr).pushed_quals,
-            (*ptr).cs,
-        )
+        ((*ptr).dir, (*ptr).adaptive, (*ptr).resolved, (*ptr).point, (*ptr).is_table, (*ptr).pushed_quals, (*ptr).cs)
     };
     let strategy = chooser::sift_hybrid_dir_name(dir as i32);
     if !strategy.is_null() && (!adaptive || resolved) {
@@ -686,11 +567,7 @@ pub fn hybrid_explain_strategy(
     if point {
         hyb_explain_text(es, c"Columnar Access", c"Point lookup".as_ptr())?;
     }
-    hyb_explain_text(
-        es,
-        c"Columnar Source",
-        if is_table { c"sift_table" } else { c"sift_col" }.as_ptr(),
-    )?;
+    hyb_explain_text(es, c"Columnar Source", if is_table { c"sift_table" } else { c"sift_col" }.as_ptr())?;
     if pushed_quals != 0 {
         let dep = exec::deparse_pushed_quals(es, cs, pushed_quals, ancestors)?;
         hyb_explain_text(es, c"Pushed Filter", dep.cast())?;
@@ -700,20 +577,10 @@ pub fn hybrid_explain_strategy(
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         match entry {
-            237 => {
-                r.out[0] = u64::from(hybrid_heap_check(
-                    crate::pg::node_ptr(r.subject),
-                    r.input,
-                    r.mode != 0,
-                )?)
-            }
+            237 => r.out[0] = u64::from(hybrid_heap_check(crate::pg::node_ptr(r.subject), r.input, r.mode != 0)?),
             238 => {
-                let (sh, tid, doc, want_doc) = (
-                    crate::pg::node_ptr(r.subject),
-                    crate::pg::node_ptr(r.input),
-                    r.context,
-                    r.detail != 0,
-                );
+                let (sh, tid, doc, want_doc) =
+                    (crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input), r.context, r.detail != 0);
                 let ok = match r.mode {
                     0 => {
                         let ptr = hyb_state_ptr(sh)?;
@@ -740,10 +607,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         hybrid_heap_check(sh, key, true)?
                             && exec::recheck_row(sh, tid, doc, u64::from(want_doc), 0)? != 0
                     }
-                    3 => {
-                        hybrid_rest_row(sh, tid)?
-                            && exec::recheck_row(sh, tid, doc, u64::from(want_doc), 0)? != 0
-                    }
+                    3 => hybrid_rest_row(sh, tid)? && exec::recheck_row(sh, tid, doc, u64::from(want_doc), 0)? != 0,
                     _ => hybrid_recheck_tid(sh, tid)?,
                 };
                 r.out[0] = u64::from(ok);
@@ -758,19 +622,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     (*ptr).parts_skipped,
                 );
                 let (br, sink, sink_arg, stats_p) = if r.mode == 0 {
-                    (
-                        core::ptr::null_mut(),
-                        r.input,
-                        r.context,
-                        core::ptr::null_mut(),
-                    )
+                    (core::ptr::null_mut(), r.input, r.context, core::ptr::null_mut())
                 } else {
-                    (
-                        crate::pg::node_ptr(r.input),
-                        r.context,
-                        r.target,
-                        crate::pg::node_ptr(r.data),
-                    )
+                    (crate::pg::node_ptr(r.input), r.context, r.target, crate::pg::node_ptr(r.data))
                 };
                 let scan = scan_struct_of(ptr, br, &mut gs, &mut gsk, &mut ps);
                 let _ = exec::scan_store(
@@ -801,10 +655,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             241 => {
                 let ptr = hyb_state_ptr(crate::pg::node_ptr(r.subject))?;
-                let (vis, b) = (
-                    (*ptr).vis_ptr,
-                    &*crate::pg::u64_const::<CSiftHybridBatch>(r.input),
-                );
+                let (vis, b) = ((*ptr).vis_ptr, &*crate::pg::u64_const::<CSiftHybridBatch>(r.input));
                 hybrid_visible_batch_impl(
                     vis,
                     opt_slice(b.tid, b.n.max(0) as usize),
@@ -816,9 +667,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             242 => r.out[0] = map_var_step(r.subject, crate::pg::node_ptr(r.input))?,
             _ => {
-                return Err(SiftError::invalid(format!(
-                    "s1_hybrid_store: unknown entry {entry}"
-                )));
+                return Err(SiftError::invalid(format!("s1_hybrid_store: unknown entry {entry}")));
             }
         }
         Ok(())

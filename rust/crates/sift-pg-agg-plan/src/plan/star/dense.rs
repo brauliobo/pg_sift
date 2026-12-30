@@ -1,7 +1,7 @@
 use crate::c::sift_host_limit_get;
 use crate::plan::abi::star::{
-    CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_bits,
-    star_dense_has, star_dense_row, star_pay_width, star_period,
+    CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_bits, star_dense_has,
+    star_dense_row, star_pay_width, star_period,
 };
 use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr, output_slots};
 use crate::plan::common::c_slice;
@@ -9,8 +9,8 @@ use crate::plan::consts::SSC_INT;
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_cost::star::dim_cost::{
-    STAR_DENSE_KEY_MAX, StarDensePlanReserveArgs, star_arena_grown_calc, star_dense_bytes_calc,
-    star_dense_cap_slots, star_dense_next_slot, star_dense_plan_reserve, star_payload_width,
+    STAR_DENSE_KEY_MAX, StarDensePlanReserveArgs, star_arena_grown_calc, star_dense_bytes_calc, star_dense_cap_slots,
+    star_dense_next_slot, star_dense_plan_reserve, star_payload_width,
 };
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::guard::opt_slice_mut;
@@ -23,11 +23,7 @@ fn set_bit(bits: &mut [u64], s: u64, on: bool) {
 #[inline]
 fn put_value(pay: &mut [MaybeUninit<u8>], width: usize, slot: usize, value: u64) {
     let bytes = value.to_ne_bytes();
-    let start = if cfg!(target_endian = "little") {
-        0
-    } else {
-        bytes.len() - width
-    };
+    let start = if cfg!(target_endian = "little") { 0 } else { bytes.len() - width };
     let dst = &mut pay[slot * width..][..width];
     for (out, &byte) in dst.iter_mut().zip(&bytes[start..]) {
         out.write(byte);
@@ -87,11 +83,7 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
             set_bit(occupied, t, true);
             for c in 0..(sh.npay as usize) {
                 let w = star_pay_width(&sh, c) as usize;
-                sift_pg_base::guard::copy_opt(
-                    d.dpay[c].add((s as usize) * w),
-                    pay[c].add((t as usize) * w),
-                    w,
-                );
+                sift_pg_base::guard::copy_opt(d.dpay[c].add((s as usize) * w), pay[c].add((t as usize) * w), w);
                 let is_null = ((*d.dnull[c].add((s >> 6) as usize) >> (s & 63)) & 1) != 0;
                 set_bit(opt_slice_mut(nul[c], words), t, is_null);
                 if !len[c].is_null() {
@@ -149,10 +141,7 @@ fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
         d.peak_bytes = d.peak_bytes.max(d.bytes);
     }
 }
-pub unsafe fn sift_star_dense_reserve(
-    d_ptr: *mut CSiftStarDim,
-    row_ptr: *const CSiftStarRow,
-) -> bool {
+pub unsafe fn sift_star_dense_reserve(d_ptr: *mut CSiftStarDim, row_ptr: *const CSiftStarRow) -> bool {
     unsafe {
         let (d, row) = (&mut *d_ptr, &*row_ptr);
         let k = row.key_i[0];
@@ -171,15 +160,9 @@ pub unsafe fn sift_star_dense_reserve(
                 strs += u64::from(row.pay_len[c]) + MAXIMUM_ALIGNOF;
             }
         }
-        let grown_arena = if strs == 0 {
-            d.arena_cap
-        } else {
-            arena_grown_of(d, strs)
-        };
-        let slots =
-            star_dense_cap_slots(npay, &shape.pcls, &shape.pwidth, shape.budget, grown_arena);
-        let cap_lim =
-            slots.min(sift_host_limit_get(c"lookup_dense_max".as_ptr(), slots as i64) as u64);
+        let grown_arena = if strs == 0 { d.arena_cap } else { arena_grown_of(d, strs) };
+        let slots = star_dense_cap_slots(npay, &shape.pcls, &shape.pwidth, shape.budget, grown_arena);
+        let cap_lim = slots.min(sift_host_limit_get(c"lookup_dense_max".as_ptr(), slots as i64) as u64);
         let Some(plan) = star_dense_plan_reserve(StarDensePlanReserveArgs {
             nkeys: shape.nkeys as usize,
             npay,

@@ -40,18 +40,12 @@ pub(crate) fn bound_cmp(a: &BoundBytes, b: &BoundBytes) -> Ordering {
 /// Returns `true` when `key` lies in `[lo, hi)` (`sift_manifest_contains`).
 #[inline]
 pub fn bound_contains(lo: &BoundBytes, hi: &BoundBytes, key: &BoundBytes) -> bool {
-    bound_cmp(lo, key) != Ordering::Greater
-        && (bound_inf(hi) || bound_cmp(key, hi) == Ordering::Less)
+    bound_cmp(lo, key) != Ordering::Greater && (bound_inf(hi) || bound_cmp(key, hi) == Ordering::Less)
 }
 
 /// Returns `true` when partition `[lo, hi)` overlaps query `[qlo, qhi)` (`sift_manifest_overlaps`).
 #[inline]
-pub fn bound_overlaps(
-    lo: &BoundBytes,
-    hi: &BoundBytes,
-    qlo: Option<&BoundBytes>,
-    qhi: Option<&BoundBytes>,
-) -> bool {
+pub fn bound_overlaps(lo: &BoundBytes, hi: &BoundBytes, qlo: Option<&BoundBytes>, qhi: Option<&BoundBytes>) -> bool {
     let below_qhi = match qhi {
         None => true,
         Some(qh) => bound_inf(qh) || bound_cmp(lo, qh) == Ordering::Less,

@@ -6,10 +6,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub(crate) fn bm25a_facet_stat_inc(kind: c_int, val: u64) {
-    let a = requests::FacetStat {
-        count: val,
-        kind: i64::from(kind),
-    };
+    let a = requests::FacetStat { count: val, kind: i64::from(kind) };
     unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_facet_rls_open_try(
@@ -18,21 +15,12 @@ pub(crate) unsafe fn bm25a_facet_rls_open_try(
     mcxt: *mut HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     let a = unsafe {
-        requests::RlsOpen {
-            heap: heap.cast(),
-            snapshot: snap.cast(),
-            context: mcxt.cast(),
-            ..Default::default()
-        }
-        .invoke()
+        requests::RlsOpen { heap: heap.cast(), snapshot: snap.cast(), context: mcxt.cast(), ..Default::default() }
+            .invoke()
     }?;
     Ok(a.state.cast())
 }
-pub(crate) unsafe fn bm25a_facet_rls_version_try(
-    rls_ctx: *mut c_void,
-    blk: u32,
-    off: u16,
-) -> Result<u64, SiftError> {
+pub(crate) unsafe fn bm25a_facet_rls_version_try(rls_ctx: *mut c_void, blk: u32, off: u16) -> Result<u64, SiftError> {
     let a = unsafe {
         requests::RlsVersion {
             block: u64::from(blk),
@@ -87,20 +75,12 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
     }
     unsafe {
         crate::index_access::facet_access::facet_reduce_op_rs(
-            op, rsinfo, partial, kb, lim, term, term_len, count, state_slot, out_buf, out_cap,
-            out_len, out_count, ok_out, err,
+            op, rsinfo, partial, kb, lim, term, term_len, count, state_slot, out_buf, out_cap, out_len, out_count,
+            ok_out, err,
         )
     }
 }
-pub(crate) type F2FacetStore = (
-    bool,
-    i16,
-    c_int,
-    *mut c_void,
-    *const c_void,
-    *mut c_void,
-    *mut c_void,
-);
+pub(crate) type F2FacetStore = (bool, i16, c_int, *mut c_void, *const c_void, *mut c_void, *mut c_void);
 pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
     heap: *mut HostRel,
     findex: *mut c_void,
@@ -113,15 +93,7 @@ pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
             a.store = mcxt.cast();
         })
     }?;
-    Ok((
-        a.found,
-        a.leaf as i16,
-        a.column as c_int,
-        a.ops.cast(),
-        a.context.cast(),
-        a.relation.cast(),
-        a.data.cast(),
-    ))
+    Ok((a.found, a.leaf as i16, a.column as c_int, a.ops.cast(), a.context.cast(), a.relation.cast(), a.data.cast()))
 }
 pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     rc: *mut c_void,
@@ -131,13 +103,8 @@ pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     must_free_out: &mut bool,
 ) -> Result<(), SiftError> {
     let a = unsafe {
-        requests::FetchTag {
-            tid: packed_tid,
-            column: i64::from(attno),
-            recheck: rc.cast(),
-            ..Default::default()
-        }
-        .invoke()
+        requests::FetchTag { tid: packed_tid, column: i64::from(attno), recheck: rc.cast(), ..Default::default() }
+            .invoke()
     }?;
     *out_text = a.tag;
     *must_free_out = a.found;

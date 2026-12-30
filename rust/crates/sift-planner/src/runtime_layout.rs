@@ -110,11 +110,7 @@ const SIFT_DATEBIN_YEAR: i64 = -4;
 #[inline]
 const fn pag_floor_div(a: i64, b: i64) -> i64 {
     let q = a / b;
-    if a % b != 0 && ((a < 0) != (b < 0)) {
-        q - 1
-    } else {
-        q
-    }
+    if a % b != 0 && ((a < 0) != (b < 0)) { q - 1 } else { q }
 }
 
 #[inline]
@@ -157,9 +153,7 @@ pub const fn calendar_date_to_ts(day: i64) -> Option<i64> {
         Some(i64::MIN)
     } else if day == i32::MAX as i64 {
         Some(i64::MAX)
-    } else if day < SIFT_TS_MIN_VALID / SIFT_DATEBIN_DAY
-        || day >= SIFT_TS_END_VALID / SIFT_DATEBIN_DAY
-    {
+    } else if day < SIFT_TS_MIN_VALID / SIFT_DATEBIN_DAY || day >= SIFT_TS_END_VALID / SIFT_DATEBIN_DAY {
         None
     } else {
         Some(day * SIFT_DATEBIN_DAY)

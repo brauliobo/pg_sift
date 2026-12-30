@@ -125,8 +125,7 @@ pub fn fc_dir_recover_begin_op(
     if d.ready {
         return (false, 0);
     }
-    if d.recover_owner_pid == 0 || d.recover_owner_pid == my_pid || pid_is_dead(d.recover_owner_pid)
-    {
+    if d.recover_owner_pid == 0 || d.recover_owner_pid == my_pid || pid_is_dead(d.recover_owner_pid) {
         d.recover_owner_pid = my_pid;
         (true, d.recovered_seg_id)
     } else {
@@ -134,12 +133,7 @@ pub fn fc_dir_recover_begin_op(
     }
 }
 
-pub fn fc_dir_recover_advance_op(
-    dirs: &mut [FcDirState],
-    dir_hash: u64,
-    seg_id: u32,
-    next_seg_id: u32,
-) {
+pub fn fc_dir_recover_advance_op(dirs: &mut [FcDirState], dir_hash: u64, seg_id: u32, next_seg_id: u32) {
     if let Some(id) = fc_dir_find(dirs, dir_hash) {
         let d = &mut dirs[id];
         if seg_id > d.recovered_seg_id {
@@ -163,13 +157,7 @@ pub fn fc_dir_recover_end_op(dirs: &mut [FcDirState], dir_hash: u64, my_pid: i32
     }
 }
 
-pub fn fc_dir_seg_op(
-    dirs: &mut [FcDirState],
-    dir_hash: u64,
-    op: i32,
-    seg_id: u32,
-    next_seg_id: u32,
-) -> u32 {
+pub fn fc_dir_seg_op(dirs: &mut [FcDirState], dir_hash: u64, op: i32, seg_id: u32, next_seg_id: u32) -> u32 {
     let Some(id) = fc_dir_find(dirs, dir_hash) else {
         return if op == 2 { 1 } else { 0 };
     };
@@ -256,12 +244,7 @@ pub fn fc_shard_pin_loc(
     *clock = clock.wrapping_add(1);
     e.tick = *clock;
     e.refcount = e.refcount.wrapping_add(1);
-    Some(FcLoc {
-        bytes: e.bytes,
-        seg_id: e.seg_id,
-        seg_off: e.seg_off,
-        payload_crc: e.payload_crc,
-    })
+    Some(FcLoc { bytes: e.bytes, seg_id: e.seg_id, seg_off: e.seg_off, payload_crc: e.payload_crc })
 }
 
 pub fn fc_shard_unpin(
@@ -358,8 +341,7 @@ pub fn fc_shard_insert_loc(
 ) -> (Vec<FcEvictOut>, u64) {
     let mut evicted = Vec::new();
     let mut gen_delta = 0u64;
-    let shard_budget =
-        (u64::from(loc.bytes) + FC_TRAILER_LEN).max(budget_bytes / (FC_SHARDS as u64));
+    let shard_budget = (u64::from(loc.bytes) + FC_TRAILER_LEN).max(budget_bytes / (FC_SHARDS as u64));
 
     let (pos, mut free_pos) = shard_find(slots, home, dir_hash, hi, lo, idx, false);
     if let Some(p) = pos {
@@ -384,15 +366,7 @@ pub fn fc_shard_insert_loc(
             }
         }
         if let Some(v) = vic
-            && evict_slot(
-                slots,
-                total_entries,
-                total_bytes,
-                &mut gen_delta,
-                v,
-                &mut evicted,
-                max_evicted,
-            )
+            && evict_slot(slots, total_entries, total_bytes, &mut gen_delta, v, &mut evicted, max_evicted)
             && free_pos.is_none()
         {
             free_pos = Some(v);
@@ -428,15 +402,7 @@ pub fn fc_shard_insert_loc(
         if used <= shard_budget || Some(old_pos) == free_pos {
             break;
         }
-        let _ = evict_slot(
-            slots,
-            total_entries,
-            total_bytes,
-            &mut gen_delta,
-            old_pos,
-            &mut evicted,
-            max_evicted,
-        );
+        let _ = evict_slot(slots, total_entries, total_bytes, &mut gen_delta, old_pos, &mut evicted, max_evicted);
     }
     (evicted, gen_delta)
 }
@@ -480,11 +446,7 @@ pub fn fc_shard_remove_seg(
             gen_delta = gen_delta.wrapping_add(1);
             *total_bytes = total_bytes.saturating_sub(u64::from(e.bytes) + FC_TRAILER_LEN);
             *total_entries = total_entries.saturating_sub(1);
-            e.state = if e.refcount == 0 {
-                FC_STATE_TOMB
-            } else {
-                FC_STATE_EVICTING
-            };
+            e.state = if e.refcount == 0 { FC_STATE_TOMB } else { FC_STATE_EVICTING };
         }
     }
     gen_delta
@@ -542,11 +504,7 @@ fn parse_ascii_u64_prefix(s: &str) -> u64 {
     val
 }
 
-pub fn curl_parse_header_line(
-    line: &str,
-    already_has_cr: bool,
-    etag_cap: usize,
-) -> CurlHeaderAction {
+pub fn curl_parse_header_line(line: &str, already_has_cr: bool, etag_cap: usize) -> CurlHeaderAction {
     if line.starts_with("HTTP/")
         && let Some(pos) = line.find(' ')
     {
@@ -585,11 +543,7 @@ pub fn curl_parse_header_line(
 }
 
 pub fn curl_timeout_secs(cleanup: bool, body_bytes: u64) -> i64 {
-    if cleanup {
-        CURL_CLEANUP_SECS
-    } else {
-        CURL_FLOOR_SECS + (body_bytes / CURL_FLOOR_BYTES_PER_SEC) as i64
-    }
+    if cleanup { CURL_CLEANUP_SECS } else { CURL_FLOOR_SECS + (body_bytes / CURL_FLOOR_BYTES_PER_SEC) as i64 }
 }
 
 pub fn curl_backoff_ms(attempt: i32, retry_after_s: i64) -> i64 {
@@ -621,11 +575,8 @@ const OBJECT_RANGE_BYTES: u64 = 1 << 16;
 
 /// Builds sorted 64 KiB `RemoteRange` descriptors for all non-inline sections (`object_ranges`).
 pub fn build_object_ranges(secs: &[SecRangeSpec]) -> Vec<RemoteRange> {
-    let mut active: Vec<SecRangeSpec> = secs
-        .iter()
-        .copied()
-        .filter(|s| (s.flags & SIFT_SEC_FLAG_INLINE) == 0 && s.len > 0)
-        .collect();
+    let mut active: Vec<SecRangeSpec> =
+        secs.iter().copied().filter(|s| (s.flags & SIFT_SEC_FLAG_INLINE) == 0 && s.len > 0).collect();
     sift_host::sort::sort_by_key(&mut active[..], |s| s.off);
     let mut ranges = Vec::new();
     for s in active {
@@ -644,11 +595,7 @@ pub fn build_object_ranges(secs: &[SecRangeSpec]) -> Vec<RemoteRange> {
 }
 
 /// Estimates backlog of untiered eligible parts across partitions (`tier_backlog_estimate`).
-pub fn estimate_tier_backlog(
-    entries: &[(bool, bool, i64, u32, u32)],
-    cutoff: i64,
-    ntiered: u64,
-) -> u64 {
+pub fn estimate_tier_backlog(entries: &[(bool, bool, i64, u32, u32)], cutoff: i64, ntiered: u64) -> u64 {
     let mut cand = 0u64;
     for &(has_col_delta, has_time, time_min, nparts, l0_count) in entries {
         if has_col_delta {
@@ -666,12 +613,7 @@ pub fn estimate_tier_backlog(
 
 /// Strips local relation extents and `SIFT_PART_F21_WIDE` from an inline header page image
 /// (`object_image` in `src/col/f2/tier/maint.c`).
-pub fn strip_object_image_extents(
-    image: &mut [u8],
-    extents_off: usize,
-    ninline_extents: usize,
-    extent_size: usize,
-) {
+pub fn strip_object_image_extents(image: &mut [u8], extents_off: usize, ninline_extents: usize, extent_size: usize) {
     let ext_bytes = ninline_extents.saturating_mul(extent_size);
     if extents_off.saturating_add(ext_bytes) <= image.len() {
         image[extents_off..extents_off + ext_bytes].fill(0);

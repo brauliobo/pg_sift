@@ -1,13 +1,10 @@
 use super::super::range_finish_api::sift_preagg_spec_mark_inputs;
-use super::super::spec::{
-    sift_rs_preagg_build_grouping_set_cubes, sift_rs_preagg_per_fact_rollups,
-};
+use super::super::spec::{sift_rs_preagg_build_grouping_set_cubes, sift_rs_preagg_per_fact_rollups};
 use super::abi::{CColDef, CColSchema, CDerivedBase, CListLookupSource, CPreaggIndexSpec};
 use crate::f2::consts::{SIFT_PSTREAM_ADDITIVE, SIFT_PSTREAM_EXTREMA, SIFT_PSTREAM_MERGE_ONLY};
 use crate::f2::preagg::common::{
-    SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SPM_COUNT,
-    SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
+    SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
+    SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SPM_COUNT, SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
 };
 use crate::f2::preagg::part::preagg_inputs_att_bloom as sift_preagg_inputs_att_bloom;
 use crate::f2::preagg::path::sift_preagg_dimension_kind;
@@ -16,12 +13,11 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_JSONB, SIFT_COLT_NUMERIC,
-    SIFT_COLT_TEXT,
+    SIFT_COLD_LOSSY, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_JSONB, SIFT_COLT_NUMERIC, SIFT_COLT_TEXT,
 };
 use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST,
-    SIFT_PCUBE_PER_FACT, SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG,
+    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT,
+    SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG,
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 #[cfg(feature = "host-pg")]
@@ -137,11 +133,7 @@ pub unsafe fn sift_rs_preagg_spec_add_measure(
     unsafe {
         let s = &mut *s;
         let c = &mut s.plan.cube[0];
-        let base_caps = if kind >= SIFT_PMEAS_F4 {
-            SIFT_PSTREAM_MERGE_ONLY
-        } else {
-            SIFT_PSTREAM_ADDITIVE
-        };
+        let base_caps = if kind >= SIFT_PMEAS_F4 { SIFT_PSTREAM_MERGE_ONLY } else { SIFT_PSTREAM_ADDITIVE };
         for m in 0..usize::from(c.nmeasures) {
             if c.meas_leaf[m] == leaf as u16 {
                 s.stream_caps.meas_flags[m] |= base_caps | extra_caps;
@@ -168,9 +160,8 @@ fn add_distinct(
     leaf: c_int,
 ) -> bool {
     unsafe {
-        let kind = schema_v.col_i32(leaf).map_or(0, |col| {
-            sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8
-        });
+        let kind =
+            schema_v.col_i32(leaf).map_or(0, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8);
         let c = &mut s.plan.cube[0];
         let mut present = false;
         for d in 0..usize::from(c.ndims) {
@@ -231,38 +222,28 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 s.stream_caps.summary_flags |= SIFT_PSTREAM_MERGE_ONLY;
                 continue;
             }
-            let kind = schema_v.col_i32(leaf).map_or(0, |col| {
-                sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col))
-            });
-            if fn_kind == SPM_COUNT
-                && kind == 0
-                && sift_rs_preagg_spec_add_dim(s, leaf, SIFT_PDIM_NULLFLAG)
-            {
+            let kind =
+                schema_v.col_i32(leaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col)));
+            if fn_kind == SPM_COUNT && kind == 0 && sift_rs_preagg_spec_add_dim(s, leaf, SIFT_PDIM_NULLFLAG) {
                 continue;
             }
-            let extra = if fn_kind == SPM_MIN || fn_kind == SPM_MAX {
-                SIFT_PSTREAM_EXTREMA
-            } else {
-                0
-            };
+            let extra = if fn_kind == SPM_MIN || fn_kind == SPM_MAX { SIFT_PSTREAM_EXTREMA } else { 0 };
             if !sift_rs_preagg_spec_add_measure(s, leaf, kind, extra) {
                 return c"Unsupported measure or too many measures.".as_ptr();
             }
         }
         if !has_measures_opt {
             for &leaf in opt_slice(include_leaves, ninclude.max(0) as usize) {
-                let kind = schema_v.col_i32(leaf).map_or(0, |col| {
-                    sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col))
-                });
+                let kind =
+                    schema_v.col_i32(leaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col)));
                 if !sift_rs_preagg_spec_add_measure(s, leaf, kind, 0) {
                     return c"INCLUDE columns must be supported numeric measures.".as_ptr();
                 }
             }
         }
         if p.bucket >= 0 {
-            let kind = schema_v.col_i32(p.bucket).map_or(0, |col| {
-                sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col))
-            });
+            let kind =
+                schema_v.col_i32(p.bucket).map_or(0, |col| sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col)));
             if !sift_rs_preagg_spec_add_measure(s, p.bucket, kind, 0) {
                 return c"Too many measures to add the bucketed measure.".as_ptr();
             }
@@ -313,12 +294,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 c.flags |= SIFT_PCUBE_PER_FACT;
             }
             if p.enum_leaf >= 0 {
-                c.flags |= SIFT_PCUBE_ELEM_ENUM
-                    | if c.bin_meas > 0 {
-                        SIFT_PCUBE_ELEM_ENUM_NN
-                    } else {
-                        0
-                    };
+                c.flags |= SIFT_PCUBE_ELEM_ENUM | if c.bin_meas > 0 { SIFT_PCUBE_ELEM_ENUM_NN } else { 0 };
             }
             s.input_leaves = bms_add_member(s.input_leaves, p.group);
             if (c.flags & SIFT_PCUBE_LIST) != 0 {
@@ -334,12 +310,8 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
         }
         let elem_slice = opt_slice(elem_dims, nelem_dims.max(0) as usize);
         if !dp.list_lookup.is_null() {
-            s.lookup = CListLookupSource {
-                index,
-                base: base.rel.cast(),
-                schema: (*base.store).schema,
-                decl: dp.list_lookup,
-            };
+            s.lookup =
+                CListLookupSource { index, base: base.rel.cast(), schema: (*base.store).schema, decl: dp.list_lookup };
             s.input_leaves = bms_add_member(s.input_leaves, p.fk);
             for raw_leaf in p.raw {
                 if raw_leaf >= 0 {
@@ -358,9 +330,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             {
                 let c = &s.plan.cube[0];
                 if c.nmeasures == 0
-                    || schema_v
-                        .col(usize::from(c.meas_leaf[0]))
-                        .is_none_or(|col| c_int::from(col.parent) != p.group)
+                    || schema_v.col(usize::from(c.meas_leaf[0])).is_none_or(|col| c_int::from(col.parent) != p.group)
                 {
                     return c"Mapped per_fact rollups require an element measure.".as_ptr();
                 }
@@ -371,17 +341,11 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             && dp.per_fact
             && !elem_slice.is_empty()
             && c0.nmeasures > 0
-            && schema_v
-                .col(usize::from(c0.meas_leaf[0]))
-                .is_some_and(|col| c_int::from(col.parent) == p.group)
+            && schema_v.col(usize::from(c0.meas_leaf[0])).is_some_and(|col| c_int::from(col.parent) == p.group)
         {
             let prev = s.plan.ncubes as usize;
             pg_global::result(|| {
-                sift_rs_preagg_per_fact_rollups(
-                    s.plan.cube.as_mut_ptr(),
-                    &mut s.plan.ncubes,
-                    elem_slice,
-                )
+                sift_rs_preagg_per_fact_rollups(s.plan.cube.as_mut_ptr(), &mut s.plan.ncubes, elem_slice)
             });
             for k in prev..(s.plan.ncubes as usize) {
                 s.plan.sketches[k] = s.plan.sketches[0];
@@ -414,9 +378,9 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
         for (dm, &lf) in dp_measures.iter().zip(p_measures.iter()) {
             if dm.fn_kind == SPM_COUNT_DISTINCT {
                 dist_leaves[ndist as usize] = lf as u16;
-                dist_kinds[ndist as usize] = schema_v.col_i32(lf).map_or(0, |col| {
-                    sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8
-                });
+                dist_kinds[ndist as usize] = schema_v
+                    .col_i32(lf)
+                    .map_or(0, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8);
                 ndist += 1;
             }
         }
@@ -449,9 +413,9 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
             }
             for j in 0..usize::from(ck.ndistinct) {
                 let lf = c_int::from(ck.dist_leaf[j]);
-                let dk = schema_v.col_i32(lf).map_or(0, |col| {
-                    sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8
-                });
+                let dk = schema_v
+                    .col_i32(lf)
+                    .map_or(0, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8);
                 note_dict_leaf(s, lf, dk);
             }
         }
@@ -481,10 +445,7 @@ pub unsafe fn sift_rs_preagg_spec_prepare_finish(
         for k in 0..(s.plan.ncubes as usize) {
             s.plan.cube[k].max_groups_per_gran = u32::MAX;
         }
-        sift_preagg_spec_mark_inputs(
-            core::ptr::from_mut(s).cast(),
-            core::ptr::from_ref(base).cast(),
-        );
+        sift_preagg_spec_mark_inputs(core::ptr::from_mut(s).cast(), core::ptr::from_ref(base).cast());
         s.att_bloom = sift_preagg_inputs_att_bloom(s.input_leaves, base.store);
     }
 }

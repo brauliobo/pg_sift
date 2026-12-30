@@ -130,11 +130,7 @@ fn version_has_sketches(v: u16) -> bool {
 
 impl ParsedCubeDesc {
     fn bins_size(&self) -> u32 {
-        if self.bin_meas != 0 {
-            SIZE_BINS as u32
-        } else {
-            0
-        }
+        if self.bin_meas != 0 { SIZE_BINS as u32 } else { 0 }
     }
 
     fn enum_size(&self) -> u32 {
@@ -150,9 +146,7 @@ impl ParsedCubeDesc {
 
     fn fact_size(&self) -> u32 {
         if (self.flags & PCUBE_PER_FACT) != 0 {
-            8 + u32::from(self.nmeasures) * (SIZE_MEASURE as u32)
-                + self.bins_size()
-                + self.enum_size()
+            8 + u32::from(self.nmeasures) * (SIZE_MEASURE as u32) + self.bins_size() + self.enum_size()
         } else {
             0
         }
@@ -173,11 +167,7 @@ impl ParsedCubeDesc {
     }
 
     fn wire_cell_size(&self, layout: WireLayout) -> u32 {
-        let hdr = if layout == WireLayout::LegacyV2 {
-            SIZE_GRP_HDR_V2 as u32
-        } else {
-            SIZE_GRP_HDR_WIDE as u32
-        };
+        let hdr = if layout == WireLayout::LegacyV2 { SIZE_GRP_HDR_V2 as u32 } else { SIZE_GRP_HDR_WIDE as u32 };
         hdr + (self.cell_size() - (SIZE_GRP_HDR_WIDE as u32))
     }
 
@@ -217,13 +207,7 @@ impl ParsedCubeDesc {
     }
 
     fn unpack_wide(raw: &[u8]) -> Self {
-        Self::unpack_with(
-            raw,
-            PREAGG_MAX_DIMS as usize,
-            PREAGG_MAX_MEAS as usize,
-            PREAGG_MAX_DIST as usize,
-            136,
-        )
+        Self::unpack_with(raw, PREAGG_MAX_DIMS as usize, PREAGG_MAX_MEAS as usize, PREAGG_MAX_DIST as usize, 136)
     }
 
     fn unpack(layout: WireLayout, raw: &[u8]) -> Self {
@@ -285,10 +269,7 @@ fn detect_wire_layout(sec: &[u8]) -> WireLayout {
                     if align8(u64::from(last_dir)) == span {
                         return WireLayout::Compact;
                     }
-                    if wsize > 0
-                        && u64::from(last_dir) <= span / wsize
-                        && align8(u64::from(last_dir) * wsize) == span
-                    {
+                    if wsize > 0 && u64::from(last_dir) <= span / wsize && align8(u64::from(last_dir) * wsize) == span {
                         return WireLayout::LegacyRc8;
                     }
                     return WireLayout::Compact;
@@ -337,9 +318,7 @@ fn check_dist_set(
             if n == 0
                 || rlen == 0
                 || u32::from(rlen) > max_bytes
-                || (u32::from(rlen) == max_bytes
-                    && (n & 7) != 0
-                    && (set[(rlen as usize) - 1] >> (n & 7)) != 0)
+                || (u32::from(rlen) == max_bytes && (n & 7) != 0 && (set[(rlen as usize) - 1] >> (n & 7)) != 0)
             {
                 return Some(
                     c"a bitmap of distinct codes of the pre-aggregates holds a bit past the strings of the dictionary",
@@ -350,9 +329,7 @@ fn check_dist_set(
         PDIST_U32_LIST => {
             let rlen_u = u32::from(rlen);
             if n == 0 || rlen == 0 || !rlen_u.is_multiple_of(4) || rlen_u / 4 > PAG_DIST_LIST_MAX {
-                return Some(
-                    c"a list of distinct codes of the pre-aggregates has a length its codes cannot have",
-                );
+                return Some(c"a list of distinct codes of the pre-aggregates has a length its codes cannot have");
             }
             let mut prev = 0u32;
             for i in 0..((rlen_u / 4) as usize) {
@@ -392,24 +369,18 @@ fn check_dist_set(
                 || u32::from(count) > PAG_DIST_LIST_MAX
                 || u64::from(rlen) != u64::from(count) * 8 + u64::from(mb)
             {
-                return Some(
-                    c"a list of distinct values of the pre-aggregates has a length its values cannot have",
-                );
+                return Some(c"a list of distinct values of the pre-aggregates has a length its values cannot have");
             }
             for i in 1..(count as usize) {
                 let a = read_i64(set, (i - 1) * 8);
                 let b = read_i64(set, i * 8);
                 if a >= b {
-                    return Some(
-                        c"a list of distinct values of the pre-aggregates does not ascend",
-                    );
+                    return Some(c"a list of distinct values of the pre-aggregates does not ascend");
                 }
             }
             None
         }
-        _ => Some(
-            c"a set of distinct values of the pre-aggregates has a mode this build does not read",
-        ),
+        _ => Some(c"a set of distinct values of the pre-aggregates has a mode this build does not read"),
     }
 }
 
@@ -425,11 +396,7 @@ fn check_cells_dist(
 ) -> Option<&'static CStr> {
     let len = sec.len() as u64;
     let nd = cd.cell_ndist() as usize;
-    let per = if cd.bin_meas != 0 {
-        (PAG_NBINS + 1) as usize
-    } else {
-        1
-    };
+    let per = if cd.bin_meas != 0 { (PAG_NBINS + 1) as usize } else { 1 };
     for i in 0..(ncells as usize) {
         let cell_end = (i + 1) * csize;
         for d in 0..nd {
@@ -460,8 +427,7 @@ fn check_cube_leaves(p: &AuxPartView<'_>, cd: &ParsedCubeDesc) -> Option<&'stati
     for d in 0..(cd.ndims as usize) {
         let leaf = cd.dim_leaf[d];
         let kind = cd.dim_kind[d];
-        let derived =
-            leaf >= DERIVED_LEAF_BASE && leaf < DERIVED_LEAF_BASE.saturating_add(p.nderived);
+        let derived = leaf >= DERIVED_LEAF_BASE && leaf < DERIVED_LEAF_BASE.saturating_add(p.nderived);
         has_derived |= derived;
         let bad = if derived {
             kind != PDIM_DICT32
@@ -476,9 +442,7 @@ fn check_cube_leaves(p: &AuxPartView<'_>, cd: &ParsedCubeDesc) -> Option<&'stati
             );
         }
     }
-    if p.nderived != 0
-        && (!has_derived
-            || (cd.flags & (PCUBE_KIND | PCUBE_PER_FACT)) != (PCUBE_KIND | PCUBE_PER_FACT))
+    if p.nderived != 0 && (!has_derived || (cd.flags & (PCUBE_KIND | PCUBE_PER_FACT)) != (PCUBE_KIND | PCUBE_PER_FACT))
     {
         return Some(c"a derived list cube has no derived dimension or per-fact cells");
     }
@@ -494,9 +458,7 @@ fn check_cube_leaves(p: &AuxPartView<'_>, cd: &ParsedCubeDesc) -> Option<&'stati
             return Some(c"a set of distinct values of a cube of the pre-aggregates is of no column of the part");
         }
     }
-    if (cd.flags & PCUBE_ELEM_ENUM_NN) != 0
-        && ((cd.flags & PCUBE_ELEM_ENUM) == 0 || cd.bin_meas == 0)
-    {
+    if (cd.flags & PCUBE_ELEM_ENUM_NN) != 0 && ((cd.flags & PCUBE_ELEM_ENUM) == 0 || cd.bin_meas == 0) {
         return Some(c"non-null enum counts require a bucketed enum cube");
     }
     if (cd.flags & PCUBE_ELEM_ENUM) != 0
@@ -525,11 +487,7 @@ fn check_cells_keys(
     let unpack_v2 = legacy_hdr && version_is_legacy(version);
     for i in 0..(ncells as usize) {
         let raw = &cells[i * wsize..(i + 1) * wsize];
-        let dim_null_mask: u16 = if unpack_v2 {
-            u16::from(raw[8])
-        } else {
-            read_u16(raw, 8)
-        };
+        let dim_null_mask: u16 = if unpack_v2 { u16::from(raw[8]) } else { read_u16(raw, 8) };
         if (cd.flags & PCUBE_ELEM_ENUM_NN) != 0 {
             let body = &raw[hdr_size..];
             let meas_bytes = (cd.nmeasures as usize) * SIZE_MEASURE;
@@ -551,19 +509,13 @@ fn check_cells_keys(
             }
         }
         if (u32::from(dim_null_mask) >> cd.ndims) != 0 {
-            return Some(
-                c"a cell of the pre-aggregates has a NULL of a dimension its cube does not have",
-            );
+            return Some(c"a cell of the pre-aggregates has a NULL of a dimension its cube does not have");
         }
         for d in 0..(cd.ndims as usize) {
             if ((dim_null_mask >> d) & 1) != 0 {
                 continue;
             }
-            let k = if unpack_v2 && d >= PREAGG_V2_MAX_DIMS as usize {
-                0
-            } else {
-                read_i64(raw, 16 + d * 8)
-            };
+            let k = if unpack_v2 && d >= PREAGG_V2_MAX_DIMS as usize { 0 } else { read_i64(raw, 16 + d * 8) };
             let dk = cd.dim_kind[d];
             if (dk == PDIM_DICT32 && (k < 0 || k >= i64::from(dict_strings(p, cd.dim_leaf[d]))))
                 || (dk == PDIM_NULLFLAG && !(0..=1).contains(&k))
@@ -624,11 +576,7 @@ fn check_cells_sketches(
     None
 }
 
-pub fn check_preagg(
-    p: &AuxPartView<'_>,
-    sec: &[u8],
-    hooks: &mut impl AuxExternalHooks,
-) -> Option<&'static CStr> {
+pub fn check_preagg(p: &AuxPartView<'_>, sec: &[u8], hooks: &mut impl AuxExternalHooks) -> Option<&'static CStr> {
     let len = sec.len() as u64;
     if len < SIZE_PREAGG_HDR as u64 {
         return Some(c"the pre-aggregates are shorter than their header");
@@ -640,11 +588,7 @@ pub fn check_preagg(
     let cubes_off = read_u64(sec, 16);
     let dist_off = read_u64(sec, 24);
     let layout = detect_wire_layout(sec);
-    let cd_size = if layout == WireLayout::LegacyV2 {
-        SIZE_CUBE_V2
-    } else {
-        SIZE_CUBE_WIDE
-    };
+    let cd_size = if layout == WireLayout::LegacyV2 { SIZE_CUBE_V2 } else { SIZE_CUBE_WIDE };
     if magic != PREAGG_MAGIC
         || layout == WireLayout::Invalid
         || !(1..=PREAGG_MAX_CUBES).contains(&ncubes)
@@ -656,19 +600,9 @@ pub fn check_preagg(
     }
     let narrow = layout == WireLayout::LegacyV2;
     let (max_dims, max_meas, max_dist, max_sketches) = if narrow {
-        (
-            PREAGG_V2_MAX_DIMS,
-            PREAGG_V2_MAX_MEAS,
-            PREAGG_V2_MAX_DIST,
-            PREAGG_V2_MAX_SKETCHES,
-        )
+        (PREAGG_V2_MAX_DIMS, PREAGG_V2_MAX_MEAS, PREAGG_V2_MAX_DIST, PREAGG_V2_MAX_SKETCHES)
     } else {
-        (
-            PREAGG_MAX_DIMS,
-            PREAGG_MAX_MEAS,
-            PREAGG_MAX_DIST,
-            PREAGG_MAX_SKETCHES,
-        )
+        (PREAGG_MAX_DIMS, PREAGG_MAX_MEAS, PREAGG_MAX_DIST, PREAGG_MAX_SKETCHES)
     };
     let is_byte_dir = matches!(layout, WireLayout::Compact | WireLayout::Soa);
     let mut unpacked = Vec::new();
@@ -676,9 +610,7 @@ pub fn check_preagg(
         let c0 = (cubes_off as usize) + k * cd_size;
         let cd = ParsedCubeDesc::unpack(layout, &sec[c0..c0 + cd_size]);
         let bad_cuts = cd.bin_meas != 0
-            && (!cd.bin_cut[0].is_finite()
-                || !cd.bin_cut[1].is_finite()
-                || cd.bin_cut[0] >= cd.bin_cut[1]);
+            && (!cd.bin_cut[0].is_finite() || !cd.bin_cut[1].is_finite() || cd.bin_cut[0] >= cd.bin_cut[1]);
         if cd.bin_meas > cd.nmeasures || bad_cuts {
             return Some(
                 c"a cube of the pre-aggregates has bins of no measure or cuts that are not finite and ascending",
@@ -689,11 +621,7 @@ pub fn check_preagg(
             || cd.ndistinct > max_dist
             || cd.nsketches > max_sketches
             || (cd.nsketches != 0 && !version_has_sketches(version))
-            || !range_within(
-                u64::from(cd.gran_dir_off),
-                (u64::from(ngranules) + 1) * 4,
-                len,
-            )
+            || !range_within(u64::from(cd.gran_dir_off), (u64::from(ngranules) + 1) * 4, len)
         {
             return Some(c"a cube of the pre-aggregates lies past their end");
         }
@@ -704,11 +632,7 @@ pub fn check_preagg(
         }
         if !is_byte_dir {
             let wsize = cd.wire_cell_size(layout) as usize;
-            let hdr_size = if narrow {
-                SIZE_GRP_HDR_V2
-            } else {
-                SIZE_GRP_HDR_WIDE
-            };
+            let hdr_size = if narrow { SIZE_GRP_HDR_V2 } else { SIZE_GRP_HDR_WIDE };
             if !range_within(cd.cells_off, u64::from(ncells) * (wsize as u64), len) {
                 return Some(c"the cells of a cube of the pre-aggregates lie past their end");
             }
@@ -717,16 +641,9 @@ pub fn check_preagg(
             }
             let cells_s = cd.cells_off as usize;
             let cells = &sec[cells_s..cells_s + (ncells as usize) * wsize];
-            if let Some(err) =
-                check_cells_keys(p, version, &cd, cells, wsize, hdr_size, narrow, ncells)
-                    .or_else(|| {
-                        check_cells_dist(p, dist_off, &cd, sec, cells, wsize, ncells, hooks)
-                    })
-                    .or_else(|| {
-                        check_cells_sketches(
-                            p, ngranules, dist_off, &cd, sec, cells, wsize, ncells, hooks,
-                        )
-                    })
+            if let Some(err) = check_cells_keys(p, version, &cd, cells, wsize, hdr_size, narrow, ncells)
+                .or_else(|| check_cells_dist(p, dist_off, &cd, sec, cells, wsize, ncells, hooks))
+                .or_else(|| check_cells_sketches(p, ngranules, dist_off, &cd, sec, cells, wsize, ncells, hooks))
             {
                 return Some(err);
             }
@@ -748,26 +665,18 @@ pub fn check_preagg(
                 unpacked.clear();
                 let raw_s = (cd.cells_off as usize) + (g0 as usize);
                 let raw_e = (cd.cells_off as usize) + (g1 as usize);
-                let Some(gc) = hooks.unpack_byte_dir_gran(
-                    is_soa,
-                    &sec[c0..c0 + cd_size],
-                    &sec[raw_s..raw_e],
-                    &mut unpacked,
-                ) else {
+                let Some(gc) =
+                    hooks.unpack_byte_dir_gran(is_soa, &sec[c0..c0 + cd_size], &sec[raw_s..raw_e], &mut unpacked)
+                else {
                     return Some(c"the cells of a cube of the pre-aggregates are corrupt");
                 };
                 if unpacked.len() < (gc as usize) * csize {
                     return Some(c"the cells of a cube of the pre-aggregates are corrupt");
                 }
                 let u = &unpacked[..(gc as usize) * csize];
-                if let Some(err) =
-                    check_cells_keys(p, version, &cd, u, csize, SIZE_GRP_HDR_WIDE, false, gc)
-                        .or_else(|| check_cells_dist(p, dist_off, &cd, sec, u, csize, gc, hooks))
-                        .or_else(|| {
-                            check_cells_sketches(
-                                p, ngranules, dist_off, &cd, sec, u, csize, gc, hooks,
-                            )
-                        })
+                if let Some(err) = check_cells_keys(p, version, &cd, u, csize, SIZE_GRP_HDR_WIDE, false, gc)
+                    .or_else(|| check_cells_dist(p, dist_off, &cd, sec, u, csize, gc, hooks))
+                    .or_else(|| check_cells_sketches(p, ngranules, dist_off, &cd, sec, u, csize, gc, hooks))
                 {
                     return Some(err);
                 }

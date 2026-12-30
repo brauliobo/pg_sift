@@ -12,11 +12,7 @@ pub const fn xid_is_normal(xid: u32) -> bool {
 
 #[inline]
 const fn xid_diff(a: u32, b: u32) -> i64 {
-    if xid_is_normal(a) && xid_is_normal(b) {
-        a.wrapping_sub(b) as i32 as i64
-    } else {
-        a as i64 - b as i64
-    }
+    if xid_is_normal(a) && xid_is_normal(b) { a.wrapping_sub(b) as i32 as i64 } else { a as i64 - b as i64 }
 }
 
 #[inline]

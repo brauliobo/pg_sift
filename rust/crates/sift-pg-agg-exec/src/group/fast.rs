@@ -1,14 +1,12 @@
 use crate::abi::agg::CSiftKeyDict;
 use crate::abi::vec::{
-    CSiftAggSlot64, CSiftSaltedHT, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_STRVIEW,
-    allocate, resize,
+    CSiftAggSlot64, CSiftSaltedHT, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_STRVIEW, allocate, resize,
 };
 use crate::c::sift_host_free;
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS};
 use crate::group::cmp::CSiftPackSpec;
 use crate::hash::table::{
-    InsertKey, copy_key, ht_probe_insert, ht_probe_insert_with, reserve_batch, sift_ht_use_simd,
-    upsert_lenpfx_lazy,
+    InsertKey, copy_key, ht_probe_insert, ht_probe_insert_with, reserve_batch, sift_ht_use_simd, upsert_lenpfx_lazy,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::agg_kern::sift_aggk_hash_str_batch;
@@ -75,23 +73,14 @@ fn grow_cap(cur: usize, need: usize) -> Option<usize> {
     if need > PG_MAX_ALLOC_SIZE {
         return None;
     }
-    let cap = cur
-        .max(4096)
-        .max(
-            need.checked_next_power_of_two()
-                .unwrap_or(PG_MAX_ALLOC_SIZE),
-        )
-        .min(PG_MAX_ALLOC_SIZE);
+    let cap = cur.max(4096).max(need.checked_next_power_of_two().unwrap_or(PG_MAX_ALLOC_SIZE)).min(PG_MAX_ALLOC_SIZE);
     Some(cap)
 }
 #[cold]
 #[inline(never)]
 fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     let new_cap = grow_cap(wb.cap, need).ok_or_else(|| {
-        SiftError::limit(
-            "the keys of a batch of groups exceed MaxAllocSize",
-            "Group by a shorter value.",
-        )
+        SiftError::limit("the keys of a batch of groups exceed MaxAllocSize", "Group by a shorter value.")
     })?;
     wb.buf = unsafe { resize(wb.buf.cast(), new_cap)? }.cast();
     wb.cap = new_cap;
@@ -104,12 +93,7 @@ fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     }
     batch_room_grow(wb, need)
 }
-pub unsafe fn sift_pack_plan(
-    width: *const u8,
-    sign: *const bool,
-    nk: c_int,
-    ps: *mut CSiftPackSpec,
-) -> bool {
+pub unsafe fn sift_pack_plan(width: *const u8, sign: *const bool, nk: c_int, ps: *mut CSiftPackSpec) -> bool {
     unsafe {
         let mut spec = CSiftPackSpec {
             nk,
@@ -122,10 +106,7 @@ pub unsafe fn sift_pack_plan(
             return false;
         }
         let n = nk as usize;
-        let (ws, ss) = (
-            crate::guard::opt_slice(width, n),
-            crate::guard::opt_slice(sign, n),
-        );
+        let (ws, ss) = (crate::guard::opt_slice(width, n), crate::guard::opt_slice(sign, n));
         spec.width[..n].copy_from_slice(ws);
         spec.sign[..n].copy_from_slice(ss);
         let ok = inline_pack_plan(&spec.width[..n], &mut spec.shift[..n]);
@@ -133,12 +114,7 @@ pub unsafe fn sift_pack_plan(
         ok
     }
 }
-pub unsafe fn sift_pack_key(
-    ps: *const CSiftPackSpec,
-    x: *const i64,
-    nulls: u64,
-    k: &mut CSiftInlineKey16,
-) -> u64 {
+pub unsafe fn sift_pack_key(ps: *const CSiftPackSpec, x: *const i64, nulls: u64, k: &mut CSiftInlineKey16) -> u64 {
     let (spec, vals) = unsafe {
         let spec = &*ps;
         (spec, crate::guard::opt_slice(x, spec.nk.max(0) as usize))
@@ -169,12 +145,7 @@ pub unsafe fn sift_pack_batch(
         )
     };
     let nk = spec.nk as usize;
-    let max_row = sel_s
-        .iter()
-        .copied()
-        .map(usize::from)
-        .max()
-        .map_or(0, |m| m + 1);
+    let max_row = sel_s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
     let mut views = [None; SIFT_PACK_MAX_KEYS];
     for i in 0..nk {
         views[i] = Some(unsafe { VecView::with_len(&*kvs[i], max_row) });
@@ -199,31 +170,16 @@ pub unsafe fn sift_pack_batch(
         hash_s[k] = h;
     }
 }
-pub unsafe fn sift_pack_get(
-    ps: *const CSiftPackSpec,
-    k: *const CSiftInlineKey16,
-    i: c_int,
-    x: &mut i64,
-) -> bool {
+pub unsafe fn sift_pack_get(ps: *const CSiftPackSpec, k: *const CSiftInlineKey16, i: c_int, x: &mut i64) -> bool {
     let idx = i as usize;
     let (spec, key) = unsafe { (&*ps, &*k) };
-    let Some(val) = inline_pack_get(
-        spec.width[idx],
-        spec.shift[idx],
-        spec.sign[idx],
-        key.u64s,
-        idx,
-    ) else {
+    let Some(val) = inline_pack_get(spec.width[idx], spec.shift[idx], spec.sign[idx], key.u64s, idx) else {
         return false;
     };
     *x = val;
     true
 }
-pub(crate) unsafe fn wide_batch_init(
-    wb: *mut CSiftWideBatch,
-    cx: *mut HostMemCtx,
-    rows: u16,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx, rows: u16) -> Result<(), SiftError> {
     let r = usize::from(rows);
     unsafe {
         let alloc = |len: usize| allocate(cx, len.max(1), 8, false);
@@ -232,53 +188,24 @@ pub(crate) unsafe fn wide_batch_init(
         let len = alloc(r * size_of::<u32>())?.cast();
         let nulls = alloc(r * size_of::<u64>())?.cast();
         let hash = alloc(r * size_of::<u64>())?.cast();
-        *wb = CSiftWideBatch {
-            buf,
-            cap: 4096,
-            off,
-            len,
-            nulls,
-            hash,
-            cap_rows: rows,
-            dcache: ptr::null_mut(),
-        };
+        *wb = CSiftWideBatch { buf, cap: 4096, off, len, nulls, hash, cap_rows: rows, dcache: ptr::null_mut() };
     }
     Ok(())
 }
 pub unsafe fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
     let b = unsafe { &mut *wb };
-    let ptrs: [*mut core::ffi::c_void; 6] = [
-        b.buf.cast(),
-        b.off.cast(),
-        b.len.cast(),
-        b.nulls.cast(),
-        b.hash.cast(),
-        b.dcache.cast(),
-    ];
+    let ptrs: [*mut core::ffi::c_void; 6] =
+        [b.buf.cast(), b.off.cast(), b.len.cast(), b.nulls.cast(), b.hash.cast(), b.dcache.cast()];
     for p in ptrs {
         if !p.is_null() {
             unsafe { sift_host_free(p) };
         }
     }
 }
-fn append_dict32_code(
-    b: &mut CSiftWideBatch,
-    at: &mut usize,
-    kv: &VecView<'_>,
-    code: usize,
-) -> Result<(), SiftError> {
+fn append_dict32_code(b: &mut CSiftWideBatch, at: &mut usize, kv: &VecView<'_>, code: usize) -> Result<(), SiftError> {
     let bytes = kv.dict().map_or(&[][..], |d| d.entry(code));
     let (mut buf, mut cap) = (b.buf, b.cap);
-    unsafe {
-        write_len_bytes(
-            b,
-            &mut buf,
-            &mut cap,
-            at,
-            bytes.as_ptr(),
-            bytes.len() as u32,
-        )
-    }
+    unsafe { write_len_bytes(b, &mut buf, &mut cap, at, bytes.as_ptr(), bytes.len() as u32) }
 }
 unsafe fn upsert_strview_pass(
     ht: *mut CSiftSaltedHT,
@@ -298,12 +225,7 @@ unsafe fn upsert_strview_pass(
             }
             let hk = hash[k];
             let (slot, _) = if is_null {
-                ht_probe_insert(
-                    &mut *ht,
-                    hk,
-                    InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1),
-                    true,
-                )?
+                ht_probe_insert(&mut *ht, hk, InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1), true)?
             } else {
                 let sv = &views[r];
                 let bytes = sv.as_bytes();
@@ -401,12 +323,7 @@ pub(crate) unsafe fn wide_batch_build(
         let n_usize = usize::from(n);
         let nk_usize = nk as usize;
         let sel_s = crate::guard::opt_slice(sel, n_usize);
-        let max_row = sel_s
-            .iter()
-            .copied()
-            .map(usize::from)
-            .max()
-            .map_or(0, |m| m + 1);
+        let max_row = sel_s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
         let kidx_s = crate::guard::opt_slice(kidx, nk_usize);
         let mut storage = [core::mem::MaybeUninit::<VecView<'_>>::uninit(); SIFT_AGG_MAX_KEYS];
         let mut all_fixed = true;
@@ -473,8 +390,7 @@ pub(crate) unsafe fn wide_batch_build(
                 nulls_s[k] = nulls;
             }
         }
-        if !sift_simd::agg::wide_batch_hash_hw(buf, off_ptr, len_ptr, nulls_ptr, hash_ptr, n_usize)
-        {
+        if !sift_simd::agg::wide_batch_hash_hw(buf, off_ptr, len_ptr, nulls_ptr, hash_ptr, n_usize) {
             let hash_s = crate::guard::opt_slice_mut(hash_ptr, n_usize);
             for k in 0..n_usize {
                 let start = off_s[k] as usize;
@@ -530,13 +446,7 @@ unsafe fn wide_batch_upsert_loop<const USE_SIMD: bool>(
             let (slot, _) = ht_probe_insert_with::<false, USE_SIMD>(
                 ht,
                 hashes[k],
-                InsertKey::Wide(
-                    b.buf.add(offs[k] as usize),
-                    lens[k],
-                    ptr::null(),
-                    0,
-                    null_s[k],
-                ),
+                InsertKey::Wide(b.buf.add(offs[k] as usize), lens[k], ptr::null(), 0, null_s[k]),
                 true,
             )?;
             slots_s[k] = slot;
@@ -593,22 +503,7 @@ pub unsafe fn sift_rs_wide_dict_upsert(
     }: SiftRsWideDictUpsertArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        crate::common::status(
-            wide_dict_upsert(
-                wb,
-                cx,
-                ht,
-                kidx,
-                nk,
-                keyvec,
-                sel,
-                n,
-                hash,
-                slots,
-                handled_out,
-            ),
-            err,
-        )
+        crate::common::status(wide_dict_upsert(wb, cx, ht, kidx, nk, keyvec, sel, n, hash, slots, handled_out), err)
     }
 }
 pub(crate) unsafe fn wide_dict_upsert(
@@ -633,12 +528,7 @@ pub(crate) unsafe fn wide_dict_upsert(
         let n_usize = usize::from(n);
         let kidx_s = crate::guard::opt_slice(kidx, nk_usize);
         let sel_s = crate::guard::opt_slice(sel, n_usize);
-        let max_row = sel_s
-            .iter()
-            .copied()
-            .map(usize::from)
-            .max()
-            .map_or(0, |m| m + 1);
+        let max_row = sel_s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
         let mut kviews = [None; WIDE_DICT_KEYS];
         let mut has_dict = false;
         for (i, &ki) in kidx_s.iter().enumerate() {
@@ -673,11 +563,7 @@ pub(crate) unsafe fn wide_dict_upsert(
                 {
                     let kd = &*vv.raw().dict.cast::<CSiftKeyDict>();
                     let dbytes = vv.dict().map_or(0, |d| d.bytes().len() as u32);
-                    if kd.gen_id == 0
-                        || dc.dgen[i] != kd.gen_id
-                        || dc.dn[i] != kd.d.n
-                        || dc.dbytes[i] != dbytes
-                    {
+                    if kd.gen_id == 0 || dc.dgen[i] != kd.gen_id || dc.dn[i] != kd.d.n || dc.dbytes[i] != dbytes {
                         reset = true;
                         break;
                     }
@@ -758,30 +644,16 @@ pub(crate) unsafe fn wide_dict_upsert(
                         append_dict32_code(b, &mut at, &vv, val_i as usize)?;
                     } else {
                         batch_room(b, at + 8)?;
-                        sift_pg_base::guard::copy_opt(
-                            val_i.to_ne_bytes().as_ptr(),
-                            b.buf.add(at),
-                            8,
-                        );
+                        sift_pg_base::guard::copy_opt(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
                         at += 8;
                     }
                 }
             }
             let gh = hash1(hash_bytes(crate::guard::opt_slice(b.buf, at)) ^ nulls);
-            let (slot, _) = ht_probe_insert(
-                &mut *ht,
-                gh,
-                InsertKey::Wide(b.buf, at as u32, ptr::null(), 0, nulls),
-                true,
-            )?;
+            let (slot, _) =
+                ht_probe_insert(&mut *ht, gh, InsertKey::Wide(b.buf, at as u32, ptr::null(), 0, nulls), true)?;
             let target = hit_idx.unwrap_or(home);
-            dc.ent[target] = WideDictEnt {
-                k: vals,
-                nulls,
-                hash: gh,
-                slot,
-                epoch: dc.epoch,
-            };
+            dc.ent[target] = WideDictEnt { k: vals, nulls, hash: gh, slot, epoch: dc.epoch };
             slots_s[k] = slot;
             hash_s[k] = gh;
         }
@@ -799,22 +671,13 @@ pub(crate) unsafe fn str_batch_upsert(
 ) -> Result<(), SiftError> {
     unsafe {
         let views = v_ref.data.cast::<CSiftStrView>();
-        let valid = if v_ref.all_valid {
-            ptr::null()
-        } else {
-            v_ref.valid.cast_const()
-        };
+        let valid = if v_ref.all_valid { ptr::null() } else { v_ref.valid.cast_const() };
         let gen0 = (*ht).gen_id;
         sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n);
         let nh = null_key_hash();
         let n_usize = usize::from(n);
         let sel_s = crate::guard::opt_slice(sel, n_usize);
-        let max_row = sel_s
-            .iter()
-            .copied()
-            .map(usize::from)
-            .max()
-            .map_or(0, |m| m + 1);
+        let max_row = sel_s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
         let vv = VecView::with_len(v_ref, max_row);
         let hash_s = crate::guard::opt_slice_mut(hash, n_usize);
         let slots_s = crate::guard::opt_slice_mut(slots, n_usize);

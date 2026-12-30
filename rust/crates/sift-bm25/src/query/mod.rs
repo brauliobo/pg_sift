@@ -98,13 +98,7 @@ impl QNode {
             }
         } else {
             self.headlen = usize::from(!self.text.is_empty());
-            self.tail = self
-                .text
-                .get(self.headlen..)
-                .unwrap_or(&[])
-                .iter()
-                .map(|&b| char::from(b))
-                .collect();
+            self.tail = self.text.get(self.headlen..).unwrap_or(&[]).iter().map(|&b| char::from(b)).collect();
         }
     }
 }

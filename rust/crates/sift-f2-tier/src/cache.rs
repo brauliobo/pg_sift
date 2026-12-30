@@ -24,11 +24,7 @@ pub use sift_abi::ffi::CSiftSectionRef as TierReadReq;
 /// Computes the 32-bit chunk hash (`hash_of` in `src/col/f2/tier/cache.c`).
 #[inline]
 pub const fn chunk_hash(hi: u64, lo: u64, idx: u32) -> u32 {
-    let mixed = hi
-        .wrapping_mul(31)
-        .wrapping_add(lo)
-        .wrapping_add(idx as u64)
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mixed = hi.wrapping_mul(31).wrapping_add(lo).wrapping_add(idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     (mixed >> 24) as u32
 }
 
@@ -40,10 +36,7 @@ pub const fn chunk_shard(hi: u64, lo: u64, idx: u32) -> u8 {
 
 /// Formats `<dir>/<shard:02x>/<hi:016x><lo:016x>-<idx:08x>.chk` (`sift_tier_cache_chunk_path`).
 pub fn format_chunk_path(dir: &str, hi: u64, lo: u64, idx: u32) -> String {
-    format!(
-        "{dir}/{:02x}/{hi:016x}{lo:016x}-{idx:08x}.chk",
-        chunk_shard(hi, lo, idx)
-    )
+    format!("{dir}/{:02x}/{hi:016x}{lo:016x}-{idx:08x}.chk", chunk_shard(hi, lo, idx))
 }
 
 /// Returns the byte length of chunk `idx` within an object of `byte_len` bytes (`chunk_bytes_of`).
@@ -51,11 +44,7 @@ pub fn format_chunk_path(dir: &str, hi: u64, lo: u64, idx: u32) -> String {
 pub const fn chunk_bytes_of(chunk_bytes: u32, byte_len: u64, idx: u32) -> u32 {
     let off = (idx as u64).saturating_mul(chunk_bytes as u64);
     let rem = byte_len.saturating_sub(off);
-    if rem < chunk_bytes as u64 {
-        rem as u32
-    } else {
-        chunk_bytes
-    }
+    if rem < chunk_bytes as u64 { rem as u32 } else { chunk_bytes }
 }
 
 /// Finds the smallest chunk index `>= at` overlapped by any non-empty request in `reqs`
@@ -77,11 +66,7 @@ pub fn next_covered_chunk(reqs: &[TierReadReq], chunk_bytes: u32, at: u64) -> u6
 
 /// Parses a two-character lowercase hex shard directory name (`00`..`ff`).
 pub fn parse_hex_shard(name: &str) -> Option<u8> {
-    if name.len() != 2
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
+    if name.len() != 2 || !name.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return None;
     }
     u8::from_str_radix(name, 16).ok()
@@ -102,12 +87,7 @@ pub fn parse_chk_filename(name: &str) -> Option<(u64, u64, u32)> {
 /// Computes local eviction cap given shared quota `total`, local `resident_bytes`, `budget`,
 /// and incoming `extra_bytes` (`sift_tier_cache_evict_for_quota` in `cache.c`).
 #[inline]
-pub const fn quota_evict_local_cap(
-    total: u64,
-    resident_bytes: u64,
-    budget: u64,
-    extra_bytes: u64,
-) -> Option<u64> {
+pub const fn quota_evict_local_cap(total: u64, resident_bytes: u64, budget: u64, extra_bytes: u64) -> Option<u64> {
     if total.saturating_add(extra_bytes) <= budget {
         return None;
     }

@@ -52,11 +52,7 @@ pub const fn array_elem_meta(elem_oid: u32, float8_byval: bool) -> PgArrayElemMe
         INT8OID => TYPALIGN_DOUBLE,
         _ => TYPALIGN_INT,
     };
-    PgArrayElemMeta {
-        typlen,
-        typbyval,
-        typalign,
-    }
+    PgArrayElemMeta { typlen, typbyval, typalign }
 }
 
 /// Returns whether `elem_oid` is an integer array element type (`int2`/`int4`/`int8`).
@@ -89,17 +85,9 @@ const fn sixbit(ch: u8) -> i32 {
 pub const fn recheck_save_sqlstate(code_tag: i32) -> i32 {
     if code_tag == 2 {
         // ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE ("22003")
-        sixbit(b'2')
-            | (sixbit(b'2') << 6)
-            | (sixbit(b'0') << 12)
-            | (sixbit(b'0') << 18)
-            | (sixbit(b'3') << 24)
+        sixbit(b'2') | (sixbit(b'2') << 6) | (sixbit(b'0') << 12) | (sixbit(b'0') << 18) | (sixbit(b'3') << 24)
     } else {
         // ERRCODE_INVALID_PARAMETER_VALUE ("22023")
-        sixbit(b'2')
-            | (sixbit(b'2') << 6)
-            | (sixbit(b'0') << 12)
-            | (sixbit(b'2') << 18)
-            | (sixbit(b'3') << 24)
+        sixbit(b'2') | (sixbit(b'2') << 6) | (sixbit(b'0') << 12) | (sixbit(b'2') << 18) | (sixbit(b'3') << 24)
     }
 }

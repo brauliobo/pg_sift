@@ -11,15 +11,14 @@ use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX};
 use sift_abi::handles::{HeapTupleData, SiftColRel, SiftColSchema, SiftColValue, SiftL0Bounds};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::HostRel;
 use sift_f2_part::rel_view::{
-    TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl,
-    select_time_leaves,
+    TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl, select_time_leaves,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -68,33 +67,18 @@ sift_pg_base::pg_backend_local! {
         const { RefCell::new((Vec::new(), Vec::new())) };
 }
 use super::prims::{
-    rel_build_prep, rel_def_info, rel_holds_check, rel_href_bounds, rel_key_of, rel_make_row,
-    rel_schema_col_info, rel_spec_sizes, rel_stage_add, rel_stage_prep, rel_val_info,
-    sift_f2s3_rel_scope_key_order_try,
+    rel_build_prep, rel_def_info, rel_holds_check, rel_href_bounds, rel_key_of, rel_make_row, rel_schema_col_info,
+    rel_spec_sizes, rel_stage_add, rel_stage_prep, rel_val_info, sift_f2s3_rel_scope_key_order_try,
 };
 pub unsafe fn sift_f2_def_kind(d: *const c_void) -> i32 {
     def_kind(unsafe { rel_def_info(d) }.store)
 }
 pub unsafe fn sift_f2_def_hint(d: *const c_void) -> u8 {
     let info = unsafe { rel_def_info(d) };
-    def_hint(
-        info.store,
-        info.col_type,
-        info.lanes,
-        info.flags,
-        info.has_kinds,
-        info.is_present,
-    )
+    def_hint(info.store, info.col_type, info.lanes, info.flags, info.has_kinds, info.is_present)
 }
-pub unsafe extern "C" fn sift_f2_scope_key_order(
-    index: *mut HostRel,
-    r: *const SiftColRel,
-) -> *const c_char {
-    unsafe {
-        pg_rs_call_out(index, ptr::null(), |out, eb| {
-            sift_f2s3_rel_scope_key_order_try(index, r.cast(), out, eb)
-        })
-    }
+pub unsafe extern "C" fn sift_f2_scope_key_order(index: *mut HostRel, r: *const SiftColRel) -> *const c_char {
+    unsafe { pg_rs_call_out(index, ptr::null(), |out, eb| sift_f2s3_rel_scope_key_order_try(index, r.cast(), out, eb)) }
 }
 fn def_top_key_info(info: &CColDefInfo) -> Option<(usize, usize)> {
     unsafe {
@@ -102,11 +86,7 @@ fn def_top_key_info(info: &CColDefInfo) -> Option<(usize, usize)> {
             return None;
         }
         let p_bytes = CStr::from_ptr(info.path).to_bytes();
-        let n_bytes = if info.name.is_null() {
-            None
-        } else {
-            Some(CStr::from_ptr(info.name).to_bytes())
-        };
+        let n_bytes = if info.name.is_null() { None } else { Some(CStr::from_ptr(info.name).to_bytes()) };
         def_top_key(info.parent, info.lane, info.flags, n_bytes, p_bytes)
     }
 }
@@ -190,19 +170,10 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                         *map_key.add(i) = true;
                     }
                     *fr.kinds.add(i) = def_kind(d.store);
-                    *fr.hints.add(i) = def_hint(
-                        d.store,
-                        d.col_type,
-                        d.lanes,
-                        d.flags,
-                        d.has_kinds,
-                        d.is_present,
-                    );
+                    *fr.hints.add(i) = def_hint(d.store, d.col_type, d.lanes, d.flags, d.has_kinds, d.is_present);
                     *fr.scales.add(i) = d.scale;
                 }
-                let nk = usize::try_from(ctx.ko_n)
-                    .unwrap_or(0)
-                    .min(SIFT_KEY_ORDER_MAX);
+                let nk = usize::try_from(ctx.ko_n).unwrap_or(0).min(SIFT_KEY_ORDER_MAX);
                 fr.nkey = nk as c_int;
                 for k in 0..nk {
                     let nm_p = ctx.ko_names[k];
@@ -247,23 +218,12 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                         let names: Vec<Option<&str>> = defs
                             .iter()
                             .take(n)
-                            .map(|d| {
-                                if d.name.is_null() {
-                                    None
-                                } else {
-                                    CStr::from_ptr(d.name).to_str().ok()
-                                }
-                            })
+                            .map(|d| if d.name.is_null() { None } else { CStr::from_ptr(d.name).to_str().ok() })
                             .collect();
                         let elig: Vec<bool> = defs
                             .iter()
                             .take(n)
-                            .map(|d| {
-                                !d.path.is_null()
-                                    && *d.path == 0
-                                    && d.lane == 0
-                                    && !d.name.is_null()
-                            })
+                            .map(|d| !d.path.is_null() && *d.path == 0 && d.lane == 0 && !d.name.is_null())
                             .collect();
                         match parse_skip_decl(opt_str, &names, &elig) {
                             Ok(Some(v)) => {
@@ -272,9 +232,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                             }
                             Ok(None) => {}
                             Err(msg) => {
-                                return Err(SiftError::new(
-                                    sift_host::SiftErrorKind::InvalidParam { msg },
-                                ));
+                                return Err(SiftError::new(sift_host::SiftErrorKind::InvalidParam { msg }));
                             }
                         }
                     }
@@ -315,24 +273,12 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                     preagg_decl: ctx.preagg_decl,
                     hints: fr.hints,
                     scales: fr.scales,
-                    key_leaf: if fr.has_keys {
-                        fr.key_leaf
-                    } else {
-                        ptr::null()
-                    },
+                    key_leaf: if fr.has_keys { fr.key_leaf } else { ptr::null() },
                     map_key,
-                    time_col: if ctx.nscope > 0 && ctx.scope_time_leaf >= 0 {
-                        ctx.scope_time_leaf + 1
-                    } else {
-                        0
-                    },
+                    time_col: if ctx.nscope > 0 && ctx.scope_time_leaf >= 0 { ctx.scope_time_leaf + 1 } else { 0 },
                     time_cols: [c_int::from(tc[0]), c_int::from(tc[1])],
                     compress_alg: 0,
-                    parent: if fr.has_groups {
-                        fr.parent
-                    } else {
-                        ptr::null()
-                    },
+                    parent: if fr.has_groups { fr.parent } else { ptr::null() },
                     kll: fr.kll,
                     skip_decl,
                     col_ids: ptr::null(),
@@ -353,11 +299,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
         })
     }
 }
-unsafe fn copy_opt(
-    cx: *mut sift_abi::HostMemCtx,
-    src: *const u8,
-    len: usize,
-) -> Result<*mut c_void, SiftError> {
+unsafe fn copy_opt(cx: *mut sift_abi::HostMemCtx, src: *const u8, len: usize) -> Result<*mut c_void, SiftError> {
     unsafe {
         if src.is_null() || len == 0 {
             return Ok(ptr::null_mut());
@@ -391,12 +333,7 @@ pub unsafe extern "C" fn sift_part_spec_clone_options(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_key_leaf(
-    f: *const CSiftF2Rel,
-    attno: c_int,
-    key: *const c_char,
-    len: c_int,
-) -> c_int {
+pub unsafe extern "C" fn sift_f2_key_leaf(f: *const CSiftF2Rel, attno: c_int, key: *const c_char, len: c_int) -> c_int {
     unsafe {
         let fr = &*f;
         let nc = usize::try_from(fr.ncols).unwrap_or(0);
@@ -429,11 +366,7 @@ pub unsafe extern "C" fn sift_f2_key_of(
     key: *mut u8,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            run_ffi(eb, || {
-                rel_key_of(r.cast(), f, cells, tid.cast(), values.cast(), isnull, key)
-            })
-        });
+        pg_global::call(|eb| run_ffi(eb, || rel_key_of(r.cast(), f, cells, tid.cast(), values.cast(), isnull, key)));
     }
 }
 pub unsafe extern "C" fn sift_f2_overflow_large_groups(
@@ -480,20 +413,7 @@ pub unsafe extern "C" fn sift_f2_row(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            run_ffi(eb, || {
-                rel_make_row(
-                    index,
-                    f,
-                    rowcxt,
-                    tid.cast(),
-                    values.cast(),
-                    isnull,
-                    cells,
-                    elem,
-                    key,
-                    false,
-                )
-            })
+            run_ffi(eb, || rel_make_row(index, f, rowcxt, tid.cast(), values.cast(), isnull, cells, elem, key, false))
         });
     }
 }
@@ -511,20 +431,7 @@ pub unsafe extern "C" fn sift_f2_write_row(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            run_ffi(eb, || {
-                rel_make_row(
-                    index,
-                    f,
-                    rowcxt,
-                    tid.cast(),
-                    values.cast(),
-                    isnull,
-                    cells,
-                    elem,
-                    key,
-                    true,
-                )
-            })
+            run_ffi(eb, || rel_make_row(index, f, rowcxt, tid.cast(), values.cast(), isnull, cells, elem, key, true))
         });
     }
 }
@@ -561,18 +468,7 @@ pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            run_ffi(eb, || {
-                rel_href_bounds(
-                    index,
-                    heap,
-                    tup.cast(),
-                    ptr::null(),
-                    ptr::null(),
-                    key,
-                    row_b.cast(),
-                    true,
-                )
-            })
+            run_ffi(eb, || rel_href_bounds(index, heap, tup.cast(), ptr::null(), ptr::null(), key, row_b.cast(), true))
         });
     }
 }
@@ -589,15 +485,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
             run_ffi(eb, || {
                 let sr = rel_stage_prep(index, f, heap_tid.cast())?;
                 if by.provisional && sr.source == SIFT_STAGE_HEAP_REFS {
-                    return rel_stage_add(
-                        index,
-                        sr.stage,
-                        ptr::null(),
-                        sr.tid,
-                        by,
-                        ptr::null(),
-                        ptr::null(),
-                    );
+                    return rel_stage_add(index, sr.stage, ptr::null(), sr.tid, by, ptr::null(), ptr::null());
                 }
                 let nc = usize::try_from((*f).ncols).unwrap_or(0).max(1);
                 let mut key = [0u8; SIFT_BOUND_BYTES];
@@ -637,15 +525,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                             return Err(e);
                         }
                         by.row_bounds = row_b.as_ptr().cast();
-                        let res = rel_stage_add(
-                            index,
-                            sr.stage,
-                            key.as_ptr(),
-                            sr.tid,
-                            by,
-                            ptr::null(),
-                            ptr::null(),
-                        );
+                        let res = rel_stage_add(index, sr.stage, key.as_ptr(), sr.tid, by, ptr::null(), ptr::null());
                         pg_mcxt_reset(sr.rowcxt);
                         return res;
                     }
@@ -666,15 +546,8 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         pg_mcxt_reset(sr.rowcxt);
                         return Err(e);
                     }
-                    let res = rel_stage_add(
-                        index,
-                        sr.stage,
-                        key.as_ptr(),
-                        sr.tid,
-                        by,
-                        cells.as_ptr(),
-                        elems.as_ptr().cast(),
-                    );
+                    let res =
+                        rel_stage_add(index, sr.stage, key.as_ptr(), sr.tid, by, cells.as_ptr(), elems.as_ptr().cast());
                     pg_mcxt_reset(sr.rowcxt);
                     res
                 })

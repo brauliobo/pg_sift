@@ -22,9 +22,7 @@ pub(super) unsafe fn explain_aggregate(
                 explain,
                 details,
                 sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name(
-                    sift_pg_base::cpu::sift_cpu
-                        .active
-                        .load(core::sync::atomic::Ordering::Relaxed),
+                    sift_pg_base::cpu::sift_cpu.active.load(core::sync::atomic::Ordering::Relaxed),
                 ),
                 0,
                 0,

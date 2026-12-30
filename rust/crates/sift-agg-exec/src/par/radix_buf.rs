@@ -16,11 +16,7 @@ const DIST_REC_HDR_BYTES: usize = 32;
 /// Computes `SIFT_HASH_RADIX(hash, radix_bits)`.
 #[inline]
 pub const fn hash_radix_part(hash: u64, radix_bits: u8) -> u32 {
-    if radix_bits == 0 {
-        0
-    } else {
-        (hash >> (64 - radix_bits)) as u32
-    }
+    if radix_bits == 0 { 0 } else { (hash >> (64 - radix_bits)) as u32 }
 }
 
 /// Per-partition staging buffer replacing `SiftRadixLocal`'s `stage`, `stage_used`,
@@ -78,12 +74,7 @@ impl RadixStageBuf {
 
     /// Reserves a contiguous writable slot of `len` bytes inside partition `part`'s staging buffer,
     /// flushing the partition first if needed. Returns `Ok(None)` when `len > stage_cap`.
-    pub fn reserve_slot<E, F>(
-        &mut self,
-        hash: u64,
-        len: usize,
-        append_block: F,
-    ) -> Result<Option<(usize, usize)>, E>
+    pub fn reserve_slot<E, F>(&mut self, hash: u64, len: usize, append_block: F) -> Result<Option<(usize, usize)>, E>
     where
         F: FnMut(u32, &[u8], u32) -> Result<(), E>,
     {
@@ -160,10 +151,7 @@ impl Default for RadixSinkBuf {
 impl RadixSinkBuf {
     /// Creates a sink framing buffer with capacity `cap`.
     pub fn new(cap: usize) -> Self {
-        Self {
-            cap,
-            buf: Vec::with_capacity(cap),
-        }
+        Self { cap, buf: Vec::with_capacity(cap) }
     }
 
     /// Appends one framed record (`[len: u32, 0u32, payload, zero-pad-to-8]`), flushing
@@ -253,8 +241,7 @@ impl DistSlotBatch {
     }
 
     fn needs_flush(&self, pl: usize) -> bool {
-        self.val.len() >= PAR_DIST_BATCH
-            || (!self.val.is_empty() && self.prefix.len() + pl > PAR_DIST_PREFIX_MAX)
+        self.val.len() >= PAR_DIST_BATCH || (!self.val.is_empty() && self.prefix.len() + pl > PAR_DIST_PREFIX_MAX)
     }
 
     fn push(&mut self, hash: u64, val: u64, pref: &[u8]) {
@@ -325,11 +312,7 @@ pub fn decode_dist_rec(rec: &[u8]) -> Option<DecodedDistRec<'_>> {
         if rec.len() < DIST_REC_HDR_BYTES + 4 {
             return None;
         }
-        u32::from_ne_bytes(
-            rec[DIST_REC_HDR_BYTES..DIST_REC_HDR_BYTES + 4]
-                .try_into()
-                .ok()?,
-        ) as usize
+        u32::from_ne_bytes(rec[DIST_REC_HDR_BYTES..DIST_REC_HDR_BYTES + 4].try_into().ok()?) as usize
     } else {
         usize::from(plen16)
     };
@@ -346,14 +329,7 @@ pub fn decode_dist_rec(rec: &[u8]) -> Option<DecodedDistRec<'_>> {
     if rec.len() < pref_off + pl {
         return None;
     }
-    Some(DecodedDistRec {
-        slot,
-        fused,
-        hash,
-        val,
-        mask,
-        prefix: &rec[pref_off..pref_off + pl],
-    })
+    Some(DecodedDistRec { slot, fused, hash, val, mask, prefix: &rec[pref_off..pref_off + pl] })
 }
 
 /// Partition-owner distinct record batcher replacing `SiftAggParDist`'s `DistIn`/`FusedIn`
@@ -368,20 +344,13 @@ impl ParDistBatcher {
     /// Creates a batcher for `ndist` distinct slots and `nfused` fused slots.
     pub fn new(ndist: usize, nfused: usize) -> Self {
         Self {
-            slots: (0..ndist.max(1))
-                .map(|_| DistSlotBatch::default())
-                .collect(),
+            slots: (0..ndist.max(1)).map(|_| DistSlotBatch::default()).collect(),
             fused: (0..nfused).map(|_| FusedSlotBatch::default()).collect(),
         }
     }
 
     /// Ingests one `SiftAggDistRec`, invoking `flush_slot` or `flush_fused` if full.
-    pub fn add_rec<E, FS, FF>(
-        &mut self,
-        rec: &[u8],
-        mut flush_slot: FS,
-        mut flush_fused: FF,
-    ) -> Result<(), E>
+    pub fn add_rec<E, FS, FF>(&mut self, rec: &[u8], mut flush_slot: FS, mut flush_fused: FF) -> Result<(), E>
     where
         FS: FnMut(u32, &mut DistSlotBatch) -> Result<(), E>,
         FF: FnMut(u32, &mut FusedSlotBatch) -> Result<(), E>,
@@ -409,12 +378,7 @@ impl ParDistBatcher {
     }
 
     /// Flushes all non-empty distinct and fused batches.
-    pub fn flush_all<E, FS, FF>(
-        &mut self,
-        ndist: usize,
-        mut flush_slot: FS,
-        mut flush_fused: FF,
-    ) -> Result<(), E>
+    pub fn flush_all<E, FS, FF>(&mut self, ndist: usize, mut flush_slot: FS, mut flush_fused: FF) -> Result<(), E>
     where
         FS: FnMut(u32, &mut DistSlotBatch) -> Result<(), E>,
         FF: FnMut(u32, &mut FusedSlotBatch) -> Result<(), E>,

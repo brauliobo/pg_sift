@@ -237,8 +237,7 @@ pub static sift_col_f1_ops: F1ColFormatOpsC = F1ColFormatOpsC {
     ambuildphasename: (crate::build::pg::ops::sift_col_ambuildphasename as *const u8).cast(),
     aminsert: (crate::root::am::sift_col_aminsert as *const u8).cast(),
     ambulkdelete: (crate::maint::maintenance_exports::sift_col_ambulkdelete as *const u8).cast(),
-    amvacuumcleanup: (crate::maint::maintenance_exports::sift_col_amvacuumcleanup as *const u8)
-        .cast(),
+    amvacuumcleanup: (crate::maint::maintenance_exports::sift_col_amvacuumcleanup as *const u8).cast(),
     amcostestimate: (crate::amscan::pg_ord_hooks::sift_col_amcostestimate as *const u8).cast(),
     ambeginscan: (crate::amscan::pg_scan_itup::sift_col_ambeginscan as *const u8).cast(),
     amrescan: (crate::amscan::pg_scan_itup::sift_col_amrescan as *const u8).cast(),
@@ -331,9 +330,7 @@ pub static f1_jsonb_ops: F1JsonbOpsC = F1JsonbOpsC {
     member_leaf: (crate::engine::pg::src_jsonb::sift_rs_f1_jb_member_leaf as *const u8).cast(),
     flags_a: [true, true, false, false, true],
     paths_fns: [ptr::null(); 4],
-    flags_b: [
-        true, true, true, true, true, true, false, false, false, true, true, true,
-    ],
+    flags_b: [true, true, true, true, true, true, false, false, false, true, true, true],
     tail_fns: [
         (crate::engine::pg::src_jsonb::sift_rs_f1_jb_path_declared as *const u8).cast(),
         (crate::engine::pg::unnest_par::sift_f1_unnest_run as *const u8).cast(),

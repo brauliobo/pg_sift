@@ -63,11 +63,7 @@ pub fn const_to_double_exact(typid: u32, is_null: bool, raw_i64: i64, raw_f64: f
         OID_INT2 | OID_INT4 => Some(raw_i64 as f64),
         OID_INT8 => {
             const LIM: i64 = 1i64 << 53;
-            if (-LIM..=LIM).contains(&raw_i64) {
-                Some(raw_i64 as f64)
-            } else {
-                None
-            }
+            if (-LIM..=LIM).contains(&raw_i64) { Some(raw_i64 as f64) } else { None }
         }
         _ => None,
     }
@@ -75,13 +71,7 @@ pub fn const_to_double_exact(typid: u32, is_null: bool, raw_i64: i64, raw_f64: f
 
 /// Computes the 5-bit score-bin mask for a comparison against `cuts = [cut0, cut1]`
 /// (`map_each.c::sift_agg_scope_map_bin_filter`).
-pub fn map_bin_cmp_mask(
-    v: f64,
-    cut0: f64,
-    cut1: f64,
-    mut strat: i32,
-    swapped: bool,
-) -> Option<i32> {
+pub fn map_bin_cmp_mask(v: f64, cut0: f64, cut1: f64, mut strat: i32, swapped: bool) -> Option<i32> {
     let ci = if v == cut0 {
         0
     } else if v == cut1 {
@@ -202,12 +192,7 @@ pub fn prepare_map_slots(cands: &[MapMeasCand]) -> Option<MapPrepareOut> {
     if slots.is_empty() {
         return None;
     }
-    Some(MapPrepareOut {
-        slots,
-        has_cuts: all_bins,
-        cut0,
-        cut1,
-    })
+    Some(MapPrepareOut { slots, has_cuts: all_bins, cut0, cut1 })
 }
 
 /// Finalizes `map_each` constraints (`map_each.c::sift_agg_scope_map_each_finalize`).

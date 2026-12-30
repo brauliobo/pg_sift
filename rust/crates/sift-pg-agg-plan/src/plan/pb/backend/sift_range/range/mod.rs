@@ -33,8 +33,7 @@ pub(crate) fn range_dimension(
             && list_length(field_pointer(jt, FD_FROMEXPR_FROMLIST).cast()) == 1
         {
             let mut te = ptr::null_mut();
-            for t in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) }
-            {
+            for t in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) } {
                 if read::tle_resno(t) == rn_att && read::tle_resjunk(t) == 0 {
                     te = t;
                 }
@@ -47,13 +46,7 @@ pub(crate) fn range_dimension(
                     let rte = list_node(rt.cast(), vn as i64 - 1);
                     let mut ls = ptr::null_mut::<sift_abi::PgNode>();
                     if unsafe {
-                        sift_agg_range_join_list_vals(
-                            sr.cast(),
-                            rte.cast(),
-                            va as i32,
-                            true,
-                            (&raw mut ls).cast(),
-                        )
+                        sift_agg_range_join_list_vals(sr.cast(), rte.cast(), va as i32, true, (&raw mut ls).cast())
                     }? {
                         return Ok(Some(ls));
                     }
@@ -73,11 +66,7 @@ pub(crate) fn range_dimension(
                     let na = list_node(args.cast(), 0).cast();
                     let nb = list_node(args.cast(), 1).cast();
                     let (_, mut vt, _, _, mut v) = node_tags(na, true);
-                    let mut c = if node_tags(nb, false).1 == 7 {
-                        nb
-                    } else {
-                        ptr::null_mut()
-                    };
+                    let mut c = if node_tags(nb, false).1 == 7 { nb } else { ptr::null_mut() };
                     let oa = pg::operator_info(on)?;
                     let eq = oa.restriction == 101; // F_EQSEL == 101
                     let mut sb = fnid == 3861;
@@ -117,20 +106,13 @@ pub(crate) fn range_dimension(
                         let aa = pg::array_info(read::const_value(ar))?;
                         let et = aa.element;
                         let ti = pg::type_layout(et as u32)?;
-                        let da = pg::array_values(
-                            aa.array,
-                            et,
-                            ti.len,
-                            ti.byval as i64,
-                            ti.align as i64,
-                        )?;
+                        let da = pg::array_values(aa.array, et, ti.len, ti.byval as i64, ti.align as i64)?;
                         let mut ls = ptr::null_mut::<sift_abi::PgNode>();
                         for j in 0..da.count as usize {
                             if unsafe { *da.nulls.cast::<bool>().add(j) } {
                                 continue;
                             }
-                            let val =
-                                unsafe { ptr::read_unaligned(da.values.cast::<u64>().add(j)) };
+                            let val = unsafe { ptr::read_unaligned(da.values.cast::<u64>().add(j)) };
                             let c = pg::make_const(et, -1, 0, ti.len, val, 0, ti.byval)?;
                             ls = pg::append(ls.cast(), c)?.cast();
                         }
@@ -161,11 +143,7 @@ pub(crate) fn range_var(
             let ex = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_EXPR);
             let ic = fd_get(em, FD_EQUIVALENCEMEMBER_EM_IS_CONST);
             let (_, vt, _, _, v) = node_tags(ex, true);
-            if vt == 6
-                && read::var_levelsup(v) == 0
-                && read::var_no(v) == rn_no
-                && read::var_attno(v) == rn_att
-            {
+            if vt == 6 && read::var_levelsup(v) == 0 && read::var_no(v) == rn_no && read::var_attno(v) == rn_att {
                 hr = true;
             } else if ic != 0 && node_tags(ex, false).1 == 7 {
                 c = ex;
@@ -178,11 +156,7 @@ pub(crate) fn range_var(
     Ok(None)
 }
 fn constant_list(value: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if read::const_isnull(value) != 0 {
-        Ok(ptr::null_mut())
-    } else {
-        pg::list1(value)
-    }
+    if read::const_isnull(value) != 0 { Ok(ptr::null_mut()) } else { pg::list1(value) }
 }
 pub(crate) fn range_clause_selec(
     rt: *mut sift_abi::PgNode,
@@ -216,27 +190,13 @@ pub(crate) fn range_clause_selec(
     let rn_att = fd_get(nb, FD_VAR_VARATTNO);
     let rn_lvl = fd_get(nb, FD_VAR_VARLEVELSUP);
     let rn_ty = fd_get(nb, FD_VAR_VARTYPE);
-    if cl_no != relid
-        || cl_lvl != 0
-        || rn_lvl != 0
-        || rn_no == relid
-        || (cl_att as i64) <= 0
-        || (rn_att as i64) <= 0
-    {
+    if cl_no != relid || cl_lvl != 0 || rn_lvl != 0 || rn_no == relid || (cl_att as i64) <= 0 || (rn_att as i64) <= 0 {
         return Ok(());
     }
     let rta = pg::planner_rte(rt.cast(), rn_no)?;
     let mut rgs: *mut sift_abi::PgNode = ptr::null_mut();
-    if unsafe {
-        sift_agg_range_join_list_vals(
-            rt.cast(),
-            rta.cast(),
-            (rn_att) as i32,
-            (0) != 0,
-            (&raw mut rgs).cast(),
-        )
-    }
-    .map(u64::from)?
+    if unsafe { sift_agg_range_join_list_vals(rt.cast(), rta.cast(), (rn_att) as i32, (0) != 0, (&raw mut rgs).cast()) }
+        .map(u64::from)?
         == 0
         || rgs.is_null()
     {
@@ -288,11 +248,7 @@ pub(crate) fn range_clause_selec(
             cd = pg::append(cd, clause)?;
         }
         cls = pg::append(cls, cd)?;
-        let arm = if !cd.is_null() {
-            pg::ast_make_and(cd)?
-        } else {
-            pg::bool_const(1, 0)?
-        };
+        let arm = if !cd.is_null() { pg::ast_make_and(cd)? } else { pg::bool_const(1, 0)? };
         uc = pg::append(uc, arm)?;
     }
     let mut tg = -1.0f64;
@@ -300,16 +256,8 @@ pub(crate) fn range_clause_selec(
         let orc = pg::ast_make_or(uc)?;
         let l1 = pg::list1(orc)?;
         if pg::ast_implied(l1, rs, 0)? != 0 {
-            let r0 = if list_length(rs.cast()) == 1 {
-                list_node(rs.cast(), 0)
-            } else {
-                ptr::null_mut()
-            };
-            let r0_or = if !r0.is_null() {
-                field_pointer(r0, FD_RESTRICTINFO_ORCLAUSE)
-            } else {
-                ptr::null_mut()
-            };
+            let r0 = if list_length(rs.cast()) == 1 { list_node(rs.cast(), 0) } else { ptr::null_mut() };
+            let r0_or = if !r0.is_null() { field_pointer(r0, FD_RESTRICTINFO_ORCLAUSE) } else { ptr::null_mut() };
             let mut sm = !r0_or.is_null();
             if sm {
                 let _ = pg::ast_fix_ops(orc)?;
@@ -381,12 +329,8 @@ pub(crate) fn range_bound(
     if (rd.flags & 1) != 0 {
         return Ok(Some(None));
     }
-    let (li, linc, hi_inf, hinc) = (
-        (rd.flags & 2) != 0,
-        (rd.flags & 4) != 0,
-        (rd.flags & 8) != 0,
-        (rd.flags & 16) != 0,
-    );
+    let (li, linc, hi_inf, hinc) =
+        ((rd.flags & 2) != 0, (rd.flags & 4) != 0, (rd.flags & 8) != 0, (rd.flags & 16) != 0);
     let mut lv = if li { i64::MIN } else { rd.lo as i64 };
     let mut hv = if hi_inf { i64::MAX } else { rd.hi as i64 };
     if (!li && !linc && lv == i64::MAX) || (!hi_inf && !hinc && hv == i64::MIN) {
@@ -417,10 +361,7 @@ pub(crate) fn merge_clause(
     let mut uc = ptr::null_mut();
     for i in 0..count {
         let [lo, hi] = unsafe {
-            [
-                ptr::read_unaligned(mg.cast::<i64>().add(2 * i)),
-                ptr::read_unaligned(mg.cast::<i64>().add(2 * i + 1)),
-            ]
+            [ptr::read_unaligned(mg.cast::<i64>().add(2 * i)), ptr::read_unaligned(mg.cast::<i64>().add(2 * i + 1))]
         };
         let mut cd = ptr::null_mut();
         for (cond, opno, val) in [(lo > i64::MIN, ge, lo), (hi < i64::MAX, le, hi)] {
@@ -449,11 +390,7 @@ pub(crate) fn merge_clause(
     }
     let mut rf = ptr::null_mut();
     if !uc.is_null() {
-        let top = if list_length(uc.cast()) == 1 {
-            list_node(uc.cast(), 0).cast()
-        } else {
-            pg::ast_make_or(uc)?
-        };
+        let top = if list_length(uc.cast()) == 1 { list_node(uc.cast(), 0).cast() } else { pg::ast_make_or(uc)? };
         let im = pg::ast_ands_implicit(top)?;
         for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(im.cast()) } {
             let sr = pg::restrict_info(rt, item)?;
@@ -476,11 +413,7 @@ pub(crate) fn range_index(
     granules: f64,
 ) -> Result<RangeIndexHit, sift_host::SiftError> {
     let ix = ix.cast::<sift_abi::PgNode>();
-    let la = if !ix.is_null() && granules > 1.0 {
-        unsafe { sift_agg_lead_heap_att(ix.cast()) }? as i64
-    } else {
-        0
-    };
+    let la = if !ix.is_null() && granules > 1.0 { unsafe { sift_agg_lead_heap_att(ix.cast()) }? as i64 } else { 0 };
     if la <= 0 || vw.is_null() {
         return Ok(RangeIndexHit::None);
     }
@@ -511,11 +444,8 @@ pub(crate) fn range_index(
         {
             continue;
         }
-        let lf = unsafe {
-            pg_try_call(|| {
-                (sift_agg_card_leaf(ix.cast(), ((fatt - 1) as u64) as i32)) as i64 as u64
-            })
-        }? as i64;
+        let lf = unsafe { pg_try_call(|| (sift_agg_card_leaf(ix.cast(), ((fatt - 1) as u64) as i32)) as i64 as u64) }?
+            as i64;
         if lf < 0 || lf as u64 >= vw_ncols {
             continue;
         }
@@ -529,12 +459,8 @@ pub(crate) fn range_index(
             let ms = field_pointer(ec, FD_EQUIVALENCECLASS_EC_MEMBERS);
             let mut hc = false;
             for em in crate::plan::host::client::list_ptrs(ms) {
-                let (_, vt, _, _, v) =
-                    node_tags(field_pointer(em, FD_EQUIVALENCEMEMBER_EM_EXPR), true);
-                if vt == 6
-                    && read::var_levelsup(v) == 0
-                    && read::var_no(v) == rl_id
-                    && read::var_attno(v) as i64 == la
+                let (_, vt, _, _, v) = node_tags(field_pointer(em, FD_EQUIVALENCEMEMBER_EM_EXPR), true);
+                if vt == 6 && read::var_levelsup(v) == 0 && read::var_no(v) == rl_id && read::var_attno(v) as i64 == la
                 {
                     hc = true;
                 }
@@ -543,8 +469,7 @@ pub(crate) fn range_index(
                 continue;
             }
             for em in crate::plan::host::client::list_ptrs(ms) {
-                let (_, vt, _, _, ot) =
-                    node_tags(field_pointer(em, FD_EQUIVALENCEMEMBER_EM_EXPR), true);
+                let (_, vt, _, _, ot) = node_tags(field_pointer(em, FD_EQUIVALENCEMEMBER_EM_EXPR), true);
                 if vt != 6 || read::var_levelsup(ot) != 0 {
                     continue;
                 }
@@ -558,8 +483,7 @@ pub(crate) fn range_index(
                 if !ore.is_null() {
                     let ork = read::rte_kind(ore);
                     if ork == 0 {
-                        let orel =
-                            unsafe { *srels.cast::<*mut sift_abi::PgNode>().add(ono as usize) };
+                        let orel = unsafe { *srels.cast::<*mut sift_abi::PgNode>().add(ono as usize) };
                         if !orel.is_null() {
                             qs = field_pointer(orel, FD_RELOPTINFO_BASERESTRICTINFO);
                         }
@@ -570,26 +494,16 @@ pub(crate) fn range_index(
                             let bq = read::planner_parse(bd).cast::<c_void>();
                             let bjt = fd_ptr(bq.cast_const().cast(), FD_QUERY_JOINTREE);
                             let btl = fd_ptr(bq.cast_const().cast(), FD_QUERY_TARGETLIST);
-                            let bq_q = if !bjt.is_null() {
-                                field_pointer(bjt, FD_FROMEXPR_QUALS)
-                            } else {
-                                ptr::null_mut()
-                            };
-                            if !bq_q.is_null()
-                                && (oatt as i64) >= 1
-                                && (oatt as i64) <= list_length(btl.cast()) as i64
+                            let bq_q =
+                                if !bjt.is_null() { field_pointer(bjt, FD_FROMEXPR_QUALS) } else { ptr::null_mut() };
+                            if !bq_q.is_null() && (oatt as i64) >= 1 && (oatt as i64) <= list_length(btl.cast()) as i64
                             {
                                 let te = list_node(btl.cast(), oatt as i64 - 1);
-                                let (_, ct, _, _, cv) =
-                                    node_tags(read::tle_expr(te).cast_const().cast(), true);
+                                let (_, ct, _, _, cv) = node_tags(read::tle_expr(te).cast_const().cast(), true);
                                 if ct == 6 && read::var_levelsup(cv) == 0 {
                                     qr = read::var_no(cv);
                                     qa = read::var_attno(cv);
-                                    qs = if node_tags(bq_q, false).1 == 20 {
-                                        bq_q
-                                    } else {
-                                        pg::list1(bq_q)?
-                                    };
+                                    qs = if node_tags(bq_q, false).1 == 20 { bq_q } else { pg::list1(bq_q)? };
                                 }
                             }
                         }
@@ -597,17 +511,12 @@ pub(crate) fn range_index(
                 }
                 let (mut hl, mut hh, mut lo, mut hi) = (false, false, 0i64, 0i64);
                 for nd in crate::plan::host::client::list_ptrs(qs) {
-                    let cl = if node_tags(nd, false).1 == 42 {
-                        field_pointer(nd, FD_RESTRICTINFO_CLAUSE)
+                    let cl = if node_tags(nd, false).1 == 42 { field_pointer(nd, FD_RESTRICTINFO_CLAUSE) } else { nd };
+                    let arms = if node_tags(cl, false).1 == 12 && fd_get(cl, FD_BOOLEXPR_BOOLOP) == 0 {
+                        field_pointer(cl, FD_BOOLEXPR_ARGS)
                     } else {
-                        nd
+                        pg::list1(cl)?
                     };
-                    let arms =
-                        if node_tags(cl, false).1 == 12 && fd_get(cl, FD_BOOLEXPR_BOOLOP) == 0 {
-                            field_pointer(cl, FD_BOOLEXPR_ARGS)
-                        } else {
-                            pg::list1(cl)?
-                        };
                     for am in crate::plan::host::client::list_ptrs(arms) {
                         if node_tags(am, false).1 != 9 {
                             continue;
@@ -617,17 +526,10 @@ pub(crate) fn range_index(
                         if list_length(oargs.cast()) != 2 {
                             continue;
                         }
-                        let (a0, a1) = (
-                            list_node(oargs.cast(), 0).cast(),
-                            list_node(oargs.cast(), 1).cast(),
-                        );
+                        let (a0, a1) = (list_node(oargs.cast(), 0).cast(), list_node(oargs.cast(), 1).cast());
                         let (_, mut vt, _, _, mut v) = node_tags(a0, true);
                         let mut kn = a1;
-                        if vt != 6
-                            || read::var_levelsup(v) != 0
-                            || read::var_no(v) != qr
-                            || read::var_attno(v) != qa
-                        {
+                        if vt != 6 || read::var_levelsup(v) != 0 || read::var_no(v) != qr || read::var_attno(v) != qa {
                             let (_, vt2, _, _, v2) = node_tags(a1, true);
                             vt = vt2;
                             v = v2;
@@ -700,29 +602,16 @@ pub(crate) fn range_index(
                 if !hl && !hh {
                     continue;
                 }
-                let (fl, fh) = (
-                    if hl { lo } else { i64::MIN },
-                    if hh { hi } else { i64::MAX },
-                );
+                let (fl, fh) = (if hl { lo } else { i64::MIN }, if hh { hi } else { i64::MAX });
                 if nsamp > 0 {
-                    return Ok(RangeIndexHit::Sample {
-                        leaf: lf as u32,
-                        lo: fl,
-                        hi: fh,
-                    });
+                    return Ok(RangeIndexHit::Sample { leaf: lf as u32, lo: fl, hi: fh });
                 }
-                if let Some((cflags, _, _, mn, mx, _, ov_raw)) =
-                    card_col_stats(vw, lf as u32 as u64)?
-                {
+                if let Some((cflags, _, _, mn, mx, _, ov_raw)) = card_col_stats(vw, lf as u32 as u64)? {
                     if (cflags & 1) != 0 && mx >= mn {
                         let sp = (mx as f64) - (mn as f64);
                         let c0 = (fl as f64).max(mn as f64);
                         let c1 = (fh as f64).min(mx as f64);
-                        let rs = if c1 >= c0 {
-                            ((c1 - c0 + 1.0) / (sp + 1.0)).min(1.0)
-                        } else {
-                            0.0
-                        };
+                        let rs = if c1 >= c0 { ((c1 - c0 + 1.0) / (sp + 1.0)).min(1.0) } else { 0.0 };
                         let ov = ov_raw.clamp(0.0, 1.0);
                         let v = (ov + (1.0 - ov) * rs).max(1.0 / granules.max(1.0)).min(1.0);
                         return Ok(RangeIndexHit::Share(v));

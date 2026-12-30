@@ -35,10 +35,7 @@ pub(crate) const VEC_TYPE_DATUM: u32 = 10;
 
 #[inline]
 pub(crate) fn mode_filters(mode: i32) -> bool {
-    matches!(
-        mode,
-        JMODE_SEMI_EQUI | JMODE_ANTI_EQUI | JMODE_RANGE_SEMI | JMODE_RANGE_ANTI
-    )
+    matches!(mode, JMODE_SEMI_EQUI | JMODE_ANTI_EQUI | JMODE_RANGE_SEMI | JMODE_RANGE_ANTI)
 }
 
 #[inline]
@@ -48,10 +45,7 @@ pub(crate) fn mode_anti(mode: i32) -> bool {
 
 #[inline]
 pub fn mode_preserves_dim(mode: i32) -> bool {
-    matches!(
-        mode,
-        JMODE_RIGHT_EQUI | JMODE_FULL_EQUI | JMODE_RANGE_RIGHT | JMODE_RIGHT_ANTI
-    )
+    matches!(mode, JMODE_RIGHT_EQUI | JMODE_FULL_EQUI | JMODE_RANGE_RIGHT | JMODE_RIGHT_ANTI)
 }
 
 #[inline]
@@ -108,12 +102,7 @@ pub fn mask_any_active(bits: &[u64], mask: &[u64], n_raw: u16) -> bool {
 }
 
 /// Keeps only the first passing pair per fact row (`semi_once`).
-pub fn semi_once_filter(
-    mask: &mut [u64],
-    n_raw: u16,
-    row_ids: &[i64],
-    semi_seen: &mut [u64],
-) -> (u16, bool) {
+pub fn semi_once_filter(mask: &mut [u64], n_raw: u16, row_ids: &[i64], semi_seen: &mut [u64]) -> (u16, bool) {
     let words = (n_raw as usize).div_ceil(64);
     let limit = words.min(mask.len());
     for (w, word) in mask.iter_mut().enumerate().take(limit) {
@@ -173,21 +162,11 @@ pub fn filter_by_hit(mask: &mut [u64], n_raw: u16, hit: &[u8], want: bool) -> (u
 }
 
 /// Gathers pre-probed dimension matches from level 0 using `root_idx`.
-pub fn gather_pre_match_rows(
-    mask: &[u64],
-    n_raw: u16,
-    root_idx: &[u16],
-    pre_match: &[u32],
-    dst_match: &mut [u32],
-) {
+pub fn gather_pre_match_rows(mask: &[u64], n_raw: u16, root_idx: &[u16], pre_match: &[u32], dst_match: &mut [u32]) {
     let lim = (n_raw as usize).min(root_idx.len()).min(dst_match.len());
     for i in 0..lim {
         let on = ((mask[i >> 6] >> (i & 63)) & 1) != 0;
-        dst_match[i] = if on {
-            pre_match.get(root_idx[i] as usize).copied().unwrap_or(0)
-        } else {
-            0
-        };
+        dst_match[i] = if on { pre_match.get(root_idx[i] as usize).copied().unwrap_or(0) } else { 0 };
     }
 }
 
@@ -231,24 +210,12 @@ pub fn compute_slot_layout(
         at += npay;
     }
     pay_slot[PIPE_JOINED_DIM] = at;
-    let stop_dim = if has_ext && !elem_semi {
-        nmain
-    } else {
-        ndims as i32
-    };
-    PipeSlotLayout {
-        pay_slot,
-        nslots: at + njoined,
-        stop_dim,
-    }
+    let stop_dim = if has_ext && !elem_semi { nmain } else { ndims as i32 };
+    PipeSlotLayout { pay_slot, nslots: at + njoined, stop_dim }
 }
 
 /// Computes `resid_below[0..stop_dim]` for join residual conditions (`resid_levels`).
-pub fn compute_resid_below(
-    stop_dim: usize,
-    dim_modes: &[i32],
-    cond_dim_levels: &[i32],
-) -> [i32; PIPE_MAX_DIMS] {
+pub fn compute_resid_below(stop_dim: usize, dim_modes: &[i32], cond_dim_levels: &[i32]) -> [i32; PIPE_MAX_DIMS] {
     let mut below = [0i32; PIPE_MAX_DIMS];
     let nd = stop_dim.min(PIPE_MAX_DIMS).min(dim_modes.len());
     for &m in &dim_modes[..nd] {
@@ -271,11 +238,7 @@ pub fn compute_resid_below(
 
 #[inline]
 pub fn semi_pass_dim(nmain: i32, last_dim_mode: Option<i32>, cur_pass_dim: i32) -> i32 {
-    if nmain > 0 && last_dim_mode.is_some_and(mode_preserves_dim) {
-        nmain - 1
-    } else {
-        cur_pass_dim
-    }
+    if nmain > 0 && last_dim_mode.is_some_and(mode_preserves_dim) { nmain - 1 } else { cur_pass_dim }
 }
 
 /// Snapshot of pipe-level control flags needed by `stage` / `run_pipe`.
@@ -344,13 +307,7 @@ pub trait PipeHost {
     fn series_end(&mut self, cur: usize);
 
     fn resid_has(&self, slot: i32) -> bool;
-    fn resid_filter_head(
-        &mut self,
-        slot: i32,
-        limit: i32,
-        b: usize,
-        reach_copy_only: bool,
-    ) -> Result<u16, Self::Err>;
+    fn resid_filter_head(&mut self, slot: i32, limit: i32, b: usize, reach_copy_only: bool) -> Result<u16, Self::Err>;
     fn resid_filter(&mut self, slot: i32, b: usize) -> Result<u16, Self::Err>;
 
     fn gate_raise(&mut self, col: i32) -> Result<(), Self::Err>;
@@ -389,25 +346,11 @@ pub trait PipeHost {
     fn expand_end(&mut self, cur_tok: usize);
 
     /// Accumulates `hit[idx[i]] |= (nb->own.mask bit i)` and marks matched dim rows if requested.
-    fn expand_on_record_hits(
-        &mut self,
-        d: usize,
-        nb: usize,
-        m: u32,
-        idx: &[u32],
-        hit: &mut [u8],
-        mark_matched: bool,
-    );
+    fn expand_on_record_hits(&mut self, d: usize, nb: usize, m: u32, idx: &[u32], hit: &mut [u8], mark_matched: bool);
     /// Applies SEMI/ANTI filter from `hit` to `b->bs` and returns new `n_active`.
     fn expand_on_filter_rows(&mut self, b: usize, n: u32, hit: &[u8], want: bool) -> u16;
     /// Builds pairs batch for unmatched fact rows of LEFT/FULL ON-condition join.
-    fn expand_on_unmatched_batch(
-        &mut self,
-        d: usize,
-        b: usize,
-        probe_tok: usize,
-        hit: &[u8],
-    ) -> usize;
+    fn expand_on_unmatched_batch(&mut self, d: usize, b: usize, probe_tok: usize, hit: &[u8]) -> usize;
 
     fn unmatched_next(&mut self, d: usize, dim_ptr: usize, next_pos: &mut u32) -> usize;
     fn finish_free_resid(&mut self) -> Result<(), Self::Err>;
@@ -433,14 +376,7 @@ fn reach_raising<H: PipeHost>(
 
 fn pairs_pass<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: usize) -> Result<bool, H::Err> {
     if h.resid_has(PIPE_RESID_JOIN) {
-        reach_raising(
-            h,
-            pm,
-            PIPE_RESID_JOIN,
-            pm.gate_first_join,
-            pm.gate_first_col_join,
-            b,
-        )?;
+        reach_raising(h, pm, PIPE_RESID_JOIN, pm.gate_first_join, pm.gate_first_col_join, b)?;
         let _ = h.resid_filter(PIPE_RESID_JOIN, b)?;
     }
     if pm.gate_has_late_row && h.batch_n_active(b) > 0 {
@@ -452,24 +388,12 @@ fn pairs_pass<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: usize) -> Result<bool, H
     Ok(h.batch_n_active(b) > 0)
 }
 
-fn pairs_reach<H: PipeHost>(
-    h: &mut H,
-    pm: &PipeMeta,
-    dm: &DimMeta,
-    b: usize,
-) -> Result<bool, H::Err> {
+fn pairs_reach<H: PipeHost>(h: &mut H, pm: &PipeMeta, dm: &DimMeta, b: usize) -> Result<bool, H::Err> {
     if dm.resid_below == 0 {
         return Ok(true);
     }
     if (pm.gate_first_join as i32) <= dm.resid_below {
-        reach_raising(
-            h,
-            pm,
-            PIPE_RESID_JOIN,
-            pm.gate_first_join,
-            pm.gate_first_col_join,
-            b,
-        )?;
+        reach_raising(h, pm, PIPE_RESID_JOIN, pm.gate_first_join, pm.gate_first_col_join, b)?;
     }
     let active = h.resid_filter_head(PIPE_RESID_JOIN, dm.resid_below, b, false)?;
     Ok(active > 0)
@@ -579,12 +503,7 @@ fn expand_on<H: PipeHost>(
     Ok(())
 }
 
-pub(crate) fn stage<H: PipeHost>(
-    h: &mut H,
-    pm: &PipeMeta,
-    d: usize,
-    b: usize,
-) -> Result<(), H::Err> {
+pub(crate) fn stage<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: usize) -> Result<(), H::Err> {
     if h.batch_n_active(b) == 0 {
         return Ok(());
     }
@@ -605,11 +524,7 @@ pub(crate) fn stage<H: PipeHost>(
     {
         h.throw_late_row()?;
     }
-    let exists_at = if pm.elem_semi {
-        pm.nmain as i32
-    } else {
-        pm.gate_exists_stage
-    };
+    let exists_at = if pm.elem_semi { pm.nmain as i32 } else { pm.gate_exists_stage };
     if pm.gate_has_exists_err && d as i32 == exists_at {
         h.throw_exists_err()?;
     }

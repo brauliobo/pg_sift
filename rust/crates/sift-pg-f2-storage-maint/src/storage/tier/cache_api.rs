@@ -1,10 +1,8 @@
 use crate::f2::storage::tier::cache::{CSiftTierCache, CTierCacheStats, sift_rs_tier_cache_init};
-use crate::f2::storage::tier::cache_batch::{
-    sift_rs_tier_cache_prime, sift_rs_tier_cache_read_batch,
-};
+use crate::f2::storage::tier::cache_batch::{sift_rs_tier_cache_prime, sift_rs_tier_cache_read_batch};
 use crate::f2::storage::tier::cache_io::{
-    sift_rs_tier_cache_forget, sift_rs_tier_cache_has_range, sift_rs_tier_cache_read,
-    sift_rs_tier_cache_slot_gen, sift_rs_tier_cache_stage_abort, sift_rs_tier_cache_stage_commit,
+    sift_rs_tier_cache_forget, sift_rs_tier_cache_has_range, sift_rs_tier_cache_read, sift_rs_tier_cache_slot_gen,
+    sift_rs_tier_cache_stage_abort, sift_rs_tier_cache_stage_commit,
 };
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::CTierBackend;
@@ -46,27 +44,21 @@ unsafe extern "C" fn tier_cache_reset_cb(arg: *mut c_void) {
 fn sift_tier_cache_alloc_host() -> *mut CSiftTierCache {
     unsafe {
         let cx = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
-        let Ok(c_raw) =
-            crate::f2::storage::common::pg_alloc_in(cx, size_of::<CSiftTierCache>(), true)
-        else {
+        let Ok(c_raw) = crate::f2::storage::common::pg_alloc_in(cx, size_of::<CSiftTierCache>(), true) else {
             return ptr::null_mut();
         };
         let c = c_raw.cast::<CSiftTierCache>();
         let cr = &mut *c;
         cr.cx = cx;
-        if let Ok(cl_raw) =
-            crate::f2::storage::common::pg_alloc_in(cx, size_of::<TierCacheCleanup>(), true)
-        {
+        if let Ok(cl_raw) = crate::f2::storage::common::pg_alloc_in(cx, size_of::<TierCacheCleanup>(), true) {
             let cl = cl_raw.cast::<TierCacheCleanup>();
             (*cl).cache = c;
             cr.cleanup = cl.cast();
-            let _ = sift_pg_base::host_result!(
-                crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
-                    cx,
-                    tier_cache_reset_cb,
-                    cl.cast(),
-                )
-            );
+            let _ = sift_pg_base::host_result!(crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
+                cx,
+                tier_cache_reset_cb,
+                cl.cast(),
+            ));
         }
         c
     }
@@ -81,11 +73,7 @@ unsafe fn sift_tier_cache_free_host(c: *mut CSiftTierCache) {
         crate::c::sift_host_free(c);
     }
 }
-unsafe fn quota_slot_find(
-    slots: *mut TierQuotaSlot,
-    hash: u64,
-    create: bool,
-) -> *mut TierQuotaSlot {
+unsafe fn quota_slot_find(slots: *mut TierQuotaSlot, hash: u64, create: bool) -> *mut TierQuotaSlot {
     unsafe {
         let start = (hash as u32 as usize) % TIER_QUOTA_SLOTS;
         for k in 0..TIER_QUOTA_SLOTS {
@@ -133,13 +121,7 @@ unsafe fn with_quota_slot<R>(
 pub(crate) unsafe fn sift_tier_quota_total(c: *const CSiftTierCache) -> u64 {
     unsafe {
         let resident = (*c).st.resident_bytes;
-        with_quota_slot(c, false, resident, |s| {
-            if s.inited {
-                s.bytes.max(resident)
-            } else {
-                resident
-            }
-        })
+        with_quota_slot(c, false, resident, |s| if s.inited { s.bytes.max(resident) } else { resident })
     }
 }
 pub(crate) unsafe fn sift_tier_cache_quota_add(c: *const CSiftTierCache, delta: i64) {
@@ -175,9 +157,7 @@ pub unsafe extern "C" fn sift_tier_cache_open_ext(
     unsafe {
         let c = sift_tier_cache_alloc_host();
         let mut ok = false;
-        pg_global::result(|| {
-            sift_rs_tier_cache_init(c, dir, budget_bytes, chunk_bytes, persistent, err, &mut ok)
-        });
+        pg_global::result(|| sift_rs_tier_cache_init(c, dir, budget_bytes, chunk_bytes, persistent, err, &mut ok));
         if !ok {
             sift_tier_cache_close(c);
             return ptr::null_mut();
@@ -260,9 +240,7 @@ pub unsafe extern "C" fn sift_tier_cache_read_staged(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_tier_cache_read(c, be, key, ref_p, off, len, dst, stage, err, &mut rc)
-        });
+        pg_global::result(|| sift_rs_tier_cache_read(c, be, key, ref_p, off, len, dst, stage, err, &mut rc));
     }
     rc
 }
@@ -292,9 +270,7 @@ pub unsafe extern "C" fn sift_tier_cache_read_batch_staged(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_tier_cache_read_batch(c, be, key, ref_p, reqs, nreqs, stage, err, &mut rc)
-        });
+        pg_global::result(|| sift_rs_tier_cache_read_batch(c, be, key, ref_p, reqs, nreqs, stage, err, &mut rc));
     }
     rc
 }

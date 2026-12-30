@@ -107,13 +107,7 @@ fn deep_expr_fallback(
 ) -> bool {
     let mut dcx = DynVisitor { f, err: None };
     let res = match catch_unwind(AssertUnwindSafe(|| {
-        pg::deep_expr_children(
-            node,
-            visit_dyn as *mut PgNode,
-            (&raw mut dcx).cast(),
-            skip_const_list,
-            target,
-        )
+        pg::deep_expr_children(node, visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target)
     })) {
         Ok(r) => r,
         Err(panic) => resume_unwind(panic),
@@ -133,11 +127,7 @@ fn deep_expr_fallback(
 }
 
 #[inline(always)]
-fn walk_list_rs<V: WalkVisitor>(
-    list: *const PgNode,
-    depth: u32,
-    cx: &mut DeepWalkState<V>,
-) -> bool {
+fn walk_list_rs<V: WalkVisitor>(list: *const PgNode, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
     if list.is_null() {
         return false;
     }
@@ -148,10 +138,7 @@ fn walk_list_rs<V: WalkVisitor>(
         if len <= 0 {
             return false;
         }
-        let elems = core::ptr::read_unaligned(
-            base.add(cx.layout.list_elements)
-                .cast::<*const *mut PgNode>(),
-        );
+        let elems = core::ptr::read_unaligned(base.add(cx.layout.list_elements).cast::<*const *mut PgNode>());
         (len as usize, elems)
     };
     for &item in unsafe { sift_pg_base::guard::opt_slice(elems, len) } {
@@ -165,20 +152,13 @@ fn walk_list_rs<V: WalkVisitor>(
 /// Runs `cx.v` over an expression tree directly in Rust for all common AST nodes,
 /// reading direct `sift_pg_sys` compile-time struct offsets with no `catch_unwind`
 /// inside the recursion (the single outer `catch_unwind` lives in `deep_walk_with`).
-fn deep_walk_rs<V: WalkVisitor>(
-    mut node: *mut PgNode,
-    mut depth: u32,
-    cx: &mut DeepWalkState<V>,
-) -> bool {
+fn deep_walk_rs<V: WalkVisitor>(mut node: *mut PgNode, mut depth: u32, cx: &mut DeepWalkState<V>) -> bool {
     loop {
         if node.is_null() {
             return false;
         }
         let (raw_tag, ast) = cx.node_ast(node);
-        if ast == 46
-            && cx.skip_const_list
-            && crate::plan::host::rewrite::throwing::is_const_list(node)
-        {
+        if ast == 46 && cx.skip_const_list && crate::plan::host::rewrite::throwing::is_const_list(node) {
             return false;
         }
         let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
@@ -233,9 +213,7 @@ fn deep_walk_rs<V: WalkVisitor>(
                 42 => cx.read_ptr(node, l.rinfo_clause),
                 50 => cx.read_ptr(node, l.collate_arg),
                 5 | 26 | 27 | 28 | 63 => {
-                    let Some((lists, nodes)) =
-                        crate::plan::host::client::extra_expr_children(node, ast)
-                    else {
+                    let Some((lists, nodes)) = crate::plan::host::client::extra_expr_children(node, ast) else {
                         break;
                     };
                     if walk_list_rs(lists[0], next, cx)
@@ -254,11 +232,7 @@ fn deep_walk_rs<V: WalkVisitor>(
                         _ => (l.casewhen_expr, l.casewhen_result, false),
                     };
                     let first = cx.read_ptr(node, first_off);
-                    let hit = if first_is_list {
-                        walk_list_rs(first, next, cx)
-                    } else {
-                        deep_walk_rs(first, next, cx)
-                    };
+                    let hit = if first_is_list { walk_list_rs(first, next, cx) } else { deep_walk_rs(first, next, cx) };
                     if hit {
                         return true;
                     }
@@ -274,11 +248,7 @@ fn deep_walk_rs<V: WalkVisitor>(
                         return true;
                     }
                     let b = cx.read_ptr(node, b_off);
-                    if if b_is_list {
-                        walk_list_rs(b, next, cx)
-                    } else {
-                        deep_walk_rs(b, next, cx)
-                    } {
+                    if if b_is_list { walk_list_rs(b, next, cx) } else { deep_walk_rs(b, next, cx) } {
                         return true;
                     }
                     cx.read_ptr(node, tail_off)
@@ -304,14 +274,10 @@ fn deep_walk_rs<V: WalkVisitor>(
 
 /// Pure-Rust equivalent of PostgreSQL `query_tree_walker_impl` + `range_table_walker_impl`
 /// for `CMD_SELECT` queries without `GROUP` RTEs (falling back to C for DML/DDL/GROUP RTE).
-fn walk_query_rs<V: WalkVisitor>(
-    q: *mut PgNode,
-    flags: i32,
-    cx: &mut DeepWalkState<V>,
-) -> Option<bool> {
+fn walk_query_rs<V: WalkVisitor>(q: *mut PgNode, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
     use crate::plan::consts::{
-        QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT, QTW_IGNORE_JOINALIASES_INT,
-        QTW_IGNORE_RANGE_TABLE_INT, QTW_IGNORE_RT_SUBQUERIES_INT,
+        QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT, QTW_IGNORE_JOINALIASES_INT, QTW_IGNORE_RANGE_TABLE_INT,
+        QTW_IGNORE_RT_SUBQUERIES_INT,
     };
     use crate::plan::host::client::{fd_ptr, ptr_list_ptrs, read};
     use crate::plan::host::fields::FD_RANGETBLENTRY_GROUPEXPRS;
@@ -413,14 +379,7 @@ fn deep_query_fallback(
 ) -> Result<bool, SiftError> {
     let mut dcx = DynVisitor { f, err: None };
     let hit = match catch_unwind(AssertUnwindSafe(|| {
-        pg::deep_query(
-            node,
-            visit_dyn as *mut PgNode,
-            (&raw mut dcx).cast(),
-            skip_const_list,
-            target,
-            flags,
-        )
+        pg::deep_query(node, visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target, flags)
     })) {
         Ok(res) => res?,
         Err(panic) => resume_unwind(panic),
@@ -504,11 +463,7 @@ struct MutVisitor<'a, F> {
 
 /// # Safety
 /// `cx` must be the `MutVisitor<F>` that `deep_mutate` handed to the C mutator.
-unsafe extern "C-unwind" fn mut_visit<F>(
-    node: *mut PgNode,
-    cx: *mut PgNode,
-    repl_out: *mut *mut PgNode,
-) -> u32
+unsafe extern "C-unwind" fn mut_visit<F>(node: *mut PgNode, cx: *mut PgNode, repl_out: *mut *mut PgNode) -> u32
 where
     F: FnMut(*mut PgNode) -> Result<Option<*mut PgNode>, SiftError>,
 {
@@ -528,12 +483,7 @@ where
     }
 }
 
-pub(crate) fn deep_mutate<F>(
-    node: *mut PgNode,
-    is_query: bool,
-    flags: i32,
-    f: &mut F,
-) -> Result<*mut PgNode, SiftError>
+pub(crate) fn deep_mutate<F>(node: *mut PgNode, is_query: bool, flags: i32, f: &mut F) -> Result<*mut PgNode, SiftError>
 where
     F: FnMut(*mut PgNode) -> Result<Option<*mut PgNode>, SiftError>,
 {
@@ -542,13 +492,7 @@ where
     }
     let mut cx = MutVisitor { f, err: None };
     let out = match catch_unwind(AssertUnwindSafe(|| {
-        pg::deep_mutate(
-            node,
-            is_query,
-            flags,
-            mut_visit::<F> as *mut PgNode,
-            (&raw mut cx).cast(),
-        )
+        pg::deep_mutate(node, is_query, flags, mut_visit::<F> as *mut PgNode, (&raw mut cx).cast())
     })) {
         Ok(res) => res?,
         Err(panic) => resume_unwind(panic),

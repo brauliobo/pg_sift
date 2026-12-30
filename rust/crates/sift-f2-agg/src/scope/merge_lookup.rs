@@ -14,9 +14,7 @@ pub const SIFT_SCOPE_DIM_DICT_UNSEEN: i64 = -2;
 pub const SIFT_SDIM_DICT: u32 = 1;
 
 /// `SiftAggKind` constants matching `src/agg/engine.h`.
-pub use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-};
+pub use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 
 /// `ScopeDimFilterOp` constants matching `src/agg/star/ffi.h`.
 pub const SDFLT_EQ_INT: u8 = 0;
@@ -132,11 +130,7 @@ impl ScopeAggAccState {
         let nn = row_count.saturating_sub(leaf.nnull);
         if agg.kind == SAGG_COUNT_DISTINCT {
             if member_seq > 0 {
-                let hit = if agg.fclause == 0 {
-                    row_count > 0
-                } else {
-                    nn > 0
-                };
+                let hit = if agg.fclause == 0 { row_count > 0 } else { nn > 0 };
                 if hit && self.last_eid != member_seq {
                     self.last_eid = member_seq;
                     self.cnt = self.cnt.wrapping_add(1);
@@ -145,9 +139,7 @@ impl ScopeAggAccState {
             return true;
         }
         if agg.kind == SAGG_COUNT_STAR {
-            self.cnt = self
-                .cnt
-                .wrapping_add(if agg.is_map { nn } else { row_count });
+            self.cnt = self.cnt.wrapping_add(if agg.is_map { nn } else { row_count });
             return true;
         }
         if agg.map_each && !agg.is_map && slot_nnull > 0 {
@@ -200,9 +192,7 @@ impl ScopeAggAccState {
         slot_nn: u64,
     ) -> bool {
         if agg.kind == SAGG_COUNT_STAR {
-            self.cnt = self
-                .cnt
-                .wrapping_add(if agg.is_map { slot_nn } else { cnt });
+            self.cnt = self.cnt.wrapping_add(if agg.is_map { slot_nn } else { cnt });
             return true;
         }
         if agg.map_each && !agg.is_map && slot_nn < cnt {
@@ -216,14 +206,7 @@ impl ScopeAggAccState {
             if measure.non_null > 0
                 && let Some((emin, emax)) = measure.minmax
             {
-                merge_minmax(
-                    &mut self.min_bits,
-                    &mut self.max_bits,
-                    emin,
-                    emax,
-                    measure.is_float,
-                    self.cnt == 0,
-                );
+                merge_minmax(&mut self.min_bits, &mut self.max_bits, emin, emax, measure.is_float, self.cnt == 0);
                 self.cnt = self.cnt.wrapping_add(measure.non_null);
             }
             return true;
@@ -262,19 +245,11 @@ pub fn plan_scope_merge_shape(
     map_slots: &[u8],
     aggs: &[ScopeAggPlanItem],
 ) -> ScopeMergeShapePlan {
-    let mut plan = ScopeMergeShapePlan {
-        nmeas: 0,
-        ndsets: 0,
-        dset1_meas: -1,
-    };
+    let mut plan = ScopeMergeShapePlan { nmeas: 0, ndsets: 0, dset1_meas: -1 };
     for a in aggs {
         if a.kind == SAGG_COUNT_DISTINCT {
             if !by_member {
-                let need = if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL {
-                    2
-                } else {
-                    1
-                };
+                let need = if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL { 2 } else { 1 };
                 if need > plan.ndsets {
                     plan.ndsets = need;
                 }
@@ -334,8 +309,7 @@ pub fn plan_scope_open_measures(
     }
     for a in aggs {
         if !a.is_map
-            && ((a.kind != SAGG_COUNT_STAR && a.kind != SAGG_COUNT_DISTINCT)
-                || a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
+            && ((a.kind != SAGG_COUNT_STAR && a.kind != SAGG_COUNT_DISTINCT) || a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
             && a.attno >= 0
         {
             measures.set(a.attno as u32);
@@ -374,11 +348,7 @@ pub fn eval_dim_filter_cell(
             if v == SIFT_SCOPE_DIM_DICT_UNSEEN && str_missing {
                 return None;
             }
-            if str_missing {
-                neg
-            } else {
-                (v == str_code) ^ neg
-            }
+            if str_missing { neg } else { (v == str_code) ^ neg }
         }
         SDFLT_KEY_EXISTS => {
             if v == SIFT_SCOPE_DIM_NULL {
@@ -467,11 +437,8 @@ pub fn eval_dim_fclause_cell(
                 }
             }
             SCOPE_FCLAUSE_DIM_NULL => {
-                let is_null = if kind == SIFT_SDIM_DICT {
-                    v == SIFT_SCOPE_DIM_DICT_NULL
-                } else {
-                    v == SIFT_SCOPE_DIM_NULL
-                };
+                let is_null =
+                    if kind == SIFT_SDIM_DICT { v == SIFT_SCOPE_DIM_DICT_NULL } else { v == SIFT_SCOPE_DIM_NULL };
                 Some(if neg { !is_null } else { is_null })
             }
             SCOPE_FCLAUSE_DIM_KEY_EX => Some(v != SIFT_SCOPE_DIM_NULL && (v != 0) != neg),
@@ -562,14 +529,7 @@ pub fn merge_slot_leaf_view(
         return true;
     }
     *total_nn = total_nn.wrapping_add(nn);
-    merge_minmax(
-        &mut dst.min,
-        &mut dst.max,
-        src.min,
-        src.max,
-        (dst.zflags & SIFT_SLA_FLOAT) != 0,
-        false,
-    );
+    merge_minmax(&mut dst.min, &mut dst.max, src.min, src.max, (dst.zflags & SIFT_SLA_FLOAT) != 0, false);
     if (dst.zflags & SIFT_SLA_FLOAT) != 0 {
         if !scube_f8_add(&mut dst.sum_f, src.sum_f) {
             dst.zflags |= SIFT_SLA_SKIP;
@@ -625,11 +585,7 @@ pub struct ScopeRecLayout {
 /// Computes the count of binned measures in a scope shape.
 #[inline]
 pub const fn scope_shape_nbins(dim_bins: bool, bin_w0: u64, bin_w1: u64) -> usize {
-    if dim_bins && (bin_w0 | bin_w1) != 0 {
-        (bin_w0.count_ones() + bin_w1.count_ones()) as usize
-    } else {
-        0
-    }
+    if dim_bins && (bin_w0 | bin_w1) != 0 { (bin_w0.count_ones() + bin_w1.count_ones()) as usize } else { 0 }
 }
 
 #[derive(Debug)]
@@ -646,33 +602,14 @@ pub struct ScopeRecLayoutArgs {
 /// Computes the byte offsets and total size of a packed scope record.
 #[inline]
 pub const fn scope_rec_layout(
-    ScopeRecLayoutArgs {
-        nk,
-        nmeas,
-        minmax,
-        dim_bins,
-        nbins,
-        gm_sz,
-        ge_sz,
-        gb_sz,
-    }: ScopeRecLayoutArgs,
+    ScopeRecLayoutArgs { nk, nmeas, minmax, dim_bins, nbins, gm_sz, ge_sz, gb_sz }: ScopeRecLayoutArgs,
 ) -> ScopeRecLayout {
     let cnt_off = (nk as usize) * 8;
     let gm_off = ((nk as usize) + 1) * 8;
     let ext_sz = if minmax { ge_sz } else { 0 };
-    let ge_off = if minmax {
-        Some(gm_off + nmeas * gm_sz)
-    } else {
-        None
-    };
+    let ge_off = if minmax { Some(gm_off + nmeas * gm_sz) } else { None };
     let after_meas = gm_off + nmeas * (gm_sz + ext_sz);
     let gb_off = if dim_bins { Some(after_meas) } else { None };
     let total_size = after_meas + nbins * gb_sz;
-    ScopeRecLayout {
-        cnt_off,
-        gm_off,
-        ge_off,
-        gb_off,
-        total_size,
-    }
+    ScopeRecLayout { cnt_off, gm_off, ge_off, gb_off, total_size }
 }

@@ -1,9 +1,9 @@
 use super::{
-    CDerivedOutput, CU64SetPrefix, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY,
-    SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP, append_record, derived_track_payload_gen,
-    record_is_slice, sift_derived_get, sift_derived_ledger_account_part, sift_fsm_release,
-    sift_host_derived_u64set_free, sift_host_derived_u64set_new_retain, sift_spool_budget,
-    sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
+    CDerivedOutput, CU64SetPrefix, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED,
+    SIFT_FSM_QUEUE_CAP, append_record, derived_track_payload_gen, record_is_slice, sift_derived_get,
+    sift_derived_ledger_account_part, sift_fsm_release, sift_host_derived_u64set_free,
+    sift_host_derived_u64set_new_retain, sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind,
+    sift_spool_write,
 };
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
@@ -21,28 +21,14 @@ use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
-pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(
-    a: *const c_void,
-    b: *const c_void,
-) -> c_int {
-    let (ea, eb) = unsafe {
-        (
-            &*a.cast::<SiftDerivedEpoch>(),
-            &*b.cast::<SiftDerivedEpoch>(),
-        )
-    };
+pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(a: *const c_void, b: *const c_void) -> c_int {
+    let (ea, eb) = unsafe { (&*a.cast::<SiftDerivedEpoch>(), &*b.cast::<SiftDerivedEpoch>()) };
     cmp_epoch(&to_wire_epoch(ea), &to_wire_epoch(eb)) as i32
 }
 pub(crate) fn derived_epoch_of(part_id: u32, p: &SiftPartDesc) -> SiftDerivedEpoch {
-    from_wire_epoch(epoch_of_part(
-        part_id, p.part_gen, p.dv_blk, p.dv_gen, p.ndead, p.flags,
-    ))
+    from_wire_epoch(epoch_of_part(part_id, p.part_gen, p.dv_blk, p.dv_gen, p.ndead, p.flags))
 }
-pub(crate) unsafe fn derived_epoch_add(
-    l: &mut SiftDerivedLedger,
-    part_id: u32,
-    part: *const SiftPartDesc,
-) {
+pub(crate) unsafe fn derived_epoch_add(l: &mut SiftDerivedLedger, part_id: u32, part: *const SiftPartDesc) {
     unsafe {
         l.has_dv |= (*part).dv_blk != sift_abi::pg::INVALID_BLOCK_NUMBER;
         let idx = l.validated.count as usize;
@@ -59,9 +45,7 @@ pub(crate) unsafe fn derived_preserve_validated(
 ) {
     unsafe {
         let nr = &mut *next;
-        if nr.header.synced_base_manifest_version != 0
-            && nr.header.derived_state == SIFT_DERIVED_READY
-        {
+        if nr.header.synced_base_manifest_version != 0 && nr.header.derived_state == SIFT_DERIVED_READY {
             return;
         }
         if same
@@ -80,15 +64,10 @@ pub(crate) unsafe fn derived_preserve_validated(
                     let set_sl = opt_slice(settled, nset);
                     let pw: Vec<_> = prev_sl.iter().map(to_wire_epoch).collect();
                     let sw: Vec<_> = set_sl.iter().map(to_wire_epoch).collect();
-                    crate::f2::preagg::common::f2c_phase_visit(
-                        crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS,
-                    );
+                    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS);
                     let (merged, hdv) = merge_settled_epochs(&pw, &sw);
-                    let p = host_alloc_bytes(
-                        merged.len().max(1) * size_of::<SiftDerivedEpoch>(),
-                        false,
-                    )
-                    .cast::<SiftDerivedEpoch>();
+                    let p = host_alloc_bytes(merged.len().max(1) * size_of::<SiftDerivedEpoch>(), false)
+                        .cast::<SiftDerivedEpoch>();
                     for (i, e) in merged.iter().enumerate() {
                         p.add(i).write(from_wire_epoch(*e));
                     }
@@ -148,28 +127,13 @@ pub(crate) unsafe fn derived_retain_superseded(
         if cur_ref.output.is_null() {
             let cur_n = cur_ref.n.max(0) as usize;
             let prev_n = previous_ref.n.max(0) as usize;
-            let cur_gens = if cur_n > 0 {
-                host_alloc_array::<u64>(cur_n, false)
-            } else {
-                ptr::null_mut()
-            };
-            let prev_gens = if prev_n > 0 {
-                host_alloc_array::<u64>(prev_n, false)
-            } else {
-                ptr::null_mut()
-            };
+            let cur_gens = if cur_n > 0 { host_alloc_array::<u64>(cur_n, false) } else { ptr::null_mut() };
+            let prev_gens = if prev_n > 0 { host_alloc_array::<u64>(prev_n, false) } else { ptr::null_mut() };
             let rset = &*retain.cast::<CU64SetPrefix>();
-            let ret_gens =
-                host_alloc_bytes((rset.n as usize).max(1) * size_of::<u64>(), false).cast::<u64>();
-            let indices = if prev_n > 0 {
-                host_alloc_array::<c_int>(prev_n, false)
-            } else {
-                ptr::null_mut()
-            };
+            let ret_gens = host_alloc_bytes((rset.n as usize).max(1) * size_of::<u64>(), false).cast::<u64>();
+            let indices = if prev_n > 0 { host_alloc_array::<c_int>(prev_n, false) } else { ptr::null_mut() };
             for k in 0..cur_n {
-                cur_gens
-                    .add(k)
-                    .write((*cur_ref.records.add(k)).link.src_gen);
+                cur_gens.add(k).write((*cur_ref.records.add(k)).link.src_gen);
             }
             let mut b = SiftDerivedRecord::default();
             for k in 0..prev_n {
@@ -222,11 +186,7 @@ pub(crate) unsafe fn derived_retain_superseded(
         let (mut have_a, mut have_b, mut skip_gen) = (false, false, 0u64);
         while i < (*cur).n || have_b || j < previous_ref.n {
             if !have_a && i < (*cur).n {
-                sift_spool_read(
-                    out_p.records.cast(),
-                    (&raw mut a).cast(),
-                    size_of::<SiftDerivedRecord>(),
-                );
+                sift_spool_read(out_p.records.cast(), (&raw mut a).cast(), size_of::<SiftDerivedRecord>());
                 have_a = true;
             }
             while !have_b && j < previous_ref.n {
@@ -245,21 +205,13 @@ pub(crate) unsafe fn derived_retain_superseded(
                 if have_b && (&b).link.src_gen == skip_gen {
                     have_b = false;
                 }
-                sift_spool_write(
-                    merged,
-                    (&raw const a).cast(),
-                    size_of::<SiftDerivedRecord>(),
-                );
+                sift_spool_write(merged, (&raw const a).cast(), size_of::<SiftDerivedRecord>());
                 have_a = false;
                 i += 1;
                 out_n += 1;
             } else if have_b {
                 let br = &b;
-                sift_spool_write(
-                    merged,
-                    (&raw const b).cast(),
-                    size_of::<SiftDerivedRecord>(),
-                );
+                sift_spool_write(merged, (&raw const b).cast(), size_of::<SiftDerivedRecord>());
                 if derived_track_payload_gen(build, br.link.derived_gen) {
                     sift_derived_ledger_account_part(cur, br, true);
                 }

@@ -10,10 +10,7 @@ unsafe fn sub_months_dsets_exact(
         let mut rem = 0u32;
         let e_s = sift_pg_base::guard::opt_slice_mut(months.e, months.n as usize);
         for i in 0..(months.n as usize) {
-            let mut ml = SiftScopeSubLossC {
-                dsets,
-                ..Default::default()
-            };
+            let mut ml = SiftScopeSubLossC { dsets, ..Default::default() };
             let me = &mut e_s[i];
             sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml)?;
             rem |= ml.dsets;
@@ -37,10 +34,7 @@ pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
         }
         if !sr.excl.is_null() && le.dsets != 0 {
             let ex = &mut *sr.excl;
-            let mut el = SiftScopeSubLossC {
-                dsets: le.dsets,
-                ..Default::default()
-            };
+            let mut el = SiftScopeSubLossC { dsets: le.dsets, ..Default::default() };
             sub_cube_dsets_exact(&mut ex.all, gone, SIFT_SCOPE_NO_MONTH, part_id, &mut el)?;
             let mut rem = el.dsets;
             if sr.has_time {
@@ -104,8 +98,7 @@ pub unsafe fn sift_rs_f2a_psub_begin(
         if !is_part_aligned(old) || !shape_needs_pcontrib(l2r.shape) || pr.old.is_null() {
             return Ok(());
         }
-        let (blob_sec, dir_off, is_v3, lo, hi) =
-            crate::f2::cube::native_v3_read::v3_contrib_span_info(old, ord)?;
+        let (blob_sec, dir_off, is_v3, lo, hi) = crate::f2::cube::native_v3_read::v3_contrib_span_info(old, ord)?;
         let ctx = PartSubCtx {
             owner: ptr::null_mut(),
             old,
@@ -126,10 +119,7 @@ pub unsafe fn sift_rs_f2a_psub_begin(
         Ok(())
     }
 }
-unsafe fn psub_find_or_load(
-    ctx: &mut PartSubCtx,
-    pid: u64,
-) -> Result<Option<&mut PartSubEntry>, sift_host::SiftError> {
+unsafe fn psub_find_or_load(ctx: &mut PartSubCtx, pid: u64) -> Result<Option<&mut PartSubEntry>, sift_host::SiftError> {
     unsafe {
         if let Some(pos) = ctx.parts.iter().position(|e| e.part_id == pid) {
             return Ok(Some(&mut ctx.parts[pos]));
@@ -155,15 +145,7 @@ unsafe fn psub_find_or_load(
         }
         for i in ctx.lo..ctx.hi {
             let (mut ep, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
-            sift_rs_f2a_v3_contrib_entry_at(
-                ctx.old,
-                ctx.is_v3,
-                ctx.dir_off,
-                i,
-                &mut ep,
-                &mut cube_off,
-                &mut cube_len,
-            )?;
+            sift_rs_f2a_v3_contrib_entry_at(ctx.old, ctx.is_v3, ctx.dir_off, i, &mut ep, &mut cube_off, &mut cube_len)?;
             if ep != pid {
                 continue;
             }
@@ -171,21 +153,9 @@ unsafe fn psub_find_or_load(
             if cube_off > bsec.len || u64::from(cube_len) > bsec.len - cube_off {
                 return Ok(None);
             }
-            sift_rs_f2a_scope_sub_state_init(
-                &mut entry.st,
-                ctx.shape,
-                ctx.has_time,
-                ctx.dual_excl,
-                ctx.null_filt,
-            )?;
+            sift_rs_f2a_scope_sub_state_init(&mut entry.st, ctx.shape, ctx.has_time, ctx.dual_excl, ctx.null_filt)?;
             let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-            if let Err(e) = sift_f2a_bytes_view(
-                ctx.blob_sec,
-                cube_off,
-                u64::from(cube_len),
-                &mut owned,
-                &mut bytes,
-            ) {
+            if let Err(e) = sift_f2a_bytes_view(ctx.blob_sec, cube_off, u64::from(cube_len), &mut owned, &mut bytes) {
                 sift_scope_sub_state_free(&mut entry.st);
                 return Err(e);
             }
@@ -402,27 +372,15 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
                 let ex = &*st_ref.excl;
                 (
                     ptr::from_ref(&ex.all),
-                    if ctx.has_time {
-                        ptr::from_ref(&ex.months)
-                    } else {
-                        ptr::null()
-                    },
-                    if has_days {
-                        ptr::from_ref(&ex.days)
-                    } else {
-                        ptr::null()
-                    },
+                    if ctx.has_time { ptr::from_ref(&ex.months) } else { ptr::null() },
+                    if has_days { ptr::from_ref(&ex.days) } else { ptr::null() },
                 )
             } else {
                 (ptr::null(), ptr::null(), ptr::null())
             };
             let st = sift_rs_f2a_pcontrib_encode(
                 &st_ref.all,
-                if ctx.has_time {
-                    &st_ref.months
-                } else {
-                    ptr::null()
-                },
+                if ctx.has_time { &st_ref.months } else { ptr::null() },
                 if has_days { &st_ref.days } else { ptr::null() },
                 ex_all,
                 ex_mo,
@@ -450,11 +408,8 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
         pr.rebuilt_parts = rparts;
         pr.nrebuilt_parts = rparts_vec.len() as u32;
         if !patched_vec.is_empty() {
-            let patched = palloc(
-                patched_vec.len() * size_of::<SiftPatchedPartContribC>(),
-                false,
-            )
-            .cast::<SiftPatchedPartContribC>();
+            let patched = palloc(patched_vec.len() * size_of::<SiftPatchedPartContribC>(), false)
+                .cast::<SiftPatchedPartContribC>();
             sift_pg_base::guard::write_slice(patched, patched_vec.as_ref());
             pr.patched_pcontrib = patched;
             pr.npatched_pcontrib = patched_vec.len() as u32;

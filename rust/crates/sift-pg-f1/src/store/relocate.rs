@@ -3,14 +3,12 @@ use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_index_err, invariant_err};
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use crate::store::freelist::{
-    BUFFER_LOCK_SHARE, add_space_written, is_space_exclusive, read_chain_rs, set_space_limit,
-    sift_f1c_rel_nblocks_try,
+    BUFFER_LOCK_SHARE, add_space_written, is_space_exclusive, read_chain_rs, set_space_limit, sift_f1c_rel_nblocks_try,
 };
 pub(crate) use crate::store::shims::{
-    sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_new_gen_try,
-    sift_f1s_read_checked_page_try, sift_f1s_remap_page_try, sift_f1s_test_shrink_gate_try,
-    sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try, sift_f1s_wt_release_try,
-    sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
+    sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_new_gen_try, sift_f1s_read_checked_page_try,
+    sift_f1s_remap_page_try, sift_f1s_test_shrink_gate_try, sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try,
+    sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
 };
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
@@ -36,11 +34,7 @@ impl CSiftRelocMap {
     fn new(old: Vec<CSiftExtent>, fresh: Vec<CSiftExtent>) -> Self {
         let mut by_start: Vec<usize> = (0..old.len()).collect();
         sift_host::sort::sort_unstable_by_key(&mut by_start[..], |&i| old[i].start);
-        Self {
-            old,
-            fresh,
-            by_start,
-        }
+        Self { old, fresh, by_start }
     }
     fn remap(&self, blk: u32) -> Result<u32, SiftError> {
         if blk == INVALID_BLOCK_NUMBER {
@@ -53,9 +47,7 @@ impl CSiftRelocMap {
                 return Ok(self.fresh[i].start + (blk - self.old[i].start));
             }
         }
-        Err(invariant_err(
-            "sift: relocation references a block outside its segment",
-        ))
+        Err(invariant_err("sift: relocation references a block outside its segment"))
     }
 }
 pub unsafe fn sift_store_relocated_block(blk: u32, m: *const CSiftRelocMap) -> u32 {
@@ -110,22 +102,10 @@ fn relocation_plan(
     limit: u32,
 ) -> Result<Option<RelocPlan>, SiftError> {
     let immutable = entry.kind == SiftSegKind::Immutable as u8;
-    let capacity = if immutable {
-        SIFT_MAX_EXTENTS + 2
-    } else {
-        blocks as usize
-    };
+    let capacity = if immutable { SIFT_MAX_EXTENTS + 2 } else { blocks as usize };
     let mut free = load_free_extents(rel)?;
     let n = old.len();
-    let ndata = if immutable {
-        n - if old[n - 1].start == entry.header_blk {
-            1
-        } else {
-            2
-        }
-    } else {
-        0
-    };
+    let ndata = if immutable { n - if old[n - 1].start == entry.header_blk { 1 } else { 2 } } else { 0 };
     let mut source = Vec::with_capacity(capacity.min(256));
     let mut fresh = Vec::with_capacity(capacity.min(256));
     let mut data_at = 0usize;
@@ -136,11 +116,7 @@ fn relocation_plan(
             data_at = source.len();
         }
         for at in first..end {
-            let i = if phase == 0 && immutable {
-                n - 1 - (at - first)
-            } else {
-                at
-            };
+            let i = if phase == 0 && immutable { n - 1 - (at - first) } else { at };
             let mut rem = old[i];
             let split = phase == 1 || !immutable;
             while rem.nblocks > 0 {
@@ -151,17 +127,9 @@ fn relocation_plan(
                 if source.len() == capacity {
                     return Ok(None);
                 }
-                let take = rem
-                    .nblocks
-                    .min(free[best].nblocks.min(limit - free[best].start));
-                source.push(CSiftExtent {
-                    start: rem.start,
-                    nblocks: take,
-                });
-                fresh.push(CSiftExtent {
-                    start: free[best].start,
-                    nblocks: take,
-                });
+                let take = rem.nblocks.min(free[best].nblocks.min(limit - free[best].start));
+                source.push(CSiftExtent { start: rem.start, nblocks: take });
+                fresh.push(CSiftExtent { start: free[best].start, nblocks: take });
                 free[best].start += take;
                 free[best].nblocks -= take;
                 rem.start += take;
@@ -169,18 +137,11 @@ fn relocation_plan(
             }
         }
     }
-    if (immutable && source.len() - data_at > SIFT_MAX_EXTENTS)
-        || !relocation_leaves_spare(&free, n, 0)
-    {
+    if (immutable && source.len() - data_at > SIFT_MAX_EXTENTS) || !relocation_leaves_spare(&free, n, 0) {
         return Ok(None);
     }
     let map = CSiftRelocMap::new(source.clone(), fresh.clone());
-    Ok(Some(RelocPlan {
-        source,
-        fresh,
-        data_at,
-        map,
-    }))
+    Ok(Some(RelocPlan { source, fresh, data_at, map }))
 }
 fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
     if blk == entry.header_blk {
@@ -193,11 +154,7 @@ fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
     if entry.kind != SiftSegKind::Immutable as u8 {
         return SiftPageType::WbufData as u16;
     }
-    if data {
-        SiftPageType::Data as u16
-    } else {
-        SiftPageType::Live as u16
-    }
+    if data { SiftPageType::Data as u16 } else { SiftPageType::Live as u16 }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_relocate(
@@ -214,10 +171,7 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
 ) -> Result<(), SiftError> {
     unsafe {
         debug_assert!(is_space_exclusive());
-        let (entry, old) = (
-            &*entry_ptr,
-            crate::guard::opt_slice(old_ptr, n.max(0) as usize),
-        );
+        let (entry, old) = (&*entry_ptr, crate::guard::opt_slice(old_ptr, n.max(0) as usize));
         let blocks: u64 = old.iter().map(|e| u64::from(e.nblocks)).sum();
         if blocks > budget / (SIFT_BLCKSZ as u64) {
             *written_out = 0;
@@ -233,9 +187,7 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             for i in 0..plan.source.len() {
                 let got_blk = sift_f1s_wt_reserve_try(wt, plan.source[i].nblocks)?;
                 if got_blk != plan.fresh[i].start {
-                    return Err(invariant_err(
-                        "sift: relocation allocation differs from its plan",
-                    ));
+                    return Err(invariant_err("sift: relocation allocation differs from its plan"));
                 }
             }
             Ok(())
@@ -249,23 +201,13 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             for j in 0..plan.source[i].nblocks {
                 let blk = plan.source[i].start + j;
                 let ptype = relocation_page_type(entry, blk, i >= plan.data_at);
-                sift_f1s_read_checked_page_try(
-                    rel,
-                    blk,
-                    ptype,
-                    entry.generation,
-                    page.as_mut_ptr(),
-                )?;
+                sift_f1s_read_checked_page_try(rel, blk, ptype, entry.generation, page.as_mut_ptr())?;
                 sift_pg_base::guard::call_host(|__err| {
                     sift_f1s_remap_page_try(
                         page.as_mut_ptr(),
                         ptype,
                         generation,
-                        if data_ext.is_empty() {
-                            ptr::null()
-                        } else {
-                            data_ext.as_ptr()
-                        },
+                        if data_ext.is_empty() { ptr::null() } else { data_ext.as_ptr() },
                         data_ext.len() as i32,
                         (&raw const plan.map).cast::<c_void>(),
                         relocate_page,
@@ -319,35 +261,20 @@ pub(crate) fn load_shift_pieces(
     let live_npages = info.live_npages;
     if nextents as usize > SIFT_MAX_EXTENTS {
         return Err(corrupt_index_err(
-            format!(
-                "index \"{}\": segment header block {} lists {nextents} extents",
-                rel_name(rel),
-                entry.header_blk
-            ),
+            format!("index \"{}\": segment header block {} lists {nextents} extents", rel_name(rel), entry.header_blk),
             "",
         ));
     }
-    let ext_vec: Vec<CSiftExtent> = ext_pairs
-        .into_iter()
-        .map(|(start, nblocks)| CSiftExtent { start, nblocks })
-        .collect();
+    let ext_vec: Vec<CSiftExtent> =
+        ext_pairs.into_iter().map(|(start, nblocks)| CSiftExtent { start, nblocks }).collect();
     let mut pieces = Vec::with_capacity(nextents as usize + 1);
     for (i, &e) in ext_vec.iter().enumerate() {
         if e.start + e.nblocks > min_end_excl {
-            pieces.push(ShiftPiece {
-                run: e,
-                ext: i as i32,
-            });
+            pieces.push(ShiftPiece { run: e, ext: i as i32 });
         }
     }
     if live_npages > 0 && live_first + live_npages > min_end_excl {
-        pieces.push(ShiftPiece {
-            run: CSiftExtent {
-                start: live_first,
-                nblocks: live_npages,
-            },
-            ext: -1,
-        });
+        pieces.push(ShiftPiece { run: CSiftExtent { start: live_first, nblocks: live_npages }, ext: -1 });
     }
     sift_host::sort::sort_unstable_by(&mut pieces[..], &mut |a, b| {
         let ea = u64::from(a.run.start) + u64::from(a.run.nblocks);
@@ -372,29 +299,15 @@ where
             break;
         }
         let mut top = p.run.start + p.run.nblocks;
-        let limit = if keep_floor == INVALID_BLOCK_NUMBER {
-            p.run.start
-        } else {
-            keep_floor
-        };
-        let mut left = if keep_floor == INVALID_BLOCK_NUMBER {
-            p.run.nblocks
-        } else {
-            top - p.run.start.max(keep_floor)
-        };
+        let limit = if keep_floor == INVALID_BLOCK_NUMBER { p.run.start } else { keep_floor };
+        let mut left =
+            if keep_floor == INVALID_BLOCK_NUMBER { p.run.nblocks } else { top - p.run.start.max(keep_floor) };
         if p.ext < 0 {
             if left == p.run.nblocks
                 && u64::from(left) <= maxblocks - moved
                 && let Some((dst, _)) = pick_fn(left, left, limit)?
             {
-                parts.push(ShiftPart {
-                    src: CSiftExtent {
-                        start: p.run.start,
-                        nblocks: left,
-                    },
-                    dst,
-                    ext: -1,
-                });
+                parts.push(ShiftPart { src: CSiftExtent { start: p.run.start, nblocks: left }, dst, ext: -1 });
                 moved += u64::from(left);
             }
             continue;
@@ -406,14 +319,7 @@ where
                 break;
             };
             top -= got;
-            parts.push(ShiftPart {
-                src: CSiftExtent {
-                    start: top,
-                    nblocks: got,
-                },
-                dst,
-                ext: p.ext,
-            });
+            parts.push(ShiftPart { src: CSiftExtent { start: top, nblocks: got }, dst, ext: p.ext });
             left -= got;
             moved += u64::from(got);
             ndata += 1;
@@ -438,19 +344,9 @@ pub(crate) fn shift_finish(
         let mut copy = [0u8; SIFT_BLCKSZ];
         let mut moved = 0u64;
         for p in parts.iter() {
-            let ptype = if p.ext < 0 {
-                SiftPageType::Live as u16
-            } else {
-                SiftPageType::Data as u16
-            };
+            let ptype = if p.ext < 0 { SiftPageType::Live as u16 } else { SiftPageType::Data as u16 };
             for j in 0..p.src.nblocks {
-                sift_f1s_read_checked_page_try(
-                    rel,
-                    p.src.start + j,
-                    ptype,
-                    entry.generation,
-                    copy.as_mut_ptr(),
-                )?;
+                sift_f1s_read_checked_page_try(rel, p.src.start + j, ptype, entry.generation, copy.as_mut_ptr())?;
                 { sift_f1s_wt_put_page_try(wt, p.dst + j, copy.as_ptr()) }?;
                 host_result!(sift_f1s_check_interrupts_try())?;
             }
@@ -475,10 +371,7 @@ pub(crate) fn shift_finish(
                 stays -= parts[p_idx].src.nblocks;
             }
             if stays > 0 {
-                list.push(CSiftExtent {
-                    start: orig.start,
-                    nblocks: stays,
-                });
+                list.push(CSiftExtent { start: orig.start, nblocks: stays });
             }
             for &p_idx in &by_ext[e_idx] {
                 let dst = parts[p_idx].dst;
@@ -488,10 +381,7 @@ pub(crate) fn shift_finish(
                 {
                     last.nblocks += nb;
                 } else {
-                    list.push(CSiftExtent {
-                        start: dst,
-                        nblocks: nb,
-                    });
+                    list.push(CSiftExtent { start: dst, nblocks: nb });
                 }
             }
         }
@@ -500,15 +390,11 @@ pub(crate) fn shift_finish(
         sift_f1s_wt_put_page_try(wt, newhdr, hdrcopy.as_ptr())?;
         sift_f1s_wt_finish_try(wt)?;
         let nrel = parts.len() + 1;
-        let rel_ext = pg_alloc(ptr::null_mut(), nrel * size_of::<CSiftExtent>(), false)?
-            .cast::<CSiftExtent>();
+        let rel_ext = pg_alloc(ptr::null_mut(), nrel * size_of::<CSiftExtent>(), false)?.cast::<CSiftExtent>();
         for (i, p) in parts.iter().enumerate() {
             *rel_ext.add(i) = p.src;
         }
-        *rel_ext.add(parts.len()) = CSiftExtent {
-            start: entry.header_blk,
-            nblocks: 1,
-        };
+        *rel_ext.add(parts.len()) = CSiftExtent { start: entry.header_blk, nblocks: 1 };
         *release_out = rel_ext;
         *nrelease_out = nrel as i32;
         let mut fresh = *entry;
@@ -542,12 +428,8 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
             free[hb].nblocks -= 1;
             hdrfirst = true;
         }
-        let (mut parts, _ndata) = pack_shift_pieces(
-            nextents,
-            &pieces,
-            INVALID_BLOCK_NUMBER,
-            maxblocks,
-            |want, min_b, limit| {
+        let (mut parts, _ndata) =
+            pack_shift_pieces(nextents, &pieces, INVALID_BLOCK_NUMBER, maxblocks, |want, min_b, limit| {
                 let Some(best) = relocation_pick(&free, min_b, limit) else {
                     return Ok(None);
                 };
@@ -556,8 +438,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
                 free[best].start += got;
                 free[best].nblocks -= got;
                 Ok(Some((dst, got)))
-            },
-        )?;
+            })?;
         let mut rel_nblks = 0u32;
         if !hdrfirst {
             rel_nblks = sift_f1c_rel_nblocks_try(rel)?;
@@ -577,8 +458,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
             last.src.nblocks -= 1;
             given_back = 1;
         }
-        if (!hdrfirst && newhdr == INVALID_BLOCK_NUMBER)
-            || !relocation_leaves_spare(&free, parts.len() + 1, given_back)
+        if (!hdrfirst && newhdr == INVALID_BLOCK_NUMBER) || !relocation_leaves_spare(&free, parts.len() + 1, given_back)
         {
             *written_out = 0;
             return Ok(());
@@ -587,29 +467,19 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
             if hdrfirst {
                 set_space_limit(entry.header_blk);
                 if sift_f1s_wt_reserve_try(wt, 1)? != newhdr {
-                    return Err(invariant_err(
-                        "sift: shift allocation differs from its plan",
-                    ));
+                    return Err(invariant_err("sift: shift allocation differs from its plan"));
                 }
             }
             for p in &parts {
-                set_space_limit(if p.ext < 0 {
-                    p.src.start
-                } else {
-                    orig_ext[p.ext as usize].start
-                });
+                set_space_limit(if p.ext < 0 { p.src.start } else { orig_ext[p.ext as usize].start });
                 if sift_f1s_wt_reserve_try(wt, p.src.nblocks)? != p.dst {
-                    return Err(invariant_err(
-                        "sift: shift allocation differs from its plan",
-                    ));
+                    return Err(invariant_err("sift: shift allocation differs from its plan"));
                 }
             }
             if !hdrfirst {
                 set_space_limit(rel_nblks);
                 if sift_f1s_wt_reserve_try(wt, 1)? != newhdr {
-                    return Err(invariant_err(
-                        "sift: shift allocation differs from its plan",
-                    ));
+                    return Err(invariant_err("sift: shift allocation differs from its plan"));
                 }
             }
             Ok(())

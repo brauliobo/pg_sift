@@ -10,9 +10,7 @@ mod merge_docs;
 mod merge_terms;
 mod reader;
 pub mod segs_api;
-pub(super) use crate::consts::{
-    MAX_MERGE_FANIN, SIFT_ATTR_MAXCOLS, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES,
-};
+pub(super) use crate::consts::{MAX_MERGE_FANIN, SIFT_ATTR_MAXCOLS, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 pub use cuts_shrink::{
     sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_runs_cuts,
     sift_rs_r3_runs_seek_range, sift_rs_r3_runs_shrink,
@@ -20,14 +18,12 @@ pub use cuts_shrink::{
 pub(crate) use io::{batch_pos_limit, io_put_rs};
 #[cfg(feature = "host-pg")]
 pub(crate) use io::{io_put_attrs_rs, io_varint_rs};
-pub use io::{
-    sift_merge_fanin, sift_rs_r3_io_flush, sift_rs_r3_io_init_write, sift_runs_reader_mem,
-};
+pub use io::{sift_merge_fanin, sift_rs_r3_io_flush, sift_rs_r3_io_init_write, sift_runs_reader_mem};
 pub use merge_docs::{sift_rs_r3_batch_flush, sift_rs_r3_batch_put, sift_rs_r3_runs_merge_docs};
 pub use merge_terms::{sift_rs_r3_runs_merge_readers, sift_rs_r3_runs_merge_terms};
 pub use reader::{
-    sift_rs_r3_run_finish, sift_rs_r3_run_sample, sift_rs_r3_runs_open_readers,
-    sift_rs_r3_runs_post_read, sift_rs_r3_runs_reader_next_term,
+    sift_rs_r3_run_finish, sift_rs_r3_run_sample, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_post_read,
+    sift_rs_r3_runs_reader_next_term,
 };
 pub(super) const BATCH: usize = 1024;
 pub(super) const IO_BUF: usize = 65536;
@@ -159,8 +155,8 @@ pub struct CSiftTermCut {
     pub term: [u8; SIFT_MAX_TERM_BYTES],
 }
 pub(super) use crate::dispatch::eval::{
-    runs_limit_resident, runs_report_progress, runs_test_fanin, runs_test_merge_term,
-    runs_test_sample_bytes, runs_visit_finish,
+    runs_limit_resident, runs_report_progress, runs_test_fanin, runs_test_merge_term, runs_test_sample_bytes,
+    runs_visit_finish,
 };
 pub(super) use crate::dispatch::io::spool_export;
 #[allow(clippy::too_many_arguments)]
@@ -174,16 +170,7 @@ pub(super) unsafe fn runs_postw_add_source(
     rd: *mut CRunReader,
 ) -> Result<(), SiftError> {
     unsafe {
-        crate::postw_api::postw_add_source(
-            pw.cast(),
-            key,
-            tf,
-            dl,
-            head,
-            head_len,
-            Some(api::runs_post_read),
-            rd.cast(),
-        )
+        crate::postw_api::postw_add_source(pw.cast(), key, tf, dl, head, head_len, Some(api::runs_post_read), rd.cast())
     }
 }
 pub(super) unsafe fn runs_segw_begin_term(
@@ -207,18 +194,8 @@ pub(super) unsafe fn runs_seg_cursor_term(
         let mut info = <crate::SiftTermInfo as FromZeros>::new_zeroed();
         let mut ok = false;
         crate::host::call_host(|err| {
-            crate::livestream::sift_rs_r3_seg_cursor_term(
-                sc.cast(),
-                out_term,
-                out_len,
-                &mut info,
-                &mut ok,
-                err,
-            )
+            crate::livestream::sift_rs_r3_seg_cursor_term(sc.cast(), out_term, out_len, &mut info, &mut ok, err)
         })?;
-        Ok(ok.then_some((
-            u64::from(info.df),
-            (info.flags & crate::seg_abi::SIFT_TERM_POS) != 0,
-        )))
+        Ok(ok.then_some((u64::from(info.df), (info.flags & crate::seg_abi::SIFT_TERM_POS) != 0)))
     }
 }

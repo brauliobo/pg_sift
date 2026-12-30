@@ -3,9 +3,7 @@ use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
 use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
-use sift_f2_l0::rowbuf_algo::{
-    apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart, trailing_sub_run_start,
-};
+use sift_f2_l0::rowbuf_algo::{apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart, trailing_sub_run_start};
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 pub type SiftRowDrop = unsafe fn(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool;
 #[inline]
@@ -26,23 +24,12 @@ fn alloc_array_in<T>(rb: &SiftRowBuf, count: usize, zero: bool) -> *mut T {
     let align = core::mem::align_of::<T>().max(8);
     unsafe { host_alloc_raw(rb.cx, bytes, align, zero).cast::<T>() }
 }
-unsafe fn gather_array_in<T: Copy>(
-    rb: &SiftRowBuf,
-    slot: *mut *mut T,
-    src_start: &[u32],
-    cnt: &[u32],
-    total: usize,
-) {
+unsafe fn gather_array_in<T: Copy>(rb: &SiftRowBuf, slot: *mut *mut T, src_start: &[u32], cnt: &[u32], total: usize) {
     let cap = total.max(1);
     unsafe {
         let dst_ptr = alloc_array_in::<T>(rb, cap, true);
         let old = *slot;
-        gather_elem_spans(
-            raw_slice(old, total),
-            src_start,
-            cnt,
-            raw_slice_mut(dst_ptr, total),
-        );
+        gather_elem_spans(raw_slice(old, total), src_start, cnt, raw_slice_mut(dst_ptr, total));
         release_ptr(old);
         *slot = dst_ptr;
     }
@@ -91,8 +78,7 @@ unsafe fn shift<T: Copy>(p: *mut T, src: usize, dst: usize, count: usize) {
     if p.is_null() {
         return;
     }
-    unsafe { raw_slice_mut(p.cast::<MaybeUninit<T>>(), src + count) }
-        .copy_within(src..src + count, dst);
+    unsafe { raw_slice_mut(p.cast::<MaybeUninit<T>>(), src + count) }.copy_within(src..src + count, dst);
 }
 #[inline]
 fn move_column(rb: &SiftRowBuf, c: usize, src: usize, dst: usize, count: usize) {
@@ -177,11 +163,7 @@ pub unsafe fn sift_rowbuf_drop_sub(rb: *mut SiftRowBuf, sub: u32, to: u32, order
         dropped
     }
 }
-pub(crate) unsafe fn sift_rowbuf_drop_if(
-    rb: *mut SiftRowBuf,
-    drop: Option<SiftRowDrop>,
-    arg: *mut c_void,
-) -> c_int {
+pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut SiftRowBuf, drop: Option<SiftRowDrop>, arg: *mut c_void) -> c_int {
     unsafe {
         let Some(drop_fn) = drop else {
             return 0;
@@ -193,11 +175,7 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(
         let n = buf.n.max(0) as usize;
         let ncols = buf.ncols.max(0) as usize;
         let ngroups = buf.ngroups.max(0) as usize;
-        let mut total = if buf.estart.is_null() {
-            Vec::new()
-        } else {
-            vec![0u32; ncols]
-        };
+        let mut total = if buf.estart.is_null() { Vec::new() } else { vec![0u32; ncols] };
         let mut keep = 0usize;
         let mut dropped: c_int = 0;
         for r in 0..n {

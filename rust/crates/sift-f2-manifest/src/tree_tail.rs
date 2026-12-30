@@ -3,8 +3,7 @@
 //! and `PartList` edit planner (`part_edit.c`).
 
 use sift_f2_wire::caps::{
-    SIFT_COMPAT_COL_DELTA_DIR, SIFT_COMPAT_PART_TAIL, SIFT_F2_FMT_2_3, SIFT_F23_CDDIR_V2,
-    SIFT_F23_PTAL_V2,
+    SIFT_COMPAT_COL_DELTA_DIR, SIFT_COMPAT_PART_TAIL, SIFT_F2_FMT_2_3, SIFT_F23_CDDIR_V2, SIFT_F23_PTAL_V2,
 };
 use sift_f2_wire::page::{BLCKSZ, PageReader};
 use sift_host::{BlockNo, SiftError};
@@ -12,19 +11,14 @@ use sift_host::{BlockNo, SiftError};
 use crate::bounds::{BoundBytes, bound_cmp, bound_inf, bound_overlaps};
 use crate::manifest::edit::check_part_in_partition;
 use crate::part_tail::{PartTailView, format_part_tail_page, l0_bounds_widen};
-use crate::partdir::{
-    dir_pack_count_from_page, int_search, leaf_search, validate_partdir_page_buf,
-};
+use crate::partdir::{dir_pack_count_from_page, int_search, leaf_search, validate_partdir_page_buf};
 use crate::partlist::delta_fits;
-use crate::partlist_stream::{
-    format_and_summarize_interior, format_and_summarize_leaf, summarize_interior_keys,
-};
+use crate::partlist_stream::{format_and_summarize_interior, format_and_summarize_leaf, summarize_interior_keys};
 use crate::wire::{
-    SIFT_CDLA_INDEXED_DIR, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_PACKED_MIN_BATCH,
-    SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_TAIL_VER, SIFT_PART_TAIL_VER_LEGACY,
-    SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP, SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_LEAF_CAP,
-    SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_SIZE, SIFT_PARTLIST_CAP,
-    SIFT_PARTLIST_DELTA_MAX_DEPTH, SiftColDeltaAnchor, SiftL0Bounds, SiftPartDesc, SiftPartDirKey,
+    SIFT_CDLA_INDEXED_DIR, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_PACKED_MIN_BATCH, SIFT_PART_FLAG_PACKED_SLOT,
+    SIFT_PART_TAIL_VER, SIFT_PART_TAIL_VER_LEGACY, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP, SIFT_PARTDIR_KEY_SIZE,
+    SIFT_PARTDIR_LEAF_CAP, SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_SIZE,
+    SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_MAX_DEPTH, SiftColDeltaAnchor, SiftL0Bounds, SiftPartDesc, SiftPartDirKey,
     SiftPartitionEntry,
 };
 
@@ -60,9 +54,7 @@ fn decode_int_keys(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartDirKey>, SiftError
     let mut keys = Vec::with_capacity(n);
     for i in 0..n {
         let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTDIR_KEY_SIZE;
-        keys.push(SiftPartDirKey::decode(
-            &payload[off..off + SIFT_PARTDIR_KEY_SIZE],
-        )?);
+        keys.push(SiftPartDirKey::decode(&payload[off..off + SIFT_PARTDIR_KEY_SIZE])?);
     }
     Ok(keys)
 }
@@ -74,9 +66,7 @@ fn decode_leaf_entries(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartitionEntry>, S
     let mut ents = Vec::with_capacity(n);
     for i in 0..n {
         let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTENTRY_SIZE;
-        ents.push(SiftPartitionEntry::decode(
-            &payload[off..off + SIFT_PARTENTRY_SIZE],
-        )?);
+        ents.push(SiftPartitionEntry::decode(&payload[off..off + SIFT_PARTENTRY_SIZE])?);
     }
     Ok(ents)
 }
@@ -92,36 +82,21 @@ impl PartDirTreeState {
     ) -> Result<Self, SiftError> {
         let top = usize::from(root_level);
         if top > SIFT_PARTDIR_MAX_LEVEL as usize {
-            return Err(SiftError::corrupt_index(format!(
-                "invalid partdir level {root_level}"
-            )));
+            return Err(SiftError::corrupt_index(format!("invalid partdir level {root_level}")));
         }
-        let mut lvl: [Vec<OldNode>; SIFT_PARTDIR_MAX_LEVEL as usize + 1] =
-            core::array::from_fn(|_| Vec::new());
+        let mut lvl: [Vec<OldNode>; SIFT_PARTDIR_MAX_LEVEL as usize + 1] = core::array::from_fn(|_| Vec::new());
         let mut pages_read = 0i32;
         let sparse = top >= 2 && !keys.is_empty();
 
         let leaves = if top == 0 {
-            vec![SiftPartDirKey {
-                child_blk: root_blk,
-                ..SiftPartDirKey::default()
-            }]
+            vec![SiftPartDirKey { child_blk: root_blk, ..SiftPartDirKey::default() }]
         } else {
-            let mut load_node = |blk: u32,
-                                 level: u16,
-                                 parent_idx: usize,
-                                 parent_pos: usize|
-             -> Result<OldNode, SiftError> {
-                let pg = read_dir(blk, level)?;
-                pages_read += 1;
-                Ok(OldNode {
-                    blk,
-                    keys: decode_int_keys(&pg)?,
-                    kept: false,
-                    parent_idx,
-                    parent_pos,
-                })
-            };
+            let mut load_node =
+                |blk: u32, level: u16, parent_idx: usize, parent_pos: usize| -> Result<OldNode, SiftError> {
+                    let pg = read_dir(blk, level)?;
+                    pages_read += 1;
+                    Ok(OldNode { blk, keys: decode_int_keys(&pg)?, kept: false, parent_idx, parent_pos })
+                };
             lvl[top].push(load_node(root_blk, root_level, 0, 0)?);
             if !sparse {
                 for l in (1..top).rev() {
@@ -189,14 +164,7 @@ impl PartDirTreeState {
             }
         }
 
-        Ok(Self {
-            root_level,
-            sparse,
-            pages_read,
-            leaves,
-            leaf_entries,
-            lvl,
-        })
+        Ok(Self { root_level, sparse, pages_read, leaves, leaf_entries, lvl })
     }
 
     /// Rebuilds modified leaves + interior CoW nodes (`write_leaves` + `write_interior` +
@@ -211,34 +179,29 @@ impl PartDirTreeState {
         mut alloc_blk: impl FnMut() -> Result<u32, SiftError>,
         mut write_pages: impl FnMut(&[u32], &[u8]) -> Result<(), SiftError>,
     ) -> Result<(u32, u16, Vec<u32>), SiftError> {
-        let mut write_leaf_run =
-            |slice: &[SiftPartitionEntry]| -> Result<Vec<SiftPartDirKey>, SiftError> {
-                let n = slice.len();
-                let nl = n.div_ceil(SIFT_PARTDIR_LEAF_CAP);
-                let per = if nl > 0 { n.div_ceil(nl) } else { 0 };
-                let mut blks = Vec::with_capacity(nl);
-                let mut imgs = vec![0u8; nl * BLCKSZ];
-                let mut out_keys = Vec::with_capacity(nl);
-                for p in 0..nl {
-                    let blk = alloc_blk()?;
-                    let from = p * per;
-                    let cnt = per.min(n - from);
-                    let mut img = [0u8; BLCKSZ];
-                    let key = format_and_summarize_leaf(
-                        &mut img,
-                        BlockNo::new(blk),
-                        new_version,
-                        &slice[from..from + cnt],
-                    )?;
-                    blks.push(blk);
-                    imgs[p * BLCKSZ..(p + 1) * BLCKSZ].copy_from_slice(&img);
-                    out_keys.push(key);
-                }
-                if nl > 0 {
-                    write_pages(&blks, &imgs)?;
-                }
-                Ok(out_keys)
-            };
+        let mut write_leaf_run = |slice: &[SiftPartitionEntry]| -> Result<Vec<SiftPartDirKey>, SiftError> {
+            let n = slice.len();
+            let nl = n.div_ceil(SIFT_PARTDIR_LEAF_CAP);
+            let per = if nl > 0 { n.div_ceil(nl) } else { 0 };
+            let mut blks = Vec::with_capacity(nl);
+            let mut imgs = vec![0u8; nl * BLCKSZ];
+            let mut out_keys = Vec::with_capacity(nl);
+            for p in 0..nl {
+                let blk = alloc_blk()?;
+                let from = p * per;
+                let cnt = per.min(n - from);
+                let mut img = [0u8; BLCKSZ];
+                let key =
+                    format_and_summarize_leaf(&mut img, BlockNo::new(blk), new_version, &slice[from..from + cnt])?;
+                blks.push(blk);
+                imgs[p * BLCKSZ..(p + 1) * BLCKSZ].copy_from_slice(&img);
+                out_keys.push(key);
+            }
+            if nl > 0 {
+                write_pages(&blks, &imgs)?;
+            }
+            Ok(out_keys)
+        };
 
         let leaf_refs: Vec<SiftPartDirKey> = if let Some((leaves_idx, offsets)) = explicit_leaves {
             let mut refs = self.leaves.clone();
@@ -247,9 +210,7 @@ impl PartDirTreeState {
                 let hi = offsets[i + 1] as usize;
                 let built = write_leaf_run(&ents[lo..hi])?;
                 if built.len() != 1 {
-                    return Err(SiftError::invariant(
-                        "combined multi-leaf publish changed leaf count",
-                    ));
+                    return Err(SiftError::invariant("combined multi-leaf publish changed leaf count"));
                 }
                 refs[leaves_idx[i] as usize] = built[0];
             }
@@ -274,20 +235,13 @@ impl PartDirTreeState {
             }
         };
 
-        let mut write_one_int =
-            |keys: &[SiftPartDirKey], level: u16| -> Result<(u32, SiftPartDirKey), SiftError> {
-                let blk = alloc_blk()?;
-                let mut img = [0u8; BLCKSZ];
-                let kref = format_and_summarize_interior(
-                    &mut img,
-                    BlockNo::new(blk),
-                    level,
-                    new_version,
-                    keys,
-                )?;
-                write_pages(&[blk], &img)?;
-                Ok((blk, kref))
-            };
+        let mut write_one_int = |keys: &[SiftPartDirKey], level: u16| -> Result<(u32, SiftPartDirKey), SiftError> {
+            let blk = alloc_blk()?;
+            let mut img = [0u8; BLCKSZ];
+            let kref = format_and_summarize_interior(&mut img, BlockNo::new(blk), level, new_version, keys)?;
+            write_pages(&[blk], &img)?;
+            Ok((blk, kref))
+        };
 
         let mut dead = Vec::new();
         if self.sparse {
@@ -314,10 +268,7 @@ impl PartDirTreeState {
                 for (i, node) in self.lvl[l].iter().enumerate() {
                     let base = i * SIFT_PARTDIR_INT_CAP;
                     let (_, kref) = write_one_int(&up[l][base..base + node.keys.len()], l as u16)?;
-                    updates.push((
-                        node.parent_idx * SIFT_PARTDIR_INT_CAP + node.parent_pos,
-                        kref,
-                    ));
+                    updates.push((node.parent_idx * SIFT_PARTDIR_INT_CAP + node.parent_pos, kref));
                     dead.push(node.blk);
                 }
                 for (slot, kref) in updates {
@@ -406,11 +357,7 @@ fn match_partdir_range_dyn(
     let reader = PageReader::open(&page)?;
     let payload = reader.payload();
     let raw_pack = crate::le::u32_at(payload, 12);
-    let count = if raw_pack == 0 {
-        dir_pack_count_from_page(&page)?
-    } else {
-        raw_pack - 1
-    };
+    let count = if raw_pack == 0 { dir_pack_count_from_page(&page)? } else { raw_pack - 1 };
 
     let mut found = false;
     if level == 0 {
@@ -441,17 +388,9 @@ fn match_partdir_range_dyn(
                 break;
             }
             if !pack || child_pack_count(k) > 0 {
-                let (child_found, child_pack) = match_partdir_range_dyn(
-                    k.child_blk,
-                    level - 1,
-                    lo,
-                    hi,
-                    pack,
-                    read_dir,
-                    on_entry,
-                )?;
-                if k.pack_count >= SIFT_PACK_COUNT_BASE
-                    && child_pack_count(k) != child_pack.min(SIFT_PACKED_MIN_BATCH)
+                let (child_found, child_pack) =
+                    match_partdir_range_dyn(k.child_blk, level - 1, lo, hi, pack, read_dir, on_entry)?;
+                if k.pack_count >= SIFT_PACK_COUNT_BASE && child_pack_count(k) != child_pack.min(SIFT_PACKED_MIN_BATCH)
                 {
                     return Err(SiftError::corrupt_index(format!(
                         "Block {blk}: the packing candidate count for partition directory block {} does not match its entries.",
@@ -470,23 +409,13 @@ fn match_partdir_range_dyn(
 
 #[inline]
 fn child_pack_count(k: &SiftPartDirKey) -> u32 {
-    if k.pack_count >= SIFT_PACK_COUNT_BASE {
-        k.pack_count - SIFT_PACK_COUNT_BASE
-    } else {
-        SIFT_PACKED_MIN_BATCH
-    }
+    if k.pack_count >= SIFT_PACK_COUNT_BASE { k.pack_count - SIFT_PACK_COUNT_BASE } else { SIFT_PACKED_MIN_BATCH }
 }
 
 #[inline]
 fn entry_pack_count(e: &SiftPartitionEntry) -> u32 {
     let c = (e.flags >> 6) & 0x3;
-    if c != 0 {
-        c - 1
-    } else {
-        e.nparts
-            .saturating_sub(u32::from(e.l0_count))
-            .min(SIFT_PACKED_MIN_BATCH)
-    }
+    if c != 0 { c - 1 } else { e.nparts.saturating_sub(u32::from(e.l0_count)).min(SIFT_PACKED_MIN_BATCH) }
 }
 
 /* ---- PartTail & L0Bounds state machines (`tail.c` + `part_edit.c`) ---- */
@@ -506,19 +435,11 @@ pub fn pad_l0_time_bounds(cur: &SiftL0Bounds, next: &mut SiftL0Bounds) {
         let pad = span.saturating_mul(3);
         if new_hi > cur_hi {
             let room = i64::MAX.abs_diff(new_hi);
-            next.time_max[s] = if pad >= room {
-                i64::MAX
-            } else {
-                new_hi.wrapping_add_unsigned(pad)
-            };
+            next.time_max[s] = if pad >= room { i64::MAX } else { new_hi.wrapping_add_unsigned(pad) };
         }
         if new_lo < cur_lo {
             let room = new_lo.abs_diff(i64::MIN);
-            next.time_min[s] = if pad >= room {
-                i64::MIN
-            } else {
-                new_lo.wrapping_sub_unsigned(pad)
-            };
+            next.time_min[s] = if pad >= room { i64::MIN } else { new_lo.wrapping_sub_unsigned(pad) };
         }
     }
 }
@@ -570,14 +491,11 @@ pub fn can_commit_heads_in_place(
     if tail_ver < SIFT_PART_TAIL_VER && set_l0_bounds && format_minor >= SIFT_F2_FMT_2_3 {
         return false;
     }
-    let need_cd_compat = set_cd
-        && (eff_cd.flags & SIFT_CDLA_INDEXED_DIR) != 0
-        && (compat_flags & SIFT_COMPAT_COL_DELTA_DIR) == 0;
+    let need_cd_compat =
+        set_cd && (eff_cd.flags & SIFT_CDLA_INDEXED_DIR) != 0 && (compat_flags & SIFT_COMPAT_COL_DELTA_DIR) == 0;
     let cd_has_chain = eff_cd.has_chain();
     let cd_flag_diff = ((entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0) != cd_has_chain;
-    !need_cd_compat
-        && !cd_flag_diff
-        && (eff_l0 != INVALID_BLK || eff_pd != INVALID_BLK || cd_has_chain)
+    !need_cd_compat && !cd_flag_diff && (eff_l0 != INVALID_BLK || eff_pd != INVALID_BLK || cd_has_chain)
 }
 
 /// Computes `sift_plan_tail_stats` summary over a slice of `(total_rows, l0_head, pd_head, has_cd)`.
@@ -592,11 +510,7 @@ pub fn summarize_plan_tail_stats(items: &[(u64, u32, u32, bool)]) -> (bool, f64)
             addressed = addressed.saturating_add(part_rows);
         }
     }
-    let addr_frac = if rows > 0 {
-        addressed as f64 / rows as f64
-    } else {
-        0.0
-    };
+    let addr_frac = if rows > 0 { addressed as f64 / rows as f64 } else { 0.0 };
     (has_l0, addr_frac)
 }
 
@@ -663,18 +577,14 @@ pub fn plan_tail_edit(
         new_min_xid = new_col_delta.min_xid;
         if (new_col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0
             && ((meta_compat_flags & SIFT_COMPAT_COL_DELTA_DIR) == 0
-                || (meta_format_minor >= SIFT_F2_FMT_2_3
-                    && (meta_compat_flags & SIFT_F23_CDDIR_V2) == 0))
+                || (meta_format_minor >= SIFT_F2_FMT_2_3 && (meta_compat_flags & SIFT_F23_CDDIR_V2) == 0))
         {
             set_cd_dir = true;
         }
     }
     if view.has_col_delta && ent.nparts == 0 {
         return Err(SiftError::prereq(
-            format!(
-                "partition {} would keep a column delta chain and have no part",
-                ent.part_id
-            ),
+            format!("partition {} would keep a column delta chain and have no part", ent.part_id),
             "The edit that drops the last part of a partition clears its chain.",
         ));
     }
@@ -683,11 +593,8 @@ pub fn plan_tail_edit(
     let mut img = [0u8; BLCKSZ];
     if need {
         view.tail_seq = view.tail_seq.saturating_add(1);
-        view.tail_ver = if meta_format_minor >= SIFT_F2_FMT_2_3 {
-            SIFT_PART_TAIL_VER
-        } else {
-            SIFT_PART_TAIL_VER_LEGACY
-        };
+        view.tail_ver =
+            if meta_format_minor >= SIFT_F2_FMT_2_3 { SIFT_PART_TAIL_VER } else { SIFT_PART_TAIL_VER_LEGACY };
         let page_data = crate::wire::SiftPartTailPageData {
             magic: crate::wire::SIFT_PART_TAIL_MAGIC,
             version: view.tail_ver,
@@ -714,9 +621,7 @@ pub fn plan_tail_edit(
         new_min_xid,
         set_cd_dir,
         set_part_tail: (meta_compat_flags & SIFT_COMPAT_PART_TAIL) == 0,
-        set_ptal_v2: need
-            && meta_format_minor >= SIFT_F2_FMT_2_3
-            && (meta_compat_flags & SIFT_F23_PTAL_V2) == 0,
+        set_ptal_v2: need && meta_format_minor >= SIFT_F2_FMT_2_3 && (meta_compat_flags & SIFT_F23_PTAL_V2) == 0,
     })
 }
 
@@ -735,9 +640,7 @@ pub fn eval_fast_add_path(
 ) -> Result<Option<u64>, SiftError> {
     for p in add_parts {
         if (p.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
-            return Err(SiftError::invariant(
-                "a packed descriptor must replace an existing generation",
-            ));
+            return Err(SiftError::invariant("a packed descriptor must replace an existing generation"));
         }
     }
     let eligible = f21

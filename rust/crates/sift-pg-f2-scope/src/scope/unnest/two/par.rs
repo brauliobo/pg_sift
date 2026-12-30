@@ -3,11 +3,10 @@ use crate::f2::scope::unnest::two::outer::{
     sift_two_stream_outer_size,
 };
 use crate::f2::scope::unnest::two::par_fold::{
-    CStreamParPlanInfo, ContInner, ContKind, ParArmCells, ParBatch, ParCell, ParContArm,
-    ParContCell, ParWorker, QueueState, SIFT_VEC_LEN, SIFT_VEC_WORDS, STREAM_INIT_CELLS,
-    STREAM_PAR_FLUSH_MIN_ROWS, STREAM_PAR_MAX_SLOTS, STREAM_PAR_TARGET_ROWS, SlotState,
-    StreamParState, pg_two_par_call_serial, pg_two_par_clone_outer_plan, pg_two_par_eval_filters,
-    pg_two_par_fold_partials, two_par_plan_info, word_type,
+    CStreamParPlanInfo, ContInner, ContKind, ParArmCells, ParBatch, ParCell, ParContArm, ParContCell, ParWorker,
+    QueueState, SIFT_VEC_LEN, SIFT_VEC_WORDS, STREAM_INIT_CELLS, STREAM_PAR_FLUSH_MIN_ROWS, STREAM_PAR_MAX_SLOTS,
+    STREAM_PAR_TARGET_ROWS, SlotState, StreamParState, pg_two_par_call_serial, pg_two_par_clone_outer_plan,
+    pg_two_par_eval_filters, pg_two_par_fold_partials, two_par_plan_info, word_type,
 };
 use crate::f2::scope::unnest::two::par_stage::stream_stop_cb;
 use crate::f2::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap as two_stream_par_arm_cap;
@@ -54,11 +53,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
             + results_bytes
             + (SIFT_VEC_LEN as u64) * ((nkeys * 8 + naggs * 8) as u64)
             + ((nkeys + naggs) as u64) * ((SIFT_VEC_WORDS * 8 + 128) as u64);
-        let partial_bytes = if outer_plan.is_null() {
-            0
-        } else {
-            sift_two_stream_outer_size(outer_plan) as u64
-        };
+        let partial_bytes = if outer_plan.is_null() { 0 } else { sift_two_stream_outer_size(outer_plan) as u64 };
         let Some((slots_i, threads_i, use_partial)) = two_stream_par_budget(
             info.available_threads,
             info.work_mem_bytes,
@@ -75,10 +70,8 @@ pub unsafe fn sift_rs_two_stream_par_new(
         let worker_budget = worker_bytes.max((info.hash_mem_bytes / 2) / (threads as u64));
         let cont_budget = worker_bytes.max(info.hash_mem_bytes / 2);
         let outer_budget = (partial_bytes * 4).max(info.hash_mem_bytes / ((slots + 1) as u64));
-        let w_cap =
-            two_stream_par_arm_cap(worker_budget, info.narms, size_of::<ParCell>(), 512) as usize;
-        let c_cap = two_stream_par_arm_cap(cont_budget, info.narms, size_of::<ParContCell>(), 1024)
-            as usize;
+        let w_cap = two_stream_par_arm_cap(worker_budget, info.narms, size_of::<ParCell>(), 512) as usize;
+        let c_cap = two_stream_par_arm_cap(cont_budget, info.narms, size_of::<ParContCell>(), 1024) as usize;
         let mut outer_plan_box = ptr::null_mut();
         if use_partial {
             pg_two_par_clone_outer_plan(outer_plan.cast(), &mut outer_plan_box)?;
@@ -93,19 +86,9 @@ pub unsafe fn sift_rs_two_stream_par_new(
         let cont_cap = narms * c_cap;
         let mut pool = Vec::with_capacity(slots + 1);
         for _ in 0..=slots {
-            let outer = if use_partial {
-                sift_two_stream_outer_new(outer_plan_box, outer_budget)
-            } else {
-                ptr::null_mut()
-            };
-            pool.push(ParBatch::new(
-                nkeys,
-                naggs,
-                narms,
-                info.averages,
-                cont_cap,
-                outer,
-            ));
+            let outer =
+                if use_partial { sift_two_stream_outer_new(outer_plan_box, outer_budget) } else { ptr::null_mut() };
+            pool.push(ParBatch::new(nkeys, naggs, narms, info.averages, cont_cap, outer));
         }
         let state = Box::new(StreamParState {
             plan: plan.cast(),
@@ -125,11 +108,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
             }),
             work_cv: Condvar::new(),
             ready_cv: Condvar::new(),
-            cont_mu: Mutex::new(ContInner {
-                done_seq: 0,
-                arms: cont_arms,
-                failed: false,
-            }),
+            cont_mu: Mutex::new(ContInner { done_seq: 0, arms: cont_arms, failed: false }),
             cont_cv: Condvar::new(),
             workers,
             pool,
@@ -165,10 +144,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 return Ok(());
             }
         }
-        for (j, &ap) in sift_pg_base::guard::opt_slice(args, naggs)
-            .iter()
-            .enumerate()
-        {
+        for (j, &ap) in sift_pg_base::guard::opt_slice(args, naggs).iter().enumerate() {
             if !ap.is_null() {
                 let av = &*ap;
                 if !av.dense || (((p.info.averages >> j) & 1) != 0 && av.r#type != SVEC_F64) {
@@ -214,9 +190,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             && nf_u >= 2
             && fstart[nf_u - 1] >= STREAM_PAR_TARGET_ROWS
         {
-            p.bulk_load_stage(
-                nraw, keys, args, &in_keep, &rows, &fstart, &fid, &fvalid, 0, nf_u,
-            );
+            p.bulk_load_stage(nraw, keys, args, &in_keep, &rows, &fstart, &fid, &fvalid, 0, nf_u);
             p.publish_stage(true)?;
             *handled_out = true;
             return Ok(());
@@ -225,9 +199,8 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             let (r0, r1) = (usize::from(fstart[f]), usize::from(fstart[f + 1]));
             let rlen = (r1 - r0) as u16;
             let cur = p.stage_idx;
-            let mut same_as_stage = p.pool[cur].nrows > 0
-                && p.pool[cur].last_valid == fvalid[f]
-                && p.pool[cur].last_id == fid[f];
+            let mut same_as_stage =
+                p.pool[cur].nrows > 0 && p.pool[cur].last_valid == fvalid[f] && p.pool[cur].last_id == fid[f];
             if p.pool[cur].cont_kind != ContKind::None && !same_as_stage {
                 p.publish_cont_stage(ContKind::Last)?;
                 if *p.rejected_ptr {
@@ -252,9 +225,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 && (nf_u - f) >= 2
                 && (fstart[nf_u - 1] - fstart[f]) >= STREAM_PAR_TARGET_ROWS
             {
-                p.bulk_load_stage(
-                    nraw, keys, args, &in_keep, &rows, &fstart, &fid, &fvalid, f, nf_u,
-                );
+                p.bulk_load_stage(nraw, keys, args, &in_keep, &rows, &fstart, &fid, &fvalid, f, nf_u);
                 p.publish_stage(true)?;
                 *handled_out = true;
                 return Ok(());
@@ -269,11 +240,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 }
                 let cur2 = p.stage_idx;
                 if usize::from(p.pool[cur2].nrows) + usize::from(rlen) > SIFT_VEC_LEN {
-                    let ck = if p.pool[cur2].cont_kind == ContKind::None {
-                        ContKind::First
-                    } else {
-                        ContKind::Mid
-                    };
+                    let ck = if p.pool[cur2].cont_kind == ContKind::None { ContKind::First } else { ContKind::Mid };
                     p.publish_cont_stage(ck)?;
                     if *p.rejected_ptr {
                         *handled_out = true;
@@ -283,17 +250,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                     same_as_stage = false;
                 }
             }
-            p.append_run(
-                &rows,
-                r0,
-                r1,
-                keys,
-                args,
-                &in_keep,
-                fid[f],
-                fvalid[f],
-                !same_as_stage,
-            );
+            p.append_run(&rows, r0, r1, keys, args, &in_keep, fid[f], fvalid[f], !same_as_stage);
         }
         let cur = p.stage_idx;
         if p.pool[cur].cont_kind == ContKind::None
@@ -369,9 +326,7 @@ pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
                 sift_two_stream_outer_free(b.outer.cast());
             }
         }
-        crate::f2::scope::unnest::two_plan::helpers::two_par_drop_outer_plan(
-            state.outer_plan_box.cast(),
-        );
+        crate::f2::scope::unnest::two_plan::helpers::two_par_drop_outer_plan(state.outer_plan_box.cast());
     }
 }
 pub(crate) unsafe fn sift_two_stream_par_batches(par: *const StreamParState) -> u64 {

@@ -5,17 +5,13 @@ use std::collections::HashSet;
 
 use crate::cte::body_driver::{CAL_END_DAY, CAL_MIN_DAY, CAL_USECS_PER_DAY, CteBodyHost};
 use crate::pg_ast::{
-    PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI,
-    PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP,
-    PG_NODE_VAR, PG_RTE_CTE, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgPtr, RT_LOCAL_UNCOND_W, RT_UNCOND,
-    find_cte_by_name, list_ptrs,
+    PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR,
+    PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_NODE_VAR, PG_RTE_CTE, PG_RTE_SELF_REF,
+    PG_RTE_SUBQUERY, PgPtr, RT_LOCAL_UNCOND_W, RT_UNCOND, find_cte_by_name, list_ptrs,
 };
 
 /// Public entry for `sift_cte_calendar_endpoint`.
-pub fn run_calendar_endpoint<H: CteBodyHost>(
-    h: &mut H,
-    n: PgPtr,
-) -> Result<Option<(i64, i64)>, H::Error> {
+pub fn run_calendar_endpoint<H: CteBodyHost>(h: &mut H, n: PgPtr) -> Result<Option<(i64, i64)>, H::Error> {
     h.check_stack_and_int()?;
     let step = h.cal_endpoint_step(n)?;
     let (lo, hi) = match step.kind {
@@ -66,10 +62,7 @@ fn cte_ref_search_query<H: CteBodyHost>(
     let qi = h.query_info(q);
     for rte in list_ptrs(h, qi.rtable) {
         let ri = h.rte_info(rte);
-        if ri.kind == PG_RTE_CTE
-            && (ri.flags & PG_RTE_SELF_REF) == 0
-            && ri.ctelevelsup as i32 == cur_depth
-        {
+        if ri.kind == PG_RTE_CTE && (ri.flags & PG_RTE_SELF_REF) == 0 && ri.ctelevelsup as i32 == cur_depth {
             if ri.ctename == name || hop >= 16 {
                 return Ok(true);
             }
@@ -81,22 +74,12 @@ fn cte_ref_search_query<H: CteBodyHost>(
                 return Ok(true);
             }
         }
-        if ri.kind == PG_RTE_SUBQUERY
-            && cte_ref_search_query(h, root_q, ri.subquery, name, visited, cur_depth, hop)?
-        {
+        if ri.kind == PG_RTE_SUBQUERY && cte_ref_search_query(h, root_q, ri.subquery, name, visited, cur_depth, hop)? {
             return Ok(true);
         }
     }
     for cte in list_ptrs(h, qi.ctes) {
-        if cte_ref_search_query(
-            h,
-            root_q,
-            h.cte_info(cte).ctequery,
-            name,
-            visited,
-            cur_depth,
-            hop,
-        )? {
+        if cte_ref_search_query(h, root_q, h.cte_info(cte).ctequery, name, visited, cur_depth, hop)? {
             return Ok(true);
         }
     }
@@ -196,24 +179,17 @@ pub fn run_from_covers_uncond<H: CteBodyHost>(h: &H, n: PgPtr, uncond_rtis: PgPt
     }
     if ji.kind == PG_NODE_FROM_EXPR {
         let items = h.list_items(ji.a);
-        return !items.is_empty()
-            && items
-                .into_iter()
-                .all(|e| run_from_covers_uncond(h, e, uncond_rtis));
+        return !items.is_empty() && items.into_iter().all(|e| run_from_covers_uncond(h, e, uncond_rtis));
     }
     if ji.kind == PG_NODE_JOIN_EXPR {
         return match ji.jtype {
             PG_JOIN_INNER => {
-                run_from_covers_uncond(h, ji.a, uncond_rtis)
-                    && run_from_covers_uncond(h, ji.b, uncond_rtis)
+                run_from_covers_uncond(h, ji.a, uncond_rtis) && run_from_covers_uncond(h, ji.b, uncond_rtis)
             }
-            PG_JOIN_LEFT | PG_JOIN_SEMI | PG_JOIN_ANTI => {
-                run_from_covers_uncond(h, ji.a, uncond_rtis)
-            }
+            PG_JOIN_LEFT | PG_JOIN_SEMI | PG_JOIN_ANTI => run_from_covers_uncond(h, ji.a, uncond_rtis),
             PG_JOIN_RIGHT => run_from_covers_uncond(h, ji.b, uncond_rtis),
             PG_JOIN_FULL => {
-                run_from_covers_uncond(h, ji.a, uncond_rtis)
-                    || run_from_covers_uncond(h, ji.b, uncond_rtis)
+                run_from_covers_uncond(h, ji.a, uncond_rtis) || run_from_covers_uncond(h, ji.b, uncond_rtis)
             }
             _ => false,
         };
@@ -238,11 +214,7 @@ pub fn run_setop_props<H: CteBodyHost>(
             *slot = flags;
         }
     } else if ji.kind == PG_NODE_SETOP {
-        let u = if setop_is_union(n) {
-            flags
-        } else {
-            flags & !(RT_UNCOND | RT_LOCAL_UNCOND_W)
-        };
+        let u = if setop_is_union(n) { flags } else { flags & !(RT_UNCOND | RT_LOCAL_UNCOND_W) };
         run_setop_props(h, ji.a, u, rt_flags, setop_is_union);
         run_setop_props(h, ji.b, u, rt_flags, setop_is_union);
     }

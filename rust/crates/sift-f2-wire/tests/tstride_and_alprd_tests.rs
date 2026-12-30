@@ -1,7 +1,5 @@
 use sift_f2_wire::alprd_encode::{encode_alp_rd_body, f8_take_sample_slice};
-use sift_f2_wire::tstride::{
-    TimeStride, build_tstrides, decode_tstride_section, encode_tstride_section,
-};
+use sift_f2_wire::tstride::{TimeStride, build_tstrides, decode_tstride_section, encode_tstride_section};
 
 #[test]
 fn tstride_build_encode_decode_roundtrip() {
@@ -12,16 +10,7 @@ fn tstride_build_encode_decode_roundtrip() {
     assert_eq!(built[0].time_min, 1_000_000);
     assert_eq!(built[0].time_max, 1_000_000 + 255 * 1000);
 
-    let g1 = [
-        TimeStride {
-            time_min: i64::MAX,
-            time_max: i64::MIN,
-        },
-        TimeStride {
-            time_min: -5000,
-            time_max: -1000,
-        },
-    ];
+    let g1 = [TimeStride { time_min: i64::MAX, time_max: i64::MIN }, TimeStride { time_min: -5000, time_max: -1000 }];
     let sec = encode_tstride_section(&[&built[..ns as usize], &[], &g1]);
     let mut out = [TimeStride::default(); 32];
     let got0 = decode_tstride_section(&sec, 0, &mut out);

@@ -1,8 +1,8 @@
 pub use crate::f2::storage::abi::CTierReadReq;
 use core::ffi::{CStr, c_char, c_int};
 use sift_f2_compact::vacuum::{
-    VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total,
-    vac_index_fold_due, vac_rewrite_output_budget,
+    VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total, vac_index_fold_due,
+    vac_rewrite_output_budget,
 };
 use sift_f2_tier::cache::{fc_key_hash, fc_shard_and_home};
 use sift_f2_tier::policy::validate_tier_cache_dir;
@@ -38,21 +38,11 @@ pub unsafe fn sift_rs_vac_index_fold_due(
     due_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        due_out.write(vac_index_fold_due(
-            npages,
-            anchor_flags,
-            bytes,
-            ceiling,
-            min_pages,
-        ));
+        due_out.write(vac_index_fold_due(npages, anchor_flags, bytes, ceiling, min_pages));
     }
     Ok(())
 }
-pub unsafe fn sift_rs_vac_fsm_reusable(
-    class_blocks: &[u64],
-
-    total_out: *mut u64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_vac_fsm_reusable(class_blocks: &[u64], total_out: *mut u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = class_blocks;
         total_out.write(vac_fsm_reusable_total(s));
@@ -64,29 +54,17 @@ pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
     data_dir: *const c_char,
 ) -> *const c_char {
     unsafe {
-        let d = if dir.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(dir).to_str().unwrap_or("")
-        };
-        let dd = if data_dir.is_null() {
-            None
-        } else {
-            CStr::from_ptr(data_dir).to_str().ok()
-        };
+        let d = if dir.is_null() { "" } else { CStr::from_ptr(dir).to_str().unwrap_or("") };
+        let dd = if data_dir.is_null() { None } else { CStr::from_ptr(data_dir).to_str().ok() };
         match validate_tier_cache_dir(d, dd) {
-        Ok(()) => core::ptr::null(),
-        Err(e) if e.msg.contains("..") => {
-            c"sift.tier_cache_dir must not contain \"..\" path components.".as_ptr()
+            Ok(()) => core::ptr::null(),
+            Err(e) if e.msg.contains("..") => c"sift.tier_cache_dir must not contain \"..\" path components.".as_ptr(),
+            Err(e) if e.msg.contains("outside") => {
+                c"sift.tier_cache_dir must be outside the PostgreSQL data directory so base backups do not include it."
+                    .as_ptr()
+            }
+            Err(_) => c"sift.tier_cache_dir must be empty or an absolute path shorter than 400 bytes.".as_ptr(),
         }
-        Err(e) if e.msg.contains("outside") => {
-            c"sift.tier_cache_dir must be outside the PostgreSQL data directory so base backups do not include it.".as_ptr()
-        }
-        Err(_) => {
-            c"sift.tier_cache_dir must be empty or an absolute path shorter than 400 bytes."
-                .as_ptr()
-        }
-    }
     }
 }
 pub unsafe fn sift_rs_fc_key_route(

@@ -24,11 +24,7 @@ sift_pg_base::pg_backend_local! {
         len: 0,
     });
 }
-fn register_invalidator(
-    on_rel: Option<InvalidateRelFn>,
-    on_db: Option<InvalidateDbFn>,
-    drop_only: bool,
-) {
+fn register_invalidator(on_rel: Option<InvalidateRelFn>, on_db: Option<InvalidateDbFn>, drop_only: bool) {
     INVALIDATORS.with(|cell| {
         let mut tbl = cell.borrow_mut();
         for e in &tbl.entries[..tbl.len] {
@@ -40,25 +36,15 @@ fn register_invalidator(
         }
         if tbl.len < MAX_INVALIDATORS {
             let idx = tbl.len;
-            tbl.entries[idx] = InvalidatorEntry {
-                on_rel,
-                on_db,
-                drop_only,
-            };
+            tbl.entries[idx] = InvalidatorEntry { on_rel, on_db, drop_only };
             tbl.len += 1;
         }
     });
 }
-pub fn sift_shm_manifest_register_invalidator(
-    on_rel: Option<InvalidateRelFn>,
-    on_db: Option<InvalidateDbFn>,
-) {
+pub fn sift_shm_manifest_register_invalidator(on_rel: Option<InvalidateRelFn>, on_db: Option<InvalidateDbFn>) {
     register_invalidator(on_rel, on_db, false);
 }
-pub fn sift_shm_manifest_register_drop(
-    on_rel: Option<InvalidateRelFn>,
-    on_db: Option<InvalidateDbFn>,
-) {
+pub fn sift_shm_manifest_register_drop(on_rel: Option<InvalidateRelFn>, on_db: Option<InvalidateDbFn>) {
     register_invalidator(on_rel, on_db, true);
 }
 unsafe fn dispatch_rel(locator: *const RelFileLocator, committed_drop: bool) {
@@ -175,11 +161,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_enter(
         sift_shm_host_spin_lock(m.lock.cast());
         let cur_used = *m.used;
         if (cur_used as usize) < STRUCT_READERS {
-            *m.slots.add(cur_used as usize) = CStructReader {
-                locator: l,
-                depth: 1,
-                epoch,
-            };
+            *m.slots.add(cur_used as usize) = CStructReader { locator: l, depth: 1, epoch };
             *m.used = cur_used + 1;
         } else {
             let cur_wide = *m.wide;
@@ -199,10 +181,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_enter(
         true
     }
 }
-pub(crate) unsafe fn sift_rs_struct_epoch_leave(
-    m: &CBackendReaderView,
-    loc: *const RelFileLocator,
-) -> bool {
+pub(crate) unsafe fn sift_rs_struct_epoch_leave(m: &CBackendReaderView, loc: *const RelFileLocator) -> bool {
     unsafe {
         let (l, used) = (*loc, *m.used);
         let i = reader_index(m.slots, used, l);
@@ -235,12 +214,7 @@ pub(crate) fn sift_rs_struct_epoch_advance(c: &AtomicU64, persisted: u64) -> u64
     let mut old = c.load(Ordering::Relaxed);
     loop {
         let retire = old.max(persisted.wrapping_add(1));
-        match c.compare_exchange_weak(
-            old,
-            retire.wrapping_add(1),
-            Ordering::SeqCst,
-            Ordering::Relaxed,
-        ) {
+        match c.compare_exchange_weak(old, retire.wrapping_add(1), Ordering::SeqCst, Ordering::Relaxed) {
             Ok(_) => return retire,
             Err(actual) => old = actual,
         }

@@ -124,10 +124,7 @@ impl GranSum {
 
     #[inline]
     pub const fn from_i128(v: i128) -> Self {
-        Self {
-            lo: v as u64,
-            hi: (v >> 64) as i64,
-        }
+        Self { lo: v as u64, hi: (v >> 64) as i64 }
     }
 
     #[inline]
@@ -136,10 +133,7 @@ impl GranSum {
     }
 
     pub fn decode(b: &[u8]) -> Self {
-        Self {
-            lo: le::u64_at(b, 0),
-            hi: le::i64_at(b, 8),
-        }
+        Self { lo: le::u64_at(b, 0), hi: le::i64_at(b, 8) }
     }
 
     pub fn encode(self, dst: &mut [u8]) {

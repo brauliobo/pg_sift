@@ -10,10 +10,8 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_rs_r3_cache_discard_all: crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_discard_all,
     sift_cache_delete_context: crate::sys::crt::cachebudget_ops::sift_cache_delete_context,
     sift_rs_r3_cache_adopt_in: crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in,
-    sift_rs_r3_cache_create_context:
-        crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_create_context,
-    sift_rs_r3_cache_resync_context:
-        crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_resync_context,
+    sift_rs_r3_cache_create_context: crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_create_context,
+    sift_rs_r3_cache_resync_context: crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_resync_context,
     sift_subxact_callback: crate::sys::crt::dispatch::sift_subxact_callback,
     sift_xact_callback: crate::sys::crt::dispatch::sift_xact_callback,
     sift_xact_touch: crate::sys::crt::dispatch::sift_xact_touch,
@@ -49,18 +47,11 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_part_lock_acquire: crate::sys::crt::host::runtime::sift_part_lock_acquire,
     sift_index_ident: crate::sys::crt::host::runtime_ext::sift_index_ident,
     sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,
-    sift_mem_allocset_exact_create:
-        crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
-    sift_r3_host_maint_ring: || unsafe {
-        crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring().cast()
-    },
+    sift_mem_allocset_exact_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
+    sift_r3_host_maint_ring: || unsafe { crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring().cast() },
     sift_shm_is_exiting: crate::sys::crt::host::shm_budget::sift_shm_is_exiting,
-    sift_comb_queue_init: |a0, a1| unsafe {
-        crate::sys::crt::host::shm::sift_comb_queue_init(a0.cast(), a1)
-    },
-    sift_fc_shm_host_get: |a0| unsafe {
-        crate::sys::crt::host::shm::sift_fc_shm_host_get(a0.cast())
-    },
+    sift_comb_queue_init: |a0, a1| unsafe { crate::sys::crt::host::shm::sift_comb_queue_init(a0.cast(), a1) },
+    sift_fc_shm_host_get: |a0| unsafe { crate::sys::crt::host::shm::sift_fc_shm_host_get(a0.cast()) },
     sift_shm_dhash_attach: crate::sys::crt::host::shm::sift_shm_dhash_attach,
     sift_shm_dhash_ctrl_init: crate::sys::crt::host::shm::sift_shm_dhash_ctrl_init,
     sift_struct_epoch_advance: crate::sys::crt::host::shm::sift_struct_epoch_advance,
@@ -94,18 +85,16 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_mem_trim_os: crate::sys::crt::memtrack::sift_mem_trim_os,
     sift_mem_used: crate::sys::crt::memtrack::sift_mem_used,
     sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
-        crate::sys::crt::memtrack::sift_rs_r3_mem_init(
-            crate::sys::crt::memtrack::SiftRsR3MemInitArgs {
-                t,
-                name,
-                parent_cx,
-                create_child,
-                cls,
-                nparticipants,
-                noperators,
-                err,
-            },
-        )
+        crate::sys::crt::memtrack::sift_rs_r3_mem_init(crate::sys::crt::memtrack::SiftRsR3MemInitArgs {
+            t,
+            name,
+            parent_cx,
+            create_child,
+            cls,
+            nparticipants,
+            noperators,
+            err,
+        })
     },
     sift_meta_memo_inval: crate::sys::crt::meta_peek::sift_meta_memo_inval,
     sift_rs_r3_meta_resolve_minor: crate::sys::crt::meta_peek::sift_rs_r3_meta_resolve_minor,

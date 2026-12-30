@@ -2,14 +2,13 @@ use crate::runtime::maint::sched::{
     CMaintDbDir, CMaintDbState, CMaintRelHold, CMaintSlot, CMaintWorkerSlot, sift_maint_rel_bucket,
 };
 use crate::shm::maint::types::{
-    CMaintFullView, CMaintHost, DB_DIR_CAP, DB_DIR_HASH, DB_DIR_WORDS, DBSTATE_CAP, DBSTATE_HASH,
-    PICK_BEST, REL_BUCKETS, REL_HOLDS, SIFT_MAINT_CONNECT_BACKOFF_MAX_US,
-    SIFT_MAINT_CONNECT_BACKOFF_US, SIFT_MAINT_DEFER_US, SIFT_MAINT_MODE_DYNAMIC,
-    SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_MODE_LOCAL, SIFT_MAINT_MODE_OFF, SIFT_MAINT_RECENT,
-    SIFT_MK_SLAB_FLUSH, SIFT_SKIP_DB_CONNECT_BACKOFF, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM,
-    SIFT_SLOT_QUEUED, db_state_blocks_ref, fetch_full_view, fmix32, sift_maint_begin,
-    sift_maint_due_soon_idx, sift_maint_end, sift_maint_host_lock, sift_maint_host_lock_shared,
-    sift_maint_host_unlock, sift_maint_host_workers_limit, sift_maint_next_due_us, sift_maint_pick,
+    CMaintFullView, CMaintHost, DB_DIR_CAP, DB_DIR_HASH, DB_DIR_WORDS, DBSTATE_CAP, DBSTATE_HASH, PICK_BEST,
+    REL_BUCKETS, REL_HOLDS, SIFT_MAINT_CONNECT_BACKOFF_MAX_US, SIFT_MAINT_CONNECT_BACKOFF_US, SIFT_MAINT_DEFER_US,
+    SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_MODE_LOCAL, SIFT_MAINT_MODE_OFF, SIFT_MAINT_RECENT,
+    SIFT_MK_SLAB_FLUSH, SIFT_SKIP_DB_CONNECT_BACKOFF, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_QUEUED,
+    db_state_blocks_ref, fetch_full_view, fmix32, sift_maint_begin, sift_maint_due_soon_idx, sift_maint_end,
+    sift_maint_host_lock, sift_maint_host_lock_shared, sift_maint_host_unlock, sift_maint_host_workers_limit,
+    sift_maint_next_due_us, sift_maint_pick,
 };
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -101,10 +100,7 @@ fn entry_of(v: &CMaintFullView, db: u32) -> Option<usize> {
             if old_db != 0 {
                 dbs_hash_remove(v, si as i32, old_db);
             }
-            dbs[si] = CMaintDbState {
-                db,
-                ..CMaintDbState::default()
-            };
+            dbs[si] = CMaintDbState { db, ..CMaintDbState::default() };
             dbs_hash_insert(v, si as i32, db);
         }
         spare_idx
@@ -127,11 +123,7 @@ fn note_backoff(v: &CMaintFullView, db: u32) {
         let slots = opt_slice_mut(v.slot, MAINT_SLOTS);
         if *v.db_dir_overflow == 0 {
             let d = db_dir_find_view(v, db);
-            let mut i = if d >= 0 {
-                (*v.db_dir.add(d as usize)).head
-            } else {
-                -1
-            };
+            let mut i = if d >= 0 { (*v.db_dir.add(d as usize)).head } else { -1 };
             while i >= 0 {
                 let next = slots[i as usize].db_next;
                 slots[i as usize].last_skip = SIFT_SKIP_DB_CONNECT_BACKOFF as u8;
@@ -230,9 +222,7 @@ pub unsafe fn sift_maint_db_connect_failed(m: *mut sift_abi::HostMaintTable, now
             e.backoff_us = if e.backoff_us == 0 {
                 SIFT_MAINT_CONNECT_BACKOFF_US
             } else {
-                e.backoff_us
-                    .saturating_mul(2)
-                    .min(SIFT_MAINT_CONNECT_BACKOFF_MAX_US)
+                e.backoff_us.saturating_mul(2).min(SIFT_MAINT_CONNECT_BACKOFF_MAX_US)
             };
             e.until = now.wrapping_add(i64::from(e.backoff_us));
             note_backoff(&v, db);
@@ -309,14 +299,7 @@ pub unsafe extern "C" fn sift_maint_rel_hold(
         }
         let ok = if let Some(fi) = free_idx {
             if (*v.rel_holds_active as usize) < REL_HOLDS {
-                holds[fi] = CMaintRelHold {
-                    db,
-                    rel,
-                    pid,
-                    procno,
-                    count: 1,
-                    pad: 0,
-                };
+                holds[fi] = CMaintRelHold { db, rel, pid, procno, count: 1, pad: 0 };
                 *v.rel_holds_active += 1;
                 true
             } else {
@@ -360,16 +343,10 @@ pub unsafe fn sift_maint_rel_held(m: *const sift_abi::HostMaintTable, db: u32, r
             return false;
         }
         let holds = opt_slice(v.rel_holds, REL_HOLDS);
-        holds
-            .iter()
-            .any(|h| h.count > 0 && h.db == db && h.rel == rel)
+        holds.iter().any(|h| h.count > 0 && h.db == db && h.rel == rel)
     }
 }
-pub unsafe fn sift_maint_rel_held_locked(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-) -> bool {
+pub unsafe fn sift_maint_rel_held_locked(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32) -> bool {
     unsafe {
         sift_maint_host_lock_shared(m);
         let held = sift_maint_rel_held(m, db, rel);
@@ -377,11 +354,7 @@ pub unsafe fn sift_maint_rel_held_locked(
         held
     }
 }
-pub unsafe extern "C" fn sift_maint_rel_claimed(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-) -> bool {
+pub unsafe extern "C" fn sift_maint_rel_claimed(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32) -> bool {
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_host_lock_shared(m);
@@ -418,17 +391,11 @@ pub unsafe fn sift_maint_rel_hold_wakes(
         n as i32
     }
 }
-pub(crate) unsafe fn sift_maint_db_worker_count(
-    m: *const sift_abi::HostMaintTable,
-    db: u32,
-) -> i32 {
+pub(crate) unsafe fn sift_maint_db_worker_count(m: *const sift_abi::HostMaintTable, db: u32) -> i32 {
     unsafe {
         let v = fetch_full_view(m.cast_mut());
         let workers = opt_slice(v.worker, MAX_WORKERS);
-        workers
-            .iter()
-            .filter(|w| w.state != 0 && w.db == db)
-            .count() as i32
+        workers.iter().filter(|w| w.state != 0 && w.db == db).count() as i32
     }
 }
 pub unsafe extern "C" fn sift_maint_db_workers(m: *mut sift_abi::HostMaintTable, db: u32) -> i32 {
@@ -519,11 +486,7 @@ pub unsafe fn sift_maint_db_promote_tail_deferred(m: *mut sift_abi::HostMaintTab
         sift_maint_end(m);
     }
 }
-pub(crate) unsafe fn sift_maint_db_rescan_next(
-    m: *const sift_abi::HostMaintTable,
-    now: i64,
-    skip: u32,
-) -> u32 {
+pub(crate) unsafe fn sift_maint_db_rescan_next(m: *const sift_abi::HostMaintTable, now: i64, skip: u32) -> u32 {
     unsafe {
         let v = fetch_full_view(m.cast_mut());
         if !*v.rescan_needed || *v.dbstate_active == 0 {
@@ -551,8 +514,7 @@ pub unsafe extern "C" fn sift_maint_has_work(
     unsafe {
         let now = CMaintHost::now(host);
         sift_maint_host_lock(m);
-        let found =
-            sift_maint_pick(m, db, allow_cold, false, now, PICK_BEST, core::ptr::null()) >= 0;
+        let found = sift_maint_pick(m, db, allow_cold, false, now, PICK_BEST, core::ptr::null()) >= 0;
         sift_maint_host_unlock(m);
         found
     }
@@ -563,10 +525,7 @@ pub unsafe extern "C" fn sift_maint_due_soon(
     db: u32,
 ) -> bool {
     unsafe {
-        let horizon = (*host)
-            .now
-            .map_or(0, |f| f())
-            .wrapping_add(SIFT_MAINT_DEFER_US);
+        let horizon = (*host).now.map_or(0, |f| f()).wrapping_add(SIFT_MAINT_DEFER_US);
         sift_maint_host_lock(m);
         let found = sift_maint_due_soon_idx(m, db, horizon);
         sift_maint_host_unlock(m);
@@ -588,45 +547,24 @@ pub unsafe fn sift_maint_next_nap_ms(
         sift_maint_host_lock_shared(m);
         let next = sift_maint_next_due_us(m, db, now, horizon);
         sift_maint_host_unlock(m);
-        if next > now && next < horizon {
-            ((next - now + 999) / 1000).max(1)
-        } else {
-            nap_ms
-        }
+        if next > now && next < horizon { ((next - now + 999) / 1000).max(1) } else { nap_ms }
     }
 }
-pub extern "C" fn sift_maint_effective_max(
-    configured: i32,
-    max_worker_processes: i32,
-    bgworkers_other: i32,
-) -> i32 {
+pub extern "C" fn sift_maint_effective_max(configured: i32, max_worker_processes: i32, bgworkers_other: i32) -> i32 {
     let lim = sift_maint_host_workers_limit();
     let cap = configured.min(lim).min((max_worker_processes / 2).max(1));
-    let reserve = if max_worker_processes <= 3 {
-        1
-    } else {
-        (max_worker_processes / 4).max(2)
-    };
+    let reserve = if max_worker_processes <= 3 { 1 } else { (max_worker_processes / 4).max(2) };
     let avail = max_worker_processes - reserve - bgworkers_other;
     cap.min(MAX_WORKERS as i32).min(avail).max(0)
 }
-pub extern "C" fn sift_maint_mode(
-    async_maintenance: bool,
-    preloaded: bool,
-    table_ok: bool,
-    worker_limit: i32,
-) -> u32 {
+pub extern "C" fn sift_maint_mode(async_maintenance: bool, preloaded: bool, table_ok: bool, worker_limit: i32) -> u32 {
     if !async_maintenance || worker_limit <= 0 {
         return SIFT_MAINT_MODE_OFF;
     }
     if !table_ok {
         return SIFT_MAINT_MODE_LOCAL;
     }
-    if preloaded {
-        SIFT_MAINT_MODE_LAUNCHER
-    } else {
-        SIFT_MAINT_MODE_DYNAMIC
-    }
+    if preloaded { SIFT_MAINT_MODE_LAUNCHER } else { SIFT_MAINT_MODE_DYNAMIC }
 }
 pub unsafe extern "C" fn sift_maint_rel_has_other(
     m: *mut sift_abi::HostMaintTable,
@@ -699,13 +637,7 @@ pub unsafe fn sift_maint_db_dir_acquire(m: *mut sift_abi::HostMaintTable, db: u3
         if free_idx < 0 {
             return -1;
         }
-        *v.db_dir.add(free_idx as usize) = CMaintDbDir {
-            db,
-            count: 0,
-            cold_count: 0,
-            tier_count: [0; 4],
-            head: -1,
-        };
+        *v.db_dir.add(free_idx as usize) = CMaintDbDir { db, count: 0, cold_count: 0, tier_count: [0; 4], head: -1 };
         h[p] = free_idx as i16;
         free_idx
     }
@@ -719,13 +651,7 @@ pub unsafe fn sift_maint_db_dir_release(m: *mut sift_abi::HostMaintTable, idx: i
         let h = opt_slice_mut(v.db_dir_hash, DB_DIR_HASH);
         let dirs = opt_slice_mut(v.db_dir, DB_DIR_CAP);
         hash_tombstone_shift(h, hole, mask, |e| dirs[e].db);
-        dirs[idx as usize] = CMaintDbDir {
-            db: 0,
-            count: 0,
-            cold_count: 0,
-            tier_count: [0; 4],
-            head: -1,
-        };
+        dirs[idx as usize] = CMaintDbDir { db: 0, count: 0, cold_count: 0, tier_count: [0; 4], head: -1 };
         let uidx = idx as usize;
         *v.db_dir_free.add(uidx / 64) |= 1u64 << (uidx % 64);
     }

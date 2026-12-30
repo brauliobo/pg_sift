@@ -1,9 +1,9 @@
 //! Unit tests for F2 pure safe Rust execution kernels (`scope::merge_lookup`, `unnest::parallel_streams`).
 
 use sift_f2_agg::unnest::parallel_streams::{
-    ApplyTwoCovDatesArgs, ArmGranSet, ParThreadsFitArgs, active_elem_span, apply_two_cov_dates,
-    copy_bits_shifted, copy_valid_bits, hash_words_key, intersect_skip_gens, outer_key_hash_words,
-    par_threads_fit, two_stream_par_budget, words_equal_mask,
+    ApplyTwoCovDatesArgs, ArmGranSet, ParThreadsFitArgs, active_elem_span, apply_two_cov_dates, copy_bits_shifted,
+    copy_valid_bits, hash_words_key, intersect_skip_gens, outer_key_hash_words, par_threads_fit, two_stream_par_budget,
+    words_equal_mask,
 };
 
 #[test]
@@ -63,14 +63,8 @@ fn unnest_r3_bitops_par_budget_cov_mask_and_arm_gset_parity() {
     let kb = [10i64, 99, 30, 0];
     assert!(words_equal_mask(&ka, &kb, 0b0101));
     assert!(!words_equal_mask(&ka, &kb, 0b0111));
-    assert_eq!(
-        hash_words_key(&ka, 0b0101, 0b0101),
-        hash_words_key(&kb, 0b0101, 0b0101)
-    );
-    assert_ne!(
-        outer_key_hash_words(3, &ka, 0b0111),
-        outer_key_hash_words(3, &kb, 0b0111)
-    );
+    assert_eq!(hash_words_key(&ka, 0b0101, 0b0101), hash_words_key(&kb, 0b0101, 0b0101));
+    assert_ne!(outer_key_hash_words(3, &ka, 0b0111), outer_key_hash_words(3, &kb, 0b0111));
 
     // 4. apply_two_cov_dates
     let mut mask = [0b1111u64];

@@ -64,12 +64,7 @@ pub fn build_gran_interval_from_gdir(
 ) {
     let n = gdir.len().min(slots_dst.len());
     for g in 0..n {
-        slots_dst[g] = GranSlotC {
-            tid_min: gdir[g].tid_min,
-            tid_max: gdir[g].tid_max,
-            gid: g as u32,
-            pad: 0,
-        };
+        slots_dst[g] = GranSlotC { tid_min: gdir[g].tid_min, tid_max: gdir[g].tid_max, gid: g as u32, pad: 0 };
     }
     sift_host::sort::sort_unstable_by(&mut slots_dst[..n], &mut |a, b| {
         a.tid_min.cmp(&b.tid_min).then(a.gid.cmp(&b.gid))

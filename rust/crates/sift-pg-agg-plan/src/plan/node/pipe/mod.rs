@@ -4,14 +4,10 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub mod exports;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_gather_width;
-use crate::hooks::{
-    sift_agg_pipe_gather_payload, sift_agg_pipe_null_payload, sift_agg_pipe_pairs_batch,
-};
+use crate::hooks::{sift_agg_pipe_gather_payload, sift_agg_pipe_null_payload, sift_agg_pipe_pairs_batch};
 use crate::plan::abi::star::{CSiftStarCursor, CSiftStarProbe, SIFT_STAR_MAX_KEYS};
 use crate::plan::bridge::shells::sift_star_probe;
-use crate::plan::join::lookup_found::{
-    sift_agg_found_apply, sift_agg_lookup_mark, sift_agg_lookup_unmatched,
-};
+use crate::plan::join::lookup_found::{sift_agg_found_apply, sift_agg_lookup_mark, sift_agg_lookup_unmatched};
 use crate::plan::star::probe::{sift_star_apply, sift_star_probe_part};
 use crate::plan::star::probe_batch::{
     sift_star_cursor_done, sift_star_cursor_free, sift_star_cursor_init, sift_star_expand,
@@ -21,9 +17,8 @@ use core::ptr;
 pub use sift_abi::agg::{SAGG_ARG_MAX, SAGG_ARG_MIN};
 use sift_abi::agg::{SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_OSA};
 use sift_agg_vexpr::pipe::{
-    DimMeta, PIPE_MAX_DIMS, PipeHost, PipeMeta, collect_unmatched_rows, count_active,
-    fill_active_mask, filter_by_hit, gather_pre_match_rows, mark_kept_extract, mode_only_marks,
-    semi_once_filter,
+    DimMeta, PIPE_MAX_DIMS, PipeHost, PipeMeta, collect_unmatched_rows, count_active, fill_active_mask, filter_by_hit,
+    gather_pre_match_rows, mark_kept_extract, mode_only_marks, semi_once_filter,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeBatch};
@@ -81,11 +76,7 @@ pub struct PipeBridge {
 }
 impl PipeBridge {
     pub fn new(pipe: *mut CSiftAggPipe, allow_pg: bool) -> Self {
-        let empty_probe = CSiftStarProbe {
-            key: [ptr::null(); SIFT_STAR_MAX_KEYS],
-            n: 0,
-            active: ptr::null(),
-        };
+        let empty_probe = CSiftStarProbe { key: [ptr::null(); SIFT_STAR_MAX_KEYS], n: 0, active: ptr::null() };
         let empty_cur = CSiftStarCursor {
             row: 0,
             chain: 0,
@@ -215,10 +206,7 @@ impl PipeHost for PipeBridge {
             let b = pipe_level_of_direct(p, 0);
             let batch = &mut *b;
             let nfact = self.p().nfact.max(0) as usize;
-            let (fptrs, dst) = (
-                opt_slice(fact as *const *const CSiftVec, nfact),
-                opt_slice_mut(batch.vec, nfact),
-            );
+            let (fptrs, dst) = (opt_slice(fact as *const *const CSiftVec, nfact), opt_slice_mut(batch.vec, nfact));
             for i in 0..nfact {
                 dst[i] = *fptrs[i];
             }
@@ -228,11 +216,7 @@ impl PipeHost for PipeBridge {
     }
     fn series_begin(&mut self, b: usize) -> Result<usize, Self::Err> {
         let buf = self.series_buf.as_mut_ptr().cast::<c_void>();
-        let mut a = CPipePgArgs {
-            ptr_a: (b as *mut sift_abi::PgNode).cast(),
-            ptr_b: buf,
-            ..CPipePgArgs::default()
-        };
+        let mut a = CPipePgArgs { ptr_a: (b as *mut sift_abi::PgNode).cast(), ptr_b: buf, ..CPipePgArgs::default() };
         call_pg(self.pipe, crate::hooks::pipe_series_begin, &mut a)?;
         Ok(buf as usize)
     }
@@ -253,13 +237,7 @@ impl PipeHost for PipeBridge {
         }
         unsafe { crate::plan::join::lookup_found::resid_has(resid.cast(), slot) }
     }
-    fn resid_filter_head(
-        &mut self,
-        slot: i32,
-        limit: i32,
-        b: usize,
-        reach_copy_only: bool,
-    ) -> Result<u16, Self::Err> {
+    fn resid_filter_head(&mut self, slot: i32, limit: i32, b: usize, reach_copy_only: bool) -> Result<u16, Self::Err> {
         let mut a = CPipePgArgs {
             i32_a: slot,
             i32_b: limit,
@@ -271,26 +249,16 @@ impl PipeHost for PipeBridge {
         Ok(a.u32_a as u16)
     }
     fn resid_filter(&mut self, slot: i32, b: usize) -> Result<u16, Self::Err> {
-        let mut a = CPipePgArgs {
-            i32_a: slot,
-            ptr_a: (b as *mut sift_abi::PgNode).cast(),
-            ..CPipePgArgs::default()
-        };
+        let mut a = CPipePgArgs { i32_a: slot, ptr_a: (b as *mut sift_abi::PgNode).cast(), ..CPipePgArgs::default() };
         call_pg(self.pipe, crate::hooks::pipe_filter_residual, &mut a)?;
         Ok(a.u32_a as u16)
     }
     fn gate_raise(&mut self, col: i32) -> Result<(), Self::Err> {
-        let mut a = CPipePgArgs {
-            i32_a: col,
-            ..CPipePgArgs::default()
-        };
+        let mut a = CPipePgArgs { i32_a: col, ..CPipePgArgs::default() };
         call_pg(self.pipe, crate::hooks::pipe_raise_gate, &mut a)
     }
     fn gate_raise_jexpr(&mut self, b: usize) -> Result<(), Self::Err> {
-        let mut a = CPipePgArgs {
-            ptr_a: (b as *mut sift_abi::PgNode).cast(),
-            ..CPipePgArgs::default()
-        };
+        let mut a = CPipePgArgs { ptr_a: (b as *mut sift_abi::PgNode).cast(), ..CPipePgArgs::default() };
         call_pg(self.pipe, crate::hooks::pipe_raise_expression_gate, &mut a)
     }
     fn throw_late_row(&mut self) -> Result<(), Self::Err> {
@@ -307,9 +275,7 @@ impl PipeHost for PipeBridge {
         unsafe {
             let batch = &mut *(b as *mut CSiftAggPipeBatch);
             let bs = &mut *batch.bs;
-            let row_ptr = opt_slice(batch.vec, p.nslots as usize)[slot]
-                .data
-                .cast::<i64>();
+            let row_ptr = opt_slice(batch.vec, p.nslots as usize)[slot].data.cast::<i64>();
             let rows = opt_slice(row_ptr, bs.n_raw as usize);
             let seen = opt_slice_mut(p.semi_seen, VEC_WORDS);
             let (active, all) = semi_once_filter(&mut bs.mask, bs.n_raw, rows, seen);
@@ -320,10 +286,7 @@ impl PipeHost for PipeBridge {
         }
     }
     fn check_filter_raises(&mut self, b: usize) -> Result<(), Self::Err> {
-        let mut a = CPipePgArgs {
-            ptr_a: (b as *mut sift_abi::PgNode).cast(),
-            ..CPipePgArgs::default()
-        };
+        let mut a = CPipePgArgs { ptr_a: (b as *mut sift_abi::PgNode).cast(), ..CPipePgArgs::default() };
         call_pg(self.pipe, crate::hooks::pipe_check_filter_raises, &mut a)
     }
     fn reach_groups_eval_and_update(&mut self, b: usize, rowwise: bool) -> Result<(), Self::Err> {
@@ -331,11 +294,8 @@ impl PipeHost for PipeBridge {
             unsafe { crate::hooks::pipe_call_sink_rs(self.pipe, b as *mut CSiftAggPipeBatch) };
             return Ok(());
         }
-        let mut a = CPipePgArgs {
-            ptr_a: (b as *mut sift_abi::PgNode).cast(),
-            flag_a: rowwise,
-            ..CPipePgArgs::default()
-        };
+        let mut a =
+            CPipePgArgs { ptr_a: (b as *mut sift_abi::PgNode).cast(), flag_a: rowwise, ..CPipePgArgs::default() };
         call_pg(self.pipe, crate::hooks::pipe_reach_groups, &mut a)
     }
     fn found_apply(&mut self, d: usize, b: usize) -> u16 {
@@ -346,12 +306,7 @@ impl PipeHost for PipeBridge {
             let fslot = p.fslot[d][0] as usize;
             let found_slot = p.found_slot[d] as usize;
             let vectors = opt_slice_mut(batch.vec, p.nslots as usize);
-            sift_agg_found_apply(
-                p.found[d].cast(),
-                &vectors[found_slot],
-                &vectors[fslot],
-                &mut *bs,
-            );
+            sift_agg_found_apply(p.found[d].cast(), &vectors[found_slot], &vectors[fslot], &mut *bs);
             let spec = &*p.spec;
             let ext = &*spec.ext;
             let npay = ext.dim[d].npay.max(0) as usize;
@@ -402,11 +357,7 @@ impl PipeHost for PipeBridge {
                     *slot = vec_base.add(fslot);
                 }
             }
-            self.probes[d] = CSiftStarProbe {
-                key: keys,
-                n: n_raw,
-                active: mask_ptr,
-            };
+            self.probes[d] = CSiftStarProbe { key: keys, n: n_raw, active: mask_ptr };
             if nparts > 1 {
                 let pr_ptr = &self.probes[d] as *const CSiftStarProbe;
                 {
@@ -414,9 +365,7 @@ impl PipeHost for PipeBridge {
                     for r in 0..u32::from(bs.n_raw) {
                         let w = (r >> 6) as usize;
                         let bit = 1u64 << (r & 63);
-                        if (bs.mask[w] & bit) != 0
-                            && sift_star_probe_part(&(&*dim).shape, pr_ptr, r, nparts) != part
-                        {
+                        if (bs.mask[w] & bit) != 0 && sift_star_probe_part(&(&*dim).shape, pr_ptr, r, nparts) != part {
                             bs.mask[w] &= !bit;
                         }
                     }
@@ -459,14 +408,7 @@ impl PipeHost for PipeBridge {
             if active == 0 || mode_only_marks((&*dim).shape.mode as i32) {
                 return false;
             }
-            sift_agg_pipe_gather_payload(
-                pipe_ptr,
-                d as i32,
-                dim,
-                batch,
-                match_ptr,
-                u32::from(bs.n_raw),
-            );
+            sift_agg_pipe_gather_payload(pipe_ptr, d as i32, dim, batch, match_ptr, u32::from(bs.n_raw));
             true
         }
     }
@@ -492,15 +434,7 @@ impl PipeHost for PipeBridge {
             let p = &*pipe_ptr;
             let pr_n = self.probes[probe_tok].n;
             while !sift_star_cursor_done(&*cur_ptr, pr_n) {
-                let m = sift_star_expand(
-                    dim,
-                    pr_ptr,
-                    ptr::null(),
-                    cur_ptr,
-                    p.fact_idx,
-                    p.dim_row,
-                    VEC_LEN as u32,
-                );
+                let m = sift_star_expand(dim, pr_ptr, ptr::null(), cur_ptr, p.fact_idx, p.dim_row, VEC_LEN as u32);
                 if m == 0 {
                     return (0, 0);
                 }
@@ -532,15 +466,7 @@ impl PipeHost for PipeBridge {
     fn expand_end(&mut self, cur_tok: usize) {
         unsafe { sift_star_cursor_free(&mut self.cursors[cur_tok]) };
     }
-    fn expand_on_record_hits(
-        &mut self,
-        d: usize,
-        nb: usize,
-        m: u32,
-        idx: &[u32],
-        hit: &mut [u8],
-        mark_matched: bool,
-    ) {
+    fn expand_on_record_hits(&mut self, d: usize, nb: usize, m: u32, idx: &[u32], hit: &mut [u8], mark_matched: bool) {
         let p = self.p();
         unsafe {
             let batch = &*(nb as *const CSiftAggPipeBatch);
@@ -569,13 +495,7 @@ impl PipeHost for PipeBridge {
             active
         }
     }
-    fn expand_on_unmatched_batch(
-        &mut self,
-        d: usize,
-        b: usize,
-        probe_tok: usize,
-        hit: &[u8],
-    ) -> usize {
+    fn expand_on_unmatched_batch(&mut self, d: usize, b: usize, probe_tok: usize, hit: &[u8]) -> usize {
         unsafe {
             let pr = &self.probes[probe_tok];
             let active = opt_slice(pr.active, VEC_WORDS);

@@ -3,21 +3,19 @@
 //! (`src/agg/plan/cte_hoist.c`).
 
 use crate::cte::hoist::{
-    CTE_MAT_CORR_AGG_SUBLINK, CTE_MAT_HAS_LIMIT, CTE_MAT_HAS_QUERY, CTE_MAT_HAS_SRFS,
-    CTE_MAT_IS_INLINED, CTE_MAT_VOLATILE, CteSafeQueryGraph, CteUnnullableRef,
-    HOIST_HAS_AGG_OR_WIN, HOIST_IS_ANY_SUBLINK, HOIST_IS_SELECT, HOIST_NO_CTES, HOIST_NO_MOD_CTE,
-    HOIST_NO_OUTER_REF, HOIST_NO_ROWMARKS, HOIST_NON_VOLATILE, SafeQueryDep, alloc_next_hoisted_id,
-    cte_needs_materialization, cte_sublink_hoistable, is_hoistable_cte_ref,
+    CTE_MAT_CORR_AGG_SUBLINK, CTE_MAT_HAS_LIMIT, CTE_MAT_HAS_QUERY, CTE_MAT_HAS_SRFS, CTE_MAT_IS_INLINED,
+    CTE_MAT_VOLATILE, CteSafeQueryGraph, CteUnnullableRef, HOIST_HAS_AGG_OR_WIN, HOIST_IS_ANY_SUBLINK, HOIST_IS_SELECT,
+    HOIST_NO_CTES, HOIST_NO_MOD_CTE, HOIST_NO_OUTER_REF, HOIST_NO_ROWMARKS, HOIST_NON_VOLATILE, SafeQueryDep,
+    alloc_next_hoisted_id, cte_needs_materialization, cte_sublink_hoistable, is_hoistable_cte_ref,
     resolve_uncond_reach_ctes,
 };
 
 use crate::pg_ast::{
-    PG_JOIN_ANTI, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR,
-    PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_CTES,
-    PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT,
-    PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS,
-    PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
-    collect_child_queries, list_ptrs,
+    PG_JOIN_ANTI, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY,
+    PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE,
+    PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS,
+    PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_SELF_REF, PG_RTE_SUBQUERY,
+    PgAstRead, PgPtr, collect_child_queries, list_ptrs,
 };
 
 /// Minimal info for a `FunctionScan` hit candidate in a `PlannedStmt`.
@@ -33,18 +31,9 @@ pub trait CteHoistHost: PgAstRead {
     fn collect_sublinks_in_query(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn sublink_info(&self, sl: PgPtr) -> (bool, PgPtr, PgPtr);
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, Self::Error>;
-    fn outer_ref_check(
-        &mut self,
-        sub: PgPtr,
-        owner: PgPtr,
-        target: PgPtr,
-    ) -> Result<bool, Self::Error>;
+    fn outer_ref_check(&mut self, sub: PgPtr, owner: PgPtr, target: PgPtr) -> Result<bool, Self::Error>;
     fn rel_unnullable_in_from(&mut self, jt: PgPtr, rti: u32) -> Result<bool, Self::Error>;
-    fn dep_may_raise_except(
-        &mut self,
-        ctequery: PgPtr,
-        safe_queries: PgPtr,
-    ) -> Result<bool, Self::Error>;
+    fn dep_may_raise_except(&mut self, ctequery: PgPtr, safe_queries: PgPtr) -> Result<bool, Self::Error>;
     fn check_inlined_dep_raises(
         &mut self,
         ancestors: PgPtr,
@@ -71,12 +60,7 @@ pub trait CteHoistHost: PgAstRead {
     ) -> Result<bool, Self::Error>;
     fn drop_restated_sublink(&mut self, sl: PgPtr, owner_ctes: PgPtr) -> Result<bool, Self::Error>;
     fn make_hoisted_cte(&mut self, sl: PgPtr, id: i32) -> Result<PgPtr, Self::Error>;
-    fn insert_ctes_before(
-        &mut self,
-        owner: PgPtr,
-        target: PgPtr,
-        added: &[PgPtr],
-    ) -> Result<(), Self::Error>;
+    fn insert_ctes_before(&mut self, owner: PgPtr, target: PgPtr, added: &[PgPtr]) -> Result<(), Self::Error>;
     fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), Self::Error>;
     fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, Self::Error>;
     fn make_deferred_fence(
@@ -92,12 +76,7 @@ pub trait CteHoistHost: PgAstRead {
 }
 
 /// Pure depth-6 aggregate/window check (`sift_cte_has_agg_or_window`).
-pub fn run_has_agg_or_window<H: CteHoistHost>(
-    host: &mut H,
-    n: PgPtr,
-    q: PgPtr,
-    depth: i32,
-) -> Result<bool, H::Error> {
+pub fn run_has_agg_or_window<H: CteHoistHost>(host: &mut H, n: PgPtr, q: PgPtr, depth: i32) -> Result<bool, H::Error> {
     if n.is_none() || depth <= 0 {
         return Ok(false);
     }
@@ -108,11 +87,7 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(
             if (qi.flags & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_WINDOW)) != 0 {
                 return Ok(true);
             }
-            let next = if qi.setops.is_some() {
-                qi.setops
-            } else {
-                qi.jointree
-            };
+            let next = if qi.setops.is_some() { qi.setops } else { qi.jointree };
             run_has_agg_or_window(host, next, n, depth)
         }
         PG_NODE_RANGE_TBL_REF => {
@@ -136,8 +111,7 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(
         }
         PG_NODE_JOIN_EXPR | PG_NODE_SETOP => {
             let ji = host.join_info(n);
-            Ok(run_has_agg_or_window(host, ji.a, q, depth)?
-                || run_has_agg_or_window(host, ji.b, q, depth)?)
+            Ok(run_has_agg_or_window(host, ji.a, q, depth)? || run_has_agg_or_window(host, ji.b, q, depth)?)
         }
         _ => Ok(false),
     }
@@ -166,11 +140,7 @@ fn has_correlated_agg_sublink<H: CteHoistHost>(host: &mut H, q: PgPtr) -> Result
     Ok(false)
 }
 
-fn query_mat_flags<H: CteHoistHost>(
-    host: &mut H,
-    q: PgPtr,
-    check_correlated: bool,
-) -> Result<u32, H::Error> {
+fn query_mat_flags<H: CteHoistHost>(host: &mut H, q: PgPtr, check_correlated: bool) -> Result<u32, H::Error> {
     if q.is_none() {
         return Ok(0);
     }
@@ -209,10 +179,7 @@ pub fn run_needs_materialization<H: CteHoistHost>(
     let mut dep_flags = Vec::with_capacity(nd);
     for dep in host.list_items(deps) {
         let ci = host.cte_info(dep);
-        if ci.ctequery.is_some()
-            && host.node_kind(ci.ctequery) == PG_NODE_QUERY
-            && host.cte_inlined(dep)?
-        {
+        if ci.ctequery.is_some() && host.node_kind(ci.ctequery) == PG_NODE_QUERY && host.cte_inlined(dep)? {
             dep_flags.push(query_mat_flags(host, ci.ctequery, true)? | CTE_MAT_IS_INLINED);
         } else {
             dep_flags.push(0);
@@ -249,12 +216,7 @@ pub fn run_hoistable_cte_ref<H: CteHoistHost>(
             }
         }
     }
-    Ok(is_hoistable_cte_ref(
-        ri.ctelevelsup,
-        (ri.flags & PG_RTE_SELF_REF) != 0,
-        depth,
-        sib_state,
-    ))
+    Ok(is_hoistable_cte_ref(ri.ctelevelsup, (ri.flags & PG_RTE_SELF_REF) != 0, depth, sib_state))
 }
 
 /// Runs `sift_cte_hoistable`.
@@ -289,9 +251,7 @@ pub fn run_sublink_hoistable<H: CteHoistHost>(
     if !host.contain_volatile(sub)? {
         f |= HOIST_NON_VOLATILE;
     }
-    if cte_sublink_hoistable(f | HOIST_NO_OUTER_REF, restated)
-        && !host.outer_ref_check(sub, owner, target)?
-    {
+    if cte_sublink_hoistable(f | HOIST_NO_OUTER_REF, restated) && !host.outer_ref_check(sub, owner, target)? {
         f |= HOIST_NO_OUTER_REF;
     }
     Ok(cte_sublink_hoistable(f, restated))
@@ -321,11 +281,7 @@ fn find_ancestors_rec<H: CteHoistHost>(
 }
 
 /// Runs `sift_cte_ancestors`, returning a PG `List *` ordered `[target, ..., top]`.
-pub fn run_find_ancestors<H: CteHoistHost>(
-    host: &mut H,
-    top: PgPtr,
-    target: PgPtr,
-) -> Result<PgPtr, H::Error> {
+pub fn run_find_ancestors<H: CteHoistHost>(host: &mut H, top: PgPtr, target: PgPtr) -> Result<PgPtr, H::Error> {
     let mut vec = Vec::new();
     if top.is_none() || !find_ancestors_rec(host, top, target, &mut vec)? {
         vec.clear();
@@ -339,10 +295,7 @@ pub fn run_find_ancestors<H: CteHoistHost>(
 }
 
 /// Runs `sift_cte_parents_top_first`, reversing `ancestors`.
-pub fn run_parents_top_first<H: CteHoistHost>(
-    host: &mut H,
-    ancestors: PgPtr,
-) -> Result<PgPtr, H::Error> {
+pub fn run_parents_top_first<H: CteHoistHost>(host: &mut H, ancestors: PgPtr) -> Result<PgPtr, H::Error> {
     let mut out = PgPtr::default();
     for anc in host.list_items(ancestors).into_iter().rev() {
         out = host.list_append(out, anc)?;
@@ -404,10 +357,7 @@ fn is_plain_unnullable_forwarder<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
     host.node_kind(cur) == PG_NODE_RANGE_TBL_REF
 }
 
-fn collect_unnullable_refs<H: CteHoistHost>(
-    host: &mut H,
-    q: PgPtr,
-) -> Result<Vec<CteUnnullableRef>, H::Error> {
+fn collect_unnullable_refs<H: CteHoistHost>(host: &mut H, q: PgPtr) -> Result<Vec<CteUnnullableRef>, H::Error> {
     let mut out = Vec::new();
     if q.is_none() {
         return Ok(out);
@@ -423,10 +373,7 @@ fn collect_unnullable_refs<H: CteHoistHost>(
             && (rte.flags & PG_RTE_SELF_REF) == 0
             && host.rel_unnullable_in_from(qi.jointree, rti)?
         {
-            out.push(CteUnnullableRef {
-                name: rte.ctename.into(),
-                levelsup: rte.ctelevelsup,
-            });
+            out.push(CteUnnullableRef { name: rte.ctename.into(), levelsup: rte.ctelevelsup });
         }
     }
     Ok(out)
@@ -461,8 +408,7 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
     let ancestors = run_find_ancestors(host, top, owner)?;
     let bflags = host.query_info(body).flags;
     let mut graph = CteSafeQueryGraph {
-        body_has_aggs_or_group: (bflags & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_GSETS))
-            != 0,
+        body_has_aggs_or_group: (bflags & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_GSETS)) != 0,
         body_refs: collect_unnullable_refs(host, body)?,
         deps: Vec::new(),
     };
@@ -480,18 +426,10 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
         let already_safe = list_contains_ptr(host, safe_queries, ci.ctequery);
         let may_raise = !already_safe && host.dep_may_raise_except(ci.ctequery, safe_queries)?;
         let is_inlined = host.cte_inlined(dep)?;
-        let dqf = if dq.is_none() {
-            0
-        } else {
-            host.query_info(dq).flags
-        };
+        let dqf = if dq.is_none() { 0 } else { host.query_info(dq).flags };
         let is_plain_select = is_plain_select_base(host, dq) && (dqf & PG_Q_HAS_SRFS) == 0;
         let is_plain_forwarder = is_inlined && is_plain_unnullable_forwarder(host, dq);
-        let unnullable_refs = if is_plain_forwarder {
-            collect_unnullable_refs(host, dq)?
-        } else {
-            Vec::new()
-        };
+        let unnullable_refs = if is_plain_forwarder { collect_unnullable_refs(host, dq)? } else { Vec::new() };
         graph.deps.push(SafeQueryDep {
             name: ci.name.into(),
             owner_dist,
@@ -501,8 +439,7 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
             has_query: dq.is_some(),
             is_plain_select,
             is_plain_forwarder,
-            has_aggs_or_group: dq.is_some()
-                && (dqf & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_GSETS)) != 0,
+            has_aggs_or_group: dq.is_some() && (dqf & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_GSETS)) != 0,
             non_where_raises: false,
             where_raises: false,
             unnullable_refs,
@@ -512,13 +449,7 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
 
     for (i, &(_, dq_ptr)) in dep_ptrs.iter().enumerate() {
         let d = &graph.deps[i];
-        if d.already_safe
-            || !d.may_raise
-            || !d.has_query
-            || !d.is_inlined
-            || !d.is_plain_select
-            || d.owner_dist < 0
-        {
+        if d.already_safe || !d.may_raise || !d.has_query || !d.is_inlined || !d.is_plain_select || d.owner_dist < 0 {
             continue;
         }
         if graph.body_reads_dep_unnullable(i) {
@@ -571,11 +502,7 @@ pub fn run_body_only_hoist_where_raises<H: CteHoistHost>(
     }
     let chk_body = host.resolve_values_rtes(body, ancestors)?;
     let n_parents = host.list_len(parents_tf);
-    let owner = if n_parents > 0 {
-        host.list_nth(parents_tf, n_parents - 1)
-    } else {
-        PgPtr::default()
-    };
+    let owner = if n_parents > 0 { host.list_nth(parents_tf, n_parents - 1) } else { PgPtr::default() };
     let mut keep = Vec::new();
     for qual in host.body_quals_implicit(body)? {
         let (_, _, testexpr) = host.sublink_info(qual);
@@ -586,16 +513,11 @@ pub fn run_body_only_hoist_where_raises<H: CteHoistHost>(
             keep.push(qual);
         }
     }
-    let rem_raises =
-        host.check_body_keep_raises(parents_tf, body, chk_body, &keep, safe_queries)?;
+    let rem_raises = host.check_body_keep_raises(parents_tf, body, chk_body, &keep, safe_queries)?;
     Ok(!rem_raises)
 }
 
-fn collect_hoisted_ids<H: CteHoistHost>(
-    host: &mut H,
-    q: PgPtr,
-    used: &mut Vec<i32>,
-) -> Result<(), H::Error> {
+fn collect_hoisted_ids<H: CteHoistHost>(host: &mut H, q: PgPtr, used: &mut Vec<i32>) -> Result<(), H::Error> {
     if q.is_none() {
         return Ok(());
     }
@@ -638,8 +560,7 @@ fn hoist_query_sublinks<H: CteHoistHost>(
         if host.node_kind(qual) != crate::pg_ast::PG_NODE_SUBLINK {
             continue;
         }
-        let restated =
-            check_restated && body_no_ctes && host.drop_restated_sublink(qual, owner_ctes)?;
+        let restated = check_restated && body_no_ctes && host.drop_restated_sublink(qual, owner_ctes)?;
         if run_sublink_hoistable(host, qual, restated, owner, target)? {
             let next = alloc_next_hoisted_id(used, *hoisted);
             *hoisted = next;

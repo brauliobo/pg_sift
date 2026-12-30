@@ -128,11 +128,7 @@ fn put_took(w: &mut impl Write, elapsed_us: i64, quiet: bool) {
 
 fn put_parts(w: &mut impl Write, op: &UxOpView<'_>, lead: &str) {
     if op.parts_before > 0 && op.parts_after > 0 {
-        let _ = write!(
-            w,
-            "{lead}compacted {}->{} parts",
-            op.parts_before, op.parts_after
-        );
+        let _ = write!(w, "{lead}compacted {}->{} parts", op.parts_before, op.parts_after);
     }
     if op.granules > 0 {
         let _ = w.write_str(" (");
@@ -213,11 +209,7 @@ pub fn format_maintain_line(op: &UxOpView<'_>, quiet: bool) -> String {
 pub fn format_upgrade_line(op: &UxOpView<'_>, quiet: bool) -> String {
     let mut w = String::new();
     let fb = op.format_before.unwrap_or("");
-    let _ = write!(
-        w,
-        "{} \"{}\": upgraded Format {fb} -> {} (",
-        op.am, op.name, op.format_after
-    );
+    let _ = write!(w, "{} \"{}\": upgraded Format {fb} -> {} (", op.am, op.name, op.format_after);
     write_count(&mut w, op.rows);
     let _ = write!(w, " {}", op.noun);
     if op.parts_after > 0 {
@@ -226,11 +218,7 @@ pub fn format_upgrade_line(op: &UxOpView<'_>, quiet: bool) -> String {
     let _ = w.write_str(", ");
     write_bytes_transition(&mut w, op.bytes_before, op.bytes);
     if op.bytes > 0 && op.bytes_before > op.bytes {
-        let _ = write!(
-            w,
-            ", {:.1}x smaller",
-            (op.bytes_before as f64) / (op.bytes as f64)
-        );
+        let _ = write!(w, ", {:.1}x smaller", (op.bytes_before as f64) / (op.bytes as f64));
     }
     let _ = w.write_char(')');
     put_took(&mut w, op.elapsed_us, quiet);
@@ -239,11 +227,7 @@ pub fn format_upgrade_line(op: &UxOpView<'_>, quiet: bool) -> String {
 
 pub fn format_check_line(op: &UxOpView<'_>, quiet: bool) -> String {
     let mut w = String::new();
-    let _ = write!(
-        w,
-        "sift.check(\"{}\"): ok (Format {}",
-        op.name, op.format_after
-    );
+    let _ = write!(w, "sift.check(\"{}\"): ok (Format {}", op.name, op.format_after);
     if op.parts_after > 0 {
         let _ = write!(w, ", {} parts", op.parts_after);
     }

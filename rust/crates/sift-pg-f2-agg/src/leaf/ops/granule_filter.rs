@@ -1,8 +1,8 @@
 use crate::scan::chunk_filter::{SiftF2CfiltApplyResArgs, sift_f2_cfilt_apply_res};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::HostRel;
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::error::pg_try;
@@ -25,22 +25,11 @@ pub unsafe fn sift_rs_map_month_day_pair(
     if rows <= 0.0 || spec.is_null() {
         return Ok(());
     }
-    let spec_ref = unsafe {
-        &*spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>()
-    };
-    let base_idx = if spec_ref.is_table {
-        ptr::null_mut()
-    } else {
-        base
-    };
+    let spec_ref = unsafe { &*spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>() };
+    let base_idx = if spec_ref.is_table { ptr::null_mut() } else { base };
     let spec_m = spec.cast_mut();
-    let mut rd = leaf::preaggregate::AggSpecRangeDays::new(
-        root.cast(),
-        rel.cast(),
-        heap.cast(),
-        base_idx.cast(),
-        spec_m.cast(),
-    );
+    let mut rd =
+        leaf::preaggregate::AggSpecRangeDays::new(root.cast(), rel.cast(), heap.cast(), base_idx.cast(), spec_m.cast());
     pg_try(|eb| unsafe { rd.call(eb) })?;
     let (full_days, window_days) = (rd.cost0, rd.cost1);
     if !rd.flag0
@@ -64,11 +53,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
         ix_a.index0 = 1; // AccessShareLock
         pg_try(|eb| unsafe { ix_a.call(eb) })?;
         let idx_rel = ix_a.arg0;
-        let mut da = leaf::preaggregate::AggDerivedPreaggCatalogDef::new(
-            heap.cast(),
-            idx_rel.cast(),
-            base.cast(),
-        );
+        let mut da = leaf::preaggregate::AggDerivedPreaggCatalogDef::new(heap.cast(), idx_rel.cast(), base.cast());
         let da_res = pg_try(|eb| unsafe { da.call(eb) });
         let def = da.arg0;
         let mut cl = leaf::primitives::IndexClose::new(1, idx_rel.cast());
@@ -76,10 +61,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
         da_res.and(cl_res)?;
         if !def.is_null() {
             let def_r = unsafe { &*def.cast::<crate::preagg::core::abi::CSiftPreaggIndexSpec>() };
-            if def_r.plan.ncubes > 0
-                && def_r.lookup_decl.is_null()
-                && def_r.group_leaf == group_leaf
-            {
+            if def_r.plan.ncubes > 0 && def_r.lookup_decl.is_null() && def_r.group_leaf == group_leaf {
                 let mut ma = leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast());
                 pg_try(|eb| unsafe { ma.call(eb) })?;
                 if month_oid == 0 && ma.flag0 {
@@ -99,8 +81,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
             let mut va = leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast());
             pg_try(|eb| unsafe { va.call(eb) })?;
             if !va.arg0.is_null()
-                && unsafe { core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes() }
-                    == b"cube_cost_exceeds_raw"
+                && unsafe { core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes() } == b"cube_cost_exceeds_raw"
             {
                 return Ok(());
             }
@@ -131,12 +112,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
-    ctx: *mut c_void,
-    _g: u32,
-    cols: *const c_int,
-    ncols: c_int,
-) -> u64 {
+pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(ctx: *mut c_void, _g: u32, cols: *const c_int, ncols: c_int) -> u64 {
     let ga = unsafe { leaf::preaggregate::Rel::new(ctx).query() };
     let n = ncols.max(0) as usize;
     let cols_sl = unsafe { opt_slice(cols, n) };
@@ -151,15 +127,8 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
         heap_v.extend(cols_sl.iter().map(|&col| col + 1));
         heap_v.as_mut_ptr()
     };
-    let ld = unsafe {
-        leaf::preaggregate::LazyGranuleLoad::new(
-            ga.arg0.cast(),
-            ga.arg2,
-            chunks_ptr.cast(),
-            ncols,
-        )
-        .query()
-    };
+    let ld =
+        unsafe { leaf::preaggregate::LazyGranuleLoad::new(ga.arg0.cast(), ga.arg2, chunks_ptr.cast(), ncols).query() };
     let bytes = ld.value0;
     let _nb = unsafe { leaf::preaggregate::Grans::new(ctx.cast(), bytes).query() };
     bytes
@@ -170,12 +139,7 @@ unsafe fn gran_chunk_ref(rec: *const u8, idx: usize) -> CChunkRef {
     unsafe { ptr::read_unaligned(rec.add(16).cast::<CChunkRef>().add(idx)) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
-    ctx: *mut c_void,
-    _g: u32,
-    dense: bool,
-    bytes: *mut u64,
-) -> bool {
+pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(ctx: *mut c_void, _g: u32, dense: bool, bytes: *mut u64) -> bool {
     let ga = unsafe { leaf::preaggregate::Rel::new(ctx).query() };
     let rel = ga.arg0;
     let scan = ga.arg1;
@@ -215,13 +179,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
         return false;
     }
     let ld = unsafe {
-        leaf::preaggregate::LazyGranuleLoad::new(
-            rel.cast(),
-            lg,
-            want.as_mut_ptr().cast(),
-            want.len() as c_int,
-        )
-        .query()
+        leaf::preaggregate::LazyGranuleLoad::new(rel.cast(), lg, want.as_mut_ptr().cast(), want.len() as c_int).query()
     };
     unsafe { *bytes = ld.value0 };
     let _nb = unsafe { leaf::preaggregate::Grans::new(ctx.cast(), ld.value0).query() };
@@ -232,18 +190,9 @@ pub unsafe extern "C" fn sift_rs_f2_gf_runnable(ctx: *mut c_void, _g: u32, slot:
     let ga = unsafe { leaf::preaggregate::Rel::new(ctx).query() };
     let s = slot as usize;
     unsafe {
-        !opt_slice(ga.arg6.cast::<bool>(), s + 1)
-            .get(s)
-            .copied()
-            .unwrap_or(false)
-            && !opt_slice(ga.arg5.cast::<bool>(), s + 1)
-                .get(s)
-                .copied()
-                .unwrap_or(false)
-            && opt_slice(ga.arg9.cast::<bool>(), s + 1)
-                .get(s)
-                .copied()
-                .unwrap_or(false)
+        !opt_slice(ga.arg6.cast::<bool>(), s + 1).get(s).copied().unwrap_or(false)
+            && !opt_slice(ga.arg5.cast::<bool>(), s + 1).get(s).copied().unwrap_or(false)
+            && opt_slice(ga.arg9.cast::<bool>(), s + 1).get(s).copied().unwrap_or(false)
     }
 }
 #[unsafe(no_mangle)]

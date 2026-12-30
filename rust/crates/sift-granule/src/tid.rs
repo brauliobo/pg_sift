@@ -9,9 +9,8 @@ use sift_codec::{CcAlg, CcChunk, CcKind, decode_bits, encode_bits, encode_chunk}
 use sift_host::{Host, SiftError};
 
 use crate::{
-    CENC_TID_BLOCK, CHUNK_ALL_VALID, ChunkOpts, ChunkRef, CompressTier, cc_policy_tier, corrupt,
-    host_alg_available, host_compress, host_decompress, pad8, put_u16_le, put_u32_le, read_u16_le,
-    read_u32_le, rup8,
+    CENC_TID_BLOCK, CHUNK_ALL_VALID, ChunkOpts, ChunkRef, CompressTier, cc_policy_tier, corrupt, host_alg_available,
+    host_compress, host_decompress, pad8, put_u16_le, put_u32_le, read_u16_le, read_u32_le, rup8,
 };
 
 pub(crate) const TID_MODE_SEQ_DELTA: u8 = 1;
@@ -55,12 +54,7 @@ impl TidBlockHeader {
         if buf.len() < Self::SIZE {
             return Err(corrupt("_tid chunk is shorter than its header"));
         }
-        Ok(Self {
-            mode: buf[0],
-            flags: buf[1],
-            param0: read_u16_le(buf, 2)?,
-            n_patches: read_u32_le(buf, 4)?,
-        })
+        Ok(Self { mode: buf[0], flags: buf[1], param0: read_u16_le(buf, 2)?, n_patches: read_u32_le(buf, 4)? })
     }
 }
 
@@ -73,19 +67,10 @@ const fn bits_for(v: u64) -> u32 {
 
 #[inline]
 fn offset_guess(blk: &[u32], offs: &[i64], i: usize) -> i64 {
-    if i > 0 && blk[i] == blk[i - 1] {
-        offs[i - 1] + 1
-    } else {
-        1
-    }
+    if i > 0 && blk[i] == blk[i - 1] { offs[i - 1] + 1 } else { 1 }
 }
 
-fn cc_blob_put_ints<H: Host>(
-    out: &mut Vec<u8>,
-    vals: &[i64],
-    opt: &ChunkOpts,
-    host: &H,
-) -> Result<(), SiftError> {
+fn cc_blob_put_ints<H: Host>(out: &mut Vec<u8>, vals: &[i64], opt: &ChunkOpts, host: &H) -> Result<(), SiftError> {
     let pol = cc_policy_tier(opt.tier, opt.alg);
     let mut blob = Vec::new();
     encode_chunk(&mut blob, CcKind::Int, vals, None, &pol, host)?;
@@ -125,11 +110,7 @@ fn unpack_frame(src: &[u8], width: u8, out: &mut [u32; TID_MINI]) {
         out.fill(0);
         return;
     }
-    let mask = if w >= 32 {
-        u64::from(u32::MAX)
-    } else {
-        (1u64 << w) - 1
-    };
+    let mask = if w >= 32 { u64::from(u32::MAX) } else { (1u64 << w) - 1 };
     let mut acc = 0u64;
     let mut nbits = 0usize;
     let mut rest = src;
@@ -167,27 +148,14 @@ fn frame_width(v: &[u32], cnt: usize) -> u8 {
     best as u8
 }
 
-fn put_seq_delta<H: Host>(
-    out: &mut Vec<u8>,
-    blk: &[u32],
-    opt: &ChunkOpts,
-    host: &H,
-) -> Result<(), SiftError> {
+fn put_seq_delta<H: Host>(out: &mut Vec<u8>, blk: &[u32], opt: &ChunkOpts, host: &H) -> Result<(), SiftError> {
     let mut v = Vec::with_capacity(blk.len());
     v.push(i64::from(blk[0]));
-    v.extend(
-        blk.windows(2)
-            .map(|w| zigzag(i64::from(w[1]) - i64::from(w[0])) as i64),
-    );
+    v.extend(blk.windows(2).map(|w| zigzag(i64::from(w[1]) - i64::from(w[0])) as i64));
     cc_blob_put_ints(out, &v, opt, host)
 }
 
-fn put_blk_dict<H: Host>(
-    out: &mut Vec<u8>,
-    blk: &[u32],
-    opt: &ChunkOpts,
-    host: &H,
-) -> Result<Option<u16>, SiftError> {
+fn put_blk_dict<H: Host>(out: &mut Vec<u8>, blk: &[u32], opt: &ChunkOpts, host: &H) -> Result<Option<u16>, SiftError> {
     let mut sorted = blk.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
@@ -277,11 +245,7 @@ fn put_linear<H: Host>(
 ) -> Result<u16, SiftError> {
     let mx = offs.iter().copied().max().unwrap_or(0);
     let stride = mx + 1;
-    let slot: Vec<i64> = blk
-        .iter()
-        .zip(offs.iter())
-        .map(|(&b, &o)| i64::from(b) * stride + o)
-        .collect();
+    let slot: Vec<i64> = blk.iter().zip(offs.iter()).map(|(&b, &o)| i64::from(b) * stride + o).collect();
     cc_blob_put_ints(out, &slot, opt, host)?;
     Ok(mx as u16)
 }
@@ -342,9 +306,7 @@ fn put_offsets<H: Host>(
     opt: &ChunkOpts,
     host: &H,
 ) -> Result<u8, SiftError> {
-    let miss: Vec<_> = (0..offs.len())
-        .map(|i| zigzag(offs[i] - offset_guess(blk, offs, i)) as i64)
-        .collect();
+    let miss: Vec<_> = (0..offs.len()).map(|i| zigzag(offs[i] - offset_guess(blk, offs, i)) as i64).collect();
     let mut raw = Vec::new();
     let mut guessed = Vec::new();
     cc_blob_put_ints(&mut raw, offs, opt, host)?;
@@ -480,17 +442,10 @@ fn get_ints_head<H: Host>(
     out: &mut [i64],
     host: &H,
 ) -> Result<usize, SiftError> {
-    let slice = body
-        .get(pos..)
-        .ok_or_else(|| corrupt("_tid chunk ends before its streams"))?;
-    let blen = sift_abi::bytes::try_u32_at(slice, 0)
-        .ok_or_else(|| corrupt("_tid codec blob truncated"))? as usize;
+    let slice = body.get(pos..).ok_or_else(|| corrupt("_tid chunk ends before its streams"))?;
+    let blen = sift_abi::bytes::try_u32_at(slice, 0).ok_or_else(|| corrupt("_tid codec blob truncated"))? as usize;
     let payload = slice
-        .get(
-            8..8usize
-                .checked_add(blen)
-                .ok_or_else(|| corrupt("_tid codec blob overflow"))?,
-        )
+        .get(8..8usize.checked_add(blen).ok_or_else(|| corrupt("_tid codec blob overflow"))?)
         .ok_or_else(|| corrupt("_tid codec blob out of bounds"))?;
     let whole = 8usize
         .checked_add(rup8(blen))
@@ -506,9 +461,7 @@ fn get_ints_head<H: Host>(
 }
 
 fn block_at(base: i64, delta: i64) -> Result<u32, SiftError> {
-    let v = base
-        .checked_add(delta)
-        .ok_or_else(|| corrupt("_tid heap block overflow"))?;
+    let v = base.checked_add(delta).ok_or_else(|| corrupt("_tid heap block overflow"))?;
     u32::try_from(v).map_err(|_| corrupt("_tid heap block past 32 bits"))
 }
 
@@ -522,9 +475,7 @@ fn get_pfor_frames(
 ) -> Result<usize, SiftError> {
     let nmb = n.div_ceil(TID_MINI);
     let hdr_bytes = rup8(nmb * 5);
-    let mut at = pos
-        .checked_add(hdr_bytes)
-        .ok_or_else(|| corrupt("_tid pfor header overflow"))?;
+    let mut at = pos.checked_add(hdr_bytes).ok_or_else(|| corrupt("_tid pfor header overflow"))?;
     if at > body.len() {
         return Err(corrupt("_tid pfor header does not fit chunk"));
     }
@@ -538,14 +489,9 @@ fn get_pfor_frames(
         }
         data_bytes += 16 * usize::from(width);
     }
-    let patch_bytes = (npatches as usize)
-        .checked_mul(TID_PATCH_BYTES)
-        .ok_or_else(|| corrupt("_tid patch size overflow"))?;
-    if at
-        .checked_add(data_bytes)
-        .and_then(|x| x.checked_add(patch_bytes))
-        .is_none_or(|end| end > body.len())
-    {
+    let patch_bytes =
+        (npatches as usize).checked_mul(TID_PATCH_BYTES).ok_or_else(|| corrupt("_tid patch size overflow"))?;
+    if at.checked_add(data_bytes).and_then(|x| x.checked_add(patch_bytes)).is_none_or(|end| end > body.len()) {
         return Err(corrupt("_tid frames and patches do not fit chunk"));
     }
     let mut frame_vals = [0u32; TID_MINI];
@@ -555,11 +501,7 @@ fn get_pfor_frames(
         let from = m * TID_MINI;
         let cnt = TID_MINI.min(n - from);
         if from < w {
-            unpack_frame(
-                &body[at..at + 16 * usize::from(width)],
-                width,
-                &mut frame_vals,
-            );
+            unpack_frame(&body[at..at + 16 * usize::from(width)], width, &mut frame_vals);
             for i in 0..cnt {
                 blk[from + i] = base.wrapping_add(frame_vals[i]);
             }
@@ -624,8 +566,7 @@ pub fn decode_tids_head<H: Host>(
             pos = get_ints_head(body, pos, nd as u32, nd, &mut dict, host)?;
             pos = get_ints_head(body, pos, n as u32, w, &mut scratch, host)?;
             for i in 0..w {
-                let idx = usize::try_from(scratch[i])
-                    .map_err(|_| corrupt("_tid block dict index negative"))?;
+                let idx = usize::try_from(scratch[i]).map_err(|_| corrupt("_tid block dict index negative"))?;
                 if idx >= nd {
                     return Err(corrupt("_tid block dict index out of bounds"));
                 }
@@ -634,10 +575,7 @@ pub fn decode_tids_head<H: Host>(
         }
         TID_MODE_PFOR_MINI => {
             if usize::from(h.param0) != TID_MINI {
-                return Err(corrupt(format!(
-                    "_tid chunk has frames of {} rows",
-                    h.param0
-                )));
+                return Err(corrupt(format!("_tid chunk has frames of {} rows", h.param0)));
             }
             if (h.flags & TID_PFOR_ZSTD) != 0 {
                 if pos + 8 > body.len() {
@@ -649,12 +587,7 @@ pub fn decode_tids_head<H: Host>(
                     return Err(corrupt("_tid compressed frames out of bounds"));
                 }
                 let mut raw = vec![0u8; raw_len];
-                host_decompress(
-                    host,
-                    CcAlg::Zstd,
-                    &body[pos + 8..pos + 8 + comp_len],
-                    &mut raw,
-                )?;
+                host_decompress(host, CcAlg::Zstd, &body[pos + 8..pos + 8 + comp_len], &mut raw)?;
                 let _ = get_pfor_frames(&raw, 0, n, w, h.n_patches, &mut blk)?;
                 pos += 8 + rup8(comp_len);
             } else {
@@ -692,8 +625,7 @@ pub fn decode_tids_head<H: Host>(
             }
             pos = get_ints_head(body, pos + 16 + rup8(blen), n as u32, w, &mut scratch, host)?;
             for i in 0..w {
-                let r = usize::try_from(scratch[i])
-                    .map_err(|_| corrupt("_tid bitmap rank negative"))?;
+                let r = usize::try_from(scratch[i]).map_err(|_| corrupt("_tid bitmap rank negative"))?;
                 if r >= dict.len() {
                     return Err(corrupt("_tid bitmap rank out of bounds"));
                 }
@@ -709,14 +641,8 @@ pub fn decode_tids_head<H: Host>(
     for i in 0..w {
         let mut off = scratch[i];
         if (h.flags & TID_OFFS_GUESSED) != 0 {
-            let prev = if i > 0 && blk[i] == blk[i - 1] {
-                (out[i - 1] & 0xFFFF) as i64 + 1
-            } else {
-                1
-            };
-            off = prev
-                .checked_add(unzigzag(off as u64))
-                .ok_or_else(|| corrupt("_tid guessed offset overflow"))?;
+            let prev = if i > 0 && blk[i] == blk[i - 1] { (out[i - 1] & 0xFFFF) as i64 + 1 } else { 1 };
+            off = prev.checked_add(unzigzag(off as u64)).ok_or_else(|| corrupt("_tid guessed offset overflow"))?;
         }
         out[i] = (u64::from(blk[i]) << 16) | ((off as u64) & 0xFFFF);
     }
@@ -728,11 +654,7 @@ pub fn decode_tids_head<H: Host>(
 fn linear_tids_err(slots: &[i64], limit: u64) -> SiftError {
     for &slot in slots {
         if (slot as u64) >= limit {
-            return corrupt(if slot < 0 {
-                "_tid linear slot negative"
-            } else {
-                "_tid linear block exceeds 32 bits"
-            });
+            return corrupt(if slot < 0 { "_tid linear slot negative" } else { "_tid linear block exceeds 32 bits" });
         }
     }
     corrupt("_tid linear block exceeds 32 bits")

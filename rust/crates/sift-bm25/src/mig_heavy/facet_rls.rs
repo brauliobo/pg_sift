@@ -28,10 +28,8 @@ pub struct BatchResult {
 
 fn offsets(mask: &[u64; SIFT_OFFMASK_WORDS]) -> impl Iterator<Item = usize> + '_ {
     mask.iter().enumerate().flat_map(|(w, &bits)| {
-        core::iter::successors((bits != 0).then_some(bits), |m| {
-            (m & (m - 1) != 0).then_some(m & (m - 1))
-        })
-        .map(move |m| w * 64 + m.trailing_zeros() as usize)
+        core::iter::successors((bits != 0).then_some(bits), |m| (m & (m - 1) != 0).then_some(m & (m - 1)))
+            .map(move |m| w * 64 + m.trailing_zeros() as usize)
     })
 }
 

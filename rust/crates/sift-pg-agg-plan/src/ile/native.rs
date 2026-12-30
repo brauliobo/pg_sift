@@ -70,11 +70,7 @@ leaf!(sift_ile_alloc(arg0: Ptr, arg1: u64, arg2: bool), err; alloc_ptr -> Ptr = 
 #[inline]
 pub(crate) fn append_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
     // SAFETY: `arg0` is a PG `List*` (or null) and `arg1` is a list element pointer.
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::lappend(arg0.cast(), arg1.cast()).cast()
-        })
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(arg0.cast(), arg1.cast()).cast()) }
 }
 #[inline]
 pub(super) fn append_int_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
@@ -95,11 +91,7 @@ leaf!(
     bind_bool -> bool = |out| out[0] != 0
 );
 #[inline]
-pub(super) fn bitmap_bool(
-    arg0: impl HostWord,
-    arg1: impl HostWord,
-    arg2: impl HostWord,
-) -> Result<bool, SiftError> {
+pub(super) fn bitmap_bool(arg0: impl HostWord, arg1: impl HostWord, arg2: impl HostWord) -> Result<bool, SiftError> {
     let (a, op, b) = (arg0.word(), arg1.word(), arg2.word());
     Ok(unsafe {
         match op {
@@ -113,12 +105,7 @@ pub(super) fn bitmap_bool(
                 false
             }
             0 | 3 => sys::pg_bitmap_words(a as *const _).iter().any(|&w| w != 0),
-            _ => {
-                sift_pg_base::pg::ast::bms_iter(a as *const _)
-                    .find(|&x| x > b as i32)
-                    .unwrap_or(-1)
-                    != 0
-            }
+            _ => sift_pg_base::pg::ast::bms_iter(a as *const _).find(|&x| x > b as i32).unwrap_or(-1) != 0,
         }
     })
 }
@@ -207,19 +194,10 @@ leaf!(
     copy_index_raw -> LeafOutput = |out| out
 );
 #[inline]
-pub(super) fn cost(
-    arg0: Ptr,
-    arg1: impl HostWord,
-    arg2: impl HostWord,
-    arg3: impl HostWord,
-) -> Result<u64, SiftError> {
+pub(super) fn cost(arg0: Ptr, arg1: impl HostWord, arg2: impl HostWord, arg3: impl HostWord) -> Result<u64, SiftError> {
     unsafe {
         sys::pg_set_path_rows(arg0.cast(), f64::from_bits(arg1.word()));
-        sys::pg_path_set_costs(
-            arg0.cast(),
-            f64::from_bits(arg2.word()),
-            f64::from_bits(arg3.word()),
-        );
+        sys::pg_path_set_costs(arg0.cast(), f64::from_bits(arg2.word()), f64::from_bits(arg3.word()));
     }
     Ok(0)
 }
@@ -521,18 +499,11 @@ pub(super) fn rte_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> 
         let rtes = sift_pg_sys::pg_planner_rtes(p);
         if !rtes.is_null() {
             let sz = sift_pg_sys::pg_planner_rel_count(p).max(0) as usize;
-            return Ok(if idx < sz {
-                (*rtes.add(idx)).cast()
-            } else {
-                core::ptr::null_mut()
-            });
+            return Ok(if idx < sz { (*rtes.add(idx)).cast() } else { core::ptr::null_mut() });
         }
         let parse = sift_pg_sys::pg_planner_parse(p);
         let rtable = sift_pg_sys::pg_query_rtable(parse);
-        Ok(
-            sift_pg_sys::pg_list_nth_ptr::<sift_abi::PgNode>(rtable, idx - 1)
-                .unwrap_or(core::ptr::null_mut()),
-        )
+        Ok(sift_pg_sys::pg_list_nth_ptr::<sift_abi::PgNode>(rtable, idx - 1).unwrap_or(core::ptr::null_mut()))
     }
 }
 #[inline]
@@ -615,14 +586,7 @@ pub(super) fn var_ptr(
     arg4: impl HostWord,
     arg5: impl HostWord,
 ) -> Result<Ptr, SiftError> {
-    host_pg::make_var(
-        arg0.word(),
-        arg1.word() as i64,
-        arg2.word(),
-        arg3.word() as i64,
-        arg4.word(),
-        arg5.word(),
-    )
+    host_pg::make_var(arg0.word(), arg1.word() as i64, arg2.word(), arg3.word() as i64, arg4.word(), arg5.word())
 }
 leaf!(sift_ile_var_att(arg0: Ptr, arg1: u64); var_att -> u64 = |out| out[0]);
 leaf!(
@@ -678,11 +642,7 @@ pub(super) fn rebase_var(node: u64) -> Result<u64, SiftError> {
 pub(super) fn rte_alias(node: u64) -> Result<Ptr, SiftError> {
     Ok(unsafe {
         let eref = sys::pg_rte_eref(node as *const _);
-        if eref.is_null() {
-            ptr::null_mut()
-        } else {
-            sys::pg_alias_name(eref.cast()).cast()
-        }
+        if eref.is_null() { ptr::null_mut() } else { sys::pg_alias_name(eref.cast()).cast() }
     })
 }
 

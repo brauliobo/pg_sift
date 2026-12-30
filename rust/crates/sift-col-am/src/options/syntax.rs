@@ -23,18 +23,12 @@ pub fn parse_compression_policy(value: &str) -> Result<CompressionPolicy, SiftEr
         if let Some((col, algo_str)) = entry.split_once('=') {
             let (col_name, rest) = ident_take(col, "=")?;
             if col_name.is_empty() || !rest.is_empty() {
-                return Err(SiftError::invalid(format!(
-                    "invalid compression option \"{value}\": empty column name"
-                )));
+                return Err(SiftError::invalid(format!("invalid compression option \"{value}\": empty column name")));
             }
-            policy
-                .per_column
-                .push((col_name, CompressionAlgo::parse(algo_str)?));
+            policy.per_column.push((col_name, CompressionAlgo::parse(algo_str)?));
         } else {
             if seen_default {
-                return Err(SiftError::invalid(format!(
-                    "invalid compression option \"{value}\": duplicate default"
-                )));
+                return Err(SiftError::invalid(format!("invalid compression option \"{value}\": duplicate default")));
             }
             seen_default = true;
             policy.default = CompressionAlgo::parse(entry)?;

@@ -5,14 +5,10 @@
 //! `src/bm25/posting/{tf.h,window.h}`.
 
 use crate::SIFT_BLKS_PER_SB;
-use crate::dict::{
-    SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE,
-};
+use crate::dict::{SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE};
 use crate::posting::postw_logic::{CGroupScore, CListRestart, CTfCkpt, CWinDirEnt};
 use crate::posting::postw_spool_driver::SIFT_F_POFF64;
-use crate::posting::{
-    SIFT_GS_ALL_TF1, SIFT_GS_BLKBOUND, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW,
-};
+use crate::posting::{SIFT_GS_ALL_TF1, SIFT_GS_BLKBOUND, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW};
 use crate::varint::get_u24;
 use sift_abi::bytes::u32_at;
 
@@ -105,11 +101,7 @@ pub(crate) fn tf_ckpt_find(ckpts: &[CTfCkpt], gidx: u32) -> Option<CTfCkpt> {
         return Some(ckpts[gidx as usize]);
     }
     let idx = ckpts.partition_point(|c| c.group_idx < gidx);
-    if idx < ckpts.len() && ckpts[idx].group_idx == gidx {
-        Some(ckpts[idx])
-    } else {
-        None
-    }
+    if idx < ckpts.len() && ckpts[idx].group_idx == gidx { Some(ckpts[idx]) } else { None }
 }
 
 /// Seeks a resident LIST TF stream to rank `r`, using Format 11 `restarts` if closer than `next`.
@@ -122,22 +114,14 @@ pub fn list_tf_seek(
     nib: &[u8],
     nnib: u32,
 ) -> Result<CTfPos, i32> {
-    let mut pos = if next.rank <= r {
-        next
-    } else {
-        CTfPos::default()
-    };
+    let mut pos = if next.rank <= r { next } else { CTfPos::default() };
     let step = SIFT_LIST_RESTART_STEP as u32;
     if !restarts.is_empty() && r >= step {
         let ri = ((r / step) - 1).min((restarts.len() - 1) as u32);
         let rr = (ri + 1) * step;
         if rr > pos.rank {
             let rec = restarts[ri as usize];
-            pos = CTfPos {
-                rank: rr,
-                nib: rec.nib_base,
-                esc: rec.esc_base,
-            };
+            pos = CTfPos { rank: rr, nib: rec.nib_base, esc: rec.esc_base };
         }
     }
     if r > pos.rank {
@@ -187,11 +171,7 @@ pub fn grouped_block_tf_seek(
     nnib: u32,
 ) -> Result<CTfPos, i32> {
     let mut start_r = 0u32;
-    let mut pos = CTfPos {
-        rank: base,
-        nib: gs.nib_base,
-        esc: gs.esc_base,
-    };
+    let mut pos = CTfPos { rank: base, nib: gs.nib_base, esc: gs.esc_base };
     if blk_rank > 0
         && (gs.flags & SIFT_GS_TF_CKPT) != 0
         && !ckpts.is_empty()
@@ -256,17 +236,12 @@ pub fn expand_bounds(keys: &[u32], score: &[CGroupScore], rows: &[u8], out: &mut
         b.gid = keys[j] >> 8;
         b.bound = sc.bound;
         if (sc.flags & SIFT_GS_BLKBOUND) != 0 {
-            b.blk_bound
-                .copy_from_slice(&rows[row_off..row_off + SIFT_BLKS_PER_SB]);
+            b.blk_bound.copy_from_slice(&rows[row_off..row_off + SIFT_BLKS_PER_SB]);
             row_off += SIFT_BLKS_PER_SB;
         } else if sc.blk_mask != 0 {
             let mask = sc.blk_mask;
             for k in 0..SIFT_BLKS_PER_SB {
-                b.blk_bound[k] = if (mask & (1u16 << k)) != 0 {
-                    b.bound
-                } else {
-                    0
-                };
+                b.blk_bound[k] = if (mask & (1u16 << k)) != 0 { b.bound } else { 0 };
             }
         } else {
             b.blk_bound.fill(b.bound);
@@ -302,10 +277,7 @@ pub fn post_check_mem(
 
     let Some(blob) = blob else {
         for i in 0..(df as usize) {
-            if inline_tf[i] == 0
-                || (i > 0 && inline_keys[i] <= inline_keys[i - 1])
-                || (all_tf1 && inline_tf[i] != 1)
-            {
+            if inline_tf[i] == 0 || (i > 0 && inline_keys[i] <= inline_keys[i - 1]) || (all_tf1 && inline_tf[i] != 1) {
                 return false;
             }
         }
@@ -343,11 +315,7 @@ pub fn post_check_mem(
     let groups = ng.max(1) as usize;
 
     for g in 0..groups {
-        let hi = if gs.is_some() {
-            u32_at(blob, base_off + (g + 1) * 4)
-        } else {
-            df
-        };
+        let hi = if gs.is_some() { u32_at(blob, base_off + (g + 1) * 4) } else { df };
         let gstart = r;
         let gnib = nib;
         let mut tf1 = true;
@@ -401,9 +369,7 @@ pub fn post_check_mem(
                 for (ci, &cr_v) in cr.iter().enumerate() {
                     let cn = l1_count(l1, gstart, cr_v);
                     let ce = escapes_from(nib_s, gnib, cn);
-                    if get_u24(tf_ckpts[ck_i].nib_rel[ci]) != cn
-                        || get_u24(tf_ckpts[ck_i].esc_rel[ci]) != ce
-                    {
+                    if get_u24(tf_ckpts[ck_i].nib_rel[ci]) != cn || get_u24(tf_ckpts[ck_i].esc_rel[ci]) != ce {
                         return false;
                     }
                 }
@@ -443,11 +409,7 @@ pub fn post_check_mem(
         for (ri, &rec) in list_restarts.iter().enumerate() {
             let rr = ((ri as u32) + 1) * (SIFT_LIST_RESTART_STEP as u32);
             let cn = if all_tf1 { 0 } else { l1_count(l1, 0, rr) };
-            let ce = if all_tf1 {
-                0
-            } else {
-                escapes_from(nib_s, 0, cn)
-            };
+            let ce = if all_tf1 { 0 } else { escapes_from(nib_s, 0, cn) };
             if rec.codec_off >= codec_len
                 || (ri > 0 && rec.codec_off <= prev.codec_off)
                 || (ri > 0 && rec.prev_key <= prev.prev_key)
@@ -485,11 +447,7 @@ pub const fn post_fmt11_bytes(flags: u8, nlist_restart: u32, nwin: u32, ntf_ckpt
     if (flags & SIFT_TERM_FMT11) == 0 {
         return 0;
     }
-    if (flags & 0x01) != 0 {
-        (nlist_restart as u64) * 24
-    } else {
-        8 + (nwin as u64) * 8 + (ntf_ckpts as u64) * 24
-    }
+    if (flags & 0x01) != 0 { (nlist_restart as u64) * 24 } else { 8 + (nwin as u64) * 8 + (ntf_ckpts as u64) * 24 }
 }
 
 /// Computes and validates `post_stream_finish` offsets (`posting.c`).
@@ -543,11 +501,7 @@ pub(crate) fn stream_tf_after_l1(
     ee: u64,
     exact_group: bool,
 ) -> Option<(u32, u32, usize, u64)> {
-    let skip_nib = if skip_r > 0 {
-        l1_count(l1, l1_bit_off, skip_r)
-    } else {
-        0
-    };
+    let skip_nib = if skip_r > 0 { l1_count(l1, l1_bit_off, skip_r) } else { 0 };
     let blk_nn = l1_count(l1, l1_bit_off + skip_r, blk_cnt);
     if skip_nib > ne - start_nib || blk_nn > ne - start_nib - skip_nib {
         return None;
@@ -559,8 +513,7 @@ pub(crate) fn stream_tf_after_l1(
         let nb = u64::from(start_nib + skip_nib + blk_nn).div_ceil(2) - u64::from(start_nib) / 2;
         (nb as usize, u64::from(start_nib) / 2)
     } else if blk_nn > 0 {
-        let nb = u64::from(start_nib + skip_nib + blk_nn).div_ceil(2)
-            - u64::from(start_nib + skip_nib) / 2;
+        let nb = u64::from(start_nib + skip_nib + blk_nn).div_ceil(2) - u64::from(start_nib + skip_nib) / 2;
         (nb as usize, u64::from(start_nib + skip_nib) / 2)
     } else {
         (0usize, u64::from(start_nib + skip_nib) / 2)
@@ -617,33 +570,18 @@ const SIFT_KERN_PAD_USIZE: usize = 64;
 #[inline]
 #[must_use]
 pub const fn post_blob_len(flags: u8, post_len: u64, pos_len: u64) -> Option<u64> {
-    let pos = if (flags & SIFT_TERM_POS) != 0 {
-        pos_len
-    } else {
-        0
-    };
-    if pos > post_len {
-        None
-    } else {
-        Some(post_len - pos)
-    }
+    let pos = if (flags & SIFT_TERM_POS) != 0 { pos_len } else { 0 };
+    if pos > post_len { None } else { Some(post_len - pos) }
 }
 
 /// True when a posting list should stream on demand rather than loading the whole blob
 /// (`post_stream_preferred` in `src/bm25/bridge/posting.c`).
 #[inline]
 #[must_use]
-pub const fn post_stream_preferred(
-    flags: u8,
-    df: u32,
-    blob_len: usize,
-    blob_keep_min: usize,
-    can_keep: bool,
-) -> bool {
+pub const fn post_stream_preferred(flags: u8, df: u32, blob_len: usize, blob_keep_min: usize, can_keep: bool) -> bool {
     let list_restarts = (df as usize) / SIFT_LIST_RESTART_STEP;
     let can_stream = (flags & SIFT_TERM_INLINE) == 0
-        && ((flags & SIFT_TERM_SPARSE) == 0
-            || ((flags & SIFT_TERM_FMT11) != 0 && list_restarts > 0));
+        && ((flags & SIFT_TERM_SPARSE) == 0 || ((flags & SIFT_TERM_FMT11) != 0 && list_restarts > 0));
     can_stream && blob_len >= blob_keep_min && !can_keep
 }
 
@@ -653,8 +591,7 @@ pub const fn post_stream_preferred(
 pub fn post_cursor_buf_size(flags: u8, df: u32) -> usize {
     let full = SIFT_GRP_BYTES_USIZE + SIFT_KERN_PAD_USIZE;
     if (flags & (SIFT_TERM_INLINE | SIFT_TERM_SPARSE)) != 0 {
-        let small =
-            (df.min(SIFT_GROUP_PAGES_U32) as usize) * SIFT_MAX_W_USIZE + SIFT_KERN_PAD_USIZE;
+        let small = (df.min(SIFT_GROUP_PAGES_U32) as usize) * SIFT_MAX_W_USIZE + SIFT_KERN_PAD_USIZE;
         full.min(small)
     } else {
         full
@@ -707,11 +644,7 @@ pub fn post_bmw128_ub_params(
     let blo = rank_lo >> 7;
     let bhi = ((hi - 1) >> 7).min(nbmw - 1);
     let k1_1mb = k1 * (1.0_f32 - b);
-    let k1_b_inv = if avgdl > 0.0_f32 {
-        (k1 * b) / avgdl
-    } else {
-        0.0_f32
-    };
+    let k1_b_inv = if avgdl > 0.0_f32 { (k1 * b) / avgdl } else { 0.0_f32 };
     Some((blo, bhi - blo + 1, k1_1mb, k1_b_inv))
 }
 
@@ -727,10 +660,6 @@ pub fn post_bounds_span_plan(has_blob: bool, df: u32, lo: u32, hi: u32) -> (i32,
     if use_span && df > hi - lo {
         return (1, (hi - lo + 1) as usize);
     }
-    let cap = if use_span {
-        (df as usize).min((hi - lo + 1) as usize)
-    } else {
-        (df as usize).max(1)
-    };
+    let cap = if use_span { (df as usize).min((hi - lo + 1) as usize) } else { (df as usize).max(1) };
     (0, cap)
 }

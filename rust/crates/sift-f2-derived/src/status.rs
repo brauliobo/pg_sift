@@ -45,11 +45,7 @@ impl SiftDerivedDirty {
     /// Whether nothing at all can have changed, so only column deltas could leave work.
     #[must_use]
     pub const fn quiet(&self) -> bool {
-        !self.base_behind
-            && !self.resume_pending
-            && !self.lookup_dirty
-            && !self.lookup_unknown
-            && !self.pairs_dirty
+        !self.base_behind && !self.resume_pending && !self.lookup_dirty && !self.lookup_unknown && !self.pairs_dirty
     }
 
     const fn has_work(&self) -> bool {
@@ -105,22 +101,11 @@ impl SiftDerivedDirty {
     fn exact_lag(&self, scope: bool, needs: bool, pairs: bool, label: &str) -> Option<String> {
         let (parts, granules) = (self.dirty_parts, self.dirty_granules);
         let (bytes, lag) = (self.est_rewrite_bytes, self.version_lag);
-        let mode = if self.full_rebuild {
-            "full rebuild"
-        } else {
-            "incremental refresh"
-        };
-        let counts = format!(
-            "({parts} dirty part(s), {granules} dirty granule(s), ~{bytes} bytes to rewrite)"
-        );
+        let mode = if self.full_rebuild { "full rebuild" } else { "incremental refresh" };
+        let counts = format!("({parts} dirty part(s), {granules} dirty granule(s), ~{bytes} bytes to rewrite)");
         if self.base_behind && (self.has_work() || (!scope && needs)) {
-            let head =
-                format!("Derived index needs {mode}, {lag} manifest version(s) behind its base");
-            return Some(if self.has_work() {
-                format!("{head} {counts}")
-            } else {
-                head
-            });
+            let head = format!("Derived index needs {mode}, {lag} manifest version(s) behind its base");
+            return Some(if self.has_work() { format!("{head} {counts}") } else { head });
         }
         if !scope && self.only_lookups() {
             let (lp, lg) = (self.lookup_dirty_parts, self.lookup_dirty_granules);
@@ -139,8 +124,7 @@ impl SiftDerivedDirty {
                 "Derived index is behind changes to its pairs relation".to_owned()
             });
         }
-        self.has_work()
-            .then(|| format!("Derived index needs {mode} behind its base {counts}"))
+        self.has_work().then(|| format!("Derived index needs {mode} behind its base {counts}"))
     }
 
     fn estimated_lag(&self, scope: bool, needs: bool) -> Option<String> {
@@ -213,15 +197,10 @@ pub fn maint_due(i: DueInput, d: &SiftDerivedDirty) -> Option<&'static CStr> {
         || d.dirty_granules > 0
         || d.dirty_parts > 0;
     if owed {
-        return Some(if i.scope {
-            c"scope_refresh"
-        } else {
-            c"derived_refresh"
-        });
+        return Some(if i.scope { c"scope_refresh" } else { c"derived_refresh" });
     }
     let high_water = u32::try_from(i.high_water.max(0)).unwrap_or(u32::MAX);
-    (tail_enough(i.reusable_blocks, high_water, false)
-        && (i.tail_blocks > 0 || i.rel_blocks > i.high_water))
+    (tail_enough(i.reusable_blocks, high_water, false) && (i.tail_blocks > 0 || i.rel_blocks > i.high_water))
         .then_some(c"tail_shrink")
 }
 
@@ -245,23 +224,13 @@ pub const fn state_label(state: u8, failures: u32, busy: bool) -> &'static CStr 
 
 /// Whether one planned part can be refreshed without rebuilding all of it.
 #[must_use]
-pub const fn part_is_incremental(
-    reuse: bool,
-    has_lineage: bool,
-    ngranules: u32,
-    dirty_granules: u32,
-) -> bool {
+pub const fn part_is_incremental(reuse: bool, has_lineage: bool, ngranules: u32, dirty_granules: u32) -> bool {
     reuse || has_lineage || (ngranules > 0 && dirty_granules < ngranules)
 }
 
 /// Whether status may report the dirty granules the last refresh recorded.
 #[must_use]
-pub const fn cached_diag_applies(
-    ready: bool,
-    d: &SiftDerivedDirty,
-    synced: u64,
-    base: u64,
-) -> bool {
+pub const fn cached_diag_applies(ready: bool, d: &SiftDerivedDirty, synced: u64, base: u64) -> bool {
     if !ready {
         return base == synced;
     }

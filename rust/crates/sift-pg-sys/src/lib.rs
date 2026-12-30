@@ -55,10 +55,7 @@ pub unsafe fn pg_list_len(list: *const List) -> usize {
 #[inline(always)]
 pub unsafe fn pg_list_nth_ptr<T>(list: *const List, index: usize) -> Option<*mut T> {
     // SAFETY: the list contains pointer cells.
-    unsafe {
-        pg_list_nth_cell(list, index)
-            .map(|cell| cell.byte_add(pg_layout().cell_ptr).cast::<*mut T>().read())
-    }
+    unsafe { pg_list_nth_cell(list, index).map(|cell| cell.byte_add(pg_layout().cell_ptr).cast::<*mut T>().read()) }
 }
 
 /// # Safety
@@ -66,10 +63,7 @@ pub unsafe fn pg_list_nth_ptr<T>(list: *const List, index: usize) -> Option<*mut
 #[inline(always)]
 pub unsafe fn pg_list_nth_cell(list: *const List, index: usize) -> Option<*mut ListCell> {
     // SAFETY: the indexed cell exists when index is below the live list length.
-    unsafe {
-        (index < pg_list_len(list))
-            .then(|| pg_list_elements(list).byte_add(index * pg_layout().size_listcell))
-    }
+    unsafe { (index < pg_list_len(list)).then(|| pg_list_elements(list).byte_add(index * pg_layout().size_listcell)) }
 }
 
 /// # Safety
@@ -79,9 +73,7 @@ pub unsafe fn pg_path_set_costs(path: *mut Path, startup: f64, total: f64) {
     let layout = pg_layout();
     // SAFETY: The host supplies both Cost offsets for this writable path.
     unsafe {
-        path.byte_add(layout.path_startup)
-            .cast::<f64>()
-            .write(startup);
+        path.byte_add(layout.path_startup).cast::<f64>().write(startup);
         path.byte_add(layout.path_total).cast::<f64>().write(total);
     }
 }
@@ -89,16 +81,12 @@ pub unsafe fn pg_path_set_costs(path: *mut Path, startup: f64, total: f64) {
 /// # Safety
 /// The descriptor must be live and index must name one of its attributes.
 #[inline(always)]
-pub unsafe fn pg_tupdesc_full_attr(
-    desc: *const TupleDescData,
-    index: usize,
-) -> *const FormData_pg_attribute {
+pub unsafe fn pg_tupdesc_full_attr(desc: *const TupleDescData, index: usize) -> *const FormData_pg_attribute {
     let layout = pg_layout();
     // SAFETY: The full attributes follow any compact array in the live descriptor.
     unsafe {
         let compact = pg_tupdesc_natts(desc) as usize * layout.compact_attr_stride;
-        desc.byte_add(layout.attrs_offset + compact + index * layout.size_formdata_pg_attribute)
-            .cast()
+        desc.byte_add(layout.attrs_offset + compact + index * layout.size_formdata_pg_attribute).cast()
     }
 }
 
@@ -203,20 +191,12 @@ pub fn pg_ap_tags(tag: i32) -> [u8; 3] {
 impl ApField {
     #[inline(always)]
     pub fn element(size: u8, signed: bool) -> Self {
-        Self {
-            offset: 0,
-            size,
-            signed: u8::from(signed),
-        }
+        Self { offset: 0, size, signed: u8::from(signed) }
     }
 
     #[inline(always)]
     pub fn addr(self, base: *mut u8) -> *mut u8 {
-        if base.is_null() {
-            base
-        } else {
-            base.wrapping_byte_add(self.offset as usize)
-        }
+        if base.is_null() { base } else { base.wrapping_byte_add(self.offset as usize) }
     }
 
     /// # Safety
@@ -227,11 +207,7 @@ impl ApField {
             return 0;
         }
         // SAFETY: caller guarantees this field is an initialized 8-byte pointer/u64.
-        unsafe {
-            base.wrapping_byte_add(self.offset as usize)
-                .cast::<u64>()
-                .read_unaligned()
-        }
+        unsafe { base.wrapping_byte_add(self.offset as usize).cast::<u64>().read_unaligned() }
     }
 
     /// # Safety
@@ -321,9 +297,6 @@ pub unsafe fn pg_bitmap_words<'a>(set: *const Bitmapset) -> &'a [usize] {
         if nwords <= 0 {
             return &[];
         }
-        slice::from_raw_parts(
-            set.byte_add(pg_layout().bitmap_words).cast(),
-            nwords as usize,
-        )
+        slice::from_raw_parts(set.byte_add(pg_layout().bitmap_words).cast(), nwords as usize)
     }
 }

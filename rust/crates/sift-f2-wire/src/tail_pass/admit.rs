@@ -76,18 +76,11 @@ pub fn admit(list: &List, window: &Window, left: &mut i32) -> Admission {
     } else {
         (list.listed, list.listed - window.offset)
     };
-    let kept = Admission {
-        offset: window.offset,
-        ..Admission::default()
-    };
+    let kept = Admission { offset: window.offset, ..Admission::default() };
     let mut pages = window.pages;
-    if list.packed_swap(window.cut) && (list.tail == INVALID_BLOCK_NUMBER || list.tail < window.cut)
-    {
+    if list.packed_swap(window.cut) && (list.tail == INVALID_BLOCK_NUMBER || list.tail < window.cut) {
         *left -= 2 * pages + 1;
-        return Admission {
-            admitted: *left >= 0,
-            ..kept
-        };
+        return Admission { admitted: *left >= 0, ..kept };
     }
     if list.pinned(window.cut) {
         *left -= 2 * pages + 1;

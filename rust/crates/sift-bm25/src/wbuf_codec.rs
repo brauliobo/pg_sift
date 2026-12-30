@@ -75,12 +75,7 @@ pub(crate) const fn wbuf_rec_size_pos(
     pos_bytes: usize,
     has_empty: bool,
 ) -> usize {
-    align4(
-        wbuf_rec_raw_size(nterms, term_bytes, nfields)
-            + 2
-            + wbuf_pos_bmap_bytes(nterms, has_empty)
-            + pos_bytes,
-    )
+    align4(wbuf_rec_raw_size(nterms, term_bytes, nfields) + 2 + wbuf_pos_bmap_bytes(nterms, has_empty) + pos_bytes)
 }
 
 /// Per-term sizing descriptor for write-buffer piece fitting.
@@ -95,11 +90,7 @@ impl WbufTermSize {
     #[inline]
     #[must_use]
     pub(crate) const fn inline_pos_len(self) -> u16 {
-        if self.has_pos_ptr && self.pos_len <= WBUF_POS_LEN_MASK as u32 {
-            self.pos_len as u16
-        } else {
-            0
-        }
+        if self.has_pos_ptr && self.pos_len <= WBUF_POS_LEN_MASK as u32 { self.pos_len as u16 } else { 0 }
     }
 }
 
@@ -111,13 +102,7 @@ pub fn wbuf_terms_pos_inlineable(terms: &[WbufTermSize], nfields: usize, max_rec
     for &t in terms {
         if t.has_pos_ptr {
             if t.pos_len > WBUF_POS_LEN_MASK as u32
-                || wbuf_rec_size_pos(
-                    1,
-                    usize::from(t.term_len),
-                    nfields,
-                    t.pos_len as usize,
-                    false,
-                ) > max_rec
+                || wbuf_rec_size_pos(1, usize::from(t.term_len), nfields, t.pos_len as usize, false) > max_rec
             {
                 return false;
             }
@@ -145,24 +130,10 @@ pub struct WbufFit {
 
 /// Computes the largest prefix of `terms` whose wbuf doc record fits in `room` bytes.
 #[must_use]
-pub fn wbuf_fit_piece(
-    room: usize,
-    terms: &[WbufTermSize],
-    nfields: usize,
-    store_pos: bool,
-) -> WbufFit {
-    let min_need = if store_pos {
-        wbuf_rec_size_pos(0, 0, nfields, 0, false)
-    } else {
-        wbuf_rec_size(0, 0, nfields)
-    };
+pub fn wbuf_fit_piece(room: usize, terms: &[WbufTermSize], nfields: usize, store_pos: bool) -> WbufFit {
+    let min_need = if store_pos { wbuf_rec_size_pos(0, 0, nfields, 0, false) } else { wbuf_rec_size(0, 0, nfields) };
     if min_need > room {
-        return WbufFit {
-            count: -1,
-            term_bytes: 0,
-            pos_bytes: 0,
-            has_empty: false,
-        };
+        return WbufFit { count: -1, term_bytes: 0, pos_bytes: 0, has_empty: false };
     }
     let mut n = 0usize;
     let mut tb = 0usize;
@@ -186,10 +157,5 @@ pub fn wbuf_fit_piece(
         empty = nempty;
         n = idx + 1;
     }
-    WbufFit {
-        count: n as i32,
-        term_bytes: tb,
-        pos_bytes: pb,
-        has_empty: empty,
-    }
+    WbufFit { count: n as i32, term_bytes: tb, pos_bytes: pb, has_empty: empty }
 }

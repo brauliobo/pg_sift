@@ -1,16 +1,18 @@
+pub(crate) use crate::f2::consts::SIFT_DERIVED_BUILDING;
 use crate::f2::cube::abi::{
-    SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeParMergePlanC, SiftScopePoolBudgetC,
-    SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC,
+    SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeParMergePlanC, SiftScopePoolBudgetC, SiftScopeRowHitsC,
+    SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC,
 };
+pub(crate) use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_DERIVED_STALE};
 use crate::scope::store::CStaticCell;
 use crate::scope::store::cfg::structs::CScopeMapMeasures;
 use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-pub use sift_f2_scope_store::store_abi_types::{CDerivedLinkEntry, CF2ScopeRun, CHandoffLen, CScopeLeafShape, CScopeLeafStats, CScopeRefreshes, CScopeStampImage};
-pub(crate) use crate::f2::consts::SIFT_DERIVED_BUILDING;
-pub(crate) use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_DERIVED_STALE};
+pub use sift_f2_scope_store::store_abi_types::{
+    CDerivedLinkEntry, CF2ScopeRun, CHandoffLen, CScopeLeafShape, CScopeLeafStats, CScopeRefreshes, CScopeStampImage,
+};
 pub(crate) const SIFT_DERIVED_ASYNC: i32 = 1;
 pub(crate) use crate::f2::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 pub(crate) const SIFT_SCOPE_REFRESH_REBUILD: i32 = 0;
@@ -23,42 +25,34 @@ pub(crate) const SIFT_DTRIG_SCOPE_PAIRS: i32 = 4;
 pub(crate) const SIFT_SCOPE_STAGING_SRC_GEN: u64 = u64::MAX - 1;
 pub(crate) use crate::f2::consts::{SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SIFT_SCOPEREF_LIVE};
 pub(crate) use crate::f2::consts::{
-    SIFT_SMETA_CLUSTERED, SIFT_SMETA_CODED_MEM, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH,
-    SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L2_ONLY, SIFT_SMETA_NULL_FILTERED,
-    SIFT_SMETA_OPEN_NO_CACHE_PUT,
+    SIFT_SMETA_CLUSTERED, SIFT_SMETA_CODED_MEM, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L1_MEAS_ONLY,
+    SIFT_SMETA_L2_ONLY, SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_OPEN_NO_CACHE_PUT,
 };
 pub(crate) use crate::f2::scope::common::SIFT_RING_KIND_ORDINAL;
-pub(crate) use crate::f2::scope::common::{
-    SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SCOPEREF_PREBUILT,
-};
-pub(crate) use crate::f2::scope::common::{
-    SIFT_SMETA_DSETS, SIFT_SMETA_MULTISET, SIFT_SMETA_OPEN_LAZY_TOPK,
-};
+pub(crate) use crate::f2::scope::common::{SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SCOPEREF_PREBUILT};
+pub(crate) use crate::f2::scope::common::{SIFT_SMETA_DSETS, SIFT_SMETA_MULTISET, SIFT_SMETA_OPEN_LAZY_TOPK};
 pub(crate) const SIFT_SCOPE_RING_RISING_PCT: u64 = 80;
 pub(crate) const SIFT_SCOPE_PART_ALIGN_GRANS: u32 = 6;
-pub(crate) use crate::f2::consts::{
-    SCOPE_REFRESH_PHASE, SIFT_F2_PHASE_SCOPE, SIFT_SCOPE_SUB_LRU_SLOTS,
-};
+pub(crate) use crate::f2::consts::{SCOPE_REFRESH_PHASE, SIFT_F2_PHASE_SCOPE, SIFT_SCOPE_SUB_LRU_SLOTS};
 pub(crate) const SIFT_SCOPE_OVERLAY_MAX_ROWS: u32 = 4_194_304;
 pub(crate) const SIFT_BRIDGE_MAX_HOPS: u32 = 4;
 pub(crate) use crate::f2::consts::SIFT_SCOPE_DUE_PAIR_EDITS;
-pub(crate) static SIFT_F2_SCOPE_REFRESHES: CStaticCell<CScopeRefreshes> =
-    CStaticCell::new(CScopeRefreshes {
-        full: 0,
-        parts: 0,
-        dirty: 0,
-        combined: 0,
-        prebuilt_flipped: 0,
-        prebuilt_patched: 0,
-        prebuilt_rebuilt: 0,
-        par_built: 0,
-        par_workers: 0,
-        fused: 0,
-        fused_declined: 0,
-        fused_sources: 0,
-        reread_granules: 0,
-        merge_peak_bytes: 0,
-    });
+pub(crate) static SIFT_F2_SCOPE_REFRESHES: CStaticCell<CScopeRefreshes> = CStaticCell::new(CScopeRefreshes {
+    full: 0,
+    parts: 0,
+    dirty: 0,
+    combined: 0,
+    prebuilt_flipped: 0,
+    prebuilt_patched: 0,
+    prebuilt_rebuilt: 0,
+    par_built: 0,
+    par_workers: 0,
+    fused: 0,
+    fused_declined: 0,
+    fused_sources: 0,
+    reread_granules: 0,
+    merge_peak_bytes: 0,
+});
 #[cfg(feature = "testing")]
 pub(crate) static SIFT_TEST_F2_SCOPE_CAS_MISSES: CStaticCell<i32> = CStaticCell::new(0);
 #[inline]

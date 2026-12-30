@@ -9,18 +9,9 @@ use sift_host::SiftError;
 type Res<T> = Result<T, SiftError>;
 
 fn share(parts: usize, count_only: bool) -> (f64, Vec<(usize, bool)>) {
-    let rows: Vec<PreaggPartRows> = (0..parts)
-        .map(|i| PreaggPartRows {
-            nrows: if i == 1 { 200 } else { 100 },
-            ndead: 0,
-        })
-        .collect();
-    let query = PreaggQuery {
-        total_rows: 100 * parts as u64 + 100,
-        gran_rows: 8192,
-        unnest: false,
-        count_only,
-    };
+    let rows: Vec<PreaggPartRows> =
+        (0..parts).map(|i| PreaggPartRows { nrows: if i == 1 { 200 } else { 100 }, ndead: 0 }).collect();
+    let query = PreaggQuery { total_rows: 100 * parts as u64 + 100, gran_rows: 8192, unnest: false, count_only };
     let mut asked = Vec::new();
     let got = preagg_answered(query, &rows, |i, put| {
         asked.push((i, put));
@@ -82,51 +73,13 @@ impl PathCoverage for Paths {
 
 #[test]
 fn path_coverage_stops_at_the_first_gap_and_keeps_current_answers() {
-    let base = || Paths {
-        parts: vec![true, false, true],
-        current: true,
-        ..Paths::default()
-    };
+    let base = || Paths { parts: vec![true, false, true], current: true, ..Paths::default() };
     let cases: [(Paths, PathKey, bool, &[&str]); 5] = [
-        (
-            base(),
-            PathKey::Shared,
-            false,
-            &["hydrate", "part", "part", "local", "shared"],
-        ),
-        (
-            base(),
-            PathKey::Local,
-            false,
-            &["hydrate", "part", "part", "local"],
-        ),
-        (
-            Paths {
-                l0: Some(false),
-                ..base()
-            },
-            PathKey::None,
-            false,
-            &["hydrate"],
-        ),
-        (
-            Paths {
-                shared: Some(true),
-                ..base()
-            },
-            PathKey::Shared,
-            true,
-            &["local"],
-        ),
-        (
-            Paths {
-                local: Some(true),
-                ..base()
-            },
-            PathKey::Local,
-            true,
-            &[],
-        ),
+        (base(), PathKey::Shared, false, &["hydrate", "part", "part", "local", "shared"]),
+        (base(), PathKey::Local, false, &["hydrate", "part", "part", "local"]),
+        (Paths { l0: Some(false), ..base() }, PathKey::None, false, &["hydrate"]),
+        (Paths { shared: Some(true), ..base() }, PathKey::Shared, true, &["local"]),
+        (Paths { local: Some(true), ..base() }, PathKey::Local, true, &[]),
     ];
     for (mut host, key, want, log) in cases {
         assert_eq!(paths_covered(&mut host, key).unwrap(), want);
@@ -137,10 +90,7 @@ fn path_coverage_stops_at_the_first_gap_and_keeps_current_answers() {
 #[test]
 fn preagg_reads_missing_matches_without_borrowing_live_cache_values() {
     use sift_f2_part::store::cover::CubeCoverage;
-    let mut cache = CubeCoverage {
-        values: [0.0, 0.75, 1.0],
-        loaded: 6,
-    };
+    let mut cache = CubeCoverage { values: [0.0, 0.75, 1.0], loaded: 6 };
     let mut snapshot = cache;
     let mut reads = Vec::new();
     let best = snapshot.best_match(

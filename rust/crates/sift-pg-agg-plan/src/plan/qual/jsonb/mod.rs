@@ -6,18 +6,17 @@ use crate::hooks::{pg_children_iter, pg_node_list};
 use crate::plan::consts::TAG_LIST;
 pub use crate::plan::consts::TAG_VAR;
 use crate::plan::consts::{
-    AND_EXPR, F_JSONB_EXISTS, F_JSONB_OBJECT_FIELD_TEXT, F_TEXTEQ, OR_EXPR, SIFT_AGG_JVIRT_SPAN,
-    SIFT_AGG_JVIRT_VATT, TAG_BOOLEXPR, TAG_SAOP, TEXTARRAYOID,
+    AND_EXPR, F_JSONB_EXISTS, F_JSONB_OBJECT_FIELD_TEXT, F_TEXTEQ, OR_EXPR, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
+    TAG_BOOLEXPR, TAG_SAOP, TEXTARRAYOID,
 };
 pub use crate::plan::consts::{
-    F_JSONB_OBJECT_FIELD, IS_NULL_TEST, TAG_BOOLTEST, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST,
-    TAG_OPEXPR,
+    F_JSONB_OBJECT_FIELD, IS_NULL_TEST, TAG_BOOLTEST, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR,
 };
 use crate::plan::consts::{F_JSONB_TYPEOF, TAG_PARAM};
 use crate::plan::qual::contains::{contains_quals, map_contains, null_test_folded};
 use crate::plan::qual::jsonb_vars::{
-    JqEvalOut, JqHost, JqLeafMeta, JqMutNodeInfo, JqNodeId, JqNodeView, JqVarsFlags, JqVarsHost,
-    jq_eval, jq_vars_step, jsonb_doc_att, jsonb_spec_type_clash, jsonb_text_unambiguous,
+    JqEvalOut, JqHost, JqLeafMeta, JqMutNodeInfo, JqNodeId, JqNodeView, JqVarsFlags, JqVarsHost, jq_eval, jq_vars_step,
+    jsonb_doc_att, jsonb_spec_type_clash, jsonb_text_unambiguous,
 };
 use crate::plan::s1::host::{S1Io, pg_make_const, s1_special_vars};
 use crate::plan::s1::qual::jsonb;
@@ -40,8 +39,8 @@ pub use crate::plan::consts::DEFAULT_COLLATION_OID;
 pub const COERCE_EXPLICIT_CALL: i64 = 0;
 const F_JSONB_EXTRACT_PATH: u32 = 3217;
 use crate::plan::consts::{
-    F_FLOAT4_JSONB, F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_JSONB_EXISTS_ALL,
-    F_JSONB_EXISTS_ANY, F_JSONB_EXTRACT_PATH_TEXT, F_NUMERIC_JSONB,
+    F_FLOAT4_JSONB, F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_JSONB_EXISTS_ALL, F_JSONB_EXISTS_ANY,
+    F_JSONB_EXTRACT_PATH_TEXT, F_NUMERIC_JSONB,
 };
 pub use crate::plan::consts::{F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EQ};
 const F_BOOL_JSONB: u32 = 3556;
@@ -69,8 +68,8 @@ fn jq_fn_tag(fnoid: u32) -> u8 {
         F_JSONB_TYPEOF => 8,
         F_JSONB_EQ => 9,
         F_TEXTEQ => 10,
-        F_FLOAT4_JSONB | F_FLOAT8_JSONB | F_NUMERIC_JSONB | F_INT2_JSONB | F_INT4_JSONB
-        | F_INT8_JSONB | F_BOOL_JSONB => 11,
+        F_FLOAT4_JSONB | F_FLOAT8_JSONB | F_NUMERIC_JSONB | F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB
+        | F_BOOL_JSONB => 11,
         _ => 0,
     }
 }
@@ -88,11 +87,7 @@ fn col_input_attno(c: &CSiftAggCol) -> i32 {
         return c.attno;
     }
     let base = if c.jtype {
-        if c.typid == BOOLOID {
-            SIFT_AGG_JPRES_VATT
-        } else {
-            SIFT_AGG_JTYPE_VATT
-        }
+        if c.typid == BOOLOID { SIFT_AGG_JPRES_VATT } else { SIFT_AGG_JTYPE_VATT }
     } else if c.jint {
         SIFT_AGG_JINT_VATT
     } else if c.typid == FLOAT8OID || c.typid == FLOAT4OID {
@@ -144,10 +139,8 @@ fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
         let mut found = false;
         let mut single: u64 = 0;
         let mut count = 0u32;
-        if let Some(stopped) = crate::plan::host::client::try_visit_expr_children::<SiftError>(
-            crate::pg::node_ptr(n),
-            false,
-            |ch| {
+        if let Some(stopped) =
+            crate::plan::host::client::try_visit_expr_children::<SiftError>(crate::pg::node_ptr(n), false, |ch| {
                 let c = crate::plan::join::pg::u64_p(ch);
                 if count == 0 {
                     single = c;
@@ -166,8 +159,8 @@ fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
                     return Ok(true);
                 }
                 Ok(false)
-            },
-        )? {
+            })?
+        {
             if stopped || found {
                 return Ok(true);
             }
@@ -251,20 +244,11 @@ pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     let is_table = ((ri.0 >> 32) & 1) != 0;
     let res = unsafe {
         if is_table {
-            let nleaves = opt_slice(
-                crate::pg::u64_const::<c_int>(att_info.0),
-                att_info.1 as usize,
-            );
+            let nleaves = opt_slice(crate::pg::u64_const::<c_int>(att_info.0), att_info.1 as usize);
             jsonb_doc_att(true, c_int::from(vatt), nleaves, &[], &[])
         } else {
-            let keys = opt_slice(
-                crate::pg::u64_const::<c_int>(att_info.0),
-                att_info.1 as usize,
-            );
-            let jf = opt_slice(
-                crate::pg::u64_const::<bool>(att_info.2),
-                att_info.3 as usize,
-            );
+            let keys = opt_slice(crate::pg::u64_const::<c_int>(att_info.0), att_info.1 as usize);
+            let jf = opt_slice(crate::pg::u64_const::<bool>(att_info.2), att_info.3 as usize);
             jsonb_doc_att(false, c_int::from(vatt), &[], keys, jf)
         }
     };
@@ -274,9 +258,7 @@ pub fn cstr_from_u64<'a>(p: *mut sift_abi::PgNode) -> &'a str {
     if p.is_null() {
         return "";
     }
-    unsafe { CStr::from_ptr(p.cast::<c_char>()) }
-        .to_str()
-        .unwrap_or("")
+    unsafe { CStr::from_ptr(p.cast::<c_char>()) }.to_str().unwrap_or("")
 }
 struct S1JqHost<'a> {
     rel: u64,
@@ -320,10 +302,7 @@ impl JqHost for S1JqHost<'_> {
                     v.flags = 1;
                 } else if v.typid == TEXTOID {
                     let s = jsonb::text_cstring(e.cast())?;
-                    v.text = Some(
-                        unsafe { opt_slice(crate::pg::u64_const::<u8>(s.0), s.1 as usize) }
-                            .to_vec(),
-                    );
+                    v.text = Some(unsafe { opt_slice(crate::pg::u64_const::<u8>(s.0), s.1 as usize) }.to_vec());
                 } else if v.typid == TEXTARRAYOID {
                     let a = jsonb::text_cstring(e.cast())?;
                     v.varno = a.0 as u32 as i32;
@@ -424,26 +403,15 @@ impl JqHost for S1JqHost<'_> {
         if out.0 == 0 {
             Ok(None)
         } else {
-            Ok(Some(
-                unsafe { opt_slice(crate::pg::u64_const::<u8>(out.1), out.2 as usize) }.to_vec(),
-            ))
+            Ok(Some(unsafe { opt_slice(crate::pg::u64_const::<u8>(out.1), out.2 as usize) }.to_vec()))
         }
     }
-    fn leaf_meta(
-        &mut self,
-        doc: JqNodeId,
-        keys: &[Vec<u8>],
-        member: bool,
-    ) -> Result<JqLeafMeta, SiftError> {
+    fn leaf_meta(&mut self, doc: JqNodeId, keys: &[Vec<u8>], member: bool) -> Result<JqLeafMeta, SiftError> {
         let mut path_nodes = Vec::with_capacity(keys.len());
         for k in keys {
             path_nodes.push(make_pg_string(k)?);
         }
-        let path = if path_nodes.is_empty() {
-            0
-        } else {
-            pg_node_list(&path_nodes, false)?
-        };
+        let path = if path_nodes.is_empty() { 0 } else { pg_node_list(&path_nodes, false)? };
         let Some(att) = doc_of(self.rel, doc.0)? else {
             return Ok(JqLeafMeta {
                 att: 0,
@@ -492,12 +460,7 @@ impl JqHost for S1JqHost<'_> {
         })
     }
 }
-pub fn jq_run(
-    mode: u8,
-    flags: u8,
-    rel: u64,
-    e: u64,
-) -> Result<Option<(JqEvalOut, CSiftAggCol)>, SiftError> {
+pub fn jq_run(mode: u8, flags: u8, rel: u64, e: u64) -> Result<Option<(JqEvalOut, CSiftAggCol)>, SiftError> {
     if e == 0 || !expr_has_jsonb(e)? {
         return Ok(None);
     }
@@ -532,18 +495,13 @@ pub(super) unsafe fn leaf_columns(schema: &CSiftColSchema) -> &[CSiftColDef] {
     unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize) }
 }
 pub fn rel_leaves_schema(rel: u64) -> Result<*const CSiftColSchema, SiftError> {
-    Ok(crate::pg::u64_const::<CSiftColSchema>(
-        jsonb::features(rel)?.3,
-    ))
+    Ok(crate::pg::u64_const::<CSiftColSchema>(jsonb::features(rel)?.3))
 }
 pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     expr_has_jsonb_rec(root, 0)
 }
 pub fn cstring_text_datum(s: &[u8]) -> Result<u64, SiftError> {
-    Ok(
-        (jsonb::text_with_len(s.as_ptr() as *mut sift_abi::PgNode, s.len() as u64)?) as usize
-            as u64,
-    )
+    Ok((jsonb::text_with_len(s.as_ptr() as *mut sift_abi::PgNode, s.len() as u64)?) as usize as u64)
 }
 fn make_pg_string(s: &[u8]) -> Result<u64, SiftError> {
     Ok((jsonb::duplicate_n(s.as_ptr().cast(), s.len() as u64)?) as usize as u64)

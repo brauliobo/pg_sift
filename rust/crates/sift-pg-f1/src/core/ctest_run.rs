@@ -1,16 +1,14 @@
 use crate::c::CAbiHost;
 use crate::core::chunk::{decode_chunk_i64_inner, decode_strs_inner, istr_split_slice};
 use crate::core::ctest::{
-    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL,
-    COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS,
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
-    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE,
-    SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_SUFFIX, SiftCStrSetC, SiftCTestC,
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL, COL_TEST_NOT_RANGE,
+    COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_SUFFIX, SiftCStrSetC, SiftCTestC,
     SiftColPredC, col_nwords, cstrset_has, key_matches,
 };
 use crate::core::{
-    SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_ISTR, SiftCChunkC, bit_test, str_prefix,
-    swar_popcount64, words_of,
+    SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_ISTR, SiftCChunkC, bit_test, str_prefix, swar_popcount64, words_of,
 };
 use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
 use core::ffi::{c_char, c_int};
@@ -23,11 +21,7 @@ const SPARSE_RATIO: u64 = 16;
 fn bits_fill(bits: &mut [u64], n: u32) {
     let cw = words_of(n);
     for (w, slot) in bits[..cw].iter_mut().enumerate() {
-        *slot = if w == (n / 64) as usize {
-            (1u64 << (n % 64)) - 1
-        } else {
-            u64::MAX
-        };
+        *slot = if w == (n / 64) as usize { (1u64 << (n % 64)) - 1 } else { u64::MAX };
     }
 }
 #[inline]
@@ -50,11 +44,7 @@ fn chunk_range_inner(c: &SiftCChunkC, lo: i64, hi: i64, tmp: &mut [u64]) -> Resu
     if lo > hi || hi < c.base {
         return Ok(());
     }
-    let ulo = if lo <= c.base {
-        0u64
-    } else {
-        (lo as u64).wrapping_sub(c.base as u64)
-    };
+    let ulo = if lo <= c.base { 0u64 } else { (lo as u64).wrapping_sub(c.base as u64) };
     let uhi = ((hi as u64).wrapping_sub(c.base as u64)).min(codec_maxval(c));
     if ulo > uhi {
         return Ok(());
@@ -76,10 +66,7 @@ fn chunk_lut_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<(
     unsafe {
         tmp.fill(0);
         if c.enc == SIFT_COLENC_CONST {
-            if c.base >= 0
-                && (c.base as u64) < u64::from(t.lutbits)
-                && bit_test(t.lut, c.base as u32)
-            {
+            if c.base >= 0 && (c.base as u64) < u64::from(t.lutbits) && bit_test(t.lut, c.base as u32) {
                 bits_fill(tmp, c.n);
             }
             return Ok(());
@@ -116,11 +103,7 @@ fn strs_match_inner(op: c_int, p: &SiftColPredC, set: *const SiftCStrSetC, s: &[
         }
     }
 }
-fn istr_candidates(
-    c: &SiftCChunkC,
-    op: c_int,
-    p: &SiftColPredC,
-) -> Result<Option<Vec<u64>>, SiftError> {
+fn istr_candidates(c: &SiftCChunkC, op: c_int, p: &SiftColPredC) -> Result<Option<Vec<u64>>, SiftError> {
     if ((op as u32) == SIFT_COL_CMP_IN && p.nvals > STRS_PREFIX_MAXIN)
         || (op as u32) == SIFT_COL_CMP_CONTAINS
         || (op as u32) == SIFT_COL_CMP_ICONTAINS
@@ -147,9 +130,7 @@ fn istr_candidates(
         SIFT_COL_CMP_IN => {
             let mut one = vec![0u64; nw];
             for ci in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
-                let ki = str_prefix(unsafe {
-                    crate::guard::opt_slice(ci.as_str_ptr(), ci.len as usize)
-                });
+                let ki = str_prefix(unsafe { crate::guard::opt_slice(ci.as_str_ptr(), ci.len as usize) });
                 one.fill(0);
                 cc.filter(ki, ki, &mut one)?;
                 for w in 0..nw {
@@ -183,11 +164,7 @@ fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<
             SIFT_COL_CMP_NOTCONTAINS => SIFT_COL_CMP_CONTAINS,
             other => other,
         }) as i32;
-        let cand = if c.enc == SIFT_COLENC_ISTR {
-            istr_candidates(c, op, p)?
-        } else {
-            None
-        };
+        let cand = if c.enc == SIFT_COLENC_ISTR { istr_candidates(c, op, p)? } else { None };
         let cw = words_of(c.n);
         if let Some(ref cv) = cand
             && !cv[..cw].iter().any(|&w| w != 0)
@@ -299,11 +276,7 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
             let nw = col_nwords(cr.n);
             let cw = words_of(cr.n);
             let bslice = crate::guard::opt_slice_mut(bits, nw);
-            let nulls = if cr.nulls.is_null() {
-                None
-            } else {
-                Some(crate::guard::opt_slice(cr.nulls, cw))
-            };
+            let nulls = if cr.nulls.is_null() { None } else { Some(crate::guard::opt_slice(cr.nulls, cw)) };
             let mut negate = tr.kind == COL_TEST_NOT_RANGE
                 || tr.kind == COL_TEST_NOT_SET
                 || (tr.kind == COL_TEST_STRS && !tr.pred.is_null() && {

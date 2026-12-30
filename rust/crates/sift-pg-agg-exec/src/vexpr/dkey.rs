@@ -5,15 +5,14 @@ use crate::distinct::key;
 use crate::distinct::key::sift_dkey_reset;
 use crate::filter::eval::{CSiftInSet, CSiftPredValue};
 use crate::host::{
-    sift_col_decimal_to_w128, vx_ext_arith_f32, vx_ext_arith_i16, vx_ext_load_str_col,
-    vx_ext_load_str_const,
+    sift_col_decimal_to_w128, vx_ext_arith_f32, vx_ext_arith_i16, vx_ext_load_str_col, vx_ext_load_str_const,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::eval::{
     CSiftVexprCtx, CSiftVexprIn, CSiftVexprOut, VX_ACT_CALENDAR, VX_ACT_DONE, VX_ACT_EXT_ARITH_F32,
-    VX_ACT_EXT_ARITH_I16, VX_ACT_EXT_LOAD_STR_COL, VX_ACT_EXT_LOAD_STR_CONST, VX_ACT_RAISE_FAIL,
-    VX_ACT_REFUSE_NAN, begin, new_context, sift_rs_vexpr_cmp_finish, sift_rs_vexpr_ctx_free_mem,
-    sift_rs_vexpr_finish_out, sift_rs_vexpr_step,
+    VX_ACT_EXT_ARITH_I16, VX_ACT_EXT_LOAD_STR_COL, VX_ACT_EXT_LOAD_STR_CONST, VX_ACT_RAISE_FAIL, VX_ACT_REFUSE_NAN,
+    begin, new_context, sift_rs_vexpr_cmp_finish, sift_rs_vexpr_ctx_free_mem, sift_rs_vexpr_finish_out,
+    sift_rs_vexpr_step,
 };
 use crate::vexpr::types::{CSiftVexprProg, VEXPR_DATE_TRUNC, VEXPR_FLAG_CONST_B};
 use crate::views::{VecView, VecViewMut};
@@ -22,8 +21,8 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::SVEC_I32;
 use sift_abi::pg::{
-    BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
-    NUMERICOID, OIDOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
+    BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, OIDOID,
+    TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 use sift_f1_col::wide_codec::SIFT_W128_OK;
 use sift_host::SiftError;
@@ -60,11 +59,7 @@ pub extern "C" fn sift_distinct_numeric_wire(d: u64) -> *mut c_void {
     });
     out
 }
-unsafe fn dkey_varlena_inner(
-    k: *mut CSiftBytes,
-    d: u64,
-    trim_blanks: bool,
-) -> Result<(), SiftError> {
+unsafe fn dkey_varlena_inner(k: *mut CSiftBytes, d: u64, trim_blanks: bool) -> Result<(), SiftError> {
     let mut data = ptr::null_mut();
     let mut copy = ptr::null_mut();
     let len = unsafe { c_try(|| sift_distinct_varlena(d, trim_blanks, &mut data, &mut copy))? };
@@ -83,9 +78,7 @@ unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(),
             return dkey_varlena_inner(k, d, false);
         }
         if typid != NUMERICOID {
-            return Err(SiftError::invariant(format!(
-                "count distinct: a key from a datum of type {typid}"
-            )));
+            return Err(SiftError::invariant(format!("count distinct: a key from a datum of type {typid}")));
         }
         let (mut data, mut len) = (ptr::null_mut(), 0);
         let wire = c_try(|| sift_distinct_wire(d, &mut data, &mut len))?;
@@ -130,13 +123,8 @@ pub unsafe fn sift_distinct_row_key_res(
                 INT2OID => key::integer(&mut *k, i64::from(d as i16))?,
                 INT4OID | DATEOID => key::integer(&mut *k, i64::from(d as i32))?,
                 OIDOID => key::integer(&mut *k, i64::from(d as u32))?,
-                INT8OID | TIMEOID | TIMESTAMPOID | TIMESTAMPTZOID => {
-                    key::integer(&mut *k, d as i64)?
-                }
-                FLOAT4OID => key::integer(
-                    &mut *k,
-                    canon_f64_bits(crate::host::sift_f4_datum_wide(d as usize)) as i64,
-                )?,
+                INT8OID | TIMEOID | TIMESTAMPOID | TIMESTAMPTZOID => key::integer(&mut *k, d as i64)?,
+                FLOAT4OID => key::integer(&mut *k, canon_f64_bits(crate::host::sift_f4_datum_wide(d as usize)) as i64)?,
                 FLOAT8OID => key::integer(&mut *k, canon_f64_bits(f64::from_bits(d)) as i64)?,
                 TEXTOID | VARCHAROID | BYTEAOID => dkey_varlena_inner(k, d, false)?,
                 BPCHAROID => dkey_varlena_inner(k, d, true)?,
@@ -175,14 +163,10 @@ pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64,
                 let slot = s.values.add(s.n as usize);
                 s.n += 1;
                 if s.kind == SPK_INT {
-                    *slot = CSiftPredValue {
-                        i: if neg { i64::MIN } else { i64::MAX },
-                    };
+                    *slot = CSiftPredValue { i: if neg { i64::MIN } else { i64::MAX } };
                 } else {
                     let w = if neg { i128::MIN } else { i128::MAX };
-                    *slot = CSiftPredValue {
-                        wide_raw: [w as u64, (w >> 64) as u64],
-                    };
+                    *slot = CSiftPredValue { wide_raw: [w as u64, (w >> 64) as u64] };
                 }
             }
             _ => {
@@ -202,9 +186,7 @@ pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64,
                     if s.kind == SPK_INT {
                         *slot = CSiftPredValue { i: value as i64 };
                     } else {
-                        *slot = CSiftPredValue {
-                            wide_raw: [value as u64, (value >> 64) as u64],
-                        };
+                        *slot = CSiftPredValue { wide_raw: [value as u64, (value >> 64) as u64] };
                     }
                 }
             }
@@ -253,18 +235,9 @@ fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftEr
         1 => Err(SiftError::range("integer out of range")),
         2 => Err(SiftError::range("bigint out of range")),
         3 => Err(sqlstate_err(ERRCODE_DIV_ZERO, "division by zero")),
-        7 => Err(sqlstate_err(
-            ERRCODE_DATETIME_RANGE,
-            "timestamp out of range",
-        )),
-        8 => Err(sqlstate_err(
-            ERRCODE_DATETIME_RANGE,
-            "date out of range for timestamp",
-        )),
-        9 => Err(sqlstate_err(
-            ERRCODE_SUBSTRING,
-            "negative substring length not allowed",
-        )),
+        7 => Err(sqlstate_err(ERRCODE_DATETIME_RANGE, "timestamp out of range")),
+        8 => Err(sqlstate_err(ERRCODE_DATETIME_RANGE, "date out of range for timestamp")),
+        9 => Err(sqlstate_err(ERRCODE_SUBSTRING, "negative substring length not allowed")),
         _ => crate::pipe::callbacks::vexpr_raise_special(fail),
     }
 }
@@ -339,15 +312,11 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     );
                 }
                 VX_ACT_EXT_LOAD_STR_COL => vx_ext_load_str_col(d, &run.src_a, n),
-                VX_ACT_EXT_LOAD_STR_CONST => {
-                    vx_ext_load_str_const(d, op.imm.ext.cast::<CSiftStrView>(), n)
-                }
+                VX_ACT_EXT_LOAD_STR_CONST => vx_ext_load_str_const(d, op.imm.ext.cast::<CSiftStrView>(), n),
                 VX_ACT_CALENDAR => {
                     let trunc = op.op == VEXPR_DATE_TRUNC;
                     let is_date = u32::from(op.r#type) == SVEC_I32;
-                    let zone = (*op)
-                        .zone
-                        .cast::<crate::shared::sys::root_zoneoff::ZoneOff>();
+                    let zone = (*op).zone.cast::<crate::shared::sys::root_zoneoff::ZoneOff>();
                     if trunc {
                         let mut ts = [0i64; VEC_LEN];
                         let src = if is_date {
@@ -398,11 +367,8 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     }
                 }
                 _ => {
-                    let b_reg = if (op.flags & VEXPR_FLAG_CONST_B) != 0 {
-                        usize::from(op.a)
-                    } else {
-                        usize::from(op.b)
-                    };
+                    let b_reg =
+                        if (op.flags & VEXPR_FLAG_CONST_B) != 0 { usize::from(op.a) } else { usize::from(op.b) };
                     let mut req = VexprExtReq {
                         cxt: c.cxt.cast(),
                         batch_cxt: (&raw mut c.batch_cxt as *mut *mut c_void).cast(),
@@ -451,12 +417,7 @@ pub unsafe extern "C" fn sift_vexpr_filter(
     active: *mut u64,
     n: u16,
 ) -> u16 {
-    let mut out = CSiftVexprOut {
-        is_bool: false,
-        vec: ptr::null(),
-        true_bits: ptr::null(),
-        known_bits: ptr::null(),
-    };
+    let mut out = CSiftVexprOut { is_bool: false, vec: ptr::null(), true_bits: ptr::null(), known_bits: ptr::null() };
     unsafe {
         sift_vexpr_eval(c, prog, in_data, active.cast_const(), n, &mut out);
         let nw = usize::from(n).div_ceil(64);

@@ -15,11 +15,7 @@ impl Host for TestLz4Host {
     }
 
     fn check_interrupts_slow(&self) -> Result<(), SiftError> {
-        if self.canceled {
-            Err(SiftError::canceled())
-        } else {
-            Ok(())
-        }
+        if self.canceled { Err(SiftError::canceled()) } else { Ok(()) }
     }
 
     fn mem_pressure(&self, _: Option<TrackerHandle>, _: bool) -> MemPressure {
@@ -89,10 +85,7 @@ fn lz4_block_compress(src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
         let h = hash4(src, ip);
         let candidate = table[h];
         table[h] = ip;
-        if candidate != usize::MAX
-            && ip - candidate <= 65_535
-            && src[candidate..candidate + 4] == src[ip..ip + 4]
-        {
+        if candidate != usize::MAX && ip - candidate <= 65_535 && src[candidate..candidate + 4] == src[ip..ip + 4] {
             let mut mlen = 4usize;
             while ip + mlen < matchlimit && src[candidate + mlen] == src[ip + mlen] {
                 mlen += 1;
@@ -182,9 +175,7 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         let mut lit_len = usize::from(token >> 4);
         if lit_len == 15 {
             loop {
-                let b = *src
-                    .get(ip)
-                    .ok_or_else(|| SiftError::corrupt_data("truncated lz4 lit len"))?;
+                let b = *src.get(ip).ok_or_else(|| SiftError::corrupt_data("truncated lz4 lit len"))?;
                 ip += 1;
                 lit_len += usize::from(b);
                 if b != 255 {
@@ -212,9 +203,7 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         let mut match_len = usize::from(token & 0x0F) + 4;
         if (token & 0x0F) == 15 {
             loop {
-                let b = *src
-                    .get(ip)
-                    .ok_or_else(|| SiftError::corrupt_data("truncated lz4 match len"))?;
+                let b = *src.get(ip).ok_or_else(|| SiftError::corrupt_data("truncated lz4 match len"))?;
                 ip += 1;
                 match_len += usize::from(b);
                 if b != 255 {
@@ -231,10 +220,7 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         }
     }
     if op != dst.len() {
-        return Err(SiftError::corrupt_data(format!(
-            "lz4 decoded {op} bytes != expected {}",
-            dst.len()
-        )));
+        return Err(SiftError::corrupt_data(format!("lz4 decoded {op} bytes != expected {}", dst.len())));
     }
     Ok(())
 }

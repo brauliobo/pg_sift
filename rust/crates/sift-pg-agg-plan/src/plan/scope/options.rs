@@ -1,8 +1,6 @@
 use core::cell::RefCell;
 use core::ffi::c_int;
-use sift_scope_plan::route_plan::{
-    RouteMemoCaches, RouteMemoKey, RouteShareMemoEntry, RouteWhyCode,
-};
+use sift_scope_plan::route_plan::{RouteMemoCaches, RouteMemoKey, RouteShareMemoEntry, RouteWhyCode};
 sift_pg_base::pg_backend_local! {
     static ROUTE_MEMO_TLS: RefCell<RouteMemoCaches> = RefCell::new(RouteMemoCaches::new());
 }
@@ -18,18 +16,9 @@ pub fn route_share_cache_get_rs(
     keys: &[i64],
     jsbp: c_int,
 ) -> Option<(f64, u8, bool)> {
-    let key = RouteMemoKey {
-        relid,
-        summary_oid,
-        ord,
-        member_col,
-        keys: keys.to_vec(),
-    };
+    let key = RouteMemoKey { relid, summary_oid, ord, member_col, keys: keys.to_vec() };
     ROUTE_MEMO_TLS
-        .with(|c| {
-            c.borrow_mut()
-                .get_share(cache_epoch, max_entries, inval, cid, &key, jsbp)
-        })
+        .with(|c| c.borrow_mut().get_share(cache_epoch, max_entries, inval, cid, &key, jsbp))
         .map(|e| (e.share, e.why as u8, e.used_join_share))
 }
 pub fn route_share_cache_put_rs(
@@ -47,13 +36,7 @@ pub fn route_share_cache_put_rs(
     why_code: u8,
     used_join_share: bool,
 ) {
-    let key = RouteMemoKey {
-        relid,
-        summary_oid,
-        ord,
-        member_col,
-        keys: keys.to_vec(),
-    };
+    let key = RouteMemoKey { relid, summary_oid, ord, member_col, keys: keys.to_vec() };
     let entry = RouteShareMemoEntry {
         inval,
         cid,
@@ -62,10 +45,7 @@ pub fn route_share_cache_put_rs(
         share,
         why: RouteWhyCode::from_u8(why_code),
     };
-    ROUTE_MEMO_TLS.with(|c| {
-        c.borrow_mut()
-            .put_share(cache_epoch, max_entries, key, entry)
-    });
+    ROUTE_MEMO_TLS.with(|c| c.borrow_mut().put_share(cache_epoch, max_entries, key, entry));
 }
 pub fn route_exact_cache_get_rs(
     cache_epoch: u64,
@@ -77,17 +57,8 @@ pub fn route_exact_cache_get_rs(
     ord: c_int,
     keys: &[i64],
 ) -> Option<f64> {
-    let key = RouteMemoKey {
-        relid,
-        summary_oid,
-        ord,
-        member_col: 0,
-        keys: keys.to_vec(),
-    };
-    ROUTE_MEMO_TLS.with(|c| {
-        c.borrow_mut()
-            .get_exact(cache_epoch, max_entries, inval, cid, &key)
-    })
+    let key = RouteMemoKey { relid, summary_oid, ord, member_col: 0, keys: keys.to_vec() };
+    ROUTE_MEMO_TLS.with(|c| c.borrow_mut().get_exact(cache_epoch, max_entries, inval, cid, &key))
 }
 pub fn route_exact_cache_put_rs(
     cache_epoch: u64,
@@ -100,15 +71,8 @@ pub fn route_exact_cache_put_rs(
     keys: &[i64],
     exact: f64,
 ) {
-    let key = RouteMemoKey {
-        relid,
-        summary_oid,
-        ord,
-        member_col: 0,
-        keys: keys.to_vec(),
-    };
+    let key = RouteMemoKey { relid, summary_oid, ord, member_col: 0, keys: keys.to_vec() };
     ROUTE_MEMO_TLS.with(|c| {
-        c.borrow_mut()
-            .put_exact(cache_epoch, max_entries, key, inval, cid, exact);
+        c.borrow_mut().put_exact(cache_epoch, max_entries, key, inval, cid, exact);
     });
 }

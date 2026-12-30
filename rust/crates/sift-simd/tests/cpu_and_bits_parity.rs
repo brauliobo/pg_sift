@@ -1,11 +1,9 @@
 use sift_abi::{
-    SIFT_CPU_AVX2, SIFT_CPU_BMI2, SIFT_CPU_BMI2_FAST, SIFT_CPU_POPCNT, SIFT_SIMD_AVX2,
-    SIFT_SIMD_AVX512, SIFT_SIMD_SCALAR, SiftRsCpu,
+    SIFT_CPU_AVX2, SIFT_CPU_BMI2, SIFT_CPU_BMI2_FAST, SIFT_CPU_POPCNT, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512,
+    SIFT_SIMD_SCALAR, SiftRsCpu,
 };
 use sift_simd::bits;
-use sift_simd::cpu::{
-    self, CpuState, SimdMode, detect_cpu, is_amd_slow_pdep, rebind, rebind_mode, simd_level_name,
-};
+use sift_simd::cpu::{self, CpuState, SimdMode, detect_cpu, is_amd_slow_pdep, rebind, rebind_mode, simd_level_name};
 use sift_simd::{popcount_slice, popcount_u64};
 use std::sync::Mutex;
 
@@ -41,11 +39,7 @@ fn cpu_state_rebind_and_clamp() {
     let st = CpuState::new();
     assert_eq!(st.active_level(), SIFT_SIMD_SCALAR);
 
-    st.rebind(&SiftRsCpu {
-        flags: SIFT_CPU_AVX2,
-        detected: SIFT_SIMD_AVX2,
-        active: SIFT_SIMD_AVX512,
-    });
+    st.rebind(&SiftRsCpu { flags: SIFT_CPU_AVX2, detected: SIFT_SIMD_AVX2, active: SIFT_SIMD_AVX512 });
     let snap = st.snapshot();
     if cfg!(feature = "simd-none") {
         assert_eq!(snap.active, SIFT_SIMD_SCALAR);
@@ -81,12 +75,7 @@ fn cpu_mode_parsing_and_amd_slow_pdep() {
     assert!(is_amd_slow_pdep(AMD_EBX, AMD_ECX, AMD_EDX, zen2_eax));
     assert!(!is_amd_slow_pdep(AMD_EBX, AMD_ECX, AMD_EDX, zen3_eax));
     // Intel vendor should never trigger AMD Zen1/2 slow PDEP
-    assert!(!is_amd_slow_pdep(
-        0x756E_6547,
-        0x6C65_746E,
-        0x4965_6E69,
-        zen2_eax
-    ));
+    assert!(!is_amd_slow_pdep(0x756E_6547, 0x6C65_746E, 0x4965_6E69, zen2_eax));
 
     let det = detect_cpu();
     assert_eq!(det.active, det.detected);
@@ -102,10 +91,7 @@ fn popcount_matches_reference() {
     assert_eq!(popcount_u64(u64::MAX), 64);
     assert_eq!(popcount_u64(0x5555_5555_5555_5555), 32);
     assert_eq!(popcount_u64(0x8000_0000_0000_0001), 2);
-    assert_eq!(
-        popcount_slice(&[0, 1, 0xFF, 0xFFFF_FFFF_FFFF_FFFF]),
-        1 + 8 + 64
-    );
+    assert_eq!(popcount_slice(&[0, 1, 0xFF, 0xFFFF_FFFF_FFFF_FFFF]), 1 + 8 + 64);
 }
 
 #[test]
@@ -197,10 +183,7 @@ fn bits_conversion_and_sel_parity() {
         let n_sel_sc = bits::mask_to_sel16_scalar(&mut sel_sc, &bm, n as u16);
         let mut sel_disp = vec![0u16; n];
         assert_eq!(bits::mask_to_sel16(&mut sel_disp, &bm, n as u16), n_sel_sc);
-        assert_eq!(
-            sel_disp[..usize::from(n_sel_sc)],
-            sel_sc[..usize::from(n_sel_sc)]
-        );
+        assert_eq!(sel_disp[..usize::from(n_sel_sc)], sel_sc[..usize::from(n_sel_sc)]);
 
         #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
         {
@@ -227,11 +210,7 @@ fn bits_conversion_and_sel_parity() {
                 assert_eq!(packed_inv_v, packed_inv_sc, "bytes_to_bits inv n={n}");
                 assert_eq!(nz_v, nz_sc, "count_nonzero_u8 n={n}");
                 assert_eq!(n_sel_v, n_sel_sc, "mask_to_sel16 count n={n}");
-                assert_eq!(
-                    sel_v[..usize::from(n_sel_v)],
-                    sel_sc[..usize::from(n_sel_sc)],
-                    "mask_to_sel16 n={n}"
-                );
+                assert_eq!(sel_v[..usize::from(n_sel_v)], sel_sc[..usize::from(n_sel_sc)], "mask_to_sel16 n={n}");
             }
             if det.detected >= SIFT_SIMD_AVX512 {
                 let mut idx_v = vec![0u32; nw * 64];
@@ -256,10 +235,7 @@ fn bits_conversion_and_sel_parity() {
                 assert_eq!(packed_inv_v, packed_inv_sc);
                 assert_eq!(nz_v, nz_sc);
                 assert_eq!(n_sel_v, n_sel_sc);
-                assert_eq!(
-                    sel_v[..usize::from(n_sel_v)],
-                    sel_sc[..usize::from(n_sel_sc)]
-                );
+                assert_eq!(sel_v[..usize::from(n_sel_v)], sel_sc[..usize::from(n_sel_sc)]);
             }
         }
         let _ = det;
@@ -299,8 +275,7 @@ fn bitscatter_valid_parity_and_dynamic_rebind() {
 
         // Emulate Zen1/2 slow PDEP (BMI2 set, BMI2_FAST clear)
         let slow_pdep_cpu = SiftRsCpu {
-            flags: (det.flags & !SIFT_CPU_BMI2_FAST)
-                | (det.flags & (SIFT_CPU_AVX2 | SIFT_CPU_BMI2 | SIFT_CPU_POPCNT)),
+            flags: (det.flags & !SIFT_CPU_BMI2_FAST) | (det.flags & (SIFT_CPU_AVX2 | SIFT_CPU_BMI2 | SIFT_CPU_POPCNT)),
             detected: det.detected,
             active: det.detected,
         };

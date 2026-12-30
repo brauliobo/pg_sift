@@ -1,38 +1,31 @@
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::CSiftAggSpec;
-use crate::abi::vec::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
-};
+use crate::abi::vec::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128};
 use crate::c::sift_host_limit_get;
 use crate::consts::{
-    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_ACT_WORDS, SIFT_VK_AK_COUNT_STAR,
-    SIFT_VK_AK_MAX, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F,
-    SIFT_VK_GRANULE_ROWS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8,
-    SIFT_VK_T_F64, SIFT_VK_T_I64, SVF_EPOCH,
+    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_ACT_WORDS, SIFT_VK_AK_COUNT_STAR, SIFT_VK_AK_MAX,
+    SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F, SIFT_VK_GRANULE_ROWS, SIFT_VK_MAXAGGS,
+    SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8, SIFT_VK_T_F64, SIFT_VK_T_I64, SVF_EPOCH,
 };
 use crate::vexpr::types::{
-    CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B,
-    VEXPR_FLAG_DISTINCT, VEXPR_LOAD_COL, VEXPR_LOAD_CONST, VEXPR_MASK_CONST, VEXPR_MASK_IN,
-    VEXPR_SKIP_IF_EMPTY,
+    CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B, VEXPR_FLAG_DISTINCT,
+    VEXPR_LOAD_COL, VEXPR_LOAD_CONST, VEXPR_MASK_CONST, VEXPR_MASK_IN, VEXPR_SKIP_IF_EMPTY,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-    SIFT_CELL_F8, SIFT_CELL_STR,
+    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SIFT_CELL_F8,
+    SIFT_CELL_STR,
 };
 use sift_abi::handles::SiftVkJob;
 use sift_abi::pg::{
-    BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-    VARCHAROID,
+    BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
 use sift_gpu::emit_ops::{
-    EMIT_OPERANDS as OPERANDS, EmitRename as Rename, GPU_EMIT_MAX_OPS as MAX_OPS,
-    GPU_EMIT_MAX_REGS as MAX_REGS, GPU_EMIT_MAX_SLOTS as MAX_SLOTS,
-    GPU_EMIT_POOL_WORDS as POOL_WORDS, SIFT_VK_ACT_ACT_AND, SIFT_VK_ACT_IN_SET,
-    SIFT_VK_ACT_MASK_NOT, SIFT_VK_AK_COUNT, SIFT_VK_AK_SUM_I, encode_vk_op, rename_field,
-    svec_type_to_vk,
+    EMIT_OPERANDS as OPERANDS, EmitRename as Rename, GPU_EMIT_MAX_OPS as MAX_OPS, GPU_EMIT_MAX_REGS as MAX_REGS,
+    GPU_EMIT_MAX_SLOTS as MAX_SLOTS, GPU_EMIT_POOL_WORDS as POOL_WORDS, SIFT_VK_ACT_ACT_AND, SIFT_VK_ACT_IN_SET,
+    SIFT_VK_ACT_MASK_NOT, SIFT_VK_AK_COUNT, SIFT_VK_AK_SUM_I, encode_vk_op, rename_field, svec_type_to_vk,
 };
 use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 /// C-ABI mirror of `SiftGpuEmit` (`src/agg/ext.h`, size 67776).
@@ -103,10 +96,7 @@ fn slot_is_text(q: &CSiftGpuQuery, slot: i32) -> bool {
         return false;
     }
     let leaf = q.leaf[slot as usize] as usize;
-    unsafe {
-        *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR
-            && *q.sch.leaf_hints.add(leaf) == SIFT_CHINT_AUTO
-    }
+    unsafe { *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR && *q.sch.leaf_hints.add(leaf) == SIFT_CHINT_AUTO }
 }
 #[inline]
 fn fail(b: &mut CSiftGpuEmit, msg: &'static CStr) {
@@ -147,22 +137,7 @@ fn raw_op(
     aux: i32,
     imm: i64,
 ) -> Option<usize> {
-    let idx = encode_vk_op(
-        &mut b.ops,
-        &mut b.nops,
-        op,
-        ty,
-        tt,
-        fl,
-        dst,
-        a,
-        bb,
-        c,
-        act,
-        scale,
-        aux,
-        imm,
-    );
+    let idx = encode_vk_op(&mut b.ops, &mut b.nops, op, ty, tt, fl, dst, a, bb, c, act, scale, aux, imm);
     if idx.is_none() {
         fail(b, c"the program has more operations than the device runs");
     }
@@ -170,36 +145,15 @@ fn raw_op(
 }
 fn col_reg(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, slot: i32) -> u32 {
     if slot < 0 || slot >= q.ncols {
-        fail(
-            b,
-            c"a column of the query is not among those the device reads",
-        );
+        fail(b, c"a column of the query is not among those the device reads");
         return 0;
     }
     let su = slot as usize;
     if b.col_reg[su] < 0 {
         let r = reg_new(b);
         b.col_reg[su] = r as i32;
-        let ty = if col_is_float(q, slot) {
-            SIFT_VK_T_F64
-        } else {
-            SIFT_VK_T_I64
-        };
-        raw_op(
-            b,
-            SIFT_VK_ACT_LOAD_COL,
-            ty,
-            0,
-            0,
-            r,
-            slot as u32,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        );
+        let ty = if col_is_float(q, slot) { SIFT_VK_T_F64 } else { SIFT_VK_T_I64 };
+        raw_op(b, SIFT_VK_ACT_LOAD_COL, ty, 0, 0, r, slot as u32, 0, 0, 0, 0, 0, 0);
     }
     b.col_reg[su] as u32
 }
@@ -207,21 +161,13 @@ fn type_of(b: &mut CSiftGpuEmit, t: u32) -> u32 {
     if let Some(vk) = svec_type_to_vk(t, SVEC_BOOL, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_F64) {
         vk
     } else {
-        fail(
-            b,
-            c"an expression of a type the device does not compute (a numeric of more than 18 digits, a string)",
-        );
+        fail(b, c"an expression of a type the device does not compute (a numeric of more than 18 digits, a string)");
         SIFT_VK_T_I64
     }
 }
 fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) {
     unsafe {
-        let mut f = [
-            u32::from(o.dst),
-            u32::from(o.a),
-            u32::from(o.b),
-            u32::from(o.c),
-        ];
+        let mut f = [u32::from(o.dst), u32::from(o.a), u32::from(o.b), u32::from(o.c)];
         let mut fl = u32::from(o.flags & VEXPR_FLAG_CONST_B);
         let ty_raw = u32::from(o.r#type);
         if usize::from(o.op) >= OPERANDS.len()
@@ -255,21 +201,13 @@ fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) 
                 fail(b, c"an input of the program is not a column of the plan");
                 return;
             }
-            f[1] = if o.op == VEXPR_LOAD_COL {
-                o.aux as u32
-            } else {
-                i32::from(q.mask_col[o.aux as usize]) as u32
-            };
+            f[1] = if o.op == VEXPR_LOAD_COL { o.aux as u32 } else { i32::from(q.mask_col[o.aux as usize]) as u32 };
         }
         if o.op == VEXPR_MASK_CONST {
             fl = (if o.aux != 0 { 1 } else { 0 }) | 2;
         }
         let real = ty_raw == SVEC_F64 && (o.op == VEXPR_LOAD_CONST || fl != 0);
-        let imm = if real {
-            o.imm.imm_f64.to_bits() as i64
-        } else {
-            o.imm.imm_i64
-        };
+        let imm = if real { o.imm.imm_f64.to_bits() as i64 } else { o.imm.imm_i64 };
         raw_op(
             b,
             u32::from(o.op),
@@ -288,19 +226,9 @@ fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) 
     }
 }
 fn emit_prog(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, p: &CSiftVexprProg, act: u32) -> u32 {
-    let m = Rename {
-        roff: b.nregs,
-        soff: b.nmasks - 1,
-        act,
-    };
-    if p.wide
-        || b.nregs + u32::from(p.n_regs) > MAX_REGS
-        || b.nmasks + u32::from(p.n_masks) - 1 > MAX_SLOTS
-    {
-        fail(
-            b,
-            c"the expressions need more registers or masks than the device has",
-        );
+    let m = Rename { roff: b.nregs, soff: b.nmasks - 1, act };
+    if p.wide || b.nregs + u32::from(p.n_regs) > MAX_REGS || b.nmasks + u32::from(p.n_masks) - 1 > MAX_SLOTS {
+        fail(b, c"the expressions need more registers or masks than the device has");
         return 0;
     }
     b.nregs += u32::from(p.n_regs);
@@ -311,18 +239,11 @@ fn emit_prog(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, p: &CSiftVexprProg, act: u
             continue;
         }
         if !o.zone.is_null() {
-            fail(
-                b,
-                c"an expression reads a timestamptz in the zone of the session",
-            );
+            fail(b, c"an expression reads a timestamptz in the zone of the session");
         }
         emit_op(b, q, o, &m);
     }
-    rename_field(
-        if p.out_is_bool { b'S' } else { b'R' },
-        u32::from(p.out),
-        &m,
-    )
+    rename_field(if p.out_is_bool { b'S' } else { b'R' }, u32::from(p.out), &m)
 }
 fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
     let r = col_reg(b, q, inp.col);
@@ -349,21 +270,7 @@ fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
         return slot;
     }
     let neg_s = slot_new(b);
-    raw_op(
-        b,
-        SIFT_VK_ACT_MASK_NOT,
-        0,
-        0,
-        0,
-        neg_s,
-        slot,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    );
+    raw_op(b, SIFT_VK_ACT_MASK_NOT, 0, 0, 0, neg_s, slot, 0, 0, 0, 0, 0, 0);
     neg_s
 }
 fn emit_where(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery) -> u8 {
@@ -396,10 +303,7 @@ unsafe fn emit_value(
     }
     let prog = unsafe { &*p };
     if prog.out_is_bool || prog.out_type == SVEC_NUM128 {
-        fail(
-            b,
-            c"an expression is a boolean or a numeric of more than 18 digits",
-        );
+        fail(b, c"an expression is a boolean or a numeric of more than 18 digits");
     }
     *is_float = prog.out_type == SVEC_F64;
     emit_prog(b, q, prog, act)
@@ -410,16 +314,9 @@ fn agg_kind_of(b: &mut CSiftGpuEmit, kind: u32, is_float: bool) -> u8 {
         SAGG_COUNT => SIFT_VK_AK_COUNT,
         SAGG_SUM | SAGG_AVG => {
             if is_float && sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed) {
-                fail(
-                    b,
-                    c"a float sum with sift.agg_exact_float adds in the order of the CPU",
-                );
+                fail(b, c"a float sum with sift.agg_exact_float adds in the order of the CPU");
             }
-            if is_float {
-                SIFT_VK_AK_SUM_F
-            } else {
-                SIFT_VK_AK_SUM_I
-            }
+            if is_float { SIFT_VK_AK_SUM_F } else { SIFT_VK_AK_SUM_I }
         }
         SAGG_MIN => {
             if is_float {
@@ -466,16 +363,9 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
     }
     let where_slot = emit_where(b, q);
     job.where_slot = u32::from(where_slot);
-    let act0 = if where_slot == SIFT_VK_NONE8 {
-        0
-    } else {
-        u32::from(where_slot)
-    };
+    let act0 = if where_slot == SIFT_VK_NONE8 { 0 } else { u32::from(where_slot) };
     let mut na = 0u32;
-    for (a, call) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (a, call) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs.max(0) as usize) }.iter().enumerate() {
         unsafe {
             let (kind, attno) = (call.kind, call.arg.attno);
             let (arg_p, filt_p) = (q.arg[a], q.filter[a]);
@@ -501,31 +391,13 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
                 continue;
             }
             b.amap[a] = na as i32;
-            let mut va = CSiftVkAgg {
-                kind: 0,
-                vreg: SIFT_VK_NONE8,
-                freg: SIFT_VK_NONE8,
-            };
+            let mut va = CSiftVkAgg { kind: 0, vreg: SIFT_VK_NONE8, freg: SIFT_VK_NONE8 };
             let mut act = act0;
             let mut is_f = false;
             if !filt_p.is_null() {
                 let fs = emit_prog(b, q, &*filt_p, act0);
                 act = slot_new(b);
-                raw_op(
-                    b,
-                    SIFT_VK_ACT_ACT_AND,
-                    0,
-                    0,
-                    0,
-                    act,
-                    act0,
-                    fs,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                );
+                raw_op(b, SIFT_VK_ACT_ACT_AND, 0, 0, 0, act, act0, fs, 0, 0, 0, 0, 0);
                 va.freg = fs as u8;
             }
             if kind != SAGG_COUNT_STAR {
@@ -540,33 +412,16 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
         }
     }
     job.naggs = na;
-    for (i, col) in unsafe { sift_pg_base::guard::opt_slice(spec.key, nkeys.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (i, col) in unsafe { sift_pg_base::guard::opt_slice(spec.key, nkeys.max(0) as usize) }.iter().enumerate() {
         let (attno, typid, kp) = (col.attno, col.typid, q.key[i]);
-        let slot = if kp.is_null() {
-            query_slot(q, attno)
-        } else {
-            -1
-        };
+        let slot = if kp.is_null() { query_slot(q, attno) } else { -1 };
         b.key_slot[i] = slot;
         let ok_type = matches!(
             typid,
-            INT2OID
-                | INT4OID
-                | DATEOID
-                | INT8OID
-                | TIMESTAMPOID
-                | TIMESTAMPTZOID
-                | NUMERICOID
-                | BOOLOID
+            INT2OID | INT4OID | DATEOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID | NUMERICOID | BOOLOID
         ) || (matches!(typid, TEXTOID | VARCHAROID) && slot_is_text(q, slot));
         if kp.is_null() && !ok_type {
-            fail(
-                b,
-                c"a group key that is a string the parts do not code, a float or a numeric",
-            );
+            fail(b, c"a group key that is a string the parts do not code, a float or a numeric");
         }
         let mut is_f = false;
         let reg = unsafe { emit_value(b, q, kp, attno, act0, &mut is_f) };
@@ -598,11 +453,7 @@ pub unsafe fn sift_gpu_emit_topn(
             return c"no sort expression, or a LIMIT the device does not keep".as_ptr();
         }
         let where_slot = emit_where(b, q);
-        let act = if where_slot == SIFT_VK_NONE8 {
-            0
-        } else {
-            u32::from(where_slot)
-        };
+        let act = if where_slot == SIFT_VK_NONE8 { 0 } else { u32::from(where_slot) };
         let mut is_f = false;
         let sort_reg = emit_value(b, q, sort_p, 0, act, &mut is_f);
         job.where_slot = u32::from(where_slot);

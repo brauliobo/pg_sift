@@ -1,18 +1,17 @@
 use sift_f2_wire::cost_est::{
-    AmCostParams, CostPartCache, CostPartStats, NativeOrderCol, compute_am_cost, const_in_runs,
-    estimate_parts_surv, is_integer_leaf, native_order_cols_match, point_cost_finish,
-    point_cost_plan, scattered_in_mark_bound,
+    AmCostParams, CostPartCache, CostPartStats, NativeOrderCol, compute_am_cost, const_in_runs, estimate_parts_surv,
+    is_integer_leaf, native_order_cols_match, point_cost_finish, point_cost_plan, scattered_in_mark_bound,
 };
 use sift_f2_wire::key_journal::dirty::{
-    CaptureHashMode, DirtyCollector, FL_PREDICATE_CHANGED, MULTI_SPEC, MapSpecMemo, MapSpecSet,
-    capture_map_mode, classify_map_edit, make_kind, make_spec, spec_key_mask,
+    CaptureHashMode, DirtyCollector, FL_PREDICATE_CHANGED, MULTI_SPEC, MapSpecMemo, MapSpecSet, capture_map_mode,
+    classify_map_edit, make_kind, make_spec, spec_key_mask,
 };
 use sift_f2_wire::key_journal::{
     DOM_ENTITY, DOM_MAPPING, DOM_UNKEYED, Edit, FL_AFTER, FL_BEFORE, FL_COMPLETE, MAP, MAP_COV,
 };
 use sift_f2_wire::tail_pass::collect::{
-    RehomeListAction, TAIL_MOVE_BLOCKS, admit_holder_step, dv_extents_hi, holder_hi,
-    movable_part_meta_hi, rehome_list_action, summarize_extents,
+    RehomeListAction, TAIL_MOVE_BLOCKS, admit_holder_step, dv_extents_hi, holder_hi, movable_part_meta_hi,
+    rehome_list_action, summarize_extents,
 };
 use sift_f2_wire::tail_plan::Extent;
 
@@ -149,18 +148,9 @@ fn map_spec_set_memo_and_capture_classification() {
     assert!(memo.get(10, 20, 2).is_none());
 
     let mask = spec_key_mask(&set.specs[0]);
-    assert_eq!(
-        capture_map_mode(true, true, 0, mask),
-        CaptureHashMode::SkipBoth
-    );
-    assert_eq!(
-        capture_map_mode(true, true, 1u64 << 10, mask),
-        CaptureHashMode::ReuseOld
-    );
-    assert_eq!(
-        capture_map_mode(true, true, mask, mask),
-        CaptureHashMode::HashBoth
-    );
+    assert_eq!(capture_map_mode(true, true, 0, mask), CaptureHashMode::SkipBoth);
+    assert_eq!(capture_map_mode(true, true, 1u64 << 10, mask), CaptureHashMode::ReuseOld);
+    assert_eq!(capture_map_mode(true, true, mask, mask), CaptureHashMode::HashBoth);
 
     let (kind, fl) = classify_map_edit(false, false, true, 1u64 << 10, mask, 100);
     assert_eq!(kind, make_kind(MAP_COV, 100));
@@ -219,11 +209,7 @@ fn cost_est_in_runs_am_cost_point_and_cache() {
     assert!(tot >= st && plan.out_pages > 0.0);
 
     let mut cache = CostPartCache::new();
-    let s = CostPartStats {
-        nparts: 7,
-        uncompacted: 2,
-        tails: 1,
-    };
+    let s = CostPartStats { nparts: 7, uncompacted: 2, tails: 1 };
     cache.put(1, 2, 3, 10, s);
     assert_eq!(cache.get(1, 2, 3, 10), Some(s));
     assert_eq!(cache.get(1, 2, 3, 11), None);
@@ -250,57 +236,23 @@ fn tail_collect_spans_admission_and_rehome_actions() {
     assert_eq!(holder_hi(100, 150, 105, 2), 150);
     assert_eq!(holder_hi(100, 150, 20, 4), 24);
 
-    let exts = [
-        Extent {
-            start: 10,
-            nblocks: 5,
-        },
-        Extent {
-            start: 102,
-            nblocks: 2,
-        },
-    ];
+    let exts = [Extent { start: 10, nblocks: 5 }, Extent { start: 102, nblocks: 2 }];
     let span = summarize_extents(1, 100, 150, &exts, &[false, true]);
     assert_eq!(span.lo, 10);
     assert_eq!(span.hi, 150);
     assert_eq!(span.blocks, 5);
 
     assert_eq!(movable_part_meta_hi(100, 150, 20, &[30, 105]), 150);
-    assert_eq!(
-        dv_extents_hi(
-            100,
-            150,
-            &[Extent {
-                start: 40,
-                nblocks: 3
-            }]
-        ),
-        43
-    );
+    assert_eq!(dv_extents_hi(100, 150, &[Extent { start: 40, nblocks: 3 }]), 43);
 
     let a1 = admit_holder_step(0, 32, 0, 2, 0);
     assert!(a1.admitted && !a1.incomplete && a1.next_blocks == 3);
     let a2 = admit_holder_step(0, 32, TAIL_MOVE_BLOCKS, 0, 0);
     assert!(!a2.admitted && a2.incomplete);
 
-    assert_eq!(
-        rehome_list_action(50, u32::MAX, 40, 100, false),
-        RehomeListAction::Skip
-    );
-    assert_eq!(
-        rehome_list_action(120, u32::MAX, 40, 100, false),
-        RehomeListAction::Relist
-    );
-    assert_eq!(
-        rehome_list_action(120, u32::MAX, 40, 100, true),
-        RehomeListAction::Skip
-    );
-    assert_eq!(
-        rehome_list_action(50, 120, 40, 100, true),
-        RehomeListAction::CommitManifestRelist
-    );
-    assert_eq!(
-        rehome_list_action(50, u32::MAX, 120, 100, false),
-        RehomeListAction::CommitManifest
-    );
+    assert_eq!(rehome_list_action(50, u32::MAX, 40, 100, false), RehomeListAction::Skip);
+    assert_eq!(rehome_list_action(120, u32::MAX, 40, 100, false), RehomeListAction::Relist);
+    assert_eq!(rehome_list_action(120, u32::MAX, 40, 100, true), RehomeListAction::Skip);
+    assert_eq!(rehome_list_action(50, 120, 40, 100, true), RehomeListAction::CommitManifestRelist);
+    assert_eq!(rehome_list_action(50, u32::MAX, 120, 100, false), RehomeListAction::CommitManifest);
 }

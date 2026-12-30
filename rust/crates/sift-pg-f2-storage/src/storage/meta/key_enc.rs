@@ -1,7 +1,7 @@
 use core::cmp::Ordering;
 use sift_f2_wire::key_marks::enc::{
-    SiftKeyCol, SiftKeyKind, SiftKeySpec, SiftKeyVal as WireKeyVal, encode_key_tuple,
-    encode_key_val, key_tuple_cmp, key_val_cmp, key_val_encodable,
+    SiftKeyCol, SiftKeyKind, SiftKeySpec, SiftKeyVal as WireKeyVal, encode_key_tuple, encode_key_val, key_tuple_cmp,
+    key_val_cmp, key_val_encodable,
 };
 /// C-ABI mirror of `SiftKeyVal` in `src/col/f2/key/marks.h`.
 #[repr(C)]
@@ -19,9 +19,7 @@ pub(crate) fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<Wi
         return Some(WireKeyVal::Null);
     }
     match SiftKeyKind::from_u8(c.kind)? {
-        SiftKeyKind::Bool | SiftKeyKind::Int2 | SiftKeyKind::Int4 | SiftKeyKind::Int8 => {
-            Some(WireKeyVal::Int(v.i))
-        }
+        SiftKeyKind::Bool | SiftKeyKind::Int2 | SiftKeyKind::Int4 | SiftKeyKind::Int8 => Some(WireKeyVal::Int(v.i)),
         SiftKeyKind::Float4 | SiftKeyKind::Float8 => Some(WireKeyVal::Float(v.f)),
         SiftKeyKind::Uuid | SiftKeyKind::Numeric | SiftKeyKind::Text => {
             let bytes = if v.len == 0 {
@@ -66,11 +64,7 @@ pub unsafe fn sift_key_enc_val(
         let Some(w) = c_val_to_wire(col, val) else {
             return 0;
         };
-        let dst = if cap == 0 {
-            &mut [][..]
-        } else {
-            sift_pg_base::guard::opt_slice_mut(out, cap as usize)
-        };
+        let dst = if cap == 0 { &mut [][..] } else { sift_pg_base::guard::opt_slice_mut(out, cap as usize) };
         match encode_key_val(col, w, dst) {
             Ok((n, trunc)) => {
                 if trunc && !truncated.is_null() {
@@ -124,11 +118,7 @@ pub unsafe fn sift_key_enc_tuple(
         }
     }
 }
-pub unsafe fn sift_key_val_cmp(
-    c: &SiftKeyCol,
-    a: *const SiftKeyValC,
-    b: *const SiftKeyValC,
-) -> i32 {
+pub unsafe fn sift_key_val_cmp(c: &SiftKeyCol, a: *const SiftKeyValC, b: *const SiftKeyValC) -> i32 {
     if a.is_null() || b.is_null() {
         return 0;
     }
@@ -142,28 +132,18 @@ pub unsafe fn sift_key_val_cmp(
         Ordering::Greater => 1,
     }
 }
-pub unsafe fn sift_key_tuple_cmp(
-    spec: *const SiftKeySpec,
-    a: *const SiftKeyValC,
-    b: *const SiftKeyValC,
-) -> i32 {
+pub unsafe fn sift_key_tuple_cmp(spec: *const SiftKeySpec, a: *const SiftKeyValC, b: *const SiftKeyValC) -> i32 {
     unsafe {
         if spec.is_null() || a.is_null() || b.is_null() {
             return 0;
         }
         let s = &*spec;
         let ncols = usize::from(s.ncols).min(sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX);
-        let (ra, rb) = (
-            sift_pg_base::guard::opt_slice(a, ncols),
-            sift_pg_base::guard::opt_slice(b, ncols),
-        );
+        let (ra, rb) = (sift_pg_base::guard::opt_slice(a, ncols), sift_pg_base::guard::opt_slice(b, ncols));
         let mut wa = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];
         let mut wb = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];
         for k in 0..ncols {
-            let (Some(x), Some(y)) = (
-                c_val_to_wire(&s.cols[k], &ra[k]),
-                c_val_to_wire(&s.cols[k], &rb[k]),
-            ) else {
+            let (Some(x), Some(y)) = (c_val_to_wire(&s.cols[k], &ra[k]), c_val_to_wire(&s.cols[k], &rb[k])) else {
                 return 0;
             };
             wa[k] = x;

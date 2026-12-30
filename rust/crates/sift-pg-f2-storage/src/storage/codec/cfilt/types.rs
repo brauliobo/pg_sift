@@ -113,11 +113,7 @@ pub extern "C" fn sift_cfilt_stat_framed_end() {
     let fire = CFILT_FRAMED_DEPTH.with(|d| {
         let next = d.get() - 1;
         d.set(next);
-        if next == 0 {
-            CFILT_FRAMED_PACKED.with(|p| p.replace(false))
-        } else {
-            false
-        }
+        if next == 0 { CFILT_FRAMED_PACKED.with(|p| p.replace(false)) } else { false }
     });
     if fire {
         sift_cfilt_stat_add(SIFT_CFSTAT_PACKED_PASSES, 1);
@@ -146,11 +142,7 @@ pub unsafe extern "C" fn sift_cfilt_stat_read_local(out: *mut u64, reset: bool) 
     }
     let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, SIFT_CFSTAT_COUNT) };
     for (slot, stat) in dst.iter_mut().zip(CFILT_LOCAL_STATS.iter()) {
-        *slot = if reset {
-            stat.swap(0, Ordering::Relaxed)
-        } else {
-            stat.load(Ordering::Relaxed)
-        };
+        *slot = if reset { stat.swap(0, Ordering::Relaxed) } else { stat.load(Ordering::Relaxed) };
     }
 }
 #[inline]
@@ -161,11 +153,7 @@ pub(crate) fn cfstat_add(_id: u32, _delta: u64) {
 pub(crate) use crate::f2::storage::codec::core::bit_words as words_of;
 #[inline]
 pub(crate) const fn width_mask(bits: u32) -> u64 {
-    if bits >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << bits) - 1
-    }
+    if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 }
 }
 #[inline]
 pub(crate) const fn is_range(t: &CfTest<'_>) -> bool {
@@ -188,31 +176,12 @@ pub(crate) unsafe fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
         } else {
             &[]
         };
-        let member = if kind == CfKind::Member {
-            crate::guard::opt_slice(t.member, words_of(t.nmember))
-        } else {
-            &[]
-        };
-        CfTest {
-            kind,
-            lo: t.lo,
-            hi: t.hi,
-            set,
-            member,
-            nmember: t.nmember,
-        }
+        let member = if kind == CfKind::Member { crate::guard::opt_slice(t.member, words_of(t.nmember)) } else { &[] };
+        CfTest { kind, lo: t.lo, hi: t.hi, set, member, nmember: t.nmember }
     }
 }
 pub(crate) fn bounds_verdict(t: &CfTest<'_>, b: &SiftCfBounds) -> SiftCfResult {
-    cfilt::bounds_verdict(
-        t,
-        CfBounds {
-            known: b.known,
-            vmin: b.vmin,
-            vmax: b.vmax,
-        },
-    )
-    .into()
+    cfilt::bounds_verdict(t, CfBounds { known: b.known, vmin: b.vmin, vmax: b.vmax }).into()
 }
 #[inline]
 pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: u32) -> SiftCfResult {
@@ -225,11 +194,7 @@ pub(crate) fn invert_bits(out: &mut [u64], n: u32) {
     }
 }
 #[inline]
-pub(crate) fn offset_window(
-    t: &CfTest<'_>,
-    base: i64,
-    maxoff: u64,
-) -> Result<(u64, u64), SiftCfResult> {
+pub(crate) fn offset_window(t: &CfTest<'_>, base: i64, maxoff: u64) -> Result<(u64, u64), SiftCfResult> {
     let mut lo = i128::from(t.lo) - i128::from(base);
     let mut hi = i128::from(t.hi) - i128::from(base);
     let is_in = t.kind == CfKind::Range;
@@ -240,36 +205,19 @@ pub(crate) fn offset_window(
         hi = i128::from(maxoff);
     }
     if t.lo > t.hi || lo > hi {
-        return Err(if is_in {
-            SiftCfResult::False
-        } else {
-            SiftCfResult::True
-        });
+        return Err(if is_in { SiftCfResult::False } else { SiftCfResult::True });
     }
     if lo == 0 && hi == i128::from(maxoff) {
-        return Err(if is_in {
-            SiftCfResult::True
-        } else {
-            SiftCfResult::False
-        });
+        return Err(if is_in { SiftCfResult::True } else { SiftCfResult::False });
     }
     Ok((lo as u64, (hi - lo) as u64))
 }
-pub(crate) fn set_bitmap(
-    t: &CfTest<'_>,
-    base: i64,
-    maxoff: u64,
-    range: &SiftCfBounds,
-) -> Option<(Vec<u64>, u64)> {
+pub(crate) fn set_bitmap(t: &CfTest<'_>, base: i64, maxoff: u64, range: &SiftCfBounds) -> Option<(Vec<u64>, u64)> {
     if t.kind != CfKind::Set && t.kind != CfKind::NotSet {
         return None;
     }
     let span = (range.vmax as u64).wrapping_sub(base as u64);
-    let top = if range.known && span < maxoff {
-        span
-    } else {
-        maxoff
-    };
+    let top = if range.known && span < maxoff { span } else { maxoff };
     if top >= SET_BITMAP_BITS {
         return None;
     }
@@ -287,12 +235,7 @@ pub(crate) fn set_bitmap(
 pub(crate) fn bitmap_has(bm: &[u64], lim: u64, o: u64) -> bool {
     o <= lim && ((bm[(o >> 6) as usize] >> (o & 63)) & 1) != 0
 }
-pub(crate) fn collect_set_offsets(
-    t: &CfTest<'_>,
-    base: i64,
-    bits: u32,
-    vals: &mut [u32; 16],
-) -> u32 {
+pub(crate) fn collect_set_offsets(t: &CfTest<'_>, base: i64, bits: u32, vals: &mut [u32; 16]) -> u32 {
     let wmask = width_mask(bits);
     let mut nvals = 0u32;
     for &v in t.set {
@@ -343,11 +286,7 @@ pub(crate) unsafe fn prepare_out_and_live<'a>(
         let nw = words_of(n);
         out.write_bytes(0, nw);
         let out_slice = sift_pg_base::guard::opt_slice_mut(out, nw);
-        let live_slice = if live.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(live, nw))
-        };
+        let live_slice = if live.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(live, nw)) };
         (out_slice, live_slice)
     }
 }

@@ -104,24 +104,11 @@ struct KeyTop<R> {
 }
 
 impl<R: Copy> KeyTop<R> {
-    fn keep<H: KeyedHost<Row = R>>(
-        h: &mut H,
-        held: usize,
-        tid: u64,
-    ) -> Result<KeyedRow<R>, SiftError> {
-        Ok(KeyedRow {
-            tid,
-            score: 0.0,
-            row: h.keep_candidate(held)?,
-        })
+    fn keep<H: KeyedHost<Row = R>>(h: &mut H, held: usize, tid: u64) -> Result<KeyedRow<R>, SiftError> {
+        Ok(KeyedRow { tid, score: 0.0, row: h.keep_candidate(held)? })
     }
 
-    fn add<H: KeyedHost<Row = R>>(
-        &mut self,
-        h: &mut H,
-        kheld: usize,
-        tid: u64,
-    ) -> Result<(), SiftError> {
+    fn add<H: KeyedHost<Row = R>>(&mut self, h: &mut H, kheld: usize, tid: u64) -> Result<(), SiftError> {
         self.seen += 1;
         if self.heap.len() < kheld {
             let row = Self::keep(h, self.heap.len() + 1, tid)?;
@@ -143,11 +130,7 @@ impl<R: Copy> KeyTop<R> {
     }
 
     /// The ties were of the keys that left the top: they stay only when the new worst keys are the same.
-    fn replace_worst<H: KeyedHost<Row = R>>(
-        &mut self,
-        h: &mut H,
-        tid: u64,
-    ) -> Result<(), SiftError> {
+    fn replace_worst<H: KeyedHost<Row = R>>(&mut self, h: &mut H, tid: u64) -> Result<(), SiftError> {
         let worst = self.heap[0];
         self.heap[0] = Self::keep(h, self.heap.len() + 1, tid)?;
         sift_down(&mut self.heap, 0, &mut |a, b| h.compare(a.row, b.row))?;
@@ -162,11 +145,7 @@ impl<R: Copy> KeyTop<R> {
 }
 
 /// Marks the pages and offsets of the kept rows (sorted by entry) and of the ties (in entry order).
-fn build_filter<H: KeyedHost>(
-    h: &mut H,
-    rows: &[KeyedRow<H::Row>],
-    ties: u64,
-) -> Result<(), SiftError> {
+fn build_filter<H: KeyedHost>(h: &mut H, rows: &[KeyedRow<H::Row>], ties: u64) -> Result<(), SiftError> {
     let mut tie = None;
     if ties > 0 {
         h.finish_ties()?;
@@ -201,11 +180,7 @@ fn build_filter<H: KeyedHost>(
     page.map_or(Ok(()), |done| h.filter_page(done, &mask))
 }
 
-fn score_rows<H: KeyedHost>(
-    h: &mut H,
-    rows: &mut [KeyedRow<H::Row>],
-    ties: u64,
-) -> Result<(), SiftError> {
+fn score_rows<H: KeyedHost>(h: &mut H, rows: &mut [KeyedRow<H::Row>], ties: u64) -> Result<(), SiftError> {
     build_filter(h, rows, ties)?;
     h.rank_begin()?;
     let mut scored = 0u64;
@@ -220,9 +195,7 @@ fn score_rows<H: KeyedHost>(
     h.rank_end()?;
     let kept = rows.len() as u64 + ties;
     if scored != kept {
-        return Err(SiftError::invariant(format!(
-            "sift: the ranker scored {scored} of {kept} kept matches"
-        )));
+        return Err(SiftError::invariant(format!("sift: the ranker scored {scored} of {kept} kept matches")));
     }
     Ok(())
 }
@@ -230,48 +203,25 @@ fn score_rows<H: KeyedHost>(
 /// Whether a tie with score `tie_score` precedes the row, `keys` being the order of their sort keys.
 #[must_use]
 pub fn precedes(keys: Ordering, score_a: f32, tid_a: u64, score_b: f32, tid_b: u64) -> bool {
-    keys.then_with(|| {
-        if score_a == score_b {
-            tid_a.cmp(&tid_b)
-        } else {
-            score_b.total_cmp(&score_a)
-        }
-    })
-    .is_lt()
+    keys.then_with(|| if score_a == score_b { tid_a.cmp(&tid_b) } else { score_b.total_cmp(&score_a) }).is_lt()
 }
 
 /// Runs one round that keeps the rows of the `kheld` best keys.
 pub fn keyed_round<H: KeyedHost>(h: &mut H, kheld: usize) -> Result<KeyedRound<H::Row>, SiftError> {
-    let mut top = KeyTop {
-        heap: Vec::new(),
-        ties: 0,
-        seen: 0,
-    };
+    let mut top = KeyTop { heap: Vec::new(), ties: 0, seen: 0 };
     while let Some(tid) = h.next_candidate()? {
         top.add(h, kheld, tid)?;
     }
     h.end_collect()?;
-    let KeyTop {
-        heap: mut rows,
-        ties,
-        seen,
-    } = top;
+    let KeyTop { heap: mut rows, ties, seen } = top;
     sift_host::sort::sort_unstable_by_key(&mut rows[..], |r| r.tid);
     if !rows.is_empty() {
         score_rows(h, &mut rows, ties)?;
     }
     try_sort(&mut rows, &mut |a, b| {
         let keys = h.compare(a.row, b.row)?;
-        Ok(if precedes(keys, a.score, a.tid, b.score, b.tid) {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        })
+        Ok(if precedes(keys, a.score, a.tid, b.score, b.tid) { Ordering::Less } else { Ordering::Greater })
     })?;
     let complete = seen == rows.len() as u64 + ties;
-    Ok(KeyedRound {
-        rows,
-        ties,
-        complete,
-    })
+    Ok(KeyedRound { rows, ties, complete })
 }

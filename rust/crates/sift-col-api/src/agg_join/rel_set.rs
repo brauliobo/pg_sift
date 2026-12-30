@@ -40,11 +40,7 @@ impl RelSet {
 
     #[inline]
     pub fn contains(&self, id: u32) -> bool {
-        if id < 256 {
-            ((self.low[(id >> 6) as usize] >> (id & 63)) & 1) != 0
-        } else {
-            self.high.contains(&id)
-        }
+        if id < 256 { ((self.low[(id >> 6) as usize] >> (id & 63)) & 1) != 0 } else { self.high.contains(&id) }
     }
 
     #[inline]
@@ -53,12 +49,7 @@ impl RelSet {
     }
 
     pub fn len(&self) -> usize {
-        self.high.len()
-            + self
-                .low
-                .iter()
-                .map(|w| w.count_ones() as usize)
-                .sum::<usize>()
+        self.high.len() + self.low.iter().map(|w| w.count_ones() as usize).sum::<usize>()
     }
 
     pub fn is_singleton(&self) -> bool {
@@ -143,9 +134,7 @@ impl RelSet {
         {
             return true;
         }
-        !self.high.is_empty()
-            && !other.high.is_empty()
-            && self.high.iter().any(|id| other.high.contains(id))
+        !self.high.is_empty() && !other.high.is_empty() && self.high.iter().any(|id| other.high.contains(id))
     }
 
     #[inline]

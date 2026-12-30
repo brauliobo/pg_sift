@@ -1,6 +1,6 @@
 use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_free, sift_host_lz4_compress,
-    sift_host_lz4_decompress, sift_host_zstd_compress, sift_host_zstd_decompress,
+    sift_host_colz_available, sift_host_colz_bound, sift_host_free, sift_host_lz4_compress, sift_host_lz4_decompress,
+    sift_host_zstd_compress, sift_host_zstd_decompress,
 };
 use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::storage::abi::SiftPartBuf;
@@ -9,8 +9,8 @@ use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::host::sift_r3_memctx_delete;
 use crate::host::{
-    SiftPreaggGranNulls, sift_preagg_cube_nulls, sift_preagg_soa_gran_pack,
-    sift_preagg_soa_should_use, sift_preagg_v2_assemble, sift_preagg_v2_assemble_packed,
+    SiftPreaggGranNulls, sift_preagg_cube_nulls, sift_preagg_soa_gran_pack, sift_preagg_soa_should_use,
+    sift_preagg_v2_assemble, sift_preagg_v2_assemble_packed,
 };
 use crate::host::{SiftPreaggPlan, sift_preagg_v2_bytes_fit};
 use core::cmp::Ordering;
@@ -91,24 +91,9 @@ fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
         let mut out_len = 0usize;
         let mut eb = SiftErrBuf::default();
         let st = if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
-            sift_host_zstd_compress(
-                src.as_ptr(),
-                src.len(),
-                1,
-                dst.as_mut_ptr(),
-                dst.len(),
-                &mut out_len,
-                &mut eb,
-            )
+            sift_host_zstd_compress(src.as_ptr(), src.len(), 1, dst.as_mut_ptr(), dst.len(), &mut out_len, &mut eb)
         } else {
-            sift_host_lz4_compress(
-                src.as_ptr(),
-                src.len(),
-                dst.as_mut_ptr(),
-                dst.len(),
-                &mut out_len,
-                &mut eb,
-            )
+            sift_host_lz4_compress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut out_len, &mut eb)
         };
         sift_pg_base::pg::error::check_status(st, &eb)?;
         dst.truncate(out_len);
@@ -119,21 +104,9 @@ fn colz_decompress_into(alg: c_int, src: &[u8], dst: &mut [u8]) -> Result<(), Si
     unsafe {
         let mut eb = SiftErrBuf::default();
         let st = if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
-            sift_host_zstd_decompress(
-                src.as_ptr(),
-                src.len(),
-                dst.as_mut_ptr(),
-                dst.len(),
-                &mut eb,
-            )
+            sift_host_zstd_decompress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut eb)
         } else {
-            sift_host_lz4_decompress(
-                src.as_ptr(),
-                src.len(),
-                dst.as_mut_ptr(),
-                dst.len(),
-                &mut eb,
-            )
+            sift_host_lz4_decompress(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), &mut eb)
         };
         sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
@@ -157,11 +130,7 @@ fn part_buf_reserve_cur(buf: &mut SiftPartBuf, need: u64) -> Result<(), SiftErro
         Ok(())
     }
 }
-pub(crate) fn stage_run_impl(
-    alg: c_int,
-    staged: &mut SiftPartBuf,
-    cells: &[u8],
-) -> Result<(), SiftError> {
+pub(crate) fn stage_run_impl(alg: c_int, staged: &mut SiftPartBuf, cells: &[u8]) -> Result<(), SiftError> {
     let comp = colz_compress_run(alg, cells)?;
     if !unsafe { part_buf_append(staged, &comp) } {
         return Err(SiftError::oom("out of memory", String::new()));
@@ -181,11 +150,7 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
             let f1 = *b.first[k].add(ng as usize);
             unsealed_bytes = unsealed_bytes.saturating_add(u64::from(f1 - f0) * csize);
         }
-        let budget_cap = if b.budget.is_null() {
-            0
-        } else {
-            (*b.budget).cap
-        };
+        let budget_cap = if b.budget.is_null() { 0 } else { (*b.budget).cap };
         if !should_seal_unsealed(b.stage_alg as u8, ng, b.sealed, unsealed_bytes, budget_cap) {
             return Ok(());
         }
@@ -198,14 +163,10 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
                     b.staged_at[k] = pg_alloc_in(b.cx, n * size_of::<u64>(), true)?.cast::<u64>();
                 }
                 for g in b.sealed..ng {
-                    let (f0, f1) = (
-                        *b.first[k].add(g as usize),
-                        *b.first[k].add((g + 1) as usize),
-                    );
+                    let (f0, f1) = (*b.first[k].add(g as usize), *b.first[k].add((g + 1) as usize));
                     let bytes = u64::from(f1 - f0) * csize;
                     if bytes > 0 {
-                        let slice_b =
-                            sift_pg_base::guard::opt_slice(tail_cells(b, k, f0), bytes as usize);
+                        let slice_b = sift_pg_base::guard::opt_slice(tail_cells(b, k, f0), bytes as usize);
                         stage_run_impl(b.stage_alg, &mut b.staged[k], slice_b)?;
                     }
                     b.staged_at[k].add((g + 1) as usize).write(b.staged[k].len);
@@ -215,11 +176,7 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
                 let sealed_bytes = u64::from(sealed_end - sealed_base) * csize;
                 let rem = b.cells[k].len.saturating_sub(sealed_bytes) as usize;
                 if rem > 0 {
-                    ptr::copy(
-                        b.cells[k].data.add(sealed_bytes as usize),
-                        b.cells[k].data,
-                        rem,
-                    );
+                    ptr::copy(b.cells[k].data.add(sealed_bytes as usize), b.cells[k].data, rem);
                     b.cells[k].len = rem as u64;
                 } else if b.cells[k].cap > (1u64 << 20) {
                     part_buf_free(&mut b.cells[k]);
@@ -241,22 +198,15 @@ pub(crate) fn build_granule_cells_impl(
     scratch: &mut SiftPartBuf,
 ) -> Result<*mut u8, SiftError> {
     unsafe {
-        let (f0, f1) = (
-            *b.first[k].add(g as usize),
-            *b.first[k].add((g + 1) as usize),
-        );
+        let (f0, f1) = (*b.first[k].add(g as usize), *b.first[k].add((g + 1) as usize));
         let bytes = u64::from(f1 - f0) * b.plan.cube[k].cell_size() as u64;
         if g >= b.sealed {
             return Ok(tail_cells(b, k, f0));
         }
         scratch.len = 0;
         part_buf_reserve_cur(scratch, bytes)?;
-        let (a0, a1) = (
-            *b.staged_at[k].add(g as usize),
-            *b.staged_at[k].add((g + 1) as usize),
-        );
-        let comp =
-            sift_pg_base::guard::opt_slice(b.staged[k].data.add(a0 as usize), (a1 - a0) as usize);
+        let (a0, a1) = (*b.staged_at[k].add(g as usize), *b.staged_at[k].add((g + 1) as usize));
+        let comp = sift_pg_base::guard::opt_slice(b.staged[k].data.add(a0 as usize), (a1 - a0) as usize);
         let dst = sift_pg_base::guard::opt_slice_mut(scratch.data, bytes as usize);
         colz_decompress_into(b.stage_alg, comp, dst)?;
         scratch.len = bytes;
@@ -271,10 +221,7 @@ fn rank_granule(b: &CPreaggBuild, k: usize, cells: &mut [u8], n: usize) {
         let cd = &b.plan.cube[k];
         let csize = cd.cell_size();
         for c in 0..n {
-            let gh = &mut *cells
-                .as_mut_ptr()
-                .add(c * csize)
-                .cast::<SiftPreaggGroupHdr>();
+            let gh = &mut *cells.as_mut_ptr().add(c * csize).cast::<SiftPreaggGroupHdr>();
             for d in 0..usize::from(cd.ndims) {
                 let ri = b.rank_dim[k][d];
                 if ri < 0 || (gh.dim_null_mask & (1u16 << d)) != 0 {
@@ -294,12 +241,7 @@ fn reverse_granule(cd: &SiftPreaggCubeDesc, cells: &mut [u8], n: usize) {
     let csize = cd.cell_size();
     let nd = usize::from(cd.ndims);
     for c in 0..n {
-        let gh = unsafe {
-            &mut *cells
-                .as_mut_ptr()
-                .add(c * csize)
-                .cast::<SiftPreaggGroupHdr>()
-        };
+        let gh = unsafe { &mut *cells.as_mut_ptr().add(c * csize).cast::<SiftPreaggGroupHdr>() };
         let mut mask = 0u16;
         for d in 0..(nd / 2) {
             gh.keys.swap(d, nd - 1 - d);
@@ -336,8 +278,7 @@ fn compact_gran_pack(
         parsed.reserve(n - parsed.capacity());
     }
     for i in 0..n {
-        let cell =
-            PreaggCell::decode_aos(cd, WireLayout::Compact, &cells[i * csize..(i + 1) * csize])?;
+        let cell = PreaggCell::decode_aos(cd, WireLayout::Compact, &cells[i * csize..(i + 1) * csize])?;
         parsed.push(cell);
     }
     wire.clear();
@@ -400,14 +341,7 @@ pub unsafe fn sift_preagg_build_fits(
         for (k, slot) in bytes.iter_mut().enumerate().take(nc) {
             *slot = build_cube_bytes(bld, k) + if k as i32 == grown { extra } else { 0 };
         }
-        sift_preagg_v2_bytes_fit(
-            bld.plan.ncubes,
-            bld.plan.cube.as_ptr(),
-            ng,
-            bytes.as_ptr(),
-            d.len,
-            ncells,
-        )
+        sift_preagg_v2_bytes_fit(bld.plan.ncubes, bld.plan.cube.as_ptr(), ng, bytes.as_ptr(), d.len, ncells)
     }
 }
 pub unsafe fn sift_rs_preagg_v2_finish_ng(
@@ -442,22 +376,12 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 len_out,
             )
         } else {
-            let mut packed = [SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            }; SIFT_PREAGG_MAX_CUBES];
-            let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] =
-                [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
+            let mut packed = [SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 }; SIFT_PREAGG_MAX_CUBES];
+            let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
             let nulls_n = nc * (ng as usize);
-            let nulls = pg_alloc_cur(nulls_n * size_of::<SiftPreaggGranNulls>(), true)?
-                .cast::<SiftPreaggGranNulls>();
+            let nulls = pg_alloc_cur(nulls_n * size_of::<SiftPreaggGranNulls>(), true)?.cast::<SiftPreaggGranNulls>();
             let use_soa = sift_preagg_soa_should_use(bld.plan.ncubes, ng, bld.first.as_ptr());
-            let mut scratch = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
+            let mut scratch = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             let mut parsed_scratch: Vec<PreaggCell> = Vec::new();
             let mut wire_scratch: Vec<u8> = Vec::new();
             for k in 0..nc {
@@ -473,8 +397,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                     let n = *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize);
                     if n > 0 {
                         let cells_ptr = build_granule_cells_impl(bld, k, g, &mut scratch)?;
-                        let cells_s =
-                            sift_pg_base::guard::opt_slice_mut(cells_ptr, (n as usize) * csize);
+                        let cells_s = sift_pg_base::guard::opt_slice_mut(cells_ptr, (n as usize) * csize);
                         if !bld.rank.is_null() {
                             rank_granule(bld, k, cells_s, n as usize);
                         }
@@ -485,12 +408,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                         let gn_ptr = nulls.add(k * (ng as usize) + (g as usize));
                         sift_preagg_cube_nulls(&cube[k], cells_ptr.cast(), n, gn_ptr);
                         if use_soa {
-                            sift_preagg_soa_gran_pack(
-                                &cube[k],
-                                cells_ptr.cast(),
-                                n,
-                                &mut packed[k],
-                            );
+                            sift_preagg_soa_gran_pack(&cube[k], cells_ptr.cast(), n, &mut packed[k]);
                         } else {
                             compact_gran_pack(
                                 &cube[k],
@@ -525,9 +443,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 part_buf_free(&mut bld.cells[k]);
             }
             part_buf_free(&mut bld.staged[k]);
-            if !bld.first[k].is_null()
-                && ((bld.ng as usize) + 1) * size_of::<u32>() > (1usize << 20)
-            {
+            if !bld.first[k].is_null() && ((bld.ng as usize) + 1) * size_of::<u32>() > (1usize << 20) {
                 sift_host_free(bld.first[k]);
             }
         }

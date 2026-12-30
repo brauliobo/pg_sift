@@ -7,10 +7,9 @@ use crate::scope_plan::ScopeHost;
 
 use crate::scope_plan::periods_math::const_hi_micros;
 use crate::scope_plan::{
-    BT_EQUAL, SE_ACT_STRAT, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1,
-    SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SN_OPEXPR, SN_PARAM, SN_SCALAR_ARRAY_OP, SN_SUBLINK,
-    SN_TLE, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_PARAM, ST_SCALAR_ARRAY_OP, ST_SUBLINK, ST_VAR,
-    ScopeHostExt, is_int_type,
+    BT_EQUAL, SE_ACT_STRAT, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE,
+    SE_ELEM_ARRAY_TYPE, SN_OPEXPR, SN_PARAM, SN_SCALAR_ARRAY_OP, SN_SUBLINK, SN_TLE, ST_CONST, ST_NULLTEST, ST_OPEXPR,
+    ST_PARAM, ST_SCALAR_ARRAY_OP, ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
 };
 
 pub(crate) const CV_PLAIN_SELECT: u32 = 101;
@@ -48,8 +47,7 @@ pub fn cover_semi_cand_better(
 ) -> bool {
     best_varno == 0
         || (!has_idx && best_indexed)
-        || (has_idx == best_indexed
-            && (rows > best_rows || (rows == best_rows && varno < best_varno)))
+        || (has_idx == best_indexed && (rows > best_rows || (rows == best_rows && varno < best_varno)))
 }
 
 /// Pure EC-level best comparison for `cover_semi`.
@@ -60,9 +58,7 @@ pub fn cover_semi_ec_better(
     best_indexed: bool,
     best_rows: f64,
 ) -> bool {
-    best_varno == 0
-        || (!ec_indexed && best_indexed)
-        || (ec_indexed == best_indexed && ec_rows > best_rows)
+    best_varno == 0 || (!ec_indexed && best_indexed) || (ec_indexed == best_indexed && ec_rows > best_rows)
 }
 
 /// Pure predicate matching `sift_agg_scope_semi_ok`.
@@ -151,11 +147,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
         }
         g = semi_rhs;
         let r0 = h.slist_nth_int(rtis, 0)?;
-        m = if r0 == g {
-            h.slist_nth_int(rtis, 1)?
-        } else {
-            r0
-        };
+        m = if r0 == g { h.slist_nth_int(rtis, 1)? } else { r0 };
         if h.ext_u64(CV_PLAIN_REL_RTE, b, u64::from(leg_via_rel), m)? == 0
             || h.ext_u64(CV_PLAIN_REL_RTE, b, u64::from(leg_rel), g)? == 0
             || !is_var_att(h, te_expr, m, leg_via_member)?
@@ -215,9 +207,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
                 sl = q;
             } else if is_not_null(h, q, m, leg_via_join)? || is_not_null(h, q, m, leg_via_member)? {
                 continue;
-            } else if h.ext_u64(CV_ONLY_VARNO, q, 0, m)? != 0
-                && !h.sexpr_bool(SE_CONTAIN_SUBPLANS, q, 0)?
-            {
+            } else if h.ext_u64(CV_ONLY_VARNO, q, 0, m)? != 0 && !h.sexpr_bool(SE_CONTAIN_SUBPLANS, q, 0)? {
                 on_via = h.slist_append(on_via, q)?;
             } else {
                 return Ok(None);
@@ -234,9 +224,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
         if h.sexpr_bool(SE_CONTAIN_VARS_LVL1, sub, 0)? {
             return Ok(None);
         }
-        let Some((srti, s_quals, ste_resno)) =
-            match_single_rel_subquery(h, sub, leg_rel, leg_member)?
-        else {
+        let Some((srti, s_quals, ste_resno)) = match_single_rel_subquery(h, sub, leg_rel, leg_member)? else {
             return Ok(None);
         };
         g = srti;
@@ -271,16 +259,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
     if kexpr == 0 {
         return Ok(None);
     }
-    if h.ext(
-        CV_PRED_EXACT,
-        leg_pred,
-        group_rest,
-        g,
-        &[],
-        &[i32::from(leg_member), 0],
-        &mut [],
-    )?[0]
-        == 0
+    if h.ext(CV_PRED_EXACT, leg_pred, group_rest, g, &[], &[i32::from(leg_member), 0], &mut [])?[0] == 0
         || h.ext(
             CV_PRED_EXACT,
             leg_via_pred,
@@ -298,12 +277,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
 }
 
 /// Matches `sift_agg_scope_match_mat_cte` in `src/agg/scope/cover.c`.
-pub fn run_match_mat_cte<H: ScopeHost>(
-    h: &H,
-    p: u64,
-    legs: u64,
-    nlegs: i32,
-) -> Result<Option<u64>, H::Error> {
+pub fn run_match_mat_cte<H: ScopeHost>(h: &H, p: u64, legs: u64, nlegs: i32) -> Result<Option<u64>, H::Error> {
     let info = h.ext0(CV_MAT_CTE_INFO, p, 0, 0)?;
     if info[0] == 0 {
         return Ok(None);
@@ -316,15 +290,11 @@ pub fn run_match_mat_cte<H: ScopeHost>(
     let mut fl_rtis = 0u64;
     let mut quals = 0u64;
     let mut fl_semi = 0i32;
-    if !flatten_cover_node(h, dqi[2], false, &mut fl_rtis, &mut quals, &mut fl_semi)?
-        || h.slist_len(fl_rtis)? != 1
-    {
+    if !flatten_cover_node(h, dqi[2], false, &mut fl_rtis, &mut quals, &mut fl_semi)? || h.slist_len(fl_rtis)? != 1 {
         return Ok(None);
     }
     let dim_rti = h.slist_nth_int(fl_rtis, 0)?;
-    if h.ext_u64(CV_PLAIN_REL_RTE, d, 0, dim_rti)? == 0
-        || h.sexpr_bool(SE_CONTAIN_VOLATILE, quals, 0)?
-    {
+    if h.ext_u64(CV_PLAIN_REL_RTE, d, 0, dim_rti)? == 0 || h.sexpr_bool(SE_CONTAIN_VOLATILE, quals, 0)? {
         return Ok(None);
     }
     let dim_rte = h.slist_nth(dqi[1], dim_rti - 1)?;
@@ -353,13 +323,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
         if cv[0] as i32 != dim_rti || cv[2] != 0 || cand_att <= 0 {
             continue;
         }
-        if h.ext_u64(
-            CV_TABLE_COL_UNIQUE,
-            u64::from(dim_oid),
-            0,
-            i32::from(cand_att),
-        )? == 0
-        {
+        if h.ext_u64(CV_TABLE_COL_UNIQUE, u64::from(dim_oid), 0, i32::from(cand_att))? == 0 {
             continue;
         }
         let mut inner_filtered = false;
@@ -368,16 +332,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
                 continue;
             }
             let is_pk_nn = h.stag(jq)? == ST_NULLTEST
-                && h.ext(
-                    CV_IS_NOT_NULL,
-                    jq,
-                    0,
-                    dim_rti,
-                    &[],
-                    &[i32::from(cand_att)],
-                    &mut [],
-                )?[0]
-                    != 0;
+                && h.ext(CV_IS_NOT_NULL, jq, 0, dim_rti, &[], &[i32::from(cand_att)], &mut [])?[0] != 0;
             if !is_pk_nn {
                 inner_filtered = true;
                 break;
@@ -386,18 +341,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
         let mut cand_d_att = 0i16;
         for item in h.slist_items(tlist)? {
             let te = h.snode(item, SN_TLE)?;
-            if te[2] == 0
-                && h.ext(
-                    CV_IS_VAR_ATT,
-                    te[0],
-                    0,
-                    dim_rti,
-                    &[],
-                    &[i32::from(cand_att)],
-                    &mut [],
-                )?[0]
-                    != 0
-            {
+            if te[2] == 0 && h.ext(CV_IS_VAR_ATT, te[0], 0, dim_rti, &[], &[i32::from(cand_att)], &mut [])?[0] != 0 {
                 cand_d_att = te[1] as i16;
                 break;
             }
@@ -424,26 +368,14 @@ pub fn run_match_mat_cte<H: ScopeHost>(
             return Ok(None);
         };
         let is_filtered = info[2] != 0 || inner_filtered;
-        let _ = h.ext(
-            CV_MAT_CTE_FINISH,
-            p,
-            lhs,
-            i32::from(cand_d_att),
-            &[],
-            &[i32::from(is_filtered)],
-            &mut [],
-        )?;
+        let _ = h.ext(CV_MAT_CTE_FINISH, p, lhs, i32::from(cand_d_att), &[], &[i32::from(is_filtered)], &mut [])?;
         return Ok(Some(cand_matched));
     }
     Ok(None)
 }
 
 /// Matches `sift_agg_scope_compile_member_cover`.
-pub fn run_compile_member_cover<H: ScopeHost>(
-    h: &H,
-    p: u64,
-    clause: u64,
-) -> Result<bool, H::Error> {
+pub fn run_compile_member_cover<H: ScopeHost>(h: &H, p: u64, clause: u64) -> Result<bool, H::Error> {
     if clause == 0 || h.stag(clause)? != ST_SCALAR_ARRAY_OP {
         return Ok(false);
     }
@@ -500,12 +432,7 @@ pub fn run_topk_in_reach<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> 
     let hi_exprs = info[3];
     let mut hi = i64::MAX;
     let mut have_hi = false;
-    for (idx, e) in h
-        .slist_items(hi_exprs)?
-        .into_iter()
-        .take(nhi.max(0) as usize)
-        .enumerate()
-    {
+    for (idx, e) in h.slist_items(hi_exprs)?.into_iter().take(nhi.max(0) as usize).enumerate() {
         if h.stag(e)? != ST_CONST {
             continue;
         }
@@ -534,12 +461,7 @@ struct CoverBest {
 
 impl CoverBest {
     const fn empty() -> Self {
-        Self {
-            varno: 0,
-            att: 0,
-            rows: -1.0,
-            indexed: true,
-        }
+        Self { varno: 0, att: 0, rows: -1.0, indexed: true }
     }
 }
 
@@ -582,15 +504,7 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
                 nother += 1;
                 continue;
             }
-            let rok = h.ext(
-                CV_COVER_SEMI_REL_OK,
-                root,
-                ec,
-                varno as i32,
-                &[],
-                &[vt as i32],
-                &mut [],
-            )?;
+            let rok = h.ext(CV_COVER_SEMI_REL_OK, root, ec, varno as i32, &[], &[vt as i32], &mut [])?;
             if rok[0] == 0 {
                 nother += 1;
                 continue;
@@ -613,9 +527,7 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
             if !other_ec {
                 for sj in h.slist_items(join_info_list)? {
                     let sjf = h.snode(sj, SN_SPECIAL_JOIN)?;
-                    if h.sbms_has(sjf[1], varno as i32)?
-                        && (sjf[0] != 4 || h.sbms_count(sjf[1])? != 1)
-                    {
+                    if h.sbms_has(sjf[1], varno as i32)? && (sjf[0] != 4 || h.sbms_count(sjf[1])? != 1) {
                         other_ec = true;
                         break;
                     }
@@ -628,12 +540,7 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
             let has_idx = h.ext_u64(CV_REL_HAS_PAIRS_IDX, root, rels, varno as i32)? != 0;
             ncand += 1;
             if cover_semi_cand_better(has_idx, rel_rows, varno, cur.varno, cur.indexed, cur.rows) {
-                cur = CoverBest {
-                    varno,
-                    att: varattno,
-                    rows: rel_rows,
-                    indexed: has_idx,
-                };
+                cur = CoverBest { varno, att: varattno, rows: rel_rows, indexed: has_idx };
             }
         }
         if ncand >= 2
@@ -676,9 +583,7 @@ fn match_single_rel_subquery<H: ScopeHost>(
     let mut s_rtis = 0u64;
     let mut s_quals = 0u64;
     let mut s_semi = 0i32;
-    if !flatten_cover_node(h, sqi[2], false, &mut s_rtis, &mut s_quals, &mut s_semi)?
-        || h.slist_len(s_rtis)? != 1
-    {
+    if !flatten_cover_node(h, sqi[2], false, &mut s_rtis, &mut s_quals, &mut s_semi)? || h.slist_len(s_rtis)? != 1 {
         return Ok(None);
     }
     let srti = h.slist_nth_int(s_rtis, 0)?;

@@ -47,10 +47,7 @@ fn host_hash_int4_int8_cross_type_parity() {
     assert_eq!(hash_i32(&host, 0), hash_i64(&host, 0));
     assert_eq!(hash_i32(&host, 42), hash_i64(&host, 42));
     assert_eq!(hash_i32(&host, -1), hash_i64(&host, -1));
-    assert_eq!(
-        hash_i32(&host, i32::MIN),
-        hash_i64(&host, i64::from(i32::MIN))
-    );
+    assert_eq!(hash_i32(&host, i32::MIN), hash_i64(&host, i64::from(i32::MIN)));
     assert_ne!(hash_bytes(&host, b"alpha"), hash_bytes(&host, b"beta"));
 }
 
@@ -81,12 +78,7 @@ fn rejects_corrupt_truncated_and_non_canonical_blobs() {
     // List descending
     let e1 = pack_ent(10, 1).to_le_bytes();
     let e2 = pack_ent(5, 1).to_le_bytes();
-    assert!(
-        Hll::decode(&[
-            1, 14, 0, 0, 2, 0, 0, 0, e1[0], e1[1], e1[2], e2[0], e2[1], e2[2]
-        ])
-        .is_err()
-    );
+    assert!(Hll::decode(&[1, 14, 0, 0, 2, 0, 0, 0, e1[0], e1[1], e1[2], e2[0], e2[1], e2[2]]).is_err());
 
     // Build a valid dense blob and mutate it
     let mut h = Hll::new();

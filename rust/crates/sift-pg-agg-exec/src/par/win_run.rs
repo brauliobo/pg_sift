@@ -2,28 +2,25 @@ use crate::abi::agg::{CSiftParArenas, CSiftWinFuncSpec, SIFT_AGG_MAX_COLS};
 use crate::abi::entry::{sift_window_create, sift_window_step};
 use crate::abi::handles::sift_win_carry_put;
 use crate::abi::pg_leaves::{
-    PG_MAX_ALLOC_SIZE, c_try, check_interrupts, float_overflow_error, invariant_check, mcxt_alloc,
-    mcxt_alloc_aligned, mcxt_alloc_zeroed, mcxt_alloc0, pwt_pg_entry, sift_rs_own,
+    PG_MAX_ALLOC_SIZE, c_try, check_interrupts, float_overflow_error, invariant_check, mcxt_alloc, mcxt_alloc_aligned,
+    mcxt_alloc_zeroed, mcxt_alloc0, pwt_pg_entry, sift_rs_own,
 };
 use crate::abi::vec::{SVEC_F64, SVEC_I64};
 use crate::group::cmp::CSiftArena;
 use crate::host::{
-    sift_mem_allocset_create, sift_par_arenas_create, sift_par_pool_threads,
-    sift_rs_par_win_budget, sift_rs_par_win_cell_of, sift_rs_par_win_col_type,
-    sift_rs_par_win_elem_size, sift_rs_par_win_seal_col, sift_rs_par_win_vec_cell,
+    sift_mem_allocset_create, sift_par_arenas_create, sift_par_pool_threads, sift_rs_par_win_budget,
+    sift_rs_par_win_cell_of, sift_rs_par_win_col_type, sift_rs_par_win_elem_size, sift_rs_par_win_seal_col,
+    sift_rs_par_win_vec_cell,
 };
 use crate::par::group::SIFT_ARENA_ALIGN;
 use crate::par::rows::{CSiftParOps, par_run_ring};
 use crate::par::tseries::CSiftErr;
 use crate::par::win_slots::{
-    sift_rs_par_win_push_row, sift_rs_par_win_ring_drop, sift_rs_par_win_ring_new,
-    sift_rs_par_win_seal_slot, sift_rs_par_win_slot_clear, sift_rs_par_win_slot_n,
-    sift_rs_par_win_slot_shrink, sift_rs_par_win_start_part, sift_rs_par_win_starts_part,
-    sift_rs_par_win_wanted, spill_trailing,
+    sift_rs_par_win_push_row, sift_rs_par_win_ring_drop, sift_rs_par_win_ring_new, sift_rs_par_win_seal_slot,
+    sift_rs_par_win_slot_clear, sift_rs_par_win_slot_n, sift_rs_par_win_slot_shrink, sift_rs_par_win_start_part,
+    sift_rs_par_win_starts_part, sift_rs_par_win_wanted, spill_trailing,
 };
-use crate::par::winpart::{
-    CSiftParWinItem, CSiftParWinKey, CSiftParWinSpec, sift_par_win_func_ok, sift_par_win_run,
-};
+use crate::par::winpart::{CSiftParWinItem, CSiftParWinKey, CSiftParWinSpec, sift_par_win_func_ok, sift_par_win_run};
 use crate::pg::externs::{MemoryContextReset, pfree, sift_rs_owned_drop, work_mem};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::expr_lower::CSiftAggInput;
@@ -31,12 +28,11 @@ use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::frame::sift_win_needs_frame_buf;
 use crate::win::partsort::{
-    CSiftAggBatch, CSiftAggSource, CSiftWinPsKey, CSiftWinPsSpec, CSiftWinSpillOut,
-    sift_win_ps_elem_size,
+    CSiftAggBatch, CSiftAggSource, CSiftWinPsKey, CSiftWinPsSpec, CSiftWinSpillOut, sift_win_ps_elem_size,
 };
 use crate::win::spill_run::{
-    CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put,
-    sift_win_spill_read, sift_win_spill_sort,
+    CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put, sift_win_spill_read,
+    sift_win_spill_sort,
 };
 use crate::win::stream_abi::{
     CSiftWinBatch, CSiftWinStats, CSiftWinVal, CSiftWindowSpec, SIFT_WIN_NO_LIMIT, SWIN_MODE_WINDOW,
@@ -50,8 +46,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-pub type SiftAggParWinEmitFn =
-    unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinVal, *const bool);
+pub type SiftAggParWinEmitFn = unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinVal, *const bool);
 /* ---- 1. SiftParWinSpill ---- */
 #[repr(C)]
 #[derive(Debug)]
@@ -85,10 +80,7 @@ fn spill_col(
 ) -> Result<i32, SiftError> {
     {
         if cols[slot as usize] < 0 {
-            invariant_check(
-                (s.ncols as usize) < SIFT_AGG_MAX_COLS,
-                "window: too many columns to spill",
-            )?;
+            invariant_check((s.ncols as usize) < SIFT_AGG_MAX_COLS, "window: too many columns to spill")?;
             cols[slot as usize] = s.ncols;
             s.vtype[s.ncols as usize] = t;
             s.ncols += 1;
@@ -105,18 +97,11 @@ pub unsafe fn sift_par_win_spill_open(
 ) -> *mut CSiftParWinSpill {
     unsafe {
         pwt_pg_entry(|| {
-            let s = &mut *mcxt_alloc_aligned(
-                cx,
-                size_of::<CSiftParWinSpill>(),
-                align_of::<CSiftParWinSpill>(),
-                true,
-            )?
-            .cast::<CSiftParWinSpill>();
+            let s = &mut *mcxt_alloc_aligned(cx, size_of::<CSiftParWinSpill>(), align_of::<CSiftParWinSpill>(), true)?
+                .cast::<CSiftParWinSpill>();
             let ws = &*ws;
             let scx = c_try(|| sift_mem_allocset_create(cx, c"sift agg window spill".as_ptr()))?;
-            let bcx = c_try(|| {
-                sift_mem_allocset_create(scx.cast(), c"sift agg window spill batch".as_ptr())
-            })?;
+            let bcx = c_try(|| sift_mem_allocset_create(scx.cast(), c"sift agg window spill batch".as_ptr()))?;
             s.cx = scx.cast();
             s.bcx = bcx.cast();
             let (n_ord, nfuncs) = (ws.n_ord, ws.nfuncs);
@@ -134,24 +119,15 @@ pub unsafe fn sift_par_win_spill_open(
                 offset: 0,
                 limit: SIFT_WIN_NO_LIMIT,
             };
-            s.arg_col =
-                mcxt_alloc(scx.cast(), (nfuncs.max(1) as usize) * size_of::<c_int>())?.cast();
-            s.ord_col =
-                mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<c_int>())?.cast();
+            s.arg_col = mcxt_alloc(scx.cast(), (nfuncs.max(1) as usize) * size_of::<c_int>())?.cast();
+            s.ord_col = mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<c_int>())?.cast();
             s.ord = mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<CSiftVec>())?.cast();
-            s.peer = mcxt_alloc(
-                scx.cast(),
-                (n_ord.max(1) as usize) * size_of::<[i64; VEC_LEN]>(),
-            )?
-            .cast();
+            s.peer = mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<[i64; VEC_LEN]>())?.cast();
             let mut ps: CSiftWinPsSpec = sift_pg_base::zero::FromZeros::new_zeroed();
             ps.n_ord = n_ord;
             ps.max_bytes = max_bytes;
-            let ps_ord = mcxt_alloc(
-                scx.cast(),
-                (n_ord.max(1) as usize) * size_of::<CSiftWinPsKey>(),
-            )?
-            .cast::<CSiftWinPsKey>();
+            let ps_ord =
+                mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<CSiftWinPsKey>())?.cast::<CSiftWinPsKey>();
             let mut cols = [-1i32; SIFT_AGG_MAX_COLS];
             let arg_slots = opt_slice(arg_slot, nfuncs_u);
             let arg_cols = opt_slice_mut(s.arg_col, nfuncs_u);
@@ -172,12 +148,7 @@ pub unsafe fn sift_par_win_spill_open(
             let ps_ords = opt_slice_mut(ps_ord, n_ord_u);
             for k in 0..n_ord_u {
                 let ord_k = &ws_ords[k];
-                let col = spill_col(
-                    s,
-                    &mut cols,
-                    ord_slots[k],
-                    if ord_k.f64_key { SVEC_F64 } else { SVEC_I64 },
-                )?;
+                let col = spill_col(s, &mut cols, ord_slots[k], if ord_k.f64_key { SVEC_F64 } else { SVEC_I64 })?;
                 ord_cols[k] = col;
                 ps_ords[k] = CSiftWinPsKey {
                     slot: col,
@@ -193,13 +164,7 @@ pub unsafe fn sift_par_win_spill_open(
             ps.r#type = s.vtype;
             for c in 0..(s.ncols as usize) {
                 let esz = sift_win_ps_elem_size(s.vtype[c]);
-                s.buf[c] = mcxt_alloc_aligned(
-                    scx.cast(),
-                    esz * VEC_LEN + SIFT_VEC_PAD,
-                    SIFT_VEC_ALIGN,
-                    false,
-                )?
-                .cast();
+                s.buf[c] = mcxt_alloc_aligned(scx.cast(), esz * VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
                 s.state[c] = mcxt_alloc0(scx.cast(), VEC_LEN)?.cast();
             }
             s.out = CSiftWinSpillOut {
@@ -207,8 +172,7 @@ pub unsafe fn sift_par_win_spill_open(
                 col: s.buf,
                 state: s.state,
                 tag: s.tag.as_mut_ptr(),
-                peer: mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<*mut i64>())?
-                    .cast(),
+                peer: mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<*mut i64>())?.cast(),
             };
             let out_peers = opt_slice_mut(s.out.peer, n_ord_u);
             let peers = opt_slice_mut(s.peer, n_ord_u);
@@ -239,8 +203,7 @@ pub unsafe fn sift_par_win_spill_put(
         let ord_null = opt_slice(ord_null, n_ord);
         for k in 0..n_ord {
             let c = ord_col[k] as usize;
-            state[c] =
-                sift_rs_par_win_cell_of(s.vtype[c], ord[k], ord_null[k] != 0, &raw mut cell[c]);
+            state[c] = sift_rs_par_win_cell_of(s.vtype[c], ord[k], ord_null[k] != 0, &raw mut cell[c]);
         }
         let n_funcs = s.win.n_funcs.max(0) as usize;
         let arg_col = opt_slice(s.arg_col, n_funcs);
@@ -250,12 +213,7 @@ pub unsafe fn sift_par_win_spill_put(
             let c = arg_col[f];
             if c >= 0 {
                 let cu = c as usize;
-                state[cu] = sift_rs_par_win_cell_of(
-                    s.vtype[cu],
-                    arg[f],
-                    arg_null[f] != 0,
-                    &raw mut cell[cu],
-                );
+                state[cu] = sift_rs_par_win_cell_of(s.vtype[cu], arg[f], arg_null[f] != 0, &raw mut cell[cu]);
             }
         }
         for c in 0..(s.ncols as usize) {
@@ -308,20 +266,11 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
                 let c = arg_col[f];
                 if c >= 0 {
                     let cu = c as usize;
-                    let hn = sift_rs_par_win_seal_col(
-                        s.state[cu],
-                        m,
-                        s.valid[cu].as_mut_ptr(),
-                        s.nan[cu].as_mut_ptr(),
-                    );
+                    let hn = sift_rs_par_win_seal_col(s.state[cu], m, s.valid[cu].as_mut_ptr(), s.nan[cu].as_mut_ptr());
                     s.vec[cu] = CSiftVec {
                         data: s.buf[cu].cast(),
                         valid: s.valid[cu].as_mut_ptr(),
-                        nan: if hn {
-                            s.nan[cu].as_mut_ptr()
-                        } else {
-                            ptr::null_mut()
-                        },
+                        nan: if hn { s.nan[cu].as_mut_ptr() } else { ptr::null_mut() },
                         len: m,
                         dense: true,
                         r#type: s.vtype[cu],
@@ -430,10 +379,7 @@ pub struct CSiftAggParWinRun {
     inflight_bytes: u64,
     stats: CSiftWinStats,
 }
-pub unsafe fn sift_agg_par_win_wanted(
-    spec: *const CSiftAggWindowSpec,
-    inp: *const CSiftAggInput,
-) -> bool {
+pub unsafe fn sift_agg_par_win_wanted(spec: *const CSiftAggWindowSpec, inp: *const CSiftAggInput) -> bool {
     unsafe {
         let (spec, inp) = (&*spec, &*inp);
         let win = &spec.win;
@@ -450,11 +396,7 @@ pub unsafe fn sift_agg_par_win_wanted(
         let mut ot = [0u32; SIFT_AGG_MAX_COLS];
         let mut fok = [false; SIFT_AGG_MAX_COLS];
         let mut frf = [false; SIFT_AGG_MAX_COLS];
-        let (np, no, nf) = (
-            win.n_part.max(0) as usize,
-            win.n_ord.max(0) as usize,
-            win.n_funcs.max(0) as usize,
-        );
+        let (np, no, nf) = (win.n_part.max(0) as usize, win.n_ord.max(0) as usize, win.n_funcs.max(0) as usize);
         for (k, &sl) in opt_slice(spec.part_slot, np).iter().enumerate() {
             pt[k] = inp.col[sl as usize].r#type;
         }
@@ -481,11 +423,7 @@ pub unsafe fn sift_agg_par_win_wanted(
 }
 #[inline]
 fn batch_act(b: &CSiftAggBatch, r: u32) -> bool {
-    if b.mask.is_null() {
-        true
-    } else {
-        ((unsafe { *b.mask.add((r >> 6) as usize) } >> (r & 63)) & 1) != 0
-    }
+    if b.mask.is_null() { true } else { ((unsafe { *b.mask.add((r >> 6) as usize) } >> (r & 63)) & 1) != 0 }
 }
 #[inline]
 unsafe fn read_part_key(w: &CSiftAggParWinRun, r: u32) {
@@ -518,11 +456,7 @@ unsafe fn read_row_vals(w: &CSiftAggParWinRun, r: u32) {
         for f in 0..nf {
             let sl = arg_slots[f];
             if sl >= 0 {
-                tmp_arg[f] = sift_rs_par_win_vec_cell(
-                    w.cur.col.add(sl as usize),
-                    r,
-                    &raw mut tmp_arg_null[f],
-                );
+                tmp_arg[f] = sift_rs_par_win_vec_cell(w.cur.col.add(sl as usize), r, &raw mut tmp_arg_null[f]);
             }
         }
     }
@@ -551,11 +485,7 @@ unsafe fn next_batch(w: *mut CSiftAggParWinRun) -> Result<bool, SiftError> {
 }
 unsafe fn seal_slot(w: &mut CSiftAggParWinRun, item: u32) {
     unsafe {
-        let n = sift_rs_par_win_seal_slot(
-            w.ring.cast(),
-            item,
-            (&raw mut (*w.slot.add(item as usize)).item).cast(),
-        );
+        let n = sift_rs_par_win_seal_slot(w.ring.cast(), item, (&raw mut (*w.slot.add(item as usize)).item).cast());
         w.inflight_bytes += u64::from(n) * w.row_bytes;
     }
 }
@@ -563,10 +493,7 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             let w = ctx.cast::<CSiftAggParWinRun>();
-            if item == (*w).nslots
-                || (*w).has_spill
-                || (item > 0 && (*w).inflight_bytes >= (*w).budget)
-            {
+            if item == (*w).nslots || (*w).has_spill || (item > 0 && (*w).inflight_bytes >= (*w).budget) {
                 return Ok(false);
             }
             let s = (*w).slot.add(item as usize);
@@ -582,22 +509,13 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
                         continue;
                     }
                     read_part_key(&*w, r);
-                    let st = sift_rs_par_win_starts_part(
-                        (*w).ring.cast(),
-                        (*w).tmp_part,
-                        (*w).tmp_part_null,
-                    );
+                    let st = sift_rs_par_win_starts_part((*w).ring.cast(), (*w).tmp_part, (*w).tmp_part_null);
                     if st && sift_rs_par_win_slot_n((*w).ring.cast(), item) >= (*w).target {
                         seal_slot(&mut *w, item);
                         return Ok(true);
                     }
                     if st {
-                        sift_rs_par_win_start_part(
-                            (*w).ring.cast(),
-                            item,
-                            (*w).tmp_part,
-                            (*w).tmp_part_null,
-                        );
+                        sift_rs_par_win_start_part((*w).ring.cast(), item, (*w).tmp_part, (*w).tmp_part_null);
                     }
                     read_row_vals(&*w, r);
                     (*w).stats.rows_in += 1;
@@ -655,9 +573,7 @@ unsafe extern "C" fn win_p1_cb(
     unsafe {
         let w = ctx.cast::<CSiftAggParWinRun>();
         let s = (*w).slot.add((lo % (*w).nslots) as usize);
-        if (*s).item.n > 0
-            && !sift_par_win_run(&raw const (*w).ws, &raw const (*s).item, err.cast())
-        {
+        if (*s).item.n > 0 && !sift_par_win_run(&raw const (*w).ws, &raw const (*s).item, err.cast()) {
             return false;
         }
         *done = 1;
@@ -718,38 +634,21 @@ pub unsafe fn sift_agg_par_win_open(
             w.nslots = (2 * nt) as u32;
             w.slot = mcxt_alloc0(pcx.cast(), size_of::<WinSlot>() * (w.nslots as usize))?.cast();
             w.arenas = c_try(|| {
-                sift_par_arenas_create(
-                    pcx.cast(),
-                    nt as u32,
-                    SIFT_ARENA_ALIGN,
-                    SIFT_ARENA_ALIGN,
-                    SIFT_ARENA_ALIGN,
-                )
+                sift_par_arenas_create(pcx.cast(), nt as u32, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN)
             })?
             .cast();
-            let ord_arr = mcxt_alloc(
-                pcx.cast(),
-                (win.n_ord.max(1) as usize) * size_of::<CSiftParWinKey>(),
-            )?
-            .cast::<CSiftParWinKey>();
-            w.ws = CSiftParWinSpec {
-                n_ord: win.n_ord,
-                ord: ord_arr,
-                nfuncs: win.n_funcs,
-                func: win.funcs.cast(),
-            };
+            let ord_arr = mcxt_alloc(pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<CSiftParWinKey>())?
+                .cast::<CSiftParWinKey>();
+            w.ws = CSiftParWinSpec { n_ord: win.n_ord, ord: ord_arr, nfuncs: win.n_funcs, func: win.funcs.cast() };
             w.n_part = win.n_part;
             w.part_slot = spec.part_slot;
             w.ord_slot = spec.ord_slot;
             w.arg_slot = spec.arg_slot;
-            w.tmp_part =
-                mcxt_alloc(pcx.cast(), (win.n_part.max(1) as usize) * size_of::<i64>())?.cast();
+            w.tmp_part = mcxt_alloc(pcx.cast(), (win.n_part.max(1) as usize) * size_of::<i64>())?.cast();
             w.tmp_part_null = mcxt_alloc(pcx.cast(), win.n_part.max(1) as usize)?.cast();
-            w.tmp_ord =
-                mcxt_alloc(pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<i64>())?.cast();
+            w.tmp_ord = mcxt_alloc(pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<i64>())?.cast();
             w.tmp_ord_null = mcxt_alloc(pcx.cast(), win.n_ord.max(1) as usize)?.cast();
-            w.tmp_arg =
-                mcxt_alloc(pcx.cast(), (win.n_funcs.max(1) as usize) * size_of::<i64>())?.cast();
+            w.tmp_arg = mcxt_alloc(pcx.cast(), (win.n_funcs.max(1) as usize) * size_of::<i64>())?.cast();
             w.tmp_arg_null = mcxt_alloc(pcx.cast(), win.n_funcs.max(1) as usize)?.cast();
             let no = win.n_ord.max(0) as usize;
             let ps_ords = opt_slice(spec.ps.ord, no);
@@ -766,20 +665,11 @@ pub unsafe fn sift_agg_par_win_open(
             }
             let mut has_arg = [false; SIFT_AGG_MAX_COLS];
             let mut nargs = 0i32;
-            for (f, &sl) in opt_slice(spec.arg_slot, win.n_funcs.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (f, &sl) in opt_slice(spec.arg_slot, win.n_funcs.max(0) as usize).iter().enumerate() {
                 has_arg[f] = sl >= 0;
                 nargs += i32::from(has_arg[f]);
             }
-            w.ring = sift_rs_par_win_ring_new(
-                w.nslots,
-                win.n_part,
-                win.n_ord,
-                win.n_funcs,
-                has_arg.as_ptr(),
-            );
+            w.ring = sift_rs_par_win_ring_new(w.nslots, win.n_part, win.n_ord, win.n_funcs, has_arg.as_ptr());
             let ring_p = w.ring;
             w.ring_own = c_try(|| sift_rs_own(pcx.cast(), ring_p, sift_rs_par_win_ring_drop))?;
             let mut scol = 0u64;
@@ -807,82 +697,80 @@ pub unsafe fn sift_agg_par_win_open(
 }
 pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
     unsafe {
-        pwt_pg_entry(|| loop {
-            if (*w).out_slot >= (*w).ready {
-                if (*w).src_done {
-                    return Ok(false);
-                }
-                (*w).ready = 0;
-                (*w).out_slot = 0;
-                (*w).inflight_bytes = 0;
-                (*w).has_spill = false;
-                let (nt, nslots, ar) = ((*w).nthreads as u32, (*w).nslots, (*w).arenas);
-                let _ = par_run_ring(nt, nslots, &WIN_OPS, w, ar.cast(), ptr::null_mut())?;
-                if (*w).ready == 0 {
-                    return Ok(false);
-                }
-            }
-            let s = (*w).slot.add((*w).out_slot as usize);
-            if (*w).out_row < (*s).item.n {
-                let o = (*w).out_row as usize;
-                (*w).out_row += 1;
-                let (nf, emit, earg) = ((*w).ws.nfuncs as usize, (*w).emit, (*w).emit_arg);
-                let tag = *(*s).item.otag.add(o);
-                let res = (*s).item.res.add(o * nf);
-                let nulls = (*s).item.res_nulls.add(o * nf);
-                c_try(|| emit(earg, tag, res, nulls))?;
-                (*w).stats.rows_out += 1;
-                return Ok(true);
-            }
-            if !(*s).spill.is_null() {
-                if !(*w).spill_started {
-                    'spill_feed: while (*w).cur_live || next_batch(w)? {
-                        while (*w).cpos < u32::from((*w).cur.n) {
-                            let r = (*w).cpos;
-                            if !batch_act(&(*w).cur, r) {
-                                (*w).cpos += 1;
-                                continue;
-                            }
-                            read_part_key(&*w, r);
-                            if sift_rs_par_win_starts_part(
-                                (*w).ring.cast(),
-                                (*w).tmp_part,
-                                (*w).tmp_part_null,
-                            ) {
-                                break 'spill_feed;
-                            }
-                            read_row_vals(&*w, r);
-                            let sp = (*s).spill;
-                            let tag = *(*w).cur.tag.add(r as usize);
-                            sift_par_win_spill_put(
-                                sp,
-                                tag,
-                                (*w).tmp_ord,
-                                (*w).tmp_ord_null,
-                                (*w).tmp_arg,
-                                (*w).tmp_arg_null,
-                            )?;
-                            (*w).stats.rows_in += 1;
-                            (*w).cpos += 1;
-                        }
-                        (*w).cur_live = false;
+        pwt_pg_entry(|| {
+            loop {
+                if (*w).out_slot >= (*w).ready {
+                    if (*w).src_done {
+                        return Ok(false);
                     }
-                    let (sp, max_b) = ((*s).spill, (*w).max_part_bytes);
-                    c_try(|| sift_par_win_spill_start(sp, max_b, spill_emit_cb, w.cast()))?;
-                    (*w).spill_started = true;
+                    (*w).ready = 0;
+                    (*w).out_slot = 0;
+                    (*w).inflight_bytes = 0;
+                    (*w).has_spill = false;
+                    let (nt, nslots, ar) = ((*w).nthreads as u32, (*w).nslots, (*w).arenas);
+                    let _ = par_run_ring(nt, nslots, &WIN_OPS, w, ar.cast(), ptr::null_mut())?;
+                    if (*w).ready == 0 {
+                        return Ok(false);
+                    }
                 }
-                let sp = (*s).spill;
-                if c_try(|| sift_par_win_spill_step(sp))? {
+                let s = (*w).slot.add((*w).out_slot as usize);
+                if (*w).out_row < (*s).item.n {
+                    let o = (*w).out_row as usize;
+                    (*w).out_row += 1;
+                    let (nf, emit, earg) = ((*w).ws.nfuncs as usize, (*w).emit, (*w).emit_arg);
+                    let tag = *(*s).item.otag.add(o);
+                    let res = (*s).item.res.add(o * nf);
+                    let nulls = (*s).item.res_nulls.add(o * nf);
+                    c_try(|| emit(earg, tag, res, nulls))?;
                     (*w).stats.rows_out += 1;
                     return Ok(true);
                 }
-                c_try(|| sift_par_win_spill_close(sp))?;
-                (*s).spill = ptr::null_mut();
-                (*w).spill_started = false;
+                if !(*s).spill.is_null() {
+                    if !(*w).spill_started {
+                        'spill_feed: while (*w).cur_live || next_batch(w)? {
+                            while (*w).cpos < u32::from((*w).cur.n) {
+                                let r = (*w).cpos;
+                                if !batch_act(&(*w).cur, r) {
+                                    (*w).cpos += 1;
+                                    continue;
+                                }
+                                read_part_key(&*w, r);
+                                if sift_rs_par_win_starts_part((*w).ring.cast(), (*w).tmp_part, (*w).tmp_part_null) {
+                                    break 'spill_feed;
+                                }
+                                read_row_vals(&*w, r);
+                                let sp = (*s).spill;
+                                let tag = *(*w).cur.tag.add(r as usize);
+                                sift_par_win_spill_put(
+                                    sp,
+                                    tag,
+                                    (*w).tmp_ord,
+                                    (*w).tmp_ord_null,
+                                    (*w).tmp_arg,
+                                    (*w).tmp_arg_null,
+                                )?;
+                                (*w).stats.rows_in += 1;
+                                (*w).cpos += 1;
+                            }
+                            (*w).cur_live = false;
+                        }
+                        let (sp, max_b) = ((*s).spill, (*w).max_part_bytes);
+                        c_try(|| sift_par_win_spill_start(sp, max_b, spill_emit_cb, w.cast()))?;
+                        (*w).spill_started = true;
+                    }
+                    let sp = (*s).spill;
+                    if c_try(|| sift_par_win_spill_step(sp))? {
+                        (*w).stats.rows_out += 1;
+                        return Ok(true);
+                    }
+                    c_try(|| sift_par_win_spill_close(sp))?;
+                    (*s).spill = ptr::null_mut();
+                    (*w).spill_started = false;
+                }
+                sift_rs_par_win_slot_shrink((*w).ring.cast(), (*w).out_slot, (*w).target);
+                (*w).out_slot += 1;
+                (*w).out_row = 0;
             }
-            sift_rs_par_win_slot_shrink((*w).ring.cast(), (*w).out_slot, (*w).target);
-            (*w).out_slot += 1;
-            (*w).out_row = 0;
         })
     }
 }

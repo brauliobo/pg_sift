@@ -3,14 +3,16 @@ use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::guard::opt_slice;
 use core::ffi::c_void;
+pub use sift_f2_compact::compact_xform_draft_abi_types::{
+    CSiftLineageFoldedRow, CSiftLineageGranMap, CSiftLineagePartRef,
+};
 use sift_f2_compact::xform_draft::{DraftBuildOut, FoldedRowInput, build_fold_corrections};
 use sift_f2_wire::transform_log::{
-    SiftTransformColDigest, SiftTransformCorrection, SiftTransformDict, SiftTransformPart,
-    SiftTransformRun, SiftTransformState,
+    SiftTransformColDigest, SiftTransformCorrection, SiftTransformDict, SiftTransformPart, SiftTransformRun,
+    SiftTransformState,
 };
 use sift_host::SiftError;
 pub use sift_pg_table::types::CSiftTransformDraft;
-pub use sift_f2_compact::compact_xform_draft_abi_types::{CSiftLineageFoldedRow, CSiftLineageGranMap, CSiftLineagePartRef};
 pub(crate) unsafe fn write_draft_build_out(
     d: *mut CSiftTransformDraft,
     part_id: u64,
@@ -112,10 +114,7 @@ pub(crate) unsafe fn sift_rs_xform_draft_clone(
         let s = *src;
         let mut d = s;
         {
-            unsafe fn dup_void<T: Copy>(
-                p: *const c_void,
-                n: u32,
-            ) -> Result<*mut c_void, sift_host::SiftError> {
+            unsafe fn dup_void<T: Copy>(p: *const c_void, n: u32) -> Result<*mut c_void, sift_host::SiftError> {
                 Ok(unsafe {
                     pg_dup_slice({
                         let ptr: *const T = p.cast();
@@ -132,8 +131,7 @@ pub(crate) unsafe fn sift_rs_xform_draft_clone(
             d.codes = pg_dup_slice(opt_slice(s.codes, s.ncodes as usize))?;
             d.col_digests = dup_void::<SiftTransformColDigest>(s.col_digests, s.ncol_digests)?;
             d.corrs = dup_void::<SiftTransformCorrection>(s.corrs, s.ncorrections)?;
-            d.corr_payload =
-                pg_dup_slice(opt_slice(s.corr_payload, s.corr_payload_bytes as usize))?;
+            d.corr_payload = pg_dup_slice(opt_slice(s.corr_payload, s.corr_payload_bytes as usize))?;
             *dst_out = d;
         }
         Ok(())

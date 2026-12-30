@@ -100,11 +100,7 @@ pub unsafe fn buffer_block_number(buf: i32) -> u32 {
 /// `buf` must be `InvalidBuffer` or a valid pinned buffer.
 #[inline]
 pub unsafe fn buffer_tag(buf: i32) -> (CRelFileLocator, i32, u32) {
-    let mut locator = CRelFileLocator {
-        spc_oid: 0,
-        db_oid: 0,
-        rel_number: 0,
-    };
+    let mut locator = CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
     let mut fork: c_int = 0;
     let mut blk: u32 = pg_layout().invalidblocknumber;
     if !buffer_is_valid(buf) {

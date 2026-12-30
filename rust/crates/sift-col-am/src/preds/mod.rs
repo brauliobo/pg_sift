@@ -6,8 +6,7 @@
 mod helpers;
 
 pub use helpers::{
-    DATEVAL_NOBEGIN, DATEVAL_NOEND, SIFT_LIKE_INFIX_MIN, USECS_PER_DAY, is_int_pair, is_xtime_pair,
-    like_escape,
+    DATEVAL_NOBEGIN, DATEVAL_NOEND, SIFT_LIKE_INFIX_MIN, USECS_PER_DAY, is_int_pair, is_xtime_pair, like_escape,
 };
 
 /// B-tree and `sift_col` extended scan strategy numbers (`preds.h`).

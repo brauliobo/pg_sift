@@ -1,6 +1,5 @@
 use crate::common::{
-    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str,
-    raise_pg_err,
+    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -17,18 +16,14 @@ const LOCKMODE_SHARE_ROW_EXCLUSIVE: c_int = 6;
 const LOCKMODE_ROW_EXCLUSIVE: c_int = 3;
 use sift_pg_col::am::index_maintenance::{
     sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
-    sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try,
-    sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,
-    sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me,
-    sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
+    sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try,
+    sift_r3_lock_db_has_extension_try, sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try,
+    sift_r3_lock_held_by_me, sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
     sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try,
     sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
     sift_r3_lock_wait_for_lockers_try,
 };
-fn build_option<'a>(
-    stmt: *const c_void,
-    name: &core::ffi::CStr,
-) -> Result<&'a str, sift_host::SiftError> {
+fn build_option<'a>(stmt: *const c_void, name: &core::ffi::CStr) -> Result<&'a str, sift_host::SiftError> {
     let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
         sift_r3_lock_build_option_try(stmt.cast(), name.as_ptr(), output, eb)
     })?;
@@ -36,9 +31,7 @@ fn build_option<'a>(
 }
 fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let has_ext = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_lock_db_has_extension_try(output, eb)
-        })?;
+        let has_ext = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_lock_db_has_extension_try(output, eb))?;
         if !has_ext {
             return Ok(());
         }
@@ -85,11 +78,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
 fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
     sift_r3_lock_build_ops_info_try()
 }
-fn lock_child(
-    stmt: *mut sift_abi::handles::IndexStmt,
-    child: u32,
-    mode: c_int,
-) -> Result<u32, sift_host::SiftError> {
+fn lock_child(stmt: *mut sift_abi::handles::IndexStmt, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if child == INVALID_OID || !sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
             let oid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
@@ -138,11 +127,7 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             list_lookup: (!list_lookup.is_empty()).then(|| list_lookup.to_owned()),
             ..SiftColOptions::default()
         };
-        let build_major = if tracks_addresses {
-            FormatMajor::F2
-        } else {
-            FormatMajor::F1
-        };
+        let build_major = if tracks_addresses { FormatMajor::F2 } else { FormatMajor::F1 };
         let want = plan_build_heap_lock(build_major, &opts, is_repack, is_plain);
         if want == BuildHeapLock::ShareLock {
             if sift_r3_lock_held_by_me(child, LOCKMODE_SHARE) {
@@ -152,9 +137,8 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             if child == INVALID_OID {
                 return Ok(());
             }
-            let still_plain = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_lock_is_plain_heap_try(child, output, eb)
-            })?;
+            let still_plain =
+                sift_pg_base::guard::host_out(false, |output, eb| sift_r3_lock_is_plain_heap_try(child, output, eb))?;
             if still_plain {
                 return Ok(());
             }
@@ -171,11 +155,7 @@ pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift
     }
     Ok(())
 }
-pub unsafe fn sift_rs_col_drain_writers(
-    relid: u32,
-    mode: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_drain_writers(relid: u32, mode: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let (items, count) = sift_r3_lock_get_conflicts_try(relid, mode)?;
@@ -187,21 +167,14 @@ pub unsafe fn sift_rs_col_drain_writers(
                     if i > 0 {
                         detail.push_str(", ");
                     }
-                    detail.push_str(&format!(
-                        "PID {} (vxid {}/{})",
-                        c.pid, c.proc_number, c.local_xid
-                    ));
+                    detail.push_str(&format!("PID {} (vxid {}/{})", c.pid, c.proc_number, c.local_xid));
                 }
                 if slice.len() > shown {
                     detail.push_str(&format!(", and {} more", slice.len() - shown));
                 }
                 sift_cpg_pfree(items.cast());
                 let c_detail = CString::new(detail).unwrap_or_default();
-                sift_pg_base::host_result!(sift_r3_lock_log_waiting_try(
-                    relid,
-                    count,
-                    c_detail.as_ptr()
-                ))?;
+                sift_pg_base::host_result!(sift_r3_lock_log_waiting_try(relid, count, c_detail.as_ptr()))?;
             } else if !items.is_null() {
                 sift_cpg_pfree(items.cast());
             }
@@ -211,10 +184,7 @@ pub unsafe fn sift_rs_col_drain_writers(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_col_build_lock(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let mut is_evtrig = false;

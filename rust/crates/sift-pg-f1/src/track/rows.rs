@@ -1,7 +1,7 @@
 use crate::abi::consts::ROW_EXCLUSIVE_LOCK;
 use crate::track::{
-    INVALID_OID, TrackTriggerEventC, oid_is_valid, sift_r3_trk_index_close,
-    sift_r3_trk_index_get_relation, sift_r3_trk_index_open, sift_r3_trk_table_close,
+    INVALID_OID, TrackTriggerEventC, oid_is_valid, sift_r3_trk_index_close, sift_r3_trk_index_get_relation,
+    sift_r3_trk_index_open, sift_r3_trk_table_close,
 };
 use core::cell::UnsafeCell;
 use core::ptr;
@@ -16,23 +16,16 @@ struct RowMemoState {
 }
 impl RowMemoState {
     const fn new() -> Self {
-        Self {
-            trigger: INVALID_OID,
-            index: INVALID_OID,
-            index_hash: [0, 0],
-            live: false,
-            hooked: false,
-        }
+        Self { trigger: INVALID_OID, index: INVALID_OID, index_hash: [0, 0], live: false, hooked: false }
     }
 }
 struct RowMemoCell(UnsafeCell<RowMemoState>);
 unsafe impl Sync for RowMemoCell {}
 static ROW_MEMO: RowMemoCell = RowMemoCell(UnsafeCell::new(RowMemoState::new()));
 use super::transaction_hooks::{
-    sift_r3_rows_finish_row_trigger, sift_r3_rows_index_live, sift_r3_rows_orphan_fired,
-    sift_r3_rows_quarantine_skips, sift_r3_rows_register_hooks, sift_r3_rows_stmt_superseded,
-    sift_r3_rows_table_open, sift_r3_rows_test_no_supersede, sift_r3_rows_test_no_track,
-    sift_r3_rows_trigger_index, sift_r3_rows_trigger_protocol_err,
+    sift_r3_rows_finish_row_trigger, sift_r3_rows_index_live, sift_r3_rows_orphan_fired, sift_r3_rows_quarantine_skips,
+    sift_r3_rows_register_hooks, sift_r3_rows_stmt_superseded, sift_r3_rows_table_open, sift_r3_rows_test_no_supersede,
+    sift_r3_rows_test_no_track, sift_r3_rows_trigger_index, sift_r3_rows_trigger_protocol_err,
 };
 use crate::root::am::sift_col_ends_rows;
 unsafe extern "C" {
@@ -42,9 +35,7 @@ pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: *mut core::ffi::c_vo
     unsafe {
         let mut ev = TrackTriggerEventC::default();
         sift_col_f1_unpack_trigger(fcinfo, &raw mut ev);
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_f1_track_old_rows(&raw const ev, eb)
-        });
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_f1_track_old_rows(&raw const ev, eb));
     }
     0
 }
@@ -97,10 +88,7 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         body_res
     }
 }
-pub unsafe fn sift_rs_col_f1_track_old_rows(
-    ev: *const TrackTriggerEventC,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_f1_track_old_rows(ev: *const TrackTriggerEventC, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
             let ev = &*ev;
@@ -133,13 +121,8 @@ pub unsafe fn sift_rs_col_f1_track_old_rows(
                     heap = sift_r3_rows_table_open(heapoid, ROW_EXCLUSIVE_LOCK)?;
                     opened_heap = true;
                 }
-                let mut superseded = sift_r3_rows_stmt_superseded(
-                    index,
-                    heap,
-                    ev.tg_relation,
-                    ev.tg_updatedcols,
-                    ev.fired_by_update,
-                )?;
+                let mut superseded =
+                    sift_r3_rows_stmt_superseded(index, heap, ev.tg_relation, ev.tg_updatedcols, ev.fired_by_update)?;
                 if sift_r3_rows_test_no_supersede() {
                     superseded = false;
                 }

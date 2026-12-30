@@ -19,8 +19,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_agg_exec::{
-    CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32,
-    SVEC_STRVIEW,
+    CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW,
 };
 use sift_pg_agg_exec::{abi::spec::CSiftAggSpec, shared::exec_vexpr_expr_str::CSiftAggCol};
 use sift_pg_agg_plan::plan::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
@@ -36,11 +35,7 @@ unsafe fn sift_agg_col_only_elem_slot0(
     allow_dim: bool,
 ) -> bool {
     unsafe {
-        sift_pg_agg_plan::plan::bridge::ast_helpers::sift_agg_col_only_elem_slot0(
-            spec.cast(),
-            col.cast(),
-            allow_dim,
-        )
+        sift_pg_agg_plan::plan::bridge::ast_helpers::sift_agg_col_only_elem_slot0(spec.cast(), col.cast(), allow_dim)
     }
 }
 #[inline]
@@ -61,11 +56,7 @@ unsafe fn vstr_make_inline(p: *const c_char, len: u32) -> CSiftStrView {
 fn vstr_bytes_inline(sv: &CSiftStrView) -> *const u8 {
     unsafe {
         let base = ptr::from_ref(sv).cast::<u8>();
-        if sv.len <= 12 {
-            base.add(4)
-        } else {
-            ptr::read(base.add(8).cast::<*const u8>())
-        }
+        if sv.len <= 12 { base.add(4) } else { ptr::read(base.add(8).cast::<*const u8>()) }
     }
 }
 #[inline]
@@ -98,13 +89,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
         if !sr.scan.is_null() {
             prepare_index_plan(s, router);
             let emit_m = emit.cast_mut();
-            let _ = scan::sift_pg_f2scan_f2_par_plan_stream(
-                sr.scan.cast(),
-                emit_m.cast(),
-                arg.cast(),
-                bytes as u64,
-                err,
-            );
+            let _ =
+                scan::sift_pg_f2scan_f2_par_plan_stream(sr.scan.cast(), emit_m.cast(), arg.cast(), bytes as u64, err);
         } else if !sr.unsatisfiable {
             let _ = crate::proj::host_store::sift_r3_rs_f2_store_par_stream(
                 sr.store_scan,
@@ -131,12 +117,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_stream(
             begin_index_morsel(s, ptr::null(), 0, lookup, arg, err);
         } else {
             let lookup_m = lookup.cast_mut();
-            let _ = scan::sift_pg_f2scan_f2_store_morsel_stream(
-                sr.store_scan.cast(),
-                lookup_m.cast(),
-                arg.cast(),
-                err,
-            );
+            let _ = scan::sift_pg_f2scan_f2_store_morsel_stream(sr.store_scan.cast(), lookup_m.cast(), arg.cast(), err);
         }
     }
     err_status(err)
@@ -174,18 +155,13 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan(
             let ref_bytes = size_of::<crate::scan::fill::scan::CSiftParPartRef>();
             let refs = f2_palloc_in(ptr::null_mut(), ref_bytes, false, err);
             if !err_failed(err) {
-                sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftParPlan>())
-                    .fill(0);
+                sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftParPlan>()).fill(0);
                 let out_r = &mut *out;
                 out_r.refs = refs.cast();
                 out_r.ref_bytes = ref_bytes;
             }
         } else {
-            let _ = crate::proj::host_store::sift_r3_rs_f2_store_par_plan(
-                sr.store_scan,
-                out.cast(),
-                err,
-            );
+            let _ = crate::proj::host_store::sift_r3_rs_f2_store_par_plan(sr.store_scan, out.cast(), err);
         }
     }
     err_status(err)
@@ -203,11 +179,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
             begin_index_morsel(s, staged_dead, nstaged, ptr::null(), ptr::null_mut(), err);
         } else {
             let sd_m = staged_dead.cast_mut();
-            let _ = scan::sift_pg_f2scan_f2_store_scan_morsel_begin(
-                sr.store_scan.cast(),
-                sd_m.cast(),
-                err,
-            );
+            let _ = scan::sift_pg_f2scan_f2_store_scan_morsel_begin(sr.store_scan.cast(), sd_m.cast(), err);
         }
     }
     err_status(err)
@@ -299,9 +271,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             if nk == 0 && !filter_dict {
                 return Ok(false);
             }
-            let cx = call_eb(|eb| {
-                sift_r3_pg_mcxt_create(pcx, c"sift map preagg inject".as_ptr(), &mut *eb)
-            })?;
+            let cx = call_eb(|eb| sift_r3_pg_mcxt_create(pcx, c"sift map preagg inject".as_ptr(), &mut *eb))?;
             let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let run_res = (|| -> Result<bool, SiftError> {
                 let mut key_set = (nk > 0).then(|| InjKeySet::with_capacity(dict_n as usize, nk));
@@ -320,11 +290,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                     }
                     let cnt = (VEC_LEN as u32).min(dict_n - base);
                     let cnt_u = cnt as usize;
-                    let sv0 = sift_pg_base::guard::opt_slice(out_data_arr, slot0 + 1)[slot0]
-                        .cast::<CSiftStrView>();
+                    let sv0 = sift_pg_base::guard::opt_slice(out_data_arr, slot0 + 1)[slot0].cast::<CSiftStrView>();
                     let valid0 = sift_pg_base::guard::opt_slice(out_valid_arr, slot0 + 1)[slot0];
-                    sift_pg_base::guard::opt_slice_mut(out_arr, slot0 + 1)[slot0] =
-                        outv_arr.add(slot0);
+                    sift_pg_base::guard::opt_slice_mut(out_arr, slot0 + 1)[slot0] = outv_arr.add(slot0);
                     sift_pg_base::guard::opt_slice_mut(valid0, VEC_WORDS).fill(u64::MAX);
                     let sv0_sl = sift_pg_base::guard::opt_slice_mut(sv0, cnt_u);
                     for (r, slot) in sv0_sl.iter_mut().enumerate() {
@@ -347,9 +315,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                     let keep_sl = sift_pg_base::guard::opt_slice_mut(keep, VEC_WORDS + 1);
                     keep_sl.fill(0);
                     if filter_dict {
-                        call_eb(|eb| {
-                            sift_f2as_pg_inj_elem_eval_batch(eev.cast(), &v0, cnt, keep, eb)
-                        })?;
+                        call_eb(|eb| sift_f2as_pg_inj_elem_eval_batch(eev.cast(), &v0, cnt, keep, eb))?;
                     } else {
                         for r in 0..cnt_u {
                             keep_sl[r >> 6] |= 1u64 << (r & 63);
@@ -400,14 +366,10 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                 bits &= bits - 1;
                                 row_cells.clear();
                                 for &ki in kidx.iter().take(nk) {
-                                    let ks = sift_pg_base::guard::opt_slice(key_slot_arr, ki + 1)
-                                        [ki] as usize;
+                                    let ks = sift_pg_base::guard::opt_slice(key_slot_arr, ki + 1)[ki] as usize;
                                     let v = &*sift_pg_base::guard::opt_slice(out_arr, ks + 1)[ks];
                                     let ok = v.all_valid
-                                        || ((sift_pg_base::guard::opt_slice(
-                                            v.valid,
-                                            (r >> 6) + 1,
-                                        )[r >> 6]
+                                        || ((sift_pg_base::guard::opt_slice(v.valid, (r >> 6) + 1)[r >> 6]
                                             >> (r & 63))
                                             & 1)
                                             != 0;
@@ -425,13 +387,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                         row_cells.push(InjKeyCell::Bytes(bytes.to_vec()));
                                     } else {
                                         let val = if v.r#type == SVEC_F64 {
-                                            distinct_f64_bits(core::ptr::read_unaligned(
-                                                v.data.cast::<f64>().add(r),
-                                            ))
+                                            distinct_f64_bits(core::ptr::read_unaligned(v.data.cast::<f64>().add(r)))
                                         } else if v.r#type == SVEC_I32 {
-                                            i64::from(core::ptr::read_unaligned(
-                                                v.data.cast::<i32>().add(r),
-                                            )) as u64
+                                            i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r))) as u64
                                         } else if v.r#type == SVEC_BOOL {
                                             u64::from(*v.data.cast::<u8>().add(r))
                                         } else {

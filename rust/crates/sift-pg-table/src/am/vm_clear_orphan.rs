@@ -33,9 +33,8 @@ pub struct CSiftVmOrphanSeen {
     pub made: u64,
 }
 use crate::leaf::vm::{
-    VmStoreReq, vm_store_try, vmc_can_clear_try, vmc_clear_one_try, vmc_clear_page_cb,
-    vmc_clear_ranges_begin_try, vmc_clear_ranges_end, vmc_lock_stripe_try, vmo_ensure, vmo_my_db,
-    vmo_relid, vmo_visit,
+    VmStoreReq, vm_store_try, vmc_can_clear_try, vmc_clear_one_try, vmc_clear_page_cb, vmc_clear_ranges_begin_try,
+    vmc_clear_ranges_end, vmc_lock_stripe_try, vmo_ensure, vmo_my_db, vmo_relid, vmo_visit,
 };
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
 /* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
@@ -55,11 +54,7 @@ pub unsafe fn sift_rs_vm_record_locked(locator: *const RelFileLocator, stripe: u
 pub fn sift_rs_vm_clear_batch_invalidate() {
     VM_CLEAR.with(|cell| cell.borrow_mut().invalidate_batch());
 }
-pub unsafe fn sift_rs_vm_clear_batch_hit(
-    locator: *const RelFileLocator,
-    xid: u64,
-    vblock: u32,
-) -> bool {
+pub unsafe fn sift_rs_vm_clear_batch_hit(locator: *const RelFileLocator, xid: u64, vblock: u32) -> bool {
     let Some(&loc) = (unsafe { locator.as_ref() }) else {
         return false;
     };
@@ -68,10 +63,7 @@ pub unsafe fn sift_rs_vm_clear_batch_hit(
 pub fn sift_rs_vm_clear_batch_mark(vblock: u32) {
     VM_CLEAR.with(|cell| cell.borrow_mut().batch_mark(vblock));
 }
-pub unsafe fn sift_rs_vm_clear_release(
-    is_top_level: bool,
-    notify: unsafe fn(loc: *const RelFileLocator, stripe: u32),
-) {
+pub unsafe fn sift_rs_vm_clear_release(is_top_level: bool, notify: unsafe fn(loc: *const RelFileLocator, stripe: u32)) {
     let snapshot = VM_CLEAR.with(|cell| cell.borrow_mut().take_release_snapshot(is_top_level));
     for (loc, mut mask) in snapshot {
         let mut s = 0u32;
@@ -99,10 +91,7 @@ pub unsafe fn sift_rs_vm_orphan_add_val(c: *const COrphanCount) {
         cnt.orphans.fetch_add(1, Ordering::Relaxed);
     }
 }
-pub unsafe fn sift_rs_vm_orphan_clear_val(
-    c: *const COrphanCount,
-    seen: *const CSiftVmOrphanSeen,
-) -> bool {
+pub unsafe fn sift_rs_vm_orphan_clear_val(c: *const COrphanCount, seen: *const CSiftVmOrphanSeen) -> bool {
     let (Some(cnt), Some(s)) = (unsafe { (c.as_ref(), seen.as_ref()) }) else {
         return false;
     };
@@ -110,9 +99,7 @@ pub unsafe fn sift_rs_vm_orphan_clear_val(
         return false;
     }
     cnt.swept.store(1, Ordering::Relaxed);
-    cnt.orphans
-        .compare_exchange(s.orphans, 0, Ordering::SeqCst, Ordering::SeqCst)
-        .is_ok()
+    cnt.orphans.compare_exchange(s.orphans, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 pub extern "C" fn sift_rs_vm_counts_stored(
     ro_compat_flags: u64,
@@ -138,15 +125,7 @@ pub extern "C" fn sift_rs_vm_counts_stored(
             all_frz: cur_all_frz,
             total: cur_total,
         },
-        VmDesiredMeta {
-            enable_vm,
-            counts,
-            all_visible,
-            all_frozen,
-            total,
-            set_flags,
-            clear_flags,
-        },
+        VmDesiredMeta { enable_vm, counts, all_visible, all_frozen, total, set_flags, clear_flags },
     )
 }
 /* ---- Direct C-ABI VM clear, orphan, and metapage exports ---- */
@@ -160,9 +139,7 @@ fn vm_can_clear(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
                 TABLE_ERR_OBJ_NOT_PREREQ,
                 &format!("sift_table \"{name}\" has a visibility map that this server cannot log"),
                 None,
-                Some(
-                    "Add pg_sift to shared_preload_libraries to delete or update rows of this table.",
-                ),
+                Some("Add pg_sift to shared_preload_libraries to delete or update rows of this table."),
             ));
         }
         Ok(status == 1)
@@ -214,11 +191,7 @@ pub unsafe fn sift_tbl_vm_clear(rel: *mut sift_abi::HostRel, vblock: u32) {
         });
     }
 }
-pub unsafe fn sift_tbl_vm_clear_ranges(
-    rel: *mut sift_abi::HostRel,
-    ranges: *mut CSiftVmClearRange,
-    n: c_int,
-) {
+pub unsafe fn sift_tbl_vm_clear_ranges(rel: *mut sift_abi::HostRel, ranges: *mut CSiftVmClearRange, n: c_int) {
     if n <= 0 {
         return;
     }
@@ -228,8 +201,7 @@ pub unsafe fn sift_tbl_vm_clear_ranges(
                 return Ok(());
             }
             let merged = sift_rs_vm_merge_ranges(opt_slice_mut(ranges, n.max(0) as usize), n);
-            let smask =
-                sift_rs_f2_vm_clear_stripes(opt_slice(ranges.cast(), merged.max(0) as usize));
+            let smask = sift_rs_f2_vm_clear_stripes(opt_slice(ranges.cast(), merged.max(0) as usize));
             for s in 0..SIFT_VM_LOCK_SLOTS {
                 if (smask & (1u32 << s)) != 0 {
                     vm_lock_writer(rel, s)?;
@@ -237,11 +209,7 @@ pub unsafe fn sift_tbl_vm_clear_ranges(
             }
             let mut ctx = ptr::null_mut();
             vmc_clear_ranges_begin_try(rel, &mut ctx)?;
-            sift_rs_f2_vm_clear_pages(
-                opt_slice(ranges.cast(), merged.max(0) as usize),
-                Some(vmc_clear_page_cb),
-                ctx,
-            );
+            sift_rs_f2_vm_clear_pages(opt_slice(ranges.cast(), merged.max(0) as usize), Some(vmc_clear_page_cb), ctx);
             vmc_clear_ranges_end(ctx.cast());
             Ok(())
         });
@@ -281,14 +249,7 @@ pub fn sift_tbl_vm_orphan_note(relid: u32) {
 pub fn sift_tbl_vm_orphan_note_ensured(relid: u32) {
     unsafe {
         let db = vmo_my_db();
-        let _ = vmo_visit(
-            db,
-            relid,
-            vm_orphan_hash(db, relid),
-            true,
-            orphan_add_cb,
-            ptr::null_mut(),
-        );
+        let _ = vmo_visit(db, relid, vm_orphan_hash(db, relid), true, orphan_add_cb, ptr::null_mut());
     }
 }
 pub extern "C" fn sift_tbl_vm_orphan_dropping(relid: u32) {
@@ -308,28 +269,15 @@ pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut sift_abi::HostRel) -> CSiftVmOrp
     }
     seen
 }
-pub unsafe fn sift_tbl_vm_orphan_clear(
-    rel: *mut sift_abi::HostRel,
-    seen: CSiftVmOrphanSeen,
-) -> bool {
+pub unsafe fn sift_tbl_vm_orphan_clear(rel: *mut sift_abi::HostRel, seen: CSiftVmOrphanSeen) -> bool {
     if seen.made == 0 {
         return false;
     }
-    let mut a = OrphanClearArg {
-        seen,
-        cleared: false,
-    };
+    let mut a = OrphanClearArg { seen, cleared: false };
     unsafe {
         let db = vmo_my_db();
         let relid = vmo_relid(rel);
-        let _ = vmo_visit(
-            db,
-            relid,
-            vm_orphan_hash(db, relid),
-            false,
-            orphan_clear_cb,
-            (&raw mut a).cast(),
-        );
+        let _ = vmo_visit(db, relid, vm_orphan_hash(db, relid), false, orphan_clear_cb, (&raw mut a).cast());
     }
     a.cleared
 }

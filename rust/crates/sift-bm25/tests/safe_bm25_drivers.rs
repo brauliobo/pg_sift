@@ -4,13 +4,12 @@
 
 use sift_abi::SiftStatus;
 use sift_bm25::bitmap::combinator::{
-    CurHost, CurKind, and_seek_lim, andnot_seek_lim, cur_count, cur_est, cur_tids, or_seek_lim,
-    pages_empty, seek_eq,
+    CurHost, CurKind, and_seek_lim, andnot_seek_lim, cur_count, cur_est, cur_tids, or_seek_lim, pages_empty, seek_eq,
 };
 use sift_bm25::dict::block::DecodedTermMeta;
 use sift_bm25::dict::driver::{
-    DictIterState, DictReadHost, DictReaderState, DictWriteHost, DictWriterState, SQ_FUZZY,
-    SQ_PREFIX, SQ_TERM, SQ_WILDCARD, TermMatcherState,
+    DictIterState, DictReadHost, DictReaderState, DictWriteHost, DictWriterState, SQ_FUZZY, SQ_PREFIX, SQ_TERM,
+    SQ_WILDCARD, TermMatcherState,
 };
 use sift_bm25::facet_driver::{FacetChunkState, merge_facet_dicts};
 use sift_bm25::highlight::{HighlightSet, SeenBlocks, parse_field_weights};
@@ -18,9 +17,8 @@ use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::inv_driver::{InvDriver, InvHost};
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_bm25::planner_cost::{
-    MODE_COUNT, MODE_RANKED, ScanPathCostIn, bounds_tie, compute_count_path_costs,
-    compute_keyed_path_costs, compute_push_window, compute_scan_path_costs, generic_query_sel,
-    scan_cost_docs_math, scan_workers_admit,
+    MODE_COUNT, MODE_RANKED, ScanPathCostIn, bounds_tie, compute_count_path_costs, compute_keyed_path_costs,
+    compute_push_window, compute_scan_path_costs, generic_query_sel, scan_cost_docs_math, scan_workers_admit,
 };
 use sift_bm25::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot};
 use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
@@ -48,10 +46,7 @@ struct MockCurHost {
 
 impl MockCurHost {
     fn leaf(&mut self, groups: Vec<(u32, [u64; 4])>) -> usize {
-        let total: u64 = groups
-            .iter()
-            .map(|(_, p)| p.iter().map(|w| u64::from(w.count_ones())).sum::<u64>())
-            .sum();
+        let total: u64 = groups.iter().map(|(_, p)| p.iter().map(|w| u64::from(w.count_ones())).sum::<u64>()).sum();
         let id = self.curs.len();
         self.curs.push(MockCur {
             kind: CurKind::List,
@@ -68,16 +63,7 @@ impl MockCurHost {
 
     fn op(&mut self, kind: CurKind, kids: Vec<usize>) -> usize {
         let id = self.curs.len();
-        self.curs.push(MockCur {
-            kind,
-            state: 0,
-            gid: 0,
-            pages: [0; 4],
-            groups: Vec::new(),
-            pos: 0,
-            kids,
-            est: 0,
-        });
+        self.curs.push(MockCur { kind, state: 0, gid: 0, pages: [0; 4], groups: Vec::new(), pos: 0, kids, est: 0 });
         id
     }
 }
@@ -110,11 +96,7 @@ impl CurHost for MockCurHost {
         self.leaf_seek(id, target)
     }
     fn gr_peek_gid(&mut self, id: usize, target: u32) -> Result<u32, ()> {
-        Ok(if self.leaf_seek(id, target)? {
-            self.curs[id].gid
-        } else {
-            u32::MAX
-        })
+        Ok(if self.leaf_seek(id, target)? { self.curs[id].gid } else { u32::MAX })
     }
     fn gr_peek_pages(&mut self, _id: usize) -> Result<Option<[u64; 4]>, ()> {
         Ok(None)
@@ -175,11 +157,7 @@ impl CurHost for MockCurHost {
         }
     }
     fn or2_into(&mut self, dst: usize, acc_is_dst: bool, acc_id: usize, b: usize, _slot: usize) {
-        let ap = if acc_is_dst {
-            self.curs[dst].pages
-        } else {
-            self.curs[acc_id].pages
-        };
+        let ap = if acc_is_dst { self.curs[dst].pages } else { self.curs[acc_id].pages };
         let mut p = [0u64; 4];
         for i in 0..4 {
             p[i] = ap[i] | self.curs[b].pages[i];
@@ -200,23 +178,13 @@ impl CurHost for MockCurHost {
         self.curs[dst].pages = self.curs[src].pages;
     }
     fn and_count2(&self, a: usize, b: usize) -> u64 {
-        (0..4)
-            .map(|i| u64::from((self.curs[a].pages[i] & self.curs[b].pages[i]).count_ones()))
-            .sum()
+        (0..4).map(|i| u64::from((self.curs[a].pages[i] & self.curs[b].pages[i]).count_ones())).sum()
     }
     fn grp_count(&self, id: usize) -> u64 {
-        self.curs[id]
-            .pages
-            .iter()
-            .map(|w| u64::from(w.count_ones()))
-            .sum()
+        self.curs[id].pages.iter().map(|w| u64::from(w.count_ones())).sum()
     }
     fn cur_total(&self, id: usize) -> Option<u64> {
-        if self.curs[id].state == 0 && self.curs[id].kind == CurKind::List {
-            Some(self.curs[id].est)
-        } else {
-            None
-        }
+        if self.curs[id].state == 0 && self.curs[id].kind == CurKind::List { Some(self.curs[id].est) } else { None }
     }
     fn grp_tids_append(&mut self, id: usize, _out_pos: usize) -> usize {
         let c = self.grp_count(id) as usize;
@@ -238,16 +206,9 @@ impl CurHost for MockCurHost {
 
 #[test]
 fn bitmap_combinators_and_or_andnot_count_tids() {
-    let mut h = MockCurHost {
-        curs: Vec::new(),
-        tids: Vec::new(),
-    };
+    let mut h = MockCurHost { curs: Vec::new(), tids: Vec::new() };
     let a = h.leaf(vec![(1, [0b1011, 0, 0, 0]), (3, [0b1100, 0, 0, 0])]);
-    let b = h.leaf(vec![
-        (1, [0b0010, 0, 0, 0]),
-        (2, [0b0100, 0, 0, 0]),
-        (3, [0b0100, 0, 0, 0]),
-    ]);
+    let b = h.leaf(vec![(1, [0b0010, 0, 0, 0]), (2, [0b0100, 0, 0, 0]), (3, [0b0100, 0, 0, 0])]);
     assert_eq!(cur_est(&h, a), 5);
     assert!(pages_empty([0; 4]));
     let and_c = h.op(CurKind::And, vec![a, b]);
@@ -310,11 +271,7 @@ impl DictReadHost for MemDictIo {
 
 #[test]
 fn dict_driver_write_lookup_iter_and_matcher() {
-    let mut io = MemDictIo {
-        dict: Vec::new(),
-        idx: Vec::new(),
-        stream: Vec::new(),
-    };
+    let mut io = MemDictIo { dict: Vec::new(), idx: Vec::new(), stream: Vec::new() };
     let mut w = DictWriterState::new(true, true, true, 0);
     let terms: Vec<String> = (0..80).map(|i| format!("term_{i:03}")).collect();
     for (i, t) in terms.iter().enumerate() {
@@ -326,8 +283,7 @@ fn dict_driver_write_lookup_iter_and_matcher() {
             inline_tf: [1, 0],
             ..DecodedTermMeta::default()
         };
-        w.add(&mut io, t.as_bytes(), &meta, &[], u64::MAX, 65_535)
-            .unwrap();
+        w.add(&mut io, t.as_bytes(), &meta, &[], u64::MAX, 65_535).unwrap();
     }
     w.flush_block(&mut io, 65_535).unwrap();
 
@@ -362,20 +318,12 @@ fn dict_driver_write_lookup_iter_and_matcher() {
     let mut it = DictIterState::open(&mut dr, &mut io, Some(b"term_010")).unwrap();
     let mut seen = Vec::new();
     while let Some(_e) = it
-        .next_skipping::<_, fn(&[u8]) -> Result<Option<Vec<u8>>, SiftError>>(
-            &mut dr,
-            &mut io,
-            Some(b"term_015"),
-            None,
-        )
+        .next_skipping::<_, fn(&[u8]) -> Result<Option<Vec<u8>>, SiftError>>(&mut dr, &mut io, Some(b"term_015"), None)
         .unwrap()
     {
         seen.push(String::from_utf8(it.term_buf[..it.term_len].to_vec()).unwrap());
     }
-    assert_eq!(
-        seen,
-        vec!["term_010", "term_011", "term_012", "term_013", "term_014"]
-    );
+    assert_eq!(seen, vec!["term_010", "term_011", "term_012", "term_013", "term_014"]);
 
     let tm_exact = TermMatcherState::new(SQ_TERM, b"hello", 0, &[]).unwrap();
     assert_eq!(tm_exact.lo, b"hello");
@@ -412,10 +360,8 @@ fn facet_chunk_state_and_kway_merge() {
     .unwrap();
     assert_eq!(tids, vec![(0, 1), (0, 3)]);
 
-    let mut streams: Vec<Vec<(&[u8], i64)>> = vec![
-        vec![(b"apple", 2), (b"cherry", 4)],
-        vec![(b"apple", 3), (b"banana", 5)],
-    ];
+    let mut streams: Vec<Vec<(&[u8], i64)>> =
+        vec![vec![(b"apple", 2), (b"cherry", 4)], vec![(b"apple", 3), (b"banana", 5)]];
     let cur = std::cell::RefCell::new(vec![None, None]);
     let mut emitted = Vec::new();
     merge_facet_dicts(
@@ -437,14 +383,7 @@ fn facet_chunk_state_and_kway_merge() {
         },
     )
     .unwrap();
-    assert_eq!(
-        emitted,
-        vec![
-            ("apple".to_owned(), 5),
-            ("banana".to_owned(), 5),
-            ("cherry".to_owned(), 4)
-        ]
-    );
+    assert_eq!(emitted, vec![("apple".to_owned(), 5), ("banana".to_owned(), 5), ("cherry".to_owned(), 4)]);
 }
 
 /* ---- 5. WbufReaderDriver single-piece & multi-piece reassembly ---- */
@@ -473,27 +412,10 @@ impl WbufPageHost for MockWbufPages {
 #[test]
 fn wbuf_reader_driver_decodes_packed_doc() {
     let tid = [0u16, 1, 1];
-    let term = WbufPackTerm {
-        hash: 0x1234_5678,
-        tf: 2,
-        term: b"hello",
-        pos: &[],
-    };
+    let term = WbufPackTerm { hash: 0x1234_5678, tf: 2, term: b"hello", pos: &[] };
     let mut rec = vec![0u8; 64];
     let mut bloom = [0u64; 4];
-    let used = wbuf_pack_piece_into(
-        &mut rec,
-        tid,
-        5,
-        &[],
-        false,
-        &[term],
-        5,
-        false,
-        0,
-        false,
-        &mut bloom,
-    );
+    let used = wbuf_pack_piece_into(&mut rec, tid, 5, &[], false, &[term], 5, false, 0, false, &mut bloom);
     rec.truncate(used);
     let mut host = MockWbufPages(vec![(rec, 0)]);
     let mut drv = WbufReaderDriver::new(1);
@@ -535,15 +457,7 @@ impl PostwHost for DummyPostwHost {
     fn sw_write_spool32(&mut self, _slot: SpoolSlot) -> Result<(), SiftError> {
         Ok(())
     }
-    fn spool_init(
-        &mut self,
-        _: usize,
-        _: usize,
-        _: bool,
-        _: bool,
-        _: bool,
-        _: usize,
-    ) -> Result<(), SiftError> {
+    fn spool_init(&mut self, _: usize, _: usize, _: bool, _: bool, _: bool, _: usize) -> Result<(), SiftError> {
         Ok(())
     }
     fn spool_open_slot(&mut self, _: SpoolSlot) -> Result<(), SiftError> {
@@ -595,8 +509,7 @@ impl PostwHost for DummyPostwHost {
 fn postw_driver_inline_and_list_blob() {
     let mut host = DummyPostwHost { sw: Vec::new() };
     let mut pw = PostwDriver::new(true, 1.2, 0.75, 10.0, [0.0; 14], 8192);
-    pw.add(&mut host, &[(1 << 16) | 1], &[1], &[10], None, None)
-        .unwrap();
+    pw.add(&mut host, &[(1 << 16) | 1], &[1], &[10], None, None).unwrap();
     let m1 = pw.end_term(&mut host).unwrap();
     assert_eq!(m1.df, 1);
     assert_ne!(m1.flags & 0x02, 0);
@@ -638,8 +551,7 @@ impl InvHost for DummyInvHost {
         Ok(())
     }
     fn segw_begin_term(&mut self, term: &[u8], _: bool) -> Result<(), SiftError> {
-        self.terms_seen
-            .push(String::from_utf8_lossy(term).into_owned());
+        self.terms_seen.push(String::from_utf8_lossy(term).into_owned());
         Ok(())
     }
     fn segw_put_postings(
@@ -668,76 +580,21 @@ impl InvHost for DummyInvHost {
 #[test]
 fn inv_driver_add_write_and_spill() {
     let mut ib = InvDriver::new(1 << 20, false, 100_000, 1 << 28, 60_000);
-    let mut host = DummyInvHost {
-        docs_seen: 0,
-        terms_seen: Vec::new(),
-        spilled_bytes: 0,
-    };
-    let mut t1 = [InvTermInput {
-        term: b"beta",
-        hash: 1,
-        tf: 1,
-        pos: None,
-        r#ref: 0,
-    }];
+    let mut host = DummyInvHost { docs_seen: 0, terms_seen: Vec::new(), spilled_bytes: 0 };
+    let mut t1 = [InvTermInput { term: b"beta", hash: 1, tf: 1, pos: None, r#ref: 0 }];
     ib.resolve_only(&mut t1);
-    ib.add_attrs(
-        &mut host,
-        (1 << 16) | 1,
-        &mut t1,
-        1,
-        &[],
-        0,
-        60_000,
-        100_000,
-        1 << 30,
-    )
-    .unwrap();
-    let mut t2 = [InvTermInput {
-        term: b"alpha",
-        hash: 2,
-        tf: 2,
-        pos: None,
-        r#ref: 0,
-    }];
+    ib.add_attrs(&mut host, (1 << 16) | 1, &mut t1, 1, &[], 0, 60_000, 100_000, 1 << 30).unwrap();
+    let mut t2 = [InvTermInput { term: b"alpha", hash: 2, tf: 2, pos: None, r#ref: 0 }];
     ib.resolve_only(&mut t2);
-    ib.add_attrs(
-        &mut host,
-        (2 << 16) | 1,
-        &mut t2,
-        2,
-        &[],
-        0,
-        60_000,
-        100_000,
-        1 << 30,
-    )
-    .unwrap();
+    ib.add_attrs(&mut host, (2 << 16) | 1, &mut t2, 2, &[], 0, 60_000, 100_000, 1 << 30).unwrap();
     ib.write_segment(&mut host).unwrap();
     assert_eq!(host.docs_seen, 2);
     assert_eq!(host.terms_seen, vec!["alpha", "beta"]);
     assert_eq!(ib.ndocs, 0);
 
-    let mut t3 = [InvTermInput {
-        term: b"gamma",
-        hash: 3,
-        tf: 1,
-        pos: None,
-        r#ref: 0,
-    }];
+    let mut t3 = [InvTermInput { term: b"gamma", hash: 3, tf: 1, pos: None, r#ref: 0 }];
     ib.resolve_only(&mut t3);
-    ib.add_attrs(
-        &mut host,
-        (3 << 16) | 1,
-        &mut t3,
-        1,
-        &[],
-        0,
-        60_000,
-        100_000,
-        1 << 30,
-    )
-    .unwrap();
+    ib.add_attrs(&mut host, (3 << 16) | 1, &mut t3, 1, &[], 0, 60_000, 100_000, 1 << 30).unwrap();
     let sm = ib.spill_run(&mut host).unwrap();
     assert_eq!(sm.ndocs, 1);
     assert!(host.spilled_bytes > 0);
@@ -748,26 +605,11 @@ fn planner_cost_fallback_jsonb_and_highlight_drivers() {
     let sel = generic_query_sel(true, 100_000, 10_000_000, 20_000_000, 2);
     assert!((0.005..=0.25).contains(&sel));
     assert!((generic_query_sel(false, 0, 0, 0, 1) - 0.1).abs() < 1e-9);
-    let (d, p, t) = scan_cost_docs_math(
-        500.0, 100.0, 10_000.0, 1000.0, 200.0, 4.0, 1.0, 0.01, 0.0025,
-    );
+    let (d, p, t) = scan_cost_docs_math(500.0, 100.0, 10_000.0, 1000.0, 200.0, 4.0, 1.0, 0.01, 0.0025);
     assert!(d >= 500.0 && p > 1.0 && t > 0.01);
     assert!(bounds_tie(100.0, 50_000.0) > 0.5);
-    let nw = scan_workers_admit(
-        4096.0,
-        500_000.0,
-        0.5,
-        -1,
-        4,
-        true,
-        5000.0,
-        50.0,
-        50_000.0,
-        1.0,
-        1000.0,
-        MODE_RANKED,
-        20,
-    );
+    let nw =
+        scan_workers_admit(4096.0, 500_000.0, 0.5, -1, 4, true, 5000.0, 50.0, 50_000.0, 1.0, 1000.0, MODE_RANKED, 20);
     assert_eq!(nw, 4);
     let cin = ScanPathCostIn {
         mode: MODE_RANKED,
@@ -800,8 +642,7 @@ fn planner_cost_fallback_jsonb_and_highlight_drivers() {
     let kc = compute_keyed_path_costs(0.1, 10, 1, 1000.0, 50.0, 500.0, 1.5, 4096.0, 0.0025, 0.01);
     assert!(kc.is_some());
     let (cs, ct) = compute_count_path_costs(
-        0, 1.0, true, 100.0, 5.0, 2000.0, 2.0, 500.0, 0.9, false, 4.0, false, 1.0, 0, 1.0, 0.0025,
-        0.01,
+        0, 1.0, true, 100.0, 5.0, 2000.0, 2.0, 500.0, 0.9, false, 4.0, false, 1.0, 0, 1.0, 0.0025, 0.01,
     );
     assert!(ct > cs && cs > 0.0);
     assert_eq!(MODE_COUNT, 2);
@@ -812,13 +653,7 @@ fn planner_cost_fallback_jsonb_and_highlight_drivers() {
     assert_eq!(joined, "title,body");
     let mut hl = HighlightSet::default();
     hl.add_exact(b"rust");
-    let rendered = hl.render(
-        b"hello rust world",
-        &[(b"rust", 6, 10)],
-        b"<b>",
-        b"</b>",
-        |_, _| false,
-    );
+    let rendered = hl.render(b"hello rust world", &[(b"rust", 6, 10)], b"<b>", b"</b>", |_, _| false);
     assert_eq!(rendered, b"hello <b>rust</b> world");
     let mut seen = SeenBlocks::new(4096);
     let mut m1 = [0u64; 8];
@@ -858,10 +693,7 @@ fn planner_cost_fallback_jsonb_and_highlight_drivers() {
     raw.extend_from_slice(&0x4000_0000u32.to_ne_bytes());
     raw.extend_from_slice(&2u32.to_ne_bytes());
     raw.extend_from_slice(b"hi");
-    let mut jh = MockJsonb {
-        raw,
-        out: Vec::new(),
-    };
+    let mut jh = MockJsonb { raw, out: Vec::new() };
     walk_jsonb_slices(&mut jh).unwrap();
     assert_eq!(jh.out, b"[true, false, null, \"hi\"]");
 }

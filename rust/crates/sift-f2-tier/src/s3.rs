@@ -21,10 +21,7 @@ impl core::fmt::Debug for S3Credentials {
         f.debug_struct("S3Credentials")
             .field("access_key", &self.access_key)
             .field("secret_key", &"<redacted>")
-            .field(
-                "session_token",
-                &self.session_token.as_ref().map(|_| "<redacted>"),
-            )
+            .field("session_token", &self.session_token.as_ref().map(|_| "<redacted>"))
             .finish()
     }
 }
@@ -45,22 +42,16 @@ impl S3Config {
     /// Parses an `http(s)://host[:port]` endpoint (`parse_endpoint` in `s3.c`).
     pub fn parse_endpoint(ep: &str) -> TierResult<(String, String)> {
         let Some((scheme, rest)) = ep.split_once("://") else {
-            return Err(TierError::uri(
-                "endpoint must start with http:// or https://",
-            ));
+            return Err(TierError::uri("endpoint must start with http:// or https://"));
         };
         if scheme != "http" && scheme != "https" {
             return Err(TierError::uri("endpoint scheme must be http or https"));
         }
         if rest.is_empty()
             || rest.len() >= 256
-            || rest
-                .bytes()
-                .any(|b| matches!(b, b'/' | b'@' | b'?' | b'#' | b'%' | b' '))
+            || rest.bytes().any(|b| matches!(b, b'/' | b'@' | b'?' | b'#' | b'%' | b' '))
         {
-            return Err(TierError::uri(
-                "endpoint host must be host[:port] without path, user, or query",
-            ));
+            return Err(TierError::uri("endpoint host must be host[:port] without path, user, or query"));
         }
         Ok((scheme.to_owned(), rest.to_owned()))
     }
@@ -95,10 +86,7 @@ impl S3RequestBuilder {
     }
 
     pub fn current_amz_date() -> String {
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         Self::format_amz_date(secs)
     }
 }
@@ -134,20 +122,11 @@ impl S3RangeResponse<'_> {
         let off = self.off;
         let len = self.len;
         if status == 416 {
-            return Err(TierError::corrupt(format!(
-                "object {key} ends before byte {off}"
-            )));
+            return Err(TierError::corrupt(format!("object {key} ends before byte {off}")));
         }
         if status != 206 {
-            let st = if status == 404 {
-                TierStatus::NotFound
-            } else {
-                TierStatus::Io
-            };
-            return Err(TierError::new(
-                st,
-                format!("the GET of object {key}: the store answered HTTP {status}"),
-            ));
+            let st = if status == 404 { TierStatus::NotFound } else { TierStatus::Io };
+            return Err(TierError::new(st, format!("the GET of object {key}: the store answered HTTP {status}")));
         }
         if self.bad_content_range || !self.has_content_range {
             return Err(TierError::corrupt(format!(
@@ -166,10 +145,7 @@ impl S3RangeResponse<'_> {
             )));
         }
         if self.received != len {
-            return Err(TierError::corrupt(format!(
-                "object {key} ends before byte {}",
-                off + self.received
-            )));
+            return Err(TierError::corrupt(format!("object {key} ends before byte {}", off + self.received)));
         }
         Ok(())
     }
@@ -213,20 +189,12 @@ pub fn parse_content_range_full(header: &str) -> Option<(u64, u64, u64)> {
 
 /// Unescapes the 5 standard XML character entities (`xml_unescape` in `s3.c`).
 pub(crate) fn xml_unescape(s: &str) -> String {
-    const ENTITIES: [(&str, char); 5] = [
-        ("&amp;", '&'),
-        ("&lt;", '<'),
-        ("&gt;", '>'),
-        ("&quot;", '"'),
-        ("&apos;", '\''),
-    ];
+    const ENTITIES: [(&str, char); 5] =
+        [("&amp;", '&'), ("&lt;", '<'), ("&gt;", '>'), ("&quot;", '"'), ("&apos;", '\'')];
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while !rest.is_empty() {
-        if let Some((after, ch)) = ENTITIES
-            .iter()
-            .find_map(|&(pat, ch)| rest.strip_prefix(pat).map(|a| (a, ch)))
-        {
+        if let Some((after, ch)) = ENTITIES.iter().find_map(|&(pat, ch)| rest.strip_prefix(pat).map(|a| (a, ch))) {
             out.push(ch);
             rest = after;
         } else if let Some(ch) = rest.chars().next() {
@@ -248,42 +216,26 @@ fn xml_next_tag<'a>(haystack: &'a str, tag: &str) -> Option<(String, &'a str)> {
 }
 
 /// Parses an S3 `ListObjectsV2` XML response body into a `ListPage`.
-pub fn parse_list_v2_xml(
-    xml: &str,
-    strip_prefix: &str,
-    match_prefix: &str,
-) -> TierResult<ListPage> {
+pub fn parse_list_v2_xml(xml: &str, strip_prefix: &str, match_prefix: &str) -> TierResult<ListPage> {
     let truncated = xml.contains("<IsTruncated>true</IsTruncated>");
     let next_cursor = if truncated {
         let Some((tok, _)) = xml_next_tag(xml, "NextContinuationToken") else {
-            return Err(TierError::io(
-                "truncated listing names no continuation token",
-            ));
+            return Err(TierError::io("truncated listing names no continuation token"));
         };
         if tok.is_empty() {
-            return Err(TierError::io(
-                "truncated listing has empty continuation token",
-            ));
+            return Err(TierError::io("truncated listing has empty continuation token"));
         }
         Some(tok)
     } else {
         None
     };
 
-    let strip = if strip_prefix.is_empty() {
-        String::new()
-    } else {
-        format!("{strip_prefix}/")
-    };
+    let strip = if strip_prefix.is_empty() { String::new() } else { format!("{strip_prefix}/") };
     let mut keys = Vec::new();
     let mut cur = xml;
     while let Some((raw_key, rest)) = xml_next_tag(cur, "Key") {
         cur = rest;
-        let rel = if strip.is_empty() {
-            Some(raw_key.as_str())
-        } else {
-            raw_key.strip_prefix(&strip)
-        };
+        let rel = if strip.is_empty() { Some(raw_key.as_str()) } else { raw_key.strip_prefix(&strip) };
         if let Some(k) = rel
             && k.starts_with(match_prefix)
             && key_ok(k)

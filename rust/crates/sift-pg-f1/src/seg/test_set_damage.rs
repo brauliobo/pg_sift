@@ -7,16 +7,14 @@ use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_unit_impl;
 use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_blob, sift_rs_cseg_set};
 use crate::seg::test::{
-    sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span,
-    sift_rs_cseg_test_set_span, sift_rs_cseg_test_super_span,
+    sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span, sift_rs_cseg_test_set_span,
+    sift_rs_cseg_test_super_span,
 };
 use crate::table::col::runs::SIFT_CRUN_IDENT;
 use crate::table::col::runs::{
     SiftCPaggColC, SiftCRunC, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_total,
 };
-use crate::table::col::setsum::{
-    SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES,
-};
+use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES};
 use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
 use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
 use core::ffi::c_int;
@@ -27,10 +25,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::CBlobDamage;
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
-unsafe fn parse_seg_unit_view(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-) -> Result<(usize, SiftCUnitViewC), SiftError> {
+unsafe fn parse_seg_unit_view(seg: *mut SiftColSegmentC, u: u32) -> Result<(usize, SiftCUnitViewC), SiftError> {
     unsafe {
         let (sc, ncols) = ((*seg).schema, (*(*seg).schema).ncols as usize);
         let mut rlen = 0u32;
@@ -42,15 +37,10 @@ unsafe fn parse_seg_unit_view(
         Ok((ncols, uv))
     }
 }
-fn decode_unit_chunk_keys(
-    uv: &SiftCUnitViewC,
-    c: usize,
-) -> Result<(SiftCChunkC, Vec<i64>), SiftError> {
+fn decode_unit_chunk_keys(uv: &SiftCUnitViewC, c: usize) -> Result<(SiftCChunkC, Vec<i64>), SiftError> {
     unsafe {
         let mut ch: SiftCChunkC = FromZeros::new_zeroed();
-        let has_ch = host_out(false, |output, err| {
-            sift_rs_cunit_chunk(uv, c as i32, &raw mut ch, output, err)
-        })?;
+        let has_ch = host_out(false, |output, err| sift_rs_cunit_chunk(uv, c as i32, &raw mut ch, output, err))?;
         if !has_ch {
             return Err(SiftError::invariant("unit has no chunk"));
         }
@@ -117,11 +107,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                     }
                 }
                 for i in 0..len_u {
-                    if len_u > 512
-                        && i >= 64
-                        && i + 64 < len_u
-                        && (i + d.blobs as usize) % (len_u / 256) != 0
-                    {
+                    if len_u > 512 && i >= 64 && i + 64 < len_u && (i + d.blobs as usize) % (len_u / 256) != 0 {
                         continue;
                     }
                     for &vbyte in &TEST_VALS {
@@ -161,11 +147,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                             }
                         }
                         7 => {
-                            copy[1] = if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST {
-                                3
-                            } else {
-                                17
-                            };
+                            copy[1] = if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST { 3 } else { 17 };
                         }
                         8 => {
                             if orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST {
@@ -180,9 +162,8 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                                 if w > 8 || len_u < SIFT_CSET_HDR + 2 * w {
                                     skip = true;
                                 } else {
-                                    copy[SIFT_CSET_HDR..SIFT_CSET_HDR + w].copy_from_slice(
-                                        &orig[SIFT_CSET_HDR + w..SIFT_CSET_HDR + 2 * w],
-                                    );
+                                    copy[SIFT_CSET_HDR..SIFT_CSET_HDR + w]
+                                        .copy_from_slice(&orig[SIFT_CSET_HDR + w..SIFT_CSET_HDR + 2 * w]);
                                     copy[SIFT_CSET_HDR + w..SIFT_CSET_HDR + 2 * w]
                                         .copy_from_slice(&orig[SIFT_CSET_HDR..SIFT_CSET_HDR + w]);
                                 }
@@ -288,8 +269,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                                 ords.as_mut_ptr(),
                             ) {
                                 d.accepted += 1;
-                                if sift_crun_matches(def, &pcol, addr.as_ptr(), copy.as_ptr(), len)
-                                {
+                                if sift_crun_matches(def, &pcol, addr.as_ptr(), copy.as_ptr(), len) {
                                     d.missed += 1;
                                 }
                             }
@@ -330,21 +310,11 @@ pub unsafe fn sift_rs_test_seg_span(
 ) -> SiftStatus {
     unsafe {
         match which {
-            0 => sift_pg_base::guard::run_ffi(err, || {
-                sift_rs_cseg_test_super_span(seg, off, len, out)
-            }),
-            1 => sift_pg_base::guard::run_ffi(err, || {
-                sift_rs_cseg_test_run_span(seg, off, len, used, out)
-            }),
-            2 => sift_pg_base::guard::run_ffi(err, || {
-                sift_rs_cseg_test_set_span(seg, off, len, used, out)
-            }),
-            3 => sift_pg_base::guard::run_ffi(err, || {
-                sift_rs_cseg_test_ktab_span(seg, off, len, used, out)
-            }),
-            _ => sift_pg_base::guard::run_ffi(err, || {
-                sift_rs_cseg_test_point_span(seg, off, len, used, out)
-            }),
+            0 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_super_span(seg, off, len, out)),
+            1 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_run_span(seg, off, len, used, out)),
+            2 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_set_span(seg, off, len, used, out)),
+            3 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_ktab_span(seg, off, len, used, out)),
+            _ => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_point_span(seg, off, len, used, out)),
         }
     }
 }

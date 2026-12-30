@@ -1,33 +1,27 @@
-use crate::common::{
-    call_eb, finish_out, host_alloc_in, result_to_status, sift_f2e_pg_pdel_idx_has,
-};
+use crate::common::{call_eb, finish_out, host_alloc_in, result_to_status, sift_f2e_pg_pdel_idx_has};
 use crate::leaf::pg::{
     CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, cdi_gran_remaps, pdel_may_hit,
-    sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_remap_tids,
-    sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
-    sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
+    sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_remap_tids, sift_f2as_pg_dv_granule,
+    sift_f2as_pg_dv_mask64, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read, sift_f2as_pg_l0_slab_read,
+    sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
 };
 use crate::sink::child::{pull_decode_groups_impl, pull_next_granule_impl, pull_read_slab_impl};
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl, zero_layout};
 use crate::sink::image::sift_f2_pull_image_group;
 use crate::sink::patch::{
-    advance_entry_check, advance_part_check, pull_begin_entry, pull_begin_part,
-    pull_poison_group_patches,
+    advance_entry_check, advance_part_check, pull_begin_entry, pull_begin_part, pull_poison_group_patches,
 };
 use crate::sink::slice::{
-    CPullGroup, CSiftArrayLayout, CSiftF2ElemStream, CSiftF2PullHost, OFF_CD, OFF_CHUNKS, OFF_DIR,
-    OFF_DV, OFF_E, OFF_ENT, OFF_ES, OFF_G, OFF_GCX, OFF_GCX_GEN, OFF_GM, OFF_GRP, OFF_GV, OFF_HOST,
-    OFF_INDEX, OFF_IS_SLAB, OFF_KEY_LEAF, OFF_LG, OFF_LIST, OFF_LIVE, OFF_MASKS, OFF_N, OFF_OFF,
-    OFF_OUT, OFF_PART, OFF_PD, OFF_PI, OFF_PLAN, OFF_POISON, OFF_PRUNE, OFF_PX, OFF_RB,
-    OFF_SLAB_PENDING, OFF_SLAB_VISIBLE, OFF_SLICE_OFF, OFF_SNAP, OFF_STAGED_PX, OFF_STATS, OFF_TBL,
-    OFF_TIDS, OFF_TIX, OFF_VEC, STAT_DIRTY_ROWS, STAT_ELEM_DICT_SKIPPED, STAT_ELEM_ELIDED,
-    STAT_ELEM_SKIPPED, STAT_GRANULES_READ, STAT_PARTITIONS_SKIPPED, STAT_PARTS_SKIPPED, pf, pf_mut,
-    pspec, pull_field, pull_index_fill_slice_impl, pull_index_payload_impl, pull_index_tag_impl,
-    pull_stat_add,
+    CPullGroup, CSiftArrayLayout, CSiftF2ElemStream, CSiftF2PullHost, OFF_CD, OFF_CHUNKS, OFF_DIR, OFF_DV, OFF_E,
+    OFF_ENT, OFF_ES, OFF_G, OFF_GCX, OFF_GCX_GEN, OFF_GM, OFF_GRP, OFF_GV, OFF_HOST, OFF_INDEX, OFF_IS_SLAB,
+    OFF_KEY_LEAF, OFF_LG, OFF_LIST, OFF_LIVE, OFF_MASKS, OFF_N, OFF_OFF, OFF_OUT, OFF_PART, OFF_PD, OFF_PI, OFF_PLAN,
+    OFF_POISON, OFF_PRUNE, OFF_PX, OFF_RB, OFF_SLAB_PENDING, OFF_SLAB_VISIBLE, OFF_SLICE_OFF, OFF_SNAP, OFF_STAGED_PX,
+    OFF_STATS, OFF_TBL, OFF_TIDS, OFF_TIX, OFF_VEC, STAT_DIRTY_ROWS, STAT_ELEM_DICT_SKIPPED, STAT_ELEM_ELIDED,
+    STAT_ELEM_SKIPPED, STAT_GRANULES_READ, STAT_PARTITIONS_SKIPPED, STAT_PARTS_SKIPPED, pf, pf_mut, pspec, pull_field,
+    pull_index_fill_slice_impl, pull_index_payload_impl, pull_index_tag_impl, pull_stat_add,
 };
 use crate::sink::table::{
-    pull_table_advance_impl, pull_table_fill_slice_impl, pull_table_payload_impl,
-    pull_table_tag_impl,
+    pull_table_advance_impl, pull_table_fill_slice_impl, pull_table_payload_impl, pull_table_tag_impl,
 };
 use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use core::ffi::{c_char, c_int, c_void};
@@ -36,8 +30,8 @@ use core::ptr;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{
-    SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_UNKNOWN, init_live_mask,
-    live_any, live_slice_any, pull_array_unheld, pull_gen_skipped,
+    SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_UNKNOWN, init_live_mask, live_any,
+    live_slice_any, pull_array_unheld, pull_gen_skipped,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
@@ -47,12 +41,10 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::consts::{SIFT_F2_ELEMS_MAYBE, SIFT_F2_ELEMS_NONE_DICT};
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
-use sift_pg_f2_storage::storage::abi::structs::{
-    CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRowBuf,
-};
+use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRowBuf};
 use sift_pg_f2_storage::storage::part::pull_prune::{
-    sift_f2_pull_elem_runs, sift_rs_f2_pull_prune_elems, sift_rs_f2_pull_prune_entry,
-    sift_rs_f2_pull_prune_part, sift_rs_f2_pull_prune_rows,
+    sift_f2_pull_elem_runs, sift_rs_f2_pull_prune_elems, sift_rs_f2_pull_prune_entry, sift_rs_f2_pull_prune_part,
+    sift_rs_f2_pull_prune_rows,
 };
 use sift_pg_table::types::CSiftPlanSnapshot;
 use sift_vec::VEC_LEN;
@@ -90,8 +82,7 @@ unsafe fn init_live_in_gcx(p: *mut CSiftF2Pull, dead: Option<&[u64]>) -> *mut u6
         let n = pf::<u32>(p, OFF_N);
         let words = (n as usize).div_ceil(64);
         let alloc_words = words.max(PULL_LIVE_MIN_WORDS) + 1;
-        let p_live =
-            host_alloc_in(ptr::null_mut(), alloc_words * size_of::<u64>(), 8, true).cast::<u64>();
+        let p_live = host_alloc_in(ptr::null_mut(), alloc_words * size_of::<u64>(), 8, true).cast::<u64>();
         if !p_live.is_null() {
             let sl = opt_slice_mut(p_live, alloc_words);
             init_live_mask(dead, n, sl);
@@ -141,9 +132,11 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
         let (lg, gv) = (p.byte_add(OFF_LG).cast::<CSiftLazyGranule>(), p.byte_add(OFF_GV).cast());
         let dg = if !dv.is_null() { sift_f2as_pg_dv_granule(dv.cast(), g) } else { ptr::null() };
         call_eb(|eb| sift_f2as_pg_lazy_gran_open(index, part, g, dir.add(g as usize), lg, gv, eb))?;
-        let nrows = { let lg_ref = &*lg; u32::from(lg_ref.gd.nrows) };
-        let any_dead = !dg.is_null()
-            && call_eb(|eb| sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), eb))? > 0;
+        let nrows = {
+            let lg_ref = &*lg;
+            u32::from(lg_ref.gd.nrows)
+        };
+        let any_dead = !dg.is_null() && call_eb(|eb| sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), eb))? > 0;
         *pf_mut::<u32>(p, OFF_N) = nrows;
         *pf_mut::<u32>(p, OFF_OFF) = 0;
         if any_dead {
@@ -179,13 +172,7 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
             }
         }
         call_eb(|eb| sift_f2as_pg_lazy_gran_load(index, lg, chunks, nc, eb))?;
-        let tids = host_alloc_in(
-            ptr::null_mut(),
-            (nrows as usize).max(1) * size_of::<u64>(),
-            8,
-            false,
-        )
-        .cast::<u64>();
+        let tids = host_alloc_in(ptr::null_mut(), (nrows as usize).max(1) * size_of::<u64>(), 8, false).cast::<u64>();
         call_eb(|eb| sift_f2as_pg_gran_read(gv, 0, 0, tids.cast(), ptr::null_mut(), 0, eb))?;
         let cd = pf::<*mut CSiftColDeltaPartMap>(p, OFF_CD);
         let gm = sift_f2as_pg_cdi_changes(cd, g);
@@ -195,8 +182,8 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
         }
         let px = pf::<*const HostPendingIndex>(p, OFF_PX);
         let tix = pf::<*const CSiftTidIndexEntry>(p, OFF_TIX);
-        let any_pdel = cdi_gran_remaps(gm)
-            || (!px.is_null() && !tix.is_null() && pdel_may_hit(px, tix.add(g as usize)));
+        let any_pdel =
+            cdi_gran_remaps(gm) || (!px.is_null() && !tix.is_null() && pdel_may_hit(px, tix.add(g as usize)));
         *pf_mut::<*const u64>(p, OFF_TIDS) = tids;
         apply_pending_deletes(p, any_pdel);
         if !live_any(opt_slice(p_live, words), nrows) {
@@ -204,8 +191,7 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
             return Ok(false);
         }
         if spec.ngroups > 0 {
-            let p_poison = host_alloc_in(ptr::null_mut(), (words + 1) * size_of::<u64>(), 8, true)
-                .cast::<u64>();
+            let p_poison = host_alloc_in(ptr::null_mut(), (words + 1) * size_of::<u64>(), 8, true).cast::<u64>();
             *pf_mut::<*mut u64>(p, OFF_POISON) = p_poison;
             let grp_arr = pf::<*mut CPullGroup>(p, OFF_GRP);
             for (gu, sg) in groups.iter().enumerate() {
@@ -215,22 +201,11 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
                 } else {
                     let has_lay = {
                         let gr = &mut opt_slice_mut(grp_arr, ngroups)[gu];
-                        gr.doc_valid = host_alloc_in(
-                            ptr::null_mut(),
-                            (words + 1) * size_of::<u64>(),
-                            8,
-                            true,
-                        )
-                        .cast::<u64>();
+                        gr.doc_valid =
+                            host_alloc_in(ptr::null_mut(), (words + 1) * size_of::<u64>(), 8, true).cast::<u64>();
                         let ok = sg.leaf >= 0
                             && call_eb(|eb| {
-                                sift_f2as_pg_array_layout_valid(
-                                    gv,
-                                    sg.leaf,
-                                    &mut gr.lay,
-                                    gr.doc_valid,
-                                    eb,
-                                )
+                                sift_f2as_pg_array_layout_valid(gv, sg.leaf, &mut gr.lay, gr.doc_valid, eb)
                             })?;
                         gr.has_layout = ok;
                         ok
@@ -241,7 +216,10 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
                         let tag = host_alloc_in(ptr::null_mut(), (nrows as usize).max(1), 1, false);
                         poison_live_by_tag(p, sg.leaf, tag, nrows as usize, p_live, p_poison, |tg| {
                             pull_array_unheld(
-                                tg, sg.absent_empty, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_NONE,
+                                tg,
+                                sg.absent_empty,
+                                SIFT_COLTAG_UNKNOWN,
+                                SIFT_COLTAG_NONE,
                                 SIFT_COLTAG_ROOTKEY,
                             )
                         })?;
@@ -266,16 +244,11 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
         }
         if elems != SIFT_F2_ELEMS_MAYBE {
             let p_poison = pf::<*mut u64>(p, OFF_POISON);
-            let any_lp = opt_slice(p_poison, words)
-                .iter()
-                .zip(opt_slice(p_live, words))
-                .any(|(&pw, &lw)| (pw & lw) != 0);
+            let any_lp =
+                opt_slice(p_poison, words).iter().zip(opt_slice(p_live, words)).any(|(&pw, &lw)| (pw & lw) != 0);
             if !any_lp {
-                let stat_off = if elems == SIFT_F2_ELEMS_NONE_DICT {
-                    STAT_ELEM_DICT_SKIPPED
-                } else {
-                    STAT_ELEM_SKIPPED
-                };
+                let stat_off =
+                    if elems == SIFT_F2_ELEMS_NONE_DICT { STAT_ELEM_DICT_SKIPPED } else { STAT_ELEM_SKIPPED };
                 pull_stat_add(p, stat_off, 1);
                 return Ok(false);
             }
@@ -303,10 +276,7 @@ unsafe fn begin_granule(p: *mut CSiftF2Pull) -> Result<bool, SiftError> {
         }
         call_eb(|eb| sift_f2as_pg_lazy_gran_load(index, lg, chunks, bnc, eb))?;
         if spec.ngroups > 0 {
-            let (key_leaf, p_poison) = (
-                pf::<*const bool>(p, OFF_KEY_LEAF),
-                pf::<*mut u64>(p, OFF_POISON),
-            );
+            let (key_leaf, p_poison) = (pf::<*const bool>(p, OFF_KEY_LEAF), pf::<*mut u64>(p, OFF_POISON));
             let tag = host_alloc_in(ptr::null_mut(), (nrows as usize).max(1), 1, false);
             for cs in cols {
                 if cs.leaf < 0 || !opt_slice(key_leaf, (cs.leaf as usize) + 1)[cs.leaf as usize] {
@@ -376,8 +346,7 @@ unsafe fn begin_slab(p: *mut CSiftF2Pull) -> Result<(), SiftError> {
         init_live_in_gcx(p, None);
         apply_pending_deletes(p, true);
         let words = (n as usize).div_ceil(64) + 1;
-        let p_poison =
-            host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false).cast::<u64>();
+        let p_poison = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false).cast::<u64>();
         if !p_poison.is_null() {
             opt_slice_mut(p_poison.cast::<u8>(), words * size_of::<u64>()).fill(0xff);
         }
@@ -476,11 +445,7 @@ unsafe fn fill_elems(p: *mut CSiftF2Pull, g: usize, off: u16, cnt: u16) {
             offsets: gr.lay.offsets.add(off_u),
         };
         es.n_elems = gr.n_elems;
-        let offs = if gr.has_layout {
-            opt_slice(gr.lay.offsets, off_u + usize::from(cnt) + 1)
-        } else {
-            &[]
-        };
+        let offs = if gr.has_layout { opt_slice(gr.lay.offsets, off_u + usize::from(cnt) + 1) } else { &[] };
         es.elem_lo = offs.get(off_u).copied().unwrap_or(0);
         es.elem_hi = offs.get(off_u + usize::from(cnt)).copied().unwrap_or(0);
         es.gcx_gen = gcx_gen;
@@ -508,9 +473,7 @@ pub unsafe fn sift_r3_rs_pull_payload(
             let idx = i as usize;
             let v = &opt_slice(pf::<*const CSiftVec>(pull, OFF_VEC), idx + 1)[idx];
             let r = usize::from(row);
-            if v.valid.is_null()
-                || ((opt_slice(v.valid.cast_const(), (r >> 6) + 1)[r >> 6] >> (r & 63)) & 1) != 0
-            {
+            if v.valid.is_null() || ((opt_slice(v.valid.cast_const(), (r >> 6) + 1)[r >> 6] >> (r & 63)) & 1) != 0 {
                 return ptr::null();
             }
             let slice_off = pf::<u16>(pull, OFF_SLICE_OFF);
@@ -530,13 +493,7 @@ pub unsafe fn sift_r3_rs_pull_payload(
         finish_out(out, err, _res)
     }
 }
-pub unsafe fn sift_r3_rs_pull_tag(
-    p: *mut u8,
-    i: c_int,
-    row: u16,
-    out: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_rs_pull_tag(p: *mut u8, i: c_int, row: u16, out: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let slice_off = pull_field::<u16>(p.cast(), OFF_SLICE_OFF);
         let at = u32::from(slice_off) + u32::from(row);
@@ -568,11 +525,7 @@ pub unsafe fn sift_r3_rs_pull_next(
                 while pf::<u32>(pull, OFF_OFF) >= pf::<u32>(pull, OFF_N) {
                     sift_pg_base::pg::error::pg_try(|eb| sift_host_check_interrupts(eb))?;
                     let is_table = !pf::<*mut u8>(pull, OFF_TBL).is_null();
-                    let ok = if is_table {
-                        pull_table_advance_impl(pull)?
-                    } else {
-                        pull_index_advance_impl(pull)?
-                    };
+                    let ok = if is_table { pull_table_advance_impl(pull)? } else { pull_index_advance_impl(pull)? };
                     if !ok {
                         return Ok(ptr::null());
                     }

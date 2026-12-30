@@ -25,24 +25,14 @@ pub const MODE_COUNT: i32 = 2;
 
 /// Corpus-aware fallback selectivity for parameterized (generic-plan) BM25 queries.
 #[must_use]
-pub fn generic_query_sel(
-    has_stats: bool,
-    ndocs_u: u64,
-    sum_dl_u: u64,
-    seg_bytes: u64,
-    nqueries: i32,
-) -> f64 {
+pub fn generic_query_sel(has_stats: bool, ndocs_u: u64, sum_dl_u: u64, seg_bytes: u64, nqueries: i32) -> f64 {
     if !has_stats {
         return UNKNOWN_QUERY_SEL;
     }
     let ndocs = ndocs_u as f64;
     let sum_dl = sum_dl_u as f64;
     let avgdl = sum_dl / ndocs;
-    let bpt = if seg_bytes > 0 {
-        (seg_bytes as f64) / sum_dl
-    } else {
-        2.0
-    };
+    let bpt = if seg_bytes > 0 { (seg_bytes as f64) / sum_dl } else { 2.0 };
     let bpt_scale = (bpt / 2.0).clamp(0.5, 4.0);
     let est_vocab = (12.0 * sum_dl.sqrt() * bpt_scale).max(16.0);
     let mut sel = ((avgdl / est_vocab).sqrt() * 1.1).clamp(0.08, 0.25);
@@ -94,14 +84,7 @@ pub fn bounds_tie(rel_pages: f64, docs: f64) -> f64 {
 }
 
 #[must_use]
-pub(crate) fn rank_verified_after(
-    cands: f64,
-    pass: f64,
-    k: i64,
-    fe_start: f64,
-    fe_span: f64,
-    mut ties: f64,
-) -> f64 {
+pub(crate) fn rank_verified_after(cands: f64, pass: f64, k: i64, fe_start: f64, fe_span: f64, mut ties: f64) -> f64 {
     if k <= 0 {
         return cands;
     }
@@ -148,11 +131,7 @@ pub fn scan_workers_admit(
     let sbs = ((rel_pages as i64) + (SIFT_SB_PAGES as i64) - 1) >> SIFT_SB_SHIFT;
     let mut nworkers = computed_workers;
     if rel_parallel_workers == -1 {
-        let shared = (if idx_known {
-            idx_cost - idx_dict_cost
-        } else {
-            0.0
-        }) + docs * tuple_cost;
+        let shared = (if idx_known { idx_cost - idx_dict_cost } else { 0.0 }) + docs * tuple_cost;
         let pays = rel_tuples >= PAR_MIN_TUPLES
             && shared >= 2.0 * parallel_setup_cost
             && if mode == MODE_COUNT {
@@ -198,16 +177,8 @@ pub struct ScanPathCostIn {
 #[must_use]
 pub fn compute_scan_path_costs(inp: &ScanPathCostIn) -> (f64, f64, f64) {
     let score_block_cost = SCORE_BLOCK_MULT * inp.cpu_operator_cost;
-    let mut dict = if inp.nworkers > 0 && inp.idx_known {
-        inp.idx_dict_cost
-    } else {
-        0.0
-    };
-    let mut postings = if inp.idx_known {
-        inp.idx_cost - dict
-    } else {
-        0.0
-    };
+    let mut dict = if inp.nworkers > 0 && inp.idx_known { inp.idx_dict_cost } else { 0.0 };
+    let mut postings = if inp.idx_known { inp.idx_cost - dict } else { 0.0 };
     let mut verify = inp.docs * inp.tuple_cost;
     let mut fe_sel = inp.fe_sel;
     if inp.mode == MODE_RANKED {
@@ -222,11 +193,7 @@ pub fn compute_scan_path_costs(inp: &ScanPathCostIn) -> (f64, f64, f64) {
                 inp.docs * fe_sel,
             ) * score_block_cost;
         } else {
-            let eff = if inp.has_attr_or_semi {
-                inp.attr_sel
-            } else {
-                1.0
-            };
+            let eff = if inp.has_attr_or_semi { inp.attr_sel } else { 1.0 };
             verify = rank_verified_after(
                 inp.docs * eff,
                 pass,
@@ -235,11 +202,8 @@ pub fn compute_scan_path_costs(inp: &ScanPathCostIn) -> (f64, f64, f64) {
                 inp.fe_span,
                 bounds_tie(inp.rel_pages, inp.docs),
             ) * inp.tuple_cost;
-            postings += blocks_scored(
-                inp.rel_pages,
-                blocks_with_match(inp.rel_pages, inp.docs, 1.0),
-                inp.docs,
-            ) * score_block_cost;
+            postings += blocks_scored(inp.rel_pages, blocks_with_match(inp.rel_pages, inp.docs, 1.0), inp.docs)
+                * score_block_cost;
         }
     }
     let limited = inp.mode == MODE_RANKED && inp.k > 0;
@@ -260,27 +224,11 @@ pub fn compute_scan_path_costs(inp: &ScanPathCostIn) -> (f64, f64, f64) {
 }
 
 #[inline]
-fn pick_cost_val(
-    k: i64,
-    nworkers: i32,
-    startup: f64,
-    total: f64,
-    rows: f64,
-    cpu_tuple_cost: f64,
-) -> f64 {
-    if k > 0 && nworkers == 0 {
-        startup + rows * cpu_tuple_cost
-    } else {
-        total
-    }
+fn pick_cost_val(k: i64, nworkers: i32, startup: f64, total: f64, rows: f64, cpu_tuple_cost: f64) -> f64 {
+    if k > 0 && nworkers == 0 { startup + rows * cpu_tuple_cost } else { total }
 }
 
-fn refine_edge(
-    ratio_at: &mut impl FnMut(f64) -> f64,
-    limit: f64,
-    mut below: f64,
-    mut above: f64,
-) -> f64 {
+fn refine_edge(ratio_at: &mut impl FnMut(f64) -> f64, limit: f64, mut below: f64, mut above: f64) -> f64 {
     for _ in 0..GATE_REFINE {
         let mid = (below * above).sqrt();
         if ratio_at(mid) < limit {
@@ -294,11 +242,7 @@ fn refine_edge(
 
 /// Computes `push_window` (`[from, to]`) using a callback supplying `(docs, tuple_cost)`
 /// for a candidate match count `docs`.
-pub fn compute_push_window<F>(
-    base: &ScanPathCostIn,
-    rel_tuples: f64,
-    mut cost_for_docs: F,
-) -> Option<(f64, f64)>
+pub fn compute_push_window<F>(base: &ScanPathCostIn, rel_tuples: f64, mut cost_for_docs: F) -> Option<(f64, f64)>
 where
     F: FnMut(f64) -> (f64, f64),
 {
@@ -328,11 +272,7 @@ where
         let ratio = ratio_at(docs);
         if first == 0.0 && ratio < GATE_OPEN {
             first = docs;
-            from = if prev > 0.0 {
-                refine_edge(&mut ratio_at, GATE_OPEN, first, prev)
-            } else {
-                0.0
-            };
+            from = if prev > 0.0 { refine_edge(&mut ratio_at, GATE_OPEN, first, prev) } else { 0.0 };
         } else if first > 0.0 && ratio >= GATE_CLOSE {
             let to = refine_edge(&mut ratio_at, GATE_CLOSE, prev, docs);
             return Some((from, to));
@@ -343,11 +283,7 @@ where
         prev = docs;
         docs = (docs * GATE_STEP).min(top);
     }
-    if first > 0.0 {
-        Some((from, f64::INFINITY))
-    } else {
-        None
-    }
+    if first > 0.0 { Some((from, f64::INFINITY)) } else { None }
 }
 
 /// Computes `keyed_path` fit check and `(startup_cost, total_cost)`.
@@ -369,12 +305,7 @@ pub fn compute_keyed_path_costs(
     let held = (if k > 0 {
         k as f64
     } else {
-        (if tuple_fraction >= 1.0 {
-            tuple_fraction
-        } else {
-            tuple_fraction * docs
-        })
-        .max(1.0)
+        (if tuple_fraction >= 1.0 { tuple_fraction } else { tuple_fraction * docs }).max(1.0)
     })
     .min(docs);
     let keyed_row_bytes = (2 * (32 + nkeys * 9) + 2 * 8 + 64) as f64;
@@ -389,8 +320,7 @@ pub fn compute_keyed_path_costs(
         + held * (docs / held + 1.0).ln() * (held + 2.0).log2() * nk * cpu_operator_cost;
     let rank_cost = |rows: f64| -> f64 {
         blocks_with_match(rel_pages, rows, 1.0) * score_block_cost
-            + rows
-                * (2.0 * tuple_cost + cpu_tuple_cost + (rows + 2.0).log2() * nk * cpu_operator_cost)
+            + rows * (2.0 * tuple_cost + cpu_tuple_cost + (rows + 2.0).log2() * nk * cpu_operator_cost)
     };
     Some((pass + rank_cost(held), rounds * pass + rank_cost(docs)))
 }
@@ -417,22 +347,14 @@ pub fn compute_count_path_costs(
     cpu_operator_cost: f64,
     cpu_tuple_cost: f64,
 ) -> (f64, f64) {
-    let dict = if nworkers > 0 && idx_known {
-        idx_dict_cost
-    } else {
-        0.0
-    };
+    let dict = if nworkers > 0 && idx_known { idx_dict_cost } else { 0.0 };
     let vet = if is_sift_table {
         docs * table_vet_ops * cpu_operator_cost
     } else {
         docs.min(input_pages.max(1.0)) * page_cost + docs * cpu_tuple_cost
     };
     let mut shared = (if idx_known { idx_cost - dict } else { 0.0 })
-        + (if has_attr {
-            attr_sel
-        } else {
-            1.0 - input_allvisfrac
-        }) * vet
+        + (if has_attr { attr_sel } else { 1.0 - input_allvisfrac }) * vet
         + docs * cpu_operator_cost * POSTING_CPU_FRACTION;
     if ngroup_cols > 0 {
         shared += docs * f64::from(ngroup_cols + 1) * cpu_operator_cost * 0.25;

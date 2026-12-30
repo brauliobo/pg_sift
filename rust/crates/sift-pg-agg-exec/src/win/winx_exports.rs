@@ -1,7 +1,5 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::win::datebin::{
-    CSiftWinxBatch, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal, SWX_LAG, SWX_LEAD,
-};
+use crate::win::datebin::{CSiftWinxBatch, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal, SWX_LAG, SWX_LEAD};
 use crate::win::winx::{RsWinx, WinxCell, WinxKey, WinxState, sift_winx_lead_fits, winx_has_cell};
 use core::mem::size_of;
 use core::ptr;
@@ -28,9 +26,7 @@ pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError>
             }
             fs.push(state);
         }
-        let max_pending = s
-            .max_pending
-            .min((PG_MAX_ALLOC_SIZE / (size_of::<WinxCell>() * ncells.max(1))) as u64);
+        let max_pending = s.max_pending.min((PG_MAX_ALLOC_SIZE / (size_of::<WinxCell>() * ncells.max(1))) as u64);
         if has_lead && !sift_winx_lead_fits(s) {
             return Err(SiftError::limit(
                 "window: LEAD looks more rows ahead than work_mem holds",
@@ -130,13 +126,8 @@ pub(crate) unsafe fn step(w: &mut RsWinx) -> Result<Step<'_>, SiftError> {
                 w.pos += 1;
                 continue;
             }
-            let new_part =
-                !w.have_prev || !RsWinx::keys_match(&w.batch_part[..w.n_part], &w.prev_part, r);
-            let new_peer = if new_part {
-                false
-            } else {
-                !RsWinx::keys_match(&w.batch_ord[..w.n_ord], &w.prev_ord, r)
-            };
+            let new_part = !w.have_prev || !RsWinx::keys_match(&w.batch_part[..w.n_part], &w.prev_part, r);
+            let new_peer = if new_part { false } else { !RsWinx::keys_match(&w.batch_ord[..w.n_ord], &w.prev_ord, r) };
             if (new_part || new_peer) && !w.flush_one(until)? {
                 break;
             }
@@ -159,11 +150,7 @@ pub(crate) unsafe fn step(w: &mut RsWinx) -> Result<Step<'_>, SiftError> {
             if new_part || new_peer {
                 RsWinx::read_keys(&w.batch_ord[..w.n_ord], &mut w.prev_ord, r);
             }
-            let tag = if !w.batch.tag.is_null() {
-                *w.batch.tag.add(r)
-            } else {
-                w.st.rows_in
-            };
+            let tag = if !w.batch.tag.is_null() { *w.batch.tag.add(r) } else { w.st.rows_in };
             w.part_idx += 1;
             w.st.rows_in += 1;
             w.row_cells(r);

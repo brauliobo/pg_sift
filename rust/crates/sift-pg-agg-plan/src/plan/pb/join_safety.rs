@@ -13,14 +13,11 @@ fn dim_clauses(
 ) -> Result<*mut sift_abi::PgList, SiftError> {
     for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) } {
         let rii = query::restrict_info(item.cast());
-        if !crate::plan::host::client::bitmap(rii.clause_relids)
-            .subset(crate::plan::host::client::bitmap(rels))
-        {
+        if !crate::plan::host::client::bitmap(rii.clause_relids).subset(crate::plan::host::client::bitmap(rels)) {
             continue;
         }
         if (rii.flags & 1) != 0
-            && !crate::plan::host::client::bitmap(rii.required_relids)
-                .subset(crate::plan::host::client::bitmap(rels))
+            && !crate::plan::host::client::bitmap(rii.required_relids).subset(crate::plan::host::client::bitmap(rels))
         {
             continue;
         }
@@ -63,10 +60,7 @@ fn rinfos_memoize_may_raise(
     for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) } {
         let rii = query::restrict_info(item.cast());
         if (rii.flags & 1) == 0 && node_tag(rii.clause.cast()) != TAG_SUBPLAN {
-            raises |= backend::jstar_fuse::join_inputs::expression_safety(
-                root.cast(),
-                rii.clause.cast(),
-            )?;
+            raises |= backend::jstar_fuse::join_inputs::expression_safety(root.cast(), rii.clause.cast())?;
         }
     }
     Ok(raises)
@@ -98,11 +92,8 @@ pub fn join_memoize_params_may_raise_impl(
             let rti = query::rte_info(rta.cast());
             for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rti.functions).cast()) } {
                 let fe = query::node_fields::range_function(item);
-                let expr = if node_tag(fe.cast()) == TAG_FUNCEXPR {
-                    query::tail::op_func_info(fe).args
-                } else {
-                    fe.cast()
-                };
+                let expr =
+                    if node_tag(fe.cast()) == TAG_FUNCEXPR { query::tail::op_func_info(fe).args } else { fe.cast() };
                 if backend::jstar_fuse::join_inputs::deferred_safety(root.cast(), expr.cast())? {
                     return Ok(true);
                 }
@@ -112,28 +103,18 @@ pub fn join_memoize_params_may_raise_impl(
     let pquals = backend::jstar_fuse::join_inputs::probe_quals(root.cast(), sh.cast_mut())?;
     for d in 0..si.nd {
         let (on, ji, nk) = backend::jstar_fuse::join_inputs::dimension(sh.cast_mut(), d);
-        if rinfos_memoize_may_raise(root, on.cast())? || rinfos_memoize_may_raise(root, ji.cast())?
-        {
+        if rinfos_memoize_may_raise(root, on.cast())? || rinfos_memoize_may_raise(root, ji.cast())? {
             return Ok(true);
         }
         for k in 0..nk {
-            if backend::jstar_fuse::join_inputs::probe_safety(
-                root.cast(),
-                sh.cast_mut(),
-                pquals.cast(),
-                d,
-                k,
-            )? {
+            if backend::jstar_fuse::join_inputs::probe_safety(root.cast(), sh.cast_mut(), pquals.cast(), d, k)? {
                 return Ok(true);
             }
         }
     }
     Ok(false)
 }
-fn split_mut(
-    n: *mut sift_abi::PgNode,
-    p: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn split_mut(n: *mut sift_abi::PgNode, p: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if !n.is_null() {
         if let Some(plan) = backend::jstar_fuse::join_inputs::residuals(p.cast_mut(), n.cast())? {
             return Ok(plan);

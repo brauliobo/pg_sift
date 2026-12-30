@@ -42,9 +42,7 @@ pub fn ident_take<'a>(input: &'a str, stops: &str) -> Result<(String, &'a str), 
         if let Some(first) = rest.chars().next()
             && !stops.contains(first)
         {
-            return Err(SiftError::invalid(format!(
-                "invalid list of column names: \"{rest}\" follows a quoted name"
-            )));
+            return Err(SiftError::invalid(format!("invalid list of column names: \"{rest}\" follows a quoted name")));
         }
         Ok((name, rest))
     } else {

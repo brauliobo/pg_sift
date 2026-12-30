@@ -30,11 +30,7 @@ pub fn zone_ordered_range(min_bits: u64, max_bits: u64, flags: u32) -> Option<(i
     }
     if (flags & ZONE_FLAG_FLOAT) != 0 {
         let lo = f64_order_i64(f64::from_bits(min_bits));
-        let hi = if (flags & ZONE_FLAG_HAS_NAN) != 0 {
-            i64::MAX
-        } else {
-            f64_order_i64(f64::from_bits(max_bits))
-        };
+        let hi = if (flags & ZONE_FLAG_HAS_NAN) != 0 { i64::MAX } else { f64_order_i64(f64::from_bits(max_bits)) };
         return Some((lo, hi));
     }
     Some((min_bits as i64, max_bits as i64))
@@ -67,11 +63,7 @@ pub fn bound_excludes(
         return bound.nulls_first;
     }
     if bound.ties {
-        if bound.desc {
-            hi < bound.value
-        } else {
-            lo > bound.value
-        }
+        if bound.desc { hi < bound.value } else { lo > bound.value }
     } else if bound.desc {
         hi <= bound.value
     } else {
@@ -181,9 +173,7 @@ pub fn time_stride_prune(strides: &[(i64, i64)], lo: i64, hi: i64, active: &mut 
         if !meets {
             let base = i * WORDS_PER_STRIDE;
             if base + WORDS_PER_STRIDE <= active.len() {
-                let any = active[base..base + WORDS_PER_STRIDE]
-                    .iter()
-                    .any(|&w| w != 0);
+                let any = active[base..base + WORDS_PER_STRIDE].iter().any(|&w| w != 0);
                 if any {
                     pruned += 1;
                 }
@@ -258,11 +248,7 @@ pub(crate) fn bound_overlaps(
 
 /// Binary searches for the first partition whose `[key_lo, key_hi)` overlaps `[lo, +inf)`
 /// (`sift_f2_first_reaching`).
-pub fn first_reaching_partition<'a, F>(
-    npartitions: usize,
-    lo: Option<&[u8; SIFT_BOUND_BYTES]>,
-    get_bounds: F,
-) -> usize
+pub fn first_reaching_partition<'a, F>(npartitions: usize, lo: Option<&[u8; SIFT_BOUND_BYTES]>, get_bounds: F) -> usize
 where
     F: Fn(usize) -> (&'a [u8; SIFT_BOUND_BYTES], &'a [u8; SIFT_BOUND_BYTES]),
 {
@@ -380,8 +366,7 @@ pub fn slab_batch_page_has_overlap(
             page_data[off + bytes_off + 2],
             page_data[off + bytes_off + 3],
         ]) as usize;
-        let b_flags =
-            u16::from_ne_bytes([page_data[off + flags_off], page_data[off + flags_off + 1]]);
+        let b_flags = u16::from_ne_bytes([page_data[off + flags_off], page_data[off + flags_off + 1]]);
         if (b_bytes & 7) != 0 || off + b_bytes > used || (b_flags & row_compact_flag) != 0 {
             return true;
         }
@@ -480,12 +465,7 @@ pub fn filter_pdel_from_masks(
 }
 
 /// Clears pending-deleted rows in-place from a single `sink_live` bitmap.
-pub fn filter_pdel_live_only(
-    sink_live: &mut [u64],
-    tids: &[u64],
-    nwords: usize,
-    mut is_pdel: impl FnMut(u64) -> bool,
-) {
+pub fn filter_pdel_live_only(sink_live: &mut [u64], tids: &[u64], nwords: usize, mut is_pdel: impl FnMut(u64) -> bool) {
     for w in 0..nwords.min(sink_live.len()) {
         let mut bits = sink_live[w];
         while bits != 0 {
@@ -500,12 +480,7 @@ pub fn filter_pdel_live_only(
 }
 
 /// Copies `active & ~dead` (or `active` when `dead` is `None`) into `live_out`.
-pub fn apply_dead_to_live(
-    active: &[u64],
-    dead: Option<&[u64]>,
-    nwords: usize,
-    live_dst: &mut [u64],
-) {
+pub fn apply_dead_to_live(active: &[u64], dead: Option<&[u64]>, nwords: usize, live_dst: &mut [u64]) {
     let nw = nwords.min(active.len()).min(live_dst.len());
     match dead {
         Some(dl) => {
@@ -518,12 +493,7 @@ pub fn apply_dead_to_live(
 }
 
 /// Collects unloaded predicate chunk IDs (`load_pred_chunks`).
-pub fn collect_pred_chunks(
-    pred_cols: &[i32],
-    pred_nleaves: &[i32],
-    decided: &[bool],
-    loaded: &[bool],
-) -> Vec<i32> {
+pub fn collect_pred_chunks(pred_cols: &[i32], pred_nleaves: &[i32], decided: &[bool], loaded: &[bool]) -> Vec<i32> {
     let mut chunks = Vec::new();
     for k in 0..pred_cols.len().min(pred_nleaves.len()).min(decided.len()) {
         if decided[k] {
@@ -580,20 +550,14 @@ pub fn build_col_has_exc(exc_cols: &[i32], ncols: usize) -> Vec<bool> {
 
 /// Groups contiguous point-candidate granule IDs in `[lo, hi)` into half-open spans
 /// (`scan_span`).
-pub fn expand_point_cand_spans(
-    lo: u32,
-    hi: u32,
-    mut next_cand: impl FnMut(u32) -> u32,
-) -> Vec<(u32, u32)> {
+pub fn expand_point_cand_spans(lo: u32, hi: u32, mut next_cand: impl FnMut(u32) -> u32) -> Vec<(u32, u32)> {
     let mut spans = Vec::new();
     let mut g = next_cand(lo);
     loop {
         if g >= hi {
             break;
         }
-        let end = ((g + 1)..hi)
-            .find(|&cand| next_cand(cand) != cand)
-            .unwrap_or(hi);
+        let end = ((g + 1)..hi).find(|&cand| next_cand(cand) != cand).unwrap_or(hi);
         spans.push((g, end));
         g = next_cand(end);
     }
@@ -657,10 +621,7 @@ pub fn apply_residual_verdicts(
     sink_maybe: &mut [u64],
     res_active: &mut [u64],
 ) -> (u32, bool) {
-    let nw = nwords
-        .min(sink_live.len())
-        .min(sink_maybe.len())
-        .min(res_active.len());
+    let nw = nwords.min(sink_live.len()).min(sink_maybe.len()).min(res_active.len());
     let mut res_n = 0u32;
     let mut has_maybe = false;
     for (&r_u16, &v) in rows.iter().zip(verdicts.iter()) {
@@ -709,8 +670,7 @@ pub fn extract_mask_rows(
                     if let Some(ref mut dy) = out_yes
                         && cnt < dy.len()
                     {
-                        dy[cnt] =
-                            live_mask.is_none_or(|lm| w < lm.len() && ((lm[w] >> tz) & 1) != 0);
+                        dy[cnt] = live_mask.is_none_or(|lm| w < lm.len() && ((lm[w] >> tz) & 1) != 0);
                     }
                     cnt += 1;
                 }

@@ -11,8 +11,8 @@ use sift_abi::{HostBufFile, HostMemCtx};
 use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 
 use super::pg_leaf::{
-    debug1_str, sift_host_current_mcxt, sift_pg_damage_other_data, sift_pg_mcxt_allocated,
-    spill_position, spill_seal, spill_seek,
+    debug1_str, sift_host_current_mcxt, sift_pg_damage_other_data, sift_pg_mcxt_allocated, spill_position, spill_seal,
+    spill_seek,
 };
 use super::spill_handoff::CSiftHandoffReader;
 
@@ -23,11 +23,7 @@ use crate::f2::scope::common::SIFT_LZ4F_MAGIC;
 
 #[inline]
 const fn lz4_dir_bytes(nblks: u32) -> u64 {
-    if nblks == 0 {
-        0
-    } else {
-        (size_of::<u64>() as u64) * ((nblks as u64) + 1) + (nblks as u64)
-    }
+    if nblks == 0 { 0 } else { (size_of::<u64>() as u64) * ((nblks as u64) + 1) + (nblks as u64) }
 }
 
 /// Exact C ABI layout of `SiftScopeSpill` (1376 bytes).
@@ -79,11 +75,7 @@ struct Lz4Footer {
 
 /* ---- Spill / LZ4File / Handoff Rust helpers ---- */
 
-pub(crate) unsafe fn sift_f2b_hook_spill_set_prefix(
-    w: *mut CSiftScopeSpill,
-    prefix: *const u8,
-    cap: u64,
-) {
+pub(crate) unsafe fn sift_f2b_hook_spill_set_prefix(w: *mut CSiftScopeSpill, prefix: *const u8, cap: u64) {
     // SAFETY: `w` is a valid `CSiftScopeSpill`.
     unsafe {
         let sp = &mut *w;
@@ -123,9 +115,7 @@ unsafe fn lz4_write_col(
             let n = (left as usize).min(cap);
             sift_pg_base::pg::error::check_interrupts()?;
             if !spool.is_null() {
-                sift_pg_base::guard::call_host(|err| {
-                    sift_host_buffile_read_exact(spool, buf, n, err)
-                })?;
+                sift_pg_base::guard::call_host(|err| sift_host_buffile_read_exact(spool, buf, n, err))?;
             }
             sift_pg_base::guard::call_host(|err| sift_host_buffile_write((*w).file, buf, n, err))?;
             left -= n as u64;
@@ -134,9 +124,7 @@ unsafe fn lz4_write_col(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
-    w_ptr: *mut c_void,
-) -> Result<u64, sift_host::SiftError> {
+pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(w_ptr: *mut c_void) -> Result<u64, sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = w_ptr.cast::<CSiftScopeSpill>();
@@ -150,13 +138,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
             let off_bytes = (u64::from(sp.nblks) + 1) * (size_of::<u64>() as u64);
             let offsets = sp.offsets;
             let blocks = sp.blk_off.as_mut_ptr().cast::<u8>();
-            lz4_write_col(
-                w,
-                offsets,
-                blocks,
-                size_of::<[u64; SIFT_SCOPE_SPILL_PAGE + 1]>(),
-                off_bytes,
-            )?;
+            lz4_write_col(w, offsets, blocks, size_of::<[u64; SIFT_SCOPE_SPILL_PAGE + 1]>(), off_bytes)?;
             let sp = &mut *w;
             let flags = sp.flags;
             let lz4 = sp.blk_lz4.as_mut_ptr();
@@ -165,19 +147,9 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
         }
         let sp = &*w;
         let dir_off = sp.disk_len - sp.disk_len.min(sp.prefix_cap);
-        let ft = Lz4Footer {
-            magic: SIFT_LZ4F_MAGIC,
-            nblks: sp.nblks,
-            raw_len: sp.raw_len,
-            dir_off,
-        };
+        let ft = Lz4Footer { magic: SIFT_LZ4F_MAGIC, nblks: sp.nblks, raw_len: sp.raw_len, dir_off };
         sift_pg_base::guard::call_host(|err| {
-            sift_host_buffile_write(
-                sp.file,
-                (&raw const ft).cast::<u8>(),
-                size_of::<Lz4Footer>(),
-                err,
-            )
+            sift_host_buffile_write(sp.file, (&raw const ft).cast::<u8>(), size_of::<Lz4Footer>(), err)
         })?;
         let dir_bytes = lz4_dir_bytes(sp.nblks);
         let total = ft.dir_off + dir_bytes + (size_of::<Lz4Footer>() as u64);
@@ -211,8 +183,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
         })?;
         let dir_bytes = lz4_dir_bytes(ft.nblks);
         let sp = &mut *r_ptr.cast::<CSiftScopeSpill>();
-        let expect_nblks =
-            ft.raw_len / u64::from(sp.blk) + u64::from(ft.raw_len % u64::from(sp.blk) != 0);
+        let expect_nblks = ft.raw_len / u64::from(sp.blk) + u64::from(ft.raw_len % u64::from(sp.blk) != 0);
         if ft.magic != SIFT_LZ4F_MAGIC
             || ft.dir_off > disk_len - ft_sz
             || (disk_len - ft_sz - ft.dir_off) != dir_bytes
@@ -232,10 +203,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
 
 /* ---- Debug1 logging helpers (replaces 6 C hooks via single sift_pg_debug1) ---- */
 
-pub(crate) unsafe fn sift_f2b_hook_handoff_log_write(
-    name: *const c_char,
-    w: *const CSiftScopeSpill,
-) {
+pub(crate) unsafe fn sift_f2b_hook_handoff_log_write(name: *const c_char, w: *const CSiftScopeSpill) {
     if cfg!(feature = "testing") {
         // SAFETY: `name` and `w` are valid.
         let (nm, sp) = unsafe { (sift_pg_base::cstr::cstr_lossy(name), &*w) };
@@ -247,10 +215,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_write(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_handoff_log_read(
-    r: *mut CSiftHandoffReader,
-    name: *const c_char,
-) {
+pub(crate) unsafe fn sift_f2b_hook_handoff_log_read(r: *mut CSiftHandoffReader, name: *const c_char) {
     #[cfg(feature = "testing")]
     {
         // SAFETY: `r` and `name` are valid.
@@ -260,10 +225,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_read(
             let n = bytes.len().min(r.name.len() - 1);
             sift_pg_base::guard::copy_opt(bytes.as_ptr(), r.name.as_mut_ptr().cast::<u8>(), n);
             r.name[n] = 0;
-            (
-                sift_pg_base::cstr::cstr_lossy(name),
-                &*r.lz4.as_ptr().cast::<CSiftScopeSpill>(),
-            )
+            (sift_pg_base::cstr::cstr_lossy(name), &*r.lz4.as_ptr().cast::<CSiftScopeSpill>())
         };
         debug1_str(&format!(
             "scope handoff read {nm} block {} blocks {} capacity {}",
@@ -282,15 +244,9 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_consumed(r: *const CSiftHandoffRe
         // SAFETY: `r` is valid.
         let (nm, sp) = unsafe {
             let r = &*r;
-            (
-                CStr::from_ptr(r.name.as_ptr()).to_string_lossy(),
-                &*r.lz4.as_ptr().cast::<CSiftScopeSpill>(),
-            )
+            (CStr::from_ptr(r.name.as_ptr()).to_string_lossy(), &*r.lz4.as_ptr().cast::<CSiftScopeSpill>())
         };
-        debug1_str(&format!(
-            "scope handoff consumed {nm} {} blocks, {} refills",
-            sp.blks_decompressed, sp.refills
-        ));
+        debug1_str(&format!("scope handoff consumed {nm} {} blocks, {} refills", sp.blks_decompressed, sp.refills));
     }
     #[cfg(not(feature = "testing"))]
     {
@@ -299,9 +255,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_consumed(r: *const CSiftHandoffRe
 }
 
 pub(crate) fn sift_f2b_hook_log_dirty_chunks(total: u32, dirty: u32, visits: u32) {
-    debug1_str(&format!(
-        "scope dirty chunks: total={total} dirty={dirty} visits={visits}"
-    ));
+    debug1_str(&format!("scope dirty chunks: total={total} dirty={dirty} visits={visits}"));
 }
 
 pub(crate) fn sift_f2b_hook_log_pub_live() {

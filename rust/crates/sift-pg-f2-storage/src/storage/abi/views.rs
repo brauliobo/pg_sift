@@ -4,9 +4,7 @@
 //! and expose bounds-checked slice accessors so internal Rust code can iterate
 //! safely without raw `*ptr.add(i)` arithmetic.
 
-use crate::f2::storage::abi::base::{
-    CColDef, CExtent, CGranuleDesc, CPartHeaderData, CSecDirEntry,
-};
+use crate::f2::storage::abi::base::{CColDef, CExtent, CGranuleDesc, CPartHeaderData, CSecDirEntry};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, CPartDicts};
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart, CSiftPartDesc};
 use core::ffi::{c_char, c_void};
@@ -42,20 +40,12 @@ impl<'a> ColSchemaRef<'a> {
 
     #[inline]
     pub const fn ncols(&self) -> usize {
-        if self.raw.ncols > 0 {
-            self.raw.ncols as usize
-        } else {
-            0
-        }
+        if self.raw.ncols > 0 { self.raw.ncols as usize } else { 0 }
     }
 
     #[inline]
     pub const fn ngroups(&self) -> usize {
-        if self.raw.ngroups > 0 {
-            self.raw.ngroups as usize
-        } else {
-            0
-        }
+        if self.raw.ngroups > 0 { self.raw.ngroups as usize } else { 0 }
     }
 
     #[inline]
@@ -129,16 +119,10 @@ impl<'a> GranuleViewRef<'a> {
     /// # Safety
     /// Non-null pointers must be valid for `'a`.
     #[inline]
-    pub unsafe fn from_ptrs(
-        view: *const CGranuleView,
-        schema: *const CSiftColSchema,
-    ) -> Option<Self> {
+    pub unsafe fn from_ptrs(view: *const CGranuleView, schema: *const CSiftColSchema) -> Option<Self> {
         let g = unsafe { Self::from_ptr(view) }?;
         let s = unsafe { ColSchemaRef::from_ptr(schema) };
-        Some(Self {
-            raw: g.raw,
-            schema: s,
-        })
+        Some(Self { raw: g.raw, schema: s })
     }
 
     #[inline]
@@ -271,11 +255,7 @@ impl<'a> PartViewRef<'a> {
 
     #[inline]
     pub const fn from_ref(raw: &'a CSiftPart) -> Self {
-        Self {
-            raw,
-            desc: None,
-            granules: &[],
-        }
+        Self { raw, desc: None, granules: &[] }
     }
 
     #[inline]
@@ -355,9 +335,7 @@ impl<'a> PartViewRef<'a> {
     #[inline]
     pub fn section(&self, tag: u16) -> Option<&'a CSecDirEntry> {
         let dir = self.secdir();
-        dir.binary_search_by_key(&tag, |e| e.tag)
-            .ok()
-            .and_then(|i| dir.get(i))
+        dir.binary_search_by_key(&tag, |e| e.tag).ok().and_then(|i| dir.get(i))
     }
 
     #[inline]
@@ -385,12 +363,7 @@ impl<'a> PartViewRef<'a> {
             return None;
         }
         // SAFETY: `inline_payload` points to `inline_len` bytes when non-null.
-        Some(unsafe {
-            opt_slice(
-                self.raw.inline_payload.cast::<u8>(),
-                self.raw.inline_len as usize,
-            )
-        })
+        Some(unsafe { opt_slice(self.raw.inline_payload.cast::<u8>(), self.raw.inline_len as usize) })
     }
 
     #[inline]

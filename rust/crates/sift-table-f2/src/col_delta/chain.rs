@@ -15,9 +15,7 @@ pub const SIFT_COL_DELTA_FOLD_MAX_PAGES: u64 = 16;
 
 pub fn index_max_pages(part_bytes: u64, limit: u32) -> u32 {
     let share = part_bytes / (SIFT_RS_BLCKSZ as u64 * 8);
-    share
-        .max(2 * SIFT_COL_DELTA_FOLD_MAX_PAGES)
-        .min(u64::from(limit)) as u32
+    share.max(2 * SIFT_COL_DELTA_FOLD_MAX_PAGES).min(u64::from(limit)) as u32
 }
 
 pub const SIFT_CDPG_SEALED: u16 = 1 << 0;
@@ -58,11 +56,7 @@ pub fn cddir_widen_mask(mut mask: u32, blooms: &[u64]) -> u32 {
 /// Computes directory entry flags for a column-delta batch (`cddir_entry_of_batch_c`).
 #[inline]
 pub const fn cddir_entry_flags_of_batch(dir_flags: u16, page_flags: u16) -> u16 {
-    let tid_only = if (page_flags & SIFT_CDPG_LEAVES) == 0 {
-        SIFT_CDD_FLAG_TID_ONLY
-    } else {
-        0
-    };
+    let tid_only = if (page_flags & SIFT_CDPG_LEAVES) == 0 { SIFT_CDD_FLAG_TID_ONLY } else { 0 };
     dir_flags | tid_only
 }
 
@@ -83,22 +77,9 @@ pub struct AnchorXidState {
     pub min_xid: u64,
     pub max_xid: u64,
 }
-pub fn cddir_apply_tail_anchor(
-    cur: AnchorXidState,
-    dblk: u32,
-    ntot: u32,
-    rec: AnchorXidState,
-) -> AnchorTailUpdate {
-    let AnchorXidState {
-        flags: cur_flags,
-        min_xid: cur_min_xid,
-        max_xid: cur_max_xid,
-    } = cur;
-    let AnchorXidState {
-        flags: rec_flags,
-        min_xid: rec_min_xid,
-        max_xid: rec_max_xid,
-    } = rec;
+pub fn cddir_apply_tail_anchor(cur: AnchorXidState, dblk: u32, ntot: u32, rec: AnchorXidState) -> AnchorTailUpdate {
+    let AnchorXidState { flags: cur_flags, min_xid: cur_min_xid, max_xid: cur_max_xid } = cur;
+    let AnchorXidState { flags: rec_flags, min_xid: rec_min_xid, max_xid: rec_max_xid } = rec;
     let mut flags = cur_flags | SIFT_CDLA_INDEXED_DIR;
     if (rec_flags & SIFT_XL_CDDIR_DIRTY_T0) != 0 {
         flags |= SIFT_CDLA_DIRTY_TIME0;
@@ -112,19 +93,10 @@ pub fn cddir_apply_tail_anchor(
     if (rec_flags & SIFT_XL_CDDIR_LEAVES) != 0 {
         flags &= !SIFT_CDLA_TID_ONLY;
     }
-    let min_xid = if rec_min_xid != 0 && (cur_min_xid == 0 || rec_min_xid < cur_min_xid) {
-        rec_min_xid
-    } else {
-        cur_min_xid
-    };
+    let min_xid =
+        if rec_min_xid != 0 && (cur_min_xid == 0 || rec_min_xid < cur_min_xid) { rec_min_xid } else { cur_min_xid };
     let max_xid = cur_max_xid.max(rec_max_xid);
-    AnchorTailUpdate {
-        delta_head_blkno: dblk,
-        npages: ntot as u16,
-        flags,
-        min_xid,
-        max_xid,
-    }
+    AnchorTailUpdate { delta_head_blkno: dblk, npages: ntot as u16, flags, min_xid, max_xid }
 }
 
 /// Strategy selected by `disk_dir_add` for updating a CDDIR head page.
@@ -139,11 +111,7 @@ pub enum DirAddMode {
 }
 
 #[inline]
-pub const fn cddir_plan_add_mode(
-    head_in_allocs: bool,
-    has_capture: bool,
-    tail_blk: u32,
-) -> DirAddMode {
+pub const fn cddir_plan_add_mode(head_in_allocs: bool, has_capture: bool, tail_blk: u32) -> DirAddMode {
     if head_in_allocs {
         DirAddMode::UnpublishedInPlace
     } else if !has_capture && tail_blk != INVALID_BLOCK_NUMBER {
@@ -155,17 +123,8 @@ pub const fn cddir_plan_add_mode(
 
 /// Computes merged `(min_xid, max_xid)` when copy-on-writing a directory page.
 #[inline]
-pub const fn cddir_cow_xid_bounds(
-    old_min: u64,
-    old_max: u64,
-    add_min: u64,
-    add_max: u64,
-) -> (u64, u64) {
-    let lo = if old_min != 0 && (add_min == 0 || old_min < add_min) {
-        old_min
-    } else {
-        add_min
-    };
+pub const fn cddir_cow_xid_bounds(old_min: u64, old_max: u64, add_min: u64, add_max: u64) -> (u64, u64) {
+    let lo = if old_min != 0 && (add_min == 0 || old_min < add_min) { old_min } else { add_min };
     let hi = if old_max > add_max { old_max } else { add_max };
     (lo, hi)
 }
@@ -173,47 +132,27 @@ pub const fn cddir_cow_xid_bounds(
 /// Returns remaining writable byte room on a column-delta data page (`append_in_place_c`).
 #[inline]
 pub const fn cd_page_append_room(page_flags: u16, page_used: u32) -> u32 {
-    if (page_flags & SIFT_CDPG_SEALED) != 0 {
-        0
-    } else {
-        (SIFT_PAGE_PAYLOAD as u32).saturating_sub(page_used)
-    }
+    if (page_flags & SIFT_CDPG_SEALED) != 0 { 0 } else { (SIFT_PAGE_PAYLOAD as u32).saturating_sub(page_used) }
 }
 
 /// Decides whether a new column-delta page should allocate from data FSM rather than
 /// meta FSM (`disk_new_page` in `dir_pg_ext.c`).
 #[inline]
-pub const fn disk_new_page_use_data_alloc(
-    is_index: bool,
-    total_bytes: u64,
-    depth: u16,
-    meta_has_spare: bool,
-) -> bool {
+pub const fn disk_new_page_use_data_alloc(is_index: bool, total_bytes: u64, depth: u16, meta_has_spare: bool) -> bool {
     if !is_index {
         return false;
     }
     let pages_by_bytes = total_bytes / (SIFT_RS_BLCKSZ as u64);
-    let min_pages = if pages_by_bytes > SIFT_CDDIR_FLAT_PAGES as u64 {
-        pages_by_bytes
-    } else {
-        SIFT_CDDIR_FLAT_PAGES as u64
-    };
-    let meta_limit = if min_pages < SIFT_COL_DELTA_FOLD_MAX_PAGES {
-        min_pages
-    } else {
-        SIFT_COL_DELTA_FOLD_MAX_PAGES
-    };
+    let min_pages =
+        if pages_by_bytes > SIFT_CDDIR_FLAT_PAGES as u64 { pages_by_bytes } else { SIFT_CDDIR_FLAT_PAGES as u64 };
+    let meta_limit = if min_pages < SIFT_COL_DELTA_FOLD_MAX_PAGES { min_pages } else { SIFT_COL_DELTA_FOLD_MAX_PAGES };
     let d = depth as u64;
     d > meta_limit || (d > SIFT_CDDIR_FLAT_PAGES as u64 && !meta_has_spare)
 }
 
 /// Locates `target_part_id` in `part_ids`, checking `hint_idx` first before linear scan
 /// (`sift_col_delta_view_tail` in `dir_pg.c`).
-pub fn view_tail_find_index(
-    part_ids: &[u64],
-    hint_idx: Option<usize>,
-    target_part_id: u64,
-) -> Option<usize> {
+pub fn view_tail_find_index(part_ids: &[u64], hint_idx: Option<usize>, target_part_id: u64) -> Option<usize> {
     if let Some(i) = hint_idx
         && part_ids.get(i).copied() == Some(target_part_id)
     {
@@ -315,8 +254,7 @@ pub const fn replace_segment_release_valid(
     replace_blk0: u32,
     dir_blk_at_ndir: u32,
 ) -> bool {
-    nstruct_release <= t_ndir
-        && (d_nreplace == 0 || (d_nreplace == 1 && replace_blk0 == dir_blk_at_ndir))
+    nstruct_release <= t_ndir && (d_nreplace == 0 || (d_nreplace == 1 && replace_blk0 == dir_blk_at_ndir))
 }
 
 /// One placed TID target discovered during `fo_carry_plan` (`Placed` in `fold_store.h`).
@@ -331,10 +269,7 @@ pub struct PlacedRow {
 /// Sorts `placed` by `tid`, checks for duplicate TIDs, and maps each sorted `want[i]`
 /// to its matching `PlacedRow` (or `None` if absent).
 /// Returns `(has_duplicate, matches)`.
-pub fn resolve_placed_rows(
-    want: &[u64],
-    placed: &mut [PlacedRow],
-) -> (bool, Vec<Option<PlacedRow>>) {
+pub fn resolve_placed_rows(want: &[u64], placed: &mut [PlacedRow]) -> (bool, Vec<Option<PlacedRow>>) {
     sift_host::sort::sort_unstable_by_key(&mut placed[..], |p| p.tid);
     let mut twice = false;
     for i in 1..placed.len() {
@@ -396,12 +331,7 @@ impl TidRemapMap {
 
 /// Computes the split point in `lo..hi` where `rem` trailing live records begin
 /// (`sift_r3_cdf_flush_part_try` in `maint_pg_ext.c`).
-pub fn fallback_split_point(
-    lo: usize,
-    hi: usize,
-    mut rem: u32,
-    mut has_rec: impl FnMut(usize) -> bool,
-) -> usize {
+pub fn fallback_split_point(lo: usize, hi: usize, mut rem: u32, mut has_rec: impl FnMut(usize) -> bool) -> usize {
     let mut sp = hi;
     while rem > 0 && sp > lo {
         sp -= 1;
@@ -443,18 +373,10 @@ pub struct McGenTracker<C> {
 
 impl<C> McGenTracker<C> {
     pub fn new() -> Self {
-        Self {
-            gens: Vec::new(),
-            last_idx: None,
-        }
+        Self { gens: Vec::new(), last_idx: None }
     }
 
-    pub fn get_or_insert(
-        &mut self,
-        part_gen: u64,
-        granule_id: u32,
-        make: impl FnOnce() -> C,
-    ) -> &mut C {
+    pub fn get_or_insert(&mut self, part_gen: u64, granule_id: u32, make: impl FnOnce() -> C) -> &mut C {
         let idx = if let Some(last) = self.last_idx
             && self.gens.get(last).is_some_and(|e| e.0 == part_gen)
         {

@@ -3,12 +3,7 @@
 
 use super::host::*;
 
-fn has_group_rte_var<H: PlanTailHost>(
-    h: &H,
-    n: u64,
-    rtable: u64,
-    rlen: u32,
-) -> Result<bool, H::Error> {
+fn has_group_rte_var<H: PlanTailHost>(h: &H, n: u64, rtable: u64, rlen: u32) -> Result<bool, H::Error> {
     if n == 0 {
         return Ok(false);
     }
@@ -29,12 +24,7 @@ fn has_group_rte_var<H: PlanTailHost>(
     Ok(false)
 }
 
-fn filter_expr_safe<H: PlanTailHost>(
-    h: &H,
-    rtable: u64,
-    rlen: u32,
-    filter: u64,
-) -> Result<bool, H::Error> {
+fn filter_expr_safe<H: PlanTailHost>(h: &H, rtable: u64, rlen: u32, filter: u64) -> Result<bool, H::Error> {
     if filter == 0 {
         return Ok(false);
     }
@@ -89,8 +79,7 @@ fn agg_null_on_empty<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
         return Ok(false);
     }
     let fnk = h.expr_func_name_kind(fnoid)?;
-    Ok(fnk[1] == PT_OID_PG_CATALOG
-        && matches!(fnk[0], PT_FN_SUM | PT_FN_AVG | PT_FN_MIN | PT_FN_MAX))
+    Ok(fnk[1] == PT_OID_PG_CATALOG && matches!(fnk[0], PT_FN_SUM | PT_FN_AVG | PT_FN_MIN | PT_FN_MAX))
 }
 
 fn expr_null_on_empty<H: PlanTailHost>(h: &H, n: u64) -> Result<bool, H::Error> {
@@ -176,10 +165,7 @@ fn count_zero_value<H: PlanTailHost>(h: &H, n: u64) -> Result<Option<u64>, H::Er
             let Some(inner) = count_zero_value(h, h.list_nth(args, 0)?)? else {
                 return Ok(None);
             };
-            let out = h.expr_call1_datum(
-                (funcid & 0xFFFF_FFFF) | ((collid & 0xFFFF_FFFF) << 32),
-                inner,
-            )?;
+            let out = h.expr_call1_datum((funcid & 0xFFFF_FFFF) | ((collid & 0xFFFF_FFFF) << 32), inner)?;
             Ok(Some(out))
         }
         _ => Ok(None),
@@ -220,16 +206,8 @@ fn count_op_rejects_zero<H: PlanTailHost>(h: &H, op_node: u64) -> Result<bool, H
     if opfuncid == PT_OID_INVALID || h.expr_func_props(opfuncid)?[0] != 1 || h.may_raise(op_node)? {
         return Ok(false);
     }
-    let (lhs_d, rhs_d) = if lhs_count {
-        (zero, ci.value)
-    } else {
-        (ci.value, zero)
-    };
-    let res = h.expr_call2_bool(
-        (opfuncid & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32),
-        lhs_d,
-        rhs_d,
-    )?;
+    let (lhs_d, rhs_d) = if lhs_count { (zero, ci.value) } else { (ci.value, zero) };
+    let res = h.expr_call2_bool((opfuncid & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32), lhs_d, rhs_d)?;
     Ok(res == 0)
 }
 
@@ -264,12 +242,7 @@ fn clause_rejects_empty<H: PlanTailHost>(h: &H, clause: u64) -> Result<bool, H::
     }
 }
 
-fn query_quiet_for_filter_push<H: PlanTailHost>(
-    h: &H,
-    q: u64,
-    qi: &QueryInfo,
-    hav: u64,
-) -> Result<bool, H::Error> {
+fn query_quiet_for_filter_push<H: PlanTailHost>(h: &H, q: u64, qi: &QueryInfo, hav: u64) -> Result<bool, H::Error> {
     for rte in h.list_collect(qi.rtable)? {
         if h.rte_info(rte)?.flag(PT_RF_SEC_QUALS) || h.expr_rpg_list_props(q, rte)?[2] != 0 {
             return Ok(false);

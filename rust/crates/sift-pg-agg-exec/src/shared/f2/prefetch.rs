@@ -8,15 +8,7 @@ use sift_gpu::{SiftVkKey, SiftVkTabKey};
 pub struct CSiftGpuOps {
     pub plan: unsafe extern "C" fn(*const c_void, *mut HostMemCtx) -> *mut c_void,
     pub free: unsafe extern "C" fn(*mut CSiftGpuPlan),
-    pub load: unsafe extern "C" fn(
-        *mut c_void,
-        u32,
-        u32,
-        u64,
-        *const u8,
-        *mut u32,
-        *mut *const c_char,
-    ) -> bool,
+    pub load: unsafe extern "C" fn(*mut c_void, u32, u32, u64, *const u8, *mut u32, *mut *const c_char) -> bool,
     pub unload: unsafe extern "C" fn(*mut CSiftGpuPlan),
     pub keys: unsafe extern "C" fn(*const CSiftGpuPlan, *mut SiftVkKey),
     pub tab_key: unsafe extern "C" fn(*const CSiftGpuPlan, u32, u32, *mut SiftVkTabKey),

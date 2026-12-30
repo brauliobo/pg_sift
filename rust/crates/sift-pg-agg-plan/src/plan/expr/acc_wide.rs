@@ -22,14 +22,11 @@ pub unsafe fn sift_rs_acc_wide_add(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let slot = acc
-                .as_mut()
-                .ok_or_else(|| SiftError::invalid("sift_rs_acc_wide_add: null accumulator"))?;
+            let slot = acc.as_mut().ok_or_else(|| SiftError::invalid("sift_rs_acc_wide_add: null accumulator"))?;
             let mut wide = slot.to_wide();
             wide.add_raw(l0, l1, l2).map_err(|_| {
                 SiftError::range(
-                    "a sum of a numeric expression is out of the range the aggregate scan computes"
-                        .to_owned(),
+                    "a sum of a numeric expression is out of the range the aggregate scan computes".to_owned(),
                 )
             })?;
             *slot = SiftAggAcc::from_wide(wide);
@@ -44,17 +41,12 @@ pub unsafe fn sift_rs_acc_wide_combine(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let d = dst
-                .as_mut()
-                .ok_or_else(|| SiftError::invalid("sift_rs_acc_wide_combine: null dst"))?;
-            let s = src
-                .as_ref()
-                .ok_or_else(|| SiftError::invalid("sift_rs_acc_wide_combine: null src"))?;
+            let d = dst.as_mut().ok_or_else(|| SiftError::invalid("sift_rs_acc_wide_combine: null dst"))?;
+            let s = src.as_ref().ok_or_else(|| SiftError::invalid("sift_rs_acc_wide_combine: null src"))?;
             let mut wide = d.to_wide();
             wide.combine(&s.to_wide()).map_err(|_| {
                 SiftError::range(
-                    "a sum of a numeric expression is out of the range the aggregate scan computes"
-                        .to_owned(),
+                    "a sum of a numeric expression is out of the range the aggregate scan computes".to_owned(),
                 )
             })?;
             *d = SiftAggAcc::from_wide(wide);

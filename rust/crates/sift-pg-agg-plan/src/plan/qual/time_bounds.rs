@@ -1,8 +1,7 @@
 use core::ffi::{CStr, c_char, c_int};
 use sift_plan_ir::agg2_time_bounds::{
-    ExtractYearPlan, TimeInterval, extract_year_plan, init_op_interval, parse_year_f64,
-    parse_year_numeric_str, peel_cast_ts_to_date, peel_shift_date, peel_shift_ts, safe_intersect,
-    time_bound_zone_safe, trunc_unit_step,
+    ExtractYearPlan, TimeInterval, extract_year_plan, init_op_interval, parse_year_f64, parse_year_numeric_str,
+    peel_cast_ts_to_date, peel_shift_date, peel_shift_ts, safe_intersect, time_bound_zone_safe, trunc_unit_step,
 };
 /// C-ABI mirror of `SiftTimeBound` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -25,15 +24,7 @@ pub struct CSiftTimeBound {
 sift_pg_base::from_zeros!(CSiftTimeBound);
 pub fn sift_agg_time_bound_zone_safe(tb_ptr: &CSiftTimeBound, zmin: i64, zmax: i64) -> bool {
     let tb = tb_ptr;
-    time_bound_zone_safe(
-        tb.vartype,
-        tb.may_raise,
-        tb.safe_allow_inf,
-        tb.safe_lo,
-        tb.safe_hi,
-        zmin,
-        zmax,
-    )
+    time_bound_zone_safe(tb.vartype, tb.may_raise, tb.safe_allow_inf, tb.safe_lo, tb.safe_hi, zmin, zmax)
 }
 pub fn sift_rs_tb_parse_year_f64(d: f64, year_out: &mut i64, has_frac_out: &mut bool) -> bool {
     let Some((y, f)) = parse_year_f64(d) else {
@@ -43,11 +34,7 @@ pub fn sift_rs_tb_parse_year_f64(d: f64, year_out: &mut i64, has_frac_out: &mut 
     *has_frac_out = f;
     true
 }
-pub unsafe fn sift_rs_tb_parse_year_numeric(
-    s: *const c_char,
-    year_out: &mut i64,
-    has_frac_out: &mut bool,
-) -> bool {
+pub unsafe fn sift_rs_tb_parse_year_numeric(s: *const c_char, year_out: &mut i64, has_frac_out: &mut bool) -> bool {
     if s.is_null() {
         return false;
     }
@@ -74,12 +61,7 @@ pub fn sift_rs_tb_extract_year_plan(
     match extract_year_plan(arg_type, strat, y, has_frac) {
         None => 0,
         Some(ExtractYearPlan::Empty) => 1,
-        Some(ExtractYearPlan::Bounds {
-            has_lo,
-            ylo,
-            has_hi,
-            yhi,
-        }) => {
+        Some(ExtractYearPlan::Bounds { has_lo, ylo, has_hi, yhi }) => {
             *has_lo_out = has_lo;
             *ylo_out = ylo;
             *has_hi_out = has_hi;
@@ -126,12 +108,6 @@ pub fn sift_rs_tb_peel_cast_ts_date(ti: &mut TimeInterval) {
 pub fn sift_rs_tb_peel_shift_date(ti: &mut TimeInterval, delta_days: i32, is_sub: bool) -> bool {
     peel_shift_date(ti, delta_days, is_sub)
 }
-pub fn sift_rs_tb_peel_shift_ts(
-    ti: &mut TimeInterval,
-    month: i32,
-    day: i32,
-    time: i64,
-    is_sub: bool,
-) -> bool {
+pub fn sift_rs_tb_peel_shift_ts(ti: &mut TimeInterval, month: i32, day: i32, time: i64, is_sub: bool) -> bool {
     peel_shift_ts(ti, month, day, time, is_sub)
 }

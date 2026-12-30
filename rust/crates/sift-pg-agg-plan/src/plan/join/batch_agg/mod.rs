@@ -8,9 +8,9 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::batch_pipe::SIFT_PIPE_MAX_COLS;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    ExprCbHeader, bms_singleton, list_append, list_first, list_len, list_make_ints, list_make_ptrs,
-    list_member, list_nth, list_nth_int, pg_call, pg_call_ret, pg_copy_object, pg_cost_gucs,
-    pg_equal, pg_expr_type_mod_coll, pg_node_tag, pg_var_info,
+    ExprCbHeader, bms_singleton, list_append, list_first, list_len, list_make_ints, list_make_ptrs, list_member,
+    list_nth, list_nth_int, pg_call, pg_call_ret, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll,
+    pg_node_tag, pg_var_info,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -41,10 +41,7 @@ fn plan_has_sift(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     Ok((tag == 10 && plan_has_sift(p3.3)?) || plan_has_sift(p0.3)? || plan_has_sift(p1[0])?)
 }
-fn cte_touches_sift(
-    root: *mut sift_abi::PgNode,
-    rte: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+fn cte_touches_sift(root: *mut sift_abi::PgNode, rte: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let rte0 = join_host::complex::tail::rte_info(rte)?;
     let rte1 = join_host::complex::tail::rte_subquery_node(rte)?;
     let mut cur = root;
@@ -105,11 +102,7 @@ pub fn path_has_sift(
         } else {
             root
         };
-        return path_has_sift(
-            sr,
-            crate::pg::node_ptr(join_host::complex::tail::path_children(p)?[0]),
-            allow_base_rel,
-        );
+        return path_has_sift(sr, crate::pg::node_ptr(join_host::complex::tail::path_children(p)?[0]), allow_base_rel);
     }
     if tag == 5 || tag == 6 {
         let subs = crate::pg::node_ptr(join_host::complex::tail::path_children(p)?[0]);
@@ -122,10 +115,8 @@ pub fn path_has_sift(
     }
     if matches!(tag, 2..=4) {
         let jp = join_host::structs::tail::join_path(p)?;
-        return Ok(
-            path_has_sift(root, crate::pg::node_ptr(jp[2]), allow_base_rel)?
-                || path_has_sift(root, crate::pg::node_ptr(jp[3]), allow_base_rel)?,
-        );
+        return Ok(path_has_sift(root, crate::pg::node_ptr(jp[2]), allow_base_rel)?
+            || path_has_sift(root, crate::pg::node_ptr(jp[3]), allow_base_rel)?);
     }
     if p0[2] != 0 {
         let r0 = join_host::structs::relation(crate::pg::node_ptr(p0[2]))?[0];
@@ -137,9 +128,7 @@ pub fn path_has_sift(
             let rte = if !sr.is_null() {
                 sr
             } else {
-                crate::pg::node_ptr(
-                    join_host::complex::tail::rte_by_index(rtable, u64::from(rti))?.1,
-                )
+                crate::pg::node_ptr(join_host::complex::tail::rte_by_index(rtable, u64::from(rti))?.1)
             };
             if !rte.is_null() {
                 let rk = (join_host::complex::tail::rte_info(rte)?.0 & 0xff) as u32;
@@ -147,10 +136,7 @@ pub fn path_has_sift(
                     return cte_touches_sift(root, rte);
                 }
                 if allow_base_rel && rk == 0 {
-                    return join_rels_have_index(
-                        root.cast(),
-                        crate::pg::node_ptr(bms_singleton(rti)?),
-                    );
+                    return join_rels_have_index(root.cast(), crate::pg::node_ptr(bms_singleton(rti)?));
                 }
             }
         }
@@ -180,11 +166,9 @@ pub fn cb_walk_vars_in_target(ctx: *mut sift_abi::PgNode, n: u64) -> Result<bool
         return Ok(false);
     }
     let tag = pg_node_tag(crate::pg::node_ptr(n))?;
-    let is_exec_param =
-        tag == 3 && (join_host::structs::parameter(n, ptr::null_mut())?[0] & 0xffff_ffff) == 1;
+    let is_exec_param = tag == 3 && (join_host::structs::parameter(n, ptr::null_mut())?[0] & 0xffff_ffff) == 1;
     if matches!(tag, 1 | 11 | 8 | 12 | 13 | 10) || is_exec_param {
-        vc.ok &=
-            tag == 1 && pg_var_info(crate::pg::node_ptr(n))?.3 == 0 && target_has(vc.target, n)?;
+        vc.ok &= tag == 1 && pg_var_info(crate::pg::node_ptr(n))?.3 == 0 && target_has(vc.target, n)?;
         return Ok(false);
     }
     Ok(join_host::mutate(n, ptr::from_mut(vc).cast(), 1, &[])?[0] != 0)
@@ -196,13 +180,8 @@ fn expr_resolvable(target: u64, n: u64) -> Result<bool, SiftError> {
     if join_host::volatile(n)? != 0 {
         return Ok(false);
     }
-    let mut vc = VarCheck {
-        hdr: ExprCbHeader {
-            step: |c, n| cb_walk_vars_in_target(c, n).map(u64::from),
-        },
-        target,
-        ok: true,
-    };
+    let mut vc =
+        VarCheck { hdr: ExprCbHeader { step: |c, n| cb_walk_vars_in_target(c, n).map(u64::from) }, target, ok: true };
     cb_walk_vars_in_target((&raw mut vc).cast(), n)?;
     Ok(vc.ok)
 }
@@ -235,9 +214,7 @@ pub fn cb_walk_collect_aggs(ctx: *mut sift_abi::PgNode, n: u64) -> Result<bool, 
             return Ok(false);
         }
         for item in unsafe {
-            list_iter_ptr::<sift_abi::HostIndexOptInfo>(
-                crate::pg::u64_ptr::<sift_abi::PgList>(bp.keys).cast(),
-            )
+            list_iter_ptr::<sift_abi::HostIndexOptInfo>(crate::pg::u64_ptr::<sift_abi::PgList>(bp.keys).cast())
         } {
             if pg_equal(crate::pg::node_ptr(n), item.cast())? {
                 return Ok(false);
@@ -270,11 +247,7 @@ pub fn cb_walk_collect_aggs(ctx: *mut sift_abi::PgNode, n: u64) -> Result<bool, 
         } else {
             (0, 0)
         };
-        let a_info = if atyp != 0 {
-            join_host::ext::aggregate_class(u64::from(atyp), 0)?
-        } else {
-            [0; 4]
-        };
+        let a_info = if atyp != 0 { join_host::ext::aggregate_class(u64::from(atyp), 0)? } else { [0; 4] };
         let fl = ((flags0 & 1) as u32)
             | (((flags0 >> 1) as u32 & 1) << 1)
             | (((flags0 >> 2) as u32 & 1) << 2)
@@ -285,9 +258,7 @@ pub fn cb_walk_collect_aggs(ctx: *mut sift_abi::PgNode, n: u64) -> Result<bool, 
             | (u32::from(arg != 0 && expr_resolvable(bp.in_pt, arg)?) << 7)
             | (u32::from(atyp != 0 && a_info[2] != 0) << 8)
             | (u32::from(atyp != 0 && sift_distinct_type_ok(atyp)) << 9)
-            | (u32::from(
-                arg != 0 && join_host::ext::aggregate_class(u64::from(acoll), 1)?[3] != 0,
-            ) << 10)
+            | (u32::from(arg != 0 && join_host::ext::aggregate_class(u64::from(acoll), 1)?[3] != 0) << 10)
             | (((flags0 >> 6) as u32 & 1) << 11)
             | (u32::from(join_host::ext::aggregate_class(u64::from(incoll), 1)?[1] != 0) << 12);
         let cls = if atyp != 0 { a_info[0] as u32 } else { 0 };
@@ -298,11 +269,7 @@ pub fn cb_walk_collect_aggs(ctx: *mut sift_abi::PgNode, n: u64) -> Result<bool, 
             bp.aggs.push(BaggPlanItem {
                 kind: res.kind,
                 aggref: crate::pg::node_ptr(n),
-                arg: if pkind == SAGG_COUNT_STAR {
-                    ptr::null_mut()
-                } else {
-                    crate::pg::node_ptr(arg)
-                },
+                arg: if pkind == SAGG_COUNT_STAR { ptr::null_mut() } else { crate::pg::node_ptr(arg) },
                 filter: crate::pg::node_ptr(filter),
                 arg_typid: res.arg_typid,
                 restype,
@@ -327,9 +294,7 @@ pub fn cb_mutate_remap_outer(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, 
         return Ok(0);
     }
     let c = unsafe { &*ctx.cast::<RemapOuterCtx>() };
-    for te in
-        unsafe { list_iter_ptr::<c_void>(crate::pg::u64_ptr::<sift_abi::PgList>(c.tlist).cast()) }
-    {
+    for te in unsafe { list_iter_ptr::<c_void>(crate::pg::u64_ptr::<sift_abi::PgList>(c.tlist).cast()) } {
         let ti = join_host::structs::target_fields(te.cast());
         if ti.2 == 0 && pg_equal(ti.0, crate::pg::node_ptr(n))? {
             let (ty, tm, co) = pg_expr_type_mod_coll(ti.0)?;
@@ -370,12 +335,8 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         if input_rel.is_null() {
             return Ok(());
         }
-        let (r, in_r, out_r, ex) = (
-            root.cast::<c_void>(),
-            input_rel.cast::<c_void>(),
-            output_rel.cast::<c_void>(),
-            extra,
-        );
+        let (r, in_r, out_r, ex) =
+            (root.cast::<c_void>(), input_rel.cast::<c_void>(), output_rel.cast::<c_void>(), extra);
         let in_path = join_host::structs::relation_paths_ptrs(in_r.cast())[2];
         if in_path.is_null() {
             return Ok(());
@@ -410,8 +371,8 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         let q0 = join_host::structs::query_flags(r0[0])?;
         let q1 = join_host::structs::query_clauses(r0[0])?;
         let in0 = join_host::structs::relation(in_r.cast())?;
-        let is_base_rel = (in0[0] & 0xff) == 0
-            && (join_host::complex::tail::planner_rte_info(r.cast(), in0[0] >> 32)?.0 & 0xff) == 0;
+        let is_base_rel =
+            (in0[0] & 0xff) == 0 && (join_host::complex::tail::planner_rte_info(r.cast(), in0[0] >> 32)?.0 & 0xff) == 0;
         let fail = u32::from(!gucs.sift_enable_agg)
             | (u32::from(gucs.sift_planning_without_sift_agg) << 1)
             | (u32::from((q0[0] & 0xff) != 1) << 2)
@@ -436,9 +397,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             return Ok(());
         }
         let mut bp = BaggPlan {
-            hdr: ExprCbHeader {
-                step: |c, n| cb_walk_collect_aggs(c, n).map(u64::from),
-            },
+            hdr: ExprCbHeader { step: |c, n| cb_walk_collect_aggs(c, n).map(u64::from) },
             in_pt: in_pt[0],
             keys: 0,
             aggs: Vec::new(),
@@ -451,11 +410,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             }
             bp.keys = list_append(bp.keys, pg_copy_object(k.cast())?)?;
         }
-        let having = if !ex.is_null() {
-            join_host::grouppathextradata_havingqual(ex.cast())?
-        } else {
-            0
-        };
+        let having = if !ex.is_null() { join_host::grouppathextradata_havingqual(ex.cast())? } else { 0 };
         let out_exprs = join_host::structs::relation(out_r.cast())?[3];
         for pass in 0..2 {
             bp.keys_pass = pass == 1;
@@ -470,26 +425,16 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         }
         let (mut scan_tlist, mut agg_items) = (0u64, 0u64);
         for item in unsafe {
-            list_iter_ptr::<sift_abi::HostIndexOptInfo>(
-                crate::pg::u64_ptr::<sift_abi::PgList>(bp.keys).cast(),
-            )
+            list_iter_ptr::<sift_abi::HostIndexOptInfo>(crate::pg::u64_ptr::<sift_abi::PgList>(bp.keys).cast())
         } {
             let k = pg_copy_object(item.cast())?;
             let resno = (list_len(crate::pg::u64_ptr::<sift_abi::PgList>(scan_tlist))? + 1) as u64;
             scan_tlist = list_append(scan_tlist, join_host::make_target_entry(k, resno)?)?;
         }
         for it in &bp.aggs {
-            let meta = list_make_ints(&[
-                it.kind as i32,
-                it.arg_typid as i32,
-                it.restype as i32,
-                i32::from(it.is_gen),
-            ])?;
+            let meta = list_make_ints(&[it.kind as i32, it.arg_typid as i32, it.restype as i32, i32::from(it.is_gen)])?;
             let resno = (list_len(crate::pg::u64_ptr::<sift_abi::PgList>(scan_tlist))? + 1) as u64;
-            scan_tlist = list_append(
-                scan_tlist,
-                join_host::make_target_entry(pg_copy_object(it.aggref)?, resno)?,
-            )?;
+            scan_tlist = list_append(scan_tlist, join_host::make_target_entry(pg_copy_object(it.aggref)?, resno)?)?;
             let item = list_make_ptrs(&[
                 meta,
                 pg_copy_object(it.arg)?,
@@ -500,11 +445,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         }
         let ip1 = join_host::structs::tail::path_costs(in_path)?;
         let in_rows = f64::from_bits(ip1[0]);
-        let groups = f64::from_bits(join_host::estimate_groups(
-            r.cast(),
-            crate::pg::node_ptr(bp.keys),
-            ip1[0],
-        )?);
+        let groups = f64::from_bits(join_host::estimate_groups(r.cast(), crate::pg::node_ptr(bp.keys), ip1[0])?);
         let (startup, total) = bagg_plan_costs(
             f64::from_bits(ip1[2]),
             gucs.cpu_operator_cost,
@@ -516,12 +457,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             batch_path_rows(u64_p(in_path))?,
             groups,
         );
-        let priv_l = list_make_ptrs(&[
-            scan_tlist,
-            bp.keys,
-            agg_items,
-            pg_copy_object(crate::pg::node_ptr(having))?,
-        ])?;
+        let priv_l = list_make_ptrs(&[scan_tlist, bp.keys, agg_items, pg_copy_object(crate::pg::node_ptr(having))?])?;
         let cpaths = list_make_ptrs(&[u64_p(in_path)])?;
         let cp = join_host::complex::tail::custom_path_for_dimension(
             out_r.cast(),
@@ -547,12 +483,7 @@ pub fn bagg_plan_path(
     let cp = join_host::ext::tail::custom_path(best)?;
     let priv_l = crate::pg::node_ptr(cp[2]);
     let ctlist = u64_p(join_host::structs::tail::plan(list_first(custom_plans.cast())?.cast())?.1);
-    let mut rctx = RemapOuterCtx {
-        hdr: ExprCbHeader {
-            step: cb_mutate_remap_outer,
-        },
-        tlist: ctlist,
-    };
+    let mut rctx = RemapOuterCtx { hdr: ExprCbHeader { step: cb_mutate_remap_outer }, tlist: ctlist };
     let rp = (&raw mut rctx).cast::<c_void>();
     let mut keys_out = 0u64;
     let keys_in = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
@@ -574,10 +505,7 @@ pub fn bagg_plan_path(
     }
     let mut aggs_out = 0u64;
     let aggs_in = list_nth(priv_l.cast(), 2)?;
-    for (i, item) in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(aggs_in.cast()) }
-            .enumerate()
-    {
+    for (i, item) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(aggs_in.cast()) }.enumerate() {
         let meta = list_first(item)?;
         let marg = cb_mutate_remap_outer(rp.cast(), pg_copy_object(list_nth(item, 1)?.cast())?)?;
         let mfilt = cb_mutate_remap_outer(rp.cast(), pg_copy_object(list_nth(item, 2)?.cast())?)?;
@@ -596,22 +524,13 @@ pub fn bagg_plan_path(
         } else {
             0
         };
-        let entry = list_make_ptrs(&[
-            u64_p(meta),
-            join_host::make_integer(i64::from(dres) as u64)?,
-            marg,
-            mfilt,
-            u64_p(gref),
-        ])?;
+        let entry =
+            list_make_ptrs(&[u64_p(meta), join_host::make_integer(i64::from(dres) as u64)?, marg, mfilt, u64_p(gref)])?;
         aggs_out = list_append(aggs_out, u64_p(entry))?;
     }
     let best_rows = f64::from_bits(join_host::structs::tail::path_costs(best)?[0]);
     let rows_int = best_rows.min(f64::from(i32::MAX)) as i32;
-    let cpriv = list_make_ptrs(&[
-        keys_out,
-        aggs_out,
-        join_host::make_integer(i64::from(rows_int) as u64)?,
-    ])?;
+    let cpriv = list_make_ptrs(&[keys_out, aggs_out, join_host::make_integer(i64::from(rows_int) as u64)?])?;
     join_host::complex::tail::custom_scan_plan(
         2,
         tlist,

@@ -54,11 +54,7 @@ pub struct FromRawArgs {
 impl TDigest {
     pub fn new(compression: f64) -> Self {
         Self {
-            compression: if compression >= 20.0 {
-                compression
-            } else {
-                TDIGEST_DEFAULT_COMPRESSION
-            },
+            compression: if compression >= 20.0 { compression } else { TDIGEST_DEFAULT_COMPRESSION },
             total_weight: 0.0,
             min_val: f64::INFINITY,
             max_val: f64::NEG_INFINITY,
@@ -130,11 +126,7 @@ impl TDigest {
         }: FromRawArgs,
     ) -> Self {
         Self {
-            compression: if compression >= 20.0 {
-                compression
-            } else {
-                TDIGEST_DEFAULT_COMPRESSION
-            },
+            compression: if compression >= 20.0 { compression } else { TDIGEST_DEFAULT_COMPRESSION },
             total_weight,
             min_val,
             max_val,
@@ -148,10 +140,7 @@ impl TDigest {
 
     #[inline]
     pub fn count(&self) -> u64 {
-        self.neg_inf_count
-            + (self.total_weight.round() as u64)
-            + self.pos_inf_count
-            + self.nan_count
+        self.neg_inf_count + (self.total_weight.round() as u64) + self.pos_inf_count + self.nan_count
     }
 
     #[inline]
@@ -211,10 +200,7 @@ impl TDigest {
         let mut work = Vec::with_capacity(nwork);
         work.extend_from_slice(&self.cents);
         for &v in &self.buf {
-            work.push(TDigestCentroid {
-                mean: v,
-                weight: 1.0,
-            });
+            work.push(TDigestCentroid { mean: v, weight: 1.0 });
         }
         self.buf.clear();
         self.compress_work(work);
@@ -226,9 +212,7 @@ impl TDigest {
             self.total_weight = 0.0;
             return;
         }
-        sift_host::sort::sort_by(&mut work[..], &mut |a, b| {
-            a.mean.partial_cmp(&b.mean).unwrap_or(Ordering::Equal)
-        });
+        sift_host::sort::sort_by(&mut work[..], &mut |a, b| a.mean.partial_cmp(&b.mean).unwrap_or(Ordering::Equal));
         let mut total = 0.0;
         for c in &work {
             total += c.weight;
@@ -277,23 +261,15 @@ impl TDigest {
         if other.max_val > self.max_val {
             self.max_val = other.max_val;
         }
-        let mut work = Vec::with_capacity(
-            self.cents.len() + self.buf.len() + other.cents.len() + other.buf.len(),
-        );
+        let mut work = Vec::with_capacity(self.cents.len() + self.buf.len() + other.cents.len() + other.buf.len());
         work.extend_from_slice(&self.cents);
         for &v in &self.buf {
-            work.push(TDigestCentroid {
-                mean: v,
-                weight: 1.0,
-            });
+            work.push(TDigestCentroid { mean: v, weight: 1.0 });
         }
         self.buf.clear();
         work.extend_from_slice(&other.cents);
         for &v in &other.buf {
-            work.push(TDigestCentroid {
-                mean: v,
-                weight: 1.0,
-            });
+            work.push(TDigestCentroid { mean: v, weight: 1.0 });
         }
         self.compress_work(work);
     }
@@ -303,10 +279,8 @@ impl TDigest {
         if !self.buf.is_empty() {
             self.compress();
         }
-        let total = (self.neg_inf_count as f64)
-            + self.total_weight
-            + (self.pos_inf_count as f64)
-            + (self.nan_count as f64);
+        let total =
+            (self.neg_inf_count as f64) + self.total_weight + (self.pos_inf_count as f64) + (self.nan_count as f64);
         if total <= 0.0 {
             return None;
         }
@@ -317,11 +291,7 @@ impl TDigest {
             if !self.cents.is_empty() {
                 return Some(self.min_val);
             }
-            return Some(if self.pos_inf_count > 0 {
-                f64::INFINITY
-            } else {
-                f64::NAN
-            });
+            return Some(if self.pos_inf_count > 0 { f64::INFINITY } else { f64::NAN });
         }
         if q >= 1.0 {
             if self.nan_count > 0 {
@@ -330,11 +300,7 @@ impl TDigest {
             if self.pos_inf_count > 0 {
                 return Some(f64::INFINITY);
             }
-            return Some(if !self.cents.is_empty() {
-                self.max_val
-            } else {
-                f64::NEG_INFINITY
-            });
+            return Some(if !self.cents.is_empty() { self.max_val } else { f64::NEG_INFINITY });
         }
         let mut idx = q * total;
         if idx < (self.neg_inf_count as f64) {
@@ -372,18 +338,13 @@ impl TDigest {
             if cn.weight <= 1.0 {
                 return self.max_val;
             }
-            return cn.mean
-                + (self.max_val - cn.mean) * ((target - tail_start) / (cn.weight * 0.5));
+            return cn.mean + (self.max_val - cn.mean) * ((target - tail_start) / (cn.weight * 0.5));
         }
         let mut weight_so_far = c0.weight * 0.5;
         for i in 0..n - 1 {
             let dw = (self.cents[i].weight + self.cents[i + 1].weight) * 0.5;
             if weight_so_far + dw >= target {
-                let z = if dw > 0.0 {
-                    (target - weight_so_far) / dw
-                } else {
-                    0.0
-                };
+                let z = if dw > 0.0 { (target - weight_so_far) / dw } else { 0.0 };
                 return self.cents[i].mean + (self.cents[i + 1].mean - self.cents[i].mean) * z;
             }
             weight_so_far += dw;
@@ -396,10 +357,8 @@ impl TDigest {
         if !self.buf.is_empty() {
             self.compress();
         }
-        let total = (self.neg_inf_count as f64)
-            + self.total_weight
-            + (self.pos_inf_count as f64)
-            + (self.nan_count as f64);
+        let total =
+            (self.neg_inf_count as f64) + self.total_weight + (self.pos_inf_count as f64) + (self.nan_count as f64);
         if total <= 0.0 {
             return None;
         }
@@ -455,12 +414,8 @@ impl TDigest {
         let magic = u32_at(bytes, 0);
         let ncents = u32_at(bytes, 4) as usize;
         if magic != TD_MAGIC || bytes.len() != TD_WIRE_HDR_BYTES + ncents * 16 {
-            return Err(
-                SiftError::corrupt_data("invalid T-Digest wire payload").with_detail(format!(
-                    "magic=0x{magic:08x}, ncents={ncents}, len={}",
-                    bytes.len()
-                )),
-            );
+            return Err(SiftError::corrupt_data("invalid T-Digest wire payload")
+                .with_detail(format!("magic=0x{magic:08x}, ncents={ncents}, len={}", bytes.len())));
         }
         let rd_u64 = |off: usize| -> u64 { u64_at(bytes, off) };
         let compression = f64::from_bits(rd_u64(8));
@@ -474,17 +429,10 @@ impl TDigest {
         let mut cents = Vec::with_capacity(ncents);
         for i in 0..ncents {
             let o = TD_WIRE_HDR_BYTES + i * 16;
-            cents.push(TDigestCentroid {
-                mean: f64::from_bits(rd_u64(o)),
-                weight: f64::from_bits(rd_u64(o + 8)),
-            });
+            cents.push(TDigestCentroid { mean: f64::from_bits(rd_u64(o)), weight: f64::from_bits(rd_u64(o + 8)) });
         }
         Ok(Self {
-            compression: if compression >= 20.0 {
-                compression
-            } else {
-                TDIGEST_DEFAULT_COMPRESSION
-            },
+            compression: if compression >= 20.0 { compression } else { TDIGEST_DEFAULT_COMPRESSION },
             total_weight,
             min_val,
             max_val,

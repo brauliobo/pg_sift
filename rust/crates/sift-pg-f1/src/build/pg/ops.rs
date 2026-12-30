@@ -2,12 +2,8 @@ use crate::abi::bm::SiftMemTrackerC;
 pub(crate) use crate::abi::consts::{
     SIFT_MEM_MIN_MAINT_BYTES, SIFT_SEG_SCOPE, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED,
 };
-pub(crate) use crate::abi::consts_shared::{
-    SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN,
-};
-use crate::abi::pg_req::{
-    ParallelWorker, RootDescriptor, RootFormat, RootOptions, RootRelation, RootVerify,
-};
+pub(crate) use crate::abi::consts_shared::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN};
+use crate::abi::pg_req::{ParallelWorker, RootDescriptor, RootFormat, RootOptions, RootRelation, RootVerify};
 use crate::amscan::ord_merge::{sift_rs_gbuf_evict_pick, sift_rs_gbuf_oldest};
 use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
@@ -18,9 +14,7 @@ use crate::build::open_orch::BuildWriterEnvC;
 use crate::build::pg::btree::{btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb};
 use crate::build::pg::choices_par::sift_colb_peak_note;
 use crate::build::pg::run::{build_cb_impl, colb_flush_batch};
-use crate::build::pg::spill::{
-    colb_segs_room, price_cb_impl, sample_cb_impl, spill_fits_raw, spill_run,
-};
+use crate::build::pg::spill::{colb_segs_room, price_cb_impl, sample_cb_impl, spill_fits_raw, spill_run};
 use crate::build::ranges::sift_rs_colb_init_meta;
 use crate::build::run::{sift_rs_col_ambuild, sift_rs_col_ambuildphasename};
 pub(crate) use crate::build::{SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
@@ -44,8 +38,13 @@ use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub(crate) const SIFT_DIR_WIDE_MAX_I32: i32 = crate::consts::SIFT_DIR_WIDE_MAX as i32;
-pub(crate) use sift_f1_store::build_pg_ops_records::{BuildEnvInfo, F1_PROGRESS_SUBPHASE, F1_PROGRESS_TUPLES_DONE, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN, PROGRESS_SCAN_BLOCKS_DONE, PROGRESS_SCAN_BLOCKS_TOTAL, SCOPE_ROWS_FACTOR, SIFT_COL_BUILD_RUNS, SIFT_COL_SCAN_LEAVES, SIFT_SCAN_KINDS, SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE, SIFT_TEST_PHASE_COL_TAIL};
 pub(crate) use crate::wbuf::StringInfoDataC;
+pub(crate) use sift_f1_store::build_pg_ops_records::{
+    BuildEnvInfo, F1_PROGRESS_SUBPHASE, F1_PROGRESS_TUPLES_DONE, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN,
+    PROGRESS_SCAN_BLOCKS_DONE, PROGRESS_SCAN_BLOCKS_TOTAL, SCOPE_ROWS_FACTOR, SIFT_COL_BUILD_RUNS,
+    SIFT_COL_SCAN_LEAVES, SIFT_SCAN_KINDS, SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE,
+    SIFT_TEST_PHASE_COL_TAIL,
+};
 pub(crate) unsafe fn build_env_info() -> BuildEnvInfo {
     let r = unsafe { pg::build_env_info() };
     let (maintenance_work_mem, nbuffers, min_parallel_table_scan_size, ..) = r;
@@ -76,12 +75,8 @@ pub(crate) struct ColRelInfo {
     pub track: bool,
     pub key_cut: bool,
 }
-pub(crate) unsafe fn col_rel_info(
-    index: *mut HostRel,
-    private_cx: *mut HostMemCtx,
-) -> Result<ColRelInfo, SiftError> {
-    let mut r =
-        pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: private_cx, b0: !private_cx.is_null());
+pub(crate) unsafe fn col_rel_info(index: *mut HostRel, private_cx: *mut HostMemCtx) -> Result<ColRelInfo, SiftError> {
+    let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: private_cx, b0: !private_cx.is_null());
     unsafe { r.try_call()? };
     Ok(ColRelInfo {
         cr: r.p2,
@@ -111,10 +106,7 @@ pub(crate) unsafe fn pg_make_row(
     let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut(), p3: values.cast_mut(), p4: isnull.cast_mut(), p5: row, p6: mcxt);
     unsafe { r.try_call() }
 }
-pub(crate) unsafe fn pg_cbatch_add(
-    batch: *mut SiftColBatchC,
-    row: *const SiftColRowC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn pg_cbatch_add(batch: *mut SiftColBatchC, row: *const SiftColRowC) -> Result<(), SiftError> {
     unsafe { pg::scan_cbatch_add(batch.cast(), row.cast()) }
 }
 pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
@@ -147,14 +139,7 @@ pub(crate) unsafe fn pg_mem_init_sub(
     cx: *mut HostMemCtx,
     budget: usize,
 ) -> Result<(), SiftError> {
-    unsafe {
-        pg::scan_mem_init_sub(
-            mt.cast(),
-            name.as_ptr().cast(),
-            cx.cast(),
-            budget as u64,
-        )
-    }
+    unsafe { pg::scan_mem_init_sub(mt.cast(), name.as_ptr().cast(), cx.cast(), budget as u64) }
 }
 pub(crate) unsafe fn pg_mem_assert_within(mt: *mut SiftMemTrackerC) -> Result<(), SiftError> {
     unsafe { pg::scan_mem_assert_within(mt.cast()) }
@@ -231,10 +216,7 @@ unsafe fn colb_peak_cb() {
     unsafe { sift_colb_peak_note() };
 }
 unsafe fn colb_room_cb(ctx: *mut c_void, n: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
-    status_from_res(
-        unsafe { colb_segs_room(&mut *ctx.cast::<ColBuild>(), n) },
-        eb,
-    )
+    status_from_res(unsafe { colb_segs_room(&mut *ctx.cast::<ColBuild>(), n) }, eb)
 }
 pub(crate) unsafe fn colb_spill_fits_cb(need: f64, lim: *mut f64, rm: *mut f64) -> bool {
     let mut l = -1.0;
@@ -250,10 +232,7 @@ pub(crate) unsafe fn colb_spill_run_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) ->
     status_from_res(unsafe { spill_run(&mut *ctx.cast::<ColBuild>()) }, eb)
 }
 pub(crate) unsafe fn colb_flush_batch_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    status_from_res(
-        unsafe { colb_flush_batch(&mut *ctx.cast::<ColBuild>()) },
-        eb,
-    )
+    status_from_res(unsafe { colb_flush_batch(&mut *ctx.cast::<ColBuild>()) }, eb)
 }
 impl ColBuild {
     pub(crate) fn writer_env(&mut self) -> BuildWriterEnvC {
@@ -306,19 +285,9 @@ pub(crate) unsafe fn sift_r3_bld_publish_dir(
         pg::publish_segments(segs.cast(), nsegs, index.cast())
     }
 }
-pub(crate) unsafe fn sift_r3_bld_init_meta(
-    index: *mut HostRel,
-    is_empty: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_r3_bld_init_meta(index: *mut HostRel, is_empty: bool) -> Result<(), SiftError> {
     unsafe {
-        let wt = pg_wt_begin(
-            index,
-            if is_empty {
-                SIFT_WRITE_INIT
-            } else {
-                SIFT_WRITE_BULK
-            },
-        )?;
+        let wt = pg_wt_begin(index, if is_empty { SIFT_WRITE_INIT } else { SIFT_WRITE_BULK })?;
         let cr = col_rel_info(index, ptr::null_mut())?;
         let hash = (*cr.schema).hash;
         pg::store_init_meta_ex(wt.cast(), hash)?;
@@ -329,11 +298,7 @@ pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut HostRel, nsbs: u32) -> c
     let Ok(cr) = (unsafe { col_rel_info(index, ptr::null_mut()) }) else {
         return SIFT_DIR_WIDE_MAX_I32;
     };
-    let base = if cr.key_cut {
-        SIFT_COL_BUILD_RUNS
-    } else {
-        u64::from(nsbs)
-    };
+    let base = if cr.key_cut { SIFT_COL_BUILD_RUNS } else { u64::from(nsbs) };
     let tot = base.saturating_add((cr.nscope as u64).saturating_mul(SIFT_COL_BUILD_RUNS));
     tot.min(SIFT_DIR_WIDE_MAX_I32 as u64) as i32
 }
@@ -342,10 +307,7 @@ pub(crate) unsafe fn colb_scan_watch(acc: *mut c_void) {
         let _ = pg::colb_scan_watch(acc.cast());
     };
 }
-pub(crate) unsafe fn colb_scan_report(
-    index: *mut HostRel,
-    acc: *mut c_void,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn colb_scan_report(index: *mut HostRel, acc: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let env = build_env_info();
         let rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index).try_run()?;
@@ -359,12 +321,7 @@ pub(crate) unsafe fn colb_scan_report(
             let _ = unsafe { rq.try_call() };
             rq.p1.cast()
         }
-        unsafe fn rs_scan_terms(
-            z: f64,
-            l: f64,
-            raw: f64,
-            out: *mut crate::build::choices_orch::SiftCcScanTermsC,
-        ) {
+        unsafe fn rs_scan_terms(z: f64, l: f64, raw: f64, out: *mut crate::build::choices_orch::SiftCcScanTermsC) {
             if out.is_null() {
                 return;
             }
@@ -402,11 +359,7 @@ pub(crate) unsafe fn colb_scan_report(
         }
         let rm = rel_meta_info(index)?;
         let inm = sift_pg_base::guard::cstr_or_empty(rm.name);
-        let det = if detail.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(detail).to_str().unwrap_or("")
-        };
+        let det = if detail.is_null() { "" } else { CStr::from_ptr(detail).to_str().unwrap_or("") };
         let tot = nlz4 + nkept;
         let pl = if tot == 1 { "" } else { "s" };
         let msg = format!(
@@ -437,13 +390,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb(
                 0
             }
             14 => {
-                btree_old_pgclass_cb(
-                    a,
-                    b as usize as u32,
-                    c as usize as u32,
-                    d as usize as u64,
-                    u,
-                );
+                btree_old_pgclass_cb(a, b as usize as u32, c as usize as u32, d as usize as u64, u);
                 0
             }
             _ => 0,
@@ -472,11 +419,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                     colb_segs_room(&mut *a.cast::<ColBuild>(), u as i32)?;
                     Ok(0)
                 }
-                10 => Ok(u64::from(colb_spill_fits_cb(
-                    f64::from_bits(u),
-                    a.cast(),
-                    b.cast(),
-                ))),
+                10 => Ok(u64::from(colb_spill_fits_cb(f64::from_bits(u), a.cast(), b.cast()))),
                 11 => {
                     spill_run(&mut *a.cast::<ColBuild>())?;
                     Ok(0)
@@ -540,9 +483,7 @@ pub unsafe extern "C" fn sift_scope_refuse(
     added: f64,
 ) {
     unsafe {
-        pg_global::result(|| {
-            sift_rs_scope_refuse(what, limit, entries, rows, estimated, before, added)
-        });
+        pg_global::result(|| sift_rs_scope_refuse(what, limit, entries, rows, estimated, before, added));
     }
 }
 pub unsafe extern "C" fn sift_scope_report(
@@ -555,8 +496,6 @@ pub unsafe extern "C" fn sift_scope_report(
     added: u64,
 ) {
     unsafe {
-        pg_global::result(|| {
-            sift_rs_scope_report(index, r.cast(), s, rows, entries, before, added)
-        });
+        pg_global::result(|| sift_rs_scope_report(index, r.cast(), s, rows, entries, before, added));
     }
 }

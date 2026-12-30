@@ -24,9 +24,7 @@ pub(crate) fn environment(index: *mut HostRel, workers: i64) -> Result<MrgEnv, S
     let env = unsafe { pg::worker_env() };
     let (mut cut0, mut nscope) = (0i64, 0i64);
     if q.8 {
-        let rc = pg::run(|eb| unsafe {
-            pg::raw::private_relation(index.cast(), false, ptr::null_mut(), eb)
-        })?;
+        let rc = pg::run(|eb| unsafe { pg::raw::private_relation(index.cast(), false, ptr::null_mut(), eb) })?;
         nscope = rc.8;
         if q.9 {
             cut0 = i64::from(unsafe { *rc.5.cast::<c_int>() });
@@ -57,27 +55,16 @@ pub(crate) struct DirectoryResult {
 }
 pub(crate) fn directory(index: *mut HostRel, column: bool) -> Result<DirectoryResult, SiftError> {
     let dir = unsafe { directory_segments(index, column)? };
-    Ok(DirectoryResult {
-        snapshot: dir.snap.cast(),
-        segments: dir.segs.cast(),
-        count: i64::from(dir.nsegs),
-    })
+    Ok(DirectoryResult { snapshot: dir.snap.cast(), segments: dir.segs.cast(), count: i64::from(dir.nsegs) })
 }
 #[derive(Default)]
 pub(crate) struct OpenViewResult {
     pub view: Ptr,
     pub units: u64,
 }
-pub(crate) fn open_view(
-    index: *mut HostRel,
-    snapshot: Ptr,
-    context: Ptr,
-) -> Result<OpenViewResult, SiftError> {
+pub(crate) fn open_view(index: *mut HostRel, snapshot: Ptr, context: Ptr) -> Result<OpenViewResult, SiftError> {
     let v = unsafe { view_open_rs(index, snapshot.cast(), context.cast())? };
-    Ok(OpenViewResult {
-        view: v.cast(),
-        units: unsafe { pg::cseg_dir_units(snapshot.cast()) },
-    })
+    Ok(OpenViewResult { view: v.cast(), units: unsafe { pg::cseg_dir_units(snapshot.cast()) } })
 }
 #[derive(Default)]
 pub(crate) struct RewriteStatsResult {
@@ -86,12 +73,8 @@ pub(crate) struct RewriteStatsResult {
     pub shared: u64,
     pub shared_listed: u64,
 }
-pub(crate) fn rewrite_stats(
-    index: *mut HostRel,
-    snapshot: Ptr,
-) -> Result<RewriteStatsResult, SiftError> {
-    let scans_paid =
-        pg::run(|eb| unsafe { pg::raw::scans_paid(index.cast(), snapshot.cast(), eb) })?;
+pub(crate) fn rewrite_stats(index: *mut HostRel, snapshot: Ptr) -> Result<RewriteStatsResult, SiftError> {
+    let scans_paid = pg::run(|eb| unsafe { pg::raw::scans_paid(index.cast(), snapshot.cast(), eb) })?;
     let covered = unsafe { pg::cseg_dir_units(snapshot.cast()) };
     let (mut shared_listed, mut shared) = (0u64, 0u64);
     let mut nsegs = 0;
@@ -105,12 +88,7 @@ pub(crate) fn rewrite_stats(
             &mut shared,
         )?;
     }
-    Ok(RewriteStatsResult {
-        scans_paid,
-        covered,
-        shared,
-        shared_listed,
-    })
+    Ok(RewriteStatsResult { scans_paid, covered, shared, shared_listed })
 }
 pub(crate) fn assert_memory(tracker: Ptr) -> Result<(), SiftError> {
     unsafe { crate::leaf::segment_callbacks::mem_assert_within(tracker.cast()) }
@@ -125,10 +103,7 @@ pub(crate) struct DirectoryPartsResult {
     pub parts: Ptr,
     pub policy: Ptr,
 }
-pub(crate) fn directory_parts(
-    index: *mut HostRel,
-    snapshot: Ptr,
-) -> Result<DirectoryPartsResult, SiftError> {
+pub(crate) fn directory_parts(index: *mut HostRel, snapshot: Ptr) -> Result<DirectoryPartsResult, SiftError> {
     let pc = pg::run(|eb| unsafe { pg::raw::dir_parts_read(index.cast(), snapshot.cast(), eb) })?;
     let polc = pg::run(|eb| unsafe { pg::raw::merge_policy(index.cast(), eb) })?;
     Ok(DirectoryPartsResult {
@@ -170,9 +145,7 @@ pub(crate) fn copy_directory(snapshot: Ptr) -> Result<CopyDirectoryResult, SiftE
         copy: ov,
         segments: segs.cast(),
         // SAFETY: `ov` points to a valid `CSiftDirSnapshot`.
-        count: unsafe {
-            (&raw mut (*ov.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs).cast()
-        },
+        count: unsafe { (&raw mut (*ov.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs).cast() },
     })
 }
 #[allow(clippy::too_many_arguments)]
@@ -216,10 +189,7 @@ pub(crate) fn begin_step() -> Result<BeginStepResult, SiftError> {
         sift_cpg_mcxt_create(cur, c"sift col maint step".as_ptr(), true, out, eb)
     })?;
     let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(step) };
-    Ok(BeginStepResult {
-        context: step.cast(),
-        guard: Some(guard),
-    })
+    Ok(BeginStepResult { context: step.cast(), guard: Some(guard) })
 }
 pub(crate) fn redecide(index: *mut HostRel, busy: bool) -> Result<bool, SiftError> {
     if busy {
@@ -253,17 +223,8 @@ pub(crate) fn parallel_merge(
         sift_rs_colk_recorded(index, selection.cast(), count as i32, rec, eb)
     })?;
     let merged = if recorded {
-        pg::run(|eb| unsafe {
-            pg::raw::colp_merge(
-                index.cast(),
-                selection.cast(),
-                count,
-                workers,
-                total,
-                cut,
-                eb,
-            )
-        })? != 0
+        pg::run(|eb| unsafe { pg::raw::colp_merge(index.cast(), selection.cast(), count, workers, total, cut, eb) })?
+            != 0
     } else {
         false
     };
@@ -294,13 +255,9 @@ pub(crate) fn scope_family(
     leaf_only: bool,
 ) -> Result<ScopeFamilyResult, SiftError> {
     let s = scope as usize;
-    let rc = pg::run(|eb| unsafe {
-        pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), eb)
-    })?;
-    let mut result = ScopeFamilyResult {
-        leaf: i64::from(unsafe { *rc.6.cast::<c_int>().add(s) }),
-        ..ScopeFamilyResult::default()
-    };
+    let rc = pg::run(|eb| unsafe { pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), eb) })?;
+    let mut result =
+        ScopeFamilyResult { leaf: i64::from(unsafe { *rc.6.cast::<c_int>().add(s) }), ..ScopeFamilyResult::default() };
     if !leaf_only {
         let all = directory;
         let mut ansegs = 0;
@@ -319,8 +276,7 @@ pub(crate) fn scope_family(
         unsafe { maint_use_partitions_rs(f.cast()) };
         result.family = f.cast();
         result.segments = fsegs.cast();
-        result.count =
-            unsafe { (&raw mut (*f.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs).cast() };
+        result.count = unsafe { (&raw mut (*f.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs).cast() };
     }
     Ok(result)
 }
@@ -329,20 +285,12 @@ pub(crate) struct AllocateResult {
     pub allocation: Ptr,
     pub tracker: Ptr,
 }
-pub(crate) fn allocate(
-    source: *const c_void,
-    bytes: u64,
-    track: i64,
-    copy: bool,
-) -> Result<AllocateResult, SiftError> {
+pub(crate) fn allocate(source: *const c_void, bytes: u64, track: i64, copy: bool) -> Result<AllocateResult, SiftError> {
     unsafe {
         if copy {
             let cp = crate::common::pg_alloc_aligned(ptr::null_mut(), bytes as usize, 8, false)?;
             sift_pg_base::guard::copy_opt(source.cast::<u8>(), cp, bytes as usize);
-            return Ok(AllocateResult {
-                allocation: cp.cast(),
-                tracker: ptr::null_mut(),
-            });
+            return Ok(AllocateResult { allocation: cp.cast(), tracker: ptr::null_mut() });
         }
         let cur = sift_cpg_mcxt_current();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
@@ -356,20 +304,12 @@ pub(crate) fn allocate(
                 true,
             )?
             .cast();
-            host_result!(sift_r3_mem_init_sub(
-                mt,
-                c"col_rewrite".as_ptr(),
-                cx,
-                bytes as usize
-            ))?;
+            host_result!(sift_r3_mem_init_sub(mt, c"col_rewrite".as_ptr(), cx, bytes as usize))?;
             mt.cast()
         } else {
             ptr::null_mut()
         };
-        Ok(AllocateResult {
-            allocation: cx.cast(),
-            tracker,
-        })
+        Ok(AllocateResult { allocation: cx.cast(), tracker })
     }
 }
 pub(crate) fn report_keys(index: *mut HostRel) -> Result<(), SiftError> {

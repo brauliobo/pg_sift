@@ -2,12 +2,9 @@
 //! `sift-pg-agg-plan` and `sift-pg-f2-storage` compile in parallel.
 use core::ffi::c_int;
 pub use sift_col_api::card_abi_types::{
-    SiftCardJoint, SiftCardMcv, SiftCardPartition, SiftCardScopeRoot, SiftCardZone,
-    SiftSampleGranule,
+    SiftCardJoint, SiftCardMcv, SiftCardPartition, SiftCardScopeRoot, SiftCardZone, SiftSampleGranule,
 };
-use sift_cost::card_stats::{
-    CARD_HIST_BUCKETS, CARD_MAX_PREDS, CARD_MCV_MAX, CardMcv, ColCardStatsSource,
-};
+use sift_cost::card_stats::{CARD_HIST_BUCKETS, CARD_MAX_PREDS, CARD_MCV_MAX, CardMcv, ColCardStatsSource};
 
 /// C-ABI mirror of `SiftCardEst`.
 #[repr(C)]
@@ -167,11 +164,7 @@ impl ColCardStatsSource for SiftColCardStats {
     #[inline]
     fn hist_fences(&self) -> &[i64] {
         let nh = usize::from(self.n_hist).min(CARD_HIST_BUCKETS);
-        if nh > 0 {
-            &self.hist_bounds[..=nh]
-        } else {
-            &[]
-        }
+        if nh > 0 { &self.hist_bounds[..=nh] } else { &[] }
     }
 
     #[inline]
@@ -182,11 +175,7 @@ impl ColCardStatsSource for SiftColCardStats {
     #[inline]
     fn mcv(&self, idx: usize) -> CardMcv {
         let m = self.mcvs[idx];
-        CardMcv {
-            val_or_hash: m.val_or_hash,
-            freq: m.freq,
-            flags: m.flags,
-        }
+        CardMcv { val_or_hash: m.val_or_hash, freq: m.freq, flags: m.flags }
     }
 }
 

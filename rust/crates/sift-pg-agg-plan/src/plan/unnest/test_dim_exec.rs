@@ -1,23 +1,21 @@
 use crate::abi::consts::SSC_STR;
 use crate::hooks::{
-    SiftRsUnDimFilterOnArgs, agg_class_of_oid, sift_gather_width, sift_rs_un_dim_apply_res,
-    sift_rs_un_dim_filter_on, sift_rs_un_dim_pay_vec_type, sift_vec_gather,
+    SiftRsUnDimFilterOnArgs, agg_class_of_oid, sift_gather_width, sift_rs_un_dim_apply_res, sift_rs_un_dim_filter_on,
+    sift_rs_un_dim_pay_vec_type, sift_vec_gather,
 };
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{
-    CSiftAggPgIn, SAGG_J_INNER_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS,
-    SIFT_VEC_ALIGN, SIFT_VEC_PAD, batch_sel_zero, sift_vec_dense, sift_vec_zero, xdim_key_is_col,
+    CSiftAggPgIn, SAGG_J_INNER_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS, SIFT_VEC_ALIGN,
+    SIFT_VEC_PAD, batch_sel_zero, sift_vec_dense, sift_vec_zero, xdim_key_is_col,
 };
-use crate::plan::star::probe::{
-    sift_star_apply, sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str,
-};
+use crate::plan::star::probe::{sift_star_apply, sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
 use crate::plan::unnest::host::{
-    agg_type_native, expr_type, get_base_type, get_typlenbyvalalign, list_first, list_nth,
-    mcxt_alloc, mcxt_alloc_aligned, node_inspect, requests,
+    agg_type_native, expr_type, get_base_type, get_typlenbyvalalign, list_first, list_nth, mcxt_alloc,
+    mcxt_alloc_aligned, node_inspect, requests,
 };
 use crate::plan::unnest::host_plan::{
-    pgexpr_derive, pgexpr_eval, pgexpr_info, pgexpr_open, pgexpr_renumber, pgexpr_vars, star_dim,
-    star_probe, xdim_key_col,
+    pgexpr_derive, pgexpr_eval, pgexpr_info, pgexpr_open, pgexpr_renumber, pgexpr_vars, star_dim, star_probe,
+    xdim_key_col,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -80,10 +78,7 @@ pub struct DimTestRes {
     m_gvalid: [[*mut u64; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
 }
 fn dim_pay_vec_type(typid: u32) -> Result<u32, SiftError> {
-    Ok(sift_rs_un_dim_pay_vec_type(
-        agg_type_native(typid)?,
-        agg_class_of_oid(typid),
-    ))
+    Ok(sift_rs_un_dim_pay_vec_type(agg_type_native(typid)?, agg_class_of_oid(typid)))
 }
 fn alloc_dim_pay(
     cx: *mut sift_abi::HostMemCtx,
@@ -132,18 +127,11 @@ unsafe fn open_pred(
                 1,
             );
             pr.attr_slot[i] = -1;
-            pin[i] = CSiftAggPgIn {
-                typid: pr.col[i].typid,
-                scale: pr.col[i].scale,
-            };
+            pin[i] = CSiftAggPgIn { typid: pr.col[i].typid, scale: pr.col[i].scale };
             if pr.col[i].src == SAGG_SRC_ATTR {
-                pr.gdata[i] = mcxt_alloc_aligned(
-                    cx,
-                    VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
-                    SIFT_VEC_ALIGN,
-                    0,
-                )?
-                .cast();
+                pr.gdata[i] =
+                    mcxt_alloc_aligned(cx, VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?
+                        .cast();
             } else if pr.col[i].src == SAGG_SRC_DIM {
                 if pr.col[i].dim < x.nmain {
                     *need_main_dim |= 1u32 << (pr.col[i].dim as u32);
@@ -159,13 +147,7 @@ unsafe fn open_pred(
                 )?;
             }
         }
-        pr.pg = pgexpr_open(
-            cx,
-            ptr::null_mut(),
-            list_first(spec.cast())?,
-            nin,
-            pin.as_ptr(),
-        )?;
+        pr.pg = pgexpr_open(cx, ptr::null_mut(), list_first(spec.cast())?, nin, pin.as_ptr())?;
         if !params.is_null() {
             let _ = pgexpr_info(pr.pg, params.cast(), 0)?;
         }
@@ -188,19 +170,11 @@ pub unsafe fn dim_test_open_inner(
         dr.xt_dim = xt_dim;
         dr.nlookups = if xt_dim >= 0 { nlookups.max(1) } else { 0 };
         if dr.nlookups > 0 {
-            dr.lookups = mcxt_alloc(
-                cx,
-                (dr.nlookups as usize) * size_of::<DimTestLookup>(),
-                true,
-            )?
-            .cast();
+            dr.lookups = mcxt_alloc(cx, (dr.nlookups as usize) * size_of::<DimTestLookup>(), true)?.cast();
         }
         dr.res = open_pred(cx, x, res.cast(), params.cast(), &mut dr.need_main_dim)?;
         let mut on_specs = crate::plan::node::pg_list_ptrs(on_list);
-        for (li, lk) in crate::guard::opt_slice_mut(dr.lookups, dr.nlookups as usize)
-            .iter_mut()
-            .enumerate()
-        {
+        for (li, lk) in crate::guard::opt_slice_mut(dr.lookups, dr.nlookups as usize).iter_mut().enumerate() {
             let xd = &x.dim[(xt_dim as usize) + li];
             lk.key_attr_slot.fill(-1);
             for c in 0..xd.nkeys as usize {
@@ -215,10 +189,7 @@ pub unsafe fn dim_test_open_inner(
                         let ri = (vn.i32s[1] - 1) as usize;
                         let rc = &x.rcol[ri];
                         lk.krcol[c][j] = ri as c_int;
-                        kpin[j] = CSiftAggPgIn {
-                            typid: rc.typid,
-                            scale: rc.scale,
-                        };
+                        kpin[j] = CSiftAggPgIn { typid: rc.typid, scale: rc.scale };
                         if rc.src == SAGG_SRC_ATTR {
                             lk.k_gdata[c][j] = mcxt_alloc_aligned(
                                 cx,
@@ -227,8 +198,7 @@ pub unsafe fn dim_test_open_inner(
                                 0,
                             )?
                             .cast();
-                            lk.k_gvalid[c][j] =
-                                mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
+                            lk.k_gvalid[c][j] = mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
                         } else if rc.src == SAGG_SRC_DIM {
                             if rc.dim < x.nmain {
                                 dr.need_main_dim |= 1u32 << (rc.dim as u32);
@@ -266,23 +236,17 @@ pub unsafe fn dim_test_open_inner(
             }
             lk.r#match = mcxt_alloc(cx, VEC_LEN * size_of::<u32>(), true)?.cast();
             if let Some(on_spec) = on_specs.next().filter(|p| !p.is_null()) {
-                lk.on_pred =
-                    open_pred(cx, x, on_spec.cast(), params.cast(), &mut dr.need_main_dim)?;
+                lk.on_pred = open_pred(cx, x, on_spec.cast(), params.cast(), &mut dr.need_main_dim)?;
             }
         }
         for md in 0..x.nmain as usize {
             if ((dr.need_main_dim >> md) & 1) != 0 {
                 dr.m_match[md] = mcxt_alloc(cx, VEC_LEN * size_of::<u32>(), true)?.cast();
                 for mk in 0..x.dim[md].nkeys as usize {
-                    dr.m_gdata[md][mk] = mcxt_alloc_aligned(
-                        cx,
-                        VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
-                        SIFT_VEC_ALIGN,
-                        0,
-                    )?
-                    .cast();
-                    dr.m_gvalid[md][mk] =
-                        mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
+                    dr.m_gdata[md][mk] =
+                        mcxt_alloc_aligned(cx, VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?
+                            .cast();
+                    dr.m_gvalid[md][mk] = mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
                 }
             }
         }
@@ -331,21 +295,14 @@ pub unsafe fn dim_test_bind_inner(
     unsafe {
         let x = &*x_ptr;
         let dr = &mut *dr_ptr;
-        for (li, lk) in crate::guard::opt_slice_mut(dr.lookups, dr.nlookups as usize)
-            .iter_mut()
-            .enumerate()
-        {
+        for (li, lk) in crate::guard::opt_slice_mut(dr.lookups, dr.nlookups as usize).iter_mut().enumerate() {
             let xd = &x.dim[(xt_dim as usize) + li];
             for c in 0..xd.nkeys as usize {
                 lk.key_attr_slot[c] = dim_key_slot(xd, c, slot, arg)?;
                 if lk.key_attr_slot[c] >= 0 {
-                    lk.gdata[c] = mcxt_alloc_aligned(
-                        cx,
-                        VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
-                        SIFT_VEC_ALIGN,
-                        0,
-                    )?
-                    .cast();
+                    lk.gdata[c] =
+                        mcxt_alloc_aligned(cx, VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?
+                            .cast();
                 }
                 if !lk.kpg[c].is_null() {
                     let (knin, _, _) = pgexpr_info(lk.kpg[c], ptr::null_mut(), 0)?;
@@ -380,10 +337,7 @@ fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
     unsafe {
         *dst = *src;
         if !dst.data.is_null() {
-            dst.data = dst
-                .data
-                .byte_add(at as usize * sift_gather_width(dst.r#type))
-                .cast();
+            dst.data = dst.data.byte_add(at as usize * sift_gather_width(dst.r#type)).cast();
         }
         if !dst.valid.is_null() {
             dst.valid = dst.valid.add((at / 64) as usize);
@@ -448,10 +402,8 @@ unsafe fn dim_and_match(
     if dim < x.nmain {
         Ok((mdims[dim as usize], dr.m_match[dim as usize]))
     } else {
-        let sm = unsafe {
-            crate::guard::opt_slice(dr.lookups, dr.nlookups as usize)[(dim - dr.xt_dim) as usize]
-                .r#match
-        };
+        let sm =
+            unsafe { crate::guard::opt_slice(dr.lookups, dr.nlookups as usize)[(dim - dr.xt_dim) as usize].r#match };
         Ok((star_dim(star, dim)?, sm))
     }
 }
@@ -473,18 +425,11 @@ unsafe fn probe_main_dims(
                 continue;
             }
             mdims[md] = star_dim(star, md as i32)?;
-            if mdims[md]
-                .as_ref()
-                .is_none_or(|d| d.nrows == 0 && d.lazy.is_null())
-            {
+            if mdims[md].as_ref().is_none_or(|d| d.nrows == 0 && d.lazy.is_null()) {
                 continue;
             }
             let mxd = &x.dim[md];
-            let mut mpr = CSiftStarProbe {
-                key: [ptr::null(); SIFT_STAR_MAX_KEYS],
-                n: cnt as u16,
-                active: mask,
-            };
+            let mut mpr = CSiftStarProbe { key: [ptr::null(); SIFT_STAR_MAX_KEYS], n: cnt as u16, active: mask };
             let mut mkv = [sift_vec_zero(); SIFT_STAR_MAX_KEYS];
             for mk in 0..mxd.nkeys as usize {
                 gather_bound_fact_col(
@@ -524,12 +469,7 @@ unsafe fn eval_pred(
         for i in 0..nin as usize {
             let c = &pr.col[i];
             if c.src == SAGG_SRC_ELEM {
-                slice_vec(
-                    &mut iv[i],
-                    &crate::guard::opt_slice(ev, c.slot as usize + 1)[c.slot as usize],
-                    at,
-                    cnt,
-                );
+                slice_vec(&mut iv[i], &crate::guard::opt_slice(ev, c.slot as usize + 1)[c.slot as usize], at, cnt);
             } else if c.src == SAGG_SRC_ATTR {
                 sift_vec_gather(
                     &mut iv[i],
@@ -586,19 +526,7 @@ unsafe fn dim_on_pred_cb(
             let mut obs = batch_sel_zero(c.cnt as u16);
             sift_pg_base::guard::copy_opt(mask, obs.mask.as_mut_ptr(), c.cnt.div_ceil(64) as usize);
             let on_pred = &mut *c.on_pred;
-            eval_pred(
-                &*c.x,
-                c.star.cast(),
-                &*c.dr,
-                on_pred,
-                c.ev,
-                c.col,
-                c.idx,
-                c.at,
-                c.cnt,
-                &*c.mdims,
-                &obs,
-            )?;
+            eval_pred(&*c.x, c.star.cast(), &*c.dr, on_pred, c.ev, c.col, c.idx, c.at, c.cnt, &*c.mdims, &obs)?;
             let (_, isnull, vals) = pgexpr_info(on_pred.pg, ptr::null_mut(), 0)?;
             *isnull_out = isnull;
             *vals_out = vals.cast();
@@ -631,11 +559,7 @@ pub unsafe fn dim_test_eval_inner(
         for at in ((lo - (lo % 64))..hi).step_by(VEC_LEN) {
             let cnt = (hi - at).min(VEC_LEN as u32);
             let words = cnt.div_ceil(64) as usize;
-            let idx = if !par.is_null() {
-                par.add(at as usize)
-            } else {
-                row_idx
-            };
+            let idx = if !par.is_null() { par.add(at as usize) } else { row_idx };
             let mut bs = batch_sel_zero(cnt as u16);
             let mask = keep.add((at / 64) as usize);
             bs.mask[..words].copy_from_slice(crate::guard::opt_slice(mask, words));
@@ -654,30 +578,16 @@ pub unsafe fn dim_test_eval_inner(
             }
             let mut mdims = [ptr::null::<CSiftStarDim>(); SIFT_STAR_MAX_DIMS];
             if dr.need_main_dim != 0 {
-                probe_main_dims(
-                    x,
-                    star,
-                    dr,
-                    main_key_slot,
-                    col,
-                    idx,
-                    cnt,
-                    bs.mask.as_ptr(),
-                    &mut mdims,
-                )?;
+                probe_main_dims(x, star, dr, main_key_slot, col, idx, cnt, bs.mask.as_ptr(), &mut mdims)?;
             }
             let mut kv = [sift_vec_zero(); SIFT_STAR_MAX_KEYS];
             for li in 0..dr.nlookups as usize {
-                let (prior, current) =
-                    crate::guard::opt_slice_mut(dr.lookups, dr.nlookups as usize).split_at_mut(li);
+                let (prior, current) = crate::guard::opt_slice_mut(dr.lookups, dr.nlookups as usize).split_at_mut(li);
                 let lk = &mut current[0];
                 let dim_idx = dr.xt_dim + li as c_int;
                 let xd = &x.dim[dim_idx as usize];
                 let dim = star_dim(star, dim_idx)?;
-                if dim
-                    .as_ref()
-                    .is_some_and(|d| d.nrows > 0 || !d.lazy.is_null())
-                {
+                if dim.as_ref().is_some_and(|d| d.nrows > 0 || !d.lazy.is_null()) {
                     let mut pr = CSiftStarProbe {
                         key: [ptr::null(); SIFT_STAR_MAX_KEYS],
                         n: cnt as u16,
@@ -709,8 +619,7 @@ pub unsafe fn dim_test_eval_inner(
                                 } else if rc.src == SAGG_SRC_ELEM {
                                     slice_vec(
                                         &mut kin_v[j],
-                                        &crate::guard::opt_slice(ev, rc.slot as usize + 1)
-                                            [rc.slot as usize],
+                                        &crate::guard::opt_slice(ev, rc.slot as usize + 1)[rc.slot as usize],
                                         at,
                                         cnt,
                                     );
@@ -735,18 +644,13 @@ pub unsafe fn dim_test_eval_inner(
                         if xd.fsrc[c] == SAGG_SRC_ELEM {
                             slice_vec(
                                 &mut kv[c],
-                                &crate::guard::opt_slice(ev, xd.fslot[c] as usize + 1)
-                                    [xd.fslot[c] as usize],
+                                &crate::guard::opt_slice(ev, xd.fslot[c] as usize + 1)[xd.fslot[c] as usize],
                                 at,
                                 cnt,
                             );
                         } else if xd.fsrc[c] == SAGG_SRC_DIM {
                             let fd = xd.fdim[c];
-                            let sd = if fd < x.nmain {
-                                mdims[fd as usize]
-                            } else {
-                                star_dim(star, fd)?
-                            };
+                            let sd = if fd < x.nmain { mdims[fd as usize] } else { star_dim(star, fd)? };
                             let sm = if fd < x.nmain {
                                 dr.m_match[fd as usize]
                             } else {
@@ -768,9 +672,7 @@ pub unsafe fn dim_test_eval_inner(
                         } else {
                             let kas = lk.key_attr_slot[c];
                             if kas < 0 || lk.gdata[c].is_null() {
-                                return Err(SiftError::invariant(
-                                    "test_dim key attribute slot is bound",
-                                ));
+                                return Err(SiftError::invariant("test_dim key attribute slot is bound"));
                             }
                             sift_vec_gather(
                                 &mut kv[c],
@@ -814,13 +716,7 @@ pub unsafe fn dim_test_eval_inner(
                     }
                     if xd.mode == SAGG_J_INNER_EQUI {
                         any = 0;
-                        sift_star_apply(
-                            dim,
-                            matches,
-                            ptr::null(),
-                            cnt as u16,
-                            bs.mask.as_mut_ptr(),
-                        );
+                        sift_star_apply(dim, matches, ptr::null(), cnt as u16, bs.mask.as_mut_ptr());
                         for w in 0..words {
                             any |= bs.mask[w];
                             crate::guard::opt_slice_mut(mask, words)[w] &= bs.mask[w];

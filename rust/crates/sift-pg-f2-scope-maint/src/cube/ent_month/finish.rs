@@ -67,13 +67,8 @@ pub unsafe fn sift_rs_f2a_em_get(
         }
         em_hll_add(&mut ar.hll, h64);
         if !ar.drop_part_id {
-            let gk = EmKeyC {
-                entity_id: k.entity_id,
-                part_id: 0,
-                month_id: k.month_id,
-                is_excl: k.is_excl,
-                pad: [0; 3],
-            };
+            let gk =
+                EmKeyC { entity_id: k.entity_id, part_id: 0, month_id: k.month_id, is_excl: k.is_excl, pad: [0; 3] };
             em_hll_add(&mut ar.global_hll, em_hash64(&gk));
         }
         ar.hll_adds = ar.hll_adds.wrapping_add(1);
@@ -98,25 +93,11 @@ pub unsafe fn sift_rs_f2a_em_get(
         let mut cap = ar.cap;
         if ar.n == ar.cap || (u64::from(ar.n) + 1) * 2 > u64::from(ar.ht_cap) {
             let width = em_slot_width(ar);
-            let next_ht = if (u64::from(ar.n) + 1) * 2 > u64::from(ar.ht_cap) {
-                ar.ht_cap * 2
-            } else {
-                ar.ht_cap
-            };
-            let overhead = (next_ht as usize) * size_of::<u32>()
-                + ar.dim_bytes
-                + (ar.nparts as usize) * EM_PART_MEM;
-            let slot_budget = if ar.ndim_all > 0 || ar.nparts > 0 {
-                ar.budget / 2
-            } else {
-                ar.budget
-            };
+            let next_ht = if (u64::from(ar.n) + 1) * 2 > u64::from(ar.ht_cap) { ar.ht_cap * 2 } else { ar.ht_cap };
+            let overhead = (next_ht as usize) * size_of::<u32>() + ar.dim_bytes + (ar.nparts as usize) * EM_PART_MEM;
+            let slot_budget = if ar.ndim_all > 0 || ar.nparts > 0 { ar.budget / 2 } else { ar.budget };
             if ar.n == ar.cap {
-                let grown = if ar.cap == 0 {
-                    64u64
-                } else {
-                    u64::from(ar.cap) * 2
-                };
+                let grown = if ar.cap == 0 { 64u64 } else { u64::from(ar.cap) * 2 };
                 cap = grown.min(u64::from(ar.max_entries)) as u32;
             }
             let ov_nodim = overhead - ar.dim_bytes;
@@ -144,12 +125,8 @@ pub unsafe fn sift_rs_f2a_em_get(
             let sz = (cap as usize) * ar.slot_size;
             ar.cap = cap;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
-            ar.slots = (if ar.slots.is_null() {
-                palloc_huge(sz, false)
-            } else {
-                repalloc_huge(ar.slots.cast(), sz)
-            })
-            .cast::<c_char>();
+            ar.slots = (if ar.slots.is_null() { palloc_huge(sz, false) } else { repalloc_huge(ar.slots.cast(), sz) })
+                .cast::<c_char>();
             if ar.ndim_all > 0 {
                 let dsz = (ar.cap as usize) * (ar.ndim_all as usize) * size_of::<SiftScopeDimC>();
                 ar.slot_dims = (if ar.slot_dims.is_null() {
@@ -208,13 +185,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
         if ar.n > 0 && em_mem_used(ar) > ar.budget {
             sift_rs_f2a_em_spill(a)?;
         }
-        let k = EmKeyC {
-            entity_id,
-            part_id: ar.cur_part_id,
-            month_id,
-            is_excl,
-            pad: [0; 3],
-        };
+        let k = EmKeyC { entity_id, part_id: ar.cur_part_id, month_id, is_excl, pad: [0; 3] };
         let mut slot = ptr::null_mut();
         let st = sift_rs_f2a_em_get(a, k, false, &mut slot);
         if !st.is_ok() || slot.is_null() {
@@ -223,17 +194,13 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
         em_slot_add_cube(ar, slot, sr, map, true)
     }
 }
-unsafe fn em_accept_entity(
-    a: *mut SiftEntityMonthAccC,
-    entity_id: i64,
-) -> Result<bool, sift_host::SiftError> {
+unsafe fn em_accept_entity(a: *mut SiftEntityMonthAccC, entity_id: i64) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         if ar.sparse {
             return Ok(false);
         }
-        if ar.shard_n > 1 && ((entity_id as u64) % u64::from(ar.shard_n)) != u64::from(ar.shard_id)
-        {
+        if ar.shard_n > 1 && ((entity_id as u64) % u64::from(ar.shard_n)) != u64::from(ar.shard_id) {
             return Ok(false);
         }
         ar.calls = ar.calls.wrapping_add(1);
@@ -291,20 +258,13 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
         }
         let ri = row as usize;
         let month_id = if !rr.time.is_null()
-            && (rr.time_null.is_null() || {
-                sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0
-            }) {
+            && (rr.time_null.is_null() || { sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0 })
+        {
             scope_month_of(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri])
         } else {
             SIFT_SCOPE_NO_MONTH
         };
-        let k = EmKeyC {
-            entity_id,
-            part_id: ar.cur_part_id,
-            month_id,
-            is_excl,
-            pad: [0; 3],
-        };
+        let k = EmKeyC { entity_id, part_id: ar.cur_part_id, month_id, is_excl, pad: [0; 3] };
         sift_rs_f2a_em_add_row_key(a, &k, r, row, map)
     }
 }
@@ -368,14 +328,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
             let mt = &*gcr.months;
             if mt.n > 0 {
                 for me in sift_pg_base::guard::opt_slice(mt.e, mt.n.max(0) as usize) {
-                    sift_rs_f2a_em_add_cube_map(
-                        a,
-                        entity_id,
-                        me.month_id,
-                        is_excl,
-                        &me.cube,
-                        gcr.map,
-                    )?;
+                    sift_rs_f2a_em_add_cube_map(a, entity_id, me.month_id, is_excl, &me.cube, gcr.map)?;
                 }
                 return Ok(());
             }
@@ -389,14 +342,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
         }
         if !gcr.all.is_null() {
             if (&*gcr.all).row_count > 0 {
-                return sift_rs_f2a_em_add_cube_map(
-                    a,
-                    entity_id,
-                    SIFT_SCOPE_NO_MONTH,
-                    is_excl,
-                    gcr.all,
-                    gcr.map,
-                );
+                return sift_rs_f2a_em_add_cube_map(a, entity_id, SIFT_SCOPE_NO_MONTH, is_excl, gcr.all, gcr.map);
             }
         }
         Ok(())
@@ -438,8 +384,7 @@ pub unsafe fn sift_rs_f2a_em_finish(
             return Ok(());
         }
         if !ar.drop_part_id && ar.nparts_seen >= 2 && ar.max_entries != u32::MAX {
-            let raw_entries =
-                u64::from(ar.n) + (0..(ar.nruns as usize)).map(|r| ar.runs[r].n).sum::<u64>();
+            let raw_entries = u64::from(ar.n) + (0..(ar.nruns as usize)).map(|r| ar.runs[r].n).sum::<u64>();
             if raw_entries > u64::from(ar.max_entries)
                 || sift_em_hll_estimate(ar.hll.as_ptr()) > f64::from(ar.max_entries) * 0.85
             {
@@ -458,12 +403,7 @@ pub unsafe fn sift_rs_f2a_em_finish(
         sift_rs_f2a_em_out_init(&raw mut eo, out)?;
         let eo = &mut eo;
         let (max_entries, abort_flag, mut ok) = (ar.max_entries, ar.abort_flag, true);
-        let mut status = em_merge(
-            a,
-            0,
-            &mut EmSink::Finish(eo, max_entries, abort_flag),
-            &mut ok,
-        );
+        let mut status = em_merge(a, 0, &mut EmSink::Finish(eo, max_entries, abort_flag), &mut ok);
         em_release_dims(ar, true);
         ar.n = 0;
         ar.last_valid = false;

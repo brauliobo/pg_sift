@@ -6,12 +6,7 @@ use crate::f2::preagg::pdl::test_sql::{
 use crate::host::{sift_part_read_section, sift_part_read_section_bytes};
 use sift_pg_base::guard::opt_slice;
 #[inline]
-unsafe fn sift_part_open(
-    rel: *mut sift_abi::HostRel,
-    header_blk: u32,
-    part_gen: u64,
-    part_id: u32,
-) -> *mut CPart {
+unsafe fn sift_part_open(rel: *mut sift_abi::HostRel, header_blk: u32, part_gen: u64, part_id: u32) -> *mut CPart {
     unsafe { (crate::host::sift_part_open(rel, header_blk, part_gen, part_id)).cast() }
 }
 #[inline]
@@ -27,19 +22,15 @@ use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::test_oracle::{all_reads, sift_rs_test_preagg_cube_diff};
 use crate::c::sift_host_free as host_free;
-use crate::f2::consts::{
-    SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_CONTRIB_NODE, SIFT_TSTRIDE_ROWS,
-};
+use crate::f2::consts::{SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_CONTRIB_NODE, SIFT_TSTRIDE_ROWS};
 use crate::f2::preagg::common::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED};
 use crate::f2::preagg::lookup::orch::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
 use crate::f2::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
-use crate::host::{
-    host_alloc_bytes, sift_dv_granule, sift_horizon_read_unguard, sift_part_section,
-};
+use crate::host::{host_alloc_bytes, sift_dv_granule, sift_horizon_read_unguard, sift_part_section};
 use crate::preagg::derived::abi::SiftDerivedLedger;
 use crate::shared::{
-    CPreaggGran, CPreaggPart, CSiftManifestRead, CSiftPartitionEntry, SiftPartDesc,
-    SiftPreaggGroupHdr, SiftPreaggMeasure,
+    CPreaggGran, CPreaggPart, CSiftManifestRead, CSiftPartitionEntry, SiftPartDesc, SiftPreaggGroupHdr,
+    SiftPreaggMeasure,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -97,8 +88,7 @@ pub struct CTestPreaggRunOut {
     pub cells: c_int,
     pub live: c_int,
 }
-type SiftDerivedPartFn =
-    unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *const SiftPartDesc, *mut c_void);
+type SiftDerivedPartFn = unsafe extern "C" fn(*mut sift_abi::HostRel, u64, *const SiftPartDesc, *mut c_void);
 sift_pg_base::pg_extern! {
     fn sift_manifest_read_range(rel: *mut sift_abi::HostRel, lo: *const u8, hi: *const u8) -> CSiftManifestRead;
 }
@@ -215,34 +205,18 @@ unsafe fn accum_preagg_section(
         let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize);
         agg.version = agg.version.max(i32::from(hdr.version));
         agg.raw_bytes += raw_len as i64;
-        let dist_bytes = if hdr.dist_off != 0 && hdr.dist_off <= raw_len {
-            raw_len - hdr.dist_off
-        } else {
-            0
-        };
-        let cd_size = if layout == WireLayout::LegacyV2 {
-            88u64
-        } else {
-            152u64
-        };
+        let dist_bytes = if hdr.dist_off != 0 && hdr.dist_off <= raw_len { raw_len - hdr.dist_off } else { 0 };
+        let cd_size = if layout == WireLayout::LegacyV2 { 88u64 } else { 152u64 };
         let is_byte_dir = matches!(layout, WireLayout::Compact | WireLayout::Soa);
         let mut cell_bytes = 0u64;
         for k in 0..u64::from(hdr.ncubes) {
             let off = (hdr.cubes_off + k * cd_size) as usize;
             if let Ok(cd) = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize]) {
-                let gdir_last =
-                    cd.gran_dir_off as usize + (hdr.ngranules as usize) * size_of::<u32>();
-                let last = u32::from_le_bytes([
-                    raw[gdir_last],
-                    raw[gdir_last + 1],
-                    raw[gdir_last + 2],
-                    raw[gdir_last + 3],
-                ]);
-                cell_bytes += if !is_byte_dir {
-                    u64::from(last) * (cd.wire_cell_size(layout) as u64)
-                } else {
-                    u64::from(last)
-                };
+                let gdir_last = cd.gran_dir_off as usize + (hdr.ngranules as usize) * size_of::<u32>();
+                let last =
+                    u32::from_le_bytes([raw[gdir_last], raw[gdir_last + 1], raw[gdir_last + 2], raw[gdir_last + 3]]);
+                cell_bytes +=
+                    if !is_byte_dir { u64::from(last) * (cd.wire_cell_size(layout) as u64) } else { u64::from(last) };
             }
         }
         agg.dist_bytes += dist_bytes as i64;
@@ -251,12 +225,7 @@ unsafe fn accum_preagg_section(
         host_free(raw_ptr);
     }
 }
-unsafe fn accum_soa_section(
-    rel: *mut sift_abi::HostRel,
-    part: *const CPart,
-    tag: u16,
-    agg: &mut CPreaggSoaInfoAgg,
-) {
+unsafe fn accum_soa_section(rel: *mut sift_abi::HostRel, part: *const CPart, tag: u16, agg: &mut CPreaggSoaInfoAgg) {
     unsafe {
         let sec = sift_part_section(part.cast(), tag);
         if sec.is_null() {
@@ -268,11 +237,7 @@ unsafe fn accum_soa_section(
         let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize);
         agg.parts += 1;
         agg.version = agg.version.max(i32::from(hdr.version));
-        let cd_size = if layout == WireLayout::LegacyV2 {
-            88u64
-        } else {
-            152u64
-        };
+        let cd_size = if layout == WireLayout::LegacyV2 { 88u64 } else { 152u64 };
         for k in 0..u64::from(hdr.ncubes) {
             let off = (hdr.cubes_off + k * cd_size) as usize;
             let Ok(cd) = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize]) else {
@@ -355,16 +320,10 @@ unsafe extern "C" fn visit_soa_cb(
         }
     })
 }
-pub unsafe fn sift_rs_test_preagg_storage_breakdown(
-    rel: *mut sift_abi::HostRel,
-    agg_out: *mut CPreaggBreakdownAgg,
-) {
+pub unsafe fn sift_rs_test_preagg_storage_breakdown(rel: *mut sift_abi::HostRel, agg_out: *mut CPreaggBreakdownAgg) {
     unsafe { sift_test_for_each_part(rel, visit_breakdown_cb, agg_out.cast()) };
 }
-pub unsafe fn sift_rs_test_preagg_soa_info(
-    rel: *mut sift_abi::HostRel,
-    agg_out: *mut CPreaggSoaInfoAgg,
-) {
+pub unsafe fn sift_rs_test_preagg_soa_info(rel: *mut sift_abi::HostRel, agg_out: *mut CPreaggSoaInfoAgg) {
     unsafe { sift_test_for_each_part(rel, visit_soa_cb, agg_out.cast()) };
 }
 pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
@@ -469,11 +428,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         } else {
             ptr::null_mut()
         };
-        let dg = if !dv.is_null() {
-            sift_dv_granule(dv, g)
-        } else {
-            ptr::null()
-        };
+        let dg = if !dv.is_null() { sift_dv_granule(dv, g) } else { ptr::null() };
         let mut gd = CSiftGranuleDesc::default();
         let rec = sift_part_read_granule(rel, p, g, &mut gd);
         let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
@@ -495,14 +450,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         sift_preagg_gran_read(rel, pp, k, g, &mut gran);
         let reads = all_reads();
         let cd = &(*pp).cube[k as usize];
-        if !sift_preagg_v2_subtract(
-            cd,
-            &mut gran,
-            (&raw const v),
-            dg.rows,
-            dg.ndead as u16,
-            &reads,
-        ) {
+        if !sift_preagg_v2_subtract(cd, &mut gran, (&raw const v), dg.rows, dg.ndead as u16, &reads) {
             o.fallback = true;
             o.ndead = dg.ndead;
             o.nrows = c_int::from(gd.nrows);
@@ -551,8 +499,7 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
                 if !ok {
                     break;
                 }
-                let first = i64::from(g) * (SIFT_GRANULE_ROWS as i64)
-                    + i64::from(k) * i64::from(SIFT_TSTRIDE_ROWS);
+                let first = i64::from(g) * (SIFT_GRANULE_ROWS as i64) + i64::from(k) * i64::from(SIFT_TSTRIDE_ROWS);
                 let end = (first + i64::from(SIFT_TSTRIDE_ROWS))
                     .min(i64::from(g) * (SIFT_GRANULE_ROWS as i64) + i64::from(cnt));
                 let s = &st_s[k as usize];

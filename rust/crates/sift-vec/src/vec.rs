@@ -5,8 +5,8 @@ pub(crate) use crate::str_view::DictView;
 pub use crate::str_view::{STRVIEW_INLINE_MAX, StrView};
 pub(crate) use crate::types::NanMask;
 pub use crate::types::{
-    BitMask2048, ELEM_KIND_JNULL, Interval16, Num256, PgDatum, PgTypeMeta, SEL_SLACK, Uuid16,
-    VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS, Validity, vec_word_count,
+    BitMask2048, ELEM_KIND_JNULL, Interval16, Num256, PgDatum, PgTypeMeta, SEL_SLACK, Uuid16, VEC_ALIGN, VEC_LEN,
+    VEC_PAD, VEC_WORDS, Validity, vec_word_count,
 };
 
 /// Constant scalar column value (`ColData::Const`).
@@ -63,32 +63,14 @@ pub enum ColData<'a> {
     I32(&'a [i32]),
     I64(&'a [i64]),
     F64(&'a [f64]),
-    Num64 {
-        vals: &'a [i64],
-        scale: i16,
-        nan: NanMask<'a>,
-    },
-    Num128 {
-        vals: &'a [i128],
-        scale: i16,
-        nan: NanMask<'a>,
-    },
-    Num256 {
-        vals: &'a [Num256],
-        scale: i16,
-        nan: NanMask<'a>,
-    },
+    Num64 { vals: &'a [i64], scale: i16, nan: NanMask<'a> },
+    Num128 { vals: &'a [i128], scale: i16, nan: NanMask<'a> },
+    Num256 { vals: &'a [Num256], scale: i16, nan: NanMask<'a> },
     Uuid(&'a [Uuid16]),
     Interval(&'a [Interval16]),
     Str(&'a [StrView<'a>]),
-    Dict32 {
-        codes: &'a [u32],
-        dict: DictView<'a>,
-    },
-    Datum {
-        vals: &'a [PgDatum],
-        meta: PgTypeMeta,
-    },
+    Dict32 { codes: &'a [u32], dict: DictView<'a> },
+    Datum { vals: &'a [PgDatum], meta: PgTypeMeta },
     Const(ConstVal<'a>),
 }
 
@@ -123,9 +105,7 @@ impl<'a> ColData<'a> {
     #[inline]
     pub const fn scale(&self) -> i16 {
         match self {
-            Self::Num64 { scale, .. } | Self::Num128 { scale, .. } | Self::Num256 { scale, .. } => {
-                *scale
-            }
+            Self::Num64 { scale, .. } | Self::Num128 { scale, .. } | Self::Num256 { scale, .. } => *scale,
             Self::Const(ConstVal::Num64 { scale, .. } | ConstVal::Num128 { scale, .. }) => *scale,
             _ => 0,
         }
@@ -156,9 +136,7 @@ impl<'a> ColVec<'a> {
         if let ColData::Const(c) = self.data
             && matches!(
                 c,
-                ConstVal::Null
-                    | ConstVal::Num64 { is_nan: true, .. }
-                    | ConstVal::Num128 { is_nan: true, .. }
+                ConstVal::Null | ConstVal::Num64 { is_nan: true, .. } | ConstVal::Num128 { is_nan: true, .. }
             )
         {
             return false;
@@ -168,9 +146,7 @@ impl<'a> ColVec<'a> {
 
     #[inline]
     pub fn nan_at(&self, row: usize) -> bool {
-        if let ColData::Const(
-            ConstVal::Num64 { is_nan: true, .. } | ConstVal::Num128 { is_nan: true, .. },
-        ) = self.data
+        if let ColData::Const(ConstVal::Num64 { is_nan: true, .. } | ConstVal::Num128 { is_nan: true, .. }) = self.data
         {
             return self.valid.is_valid(row);
         }
@@ -191,9 +167,7 @@ impl<'a> ColVec<'a> {
             ColData::Const(ConstVal::Bool(b)) => Some(i64::from(b)),
             ColData::Const(ConstVal::I32(x)) => Some(i64::from(x)),
             ColData::Const(ConstVal::I64(x)) => Some(x),
-            ColData::Const(ConstVal::Num64 {
-                val, is_nan: false, ..
-            }) => Some(val),
+            ColData::Const(ConstVal::Num64 { val, is_nan: false, .. }) => Some(val),
             _ => None,
         }
     }
@@ -213,11 +187,7 @@ impl<'a> ColVec<'a> {
 
     /// Reads a string cell (`Str`, `Dict32`, or `Const::Str`) into a byte slice.
     #[inline]
-    pub fn str_at<'b>(
-        &'b self,
-        row: usize,
-        inline_buf: &'b mut [u8; STRVIEW_INLINE_MAX],
-    ) -> Option<&'b [u8]> {
+    pub fn str_at<'b>(&'b self, row: usize, inline_buf: &'b mut [u8; STRVIEW_INLINE_MAX]) -> Option<&'b [u8]> {
         if !self.valid_at(row) {
             return None;
         }

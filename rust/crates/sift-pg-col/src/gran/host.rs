@@ -2,12 +2,12 @@ use crate::host::types::CLoadDictFn;
 use crate::leaves::granules;
 use crate::pg_prim::sift_cpg_pfree;
 use crate::{
-    host::types::CArena, host::types::CArenaErr, host::types::CArenaScope, host::types::CCTest,
-    host::types::CR3ColDef, host::types::CStrMemo,
+    host::types::CArena, host::types::CArenaErr, host::types::CArenaScope, host::types::CCTest, host::types::CR3ColDef,
+    host::types::CStrMemo,
 };
 use crate::{
-    host::types::CChunk, host::types::CChunkOpts, host::types::CGranulePartDict,
-    host::types::CGranuleView, host::types::CPartDicts, host::types::CPromoPrefix,
+    host::types::CChunk, host::types::CChunkOpts, host::types::CGranulePartDict, host::types::CGranuleView,
+    host::types::CPartDicts, host::types::CPromoPrefix,
 };
 use crate::{host::types::CColIn, host::types::CColPred, host::types::CPartBuf};
 use core::ffi::{c_char, c_int, c_void};
@@ -28,11 +28,7 @@ pub unsafe fn sift_f2d_gran_part_buf_reset(b: *mut CPartBuf) {
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_gran_part_buf_zero(
-    b: *mut CPartBuf,
-    n: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_f2d_gran_part_buf_zero(b: *mut CPartBuf, n: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { granules::sift_cm_gran_part_buf_zero(b.cast(), n, err) }
 }
 #[inline]
@@ -49,26 +45,14 @@ pub unsafe fn sift_f2d_gran_cc_decode_strs_dict_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        granules::sift_cm_gran_cc_decode_strs_dict(
-            blob,
-            u64::from(len),
-            i64::from(cnt),
-            off,
-            bytes,
-            ptr::null(),
-            err,
-        )
+        granules::sift_cm_gran_cc_decode_strs_dict(blob, u64::from(len), i64::from(cnt), off, bytes, ptr::null(), err)
     }
 }
 #[inline]
 pub unsafe fn sift_f2d_gran_part_dict_load_fn() -> CLoadDictFn {
     unsafe {
         let c_res = granules::sift_cm_gran_part_dict_load_fn();
-        if c_res.is_null() {
-            None
-        } else {
-            Some(*(&raw const c_res).cast())
-        }
+        if c_res.is_null() { None } else { Some(*(&raw const c_res).cast()) }
     }
 }
 #[inline]
@@ -77,10 +61,7 @@ pub unsafe fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
     let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(c_b0, u64::from(xid)) };
     c_res
 }
-pub unsafe fn sift_f2d_gran_range_zone_types(
-    rel: *mut sift_abi::HostRel,
-    rows: *const c_void,
-) -> *mut u32 {
+pub unsafe fn sift_f2d_gran_range_zone_types(rel: *mut sift_abi::HostRel, rows: *const c_void) -> *mut u32 {
     unsafe {
         if granules::sift_cm_range_attribute(rel.cast(), 0).is_index {
             return ptr::null_mut();
@@ -91,25 +72,17 @@ pub unsafe fn sift_f2d_gran_range_zone_types(
             return ptr::null_mut();
         }
         let mut eb = SiftErrBuf::default();
-        let types = sift_f2d_scope_alloc(
-            (ncol_ids as usize) * core::mem::size_of::<u32>(),
-            true,
-            &mut eb,
-        )
-        .cast::<u32>();
+        let types =
+            sift_f2d_scope_alloc((ncol_ids as usize) * core::mem::size_of::<u32>(), true, &mut eb).cast::<u32>();
         if types.is_null() {
             return ptr::null_mut();
         }
         let mut any = false;
-        for (col, &id) in (sift_pg_base::guard::opt_slice(col_ids, ncol_ids.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
+        for (col, &id) in (sift_pg_base::guard::opt_slice(col_ids, ncol_ids.max(0) as usize)).iter().enumerate() {
             if id.attnum == 0 || id.path_hash16 != 0 {
                 continue;
             }
-            let ty =
-                granules::sift_cm_range_attribute(rel.cast(), i64::from(id.attnum)).type_oid as u32;
+            let ty = granules::sift_cm_range_attribute(rel.cast(), i64::from(id.attnum)).type_oid as u32;
             if matches!(ty, 3912 | 3908 | 3910) {
                 types.add(col).write(ty);
                 any = true;
@@ -128,31 +101,16 @@ pub unsafe fn sift_f2d_gran_col_range_span(image: *const u64, lo: &mut i64, hi: 
     unsafe { crate::host::sys::sift_col_range_span(image as usize, lo, hi) }
 }
 #[inline]
-pub unsafe fn part_buf_append(
-    buf: *mut CPartBuf,
-    data: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn part_buf_append(buf: *mut CPartBuf, data: *const u8, len: u64) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::host_result!(sift_r3_part_buf_append(buf, data, len)) }
 }
-pub unsafe fn sift_r3_part_buf_append(
-    b: *mut CPartBuf,
-    data: *const u8,
-    len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_part_buf_append(b: *mut CPartBuf, data: *const u8, len: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { granules::sift_cm_part_buf_append(b.cast(), data as *mut _, len, err) }
 }
 #[inline]
-pub unsafe fn sift_r3_alloc_aligned(
-    bytes: usize,
-    align: usize,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
+pub unsafe fn sift_r3_alloc_aligned(bytes: usize, align: usize, err: &mut SiftErrBuf) -> *mut c_void {
     let mut c_res = ptr::null_mut();
-    if unsafe { granules::sift_cm_alloc_aligned(bytes as u64, align as u64, &mut c_res, err) }
-        == SiftStatus::Ok
-    {
+    if unsafe { granules::sift_cm_alloc_aligned(bytes as u64, align as u64, &mut c_res, err) } == SiftStatus::Ok {
         c_res
     } else {
         ptr::null_mut()
@@ -168,17 +126,7 @@ pub unsafe fn sift_r3_cc_decode_strs_dict_try(
     bytes: *mut *mut c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        granules::sift_cm_gran_cc_decode_strs_dict(
-            blob,
-            len as u64,
-            i64::from(n),
-            off,
-            bytes,
-            ddict,
-            err,
-        )
-    }
+    unsafe { granules::sift_cm_gran_cc_decode_strs_dict(blob, len as u64, i64::from(n), off, bytes, ddict, err) }
 }
 #[inline]
 pub unsafe fn sift_r3_f2_icontains_utf8_try(
@@ -193,21 +141,11 @@ pub unsafe fn sift_r3_f2_icontains_utf8_try(
     SiftStatus::Ok
 }
 #[inline]
-pub unsafe fn sift_r3_f2_str_verdict_try(
-    p: *const CColPred,
-    s: *const c_char,
-    len: u32,
-    out: &mut c_int,
-) {
+pub unsafe fn sift_r3_f2_str_verdict_try(p: *const CColPred, s: *const c_char, len: u32, out: &mut c_int) {
     unsafe { *out = crate::host::f2::sift_f2_str_verdict(p.cast(), s, len) as i32 };
 }
 #[inline]
-pub unsafe fn sift_r3_f2_str_pred_try(
-    p: *const CColPred,
-    s: *const c_char,
-    len: u32,
-    out: &mut bool,
-) {
+pub unsafe fn sift_r3_f2_str_pred_try(p: *const CColPred, s: *const c_char, len: u32, out: &mut bool) {
     unsafe { *out = crate::host::f2::sift_f2_str_pred(p.cast(), s, len) };
 }
 const _: fn(*const CColIn) = |_| {};

@@ -8,39 +8,34 @@ use std::ffi::CString;
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, MaintKind, PacerTier, SkipReason, SlotState};
 use sift_pg_runtime::runtime::maint::pick::{CAdmission, sift_maint_runnable, sift_rs_maint_pick};
 use sift_pg_runtime::runtime::maint::pick_admit::{
-    sift_rs_maint_admission, sift_rs_maint_admission_blocker, sift_rs_maint_due_soon_idx,
-    sift_rs_maint_has_due_p0, sift_rs_maint_needs_worker,
+    sift_rs_maint_admission, sift_rs_maint_admission_blocker, sift_rs_maint_due_soon_idx, sift_rs_maint_has_due_p0,
+    sift_rs_maint_needs_worker,
 };
 use sift_pg_runtime::runtime::maint::policy::{
-    CCrashReapEvent, CHorizonSample, CStandbyHorizon, CStandbyResult, CWalSenderSample,
-    SiftRsCrashBeginArgs, SiftRsCrashReapLeftoversArgs, SiftRsCrashWalkRelArgs,
-    sift_f2_pace_deadline_us, sift_horizon_ring_init, sift_horizon_ring_record,
-    sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
-    sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel, sift_rs_f2_pace_units,
-    sift_rs_f2_step_budget, sift_rs_horizon_ring_lagged, sift_rs_horizon_wraparound_urgent,
-    sift_rs_standby_evaluate, sift_rs_vacuum_parallel_defer, sift_rs_vacuum_rewrite_budget,
-    sift_rs_vacuum_rewrite_cap, sift_rs_wal_reserve,
+    CCrashReapEvent, CHorizonSample, CStandbyHorizon, CStandbyResult, CWalSenderSample, SiftRsCrashBeginArgs,
+    SiftRsCrashReapLeftoversArgs, SiftRsCrashWalkRelArgs, sift_f2_pace_deadline_us, sift_horizon_ring_init,
+    sift_horizon_ring_record, sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
+    sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel, sift_rs_f2_pace_units, sift_rs_f2_step_budget,
+    sift_rs_horizon_ring_lagged, sift_rs_horizon_wraparound_urgent, sift_rs_standby_evaluate,
+    sift_rs_vacuum_parallel_defer, sift_rs_vacuum_rewrite_budget, sift_rs_vacuum_rewrite_cap, sift_rs_wal_reserve,
 };
 use sift_pg_runtime::runtime::maint::reap::{
-    CReapClaimOut, CReapOwners, CWorkerTicket, SiftRsMaintCollectOwnerPidsArgs,
-    SiftRsMaintReapDeadArgs, SiftRsMaintWorkerStartedArgs, sift_rs_maint_collect_owner_pids,
-    sift_rs_maint_heat, sift_rs_maint_heat_decay_due, sift_rs_maint_heat_note,
-    sift_rs_maint_kind_backoff_us, sift_rs_maint_reap_dead, sift_rs_maint_worker_started,
+    CReapClaimOut, CReapOwners, CWorkerTicket, SiftRsMaintCollectOwnerPidsArgs, SiftRsMaintReapDeadArgs,
+    SiftRsMaintWorkerStartedArgs, sift_rs_maint_collect_owner_pids, sift_rs_maint_heat, sift_rs_maint_heat_decay_due,
+    sift_rs_maint_heat_note, sift_rs_maint_kind_backoff_us, sift_rs_maint_reap_dead, sift_rs_maint_worker_started,
 };
 use sift_pg_runtime::runtime::maint::sched::{
-    CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold,
-    CMaintShmemView, CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor,
-    SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE,
-    SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
-    SIFT_REFRESH_BUILDING_FAST, sift_maint_rel_bucket, sift_rs_maint_clean_get,
-    sift_rs_maint_clean_set, sift_rs_maint_evict_victim, sift_rs_maint_idx_init,
-    sift_rs_maint_idx_insert, sift_rs_maint_idx_remove, sift_rs_maint_tail_get,
-    sift_rs_maint_tail_set,
+    CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold, CMaintShmemView,
+    CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor, SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH,
+    SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE, SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
+    SIFT_REFRESH_BUILDING_FAST, sift_maint_rel_bucket, sift_rs_maint_clean_get, sift_rs_maint_clean_set,
+    sift_rs_maint_evict_victim, sift_rs_maint_idx_init, sift_rs_maint_idx_insert, sift_rs_maint_idx_remove,
+    sift_rs_maint_tail_get, sift_rs_maint_tail_set,
 };
 use sift_pg_runtime::runtime::pacer::{
-    CPaceLoad, sift_pacer_decide, sift_pacer_delay_ms, sift_rs_pacer_cold_turn,
-    sift_rs_pacer_cpu_slots, sift_rs_pacer_feed_fg, sift_rs_pacer_rel_wal_boost_pct,
-    sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps, sift_rs_pacer_worker_budget_bytes,
+    CPaceLoad, sift_pacer_decide, sift_pacer_delay_ms, sift_rs_pacer_cold_turn, sift_rs_pacer_cpu_slots,
+    sift_rs_pacer_feed_fg, sift_rs_pacer_rel_wal_boost_pct, sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps,
+    sift_rs_pacer_worker_budget_bytes,
 };
 
 #[unsafe(no_mangle)]
@@ -49,13 +44,7 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
 #[test]
 fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
     // 1. Pacer decision & delay & WAL rate
-    let load = CPaceLoad {
-        active_oltp: 8,
-        cpu_slots: 8,
-        lat_ewma_us: 1000,
-        lat_base_us: 1000,
-        lock_yields: 0,
-    };
+    let load = CPaceLoad { active_oltp: 8, cpu_slots: 8, lat_ewma_us: 1000, lat_base_us: 1000, lock_yields: 0 };
     // SAFETY: valid stack `CPaceLoad` and `CPaceDecision`.
     let dec = unsafe { sift_pacer_decide(&load) };
     assert_eq!(dec.mode, 2); // THROTTLED
@@ -68,10 +57,7 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
     assert_eq!(sift_rs_pacer_cpu_slots(8), 7);
     assert_eq!(sift_rs_pacer_rel_wal_boost_pct(1_000_000, 100_000), 200);
     assert_eq!(sift_rs_pacer_wal_rate_kbps(0, 0, false, 100, true, 0), 4096);
-    assert_eq!(
-        sift_rs_pacer_worker_budget_bytes(64 << 20, 4, 2, 1, 1 << 20),
-        8 << 20
-    );
+    assert_eq!(sift_rs_pacer_worker_budget_bytes(64 << 20, 4, 2, 1, 1 << 20), 8 << 20);
 
     let mut ewma = 0u64;
     let mut base = 0u64;
@@ -85,20 +71,9 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
         sift_rs_pacer_feed_fg(&mut ewma, &mut base, &mut ts, 5000, 100);
         assert_eq!(ewma, 5000);
         assert_eq!(base, 5000);
-        assert!(sift_rs_pacer_should_yield(
-            starved.as_ptr(),
-            PacerTier::P2 as u32,
-            1000,
-            1_500_000
-        ));
-        assert_eq!(
-            sift_rs_pacer_cold_turn(&mut since, &mut until, false, true, 10_000, &mut pass),
-            2
-        );
-        assert_eq!(
-            sift_rs_pacer_cold_turn(&mut since, &mut until, false, true, until as i64, &mut pass),
-            1
-        );
+        assert!(sift_rs_pacer_should_yield(starved.as_ptr(), PacerTier::P2 as u32, 1000, 1_500_000));
+        assert_eq!(sift_rs_pacer_cold_turn(&mut since, &mut until, false, true, 10_000, &mut pass), 2);
+        assert_eq!(sift_rs_pacer_cold_turn(&mut since, &mut until, false, true, until as i64, &mut pass), 1);
     }
 
     // 2. Horizon ring, WAL reserve, standby, vacuum policy
@@ -124,11 +99,7 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
         let due = sift_rs_wal_reserve(&mut bucket, 1_000_000, 1024 * 1024, 1024);
         assert!(due > 1_000_000);
     }
-    assert!(sift_rs_horizon_wraparound_urgent(
-        200_000_000,
-        10,
-        200_000_000
-    ));
+    assert!(sift_rs_horizon_wraparound_urgent(200_000_000, 10, 200_000_000));
     assert_eq!(sift_f2_pace_deadline_us(1000, 5000, 2, 10), 21_000);
     assert_eq!(sift_rs_f2_step_budget(true), 32 << 20);
     assert_eq!(sift_rs_vacuum_rewrite_cap(64), 64 << 20);
@@ -220,10 +191,7 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
             }),
             0
         );
-        assert_eq!(
-            sift_rs_crash_end(cdir.as_ptr(), 0, err_buf.as_mut_ptr(), err_buf.len()),
-            0
-        );
+        assert_eq!(sift_rs_crash_end(cdir.as_ptr(), 0, err_buf.as_mut_ptr(), err_buf.len()), 0);
         assert_eq!(
             sift_rs_crash_count_delete(
                 cdir.as_ptr(),
@@ -367,34 +335,18 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
         assert!(sift_rs_maint_has_due_p0(&view, 5, 2000));
         assert!(sift_rs_maint_due_soon_idx(&view, 5, 2000));
         assert!(sift_rs_maint_needs_worker(&view, 5, true, 2000));
-        assert_eq!(
-            sift_rs_maint_pick(&view, 5, true, false, 2000, 0, ptr::null()),
-            0
-        );
+        assert_eq!(sift_rs_maint_pick(&view, 5, true, false, 2000, 0, ptr::null()), 0);
         assert_eq!(sift_rs_maint_evict_victim(&view, 20_000), 0);
 
-        let mut adm = CAdmission {
-            claims: [0; 4 * MAX_WORKERS],
-            mask: 0,
-            derived_avail: 0,
-            now: 0,
-        };
+        let mut adm = CAdmission { claims: [0; 4 * MAX_WORKERS], mask: 0, derived_avail: 0, now: 0 };
         sift_rs_maint_admission(&view, 2000, &mut adm);
-        assert_eq!(
-            sift_rs_maint_admission_blocker(&view, &adm, 0),
-            SkipReason::None as u32
-        );
+        assert_eq!(sift_rs_maint_admission_blocker(&view, &adm, 0), SkipReason::None as u32);
         assert_eq!(sift_rs_maint_idx_remove(&view, 0), -1);
 
         // Worker start + reap + heat
         let mut active_w = 0u32;
         let mut lease_lapsed = 0u64;
-        let t = CWorkerTicket {
-            worker: 0,
-            generation: 1,
-            pool: 0,
-            session_launched: 0,
-        };
+        let t = CWorkerTicket { worker: 0, generation: 1, pool: 0, session_launched: 0 };
         worker[0].generation = 1;
         assert!(sift_rs_maint_worker_started(SiftRsMaintWorkerStartedArgs {
             workers: &mut worker[0],
@@ -407,12 +359,7 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
             procno: 1
         }));
         assert_eq!(active_w, 1);
-        let mut owners = CReapOwners {
-            gen_seen: 0,
-            lapsed: false,
-            _pad: [0; 3],
-            worker_gen: [-1; MAX_WORKERS],
-        };
+        let mut owners = CReapOwners { gen_seen: 0, lapsed: false, _pad: [0; 3], worker_gen: [-1; MAX_WORKERS] };
         let mut pids = [0i32; 16];
         assert_eq!(
             sift_rs_maint_collect_owner_pids(SiftRsMaintCollectOwnerPidsArgs {
@@ -432,10 +379,7 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
         );
         assert_eq!(pids[0], 9001);
         let dead = [9001i32];
-        let mut rout_claims = [CReapClaimOut {
-            slot_idx: 0,
-            backoff_us: 0,
-        }; 4];
+        let mut rout_claims = [CReapClaimOut { slot_idx: 0, backoff_us: 0 }; 4];
         let _ = sift_rs_maint_reap_dead(SiftRsMaintReapDeadArgs {
             workers: worker.as_mut_ptr(),
             active_workers: &mut active_w,
@@ -454,10 +398,7 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
             reap_claims_cap: 4,
         });
         assert_eq!(active_w, 0);
-        assert_eq!(
-            sift_rs_maint_kind_backoff_us(MaintKind::SlabFlush as u8, 1, 1000),
-            2_000_000
-        );
+        assert_eq!(sift_rs_maint_kind_backoff_us(MaintKind::SlabFlush as u8, 1, 1000), 2_000_000);
 
         let mut heat = [0u32; 1024];
         let mut decayed = 0u64;
@@ -470,11 +411,7 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
         // Tail cursor + clean stamp
         let mut tslots = [CMaintTailSlot::default(); 64];
         let mut tnext = 0u32;
-        let mut tc = CTailCursor {
-            progress: true,
-            cycle_hw: 88,
-            ..CTailCursor::default()
-        };
+        let mut tc = CTailCursor { progress: true, cycle_hw: 88, ..CTailCursor::default() };
         let mut tc_out = CTailCursor::default();
         sift_rs_maint_tail_set(tslots.as_mut_ptr(), &mut tnext, 5, 100, &tc);
         sift_rs_maint_tail_get(tslots.as_ptr(), 5, 100, &mut tc_out);
@@ -482,22 +419,10 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
         tc.progress = false;
         sift_rs_maint_tail_set(tslots.as_mut_ptr(), &mut tnext, 5, 100, &tc);
 
-        let st = CMaintCleanStamp {
-            db: 5,
-            spc: 1663,
-            relnum: 777,
-            high_water: 12,
-            ..CMaintCleanStamp::default()
-        };
+        let st = CMaintCleanStamp { db: 5, spc: 1663, relnum: 777, high_water: 12, ..CMaintCleanStamp::default() };
         let mut st_out = CMaintCleanStamp::default();
         sift_rs_maint_clean_set(ptr::null_mut(), ptr::null_mut(), &st);
-        assert!(sift_rs_maint_clean_get(
-            ptr::null(),
-            5,
-            1663,
-            777,
-            &mut st_out
-        ));
+        assert!(sift_rs_maint_clean_get(ptr::null(), 5, 1663, 777, &mut st_out));
         assert_eq!(st_out.high_water, 12);
     }
 }
@@ -645,25 +570,13 @@ fn maint_derived_building_fast_no_starvation() {
         sift_rs_maint_idx_insert(&view, 1, -1);
 
         // PICK_BEST (0): slot 0 already had a quantum, so older slot 1 must not starve.
-        assert_eq!(
-            sift_rs_maint_pick(&view, 5, true, false, 3000, 0, ptr::null()),
-            1
-        );
+        assert_eq!(sift_rs_maint_pick(&view, 5, true, false, 3000, 0, ptr::null()), 1);
         // Also verify heap-backed bucket_oldest path (db == 0).
-        assert_eq!(
-            sift_rs_maint_pick(&view, 0, true, false, 3000, 0, ptr::null()),
-            1
-        );
+        assert_eq!(sift_rs_maint_pick(&view, 0, true, false, 3000, 0, ptr::null()), 1);
 
         // When slot 0 has quanta == 0, it retains initial-admission priority.
         slots[0].quanta = 0;
-        assert_eq!(
-            sift_rs_maint_pick(&view, 5, true, false, 3000, 0, ptr::null()),
-            0
-        );
-        assert_eq!(
-            sift_rs_maint_pick(&view, 0, true, false, 3000, 0, ptr::null()),
-            0
-        );
+        assert_eq!(sift_rs_maint_pick(&view, 5, true, false, 3000, 0, ptr::null()), 0);
+        assert_eq!(sift_rs_maint_pick(&view, 0, true, false, 3000, 0, ptr::null()), 0);
     }
 }

@@ -52,9 +52,7 @@ pub fn rel_has_scope_pairs_index(
                         let nspecs = summary::spec_count(ix)? as i32;
                         let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
                         for ord in 0..nspecs {
-                            let nlegs =
-                                summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())?
-                                    as i32;
+                            let nlegs = summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())? as i32;
                             for leg in legs.iter().take(nlegs.max(0) as usize) {
                                 if leg.rel == cand_relid {
                                     found = true;
@@ -75,10 +73,7 @@ pub fn rel_has_scope_pairs_index(
     }
     Ok(false)
 }
-pub fn cover_semi_rel_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn cover_semi_rel_ok(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if plain_relation(root, rel.cast())? {
         return Ok(nodes::rel_security_ok(root.cast(), rel)? != 0);
     }
@@ -87,21 +82,11 @@ pub fn cover_semi_rel_ok(
     let r0 = scope_pg::range_entry(rte)?;
     let r3 = scope_pg::relation_shape(rel)?;
     let r0_info = scope_pg::relation_base(rel)?;
-    if (r0.0 & 0xF) != 2
-        || (r0.0 & (256 | 32)) != 0
-        || (r3.0 & 1) == 0
-        || r0_info.2 != 0
-        || r3.2 != 0
-        || r0.1 == 0
-    {
+    if (r0.0 & 0xF) != 2 || (r0.0 & (256 | 32)) != 0 || (r3.0 & 1) == 0 || r0_info.2 != 0 || r3.2 != 0 || r0.1 == 0 {
         return Ok(false);
     }
     let subroot = crate::pg::node_ptr(scope_pg::relation_size(rel)?[3]);
-    let sub = if !subroot.is_null() {
-        scope_pg::planner_query(subroot)?.0
-    } else {
-        crate::pg::node_ptr(r0.1)
-    };
+    let sub = if !subroot.is_null() { scope_pg::planner_query(subroot)?.0 } else { crate::pg::node_ptr(r0.1) };
     if sub.is_null() {
         return Ok(false);
     }
@@ -189,17 +174,11 @@ pub fn cover_ext(
             }
             111 => {
                 let mut why = ptr::null();
-                out[0] = (sift_agg_scope_match_two_paths(u2p(a), u2p(b), true, &mut why)) as usize
-                    as u64;
+                out[0] = (sift_agg_scope_match_two_paths(u2p(a), u2p(b), true, &mut why)) as usize as u64;
             }
             112 => {
                 let p = &*u2p::<CScopePlan>(a);
-                if !p.route
-                    && !p.spec.topk
-                    && !p.spec.scan
-                    && !p.outer
-                    && !p.pairs.is_null()
-                    && !p.pairs_raw.is_null()
+                if !p.route && !p.spec.topk && !p.spec.scan && !p.outer && !p.pairs.is_null() && !p.pairs_raw.is_null()
                 {
                     let p0 = scope_pg::relation_base(p.pairs.cast())?;
                     let p3 = scope_pg::relation_shape(p.pairs.cast())?;
@@ -234,14 +213,12 @@ pub fn cover_ext(
                     let mv = cat::make_var(pr_id, dv1[0], dv1[1], dv1[2], c as i16 as u64)?;
                     let _ = cat::add_column(pt, mv)?;
                     let _ = cat::cost_target(p.root.cast(), pt)?;
-                    p.member_cover_path =
-                        cat::project_path(p.root.cast(), p.pairs.cast(), p_ch, pt)?.cast();
+                    p.member_cover_path = cat::project_path(p.root.cast(), p.pairs.cast(), p_ch, pt)?.cast();
                     p.spec.has_member_rel = true;
                 }
             }
             114 => {
-                let has_rls =
-                    c != 0 && (scope_pg::query_features(crate::pg::node_ptr(a))?.0 & 8) != 0;
+                let has_rls = c != 0 && (scope_pg::query_features(crate::pg::node_ptr(a))?.0 & 8) != 0;
                 out[0] = u64::from(has_rls || nodes::query_reads_rls(crate::pg::node_ptr(a))? != 0);
             }
             115 => {
@@ -258,11 +235,7 @@ pub fn cover_ext(
                         && !p.spec.has_cover_probe;
                     out[0] = u64::from(ok);
                     out[1] = p.layout.member_col as u64;
-                    out[2] = if ok {
-                        u64::from(opfamily(p, p.layout.member_col)?)
-                    } else {
-                        0
-                    };
+                    out[2] = if ok { u64::from(opfamily(p, p.layout.member_col)?) } else { 0 };
                 } else {
                     out[0] = index_col(p, u2p(b))? as i64 as u64;
                 }
@@ -271,11 +244,8 @@ pub fn cover_ext(
                 let p = &*u2p::<CScopePlan>(a);
                 let rc = scope_pg::constant(b, 0)?;
                 let mut stack = [0i64; 64];
-                let (nvals, vals) = if rc[0] != 0 {
-                    (-1, ptr::null_mut())
-                } else {
-                    route_keys_eval(rc[1] as u32, rc[2], &mut stack)?
-                };
+                let (nvals, vals) =
+                    if rc[0] != 0 { (-1, ptr::null_mut()) } else { route_keys_eval(rc[1] as u32, rc[2], &mut stack)? };
                 if nvals > 0 {
                     let mut ok = true;
                     if !p.key_expr.is_null() && tag((p.key_expr) as usize as u64)? == 2 {
@@ -315,9 +285,7 @@ pub fn cover_ext(
                     let kc_ok = !p.key_expr.is_null()
                         && tag((p.key_expr) as usize as u64)? == 2
                         && scope_pg::constant((p.key_expr) as usize as u64, 0)?[0] == 0;
-                    let has_fn =
-                        exec::host_operation(exec::HostOperation::Scope, p.scope.cast(), 1, [])?[0]
-                            != 2;
+                    let has_fn = exec::host_operation(exec::HostOperation::Scope, p.scope.cast(), 1, [])?[0] != 2;
                     let ok = p.spec.ranged && p.spec.nhi > 0 && has_fn && kc_ok;
                     out[0] = u64::from(ok);
                     out[1] = p.spec.nhi as u64;
@@ -325,10 +293,8 @@ pub fn cover_ext(
                     out[3] = (p.hi_exprs) as usize as u64;
                 } else if c > 0 {
                     let idx = (p.spec.nlo + c - 1) as usize;
-                    out[0] = crate::guard::opt_slice(
-                        p.spec.bound_strat,
-                        (p.spec.nlo + p.spec.nhi) as usize,
-                    )[idx] as i64 as u64;
+                    out[0] = crate::guard::opt_slice(p.spec.bound_strat, (p.spec.nlo + p.spec.nhi) as usize)[idx] as i64
+                        as u64;
                 } else {
                     let kc = scope_pg::constant((p.key_expr) as usize as u64, 0)?;
                     let mut stack = [0i64; 64];
@@ -371,11 +337,7 @@ pub fn cover_ext(
                 }
             }
             121 => {
-                out[0] = u64::from(rel_has_scope_pairs_index(
-                    crate::pg::u64_ptr::<sift_abi::HostPlannerInfo>(a),
-                    b,
-                    c,
-                )?)
+                out[0] = u64::from(rel_has_scope_pairs_index(crate::pg::u64_ptr::<sift_abi::HostPlannerInfo>(a), b, c)?)
             }
             _ => {}
         }
@@ -405,21 +367,13 @@ pub fn match_mat_cte(
     matched_out: *mut *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&cover_ext);
-    if let Some(m) = run_match_mat_cte(
-        &h,
-        (p.cast::<c_void>()) as usize as u64,
-        crate::pg::p2u(legs),
-        nlegs,
-    )? {
+    if let Some(m) = run_match_mat_cte(&h, (p.cast::<c_void>()) as usize as u64, crate::pg::p2u(legs), nlegs)? {
         unsafe { *matched_out = u2p(m) };
         return Ok(true);
     }
     Ok(false)
 }
-pub fn compile_member_cover(
-    p: *mut CScopePlan,
-    clause: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn compile_member_cover(p: *mut CScopePlan, clause: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&cover_ext);
     run_compile_member_cover(&h, p2u(p), p2u(clause))
 }
@@ -479,12 +433,7 @@ pub fn resolve_semi(
         folded_att = att;
     }
     let rels = crate::pg::node_ptr(bms_del(bms_copy(base)?, folded as i32)?);
-    Ok(CSiftScopeSemi {
-        base: u2p(base),
-        rels: rels.cast(),
-        folded,
-        folded_att,
-    })
+    Ok(CSiftScopeSemi { base: u2p(base), rels: rels.cast(), folded, folded_att })
 }
 pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
     unsafe {
@@ -493,10 +442,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
             return Ok(true);
         }
         let crel = rel_at(pl.root.cast(), pl.folded as i32)?;
-        if pl.spec.has_member_rel
-            || pl.spec.has_cover_probe
-            || crel.is_null()
-            || scope_pg::relation_shape(crel)?.3 == 0
+        if pl.spec.has_member_rel || pl.spec.has_cover_probe || crel.is_null() || scope_pg::relation_shape(crel)?.3 == 0
         {
             return Ok(false);
         }
@@ -504,11 +450,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
         let r0 = scope_pg::range_entry(crte)?;
         let (mt, mtm, mco) = if (r0.0 & 0xF) == 2 {
             let subroot = crate::pg::node_ptr(scope_pg::relation_size(crel)?[3]);
-            let sub = if !subroot.is_null() {
-                scope_pg::planner_query(subroot)?.0
-            } else {
-                crate::pg::node_ptr(r0.1)
-            };
+            let sub = if !subroot.is_null() { scope_pg::planner_query(subroot)?.0 } else { crate::pg::node_ptr(r0.1) };
             let te = if !sub.is_null() {
                 let tl = crate::pg::node_ptr(scope_pg::query_shape(sub)?[3]);
                 cat::tle_by_resno(tl, pl.folded_member_att as u64)?
@@ -522,14 +464,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
             if br == 0 && pl.folded_member_att == 1 {
                 let (mut cix, mut ckt) = (0u32, 0u32);
                 let (mut cord, mut ckey) = (0i32, 0i64);
-                if sift_agg_scope_match_union_probe(
-                    sub,
-                    &mut cix,
-                    &mut cord,
-                    &mut ckey,
-                    &mut ckt,
-                    ptr::null_mut(),
-                ) {
+                if sift_agg_scope_match_union_probe(sub, &mut cix, &mut cord, &mut ckey, &mut ckt, ptr::null_mut()) {
                     pl.spec.has_cover_probe = true;
                     pl.spec.has_member_subset = true;
                     pl.spec.cover_scope_ix = cix;
@@ -568,20 +503,8 @@ pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftEr
 }
 pub fn semi_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let pl = unsafe { &*p };
-    let kb = if pl.semi || pl.once {
-        key_bound(p)?
-    } else {
-        true
-    };
-    Ok(semi_ok_check(
-        pl.semi,
-        pl.once,
-        kb,
-        pl.spec.key_array,
-        pl.spec.scan,
-        pl.spec.topk,
-        pl.spec.by_key,
-    ))
+    let kb = if pl.semi || pl.once { key_bound(p)? } else { true };
+    Ok(semi_ok_check(pl.semi, pl.once, kb, pl.spec.key_array, pl.spec.scan, pl.spec.topk, pl.spec.by_key))
 }
 pub fn reads_rel(n: *mut sift_abi::PgNode, rel: u32) -> Result<bool, SiftError> {
     Ok(cat::cat_ap_reads_rel_cb(n, u64::from(rel))? != 0)

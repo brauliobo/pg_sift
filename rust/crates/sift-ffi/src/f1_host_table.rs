@@ -157,36 +157,8 @@ const _: () = {
         heap_decide,
         quals
     );
-    layout!(
-        f1::ScanArm,
-        sift_pg_agg_abi::CSiftAggScanArm,
-        spec,
-        group,
-        stats,
-        gate,
-        star
-    );
-    layout!(
-        f1::PathBound,
-        unnest::CSiftAggPathBound,
-        stream,
-        slot,
-        value
-    );
-    layout!(
-        f1::UnnestColumn,
-        unnest::CSiftUnColumn,
-        r#type,
-        month,
-        nan_refused
-    );
-    layout!(
-        f1::UnnestLayout,
-        unnest::CSiftUnLayout,
-        cols,
-        etype,
-        ndims,
-        index,
-        arg
-    );
+    layout!(f1::ScanArm, sift_pg_agg_abi::CSiftAggScanArm, spec, group, stats, gate, star);
+    layout!(f1::PathBound, unnest::CSiftAggPathBound, stream, slot, value);
+    layout!(f1::UnnestColumn, unnest::CSiftUnColumn, r#type, month, nan_refused);
+    layout!(f1::UnnestLayout, unnest::CSiftUnLayout, cols, etype, ndims, index, arg);
 };

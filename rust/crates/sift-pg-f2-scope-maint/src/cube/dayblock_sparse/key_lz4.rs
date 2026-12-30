@@ -34,9 +34,7 @@ pub(crate) unsafe fn sparse_merge_day_inner(
     day_id: i32,
     dst: *mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        sparse_merge_day_mask_inner(c, sh, vf, day_id, crate::f2::cube::extrema::mm_all(), dst)
-    }
+    unsafe { sparse_merge_day_mask_inner(c, sh, vf, day_id, crate::f2::cube::extrema::mm_all(), dst) }
 }
 pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     key_ord: u32,
@@ -56,10 +54,8 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             *ok_out = false;
             return Ok(());
         }
-        let (first_day, last_day) = (
-            (&*dtr.e).day_id,
-            sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(dtr.n - 1) as usize].day_id,
-        );
+        let (first_day, last_day) =
+            ((&*dtr.e).day_id, sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(dtr.n - 1) as usize].day_id);
         let first_mid = scope_month_of(sift_scope_day_start(first_day));
         let last_mid = scope_month_of(sift_scope_day_start(last_day));
         let span = i64::from(last_mid) - i64::from(first_mid);
@@ -70,8 +66,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         let entries = sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize);
         let nmonths = entries
             .chunk_by(|a, b| {
-                scope_month_of(sift_scope_day_start(a.day_id))
-                    == scope_month_of(sift_scope_day_start(b.day_id))
+                scope_month_of(sift_scope_day_start(a.day_id)) == scope_month_of(sift_scope_day_start(b.day_id))
             })
             .count() as u32;
         if nmonths <= 1 {
@@ -84,8 +79,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         put_var(&mut raw, u64::from(nmonths));
         let (mut prev_mid, mut i) = (first_mid, 0u32);
         for run in entries.chunk_by(|a, b| {
-            scope_month_of(sift_scope_day_start(a.day_id))
-                == scope_month_of(sift_scope_day_start(b.day_id))
+            scope_month_of(sift_scope_day_start(a.day_id)) == scope_month_of(sift_scope_day_start(b.day_id))
         }) {
             let mid = scope_month_of(sift_scope_day_start(run[0].day_id));
             let mstart = sift_scope_day_of(sift_scope_month_start(mid));
@@ -93,10 +87,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             for entry in run {
                 let d = entry.day_id - mstart;
                 if !(0..31).contains(&d) {
-                    return Err(crate::err_of(
-                        SiftStatus::ErrInvariant,
-                        "dayblock: day outside month",
-                    ));
+                    return Err(crate::err_of(SiftStatus::ErrInvariant, "dayblock: day outside month"));
                 }
                 mask |= 1u32 << (d as u32);
             }
@@ -115,11 +106,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             prev_mid = mid;
             i = j;
         }
-        let packed = if raw.len() >= 128 && scope_inner_lz4() {
-            lz4_try_compress(&raw)
-        } else {
-            None
-        };
+        let packed = if raw.len() >= 128 && scope_inner_lz4() { lz4_try_compress(&raw) } else { None };
         let (stored_bytes, is_lz4) = match &packed {
             Some(p) => (p.as_slice(), true),
             None => (raw.as_slice(), false),
@@ -139,12 +126,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         Ok(())
     }
 }
-fn sparse_read_key_month_hdr(
-    c: &mut WireCurC,
-    mi: u64,
-    cur_mid: &mut i64,
-    mask64: &mut u64,
-) -> bool {
+fn sparse_read_key_month_hdr(c: &mut WireCurC, mi: u64, cur_mid: &mut i64, mask64: &mut u64) -> bool {
     if mi > 0 {
         let dm = c.get_var();
         if c.bad || dm > i32::MAX as u64 || *cur_mid + 1 + (dm as i64) > i64::from(i32::MAX) {
@@ -190,8 +172,7 @@ pub(crate) unsafe fn sparse_key_walk_inner(
     dst: *mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) == 0
-        {
+        if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) == 0 {
             return Ok(false);
         }
         let mut raw_vec = Vec::new();
@@ -225,11 +206,7 @@ pub(crate) unsafe fn sparse_key_walk_inner(
                         }
                     } else {
                         let want = day_id >= lo_day && day_id <= hi_day;
-                        let at = if per_day && want {
-                            (day_id - lo_day) as usize
-                        } else {
-                            0
-                        };
+                        let at = if per_day && want { (day_id - lo_day) as usize } else { 0 };
                         if !crate::f2::cube::dayblock::unpack::sparse_read_and_put_day(
                             &mut c,
                             &sh,
@@ -265,11 +242,7 @@ pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
     }
 }
 pub(crate) fn lz4_wrap_write_alg_vec(raw: &[u8], alg_base: u8, out: &mut Vec<u8>) {
-    let packed = if raw.len() >= 128 && scope_inner_lz4() {
-        lz4_try_compress(raw)
-    } else {
-        None
-    };
+    let packed = if raw.len() >= 128 && scope_inner_lz4() { lz4_try_compress(raw) } else { None };
     if let Some(p) = packed {
         let rlen = raw.len() as u32;
         put_u8(out, alg_base + 1);

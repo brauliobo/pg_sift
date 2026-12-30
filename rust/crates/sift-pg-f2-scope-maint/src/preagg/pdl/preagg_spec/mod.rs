@@ -1,15 +1,13 @@
 use crate::f2::preagg::api::abi::{CColSchema, CDerivedBase, CPreaggIndexSpec};
 use crate::f2::preagg::api::spec_build::{
-    sift_rs_preagg_spec_add_dim, sift_rs_preagg_spec_apply_grouping_sets,
-    sift_rs_preagg_spec_finalize_body, sift_rs_preagg_spec_measure_kind,
-    sift_rs_preagg_spec_prepare_finish,
+    sift_rs_preagg_spec_add_dim, sift_rs_preagg_spec_apply_grouping_sets, sift_rs_preagg_spec_finalize_body,
+    sift_rs_preagg_spec_measure_kind, sift_rs_preagg_spec_prepare_finish,
 };
 use crate::f2::preagg::cond::SiftPreaggCondPred as SiftPreaggCondPredC;
 use crate::f2::preagg::cond_io::sift_preagg_cond_find_stream;
 use crate::f2::preagg::overlay::SiftCondLiteral as SiftCondLiteralC;
 use crate::f2::preagg::path::{
-    sift_preagg_dimension_kind, sift_preagg_filter_kind, sift_preagg_paths_validate,
-    sift_preagg_sketch_path,
+    sift_preagg_dimension_kind, sift_preagg_filter_kind, sift_preagg_paths_validate, sift_preagg_sketch_path,
 };
 use crate::f2::preagg::spec::sift_rs_preagg_parse_grouping_sets;
 use crate::preagg::pdl::derived_run::sift_derived_predicate_ok;
@@ -24,20 +22,16 @@ use sift_host::SiftError;
 pub mod validate;
 pub(super) use crate::abi::consts::SIFT_KLL_K_DEFAULT;
 pub(super) use crate::f2::consts::{
-    SIFT_DATEBIN_DAY, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PREAGG_COND_MAX_STREAMS,
-    SIFT_PREAGG_MAX_CUBES, SIFT_PSTREAM_MERGE_ONLY,
+    SIFT_DATEBIN_DAY, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PREAGG_MAX_CUBES,
+    SIFT_PSTREAM_MERGE_ONLY,
 };
-pub(super) use crate::f2::preagg::common::{
-    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES,
-};
+pub(super) use crate::f2::preagg::common::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES};
 pub use crate::preagg::pdl::preagg_spec::validate::*;
 pub(super) const PDL_PDIM_DICT32: u8 = 2;
 pub(super) const PDL_PDIM_TS_DAY: i32 = 5;
 pub(super) const PDL_PDIM_TS_YEAR: i32 = 11;
 pub(super) const PDL_PDIM_DATE_DAY: i32 = 12;
-pub(super) use crate::f2::preagg::common::{
-    SPM_COUNT, SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
-};
+pub(super) use crate::f2::preagg::common::{SPM_COUNT, SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN};
 pub(super) const SIFT_LIT_INT: c_int = 1;
 pub(super) const SIFT_LIT_NUMERAL: c_int = 4;
 pub(super) struct PreaggDecl {
@@ -64,12 +58,7 @@ pub(super) fn option_items(value: *const c_char) -> Result<*mut c_void, SiftErro
     }
     let a = sift_pdl_pg_parse_select(value.cast())?;
     if a.is_null() {
-        ereport_err(
-            PDL_ERR_INVALID_PARAM,
-            "expected a list of preaggregate declarations",
-            None,
-            None,
-        )?;
+        ereport_err(PDL_ERR_INVALID_PARAM, "expected a list of preaggregate declarations", None, None)?;
     }
     Ok(a)
 }
@@ -90,9 +79,7 @@ pub(crate) fn walk_filter_columns(node: *mut sift_abi::PgNode, arg: *mut c_void)
         return false;
     }
     if sift_pdl_node_tag(node.cast()) != 14 {
-        return sift_pdl_pg_raw_expression_tree_walker(5, node.cast(), arg)
-            .map(|a| a != 0)
-            .unwrap_or(true);
+        return sift_pdl_pg_raw_expression_tree_walker(5, node.cast(), arg).map(|a| a != 0).unwrap_or(true);
     }
     let name = column_name(node);
     if name.is_null() {
@@ -128,8 +115,7 @@ pub(super) fn read_buckets(
     agg_filter: *const c_void,
     distinct: bool,
 ) -> bool {
-    if list_len(args.cast()) != 3 || !d.paths.bucket.is_null() || !agg_filter.is_null() || distinct
-    {
+    if list_len(args.cast()) != 3 || !d.paths.bucket.is_null() || !agg_filter.is_null() || distinct {
         return false;
     }
     let leaf = column_name(list_nth_ptr(args.cast(), 0).cast());
@@ -151,8 +137,7 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut sift_abi::PgNode) -> b
             return true;
         }
     }
-    if sift_pdl_node_tag(node.cast()) != 15 || (d.paths.nmeasures as usize) == SIFT_PREAGG_MAX_MEAS
-    {
+    if sift_pdl_node_tag(node.cast()) != 15 || (d.paths.nmeasures as usize) == SIFT_PREAGG_MAX_MEAS {
         return false;
     }
     let mut fo = [0u64; 4];
@@ -201,11 +186,7 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut sift_abi::PgNode) -> b
         if lf.is_null() {
             return false;
         }
-        let mut f = if distinct {
-            SPM_COUNT_DISTINCT
-        } else {
-            SPM_COUNT
-        };
+        let mut f = if distinct { SPM_COUNT_DISTINCT } else { SPM_COUNT };
         while !distinct && f < SPM_COUNT_DISTINCT && AGG_FUNC_NAMES[f as usize] != name {
             f += 1;
         }
@@ -219,12 +200,7 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut sift_abi::PgNode) -> b
     }
     let idx = d.paths.nmeasures as usize;
     d.filter_expr[idx] = agg_filter.cast();
-    d.measures[idx] = CPdlPathMeasure {
-        name: leaf,
-        func,
-        fact,
-        _pad: [0; 3],
-    };
+    d.measures[idx] = CPdlPathMeasure { name: leaf, func, fact, _pad: [0; 3] };
     d.paths.nmeasures += 1;
     true
 }
@@ -234,12 +210,7 @@ pub(super) fn dimension_names(value: *const c_char) -> Result<*mut c_void, SiftE
     }
     let a = sift_pdl_pg_split_identifier_string(value.cast(), u64::from(b','))?;
     if a.1 == 0 || (list_len(a.0.cast()) as usize) > SIFT_PREAGG_MAX_DIMS {
-        ereport_err(
-            PDL_ERR_INVALID_PARAM,
-            "invalid preaggregate dimension list",
-            None,
-            None,
-        )?;
+        ereport_err(PDL_ERR_INVALID_PARAM, "invalid preaggregate dimension list", None, None)?;
     }
     Ok(a.0.cast())
 }
@@ -259,16 +230,9 @@ pub(super) fn pa_opt_str(
     opt: *const CPdlPreaggIndexOptions,
     field: impl FnOnce(&CPdlPreaggIndexOptions) -> c_int,
 ) -> *const c_char {
-    if opt.is_null() {
-        ptr::null()
-    } else {
-        opt_str_at(opt.cast(), field(unsafe { &*opt }))
-    }
+    if opt.is_null() { ptr::null() } else { opt_str_at(opt.cast(), field(unsafe { &*opt })) }
 }
-pub(super) fn read_decl(
-    opt: *const CPdlPreaggIndexOptions,
-    d: &mut PreaggDecl,
-) -> Result<Option<String>, SiftError> {
+pub(super) fn read_decl(opt: *const CPdlPreaggIndexOptions, d: &mut PreaggDecl) -> Result<Option<String>, SiftError> {
     let dims = pa_opt_str(opt, |o| o.dims);
     let measures = pa_opt_str(opt, |o| o.measures);
     let lookup = pa_opt_str(opt, |o| o.list_lookup);
@@ -285,8 +249,7 @@ pub(super) fn read_decl(
     }
     if !read_measures(d, measures)? {
         return Ok(Some(
-            "Expected count, sum, avg, min, max, count(DISTINCT ...), buckets, or per_fact in measures."
-                .to_owned(),
+            "Expected count, sum, avg, min, max, count(DISTINCT ...), buckets, or per_fact in measures.".to_owned(),
         ));
     }
     Ok(None)
@@ -294,20 +257,12 @@ pub(super) fn read_decl(
 pub(super) fn stride_dimension(stride: i64, vartype: u32) -> i32 {
     for kind in PDL_PDIM_TS_DAY..=PDL_PDIM_TS_YEAR {
         if sift_preagg_trunc_stride_rs(kind) == stride {
-            return kind
-                + if vartype == PDL_DATEOID {
-                    PDL_PDIM_DATE_DAY - PDL_PDIM_TS_DAY
-                } else {
-                    0
-                };
+            return kind + if vartype == PDL_DATEOID { PDL_PDIM_DATE_DAY - PDL_PDIM_TS_DAY } else { 0 };
         }
     }
     0
 }
-pub(super) fn date_bin_dimension(
-    expr: *const sift_abi::PgNode,
-    att_out: &mut i16,
-) -> Result<i32, SiftError> {
+pub(super) fn date_bin_dimension(expr: *const sift_abi::PgNode, att_out: &mut i16) -> Result<i32, SiftError> {
     if expr.is_null() || sift_pdl_node_tag(expr.cast()) != 11 {
         return Ok(0);
     }
@@ -328,10 +283,7 @@ pub(super) fn date_bin_dimension(
     let a0 = list_nth_ptr(args.cast(), 0);
     let a1 = list_nth_ptr(args.cast(), 1);
     let a2 = list_nth_ptr(args.cast(), 2);
-    if sift_pdl_node_tag(a0.cast()) != 2
-        || sift_pdl_node_tag(a1.cast()) != 1
-        || sift_pdl_node_tag(a2.cast()) != 2
-    {
+    if sift_pdl_node_tag(a0.cast()) != 2 || sift_pdl_node_tag(a1.cast()) != 1 || sift_pdl_node_tag(a2.cast()) != 2 {
         return Ok(0);
     }
     let mut c0 = [0u64; 5];
@@ -356,10 +308,7 @@ pub(super) fn date_bin_dimension(
     *att_out = v1[2] as i16;
     Ok(stride_dimension(stride, v1[3] as u32))
 }
-pub(super) fn expression_dimension(
-    expr: *const sift_abi::PgNode,
-    att_out: &mut i16,
-) -> Result<i32, SiftError> {
+pub(super) fn expression_dimension(expr: *const sift_abi::PgNode, att_out: &mut i16) -> Result<i32, SiftError> {
     let dt = sift_pdl_pg_agg_date_trunc_source(expr.cast())?;
     let src = dt.1;
     if !src.is_null() && sift_pdl_node_tag(src.cast()) == 1 {
@@ -385,11 +334,7 @@ pub(super) fn sketch_leaf(item: *const c_void, kll: &mut bool) -> *const c_char 
     let name = call_name(fo[0] as *const _);
     let args = fo[1] as *const u8;
     *kll = name == "kll";
-    if (!*kll && name != "hll")
-        || list_len(args.cast()) != 1
-        || fo[2] != 0
-        || (fo[3] & (1 | 2 | 32)) != 0
-        || ro[0] != 0
+    if (!*kll && name != "hll") || list_len(args.cast()) != 1 || fo[2] != 0 || (fo[3] & (1 | 2 | 32)) != 0 || ro[0] != 0
     {
         return ptr::null();
     }

@@ -1,20 +1,18 @@
 use super::*;
 use crate::ile::safety_pred::{lut_subplan_ok, node_quiet_impl, planned_dim_may_raise_impl};
 use crate::plan::abi::rewrite::{
-    REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN, REWRITE_TAG_SUBLINK as TAG_SUBLINK,
-    REWRITE_TAG_SUBPLAN as TAG_SUBPLAN,
+    REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBPLAN as TAG_SUBPLAN,
 };
 use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, SCOPE_LOOKUP_MAX_KEYS_C};
 use crate::plan::bridge::pg::tag_of;
 use crate::plan::consts::{
-    BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID,
-    INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
+    BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
     TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID,
 };
 use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::fields::{
-    FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_PLANNERINFO_JOIN_INFO_LIST, FD_RESTRICTINFO_CLAUSE,
-    FD_SPECIALJOININFO_JOINTYPE, FD_SPECIALJOININFO_OJRELID,
+    FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_PLANNERINFO_JOIN_INFO_LIST, FD_RESTRICTINFO_CLAUSE, FD_SPECIALJOININFO_JOINTYPE,
+    FD_SPECIALJOININFO_OJRELID,
 };
 use crate::plan::host::pg as host_pg;
 use crate::plan::pb::{list_len as pg_list_len, list_nth as pg_list_nth};
@@ -77,10 +75,7 @@ pub fn expr_quiet_or_lookup_subplan(root: *mut PgNode, n: *mut PgNode) -> Result
     if node_quiet_impl(n)? {
         return Ok(true);
     }
-    if root.is_null()
-        || host_pg::ast_volatile(n)? != 0
-        || planned_dim_may_raise_impl(root.cast(), n)?
-    {
+    if root.is_null() || host_pg::ast_volatile(n)? != 0 || planned_dim_may_raise_impl(root.cast(), n)? {
         return Ok(false);
     }
     lookup_subplans_ok(root, n)
@@ -123,10 +118,7 @@ fn collect_alt_subplan_rewrites(
 }
 
 /// Replaces any `AlternativeSubPlan` in `expr` with its `lut_subplan_ok` `SubPlan`.
-pub fn rewrite_lookup_subplans(
-    root: *mut PgNode,
-    expr: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
+pub fn rewrite_lookup_subplans(root: *mut PgNode, expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if expr.is_null() || root.is_null() || host_pg::ast_subplans(expr)? == 0 {
         return Ok(expr);
     }
@@ -141,18 +133,11 @@ pub fn rewrite_lookup_subplans(
 
 use crate::plan::scope::periods::PG_CATALOG_NS;
 
-fn is_member_lateral_unnest(
-    root: *mut PgNode,
-    p_id: u32,
-    d_id: u32,
-    d_lat: u64,
-    d_ji: u64,
-) -> Result<bool, SiftError> {
+fn is_member_lateral_unnest(root: *mut PgNode, p_id: u32, d_id: u32, d_lat: u64, d_ji: u64) -> Result<bool, SiftError> {
     if d_ji != 0 || bms_count(d_lat)? != 1 || !bms_is_member(p_id as i32, d_lat)? {
         return Ok(false);
     }
-    let Some((_, ri)) = crate::plan::scope::lookup_map::map_each::single_func_rte(root, d_id)?
-    else {
+    let Some((_, ri)) = crate::plan::scope::lookup_map::map_each::single_func_rte(root, d_id)? else {
         return Ok(false);
     };
     if ri.2 != 0 {
@@ -160,10 +145,7 @@ fn is_member_lateral_unnest(
     }
     let fe = nodes::func_expr_fields(ri.0)?;
     let fname = unsafe { guard::cstr_or_empty(cat::tail::function_name(fe.1)?.cast::<c_char>()) };
-    if list_len(fe.0)? != 1
-        || cat::tail::function_info(fe.1)? as u32 != PG_CATALOG_NS
-        || fname != "unnest"
-    {
+    if list_len(fe.0)? != 1 || cat::tail::function_info(fe.1)? as u32 != PG_CATALOG_NS || fname != "unnest" {
         return Ok(false);
     }
     let (at, arg) = strip_relabel(list_nth(fe.0, 0)?)?;
@@ -171,10 +153,7 @@ fn is_member_lateral_unnest(
         return Ok(false);
     }
     let v0 = scope_pg::variable(arg, 0)?;
-    let ok = v0[0] == u64::from(p_id)
-        && v0[2] == 0
-        && (v0[1] as i16) > 0
-        && bms_is_empty(v0[3])?;
+    let ok = v0[0] == u64::from(p_id) && v0[2] == 0 && (v0[1] as i16) > 0 && bms_is_empty(v0[3])?;
     Ok(ok)
 }
 
@@ -199,10 +178,7 @@ fn validate_member_2hop_rel(
     }
     for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
         let ri = nodes::restrict_info_fields(item)?;
-        if ri.1 != 0
-            || nodes::node_alone(ri.0)? == 0
-            || nodes::planned_dim_may_raise(root, ri.0)? != 0
-        {
+        if ri.1 != 0 || nodes::node_alone(ri.0)? == 0 || nodes::planned_dim_may_raise(root, ri.0)? != 0 {
             return Ok(None);
         }
     }
@@ -236,20 +212,14 @@ fn validate_member_2hop_rel(
         let clause_ptr = fd_ptr(item_ptr, FD_RESTRICTINFO_CLAUSE);
         let item = list_nth(d3.2, idx)?;
         let ri = nodes::restrict_info_fields(item)?;
-        if tag(ri.0)? != 3
-            || bms_is_member(ojrelid as i32, ri.2)?
-            || host_pg::ast_volatile(clause_ptr)? != 0
-        {
+        if tag(ri.0)? != 3 || bms_is_member(ojrelid as i32, ri.2)? || host_pg::ast_volatile(clause_ptr)? != 0 {
             return Ok(None);
         }
         let Some((op, a0, a1, a0_v0, a1_v0)) = extract_plain_var_op2(ri.0)? else {
             return Ok(None);
         };
-        let (dv, rv, dv0, rv0) = if a1_v0[0] == u64::from(d_id) {
-            (a1, a0, a1_v0, a0_v0)
-        } else {
-            (a0, a1, a0_v0, a1_v0)
-        };
+        let (dv, rv, dv0, rv0) =
+            if a1_v0[0] == u64::from(d_id) { (a1, a0, a1_v0, a0_v0) } else { (a0, a1, a0_v0, a1_v0) };
         if dv0[2] != 0
             || rv0[2] != 0
             || !bms_is_empty(dv0[3])?
@@ -306,9 +276,7 @@ fn find_left_sj_by_ojrelid(root: *mut PgNode, ojrelid: u32) -> *mut PgNode {
     let sj_list = fd_ptr(root, FD_PLANNERINFO_JOIN_INFO_LIST);
     for i in 0..pg_list_len(sj_list) {
         let sj = pg_list_nth(sj_list, i);
-        if fd_get(sj, FD_SPECIALJOININFO_JOINTYPE) == 1
-            && fd_get(sj, FD_SPECIALJOININFO_OJRELID) as u32 == ojrelid
-        {
+        if fd_get(sj, FD_SPECIALJOININFO_JOINTYPE) == 1 && fd_get(sj, FD_SPECIALJOININFO_OJRELID) as u32 == ojrelid {
             return sj;
         }
     }
@@ -373,8 +341,7 @@ pub fn attach_member_2hop_jrel(
     let _ = host_pg::bms_free(jids);
     unsafe {
         let slot = pl.nlookup_rels as usize;
-        crate::guard::opt_slice_mut(pl.lookup_rels, slot + 1)[slot] =
-            empty_lookup_rel(outer, false);
+        crate::guard::opt_slice_mut(pl.lookup_rels, slot + 1)[slot] = empty_lookup_rel(outer, false);
         pl.nlookup_rels += 1;
     }
     Ok(true)
@@ -385,16 +352,8 @@ pub(crate) fn empty_lookup_rel(rel: *mut PgNode, left: bool) -> CScopeLookupRel 
         rel: rel.cast(),
         left,
         nkeys: 0,
-        keys: [CScopeLookupKey {
-            kind: 0,
-            dim: 0,
-            r#type: 0,
-            coll: 0,
-            pk_att: 0,
-            fk_att: 0,
-            opno: 0,
-            ec: ptr::null(),
-        }; SCOPE_LOOKUP_MAX_KEYS_C],
+        keys: [CScopeLookupKey { kind: 0, dim: 0, r#type: 0, coll: 0, pk_att: 0, fk_att: 0, opno: 0, ec: ptr::null() };
+            SCOPE_LOOKUP_MAX_KEYS_C],
     }
 }
 
@@ -415,15 +374,6 @@ pub(crate) fn lookup_map_key_idx(lr: &CScopeLookupRel) -> i32 {
     -1
 }
 
-pub(crate) fn make_lookup_key_var(
-    l_id: u64,
-    key: &CScopeLookupKey,
-) -> Result<*mut PgNode, SiftError> {
-    cat::make_var(
-        l_id,
-        u64::from(key.r#type),
-        u64::MAX,
-        u64::from(key.coll),
-        key.pk_att as u64,
-    )
+pub(crate) fn make_lookup_key_var(l_id: u64, key: &CScopeLookupKey) -> Result<*mut PgNode, SiftError> {
+    cat::make_var(l_id, u64::from(key.r#type), u64::MAX, u64::from(key.coll), key.pk_att as u64)
 }

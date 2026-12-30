@@ -50,32 +50,14 @@ unsafe fn build_end_emit(
                         bin_meas = mm_and(bin_meas, mm_low_bits(u32::from(lm.entry[0].avg_slot)));
                     }
                 }
-                sift_f2a_bld_base_bins_of(
-                    bin_meas,
-                    sp.bin_cut_ptr,
-                    sp.map_meas,
-                    &raw mut base_bins,
-                );
+                sift_f2a_bld_base_bins_of(bin_meas, sp.bin_cut_ptr, sp.map_meas, &raw mut base_bins);
                 let bb = &base_bins;
-                p.base_bins = if mm_any(bb.bin_meas) {
-                    (&raw const base_bins).cast::<c_void>()
-                } else {
-                    ptr::null()
-                };
+                p.base_bins = if mm_any(bb.bin_meas) { (&raw const base_bins).cast::<c_void>() } else { ptr::null() };
                 p.list_meas = sp.list_meas;
                 p.absorbed = sp.absorbed;
                 p.list_cube = *v.list_cube;
-                p.hdr.njournals = if (sp.flags & SIFT_SMETA_TWO_HOP) != 0 {
-                    3
-                } else {
-                    1
-                };
-                p.hdr.flags = sp.flags
-                    | if (&*v.list_cube).len > 0 {
-                        SIFT_SMETA_LIST_CUBE
-                    } else {
-                        0
-                    };
+                p.hdr.njournals = if (sp.flags & SIFT_SMETA_TWO_HOP) != 0 { 3 } else { 1 };
+                p.hdr.flags = sp.flags | if (&*v.list_cube).len > 0 { SIFT_SMETA_LIST_CUBE } else { 0 };
                 p.hdr.member_leaf = sp.member_leaf;
                 p.hdr.time_leaf = sp.time_leaf;
                 p.hdr.topk = u16::from(sp.topk);
@@ -91,10 +73,7 @@ unsafe fn build_end_emit(
                 if (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
                     p.hdr.reserved[1] = sp.null_filter_leaf as i64 as u64;
                 }
-                if (sp.flags & SIFT_SMETA_DSETS) != 0
-                    && sp.shape.ndsets >= 2
-                    && sp.dset_filter_meas >= 0
-                {
+                if (sp.flags & SIFT_SMETA_DSETS) != 0 && sp.shape.ndsets >= 2 && sp.dset_filter_meas >= 0 {
                     p.hdr.dset_filter_meas_p1 = (sp.dset_filter_meas + 1) as u16;
                 }
                 let nrings = *v.nrings;
@@ -105,21 +84,11 @@ unsafe fn build_end_emit(
                     let mut ex = [-1i16; 3];
                     let n = nrings as usize - 1;
                     ex[..n].copy_from_slice(&sp.extra_leaf[..n]);
-                    sift_pg_base::guard::copy_opt(
-                        ex.as_ptr().cast::<u8>(),
-                        d.as_mut_ptr().add(2),
-                        6,
-                    );
+                    sift_pg_base::guard::copy_opt(ex.as_ptr().cast::<u8>(), d.as_mut_ptr().add(2), 6);
                     p.hdr.reserved[0] = u64::from_ne_bytes(d);
                 }
                 p.l0 = if let Some(len) = stream.map(|w| w.as_ref().len).filter(|&len| len != 0) {
-                    SiftScopeSectionC {
-                        p: ptr::null(),
-                        len,
-                        off: 0,
-                        read: ptr::null(),
-                        arg: ptr::null_mut(),
-                    }
+                    SiftScopeSectionC { p: ptr::null(), len, off: 0, read: ptr::null(), arg: ptr::null_mut() }
                 } else {
                     sift_scpool_section(v.l0pool)
                 };
@@ -130,9 +99,7 @@ unsafe fn build_end_emit(
                 p.no_opt_streams = sp.no_opt_streams;
                 p.ndims_meta = sp.shape.ndims;
                 p.nrollups_meta = sp.shape.nrollups;
-                p.l0_nentries = (p.l0_entries_sec.len
-                    / (scope_l0_entry_bytes(p.l0_entries_untimed) as u64))
-                    as u32;
+                p.l0_nentries = (p.l0_entries_sec.len / (scope_l0_entry_bytes(p.l0_entries_untimed) as u64)) as u32;
                 sift_f2a_bld_testing_log_fanout(b, p.l0_nentries);
                 p
             };
@@ -207,9 +174,7 @@ unsafe fn build_end_emit(
                 let ns = sift_pg_base::guard::opt_slice_mut(*v.nodes_ptr, nnodes);
                 if evictions > 0 {
                     sift_host::sort::sort_unstable_by(&mut ns[..], &mut |x, y| {
-                        x.pm_ord
-                            .cmp(&y.pm_ord)
-                            .then_with(|| x.first_arrival.cmp(&y.first_arrival))
+                        x.pm_ord.cmp(&y.pm_ord).then_with(|| x.first_arrival.cmp(&y.first_arrival))
                     });
                 } else {
                     sift_host::sort::sort_unstable_by(&mut ns[..], &mut |a, b| node_ord(a, b));
@@ -249,17 +214,7 @@ unsafe fn build_end_emit(
                 let mut k = ptr::null_mut();
                 let mut ev_nodes = zero_sec;
                 let mut ev_n = 0u32;
-                match end_next_key(
-                    b,
-                    &v,
-                    raw,
-                    &l1_sec,
-                    ki,
-                    &mut n,
-                    &mut ev_nodes,
-                    &mut ev_n,
-                    &mut k,
-                ) {
+                match end_next_key(b, &v, raw, &l1_sec, ki, &mut n, &mut ev_nodes, &mut ev_n, &mut k) {
                     Ok(()) if !k.is_null() => {}
                     res => {
                         loop_res = res;
@@ -315,11 +270,7 @@ unsafe fn build_end_emit(
                             &l1_sec,
                             &ev_nodes,
                             ev_n,
-                            if has_final {
-                                (&raw const final_node)
-                            } else {
-                                ptr::null()
-                            },
+                            if has_final { (&raw const final_node) } else { ptr::null() },
                             if has_final { &final_blk } else { ptr::null() },
                             pool_limit,
                             remap,
@@ -364,31 +315,18 @@ unsafe fn build_end_emit(
                         pfree(final_blk.data);
                         final_blk.data = ptr::null_mut();
                     }
-                    let part_local =
-                        pc_folded && !sp.partial && !sp.legacy_f2 && (&*v.end_time_order).n == 0;
+                    let part_local = pc_folded && !sp.partial && !sp.legacy_f2 && (&*v.end_time_order).n == 0;
                     sift_rs_f2a_sbld_time_cut(b, k, true)?;
                     let kr = &mut *k;
                     rec.root.scope_key = kr.scope_key;
                     rec.root.key_epoch = sp.meta_epoch;
                     if has_time {
-                        rec.root.flags |= SIFT_L2_NULL_TIME_KNOWN
-                            | if kr.has_null_time {
-                                SIFT_L2_HAS_NULL_TIME
-                            } else {
-                                0
-                            };
+                        rec.root.flags |=
+                            SIFT_L2_NULL_TIME_KNOWN | if kr.has_null_time { SIFT_L2_HAS_NULL_TIME } else { 0 };
                     }
                     rec.root.row_count = kr.l2_all.row_count;
-                    rec.root.time_min = if kr.l2_all.has_time {
-                        kr.l2_all.time_min
-                    } else {
-                        0
-                    };
-                    rec.root.time_max = if kr.l2_all.has_time {
-                        kr.l2_all.time_max
-                    } else {
-                        0
-                    };
+                    rec.root.time_min = if kr.l2_all.has_time { kr.l2_all.time_min } else { 0 };
+                    rec.root.time_max = if kr.l2_all.has_time { kr.l2_all.time_max } else { 0 };
                     if rec.nnodes == 1 {
                         rec.root.flags |= SIFT_L2_SINGLE_L1;
                     }
@@ -448,11 +386,7 @@ unsafe fn build_end_emit(
                         );
                         if ring_res.is_ok() {
                             if !rec.excl.is_null() {
-                                sift_rings_excl_masks(
-                                    kr.ring,
-                                    nrings,
-                                    (&mut *rec.excl).ring_excl_mask.as_mut_ptr(),
-                                );
+                                sift_rings_excl_masks(kr.ring, nrings, (&mut *rec.excl).ring_excl_mask.as_mut_ptr());
                             }
                             rec.topk = slot.data;
                             rec.topk_wide = wide;
@@ -479,9 +413,7 @@ unsafe fn build_end_emit(
                         rec.root.monthmap_len = mm.len as u32;
                         rec.root.flags |= SIFT_L2_HAS_MONTHMAP;
                     }
-                    if !sp.end_peak_bytes.is_null()
-                        && ((ki & 15) == 0 || (ki as usize) + 1 == nactive)
-                    {
+                    if !sp.end_peak_bytes.is_null() && ((ki & 15) == 0 || (ki as usize) + 1 == nactive) {
                         let cur_bytes = sift_f2a_mcxt_mem_allocated(v.mcxt, true) as u64;
                         if cur_bytes > *sp.end_peak_bytes {
                             *sp.end_peak_bytes = cur_bytes;
@@ -555,11 +487,7 @@ unsafe fn build_end_emit(
             }
             em.dim_desc = sp.dim_desc;
             em.rollup_def = sp.rollup_def;
-            em.pairs = if (*v.mask_ptr).is_null() && !sp.partial {
-                v.pm
-            } else {
-                ptr::null()
-            };
+            em.pairs = if (*v.mask_ptr).is_null() && !sp.partial { v.pm } else { ptr::null() };
             em.dict_src = v.dict.cast_const();
             if *v.has_part_ids && (sp.source.is_null() || !sp.source_has_write_owners) {
                 em.part_owners = *v.part_ids_ptr;
@@ -580,11 +508,7 @@ unsafe fn build_end_emit(
             if mp_active {
                 sift_rs_f2a_scpool_init(&raw mut mp_pool, v.run_cx, l1_lim)?;
                 sift_scpool_attach_budget(&raw mut mp_pool, *v.pool_budget_ptr);
-                let pids = if *v.has_part_ids {
-                    *v.part_ids_ptr
-                } else {
-                    ptr::null()
-                };
+                let pids = if *v.has_part_ids { *v.part_ids_ptr } else { ptr::null() };
                 sift_rs_f2a_mpost_finish_source(
                     v.mpost,
                     sp.source.cast(),

@@ -25,14 +25,8 @@ pub const fn is_int_pair(col_type: ColType, arg_type: ColType) -> bool {
 #[inline]
 pub const fn is_xtime_pair(col_type: ColType, arg_type: ColType) -> bool {
     (col_type as u8) != (arg_type as u8)
-        && matches!(
-            col_type,
-            ColType::Date | ColType::Timestamp | ColType::Timestamptz
-        )
-        && matches!(
-            arg_type,
-            ColType::Date | ColType::Timestamp | ColType::Timestamptz
-        )
+        && matches!(col_type, ColType::Date | ColType::Timestamp | ColType::Timestamptz)
+        && matches!(arg_type, ColType::Date | ColType::Timestamp | ColType::Timestamptz)
 }
 
 /// Escapes `%`, `_`, and `\` inside a literal LIKE fragment (`like_escaped`).

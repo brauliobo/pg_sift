@@ -137,8 +137,7 @@ fn posting_dl(first_byte: u8, nf: usize, docs: &[u64], fdl: &[u16], ord: u32) ->
 #[inline]
 fn pool_alloc_step(nblocks: &mut u64, pool_next: &mut u64, size: u32) -> u64 {
     let block_mask = (INV_POOL_BLOCK as u64) - 1;
-    if (*pool_next >> INV_POOL_SHIFT) >= *nblocks
-        || (*pool_next & block_mask) + u64::from(size) > INV_POOL_BLOCK as u64
+    if (*pool_next >> INV_POOL_SHIFT) >= *nblocks || (*pool_next & block_mask) + u64::from(size) > INV_POOL_BLOCK as u64
     {
         *nblocks += 1;
         *pool_next = (*nblocks - 1) << INV_POOL_SHIFT;
@@ -149,12 +148,7 @@ fn pool_alloc_step(nblocks: &mut u64, pool_next: &mut u64, size: u32) -> u64 {
 }
 
 #[inline]
-fn slice_ensure_room(
-    blocks: &mut [Vec<u8>],
-    nblocks: &mut u64,
-    pool_next: &mut u64,
-    t: &mut InvTerm,
-) {
+fn slice_ensure_room(blocks: &mut [Vec<u8>], nblocks: &mut u64, pool_next: &mut u64, t: &mut InvTerm) {
     if t.cur == t.end {
         let lvl = (usize::from(t.level) + 1).min(INV_NLEVELS - 1);
         let a = pool_alloc_step(nblocks, pool_next, INV_SLICE_SIZE[lvl]);
@@ -168,13 +162,7 @@ fn slice_ensure_room(
 }
 
 #[inline]
-fn slice_put_byte(
-    blocks: &mut [Vec<u8>],
-    nblocks: &mut u64,
-    pool_next: &mut u64,
-    t: &mut InvTerm,
-    v: u8,
-) {
+fn slice_put_byte(blocks: &mut [Vec<u8>], nblocks: &mut u64, pool_next: &mut u64, t: &mut InvTerm, v: u8) {
     slice_ensure_room(blocks, nblocks, pool_next, t);
     let blk = (t.cur >> INV_POOL_SHIFT) as usize;
     let off = (t.cur as usize) & (INV_POOL_BLOCK - 1);
@@ -183,13 +171,7 @@ fn slice_put_byte(
 }
 
 #[inline]
-fn slice_put_bytes(
-    blocks: &mut [Vec<u8>],
-    nblocks: &mut u64,
-    pool_next: &mut u64,
-    t: &mut InvTerm,
-    mut data: &[u8],
-) {
+fn slice_put_bytes(blocks: &mut [Vec<u8>], nblocks: &mut u64, pool_next: &mut u64, t: &mut InvTerm, mut data: &[u8]) {
     while !data.is_empty() {
         slice_ensure_room(blocks, nblocks, pool_next, t);
         let room = (t.end - t.cur) as usize;
@@ -259,11 +241,7 @@ fn slice_read_posting(blocks: &[&[u8]], c: &mut InvTermCursor) -> (u32, u8) {
         s += 7;
     }
     c.ord += (v >> 1) as u32;
-    let tf = if (v & 1) != 0 {
-        slice_get_byte(blocks, c)
-    } else {
-        1
-    };
+    let tf = if (v & 1) != 0 { slice_get_byte(blocks, c) } else { 1 };
     (c.ord, tf)
 }
 
@@ -329,11 +307,7 @@ fn grow_plan_cost(mut old: usize, need: usize, elem_bytes: usize, small_overhead
         if old >= need {
             break;
         }
-        cost = cost.saturating_add(
-            old.saturating_mul(2)
-                .saturating_mul(elem_bytes)
-                .saturating_add(small_overhead),
-        );
+        cost = cost.saturating_add(old.saturating_mul(2).saturating_mul(elem_bytes).saturating_add(small_overhead));
         old = old.saturating_mul(2);
     }
     cost
@@ -370,11 +344,7 @@ pub(crate) fn admit_doc(
     let fresh = resolve_terms(slots, p.mask, inv_terms, tbytes, terms);
     let distinct = (p.inv_nterms + fresh) as usize;
     let mut pool_block = p.nblocks.max(1) - 1;
-    let mut pool_used = if p.nblocks > 0 {
-        (p.pool_next - ((p.nblocks - 1) << INV_POOL_SHIFT)) as u32
-    } else {
-        0u32
-    };
+    let mut pool_used = if p.nblocks > 0 { (p.pool_next - ((p.nblocks - 1) << INV_POOL_SHIFT)) as u32 } else { 0u32 };
     let mut termbytes = p.tlen;
 
     let pool_plan = |blk: &mut u64, used: &mut u32, sz: u32| {
@@ -390,20 +360,12 @@ pub(crate) fn admit_doc(
         if is_fresh {
             termbytes += tf.term.len();
         }
-        let t_opt = if is_fresh {
-            None
-        } else {
-            Some(&inv_terms[tf.r#ref as usize])
-        };
+        let t_opt = if is_fresh { None } else { Some(&inv_terms[tf.r#ref as usize]) };
         let mut level = t_opt.map_or(0usize, |t| usize::from(t.level));
         let mut room = t_opt.map_or(INV_SLICE_SIZE[0] - 8, |t| (t.end - t.cur) as u32);
         let last = t_opt.map_or(0u32, |t| t.last);
         let bits = u64::from(p.ndocs - last) << 1;
-        let poslen = if p.positions {
-            tf.pos.map_or(0u64, |b| b.len() as u64)
-        } else {
-            0
-        };
+        let poslen = if p.positions { tf.pos.map_or(0u64, |b| b.len() as u64) } else { 0 };
         let mut bytes = (varint_len(bits) as u64) + u64::from(tf.tf > 1) + poslen;
         if t_opt.is_none() {
             pool_plan(&mut pool_block, &mut pool_used, INV_SLICE_SIZE[0]);
@@ -422,9 +384,7 @@ pub(crate) fn admit_doc(
         if p.ndocs != 0 && blocks > u64::from(p.pool_max) {
             return false;
         }
-        cost = cost.saturating_add(
-            ((blocks - p.nblocks) as usize).saturating_mul(INV_POOL_BLOCK + p.small_overhead),
-        );
+        cost = cost.saturating_add(((blocks - p.nblocks) as usize).saturating_mul(INV_POOL_BLOCK + p.small_overhead));
         cost = cost.saturating_add(grow_plan_cost(
             p.maxblocks as usize,
             blocks as usize,
@@ -434,10 +394,7 @@ pub(crate) fn admit_doc(
     }
     if p.ndocs == p.maxdocs {
         cost = cost.saturating_add(
-            (p.maxdocs as usize)
-                .saturating_mul(2)
-                .saturating_mul(p.doc_bytes)
-                .saturating_add(4 * p.small_overhead),
+            (p.maxdocs as usize).saturating_mul(2).saturating_mul(p.doc_bytes).saturating_add(4 * p.small_overhead),
         );
     }
     cost = cost.saturating_add(grow_plan_cost(
@@ -544,20 +501,10 @@ pub fn plan_add_doc(
     for tf in terms {
         if (tf.r#ref & INV_NEW_TERM) != 0 {
             let head = pool_alloc_step(&mut sim_blocks, &mut sim_next, INV_SLICE_SIZE[0]);
-            scratch.push(SimTerm {
-                cur: head,
-                end: head + u64::from(INV_SLICE_SIZE[0]) - 8,
-                last: 0,
-                lvl: 0,
-            });
+            scratch.push(SimTerm { cur: head, end: head + u64::from(INV_SLICE_SIZE[0]) - 8, last: 0, lvl: 0 });
         } else {
             let it = &inv_terms[tf.r#ref as usize];
-            scratch.push(SimTerm {
-                cur: it.cur,
-                end: it.end,
-                last: it.last,
-                lvl: it.level,
-            });
+            scratch.push(SimTerm { cur: it.cur, end: it.end, last: it.last, lvl: it.level });
         }
     }
 
@@ -711,10 +658,7 @@ pub fn sort_terms(inv_terms: &[InvTerm], tbytes: &[u8], out: &mut [SortTerm]) {
         if len < 8 {
             pre <<= (8 - len) * 8;
         }
-        out[i] = SortTerm {
-            prefix: pre,
-            idx: i as u32,
-        };
+        out[i] = SortTerm { prefix: pre, idx: i as u32 };
     }
     sift_host::sort::sort_by(&mut out[..], &mut |a, b| {
         if a.prefix != b.prefix {
@@ -747,11 +691,7 @@ pub fn read_term_chunk(
     pos_dst: &mut Vec<u8>,
     plen_dst: &mut [u32],
 ) -> usize {
-    let n = (cursor.left as usize)
-        .min(INV_CHUNK)
-        .min(keys_dst.len())
-        .min(tf_dst.len())
-        .min(dl_dst.len());
+    let n = (cursor.left as usize).min(INV_CHUNK).min(keys_dst.len()).min(tf_dst.len()).min(dl_dst.len());
     pos_dst.clear();
     for i in 0..n {
         let (ord, tf) = slice_read_posting(blocks, cursor);
@@ -882,11 +822,7 @@ pub(crate) const fn write_fits(
     let dict = (nterms as u64)
         .saturating_mul((core::mem::size_of::<SortTerm>() + INV_DICT_ENTRY_BYTES) as u64)
         .saturating_add(tlen as u64);
-    positions
-        .saturating_add(docs)
-        .saturating_add(dict)
-        .saturating_add((16 * INV_BLCKSZ) as u64)
-        <= available as u64
+    positions.saturating_add(docs).saturating_add(dict).saturating_add((16 * INV_BLCKSZ) as u64) <= available as u64
 }
 
 /// Computes `sift_inv_build_space`.
@@ -904,11 +840,7 @@ pub const fn build_space(fields: i32, nattr_cols: i32) -> usize {
 pub(crate) const fn spill_space(budget: usize, nterms: u32) -> usize {
     let b16 = budget / 16;
     let max_b = if b16 > INV_BLCKSZ { b16 } else { INV_BLCKSZ };
-    let io = if max_b < INV_IO_BUF {
-        max_b
-    } else {
-        INV_IO_BUF
-    };
+    let io = if max_b < INV_IO_BUF { max_b } else { INV_IO_BUF };
     2 * io + (nterms as usize) * 16 + 5 * INV_BLCKSZ
 }
 
@@ -916,18 +848,10 @@ pub(crate) const fn spill_space(budget: usize, nterms: u32) -> usize {
 #[must_use]
 pub(crate) const fn maxdf_full(seg_postings: u64, blob_max: u64) -> u32 {
     let half = seg_postings / 2;
-    let a = if half > INV_MIN_RUN_POSTINGS {
-        half
-    } else {
-        INV_MIN_RUN_POSTINGS
-    };
+    let a = if half > INV_MIN_RUN_POSTINGS { half } else { INV_MIN_RUN_POSTINGS };
     let b = blob_max / (4 * INV_BLOB_POSTING_BYTES);
     let m1 = if a < b { a } else { b };
-    let m2 = if m1 < (i32::MAX as u64) {
-        m1
-    } else {
-        i32::MAX as u64
-    };
+    let m2 = if m1 < (i32::MAX as u64) { m1 } else { i32::MAX as u64 };
     if m2 < 1 { 1 } else { m2 as u32 }
 }
 
@@ -964,11 +888,7 @@ pub(crate) const fn is_full(
         + ((mask as usize) + 1) * 8
         + tcap
         + (nblocks as usize) * INV_POOL_BLOCK;
-    let next_docs = if build_limit != 0 && ndocs == maxdocs {
-        (maxdocs as usize) * dbytes
-    } else {
-        0
-    };
+    let next_docs = if build_limit != 0 && ndocs == maxdocs { (maxdocs as usize) * dbytes } else { 0 };
     mem + next_docs >= fill
         || nblocks + (pool_room as u64) >= (pool_max as u64)
         || ndocs >= run_docs_limit

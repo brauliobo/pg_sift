@@ -105,18 +105,10 @@ where
     F: Fn(usize) -> i64,
 {
     let nonnull_lo = if nulls_first { nnull } else { 0 };
-    let nonnull_hi = if nulls_first {
-        n
-    } else {
-        n.saturating_sub(nnull)
-    };
+    let nonnull_hi = if nulls_first { n } else { n.saturating_sub(nnull) };
 
     if null_only {
-        return if nulls_first {
-            (0, nnull)
-        } else {
-            (nonnull_hi, n)
-        };
+        return if nulls_first { (0, nnull) } else { (nonnull_hi, n) };
     }
     if !nonnull {
         return (0, n);
@@ -150,10 +142,7 @@ impl<const N: usize> Default for PrefetchSpans<N> {
 impl<const N: usize> PrefetchSpans<N> {
     #[inline]
     pub const fn new() -> Self {
-        Self {
-            spans: [[0; 2]; N],
-            len: 0,
-        }
+        Self { spans: [[0; 2]; N], len: 0 }
     }
 
     /// Appends granule `g`, extending the previous span when `g == prev.hi`.
@@ -242,11 +231,7 @@ pub const fn ord_req_keep(cached: bool, nwin: i32, window_rows: i32) -> i32 {
     }
     if nwin < 4 {
         let doubled = 64i32 << (nwin as u32);
-        if doubled < window_rows {
-            doubled
-        } else {
-            window_rows
-        }
+        if doubled < window_rows { doubled } else { window_rows }
     } else {
         window_rows
     }
@@ -257,12 +242,7 @@ pub const fn ord_req_keep(cached: bool, nwin: i32, window_rows: i32) -> i32 {
 /// partitions (`ord_stream.c:order_inputs`). Returns `None` when the fan-in exceeds
 /// budget and must spill to tuplesort.
 #[inline]
-pub const fn ord_fan_in_window(
-    work_mem_kb: usize,
-    metadata: usize,
-    stride: usize,
-    inputs: usize,
-) -> Option<usize> {
+pub const fn ord_fan_in_window(work_mem_kb: usize, metadata: usize, stride: usize, inputs: usize) -> Option<usize> {
     let budget = work_mem_kb.saturating_mul(1024) / 2;
     let per_input = metadata.saturating_add(64usize.saturating_mul(stride));
     if per_input == 0 || inputs == 0 || stride == 0 {
@@ -274,11 +254,7 @@ pub const fn ord_fan_in_window(
     let per = budget / inputs;
     if inputs <= fan_in && per > metadata {
         let rows = (per - metadata) / stride;
-        let clamped = if rows > u16::MAX as usize {
-            u16::MAX as usize
-        } else {
-            rows
-        };
+        let clamped = if rows > u16::MAX as usize { u16::MAX as usize } else { rows };
         if clamped >= 1 {
             return Some(clamped);
         }
@@ -300,11 +276,7 @@ where
             break;
         }
         let right = left + 1;
-        let best = if right < n && before(heap[right], heap[left]) {
-            right
-        } else {
-            left
-        };
+        let best = if right < n && before(heap[right], heap[left]) { right } else { left };
         if !before(heap[best], heap[pos]) {
             break;
         }
@@ -358,19 +330,13 @@ pub fn store_attr_leaves(first_leaf: i32, leaf_attno: &[i16], att: i16) -> usize
     if first_leaf < 0 {
         return 0;
     }
-    leaf_attno
-        .get(first_leaf as usize..)
-        .map_or(0, |tail| tail.iter().take_while(|&&a| a == att).count())
+    leaf_attno.get(first_leaf as usize..).map_or(0, |tail| tail.iter().take_while(|&&a| a == att).count())
 }
 
 /// Encodes a range bound comparison `(lower/upper(r) <op> v)` into `(lo_val, hi_val, lo_strict, hi_strict)`
 /// in the doubled-integer lane domain (`agg/range_qual.c:bound_test`).
 #[inline]
-pub const fn range_bound_limits(
-    v: i64,
-    upper: bool,
-    strategy: i32,
-) -> Option<(i64, i64, bool, bool)> {
+pub const fn range_bound_limits(v: i64, upper: bool, strategy: i32) -> Option<(i64, i64, bool, bool)> {
     const LIMIT: i64 = 1i64 << 62;
     // BTLess=1, BTLessEqual=2, BTEqual=3, BTGreaterEqual=4, BTGreater=5
     if v <= -LIMIT || v >= LIMIT || strategy < 1 || strategy > 5 {
@@ -411,11 +377,7 @@ pub const fn dyn_int_range(strategy: i32, v: i64) -> Option<(bool, i64, i64)> {
 }
 
 /// Computes the per-leaf dictionary-code eligibility mask for a table scan (`agg/scan_table.c:table_dict_leaves`).
-pub fn table_dict_leaves_mask(
-    col_leaves: &[i32],
-    col_dict_ok: &[bool],
-    nleaves: usize,
-) -> Vec<bool> {
+pub fn table_dict_leaves_mask(col_leaves: &[i32], col_dict_ok: &[bool], nleaves: usize) -> Vec<bool> {
     let mut dict = vec![false; nleaves];
     let mut blocked = vec![false; nleaves];
     for (&leaf, &ok) in col_leaves.iter().zip(col_dict_ok.iter()) {

@@ -1,10 +1,10 @@
 use crate::abi::consts::{
-    ERRCODE_INVALID_PARAMETER_VALUE, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MAX_WORKERS,
-    SIFT_MAINT_TIER_DEFAULT, SIFT_TIER_P0, SIFT_TIER_P1,
+    ERRCODE_INVALID_PARAMETER_VALUE, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_TIER_DEFAULT,
+    SIFT_TIER_P0, SIFT_TIER_P1,
 };
 use crate::crt::test::{
-    CtResult, TestMaintenance, ct_err, ct_err_code, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid,
-    fc_text, res_row, sift_core_test_guc_var, text_datum,
+    CtResult, TestMaintenance, ct_err, ct_err_code, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_text, res_row,
+    sift_core_test_guc_var, text_datum,
 };
 use crate::f1::store::host::GetCurrentTimestamp;
 use core::cell::RefCell;
@@ -14,17 +14,9 @@ use core::{mem, ptr};
 use sift_abi::handles::SiftMaintTestWatch;
 use sift_pg_base::pg_leaf;
 const MODE_NAMES: [&str; 4] = ["FULL", "MODERATE", "THROTTLED", "DEFERRED"];
-const ENQ_NAMES: [&CStr; 6] = [
-    c"queued",
-    c"coalesced",
-    c"upgraded",
-    c"evicted",
-    c"full",
-    c"unavailable",
-];
+const ENQ_NAMES: [&CStr; 6] = [c"queued", c"coalesced", c"upgraded", c"evicted", c"full", c"unavailable"];
 use crate::abi::consts::{
-    SIFT_MK_DERIVED_REFRESH, SIFT_MK_N, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SLAB_FLUSH,
-    SIFT_MSTEP_BUSY, SIFT_MSTEP_MORE,
+    SIFT_MK_DERIVED_REFRESH, SIFT_MK_N, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SLAB_FLUSH, SIFT_MSTEP_BUSY, SIFT_MSTEP_MORE,
 };
 const SIFT_MAINT_TEST_PARTS: usize = 16;
 const SIFT_TEST_PHASE_QUARANTINE_NO_SNAPSHOT: i64 = 40;
@@ -118,28 +110,16 @@ fn maint_part_parallel(kind: i32, part_id: u64) -> bool {
     part_id != 0 && (kind == 2 || kind == 3 || kind == 4)
 }
 pub fn sift_maint_enq_name(res: u32) -> *const c_char {
-    ENQ_NAMES
-        .get(res as usize)
-        .copied()
-        .unwrap_or(c"unavailable")
-        .as_ptr()
+    ENQ_NAMES.get(res as usize).copied().unwrap_or(c"unavailable").as_ptr()
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_test_watch_attempt(
-    w_ptr: *mut SiftMaintTestWatch,
-    part_id: u64,
-) {
+pub unsafe extern "C" fn sift_maint_test_watch_attempt(w_ptr: *mut SiftMaintTestWatch, part_id: u64) {
     let Some(w) = (unsafe { w_ptr.cast::<CSiftMaintTestWatch>().as_mut() }) else {
         return;
     };
     w.attempts += 1;
     let np = (w.nparts as usize).min(SIFT_MAINT_TEST_PARTS);
-    let k = w
-        .part_id
-        .iter()
-        .take(np)
-        .position(|&p| p == part_id)
-        .unwrap_or(np);
+    let k = w.part_id.iter().take(np).position(|&p| p == part_id).unwrap_or(np);
     if let (Some(pid_slot), Some(att_slot)) = (w.part_id.get_mut(k), w.part_attempts.get_mut(k)) {
         if k == np {
             *pid_slot = part_id;
@@ -176,23 +156,17 @@ pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
     }
 }
 pub(crate) fn run_pg_worker_main(main_arg: *mut c_void) -> CtResult<()> {
-    unsafe {
-        pg_leaf!(TestMaintenance; n1: 3, n0: 9, u0: main_arg.expose_provenance() as u64).try_call()
-    }
+    unsafe { pg_leaf!(TestMaintenance; n1: 3, n0: 9, u0: main_arg.expose_provenance() as u64).try_call() }
 }
 pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Option<u64>> {
     match id {
         23 => {
-            unsafe {
-                pg_leaf!(TestMaintenance; n0: 0, i1: fc_i64(fc, 1)?, i0: i64::from(fc_i32(fc, 0)?))
-                    .try_call()?
-            };
+            unsafe { pg_leaf!(TestMaintenance; n0: 0, i1: fc_i64(fc, 1)?, i0: i64::from(fc_i32(fc, 0)?)).try_call()? };
             Ok(Some(0))
         }
         24 => {
             let a = unsafe {
-                pg_leaf!(TestMaintenance; n0: 1, i1: fc_i64(fc, 1)?, i0: i64::from(fc_i32(fc, 0)?))
-                    .try_run()?
+                pg_leaf!(TestMaintenance; n0: 1, i1: fc_i64(fc, 1)?, i0: i64::from(fc_i32(fc, 0)?)).try_run()?
             };
             Ok(Some(u64::from(a.b0)))
         }
@@ -213,11 +187,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let mut s = CSiftPacerSnapshot::default();
             unsafe { pg_leaf!(TestMaintenance; n0: 4, p0: ptr::from_mut(&mut s)).try_call()? };
             let mn = MODE_NAMES.get(s.mode as usize).copied().unwrap_or("FULL");
-            text_datum(&format!(
-                "{mn} active={} delay={}",
-                s.active_oltp, s.delay_ms
-            ))
-            .map(Some)
+            text_datum(&format!("{mn} active={} delay={}", s.active_oltp, s.delay_ms)).map(Some)
         }
         28 => {
             let a = unsafe { pg_leaf!(TestMaintenance; n0: 6).try_run()? };
@@ -234,19 +204,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 return Err(ct_err("invalid kind of maintenance"));
             }
             let mut req = CSiftMaintReq::default();
-            req.set(
-                db,
-                fc_oid(fc, 0)?,
-                kind,
-                SIFT_MAINT_TIER_DEFAULT,
-                0,
-                0,
-                kind == SIFT_MK_DERIVED_REFRESH as i32,
-                0,
-            );
-            let a = unsafe {
-                pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req)).try_run()?
-            };
+            req.set(db, fc_oid(fc, 0)?, kind, SIFT_MAINT_TIER_DEFAULT, 0, 0, kind == SIFT_MK_DERIVED_REFRESH as i32, 0);
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req)).try_run()? };
             let nm = unsafe { sift_pg_base::cstr::cstr_lossy(sift_maint_enq_name(a.i0 as u32)) };
             text_datum(&nm).map(Some)
         }
@@ -259,11 +218,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let (_, _, nargs) = fc_arg(fc, 0)?;
             let part_id = if nargs > 6 { fc_i64(fc, 6)? as u64 } else { 0 };
             let delay_ms = fc_i32(fc, 4)?;
-            let not_before = if delay_ms > 0 {
-                (unsafe { GetCurrentTimestamp() }) + i64::from(delay_ms) * 1000
-            } else {
-                0
-            };
+            let not_before =
+                if delay_ms > 0 { (unsafe { GetCurrentTimestamp() }) + i64::from(delay_ms) * 1000 } else { 0 };
             let mut req = CSiftMaintReq::default();
             req.set(
                 db,
@@ -275,9 +231,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 fc_bool(fc, 5)?,
                 not_before,
             );
-            let a = unsafe {
-                pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req)).try_run()?
-            };
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req)).try_run()? };
             let nm = unsafe { sift_pg_base::cstr::cstr_lossy(sift_maint_enq_name(a.i0 as u32)) };
             text_datum(&nm).map(Some)
         }
@@ -296,19 +250,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 ));
             }
             let mut req = CSiftMaintReq::default();
-            req.set(
-                db,
-                fc_oid(fc, 0)?,
-                kind,
-                SIFT_MAINT_TIER_DEFAULT,
-                0,
-                part_id,
-                false,
-                0,
-            );
-            let a = unsafe {
-                pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req)).try_run()?
-            };
+            req.set(db, fc_oid(fc, 0)?, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, false, 0);
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req)).try_run()? };
             let nm = unsafe { sift_pg_base::cstr::cstr_lossy(sift_maint_enq_name(a.i0 as u32)) };
             text_datum(&nm).map(Some)
         }
@@ -327,11 +270,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                         pw.store(0, Ordering::Relaxed);
                         ir.store(0, Ordering::Relaxed);
                     }
-                    v = [
-                        sw.load(Ordering::Relaxed),
-                        pw.load(Ordering::Relaxed),
-                        ir.load(Ordering::Relaxed),
-                    ];
+                    v = [sw.load(Ordering::Relaxed), pw.load(Ordering::Relaxed), ir.load(Ordering::Relaxed)];
                 }
             }
             res_row(fc, &v, &[false; 3]).map(Some)
@@ -339,17 +278,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         34 => {
             let mut st_buf = [0u8; 120];
             unsafe { pg_leaf!(TestMaintenance; n1: 6, n0: 8, p1: st_buf.as_mut_ptr()).try_call()? };
-            let r_u64 =
-                |off: usize| u64::from_ne_bytes(st_buf[off..off + 8].try_into().unwrap_or([0; 8]));
-            let r_i32 =
-                |off: usize| i32::from_ne_bytes(st_buf[off..off + 4].try_into().unwrap_or([0; 4]));
+            let r_u64 = |off: usize| u64::from_ne_bytes(st_buf[off..off + 8].try_into().unwrap_or([0; 8]));
+            let r_i32 = |off: usize| i32::from_ne_bytes(st_buf[off..off + 4].try_into().unwrap_or([0; 4]));
             let pending = r_i32(8) + r_i32(12) + r_i32(16) + r_i32(20) + r_i32(24);
-            res_row(
-                fc,
-                &[r_u64(32), r_u64(40), r_u64(80), r_u64(96), pending as u64],
-                &[false; 5],
-            )
-            .map(Some)
+            res_row(fc, &[r_u64(32), r_u64(40), r_u64(80), r_u64(96), pending as u64], &[false; 5]).map(Some)
         }
         35 => {
             let db = my_db_id()?;
@@ -357,9 +289,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let reset = fc_bool(fc, 1)?;
             let job = fc_text(fc, 2)?;
             let cjob = std::ffi::CString::new(job.as_str()).unwrap_or_default();
-            let ka = unsafe {
-                pg_leaf!(TestMaintenance; n1: 7, n0: 8, p1: cjob.as_ptr().cast_mut()).try_run()?
-            };
+            let ka = unsafe { pg_leaf!(TestMaintenance; n1: 7, n0: 8, p1: cjob.as_ptr().cast_mut()).try_run()? };
             if ka.p0.is_null() {
                 return Err(ct_err("the maintenance queue is unavailable"));
             }
@@ -367,20 +297,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             if kind == SIFT_MK_N as i32 && job != "any" {
                 return Err(ct_err(&format!("unknown maintenance job \"{job}\"")));
             }
-            let mut w = CSiftMaintTestWatch {
-                db,
-                rel,
-                kind,
-                ..Default::default()
-            };
-            unsafe {
-                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: reset, p1: ptr::from_mut(&mut w))
-                    .try_call()?
-            };
+            let mut w = CSiftMaintTestWatch { db, rel, kind, ..Default::default() };
+            unsafe { pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: reset, p1: ptr::from_mut(&mut w)).try_call()? };
             if w.db != db || w.rel != rel || w.kind != kind {
-                return Err(ct_err(
-                    "the maintenance queue is not watching this index and job",
-                ));
+                return Err(ct_err("the maintenance queue is not watching this index and job"));
             }
             res_row(fc, &[w.enqueued, w.attempts], &[false; 2]).map(Some)
         }
@@ -389,9 +309,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let rel = fc_oid(fc, 0)?;
             let job = fc_text(fc, 1)?;
             let cjob = std::ffi::CString::new(job.as_str()).unwrap_or_default();
-            let ka = unsafe {
-                pg_leaf!(TestMaintenance; n1: 7, n0: 8, p1: cjob.as_ptr().cast_mut()).try_run()?
-            };
+            let ka = unsafe { pg_leaf!(TestMaintenance; n1: 7, n0: 8, p1: cjob.as_ptr().cast_mut()).try_run()? };
             if ka.p0.is_null() {
                 return Err(ct_err("the maintenance queue is unavailable"));
             }
@@ -400,14 +318,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 return Err(ct_err(&format!("unknown maintenance job \"{job}\"")));
             }
             let mut w = CSiftMaintTestWatch::default();
-            unsafe {
-                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: false, p1: ptr::from_mut(&mut w))
-                    .try_call()?
-            };
+            unsafe { pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: false, p1: ptr::from_mut(&mut w)).try_call()? };
             if w.db != db || w.rel != rel || w.kind != kind {
-                return Err(ct_err(
-                    "the maintenance queue is not watching this index and job",
-                ));
+                return Err(ct_err("the maintenance queue is not watching this index and job"));
             }
             let mut s = String::new();
             for k in 0..(w.nparts as usize).min(SIFT_MAINT_TEST_PARTS) {
@@ -516,10 +429,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         }
         40 => {
             let mut w = CSiftMaintTestWatch::default();
-            let a = unsafe {
-                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: false, p1: ptr::from_mut(&mut w))
-                    .try_run()?
-            };
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: false, p1: ptr::from_mut(&mut w)).try_run()? };
             let mut v = [0u64; 3];
             if !a.p0.is_null() {
                 v[0] = a.u0;
@@ -527,8 +437,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 unsafe {
                     let base = a.p0.cast::<u8>();
                     for i in 0..SIFT_MAINT_COALESCED_SHARDS {
-                        fast += (*(base.add(512 + i * 128).cast::<AtomicU64>()))
-                            .load(Ordering::Relaxed);
+                        fast += (*(base.add(512 + i * 128).cast::<AtomicU64>())).load(Ordering::Relaxed);
                     }
                     v[1] = fast;
                     v[2] = u64::from((*(base.add(20).cast::<AtomicU32>())).load(Ordering::Relaxed));
@@ -537,9 +446,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             res_row(fc, &v, &[false; 3]).map(Some)
         }
         41 => {
-            let a = unsafe {
-                pg_leaf!(TestMaintenance; n1: 12, n0: 9, i0: i64::from(fc_i32(fc, 0)?)).try_run()?
-            };
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 12, n0: 9, i0: i64::from(fc_i32(fc, 0)?)).try_run()? };
             Ok(Some(a.i0 as u64))
         }
         42 => {
@@ -555,9 +462,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let mut cur = Vec::new();
             while cur.len() < n && cur.len() < SIFT_MAINT_MAX_WORKERS {
                 let mut tk = [0i32; 2];
-                unsafe {
-                    pg_leaf!(TestMaintenance; n1: 11, n0: 8, p1: tk.as_mut_ptr()).try_call()?
-                };
+                unsafe { pg_leaf!(TestMaintenance; n1: 11, n0: 8, p1: tk.as_mut_ptr()).try_call()? };
                 if tk[0] < 0 {
                     break;
                 }
@@ -581,20 +486,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         45 => {
             let db = my_db_id()?;
             let mut req = CSiftMaintReq::default();
-            req.set(
-                db,
-                fc_oid(fc, 0)?,
-                SIFT_MK_SLAB_FLUSH as i32,
-                SIFT_TIER_P0,
-                0,
-                0,
-                false,
-                0,
-            );
+            req.set(db, fc_oid(fc, 0)?, SIFT_MK_SLAB_FLUSH as i32, SIFT_TIER_P0, 0, 0, false, 0);
             let mut cl = [0u8; 192];
-            let mut a = unsafe {
-                pg_leaf!(TestMaintenance; n1: 1, n0: 8, p1: ptr::from_mut(&mut req)).try_run()?
-            };
+            let mut a = unsafe { pg_leaf!(TestMaintenance; n1: 1, n0: 8, p1: ptr::from_mut(&mut req)).try_run()? };
             if a.p0.is_null() || a.i0 != 0 {
                 return Err(ct_err("the test could not claim its maintenance request"));
             }
@@ -618,9 +512,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         46 => {
             let b = fc_text(fc, 0)?;
             let cb = std::ffi::CString::new(b).unwrap_or_default();
-            let a = unsafe {
-                pg_leaf!(TestMaintenance; n1: 0, n0: 9, p0: cb.as_ptr().cast_mut()).try_run()?
-            };
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 0, n0: 9, p0: cb.as_ptr().cast_mut()).try_run()? };
             if !a.b0 {
                 return Err(ct_err("the test build ID is too long"));
             }
@@ -631,8 +523,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let mut chunk = 1u64 << 20;
             while chunk != 0 {
                 loop {
-                    let a =
-                        unsafe { pg_leaf!(TestMaintenance; n1: 1, n0: 9, u0: chunk).try_run()? };
+                    let a = unsafe { pg_leaf!(TestMaintenance; n1: 1, n0: 9, u0: chunk).try_run()? };
                     if a.p0.is_null() {
                         break;
                     }
@@ -643,12 +534,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             Ok(Some(bytes))
         }
         48 => {
-            let a =
-                unsafe { pg_leaf!(TestMaintenance; n1: 2, n0: 9, b0: fc_bool(fc, 0)?).try_run()? };
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 2, n0: 9, b0: fc_bool(fc, 0)?).try_run()? };
             if !a.b1 {
-                return Err(ct_err(
-                    "the test could not start a PostgreSQL background worker",
-                ));
+                return Err(ct_err("the test could not start a PostgreSQL background worker"));
             }
             Ok(Some(a.i0 as u64))
         }

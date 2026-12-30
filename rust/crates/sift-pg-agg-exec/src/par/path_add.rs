@@ -1,17 +1,15 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::par::{
-    CSiftAggParNode, PG_RELOPT_BASEREL, PG_RTE_CTE, PWT_TAG_CUSTOMPATH, PWT_TAG_GATHERMERGEPATH,
-    PWT_TAG_GATHERPATH, PWT_TAG_INCSORTPATH, PWT_TAG_INDEXPATH, PWT_TAG_LIMITPATH,
-    PWT_TAG_MEMOIZEPATH, PWT_TAG_NESTPATH, PWT_TAG_PROJECTIONPATH, PWT_TAG_SORTPATH,
-    PWT_TAG_SUBQUERYSCANPATH, SAGG_P_ROWS, SAGG_P_SERIAL, SIFT_AGG_ROWS_ALL, SIFT_BUDGET_HASH_MEM,
-    SIFT_BUDGET_WORK_MEM,
+    CSiftAggParNode, PG_RELOPT_BASEREL, PG_RTE_CTE, PWT_TAG_CUSTOMPATH, PWT_TAG_GATHERMERGEPATH, PWT_TAG_GATHERPATH,
+    PWT_TAG_INCSORTPATH, PWT_TAG_INDEXPATH, PWT_TAG_LIMITPATH, PWT_TAG_MEMOIZEPATH, PWT_TAG_NESTPATH,
+    PWT_TAG_PROJECTIONPATH, PWT_TAG_SORTPATH, PWT_TAG_SUBQUERYSCANPATH, SAGG_P_ROWS, SAGG_P_SERIAL, SIFT_AGG_ROWS_ALL,
+    SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_WORK_MEM,
 };
 use crate::abi::pg_leaves::{
-    add_path, agg_exact_float, c_try, contain_subplans, cpu_operator_cost,
-    create_gather_merge_path, create_gather_path, create_projection_path, debug_parallel_query,
-    is_parallel_safe, lappend, list_iter_ptr, node_fields, node_tag, p_u64, parallel_setup_cost,
-    parallel_tuple_cost, pwt_pg_entry, sift_agg_ext_piped, sift_agg_par_min_rows,
-    sift_agg_spec_part_is_table, sift_agg_spec_part_oid, sift_mem_fits, sift_parallel_scan,
+    add_path, agg_exact_float, c_try, contain_subplans, cpu_operator_cost, create_gather_merge_path,
+    create_gather_path, create_projection_path, debug_parallel_query, is_parallel_safe, lappend, list_iter_ptr,
+    node_fields, node_tag, p_u64, parallel_setup_cost, parallel_tuple_cost, pwt_pg_entry, sift_agg_ext_piped,
+    sift_agg_par_min_rows, sift_agg_spec_part_is_table, sift_agg_spec_part_oid, sift_mem_fits, sift_parallel_scan,
     sift_plan_copy, sift_plan_keys, sift_plan_parallel, sift_plan_price, u64_p,
 };
 use crate::abi::spec::CSiftAggSpec;
@@ -22,11 +20,10 @@ use crate::generic::exports::sift_agg_gen_serial_why;
 use crate::group::cube_approx::sift_agg_spec_path_avgs;
 use crate::host::{
     agg_node_has_exec_param, agg_query_has_rls, sift_agg_force_price, sift_agg_has_float_sum_avg,
-    sift_agg_make_parallel_path, sift_agg_postgres_serial_path, sift_agg_quals_sel,
-    sift_agg_rows_count_of, sift_agg_spec_expr_serial_why, sift_agg_spec_pack,
-    sift_agg_spec_serial_why, sift_agg_star_reads, sift_agg_topk_items, sift_agg_topk_of,
-    sift_mem_raw_bytes, sift_rs_par_gather_rows, sift_rs_par_parallel_ms, sift_rs_par_total_cost,
-    sift_store_ops_for_oid,
+    sift_agg_make_parallel_path, sift_agg_postgres_serial_path, sift_agg_quals_sel, sift_agg_rows_count_of,
+    sift_agg_spec_expr_serial_why, sift_agg_spec_pack, sift_agg_spec_serial_why, sift_agg_star_reads,
+    sift_agg_topk_items, sift_agg_topk_of, sift_mem_raw_bytes, sift_rs_par_gather_rows, sift_rs_par_parallel_ms,
+    sift_rs_par_total_cost, sift_store_ops_for_oid,
 };
 use crate::par::dsm::sift_agg_par_fit_workers;
 use crate::par::fold::agg_has_record_tail;
@@ -99,8 +96,7 @@ pub unsafe extern "C" fn sift_agg_par_rows_serial_why(
                 return Ok(w);
             }
             Ok(if joins {
-                c"the lookup tables of its joins are loaded by the process that runs the scan"
-                    .as_ptr()
+                c"the lookup tables of its joins are loaded by the process that runs the scan".as_ptr()
             } else {
                 c"a Top-N of rows reads its units in one process".as_ptr()
             })
@@ -153,18 +149,10 @@ unsafe fn probed_safe(mut p: *const sift_abi::PgNode) -> Result<bool, SiftError>
     }
     let ot = node_tag(o.cast());
     let of = node_fields(15, o.cast())?;
-    if ot == PWT_TAG_GATHERPATH
-        || ot == PWT_TAG_GATHERMERGEPATH
-        || (of[4] == 0 && ot != PWT_TAG_CUSTOMPATH)
-    {
+    if ot == PWT_TAG_GATHERPATH || ot == PWT_TAG_GATHERMERGEPATH || (of[4] == 0 && ot != PWT_TAG_CUSTOMPATH) {
         return Ok(false);
     }
-    while !i.is_null()
-        && matches!(
-            node_tag(i.cast()),
-            PWT_TAG_PROJECTIONPATH | PWT_TAG_MEMOIZEPATH
-        )
-    {
+    while !i.is_null() && matches!(node_tag(i.cast()), PWT_TAG_PROJECTIONPATH | PWT_TAG_MEMOIZEPATH) {
         i = u64_p(node_fields(16, i.cast())?[3]);
     }
     if !unsafe { unwrap_subquery_path(&mut i) }? {
@@ -173,11 +161,7 @@ unsafe fn probed_safe(mut p: *const sift_abi::PgNode) -> Result<bool, SiftError>
     if !i.is_null() && node_tag(i.cast()) == PWT_TAG_LIMITPATH {
         i = u64_p(node_fields(16, i.cast())?[3]);
     }
-    while !i.is_null()
-        && matches!(
-            node_tag(i.cast()),
-            PWT_TAG_PROJECTIONPATH | PWT_TAG_SORTPATH | PWT_TAG_INCSORTPATH
-        )
+    while !i.is_null() && matches!(node_tag(i.cast()), PWT_TAG_PROJECTIONPATH | PWT_TAG_SORTPATH | PWT_TAG_INCSORTPATH)
     {
         i = u64_p(node_fields(16, i.cast())?[3]);
     }
@@ -203,9 +187,7 @@ unsafe fn leader_plan(p: *const sift_abi::PgNode, pr: bool) -> Result<bool, Sift
     }
     let pe = node_fields(16, p.cast())?;
     let rf = node_fields(17, u64_p(pf[1]))?;
-    if rf[1] != PG_RELOPT_BASEREL
-        || unsafe { quals_subp(u64_p(rf[7]))? || c_try(|| contain_subplans(u64_p(pe[2])))? }
-    {
+    if rf[1] != PG_RELOPT_BASEREL || unsafe { quals_subp(u64_p(rf[7]))? || c_try(|| contain_subplans(u64_p(pe[2])))? } {
         return Ok(false);
     }
     if rf[2] == PG_RTE_CTE {
@@ -235,11 +217,7 @@ unsafe fn par_safe_ch(
             if prf[3] != 0 {
                 return Ok(ptr::null_mut());
             }
-            let mut best = if leader_plan(ch.cast(), pr)? && cf[3] == 0 {
-                ch
-            } else {
-                ptr::null_mut()
-            };
+            let mut best = if leader_plan(ch.cast(), pr)? && cf[3] == 0 { ch } else { ptr::null_mut() };
             if best.is_null() {
                 let plist: *mut u8 = u64_p(prf[2]);
                 let mut best_cost = f64::INFINITY;
@@ -256,10 +234,7 @@ unsafe fn par_safe_ch(
                 let bf = node_fields(15, best)?;
                 if bf[2] != p_u64(ch_target) {
                     let bp: *mut u8 = u64_p(bf[1]);
-                    best = c_try(|| {
-                        create_projection_path(root, bp.cast(), best.cast(), ch_target.cast())
-                    })?
-                    .cast();
+                    best = c_try(|| create_projection_path(root, bp.cast(), best.cast(), ch_target.cast()))?.cast();
                 }
             }
             if best.is_null() || !leader_plan(best.cast(), pr)? {
@@ -312,22 +287,11 @@ unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
         let sp = &*sp;
         let n = sp.nparts.max(1);
         let mut str_mode = false;
-        let bgt = sift_mem_raw_bytes(if sp.rows {
-            SIFT_BUDGET_WORK_MEM
-        } else {
-            SIFT_BUDGET_HASH_MEM
-        });
+        let bgt = sift_mem_raw_bytes(if sp.rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM });
         for k in 0..n {
-            let ops = sift_store_ops_for_oid(
-                sift_agg_spec_part_oid(sp, k),
-                sift_agg_spec_part_is_table(sp, k),
-            )
-            .cast::<crate::abi::win_topn::CSiftStoreOps>();
-            let par = if !ops.is_null() {
-                sift_agg_par_ops(&*sp, ops)
-            } else {
-                ptr::null()
-            };
+            let ops = sift_store_ops_for_oid(sift_agg_spec_part_oid(sp, k), sift_agg_spec_part_is_table(sp, k))
+                .cast::<crate::abi::win_topn::CSiftStoreOps>();
+            let par = if !ops.is_null() { sift_agg_par_ops(&*sp, ops) } else { ptr::null() };
             if par.is_null() || (k != 0 && str_mode != (*par).plan_stream.is_some()) {
                 return Ok(false);
             }
@@ -337,8 +301,7 @@ unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
                     + (n as usize) * size_of::<CSiftAggScanSrc>()
                     + ((n as usize) + 1) * 8
                     + sift_agg_par_stream_size();
-                let plan_window =
-                    sift_pg_base::guard::require_cb((*par).plan_window, "plan_window")?;
+                let plan_window = sift_pg_base::guard::require_cb((*par).plan_window, "plan_window")?;
                 let pw = c_try(|| plan_window())?;
                 if !sift_mem_fits(bgt, base, pw) {
                     return Ok(false);
@@ -371,9 +334,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             let pe = node_fields(16, path.cast())?;
             let out = u64_p(pf[1]);
             let mut sp = *serial;
-            if !sift_parallel_scan
-                || c_try(|| agg_query_has_rls(root))?
-                || unsafe_wk(root, &sp, out, ptr::null_mut())?
+            if !sift_parallel_scan || c_try(|| agg_query_has_rls(root))? || unsafe_wk(root, &sp, out, ptr::null_mut())?
             {
                 return Ok(c"a condition, an output or the scan is not parallel safe".as_ptr());
             }
@@ -383,10 +344,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                 || sp.text_indexoid != 0
                 || pe[0] == 0
             {
-                return Ok(
-                    c"the row scan has no fixed sorted bound or computes totals or a text search"
-                        .as_ptr(),
-                );
+                return Ok(c"the row scan has no fixed sorted bound or computes totals or a text search".as_ptr());
             }
             let w_expr = c_try(|| sift_agg_spec_expr_serial_why(root, (&raw const sp).cast()))?;
             if !w_expr.is_null() {
@@ -405,13 +363,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                     let ce = node_fields(16, c)?;
                     let mut pt = 1.0f64;
                     let _ = c_try(|| {
-                        sift_agg_star_reads(
-                            sp.ext,
-                            d,
-                            f64::from_bits(cf[5]),
-                            ce[1] as i64 as f64,
-                            &raw mut pt,
-                        )
+                        sift_agg_star_reads(sp.ext, d, f64::from_bits(cf[5]), ce[1] as i64 as f64, &raw mut pt)
                     })?;
                     ps *= pt;
                 }
@@ -436,12 +388,8 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             let st_cost = once + scan / part_f;
             let tot_cost = st_cost + f64::from_bits(pf[7]) - f64::from_bits(pf[6]);
             let packed = c_try(|| sift_agg_spec_pack(&raw const sp))?;
-            let priv_list = c_try(|| {
-                lappend(
-                    lappend(lappend(ptr::null_mut(), packed.cast()), tlist),
-                    ptr::null_mut(),
-                )
-            })?;
+            let priv_list =
+                c_try(|| lappend(lappend(lappend(ptr::null_mut(), packed.cast()), tlist), ptr::null_mut()))?;
             sift_plan_parallel(loc, wk, st_cost, tot_cost, ch.cast(), priv_list);
             let mut rows = clamp_row_est(f64::from_bits(pf[5]) * part_f);
             let out_f = node_fields(18, out.cast_const().cast())?;
@@ -498,23 +446,14 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             let cp = par_safe_ch(root, cp_in.cast(), sp.ext)?;
             if !sp.ext.is_null() {
                 let x = &*sp.ext;
-                let bad_ext = if x.unnest {
-                    sp.is_table || sp.nparts > 0
-                } else {
-                    !sift_agg_ext_piped(sp.ext.cast())
-                };
+                let bad_ext = if x.unnest { sp.is_table || sp.nparts > 0 } else { !sift_agg_ext_piped(sp.ext.cast()) };
                 if bad_ext {
-                    return Ok(
-                        c"the rows it unnests are made by the process that runs the scan".as_ptr(),
-                    );
+                    return Ok(c"the rows it unnests are made by the process that runs the scan".as_ptr());
                 }
                 if x.unnest {
                     for d in 0..(x.ndims as usize) {
                         if mode_preserves_dim(x.dim[d].mode as i32) || !x.on[d].is_null() {
-                            return Ok(
-                                c"a lookup join of the rows it unnests keeps its unmatched rows"
-                                    .as_ptr(),
-                            );
+                            return Ok(c"a lookup join of the rows it unnests keeps its unmatched rows".as_ptr());
                         }
                     }
                 }
@@ -526,18 +465,16 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 }
             }
             if !sources_par(&raw const sp)? {
-                return Ok(
-                    c"a format it reads has no parallel scan within the hash memory budget"
-                        .as_ptr(),
-                );
+                return Ok(c"a format it reads has no parallel scan within the hash memory budget".as_ptr());
             }
             if sp.lock_k > 0 {
-                return Ok(
-                    c"a LIMIT with no ORDER BY stops it at the first groups it holds".as_ptr(),
-                );
+                return Ok(c"a LIMIT with no ORDER BY stops it at the first groups it holds".as_ptr());
             }
             if !as_w {
-                return Ok(c"it computes an output in another form than the statement writes it, which a Gather does not find".as_ptr());
+                return Ok(
+                    c"it computes an output in another form than the statement writes it, which a Gather does not find"
+                        .as_ptr(),
+                );
             }
             let w_ser = c_try(|| sift_agg_spec_serial_why(root, (&raw const sp).cast()))?;
             if !w_ser.is_null() {
@@ -577,17 +514,14 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                     if !ops.jsonb.is_null() && !(*ops.jsonb).two_stream_specs.is_null() {
                         continue;
                     }
-                    if ops.preagg.is_null()
-                        || (ans <= 0.0 && sp.derived_list_preagg == 0 && sp.derived_preagg == 0)
-                    {
+                    if ops.preagg.is_null() || (ans <= 0.0 && sp.derived_list_preagg == 0 && sp.derived_preagg == 0) {
                         tl = false;
                         break;
                     }
                 }
                 if tl {
                     return Ok(
-                        c"a two-level aggregate answers its subquery in one process from stored aggregates"
-                            .as_ptr(),
+                        c"a two-level aggregate answers its subquery in one process from stored aggregates".as_ptr()
                     );
                 }
             }
@@ -603,19 +537,12 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             }
             let mut pg = 0.0;
             let gr = read_rows(root, rel, &raw const sp, sc, &mut pg, false)?;
-            if parallel_setup_cost > 0.0
-                && debug_parallel_query == 0
-                && threads_take(&raw const sp, gr)
-            {
+            if parallel_setup_cost > 0.0 && debug_parallel_query == 0 && threads_take(&raw const sp, gr) {
                 return Ok(c"the threads of the backend share its scan".as_ptr());
             }
             let rf = node_fields(17, rel.cast())?;
             let rel_rows = f64::from_bits(rf[5]);
-            let er = if ans > 0.0 {
-                rel_rows.min(gr)
-            } else {
-                rel_rows
-            };
+            let er = if ans > 0.0 { rel_rows.min(gr) } else { rel_rows };
             let mut pk = CostPick {
                 serial_total: stot,
                 once_total: ot,
@@ -629,11 +556,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 nkeys: sp.nkeys,
             };
             pk.serial_ms = pk.scan_ms
-                + if groups >= COLD_GROUPS {
-                    pk.rows * cold_ns(root, rel.cast(), &raw const sp)? / 1e6
-                } else {
-                    0.0
-                };
+                + if groups >= COLD_GROUPS { pk.rows * cold_ns(root, rel.cast(), &raw const sp)? / 1e6 } else { 0.0 };
             for j in 0..(sp.naggs as usize) {
                 let a = &*sp.agg.add(j);
                 pk.values |= is_distinct_kind(a.kind);
@@ -646,8 +569,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             if hazard.is_null() && sp.text_indexoid != 0 {
                 hazard = c"the text search of its index runs in one process".as_ptr();
             } else if hazard.is_null() && unsafe_wk(root, &sp, out, hv)? {
-                hazard =
-                    c"a condition, an output or the HAVING of it is not parallel safe".as_ptr();
+                hazard = c"a condition, an output or the HAVING of it is not parallel safe".as_ptr();
             }
             let max_w = sift_agg_par_fit_workers(max_parallel_workers_per_gather, false, pk.values);
             if max_w == 0 {
@@ -668,9 +590,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 est_rows: rel_rows,
                 granule_workers: gran_wb(root, rel.cast(), &raw const sp, sc)?,
                 est_groups: groups,
-                state_bytes: (size_of::<CSiftAggSlot64>()
-                    + (sp.naggs as usize) * size_of::<CAggAcc>()
-                    + 16) as f64,
+                state_bytes: (size_of::<CSiftAggSlot64>() + (sp.naggs as usize) * size_of::<CAggAcc>() + 16) as f64,
                 hash_limit: get_hash_memory_limit() as f64,
                 cost_workers: Some(pick_workers_cb),
                 cost_arg: (&raw mut pk).cast(),
@@ -681,11 +601,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             if st == SAGG_P_SERIAL {
                 return Ok(why);
             }
-            let sel = if hv.is_null() {
-                1.0
-            } else {
-                c_try(|| sift_agg_quals_sel(root, hv.cast(), 0))?
-            };
+            let sel = if hv.is_null() { 1.0 } else { c_try(|| sift_agg_quals_sel(root, hv.cast(), 0))? };
             let mut tg = clamp_row_est(sift_rs_par_gather_rows(groups, pk.topk, nw) * sel);
             sp.par_strategy = st as i32;
             sp.par_workers = nw;
@@ -702,38 +618,21 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 parallel_setup_cost,
                 parallel_tuple_cost,
             );
-            let ptot = sift_rs_par_total_cost(
-                pk.serial_total,
-                pk.once_total,
-                pk.serial_ms,
-                pms,
-                inp.force,
-            );
+            let ptot = sift_rs_par_total_cost(pk.serial_total, pk.once_total, pk.serial_ms, pms, inp.force);
             let out_f = node_fields(18, out.cast_const().cast())?;
             let reltarget: *mut u8 = u64_p(out_f[0]);
             let mut cpaths = cp;
             if sift_agg_spec_path_avgs(&raw const sp) > 0 {
                 let pgp = c_try(|| {
-                    sift_agg_postgres_serial_path(
-                        root,
-                        rel.cast(),
-                        out.cast(),
-                        reltarget.cast(),
-                        hv.cast(),
-                        groups,
-                    )
+                    sift_agg_postgres_serial_path(root, rel.cast(), out.cast(), reltarget.cast(), hv.cast(), groups)
                 })?;
                 if pgp.is_null() {
-                    return Ok(
-                        c"no serial PostgreSQL fallback path is available for path averages"
-                            .as_ptr(),
-                    );
+                    return Ok(c"no serial PostgreSQL fallback path is available for path averages".as_ptr());
                 }
                 cpaths = c_try(|| lappend(ptr::null_mut(), pgp.cast()))?.cast();
             }
             let packed = c_try(|| sift_agg_spec_pack(&raw const sp))?;
-            let priv_list =
-                c_try(|| lappend(lappend(lappend(ptr::null_mut(), packed.cast()), tlist), hv))?;
+            let priv_list = c_try(|| lappend(lappend(lappend(ptr::null_mut(), packed.cast()), tlist), hv))?;
             let cpath = c_try(|| {
                 sift_agg_make_parallel_path(
                     out.cast(),
@@ -748,14 +647,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 )
             })?;
             let ga = c_try(|| {
-                create_gather_path(
-                    root,
-                    out.cast(),
-                    cpath.cast(),
-                    reltarget.cast(),
-                    ptr::null_mut(),
-                    &raw mut tg,
-                )
+                create_gather_path(root, out.cast(), cpath.cast(), reltarget.cast(), ptr::null_mut(), &raw mut tg)
             })?;
             sift_plan_price(ga.cast(), ptot, ptot);
             c_try(|| add_path(out.cast(), ga.cast()))?;
@@ -810,12 +702,7 @@ pub unsafe extern "C" fn sift_agg_join_parallel_safe(
             {
                 return Ok(false);
             }
-            let check_list = c_try(|| {
-                lappend(
-                    lappend(lappend(ptr::null_mut(), (*sp).indexqual), u64_p(of[1])),
-                    hv,
-                )
-            })?;
+            let check_list = c_try(|| lappend(lappend(lappend(ptr::null_mut(), (*sp).indexqual), u64_p(of[1])), hv))?;
             if c_try(|| agg_node_has_exec_param(check_list.cast()))? {
                 return Ok(false);
             }

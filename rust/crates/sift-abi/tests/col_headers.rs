@@ -27,9 +27,7 @@ fn value(expr: &str, known: &BTreeMap<String, i64>) -> Option<i64> {
     expr.trim_matches(|c: char| c == '(' || c == ')' || c.is_whitespace())
         .split('|')
         .map(str::trim)
-        .try_fold(0, |acc, t| {
-            Some(acc | literal(t).or_else(|| known.get(t).copied())?)
-        })
+        .try_fold(0, |acc, t| Some(acc | literal(t).or_else(|| known.get(t).copied())?))
 }
 
 fn declared() -> BTreeMap<String, i64> {

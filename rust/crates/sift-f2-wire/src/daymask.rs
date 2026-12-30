@@ -117,16 +117,8 @@ pub(crate) const fn val_to_day(v: i64, is_usec: bool) -> i64 {
 
 #[inline]
 const fn bit_range_mask64(lo: u32, hi: u32) -> u64 {
-    let hi_mask = if hi >= 63 {
-        u64::MAX
-    } else {
-        (1u64 << (hi + 1)) - 1
-    };
-    let lo_mask = if lo == 0 {
-        u64::MAX
-    } else {
-        !((1u64 << lo) - 1)
-    };
+    let hi_mask = if hi >= 63 { u64::MAX } else { (1u64 << (hi + 1)) - 1 };
+    let lo_mask = if lo == 0 { u64::MAX } else { !((1u64 << lo) - 1) };
     hi_mask & lo_mask
 }
 
@@ -141,21 +133,13 @@ pub struct DaymaskBuilder {
 
 impl DaymaskBuilder {
     pub fn new(col: u16, is_usec: bool) -> Self {
-        Self {
-            col,
-            is_usec,
-            grans: Vec::new(),
-            payload: Vec::new(),
-        }
+        Self { col, is_usec, grans: Vec::new(), payload: Vec::new() }
     }
 
     /// Adds one granule from `Option<i64>` values (`None` = SQL NULL).
     pub fn add_granule(&mut self, rows: &[Option<i64>]) {
         if rows.is_empty() {
-            self.grans.push(SiftDaymaskGran {
-                mode: SiftDaymaskMode::Empty as u8,
-                ..SiftDaymaskGran::default()
-            });
+            self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Empty as u8, ..SiftDaymaskGran::default() });
             return;
         }
         let mut min_d = i64::MAX;
@@ -175,17 +159,9 @@ impl DaymaskBuilder {
     }
 
     /// Adds one granule from parallel column arrays matching `SiftColIn` (`values`, optional `is_null`, optional `tags`).
-    pub fn add_granule_slices(
-        &mut self,
-        values: &[i64],
-        is_null: Option<&[bool]>,
-        tags: Option<&[u8]>,
-    ) {
+    pub fn add_granule_slices(&mut self, values: &[i64], is_null: Option<&[bool]>, tags: Option<&[u8]>) {
         if values.is_empty() {
-            self.grans.push(SiftDaymaskGran {
-                mode: SiftDaymaskMode::Empty as u8,
-                ..SiftDaymaskGran::default()
-            });
+            self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Empty as u8, ..SiftDaymaskGran::default() });
             return;
         }
         let mut min_d = i64::MAX;
@@ -195,10 +171,7 @@ impl DaymaskBuilder {
                 continue;
             }
             if tags.is_some_and(|t| r < t.len() && t[r] != 0) {
-                self.grans.push(SiftDaymaskGran {
-                    mode: SiftDaymaskMode::Full as u8,
-                    ..SiftDaymaskGran::default()
-                });
+                self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Full as u8, ..SiftDaymaskGran::default() });
                 return;
             }
             let d = val_to_day(v, self.is_usec);
@@ -209,13 +182,10 @@ impl DaymaskBuilder {
                 max_d = d;
             }
         }
-        let iter = values.iter().enumerate().filter_map(|(r, &v)| {
-            if is_null.is_some_and(|n| r < n.len() && n[r]) {
-                None
-            } else {
-                Some(v)
-            }
-        });
+        let iter = values
+            .iter()
+            .enumerate()
+            .filter_map(|(r, &v)| if is_null.is_some_and(|n| r < n.len() && n[r]) { None } else { Some(v) });
         self.finish_granule(min_d, max_d, iter);
     }
 
@@ -224,10 +194,7 @@ impl DaymaskBuilder {
         I: Iterator<Item = i64>,
     {
         if min_d > max_d {
-            self.grans.push(SiftDaymaskGran {
-                mode: SiftDaymaskMode::Empty as u8,
-                ..SiftDaymaskGran::default()
-            });
+            self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Empty as u8, ..SiftDaymaskGran::default() });
             return;
         }
         if min_d < i64::from(i32::MIN)
@@ -235,27 +202,15 @@ impl DaymaskBuilder {
             || max_d < i64::from(i32::MIN)
             || max_d > i64::from(i32::MAX)
         {
-            self.grans.push(SiftDaymaskGran {
-                mode: SiftDaymaskMode::Full as u8,
-                ..SiftDaymaskGran::default()
-            });
+            self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Full as u8, ..SiftDaymaskGran::default() });
             return;
         }
         let span_u = (max_d - min_d) as u64;
         if span_u >= u64::from(SIFT_DAYMASK_SPAN_CAP) {
-            self.grans.push(SiftDaymaskGran {
-                mode: SiftDaymaskMode::Full as u8,
-                ..SiftDaymaskGran::default()
-            });
+            self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Full as u8, ..SiftDaymaskGran::default() });
             return;
         }
-        let mut entry = SiftDaymaskGran {
-            base_day: min_d as i32,
-            span: span_u as u16,
-            mode: 0,
-            count: 0,
-            data: 0,
-        };
+        let mut entry = SiftDaymaskGran { base_day: min_d as i32, span: span_u as u16, mode: 0, count: 0, data: 0 };
         if span_u < 64 {
             let mut mask = 0u64;
             for v in non_null_vals {
@@ -308,27 +263,17 @@ impl DaymaskBuilder {
     /// Serializes the complete `SEC_TIME_DAYMASK` section bytes (`sift_daymask_finish`).
     pub fn finish(self) -> Result<Vec<u8>, SiftError> {
         let ngranules = u32::try_from(self.grans.len()).map_err(|_| {
-            SiftError::limit(
-                "daymask granule count overflows u32",
-                "Split the part into fewer granules.",
-            )
+            SiftError::limit("daymask granule count overflows u32", "Split the part into fewer granules.")
         })?;
         let payload_len = u32::try_from(self.payload.len()).map_err(|_| {
-            SiftError::limit(
-                "daymask payload length overflows u32",
-                "Split the part into smaller parts.",
-            )
+            SiftError::limit("daymask payload length overflows u32", "Split the part into smaller parts.")
         })?;
         let hdr = SiftDaymaskHdr {
             magic: SIFT_DAYMASK_MAGIC,
             version: SIFT_DAYMASK_VERSION,
             col: self.col,
             ngranules,
-            flags: if self.is_usec {
-                SIFT_DAYMASK_FLAG_USEC
-            } else {
-                0
-            },
+            flags: if self.is_usec { SIFT_DAYMASK_FLAG_USEC } else { 0 },
             payload_len,
             pad: 0,
         };
@@ -354,10 +299,8 @@ fn check_daymask_payload_bounds(
 ) -> Result<(), SiftError> {
     let plen = payload_len as u64;
     if data > plen || bytes > plen - data {
-        return Err(SiftError::corrupt_index(format!(
-            "a {kind} time daymask granule extends past payload"
-        ))
-        .with_detail(format!("granule {g} data={data} bytes={bytes} plen={plen}")));
+        return Err(SiftError::corrupt_index(format!("a {kind} time daymask granule extends past payload"))
+            .with_detail(format!("granule {g} data={data} bytes={bytes} plen={plen}")));
     }
     Ok(())
 }
@@ -380,13 +323,8 @@ impl<'a> Daymask<'a> {
             || hdr.version != SIFT_DAYMASK_VERSION
             || (hdr.flags & !SIFT_DAYMASK_FLAG_USEC) != 0
         {
-            return Err(SiftError::corrupt_index(
-                "the time daymask section has an unknown magic, version, or flags",
-            )
-            .with_detail(format!(
-                "magic=0x{:08x} version={} flags=0x{:x}",
-                hdr.magic, hdr.version, hdr.flags
-            )));
+            return Err(SiftError::corrupt_index("the time daymask section has an unknown magic, version, or flags")
+                .with_detail(format!("magic=0x{:08x} version={} flags=0x{:x}", hdr.magic, hdr.version, hdr.flags)));
         }
         let gbytes = (hdr.ngranules as u64) * (SiftDaymaskGran::WIRE_SIZE as u64);
         let expected_len = (SiftDaymaskHdr::WIRE_SIZE as u64)
@@ -421,26 +359,19 @@ impl<'a> Daymask<'a> {
     pub fn verify(blob: &'a [u8], expected_ngranules: u32) -> Result<Self, SiftError> {
         let dm = Self::open(blob, expected_ngranules)?;
         for g in 0..dm.ngranules {
-            let e = dm
-                .granule(g)
-                .ok_or_else(|| SiftError::corrupt_index("missing daymask granule entry"))?;
+            let e = dm.granule(g).ok_or_else(|| SiftError::corrupt_index("missing daymask granule entry"))?;
             match SiftDaymaskMode::from_u8(e.mode) {
                 Some(SiftDaymaskMode::Empty) | Some(SiftDaymaskMode::Full) => {}
                 Some(SiftDaymaskMode::Inline) => {
                     if e.span >= 64 {
-                        return Err(SiftError::corrupt_index(
-                            "an inline time daymask granule has span >= 64",
-                        )
-                        .with_detail(format!("granule {g} span={}", e.span)));
+                        return Err(SiftError::corrupt_index("an inline time daymask granule has span >= 64")
+                            .with_detail(format!("granule {g} span={}", e.span)));
                     }
                 }
                 Some(SiftDaymaskMode::Sparse) => {
                     let count = usize::from(e.count);
                     let bytes = (count as u64) * 2;
-                    if count == 0
-                        || count > SIFT_DAYMASK_SPARSE_CAP
-                        || u32::from(e.span) >= SIFT_DAYMASK_SPAN_CAP
-                    {
+                    if count == 0 || count > SIFT_DAYMASK_SPARSE_CAP || u32::from(e.span) >= SIFT_DAYMASK_SPAN_CAP {
                         return Err(SiftError::corrupt_index(
                             "a sparse time daymask granule has invalid count or span".to_owned(),
                         )
@@ -455,10 +386,7 @@ impl<'a> Daymask<'a> {
                             return Err(SiftError::corrupt_index(
                                 "a sparse time daymask granule offsets are out of order".to_owned(),
                             )
-                            .with_detail(format!(
-                                "granule {g} idx={i} off={off} prev={prev} span={}",
-                                e.span
-                            )));
+                            .with_detail(format!("granule {g} idx={i} off={off} prev={prev} span={}", e.span)));
                         }
                         prev = off;
                     }
@@ -467,21 +395,14 @@ impl<'a> Daymask<'a> {
                     let need = (u32::from(e.span) + 64) / 64;
                     let bytes = u64::from(e.count) * 8;
                     if u32::from(e.span) >= SIFT_DAYMASK_SPAN_CAP || u32::from(e.count) != need {
-                        return Err(SiftError::corrupt_index(
-                            "a bitset time daymask granule has invalid word count",
-                        )
-                        .with_detail(format!(
-                            "granule {g} count={} need={need} span={}",
-                            e.count, e.span
-                        )));
+                        return Err(SiftError::corrupt_index("a bitset time daymask granule has invalid word count")
+                            .with_detail(format!("granule {g} count={} need={need} span={}", e.count, e.span)));
                     }
                     check_daymask_payload_bounds("bitset", g, e.data, bytes, dm.payload.len())?;
                 }
                 None => {
-                    return Err(SiftError::corrupt_index(
-                        "a time daymask granule has an unknown mode",
-                    )
-                    .with_detail(format!("granule {g} mode={}", e.mode)));
+                    return Err(SiftError::corrupt_index("a time daymask granule has an unknown mode")
+                        .with_detail(format!("granule {g} mode={}", e.mode)));
                 }
             }
         }
@@ -535,25 +456,14 @@ impl<'a> Daymask<'a> {
                 if hi_d < base || lo_d > base + span {
                     return false;
                 }
-                let r0 = if lo_d <= base {
-                    0u32
-                } else {
-                    (lo_d - base) as u32
-                };
-                let r1 = if hi_d >= base + span {
-                    u32::from(e.span)
-                } else {
-                    (hi_d - base) as u32
-                };
+                let r0 = if lo_d <= base { 0u32 } else { (lo_d - base) as u32 };
+                let r1 = if hi_d >= base + span { u32::from(e.span) } else { (hi_d - base) as u32 };
                 match mode {
                     SiftDaymaskMode::Inline => (e.data & bit_range_mask64(r0, r1)) != 0,
                     SiftDaymaskMode::Sparse => {
                         let base_off = e.data as usize;
                         let count = usize::from(e.count);
-                        if base_off
-                            .checked_add(count * 2)
-                            .is_none_or(|end| end > self.payload.len())
-                        {
+                        if base_off.checked_add(count * 2).is_none_or(|end| end > self.payload.len()) {
                             return true;
                         }
                         for i in 0..count {
@@ -570,10 +480,7 @@ impl<'a> Daymask<'a> {
                     SiftDaymaskMode::Bitset => {
                         let base_off = e.data as usize;
                         let count = u32::from(e.count);
-                        if base_off
-                            .checked_add((count as usize) * 8)
-                            .is_none_or(|end| end > self.payload.len())
-                        {
+                        if base_off.checked_add((count as usize) * 8).is_none_or(|end| end > self.payload.len()) {
                             return true;
                         }
                         let w0 = r0 >> 6;
@@ -617,34 +524,20 @@ pub fn concat_daymasks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
             || h.flags != first.flags
             || (b.len() as u64) != expected
         {
-            return Err(SiftError::corrupt_index(
-                "incompatible daymask sections in concat",
-            ));
+            return Err(SiftError::corrupt_index("incompatible daymask sections in concat"));
         }
         total_ng += u64::from(h.ngranules);
         total_plen += u64::from(h.payload_len);
     }
-    let total_ng_u32 = u32::try_from(total_ng).map_err(|_| {
-        SiftError::limit(
-            "concatenated daymask granule count overflows u32",
-            "Reduce part count.",
-        )
-    })?;
-    let total_plen_u32 = u32::try_from(total_plen).map_err(|_| {
-        SiftError::limit(
-            "concatenated daymask payload length overflows u32",
-            "Reduce part count.",
-        )
-    })?;
+    let total_ng_u32 = u32::try_from(total_ng)
+        .map_err(|_| SiftError::limit("concatenated daymask granule count overflows u32", "Reduce part count."))?;
+    let total_plen_u32 = u32::try_from(total_plen)
+        .map_err(|_| SiftError::limit("concatenated daymask payload length overflows u32", "Reduce part count."))?;
 
     let gbytes = (total_ng as usize) * SiftDaymaskGran::WIRE_SIZE;
     let total = SiftDaymaskHdr::WIRE_SIZE + gbytes + (total_plen as usize);
     let mut out = vec![0u8; total];
-    let out_hdr = SiftDaymaskHdr {
-        ngranules: total_ng_u32,
-        payload_len: total_plen_u32,
-        ..first
-    };
+    let out_hdr = SiftDaymaskHdr { ngranules: total_ng_u32, payload_len: total_plen_u32, ..first };
     out_hdr.encode(&mut out)?;
 
     let mut g_idx = 0usize;
@@ -655,9 +548,7 @@ pub fn concat_daymasks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
         let src_gbytes = (h.ngranules as usize) * SiftDaymaskGran::WIRE_SIZE;
         let src_p_start = SiftDaymaskHdr::WIRE_SIZE + src_gbytes;
         for g in 0..(h.ngranules as usize) {
-            let mut e = SiftDaymaskGran::decode(
-                &b[SiftDaymaskHdr::WIRE_SIZE + g * SiftDaymaskGran::WIRE_SIZE..],
-            )?;
+            let mut e = SiftDaymaskGran::decode(&b[SiftDaymaskHdr::WIRE_SIZE + g * SiftDaymaskGran::WIRE_SIZE..])?;
             if e.mode == SiftDaymaskMode::Sparse as u8 || e.mode == SiftDaymaskMode::Bitset as u8 {
                 e.data += poff;
             }
@@ -667,8 +558,7 @@ pub fn concat_daymasks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
         let plen = h.payload_len as usize;
         if plen > 0 {
             let p_off = poff as usize;
-            out[payload_base + p_off..payload_base + p_off + plen]
-                .copy_from_slice(&b[src_p_start..src_p_start + plen]);
+            out[payload_base + p_off..payload_base + p_off + plen].copy_from_slice(&b[src_p_start..src_p_start + plen]);
             poff += u64::from(h.payload_len);
         }
     }

@@ -180,12 +180,7 @@ pub fn observe_f8_reservoir(
 }
 
 /// Linear-probing lookup in a `-1`-terminated `i32` dictionary hash table.
-pub fn dict_hash_lookup(
-    slots: &[i32],
-    mask: u32,
-    hash: u32,
-    mut matches_id: impl FnMut(usize) -> bool,
-) -> Option<u32> {
+pub fn dict_hash_lookup(slots: &[i32], mask: u32, hash: u32, mut matches_id: impl FnMut(usize) -> bool) -> Option<u32> {
     if slots.is_empty() {
         return None;
     }

@@ -1,9 +1,8 @@
 use crate::common::{call_eb, host_alloc_in, result_to_status};
 use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
 use crate::leaf::pg::{
-    CF2Batch, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice,
-    sift_f2as_pg_agg_vet_slice, sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan,
-    sift_f2as_pg_hybrid_survey,
+    CF2Batch, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_vet_slice,
+    sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan, sift_f2as_pg_hybrid_survey,
 };
 use crate::scan::fill::{CAggCol, CAggScan, col_dict_ok};
 use crate::source::pred::CColView;
@@ -13,9 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
-use sift_abi::col::{
-    SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_NUMERIC, SIFT_COLT_UUID, SIFT_COLT_VARLENA,
-};
+use sift_abi::col::{SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_NUMERIC, SIFT_COLT_UUID, SIFT_COLT_VARLENA};
 use sift_abi::handles::SiftAggScan;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -28,18 +25,13 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_vec::VEC_LEN;
 #[inline]
 fn col_def_value_lanes(d: &SiftColDef) -> c_int {
-    let arrlen_head = d.col_type == SIFT_COLT_VARLENA
-        && d.lanes == SIFT_COL_ARRLEN_LANES
-        && (d.flags & SIFT_COLD_SHAPE) == 0;
+    let arrlen_head =
+        d.col_type == SIFT_COLT_VARLENA && d.lanes == SIFT_COL_ARRLEN_LANES && (d.flags & SIFT_COLD_SHAPE) == 0;
     let shape = d.lane == 0
         && d.col_type == SIFT_COLT_VARLENA
         && (d.flags & SIFT_COLD_SHAPE) != 0
         && ((d.flags & SIFT_COLD_NET) != 0 || d.lanes == 3);
-    if arrlen_head || shape || d.lanes < 2 {
-        1
-    } else {
-        c_int::from(d.lanes)
-    }
+    if arrlen_head || shape || d.lanes < 2 { 1 } else { c_int::from(d.lanes) }
 }
 const _: () = {
     assert!(size_of::<CSiftHybridOps>() == 88);
@@ -47,9 +39,7 @@ const _: () = {
 unsafe extern "C" fn hybrid_table_has_preds(q: *const sift_abi::handles::SiftStoreQuals) -> bool {
     unsafe { (*q.cast::<sift_pg_f2_scope::shared::CSiftStoreQuals>()).npreds > 0 }
 }
-use crate::leaf::trampolines::{
-    sift_agg_fold_batch_scored, sift_agg_fold_begin, sift_agg_fold_end,
-};
+use crate::leaf::trampolines::{sift_agg_fold_batch_scored, sift_agg_fold_begin, sift_agg_fold_end};
 #[unsafe(no_mangle)]
 pub static sift_f2_hybrid_ops: CSiftHybridOps = CSiftHybridOps {
     numeric_keys: true,
@@ -69,13 +59,7 @@ pub static sift_f2_hybrid_ops: CSiftHybridOps = CSiftHybridOps {
 fn nan_cell(cv: &CColView, r: usize) -> bool {
     !cv.tag.is_null() && unsafe { *cv.tag.add(r) } != 0
 }
-unsafe fn fill_native_key(
-    c: &mut CAggCol,
-    head: &CColView,
-    off: c_int,
-    n: c_int,
-    mask: &[u64],
-) -> bool {
+unsafe fn fill_native_key(c: &mut CAggCol, head: &CColView, off: c_int, n: c_int, mask: &[u64]) -> bool {
     unsafe {
         if !c.key_only || c.json || c.def.is_null() {
             return false;
@@ -111,8 +95,7 @@ unsafe fn fill_native_key(
                 let mut lo_b = [0u8; 8];
                 sift_pg_base::guard::copy_opt(sp, hi_b.as_mut_ptr(), 8);
                 sift_pg_base::guard::copy_opt(sp.add(8), lo_b.as_mut_ptr(), 8);
-                *v.data.cast::<[u64; 2]>().add(i) =
-                    [u64::from_be_bytes(hi_b), u64::from_be_bytes(lo_b)];
+                *v.data.cast::<[u64; 2]>().add(i) = [u64::from_be_bytes(hi_b), u64::from_be_bytes(lo_b)];
             }
             if !isnull {
                 c.valid[w] |= 1u64 << b;
@@ -132,11 +115,7 @@ unsafe fn fill_native_key(
         true
     }
 }
-fn for_each_mask_row(
-    mask: &[u64],
-    nu: usize,
-    mut body: impl FnMut(usize, usize, usize) -> bool,
-) -> bool {
+fn for_each_mask_row(mask: &[u64], nu: usize, mut body: impl FnMut(usize, usize, usize) -> bool) -> bool {
     let words = nu.div_ceil(64);
     for w in 0..words {
         let mut bits = if mask.is_empty() { u64::MAX } else { mask[w] };
@@ -228,13 +207,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
 pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_int) -> *mut c_int {
     unsafe {
         let cols = (*s.cast::<CAggScan>()).columns();
-        let leaves = host_alloc_in(
-            ptr::null_mut(),
-            cols.len().max(1) * size_of::<c_int>(),
-            4,
-            false,
-        )
-        .cast::<c_int>();
+        let leaves = host_alloc_in(ptr::null_mut(), cols.len().max(1) * size_of::<c_int>(), 4, false).cast::<c_int>();
         let mut n = 0usize;
         if !leaves.is_null() {
             for col in cols.iter().filter(|col| col.leaf >= 0) {
@@ -304,10 +277,7 @@ pub(crate) unsafe fn sift_f2_agg_can_part_dict(s: *const c_void) -> bool {
             && scan.nderived == 0
             && (1..=SC_DICT_COLS as i32).contains(&scan.ncols)
             && group_dist_dict_only(scan.group.cast())
-            && scan
-                .columns()
-                .iter()
-                .all(|col| col.leaf >= 0 && col_dict_ok(col) && col.dict_caps & AGG_DCAP_DIST != 0)
+            && scan.columns().iter().all(|col| col.leaf >= 0 && col_dict_ok(col) && col.dict_caps & AGG_DCAP_DIST != 0)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
@@ -323,11 +293,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
             let mut visible = false;
             call_eb(|eb| sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, eb))?;
             let stat: *mut AggColStat = scan.stat.cast();
-            let noted = if !stat.is_null() && visible {
-                sift_agg_colstat_note(stat, b_ptr.cast())
-            } else {
-                u64::MAX
-            };
+            let noted = if !stat.is_null() && visible { sift_agg_colstat_note(stat, b_ptr.cast()) } else { u64::MAX };
             if noted != u64::MAX {
                 stats.batches += (b.n as u64).div_ceil(VEC_LEN as u64);
                 stats.rows += noted;
@@ -347,9 +313,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
             for off in (0..b.n).step_by(VEC_LEN) {
                 let n = (VEC_LEN as i32).min(b.n - off);
                 stats.batches += 1;
-                let kept = match call_eb(|eb| {
-                    sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, eb)
-                }) {
+                let kept = match call_eb(|eb| sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, eb)) {
                     Ok(k) => k,
                     Err(e) => {
                         loop_res = Err(e);
@@ -358,16 +322,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
                 };
                 if kept > 0 {
                     if let Err(e) = call_eb(|eb| {
-                        sift_f2as_pg_agg_fold_slice(
-                            s,
-                            b.views.cast(),
-                            b.scores,
-                            b.tid,
-                            pgen,
-                            off,
-                            n,
-                            eb,
-                        );
+                        sift_f2as_pg_agg_fold_slice(s, b.views.cast(), b.scores, b.tid, pgen, off, n, eb);
                     }) {
                         loop_res = Err(e);
                         break;

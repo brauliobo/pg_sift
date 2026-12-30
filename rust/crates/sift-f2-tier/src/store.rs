@@ -29,9 +29,7 @@ pub fn parse_uri(uri: &str) -> TierResult<TierUri> {
     }
     let (scheme, bucket, rest) = if let Some(r) = uri.strip_prefix("file://") {
         if !r.starts_with('/') {
-            return Err(TierError::uri(
-                "a file:// location is file:///absolute/directory",
-            ));
+            return Err(TierError::uri("a file:// location is file:///absolute/directory"));
         }
         (TierScheme::File, String::new(), r)
     } else if let Some(r) = uri
@@ -45,23 +43,14 @@ pub fn parse_uri(uri: &str) -> TierResult<TierUri> {
             None => (after, ""),
         };
         if bkt.len() < 3 || bkt.len() >= 64 {
-            return Err(TierError::uri(
-                "the location needs a bucket name of 3 to 63 characters",
-            ));
+            return Err(TierError::uri("the location needs a bucket name of 3 to 63 characters"));
         }
-        if !bkt
-            .bytes()
-            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.'))
-        {
-            return Err(TierError::uri(
-                "the bucket name has a character other than a-z, 0-9, '-' and '.'",
-            ));
+        if !bkt.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.')) {
+            return Err(TierError::uri("the bucket name has a character other than a-z, 0-9, '-' and '.'"));
         }
         (scheme, bkt.to_owned(), tail)
     } else {
-        return Err(TierError::uri(
-            "the location must start with file://, s3:// or r2://",
-        ));
+        return Err(TierError::uri("the location must start with file://, s3:// or r2://"));
     };
 
     if !path_ok(rest) {
@@ -77,11 +66,7 @@ pub fn parse_uri(uri: &str) -> TierResult<TierUri> {
     if scheme != TierScheme::File && path.starts_with('/') {
         path.remove(0);
     }
-    Ok(TierUri {
-        scheme,
-        bucket,
-        path,
-    })
+    Ok(TierUri { scheme, bucket, path })
 }
 
 /// One page of keys returned by `ObjectStore::list_prefix`.

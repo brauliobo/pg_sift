@@ -73,10 +73,7 @@ fn plain_single_rel_select(q: *mut sift_abi::PgNode) -> Result<Option<(i32, u32,
     Ok(Some((rti, oid, ptr_addr(fl.1))))
 }
 
-fn match_single_leg_subquery(
-    sub: *mut sift_abi::PgNode,
-    leg: CSiftScopeLeg,
-) -> Result<bool, SiftError> {
+fn match_single_leg_subquery(sub: *mut sift_abi::PgNode, leg: CSiftScopeLeg) -> Result<bool, SiftError> {
     let Some((rti, oid, _)) = plain_single_rel_select(sub)? else {
         return Ok(false);
     };
@@ -102,10 +99,7 @@ fn match_single_leg_subquery(
 /// Match a `MATERIALIZED` member CTE whose `WHERE` clause intersects two scope
 /// `IN` sublinks (one matching `cand`'s single-leg scope `ord` and the other
 /// matching a sibling scope cover probe via `sift_agg_scope_match_union_probe`).
-pub(super) unsafe fn try_match_twoscope_mat_cte(
-    cand: *mut CScopePlan,
-    ord: i32,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn try_match_twoscope_mat_cte(cand: *mut CScopePlan, ord: i32) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *cand;
         if pl.pairs.is_null() {
@@ -193,24 +187,13 @@ pub(super) unsafe fn try_match_twoscope_mat_cte(
         }
 
         // Load `cand`'s scope legs for `ord` (single-leg primary scope).
-        let owner = if pl.summary.is_null() {
-            pl.irel
-        } else {
-            pl.summary
-        };
+        let owner = if pl.summary.is_null() { pl.irel } else { pl.summary };
         let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-        let nlegs = crate::plan::pb::core::scope_legs_rs(
-            owner.cast(),
-            ord,
-            legs.as_mut_ptr().cast(),
-        )
-        .unwrap_or(0);
+        let nlegs = crate::plan::pb::core::scope_legs_rs(owner.cast(), ord, legs.as_mut_ptr().cast()).unwrap_or(0);
         if nlegs != 1 {
             return Ok(false);
         }
-        if crate::plan::host::scope::summary::spec_pairs_multiset(owner.cast(), ord as u64)
-            .map_or(true, |r| r != 0)
-        {
+        if crate::plan::host::scope::summary::spec_pairs_multiset(owner.cast(), ord as u64).map_or(true, |r| r != 0) {
             return Ok(false);
         }
 
@@ -224,14 +207,7 @@ pub(super) unsafe fn try_match_twoscope_mat_cte(
             }
             let (mut cix, mut ckt) = (0u32, 0u32);
             let (mut cord, mut ckey) = (0i32, 0i64);
-            if sift_agg_scope_match_union_probe(
-                cover_sub,
-                &mut cix,
-                &mut cord,
-                &mut ckey,
-                &mut ckt,
-                ptr::null_mut(),
-            ) {
+            if sift_agg_scope_match_union_probe(cover_sub, &mut cix, &mut cord, &mut ckey, &mut ckt, ptr::null_mut()) {
                 matched = Some((primary_sub, cix, cord, ckey));
                 break;
             }
@@ -242,23 +218,17 @@ pub(super) unsafe fn try_match_twoscope_mat_cte(
 
         let ops = &*pl.scope.cast::<CSiftScopeOpsPrefix>();
         let lay_ok = if !pl.summary.is_null() {
-            ops.derived_layout
-                .is_some_and(|f| f(pl.irel.cast(), pl.summary.cast(), &mut pl.layout))
+            ops.derived_layout.is_some_and(|f| f(pl.irel.cast(), pl.summary.cast(), &mut pl.layout))
         } else {
-            ops.layout
-                .is_some_and(|f| f(pl.irel.cast(), ord, &mut pl.layout))
+            ops.layout.is_some_and(|f| f(pl.irel.cast(), ord, &mut pl.layout))
         };
         if !lay_ok {
             return Ok(false);
         }
         pl.spec.summary_gen = pl.layout.summary_gen;
         pl.leg = legs[0];
-        pl.spec.key_type =
-            cat::tail::attribute_type(u64::from(pl.leg.rel), pl.leg.key as u64)?[0] as u32;
-        if !ops
-            .key_codes
-            .is_some_and(|f| f(pl.spec.key_type, pl.spec.key_type))
-        {
+        pl.spec.key_type = cat::tail::attribute_type(u64::from(pl.leg.rel), pl.leg.key as u64)?[0] as u32;
+        if !ops.key_codes.is_some_and(|f| f(pl.spec.key_type, pl.spec.key_type)) {
             return Ok(false);
         }
 

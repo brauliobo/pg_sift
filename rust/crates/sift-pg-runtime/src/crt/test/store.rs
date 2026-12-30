@@ -34,26 +34,22 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::f1::core::freelist_profile::sift_store_space_written;
     pub(crate) use crate::f1::lane::live::{
-        CSiftLive2Dead, CSiftLiveBridge, SiftLive2WriteArgs, sift_live_clear, sift_live_copy,
-        sift_live_dirty, sift_live_write, sift_live2_clear, sift_live2_dirty, sift_live2_write,
+        CSiftLive2Dead, CSiftLiveBridge, SiftLive2WriteArgs, sift_live_clear, sift_live_copy, sift_live_dirty,
+        sift_live_write, sift_live2_clear, sift_live2_dirty, sift_live2_write,
     };
     pub(crate) use crate::f1::store::freelist_ops::sift_rs_f1_recycle;
     pub(crate) use crate::f1::store::host::{
-        CSiftXlog, GetCurrentTimestamp, MarkBufferDirty, PG_ACCESS_EXCLUSIVE_LOCK,
-        PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR,
-        PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, PG_ROW_EXCLUSIVE_LOCK,
-        RecoveryInProgress, SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, UnlockReleaseBuffer, bms_free,
-        buf_page_info, page_set_used, rel_nblocks, sift_page_edit_begin, sift_page_edit_end,
-        xlog_finish, xlog_register, xlog_start,
+        CSiftXlog, GetCurrentTimestamp, MarkBufferDirty, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL,
+        PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_WARNING,
+        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, PG_ROW_EXCLUSIVE_LOCK, RecoveryInProgress, SIFT_METAPAGE_BLKNO,
+        SIFT_PT_LIVE, UnlockReleaseBuffer, bms_free, buf_page_info, page_set_used, rel_nblocks, sift_page_edit_begin,
+        sift_page_edit_end, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
-        dir_read_rs, freelist_walk_rs, meta_update_rs, sift_dir_free, sift_wal_flush_inserted,
-        store_free_stats_rs,
+        dir_read_rs, freelist_walk_rs, meta_update_rs, sift_dir_free, sift_wal_flush_inserted, store_free_stats_rs,
     };
     pub(crate) use crate::f1::store::space::CFreeStats;
-    pub(crate) use crate::f1::store::space_ops::{
-        sift_rs_f1_maint_truncate, sift_rs_f1_space_budget,
-    };
+    pub(crate) use crate::f1::store::space_ops::{sift_rs_f1_maint_truncate, sift_rs_f1_space_budget};
     pub(crate) use crate::f1::store::store::sift_rs_f1_store_new_gen;
     pub(crate) use crate::f1::store::types::CSiftExtent;
     pub(crate) use crate::table::col::live::SiftLive2HeaderDataC;
@@ -62,14 +58,10 @@ pub(super) mod prelude {
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
 }
-pub(super) use crate::abi::consts::{
-    ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS,
-};
+pub(super) use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS};
 pub(super) use crate::abi::engine::SIFT_META_SIZE;
 use crate::crt::test::store::prelude::*;
-pub(super) use crate::crt::test::store_ops_live::{
-    run_live_clear, run_test_churn, run_test_seghdr, run_test_write,
-};
+pub(super) use crate::crt::test::store_ops_live::{run_live_clear, run_test_churn, run_test_seghdr, run_test_write};
 use crate::crt::test::{TestRelation, TestRoot};
 use crate::f1::store::host::{StoreBitmap, StoreWal};
 pub(super) use sift_f1_store::wire::SIFT_META_BASE_SIZE;
@@ -82,10 +74,8 @@ use crate::maint::vacuum::sift_vacuum_rewrite_cap;
 pub(super) unsafe extern "C" fn put_floor_xmin_cb(meta: *mut c_void, _arg: *mut c_void) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
         unsafe {
-            ptr::addr_of_mut!(
-                (*meta.cast::<crate::maint::core::CMetaPageHead>()).scope_floor[0].xmin
-            )
-            .write_unaligned(7u32);
+            ptr::addr_of_mut!((*meta.cast::<crate::maint::core::CMetaPageHead>()).scope_floor[0].xmin)
+                .write_unaligned(7u32);
         }
         true
     })
@@ -129,11 +119,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         }
         98 => {
             let standby = unsafe { RecoveryInProgress() };
-            let mode = if standby {
-                PG_ACCESS_SHARE_LOCK
-            } else {
-                PG_ROW_EXCLUSIVE_LOCK
-            };
+            let mode = if standby { PG_ACCESS_SHARE_LOCK } else { PG_ROW_EXCLUSIVE_LOCK };
             let oid = fc_oid(fc, 0)?;
             let idx = open_store(oid, mode)?;
             let ea = unsafe { pg_leaf!(TestRelation; n0: 2, p0: idx).try_run()? };
@@ -150,11 +136,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let r = vres.and_then(|()| {
                 let mut orph = ptr::null_mut();
                 unsafe {
-                    sift_pg_base::host_result!(sift_rs_r3_store_orphans(
-                        idx.cast(),
-                        ptr::null_mut(),
-                        &mut orph,
-                    ))?;
+                    sift_pg_base::host_result!(sift_rs_r3_store_orphans(idx.cast(), ptr::null_mut(), &mut orph,))?;
                 }
                 let mut ba = StoreBitmap::default();
                 ba.n0 = 1;
@@ -189,15 +171,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             maint_lock(idx.cast(), true)?;
             let cap = sift_vacuum_rewrite_cap();
             let mut freed = 0u32;
-            let res = unsafe {
-                sift_rs_f1_space_budget(
-                    idx.cast(),
-                    ptr::null(),
-                    PG_ELEVEL_DEBUG2 as i32,
-                    cap,
-                    &mut freed,
-                )
-            };
+            let res =
+                unsafe { sift_rs_f1_space_budget(idx.cast(), ptr::null(), PG_ELEVEL_DEBUG2 as i32, cap, &mut freed) };
             let written = sift_store_space_written().wrapping_sub(before);
             maint_unlock(idx.cast(), true);
             close_rel(idx.cast(), PG_ACCESS_EXCLUSIVE_LOCK)?;
@@ -207,9 +182,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             srf_init(fc)?;
             let mut snap = ptr::null_mut();
-            if let Err(e) =
-                sift_pg_base::host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap))
-            {
+            if let Err(e) = sift_pg_base::host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap)) {
                 let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
                 return Err(e);
             }
@@ -231,14 +204,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 ("next_gen", s.meta_u64(24) as i64),
                 ("dir_version", i64::from(s.version)),
                 ("nsegs", i64::from(s.nsegs)),
-                (
-                    "freelist_head",
-                    if flh != INVALID_BLOCK_NUMBER {
-                        i64::from(flh)
-                    } else {
-                        -1
-                    },
-                ),
+                ("freelist_head", if flh != INVALID_BLOCK_NUMBER { i64::from(flh) } else { -1 }),
                 ("freelist_pages", fs.pages),
                 ("free_extents", fs.records),
                 ("free_blocks", fs.blocks),
@@ -254,8 +220,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         103 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             let mut snap = ptr::null_mut();
-            let res =
-                sift_pg_base::host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap));
+            let res = sift_pg_base::host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap));
             close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
             res?;
             let f = unsafe { (*snap).meta_u32(20) & SIFT_META_FAILURES_MASK };
@@ -265,11 +230,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         104 => run_meta_note(fc).map(|()| Some(0)),
         105 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-            let res = sift_pg_base::host_result!(meta_update_rs(
-                idx.cast(),
-                put_floor_xmin_cb,
-                ptr::null_mut(),
-            ));
+            let res = sift_pg_base::host_result!(meta_update_rs(idx.cast(), put_floor_xmin_cb, ptr::null_mut(),));
             close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
             res.map(|()| Some(0))
         }
@@ -292,12 +253,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 for e in exts {
                     srf_put(
                         fc,
-                        &[
-                            u64::from(blk),
-                            u64::from(e.start),
-                            u64::from(e.nblocks),
-                            u64::from(e.safexid != 0),
-                        ],
+                        &[u64::from(blk), u64::from(e.start), u64::from(e.nblocks), u64::from(e.safexid != 0)],
                         &[false; 4],
                     )?;
                 }
@@ -325,22 +281,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                     (0u16, 0u64, lo, hi)
                 } else {
                     let op = p.add(SIFT_BLCKSZ - 16);
-                    (
-                        ptr::read_unaligned(op.cast::<u16>()),
-                        ptr::read_unaligned(op.add(8).cast::<u64>()),
-                        lo,
-                        hi,
-                    )
+                    (ptr::read_unaligned(op.cast::<u16>()), ptr::read_unaligned(op.add(8).cast::<u64>()), lo, hi)
                 }
             };
             unsafe { UnlockReleaseBuffer(buf) };
             close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
-            res_row(
-                fc,
-                &[u64::from(pt), g, u64::from(lo), u64::from(hi)],
-                &[false; 4],
-            )
-            .map(Some)
+            res_row(fc, &[u64::from(pt), g, u64::from(lo), u64::from(hi)], &[false; 4]).map(Some)
         }
         110 => {
             let idx = open_store(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK)?;
@@ -360,11 +306,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 }
             };
             unsafe {
-                sift_pg_base::guard::copy_opt(
-                    val.to_le_bytes().as_ptr(),
-                    p.add(off as usize),
-                    width as usize,
-                );
+                sift_pg_base::guard::copy_opt(val.to_le_bytes().as_ptr(), p.add(off as usize), width as usize);
                 MarkBufferDirty(buf);
                 UnlockReleaseBuffer(buf);
             }
@@ -383,17 +325,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 return Err(ct_err("invalid SQLSTATE"));
             }
             let mut ectx = [0u8; 256];
-            let mut ea = unsafe {
-                pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()?
-            };
+            let mut ea = unsafe { pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()? };
             let code = make_sqlstate([sb[0], sb[1], sb[2], sb[3], sb[4]]);
-            let res = ct_ereport(
-                PG_ELEVEL_ERROR,
-                code,
-                "raised by sift._test_raise",
-                None,
-                None,
-            );
+            let res = ct_ereport(PG_ELEVEL_ERROR, code, "raised by sift._test_raise", None, None);
             ea.n1 = 2;
             let _ = unsafe { ea.try_call() };
             res.map(|()| Some(0))
@@ -425,9 +359,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         117 => run_test_write(fc).map(|()| Some(0)),
         118 => run_test_seghdr(fc).map(Some),
         119 => run_test_churn(fc).map(Some),
-        120 => Ok(Some(
-            unsafe { sift_core_test_guc_var(120).cast::<i32>().read_unaligned() } as u64,
-        )),
+        120 => Ok(Some(unsafe { sift_core_test_guc_var(120).cast::<i32>().read_unaligned() } as u64)),
         121 => {
             unsafe { sift_wal_flush_inserted() };
             Ok(Some(0))
@@ -462,16 +394,10 @@ pub(super) fn run_meta_note(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
             let fl_p = m.add(20).cast::<u32>();
             match mode.as_str() {
                 "old" => {
-                    sift_pg_base::zero::zero_slice(
-                        m.add(SIFT_META_BASE_SIZE),
-                        SIFT_META_SIZE - SIFT_META_BASE_SIZE,
-                    );
+                    sift_pg_base::zero::zero_slice(m.add(SIFT_META_BASE_SIZE), SIFT_META_SIZE - SIFT_META_BASE_SIZE);
                     page_set_used(page, SIFT_META_BASE_SIZE as u32);
                     let f = ptr::read_unaligned(fl_p);
-                    ptr::write_unaligned(
-                        fl_p,
-                        (f & !(SIFT_META_FAILURES_MASK | SIFT_META_LONG_WORDS)) | 1,
-                    );
+                    ptr::write_unaligned(fl_p, (f & !(SIFT_META_FAILURES_MASK | SIFT_META_LONG_WORDS)) | 1);
                     ptr::write_unaligned(m.add(56).cast::<i64>(), GetCurrentTimestamp());
                 }
                 "junk" => {
@@ -523,9 +449,7 @@ pub(super) fn run_raise_extending(fc: *mut sift_abi::HostCallInfo) -> CtResult<(
     let kind = fc_text(fc, 1)?;
     let ext_first = fc_bool(fc, 2)?;
     let mut ectx = [0u8; 256];
-    let mut a = unsafe {
-        pg_leaf!(TestRoot; n2: fc_oid(fc, 0)?, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()?
-    };
+    let mut a = unsafe { pg_leaf!(TestRoot; n2: fc_oid(fc, 0)?, n1: 1, n0: 7, p0: ectx.as_mut_ptr()).try_run()? };
     a.n1 = 4;
     unsafe { a.try_call()? };
     a.n1 = 5;
@@ -565,22 +489,10 @@ pub(super) fn run_raise_extending(fc: *mut sift_abi::HostCallInfo) -> CtResult<(
                 );
             }
             "warning" => {
-                ct_ereport(
-                    PG_ELEVEL_WARNING,
-                    0,
-                    "raised under the extension lock",
-                    None,
-                    None,
-                )?;
+                ct_ereport(PG_ELEVEL_WARNING, 0, "raised under the extension lock", None, None)?;
             }
             "log" => {
-                ct_ereport(
-                    PG_ELEVEL_LOG,
-                    0,
-                    "raised under the extension lock",
-                    None,
-                    None,
-                )?;
+                ct_ereport(PG_ELEVEL_LOG, 0, "raised under the extension lock", None, None)?;
             }
             _ => return Err(ct_err("invalid kind")),
         }

@@ -20,9 +20,7 @@ pub unsafe extern "C" fn sift_agg_fuse_describe(
 ) {
     planner_entry(|| crate::plan::pb::fuse::fuse_describe_rs(ar.cast(), rl, tb, s.cast()))
 }
-pub unsafe extern "C" fn sift_agg_fuse_gates_fit(
-    c: *mut sift_abi::handles::SiftAggFuseCohort,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_fuse_gates_fit(c: *mut sift_abi::handles::SiftAggFuseCohort) -> bool {
     planner_entry(|| crate::plan::pb::fuse::fuse_gates_fit_rs(c.cast()))
 }
 pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
@@ -35,15 +33,7 @@ pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
     nk: *mut i32,
 ) -> *mut sift_abi::handles::ScanKeyData {
     planner_entry(|| {
-        crate::plan::pb::fuse::fuse_prep_pass_rs(
-            c.cast(),
-            ar.cast(),
-            ps.cast(),
-            cx.cast(),
-            sr.cast(),
-            ip,
-            nk.cast(),
-        )
+        crate::plan::pb::fuse::fuse_prep_pass_rs(c.cast(), ar.cast(), ps.cast(), cx.cast(), sr.cast(), ip, nk.cast())
     })
     .cast()
 }
@@ -56,8 +46,7 @@ pub unsafe extern "C" fn sift_agg_calendar_step(
     c: *mut sift_abi::PgNode,
     lc: *mut bool,
 ) -> i64 {
-    let (step, col, local) =
-        planner_entry(|| crate::plan::pb::qual_fuse::calendar_step_rs(e.cast(), ri));
+    let (step, col, local) = planner_entry(|| crate::plan::pb::qual_fuse::calendar_step_rs(e.cast(), ri));
     if step > 0 {
         unsafe {
             *c.cast::<*const sift_abi::PgNode>() = col;
@@ -73,15 +62,7 @@ pub unsafe extern "C" fn sift_agg_step_runs(
     hd: *mut sift_abi::handles::SiftBatchSel,
     ho: *mut u16,
 ) {
-    planner_entry(|| {
-        crate::plan::pb::qual_fuse::step_runs_rs(
-            st.cast(),
-            v.cast(),
-            bs.cast(),
-            hd.cast(),
-            ho.cast(),
-        )
-    })
+    planner_entry(|| crate::plan::pb::qual_fuse::step_runs_rs(st.cast(), v.cast(), bs.cast(), hd.cast(), ho.cast()))
 }
 pub unsafe extern "C" fn sift_agg_step_text(us: i64) -> *mut core::ffi::c_char {
     planner_entry(|| Ok(crate::plan::pb::qual_fuse::step_text_rs(us)?.cast_mut()))
@@ -94,9 +75,7 @@ pub unsafe extern "C" fn sift_agg_json_exception_read(
     cx: *mut sift_abi::HostMemCtx,
     o: *mut sift_abi::handles::SiftAggJsonValue,
 ) -> u32 {
-    (planner_entry(|| {
-        Ok(crate::plan::pb::fuse::json_exc_read_rs(ty, jc, pl.cast(), ln, cx, o.cast())? as u64)
-    })) as u32
+    (planner_entry(|| Ok(crate::plan::pb::fuse::json_exc_read_rs(ty, jc, pl.cast(), ln, cx, o.cast())? as u64))) as u32
 }
 pub unsafe extern "C" fn sift_agg_json_exception_raise(
     ty: u32,
@@ -108,9 +87,7 @@ pub unsafe extern "C" fn sift_agg_json_exception_raise(
     planner_entry(|| crate::plan::pb::qual_fuse::export_json_exc_raise(pl.cast(), cx, ty, jc, ln))
 }
 pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -> u32 {
-    (planner_entry(|| {
-        crate::plan::pb::qual_fuse::json_float_int_rs(ty, f, o.cast()).map(u64::from)
-    })) as u32
+    (planner_entry(|| crate::plan::pb::qual_fuse::json_float_int_rs(ty, f, o.cast()).map(u64::from))) as u32
 }
 pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
     planner_entry(|| crate::plan::pb::qual_fuse::export_json_float_int_raise(ty, f))
@@ -123,9 +100,7 @@ pub unsafe extern "C" fn sift_agg_range_join_prune(
     v: *mut sift_abi::handles::SiftCardStatsView,
     gr: f64,
 ) -> f64 {
-    planner_entry(|| {
-        crate::plan::pb::range::range_join_prune_rs(r.cast(), l, ix, s.cast(), v.cast(), gr)
-    })
+    planner_entry(|| crate::plan::pb::range::range_join_prune_rs(r.cast(), l, ix, s.cast(), v.cast(), gr))
 }
 pub unsafe fn sift_agg_range_join_list_vals(
     r: *mut sift_abi::PgNode,
@@ -161,42 +136,29 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
         )
     })
 }
-pub unsafe fn sift_agg_scope_spec_pack(
-    s: *mut sift_abi::handles::ScopeSpec,
-) -> *mut sift_abi::PgList {
+pub unsafe fn sift_agg_scope_spec_pack(s: *mut sift_abi::handles::ScopeSpec) -> *mut sift_abi::PgList {
     planner_entry(|| crate::plan::pb::range_win::scope_spec_pack_rs(s.cast())).cast()
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_spec_unpack(
-    pk: *mut sift_abi::PgList,
-) -> *mut sift_abi::handles::ScopeSpec {
-    planner_entry(|| crate::plan::pb::range_win::scope_spec_unpack_rs(pk.cast_const().cast()))
-        .cast()
+pub unsafe extern "C" fn sift_agg_scope_spec_unpack(pk: *mut sift_abi::PgList) -> *mut sift_abi::handles::ScopeSpec {
+    planner_entry(|| crate::plan::pb::range_win::scope_spec_unpack_rs(pk.cast_const().cast())).cast()
 }
 pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
     planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s))
 }
-pub unsafe fn sift_agg_scope_close(
-    p: *mut sift_abi::handles::ScopePlan,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_agg_scope_close(p: *mut sift_abi::handles::ScopePlan) -> Result<(), sift_host::SiftError> {
     crate::plan::pb::backend::win_scope::scope_summary::close_scope(p.cast())
 }
-pub unsafe fn sift_agg_scope_count(
-    p: *mut sift_abi::handles::ScopePlan,
-) -> Result<c_int, sift_host::SiftError> {
+pub unsafe fn sift_agg_scope_count(p: *mut sift_abi::handles::ScopePlan) -> Result<c_int, sift_host::SiftError> {
     Ok(crate::plan::pb::backend::win_scope::scope_summary::finish_summary(p.cast())? as c_int)
 }
 pub unsafe extern "C" fn sift_agg_marker_joins(p: *mut crate::plan::abi::rewrite::CAggPlan) {
     planner_entry(|| crate::plan::pb::scope::marker_joins_rs(p.cast()))
 }
-pub unsafe extern "C" fn sift_agg_marker_pack(
-    m: *mut sift_abi::handles::SiftAggMarker,
-) -> *mut sift_abi::PgList {
+pub unsafe extern "C" fn sift_agg_marker_pack(m: *mut sift_abi::handles::SiftAggMarker) -> *mut sift_abi::PgList {
     planner_entry(|| crate::plan::pb::rollup_markers::marker_pack_rs(m.cast())).cast()
 }
-pub unsafe extern "C" fn sift_agg_marker_unpack(
-    l: *mut sift_abi::PgList,
-) -> *mut sift_abi::handles::SiftAggMarker {
+pub unsafe extern "C" fn sift_agg_marker_unpack(l: *mut sift_abi::PgList) -> *mut sift_abi::handles::SiftAggMarker {
     planner_entry(|| crate::plan::pb::rollup_markers::marker_unpack_rs(l)).cast()
 }
 pub unsafe extern "C" fn sift_agg_marker_begin(
@@ -205,11 +167,7 @@ pub unsafe extern "C" fn sift_agg_marker_begin(
     ef: c_int,
 ) {
     planner_entry(|| {
-        crate::plan::pb::backend::win_scope::scope_summary::bind_marker(
-            s.cast(),
-            e.cast(),
-            i64::from(ef),
-        )
+        crate::plan::pb::backend::win_scope::scope_summary::bind_marker(s.cast(), e.cast(), i64::from(ef))
     });
 }
 pub unsafe fn sift_agg_marker_explain(
@@ -218,11 +176,7 @@ pub unsafe fn sift_agg_marker_explain(
     es: *mut sift_abi::PgExplainState,
 ) {
     planner_entry(|| {
-        crate::plan::pb::backend::win_scope::scope_summary::explain_scope_marker(
-            m.cast(),
-            es,
-            u64::from(ix),
-        )
+        crate::plan::pb::backend::win_scope::scope_summary::explain_scope_marker(m.cast(), es, u64::from(ix))
     });
 }
 pub unsafe fn sift_agg_stat_int_span(
@@ -234,8 +188,7 @@ pub unsafe fn sift_agg_stat_int_span(
     ndv: *mut f64,
     isdef: *mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let (found, lower, upper, distinct, default) =
-        (crate::plan::pb::cost_share::stat_int_span(root, v.cast(), ru))?;
+    let (found, lower, upper, distinct, default) = (crate::plan::pb::cost_share::stat_int_span(root, v.cast(), ru))?;
     unsafe {
         *lo = lower;
         *hi = upper;
@@ -248,10 +201,7 @@ pub unsafe fn sift_agg_join_memoize_params_may_raise(
     r: *mut sift_abi::PgNode,
     sh: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(
-        r.cast(),
-        sh.cast_const().cast(),
-    )
+    crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(r.cast(), sh.cast_const().cast())
 }
 pub unsafe fn sift_agg_tests_split(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
@@ -309,14 +259,7 @@ pub unsafe fn sift_star_lazy_match_const_col(
     sq: *mut sift_abi::PgList,
     sk: *mut sift_abi::handles::ScanKeyData,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::join_star::star_lazy_match_const_col_rs(
-        ix.cast(),
-        c,
-        ie.cast(),
-        sr,
-        sq.cast(),
-        sk.cast(),
-    )
+    crate::plan::pb::join_star::star_lazy_match_const_col_rs(ix.cast(), c, ie.cast(), sr, sq.cast(), sk.cast())
 }
 pub unsafe fn sift_star_lazy_set_index(
     lz: *mut sift_abi::handles::SiftStarLazy,
@@ -347,10 +290,7 @@ pub unsafe fn sift_agg_step_open(
     o: *mut sift_abi::handles::SiftAggStep,
     c: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(
-        ({ crate::plan::pb::qual_fuse::export_step_open(cx, e.cast(), o.cast(), c.cast(), ri) })?
-            != 0,
-    )
+    Ok(({ crate::plan::pb::qual_fuse::export_step_open(cx, e.cast(), o.cast(), c.cast(), ri) })? != 0)
 }
 pub unsafe fn sift_agg_win_frame(
     wc: *mut sift_abi::handles::WindowClause,
@@ -358,19 +298,10 @@ pub unsafe fn sift_agg_win_frame(
     hf: *mut sift_abi::PgNode,
     fr: *mut sift_abi::PgNode,
 ) -> bool {
-    (planner_entry(|| {
-        Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(
-            wc.cast(),
-            rg.cast(),
-            hf.cast(),
-            fr,
-        )))
-    })) != 0
+    (planner_entry(|| Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(wc.cast(), rg.cast(), hf.cast(), fr)))))
+        != 0
 }
-pub unsafe fn sift_agg_win_rolling_frame(
-    wc: *mut sift_abi::handles::WindowClause,
-    o: *mut sift_abi::PgNode,
-) -> bool {
+pub unsafe fn sift_agg_win_rolling_frame(wc: *mut sift_abi::handles::WindowClause, o: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(wc.cast(), o))
 }
 pub unsafe fn sift_agg_win_compatible_order(
@@ -378,25 +309,12 @@ pub unsafe fn sift_agg_win_compatible_order(
     te: *mut sift_abi::PgList,
     bo: *mut sift_abi::PgNode,
 ) -> bool {
-    (planner_entry(|| {
-        crate::plan::pb::range_win::win_compat_order_rs(wcs, te.cast(), bo.cast()).map(u64::from)
-    })) != 0
+    (planner_entry(|| crate::plan::pb::range_win::win_compat_order_rs(wcs, te.cast(), bo.cast()).map(u64::from))) != 0
 }
 pub unsafe fn sift_agg_window_alloc(sp: *mut sift_abi::PgNode, np: c_int, no: c_int, nf: c_int) {
-    planner_entry(|| {
-        crate::plan::host::exec::bridge::allocate_window(
-            sp,
-            i64::from(np),
-            i64::from(no),
-            i64::from(nf),
-        )
-    });
+    planner_entry(|| crate::plan::host::exec::bridge::allocate_window(sp, i64::from(np), i64::from(no), i64::from(nf)));
 }
-pub unsafe fn sift_agg_window_datum(
-    s: *mut sift_abi::PgNode,
-    f: c_int,
-    v: *mut sift_abi::PgNode,
-) -> u64 {
+pub unsafe fn sift_agg_window_datum(s: *mut sift_abi::PgNode, f: c_int, v: *mut sift_abi::PgNode) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::win_datum_rs(s.cast(), f, v.cast()))
 }
 pub unsafe fn sift_agg_window_open(
@@ -432,9 +350,7 @@ pub unsafe fn sift_agg_scope_union_key_col(
 ) -> Result<i16, sift_host::SiftError> {
     Ok(crate::plan::pb::scope::export_scope_union_key_col(u.cast(), lg.cast())? as i16)
 }
-pub unsafe fn sift_agg_scope_open(
-    p: *mut sift_abi::handles::ScopePlan,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_agg_scope_open(p: *mut sift_abi::handles::ScopePlan) -> Result<(), sift_host::SiftError> {
     crate::plan::pb::scope::scope_open_rs(p.cast())
 }
 pub unsafe fn sift_agg_scope_index_usable(

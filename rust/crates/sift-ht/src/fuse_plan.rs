@@ -92,17 +92,8 @@ pub trait FusePlanHost {
     fn inspect_init(&mut self, list: PlanId, idx: usize) -> Result<InitPlanView, SiftError>;
     fn list_plan(&mut self, list: PlanId, idx: usize) -> Result<PlanId, SiftError>;
     fn cte_subplan(&mut self, cte_id: i32) -> Result<PlanId, SiftError>;
-    fn custom_spec_raises(
-        &mut self,
-        plan: PlanId,
-        target_mask: u8,
-    ) -> Result<(bool, bool), SiftError>;
-    fn two_level_raises(
-        &mut self,
-        plan: PlanId,
-        target_mask: u8,
-        dim_idx: i32,
-    ) -> Result<bool, SiftError>;
+    fn custom_spec_raises(&mut self, plan: PlanId, target_mask: u8) -> Result<(bool, bool), SiftError>;
+    fn two_level_raises(&mut self, plan: PlanId, target_mask: u8, dim_idx: i32) -> Result<bool, SiftError>;
     fn agg_chain_sort_cols_bad(&mut self, agg: PlanId, sort: PlanId) -> Result<bool, SiftError>;
     fn probe_spec_raises(&mut self, keys_cs: PlanId) -> Result<bool, SiftError>;
 }
@@ -148,10 +139,7 @@ pub fn fuse_index_meta_raises(
     if indnkeyatts <= 0 || indnatts < indnkeyatts || (indclasses.len() as i32) < indnkeyatts {
         return true;
     }
-    if indclasses
-        .iter()
-        .any(|&cls| cls == 0 || (cls >= FPLAN_FIRST_NORMAL_OID && !is_sift_col))
-    {
+    if indclasses.iter().any(|&cls| cls == 0 || (cls >= FPLAN_FIRST_NORMAL_OID && !is_sift_col)) {
         return true;
     }
     (att_bad.len() as i32) < indnatts || att_bad.iter().any(|&b| b)
@@ -281,30 +269,18 @@ impl FusePlanWalker {
             return Ok(true);
         }
         let n = h.inspect_plan(plan, self.reject_volatile, self.allow_cte_subplan)?;
-        if (n.flags & FPF_HEADER_UNSAFE) != 0
-            || self.initplans_may_raise(h, n.init_list, n.init_len, depth + 1)?
-        {
+        if (n.flags & FPF_HEADER_UNSAFE) != 0 || self.initplans_may_raise(h, n.init_list, n.init_len, depth + 1)? {
             return Ok(true);
         }
         let mut raises = (n.flags & FPF_SELF_UNSAFE) != 0;
         match n.kind {
-            FPK_RESULT | FPK_HASHJOIN | FPK_MERGEJOIN | FPK_NESTLOOP | FPK_SCAN_BASIC
-            | FPK_LIMIT | FPK_SINGLE_CHILD | FPK_GROUP_OR_SETOP | FPK_MATERIAL | FPK_SAFE_OTHER => {
-            }
+            FPK_RESULT | FPK_HASHJOIN | FPK_MERGEJOIN | FPK_NESTLOOP | FPK_SCAN_BASIC | FPK_LIMIT
+            | FPK_SINGLE_CHILD | FPK_GROUP_OR_SETOP | FPK_MATERIAL | FPK_SAFE_OTHER => {}
             FPK_BITMAP_BOOL => {
-                raises = raises
-                    || self.plan_list_may_raise(h, n.list, n.list_len, target_mask, depth + 1)?;
+                raises = raises || self.plan_list_may_raise(h, n.list, n.list_len, target_mask, depth + 1)?;
             }
             FPK_AGG => {
-                raises = raises
-                    || self.agg_chain_may_raise(
-                        h,
-                        plan,
-                        n.list,
-                        n.list_len,
-                        target_mask,
-                        depth + 1,
-                    )?;
+                raises = raises || self.agg_chain_may_raise(h, plan, n.list, n.list_len, target_mask, depth + 1)?;
             }
             FPK_SUBQUERY_SCAN => {
                 raises = raises || self.plan_may_raise_rec(h, n.subplan, target_mask, depth + 1)?;
@@ -337,13 +313,11 @@ impl FusePlanWalker {
                 if (n.flags & FPF_HAS_PART_PRUNE) != 0 {
                     return Ok(true);
                 }
-                raises = raises
-                    || self.plan_list_may_raise(h, n.list, n.list_len, target_mask, depth + 1)?;
+                raises = raises || self.plan_list_may_raise(h, n.list, n.list_len, target_mask, depth + 1)?;
             }
             FPK_CUSTOM_SCAN => {
                 if (n.flags & FPF_IS_DISTINCT_ON) != 0 {
-                    raises =
-                        raises || self.plan_may_raise_rec(h, n.subplan, target_mask, depth + 1)?;
+                    raises = raises || self.plan_may_raise_rec(h, n.subplan, target_mask, depth + 1)?;
                 } else {
                     if self.reject_volatile && (n.flags & FPF_CUSTOM_VOL_BAD) != 0 {
                         return Ok(true);
@@ -354,26 +328,19 @@ impl FusePlanWalker {
                     if (n.flags & FPF_CUSTOM_TLIST_BAD) != 0 {
                         return Ok(true);
                     }
-                    let (cs_raises, skip_kids) = if (n.flags & FPF_HAS_AGG_SPEC) != 0
-                        && (n.flags & FPF_HAS_CUSTOM_PRIV) != 0
-                    {
-                        h.custom_spec_raises(plan, target_mask)?
-                    } else if (n.flags & FPF_IS_TWO_LEVEL) != 0 {
-                        (h.two_level_raises(plan, target_mask, -1)?, false)
-                    } else if (n.flags & FPF_IS_QUIET_CUSTOM) != 0 {
-                        (false, false)
-                    } else {
-                        return Ok(true);
-                    };
+                    let (cs_raises, skip_kids) =
+                        if (n.flags & FPF_HAS_AGG_SPEC) != 0 && (n.flags & FPF_HAS_CUSTOM_PRIV) != 0 {
+                            h.custom_spec_raises(plan, target_mask)?
+                        } else if (n.flags & FPF_IS_TWO_LEVEL) != 0 {
+                            (h.two_level_raises(plan, target_mask, -1)?, false)
+                        } else if (n.flags & FPF_IS_QUIET_CUSTOM) != 0 {
+                            (false, false)
+                        } else {
+                            return Ok(true);
+                        };
                     raises = cs_raises;
                     if !raises && !skip_kids {
-                        raises = self.plan_list_may_raise(
-                            h,
-                            n.list,
-                            n.list_len,
-                            target_mask,
-                            depth + 1,
-                        )?;
+                        raises = self.plan_list_may_raise(h, n.list, n.list_len, target_mask, depth + 1)?;
                     }
                 }
             }
@@ -422,8 +389,7 @@ impl FusePlanWalker {
                 return Ok(Some(true));
             }
             if check_siblings
-                && (self.plan_may_raise_rec(h, child, target_mask, depth + 1)?
-                    || post_item_raises(h, idx)?)
+                && (self.plan_may_raise_rec(h, child, target_mask, depth + 1)? || post_item_raises(h, idx)?)
             {
                 return Ok(Some(false));
             }
@@ -447,51 +413,24 @@ impl FusePlanWalker {
             return Ok(true);
         }
         let n = h.inspect_plan(plan, false, self.allow_cte_subplan)?;
-        if (n.flags & FPF_UNCOND_HDR_UNSAFE) != 0
-            || self.initplans_may_raise(h, n.init_list, n.init_len, depth + 1)?
-        {
+        if (n.flags & FPF_UNCOND_HDR_UNSAFE) != 0 || self.initplans_may_raise(h, n.init_list, n.init_len, depth + 1)? {
             return Ok(false);
         }
         match n.kind {
             FPK_RESULT => Ok((n.flags & FPF_RESCONST_NONNULL) == 0
-                && self.exec_uncond_rec(
-                    h,
-                    n.left,
-                    target,
-                    target_mask,
-                    check_siblings,
-                    depth + 1,
-                )?),
-            FPK_SUBQUERY_SCAN => {
-                self.exec_uncond_rec(h, n.subplan, target, target_mask, check_siblings, depth + 1)
-            }
+                && self.exec_uncond_rec(h, n.left, target, target_mask, check_siblings, depth + 1)?),
+            FPK_SUBQUERY_SCAN => self.exec_uncond_rec(h, n.subplan, target, target_mask, check_siblings, depth + 1),
             FPK_SINGLE_CHILD => Ok((n.flags & FPF_SELF_UNSAFE) == 0
-                && self.exec_uncond_rec(
-                    h,
-                    n.left,
-                    target,
-                    target_mask,
-                    check_siblings,
-                    depth + 1,
-                )?),
+                && self.exec_uncond_rec(h, n.left, target, target_mask, check_siblings, depth + 1)?),
             FPK_AGG => {
                 if (n.flags & FPF_SELF_UNSAFE) != 0
-                    || self.agg_chain_may_raise(
-                        h,
-                        plan,
-                        n.list,
-                        n.list_len,
-                        target_mask,
-                        depth + 1,
-                    )?
+                    || self.agg_chain_may_raise(h, plan, n.list, n.list_len, target_mask, depth + 1)?
                 {
                     return Ok(false);
                 }
                 self.exec_uncond_rec(h, n.left, target, target_mask, check_siblings, depth + 1)
             }
-            FPK_MATERIAL => {
-                self.exec_uncond_rec(h, n.left, target, target_mask, check_siblings, depth + 1)
-            }
+            FPK_MATERIAL => self.exec_uncond_rec(h, n.left, target, target_mask, check_siblings, depth + 1),
             FPK_APPEND | FPK_MERGE_APPEND => {
                 if (n.flags & FPF_HAS_PART_PRUNE) != 0
                     || (n.kind == FPK_MERGE_APPEND && (n.flags & FPF_SELF_UNSAFE) != 0)
@@ -517,27 +456,13 @@ impl FusePlanWalker {
                 if (n.flags & FPF_IS_JOIN_FULL) == 0 || (n.flags & FPF_UNCOND_JOIN_BAD) != 0 {
                     return Ok(false);
                 }
-                if self.exec_uncond_rec(
-                    h,
-                    n.left,
-                    target,
-                    target_mask,
-                    check_siblings,
-                    depth + 1,
-                )? && (!check_siblings
-                    || !self.plan_may_raise_rec(h, n.right, target_mask, depth + 1)?)
+                if self.exec_uncond_rec(h, n.left, target, target_mask, check_siblings, depth + 1)?
+                    && (!check_siblings || !self.plan_may_raise_rec(h, n.right, target_mask, depth + 1)?)
                 {
                     return Ok(true);
                 }
-                Ok(self.exec_uncond_rec(
-                    h,
-                    n.right,
-                    target,
-                    target_mask,
-                    check_siblings,
-                    depth + 1,
-                )? && (!check_siblings
-                    || !self.plan_may_raise_rec(h, n.left, target_mask, depth + 1)?))
+                Ok(self.exec_uncond_rec(h, n.right, target, target_mask, check_siblings, depth + 1)?
+                    && (!check_siblings || !self.plan_may_raise_rec(h, n.left, target_mask, depth + 1)?))
             }
             FPK_CUSTOM_SCAN => {
                 if (n.flags & FPF_IS_TWO_LEVEL) == 0 {
@@ -574,11 +499,7 @@ impl FusePlanWalker {
                             check_siblings,
                             depth,
                             |host, i| {
-                                if i > 0 {
-                                    host.two_level_raises(plan, target_mask, -2)
-                                } else {
-                                    Ok(false)
-                                }
+                                if i > 0 { host.two_level_raises(plan, target_mask, -2) } else { Ok(false) }
                             },
                             |_, _| Ok(false),
                         )?
@@ -605,9 +526,7 @@ impl FusePlanWalker {
             let mut cur_id = plan;
             let mut cur = root;
             while cur_id.0 != 0 && cur.kind == FPK_SUBQUERY_SCAN {
-                if (cur.flags & FPF_QUAL_OR_INIT_NONEMPTY) != 0
-                    || (cur.flags & FPF_TLIST_QUIET) == 0
-                {
+                if (cur.flags & FPF_QUAL_OR_INIT_NONEMPTY) != 0 || (cur.flags & FPF_TLIST_QUIET) == 0 {
                     return Ok(true);
                 }
                 cur_id = cur.subplan;
@@ -623,11 +542,7 @@ impl FusePlanWalker {
         self.plan_may_raise(h, plan, 0)
     }
 
-    fn probed_join_skip_unsafe<H: FusePlanHost>(
-        &mut self,
-        h: &mut H,
-        nl: PlanNodeView,
-    ) -> Result<bool, SiftError> {
+    fn probed_join_skip_unsafe<H: FusePlanHost>(&mut self, h: &mut H, nl: PlanNodeView) -> Result<bool, SiftError> {
         if (nl.flags & FPF_IS_JOIN_INNER) == 0
             || (nl.flags & FPF_QUAL_OR_INIT_NONEMPTY) != 0
             || (nl.flags & FPF_TLIST_QUIET) == 0
@@ -649,9 +564,7 @@ impl FusePlanWalker {
         {
             return Ok(true);
         }
-        if self.plan_list_may_raise(h, outer.list, outer.list_len, 0, 1)?
-            || self.plan_may_raise(h, nl.right, 0)?
-        {
+        if self.plan_list_may_raise(h, outer.list, outer.list_len, 0, 1)? || self.plan_may_raise(h, nl.right, 0)? {
             return Ok(true);
         }
         h.probe_spec_raises(nl.left)

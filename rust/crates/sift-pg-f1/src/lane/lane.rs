@@ -39,27 +39,15 @@ pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
 pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, nlanes: i32) {
     let mut hdr = CSiftWbufHeaderData {
         generation,
-        lanes: [CSiftLaneData {
-            head: INVALID_BLOCK_NUMBER,
-            tail: INVALID_BLOCK_NUMBER,
-            npages: 0,
-        }; SIFT_LANES],
+        lanes: [CSiftLaneData { head: INVALID_BLOCK_NUMBER, tail: INVALID_BLOCK_NUMBER, npages: 0 }; SIFT_LANES],
     };
     let nl = (nlanes.max(0) as usize).min(SIFT_LANES);
     for (l, slot) in hdr.lanes.iter_mut().enumerate().take(nl) {
         let blk = first + l as u32;
-        *slot = CSiftLaneData {
-            head: blk,
-            tail: blk,
-            npages: 1,
-        };
+        *slot = CSiftLaneData { head: blk, tail: blk, npages: 1 };
     }
     unsafe {
-        ptr::write_unaligned(
-            page.add(SIFT_PAGE_DATA_OFFSET)
-                .cast::<CSiftWbufHeaderData>(),
-            hdr,
-        );
+        ptr::write_unaligned(page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftWbufHeaderData>(), hdr);
         sift_f1lt_set_page_used(page, size_of::<CSiftWbufHeaderData>() as u32);
     }
 }
@@ -94,17 +82,8 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
     frag_out: *mut [u16; 2],
 ) -> i32 {
     unsafe {
-        let (pg, bef) = (
-            crate::guard::opt_slice(page, SIFT_BLCKSZ),
-            crate::guard::opt_slice(before, headlen),
-        );
-        fn delta(
-            after: &[u8],
-            before_opt: Option<&[u8]>,
-            off: usize,
-            cap: usize,
-            out: &mut Vec<[u16; 2]>,
-        ) {
+        let (pg, bef) = (crate::guard::opt_slice(page, SIFT_BLCKSZ), crate::guard::opt_slice(before, headlen));
+        fn delta(after: &[u8], before_opt: Option<&[u8]>, off: usize, cap: usize, out: &mut Vec<[u16; 2]>) {
             let changed = |i: usize| -> bool {
                 let b = before_opt.map_or(0, |s| s[i]);
                 after[i] != b
@@ -145,13 +124,7 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
         if extra_len > 0 {
             if extra_off + extra_len <= usize::from(old_lower) {
                 let ex = crate::guard::opt_slice(extra, extra_len);
-                delta(
-                    &pg[extra_off..extra_off + extra_len],
-                    Some(ex),
-                    extra_off,
-                    1,
-                    &mut frags,
-                );
+                delta(&pg[extra_off..extra_off + extra_len], Some(ex), extra_off, 1, &mut frags);
             } else {
                 frags.push([extra_off as u16, extra_len as u16]);
             }
@@ -188,18 +161,11 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
             {
                 last.nblocks += 1;
             } else {
-                exts.push(CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
-                });
+                exts.push(CSiftExtent { start: blk, nblocks: 1 });
             }
         }
-        let out_p = pg_alloc(
-            ptr::null_mut(),
-            exts.len().max(1) * size_of::<CSiftExtent>(),
-            false,
-        )?
-        .cast::<CSiftExtent>();
+        let out_p =
+            pg_alloc(ptr::null_mut(), exts.len().max(1) * size_of::<CSiftExtent>(), false)?.cast::<CSiftExtent>();
         sift_pg_base::guard::write_slice(out_p, exts.as_ref());
         *n_out = exts.len() as i32;
         *ext_out = out_p;
@@ -234,8 +200,7 @@ pub(crate) unsafe fn try_lane_blocks(
                 blk = crate::lane::ops::f1lt_read_next_blk_rs(index, blk, e.generation)?;
             }
         }
-        let out_p =
-            pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false)?.cast::<u32>();
+        let out_p = pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false)?.cast::<u32>();
         sift_pg_base::guard::write_slice(out_p, blks.as_ref());
         Ok((blks.len() as i32, out_p))
     }
@@ -269,10 +234,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
         if hdr.generation != e.generation {
             return Err(corrupt_index_err(
                 format!("sift index \"{}\" is corrupted", rel_name(index)),
-                format!(
-                    "Write buffer header of segment {} carries generation {}.",
-                    e.generation, hdr.generation
-                ),
+                format!("Write buffer header of segment {} carries generation {}.", e.generation, hdr.generation),
             ));
         }
         let mut page = [0u8; SIFT_BLCKSZ];
@@ -293,13 +255,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
                         format!("Lane {l} of write buffer {} is a cycle.", e.generation),
                     ));
                 }
-                crate::lane::ops::lane_copy_page_rs(
-                    index,
-                    e.generation,
-                    blk,
-                    page.as_mut_ptr(),
-                    hdrsize,
-                )?;
+                crate::lane::ops::lane_copy_page_rs(index, e.generation, blk, page.as_mut_ptr(), hdrsize)?;
                 crate::lane::write::f1lt_lane_verify_cb_rs(check, arg, page.as_mut_ptr(), blk)?;
                 blk = ptr::read_unaligned(page.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<u32>());
                 npages += 1;

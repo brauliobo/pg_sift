@@ -36,16 +36,8 @@ pub fn tid_ht_build(tids: &[u64], ht: &mut [u16]) {
 /// Finds the next row index `> after` whose TID equals `tid` in a sorted `tids` slice.
 #[inline]
 pub fn tid_row_next_sorted(tids: &[u64], tid: u64, after: i32) -> i32 {
-    let r = if after < 0 {
-        tids.partition_point(|&x| x < tid)
-    } else {
-        (after + 1) as usize
-    };
-    if r < tids.len() && tids[r] == tid {
-        r as i32
-    } else {
-        -1
-    }
+    let r = if after < 0 { tids.partition_point(|&x| x < tid) } else { (after + 1) as usize };
+    if r < tids.len() && tids[r] == tid { r as i32 } else { -1 }
 }
 
 /// Finds the next row index `> after` whose TID equals `tid` via linear-probing hash table `ht`.
@@ -98,8 +90,7 @@ pub const fn dv_desc_is_older(d: &DvDescSnap, cur: &DvDescSnap) -> bool {
 #[inline]
 pub fn dv_cov_granule_clean(bits: &[u64], g: u32) -> bool {
     let w = (g >> 6) as usize;
-    bits.get(w)
-        .is_some_and(|&word| ((word >> (g & 63)) & 1) == 0)
+    bits.get(w).is_some_and(|&word| ((word >> (g & 63)) & 1) == 0)
 }
 
 /// Returns `true` when cached DV coverage matches `(d_gen, d_blk)` and optional `cur_len`.
@@ -207,13 +198,7 @@ impl<P: Copy> PinCacheTable<P> {
 
     /// Inserts a newly built pin and returns its 0-based slot ID.
     pub fn insert(&mut self, key: PinCacheKey, relid: u32, relhash: u32, pin: P) -> usize {
-        let slot = PinSlot {
-            key,
-            relid,
-            pin,
-            scan_touched: false,
-            idle: None,
-        };
+        let slot = PinSlot { key, relid, pin, scan_touched: false, idle: None };
         let id = if let Some(idx) = self.free_list.pop() {
             self.slots[idx] = Some(slot);
             idx
@@ -223,11 +208,7 @@ impl<P: Copy> PinCacheTable<P> {
             idx
         };
         self.by_key.insert(key, id);
-        self.by_rel
-            .entry(relid)
-            .or_insert_with(|| (relhash, Vec::new()))
-            .1
-            .push(id);
+        self.by_rel.entry(relid).or_insert_with(|| (relhash, Vec::new())).1.push(id);
         id
     }
 
@@ -248,12 +229,7 @@ impl<P: Copy> PinCacheTable<P> {
     }
 
     pub fn leave_idle(&mut self, id: usize) {
-        let Some(idle) = self
-            .slots
-            .get_mut(id)
-            .and_then(|s| s.as_mut())
-            .and_then(|s| s.idle.take())
-        else {
+        let Some(idle) = self.slots.get_mut(id).and_then(|s| s.as_mut()).and_then(|s| s.idle.take()) else {
             return;
         };
         let b = idle.bucket;
@@ -278,19 +254,10 @@ impl<P: Copy> PinCacheTable<P> {
 
     pub fn enter_idle(&mut self, id: usize, bytes: usize, tick: u64, heavy: bool) {
         self.leave_idle(id);
-        let Some(scan_touched) = self
-            .slots
-            .get(id)
-            .and_then(|s| s.as_ref())
-            .map(|s| s.scan_touched)
-        else {
+        let Some(scan_touched) = self.slots.get(id).and_then(|s| s.as_ref()).map(|s| s.scan_touched) else {
             return;
         };
-        let bucket = (if heavy || bytes > PIN_META_THRESHOLD {
-            2
-        } else {
-            0
-        }) + usize::from(scan_touched);
+        let bucket = (if heavy || bytes > PIN_META_THRESHOLD { 2 } else { 0 }) + usize::from(scan_touched);
         let old_tail = self.lru_tail[bucket];
         if let Some(ti) = old_tail.and_then(|t| self.idle_mut(t)) {
             ti.next = Some(id);
@@ -299,13 +266,7 @@ impl<P: Copy> PinCacheTable<P> {
         }
         self.lru_tail[bucket] = Some(id);
         if let Some(Some(slot)) = self.slots.get_mut(id) {
-            slot.idle = Some(IdleRec {
-                bucket,
-                bytes,
-                tick,
-                prev: old_tail,
-                next: None,
-            });
+            slot.idle = Some(IdleRec { bucket, bytes, tick, prev: old_tail, next: None });
         }
         self.lru_bytes[bucket] = self.lru_bytes[bucket].saturating_add(bytes);
     }
@@ -367,12 +328,7 @@ impl<P: Copy> PinCacheTable<P> {
     /// Trims idle buckets to `(cache_limit, scan_limit)`, returning evicted pins
     /// and total idle bytes released.
     pub fn trim(&mut self, cache_limit: usize, scan_limit: usize) -> (Vec<P>, usize) {
-        let cap = [
-            (cache_limit * 7) / 8,
-            scan_limit / 2,
-            cache_limit / 8,
-            scan_limit / 8,
-        ];
+        let cap = [(cache_limit * 7) / 8, scan_limit / 2, cache_limit / 8, scan_limit / 8];
         let before = self.total_idle_bytes();
         let mut evicted = Vec::new();
         for b in (1..PIN_LRU_COUNT).rev() {
@@ -397,26 +353,16 @@ impl<P: Copy> PinCacheTable<P> {
 
     /// Collects all relation IDs whose `relhash` satisfies `hits(relhash)`.
     pub fn matching_rels(&self, mut hits: impl FnMut(u32) -> bool) -> Vec<u32> {
-        self.by_rel
-            .iter()
-            .filter_map(|(&relid, &(relhash, _))| hits(relhash).then_some(relid))
-            .collect()
+        self.by_rel.iter().filter_map(|(&relid, &(relhash, _))| hits(relhash).then_some(relid)).collect()
     }
 
     /// Invalidates all pins for `relid` (or all pins when `relid == 0`):
     /// returns `(pins_to_free, pins_to_mark_stale)` using `is_idle(pin)`.
-    pub fn invalidate(
-        &mut self,
-        relid: u32,
-        mut is_idle: impl FnMut(P) -> bool,
-    ) -> (Vec<P>, Vec<P>) {
+    pub fn invalidate(&mut self, relid: u32, mut is_idle: impl FnMut(P) -> bool) -> (Vec<P>, Vec<P>) {
         let ids: Vec<usize> = if relid == 0 {
             self.by_key.values().copied().collect()
         } else {
-            self.by_rel
-                .get(&relid)
-                .map(|(_, v)| v.clone())
-                .unwrap_or_default()
+            self.by_rel.get(&relid).map(|(_, v)| v.clone()).unwrap_or_default()
         };
         let mut to_free = Vec::new();
         let mut to_stale = Vec::new();
@@ -437,16 +383,8 @@ impl<P: Copy> PinCacheTable<P> {
     }
 
     /// Forgets all pins of `relid`, returning `(pins_to_free, active_pins_to_detach)`.
-    pub fn forget_rel(
-        &mut self,
-        relid: u32,
-        mut is_idle: impl FnMut(P) -> bool,
-    ) -> (Vec<P>, Vec<P>) {
-        let ids = self
-            .by_rel
-            .remove(&relid)
-            .map(|(_, v)| v)
-            .unwrap_or_default();
+    pub fn forget_rel(&mut self, relid: u32, mut is_idle: impl FnMut(P) -> bool) -> (Vec<P>, Vec<P>) {
+        let ids = self.by_rel.remove(&relid).map(|(_, v)| v).unwrap_or_default();
         let mut to_free = Vec::new();
         let mut to_detach = Vec::new();
         for id in ids {

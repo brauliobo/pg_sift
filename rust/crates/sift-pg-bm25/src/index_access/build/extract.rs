@@ -1,7 +1,5 @@
 use crate::analyze::sift_term_hash;
-use crate::consts::{
-    ERR_INSUFFICIENT_RESOURCES, ERR_PROGRAM_LIMIT, SIFT_MAX_TF, SIFT_UNIQUE_TERM_BYTES,
-};
+use crate::consts::{ERR_INSUFFICIENT_RESOURCES, ERR_PROGRAM_LIMIT, SIFT_MAX_TF, SIFT_UNIQUE_TERM_BYTES};
 use crate::entry::doc_api::sift_bm25_unique_term;
 use crate::guard::opt_slice;
 use crate::index_access::build::progress::{
@@ -10,16 +8,14 @@ use crate::index_access::build::progress::{
 use crate::index_access::build::runs::{build_key_room, build_scan_left};
 use crate::index_access::build::{BuildCtx, PageDoc};
 use crate::index_access::host::build::{
-    Bm25aVarlenaInfo, bm25a_extract_buffile_close, bm25a_extract_buffile_create_try,
-    bm25a_extract_buffile_write_try, bm25a_extract_inspect_datum, bm25a_extract_key_fn_kind,
-    bm25a_extract_numeric_out_try, bm25a_extract_toast_slice_try,
-    bm25a_extract_tsort_bytea_get_try, bm25a_extract_tsort_bytea_perform_try,
+    Bm25aVarlenaInfo, bm25a_extract_buffile_close, bm25a_extract_buffile_create_try, bm25a_extract_buffile_write_try,
+    bm25a_extract_inspect_datum, bm25a_extract_key_fn_kind, bm25a_extract_numeric_out_try,
+    bm25a_extract_toast_slice_try, bm25a_extract_tsort_bytea_get_try, bm25a_extract_tsort_bytea_perform_try,
     bm25a_extract_tsort_bytea_put_try, bm25a_extract_tsort_end,
 };
 use crate::index_access::host::system::{
-    Bm25aIndexInfo, bm25a_blcksz, bm25a_index_info, bm25a_limit, bm25a_max_alloc_size,
-    bm25a_mcxt_delete, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree, bm25a_rel_name,
-    bm25a_table_close,
+    Bm25aIndexInfo, bm25a_blcksz, bm25a_index_info, bm25a_limit, bm25a_max_alloc_size, bm25a_mcxt_delete,
+    bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree, bm25a_rel_name, bm25a_table_close,
 };
 use crate::index_access::index_support::extract_key_outfn_rs;
 use crate::index_access::ranges_exec::extract_doc_run_io_rs;
@@ -29,8 +25,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_bm25::build_plan::{TsvectorHost, decode_tsvector};
 use sift_bm25::doc_sort::{
-    DocOccurrence, accum_doc_field_dl, coalesce_occurrence, decode_event, encode_doc_term_prefix,
-    encode_event, fill_step_varints,
+    DocOccurrence, accum_doc_field_dl, coalesce_occurrence, decode_event, encode_doc_term_prefix, encode_event,
+    fill_step_varints,
 };
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_bm25::{SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
@@ -65,20 +61,13 @@ pub(crate) struct BuildTextBuf {
 }
 impl BuildTextBuf {
     pub(crate) fn new(cap: usize) -> Self {
-        Self {
-            file: ptr::null_mut(),
-            buf: Vec::with_capacity(cap.min(BLCKSZ_BUF)),
-            cap,
-            len: 0,
-        }
+        Self { file: ptr::null_mut(), buf: Vec::with_capacity(cap.min(BLCKSZ_BUF)), cap, len: 0 }
     }
     pub(crate) fn write(&mut self, src: &[u8]) -> Result<(), SiftError> {
         unsafe {
             let max_alloc = bm25a_max_alloc_size();
             if src.len() >= max_alloc.saturating_sub(self.len) {
-                return Err(SiftError::invariant(
-                    "sift: a build document exceeds the maximum text size",
-                ));
+                return Err(SiftError::invariant("sift: a build document exceeds the maximum text size"));
             }
             if !self.file.is_null() {
                 if !src.is_empty() {
@@ -91,11 +80,7 @@ impl BuildTextBuf {
                 bm25a_extract_buffile_create_try(&mut f)?;
                 self.file = f;
                 if !self.buf.is_empty() {
-                    bm25a_extract_buffile_write_try(
-                        self.file,
-                        self.buf.as_ptr(),
-                        self.buf.len() as c_int,
-                    )?;
+                    bm25a_extract_buffile_write_try(self.file, self.buf.as_ptr(), self.buf.len() as c_int)?;
                 }
                 if !src.is_empty() {
                     bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)?;
@@ -155,8 +140,7 @@ impl ToastInputState {
                 let src = unsafe { opt_slice(self.inline_data.add(self.off as usize), take) };
                 dst[out_pos..out_pos + take].copy_from_slice(src);
             } else {
-                dst[out_pos..out_pos + take]
-                    .copy_from_slice(&self.cache[self.cache_pos..self.cache_pos + take]);
+                dst[out_pos..out_pos + take].copy_from_slice(&self.cache[self.cache_pos..self.cache_pos + take]);
                 self.cache_pos += take;
             }
             self.off += take as c_int;
@@ -198,21 +182,11 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
         unsafe { table_open_rs(info.toast_relid, true, &mut tin.rel) }?;
         let cx = unsafe { crate::index_access::host::system::bm25a_mcxt_current() };
         let blcksz = bm25a_blcksz();
-        unsafe {
-            sift_pg_base::host_result!(bm25a_palloc_try(
-                cx,
-                4 + blcksz,
-                false,
-                false,
-                &mut tin.slice_buf
-            ))
-        }?;
+        unsafe { sift_pg_base::host_result!(bm25a_palloc_try(cx, 4 + blcksz, false, false, &mut tin.slice_buf)) }?;
         if info.codec >= 0 {
             let mut hdr = [0u8; 4];
             if !tin.read_exact(&mut hdr)? {
-                return Err(SiftError::invariant(
-                    "sift: truncated toast header for build",
-                ));
+                return Err(SiftError::invariant("sift: truncated toast header for build"));
             }
         }
     } else {
@@ -230,9 +204,7 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
             },
         )?;
         if !ok {
-            return Err(SiftError::invariant(
-                "sift: invalid compressed toast input for build",
-            ));
+            return Err(SiftError::invariant("sift: invalid compressed toast input for build"));
         }
         bm25a_mem_sample();
     } else {
@@ -241,9 +213,7 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
             let count = (BLCKSZ_BUF as c_int).min(tin.len - tin.off) as usize;
             check_interrupts()?;
             if !tin.read_exact(&mut bytes[..count])? {
-                return Err(SiftError::invariant(
-                    "sift: truncated toast input for build",
-                ));
+                return Err(SiftError::invariant("sift: truncated toast input for build"));
             }
             out.write(&bytes[..count])?;
         }
@@ -258,19 +228,12 @@ struct BuildDatumSrc<'a> {
 }
 impl<'a> BuildDatumSrc<'a> {
     fn new() -> Self {
-        Self {
-            spool: BuildTextBuf::new(0),
-            flat: None,
-            pages: [(-1, [0u8; 4096]); 4],
-            next_slot: 0,
-        }
+        Self { spool: BuildTextBuf::new(0), flat: None, pages: [(-1, [0u8; 4096]); 4], next_slot: 0 }
     }
     fn read_at(&mut self, mut off: i32, dst: &mut [u8]) -> Result<(), SiftError> {
         let total = self.flat.map_or(self.spool.len, |f| f.len()) as i32;
         if off < 0 || off > total || dst.len() as i32 > total - off {
-            return Err(SiftError::invariant(
-                "sift: invalid native build key offset",
-            ));
+            return Err(SiftError::invariant("sift: invalid native build key offset"));
         }
         if let Some(flat) = self.flat {
             let u = off as usize;
@@ -288,12 +251,7 @@ impl<'a> BuildDatumSrc<'a> {
                 let take = 4096.min(total - base);
                 self.pages[i].0 = base;
                 unsafe {
-                    extract_buffile_read_at_rs(
-                        self.spool.file,
-                        i64::from(base),
-                        self.pages[i].1.as_mut_ptr(),
-                        take,
-                    )
+                    extract_buffile_read_at_rs(self.spool.file, i64::from(base), self.pages[i].1.as_mut_ptr(), take)
                 }?;
                 i
             };
@@ -402,16 +360,8 @@ pub(crate) fn extract_key_text(
                     2 => write_native(out, vals[i], false)?,
                     _ => {
                         let left = build_scan_left(bs);
-                        let (mut cstr, mut space, mut scratch) =
-                            (ptr::null_mut(), 0usize, ptr::null_mut());
-                        (extract_key_outfn_rs(
-                            bs.keys_buf,
-                            i as c_int,
-                            vals[i],
-                            &mut cstr,
-                            &mut space,
-                            &mut scratch,
-                        ))?;
+                        let (mut cstr, mut space, mut scratch) = (ptr::null_mut(), 0usize, ptr::null_mut());
+                        (extract_key_outfn_rs(bs.keys_buf, i as c_int, vals[i], &mut cstr, &mut space, &mut scratch))?;
                         bm25a_mem_sample();
                         let wres = if space > bs.scan_budget {
                             Err(output_too_large(bs))
@@ -476,10 +426,7 @@ impl DocSortState {
         }
         Ok(())
     }
-    fn get_term(
-        &mut self,
-        pos_file: *mut sift_abi::HostBufFile,
-    ) -> Result<DocumentTerm, SiftError> {
+    fn get_term(&mut self, pos_file: *mut sift_abi::HostBufFile) -> Result<DocumentTerm, SiftError> {
         let mut term = DocumentTerm {
             name: self.event.term,
             len: self.event.len as usize,
@@ -495,9 +442,7 @@ impl DocSortState {
                 if term.count > 0 {
                     let mut gap = [0u8; 10];
                     let glen = put_uvarint(&mut gap, u64::from(ev.pos - last - 1));
-                    unsafe {
-                        bm25a_extract_buffile_write_try(pos_file, gap.as_ptr(), glen as c_int)
-                    }?;
+                    unsafe { bm25a_extract_buffile_write_try(pos_file, gap.as_ptr(), glen as c_int) }?;
                     term.posbytes += glen as u64;
                 }
                 if ev.count > 1 {
@@ -507,13 +452,7 @@ impl DocSortState {
                     while rem > 0 {
                         let take = (rem as usize).min(fill);
                         check_interrupts()?;
-                        unsafe {
-                            bm25a_extract_buffile_write_try(
-                                pos_file,
-                                bytes.as_ptr(),
-                                (take * vlen) as c_int,
-                            )
-                        }?;
+                        unsafe { bm25a_extract_buffile_write_try(pos_file, bytes.as_ptr(), (take * vlen) as c_int) }?;
                         term.posbytes += (take * vlen) as u64;
                         rem -= take as u32;
                     }
@@ -524,9 +463,7 @@ impl DocSortState {
             if !self.get_event()? {
                 break;
             }
-            if self.event.len as usize != term.len
-                || self.event.term[..term.len] != term.name[..term.len]
-            {
+            if self.event.len as usize != term.len || self.event.term[..term.len] != term.name[..term.len] {
                 break;
             }
         }
@@ -541,13 +478,7 @@ struct DocumentTerm {
     posbytes: u64,
     positioned: bool,
 }
-unsafe extern "C" fn doc_sort_emit_cb(
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    pos: u32,
-    positioned: bool,
-) {
+unsafe extern "C" fn doc_sort_emit_cb(arg: *mut c_void, term: *const c_char, len: c_int, pos: u32, positioned: bool) {
     sift_pg_base::ffi_catch_or!((), {
         unsafe {
             let ds = &mut *(arg.cast::<DocSortState>());
@@ -557,8 +488,7 @@ unsafe extern "C" fn doc_sort_emit_cb(
             let h = sift_term_hash(term, len) as usize;
             let slot_idx = h % ds.pending.len();
             let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
-            if let Some(evicted) =
-                coalesce_occurrence(&mut ds.pending[slot_idx], tbytes, pos, positioned)
+            if let Some(evicted) = coalesce_occurrence(&mut ds.pending[slot_idx], tbytes, pos, positioned)
                 && let Err(e) = ds.put_event(&evicted)
             {
                 ds.err = Some(e);
@@ -596,11 +526,7 @@ fn analyze_reader(
     len: c_int,
     ds: &mut DocSortState,
 ) -> Result<u32, SiftError> {
-    let mut reader = SourceReader {
-        file,
-        flat,
-        err: None,
-    };
+    let mut reader = SourceReader { file, flat, err: None };
     let mut dl = 0u32;
     unsafe {
         extract_analyze_source_rs(
@@ -703,14 +629,7 @@ pub(crate) fn build_document_run(
             if fields > 0 {
                 while ds.has_event {
                     let term = ds.get_term(ptr::null_mut())?;
-                    accum_doc_field_dl(
-                        &term.name[..term.len],
-                        term.count,
-                        fields,
-                        max_tf,
-                        max_dl,
-                        &mut fdl[..fields],
-                    );
+                    accum_doc_field_dl(&term.name[..term.len], term.count, fields, max_tf, max_dl, &mut fdl[..fields]);
                 }
                 bm25a_extract_tsort_bytea_perform_try(ds.sort, true)?;
                 ds.get_event()?;
@@ -769,10 +688,7 @@ pub(crate) fn build_document_run(
                     ));
                 }
                 let c0 = term.name[0];
-                let field_dl = if fields > 0
-                    && c0 >= SIFT_FIELD_BASE
-                    && usize::from(c0 - SIFT_FIELD_BASE) < fields
-                {
+                let field_dl = if fields > 0 && c0 >= SIFT_FIELD_BASE && usize::from(c0 - SIFT_FIELD_BASE) < fields {
                     u32::from(fdl[usize::from(c0 - SIFT_FIELD_BASE)])
                 } else {
                     dl

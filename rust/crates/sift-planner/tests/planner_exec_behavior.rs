@@ -1,11 +1,7 @@
 use sift_planner::distinct_du64g::Du64GCore;
-use sift_planner::distinct_tiered::{
-    SIFT_TIER_INLINE, SIFT_TIER_NAN_BIT, TieredAcc, TieredSetCore, tiered_finalize,
-};
+use sift_planner::distinct_tiered::{SIFT_TIER_INLINE, SIFT_TIER_NAN_BIT, TieredAcc, TieredSetCore, tiered_finalize};
 use sift_planner::distinct_u64::{DistinctU64Core, SiftDuStats, du64_pair_hash};
-use sift_planner::fallible_sort::{
-    fallible_introsort_stoppable, fallible_sort, merge_sorted_slices,
-};
+use sift_planner::fallible_sort::{fallible_introsort_stoppable, fallible_sort, merge_sorted_slices};
 use sift_planner::join::exec::AsofCursor;
 use sift_planner::join::exec::CSiftAsofHit;
 use sift_planner::join::exec::CSiftAsofSpec;
@@ -23,13 +19,12 @@ use sift_planner::join::exec::jpar_worker_budget;
 use sift_planner::join::exec::series_expand;
 use sift_planner::join::exec::{AsofMatchArraysArgs, asof_match_arrays};
 use sift_planner::tourn_sched::{
-    STOK_GRANULE, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec,
-    TieEffect, TournamentCore, Verdict, best_of,
+    STOK_GRANULE, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec, TieEffect,
+    TournamentCore, Verdict, best_of,
 };
 use sift_planner::unnest_exec::{
-    CSiftUnnestCursor, SIFT_UNNEST_NONE, UnnestCountCodesArgs, unnest_any, unnest_count_bits,
-    unnest_count_codes, unnest_elem_mask, unnest_expand, unnest_int_cells, unnest_semi,
-    unnest_weights,
+    CSiftUnnestCursor, SIFT_UNNEST_NONE, UnnestCountCodesArgs, unnest_any, unnest_count_bits, unnest_count_codes,
+    unnest_elem_mask, unnest_expand, unnest_int_cells, unnest_semi, unnest_weights,
 };
 
 #[test]
@@ -54,8 +49,7 @@ fn distinct_u64_du64g_and_tiered_engines() {
         assert!(g.put_one(gid, i / 2, du64_pair_hash(i / 2, gid), Some(&mut st)));
     }
     assert!(st.converted >= 1);
-    g.prepare_groups(1 << 16, Some(&mut st), || Ok::<(), ()>(()))
-        .expect("prepare");
+    g.prepare_groups(1 << 16, Some(&mut st), || Ok::<(), ()>(())).expect("prepare");
     let mut gcur = 0u64;
     let mut gsum = 0u64;
     while let Some((_, cnt)) = g.groups_next(&mut gcur) {
@@ -66,61 +60,29 @@ fn distinct_u64_du64g_and_tiered_engines() {
     // TieredSetCore: inline (3) -> slab (32) -> bitset -> spillable
     let mut ts = TieredSetCore::new(1 << 20);
     let mut gflat = Du64GCore::new(1 << 20, 1024);
-    let mut acc = TieredAcc {
-        n: (SIFT_TIER_INLINE | SIFT_TIER_NAN_BIT | (3u64 << 4)) as i64,
-        v0: 100,
-        v1: 101,
-        aux: 102,
-    };
+    let mut acc =
+        TieredAcc { n: (SIFT_TIER_INLINE | SIFT_TIER_NAN_BIT | (3u64 << 4)) as i64, v0: 100, v1: 101, aux: 102 };
     for v in 103u64..140 {
-        assert_eq!(
-            TieredSetCore::add_slow_tier(
-                Some(&mut ts),
-                Some(&mut gflat),
-                2 << 20,
-                &mut acc,
-                0,
-                v,
-                None
-            ),
-            1
-        );
+        assert_eq!(TieredSetCore::add_slow_tier(Some(&mut ts), Some(&mut gflat), 2 << 20, &mut acc, 0, v, None), 1);
     }
     let mut drained = vec![0u64; 8192];
     let n = TieredSetCore::drain_collect(Some(&mut ts), &mut acc, &mut drained);
     assert_eq!(n, 40);
     assert_eq!(acc.aux, 1); // preserved NaN bit
 
-    let mut acc2 = TieredAcc {
-        n: (SIFT_TIER_INLINE | (2u64 << 4)) as i64,
-        v0: 1,
-        v1: 2,
-        aux: 0,
-    };
+    let mut acc2 = TieredAcc { n: (SIFT_TIER_INLINE | (2u64 << 4)) as i64, v0: 1, v1: 2, aux: 0 };
     tiered_finalize(&mut acc2);
     assert_eq!(acc2.v0, 2);
 }
 
 #[test]
 fn tournament_scheduler_bounds_ties_and_frontier() {
-    let mut spec = SiftTournSpec {
-        nkeys: 1,
-        offset: 0,
-        limit: 2,
-        with_ties: true,
-        ..SiftTournSpec::default()
-    };
-    spec.keys[0] = SiftTournKey {
-        desc: true,
-        nulls_first: false,
-    };
+    let mut spec = SiftTournSpec { nkeys: 1, offset: 0, limit: 2, with_ties: true, ..SiftTournSpec::default() };
+    spec.keys[0] = SiftTournKey { desc: true, nulls_first: false };
     let mut t = TournamentCore::new(spec, 2, 1);
 
     let mk = |k0: i64, tid: u64| {
-        let mut r = SiftTopNWinRow {
-            tid,
-            ..SiftTopNWinRow::default()
-        };
+        let mut r = SiftTopNWinRow { tid, ..SiftTopNWinRow::default() };
         r.key[0] = k0;
         r
     };
@@ -135,20 +97,9 @@ fn tournament_scheduler_bounds_ties_and_frontier() {
     assert!(acc && th.is_some() && eff == TieEffect::ResetSpill);
 
     // Granule with max=15 cannot beat boundary 20 in DESC mode
-    let b = SiftTournBound {
-        known: true,
-        has_null: false,
-        all_null: false,
-        min: 1,
-        max: 15,
-    };
+    let b = SiftTournBound { known: true, has_null: false, all_null: false, min: 1, max: 15 };
     let (bv, prio) = best_of(spec.keys[0], Some(&b));
-    let tok = SiftTopNSchedTok {
-        best_val: bv,
-        null_prio: prio,
-        kind: STOK_GRANULE,
-        ..SiftTopNSchedTok::default()
-    };
+    let tok = SiftTopNSchedTok { best_val: bv, null_prio: prio, kind: STOK_GRANULE, ..SiftTopNSchedTok::default() };
     assert_eq!(t.tok_verdict(&tok, 0), Verdict::CannotKey0);
     assert!(t.sched_add(tok));
     assert_eq!(t.sched_pop().best_val, 15);
@@ -161,41 +112,22 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
     let mut cur = CSiftUnnestCursor::default();
     let mut pidx = [0u32; 8];
     let mut eidx = [0u32; 8];
-    let n = unnest_expand(
-        3, &offsets, None, None, None, None, true, &mut cur, &mut pidx, &mut eidx, None,
-    );
+    let n = unnest_expand(3, &offsets, None, None, None, None, true, &mut cur, &mut pidx, &mut eidx, None);
     assert_eq!(n, 5);
     assert_eq!(&pidx[..5], &[0, 0, 1, 2, 2]);
     assert_eq!(&eidx[..5], &[0, 1, SIFT_UNNEST_NONE, 2, 3]);
 
     let mut wt = [0u32; 3];
-    assert_eq!(
-        unnest_weights(3, &offsets, None, None, None, None, true, &mut wt, None),
-        5
-    );
+    assert_eq!(unnest_weights(3, &offsets, None, None, None, None, true, &mut wt, None), 5);
     assert_eq!(wt, [2, 1, 2]);
     let mut hit = [0u64; 1];
-    assert_eq!(
-        unnest_semi(3, &offsets, None, None, None, None, &mut hit, None),
-        2
-    );
+    assert_eq!(unnest_semi(3, &offsets, None, None, None, None, &mut hit, None), 2);
     let mut tout = [0u64; 1];
     let mut kout = [0u64; 1];
-    unnest_any(
-        3,
-        &offsets,
-        Some(&[0b1001]),
-        None,
-        None,
-        &mut tout,
-        &mut kout,
-    );
+    unnest_any(3, &offsets, Some(&[0b1001]), None, None, &mut tout, &mut kout);
     assert_eq!(tout[0], 0b101);
     let mut em_out = [0u64; 1];
-    assert_eq!(
-        unnest_elem_mask(3, &offsets, None, Some(&[0b1011]), None, None, &mut em_out),
-        (3, 0, 4)
-    );
+    assert_eq!(unnest_elem_mask(3, &offsets, None, Some(&[0b1011]), None, None, &mut em_out), (3, 0, 4));
     assert_eq!(unnest_count_bits(Some(&[0b1011]), 0, 4), 3);
 
     let mut cells_cnt = [0u64; 8];
@@ -212,12 +144,7 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
     });
     assert_eq!((cells_cnt[1], cells_cnt[2]), (2, 2));
 
-    let mut raw_cells = [
-        1.0f64.to_bits(),
-        f64::NAN.to_bits(),
-        3.0f64.to_bits(),
-        4.0f64.to_bits(),
-    ];
+    let mut raw_cells = [1.0f64.to_bits(), f64::NAN.to_bits(), 3.0f64.to_bits(), 4.0f64.to_bits()];
     let mut poison = [0u64; 1];
     unnest_int_cells(&offsets, 32, false, &mut raw_cells, None, &mut poison);
     assert_eq!(raw_cells[0] as i64, 1);
@@ -225,35 +152,17 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
 
     // ASOF stream + arrays
     let mut acur = AsofCursor {
-        spec: CSiftAsofSpec {
-            dir: SIFT_ASOF_BACKWARD,
-            strict: false,
-        },
+        spec: CSiftAsofSpec { dir: SIFT_ASOF_BACKWARD, strict: false },
         eof: true,
         ..AsofCursor::default()
     };
     assert_eq!(asof_probe_begin(&mut acur, 1, false, 10, false).0, 1);
-    let (rc, h, _) = asof_probe_step(
-        &mut acur,
-        &[1, 1, 2],
-        &[5, 12, 1],
-        &[100, 200, 300],
-        None,
-        None,
-        1,
-        10,
-    );
+    let (rc, h, _) = asof_probe_step(&mut acur, &[1, 1, 2], &[5, 12, 1], &[100, 200, 300], None, None, 1, 10);
     assert_eq!(rc, SIFT_ASOF_ACT_DONE);
     assert!(h.found && h.tag == 100 && h.ts == 5);
-    assert_eq!(
-        asof_probe_begin(&mut acur, 1, false, 5, false).0,
-        SIFT_ASOF_ACT_ERR_FACT_ORDER
-    );
+    assert_eq!(asof_probe_begin(&mut acur, 1, false, 5, false).0, SIFT_ASOF_ACT_ERR_FACT_ORDER);
     let mut acur_bad = AsofCursor {
-        spec: CSiftAsofSpec {
-            dir: SIFT_ASOF_BACKWARD,
-            strict: false,
-        },
+        spec: CSiftAsofSpec { dir: SIFT_ASOF_BACKWARD, strict: false },
         eof: true,
         ..AsofCursor::default()
     };
@@ -264,10 +173,7 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
 
     let mut ahits = [CSiftAsofHit::default(); 2];
     asof_match_arrays(AsofMatchArraysArgs {
-        spec: CSiftAsofSpec {
-            dir: SIFT_ASOF_BACKWARD,
-            strict: false,
-        },
+        spec: CSiftAsofSpec { dir: SIFT_ASOF_BACKWARD, strict: false },
         dim_keys: &[1, 1, 2],
         dim_ts: &[5, 15, 20],
         dim_tags: &[10, 20, 30],
@@ -292,11 +198,7 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
         true,
         &[0b11],
         |r| {
-            if r == 0 {
-                (Some(1), Some(5))
-            } else {
-                (Some(10), Some(2))
-            }
+            if r == 0 { (Some(1), Some(5)) } else { (Some(10), Some(2)) }
         },
         &mut scur,
         &mut srow,
@@ -311,15 +213,10 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
     assert!(jpar_buf_cap(1024, 1 << 20, 2) >= 64 * 1024);
     let mut jbuf = vec![0u8; 256];
     let (mut used, mut cnt, mut off) = (0u64, 0u64, 0u64);
-    assert!(jpar_buf_append(
-        &mut jbuf, &mut used, &mut cnt, b"key", false, b"payload"
-    ));
+    assert!(jpar_buf_append(&mut jbuf, &mut used, &mut cnt, b"key", false, b"payload"));
     let dec = jpar_next_rec(&jbuf[..used as usize], &mut off).expect("rec");
     assert_eq!(&jbuf[dec.key_off..dec.key_off + dec.klen as usize], b"key");
-    assert_eq!(
-        &jbuf[dec.pay_off..dec.pay_off + dec.plen as usize],
-        b"payload"
-    );
+    assert_eq!(&jbuf[dec.pay_off..dec.pay_off + dec.plen as usize], b"payload");
     assert!(jpar_next_rec(&jbuf[..used as usize], &mut off).is_none());
 
     // Fallible introsort + merge
@@ -331,11 +228,7 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
         &mut v2,
         0,
         &mut |a, b| {
-            if *a == 3 {
-                Err("boom")
-            } else {
-                Ok(a.cmp(b) as i32)
-            }
+            if *a == 3 { Err("boom") } else { Ok(a.cmp(b) as i32) }
         },
         &mut || Ok(false),
     );

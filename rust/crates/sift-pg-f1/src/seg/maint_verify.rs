@@ -1,15 +1,13 @@
 use super::maint_verify_parts::*;
 use crate::abi::bm::{
-    RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_COUNT,
-    SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_TAGS,
-    SIFT_COL_MAX_COLS, SIFT_CRUN_ORD, SIFT_SEG_DIRTY, sift_r3_mcxt_current,
+    RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_COUNT, SIFT_COL_FORMAT_DICTIDX,
+    SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_TAGS, SIFT_COL_MAX_COLS, SIFT_CRUN_ORD,
+    SIFT_SEG_DIRTY, sift_r3_mcxt_current,
 };
 use crate::common::host_out;
 use crate::core::enc::sift_rs_cchunk_zone;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
-use crate::core::{
-    SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
-};
+use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
@@ -21,22 +19,18 @@ use crate::seg::dict_search::{
 };
 use crate::seg::maint::verify_vers;
 use crate::seg::net_exports::sift_rs_cseg_net_verify;
-use crate::seg::pagg::{
-    cseg_cube_impl, cseg_ecube_impl, sift_rs_cseg_agg, sift_rs_cseg_xcube, sift_rs_cseg_xecube,
-};
+use crate::seg::pagg::{cseg_cube_impl, cseg_ecube_impl, sift_rs_cseg_agg, sift_rs_cseg_xcube, sift_rs_cseg_xecube};
 use crate::seg::points::sift_rs_cseg_point_ndense;
 use crate::seg::points_stream::sift_rs_cseg_point_count;
 use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl};
-use crate::seg::sets_exports::{
-    sift_rs_cseg_hll, sift_rs_cseg_hll_kinds, sift_rs_cseg_ktab, sift_rs_cseg_set_kinds,
-};
+use crate::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_hll_kinds, sift_rs_cseg_ktab, sift_rs_cseg_set_kinds};
 use crate::seg::verify::{sift_rs_cseg_verify_mirror, sift_rs_cseg_verify_points};
 use crate::seg::verify_super::sift_rs_cseg_verify_super;
 use crate::seg::vers_live::sift_rs_cseg_live_verify;
 use crate::seg::zone_prune::{sift_rs_cseg_verify_lst, sift_rs_cseg_zone};
 use crate::seg::{
-    SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt,
-    sift_r3_cchunk_decode, sift_r3_cunit_chunk,
+    SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cchunk_decode,
+    sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use crate::table::col::dict_order::{sift_cdict_str, sift_cstr_cmp};
@@ -68,18 +62,10 @@ unsafe fn verify_unit(
         let ecube = cseg_ecube_impl(seg, u, &mut elen)?;
         let mut v = SiftCUnitViewC::default();
         if !sift_cunit_parse(rec, len, sc, &mut v) || v.nrows != r.nrows {
-            return Err(seg_corrupt(format!(
-                "Unit {u} (SB {}) does not parse or lists another row count.",
-                r.id
-            )));
+            return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse or lists another row count.", r.id)));
         }
         let mut need = [false; SIFT_COL_MAX_COLS];
-        if !sift_cpagg_leaves(
-            sc,
-            opt_slice(cube, clen as usize),
-            opt_slice(ecube, elen as usize),
-            need.as_mut_ptr(),
-        ) {
+        if !sift_cpagg_leaves(sc, opt_slice(cube, clen as usize), opt_slice(ecube, elen as usize), need.as_mut_ptr()) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} do not decode.",
                 r.id
@@ -102,15 +88,9 @@ unsafe fn verify_unit(
         let mut kept_nulls: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let fmt = s.entry.format;
         for (c, def) in sc_cols.iter().enumerate() {
-            let expected_n = if def.parent < 0 {
-                u64::from(r.nrows)
-            } else {
-                group_elems[def.parent as usize]
-            };
+            let expected_n = if def.parent < 0 { u64::from(r.nrows) } else { group_elems[def.parent as usize] };
             let mut ch = SiftCChunkC::default();
-            let has_ch = host_out(false, |output, err| {
-                sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err)
-            })?;
+            let has_ch = host_out(false, |output, err| sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err))?;
             if !has_ch {
                 let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| {
                     sift_rs_cseg_zone(seg, c as i32, u, output)
@@ -140,14 +120,8 @@ unsafe fn verify_unit(
                 };
                 continue;
             }
-            if ((ch.flags & SIFT_COLC_TAGS) != 0)
-                != (fmt >= SIFT_COL_FORMAT_TAGS as u8 && !ch.ovf.is_null())
-            {
-                let verb = if (ch.flags & SIFT_COLC_TAGS) != 0 {
-                    "has"
-                } else {
-                    "lacks"
-                };
+            if ((ch.flags & SIFT_COLC_TAGS) != 0) != (fmt >= SIFT_COL_FORMAT_TAGS as u8 && !ch.ovf.is_null()) {
+                let verb = if (ch.flags & SIFT_COLC_TAGS) != 0 { "has" } else { "lacks" };
                 return Err(seg_corrupt(format!(
                     "The chunk of leaf {c} in the unit of SB {} {verb} the types of its overflow values (segment of column format 1.{fmt}).",
                     r.id
@@ -211,11 +185,7 @@ unsafe fn verify_unit(
             verify_set(seg, c as i32, u, &pc)?;
             verify_run(seg, c as i32, u, &pc, keys.as_ptr())?;
             verify_hll(seg, c as i32, u, &pc)?;
-            let grp = if def.parent >= 0 {
-                Some(&pcol[def.parent as usize])
-            } else {
-                None
-            };
+            let grp = if def.parent >= 0 { Some(&pcol[def.parent as usize]) } else { None };
             verify_point(seg, c as i32, u, &pc, grp, keys.as_ptr(), &mut listed[c])?;
             if def.store == SIFT_COLS_STR && ch.enc != SIFT_COLENC_ISTR {
                 let d = cseg_dict_impl(seg, c as i32)?;
@@ -269,16 +239,7 @@ unsafe fn verify_unit(
         if !kt.is_null() {
             sift_ktab_add(kt, pcol.as_ptr(), r.nrows);
         }
-        if !sift_cpagg_check(
-            sc,
-            pcol.as_ptr(),
-            r.nrows,
-            cube,
-            clen,
-            ecube,
-            elen,
-            i32::from(fmt),
-        ) {
+        if !sift_cpagg_check(sc, pcol.as_ptr(), r.nrows, cube, clen, ecube, elen, i32::from(fmt)) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} differ from its chunks.",
                 r.id
@@ -322,10 +283,7 @@ unsafe fn verify_unit(
                 if xecube.is_null() { 0 } else { xelen },
             );
             if !same {
-                return Err(seg_corrupt(format!(
-                    "The exceptions of the unit of SB {} differ from its chunks.",
-                    r.id
-                )));
+                return Err(seg_corrupt(format!("The exceptions of the unit of SB {} differ from its chunks.", r.id)));
             }
         }
         Ok(())
@@ -346,9 +304,8 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
             if !dr.blocked {
                 continue;
             }
-            let counted = sift_pg_base::guard::result_out(false, |output| {
-                sift_rs_cseg_dict_counted(seg, c as i32, output)
-            })?;
+            let counted =
+                sift_pg_base::guard::result_out(false, |output| sift_rs_cseg_dict_counted(seg, c as i32, output))?;
             if counted && fmt < SIFT_COL_FORMAT_COUNT {
                 return Err(seg_corrupt(format!(
                     "The dictionary of leaf {c} counts the rows of its strings in a segment of column format 1.{fmt}."
@@ -400,19 +357,14 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cseg_verify(
-    seg: *mut SiftColSegmentC,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
         let ncols = (&*s.schema).ncols as usize;
         let mut haskt = [false; SIFT_COL_MAX_COLS];
         for (c, slot) in haskt.iter_mut().enumerate().take(ncols) {
             let dim: *const crate::pagg::types::SiftCHistDimC =
-                sift_pg_base::guard::result_out(ptr::null(), |output| {
-                    sift_rs_cseg_ktab(seg, c as i32, output)
-                })?;
+                sift_pg_base::guard::result_out(ptr::null(), |output| sift_rs_cseg_ktab(seg, c as i32, output))?;
             *slot = !dim.is_null();
         }
         let cur = sift_r3_mcxt_current();
@@ -423,9 +375,8 @@ pub unsafe fn sift_rs_cseg_verify(
         verify_dicts(seg)?;
         let mut crows: Vec<Vec<u32>> = vec![Vec::new(); ncols];
         for (c, row_vec) in crows.iter_mut().enumerate() {
-            let counted = sift_pg_base::guard::result_out(false, |output| {
-                sift_rs_cseg_dict_counted(seg, c as i32, output)
-            })?;
+            let counted =
+                sift_pg_base::guard::result_out(false, |output| sift_rs_cseg_dict_counted(seg, c as i32, output))?;
             if counted {
                 let d = cseg_dict_impl(seg, c as i32)?;
                 *row_vec = vec![0u32; ((&*d).n as usize).max(1)];
@@ -442,9 +393,7 @@ pub unsafe fn sift_rs_cseg_verify(
         }
         for (c, &lc) in listed.iter().enumerate() {
             let mut pcnt = 0u32;
-            let ndense = host_out(0u32, |ndense, eb| {
-                sift_rs_cseg_point_ndense(seg, c as i32, ndense, eb)
-            })?;
+            let ndense = host_out(0u32, |ndense, eb| sift_rs_cseg_point_ndense(seg, c as i32, ndense, eb))?;
             host_result!(sift_rs_cseg_point_count(seg, c as i32, &mut pcnt))?;
             if lc + u64::from(ndense) != u64::from(pcnt) {
                 return Err(seg_corrupt(format!(
@@ -455,13 +404,9 @@ pub unsafe fn sift_rs_cseg_verify(
         for (c, &has) in haskt.iter().enumerate().take(ncols) {
             if has {
                 let dim: *const crate::pagg::types::SiftCHistDimC =
-                    sift_pg_base::guard::result_out(ptr::null(), |output| {
-                        sift_rs_cseg_ktab(seg, c as i32, output)
-                    })?;
+                    sift_pg_base::guard::result_out(ptr::null(), |output| sift_rs_cseg_ktab(seg, c as i32, output))?;
                 if !sift_ktab_check(kt, dim) {
-                    return Err(seg_corrupt(format!(
-                        "The key table of leaf {c} differs from the units."
-                    )));
+                    return Err(seg_corrupt(format!("The key table of leaf {c} differs from the units.")));
                 }
             }
         }
@@ -472,9 +417,7 @@ pub unsafe fn sift_rs_cseg_verify(
         }
         sift_rs_cseg_verify_super(seg)?;
         for c in 0..ncols {
-            let want = sift_pg_base::guard::result_out(0u32, |output| {
-                sift_rs_cseg_set_kinds(seg, c as i32, output)
-            })?;
+            let want = sift_pg_base::guard::result_out(0u32, |output| sift_rs_cseg_set_kinds(seg, c as i32, output))?;
             if want != 0 {
                 let mut have = 0u32;
                 for u in 0..s.nsb {
@@ -505,11 +448,7 @@ pub unsafe fn sift_rs_cseg_verify(
                 for u in 0..s.nsb {
                     let (mut r, mut at) = (SiftCRunC::default(), 0u64);
                     if cseg_run_impl(seg, c as i32, u, &mut r, &mut at)? {
-                        have |= if r.kind == SIFT_CRUN_ORD {
-                            RUNS_ORD
-                        } else {
-                            RUNS_IDENT
-                        };
+                        have |= if r.kind == SIFT_CRUN_ORD { RUNS_ORD } else { RUNS_IDENT };
                     }
                 }
                 if have != want {

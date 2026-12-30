@@ -10,24 +10,22 @@ use crate::scope::store::chunk::tree_types::{
 };
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::{
-    CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SIFT_PAGE_PAYLOAD,
-    SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_SECTIONS_CAP,
+    CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT,
+    SIFT_SCOPE_SECTIONS_CAP,
 };
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
-    SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES,
-    SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA,
-    SIFT_SCOPE_SUB_PLANES,
+    SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS,
+    SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 pub(crate) const SIFT_SCOPE_DERIVED_LEVEL: i32 = 9;
 pub(crate) use crate::scope::store::pg_leaf::{
-    sift_f2b_hook_write_at_or_si, sift_f2b_hook_write_stopped,
-    sift_pg_opt_stats_set as sift_f2b_hook_opt_stats_set,
+    sift_f2b_hook_write_at_or_si, sift_f2b_hook_write_stopped, sift_pg_opt_stats_set as sift_f2b_hook_opt_stats_set,
 };
 #[inline]
 fn clip_span(s: CScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {
@@ -35,11 +33,7 @@ fn clip_span(s: CScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {
     if off + u64::from(len) <= s_off || off >= s_off + u64::from(s.nrec) * w {
         return None;
     }
-    let first = if off <= s_off {
-        0
-    } else {
-        (off - s_off).div_ceil(w) as u32
-    };
+    let first = if off <= s_off { 0 } else { (off - s_off).div_ceil(w) as u32 };
     let end = u64::from(s.nrec).min((off + u64::from(len) - s_off) / w) as u32;
     (end > first && end - first >= 2).then_some((first, end))
 }
@@ -64,11 +58,7 @@ pub unsafe fn sift_scope_chunk_planes(
     };
     let wire_spans: Vec<sift_f2_scope_store::chunk_planes::ScopePlaneSpan> = spans
         .iter()
-        .map(|s| sift_f2_scope_store::chunk_planes::ScopePlaneSpan {
-            off: s.off,
-            nrec: s.nrec,
-            width: s.width,
-        })
+        .map(|s| sift_f2_scope_store::chunk_planes::ScopePlaneSpan { off: s.off, nrec: s.nrec, width: s.width })
         .collect();
     sift_f2_scope_store::chunk_planes::chunk_planes(to_s, from_s, off, len, &wire_spans, put)
 }
@@ -106,16 +96,9 @@ pub(crate) fn small_stream(len: u64) -> bool {
 }
 #[inline]
 pub(crate) fn stream_level(len: u64) -> i32 {
-    if small_stream(len) {
-        SIFT_SCOPE_PACK_LEVEL
-    } else {
-        SIFT_SCOPE_BULK_LEVEL
-    }
+    if small_stream(len) { SIFT_SCOPE_PACK_LEVEL } else { SIFT_SCOPE_BULK_LEVEL }
 }
-pub(crate) fn write_chunk(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    data: &[u8],
-) -> Result<u64, SiftError> {
+pub(crate) fn write_chunk(out: *mut crate::cube::abi::SiftScopeWriteC, data: &[u8]) -> Result<u64, SiftError> {
     unsafe { sift_rs_f2b_align_chunk_out(out, data.len() as u32) }?;
     unsafe { crate::scope::store::write_scope_data(out, data.as_ptr().cast(), data.len() as u64) }?;
     let mut cur_len = 0u64;
@@ -147,9 +130,7 @@ pub(crate) fn hot_chunks(
     if whole_len <= (SIFT_PAGE_PAYLOAD as u64) {
         Ok(1)
     } else {
-        Ok(len
-            .div_ceil(SIFT_PAGE_PAYLOAD as u64)
-            .min((whole_len + whole_len / 4).div_ceil(SIFT_PAGE_PAYLOAD as u64)))
+        Ok(len.div_ceil(SIFT_PAGE_PAYLOAD as u64).min((whole_len + whole_len / 4).div_ceil(SIFT_PAGE_PAYLOAD as u64)))
     }
 }
 pub(crate) fn choose_nchunks(hot: u64, cold_bytes: u64, max_chunks: u32) -> u32 {
@@ -172,12 +153,7 @@ pub(crate) fn pack_single_blob(
         let rlen_u = rlen as usize;
         let mut raw = vec![0u8; rlen_u];
         let mut eb = SiftErrBuf::default();
-        crate::scope::store::read_section_into(
-            raw_obj,
-            start,
-            u64::from(rlen),
-            raw.as_mut_ptr().cast(),
-        )?;
+        crate::scope::store::read_section_into(raw_obj, start, u64::from(rlen), raw.as_mut_ptr().cast())?;
         let crc = crc32c(&raw);
         let mut work: Vec<u8> = Vec::new();
         let mut planes: Vec<u8> = Vec::new();
@@ -212,37 +188,18 @@ pub(crate) fn pack_single_blob(
         };
         let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, rlen_u).max(rlen_u);
         let mut packed = vec![0u8; cap];
-        let eff_level = if transposed && start < cold_end {
-            SIFT_SCOPE_PACK_LEVEL
-        } else {
-            level
-        };
+        let eff_level = if transposed && start < cold_end { SIFT_SCOPE_PACK_LEVEL } else { level };
         let mut clen = 0usize;
-        let zst = sift_host_zstd_compress(
-            zsrc.as_ptr(),
-            rlen_u,
-            eff_level,
-            packed.as_mut_ptr(),
-            cap,
-            &mut clen,
-            &mut eb,
-        );
+        let zst =
+            sift_host_zstd_compress(zsrc.as_ptr(), rlen_u, eff_level, packed.as_mut_ptr(), cap, &mut clen, &mut eb);
         let compressed = zst == SiftStatus::Ok && clen > 0 && clen < rlen_u;
         let take = if compressed { clen as u32 } else { rlen };
         let nsub = 1u32;
         let sub = CScopeSubChunk {
             off: (4 + size_of::<CScopeSubChunk>()) as u64,
             len: take
-                | if compressed && transposed {
-                    SIFT_SCOPE_SUB_PLANES
-                } else {
-                    0
-                }
-                | if compressed && l1_delta {
-                    SIFT_SCOPE_SUB_L1_DELTA
-                } else {
-                    0
-                },
+                | if compressed && transposed { SIFT_SCOPE_SUB_PLANES } else { 0 }
+                | if compressed && l1_delta { SIFT_SCOPE_SUB_L1_DELTA } else { 0 },
             crc,
         };
         let mut out = Vec::with_capacity(4 + size_of::<CScopeSubChunk>() + take as usize);
@@ -267,11 +224,7 @@ pub(crate) fn estimate_packed(
     spans: &[CScopePlaneSpan],
 ) -> Result<u64, SiftError> {
     let sample_len = len.min(SIFT_SCOPE_CHUNK_BYTES as u64) as u32;
-    let samples = if sample_len == 0 {
-        0
-    } else {
-        8u32.min((len / u64::from(sample_len)) as u32)
-    };
+    let samples = if sample_len == 0 { 0 } else { 8u32.min((len / u64::from(sample_len)) as u32) };
     if samples == 0 {
         return Ok(0);
     }
@@ -279,8 +232,7 @@ pub(crate) fn estimate_packed(
     let denom = u64::from(samples.saturating_sub(1).max(1));
     for n in 0..samples {
         let off = start + (len - u64::from(sample_len)) * u64::from(n) / denom;
-        let (blob, _) =
-            pack_single_blob(obj, off, sample_len, cold_end, spans, SIFT_SCOPE_BULK_LEVEL)?;
+        let (blob, _) = pack_single_blob(obj, off, sample_len, cold_end, spans, SIFT_SCOPE_BULK_LEVEL)?;
         bytes += blob.len() as u64;
     }
     Ok(len * bytes / (u64::from(samples) * u64::from(sample_len)))
@@ -318,18 +270,10 @@ fn put_planned_chunk(
         let (cur_len, has_mark, _, _) = crate::scope::store::scope_write_meta(out);
         let copy_reused = |add_total: bool| -> Result<u64, SiftError> {
             let mut off = 0u64;
-            sift_rs_f2b_copy_reused_chunk(
-                out,
-                old_ctree.cast(),
-                p.old_off,
-                p.old_len,
-                is_hot,
-                &mut off,
-            )?;
+            sift_rs_f2b_copy_reused_chunk(out, old_ctree.cast(), p.old_off, p.old_len, is_hot, &mut off)?;
             #[cfg(feature = "testing")]
             {
-                let st = &mut *crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats
-                    .as_ptr();
+                let st = &mut *crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
                 if add_total {
                     st.last_total_chunks += 1;
                 }
@@ -347,8 +291,7 @@ fn put_planned_chunk(
         } else {
             #[cfg(feature = "testing")]
             {
-                (*crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr())
-                    .last_total_chunks += 1;
+                (*crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr()).last_total_chunks += 1;
             }
             let mut computed_crc: Option<u32> = None;
             if p.can_reuse && !old_ctree.is_null() && p.old_len > 0 {
@@ -370,21 +313,16 @@ fn put_planned_chunk(
             }
             #[cfg(feature = "testing")]
             {
-                (*crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr())
-                    .scope_chunks_rewritten += 1;
+                (*crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr()).scope_chunks_rewritten +=
+                    1;
             }
             if (p.rlen as usize) <= SIFT_SCOPE_CHUNK_BYTES {
-                let (blob, bcrc) =
-                    pack_single_blob(raw_obj, p.off, p.rlen, cold_end, spans, level)?;
+                let (blob, bcrc) = pack_single_blob(raw_obj, p.off, p.rlen, cold_end, spans, level)?;
                 let blen = blob.len() as u32;
                 let off = if is_hot {
                     write_chunk(out, &blob)?
                 } else {
-                    crate::scope::store::write_scope_data(
-                        out,
-                        blob.as_ptr().cast(),
-                        u64::from(blen),
-                    )?;
+                    crate::scope::store::write_scope_data(out, blob.as_ptr().cast(), u64::from(blen))?;
                     cur_len
                 };
                 if has_mark {
@@ -395,11 +333,7 @@ fn put_planned_chunk(
                 let mut plen = 0u64;
                 let mut pcrc = 0u32;
                 let mut patch = CScopeSubIndexPatch::default();
-                let crc_ptr = if computed_crc.is_some() {
-                    ptr::null_mut()
-                } else {
-                    &raw mut pcrc
-                };
+                let crc_ptr = if computed_crc.is_some() { ptr::null_mut() } else { &raw mut pcrc };
                 crate::scope::store::pack_par::sift_rs_f2b_pack_subs_to_with_scratch(
                     raw_obj,
                     p.off,
@@ -467,21 +401,13 @@ pub(crate) fn pack_stream_chunks(
         }
         let (_, _, has_mark_reused, ref_reused) = crate::scope::store::scope_write_meta(out);
         let stable_cow = ref_reused || has_mark_reused;
-        let mut old_stream_off = if is_hot && !old_ctree.is_null() {
-            (*old_ctree).cold_end
-        } else {
-            0
-        };
+        let mut old_stream_off = if is_hot && !old_ctree.is_null() { (*old_ctree).cold_end } else { 0 };
         let mut nsmall = 0u32;
         for c in 0..usize::from(nchunks) {
             let s_off = segs.get(c).map_or(stream_end, |s| s.off);
             let s_raw = segs.get(c).map_or(0, |s| s.len);
             let reused = segs.get(c).map_or(0, |s| s.reused);
-            let prev = if reused > 0 {
-                usize::from(reused - 1)
-            } else {
-                c
-            };
+            let prev = if reused > 0 { usize::from(reused - 1) } else { c };
             if s_raw > u64::from(u32::MAX) {
                 return Err(SiftError::limit(
                     if is_hot {
@@ -504,24 +430,15 @@ pub(crate) fn pack_stream_chunks(
                 old_cow_ptr = oct.cow;
                 let had = prev < usize::from(oct.hdr.nchunks) && (reused != 0 || !selected[prev]);
                 if reused != 0 && prev < usize::from(oct.hdr.nchunks) {
-                    source_off = if is_hot {
-                        oct.cold_end + *oct.hot_start.add(prev)
-                    } else {
-                        *oct.cold_start.add(prev)
-                    };
+                    source_off =
+                        if is_hot { oct.cold_end + *oct.hot_start.add(prev) } else { *oct.cold_start.add(prev) };
                 }
                 let dirty_bit = had && !chunk_dirty.is_null() && { *chunk_dirty.add(prev) };
-                let dirty = dirty_bit
-                    && !stable_cow
-                    && (is_hot || !hot_segs.get(c).is_some_and(|hs| hs.has_keys));
+                let dirty = dirty_bit && !stable_cow && (is_hot || !hot_segs.get(c).is_some_and(|hs| hs.has_keys));
                 if had && !old_compact && !dirty {
                     let w = *oct.chunks.add(prev);
                     was = Some(w);
-                    let was_raw = if is_hot {
-                        w.hot_raw_len
-                    } else {
-                        w.cold_raw_len
-                    };
+                    let was_raw = if is_hot { w.hot_raw_len } else { w.cold_raw_len };
                     let was_len = if is_hot { w.hot_len } else { w.cold_len };
                     if was_raw == s_raw as u32 && was_len > 0 {
                         can_reuse = spans_match_relative(
@@ -535,11 +452,7 @@ pub(crate) fn pack_stream_chunks(
                 }
                 if c < usize::from(oct.hdr.nchunks) {
                     let oc = *oct.chunks.add(c);
-                    old_stream_off += u64::from(if is_hot {
-                        oc.hot_raw_len
-                    } else {
-                        oc.cold_raw_len
-                    });
+                    old_stream_off += u64::from(if is_hot { oc.hot_raw_len } else { oc.cold_raw_len });
                 }
             }
             if is_hot {
@@ -554,12 +467,7 @@ pub(crate) fn pack_stream_chunks(
                 (old_off & SIFT_SCOPE_EXTENT_BIT) != 0
             } else {
                 has_mark_reused && old_has_cow && {
-                    sift_scope_cow_has_range(
-                        old_cow_ptr,
-                        old_off,
-                        u64::from(old_len),
-                        SEC_SCOPE_COW_CHUNK,
-                    )
+                    sift_scope_cow_has_range(old_cow_ptr, old_off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)
                 }
             };
             let mut borrowed = false;
@@ -567,12 +475,9 @@ pub(crate) fn pack_stream_chunks(
                 if reused > 0 {
                     borrowed = true;
                 } else {
-                    let same = crate::cube::pool::sift_scpool_find_source(
-                        raw_obj.cast(),
-                        s_off,
-                        s_raw,
-                        old_ctree.cast(),
-                    ) == Some(source_off);
+                    let same =
+                        crate::cube::pool::sift_scpool_find_source(raw_obj.cast(), s_off, s_raw, old_ctree.cast())
+                            == Some(source_off);
                     borrowed = same;
                 }
             }
@@ -637,11 +542,7 @@ pub(crate) fn pack_stream_chunks(
                 c0 += 1;
                 continue;
             }
-            let c1 = c0
-                + plan[c0..nc]
-                    .iter()
-                    .take_while(|p| (p.rlen as usize) <= SIFT_SCOPE_CHUNK_BYTES)
-                    .count();
+            let c1 = c0 + plan[c0..nc].iter().take_while(|p| (p.rlen as usize) <= SIFT_SCOPE_CHUNK_BYTES).count();
             let run_small = plan[c0..c1].iter().filter(|p| p.rlen > 0).count() as u32;
             if run_small < 2 {
                 for c in c0..c1 {

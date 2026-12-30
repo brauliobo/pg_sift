@@ -1,8 +1,7 @@
 mod plan;
 pub use self::plan::{
-    sift_r3_f2_stage_merge_fanin, sift_r3_f2_stage_merge_parallel,
-    sift_r3_f2_stage_merge_partition, sift_r3_f2_stage_merge_serial, sift_r3_f2_stage_own_fds,
-    sift_r3_f2_stage_reduce,
+    sift_r3_f2_stage_merge_fanin, sift_r3_f2_stage_merge_parallel, sift_r3_f2_stage_merge_partition,
+    sift_r3_f2_stage_merge_serial, sift_r3_f2_stage_own_fds, sift_r3_f2_stage_reduce,
 };
 use crate::c::sift_host_limit_get;
 use crate::f2::storage::abi::base::CPartDesc;
@@ -15,29 +14,26 @@ use crate::f2::storage::build::core::stage::{
     stage_free_slice_impl, stage_next_impl, stage_spilled_impl,
 };
 use crate::f2::storage::build::core::stage_abi::{
-    BLCKSZ, CF2Stage, CStageClaims, CStageNode, CStageReduce, CStageSlice, CStageSliceIter,
-    SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS, SIFT_STAGE_CHUNK_TARGET_RAW,
-    SIFT_STAGE_CURSOR_READAHEAD, SIFT_STAGE_DIRECT_BUCKETS, SIFT_STAGE_FANIN_CAP,
-    STAGE_EPOCH_FANIN, STAT_BUF_FILE_SEEKS, STAT_REDUCE_PASSES, STAT_WRITE_PAYLOAD_ROWS,
-    sift_r3_st_buffile_close_slot, sift_r3_st_buffile_close_try,
-    sift_r3_st_buffile_open_fileset_try, sift_r3_st_epoch_part_flag,
-    sift_r3_st_gate_build_write_try, sift_r3_st_loser_advance_try, sift_r3_st_loser_create_try,
-    sift_r3_st_loser_winner, sift_r3_st_max_safe_fds, sift_r3_st_progress_build_unit,
-    sift_r3_st_rowbuf_at_cap, sift_r3_st_stats_add, sift_r3_st_stats_add_spill,
-    sift_r3_st_temp_file_limit, sift_r3_st_unique_order_visit_try, sift_r3_stage_buffile_tell,
-    sift_r3_stage_stream_begin, sift_r3_stage_stream_chunk, sift_r3_stage_stream_end,
-    stage_cut_epoch_kind, stage_rowbuf_used,
+    BLCKSZ, CF2Stage, CStageClaims, CStageNode, CStageReduce, CStageSlice, CStageSliceIter, SIFT_EPOCH_NONE,
+    SIFT_STAGE_CHUNK_ROWS, SIFT_STAGE_CHUNK_TARGET_RAW, SIFT_STAGE_CURSOR_READAHEAD, SIFT_STAGE_DIRECT_BUCKETS,
+    SIFT_STAGE_FANIN_CAP, STAGE_EPOCH_FANIN, STAT_BUF_FILE_SEEKS, STAT_REDUCE_PASSES, STAT_WRITE_PAYLOAD_ROWS,
+    sift_r3_st_buffile_close_slot, sift_r3_st_buffile_close_try, sift_r3_st_buffile_open_fileset_try,
+    sift_r3_st_epoch_part_flag, sift_r3_st_gate_build_write_try, sift_r3_st_loser_advance_try,
+    sift_r3_st_loser_create_try, sift_r3_st_loser_winner, sift_r3_st_max_safe_fds, sift_r3_st_progress_build_unit,
+    sift_r3_st_rowbuf_at_cap, sift_r3_st_stats_add, sift_r3_st_stats_add_spill, sift_r3_st_temp_file_limit,
+    sift_r3_st_unique_order_visit_try, sift_r3_stage_buffile_tell, sift_r3_stage_stream_begin,
+    sift_r3_stage_stream_chunk, sift_r3_stage_stream_end, stage_cut_epoch_kind, stage_rowbuf_used,
 };
 use crate::f2::storage::build::core::stage_cursor::{
-    stage_chunk_scratch_impl, stage_cursor_close_impl, stage_cursor_emit_impl,
-    stage_cursor_open_impl, stage_group_parents_impl,
+    stage_chunk_scratch_impl, stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
+    stage_group_parents_impl,
 };
 use crate::f2::storage::build::core::stream_finish::{
     part_stream_release_parts_impl, sift_r3_part_stream_abort, sift_r3_part_stream_finish,
 };
 use crate::f2::storage::build::core::stream_write::{
-    build_rowbuf_reset_impl, sift_r3_part_stream_begin, sift_r3_part_stream_free,
-    sift_r3_part_stream_push_cursor_row, sift_r3_part_stream_set_epoch,
+    build_rowbuf_reset_impl, sift_r3_part_stream_begin, sift_r3_part_stream_free, sift_r3_part_stream_push_cursor_row,
+    sift_r3_part_stream_set_epoch,
 };
 use crate::f2::storage::build::core::{
     CStageSliceCursor, SIFT_STREAM_STAGE_BYTES, bs_allocset_create, bs_rowbuf_new, f2rel_spec,
@@ -106,11 +102,7 @@ unsafe fn open_batch_cursors(
                 } else if st.parallel {
                     let name = format_bucket_name(i32::from(s.bucket_id), s.worker_id as i32);
                     if own_fds < own_fd_budget {
-                        sift_r3_st_buffile_open_fileset_try(
-                            st.fileset,
-                            name.as_ptr().cast(),
-                            &mut sf,
-                        )?;
+                        sift_r3_st_buffile_open_fileset_try(st.fileset, name.as_ptr().cast(), &mut sf)?;
                         owns_file = true;
                         own_fds += 1;
                     } else {
@@ -121,16 +113,8 @@ unsafe fn open_batch_cursors(
                             }
                         }
                         if sf.is_null() {
-                            sift_r3_st_buffile_open_fileset_try(
-                                st.fileset,
-                                name.as_ptr().cast(),
-                                &mut sf,
-                            )?;
-                            handles.push(BatchSpillHandle {
-                                worker_id: s.worker_id,
-                                bucket_id: s.bucket_id,
-                                file: sf,
-                            });
+                            sift_r3_st_buffile_open_fileset_try(st.fileset, name.as_ptr().cast(), &mut sf)?;
+                            handles.push(BatchSpillHandle { worker_id: s.worker_id, bucket_id: s.bucket_id, file: sf });
                         }
                     }
                 } else {
@@ -191,11 +175,7 @@ fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn part_sink_push_row(
-    es: &mut StagePartSink,
-    top: *mut CStageSliceCursor,
-    epoch: i64,
-) -> Result<(), SiftError> {
+unsafe fn part_sink_push_row(es: &mut StagePartSink, top: *mut CStageSliceCursor, epoch: i64) -> Result<(), SiftError> {
     unsafe {
         if es.writer.is_null() || es.epoch != epoch {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(es.merge_cx);
@@ -254,40 +234,22 @@ unsafe fn stage_merge_batch(
     unique: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let reduce_out = if !reduced_out.is_null() {
-            rd.files[reduce_out_slot as usize]
-        } else {
-            ptr::null_mut()
-        };
+        let reduce_out = if !reduced_out.is_null() { rd.files[reduce_out_slot as usize] } else { ptr::null_mut() };
         let batch_cx = bs_allocset_create(merge_cx, c"sift f2 stage batch".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
         let validate = (*batch).keys_only;
-        let spec: *const CPartSpec = if validate {
-            &st.key_spec
-        } else {
-            f2rel_spec(st.f)
-        };
+        let spec: *const CPartSpec = if validate { &st.key_spec } else { f2rel_spec(st.f) };
         let mut cursors: Vec<*mut CStageSliceCursor> = vec![ptr::null_mut(); k as usize];
         let mut handles: Vec<BatchSpillHandle> = Vec::with_capacity(k.max(1) as usize);
-        let mut shared_comp = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
+        let mut shared_comp = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         let mut dst_rb = ptr::null_mut();
         let mut dels: *mut CSliceStageDel = ptr::null_mut();
         let mut ndels: c_int = 0;
         let mut dels_cap: c_int = 0;
-        let io_cap =
-            (st.budget / (8 * (k.max(1) as usize))).clamp(4096, SIFT_STAGE_CURSOR_READAHEAD) as u32;
+        let io_cap = (st.budget / (8 * (k.max(1) as usize))).clamp(4096, SIFT_STAGE_CURSOR_READAHEAD) as u32;
         let reduce_target = (st.budget / 12).clamp(16384, SIFT_STAGE_CHUNK_TARGET_RAW as usize);
-        let reduce_rows = if stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE {
-            st.epoch_rows
-        } else {
-            SIFT_STAGE_CHUNK_ROWS
-        };
+        let reduce_rows =
+            if stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE { st.epoch_rows } else { SIFT_STAGE_CHUNK_ROWS };
         let body_res = (|| -> Result<(), SiftError> {
             sb_init(&mut shared_comp)?;
             if !reduced_out.is_null() {
@@ -315,11 +277,8 @@ unsafe fn stage_merge_batch(
                 &mut cursors,
                 &mut handles,
             )?;
-            let cut_arg = if validate || stage_cut_epoch_kind(st) == SIFT_EPOCH_NONE {
-                ptr::null()
-            } else {
-                st.cut.as_ptr()
-            };
+            let cut_arg =
+                if validate || stage_cut_epoch_kind(st) == SIFT_EPOCH_NONE { ptr::null() } else { st.cut.as_ptr() };
             let mut lt = ptr::null_mut();
             sift_r3_st_loser_create_try(
                 batch_cx,
@@ -349,8 +308,7 @@ unsafe fn stage_merge_batch(
                     if has_del {
                         if ndels == dels_cap {
                             dels_cap = (dels_cap * 2).max(32);
-                            let bytes =
-                                (dels_cap as usize) * core::mem::size_of::<CSliceStageDel>();
+                            let bytes = (dels_cap as usize) * core::mem::size_of::<CSliceStageDel>();
                             dels = if !dels.is_null() {
                                 host_realloc(dels.cast(), bytes)?.cast()
                             } else {
@@ -404,12 +362,10 @@ unsafe fn stage_merge_batch(
                     ..CStageSlice::default()
                 };
                 for bi in sift_pg_base::guard::opt_slice(batch, k.max(0) as usize) {
-                    (*reduced_out).nrows =
-                        ((*reduced_out).nrows as u64 + bi.nrows as u64).min(u32::MAX as u64) as u32;
-                    (*reduced_out).ndels =
-                        ((*reduced_out).ndels as u64 + bi.ndels as u64).min(u32::MAX as u64) as u32;
-                    (*reduced_out).raw_len = ((*reduced_out).raw_len as u64 + bi.raw_len as u64)
-                        .min(u32::MAX as u64) as u32;
+                    (*reduced_out).nrows = ((*reduced_out).nrows as u64 + bi.nrows as u64).min(u32::MAX as u64) as u32;
+                    (*reduced_out).ndels = ((*reduced_out).ndels as u64 + bi.ndels as u64).min(u32::MAX as u64) as u32;
+                    (*reduced_out).raw_len =
+                        ((*reduced_out).raw_len as u64 + bi.raw_len as u64).min(u32::MAX as u64) as u32;
                 }
                 sift_r3_bs_rowbuf_free(dst_rb);
                 dst_rb = ptr::null_mut();
@@ -452,18 +408,7 @@ unsafe fn reduce_into(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut merged = CStageSlice::default();
-        stage_merge_batch(
-            st,
-            merge_cx,
-            inp,
-            n,
-            is_group_parent,
-            rd,
-            rslot,
-            &mut merged,
-            None,
-            ptr::null_mut(),
-        )?;
+        stage_merge_batch(st, merge_cx, inp, n, is_group_parent, rd, rslot, &mut merged, None, ptr::null_mut())?;
         *out = merged;
         Ok(())
     }

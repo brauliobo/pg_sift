@@ -67,20 +67,13 @@ pub const fn du64_pair_hash(val: u64, gid: u32) -> u64 {
 /// Order-dependent combine of `v` into `h` with the golden-ratio offset.
 #[inline]
 pub const fn hash_combine64(h: u64, v: u64) -> u64 {
-    h ^ v
-        .wrapping_add(SIFT_FIB64)
-        .wrapping_add(h << 6)
-        .wrapping_add(h >> 2)
+    h ^ v.wrapping_add(SIFT_FIB64).wrapping_add(h << 6).wrapping_add(h >> 2)
 }
 
 const CRC32C_POLY: u32 = 0x82F6_3B78;
 
 const fn crc32c_step(c: u32) -> u32 {
-    if (c & 1) != 0 {
-        (c >> 1) ^ CRC32C_POLY
-    } else {
-        c >> 1
-    }
+    if (c & 1) != 0 { (c >> 1) ^ CRC32C_POLY } else { c >> 1 }
 }
 
 const CRC32C_TABLE: [u32; 256] = {
@@ -145,9 +138,8 @@ impl core::hash::Hasher for FxHasher {
     #[inline]
     fn write(&mut self, mut bytes: &[u8]) {
         while bytes.len() >= 8 {
-            let w = u64::from_ne_bytes([
-                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-            ]);
+            let w =
+                u64::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);
             self.add(w);
             bytes = &bytes[8..];
         }

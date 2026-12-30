@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::lineage::{
-    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_GRANULE_MAP,
-    SIFT_LINEAGE_F_OVERFLOW, SIFT_LINEAGE_F_PARTIAL_MAP, SIFT_LINEAGE_F_PURE,
+    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_OVERFLOW,
+    SIFT_LINEAGE_F_PARTIAL_MAP, SIFT_LINEAGE_F_PURE,
 };
 
 /// One tracked granule relocation span mapping original granule range `orig..orig+ng`
@@ -28,29 +28,19 @@ pub struct GranuleRelocTracker {
 
 impl GranuleRelocTracker {
     pub fn new(orig_total_g: u64) -> Self {
-        Self {
-            orig_total_g,
-            remap: None,
-            spans: Vec::new(),
-        }
+        Self { orig_total_g, remap: None, spans: Vec::new() }
     }
 
     /// Relocates `[ob, ob + ng)` to `[nb, nb + ng)`, updating both the flat
     /// `remap` table and active `RelocSpan` intervals for chained relocations.
     pub fn apply(&mut self, ob: u32, ng: u32, nb: u32) {
-        let remap = self
-            .remap
-            .get_or_insert_with(|| (0..self.orig_total_g as usize).map(|g| g as u32).collect());
+        let remap = self.remap.get_or_insert_with(|| (0..self.orig_total_g as usize).map(|g| g as u32).collect());
         if u64::from(ob) < self.orig_total_g {
             let lim = u64::from(ng).min(self.orig_total_g - u64::from(ob)) as u32;
             for d in 0..lim {
                 remap[(ob + d) as usize] = nb + d;
             }
-            self.spans.push(RelocSpan {
-                orig: ob,
-                cur: nb,
-                ng: lim,
-            });
+            self.spans.push(RelocSpan { orig: ob, cur: nb, ng: lim });
             return;
         }
         let n_existing = self.spans.len();
@@ -75,18 +65,10 @@ impl GranuleRelocTracker {
                 sp.cur = nb + (lo - ob);
                 sp.ng = hi - lo;
                 if lo > orig_cur {
-                    extra.push(RelocSpan {
-                        orig: orig_orig,
-                        cur: orig_cur,
-                        ng: lo - orig_cur,
-                    });
+                    extra.push(RelocSpan { orig: orig_orig, cur: orig_cur, ng: lo - orig_cur });
                 }
                 if hi < orig_cur + orig_ng {
-                    extra.push(RelocSpan {
-                        orig: orig_orig + (hi - orig_cur),
-                        cur: hi,
-                        ng: (orig_cur + orig_ng) - hi,
-                    });
+                    extra.push(RelocSpan { orig: orig_orig + (hi - orig_cur), cur: hi, ng: (orig_cur + orig_ng) - hi });
                 }
             }
         }
@@ -101,12 +83,7 @@ impl GranuleRelocTracker {
 /// Returns whether a lineage compaction event preserves scope cube values
 /// (either strictly pure or folded-delta on columns outside `read_bloom`).
 #[inline]
-pub const fn event_pure_for_scope(
-    flags: u32,
-    has_folded_bloom: bool,
-    folded_att_bloom: u64,
-    read_bloom: u64,
-) -> bool {
+pub const fn event_pure_for_scope(flags: u32, has_folded_bloom: bool, folded_att_bloom: u64, read_bloom: u64) -> bool {
     if (flags & SIFT_LINEAGE_F_PURE) != 0 {
         return (flags & SIFT_LINEAGE_F_GRANULE_MAP) != 0;
     }
@@ -128,8 +105,7 @@ pub(crate) fn handoff_gen_stale(
     gen_val: u64,
 ) -> bool {
     gen_val != 0
-        && (retired_set.contains(&gen_val)
-            || (produced_set.contains(&gen_val) && !added_set.contains(&gen_val)))
+        && (retired_set.contains(&gen_val) || (produced_set.contains(&gen_val) && !added_set.contains(&gen_val)))
 }
 
 /// Partitions `added_gens` into produced parts (`nprod`) and indices of extra
@@ -205,12 +181,8 @@ pub struct HandoffMapPlanOutput {
 
 #[inline]
 fn event_handoff_valid(ev: &HandoffEventInput, read_bloom: u64) -> bool {
-    event_pure_for_scope(
-        ev.flags,
-        ev.has_folded_bloom,
-        ev.folded_att_bloom,
-        read_bloom,
-    ) && ev.nnew == 1
+    event_pure_for_scope(ev.flags, ev.has_folded_bloom, ev.folded_att_bloom, read_bloom)
+        && ev.nnew == 1
         && ev.gran_maps.len() == ev.old_gens.len()
         && ev.maps_hold
 }
@@ -290,11 +262,8 @@ pub fn plan_handoff_map_core(
             for &oi in &resolved {
                 parts[oi].part_gen = 0;
             }
-            parts[resolved[0]] = HandoffPartSlot {
-                part_gen: ev.new_gen,
-                base_granule_idx: base0,
-                ngranules: ev.new_ngranules,
-            };
+            parts[resolved[0]] =
+                HandoffPartSlot { part_gen: ev.new_gen, base_granule_idx: base0, ngranules: ev.new_ngranules };
             resolved[0]
         } else {
             let new_base = total_g;
@@ -392,12 +361,7 @@ impl V3GenRunLike for V3GenRun {
 
 /// Coalesces adjacent contiguous runs in `runs[r0..r0 + rcnt]` into `runs[dst..]`,
 /// returning `(next_dst, live_granules_added)`.
-pub fn coalesce_v3_part_runs<R: V3GenRunLike>(
-    runs: &mut [R],
-    r0: usize,
-    rcnt: usize,
-    dst: usize,
-) -> (usize, u64) {
+pub fn coalesce_v3_part_runs<R: V3GenRunLike>(runs: &mut [R], r0: usize, rcnt: usize, dst: usize) -> (usize, u64) {
     let mut write = dst;
     let mut live_g = 0u64;
     for r in 0..rcnt {
@@ -406,8 +370,7 @@ pub fn coalesce_v3_part_runs<R: V3GenRunLike>(
             let prev = &runs[write - 1];
             prev.part_gen() == cur.part_gen()
                 && prev.local_base() + u64::from(prev.granule_count()) == cur.local_base()
-                && (cur.part_gen() == 0
-                    || prev.physical_first() + prev.granule_count() == cur.physical_first())
+                && (cur.part_gen() == 0 || prev.physical_first() + prev.granule_count() == cur.physical_first())
         };
         if mergeable {
             runs[write - 1].add_granule_count(cur.granule_count());
@@ -538,8 +501,7 @@ pub fn plan_handoff_v3_runs(
                 if r < r0
                     || r >= r0 + rcnt
                     || work[r].part_gen != og
-                    || u64::from(work[r].physical_first) + u64::from(work[r].granule_count)
-                        > u64::from(gm.ngranules)
+                    || u64::from(work[r].physical_first) + u64::from(work[r].granule_count) > u64::from(gm.ngranules)
                 {
                     return None;
                 }
@@ -578,11 +540,5 @@ pub fn plan_handoff_v3_runs(
     }
 
     runs.copy_from_slice(&work);
-    Some(V3HandoffRunsOutput {
-        gen_swaps,
-        extra_indices,
-        nprod,
-        new_max_gen: max_gen,
-        old_aff_live,
-    })
+    Some(V3HandoffRunsOutput { gen_swaps, extra_indices, nprod, new_max_gen: max_gen, old_aff_live })
 }

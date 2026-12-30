@@ -2,15 +2,12 @@ use super::pace_crash::sift_maint_standby_blocks_tail;
 use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};
 use super::runtime::{sift_maint_blocker_reason, sift_maint_diag, sift_maint_table};
 use super::{
-    RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM,
-    fetch_shmem_ptrs, maintenance_reads, my_db_id, now_ts, pg_call, recovery_in_progress,
-    server_host_ptr, sift_cache_discard_all, sift_cache_total_bytes, sift_may_read_stats,
-    sift_vm_rmgr_active,
+    RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM, fetch_shmem_ptrs,
+    maintenance_reads, my_db_id, now_ts, pg_call, recovery_in_progress, server_host_ptr, sift_cache_discard_all,
+    sift_cache_total_bytes, sift_may_read_stats, sift_vm_rmgr_active,
 };
 use crate::abi::consts::REGCLASSOID;
-use crate::crt::memtrack::{
-    sift_mem_heap_free_bytes, sift_mem_maint_kb, sift_mem_rss_anon_bytes, sift_mem_trim_os,
-};
+use crate::crt::memtrack::{sift_mem_heap_free_bytes, sift_mem_maint_kb, sift_mem_rss_anon_bytes, sift_mem_trim_os};
 use crate::crt::progress::sift_progress_last;
 use crate::crt::progress_sql::sift_progress_sum;
 use crate::csys::sql_api::{sift_api_am_name, sift_api_shrink_blocked_by};
@@ -27,10 +24,10 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_agg_plan_cold::plan::maint::inspect::{
-    CMaintDiag, CMaintHistoryEntry, CMaintObsView, CMaintRelObs, SIFT_MAINT_HISTORY_SLOTS,
-    sift_maint_obs_read, sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name,
-    sift_rs_maint_history_collect, sift_rs_maint_pacer_mode_name, sift_rs_maint_pool_name,
-    sift_rs_maint_rebuild_reasons, sift_rs_maint_tally_summary, sift_rs_maint_worker_blocker_fmt,
+    CMaintDiag, CMaintHistoryEntry, CMaintObsView, CMaintRelObs, SIFT_MAINT_HISTORY_SLOTS, sift_maint_obs_read,
+    sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name, sift_rs_maint_history_collect,
+    sift_rs_maint_pacer_mode_name, sift_rs_maint_pool_name, sift_rs_maint_rebuild_reasons, sift_rs_maint_tally_summary,
+    sift_rs_maint_worker_blocker_fmt,
 };
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_launcher_preloaded;
 const SIFT_MHIST_MANUAL: u8 = 1;
@@ -56,19 +53,8 @@ const HISTORY_TYPES: [u32; 19] = [
     TEXTOID,
     TEXTOID,
 ];
-const OBS_TYPES: [u32; 11] = [
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    TEXTOID,
-    TIMESTAMPTZOID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-];
+const OBS_TYPES: [u32; 11] =
+    [INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, TEXTOID, TIMESTAMPTZOID, INT8OID, INT8OID, INT8OID];
 pub unsafe fn host_obs_view(m: *mut sift_abi::HostMaintTable, out: *mut CMaintObsView) {
     let p = fetch_shmem_ptrs(m);
     unsafe {
@@ -114,19 +100,7 @@ pub fn host_rss_trim(full_trim: bool) -> u64 {
     sift_mem_rss_anon_bytes()
 }
 pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
-    pg_call(|| unsafe {
-        pg::damage_or_log(
-            ptr::null(),
-            ptr::null(),
-            6,
-            0,
-            before,
-            after,
-            released,
-            budget,
-            0,
-        )
-    });
+    pg_call(|| unsafe { pg::damage_or_log(ptr::null(), ptr::null(), 6, 0, before, after, released, budget, 0) });
 }
 pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
     let _ = maintenance_reads::resource_id(5);
@@ -183,29 +157,15 @@ pub fn host_now() -> i64 {
 fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
     // SAFETY: `p` is a NUL-terminated C string; `cstring_to_text_with_len` allocates in PG context.
     let len = unsafe { sift_pg_base::cstr::cstr_bytes(p).len() } as c_int;
-    let txt = unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::cstring_to_text_with_len(p, len))
-    }?;
+    let txt = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::cstring_to_text_with_len(p, len)) }?;
     Ok(txt as usize)
 }
 fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
     if op == 1 {
-        unsafe {
-            pg::tuplestore_putvalues(
-                fc.cast(),
-                crate::ffi_ptr(v.as_ptr()),
-                nulls.as_ptr().cast_mut(),
-            )?
-        };
+        unsafe { pg::tuplestore_putvalues(fc.cast(), crate::ffi_ptr(v.as_ptr()), nulls.as_ptr().cast_mut())? };
         Ok(0)
     } else {
-        Ok(unsafe {
-            pg::result_row(
-                fc.cast(),
-                crate::ffi_ptr(v.as_ptr()),
-                nulls.as_ptr().cast_mut(),
-            )?
-        } as usize)
+        Ok(unsafe { pg::result_row(fc.cast(), crate::ffi_ptr(v.as_ptr()), nulls.as_ptr().cast_mut())? } as usize)
     }
 }
 fn check_stats_row(
@@ -241,15 +201,8 @@ fn queue_copy(rows: Option<&mut Vec<CMaintRow>>, status: &mut CMaintStatus) -> c
 pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char {
     let mut buf: [c_char; 256] = [0; 256];
     let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
-    if unsafe {
-        sift_rs_maint_worker_blocker_fmt(
-            &*diag,
-            recovery_in_progress(),
-            mwp,
-            buf.as_mut_ptr(),
-            buf.len(),
-        )
-    } == 0
+    if unsafe { sift_rs_maint_worker_blocker_fmt(&*diag, recovery_in_progress(), mwp, buf.as_mut_ptr(), buf.len()) }
+        == 0
     {
         return ptr::null();
     }
@@ -258,10 +211,7 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
         // SAFETY: `buf` is a NUL-terminated C string; duplicates into `CurrentMemoryContext`.
         let dup = unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_base::pg::externs::MemoryContextStrdup(
-                    sift_pg_base::pg::mcxt_current(),
-                    buf.as_ptr(),
-                )
+                sift_pg_base::pg::externs::MemoryContextStrdup(sift_pg_base::pg::mcxt_current(), buf.as_ptr())
             })
         }?;
         out = dup.cast_const();
@@ -269,10 +219,7 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
     });
     out
 }
-pub unsafe extern "C" fn sift_maint_collect_blockers(
-    rel: *mut sift_abi::HostRel,
-    out: *mut usize,
-) -> c_int {
+pub unsafe extern "C" fn sift_maint_collect_blockers(rel: *mut sift_abi::HostRel, out: *mut usize) -> c_int {
     unsafe {
         let mut n = 0usize;
         pg_call(|| {
@@ -294,14 +241,7 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(
                 push(c"temporary table".as_ptr())?;
             }
             let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
-            if sift_rs_maint_capacity_blocker(
-                &diag,
-                recovery_in_progress(),
-                mwp,
-                buf.as_mut_ptr(),
-                buf.len(),
-            ) > 0
-            {
+            if sift_rs_maint_capacity_blocker(&diag, recovery_in_progress(), mwp, buf.as_mut_ptr(), buf.len()) > 0 {
                 push(buf.as_ptr())?;
             }
             Ok(())
@@ -355,16 +295,9 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
                 continue;
             }
             let (mut committed, mut idle, mut ended) = (0u64, 0u64, 0u64);
-            sift_rs_maint_tally_summary(
-                q.tally.outcome.as_ptr(),
-                &mut committed,
-                &mut idle,
-                &mut ended,
-            );
+            sift_rs_maint_tally_summary(q.tally.outcome.as_ptr(), &mut committed, &mut idle, &mut ended);
             let sqlst = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(
-                    q.last_sqlstate as i32,
-                )
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(q.last_sqlstate as i32)
             })?;
             let v: [usize; 28] = [
                 q.pid as isize as usize,
@@ -431,17 +364,12 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
                 sift_api_am_name(u32::from(e.am - 1))
             } else {
                 let (ok, am) = pg::api_am_by_oid(true, e.rel)?;
-                if ok {
-                    sift_api_am_name(am as u32)
-                } else {
-                    ptr::null()
-                }
+                if ok { sift_api_am_name(am as u32) } else { ptr::null() }
             };
             let trig = sift_rs_maint_derived_trigger_name(u32::from(e.trigger));
             let _ = maintenance_reads::resource_id(4);
             let mut rbuf: [c_char; 128] = [0; 128];
-            let rlen =
-                sift_rs_maint_rebuild_reasons(e.rebuild_reasons, rbuf.as_mut_ptr(), rbuf.len());
+            let rlen = sift_rs_maint_rebuild_reasons(e.rebuild_reasons, rbuf.as_mut_ptr(), rbuf.len());
             let shrink_skip = sift_api_shrink_blocked_by(e.shrink_blocked);
             let mut v = [0usize; 19];
             let mut nulls = [false; 19];
@@ -489,9 +417,7 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
             nulls[18] = e.sqlstate == 0;
             if e.sqlstate != 0 {
                 let sqlst = sift_pg_base::pg::pg_try_call(|| {
-                    sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(
-                        e.sqlstate as i32,
-                    )
+                    sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(e.sqlstate as i32)
                 })?;
                 v[18] = cstr_datum(sqlst)?;
             }
@@ -528,11 +454,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     sift_pacer_snapshot(&mut pace);
                     let diag = sift_maint_diag();
                     v[0] = status.workers_active as usize;
-                    v[1] = if diag.mode >= SIFT_MAINT_MODE_DYNAMIC {
-                        diag.effective_max as isize as usize
-                    } else {
-                        0
-                    };
+                    v[1] = if diag.mode >= SIFT_MAINT_MODE_DYNAMIC { diag.effective_max as isize as usize } else { 0 };
                     v[2] = cstr_datum(sift_rs_maint_pacer_mode_name(pace.mode))?;
                     v[3] = pace.delay_ms as isize as usize;
                     v[4] = pace.active_oltp as usize;
@@ -569,13 +491,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     let relid = args[2] as u32;
                     let mut v = [0usize; 11];
                     let mut nulls = [false; 11];
-                    if !check_stats_row(
-                        fc,
-                        &OBS_TYPES,
-                        c"sift_internal.rel_observability",
-                        false,
-                        relid,
-                    )? {
+                    if !check_stats_row(fc, &OBS_TYPES, c"sift_internal.rel_observability", false, relid)? {
                         nulls.fill(true);
                         return emit_row(4, fc, &v, &nulls).map(|d| {
                             out = d;
@@ -608,13 +524,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                 }
                 5 => {
                     const CAP_TYPES: [u32; 6] = [BOOLOID; 6];
-                    let _ = check_stats_row(
-                        fc,
-                        &CAP_TYPES,
-                        c"sift_internal.runtime_capabilities",
-                        true,
-                        0,
-                    )?;
+                    let _ = check_stats_row(fc, &CAP_TYPES, c"sift_internal.runtime_capabilities", true, 0)?;
                     let pre = sift_maint_launcher_preloaded();
                     let vm = sift_vm_rmgr_active();
                     let tbl = sift_tbl_rmgr_active();
@@ -642,8 +552,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     if !m.is_null() {
                         let p = fetch_shmem_ptrs(m);
                         for (i, slot) in v.iter_mut().enumerate() {
-                            *slot =
-                                (*p[64 + i].cast::<AtomicU64>()).load(Ordering::Relaxed) as usize;
+                            *slot = (*p[64 + i].cast::<AtomicU64>()).load(Ordering::Relaxed) as usize;
                         }
                     }
                     emit_row(4, fc, &v, &nulls)?

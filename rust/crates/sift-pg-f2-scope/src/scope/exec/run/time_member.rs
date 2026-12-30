@@ -8,9 +8,8 @@ use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::core::date_utc_bucket_safe;
 use crate::scope::exec::run::pg::{
-    EntityOp, f2s_pg_entity_op, scope_key_cube, scope_months_live_vec,
-    scope_overlay_classify_checked, scope_root_ordinal_checked, scope_window_cube,
-    scube_flatten_leaves, scube_free, scube_merge,
+    EntityOp, f2s_pg_entity_op, scope_key_cube, scope_months_live_vec, scope_overlay_classify_checked,
+    scope_root_ordinal_checked, scope_window_cube, scube_flatten_leaves, scube_free, scube_merge,
 };
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
 use core::ptr;
@@ -19,8 +18,7 @@ use sift_f2_agg::scope::exec::{GRAIN_QUARTER, GRAIN_YEAR, quarter_end, quarter_o
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, month_is_whole, sort_dedup_i32};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{
-    SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_first, scope_month_of, scope_year_end,
-    scope_year_of,
+    SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_first, scope_month_of, scope_year_end, scope_year_of,
 };
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -70,10 +68,7 @@ struct AccGuard {
 
 impl AccGuard {
     fn new() -> Self {
-        Self {
-            acc: FromZeros::new_zeroed(),
-            have: false,
-        }
+        Self { acc: FromZeros::new_zeroed(), have: false }
     }
     unsafe fn take(&mut self, c: &mut SiftScopeCubeAccC, flatten: bool) -> Result<(), SiftError> {
         unsafe { take_cube(&mut self.acc, &mut self.have, c, flatten) }
@@ -99,23 +94,14 @@ pub unsafe fn key_months(
 ) -> Result<Vec<i32>, SiftError> {
     unsafe {
         let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
-        let zero = SiftScopeL2RootC {
-            scope_key: key,
-            ..SiftScopeL2RootC::default()
-        };
+        let zero = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
         let r_ptr = if root.is_null() { &zero } else { root };
         let mut all = scope_months_live_vec(sv.meta_ptr(), r_ptr, sv.entity_ptr())?;
         if sv.nchanged() == 0 {
             return Ok(all);
         }
-        let mut ed = scope_overlay_classify_checked(
-            sv.meta_ptr(),
-            root,
-            key,
-            sv.entity_ptr(),
-            sv.raw().changed,
-            sv.nchanged(),
-        )?;
+        let mut ed =
+            scope_overlay_classify_checked(sv.meta_ptr(), root, key, sv.entity_ptr(), sv.raw().changed, sv.nchanged())?;
         let em_len = sv.meta.map_or(0, |m| m.entity_month.len);
         let mut need: Vec<i64> = Vec::new();
         for &eid in sift_pg_base::guard::opt_slice(ed.own, ed.nown as usize) {
@@ -144,8 +130,7 @@ pub unsafe fn key_months(
         crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
         let mut ok = true;
         if !need.is_empty() && (sv.has_members_cubes() || sv.has_member_cube()) {
-            let mut cubes: Vec<SiftScopeCubeAccC> =
-                vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+            let mut cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
             for batch in need.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
                 if !ok {
@@ -313,28 +298,14 @@ where
         }
         let mut in_buckets = 0u64;
         let bucket_of = |mo: i32| {
-            if grain == GRAIN_YEAR {
-                scope_year_of(mo)
-            } else {
-                quarter_of_month(mo)
-            }
+            if grain == GRAIN_YEAR { scope_year_of(mo) } else { quarter_of_month(mo) }
         };
         for bucket_months in months.chunk_by(|a, b| bucket_of(*a) == bucket_of(*b)) {
             let bk = bucket_of(bucket_months[0]);
-            let bstart = scope_month_first(if grain == GRAIN_YEAR {
-                (bk - 2000) * 12
-            } else {
-                bk * 3
-            });
-            let bend = if grain == GRAIN_YEAR {
-                scope_year_end(bk)
-            } else {
-                quarter_end(bk)
-            };
+            let bstart = scope_month_first(if grain == GRAIN_YEAR { (bk - 2000) * 12 } else { bk * 3 });
+            let bend = if grain == GRAIN_YEAR { scope_year_end(bk) } else { quarter_end(bk) };
             let bk_whole = !w.ranged || (w.lo <= bstart && (w.hi_max || scope_ends_by(bend, w.hi)));
-            if w.ranged
-                && ((w.has_lo && scope_ends_by(bend, w.lo)) || (!w.hi_max && bstart >= w.hi))
-            {
+            if w.ranged && ((w.has_lo && scope_ends_by(bend, w.lo)) || (!w.hi_max && bstart >= w.hi)) {
                 continue;
             }
             if sp.time_type == DATEOID && sp.month_utc && !date_utc_bucket_safe(grain, bk)? {
@@ -352,9 +323,7 @@ where
                 && key_ord != u32::MAX
             {
                 let need_m = SiftScopeNeedMaskC {
-                    meas_mask: SiftMeasMaskC {
-                        w: q.need.meas_mask,
-                    },
+                    meas_mask: SiftMeasMaskC { w: q.need.meas_mask },
                     dim_mask: q.need.dim_mask,
                     map_mask: SiftMeasMaskC { w: q.need.map_mask },
                     rollup_mask: q.need.rollup_mask,
@@ -362,25 +331,9 @@ where
                     distinct: q.distinct,
                     dim_bins: q.dim_bins,
                 };
-                read_year_stored_into(
-                    sv.meta_ptr(),
-                    key_ord,
-                    bk,
-                    need_m,
-                    false,
-                    !q.distinct,
-                    &mut acc,
-                )?;
+                read_year_stored_into(sv.meta_ptr(), key_ord, bk, need_m, false, !q.distinct, &mut acc)?;
                 if q.unfiltered_excl && m.excl.len > 0 {
-                    read_year_stored_into(
-                        sv.meta_ptr(),
-                        key_ord,
-                        bk,
-                        need_m,
-                        true,
-                        !q.distinct,
-                        &mut acc,
-                    )?;
+                    read_year_stored_into(sv.meta_ptr(), key_ord, bk, need_m, true, !q.distinct, &mut acc)?;
                 }
                 if sv.has_added_cube() {
                     let (mut ac, mut agot) = (SiftScopeCubeAccC::default(), false);
@@ -417,14 +370,7 @@ where
                             *inexact = true;
                             break;
                         }
-                        scope_window_cube(
-                            sc,
-                            key,
-                            &q,
-                            w.lo.max(scope_month_first(mo)),
-                            w.hi.min(mend),
-                            &mut c,
-                        )?
+                        scope_window_cube(sc, key, &q, w.lo.max(scope_month_first(mo)), w.hi.min(mend), &mut c)?
                     } else {
                         let mut mq = q;
                         mq.month = mo;

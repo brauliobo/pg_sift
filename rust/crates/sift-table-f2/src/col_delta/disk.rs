@@ -87,12 +87,7 @@ pub trait DiskDirHost {
     fn parts_summary(&mut self, at: usize, len: usize) -> (u64, u64, u16);
     fn test_fault_commit(&mut self) -> Result<(), SiftError>;
     fn test_fault_ovf_split(&mut self) -> Result<(), SiftError>;
-    fn append_inpl_fast(
-        &mut self,
-        xl: &XlCddirAppendRec,
-        ents: &[DirEntryItem],
-        v2: bool,
-    ) -> Result<(), SiftError>;
+    fn append_inpl_fast(&mut self, xl: &XlCddirAppendRec, ents: &[DirEntryItem], v2: bool) -> Result<(), SiftError>;
     fn append_unpub_head(
         &mut self,
         ents: &[DirEntryItem],
@@ -106,8 +101,7 @@ pub trait DiskDirHost {
         old_nentries: usize,
         add_ents: &[DirEntryItem],
     ) -> Result<Vec<DirEntryItem>, SiftError>;
-    fn cov_chunk_take(&mut self, at: usize, rem: usize, first_ord: u32)
-    -> Result<usize, SiftError>;
+    fn cov_chunk_take(&mut self, at: usize, rem: usize, first_ord: u32) -> Result<usize, SiftError>;
     fn alloc_meta_page(&mut self) -> Result<u32, SiftError>;
     fn reserve_gens(&mut self, count: u32) -> Result<u64, SiftError>;
     fn lock_tail(&mut self) -> Result<(), SiftError>;
@@ -175,11 +169,7 @@ pub fn run_disk_dir_add<H: DiskDirHost>(
 
     let ents: Vec<DirEntryItem> = batches.iter().map(dir_entry_from_batch).collect();
     if v2 {
-        let v2_ok = if cow || fit < n {
-            false
-        } else {
-            host.check_v2_room(fit, oh.total_delta_pages)?
-        };
+        let v2_ok = if cow || fit < n { false } else { host.check_v2_room(fit, oh.total_delta_pages)? };
         if !v2_ok {
             fit = 0;
         }
@@ -227,12 +217,7 @@ pub fn run_disk_dir_add<H: DiskDirHost>(
         let blooms: Vec<u64> = ents[..fit].iter().map(|e| e.attnum_bloom).collect();
         pfx = cddir_widen_mask(pfx, &blooms);
     }
-    let mut total = oh.total_delta_pages
-        + if fit > 0 && !cow && !inpl {
-            fit as u32
-        } else {
-            0
-        };
+    let mut total = oh.total_delta_pages + if fit > 0 && !cow && !inpl { fit as u32 } else { 0 };
     let mut head = dh;
     let mut created: Vec<u32> = Vec::new();
     let mut tail_committed = false;
@@ -266,12 +251,8 @@ pub fn run_disk_dir_add<H: DiskDirHost>(
             for (k, &tk) in tks.iter().enumerate() {
                 let (lo, hi, _) = host.parts_summary(pos, tk);
                 if k + 1 == novf {
-                    let nh = XlCddirNewHdrRec {
-                        gen_id: g0 + k as u64,
-                        part_id,
-                        next_dir_blk: head,
-                        prefix: u64::from(pfx),
-                    };
+                    let nh =
+                        XlCddirNewHdrRec { gen_id: g0 + k as u64, part_id, next_dir_blk: head, prefix: u64::from(pfx) };
                     let xl = XlCddirAppendRec {
                         min_xid: lo,
                         max_xid: hi,
@@ -338,18 +319,7 @@ pub fn run_disk_dir_add<H: DiskDirHost>(
                 let oblk = host.alloc_meta_page()?;
                 created.push(oblk);
                 let gen_id = host.reserve_gens(1)?;
-                host.format_dir_page(
-                    oblk,
-                    gen_id,
-                    head,
-                    total,
-                    pfx,
-                    &ents[at..at + tk],
-                    at,
-                    v2,
-                    lo,
-                    hi,
-                )?;
+                host.format_dir_page(oblk, gen_id, head, total, pfx, &ents[at..at + tk], at, v2, lo, hi)?;
                 let blooms: Vec<u64> = ents[at..at + tk].iter().map(|e| e.attnum_bloom).collect();
                 pfx = cddir_widen_mask(pfx, &blooms);
                 head = oblk;
@@ -366,12 +336,7 @@ pub fn run_disk_dir_add<H: DiskDirHost>(
         return Err(e);
     }
 
-    Ok(DiskDirAddResult {
-        new_head: head,
-        tail_committed,
-        replaced_head,
-        created_blks: created,
-    })
+    Ok(DiskDirAddResult { new_head: head, tail_committed, replaced_head, created_blks: created })
 }
 
 /// Computes whether a promoted directory page fits CDDIR v2 format (`disk_dir_promote`).
@@ -386,15 +351,10 @@ pub const fn promote_fits_v2(npages: usize, ncov: usize) -> bool {
 
 /// Formats a brand-new empty CDDIR v2 page payload (header + empty `SiftCdCovHdr` + `pd_lower`)
 /// in safe Rust (caller runs `sift_page_init_part` before and `sift_page_seal` after).
-pub fn init_v2_dir_page_payload(
-    page: &mut [u8],
-    next_dir_blk: u32,
-    pages_before: u32,
-    part_id: u32,
-) {
+pub fn init_v2_dir_page_payload(page: &mut [u8], next_dir_blk: u32, pages_before: u32, part_id: u32) {
     use crate::col_delta::dir_cov::{
-        COV_HDR_SIZE, CovHdr, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF, SIFT_CDCOV_MAGIC,
-        SIFT_CDDIR_HAS_COV, SIFT_CDDIR_VER_V2, page_set_used,
+        COV_HDR_SIZE, CovHdr, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF, SIFT_CDCOV_MAGIC, SIFT_CDDIR_HAS_COV,
+        SIFT_CDDIR_VER_V2, page_set_used,
     };
     const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452;
     if page.len() < PAGE_DATA_OFF + DIR_HDR_SIZE + COV_HDR_SIZE {
@@ -414,14 +374,7 @@ pub fn init_v2_dir_page_payload(
         max_xid: 0,
     };
     h.encode_le(&mut page[PAGE_DATA_OFF..PAGE_DATA_OFF + DIR_HDR_SIZE]);
-    let ch = CovHdr {
-        magic: SIFT_CDCOV_MAGIC,
-        ncov: 0,
-        cov_crc: 0,
-        flags: 0,
-    };
-    ch.encode_le(
-        &mut page[PAGE_DATA_OFF + DIR_HDR_SIZE..PAGE_DATA_OFF + DIR_HDR_SIZE + COV_HDR_SIZE],
-    );
+    let ch = CovHdr { magic: SIFT_CDCOV_MAGIC, ncov: 0, cov_crc: 0, flags: 0 };
+    ch.encode_le(&mut page[PAGE_DATA_OFF + DIR_HDR_SIZE..PAGE_DATA_OFF + DIR_HDR_SIZE + COV_HDR_SIZE]);
     page_set_used(page, DIR_HDR_SIZE + COV_HDR_SIZE);
 }

@@ -1,7 +1,6 @@
 use super::*;
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_DIST,
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::{c_int, c_void};
@@ -14,10 +13,7 @@ pub fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
     fn_id >= SAGG_E_EACH
 }
 pub fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool {
-    sift_agg_preagg_fn_map(fn_id)
-        || fn_id == SAGG_E_RECORDSET
-        || fn_id == SAGG_E_ELEMS_TEXT
-        || fn_id == SAGG_E_MEMBERS
+    sift_agg_preagg_fn_map(fn_id) || fn_id == SAGG_E_RECORDSET || fn_id == SAGG_E_ELEMS_TEXT || fn_id == SAGG_E_MEMBERS
 }
 #[inline]
 fn find_leaf_in(leaves: &[u16], count: u8, leaf: c_int) -> c_int {
@@ -42,16 +38,7 @@ fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDict {
     unsafe {
         let pgen = crate::abi_readers::desc_part_gen(o.desc.cast());
         let gen_id = sift_agg_dict_gen(o.rel.cast(), pgen);
-        CSiftKeyDict {
-            d: CSiftGranuleDict {
-                n: pd.n,
-                off: pd.off,
-                bytes: pd.bytes,
-                part: true,
-                gcx_gen: 0,
-            },
-            gen_id,
-        }
+        CSiftKeyDict { d: CSiftGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 }, gen_id }
     }
 }
 unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
@@ -62,13 +49,7 @@ unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
         }
         let pdr = &*pd;
         CSiftKeyDict {
-            d: CSiftGranuleDict {
-                n: pdr.n,
-                off: pdr.off,
-                bytes: pdr.bytes,
-                part: true,
-                gcx_gen: 0,
-            },
+            d: CSiftGranuleDict { n: pdr.n, off: pdr.off, bytes: pdr.bytes, part: true, gcx_gen: 0 },
             gen_id: 0,
         }
     }
@@ -115,20 +96,11 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
                 dict_sl[d] = make_list_dict(derived, leaf);
                 continue;
             }
-            let pd = sift_f2e_pg_part_dict_load(
-                or.rel,
-                or.part.cast(),
-                c_int::from(leaf),
-                SIFT_DICT_KIND_STR as u32,
-            );
+            let pd = sift_f2e_pg_part_dict_load(or.rel, or.part.cast(), c_int::from(leaf), SIFT_DICT_KIND_STR as u32);
             if pd.is_null() && kind == SIFT_PDIM_DICT32 {
                 return false;
             }
-            dict_sl[d] = if pd.is_null() {
-                CSiftKeyDict::zero()
-            } else {
-                make_key_dict(or, &*pd)
-            };
+            dict_sl[d] = if pd.is_null() { CSiftKeyDict::zero() } else { make_key_dict(or, &*pd) };
         }
         true
     }
@@ -145,12 +117,7 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
             return false;
         }
         let or = &*o;
-        let pd = sift_f2e_pg_part_dict_load(
-            or.rel,
-            or.part.cast(),
-            leaf,
-            SIFT_DICT_KIND_STR as u32,
-        );
+        let pd = sift_f2e_pg_part_dict_load(or.rel, or.part.cast(), leaf, SIFT_DICT_KIND_STR as u32);
         if kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != !pd.is_null() {
             return false;
         }
@@ -224,11 +191,7 @@ pub unsafe fn sift_agg_preagg_dist_cells_ok(
         if n == 0 {
             return true;
         }
-        let nb = if cdr.bin_meas != 0 {
-            SIFT_PAG_NBINS + 1
-        } else {
-            1
-        };
+        let nb = if cdr.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
         let csize = cdr.cell_size();
         let base = gr.cells.cast::<u8>();
         let mut ud_s = [0i32; SIFT_PREAGG_MAX_DIST];
@@ -243,11 +206,7 @@ pub unsafe fn sift_agg_preagg_dist_cells_ok(
                 continue;
             }
             let is_str = dist_str_sl[j];
-            let bm = if cdr.bin_meas != 0 {
-                bin_mask_sl.get(j).copied().unwrap_or(0xff)
-            } else {
-                0xff
-            };
+            let bm = if cdr.bin_meas != 0 { bin_mask_sl.get(j).copied().unwrap_or(0xff) } else { 0xff };
             let mut dup = false;
             for k in 0..nu {
                 if ud_s[k] == d && us_s[k] == is_str {
@@ -315,12 +274,7 @@ pub unsafe fn sift_agg_preagg_dist_cells_ok(
         true
     }
 }
-fn is_nullflag_pred(
-    o: &CSiftF2GranOffer,
-    cd: &CSiftPreaggCubeDesc,
-    nf_dim: usize,
-    p: &SiftColPred,
-) -> bool {
+fn is_nullflag_pred(o: &CSiftF2GranOffer, cd: &CSiftPreaggCubeDesc, nf_dim: usize, p: &SiftColPred) -> bool {
     if p.op != SIFT_COL_CMP_ISNULL && p.op != SIFT_COL_CMP_NOTNULL {
         return false;
     }
@@ -360,11 +314,7 @@ pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
                     let want = u8::from(pk.op == SIFT_COL_CMP_NOTNULL);
                     nf_dim_sl[k] = nf_dim;
                     nf_want_sl[k] = want;
-                    pbr.nf_want = if pbr.nf_want == 2 || pbr.nf_want == want {
-                        want
-                    } else {
-                        3
-                    };
+                    pbr.nf_want = if pbr.nf_want == 2 || pbr.nf_want == want { want } else { 3 };
                     *nf_covered += 1;
                 }
             }

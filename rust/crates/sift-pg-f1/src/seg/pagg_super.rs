@@ -1,6 +1,6 @@
 use crate::abi::bm::{
-    SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_KEYGROUPS, SIFT_SEC_DICTIDX, SIFT_SEG_KEYED,
-    SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SUPER_KMAGIC, SUPER_MAGIC, SuperHeaderC,
+    SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_KEYGROUPS, SIFT_SEC_DICTIDX, SIFT_SEG_KEYED, SIFT_SUPER_MAX_FAN,
+    SIFT_SUPER_MIN_FAN, SUPER_KMAGIC, SUPER_MAGIC, SuperHeaderC,
 };
 use crate::common::align8_u64;
 use crate::core::SIFT_PAGEMASK_WORDS;
@@ -43,20 +43,13 @@ fn super_x_rollup(x: u64) -> bool {
 }
 #[inline]
 pub(crate) fn super_pm_off(h: &SuperHeaderC) -> u64 {
-    (size_of::<SuperHeaderC>() as u64)
-        + if h.magic == SUPER_KMAGIC {
-            u64::from(h.nsu) * 2 * 8 + 8
-        } else {
-            0
-        }
+    (size_of::<SuperHeaderC>() as u64) + if h.magic == SUPER_KMAGIC { u64::from(h.nsu) * 2 * 8 + 8 } else { 0 }
 }
 #[inline]
 pub(crate) fn seg_keyed(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & SIFT_SEG_KEYED) != 0 || seg.entry.format == SIFT_COL_FORMAT_KEYED
 }
-pub(crate) unsafe fn super_header(
-    seg: *mut SiftColSegmentC,
-) -> Result<*const SuperHeaderC, SiftError> {
+pub(crate) unsafe fn super_header(seg: *mut SiftColSegmentC) -> Result<*const SuperHeaderC, SiftError> {
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
@@ -65,23 +58,15 @@ pub(crate) unsafe fn super_header(
         }
         let ph = &*seg_pagg_header_impl(seg)?;
         let ncols = ph.ncols as usize;
-        let sdir_off = if ph.version > 3 {
-            ph.lagg_off(ncols + 4)
-        } else {
-            0
-        };
+        let sdir_off = if ph.version > 3 { ph.lagg_off(ncols + 4) } else { 0 };
         if sdir_off != 0 {
             let bytes = ph.lagg_off(ncols + 5);
             let base = seg_sec_ref(s, SIFT_SEC_DICTIDX).off + (pv.pagg_end as u64) + sdir_off;
-            let h: *mut SuperHeaderC =
-                host_alloc(s.mcxt, size_of::<SuperHeaderC>(), 8, false).cast();
+            let h: *mut SuperHeaderC = host_alloc(s.mcxt, size_of::<SuperHeaderC>(), 8, false).cast();
             seg_read_impl(seg, base, size_of::<SuperHeaderC>(), h.cast())?;
             let hr = &*h;
             let keyed = hr.magic == SUPER_KMAGIC;
-            let nleaf = opt_slice((&*s.schema).cols, ncols)
-                .iter()
-                .filter(|d| super_leaf_ok(d))
-                .count() as u32;
+            let nleaf = opt_slice((&*s.schema).cols, ncols).iter().filter(|d| super_leaf_ok(d)).count() as u32;
             let bad_hdr = (hr.magic != SUPER_MAGIC && !keyed)
                 || hr.fan < SIFT_SUPER_MIN_FAN
                 || hr.fan > (SIFT_SUPER_MAX_FAN as u32)
@@ -113,24 +98,14 @@ pub(crate) unsafe fn super_header(
                     hr.cube_bytes, hr.cubedir_off
                 )));
             }
-            let setsat = need
-                + if hr.cubedir_off != 0 {
-                    u64::from(hr.nsu + 1) * 8 + hr.cube_bytes
-                } else {
-                    0
-                };
+            let setsat = need + if hr.cubedir_off != 0 { u64::from(hr.nsu + 1) * 8 + hr.cube_bytes } else { 0 };
             let mut anysets = false;
             if keyed {
                 let nsu = hr.nsu as usize;
                 let bytes_g = nsu * 2 * size_of::<u32>();
                 let total_raw = bytes_g + 8 + nsu * 8;
                 let raw: *mut u8 = host_alloc(s.mcxt, total_raw, 8, false).cast();
-                seg_read_impl(
-                    seg,
-                    base + (size_of::<SuperHeaderC>() as u64),
-                    total_raw,
-                    raw,
-                )?;
+                seg_read_impl(seg, base + (size_of::<SuperHeaderC>() as u64), total_raw, raw)?;
                 let rep_fan = ptr::read_unaligned(raw.add(bytes_g).cast::<u64>());
                 if rep_fan != u64::from(hr.fan) {
                     return Err(seg_corrupt(format!(
@@ -154,10 +129,7 @@ pub(crate) unsafe fn super_header(
                     }
                     anysets |= super_x_sets(xk) != 0;
                     let (prev_f, prev_n) = if k > 0 {
-                        (
-                            ptr::read_unaligned(g.add(k - 1)),
-                            ptr::read_unaligned(g.add(nsu + k - 1)),
-                        )
+                        (ptr::read_unaligned(g.add(k - 1)), ptr::read_unaligned(g.add(nsu + k - 1)))
                     } else {
                         (0, 0)
                     };
@@ -180,35 +152,17 @@ pub(crate) unsafe fn super_header(
                 pv.sgn = g.add(nsu);
                 pv.sgx = xs;
             }
-            let sets_bad = if anysets {
-                bytes <= setsat + u64::from(hr.nsu + 1) * 8
-            } else {
-                bytes != setsat
-            };
+            let sets_bad = if anysets { bytes <= setsat + u64::from(hr.nsu + 1) * 8 } else { bytes != setsat };
             if sets_bad {
-                let msg_tail = if anysets {
-                    "its groups have"
-                } else {
-                    "no group has"
-                };
+                let msg_tail = if anysets { "its groups have" } else { "no group has" };
                 return Err(seg_corrupt(format!(
                     "The superunit block holds {bytes} bytes, its cubes end at {setsat} and {msg_tail} id sets."
                 )));
             }
             pv.setsat = setsat;
-            pv.setsbytes = if anysets {
-                bytes - setsat - u64::from(hr.nsu + 1) * 8
-            } else {
-                0
-            };
+            pv.setsbytes = if anysets { bytes - setsat - u64::from(hr.nsu + 1) * 8 } else { 0 };
             pv.super_hdr = h;
-            pv.sleaf = host_alloc(
-                s.mcxt,
-                ncols.max(1) * size_of::<*mut SiftCSuperLeafC>(),
-                8,
-                true,
-            )
-            .cast();
+            pv.sleaf = host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut SiftCSuperLeafC>(), 8, true).cast();
         }
         pv.super_checked = true;
         Ok(pv.super_hdr)
@@ -236,11 +190,7 @@ pub(crate) unsafe fn super_blob(
         let (x, xe) = if hr.magic == SUPER_KMAGIC {
             let xk = opt_slice(pv.sgx, hr.nsu as usize)[k as usize];
             let xm = super_x_merged(xk);
-            let xe = if super_x_rollup(xk) {
-                super_x_extra(xk)
-            } else {
-                u64::MAX - xm
-            };
+            let xe = if super_x_rollup(xk) { super_x_extra(xk) } else { u64::MAX - xm };
             if part == SuperPart::Rollup && !super_x_rollup(xk) {
                 return Ok(ptr::null());
             }
@@ -280,10 +230,7 @@ pub(crate) unsafe fn cseg_super_rollup_impl(
 ) -> Result<*const u8, SiftError> {
     unsafe { super_blob(seg, k, SuperPart::Rollup, len_out) }
 }
-pub(crate) unsafe fn super_dset_mask_impl(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-) -> Result<u32, SiftError> {
+pub(crate) unsafe fn super_dset_mask_impl(seg: *mut SiftColSegmentC, k: u32) -> Result<u32, SiftError> {
     unsafe {
         let Some(hr) = super_header(seg)?.as_ref() else {
             return Ok(0);
@@ -296,10 +243,7 @@ pub(crate) unsafe fn super_dset_mask_impl(
         }
     }
 }
-pub(crate) unsafe fn super_has_rollup_impl(
-    seg: *mut SiftColSegmentC,
-    k: u32,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn super_has_rollup_impl(seg: *mut SiftColSegmentC, k: u32) -> Result<bool, SiftError> {
     unsafe {
         let Some(hr) = super_header(seg)?.as_ref() else {
             return Ok(false);
@@ -366,10 +310,7 @@ pub(crate) unsafe fn super_sets_part(
                 )));
             }
             let b_sl = opt_slice(b, blen as usize);
-            if b_sl[8 + (days as usize)..8 + (days_aligned as usize)]
-                .iter()
-                .any(|&byte| byte != 0)
-            {
+            if b_sl[8 + (days as usize)..8 + (days_aligned as usize)].iter().any(|&byte| byte != 0) {
                 return Err(seg_corrupt(format!(
                     "The cells of days of key group {k} are followed by a byte that is not padding."
                 )));
@@ -395,13 +336,8 @@ pub(crate) unsafe fn unit_pagemasks_impl(
     unsafe {
         let h = super_header(seg)?;
         let s = &*seg;
-        if h.is_null()
-            || n > (SIFT_SUPER_MAX_FAN as u32)
-            || u64::from(first) + u64::from(n) > u64::from(s.nsb)
-        {
-            return Err(seg_corrupt(format!(
-                "The page masks of {n} units from unit {first} were asked for."
-            )));
+        if h.is_null() || n > (SIFT_SUPER_MAX_FAN as u32) || u64::from(first) + u64::from(n) > u64::from(s.nsb) {
+            return Err(seg_corrupt(format!("The page masks of {n} units from unit {first} were asked for.")));
         }
         let (hr, pv) = (&*h, &*s.priv_ptr);
         let pagg_r = &*pv.pagg;

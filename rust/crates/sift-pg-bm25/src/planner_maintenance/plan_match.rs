@@ -1,14 +1,13 @@
 use super::{hook_dispatch, host, planner_costs};
 use crate::guard::opt_slice;
 use crate::planner_maintenance::plan::ast::{
-    BTEQUAL_STRAT, BTREE_AM_OID, FLOAT8OID, INT8OID, INTERNALOID, NT_CONST, NT_CUSTOMSCAN,
-    NT_FUNCEXPR, NT_GATHER, NT_GATHERMERGE, NT_INCREMENTALSORT, NT_LIMIT, NT_MERGEAPPEND,
-    NT_OPEXPR, NT_PARAM, NT_RESTRICTINFO, NT_RESULT, NT_SAOP, NT_VAR, SIFT_PRIV_GROUP, SIFT_PRIV_K,
-    SIFT_PRIV_KEYOPS, SIFT_PRIV_LATE, SIFT_PRIV_MODE, SIFT_PRIV_TIES, TEXTOID, bms_is_empty,
-    bms_is_member, bms_is_subset, bms_singleton_member, catalog_oids, idx_info, list_append,
-    list_concat, list_int_at, list_iter, list_len, list_pair, list_ptr_at, list_set_nth,
-    list_set_nth_int, make_bool_const, make_int4_const, make_int8_const, make_oid_const,
-    node_equal, node_inspect, planner_globals, root_info, strip_relabel,
+    BTEQUAL_STRAT, BTREE_AM_OID, FLOAT8OID, INT8OID, INTERNALOID, NT_CONST, NT_CUSTOMSCAN, NT_FUNCEXPR, NT_GATHER,
+    NT_GATHERMERGE, NT_INCREMENTALSORT, NT_LIMIT, NT_MERGEAPPEND, NT_OPEXPR, NT_PARAM, NT_RESTRICTINFO, NT_RESULT,
+    NT_SAOP, NT_VAR, SIFT_PRIV_GROUP, SIFT_PRIV_K, SIFT_PRIV_KEYOPS, SIFT_PRIV_LATE, SIFT_PRIV_MODE, SIFT_PRIV_TIES,
+    TEXTOID, bms_is_empty, bms_is_member, bms_is_subset, bms_singleton_member, catalog_oids, idx_info, list_append,
+    list_concat, list_int_at, list_iter, list_len, list_pair, list_ptr_at, list_set_nth, list_set_nth_int,
+    make_bool_const, make_int4_const, make_int8_const, make_oid_const, node_equal, node_inspect, planner_globals,
+    root_info, strip_relabel,
 };
 use crate::planner_maintenance::planner;
 use core::cell::Cell;
@@ -33,10 +32,7 @@ fn key_column_is(
     let e = strip_relabel(expr)?;
     if attno != 0 {
         let vi = node_inspect(e);
-        return Ok(vi.tag == NT_VAR
-            && vi.kind as u32 == relid
-            && vi.level == 0
-            && vi.number as i32 == attno);
+        return Ok(vi.tag == NT_VAR && vi.kind as u32 == relid && vi.level == 0 && vi.number as i32 == attno);
     }
     node_equal(e, strip_relabel(keyexpr)?.cast())
 }
@@ -46,10 +42,7 @@ fn sections_elements(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgLis
         return Ok(ptr::null_mut());
     }
     let (args, funcid) = (fi.child, fi.oid as u32);
-    Ok(planner_costs::sections_elems(
-        args.cast(),
-        u64::from(funcid),
-    )?)
+    Ok(planner_costs::sections_elems(args.cast(), u64::from(funcid))?)
 }
 pub(crate) fn key_is_whole(
     nkey: usize,
@@ -60,11 +53,7 @@ pub(crate) fn key_is_whole(
 ) -> Result<bool, SiftError> {
     let e = strip_relabel(expr)?;
     if nkey == 1 {
-        let ke = if keys[0] == 0 {
-            list_ptr_at(exprs, 0)
-        } else {
-            ptr::null_mut()
-        };
+        let ke = if keys[0] == 0 { list_ptr_at(exprs, 0) } else { ptr::null_mut() };
         return key_column_is(e, relid, keys[0], ke);
     }
     let elems = sections_elements(e)?;
@@ -73,11 +62,7 @@ pub(crate) fn key_is_whole(
     }
     let mut expr_it = list_iter(exprs);
     for (&attno, elem) in keys.iter().take(nkey).zip(list_iter(elems)) {
-        let ke = if attno == 0 {
-            expr_it.next().unwrap_or(ptr::null_mut())
-        } else {
-            ptr::null_mut()
-        };
+        let ke = if attno == 0 { expr_it.next().unwrap_or(ptr::null_mut()) } else { ptr::null_mut() };
         if !key_column_is(elem, relid, attno, ke)? {
             return Ok(false);
         }
@@ -245,10 +230,7 @@ pub(crate) fn scan_match_clause(
     }
     match_or_clause(clause, index)
 }
-pub(crate) fn is_score_expr(
-    expr: *mut sift_abi::PgNode,
-    relid: u32,
-) -> Result<Option<bool>, SiftError> {
+pub(crate) fn is_score_expr(expr: *mut sift_abi::PgNode, relid: u32) -> Result<Option<bool>, SiftError> {
     let fi = node_inspect(expr);
     if fi.tag != NT_FUNCEXPR {
         return Ok(None);
@@ -260,11 +242,7 @@ pub(crate) fn is_score_expr(
     }
     let arg = strip_relabel(list_ptr_at(fi.child.cast(), 0))?;
     let vi = node_inspect(arg);
-    if vi.tag != NT_VAR
-        || vi.kind as u32 != relid
-        || vi.level != 0
-        || vi.number != SELF_ITEM_POINTER_ATTR
-    {
+    if vi.tag != NT_VAR || vi.kind as u32 != relid || vi.level != 0 || vi.number != SELF_ITEM_POINTER_ATTR {
         return Ok(None);
     }
     Ok(Some(funcid == cat.max_score_func))
@@ -312,11 +290,7 @@ fn score_cutoff(clause: *mut sift_abi::PgNode, relid: u32) -> Result<Option<bool
     if planner::unsafe_clause(cutoff)? {
         return Ok(None);
     }
-    let lower = if score_left {
-        strat > BTEQUAL_STRAT
-    } else {
-        strat < BTEQUAL_STRAT
-    };
+    let lower = if score_left { strat > BTEQUAL_STRAT } else { strat < BTEQUAL_STRAT };
     Ok(Some(lower))
 }
 pub(crate) fn cuts_from_above(cuts: *mut sift_abi::PgList, relid: u32) -> Result<bool, SiftError> {
@@ -354,21 +328,13 @@ pub(crate) fn score_exprs(
     let part = is_partition(rel)?;
     let ri = host::rel_info(rel);
     let relid = ri.relid as u32;
-    let top_relid = if part {
-        bms_singleton_member(ri.parents)? as u32
-    } else {
-        relid
-    };
+    let top_relid = if part { bms_singleton_member(ri.parents)? as u32 } else { relid };
     let rinfo = crate::planner_maintenance::plan::ast::root_info(root);
     let mut found = score_walker_collect(rinfo.targets, top_relid, ptr::null_mut())?;
     found = score_walker_collect(rinfo.having, top_relid, found)?;
     let mut own = ptr::null_mut();
     for e in list_iter(found) {
-        let adj = if part {
-            hook_dispatch::adjust_attrs(root, e, rel)?
-        } else {
-            e
-        };
+        let adj = if part { hook_dispatch::adjust_attrs(root, e, rel)? } else { e };
         own = list_append(own, adj)?;
     }
     if !rinfo.pathkeys.is_null() {
@@ -378,10 +344,7 @@ pub(crate) fn score_exprs(
     }
     Ok(own)
 }
-fn is_score_key(
-    pk: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
+fn is_score_key(pk: *mut sift_abi::PgNode, rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     if !host::descending(pk) {
         return Ok(false);
     }
@@ -414,10 +377,7 @@ pub(crate) fn query_limit(root: *mut sift_abi::HostPlannerInfo) -> Result<i64, S
     }
     Ok(lt.ceil() as i64)
 }
-pub(crate) fn scan_limit(
-    root: *mut sift_abi::HostPlannerInfo,
-    ranked: bool,
-) -> Result<i64, SiftError> {
+pub(crate) fn scan_limit(root: *mut sift_abi::HostPlannerInfo, ranked: bool) -> Result<i64, SiftError> {
     let k = query_limit(root)?;
     let qpk = crate::planner_maintenance::plan::ast::root_info(root).pathkeys;
     if !ranked {
@@ -468,9 +428,7 @@ pub(crate) fn joined_limit(
     let est = (mean / pass.max(1.0 / 4096.0)).ceil().min(4096.0) as i64;
     Ok(k.max(est))
 }
-pub(crate) fn param_limits(
-    root: *mut sift_abi::HostPlannerInfo,
-) -> Result<*mut sift_abi::PgList, SiftError> {
+pub(crate) fn param_limits(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut sift_abi::PgList, SiftError> {
     let q = host::query_limit(root);
     if !q.simple || q.count.is_null() {
         return Ok(ptr::null_mut());
@@ -484,8 +442,7 @@ pub(crate) fn param_limits(
         return Ok(out);
     }
     let lo = node_inspect(q.offset);
-    if lo.tag == NT_CONST || (lo.tag == NT_PARAM && lo.kind == i64::from(pg_layout().param_extern))
-    {
+    if lo.tag == NT_CONST || (lo.tag == NT_PARAM && lo.kind == i64::from(pg_layout().param_extern)) {
         out = list_append(out, q.offset)?;
         return Ok(out);
     }
@@ -499,11 +456,7 @@ pub(crate) struct KeyedOrder {
 }
 impl Default for KeyedOrder {
     fn default() -> Self {
-        Self {
-            pathkeys: ptr::null_mut(),
-            exprs: ptr::null_mut(),
-            keyops: ptr::null_mut(),
-        }
+        Self { pathkeys: ptr::null_mut(), exprs: ptr::null_mut(), keyops: ptr::null_mut() }
     }
 }
 pub(crate) fn keyed_order(
@@ -562,9 +515,7 @@ fn rows_below(mut plan: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, 
     while !plan.is_null() {
         let pi = node_inspect(plan);
         let pass = pi.detail.is_null()
-            && ((pi.tag == NT_RESULT && !pi.constant_qual)
-                || pi.tag == NT_GATHER
-                || pi.tag == NT_GATHERMERGE);
+            && ((pi.tag == NT_RESULT && !pi.constant_qual) || pi.tag == NT_GATHER || pi.tag == NT_GATHERMERGE);
         if !pass {
             break;
         }
@@ -574,11 +525,7 @@ fn rows_below(mut plan: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, 
 }
 fn private_int(cs_priv: *mut sift_abi::PgList, field: i64) -> Result<i64, SiftError> {
     let ci = node_inspect(list_ptr_at(cs_priv, field as usize));
-    Ok(if ci.oid as u32 == INT8OID {
-        ci.value as i64
-    } else {
-        i64::from(ci.value as i32)
-    })
+    Ok(if ci.oid as u32 == INT8OID { ci.value as i64 } else { i64::from(ci.value as i32) })
 }
 fn ranked_scan(plan: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pi = node_inspect(plan);

@@ -4,12 +4,11 @@
 use crate::agg_tail::SAGG_SRC_DIM;
 use crate::unnest::plan::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_SRC_ATTR, SAGG_SRC_ELEM};
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_DATUM, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT_DISTINCT,
-    SAGG_COUNT_ROWS,
+    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_DATUM, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS,
 };
 use sift_abi::pg::{
-    BOOLOID, BPCHAROID, DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
-    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+    BOOLOID, BPCHAROID, DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID, TIMESTAMPOID,
+    TIMESTAMPTZOID, VARCHAROID,
 };
 const SIFT_AGG_SCALE_DATUM: i16 = -1;
 const SIFT_AGG_JLEAF_VATT: i16 = sift_abi::agg::JSON_LEAF_VIRTUAL_ATT as i16;
@@ -35,11 +34,7 @@ pub fn unnest_fn_late(semi: bool, dim_modes: &[u32]) -> bool {
 /// Checks `sift_agg_unnest_class`: `BPCHAROID` maps to `SAGG_C_TEXT`.
 #[inline]
 pub(crate) const fn unnest_class(typid: u32, agg_class: u32) -> u32 {
-    if typid == BPCHAROID {
-        SAGG_C_TEXT
-    } else {
-        agg_class
-    }
+    if typid == BPCHAROID { SAGG_C_TEXT } else { agg_class }
 }
 
 /// Checks `sift_agg_unnest_match_type` (`src/agg/unnest/plan.c`).
@@ -91,9 +86,7 @@ pub const fn unnest_col_pred(
                 && jmember == 0
                 && !is_vatt_json
                 && !is_flag
-                && (cls == SAGG_C_NONE
-                    || cls == SAGG_C_DATUM
-                    || (typid == NUMERICOID && scale == SIFT_AGG_SCALE_DATUM))
+                && (cls == SAGG_C_NONE || cls == SAGG_C_DATUM || (typid == NUMERICOID && scale == SIFT_AGG_SCALE_DATUM))
         }
         4 => {
             if typid == JSONBOID {
@@ -104,9 +97,7 @@ pub const fn unnest_col_pred(
                 && jmember == 0
                 && !is_vatt_json
                 && !is_flag
-                && (cls == SAGG_C_NONE
-                    || cls == SAGG_C_DATUM
-                    || (typid == NUMERICOID && scale == SIFT_AGG_SCALE_DATUM))
+                && (cls == SAGG_C_NONE || cls == SAGG_C_DATUM || (typid == NUMERICOID && scale == SIFT_AGG_SCALE_DATUM))
         }
         _ => false,
     }
@@ -135,23 +126,14 @@ pub fn unnest_pairs_cost(
     cpu_operator_cost: f64,
     reread_cost_val: f64,
 ) -> f64 {
-    let fact_kept = if has_elem_rel && elem_tuples > 0.0 {
-        input_rows / elem_tuples
-    } else {
-        input_rows
-    };
-    let dim_sel = if has_dims {
-        (fact_kept / rel_rows.max(1.0)).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
+    let fact_kept = if has_elem_rel && elem_tuples > 0.0 { input_rows / elem_tuples } else { input_rows };
+    let dim_sel = if has_dims { (fact_kept / rel_rows.max(1.0)).clamp(0.0, 1.0) } else { 1.0 };
     let pull_share = if dim_sel < 1.0 {
         read_share.min(read_share * dim_sel + 1.75 * read_share / PULL_ROW_OPS)
     } else {
         read_share
     };
-    (unnest_rows * (1.0 + HEAVY_AGG_PAIR_FACTOR * (heavy as f64))
-        + pull_share * guess * rel_tuples * PULL_ROW_OPS)
+    (unnest_rows * (1.0 + HEAVY_AGG_PAIR_FACTOR * (heavy as f64)) + pull_share * guess * rel_tuples * PULL_ROW_OPS)
         * cpu_operator_cost
         + pull_share * guess * rel_tuples * res_qual
         + reread_cost_val
@@ -198,32 +180,17 @@ pub fn unnest_native_map_cost(
 
 /// Checks `vqual_array_var_ok` type compatibility (`src/agg/unnest/cells.c`).
 #[inline]
-pub const fn cells_vqual_array_oid_ok(
-    vartype: u32,
-    elem_type: u32,
-    var_cls: u32,
-    elem_cls: u32,
-) -> bool {
+pub const fn cells_vqual_array_oid_ok(vartype: u32, elem_type: u32, var_cls: u32, elem_cls: u32) -> bool {
     let var_ok = matches!(
         vartype,
-        INT2OID
-            | INT4OID
-            | INT8OID
-            | DATEOID
-            | TIMESTAMPOID
-            | TIMESTAMPTZOID
-            | BOOLOID
-            | TEXTOID
-            | VARCHAROID
+        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | BOOLOID | TEXTOID | VARCHAROID
     );
     if !var_ok || elem_type == 0 {
         return false;
     }
     let var_int = matches!(vartype, INT2OID | INT4OID | INT8OID);
     let elem_int = matches!(elem_type, INT2OID | INT4OID | INT8OID);
-    elem_type == vartype
-        || (var_int && elem_int)
-        || (var_cls == SAGG_C_TEXT && elem_cls == SAGG_C_TEXT)
+    elem_type == vartype || (var_int && elem_int) || (var_cls == SAGG_C_TEXT && elem_cls == SAGG_C_TEXT)
 }
 
 /// Checks `f2_input_ok` (`src/agg/unnest/cells.c`).
@@ -330,11 +297,7 @@ pub fn cells_spec_header_ok(
     } else if nrcol != 0 || has_jexpr {
         return false;
     }
-    for ((&lf, &kind), &ib) in col_leaves
-        .iter()
-        .zip(col_kinds.iter())
-        .zip(col_int_bits.iter())
-    {
+    for ((&lf, &kind), &ib) in col_leaves.iter().zip(col_kinds.iter()).zip(col_int_bits.iter()) {
         if lf == SIFT_AGG_ORD_LEAF || kind || ib > 0 {
             return false;
         }

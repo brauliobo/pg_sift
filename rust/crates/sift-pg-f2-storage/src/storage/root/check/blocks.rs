@@ -24,13 +24,7 @@ struct WalkCollect {
     claims: Vec<(i64, i64, i64, i32)>,
     oob: Option<(i32, u32, u32)>,
 }
-unsafe extern "C" fn block_claim_collect_cb(
-    ctx: *mut c_void,
-    kind: u32,
-    _gen: u64,
-    start: u32,
-    nblocks: u32,
-) {
+unsafe extern "C" fn block_claim_collect_cb(ctx: *mut c_void, kind: u32, _gen: u64, start: u32, nblocks: u32) {
     let kind = kind as i32;
     let w = unsafe { &mut *ctx.cast::<WalkCollect>() };
     if u64::from(start) + u64::from(nblocks) > u64::from(w.high_water) {
@@ -41,12 +35,7 @@ unsafe extern "C" fn block_claim_collect_cb(
     }
     let seq = w.seq;
     w.seq += 1;
-    w.claims.push((
-        i64::from(start),
-        seq,
-        i64::from(start) + i64::from(nblocks),
-        kind,
-    ));
+    w.claims.push((i64::from(start), seq, i64::from(start) + i64::from(nblocks), kind));
 }
 fn block_label(kind: i32) -> &'static str {
     let ptr = sift_f2_block_label(kind as u32);
@@ -74,13 +63,7 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
         let mut leaks = false;
         let mut complete = false;
         let mut high_water = 0u32;
-        sift_f2s3_chk_blocks_fsm_prep_try(
-            rel,
-            &mut readonly,
-            &mut leaks,
-            &mut complete,
-            &mut high_water,
-        )?;
+        sift_f2s3_chk_blocks_fsm_prep_try(rel, &mut readonly, &mut leaks, &mut complete, &mut high_water)?;
         if readonly {
             sift_f2s3_chk_blocks_notice(
                 rel,
@@ -94,12 +77,7 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
                 c"the orphan sweep is still pending".as_ptr(),
             );
         }
-        let mut wc = WalkCollect {
-            high_water,
-            seq: 0,
-            claims: Vec::new(),
-            oob: None,
-        };
+        let mut wc = WalkCollect { high_water, seq: 0, claims: Vec::new(), oob: None };
         let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
         let mut walk = crate::f2::manifest::rt::walk::CSiftF2BlockWalk::new(
             rel,

@@ -75,10 +75,7 @@ impl SiftKeyCol {
         if nulls_first {
             flags |= SIFT_KEYCOL_NULLS_FIRST;
         }
-        Self {
-            kind: kind as u8,
-            flags,
-        }
+        Self { kind: kind as u8, flags }
     }
 }
 
@@ -103,8 +100,7 @@ impl SiftKeySpec {
         }
         for i in 0..usize::from(self.ncols) {
             let c = self.cols[i];
-            if SiftKeyKind::from_u8(c.kind).is_none()
-                || (c.flags & !(SIFT_KEYCOL_DESC | SIFT_KEYCOL_NULLS_FIRST)) != 0
+            if SiftKeyKind::from_u8(c.kind).is_none() || (c.flags & !(SIFT_KEYCOL_DESC | SIFT_KEYCOL_NULLS_FIRST)) != 0
             {
                 return false;
             }
@@ -131,12 +127,7 @@ struct Emit<'a> {
 
 impl<'a> Emit<'a> {
     fn new(out: &'a mut [u8]) -> Self {
-        Self {
-            out,
-            n: 0,
-            trunc: false,
-            xor: 0,
-        }
+        Self { out, n: 0, trunc: false, xor: 0 }
     }
 
     fn put(&mut self, b: u8) {
@@ -196,11 +187,7 @@ fn numeric_spans(p: &[u8]) -> Option<(bool, usize, usize, usize, usize)> {
         i += p[i..].iter().take_while(|b| b.is_ascii_digit()).count();
         fe = i;
     }
-    if i == p.len() && (ie != ip || fe != fp) {
-        Some((neg, ip, ie, fp, fe))
-    } else {
-        None
-    }
+    if i == p.len() && (ie != ip || fe != fp) { Some((neg, ip, ie, fp, fe)) } else { None }
 }
 
 fn enc_numeric(e: &mut Emit<'_>, p: &[u8]) -> Result<(), SiftError> {
@@ -255,30 +242,18 @@ fn enc_numeric(e: &mut Emit<'_>, p: &[u8]) -> Result<(), SiftError> {
 }
 
 /// Encodes one key column value into `out` (`sift_key_enc_val`), returning `(bytes_written, truncated)`.
-pub fn encode_key_val(
-    col: &SiftKeyCol,
-    val: SiftKeyVal<'_>,
-    out: &mut [u8],
-) -> Result<(usize, bool), SiftError> {
-    let kind = SiftKeyKind::from_u8(col.kind)
-        .ok_or_else(|| SiftError::invalid(format!("invalid key kind {}", col.kind)))?;
+pub fn encode_key_val(col: &SiftKeyCol, val: SiftKeyVal<'_>, out: &mut [u8]) -> Result<(usize, bool), SiftError> {
+    let kind =
+        SiftKeyKind::from_u8(col.kind).ok_or_else(|| SiftError::invalid(format!("invalid key kind {}", col.kind)))?;
     let mut e = Emit::new(out);
     match val {
         SiftKeyVal::Null => {
-            let null_tag = if (col.flags & SIFT_KEYCOL_NULLS_FIRST) != 0 {
-                0x00
-            } else {
-                0x02
-            };
+            let null_tag = if (col.flags & SIFT_KEYCOL_NULLS_FIRST) != 0 { 0x00 } else { 0x02 };
             e.put(null_tag);
         }
         _ => {
             e.put(SIFT_KEY_VALUE_TAG);
-            e.xor = if (col.flags & SIFT_KEYCOL_DESC) != 0 {
-                0xFF
-            } else {
-                0x00
-            };
+            e.xor = if (col.flags & SIFT_KEYCOL_DESC) != 0 { 0xFF } else { 0x00 };
             match (kind, val) {
                 (SiftKeyKind::Bool, SiftKeyVal::Int(i)) => e.put(u8::from(i != 0)),
                 (SiftKeyKind::Int2, SiftKeyVal::Int(i)) => {
@@ -298,10 +273,7 @@ pub fn encode_key_val(
                 }
                 (SiftKeyKind::Uuid, SiftKeyVal::Bytes(b)) => {
                     if b.len() != 16 {
-                        return Err(SiftError::invalid(format!(
-                            "a uuid key value is 16 bytes, not {}",
-                            b.len()
-                        )));
+                        return Err(SiftError::invalid(format!("a uuid key value is 16 bytes, not {}", b.len())));
                     }
                     for &byte in b {
                         e.put(byte);
@@ -319,9 +291,7 @@ pub fn encode_key_val(
                     e.put(0x01);
                 }
                 _ => {
-                    return Err(SiftError::invalid(format!(
-                        "key value variant does not match kind {kind:?}"
-                    )));
+                    return Err(SiftError::invalid(format!("key value variant does not match kind {kind:?}")));
                 }
             }
         }
@@ -338,9 +308,7 @@ pub fn encode_key_tuple(
 ) -> Result<(usize, bool), SiftError> {
     let kb = usize::from(spec.key_bytes);
     if !spec.is_valid() || out.len() < kb || vals.len() > usize::from(spec.ncols) {
-        return Err(SiftError::invalid(
-            "invalid key tuple spec or output buffer",
-        ));
+        return Err(SiftError::invalid("invalid key tuple spec or output buffer"));
     }
     out[..kb].fill(0);
     let mut len = 0usize;
@@ -365,18 +333,11 @@ pub fn key_val_encodable(col: &SiftKeyCol, val: SiftKeyVal<'_>) -> bool {
     match (kind, val) {
         (SiftKeyKind::Uuid, SiftKeyVal::Bytes(b)) => b.len() == 16,
         (SiftKeyKind::Numeric, SiftKeyVal::Bytes(b)) => {
-            b == b"NaN"
-                || b == b"Infinity"
-                || b == b"+Infinity"
-                || b == b"-Infinity"
-                || numeric_spans(b).is_some()
+            b == b"NaN" || b == b"Infinity" || b == b"+Infinity" || b == b"-Infinity" || numeric_spans(b).is_some()
         }
         (_, SiftKeyVal::Null)
         | (SiftKeyKind::Text, SiftKeyVal::Bytes(_))
-        | (
-            SiftKeyKind::Bool | SiftKeyKind::Int2 | SiftKeyKind::Int4 | SiftKeyKind::Int8,
-            SiftKeyVal::Int(_),
-        )
+        | (SiftKeyKind::Bool | SiftKeyKind::Int2 | SiftKeyKind::Int4 | SiftKeyKind::Int8, SiftKeyVal::Int(_))
         | (SiftKeyKind::Float4 | SiftKeyKind::Float8, SiftKeyVal::Float(_)) => true,
         _ => false,
     }
@@ -393,29 +354,18 @@ pub fn key_val_cmp(col: &SiftKeyCol, a: SiftKeyVal<'_>, b: SiftKeyVal<'_>) -> co
             SiftKeyVal::Int(x),
             SiftKeyVal::Int(y),
         ) => x.cmp(&y),
-        (SiftKeyKind::Float4, SiftKeyVal::Float(x), SiftKeyVal::Float(y)) => {
-            f4_key(x).cmp(&f4_key(y))
-        }
-        (SiftKeyKind::Float8, SiftKeyVal::Float(x), SiftKeyVal::Float(y)) => {
-            f8_key(x).cmp(&f8_key(y))
-        }
+        (SiftKeyKind::Float4, SiftKeyVal::Float(x), SiftKeyVal::Float(y)) => f4_key(x).cmp(&f4_key(y)),
+        (SiftKeyKind::Float8, SiftKeyVal::Float(x), SiftKeyVal::Float(y)) => f8_key(x).cmp(&f8_key(y)),
         (SiftKeyKind::Uuid, SiftKeyVal::Bytes(x), SiftKeyVal::Bytes(y)) => {
             let n = x.len().min(y.len()).min(16);
             x[..n].cmp(&y[..n])
         }
         (SiftKeyKind::Numeric | SiftKeyKind::Text, SiftKeyVal::Bytes(x), SiftKeyVal::Bytes(y)) => {
-            let asc = SiftKeyCol {
-                kind: col.kind,
-                flags: 0,
-            };
+            let asc = SiftKeyCol { kind: col.kind, flags: 0 };
             let mut bx = vec![0u8; x.len().saturating_mul(2) + 16];
             let mut by = vec![0u8; y.len().saturating_mul(2) + 16];
-            let nx = encode_key_val(&asc, SiftKeyVal::Bytes(x), &mut bx)
-                .map(|(n, _)| n)
-                .unwrap_or(0);
-            let ny = encode_key_val(&asc, SiftKeyVal::Bytes(y), &mut by)
-                .map(|(n, _)| n)
-                .unwrap_or(0);
+            let nx = encode_key_val(&asc, SiftKeyVal::Bytes(x), &mut bx).map(|(n, _)| n).unwrap_or(0);
+            let ny = encode_key_val(&asc, SiftKeyVal::Bytes(y), &mut by).map(|(n, _)| n).unwrap_or(0);
             bx[..nx].cmp(&by[..ny])
         }
         _ => core::cmp::Ordering::Equal,
@@ -423,11 +373,7 @@ pub fn key_val_cmp(col: &SiftKeyCol, a: SiftKeyVal<'_>, b: SiftKeyVal<'_>) -> co
 }
 
 /// Compares two key tuples according to `spec` column ordering (`sift_key_tuple_cmp`).
-pub fn key_tuple_cmp(
-    spec: &SiftKeySpec,
-    a: &[SiftKeyVal<'_>],
-    b: &[SiftKeyVal<'_>],
-) -> core::cmp::Ordering {
+pub fn key_tuple_cmp(spec: &SiftKeySpec, a: &[SiftKeyVal<'_>], b: &[SiftKeyVal<'_>]) -> core::cmp::Ordering {
     let ncols = usize::from(spec.ncols).min(a.len()).min(b.len());
     for k in 0..ncols {
         let col = &spec.cols[k];
@@ -439,11 +385,7 @@ pub fn key_tuple_cmp(
             } else {
                 let nulls_first = (col.flags & SIFT_KEYCOL_NULLS_FIRST) != 0;
                 if a_null {
-                    if nulls_first {
-                        core::cmp::Ordering::Less
-                    } else {
-                        core::cmp::Ordering::Greater
-                    }
+                    if nulls_first { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
                 } else if nulls_first {
                     core::cmp::Ordering::Greater
                 } else {
@@ -452,11 +394,7 @@ pub fn key_tuple_cmp(
             }
         } else {
             let base = key_val_cmp(col, a[k], b[k]);
-            if (col.flags & SIFT_KEYCOL_DESC) != 0 {
-                base.reverse()
-            } else {
-                base
-            }
+            if (col.flags & SIFT_KEYCOL_DESC) != 0 { base.reverse() } else { base }
         };
         if ord != core::cmp::Ordering::Equal {
             return ord;

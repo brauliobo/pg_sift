@@ -54,12 +54,7 @@ pub fn mask_and_any(dst: &mut [u64], keep: &[u64], words: usize) -> bool {
 
 /// Splits `heap` rows out of `bs_mask` before batch-qual filtering (`sift_f2_unnest_restrict_quals`).
 #[inline]
-pub fn split_heap_mask(
-    bs_mask: &mut [u64],
-    heap_in: &[u64],
-    heap_dst: &mut [u64],
-    n: usize,
-) -> u16 {
+pub fn split_heap_mask(bs_mask: &mut [u64], heap_in: &[u64], heap_dst: &mut [u64], n: usize) -> u16 {
     let words = n.div_ceil(64);
     let mut active = 0u16;
     for w in 0..words {
@@ -92,8 +87,7 @@ pub const fn two_stream_date_bounds(
     iv_time: i64,
 ) -> (i64, i64) {
     let usecs_per_day = 86_400_000_000i64;
-    let days =
-        (iv_month as i64).abs() * 31 + (iv_day as i64).abs() + (iv_time / usecs_per_day).abs() + 35;
+    let days = (iv_month as i64).abs() * 31 + (iv_day as i64).abs() + (iv_time / usecs_per_day).abs() + 35;
     (month_day_min + days, month_day_max - days)
 }
 
@@ -108,13 +102,7 @@ pub fn two_stream_trunc_unit_supported(name: &[u8]) -> bool {
 
 /// Scans dictionary codes in `[lo, hi)` for `target` (`member.c::find`).
 /// Returns `(all_valid, found_idx_or_none)`.
-pub fn find_map_dict_code(
-    codes: &[u32],
-    valid: &[u64],
-    lo: usize,
-    hi: usize,
-    target: u32,
-) -> (bool, u32) {
+pub fn find_map_dict_code(codes: &[u32], valid: &[u64], lo: usize, hi: usize, target: u32) -> (bool, u32) {
     let mut at = SIFT_GATHER_NONE;
     for e in lo..hi {
         if ((valid[e >> 6] >> (e & 63)) & 1) == 0 {
@@ -237,13 +225,7 @@ impl XTestConj {
     }
 
     /// Evaluates a `DICT32` code comparison chunk into `bits[0..nwords]`.
-    pub fn eval_dict_chunk(
-        &self,
-        codes: &[u32],
-        dict_n: u32,
-        vvalid: Option<&[u64]>,
-        bits: &mut [u64],
-    ) {
+    pub fn eval_dict_chunk(&self, codes: &[u32], dict_n: u32, vvalid: Option<&[u64]>, bits: &mut [u64]) {
         let cnt = codes.len();
         let nwords = cnt.div_ceil(64);
         if self.nmatch == 0 {
@@ -418,12 +400,7 @@ pub fn unnest_any_parents_pair_based(
 /// Computes the element-level boolean complement of `bits_a` over `cnt` elements, masked by
 /// `vvalid` (so SQL NULL / missing elements remain 0 in both `bits_a` and `bits_b`).
 #[inline]
-pub fn complement_chunk_bits(
-    bits_a: &[u64],
-    cnt: usize,
-    vvalid: Option<&[u64]>,
-    bits_b: &mut [u64],
-) {
+pub fn complement_chunk_bits(bits_a: &[u64], cnt: usize, vvalid: Option<&[u64]>, bits_b: &mut [u64]) {
     let nwords = cnt.div_ceil(64);
     for w in 0..nwords {
         let lim = (cnt - w * 64).min(64);
@@ -439,11 +416,7 @@ fn range_has_any_bit(bm: &[u64], lo: usize, hi: usize) -> bool {
     let w1 = (hi - 1) >> 6;
     let m0 = !0u64 << (lo & 63);
     let end_rem = hi & 63;
-    let m1 = if end_rem == 0 {
-        !0u64
-    } else {
-        (1u64 << end_rem) - 1
-    };
+    let m1 = if end_rem == 0 { !0u64 } else { (1u64 << end_rem) - 1 };
     if w0 == w1 {
         return (bm[w0] & m0 & m1) != 0;
     }
@@ -570,8 +543,7 @@ impl XTestItem {
             && self.stream == other.stream
             && self.parts.len() == other.parts.len()
             && self.parts.iter().zip(&other.parts).all(|(a, b)| {
-                a.conj.len() == b.conj.len()
-                    && a.conj.iter().zip(&b.conj).all(|(x, y)| x.same_predicate(y))
+                a.conj.len() == b.conj.len() && a.conj.iter().zip(&b.conj).all(|(x, y)| x.same_predicate(y))
             })
     }
 
@@ -603,12 +575,7 @@ impl XTestEngine {
     pub fn new(ntests: usize) -> Self {
         Self {
             items: (0..ntests)
-                .map(|_| XTestItem {
-                    active: false,
-                    stream: 0,
-                    parts: Vec::new(),
-                    plan: XTestExecPlan::EvalSolo,
-                })
+                .map(|_| XTestItem { active: false, stream: 0, parts: Vec::new(), plan: XTestExecPlan::EvalSolo })
                 .collect(),
             nactive: 0,
             keep: Vec::new(),

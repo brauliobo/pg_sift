@@ -19,9 +19,7 @@ pub fn sift_rs_ps_open(
     pos_len: u64,
     flags: u8,
 ) -> Result<(*mut RsPostStream, StreamOpenMeta), SiftError> {
-    let (st, meta) = PostStreamState::open(
-        host, post_off, blob_len, codec_len, df, nnib, pos_len, flags,
-    )?;
+    let (st, meta) = PostStreamState::open(host, post_off, blob_len, codec_len, df, nnib, pos_len, flags)?;
     Ok((Box::into_raw(Box::new(RsPostStream(st))), meta))
 }
 

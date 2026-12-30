@@ -14,22 +14,14 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SSC_STR;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-pub(crate) unsafe fn batch_new(
-    p: *mut CSiftAggPipe,
-    own_from: i32,
-) -> Result<*mut CSiftAggPipeBatch, SiftError> {
+pub(crate) unsafe fn batch_new(p: *mut CSiftAggPipe, own_from: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
         let pv = PipeView::new(&*p);
         let (cx, n) = (pv.raw().cx, pv.nslots());
         let slot_types = pv.slot_types();
         let zero = |bytes: usize| allocate(cx, bytes.max(1), 8, true);
-        let b = allocate(
-            cx,
-            size_of::<CSiftAggPipeBatch>(),
-            align_of::<CSiftAggPipeBatch>(),
-            true,
-        )?
-        .cast::<CSiftAggPipeBatch>();
+        let b = allocate(cx, size_of::<CSiftAggPipeBatch>(), align_of::<CSiftAggPipeBatch>(), true)?
+            .cast::<CSiftAggPipeBatch>();
         let b = &mut *b;
         b.vec = zero(n * size_of::<CSiftVec>())?.cast();
         let bitmap = n * VEC_WORDS * size_of::<u64>();
@@ -39,17 +31,13 @@ pub(crate) unsafe fn batch_new(
         let data_s = opt_slice_mut(b.data, n);
         for slot in own_from.max(0) as usize..n {
             let width = sift_gather_width(slot_types[slot]);
-            data_s[slot] =
-                allocate(cx, VEC_LEN * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
+            data_s[slot] = allocate(cx, VEC_LEN * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
         }
         b.bs = &raw mut b.own;
         Ok(b)
     }
 }
-pub(crate) unsafe fn level_of(
-    p: *mut CSiftAggPipe,
-    l: i32,
-) -> Result<*mut CSiftAggPipeBatch, SiftError> {
+pub(crate) unsafe fn level_of(p: *mut CSiftAggPipe, l: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
         let idx = l as usize;
         let p = &mut *p;
@@ -155,21 +143,8 @@ pub unsafe fn sift_agg_pipe_pairs_of(
         for (s, &dst_data) in nb_data.iter().enumerate() {
             let src = b_ref.vec.add(s);
             if !(*src).data.is_null() {
-                sift_vec_gather(
-                    nb_ref.vec.add(s),
-                    nb_ref.valid.add(s * VEC_WORDS),
-                    dst_data.cast(),
-                    src,
-                    idx,
-                    m,
-                );
-                sift_vec_gather_nan(
-                    nb_ref.vec.add(s),
-                    nb_ref.nan.add(s * VEC_WORDS),
-                    src,
-                    idx,
-                    m,
-                );
+                sift_vec_gather(nb_ref.vec.add(s), nb_ref.valid.add(s * VEC_WORDS), dst_data.cast(), src, idx, m);
+                sift_vec_gather_nan(nb_ref.vec.add(s), nb_ref.nan.add(s * VEC_WORDS), src, idx, m);
             }
         }
         let own_sel = &mut nb_ref.own;
@@ -181,11 +156,7 @@ pub unsafe fn sift_agg_pipe_pairs_of(
             own_sel.mask[i >> 6] |= 1u64 << (i & 63);
             if pre_mask != 0 {
                 let r = r_u32 as usize;
-                nb_ref.root_idx[i] = if ptr::eq(b, lvl0) {
-                    r as u16
-                } else {
-                    b_ref.root_idx[r]
-                };
+                nb_ref.root_idx[i] = if ptr::eq(b, lvl0) { r as u16 } else { b_ref.root_idx[r] };
             }
         }
         own_sel.n_raw = m as u16;

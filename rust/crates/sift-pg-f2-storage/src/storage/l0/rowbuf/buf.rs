@@ -1,10 +1,9 @@
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT};
 use crate::f2::storage::common::{invalid_err, limit_err};
 use crate::f2::storage::l0::rowbuf::{
-    CCell, CPartSpec, CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, rowbuf_is_child,
-    rowbuf_is_group, sift_r3_rb_alloc, sift_r3_rb_ctx_create_exact, sift_r3_rb_ctx_delete,
-    sift_r3_rb_elem_cap, sift_r3_rb_repalloc_huge, sift_r3_rb_row_cap, sift_r3_rb_str_arena_copy,
-    sift_r3_rb_str_arena_init, spec_int_keys,
+    CCell, CPartSpec, CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_alloc,
+    sift_r3_rb_ctx_create_exact, sift_r3_rb_ctx_delete, sift_r3_rb_elem_cap, sift_r3_rb_repalloc_huge,
+    sift_r3_rb_row_cap, sift_r3_rb_str_arena_copy, sift_r3_rb_str_arena_init, spec_int_keys,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -12,24 +11,15 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{
-    SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
-    sift_bound_push_key_null, sift_bound_push_tid,
+    SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64, sift_bound_push_key_null,
+    sift_bound_push_tid,
 };
 #[inline]
 fn value_slot_bytes(kind: c_int) -> u32 {
-    if kind == SIFT_CELL_INT as i32 || kind == SIFT_CELL_F8 as i32 {
-        10
-    } else {
-        14
-    }
+    if kind == SIFT_CELL_INT as i32 || kind == SIFT_CELL_F8 as i32 { 10 } else { 14 }
 }
 #[inline]
-fn rb_alloc(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-    huge: bool,
-) -> Result<*mut c_void, SiftError> {
+fn rb_alloc(cx: *mut HostMemCtx, bytes: usize, zero: bool, huge: bool) -> Result<*mut c_void, SiftError> {
     unsafe { sift_r3_rb_alloc(cx, bytes, zero, huge) }
 }
 #[inline]
@@ -44,36 +34,17 @@ fn grow_zero(
     newn: usize,
 ) -> Result<(), SiftError> {
     let bytes = newn * esz;
-    let grown = if arr.is_null() {
-        rb_alloc(cx, bytes, false, true)?
-    } else {
-        rb_repalloc_huge(*arr, bytes)?
-    };
+    let grown = if arr.is_null() { rb_alloc(cx, bytes, false, true)? } else { rb_repalloc_huge(*arr, bytes)? };
     if newn > oldn {
-        unsafe {
-            sift_pg_base::guard::opt_slice_mut(
-                grown.cast::<u8>().add(oldn * esz),
-                (newn - oldn) * esz,
-            )
-            .fill(0)
-        };
+        unsafe { sift_pg_base::guard::opt_slice_mut(grown.cast::<u8>().add(oldn * esz), (newn - oldn) * esz).fill(0) };
     }
     *arr = grown;
     Ok(())
 }
-fn grow_huge_ptr<T>(
-    cx: *mut HostMemCtx,
-    arr: &mut *mut T,
-    oldn: usize,
-    newn: usize,
-) -> Result<(), SiftError> {
+fn grow_huge_ptr<T>(cx: *mut HostMemCtx, arr: &mut *mut T, oldn: usize, newn: usize) -> Result<(), SiftError> {
     let bytes = newn * core::mem::size_of::<T>();
     let zero = arr.is_null() || oldn == 0;
-    let grown = if arr.is_null() {
-        rb_alloc(cx, bytes, false, true)?
-    } else {
-        rb_repalloc_huge((*arr).cast(), bytes)?
-    };
+    let grown = if arr.is_null() { rb_alloc(cx, bytes, false, true)? } else { rb_repalloc_huge((*arr).cast(), bytes)? };
     if zero && bytes > 0 {
         unsafe { sift_pg_base::guard::opt_slice_mut(grown.cast::<u8>(), bytes).fill(0) };
     }
@@ -100,18 +71,14 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
                 *rb.child_off.add(gi + 1) += 1;
             }
         }
-        let offsets =
-            sift_pg_base::guard::opt_slice_mut(rb.child_off, rb.ngroups.max(0) as usize + 1);
+        let offsets = sift_pg_base::guard::opt_slice_mut(rb.child_off, rb.ngroups.max(0) as usize + 1);
         let mut sum = 0;
         for offset in offsets.iter_mut().skip(1) {
             sum += *offset;
             *offset = sum;
         }
         let mut next = offsets.to_vec();
-        for (c, &p) in sift_pg_base::guard::opt_slice(rb.parent, nc)
-            .iter()
-            .enumerate()
-        {
+        for (c, &p) in sift_pg_base::guard::opt_slice(rb.parent, nc).iter().enumerate() {
             if p >= 0 && group_of[p as usize] >= 0 {
                 let gi = group_of[p as usize] as usize;
                 let pos = next[gi] as usize;
@@ -122,15 +89,11 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) fn rowbuf_new_named_impl(
-    spec: &CPartSpec,
-    name: *const c_char,
-) -> Result<*mut CRowBuf, SiftError> {
+pub(crate) fn rowbuf_new_named_impl(spec: &CPartSpec, name: *const c_char) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
         let cx = sift_r3_rb_ctx_create_exact(name)?;
         let res: Result<*mut CRowBuf, SiftError> = (|| {
-            let rb_ptr =
-                rb_alloc(cx, core::mem::size_of::<CRowBuf>(), true, false)?.cast::<CRowBuf>();
+            let rb_ptr = rb_alloc(cx, core::mem::size_of::<CRowBuf>(), true, false)?.cast::<CRowBuf>();
             let rb = &mut *rb_ptr;
             let ncols = spec.ncols;
             rb.cx = cx.cast();
@@ -141,10 +104,9 @@ pub(crate) fn rowbuf_new_named_impl(
                 return Ok(rb_ptr);
             }
             let nc = ncols as usize;
-            let alloc_arr =
-                |n: usize, elem_sz: usize, zero: bool| -> Result<*mut c_void, SiftError> {
-                    rb_alloc(cx, n * elem_sz, zero, false)
-                };
+            let alloc_arr = |n: usize, elem_sz: usize, zero: bool| -> Result<*mut c_void, SiftError> {
+                rb_alloc(cx, n * elem_sz, zero, false)
+            };
             let ptr_sz = core::mem::size_of::<usize>();
             rb.kinds = alloc_arr(nc, 4, false)?.cast::<c_int>();
             sift_pg_base::guard::copy_opt(spec.kinds, rb.kinds, nc);
@@ -164,8 +126,7 @@ pub(crate) fn rowbuf_new_named_impl(
             if !spec.parent.is_null() {
                 rb.parent = rb_alloc(cx, nc * 2, false, false)?.cast::<i16>();
                 sift_pg_base::guard::copy_opt(spec.parent, rb.parent, nc);
-                rb.estart =
-                    rb_alloc(cx, nc * core::mem::size_of::<*mut u32>(), true, false)?.cast();
+                rb.estart = rb_alloc(cx, nc * core::mem::size_of::<*mut u32>(), true, false)?.cast();
                 rb.nelem = rb_alloc(cx, nc * 4, true, false)?.cast();
                 rb.ecap = rb_alloc(cx, nc * 4, true, false)?.cast();
                 for &p in sift_pg_base::guard::opt_slice(rb.parent, nc) {
@@ -179,8 +140,7 @@ pub(crate) fn rowbuf_new_named_impl(
             for c in 0..nc {
                 if !rowbuf_is_child(rb, c) {
                     let kind = *rb.kinds.add(c);
-                    rb.row_slot_bytes +=
-                        value_slot_bytes(kind) + if rowbuf_is_group(rb, c) { 4 } else { 0 };
+                    rb.row_slot_bytes += value_slot_bytes(kind) + if rowbuf_is_group(rb, c) { 4 } else { 0 };
                 }
             }
             Ok(rb_ptr)
@@ -211,13 +171,7 @@ fn grow_column(rb: &mut CRowBuf, c: usize, oldn: usize, newn: usize) -> Result<(
         }
         if !(*rb.xpay.add(c)).is_null() {
             let mut xp: *mut c_void = (*rb.xpay.add(c)).cast();
-            grow_zero(
-                cx.cast(),
-                &mut xp,
-                core::mem::size_of::<*const c_char>(),
-                oldn,
-                newn,
-            )?;
+            grow_zero(cx.cast(), &mut xp, core::mem::size_of::<*const c_char>(), oldn, newn)?;
             *rb.xpay.add(c) = xp.cast();
             let mut xl: *mut c_void = (*rb.xplen.add(c)).cast();
             grow_zero(cx.cast(), &mut xl, 4, oldn, newn)?;
@@ -243,9 +197,7 @@ pub(super) fn reserve(rb: &mut CRowBuf, extra: c_int) -> Result<(), SiftError> {
             return Err(over_capacity("rows", max_rows as u64));
         }
         let oldmax = rb.max as usize;
-        let grown = (64i64.max((rb.max as i64) + (rb.max as i64) / 4))
-            .max(need)
-            .min(max_rows) as usize;
+        let grown = (64i64.max((rb.max as i64) + (rb.max as i64) / 4)).max(need).min(max_rows) as usize;
         let cx = rb.cx;
         grow_huge_ptr(cx.cast(), &mut rb.tid, oldmax, grown)?;
         grow_huge_ptr(cx.cast(), &mut rb.xmin, oldmax, grown)?;
@@ -286,11 +238,7 @@ pub(super) fn reserve_elems(rb: &mut CRowBuf, c: usize, need: u64) -> Result<(),
     }
 }
 fn column_cap(rb: &CRowBuf, c: usize) -> usize {
-    if rowbuf_is_child(rb, c) {
-        unsafe { *rb.ecap.add(c) as usize }
-    } else {
-        rb.max as usize
-    }
+    if rowbuf_is_child(rb, c) { unsafe { *rb.ecap.add(c) as usize } } else { rb.max as usize }
 }
 fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(), SiftError> {
     unsafe {
@@ -299,13 +247,7 @@ fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(
             if (*rb.xpay.add(c)).is_null() {
                 let cap = column_cap(rb, c);
                 let mut xp = ptr::null_mut();
-                grow_zero(
-                    rb.cx.cast(),
-                    &mut xp,
-                    core::mem::size_of::<*const c_char>(),
-                    0,
-                    cap,
-                )?;
+                grow_zero(rb.cx.cast(), &mut xp, core::mem::size_of::<*const c_char>(), 0, cap)?;
                 *rb.xpay.add(c) = xp.cast();
                 let mut xl = ptr::null_mut();
                 grow_zero(rb.cx.cast(), &mut xl, 4, 0, cap)?;
@@ -322,12 +264,7 @@ fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(
         Ok(())
     }
 }
-pub(super) fn set_cell(
-    rb: &mut CRowBuf,
-    idx: usize,
-    c: usize,
-    cell: &CCell,
-) -> Result<(), SiftError> {
+pub(super) fn set_cell(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(), SiftError> {
     unsafe {
         *(*rb.isnull.add(c)).add(idx) = cell.isnull;
         *(*rb.tag.add(c)).add(idx) = cell.tag;
@@ -354,11 +291,8 @@ pub(super) fn set_cell(
 }
 pub(crate) fn rowbuf_cell_impl(rb: &CRowBuf, c: usize, idx: usize) -> CCell {
     unsafe {
-        let mut cell = CCell {
-            isnull: *(*rb.isnull.add(c)).add(idx),
-            tag: *(*rb.tag.add(c)).add(idx),
-            ..CCell::default()
-        };
+        let mut cell =
+            CCell { isnull: *(*rb.isnull.add(c)).add(idx), tag: *(*rb.tag.add(c)).add(idx), ..CCell::default() };
         let kind = *rb.kinds.add(c);
         if kind == SIFT_CELL_INT as i32 {
             cell.i = *(*rb.i.add(c)).add(idx);
@@ -429,8 +363,7 @@ pub(crate) fn pack_row_key(
 ) -> Result<(), SiftError> {
     unsafe {
         if spec.nsort == 0 {
-            sift_pg_base::guard::opt_slice_mut(key, SIFT_BOUND_BYTES)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+            sift_pg_base::guard::opt_slice_mut(key, SIFT_BOUND_BYTES).fill(sift_pg_base::zero::FromZeros::new_zeroed());
             return Ok(());
         }
         let mut b: SiftBound = FromZeros::new_zeroed();
@@ -444,11 +377,8 @@ pub(crate) fn pack_row_key(
             let col = (*spec.sort_cols.add(k)) as usize;
             let c = &*cells.add(col);
             let fl = spec.sort_flags[k] as u32;
-            pushed = if c.isnull {
-                sift_bound_push_key_null(&mut b, fl)
-            } else {
-                sift_bound_push_key_i64(&mut b, c.i, fl)
-            };
+            pushed =
+                if c.isnull { sift_bound_push_key_null(&mut b, fl) } else { sift_bound_push_key_i64(&mut b, c.i, fl) };
         }
         if pushed
             && let Some(t) = tid

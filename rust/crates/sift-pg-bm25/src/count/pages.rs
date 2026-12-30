@@ -1,19 +1,17 @@
 use crate::eval_abi::{
-    CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, eval_call_page_fn, eval_call_page_step,
-    eval_call_verify, eval_count_gate, eval_doc_pass, eval_vis_filter_page, eval_vis_sb_mask,
+    CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, eval_call_page_fn, eval_call_page_step, eval_call_verify,
+    eval_count_gate, eval_doc_pass, eval_vis_filter_page, eval_vis_sb_mask,
 };
 use crate::host::{
-    check_interrupts_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
-    res_out_to_status,
+    check_interrupts_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, res_out_to_status,
 };
 use crate::iter::{
-    filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
-    sift_iter_ranges,
+    filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end, sift_iter_ranges,
 };
 use crate::liveness::{seg_live_count_rs, seg_live_mask_rs, seg_live_stable_rs};
 use crate::seg_abi::{
-    CItemPointerData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT,
-    SIFT_SEG_DIRTY, pc64, seg_sr_release, sift_block_sb,
+    CItemPointerData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, pc64,
+    seg_sr_release, sift_block_sb,
 };
 use crate::segment::seg_sb_dirty_rs;
 use core::ffi::{c_int, c_void};
@@ -25,12 +23,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub(super) type VerifyFn = Option<
-    unsafe extern "C" fn(
-        *mut c_void,
-        *mut CItemPointerData,
-        bool,
-        *mut *mut sift_abi::handles::Varlena,
-    ) -> bool,
+    unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut sift_abi::handles::Varlena) -> bool,
 >;
 pub(super) type GroupVerifyFn = unsafe extern "C" fn(
     *mut c_void,
@@ -68,18 +61,7 @@ impl CountCtx {
                 return Err(e);
             }
         };
-        Ok((
-            Self {
-                plan,
-                vis,
-                verify,
-                arg,
-                tmpcx,
-                sb: u32::MAX,
-                allvis: [0; SIFT_PAGEMASK_WORDS],
-            },
-            it,
-        ))
+        Ok((Self { plan, vis, verify, arg, tmpcx, sb: u32::MAX, allvis: [0; SIFT_PAGEMASK_WORDS] }, it))
     }
 }
 fn offmask_popcount(m: &[u64; SIFT_OFFMASK_WORDS]) -> c_int {
@@ -116,11 +98,7 @@ unsafe fn recheck_page(cc: &mut CountCtx, pm: &mut CSiftPageMatch) -> Result<c_i
         let mut sure = [0u64; SIFT_OFFMASK_WORDS];
         let (mut any, mut n) = (0u64, 0);
         for (wd, sw) in sure.iter_mut().enumerate() {
-            *sw = if pm.recheck {
-                pm.sure[wd]
-            } else {
-                pm.offmask[wd]
-            };
+            *sw = if pm.recheck { pm.sure[wd] } else { pm.offmask[wd] };
             if attrs {
                 *sw &= pm.attr_sure[wd];
             }
@@ -128,23 +106,14 @@ unsafe fn recheck_page(cc: &mut CountCtx, pm: &mut CSiftPageMatch) -> Result<c_i
             let mut m = pm.offmask[wd] & !*sw;
             while m != 0 {
                 let low = m & m.wrapping_neg();
-                let mut tid = CItemPointerData::new(
-                    pm.blk,
-                    (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
-                );
+                let mut tid = CItemPointerData::new(pm.blk, (wd * 64 + m.trailing_zeros() as usize + 1) as u16);
                 let doc_needed = pm.recheck && (pm.sure[wd] & low) == 0;
                 (&mut *cc.plan).stats.candidates += 1;
-                let ok = verify_candidate_in_tmpcx(
-                    cc.tmpcx,
-                    cc.verify,
-                    cc.arg,
-                    &mut tid,
-                    doc_needed,
-                    |doc, ok_ref| {
+                let ok =
+                    verify_candidate_in_tmpcx(cc.tmpcx, cc.verify, cc.arg, &mut tid, doc_needed, |doc, ok_ref| {
                         *ok_ref = eval_doc_pass(cc.plan, doc);
                         Ok(())
-                    },
-                )?;
+                    })?;
                 if ok {
                     n += 1;
                 } else {
@@ -247,8 +216,7 @@ unsafe fn count_group_rs(
         let av = allvisible(cc, g.gid)?;
         let mut want = [0u64; 4];
         let mut bulk = [0u64; 4];
-        let dirty =
-            ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(&mut *seg, g.gid)?;
+        let dirty = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(&mut *seg, g.gid)?;
         let fs_ref = (!fs.is_null()).then(|| &*fs);
         for wd in 0..SIFT_PAGEMASK_WORDS {
             want[wd] = match fs_ref {
@@ -276,12 +244,7 @@ unsafe fn count_group_rs(
                         sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                         let keep = match fs_ref {
                             None => true,
-                            Some(f) => filter_page_mask(
-                                (&*cc.plan).filter,
-                                f,
-                                page as i32,
-                                mask.as_mut_ptr(),
-                            ),
+                            Some(f) => filter_page_mask((&*cc.plan).filter, f, page as i32, mask.as_mut_ptr()),
                         };
                         if keep {
                             let live_left = if dirty {
@@ -351,11 +314,7 @@ unsafe fn count_visible_rs(
             sb: u32::MAX,
             allvis: [0; SIFT_PAGEMASK_WORDS],
         };
-        let mut df_n = if next.is_some() {
-            -1
-        } else {
-            count_by_df(&*plan)?
-        };
+        let mut df_n = if next.is_some() { -1 } else { count_by_df(&*plan)? };
         let mut delta = df_n >= 0;
         loop {
             let it_ptr = iter_begin_rs(plan, false)?;
@@ -421,26 +380,14 @@ pub unsafe fn sift_rs_r3_eval_pages(
         if range_copy {
             let mut range = *plan;
             range.mcxt = pg_mcxt_current();
-            let res = eval_pages_rs(
-                &raw mut range,
-                vis,
-                verify,
-                arg,
-                page_fn,
-                step_fn,
-                fnarg,
-                next,
-                next_arg,
-            );
+            let res = eval_pages_rs(&raw mut range, vis, verify, arg, page_fn, step_fn, fnarg, next, next_arg);
             if res.is_ok() {
                 (*plan).stats = range.stats;
             }
             res_out_to_status(res, out_n, err)
         } else {
             res_out_to_status(
-                eval_pages_rs(
-                    plan, vis, verify, arg, page_fn, step_fn, fnarg, next, next_arg,
-                ),
+                eval_pages_rs(plan, vis, verify, arg, page_fn, step_fn, fnarg, next, next_arg),
                 out_n,
                 err,
             )
@@ -463,17 +410,7 @@ pub unsafe fn sift_rs_r3_eval_count_ranges(
         let r = if !p.heap && p.bridge.is_null() && p.npleaf == 0 && p.nmhit == 0 && p.nattrs == 0 {
             count_visible_rs(plan, vis, next, next_arg)
         } else {
-            eval_pages_rs(
-                plan,
-                vis,
-                verify,
-                arg,
-                None,
-                None,
-                ptr::null_mut(),
-                next,
-                next_arg,
-            )
+            eval_pages_rs(plan, vis, verify, arg, None, None, ptr::null_mut(), next, next_arg)
         };
         res_out_to_status(r, out_n, err)
     }

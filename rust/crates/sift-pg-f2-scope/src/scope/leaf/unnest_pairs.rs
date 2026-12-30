@@ -17,11 +17,7 @@ pub(crate) unsafe fn t_pg_node_pred(a0: *const c_void, b0: *const c_void, kind: 
     let node = a0.cast_mut();
     unsafe {
         match kind {
-            0 => {
-                primitive::NodesEqual::new(node, b0.cast_mut())
-                    .query()
-                    .result
-            }
+            0 => primitive::NodesEqual::new(node, b0.cast_mut()).query().result,
             1 => primitive::QuietNode::new(node.cast()).query().result,
             2 => primitive::RaisingNode::new(node.cast()).query().result,
             3 => primitive::HasExecParam::new(node.cast()).query().result,
@@ -29,11 +25,7 @@ pub(crate) unsafe fn t_pg_node_pred(a0: *const c_void, b0: *const c_void, kind: 
             5 => primitive::CellExprAllowed::new(node.cast()).query().result,
             6 => primitive::ContainsSubplans::new(node.cast()).query().result,
             7 => primitive::ContainsVolatile::new(node.cast()).query().result,
-            8 => {
-                primitive::DeterministicCollation::new(a0 as usize as u32)
-                    .query()
-                    .result
-            }
+            8 => primitive::DeterministicCollation::new(a0 as usize as u32).query().result,
             _ => primitive::ContainsVariable::new(node.cast()).query().result,
         }
     }
@@ -55,14 +47,7 @@ sift_pg_base::pg_plain_fns! {
 unsafe fn t_same_lookup(ast: *const CSiftAggState, a_id: c_int, b_id: c_int) -> bool {
     let la = unsafe { leaf::custom_scan::ListNth::new(1, a_id, ast as *mut _).query() };
     let ra = unsafe { leaf::custom_scan::ListNth::new(1, b_id, ast as *mut _).query() };
-    if !la.flag0
-        || !ra.flag0
-        || la.oid0 != ra.oid0
-        || !la.flag1
-        || !ra.flag1
-        || la.oid1 == 0
-        || la.oid1 != ra.oid1
-    {
+    if !la.flag0 || !ra.flag0 || la.oid0 != ra.oid0 || !la.flag1 || !ra.flag1 || la.oid1 == 0 || la.oid1 != ra.oid1 {
         return false;
     }
     if !unsafe { t_same_lexpr(la.arg0, ra.arg0) && t_same_lexpr(la.arg1.cast(), ra.arg1.cast()) } {
@@ -85,24 +70,10 @@ unsafe fn t_same_lookup(ast: *const CSiftAggState, a_id: c_int, b_id: c_int) -> 
     }
     true
 }
-pub(crate) unsafe fn t_pg_same_expr(
-    ast: *const CSiftAggState,
-    a0: *mut c_void,
-    b0: *mut c_void,
-) -> bool {
+pub(crate) unsafe fn t_pg_same_expr(ast: *const CSiftAggState, a0: *mut c_void, b0: *mut c_void) -> bool {
     unsafe {
-        let x = leaf::custom_scan::LeafCExprMut {
-            index0: 1,
-            arg0: a0.cast(),
-            ..Default::default()
-        }
-        .query();
-        let y = leaf::custom_scan::LeafCExprMut {
-            index0: 1,
-            arg0: b0.cast(),
-            ..Default::default()
-        }
-        .query();
+        let x = leaf::custom_scan::LeafCExprMut { index0: 1, arg0: a0.cast(), ..Default::default() }.query();
+        let y = leaf::custom_scan::LeafCExprMut { index0: 1, arg0: b0.cast(), ..Default::default() }.query();
         if x.flag1 || y.flag1 || !t_pg_node_pred(x.arg0.cast(), y.arg0.cast(), 0) {
             return false;
         }
@@ -150,9 +121,7 @@ pub(crate) unsafe fn t_pg_same_resid(
             ..Default::default()
         }
         .query();
-        if !(t_pg_node_pred(m.arg0.cast(), ptr::null(), 6)
-            || t_pg_node_pred(cr.arg0.cast(), ptr::null(), 6))
-        {
+        if !(t_pg_node_pred(m.arg0.cast(), ptr::null(), 6) || t_pg_node_pred(cr.arg0.cast(), ptr::null(), 6)) {
             return t_pg_node_pred(m.arg0.cast(), cr.arg0.cast(), 0);
         }
         t_pg_node_pred(m.arg0.cast(), ptr::null(), 5)
@@ -184,14 +153,7 @@ pub(crate) unsafe fn t_pg_arm_unwrap(
 #[inline]
 pub(crate) unsafe fn t_pg_tle_expr(tl: *const c_void, att: c_int) -> *const c_void {
     {
-        let a = unsafe {
-            leaf::primitives::GetTleByResno {
-                index0: att,
-                flag0: true,
-                arg0: tl as *mut _,
-            }
-            .query()
-        };
+        let a = unsafe { leaf::primitives::GetTleByResno { index0: att, flag0: true, arg0: tl as *mut _ }.query() };
         a.arg0.cast()
     }
 }
@@ -210,14 +172,13 @@ pub(crate) unsafe fn t_pg_unique_id(
         *ok_out = false;
         return Ok(());
     }
-    let rm = crate::scope::leaf::call_host_init(
-        leaf::primitives::RelationGetDescr::new(sr.heap.cast()),
-        |r, e| unsafe { r.call(e) },
-    )?;
-    let tc = crate::scope::leaf::call_host_init(
-        leaf::primitives::LookupTypeCache::new(5, typid),
-        |r, e| unsafe { r.call(e) },
-    )?;
+    let rm =
+        crate::scope::leaf::call_host_init(leaf::primitives::RelationGetDescr::new(sr.heap.cast()), |r, e| unsafe {
+            r.call(e)
+        })?;
+    let tc = crate::scope::leaf::call_host_init(leaf::primitives::LookupTypeCache::new(5, typid), |r, e| unsafe {
+        r.call(e)
+    })?;
     let uq = crate::scope::leaf::call_host_init(
         leaf::custom_scan::AggUniqueColumn::new(rm.oid0, tc.oid0, att),
         |r, e| unsafe { r.call(e) },
@@ -226,10 +187,7 @@ pub(crate) unsafe fn t_pg_unique_id(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn t_pg_node_natts(
-    ps: *mut sift_abi::handles::PlanState,
-    td_out: *mut *mut c_void,
-) -> c_int {
+pub(crate) unsafe fn t_pg_node_natts(ps: *mut sift_abi::handles::PlanState, td_out: *mut *mut c_void) -> c_int {
     unsafe {
         let a = leaf::custom_scan::ExecGetResultType::new(ps.cast()).query();
         sift_pg_base::guard::write_opt(td_out, a.arg0.cast());
@@ -288,9 +246,7 @@ pub(crate) unsafe fn t_pg_fold_new(
     let req = leaf::custom_scan::TwoFoldNew::new(spec as *mut _, inputs, fcx.cast(), pcx, desc);
     Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?.arg0)
 }
-pub(crate) unsafe fn new_probe(
-    desc: *mut PgTupleDesc,
-) -> Result<*mut HostSlot, sift_host::SiftError> {
+pub(crate) unsafe fn new_probe(desc: *mut PgTupleDesc) -> Result<*mut HostSlot, sift_host::SiftError> {
     let req = leaf::custom_scan::MakeSingleTupleTableSlot::new(desc);
     let slot = call_host_init(req, |r, e| unsafe { r.call(e) })?;
     let init = leaf::custom_scan::ExecStoreAllNullTuple::new(slot.arg0.cast());
@@ -314,9 +270,7 @@ pub(crate) unsafe fn t_pg_genkeys_new(
     spec: *const CSiftAggSpec,
 ) -> Result<*mut sift_abi::handles::SiftAggGenKeys, sift_host::SiftError> {
     let req = leaf::custom_scan::AggGenkeysNew::new(cx, spec as *mut _);
-    Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?
-        .arg0
-        .cast())
+    Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?.arg0.cast())
 }
 pub(crate) unsafe fn t_pg_genkeys_intern(
     codes: *mut sift_abi::handles::SiftAggGenKeys,

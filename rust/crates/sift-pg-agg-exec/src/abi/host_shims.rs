@@ -40,9 +40,7 @@ pub unsafe fn sift_host_numeric_cmp(a: usize, b: usize) -> c_int {
     unsafe extern "C" {
         fn numeric_cmp(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
     }
-    unsafe {
-        c_try(|| DirectFunctionCall2Coll(numeric_cmp, 0, a as u64, b as u64) as i32).unwrap_or(0)
-    }
+    unsafe { c_try(|| DirectFunctionCall2Coll(numeric_cmp, 0, a as u64, b as u64) as i32).unwrap_or(0) }
 }
 pub unsafe fn sift_host_numeric_hash(a: usize) -> u32 {
     unsafe extern "C" {
@@ -147,12 +145,6 @@ pub unsafe extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, sc
             cursor: 0,
             pad: 0,
         };
-        DirectFunctionCall3Coll(
-            numeric_recv,
-            0,
-            (&raw mut wire) as usize as u64,
-            0,
-            (-1i32) as u32 as u64,
-        )
+        DirectFunctionCall3Coll(numeric_recv, 0, (&raw mut wire) as usize as u64, 0, (-1i32) as u32 as u64)
     }
 }

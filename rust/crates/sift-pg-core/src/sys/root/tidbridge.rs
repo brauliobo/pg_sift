@@ -1,6 +1,5 @@
 use super::{
-    SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, host_alloc_in,
-    host_free_ptr, host_grow_copy,
+    SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, host_alloc_in, host_free_ptr, host_grow_copy,
 };
 use core::mem::{align_of, size_of};
 use core::ptr;
@@ -27,8 +26,8 @@ pub(super) const SIFT_TIDP_ARRAY: u8 = 0;
 pub(super) const SIFT_TIDP_BITMAP: u8 = 1;
 pub(super) const SIFT_TIDP_LOSSY: u8 = 2;
 pub use sift_pg_base::abi::engine::{
-    SiftTidBridge, SiftTidBridgeMap, SiftTidBridgePage, SiftTidBridgePending, SiftTidBridgeSB,
-    SiftTidProbe, SiftTidRowLoc,
+    SiftTidBridge, SiftTidBridgeMap, SiftTidBridgePage, SiftTidBridgePending, SiftTidBridgeSB, SiftTidProbe,
+    SiftTidRowLoc,
 };
 #[inline]
 pub(super) fn page_of(blk: u32) -> usize {
@@ -83,11 +82,7 @@ unsafe fn map_put(mcxt: *mut HostMemCtx, m: &mut SiftTidBridgeMap, key: u32, val
     unsafe {
         if m.key.is_null() || ((m.n as u64) + 1) * 2 > (m.mask as u64) + 1 {
             let old = *m;
-            let slots: usize = if old.key.is_null() {
-                64
-            } else {
-                2 * ((old.mask as usize) + 1)
-            };
+            let slots: usize = if old.key.is_null() { 64 } else { 2 * ((old.mask as usize) + 1) };
             let bytes = slots * size_of::<u32>();
             let new_key = host_alloc_in(mcxt, bytes, align_of::<u32>(), false).cast::<u32>();
             let new_val = host_alloc_in(mcxt, bytes, align_of::<u32>(), false).cast::<u32>();
@@ -128,26 +123,13 @@ pub(super) fn map_free(m: &mut SiftTidBridgeMap) {
             host_free_ptr(m.val.cast());
         }
     }
-    *m = SiftTidBridgeMap {
-        key: ptr::null_mut(),
-        val: ptr::null_mut(),
-        mask: 0,
-        n: 0,
-    };
+    *m = SiftTidBridgeMap { key: ptr::null_mut(), val: ptr::null_mut(), mask: 0, n: 0 };
 }
 fn map_bytes(m: &SiftTidBridgeMap) -> usize {
-    if m.key.is_null() {
-        0
-    } else {
-        ((m.mask as usize) + 1) * 2 * size_of::<u32>()
-    }
+    if m.key.is_null() { 0 } else { ((m.mask as usize) + 1) * 2 * size_of::<u32>() }
 }
 fn bridge_bytes(br: &SiftTidBridge) -> usize {
-    let pblk_sz = if br.pblk.is_null() {
-        0
-    } else {
-        size_of::<u32>()
-    };
+    let pblk_sz = if br.pblk.is_null() { 0 } else { size_of::<u32>() };
     (br.npages as usize) * (size_of::<SiftTidBridgePage>() + pblk_sz)
         + (br.array_len as usize) * size_of::<u16>()
         + (br.bm_len as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>()
@@ -168,24 +150,14 @@ pub(super) fn row_count(row: &[u64; SIFT_OFFMASK_WORDS]) -> u32 {
     row.iter().map(|&w| w.count_ones()).sum()
 }
 fn page_count(br: &SiftTidBridge, p: &SiftTidBridgePage) -> u32 {
-    if p.kind == SIFT_TIDP_ARRAY {
-        p.n as u32
-    } else {
-        row_count(unsafe { &*br.bm_pool.add(p.payload_off as usize) })
-    }
+    if p.kind == SIFT_TIDP_ARRAY { p.n as u32 } else { row_count(unsafe { &*br.bm_pool.add(p.payload_off as usize) }) }
 }
-unsafe fn ensure_bridge_cap<T>(
-    mcxt: *mut HostMemCtx,
-    ptr: &mut *mut T,
-    len: u32,
-    cap: &mut u32,
-) -> bool {
+unsafe fn ensure_bridge_cap<T>(mcxt: *mut HostMemCtx, ptr: &mut *mut T, len: u32, cap: &mut u32) -> bool {
     if len < *cap {
         return true;
     }
     let new_cap = cap.saturating_mul(2).max(64);
-    if !unsafe { crate::sys::root::filter::grow_c_array(mcxt, ptr, len as usize, new_cap as usize) }
-    {
+    if !unsafe { crate::sys::root::filter::grow_c_array(mcxt, ptr, len as usize, new_cap as usize) } {
         return false;
     }
     *cap = new_cap;
@@ -228,12 +200,8 @@ fn alloc_page_slot(br: &mut SiftTidBridge, blk: u32) -> u32 {
             return NONE;
         }
         if grow || br.pblk.is_null() {
-            if !crate::sys::root::filter::grow_c_array(
-                br.mcxt,
-                &mut br.pblk,
-                br.npages as usize,
-                br.page_cap as usize,
-            ) {
+            if !crate::sys::root::filter::grow_c_array(br.mcxt, &mut br.pblk, br.npages as usize, br.page_cap as usize)
+            {
                 return NONE;
             }
         }
@@ -353,10 +321,7 @@ fn page_add(br: &mut SiftTidBridge, sb_idx: u32, page: usize, rec: u32, off: u16
                 let p = &*br.pages.add(rec as usize);
                 (p.n as usize, p.payload_off as usize)
             };
-            let a = sift_pg_base::guard::opt_slice_mut(
-                br.array_pool.add(payload_off),
-                SIFT_TIDP_ARRAY_MAX,
-            );
+            let a = sift_pg_base::guard::opt_slice_mut(br.array_pool.add(payload_off), SIFT_TIDP_ARRAY_MAX);
             let i = a[..n].partition_point(|&v| v < off);
             if i < n && a[i] == off {
                 return;
@@ -444,25 +409,14 @@ fn add_entry(br: &mut SiftTidBridge, key: u64, has: u32, score: f32, loc: SiftTi
         }
         if br.npending == br.pending_cap {
             let new_cap = (br.pending_cap.saturating_mul(2)).max(64);
-            if !crate::sys::root::filter::grow_c_array(
-                br.mcxt,
-                &mut br.pending,
-                br.npending as usize,
-                new_cap as usize,
-            ) {
+            if !crate::sys::root::filter::grow_c_array(br.mcxt, &mut br.pending, br.npending as usize, new_cap as usize)
+            {
                 return;
             }
             br.pending_cap = new_cap;
         }
         let idx = br.npending as usize;
-        *br.pending.add(idx) = SiftTidBridgePending {
-            key,
-            loc,
-            score,
-            seq: br.npending as u32,
-            has,
-            pad: 0,
-        };
+        *br.pending.add(idx) = SiftTidBridgePending { key, loc, score, seq: br.npending as u32, has, pad: 0 };
         br.npending += 1;
     }
 }
@@ -544,11 +498,7 @@ pub unsafe fn sift_tidbridge_add_page_mask(br: *mut SiftTidBridge, blk: u32, off
             br.ntids += n as u64;
             r
         } else {
-            let r = if br.hot_blk == blk {
-                br.hot_page
-            } else {
-                map_find(&br.page_map, blk)
-            };
+            let r = if br.hot_blk == blk { br.hot_page } else { map_find(&br.page_map, blk) };
             if (*br.pages.add(r as usize)).kind == SIFT_TIDP_ARRAY {
                 if over_budget(br) {
                     page_lossy(br, sb_idx, page, r);
@@ -574,21 +524,11 @@ pub unsafe fn sift_tidbridge_add_page_mask(br: *mut SiftTidBridge, blk: u32, off
 pub unsafe extern "C" fn sift_tidbridge_add_score(br: *mut SiftTidBridge, key: u64, score: f32) {
     unsafe {
         if let Some(br) = br.as_mut() {
-            add_entry(
-                br,
-                key,
-                SIFT_TBR_HAS_SCORES,
-                score,
-                SiftTidRowLoc::default(),
-            );
+            add_entry(br, key, SIFT_TBR_HAS_SCORES, score, SiftTidRowLoc::default());
         }
     }
 }
-pub unsafe extern "C" fn sift_tidbridge_add_rowloc(
-    br: *mut SiftTidBridge,
-    key: u64,
-    loc: SiftTidRowLoc,
-) {
+pub unsafe extern "C" fn sift_tidbridge_add_rowloc(br: *mut SiftTidBridge, key: u64, loc: SiftTidRowLoc) {
     if let Some(br) = unsafe { br.as_mut() } {
         add_entry(br, key, SIFT_TBR_HAS_ROWLOC, 0.0, loc);
     }

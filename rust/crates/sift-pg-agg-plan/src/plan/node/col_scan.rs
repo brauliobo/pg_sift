@@ -33,19 +33,13 @@ impl ColScanHost for ColScanBridge {
         Ok((use_or, oid, args))
     }
     fn ix_op_in_opfamily(&mut self, ix: PgPtr, k: usize, opno: u32) -> Result<bool, Self::Err> {
-        sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_col_member(ix as _, k, opno, output, eb)
-        })
+        sift_pg_base::guard::host_out(false, |output, eb| unsafe { sift_col_member(ix as _, k, opno, output, eb) })
     }
     fn ix_has_eq_member(&mut self, ix: PgPtr, k: usize, typid: u32) -> Result<bool, Self::Err> {
-        sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_col_equality(ix as _, k, typid, output, eb)
-        })
+        sift_pg_base::guard::host_out(false, |output, eb| unsafe { sift_col_equality(ix as _, k, typid, output, eb) })
     }
     fn commutator(&mut self, opno: u32) -> Result<u32, Self::Err> {
-        sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-            sift_col_commute(opno, output, eb)
-        })
+        sift_pg_base::guard::host_out(0, |output, eb| unsafe { sift_col_commute(opno, output, eb) })
     }
     fn expr_refs_rel(&mut self, root: PgPtr, expr: PgPtr, relid: u32) -> Result<bool, Self::Err> {
         sift_pg_base::guard::host_out(false, |output, eb| unsafe {

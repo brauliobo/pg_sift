@@ -18,11 +18,7 @@ pub fn pgk_word_rec_size(s: &CSiftParGroupSpec, partial: bool) -> u32 {
     };
     8 * words
 }
-pub unsafe fn pgk_batch_bytes(
-    sp: &CSiftParGroupSpec,
-    b: *const CSiftParGroupBatch,
-    strbytes: &mut usize,
-) -> u64 {
+pub unsafe fn pgk_batch_bytes(sp: &CSiftParGroupSpec, b: *const CSiftParGroupBatch, strbytes: &mut usize) -> u64 {
     unsafe {
         let (s, batch) = (sp, &*b);
         let base_rec = if s.strs != 0 {
@@ -61,13 +57,7 @@ unsafe fn radix_reserve_local(o: *mut CRadixOut, part: u32, len: u32) -> *mut u8
         ro.line[pi].0.as_mut_ptr().add(fill as usize)
     }
 }
-unsafe fn put_words(
-    o: *mut CRadixOut,
-    part: u32,
-    sp: &CSiftParGroupSpec,
-    partial: bool,
-    r: &CSiftParGroupRow,
-) -> bool {
+unsafe fn put_words(o: *mut CRadixOut, part: u32, sp: &CSiftParGroupSpec, partial: bool, r: &CSiftParGroupRow) -> bool {
     unsafe {
         let words = (pgk_word_rec_size(sp, partial) / 8) as usize;
         let dst = radix_reserve_local(o, part, (8 * words) as u32).cast::<u64>();
@@ -112,11 +102,7 @@ unsafe fn put_mixed(
             let text = is_str(sp, j);
             let t = r.str_vals[j];
             let body = if text { pad8(t.len) as usize } else { 0 };
-            let hdr = if text {
-                (u64::from(t.len) << 32) | u64::from(hv)
-            } else {
-                r.key[j]
-            };
+            let hdr = if text { (u64::from(t.len) << 32) | u64::from(hv) } else { r.key[j] };
             sift_pg_base::guard::copy_opt(hdr.to_ne_bytes().as_ptr(), q, 8);
             q = q.add(8);
             if body > 0 {
@@ -269,16 +255,8 @@ pub unsafe fn pgk_cmp(s: &CSiftParGroupSpec, a: CSiftParGroupKey, b: CSiftParGro
                         Ordering::Less
                     }
                 } else {
-                    let xb = if x.len == 0 {
-                        &[]
-                    } else {
-                        crate::guard::opt_slice(x.p, x.len as usize)
-                    };
-                    let yb = if y.len == 0 {
-                        &[]
-                    } else {
-                        crate::guard::opt_slice(y.p, y.len as usize)
-                    };
+                    let xb = if x.len == 0 { &[] } else { crate::guard::opt_slice(x.p, x.len as usize) };
+                    let yb = if y.len == 0 { &[] } else { crate::guard::opt_slice(y.p, y.len as usize) };
                     xb.cmp(yb)
                 }
             };

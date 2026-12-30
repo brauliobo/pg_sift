@@ -5,8 +5,8 @@ use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
 use sift_abi::pg::BLCKSZ;
 use sift_f2_preagg::assemble::gran_cell_count;
 use sift_f2_preagg::wire::{
-    PreaggCubeDesc, PreaggGroupHdr, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES,
-    SIFT_PREAGG_MAX_SKETCHES, WireLayout, detect_wire_layout,
+    PreaggCubeDesc, PreaggGroupHdr, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES, WireLayout,
+    detect_wire_layout,
 };
 const SIFT_PAG_CELL_COUNTS_MAGIC: u32 = 0x4343_4150; // "PACC"
 const SIFT_PAG_CELL_COUNTS_VERSION: u16 = 1;
@@ -30,7 +30,9 @@ use crate::shared::SiftPreaggCubeDesc;
 const SIFT_PAG_CUBE_META_VER1_SIZE: usize = 56;
 use crate::f2::consts::{SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY};
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
-pub use sift_f2_preagg::meta_abi_types::{SiftPreaggCellCountsHdr, SiftPreaggCubeMeta, SiftPreaggFamilyMetaHdr, SiftPreaggGranCount, SiftPreaggRouteInput};
+pub use sift_f2_preagg::meta_abi_types::{
+    SiftPreaggCellCountsHdr, SiftPreaggCubeMeta, SiftPreaggFamilyMetaHdr, SiftPreaggGranCount, SiftPreaggRouteInput,
+};
 /// C-ABI mirror of `SiftPreaggFamilyMeta` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -205,10 +207,7 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
                 size_of::<SiftPreaggSecHdr>(),
             );
 
-            if phdr.magic != SIFT_PREAGG_MAGIC
-                || phdr.ncubes != hdr.ncubes
-                || phdr.ngranules != hdr.ngranules
-            {
+            if phdr.magic != SIFT_PREAGG_MAGIC || phdr.ncubes != hdr.ncubes || phdr.ngranules != hdr.ngranules {
                 return false;
             }
         }
@@ -241,11 +240,7 @@ pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: *const SiftPreaggCubeDe
             _ => continue,
         };
         mask |= bit;
-        mask |= if kind >= SIFT_PDIM_DATE_DAY {
-            SIFT_CFAM_CAL_DATE_SRC
-        } else {
-            SIFT_CFAM_CAL_TS_SRC
-        };
+        mask |= if kind >= SIFT_PDIM_DATE_DAY { SIFT_CFAM_CAL_DATE_SRC } else { SIFT_CFAM_CAL_TS_SRC };
     }
     mask
 }
@@ -295,20 +290,13 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             return ptr::null_mut();
         };
         let len = raw.len();
-        if hdr.magic != SIFT_PREAGG_MAGIC
-            || hdr.ncubes < 1
-            || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
-        {
+        if hdr.magic != SIFT_PREAGG_MAGIC || hdr.ncubes < 1 || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES {
             return ptr::null_mut();
         }
         let nc = usize::from(hdr.ncubes);
         let ng = hdr.ngranules as usize;
         let cd_size = layout.cube_desc_wire_size();
-        let dist_bytes = if hdr.dist_off > 0 && hdr.dist_off < pag_len {
-            pag_len - hdr.dist_off
-        } else {
-            0
-        };
+        let dist_bytes = if hdr.dist_off > 0 && hdr.dist_off < pag_len { pag_len - hdr.dist_off } else { 0 };
         let mut r_cds = Vec::with_capacity(nc);
         let mut total_dist_cubes = 0u64;
         for k in 0..nc {
@@ -324,8 +312,7 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             }
             r_cds.push(rcd);
         }
-        let total_bytes =
-            size_of::<SiftPreaggFamilyMetaHdr>() + nc * size_of::<SiftPreaggCubeMeta>();
+        let total_bytes = size_of::<SiftPreaggFamilyMetaHdr>() + nc * size_of::<SiftPreaggCubeMeta>();
         let buf = host_alloc_bytes(total_bytes, true);
         if buf.is_null() {
             return ptr::null_mut();
@@ -343,8 +330,7 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
         };
         let cubes_out: &mut [SiftPreaggCubeMeta] = super::write_pod_and_tail(buf, &mhdr, nc);
         for (k, rcd) in r_cds.iter().enumerate() {
-            let (cell_count, cells_bytes) =
-                sift_f2_preagg::wire::cube::cube_dir_totals(rcd, layout, raw, ng as u32);
+            let (cell_count, cells_bytes) = sift_f2_preagg::wire::cube::cube_dir_totals(rcd, layout, raw, ng as u32);
             let dist_share = if (rcd.ndistinct > 0 || rcd.nsketches > 0) && total_dist_cubes > 0 {
                 dist_bytes / total_dist_cubes
             } else {
@@ -354,11 +340,7 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
                 + u64::from(rcd.nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64)
                 + cells_bytes
                 + dist_share;
-            let elem_count = if !cube_elems.is_null() {
-                *cube_elems.add(k)
-            } else {
-                0
-            };
+            let elem_count = if !cube_elems.is_null() { *cube_elems.add(k) } else { 0 };
             let cal_transforms = sift_preagg_cube_cal_transforms(rcd);
             let state_caps = sift_preagg_cube_state_caps(rcd, hdr.flags, ncond_preds);
             let dims_hash = sift_preagg_cube_dims_hash(rcd);
@@ -404,9 +386,7 @@ pub unsafe extern "C" fn sift_preagg_family_meta_decode(
         let Some(hdr) = super::read_sec_pod::<SiftPreaggFamilyMetaHdr>(raw, len) else {
             return false;
         };
-        if hdr.magic != SIFT_PAG_FAMILY_META_MAGIC
-            || hdr.ncubes < 1
-            || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
+        if hdr.magic != SIFT_PAG_FAMILY_META_MAGIC || hdr.ncubes < 1 || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
         {
             return false;
         }
@@ -557,25 +537,13 @@ pub unsafe extern "C" fn sift_preagg_family_meta_scale(fm: *mut SiftPreaggFamily
     }
 }
 pub fn sift_preagg_cube_route_cost(c: &SiftPreaggCubeMeta, r: &SiftPreaggRouteInput) -> f64 {
-    let sel = if r.granule_grain {
-        r.selectivity.clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let projected_compressed_bytes =
-        ((c.stream_bytes as f64) * sel) / (PreaggGroupHdr::WIRE_SIZE as f64);
+    let sel = if r.granule_grain { r.selectivity.clamp(0.0, 1.0) } else { 1.0 };
+    let projected_compressed_bytes = ((c.stream_bytes as f64) * sel) / (PreaggGroupHdr::WIRE_SIZE as f64);
     let candidate_cells = (c.cell_count as f64) * sel;
-    let output_groups = if r.groups > 0.0 {
-        r.groups.min(candidate_cells.max(1.0))
-    } else {
-        0.0
-    };
+    let output_groups = if r.groups > 0.0 { r.groups.min(candidate_cells.max(1.0)) } else { 0.0 };
     let uncovered_source_work = r.uncovered_rows + (r.uncovered_preds as f64) * 1000.0;
-    let membership_lookup_work = (if r.has_scope {
-        candidate_cells * 0.5
-    } else {
-        0.0
-    }) + (if r.has_lookup { candidate_cells } else { 0.0 });
+    let membership_lookup_work =
+        (if r.has_scope { candidate_cells * 0.5 } else { 0.0 }) + (if r.has_lookup { candidate_cells } else { 0.0 });
     projected_compressed_bytes
         + candidate_cells
         + output_groups

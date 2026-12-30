@@ -61,14 +61,10 @@ impl TouchedStorage for PgTouchedStorage {
         let buf = if let Some(ops) = host {
             let p = unsafe {
                 let cx = (ops.txn_cx)();
-                host_alloc(cx, chunk_bytes, align_of::<TouchedRowSlot>(), false)
-                    .cast::<TouchedRowSlot>()
+                host_alloc(cx, chunk_bytes, align_of::<TouchedRowSlot>(), false).cast::<TouchedRowSlot>()
             };
             if p.is_null() {
-                return Err(SiftError::oom(
-                    "out of memory allocating row-lock touched chunk",
-                    String::new(),
-                ));
+                return Err(SiftError::oom("out of memory allocating row-lock touched chunk", String::new()));
             }
             ChunkBuf::Pg(p)
         } else {
@@ -116,10 +112,7 @@ impl TouchedStorage for PgTouchedStorage {
                 host_alloc(cx, bytes, align_of::<u32>(), true).cast::<u32>()
             };
             if p.is_null() {
-                return Err(SiftError::oom(
-                    "out of memory allocating row-lock touched index",
-                    String::new(),
-                ));
+                return Err(SiftError::oom("out of memory allocating row-lock touched index", String::new()));
             }
             IxBuf::Pg { ptr: p, cap }
         } else {
@@ -194,8 +187,7 @@ pub fn sift_rs_touched_cx_gone() {
 pub fn collect_staged_tids_for(loc: RelFileLocator, dst: &mut [u64]) -> u32 {
     TOUCHED.with(|cell| cell.borrow().collect_staged_tids(loc, dst))
 }
-pub type SpillWriteCb =
-    unsafe fn(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus;
+pub type SpillWriteCb = unsafe fn(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus;
 pub unsafe fn sift_rs_touched_add_by(
     k: *const RowLockKey,
     part_id: u64,
@@ -216,21 +208,13 @@ pub unsafe fn sift_rs_touched_add_by(
         let spill_batch = if can_spill && spill_cb.is_some() {
             TOUCHED.with(|cell| {
                 let mut tbl = cell.borrow_mut();
-                if tbl.should_spill(sub) {
-                    Some(tbl.take_spill_batch())
-                } else {
-                    None
-                }
+                if tbl.should_spill(sub) { Some(tbl.take_spill_batch()) } else { None }
             })
         } else {
             None
         };
         if let (Some(batch), Some(cb)) = (spill_batch, spill_cb) {
-            let c_batch: Vec<CSiftTouched> = batch
-                .iter()
-                .copied()
-                .map(crate::common::CSiftTouched::from)
-                .collect();
+            let c_batch: Vec<CSiftTouched> = batch.iter().copied().map(crate::common::CSiftTouched::from).collect();
             let mut local_eb = SiftErrBuf::default();
             let st = cb(c_batch.as_ptr(), c_batch.len() as u32, &mut local_eb);
             if st != SiftStatus::Ok {
@@ -244,14 +228,7 @@ pub unsafe fn sift_rs_touched_add_by(
                 let _ = (ops.cache_room)(room_need);
             }
         }
-        TOUCHED.with(|cell| {
-            cell.borrow_mut().insert_unchecked(TouchedSpillRec {
-                key,
-                part_id,
-                xid,
-                subxid: sub,
-            })
-        })?;
+        TOUCHED.with(|cell| cell.borrow_mut().insert_unchecked(TouchedSpillRec { key, part_id, xid, subxid: sub }))?;
         sift_pg_base::guard::write_opt(added_out, true);
         Ok(())
     }
@@ -298,11 +275,7 @@ pub fn sift_touched_at(i: u32) -> CSiftTouched {
 pub fn sift_touched_key(i: u32) -> RowLockKey {
     TOUCHED.with(|cell| {
         let tbl = cell.borrow();
-        if (i as usize) < tbl.ntouched {
-            tbl.key_of(tbl.row_at(i as usize))
-        } else {
-            RowLockKey::default()
-        }
+        if (i as usize) < tbl.ntouched { tbl.key_of(tbl.row_at(i as usize)) } else { RowLockKey::default() }
     })
 }
 pub fn sift_touched_sub_first(sub: u32) -> i32 {
@@ -311,12 +284,7 @@ pub fn sift_touched_sub_first(sub: u32) -> i32 {
         tbl.find_sub(sub).map(|p| tbl.subs[p].head).unwrap_or(-1)
     })
 }
-pub unsafe fn sift_touched_sub_of(
-    loc: *const RelFileLocator,
-    part_id: u64,
-    sub: u32,
-    n_out: &mut u32,
-) -> *mut u32 {
+pub unsafe fn sift_touched_sub_of(loc: *const RelFileLocator, part_id: u64, sub: u32, n_out: &mut u32) -> *mut u32 {
     unsafe {
         *n_out = 0;
         let Some(&loc_ref) = loc.as_ref() else {

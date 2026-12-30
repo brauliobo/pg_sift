@@ -43,10 +43,9 @@ pub fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Erro
     let has_limit = om[1] != 0;
     let frac = f64::from_bits(om[2]);
 
-    let (total, startup, sorted) =
-        crate::agg_join::host::scan_best_paths(h, pathlist, true, |host, a, b| {
-            Ok(host.ext0(ER_EXT_OWN_PATHS_META, a, b, 1)?[0] as i64)
-        })?;
+    let (total, startup, sorted) = crate::agg_join::host::scan_best_paths(h, pathlist, true, |host, a, b| {
+        Ok(host.ext0(ER_EXT_OWN_PATHS_META, a, b, 1)?[0] as i64)
+    })?;
     if total == 0 {
         return Ok(0);
     }
@@ -57,22 +56,10 @@ pub fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Erro
         return h.list_make_ptrs(&res);
     }
     let total_rows = f64::from_bits(h.ext0(ER_EXT_OWN_PATHS_META, total, 0, 2)?[0]);
-    let eff_frac = if frac >= 1.0 && total_rows > 0.0 {
-        (frac / total_rows).min(1.0)
-    } else {
-        frac
-    };
-    crate::agg_join::host::finish_fractional_paths(
-        h,
-        pathlist,
-        true,
-        total,
-        startup,
-        sorted,
-        |host, a, b| {
-            Ok(host.ext_u64(ER_EXT_OWN_PATHS_META, a, b, 3, &[eff_frac.to_bits()])?[0] as i64)
-        },
-    )
+    let eff_frac = if frac >= 1.0 && total_rows > 0.0 { (frac / total_rows).min(1.0) } else { frac };
+    crate::agg_join::host::finish_fractional_paths(h, pathlist, true, total, startup, sorted, |host, a, b| {
+        Ok(host.ext_u64(ER_EXT_OWN_PATHS_META, a, b, 3, &[eff_frac.to_bits()])?[0] as i64)
+    })
 }
 
 fn join_outer_keys_non_null<H: JoinHost>(
@@ -98,13 +85,9 @@ fn join_outer_keys_non_null<H: JoinHost>(
         }
         let lv = h.pull_varnos(root, oi[2])?;
         let rv = h.pull_varnos(root, oi[3])?;
-        let da = if lv.is_subset(o_rels)
-            && !rv.overlaps(o_rels)
-            && (!lv.is_empty() || !rv.is_empty())
-        {
+        let da = if lv.is_subset(o_rels) && !rv.overlaps(o_rels) && (!lv.is_empty() || !rv.is_empty()) {
             oi[2]
-        } else if rv.is_subset(o_rels) && !lv.overlaps(o_rels) && (!lv.is_empty() || !rv.is_empty())
-        {
+        } else if rv.is_subset(o_rels) && !lv.overlaps(o_rels) && (!lv.is_empty() || !rv.is_empty()) {
             oi[3]
         } else {
             return Ok(false);
@@ -118,8 +101,7 @@ fn join_outer_keys_non_null<H: JoinHost>(
         } else {
             false
         };
-        if !att_nn && !(vnn && h.ext_u64(ER_EXT_OUTER_KEY_NN, root, da, 1, &[o_rels_bms])?[0] != 0)
-        {
+        if !att_nn && !(vnn && h.ext_u64(ER_EXT_OUTER_KEY_NN, root, da, 1, &[o_rels_bms])?[0] != 0) {
             return Ok(false);
         }
     }
@@ -168,13 +150,7 @@ fn extract_spine<H: JoinHost>(
             let ko = join_keeps_side(jt, !outer);
             let ks = join_keeps_side(jt, outer);
             let hko = join_keeps_side(jt, true);
-            let sm = h.ext_u64(
-                ER_EXT_SPINE_JOIN_META,
-                p,
-                s,
-                (jk as i32) | ((fact as i32) << 8),
-                &[o],
-            )?;
+            let sm = h.ext_u64(ER_EXT_SPINE_JOIN_META, p, s, (jk as i32) | ((fact as i32) << 8), &[o])?;
             let sfl = sm[0];
             let of = jk != 1 || (sfl & 1) != 0;
             let m_so = ((sfl >> 1) & 1) != 0;
@@ -192,10 +168,7 @@ fn extract_spine<H: JoinHost>(
 
             let (ne, ar) = if !for_probe && !opi.has_param_info {
                 let ne_v = h.ext_u64(ER_EXT_OUTER_KEY_NN, root, p, 2, &[o_rels_bms])?[0] != 0;
-                let ar_v = !ne_v
-                    && !outer
-                    && of
-                    && h.pg_op(AggJoinOp::DimNonEmpty, root, o_rels_bms, 1)?[0] != 0;
+                let ar_v = !ne_v && !outer && of && h.pg_op(AggJoinOp::DimNonEmpty, root, o_rels_bms, 1)?[0] != 0;
                 (ne_v, ar_v)
             } else {
                 (false, false)
@@ -207,8 +180,7 @@ fn extract_spine<H: JoinHost>(
             } else if jk == 1 {
                 !hko && ar
             } else if jk == 2 {
-                (ar && m_is)
-                    || (ko && !ne && !opi.has_param_info && m_cl && m_only && o_rels.len() == 1)
+                (ar && m_is) || (ko && !ne && !opi.has_param_info && m_cl && m_only && o_rels.len() == 1)
             } else {
                 false
             };
@@ -229,14 +201,7 @@ fn extract_spine<H: JoinHost>(
                 | (u32::from(!elem_rels.is_empty() && o_rels.overlaps(elem_rels)) << 10)
                 | (u32::from(!opi.has_param_info) << 11)
                 | (u32::from(!spi.has_param_info) << 12)
-                | (u32::from(
-                    for_probe
-                        && key_raises
-                        && jk == 0
-                        && outer
-                        && opi.has_param_info
-                        && o_ppi_raises,
-                ) << 13)
+                | (u32::from(for_probe && key_raises && jk == 0 && outer && opi.has_param_info && o_ppi_raises) << 13)
                 | (u32::from(m_so) << 14)
                 | (u32::from(m_is) << 15)
                 | (u32::from(m_cl) << 16)
@@ -284,9 +249,7 @@ pub fn empty_reads_of<H: JoinHost>(
     let mut rp: Vec<i32> = Vec::new();
     let mut ps: Vec<i32> = Vec::with_capacity((reg.len() + par.len()) * 2);
     for &p in reg.iter().chain(par.iter()) {
-        let (off, len) = extract_spine(
-            h, root, p, fact, &elem_rels, for_probe, key_raises, &mut sw, &mut rp,
-        )?;
+        let (off, len) = extract_spine(h, root, p, fact, &elem_rels, for_probe, key_raises, &mut sw, &mut rp)?;
         ps.push(off as i32);
         ps.push(len as i32);
     }
@@ -300,39 +263,17 @@ pub fn empty_reads_of<H: JoinHost>(
     packed_i32.extend_from_slice(&rp);
 
     let flags = i32::from(for_probe) | (i32::from(key_raises) << 1) | (i32::from(want_none) << 2);
-    let r = h.ext(
-        ER_EXT_RS_EMPTY_EVAL,
-        root,
-        0,
-        flags,
-        &[],
-        &packed_i32,
-        &mut [],
-    )?;
+    let r = h.ext(ER_EXT_RS_EMPTY_EVAL, root, 0, flags, &[], &packed_i32, &mut [])?;
     let reads = r[0] as u32;
-    let none_bms = if want_none && reads != EMPTY_UNKNOWN {
-        r[1]
-    } else {
-        0
-    };
-    let pres_bms = if want_pres && reads == EMPTY_NONE {
-        r[2]
-    } else {
-        0
-    };
+    let none_bms = if want_none && reads != EMPTY_UNKNOWN { r[1] } else { 0 };
+    let pres_bms = if want_pres && reads == EMPTY_NONE { r[2] } else { 0 };
     if reads == EMPTY_FIRST && h.ext0(ER_EXT_SUBPLAN_META, root, 0, 0)?[0] != 0 {
         return Ok((EMPTY_UNKNOWN, 0, 0));
     }
     Ok((reads, none_bms, pres_bms))
 }
 
-fn path_probe_key_first<H: JoinHost>(
-    h: &H,
-    root: u64,
-    p: u64,
-    fact: u32,
-    dim_rels: &RelSet,
-) -> Result<bool, H::Error> {
+fn path_probe_key_first<H: JoinHost>(h: &H, root: u64, p: u64, fact: u32, dim_rels: &RelSet) -> Result<bool, H::Error> {
     if p == 0 {
         return Ok(false);
     }
@@ -371,25 +312,18 @@ fn path_probe_key_first<H: JoinHost>(
         let fi = ir.contains(fact) && &or == dim_rels;
         let opi = h.path_info(outer)?;
         let ipi = h.path_info(inner)?;
-        let single_fact_side = if fo {
-            or.is_singleton()
-        } else {
-            ir.is_singleton()
-        };
+        let single_fact_side = if fo { or.is_singleton() } else { ir.is_singleton() };
 
         let mut nest_ok = false;
         if jk == 0 && fo && !opi.has_param_info {
             let mut in_p = inner;
             let in_pi = h.path_info(in_p)?;
-            if in_pi.tag == PTAG_MEMOIZE
-                && h.ext0(ER_EXT_RS_PROBE_KEY_FIRST, root, in_p, 1)?[0] != 0
-            {
+            if in_pi.tag == PTAG_MEMOIZE && h.ext0(ER_EXT_RS_PROBE_KEY_FIRST, root, in_p, 1)?[0] != 0 {
                 in_p = in_pi.subpath_or_list;
             }
             let in_pi2 = h.path_info(in_p)?;
             if in_pi2.tag == PTAG_INDEX && in_pi2.has_param_info {
-                nest_ok =
-                    h.ext_u64(ER_EXT_RS_PROBE_KEY_FIRST, root, in_p, 2, &[fact as u64])?[0] != 0;
+                nest_ok = h.ext_u64(ER_EXT_RS_PROBE_KEY_FIRST, root, in_p, 2, &[fact as u64])?[0] != 0;
             } else if !in_pi2.has_param_info {
                 nest_ok = h.ext_u64(ER_EXT_RS_PROBE_KEY_FIRST, root, p, 3, &[in_p])?[0] != 0;
             }
@@ -404,13 +338,7 @@ fn path_probe_key_first<H: JoinHost>(
             | (u32::from(ir.overlaps(dim_rels)) << 11)
             | (u32::from(ir.contains(fact) && dim_rels.is_subset(&ir)) << 12)
             | (u32::from(or.overlaps(dim_rels)) << 13);
-        let act = h.ext_u64(
-            ER_EXT_RS_PROBE_KEY_FIRST,
-            root,
-            p,
-            0,
-            &[jk as u64, base_flags as u64],
-        )?[0] as i32;
+        let act = h.ext_u64(ER_EXT_RS_PROBE_KEY_FIRST, root, p, 0, &[jk as u64, base_flags as u64])?[0] as i32;
         return match act {
             1 => Ok(true),
             2 => path_probe_key_first(h, root, outer, fact, dim_rels),
@@ -449,11 +377,7 @@ pub fn probe_key_first<H: JoinHost>(
     Ok(true)
 }
 
-pub(crate) fn uncond_contains_equal<H: JoinHost>(
-    h: &H,
-    node: u64,
-    needle: u64,
-) -> Result<bool, H::Error> {
+pub(crate) fn uncond_contains_equal<H: JoinHost>(h: &H, node: u64, needle: u64) -> Result<bool, H::Error> {
     if node == 0 {
         return Ok(false);
     }
@@ -481,30 +405,17 @@ pub(crate) fn uncond_contains_equal<H: JoinHost>(
         NTAG_AND | NTAG_OR => {
             let args = h.pg_op(AggJoinOp::BoolArgs, node, 1, 0)?[0];
             let list = h.list_ptrs(args)?;
-            if let Some(&first) = list.first() {
-                uncond_contains_equal(h, first, needle)
-            } else {
-                Ok(false)
-            }
+            if let Some(&first) = list.first() { uncond_contains_equal(h, first, needle) } else { Ok(false) }
         }
         _ => {
             // Handle BooleanTest
             let bt_arg = h.ext0(ER_EXT_ARM_META, node, 0, 2)?[0];
-            if bt_arg != 0 {
-                uncond_contains_equal(h, bt_arg, needle)
-            } else {
-                Ok(false)
-            }
+            if bt_arg != 0 { uncond_contains_equal(h, bt_arg, needle) } else { Ok(false) }
         }
     }
 }
 
-pub fn arm_case_covered<H: JoinHost>(
-    h: &H,
-    root: u64,
-    cx: u64,
-    rcx: u64,
-) -> Result<bool, H::Error> {
+pub fn arm_case_covered<H: JoinHost>(h: &H, root: u64, cx: u64, rcx: u64) -> Result<bool, H::Error> {
     let cm = h.ext_u64(ER_EXT_ARM_META, root, cx, 3, &[rcx])?;
     if cm[0] == 0 {
         return Ok(false);
@@ -529,12 +440,7 @@ pub fn arm_case_covered<H: JoinHost>(
     Ok(!h.expr_raises(root, def_c)? || uncond_contains_equal(h, def_r, def_c)?)
 }
 
-pub fn dim_mask_eval<H: JoinHost>(
-    h: &H,
-    sh: u64,
-    target_bms: u64,
-    want_none: bool,
-) -> Result<(bool, u32), H::Error> {
+pub fn dim_mask_eval<H: JoinHost>(h: &H, sh: u64, target_bms: u64, want_none: bool) -> Result<(bool, u32), H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let nmain = hdr.eff_nmain();
     let target = h.bms_read(target_bms)?;
@@ -563,37 +469,13 @@ pub fn dim_mask_eval<H: JoinHost>(
     Ok((true, mask))
 }
 
-pub fn dim_null_skip_mask<H: JoinHost>(
-    h: &H,
-    root: u64,
-    out: u64,
-    sh: u64,
-) -> Result<u32, H::Error> {
+pub fn dim_null_skip_mask<H: JoinHost>(h: &H, root: u64, out: u64, sh: u64) -> Result<u32, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let paths = own_paths(h, root, out)?;
     let par = h.ext0(ER_EXT_OWN_PATHS_META, out, 0, 5)?[0];
-    let elem_rels = if hdr.elem_ptr != 0 {
-        h.pg_op(
-            crate::agg_join::host::AggJoinOp::RelInfo,
-            hdr.elem_ptr,
-            0,
-            0,
-        )?[1]
-    } else {
-        0
-    };
-    let (_, _, pres) = empty_reads_of(
-        h,
-        root,
-        paths,
-        par,
-        hdr.fact_relid,
-        elem_rels,
-        false,
-        false,
-        false,
-        true,
-    )?;
+    let elem_rels =
+        if hdr.elem_ptr != 0 { h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, hdr.elem_ptr, 0, 0)?[1] } else { 0 };
+    let (_, _, pres) = empty_reads_of(h, root, paths, par, hdr.fact_relid, elem_rels, false, false, false, true)?;
     if pres == 0 {
         return Ok(0);
     }
@@ -615,12 +497,7 @@ pub fn dim_null_skip_supported<H: JoinHost>(h: &H, sh: u64, mask: u32) -> Result
     Ok(true)
 }
 
-pub fn lateral_arm_post_join_safe<H: JoinHost>(
-    h: &H,
-    plan: u64,
-    root: u64,
-    sh: u64,
-) -> Result<bool, H::Error> {
+pub fn lateral_arm_post_join_safe<H: JoinHost>(h: &H, plan: u64, root: u64, sh: u64) -> Result<bool, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     if hdr.nd != 1 {
         return Ok(false);

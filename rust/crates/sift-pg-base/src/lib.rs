@@ -18,9 +18,7 @@ mod leaf_calls;
 pub mod pg;
 pub mod view;
 pub mod zero;
-pub use view::{
-    BorrowedView, opt_mut, opt_ref, require_mut, require_ref, slice_i32, slice_i32_mut,
-};
+pub use view::{BorrowedView, opt_mut, opt_ref, require_mut, require_ref, slice_i32, slice_i32_mut};
 #[repr(transparent)]
 #[derive(Debug)]
 pub struct FnTable<const N: usize>(pub [*const (); N]);

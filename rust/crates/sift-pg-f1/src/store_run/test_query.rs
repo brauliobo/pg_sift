@@ -9,8 +9,8 @@ use crate::pagg::unit::sift_rs_col_unit_hist;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::scan::SiftColGroupPredC;
 use crate::scan::filter::{
-    sift_rs_col_filter_group, sift_rs_col_filter_points, sift_rs_col_filter_types,
-    sift_rs_col_ovf_bits, sift_rs_col_vet,
+    sift_rs_col_filter_group, sift_rs_col_filter_points, sift_rs_col_filter_types, sift_rs_col_ovf_bits,
+    sift_rs_col_vet,
 };
 use crate::scan::point_scope::{sift_col_point_tids, sift_rs_col_point_next};
 use crate::scan::read::ops::sift_rs_col_tids;
@@ -34,9 +34,7 @@ use crate::common::put_row;
 use crate::consts::SIFT_COLZ_JNULL;
 pub use sift_pg_col::host::types::QueryTestCbs;
 fn qt_put_tid(rsi: *mut c_void, blk: u32, off: u16, sb: i32) -> Result<(), SiftError> {
-    let td = host_out(0usize, |output, err| unsafe {
-        sift_cpg_tid_datum(blk, off, output, err)
-    })?;
+    let td = host_out(0usize, |output, err| unsafe { sift_cpg_tid_datum(blk, off, output, err) })?;
     put_row(rsi.cast(), [td, sb as u32 as usize], [false, false])
 }
 fn parse_op_str(s: &str) -> Result<c_int, SiftError> {
@@ -52,9 +50,7 @@ fn parse_op_str(s: &str) -> Result<c_int, SiftError> {
         "null" => Ok(9),
         "notnull" => Ok(10),
         "prefix" => Ok(11),
-        _ => Err(SiftError::invalid(format!(
-            "sift test: unknown operator \"{s}\""
-        ))),
+        _ => Err(SiftError::invalid(format!("sift test: unknown operator \"{s}\""))),
     }
 }
 fn parse_value_rs(
@@ -70,11 +66,7 @@ fn parse_value_rs(
             let mut cbuf = Vec::with_capacity(tok.len() + 1);
             cbuf.extend_from_slice(tok.as_bytes());
             cbuf.push(0);
-            (sift_pg_base::host_result!((cbs.parse_special)(
-                def,
-                cbuf.as_ptr().cast::<c_char>(),
-                &mut v
-            )))?;
+            (sift_pg_base::host_result!((cbs.parse_special)(def, cbuf.as_ptr().cast::<c_char>(), &mut v)))?;
             return Ok(v);
         }
         match def.store {
@@ -108,9 +100,7 @@ fn parse_pred_rs(
 ) -> Result<SiftColPredC, SiftError> {
     unsafe {
         let Some((leaf_s, rest)) = item.split_once(':') else {
-            return Err(SiftError::invalid(format!(
-                "sift test: bad predicate \"{item}\""
-            )));
+            return Err(SiftError::invalid(format!("sift test: bad predicate \"{item}\"")));
         };
         let (op_s, vals_opt) = match rest.split_once(':') {
             Some((o, vs)) => (o, Some(vs)),
@@ -137,14 +127,7 @@ fn parse_pred_rs(
             sift_pg_base::guard::write_slice(dst, vals_vec.as_ref());
             (dst.cast_const(), vals_vec.len() as i32)
         };
-        Ok(SiftColPredC {
-            col,
-            op,
-            nvals,
-            vals: vals_ptr,
-            collid: 0,
-            exc_pass: false,
-        })
+        Ok(SiftColPredC { col, op, nvals, vals: vals_ptr, collid: 0, exc_pass: false })
     }
 }
 #[derive(Debug)]
@@ -179,9 +162,7 @@ pub unsafe fn sift_rs_test_parse_query(
         for item in s.split(';').filter(|x| !x.is_empty()) {
             if let Some(after_g) = item.strip_prefix('g') {
                 let Some((head, rest)) = after_g.split_once(':') else {
-                    return Err(SiftError::invalid(format!(
-                        "sift test: bad group predicate \"{item}\""
-                    )));
+                    return Err(SiftError::invalid(format!("sift test: bad group predicate \"{item}\"")));
                 };
                 let is_neg = head.contains('!');
                 let gnum = head.trim_end_matches('!').parse::<c_int>().unwrap_or(0);
@@ -195,12 +176,9 @@ pub unsafe fn sift_rs_test_parse_query(
             }
         }
         let n = all.len().max(1);
-        let top_dst =
-            (host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true)).cast::<SiftColPredC>();
-        let gp_dst =
-            (host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true)).cast::<SiftColPredC>();
-        let grp_dst = (host_alloc(mcxt, n * size_of::<SiftColGroupPredC>(), 8, true))
-            .cast::<SiftColGroupPredC>();
+        let top_dst = (host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true)).cast::<SiftColPredC>();
+        let gp_dst = (host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true)).cast::<SiftColPredC>();
+        let grp_dst = (host_alloc(mcxt, n * size_of::<SiftColGroupPredC>(), 8, true)).cast::<SiftColGroupPredC>();
         let mut ntop = 0usize;
         for i in 0..all.len() {
             if grpof[i] < 0 {
@@ -253,9 +231,7 @@ fn next_unit(
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!((cbs.check_holdoff)(false))?;
-        let more = host_out(false, |output, err| {
-            sift_rs_col_next(src.cast(), unit, output, err)
-        })?;
+        let more = host_out(false, |output, err| sift_rs_col_next(src.cast(), unit, output, err))?;
         sift_pg_base::host_result!((cbs.check_holdoff)(true))?;
         Ok(more)
     }
@@ -272,16 +248,13 @@ fn select_unit(
     unsafe {
         sift_pg_base::host_result!(sift_rs_col_sel_all(unit, sel))?;
         let mut used = false;
-        let ok = host_out(false, |output, err| {
-            sift_rs_col_filter_points(unit, top, ntop, sel, &mut used, output, err)
-        })?;
+        let ok =
+            host_out(false, |output, err| sift_rs_col_filter_points(unit, top, ntop, sel, &mut used, output, err))?;
         if !ok {
             return Ok(false);
         }
         for g in 0..(ngrp.max(0) as usize) {
-            let gok = host_out(false, |output, err| {
-                sift_rs_col_filter_group(unit, grp.add(g), sel, output, err)
-            })?;
+            let gok = host_out(false, |output, err| sift_rs_col_filter_group(unit, grp.add(g), sel, output, err))?;
             if !gok {
                 return Ok(false);
             }
@@ -305,25 +278,11 @@ pub struct SiftRsTestColTidsArgs {
     pub cbs: *const QueryTestCbs,
 }
 pub unsafe fn sift_rs_test_col_tids(
-    SiftRsTestColTidsArgs {
-        rsi,
-        src,
-        top,
-        ntop,
-        grp,
-        ngrp,
-        flags,
-        sb_shift,
-        cbs,
-    }: SiftRsTestColTidsArgs,
+    SiftRsTestColTidsArgs { rsi, src, top, ntop, grp, ngrp, flags, sb_shift, cbs }: SiftRsTestColTidsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cb = &*cbs;
-        let chunk = if (flags >> 8) != 0 {
-            (flags >> 8) as u32
-        } else {
-            128
-        };
+        let chunk = if (flags >> 8) != 0 { (flags >> 8) as u32 } else { 128 };
         let mut n = 0u32;
         let keys = sift_col_point_tids(src.cast(), &mut n);
         let emit_keys = |ks: &[u64]| -> Result<(), SiftError> {
@@ -355,14 +314,7 @@ pub unsafe fn sift_rs_test_col_tids(
             if !select_unit(&unit, top, ntop, grp, ngrp, flags, &mut sel)? {
                 continue;
             }
-            let mut tids = vec![
-                CItemPointerData {
-                    bi_hi: 0,
-                    bi_lo: 0,
-                    ip_posid: 0
-                };
-                sel.count as usize
-            ];
+            let mut tids = vec![CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; sel.count as usize];
             (sift_pg_base::host_result!(sift_rs_col_tids(&unit, &sel, tids.as_mut_ptr())))?;
             for t in &tids {
                 let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
@@ -384,12 +336,9 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
             let cb = &*cbs;
             let mut unit = SiftColUnitC::default();
             while next_unit(src.cast(), &mut unit, cb)? {
-                let z: SiftColZoneC = host_out(FromZeros::new_zeroed(), |output, eb| {
-                    sift_rs_col_zone(&unit, leaf, output, eb)
-                })?;
-                let exact = host_out(false, |output, err| {
-                    sift_rs_col_unit_allvisible(&unit, output, &mut *err)
-                })?;
+                let z: SiftColZoneC =
+                    host_out(FromZeros::new_zeroed(), |output, eb| sift_rs_col_zone(&unit, leaf, output, eb))?;
+                let exact = host_out(false, |output, err| sift_rs_col_unit_allvisible(&unit, output, &mut *err))?;
                 put_row(
                     rsi.cast(),
                     [
@@ -423,16 +372,7 @@ pub struct SiftRsTestColTypesArgs {
     pub cbs: *const QueryTestCbs,
 }
 pub unsafe fn sift_rs_test_col_types(
-    SiftRsTestColTypesArgs {
-        rsi,
-        src,
-        ncols,
-        leaf,
-        tagmask,
-        deftag,
-        mixed,
-        cbs,
-    }: SiftRsTestColTypesArgs,
+    SiftRsTestColTypesArgs { rsi, src, ncols, leaf, tagmask, deftag, mixed, cbs }: SiftRsTestColTypesArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if leaf < 0 || leaf >= ncols || !(0..32).contains(&deftag) {
@@ -461,17 +401,8 @@ pub unsafe fn sift_rs_test_col_types(
                     __err,
                 )
             }))?;
-            (sift_pg_base::host_result!(sift_rs_col_ovf_bits(
-                &unit,
-                leaf,
-                ovf.as_mut_ptr(),
-                &mut dummy
-            )))?;
-            let novf: i64 = ovf
-                .iter()
-                .take(nwords)
-                .map(|w| i64::from(w.count_ones()))
-                .sum();
+            (sift_pg_base::host_result!(sift_rs_col_ovf_bits(&unit, leaf, ovf.as_mut_ptr(), &mut dummy)))?;
+            let novf: i64 = ovf.iter().take(nwords).map(|w| i64::from(w.count_ones())).sum();
             put_row(
                 rsi.cast(),
                 [
@@ -535,11 +466,7 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
                 continue;
             }
             answered += 1;
-            let slot = if meas >= 0 {
-                sift_cpagg_meas_slot(&d, meas)
-            } else {
-                -1
-            };
+            let slot = if meas >= 0 { sift_cpagg_meas_slot(&d, meas) } else { -1 };
             for g in 0..(d.ngroups as usize) {
                 let id = if d.has_null && g == (d.ngroups as usize) - 1 {
                     u64::MAX

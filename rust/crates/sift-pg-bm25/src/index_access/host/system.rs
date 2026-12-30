@@ -128,29 +128,10 @@ pub(crate) unsafe fn bm25a_budget_check_try(
     if bytes <= lim {
         return SiftStatus::Ok;
     }
-    let op_s = if op.is_null() {
-        ""
-    } else {
-        unsafe { core::ffi::CStr::from_ptr(op) }
-            .to_str()
-            .unwrap_or("")
-    };
-    let guc_s = if guc.is_null() {
-        ""
-    } else {
-        unsafe { core::ffi::CStr::from_ptr(guc) }
-            .to_str()
-            .unwrap_or("")
-    };
-    let hint_s = if hint.is_null() {
-        None
-    } else {
-        Some(unsafe { sift_pg_base::guard::cstr_or_empty(hint) })
-    };
-    let msg = format!(
-        "{op_s} needs {} kB, more than {guc_s} ({limit_kb} kB)",
-        bytes.saturating_add(1023) / 1024
-    );
+    let op_s = if op.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(op) }.to_str().unwrap_or("") };
+    let guc_s = if guc.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(guc) }.to_str().unwrap_or("") };
+    let hint_s = if hint.is_null() { None } else { Some(unsafe { sift_pg_base::guard::cstr_or_empty(hint) }) };
+    let msg = format!("{op_s} needs {} kB, more than {guc_s} ({limit_kb} kB)", bytes.saturating_add(1023) / 1024);
     let hmsg = match hint_s {
         Some(h) if !h.is_empty() => format!("Raise {guc_s}, or {h}."),
         _ => format!("Raise {guc_s}."),
@@ -160,10 +141,7 @@ pub(crate) unsafe fn bm25a_budget_check_try(
     unsafe { bm25a_ereport_try(3, cmsg.as_ptr(), ptr::null(), chint.as_ptr(), err) }
 }
 pub(crate) fn bm25a_limit(which: c_int, default_val: u64) -> u64 {
-    let a = requests::Limit {
-        value: default_val,
-        kind: i64::from(which),
-    };
+    let a = requests::Limit { value: default_val, kind: i64::from(which) };
     unsafe { a.invoke_infallible().value }
 }
 pub(crate) use crate::pg::externs::GetCurrentTimestamp as bm25a_now_us;
@@ -186,24 +164,15 @@ pub(crate) fn bm25a_format_version() -> c_int {
     unsafe { sift_format_version }
 }
 pub(crate) fn bm25a_testing_knob(which: c_int) -> i64 {
-    let a = requests::TestSetting {
-        setting: i64::from(which),
-    };
+    let a = requests::TestSetting { setting: i64::from(which) };
     unsafe { a.invoke_infallible().setting }
 }
 pub(crate) fn bm25a_phase_visit(which: c_int) {
-    let a = requests::ResourceId {
-        resource: i64::from(which),
-    };
+    let a = requests::ResourceId { resource: i64::from(which) };
     unsafe { a.invoke_infallible() };
 }
 pub(crate) fn bm25a_test_phase_gate_try(phase: c_int) -> Result<(), SiftError> {
-    unsafe {
-        requests::VisitPhase {
-            phase: i64::from(phase),
-        }
-        .invoke()
-    }?;
+    unsafe { requests::VisitPhase { phase: i64::from(phase) }.invoke() }?;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_rel_name(rel: *mut HostRel) -> *const c_char {
@@ -214,10 +183,7 @@ pub(crate) fn bm25a_rel_oid_name_try(oid: u32) -> Result<*const c_char, SiftErro
     guarded_call(|| unsafe { get_rel_name(oid).cast_const() })
 }
 pub(crate) unsafe fn bm25a_index_info(index: *mut HostRel, out: *mut Bm25aIndexInfo) {
-    let a = requests::IndexInfo {
-        relation: index.cast(),
-        info: out.cast(),
-    };
+    let a = requests::IndexInfo { relation: index.cast(), info: out.cast() };
     unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_index_close(index: *mut HostRel, keep_lock: bool) {
@@ -236,10 +202,7 @@ pub(crate) unsafe fn bm25a_table_close(rel: *mut HostRel, keep_lock: bool) {
     };
     unsafe { table_close(rel, lock) };
 }
-pub(crate) unsafe fn bm25a_vis_nblocks_try(
-    heap: *mut HostRel,
-    out: &mut u32,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn bm25a_vis_nblocks_try(heap: *mut HostRel, out: &mut u32) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out = sift_vis_nblocks(heap) })
 }
 pub(crate) unsafe fn bm25a_rel_nblocks_try(rel: *mut HostRel) -> Result<u32, SiftError> {
@@ -258,32 +221,19 @@ pub(crate) unsafe fn varlena_slice(t: *const u8) -> (*const u8, usize) {
         }
     }
 }
-pub(crate) unsafe fn bm25a_text_slice(
-    t: *mut c_void,
-    ptr_out: &mut *const u8,
-    len_out: &mut c_int,
-) {
+pub(crate) unsafe fn bm25a_text_slice(t: *mut c_void, ptr_out: &mut *const u8, len_out: &mut c_int) {
     // SAFETY: `t` is a live unpacked `text *`.
     let (p, n) = unsafe { varlena_slice(t.cast()) };
     *ptr_out = p;
     *len_out = n as c_int;
 }
-pub(crate) unsafe fn bm25a_datum_detoast_text_try(
-    d: u64,
-) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
+pub(crate) unsafe fn bm25a_datum_detoast_text_try(d: u64) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
     guarded_call(|| unsafe {
-        crate::pg::server::pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(
-            d as usize,
-        ))
-        .cast()
+        crate::pg::server::pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(d as usize)).cast()
     })
 }
-pub(crate) fn bm25a_cstring_to_text_try(
-    bytes: &[u8],
-) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
-    guarded_call(|| unsafe {
-        cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as c_int).cast()
-    })
+pub(crate) fn bm25a_cstring_to_text_try(bytes: &[u8]) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
+    guarded_call(|| unsafe { cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as c_int).cast() })
 }
 pub(crate) unsafe fn bm25a_analyzer_cfg_from_index_try(
     index: *mut HostRel,
@@ -312,8 +262,7 @@ pub(crate) unsafe fn bm25a_analyze_doc_try(
     nterms_out: &mut c_int,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
-        *nterms_out =
-            crate::analyze_api::sift_analyze_doc(an.cast(), text.cast(), len, terms_out, dl_out)
+        *nterms_out = crate::analyze_api::sift_analyze_doc(an.cast(), text.cast(), len, terms_out, dl_out)
     })
 }
 pub(crate) unsafe fn bm25a_unique_terms_try(
@@ -326,14 +275,7 @@ pub(crate) unsafe fn bm25a_unique_terms_try(
     out_n: &mut c_int,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
-        *out_n = crate::entry::doc_api::sift_bm25_unique_terms(
-            an.cast(),
-            terms,
-            nterms,
-            key,
-            dl_io,
-            out_terms,
-        )
+        *out_n = crate::entry::doc_api::sift_bm25_unique_terms(an.cast(), terms, nterms, key, dl_io, out_terms)
     })
 }
 pub(crate) unsafe fn bm25a_am_scan_alloc_try(
@@ -354,10 +296,7 @@ pub(crate) unsafe fn bm25a_am_scan_opaque(scan: *mut sift_abi::HostIndexScan) ->
     // SAFETY: `scan` is a live `IndexScanDesc`.
     unsafe { sift_pg_base::sys::pg_iscan_opaque(scan.cast()).cast() }
 }
-pub(crate) unsafe fn bm25a_am_scan_copy_keys(
-    scan: *mut sift_abi::HostIndexScan,
-    keys: *const c_void,
-) {
+pub(crate) unsafe fn bm25a_am_scan_copy_keys(scan: *mut sift_abi::HostIndexScan, keys: *const c_void) {
     // SAFETY: `scan` is a live `IndexScanDesc` and `keys` has `numberOfKeys` `ScanKeyData` items.
     unsafe {
         let n = sift_pg_base::sys::pg_iscan_nkeys(scan.cast());
@@ -387,11 +326,7 @@ pub(crate) unsafe fn bm25a_am_scan_meta(
         *nkeys_out = sift_pg_base::sys::pg_iscan_nkeys(sc);
     }
 }
-pub(crate) unsafe fn bm25a_am_scan_get_key(
-    keys: *const c_void,
-    idx: c_int,
-    out: *mut Bm25aScanKey,
-) {
+pub(crate) unsafe fn bm25a_am_scan_get_key(keys: *const c_void, idx: c_int, out: *mut Bm25aScanKey) {
     // SAFETY: `keys` points to a valid `ScanKeyData` array and `idx` is in bounds.
     unsafe {
         let sk = keys
@@ -408,9 +343,11 @@ pub(crate) unsafe fn bm25a_am_scan_get_key(
 pub(crate) unsafe fn bm25a_am_scan_set_tid(scan: *mut sift_abi::HostIndexScan, blk: u32, off: u16) {
     // SAFETY: `scan` is a live `IndexScanDesc`; `iscan_heaptid` is `ItemPointerData` (`[u16; 3]`).
     unsafe {
-        scan.byte_add(sift_pg_base::sys::pg_layout().iscan_heaptid)
-            .cast::<[u16; 3]>()
-            .write([(blk >> 16) as u16, (blk & 0xFFFF) as u16, off]);
+        scan.byte_add(sift_pg_base::sys::pg_layout().iscan_heaptid).cast::<[u16; 3]>().write([
+            (blk >> 16) as u16,
+            (blk & 0xFFFF) as u16,
+            off,
+        ]);
         sift_pg_base::sys::pg_set_iscan_recheck(scan.cast(), false);
     }
 }
@@ -485,20 +422,14 @@ pub(crate) unsafe fn bm25a_ts_regconfig_oid_try(
     oid_out: &mut u32,
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let request = requests::RegConfig {
-        name: qualified.cast_mut(),
-        ..Default::default()
-    };
+    let request = requests::RegConfig { name: qualified.cast_mut(), ..Default::default() };
     let a = unsafe { request.invoke() }?;
     *oid_out = a.oid as u32;
     *found_out = a.valid;
     Ok(())
 }
 pub(crate) fn bm25a_ts_config_lenmap_try(cfg: u32) -> Result<c_int, SiftError> {
-    let request = requests::ConfigMap {
-        config: u64::from(cfg),
-        ..Default::default()
-    };
+    let request = requests::ConfigMap { config: u64::from(cfg), ..Default::default() };
     let a = unsafe { request.invoke() }?;
     Ok(a.token as c_int)
 }

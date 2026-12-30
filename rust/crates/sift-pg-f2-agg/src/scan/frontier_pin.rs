@@ -25,14 +25,12 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     unsafe {
         let state = s.cast::<ScanState>();
         let (b_ptr, bleaf) = frontier_bound(s.cast());
-        let bound_zones =
-            sift_f2as_pg_pin_aux(rel, f2_part_pin, 3, bleaf as u32, err).cast::<SiftZone>();
+        let bound_zones = sift_f2as_pg_pin_aux(rel, f2_part_pin, 3, bleaf as u32, err).cast::<SiftZone>();
         if err_failed(err) || b_ptr.is_null() {
             return;
         }
         let predicates = &*pp.cast::<CPartPreds>();
-        let sp_items: *const [u32; 2] =
-            (*spans.cast::<sift_pg_f2_storage::storage::part::prune::CF2Spans>()).items;
+        let sp_items: *const [u32; 2] = (*spans.cast::<sift_pg_f2_storage::storage::part::prune::CF2Spans>()).items;
         let survey = (*state).survey;
         if bound_zones.is_null() {
             for &sp in sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) {
@@ -42,18 +40,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                     continue;
                 }
                 {
-                    sift_f2as_pg_frontier_scan_span(
-                        rel,
-                        s,
-                        schema.cast(),
-                        pin,
-                        pp,
-                        sp[0],
-                        sp[1],
-                        px,
-                        snap,
-                        err,
-                    );
+                    sift_f2as_pg_frontier_scan_span(rel, s, schema.cast(), pin, pp, sp[0], sp[1], px, snap, err);
                 }
                 if err_failed(err) {
                     return;
@@ -79,19 +66,9 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                 };
                 if let Some((mn, mx)) = range {
                     let best = if b0.desc { mx } else { mn };
-                    grans.push(FrontierGran {
-                        g,
-                        known: true,
-                        best_val: best,
-                        rank: b0.rank_for(best),
-                    });
+                    grans.push(FrontierGran { g, known: true, best_val: best, rank: b0.rank_for(best) });
                 } else {
-                    grans.push(FrontierGran {
-                        g,
-                        known: false,
-                        best_val: 0,
-                        rank: 0,
-                    });
+                    grans.push(FrontierGran { g, known: false, best_val: 0, rank: 0 });
                 }
             }
         }
@@ -108,18 +85,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                 continue;
             }
             {
-                sift_f2as_pg_frontier_scan_span(
-                    rel,
-                    s,
-                    schema.cast(),
-                    pin,
-                    pp,
-                    fg.g,
-                    fg.g + 1,
-                    px,
-                    snap,
-                    err,
-                );
+                sift_f2as_pg_frontier_scan_span(rel, s, schema.cast(), pin, pp, fg.g, fg.g + 1, px, snap, err);
             }
             if err_failed(err) {
                 return;

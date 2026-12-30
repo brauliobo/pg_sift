@@ -23,13 +23,7 @@ pub fn type_class(a: u64) -> Result<[u64; 4], SiftError> {
 pub fn rel_security_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
     let pb = b;
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [6, u64_p(a), 37],
-        i = [6],
-        p = [a, pb]
-    )?;
+    host_op!(ap, scope_catalog, u = [6, u64_p(a), 37], i = [6], p = [a, pb])?;
     Ok(ap.action)
 }
 pub fn fix_ops(a: u64) -> Result<(), SiftError> {
@@ -41,25 +35,13 @@ pub fn fix_ops(a: u64) -> Result<(), SiftError> {
 fn scope_cat_u6(a: u64, sub: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
     let pa = p_u64::<c_void>(a);
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [6, a, sub],
-        i = [6],
-        p = [pa.cast(), core::ptr::null_mut::<PgNode>()]
-    )?;
+    host_op!(ap, scope_catalog, u = [6, a, sub], i = [6], p = [pa.cast(), core::ptr::null_mut::<PgNode>()])?;
     Ok(ap.action)
 }
 fn unnest_plan_u10(a: u64, sub: i64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
     let pa = p_u64::<c_void>(a);
-    host_op!(
-        ap,
-        unnest_plan,
-        u = [10],
-        i = [sub],
-        p = [pa.cast::<PgNode>()]
-    )?;
+    host_op!(ap, unnest_plan, u = [10], i = [sub], p = [pa.cast::<PgNode>()])?;
     Ok(ap.action)
 }
 pub fn varnos(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
@@ -75,13 +57,7 @@ pub fn query_reads_rls(a: *mut PgNode) -> Result<u64, SiftError> {
 pub fn planned_query_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
     let pb = core::ptr::null_mut();
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [6, u64_p(a), 41],
-        i = [6],
-        p = [a, pb]
-    )?;
+    host_op!(ap, scope_catalog, u = [6, u64_p(a), 41], i = [6], p = [a, pb])?;
     Ok(ap.action)
 }
 pub fn planned_rinfos_may_raise(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
@@ -93,13 +69,7 @@ pub fn planned_rinfos_may_raise(a: *mut PgNode, b: *mut PgNode) -> Result<u64, S
 pub fn rel_has_placeholder(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
     let pb = p_u64::<c_void>(b);
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [6, b, 54],
-        i = [6],
-        p = [a, pb.cast()]
-    )?;
+    host_op!(ap, scope_catalog, u = [6, b, 54], i = [6], p = [a, pb.cast()])?;
     Ok(ap.action)
 }
 pub fn operator_info(a: u64) -> Result<u64, SiftError> {
@@ -133,21 +103,11 @@ pub fn lookup_subplan_ok(a: u64, b: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
     let pa = p_u64::<c_void>(a);
     let pb = p_u64::<c_void>(b);
-    host_op!(
-        ap,
-        scope_catalog,
-        u = [6, a, 46],
-        i = [6],
-        p = [pa.cast::<PgNode>(), pb.cast::<PgNode>()]
-    )?;
+    host_op!(ap, scope_catalog, u = [6, a, 46], i = [6], p = [pa.cast::<PgNode>(), pb.cast::<PgNode>()])?;
     Ok(ap.action)
 }
 pub fn planned_raises(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    if !a.is_null() {
-        checks::planned_raises(PgPtr::new(a), PgPtr::new(b))
-    } else {
-        checks::may_raise(PgPtr::new(b))
-    }
+    if !a.is_null() { checks::planned_raises(PgPtr::new(a), PgPtr::new(b)) } else { checks::may_raise(PgPtr::new(b)) }
 }
 pub fn operator_strict(a: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a)?;
@@ -230,13 +190,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
             }
         }
         16 | 44 => {
-            host_op!(
-                ap,
-                unnest_plan,
-                u = [10],
-                i = [if c == 16 { 1 } else { 2 }],
-                p = [pa.cast::<PgNode>()]
-            )?;
+            host_op!(ap, unnest_plan, u = [10], i = [if c == 16 { 1 } else { 2 }], p = [pa.cast::<PgNode>()])?;
             Ok(ap.action)
         }
         17 => checks::has_param(pg_ptr(a)),
@@ -271,11 +225,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
         29 => pg::deterministic(a as u32),
         30 => {
             let ca = pg::ast_agg(pa.cast())?;
-            if ca != 0 {
-                Ok(1)
-            } else {
-                pg::ast_window(pa.cast())
-            }
+            if ca != 0 { Ok(1) } else { pg::ast_window(pa.cast()) }
         }
         34 => {
             pg::ast_check_stack()?;
@@ -458,12 +408,7 @@ pub fn joinexpr_jointype_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftErro
         5 => 5,
         _ => 99,
     };
-    Ok((
-        jc | (u64::from(al != 0) << 8) | ((rti & 0xFFFF_FFFF) << 16),
-        l,
-        r,
-        q,
-    ))
+    Ok((jc | (u64::from(al != 0) << 8) | ((rti & 0xFFFF_FFFF) << 16), l, r, q))
 }
 pub fn coalesceexpr_args(a: *mut PgNode) -> Result<u64, SiftError> {
     let n = a as *const PgNode;
@@ -513,11 +458,7 @@ pub fn float_value(a: u64) -> Result<u64, SiftError> {
 pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
     Ok(match kind {
         1 | 2 => {
-            let fields = if kind == 1 {
-                OPER_EXPR_FIELDS
-            } else {
-                FUNC_EXPR_FIELDS
-            };
+            let fields = if kind == 1 { OPER_EXPR_FIELDS } else { FUNC_EXPR_FIELDS };
             let [args, id, detail, collation, input] = fd_batch(n, fields);
             [args, id, detail, collation | (input << 32)]
         }
@@ -553,25 +494,13 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
             let [args, operator] = fd_batch(n, [FD_BOOLEXPR_ARGS, FD_BOOLEXPR_BOOLOP]);
             [args, operator.min(2), 0, 0]
         }
-        7 => fields(
-            n,
-            [
-                FD_NULLTEST_ARG,
-                FD_NULLTEST_NULLTESTTYPE,
-                FD_NULLTEST_ARGISROW,
-            ],
-        ),
+        7 => fields(n, [FD_NULLTEST_ARG, FD_NULLTEST_NULLTESTTYPE, FD_NULLTEST_ARGISROW]),
         8 => fields(n, [FD_BOOLEANTEST_ARG]),
         9 => fields(n, [FD_COALESCEEXPR_ARGS]),
         10 => fields(n, [FD_RELABELTYPE_ARG]),
         11 => fields(
             n,
-            [
-                FD_TARGETENTRY_EXPR,
-                FD_TARGETENTRY_RESNO,
-                FD_TARGETENTRY_RESJUNK,
-                FD_TARGETENTRY_RESSORTGROUPREF,
-            ],
+            [FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNO, FD_TARGETENTRY_RESJUNK, FD_TARGETENTRY_RESSORTGROUPREF],
         ),
         12 => fields(
             n,
@@ -596,14 +525,7 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
         16 => {
             let subselect = fd_ptr(n, FD_SUBLINK_SUBSELECT);
             let is_query = !subselect.is_null() && node_tags(subselect, false).1 == 1;
-            let [kind, body, test] = fd_batch(
-                n,
-                [
-                    FD_SUBLINK_SUBLINKTYPE,
-                    FD_SUBLINK_SUBSELECT,
-                    FD_SUBLINK_TESTEXPR,
-                ],
-            );
+            let [kind, body, test] = fd_batch(n, [FD_SUBLINK_SUBLINKTYPE, FD_SUBLINK_SUBSELECT, FD_SUBLINK_TESTEXPR]);
             [kind, body, test, u64::from(is_query)]
         }
         17 => {
@@ -615,10 +537,7 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
             [kind, left, right, quals]
         }
         20 => {
-            let [kind, id, typid] = fd_batch(
-                n,
-                [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE],
-            );
+            let [kind, id, typid] = fd_batch(n, [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE]);
             [if kind <= 2 { kind } else { 99 }, id, typid, 0]
         }
         21 => {
@@ -637,20 +556,10 @@ pub fn pathtarget_exprs(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(fd_get(n.cast(), FD_PATHTARGET_EXPRS))
 }
-const OPER_EXPR_FIELDS: [u16; 5] = [
-    FD_OPEXPR_ARGS,
-    FD_OPEXPR_OPNO,
-    FD_OPEXPR_OPFUNCID,
-    FD_OPEXPR_OPCOLLID,
-    FD_OPEXPR_INPUTCOLLID,
-];
-const FUNC_EXPR_FIELDS: [u16; 5] = [
-    FD_FUNCEXPR_ARGS,
-    FD_FUNCEXPR_FUNCID,
-    FD_FUNCEXPR_FUNCRESULTTYPE,
-    FD_FUNCEXPR_FUNCCOLLID,
-    FD_FUNCEXPR_INPUTCOLLID,
-];
+const OPER_EXPR_FIELDS: [u16; 5] =
+    [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO, FD_OPEXPR_OPFUNCID, FD_OPEXPR_OPCOLLID, FD_OPEXPR_INPUTCOLLID];
+const FUNC_EXPR_FIELDS: [u16; 5] =
+    [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCID, FD_FUNCEXPR_FUNCRESULTTYPE, FD_FUNCEXPR_FUNCCOLLID, FD_FUNCEXPR_INPUTCOLLID];
 fn expression_operation(node: *mut PgNode, other: u64, operation: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(

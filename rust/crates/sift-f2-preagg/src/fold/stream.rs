@@ -79,10 +79,7 @@ impl StreamFoldState {
         self.member_rows += add_rows;
         for (c, col) in cols.iter().enumerate() {
             if c < self.shape.len() {
-                self.shape[c] = ColShape {
-                    kind: col.kind,
-                    scale: col.scale,
-                };
+                self.shape[c] = ColShape { kind: col.kind, scale: col.scale };
             }
         }
         for (c, d) in dicts.iter().enumerate() {

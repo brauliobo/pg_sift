@@ -5,9 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 pub use sift_pg_f2_storage::consts::RELKIND_INDEX;
-use sift_pg_f2_storage::manifest::col_delta_overlay::{
-    CSiftColDeltaGranMap, CSiftColDeltaPatchIter,
-};
+use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPatchIter};
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 pub use sift_pg_f2_storage::storage::abi::consts::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_COL_TID_IDX};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
@@ -63,10 +61,7 @@ pub const fn dvd_part_takes(d: &CSiftPartDesc) -> bool {
     d.dv_blk != u32::MAX && (d.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0 && d.ndead > 0
 }
 #[inline]
-pub unsafe fn pdel_may_hit(
-    px: *const sift_abi::HostPendingIndex,
-    ix: *const CSiftTidIndexEntry,
-) -> bool {
+pub unsafe fn pdel_may_hit(px: *const sift_abi::HostPendingIndex, ix: *const CSiftTidIndexEntry) -> bool {
     let (p, e) = unsafe { (&*px.cast::<CSiftPendDelIndexPrefix>(), &*ix) };
     e.tid_max >= p.tid_min && e.tid_min <= p.tid_max && (e.blk_bloom & p.blk_bloom) != 0
 }
@@ -85,11 +80,7 @@ pub unsafe fn cd_patch_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColD
 }
 #[inline]
 pub const fn cd_patch_iter_empty() -> CSiftColDeltaPatchIter {
-    CSiftColDeltaPatchIter {
-        n: 0,
-        at: [ptr::null(); CD_MAP_LAYERS],
-        end: [ptr::null(); CD_MAP_LAYERS],
-    }
+    CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); CD_MAP_LAYERS], end: [ptr::null(); CD_MAP_LAYERS] }
 }
 pub use crate::leaf::scan_api::*;
 pub use sift_pg_f2_storage::storage::granule::enc::sift_key_row_present as key_row_present;

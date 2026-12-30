@@ -170,14 +170,8 @@ fn shm_open_addressing_eviction_spill_and_audit() {
     assert_eq!(i3, i1);
     entries[i3] = slot(9, 3, 30, false, true);
     assert_eq!(shm_find(&index, &entries, usize::from(nused), 2, k1), None);
-    assert_eq!(
-        shm_find(&index, &entries, usize::from(nused), 2, k2),
-        Some(i2)
-    );
-    assert_eq!(
-        shm_find(&index, &entries, usize::from(nused), 2, k3),
-        Some(i3)
-    );
+    assert_eq!(shm_find(&index, &entries, usize::from(nused), 2, k2), Some(i2));
+    assert_eq!(shm_find(&index, &entries, usize::from(nused), 2, k3), Some(i3));
 
     // Collect rows & active audit.
     let mut copy = [TestSlot::default(); 4];

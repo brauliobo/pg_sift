@@ -1,41 +1,36 @@
+use crate::abi::cost::SiftCostInputs;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::abi::vec::SIFT_HT_NO_EXT;
 use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftStrView};
 use crate::hash::table::sift_ht_destroy;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::test::leaves::{check_group, check_workers};
 use crate::test::pg::{
-    TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf,
-    pg_check_interrupts, pg_palloc_aligned, pg_raise, read_i32_arr, read_i64_arr, read_text_arr,
-    srf_put, str_to_text_datum,
+    TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf, pg_check_interrupts,
+    pg_palloc_aligned, pg_raise, read_i32_arr, read_i64_arr, read_text_arr, srf_put, str_to_text_datum,
 };
+use crate::vexpr::host::sift_ht_init_str;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostCallInfo;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I32, SVEC_I64};
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_agg_exec::SipFilter;
+use sift_agg_exec::test_suites_records::{CSiftDuStats, ERRCODE_DIVISION_BY_ZERO};
 use sift_host::MemHost;
 use sift_ht::{
-    CTRL_EMPTY, DistinctSet, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig,
-    InlineKey16, SaltedHt, UpsertOutcome, du64_pair_hash, hash_bytes, hash1,
+    CTRL_EMPTY, DistinctSet, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig, InlineKey16, SaltedHt,
+    UpsertOutcome, du64_pair_hash, hash_bytes, hash1,
 };
+use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_core::sys::crt::misc::{
-    CAdaptivePipeline, sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order,
-    sift_apipe_record, sift_apipe_start,
+    CAdaptivePipeline, sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order, sift_apipe_record,
+    sift_apipe_start,
 };
 use sift_simd::agg::ht_match16;
 use std::collections::{BTreeMap, HashSet};
-use sift_agg_exec::test_suites_records::{CSiftDuStats, ERRCODE_DIVISION_BY_ZERO};
-use crate::abi::cost::SiftCostInputs;
-use crate::abi::vec::SIFT_HT_NO_EXT;
-use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-use crate::vexpr::host::sift_ht_init_str;
 #[inline]
-unsafe fn sift_ht_upsert_str(
-    ht: *mut CSiftSaltedHT,
-    v: *const CSiftStrView,
-    found: *mut bool,
-) -> *mut c_void {
+unsafe fn sift_ht_upsert_str(ht: *mut CSiftSaltedHT, v: *const CSiftStrView, found: *mut bool) -> *mut c_void {
     unsafe { crate::vexpr::host::sift_ht_upsert_str(ht, v, found) }.cast()
 }
 #[inline]
@@ -43,11 +38,7 @@ unsafe fn sift_agg_group_finish(g: *mut sift_abi::handles::SiftAggGroup) {
     unsafe { crate::host::sift_agg_group_finish(g.cast()) }
 }
 #[inline]
-unsafe fn sift_agg_group_next(
-    g: *mut sift_abi::handles::SiftAggGroup,
-    values: *mut u64,
-    isnull: *mut bool,
-) -> bool {
+unsafe fn sift_agg_group_next(g: *mut sift_abi::handles::SiftAggGroup, values: *mut u64, isnull: *mut bool) -> bool {
     unsafe { crate::host::sift_agg_group_next(g.cast(), values.cast(), isnull) }
 }
 #[inline]
@@ -60,14 +51,7 @@ unsafe fn sift_agg_group_update_dist_cells(
     from_cube: bool,
 ) {
     unsafe {
-        crate::abi::entry::sift_agg_group_update_dist_cells(
-            g.cast(),
-            agg,
-            bs,
-            keyvec,
-            argvec,
-            from_cube,
-        );
+        crate::abi::entry::sift_agg_group_update_dist_cells(g.cast(), agg, bs, keyvec, argvec, from_cube);
     }
 }
 unsafe extern "C" {
@@ -110,10 +94,7 @@ pub fn run_ht_grow() -> TestResult<(u64, bool)> {
             _ => bad += 1,
         }
         let cap = expected_cap(n);
-        if ht.capacity() != cap
-            || ht.grow_at() != (cap / 8) * 7
-            || ht.len() != n
-            || ht.len() > (ht.capacity() / 8) * 7
+        if ht.capacity() != cap || ht.grow_at() != (cap / 8) * 7 || ht.len() != n || ht.len() > (ht.capacity() / 8) * 7
         {
             bad += 1;
         }
@@ -158,9 +139,7 @@ pub fn run_ht_ext(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         for _ in 0..nrows {
             let id = (rng.next() as usize) % pool;
             let len = 8 + (id % 32);
-            let key: Vec<u8> = (0..len)
-                .map(|j| ((id.wrapping_mul(31).wrapping_add(j * 17)) & 0xFF) as u8)
-                .collect();
+            let key: Vec<u8> = (0..len).map(|j| ((id.wrapping_mul(31).wrapping_add(j * 17)) & 0xFF) as u8).collect();
             let nulls = (id as u64) & 3;
             let val = (rng.next() % 1000) as i64 - 500;
             let h = hash_bytes(&key) ^ nulls.wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -235,9 +214,7 @@ pub fn run_dist_set(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         let mut b_ref: HashSet<Vec<u8>> = HashSet::new();
         for _ in 0..n {
             let id = (rng.next() % pool) as usize;
-            let bytes: Vec<u8> = (0..(id % 24))
-                .map(|j| ((id * 13 + j * 7) & 0xFF) as u8)
-                .collect();
+            let bytes: Vec<u8> = (0..(id % 24)).map(|j| ((id * 13 + j * 7) & 0xFF) as u8).collect();
             if ds_b.add(&host, 0, &bytes).is_err() {
                 bad += 1;
                 break;
@@ -261,9 +238,7 @@ pub fn run_ht_text_groups(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> 
             let mut v = CSiftStrView::empty();
             v.len = b.len() as u32;
             if b.len() <= 12 {
-                let dst = (&mut v as *mut CSiftStrView)
-                    .cast::<u8>()
-                    .add(core::mem::offset_of!(CSiftStrView, prefix));
+                let dst = (&mut v as *mut CSiftStrView).cast::<u8>().add(core::mem::offset_of!(CSiftStrView, prefix));
                 sift_pg_base::guard::write_slice(dst, b.as_ref());
             } else {
                 v.prefix.copy_from_slice(&b[..4]);
@@ -388,19 +363,9 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         let mut raw: Vec<(Vec<Option<i64>>, Option<i64>)> = Vec::with_capacity(nrows);
         for _ in 0..nrows {
             let ks = (0..nkeys)
-                .map(|_| {
-                    if (rng.next() % 9) == 0 {
-                        None
-                    } else {
-                        Some((rng.next() % 12) as i64 - 6)
-                    }
-                })
+                .map(|_| if (rng.next() % 9) == 0 { None } else { Some((rng.next() % 12) as i64 - 6) })
                 .collect();
-            let val = if (rng.next() % 7) == 0 {
-                None
-            } else {
-                Some((rng.next() % 100) as i64 - 50)
-            };
+            let val = if (rng.next() % 7) == 0 { None } else { Some((rng.next() % 100) as i64 - 50) };
             raw.push((ks, val));
         }
         raw.sort_by(|a, b| {
@@ -446,15 +411,7 @@ pub fn run_apipe(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             let ord = sift_apipe_order(&p, &mut n);
             n >= 3 && *ord == 1 && *ord.add(2) == 2
         };
-        let vals = [
-            u64::from(best_first),
-            0u64,
-            p.reorders as u64,
-            1u64,
-            1u64,
-            1u64,
-            1u64,
-        ];
+        let vals = [u64::from(best_first), 0u64, p.reorders as u64, 1u64, 1u64, 1u64, 1u64];
         let nulls = [false; 7];
         Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
     }
@@ -502,11 +459,7 @@ pub fn run_apipe_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
                         cout += 1;
                     }
                 }
-                let cost = if stage == 0 {
-                    100.0 * f64::from(cin)
-                } else {
-                    5.0 * f64::from(cin)
-                };
+                let cost = if stage == 0 { 100.0 * f64::from(cin) } else { 5.0 * f64::from(cin) };
                 sift_apipe_record(&mut p, stage, cin, cout, cost, 0.0);
             }
             matched += live.iter().filter(|&&b| b).count() as i64;
@@ -574,12 +527,7 @@ pub fn run_sip_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     }
     sip.finalize();
     for (i, (&v, &nl)) in fact.iter().zip(fnl.iter()).enumerate() {
-        let pass = !nl
-            && if as_i32 {
-                sip.probe_i64(i64::from(v as i32))
-            } else {
-                sip.probe_i64(v)
-            };
+        let pass = !nl && if as_i32 { sip.probe_i64(i64::from(v as i32)) } else { sip.probe_i64(v) };
         let row = [(i + 1) as u64, u64::from(pass)];
         srf_put(rsi.cast(), &row, &[false, false])?;
     }
@@ -622,22 +570,13 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let n = fc_i64(fcinfo, 1)?.max(0) as u64;
     let mem_kb = fc_i32(fcinfo, 2)?.max(1) as usize;
     if kind != "du64g" {
-        return Err(pg_raise(
-            0,
-            &format!("sift._test_sorts: unknown sort \"{kind}\""),
-        ));
+        return Err(pg_raise(0, &format!("sift._test_sorts: unknown sort \"{kind}\"")));
     }
-    let mut set = sift_planner::distinct_du64g::Du64GCore::new(
-        mem_kb as u64 * 1024,
-        crate::pipe::pg_exec::dist_pair_radix(),
-    );
+    let mut set =
+        sift_planner::distinct_du64g::Du64GCore::new(mem_kb as u64 * 1024, crate::pipe::pg_exec::dist_pair_radix());
     let mut took = 0u64;
     for i in 0..n {
-        let gid = if i >= 160_000 && i % 100 == 0 {
-            ((i / 100 + 1) * 4096) as u32
-        } else {
-            (i % 64) as u32
-        };
+        let gid = if i >= 160_000 && i % 100 == 0 { ((i / 100 + 1) * 4096) as u32 } else { (i % 64) as u32 };
         let hash = sift_planner::distinct_u64::du64_pair_hash(i, gid);
         if !set.put_one(gid, i, hash, None) {
             break;
@@ -651,10 +590,7 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         counted += count;
     }
     if counted != took {
-        return Err(pg_raise(
-            0,
-            &format!("distinct groups hold {counted} pairs, accepted {took}"),
-        ));
+        return Err(pg_raise(0, &format!("distinct groups hold {counted} pairs, accepted {took}")));
     }
     Ok((took, false))
 }
@@ -662,11 +598,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let (vals, vnull) = read_i64_arr(fcinfo, 0)?;
         let (_, k_isnull, _) = fc_arg(fcinfo, 1)?;
-        let (keys, _) = if k_isnull {
-            (Vec::new(), Vec::new())
-        } else {
-            read_i32_arr(fcinfo, 1)?
-        };
+        let (keys, _) = if k_isnull { (Vec::new(), Vec::new()) } else { read_i32_arr(fcinfo, 1)? };
         let batch = (fc_i32(fcinfo, 2)? as usize).min(SIFT_VEC_LEN).max(1);
         let fused = fc_bool(fcinfo, 3)?;
         let keyed = !k_isnull;
@@ -735,14 +667,8 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             anan.fill(0);
             for r in 0..m {
                 bs.mask[r >> 6] |= 1u64 << (r & 63);
-                core::ptr::write_unaligned(
-                    kdata.cast::<i32>().add(r),
-                    if keyed { keys[at + r] } else { 0 },
-                );
-                core::ptr::write_unaligned(
-                    adata.cast::<i64>().add(r),
-                    if vnull[at + r] { 0 } else { vals[at + r] },
-                );
+                core::ptr::write_unaligned(kdata.cast::<i32>().add(r), if keyed { keys[at + r] } else { 0 });
+                core::ptr::write_unaligned(adata.cast::<i64>().add(r), if vnull[at + r] { 0 } else { vals[at + r] });
                 if vnull[at + r] {
                     anan[r >> 6] |= 1u64 << (r & 63);
                 } else {
@@ -752,14 +678,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             (*keyvec[0]).len = m as u16;
             (*argvec[0]).len = m as u16;
             for j in 0..naggs {
-                sift_agg_group_update_dist_cells(
-                    g.cast(),
-                    j as c_int,
-                    &bs,
-                    keyvec.as_ptr(),
-                    argvec.as_ptr(),
-                    false,
-                );
+                sift_agg_group_update_dist_cells(g.cast(), j as c_int, &bs, keyvec.as_ptr(), argvec.as_ptr(), false);
             }
         }
         let rsi = init_srf(fcinfo)?;
@@ -768,11 +687,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         let mut nulls = [false; 3];
         while sift_agg_group_next(g.cast(), values.as_mut_ptr(), nulls.as_mut_ptr()) {
             let nk = usize::from(keyed);
-            let out = [
-                if keyed { values[0] } else { 0 },
-                values[nk],
-                if naggs > 1 { values[nk + 1] } else { 0 },
-            ];
+            let out = [if keyed { values[0] } else { 0 }, values[nk], if naggs > 1 { values[nk + 1] } else { 0 }];
             let on = [!keyed || nulls[0], nulls[nk], naggs < 2];
             srf_put(rsi.cast(), &out, &on)?;
         }

@@ -27,26 +27,10 @@ pub(crate) struct SpoolLayerDef {
 }
 
 pub(crate) const SPOOL_LAYERS: [SpoolLayerDef; 4] = [
-    SpoolLayerDef {
-        name: "cascade",
-        spec: "auto",
-        alg: 0,
-    },
-    SpoolLayerDef {
-        name: "lz4",
-        spec: "lz4",
-        alg: 1,
-    },
-    SpoolLayerDef {
-        name: "zstd",
-        spec: "zstd:1",
-        alg: 2,
-    },
-    SpoolLayerDef {
-        name: "none",
-        spec: "none",
-        alg: 0,
-    },
+    SpoolLayerDef { name: "cascade", spec: "auto", alg: 0 },
+    SpoolLayerDef { name: "lz4", spec: "lz4", alg: 1 },
+    SpoolLayerDef { name: "zstd", spec: "zstd:1", alg: 2 },
+    SpoolLayerDef { name: "none", spec: "none", alg: 0 },
 ];
 
 /// Host callbacks for `ChunkPlanDriver` and `ChunkSpoolDriver`.
@@ -54,13 +38,7 @@ pub trait ColSpoolHost {
     fn layer_available(&self, alg: i32) -> bool;
     fn policy_set(&mut self, layer: usize, spec: &str) -> Result<(), SiftError>;
     fn measure_memory(&mut self, probe_n: u32) -> Result<(usize, f64), SiftError>;
-    fn price_rows(
-        &mut self,
-        n: u32,
-        chunk_rows: u32,
-        mem_cap: usize,
-        dict_cap: usize,
-    ) -> Result<u64, SiftError>;
+    fn price_rows(&mut self, n: u32, chunk_rows: u32, mem_cap: usize, dict_cap: usize) -> Result<u64, SiftError>;
 }
 
 /// Safe chunk spool plan (`SiftChunkPlan`).
@@ -97,14 +75,8 @@ impl ChunkPlanState {
         let dict_mem = nstr * dict_cap * DICT_MEM_FACTOR;
         host.policy_set(LAYER_CASCADE, SPOOL_LAYERS[LAYER_CASCADE].spec)?;
         let (fixed, per_row) = host.measure_memory(n.min(PROBE_ROWS))?;
-        let (mut chunk, mut fits) = spool_plan_chunk_rows(
-            spool_share,
-            fixed,
-            dict_mem,
-            per_row,
-            CHUNK_ROWS_MIN,
-            chunk_rows_max,
-        );
+        let (mut chunk, mut fits) =
+            spool_plan_chunk_rows(spool_share, fixed, dict_mem, per_row, CHUNK_ROWS_MIN, chunk_rows_max);
         if test_unbounded {
             chunk = chunk_rows_max;
             fits = true;
@@ -134,18 +106,9 @@ impl ChunkPlanState {
         Ok(Some(p))
     }
 
-    fn pick_layer<H: ColSpoolHost>(
-        &mut self,
-        host: &mut H,
-        sample_n: u32,
-        test_layer: i32,
-    ) -> Result<(), SiftError> {
+    fn pick_layer<H: ColSpoolHost>(&mut self, host: &mut H, sample_n: u32, test_layer: i32) -> Result<(), SiftError> {
         if test_layer > 0 {
-            let l = if test_layer == 4 {
-                LAYER_NONE
-            } else {
-                (test_layer - 1) as usize
-            };
+            let l = if test_layer == 4 { LAYER_NONE } else { (test_layer - 1) as usize };
             self.layer = l;
             host.policy_set(l, SPOOL_LAYERS[l].spec)?;
             return Ok(());
@@ -165,8 +128,7 @@ impl ChunkPlanState {
         let plain = host.price_rows(sample_n, self.chunk_rows, self.mem_cap, self.dict_cap)?;
         self.layer = heavy;
         host.policy_set(heavy, SPOOL_LAYERS[heavy].spec)?;
-        let heavy_bytes =
-            host.price_rows(sample_n, self.chunk_rows, self.mem_cap, self.dict_cap)?;
+        let heavy_bytes = host.price_rows(sample_n, self.chunk_rows, self.mem_cap, self.dict_cap)?;
         if !spool_layer_gain_ok(plain, heavy_bytes, LAYER_GAIN_PCT) {
             self.layer = LAYER_CASCADE;
             host.policy_set(LAYER_CASCADE, SPOOL_LAYERS[LAYER_CASCADE].spec)?;
@@ -208,11 +170,7 @@ pub struct ChunkSpoolState {
 
 impl ChunkSpoolState {
     pub fn new(chunk_rows: u32, mem_cap: usize) -> Self {
-        Self {
-            chunk_rows,
-            mem_cap,
-            ..Self::default()
-        }
+        Self { chunk_rows, mem_cap, ..Self::default() }
     }
 
     pub fn add_rows<H: ChunkSpoolIo>(&mut self, host: &mut H, mut n: u32) -> Result<(), SiftError> {

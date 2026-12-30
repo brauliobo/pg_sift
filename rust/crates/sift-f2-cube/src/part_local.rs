@@ -73,11 +73,8 @@ pub fn fold_part_local_roots(
         if rr.has_null_time {
             out.has_null_time = true;
         }
-        let rr_has_time = rr.time_min != 0
-            || rr.time_max != 0
-            || !rr.has_null_time
-            || rr.nmonths > 0
-            || rr.has_monthmap;
+        let rr_has_time =
+            rr.time_min != 0 || rr.time_max != 0 || !rr.has_null_time || rr.nmonths > 0 || rr.has_monthmap;
         if rr_has_time {
             if !out.has_time {
                 out.has_time = true;
@@ -112,9 +109,7 @@ where
         return Ok(0);
     }
     let mut pos = vec![0u32; ns];
-    let mut cur: Vec<Option<(i64, R)>> = (0..ns)
-        .map(|s| Ok(read_next(s, 0)?))
-        .collect::<Result<_, _>>()?;
+    let mut cur: Vec<Option<(i64, R)>> = (0..ns).map(|s| Ok(read_next(s, 0)?)).collect::<Result<_, _>>()?;
     let mut group: Vec<(usize, u32, R)> = Vec::with_capacity(ns);
     let mut dst_ord = 0u32;
     if ns <= 4 {
@@ -182,11 +177,7 @@ where
 
 /// K-way merge over `ns` sorted key sources, caching each source's current root
 /// and using a min-heap when `ns > 4`.
-pub fn merge_sorted_sources<R, ReadFn, EmitFn, E>(
-    ns: usize,
-    read_next: ReadFn,
-    mut on_match: EmitFn,
-) -> Result<u32, E>
+pub fn merge_sorted_sources<R, ReadFn, EmitFn, E>(ns: usize, read_next: ReadFn, mut on_match: EmitFn) -> Result<u32, E>
 where
     ReadFn: FnMut(usize, u32) -> Result<Option<(i64, R)>, E>,
     EmitFn: FnMut(u32, usize, u32, &R) -> Result<(), E>,
@@ -201,12 +192,7 @@ where
 
 /// Whether `sift_rs_f2b_am_build` should refresh `old` instead of discarding it.
 #[inline]
-pub const fn should_refresh_old(
-    has_old: bool,
-    building: bool,
-    step_cap: u64,
-    workers: i32,
-) -> bool {
+pub const fn should_refresh_old(has_old: bool, building: bool, step_cap: u64, workers: i32) -> bool {
     has_old && !(building && step_cap == 0 && workers > 0)
 }
 

@@ -11,16 +11,14 @@ pub const SIFT_CACHE_CLS_COUNT: usize = 4;
 pub const SIFT_VET_NWHY: usize = 6;
 pub use crate::consts::SIFT_AGG_MAX_KEYS;
 pub use sift_pg_base::abi::agg_types::{
-    CSiftAggBin, CSiftAggCall, CSiftAggExt, CSiftAggRowOut, CSiftAggSpec, CSiftAggXCmp,
-    CSiftAggXDim, CSiftAggXElem, CSiftAggXSeries, CSiftAggXTest, SIFT_AGG_MAX_DCOLS,
-    SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_TOPK_ITEMS, SIFT_AGG_RESID_COLS, SIFT_AGG_XCMPS,
+    CSiftAggBin, CSiftAggCall, CSiftAggExt, CSiftAggRowOut, CSiftAggSpec, CSiftAggXCmp, CSiftAggXDim, CSiftAggXElem,
+    CSiftAggXSeries, CSiftAggXTest, SIFT_AGG_MAX_DCOLS, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_TOPK_ITEMS,
+    SIFT_AGG_RESID_COLS, SIFT_AGG_XCMPS,
 };
 pub use sift_pg_base::abi::consts::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 pub const SIFT_AGG_SERIES_DIM: usize = SIFT_STAR_MAX_DIMS + 1;
 pub use crate::consts::SIFT_AGG_XTESTS;
-pub use sift_abi::agg::{
-    MAX_ELEMENT_COLUMNS as SIFT_AGG_XELEM_COLS, MAX_UNNEST_STREAMS as SIFT_AGG_XSTREAMS,
-};
+pub use sift_abi::agg::{MAX_ELEMENT_COLUMNS as SIFT_AGG_XELEM_COLS, MAX_UNNEST_STREAMS as SIFT_AGG_XSTREAMS};
 /// C-ABI mirror of `SiftScanCacheStats` (`src/core/cachebudget.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -252,8 +250,7 @@ pub struct CSiftAggPipe {
     pub held: u32,
     pub part: [u32; SIFT_STAR_MAX_DIMS],
     pub fslot: [[c_int; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
-    pub kexpr:
-        [[*mut crate::pipe::direct::CSiftAggKeyExpr; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
+    pub kexpr: [[*mut crate::pipe::direct::CSiftAggKeyExpr; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
     pub pay_slot: [c_int; SIFT_AGG_SERIES_DIM + 1],
     pub series_lo: *mut crate::pipe::direct::CSiftAggKeyExpr,
     pub series_hi: *mut crate::pipe::direct::CSiftAggKeyExpr,
@@ -398,8 +395,7 @@ pub struct CSiftHybridOps {
     pub facet_docvalues: bool,
     pub scan: Option<unsafe extern "C" fn(*const CSiftHybridScan, SiftHybridSink, *mut c_void)>,
     pub survey: Option<unsafe extern "C" fn(*const CSiftHybridScan) -> u64>,
-    pub table_has_preds:
-        Option<unsafe extern "C" fn(*const sift_abi::handles::SiftStoreQuals) -> bool>,
+    pub table_has_preds: Option<unsafe extern "C" fn(*const sift_abi::handles::SiftStoreQuals) -> bool>,
     pub fold_begin: Option<
         unsafe extern "C" fn(
             *const CSiftAggSpec,
@@ -412,12 +408,8 @@ pub struct CSiftHybridOps {
             *mut c_void,
         ) -> *mut sift_abi::handles::SiftAggScan,
     >,
-    pub fold_cols: Option<
-        unsafe extern "C" fn(
-            *const sift_abi::handles::SiftAggScan,
-            *mut c_int,
-        ) -> *const CSiftAggFoldCol,
-    >,
+    pub fold_cols:
+        Option<unsafe extern "C" fn(*const sift_abi::handles::SiftAggScan, *mut c_int) -> *const CSiftAggFoldCol>,
     pub fold_batch_scored: Option<
         unsafe extern "C" fn(
             *mut sift_abi::handles::SiftAggScan,
@@ -442,11 +434,6 @@ pub struct CSiftHybridOps {
             bool,
         ) -> *mut crate::win::partsort::CSiftAggSource,
     >,
-    pub batch_scores: Option<
-        unsafe extern "C" fn(
-            *mut crate::win::partsort::CSiftAggSource,
-            *mut *const f32,
-            *mut u16,
-        ) -> bool,
-    >,
+    pub batch_scores:
+        Option<unsafe extern "C" fn(*mut crate::win::partsort::CSiftAggSource, *mut *const f32, *mut u16) -> bool>,
 }

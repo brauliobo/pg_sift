@@ -1,16 +1,14 @@
 use crate::f2::storage::abi::GranuleViewRef;
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, SIFT_GRANULE_ROWS};
 use crate::f2::storage::abi::granule::{
-    CChunk, CChunkRef, CExcHeader, CExcReader, CGranuleHeader, CGranuleView, CStrCell,
-    CVariantExcEntry, SIFT_CENC_ALL_NULL, SIFT_CENC_DICT_CODE, SIFT_CENC_STR_FSST,
-    SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
-    SIFT_CHUNK_OWN_RAW, SIFT_COL_TID_IDX, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR,
-    SIFT_DICT_KIND_ZSTD, SIFT_ENC_MASK, SIFT_ENC_PART_DICT, SIFT_EXC_KINDS_PACKED, SIFT_EXC_MASKED,
+    CChunk, CChunkRef, CExcHeader, CExcReader, CGranuleHeader, CGranuleView, CStrCell, CVariantExcEntry,
+    SIFT_CENC_ALL_NULL, SIFT_CENC_DICT_CODE, SIFT_CENC_STR_FSST, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_RAW, SIFT_COL_TID_IDX, SIFT_DICT_KIND_FSST,
+    SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_ENC_MASK, SIFT_ENC_PART_DICT, SIFT_EXC_KINDS_PACKED, SIFT_EXC_MASKED,
     SIFT_GRANULE_MAGIC, cc_cap32, exc_block_len, exc_entries, sift_chunk_close, sift_chunk_rank,
-    sift_chunk_release_strs, sift_chunk_validity_len, sift_f2d_gran_chunk_f8_try,
-    sift_f2d_gran_chunk_ints_try, sift_f2d_gran_chunk_open_try, sift_f2d_gran_chunk_strs_try,
-    sift_f2d_gran_chunk_tids_head_try, sift_f2d_gran_part_dict_load_fn,
-    sift_f2d_gran_part_dicts_of, sift_f2d_gran_xid_to_fxid,
+    sift_chunk_release_strs, sift_chunk_validity_len, sift_f2d_gran_chunk_f8_try, sift_f2d_gran_chunk_ints_try,
+    sift_f2d_gran_chunk_open_try, sift_f2d_gran_chunk_strs_try, sift_f2d_gran_chunk_tids_head_try,
+    sift_f2d_gran_part_dict_load_fn, sift_f2d_gran_part_dicts_of, sift_f2d_gran_xid_to_fxid,
 };
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::codes::{sift_granule_part_dict, sift_rs_cc_blob_u32};
@@ -26,27 +24,17 @@ pub use sift_pg_col::host::types::CGranuleWideVisitFn;
 #[inline]
 fn column(chunks: &[CChunkRef], col: c_int) -> Result<&CChunkRef, sift_host::SiftError> {
     let columns = &chunks[1..];
-    columns.get(col as usize).ok_or_else(|| {
-        corrupt_err(format!(
-            "sift: column {col} is past the {} columns of the granule",
-            columns.len()
-        ))
-    })
+    columns
+        .get(col as usize)
+        .ok_or_else(|| corrupt_err(format!("sift: column {col} is past the {} columns of the granule", columns.len())))
 }
 #[inline]
 fn exc_mask_of(h: *const CExcHeader, flags: u16) -> *const u64 {
-    if flags & SIFT_EXC_MASKED != 0 {
-        h.wrapping_add(1).cast()
-    } else {
-        ptr::null()
-    }
+    if flags & SIFT_EXC_MASKED != 0 { h.wrapping_add(1).cast() } else { ptr::null() }
 }
 #[inline]
 fn exc_row_maybe(mask: &[u64], row: u32) -> bool {
-    mask.is_empty()
-        || mask
-            .get((row >> 6) as usize)
-            .is_some_and(|word| word & (1 << (row & 63)) != 0)
+    mask.is_empty() || mask.get((row >> 6) as usize).is_some_and(|word| word & (1 << (row & 63)) != 0)
 }
 fn exc_seek<'a>(
     entries: &'a [CVariantExcEntry],
@@ -188,33 +176,18 @@ pub unsafe fn sift_rs_granule_open(
         }
         let hdrlen = hdr_base + u32::from(h.nchunks) * (core::mem::size_of::<CChunkRef>() as u32);
         if hdrlen > len {
-            return Err(corrupt_err(
-                "The header or the chunk table of a granule does not match its checksum.",
-            ));
+            return Err(corrupt_err("The header or the chunk table of a granule does not match its checksum."));
         }
         if let Some(desc) = desc {
-            let got = crc32c(sift_pg_base::guard::opt_slice(
-                rec.cast::<u8>(),
-                hdrlen as usize,
-            ));
+            let got = crc32c(sift_pg_base::guard::opt_slice(rec.cast::<u8>(), hdrlen as usize));
             if got != desc.crc32c {
-                return Err(corrupt_err(
-                    "The header or the chunk table of a granule does not match its checksum.",
-                ));
+                return Err(corrupt_err("The header or the chunk table of a granule does not match its checksum."));
             }
         }
-        let chunks = opt_slice(
-            rec.cast::<CGranuleHeader>().add(1).cast::<CChunkRef>(),
-            usize::from(h.nchunks),
-        );
+        let chunks = opt_slice(rec.cast::<CGranuleHeader>().add(1).cast::<CChunkRef>(), usize::from(h.nchunks));
         for (c, ch) in chunks.iter().enumerate() {
-            if !ch.off.is_multiple_of(8)
-                || u64::from(ch.off) + u64::from(ch.len) > u64::from(len)
-                || ch.off < hdrlen
-            {
-                return Err(corrupt_err(format!(
-                    "Chunk {c} of a granule lies outside it."
-                )));
+            if !ch.off.is_multiple_of(8) || u64::from(ch.off) + u64::from(ch.len) > u64::from(len) || ch.off < hdrlen {
+                return Err(corrupt_err(format!("Chunk {c} of a granule lies outside it.")));
             }
         }
         *out_view = CGranuleView {

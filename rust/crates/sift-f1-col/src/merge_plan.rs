@@ -27,12 +27,7 @@ pub fn merge_by_superblock<T: TidInputs>(source: &mut T, inputs: usize) -> Resul
         for (input, head) in heads.iter_mut().enumerate() {
             *head = source.head(input)?;
         }
-        let Some(sb) = heads
-            .iter()
-            .copied()
-            .min()
-            .filter(|&sb| sb != NO_SUPERBLOCK)
-        else {
+        let Some(sb) = heads.iter().copied().min().filter(|&sb| sb != NO_SUPERBLOCK) else {
             return Ok(());
         };
         for (input, &head) in heads.iter().enumerate() {

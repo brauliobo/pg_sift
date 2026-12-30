@@ -3,16 +3,13 @@ use sift_pg_base::zero::FromZeros;
 pub mod exec;
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::guard;
-use crate::plan::abi::scope::{
-    CScopeSpec, CSiftScopeMemberWeight, CSiftScopeWeights, plain_agg_col,
-};
+use crate::plan::abi::scope::{CScopeSpec, CSiftScopeMemberWeight, CSiftScopeWeights, plain_agg_col};
 use crate::plan::consts::{C_COLLATION_OID_WORD as C_COLLATION_OID, SCOPE_TOPK_MAX_KEYS};
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, bms_count, bms_is_member, cost_snapshot, cstr_to_pg, expr_type_mod_coll,
-    guc_snapshot, lappend, list_first, list_len, list_nth, pg_alloc_typed, pg_free, scope_pg_call,
-    u2p,
+    PG_LOCK_NO_LOCK, bms_count, bms_is_member, cost_snapshot, cstr_to_pg, expr_type_mod_coll, guc_snapshot, lappend,
+    list_first, list_len, list_nth, pg_alloc_typed, pg_free, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_path::emit::sift_agg_scope_parts_kept;
 use core::ffi::{c_char, c_int};
@@ -25,18 +22,13 @@ use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_scope_plan::scan::{
-    ScanGroupCell, ScanRunVerdict, eval_scan_groups, member_pairs_count, scale_fsum_cols,
-    scale_i64_to_i128, scan_begin_parallel_cfg, scan_run_verdict, scan_weight_mode,
-    sorted_member_contains, source_scan_price, use_hash_filter as scan_use_hash_filter,
-    weigh_rows_sorted, weight_capacity as scan_weight_cap,
+    ScanGroupCell, ScanRunVerdict, eval_scan_groups, member_pairs_count, scale_fsum_cols, scale_i64_to_i128,
+    scan_begin_parallel_cfg, scan_run_verdict, scan_weight_mode, sorted_member_contains, source_scan_price,
+    use_hash_filter as scan_use_hash_filter, weigh_rows_sorted, weight_capacity as scan_weight_cap,
 };
 const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
 pub use sift_pg_base::abi::agg_types::CScopeMemberArrays as CSiftScopeMembers;
-const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers {
-    n: 0,
-    member: ptr::null_mut(),
-    nkeys: ptr::null_mut(),
-};
+const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
 #[derive(Copy, Clone, Debug)]
 pub struct ScopeScanSource {
     spec: *mut CScopeSpec,
@@ -116,17 +108,11 @@ fn fmix64(mut k: u64) -> u64 {
 fn scope_cmp(cmp_finfo: u64, a: u64, b: u64) -> Result<i32, SiftError> {
     Ok(tail::compare_values(cmp_finfo, C_COLLATION_OID, a, b)? as i32)
 }
-pub fn weight_entry(
-    w: *const CSiftScopeWeights,
-    value: u64,
-) -> Result<*mut CSiftScopeMemberWeight, SiftError> {
+pub fn weight_entry(w: *const CSiftScopeWeights, value: u64) -> Result<*mut CSiftScopeMemberWeight, SiftError> {
     unsafe {
         let wt = &*w;
-        let hash = if wt.hash.is_null() {
-            fmix64(value) as u32
-        } else {
-            tail::hash_value(wt.hash.cast(), value)? as u32
-        };
+        let hash =
+            if wt.hash.is_null() { fmix64(value) as u32 } else { tail::hash_value(wt.hash.cast(), value)? as u32 };
         let mut i = hash & wt.mask;
         loop {
             let e = &crate::guard::opt_slice(wt.entries, wt.mask as usize + 1)[i as usize];
@@ -150,11 +136,7 @@ pub fn weight_lookup_nonbyval(w: *const CSiftScopeWeights, val: u64) -> Result<u
     let e = weight_entry(w, val)?;
     Ok(unsafe { (*e).count })
 }
-pub unsafe fn sift_agg_scope_weight_str(
-    w: *const CSiftScopeWeights,
-    s: *const c_char,
-    len: c_int,
-) -> u32 {
+pub unsafe fn sift_agg_scope_weight_str(w: *const CSiftScopeWeights, s: *const c_char, len: c_int) -> u32 {
     unsafe {
         scope_pg_call(0, || {
             let td = tail::text_with_len(s as *mut sift_abi::PgNode, len as u64)?;
@@ -174,11 +156,7 @@ fn vec_valid_at(v: &CSiftVec, row: u16) -> bool {
 fn vec_int_at(v: &CSiftVec, row: u16) -> i64 {
     unsafe { v.int_at(row as usize) }
 }
-fn row_weight(
-    w: *const CSiftScopeWeights,
-    member: *const CSiftVec,
-    row: u16,
-) -> Result<u32, SiftError> {
+fn row_weight(w: *const CSiftScopeWeights, member: *const CSiftVec, row: u16) -> Result<u32, SiftError> {
     unsafe {
         let (wt, mv) = (&*w, &*member);
         if !wt.sorted.is_null() {
@@ -221,43 +199,19 @@ pub fn scan_weigh_rows(
         let a_mask = &mut active.mask;
         if !wt.sorted.is_null() && (mv.r#type == SVEC_I64 || mv.r#type == SVEC_I32) {
             let sorted = guard::opt_slice(wt.sorted, wt.nsorted as usize);
-            let mv_valid = if mv.all_valid {
-                &[]
-            } else {
-                guard::opt_slice(mv.valid, (n_raw + 63) / 64)
-            };
+            let mv_valid = if mv.all_valid { &[] } else { guard::opt_slice(mv.valid, (n_raw + 63) / 64) };
             let (na, mx) = if mv.r#type == SVEC_I64 {
                 let vals = {
                     let ptr: *const i64 = mv.data.cast();
                     guard::opt_slice(ptr, n_raw)
                 };
-                weigh_rows_sorted(
-                    sorted,
-                    bsel.n_raw,
-                    &bsel.mask,
-                    mv.all_valid,
-                    mv_valid,
-                    vals,
-                    &[],
-                    w_sl,
-                    a_mask,
-                )
+                weigh_rows_sorted(sorted, bsel.n_raw, &bsel.mask, mv.all_valid, mv_valid, vals, &[], w_sl, a_mask)
             } else {
                 let vals = {
                     let ptr: *const i32 = mv.data.cast();
                     guard::opt_slice(ptr, n_raw)
                 };
-                weigh_rows_sorted(
-                    sorted,
-                    bsel.n_raw,
-                    &bsel.mask,
-                    mv.all_valid,
-                    mv_valid,
-                    &[],
-                    vals,
-                    w_sl,
-                    a_mask,
-                )
+                weigh_rows_sorted(sorted, bsel.n_raw, &bsel.mask, mv.all_valid, mv_valid, &[], vals, w_sl, a_mask)
             };
             active.n_active = na;
             return Ok(mx);
@@ -344,12 +298,7 @@ fn scale_agg_cell(
             let fold = |into: *mut sift_abi::PgNode, from: *const sift_abi::PgNode| {
                 let operands = [v as usize as u64, u64::from(r), 5, from as usize as u64];
                 let kind = crate::plan::scope::pg::exec::HostOperation::Fold;
-                crate::plan::scope::pg::exec::host_operation(
-                    kind,
-                    a.cast(),
-                    into as usize as u64,
-                    operands,
-                )
+                crate::plan::scope::pg::exec::host_operation(kind, a.cast(), into as usize as u64, operands)
             };
             let mut m = extra;
             while m != 0 {
@@ -429,12 +378,7 @@ pub fn scan_fold_scaled(
             crate::plan::scope::pg::exec::HostOperation::Group,
             group,
             6,
-            [
-                extra_bs as usize as u64,
-                keys as usize as u64,
-                args as usize as u64,
-                cells.as_ptr() as usize as u64,
-            ],
+            [extra_bs as usize as u64, keys as usize as u64, args as usize as u64, cells.as_ptr() as usize as u64],
         )?;
         Ok(())
     }

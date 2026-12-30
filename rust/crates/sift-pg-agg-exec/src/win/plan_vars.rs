@@ -1,7 +1,7 @@
 use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_PARAM, PWT_TAG_VAR};
 use crate::abi::pg_leaves::{
-    c_try, get_equality_op_for_ordering_op, get_sortgroupclause_expr, lappend, list_concat_copy,
-    list_iter_ptr, list_len, make_pathkeys_for_sortclauses, node_fields, node_tag, u64_p,
+    c_try, get_equality_op_for_ordering_op, get_sortgroupclause_expr, lappend, list_concat_copy, list_iter_ptr,
+    list_len, make_pathkeys_for_sortclauses, node_fields, node_tag, u64_p,
 };
 use crate::consts::{INT4OID, INT8OID};
 use crate::host::sift_agg_vec_type;
@@ -27,17 +27,10 @@ pub unsafe fn clause_var(
             return Ok(ptr::null_mut());
         }
         let vf = node_fields(0, e.cast())?;
-        Ok(if (vf[0] as u32) == relid && vf[2] == 0 {
-            e.cast()
-        } else {
-            ptr::null_mut()
-        })
+        Ok(if (vf[0] as u32) == relid && vf[2] == 0 { e.cast() } else { ptr::null_mut() })
     }
 }
-pub unsafe fn sort_is(
-    sgc: *const sift_abi::handles::SortGroupClause,
-    reverse: bool,
-) -> Result<bool, SiftError> {
+pub unsafe fn sort_is(sgc: *const sift_abi::handles::SortGroupClause, reverse: bool) -> Result<bool, SiftError> {
     let sf = node_fields(12, sgc.cast())?;
     let sortop = sf[0] as u32;
     let nf = sf[1] != 0;
@@ -99,19 +92,14 @@ pub unsafe fn int_vars(vars: *const sift_abi::PgList) -> Result<bool, SiftError>
         for v in list_iter_ptr::<u8>(vars.cast()) {
             let vf = node_fields(0, v)?;
             let mut c: CSiftAggInCol = FromZeros::new_zeroed();
-            if !(sift_agg_vec_type(vf[3] as u32, vf[4] as i64 as i32, &raw mut c))
-                || !is_key_type(&c)
-            {
+            if !(sift_agg_vec_type(vf[3] as u32, vf[4] as i64 as i32, &raw mut c)) || !is_key_type(&c) {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 }
-pub unsafe fn count_node(
-    n: *const sift_abi::PgNode,
-    plan_val: &mut i64,
-) -> Result<bool, SiftError> {
+pub unsafe fn count_node(n: *const sift_abi::PgNode, plan_val: &mut i64) -> Result<bool, SiftError> {
     *plan_val = 1;
     let tag = node_tag(n.cast());
     if tag == PWT_TAG_PARAM {
@@ -127,10 +115,6 @@ pub unsafe fn count_node(
     if cf[1] != 0 || (ct != INT4OID && ct != INT8OID) {
         return Ok(false);
     }
-    *plan_val = if ct == INT4OID {
-        i64::from(cf[2] as i32)
-    } else {
-        cf[2] as i64
-    };
+    *plan_val = if ct == INT4OID { i64::from(cf[2] as i32) } else { cf[2] as i64 };
     Ok(true)
 }

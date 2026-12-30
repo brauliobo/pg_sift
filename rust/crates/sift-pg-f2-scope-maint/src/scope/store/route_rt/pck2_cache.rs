@@ -2,13 +2,11 @@ use super::super::caches::sift_cache_limit_bytes;
 use super::super::dj_rt::sift_f2b_hook_pck2_read_hdr;
 use super::super::pg_leaf::sift_f2b_hook_bytes_view;
 use super::super::route_members::{
-    CSiftPairBlockV2, CSiftPairCkptV2Hdr, CSiftScopeMultiKeyList, copy_slice_to_pg,
-    finish_route_members_keys, wire_get_var, wire_skip_var,
+    CSiftPairBlockV2, CSiftPairCkptV2Hdr, CSiftScopeMultiKeyList, copy_slice_to_pg, finish_route_members_keys,
+    wire_get_var, wire_skip_var,
 };
 use super::super::{CSiftScopeSection, MAX_ALLOC_SIZE, host_pfree, read_section_into};
-use super::pck2_keyset::{
-    KeyMemberSet, PCK2_KEY_INDEX_MAX_MEMBERS, PCK2_KEY_INDEX_MAX_SPAN, probe_key_member_set,
-};
+use super::pck2_keyset::{KeyMemberSet, PCK2_KEY_INDEX_MAX_MEMBERS, PCK2_KEY_INDEX_MAX_SPAN, probe_key_member_set};
 use crate::f2::consts::{SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON};
 use crate::f2::cube::wire::wire_unzig;
 use crate::pg::check_interrupts;
@@ -18,9 +16,8 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
 use sift_f2_scope_store::pck2_block::{
-    DecodedPck2Block, KeyProbeTrack, PCK2_DECODED_CACHE_MAX, PCK2_DIR_CACHE_MAX,
-    PCK2_KEY_INDEX_CACHE_MAX, PCK2_KEY_INDEX_MAX_ENTRIES, PCK2_KEY_INDEX_MAX_SCAN_MEMBERS,
-    PCK2_KEY_PROBE_TRACK_SLOTS,
+    DecodedPck2Block, KeyProbeTrack, PCK2_DECODED_CACHE_MAX, PCK2_DIR_CACHE_MAX, PCK2_KEY_INDEX_CACHE_MAX,
+    PCK2_KEY_INDEX_MAX_ENTRIES, PCK2_KEY_INDEX_MAX_SCAN_MEMBERS, PCK2_KEY_PROBE_TRACK_SLOTS,
 };
 #[derive(Debug)]
 struct KeyIndexEntry {
@@ -40,14 +37,8 @@ fn decode_pck2_block(
         let view = {
             let mut __ho_val = ptr::null();
             let output = &mut __ho_val;
-            (sift_f2b_hook_bytes_view(
-                &*s,
-                hdr.data_off + blk.data_off,
-                u64::from(blk.data_len),
-                &mut owned,
-                output,
-            ))
-            .map(|()| __ho_val)
+            (sift_f2b_hook_bytes_view(&*s, hdr.data_off + blk.data_off, u64::from(blk.data_len), &mut owned, output))
+                .map(|()| __ho_val)
         }?;
         let n = usize::from(blk.nmembers);
         let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
@@ -75,11 +66,7 @@ fn decode_pck2_block(
                 members.push(cur_mem);
                 keys.push(wire_unzig(v));
             }
-            DecodedPck2Block {
-                members: members.into_boxed_slice(),
-                keys: keys.into_boxed_slice(),
-                offs: Box::new([]),
-            }
+            DecodedPck2Block { members: members.into_boxed_slice(), keys: keys.into_boxed_slice(), offs: Box::new([]) }
         } else {
             let mut members = Vec::with_capacity(n);
             let mut offs = Vec::with_capacity(n + 1);
@@ -114,11 +101,7 @@ fn decode_pck2_block(
                     if cur_bad {
                         break;
                     }
-                    k = if j == 0 {
-                        wire_unzig(v)
-                    } else {
-                        (k as u64).wrapping_add(v) as i64
-                    };
+                    k = if j == 0 { wire_unzig(v) } else { (k as u64).wrapping_add(v) as i64 };
                     if has_mult {
                         let (mp, mb) = wire_skip_var(cur_p, cur_end);
                         cur_p = mp;
@@ -198,17 +181,11 @@ impl Pck2Cache {
                 (sift_f2b_hook_pck2_read_hdr(s, &mut hdr, output)).map(|()| __ho_val)
             }?;
             let limit = sift_cache_limit_bytes();
-            let key_index_budget = if limit == 0 {
-                0
-            } else {
-                PCK2_KEY_INDEX_CACHE_MAX.min(limit / 4)
-            };
+            let key_index_budget = if limit == 0 { 0 } else { PCK2_KEY_INDEX_CACHE_MAX.min(limit / 4) };
             if !ok || hdr.nblocks == 0 {
                 return Ok(Some(Self::empty_with_budget(hdr, key_index_budget)));
             }
-            let dir_bytes = hdr
-                .nblocks
-                .saturating_mul(size_of::<CSiftPairBlockV2>() as u64);
+            let dir_bytes = hdr.nblocks.saturating_mul(size_of::<CSiftPairBlockV2>() as u64);
             if dir_bytes > (MAX_ALLOC_SIZE as u64).min(PCK2_DIR_CACHE_MAX) {
                 return Ok(None);
             }
@@ -247,12 +224,7 @@ impl Pck2Cache {
     }
 
     #[inline]
-    fn locate_block(
-        &self,
-        member: i64,
-        hint_bidx: &mut usize,
-        hint_idx: &mut usize,
-    ) -> Option<usize> {
+    fn locate_block(&self, member: i64, hint_bidx: &mut usize, hint_idx: &mut usize) -> Option<usize> {
         let nb = self.first_members.len();
         if nb == 0 {
             return None;
@@ -306,14 +278,10 @@ impl Pck2Cache {
             return Ok(None);
         };
         if let Some(ref blk) = self.decoded[bidx] {
-            return Ok(blk
-                .find_member(member, hint_idx)
-                .map(|idx| f(blk.keys_at(idx))));
+            return Ok(blk.find_member(member, hint_idx).map(|idx| f(blk.keys_at(idx))));
         }
         let blk = decode_pck2_block(s, &self.hdr, &self.blocks[bidx])?;
-        let res = blk
-            .find_member(member, hint_idx)
-            .map(|idx| f(blk.keys_at(idx)));
+        let res = blk.find_member(member, hint_idx).map(|idx| f(blk.keys_at(idx)));
         let bsize = blk.byte_size();
         if self.decoded_bytes.saturating_add(bsize) <= PCK2_DECODED_CACHE_MAX {
             self.decoded_bytes += bsize;
@@ -343,19 +311,11 @@ impl Pck2Cache {
         }
         let idx = self.key_probe_next;
         self.key_probe_next = (idx + 1) % PCK2_KEY_PROBE_TRACK_SLOTS;
-        self.key_probe_track[idx] = KeyProbeTrack {
-            key,
-            calls: 1,
-            probed: add,
-        };
+        self.key_probe_track[idx] = KeyProbeTrack { key, calls: 1, probed: add };
         (1, add)
     }
 
-    fn build_key_index(
-        &mut self,
-        s: *const CSiftScopeSection,
-        key: i64,
-    ) -> Result<KeyMemberSet, SiftError> {
+    fn build_key_index(&mut self, s: *const CSiftScopeSection, key: i64) -> Result<KeyMemberSet, SiftError> {
         let mut matched: Vec<i64> = Vec::new();
         for bidx in 0..self.blocks.len() {
             if (bidx & 63) == 0 {
@@ -390,12 +350,7 @@ impl Pck2Cache {
         while self.key_indexes.len() >= PCK2_KEY_INDEX_MAX_ENTRIES
             || self.key_index_bytes.saturating_add(bytes) > self.key_index_budget
         {
-            let Some((evict_idx, _)) = self
-                .key_indexes
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, e)| e.last_used)
-            else {
+            let Some((evict_idx, _)) = self.key_indexes.iter().enumerate().min_by_key(|(_, e)| e.last_used) else {
                 break;
             };
             let removed = self.key_indexes.swap_remove(evict_idx);
@@ -403,12 +358,7 @@ impl Pck2Cache {
         }
         self.key_index_clock = self.key_index_clock.wrapping_add(1);
         self.key_index_bytes += bytes;
-        self.key_indexes.push(KeyIndexEntry {
-            key,
-            set,
-            bytes,
-            last_used: self.key_index_clock,
-        });
+        self.key_indexes.push(KeyIndexEntry { key, set, bytes, last_used: self.key_index_clock });
         let last = self.key_indexes.len() - 1;
         if last != 0 {
             self.key_indexes.swap(0, last);
@@ -430,8 +380,7 @@ impl Pck2Cache {
             if !matches!(self.key_indexes[pos].set, KeyMemberSet::TooLarge) {
                 return probe_key_member_set(&self.key_indexes[pos].set, members, keep);
             }
-        } else if self.key_index_budget > 0 && self.hdr.nmembers <= PCK2_KEY_INDEX_MAX_SCAN_MEMBERS
-        {
+        } else if self.key_index_budget > 0 && self.hdr.nmembers <= PCK2_KEY_INDEX_MAX_SCAN_MEMBERS {
             let (calls, probed) = self.record_key_probe(k0, members.len());
             let should_build = (calls >= 2 && probed >= 64) || members.len() >= 256;
             if should_build {
@@ -454,11 +403,7 @@ impl Pck2Cache {
             }
             let hit = self
                 .with_member_keys(s, mem, &mut bidx, &mut idx, |mk| {
-                    if mk.len() == 1 {
-                        mk[0] == k0
-                    } else {
-                        mk.binary_search(&k0).is_ok()
-                    }
+                    if mk.len() == 1 { mk[0] == k0 } else { mk.binary_search(&k0).is_ok() }
                 })?
                 .unwrap_or(false);
             keep[i] = hit;
@@ -532,20 +477,13 @@ impl Pck2Cache {
         unsafe {
             *multi_out = FromZeros::new_zeroed();
             if members.is_empty() {
-                let (kbuf, klbuf) = (
-                    copy_slice_to_pg::<i64>(&[], 16)?,
-                    copy_slice_to_pg::<i64>(&[], 1)?,
-                );
+                let (kbuf, klbuf) = (copy_slice_to_pg::<i64>(&[], 16)?, copy_slice_to_pg::<i64>(&[], 1)?);
                 (*keys_out, *keyless_out, *nkeys_out, *nkeyless_out) = (kbuf, klbuf, 0, 0);
                 return Ok(());
             }
             if !self.valid {
-                let (kbuf, klbuf) = (
-                    copy_slice_to_pg::<i64>(&[], 16)?,
-                    copy_slice_to_pg(members, 1)?,
-                );
-                (*keys_out, *nkeys_out, *keyless_out, *nkeyless_out) =
-                    (kbuf, 0, klbuf, members.len() as u32);
+                let (kbuf, klbuf) = (copy_slice_to_pg::<i64>(&[], 16)?, copy_slice_to_pg(members, 1)?);
+                (*keys_out, *nkeys_out, *keyless_out, *nkeyless_out) = (kbuf, 0, klbuf, members.len() as u32);
                 return Ok(());
             }
             let mut keys_vec: Vec<i64> = Vec::with_capacity(members.len().max(16));
@@ -593,20 +531,13 @@ impl Pck2Cache {
         }
     }
 
-    pub fn from_decoded_blocks(
-        blocks_in: Vec<(Vec<i64>, Vec<Vec<i64>>)>,
-        key_index_budget: usize,
-    ) -> Self {
+    pub fn from_decoded_blocks(blocks_in: Vec<(Vec<i64>, Vec<Vec<i64>>)>, key_index_budget: usize) -> Self {
         let (mut first_members, mut blocks, mut decoded) = (Vec::new(), Vec::new(), Vec::new());
         let (mut nmembers, mut decoded_bytes) = (0u64, 0usize);
         for (ms, ks) in blocks_in {
             first_members.push(ms[0]);
             nmembers += ms.len() as u64;
-            blocks.push(CSiftPairBlockV2 {
-                first_member: ms[0],
-                nmembers: ms.len() as u16,
-                ..Default::default()
-            });
+            blocks.push(CSiftPairBlockV2 { first_member: ms[0], nmembers: ms.len() as u16, ..Default::default() });
             let blk = if ks.iter().all(|v| v.len() == 1) {
                 DecodedPck2Block {
                     members: ms.into_boxed_slice(),
@@ -629,11 +560,7 @@ impl Pck2Cache {
             decoded_bytes += blk.byte_size();
             decoded.push(Some(blk));
         }
-        let hdr = CSiftPairCkptV2Hdr {
-            nmembers,
-            nblocks: blocks.len() as u64,
-            ..Default::default()
-        };
+        let hdr = CSiftPairCkptV2Hdr { nmembers, nblocks: blocks.len() as u64, ..Default::default() };
         let mut cache = Self::empty_with_budget(hdr, key_index_budget);
         cache.valid = !blocks.is_empty();
         cache.first_members = first_members.into_boxed_slice();
@@ -652,17 +579,14 @@ impl Pck2Cache {
     }
 
     pub fn key_index_kind(&self, key: i64) -> Option<&'static str> {
-        self.key_indexes
-            .iter()
-            .find(|e| e.key == key)
-            .map(|e| match e.set {
-                KeyMemberSet::Empty => "empty",
-                KeyMemberSet::Single(_) => "single",
-                KeyMemberSet::Bitset { .. } => "bitset",
-                KeyMemberSet::Hash32 { .. } => "hash32",
-                KeyMemberSet::Hash64 { .. } => "hash64",
-                KeyMemberSet::TooLarge => "too_large",
-            })
+        self.key_indexes.iter().find(|e| e.key == key).map(|e| match e.set {
+            KeyMemberSet::Empty => "empty",
+            KeyMemberSet::Single(_) => "single",
+            KeyMemberSet::Bitset { .. } => "bitset",
+            KeyMemberSet::Hash32 { .. } => "hash32",
+            KeyMemberSet::Hash64 { .. } => "hash64",
+            KeyMemberSet::TooLarge => "too_large",
+        })
     }
 
     pub fn key_index_is_hash_with_sentinel(&self, key: i64) -> bool {
@@ -670,13 +594,7 @@ impl Pck2Cache {
             e.key == key
                 && matches!(
                     e.set,
-                    KeyMemberSet::Hash32 {
-                        has_sentinel: true,
-                        ..
-                    } | KeyMemberSet::Hash64 {
-                        has_sentinel: true,
-                        ..
-                    }
+                    KeyMemberSet::Hash32 { has_sentinel: true, .. } | KeyMemberSet::Hash64 { has_sentinel: true, .. }
                 )
         })
     }

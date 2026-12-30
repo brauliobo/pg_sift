@@ -10,8 +10,8 @@ use crate::f2::storage::l0::uniq::unique::sift_f2_unique_key_exact;
 #[cfg(feature = "testing")]
 use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey};
 use crate::f2::storage::root::stor::{
-    ColumnProjection, StorageAccess, StorageMetadata, StoreLayout, stor_globals,
-    stor_mcxt_alloc_zero, stor_rel_att, stor_rel_info,
+    ColumnProjection, StorageAccess, StorageMetadata, StoreLayout, stor_globals, stor_mcxt_alloc_zero, stor_rel_att,
+    stor_rel_info,
 };
 use crate::host::sift_part_shard_stripe;
 use core::ffi::{c_char, c_int, c_void};
@@ -26,10 +26,7 @@ pub unsafe fn sift_r3_uniq_tranche_new(name: *const c_char) -> c_int {
     unsafe { StoreLayout::run_store(5, 0, name).result_code }
 }
 pub unsafe fn sift_r3_uniq_tranche_reg(tranche: c_int, name: *const c_char) {
-    let mut r = StoreLayout {
-        result_code: tranche,
-        ..StoreLayout::new(5, 1, name)
-    };
+    let mut r = StoreLayout { result_code: tranche, ..StoreLayout::new(5, 1, name) };
     unsafe { r.inspect() };
 }
 pub fn sift_r3_uniq_lwlock_init(lock: *mut c_void, tranche: c_int) {
@@ -86,52 +83,30 @@ pub unsafe fn sift_r3_uniq_phase_visit(which: c_int) {
     }
 }
 pub fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
-    let mut r = StoreLayout {
-        kind: 5,
-        mode: 2,
-        oid: typid,
-        block: collation,
-        ..Default::default()
-    };
+    let mut r = StoreLayout { kind: 5, mode: 2, oid: typid, block: collation, ..Default::default() };
     unsafe { r.inspect() };
     r.result_code != 0
 }
 pub unsafe fn sift_r3_uniq_lock_page_try(index: *mut HostRel, blk: u32) -> Result<(), SiftError> {
-    let mut r = StorageAccess {
-        oid: blk,
-        ..StorageAccess::new(5, 0, index)
-    };
+    let mut r = StorageAccess { oid: blk, ..StorageAccess::new(5, 0, index) };
     unsafe { r.open_result() }
 }
 pub unsafe fn sift_r3_uniq_unlock_page(index: *mut HostRel, blk: u32) {
-    let mut r = StoreLayout {
-        oid: blk,
-        ..StoreLayout::new(6, 0, index)
-    };
+    let mut r = StoreLayout { oid: blk, ..StoreLayout::new(6, 0, index) };
     unsafe { r.inspect() };
 }
 #[cfg(feature = "testing")]
 fn reserve_test_key(stripe: i32, n: u32, xid: u32) -> bool {
     let mut k = CUniqKey::default();
-    let loc = CRelFileLocator {
-        spc_oid: 1,
-        db_oid: 2,
-        rel_number: 990001,
-    };
+    let loc = CRelFileLocator { spc_oid: 1, db_oid: 2, rel_number: 990001 };
     unsafe { sift_uniq_key_begin(&mut k, &loc, (stripe as u32) | (n << 8), 1) };
     k.fp64 = u64::from(n);
-    let tid = CItemPointerData {
-        bi_hi: 0,
-        bi_lo: 0,
-        ip_posid: 1,
-    };
+    let tid = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 1 };
     unsafe { sift_uniq_shm_reserve(&k, xid, &tid) }
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_uniq_shm_fill(stripe: i32, n: i32, xid: u32) -> i32 {
-    (0..n)
-        .take_while(|&made| reserve_test_key(stripe, made as u32, xid))
-        .count() as i32
+    (0..n).take_while(|&made| reserve_test_key(stripe, made as u32, xid)).count() as i32
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32) -> bool {
@@ -140,10 +115,7 @@ pub unsafe extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32
     reserve_test_key(stripe, id, xid)
 }
 /* ---- Xform / L0 group-commit / Uniq filter PG hooks (f2_storage_pg_xform.c) ---- */
-pub unsafe fn sift_f2d_make_strinfo_bytes_try(
-    data: *const u8,
-    len: c_int,
-) -> Result<*mut c_void, SiftError> {
+pub unsafe fn sift_f2d_make_strinfo_bytes_try(data: *const u8, len: c_int) -> Result<*mut c_void, SiftError> {
     let mut r = StorageAccess::new(8, len, data);
     unsafe { r.open_result()? };
     Ok(r.result)
@@ -249,39 +221,20 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
     }
 }
 pub unsafe fn sift_f2d_part_stripe_lock(stripe: u32) {
-    let mut r = StoreLayout {
-        kind: 4,
-        mode: 1,
-        oid: stripe,
-        ..Default::default()
-    };
+    let mut r = StoreLayout { kind: 4, mode: 1, oid: stripe, ..Default::default() };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_f2d_part_stripe_unlock(stripe: u32) {
-    let mut r = StoreLayout {
-        kind: 4,
-        oid: stripe,
-        ..Default::default()
-    };
+    let mut r = StoreLayout { kind: 4, oid: stripe, ..Default::default() };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_f2d_l0_io_release_one_try(io: *const c_void, blk: u32) -> Result<(), SiftError> {
-    let mut r = StorageAccess {
-        oid: blk,
-        ..StorageAccess::new(10, 0, io)
-    };
+    let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 0, io) };
     unsafe { r.open_result() }
 }
-pub unsafe fn sift_f2d_l0_pd_prev_try(
-    io: *const c_void,
-    blk: u32,
-    prev_out: *mut u32,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_f2d_l0_pd_prev_try(io: *const c_void, blk: u32, prev_out: *mut u32) -> Result<(), SiftError> {
     unsafe {
-        let mut r = StorageAccess {
-            oid: blk,
-            ..StorageAccess::new(10, 1, io)
-        };
+        let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 1, io) };
         { r.open_result() }?;
         *prev_out = r.block;
         Ok(())
@@ -293,10 +246,7 @@ pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
     rows_out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut r = StorageAccess {
-            oid: blk,
-            ..StorageAccess::new(10, 2, io)
-        };
+        let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 2, io) };
         { r.open_result() }?;
         *rows_out = r.value;
         Ok(())
@@ -323,9 +273,7 @@ pub(crate) struct UniqFilterPgInfo {
 }
 fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
     for (c, d) in
-        unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) }
-            .iter()
-            .enumerate()
+        unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) }.iter().enumerate()
     {
         let empty_path = d.path.is_null() || unsafe { *(d.path.cast::<u8>()) } == 0;
         if d.attno == attno
@@ -353,8 +301,7 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
         if nkeys <= 0 || nkeys as usize > INDEX_MAX_KEYS {
             return Ok(false);
         }
-        let schema_ptr =
-            crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(rel);
+        let schema_ptr = crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(rel);
         if schema_ptr.is_null() {
             return Ok(false);
         }
@@ -383,12 +330,8 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
                 ok = false;
                 break;
             }
-            let mut fr = ColumnProjection {
-                count: k as i32,
-                oid: typid,
-                index: cx.cast(),
-                ..ColumnProjection::new(6, 6, fm)
-            };
+            let mut fr =
+                ColumnProjection { count: k as i32, oid: typid, index: cx.cast(), ..ColumnProjection::new(6, 6, fm) };
             fr.project_result()?;
             if fr.result_code == 0 {
                 ok = false;

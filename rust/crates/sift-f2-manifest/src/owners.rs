@@ -28,8 +28,7 @@ pub(crate) const OWNER_REF_SIZE: usize = 16;
 /// Full `OwnerNode` size (`16 + 256 * 16 == 16 + 32 * 16 * 8 == 4112` bytes).
 pub(crate) const OWNER_NODE_SIZE: usize = OWNER_NODE_HDR_SIZE + OWNER_FANOUT * OWNER_REF_SIZE;
 /// Root (level 4) node size (`16 + 8 * 16 == 144` bytes).
-pub(crate) const OWNER_ROOT_NODE_SIZE: usize =
-    OWNER_NODE_HDR_SIZE + OWNER_ROOT_FANOUT * OWNER_REF_SIZE;
+pub(crate) const OWNER_ROOT_NODE_SIZE: usize = OWNER_NODE_HDR_SIZE + OWNER_ROOT_FANOUT * OWNER_REF_SIZE;
 
 /// 16-byte child reference in an interior `OwnerNode`.
 #[repr(C)]
@@ -49,11 +48,7 @@ impl Default for OwnerRef {
 impl OwnerRef {
     #[inline]
     pub const fn empty() -> Self {
-        Self {
-            blk: BlockNo::INVALID.as_u32(),
-            reserved: 0,
-            generation: 0,
-        }
+        Self { blk: BlockNo::INVALID.as_u32(), reserved: 0, generation: 0 }
     }
 
     #[inline]
@@ -77,15 +72,8 @@ const _: () = assert!(SIFT_PAGE_CRC_OFF == 8);
 /// Decoded `POWN` node (leaf at level 0 or interior at levels `1..=4`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OwnerNode {
-    Leaf {
-        prefix: u32,
-        slots: Box<[[u64; SIFT_PACKED_MAX_SLOTS]; OWNER_LEAVES]>,
-    },
-    Interior {
-        level: u8,
-        prefix: u32,
-        children: Vec<OwnerRef>,
-    },
+    Leaf { prefix: u32, slots: Box<[[u64; SIFT_PACKED_MAX_SLOTS]; OWNER_LEAVES]> },
+    Interior { level: u8, prefix: u32, children: Vec<OwnerRef> },
 }
 
 /// Ownership edit for a single packed slot (`OwnerEdit`).
@@ -111,11 +99,7 @@ pub const fn owner_prefix_of(blk: u32, level: u8) -> u32 {
 /// Expected payload size in bytes for a node at `level`.
 #[inline]
 pub const fn owner_node_size(level: u8) -> usize {
-    if level >= SIFT_OWNER_HEIGHT {
-        OWNER_ROOT_NODE_SIZE
-    } else {
-        OWNER_NODE_SIZE
-    }
+    if level >= SIFT_OWNER_HEIGHT { OWNER_ROOT_NODE_SIZE } else { OWNER_NODE_SIZE }
 }
 
 /// Reads and validates one `SIFT_PT_PACK_OWNERS` page (`read_owner_node`).
@@ -129,20 +113,8 @@ pub(crate) fn read_owner_node<H: Host>(
     expected_prefix: u32,
 ) -> Result<OwnerNode, SiftError> {
     let max_size = owner_node_size(expected_level);
-    let entry_step = if expected_level == 0 {
-        SIFT_PACKED_MAX_SLOTS * 8
-    } else {
-        OWNER_REF_SIZE
-    };
-    let page = read_checked_page(
-        host,
-        rel,
-        blk,
-        SiftPageType::PackOwners,
-        OWNER_MAGIC,
-        expected_gen,
-        0,
-    )?;
+    let entry_step = if expected_level == 0 { SIFT_PACKED_MAX_SLOTS * 8 } else { OWNER_REF_SIZE };
+    let page = read_checked_page(host, rel, blk, SiftPageType::PackOwners, OWNER_MAGIC, expected_gen, 0)?;
     let reader = PageReader::open(&page)?;
     let payload = reader.payload();
     if payload.len() <= OWNER_NODE_HDR_SIZE
@@ -159,11 +131,7 @@ pub(crate) fn read_owner_node<H: Host>(
     let level = payload[6];
     let reserved = payload[7];
     let prefix = le::u32_at(payload, 12);
-    if layout != SIFT_OWNER_LAYOUT
-        || level != expected_level
-        || reserved != 0
-        || prefix != expected_prefix
-    {
+    if layout != SIFT_OWNER_LAYOUT || level != expected_level || reserved != 0 || prefix != expected_prefix {
         return Err(SiftError::corrupt_index(format!(
             "Block {}: owner node header invalid (layout={layout} level={level} prefix={prefix}).",
             blk.as_u32()
@@ -182,11 +150,7 @@ pub(crate) fn read_owner_node<H: Host>(
         }
         Ok(OwnerNode::Leaf { prefix, slots })
     } else {
-        let fanout = if expected_level >= SIFT_OWNER_HEIGHT {
-            OWNER_ROOT_FANOUT
-        } else {
-            OWNER_FANOUT
-        };
+        let fanout = if expected_level >= SIFT_OWNER_HEIGHT { OWNER_ROOT_FANOUT } else { OWNER_FANOUT };
         let present = (payload.len() - OWNER_NODE_HDR_SIZE) / OWNER_REF_SIZE;
         let mut children = Vec::with_capacity(fanout);
         for i in 0..fanout {
@@ -196,10 +160,7 @@ pub(crate) fn read_owner_node<H: Host>(
             } else {
                 OwnerRef::empty()
             };
-            if r.reserved != 0
-                || (r.is_present() && r.generation == 0)
-                || (!r.is_present() && r.generation != 0)
-            {
+            if r.reserved != 0 || (r.is_present() && r.generation == 0) || (!r.is_present() && r.generation != 0) {
                 return Err(SiftError::corrupt_index(format!(
                     "Block {}: owner node child {i} reference is invalid.",
                     blk.as_u32()
@@ -207,11 +168,7 @@ pub(crate) fn read_owner_node<H: Host>(
             }
             children.push(r);
         }
-        Ok(OwnerNode::Interior {
-            level,
-            prefix,
-            children,
-        })
+        Ok(OwnerNode::Interior { level, prefix, children })
     }
 }
 
@@ -259,10 +216,7 @@ fn walk_owner_rec<H: Host>(
 ) -> Result<(), SiftError> {
     check_interrupts(host)?;
     if !visited.insert(blk) {
-        return Err(SiftError::corrupt_index(format!(
-            "Cycle detected in PackOwners at block {}.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Cycle detected in PackOwners at block {}.", blk.as_u32())));
     }
     tree_blocks.push(blk);
     let node = read_owner_node(host, rel, blk, generation, level, prefix)?;
@@ -301,11 +255,7 @@ fn walk_owner_rec<H: Host>(
 /// Entry byte stride inside an `OwnerNode` (`owners.c:entry_size`).
 #[inline]
 pub const fn owner_entry_size(level: u8) -> usize {
-    if level > 0 {
-        OWNER_REF_SIZE
-    } else {
-        SIFT_PACKED_MAX_SLOTS * 8
-    }
+    if level > 0 { OWNER_REF_SIZE } else { SIFT_PACKED_MAX_SLOTS * 8 }
 }
 
 /// Validates an already-checksummed `SIFT_PT_PACK_OWNERS` page buffer and returns
@@ -329,24 +279,14 @@ pub fn validate_owner_node_buf(
         || used > max_size
         || !(used - OWNER_NODE_HDR_SIZE).is_multiple_of(step)
     {
-        return Err(SiftError::corrupt_index(format!(
-            "Invalid packed owner reference at block {}.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Invalid packed owner reference at block {}.", blk.as_u32())));
     }
     let layout = le::u16_at(payload, 4);
     let node_level = payload[6];
     let node_reserved = payload[7];
     let node_prefix = le::u32_at(payload, 12);
-    if layout != SIFT_OWNER_LAYOUT
-        || node_reserved != 0
-        || node_level != level
-        || node_prefix != prefix
-    {
-        return Err(SiftError::corrupt_index(format!(
-            "Invalid packed owner node at block {}.",
-            blk.as_u32()
-        )));
+    if layout != SIFT_OWNER_LAYOUT || node_reserved != 0 || node_level != level || node_prefix != prefix {
+        return Err(SiftError::corrupt_index(format!("Invalid packed owner node at block {}.", blk.as_u32())));
     }
     Ok(used)
 }
@@ -356,9 +296,7 @@ pub fn validate_owner_node_buf(
 pub fn trimmed_owner_node_used(node_bytes: &[u8], level: u8) -> usize {
     let step = owner_entry_size(level);
     let mut used = owner_node_size(level).min(node_bytes.len());
-    while used >= OWNER_NODE_HDR_SIZE + step
-        && node_bytes[used - step..used].iter().all(|&b| b == 0)
-    {
+    while used >= OWNER_NODE_HDR_SIZE + step && node_bytes[used - step..used].iter().all(|&b| b == 0) {
         used -= step;
     }
     used

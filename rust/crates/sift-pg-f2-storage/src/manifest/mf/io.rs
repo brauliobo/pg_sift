@@ -13,14 +13,15 @@ pub const SIFT_PT_PARTDIR: u16 = SiftPageType::PartDir as u16;
 pub const SIFT_PT_PARTLIST: u16 = SiftPageType::PartList as u16;
 pub const SIFT_PT_PART_TAIL: u16 = SiftPageType::PartTail as u16;
 pub use crate::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-pub use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
-pub use sift_f2_manifest::manifest_mf_io_abi_types::{CSiftManifestExtent, CSiftOwnerStats, CSiftPlanTailStats, CSiftRouteStats, OWNER_LEAVES, OWNER_RUN, SIFT_PARTENTRY_PACK_MASK, SIFT_PARTENTRY_PACK_SHIFT, SIFT_ROCOMPAT_PACK_COUNTS, SIFT_SCOPE_ORD_MAX};
 pub use crate::f2::consts::SIFT_PACKED_MIN_BATCH;
+pub use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
 pub use crate::f2::manifest::common::SIFT_COMPAT_PACK_OWNERS;
-pub const SIFT_META_INLINE_MAX_PARTS: usize = 16;
-pub use crate::abi::consts::{
-    SIFT_MC_ENTRY_BYTES, SIFT_MC_MAX_BATCH, SIFT_MC_MAX_RELEASE, SIFT_RETRY_TRIES,
+pub use sift_f2_manifest::manifest_mf_io_abi_types::{
+    CSiftManifestExtent, CSiftOwnerStats, CSiftPlanTailStats, CSiftRouteStats, OWNER_LEAVES, OWNER_RUN,
+    SIFT_PARTENTRY_PACK_MASK, SIFT_PARTENTRY_PACK_SHIFT, SIFT_ROCOMPAT_PACK_COUNTS, SIFT_SCOPE_ORD_MAX,
 };
+pub const SIFT_META_INLINE_MAX_PARTS: usize = 16;
+pub use crate::abi::consts::{SIFT_MC_ENTRY_BYTES, SIFT_MC_MAX_BATCH, SIFT_MC_MAX_RELEASE, SIFT_RETRY_TRIES};
 pub use sift_f2_wire::page::SIFT_PART_ID_ANY;
 pub const SIFT_OWNER_HEIGHT: u32 = 4;
 pub use crate::f2::manifest::common::{SIFT_PART_TAIL_VER, SIFT_WALK_EAGER};
@@ -29,14 +30,7 @@ pub const ZERO_BOUND: BoundBytes = [0u8; 40];
 pub use crate::f2::storage::abi::structs::CSiftManifestRead;
 impl Default for CSiftManifestRead {
     fn default() -> Self {
-        Self {
-            entries: ptr::null_mut(),
-            n: 0,
-            pages: 0,
-            version: 0,
-            path_hi: 0,
-            _pad0: 0,
-        }
+        Self { entries: ptr::null_mut(), n: 0, pages: 0, version: 0, path_hi: 0, _pad0: 0 }
     }
 }
 const _: () = assert!(size_of::<CSiftManifestRead>() == 32);
@@ -46,8 +40,8 @@ pub struct CSiftManifestRoute {
     pub entry: SiftPartitionEntry,
     pub version: u64,
 }
-pub use sift_pg_table::types::{CSiftManifestPublish, CSiftManifestWalk, CSiftStructRead};
 pub use sift_pg_table::types::CSiftManifestEdit;
+pub use sift_pg_table::types::{CSiftManifestPublish, CSiftManifestWalk, CSiftStructRead};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestEntryDelta {
@@ -61,39 +55,29 @@ pub struct CSiftManifestEntryDelta {
     pub release_blk: u32,
     pub pad: u32,
 }
-const _: () = assert!(
-    size_of::<CSiftManifestEntryDelta>() == 40 + SIFT_MC_ENTRY_BYTES + 8 * SIFT_MC_MAX_RELEASE
-);
+const _: () = assert!(size_of::<CSiftManifestEntryDelta>() == 40 + SIFT_MC_ENTRY_BYTES + 8 * SIFT_MC_MAX_RELEASE);
 pub use sift_pg_table::types::{CSiftSourceCursor, CSiftSourcePage, CSiftWalk};
-pub type SiftMcPublishFn = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    deltas: *const *const CSiftManifestEntryDelta,
-    n: u32,
-) -> u64;
+pub type SiftMcPublishFn =
+    unsafe extern "C" fn(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64;
 pub use crate::manifest::core_f2::sift_manifest_publish_unlock;
-pub use crate::manifest::core_f2_wrap_mf::{
-    SiftMfPgPageExpectSnapTryArgs, sift_mf_pg_page_expect_snap_try,
-};
+pub use crate::manifest::core_f2_wrap_mf::{SiftMfPgPageExpectSnapTryArgs, sift_mf_pg_page_expect_snap_try};
 pub(crate) use crate::manifest::core_f2_wrap_mf::{
     sift_mf_pg_bump_appends, sift_mf_pg_bump_meta_locks, sift_mf_pg_cddir_load_try,
-    sift_mf_pg_col_meta_copy_inline_try, sift_mf_pg_col_meta_read_inline_try,
-    sift_mf_pg_col_meta_recheck_ver_try, sift_mf_pg_col_meta_set_inline,
-    sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try, sift_mf_pg_dv_stream_len_try,
-    sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try, sift_mf_pg_holdoff,
-    sift_mf_pg_lease_take_gen_try, sift_mf_pg_limit, sift_mf_pg_log_scope_guarded,
-    sift_mf_pg_match_cb_try, sift_mf_pg_max_standby_delay, sift_mf_pg_mcxt_create_try,
-    sift_mf_pg_mcxt_delete, sift_mf_pg_mcxt_reset, sift_mf_pg_owner_spill_op_try,
-    sift_mf_pg_owner_visit_cb_try, sift_mf_pg_part_appends, sift_mf_pg_part_lock_held,
-    sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try, sift_mf_pg_phase_visit,
-    sift_mf_pg_plan_cache_get_try, sift_mf_pg_plan_match_cb_try, sift_mf_pg_plan_snap_cache_stats,
-    sift_mf_pg_plan_snap_clone_try, sift_mf_pg_publish_lock_try, sift_mf_pg_rel_unshared,
-    sift_mf_pg_rs_own_try, sift_mf_pg_rs_owned_drop, sift_mf_pg_split_lock_try,
-    sift_mf_pg_split_unlock, sift_mf_pg_spool_op_try, sift_mf_pg_standby_recycled,
+    sift_mf_pg_col_meta_copy_inline_try, sift_mf_pg_col_meta_read_inline_try, sift_mf_pg_col_meta_recheck_ver_try,
+    sift_mf_pg_col_meta_set_inline, sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try,
+    sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try, sift_mf_pg_holdoff,
+    sift_mf_pg_lease_take_gen_try, sift_mf_pg_limit, sift_mf_pg_log_scope_guarded, sift_mf_pg_match_cb_try,
+    sift_mf_pg_max_standby_delay, sift_mf_pg_mcxt_create_try, sift_mf_pg_mcxt_delete, sift_mf_pg_mcxt_reset,
+    sift_mf_pg_owner_spill_op_try, sift_mf_pg_owner_visit_cb_try, sift_mf_pg_part_appends, sift_mf_pg_part_lock_held,
+    sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try, sift_mf_pg_phase_visit, sift_mf_pg_plan_cache_get_try,
+    sift_mf_pg_plan_match_cb_try, sift_mf_pg_plan_snap_cache_stats, sift_mf_pg_plan_snap_clone_try,
+    sift_mf_pg_publish_lock_try, sift_mf_pg_rel_unshared, sift_mf_pg_rs_own_try, sift_mf_pg_rs_owned_drop,
+    sift_mf_pg_split_lock_try, sift_mf_pg_split_unlock, sift_mf_pg_spool_op_try, sift_mf_pg_standby_recycled,
     sift_mf_pg_standby_recycled_cd, sift_mf_pg_store_open_meta_try, sift_mf_pg_struct_epoch_enter,
     sift_mf_pg_struct_epoch_leave, sift_mf_pg_take_preferred_page_try, sift_mf_pg_test_fault_try,
-    sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_visit_part_cb_try,
-    sift_mf_pg_waits_own_xid, sift_mf_pg_write_image_try, sift_mf_pg_write_pages_try,
-    sift_mf_pg_write_part_tail_xlog_try, sift_mf_pg_xlog_catch_release_buf,
+    sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_visit_part_cb_try, sift_mf_pg_waits_own_xid,
+    sift_mf_pg_write_image_try, sift_mf_pg_write_pages_try, sift_mf_pg_write_part_tail_xlog_try,
+    sift_mf_pg_xlog_catch_release_buf,
 };
 unsafe extern "C" {
     pub static mut sift_owner_stats: CSiftOwnerStats;

@@ -77,10 +77,7 @@ pub(crate) fn fc_text(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult
     let s = unsafe { sift_pg_base::cstr::cstr_lossy(a.p1.cast::<c_char>()) }.into_owned();
     Ok(s)
 }
-pub(crate) fn fc_array_raw(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-) -> CtResult<(*const u8, usize)> {
+pub(crate) fn fc_array_raw(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<(*const u8, usize)> {
     let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 2).try_run()? };
     Ok((a.p1.cast(), a.i0.max(0) as usize))
 }
@@ -92,28 +89,20 @@ pub(crate) fn text_datum(s: &str) -> CtResult<u64> {
     let bytes = s.as_bytes();
     unsafe {
         pg_try_call(|| {
-            server::cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as core::ffi::c_int)
-                .addr() as u64
+            server::cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as core::ffi::c_int).addr() as u64
         })
     }
 }
 pub(crate) fn srf_init(fcinfo: *mut sift_abi::HostCallInfo) -> CtResult<()> {
     unsafe { pg_try_call(|| server::InitMaterializedSRF(fcinfo, 0)) }
 }
-pub(crate) fn srf_put(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    vals: &[u64],
-    nulls: &[bool],
-) -> CtResult<()> {
+pub(crate) fn srf_put(fcinfo: *mut sift_abi::HostCallInfo, vals: &[u64], nulls: &[bool]) -> CtResult<()> {
     unsafe {
-        pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 9).try_call()
+        pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 9)
+            .try_call()
     }
 }
-pub(crate) fn res_row(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    vals: &[u64],
-    nulls: &[bool],
-) -> CtResult<u64> {
+pub(crate) fn res_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &[u64], nulls: &[bool]) -> CtResult<u64> {
     unsafe {
         pg_try_call(|| {
             sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(
@@ -124,13 +113,10 @@ pub(crate) fn res_row(
         })
     }
 }
-pub(crate) fn tuple_row(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    vals: &[u64],
-    nulls: &[bool],
-) -> CtResult<u64> {
+pub(crate) fn tuple_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &[u64], nulls: &[bool]) -> CtResult<u64> {
     let a = unsafe {
-        pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 11).try_run()?
+        pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 11)
+            .try_run()?
     };
     Ok(a.u0)
 }
@@ -168,25 +154,15 @@ fn deconstruct_arr<T>(
     unsafe {
         let (dp, np) = (a.p1.cast::<u64>(), a.p2.cast::<bool>());
         for i in 0..n {
-            out.push(if *np.add(i) {
-                None
-            } else {
-                Some(conv(*dp.add(i)))
-            });
+            out.push(if *np.add(i) { None } else { Some(conv(*dp.add(i))) });
         }
     }
     Ok(out)
 }
-pub(crate) fn deconstruct_i32_arr(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-) -> CtResult<Vec<Option<i32>>> {
+pub(crate) fn deconstruct_i32_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<Vec<Option<i32>>> {
     deconstruct_arr(fcinfo, idx, INT4OID, b'i', 4, |d| d as i32)
 }
-pub(crate) fn deconstruct_i64_arr(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-) -> CtResult<Vec<Option<i64>>> {
+pub(crate) fn deconstruct_i64_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<Vec<Option<i64>>> {
     deconstruct_arr(fcinfo, idx, INT8OID, b'd', 8, |d| d as i64)
 }
 #[inline]
@@ -264,23 +240,14 @@ pub unsafe extern "C" fn sift_rs_core_test_am_build(
         Err(e) => unsafe { write_error(err, &e) },
     }
 }
-pub unsafe extern "C" fn sift_rs_core_test_am_buildempty(
-    index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_core_test_am_buildempty(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     match test::f1_dir::run_test_ambuildempty(index) {
         Ok(()) => SiftStatus::Ok,
         Err(e) => unsafe { write_error(err, &e) },
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_core_test_cb(
-    id: u32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    i0: i64,
-    u0: u64,
-) {
+pub unsafe extern "C" fn sift_rs_core_test_cb(id: u32, p0: *mut c_void, p1: *mut c_void, i0: i64, u0: u64) {
     match id {
         0 => test::par_shm::layout_probe_init_cb(p0.cast()),
         1 => test::mem_leak::leaked_contexts_exit_cb(),
@@ -300,32 +267,15 @@ pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
     u0: u64,
 ) -> bool {
     match id {
-        0 => test::par_shm::par_fill_cb(
-            p0.cast(),
-            u0 as i32,
-            (i0 >> 32) as u32,
-            (i0 & 0xFFFF_FFFF) as u32,
-            p1,
-        ),
-        1 => test::f1_store::ahead_next_cb(
-            p0.cast(),
-            p1.cast(),
-            core::ptr::with_exposed_provenance_mut(u0 as usize),
-        ),
+        0 => test::par_shm::par_fill_cb(p0.cast(), u0 as i32, (i0 >> 32) as u32, (i0 & 0xFFFF_FFFF) as u32, p1),
+        1 => test::f1_store::ahead_next_cb(p0.cast(), p1.cast(), core::ptr::with_exposed_provenance_mut(u0 as usize)),
         _ => false,
     }
 }
-pub unsafe extern "C" fn sift_rs_core_test_guc_check(
-    newval: *mut *mut c_char,
-    extra: *mut *mut c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_rs_core_test_guc_check(newval: *mut *mut c_char, extra: *mut *mut c_void) -> bool {
     unsafe { test::gucs::crash_point_check_cb(newval, extra) }
 }
-pub unsafe extern "C" fn sift_rs_core_test_guc_assign(
-    which: u32,
-    _newval: i32,
-    extra: *const c_void,
-) {
+pub unsafe extern "C" fn sift_rs_core_test_guc_assign(which: u32, _newval: i32, extra: *const c_void) {
     unsafe { test::gucs::guc_assign_cb(which, extra) };
 }
 #[repr(C)]

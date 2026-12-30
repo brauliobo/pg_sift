@@ -1,14 +1,14 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char};
 use sift_f2_scope_store::cfg_plan::{
-    CfgColMeta, apply_null_filter_rows, classify_ring_kind, eval_null_filter_chunk_fast,
-    eval_null_match, is_measure_leaf, is_mem_leaf, is_member_ok, is_path_leaf, is_plain_leaf,
-    parse_measure_token, select_auto_cfg_cols, validate_measures_option,
+    CfgColMeta, apply_null_filter_rows, classify_ring_kind, eval_null_filter_chunk_fast, eval_null_match,
+    is_measure_leaf, is_mem_leaf, is_member_ok, is_path_leaf, is_plain_leaf, parse_measure_token, select_auto_cfg_cols,
+    validate_measures_option,
 };
 use sift_f2_scope_store::hooks_exec2::{
-    ScopeRefId, build_group_estart, cow_dir_any_moved, cow_dir_patch_headers,
-    filter_live_replaced_rows, merge_unique_i64, pair_pages_bsearch_span, scope_refs_cas_match,
-    scope_refs_superseded_pairs, select_delta_patch_rows,
+    ScopeRefId, build_group_estart, cow_dir_any_moved, cow_dir_patch_headers, filter_live_replaced_rows,
+    merge_unique_i64, pair_pages_bsearch_span, scope_refs_cas_match, scope_refs_superseded_pairs,
+    select_delta_patch_rows,
 };
 pub(crate) unsafe fn sift_rs_f2b_build_group_estart(
     counts: &[i64],
@@ -73,11 +73,7 @@ pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
         let (rs, ds, ins) = (
             opt_slice(rows, nu),
             dead_sorted,
-            if inserted_ok.is_null() {
-                None
-            } else {
-                Some(opt_slice(inserted_ok, nu))
-            },
+            if inserted_ok.is_null() { None } else { Some(opt_slice(inserted_ok, nu)) },
         );
         let (enc, live) = filter_live_replaced_rows(g, rs, ds, ins);
         if !enc.is_empty() {
@@ -92,12 +88,7 @@ pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
 pub use sift_f2_scope_store::store_cfg_hooks_wire_types::{F2bCfgColMetaC, F2bScopeRefIdC};
 fn to_ref_ids(sl: &[F2bScopeRefIdC]) -> Vec<ScopeRefId> {
     sl.iter()
-        .map(|r| ScopeRefId {
-            scope_ord: r.scope_ord,
-            flags: r.flags,
-            header_blk: r.header_blk,
-            meta_gen: r.meta_gen,
-        })
+        .map(|r| ScopeRefId { scope_ord: r.scope_ord, flags: r.flags, header_blk: r.header_blk, meta_gen: r.meta_gen })
         .collect()
 }
 pub(crate) fn sift_rs_f2b_scope_refs_cas_match(c: &[F2bScopeRefIdC], e: &[F2bScopeRefIdC]) -> bool {
@@ -129,12 +120,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dir_patch_headers(
     moved_blks: &[u32],
 ) -> bool {
     let (sg, sb, mg, mb) = unsafe {
-        (
-            opt_slice(span_gens, nspans as usize),
-            opt_slice_mut(span_blks, nspans as usize),
-            moved_gens,
-            moved_blks,
-        )
+        (opt_slice(span_gens, nspans as usize), opt_slice_mut(span_blks, nspans as usize), moved_gens, moved_blks)
     };
     cow_dir_patch_headers(sg, sb, mg, mb)
 }
@@ -213,11 +199,7 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_parse_measure_token(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_cfg_validate_measures(val: *const c_char, max_meas: u32) -> bool {
-    let bytes = if val.is_null() {
-        None
-    } else {
-        Some(unsafe { CStr::from_ptr(val) }.to_bytes())
-    };
+    let bytes = if val.is_null() { None } else { Some(unsafe { CStr::from_ptr(val) }.to_bytes()) };
     validate_measures_option(bytes, max_meas as usize)
 }
 pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
@@ -253,8 +235,7 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
         }
         *nmeas_out = sel.meas_leaves.len() as u32;
         if !sel.bool_dim_leaves.is_empty() {
-            opt_slice_mut(dims_out, sel.bool_dim_leaves.len())
-                .copy_from_slice(&sel.bool_dim_leaves);
+            opt_slice_mut(dims_out, sel.bool_dim_leaves.len()).copy_from_slice(&sel.bool_dim_leaves);
         }
         *ndims_out = sel.bool_dim_leaves.len() as u32;
     }
@@ -266,13 +247,7 @@ pub(crate) fn sift_rs_f2b_cfg_null_filter_fast(chunk_flags: u16, want_null: bool
         Some(true) => 1,
     }
 }
-pub(crate) fn sift_rs_f2b_cfg_null_match(
-    col_type: u8,
-    is_table: bool,
-    want_null: bool,
-    is_null: bool,
-    tag: u8,
-) -> i32 {
+pub(crate) fn sift_rs_f2b_cfg_null_match(col_type: u8, is_table: bool, want_null: bool, is_null: bool, tag: u8) -> i32 {
     match eval_null_match(col_type, is_table, want_null, is_null, tag) {
         Err(_) => -1,
         Ok(false) => 0,
@@ -292,17 +267,9 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_null_filter_rows(
     let nr = nrows as usize;
     let (prev, valid, tags, out) = unsafe {
         (
-            if prev_excluded.is_null() {
-                None
-            } else {
-                Some(opt_slice(prev_excluded, nr))
-            },
+            if prev_excluded.is_null() { None } else { Some(opt_slice(prev_excluded, nr)) },
             row_valid,
-            if row_tags.is_null() {
-                None
-            } else {
-                Some(opt_slice(row_tags, nr))
-            },
+            if row_tags.is_null() { None } else { Some(opt_slice(row_tags, nr)) },
             excluded_out,
         )
     };

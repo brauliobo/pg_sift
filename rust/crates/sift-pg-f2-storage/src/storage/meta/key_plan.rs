@@ -5,8 +5,7 @@ use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val, sift_key_
 use core::cmp::Ordering;
 use core::ptr;
 use sift_f2_wire::key_marks::enc::{
-    SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEY_VALUE_TAG, SIFT_KEYCOL_DESC, SiftKeyCol,
-    SiftKeyKind, SiftKeySpec,
+    SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEY_VALUE_TAG, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeyKind, SiftKeySpec,
 };
 pub const SIFT_KEY_PLAN_MAX_RANGES: usize = 16;
 pub use crate::f2::storage::abi::consts::{
@@ -94,11 +93,7 @@ pub(crate) struct Bound {
 }
 impl Default for Bound {
     fn default() -> Self {
-        Self {
-            b: [0u8; SIFT_KEY_BYTES_MAX as usize],
-            len: 0,
-            trunc: false,
-        }
+        Self { b: [0u8; SIFT_KEY_BYTES_MAX as usize], len: 0, trunc: false }
     }
 }
 fn bound_put(s: &SiftKeySpec, x: &mut Bound, byte: u8) {
@@ -113,13 +108,7 @@ pub(crate) unsafe fn bound_enc(s: &SiftKeySpec, x: &mut Bound, col: usize, v: *c
     let kb = u32::from(s.key_bytes);
     if x.len < kb {
         let written = unsafe {
-            sift_key_enc_val(
-                &s.cols[col],
-                v,
-                x.b.as_mut_ptr().add(x.len as usize),
-                kb - x.len,
-                &mut x.trunc,
-            )
+            sift_key_enc_val(&s.cols[col], v, x.b.as_mut_ptr().add(x.len as usize), kb - x.len, &mut x.trunc)
         };
         x.len += written;
     } else {
@@ -146,22 +135,14 @@ pub(crate) fn bound_image(s: &SiftKeySpec, x: &Bound, out: &mut [u8; SIFT_KEY_BY
 }
 use self::sift_key_val_cmp as cmp_val;
 unsafe fn tighten_lo(c: &SiftKeyCol, k: &mut ColCon, v: *const SiftKeyValC, incl: bool) {
-    let r = if k.lo.is_null() {
-        1
-    } else {
-        unsafe { cmp_val(c, v, k.lo) }
-    };
+    let r = if k.lo.is_null() { 1 } else { unsafe { cmp_val(c, v, k.lo) } };
     if r > 0 || (r == 0 && !incl && k.lo_incl) {
         k.lo = v;
         k.lo_incl = incl;
     }
 }
 unsafe fn tighten_hi(c: &SiftKeyCol, k: &mut ColCon, v: *const SiftKeyValC, incl: bool) {
-    let r = if k.hi.is_null() {
-        -1
-    } else {
-        unsafe { cmp_val(c, v, k.hi) }
-    };
+    let r = if k.hi.is_null() { -1 } else { unsafe { cmp_val(c, v, k.hi) } };
     if r < 0 || (r == 0 && !incl && k.hi_incl) {
         k.hi = v;
         k.hi_incl = incl;
@@ -267,13 +248,7 @@ fn add_pred(s: &SiftKeySpec, k: &mut ColCon, p: &SiftKeyPredC) {
 }
 fn settle(c: &SiftKeyCol, k: &mut ColCon) {
     unsafe {
-        if k.is_null
-            && (k.set.is_some()
-                || !k.lo.is_null()
-                || !k.hi.is_null()
-                || k.not_null
-                || !k.pfx.is_null())
-        {
+        if k.is_null && (k.set.is_some() || !k.lo.is_null() || !k.hi.is_null() || k.not_null || !k.pfx.is_null()) {
             k.empty = true;
         }
         if !k.lo.is_null() && !k.hi.is_null() {
@@ -285,21 +260,10 @@ fn settle(c: &SiftKeyCol, k: &mut ColCon) {
         if let Some(set) = k.set.as_mut() {
             let mut kept = Vec::with_capacity(set.len());
             for &v in set.iter() {
-                let rl = if k.lo.is_null() {
-                    1
-                } else {
-                    cmp_val(c, v, k.lo)
-                };
-                let rh = if k.hi.is_null() {
-                    -1
-                } else {
-                    cmp_val(c, v, k.hi)
-                };
+                let rl = if k.lo.is_null() { 1 } else { cmp_val(c, v, k.lo) };
+                let rh = if k.hi.is_null() { -1 } else { cmp_val(c, v, k.hi) };
                 let pfx_ok = k.pfx.is_null() || { starts_with(&*v, &*k.pfx) };
-                if (rl > 0 || (rl == 0 && k.lo_incl))
-                    && (rh < 0 || (rh == 0 && k.hi_incl))
-                    && pfx_ok
-                {
+                if (rl > 0 || (rl == 0 && k.lo_incl)) && (rh < 0 || (rh == 0 && k.hi_incl)) && pfx_ok {
                     kept.push(v);
                 }
             }
@@ -314,26 +278,14 @@ fn settle(c: &SiftKeyCol, k: &mut ColCon) {
     }
 }
 pub(crate) fn plan_ranges_mut(plan: &mut SiftKeyPlanC) -> *mut SiftMarkRangeC {
-    if !plan.extra.is_null() {
-        plan.extra
-    } else {
-        plan.range.as_mut_ptr()
-    }
+    if !plan.extra.is_null() { plan.extra } else { plan.range.as_mut_ptr() }
 }
 pub(crate) fn plan_range(plan: &SiftKeyPlanC, i: usize) -> &SiftMarkRangeC {
-    if !plan.extra.is_null() {
-        unsafe { &*plan.extra.add(i) }
-    } else {
-        &plan.range[i]
-    }
+    if !plan.extra.is_null() { unsafe { &*plan.extra.add(i) } } else { &plan.range[i] }
 }
 fn emit(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, lo: Option<&Bound>, hi: Option<&Bound>) {
     unsafe {
-        let limit = if plan.extra.is_null() {
-            SIFT_KEY_PLAN_MAX_RANGES as i32
-        } else {
-            plan.cap
-        };
+        let limit = if plan.extra.is_null() { SIFT_KEY_PLAN_MAX_RANGES as i32 } else { plan.cap };
         if plan.n >= SIFT_KEY_PLAN_MAX_RANGES as i32 && plan.n == limit {
             let new_cap = plan.n * 2;
             let bytes = (new_cap as usize) * core::mem::size_of::<SiftMarkRangeC>();
@@ -381,13 +333,7 @@ fn emit_prefix(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, p: &Bound) {
 }
 fn emit_null(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, prefix: &Bound, col: usize) {
     let mut p = *prefix;
-    let null_val = SiftKeyValC {
-        isnull: true,
-        i: 0,
-        f: 0.0,
-        p: ptr::null(),
-        len: 0,
-    };
+    let null_val = SiftKeyValC { isnull: true, i: 0, f: 0.0, p: ptr::null(), len: 0 };
     unsafe {
         bound_enc(s, &mut p, col, &null_val);
         emit_prefix(s, plan, &p);
@@ -440,21 +386,13 @@ fn emit_range(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, prefix: &Bound, col: usi
     }
 }
 fn mark_range_cmp(x: &SiftMarkRangeC, y: &SiftMarkRangeC) -> Ordering {
-    x.has_lo.cmp(&y.has_lo).then_with(|| {
-        if x.has_lo {
-            x.lo.cmp(&y.lo)
-        } else {
-            Ordering::Equal
-        }
-    })
+    x.has_lo.cmp(&y.has_lo).then_with(|| if x.has_lo { x.lo.cmp(&y.lo) } else { Ordering::Equal })
 }
 fn order_ranges(plan: &mut SiftKeyPlanC) {
     if plan.n <= 0 {
         return;
     }
-    let ranges = unsafe {
-        sift_pg_base::guard::opt_slice_mut(plan_ranges_mut(plan), plan.n.max(0) as usize)
-    };
+    let ranges = unsafe { sift_pg_base::guard::opt_slice_mut(plan_ranges_mut(plan), plan.n.max(0) as usize) };
     sift_host::sort::sort_by(&mut ranges[..], &mut |a, b| mark_range_cmp(a, b));
     let mut n = 0usize;
     for i in 0..ranges.len() {
@@ -483,9 +421,7 @@ fn has_range(k: &ColCon) -> bool {
     !k.lo.is_null() || !k.hi.is_null() || k.not_null || !k.pfx.is_null()
 }
 fn range_depth(spec: &SiftKeySpec, con: &[ColCon], first: usize) -> usize {
-    let wm_bytes = unsafe {
-        sift_host_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_HASH_MEM as u8, 1, 1)
-    };
+    let wm_bytes = unsafe { sift_host_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_HASH_MEM as u8, 1, 1) };
     let budget = PG_MAX_ALLOC_SIZE.min(wm_bytes) / (2 * core::mem::size_of::<SiftMarkRangeC>());
     let (mut count, mut col) = (1usize, first);
     for c_idx in first..usize::from(spec.ncols) {
@@ -518,13 +454,8 @@ fn emit_ranges(
             if let Some(set) = k.set.as_ref()
                 && !set.is_empty()
             {
-                let hull = ColCon {
-                    lo: set[0],
-                    hi: set[set.len() - 1],
-                    lo_incl: true,
-                    hi_incl: true,
-                    ..ColCon::default()
-                };
+                let hull =
+                    ColCon { lo: set[0], hi: set[set.len() - 1], lo_incl: true, hi_incl: true, ..ColCon::default() };
                 emit_range(spec, plan, &prefix, col, &hull);
             } else if has_range(k) {
                 emit_range(spec, plan, &prefix, col, k);
@@ -532,13 +463,7 @@ fn emit_ranges(
                 emit_prefix(spec, plan, &prefix);
             }
         } else if k.is_null {
-            let null_val = SiftKeyValC {
-                isnull: true,
-                i: 0,
-                f: 0.0,
-                p: ptr::null(),
-                len: 0,
-            };
+            let null_val = SiftKeyValC { isnull: true, i: 0, f: 0.0, p: ptr::null(), len: 0 };
             bound_enc(spec, &mut prefix, col, &null_val);
             emit_ranges(spec, plan, con, prefix, col + 1, depth);
         } else if let Some(set) = k.set.as_ref() {
@@ -585,8 +510,8 @@ unsafe fn build_ranges(
         }
         let depth = range_depth(spec, &con, first);
         plan.prefix_cols = depth as i32;
-        plan.range_col = depth < ncols
-            && (con[depth].set.as_ref().is_some_and(|s| !s.is_empty()) || has_range(&con[depth]));
+        plan.range_col =
+            depth < ncols && (con[depth].set.as_ref().is_some_and(|s| !s.is_empty()) || has_range(&con[depth]));
         if depth == 0 && !plan.range_col {
             plan.state = SIFT_KEY_PLAN_FULL;
         } else {
@@ -614,35 +539,15 @@ pub(crate) unsafe fn sift_key_plan_build_in(
         let (sp, pl) = (&*spec, &mut *plan);
         let mut tail = *sp;
         let mut prefix = [0u8; SIFT_KEY_BYTES_MAX as usize];
-        let zero_val = SiftKeyValC {
-            isnull: false,
-            i: 0,
-            f: 0.0,
-            p: ptr::null(),
-            len: 0,
-        };
-        let lead_len = sift_key_enc_val(
-            &sp.cols[0],
-            &zero_val,
-            prefix.as_mut_ptr(),
-            u32::from(tail.key_bytes),
-            ptr::null_mut(),
-        );
+        let zero_val = SiftKeyValC { isnull: false, i: 0, f: 0.0, p: ptr::null(), len: 0 };
+        let lead_len =
+            sift_key_enc_val(&sp.cols[0], &zero_val, prefix.as_mut_ptr(), u32::from(tail.key_bytes), ptr::null_mut());
         tail.key_bytes = tail.key_bytes.saturating_sub(lead_len as u8);
         build_ranges(&tail, preds, npreds, 1, pl);
         if pl.state == SIFT_KEY_PLAN_RANGES {
-            let lp = host_palloc(core::mem::size_of::<SiftKeyLeadPlan>(), true)
-                .cast::<SiftKeyLeadPlan>();
+            let lp = host_palloc(core::mem::size_of::<SiftKeyLeadPlan>(), true).cast::<SiftKeyLeadPlan>();
             if !lp.is_null() {
-                ptr::write(
-                    lp,
-                    SiftKeyLeadPlan {
-                        vals,
-                        nvals,
-                        col: sp.cols[0],
-                        row: SiftMarkRangeC::default(),
-                    },
-                );
+                ptr::write(lp, SiftKeyLeadPlan { vals, nvals, col: sp.cols[0], row: SiftMarkRangeC::default() });
                 pl.lead = lp;
             }
         }

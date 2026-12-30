@@ -12,14 +12,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut sift_abi::HostSlot) {
             state.rowcx = crate::leaf::alloc_mcxt(si.p3.cast(), c"sift f2 slot row")?.cast();
             let (st, owner) = pg_own_box(si.p3.cast(), state)?;
             (*st).owner = owner.cast();
-            d2_op(
-                2,
-                &mut CSiftF2PgIo {
-                    p1: s.cast(),
-                    p2: st.cast(),
-                    ..Default::default()
-                },
-            )
+            d2_op(2, &mut CSiftF2PgIo { p1: s.cast(), p2: st.cast(), ..Default::default() })
         })
     };
 }
@@ -30,15 +23,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_release(s: *mut sift_abi::HostSlot) {
         return;
     }
     let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
-    let _ = d2_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: s.cast(),
-            p2: ptr::null_mut(),
-            a: 0,
-            ..Default::default()
-        },
-    );
+    let _ = d2_op(2, &mut CSiftF2PgIo { p1: s.cast(), p2: ptr::null_mut(), a: 0, ..Default::default() });
     ss.drop_epq();
     ss.drop_loc();
     if !ss.rowcx.is_null() {
@@ -62,46 +47,20 @@ pub unsafe extern "C" fn sift_rs_f2_sl_clear(s: *mut sift_abi::HostSlot) {
         }
         unsafe { pg_mcxt_reset(ss.rowcx) };
     }
-    let _ = d2_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: s.cast(),
-            a: 1,
-            ..Default::default()
-        },
-    );
+    let _ = d2_op(2, &mut CSiftF2PgIo { p1: s.cast(), a: 1, ..Default::default() });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut sift_abi::HostSlot, n: c_int) {
     let Ok(si) = slot_info(s.cast()) else { return };
     let lim = n.min(si.a as c_int);
     let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
-    unsafe {
-        crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, si.b as c_int + 1, lim))
-    };
-    let _ = d2_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: s.cast(),
-            a: 3,
-            b: lim as u32,
-            ..Default::default()
-        },
-    );
+    unsafe { crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, si.b as c_int + 1, lim)) };
+    let _ = d2_op(2, &mut CSiftF2PgIo { p1: s.cast(), a: 3, b: lim as u32, ..Default::default() });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_getsys(
-    s: *mut sift_abi::HostSlot,
-    a: c_int,
-    isn: *mut bool,
-) -> usize {
+pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut sift_abi::HostSlot, a: c_int, isn: *mut bool) -> usize {
     if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
-        let mut io = CSiftF2PgIo {
-            p1: s.cast(),
-            a: 8,
-            b: a as u32,
-            ..Default::default()
-        };
+        let mut io = CSiftF2PgIo { p1: s.cast(), a: 8, b: a as u32, ..Default::default() };
         let _ = d2_op(2, &mut io);
         unsafe { *isn = io.b0 };
         return io.u0 as usize;
@@ -117,11 +76,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsys(
     let mut act = CSiftF2PgIo::default();
     let _ = d2_op(5, &mut act);
     if !ss.sys_found || ss.sys_snap != act.p1 || ss.sys_cid != act.a {
-        let mut rio = CSiftF2PgIo {
-            a: 0,
-            b: si.c,
-            ..Default::default()
-        };
+        let mut rio = CSiftF2PgIo { a: 0, b: si.c, ..Default::default() };
         if d2_op(7, &mut rio).is_ok() {
             let rs = unsafe { sift_row_sysattr_read(rio.p1.cast(), si.u0, act.p1.cast()) };
             ss.sys_found = rs.found;
@@ -131,24 +86,11 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsys(
             ss.sys_cmax = rs.cmax;
             ss.sys_snap = act.p1;
             ss.sys_cid = act.a;
-            let _ = d2_op(
-                7,
-                &mut CSiftF2PgIo {
-                    a: 1,
-                    p1: rio.p1,
-                    ..Default::default()
-                },
-            );
+            let _ = d2_op(7, &mut CSiftF2PgIo { a: 1, p1: rio.p1, ..Default::default() });
         }
     }
     match a {
-        MIN_XID_ATT => {
-            (if ss.sys_xmin != 0 {
-                ss.sys_xmin
-            } else {
-                FROZEN_XID
-            }) as usize
-        }
+        MIN_XID_ATT => (if ss.sys_xmin != 0 { ss.sys_xmin } else { FROZEN_XID }) as usize,
         MIN_CID_ATT => ss.sys_cmin as usize,
         MAX_XID_ATT => ss.sys_xmax as usize,
         _ => ss.sys_cmax as usize,
@@ -170,10 +112,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut sift_abi::HostSlot) {
             ss.has_want = false;
             for a in 1..=prev {
                 let au = (a - 1) as usize;
-                let wanted = ss
-                    .want_mask
-                    .get(au / 64)
-                    .is_some_and(|&w| (w & (1u64 << (au % 64))) != 0);
+                let wanted = ss.want_mask.get(au / 64).is_some_and(|&w| (w & (1u64 << (au % 64))) != 0);
                 if !wanted {
                     crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, a, a));
                 }
@@ -187,14 +126,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut sift_abi::HostSlot) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_sl_mat(s: *mut sift_abi::HostSlot) {
     unsafe { sift_rs_f2_sl_fill_all(s) };
-    let _ = d2_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: s.cast(),
-            a: 2,
-            ..Default::default()
-        },
-    );
+    let _ = d2_op(2, &mut CSiftF2PgIo { p1: s.cast(), a: 2, ..Default::default() });
     if let Ok(si) = slot_info(s.cast()) {
         let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
         ss.drop_loc();
@@ -234,10 +166,7 @@ pub unsafe fn sift_f2_slot_note_epq_ack(s: *mut c_void, l: *const RelFileLocator
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_slot_set_want(
-    s: *mut sift_abi::HostSlot,
-    want: *const sift_abi::PgBitmapset,
-) {
+pub unsafe extern "C" fn sift_f2_slot_set_want(s: *mut sift_abi::HostSlot, want: *const sift_abi::PgBitmapset) {
     if s.is_null() {
         return;
     }
@@ -249,12 +178,7 @@ pub unsafe extern "C" fn sift_f2_slot_set_want(
     ss.want_mask.fill(0);
     let mut cur = -1i64;
     loop {
-        let mut mio = CSiftF2PgIo {
-            cp0: want.cast(),
-            i0: cur,
-            b0: false,
-            ..Default::default()
-        };
+        let mut mio = CSiftF2PgIo { cp0: want.cast(), i0: cur, b0: false, ..Default::default() };
         if d_op(8, &mut mio).is_err() || mio.i0 < 0 {
             break;
         }
@@ -277,12 +201,7 @@ pub unsafe fn sl_getattr_single_try(
     unsafe {
         let si = slot_info(s)?;
         if !si.b0 {
-            let mut gio = CSiftF2PgIo {
-                p1: s,
-                a: 7,
-                b: a as u32,
-                ..Default::default()
-            };
+            let mut gio = CSiftF2PgIo { p1: s, a: 7, b: a as u32, ..Default::default() };
             d2_op(2, &mut gio)?;
             *isn = gio.b0;
             *o = gio.u0 as usize;
@@ -317,11 +236,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
         let _ = crate::guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb.cast(), &mut tids));
         *po = view.raw.pin.cast();
         *go = view.granule_id;
-        *to = if tids.is_null() {
-            0
-        } else {
-            *tids.add(usize::from(r))
-        };
+        *to = if tids.is_null() { 0 } else { *tids.add(usize::from(r)) };
     }
 }
 #[derive(Debug)]
@@ -342,45 +257,16 @@ pub struct SlStoreSourceReq {
     pub fr: *mut *mut c_void,
 }
 pub unsafe fn sl_store_source_try(
-    SlStoreSourceReq {
-        s,
-        rel,
-        store,
-        pin,
-        gid,
-        rw,
-        blk,
-        br,
-        tid,
-        gb,
-        map,
-        gm,
-        rcx,
-        fr,
-    }: SlStoreSourceReq,
+    SlStoreSourceReq { s, rel, store, pin, gid, rw, blk, br, tid, gb, map, gm, rcx, fr }: SlStoreSourceReq,
 ) -> Result<(), sift_host::SiftError> {
-    c_op(
-        28,
-        &mut CSiftF2PgIo {
-            p1: s,
-            ..Default::default()
-        },
-    )?;
+    c_op(28, &mut CSiftF2PgIo { p1: s, ..Default::default() })?;
     let si = slot_info(s)?;
     if !si.b0 {
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(rcx) };
-        let rp = if !blk.is_null() {
-            unsafe { sift_row_pack_row(blk.cast(), br) }.cast()
-        } else {
-            ptr::null()
-        };
+        let rp = if !blk.is_null() { unsafe { sift_row_pack_row(blk.cast(), br) }.cast() } else { ptr::null() };
         let mut fr_cx = ptr::null_mut();
         if !fr.is_null() {
-            let mut cio = CSiftF2PgIo {
-                a: 3,
-                p2: fr.cast(),
-                ..Default::default()
-            };
+            let mut cio = CSiftF2PgIo { a: 3, p2: fr.cast(), ..Default::default() };
             d2_op(7, &mut cio)?;
             fr_cx = cio.p1;
         }
@@ -406,14 +292,7 @@ pub unsafe fn sl_store_source_try(
         }
         drop(_old_mcxt);
         res?;
-        d2_op(
-            2,
-            &mut CSiftF2PgIo {
-                p1: s,
-                a: 5,
-                ..Default::default()
-            },
-        )?;
+        d2_op(2, &mut CSiftF2PgIo { p1: s, a: 5, ..Default::default() })?;
     } else {
         let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
         ss.rel = rel;
@@ -432,11 +311,7 @@ pub unsafe fn sl_store_source_try(
         } else {
             ptr::null_mut()
         };
-        ss.pin = if !blk.is_null() {
-            unsafe { sift_f2_pin_hold_ref(pin.cast()) }.cast()
-        } else {
-            ptr::null_mut()
-        };
+        ss.pin = if !blk.is_null() { unsafe { sift_f2_pin_hold_ref(pin.cast()) }.cast() } else { ptr::null_mut() };
         ss.granule_id = gid;
         ss.row = rw;
         ss.gm = gm;
@@ -447,37 +322,13 @@ pub unsafe fn sl_store_source_try(
                 unsafe { sift_col_delta_part_map_unref(old_m.cast()) };
             }
         }
-        d2_op(
-            2,
-            &mut CSiftF2PgIo {
-                p1: s,
-                a: 4,
-                ..Default::default()
-            },
-        )?;
+        d2_op(2, &mut CSiftF2PgIo { p1: s, a: 4, ..Default::default() })?;
     }
     let rid = crate::leaf::rel_id(rel);
-    d_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: s,
-            u0: tid,
-            a: rid,
-            ..Default::default()
-        },
-    )
+    d_op(2, &mut CSiftF2PgIo { p1: s, u0: tid, a: rid, ..Default::default() })
 }
-pub unsafe fn ft_materialize_slot_try(
-    sl: *mut sift_abi::HostSlot,
-) -> Result<(), sift_host::SiftError> {
-    d2_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: sl.cast(),
-            a: 6,
-            ..Default::default()
-        },
-    )
+pub unsafe fn ft_materialize_slot_try(sl: *mut sift_abi::HostSlot) -> Result<(), sift_host::SiftError> {
+    d2_op(2, &mut CSiftF2PgIo { p1: sl.cast(), a: 6, ..Default::default() })
 }
 fn try_store_delta_point(
     f: &mut FetchStateRs,
@@ -489,28 +340,12 @@ fn try_store_delta_point(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut gm, mut ok) = (ptr::null(), false);
-        (sift_rs_col_delta_scan_point(
-            f.delta.cast(),
-            ptr::from_ref(&loc.entry).cast(),
-            loc.gb,
-            0,
-            &mut gm,
-            &mut ok,
-        ))?;
+        (sift_rs_col_delta_scan_point(f.delta.cast(), ptr::from_ref(&loc.entry).cast(), loc.gb, 0, &mut gm, &mut ok))?;
         if ok {
             let pm = sift_col_delta_scan_part_map(f.delta.cast());
             sift_rs_f2_slot_store(
-                SlotStoreTarget {
-                    slot: sl,
-                    rel,
-                    store,
-                    rowcx: cur_cx,
-                },
-                SlotDeltaCtx {
-                    gb: loc.gb,
-                    map: pm,
-                    gm,
-                },
+                SlotStoreTarget { slot: sl, rel, store, rowcx: cur_cx },
+                SlotDeltaCtx { gb: loc.gb, map: pm, gm },
                 loc.row,
                 ptr::null_mut(),
             )?;
@@ -533,10 +368,7 @@ pub unsafe fn ft_store_locked_step_try(
     unsafe { sift_r3_gbuf_tids(loc.gb, &mut tids) }?;
     let tid = unsafe { *tids.add(usize::from(loc.row)) };
     *so = -1;
-    let mut sio = CSiftF2PgIo {
-        a: 4,
-        ..Default::default()
-    };
+    let mut sio = CSiftF2PgIo { a: 4, ..Default::default() };
     d2_op(7, &mut sio)?;
     ft_snap(f, sio.p1)?;
     let cur_cx = unsafe { sift_r3_mcxt_current() };
@@ -552,21 +384,12 @@ pub unsafe fn ft_store_locked_step_try(
                 now.gb = hold_gbuf_try(now.gb)?;
                 unsafe { sift_f2_gbuf_unhold(loc.gb.cast()) };
                 *loc = now;
-            } else if entry_current_inner(
-                rel,
-                ptr::from_ref(&loc.entry).cast(),
-                v,
-                ptr::null_mut(),
-            )? {
+            } else if entry_current_inner(rel, ptr::from_ref(&loc.entry).cast(), v, ptr::null_mut())? {
                 *so = 0;
             }
         }
     } else {
-        let mut lio = CSiftF2PgIo {
-            p0: rel.cast(),
-            a: 0,
-            ..Default::default()
-        };
+        let mut lio = CSiftF2PgIo { p0: rel.cast(), a: 0, ..Default::default() };
         d2_op(19, &mut lio)?;
         let inner = (|| -> Result<c_int, SiftError> {
             let mut now: CSiftF2Loc = FromZeros::new_zeroed();
@@ -577,21 +400,9 @@ pub unsafe fn ft_store_locked_step_try(
             now.gb = hold_gbuf_try(now.gb)?;
             unsafe { sift_f2_gbuf_unhold(loc.gb.cast()) };
             *loc = now;
-            Ok(if try_store_delta_point(f, rel, store, loc, sl, cur_cx)? {
-                1
-            } else {
-                -1
-            })
+            Ok(if try_store_delta_point(f, rel, store, loc, sl, cur_cx)? { 1 } else { -1 })
         })();
-        let _ = d2_op(
-            19,
-            &mut CSiftF2PgIo {
-                p0: rel.cast(),
-                p1: lio.p1,
-                a: 1,
-                ..Default::default()
-            },
-        );
+        let _ = d2_op(19, &mut CSiftF2PgIo { p0: rel.cast(), p1: lio.p1, a: 1, ..Default::default() });
         *so = inner?;
     }
     Ok(())

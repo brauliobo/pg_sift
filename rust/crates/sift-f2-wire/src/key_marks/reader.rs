@@ -3,12 +3,11 @@
 use sift_host::SiftError;
 
 use crate::key_marks::builder::{
-    SiftKeyMarksHdr, SiftKeySubMarksHdr, key_marks_base_size, key_marks_sub_off_bytes,
-    key_marks_sub_stride,
+    SiftKeyMarksHdr, SiftKeySubMarksHdr, key_marks_base_size, key_marks_sub_off_bytes, key_marks_sub_stride,
 };
 use crate::key_marks::enc::{
-    SIFT_KEY_MARKS_EXACT, SIFT_KEY_MARKS_HAS_HI, SIFT_KEY_MARKS_MAGIC, SIFT_KEY_MARKS_SUBGRAN,
-    SIFT_KEY_MARKS_VERSION, SIFT_KEY_MARKS_VERSION_V2, SIFT_KEY_SUBGRAN_ROWS, SiftKeySpec,
+    SIFT_KEY_MARKS_EXACT, SIFT_KEY_MARKS_HAS_HI, SIFT_KEY_MARKS_MAGIC, SIFT_KEY_MARKS_SUBGRAN, SIFT_KEY_MARKS_VERSION,
+    SIFT_KEY_MARKS_VERSION_V2, SIFT_KEY_SUBGRAN_ROWS, SiftKeySpec,
 };
 use crate::le;
 
@@ -32,56 +31,40 @@ pub struct KeyMarks<'a> {
 
 impl<'a> KeyMarks<'a> {
     /// Opens and validates the structure of `SEC_KEY_MARKS` (`sift_key_marks_open`).
-    pub fn open(
-        blob: &'a [u8],
-        spec: &SiftKeySpec,
-        expected_ngranules: u32,
-    ) -> Result<Self, SiftError> {
+    pub fn open(blob: &'a [u8], spec: &SiftKeySpec, expected_ngranules: u32) -> Result<Self, SiftError> {
         let hdr = SiftKeyMarksHdr::decode(blob)?;
         if hdr.magic != SIFT_KEY_MARKS_MAGIC
             || (hdr.version != SIFT_KEY_MARKS_VERSION && hdr.version != SIFT_KEY_MARKS_VERSION_V2)
         {
-            return Err(
-                SiftError::corrupt_index("the key marks have another magic or version")
-                    .with_detail(format!("magic=0x{:08x} version={}", hdr.magic, hdr.version)),
-            );
+            return Err(SiftError::corrupt_index("the key marks have another magic or version")
+                .with_detail(format!("magic=0x{:08x} version={}", hdr.magic, hdr.version)));
         }
         let base_allowed = SIFT_KEY_MARKS_HAS_HI | SIFT_KEY_MARKS_EXACT;
         let v2_allowed = base_allowed | SIFT_KEY_MARKS_SUBGRAN;
         if (hdr.version == SIFT_KEY_MARKS_VERSION && (hdr.flags & !base_allowed) != 0)
             || (hdr.version == SIFT_KEY_MARKS_VERSION_V2 && (hdr.flags & !v2_allowed) != 0)
         {
-            return Err(SiftError::corrupt_index(
-                "the key marks have flags this build does not know",
-            )
-            .with_detail(format!("version={} flags=0x{:x}", hdr.version, hdr.flags)));
+            return Err(SiftError::corrupt_index("the key marks have flags this build does not know")
+                .with_detail(format!("version={} flags=0x{:x}", hdr.version, hdr.flags)));
         }
         if hdr.nkey_cols != spec.ncols || hdr.key_bytes != spec.key_bytes || !spec.is_valid() {
-            return Err(SiftError::corrupt_index(
-                "the key marks are of another key than the index's",
-            ));
+            return Err(SiftError::corrupt_index("the key marks are of another key than the index's"));
         }
         if hdr.ngranules != expected_ngranules {
             return Err(SiftError::corrupt_index(
                 "the key marks are for another number of granules than the part has".to_owned(),
             )
-            .with_detail(format!(
-                "found {}, expected {}",
-                hdr.ngranules, expected_ngranules
-            )));
+            .with_detail(format!("found {}, expected {}", hdr.ngranules, expected_ngranules)));
         }
         let has_hi = (hdr.flags & SIFT_KEY_MARKS_HAS_HI) != 0;
-        let has_sub =
-            hdr.version == SIFT_KEY_MARKS_VERSION_V2 && (hdr.flags & SIFT_KEY_MARKS_SUBGRAN) != 0;
+        let has_sub = hdr.version == SIFT_KEY_MARKS_VERSION_V2 && (hdr.flags & SIFT_KEY_MARKS_SUBGRAN) != 0;
         let base_len = key_marks_base_size(hdr.ngranules, hdr.key_bytes, has_hi);
         let len_u64 = blob.len() as u64;
 
         if !has_sub {
             if len_u64 != base_len {
-                return Err(SiftError::corrupt_index(
-                    "the key marks are not the size their header says",
-                )
-                .with_detail(format!("len={len_u64}, expected {base_len}")));
+                return Err(SiftError::corrupt_index("the key marks are not the size their header says")
+                    .with_detail(format!("len={len_u64}, expected {base_len}")));
             }
             return Ok(Self {
                 base: &blob[SiftKeyMarksHdr::WIRE_SIZE..base_len as usize],
@@ -101,33 +84,25 @@ impl<'a> KeyMarks<'a> {
         }
 
         if !has_hi {
-            return Err(SiftError::corrupt_index(
-                "sub-granule key marks require high bounds",
-            ));
+            return Err(SiftError::corrupt_index("sub-granule key marks require high bounds"));
         }
         let off_bytes = key_marks_sub_off_bytes(hdr.ngranules);
         let min_v2 = base_len + (SiftKeySubMarksHdr::WIRE_SIZE as u64) + off_bytes;
         if len_u64 < min_v2 {
-            return Err(SiftError::corrupt_index(
-                "the sub-granule key marks are shorter than their header",
-            ));
+            return Err(SiftError::corrupt_index("the sub-granule key marks are shorter than their header"));
         }
         let sh = SiftKeySubMarksHdr::decode(&blob[base_len as usize..])?;
         if sh.frame_rows != SIFT_KEY_SUBGRAN_ROWS {
-            return Err(SiftError::corrupt_index(
-                "the sub-granule key marks have an unsupported frame size",
-            )
-            .with_detail(format!("frame_rows={}", sh.frame_rows)));
+            return Err(SiftError::corrupt_index("the sub-granule key marks have an unsupported frame size")
+                .with_detail(format!("frame_rows={}", sh.frame_rows)));
         }
         let stride = key_marks_sub_stride(hdr.key_bytes, sh.time_col);
         let expected_v2 = min_v2
             .checked_add(u64::from(sh.total_sub) * u64::from(stride))
             .ok_or_else(|| SiftError::corrupt_index("sub-granule key marks size overflow"))?;
         if len_u64 != expected_v2 {
-            return Err(SiftError::corrupt_index(
-                "the sub-granule key marks are not the size their header says",
-            )
-            .with_detail(format!("len={len_u64}, expected {expected_v2}")));
+            return Err(SiftError::corrupt_index("the sub-granule key marks are not the size their header says")
+                .with_detail(format!("len={len_u64}, expected {expected_v2}")));
         }
 
         let off_start = (base_len as usize) + SiftKeySubMarksHdr::WIRE_SIZE;
@@ -136,15 +111,10 @@ impl<'a> KeyMarks<'a> {
         let mut prev = 0u32;
         for g in 0..n_offs {
             let o = le::u32_at(sub_off_slice, g * 4);
-            if o < prev
-                || o > sh.total_sub
-                || (g == 0 && o != 0)
-                || (g == hdr.ngranules as usize && o != sh.total_sub)
+            if o < prev || o > sh.total_sub || (g == 0 && o != 0) || (g == hdr.ngranules as usize && o != sh.total_sub)
             {
-                return Err(SiftError::corrupt_index(
-                    "the sub-granule mark offsets do not ascend from 0 to total",
-                )
-                .with_detail(format!("g={g} off={o} prev={prev} total={}", sh.total_sub)));
+                return Err(SiftError::corrupt_index("the sub-granule mark offsets do not ascend from 0 to total")
+                    .with_detail(format!("g={g} off={o} prev={prev} total={}", sh.total_sub)));
             }
             prev = o;
         }
@@ -174,18 +144,14 @@ impl<'a> KeyMarks<'a> {
             if let Some(hi_bytes) = hi
                 && lo > hi_bytes
             {
-                return Err(
-                    SiftError::corrupt_index("a granule's first key is above its last")
-                        .with_detail(format!("granule {g}")),
-                );
+                return Err(SiftError::corrupt_index("a granule's first key is above its last")
+                    .with_detail(format!("granule {g}")));
             }
             if g + 1 < self.ngranules {
                 let top = hi.unwrap_or(lo);
                 if top > self.lo(g + 1) {
-                    return Err(SiftError::corrupt_index(
-                        "a granule's last key is above the next one's first",
-                    )
-                    .with_detail(format!("granule {g}")));
+                    return Err(SiftError::corrupt_index("a granule's last key is above the next one's first")
+                        .with_detail(format!("granule {g}")));
                 }
             }
             if self.has_sub {
@@ -194,15 +160,12 @@ impl<'a> KeyMarks<'a> {
                     let slo = self.sub_lo(g, f);
                     let shi = self.sub_hi(g, f);
                     if slo > shi {
-                        return Err(SiftError::corrupt_index(
-                            "a sub-granule's first key is above its last",
-                        )
-                        .with_detail(format!("granule {g} frame {f}")));
+                        return Err(SiftError::corrupt_index("a sub-granule's first key is above its last")
+                            .with_detail(format!("granule {g} frame {f}")));
                     }
                     if f == 0 && slo != lo {
                         return Err(SiftError::corrupt_index(
-                            "a granule's first sub-granule key does not match its first key"
-                                .to_owned(),
+                            "a granule's first sub-granule key does not match its first key".to_owned(),
                         )
                         .with_detail(format!("granule {g}")));
                     }
@@ -211,15 +174,13 @@ impl<'a> KeyMarks<'a> {
                         && shi != hi_bytes
                     {
                         return Err(SiftError::corrupt_index(
-                            "a granule's last sub-granule key does not match its last key"
-                                .to_owned(),
+                            "a granule's last sub-granule key does not match its last key".to_owned(),
                         )
                         .with_detail(format!("granule {g}")));
                     }
                     if f + 1 < nf && shi > self.sub_lo(g, f + 1) {
                         return Err(SiftError::corrupt_index(
-                            "a sub-granule's last key is above the next sub-granule's first"
-                                .to_owned(),
+                            "a sub-granule's last key is above the next sub-granule's first".to_owned(),
                         )
                         .with_detail(format!("granule {g} frame {f}")));
                     }
@@ -230,11 +191,7 @@ impl<'a> KeyMarks<'a> {
     }
 
     /// Full open + monotonicity check (`sift_key_marks_verify`).
-    pub fn verify(
-        blob: &'a [u8],
-        spec: &SiftKeySpec,
-        expected_ngranules: u32,
-    ) -> Result<Self, SiftError> {
+    pub fn verify(blob: &'a [u8], spec: &SiftKeySpec, expected_ngranules: u32) -> Result<Self, SiftError> {
         let km = Self::open(blob, spec, expected_ngranules)?;
         km.check()?;
         Ok(km)
@@ -340,10 +297,7 @@ impl<'a> KeyMarks<'a> {
         }
         let kb = usize::from(self.key_bytes);
         let start = ((self.sub_off(g) + f) as usize) * (self.sub_stride as usize) + kb * 2;
-        Some((
-            le::i64_at(self.sub_base, start),
-            le::i64_at(self.sub_base, start + 8),
-        ))
+        Some((le::i64_at(self.sub_base, start), le::i64_at(self.sub_base, start + 8)))
     }
 
     /// Computes a 256-row frame bitmask for granule `g` into `out` (1 bit per

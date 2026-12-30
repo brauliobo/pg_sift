@@ -2,8 +2,7 @@ use crate::abi::sift_types::CAdmitLedger;
 use crate::crt::host::leaf::{q, queries};
 use crate::crt::host::pg_syms;
 use crate::runtime::shm_budget::{
-    sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat,
-    sift_rs_admit_take_bytes,
+    sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat, sift_rs_admit_take_bytes,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -94,9 +93,7 @@ fn register_exit_cb(
     let dup = BUDGET.with(|c| {
         let mut s = c.borrow_mut();
         let (cbs, n) = pick(&mut s);
-        cbs.iter()
-            .take(*n)
-            .any(|slot| slot.is_some_and(|e| e.func as usize == func as usize && e.arg == arg))
+        cbs.iter().take(*n).any(|slot| slot.is_some_and(|e| e.func as usize == func as usize && e.arg == arg))
     });
     if dup {
         return true;
@@ -117,11 +114,7 @@ fn register_exit_cb(
 pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize) {
     if !register_exit_cb(|s| (&mut s.before_cbs, &mut s.nbefore), func, arg) {
         unsafe {
-            pg_global::result(|| {
-                Err(sift_host::SiftError::invariant(
-                    "sift: too many shared memory exit callbacks",
-                ))
-            });
+            pg_global::result(|| Err(sift_host::SiftError::invariant("sift: too many shared memory exit callbacks")));
         }
     }
 }
@@ -218,11 +211,7 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
             BUDGET.with(|c| c.borrow_mut().local_backend_cache = 0);
             return;
         }
-        let used = if l.is_null() {
-            0
-        } else {
-            (*l).committed.load(Ordering::Relaxed) as usize
-        };
+        let used = if l.is_null() { 0 } else { (*l).committed.load(Ordering::Relaxed) as usize };
         if (local_cache > new_limit || used > new_limit)
             && let Some(rc) = reclaim
         {
@@ -237,11 +226,7 @@ pub extern "C" fn sift_shm_server_memory_limit() -> usize {
 }
 pub extern "C" fn sift_shm_server_memory_used() -> usize {
     let l = ledger_get();
-    if l.is_null() {
-        0
-    } else {
-        unsafe { (*l).committed.load(Ordering::Relaxed) as usize }
-    }
+    if l.is_null() { 0 } else { unsafe { (*l).committed.load(Ordering::Relaxed) as usize } }
 }
 pub extern "C" fn sift_shm_mem_pressure(extra: usize) -> c_int {
     let limit = sift_shm_server_memory_limit();
@@ -251,11 +236,7 @@ pub extern "C" fn sift_shm_mem_pressure(extra: usize) -> c_int {
     if ledger_get().is_null() {
         return 2; // SIFT_ADMIT_DENY
     }
-    c_int::from(sift_rs_admit_pressure(
-        limit as u64,
-        sift_shm_server_memory_used() as u64,
-        extra as u64,
-    ))
+    c_int::from(sift_rs_admit_pressure(limit as u64, sift_shm_server_memory_used() as u64, extra as u64))
 }
 fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
     unsafe {

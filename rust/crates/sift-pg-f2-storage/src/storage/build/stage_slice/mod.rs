@@ -4,8 +4,7 @@ pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
-    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT,
-    SIFT_CELL_STR, host_colz_compress,
+    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, host_colz_compress,
 };
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc};
 use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_free, sb_init};
@@ -16,16 +15,15 @@ use core::ffi::c_int;
 use core::ptr;
 pub use exports::*;
 use sift_f2_l0::stage_slice::{
-    SIFT_STAGE_CHUNK_ROWS as RS_STAGE_CHUNK_ROWS, all_rows_frozen, is_group_empty,
-    row_at as rs_row_at, scan_child_col_stats, scan_top_col_flags, write_child_ints,
-    write_child_raw_bytes, write_child_str_lens, write_compact_ints, write_compact_u32s,
-    write_group_counts, write_permuted_bytes, write_stage_dels, write_top_col_meta,
-    write_xmin_cmin,
+    SIFT_STAGE_CHUNK_ROWS as RS_STAGE_CHUNK_ROWS, all_rows_frozen, is_group_empty, row_at as rs_row_at,
+    scan_child_col_stats, scan_top_col_flags, write_child_ints, write_child_raw_bytes, write_child_str_lens,
+    write_compact_ints, write_compact_u32s, write_group_counts, write_permuted_bytes, write_stage_dels,
+    write_top_col_meta, write_xmin_cmin,
 };
 pub use sift_f2_l0::stage_slice::{
-    SIFT_STAGE_CHUNK_TARGET_RAW, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID,
-    STAGE_COL_EMPTY, STAGE_COL_EMPTY_GROUP, STAGE_COL_HAS_TAG, STAGE_COL_HAS_XPAY, STAGE_ENC_CONST,
-    STAGE_ENC_RAW, STAGE_ENC_U8, STAGE_ENC_U16, STAGE_ENC_U32, STAGE_SLICE_MAGIC,
+    SIFT_STAGE_CHUNK_TARGET_RAW, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID, STAGE_COL_EMPTY,
+    STAGE_COL_EMPTY_GROUP, STAGE_COL_HAS_TAG, STAGE_COL_HAS_XPAY, STAGE_ENC_CONST, STAGE_ENC_RAW, STAGE_ENC_U8,
+    STAGE_ENC_U16, STAGE_ENC_U32, STAGE_SLICE_MAGIC,
 };
 use sift_host::SiftError;
 /// C-ABI mirror of `StageSliceHdr` (16 bytes).
@@ -69,9 +67,7 @@ const _: () = assert!(core::mem::size_of::<CStageSliceHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CStageChunkHdr>() == 20);
 const _: () = assert!(core::mem::size_of::<CSliceStageDel>() == 12);
 const _: () = assert!(core::mem::size_of::<CStageDelHash>() == 24);
-pub use crate::f2::storage::build::core::pg::build::{
-    sift_r3_stage_buffile_tell, sift_r3_stage_count_chunk,
-};
+pub use crate::f2::storage::build::core::pg::build::{sift_r3_stage_buffile_tell, sift_r3_stage_count_chunk};
 pub use crate::host::sift_progress_spill as sift_r3_stage_progress_spill;
 fn row_raw_est(rb: &CRowBuf, r: usize) -> u64 {
     let ncols = rb.ncols.max(0) as usize;
@@ -127,22 +123,12 @@ fn col_meta_slices(
     rb: &CRowBuf,
     c: usize,
     col_len: usize,
-) -> (
-    &[bool],
-    &[u8],
-    *mut *const core::ffi::c_char,
-    Option<&[u32]>,
-    c_int,
-) {
+) -> (&[bool], &[u8], *mut *const core::ffi::c_char, Option<&[u32]>, c_int) {
     unsafe {
         let nu = raw_slice(*rb.isnull.add(c), col_len);
         let tg = raw_slice(*rb.tag.add(c), col_len);
         let xp = *rb.xpay.add(c);
-        let xl = if xp.is_null() {
-            None
-        } else {
-            Some(raw_slice(*rb.xplen.add(c), col_len))
-        };
+        let xl = if xp.is_null() { None } else { Some(raw_slice(*rb.xplen.add(c), col_len)) };
         (nu, tg, xp, xl, *rb.kinds.add(c))
     }
 }
@@ -180,10 +166,7 @@ fn write_col_slice_perm(
                 let fb = raw_slice((*rb.f.add(c)).cast::<u8>(), col_len * 8);
                 write_permuted_bytes(fb, 8, perm, lo, hi, out);
             } else {
-                let (sv, sl) = (
-                    raw_slice(*rb.s.add(c), col_len),
-                    raw_slice(*rb.slen.add(c), col_len),
-                );
+                let (sv, sl) = (raw_slice(*rb.s.add(c), col_len), raw_slice(*rb.slen.add(c), col_len));
                 write_compact_u32s(sl, null_opt, perm, lo, hi, out);
                 for k in lo..hi {
                     let idx = rs_row_at(perm, k);
@@ -220,18 +203,10 @@ fn write_child_slice_perm(
 ) {
     unsafe {
         let nrows = match perm {
-            Some(p) => p[lo..hi]
-                .iter()
-                .map(|&r| r as usize + 1)
-                .max()
-                .unwrap_or(0)
-                .max(rb.n.max(0) as usize),
+            Some(p) => p[lo..hi].iter().map(|&r| r as usize + 1).max().unwrap_or(0).max(rb.n.max(0) as usize),
             None => hi.max(rb.n.max(0) as usize),
         };
-        let (es, nelem) = (
-            raw_slice(*rb.estart.add(g), nrows + 1),
-            *rb.nelem.add(g) as usize,
-        );
+        let (es, nelem) = (raw_slice(*rb.estart.add(g), nrows + 1), *rb.nelem.add(g) as usize);
         let Some(p) = perm else {
             let e0 = es[lo] as usize;
             let e1 = es[hi] as usize;
@@ -284,12 +259,7 @@ fn write_child_slice_perm(
             write_child_raw_bytes(es, p, lo, hi, xl_bytes, 4, out);
             for &r_i32 in &p[lo..hi] {
                 let r = r_i32 as usize;
-                for (j, &len_u32) in xl
-                    .iter()
-                    .enumerate()
-                    .take(es[r + 1] as usize)
-                    .skip(es[r] as usize)
-                {
+                for (j, &len_u32) in xl.iter().enumerate().take(es[r + 1] as usize).skip(es[r] as usize) {
                     let len = len_u32 as usize;
                     if len > 0 {
                         out.extend_from_slice(raw_slice((*xp_ptr.add(j)).cast::<u8>(), len));
@@ -308,14 +278,7 @@ fn compress_stage(alg: c_int, raw: &[u8], comp_tmp: &mut Vec<u8>) -> usize {
         if comp_tmp.len() < bound {
             comp_tmp.resize(bound, 0);
         }
-        host_colz_compress(
-            alg,
-            1,
-            raw.as_ptr().cast(),
-            raw.len(),
-            comp_tmp.as_mut_ptr().cast(),
-            bound,
-        )
+        host_colz_compress(alg, 1, raw.as_ptr().cast(), raw.len(), comp_tmp.as_mut_ptr().cast(), bound)
     }
 }
 
@@ -332,12 +295,7 @@ fn encode_chunk(
 ) -> CStageChunkHdr {
     unsafe {
         let nrows_total = match perm {
-            Some(p) => p[lo..hi]
-                .iter()
-                .map(|&r| r as usize + 1)
-                .max()
-                .unwrap_or(0)
-                .max(rb.n.max(0) as usize),
+            Some(p) => p[lo..hi].iter().map(|&r| r as usize + 1).max().unwrap_or(0).max(rb.n.max(0) as usize),
             None => hi.max(rb.n.max(0) as usize),
         };
         let nrows = (hi - lo) as u32;
@@ -350,11 +308,7 @@ fn encode_chunk(
             raw_slice(rb.cmin, nrows_total),
         );
         let all_frozen = all_rows_frozen(xmins, cmins, perm, lo, hi, FROZEN_TRANSACTION_ID);
-        raw.push(if all_frozen {
-            STAGE_CHUNK_ALL_FROZEN
-        } else {
-            0
-        });
+        raw.push(if all_frozen { STAGE_CHUNK_ALL_FROZEN } else { 0 });
         write_compact_ints(tids_i64, None, perm, lo, hi, raw);
         if !all_frozen {
             write_xmin_cmin(xmins, cmins, perm, lo, hi, raw);
@@ -381,8 +335,7 @@ fn encode_chunk(
                 write_child_slice_perm(rb, perm, lo, hi, c, g, raw);
             }
         }
-        let del_tuples: Vec<(u32, u32, u32)> =
-            dels.iter().map(|d| (d.row_idx, d.xmax, d.cmax)).collect();
+        let del_tuples: Vec<(u32, u32, u32)> = dels.iter().map(|d| (d.row_idx, d.xmax, d.cmax)).collect();
         write_stage_dels(&del_tuples, (lo - row_base) as u32, raw);
         let mut hdr = CStageChunkHdr {
             comp_len: raw.len() as u32,
@@ -400,10 +353,7 @@ fn encode_chunk(
                 payloads.extend_from_slice(&comp_tmp[..clen]);
             }
         }
-        if raw.len() >= 64
-            && hdr.comp_len > (raw.len() as u32) / 4
-            && sift_host_colz_available(SIFT_CC_ALG_ZSTD)
-        {
+        if raw.len() >= 64 && hdr.comp_len > (raw.len() as u32) / 4 && sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
             let clen = compress_stage(i32::from(SIFT_CC_ALG_ZSTD), raw, comp_tmp);
             if clen > 0 && clen * 20 < (hdr.comp_len as usize) * 19 {
                 hdr.alg = SIFT_CC_ALG_ZSTD;
@@ -431,16 +381,8 @@ fn append_slice_perm_impl(
     let hi = hi_i.max(0) as usize;
     let ndels = ndels_i.max(0) as usize;
     let total_rows = hi.saturating_sub(lo);
-    let (perm, dels_all) = unsafe {
-        (
-            if perm_ptr.is_null() {
-                None
-            } else {
-                Some(raw_slice(perm_ptr, hi))
-            },
-            raw_slice(dels_ptr, ndels),
-        )
-    };
+    let (perm, dels_all) =
+        unsafe { (if perm_ptr.is_null() { None } else { Some(raw_slice(perm_ptr, hi)) }, raw_slice(dels_ptr, ndels)) };
     let mut hdrs = Vec::with_capacity((total_rows / 64).max(16));
     let (mut raw, mut comp_tmp, mut payloads) = (Vec::new(), Vec::new(), Vec::new());
     let (mut d_at, mut raw_len) = (0usize, 0usize);
@@ -456,21 +398,9 @@ fn append_slice_perm_impl(
             est += add;
             c_hi = row + 1;
         }
-        d_at += dels_all[d_at..]
-            .iter()
-            .take_while(|d| d.row_idx < (c_hi - lo) as u32)
-            .count();
-        let hdr = encode_chunk(
-            rb,
-            perm,
-            c_lo,
-            c_hi,
-            lo,
-            &dels_all[d_start..d_at],
-            &mut raw,
-            &mut comp_tmp,
-            &mut payloads,
-        );
+        d_at += dels_all[d_at..].iter().take_while(|d| d.row_idx < (c_hi - lo) as u32).count();
+        let hdr =
+            encode_chunk(rb, perm, c_lo, c_hi, lo, &dels_all[d_start..d_at], &mut raw, &mut comp_tmp, &mut payloads);
         raw_len += hdr.raw_len as usize;
         hdrs.push(hdr);
         c_lo = c_hi;
@@ -481,16 +411,8 @@ fn append_slice_perm_impl(
         nrows: total_rows as u32,
         ndels: ndels as u32,
     };
-    sb_append_raw(
-        out,
-        (&raw const shdr).cast::<u8>(),
-        core::mem::size_of::<CStageSliceHdr>(),
-    )?;
-    sb_append_raw(
-        out,
-        hdrs.as_ptr().cast::<u8>(),
-        hdrs.len() * core::mem::size_of::<CStageChunkHdr>(),
-    )?;
+    sb_append_raw(out, (&raw const shdr).cast::<u8>(), core::mem::size_of::<CStageSliceHdr>())?;
+    sb_append_raw(out, hdrs.as_ptr().cast::<u8>(), hdrs.len() * core::mem::size_of::<CStageChunkHdr>())?;
     sb_append(out, &payloads)?;
     Ok(raw_len)
 }

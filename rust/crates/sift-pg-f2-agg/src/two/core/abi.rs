@@ -1,8 +1,6 @@
 use crate::preagg::dist::{CSiftPreaggElemBind, CSiftPreaggFilterDim};
 use crate::preagg::elem::CSiftPreaggPredBind;
-use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, SIFT_PREAGG_MAX_DIMS,
-};
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use crate::source::totals::CAggAcc;
@@ -10,15 +8,12 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, PgList};
 pub use sift_f2_agg::two_abi_consts::*;
 pub use sift_f2_agg::two_abi_types::{
-    CSiftPreaggElemEnum, CSiftPreaggFamilyCubeMeta, CTwoKeyValue, CTwoPullProgress, CTwoReqAttr,
-    CTwoUnCol,
+    CSiftPreaggElemEnum, CSiftPreaggFamilyCubeMeta, CTwoKeyValue, CTwoPullProgress, CTwoReqAttr, CTwoUnCol,
 };
 pub use sift_f2_agg::two_preagg::comp_exec::NullSubBinOverride;
 use sift_pg_agg_exec::CSiftVec;
 pub use sift_pg_agg_exec::abi::par::CMemoryContextCallback;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
-    CSiftAggExt, CSiftAggScanStats, CSiftAggSpec,
-};
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 pub use sift_pg_agg_exec::shared::f2::two::CSiftAggPgIn;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
@@ -315,9 +310,7 @@ pub struct CTwoLookupValidation {
 pub use crate::preagg::core::abi::{CSiftAggPgItem, CSiftPreaggCubeStats, CSiftPreaggStored};
 pub use sift_pg_agg_exec::two::cohorts::CSiftTwoSharedArm;
 pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoBinPred;
-pub use sift_pg_f2_scope::scope::exec::two_scope::exec_collect::{
-    CSiftTwoAggMap, CSiftTwoCellsPlan,
-};
+pub use sift_pg_f2_scope::scope::exec::two_scope::exec_collect::{CSiftTwoAggMap, CSiftTwoCellsPlan};
 pub use sift_pg_f2_scope::shared::{
     CSiftTwoCoverage, CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, CSiftTwoExtPlan, CSiftTwoKeyPlan,
 };

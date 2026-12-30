@@ -1,8 +1,7 @@
 use super::wbuf::{
-    BLCKSZ, SELF_PROMOTE_MIN_DOCS, SELF_PROMOTE_SEALED, SIFT_PAGE_PAYLOAD, SIFT_WBUF_FORMAT_WIDE,
-    STAGE_BYTES, STAGE_HDR, STAGE_SLOTS, STAGES, StageFill, StagePageBuf, WbufPageHeader,
-    WbufStageSlot, append_recs, compute_wide_bloom, get_hint, limit_pages, lock_open_tail,
-    page_put_piece, wbuf_append, with_term_sizes,
+    BLCKSZ, SELF_PROMOTE_MIN_DOCS, SELF_PROMOTE_SEALED, SIFT_PAGE_PAYLOAD, SIFT_WBUF_FORMAT_WIDE, STAGE_BYTES,
+    STAGE_HDR, STAGE_SLOTS, STAGES, StageFill, StagePageBuf, WbufPageHeader, WbufStageSlot, append_recs,
+    compute_wide_bloom, get_hint, limit_pages, lock_open_tail, page_put_piece, wbuf_append, with_term_sizes,
 };
 use super::wbuf_open::wbuf_open_add;
 use super::wread::hdr_size;
@@ -25,10 +24,7 @@ fn stage_clear(page: &mut StagePageBuf) -> Result<(), SiftError> {
     write_buffer::init_page(page.0.as_mut_ptr().cast(), STAGE_HDR as u64)?;
     Ok(())
 }
-fn flush_stage_slot(
-    index: *mut sift_abi::HostRel,
-    s: &mut WbufStageSlot,
-) -> Result<bool, SiftError> {
+fn flush_stage_slot(index: *mut sift_abi::HostRel, s: &mut WbufStageSlot) -> Result<bool, SiftError> {
     let (used, pdata) = stage_info(&mut s.page)?;
     let total = used.saturating_sub(STAGE_HDR);
     if total == 0 {
@@ -92,13 +88,7 @@ fn flush_stage_slot(
         if hint.format >= SIFT_WBUF_FORMAT_WIDE {
             let binfo2 = host::buffer_page(i64::from(buf));
             unsafe {
-                compute_wide_bloom(
-                    binfo2.data.cast(),
-                    binfo2.used as usize,
-                    hint.format,
-                    &[],
-                    &mut f.wide,
-                );
+                compute_wide_bloom(binfo2.data.cast(), binfo2.used as usize, hint.format, &[], &mut f.wide);
             }
         }
         let lim = limit_pages(index)?;
@@ -130,12 +120,7 @@ fn flush_stage_slot(
 fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
     let slot = STAGES.with(|st| {
         let mut st = st.borrow_mut();
-        if st
-            .slots
-            .get(idx)
-            .and_then(Option::as_ref)
-            .is_some_and(|s| s.relid != 0)
-        {
+        if st.slots.get(idx).and_then(Option::as_ref).is_some_and(|s| s.relid != 0) {
             st.slots[idx].take()
         } else {
             None
@@ -162,11 +147,7 @@ fn flush_relation(s: &mut WbufStageSlot) -> Result<(), SiftError> {
         return Ok(());
     }
     let cur_loc = unsafe { *crate::dispatch::io::pg_rel_locator(open) };
-    let result = if cur_loc == s.locator {
-        flush_stage_slot(open, s).map(|_| ())
-    } else {
-        Ok(())
-    };
+    let result = if cur_loc == s.locator { flush_stage_slot(open, s).map(|_| ()) } else { Ok(()) };
     let close = write_buffer::close_relation(open);
     result.and(close)
 }
@@ -178,12 +159,7 @@ pub(crate) fn flush_all_stages() -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn staged_any() -> bool {
-    STAGES.with(|st| {
-        st.borrow()
-            .slots
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|slot| slot.relid != 0))
-    })
+    STAGES.with(|st| st.borrow().slots.iter().any(|s| s.as_ref().is_some_and(|slot| slot.relid != 0)))
 }
 pub(crate) fn free_stages() {
     STAGES.with(|st| st.borrow_mut().slots.clear());
@@ -219,18 +195,10 @@ fn stage_append(
     let mut slot = {
         let found = STAGES.with(|st| {
             let mut st = st.borrow_mut();
-            if let Some(pos) = st
-                .slots
-                .iter()
-                .position(|s| s.as_ref().is_some_and(|slot| slot.relid == relid))
-            {
+            if let Some(pos) = st.slots.iter().position(|s| s.as_ref().is_some_and(|slot| slot.relid == relid)) {
                 return Some((pos, false));
             }
-            if let Some(pos) = st
-                .slots
-                .iter()
-                .position(|s| s.as_ref().is_none_or(|slot| slot.relid == 0))
-            {
+            if let Some(pos) = st.slots.iter().position(|s| s.as_ref().is_none_or(|slot| slot.relid == 0)) {
                 return Some((pos, true));
             }
             if st.slots.len() < STAGE_SLOTS {
@@ -357,15 +325,7 @@ pub(crate) fn aminsert(
     index_info: *mut c_void,
     check_unique: i64,
 ) -> Result<bool, SiftError> {
-    let prep = write_buffer::prepare_insert(
-        index,
-        values,
-        isnull,
-        heap_tid,
-        heap,
-        index_info,
-        check_unique,
-    )?;
+    let prep = write_buffer::prepare_insert(index, values, isnull, heap_tid, heap, index_info, check_unique)?;
     if prep.done {
         return Ok(prep.keyed);
     }
@@ -396,19 +356,7 @@ pub(crate) fn aminsert(
     let crossed = if keyed || !stage_ok {
         wbuf_append(index, tid, terms, dl, fdl)?
     } else {
-        stage_append(
-            index,
-            relid,
-            loc,
-            subid,
-            tid,
-            terms,
-            dl,
-            fdl,
-            use_pos,
-            stmt_docs,
-            &mut deferred_seals,
-        )?
+        stage_append(index, relid, loc, subid, tid, terms, dl, fdl, use_pos, stmt_docs, &mut deferred_seals)?
     };
     let mut defer = deferred_seals;
     write_buffer::finish_insert(index, prep.analyzer, prep.key, check_unique, keyed)?;

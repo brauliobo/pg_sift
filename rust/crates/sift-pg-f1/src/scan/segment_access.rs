@@ -51,11 +51,7 @@ pub unsafe fn cseg_dirty_any_try(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` and `out` are valid for the duration of the call.
-    unsafe {
-        seg_status_res(seg, |eb| {
-            crate::seg::core_exports::sift_rs_cseg_dirty_any(seg, from, n, out, eb)
-        })
-    }
+    unsafe { seg_status_res(seg, |eb| crate::seg::core_exports::sift_rs_cseg_dirty_any(seg, from, n, out, eb)) }
 }
 
 #[inline]
@@ -66,11 +62,7 @@ pub unsafe fn cseg_unit_view_try(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg`, `v`, and `out` are valid for the duration of the call.
-    unsafe {
-        seg_status_res(seg, |eb| {
-            crate::seg::core_exports::sift_rs_cseg_unit_view(seg, u, v, out, eb)
-        })
-    }
+    unsafe { seg_status_res(seg, |eb| crate::seg::core_exports::sift_rs_cseg_unit_view(seg, u, v, out, eb)) }
 }
 
 seg_try! {
@@ -159,9 +151,7 @@ pub unsafe fn cseg_super_range(
     n: &mut u32,
 ) {
     // SAFETY: caller upholds segment and out-ref validity.
-    let _ = unsafe {
-        crate::seg::pagg_super_exports::sift_rs_cseg_super_range(seg.cast_mut(), k, first, n)
-    };
+    let _ = unsafe { crate::seg::pagg_super_exports::sift_rs_cseg_super_range(seg.cast_mut(), k, first, n) };
 }
 
 #[inline]

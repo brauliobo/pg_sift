@@ -1,11 +1,9 @@
 //! Unit tests for Wave-13B safe Rust `xform_wire`, `hybrid_codecs`, and `skip_splice`.
 
-use sift_f2_compact::hybrid_codecs::{
-    UnionDictOutcome, UnsortedInputDict, build_union_str_dict,
-};
+use sift_f2_compact::hybrid_codecs::{UnionDictOutcome, UnsortedInputDict, build_union_str_dict};
 use sift_f2_compact::xform_wire::{
-    OutIdxEntry, XformEvCache, build_root_part_wire, encode_event_wire_bytes, find_output_entry,
-    merge_out_idx_entries, parse_event_bytes_layout, parse_root_bytes_layout,
+    OutIdxEntry, XformEvCache, build_root_part_wire, encode_event_wire_bytes, find_output_entry, merge_out_idx_entries,
+    parse_event_bytes_layout, parse_root_bytes_layout,
 };
 use sift_f2_wire::transform_log::{SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_EXACT_RUNS};
 use std::time::Instant;
@@ -36,29 +34,14 @@ fn xform_wire_encode_parse_root_and_cache() {
     assert_eq!(parsed.nout, 1);
     assert_eq!(parsed.ncol_digests, 1);
 
-    let prev_out = [
-        OutIdxEntry {
-            out_gen: 10,
-            dir_idx: 0,
-            dst_idx: 0,
-        },
-        OutIdxEntry {
-            out_gen: 30,
-            dir_idx: 1,
-            dst_idx: 0,
-        },
-    ];
-    let new_out = [OutIdxEntry {
-        out_gen: 20,
-        dir_idx: 2,
-        dst_idx: 0,
-    }];
+    let prev_out =
+        [OutIdxEntry { out_gen: 10, dir_idx: 0, dst_idx: 0 }, OutIdxEntry { out_gen: 30, dir_idx: 1, dst_idx: 0 }];
+    let new_out = [OutIdxEntry { out_gen: 20, dir_idx: 2, dst_idx: 0 }];
     let merged = merge_out_idx_entries(&prev_out, &new_out);
     assert_eq!(find_output_entry(&merged, 20), Some((2, 0)));
     assert_eq!(find_output_entry(&merged, 99), None);
 
-    let root_wire =
-        build_root_part_wire(99, 5, 1, &[0u8; 64], 2, &[0u8; 32], 1, &prev_out, &new_out);
+    let root_wire = build_root_part_wire(99, 5, 1, &[0u8; 64], 2, &[0u8; 32], 1, &prev_out, &new_out);
     let rlayout = parse_root_bytes_layout(&root_wire).expect("root");
     assert_eq!((rlayout.ndir, rlayout.nout_idx), (3, 3));
 
@@ -85,17 +68,12 @@ fn build_union_str_dict_parity_and_bench() {
     let rew_low: Vec<&[u8]> = (0..100_000).map(|r| pool_b[r % 64]).collect();
 
     let t0 = Instant::now();
-    let out_low = build_union_str_dict(&part_dicts_low, &rew_low, &part_has_pass, 1024, true, true)
-        .expect("low-card union");
+    let out_low =
+        build_union_str_dict(&part_dicts_low, &rew_low, &part_has_pass, 1024, true, true).expect("low-card union");
     let low_us = t0.elapsed().as_micros();
 
     match out_low {
-        UnionDictOutcome::Built {
-            arena,
-            offsets,
-            lens,
-            part_maps,
-        } => {
+        UnionDictOutcome::Built { arena, offsets, lens, part_maps } => {
             assert_eq!(offsets.len(), 64);
             assert_eq!(lens.len(), 64);
             assert_eq!(part_maps.len(), 100);
@@ -123,8 +101,7 @@ fn build_union_str_dict_parity_and_bench() {
     let dmax = 128usize;
     let rew_near: Vec<&[u8]> = (0..100_000).map(|r| pool_b[r % dmax]).collect();
     let out_near =
-        build_union_str_dict(&part_dicts_low, &rew_near, &part_has_pass, dmax, true, true)
-            .expect("near-cap union");
+        build_union_str_dict(&part_dicts_low, &rew_near, &part_has_pass, dmax, true, true).expect("near-cap union");
     match out_near {
         UnionDictOutcome::Built { offsets, .. } => assert_eq!(offsets.len(), dmax),
         other => panic!("expected Built for D=dmax, got {other:?}"),
@@ -133,23 +110,19 @@ fn build_union_str_dict_parity_and_bench() {
     // 3. Over-cap D=dmax+1 (129) across all (need_pass_dict, need_codes) combinations.
     let rew_over: Vec<&[u8]> = (0..100_000).map(|r| pool_b[r % (dmax + 1)]).collect();
     let t1 = Instant::now();
-    let o_ff =
-        build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, dmax, false, false)
-            .expect("over ff");
+    let o_ff = build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, dmax, false, false).expect("over ff");
     let over_us = t1.elapsed().as_micros();
     assert_eq!(o_ff, UnionDictOutcome::Skip);
 
-    let o_ft = build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, dmax, false, true)
-        .expect("over ft");
+    let o_ft = build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, dmax, false, true).expect("over ft");
     assert_eq!(o_ft, UnionDictOutcome::Skip);
 
-    let o_tt = build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, dmax, true, true)
-        .expect("over tt");
+    let o_tt = build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, dmax, true, true).expect("over tt");
     assert_eq!(o_tt, UnionDictOutcome::Reject);
 
     // need_pass_dict=true, need_codes=false: fallback to pass-part dicts only (union has 48 <= 128).
-    let o_tf = build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, dmax, true, false)
-        .expect("over tf fallback");
+    let o_tf =
+        build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, dmax, true, false).expect("over tf fallback");
     match o_tf {
         UnionDictOutcome::Built { offsets, .. } => assert_eq!(offsets.len(), 48),
         other => panic!("expected Built fallback for (true,false), got {other:?}"),
@@ -157,22 +130,13 @@ fn build_union_str_dict_parity_and_bench() {
 
     // need_pass_dict=true, need_codes=false when pass-part union itself exceeds dmax -> Reject.
     let o_tf_rej =
-        build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, 32, true, false)
-            .expect("over tf reject");
+        build_union_str_dict(&part_dicts_low, &rew_over, &part_has_pass, 32, true, false).expect("over tf reject");
     assert_eq!(o_tf_rej, UnionDictOutcome::Reject);
 
     // 4. Empty & unsorted input dict edge cases.
-    assert_eq!(
-        build_union_str_dict(&[], &[], &[], 64, true, false).expect("empty"),
-        UnionDictOutcome::Skip
-    );
+    assert_eq!(build_union_str_dict(&[], &[], &[], 64, true, false).expect("empty"), UnionDictOutcome::Skip);
     let unsorted = vec![Some(vec![pool_b[2], pool_b[1]])];
-    assert_eq!(
-        build_union_str_dict(&unsorted, &[], &[true], 64, true, false),
-        Err(UnsortedInputDict { part_idx: 0 })
-    );
+    assert_eq!(build_union_str_dict(&unsorted, &[], &[true], 64, true, false), Err(UnsortedInputDict { part_idx: 0 }));
 
-    eprintln!(
-        "build_union_str_dict_bench: low_d64_100k_us={low_us} over_d129_100k_us={over_us}"
-    );
+    eprintln!("build_union_str_dict_bench: low_d64_100k_us={low_us} over_d129_100k_us={over_us}");
 }

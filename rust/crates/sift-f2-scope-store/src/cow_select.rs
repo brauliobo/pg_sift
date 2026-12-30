@@ -19,11 +19,7 @@ pub fn cow_dir_dead_bytes(spans: &[CowSpanMeta]) -> (u64, u64) {
     let (mut total, mut live_sum) = (0u64, 0u64);
     for s in spans {
         if s.part_gen != 0 {
-            let plen = if s.part_len > 0 {
-                u64::from(s.part_len)
-            } else {
-                s.len
-            };
+            let plen = if s.part_len > 0 { u64::from(s.part_len) } else { s.len };
             let slot = s.part_slot as usize;
             if part_len[slot] == 0 {
                 part_len[slot] = plen;
@@ -46,11 +42,7 @@ pub fn cow_dir_select(spans: &[CowSpanMeta], write_out: Option<&mut [bool]>) -> 
             let slot = s.part_slot as usize;
             live[slot] += s.len;
             if part_len[slot] == 0 {
-                part_len[slot] = if s.part_len > 0 {
-                    u64::from(s.part_len)
-                } else {
-                    s.len
-                };
+                part_len[slot] = if s.part_len > 0 { u64::from(s.part_len) } else { s.len };
             }
         } else {
             total_len += s.len;
@@ -72,15 +64,10 @@ pub fn cow_dir_select(spans: &[CowSpanMeta], write_out: Option<&mut [bool]>) -> 
     let index_bloated = total_len > 0 && dead_len * 100 >= total_len * SIFT_SCOPE_COW_DEAD_PCT;
     let (mut sparse, mut write_opt) = (false, write_out);
     for (i, s) in spans.iter().enumerate() {
-        let plen = if s.part_len > 0 {
-            u64::from(s.part_len)
-        } else {
-            s.len
-        };
+        let plen = if s.part_len > 0 { u64::from(s.part_len) } else { s.len };
         let slot = s.part_slot as usize;
         let moved = s.part_gen != 0
-            && (live[slot] < plen / SIFT_SCOPE_COW_PART_LIVE_DENOM
-                || (index_bloated && live[slot] < plen));
+            && (live[slot] < plen / SIFT_SCOPE_COW_PART_LIVE_DENOM || (index_bloated && live[slot] < plen));
         sparse |= moved;
         if let Some(w) = write_opt.as_deref_mut() {
             w[i] = moved || s.part_gen == 0;
@@ -91,8 +78,7 @@ pub fn cow_dir_select(spans: &[CowSpanMeta], write_out: Option<&mut [bool]>) -> 
 
 #[inline]
 pub const fn cow_batch_full(pending: u64, len: u64) -> bool {
-    pending > 0
-        && (pending >= SIFT_SCOPE_COW_TARGET_PACKED || len > SIFT_SCOPE_COW_TARGET_PACKED - pending)
+    pending > 0 && (pending >= SIFT_SCOPE_COW_TARGET_PACKED || len > SIFT_SCOPE_COW_TARGET_PACKED - pending)
 }
 
 #[inline]

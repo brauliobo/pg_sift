@@ -19,11 +19,7 @@ pub struct ImageLeafDict {
 
 impl ImageLeafDict {
     pub fn new() -> Self {
-        Self {
-            bytes: Vec::new(),
-            offsets: vec![0u32],
-            index: HashMap::new(),
-        }
+        Self { bytes: Vec::new(), offsets: vec![0u32], index: HashMap::new() }
     }
 
     #[inline]
@@ -130,19 +126,12 @@ pub fn strip_pg_varlena(bytes: &[u8], strip_header: bool) -> &[u8] {
         return bytes;
     }
     // Little-endian PostgreSQL `VARATT_IS_SHORT`: `(b[0] & 0x01) != 0` -> 1-byte header, else 4-byte.
-    let hdr = if (bytes[0] & 0x01) != 0 {
-        1usize
-    } else {
-        4usize
-    };
+    let hdr = if (bytes[0] & 0x01) != 0 { 1usize } else { 4usize };
     bytes.get(hdr..).unwrap_or(&[])
 }
 
 /// Binary searches a sorted dictionary entry table (`sift_dict_find`).
 #[inline]
 pub fn dict_find_sorted(entries: &[&[u8]], needle: &[u8]) -> Option<u32> {
-    entries
-        .binary_search_by(|&e| e.cmp(needle))
-        .ok()
-        .map(|i| i as u32)
+    entries.binary_search_by(|&e| e.cmp(needle)).ok().map(|i| i as u32)
 }

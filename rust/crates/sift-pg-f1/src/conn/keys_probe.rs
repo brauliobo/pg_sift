@@ -1,11 +1,13 @@
+use crate::conn::pg::dispatch::sift_r3_conn_probe_seen_one;
+use crate::conn::pg::walk::sift_r3_conn_scan_keys;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f1_store::conn_keys_probe_records::{
+    DenseFill, KEYS_DENSE_SLOTS, KeySetData, KeySetState, KeyStats, PROBE_SEEN_MAX,
+};
 use sift_pg_base::host_result;
 use std::collections::HashMap;
-use sift_f1_store::conn_keys_probe_records::{DenseFill, KEYS_DENSE_SLOTS, KeySetData, KeySetState, KeyStats, PROBE_SEEN_MAX};
-use crate::conn::pg::dispatch::sift_r3_conn_probe_seen_one;
-use crate::conn::pg::walk::sift_r3_conn_scan_keys;
 unsafe extern "C" fn count_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
     let st = unsafe { &mut *arg.cast::<KeyStats>() };
     if st.rows == 0 {
@@ -59,23 +61,9 @@ pub unsafe fn sift_rs_conn_keyset_load(
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut st = KeyStats {
-            rows: 0,
-            lo: 0,
-            hi: 0,
-        };
-        sift_pg_base::host_result!(sift_r3_conn_scan_keys(
-            parent,
-            key,
-            snap,
-            count_key_cb,
-            (&raw mut st).cast()
-        ))?;
-        let range = if st.rows == 0 {
-            0
-        } else {
-            (st.hi as u64).wrapping_sub(st.lo as u64)
-        };
+        let mut st = KeyStats { rows: 0, lo: 0, hi: 0 };
+        sift_pg_base::host_result!(sift_r3_conn_scan_keys(parent, key, snap, count_key_cb, (&raw mut st).cast()))?;
+        let range = if st.rows == 0 { 0 } else { (st.hi as u64).wrapping_sub(st.lo as u64) };
         let dense = st.rows > 0 && range < KEYS_DENSE_SLOTS.saturating_mul(st.rows);
         let bytes = if dense {
             let slots = range + 1;
@@ -90,34 +78,12 @@ pub unsafe fn sift_rs_conn_keyset_load(
         let data = if dense {
             let slots = range + 1;
             let words = slots.div_ceil(64) as usize;
-            let mut df = DenseFill {
-                lo: st.lo,
-                words,
-                bits: vec![0u64; words],
-                twice: Vec::new(),
-            };
-            sift_pg_base::host_result!(sift_r3_conn_scan_keys(
-                parent,
-                key,
-                snap,
-                set_bit_cb,
-                (&raw mut df).cast()
-            ))?;
-            KeySetData::Dense {
-                lo: st.lo,
-                slots,
-                bits: df.bits,
-                twice: df.twice,
-            }
+            let mut df = DenseFill { lo: st.lo, words, bits: vec![0u64; words], twice: Vec::new() };
+            sift_pg_base::host_result!(sift_r3_conn_scan_keys(parent, key, snap, set_bit_cb, (&raw mut df).cast()))?;
+            KeySetData::Dense { lo: st.lo, slots, bits: df.bits, twice: df.twice }
         } else {
             let mut keys: Vec<i64> = Vec::with_capacity(st.rows as usize);
-            host_result!(sift_r3_conn_scan_keys(
-                parent,
-                key,
-                snap,
-                add_key_cb,
-                (&mut keys as *mut Vec<i64>).cast()
-            ))?;
+            host_result!(sift_r3_conn_scan_keys(parent, key, snap, add_key_cb, (&mut keys as *mut Vec<i64>).cast()))?;
             keys.sort_unstable();
             let mut uniq: Vec<i64> = Vec::with_capacity(keys.len());
             let mut again: Vec<bool> = Vec::with_capacity(keys.len());
@@ -140,18 +106,10 @@ pub unsafe fn sift_rs_conn_keyset_load(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_conn_keyset_has_one(
-    set: *const sift_abi::handles::SiftConnKeySet,
-    k: i64,
-) -> bool {
+pub unsafe extern "C" fn sift_conn_keyset_has_one(set: *const sift_abi::handles::SiftConnKeySet, k: i64) -> bool {
     let st = unsafe { &*set.cast::<KeySetState>() };
     match &st.data {
-        KeySetData::Dense {
-            lo,
-            slots,
-            bits,
-            twice,
-        } => {
+        KeySetData::Dense { lo, slots, bits, twice } => {
             if k < *lo {
                 return false;
             }
@@ -174,15 +132,10 @@ pub unsafe extern "C" fn sift_conn_keyset_has_one(
         }
     }
 }
-pub unsafe fn sift_rs_probe_seen_new(
-    cx: *mut HostMemCtx,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_probe_seen_new(cx: *mut HostMemCtx, out: &mut *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
-            let (map, _) =
-                crate::pg::mcxt::pg_own_box(cx, HashMap::<i64, bool>::with_capacity(1024))?;
+            let (map, _) = crate::pg::mcxt::pg_own_box(cx, HashMap::<i64, bool>::with_capacity(1024))?;
             *out = map.cast();
             Ok(())
         };
@@ -204,8 +157,7 @@ pub unsafe fn sift_rs_conn_probe_batch_loop(
         let _f = || {
             let seen = &mut *seen_ptr.cast::<HashMap<i64, bool>>();
             for row in 0..nrows {
-                let is_null =
-                    !nulls.is_null() && (*nulls.add((row / 64) as usize) >> (row % 64)) & 1 != 0;
+                let is_null = !nulls.is_null() && (*nulls.add((row / 64) as usize) >> (row % 64)) & 1 != 0;
                 if is_null {
                     *one.add(row as usize) = false;
                     continue;

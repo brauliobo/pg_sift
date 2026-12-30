@@ -24,18 +24,10 @@ pub struct Morsel {
 /// floored at `1`.
 #[inline]
 pub const fn morsel_run(left: u32, n_participants: u32) -> u32 {
-    let denom = if n_participants == 0 {
-        4
-    } else {
-        n_participants.saturating_mul(4)
-    };
+    let denom = if n_participants == 0 { 4 } else { n_participants.saturating_mul(4) };
     let raw = left / denom;
     let clamped = if raw > MORSEL_MAX { MORSEL_MAX } else { raw };
-    if clamped <= 1 {
-        1
-    } else {
-        1u32 << (31 - clamped.leading_zeros())
-    }
+    if clamped <= 1 { 1 } else { 1u32 << (31 - clamped.leading_zeros()) }
 }
 
 /// Atomically raise an `AtomicU64` bound to `max(current, candidate)` and return the stored value.
@@ -126,23 +118,14 @@ impl MorselLanePlan {
         }
         let w = if work > 0 { work } else { u64::from(ngranules) };
         while self.next_lane < self.n_lanes {
-            let target = ((self.total_work as f64) * f64::from(self.next_lane)
-                / f64::from(self.n_lanes)) as u64;
+            let target = ((self.total_work as f64) * f64::from(self.next_lane) / f64::from(self.n_lanes)) as u64;
             if self.cum_w.saturating_add(w) < target {
                 break;
             }
             let rem = target.saturating_sub(self.cum_w);
             let off = ((rem as f64) / (w as f64) * f64::from(ngranules) + 0.5) as u32;
-            let prev = if self.next_lane > 1 {
-                self.ends[(self.next_lane - 2) as usize]
-            } else {
-                0
-            };
-            let pos = self
-                .cum_g
-                .saturating_add(off.min(ngranules))
-                .max(prev)
-                .min(self.total);
+            let prev = if self.next_lane > 1 { self.ends[(self.next_lane - 2) as usize] } else { 0 };
+            let pos = self.cum_g.saturating_add(off.min(ngranules)).max(prev).min(self.total);
             self.ends[(self.next_lane - 1) as usize] = pos;
             self.next_lane += 1;
         }
@@ -169,11 +152,7 @@ pub fn lanes(total: u32, ends: &[u32]) -> impl Iterator<Item = MorselLane> + '_ 
     let mut lo = 0;
     ends.iter().enumerate().map(move |(i, &end)| {
         let cursor = AtomicU32::new(lo);
-        lo = if i + 1 == ends.len() {
-            total
-        } else {
-            end.clamp(lo, total)
-        };
+        lo = if i + 1 == ends.len() { total } else { end.clamp(lo, total) };
         MorselLane { cursor, end: lo }
     })
 }
@@ -219,19 +198,9 @@ impl MorselQueue<'_> {
             let part = self.part_of(cur);
             let part_end = self.part_start[part as usize + 1];
             let run = morsel_run(end - cur, sharers).min(part_end - cur);
-            match lane.cursor.compare_exchange_weak(
-                cur,
-                cur + run,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
+            match lane.cursor.compare_exchange_weak(cur, cur + run, Ordering::AcqRel, Ordering::Acquire) {
                 Ok(_) => {
-                    return Some(Morsel {
-                        part,
-                        first: cur - self.part_start[part as usize],
-                        n: run,
-                        stolen: false,
-                    });
+                    return Some(Morsel { part, first: cur - self.part_start[part as usize], n: run, stolen: false });
                 }
                 Err(actual) => cur = actual,
             }
@@ -279,14 +248,12 @@ impl MorselQueue<'_> {
                 self.steal_hint.store(chosen, Ordering::Relaxed);
                 chosen
             };
-            if let Some(mut m) = self.lane_claim(&self.lanes[target as usize], self.n_participants)
-            {
+            if let Some(mut m) = self.lane_claim(&self.lanes[target as usize], self.n_participants) {
                 m.stolen = true;
                 return Some(m);
             }
             self.mark_lane_empty(target);
-            self.steal_hint
-                .store((target + 1) % n_lanes, Ordering::Relaxed);
+            self.steal_hint.store((target + 1) % n_lanes, Ordering::Relaxed);
         }
     }
 }

@@ -6,40 +6,29 @@ use core::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use sift_f2_wire::caps::{
-    SIFT_COMPAT_COL_DELTA_DIR, SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PART_L1_COUNT,
-    SIFT_COMPAT_PART_TAIL, SIFT_F2_FMT_2_3, SIFT_F21_LOG_MANIFEST, SIFT_F23_CDDIR_V2,
-    SIFT_F23_PTAL_V2, SIFT_META_FLAG_L0_COUNT,
+    SIFT_COMPAT_COL_DELTA_DIR, SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PART_L1_COUNT, SIFT_COMPAT_PART_TAIL,
+    SIFT_F2_FMT_2_3, SIFT_F21_LOG_MANIFEST, SIFT_F23_CDDIR_V2, SIFT_F23_PTAL_V2, SIFT_META_FLAG_L0_COUNT,
 };
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
 use sift_host::{BlockNo, SiftError};
 
 use crate::bounds::{BoundBytes, bound_cmp, bound_inf, bound_overlaps};
 use crate::partdir::{
-    dir_pack_count_from_page, format_partdir_interior, format_partdir_leaf, int_search,
-    leaf_search, validate_partdir_page_buf,
+    dir_pack_count_from_page, format_partdir_interior, format_partdir_leaf, int_search, leaf_search,
+    validate_partdir_page_buf,
 };
-use crate::partlist::{
-    decode_checkpoint_parts_from_page, decode_delta_hdr, decode_partlist_anchor,
-};
+use crate::partlist::{decode_checkpoint_parts_from_page, decode_delta_hdr, decode_partlist_anchor};
 use crate::wire::{
-    SIFT_PACK_COUNT_BASE, SIFT_PACKED_MIN_BATCH, SIFT_PARTDESC_SIZE, SIFT_PARTDIR_HDR_SIZE,
-    SIFT_PARTDIR_INT_CAP, SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_LEAF_CAP, SIFT_PARTDIR_MAGIC,
-    SIFT_PARTENTRY_L1_SUMMARY, SIFT_PARTENTRY_SIZE, SIFT_PARTLIST_CAP,
-    SIFT_PARTLIST_DELTA_HDR_SIZE, SIFT_PARTLIST_DELTA_MAX_DEPTH, SIFT_PARTLIST_FLAG_DELTA,
-    SIFT_PARTLIST_FLAG_GRANULES, SIFT_PARTLIST_HDR_SIZE, SIFT_PARTLIST_MAGIC, SiftColDeltaAnchor,
-    SiftColMetaPageData, SiftPartDesc, SiftPartDirKey, SiftPartDirPageData, SiftPartListDeltaHdr,
-    SiftPartListPageData, SiftPartitionEntry,
+    SIFT_PACK_COUNT_BASE, SIFT_PACKED_MIN_BATCH, SIFT_PARTDESC_SIZE, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP,
+    SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_LEAF_CAP, SIFT_PARTDIR_MAGIC, SIFT_PARTENTRY_L1_SUMMARY, SIFT_PARTENTRY_SIZE,
+    SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_HDR_SIZE, SIFT_PARTLIST_DELTA_MAX_DEPTH, SIFT_PARTLIST_FLAG_DELTA,
+    SIFT_PARTLIST_FLAG_GRANULES, SIFT_PARTLIST_HDR_SIZE, SIFT_PARTLIST_MAGIC, SiftColDeltaAnchor, SiftColMetaPageData,
+    SiftPartDesc, SiftPartDirKey, SiftPartDirPageData, SiftPartListDeltaHdr, SiftPartListPageData, SiftPartitionEntry,
 };
 
 /// Callback signature matching `sift_mf_read_image` (including standby recycled detection).
-pub(crate) type PageReadFn<'a> = &'a mut dyn FnMut(
-    BlockNo,
-    SiftPageType,
-    u32,
-    u64,
-    u32,
-    &mut [u8; BLCKSZ],
-) -> Result<(), SiftError>;
+pub(crate) type PageReadFn<'a> =
+    &'a mut dyn FnMut(BlockNo, SiftPageType, u32, u64, u32, &mut [u8; BLCKSZ]) -> Result<(), SiftError>;
 
 /// Result of reading a partition's `PartList` (checkpoint + optional delta chain).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -55,10 +44,7 @@ pub struct BoundedPartListRead {
 
 type DeltaSections = (Vec<u64>, Vec<SiftPartDesc>, Vec<SiftPartDesc>);
 
-fn decode_delta_sections(
-    payload: &[u8],
-    dh: &SiftPartListDeltaHdr,
-) -> Result<DeltaSections, SiftError> {
+fn decode_delta_sections(payload: &[u8], dh: &SiftPartListDeltaHdr) -> Result<DeltaSections, SiftError> {
     let mut off = SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE;
     let mut drops = Vec::with_capacity(usize::from(dh.ndrop));
     for _ in 0..dh.ndrop {
@@ -67,16 +53,12 @@ fn decode_delta_sections(
     }
     let mut adds = Vec::with_capacity(usize::from(dh.nadd));
     for _ in 0..dh.nadd {
-        adds.push(SiftPartDesc::decode(
-            &payload[off..off + SIFT_PARTDESC_SIZE],
-        )?);
+        adds.push(SiftPartDesc::decode(&payload[off..off + SIFT_PARTDESC_SIZE])?);
         off += SIFT_PARTDESC_SIZE;
     }
     let mut updates = Vec::with_capacity(usize::from(dh.nupdate));
     for _ in 0..dh.nupdate {
-        updates.push(SiftPartDesc::decode(
-            &payload[off..off + SIFT_PARTDESC_SIZE],
-        )?);
+        updates.push(SiftPartDesc::decode(&payload[off..off + SIFT_PARTDESC_SIZE])?);
         off += SIFT_PARTDESC_SIZE;
     }
     Ok((drops, adds, updates))
@@ -92,14 +74,7 @@ pub fn peek_partlist_head_with(
         return Ok((0, SiftColDeltaAnchor::none(), 0, 0));
     }
     let mut page = [0u8; BLCKSZ];
-    read_page(
-        head,
-        SiftPageType::PartList,
-        SIFT_PARTLIST_MAGIC,
-        entry.manifest_gen,
-        entry.part_id as u32,
-        &mut page,
-    )?;
+    read_page(head, SiftPageType::PartList, SIFT_PARTLIST_MAGIC, entry.manifest_gen, entry.part_id as u32, &mut page)?;
     let reader = PageReader::open(&page)?;
     let payload = reader.payload();
     let hdr = SiftPartListPageData::decode(payload)?;
@@ -111,11 +86,8 @@ pub fn peek_partlist_head_with(
         )));
     }
     let anchor = decode_partlist_anchor(&hdr, payload)?;
-    let depth = if (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0 {
-        decode_delta_hdr(&hdr, payload)?.delta_depth
-    } else {
-        0
-    };
+    let depth =
+        if (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0 { decode_delta_hdr(&hdr, payload)?.delta_depth } else { 0 };
     Ok((depth, anchor, 1, u64::from(hdr.nparts)))
 }
 
@@ -136,14 +108,7 @@ fn step_partlist_page(
             blk.as_u32()
         )));
     }
-    read_page(
-        blk,
-        SiftPageType::PartList,
-        SIFT_PARTLIST_MAGIC,
-        generation,
-        entry.part_id as u32,
-        page,
-    )?;
+    read_page(blk, SiftPageType::PartList, SIFT_PARTLIST_MAGIC, generation, entry.part_id as u32, page)?;
     let payload = PageReader::open(page)?.payload();
     SiftPartListPageData::decode(payload)
 }
@@ -162,16 +127,7 @@ pub fn collect_partlist_blocks_with(
     let mut page = [0u8; BLCKSZ];
     let limit = max_pages.max(SIFT_PARTLIST_DELTA_MAX_DEPTH + 16);
     while blk.is_valid() {
-        let hdr = step_partlist_page(
-            entry,
-            blk,
-            generation,
-            &mut visited,
-            blocks.len(),
-            limit,
-            &mut page,
-            read_page,
-        )?;
+        let hdr = step_partlist_page(entry, blk, generation, &mut visited, blocks.len(), limit, &mut page, read_page)?;
         let payload = PageReader::open(&page)?.payload();
         descriptors += u64::from(hdr.nparts);
         if (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0 {
@@ -225,16 +181,8 @@ pub fn read_partlist_with(
             }
             *rem -= 1;
         }
-        let hdr = step_partlist_page(
-            entry,
-            blk,
-            expect_gen,
-            &mut visited,
-            out.pages_read,
-            limit,
-            &mut page,
-            read_page,
-        )?;
+        let hdr =
+            step_partlist_page(entry, blk, expect_gen, &mut visited, out.pages_read, limit, &mut page, read_page)?;
         out.pages_read += 1;
         let payload = PageReader::open(&page)?.payload();
         out.descriptors_read += u64::from(hdr.nparts);
@@ -333,10 +281,8 @@ pub fn read_partlist_with(
                 gen_idx.insert(a.part_gen, idx);
             }
         }
-        let kept: Vec<_> = (parts.into_iter().enumerate())
-            .into_iter()
-            .filter_map(|(i, p)| (!dead[i]).then(|| p))
-            .collect();
+        let kept: Vec<_> =
+            (parts.into_iter().enumerate()).into_iter().filter_map(|(i, p)| (!dead[i]).then(|| p)).collect();
         parts = kept;
     }
 
@@ -387,15 +333,7 @@ pub fn summarize_source_delta(
         high = high.max(u.part_gen);
     }
     Ok((
-        SourceDeltaInfo {
-            generation,
-            low,
-            high,
-            block: blk,
-            drops: dh.ndrop,
-            updates: dh.nupdate,
-            adds: dh.nadd,
-        },
+        SourceDeltaInfo { generation, low, high, block: blk, drops: dh.ndrop, updates: dh.nupdate, adds: dh.nadd },
         hdr.next_blk,
         dh.prev_gen,
     ))
@@ -456,9 +394,7 @@ pub fn extract_source_window(
             ));
         }
         if !is_checkpoint_phase || hdr.nparts == 0 {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blk} has an invalid checkpoint part list."
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {blk} has an invalid checkpoint part list.")));
         }
         (decode_checkpoint_parts_from_page(page)?, hdr.next_blk)
     };
@@ -487,28 +423,14 @@ pub fn find_key_at_with(
     let mut pages = 0usize;
     let mut page = [0u8; BLCKSZ];
     for level in (1..=root_level).rev() {
-        read_page(
-            blk,
-            SiftPageType::PartDir,
-            SIFT_PARTDIR_MAGIC,
-            0,
-            0,
-            &mut page,
-        )?;
+        read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
         pages += 1;
         validate_partdir_page_buf(&page, blk, level)?;
         let keys = decode_dir_interior(&page)?;
         let idx = key.map_or(0, |k| int_search(&keys, k));
         blk = BlockNo::new(keys[idx].child_blk);
     }
-    read_page(
-        blk,
-        SiftPageType::PartDir,
-        SIFT_PARTDIR_MAGIC,
-        0,
-        0,
-        &mut page,
-    )?;
+    read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
     pages += 1;
     validate_partdir_page_buf(&page, blk, 0)?;
     let entries = decode_dir_leaf(&page)?;
@@ -530,28 +452,14 @@ pub fn read_leaf_from_with(
     let mut page = [0u8; BLCKSZ];
     for level in (1..=root_level).rev() {
         path_hi = path_hi.max(blk.as_u32());
-        read_page(
-            blk,
-            SiftPageType::PartDir,
-            SIFT_PARTDIR_MAGIC,
-            0,
-            0,
-            &mut page,
-        )?;
+        read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
         pages += 1;
         validate_partdir_page_buf(&page, blk, level)?;
         let keys = decode_dir_interior(&page)?;
         blk = BlockNo::new(keys[int_search(&keys, lo)].child_blk);
     }
     path_hi = path_hi.max(blk.as_u32());
-    read_page(
-        blk,
-        SiftPageType::PartDir,
-        SIFT_PARTDIR_MAGIC,
-        0,
-        0,
-        &mut page,
-    )?;
+    read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
     pages += 1;
     validate_partdir_page_buf(&page, blk, 0)?;
     let entries = decode_dir_leaf(&page)?;
@@ -571,9 +479,7 @@ pub fn collect_range_with(
 ) -> Result<(Vec<SiftPartitionEntry>, usize), SiftError> {
     let mut out = Vec::new();
     let mut pages = 0usize;
-    let _ = collect_range_rec(
-        blk, level, lo, hi, pack_only, read_page, &mut out, &mut pages,
-    )?;
+    let _ = collect_range_rec(blk, level, lo, hi, pack_only, read_page, &mut out, &mut pages)?;
     Ok((out, pages))
 }
 
@@ -588,23 +494,12 @@ fn collect_range_rec(
     pages: &mut usize,
 ) -> Result<u32, SiftError> {
     let mut page = [0u8; BLCKSZ];
-    read_page(
-        blk,
-        SiftPageType::PartDir,
-        SIFT_PARTDIR_MAGIC,
-        0,
-        0,
-        &mut page,
-    )?;
+    read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
     *pages += 1;
     validate_partdir_page_buf(&page, blk, level)?;
     let reader = PageReader::open(&page)?;
     let hdr = SiftPartDirPageData::decode(reader.payload())?;
-    let count = if hdr.pack_count == 0 {
-        dir_pack_count_from_page(&page)?
-    } else {
-        hdr.pack_count - 1
-    };
+    let count = if hdr.pack_count == 0 { dir_pack_count_from_page(&page)? } else { hdr.pack_count - 1 };
     if level == 0 {
         let entries = decode_dir_leaf(&page)?;
         let start = lo.map_or(0, |k| leaf_search(&entries, k));
@@ -630,16 +525,8 @@ fn collect_range_rec(
                 break;
             }
             if !pack_only || k.decoded_pack_count() > 0 {
-                let child_count = collect_range_rec(
-                    BlockNo::new(k.child_blk),
-                    level - 1,
-                    lo,
-                    hi,
-                    pack_only,
-                    read_page,
-                    out,
-                    pages,
-                )?;
+                let child_count =
+                    collect_range_rec(BlockNo::new(k.child_blk), level - 1, lo, hi, pack_only, read_page, out, pages)?;
                 if k.pack_count >= SIFT_PACK_COUNT_BASE
                     && k.decoded_pack_count() != child_count.min(SIFT_PACKED_MIN_BATCH)
                 {
@@ -666,22 +553,11 @@ pub fn pack_due_with(
         return Ok((false, 0));
     }
     let mut page = [0u8; BLCKSZ];
-    read_page(
-        root_blk,
-        SiftPageType::PartDir,
-        SIFT_PARTDIR_MAGIC,
-        0,
-        0,
-        &mut page,
-    )?;
+    read_page(root_blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
     validate_partdir_page_buf(&page, root_blk, root_level)?;
     let reader = PageReader::open(&page)?;
     let hdr = SiftPartDirPageData::decode(reader.payload())?;
-    let count = if hdr.pack_count == 0 {
-        dir_pack_count_from_page(&page)?
-    } else {
-        hdr.pack_count - 1
-    };
+    let count = if hdr.pack_count == 0 { dir_pack_count_from_page(&page)? } else { hdr.pack_count - 1 };
     Ok((count >= SIFT_PACKED_MIN_BATCH, 1))
 }
 
@@ -767,9 +643,7 @@ pub fn stamp_manifest_meta_change(
     key_least_gen: u64,
 ) -> Result<(), SiftError> {
     if (m.common.compat_flags & SIFT_COMPAT_PART_L1_COUNT) == 0
-        && ents
-            .iter()
-            .any(|e| (e.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0)
+        && ents.iter().any(|e| (e.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0)
     {
         m.common.compat_flags |= SIFT_COMPAT_PART_L1_COUNT;
     }
@@ -803,9 +677,7 @@ pub fn stamp_manifest_meta_change(
     let moves = key_sig != 0 && (m.active_key_order_hash != key_sig || key_mixed);
     if moves {
         if key_cut == 0 && !(m.active_key_order_hash == 0 && !key_mixed) {
-            return Err(SiftError::invariant(
-                "the commit moves the key of the parts without a cut",
-            ));
+            return Err(SiftError::invariant("the commit moves the key of the parts without a cut"));
         }
         m.key_order_change_gen = key_cut;
         m.active_key_order_hash = key_sig;
@@ -825,9 +697,7 @@ fn decode_dir_leaf(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartitionEntry>, SiftE
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTENTRY_SIZE;
-        out.push(SiftPartitionEntry::decode(
-            &payload[off..off + SIFT_PARTENTRY_SIZE],
-        )?);
+        out.push(SiftPartitionEntry::decode(&payload[off..off + SIFT_PARTENTRY_SIZE])?);
     }
     Ok(out)
 }
@@ -839,9 +709,7 @@ fn decode_dir_interior(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartDirKey>, SiftE
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         let off = SIFT_PARTDIR_HDR_SIZE + i * SIFT_PARTDIR_KEY_SIZE;
-        out.push(SiftPartDirKey::decode(
-            &payload[off..off + SIFT_PARTDIR_KEY_SIZE],
-        )?);
+        out.push(SiftPartDirKey::decode(&payload[off..off + SIFT_PARTDIR_KEY_SIZE])?);
     }
     Ok(out)
 }

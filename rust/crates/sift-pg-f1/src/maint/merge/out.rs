@@ -1,8 +1,8 @@
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_wt_begin,
-    sift_cpg_wt_expect, sift_cpg_wt_finish,
+    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_wt_begin, sift_cpg_wt_expect,
+    sift_cpg_wt_finish,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_reset};
@@ -11,13 +11,12 @@ use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::core::order_bound::{OrderCtxC, SiftBoundC, sift_colk_batch_bound, sift_colk_cut_near};
 use crate::core::xstamp::SiftXStampC;
 use crate::maint::merge::exec::{
-    DIR_ENTRY_LIMIT, PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SB_PAGES, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS,
-    SIFT_SEG_SCOPE, SIFT_SLICE_SLACK_PCT, SIFT_WRITE_SHARED, seg_set_xstamp,
+    DIR_ENTRY_LIMIT, PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SB_PAGES, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS, SIFT_SEG_SCOPE,
+    SIFT_SLICE_SLACK_PCT, SIFT_WRITE_SHARED, seg_set_xstamp,
 };
 use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_out_full};
 use crate::maint::orch::{
-    sift_rs_mw_add, sift_rs_mw_discard, sift_rs_mw_peak, sift_rs_mw_rows, sift_rs_mw_take,
-    sift_rs_mw_written,
+    sift_rs_mw_add, sift_rs_mw_discard, sift_rs_mw_peak, sift_rs_mw_rows, sift_rs_mw_take, sift_rs_mw_written,
 };
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_delete;
@@ -25,12 +24,9 @@ use crate::seg::SiftColSegmentC;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{
-    ColSegWriter, sift_colw_bytes, sift_colw_on_first_unit, sift_colw_rows,
-    sift_colw_set_index_rows,
+    ColSegWriter, sift_colw_bytes, sift_colw_on_first_unit, sift_colw_rows, sift_colw_set_index_rows,
 };
-use crate::seg_write::{
-    sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg,
-};
+use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
 use crate::table::col::api::SiftColSchema;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -90,23 +86,12 @@ pub(crate) struct MergeOutRs {
 unsafe fn out_first_cb(arg: *mut c_void, b: *const SiftColBatchC) {
     unsafe {
         let o = &mut *arg.cast::<MergeOutRs>();
-        let ctx = OrderCtxC {
-            schema: o.schema,
-            leaf: o.cut.as_ptr(),
-            nleaf: o.ncut,
-        };
+        let ctx = OrderCtxC { schema: o.schema, leaf: o.cut.as_ptr(), nleaf: o.ncut };
         o.first_ok = sift_colk_batch_bound(&ctx, b, false, &mut o.first_lo);
     }
 }
 pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
-    unsafe {
-        host_result!(sift_cpg_mcxt_create(
-            o.cx,
-            c"sift_col merge partition".as_ptr(),
-            false,
-            &mut o.pcx
-        ))
-    }?;
+    unsafe { host_result!(sift_cpg_mcxt_create(o.cx, c"sift_col merge partition".as_ptr(), false, &mut o.pcx)) }?;
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(o.pcx) };
     let br = unsafe { host_result!(sift_cpg_wt_begin(o.index, SIFT_WRITE_SHARED, &mut o.wt)) };
     drop(_old_mcxt);
@@ -115,19 +100,9 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
         unsafe { sift_cpg_wt_expect(o.wt, o.expect) };
     }
     unsafe { crate::leaf::pg::run(|eb| crate::leaf::pg::raw::wt_pace_worker(o.wt.cast(), eb))? };
-    let w = begin_colw_with_fill(
-        o.index,
-        o.wt,
-        o.schema,
-        o.policy,
-        o.format,
-        o.pcx,
-        o.budget,
-        ptr::null_mut(),
-    )?;
+    let w = begin_colw_with_fill(o.index, o.wt, o.schema, o.policy, o.format, o.pcx, o.budget, ptr::null_mut())?;
     unsafe { sift_colw_set_index_rows(w, o.index_rows) };
-    let rem =
-        o.live_rows.saturating_sub(o.rows_done) / ((o.parts - o.neu.len() as i32).max(1) as u64);
+    let rem = o.live_rows.saturating_sub(o.rows_done) / ((o.parts - o.neu.len() as i32).max(1) as u64);
     o.fill = unsafe {
         crate::maint::merge::hooks::begin_connection(
             o.index,
@@ -155,10 +130,12 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
 pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     if o.neu.len() >= DIR_ENTRY_LIMIT {
         return unsafe {
-            host_result!(sift_cpg_ereport_msg(PG_ERROR,
+            host_result!(sift_cpg_ereport_msg(
+                PG_ERROR,
                 c"a merge of sift_col segments writes too many segments".as_ptr(),
                 ptr::null(),
-                c"Raise maintenance_work_mem: a segment is cut when its writer holds its share of the memory.".as_ptr()))
+                c"Raise maintenance_work_mem: a segment is cut when its writer holds its share of the memory.".as_ptr()
+            ))
         };
     }
     o.lo_known &= o.first_ok;
@@ -187,11 +164,7 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     o.w = ptr::null_mut();
     unsafe { host_mcxt_delete(o.pcx) }
 }
-fn out_next(
-    o: &mut MergeOutRs,
-    w: *mut ColSegWriter,
-    open: bool,
-) -> Result<*mut ColSegWriter, SiftError> {
+fn out_next(o: &mut MergeOutRs, w: *mut ColSegWriter, open: bool) -> Result<*mut ColSegWriter, SiftError> {
     #[cfg(feature = "testing")]
     unsafe {
         crate::leaf::pg::run(|eb| crate::leaf::pg::raw::test_inval(o.index.cast(), eb))?;
@@ -203,16 +176,9 @@ fn out_next(
     let wb = unsafe { sift_colw_bytes(&*w) };
     let nneu = o.neu.len() as i32;
     let cut_by_parts = nneu + 1 < o.parts
-        && sift_colk_cut_near(
-            wb,
-            o.units_left / ((o.parts - nneu) as u64),
-            SIFT_SLICE_SLACK_PCT,
-            open,
-        );
-    let cut_by_bud = o.by_budget
-        && unsafe {
-            sift_rs_maint_out_full(&mut *w, o.budget, o.held, o.rows_done, o.live_rows, open)
-        };
+        && sift_colk_cut_near(wb, o.units_left / ((o.parts - nneu) as u64), SIFT_SLICE_SLACK_PCT, open);
+    let cut_by_bud =
+        o.by_budget && unsafe { sift_rs_maint_out_full(&mut *w, o.budget, o.held, o.rows_done, o.live_rows, open) };
     if cut_by_parts || cut_by_bud {
         o.units_left = o.units_left.saturating_sub(wb);
         o.rows_done += unsafe { sift_colw_rows(&*w) };
@@ -224,11 +190,7 @@ fn out_next(
     }
     Ok(o.w)
 }
-pub(crate) fn out_next_rs(
-    arg: *mut c_void,
-    w: *mut ColSegWriter,
-    open: bool,
-) -> Result<*mut ColSegWriter, SiftError> {
+pub(crate) fn out_next_rs(arg: *mut c_void, w: *mut ColSegWriter, open: bool) -> Result<*mut ColSegWriter, SiftError> {
     let o = unsafe { &mut *arg.cast::<MergeOutRs>() };
     out_next(o, w, open)
 }
@@ -268,9 +230,7 @@ impl<'a> TidMergeRs<'a> {
             }
             let u = t.next;
             t.next += 1;
-            unsafe {
-                sift_rs_cseg_decode_unit(t.seg, u, t.buf, ptr::null(), self.freeze, self.freeze_arg)
-            }?;
+            unsafe { sift_rs_cseg_decode_unit(t.seg, u, t.buf, ptr::null(), self.freeze, self.freeze_arg) }?;
             t.pos = 0;
         }
     }
@@ -301,10 +261,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 while self.tid_peek(i)? == sb {
                     let row = self.tin[i].pos;
                     self.tin[i].pos += 1;
-                    let rref = SiftColRowRefC {
-                        b: self.tin[i].buf,
-                        row,
-                    };
+                    let rref = SiftColRowRefC { b: self.tin[i].buf, row };
                     host_result!(sift_rs_cbatch_add_scoped_rows(
                         b,
                         &rref,

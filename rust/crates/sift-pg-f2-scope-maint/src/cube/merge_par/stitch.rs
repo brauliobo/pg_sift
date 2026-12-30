@@ -11,15 +11,7 @@ pub(super) struct HandoffBatchCursor<T: Copy + Default> {
 }
 impl<T: Copy + Default> HandoffBatchCursor<T> {
     pub(super) fn new(hr: *mut CSiftHandoffReader, base_off: u64, total: u32) -> Self {
-        Self {
-            hr,
-            base_off,
-            total,
-            pos: 0,
-            buf_start: 0,
-            buf_len: 0,
-            buf: Vec::new(),
-        }
+        Self { hr, base_off, total, pos: 0, buf_start: 0, buf_len: 0, buf: Vec::new() }
     }
     #[inline]
     pub(super) fn pos(&self) -> u32 {
@@ -29,10 +21,7 @@ impl<T: Copy + Default> HandoffBatchCursor<T> {
         if self.pos >= self.total {
             return Ok(None);
         }
-        if self.buf_len == 0
-            || self.pos < self.buf_start
-            || self.pos >= self.buf_start + self.buf_len
-        {
+        if self.buf_len == 0 || self.pos < self.buf_start || self.pos >= self.buf_start + self.buf_len {
             let take = (self.total - self.pos).min(SHARD_DESC_BATCH as u32);
             let need = take as usize;
             if self.buf.len() < need {
@@ -70,14 +59,7 @@ pub(super) struct ReusableStringInfo {
 impl ReusableStringInfo {
     pub(super) unsafe fn new(cap: usize) -> Self {
         let data = unsafe { palloc(cap, false).cast::<c_char>() };
-        Self {
-            inner: StringInfoDataC {
-                data,
-                len: 0,
-                maxlen: cap as i32,
-                cursor: 0,
-            },
-        }
+        Self { inner: StringInfoDataC { data, len: 0, maxlen: cap as i32, cursor: 0 } }
     }
     #[inline]
     pub(super) fn reset(&mut self) {
@@ -162,18 +144,13 @@ pub(super) unsafe fn stitch_l1_nodes(
                 let mut d = *d_in;
                 let local_hi = if shard_off64 { his[i] } else { 0 };
                 let local_at = (u64::from(local_hi) << 32) | u64::from(d.ref_off);
-                let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 {
-                    0
-                } else {
-                    d.ref_off
-                };
+                let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { d.ref_off };
                 let blen = (sift_block_end(&d) - u64::from(old_base)) as u32;
                 let new_at = l1_byte_base + local_at;
                 d.node_id += l1_node_base;
                 d.key_ordinal += key_ord_base;
-                let (new_hi, need_off64) = crate::f2::cube::emit::sections::relocate_l1_node_wide(
-                    &mut d, old_base, new_at, blen,
-                );
+                let (new_hi, need_off64) =
+                    crate::f2::cube::emit::sections::relocate_l1_node_wide(&mut d, old_base, new_at, blen);
                 sift_rs_f2a_emit_stream_stitch_l1_desc(st, &d, new_hi, need_off64)?;
             }
             Ok(())
@@ -197,22 +174,13 @@ pub(super) unsafe fn stitch_roots_and_topk(
     unsafe {
         for_each_handoff_batch(hr, ft.root_off, ft.nkeys, &mut roots, |_, batch| {
             let take = batch.len();
-            super::read_topk_batch(
-                hr,
-                ft.topk_off,
-                &mut topk_pos,
-                info,
-                batch,
-                &mut tlens,
-                topk_buf,
-            )?;
+            super::read_topk_batch(hr, ft.topk_off, &mut topk_pos, info, batch, &mut tlens, topk_buf)?;
             let mut toff = 0usize;
             for (i, r_in) in batch.iter().enumerate().take(take) {
                 let (mut r, mut need_off64) = (*r_in, false);
                 r.l1_first += l1_node_base;
                 if (r.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
-                    let local_mm =
-                        (((r.reserved1[1] as u32) as u64) << 32) | u64::from(r.monthmap_off);
+                    let local_mm = (((r.reserved1[1] as u32) as u64) << 32) | u64::from(r.monthmap_off);
                     let new_mm = mm_byte_base + local_mm;
                     r.monthmap_off = new_mm as u32;
                     r.reserved1[1] = (r.reserved1[1] & !0xFFFF_FFFF) | (new_mm >> 32);
@@ -221,11 +189,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
                     }
                 }
                 if r.all_cube_len > 0 || r.nmonths > 0 {
-                    let old_base = if (r.flags & SIFT_L2_REL_OFF) != 0 {
-                        0
-                    } else {
-                        r.all_cube_off
-                    };
+                    let old_base = if (r.flags & SIFT_L2_REL_OFF) != 0 { 0 } else { r.all_cube_off };
                     let l2_end = if r.nmonths > 0 {
                         u64::from(r.month_dir_off) + u64::from(r.nmonths) * csz
                     } else {
@@ -237,8 +201,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
                         r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
                         r.all_cube_off = new_l2 as u32;
                         if r.nmonths > 0 {
-                            r.month_dir_off =
-                                (new_l2 + u64::from(r.month_dir_off - old_base)) as u32;
+                            r.month_dir_off = (new_l2 + u64::from(r.month_dir_off - old_base)) as u32;
                         }
                         r.reserved1[1] &= 0xFFFF_FFFF;
                     } else {
@@ -251,11 +214,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
                         need_off64 = true;
                     }
                 }
-                let tp = if tlens[i] > 0 {
-                    topk_buf.as_ptr().add(toff).cast::<c_char>()
-                } else {
-                    ptr::null()
-                };
+                let tp = if tlens[i] > 0 { topk_buf.as_ptr().add(toff).cast::<c_char>() } else { ptr::null() };
                 sift_rs_f2a_emit_stream_stitch_root(st, &mut r, tp, tlens[i], need_off64)?;
                 toff += tlens[i] as usize;
             }
@@ -263,10 +222,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
         })?;
     }
     if topk_pos != ft.topk_len {
-        return Err(crate::err_of(
-            SiftStatus::ErrInvariant,
-            "scope parallel merge: topk shard length mismatch",
-        ));
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope parallel merge: topk shard length mismatch"));
     }
     Ok(())
 }
@@ -295,15 +251,11 @@ pub(super) unsafe fn stitch_descs<T>(
             )?;
             for i in 0..(take as usize) {
                 let base = i * elem;
-                let ko = u32::from_ne_bytes(buf[base..base + 4].try_into().unwrap_or([0; 4]))
-                    .wrapping_add(key_ord_base);
+                let ko =
+                    u32::from_ne_bytes(buf[base..base + 4].try_into().unwrap_or([0; 4])).wrapping_add(key_ord_base);
                 buf[base..base + 4].copy_from_slice(&ko.to_ne_bytes());
-                let bo = u64::from_ne_bytes(
-                    buf[base + off_at..base + off_at + 8]
-                        .try_into()
-                        .unwrap_or([0; 8]),
-                )
-                .wrapping_add(byte_base);
+                let bo = u64::from_ne_bytes(buf[base + off_at..base + off_at + 8].try_into().unwrap_or([0; 8]))
+                    .wrapping_add(byte_base);
                 buf[base + off_at..base + off_at + 8].copy_from_slice(&bo.to_ne_bytes());
             }
             sift_rs_f2a_scpool_append(dst_pool, buf.as_ptr().cast(), bytes as u64)?;
@@ -343,8 +295,7 @@ pub(super) unsafe fn stitch_excl(
     io_buf: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (excl_base, year_base, month_base) =
-            ((&*info.excl_wr).len, *info.nexcl_years, *info.nexcl_months);
+        let (excl_base, year_base, month_base) = ((&*info.excl_wr).len, *info.nexcl_years, *info.nexcl_months);
         shard_copy_to_write(hr, ft.excl_off, ft.excl_len, info.excl_wr, io_buf)?;
         *info.nexcl_keys += stitch_batch_pool::<SiftScopeExclKeyC>(
             hr.cast(),
@@ -402,14 +353,7 @@ pub(super) unsafe fn rebind_one_cube(
             return Ok(());
         }
         scratch.reset();
-        sift_rs_f2a_opt_rebind_cube(
-            scratch.as_mut_ptr().cast(),
-            ptr::null(),
-            lr_sec,
-            off,
-            len,
-            opt,
-        )?;
+        sift_rs_f2a_opt_rebind_cube(scratch.as_mut_ptr().cast(), ptr::null(), lr_sec, off, len, opt)?;
         let out_len = scratch.len() as u32;
         if out_len > 0 {
             sift_f2a_scope_write(dst, scratch.data_ptr().cast(), u64::from(out_len))?;
@@ -429,21 +373,10 @@ pub(super) unsafe fn rebind_l2_root(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let src_lo = l2_sec_off + scope_l2_base(r);
-        let base = if (r.flags & SIFT_L2_REL_OFF) != 0 {
-            src_lo
-        } else {
-            l2_sec_off
-        };
-        let cbase = if (r.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 {
-            src_lo
-        } else {
-            l2_sec_off
-        };
-        let orig_all_abs = if (r.flags & SIFT_L2_REL_OFF) != 0 {
-            src_lo
-        } else {
-            l2_sec_off + u64::from(r.all_cube_off)
-        };
+        let base = if (r.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { l2_sec_off };
+        let cbase = if (r.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 { src_lo } else { l2_sec_off };
+        let orig_all_abs =
+            if (r.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { l2_sec_off + u64::from(r.all_cube_off) };
         let orig_all_len = r.all_cube_len;
         scratch.reset();
         if orig_all_len > 0 {
@@ -480,11 +413,7 @@ pub(super) unsafe fn rebind_l2_root(
         if new_l2 + blk_len <= u64::from(u32::MAX) {
             r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
             r.all_cube_off = new_l2 as u32;
-            r.month_dir_off = if r.nmonths > 0 {
-                (new_l2 + u64::from(mdir_rel)) as u32
-            } else {
-                0
-            };
+            r.month_dir_off = if r.nmonths > 0 { (new_l2 + u64::from(mdir_rel)) as u32 } else { 0 };
             r.reserved1[1] &= 0xFFFF_FFFF;
         } else {
             r.flags |= SIFT_L2_REL_OFF | SIFT_L2_CELL_REL;

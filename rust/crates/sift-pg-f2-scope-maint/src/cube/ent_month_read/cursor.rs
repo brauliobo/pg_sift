@@ -14,14 +14,7 @@ fn em_next_entry(
     e: &mut SiftScopeEntityMonthEntryC,
 ) -> Result<bool, SiftError> {
     while *at < hdr.nentries {
-        unsafe {
-            read_em_entry_fast(
-                ptr::from_ref(&mv.raw().entity_month),
-                hdr.entries_off,
-                *at,
-                e,
-            )
-        }?;
+        unsafe { read_em_entry_fast(ptr::from_ref(&mv.raw().entity_month), hdr.entries_off, *at, e) }?;
         *at += 1;
         if e.entity_id != entity_id {
             return Ok(false);
@@ -52,67 +45,52 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
         *ok_out = false;
         let mr = &*m;
         let mut any = false;
-        let res = for_each_em_entry(
-            mr,
-            entity_id,
-            include_live,
-            include_excl,
-            month_lo,
-            month_hi,
-            |hdr, e| {
-                let em_sec = &mr.entity_month;
-                let cube_off = hdr.cubes_off + e.cube_off;
-                let cube_len = u64::from(e.cube_len);
-                if !bytes_fit(em_sec, cube_off, cube_len) {
-                    return Ok(true);
-                }
-                let mut process_bytes = |bytes: *const c_char| -> Result<(), SiftError> {
-                    if any {
-                        if let Some(folded_ok) = scube_fold_bytes_into(bytes, e.cube_len, out) {
-                            if folded_ok {
-                                em_clear_leaf_top2(out);
-                            }
-                            return Ok(());
+        let res = for_each_em_entry(mr, entity_id, include_live, include_excl, month_lo, month_hi, |hdr, e| {
+            let em_sec = &mr.entity_month;
+            let cube_off = hdr.cubes_off + e.cube_off;
+            let cube_len = u64::from(e.cube_len);
+            if !bytes_fit(em_sec, cube_off, cube_len) {
+                return Ok(true);
+            }
+            let mut process_bytes = |bytes: *const c_char| -> Result<(), SiftError> {
+                if any {
+                    if let Some(folded_ok) = scube_fold_bytes_into(bytes, e.cube_len, out) {
+                        if folded_ok {
+                            em_clear_leaf_top2(out);
                         }
+                        return Ok(());
                     }
-                    let mut c = SiftScopeCubeAccC::default();
-                    let mut rok = false;
-                    sift_rs_f2a_scube_read_bytes(
-                        bytes, e.cube_len, &raw mut c, true, true, &mut rok,
-                    )?;
-                    if rok {
-                        if !any {
-                            *out = c;
-                            any = true;
-                        } else {
-                            em_merge_cube(out, &raw mut c)?;
-                        }
-                    }
-                    Ok(())
-                };
-                if !em_sec.p.is_null() {
-                    process_bytes(em_sec.p.add(cube_off as usize))?;
-                } else {
-                    let mut fallback_buf = Vec::new();
-                    EM_CUBE_SCRATCH.with(|cell| {
-                        let mut guard = cell.try_borrow_mut();
-                        let buf: &mut Vec<u8> = match guard.as_deref_mut() {
-                            Ok(v) => v,
-                            Err(_) => &mut fallback_buf,
-                        };
-                        buf.resize(e.cube_len as usize, 0);
-                        sift_f2a_bytes_read(
-                            ptr::from_ref(em_sec),
-                            cube_off,
-                            cube_len,
-                            buf.as_mut_ptr(),
-                        )?;
-                        process_bytes(buf.as_ptr().cast::<c_char>())
-                    })?;
                 }
-                Ok(true)
-            },
-        );
+                let mut c = SiftScopeCubeAccC::default();
+                let mut rok = false;
+                sift_rs_f2a_scube_read_bytes(bytes, e.cube_len, &raw mut c, true, true, &mut rok)?;
+                if rok {
+                    if !any {
+                        *out = c;
+                        any = true;
+                    } else {
+                        em_merge_cube(out, &raw mut c)?;
+                    }
+                }
+                Ok(())
+            };
+            if !em_sec.p.is_null() {
+                process_bytes(em_sec.p.add(cube_off as usize))?;
+            } else {
+                let mut fallback_buf = Vec::new();
+                EM_CUBE_SCRATCH.with(|cell| {
+                    let mut guard = cell.try_borrow_mut();
+                    let buf: &mut Vec<u8> = match guard.as_deref_mut() {
+                        Ok(v) => v,
+                        Err(_) => &mut fallback_buf,
+                    };
+                    buf.resize(e.cube_len as usize, 0);
+                    sift_f2a_bytes_read(ptr::from_ref(em_sec), cube_off, cube_len, buf.as_mut_ptr())?;
+                    process_bytes(buf.as_ptr().cast::<c_char>())
+                })?;
+            }
+            Ok(true)
+        });
         if let Err(e) = res {
             if any {
                 sift_scube_free(out);
@@ -139,11 +117,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mr, hr, er) = (&*m, &*hdr, &*e);
-        if !bytes_fit(
-            &mr.entity_month,
-            hr.cubes_off + er.cube_off,
-            u64::from(er.cube_len),
-        ) {
+        if !bytes_fit(&mr.entity_month, hr.cubes_off + er.cube_off, u64::from(er.cube_len)) {
             return Ok(());
         }
         let mut cbuf = [0u8; 4096];
@@ -236,10 +210,7 @@ unsafe fn for_each_em_entry(
     include_excl: bool,
     month_lo: i32,
     month_hi: i32,
-    mut on_entry: impl FnMut(
-        &SiftScopeEntityMonthHeaderC,
-        &SiftScopeEntityMonthEntryC,
-    ) -> Result<bool, SiftError>,
+    mut on_entry: impl FnMut(&SiftScopeEntityMonthHeaderC, &SiftScopeEntityMonthEntryC) -> Result<bool, SiftError>,
 ) -> Result<(), SiftError> {
     let mut hdr = SiftScopeEntityMonthHeaderC::default();
     let mut hok = false;
@@ -291,28 +262,10 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
         let mut present = mm_zero();
         let mut skip = mm_zero();
         let mut any = false;
-        for_each_em_entry(
-            mr,
-            entity_id,
-            include_live,
-            include_excl,
-            month_lo,
-            month_hi,
-            |hdr, e| {
-                sift_rs_f2a_em_read_cube_presence(
-                    m,
-                    hdr,
-                    e,
-                    meas_mask,
-                    false,
-                    &mut any,
-                    &mut present,
-                    &mut skip,
-                )?;
-                Ok(!mm_any(mm_and(skip, meas_mask))
-                    && !sift_em_presence_done(present, meas_mask, grp_masks, ngrps))
-            },
-        )?;
+        for_each_em_entry(mr, entity_id, include_live, include_excl, month_lo, month_hi, |hdr, e| {
+            sift_rs_f2a_em_read_cube_presence(m, hdr, e, meas_mask, false, &mut any, &mut present, &mut skip)?;
+            Ok(!mm_any(mm_and(skip, meas_mask)) && !sift_em_presence_done(present, meas_mask, grp_masks, ngrps))
+        })?;
         *present_mask_out = present;
         *skip_mask_out = skip;
         *any_out = any;
@@ -398,8 +351,8 @@ impl EmSecCur {
 
     pub(super) unsafe fn load_parts(&mut self) -> Result<(), SiftError> {
         if self.hdr.npart_ids > 0 {
-            let off = self.hdr.entries_off
-                + u64::from(self.hdr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
+            let off =
+                self.hdr.entries_off + u64::from(self.hdr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
             self.part_ids.resize(self.hdr.npart_ids as usize, 0);
             unsafe {
                 sift_f2a_bytes_read(
@@ -432,16 +385,13 @@ impl EmSecCur {
                 self.cur = self.buf[self.buf_at];
                 self.buf_at += 1;
                 self.pos += 1;
-                let pid = if self.cur.part_slot > 0
-                    && (self.cur.part_slot as usize) <= self.part_ids.len()
-                {
+                let pid = if self.cur.part_slot > 0 && (self.cur.part_slot as usize) <= self.part_ids.len() {
                     self.part_ids[(self.cur.part_slot - 1) as usize]
                 } else {
                     0
                 };
                 if !self.drop_parts.is_null() && self.ndrop_parts > 0 {
-                    let dp =
-                        sift_pg_base::guard::opt_slice(self.drop_parts, self.ndrop_parts as usize);
+                    let dp = sift_pg_base::guard::opt_slice(self.drop_parts, self.ndrop_parts as usize);
                     let part_hit = pid != 0 && dp.binary_search(&pid).is_ok();
                     if self.drop_ents.is_null() {
                         if part_hit {
@@ -466,15 +416,13 @@ impl EmSecCur {
                     }
                 } else if !self.drop_ents.is_null() {
                     while self.drop_pos < self.ndrop
-                        && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)
-                            [self.drop_pos as usize]
+                        && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)[self.drop_pos as usize]
                             < self.cur.entity_id
                     {
                         self.drop_pos += 1;
                     }
                     if self.drop_pos < self.ndrop
-                        && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)
-                            [self.drop_pos as usize]
+                        && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)[self.drop_pos as usize]
                             == self.cur.entity_id
                     {
                         continue;

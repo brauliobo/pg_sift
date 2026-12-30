@@ -5,9 +5,9 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_POINT_FETCH_MAX_RETRIES: c_int = 8;
 use crate::leaf::slot_fetch::{
-    SlStoreSourceReq, ft_attempt_locked_try, ft_attempt_try, ft_index_finish_try,
-    ft_materialize_slot_try, ft_prepare_one_try, ft_store_locked_step_try, ft_tx_for_try,
-    sl_gbuf_tid_pin_gran, sl_patch_datum_try, sl_store_source_try,
+    SlStoreSourceReq, ft_attempt_locked_try, ft_attempt_try, ft_index_finish_try, ft_materialize_slot_try,
+    ft_prepare_one_try, ft_store_locked_step_try, ft_tx_for_try, sl_gbuf_tid_pin_gran, sl_patch_datum_try,
+    sl_store_source_try,
 };
 pub unsafe fn sift_rs_f2_slot_patch_datum(
     store: *const crate::types::CSiftF2Store,
@@ -77,21 +77,9 @@ pub unsafe fn sift_rs_f2_slot_store_packed(
     delta: SlotDeltaCtx,
     src: PackedRowSource,
 ) -> Result<(), sift_host::SiftError> {
-    let SlotStoreTarget {
-        slot,
-        rel,
-        store,
-        rowcx,
-    } = target;
+    let SlotStoreTarget { slot, rel, store, rowcx } = target;
     let SlotDeltaCtx { gb, map, gm } = delta;
-    let PackedRowSource {
-        pin,
-        granule_id,
-        row,
-        blk,
-        blk_row,
-        tid,
-    } = src;
+    let PackedRowSource { pin, granule_id, row, blk, blk_row, tid } = src;
     unsafe {
         sl_store_source_try(SlStoreSourceReq {
             s: slot.cast(),

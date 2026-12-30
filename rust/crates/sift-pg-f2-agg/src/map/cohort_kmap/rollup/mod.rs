@@ -10,8 +10,8 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREA
 use crate::preagg::elem_where::ElemWhereCache;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::two::core::abi::{
-    CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, TWO_STAR_MAX_DIMS, pag_fact_bins, pag_fact_count,
-    pag_fact_meas, pag_group, pag_measure, stored_slot, two_preagg_cell_fcnt,
+    CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, TWO_STAR_MAX_DIMS, pag_fact_bins, pag_fact_count, pag_fact_meas,
+    pag_group, pag_measure, stored_slot, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::two_preagg_entity_present;
 use crate::two::core::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
@@ -25,32 +25,20 @@ use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT};
 use sift_f2_agg::two_preagg::cohort::{RollupCellIndex, match_pair_rollup_dims};
 use sift_f2_agg::two_preagg::comp_exec::{
-    NullSubBinAction, NullSubBinVerifyArgs, STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT,
-    verify_null_sub_bin_action,
+    NullSubBinAction, NullSubBinVerifyArgs, STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT, verify_null_sub_bin_action,
 };
 use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-use sift_host::SiftError;
 
 #[inline]
 unsafe fn alloc_zmask(ncells: u32, err: &mut SiftErrBuf) -> Option<*mut u64> {
-    let zmask = unsafe {
-        crate::two::core::abi::alloc_typed_mcxt::<u64>(
-            ptr::null_mut(),
-            ncells as usize,
-            0,
-            true,
-            err,
-        )
-    };
-    if zmask.is_null() || err_failed(err) {
-        None
-    } else {
-        Some(zmask)
-    }
+    let zmask =
+        unsafe { crate::two::core::abi::alloc_typed_mcxt::<u64>(ptr::null_mut(), ncells as usize, 0, true, err) };
+    if zmask.is_null() || err_failed(err) { None } else { Some(zmask) }
 }
 
 fn find_pair_rollup_cube(
@@ -87,8 +75,7 @@ fn find_pair_rollup_cube(
             dim_map[..cn].copy_from_slice(&dm);
             parent_dim[..rn].copy_from_slice(&pm);
             if pb.nn_meas >= 0 {
-                let rm =
-                    sift_agg_preagg_find_meas(rcd, c_int::from(cd.meas_leaf[pb.nn_meas as usize]));
+                let rm = sift_agg_preagg_find_meas(rcd, c_int::from(cd.meas_leaf[pb.nn_meas as usize]));
                 if rm < 0 {
                     continue;
                 }
@@ -122,14 +109,7 @@ unsafe fn verify_null_sub_with_bins(
         let mut dim_map: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
         let mut parent_dim: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
         let mut rnn_meas = -1;
-        let rcube = find_pair_rollup_cube(
-            &ctx.pb,
-            cdr,
-            sub_dim as usize,
-            &mut dim_map,
-            &mut parent_dim,
-            &mut rnn_meas,
-        );
+        let rcube = find_pair_rollup_cube(&ctx.pb, cdr, sub_dim as usize, &mut dim_map, &mut parent_dim, &mut rnn_meas);
         if rcube < 0 {
             ctx.gran_data_rejected = true;
             return false;
@@ -179,11 +159,7 @@ unsafe fn verify_null_sub_with_bins(
         }
         let mut rmasks = ProjMasks {
             dim_mask: ((1u32 << rnd) - 1) as u16,
-            meas_mask: if rnn_meas >= 0 && (rnn_meas as usize) < 16 {
-                1u16 << (rnn_meas as u32)
-            } else {
-                0
-            },
+            meas_mask: if rnn_meas >= 0 && (rnn_meas as usize) < 16 { 1u16 << (rnn_meas as u32) } else { 0 },
             dist_mask: 0,
             sketch_mask: 0,
             need_bins: true,
@@ -215,9 +191,7 @@ unsafe fn verify_null_sub_with_bins(
             );
         } else {
             let _ = crate::guard::run_ffi(err, || {
-                sift_f2pg_two_gran_read(
-                    read_rel, ctx.pb.pp, rcube, read_slot, true, rspec_ptr, &mut rgran,
-                )
+                sift_f2pg_two_gran_read(read_rel, ctx.pb.pp, rcube, read_slot, true, rspec_ptr, &mut rgran)
             });
         }
         return_on_error!(err, false);
@@ -226,14 +200,8 @@ unsafe fn verify_null_sub_with_bins(
             for rd in 0..rnd {
                 rdict[rd] = ctx.pb.dict[parent_dim[rd] as usize];
             }
-            let mut reads = CSiftPreaggReads {
-                meas: 0,
-                minmax: 0,
-                float_sum: 0,
-                dist: 0,
-                per_fact: true,
-                _pad0: [0; 31],
-            };
+            let mut reads =
+                CSiftPreaggReads { meas: 0, minmax: 0, float_sum: 0, dist: 0, per_fact: true, _pad0: [0; 31] };
             if (0..TWO_MAX_MEAS as i32).contains(&rnn_meas) {
                 reads.meas |= 1u32 << (rnn_meas as u32);
             }
@@ -302,9 +270,8 @@ unsafe fn verify_null_sub_with_bins(
                 }
             }
         }
-        let scan_sel_only = ctx.eev.is_null()
-            && (ctx.ext.is_null() || (*ctx.ext).mapped_null_elem_mask == 0)
-            && !sub_dim_has_pred;
+        let scan_sel_only =
+            ctx.eev.is_null() && (ctx.ext.is_null() || (*ctx.ext).mapped_null_elem_mask == 0) && !sub_dim_has_pred;
         let mut accum_cell = |c: u32| {
             let cgrp_p = pag_group(cdr, gr.cells, c);
             let cgrp = &*cgrp_p;
@@ -398,14 +365,7 @@ unsafe fn verify_null_sub_with_bins(
                     ok = false;
                     break;
                 }
-                ambig.push(AmbigCell {
-                    cell: c,
-                    fcnt0,
-                    bins0,
-                    n1,
-                    bins1,
-                    agg_mask: cell_ambig,
-                });
+                ambig.push(AmbigCell { cell: c, fcnt0, bins0, n1, bins1, agg_mask: cell_ambig });
             }
             *zmask.add(c as usize) = cell_zm;
         }
@@ -464,9 +424,7 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
             }
         }
         if has_bin {
-            return verify_null_sub_with_bins(
-                ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star, err,
-            );
+            return verify_null_sub_with_bins(ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star, err);
         }
         let gr = &*gran;
         let Some(zmask) = alloc_zmask(gr.ncells, err) else {
@@ -546,14 +504,7 @@ unsafe fn two_preagg_cell_passes(
         if ctx.eev.is_null() {
             return Ok(true);
         }
-        ew_cache.passes(
-            grp,
-            ctx.pb.cdim.as_ptr(),
-            ctx.pb.dict.as_ptr(),
-            ctx.ev.as_ptr(),
-            ctx.eev,
-            ctx.eev_cols,
-        )
+        ew_cache.passes(grp, ctx.pb.cdim.as_ptr(), ctx.pb.dict.as_ptr(), ctx.ev.as_ptr(), ctx.eev, ctx.eev_cols)
     }
 }
 
@@ -569,11 +520,8 @@ pub(crate) unsafe fn two_preagg_filter_cells(
     unsafe {
         let cdr = &*cd;
         let ps = &(*ctx.u).ps;
-        let dims = if !o.is_null() && (*o).rows_pass {
-            &[]
-        } else {
-            opt_slice(ctx.pb.eb.pred_dim, ps.npred.max(0) as usize)
-        };
+        let dims =
+            if !o.is_null() && (*o).rows_pass { &[] } else { opt_slice(ctx.pb.eb.pred_dim, ps.npred.max(0) as usize) };
         let mut checked = 0u64;
         let mut nsel = 0u32;
         if let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, ps.pred, dims) {
@@ -591,16 +539,9 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                 let mut fdim_has_last = [false; TWO_STAR_MAX_DIMS];
                 let mut fdim_last_key = [0i64; TWO_STAR_MAX_DIMS];
                 let mut fdim_last_ok = [false; TWO_STAR_MAX_DIMS];
-                let nn_mask = if ctx.ext.is_null() {
-                    0
-                } else {
-                    (*ctx.ext).mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask
-                };
-                let null_mask = if ctx.ext.is_null() {
-                    0
-                } else {
-                    (*ctx.ext).mapped_null_elem_mask
-                };
+                let nn_mask =
+                    if ctx.ext.is_null() { 0 } else { (*ctx.ext).mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask };
+                let null_mask = if ctx.ext.is_null() { 0 } else { (*ctx.ext).mapped_null_elem_mask };
                 let has_mapped_masks = (nn_mask | null_mask) != 0;
                 let nn_meas = ctx.pb.nn_meas;
                 for c in 0..ncells {
@@ -611,9 +552,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                         let mut p = ranges.passes(gr);
                         if p {
                             if is_list {
-                                p = core::ptr::read_unaligned(
-                                    grp_p.byte_add(fact_off).cast::<u64>(),
-                                ) != 0;
+                                p = core::ptr::read_unaligned(grp_p.byte_add(fact_off).cast::<u64>()) != 0;
                             } else if key_dim >= 0 {
                                 p = ((gr.dim_null_mask >> (key_dim as u32)) & 1) == 0;
                             }
@@ -630,8 +569,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                                     fdim_last_ok[i]
                                 } else {
                                     let fdim = (*ctx.pb.eb.fdims.add(i)).dim;
-                                    let res = !fdim.is_null()
-                                        && crate::abi_readers::star_dim_has(fdim.cast(), k);
+                                    let res = !fdim.is_null() && crate::abi_readers::star_dim_has(fdim.cast(), k);
                                     fdim_has_last[i] = true;
                                     fdim_last_key[i] = k;
                                     fdim_last_ok[i] = res;
@@ -644,19 +582,11 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                             }
                         }
                         if p && has_mapped_masks {
-                            p = sift_agg_preagg_mapped_masks_pass(
-                                ctx.pb.cdim.as_ptr(),
-                                nn_mask,
-                                null_mask,
-                                grp_p,
-                            );
+                            p = sift_agg_preagg_mapped_masks_pass(ctx.pb.cdim.as_ptr(), nn_mask, null_mask, grp_p);
                         }
                         if p && nn_meas >= 0 {
-                            let m = if is_list {
-                                pag_fact_meas(cdr, grp_p, nn_meas)
-                            } else {
-                                pag_measure(grp_p, nn_meas)
-                            };
+                            let m =
+                                if is_list { pag_fact_meas(cdr, grp_p, nn_meas) } else { pag_measure(grp_p, nn_meas) };
                             p = (*m).count_nonnull != 0;
                         }
                         p
@@ -676,14 +606,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                     let ok = if (*grp_p).row_count != 0 {
                         checked += 1;
                         ranges.passes(&*grp_p)
-                            && two_preagg_cell_passes(
-                                ctx,
-                                o,
-                                cd,
-                                grp_p,
-                                ranges.remaining,
-                                &mut ew_cache,
-                            )?
+                            && two_preagg_cell_passes(ctx, o, cd, grp_p, ranges.remaining, &mut ew_cache)?
                     } else {
                         false
                     };

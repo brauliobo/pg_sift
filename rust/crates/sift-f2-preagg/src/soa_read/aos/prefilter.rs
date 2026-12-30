@@ -31,12 +31,7 @@ pub(crate) struct PrefilterOutcome {
 }
 
 #[inline(always)]
-fn compact_sparse_dims(
-    bound_dims: &mut [Vec<u64>; SIFT_PREAGG_MAX_DIMS],
-    mut mask: u16,
-    w: usize,
-    r: usize,
-) {
+fn compact_sparse_dims(bound_dims: &mut [Vec<u64>; SIFT_PREAGG_MAX_DIMS], mut mask: u16, w: usize, r: usize) {
     while mask != 0 {
         let pd = mask.trailing_zeros() as usize;
         mask &= mask - 1;
@@ -45,12 +40,7 @@ fn compact_sparse_dims(
 }
 
 #[inline(always)]
-fn filter_indices(
-    n: usize,
-    sel_active: &mut bool,
-    sel: &mut Vec<u32>,
-    mut keep: impl FnMut(usize) -> bool,
-) -> usize {
+fn filter_indices(n: usize, sel_active: &mut bool, sel: &mut Vec<u32>, mut keep: impl FnMut(usize) -> bool) -> usize {
     if !*sel_active {
         sel.resize(n, 0);
         let dst = &mut sel[..n];
@@ -128,11 +118,7 @@ fn filter_vals_dense_branching(
 }
 
 #[inline(always)]
-fn filter_vals_active(
-    vals: &[u64],
-    sel: &mut Vec<u32>,
-    mut pred: impl FnMut(u64) -> bool,
-) -> usize {
+fn filter_vals_active(vals: &[u64], sel: &mut Vec<u32>, mut pred: impl FnMut(u64) -> bool) -> usize {
     let mut w = 0usize;
     for r in 0..sel.len() {
         let idx = sel[r];
@@ -147,17 +133,9 @@ fn filter_vals_active(
 
 /// Compiles/reuses per-dimension [`SpanMatcher`]s once per granule and orders
 /// constrained dimensions from most selective / cheapest to broadest.
-pub(crate) fn prepare_prefilter(
-    cd: &PreaggCubeDesc,
-    spec: &PreaggReadSpec,
-    scratch: &mut DecodeScratch,
-) {
+pub(crate) fn prepare_prefilter(cd: &PreaggCubeDesc, spec: &PreaggReadSpec, scratch: &mut DecodeScratch) {
     let ndims = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
-    let dim_limit_mask = if ndims >= 16 {
-        u16::MAX
-    } else {
-        (1u16 << ndims) - 1
-    };
+    let dim_limit_mask = if ndims >= 16 { u16::MAX } else { (1u16 << ndims) - 1 };
     let eff_bound_mask = spec.bound_mask & dim_limit_mask;
     if eff_bound_mask == 0 {
         scratch.bound_order_len = 0;
@@ -271,29 +249,17 @@ macro_rules! dispatch_span_matcher {
                 let $pred = |v: u64| v.wrapping_sub(lo_u) <= span;
                 $run
             }
-            SpanMatcher::TwoSpans {
-                lo0, w0, lo1, w1, ..
-            } => {
+            SpanMatcher::TwoSpans { lo0, w0, lo1, w1, .. } => {
                 let (lo0, w0, lo1, w1) = (*lo0, *w0, *lo1, *w1);
                 let $pred = |v: u64| v.wrapping_sub(lo0) <= w0 || v.wrapping_sub(lo1) <= w1;
                 $run
             }
-            SpanMatcher::PointHash {
-                slots,
-                shift,
-                mask,
-                sentinel,
-                ..
-            } => {
+            SpanMatcher::PointHash { slots, shift, mask, sentinel, .. } => {
                 let (shift, mask, sentinel) = (*shift, *mask, *sentinel);
                 let $pred = |v: u64| point_hash_contains(slots, shift, mask, sentinel, v);
                 $run
             }
-            SpanMatcher::SortedSpans {
-                spans_ord,
-                spans_uw,
-                uns,
-            } => {
+            SpanMatcher::SortedSpans { spans_ord, spans_uw, uns } => {
                 if spans_uw.len() <= 4 {
                     let $pred = |v: u64| {
                         for &(lo_u, w) in spans_uw {
@@ -342,50 +308,32 @@ fn filter_vals<const HAS_NULLS: bool>(
             SpanMatcher::Range { lo_u, span, .. } => {
                 let (lo_u, span) = (*lo_u, *span);
                 if !*sel_active {
-                    filter_vals_dense_branchless(vals, sel_active, sel, |v| {
-                        v.wrapping_sub(lo_u) <= span
-                    })
+                    filter_vals_dense_branchless(vals, sel_active, sel, |v| v.wrapping_sub(lo_u) <= span)
                 } else {
                     filter_vals_active(vals, sel, |v| v.wrapping_sub(lo_u) <= span)
                 }
             }
-            SpanMatcher::TwoSpans {
-                lo0, w0, lo1, w1, ..
-            } => {
+            SpanMatcher::TwoSpans { lo0, w0, lo1, w1, .. } => {
                 let (lo0, w0, lo1, w1) = (*lo0, *w0, *lo1, *w1);
                 if !*sel_active {
                     filter_vals_dense_branchless(vals, sel_active, sel, |v| {
                         v.wrapping_sub(lo0) <= w0 || v.wrapping_sub(lo1) <= w1
                     })
                 } else {
-                    filter_vals_active(vals, sel, |v| {
-                        v.wrapping_sub(lo0) <= w0 || v.wrapping_sub(lo1) <= w1
-                    })
+                    filter_vals_active(vals, sel, |v| v.wrapping_sub(lo0) <= w0 || v.wrapping_sub(lo1) <= w1)
                 }
             }
-            SpanMatcher::PointHash {
-                slots,
-                shift,
-                mask,
-                sentinel,
-                ..
-            } => {
+            SpanMatcher::PointHash { slots, shift, mask, sentinel, .. } => {
                 let (shift, mask, sentinel) = (*shift, *mask, *sentinel);
                 if !*sel_active {
                     filter_vals_dense_branching(vals, sel_active, sel, |v| {
                         point_hash_contains(slots, shift, mask, sentinel, v)
                     })
                 } else {
-                    filter_vals_active(vals, sel, |v| {
-                        point_hash_contains(slots, shift, mask, sentinel, v)
-                    })
+                    filter_vals_active(vals, sel, |v| point_hash_contains(slots, shift, mask, sentinel, v))
                 }
             }
-            SpanMatcher::SortedSpans {
-                spans_ord,
-                spans_uw,
-                uns,
-            } => {
+            SpanMatcher::SortedSpans { spans_ord, spans_uw, uns } => {
                 if spans_uw.len() <= 4 {
                     let pred = |v: u64| {
                         for &(lo_u, w) in spans_uw {
@@ -425,17 +373,9 @@ fn filter_vals<const HAS_NULLS: bool>(
         } else {
             n
         },
-        if keep_null {
-            filter_indices(n, sel_active, sel, |i| (flags[i] & null_bit) != 0)
-        } else {
-            0
-        },
+        if keep_null { filter_indices(n, sel_active, sel, |i| (flags[i] & null_bit) != 0) } else { 0 },
         |pred| filter_indices(n, sel_active, sel, |i| {
-            if (flags[i] & null_bit) != 0 {
-                keep_null
-            } else {
-                pred(vals[i])
-            }
+            if (flags[i] & null_bit) != 0 { keep_null } else { pred(vals[i]) }
         })
     )
 }
@@ -455,9 +395,7 @@ fn filter_vals_sparse<const HAS_NULLS: bool>(
     dispatch_span_matcher!(
         matcher,
         if HAS_NULLS && !keep_null {
-            filter_sparse_indices(sel, save_d, vals, bound_dims, sparse_dim_mask, |_, i| {
-                (flags[i] & null_bit) == 0
-            })
+            filter_sparse_indices(sel, save_d, vals, bound_dims, sparse_dim_mask, |_, i| (flags[i] & null_bit) == 0)
         } else {
             if let Some(sd) = save_d {
                 bound_dims[sd][..sel.len()].copy_from_slice(vals);
@@ -465,24 +403,16 @@ fn filter_vals_sparse<const HAS_NULLS: bool>(
             sel.len()
         },
         if HAS_NULLS && keep_null {
-            filter_sparse_indices(sel, save_d, vals, bound_dims, sparse_dim_mask, |_, i| {
-                (flags[i] & null_bit) != 0
-            })
+            filter_sparse_indices(sel, save_d, vals, bound_dims, sparse_dim_mask, |_, i| (flags[i] & null_bit) != 0)
         } else {
             0
         },
         |pred| if HAS_NULLS {
             filter_sparse_indices(sel, save_d, vals, bound_dims, sparse_dim_mask, |r, i| {
-                if (flags[i] & null_bit) != 0 {
-                    keep_null
-                } else {
-                    pred(vals[r])
-                }
+                if (flags[i] & null_bit) != 0 { keep_null } else { pred(vals[r]) }
             })
         } else {
-            filter_sparse_indices(sel, save_d, vals, bound_dims, sparse_dim_mask, |r, _| {
-                pred(vals[r])
-            })
+            filter_sparse_indices(sel, save_d, vals, bound_dims, sparse_dim_mask, |r, _| pred(vals[r]))
         }
     )
 }
@@ -499,13 +429,9 @@ fn filter_null_bit(
     sparse_dim_mask: u16,
 ) -> usize {
     if !*sel_active {
-        filter_indices(n, sel_active, sel, |i| {
-            ((flags[i] & null_bit) != 0) == want_null
-        })
+        filter_indices(n, sel_active, sel, |i| ((flags[i] & null_bit) != 0) == want_null)
     } else if sparse_dim_mask == 0 {
-        filter_indices(n, sel_active, sel, |i| {
-            ((flags[i] & null_bit) != 0) == want_null
-        })
+        filter_indices(n, sel_active, sel, |i| ((flags[i] & null_bit) != 0) == want_null)
     } else {
         let mut w = 0usize;
         for r in 0..sel.len() {
@@ -669,27 +595,9 @@ fn prefilter_block_dims_inner(
                     let flags = if has_nulls { &scratch.flags[..n] } else { &[] };
                     let matcher = scratch.dim_matchers[d].matcher();
                     nsel = if has_nulls {
-                        filter_vals::<true>(
-                            n,
-                            vals,
-                            flags,
-                            null_bit,
-                            !b.require_nonnull,
-                            matcher,
-                            &mut sel_active,
-                            sel,
-                        )
+                        filter_vals::<true>(n, vals, flags, null_bit, !b.require_nonnull, matcher, &mut sel_active, sel)
                     } else {
-                        filter_vals::<false>(
-                            n,
-                            vals,
-                            flags,
-                            null_bit,
-                            true,
-                            matcher,
-                            &mut sel_active,
-                            sel,
-                        )
+                        filter_vals::<false>(n, vals, flags, null_bit, true, matcher, &mut sel_active, sel)
                     };
                 }
             } else {
@@ -718,21 +626,11 @@ fn prefilter_block_dims_inner(
         }
 
         if nsel == 0 {
-            return Ok(PrefilterOutcome {
-                nsel: 0,
-                decoded_dim_mask,
-                sparse_dim_mask,
-                zero_dim_mask,
-            });
+            return Ok(PrefilterOutcome { nsel: 0, decoded_dim_mask, sparse_dim_mask, zero_dim_mask });
         }
     }
 
-    Ok(PrefilterOutcome {
-        nsel,
-        decoded_dim_mask,
-        sparse_dim_mask,
-        zero_dim_mask,
-    })
+    Ok(PrefilterOutcome { nsel, decoded_dim_mask, sparse_dim_mask, zero_dim_mask })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -750,12 +648,7 @@ pub(crate) fn prefilter_block_dims(
 ) -> Result<PrefilterOutcome, SiftError> {
     let order_len = scratch.bound_order_len;
     if order_len == 0 {
-        return Ok(PrefilterOutcome {
-            nsel: n,
-            decoded_dim_mask: 0,
-            sparse_dim_mask: 0,
-            zero_dim_mask: 0,
-        });
+        return Ok(PrefilterOutcome { nsel: n, decoded_dim_mask: 0, sparse_dim_mask: 0, zero_dim_mask: 0 });
     }
     let order = scratch.bound_order;
     let mut sel = core::mem::take(&mut scratch.sel);

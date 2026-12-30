@@ -2,34 +2,31 @@
 //! `ResolvedChainState`, planner hooks, hybrid distinct/skip remapping, and vacuum helpers.
 
 use sift_f2_compact::digest::{
-    CompactLineageDict, CompactLineageGran, CompactLineageSrc, SIFT_CLNG_DICT_IDENTITY,
-    SIFT_CLNG_DICT_REMAPPED, SIFT_CLNG_DICT_UNMAPPED, SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRAN_FOLDED,
-    SIFT_CLNG_GRANULE_MAP, SIFT_CLNG_SRC_DICT_IDENTITY, SIFT_CLNG_WHOLE_PARTS,
+    CompactLineageDict, CompactLineageGran, CompactLineageSrc, SIFT_CLNG_DICT_IDENTITY, SIFT_CLNG_DICT_REMAPPED,
+    SIFT_CLNG_DICT_UNMAPPED, SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRAN_FOLDED, SIFT_CLNG_GRANULE_MAP,
+    SIFT_CLNG_SRC_DICT_IDENTITY, SIFT_CLNG_WHOLE_PARTS,
 };
 use sift_f2_compact::lineage_codec::{
-    DictMapLookup, HybridRunGran, LineageBlobCheck, RemappedDist, SourceGenMatch,
-    build_concat_runs, coalesce_granule_runs, lineage_dict_map_lookup, lineage_gmap_is_concat,
-    match_lineage_source_gens, remap_distinct_bitmap, remap_distinct_u32_list,
-    remap_skip_dict_bitset, validate_lineage_blob,
+    DictMapLookup, HybridRunGran, LineageBlobCheck, RemappedDist, SourceGenMatch, build_concat_runs,
+    coalesce_granule_runs, lineage_dict_map_lookup, lineage_gmap_is_concat, match_lineage_source_gens,
+    remap_distinct_bitmap, remap_distinct_u32_list, remap_skip_dict_bitset, validate_lineage_blob,
 };
 use sift_f2_compact::plan::plan_compact_with_hooks;
 use sift_f2_compact::resolved_chain::{
-    EventSlices, ResolvedChainState, event_gran_bloom_lookup, extract_event_fold_state,
-    init_gran_blooms_slice, run_maps_granules,
+    EventSlices, ResolvedChainState, event_gran_bloom_lookup, extract_event_fold_state, init_gran_blooms_slice,
+    run_maps_granules,
 };
 use sift_f2_compact::strays::{PlanHooks, PlanPhase};
 use sift_f2_compact::vacuum::{
-    vac_defer_l2_tiered, vac_fsm_reusable_total, vac_index_fold_due, vac_noted_sealable,
-    vac_rewrite_output_budget, vac_select_settled_l0_mask,
+    vac_defer_l2_tiered, vac_fsm_reusable_total, vac_index_fold_due, vac_noted_sealable, vac_rewrite_output_budget,
+    vac_select_settled_l0_mask,
 };
 use sift_f2_manifest::{SIFT_CDLA_TID_ONLY, SiftPartDesc};
 use sift_f2_wire::transform_log::{
-    SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_DICT_REMAPPED, SIFT_XFORM_F_ABORTED_REMOVED,
-    SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_EXACT_RUNS, SIFT_XFORM_F_WHOLE_UNION,
-    SIFT_XFORM_PART_FOLDED, SIFT_XFORM_RUN_COL_LINEAGE, SIFT_XFORM_RUN_DELTA_FOLDED,
-    SIFT_XFORM_RUN_DV_EXCISED, SIFT_XFORM_RUN_EXACT, SIFT_XFORM_STATE_GRAN_FOLD,
-    SIFT_XFORM_STATE_PART_FOLD, SiftTransformDict, SiftTransformPart, SiftTransformRun,
-    SiftTransformState,
+    SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_DICT_REMAPPED, SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COL_LINEAGE,
+    SIFT_XFORM_F_EXACT_RUNS, SIFT_XFORM_F_WHOLE_UNION, SIFT_XFORM_PART_FOLDED, SIFT_XFORM_RUN_COL_LINEAGE,
+    SIFT_XFORM_RUN_DELTA_FOLDED, SIFT_XFORM_RUN_DV_EXCISED, SIFT_XFORM_RUN_EXACT, SIFT_XFORM_STATE_GRAN_FOLD,
+    SIFT_XFORM_STATE_PART_FOLD, SiftTransformDict, SiftTransformPart, SiftTransformRun, SiftTransformState,
 };
 use sift_host::SiftError;
 
@@ -37,51 +34,14 @@ use sift_host::SiftError;
 fn resolved_chain_multi_hop_compose_and_pack_roundtrip() {
     // Hop 1 (inner): gens [10, 11] -> out gen 20 (3 granules total), dict remaps [1, 0] for leaf 2.
     let inner_srcs = [
-        SiftTransformPart {
-            generation: 10,
-            rows: 100,
-            ndead: 0,
-            dv_gen: 0,
-            delta_digest: 0,
-            ngranules: 2,
-            flags: 0,
-        },
-        SiftTransformPart {
-            generation: 11,
-            rows: 50,
-            ndead: 0,
-            dv_gen: 0,
-            delta_digest: 0,
-            ngranules: 1,
-            flags: 0,
-        },
+        SiftTransformPart { generation: 10, rows: 100, ndead: 0, dv_gen: 0, delta_digest: 0, ngranules: 2, flags: 0 },
+        SiftTransformPart { generation: 11, rows: 50, ndead: 0, dv_gen: 0, delta_digest: 0, ngranules: 1, flags: 0 },
     ];
-    let inner_outs = [SiftTransformPart {
-        generation: 20,
-        rows: 150,
-        ndead: 0,
-        dv_gen: 0,
-        delta_digest: 0,
-        ngranules: 3,
-        flags: 0,
-    }];
+    let inner_outs =
+        [SiftTransformPart { generation: 20, rows: 150, ndead: 0, dv_gen: 0, delta_digest: 0, ngranules: 3, flags: 0 }];
     let inner_runs = [
-        SiftTransformRun {
-            src_idx: 0,
-            src_first: 0,
-            dst_idx: 0,
-            dst_first: 0,
-            count: 2,
-            flags: SIFT_XFORM_RUN_EXACT,
-        },
-        SiftTransformRun {
-            src_idx: 1,
-            src_first: 0,
-            dst_idx: 0,
-            dst_first: 2,
-            count: 1,
-            flags: SIFT_XFORM_RUN_EXACT,
-        },
+        SiftTransformRun { src_idx: 0, src_first: 0, dst_idx: 0, dst_first: 0, count: 2, flags: SIFT_XFORM_RUN_EXACT },
+        SiftTransformRun { src_idx: 1, src_first: 0, dst_idx: 0, dst_first: 2, count: 1, flags: SIFT_XFORM_RUN_EXACT },
     ];
     let inner_dicts = [SiftTransformDict {
         src_idx: 0,
@@ -116,24 +76,10 @@ fn resolved_chain_multi_hop_compose_and_pack_roundtrip() {
     };
 
     // Hop 2 (outer): gen 20 -> out gen 30 (3 granules), outer dict maps [10, 20] for leaf 2.
-    let outer_srcs = [SiftTransformPart {
-        generation: 20,
-        rows: 150,
-        ndead: 0,
-        dv_gen: 0,
-        delta_digest: 0,
-        ngranules: 3,
-        flags: 0,
-    }];
-    let outer_outs = [SiftTransformPart {
-        generation: 30,
-        rows: 150,
-        ndead: 0,
-        dv_gen: 0,
-        delta_digest: 0,
-        ngranules: 3,
-        flags: 0,
-    }];
+    let outer_srcs =
+        [SiftTransformPart { generation: 20, rows: 150, ndead: 0, dv_gen: 0, delta_digest: 0, ngranules: 3, flags: 0 }];
+    let outer_outs =
+        [SiftTransformPart { generation: 30, rows: 150, ndead: 0, dv_gen: 0, delta_digest: 0, ngranules: 3, flags: 0 }];
     let outer_runs = [SiftTransformRun {
         src_idx: 0,
         src_first: 0,
@@ -181,15 +127,9 @@ fn resolved_chain_multi_hop_compose_and_pack_roundtrip() {
         + (hdr.ngranules as usize) * 16
         + (hdr.ndicts as usize) * 16
         + (hdr.ncodes as usize) * 4;
-    assert!(matches!(
-        validate_lineage_blob(&buf[..core_len]),
-        LineageBlobCheck::Valid { .. }
-    ));
+    assert!(matches!(validate_lineage_blob(&buf[..core_len]), LineageBlobCheck::Valid { .. }));
     // Composed dict for src 0 leaf 2 should be outer[inner[code]] = [20, 10].
-    let codes_off = 56
-        + (hdr.nsources as usize) * 40
-        + (hdr.ngranules as usize) * 16
-        + (hdr.ndicts as usize) * 16;
+    let codes_off = 56 + (hdr.nsources as usize) * 40 + (hdr.ngranules as usize) * 16 + (hdr.ndicts as usize) * 16;
     let c0 = u32::from_le_bytes(buf[codes_off..codes_off + 4].try_into().unwrap());
     let c1 = u32::from_le_bytes(buf[codes_off + 4..codes_off + 8].try_into().unwrap());
     assert_eq!([c0, c1], [20, 10]);
@@ -198,11 +138,7 @@ fn resolved_chain_multi_hop_compose_and_pack_roundtrip() {
 #[test]
 fn lineage_concat_source_gens_and_dict_lookup() {
     let srcs = [
-        CompactLineageSrc {
-            src_gen: 100,
-            ngranules: 2,
-            ..CompactLineageSrc::default()
-        },
+        CompactLineageSrc { src_gen: 100, ngranules: 2, ..CompactLineageSrc::default() },
         CompactLineageSrc {
             src_gen: 200,
             ngranules: 1,
@@ -210,90 +146,37 @@ fn lineage_concat_source_gens_and_dict_lookup() {
             ..CompactLineageSrc::default()
         },
     ];
-    assert_eq!(
-        match_lineage_source_gens(&srcs, &[100, 200], 3),
-        SourceGenMatch::Concat
-    );
+    assert_eq!(match_lineage_source_gens(&srcs, &[100, 200], 3), SourceGenMatch::Concat);
     match match_lineage_source_gens(&srcs, &[200, 100], 3) {
         SourceGenMatch::GranuleMap(gmap) => {
             assert_eq!(gmap.len(), 3);
             assert_eq!((gmap[0].src_idx, gmap[0].src_granule), (1, 0));
             assert_eq!((gmap[1].src_idx, gmap[1].src_granule), (0, 0));
             assert_eq!((gmap[2].src_idx, gmap[2].src_granule), (0, 1));
-            assert!(!lineage_gmap_is_concat(
-                SIFT_CLNG_WHOLE_PARTS | SIFT_CLNG_GRANULE_MAP,
-                &srcs,
-                &gmap
-            ));
+            assert!(!lineage_gmap_is_concat(SIFT_CLNG_WHOLE_PARTS | SIFT_CLNG_GRANULE_MAP, &srcs, &gmap));
         }
         other => panic!("expected GranuleMap, got {other:?}"),
     }
     let id_gmap = [
-        CompactLineageGran {
-            src_idx: 0,
-            src_granule: 0,
-            flags: SIFT_CLNG_GRAN_EXACT,
-            reserved: 0,
-        },
-        CompactLineageGran {
-            src_idx: 0,
-            src_granule: 1,
-            flags: SIFT_CLNG_GRAN_EXACT,
-            reserved: 0,
-        },
-        CompactLineageGran {
-            src_idx: 1,
-            src_granule: 0,
-            flags: SIFT_CLNG_GRAN_EXACT,
-            reserved: 0,
-        },
+        CompactLineageGran { src_idx: 0, src_granule: 0, flags: SIFT_CLNG_GRAN_EXACT, reserved: 0 },
+        CompactLineageGran { src_idx: 0, src_granule: 1, flags: SIFT_CLNG_GRAN_EXACT, reserved: 0 },
+        CompactLineageGran { src_idx: 1, src_granule: 0, flags: SIFT_CLNG_GRAN_EXACT, reserved: 0 },
     ];
-    assert!(lineage_gmap_is_concat(
-        SIFT_CLNG_WHOLE_PARTS | SIFT_CLNG_GRANULE_MAP,
-        &srcs,
-        &id_gmap
-    ));
+    assert!(lineage_gmap_is_concat(SIFT_CLNG_WHOLE_PARTS | SIFT_CLNG_GRANULE_MAP, &srcs, &id_gmap));
 
     let dicts = [
-        CompactLineageDict {
-            src_idx: 0,
-            leaf: 3,
-            ncodes: 4,
-            off: 8,
-            flags: 0,
-        },
-        CompactLineageDict {
-            src_idx: 0,
-            leaf: 4,
-            ncodes: 0,
-            off: 0,
-            flags: SIFT_CLNG_DICT_UNMAPPED,
-        },
+        CompactLineageDict { src_idx: 0, leaf: 3, ncodes: 4, off: 8, flags: 0 },
+        CompactLineageDict { src_idx: 0, leaf: 4, ncodes: 0, off: 0, flags: SIFT_CLNG_DICT_UNMAPPED },
     ];
-    assert_eq!(
-        lineage_dict_map_lookup(SIFT_CLNG_DICT_IDENTITY, &srcs, &dicts, 0, 3, false),
-        DictMapLookup::Identity
-    );
-    assert_eq!(
-        lineage_dict_map_lookup(SIFT_CLNG_DICT_REMAPPED, &srcs, &dicts, 1, 3, false),
-        DictMapLookup::Identity
-    );
+    assert_eq!(lineage_dict_map_lookup(SIFT_CLNG_DICT_IDENTITY, &srcs, &dicts, 0, 3, false), DictMapLookup::Identity);
+    assert_eq!(lineage_dict_map_lookup(SIFT_CLNG_DICT_REMAPPED, &srcs, &dicts, 1, 3, false), DictMapLookup::Identity);
     assert_eq!(
         lineage_dict_map_lookup(SIFT_CLNG_DICT_REMAPPED, &srcs, &dicts, 0, 3, false),
         DictMapLookup::Mapped { off: 8, ncodes: 4 }
     );
-    assert_eq!(
-        lineage_dict_map_lookup(SIFT_CLNG_DICT_REMAPPED, &srcs, &dicts, 0, 4, false),
-        DictMapLookup::Unmapped
-    );
-    assert_eq!(
-        lineage_dict_map_lookup(SIFT_CLNG_DICT_REMAPPED, &srcs, &[], 0, 3, false),
-        DictMapLookup::Unmapped
-    );
-    assert_eq!(
-        validate_lineage_blob(&[0u8; 10]),
-        LineageBlobCheck::Truncated
-    );
+    assert_eq!(lineage_dict_map_lookup(SIFT_CLNG_DICT_REMAPPED, &srcs, &dicts, 0, 4, false), DictMapLookup::Unmapped);
+    assert_eq!(lineage_dict_map_lookup(SIFT_CLNG_DICT_REMAPPED, &srcs, &[], 0, 3, false), DictMapLookup::Unmapped);
+    assert_eq!(validate_lineage_blob(&[0u8; 10]), LineageBlobCheck::Truncated);
 }
 
 #[test]
@@ -308,52 +191,18 @@ fn coalesce_runs_and_hybrid_remapping() {
             ngranules: 3,
             flags: SIFT_XFORM_PART_FOLDED,
         },
-        SiftTransformPart {
-            generation: 2,
-            rows: 10,
-            ndead: 0,
-            dv_gen: 0,
-            delta_digest: 0,
-            ngranules: 2,
-            flags: 0,
-        },
+        SiftTransformPart { generation: 2, rows: 10, ndead: 0, dv_gen: 0, delta_digest: 0, ngranules: 2, flags: 0 },
     ];
     let grans = [
-        HybridRunGran {
-            src_part: 0,
-            src_g: 0,
-            is_pass: true,
-            has_col_lineage: false,
-        },
-        HybridRunGran {
-            src_part: 0,
-            src_g: 1,
-            is_pass: true,
-            has_col_lineage: false,
-        },
-        HybridRunGran {
-            src_part: 0,
-            src_g: 2,
-            is_pass: false,
-            has_col_lineage: true,
-        },
-        HybridRunGran {
-            src_part: 1,
-            src_g: 0,
-            is_pass: false,
-            has_col_lineage: false,
-        },
+        HybridRunGran { src_part: 0, src_g: 0, is_pass: true, has_col_lineage: false },
+        HybridRunGran { src_part: 0, src_g: 1, is_pass: true, has_col_lineage: false },
+        HybridRunGran { src_part: 0, src_g: 2, is_pass: false, has_col_lineage: true },
+        HybridRunGran { src_part: 1, src_g: 0, is_pass: false, has_col_lineage: false },
     ];
     let runs = coalesce_granule_runs(&grans, &srcs, true);
     assert_eq!(runs.len(), 2);
-    assert_eq!(
-        (runs[0].src_idx, runs[0].count, runs[0].flags),
-        (0, 2, SIFT_XFORM_RUN_EXACT)
-    );
-    assert_eq!(
-        runs[1].flags,
-        SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_COL_LINEAGE | SIFT_XFORM_RUN_DELTA_FOLDED
-    );
+    assert_eq!((runs[0].src_idx, runs[0].count, runs[0].flags), (0, 2, SIFT_XFORM_RUN_EXACT));
+    assert_eq!(runs[1].flags, SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_COL_LINEAGE | SIFT_XFORM_RUN_DELTA_FOLDED);
     let concat = build_concat_runs(&srcs, 5).expect("concat runs");
     assert_eq!(concat.len(), 2);
     assert_eq!(concat[1].dst_first, 3);
@@ -366,18 +215,12 @@ fn coalesce_runs_and_hybrid_remapping() {
         raw.extend_from_slice(&c.to_le_bytes());
     }
     let remapped = remap_distinct_u32_list(&raw, &cmap).expect("list ok");
-    let got: Vec<u32> = remapped
-        .chunks_exact(4)
-        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
-        .collect();
+    let got: Vec<u32> = remapped.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
     assert_eq!(got, vec![2, 5, 9]);
 
     // Bitmap -> U32List when <= list_max, DictBitmap when > list_max, Overflow when >= bm_max_bits.
     let bm = [0b0000_0111u8]; // codes 0, 1, 2 -> 5, 2, 9
-    assert!(matches!(
-        remap_distinct_bitmap(&bm, &cmap, 4, 64),
-        Some(RemappedDist::U32List(_))
-    ));
+    assert!(matches!(remap_distinct_bitmap(&bm, &cmap, 4, 64), Some(RemappedDist::U32List(_))));
     match remap_distinct_bitmap(&bm, &cmap, 1, 64).expect("bm ok") {
         RemappedDist::DictBitmap(nbm) => {
             assert_eq!(nbm.len(), 2);
@@ -387,10 +230,7 @@ fn coalesce_runs_and_hybrid_remapping() {
         other => panic!("expected DictBitmap, got {other:?}"),
     }
     let bm_big = [0b0001_0011u8]; // includes code 4 -> 100 >= 64
-    assert_eq!(
-        remap_distinct_bitmap(&bm_big, &cmap, 1, 64),
-        Some(RemappedDist::Overflow)
-    );
+    assert_eq!(remap_distinct_bitmap(&bm_big, &cmap, 1, 64), Some(RemappedDist::Overflow));
 
     // Skip-index dictionary bitset remap.
     let pay = (0b101u64).to_le_bytes(); // codes 0 and 2 -> 5 and 9
@@ -420,12 +260,8 @@ fn plan_hooks_and_vacuum_decisions() {
         p.nbytes = 64 * 1024;
         p.nrows = 100;
     }
-    let mut hooks = CountingHooks {
-        phases: Vec::new(),
-        join_allowed: true,
-    };
-    let groups =
-        plan_compact_with_hooks(&parts, None, 64 << 20, None, None, &mut hooks).expect("plan");
+    let mut hooks = CountingHooks { phases: Vec::new(), join_allowed: true };
+    let groups = plan_compact_with_hooks(&parts, None, 64 << 20, None, None, &mut hooks).expect("plan");
     assert_eq!(groups.len(), 1);
     assert!(hooks.phases.contains(&PlanPhase::PlanGroups));
     assert!(hooks.phases.contains(&PlanPhase::AddGroupEx));
@@ -477,13 +313,7 @@ fn plan_hooks_and_vacuum_decisions() {
     ];
     assert_eq!(extract_event_fold_state(&states), (true, 0x0F, 42));
     assert_eq!(
-        event_gran_bloom_lookup(
-            SIFT_TRANSFORM_VERSION_V2,
-            SIFT_XFORM_F_COL_LINEAGE,
-            &states,
-            0,
-            0
-        ),
+        event_gran_bloom_lookup(SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_F_COL_LINEAGE, &states, 0, 0),
         (0xF0, true)
     );
     let mut gm = [
@@ -500,21 +330,13 @@ fn plan_hooks_and_vacuum_decisions() {
             reserved: 0,
         },
     ];
-    let blooms = init_gran_blooms_slice(
-        SIFT_TRANSFORM_VERSION_V2,
-        SIFT_XFORM_F_COL_LINEAGE,
-        &states,
-        &mut gm,
-    )
-    .expect("blooms");
+    let blooms =
+        init_gran_blooms_slice(SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_F_COL_LINEAGE, &states, &mut gm).expect("blooms");
     assert_eq!(blooms, vec![0xF0, 0]);
     assert_ne!(gm[0].flags & SIFT_CLNG_GRAN_FOLDED, 0);
     assert_eq!(gm[1].flags & SIFT_CLNG_GRAN_FOLDED, 0);
     assert!(run_maps_granules(0, SIFT_XFORM_RUN_EXACT));
-    assert!(!run_maps_granules(
-        SIFT_XFORM_F_ABORTED_REMOVED,
-        SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED
-    ));
+    assert!(!run_maps_granules(SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED));
 }
 
 #[test]
@@ -522,9 +344,7 @@ fn resolved_chain_multi_hop_bench_and_parity() {
     use sift_f2_compact::xform::{ResolveHost, RootDirData, XformEventData, resolve_preagg_chain};
     use sift_f2_compact::xform_wire::OutIdxEntry;
     use sift_f2_wire::page::crc32c;
-    use sift_f2_wire::transform_log::{
-        SIFT_XFORM_DICT_IDENTITY, SIFT_XFORM_DICT_UNAVAILABLE, SiftTransformDirEntry,
-    };
+    use sift_f2_wire::transform_log::{SIFT_XFORM_DICT_IDENTITY, SIFT_XFORM_DICT_UNAVAILABLE, SiftTransformDirEntry};
     use std::time::Instant;
 
     const NSOURCES: usize = 32;
@@ -547,16 +367,14 @@ fn resolved_chain_multi_hop_bench_and_parity() {
         ngranules,
         ..Default::default()
     };
-    let make_dict = |src_idx: u32, leaf: u16, flags: u16, ncodes: u32, code_off: u32| {
-        SiftTransformDict {
-            src_idx,
-            dst_idx: 0,
-            leaf,
-            flags,
-            ncodes,
-            code_off,
-            reserved: 0,
-        }
+    let make_dict = |src_idx: u32, leaf: u16, flags: u16, ncodes: u32, code_off: u32| SiftTransformDict {
+        src_idx,
+        dst_idx: 0,
+        leaf,
+        flags,
+        ncodes,
+        code_off,
+        reserved: 0,
     };
     let exact_run = |src_idx: u32, dst_first: u32, count: u32| SiftTransformRun {
         src_idx,
@@ -670,13 +488,7 @@ fn resolved_chain_multi_hop_bench_and_parity() {
             for c in 0..NDICT_CODES {
                 outer_codes.push(((c * 5 + i + leaf + 7) % NDICT_CODES) as u32);
             }
-            outer_dicts.push(make_dict(
-                i as u32,
-                leaf as u16,
-                SIFT_XFORM_DICT_REMAPPED,
-                NDICT_CODES as u32,
-                off,
-            ));
+            outer_dicts.push(make_dict(i as u32, leaf as u16, SIFT_XFORM_DICT_REMAPPED, NDICT_CODES as u32, off));
         }
     }
     let out_ng = (NSOURCES as u32) * NGRAN_PER_SRC;
@@ -733,15 +545,7 @@ fn resolved_chain_multi_hop_bench_and_parity() {
         }
     }
 
-    let mut host = BenchHost {
-        root: RootDirData {
-            next_seq: 101,
-            retired_seq: 0,
-            dir,
-            out_idx,
-        },
-        events,
-    };
+    let mut host = BenchHost { root: RootDirData { next_seq: 101, retired_seq: 0, dir, out_idx }, events };
 
     const ITERS: usize = 5;
     let t0 = Instant::now();
@@ -776,10 +580,7 @@ fn resolved_chain_multi_hop_bench_and_parity() {
         + (res.hdr.ngranules as usize) * 16
         + (res.hdr.ndicts as usize) * 16
         + (res.hdr.ncodes as usize) * 4;
-    assert!(matches!(
-        validate_lineage_blob(&res.backing[..core_len]),
-        LineageBlobCheck::Valid { .. }
-    ));
+    assert!(matches!(validate_lineage_blob(&res.backing[..core_len]), LineageBlobCheck::Valid { .. }));
 
     let dicts_off = 56 + (res.hdr.nsources as usize) * 40 + (res.hdr.ngranules as usize) * 16;
     let codes_off = dicts_off + (res.hdr.ndicts as usize) * 16;
@@ -799,11 +600,7 @@ fn resolved_chain_multi_hop_bench_and_parity() {
         assert_eq!(ncodes, NDICT_CODES as u32);
         for c in 0..NDICT_CODES {
             let h1 = (c + si + leaf + 1) % NDICT_CODES;
-            let h2 = if leaf == 14 {
-                h1
-            } else {
-                (h1 * 3 + si + leaf + 5) % NDICT_CODES
-            };
+            let h2 = if leaf == 14 { h1 } else { (h1 * 3 + si + leaf + 5) % NDICT_CODES };
             let expect = ((h2 * 5 + si + leaf + 7) % NDICT_CODES) as u32;
             let co = codes_off + (off + c) * 4;
             let got = u32::from_le_bytes(res.backing[co..co + 4].try_into().unwrap());
@@ -816,8 +613,8 @@ fn resolved_chain_multi_hop_bench_and_parity() {
 fn resolve_host_with_root_zero_copy_and_lineage_cache() {
     use sift_f2_compact::digest::CompactLineageHdr;
     use sift_f2_compact::xform::{
-        CachedResolvedLineage, ResolveHost, ResolvedLineageCache, ResolvedLineageKey, RootDirData,
-        RootDirSlices, XformEventData, resolve_preagg_chain,
+        CachedResolvedLineage, ResolveHost, ResolvedLineageCache, ResolvedLineageKey, RootDirData, RootDirSlices,
+        XformEventData, resolve_preagg_chain,
     };
     use sift_f2_compact::xform_wire::OutIdxEntry;
     use sift_f2_wire::transform_log::SiftTransformDirEntry;
@@ -847,12 +644,7 @@ fn resolve_host_with_root_zero_copy_and_lineage_cache() {
             self.with_root_calls += 1;
             let dir = self.dir.clone();
             let out_idx = self.out_idx.clone();
-            let slices = RootDirSlices {
-                next_seq: 2,
-                retired_seq: 0,
-                dir: &dir,
-                out_idx: &out_idx,
-            };
+            let slices = RootDirSlices { next_seq: 2, retired_seq: 0, dir: &dir, out_idx: &out_idx };
             f(self, Some(slices))
         }
         fn read_event(
@@ -870,18 +662,8 @@ fn resolve_host_with_root_zero_copy_and_lineage_cache() {
         }
     }
 
-    let part_src = SiftTransformPart {
-        generation: 10,
-        rows: 50,
-        ngranules: 1,
-        ..Default::default()
-    };
-    let part_out = SiftTransformPart {
-        generation: 20,
-        rows: 50,
-        ngranules: 1,
-        ..Default::default()
-    };
+    let part_src = SiftTransformPart { generation: 10, rows: 50, ngranules: 1, ..Default::default() };
+    let part_out = SiftTransformPart { generation: 20, rows: 50, ngranules: 1, ..Default::default() };
     let mut host = BorrowRootHost {
         dir: vec![SiftTransformDirEntry {
             seq: 1,
@@ -890,11 +672,7 @@ fn resolve_host_with_root_zero_copy_and_lineage_cache() {
             flags: u32::from(SIFT_XFORM_F_WHOLE_UNION | SIFT_XFORM_F_EXACT_RUNS),
             manifest_after: 1,
         }],
-        out_idx: vec![OutIdxEntry {
-            out_gen: 20,
-            dir_idx: 0,
-            dst_idx: 0,
-        }],
+        out_idx: vec![OutIdxEntry { out_gen: 20, dir_idx: 0, dst_idx: 0 }],
         ev: XformEventData {
             version: SIFT_TRANSFORM_VERSION_V2,
             flags: SIFT_XFORM_F_WHOLE_UNION | SIFT_XFORM_F_EXACT_RUNS,
@@ -913,9 +691,7 @@ fn resolve_host_with_root_zero_copy_and_lineage_cache() {
         },
         with_root_calls: 0,
     };
-    let res = resolve_preagg_chain(&mut host, 20, 5, 1, 50, true, true)
-        .expect("resolve")
-        .expect("some");
+    let res = resolve_preagg_chain(&mut host, 20, 5, 1, 50, true, true).expect("resolve").expect("some");
     assert_eq!(host.with_root_calls, 1);
     assert_eq!(res.hdr.nsources, 1);
 
@@ -934,12 +710,7 @@ fn resolve_host_with_root_zero_copy_and_lineage_cache() {
     assert!(cache.get(&k1).is_none());
     cache.put(
         k1,
-        CachedResolvedLineage {
-            hdr: res.hdr,
-            backing: res.backing.clone(),
-            bloom_off: res.bloom_off,
-            folded_gs: None,
-        },
+        CachedResolvedLineage { hdr: res.hdr, backing: res.backing.clone(), bloom_off: res.bloom_off, folded_gs: None },
     );
     assert_eq!(cache.len(), 1);
     let hit = cache.get(&k1).expect("cache hit");
@@ -964,12 +735,5 @@ fn resolve_host_with_root_zero_copy_and_lineage_cache() {
     }
     assert!(cache.len() <= 256);
     assert!(cache.get(&k1).is_none());
-    assert!(
-        cache
-            .get(&ResolvedLineageKey {
-                part_gen: 399,
-                ..k1
-            })
-            .is_some()
-    );
+    assert!(cache.get(&ResolvedLineageKey { part_gen: 399, ..k1 }).is_some());
 }

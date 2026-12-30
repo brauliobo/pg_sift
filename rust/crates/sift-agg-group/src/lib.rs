@@ -19,8 +19,7 @@ pub mod spec;
 pub use grouping_sets::is_rollable_agg;
 pub use lock_k::{LOCK_SET_MAX, LockSet};
 pub use osa::{
-    TDIGEST_BUF_MIN, TDIGEST_DEFAULT_COMPRESSION, TDigest, TDigestCentroid, pct_cont_positions,
-    pct_disc_position,
+    TDIGEST_BUF_MIN, TDIGEST_DEFAULT_COMPRESSION, TDigest, TDigestCentroid, pct_cont_positions, pct_disc_position,
 };
 pub use pack::PACK_MAX_KEYS;
 pub use spec::{AggCallSpec, GroupSpec, GroupVal};

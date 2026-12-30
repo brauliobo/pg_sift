@@ -2,17 +2,13 @@ use crate::c::sift_host_interrupt_pending;
 use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_URI, SIFT_TIER_OK, SiftTierErrC, map_tier_status,
-    write_tier_err,
+    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_URI, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
 };
-use crate::f2::storage::tier::io::{
-    CTierBackend, CTierListing, CTierOpen, CTierRangeGet, sift_tier_list_close,
-};
+use crate::f2::storage::tier::io::{CTierBackend, CTierListing, CTierOpen, CTierRangeGet, sift_tier_list_close};
 use crate::f2::storage::tier::prefetch::CTierAsyncDone;
 use crate::f2::storage::tier::s3::{
-    CCurlReq, CS3Be, GetenvFn, PreparedReq, env_value, http_fail, load_credentials_into,
-    parse_endpoint, reload_credentials, s3_get_impl, s3_prepare, s3_request,
-    validate_range_response,
+    CCurlReq, CS3Be, GetenvFn, PreparedReq, env_value, http_fail, load_credentials_into, parse_endpoint,
+    reload_credentials, s3_get_impl, s3_prepare, s3_request, validate_range_response,
 };
 use crate::f2::storage::tier::s3_api::sift_r3_s3_ops;
 use crate::f2::storage::tier::upload::cstr_str;
@@ -47,17 +43,9 @@ pub(crate) unsafe fn sift_rs_s3_list(
         let (b, pg) = (&mut *be.cast::<CS3Be>(), &mut *page);
         let pref_s = cstr_str(prefix);
         pg.n = 0;
-        let full = if b.prefix.is_empty() {
-            pref_s.to_owned()
-        } else {
-            format!("{}/{pref_s}", b.prefix)
-        };
+        let full = if b.prefix.is_empty() { pref_s.to_owned() } else { format!("{}/{pref_s}", b.prefix) };
         let enc = uri_encode(&full, false);
-        let token = if !pg.cursor.is_null() {
-            Some(uri_encode(cstr_str(pg.cursor.cast()), false))
-        } else {
-            None
-        };
+        let token = if !pg.cursor.is_null() { Some(uri_encode(cstr_str(pg.cursor.cast()), false)) } else { None };
         let query = match token {
             Some(ref t) => {
                 format!("continuation-token={t}&list-type=2&max-keys={LISTING_CAP}&prefix={enc}")
@@ -66,29 +54,12 @@ pub(crate) unsafe fn sift_rs_s3_list(
         };
         sift_tier_list_close(be, page);
         let mut body_ptr = ptr::null_mut();
-        let mut r = CCurlReq {
-            grow: &mut body_ptr,
-            ..CCurlReq::default()
-        };
-        let mut rc = s3_request(
-            b,
-            "GET",
-            None,
-            &query,
-            0,
-            0,
-            EMPTY_SHA256_HEX,
-            &mut r,
-            tier_err,
-        )?;
+        let mut r = CCurlReq { grow: &mut body_ptr, ..CCurlReq::default() };
+        let mut rc = s3_request(b, "GET", None, &query, 0, 0, EMPTY_SHA256_HEX, &mut r, tier_err)?;
         if rc == SIFT_TIER_OK && r.status != 200 {
             rc = http_fail(&r, tier_err, "the listing", pref_s);
         }
-        let body_s = if body_ptr.is_null() {
-            ""
-        } else {
-            cstr_str(body_ptr)
-        };
+        let body_s = if body_ptr.is_null() { "" } else { cstr_str(body_ptr) };
         if rc == SIFT_TIER_OK {
             match parse_list_v2_xml(body_s, &b.prefix, pref_s) {
                 Ok(parsed) => {
@@ -152,11 +123,7 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
             Err(rc) => return rc,
         };
         let mut boxed = Box::new(S3AsyncReq {
-            curl_req: CCurlReq {
-                dst: g.dst.cast::<c_char>(),
-                dst_cap: g.len,
-                ..CCurlReq::default()
-            },
+            curl_req: CCurlReq { dst: g.dst.cast::<c_char>(), dst_cap: g.len, ..CCurlReq::default() },
             _prep: prep,
             xfer: ptr::null_mut(),
             user_ud: ud,
@@ -168,13 +135,7 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
         boxed._prep.apply_to(&mut boxed.curl_req);
         let raw = Box::into_raw(boxed);
         let raw_ref = &mut *raw;
-        let (rc, xfer) = sift_curl_multi_submit(
-            b.curl,
-            owner,
-            (&raw mut raw_ref.curl_req).cast(),
-            raw.cast(),
-            err,
-        );
+        let (rc, xfer) = sift_curl_multi_submit(b.curl, owner, (&raw mut raw_ref.curl_req).cast(), raw.cast(), err);
         raw_ref.xfer = xfer;
         if rc != SIFT_TIER_OK {
             sift_pg_base::guard::drop_raw_box(raw);
@@ -220,8 +181,7 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
             let code = req.curl_req.status as u16;
             if st_tier != SIFT_TIER_OK
                 && (retryable_http_status(code)
-                    || ((req.curl_req.status == 400 || req.curl_req.status == 403)
-                        && reload_credentials(b)))
+                    || ((req.curl_req.status == 400 || req.curl_req.status == 403) && reload_credentials(b)))
             {
                 terr = SiftTierErrC::default();
                 st_tier = s3_get_impl(b, &req.key, req.off, req.len, req.dst, &mut terr)?;
@@ -230,11 +190,7 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
             terr = SiftTierErrC::default();
             st_tier = s3_get_impl(b, &req.key, req.off, req.len, req.dst, &mut terr)?;
         }
-        done.write(CTierAsyncDone {
-            ud: req.user_ud,
-            status: st_tier,
-            err: terr,
-        });
+        done.write(CTierAsyncDone { ud: req.user_ud, status: st_tier, err: terr });
         popped_out.write(true);
         Ok(())
     }
@@ -275,8 +231,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             return ptr::null_mut();
         };
         let getenv_fn: Option<GetenvFn> = open.getenv_fn;
-        let region_env = env_value(getenv_fn, "AWS_REGION")
-            .or_else(|| env_value(getenv_fn, "AWS_DEFAULT_REGION"));
+        let region_env = env_value(getenv_fn, "AWS_REGION").or_else(|| env_value(getenv_fn, "AWS_DEFAULT_REGION"));
         let ep_s = cstr_str(open.endpoint);
         let (scheme, host, path_style) = if !ep_s.is_empty() {
             let Some((sc, ho)) = parse_endpoint(ep_s) else {
@@ -303,11 +258,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             return ptr::null_mut();
         } else if let Some(ref reg) = region_env {
             let ps = bucket_s.contains('.');
-            let ho = if ps {
-                format!("s3.{reg}.amazonaws.com")
-            } else {
-                format!("{bucket_s}.s3.{reg}.amazonaws.com")
-            };
+            let ho = if ps { format!("s3.{reg}.amazonaws.com") } else { format!("{bucket_s}.s3.{reg}.amazonaws.com") };
             ("https".to_owned(), ho, ps)
         } else {
             {
@@ -320,21 +271,13 @@ pub(crate) unsafe fn sift_tier_s3_open(
             }
             return ptr::null_mut();
         };
-        let region = if r2 {
-            "auto".to_owned()
-        } else {
-            region_env.unwrap_or_else(|| "us-east-1".to_owned())
-        };
+        let region = if r2 { "auto".to_owned() } else { region_env.unwrap_or_else(|| "us-east-1".to_owned()) };
         let Some((access, secret, token)) = load_credentials_into(getenv_fn, err) else {
             sift_curl_close(curl);
             return ptr::null_mut();
         };
         let boxed = Box::new(CS3Be {
-            base: CTierBackend {
-                ops: sift_r3_s3_ops().cast(),
-                is_local: false,
-                _pad: [0; 7],
-            },
+            base: CTierBackend { ops: sift_r3_s3_ops().cast(), is_local: false, _pad: [0; 7] },
             curl,
             getenv_fn,
             path_style,

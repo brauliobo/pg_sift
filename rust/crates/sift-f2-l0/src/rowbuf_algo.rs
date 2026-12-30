@@ -23,17 +23,9 @@ pub const fn cmp_nulls(n1: bool, n2: bool, flags: u8) -> Ordering {
 #[inline]
 pub const fn first_key_image_int(is_null: bool, val: i64, flags: u8) -> i64 {
     if is_null {
-        return if (flags & (SIFT_KEY_NULLS_FIRST as u8)) != 0 {
-            i64::MIN
-        } else {
-            i64::MAX
-        };
+        return if (flags & (SIFT_KEY_NULLS_FIRST as u8)) != 0 { i64::MIN } else { i64::MAX };
     }
-    if (flags & (SIFT_KEY_DESC as u8)) != 0 {
-        !val
-    } else {
-        val
-    }
+    if (flags & (SIFT_KEY_DESC as u8)) != 0 { !val } else { val }
 }
 
 /// Builds a sort permutation `perm_out` using a leading integer column fast key
@@ -48,14 +40,10 @@ pub fn build_int_keyed_perm(
     let n = perm_dst.len();
     let mut keyed: Vec<(i64, i32)> = Vec::with_capacity(n);
     for row in 0..n {
-        keyed.push((
-            first_key_image_int(isnull[row], vals[row], flags),
-            row as i32,
-        ));
+        keyed.push((first_key_image_int(isnull[row], vals[row], flags), row as i32));
     }
     sift_host::sort::sort_unstable_by(&mut keyed[..], &mut |a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| cmp_rows(a.1 as usize, b.1 as usize))
+        a.0.cmp(&b.0).then_with(|| cmp_rows(a.1 as usize, b.1 as usize))
     });
     for (dst, &(_, row)) in perm_dst.iter_mut().zip(keyed.iter()) {
         *dst = row;
@@ -67,9 +55,7 @@ pub fn build_generic_perm(cmp_rows: impl Fn(usize, usize) -> Ordering, perm_dst:
     for (row, dst) in perm_dst.iter_mut().enumerate() {
         *dst = row as i32;
     }
-    sift_host::sort::sort_unstable_by(&mut perm_dst[..], &mut |&a, &b| {
-        cmp_rows(a as usize, b as usize)
-    });
+    sift_host::sort::sort_unstable_by(&mut perm_dst[..], &mut |&a, &b| cmp_rows(a as usize, b as usize));
 }
 
 /// Returns `true` when `0..n` is already non-decreasing under `cmp_rows`.

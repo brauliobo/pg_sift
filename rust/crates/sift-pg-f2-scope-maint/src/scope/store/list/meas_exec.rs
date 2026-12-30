@@ -4,10 +4,10 @@ use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::list_meas::{
-    EnumCandSet, InferredListMeasure, LIST_ENUM_MAX, LIST_MAX, LIST_VAL_BYTES, ListColMeta,
-    ListInferHost, ListMeasureMeta, P1ListColSummary, find_list_slot_owner, infer_lists_from_p1,
-    infer_lists_from_parts, list_entry_slot_mask, list_reads, list_value_leaf, lists_buckets_match,
-    lists_possible, plan_decode_enum_leaves, validate_bind_lists,
+    EnumCandSet, InferredListMeasure, LIST_ENUM_MAX, LIST_MAX, LIST_VAL_BYTES, ListColMeta, ListInferHost,
+    ListMeasureMeta, P1ListColSummary, find_list_slot_owner, infer_lists_from_p1, infer_lists_from_parts,
+    list_entry_slot_mask, list_reads, list_value_leaf, lists_buckets_match, lists_possible, plan_decode_enum_leaves,
+    validate_bind_lists,
 };
 use sift_host::SiftError;
 #[derive(Copy, Clone, Debug, Default)]
@@ -96,15 +96,9 @@ fn write_inferred_lists(dst: &mut CSiftScopeListMeasures, items: &[InferredListM
             nenums: item.enums.len().min(LIST_ENUM_MAX) as u8,
             pad: [0; 2],
             enum_complete_mask: item.enum_complete_mask,
-            bin_cut: [
-                f64::from_bits(item.bin_cut[0]),
-                f64::from_bits(item.bin_cut[1]),
-            ],
-            enums: [crate::scope::store::state::CSiftScopeListEnum {
-                leaf: 0,
-                slot: 0,
-                val: [0; LIST_VAL_BYTES],
-            }; LIST_ENUM_MAX],
+            bin_cut: [f64::from_bits(item.bin_cut[0]), f64::from_bits(item.bin_cut[1])],
+            enums: [crate::scope::store::state::CSiftScopeListEnum { leaf: 0, slot: 0, val: [0; LIST_VAL_BYTES] };
+                LIST_ENUM_MAX],
         };
         for (j, pe) in item.enums.iter().take(LIST_ENUM_MAX).enumerate() {
             m.enums[j].leaf = pe.leaf;
@@ -124,11 +118,7 @@ pub(crate) fn sift_rs_f2b_list_value_leaf(cols: &[ListColMetaFfi], leaf: i32) ->
     let cs = to_col_metas(cols);
     list_value_leaf(&cs, leaf as usize)
 }
-pub(crate) fn sift_rs_f2b_lists_possible(
-    has_parent: bool,
-    cur_nmeas: u16,
-    cols: &[ListColMetaFfi],
-) -> bool {
+pub(crate) fn sift_rs_f2b_lists_possible(has_parent: bool, cur_nmeas: u16, cols: &[ListColMetaFfi]) -> bool {
     let cs = to_col_metas(cols);
     lists_possible(has_parent, usize::from(cur_nmeas), &cs)
 }
@@ -170,18 +160,8 @@ pub(crate) unsafe fn sift_rs_f2b_lists_buckets_match(
 ) -> bool {
     unsafe {
         let cs = to_col_metas(cols);
-        let ms = if lists.is_null() {
-            Vec::new()
-        } else {
-            to_measure_metas(&*lists)
-        };
-        lists_buckets_match(
-            has_parent,
-            &cs,
-            usize::from(base_nmeas),
-            usize::from(map_n),
-            &ms,
-        )
+        let ms = if lists.is_null() { Vec::new() } else { to_measure_metas(&*lists) };
+        lists_buckets_match(has_parent, &cs, usize::from(base_nmeas), usize::from(map_n), &ms)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
@@ -197,13 +177,8 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
         let mut p1 = Vec::with_capacity(p1_cols.len());
         for c in p1_cols {
             let dn = c.dict_n as usize;
-            let (freqs, strs, lens) = {
-                (
-                    opt_slice(c.dict_freq, dn),
-                    opt_slice(c.dict_str, dn),
-                    opt_slice(c.dict_len, dn),
-                )
-            };
+            let (freqs, strs, lens) =
+                { (opt_slice(c.dict_freq, dn), opt_slice(c.dict_str, dn), opt_slice(c.dict_len, dn)) };
             let mut active = Vec::new();
             if !c.dict_overflow && dn > 0 && dn <= 4 {
                 for i in 0..dn {
@@ -213,11 +188,7 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
                     }
                 }
             }
-            p1.push(P1ListColSummary {
-                dict_overflow: c.dict_overflow,
-                has_exc: c.has_exc,
-                active_vals: active,
-            });
+            p1.push(P1ListColSummary { dict_overflow: c.dict_overflow, has_exc: c.has_exc, active_vals: active });
         }
         let dst = &mut *lists_out;
         dst.n = 0;
@@ -233,12 +204,7 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
         Ok(())
     }
 }
-unsafe extern "C" fn add_enum_val_trampoline(
-    ctx: *mut c_void,
-    cand_idx: u32,
-    s: *const core::ffi::c_char,
-    len: u32,
-) {
+unsafe extern "C" fn add_enum_val_trampoline(ctx: *mut c_void, cand_idx: u32, s: *const core::ffi::c_char, len: u32) {
     unsafe {
         let cands = &mut *ctx.cast::<&mut [EnumCandSet]>();
         if let Some(ec) = cands.get_mut(cand_idx as usize) {
@@ -298,12 +264,8 @@ pub(crate) unsafe fn sift_rs_f2b_lists_infer(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cs = to_col_metas(cols);
-        let mut host = PgListInferHost {
-            ctx: scan_ctx,
-            scan_cb,
-        };
-        let items =
-            infer_lists_from_parts(&mut host, has_parent, usize::from(base_nmeas), nparts, &cs)?;
+        let mut host = PgListInferHost { ctx: scan_ctx, scan_cb };
+        let items = infer_lists_from_parts(&mut host, has_parent, usize::from(base_nmeas), nparts, &cs)?;
         let dst = &mut *lists_out;
         dst.n = 0;
         write_inferred_lists(dst, &items);

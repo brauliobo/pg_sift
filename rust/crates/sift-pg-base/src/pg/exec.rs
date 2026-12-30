@@ -3,8 +3,8 @@
 use core::ffi::c_int;
 
 use sift_pg_sys::{
-    IndexScanDescData, TupleDescData, TupleTableSlot, pg_layout, pg_slot_desc, pg_slot_isnull,
-    pg_slot_nvalid, pg_slot_table_oid, pg_slot_values, pg_tupdesc_natts,
+    IndexScanDescData, TupleDescData, TupleTableSlot, pg_layout, pg_slot_desc, pg_slot_isnull, pg_slot_nvalid,
+    pg_slot_table_oid, pg_slot_values, pg_tupdesc_natts,
 };
 
 use super::externs;

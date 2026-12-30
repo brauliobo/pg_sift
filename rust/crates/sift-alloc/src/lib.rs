@@ -54,11 +54,7 @@ pub struct ArenaFull {
 
 impl fmt::Display for ArenaFull {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "scratch arena full (requested {} bytes, {} remaining)",
-            self.requested, self.remaining
-        )
+        write!(f, "scratch arena full (requested {} bytes, {} remaining)", self.requested, self.remaining)
     }
 }
 
@@ -122,30 +118,18 @@ impl<'a> BumpArena<'a> {
         let align = if align == 0 { 1 } else { align };
         debug_assert!(align.is_power_of_two(), "alignment must be a power of two");
         if !align.is_power_of_two() {
-            return Err(ArenaFull {
-                requested: len,
-                remaining: self.remaining(),
-            });
+            return Err(ArenaFull { requested: len, remaining: self.remaining() });
         }
         let tail = &self.buf[self.pos..];
         let pad = tail.as_ptr().align_offset(align);
         let Some(start) = self.pos.checked_add(pad) else {
-            return Err(ArenaFull {
-                requested: len,
-                remaining: self.remaining(),
-            });
+            return Err(ArenaFull { requested: len, remaining: self.remaining() });
         };
         let Some(end) = start.checked_add(len) else {
-            return Err(ArenaFull {
-                requested: len,
-                remaining: self.remaining(),
-            });
+            return Err(ArenaFull { requested: len, remaining: self.remaining() });
         };
         if end > self.buf.len() {
-            return Err(ArenaFull {
-                requested: len,
-                remaining: self.remaining(),
-            });
+            return Err(ArenaFull { requested: len, remaining: self.remaining() });
         }
         self.pos = end;
         Ok(&mut self.buf[start..end])

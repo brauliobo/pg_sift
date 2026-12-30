@@ -52,9 +52,8 @@ pub fn compute_att_sig(atts: &[StoreAttField<'_>]) -> u64 {
     let mut h = fnv_u64(FNV1A_OFFSET_BASIS, atts.len() as u64);
     for a in atts {
         let type_word = (u64::from(a.atttypid) << 32) | u64::from(a.atttypmod as u32);
-        let meta_word = (u64::from(a.attcollation) << 16)
-            | (u64::from(u8::from(a.attisdropped)) << 8)
-            | u64::from(a.attgenerated);
+        let meta_word =
+            (u64::from(a.attcollation) << 16) | (u64::from(u8::from(a.attisdropped)) << 8) | u64::from(a.attgenerated);
         h = fnv_u64(h, type_word);
         h = fnv_u64(h, meta_word);
         for &b in a.name {
@@ -84,14 +83,7 @@ pub struct StoreXactSlot {
 pub enum StoreXactLookup {
     Miss,
     Hit(usize),
-    NeedsVerify {
-        slot: usize,
-        handle: usize,
-        need_att: bool,
-        need_idx: bool,
-        att_sig: u64,
-        idx_sig: u64,
-    },
+    NeedsVerify { slot: usize, handle: usize, need_att: bool, need_idx: bool, att_sig: u64, idx_sig: u64 },
 }
 
 /// Fixed 8-slot transaction-local F2 store cache (`store_xact` in `store.c`).
@@ -126,13 +118,7 @@ impl StoreXactTable {
     }
 
     /// Probes from `start_slot` for `relid`.
-    pub fn find_from(
-        &self,
-        relid: u32,
-        att_gen: u64,
-        idx_gen: u64,
-        start_slot: usize,
-    ) -> StoreXactLookup {
+    pub fn find_from(&self, relid: u32, att_gen: u64, idx_gen: u64, start_slot: usize) -> StoreXactLookup {
         for i in start_slot..STORE_XACT_MAX {
             let x = &self.slots[i];
             if x.handle == 0 || x.relid != relid {
@@ -237,17 +223,11 @@ impl Default for JpathLocalCache {
 
 impl JpathLocalCache {
     pub fn new() -> Self {
-        Self {
-            slots: vec![JpathSlot::default(); JPATH_CACHE_SLOTS],
-            victim: 0,
-        }
+        Self { slots: vec![JpathSlot::default(); JPATH_CACHE_SLOTS], victim: 0 }
     }
 
     pub fn lookup(&self, key: &[u8]) -> Option<bool> {
-        self.slots
-            .iter()
-            .find(|s| s.valid && s.key.as_slice() == key)
-            .map(|s| s.covered)
+        self.slots.iter().find(|s| s.valid && s.key.as_slice() == key).map(|s| s.covered)
     }
 
     pub fn store(&mut self, key: &[u8], covered: bool) {

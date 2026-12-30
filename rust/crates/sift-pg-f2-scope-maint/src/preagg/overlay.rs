@@ -41,25 +41,16 @@ const fn value_code(kind: CondValKind) -> u8 {
 }
 pub(crate) unsafe fn sift_preagg_cond_op(name: *const c_char, swapped: bool) -> u8 {
     let name = (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) });
-    name.and_then(|n| comparison(n.to_bytes(), swapped))
-        .map_or(0, op_code)
+    name.and_then(|n| comparison(n.to_bytes(), swapped)).map_or(0, op_code)
 }
-pub(crate) fn sift_preagg_cond_value(
-    term: &mut SiftPreaggCondTerm,
-    store: u8,
-    ty: u8,
-    lit: &SiftCondLiteral,
-) -> bool {
+pub(crate) fn sift_preagg_cond_value(term: &mut SiftPreaggCondTerm, store: u8, ty: u8, lit: &SiftCondLiteral) -> bool {
     let (term, lit) = (&mut *term, &*lit);
     let bytes = unsafe { opt_slice(lit.s.cast::<u8>(), lit.len) };
     let literal = match lit.kind {
         1 => Literal::Int(lit.i),
         2 => Literal::Bool(lit.i != 0),
         3 => Literal::Temporal(lit.i),
-        4 => Literal::Numeral {
-            text: core::str::from_utf8(bytes).unwrap_or_default(),
-            value: lit.f,
-        },
+        4 => Literal::Numeral { text: core::str::from_utf8(bytes).unwrap_or_default(), value: lit.f },
         5 => Literal::Float(lit.f),
         6 => Literal::Text(bytes),
         _ => return false,
@@ -85,11 +76,7 @@ pub(crate) unsafe fn sift_preagg_merge_excluded(
     out: *mut u16,
 ) -> c_int {
     let (a, b, out) = unsafe {
-        (
-            opt_slice(a, na.max(0) as usize),
-            opt_slice(b, nb.max(0) as usize),
-            opt_slice_mut(out, PREAGG_DEAD_MAX),
-        )
+        (opt_slice(a, na.max(0) as usize), opt_slice(b, nb.max(0) as usize), opt_slice_mut(out, PREAGG_DEAD_MAX))
     };
     merge_excluded(a, b, nrows, out).map_or(-1, |n| n as i32)
 }
@@ -144,11 +131,7 @@ pub(crate) unsafe fn sift_preagg_quantile_record(
     if !record_exact(l.derived_gen, l.src_dv_gen, l.src_ndead, l.flags) {
         return false;
     }
-    let step = if granule_links {
-        decode_c_record(r).map_or(0, |r| r.granule_span())
-    } else {
-        1
-    };
+    let step = if granule_links { decode_c_record(r).map_or(0, |r| r.granule_span()) } else { 1 };
     *granule += step;
     *members += c_int::from(is_global_member(l.flags));
     step > 0
@@ -159,17 +142,13 @@ pub(crate) unsafe fn sift_preagg_quantile_global_covers(
     parts: c_int,
     linked_rows: u64,
 ) -> bool {
-    unsafe { global.as_ref() }
-        .is_some_and(|g| global_covers(members, parts, g.part.nrows, linked_rows))
+    unsafe { global.as_ref() }.is_some_and(|g| global_covers(members, parts, g.part.nrows, linked_rows))
 }
 pub(crate) fn sift_preagg_global_partial_carries(record: &SiftDerivedRecord, keep: bool) -> bool {
     let link = &record.link;
     carried_by_partial_step(link.src_gen, link.flags, keep)
 }
-pub(crate) unsafe fn sift_preagg_global_tally_add(
-    tally: *mut SiftGlobalTally,
-    record: &SiftDerivedRecord,
-) {
+pub(crate) unsafe fn sift_preagg_global_tally_add(tally: *mut SiftGlobalTally, record: &SiftDerivedRecord) {
     let (tally, r) = unsafe { (&mut *tally, record) };
     tally.add(r.part.nrows, r.part.nbytes, is_global_member(r.link.flags));
 }
@@ -189,13 +168,7 @@ pub(crate) fn sift_preagg_global_step(
     old_members: c_int,
     deltas: c_int,
 ) -> c_int {
-    let state = RootState {
-        incremental,
-        has_prior,
-        merge_only,
-        old_members,
-        deltas,
-    };
+    let state = RootState { incremental, has_prior, merge_only, old_members, deltas };
     tally.step(state) as i32
 }
 pub(crate) fn sift_preagg_global_merge_inputs(tally: &SiftGlobalTally, incremental: bool) -> c_int {

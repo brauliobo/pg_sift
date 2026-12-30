@@ -72,9 +72,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
                 fold_months_leaves(l1_mo, l1_sh, gcr.months, false)?;
             } else if !gcr.all.is_null() {
                 let allr = &*gcr.all;
-                if allr.has_time
-                    && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max))
-                {
+                if allr.has_time && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max)) {
                     fold_months_leaves(l1_mo, l1_sh, gcr.months, true)?;
                 }
             }
@@ -108,50 +106,22 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
             ensure_l1_excl(&v, &sp, k)?;
             let l1e = &mut *(&*k).l1_excl;
 
-            merge_gran_tables(
-                &mut l1e.all,
-                &mut l1e.months,
-                &mut l1e.days,
-                sh,
-                ht,
-                true,
-                gcr,
-            )?;
+            merge_gran_tables(&mut l1e.all, &mut l1e.months, &mut l1e.days, sh, ht, true, gcr)?;
         } else {
             let k_ref = &mut *k;
-            merge_gran_tables(
-                &mut k_ref.l1_all,
-                &mut k_ref.l1_months,
-                &mut k_ref.l1_days,
-                sh,
-                ht,
-                !rdm,
-                gcr,
-            )?;
+            merge_gran_tables(&mut k_ref.l1_all, &mut k_ref.l1_months, &mut k_ref.l1_days, sh, ht, !rdm, gcr)?;
             if ht && !gcr.months.is_null() {
                 if !rdm {
                 } else if !gcr.all.is_null() {
                     let allr = &*gcr.all;
-                    if allr.has_time
-                        && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max))
-                    {
+                    if allr.has_time && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max)) {
                         let min_mo = sift_scope_month_of(i64::MIN);
                         let ms_tab = &*gcr.months;
                         for entry in sift_pg_base::guard::opt_slice(ms_tab.e, ms_tab.n as usize) {
                             let mo = entry.month_id;
-                            let ms = if mo <= min_mo {
-                                i64::MIN
-                            } else {
-                                sift_scope_month_start(mo)
-                            };
+                            let ms = if mo <= min_mo { i64::MIN } else { sift_scope_month_start(mo) };
                             if !sift_day_time_ok(ms) {
-                                sift_rs_f2a_smonth_merge_cube(
-                                    &mut k_ref.l1_months,
-                                    sh,
-                                    mo,
-                                    &entry.cube,
-                                    gcr.map,
-                                )?;
+                                sift_rs_f2a_smonth_merge_cube(&mut k_ref.l1_months, sh, mo, &entry.cube, gcr.map)?;
                             }
                         }
                     }
@@ -206,16 +176,10 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
             sift_f2a_mcxt_reset(fold_cx);
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fold_cx);
-        let folds = palloc_in(
-            fold_cx,
-            size_of::<SiftMemberFoldC>() * (nuniq as usize),
-            true,
-        )
-        .cast::<SiftMemberFoldC>();
+        let folds = palloc_in(fold_cx, size_of::<SiftMemberFoldC>() * (nuniq as usize), true).cast::<SiftMemberFoldC>();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for rn in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
-            let mf =
-                &mut sift_pg_base::guard::opt_slice_mut(folds, nuniq as usize)[rn.uid as usize];
+            let mf = &mut sift_pg_base::guard::opt_slice_mut(folds, nuniq as usize)[rn.uid as usize];
             let is_excl = rn.excl != 0;
             let (all, mo, dy) = if is_excl {
                 (
@@ -231,11 +195,8 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                 )
             };
             mf.member = sift_pg_base::guard::opt_slice(rr.member, rr.n as usize)[rn.start as usize];
-            let (has_flag, cnt_slot) = if is_excl {
-                (&mut mf.has_excl, &mut mf.nexcl)
-            } else {
-                (&mut mf.has_inc, &mut mf.ninc)
-            };
+            let (has_flag, cnt_slot) =
+                if is_excl { (&mut mf.has_excl, &mut mf.nexcl) } else { (&mut mf.has_inc, &mut mf.ninc) };
             if !*has_flag {
                 status = scube_init_inner(all, sh);
                 if !status.is_ok() {
@@ -261,38 +222,16 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                 break;
             }
             if ht && !rr.time.is_null() {
-                let rids_ptr = crate::cube::build::cut::IDENTITY_RIDS
-                    .as_ptr()
-                    .add(start as usize);
+                let rids_ptr = crate::cube::build::cut::IDENTITY_RIDS.as_ptr().add(start as usize);
                 if is_excl || l1_meas || !rdm {
-                    status = sift_rs_f2a_smonth_add_rows(
-                        mo,
-                        sh,
-                        rows,
-                        rids_ptr,
-                        len,
-                        map,
-                        sp.bin_cut_ptr,
-                    );
+                    status = sift_rs_f2a_smonth_add_rows(mo, sh, rows, rids_ptr, len, map, sp.bin_cut_ptr);
                 } else {
                     for r in start..end {
                         if (rr.time_null.is_null()
-                            || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)
-                                [r as usize]
-                                == 0)
-                            && !sift_day_time_ok(
-                                sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[r as usize],
-                            )
+                            || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize] == 0)
+                            && !sift_day_time_ok(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[r as usize])
                         {
-                            status = sift_rs_f2a_smonth_add_rows(
-                                mo,
-                                sh,
-                                rows,
-                                &r,
-                                1,
-                                map,
-                                sp.bin_cut_ptr,
-                            );
+                            status = sift_rs_f2a_smonth_add_rows(mo, sh, rows, &r, 1, map, sp.bin_cut_ptr);
                             if !status.is_ok() {
                                 break;
                             }
@@ -302,8 +241,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                 if !status.is_ok() {
                     break;
                 }
-                status =
-                    sift_rs_f2a_sday_add_rows(dy, sh, &*rows, rids_ptr, len, map, sp.bin_cut_ptr);
+                status = sift_rs_f2a_sday_add_rows(dy, sh, &*rows, rids_ptr, len, map, sp.bin_cut_ptr);
                 if !status.is_ok() {
                     break;
                 }
@@ -354,33 +292,10 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
             sift_rs_f2a_sbld_cut_excl_l1_meas(b, k, rows, rids.as_ptr(), len, map)?;
         } else {
             let l1e = &mut *(&*k).l1_excl;
-            sift_rs_f2a_scube_add_rows(
-                &mut l1e.all,
-                rows,
-                rids.as_ptr(),
-                len,
-                map,
-                sp.bin_cut_ptr,
-            )?;
+            sift_rs_f2a_scube_add_rows(&mut l1e.all, rows, rids.as_ptr(), len, map, sp.bin_cut_ptr)?;
             if sp.time_leaf >= 0 {
-                sift_rs_f2a_smonth_add_rows(
-                    &mut l1e.months,
-                    sp.shape,
-                    rows,
-                    rids.as_ptr(),
-                    len,
-                    map,
-                    sp.bin_cut_ptr,
-                )?;
-                sift_rs_f2a_sday_add_rows(
-                    &mut l1e.days,
-                    sp.shape,
-                    &*rows,
-                    rids.as_ptr(),
-                    len,
-                    map,
-                    sp.bin_cut_ptr,
-                )?;
+                sift_rs_f2a_smonth_add_rows(&mut l1e.months, sp.shape, rows, rids.as_ptr(), len, map, sp.bin_cut_ptr)?;
+                sift_rs_f2a_sday_add_rows(&mut l1e.days, sp.shape, &*rows, rids.as_ptr(), len, map, sp.bin_cut_ptr)?;
             }
         }
         if sp.time_leaf >= 0 && !rr.time.is_null() {
@@ -388,8 +303,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
             let arr = k_ref.narrivals;
             for &rid in &rids[..(len as usize)] {
                 if rr.time_null.is_null()
-                    || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[rid as usize]
-                        == 0
+                    || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[rid as usize] == 0
                 {
                     let ts = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[rid as usize];
                     sift_rs_f2a_mmap_add(&mut k_ref.mmap, sift_scope_month_of(ts), arr)?;
@@ -423,33 +337,14 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
         sift_rs_f2a_scube_add_rows(&mut l1e.all, rows, sel, nsel, ptr::null(), sp.bin_cut_ptr)?;
         if sp.time_leaf >= 0 {
             sift_rs_f2a_smonth_add_rows(&mut l2e.months, sh, rows, sel, nsel, map, sp.bin_cut_ptr)?;
-            sift_rs_f2a_sday_add_rows(
-                &mut l1e.days,
-                l1_sh,
-                &*rows,
-                sel,
-                nsel,
-                ptr::null(),
-                sp.bin_cut_ptr,
-            )?;
+            sift_rs_f2a_sday_add_rows(&mut l1e.days, l1_sh, &*rows, sel, nsel, ptr::null(), sp.bin_cut_ptr)?;
             if !rr.time.is_null() {
                 for &er in sift_pg_base::guard::opt_slice(sel, nsel as usize) {
                     if (rr.time_null.is_null()
-                        || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[er as usize]
-                            == 0)
-                        && !sift_day_time_ok(
-                            sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[er as usize],
-                        )
+                        || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[er as usize] == 0)
+                        && !sift_day_time_ok(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[er as usize])
                     {
-                        sift_rs_f2a_smonth_add_rows(
-                            &mut l1e.months,
-                            l1_sh,
-                            rows,
-                            &er,
-                            1,
-                            ptr::null(),
-                            sp.bin_cut_ptr,
-                        )?;
+                        sift_rs_f2a_smonth_add_rows(&mut l1e.months, l1_sh, rows, &er, 1, ptr::null(), sp.bin_cut_ptr)?;
                     }
                 }
             }
@@ -463,9 +358,7 @@ fn meas_mask_from_ne_bytes(b: [u8; size_of::<SiftMeasMaskC>()]) -> SiftMeasMaskC
     let mut hi = [0u8; 8];
     lo.copy_from_slice(&b[0..8]);
     hi.copy_from_slice(&b[8..16]);
-    SiftMeasMaskC {
-        w: [u64::from_ne_bytes(lo), u64::from_ne_bytes(hi)],
-    }
+    SiftMeasMaskC { w: [u64::from_ne_bytes(lo), u64::from_ne_bytes(hi)] }
 }
 struct MonthAddCursor {
     cur_mid: Option<i32>,
@@ -477,13 +370,7 @@ struct MonthAddCursor {
 impl MonthAddCursor {
     #[inline]
     fn new() -> Self {
-        Self {
-            cur_mid: None,
-            cur_c: ptr::null_mut(),
-            cur_flat: false,
-            cur_before: 0,
-            cur_nl: SiftMeasMaskC::default(),
-        }
+        Self { cur_mid: None, cur_c: ptr::null_mut(), cur_flat: false, cur_before: 0, cur_nl: SiftMeasMaskC::default() }
     }
     #[inline]
     unsafe fn flush(&mut self, t: *mut SiftScopeMonthTableC) {
@@ -496,8 +383,7 @@ impl MonthAddCursor {
                         let materialized = crate::f2::cube::extrema::mm_popcount(self.cur_nl)
                             .saturating_sub(crate::f2::cube::extrema::mm_popcount(nl_after));
                         tr.bytes = tr.bytes.wrapping_add(
-                            (materialized as usize)
-                                * size_of::<crate::f2::cube::abi::SiftScopeLeafAggC>(),
+                            (materialized as usize) * size_of::<crate::f2::cube::abi::SiftScopeLeafAggC>(),
                         );
                     }
                 } else {
@@ -547,11 +433,7 @@ unsafe fn sday_add_row_direct(
 ) {
     unsafe {
         let nm = usize::from(t.shape.nmeas);
-        let leaf = if nm > 0 {
-            t.meas.add((de.slot as usize) * nm)
-        } else {
-            ptr::null_mut()
-        };
+        let leaf = if nm > 0 { t.meas.add((de.slot as usize) * nm) } else { ptr::null_mut() };
         let leaf_s = sift_pg_base::guard::opt_slice_mut(leaf, nm);
         for m in 0..nm {
             let l = &mut leaf_s[m];
@@ -563,14 +445,7 @@ unsafe fn sday_add_row_direct(
                 l.nnull += 1;
                 continue;
             }
-            crate::f2::cube::extrema::leaf_add_val(
-                &t.shape,
-                bin_cut,
-                l,
-                m as u32,
-                de.row_count == l.nnull,
-                *r.meas[m],
-            );
+            crate::f2::cube::extrema::leaf_add_val(&t.shape, bin_cut, l, m as u32, de.row_count == l.nnull, *r.meas[m]);
         }
         let (mut tnn, mut tlo) = (u64::from(de.time_nn), u64::from(de.time_min_cnt));
         let mut thi = u64::from(de.time_max_cnt);
@@ -607,10 +482,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
         let l1_meas = sbld_l1_meas_only(&sp);
         let ht = sp.time_leaf >= 0;
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-        let buf = sift_pg_base::guard::opt_slice(
-            kr.l1_rows.data.cast::<u8>(),
-            kr.l1_rows.len.max(0) as usize,
-        );
+        let buf = sift_pg_base::guard::opt_slice(kr.l1_rows.data.cast::<u8>(), kr.l1_rows.len.max(0) as usize);
         let mut c = WireSlice::new(buf);
         let mut ts = 0i64;
         let mut dim_v = [0i64; SIFT_SCOPE_DIMS_CAP];
@@ -674,38 +546,27 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
                 }
             }
             if c.bad {
-                status = Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope build: truncated L1 row buffer",
-                ));
+                status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: truncated L1 row buffer"));
                 break;
             }
             sr.n = 1;
-            if let Err(e) = scube_add_row_inner(&mut kr.l1_all, sr, 0, ptr::null(), sp.bin_cut_ptr)
-            {
+            if let Err(e) = scube_add_row_inner(&mut kr.l1_all, sr, 0, ptr::null(), sp.bin_cut_ptr) {
                 status = Err(e);
                 break;
             }
-            if l1_meas
-                && let Err(e) =
-                    scube_add_row_inner(&mut kr.l2_all, sr, 0, ptr::null(), sp.bin_cut_ptr)
-            {
+            if l1_meas && let Err(e) = scube_add_row_inner(&mut kr.l2_all, sr, 0, ptr::null(), sp.bin_cut_ptr) {
                 status = Err(e);
                 break;
             }
             if ht && has_t {
                 let mid = sift_scope_month_of(ts);
                 let day_ok = sift_day_time_ok(ts);
-                if l1_meas
-                    && let Err(e) =
-                        l2_mo_cur.add_row(&mut kr.l2_months, sh, mid, sr, sp.bin_cut_ptr)
-                {
+                if l1_meas && let Err(e) = l2_mo_cur.add_row(&mut kr.l2_months, sh, mid, sr, sp.bin_cut_ptr) {
                     status = Err(e);
                     break;
                 }
                 if (!rdm || !day_ok)
-                    && let Err(e) =
-                        l1_mo_cur.add_row(&mut kr.l1_months, l1_sh, mid, sr, sp.bin_cut_ptr)
+                    && let Err(e) = l1_mo_cur.add_row(&mut kr.l1_months, l1_sh, mid, sr, sp.bin_cut_ptr)
                 {
                     status = Err(e);
                     break;
@@ -713,13 +574,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
                 if day_ok {
                     let did = crate::f2::cube::dayblock::sift_scope_day_of(ts);
                     if cur_day_id == Some(did) && !cur_day_entry.is_null() {
-                        sday_add_row_direct(
-                            &kr.l1_days,
-                            &mut *cur_day_entry,
-                            sr,
-                            ts,
-                            sp.bin_cut_ptr,
-                        );
+                        sday_add_row_direct(&kr.l1_days, &mut *cur_day_entry, sr, ts, sp.bin_cut_ptr);
                     } else {
                         if let Err(e) = sift_rs_f2a_sday_add_rows(
                             &mut kr.l1_days,
@@ -748,11 +603,8 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
         l1_mo_cur.flush(&mut kr.l1_months);
         status?;
         let budget = *v.budget;
-        let keep_cap = if budget < 2 * SIFT_L1_ROWBUF_FOLD_SMALL {
-            BLCKSZ.max(budget / 16)
-        } else {
-            SIFT_L1_ROWBUF_KEEP
-        };
+        let keep_cap =
+            if budget < 2 * SIFT_L1_ROWBUF_FOLD_SMALL { BLCKSZ.max(budget / 16) } else { SIFT_L1_ROWBUF_KEEP };
         if (kr.l1_rows.maxlen as usize) > keep_cap {
             pfree(kr.l1_rows.data);
             kr.l1_rows = StringInfoDataC::default();

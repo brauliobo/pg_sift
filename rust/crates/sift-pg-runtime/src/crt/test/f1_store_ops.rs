@@ -1,9 +1,8 @@
 use crate::crt::test::TestRelation;
 use crate::crt::test::f1_store::prelude::*;
 use crate::crt::test::f1_store::{
-    SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, close_rel, find_segment_rs,
-    maint_lock, maint_unlock, open_index, read_segment_rs, sleep_ms_rs, write_test_segment_rs,
-    wt_finish_ct, wt_open_ct,
+    SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, close_rel, find_segment_rs, maint_lock, maint_unlock,
+    open_index, read_segment_rs, sleep_ms_rs, write_test_segment_rs, wt_finish_ct, wt_open_ct,
 };
 use crate::f1::store::host::{InspectRuntime, StoreCallback};
 use core::ffi::c_void;
@@ -87,10 +86,7 @@ pub(crate) fn seg_drop_rs(index: *mut sift_abi::HostRel, mut generation: u64) ->
             return Ok(());
         };
         let mut rel = Vec::with_capacity(seg.extents.len() + 1);
-        rel.push(CSiftExtent {
-            start: seg.header,
-            nblocks: 1,
-        });
+        rel.push(CSiftExtent { start: seg.header, nblocks: 1 });
         for &e in &seg.extents {
             rel.push(e);
             blocks += i64::from(e.nblocks);
@@ -113,45 +109,30 @@ pub(crate) fn sweep_rs(index: *mut sift_abi::HostRel) -> CtResult<i64> {
     unsafe {
         maint_lock(index, true)?;
         let mut orphans = ptr::null_mut();
-        if let Err(e) = host_result!(sift_rs_r3_store_orphans(
-            index,
-            ptr::null_mut(),
-            &mut orphans,
-        )) {
+        if let Err(e) = host_result!(sift_rs_r3_store_orphans(index, ptr::null_mut(), &mut orphans,)) {
             maint_unlock(index, true);
             return Err(e);
         }
         let (mut n, mut ext) = (0i32, ptr::null_mut());
-        let r = host_result!(sift_rs_r3_store_block_extents(orphans, &mut n, &mut ext)).and_then(
-            |()| {
-                let mut blocks = 0i64;
-                for i in 0..n.max(0) as usize {
-                    blocks += i64::from((*ext.add(i)).nblocks);
-                }
-                if n > 0 {
-                    let chg = CSiftDirChange {
-                        release: ext,
-                        nrelease: n,
-                        extra: INVALID_BUFFER,
-                        ..CSiftDirChange::default()
-                    };
-                    host_result!(dir_update_rs(index, &chg))?;
-                }
-                Ok(blocks)
-            },
-        );
+        let r = host_result!(sift_rs_r3_store_block_extents(orphans, &mut n, &mut ext)).and_then(|()| {
+            let mut blocks = 0i64;
+            for i in 0..n.max(0) as usize {
+                blocks += i64::from((*ext.add(i)).nblocks);
+            }
+            if n > 0 {
+                let chg =
+                    CSiftDirChange { release: ext, nrelease: n, extra: INVALID_BUFFER, ..CSiftDirChange::default() };
+                host_result!(dir_update_rs(index, &chg))?;
+            }
+            Ok(blocks)
+        });
         bms_free(orphans.cast());
         sift_pg_base::guard::free_opt(ext);
         maint_unlock(index, true);
         r
     }
 }
-pub(crate) fn alloc_many_rs(
-    index: *mut sift_abi::HostRel,
-    nblocks: u32,
-    count: i32,
-    release: i32,
-) -> CtResult<u32> {
+pub(crate) fn alloc_many_rs(index: *mut sift_abi::HostRel, nblocks: u32, count: i32, release: i32) -> CtResult<u32> {
     unsafe {
         maint_lock(index, false)?;
         let res = (|| -> CtResult<u32> {
@@ -162,19 +143,8 @@ pub(crate) fn alloc_many_rs(
             let mut ext = Vec::with_capacity(count.max(0) as usize);
             for _ in 0..count.max(0) {
                 let mut start = INVALID_BLOCK_NUMBER;
-                let bptr = if locked {
-                    bufs.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                };
-                sift_rs_f1_alloc_extent(
-                    index,
-                    nblocks,
-                    SIFT_PT_DATA,
-                    generation,
-                    bptr,
-                    &mut start,
-                )?;
+                let bptr = if locked { bufs.as_mut_ptr() } else { ptr::null_mut() };
+                sift_rs_f1_alloc_extent(index, nblocks, SIFT_PT_DATA, generation, bptr, &mut start)?;
                 if locked {
                     for &b in &bufs[..nblocks as usize] {
                         UnlockReleaseBuffer(b);
@@ -209,23 +179,13 @@ pub(super) fn tomb_pjdir_head(rel: *mut sift_abi::HostRel) -> CtResult<u32> {
         let mut snap = ptr::null_mut();
         host_result!(dir_read_rs(rel, true, ptr::null(), &mut snap))?;
         let ep = sift_tomb_find_seg(snap.cast());
-        let hdr_blk = if ep.is_null() {
-            None
-        } else {
-            Some((*ep).header_blk)
-        };
+        let hdr_blk = if ep.is_null() { None } else { Some((*ep).header_blk) };
         sift_dir_free(snap);
         let Some(hblk) = hdr_blk else {
             return Ok(INVALID_BLOCK_NUMBER);
         };
         let (mut hb, mut hp) = (INVALID_BUFFER, ptr::null_mut());
-        host_result!(lane_read_locked_rs(
-            rel,
-            hblk,
-            PG_BUF_SHARE as i32,
-            &mut hb,
-            &mut hp,
-        ))?;
+        host_result!(lane_read_locked_rs(rel, hblk, PG_BUF_SHARE as i32, &mut hb, &mut hp,))?;
         let dh = (*lane_hdr_ptr(hp)).lanes[SIFT_TOMB_DIR_LANE].head;
         UnlockReleaseBuffer(hb);
         Ok(dh)
@@ -243,13 +203,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
                 return Err(ct_err("negative size"));
             }
-            let r = seg_write_rs(
-                idx.cast(),
-                nb as u64,
-                seed as u64,
-                piece as u32,
-                align as u32,
-            );
+            let r = seg_write_rs(idx.cast(), nb as u64, seed as u64, piece as u32, align as u32);
             close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
             r.map(Some)
         }
@@ -308,22 +262,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
                 return Err(e);
             }
-            let gens: Vec<u64> = unsafe { (*snap).segs_slice() }
-                .iter()
-                .map(|s| s.generation)
-                .collect();
+            let gens: Vec<u64> = unsafe { (*snap).segs_slice() }.iter().map(|s| s.generation).collect();
             unsafe { sift_dir_free(snap) };
             for g in gens {
                 if let Some(seg) = find_segment_rs(idx.cast(), g)? {
                     srf_put(
                         fc,
-                        &[
-                            seg.generation,
-                            u64::from(seg.header),
-                            seg.size,
-                            seg.payload,
-                            seg.extents.len() as u64,
-                        ],
+                        &[seg.generation, u64::from(seg.header), seg.size, seg.payload, seg.extents.len() as u64],
                         &[false; 5],
                     )?;
                 }
@@ -353,10 +298,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             res_row(fc, &vals, &[false; 3]).map(Some)
         }
         21 => {
-            let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
-                    .try_run()?
-            };
+            let oa = unsafe { pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).try_run()? };
             let rel = oa.p0;
             let dh = tomb_pjdir_head(rel.cast())?;
             let mut nblks = 0u32;
@@ -389,15 +331,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             if dh != INVALID_BLOCK_NUMBER {
                 let mut db = INVALID_BUFFER;
                 let mut p = ptr::null_mut();
-                if host_result!(lane_read_locked_rs(
-                    rel.cast(),
-                    dh,
-                    PG_BUF_SHARE as i32,
-                    &mut db,
-                    &mut p,
-                ))
-                .is_ok()
-                {
+                if host_result!(lane_read_locked_rs(rel.cast(), dh, PG_BUF_SHARE as i32, &mut db, &mut p,)).is_ok() {
                     unsafe {
                         let d = p.add(SIFT_PAGE_DATA_OFFSET);
                         nr = ptr::read_unaligned(d.add(4).cast::<u16>());
@@ -413,39 +347,19 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 }
             }
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK)?;
-            res_row(
-                fc,
-                &[
-                    u64::from(mn),
-                    u64::from(mg),
-                    u64::from(vr),
-                    u64::from(nr),
-                    u64::from(ok),
-                ],
-                &[false; 5],
-            )
-            .map(Some)
+            res_row(fc, &[u64::from(mn), u64::from(mg), u64::from(vr), u64::from(nr), u64::from(ok)], &[false; 5])
+                .map(Some)
         }
         22 => {
-            let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK)
-                    .try_run()?
-            };
+            let oa =
+                unsafe { pg_leaf!(TestRelation; n1: fc_oid(fc, 0)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK).try_run()? };
             let rel = oa.p0;
             let dh = tomb_pjdir_head(rel.cast())?;
             let mut fl = false;
             if dh != INVALID_BLOCK_NUMBER {
                 let mut db = INVALID_BUFFER;
                 let mut p = ptr::null_mut();
-                if host_result!(lane_read_locked_rs(
-                    rel.cast(),
-                    dh,
-                    PG_BUF_EXCL as i32,
-                    &mut db,
-                    &mut p,
-                ))
-                .is_ok()
-                {
+                if host_result!(lane_read_locked_rs(rel.cast(), dh, PG_BUF_EXCL as i32, &mut db, &mut p,)).is_ok() {
                     let mut qa = InspectRuntime::default();
                     qa.n0 = 21;
                     qa.p0 = p.cast();

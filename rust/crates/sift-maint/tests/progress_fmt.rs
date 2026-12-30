@@ -1,22 +1,16 @@
 #![forbid(unsafe_code)]
 
 use sift_maint::progress_fmt::{
-    ProgressNoticeView, apply_cache_delta, clamp_scan_budget, format_progress_notice,
-    format_reason_mask, merge_counter, pages_to_bytes, pick_oldest_victim,
+    ProgressNoticeView, apply_cache_delta, clamp_scan_budget, format_progress_notice, format_reason_mask,
+    merge_counter, pages_to_bytes, pick_oldest_victim,
 };
 
 #[test]
 fn format_reason_mask_rebuild_and_defer() {
     assert_eq!(format_reason_mask(0, false), ("none".to_owned(), 0));
     assert_eq!(format_reason_mask(0, true), ("none".to_owned(), 0));
-    assert_eq!(
-        format_reason_mask(0b0000_0101, false),
-        ("new_part+unsettled_dv".to_owned(), 2)
-    );
-    assert_eq!(
-        format_reason_mask(0b1111, true),
-        ("budget+lock_waiter+cursor+unsettled_carry".to_owned(), 4)
-    );
+    assert_eq!(format_reason_mask(0b0000_0101, false), ("new_part+unsettled_dv".to_owned(), 2));
+    assert_eq!(format_reason_mask(0b1111, true), ("budget+lock_waiter+cursor+unsettled_carry".to_owned(), 4));
 }
 
 #[test]
@@ -36,17 +30,9 @@ fn merge_counter_and_pages_to_bytes_handle_overflow() {
 
 #[test]
 fn format_progress_notice_starting_and_completed_phases() {
-    let start = ProgressNoticeView {
-        name: "idx_events",
-        job: "build",
-        phase_seq: 0,
-        next: Some("scan"),
-        ..Default::default()
-    };
-    assert_eq!(
-        format_progress_notice(&start),
-        "sift: idx_events build: starting scan"
-    );
+    let start =
+        ProgressNoticeView { name: "idx_events", job: "build", phase_seq: 0, next: Some("scan"), ..Default::default() };
+    assert_eq!(format_progress_notice(&start), "sift: idx_events build: starting scan");
 
     let scan_done = ProgressNoticeView {
         name: "idx_events",

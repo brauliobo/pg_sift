@@ -22,31 +22,16 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
     snap: *mut sift_abi::HostSnap,
 ) -> *mut SiftPendDelIndex {
     unsafe {
-        crate::common::tbl_pg_ptr(rel, || {
-            crate::leaf::mvcc::pending_index_head_res(rel, part_id, pd_head, snap)
-        })
-        .cast()
+        crate::common::tbl_pg_ptr(rel, || crate::leaf::mvcc::pending_index_head_res(rel, part_id, pd_head, snap)).cast()
     }
 }
-pub unsafe fn sift_tbl_f2_vis_row(
-    v: *mut c_void,
-    gb: *mut c_void,
-    row: u16,
-    pdel: *const c_void,
-) -> bool {
+pub unsafe fn sift_tbl_f2_vis_row(v: *mut c_void, gb: *mut c_void, row: u16, pdel: *const c_void) -> bool {
     unsafe {
         let rel = vis_rel(v.cast());
-        crate::common::tbl_pg_val(rel.cast(), || {
-            crate::f2::mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel)
-        })
+        crate::common::tbl_pg_val(rel.cast(), || crate::f2::mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel))
     }
 }
-pub unsafe fn sift_tbl_f2_vis_granule(
-    v: *mut c_void,
-    gb: *mut c_void,
-    pdel: *const c_void,
-    sel: *mut u64,
-) -> u16 {
+pub unsafe fn sift_tbl_f2_vis_granule(v: *mut c_void, gb: *mut c_void, pdel: *const c_void, sel: *mut u64) -> u16 {
     unsafe {
         let rel = vis_rel(v.cast());
         crate::common::tbl_pg_out(rel.cast(), 0u16, |out| {
@@ -54,26 +39,15 @@ pub unsafe fn sift_tbl_f2_vis_granule(
         })
     }
 }
-pub unsafe fn sift_tbl_f2_predicate_scan(
-    rel: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
-) {
-    unsafe {
-        crate::common::tbl_pg_void(rel, || {
-            crate::f2::mvcc::sift_rs_tbl_f2_predicate_scan(rel, snap)
-        })
-    }
+pub unsafe fn sift_tbl_f2_predicate_scan(rel: *mut sift_abi::HostRel, snap: *mut sift_abi::HostSnap) {
+    unsafe { crate::common::tbl_pg_void(rel, || crate::f2::mvcc::sift_rs_tbl_f2_predicate_scan(rel, snap)) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
     rel: *mut sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
-    unsafe {
-        crate::common::tbl_pg_out(rel, false, |out| {
-            crate::leaf::mvcc::tuple_satisfies_try(rel, slot, snap, out)
-        })
-    }
+    unsafe { crate::common::tbl_pg_out(rel, false, |out| crate::leaf::mvcc::tuple_satisfies_try(rel, slot, snap, out)) }
 }
 /* ---- chain cache ---- */
 /* ---- granule / frame / row-pack cache ---- */
@@ -119,11 +93,7 @@ pub unsafe fn sift_f2_gcache_cell_f8(
         })
     }
 }
-pub unsafe fn sift_f2_gcache_row_pack_block(
-    rel: *mut sift_abi::HostRel,
-    pin: *mut c_void,
-    blk: u32,
-) -> *const c_void {
+pub unsafe fn sift_f2_gcache_row_pack_block(rel: *mut sift_abi::HostRel, pin: *mut c_void, blk: u32) -> *const c_void {
     unsafe {
         crate::common::tbl_pg_out(rel, ptr::null(), |out| {
             crate::f2::gcache_fb::sift_rs_f2_gcache_row_pack_block(rel, pin, blk, out)

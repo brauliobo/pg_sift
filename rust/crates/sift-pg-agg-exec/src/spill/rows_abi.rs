@@ -3,16 +3,19 @@ pub use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 pub use sift_abi::agg::{
-    SAGG_C_TEXT, SAGG_MAX, SAGG_MIN, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32,
-    SVEC_I64, SVEC_NUM64, SVEC_NUM256, SVEC_STRVIEW,
+    SAGG_C_TEXT, SAGG_MAX, SAGG_MIN, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64,
+    SVEC_NUM256, SVEC_STRVIEW,
 };
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 pub use sift_abi::pg::BLCKSZ;
-pub use sift_agg_exec::spill_rows_wire_types::{AGGA_SUM_F64_ROW, ROW_FIXED, ROW_FLAGS, ROW_HASH, ROW_MAX_LEVEL, ROW_NAN, ROW_PARTS, ROW_STAGE, ROW_STAGE_MIN, ROW_TAG_SHIFT, ROW_VALID, RowHead, SORT_HEAD};
+pub use sift_agg_exec::spill_rows_wire_types::{
+    AGGA_SUM_F64_ROW, ROW_FIXED, ROW_FLAGS, ROW_HASH, ROW_MAX_LEVEL, ROW_NAN, ROW_PARTS, ROW_STAGE, ROW_STAGE_MIN,
+    ROW_TAG_SHIFT, ROW_VALID, RowHead, SORT_HEAD,
+};
 pub use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub const VEC_BYTES: usize = SIFT_VEC_LEN * 32 + SIFT_VEC_PAD + SIFT_VEC_ALIGN;
-pub use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 pub use crate::consts::{AGG_RESET_RECYCLE, SIFT_GPU_OFF};
+pub use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftHugeBytes {
@@ -47,11 +50,7 @@ pub struct RowInput {
 }
 impl Default for RowInput {
     fn default() -> Self {
-        Self {
-            head: RowHead::default(),
-            payload: ptr::null(),
-            len: 0,
-        }
+        Self { head: RowHead::default(), payload: ptr::null(), len: 0 }
     }
 }
 #[repr(C)]
@@ -64,12 +63,7 @@ pub struct RowFile {
 }
 impl Default for RowFile {
     fn default() -> Self {
-        Self {
-            file: ptr::null_mut(),
-            level: 0,
-            rows: 0,
-            sort: false,
-        }
+        Self { file: ptr::null_mut(), level: 0, rows: 0, sort: false }
     }
 }
 #[repr(C)]
@@ -114,30 +108,20 @@ pub struct AggRows {
 pub use crate::host::genkeys_sift_agg_genkeys_is as sift_agg_genkeys_is;
 pub use crate::spill::group_abi::sift_r3_sp_agg_class;
 #[inline]
-pub unsafe fn sift_agg_genkeys_vec_hash(
-    gk: *const c_void,
-    k: c_int,
-    v: *const c_void,
-    r: u16,
-) -> u32 {
+pub unsafe fn sift_agg_genkeys_vec_hash(gk: *const c_void, k: c_int, v: *const c_void, r: u16) -> u32 {
     unsafe { crate::host::sift_agg_genkeys_vec_hash(gk.cast_mut(), k, v.cast(), r) }
 }
 pub use crate::leaf::{
     sift_r3_rw_acc_op, sift_r3_rw_buffile_read_rec, sift_r3_rw_free_resources, sift_r3_rw_gpu_mode,
     sift_r3_rw_group_finish, sift_r3_rw_hbytes_align, sift_r3_rw_held_next, sift_r3_rw_hold_groups,
     sift_r3_rw_put_datum_byref, sift_r3_rw_row_prepare, sift_r3_rw_sort_begin, sift_r3_rw_sort_end,
-    sift_r3_rw_sort_get_bytea, sift_r3_rw_sort_perform, sift_r3_rw_sort_put_bytea,
-    sift_r3_rw_spec_nvec, sift_r3_rw_update_set, sift_r3_sp_hbytes_put,
-    sift_r3_sp_hbytes_room_zero,
+    sift_r3_rw_sort_get_bytea, sift_r3_rw_sort_perform, sift_r3_rw_sort_put_bytea, sift_r3_rw_spec_nvec,
+    sift_r3_rw_update_set, sift_r3_sp_hbytes_put, sift_r3_sp_hbytes_room_zero,
 };
 pub use crate::spill::group_abi::{aggk_hash1, set_at, set_at_mut};
 #[inline]
 pub fn prevpower2_32(x: u32) -> u32 {
-    if x == 0 {
-        0
-    } else {
-        1u32 << (31 - x.leading_zeros())
-    }
+    if x == 0 { 0 } else { 1u32 << (31 - x.leading_zeros()) }
 }
 #[inline]
 pub fn vec_cell_size(t: i32) -> usize {
@@ -180,11 +164,7 @@ pub unsafe fn vec_int(vv: &SiftVec, r: u16) -> i64 {
 #[inline]
 pub unsafe fn strview_bytes(s: *const SiftStrView) -> *const u8 {
     unsafe {
-        if (*s).len <= 12 {
-            s.cast::<u8>().add(4)
-        } else {
-            crate::abi::pg_leaves::u64_p::<u8>((*s).u).cast_const()
-        }
+        if (*s).len <= 12 { s.cast::<u8>().add(4) } else { crate::abi::pg_leaves::u64_p::<u8>((*s).u).cast_const() }
     }
 }
 #[inline]

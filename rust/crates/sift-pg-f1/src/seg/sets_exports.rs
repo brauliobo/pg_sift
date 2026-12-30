@@ -2,12 +2,12 @@ use crate::core::ctest::SiftCTestC;
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::core::seg_read_impl;
 use crate::seg::sets::{
-    crun_bytes, cseg_prune_sets_impl, cseg_run_impl, cseg_set_impl, hll_leaf_impl,
-    seg_ktab_span_impl, seg_set_leaf_impl,
+    crun_bytes, cseg_prune_sets_impl, cseg_run_impl, cseg_set_impl, hll_leaf_impl, seg_ktab_span_impl,
+    seg_set_leaf_impl,
 };
 use crate::seg::{
-    SIFT_CRUN_HDR, SIFT_CSET_PLIST_K, SIFT_CSET_PRES_K, SIFT_CSET_RUNS_K, SiftCHeadEntC,
-    SiftCPresenceC, SiftColSegmentC, seg_corrupt,
+    SIFT_CRUN_HDR, SIFT_CSET_PLIST_K, SIFT_CSET_PRES_K, SIFT_CSET_RUNS_K, SiftCHeadEntC, SiftCPresenceC,
+    SiftColSegmentC, seg_corrupt,
 };
 use crate::table::col::ktab::sift_ktab_decode;
 use crate::table::col::runs::{SiftCRunC, sift_crun_head_counts, sift_crun_total};
@@ -46,19 +46,10 @@ pub(crate) unsafe fn sift_rs_cseg_presence(
         }
         let mut cs = SiftCSetC::default();
         if !sift_cset_open(blob, blen, &mut cs) {
-            return Err(seg_corrupt(format!(
-                "The small-set summary of leaf {col} in unit {u} is malformed."
-            )));
+            return Err(seg_corrupt(format!("The small-set summary of leaf {col} in unit {u} is malformed.")));
         }
         let pr = &mut *p;
-        *pr = SiftCPresenceC {
-            wbase: 0,
-            nwords: 0,
-            words: ptr::null(),
-            nkeys: 0,
-            _pad: 0,
-            keys: ptr::null_mut(),
-        };
+        *pr = SiftCPresenceC { wbase: 0, nwords: 0, words: ptr::null(), nkeys: 0, _pad: 0, keys: ptr::null_mut() };
         if cs.kind == SIFT_CSET_PLIST_K || cs.kind == SIFT_CSET_RUNS_K {
             pr.nkeys = cs.n;
             pr.keys = host_alloc(ptr::null_mut(), (cs.n as usize).max(1) * 8, 8, false).cast();
@@ -103,9 +94,7 @@ pub(crate) unsafe fn sift_rs_cseg_hll(
             "sketches",
         )?;
         if !blob.is_null() && !sift_hll_check(blob, *len) {
-            return Err(seg_corrupt(format!(
-                "The sketch of leaf {col} in unit {u} is malformed."
-            )));
+            return Err(seg_corrupt(format!("The sketch of leaf {col} in unit {u} is malformed.")));
         }
         *out = blob;
         Ok(())
@@ -128,31 +117,17 @@ pub unsafe fn sift_rs_cseg_ktab(
             let mut buf = vec![0u8; len as usize];
             seg_read_impl(seg, off, len as usize, buf.as_mut_ptr())?;
             let ncols = (*s.schema).ncols as usize;
-            let dim: *mut *mut SiftCHistDimC = host_alloc(
-                s.mcxt,
-                ncols.max(1) * size_of::<*mut SiftCHistDimC>(),
-                8,
-                true,
-            )
-            .cast();
+            let dim: *mut *mut SiftCHistDimC =
+                host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut SiftCHistDimC>(), 8, true).cast();
             let mut at = 0usize;
             loop {
                 if at >= (len as usize) {
                     break;
                 }
-                let d: *mut SiftCHistDimC =
-                    host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false).cast();
-                let n = sift_ktab_decode(
-                    s.schema,
-                    buf.as_ptr().add(at),
-                    ((len as usize) - at) as u32,
-                    s.mcxt,
-                    d,
-                );
+                let d: *mut SiftCHistDimC = host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false).cast();
+                let n = sift_ktab_decode(s.schema, buf.as_ptr().add(at), ((len as usize) - at) as u32, s.mcxt, d);
                 if n == 0 || !(*dim.add((*d).leaf as usize)).is_null() {
-                    return Err(seg_corrupt(format!(
-                        "The key table at {at} of the section is malformed."
-                    )));
+                    return Err(seg_corrupt(format!("The key table at {at} of the section is malformed.")));
                 }
                 *dim.add((*d).leaf as usize) = d;
                 at += n as usize;

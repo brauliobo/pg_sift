@@ -6,21 +6,18 @@ use crate::f2::storage::compact::xform::gc::{
     sift_rs_xform_move_event_full, sift_rs_xform_part_blocks_full, sift_rs_xform_prune_full,
 };
 use crate::f2::storage::compact::xform::log::{
-    CSiftTransformPrepared, CSiftU64SetPrefix, sift_rs_xform_encode_inline_full,
-    sift_rs_xform_finish_prepared, sift_rs_xform_prepare_batch_full,
+    CSiftTransformPrepared, CSiftU64SetPrefix, sift_rs_xform_encode_inline_full, sift_rs_xform_finish_prepared,
+    sift_rs_xform_prepare_batch_full,
 };
 use crate::f2::storage::compact::xform::ops::sift_rs_xform_max_seq_at_ver;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 pub(crate) use crate::storage::compact::runner::xform_rcache_api::{
-    find_lineage_ref_try, note_full_sort, note_root_read, note_root_write, open_part_try,
-    parse_root_bytes_try, part_blocks_raw_try, rcache_install_or_invalidate, rcache_install_try,
-    rcache_lookup_part_try, rcache_lookup_try, read_meta_dir_try, read_root_try, read_sec_raw_try,
-    with_scratch_mcxt,
+    find_lineage_ref_try, note_full_sort, note_root_read, note_root_write, open_part_try, parse_root_bytes_try,
+    part_blocks_raw_try, rcache_install_or_invalidate, rcache_install_try, rcache_lookup_part_try, rcache_lookup_try,
+    read_meta_dir_try, read_root_try, read_sec_raw_try, with_scratch_mcxt,
 };
-pub use crate::storage::compact::runner::xform_rcache_api::{
-    sift_transform_read_root, sift_transform_root_free,
-};
+pub use crate::storage::compact::runner::xform_rcache_api::{sift_transform_read_root, sift_transform_root_free};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -63,9 +60,7 @@ pub unsafe fn sift_transform_read_part_event(
     unsafe {
         pg_result_out(rel, false, |ok| {
             if out.is_null() {
-                return Err(crate::f2::storage::common::invalid_err(
-                    "null read_part_ev arg",
-                ));
+                return Err(crate::f2::storage::common::invalid_err("null read_part_ev arg"));
             }
             *out = FromZeros::new_zeroed();
             if let Some(view) = sift_rs_xform_read_part_ev(rel, part)? {
@@ -82,9 +77,7 @@ pub unsafe fn sift_transform_encode_inline(
     len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
-        pg_global::result_out(ptr::null_mut(), |raw| {
-            sift_rs_xform_encode_inline_full(d, ngranules, raw, len_out)
-        })
+        pg_global::result_out(ptr::null_mut(), |raw| sift_rs_xform_encode_inline_full(d, ngranules, raw, len_out))
     }
 }
 pub unsafe fn sift_transform_prepare_batch(
@@ -110,10 +103,7 @@ pub unsafe fn sift_transform_prepare_batch(
         })
     }
 }
-pub unsafe fn sift_transform_commit(
-    rel: *mut sift_abi::HostRel,
-    prep: *mut CSiftTransformPrepared,
-) {
+pub unsafe fn sift_transform_commit(rel: *mut sift_abi::HostRel, prep: *mut CSiftTransformPrepared) {
     unsafe { pg_result(rel, || sift_rs_xform_finish_prepared(rel, prep, true)) };
 }
 pub unsafe fn sift_transform_abort(rel: *mut sift_abi::HostRel, prep: *mut CSiftTransformPrepared) {
@@ -128,15 +118,10 @@ pub unsafe fn sift_transform_part_blocks(
 ) -> bool {
     unsafe {
         sift_xform_pg_visit(18);
-        pg_result_out(rel, false, |ok| {
-            sift_rs_xform_part_blocks_full(rel, part, keep, out_ext, out_n, ok)
-        })
+        pg_result_out(rel, false, |ok| sift_rs_xform_part_blocks_full(rel, part, keep, out_ext, out_n, ok))
     }
 }
-pub unsafe fn sift_transform_max_seq_at_version(
-    rel: *mut sift_abi::HostRel,
-    max_manifest_version: u64,
-) -> u64 {
+pub unsafe fn sift_transform_max_seq_at_version(rel: *mut sift_abi::HostRel, max_manifest_version: u64) -> u64 {
     unsafe {
         sift_xform_pg_visit(20);
         let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
@@ -144,11 +129,7 @@ pub unsafe fn sift_transform_max_seq_at_version(
             return 0;
         }
         let max_seq = pg_result_out(rel, 0u64, |seq| {
-            sift_rs_xform_max_seq_at_ver(
-                opt_slice(rv.dir, rv.dir_hdr.ndir as usize),
-                max_manifest_version,
-                seq,
-            )
+            sift_rs_xform_max_seq_at_ver(opt_slice(rv.dir, rv.dir_hdr.ndir as usize), max_manifest_version, seq)
         });
         sift_transform_root_free(&mut rv);
         max_seq
@@ -162,9 +143,7 @@ pub unsafe fn sift_transform_prune(
 ) {
     unsafe {
         sift_xform_pg_visit(21);
-        pg_result(rel, || {
-            sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq)
-        });
+        pg_result(rel, || sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq));
     }
 }
 pub unsafe extern "C" fn sift_transform_move_event(

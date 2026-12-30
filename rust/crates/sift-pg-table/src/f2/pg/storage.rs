@@ -1,19 +1,13 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use sift_abi::handles::{
-    ErrorContextCallback, SiftCPaggSpec, SiftCcPolicy, SiftColBatch, SiftColPred, SiftColRow,
-    SiftColSchema, SiftColSegment, SiftColShredAdapter, SiftDirChange, SiftDirSnapshot, SiftErrCtx,
-    SiftFreeStats, SiftOptions, SiftPageEdit, SiftParLeader, SiftParWorker, SiftSegEntry,
-    SiftSrcConst, SiftSrcPrune, SiftSrcZoneTests, SiftTblRel, SiftTblSeg, SiftTestDamage,
-    SiftTombAppend, SiftTombLog,
+    ErrorContextCallback, SiftCPaggSpec, SiftCcPolicy, SiftColBatch, SiftColPred, SiftColRow, SiftColSchema,
+    SiftColSegment, SiftColShredAdapter, SiftDirChange, SiftDirSnapshot, SiftErrCtx, SiftFreeStats, SiftOptions,
+    SiftPageEdit, SiftParLeader, SiftParWorker, SiftSegEntry, SiftSrcConst, SiftSrcPrune, SiftSrcZoneTests, SiftTblRel,
+    SiftTblSeg, SiftTestDamage, SiftTombAppend, SiftTombLog,
 };
-pub unsafe fn maint_lock(
-    in_relation: *mut sift_abi::HostRel,
-    in_bool: bool,
-) -> Result<bool, SiftError> {
+pub unsafe fn maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool) -> Result<bool, SiftError> {
     let mut out = false;
-    unsafe {
-        sift_pg_base::host_result!(sift_table_pg_maint_lock(in_relation, in_bool, &mut out))
-    }?;
+    unsafe { sift_pg_base::host_result!(sift_table_pg_maint_lock(in_relation, in_bool, &mut out)) }?;
     Ok(out)
 }
 sift_pg_base::pg_extern! {

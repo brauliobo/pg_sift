@@ -12,12 +12,11 @@ use crate::io::read_checked_page;
 use crate::le;
 use crate::partlist_stream::read_partlist_with;
 use crate::wire::{
-    SIFT_COL_DELTA_ANCHOR_SIZE, SIFT_MANIFEST_TIME_COLS, SIFT_PART_EXT_REMOTE,
-    SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_TIME_HOT, SIFT_PARTDESC_SIZE,
-    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, SIFT_PARTLIST_CAP,
-    SIFT_PARTLIST_DELTA_HDR_SIZE, SIFT_PARTLIST_FLAG_COL_DELTA, SIFT_PARTLIST_FLAG_DELTA,
-    SIFT_PARTLIST_FLAG_GRANULES, SIFT_PARTLIST_HDR_SIZE, SIFT_PARTLIST_MAGIC, SiftColDeltaAnchor,
-    SiftPartDesc, SiftPartListDeltaHdr, SiftPartListPageData, SiftPartitionEntry,
+    SIFT_COL_DELTA_ANCHOR_SIZE, SIFT_MANIFEST_TIME_COLS, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_BUILT,
+    SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_TIME_HOT, SIFT_PARTDESC_SIZE, SIFT_PARTENTRY_HAS_TIME0,
+    SIFT_PARTENTRY_HAS_TIME1, SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_HDR_SIZE, SIFT_PARTLIST_FLAG_COL_DELTA,
+    SIFT_PARTLIST_FLAG_DELTA, SIFT_PARTLIST_FLAG_GRANULES, SIFT_PARTLIST_HDR_SIZE, SIFT_PARTLIST_MAGIC,
+    SiftColDeltaAnchor, SiftPartDesc, SiftPartListDeltaHdr, SiftPartListPageData, SiftPartitionEntry,
 };
 
 const SIFT_COMPACT_FLOOR_BYTES: u64 = 256 * 1024;
@@ -36,20 +35,12 @@ pub struct PartListRead {
 /// Computes body byte length of a `PartList` delta page before optional anchor.
 #[inline]
 pub(crate) const fn delta_body_bytes(ndrop: usize, nadd: usize, nupdate: usize) -> usize {
-    SIFT_PARTLIST_HDR_SIZE
-        + SIFT_PARTLIST_DELTA_HDR_SIZE
-        + ndrop * 8
-        + (nadd + nupdate) * SIFT_PARTDESC_SIZE
+    SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE + ndrop * 8 + (nadd + nupdate) * SIFT_PARTDESC_SIZE
 }
 
 /// Returns `true` if a Format 2.1 delta page can fit `(ndrop, nadd, nupdate)` and optional anchor.
 #[inline]
-pub(crate) const fn delta_fits(
-    ndrop: usize,
-    nadd: usize,
-    nupdate: usize,
-    has_anchor: bool,
-) -> bool {
+pub(crate) const fn delta_fits(ndrop: usize, nadd: usize, nupdate: usize, has_anchor: bool) -> bool {
     if ndrop > u16::MAX as usize
         || nadd > u16::MAX as usize
         || nupdate > u16::MAX as usize
@@ -57,11 +48,7 @@ pub(crate) const fn delta_fits(
     {
         return false;
     }
-    let anchor_bytes = if has_anchor {
-        SIFT_COL_DELTA_ANCHOR_SIZE
-    } else {
-        0
-    };
+    let anchor_bytes = if has_anchor { SIFT_COL_DELTA_ANCHOR_SIZE } else { 0 };
     delta_body_bytes(ndrop, nadd, nupdate) + anchor_bytes <= SIFT_PAGE_PAYLOAD
 }
 
@@ -75,11 +62,7 @@ pub(crate) fn decode_partlist_anchor(
     }
     let at = if (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0 {
         let dh = decode_delta_hdr(hdr, payload)?;
-        delta_body_bytes(
-            usize::from(dh.ndrop),
-            usize::from(dh.nadd),
-            usize::from(dh.nupdate),
-        )
+        delta_body_bytes(usize::from(dh.ndrop), usize::from(dh.nadd), usize::from(dh.nupdate))
     } else {
         if (hdr.flags & SIFT_PARTLIST_FLAG_GRANULES) == 0 {
             return Err(SiftError::unsupported(
@@ -91,13 +74,10 @@ pub(crate) fn decode_partlist_anchor(
     };
     if payload.len() < at + SIFT_COL_DELTA_ANCHOR_SIZE {
         return Err(SiftError::corrupt_index(format!(
-                "The part list of partition {} says it has a column delta anchor and is too short to hold it.",
-                hdr.part_id
-            )).with_detail(format!(
-                "used={} < {}",
-                payload.len(),
-                at + SIFT_COL_DELTA_ANCHOR_SIZE
-            )));
+            "The part list of partition {} says it has a column delta anchor and is too short to hold it.",
+            hdr.part_id
+        ))
+        .with_detail(format!("used={} < {}", payload.len(), at + SIFT_COL_DELTA_ANCHOR_SIZE)));
     }
     let anchor = SiftColDeltaAnchor::decode(&payload[at..at + SIFT_COL_DELTA_ANCHOR_SIZE])?;
     if !anchor.is_sane() {
@@ -109,10 +89,7 @@ pub(crate) fn decode_partlist_anchor(
     Ok(anchor)
 }
 
-pub(crate) fn decode_delta_hdr(
-    hdr: &SiftPartListPageData,
-    payload: &[u8],
-) -> Result<SiftPartListDeltaHdr, SiftError> {
+pub(crate) fn decode_delta_hdr(hdr: &SiftPartListPageData, payload: &[u8]) -> Result<SiftPartListDeltaHdr, SiftError> {
     if payload.len() < SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE {
         return Err(SiftError::corrupt_index(format!(
             "The delta part list of partition {} is truncated.",
@@ -122,11 +99,7 @@ pub(crate) fn decode_delta_hdr(
     let dh = SiftPartListDeltaHdr::decode(
         &payload[SIFT_PARTLIST_HDR_SIZE..SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE],
     )?;
-    let body = delta_body_bytes(
-        usize::from(dh.ndrop),
-        usize::from(dh.nadd),
-        usize::from(dh.nupdate),
-    );
+    let body = delta_body_bytes(usize::from(dh.ndrop), usize::from(dh.nadd), usize::from(dh.nupdate));
     if u32::from(dh.nadd) + u32::from(dh.nupdate) != u32::from(hdr.nparts) || body > payload.len() {
         return Err(SiftError::corrupt_index(format!(
             "The delta part list of partition {} has inconsistent counts.",
@@ -157,12 +130,7 @@ pub fn read_partlist<H: Host>(
         *buf = read_checked_page(host, rel, blk, pt, magic, g, pid)?;
         Ok(())
     };
-    let res = read_partlist_with(
-        entry,
-        max_pages.min(u32::MAX as usize) as u32,
-        None,
-        &mut reader,
-    )?;
+    let res = read_partlist_with(entry, max_pages.min(u32::MAX as usize) as u32, None, &mut reader)?;
     Ok(PartListRead {
         parts: res.parts,
         anchor: res.anchor,
@@ -239,15 +207,8 @@ pub fn format_partlist_delta_page(
     anchor: Option<&SiftColDeltaAnchor>,
 ) -> Result<(), SiftError> {
     let has_anchor = anchor.is_some_and(SiftColDeltaAnchor::has_chain);
-    if !delta_fits(
-        drop_gens.len(),
-        add_parts.len(),
-        update_parts.len(),
-        has_anchor,
-    ) {
-        return Err(SiftError::invalid(
-            "PartList delta payload exceeds one page",
-        ));
+    if !delta_fits(drop_gens.len(), add_parts.len(), update_parts.len(), has_anchor) {
+        return Err(SiftError::invalid("PartList delta payload exceeds one page"));
     }
     let mut flags = SIFT_PARTLIST_FLAG_GRANULES | SIFT_PARTLIST_FLAG_DELTA;
     if has_anchor {
@@ -271,21 +232,13 @@ pub fn format_partlist_delta_page(
         pad: [0u32; 4],
     };
     let body = delta_body_bytes(drop_gens.len(), add_parts.len(), update_parts.len());
-    let used = body
-        + if has_anchor {
-            SIFT_COL_DELTA_ANCHOR_SIZE
-        } else {
-            0
-        };
+    let used = body + if has_anchor { SIFT_COL_DELTA_ANCHOR_SIZE } else { 0 };
     let mut pw = PageWriter::init(img, SiftPageType::PartList, generation, part_id as u32);
     pw.set_used(used)?;
     {
         let area = pw.payload_area_mut();
         hdr.encode(&mut area[..SIFT_PARTLIST_HDR_SIZE])?;
-        dh.encode(
-            &mut area
-                [SIFT_PARTLIST_HDR_SIZE..SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE],
-        )?;
+        dh.encode(&mut area[SIFT_PARTLIST_HDR_SIZE..SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE])?;
         let mut off = SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE;
         for &g in drop_gens {
             le::put_u64_at(area, off, g);
@@ -337,8 +290,7 @@ pub(crate) fn fold_add(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
         } else if p.level == 1 {
             l1_count = l1_count.saturating_add(1);
             // Mirrors C `sift_part_small`: non-consolidated (not BUILT) and `< 256 KiB`.
-            if (p.flags & (SIFT_PART_FLAG_BUILT as u16)) == 0 && p.nbytes < SIFT_COMPACT_FLOOR_BYTES
-            {
+            if (p.flags & (SIFT_PART_FLAG_BUILT as u16)) == 0 && p.nbytes < SIFT_COMPACT_FLOOR_BYTES {
                 small_l1 = small_l1.saturating_add(1);
             }
         }
@@ -352,14 +304,10 @@ pub(crate) fn fold_add(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
         if (p.flags & (SIFT_PART_FLAG_TIME_HOT as u16)) != 0 {
             hot_part = true;
         }
-        if xid_is_valid(p.min_xid)
-            && (!xid_is_valid(entry.min_xid) || xid_precedes(p.min_xid, entry.min_xid))
-        {
+        if xid_is_valid(p.min_xid) && (!xid_is_valid(entry.min_xid) || xid_precedes(p.min_xid, entry.min_xid)) {
             entry.min_xid = p.min_xid;
         }
-        let hi = if xid_is_valid(p.dv_max_xid)
-            && (!xid_is_valid(p.max_xid) || xid_precedes(p.max_xid, p.dv_max_xid))
-        {
+        let hi = if xid_is_valid(p.dv_max_xid) && (!xid_is_valid(p.max_xid) || xid_precedes(p.max_xid, p.dv_max_xid)) {
             p.dv_max_xid
         } else {
             p.max_xid
@@ -368,11 +316,7 @@ pub(crate) fn fold_add(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
             entry.max_xid = hi;
         }
         for slot in 0..SIFT_MANIFEST_TIME_COLS {
-            let entry_flag = if slot == 0 {
-                SIFT_PARTENTRY_HAS_TIME0
-            } else {
-                SIFT_PARTENTRY_HAS_TIME1
-            };
+            let entry_flag = if slot == 0 { SIFT_PARTENTRY_HAS_TIME0 } else { SIFT_PARTENTRY_HAS_TIME1 };
             let part_flag = if slot == 0 {
                 crate::wire::SIFT_PART_FLAG_HAS_TIME0 as u16
             } else {
@@ -398,9 +342,7 @@ pub(crate) fn fold_add(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
 
 /// Decodes the trailing `SiftColDeltaAnchor` directly from an 8 KiB `PLST` page buffer
 /// (`sift_mf_partlist_anchor` in `log.c`).
-pub fn decode_partlist_anchor_from_page(
-    page: &[u8; BLCKSZ],
-) -> Result<SiftColDeltaAnchor, SiftError> {
+pub fn decode_partlist_anchor_from_page(page: &[u8; BLCKSZ]) -> Result<SiftColDeltaAnchor, SiftError> {
     let reader = PageReader::open(page)?;
     let payload = reader.payload();
     let hdr = SiftPartListPageData::decode(payload)?;
@@ -409,9 +351,7 @@ pub fn decode_partlist_anchor_from_page(
 
 /// Decodes and validates all checkpoint `SiftPartDesc` entries from an 8 KiB `PLST`
 /// page buffer (`sift_mf_decode_parts` in `partlist.c`).
-pub fn decode_checkpoint_parts_from_page(
-    page: &[u8; BLCKSZ],
-) -> Result<Vec<SiftPartDesc>, SiftError> {
+pub fn decode_checkpoint_parts_from_page(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartDesc>, SiftError> {
     let reader = PageReader::open(page)?;
     let payload = reader.payload();
     let hdr = SiftPartListPageData::decode(payload)?;
@@ -432,9 +372,7 @@ pub fn decode_checkpoint_parts_from_page(
     let mut out = Vec::with_capacity(usize::from(hdr.nparts));
     for i in 0..usize::from(hdr.nparts) {
         let off = SIFT_PARTLIST_HDR_SIZE + i * SIFT_PARTDESC_SIZE;
-        out.push(SiftPartDesc::decode(
-            &payload[off..off + SIFT_PARTDESC_SIZE],
-        )?);
+        out.push(SiftPartDesc::decode(&payload[off..off + SIFT_PARTDESC_SIZE])?);
     }
     Ok(out)
 }

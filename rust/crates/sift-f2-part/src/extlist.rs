@@ -11,8 +11,7 @@ use crate::{INVALID_BLOCK_NUMBER, PartHost, corrupt, invalid, le, write_pages_xl
 pub(crate) const SIFT_EXTLIST_MAGIC: u32 = 0x4558_5432;
 
 /// Maximum extents stored per `SIFT_PT_EXTLIST` page (`(8152 - 24) / 8 == 1016`).
-pub const SIFT_EXTLIST_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - SiftExtentListPageData::HDR_SIZE) / SiftExtent::WIRE_SIZE;
+pub const SIFT_EXTLIST_CAP: usize = (SIFT_PAGE_PAYLOAD - SiftExtentListPageData::HDR_SIZE) / SiftExtent::WIRE_SIZE;
 
 /// 8-byte contiguous extent descriptor (`SiftExtent`).
 #[repr(C)]
@@ -36,10 +35,7 @@ impl SiftExtent {
         if bytes.len() < Self::WIRE_SIZE {
             return Err(corrupt("SiftExtent truncated"));
         }
-        Ok(Self {
-            start: le::u32_at(bytes, 0),
-            nblocks: le::u32_at(bytes, 4),
-        })
+        Ok(Self { start: le::u32_at(bytes, 0), nblocks: le::u32_at(bytes, 4) })
     }
 
     pub fn encode(self, dst: &mut [u8]) -> Result<(), SiftError> {
@@ -160,18 +156,12 @@ pub(crate) fn write_extlist<H: PartHost, A: PageAlloc>(
         return Ok((INVALID_BLOCK_NUMBER, Vec::new()));
     }
     let npages = extents.len().div_ceil(SIFT_EXTLIST_CAP);
-    let blks: Vec<_> = (0..npages)
-        .map(|_| alloc.alloc_meta_page())
-        .collect::<Result<_, _>>()?;
+    let blks: Vec<_> = (0..npages).map(|_| alloc.alloc_meta_page()).collect::<Result<_, _>>()?;
     let mut staged: Vec<(u32, [u8; SIFT_RS_BLCKSZ])> = Vec::with_capacity(npages);
     for (p, chunk) in extents.chunks(SIFT_EXTLIST_CAP).enumerate() {
         let mut page = [0u8; BLCKSZ];
         let mut pw = PageWriter::init(&mut page, SiftPageType::ExtList, part_gen, part_id);
-        let next_blk = if p + 1 < npages {
-            blks[p + 1]
-        } else {
-            INVALID_BLOCK_NUMBER
-        };
+        let next_blk = if p + 1 < npages { blks[p + 1] } else { INVALID_BLOCK_NUMBER };
         let hdr = SiftExtentListPageData {
             magic: SIFT_EXTLIST_MAGIC,
             nentries: chunk.len() as u16,
@@ -218,9 +208,7 @@ pub(crate) fn read_extlist<H: PartHost>(
 
     while blk != INVALID_BLOCK_NUMBER {
         if pages.len() >= max_hops {
-            return Err(corrupt(
-                "extent list chain exceeds expected length (cycle?)",
-            ));
+            return Err(corrupt("extent list chain exceeds expected length (cycle?)"));
         }
         host.read_page(rel, blk, &mut raw)?;
         let pr = PageReader::open(&raw)?;
@@ -234,22 +222,16 @@ pub(crate) fn read_extlist<H: PartHost>(
             || hdr.nentries == 0
             || usize::from(hdr.nentries) > SIFT_EXTLIST_CAP
         {
-            return Err(corrupt(format!(
-                "block {blk}: extent list header is invalid for part {part_gen}"
-            )));
+            return Err(corrupt(format!("block {blk}: extent list header is invalid for part {part_gen}")));
         }
         let n = usize::from(hdr.nentries);
         let need = SiftExtentListPageData::HDR_SIZE + n * SiftExtent::WIRE_SIZE;
         if payload.len() < need || out.len() + n > expected_count {
-            return Err(corrupt(format!(
-                "block {blk}: extent list entry count overflows part {part_gen}"
-            )));
+            return Err(corrupt(format!("block {blk}: extent list entry count overflows part {part_gen}")));
         }
         for i in 0..n {
             let off = SiftExtentListPageData::HDR_SIZE + i * SiftExtent::WIRE_SIZE;
-            out.push(SiftExtent::decode(
-                &payload[off..off + SiftExtent::WIRE_SIZE],
-            )?);
+            out.push(SiftExtent::decode(&payload[off..off + SiftExtent::WIRE_SIZE])?);
         }
         pages.push(blk);
         blk = hdr.next_blk;

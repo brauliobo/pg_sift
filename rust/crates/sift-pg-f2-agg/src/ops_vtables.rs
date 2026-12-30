@@ -48,9 +48,7 @@ pub static sift_f2_preagg_ops: SiftPreaggOps = SiftPreaggOps {
     keeps_cubes: sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_keeps_cubes,
     answered: sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_answered,
     stored_share: sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_stored_share,
-    stored_read_cost: Some(
-        sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_stored_read_cost,
-    ),
+    stored_read_cost: Some(sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_stored_read_cost),
     cohort_worth_stored: Some(sift_f2_preagg_cohort_worth_stored),
 };
 
@@ -68,8 +66,7 @@ pub static sift_f2_scope_ops: F2ScopeOpsC = F2ScopeOpsC([
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_layout as *const _,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_derived_layout as *const _,
     sift_pg_f2_scope::scope::store::scope_open_rt::scope_handle::sift_f2_scope_excl_ok as *const _,
-    sift_pg_f2_scope::scope::store::scope_open_rt::scope_handle::sift_f2_scope_ring_eligible
-        as *const _,
+    sift_pg_f2_scope::scope::store::scope_open_rt::scope_handle::sift_f2_scope_ring_eligible as *const _,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_key_codes as *const _,
     (&raw const sift_agg_scope_plan_methods).cast(),
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_key_members as *const _,
@@ -111,8 +108,7 @@ pub static sift_preagg_derived_ops: F2DerivedOpsC = F2DerivedOpsC {
     include: true,
     parallel: true,
     fns: [
-        sift_pg_f2_scope::preagg::pdl::preagg_spec::validate::sift_preagg_index_base_error
-            as *const _,
+        sift_pg_f2_scope::preagg::pdl::preagg_spec::validate::sift_preagg_index_base_error as *const _,
         ptr::null(), // allow_parallel
         ptr::null(), // covers
         ptr::null(), // validate
@@ -153,8 +149,7 @@ pub static sift_scope_derived_ops: F2DerivedOpsC = F2DerivedOpsC {
         ptr::null(), // merge_part
         ptr::null(), // finish
         sift_pg_f2_scope::scope::store::am_rt::sift_rs_f2b_am_refresh_needed as *const _,
-        sift_pg_f2_scope::scope::store::am_rt::summary_maintenance::sift_rs_f2b_am_build
-            as *const _,
+        sift_pg_f2_scope::scope::store::am_rt::summary_maintenance::sift_rs_f2b_am_build as *const _,
         sift_pg_f2_scope::scope::store::am_rt::sift_rs_scope_hash_options as *const _,
         ptr::null(), // col_delta_bloom
         sift_pg_f2_scope::scope::store::storage_api::sift_scope_relocate_tail as *const _,
@@ -270,8 +265,7 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
         sift_agg_unnest_two_level_multi as *const _,
         crate::two::core::comp::two_preagg_lookup_distinct_ok as *const _,
         crate::two::core::comp::two_preagg_gran_set_new as *const _,
-        sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible
-            as *const _,
+        sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible as *const _,
         sift_two_stream_specs as *const _,
         sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const _,
         (&raw const sift_f2_unnest_par_ops).cast(),

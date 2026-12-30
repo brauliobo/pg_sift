@@ -6,13 +6,11 @@ use crate::f2::manifest::fsm::alloc::{
 };
 use crate::f2::manifest::fsm::core::{sift_fsm_list_page_ok, sift_fsm_queue_summarize};
 use crate::f2::manifest::fsm::page::{
-    sift_fsm_root_seal, sift_rs_fsm_check_root, sift_rs_fsm_high_water_check,
-    sift_rs_fsm_init_list_page, sift_rs_fsm_pop_list_head,
+    sift_fsm_root_seal, sift_rs_fsm_check_root, sift_rs_fsm_high_water_check, sift_rs_fsm_init_list_page,
+    sift_rs_fsm_pop_list_head,
 };
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
-use crate::f2::manifest::fsm::rt_lists::{
-    push_free_run_step_inner, sift_fsm_recycle_empty_slabs, slab_put_inner,
-};
+use crate::f2::manifest::fsm::rt_lists::{push_free_run_step_inner, sift_fsm_recycle_empty_slabs, slab_put_inner};
 use crate::f2::manifest::fsm::rt_reclaim::{
     coalesce_lists_inner, ctx_horizon_inner, reclaim_batch_inner, reclaim_locked_inner,
 };
@@ -22,10 +20,10 @@ use crate::f2::manifest::fsm::rt_slab::{
 use crate::f2::manifest::fsm::rt_struct::reclaim_struct_batch_inner;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_track_alloc;
 use crate::f2::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, PgBuf, PgXlog,
-    SIFT_FSM_BLKNO, SIFT_PT_FSM_META, SIFT_PT_FSM_PAGE, pg_call_res, sift_f2_pg_buf_page,
-    sift_f2_pg_buf_unlock_release, sift_f2_pg_note_block0_x, sift_f2_pg_page_expect_try,
-    sift_f2_pg_phase_visit, sift_f2_pg_point_try, sift_f2_pg_xlog_register_try,
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, PgBuf, PgXlog, SIFT_FSM_BLKNO,
+    SIFT_PT_FSM_META, SIFT_PT_FSM_PAGE, pg_call_res, sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release,
+    sift_f2_pg_note_block0_x, sift_f2_pg_page_expect_try, sift_f2_pg_phase_visit, sift_f2_pg_point_try,
+    sift_f2_pg_xlog_register_try,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -33,8 +31,8 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::{
-    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_MAX_EXTENT, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF,
-    SIFT_FSM_VERSION, SIFT_FSM_WINDOW_CLASSES, SiftFsmExtent, SiftFsmRootV2, SiftQueueDirectory,
+    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_MAX_EXTENT, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF, SIFT_FSM_VERSION,
+    SIFT_FSM_WINDOW_CLASSES, SiftFsmExtent, SiftFsmRootV2, SiftQueueDirectory,
 };
 use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
@@ -45,11 +43,7 @@ const SIFT_B0_FSM: c_int = 1;
 pub(crate) use crate::f2::manifest::fsm::rt_chain::fsm_meta_mut;
 #[inline]
 pub(crate) unsafe fn fsm_v2_mut<'a>(root: *mut u8) -> &'a mut SiftFsmRootV2 {
-    unsafe {
-        &mut *root
-            .add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF)
-            .cast::<SiftFsmRootV2>()
-    }
+    unsafe { &mut *root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF).cast::<SiftFsmRootV2>() }
 }
 #[inline]
 pub(crate) unsafe fn list_page_mut<'a>(page: *mut u8) -> &'a mut CSiftFsmPageHdr {
@@ -80,43 +74,26 @@ pub(crate) unsafe fn sift_fsm_list_seal(page: *mut u8) {
             sift_f2_pg_phase_visit(1);
             sift_fsm_queue_summarize((p as *mut CSiftFsmPageHdr).cast::<u8>());
         }
-        let head = if p.size_class == SIFT_FSM_CLASS_QUEUE + 1 {
-            p.pad as usize
-        } else {
-            0
-        };
-        let dir_bytes = if (p.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 {
-            size_of::<SiftQueueDirectory>()
-        } else {
-            0
-        };
+        let head = if p.size_class == SIFT_FSM_CLASS_QUEUE + 1 { p.pad as usize } else { 0 };
+        let dir_bytes = if (p.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 { size_of::<SiftQueueDirectory>() } else { 0 };
         let used = 24 + (head + p.nentries as usize) * size_of::<SiftFsmExtent>() + dir_bytes;
         page_set_used(page, used);
         sift_page_seal(page);
     }
 }
-pub(crate) fn check_root_page(
-    rel: *mut sift_abi::HostRel,
-    page: *const u8,
-    blk: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn check_root_page(rel: *mut sift_abi::HostRel, page: *const u8, blk: u32) -> Result<(), SiftError> {
     unsafe {
         sift_f2_pg_page_expect_try(rel, page, blk, SIFT_PT_FSM_META, 0, 0)?;
         sift_rs_fsm_check_root(page)
     }
 }
-pub(crate) fn read_root_inner(
-    rel: *mut sift_abi::HostRel,
-    mode: c_int,
-) -> Result<PgBuf, SiftError> {
+pub(crate) fn read_root_inner(rel: *mut sift_abi::HostRel, mode: c_int) -> Result<PgBuf, SiftError> {
     let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, mode)?;
     check_root_page(rel, buf.page.cast_const(), SIFT_FSM_BLKNO)?;
     Ok(buf)
 }
 pub unsafe extern "C" fn sift_fsm_share_root(rel: *mut sift_abi::HostRel) -> i32 {
-    pg_call_res(rel, || {
-        Ok(read_root_inner(rel, BUFFER_LOCK_SHARE)?.into_raw())
-    })
+    pg_call_res(rel, || Ok(read_root_inner(rel, BUFFER_LOCK_SHARE)?.into_raw()))
 }
 pub(crate) fn read_list_page_inner(
     rel: *mut sift_abi::HostRel,
@@ -128,9 +105,7 @@ pub(crate) fn read_list_page_inner(
         let buf = PgBuf::read(rel, blk, mode)?;
         sift_f2_pg_page_expect_try(rel, buf.page.cast_const(), blk, SIFT_PT_FSM_PAGE, 0, 0)?;
         if !sift_fsm_list_page_ok(buf.page.cast_const(), size_class) {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blk}: the allocator list page is damaged."
-            )));
+            return Err(SiftError::corrupt_index(format!("Block {blk}: the allocator list page is damaged.")));
         }
         if size_class == SIFT_FSM_CLASS_QUEUE {
             sift_f2_pg_point_try(c"sift-fsm-read-quarantine".as_ptr())?;
@@ -138,19 +113,10 @@ pub(crate) fn read_list_page_inner(
         Ok(buf)
     }
 }
-pub(crate) unsafe fn sift_fsm_init_list_page(
-    page: *mut u8,
-    size_class: u16,
-    flags: u16,
-    next: u32,
-) {
+pub(crate) unsafe fn sift_fsm_init_list_page(page: *mut u8, size_class: u16, flags: u16, next: u32) {
     unsafe { sift_rs_fsm_init_list_page(page, size_class, flags, next) };
 }
-pub(crate) fn set_high_water_inner(
-    c: &CFsmCtx,
-    x: &mut CSiftXlog,
-    high_water: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn set_high_water_inner(c: &CFsmCtx, x: &mut CSiftXlog, high_water: u32) -> Result<(), SiftError> {
     unsafe {
         let p0 = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
             sift_f2_pg_xlog_register_try(x, c.buf0, 0, output)
@@ -164,11 +130,7 @@ pub(crate) fn set_high_water_inner(
         Ok(())
     }
 }
-pub(crate) unsafe fn set_chain_flag_inner(
-    c: &CFsmCtx,
-    x: *mut CSiftXlog,
-    on: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn set_chain_flag_inner(c: &CFsmCtx, x: *mut CSiftXlog, on: bool) -> Result<(), SiftError> {
     unsafe {
         let p0 = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
             sift_f2_pg_xlog_register_try(x, c.buf0, 0, output)
@@ -212,9 +174,7 @@ pub(crate) unsafe fn pop_class_in_inner(
             return Ok(false);
         }
         if head == INVALID_BLOCK_NUMBER || cnt == 0 {
-            return Err(SiftError::corrupt_index(format!(
-                "The allocator has no free extent of class {cls}."
-            )));
+            return Err(SiftError::corrupt_index(format!("The allocator has no free extent of class {cls}.")));
         }
         let hbuf = read_list_page_inner(c.rel, head, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
         let (mut hp, raw_hbuf) = (ptr::null_mut(), hbuf.buf);
@@ -234,11 +194,7 @@ pub(crate) unsafe fn pop_class_in_inner(
         Ok(true)
     }
 }
-pub(crate) fn pop_class_inner(
-    c: &mut CFsmCtx,
-    cls: c_int,
-    e: &mut SiftFsmExtent,
-) -> Result<bool, SiftError> {
+pub(crate) fn pop_class_inner(c: &mut CFsmCtx, cls: c_int, e: &mut SiftFsmExtent) -> Result<bool, SiftError> {
     unsafe {
         let mut x = PgXlog::start(c.rel, c.buf0)?;
         let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
@@ -265,24 +221,14 @@ pub(crate) fn ctx_lock_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn ctx_open_exclusive_inner(rel: *mut sift_abi::HostRel) -> Result<CFsmCtx, SiftError> {
-    let mut c = CFsmCtx {
-        rel,
-        ..CFsmCtx::default()
-    };
+    let mut c = CFsmCtx { rel, ..CFsmCtx::default() };
     ctx_lock_inner(&mut c)?;
     Ok(c)
 }
-pub(crate) unsafe fn ctx_open_shared_inner(
-    rel: *mut sift_abi::HostRel,
-) -> Result<CFsmCtx, SiftError> {
+pub(crate) unsafe fn ctx_open_shared_inner(rel: *mut sift_abi::HostRel) -> Result<CFsmCtx, SiftError> {
     unsafe { sift_fsm_track_alloc(rel) };
     let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
-    Ok(CFsmCtx {
-        rel,
-        buf0: buf0.into_raw(),
-        shared: true,
-        ..CFsmCtx::default()
-    })
+    Ok(CFsmCtx { rel, buf0: buf0.into_raw(), shared: true, ..CFsmCtx::default() })
 }
 pub(crate) fn ctx_exclusive_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     if !c.shared {
@@ -295,10 +241,7 @@ pub(crate) fn ctx_exclusive_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
 }
 pub unsafe extern "C" fn sift_fsm_ctx_open(rel: *mut sift_abi::HostRel) -> CFsmCtx {
     pg_call_res(rel, || {
-        let mut c = CFsmCtx {
-            rel,
-            ..CFsmCtx::default()
-        };
+        let mut c = CFsmCtx { rel, ..CFsmCtx::default() };
         ctx_lock_inner(&mut c)?;
         Ok(c)
     })
@@ -320,8 +263,7 @@ pub(crate) unsafe fn fsm_h_ctx_info_rs(ctx: *const CFsmCtx) -> (*mut HostRel, u3
     unsafe {
         let c = &*ctx;
         let p0 = sift_f2_pg_buf_page(c.buf0);
-        let shrink_blocked =
-            (*p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).shrink_blocked;
+        let shrink_blocked = (*p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).shrink_blocked;
         let mask = u32::from(c.shared)
             | (u32::from(c.in_reclaim) << 1)
             | (u32::from(c.keep_empty) << 2)
@@ -340,12 +282,7 @@ pub(crate) unsafe fn fsm_h_set_flag_rs(ctx: *mut CFsmCtx, which: i32, val: bool)
         c.in_reclaim = val;
     }
 }
-pub(crate) unsafe fn fsm_h_op_rs(
-    ctx: *mut CFsmCtx,
-    op: i32,
-    a0: u64,
-    a1: u64,
-) -> Result<(u64, u64), SiftError> {
+pub(crate) unsafe fn fsm_h_op_rs(ctx: *mut CFsmCtx, op: i32, a0: u64, a1: u64) -> Result<(u64, u64), SiftError> {
     unsafe {
         let c = &mut *ctx;
         let (mut o0, mut o1) = (0u64, 0u64);
@@ -358,11 +295,7 @@ pub(crate) unsafe fn fsm_h_op_rs(
             4 => o0 = u64::from(sift_fsm_recycle_empty_slabs(c, a0 as u32)),
             5 => o0 = u64::from(coalesce_lists_inner(c, a0 as c_int)?),
             6 => {
-                let mut e = SiftFsmExtent {
-                    start: 0,
-                    nblocks: 0,
-                    fence: 0,
-                };
+                let mut e = SiftFsmExtent { start: 0, nblocks: 0, fence: 0 };
                 o0 = u64::from(pop_class_inner(c, a0 as c_int, &mut e)?);
                 o1 = u64::from(e.start);
             }
@@ -397,10 +330,7 @@ impl Drop for CtxGuard {
         }
     }
 }
-pub(crate) fn alloc_inner(
-    rel: *mut sift_abi::HostRel,
-    nblocks: u32,
-) -> Result<CSiftExtent, SiftError> {
+pub(crate) fn alloc_inner(rel: *mut sift_abi::HostRel, nblocks: u32) -> Result<CSiftExtent, SiftError> {
     unsafe {
         let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
         sift_rs_fsm_alloc_locked((&raw mut cg.0).cast(), nblocks)
@@ -428,11 +358,7 @@ pub(crate) fn alloc_below_inner(
     out: *mut CSiftExtent,
     max: c_int,
 ) -> Result<c_int, SiftError> {
-    let mut cg = CtxGuard(CFsmCtx {
-        rel,
-        keep_empty: true,
-        ..CFsmCtx::default()
-    });
+    let mut cg = CtxGuard(CFsmCtx { rel, keep_empty: true, ..CFsmCtx::default() });
     ctx_lock_inner(&mut cg.0)?;
     unsafe {
         let dst = sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize);
@@ -447,9 +373,7 @@ pub unsafe extern "C" fn sift_fsm_alloc_below(
     out: *mut CSiftExtent,
     max: c_int,
 ) -> c_int {
-    pg_call_res(rel, || {
-        alloc_below_inner(rel, npages, max_blk, one_run, out, max)
-    })
+    pg_call_res(rel, || alloc_below_inner(rel, npages, max_blk, one_run, out, max))
 }
 pub(crate) unsafe fn alloc_stream_into_inner(
     rel: *mut sift_abi::HostRel,
@@ -470,8 +394,7 @@ pub(crate) unsafe fn alloc_stream_into_inner(
         let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
         let mut idx = cur;
         let dst = sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize);
-        let res =
-            sift_rs_fsm_alloc_stream_locked((&raw mut cg.0).cast(), nblocks, chunk, dst, &mut idx);
+        let res = sift_rs_fsm_alloc_stream_locked((&raw mut cg.0).cast(), nblocks, chunk, dst, &mut idx);
         ptr::write_volatile(next, idx);
         res
     }
@@ -484,9 +407,7 @@ pub(crate) unsafe fn sift_fsm_alloc_stream_into(
     max: c_int,
     next: &mut c_int,
 ) {
-    pg_call_res(rel, || unsafe {
-        alloc_stream_into_inner(rel, nblocks, chunk, out, max, next)
-    });
+    pg_call_res(rel, || unsafe { alloc_stream_into_inner(rel, nblocks, chunk, out, max, next) });
 }
 pub unsafe extern "C" fn sift_fsm_alloc_stream(
     rel: *mut sift_abi::HostRel,

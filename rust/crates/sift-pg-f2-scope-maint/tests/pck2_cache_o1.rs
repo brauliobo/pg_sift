@@ -37,9 +37,7 @@ extern "C" fn sift_f2s_pg_call_sec_read_raw(
 
 fn probe(cache: &mut Pck2Cache, keys: &[i64], members: &[i64]) -> Vec<bool> {
     let mut keep = vec![false; members.len()];
-    cache
-        .probe_members_clean(ptr::null(), keys, members, &mut keep)
-        .unwrap();
+    cache.probe_members_clean(ptr::null(), keys, members, &mut keep).unwrap();
     keep
 }
 
@@ -48,16 +46,7 @@ fn pck2_o1_monotonic_random_missing_extremes_and_eviction() {
     let mut blks = Vec::new();
     for b in 0..8i64 {
         let ms: Vec<i64> = (0..64).map(|i| b * 100 + i).collect();
-        let ks: Vec<Vec<i64>> = ms
-            .iter()
-            .map(|&m| {
-                if m % 10 == 0 {
-                    vec![785, 900]
-                } else {
-                    vec![m % 7]
-                }
-            })
-            .collect();
+        let ks: Vec<Vec<i64>> = ms.iter().map(|&m| if m % 10 == 0 { vec![785, 900] } else { vec![m % 7] }).collect();
         blks.push((ms, ks));
     }
     let mut cache = Pck2Cache::from_decoded_blocks(blks, 4 * 1024 * 1024);
@@ -72,51 +61,27 @@ fn pck2_o1_monotonic_random_missing_extremes_and_eviction() {
     assert_eq!(probe(&mut cache, &[785], &rand_m), exp_rev);
 
     assert_eq!(probe(&mut cache, &[424242], &mono), vec![false; mono.len()]);
-    assert_eq!(
-        probe(&mut cache, &[424242], &rand_m),
-        vec![false; rand_m.len()]
-    );
+    assert_eq!(probe(&mut cache, &[424242], &rand_m), vec![false; rand_m.len()]);
     assert!(cache.has_key_index(424242));
 
     assert_eq!(probe(&mut cache, &[785, 785], &mono), expected_785);
-    let exp_multi: Vec<bool> = mono
-        .iter()
-        .map(|&m| m % 100 < 64 && (m % 10 == 0 || m % 7 == 3))
-        .collect();
+    let exp_multi: Vec<bool> = mono.iter().map(|&m| m % 100 < 64 && (m % 10 == 0 || m % 7 == 3)).collect();
     assert_eq!(probe(&mut cache, &[785, 3], &mono), exp_multi);
 
     let ext_ms = vec![i64::MIN, -1_000_000, -1, 0, 1, i64::MAX - 1, i64::MAX];
     let ext_ks: Vec<Vec<i64>> = ext_ms.iter().map(|_| vec![11]).collect();
     let mut ext = Pck2Cache::from_decoded_blocks(vec![(ext_ms, ext_ks)], 4 * 1024 * 1024);
-    let mut q = vec![
-        i64::MIN,
-        i64::MIN + 1,
-        -2,
-        -1,
-        0,
-        1,
-        2,
-        i64::MAX - 1,
-        i64::MAX,
-    ];
+    let mut q = vec![i64::MIN, i64::MIN + 1, -2, -1, 0, 1, 2, i64::MAX - 1, i64::MAX];
     for _ in 0..8 {
-        assert_eq!(
-            probe(&mut ext, &[11], &q),
-            vec![true, false, false, true, true, true, false, true, true]
-        );
+        assert_eq!(probe(&mut ext, &[11], &q), vec![true, false, false, true, true, true, false, true, true]);
         q.reverse();
-        assert_eq!(
-            probe(&mut ext, &[11], &q),
-            vec![true, true, false, true, true, true, false, false, true]
-        );
+        assert_eq!(probe(&mut ext, &[11], &q), vec![true, true, false, true, true, true, false, false, true]);
         q.reverse();
     }
     assert!(ext.key_index_is_hash_with_sentinel(11));
 
-    let mut small = Pck2Cache::from_decoded_blocks(
-        vec![((0..512).collect(), (0..512).map(|i| vec![i % 4]).collect())],
-        128,
-    );
+    let mut small =
+        Pck2Cache::from_decoded_blocks(vec![((0..512).collect(), (0..512).map(|i| vec![i % 4]).collect())], 128);
     let all: Vec<i64> = (0..512).collect();
     for k in 0..4i64 {
         let got = probe(&mut small, &[k], &all);
@@ -131,10 +96,7 @@ fn pck2_o1_microbench_comparison() {
     let mut blks = Vec::new();
     for b in 0..1000i64 {
         let ms: Vec<i64> = (0..100).map(|i| b * 100 + i).collect();
-        let ks: Vec<Vec<i64>> = ms
-            .iter()
-            .map(|&m| if m % 20 == 0 { vec![785] } else { vec![m % 19] })
-            .collect();
+        let ks: Vec<Vec<i64>> = ms.iter().map(|&m| if m % 20 == 0 { vec![785] } else { vec![m % 19] }).collect();
         blks.push((ms, ks));
     }
     let mut no_idx = Pck2Cache::from_decoded_blocks(blks.clone(), 0);
@@ -150,21 +112,15 @@ fn pck2_o1_microbench_comparison() {
     }
     let mut keep_a = vec![false; members.len()];
     let mut keep_b = vec![false; members.len()];
-    with_idx
-        .probe_members_clean(ptr::null(), &[785], &members, &mut keep_b)
-        .unwrap();
+    with_idx.probe_members_clean(ptr::null(), &[785], &members, &mut keep_b).unwrap();
     let t0 = Instant::now();
     for _ in 0..5 {
-        no_idx
-            .probe_members_clean(ptr::null(), &[785], &members, &mut keep_a)
-            .unwrap();
+        no_idx.probe_members_clean(ptr::null(), &[785], &members, &mut keep_a).unwrap();
     }
     let d_before = t0.elapsed();
     let t1 = Instant::now();
     for _ in 0..5 {
-        with_idx
-            .probe_members_clean(ptr::null(), &[785], &members, &mut keep_b)
-            .unwrap();
+        with_idx.probe_members_clean(ptr::null(), &[785], &members, &mut keep_b).unwrap();
     }
     let d_after = t1.elapsed();
     assert_eq!(keep_a, keep_b);
@@ -211,10 +167,7 @@ fn pck2_o1_20k_members_hash32_sentinel_and_hash64_fallback() {
         i64::from(u32::MAX) + 1,
         i64::MAX,
     ];
-    assert_eq!(
-        probe(&mut with_idx, &[785], &edge_q),
-        probe(&mut no_idx, &[785], &edge_q)
-    );
+    assert_eq!(probe(&mut with_idx, &[785], &edge_q), probe(&mut no_idx, &[785], &edge_q));
 
     let mut q_members = Vec::with_capacity(100_000);
     let mut x = 0x9E37_79B9_7F4A_7C15u64;
@@ -232,16 +185,12 @@ fn pck2_o1_20k_members_hash32_sentinel_and_hash64_fallback() {
     let mut keep_b = vec![false; q_members.len()];
     let t0 = Instant::now();
     for _ in 0..5 {
-        no_idx
-            .probe_members_clean(ptr::null(), &[785], &q_members, &mut keep_a)
-            .unwrap();
+        no_idx.probe_members_clean(ptr::null(), &[785], &q_members, &mut keep_a).unwrap();
     }
     let d_before = t0.elapsed();
     let t1 = Instant::now();
     for _ in 0..5 {
-        with_idx
-            .probe_members_clean(ptr::null(), &[785], &q_members, &mut keep_b)
-            .unwrap();
+        with_idx.probe_members_clean(ptr::null(), &[785], &q_members, &mut keep_b).unwrap();
     }
     let d_after = t1.elapsed();
     assert_eq!(keep_a, keep_b);
@@ -258,46 +207,20 @@ fn pck2_o1_20k_members_hash32_sentinel_and_hash64_fallback() {
 
     let sentinel_ms = vec![10, 100, i64::from(u32::MAX)];
     let sentinel_ks = vec![vec![786]; sentinel_ms.len()];
-    let mut sent =
-        Pck2Cache::from_decoded_blocks(vec![(sentinel_ms, sentinel_ks)], 4 * 1024 * 1024);
-    let sq = vec![
-        -1,
-        0,
-        10,
-        100,
-        i64::from(u32::MAX) - 1,
-        i64::from(u32::MAX),
-        i64::from(u32::MAX) + 1,
-    ];
+    let mut sent = Pck2Cache::from_decoded_blocks(vec![(sentinel_ms, sentinel_ks)], 4 * 1024 * 1024);
+    let sq = vec![-1, 0, 10, 100, i64::from(u32::MAX) - 1, i64::from(u32::MAX), i64::from(u32::MAX) + 1];
     for _ in 0..10 {
-        assert_eq!(
-            probe(&mut sent, &[786], &sq),
-            vec![false, false, true, true, false, true, false]
-        );
+        assert_eq!(probe(&mut sent, &[786], &sq), vec![false, false, true, true, false, true, false]);
     }
     assert_eq!(sent.key_index_kind(786), Some("hash32"));
     assert!(sent.key_index_is_hash_with_sentinel(786));
 
-    let hi64_ms = vec![
-        10,
-        i64::from(u32::MAX) + 1,
-        i64::from(u32::MAX) + 100_000,
-        i64::MAX,
-    ];
+    let hi64_ms = vec![10, i64::from(u32::MAX) + 1, i64::from(u32::MAX) + 100_000, i64::MAX];
     let hi64_ks = vec![vec![787]; hi64_ms.len()];
     let mut h64 = Pck2Cache::from_decoded_blocks(vec![(hi64_ms, hi64_ks)], 4 * 1024 * 1024);
-    let hq = vec![
-        10,
-        i64::from(u32::MAX),
-        i64::from(u32::MAX) + 1,
-        i64::from(u32::MAX) + 100_000,
-        i64::MAX,
-    ];
+    let hq = vec![10, i64::from(u32::MAX), i64::from(u32::MAX) + 1, i64::from(u32::MAX) + 100_000, i64::MAX];
     for _ in 0..16 {
-        assert_eq!(
-            probe(&mut h64, &[787], &hq),
-            vec![true, false, true, true, true]
-        );
+        assert_eq!(probe(&mut h64, &[787], &hq), vec![true, false, true, true, true]);
     }
     assert_eq!(h64.key_index_kind(787), Some("hash64"));
 

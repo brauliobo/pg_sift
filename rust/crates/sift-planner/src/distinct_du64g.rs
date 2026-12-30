@@ -112,11 +112,7 @@ impl Du64GCore {
             + bytes_of::<SiftDuPair>(self.tab.len() as u64)
             + self.bk_bytes
             + bytes_of::<u32>(self.scratch.len() as u64);
-        let ng = if self.bk.is_some() {
-            u64::from(self.max_gid) + 1
-        } else {
-            self.gcount.len() as u64
-        };
+        let ng = if self.bk.is_some() { u64::from(self.max_gid) + 1 } else { self.gcount.len() as u64 };
         base + bytes_of::<u64>(ng)
     }
 
@@ -190,12 +186,8 @@ impl Du64GCore {
         if !self.admit(live + total_bytes, stats.as_deref_mut()) {
             return false;
         }
-        let mut bks: Vec<DuBucket> = (0..DU64G_BUCKETS)
-            .map(|i| DuBucket {
-                p: Vec::with_capacity(caps[i]),
-                cap: caps[i],
-            })
-            .collect();
+        let mut bks: Vec<DuBucket> =
+            (0..DU64G_BUCKETS).map(|i| DuBucket { p: Vec::with_capacity(caps[i]), cap: caps[i] }).collect();
         for &e in &self.tab {
             if e.gid1 == 0 {
                 continue;
@@ -234,9 +226,7 @@ impl Du64GCore {
         }
         let cap = ((len * 2).max(64)).next_power_of_two() as u64;
         let need_grow = cap > (self.scratch.len() as u64);
-        if cap > window
-            || (need_grow && !self.admit(self.bytes() + bytes_of::<u32>(cap), stats.as_deref_mut()))
-        {
+        if cap > window || (need_grow && !self.admit(self.bytes() + bytes_of::<u32>(cap), stats.as_deref_mut())) {
             if !is_final {
                 return false;
             }
@@ -316,26 +306,15 @@ impl Du64GCore {
         Ok(true)
     }
 
-    fn bucket_put(
-        &mut self,
-        mut e: SiftDuPair,
-        h: u64,
-        mut stats: Option<&mut SiftDuStats>,
-    ) -> bool {
+    fn bucket_put(&mut self, mut e: SiftDuPair, h: u64, mut stats: Option<&mut SiftDuStats>) -> bool {
         let thresh = (self.radix_cap.saturating_mul(2)).max(self.kept);
         if self.fresh >= thresh
-            && !self
-                .reduce_buckets(false, u64::MAX, stats.as_deref_mut(), || Ok::<(), ()>(()))
-                .unwrap_or(false)
+            && !self.reduce_buckets(false, u64::MAX, stats.as_deref_mut(), || Ok::<(), ()>(())).unwrap_or(false)
         {
             return false;
         }
         let gid = e.gid1 - 1;
-        let counters = if gid > self.max_gid {
-            bytes_of::<u64>(u64::from(gid - self.max_gid))
-        } else {
-            0
-        };
+        let counters = if gid > self.max_gid { bytes_of::<u64>(u64::from(gid - self.max_gid)) } else { 0 };
         let bidx = bucket_idx_h(h);
         let (blen, bcap) = match &self.bk {
             Some(bks) => (bks[bidx].p.len(), bks[bidx].cap),
@@ -344,10 +323,7 @@ impl Du64GCore {
         if blen == bcap {
             let ncap = (bcap * 2).max(DU64G_BUCKET_FIRST);
             if ncap <= u32::MAX as usize
-                && self.admit(
-                    self.bytes() + counters + bytes_of::<SiftDuPair>(ncap as u64),
-                    stats.as_deref_mut(),
-                )
+                && self.admit(self.bytes() + counters + bytes_of::<SiftDuPair>(ncap as u64), stats.as_deref_mut())
             {
                 if let Some(bks) = self.bk.as_mut() {
                     bks[bidx].p.reserve(ncap - bcap);
@@ -356,10 +332,7 @@ impl Du64GCore {
                 }
             } else if bcap == 0
                 || !self.bucket_dedup_idx(bidx, false, u64::MAX, stats.as_deref_mut())
-                || self
-                    .bk
-                    .as_ref()
-                    .is_none_or(|bks| bks[bidx].p.len() > bks[bidx].cap - bks[bidx].cap / 4)
+                || self.bk.as_ref().is_none_or(|bks| bks[bidx].p.len() > bks[bidx].cap - bks[bidx].cap / 4)
             {
                 return false;
             }
@@ -377,13 +350,7 @@ impl Du64GCore {
     }
 
     #[inline]
-    pub fn put_one(
-        &mut self,
-        gid: u32,
-        value: u64,
-        h: u64,
-        mut stats: Option<&mut SiftDuStats>,
-    ) -> bool {
+    pub fn put_one(&mut self, gid: u32, value: u64, h: u64, mut stats: Option<&mut SiftDuStats>) -> bool {
         let gid1 = gid + 1;
         let rslot = (gid as usize) & 3;
         if self.recent_gid1[rslot] == gid1 && self.recent_val[rslot] == value {
@@ -393,15 +360,7 @@ impl Du64GCore {
             return true;
         }
         let accepted = if self.bk.is_some() {
-            self.bucket_put(
-                SiftDuPair {
-                    val: value,
-                    gid1,
-                    h32: 0,
-                },
-                h,
-                stats.as_deref_mut(),
-            )
+            self.bucket_put(SiftDuPair { val: value, gid1, h32: 0 }, h, stats.as_deref_mut())
         } else {
             self.pair_put(gid, value, h, stats.as_deref_mut())
         };
@@ -415,13 +374,7 @@ impl Du64GCore {
         accepted
     }
 
-    fn pair_put(
-        &mut self,
-        gid: u32,
-        value: u64,
-        h: u64,
-        mut stats: Option<&mut SiftDuStats>,
-    ) -> bool {
+    fn pair_put(&mut self, gid: u32, value: u64, h: u64, mut stats: Option<&mut SiftDuStats>) -> bool {
         let tab = self.tab.as_slice();
         let len = tab.len();
         if len == 0 || !len.is_power_of_two() {
@@ -446,15 +399,7 @@ impl Du64GCore {
         if (self.count + 1) * 10 > (self.tab.len() as u64) * 7 {
             if (self.tab.len() as u64) >= self.radix_cap {
                 return self.convert_to_buckets(stats.as_deref_mut())
-                    && self.bucket_put(
-                        SiftDuPair {
-                            val: value,
-                            gid1: gid + 1,
-                            h32: 0,
-                        },
-                        h,
-                        stats,
-                    );
+                    && self.bucket_put(SiftDuPair { val: value, gid1: gid + 1, h32: 0 }, h, stats);
             }
             if !self.pairs_grow(stats) {
                 return false;
@@ -465,11 +410,7 @@ impl Du64GCore {
                 i = (i + 1) & mask2;
             }
         }
-        self.tab[i] = SiftDuPair {
-            val: value,
-            gid1: gid + 1,
-            h32: du_pack_h32(h),
-        };
+        self.tab[i] = SiftDuPair { val: value, gid1: gid + 1, h32: du_pack_h32(h) };
         self.count += 1;
         self.gcount[gid as usize] += 1;
         true

@@ -37,11 +37,7 @@ impl Default for RawKeysCore {
 
 impl RawKeysCore {
     pub fn new() -> Self {
-        Self {
-            tab: vec![0; RAW_FIRST_TABLE],
-            ent: Vec::new(),
-            bytes: Vec::new(),
-        }
+        Self { tab: vec![0; RAW_FIRST_TABLE], ent: Vec::new(), bytes: Vec::new() }
     }
 
     pub fn presize(&mut self, n: u32) {
@@ -49,11 +45,7 @@ impl RawKeysCore {
             return;
         }
         let clamped = (n as usize).min(65_536);
-        let slots = clamped
-            .saturating_mul(2)
-            .next_power_of_two()
-            .min(65_536)
-            .max(self.tab.len());
+        let slots = clamped.saturating_mul(2).next_power_of_two().min(65_536).max(self.tab.len());
         if slots > self.tab.len() {
             self.tab = vec![0; slots];
         }
@@ -88,11 +80,7 @@ impl RawKeysCore {
 
     /// Looks up or inserts `p` using `hash64` and returns a mutable reference to its `u32` code.
     #[inline]
-    pub fn code_mut(
-        &mut self,
-        p: &[u8],
-        hash64: impl FnOnce(&[u8]) -> u64,
-    ) -> Result<&mut u32, RawKeysLimitError> {
+    pub fn code_mut(&mut self, p: &[u8], hash64: impl FnOnce(&[u8]) -> u64) -> Result<&mut u32, RawKeysLimitError> {
         let hash = Self::fold_hash(hash64(p));
         let tab = self.tab.as_slice();
         if tab.is_empty() {
@@ -138,13 +126,7 @@ impl RawKeysCore {
 
     #[cold]
     #[inline(never)]
-    fn insert(
-        &mut self,
-        p: &[u8],
-        hash: u32,
-        at: usize,
-        inl: u64,
-    ) -> Result<&mut u32, RawKeysLimitError> {
+    fn insert(&mut self, p: &[u8], hash: u32, at: usize, inl: u64) -> Result<&mut u32, RawKeysLimitError> {
         if self.ent.len() >= (u32::MAX as usize) - 1 {
             return Err(RawKeysLimitError);
         }
@@ -156,12 +138,7 @@ impl RawKeysCore {
             off
         };
         let idx = self.ent.len();
-        self.ent.push(RawEntry {
-            at: at_off,
-            len: p.len() as u32,
-            hash,
-            code: 0,
-        });
+        self.ent.push(RawEntry { at: at_off, len: p.len() as u32, hash, code: 0 });
         self.tab[at] = (idx + 1) as u32;
         if self.ent.len().saturating_mul(2) > self.tab.len() {
             self.grow_table()?;
@@ -170,9 +147,8 @@ impl RawKeysCore {
     }
 
     pub fn memory_bytes(&self) -> u64 {
-        (self.bytes.capacity()
-            + self.ent.capacity() * size_of::<RawEntry>()
-            + self.tab.capacity() * size_of::<u32>()) as u64
+        (self.bytes.capacity() + self.ent.capacity() * size_of::<RawEntry>() + self.tab.capacity() * size_of::<u32>())
+            as u64
     }
 
     pub fn len(&self) -> usize {

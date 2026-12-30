@@ -6,9 +6,7 @@ fn dml_store_locked_row(
     slot: *mut sift_abi::HostSlot,
 ) -> Result<bool, SiftError> {
     let mut stored = false;
-    unsafe {
-        sift_rs_tbl_f2_store_locked_row(rel, s.cast(), ptr::from_mut(loc).cast(), slot, &mut stored)
-    }?;
+    unsafe { sift_rs_tbl_f2_store_locked_row(rel, s.cast(), ptr::from_mut(loc).cast(), slot, &mut stored) }?;
     Ok(stored)
 }
 pub unsafe fn dml_insert_spec_try(
@@ -23,18 +21,8 @@ pub unsafe fn dml_insert_spec_try(
     let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
     let t = dml_stage_ver(rel, s, sl, cur_x, cid, &mut k)?;
     let by = stage_by(cur_x, 0)?;
-    unsafe {
-        crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, ptr::from_ref(&by).cast(), tok)
-    }?;
-    d_op(
-        4,
-        &mut CSiftF2PgIo {
-            p0: rel.cast(),
-            a: 0,
-            u0: 1,
-            ..Default::default()
-        },
-    )?;
+    unsafe { crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, ptr::from_ref(&by).cast(), tok) }?;
+    d_op(4, &mut CSiftF2PgIo { p0: rel.cast(), a: 0, u0: 1, ..Default::default() })?;
     Ok(())
 }
 pub unsafe fn dml_complete_spec_try(
@@ -60,29 +48,14 @@ pub unsafe fn dml_complete_spec_try(
             dml_key_slot(s, sl, t, &mut k)?;
             unsafe { sift_r3_stage_delete_spec_abort(ts, k.as_ptr(), t) }?;
         }
-        d_op(
-            4,
-            &mut CSiftF2PgIo {
-                p0: rel.cast(),
-                a: 1,
-                ..Default::default()
-            },
-        )?;
+        d_op(4, &mut CSiftF2PgIo { p0: rel.cast(), a: 1, ..Default::default() })?;
     } else {
         if nf {
             unsafe { sift_r3_stage_flush(rel) }?;
             unsafe { sift_tbl_rowlock_staged_flushed(rel, t) };
         }
         if unsafe { sift_tbl_check_publication(rel) } {
-            d_op(
-                6,
-                &mut CSiftF2PgIo {
-                    p0: rel.cast(),
-                    p1: sl.cast(),
-                    a: SIFT_TBL_ACT_INSERT,
-                    ..Default::default()
-                },
-            )?;
+            d_op(6, &mut CSiftF2PgIo { p0: rel.cast(), p1: sl.cast(), a: SIFT_TBL_ACT_INSERT, ..Default::default() })?;
         }
     }
     Ok(())
@@ -130,14 +103,7 @@ pub unsafe fn dml_tuple_delete_try(
         );
         if res == TM_OK {
             if !cr.is_null() && dml_cc_fails(rel, tid, cr.cast())? {
-                d_op(
-                    11,
-                    &mut CSiftF2PgIo {
-                        p1: tf.cast(),
-                        u0: pk,
-                        ..Default::default()
-                    },
-                )?;
+                d_op(11, &mut CSiftF2PgIo { p1: tf.cast(), u0: pk, ..Default::default() })?;
                 sift_f2_gbuf_unhold(loc.gb.cast());
                 res = TM_UPDATED;
             } else {
@@ -146,36 +112,20 @@ pub unsafe fn dml_tuple_delete_try(
                 let mut old = ptr::null_mut();
                 let mut ok = true;
                 if pub_on || (*s).spec.nsort > 0 {
-                    let mut sio = CSiftF2PgIo {
-                        p0: rel.cast(),
-                        b0: true,
-                        ..Default::default()
-                    };
+                    let mut sio = CSiftF2PgIo { p0: rel.cast(), b0: true, ..Default::default() };
                     d_op(7, &mut sio)?;
                     old = sio.p1;
                     let stored = dml_store_locked_row(rel, s.cast(), &mut loc, old.cast())?;
                     if !stored {
                         sift_f2_gbuf_unhold(loc.gb.cast());
-                        let _ = c_op(
-                            11,
-                            &mut CSiftF2PgIo {
-                                p1: old,
-                                ..Default::default()
-                            },
-                        );
+                        let _ = c_op(11, &mut CSiftF2PgIo { p1: old, ..Default::default() });
                         res = TM_DELETED;
                         ok = false;
                     } else {
                         dml_key_slot(s, old.cast(), pk, &mut key)?;
                     }
                 } else {
-                    sift_r3_row_key(
-                        ptr::from_ref(&(*s).spec).cast(),
-                        ptr::null(),
-                        pk,
-                        true,
-                        key.as_mut_ptr(),
-                    )?;
+                    sift_r3_row_key(ptr::from_ref(&(*s).spec).cast(), ptr::null(), pk, true, key.as_mut_ptr())?;
                 }
                 if ok {
                     sift_f2_gbuf_unhold(loc.gb.cast());
@@ -186,13 +136,7 @@ pub unsafe fn dml_tuple_delete_try(
                     let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
                     let by = stage_by(cur_x, cid)?;
                     if mv {
-                        sift_r3_stage_delete_update(
-                            ts,
-                            key.as_ptr(),
-                            pk,
-                            SIFT_MOVED_PARTITIONS_TID,
-                            by,
-                        )?;
+                        sift_r3_stage_delete_update(ts, key.as_ptr(), pk, SIFT_MOVED_PARTITIONS_TID, by)?;
                     } else {
                         sift_r3_stage_delete(ts, key.as_ptr(), pk, by)?;
                     }
@@ -200,31 +144,13 @@ pub unsafe fn dml_tuple_delete_try(
                     if pub_on {
                         d_op(
                             6,
-                            &mut CSiftF2PgIo {
-                                p0: rel.cast(),
-                                p2: old,
-                                a: SIFT_TBL_ACT_DELETE,
-                                ..Default::default()
-                            },
+                            &mut CSiftF2PgIo { p0: rel.cast(), p2: old, a: SIFT_TBL_ACT_DELETE, ..Default::default() },
                         )?;
                     }
                     if !old.is_null() {
-                        let _ = c_op(
-                            11,
-                            &mut CSiftF2PgIo {
-                                p1: old,
-                                ..Default::default()
-                            },
-                        );
+                        let _ = c_op(11, &mut CSiftF2PgIo { p1: old, ..Default::default() });
                     }
-                    d_op(
-                        4,
-                        &mut CSiftF2PgIo {
-                            p0: rel.cast(),
-                            a: 1,
-                            ..Default::default()
-                        },
-                    )?;
+                    d_op(4, &mut CSiftF2PgIo { p0: rel.cast(), a: 1, ..Default::default() })?;
                 }
             }
         }
@@ -238,11 +164,7 @@ pub unsafe fn dml_tuple_update_try(
     cid: u32,
     snaps: (*mut c_void, *mut sift_abi::HostSnap),
     wait: bool,
-    out: (
-        *mut crate::leaf::lock::CTmFailureData,
-        *mut c_int,
-        *mut c_int,
-    ),
+    out: (*mut crate::leaf::lock::CTmFailureData, *mut c_int, *mut c_int),
 ) -> Result<c_int, SiftError> {
     let (sn, cr) = snaps;
     let (tf, lm_p, ui_p) = out;
@@ -253,22 +175,14 @@ pub unsafe fn dml_tuple_update_try(
         let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
         let op = (u64::from(blk) << 16) | u64::from(ip.ip_posid);
         let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut sio = CSiftF2PgIo {
-            p0: rel.cast(),
-            b0: true,
-            ..Default::default()
-        };
+        let mut sio = CSiftF2PgIo { p0: rel.cast(), b0: true, ..Default::default() };
         d_op(7, &mut sio)?;
         let old = sio.p1;
         let run_res = (|| -> Result<c_int, SiftError> {
             let mut res;
             let mut wt = false;
             let key_attrs = (*tbl_extra(&*s)).key_attrs;
-            let mut empty_io = CSiftF2PgIo {
-                cp0: key_attrs,
-                b0: true,
-                ..Default::default()
-            };
+            let mut empty_io = CSiftF2PgIo { cp0: key_attrs, b0: true, ..Default::default() };
             d_op(8, &mut empty_io)?;
             if !empty_io.b1 {
                 let found = crate::leaf::locate_cached_read_res(rel, s, op, &mut loc)?;
@@ -285,12 +199,7 @@ pub unsafe fn dml_tuple_update_try(
                         let mut intact = true;
                         let mut cur_m = -1i64;
                         loop {
-                            let mut mio = CSiftF2PgIo {
-                                cp0: key_attrs,
-                                i0: cur_m,
-                                b0: false,
-                                ..Default::default()
-                            };
+                            let mut mio = CSiftF2PgIo { cp0: key_attrs, i0: cur_m, b0: false, ..Default::default() };
                             d_op(8, &mut mio)?;
                             if mio.i0 < 0 {
                                 break;
@@ -301,15 +210,8 @@ pub unsafe fn dml_tuple_update_try(
                                 continue;
                             }
                             let (mut on, mut nn, mut ov, mut nv) = (false, false, 0usize, 0usize);
-                            crate::leaf::slot_fetch::sl_getattr_single_try(
-                                old, an, &mut on, &mut ov,
-                            )?;
-                            crate::leaf::slot_fetch::sl_getattr_single_try(
-                                sl.cast(),
-                                an,
-                                &mut nn,
-                                &mut nv,
-                            )?;
+                            crate::leaf::slot_fetch::sl_getattr_single_try(old, an, &mut on, &mut ov)?;
+                            crate::leaf::slot_fetch::sl_getattr_single_try(sl.cast(), an, &mut nn, &mut nv)?;
                             let mut eq = CSiftF2PgIo {
                                 p0: rel.cast(),
                                 a: an as u32,
@@ -325,11 +227,7 @@ pub unsafe fn dml_tuple_update_try(
                                 break;
                             }
                         }
-                        let lm = if intact {
-                            LOCK_TUPLE_NO_KEY_EXCLUSIVE
-                        } else {
-                            LOCK_TUPLE_EXCLUSIVE
-                        };
+                        let lm = if intact { LOCK_TUPLE_NO_KEY_EXCLUSIVE } else { LOCK_TUPLE_EXCLUSIVE };
                         *lm_p = lm;
                         let loc_copy = loc;
                         res = sift_tbl_f2_lock_for_modify(
@@ -362,30 +260,17 @@ pub unsafe fn dml_tuple_update_try(
                 );
             }
             if res == TM_OK && !cr.is_null() && dml_cc_fails(rel, ot, cr.cast())? {
-                d_op(
-                    11,
-                    &mut CSiftF2PgIo {
-                        p1: tf.cast(),
-                        u0: op,
-                        ..Default::default()
-                    },
-                )?;
+                d_op(11, &mut CSiftF2PgIo { p1: tf.cast(), u0: op, ..Default::default() })?;
                 sift_f2_gbuf_unhold(loc.gb.cast());
                 res = TM_UPDATED;
             }
             if res == TM_OK {
                 let gb = &*loc.gb.cast::<crate::types::CSiftF2GranuleBuf>();
-                let ext_fl = (*ptr::from_ref(&(*gb.pin).desc)
-                    .cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>())
-                .ext_flags;
+                let ext_fl =
+                    (*ptr::from_ref(&(*gb.pin).desc).cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>()).ext_flags;
                 if (ext_fl & SIFT_PART_EXT_SLAB) != 0 && loc.entry.l0_count < 6 {
                     sift_f2_gbuf_unhold(loc.gb.cast());
-                    sift_l0_slab_flush(
-                        rel,
-                        loc.entry.part_id,
-                        loc.entry.key_lo.as_ptr(),
-                        ptr::from_ref(&(*s).spec),
-                    );
+                    sift_l0_slab_flush(rel, loc.entry.part_id, loc.entry.key_lo.as_ptr(), ptr::from_ref(&(*s).spec));
                     let found = crate::leaf::locate_cached_read_res(rel, s, op, &mut loc)?;
                     if !found {
                         res = TM_DELETED;
@@ -425,31 +310,12 @@ pub unsafe fn dml_tuple_update_try(
                         sift_rs_col_delta_stage_plan(rel, ptr::from_ref(&patch).cast(), cid)?;
                         let mut rid = 0u32;
                         sift_tbl_rowlock_mark_col_delta(rel, op, cid);
-                        sift_f2_pg_rel_info(
-                            rel,
-                            ptr::null_mut(),
-                            &mut rid,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                        );
-                        d_op(
-                            2,
-                            &mut CSiftF2PgIo {
-                                p1: sl.cast(),
-                                u0: op,
-                                a: rid,
-                                ..Default::default()
-                            },
-                        )?;
+                        sift_f2_pg_rel_info(rel, ptr::null_mut(), &mut rid, ptr::null_mut(), ptr::null_mut());
+                        d_op(2, &mut CSiftF2PgIo { p1: sl.cast(), u0: op, a: rid, ..Default::default() })?;
                         sift_f2_slot_mark_written(sl.cast(), cid);
-                        *ui_p = if patch.summarizing {
-                            TU_SUMMARIZING
-                        } else {
-                            TU_NONE
-                        };
+                        *ui_p = if patch.summarizing { TU_SUMMARIZING } else { TU_NONE };
                     } else {
-                        let (mut ok_k, mut nk_k) =
-                            ([0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
+                        let (mut ok_k, mut nk_k) = ([0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
                         dml_key_slot(s, old.cast(), op, &mut ok_k)?;
                         let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
                         let np = dml_stage_ver(rel, s, sl, cur_x, cid, &mut nk_k)?;
@@ -459,13 +325,7 @@ pub unsafe fn dml_tuple_update_try(
                         let by_0 = stage_by(cur_x, 0)?;
                         sift_r3_stage_delete_update(ts, ok_k.as_ptr(), op, np, by_u)?;
                         sift_tbl_f2_record_update(rel, op, np, cur_x, cid);
-                        crate::leaf::dml::dml_publish_staged_try(
-                            rel,
-                            &*s,
-                            np,
-                            ptr::from_ref(&by_0).cast(),
-                            0,
-                        )?;
+                        crate::leaf::dml::dml_publish_staged_try(rel, &*s, np, ptr::from_ref(&by_0).cast(), 0)?;
                         let peek = sift_stage_peek(rel);
                         let bulk_rows = if peek.is_null() {
                             0
@@ -490,26 +350,12 @@ pub unsafe fn dml_tuple_update_try(
                             },
                         )?;
                     }
-                    d_op(
-                        4,
-                        &mut CSiftF2PgIo {
-                            p0: rel.cast(),
-                            a: 2,
-                            b0: use_col_delta,
-                            ..Default::default()
-                        },
-                    )?;
+                    d_op(4, &mut CSiftF2PgIo { p0: rel.cast(), a: 2, b0: use_col_delta, ..Default::default() })?;
                 }
             }
             Ok(res)
         })();
-        let _ = c_op(
-            11,
-            &mut CSiftF2PgIo {
-                p1: old,
-                ..Default::default()
-            },
-        );
+        let _ = c_op(11, &mut CSiftF2PgIo { p1: old, ..Default::default() });
         run_res
     }
 }
@@ -527,11 +373,8 @@ pub unsafe fn dml_bulk_add_try(
     let blk = (pk >> 16) as u32;
     unsafe {
         sift_pg_base::guard::copy_opt(key.as_ptr(), k_p, SIFT_BOUND_BYTES);
-        *tid_p.cast::<CItemPointerData>() = CItemPointerData {
-            bi_hi: (blk >> 16) as u16,
-            bi_lo: blk as u16,
-            ip_posid: (pk & 0xFFFF) as u16,
-        };
+        *tid_p.cast::<CItemPointerData>() =
+            CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16, ip_posid: (pk & 0xFFFF) as u16 };
     }
     b.nrows += 1;
     crate::leaf::check_interrupts()

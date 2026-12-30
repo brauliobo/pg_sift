@@ -12,35 +12,26 @@ use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 use crate::bounds::{BoundBytes, bound_cmp};
 use crate::io::{decode_fixed_entries, read_checked_page, seal_entry_page};
 use crate::wire::{
-    SIFT_PACK_COUNT_BASE, SIFT_PACKED_MIN_BATCH, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP,
-    SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_LEAF_CAP, SIFT_PARTDIR_MAGIC, SIFT_PARTDIR_MAX_LEVEL,
-    SIFT_PARTENTRY_SIZE, SiftPartDirKey, SiftPartDirPageData, SiftPartitionEntry,
+    SIFT_PACK_COUNT_BASE, SIFT_PACKED_MIN_BATCH, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP, SIFT_PARTDIR_KEY_SIZE,
+    SIFT_PARTDIR_LEAF_CAP, SIFT_PARTDIR_MAGIC, SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_SIZE, SiftPartDirKey,
+    SiftPartDirPageData, SiftPartitionEntry,
 };
 
 /// Decoded `PDIR` page (either level-0 leaf or level `1..=3` interior node).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PartDirPage {
-    Leaf {
-        hdr: SiftPartDirPageData,
-        entries: Vec<SiftPartitionEntry>,
-    },
-    Interior {
-        hdr: SiftPartDirPageData,
-        keys: Vec<SiftPartDirKey>,
-    },
+    Leaf { hdr: SiftPartDirPageData, entries: Vec<SiftPartitionEntry> },
+    Interior { hdr: SiftPartDirPageData, keys: Vec<SiftPartDirKey> },
 }
 
 /// Binary searches leaf entries for the last entry with `key_lo <= key` (`sift_mf_leaf_search`).
 pub fn leaf_search(entries: &[SiftPartitionEntry], key: &BoundBytes) -> usize {
-    entries
-        .partition_point(|e| bound_cmp(&e.key_lo, key) != Ordering::Greater)
-        .saturating_sub(1)
+    entries.partition_point(|e| bound_cmp(&e.key_lo, key) != Ordering::Greater).saturating_sub(1)
 }
 
 /// Binary searches interior keys for the last key with `key_lo <= key` (`sift_mf_int_search`).
 pub fn int_search(keys: &[SiftPartDirKey], key: &BoundBytes) -> usize {
-    keys.partition_point(|k| bound_cmp(&k.key_lo, key) != Ordering::Greater)
-        .saturating_sub(1)
+    keys.partition_point(|k| bound_cmp(&k.key_lo, key) != Ordering::Greater).saturating_sub(1)
 }
 
 /// Computes `SiftPartDirPageData.pack_count - 1` sum over a leaf's entries.
@@ -99,10 +90,7 @@ pub fn format_partdir_leaf(
     entries: &[SiftPartitionEntry],
 ) -> Result<(), SiftError> {
     if entries.is_empty() || entries.len() > SIFT_PARTDIR_LEAF_CAP {
-        return Err(SiftError::invalid(format!(
-            "invalid PartDir leaf entry count {}",
-            entries.len()
-        )));
+        return Err(SiftError::invalid(format!("invalid PartDir leaf entry count {}", entries.len())));
     }
     format_partdir_page(
         img,
@@ -122,15 +110,8 @@ pub(crate) fn format_partdir_interior(
     version: u64,
     keys: &[SiftPartDirKey],
 ) -> Result<(), SiftError> {
-    if level == 0
-        || u32::from(level) > SIFT_PARTDIR_MAX_LEVEL
-        || keys.is_empty()
-        || keys.len() > SIFT_PARTDIR_INT_CAP
-    {
-        return Err(SiftError::invalid(format!(
-            "invalid PartDir interior level={level} nentries={}",
-            keys.len()
-        )));
+    if level == 0 || u32::from(level) > SIFT_PARTDIR_MAX_LEVEL || keys.is_empty() || keys.len() > SIFT_PARTDIR_INT_CAP {
+        return Err(SiftError::invalid(format!("invalid PartDir interior level={level} nentries={}", keys.len())));
     }
     format_partdir_page(
         img,
@@ -144,16 +125,8 @@ pub(crate) fn format_partdir_interior(
 }
 
 /// Builds the initial empty level-0 `PartDir` root page (partition 1 covering `[0, inf)`).
-pub fn build_initial_partdir_root(
-    img: &mut [u8; BLCKSZ],
-    tail_backed: bool,
-) -> Result<SiftPartitionEntry, SiftError> {
-    let entry = SiftPartitionEntry::empty(
-        1,
-        crate::bounds::ZERO_BOUND,
-        crate::bounds::ZERO_BOUND,
-        tail_backed,
-    );
+pub fn build_initial_partdir_root(img: &mut [u8; BLCKSZ], tail_backed: bool) -> Result<SiftPartitionEntry, SiftError> {
+    let entry = SiftPartitionEntry::empty(1, crate::bounds::ZERO_BOUND, crate::bounds::ZERO_BOUND, tail_backed);
     format_partdir_leaf(img, 1, &[entry])?;
     Ok(entry)
 }
@@ -165,34 +138,14 @@ pub(crate) fn read_partdir_page<H: Host>(
     blk: BlockNo,
     expected_level: u16,
 ) -> Result<PartDirPage, SiftError> {
-    let page = read_checked_page(
-        host,
-        rel,
-        blk,
-        SiftPageType::PartDir,
-        SIFT_PARTDIR_MAGIC,
-        0,
-        0,
-    )?;
+    let page = read_checked_page(host, rel, blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0)?;
     let reader = PageReader::open(&page)?;
     let payload = reader.payload();
     let hdr = SiftPartDirPageData::decode(payload)?;
-    let cap = if expected_level == 0 {
-        SIFT_PARTDIR_LEAF_CAP
-    } else {
-        SIFT_PARTDIR_INT_CAP
-    };
-    let entry_size = if expected_level == 0 {
-        SIFT_PARTENTRY_SIZE
-    } else {
-        SIFT_PARTDIR_KEY_SIZE
-    };
+    let cap = if expected_level == 0 { SIFT_PARTDIR_LEAF_CAP } else { SIFT_PARTDIR_INT_CAP };
+    let entry_size = if expected_level == 0 { SIFT_PARTENTRY_SIZE } else { SIFT_PARTDIR_KEY_SIZE };
     let n = usize::from(hdr.nentries);
-    if hdr.level != expected_level
-        || n == 0
-        || n > cap
-        || payload.len() != SIFT_PARTDIR_HDR_SIZE + n * entry_size
-    {
+    if hdr.level != expected_level || n == 0 || n > cap || payload.len() != SIFT_PARTDIR_HDR_SIZE + n * entry_size {
         return Err(SiftError::corrupt_index(format!(
             "Block {}: a partition directory page of level {} holds {} entries, expected level {expected_level}.",
             blk.as_u32(),
@@ -202,23 +155,13 @@ pub(crate) fn read_partdir_page<H: Host>(
     }
 
     if expected_level == 0 {
-        let entries = decode_fixed_entries(
-            payload,
-            SIFT_PARTDIR_HDR_SIZE,
-            SIFT_PARTENTRY_SIZE,
-            n,
-            SiftPartitionEntry::decode,
-        )?;
+        let entries =
+            decode_fixed_entries(payload, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTENTRY_SIZE, n, SiftPartitionEntry::decode)?;
         check_partdir_pack_count(blk, hdr.pack_count, sum_leaf_pack_count(&entries))?;
         Ok(PartDirPage::Leaf { hdr, entries })
     } else {
-        let keys = decode_fixed_entries(
-            payload,
-            SIFT_PARTDIR_HDR_SIZE,
-            SIFT_PARTDIR_KEY_SIZE,
-            n,
-            SiftPartDirKey::decode,
-        )?;
+        let keys =
+            decode_fixed_entries(payload, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_KEY_SIZE, n, SiftPartDirKey::decode)?;
         check_partdir_pack_count(blk, hdr.pack_count, sum_int_pack_count(&keys))?;
         Ok(PartDirPage::Interior { hdr, keys })
     }
@@ -250,17 +193,7 @@ pub(crate) fn collect_all_partdir_blocks<H: Host>(
     let mut visited = HashSet::new();
     let mut blocks = Vec::new();
     let mut entries = Vec::new();
-    walk_partdir_checked(
-        host,
-        rel,
-        root_blk,
-        root_level as u16,
-        None,
-        None,
-        &mut visited,
-        &mut blocks,
-        &mut entries,
-    )?;
+    walk_partdir_checked(host, rel, root_blk, root_level as u16, None, None, &mut visited, &mut blocks, &mut entries)?;
     Ok((blocks, entries))
 }
 
@@ -277,19 +210,13 @@ fn walk_partdir_checked<H: Host>(
 ) -> Result<(), SiftError> {
     check_interrupts(host)?;
     if !visited.insert(blk) {
-        return Err(SiftError::corrupt_index(format!(
-            "Cycle detected in PartDir at block {}.",
-            blk.as_u32()
-        )));
+        return Err(SiftError::corrupt_index(format!("Cycle detected in PartDir at block {}.", blk.as_u32())));
     }
     blocks.push(blk);
     let page = read_partdir_page(host, rel, blk, level)?;
 
     match page {
-        PartDirPage::Leaf {
-            hdr,
-            entries: leaf_entries,
-        } => {
+        PartDirPage::Leaf { hdr, entries: leaf_entries } => {
             check_partdir_node_fences(
                 blk,
                 "leaf",
@@ -303,16 +230,9 @@ fn walk_partdir_checked<H: Host>(
             entries.extend_from_slice(&leaf_entries);
         }
         PartDirPage::Interior { hdr, keys } => {
-            check_partdir_node_fences(
-                blk,
-                "interior",
-                "slot",
-                hdr.pack_count,
-                parent_blk,
-                parent_key,
-                &keys,
-                |k| &k.key_lo,
-            )?;
+            check_partdir_node_fences(blk, "interior", "slot", hdr.pack_count, parent_blk, parent_key, &keys, |k| {
+                &k.key_lo
+            })?;
             for k in &keys {
                 walk_partdir_checked(
                     host,
@@ -352,9 +272,7 @@ where
             )));
         }
         let node_pack = hdr_pack_count.saturating_sub(1);
-        if pk.pack_count >= SIFT_PACK_COUNT_BASE
-            && pk.decoded_pack_count() != node_pack.min(SIFT_PACKED_MIN_BATCH)
-        {
+        if pk.pack_count >= SIFT_PACK_COUNT_BASE && pk.decoded_pack_count() != node_pack.min(SIFT_PACKED_MIN_BATCH) {
             return Err(SiftError::corrupt_index(format!(
                 "Block {}: the packing candidate count for partition directory block {} does not match its entries.",
                 parent_blk.unwrap_or(blk).as_u32(),
@@ -384,45 +302,23 @@ pub fn dir_pack_count_from_page(page: &[u8; BLCKSZ]) -> Result<u32, SiftError> {
     let hdr = SiftPartDirPageData::decode(payload)?;
     let n = usize::from(hdr.nentries);
     if hdr.level == 0 {
-        let entries: Vec<SiftPartitionEntry> = decode_fixed_entries(
-            payload,
-            SIFT_PARTDIR_HDR_SIZE,
-            SIFT_PARTENTRY_SIZE,
-            n,
-            SiftPartitionEntry::decode,
-        )?;
+        let entries: Vec<SiftPartitionEntry> =
+            decode_fixed_entries(payload, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTENTRY_SIZE, n, SiftPartitionEntry::decode)?;
         Ok(sum_leaf_pack_count(&entries))
     } else {
-        let keys: Vec<SiftPartDirKey> = decode_fixed_entries(
-            payload,
-            SIFT_PARTDIR_HDR_SIZE,
-            SIFT_PARTDIR_KEY_SIZE,
-            n,
-            SiftPartDirKey::decode,
-        )?;
+        let keys: Vec<SiftPartDirKey> =
+            decode_fixed_entries(payload, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_KEY_SIZE, n, SiftPartDirKey::decode)?;
         Ok(sum_int_pack_count(&keys))
     }
 }
 
 /// Validates an already-checksummed 8 KiB `PDIR` page buffer (`sift_mf_read_dir` in `tree_io.c`).
-pub fn validate_partdir_page_buf(
-    page: &[u8; BLCKSZ],
-    blk: BlockNo,
-    level: u16,
-) -> Result<(), SiftError> {
+pub fn validate_partdir_page_buf(page: &[u8; BLCKSZ], blk: BlockNo, level: u16) -> Result<(), SiftError> {
     let reader = PageReader::open(page)?;
     let payload = reader.payload();
     let hdr = SiftPartDirPageData::decode(payload)?;
-    let cap = if level == 0 {
-        SIFT_PARTDIR_LEAF_CAP
-    } else {
-        SIFT_PARTDIR_INT_CAP
-    };
-    let entry_size = if level == 0 {
-        SIFT_PARTENTRY_SIZE
-    } else {
-        SIFT_PARTDIR_KEY_SIZE
-    };
+    let cap = if level == 0 { SIFT_PARTDIR_LEAF_CAP } else { SIFT_PARTDIR_INT_CAP };
+    let entry_size = if level == 0 { SIFT_PARTENTRY_SIZE } else { SIFT_PARTDIR_KEY_SIZE };
     if hdr.level != level
         || hdr.nentries == 0
         || usize::from(hdr.nentries) > cap

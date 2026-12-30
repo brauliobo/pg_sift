@@ -11,10 +11,7 @@ unsafe extern "C" {
         vblock: u32,
         bits: *mut u64,
     ) -> i32;
-    fn sift_tbl_f2_fetch_order_in_scope(
-        fetch: *mut IndexFetchTableData,
-        tid: *const ItemPointerData,
-    ) -> u64;
+    fn sift_tbl_f2_fetch_order_in_scope(fetch: *mut IndexFetchTableData, tid: *const ItemPointerData) -> u64;
     fn sift_tbl_v2_check_diagnostic_c(ck: *mut SiftCheck, rel: *mut HostRel);
 }
 
@@ -26,31 +23,20 @@ pub struct SiftTableFormatOps {
     pub tam: *const TableAmRoutine,
     pub stages_rows: bool,
     pub slot_getattr_single: Option<unsafe extern "C" fn(*mut HostSlot, i32, *mut bool) -> usize>,
-    pub option_check_set: Option<
-        unsafe extern "C" fn(
-            *mut HostRel,
-            *const c_char,
-            *const c_char,
-            *mut *const c_char,
-        ) -> bool,
-    >,
+    pub option_check_set:
+        Option<unsafe extern "C" fn(*mut HostRel, *const c_char, *const c_char, *mut *const c_char) -> bool>,
     pub options_unapplied: Option<unsafe extern "C" fn(*mut HostRel) -> bool>,
     pub option_known: Option<unsafe extern "C" fn(*const c_char) -> bool>,
     pub option_names: Option<unsafe extern "C" fn() -> usize>,
-    pub option_default:
-        Option<unsafe extern "C" fn(*const c_char, *mut *const c_char) -> *mut c_char>,
+    pub option_default: Option<unsafe extern "C" fn(*const c_char, *mut *const c_char) -> *mut c_char>,
     pub ddl_before: Option<unsafe extern "C" fn(*mut HostRel, *mut AlterTableStmt)>,
     pub ddl_after: Option<unsafe extern "C" fn(*mut HostRel, *mut PgNode)>,
     pub paths_changed: Option<unsafe extern "C" fn(*mut HostRel)>,
     pub paths_check: Option<unsafe extern "C" fn(*mut HostRel, i16, *const c_char)>,
-    pub filter_page:
-        Option<unsafe extern "C" fn(*mut IndexFetchTableData, *mut HostSnap, u32, *mut u64) -> i32>,
-    pub fetch_order:
-        Option<unsafe extern "C" fn(*mut IndexFetchTableData, *const ItemPointerData) -> u64>,
+    pub filter_page: Option<unsafe extern "C" fn(*mut IndexFetchTableData, *mut HostSnap, u32, *mut u64) -> i32>,
+    pub fetch_order: Option<unsafe extern "C" fn(*mut IndexFetchTableData, *const ItemPointerData) -> u64>,
     pub nvblocks: Option<unsafe extern "C" fn(*mut HostRel) -> u64>,
-    pub row_ends: Option<
-        unsafe extern "C" fn(*mut HostRel, u64, *mut u32, *mut u32, *mut u32, *mut u32) -> bool,
-    >,
+    pub row_ends: Option<unsafe extern "C" fn(*mut HostRel, u64, *mut u32, *mut u32, *mut u32, *mut u32) -> bool>,
     pub check: Option<unsafe extern "C" fn(*mut SiftCheck, *mut HostRel)>,
     pub dropping: Option<unsafe extern "C" fn(u32)>,
 }

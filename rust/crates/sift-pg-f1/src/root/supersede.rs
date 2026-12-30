@@ -20,11 +20,7 @@ struct HeldSlot {
 }
 impl HeldSlot {
     const fn new() -> Self {
-        Self {
-            index: INVALID_OID,
-            relnumber: 0,
-            ents: Vec::new(),
-        }
+        Self { index: INVALID_OID, relnumber: 0, ents: Vec::new() }
     }
 }
 struct ProbedCache {
@@ -40,17 +36,7 @@ struct ProbedCache {
 }
 impl ProbedCache {
     const fn empty() -> Self {
-        Self {
-            heap: INVALID_OID,
-            att: 0,
-            new_blk: 0,
-            new_off: 0,
-            xid: 0,
-            cid: 0,
-            found: false,
-            old_blk: 0,
-            old_off: 0,
-        }
+        Self { heap: INVALID_OID, att: 0, new_blk: 0, new_off: 0, xid: 0, cid: 0, found: false, old_blk: 0, old_off: 0 }
     }
 }
 struct SupersedeGlobals {
@@ -135,10 +121,7 @@ pub(crate) fn tombs_discard_impl() {
         slot.ents.clear();
     }
 }
-pub(crate) fn tomb_hold_impl(
-    index: *mut sift_abi::HostRel,
-    ent: &SiftTombC,
-) -> Result<(), SiftError> {
+pub(crate) fn tomb_hold_impl(index: *mut sift_abi::HostRel, ent: &SiftTombC) -> Result<(), SiftError> {
     unsafe {
         let meta = rel_meta_info(index)?;
         if meta.known_out {
@@ -195,14 +178,8 @@ fn journal_hold(
         Ok(())
     }
 }
-pub(crate) unsafe fn is_speculative_impl(
-    heap: *mut sift_abi::HostRel,
-    blk: u32,
-    off: u16,
-) -> Result<bool, SiftError> {
-    let r = unsafe {
-        pg_leaf!(RootPage; i32s_0: 0, p0: heap, u32s_0: blk, u32s_1: u32::from(off)).try_run()?
-    };
+pub(crate) unsafe fn is_speculative_impl(heap: *mut sift_abi::HostRel, blk: u32, off: u16) -> Result<bool, SiftError> {
+    let r = unsafe { pg_leaf!(RootPage; i32s_0: 0, p0: heap, u32s_0: blk, u32s_1: u32::from(off)).try_run()? };
     Ok(r.b0)
 }
 pub(crate) unsafe fn supersede_impl(
@@ -245,18 +222,8 @@ pub(crate) unsafe fn supersede_impl(
                 return Ok(());
             }
         }
-        let (found, old_blk, old_off) = sup_probe_rs(
-            index,
-            heap,
-            p.uoid,
-            p.is_heap_am,
-            p.attno,
-            p.hatt,
-            values,
-            new_blk,
-            new_off,
-            succ,
-        )?;
+        let (found, old_blk, old_off) =
+            sup_probe_rs(index, heap, p.uoid, p.is_heap_am, p.attno, p.hatt, values, new_blk, new_off, succ)?;
         if found {
             journal_hold(index, p.key_typid, values, p.attno)?;
         }
@@ -282,10 +249,7 @@ fn tid_parts(tid: &CItemPointerData) -> (u32, u16) {
     let t = *tid;
     ((u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo), t.ip_posid)
 }
-pub unsafe extern "C" fn sift_col_tomb_hold_tid(
-    index: *mut sift_abi::HostRel,
-    tid: *const CItemPointerData,
-) {
+pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut sift_abi::HostRel, tid: *const CItemPointerData) {
     unsafe {
         let (blk, off) = tid_parts(&*(tid));
         pg_global::result(|| {

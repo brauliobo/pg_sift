@@ -56,12 +56,7 @@ impl SettledState {
 
     /// Returns true if all `gens` are settled under `(index_oid, cut)`.
     #[must_use]
-    pub fn is_settled(
-        &self,
-        index_oid: u32,
-        cut: SettledCut,
-        mut gens: impl Iterator<Item = u64>,
-    ) -> bool {
+    pub fn is_settled(&self, index_oid: u32, cut: SettledCut, mut gens: impl Iterator<Item = u64>) -> bool {
         if self.index != index_oid || self.cut != cut {
             return false;
         }
@@ -180,8 +175,7 @@ pub fn span_cover(spans: &mut [(i64, i64)]) -> f64 {
 /// Binary searches sorted `moves` for the relocated destination of `(seg_gen, unit)`.
 #[must_use]
 pub fn dv_rekey_lookup(moves: &[DvMove], seg_gen: u64, unit: u32) -> Option<(u64, u32)> {
-    let lo = moves
-        .partition_point(|m| m.gen_old < seg_gen || (m.gen_old == seg_gen && m.unit_old <= unit));
+    let lo = moves.partition_point(|m| m.gen_old < seg_gen || (m.gen_old == seg_gen && m.unit_old <= unit));
     if lo == 0 {
         return None;
     }
@@ -211,12 +205,6 @@ pub fn relocated_moves_from_recut(seg_gen: u64, gen2: u64, mut recut: u64) -> Ve
         }
         start = unit + 1;
     }
-    out.push(DvMove {
-        gen_old: seg_gen,
-        unit_old: start,
-        nunits: u32::MAX - start,
-        gen_new: gen2,
-        unit_new: start,
-    });
+    out.push(DvMove { gen_old: seg_gen, unit_old: start, nunits: u32::MAX - start, gen_new: gen2, unit_new: start });
     out
 }

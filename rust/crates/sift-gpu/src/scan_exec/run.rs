@@ -30,21 +30,10 @@ impl GpuScanDriver {
             if m >= 0 {
                 let mu = m as usize;
                 let ws = w.unwrap_or(&[]);
-                let dec = decode_gpu_acc(
-                    cfg.agg_kinds[mu],
-                    [ws[3 * mu], ws[3 * mu + 1], ws[3 * mu + 2]],
-                );
-                *slot = GpuAccSlot {
-                    n: dec.n,
-                    v0: dec.v0,
-                    v1: dec.v1,
-                };
+                let dec = decode_gpu_acc(cfg.agg_kinds[mu], [ws[3 * mu], ws[3 * mu + 1], ws[3 * mu + 2]]);
+                *slot = GpuAccSlot { n: dec.n, v0: dec.v0, v1: dec.v1 };
             } else {
-                *slot = GpuAccSlot {
-                    n: 0,
-                    v0: distinct as u64,
-                    v1: 0,
-                };
+                *slot = GpuAccSlot { n: 0, v0: distinct as u64, v1: 0 };
             }
         }
         host.fold_group(key, nulls, &accs[..na], check_intr)
@@ -59,11 +48,7 @@ impl GpuScanDriver {
         cbuf: &mut Option<&mut GpuCandBuffer>,
     ) -> Result<(), E> {
         match chunk {
-            GpuChunkData::Retry {
-                words,
-                ngran,
-                first_rec,
-            } => {
+            GpuChunkData::Retry { words, ngran, first_rec } => {
                 for i in 0..ngran {
                     let base = (i as usize) * SIFT_VK_RETRY_WORDS;
                     let mask = &words[base..base + SIFT_VK_RETRY_WORDS];
@@ -77,26 +62,13 @@ impl GpuScanDriver {
                     && let Some(buf) = cbuf.as_deref_mut()
                 {
                     for i in 0..(ncand as usize) {
-                        let (key, isnull, gran_idx, row) =
-                            unpack_vk_cand_meta(words[2 * i], words[2 * i + 1]);
+                        let (key, isnull, gran_idx, row) = unpack_vk_cand_meta(words[2 * i], words[2 * i + 1]);
                         let (part_id, part_gen, granule) = host.locate_gran(gran_idx);
-                        buf.push(GpuTopnCand {
-                            key,
-                            isnull,
-                            part_id,
-                            part_gen,
-                            granule,
-                            row,
-                        });
+                        buf.push(GpuTopnCand { key, isnull, part_id, part_gen, granule, row });
                     }
                 }
             }
-            GpuChunkData::Acc {
-                words,
-                ngroups,
-                rec_words,
-                first_rec,
-            } => match mode {
+            GpuChunkData::Acc { words, ngroups, rec_words, first_rec } => match mode {
                 TakeMode::Distinct => {
                     if self.job.nkeys > 0 {
                         let dst0 = first_rec as usize;
@@ -105,27 +77,11 @@ impl GpuScanDriver {
                 }
                 TakeMode::Groups => {
                     if self.job.mode == SIFT_VK_UNGROUPED {
-                        let d = if self.dist {
-                            take_distinct_count(&mut self.dcount[0])
-                        } else {
-                            0
-                        };
-                        Self::fold_one_group(
-                            &self.cfg,
-                            host,
-                            None,
-                            0,
-                            Some(&words[1..]),
-                            d,
-                            false,
-                        )?;
+                        let d = if self.dist { take_distinct_count(&mut self.dcount[0]) } else { 0 };
+                        Self::fold_one_group(&self.cfg, host, None, 0, Some(&words[1..]), d, false)?;
                     } else if self.job.mode == 1 {
                         let stride = (1 + 3 * self.job.naggs) as usize;
-                        let ngid = if self.main_job {
-                            (words.len() / stride) as u32
-                        } else {
-                            self.dgroups
-                        };
+                        let ngid = if self.main_job { (words.len() / stride) as u32 } else { self.dgroups };
                         let dc = self.dist.then_some(self.dcount.as_mut_slice());
                         let cfg = &self.cfg;
                         fold_dense_groups(
@@ -196,34 +152,19 @@ impl GpuScanDriver {
         let first = g0 * ncols;
         let tables = self.job_meta_mut(which).tables;
         let _ = host.check_resident(tables, first, (gmax - g0) * ncols)?;
-        let cap = if whole {
-            GPU_LOCAL_BATCH_BYTES
-        } else {
-            self.caps.batch_bytes
-        };
+        let cap = if whole { GPU_LOCAL_BATCH_BYTES } else { self.caps.batch_bytes };
         let (_, _, wire_oh) = host.job_metrics(which, SIFT_VK_SHARED_ANY);
-        let fixed = if !whole && self.caps.shared {
-            wire_oh
-        } else {
-            0
-        };
+        let fixed = if !whole && self.caps.shared { wire_oh } else { 0 };
         let limit = cap.saturating_sub(fixed);
         let mut elide = true;
         let mut grown = false;
         loop {
             let mut deferred_chunks: Vec<OwnedChunk> = Vec::new();
-            let (res, load_why) = host.run_job_range(
-                which,
-                g0,
-                gmax,
-                limit,
-                elide,
-                mode != TakeMode::None,
-                &mut |chunk| {
+            let (res, load_why) =
+                host.run_job_range(which, g0, gmax, limit, elide, mode != TakeMode::None, &mut |chunk| {
                     deferred_chunks.push(OwnedChunk::from_borrowed(chunk));
                     Ok(())
-                },
-            )?;
+                })?;
             if res.status == VK_NEED_BYTES && elide {
                 elide = false;
                 continue;
@@ -271,9 +212,8 @@ impl GpuScanDriver {
         if res.status == VK_PARTIAL {
             self.run.partial_jobs += 1;
         } else if res.status != VK_OK {
-            let why = load_why
-                .or_else(|| status_reason(res.status).map(String::from))
-                .unwrap_or_else(|| host.conn_error());
+            let why =
+                load_why.or_else(|| status_reason(res.status).map(String::from)).unwrap_or_else(|| host.conn_error());
             return Ok(Some(why));
         }
         self.count_run(res);
@@ -286,8 +226,7 @@ impl GpuScanDriver {
         mode: TakeMode,
         res: &GpuRangeRes,
     ) -> Result<(), E> {
-        if res.acc_words == 0 && res.ncand == 0 && mode == TakeMode::Distinct && self.job.nkeys == 0
-        {
+        if res.acc_words == 0 && res.ncand == 0 && mode == TakeMode::Distinct && self.job.nkeys == 0 {
             self.dcount[0] = res.distinct as i64;
         }
         let _ = host;
@@ -307,13 +246,7 @@ impl GpuScanDriver {
             if g0 >= self.ghi {
                 break;
             }
-            let gmax = job_end(
-                &self.plan.est_chunk,
-                g0,
-                self.ghi,
-                self.granules_per_job,
-                self.cache_limit,
-            );
+            let gmax = job_end(&self.plan.est_chunk, g0, self.ghi, self.granules_per_job, self.cache_limit);
             let (res, load_why) = self.run_range(host, which, g0, gmax, false, mode, cbuf)?;
             match self.run_finish(host, &res, load_why) {
                 Err(pe) => return Ok(Err(pe)),
@@ -353,9 +286,7 @@ impl GpuScanDriver {
             Ok(None) => {}
         }
         if res.g1 < self.ghi && res.status != VK_PARTIAL {
-            return Ok(Ok(Some(
-                "the chunks of the scan did not all stay on the device".into(),
-            )));
+            return Ok(Ok(Some("the chunks of the scan did not all stay on the device".into())));
         }
         self.handle_empty_take(host, mode, &res)?;
         if res.g1 < self.ghi {
@@ -372,10 +303,7 @@ impl GpuScanDriver {
         Ok(Ok(None))
     }
 
-    fn run_aggs<E, H: GpuScanHost<E>>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<Result<Option<String>, ProgErrDesc>, E> {
+    fn run_aggs<E, H: GpuScanHost<E>>(&mut self, host: &mut H) -> Result<Result<Option<String>, ProgErrDesc>, E> {
         let mut none_cbuf: Option<&mut GpuCandBuffer> = None;
         if self.dist {
             match self.run_whole(host, JOB_DIST, TakeMode::Distinct, &mut none_cbuf)? {
@@ -393,11 +321,7 @@ impl GpuScanDriver {
         }
         if self.ghi > self.glo {
             if self.job.nkeys == 0 {
-                let d = if self.dist {
-                    take_distinct_count(&mut self.dcount[0])
-                } else {
-                    0
-                };
+                let d = if self.dist { take_distinct_count(&mut self.dcount[0]) } else { 0 };
                 Self::fold_one_group(&self.cfg, host, None, 0, None, d, false)?;
             } else {
                 let dc = self.dist.then_some(self.dcount.as_mut_slice());
@@ -429,10 +353,7 @@ impl GpuScanDriver {
         Ok(Ok(None))
     }
 
-    fn run_units<E, H: GpuScanHost<E>>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<Result<Option<String>, ProgErrDesc>, E> {
+    fn run_units<E, H: GpuScanHost<E>>(&mut self, host: &mut H) -> Result<Result<Option<String>, ProgErrDesc>, E> {
         if self.n_units == 0 {
             return self.run_aggs(host);
         }
@@ -474,14 +395,7 @@ impl GpuScanDriver {
         host: &mut H,
         translated_why: Option<&str>,
     ) -> Result<GpuDriveOutcome, E> {
-        let mut ok = self.setup(
-            host,
-            if self.cfg.gpu_built {
-                translated_why
-            } else {
-                None
-            },
-        )?;
+        let mut ok = self.setup(host, if self.cfg.gpu_built { translated_why } else { None })?;
         if ok {
             match self.run_units(host)? {
                 Err(pe) => {
@@ -525,20 +439,10 @@ impl GpuScanDriver {
             return Ok((GpuDriveOutcome::Finished, Vec::new()));
         }
         if u64::from(k) * 32 > self.job.host_budget {
-            self.decline(
-                host,
-                "the top-N candidates exceed the host memory budget".into(),
-            );
+            self.decline(host, "the top-N candidates exceed the host memory budget".into());
             return Ok((GpuDriveOutcome::Finished, Vec::new()));
         }
-        let mut ok = self.setup(
-            host,
-            if self.cfg.gpu_built {
-                translated_why
-            } else {
-                None
-            },
-        )?;
+        let mut ok = self.setup(host, if self.cfg.gpu_built { translated_why } else { None })?;
         if ok {
             let mut opt_buf = Some(&mut cbuf);
             match self.run_all(host, JOB_MAIN, self.glo, TakeMode::Cands, &mut opt_buf)? {
@@ -560,16 +464,9 @@ impl GpuScanDriver {
             }
         }
         host.close_conn();
-        if ok
-            && (cbuf.cands.len() as u32) < k
-            && !nulls_first
-            && self.plan.rows > cbuf.cands.len() as u64
-        {
-            ok = self.decline(
-                host,
-                "fewer rows than the LIMIT have a sort key, and the rows without one sort last"
-                    .into(),
-            );
+        if ok && (cbuf.cands.len() as u32) < k && !nulls_first && self.plan.rows > cbuf.cands.len() as u64 {
+            ok = self
+                .decline(host, "fewer rows than the LIMIT have a sort key, and the rows without one sort last".into());
         }
         self.run.used = ok;
         if ok {
@@ -582,79 +479,31 @@ impl GpuScanDriver {
 }
 
 enum OwnedChunk {
-    Acc {
-        words: Vec<i64>,
-        ngroups: u32,
-        rec_words: u32,
-        first_rec: u64,
-    },
-    Cand {
-        words: Vec<i64>,
-        ncand: u32,
-    },
-    Retry {
-        words: Vec<u64>,
-        ngran: u32,
-        first_rec: u64,
-    },
+    Acc { words: Vec<i64>, ngroups: u32, rec_words: u32, first_rec: u64 },
+    Cand { words: Vec<i64>, ncand: u32 },
+    Retry { words: Vec<u64>, ngran: u32, first_rec: u64 },
 }
 
 impl OwnedChunk {
     fn from_borrowed(c: GpuChunkData<'_>) -> Self {
         match c {
-            GpuChunkData::Acc {
-                words,
-                ngroups,
-                rec_words,
-                first_rec,
-            } => Self::Acc {
-                words: words.to_vec(),
-                ngroups,
-                rec_words,
-                first_rec,
-            },
-            GpuChunkData::Cand { words, ncand } => Self::Cand {
-                words: words.to_vec(),
-                ncand,
-            },
-            GpuChunkData::Retry {
-                words,
-                ngran,
-                first_rec,
-            } => Self::Retry {
-                words: words.to_vec(),
-                ngran,
-                first_rec,
-            },
+            GpuChunkData::Acc { words, ngroups, rec_words, first_rec } => {
+                Self::Acc { words: words.to_vec(), ngroups, rec_words, first_rec }
+            }
+            GpuChunkData::Cand { words, ncand } => Self::Cand { words: words.to_vec(), ncand },
+            GpuChunkData::Retry { words, ngran, first_rec } => Self::Retry { words: words.to_vec(), ngran, first_rec },
         }
     }
 
     fn as_borrowed(&self) -> GpuChunkData<'_> {
         match self {
-            Self::Acc {
-                words,
-                ngroups,
-                rec_words,
-                first_rec,
-            } => GpuChunkData::Acc {
-                words,
-                ngroups: *ngroups,
-                rec_words: *rec_words,
-                first_rec: *first_rec,
-            },
-            Self::Cand { words, ncand } => GpuChunkData::Cand {
-                words,
-                ncand: *ncand,
-            },
-            Self::Retry {
-                words,
-                ngran,
-                first_rec,
-            } => GpuChunkData::Retry {
-                words,
-                ngran: *ngran,
-                first_rec: *first_rec,
-            },
+            Self::Acc { words, ngroups, rec_words, first_rec } => {
+                GpuChunkData::Acc { words, ngroups: *ngroups, rec_words: *rec_words, first_rec: *first_rec }
+            }
+            Self::Cand { words, ncand } => GpuChunkData::Cand { words, ncand: *ncand },
+            Self::Retry { words, ngran, first_rec } => {
+                GpuChunkData::Retry { words, ngran: *ngran, first_rec: *first_rec }
+            }
         }
     }
 }
@@ -668,11 +517,7 @@ pub fn format_gpu_explain(run: &GpuRunStats, analyze: bool) -> Vec<(&'static str
         return vec![("GPU", format!("not used ({})", run.why))];
     }
     let mut lines = Vec::with_capacity(4);
-    let where_str = if run.shared {
-        "shared worker"
-    } else {
-        "backend's own device"
-    };
+    let where_str = if run.shared { "shared worker" } else { "backend's own device" };
     lines.push((
         "GPU",
         format!(

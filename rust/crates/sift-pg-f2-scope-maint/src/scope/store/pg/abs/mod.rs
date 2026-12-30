@@ -85,8 +85,7 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
             );
             let g = &*dg;
             let xmax = g.xmax.cast::<DvXmaxEntry>();
-            let settled_out_s =
-                sift_pg_base::guard::opt_slice_mut(settled_out, g.ndead.max(0) as usize);
+            let settled_out_s = sift_pg_base::guard::opt_slice_mut(settled_out, g.ndead.max(0) as usize);
             for i in 0..g.ndead.max(0) as usize {
                 let settled = xmax.is_null()
                     || (*xmax.add(i)).xmax == 0
@@ -105,9 +104,7 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
         let c = &*(arg.cast::<AbsFindCtx>());
         let (mut parts, mut np) = (ptr::null_mut(), 0i32);
         {
-            crate::pg_result(base.cast(), || {
-                sift_pg_manifest_read_parts(base.cast(), entry, &mut parts, &mut np)
-            });
+            crate::pg_result(base.cast(), || sift_pg_manifest_read_parts(base.cast(), entry, &mut parts, &mut np));
             sift_f2s_phase_visit(116);
             let pid = (*entry).part_id as u32;
             for &pj in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
@@ -139,19 +136,9 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::call_host(|err| {
-            let mut ctx = AbsFindCtx {
-                gens,
-                n: ngen,
-                descs: descs_out,
-                pids: pids_out,
-                found: found_out,
-            };
+            let mut ctx = AbsFindCtx { gens, n: ngen, descs: descs_out, pids: pids_out, found: found_out };
 
-            crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition(
-                base,
-                (&raw mut ctx).cast(),
-                err,
-            )
+            crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition(base, (&raw mut ctx).cast(), err)
         })
     }
 }
@@ -339,23 +326,13 @@ pub(crate) unsafe fn sift_pg_cd_gran_cells(
         })?;
         let mut tmp = Vec::<SiftScopeAbsorbedCellC>::new();
         while let Some((row, attnum, flags, val)) = next_non_remap_patch(&mut it)? {
-            tmp.push(SiftScopeAbsorbedCellC {
-                granule: g,
-                row,
-                attnum,
-                flags,
-                pad: [0; 7],
-                val,
-            });
+            tmp.push(SiftScopeAbsorbedCellC { granule: g, row, attnum, flags, pad: [0; 7], val });
         }
         crate::scope::store::pg::pg_copy_slice_out(&tmp, cells_out, n_out)
     }
 }
-unsafe fn cd_patch_next_raw(
-    it: &mut [u64; 9],
-) -> Result<Option<(i64, u64, u64, u64)>, sift_host::SiftError> {
-    let (mut a_i0, mut a_p1, mut a_u1, mut a_u2, mut a_u3) =
-        (0i64, core::ptr::null_mut(), 0u64, 0u64, 0u64);
+unsafe fn cd_patch_next_raw(it: &mut [u64; 9]) -> Result<Option<(i64, u64, u64, u64)>, sift_host::SiftError> {
+    let (mut a_i0, mut a_p1, mut a_u1, mut a_u2, mut a_u3) = (0i64, core::ptr::null_mut(), 0u64, 0u64, 0u64);
     sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_col_delta_patch_next(
             it.as_mut_ptr().cast(),
@@ -370,9 +347,7 @@ unsafe fn cd_patch_next_raw(
     Ok((!a_p1.is_null()).then_some((a_i0, a_u1, a_u2, a_u3)))
 }
 #[inline]
-unsafe fn next_non_remap_patch(
-    it: &mut [u64; 9],
-) -> Result<Option<(u16, i16, u8, i64)>, sift_host::SiftError> {
+unsafe fn next_non_remap_patch(it: &mut [u64; 9]) -> Result<Option<(u16, i16, u8, i64)>, sift_host::SiftError> {
     unsafe {
         loop {
             let Some((a_i0, a_u1, a_u2, a_u3)) = cd_patch_next_raw(it)? else {
@@ -452,9 +427,7 @@ pub(crate) unsafe fn sift_pg_replace_gran_patches(
         atts.push(a_i0 as i16);
         rows.push(a_u1 as u32);
     }
-    unsafe {
-        crate::scope::store::pg::pg_alloc_pair_copy(&atts, &rows, patts_out, prows_out, npat_out)
-    }
+    unsafe { crate::scope::store::pg::pg_alloc_pair_copy(&atts, &rows, patts_out, prows_out, npat_out) }
 }
 pub(crate) use crate::scope::store::pg::abs::rowbuf::*;
 pub(crate) use crate::scope::store::pg::abs::skip::*;

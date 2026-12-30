@@ -77,10 +77,7 @@ pub fn build_tstrides(times: &[i64], nulls: Option<&[u8]>, out: &mut [TimeStride
     }
     let ns = nrows.div_ceil(SIFT_TSTRIDE_ROWS as u32);
     for (s, dst) in out.iter_mut().enumerate().take(ns as usize) {
-        let mut t = TimeStride {
-            time_min: i64::MAX,
-            time_max: i64::MIN,
-        };
+        let mut t = TimeStride { time_min: i64::MAX, time_max: i64::MIN };
         let start = s * (SIFT_TSTRIDE_ROWS as usize);
         let end = (nrows as usize).min((s + 1) * (SIFT_TSTRIDE_ROWS as usize));
         for i in start..end {
@@ -247,10 +244,7 @@ pub fn decode_tstride_block(src: &[u8], out: &mut [TimeStride]) -> Option<u32> {
             if span != 0 {
                 return None;
             }
-            out[i] = TimeStride {
-                time_min: i64::MAX,
-                time_max: i64::MIN,
-            };
+            out[i] = TimeStride { time_min: i64::MAX, time_max: i64::MIN };
             continue;
         }
         out[i].time_max = (out[i].time_min as u64).wrapping_add(span) as i64;

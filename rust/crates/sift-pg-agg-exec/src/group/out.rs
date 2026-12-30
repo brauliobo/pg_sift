@@ -3,9 +3,7 @@ use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::CSiftAggSlot64;
 use crate::common::{agg_class_of_oid, agg_is_ext};
-use crate::consts::{
-    FLOAT4OID, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_TEXT, SAGG_SUM, SAGG_SUM_DISTINCT,
-};
+use crate::consts::{FLOAT4OID, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_TEXT, SAGG_SUM, SAGG_SUM_DISTINCT};
 use crate::group::ext::SIFT_MOM_OVERFLOW;
 use crate::group::fast::sift_pack_get;
 use core::ffi::{c_char, c_int};
@@ -28,9 +26,8 @@ pub unsafe fn group_call_may_overflow(a_raw: *const CSiftAggCall) -> bool {
     let a = unsafe { &*a_raw };
     let (kind, typid) = (a.kind, a.arg.typid);
     let base = kind_base(kind);
-    let folds_ovf =
-        (base == SAGG_SUM || base == SAGG_AVG || (SAGG_STDDEV_POP..=SAGG_VAR_SAMP).contains(&kind))
-            && agg_class_of_oid(typid) == SAGG_C_F64;
+    let folds_ovf = (base == SAGG_SUM || base == SAGG_AVG || (SAGG_STDDEV_POP..=SAGG_VAR_SAMP).contains(&kind))
+        && agg_class_of_oid(typid) == SAGG_C_F64;
     if !folds_ovf {
         return false;
     }
@@ -47,16 +44,11 @@ fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
         let sx = f64::from_bits(acc.v0);
         let sxx = f64::from_bits(acc.v1 as u64);
         return (acc.aux & SIFT_MOM_OVERFLOW) != 0
-            || !(sx.abs() < f64::from_bits(0x58f0_0000_0000_0000)
-                && sxx < f64::from_bits(0x71f0_0000_0000_0000));
+            || !(sx.abs() < f64::from_bits(0x58f0_0000_0000_0000) && sxx < f64::from_bits(0x71f0_0000_0000_0000));
     }
     let top = ((((acc.n as u64) >> SIFT_AGG_FSUM_HI_SHIFT) & 0xff) as i32) - 1;
     let is_f4_sum = typid == FLOAT4OID && kind_base(kind) == SAGG_SUM;
-    top >= if is_f4_sum {
-        SIFT_AGG_FSUM_F4_SAFE_TOP
-    } else {
-        SIFT_AGG_FSUM_F8_SAFE_TOP
-    }
+    top >= if is_f4_sum { SIFT_AGG_FSUM_F4_SAFE_TOP } else { SIFT_AGG_FSUM_F8_SAFE_TOP }
 }
 pub unsafe extern "C" fn group_acc_may_overflow(
     g_raw: *const sift_abi::handles::SiftAggGroup,
@@ -75,11 +67,7 @@ pub unsafe extern "C" fn group_acc_may_overflow(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
-    acc: *const CAggAcc,
-    scale: c_int,
-    out_buf: *mut c_char,
-) {
+pub unsafe extern "C" fn sift_rs_wide_acc_decimal(acc: *const CAggAcc, scale: c_int, out_buf: *mut c_char) {
     unsafe {
         let a = &*acc;
         let neg = a.aux < 0;
@@ -127,17 +115,8 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
         *out_buf.add(len) = 0;
     }
 }
-pub unsafe fn sift_rs_grouping_value(
-    spec_raw: *const CSiftAggSpec,
-    func_idx: c_int,
-    mask: u32,
-) -> i32 {
-    let f = unsafe {
-        &*(*spec_raw)
-            .func
-            .cast::<crate::abi::agg::CSiftAggFunc>()
-            .add(func_idx as usize)
-    };
+pub unsafe fn sift_rs_grouping_value(spec_raw: *const CSiftAggSpec, func_idx: c_int, mask: u32) -> i32 {
+    let f = unsafe { &*(*spec_raw).func.cast::<crate::abi::agg::CSiftAggFunc>().add(func_idx as usize) };
     let (nargs, mut v) = (f.nargs as usize, 0i32);
     for i in 0..nargs {
         let k = f.key[i] as u32;
@@ -225,8 +204,7 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                 }
                 let ku = k as usize;
                 let mut x = 0i64;
-                let valid =
-                    sift_pack_get(&set.pack, ptr::from_ref(&s.key).cast(), i as i32, &mut x);
+                let valid = sift_pack_get(&set.pack, ptr::from_ref(&s.key).cast(), i as i32, &mut x);
                 if !valid {
                     *isnull.add(ku) = true;
                     *values.add(ku) = 0;
@@ -246,24 +224,14 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                 *values.add(ku) = 0;
             } else {
                 let typid = (*keys.add(ku)).typid;
-                write_int_or_numeric_key(
-                    k,
-                    typid,
-                    s.key[0] as i64,
-                    values,
-                    isnull,
-                    pg_cols_out,
-                    &mut pg_n,
-                );
+                write_int_or_numeric_key(k, typid, s.key[0] as i64, values, isnull, pg_cols_out, &mut pg_n);
             }
             return pg_n;
         }
         if want == 0 {
             return 0;
         }
-        let mut p = crate::abi::pg_leaves::u64_p::<u8>(s.key[0])
-            .cast_const()
-            .add(4);
+        let mut p = crate::abi::pg_leaves::u64_p::<u8>(s.key[0]).cast_const().add(4);
         let key_nulls = s.key[1];
         let kidx_ptr = set.kidx.as_ptr();
         let mut rem_want = want;

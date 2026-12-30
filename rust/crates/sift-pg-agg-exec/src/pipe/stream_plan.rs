@@ -4,23 +4,21 @@ use crate::abi::pg_leaves::void_ptr;
 use crate::common::{pg_alloc_in, pg_list_len, pg_run_void};
 use crate::guard::opt_slice;
 use crate::host::{
-    agg_index_col, sift_agg_base_rel_ok, sift_agg_rel_card_view, sift_agg_rel_ordered,
-    sift_agg_rel_owned, sift_agg_rel_sorted_by, sift_agg_source_usable, sift_rs_stream_build_spec,
-    sift_rs_stream_upper_paths, sift_shape_datebin,
+    agg_index_col, sift_agg_base_rel_ok, sift_agg_rel_card_view, sift_agg_rel_ordered, sift_agg_rel_owned,
+    sift_agg_rel_sorted_by, sift_agg_source_usable, sift_rs_stream_build_spec, sift_rs_stream_upper_paths,
+    sift_shape_datebin,
 };
 use crate::pipe::sql_host::{
-    stream_add_path, stream_aggregate_fields, stream_bin_fields, stream_group_clauses,
-    stream_paths_stageable, stream_plan_path, stream_relation_owned, stream_relation_sources,
-    stream_sort_expression, stream_source_cost, stream_source_targets, stream_variable,
+    stream_add_path, stream_aggregate_fields, stream_bin_fields, stream_group_clauses, stream_paths_stageable,
+    stream_plan_path, stream_relation_owned, stream_relation_sources, stream_sort_expression, stream_source_cost,
+    stream_source_targets, stream_variable,
 };
 use crate::pipe::stream_exec::{CSiftAggStreamSpec, PRIV_AGGS, PRIV_INTS, PRIV_KEYS};
 use crate::shared::ile_keys_src::CSiftAggRelSource;
 use crate::shared::plan::bridge_ast::PgAstBridge;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::shared::plan::ir_shape_refuse::{SiftDateBin, SiftDateBinShape, SiftInterval16};
-use crate::shared::plan::node_stream::{
-    CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec,
-};
+use crate::shared::plan::node_stream::{CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_STAR;
@@ -47,16 +45,8 @@ pub struct StreamPlanCxRs {
     pub in_data: *mut CSiftAggInput,
     pub spec: *mut CSiftAggStreamSpec,
 }
-fn sgc_expr(
-    root: *mut sift_abi::HostPlannerInfo,
-    sgc: *mut c_void,
-) -> Result<(u64, u32, bool, bool), SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: root.cast(),
-        p1: sgc,
-        u0: 1,
-        ..SiftCoreBArgs::default()
-    };
+fn sgc_expr(root: *mut sift_abi::HostPlannerInfo, sgc: *mut c_void) -> Result<(u64, u32, bool, bool), SiftError> {
+    let mut a = SiftCoreBArgs { p0: root.cast(), p1: sgc, u0: 1, ..SiftCoreBArgs::default() };
     stream_sort_expression(&mut a)?;
     Ok((a.p0 as usize as u64, a.u0 as u32, a.b0, a.b1))
 }
@@ -64,11 +54,7 @@ unsafe fn stream_bin_of_rs(
     in_data: *mut CSiftAggInput,
     expr: *const sift_abi::PgNode,
 ) -> Result<Option<(c_int, i64, i64)>, SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: in_data.cast::<c_void>(),
-        p1: void_ptr(expr),
-        ..SiftCoreBArgs::default()
-    };
+    let mut a = SiftCoreBArgs { p0: in_data.cast::<c_void>(), p1: void_ptr(expr), ..SiftCoreBArgs::default() };
     stream_bin_fields(&mut a)?;
     match a.i0 {
         1 => {
@@ -79,11 +65,7 @@ unsafe fn stream_bin_of_rs(
                 stride_null: a.b0,
                 origin_null: a.b1,
                 source_ok: !a.p2.is_null(),
-                stride: SiftInterval16 {
-                    time: a.u0 as i64,
-                    day: (a.u1 >> 32) as i32,
-                    month: a.u1 as i32,
-                },
+                stride: SiftInterval16 { time: a.u0 as i64, day: (a.u1 >> 32) as i32, month: a.u1 as i32 },
                 origin: a.u2 as i64,
             };
             let mut bin: SiftDateBin = SiftDateBin::default();
@@ -108,12 +90,7 @@ unsafe fn stream_query_eligible(
     if stage != pg_layout().upperrel_group_agg {
         return Ok((false, 0));
     }
-    let mut a = SiftCoreBArgs {
-        p0: root.cast(),
-        p1: rel.cast(),
-        u0: 2,
-        ..SiftCoreBArgs::default()
-    };
+    let mut a = SiftCoreBArgs { p0: root.cast(), p1: rel.cast(), u0: 2, ..SiftCoreBArgs::default() };
     stream_group_clauses(&mut a)?;
     let ok = a.b0 && unsafe { sift_agg_base_rel_ok(root, rel) };
     Ok((ok, a.p0 as usize as u64))
@@ -146,9 +123,7 @@ pub unsafe fn stream_spec_commit(a: &mut CStreamArgs) -> Result<(), SiftError> {
             {
                 unsafe fn copy_if<T>(src: *const c_void, dst: *mut T, n: i32) {
                     if n > 0 {
-                        unsafe {
-                            sift_pg_base::guard::copy_opt(src.cast::<T>(), dst, n.max(0) as usize)
-                        };
+                        unsafe { sift_pg_base::guard::copy_opt(src.cast::<T>(), dst, n.max(0) as usize) };
                     }
                 }
                 let sp = &mut *cx.spec;
@@ -168,12 +143,7 @@ pub unsafe fn stream_plan_source_count(a: &mut CStreamArgs) -> Result<(), SiftEr
     unsafe {
         let cx = &mut *a.ctx.cast::<StreamPlanCxRs>();
         {
-            let mut args = SiftCoreBArgs {
-                p0: cx.root.cast(),
-                p1: cx.rel.cast(),
-                u0: 4,
-                ..SiftCoreBArgs::default()
-            };
+            let mut args = SiftCoreBArgs { p0: cx.root.cast(), p1: cx.rel.cast(), u0: 4, ..SiftCoreBArgs::default() };
             stream_relation_sources(&mut args)?;
             cx.srcs = args.p0.cast::<CSiftAggRelSource>();
             cx.nsrc = args.i0 as i32;
@@ -187,8 +157,8 @@ pub unsafe fn stream_plan_source_usable(a: &mut CStreamArgs) -> Result<(), SiftE
         let cx = &mut *a.ctx.cast::<StreamPlanCxRs>();
         {
             let src = &*cx.srcs.add(a.i32_a as usize);
-            a.flag_a = sift_agg_source_usable(core::ptr::from_ref(src))
-                && sift_agg_rel_ordered(src.reloid, src.is_table);
+            a.flag_a =
+                sift_agg_source_usable(core::ptr::from_ref(src)) && sift_agg_rel_ordered(src.reloid, src.is_table);
             Ok(())
         }
     }
@@ -231,12 +201,8 @@ pub unsafe fn stream_spec_alloc(a: &mut CStreamArgs) -> Result<(), SiftError> {
                 sp.key_typid = pg_alloc_in::<u32>(ptr::null_mut(), nk, 0, false)?;
                 sp.bin = pg_alloc_in::<CStreamBinSpec>(ptr::null_mut(), nk, 0, false)?;
                 sp.filter = pg_alloc_in::<*const c_void>(ptr::null_mut(), na, 0, false)?;
-                sp.val = pg_alloc_in::<CStreamValSpec>(
-                    ptr::null_mut(),
-                    na,
-                    core::mem::align_of::<CStreamValSpec>(),
-                    false,
-                )?;
+                sp.val =
+                    pg_alloc_in::<CStreamValSpec>(ptr::null_mut(), na, core::mem::align_of::<CStreamValSpec>(), false)?;
                 sp.agg = pg_alloc_in::<CStreamAggSpec>(ptr::null_mut(), na, 0, false)?;
             }
             Ok(())
@@ -249,21 +215,14 @@ pub unsafe fn stream_spec_read_key(a: &mut CStreamArgs) -> Result<(), SiftError>
         let mut ast = PgAstBridge;
         {
             let keys = ast.list_nth(cx.priv_list as usize as u64, PRIV_KEYS)?;
-            let k_ptr =
-                crate::abi::pg_leaves::u64_p::<c_void>(ast.list_nth(keys, a.i32_a as usize)?);
-            let mut va = SiftCoreBArgs {
-                p0: cx.in_data.cast::<c_void>(),
-                p1: k_ptr,
-                u0: 1,
-                ..SiftCoreBArgs::default()
-            };
+            let k_ptr = crate::abi::pg_leaves::u64_p::<c_void>(ast.list_nth(keys, a.i32_a as usize)?);
+            let mut va =
+                SiftCoreBArgs { p0: cx.in_data.cast::<c_void>(), p1: k_ptr, u0: 1, ..SiftCoreBArgs::default() };
             stream_variable(&mut va)?;
             let is_var = va.b0;
             let mut slot = va.i0 as i32;
             let mut is_bin = false;
-            if !is_var
-                && let Some((bslot, stride, origin)) = stream_bin_of_rs(cx.in_data, k_ptr.cast())?
-            {
+            if !is_var && let Some((bslot, stride, origin)) = stream_bin_of_rs(cx.in_data, k_ptr.cast())? {
                 is_bin = true;
                 slot = bslot;
                 a.i64_a = stride;
@@ -287,12 +246,7 @@ pub unsafe fn stream_spec_read_aggregate(a: &mut CStreamArgs) -> Result<(), Sift
         {
             let aggs = ast.list_nth(cx.priv_list as usize as u64, PRIV_AGGS)?;
             let ar = crate::abi::pg_leaves::u64_p::<c_void>(ast.list_nth(aggs, a.i32_a as usize)?);
-            let mut ai = SiftCoreBArgs {
-                p0: ar,
-                p1: cx.in_data.cast::<c_void>(),
-                u0: 2,
-                ..SiftCoreBArgs::default()
-            };
+            let mut ai = SiftCoreBArgs { p0: ar, p1: cx.in_data.cast::<c_void>(), u0: 2, ..SiftCoreBArgs::default() };
             stream_aggregate_fields(&mut ai)?;
             let kind = if ai.b0 && !ai.p0.is_null() {
                 let name = cstr_or_empty(ai.p0.cast::<c_char>());
@@ -361,9 +315,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     let mut var_atts = [0i32; 16];
     let mut nvar = 0usize;
     let mut all_vars = ngc <= 16;
-    for sgc in unsafe {
-        crate::abi::pg_leaves::list_iter_ptr::<c_void>(crate::abi::pg_leaves::u64_p(group_clause))
-    } {
+    for sgc in unsafe { crate::abi::pg_leaves::list_iter_ptr::<c_void>(crate::abi::pg_leaves::u64_p(group_clause)) } {
         let (e, eqop, desc, nulls_first) = sgc_expr(p.root, sgc)?;
         let kind = ast.expr_kind(e)?;
         let is_var = kind == EK_VAR;
@@ -399,11 +351,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
             }
         }
     }
-    if all_vars
-        && !unsafe {
-            sift_agg_rel_sorted_by(src.reloid, src.is_table, var_atts.as_ptr(), nvar as i32)
-        }
-    {
+    if all_vars && !unsafe { sift_agg_rel_sorted_by(src.reloid, src.is_table, var_atts.as_ptr(), nvar as i32) } {
         return Ok(());
     }
     let mut tq = SiftCoreBArgs {
@@ -450,11 +398,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     if !unsafe { sift_agg_rel_sorted_by(src.reloid, src.is_table, atts.as_ptr(), spec.nkeys) } {
         return Ok(());
     }
-    let view = if src.is_table {
-        ptr::null()
-    } else {
-        unsafe { sift_agg_rel_card_view(src.reloid, false) }
-    };
+    let view = if src.is_table { ptr::null() } else { unsafe { sift_agg_rel_card_view(src.reloid, false) } };
     let mut costs = [0.0f64; 8];
     let mut cc = SiftCoreBArgs {
         p0: p.root.cast(),
@@ -475,18 +419,11 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     if !cc.b0 {
         return Ok(());
     }
-    let (startup, total) =
-        compute_stream_costs(costs[0], costs[1], costs[2], costs[3], costs[4], costs[5]);
+    let (startup, total) = compute_stream_costs(costs[0], costs[1], costs[2], costs[3], costs[4], costs[5]);
     let naggs = spec.naggs.max(0) as usize;
     let nvals = spec.nvals.max(0) as usize;
-    let aggs: Vec<StreamAggSpec> = unsafe { opt_slice(spec.agg, naggs) }
-        .iter()
-        .map(StreamAggSpec::from)
-        .collect();
-    let vals: Vec<StreamValSpec> = unsafe { opt_slice(spec.val, nvals) }
-        .iter()
-        .map(StreamValSpec::from)
-        .collect();
+    let aggs: Vec<StreamAggSpec> = unsafe { opt_slice(spec.agg, naggs) }.iter().map(StreamAggSpec::from).collect();
+    let vals: Vec<StreamValSpec> = unsafe { opt_slice(spec.val, nvals) }.iter().map(StreamValSpec::from).collect();
     let par_safe = stream_is_parallel_safe(cc.b1, cc.d0 != 0.0, &aggs, &vals);
     let mut add = SiftCoreBArgs {
         p0: p.root.cast(),
@@ -518,13 +455,8 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
             let relid = snap.relid;
             let rte = LateralKeysHost::planner_rt_fetch(&mut ast, root as usize as u64, relid)?;
             let rte_info = ast.rte_info(root as usize as u64, rte)?;
-            if rte_info.kind == pg_layout().rte_relation && sift_agg_rel_owned(rte_info.relid, true)
-            {
-                let mut chk = SiftCoreBArgs {
-                    p0: input_rel.cast(),
-                    u0: 5,
-                    ..SiftCoreBArgs::default()
-                };
+            if rte_info.kind == pg_layout().rte_relation && sift_agg_rel_owned(rte_info.relid, true) {
+                let mut chk = SiftCoreBArgs { p0: input_rel.cast(), u0: 5, ..SiftCoreBArgs::default() };
                 stream_relation_owned(&mut chk)?;
                 if !chk.b0 {
                     if !sift_agg_rel_ordered(rte_info.relid, true) {
@@ -535,9 +467,9 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
                         let mut va = [0i32; 16];
                         let mut nv = 0usize;
                         let mut av = true;
-                        for sgc in crate::abi::pg_leaves::list_iter_ptr::<c_void>(
-                            crate::abi::pg_leaves::u64_p(group_clause),
-                        ) {
+                        for sgc in
+                            crate::abi::pg_leaves::list_iter_ptr::<c_void>(crate::abi::pg_leaves::u64_p(group_clause))
+                        {
                             let (e, _, _, _) = sgc_expr(root, sgc)?;
                             if ast.expr_kind(e)? == EK_VAR {
                                 let vi = ast.var_info(e)?;
@@ -550,9 +482,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
                             av = false;
                             break;
                         }
-                        if av
-                            && !sift_agg_rel_sorted_by(rte_info.relid, true, va.as_ptr(), nv as i32)
-                        {
+                        if av && !sift_agg_rel_sorted_by(rte_info.relid, true, va.as_ptr(), nv as i32) {
                             return Ok(());
                         }
                     }
@@ -585,12 +515,7 @@ pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: root.cast(),
-            p1: best,
-            p2: tlist.cast(),
-            ..SiftCoreBArgs::default()
-        };
+        let mut a = SiftCoreBArgs { p0: root.cast(), p1: best, p2: tlist.cast(), ..SiftCoreBArgs::default() };
         stream_plan_path(&mut a)?;
         out = a.p0;
         Ok(())

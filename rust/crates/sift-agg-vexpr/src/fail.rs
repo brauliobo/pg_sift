@@ -18,12 +18,7 @@ pub struct PgHostErr {
 
 impl PgHostErr {
     pub fn new(sqlstate: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            sqlstate: sqlstate.into(),
-            message: message.into(),
-            detail: String::new(),
-            hint: String::new(),
-        }
+        Self { sqlstate: sqlstate.into(), message: message.into(), detail: String::new(), hint: String::new() }
     }
 }
 
@@ -76,9 +71,7 @@ impl VexprErrKind {
             Self::DateOutOfRange => "date out of range for timestamp",
             Self::NegativeSubstrLen => "negative substring length not allowed",
             Self::InvalidParameterValue(msg) => msg.as_str(),
-            Self::NumericNanUnsupported => {
-                "a numeric NaN cannot be computed by the vectorized expressions"
-            }
+            Self::NumericNanUnsupported => "a numeric NaN cannot be computed by the vectorized expressions",
             Self::Host(h) => h.message.as_str(),
         }
     }
@@ -113,10 +106,7 @@ impl FailTracker {
 
     #[inline]
     pub const fn new() -> Self {
-        Self {
-            first_row: Self::NO_ERROR,
-            error: None,
-        }
+        Self { first_row: Self::NO_ERROR, error: None }
     }
 
     /// Records a failure at `row`; keeps the earliest row (and earliest op on ties).

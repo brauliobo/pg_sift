@@ -28,11 +28,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
         }
         let pa = *dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>();
         let d0 = &*(sift_derived_list_dict(dl.cast(), 0));
-        let d1 = if paired {
-            sift_derived_list_dict(dl.cast(), 1)
-        } else {
-            ptr::null()
-        };
+        let d1 = if paired { sift_derived_list_dict(dl.cast(), 1) } else { ptr::null() };
         let current = sift_derived_list_mvcc_ok(dl, snap);
         for k in 0..c_int::from((*pa).hdr.ncubes) {
             let cd = &(*pa).cube[k as usize];
@@ -45,8 +41,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
             let csz = cd.cell_size();
             let fact_off = cd.fact_offset();
             let meas_base = fact_off + size_of::<u64>();
-            let fact_bins_off =
-                meas_base + usize::from(cd.nmeasures) * size_of::<SiftPreaggMeasure>();
+            let fact_bins_off = meas_base + usize::from(cd.nmeasures) * size_of::<SiftPreaggMeasure>();
             for g in 0..(*pa).hdr.ngranules {
                 let mut gran = CPreaggGran::default();
                 sift_preagg_gran_read(rel, pa, k, g, &mut gran);
@@ -72,25 +67,17 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
                     } else {
                         (ptr::null(), 0)
                     };
-                    let fact_cnt =
-                        core::ptr::read_unaligned(cell.add(fact_off).cast::<u64>()) as i64;
+                    let fact_cnt = core::ptr::read_unaligned(cell.add(fact_off).cast::<u64>()) as i64;
                     let has_bm = cd.bin_meas != 0;
                     let fsum = if has_bm {
                         let pm = &*cell
-                            .add(
-                                meas_base
-                                    + usize::from(cd.bin_meas - 1) * size_of::<SiftPreaggMeasure>(),
-                            )
+                            .add(meas_base + usize::from(cd.bin_meas - 1) * size_of::<SiftPreaggMeasure>())
                             .cast::<SiftPreaggMeasure>();
                         f64::from_bits(pm.words[0]) + f64::from_bits(pm.words[1])
                     } else {
                         0.0
                     };
-                    let bins_ptr = if has_bm {
-                        cell.add(fact_bins_off).cast::<u32>()
-                    } else {
-                        ptr::null()
-                    };
+                    let bins_ptr = if has_bm { cell.add(fact_bins_off).cast::<u32>() } else { ptr::null() };
                     sift_host_test_list_emit_cell(
                         rsi,
                         p0,
@@ -165,14 +152,7 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
             }
             let nd = i32::from(cd.ndims);
             let ok = nd == derived || (fk && month && nd == derived + 2);
-            sift_host_test_list_emit_cube(
-                rsi,
-                (*part).hdr.part_gen as i64,
-                ng as i32,
-                covered,
-                ok,
-                preagg_len as i64,
-            );
+            sift_host_test_list_emit_cube(rsi, (*part).hdr.part_gen as i64, ng as i32, covered, ok, preagg_len as i64);
             host_free(dir);
         }
         sift_derived_list_close(dl);

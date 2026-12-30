@@ -75,11 +75,7 @@ pub fn eval_series_fn_driver<H: CtePropsSeriesHost>(
     };
     let clo = h.const_series_info(args.lo)?;
     let chi = h.const_series_info(args.hi)?;
-    let cstep = if args.step.is_none() {
-        SeriesConstInfo::default()
-    } else {
-        h.const_series_info(args.step)?
-    };
+    let cstep = if args.step.is_none() { SeriesConstInfo::default() } else { h.const_series_info(args.step)? };
     if clo.kind != 0 && chi.kind != 0 && (args.step.is_none() || cstep.kind != 0) {
         if clo.kind == 1 || chi.kind == 1 || (args.step.is_some() && cstep.kind == 1) {
             out.clean_empty = true;
@@ -121,11 +117,7 @@ pub fn eval_series_fn_driver<H: CtePropsSeriesHost>(
                 out.clean_empty = true;
                 return Ok(out);
             }
-            let (lower, upper) = if cmp.is_le() {
-                (clo.ts_date, chi.ts_date)
-            } else {
-                (chi.ts_date, clo.ts_date)
-            };
+            let (lower, upper) = if cmp.is_le() { (clo.ts_date, chi.ts_date) } else { (chi.ts_date, clo.ts_date) };
             if i64::from(lower) - days < CAL_MIN_DAY || i64::from(upper) + days >= CAL_END_DAY {
                 return Ok(out);
             }
@@ -157,11 +149,7 @@ pub fn eval_series_fn_driver<H: CtePropsSeriesHost>(
         };
         let dt1 = h.unwrap_date_trunc_arg(args.lo)?;
         let dt2 = h.unwrap_date_trunc_arg(args.hi)?;
-        if dt1.fn_kind != 0
-            && dt1.fn_kind == dt2.fn_kind
-            && cstep.iv_sign > 0
-            && h.equal(dt1.unit, dt2.unit)?
-        {
+        if dt1.fn_kind != 0 && dt1.fn_kind == dt2.fn_kind && cstep.iv_sign > 0 && h.equal(dt1.unit, dt2.unit)? {
             let min_d = CAL_MIN_DAY + 368;
             let ts_end_d = CAL_END_DAY - 1;
             let (a, b) = (dt1.date_adt, dt2.date_adt);

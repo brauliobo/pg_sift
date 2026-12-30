@@ -20,26 +20,13 @@ unsafe extern "C" {
     #[link_name = "sift_sw_tell"]
     fn embed_sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64;
     #[link_name = "sift_sw_write"]
-    fn embed_sw_write(
-        sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-        src: *const u8,
-        len: usize,
-    );
+    fn embed_sw_write(sw: *mut sift_pg_base::abi::engine::CStreamWriter, src: *const u8, len: usize);
     #[link_name = "sift_sw_finish"]
-    fn embed_sw_finish(
-        sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-        n: *mut c_int,
-    ) -> *mut CSiftExtent;
+    fn embed_sw_finish(sw: *mut sift_pg_base::abi::engine::CStreamWriter, n: *mut c_int) -> *mut CSiftExtent;
     #[link_name = "sift_attr_src"]
-    fn embed_attr_src(
-        wt: *mut sift_abi::HostWriteTarget,
-        mcxt: *mut sift_abi::HostMemCtx,
-    ) -> *mut c_void;
+    fn embed_attr_src(wt: *mut sift_abi::HostWriteTarget, mcxt: *mut sift_abi::HostMemCtx) -> *mut c_void;
     #[link_name = "sift_seg_read_header"]
-    fn embed_seg_read_header(
-        index: *mut HostRel,
-        entry: *const SiftSegEntry,
-    ) -> *mut CSiftSegHeaderData;
+    fn embed_seg_read_header(index: *mut HostRel, entry: *const SiftSegEntry) -> *mut CSiftSegHeaderData;
     #[link_name = "sift_sr_init"]
     fn embed_sr_init(
         sr: *mut CSiftStreamReader,
@@ -49,12 +36,7 @@ unsafe extern "C" {
         seg_gen: u64,
     );
     #[link_name = "sift_sr_get"]
-    fn embed_sr_get(
-        sr: *mut CSiftStreamReader,
-        off: u64,
-        len: usize,
-        scratch: *mut c_void,
-    ) -> *const c_void;
+    fn embed_sr_get(sr: *mut CSiftStreamReader, off: u64, len: usize, scratch: *mut c_void) -> *const c_void;
     #[link_name = "sift_sr_unlock"]
     fn embed_sr_unlock(sr: *mut CSiftStreamReader);
     #[link_name = "sift_sr_release"]
@@ -62,15 +44,8 @@ unsafe extern "C" {
 }
 /* ---- Segment error reporters (op 30) ---- */
 #[inline]
-pub(crate) unsafe fn seg_corrupt_msg(
-    index: *mut HostRel,
-    seg_gen: u64,
-    msg: *const c_char,
-) -> Result<(), SiftError> {
-    unsafe {
-        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index, u0: seg_gen, p1: msg.cast_mut())
-            .try_call()
-    }
+pub(crate) unsafe fn seg_corrupt_msg(index: *mut HostRel, seg_gen: u64, msg: *const c_char) -> Result<(), SiftError> {
+    unsafe { pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index, u0: seg_gen, p1: msg.cast_mut()).try_call() }
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -89,14 +64,9 @@ pub(crate) unsafe fn seg_corrupt_hdr(
     }
 }
 #[inline]
-pub(crate) unsafe fn seg_bad_format_err(
-    index: *mut HostRel,
-    fmt: u8,
-    max_fmt: u8,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn seg_bad_format_err(index: *mut HostRel, fmt: u8, max_fmt: u8) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 2, p0: index, u0: u64::from(fmt), u1: u64::from(max_fmt))
-        .try_call()
+        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 2, p0: index, u0: u64::from(fmt), u1: u64::from(max_fmt)).try_call()
     }
 }
 /* ---- Stream writer & reader (direct under pg_try) ---- */
@@ -163,9 +133,7 @@ pub(crate) unsafe fn seg_wt_write_seghdr(
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        host_try(|| sift_wt_write_seghdr(wt, hdr.cast(), ext.cast(), n as u32, ptr::null(), 0))
-    }
+    unsafe { host_try(|| sift_wt_write_seghdr(wt, hdr.cast(), ext.cast(), n as u32, ptr::null(), 0)) }
 }
 #[inline]
 pub(crate) unsafe fn seg_sr_unlock(sr: *mut CSiftStreamReader) {
@@ -259,15 +227,7 @@ pub(crate) unsafe fn seg_sink_term(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_sink_postings(
-    cb: unsafe extern "C" fn(
-        *mut c_void,
-        *const u64,
-        *const u8,
-        *const u16,
-        *const u8,
-        *const u32,
-        c_int,
-    ),
+    cb: unsafe extern "C" fn(*mut c_void, *const u64, *const u8, *const u16, *const u8, *const u32, c_int),
     arg: *mut c_void,
     keys: *const u64,
     tf: *const u8,

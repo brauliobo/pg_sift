@@ -1,11 +1,8 @@
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::cache::{tab_store, tab_verify};
-use crate::gpu::vk::job::{
-    Batch, BuildStatus, CancelFn, Plan, batch_build, batch_check, slot_abandon,
-};
+use crate::gpu::vk::job::{Batch, BuildStatus, CancelFn, Plan, batch_build, batch_check, slot_abandon};
 use crate::gpu::vk::mem::{
-    account_job_host, buf_free, buf_new, fail, host_alloc_fits, now_ms, sigs_block, sigs_restore,
-    write_cstr,
+    account_job_host, buf_free, buf_new, fail, host_alloc_fits, now_ms, sigs_block, sigs_restore, write_cstr,
 };
 use crate::gpu::vk::pipe::{bind_buffers, ensure_res, ensure_work};
 use core::ffi::c_void;
@@ -38,10 +35,7 @@ pub fn wait_slot(vk: &mut SiftVk, slot_idx: usize, cancelled: CancelFn) -> bool 
                     return false;
                 }
                 if now_ms() - t0 > WAIT_TOTAL_MS {
-                    write_cstr(
-                        &mut vk.err,
-                        &format!("a submission did not finish in {} ms", WAIT_TOTAL_MS as i32),
-                    );
+                    write_cstr(&mut vk.err, &format!("a submission did not finish in {} ms", WAIT_TOTAL_MS as i32));
                     vk.usable = false;
                     return false;
                 }
@@ -76,21 +70,10 @@ pub fn barrier(vk: &SiftVk, cb: VkHandle, src: u32, sa: u32, dst: u32, da: u32) 
     }
 }
 pub fn dispatch(vk: &SiftVk, cb: VkHandle, pipe: VkHandle, x: u32, pc: &[u32; 4]) {
-    if let (Some(bind), Some(push), Some(disp)) = (
-        vk.fns.cmd_bind_pipe,
-        vk.fns.cmd_push_const,
-        vk.fns.cmd_dispatch,
-    ) {
+    if let (Some(bind), Some(push), Some(disp)) = (vk.fns.cmd_bind_pipe, vk.fns.cmd_push_const, vk.fns.cmd_dispatch) {
         unsafe {
             bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
-            push(
-                cb,
-                vk.pl,
-                VK_SHADER_STAGE_COMPUTE_BIT,
-                0,
-                16,
-                pc.as_ptr().cast(),
-            );
+            push(cb, vk.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, pc.as_ptr().cast());
             disp(cb, x, 1, 1);
         }
     }
@@ -128,11 +111,7 @@ pub fn submit(vk: &mut SiftVk, slot_idx: usize, split: bool) -> bool {
     };
     let old = sigs_block();
     let r = unsafe {
-        let mut r = if split {
-            qsub(vk.tq, 1, &ts, VK_NULL)
-        } else {
-            VK_SUCCESS
-        };
+        let mut r = if split { qsub(vk.tq, 1, &ts, VK_NULL) } else { VK_SUCCESS };
         if r == VK_SUCCESS {
             r = qsub(vk.cq, 1, &cs, fence);
             if r != VK_SUCCESS && split {
@@ -173,21 +152,14 @@ pub fn one_shot_submit_info(ccb: &VkHandle) -> VkSubmitInfo {
         p_signal_semaphores: ptr::null(),
     }
 }
-pub fn submit_one_shot(
-    vk: &mut SiftVk,
-    cancelled: CancelFn,
-    record: impl FnOnce(&SiftVk, VkHandle),
-) -> bool {
+pub fn submit_one_shot(vk: &mut SiftVk, cancelled: CancelFn, record: impl FnOnce(&SiftVk, VkHandle)) -> bool {
     let ccb = vk.slot[0].ccb;
     let fence = vk.slot[0].fence;
     let bi = one_shot_begin_info();
     let si = one_shot_submit_info(&ccb);
-    let (Some(reset_cb), Some(begin_cb), Some(end_cb), Some(qsub)) = (
-        vk.fns.reset_cb,
-        vk.fns.begin_cb,
-        vk.fns.end_cb,
-        vk.fns.queue_submit,
-    ) else {
+    let (Some(reset_cb), Some(begin_cb), Some(end_cb), Some(qsub)) =
+        (vk.fns.reset_cb, vk.fns.begin_cb, vk.fns.end_cb, vk.fns.queue_submit)
+    else {
         return false;
     };
     unsafe {
@@ -215,27 +187,14 @@ pub fn submit_one_shot(
     vk.inflight = true;
     wait_slot(vk, 0, cancelled)
 }
-pub fn copy_buffer(
-    vk: &mut SiftVk,
-    src: &Buf,
-    dst: &Buf,
-    regions: &[VkBufferCopy],
-    cancelled: CancelFn,
-) -> bool {
+pub fn copy_buffer(vk: &mut SiftVk, src: &Buf, dst: &Buf, regions: &[VkBufferCopy], cancelled: CancelFn) -> bool {
     if vk.fns.cmd_copy_buf.is_none() {
         return false;
     }
     submit_one_shot(vk, cancelled, |vk, ccb| {
         if let Some(copy_cb) = vk.fns.cmd_copy_buf {
             unsafe {
-                barrier(
-                    vk,
-                    ccb,
-                    CS | TR,
-                    SRW | VK_ACCESS_TRANSFER_WRITE_BIT,
-                    TR,
-                    VK_ACCESS_TRANSFER_READ_BIT,
-                );
+                barrier(vk, ccb, CS | TR, SRW | VK_ACCESS_TRANSFER_WRITE_BIT, TR, VK_ACCESS_TRANSFER_READ_BIT);
                 copy_cb(ccb, src.b, dst.b, regions.len() as u32, regions.as_ptr());
             }
         }
@@ -250,31 +209,18 @@ fn ensure_buf(vk: &mut SiftVk, cur: &mut Buf, bytes: u64, usage: u32, kind: i32)
     buf_new(vk, cur, bytes.max(JOB_BUF_MIN), usage, kind)
 }
 pub fn ensure_buffers(vk: &mut SiftVk, p: &Plan) -> bool {
-    let u = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
-        | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
-        | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    let u = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     let hout_sz = p.out_bytes.min(HOUT_CHUNK);
     let mut ht = core::mem::take(&mut vk.ht);
     let mut out = core::mem::take(&mut vk.out);
     let mut hout = core::mem::take(&mut vk.hout);
     let ok = ensure_buf(vk, &mut ht, p.ht_bytes, u, K_DEVICE)
         && ensure_buf(vk, &mut out, p.out_bytes, u, K_DEVICE)
-        && ensure_buf(
-            vk,
-            &mut hout,
-            hout_sz,
-            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-            K_READBACK,
-        );
+        && ensure_buf(vk, &mut hout, hout_sz, VK_BUFFER_USAGE_TRANSFER_DST_BIT, K_READBACK);
     vk.ht = ht;
     vk.out = out;
     vk.hout = hout;
-    if !ok
-        || !ensure_res(
-            vk,
-            u64::from(SIFT_VK_RES_ACC_OFF) + u64::from(p.acc_words) + u64::from(p.retry_words),
-        )
-    {
+    if !ok || !ensure_res(vk, u64::from(SIFT_VK_RES_ACC_OFF) + u64::from(p.acc_words) + u64::from(p.retry_words)) {
         return false;
     }
     if vk.unbound {
@@ -283,9 +229,7 @@ pub fn ensure_buffers(vk: &mut SiftVk, p: &Plan) -> bool {
     !vk.unbound
 }
 pub fn trim_job_buffers(vk: &mut SiftVk) {
-    let u = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
-        | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
-        | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    let u = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if vk.inflight || vk.released || vk.trimmed {
         return;
     }
@@ -327,11 +271,7 @@ fn write_init(rc: &mut RunCtx<'_>) {
     if rc.job.mode != SIFT_VK_UNGROUPED && rc.job.mode != SIFT_VK_DENSE {
         return;
     }
-    let ng = if rc.job.mode == SIFT_VK_DENSE {
-        rc.plan.groups as usize
-    } else {
-        1
-    };
+    let ng = if rc.job.mode == SIFT_VK_DENSE { rc.plan.groups as usize } else { 1 };
     let stride = 1 + 3 * rc.job.naggs as usize;
     for g in 0..ng {
         let base = SIFT_VK_RES_ACC_OFF as usize + g * stride;
@@ -407,11 +347,7 @@ fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -
                 return fail(rc.vk, "vkBeginCommandBuffer", r);
             }
             if up != 0 {
-                let cp = VkBufferCopy {
-                    src_offset: 0,
-                    dst_offset: 0,
-                    size: (up + 7) & !7u64,
-                };
+                let cp = VkBufferCopy { src_offset: 0, dst_offset: 0, size: (up + 7) & !7u64 };
                 copy_cb(tcb, stage_b, work_b, 1, &cp);
             }
             let r = end_cb(tcb);
@@ -431,82 +367,35 @@ fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -
             rq(cb, qp, 0, 4);
         }
         if !rc.vk.split_queues && up != 0 {
-            let cp = VkBufferCopy {
-                src_offset: 0,
-                dst_offset: 0,
-                size: (up + 7) & !7u64,
-            };
+            let cp = VkBufferCopy { src_offset: 0, dst_offset: 0, size: (up + 7) & !7u64 };
             copy_cb(cb, stage_b, work_b, 1, &cp);
         }
         if first {
             let n = (u64::from(SIFT_VK_RES_ACC_OFF) + u64::from(rc.plan.acc_words)) * 8;
-            let cp = VkBufferCopy {
-                src_offset: 0,
-                dst_offset: 0,
-                size: n,
-            };
+            let cp = VkBufferCopy { src_offset: 0, dst_offset: 0, size: n };
             copy_cb(cb, rc.vk.rinit.b, rc.vk.res.b, 1, &cp);
             if rc.job.mode == SIFT_VK_HASH {
                 fill_cb(cb, rc.vk.ht.b, 0, rc.plan.ht_bytes, 0);
             }
             if rc.plan.retry_words != 0 {
-                fill_cb(
-                    cb,
-                    rc.vk.res.b,
-                    u64::from(SIFT_VK_RES_ACC_OFF) * 8,
-                    u64::from(rc.plan.retry_words) * 8,
-                    0,
-                );
+                fill_cb(cb, rc.vk.res.b, u64::from(SIFT_VK_RES_ACC_OFF) * 8, u64::from(rc.plan.retry_words) * 8, 0);
             }
-            barrier(
-                rc.vk,
-                cb,
-                TR,
-                VK_ACCESS_TRANSFER_WRITE_BIT,
-                TR,
-                VK_ACCESS_TRANSFER_WRITE_BIT,
-            );
+            barrier(rc.vk, cb, TR, VK_ACCESS_TRANSFER_WRITE_BIT, TR, VK_ACCESS_TRANSFER_WRITE_BIT);
         } else {
-            barrier(
-                rc.vk,
-                cb,
-                CS | TR,
-                SRW | VK_ACCESS_TRANSFER_READ_BIT,
-                TR,
-                VK_ACCESS_TRANSFER_WRITE_BIT,
-            );
+            barrier(rc.vk, cb, CS | TR, SRW | VK_ACCESS_TRANSFER_READ_BIT, TR, VK_ACCESS_TRANSFER_WRITE_BIT);
         }
         if b.njobs != 0 {
-            fill_cb(
-                cb,
-                rc.vk.res.b,
-                u64::from(SIFT_VK_RES_DEC_OFF) * 8,
-                u64::from(b.njobs) * 8,
-                0,
-            );
+            fill_cb(cb, rc.vk.res.b, u64::from(SIFT_VK_RES_DEC_OFF) * 8, u64::from(b.njobs) * 8, 0);
         }
         if b.tab_bytes != 0 {
-            let cp = VkBufferCopy {
-                src_offset: b.tab_src,
-                dst_offset: b.tab_dst,
-                size: b.tab_bytes,
-            };
+            let cp = VkBufferCopy { src_offset: b.tab_src, dst_offset: b.tab_dst, size: b.tab_bytes };
             copy_cb(cb, b.tab_buf, ctl_b, 1, &cp);
         }
         barrier(rc.vk, cb, TR, VK_ACCESS_TRANSFER_WRITE_BIT, CS, SRW);
         if stamps && let Some(wt) = rc.vk.fns.cmd_write_ts {
             wt(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qp, 0);
         }
-        bind_ds(
-            cb,
-            VK_PIPELINE_BIND_POINT_COMPUTE,
-            rc.vk.pl,
-            0,
-            1,
-            &ds,
-            0,
-            ptr::null(),
-        );
+        bind_ds(cb, VK_PIPELINE_BIND_POINT_COMPUTE, rc.vk.pl, 0, 1, &ds, 0, ptr::null());
         if b.njobs != 0 {
             dispatch(rc.vk, cb, rc.vk.pipe[PL_LZ4], b.njobs, &pc_dec);
             barrier(rc.vk, cb, CS, SRW, CS, SRW);
@@ -520,14 +409,7 @@ fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -
         if stamps && let Some(wt) = rc.vk.fns.cmd_write_ts {
             wt(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qp, 2);
         }
-        barrier(
-            rc.vk,
-            cb,
-            CS,
-            SRW,
-            CS | TR,
-            SRW | VK_ACCESS_TRANSFER_READ_BIT,
-        );
+        barrier(rc.vk, cb, CS, SRW, CS | TR, SRW | VK_ACCESS_TRANSFER_READ_BIT);
         if b.njobs != 0 {
             let cp = VkBufferCopy {
                 src_offset: u64::from(SIFT_VK_RES_DEC_OFF) * 8,
@@ -543,11 +425,7 @@ fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -
             } else if rc.job.mode == SIFT_VK_HASH {
                 barrier(rc.vk, cb, CS, SRW, TR, VK_ACCESS_TRANSFER_READ_BIT);
             }
-            let cp0 = VkBufferCopy {
-                src_offset: 0,
-                dst_offset: 0,
-                size: 64,
-            };
+            let cp0 = VkBufferCopy { src_offset: 0, dst_offset: 0, size: 64 };
             copy_cb(cb, rc.vk.res.b, rc.vk.rhost.b, 1, &cp0);
             if rc.plan.acc_words != 0 {
                 let cp1 = VkBufferCopy {
@@ -614,11 +492,7 @@ pub unsafe fn publish_tab(rc: &mut RunCtx<'_>) -> u32 {
         && !tab_store(rc.vk, rc.job, &rc.plan.tab_host, rc.plan.gen0)
         && (rc.vk.lost || !rc.vk.usable)
     {
-        return if rc.vk.lost {
-            SIFT_VK_LOST
-        } else {
-            SIFT_VK_TIMEOUT
-        };
+        return if rc.vk.lost { SIFT_VK_LOST } else { SIFT_VK_TIMEOUT };
     }
     SIFT_VK_OK
 }
@@ -632,11 +506,7 @@ pub unsafe fn run_scan(rc: &mut RunCtx<'_>, g0: u32, g1: u32) -> u32 {
                 return Ok(());
             }
             if !wait_slot(rc.vk, slot, rc.cancelled) {
-                return Err(if rc.vk.lost {
-                    SIFT_VK_LOST
-                } else {
-                    SIFT_VK_TIMEOUT
-                });
+                return Err(if rc.vk.lost { SIFT_VK_LOST } else { SIFT_VK_TIMEOUT });
             }
             if !finish_batch(rc, slot) {
                 return Err(SIFT_VK_DECODE);
@@ -664,20 +534,12 @@ pub unsafe fn run_scan(rc: &mut RunCtx<'_>, g0: u32, g1: u32) -> u32 {
                 bs = batch_build(rc.vk, k, rc.job, &mut rc.plan, g, g1, &mut rc.bt[k]);
             }
             if bs != BuildStatus::Ok {
-                return if bs == BuildStatus::NeedBytes {
-                    SIFT_VK_NEED_BYTES
-                } else {
-                    SIFT_VK_FAIL
-                };
+                return if bs == BuildStatus::NeedBytes { SIFT_VK_NEED_BYTES } else { SIFT_VK_FAIL };
             }
             let last = rc.bt[k].g0 + rc.bt[k].ng >= g1;
             if !record_batch(rc, k, first, last) {
                 slot_abandon(rc.vk, k);
-                return if rc.vk.lost {
-                    SIFT_VK_LOST
-                } else {
-                    SIFT_VK_FAIL
-                };
+                return if rc.vk.lost { SIFT_VK_LOST } else { SIFT_VK_FAIL };
             }
             first = false;
             g += rc.bt[k].ng;
@@ -693,29 +555,18 @@ pub unsafe fn run_scan(rc: &mut RunCtx<'_>, g0: u32, g1: u32) -> u32 {
     }
 }
 fn read_out(rc: &mut RunCtx<'_>, from: u64, bytes: u64) -> bool {
-    let cp = VkBufferCopy {
-        src_offset: from,
-        dst_offset: 0,
-        size: bytes,
-    };
+    let cp = VkBufferCopy { src_offset: from, dst_offset: 0, size: bytes };
     let (out, hout) = (rc.vk.out, rc.vk.hout);
     copy_buffer(rc.vk, &out, &hout, &[cp], rc.cancelled)
 }
 pub fn read_result(rc: &mut RunCtx<'_>, bytes: u64) -> *const c_void {
     if bytes <= rc.vk.hout.size {
-        return if read_out(rc, 0, bytes) {
-            rc.vk.hout.map
-        } else {
-            ptr::null()
-        };
+        return if read_out(rc, 0, bytes) { rc.vk.hout.map } else { ptr::null() };
     }
     if (rc.vk.rbuf.len() as u64) < bytes {
         let prev = rc.vk.rbuf.len() as u64;
         if !host_alloc_fits(rc.vk, Some(rc.job), bytes, prev) {
-            write_cstr(
-                &mut rc.vk.err,
-                "the device result exceeds the host memory budget",
-            );
+            write_cstr(&mut rc.vk.err, "the device result exceeds the host memory budget");
             return ptr::null();
         }
         rc.vk.rbuf.resize(bytes as usize, 0);

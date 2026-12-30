@@ -2,16 +2,10 @@ use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{Datum, ScopeAggAccC, ScopeViewBorrowed};
 use crate::f2::scope::exec::map_each::EntMonthInfo;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::exec::run::abi::{
-    CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, to_f2b_span,
-};
+use crate::scope::exec::run::abi::{CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, to_f2b_span};
 use crate::scope::exec::run::dim_fetch::{read_cube, window_month_cube};
-use crate::scope::exec::run::exec::{
-    add_row, emit_map_dim_bucket, emit_map_each_group, emit_zero_row,
-};
-use crate::scope::exec::run::pg::{
-    const_lists_equal, scope_key_cube, scope_root_at_or_find, scube_dset_ids,
-};
+use crate::scope::exec::run::exec::{add_row, emit_map_dim_bucket, emit_map_each_group, emit_zero_row};
+use crate::scope::exec::run::pg::{const_lists_equal, scope_key_cube, scope_root_at_or_find, scube_dset_ids};
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_void;
 use sift_abi::{HostScope, PgCustomScanState};
@@ -291,11 +285,7 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
     }
 }
 
-pub(crate) unsafe fn pg_scope_dim_filter_and_group_dims(
-    sp_p: *const CScopeSpec,
-    fdims: *mut i32,
-    gdims: *mut i32,
-) {
+pub(crate) unsafe fn pg_scope_dim_filter_and_group_dims(sp_p: *const CScopeSpec, fdims: *mut i32, gdims: *mut i32) {
     unsafe {
         let sp = &*sp_p;
         for f in 0..(sp.ndim_filters.max(0) as usize) {
@@ -313,11 +303,7 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     let sv = unsafe { ScopeViewBorrowed::from_scope(sc) };
-    crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_gone(
-        sv.parts_ptr(),
-        to_f2b_span(span),
-        ok_out,
-    )
+    crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_gone(sv.parts_ptr(), to_f2b_span(span), ok_out)
 }
 
 pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
@@ -340,8 +326,6 @@ pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
         let ov_sl = crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize);
         let on_sl = crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize);
         let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
-        emit_map_dim_bucket(
-            arg, sp, ext, shape, key, bucket, grain, grp_rep, ov_sl, on_sl, aggs_sl,
-        )
+        emit_map_dim_bucket(arg, sp, ext, shape, key, bucket, grain, grp_rep, ov_sl, on_sl, aggs_sl)
     }
 }

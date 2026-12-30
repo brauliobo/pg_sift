@@ -91,12 +91,7 @@ pub(crate) fn ereport_pg(
     sift_pdl_pg_ereport(elevel, cm.as_ptr(), p1, p2, code)
 }
 #[inline]
-pub(crate) fn ereport_err(
-    code: u64,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> Result<(), SiftError> {
+pub(crate) fn ereport_err(code: u64, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     ereport_pg(PDL_ELEVEL_ERROR, code, msg, detail, hint)
 }
 pub(crate) use sift_pg_base::guard::cstr_or_empty as cstr_to_str;
@@ -110,11 +105,7 @@ pub(crate) fn rel_indflags(rel: *const sift_abi::HostRel) -> u64 {
 }
 #[inline]
 pub(crate) fn rel_loc(rel: *const sift_abi::HostRel) -> [u32; 3] {
-    [
-        sift_pdl_tablespace(rel.cast()),
-        sift_pdl_database(rel.cast()),
-        sift_pdl_rel_number(rel.cast()),
-    ]
+    [sift_pdl_tablespace(rel.cast()), sift_pdl_database(rel.cast()), sift_pdl_rel_number(rel.cast())]
 }
 pub(crate) fn depend_scan_each(
     oid: u32,
@@ -125,8 +116,7 @@ pub(crate) fn depend_scan_each(
     let res = (|| -> Result<(), SiftError> {
         let mut edge = CPdlDependEdge::default();
         loop {
-            let sn =
-                sift_pdl_pg_depend_scan_next(scan.as_mut_ptr().cast(), (&raw mut edge).cast())?;
+            let sn = sift_pdl_pg_depend_scan_next(scan.as_mut_ptr().cast(), (&raw mut edge).cast())?;
             if sn == 0 {
                 break;
             }
@@ -147,17 +137,10 @@ pub(crate) fn raw_col_name_node(node: *const sift_abi::PgNode) -> *const c_char 
         return ptr::null();
     }
     let f0 = list_nth_ptr(fields.cast(), 0);
-    if sift_pdl_node_tag(f0.cast()) == 19 {
-        sift_pdl_string(f0.cast())
-    } else {
-        ptr::null()
-    }
+    if sift_pdl_node_tag(f0.cast()) == 19 { sift_pdl_string(f0.cast()) } else { ptr::null() }
 }
 #[inline]
-pub(crate) fn extract_fid_args(
-    node: *mut sift_abi::PgNode,
-    tag: u64,
-) -> Option<(u32, *mut c_void)> {
+pub(crate) fn extract_fid_args(node: *mut sift_abi::PgNode, tag: u64) -> Option<(u32, *mut c_void)> {
     let (pre_sub, q_sub, fid_i, arg_i) = match tag {
         11 => (-1i64, 8i64, 0usize, 1usize),
         12 => (0, 9, 1, 3),
@@ -179,11 +162,7 @@ pub(crate) fn extract_fid_args(
 }
 #[inline]
 pub(crate) fn opt_str_at(base: *const u8, off: c_int) -> *const c_char {
-    if base.is_null() || off <= 0 {
-        ptr::null()
-    } else {
-        unsafe { base.byte_add(off as usize).cast::<c_char>() }
-    }
+    if base.is_null() || off <= 0 { ptr::null() } else { unsafe { base.byte_add(off as usize).cast::<c_char>() } }
 }
 #[inline]
 pub(crate) fn palloc_pg(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
@@ -208,11 +187,7 @@ pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
         _ => {}
     }
 }
-pub unsafe extern "C" fn sift_rs_pdl_expr_walk_node(
-    kind: i32,
-    node: *mut sift_abi::PgNode,
-    arg: *mut c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_rs_pdl_expr_walk_node(kind: i32, node: *mut sift_abi::PgNode, arg: *mut c_void) -> bool {
     match kind {
         0 => crate::preagg::pdl::lookup_ddl::walk_unsafe_predicate(node, arg),
         1 => crate::preagg::pdl::lookup_ddl::walk_where_value_atts(node, arg),
@@ -229,11 +204,7 @@ pub unsafe extern "C" fn sift_rs_pdl_expr_mut_node(
     node: *mut sift_abi::PgNode,
     arg: *mut c_void,
 ) -> *mut sift_abi::PgNode {
-    if kind == 0 {
-        crate::preagg::pdl::lookup_ddl::mut_simplify_notnull_coalesce(node, arg).cast()
-    } else {
-        node
-    }
+    if kind == 0 { crate::preagg::pdl::lookup_ddl::mut_simplify_notnull_coalesce(node, arg).cast() } else { node }
 }
 pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
     let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };
@@ -244,12 +215,5 @@ pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
     }
 }
 fn run_subxact<T>(ctx: &mut T) -> Result<*mut sift_abi::PgErrorData, SiftError> {
-    sift_pdl_pg_run_in_subxact(
-        (ctx as *mut T).cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        0,
-        0,
-    )
+    sift_pdl_pg_run_in_subxact((ctx as *mut T).cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0, 0)
 }

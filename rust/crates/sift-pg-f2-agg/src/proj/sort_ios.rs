@@ -1,9 +1,8 @@
 use crate::common::{host_alloc_in, host_free_ptr};
 use crate::proj::sort::{
-    sift_r3_pg_drop_slot, sift_r3_pg_sort_bound_fixed, sift_r3_pg_sort_exec_limit_vals,
-    sift_r3_pg_sort_ios_answers, sift_r3_pg_sort_ios_fill_slot, sift_r3_pg_sort_plan_limit_vals,
-    sift_r3_pg_vet_cache_copy_minimal, sift_r3_pg_vet_cache_copy_out,
-    sift_r3_pg_vet_cache_make_slot,
+    sift_r3_pg_drop_slot, sift_r3_pg_sort_bound_fixed, sift_r3_pg_sort_exec_limit_vals, sift_r3_pg_sort_ios_answers,
+    sift_r3_pg_sort_ios_fill_slot, sift_r3_pg_sort_plan_limit_vals, sift_r3_pg_vet_cache_copy_minimal,
+    sift_r3_pg_vet_cache_copy_out, sift_r3_pg_vet_cache_make_slot,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -137,15 +136,9 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_take(
     }
 }
 
-pub(crate) unsafe fn sift_r3_rs_vet_cache_end(
-    cache: &mut CSiftProjVetCache,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_r3_rs_vet_cache_end(cache: &mut CSiftProjVetCache) -> Result<(), SiftError> {
     unsafe {
-        let res = if !cache.slot.is_null() {
-            sift_r3_pg_drop_slot(cache.slot.cast())
-        } else {
-            Ok(())
-        };
+        let res = if !cache.slot.is_null() { sift_r3_pg_drop_slot(cache.slot.cast()) } else { Ok(()) };
         cache.slot = ptr::null_mut();
         cache.ents = ptr::null_mut();
         res
@@ -176,10 +169,8 @@ pub(crate) unsafe fn sift_r3_rs_sort_exec_limit(
     if limit_expr.is_null() {
         return Ok(-1);
     }
-    Ok(
-        match unsafe { sift_r3_pg_sort_exec_limit_vals(limit_expr, offset_expr, econtext)? } {
-            Some((n, off)) => limit_rows(n, off),
-            None => -1,
-        },
-    )
+    Ok(match unsafe { sift_r3_pg_sort_exec_limit_vals(limit_expr, offset_expr, econtext)? } {
+        Some((n, off)) => limit_rows(n, off),
+        None => -1,
+    })
 }

@@ -6,9 +6,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_cube::shape::scope_day_of;
-use sift_f2_scope_store::delta_plan::{
-    SpanBounds, build_key_run_index, collect_htab_tids, sorted_granules_hit,
-};
+use sift_f2_scope_store::delta_plan::{SpanBounds, build_key_run_index, collect_htab_tids, sorted_granules_hit};
 pub use sift_pg_f2_storage::host::CSiftMeasMask;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,31 +57,19 @@ pub(crate) use crate::scope::store::query_rt::sift_pg_over_key_runs as sift_f2b_
 use crate::scope::store::query_rt::sift_pg_over_pairs_array as sift_f2b_hook_pairs_array;
 use crate::scope::store::query_rt::sift_pg_pdel_may_hit_granule as sift_f2b_hook_pdel_may_hit_granule;
 use crate::scope::store::query_rt::{
-    sift_f2b_hook_keys_mask_fill, sift_f2b_hook_keys_mask_lookup_or_slot,
-    sift_f2b_hook_mcxt_alloc_of, sift_f2b_hook_pend_need_mask, sift_f2b_hook_px_build_granules,
-    sift_f2b_hook_px_slot_state, sift_f2b_hook_rowset_index_prep, sift_f2b_hook_rowset_run_info,
-    sift_f2b_hook_rowset_set_index, sift_f2b_hook_scube_add_row, sift_f2b_hook_sink_day_invariant,
-    sift_f2b_hook_slot_bridge_dead, sift_f2b_hook_spm_key_of, sift_f2b_hook_spm_next,
-    sift_f2b_hook_spm_owners,
+    sift_f2b_hook_keys_mask_fill, sift_f2b_hook_keys_mask_lookup_or_slot, sift_f2b_hook_mcxt_alloc_of,
+    sift_f2b_hook_pend_need_mask, sift_f2b_hook_px_build_granules, sift_f2b_hook_px_slot_state,
+    sift_f2b_hook_rowset_index_prep, sift_f2b_hook_rowset_run_info, sift_f2b_hook_rowset_set_index,
+    sift_f2b_hook_scube_add_row, sift_f2b_hook_sink_day_invariant, sift_f2b_hook_slot_bridge_dead,
+    sift_f2b_hook_spm_key_of, sift_f2b_hook_spm_next, sift_f2b_hook_spm_owners,
 };
 #[inline]
 pub(crate) const fn to_span_bounds(s: CSiftScopeSpan) -> SpanBounds {
-    SpanBounds {
-        lo: s.lo,
-        hi: s.hi,
-        all: s.all,
-        hi_open: s.hi_open,
-    }
+    SpanBounds { lo: s.lo, hi: s.hi, all: s.all, hi_open: s.hi_open }
 }
 #[inline]
 const fn from_span_bounds(s: SpanBounds) -> CSiftScopeSpan {
-    CSiftScopeSpan {
-        lo: s.lo,
-        hi: s.hi,
-        all: s.all,
-        hi_open: s.hi_open,
-        pad: [0; 6],
-    }
+    CSiftScopeSpan { lo: s.lo, hi: s.hi, all: s.all, hi_open: s.hi_open, pad: [0; 6] }
 }
 #[inline]
 pub(crate) fn span_has(s: &CSiftScopeSpan, time: i64, time_null: bool) -> bool {
@@ -102,19 +88,10 @@ pub(crate) fn span_month(month: i32) -> CSiftScopeSpan {
     from_span_bounds(SpanBounds::from_month(month))
 }
 /* ---- 1. over_index.c ---- */
-pub unsafe fn sift_rs_f2b_rowset_index(
-    p: *mut c_void,
-    a: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2b_rowset_index(p: *mut c_void, a: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut nruns, mut run_first, mut member) = (0u32, ptr::null(), ptr::null());
-        let pm = sift_f2b_hook_rowset_index_prep(
-            p.cast(),
-            a.cast(),
-            &mut nruns,
-            &mut run_first,
-            &mut member,
-        )?;
+        let pm = sift_f2b_hook_rowset_index_prep(p.cast(), a.cast(), &mut nruns, &mut run_first, &mut member)?;
         if nruns == 0 {
             return Ok(());
         }
@@ -163,14 +140,7 @@ impl CSiftF2sSink {
     ) -> Result<Self, sift_host::SiftError> {
         let cfg = unsafe { &*sc };
         unsafe { crate::cube::cube::init_cube(out.cast(), cfg.shape) }?;
-        Ok(Self {
-            shape: cfg.shape,
-            bin_cut: cfg.bin_cut.as_ptr(),
-            one: out,
-            day: ptr::null_mut(),
-            d_lo: 0,
-            nd: 0,
-        })
+        Ok(Self { shape: cfg.shape, bin_cut: cfg.bin_cut.as_ptr(), one: out, day: ptr::null_mut(), d_lo: 0, nd: 0 })
     }
     pub fn days(
         sc: &crate::scope::store::structs::CScopeCfg,
@@ -179,14 +149,7 @@ impl CSiftF2sSink {
     ) -> Result<Self, sift_host::SiftError> {
         let cfg = sc;
         let day = host_palloc(nd as usize * size_of::<*mut c_void>(), true)?.cast();
-        Ok(Self {
-            shape: cfg.shape,
-            bin_cut: cfg.bin_cut.as_ptr(),
-            one: ptr::null_mut(),
-            day,
-            d_lo,
-            nd,
-        })
+        Ok(Self { shape: cfg.shape, bin_cut: cfg.bin_cut.as_ptr(), one: ptr::null_mut(), day, d_lo, nd })
     }
     pub unsafe fn clear_days(&mut self) {
         for slot in unsafe { crate::guard::opt_slice_mut(self.day, self.nd as usize) } {
@@ -257,26 +220,10 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_run_sink(
     unsafe {
         let (mut first, mut last, mut time, mut time_null, mut rows) =
             (0u32, 0u32, ptr::null(), ptr::null(), ptr::null());
-        sift_f2b_hook_rowset_run_info(
-            a.cast(),
-            run,
-            &mut first,
-            &mut last,
-            &mut time,
-            &mut time_null,
-            &mut rows,
-        );
+        sift_f2b_hook_rowset_run_info(a.cast(), run, &mut first, &mut last, &mut time, &mut time_null, &mut rows);
         for i in first..last {
-            let t = if !time.is_null() {
-                *time.add(i as usize)
-            } else {
-                0
-            };
-            let tnull = if !time_null.is_null() {
-                *time_null.add(i as usize) != 0
-            } else {
-                true
-            };
+            let t = if !time.is_null() { *time.add(i as usize) } else { 0 };
+            let tnull = if !time_null.is_null() { *time_null.add(i as usize) != 0 } else { true };
             if span.all || (!time.is_null() && span_has(&span, t, tnull)) {
                 sift_rs_f2b_sink_add(k, rows, i, t)?;
             }
@@ -297,12 +244,10 @@ pub unsafe fn sift_rs_f2b_rowset_sink(
             let (nruns, runs) = &mut __ho_val;
             (sift_f2b_hook_key_runs(p, a, scope_key, nruns, runs)).map(|()| __ho_val)
         }?;
-        let res = (crate::guard::opt_slice(runs, nruns as usize))
-            .iter()
-            .try_for_each(|&run| {
-                crate::pg::check_interrupts()?;
-                sift_rs_f2b_rowset_run_sink(a, run, span, k)
-            });
+        let res = (crate::guard::opt_slice(runs, nruns as usize)).iter().try_for_each(|&run| {
+            crate::pg::check_interrupts()?;
+            sift_rs_f2b_rowset_run_sink(a, run, span, k)
+        });
         host_pfree(runs as *mut u8);
         res
     }
@@ -327,8 +272,7 @@ pub unsafe fn sift_rs_f2b_slot_pending(
         let raw = {
             let mut __ho_val = ptr::null_mut();
             let output = &mut __ho_val;
-            (sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output))
-                .map(|()| __ho_val)
+            (sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output)).map(|()| __ho_val)
         }?;
         {
             let (b, pend) = (&*bridge, &*pending);
@@ -358,13 +302,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
             px_gran: *const u32,
             px_ngran: u32,
         }
-        let mut st = PxSlotState {
-            px: ptr::null(),
-            built: false,
-            is_slab: false,
-            px_gran: ptr::null(),
-            px_ngran: 0,
-        };
+        let mut st = PxSlotState { px: ptr::null(), built: false, is_slab: false, px_gran: ptr::null(), px_ngran: 0 };
         sift_f2b_hook_px_slot_state(
             s.cast(),
             &mut st.px,
@@ -373,13 +311,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
             &mut st.px_gran,
             &mut st.px_ngran,
         );
-        let PxSlotState {
-            mut px,
-            mut built,
-            mut is_slab,
-            mut px_gran,
-            mut px_ngran,
-        } = st;
+        let PxSlotState { mut px, mut built, mut is_slab, mut px_gran, mut px_ngran } = st;
         if !sift_f2b_hook_pdel_may_hit_granule(px, tix) {
             *hit_out = false;
             return Ok(());
@@ -391,29 +323,14 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
                 while !cur.is_null() {
                     let (htab, parent) = {
                         let node = &*cur;
-                        (
-                            sift_pg_base::guard::opt_slice(node.htab, node.mask as usize + 1),
-                            node.parent,
-                        )
+                        (sift_pg_base::guard::opt_slice(node.htab, node.mask as usize + 1), node.parent)
                     };
                     collect_htab_tids(htab, &mut tids);
                     cur = parent;
                 }
             }
-            sift_f2b_hook_px_build_granules(
-                p,
-                s.cast(),
-                crate::nullable_mut(&mut tids),
-                tids.len() as u32,
-            )?;
-            sift_f2b_hook_px_slot_state(
-                s.cast(),
-                &mut px,
-                &mut built,
-                &mut is_slab,
-                &mut px_gran,
-                &mut px_ngran,
-            );
+            sift_f2b_hook_px_build_granules(p, s.cast(), crate::nullable_mut(&mut tids), tids.len() as u32)?;
+            sift_f2b_hook_px_slot_state(s.cast(), &mut px, &mut built, &mut is_slab, &mut px_gran, &mut px_ngran);
         }
         let hit = if px_gran.is_null() {
             true

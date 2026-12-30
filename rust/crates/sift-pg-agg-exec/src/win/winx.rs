@@ -4,13 +4,11 @@ use crate::common::f8_takes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::set::{read_slice, rewind_file, temp_file, write_slice};
 use crate::win::datebin::{
-    CSiftWinVarF64, CSiftWinVarInt, CSiftWinxBatch, CSiftWinxFunc, CSiftWinxSpec, CSiftWinxStats,
-    CSiftWinxVal, SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN,
-    SWX_RANK, SWX_ROW_NUMBER, SWX_SUM, SWX_VAR_POP, sift_numavg_exact,
+    CSiftWinVarF64, CSiftWinVarInt, CSiftWinxBatch, CSiftWinxFunc, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal,
+    SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN, SWX_RANK, SWX_ROW_NUMBER, SWX_SUM,
+    SWX_VAR_POP, sift_numavg_exact,
 };
-use crate::win::tseries::{
-    sift_winvar_f64_add, sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final,
-};
+use crate::win::tseries::{sift_winvar_f64_add, sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostBufFile;
@@ -31,12 +29,7 @@ impl WinxCell {
     #[inline]
     fn from_i128(x: i128) -> Self {
         let u = x as u128;
-        Self {
-            v: [u as u64, (u >> 64) as u64],
-            null: false,
-            nan: false,
-            _pad: [0; 6],
-        }
+        Self { v: [u as u64, (u >> 64) as u64], null: false, nan: false, _pad: [0; 6] }
     }
     #[inline]
     fn as_i128(self) -> i128 {
@@ -44,10 +37,7 @@ impl WinxCell {
     }
     #[inline]
     fn null_cell() -> Self {
-        Self {
-            null: true,
-            ..Self::default()
-        }
+        Self { null: true, ..Self::default() }
     }
 }
 #[derive(Clone, Debug, Default)]
@@ -110,8 +100,7 @@ pub unsafe fn sift_winx_lead_fits(spec: &CSiftWinxSpec) -> bool {
         let per_slot = (size_of::<u64>()
             + size_of::<CSiftWinxVal>() * funcs.len()
             + size_of::<WinxCell>() * winx_ncells(funcs)) as u64;
-        u64::from(max_lead + 1).saturating_mul(per_slot)
-            <= s.max_pending.saturating_mul(winx_row_bytes(funcs))
+        u64::from(max_lead + 1).saturating_mul(per_slot) <= s.max_pending.saturating_mul(winx_row_bytes(funcs))
     }
 }
 #[derive(Debug)]
@@ -183,10 +172,7 @@ impl RsWinx {
         unsafe {
             let v = &*v_ptr;
             if crate::common::vec_is_nan(v, r) {
-                return WinxCell {
-                    nan: true,
-                    ..WinxCell::default()
-                };
+                return WinxCell { nan: true, ..WinxCell::default() };
             }
             if !crate::common::vec_is_valid(v, r) {
                 return WinxCell::null_cell();
@@ -202,12 +188,8 @@ impl RsWinx {
                     WinxCell::from_i128(x)
                 }
                 SVEC_BOOL => WinxCell::from_i128(i128::from(*v.data.cast::<u8>().add(r) != 0)),
-                SVEC_I32 => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(
-                    v.data.cast::<i32>().add(r),
-                ))),
-                _ => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(
-                    v.data.cast::<i64>().add(r),
-                ))),
+                SVEC_I32 => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))),
+                _ => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data.cast::<i64>().add(r)))),
             }
         }
     }
@@ -219,11 +201,7 @@ impl RsWinx {
         }
     }
     fn val_of_cell(arg_type: u32, c: WinxCell) -> CSiftWinxVal {
-        let mut v = CSiftWinxVal {
-            null: c.null,
-            nan: c.nan,
-            ..CSiftWinxVal::default()
-        };
+        let mut v = CSiftWinxVal { null: c.null, nan: c.nan, ..CSiftWinxVal::default() };
         if c.null || c.nan {
             return v;
         }
@@ -232,10 +210,7 @@ impl RsWinx {
             v.f = f64::from_bits(raw as u64);
         } else if arg_type == SVEC_NUM128 {
             let u = raw as u128;
-            v.w = CSiftI128 {
-                lo: u as u64,
-                hi: (u >> 64) as i64,
-            };
+            v.w = CSiftI128 { lo: u as u64, hi: (u >> 64) as i64 };
         } else {
             v.i = raw as i64;
         }
@@ -244,10 +219,7 @@ impl RsWinx {
     fn fill_state(&self, f: usize) -> Result<CSiftWinxVal, SiftError> {
         let fn_spec = &self.funcs[f];
         let s = &self.fs[f];
-        let mut v = CSiftWinxVal {
-            n: s.n,
-            ..CSiftWinxVal::default()
-        };
+        let mut v = CSiftWinxVal { n: s.n, ..CSiftWinxVal::default() };
         if fn_spec.kind == SWX_COUNT_STAR || fn_spec.kind == SWX_COUNT {
             v.n = s.n + s.nans;
             v.i = v.n as i64;
@@ -269,9 +241,7 @@ impl RsWinx {
             } else {
                 let fits = unsafe { sift_winvar_int_final(&raw const s.vi, vk, &raw mut v.var) };
                 if !fits {
-                    return Err(range_error(
-                        "window: the variance of more rows than 256 bits hold",
-                    ));
+                    return Err(range_error("window: the variance of more rows than 256 bits hold"));
                 }
                 v.null = v.var.null;
             }
@@ -294,10 +264,7 @@ impl RsWinx {
                     v.f = s.f;
                 } else {
                     let u = s.sum as u128;
-                    v.w = CSiftI128 {
-                        lo: u as u64,
-                        hi: (u >> 64) as i64,
-                    };
+                    v.w = CSiftI128 { lo: u as u64, hi: (u >> 64) as i64 };
                 }
             }
             SWX_AVG => {
@@ -305,10 +272,7 @@ impl RsWinx {
                     v.f = s.f / (s.n as f64);
                 } else {
                     let u = s.sum as u128;
-                    v.w = CSiftI128 {
-                        lo: u as u64,
-                        hi: (u >> 64) as i64,
-                    };
+                    v.w = CSiftI128 { lo: u as u64, hi: (u >> 64) as i64 };
                     sift_numavg_exact(v.w, s.n, if is_num { fn_spec.scale } else { 0 }, &mut v.avg);
                 }
             }
@@ -317,10 +281,7 @@ impl RsWinx {
                     v.f = s.f;
                 } else if is_wide {
                     let u = s.ext as u128;
-                    v.w = CSiftI128 {
-                        lo: u as u64,
-                        hi: (u >> 64) as i64,
-                    };
+                    v.w = CSiftI128 { lo: u as u64, hi: (u >> 64) as i64 };
                 } else {
                     v.i = s.i;
                 }
@@ -403,9 +364,7 @@ impl RsWinx {
                         let x = v.int_at(r);
                         if winx_is_var(fn_spec.kind) {
                             if !sift_winvar_int_add(&raw mut s.vi, x) {
-                                return Err(range_error(
-                                    "window: the sum of squares needs more than 256 bits",
-                                ));
+                                return Err(range_error("window: the sum of squares needs more than 256 bits"));
                             }
                         } else if is_sum {
                             s.sum = s.sum.wrapping_add(i128::from(x));
@@ -495,16 +454,9 @@ impl RsWinx {
                 let c = self.lcells[at * self.ncells + self.cell_of_func[f] as usize];
                 self.lres[base + f] = Self::val_of_cell(fn_spec.arg_type, c);
             } else if fn_spec.has_default {
-                self.lres[base + f] = CSiftWinxVal {
-                    i: fn_spec.def_i,
-                    f: fn_spec.def_f,
-                    ..CSiftWinxVal::default()
-                };
+                self.lres[base + f] = CSiftWinxVal { i: fn_spec.def_i, f: fn_spec.def_f, ..CSiftWinxVal::default() };
             } else {
-                self.lres[base + f] = CSiftWinxVal {
-                    null: true,
-                    ..CSiftWinxVal::default()
-                };
+                self.lres[base + f] = CSiftWinxVal { null: true, ..CSiftWinxVal::default() };
             }
         }
         self.emit_tag = self.ltag[self.lhead];
@@ -611,20 +563,16 @@ impl RsWinx {
             return self.spill_row(tag, row_number);
         }
         if self.npend == self.ptag.len() {
-            let new_cap = (self.ptag.len() * 2)
-                .max(1024)
-                .min(self.max_pending as usize);
+            let new_cap = (self.ptag.len() * 2).max(1024).min(self.max_pending as usize);
             self.ptag.resize(new_cap, 0);
             self.pnum.resize(new_cap, 0);
-            self.pcells
-                .resize(new_cap * self.ncells.max(1), WinxCell::default());
+            self.pcells.resize(new_cap * self.ncells.max(1), WinxCell::default());
         }
         let idx = self.npend;
         self.ptag[idx] = tag;
         self.pnum[idx] = row_number;
         if self.ncells > 0 {
-            self.pcells[idx * self.ncells..(idx + 1) * self.ncells]
-                .copy_from_slice(&self.cells[..self.ncells]);
+            self.pcells[idx * self.ncells..(idx + 1) * self.ncells].copy_from_slice(&self.cells[..self.ncells]);
         }
         self.npend += 1;
         if (self.npend as u64) > self.st.max_pending {
@@ -635,11 +583,7 @@ impl RsWinx {
     pub fn new_partition(&mut self) {
         for s in &mut self.fs {
             let ring = core::mem::take(&mut s.ring);
-            *s = WinxState {
-                dirty: true,
-                ring,
-                ..WinxState::default()
-            };
+            *s = WinxState { dirty: true, ring, ..WinxState::default() };
         }
         self.part_idx = 0;
         self.rank = 1;
@@ -666,18 +610,8 @@ impl RsWinx {
     pub unsafe fn read_keys(vecs: &[*const CSiftVec], dst: &mut [WinxKey], r: usize) {
         for (k, &vp) in vecs.iter().enumerate() {
             match unsafe { Self::vec_i64(vp, r) } {
-                None => {
-                    dst[k] = WinxKey {
-                        value: 0,
-                        null: true,
-                    }
-                }
-                Some(val) => {
-                    dst[k] = WinxKey {
-                        value: val,
-                        null: false,
-                    }
-                }
+                None => dst[k] = WinxKey { value: 0, null: true },
+                Some(val) => dst[k] = WinxKey { value: val, null: false },
             }
         }
     }

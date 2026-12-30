@@ -5,8 +5,8 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::{check_interrupts_err, spool_write};
 use core::ffi::{c_int, c_void};
 use sift_bm25::runs::{
-    SampleHead, SampleStreamHost, compute_runs_cuts, encode_dump_docs, encode_dump_postings,
-    encode_dump_term, plan_shrink_runs,
+    SampleHead, SampleStreamHost, compute_runs_cuts, encode_dump_docs, encode_dump_postings, encode_dump_term,
+    plan_shrink_runs,
 };
 use sift_host::SiftError;
 pub unsafe fn sift_rs_r3_runs_shrink(
@@ -55,9 +55,7 @@ impl RunSamplesAdapter<'_> {
         io.nsmp += 1;
         let tlen = io_get_varint_rs(io)? as usize;
         if tlen == 0 || tlen > SIFT_MAX_TERM_BYTES {
-            return Err(SiftError::invariant(
-                "sift: invalid build run sample length",
-            ));
+            return Err(SiftError::invariant("sift: invalid build run sample length"));
         }
         let mut term = Vec::with_capacity(tlen);
         for _ in 0..tlen {
@@ -65,11 +63,7 @@ impl RunSamplesAdapter<'_> {
         }
         let physical = io_get_varint_rs(io)?;
         let logical = io_get_varint_rs(io)?;
-        Ok(Some(SampleHead {
-            term,
-            physical,
-            logical,
-        }))
+        Ok(Some(SampleHead { term, physical, logical }))
     }
 }
 impl SampleStreamHost for RunSamplesAdapter<'_> {
@@ -84,13 +78,7 @@ impl SampleStreamHost for RunSamplesAdapter<'_> {
         self.read_one(run_idx)
     }
     fn emit_starts(&mut self, starts: &[u64]) -> Result<(), SiftError> {
-        unsafe {
-            spool_write(
-                self.offsets_spool,
-                starts.as_ptr().cast(),
-                core::mem::size_of_val(starts),
-            )
-        }
+        unsafe { spool_write(self.offsets_spool, starts.as_ptr().cast(), core::mem::size_of_val(starts)) }
     }
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         check_interrupts_err()
@@ -113,11 +101,7 @@ pub unsafe fn sift_rs_r3_runs_cuts(
         let n = nruns.max(0) as usize;
         let tgt = target.max(0) as usize;
         let io_slice = opt_slice_mut(ios, n);
-        let mut adapter = RunSamplesAdapter {
-            ios: io_slice,
-            left: vec![0u64; n],
-            offsets_spool,
-        };
+        let mut adapter = RunSamplesAdapter { ios: io_slice, left: vec![0u64; n], offsets_spool };
         let res = compute_runs_cuts(&mut adapter, n, min_bytes, tgt)?;
         let dst = opt_slice_mut(cuts_out, res.cuts.len());
         for (slot, term) in dst.iter_mut().zip(&res.cuts) {
@@ -140,9 +124,7 @@ pub unsafe fn sift_rs_r3_runs_seek_range(
 ) -> Result<(), SiftError> {
     unsafe {
         let n = nruns.max(0) as usize;
-        let lo_term = lo
-            .as_ref()
-            .map(|c| &c.term[..(c.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]);
+        let lo_term = lo.as_ref().map(|c| &c.term[..(c.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]);
         for i in 0..n {
             if starts[i] == 0 {
                 continue;
@@ -184,12 +166,7 @@ pub unsafe fn sift_rs_r3_dump_docs(
     encode_dump_docs(prev, keys, dl, fdl, fields, &mut buf);
     put_encoded_to_io(io, &buf)
 }
-pub fn sift_rs_r3_dump_term(
-    io: *mut CRunIO,
-    term: &[u8],
-    df: u64,
-    haspos: bool,
-) -> Result<(), SiftError> {
+pub fn sift_rs_r3_dump_term(io: *mut CRunIO, term: &[u8], df: u64, haspos: bool) -> Result<(), SiftError> {
     let mut buf = Vec::with_capacity(term.len() + 24);
     encode_dump_term(term, df, haspos, &mut buf);
     put_encoded_to_io(io, &buf)

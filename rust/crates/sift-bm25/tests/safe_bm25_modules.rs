@@ -1,41 +1,25 @@
 use sift_bm25::bitmap::{
-    BlobKind, ContainerType, EncodeOpts, check_blob_cstr, chunk_check_cstr,
-    chunk_decode_array_into, chunk_encode_with_scan, decode_keylist_cstr, encode_blob, sift_tid,
+    BlobKind, ContainerType, EncodeOpts, check_blob_cstr, chunk_check_cstr, chunk_decode_array_into,
+    chunk_encode_with_scan, decode_keylist_cstr, encode_blob, sift_tid,
 };
 use sift_bm25::dict::block::{
     dict_prefix_successor_into, dict_root_range, dict_wildcard_prefix_into, validate_dict_geometry,
 };
 use sift_bm25::estimate_cache::{EstimateCache, EstimateVal};
 use sift_bm25::planner_math::{
-    SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_LE, SIFT_AT_LT, attr_commute_op,
-    attr_op_from_btree_strat, compute_bm25_index_work,
+    SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_LE, SIFT_AT_LT, attr_commute_op, attr_op_from_btree_strat,
+    compute_bm25_index_work,
 };
 use sift_bm25::posting::phrase::{
-    keyspool_decode_one, keyspool_encode_into, phrase_match_n, phrase_match2, pos_decode_into,
-    pos_next_record,
+    keyspool_decode_one, keyspool_encode_into, phrase_match_n, phrase_match2, pos_decode_into, pos_next_record,
 };
 use sift_bm25::rank::{Bm25Params, bound_u8, tf_encode_slice, topk_push_by, topk_sort_by};
-use sift_bm25::wbuf_codec::{
-    WbufTermSize, wbuf_bloom_add, wbuf_bloom_has, wbuf_fit_piece, wbuf_terms_pos_inlineable,
-};
+use sift_bm25::wbuf_codec::{WbufTermSize, wbuf_bloom_add, wbuf_bloom_has, wbuf_fit_piece, wbuf_terms_pos_inlineable};
 
 #[test]
 fn bitmap_ffi_wrap_and_keylist_roundtrip() {
-    let tids = [
-        sift_tid(0, 1),
-        sift_tid(0, 5),
-        sift_tid(12, 3),
-        sift_tid(300, 9),
-    ];
-    let list_blob = encode_blob(
-        &tids,
-        None,
-        None,
-        &EncodeOpts {
-            kind: Some(BlobKind::List),
-            ..EncodeOpts::default()
-        },
-    );
+    let tids = [sift_tid(0, 1), sift_tid(0, 5), sift_tid(12, 3), sift_tid(300, 9)];
+    let list_blob = encode_blob(&tids, None, None, &EncodeOpts { kind: Some(BlobKind::List), ..EncodeOpts::default() });
     assert!(check_blob_cstr(&list_blob).is_none());
     assert_eq!(decode_keylist_cstr(&list_blob).unwrap(), tids);
     assert!(check_blob_cstr(&list_blob[..2]).is_some());
@@ -46,10 +30,7 @@ fn bitmap_ffi_wrap_and_keylist_roundtrip() {
     om[8] = 0b100;
     let sz = chunk_encode_with_scan(&pm, &om, 4, 4, ContainerType::Array, None);
     let mut buf = vec![0u8; sz];
-    assert_eq!(
-        chunk_encode_with_scan(&pm, &om, 4, 4, ContainerType::Array, Some(&mut buf)),
-        sz
-    );
+    assert_eq!(chunk_encode_with_scan(&pm, &om, 4, 4, ContainerType::Array, Some(&mut buf)), sz);
     assert!(chunk_check_cstr(&buf).is_none());
     let mut pages = [0u64; 4];
     let mut grp_buf = vec![0u8; 64];
@@ -61,10 +42,7 @@ fn bitmap_ffi_wrap_and_keylist_roundtrip() {
 
 #[test]
 fn dict_block_helpers_geometry_root_successor_wildcard() {
-    assert_eq!(
-        validate_dict_geometry(100, 500, 600, 16 * 3, 648, 1, 80, false).unwrap(),
-        3
-    );
+    assert_eq!(validate_dict_geometry(100, 500, 600, 16 * 3, 648, 1, 80, false).unwrap(), 3);
     assert!(validate_dict_geometry(100, 500, 601, 16 * 3, 649, 1, 80, false).is_err());
 
     let roots = [10u64, 20, 20, 20, 50];
@@ -98,20 +76,13 @@ fn pos_phrase_rank_and_keyspool() {
     assert_eq!(maxoff, 7);
     let (mut at, mut dec_last) = (0usize, 0u64);
     for &expect in &keys {
-        assert_eq!(
-            keyspool_decode_one(&kbuf[..klen], &mut at, &mut dec_last),
-            Some(expect)
-        );
+        assert_eq!(keyspool_decode_one(&kbuf[..klen], &mut at, &mut dec_last), Some(expect));
     }
 
     assert!(phrase_match2(&[2, 10, 20], 0, &[5, 11, 25], 1));
     assert!(!phrase_match2(&[2, 10], 0, &[4, 15], 1));
     let mut starts = [0u32; 4];
-    assert!(phrase_match_n(
-        &[&[1, 10], &[2, 11], &[3, 12]],
-        &[0, 1, 2],
-        &mut starts
-    ));
+    assert!(phrase_match_n(&[&[1, 10], &[2, 11], &[3, 12]], &[0, 1, 2], &mut starts));
 
     let params = Bm25Params::new(1.2, 0.75, 100.0);
     assert!(bound_u8(&params, 5, 50) > bound_u8(&params, 1, 200));
@@ -119,15 +90,7 @@ fn pos_phrase_rank_and_keyspool() {
     let tf = [1u8, 1, 3, 20, 1];
     let (mut l1, mut nib, mut esc) = ([0u8; 2], [0u8; 4], [0u8; 4]);
     let (mut rank, mut nib_pos, mut esc_pos) = (0u32, 0u32, 0u32);
-    tf_encode_slice(
-        &mut l1,
-        &mut nib,
-        &mut esc,
-        &mut rank,
-        &mut nib_pos,
-        &mut esc_pos,
-        &tf,
-    );
+    tf_encode_slice(&mut l1, &mut nib, &mut esc, &mut rank, &mut nib_pos, &mut esc_pos, &tf);
     assert_eq!((rank, nib_pos, esc_pos), (5, 2, 1));
     assert_eq!(esc[0], 3);
 
@@ -144,13 +107,7 @@ fn pos_phrase_rank_and_keyspool() {
 #[test]
 fn estimate_cache_wbuf_and_planner_math() {
     let mut cache = EstimateCache::new();
-    let est1 = EstimateVal {
-        docs: 10.0,
-        postings: 25.0,
-        terms: 2.0,
-        range_terms: 0.0,
-        ndocs: 100.0,
-    };
+    let est1 = EstimateVal { docs: 10.0, postings: 25.0, terms: 2.0, range_terms: 0.0, ndocs: 100.0 };
     let est2 = EstimateVal { docs: 40.0, ..est1 };
     assert!(cache.store(b"locA:q1", est1, 1024, 1, false));
     assert!(cache.store(b"locB:q2", est2, 1024, 2, false));
@@ -166,16 +123,8 @@ fn estimate_cache_wbuf_and_planner_math() {
     wbuf_bloom_add(&mut bloom, 0x1234_5678);
     assert!(wbuf_bloom_has(&bloom, 0x1234_5678));
     let terms = [
-        WbufTermSize {
-            term_len: 5,
-            pos_len: 2,
-            has_pos_ptr: true,
-        },
-        WbufTermSize {
-            term_len: 6,
-            pos_len: 1,
-            has_pos_ptr: true,
-        },
+        WbufTermSize { term_len: 5, pos_len: 2, has_pos_ptr: true },
+        WbufTermSize { term_len: 6, pos_len: 1, has_pos_ptr: true },
     ];
     assert!(wbuf_terms_pos_inlineable(&terms, 0, 4096));
     let fit = wbuf_fit_piece(256, &terms, 0, true);
@@ -195,9 +144,8 @@ fn estimate_cache_wbuf_and_planner_math() {
 fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
     use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
     use sift_bm25::wbuf_read::{
-        SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS,
-        WbufPackTerm, wbuf_build_wide_bloom, wbuf_collect_page_docs, wbuf_pack_piece_into,
-        wbuf_verify_page,
+        SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS, WbufPackTerm,
+        wbuf_build_wide_bloom, wbuf_collect_page_docs, wbuf_pack_piece_into, wbuf_verify_page,
     };
     use sift_host::SiftError;
 
@@ -226,12 +174,7 @@ fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
 
     let tid = [0u16, 1, 7];
     let fdl = [2u16, 3u16];
-    let term = WbufPackTerm {
-        hash: 0xDEAD_BEEF,
-        tf: 2,
-        term: b"hello",
-        pos: &[],
-    };
+    let term = WbufPackTerm { hash: 0xDEAD_BEEF, tf: 2, term: b"hello", pos: &[] };
     let mut page = vec![0u8; 2048];
     let mut bloom = [0u64; 4];
     let rec_len = wbuf_pack_piece_into(
@@ -279,11 +222,7 @@ fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
         .expect("collect docs at offset 1136");
     assert_eq!(collected, vec![(SIFT_WBUF_HDR_FIELD, tid)]);
 
-    let mut host = OnePageHost {
-        recs: page[SIFT_WBUF_HDR_FIELD..used].to_vec(),
-        flags: 0x0004,
-        emitted: false,
-    };
+    let mut host = OnePageHost { recs: page[SIFT_WBUF_HDR_FIELD..used].to_vec(), flags: 0x0004, emitted: false };
     let mut drv = WbufReaderDriver::new(1);
     drv.note_page(1, 5, false, 0, &[]);
     let doc = drv.next_doc(&mut host).unwrap().unwrap();

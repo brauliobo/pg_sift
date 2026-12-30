@@ -4,8 +4,7 @@ use crate::host::types::CSiftPart;
 use crate::{abi::consts::SEC_GRANULES, host::types::SIFT_IOS_SELECTIVE};
 use crate::{host::agg::sift_pf_batch, host::agg::sift_pf_free, host::agg::sift_pf_plan};
 use crate::{
-    host::f2_part::sift_part_page_block, host::f2_part::sift_part_section,
-    host::f2_part::sift_r3_part_read_ranges,
+    host::f2_part::sift_part_page_block, host::f2_part::sift_part_section, host::f2_part::sift_r3_part_read_ranges,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -55,11 +54,7 @@ unsafe extern "C" fn dir_range_cb(ctx: *mut c_void, g: u32, off: *mut u64, len: 
     }
 }
 use crate::host::f2_store::sift_f2d_prefetch_blocks_try;
-fn issue_pages(
-    rel: *mut HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    pages: &[u64],
-) -> Result<u64, SiftError> {
+fn issue_pages(rel: *mut HostRel, part: *const sift_abi::handles::SiftPart, pages: &[u64]) -> Result<u64, SiftError> {
     unsafe {
         if pages.is_empty() {
             return Ok(0);
@@ -122,11 +117,7 @@ fn prefetch_wide_if_applicable(
             eb,
         )
     })?;
-    Ok(Some(issue_pages(
-        rel,
-        part,
-        &pages[..(n as usize).min(SIFT_PF_BATCH_PAGES)],
-    )?))
+    Ok(Some(issue_pages(rel, part, &pages[..(n as usize).min(SIFT_PF_BATCH_PAGES)])?))
 }
 unsafe fn prefetch_spans_impl(
     rel: *mut HostRel,
@@ -138,33 +129,17 @@ unsafe fn prefetch_spans_impl(
     unsafe {
         let info = load_pf_part_info(part.cast());
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
-        if let Some(issued) = prefetch_wide_if_applicable(
-            rel,
-            part,
-            &info,
-            spans,
-            nspans,
-            ptr::null(),
-            true,
-            &mut pages,
-        )? {
+        if let Some(issued) =
+            prefetch_wide_if_applicable(rel, part, &info, spans, nspans, ptr::null(), true, &mut pages)?
+        {
             return Ok(issued);
         }
         if !info.has_granules_sec || dir.is_null() || info.is_inline_stream || info.is_remote {
             return Ok(0);
         }
-        let mut dr = DirRange {
-            dir,
-            ng: info.ngranules,
-        };
-        let plan = sift_pf_plan(
-            dir_range_cb,
-            (&raw mut dr).cast(),
-            info.gs_off,
-            SIFT_PAGE_PAYLOAD as u32,
-            spans,
-            nspans,
-        );
+        let mut dr = DirRange { dir, ng: info.ngranules };
+        let plan =
+            sift_pf_plan(dir_range_cb, (&raw mut dr).cast(), info.gs_off, SIFT_PAGE_PAYLOAD as u32, spans, nspans);
         if plan.is_null() {
             return Ok(0);
         }
@@ -185,27 +160,15 @@ unsafe fn prefetch_cols_impl(
     unsafe {
         let info = load_pf_part_info(part);
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
-        if let Some(issued) = prefetch_wide_if_applicable(
-            rel,
-            part.cast(),
-            &info,
-            spans,
-            nspans,
-            want,
-            want_tids,
-            &mut pages,
-        )? {
+        if let Some(issued) =
+            prefetch_wide_if_applicable(rel, part.cast(), &info, spans, nspans, want, want_tids, &mut pages)?
+        {
             return Ok(issued);
         }
         if want.is_null() {
             return prefetch_spans_impl(rel, part.cast(), dir, spans, nspans);
         }
-        if !info.has_granules_sec
-            || dir.is_null()
-            || nspans <= 0
-            || info.is_inline_stream
-            || info.is_remote
-        {
+        if !info.has_granules_sec || dir.is_null() || nspans <= 0 || info.is_inline_stream || info.is_remote {
             return Ok(0);
         }
         let ncols = usize::from(info.ncols);
@@ -236,34 +199,21 @@ unsafe fn prefetch_cols_impl(
             return Ok(0);
         }
         if ng == 1 {
-            let min_pages = if nwant >= 2 {
-                SIFT_PF_MIN_PAGES
-            } else {
-                SIFT_PF_SINGLE_MIN_PAGES
-            };
+            let min_pages = if nwant >= 2 { SIFT_PF_MIN_PAGES } else { SIFT_PF_SINGLE_MIN_PAGES };
             let dlen = u64::from(directory[glist[0] as usize].data_len);
             if dlen < min_pages * (SIFT_PAGE_PAYLOAD as u64) {
                 return Ok(0);
             }
         }
         let hdrlen = SIFT_GRANULE_HDR_FIXED + nchunks * SIFT_CHUNK_REF_SIZE;
-        let mut hdr_ranges = [CByteRange {
-            off: 0,
-            len: 0,
-            dst_off: 0,
-        }; SIFT_PF_COLS_MAX_GRANULES];
+        let mut hdr_ranges = [CByteRange { off: 0, len: 0, dst_off: 0 }; SIFT_PF_COLS_MAX_GRANULES];
         for i in 0..ng {
             let gd = &directory[glist[i] as usize];
-            if hdrlen as u32 > gd.data_len
-                || gd.data_off.saturating_add(u64::from(gd.data_len)) > info.gs_len
-            {
+            if hdrlen as u32 > gd.data_len || gd.data_off.saturating_add(u64::from(gd.data_len)) > info.gs_len {
                 return Ok(0);
             }
-            hdr_ranges[i] = CByteRange {
-                off: info.gs_off + gd.data_off,
-                len: hdrlen as u32,
-                dst_off: (i * hdrlen) as u32,
-            };
+            hdr_ranges[i] =
+                CByteRange { off: info.gs_off + gd.data_off, len: hdrlen as u32, dst_off: (i * hdrlen) as u32 };
         }
         let mut hdrs = vec![0u8; ng * hdrlen];
         let mut pcopy = *part.cast::<CSiftPart>();
@@ -292,24 +242,13 @@ unsafe fn prefetch_cols_impl(
                     continue;
                 }
                 let roff = SIFT_GRANULE_HDR_FIXED + c * SIFT_CHUNK_REF_SIZE;
-                let ref_off = u32::from_ne_bytes([
-                    hbuf[roff],
-                    hbuf[roff + 1],
-                    hbuf[roff + 2],
-                    hbuf[roff + 3],
-                ]);
-                let ref_len = u32::from_ne_bytes([
-                    hbuf[roff + 4],
-                    hbuf[roff + 5],
-                    hbuf[roff + 6],
-                    hbuf[roff + 7],
-                ]);
+                let ref_off = u32::from_ne_bytes([hbuf[roff], hbuf[roff + 1], hbuf[roff + 2], hbuf[roff + 3]]);
+                let ref_len = u32::from_ne_bytes([hbuf[roff + 4], hbuf[roff + 5], hbuf[roff + 6], hbuf[roff + 7]]);
                 if ref_len == 0 {
                     continue;
                 }
                 let first = (base + u64::from(ref_off)) / (SIFT_PAGE_PAYLOAD as u64);
-                let last = (base + u64::from(ref_off) + u64::from(ref_len) - 1)
-                    / (SIFT_PAGE_PAYLOAD as u64);
+                let last = (base + u64::from(ref_off) + u64::from(ref_len) - 1) / (SIFT_PAGE_PAYLOAD as u64);
                 pspans.push((first, last));
             }
         }

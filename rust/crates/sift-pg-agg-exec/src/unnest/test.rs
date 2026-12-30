@@ -9,9 +9,9 @@ use sift_abi::agg::SVEC_F64;
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::test::{
-    RowTestsScratch, advance_lookup_on_retry, apply_res_pred_to_keep, bitset_and_range,
-    bitset_fill_range, bitset_or_range, build_matched_mask, dim_pay_vec_type_code,
-    find_first_pass_or_late_err, init_chunk_mask, rebase_offsets,
+    RowTestsScratch, advance_lookup_on_retry, apply_res_pred_to_keep, bitset_and_range, bitset_fill_range,
+    bitset_or_range, build_matched_mask, dim_pay_vec_type_code, find_first_pass_or_late_err, init_chunk_mask,
+    rebase_offsets,
 };
 use sift_vec::{VEC_LEN, VEC_WORDS};
 /// C-ABI mirror of `SiftAggStreamIn` (`src/agg/expr/pg.h`).
@@ -22,35 +22,11 @@ pub struct CSiftAggStreamIn {
     pub doc_valid: *const u64,
     pub ev: *const CSiftVec,
 }
-type EvalStepCb = unsafe fn(
-    *mut c_void,
-    c_int,
-    *const CSiftVec,
-    u32,
-    u32,
-    *mut u64,
-    *mut SiftErrBuf,
-) -> SiftStatus;
-type EvalPartCb = unsafe fn(
-    *mut c_void,
-    c_int,
-    c_int,
-    *const CSiftVec,
-    u32,
-    u32,
-    *mut u64,
-    *mut SiftErrBuf,
-) -> SiftStatus;
-type EvalOrArmCb = unsafe fn(
-    *mut c_void,
-    c_int,
-    c_int,
-    *const CSiftVec,
-    u32,
-    u32,
-    *mut u64,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+type EvalStepCb = unsafe fn(*mut c_void, c_int, *const CSiftVec, u32, u32, *mut u64, *mut SiftErrBuf) -> SiftStatus;
+type EvalPartCb =
+    unsafe fn(*mut c_void, c_int, c_int, *const CSiftVec, u32, u32, *mut u64, *mut SiftErrBuf) -> SiftStatus;
+type EvalOrArmCb =
+    unsafe fn(*mut c_void, c_int, c_int, *const CSiftVec, u32, u32, *mut u64, *mut SiftErrBuf) -> SiftStatus;
 type EvalDimCb = unsafe fn(
     *mut c_void,
     c_int,
@@ -63,13 +39,8 @@ type EvalDimCb = unsafe fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-type DimOnPredCb = unsafe fn(
-    *mut c_void,
-    *const u64,
-    *mut *const bool,
-    *mut *const usize,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+type DimOnPredCb =
+    unsafe fn(*mut c_void, *const u64, *mut *const bool, *mut *const usize, *mut SiftErrBuf) -> SiftStatus;
 pub fn sift_rs_un_row_tests_buf_new() -> *mut c_void {
     Box::into_raw(Box::new(RowTestsScratch::new())).cast()
 }
@@ -89,17 +60,9 @@ pub struct SiftRsUnElemEvalChunksArgs<'a0> {
     pub err: &'a0 mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_un_elem_eval_chunks(
-    SiftRsUnElemEvalChunksArgs {
-        nsteps,
-        ev,
-        lo,
-        hi,
-        active,
-        keep,
-        cb_ctx,
-        step_cb,
-        err,
-    }: SiftRsUnElemEvalChunksArgs<'_>,
+    SiftRsUnElemEvalChunksArgs { nsteps, ev, lo, hi, active, keep, cb_ctx, step_cb, err }: SiftRsUnElemEvalChunksArgs<
+        '_,
+    >,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
@@ -109,24 +72,17 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
                 }
                 let total_words = (hi as usize).div_ceil(64);
                 let (act_opt, keep_s) = (
-                    if active.is_null() {
-                        None
-                    } else {
-                        Some(crate::guard::opt_slice(active, total_words))
-                    },
+                    if active.is_null() { None } else { Some(crate::guard::opt_slice(active, total_words)) },
                     crate::guard::opt_slice_mut(keep, total_words),
                 );
                 for at in (lo - (lo % 64)..hi).step_by(VEC_LEN) {
                     let mut chunk = [0u64; VEC_WORDS];
                     let (cnt, words) = init_chunk_mask(lo, hi, at, act_opt, &mut chunk);
                     for k in 0..nsteps {
-                        crate::guard::call_host(|eb| {
-                            step_cb(cb_ctx, k, ev, at, cnt, chunk.as_mut_ptr(), eb)
-                        })?;
+                        crate::guard::call_host(|eb| step_cb(cb_ctx, k, ev, at, cnt, chunk.as_mut_ptr(), eb))?;
                     }
                     let base_w = (at / 64) as usize;
-                    keep_s[base_w..base_w + (words as usize)]
-                        .copy_from_slice(&chunk[..words as usize]);
+                    keep_s[base_w..base_w + (words as usize)].copy_from_slice(&chunk[..words as usize]);
                 }
                 Ok(())
             })(),
@@ -151,36 +107,13 @@ unsafe fn eval_cmp_rows(
             let cnt = (VEC_LEN as u32).min(hi - at);
             let a = ev.data.cast::<u8>().add((at as usize) * 8);
             let mut g = CSiftVec::default();
-            let idx_ptr = if idx.is_null() {
-                buf.zero.as_ptr()
-            } else {
-                idx.add(at as usize)
-            };
-            sift_vec_gather(
-                &mut g,
-                buf.gvalid.as_mut_ptr(),
-                buf.gdata.as_mut_ptr().cast(),
-                outer,
-                idx_ptr,
-                cnt,
-            );
+            let idx_ptr = if idx.is_null() { buf.zero.as_ptr() } else { idx.add(at as usize) };
+            sift_vec_gather(&mut g, buf.gvalid.as_mut_ptr(), buf.gdata.as_mut_ptr().cast(), outer, idx_ptr, cnt);
             let mut bits = [0u64; VEC_WORDS];
             if ev.r#type == SVEC_F64 {
-                (kern.cmp2_f64)(
-                    bits.as_mut_ptr(),
-                    a.cast::<f64>(),
-                    g.data.cast::<f64>(),
-                    cnt as u16,
-                    cmp.op as u32,
-                );
+                (kern.cmp2_f64)(bits.as_mut_ptr(), a.cast::<f64>(), g.data.cast::<f64>(), cnt as u16, cmp.op as u32);
             } else {
-                (kern.cmp2_i64)(
-                    bits.as_mut_ptr(),
-                    a.cast::<i64>(),
-                    g.data.cast::<i64>(),
-                    cnt as u16,
-                    cmp.op as u32,
-                );
+                (kern.cmp2_i64)(bits.as_mut_ptr(), a.cast::<i64>(), g.data.cast::<i64>(), cnt as u16, cmp.op as u32);
             }
             let words = (cnt as usize).div_ceil(64);
             let base_w = (at / 64) as usize;
@@ -213,11 +146,7 @@ unsafe fn eval_keep_cmps(
     unsafe {
         let xt = &x.test[k as usize];
         let ncmps = xt.ncmps.max(0) as usize;
-        let par_ptr = if use_par {
-            buf.par.as_ptr()
-        } else {
-            ptr::null()
-        };
+        let par_ptr = if use_par { buf.par.as_ptr() } else { ptr::null() };
         let apply_cmp_group = |buf: &mut RowTestsScratch, target_group: c_int, into_any: bool| {
             for (c, &outer_c) in outer_cols.iter().enumerate().take(ncmps) {
                 let cmp = xt.cmp[c];
@@ -225,16 +154,7 @@ unsafe fn eval_keep_cmps(
                     continue;
                 }
                 let mut arm = core::mem::take(&mut buf.arm);
-                eval_cmp_rows(
-                    buf,
-                    &cmp,
-                    ev.add(cmp.elem as usize),
-                    outer_c,
-                    par_ptr,
-                    lo,
-                    hi,
-                    &mut arm,
-                );
+                eval_cmp_rows(buf, &cmp, ev.add(cmp.elem as usize), outer_c, par_ptr, lo, hi, &mut arm);
                 if into_any {
                     bitset_or_range(&mut buf.any, &arm, lo, hi);
                 } else {
@@ -246,9 +166,7 @@ unsafe fn eval_keep_cmps(
         apply_cmp_group(buf, 0, false);
         for g_idx in 0..n_ors {
             bitset_fill_range(&mut buf.any, lo, hi, 0);
-            crate::guard::call_host(|__eb| {
-                or_cb(cb_ctx, k, g_idx, ev, lo, hi, buf.any.as_mut_ptr(), __eb)
-            })?;
+            crate::guard::call_host(|__eb| or_cb(cb_ctx, k, g_idx, ev, lo, hi, buf.any.as_mut_ptr(), __eb))?;
             apply_cmp_group(buf, g_idx + 1, true);
             bitset_and_range(&mut buf.keep, &buf.any, lo, hi);
         }
@@ -327,11 +245,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                 continue;
             }
             buf.reserve(hi as usize);
-            let stream_elem = if xt.stream == 0 {
-                &x.elem
-            } else {
-                &x.streams[(xt.stream - 1) as usize]
-            };
+            let stream_elem = if xt.stream == 0 { &x.elem } else { &x.streams[(xt.stream - 1) as usize] };
             let stream_ncols = stream_elem.ncols.max(0) as usize;
             let mut ev = [CSiftVec::default(); SIFT_AGG_XELEM_COLS];
             for (e, dst) in ev.iter_mut().enumerate().take(stream_ncols) {
@@ -355,11 +269,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                 par_of = xt.stream;
             }
             let mut outer_cols = [ptr::null::<CSiftVec>(); SIFT_AGG_XCMPS];
-            for (c, dst) in outer_cols
-                .iter_mut()
-                .enumerate()
-                .take(xt.ncmps.max(0) as usize)
-            {
+            for (c, dst) in outer_cols.iter_mut().enumerate().take(xt.ncmps.max(0) as usize) {
                 *dst = {
                     let idx = *outer.add(k * SIFT_AGG_XCMPS + c);
                     col.add(idx as usize)
@@ -369,30 +279,9 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
             let res = (|| -> Result<(), sift_host::SiftError> {
                 for i in 0..np_k {
                     crate::guard::call_host(|eb| {
-                        part_cb(
-                            cb_ctx,
-                            k as c_int,
-                            i,
-                            ev.as_ptr(),
-                            lo,
-                            hi,
-                            buf.keep.as_mut_ptr(),
-                            eb,
-                        )
+                        part_cb(cb_ctx, k as c_int, i, ev.as_ptr(), lo, hi, buf.keep.as_mut_ptr(), eb)
                     })?;
-                    eval_keep_cmps(
-                        buf,
-                        x,
-                        k as c_int,
-                        no_k,
-                        ev.as_ptr(),
-                        &outer_cols,
-                        true,
-                        lo,
-                        hi,
-                        cb_ctx,
-                        or_cb,
-                    )?;
+                    eval_keep_cmps(buf, x, k as c_int, no_k, ev.as_ptr(), &outer_cols, true, lo, hi, cb_ctx, or_cb)?;
                     if xt.dim >= 0 {
                         crate::guard::call_host(|eb| {
                             dim_cb(
@@ -410,21 +299,9 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                         })?;
                     }
                     let r_in = if i == 0 { rows } else { buf.prior.as_ptr() };
-                    let kn_out = if i == 0 {
-                        known_k
-                    } else {
-                        buf.scratch.as_mut_ptr()
-                    };
-                    sift_unnest_any(
-                        &lay,
-                        buf.keep.as_ptr(),
-                        r_in,
-                        st_in.doc_valid,
-                        yes_k,
-                        kn_out,
-                    );
-                    buf.prior
-                        .copy_from_slice(crate::guard::opt_slice(yes_k, VEC_WORDS));
+                    let kn_out = if i == 0 { known_k } else { buf.scratch.as_mut_ptr() };
+                    sift_unnest_any(&lay, buf.keep.as_ptr(), r_in, st_in.doc_valid, yes_k, kn_out);
+                    buf.prior.copy_from_slice(crate::guard::opt_slice(yes_k, VEC_WORDS));
                 }
                 Ok(())
             })();
@@ -489,11 +366,7 @@ pub unsafe fn sift_rs_un_row_test_one(
         let xt = &x.test[k as usize];
         buf.reserve(nel as usize);
         let mut outer_cols = [ptr::null::<CSiftVec>(); SIFT_AGG_XCMPS];
-        for (c, dst) in outer_cols
-            .iter_mut()
-            .enumerate()
-            .take(xt.ncmps.max(0) as usize)
-        {
+        for (c, dst) in outer_cols.iter_mut().enumerate().take(xt.ncmps.max(0) as usize) {
             *dst = outer.add(c);
         }
         let late_flags: Option<Vec<bool>> = if late_ptrs.is_null() || nel == 0 {
@@ -505,36 +378,11 @@ pub unsafe fn sift_rs_un_row_test_one(
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
                 for i in 0..nparts_k {
-                    crate::guard::call_host(|eb| {
-                        part_cb(cb_ctx, k, i, ev, 0, nel, buf.keep.as_mut_ptr(), eb)
-                    })?;
-                    eval_keep_cmps(
-                        buf,
-                        x,
-                        k,
-                        n_ors_k,
-                        ev,
-                        &outer_cols,
-                        false,
-                        0,
-                        nel,
-                        cb_ctx,
-                        or_cb,
-                    )?;
+                    crate::guard::call_host(|eb| part_cb(cb_ctx, k, i, ev, 0, nel, buf.keep.as_mut_ptr(), eb))?;
+                    eval_keep_cmps(buf, x, k, n_ors_k, ev, &outer_cols, false, 0, nel, cb_ctx, or_cb)?;
                     if xt.dim >= 0 {
                         crate::guard::call_host(|eb| {
-                            dim_cb(
-                                cb_ctx,
-                                k,
-                                ev,
-                                col,
-                                ptr::null(),
-                                row,
-                                0,
-                                nel,
-                                buf.keep.as_mut_ptr(),
-                                eb,
-                            )
+                            dim_cb(cb_ctx, k, ev, col, ptr::null(), row, 0, nel, buf.keep.as_mut_ptr(), eb)
                         })?;
                     }
                     match find_first_pass_or_late_err(&buf.keep, nel, late_flags.as_deref()) {
@@ -603,13 +451,7 @@ pub unsafe fn sift_rs_un_dim_filter_on(
                 while pending != 0 {
                     let (mut isnull_ptr, mut vals_ptr) = (ptr::null(), ptr::null());
                     crate::guard::call_host(|eb| {
-                        eval_cb(
-                            cb_ctx,
-                            obs_mask.as_ptr(),
-                            &mut isnull_ptr,
-                            &mut vals_ptr,
-                            eb,
-                        )
+                        eval_cb(cb_ctx, obs_mask.as_ptr(), &mut isnull_ptr, &mut vals_ptr, eb)
                     })?;
                     let (nul_s, val_s) = (
                         crate::guard::opt_slice(isnull_ptr, cnt as usize),
@@ -658,14 +500,7 @@ pub unsafe fn sift_rs_un_dim_apply_res(
     for r in 0..(cnt as usize) {
         truthy[r] = v_s[r] != 0;
     }
-    apply_res_pred_to_keep(
-        k_s,
-        at_word as usize,
-        b_s,
-        words,
-        n_s,
-        &truthy[..cnt as usize],
-    );
+    apply_res_pred_to_keep(k_s, at_word as usize, b_s, words, n_s, &truthy[..cnt as usize]);
 }
 
 sift_pg_base::from_zeros!(CSiftAggStreamIn);

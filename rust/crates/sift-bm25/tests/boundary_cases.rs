@@ -10,10 +10,7 @@ fn posting_values_respect_destination_width() {
             assert_eq!(get_varint64_n(&bytes[..end]), None);
         }
         assert_eq!(get_varint64_n(&bytes), Some((value, bytes.len())));
-        assert_eq!(
-            get_varint_u32(&bytes),
-            u32::try_from(value).ok().map(|v| (v, bytes.len()))
-        );
+        assert_eq!(get_varint_u32(&bytes), u32::try_from(value).ok().map(|v| (v, bytes.len())));
     }
 }
 

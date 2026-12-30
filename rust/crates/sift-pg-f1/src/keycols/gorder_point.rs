@@ -1,28 +1,36 @@
 use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
+pub(super) use crate::abi::bm::SIFT_CPOINT_BUILD_ROWS;
 use crate::host::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
+pub(super) use crate::keycols::pg::{
+    sift_r3_kc_group_btree, sift_r3_kc_heap_tuples_est, sift_r3_kc_int_range_bits, sift_r3_kc_point_base_bytes,
+    sift_r3_kc_text_loc_cmp,
+};
 use crate::keycols::{
-    auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl, scope_key_impl,
-    set_opt, sift_col_format_minor, sift_r3_kc_analyze_if_unknown, sift_r3_kc_col_nullfrac,
-    sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows, sift_r3_kc_leaf_name,
-    sift_r3_kc_opt_flags,
+    auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl, scope_key_impl, set_opt,
+    sift_col_format_minor, sift_r3_kc_analyze_if_unknown, sift_r3_kc_col_nullfrac, sift_r3_kc_est_index_bytes,
+    sift_r3_kc_heap_attno, sift_r3_kc_heap_rows, sift_r3_kc_leaf_name, sift_r3_kc_opt_flags,
 };
 use crate::seg::dict::cdict_perm_bits;
 use crate::table::col::gorder::meta::{
     sift_cgord_leaf_numeric, sift_cgord_leaf_ok, sift_cgord_leaf_text, sift_cgord_leaf_time,
 };
-use sift_host::SiftError;
-pub use sift_f1_store::keycols_gorder_point_records::{GORD_AUTO_CORR, GORD_AUTO_DISTINCT, GORD_AUTO_ROWS, GORD_KEYORDER_ENTITIES, POINT_AUTO_UNIQUE, SCOPE_KEY_DEPTH, SCOPE_KEY_DISTINCT, SCOPE_KEY_RATIO};
-pub(crate) use sift_f1_store::keycols_gorder_point_records::{CDICT_CODES_PCT};
-pub(super) use sift_f1_store::keycols_gorder_point_records::{GORD_AUTO_MAX, GORD_ENDS_BYTES, GORD_GROUP_BYTES, GORD_GROUP_DEPTH, GORD_GROUP_DISTINCT, GORD_GROUP_SPEEDUP, GORD_GROUP_WRITE, GORD_ROW_OVERHEAD, GORD_TEXT_SPEEDUP, GORD_TEXT_WIDTH, GORD_TEXT_WRITE_C, GORD_TEXT_WRITE_LOC, GORD_TIES_BYTES, GORD_TIES_OFFSET, GORD_TIES_SPEEDUP, GORD_TIES_WRITE, GordCand, POINT_AUTO_BTREE_FILL, POINT_AUTO_BUILD_PCT, POINT_AUTO_FIXED, POINT_AUTO_LOOKUP, POINT_AUTO_MIN_SAVED, POINT_AUTO_MIN_SAVED_ORDERED, POINT_AUTO_ORDER_ROW, POINT_AUTO_ORDER_SPEEDUP, POINT_AUTO_ROW, POINT_AUTO_UNIT_ROWS, SIFT_CGORD_ENDS_LEAVES};
-pub(super) use crate::abi::bm::SIFT_CPOINT_BUILD_ROWS;
 pub(super) use crate::table::col::gorder::read::SIFT_CGORD_GRPENT;
 pub(super) use crate::table::col::gorder::seek::SIFT_CGORD_GRP_PACK_MIN;
 pub(super) use crate::table::col::point::{SIFT_CPOINT_PK_BUCKET, SIFT_CPOINT_PK_RBITS};
 pub(super) use sift_abi::pg::BLCKSZ;
-pub(super) use crate::keycols::pg::{
-    sift_r3_kc_group_btree, sift_r3_kc_heap_tuples_est, sift_r3_kc_int_range_bits,
-    sift_r3_kc_point_base_bytes, sift_r3_kc_text_loc_cmp,
+pub(crate) use sift_f1_store::keycols_gorder_point_records::CDICT_CODES_PCT;
+pub use sift_f1_store::keycols_gorder_point_records::{
+    GORD_AUTO_CORR, GORD_AUTO_DISTINCT, GORD_AUTO_ROWS, GORD_KEYORDER_ENTITIES, POINT_AUTO_UNIQUE, SCOPE_KEY_DEPTH,
+    SCOPE_KEY_DISTINCT, SCOPE_KEY_RATIO,
 };
+pub(super) use sift_f1_store::keycols_gorder_point_records::{
+    GORD_AUTO_MAX, GORD_ENDS_BYTES, GORD_GROUP_BYTES, GORD_GROUP_DEPTH, GORD_GROUP_DISTINCT, GORD_GROUP_SPEEDUP,
+    GORD_GROUP_WRITE, GORD_ROW_OVERHEAD, GORD_TEXT_SPEEDUP, GORD_TEXT_WIDTH, GORD_TEXT_WRITE_C, GORD_TEXT_WRITE_LOC,
+    GORD_TIES_BYTES, GORD_TIES_OFFSET, GORD_TIES_SPEEDUP, GORD_TIES_WRITE, GordCand, POINT_AUTO_BTREE_FILL,
+    POINT_AUTO_BUILD_PCT, POINT_AUTO_FIXED, POINT_AUTO_LOOKUP, POINT_AUTO_MIN_SAVED, POINT_AUTO_MIN_SAVED_ORDERED,
+    POINT_AUTO_ORDER_ROW, POINT_AUTO_ORDER_SPEEDUP, POINT_AUTO_ROW, POINT_AUTO_UNIT_ROWS, SIFT_CGORD_ENDS_LEAVES,
+};
+use sift_host::SiftError;
 pub(super) fn gord_table_row_bytes(rows: f64, ndist: f64, nullfrac: f64) -> f64 {
     let seg = rows.clamp(1.0, SIFT_CPOINT_BUILD_ROWS as f64);
     let groups = ndist * (1.0 - (-seg / ndist.max(1.0)).exp());
@@ -46,9 +54,7 @@ pub(super) fn point_dir_bytes(rows: f64, range_bits: f64) -> f64 {
     let payload = rows.max(2.0).log2().ceil() + 1.0;
     let mut rem = f64::from(SIFT_CPOINT_PK_RBITS);
     if range_bits >= 0.0 {
-        rem = rem.min(
-            (range_bits - rows.max(2.0).log2() + (SIFT_CPOINT_PK_BUCKET as f64).log2()).max(0.0),
-        );
+        rem = rem.min((range_bits - rows.max(2.0).log2() + (SIFT_CPOINT_PK_BUCKET as f64).log2()).max(0.0));
     }
     (rem + payload) / 8.0 + 4.0 / SIFT_CPOINT_PK_BUCKET as f64
 }
@@ -61,12 +67,9 @@ pub(super) fn list_len(list: Option<&str>) -> usize {
 }
 pub(crate) unsafe fn arrays_open(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let opt =
-            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
-        let gopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(
-            index,
-        ))
-        .unwrap_or_default();
+        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
+        let gopt =
+            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(index)).unwrap_or_default();
         if let Some(ref o) = opt {
             let (_, auto_o) = auto_list_body(o);
             if !auto_o {
@@ -74,11 +77,8 @@ pub(crate) unsafe fn arrays_open(index: *mut sift_abi::HostRel) -> Result<bool, 
             }
         }
         let (_, auto_g) = auto_list_body(&gopt);
-        Ok(
-            sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-                >= i32::from(SIFT_COL_FORMAT_PRESENCE)
-                && (gopt.is_empty() || auto_g || gopt == "off"),
-        )
+        Ok(sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) >= i32::from(SIFT_COL_FORMAT_PRESENCE)
+            && (gopt.is_empty() || auto_g || gopt == "off"))
     }
 }
 pub(crate) unsafe fn auto_gorder_impl(
@@ -89,37 +89,16 @@ pub(crate) unsafe fn auto_gorder_impl(
     unsafe {
         let (mut ko_auto, mut kc_auto, mut dl_auto, mut rk_on, mut arrlen, mut has_scope) =
             (false, false, false, false, 0, false);
-        sift_r3_kc_opt_flags(
-            index,
-            &mut ko_auto,
-            &mut kc_auto,
-            &mut dl_auto,
-            &mut rk_on,
-            &mut arrlen,
-            &mut has_scope,
-        );
+        sift_r3_kc_opt_flags(index, &mut ko_auto, &mut kc_auto, &mut dl_auto, &mut rk_on, &mut arrlen, &mut has_scope);
         if layout && ko_auto {
             set_opt(index, c"key_order", None)?;
         }
-        let opt =
-            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
-        let gopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(
-            index,
-        ))
-        .unwrap_or_default();
-        let ko = get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index))
-            .unwrap_or_default();
-        let kc = get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index))
-            .unwrap_or_default();
-        sift_r3_kc_opt_flags(
-            index,
-            &mut ko_auto,
-            &mut kc_auto,
-            &mut dl_auto,
-            &mut rk_on,
-            &mut arrlen,
-            &mut has_scope,
-        );
+        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
+        let gopt =
+            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(index)).unwrap_or_default();
+        let ko = get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index)).unwrap_or_default();
+        let kc = get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index)).unwrap_or_default();
+        sift_r3_kc_opt_flags(index, &mut ko_auto, &mut kc_auto, &mut dl_auto, &mut rk_on, &mut arrlen, &mut has_scope);
         let keyorder = layout && ko.is_empty() && gopt != "off" && (kc_auto || kc == "off");
         if !arrays_open(index)? {
             return Ok(());
@@ -196,38 +175,27 @@ pub(crate) unsafe fn auto_gorder_impl(
                 let distinct = (ndistinct / rows.max(1.0)).min(1.0);
                 let w_clamped = f64::from(width.min(255));
                 let nd_u32 = ndistinct.min(f64::from(u32::MAX)) as u32;
-                let parsed =
-                    sift_cdict_parsed_bytes((ndistinct * w_clamped) as usize, nd_u32) as f64;
+                let parsed = sift_cdict_parsed_bytes((ndistinct * w_clamped) as usize, nd_u32) as f64;
                 let budget = (sift_cdict_cache_budget() as f64) * CDICT_CODES_PCT / 100.0;
                 if parsed > budget {
                     gc.bytes = 4.4 + w_clamped * distinct * 0.9;
                 } else {
-                    gc.bytes = 4.4
-                        + distinct * (f64::from(cdict_perm_bits(nd_u32)) / 8.0 + w_clamped * 0.1);
+                    gc.bytes = 4.4 + distinct * (f64::from(cdict_perm_bits(nd_u32)) / 8.0 + w_clamped * 0.1);
                 }
                 let is_loc = sift_r3_kc_text_loc_cmp(index, d.attno)?;
-                gc.write = (if is_loc {
-                    GORD_TEXT_WRITE_LOC
-                } else {
-                    GORD_TEXT_WRITE_C
-                }) * 4.0
-                    / f64::from(rel.indnatts);
+                gc.write =
+                    (if is_loc { GORD_TEXT_WRITE_LOC } else { GORD_TEXT_WRITE_C }) * 4.0 / f64::from(rel.indnatts);
             }
             cand.push(gc);
         }
         sift_host::sort::sort_unstable_by(&mut cand[..], &mut |x, y| {
-            y.time
-                .cmp(&x.time)
-                .then_with(|| y.text.cmp(&x.text))
-                .then_with(|| {
-                    if x.text {
-                        x.leaf.cmp(&y.leaf)
-                    } else {
-                        ((x.corr * 10.0) as i32)
-                            .cmp(&((y.corr * 10.0) as i32))
-                            .then_with(|| x.leaf.cmp(&y.leaf))
-                    }
-                })
+            y.time.cmp(&x.time).then_with(|| y.text.cmp(&x.text)).then_with(|| {
+                if x.text {
+                    x.leaf.cmp(&y.leaf)
+                } else {
+                    ((x.corr * 10.0) as i32).cmp(&((y.corr * 10.0) as i32)).then_with(|| x.leaf.cmp(&y.leaf))
+                }
+            })
         });
         let mut fit = vec![false; cand.len()];
         let mut gsel = vec![false; cand.len()];
@@ -251,18 +219,13 @@ pub(crate) unsafe fn auto_gorder_impl(
         let mut grp: Option<usize> = None;
         let (mut gdist, mut gdepth) = (0.0f64, 0.0f64);
         if timepick
-            && sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-                >= i32::from(SIFT_COL_FORMAT_PRESENCE)
+            && sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) >= i32::from(SIFT_COL_FORMAT_PRESENCE)
             && gopt != "off"
         {
             for c in 0..ncols {
                 let d = &*(*rel.schema).cols.add(c);
                 let hatt = sift_r3_kc_heap_attno(index, d);
-                if d.parent >= 0
-                    || hatt == 0
-                    || !sift_cgord_leaf_ok(rel.schema, d)
-                    || sift_cgord_leaf_time(d)
-                {
+                if d.parent >= 0 || hatt == 0 || !sift_cgord_leaf_ok(rel.schema, d) || sift_cgord_leaf_time(d) {
                     continue;
                 }
                 let mut cut = false;
@@ -275,10 +238,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                 let Some((ndistinct, cr, _width)) = super::kc_col_stats(heap, hatt)? else {
                     continue;
                 };
-                if cr >= GORD_AUTO_CORR
-                    || ndistinct < GORD_GROUP_DISTINCT
-                    || rows / ndistinct < GORD_GROUP_DEPTH
-                {
+                if cr >= GORD_AUTO_CORR || ndistinct < GORD_GROUP_DISTINCT || rows / ndistinct < GORD_GROUP_DEPTH {
                     continue;
                 }
                 let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
@@ -313,9 +273,8 @@ pub(crate) unsafe fn auto_gorder_impl(
                     {
                         continue;
                     }
-                    let more = bytes
-                        + GORD_GROUP_BYTES
-                        + gord_table_row_bytes(rows, rows / gdepth.max(1.0), c.nullfrac);
+                    let more =
+                        bytes + GORD_GROUP_BYTES + gord_table_row_bytes(rows, rows / gdepth.max(1.0), c.nullfrac);
                     if GORD_GROUP_SPEEDUP.log2() / 1.05f64.log2()
                         > more / index_bytes * 100.0 / 3.0 + GORD_GROUP_WRITE / 5.0
                     {
@@ -383,11 +342,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                 }
             }
             tkey = ctime;
-            if egrp.is_some()
-                && !ecut
-                && !eclus
-                && (oldgrp.is_none() || (timecut && oldgrp != egrp))
-            {
+            if egrp.is_some() && !ecut && !eclus && (oldgrp.is_none() || (timecut && oldgrp != egrp)) {
                 tkey = None;
             }
             if egrp.is_none() && cnd < GORD_AUTO_DISTINCT {
@@ -438,11 +393,7 @@ pub(crate) unsafe fn auto_gorder_impl(
         let (mut ntext, mut nends) = (0usize, 0usize);
         for (i, c) in cand.iter().enumerate() {
             let include = fit[i] || (grp.is_some() && c.time && c.grouped && gsel[i]);
-            let room = if c.text {
-                ntext < GORD_AUTO_MAX
-            } else {
-                nends < SIFT_CGORD_ENDS_LEAVES
-            };
+            let room = if c.text { ntext < GORD_AUTO_MAX } else { nends < SIFT_CGORD_ENDS_LEAVES };
             if include && grp != Some(c.leaf) && room {
                 pick.push(c.leaf);
                 gonly.push(!fit[i]);

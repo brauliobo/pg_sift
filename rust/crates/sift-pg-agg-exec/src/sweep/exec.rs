@@ -3,14 +3,11 @@ use crate::abi::externs::sift_rs_own;
 use crate::abi::par::{CSiftParPartHdr, CSiftParPlan};
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, fast_flags, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur,
-    pwt_pg_entry,
+    c_try, fast_flags, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur, pwt_pg_entry,
 };
 use crate::abi::pg_sys::ExplainPropertyBool;
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use crate::abi::vec::{
-    CSiftBatchSel, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEVEL_BUCKETS, SVEC_I32, SVEC_I64,
-};
+use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_TWOLEVEL_BUCKETS, SVEC_I32, SVEC_I64};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreParOps};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::compact_emit::{compact_upsert, group_compact_acc, sift_rs_compact_next_slot};
@@ -18,22 +15,20 @@ use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::rec::{CSiftAggStrIn, group_rec_state};
 use crate::group::summary::sift_agg_group_spill_stats;
 use crate::host::{
-    group_merge_acc, sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new,
-    sift_agg_group_new_within, sift_agg_group_update, sift_agg_key_generic, sift_explain_begin,
-    sift_explain_end, sift_explain_int, sift_mem_allocset_create,
+    group_merge_acc, sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_new_within,
+    sift_agg_group_update, sift_agg_key_generic, sift_explain_begin, sift_explain_end, sift_explain_int,
+    sift_mem_allocset_create,
 };
-use crate::pg::externs::{
-    MemoryContextMemAllocated, get_hash_memory_limit, pfree, sift_rs_owned_drop,
-};
+use crate::pg::externs::{MemoryContextMemAllocated, get_hash_memory_limit, pfree, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::f2::scan_unit_zones::CSiftUnitZone;
 use crate::shared::plan::group_order::SWEEP_GROUP_BYTES;
 use crate::spill::group::{group_slot_keys, group_slot_of};
 use crate::spill::group_ops::spill_next;
 use crate::sweep::state::{
-    CSiftAggSweepLead, sift_agg_sweep_lead_col, sift_rs_sweep_advance_read,
-    sift_rs_sweep_band_meta, sift_rs_sweep_dist_agg, sift_rs_sweep_info, sift_rs_sweep_next_unit,
-    sift_rs_sweep_plan_drop, sift_rs_sweep_plan_new, sift_rs_sweep_route_batch,
+    CSiftAggSweepLead, sift_agg_sweep_lead_col, sift_rs_sweep_advance_read, sift_rs_sweep_band_meta,
+    sift_rs_sweep_dist_agg, sift_rs_sweep_info, sift_rs_sweep_next_unit, sift_rs_sweep_plan_drop,
+    sift_rs_sweep_plan_new, sift_rs_sweep_route_batch,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -82,10 +77,7 @@ unsafe fn rec_absorb_table(
     ht: *const CSiftSaltedHT,
 ) -> Result<(), SiftError> {
     let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-    let mut str_in = [CSiftAggStrIn {
-        p: ptr::null(),
-        len: 0,
-    }; SIFT_AGG_MAX_KEYS];
+    let mut str_in = [CSiftAggStrIn { p: ptr::null(), len: 0 }; SIFT_AGG_MAX_KEYS];
     let mut nulls = 0u64;
     unsafe {
         let (ht_r, is_r) = (&*ht, &mut *is);
@@ -116,14 +108,7 @@ unsafe fn rec_absorb_table(
                 }
                 group_rec_state(into, key.as_ptr(), str_in.as_ptr(), nulls)?.cast()
             } else {
-                let slot = group_slot_of(
-                    into,
-                    is_r,
-                    &raw mut is_r.ht,
-                    key.as_ptr(),
-                    str_in.as_ptr().cast(),
-                    nulls,
-                )?;
+                let slot = group_slot_of(into, is_r, &raw mut is_r.ht, key.as_ptr(), str_in.as_ptr().cast(), nulls)?;
                 sift_ht_ext_ptr(&raw const is_r.ht, slot).cast()
             };
             let dst = opt_slice_mut(dst_ptr, naggs);
@@ -148,10 +133,7 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
                 break;
             }
             let out_s = compact_upsert(g, into_r, c, slot)?;
-            let dst = opt_slice_mut(
-                sift_ht_ext_ptr(&raw const into_r.ht, out_s).cast::<CAggAcc>(),
-                naggs,
-            );
+            let dst = opt_slice_mut(sift_ht_ext_ptr(&raw const into_r.ht, out_s).cast::<CAggAcc>(), naggs);
             group_compact_acc(from_r.owner.cast(), from.cast(), slot, acc);
             let acc_s = opt_slice(acc, naggs);
             for j in 0..naggs {
@@ -162,10 +144,7 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
     }
     Ok(())
 }
-unsafe fn agg_group_absorb_local(
-    into: *mut CSiftAggGroup,
-    from: *mut CSiftAggGroup,
-) -> Result<bool, SiftError> {
+unsafe fn agg_group_absorb_local(into: *mut CSiftAggGroup, from: *mut CSiftAggGroup) -> Result<bool, SiftError> {
     unsafe {
         let is_ptr = (*into).set;
         let fs_ptr = (*from).set;
@@ -234,9 +213,7 @@ unsafe fn sweep_band_group(w: &mut SiftAggSweep, b: u32) -> Result<*mut CSiftAgg
             let bcx = c_try(|| sift_mem_allocset_create(w.cx, c"sift agg sweep band".as_ptr()))?;
             *w.bcx.add(b as usize) = bcx.cast();
             let bgt = floor.max(avail / est_open.max(1) as u64);
-            *slot = c_try(|| {
-                sift_agg_group_new_within(&raw const w.band_spec, bcx.cast(), w.desc.cast(), bgt)
-            })?;
+            *slot = c_try(|| sift_agg_group_new_within(&raw const w.band_spec, bcx.cast(), w.desc.cast(), bgt))?;
         }
         Ok(*slot)
     }
@@ -250,11 +227,7 @@ unsafe extern "C" fn sweep_route(
     unsafe {
         pwt_pg_entry(|| {
             let (w, bs_r) = (&mut *arg.cast::<SiftAggSweep>(), &*bs);
-            let v = &*if w.lead.key >= 0 {
-                *keyvec.add(w.lead.key as usize)
-            } else {
-                *argvec.add(w.lead.agg as usize)
-            };
+            let v = &*if w.lead.key >= 0 { *keyvec.add(w.lead.key as usize) } else { *argvec.add(w.lead.agg as usize) };
             invariant_check(
                 v.r#type == SVEC_I32 || v.r#type == SVEC_I64,
                 "the lead of a sweep is a vector of integers",
@@ -272,11 +245,7 @@ unsafe extern "C" fn sweep_route(
                 w.sub.n_active = w.counts_buf[i];
                 w.sub.all_active = false;
                 w.sub.has_sel = false;
-                sift_pg_base::guard::copy_opt(
-                    w.masks_buf.add(i * VEC_WORDS),
-                    w.sub.mask.as_mut_ptr(),
-                    VEC_WORDS,
-                );
+                sift_pg_base::guard::copy_opt(w.masks_buf.add(i * VEC_WORDS), w.sub.mask.as_mut_ptr(), VEC_WORDS);
                 let g = sweep_band_group(w, w.bands_buf[i])?;
                 c_try(|| sift_agg_group_update(g, &raw const w.sub, keyvec.cast(), argvec.cast()))?;
             }
@@ -316,21 +285,16 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
             let par_r = &*par;
             let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg sweep".as_ptr()))?;
             let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
-            let w_ptr = mcxt_alloc_aligned(cx.cast(), size_of::<SiftAggSweep>(), 64, true)?
-                .cast::<SiftAggSweep>();
+            let w_ptr = mcxt_alloc_aligned(cx.cast(), size_of::<SiftAggSweep>(), 64, true)?.cast::<SiftAggSweep>();
             (*w_ptr).spec = spec;
             (*w_ptr).lead = *lead;
             (*w_ptr).desc = desc.cast();
             (*w_ptr).cx = cx.cast();
             (*w_ptr).par = par;
             (*w_ptr).out = -1;
-            let (Some(begin_fn), Some(plan_fn), Some(zones_fn), Some(mb_fn), Some(end_fn)) = (
-                par_r.begin,
-                par_r.plan,
-                par_r.zones,
-                par_r.morsel_begin,
-                par_r.end,
-            ) else {
+            let (Some(begin_fn), Some(plan_fn), Some(zones_fn), Some(mb_fn), Some(end_fn)) =
+                (par_r.begin, par_r.plan, par_r.zones, par_r.morsel_begin, par_r.end)
+            else {
                 _mcxt = None;
                 c_try(|| MemoryContextDelete(cx.cast()))?;
                 return Ok(ptr::null_mut());
@@ -357,8 +321,7 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
                 n += (*par_ref_at(&(*w_ptr).plan, r)).ngranules;
             }
             let cnt = (n as usize).max(1);
-            let zones =
-                mcxt_alloc0(cx.cast(), cnt * size_of::<CSiftUnitZone>())?.cast::<CSiftUnitZone>();
+            let zones = mcxt_alloc0(cx.cast(), cnt * size_of::<CSiftUnitZone>())?.cast::<CSiftUnitZone>();
             let refs = mcxt_alloc(cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
             let gs = mcxt_alloc(cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
             let (refs_s, gs_s) = (opt_slice_mut(refs, cnt), opt_slice_mut(gs, cnt));
@@ -373,14 +336,7 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
             }
             (*w_ptr).hash_budget = get_hash_memory_limit() as u64;
             let zok = n >= 2
-                && c_try(|| {
-                    zones_fn(
-                        (*w_ptr).scan,
-                        &raw const (*w_ptr).plan,
-                        (*w_ptr).lead.attno,
-                        zones.cast(),
-                    )
-                })?;
+                && c_try(|| zones_fn((*w_ptr).scan, &raw const (*w_ptr).plan, (*w_ptr).lead.attno, zones.cast()))?;
             if zok {
                 (*w_ptr).rs = sift_rs_sweep_plan_new(
                     spec.cast(),
@@ -405,45 +361,26 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
             (*w_ptr).n = n;
             (*w_ptr).band_spec = *spec;
             (*w_ptr).band_spec.groups_est = 0;
-            (*w_ptr).band =
-                mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut CSiftAggGroup>())?.cast();
-            (*w_ptr).bcx =
-                mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut HostMemCtx>())?.cast();
-            (*w_ptr).masks_buf =
-                mcxt_alloc(cx.cast(), VEC_LEN * VEC_WORDS * size_of::<u64>())?.cast();
-            c_try(|| {
-                mb_fn(
-                    (*w_ptr).scan,
-                    (*w_ptr).plan.staged_dead,
-                    (*w_ptr).plan.nstaged,
-                )
-            })?;
+            (*w_ptr).band = mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut CSiftAggGroup>())?.cast();
+            (*w_ptr).bcx = mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut HostMemCtx>())?.cast();
+            (*w_ptr).masks_buf = mcxt_alloc(cx.cast(), VEC_LEN * VEC_WORDS * size_of::<u64>())?.cast();
+            c_try(|| mb_fn((*w_ptr).scan, (*w_ptr).plan.staged_dead, (*w_ptr).plan.nstaged))?;
             (*w_ptr).cx_base = MemoryContextMemAllocated(cx.cast(), true) as u64;
             drop(_mcxt);
             Ok(w_ptr)
         })
     }
 }
-pub(crate) unsafe extern "C" fn sift_agg_sweep_next(
-    w_raw: *mut SiftAggSweep,
-) -> *mut CSiftAggGroup {
+pub(crate) unsafe extern "C" fn sift_agg_sweep_next(w_raw: *mut SiftAggSweep) -> *mut CSiftAggGroup {
     unsafe {
         pwt_pg_entry(|| {
-            invariant_check(
-                (*w_raw).out < 0,
-                "the band of a sweep is handed back before the next",
-            )?;
+            invariant_check((*w_raw).out < 0, "the band of a sweep is handed back before the next")?;
             let Some(morsel_fn) = (*(*w_raw).par).morsel else {
                 return Ok(ptr::null_mut());
             };
             loop {
                 let mut read_cnt = 0u32;
-                sift_rs_sweep_info(
-                    (*w_raw).rs.cast(),
-                    ptr::null_mut(),
-                    &raw mut read_cnt,
-                    ptr::null_mut(),
-                );
+                sift_rs_sweep_info((*w_raw).rs.cast(), ptr::null_mut(), &raw mut read_cnt, ptr::null_mut());
                 while (*w_raw).emit < read_cnt {
                     let b = (*w_raw).emit;
                     (*w_raw).emit += 1;
@@ -470,10 +407,7 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_next(
         })
     }
 }
-pub(crate) unsafe extern "C" fn sift_agg_sweep_done(
-    w_raw: *mut SiftAggSweep,
-    g: *mut CSiftAggGroup,
-) {
+pub(crate) unsafe extern "C" fn sift_agg_sweep_done(w_raw: *mut SiftAggSweep, g: *mut CSiftAggGroup) {
     unsafe {
         pwt_pg_entry(|| {
             let w = &mut *w_raw;
@@ -523,9 +457,7 @@ pub unsafe fn sift_agg_dist_sweep(
     unsafe {
         pwt_pg_entry(|| {
             let sp = &*spec;
-            let any_gen = opt_slice(sp.key, sp.nkeys.max(0) as usize)
-                .iter()
-                .any(|k| sift_agg_key_generic(spec, k));
+            let any_gen = opt_slice(sp.key, sp.nkeys.max(0) as usize).iter().any(|k| sift_agg_key_generic(spec, k));
             let j = if nsources == 1 && !(*src).index.is_null() {
                 sift_rs_sweep_dist_agg(spec.cast(), !sp.ext.is_null(), sp.par_strategy, any_gen)
             } else {
@@ -550,12 +482,7 @@ pub unsafe fn sift_agg_dist_sweep(
                 return Ok(false);
             }
             let mut rows = 0.0f64;
-            sift_rs_sweep_info(
-                (*w).rs.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &raw mut rows,
-            );
+            sift_rs_sweep_info((*w).rs.cast(), ptr::null_mut(), ptr::null_mut(), &raw mut rows);
             if rows * SWEEP_PAIR_BYTES <= lim / 2.0 {
                 sift_agg_sweep_end(w);
                 return Ok(false);
@@ -574,12 +501,7 @@ pub unsafe fn sift_agg_dist_sweep(
                 }
             }
             let mut units = 0u32;
-            sift_rs_sweep_info(
-                (*w).rs.cast(),
-                ptr::null_mut(),
-                &raw mut units,
-                ptr::null_mut(),
-            );
+            sift_rs_sweep_info((*w).rs.cast(), ptr::null_mut(), &raw mut units, ptr::null_mut());
             (*stats).dist_stream_units = units;
             sift_agg_sweep_end(w);
             if done {

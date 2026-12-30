@@ -40,33 +40,18 @@ pub(crate) fn list_lookup_option_ptr(index: *const sift_abi::HostRel) -> *const 
     opt_str_at(opts.cast(), off)
 }
 pub(super) fn syntax_error(expected: &str) -> Result<(), SiftError> {
-    ereport_err(
-        PDL_ERR_SYNTAX,
-        &format!("invalid list_lookup declaration: expected {expected}"),
-        None,
-        None,
-    )
+    ereport_err(PDL_ERR_SYNTAX, &format!("invalid list_lookup declaration: expected {expected}"), None, None)
 }
 pub unsafe extern "C" fn sift_rs_pdl_is_bypass_suffix(p: *const c_char) -> bool {
     let mut ok = false;
     pg_call(|| unsafe { crate::host::sift_rs_lookup_is_bypass_suffix(p, &mut ok) });
     ok
 }
-pub(crate) fn list_lookup_parse_rs(
-    p: *const c_char,
-    unnest: *const c_char,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn list_lookup_parse_rs(p: *const c_char, unnest: *const c_char) -> Result<*mut c_void, SiftError> {
     unsafe {
         let d = palloc_pg(size_of::<CListLookupDecl>(), true)?.cast::<CListLookupDecl>();
         let (mut where_tail, mut expected, mut rc) = (ptr::null_mut(), ptr::null(), 0i32);
-        crate::host::sift_rs_lookup_decl_parse(
-            p,
-            unnest,
-            d,
-            &mut where_tail,
-            &mut expected,
-            &mut rc,
-        )?;
+        crate::host::sift_rs_lookup_decl_parse(p, unnest, d, &mut where_tail, &mut expected, &mut rc)?;
         if rc == 1 {
             ereport_err(PDL_ERR_INVALID_PARAM, cstr_to_str(expected), None, None)?;
         }
@@ -116,22 +101,11 @@ pub(crate) fn list_lookup_parse_rs(
         Ok(d.cast())
     }
 }
-pub(crate) fn list_lookup_source_rs(
-    index: *mut sift_abi::HostRel,
-) -> Result<CListLookupSource, SiftError> {
+pub(crate) fn list_lookup_source_rs(index: *mut sift_abi::HostRel) -> Result<CListLookupSource, SiftError> {
     let val = list_lookup_option_ptr(index.cast());
     let sc = sift_pdl_pg_col_schema(index.cast())?;
-    let decl = if val.is_null() {
-        ptr::null()
-    } else {
-        list_lookup_parse_rs(val, ptr::null())?.cast_const()
-    };
-    Ok(CListLookupSource {
-        index,
-        base: index.cast(),
-        schema: sc as *const CColSchema,
-        decl,
-    })
+    let decl = if val.is_null() { ptr::null() } else { list_lookup_parse_rs(val, ptr::null())?.cast_const() };
+    Ok(CListLookupSource { index, base: index.cast(), schema: sc as *const CColSchema, decl })
 }
 pub(crate) fn walk_unsafe_predicate(node: *mut sift_abi::PgNode, _arg: *mut c_void) -> bool {
     if node.is_null() {
@@ -146,9 +120,7 @@ pub(crate) fn walk_unsafe_predicate(node: *mut sift_abi::PgNode, _arg: *mut c_vo
     if tag == 3 || tag == 4 {
         return true;
     }
-    sift_pdl_pg_expression_tree_walker(0, node.cast(), core::ptr::null_mut())
-        .map(|a| a != 0)
-        .unwrap_or(true)
+    sift_pdl_pg_expression_tree_walker(0, node.cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(true)
 }
 pub(crate) fn walk_where_value_atts(node: *mut sift_abi::PgNode, arg: *mut c_void) -> bool {
     if node.is_null() {
@@ -177,9 +149,7 @@ pub(crate) fn walk_where_value_atts(node: *mut sift_abi::PgNode, arg: *mut c_voi
         }
         return false;
     }
-    sift_pdl_pg_expression_tree_walker(1, node.cast(), arg)
-        .map(|a| a != 0)
-        .unwrap_or(false)
+    sift_pdl_pg_expression_tree_walker(1, node.cast(), arg).map(|a| a != 0).unwrap_or(false)
 }
 pub(crate) fn walk_unverified_const_call(node: *mut sift_abi::PgNode, _arg: *mut c_void) -> bool {
     if node.is_null() {
@@ -195,14 +165,9 @@ pub(crate) fn walk_unverified_const_call(node: *mut sift_abi::PgNode, _arg: *mut
             return true;
         }
     }
-    sift_pdl_pg_expression_tree_walker(2, node.cast(), core::ptr::null_mut())
-        .map(|a| a != 0)
-        .unwrap_or(false)
+    sift_pdl_pg_expression_tree_walker(2, node.cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(false)
 }
-pub(crate) fn mut_simplify_notnull_coalesce(
-    node: *mut sift_abi::PgNode,
-    lookup: *mut c_void,
-) -> *mut c_void {
+pub(crate) fn mut_simplify_notnull_coalesce(node: *mut sift_abi::PgNode, lookup: *mut c_void) -> *mut c_void {
     if node.is_null() {
         return ptr::null_mut();
     }
@@ -293,13 +258,7 @@ pub(crate) fn list_lookup_predicate_rs(
         *qual_out = a.0;
         return Ok(a.1 != 0);
     }
-    let mut ctx = OwnerPredSubCtx {
-        kind: 5,
-        index,
-        lookup,
-        text,
-        qual: ptr::null_mut(),
-    };
+    let mut ctx = OwnerPredSubCtx { kind: 5, index, lookup, text, qual: ptr::null_mut() };
     let e = run_subxact(&mut ctx)?;
     if e.is_null() {
         *qual_out = ctx.qual.cast();
@@ -335,20 +294,14 @@ pub(super) fn journal_index_rs(idx: *mut sift_abi::HostRel, heap: u32) -> Result
     let pr = sift_pdl_pg_relation_get_index_predicate(idx.cast())?;
     Ok(pr.is_null())
 }
-pub(crate) fn list_lookup_journal_rs(
-    idx: *mut sift_abi::HostRel,
-    heap: u32,
-) -> Result<bool, SiftError> {
+pub(crate) fn list_lookup_journal_rs(idx: *mut sift_abi::HostRel, heap: u32) -> Result<bool, SiftError> {
     if !journal_index_rs(idx, heap)? {
         return Ok(false);
     }
     let jo = sift_pdl_pg_jrnl_on(idx.cast())?;
     Ok(jo != 0)
 }
-pub(crate) fn list_lookup_open_index_rs(
-    oid: u32,
-    ddl: bool,
-) -> Result<(bool, *mut c_void), SiftError> {
+pub(crate) fn list_lookup_open_index_rs(oid: u32, ddl: bool) -> Result<(bool, *mut c_void), SiftError> {
     let rel = if ddl {
         sift_pdl_pg_try_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?
     } else {
@@ -364,15 +317,14 @@ pub(crate) fn list_lookup_open_index_rs(
     Ok((true, rel.cast()))
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_preagg_pdl_pg_lookup_ddl: sift_pg_base::FnTable<9> =
-    sift_pg_base::FnTable([
-        predicate::sift_list_lookup_format1 as *const (),
-        predicate::sift_list_lookup_notnull_tautology as *const (),
-        predicate::sift_list_lookup_open_index as *const (),
-        predicate::sift_list_lookup_predicate as *const (),
-        predicate::sift_list_lookup_simplify_notnull_coalesce as *const (),
-        resolve::sift_list_lookup_option as *const (),
-        resolve::sift_list_lookup_parse as *const (),
-        resolve::sift_list_lookup_prepare_error as *const (),
-        resolve::sift_list_lookup_source as *const (),
-    ]);
+pub static sift_vtbl_f2_scope_preagg_pdl_pg_lookup_ddl: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+    predicate::sift_list_lookup_format1 as *const (),
+    predicate::sift_list_lookup_notnull_tautology as *const (),
+    predicate::sift_list_lookup_open_index as *const (),
+    predicate::sift_list_lookup_predicate as *const (),
+    predicate::sift_list_lookup_simplify_notnull_coalesce as *const (),
+    resolve::sift_list_lookup_option as *const (),
+    resolve::sift_list_lookup_parse as *const (),
+    resolve::sift_list_lookup_prepare_error as *const (),
+    resolve::sift_list_lookup_source as *const (),
+]);

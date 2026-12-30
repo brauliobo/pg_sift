@@ -1,13 +1,10 @@
 #![cfg(feature = "testing")]
 use crate::f2::cube::abi::SiftScopeCubeAccC;
 use crate::f2::cube::abi::{
-    SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeNewestC, SiftScopeQueryNeedsC,
-    StringInfoDataC,
+    SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeNewestC, SiftScopeQueryNeedsC, StringInfoDataC,
 };
 use crate::f2::cube::cube::sift_scube_free;
-use crate::f2::cube::route_api::object::{
-    sift_scope_key_cube, sift_scope_l2_find, sift_scope_meta_close,
-};
+use crate::f2::cube::route_api::object::{sift_scope_key_cube, sift_scope_l2_find, sift_scope_meta_close};
 use crate::scope::store::abi::{CScopeOptions, CScopeStorageFull};
 use crate::scope::store::pg::phase_stats::{
     sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_rel_oid, sift_pg_stringinfo_init,
@@ -27,13 +24,7 @@ unsafe fn emit_cube_row<const N: usize>(
     nulls: &[bool; N],
 ) {
     unsafe {
-        sql_try(rel, || {
-            f2t_srf_put(
-                rsi.cast(),
-                values.as_ptr().cast_mut(),
-                nulls.as_ptr().cast_mut(),
-            )
-        });
+        sql_try(rel, || f2t_srf_put(rsi.cast(), values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
     }
 }
 pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
@@ -46,17 +37,10 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
         });
         let rsi = sql_try(base.cast(), || f2t_srf_begin(fcinfo));
         let mut eb = sift_abi::SiftErrBuf::default();
-        let st = sift_pg_scope_test_inspect_expect(
-            c"sift_scope".as_ptr(),
-            u64::from(sift_pg_rel_oid(summary)),
-            &mut eb,
-        );
-        crate::pg_result(base.cast(), || {
-            sift_pg_base::pg::error::check_status(st, &eb)
-        });
-        crate::pg_result(base.cast(), || {
-            crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast())
-        });
+        let st =
+            sift_pg_scope_test_inspect_expect(c"sift_scope".as_ptr(), u64::from(sift_pg_rel_oid(summary)), &mut eb);
+        crate::pg_result(base.cast(), || sift_pg_base::pg::error::check_status(st, &eb));
+        crate::pg_result(base.cast(), || crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()));
         let stg = CScopeStorageFull {
             base: base.cast(),
             summaries: summary.cast(),
@@ -84,18 +68,10 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
                 || cube.shape.float_meas.to_wire().any()
             {
                 {
-                    raise_err(
-                        ERRCODE_DATATYPE_MISMATCH,
-                        c"expected a stored cube with one integer measure".as_ptr(),
-                    )
+                    raise_err(ERRCODE_DATATYPE_MISMATCH, c"expected a stored cube with one integer measure".as_ptr())
                 };
             }
-            let v =
-                [
-                    { (*root).scope_key } as usize,
-                    cube.row_count as usize,
-                    { (*cube.leaf).sum.lo } as usize,
-                ];
+            let v = [{ (*root).scope_key } as usize, cube.row_count as usize, { (*cube.leaf).sum.lo } as usize];
             let n = [false; 3];
             {
                 emit_cube_row(base.cast(), rsi.cast(), &v, &n);
@@ -104,8 +80,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
         }
         {
             sift_scope_meta_close(&mut meta);
-            let _ =
-                crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end(base.cast());
+            let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end(base.cast());
             sift_pg_w4_index_close_nolock(summary);
             sift_pg_w4_index_close_nolock(base.cast());
         }
@@ -120,9 +95,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
             crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(oid, &mut index)
         });
         let mut plan = ptr::null();
-        crate::pg_result(index, || {
-            crate::scope::store::pg::part_manifest::sift_pg_plan_cache_get(index, &mut plan)
-        });
+        crate::pg_result(index, || crate::scope::store::pg::part_manifest::sift_pg_plan_cache_get(index, &mut plan));
         let sref = crate::scope::store::pack_open::sift_f2_scope_ref(plan, 0);
         if sref.is_null() {
             {
@@ -136,15 +109,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
         let cur_cx = sift_pg_base::pg::mcxt::mcxt_current();
         let mut cx = ptr::null_mut();
         {
-            pg_rs_call(index, |eb| {
-                sift_pg_mcxt_create(
-                    cur_cx,
-                    c"sift test chunk moves".as_ptr(),
-                    false,
-                    &mut cx,
-                    eb,
-                )
-            })
+            pg_rs_call(index, |eb| sift_pg_mcxt_create(cur_cx, c"sift test chunk moves".as_ptr(), false, &mut cx, eb))
         };
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let bytes = sift_pg_mcxt_allocated(cx);
@@ -166,9 +131,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
         let released = { sift_pg_mcxt_allocated(cx) } == bytes;
         {
             drop(_mcxt);
-            pg_rs_call(index, |eb| {
-                crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(cx, eb)
-            });
+            pg_rs_call(index, |eb| crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(cx, eb));
             sift_pg_w6b_index_close_share(index);
         }
         usize::from(!moved && released)
@@ -191,15 +154,10 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         let foid = rel_must_exist(arg_oid(fcinfo, 2));
         {
             crate::pg_result(base.cast(), || {
-                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                    doid, &mut dest,
-                )
+                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(doid, &mut dest)
             });
             crate::pg_result(base.cast(), || {
-                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                    foid,
-                    &mut filter,
-                )
+                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(foid, &mut filter)
             });
         }
         let mut pa_p1 = core::ptr::null_mut();
@@ -236,9 +194,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         let mut out: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut err_msg = ptr::null();
         {
-            crate::pg_result(base.cast(), || {
-                sift_pg_stringinfo_init((&raw mut out).cast())
-            });
+            crate::pg_result(base.cast(), || sift_pg_stringinfo_init((&raw mut out).cast()));
             crate::pg_result(base.cast(), || {
                 crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast())
             });
@@ -264,11 +220,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
             sift_pg_w4_rel_close_nolock(base.cast());
         }
         if !ok {
-            let msg = if err_msg.is_null() {
-                c"scope storage test failed".as_ptr()
-            } else {
-                err_msg
-            };
+            let msg = if err_msg.is_null() { c"scope storage test failed".as_ptr() } else { err_msg };
             raise_err(TEST_INTERNAL_ERROR, msg);
         }
         jsonb_datum(out.data.cast())
@@ -280,11 +232,7 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
         let rsi = sql_try(rel.cast(), || f2t_srf_begin(fcinfo));
         let ord = arg_int32(fcinfo, 1);
         let sc = scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
-        let month = if arg_is_null(fcinfo, 2) {
-            SIFT_SCOPE_NO_MONTH
-        } else {
-            arg_int32(fcinfo, 2)
-        };
+        let month = if arg_is_null(fcinfo, 2) { SIFT_SCOPE_NO_MONTH } else { arg_int32(fcinfo, 2) };
         let mut q = SiftScopeQueryNeedsC::default();
         q.month = month;
         if sc.is_null() {
@@ -295,8 +243,7 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
             let mut rbuf = SiftScopeL2RootC::default();
             let root = scope_root_at(&sc_ref.meta, i, &mut rbuf);
             let mut cube = SiftScopeCubeAccC::default();
-            let mut dst: crate::f2::cube::abi::SiftScopeDeltaStatsC =
-                sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut dst: crate::f2::cube::abi::SiftScopeDeltaStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
             if !{
                 crate::f2::cube::api_build::sift_scope_cube_live(
                     &sc_ref.meta,
@@ -316,11 +263,7 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
                 let is_f = ((cube.shape.float_meas.w[m >> 6] >> (m & 63)) & 1) != 0;
                 let val = {
                     let lf = &leaf_s[m];
-                    if is_f {
-                        lf.sum_f
-                    } else {
-                        (lf.sum.lo as i64) as f64
-                    }
+                    if is_f { lf.sum_f } else { (lf.sum.lo as i64) as f64 }
                 };
                 sums[m] = float_datum(val.to_bits());
             }
@@ -328,16 +271,8 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
             let v = [
                 { (*root).scope_key } as usize,
                 cube.row_count as usize,
-                if cube.has_time {
-                    cube.time_min as usize
-                } else {
-                    0
-                },
-                if cube.has_time {
-                    cube.time_max as usize
-                } else {
-                    0
-                },
+                if cube.has_time { cube.time_min as usize } else { 0 },
+                if cube.has_time { cube.time_max as usize } else { 0 },
                 arr,
             ];
             let n = [false, false, !cube.has_time, !cube.has_time, false];
@@ -371,17 +306,13 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
             {
                 pg_rs_call(rel.cast(), |eb| {
                     out_p = crate::f2::scope::store::common::host_alloc_cur(count, false, eb);
-                    if out_p.is_null() {
-                        SiftStatus::ErrOom
-                    } else {
-                        SiftStatus::Ok
-                    }
+                    if out_p.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
                 });
             }
             out_p
         };
-        let out_ptr = alloc_buf((n.max(1) as usize) * core::mem::size_of::<SiftScopeNewestC>())
-            .cast::<SiftScopeNewestC>();
+        let out_ptr =
+            alloc_buf((n.max(1) as usize) * core::mem::size_of::<SiftScopeNewestC>()).cast::<SiftScopeNewestC>();
         let mut ring = 0u32;
         let got = if root.is_null() || !{ scope_open_rt::sift_f2_scope_rings(sc) } {
             0
@@ -398,8 +329,7 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
                 )
             }
         };
-        let times_ptr =
-            alloc_buf((got.max(1) as usize) * core::mem::size_of::<usize>()).cast::<usize>();
+        let times_ptr = alloc_buf((got.max(1) as usize) * core::mem::size_of::<usize>()).cast::<usize>();
         {
             let times_ptr_s = sift_pg_base::guard::opt_slice_mut(times_ptr, got as usize);
             let out_ptr_s = sift_pg_base::guard::opt_slice(out_ptr, got as usize);
@@ -423,9 +353,7 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
         }
         let mut buf: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         {
-            crate::pg_result(rel.cast(), || {
-                sift_pg_stringinfo_init((&raw mut buf).cast())
-            });
+            crate::pg_result(rel.cast(), || sift_pg_stringinfo_init((&raw mut buf).cast()));
             sift_rs_f2b_test_info_fmt(sc, &mut buf);
             let t = text_with_length(buf.data.cast(), i64::from(buf.len));
             scope_open_rt::sift_f2_scope_close(sc);
@@ -446,10 +374,7 @@ pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut HostCallInfo) -> usize {
             }
         }
         let sc_ref = &*sc;
-        let mm = {
-            &*(&raw const sc_ref.meta.map_meas)
-                .cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>()
-        };
+        let mm = { &*(&raw const sc_ref.meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>() };
         let n = mm.n as usize;
         let mut keys = [0usize; 128];
         for i in 0..n.min(128) {

@@ -1,19 +1,15 @@
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::pb::refuse;
-use crate::plan::scope::keys_cube::keys::{
-    key_bound, key_filter, pairs_col, route_find, route_match_query,
-};
+use crate::plan::scope::keys_cube::keys::{key_bound, key_filter, pairs_col, route_find, route_match_query};
 use crate::plan::scope::match_driver::{sift_agg_scope_matches, sift_agg_scope_pairs_ok};
 use crate::plan::scope::periods::cover::semi_ok;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{
-    list_len, list_nth, pg_alloc_typed, pg_free, rel_at, scope_pg_call,
-};
+use crate::plan::scope::pg_leaf::{list_len, list_nth, pg_alloc_typed, pg_free, rel_at, scope_pg_call};
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{
-    fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok,
-    plan_topk_precheck, plan_topk_step,
+    fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok, plan_topk_precheck,
+    plan_topk_step,
 };
 use crate::plan::scope::refusals::sift_rs_scope_plan_topk_why;
 use core::ffi::{c_char, c_int, c_void};
@@ -81,9 +77,7 @@ impl ScopeTopkHost for DirectTopkHost {
     }
     fn n_fact_indexes(&self) -> i32 {
         let fact = self.plan().fact;
-        scope_pg::relation_size(fact.cast())
-            .and_then(|r| list_len(r[2]))
-            .unwrap_or(0)
+        scope_pg::relation_size(fact.cast()).and_then(|r| list_len(r[2])).unwrap_or(0)
     }
     fn clear_table_opfamily(&mut self) {
         self.plan_mut().table_opfamily = ptr::null();
@@ -280,20 +274,8 @@ pub unsafe fn sift_agg_scope_route_key(
             pl.index = ix.cast();
             pl.route = true;
             let ok = if sift_agg_scope_pairs_ok(p) {
-                let mut k = KeyRouteArg {
-                    fact_att,
-                    pairs_att,
-                    ord,
-                    keys: keys.cast(),
-                };
-                route_find(
-                    p,
-                    ix.cast(),
-                    fact_att,
-                    summary,
-                    key_route_match_cb,
-                    (&raw mut k).cast(),
-                )?
+                let mut k = KeyRouteArg { fact_att, pairs_att, ord, keys: keys.cast() };
+                route_find(p, ix.cast(), fact_att, summary, key_route_match_cb, (&raw mut k).cast())?
             } else {
                 false
             };

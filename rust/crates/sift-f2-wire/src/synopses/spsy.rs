@@ -95,26 +95,21 @@ impl SiftScopePlanSynopsisHdr {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < Self::WIRE_SIZE {
-            return Err(
-                SiftError::corrupt_index("SiftScopePlanSynopsisHdr truncated").with_detail(
-                    format!("need {} bytes, got {}", Self::WIRE_SIZE, bytes.len()),
-                ),
-            );
+            return Err(SiftError::corrupt_index("SiftScopePlanSynopsisHdr truncated").with_detail(format!(
+                "need {} bytes, got {}",
+                Self::WIRE_SIZE,
+                bytes.len()
+            )));
         }
         let mut stamps = [SiftScopeStampImage::default(); 3];
         for (i, st) in stamps.iter_mut().enumerate() {
-            st.raw
-                .copy_from_slice(&bytes[168 + i * 24..168 + (i + 1) * 24]);
+            st.raw.copy_from_slice(&bytes[168 + i * 24..168 + (i + 1) * 24]);
         }
         let mut key_bloom = [0u64; 8];
         for (i, w) in key_bloom.iter_mut().enumerate() {
             *w = le::u64_at(bytes, 240 + i * 8);
         }
-        let ring_leaf = [
-            le::i16_at(bytes, 312),
-            le::i16_at(bytes, 314),
-            le::i16_at(bytes, 316),
-        ];
+        let ring_leaf = [le::i16_at(bytes, 312), le::i16_at(bytes, 314), le::i16_at(bytes, 316)];
         let mut dim_leaf = [0i16; SIFT_SCOPE_LAYOUT_DIMS];
         for (i, d) in dim_leaf.iter_mut().enumerate() {
             *d = le::i16_at(bytes, 320 + i * 2);
@@ -176,9 +171,7 @@ impl SiftScopePlanSynopsisHdr {
 
     pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
         if dst.len() < Self::WIRE_SIZE {
-            return Err(SiftError::invalid(
-                "SiftScopePlanSynopsisHdr output buffer too short",
-            ));
+            return Err(SiftError::invalid("SiftScopePlanSynopsisHdr output buffer too short"));
         }
         le::put_u32_at(dst, 0, self.magic);
         le::put_u16_at(dst, 4, self.version);
@@ -290,8 +283,7 @@ pub struct SiftScopePlanSynopsis {
 impl SiftScopePlanSynopsis {
     #[inline]
     pub const fn wire_bytes(ntop_keys: u16) -> usize {
-        SiftScopePlanSynopsisHdr::WIRE_SIZE
-            + (ntop_keys as usize) * SiftScopePlanSynopsisKey::WIRE_SIZE
+        SiftScopePlanSynopsisHdr::WIRE_SIZE + (ntop_keys as usize) * SiftScopePlanSynopsisKey::WIRE_SIZE
     }
 
     /// Encodes `SPSY` v1 and computes/stores CRC32C over `[16..end)`.
@@ -329,12 +321,10 @@ impl SiftScopePlanSynopsis {
             || usize::from(hdr.nrollups) > SIFT_SCOPE_LAYOUT_ROLLUPS
             || hdr.nrings > SIFT_SCOPE_TOPK_RINGS_CAP
         {
-            return Err(
-                SiftError::corrupt_index("invalid SPSY header").with_detail(format!(
-                    "magic=0x{:08x} version={} ntop_keys={}",
-                    hdr.magic, hdr.version, hdr.ntop_keys
-                )),
-            );
+            return Err(SiftError::corrupt_index("invalid SPSY header").with_detail(format!(
+                "magic=0x{:08x} version={} ntop_keys={}",
+                hdr.magic, hdr.version, hdr.ntop_keys
+            )));
         }
         super::check_synopsis_len("SPSY", tail.len(), Self::wire_bytes(hdr.ntop_keys))?;
         super::check_synopsis_crc("SPSY", tail, SPSY_CRC_FROM, hdr.crc32c)?;
@@ -351,19 +341,12 @@ impl SiftScopePlanSynopsis {
         derived_link_blk: u32,
         nderived_links: u32,
     ) -> Result<Self, SiftError> {
-        super::decode_linked(
-            tail,
-            compat_flags,
-            (derived_link_gen, derived_link_blk, nderived_links),
-        )
+        super::decode_linked(tail, compat_flags, (derived_link_gen, derived_link_blk, nderived_links))
     }
 
     /// Binary search in sorted `top_keys` (`sift_scope_plan_synopsis_find_key`).
     pub fn find_key(&self, scope_key: i64) -> Option<&SiftScopePlanSynopsisKey> {
-        self.top_keys
-            .binary_search_by_key(&scope_key, |k| k.scope_key)
-            .ok()
-            .map(|idx| &self.top_keys[idx])
+        self.top_keys.binary_search_by_key(&scope_key, |k| k.scope_key).ok().map(|idx| &self.top_keys[idx])
     }
 
     /// Cost-only membership probe (`sift_scope_plan_synopsis_may_have_key`).
@@ -394,10 +377,6 @@ impl super::LinkedSynopsis for SiftScopePlanSynopsis {
     }
 
     fn link_anchor(&self) -> (u64, u32, u32) {
-        (
-            self.hdr.derived_link_gen,
-            self.hdr.derived_link_blk,
-            self.hdr.nderived_links,
-        )
+        (self.hdr.derived_link_gen, self.hdr.derived_link_blk, self.hdr.nderived_links)
     }
 }

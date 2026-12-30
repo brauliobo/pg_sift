@@ -35,9 +35,7 @@ pub(crate) fn arm_keys(
     tb: bool,
 ) -> Result<(i32, *mut sift_abi::PgNode, u32), sift_host::SiftError> {
     let rid = inspect::relation_info(rl).oid;
-    let ops = unsafe {
-        pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, tb)) as *mut sift_abi::PgNode)
-    }?;
+    let ops = unsafe { pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, tb)) as *mut sift_abi::PgNode) }?;
     let np = fd_get(sp, FD_SIFTAGGSPEC_NPARTS);
     let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
     let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
@@ -57,11 +55,7 @@ pub(crate) fn arm_keys(
     } else {
         0
     };
-    let opf = if la > 0 {
-        rel_opf(rl, tb, la, inspect::relation_attr(rl, la).ty)?
-    } else {
-        0
-    };
+    let opf = if la > 0 { rel_opf(rl, tb, la, inspect::relation_attr(rl, la).ty)? } else { 0 };
     fd_set_ptr(ar, FD_SIFTAGGFUSEARM_SPEC, sp);
     fd_set(ar, FD_SIFTAGGFUSEARM_LEAD_ATT, la as u64);
     fd_set_ptr(ar, FD_SIFTAGGFUSEARM_QUALS, iq);
@@ -70,12 +64,9 @@ pub(crate) fn arm_keys(
     fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, 0);
     Ok((la as i32, iq, opf as u32))
 }
-pub(crate) fn zone_text_is_utc(
-    constant: *mut sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn zone_text_is_utc(constant: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
     let ta = pg::text_cstring(fd_get(constant, FD_CONST_CONSTVALUE))?;
-    let tz =
-        unsafe { pg_try_call(|| (sift_agg_resolve_tz(ta.cast())).cast::<sift_abi::PgNode>()) }?;
+    let tz = unsafe { pg_try_call(|| (sift_agg_resolve_tz(ta.cast())).cast::<sift_abi::PgNode>()) }?;
     Ok(!tz.is_null() && unsafe { pg_try_call(|| u64::from(zone_is_utc(tz.cast()))) }? != 0)
 }
 pub(crate) fn calendar_step(
@@ -85,11 +76,7 @@ pub(crate) fn calendar_step(
     local: bool,
 ) -> Result<(), sift_host::SiftError> {
     fd_set(step, FD_SIFTAGGSTEP_US, micros as u64);
-    let z = if micros > 0 && local {
-        pg::session_zone(zone)?
-    } else {
-        core::ptr::null_mut::<sift_abi::PgNode>()
-    };
+    let z = if micros > 0 && local { pg::session_zone(zone)? } else { core::ptr::null_mut::<sift_abi::PgNode>() };
     fd_set_ptr(step, FD_SIFTAGGSTEP_ZONE, z);
     Ok(())
 }
@@ -102,17 +89,8 @@ pub(crate) fn gate_context(
     let union_n = fd_get(cohort, FD_SIFTAGGFUSECOHORT_UNION_KEYS_N) as usize;
     Ok((cx, same_keys, narms, union_n))
 }
-pub(crate) fn cohort_arm(
-    cohort: *mut sift_abi::PgNode,
-    index: usize,
-) -> (*mut sift_abi::PgNode, *mut PgList, bool) {
-    let ar = u2p(arr_rw(
-        fd_addr(cohort, FD_SIFTAGGFUSECOHORT_ARMS),
-        8,
-        index as u64,
-        false,
-        0,
-    ));
+pub(crate) fn cohort_arm(cohort: *mut sift_abi::PgNode, index: usize) -> (*mut sift_abi::PgNode, *mut PgList, bool) {
+    let ar = u2p(arr_rw(fd_addr(cohort, FD_SIFTAGGFUSECOHORT_ARMS), 8, index as u64, false, 0));
     let sp = field_pointer(ar, FD_SIFTAGGFUSEARM_SPEC);
     let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
     let pp = inlines::sift_agg_ext_piped(fd_ptr(sp, FD_SIFTAGGSPEC_EXT));
@@ -133,13 +111,7 @@ pub(crate) fn fuse_scan_arm(
         let a = unsafe { spec.cast::<u8>().add(index * 40) }.cast::<sift_abi::PgNode>();
         field_pointer(a, FD_SIFTAGGSCANARM_SPEC)
     } else {
-        let ar = u2p(arr_rw(
-            fd_addr(arm, FD_SIFTAGGFUSECOHORT_ARMS),
-            8,
-            index as u64,
-            false,
-            0,
-        ));
+        let ar = u2p(arr_rw(fd_addr(arm, FD_SIFTAGGFUSECOHORT_ARMS), 8, index as u64, false, 0));
         field_pointer(ar, FD_SIFTAGGFUSEARM_SPEC)
     };
     field_pointer(sp, FD_SIFTAGGSPEC_INDEXQUAL)
@@ -149,13 +121,7 @@ pub(crate) fn arm_quals(
     sr: *mut sift_abi::PgNode,
     base_q: *mut PgList,
 ) -> Result<*mut PgList, sift_host::SiftError> {
-    let ld = u2p(arr_rw(
-        fd_addr(c, FD_SIFTAGGFUSECOHORT_ARMS),
-        8,
-        0,
-        false,
-        0,
-    ));
+    let ld = u2p(arr_rw(fd_addr(c, FD_SIFTAGGFUSECOHORT_ARMS), 8, 0, false, 0));
     let un = fd_get(c, FD_SIFTAGGFUSECOHORT_UNION_KEYS_N) as usize;
     let la = fd_get(ld, FD_SIFTAGGFUSEARM_LEAD_ATT) as i64;
     if un == 0 || la <= 0 {
@@ -182,11 +148,7 @@ pub(crate) fn arm_quals(
         };
     }
     let opf = rel_opf(rl, s_ix.is_null(), la, ty)?;
-    let ono = if opf != 0 {
-        pg::family_member(opf, ty, ty, 3)?
-    } else {
-        0
-    };
+    let ono = if opf != 0 { pg::family_member(opf, ty, ty, 3)? } else { 0 };
     if ono == 0 {
         return Ok(base_q);
     }
@@ -199,14 +161,7 @@ pub(crate) fn arm_quals(
         un as i64,
         ti.len,
     )?;
-    let mv = pg::make_var(
-        sift_pg_sys::pg_layout().index_var as u32 as u64,
-        la,
-        ty,
-        -1,
-        0,
-        0,
-    )?;
+    let mv = pg::make_var(sift_pg_sys::pg_layout().index_var as u32 as u64, la, ty, -1, 0, 0)?;
     let aty = pg::type_array(ty as u32)?;
     let arr_c = pg::make_const(aty, -1, 0, -1, ca as usize as u64, 0, 0)?;
     let oa = pg::operator_info(ono)?;

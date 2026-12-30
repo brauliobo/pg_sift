@@ -1,8 +1,6 @@
 use sift_abi::col::{SIFT_COLS_F8, SIFT_COLS_INT};
 use sift_f1_store::abi_consts::{SIFT_COLZ_CONST, SIFT_COLZ_NAN, SIFT_COLZ_NOSUM};
-use sift_f1_store::chunk_codec::{
-    bitmap_count_words, decode_for_i64, decode_for_sel_i64, istr_split_slice,
-};
+use sift_f1_store::chunk_codec::{bitmap_count_words, decode_for_i64, decode_for_sel_i64, istr_split_slice};
 use sift_f1_store::chunk_enc::zone_keys_slice;
 use sift_f1_store::unit_find::{fill_addr_idx_first, gallop_lower_bound, match_page_hits};
 use sift_f1_store::ver_xstamp::{
@@ -55,10 +53,7 @@ fn chunk_codec_istr_bitmap_and_for_decode() {
     decode_for_i64(&[1u8, 5, 9], 8, 100, &mut dst);
     assert_eq!(dst, [101, 105, 109]);
 
-    let p16: Vec<u8> = [10u16, 20, 30]
-        .into_iter()
-        .flat_map(u16::to_le_bytes)
-        .collect();
+    let p16: Vec<u8> = [10u16, 20, 30].into_iter().flat_map(u16::to_le_bytes).collect();
     let mut sel_dst = [0i64; 2];
     decode_for_sel_i64(&p16, 16, -5, &[2, 0], &mut sel_dst);
     assert_eq!(sel_dst, [25, 5]);

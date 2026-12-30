@@ -7,9 +7,8 @@
 //! - `src/agg/par/threads_pg_ext.c`
 
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
-    SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN,
-    SAGG_SUM,
+    SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT,
+    SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::calendar::floor_div;
 use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
@@ -46,12 +45,7 @@ pub const fn month_unit_stride(unit: u32) -> i64 {
 #[inline]
 #[must_use]
 pub const fn shift_interval_ok(is_finite: bool, time: i64, day: i32, month: i32) -> bool {
-    is_finite
-        && time == 0
-        && month >= -12_000
-        && month <= 12_000
-        && day >= -365_000
-        && day <= 365_000
+    is_finite && time == 0 && month >= -12_000 && month <= 12_000 && day >= -365_000 && day <= 365_000
 }
 
 /// Converts a PostgreSQL `DateADT` (days since 2000-01-01) to proleptic Gregorian `(year, month, day)`.
@@ -89,14 +83,9 @@ pub const fn ymd_to_pg_day(mut y: i64, m: i32, d: i32) -> i64 {
 /// (`sift_agg_shift_date`).
 #[must_use]
 pub const fn shift_date(d0: i32, is_finite: bool, time: i64, day: i32, month: i32) -> Option<i32> {
-    const MDAYS: [[i32; 12]; 2] = [
-        [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
-        [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
-    ];
-    if d0 < DATEBIN_MONTH_DAY_MIN
-        || d0 > DATEBIN_MONTH_DAY_MAX
-        || !shift_interval_ok(is_finite, time, day, month)
-    {
+    const MDAYS: [[i32; 12]; 2] =
+        [[31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]];
+    if d0 < DATEBIN_MONTH_DAY_MIN || d0 > DATEBIN_MONTH_DAY_MAX || !shift_interval_ok(is_finite, time, day, month) {
         return None;
     }
     let res = if month == 0 {
@@ -109,11 +98,7 @@ pub const fn shift_date(d0: i32, is_finite: bool, time: i64, day: i32, month: i3
         if y2 < -4712 || y2 > 294_275 {
             return None;
         }
-        let leap = if y2 % 4 == 0 && (y2 % 100 != 0 || y2 % 400 == 0) {
-            1usize
-        } else {
-            0usize
-        };
+        let leap = if y2 % 4 == 0 && (y2 % 100 != 0 || y2 % 400 == 0) { 1usize } else { 0usize };
         let maxd = MDAYS[leap][(m2 - 1) as usize];
         if dom > maxd {
             dom = maxd;
@@ -139,10 +124,7 @@ const _: () = assert!(size_of::<WinOrdItem>() == 24);
 /// Sorts Top-N winner fetch descriptors by `(src, tid, pos)` for sequential heap I/O.
 pub fn sort_win_ord(items: &mut [WinOrdItem]) {
     sift_host::sort::sort_unstable_by(&mut items[..], &mut |a, b| {
-        a.src
-            .cmp(&b.src)
-            .then_with(|| a.tid.cmp(&b.tid))
-            .then_with(|| a.pos.cmp(&b.pos))
+        a.src.cmp(&b.src).then_with(|| a.tid.cmp(&b.tid)).then_with(|| a.pos.cmp(&b.pos))
     });
 }
 
@@ -167,17 +149,9 @@ pub const fn par_distinct_direct_slots(
         return None;
     }
     let cap_limit = (state_cap / 4) / rec_bytes;
-    let max_span = if (1u64 << 16) < cap_limit {
-        1u64 << 16
-    } else {
-        cap_limit
-    };
+    let max_span = if (1u64 << 16) < cap_limit { 1u64 << 16 } else { cap_limit };
     let span = (hi as u64).wrapping_sub(lo as u64);
-    if span < max_span {
-        Some((span + 1) as u32)
-    } else {
-        None
-    }
+    if span < max_span { Some((span + 1) as u32) } else { None }
 }
 
 pub const COLK_SCALAR: u32 = 1;
@@ -322,8 +296,7 @@ pub const fn cells_agg_ok(
     if exact_float && cls == SAGG_C_F64 && (kind == SAGG_SUM || kind == SAGG_AVG) {
         return false;
     }
-    matches!(kind, SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX)
-        && matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_F64)
+    matches!(kind, SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX) && matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_F64)
 }
 
 /// Checks `attr_key_ok` / `sift_agg_cells_attr_input_ok` in `src/agg/unnest/cells.c`.
@@ -360,8 +333,7 @@ pub const fn cells_attr_col_ok(
         if jleaf > 0 {
             return typid == TEXTOID;
         }
-        is_native
-            && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT)
+        is_native && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT)
     } else {
         (jleaf == 0 || cls == SAGG_C_TEXT)
             && is_native
@@ -420,13 +392,7 @@ const fn kdim_attr_key_ok(d: &CellsDimMeta, k: usize) -> bool {
 pub fn cells_filter_dims_ok(dims: &[CellsDimMeta]) -> bool {
     let mut has_range = false;
     for d in dims {
-        if d.first_row
-            || d.probed
-            || d.nkeys != 1
-            || d.fsrc[0] != SAGG_SRC_ATTR
-            || d.kx[0] != 0
-            || d.has_on
-        {
+        if d.first_row || d.probed || d.nkeys != 1 || d.fsrc[0] != SAGG_SRC_ATTR || d.kx[0] != 0 || d.has_on {
             return false;
         }
         if d.mode == SAGG_J_RANGE_SMALL {
@@ -509,14 +475,7 @@ pub fn cells_filter_dims_f2_ok(dims: &[CellsDimMeta]) -> Option<(i32, i32)> {
 
 /// Validates `sift_agg_two_fact_probe` (`src/agg/unnest/cells_two_dead.c`).
 #[must_use]
-pub fn two_fact_probe_ok(
-    nkeys: usize,
-    fsrc: &[u32],
-    kx: &[i32],
-    fatt: &[i32],
-    ftype: &[u32],
-    repeated: bool,
-) -> bool {
+pub fn two_fact_probe_ok(nkeys: usize, fsrc: &[u32], kx: &[i32], fatt: &[i32], ftype: &[u32], repeated: bool) -> bool {
     if nkeys == 0 || (!repeated && nkeys != 1) {
         return false;
     }

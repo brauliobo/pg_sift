@@ -5,9 +5,8 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_part::rdep::{
-    RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS,
-    SIFT_RDEP_ENC_SINGLETON, SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, encode_composite_key,
-    rdep_i64_key, varint_put,
+    RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS, SIFT_RDEP_ENC_SINGLETON,
+    SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, encode_composite_key, rdep_i64_key, varint_put,
 };
 const RDEP_MAX_CANON_KEY: usize = u16::MAX as usize;
 const RDEP_BITMAP_MAX_BITS: u32 = 1u32 << 24;
@@ -48,29 +47,16 @@ const fn varint_size(mut v: u64) -> u64 {
     n
 }
 #[inline]
-pub(crate) fn cmp_rdep_tuple(
-    a: (u8, u64, u64, u16, &[u8]),
-    b: (u8, u64, u64, u16, &[u8]),
-) -> Ordering {
+pub(crate) fn cmp_rdep_tuple(a: (u8, u64, u64, u16, &[u8]), b: (u8, u64, u64, u16, &[u8])) -> Ordering {
     a.0.cmp(&b.0)
         .then_with(|| a.1.cmp(&b.1))
         .then_with(|| a.2.cmp(&b.2))
         .then_with(|| a.3.cmp(&b.3))
-        .then_with(|| {
-            if a.3 > 0 {
-                a.4.cmp(b.4)
-            } else {
-                Ordering::Equal
-            }
-        })
+        .then_with(|| if a.3 > 0 { a.4.cmp(b.4) } else { Ordering::Equal })
 }
 #[inline]
 unsafe fn opt_c_bytes<'a>(p: *const c_char, len: u32) -> Option<&'a [u8]> {
-    if p.is_null() {
-        None
-    } else {
-        Some(unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) })
-    }
+    if p.is_null() { None } else { Some(unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) }) }
 }
 #[derive(Debug)]
 pub struct SiftRdepEncodeCompositeArgs {
@@ -84,26 +70,13 @@ pub struct SiftRdepEncodeCompositeArgs {
     pub dst_cap: u32,
 }
 pub unsafe fn sift_rdep_encode_composite(
-    SiftRdepEncodeCompositeArgs {
-        p0,
-        len0,
-        p1,
-        len1,
-        p2,
-        len2,
-        dst,
-        dst_cap,
-    }: SiftRdepEncodeCompositeArgs,
+    SiftRdepEncodeCompositeArgs { p0, len0, p1, len1, p2, len2, dst, dst_cap }: SiftRdepEncodeCompositeArgs,
 ) -> u32 {
     unsafe {
         if dst.is_null() {
             return 0;
         }
-        let (s0, s1, s2) = (
-            opt_c_bytes(p0, len0),
-            opt_c_bytes(p1, len1),
-            opt_c_bytes(p2, len2),
-        );
+        let (s0, s1, s2) = (opt_c_bytes(p0, len0), opt_c_bytes(p1, len1), opt_c_bytes(p2, len2));
         let Ok(encoded) = encode_composite_key(s0, s1, s2) else {
             return 0;
         };
@@ -161,11 +134,7 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     if b.nrecs < b.rcap {
         return true;
     }
-    let next = if b.rcap == 0 {
-        64u32
-    } else {
-        b.rcap.saturating_mul(2)
-    };
+    let next = if b.rcap == 0 { 64u32 } else { b.rcap.saturating_mul(2) };
     let rec_sz = core::mem::size_of::<SiftRdepRec>() as u64;
     if b.max_bytes > 0 && u64::from(next) * rec_sz + b.keys_len > b.max_bytes {
         b.overflow = true;
@@ -182,13 +151,7 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     b.rcap = next;
     true
 }
-pub unsafe fn sift_rdep_add_hash(
-    b: *mut SiftRdepBuilder,
-    domain: u8,
-    binding_id: u64,
-    key_hash: u64,
-    slice_id: u32,
-) {
+pub unsafe fn sift_rdep_add_hash(b: *mut SiftRdepBuilder, domain: u8, binding_id: u64, key_hash: u64, slice_id: u32) {
     unsafe {
         if b.is_null() {
             return;
@@ -199,24 +162,10 @@ pub unsafe fn sift_rdep_add_hash(
         }
         let idx = builder.nrecs as usize;
         builder.nrecs += 1;
-        *builder.recs.add(idx) = SiftRdepRec {
-            binding_id,
-            key_hash,
-            key_off: 0,
-            slice_id,
-            key_len: 0,
-            domain,
-            pad: 0,
-        };
+        *builder.recs.add(idx) = SiftRdepRec { binding_id, key_hash, key_off: 0, slice_id, key_len: 0, domain, pad: 0 };
     }
 }
-pub unsafe fn sift_rdep_add_i64(
-    b: *mut SiftRdepBuilder,
-    domain: u8,
-    binding_id: u64,
-    key: i64,
-    slice_id: u32,
-) {
+pub unsafe fn sift_rdep_add_i64(b: *mut SiftRdepBuilder, domain: u8, binding_id: u64, key: i64, slice_id: u32) {
     unsafe { sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id) };
 }
 
@@ -255,8 +204,7 @@ pub unsafe fn sift_rdep_add_composite(
         if need > RDEP_MAX_CANON_KEY as u64
             || builder.keys_len + need > u64::from(u32::MAX)
             || (builder.max_bytes > 0
-                && u64::from(builder.nrecs + 1) * rec_sz + builder.keys_len + need
-                    > builder.max_bytes)
+                && u64::from(builder.nrecs + 1) * rec_sz + builder.keys_len + need > builder.max_bytes)
         {
             builder.overflow = true;
             return;
@@ -265,19 +213,9 @@ pub unsafe fn sift_rdep_add_composite(
             return;
         }
         if builder.keys_len + need > builder.keys_cap {
-            let next = if builder.keys_cap == 0 {
-                256u64
-            } else {
-                builder.keys_cap * 2
-            };
+            let next = if builder.keys_cap == 0 { 256u64 } else { builder.keys_cap * 2 };
             let next = (builder.keys_len + need).max(next).next_power_of_two();
-            let new_keys = host_grow_copy(
-                builder.cx,
-                builder.keys.cast(),
-                builder.keys_len as usize,
-                next as usize,
-                8,
-            );
+            let new_keys = host_grow_copy(builder.cx, builder.keys.cast(), builder.keys_len as usize, next as usize, 8);
             if new_keys.is_null() {
                 builder.overflow = true;
                 return;
@@ -299,15 +237,8 @@ pub unsafe fn sift_rdep_add_composite(
         builder.keys_len += need;
         let idx = builder.nrecs as usize;
         builder.nrecs += 1;
-        *builder.recs.add(idx) = SiftRdepRec {
-            binding_id,
-            key_hash,
-            key_off: off,
-            slice_id,
-            key_len: need as u16,
-            domain,
-            pad: 0,
-        };
+        *builder.recs.add(idx) =
+            SiftRdepRec { binding_id, key_hash, key_off: off, slice_id, key_len: need as u16, domain, pad: 0 };
     }
 }
 fn next_run(slices: &[u32], i_io: &mut usize) -> (u32, u32) {
@@ -336,11 +267,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
     let (mut nruns, mut rbody, mut prev_end, mut i) = (0u32, 0u64, 0u32, 0usize);
     while i != n {
         let (start, end) = next_run(slices, &mut i);
-        let gap = if nruns == 0 {
-            start
-        } else {
-            start - prev_end - 1
-        };
+        let gap = if nruns == 0 { start } else { start - prev_end - 1 };
         rbody += varint_size(u64::from(gap)) + varint_size(u64::from(end - start - 1));
         prev_end = end;
         nruns += 1;
@@ -387,11 +314,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         entry.post_len = delta_sz as u32;
     }
 }
-pub unsafe fn sift_rdep_builder_finish(
-    b: *mut SiftRdepBuilder,
-    max_slice: u32,
-    len_out: &mut u64,
-) -> *mut u8 {
+pub unsafe fn sift_rdep_builder_finish(b: *mut SiftRdepBuilder, max_slice: u32, len_out: &mut u64) -> *mut u8 {
     unsafe {
         *len_out = 0;
         if b.is_null() {
@@ -401,15 +324,12 @@ pub unsafe fn sift_rdep_builder_finish(
         if builder.overflow || builder.nrecs == 0 || builder.recs.is_null() {
             return ptr::null_mut();
         }
-        let keys_slice: &[u8] =
-            crate::guard::opt_slice(builder.keys.cast::<u8>(), builder.keys_len as usize);
+        let keys_slice: &[u8] = crate::guard::opt_slice(builder.keys.cast::<u8>(), builder.keys_len as usize);
         let recs = sift_pg_base::guard::opt_slice_mut(builder.recs, builder.nrecs as usize);
         if recs.len() > 1 {
             sift_host::sort::sort_unstable_by(&mut recs[..], &mut |x, y| {
-                let kx =
-                    &keys_slice[x.key_off as usize..x.key_off as usize + usize::from(x.key_len)];
-                let ky =
-                    &keys_slice[y.key_off as usize..y.key_off as usize + usize::from(y.key_len)];
+                let kx = &keys_slice[x.key_off as usize..x.key_off as usize + usize::from(x.key_len)];
+                let ky = &keys_slice[y.key_off as usize..y.key_off as usize + usize::from(y.key_len)];
                 cmp_rdep_tuple(
                     (x.domain, x.binding_id, x.key_hash, x.key_len, kx),
                     (y.domain, y.binding_id, y.key_hash, y.key_len, ky),
@@ -422,11 +342,7 @@ pub unsafe fn sift_rdep_builder_finish(
         let mut pbuf: Vec<u8> = Vec::new();
         let mut slices: Vec<u32> = Vec::with_capacity(64);
         let key_of = |key_off: u32, key_len: u16| {
-            if key_len > 0 {
-                &keys_slice[key_off as usize..key_off as usize + usize::from(key_len)]
-            } else {
-                &[]
-            }
+            if key_len > 0 { &keys_slice[key_off as usize..key_off as usize + usize::from(key_len)] } else { &[] }
         };
         for grp in recs.chunk_by(|a, b| {
             a.domain == b.domain

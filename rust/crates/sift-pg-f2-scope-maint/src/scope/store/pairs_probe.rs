@@ -25,8 +25,8 @@ const _: () = assert!(size_of::<CSiftPartGidxMap>() == 12);
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
 const _: () = assert!(size_of::<CSiftScopeMergeSrc>() == 32);
 use super::handoff_rt::{
-    sift_f2b_hook_fuse_part_missing_inv, sift_f2b_hook_gen_map_init_put,
-    sift_f2b_hook_meta_nparts_part_at, sift_f2b_hook_meta_part_at,
+    sift_f2b_hook_fuse_part_missing_inv, sift_f2b_hook_gen_map_init_put, sift_f2b_hook_meta_nparts_part_at,
+    sift_f2b_hook_meta_part_at,
 };
 use super::pair_pages_rt::sift_f2b_hook_pair_bytes;
 #[cfg(feature = "testing")]
@@ -43,10 +43,7 @@ pub(crate) unsafe fn sift_f2s_pair_bytes(pm: *const c_void) -> usize {
     unsafe { sift_f2b_hook_pair_bytes(pm.cast()) }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_f2s_pair_fold(
-    pm: *const sift_abi::handles::SiftScopePairMap,
-    begin: bool,
-) {
+pub unsafe extern "C" fn sift_f2s_pair_fold(pm: *const sift_abi::handles::SiftScopePairMap, begin: bool) {
     unsafe { sift_f2b_hook_pair_fold_run(pm.cast(), begin) };
 }
 pub(crate) use super::pair_pages_rt::sift_f2b_hook_build_pairs_run as sift_rs_f2b_build_pairs;
@@ -93,9 +90,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                     (sift_f2b_hook_meta_part_at(m, j, output)).map(|()| __ho_val)
                 }?;
                 let mut idx = 0u32;
-                let found = e.part_gen != 0
-                    && sift_f2b_hook_gen_map_find(gm, e.part_gen, &mut idx)
-                    && idx < nparts;
+                let found = e.part_gen != 0 && sift_f2b_hook_gen_map_find(gm, e.part_gen, &mut idx) && idx < nparts;
                 if !found {
                     return sift_f2b_hook_fuse_part_missing_inv(e.part_gen, e.ngranules);
                 }
@@ -120,8 +115,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                 out.gidx_shift = shift0;
             } else {
                 sift_host::sort::sort_unstable_by_key(&mut map[..], |x| x.local_base);
-                let pg_map = host_palloc(map.len() * size_of::<CSiftPartGidxMap>(), false)?
-                    as *mut CSiftPartGidxMap;
+                let pg_map = host_palloc(map.len() * size_of::<CSiftPartGidxMap>(), false)? as *mut CSiftPartGidxMap;
                 {
                     sift_pg_base::guard::write_slice(pg_map, map.as_ref());
                     out.part_gidx_map = pg_map as *const CSiftPartGidxMap;

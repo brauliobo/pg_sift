@@ -35,10 +35,7 @@ pub struct PreaggGranWireFfi {
 #[inline]
 fn to_c_leaf(l: &DecodedLeafAgg) -> SiftScopeLeafAggC {
     SiftScopeLeafAggC {
-        sum: SiftCI128A8 {
-            lo: l.sum_lo,
-            hi: l.sum_hi,
-        },
+        sum: SiftCI128A8 { lo: l.sum_lo, hi: l.sum_hi },
         sumsq: SiftCI128A8::default(),
         nnull: l.nnull,
         min: l.min,
@@ -61,13 +58,8 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
     extra_zflags: u8,
     leaves_out: *mut SiftScopeLeafAggC,
 ) -> Result<(), sift_host::SiftError> {
-    let (raw, mmap, out) = unsafe {
-        (
-            grp_bytes,
-            opt_slice(meas_map, usize::from(nmeas)),
-            opt_slice_mut(leaves_out, usize::from(nmeas)),
-        )
-    };
+    let (raw, mmap, out) =
+        unsafe { (grp_bytes, opt_slice(meas_map, usize::from(nmeas)), opt_slice_mut(leaves_out, usize::from(nmeas))) };
     let fm = float_meas.to_wire();
     if let Some(decoded) = decode_preagg_group_measures(raw, mmap, fm, u16::from(extra_zflags)) {
         for (dst, src) in out.iter_mut().zip(decoded.iter()) {
@@ -118,8 +110,7 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
         meas_map: w.meas_map,
         meas_from_dim: w.meas_from_dim,
     };
-    let Some(decoded) = decode_preagg_gran_cells(raw, ncells as usize, &cfg, &dc_slices, kts)
-    else {
+    let Some(decoded) = decode_preagg_gran_cells(raw, ncells as usize, &cfg, &dc_slices, kts) else {
         *ok_out = false;
         *cells_out = ptr::null_mut();
         *ncells_out = 0;
@@ -131,8 +122,7 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
         *ncells_out = 0;
         return Ok(());
     }
-    let buf = host_palloc(decoded.len() * size_of::<SiftScopePreaggCellC>(), true)?
-        .cast::<SiftScopePreaggCellC>();
+    let buf = host_palloc(decoded.len() * size_of::<SiftScopePreaggCellC>(), true)?.cast::<SiftScopePreaggCellC>();
     let dst_slice = unsafe { opt_slice_mut(buf, decoded.len()) };
     for (dst, src) in dst_slice.iter_mut().zip(decoded.iter()) {
         dst.member = src.member;

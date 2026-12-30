@@ -9,24 +9,11 @@ const TRACK_FLAGS: u32 = SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PRO
 #[derive(Debug)]
 pub enum MetaEdit<'a> {
     Clear,
-    Probed {
-        witness: u32,
-        xid: u32,
-    },
-    Heard {
-        witness: u32,
-        xid: u32,
-    },
-    TryHeard {
-        witness: u32,
-        xid: u32,
-    },
+    Probed { witness: u32, xid: u32 },
+    Heard { witness: u32, xid: u32 },
+    TryHeard { witness: u32, xid: u32 },
     CopyTrigger(u32),
-    Failure {
-        errcode: u32,
-        now_ts: i64,
-        msg: &'a [u8; SIFT_COL_MAINT_ERR_LEN],
-    },
+    Failure { errcode: u32, now_ts: i64, msg: &'a [u8; SIFT_COL_MAINT_ERR_LEN] },
 }
 
 impl MetaEdit<'_> {
@@ -55,8 +42,7 @@ impl MetaEdit<'_> {
                 m.track_xid = 0;
             }
             Self::Probed { witness, xid } => {
-                m.state_flags =
-                    (m.state_flags | SIFT_META_FLAG_TRACK_PROBED) & !SIFT_META_FLAG_DELETES_HEARD;
+                m.state_flags = (m.state_flags | SIFT_META_FLAG_TRACK_PROBED) & !SIFT_META_FLAG_DELETES_HEARD;
                 m.track_witness = witness;
                 m.track_xid = xid;
             }
@@ -66,13 +52,8 @@ impl MetaEdit<'_> {
                 m.track_xid = xid;
             }
             Self::CopyTrigger(trigger) => m.next_vblock = u64::from(trigger),
-            Self::Failure {
-                errcode,
-                now_ts,
-                msg,
-            } => {
-                let keep_first =
-                    m.failures_consec > 0 && m.maint_errcode == errcode && m.maint_errmsg[0] != 0;
+            Self::Failure { errcode, now_ts, msg } => {
+                let keep_first = m.failures_consec > 0 && m.maint_errcode == errcode && m.maint_errmsg[0] != 0;
                 m.failures_consec = m.failures_consec.saturating_add(1).min(u32::MAX - 1);
                 m.failures_total = m.failures_total.saturating_add(1).min(u32::MAX - 1);
                 m.maint_failed_at = now_ts;

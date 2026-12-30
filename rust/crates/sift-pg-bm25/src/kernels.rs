@@ -1,8 +1,8 @@
 use crate::bm25_kern::{
-    SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs, bm25_accum_scalar_rs,
-    bm25_sel_scalar_rs, expand_scalar_rs, knorm_scalar_rs, max_merge_scalar_rs, prune_gt_scalar_rs,
-    select_gt_scalar_rs, sift_kernels_avx2, sift_kernels_avx2_nopdep, sift_kernels_avx512,
-    sift_kernels_neon, tf_decode_scalar_rs, ub_accum_scalar_rs, vm_scalar_rs,
+    SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs, bm25_accum_scalar_rs, bm25_sel_scalar_rs,
+    expand_scalar_rs, knorm_scalar_rs, max_merge_scalar_rs, prune_gt_scalar_rs, select_gt_scalar_rs, sift_kernels_avx2,
+    sift_kernels_avx2_nopdep, sift_kernels_avx512, sift_kernels_neon, tf_decode_scalar_rs, ub_accum_scalar_rs,
+    vm_scalar_rs,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -12,8 +12,7 @@ use sift_abi::SIFT_SIMD_NEON;
 use sift_abi::SIFT_SIMD_SCALAR;
 use sift_abi::{SIFT_CPU_BMI2_FAST, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 use sift_bm25::rank::{
-    Bm25Params, bm25_idf, bm25_term_weight, bound_u8, tf_encode_slice, topk_push_by, topk_sort_by,
-    ub_weight,
+    Bm25Params, bm25_idf, bm25_term_weight, bound_u8, tf_encode_slice, topk_push_by, topk_sort_by, ub_weight,
 };
 use sift_pg_base::cpu::{sift_cpu, sift_cpu_register};
 /// C-ABI mirror of `SiftHit` in `src/bm25/query/query.h`.
@@ -63,8 +62,7 @@ pub static sift_kernels_scalar: SiftBm25Kernels = SiftBm25Kernels {
     attr_mask: attr_mask_scalar_rs,
 };
 #[unsafe(no_mangle)]
-pub static sift_kern: AtomicPtr<SiftBm25Kernels> =
-    AtomicPtr::new((&raw const sift_kernels_scalar).cast_mut());
+pub static sift_kern: AtomicPtr<SiftBm25Kernels> = AtomicPtr::new((&raw const sift_kernels_scalar).cast_mut());
 pub unsafe extern "C" fn sift_kern_ub_accum(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
     unsafe { ub_accum_scalar_rs(ub, bounds, w, n) }
 }
@@ -104,17 +102,9 @@ pub extern "C" fn sift_kernels_for(level: u32) -> *const SiftBm25Kernels {
     &raw const sift_kernels_scalar
 }
 unsafe extern "C" fn kernels_rebind(cpu: *const CSiftCpu) {
-    let active = if cpu.is_null() {
-        SIFT_SIMD_SCALAR
-    } else {
-        unsafe { (*cpu).active as u32 }
-    };
+    let active = if cpu.is_null() { SIFT_SIMD_SCALAR } else { unsafe { (*cpu).active as u32 } };
     let tbl = sift_kernels_for(active);
-    let chosen = if tbl.is_null() {
-        &raw const sift_kernels_scalar
-    } else {
-        tbl
-    };
+    let chosen = if tbl.is_null() { &raw const sift_kernels_scalar } else { tbl };
     sift_kern.store(chosen.cast_mut(), Ordering::Release);
 }
 pub extern "C" fn sift_kernels_init() {
@@ -137,21 +127,10 @@ pub extern "C" fn sift_kern_term_weight(boost: f32, idf: f32, k1: f32) -> f32 {
 }
 pub unsafe extern "C" fn sift_kern_bound_u8(ref_bm: *const SiftBm25, tf: u32, dl: u32) -> u8 {
     let r = unsafe { &*ref_bm };
-    let params = Bm25Params {
-        k1: r.k1,
-        b: r.b,
-        avgdl: r.avgdl,
-        c0: r.c0,
-        c1: r.c1,
-    };
+    let params = Bm25Params { k1: r.k1, b: r.b, avgdl: r.avgdl, c0: r.c0, c1: r.c1 };
     bound_u8(&params, tf, dl)
 }
-pub extern "C" fn sift_kern_ub_weight(
-    w: f32,
-    avgdl_now: f64,
-    avgdl_ref: f64,
-    nterms: c_int,
-) -> f32 {
+pub extern "C" fn sift_kern_ub_weight(w: f32, avgdl_now: f64, avgdl_ref: f64, nterms: c_int) -> f32 {
     ub_weight(w, avgdl_now, avgdl_ref, nterms.max(0) as usize)
 }
 pub unsafe extern "C" fn sift_kern_tf_encode(
@@ -166,10 +145,7 @@ pub unsafe extern "C" fn sift_kern_tf_encode(
         if count == 0 {
             return;
         }
-        let (p, tf_s) = (
-            &mut *pos,
-            sift_pg_base::guard::opt_slice(tf, count as usize),
-        );
+        let (p, tf_s) = (&mut *pos, sift_pg_base::guard::opt_slice(tf, count as usize));
         let l1_len = ((p.rank as usize) + (count as usize)).div_ceil(8);
         let nib_len = ((p.nib as usize) + (count as usize)).div_ceil(2);
         let esc_len = (p.esc as usize) + (count as usize);
@@ -178,23 +154,10 @@ pub unsafe extern "C" fn sift_kern_tf_encode(
             crate::guard::opt_slice_mut(nib, nib_len),
             crate::guard::opt_slice_mut(esc, esc_len),
         );
-        tf_encode_slice(
-            l1_s,
-            nib_s,
-            esc_s,
-            &mut p.rank,
-            &mut p.nib,
-            &mut p.esc,
-            tf_s,
-        );
+        tf_encode_slice(l1_s, nib_s, esc_s, &mut p.rank, &mut p.nib, &mut p.esc, tf_s);
     }
 }
-pub unsafe extern "C" fn sift_kern_topk_init(
-    t: *mut SiftTopK,
-    buf: *mut SiftHit,
-    cap: i64,
-    k: i64,
-) {
+pub unsafe extern "C" fn sift_kern_topk_init(t: *mut SiftTopK, buf: *mut SiftHit, cap: i64, k: i64) {
     unsafe {
         (*t).hit = buf;
         (*t).cap = cap;
@@ -216,11 +179,7 @@ pub unsafe extern "C" fn sift_kern_topk_theta(t: *const SiftTopK) -> f32 {
             tk.floor
         } else {
             let root_down = (*tk.hit).score.next_down();
-            if tk.floor > root_down {
-                tk.floor
-            } else {
-                root_down
-            }
+            if tk.floor > root_down { tk.floor } else { root_down }
         }
     }
 }

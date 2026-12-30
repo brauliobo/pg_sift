@@ -1,13 +1,12 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    ArrayType, ColView, ExprState, ScanKeyData, SiftByteRange, SiftCDict, SiftChunk,
-    SiftColDeltaChain, SiftColDeltaPartMap, SiftColDeltaPatchIter, SiftColPred, SiftConnKeys,
-    SiftConnPred, SiftDeltaReader, SiftDerivedLinkHeader, SiftDictPredCache, SiftF2ColMap,
-    SiftF2ScopeCell, SiftF2ScopeParts, SiftF2Store, SiftGranuleView, SiftIxScan, SiftKeyMap,
-    SiftKeyStore, SiftListLookupDecl, SiftPairIter, SiftParBarrier, SiftParLeader, SiftParMember,
-    SiftPart, SiftPartDict, SiftPartTailView, SiftPartitionEntry, SiftPreaggGroupHdr,
-    SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set, SiftVariantExcEntry, SiftXidCache,
-    SiftXlog, Tuplesortstate,
+    ArrayType, ColView, ExprState, ScanKeyData, SiftByteRange, SiftCDict, SiftChunk, SiftColDeltaChain,
+    SiftColDeltaPartMap, SiftColDeltaPatchIter, SiftColPred, SiftConnKeys, SiftConnPred, SiftDeltaReader,
+    SiftDerivedLinkHeader, SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2ScopeParts, SiftF2Store,
+    SiftGranuleView, SiftIxScan, SiftKeyMap, SiftKeyStore, SiftListLookupDecl, SiftPairIter, SiftParBarrier,
+    SiftParLeader, SiftParMember, SiftPart, SiftPartDict, SiftPartTailView, SiftPartitionEntry, SiftPreaggGroupHdr,
+    SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set, SiftVariantExcEntry, SiftXidCache, SiftXlog,
+    Tuplesortstate,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
@@ -19,10 +18,7 @@ pub(super) unsafe extern "C" fn sift_f2s_pg_relation_open(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::pg::pg_try_eb(error, || {
-            *out_p0 = sift_pg_base::pg::server::relation_open(
-                u1 as u32,
-                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
-            );
+            *out_p0 = sift_pg_base::pg::server::relation_open(u1 as u32, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         })
     }
 }

@@ -1,6 +1,5 @@
 use super::types::{
-    CPlanSnapshot, JPATH_CACHE_SLOTS, JPATH_MAX_LEAF, JpathKey, JpathShm, PG_INVALID_BLOCK,
-    partentry_disk_tail_blk,
+    CPlanSnapshot, JPATH_CACHE_SLOTS, JPATH_MAX_LEAF, JpathKey, JpathShm, PG_INVALID_BLOCK, partentry_disk_tail_blk,
 };
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store};
 use crate::f2::storage::col_delta::cd_anchor_of;
@@ -12,18 +11,13 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_f2_part::store::scan::jpath_hash_words;
 use sift_host::SiftError;
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
-    unsafe {
-        sift_pg_base::guard::opt_slice(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>())
-    }
+    unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>()) }
 }
 fn jpath_shm_get(rel: *mut sift_abi::HostRel) -> Result<*mut JpathShm, SiftError> {
     let op_shm = super::op_spec::jpath_shm(rel, size_of::<JpathShm>())?;
     Ok(op_shm.cast())
 }
-pub(crate) fn jpath_shm_lookup(
-    rel: *mut sift_abi::HostRel,
-    key: &JpathKey,
-) -> Result<Option<bool>, SiftError> {
+pub(crate) fn jpath_shm_lookup(rel: *mut sift_abi::HostRel, key: &JpathKey) -> Result<Option<bool>, SiftError> {
     unsafe {
         let shm = jpath_shm_get(rel)?;
         if shm.is_null() {
@@ -36,10 +30,7 @@ pub(crate) fn jpath_shm_lookup(
                 continue;
             }
             fence(Ordering::Acquire);
-            let (k, c) = (
-                ptr::read_volatile(&raw const sl.key),
-                ptr::read_volatile(&raw const sl.covered),
-            );
+            let (k, c) = (ptr::read_volatile(&raw const sl.key), ptr::read_volatile(&raw const sl.covered));
             fence(Ordering::Acquire);
             if sl.seq.load(Ordering::Relaxed) == s1 && k == *key {
                 return Ok(Some(c));
@@ -48,11 +39,7 @@ pub(crate) fn jpath_shm_lookup(
         Ok(None)
     }
 }
-pub(crate) fn jpath_shm_store(
-    rel: *mut sift_abi::HostRel,
-    key: &JpathKey,
-    covered: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn jpath_shm_store(rel: *mut sift_abi::HostRel, key: &JpathKey, covered: bool) -> Result<(), SiftError> {
     unsafe {
         let shm = jpath_shm_get(rel)?;
         if shm.is_null() {
@@ -74,16 +61,11 @@ pub(crate) fn jpath_shm_store(
                 }
             }
         }
-        let idx = target.unwrap_or_else(|| {
-            (sref.next_victim.fetch_add(1, Ordering::Relaxed) as usize) % JPATH_CACHE_SLOTS
-        });
+        let idx =
+            target.unwrap_or_else(|| (sref.next_victim.fetch_add(1, Ordering::Relaxed) as usize) % JPATH_CACHE_SLOTS);
         let sl = &sref.slots[idx];
         let s = sl.seq.load(Ordering::Relaxed);
-        if (s & 1) != 0
-            || sl
-                .seq
-                .compare_exchange(s, s.wrapping_add(1), Ordering::Relaxed, Ordering::Relaxed)
-                .is_err()
+        if (s & 1) != 0 || sl.seq.compare_exchange(s, s.wrapping_add(1), Ordering::Relaxed, Ordering::Relaxed).is_err()
         {
             return Ok(());
         }
@@ -93,8 +75,7 @@ pub(crate) fn jpath_shm_store(
         ptr::write_volatile(&raw mut (*mut_sl).covered, covered);
         fence(Ordering::Release);
         let next = s.wrapping_add(2);
-        sl.seq
-            .store(if next == 0 { 2 } else { next }, Ordering::Relaxed);
+        sl.seq.store(if next == 0 { 2 } else { next }, Ordering::Relaxed);
         Ok(())
     }
 }
@@ -123,9 +104,7 @@ pub(crate) fn plan_unhydrated_tail_hash(
         Ok(Some((h, has_l0)))
     }
 }
-pub(crate) fn extract_bms(
-    bms: *const sift_abi::PgBitmapset,
-) -> Result<(Vec<i32>, bool), SiftError> {
+pub(crate) fn extract_bms(bms: *const sift_abi::PgBitmapset) -> Result<(Vec<i32>, bool), SiftError> {
     let (c_count, c_overflow) = unsafe {
         let mut overflow = false;
         let count = super::types::sift_store_bitmap(
@@ -178,10 +157,8 @@ pub(crate) fn jpath_make_key(
         let (mut l0_hash, mut has_l0) = (0u64, false);
         if !plan.tails.is_null() {
             let np = plan.npartitions.max(0) as usize;
-            let (parts, tails) = (
-                crate::guard::opt_slice(plan.partitions, np),
-                crate::guard::opt_slice(plan.tails, np),
-            );
+            let (parts, tails) =
+                (crate::guard::opt_slice(plan.partitions, np), crate::guard::opt_slice(plan.tails, np));
             for p in 0..np {
                 let tv = &tails[p];
                 if tv.has_col_delta {
@@ -212,8 +189,7 @@ pub(crate) fn jpath_make_key(
         if has_l0 {
             let (sn_valid, sn_xmin, sn_xmax, sn_cid) = {
                 let (mut xmin, mut xmax, mut cid) = (0, 0, 0);
-                let valid =
-                    super::types::sift_store_snapshot_bounds(&mut xmin, &mut xmax, &mut cid);
+                let valid = super::types::sift_store_snapshot_bounds(&mut xmin, &mut xmax, &mut cid);
                 (valid, xmin, xmax, cid)
             };
             if !sn_valid {

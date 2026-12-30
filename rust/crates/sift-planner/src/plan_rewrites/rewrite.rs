@@ -3,9 +3,9 @@
 //! affine key bounds, and `sift_agg_affine_of`.
 
 use super::{
-    BR_CATALOG, BR_NODE_META, BR_READ_NODE, FN_FLOAT8_FLOAT4, FN_INT2_NUMERIC, FN_INT4_INT2,
-    FN_INT4_NUMERIC, FN_INT8_INT2, FN_INT8_INT4, FN_INT8_NUMERIC, FN_SUM_INT2, NT_CONST, NT_FUNC,
-    NT_OP, NT_RELABEL, NT_VAR, PlanHost, PlanHostOps,
+    BR_CATALOG, BR_NODE_META, BR_READ_NODE, FN_FLOAT8_FLOAT4, FN_INT2_NUMERIC, FN_INT4_INT2, FN_INT4_NUMERIC,
+    FN_INT8_INT2, FN_INT8_INT4, FN_INT8_NUMERIC, FN_SUM_INT2, NT_CONST, NT_FUNC, NT_OP, NT_RELABEL, NT_VAR, PlanHost,
+    PlanHostOps,
 };
 use sift_abi::pg::{FIRST_NORMAL_OID, INT2OID, INT4OID, INT8OID, TEXTOID, UUIDOID, VARCHAROID};
 
@@ -41,11 +41,7 @@ pub(crate) const RW_VN_DERIVE: u32 = 612;
 
 /// Tightens `[lo, hi]` so `x + delta` remains within the bounds of `INT4OID` or `INT8OID`.
 pub fn affine_range(typid: u32, delta: i64, lo: i64, hi: i64) -> (i64, i64) {
-    let (tmin, tmax) = if typid == INT4OID {
-        (i64::from(i32::MIN), i64::from(i32::MAX))
-    } else {
-        (i64::MIN, i64::MAX)
-    };
+    let (tmin, tmax) = if typid == INT4OID { (i64::from(i32::MIN), i64::from(i32::MAX)) } else { (i64::MIN, i64::MAX) };
     if delta > 0 {
         (lo, hi.min(tmax - delta))
     } else if delta < 0 {
@@ -71,8 +67,7 @@ pub fn is_widen_cast(fnoid: u32) -> bool {
 
 /// Validates an int2 offset-sum `delta` stays inside `INT4` without overflow.
 pub fn offset_sum_delta_valid(delta: i64) -> bool {
-    delta <= i64::from(i32::MAX) - i64::from(i16::MAX)
-        && delta >= i64::from(i32::MIN) - i64::from(i16::MIN)
+    delta <= i64::from(i32::MAX) - i64::from(i16::MAX) && delta >= i64::from(i32::MIN) - i64::from(i16::MIN)
 }
 
 pub(crate) fn func_named<H: PlanHost>(host: &H, fnoid: u32, want: &str) -> Result<bool, H::Error> {
@@ -85,11 +80,7 @@ pub(crate) fn func_named<H: PlanHost>(host: &H, fnoid: u32, want: &str) -> Resul
     Ok(core::str::from_utf8(&buf[1..1 + len]).ok() == Some(want))
 }
 
-pub(crate) fn op_func_name<H: PlanHost>(
-    host: &H,
-    opno: u32,
-    buf: &mut [u8; 64],
-) -> Result<usize, H::Error> {
+pub(crate) fn op_func_name<H: PlanHost>(host: &H, opno: u32, buf: &mut [u8; 64]) -> Result<usize, H::Error> {
     let fnoid = host.br0(BR_CATALOG, u64::from(opno), 1, 0)?[0];
     if fnoid == 0 {
         return Ok(0);
@@ -110,8 +101,7 @@ pub(crate) fn run_collapse_offset_sums<H: PlanHost>(host: &H, node: u64) -> Resu
         let flags = ag[1];
         let args = ag[3];
         let nlen = (ag_buf[0] as usize).min(ag_buf.len() - 1);
-        let is_sum = (flags & (1 << 5)) != 0
-            && core::str::from_utf8(&ag_buf[1..1 + nlen]).ok() == Some("sum");
+        let is_sum = (flags & (1 << 5)) != 0 && core::str::from_utf8(&ag_buf[1..1 + nlen]).ok() == Some("sum");
         if fnoid != FN_SUM_INT2
             && is_sum
             && ag[2] == 0
@@ -124,9 +114,7 @@ pub(crate) fn run_collapse_offset_sums<H: PlanHost>(host: &H, node: u64) -> Resu
                 let op = host.op_fields(te.expr)?;
                 let opargs = op[0];
                 let opno = op[1] as u32;
-                if host.len_of(opargs)? == 2
-                    && host.ext2(RW_COLLAPSE_WALK, u64::from(opno), 1)? != 0
-                {
+                if host.len_of(opargs)? == 2 && host.ext2(RW_COLLAPSE_WALK, u64::from(opno), 1)? != 0 {
                     let mut fbuf = [0u8; 64];
                     let flen = op_func_name(host, opno, &mut fbuf)?;
                     let fname = core::str::from_utf8(&fbuf[1..1 + flen]).unwrap_or("");
@@ -148,20 +136,8 @@ pub(crate) fn run_collapse_offset_sums<H: PlanHost>(host: &H, node: u64) -> Resu
                         let xtype = host.br0(BR_NODE_META, x_ptr, 0, 0)?[0] as u32;
                         let raw = i64::from(kh.datum as i32);
                         let delta = if negate { -raw } else { raw };
-                        if !kh.is_null
-                            && xtype == INT2OID
-                            && xh.levelsup == 0
-                            && offset_sum_delta_valid(delta)
-                        {
-                            return Ok(host.ext(
-                                RW_COLLAPSE_MAKE,
-                                node,
-                                x_ptr,
-                                0,
-                                &[delta as u64],
-                                &[],
-                                &mut [],
-                            )?[0]);
+                        if !kh.is_null && xtype == INT2OID && xh.levelsup == 0 && offset_sum_delta_valid(delta) {
+                            return Ok(host.ext(RW_COLLAPSE_MAKE, node, x_ptr, 0, &[delta as u64], &[], &mut [])?[0]);
                         }
                     }
                 }
@@ -213,12 +189,7 @@ fn injective_var<H: PlanHost>(host: &H, mut e: u64) -> Result<Option<(u64, bool)
     Ok(None)
 }
 
-fn is_rel_var<H: PlanHost>(
-    host: &H,
-    e: u64,
-    relid: u32,
-    att: i16,
-) -> Result<Option<bool>, H::Error> {
+fn is_rel_var<H: PlanHost>(host: &H, e: u64, relid: u32, att: i16) -> Result<Option<bool>, H::Error> {
     let Some((vptr, mapped)) = injective_var(host, e)? else {
         return Ok(None);
     };
@@ -399,18 +370,7 @@ fn unique_key<H: PlanHost>(
                     ok = false;
                     break;
                 }
-            } else if !col_fixed(
-                host,
-                root,
-                relid,
-                relids,
-                baserestrict,
-                notnull,
-                ikey as i16,
-                opf,
-                icoll,
-                nnd,
-            )? {
+            } else if !col_fixed(host, root, relid, relids, baserestrict, notnull, ikey as i16, opf, icoll, nnd)? {
                 ok = false;
                 break;
             }
@@ -423,19 +383,11 @@ fn unique_key<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_count_counts_rows`.
-pub(crate) fn run_count_counts_rows<H: PlanHost>(
-    host: &H,
-    root: u64,
-    agg: u64,
-) -> Result<bool, H::Error> {
+pub(crate) fn run_count_counts_rows<H: PlanHost>(host: &H, root: u64, agg: u64) -> Result<bool, H::Error> {
     let mut abuf = [0u8; 64];
     let ag = host.br(BR_READ_NODE, agg, 0, 0, &[], &[], &mut abuf)?;
     let (args, has_distinct, has_order) = (ag[3], (ag[1] & 4) != 0, (ag[1] & 8) != 0);
-    let arg = if host.len_of(args)? == 1 {
-        host.tle_head(host.nth_ptr(args, 0)?)?.expr
-    } else {
-        0
-    };
+    let arg = if host.len_of(args)? == 1 { host.tle_head(host.nth_ptr(args, 0)?)?.expr } else { 0 };
     if arg != 0 && host.node_tag(arg)? == NT_CONST {
         return Ok(!has_distinct && !host.const_head(arg)?.is_null);
     }
@@ -473,11 +425,7 @@ pub(crate) fn run_count_counts_rows<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_distinct_key_of_row`.
-pub(crate) fn run_distinct_key_of_row<H: PlanHost>(
-    host: &H,
-    agg: u64,
-    rel: u64,
-) -> Result<bool, H::Error> {
+pub(crate) fn run_distinct_key_of_row<H: PlanHost>(host: &H, agg: u64, rel: u64) -> Result<bool, H::Error> {
     let mut abuf = [0u8; 64];
     let ag = host.br(BR_READ_NODE, agg, 0, 0, &[], &[], &mut abuf)?;
     if (ag[1] & 8) != 0 || host.len_of(ag[3])? != 1 {
@@ -502,11 +450,7 @@ pub(crate) fn run_distinct_key_of_row<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_count_present_vars`.
-pub(crate) fn run_count_present_vars<H: PlanHost>(
-    host: &H,
-    root: u64,
-    agg: u64,
-) -> Result<u64, H::Error> {
+pub(crate) fn run_count_present_vars<H: PlanHost>(host: &H, root: u64, agg: u64) -> Result<u64, H::Error> {
     let mut abuf = [0u8; 64];
     let ag = host.br(BR_READ_NODE, agg, 0, 0, &[], &[], &mut abuf)?;
     if (ag[1] & 4) != 0 || (ag[1] & 8) != 0 || host.len_of(ag[3])? != 1 {
@@ -580,15 +524,7 @@ pub(crate) fn run_count_present_vars<H: PlanHost>(
     }
     for att in present_atts {
         let y = host.br0(BR_NODE_META, xptr, 1, 0)?[0];
-        let _ = host.ext(
-            RW_ROOT_REL,
-            y,
-            u64::from(table_oid),
-            3,
-            &[],
-            &[i32::from(att)],
-            &mut [],
-        )?;
+        let _ = host.ext(RW_ROOT_REL, y, u64::from(table_oid), 3, &[], &[i32::from(att)], &mut [])?;
         out = host.push_ptr(out, y)?;
     }
     Ok(out)
@@ -622,11 +558,7 @@ pub fn run_affine_of<H: PlanHost>(host: &H, e: u64) -> Result<Option<(u64, i64, 
     if k.is_null || v.levelsup != 0 || !matches!(vtype, INT4OID | INT8OID) || k.typid != vtype {
         return Ok(None);
     }
-    let mut delta = if vtype == INT4OID {
-        i64::from(k.datum as i32)
-    } else {
-        k.datum as i64
-    };
+    let mut delta = if vtype == INT4OID { i64::from(k.datum as i32) } else { k.datum as i64 };
     if !plus {
         if delta == i64::MIN || (vtype == INT4OID && delta == i64::from(i32::MIN)) {
             return Ok(None);

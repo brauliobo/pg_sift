@@ -1,20 +1,17 @@
 use crate::abi::par::SIFT_TOURN_MAX_KEYS;
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    ExecInitExpr, ExplainPropertyText, c_try, fast_clear, fast_flags, fast_phase, fast_plan_state,
-    fast_scan, fast_set_state, fast_state, list_iter_ptr, list_len, list_nth_ptr, node_fields,
-    pwt_pg_entry, sift_pwt_rescan, u64_p,
+    ExecInitExpr, ExplainPropertyText, c_try, fast_clear, fast_flags, fast_phase, fast_plan_state, fast_scan,
+    fast_set_state, fast_state, list_iter_ptr, list_len, list_nth_ptr, node_fields, pwt_pg_entry, sift_pwt_rescan,
+    u64_p,
 };
 use crate::abi::win_topn::{CSiftAggGpu, CSiftAggSkipStats, CSiftAggTopNSource};
 use crate::gpu::query_api::sift_agg_gpu_explain;
 use crate::guard::run_ffi;
 use crate::host::{
-    sift_agg_explain_count, sift_agg_explain_index, sift_bsort_rescan, sift_explain_resource,
-    sift_progress_explain,
+    sift_agg_explain_count, sift_agg_explain_index, sift_bsort_rescan, sift_explain_resource, sift_progress_explain,
 };
-use crate::host::{
-    sift_errctx_pop, sift_errctx_push, sift_explain_begin, sift_explain_end, sift_explain_int,
-};
+use crate::host::{sift_errctx_pop, sift_errctx_push, sift_explain_begin, sift_explain_end, sift_explain_int};
 use crate::topn::batch::sift_topn_win_batch_next;
 use crate::topn::node::*;
 use crate::topn::plan::{sift_agg_topn_bound, sift_agg_topn_explain, sift_agg_topn_spec_unpack};
@@ -71,12 +68,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
                 payload_nulls: Vec::new(),
                 skip: 0,
                 offset: offset.cast(),
-                gpu: CSiftAggGpu {
-                    run: ptr::null_mut(),
-                    skip: ptr::null_mut(),
-                    nskip: 0,
-                    cpu_rows: ptr::null(),
-                },
+                gpu: CSiftAggGpu { run: ptr::null_mut(), skip: ptr::null_mut(), nskip: 0, cpu_rows: ptr::null() },
                 ran: false,
                 sort: ptr::null_mut(),
                 sorted: ptr::null_mut(),
@@ -136,10 +128,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_topn_end(
-    node: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_pwt_topn_end(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let p: *mut TopNState = u64_p(fast_state(opaque(node)));
@@ -151,10 +140,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_end(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(
-    node: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let st = &mut *u64_p::<TopNState>(fast_state(opaque(node)));
@@ -217,9 +203,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
             })?;
             let expand_phase = fast_phase(18) as i32;
             if !st.resources.is_null() || (!analyze && !spec.is_table) {
-                c_try(|| {
-                    sift_progress_explain(es, expand_phase, st.resources.cast_const().cast())
-                })?;
+                c_try(|| sift_progress_explain(es, expand_phase, st.resources.cast_const().cast()))?;
             }
             if !st.tourn.is_null() && st.src.global_order {
                 c_try(|| {
@@ -233,11 +217,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
             if !st.tourn.is_null() {
                 let ts = &*c_try(|| sift_tourn_stats(st.tourn.cast()))?;
                 let none = CSiftAggSkipStats::default();
-                let skips = if !st.src.skips.is_null() {
-                    &*st.src.skips
-                } else {
-                    &none
-                };
+                let skips = if !st.src.skips.is_null() { &*st.src.skips } else { &none };
                 if verbose && ts.frontier_capacity != 0 {
                     if ts.unsorted_granules != 0 {
                         let ft_res = fast_phase(17) as i32;
@@ -261,11 +241,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
                     }
                     if ts.simd_pruned_rows > 0 {
                         c_try(|| {
-                            sift_agg_explain_count(
-                                es,
-                                c"Top-N SIMD Pruned Rows".as_ptr(),
-                                ts.simd_pruned_rows as i64,
-                            );
+                            sift_agg_explain_count(es, c"Top-N SIMD Pruned Rows".as_ptr(), ts.simd_pruned_rows as i64);
                         })?;
                     }
                     if ts.secondary_rows_decoded > 0 {
@@ -290,11 +266,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
                         c"Storage Parts Skipped".as_ptr(),
                         (ts.parts_pruned + skips.parts) as i64,
                     );
-                    sift_agg_explain_count(
-                        es,
-                        c"Granules Scanned".as_ptr(),
-                        ts.granules_scanned as i64,
-                    );
+                    sift_agg_explain_count(es, c"Granules Scanned".as_ptr(), ts.granules_scanned as i64);
                     sift_agg_explain_count(
                         es,
                         c"Granules Pruned".as_ptr(),

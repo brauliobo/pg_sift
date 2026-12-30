@@ -58,15 +58,7 @@ pg_try_fn!(sift_pdl_pg_jrnl_unchanged(p0: *mut HostRel, p1: *mut HostRel, p2: *c
 pg_try_fn!(sift_pdl_pg_f2_journal_unaffected(p0: *mut HostRel, p1: *mut HostRel, p2: *const c_void, p3: *mut sift_abi::HostSnap, u0: u64) -> u64 => u64::from(sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_unaffected(p0, p1, p2.cast(), p3, u0)));
 leaf!(sift_pdl_pg_f2_journal_key(p0: *mut HostRel, p1: *mut HostRel) -> (out_i2: i64, out_u0: u64));
 pg_try_fn!(sift_pdl_pg_f2_journal_dirty(p0: *mut c_void, p1: *mut c_void, p2: *const c_void, p3: *mut c_void, p4: *mut c_void, u0: u64, u1: u64, u2: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::lookup::sift_f2_journal_dirty(p0.cast(), p1.cast(), p2.cast(), p3.cast(), u0, u1 as u32, u2, p4.cast()) as u64);
-leaf!(
-    sift_pdl_pg_f2_journal_resolve(
-        i2: i64,
-        p0: *mut c_void,
-        p1: *mut c_void,
-        p2: *mut c_void,
-        u0: u64,
-    ) -> ()
-);
+leaf!(sift_pdl_pg_f2_journal_resolve(i2: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64) -> ());
 pg_try_fn!(sift_pdl_pg_f2_journal_ready(p0: *mut HostRel, p1: *mut HostRel) -> u64 => u64::from(sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_ready(p0, p1)));
 leaf!(
     sift_pdl_pg_f2_journal_bind_lock(
@@ -100,16 +92,7 @@ leaf!(sift_pdl_pg_depend_scan_begin(p0: *mut c_void, u0: u64, u1: u64) -> ());
 leaf!(sift_pdl_pg_depend_scan_next(p0: *mut c_void, p1: *mut c_void) -> (out_u0: u64));
 leaf!(sift_pdl_pg_depend_scan_end(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_dependencies(p0: *mut HostRel, p1: *const c_void) -> ());
-leaf!(
-    sift_pdl_pg_object_address_set(
-        i2: i64,
-        p0: *mut c_void,
-        p1: *mut c_void,
-        u0: u64,
-        u1: u64,
-        u2: u64,
-    ) -> ()
-);
+leaf!(sift_pdl_pg_object_address_set(i2: i64, p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64, u2: u64) -> ());
 leaf!(sift_pdl_pg_find_options(u0: u64) -> (out_p0: *mut c_void, out_p1: *mut c_void));
 leaf!(sift_pdl_pg_am_col_amoptions(u0: u64) -> (out_p0: *mut c_void));
 pg_try_fn!(sift_pdl_pg_register_snapshot(p0: *mut HostSnap) -> *mut HostSnap => agg_pg::RegisterSnapshot(p0));
@@ -135,15 +118,7 @@ pg_try_fn!(sift_pdl_pg_index_rescan(i2: i64, p0: *mut c_void, p1: *mut c_void) -
 leaf!(sift_pdl_pg_index_getnext_slot(p0: *mut c_void, p1: *mut HostSlot) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_index_endscan(p0: *mut c_void) -> () => sift_pg_agg_abi::externs::index_endscan(p0.cast()));
 leaf!(
-    sift_pdl_pg_scan_key_entry_initialize(
-        i2: i64,
-        i3: i64,
-        p0: *mut c_void,
-        u0: u64,
-        u1: u64,
-        u2: u64,
-        u3: u64,
-    ) -> ()
+    sift_pdl_pg_scan_key_entry_initialize(i2: i64, i3: i64, p0: *mut c_void, u0: u64, u1: u64, u2: u64, u3: u64) -> ()
 );
 leaf!(sift_pdl_pg_hash_create(i2: i64, p0: *const c_char, p1: *mut c_void, u0: u64, u1: u64) -> (out_p2: *mut c_void));
 pg_try_fn!(sift_pdl_pg_hash_search(i2: i64, p0: *mut c_void, p1: *const c_void) -> (*mut c_void, u64) => {

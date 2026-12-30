@@ -1,8 +1,7 @@
 use crate::host_helpers::{host_alloc, write_err};
 use crate::row::pack::{
-    BLOCKS_READ, EXTERNAL_CELLS, ROWS_READ, RPACK_NO_VALUE, SiftF2CellC, SiftRowPackBlkC,
-    SiftRowPackBlockEntryV2C, SiftRowPackCellC, SiftRowPackColC, SiftRowPackRowC, SiftStrCellC,
-    block_crc, column_valid, null_bytes, raw_len_max,
+    BLOCKS_READ, EXTERNAL_CELLS, ROWS_READ, RPACK_NO_VALUE, SiftF2CellC, SiftRowPackBlkC, SiftRowPackBlockEntryV2C,
+    SiftRowPackCellC, SiftRowPackColC, SiftRowPackRowC, SiftStrCellC, block_crc, column_valid, null_bytes, raw_len_max,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -16,8 +15,8 @@ use sift_pg_base::c::{sift_host_colz_available, sift_host_lz4_decompress};
 use sift_pg_base::guard::opt_slice;
 use sift_shred::hash::crc32c;
 use sift_table_f2::row::{
-    SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER,
-    SIFT_ROW_PACK_VER_1, SIFT_RPACK_CODEC_LZ4, SIFT_RPACK_CODEC_MASK, SIFT_RPACK_CODEC_RAW,
+    SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER, SIFT_ROW_PACK_VER_1,
+    SIFT_RPACK_CODEC_LZ4, SIFT_RPACK_CODEC_MASK, SIFT_RPACK_CODEC_RAW,
 };
 pub unsafe fn sift_rs_row_pack_validate_head(
     head: *const u8,
@@ -28,9 +27,7 @@ pub unsafe fn sift_rs_row_pack_validate_head(
 ) -> Result<(), SiftError> {
     unsafe {
         if head.is_null() || ncols <= 0 || head_len < 32 {
-            return Err(SiftError::corrupt_data(
-                "sift: a row pack is shorter than its header",
-            ));
+            return Err(SiftError::corrupt_data("sift: a row pack is shorter than its header"));
         }
         let bytes = opt_slice(head, head_len);
         let le_u16 = |o: usize| u16::from_le_bytes(bytes[o..o + 2].try_into().unwrap_or([0; 2]));
@@ -58,24 +55,15 @@ pub unsafe fn sift_rs_row_pack_validate_head(
             || u64::from(dir_off) + u64::from(nblocks) * entry_sz > sec_len
             || data_off > sec_len
         {
-            return Err(SiftError::corrupt_data(
-                "sift: a row pack does not match its part",
-            ));
+            return Err(SiftError::corrupt_data("sift: a row pack does not match its part"));
         }
         if v2 && crc32c(&bytes[..meta_len]) != le_u32(meta_len) {
-            return Err(SiftError::corrupt_data(
-                "sift: a row pack header checksum does not match",
-            ));
+            return Err(SiftError::corrupt_data("sift: a row pack header checksum does not match"));
         }
         for c in 0..(ncols as usize) {
             let o = 32 + c * 16;
-            let col = SiftRowPackColC {
-                kind: bytes[o],
-                width: bytes[o + 1],
-                pad16: 0,
-                pad32: 0,
-                base: le_u64(o + 8) as i64,
-            };
+            let col =
+                SiftRowPackColC { kind: bytes[o], width: bytes[o + 1], pad16: 0, pad32: 0, base: le_u64(o + 8) as i64 };
             if !column_valid(&col) {
                 return Err(SiftError::corrupt_data(format!(
                     "sift: column {c} of a row pack is of kind {} and width {}",
@@ -97,9 +85,7 @@ pub unsafe fn sift_rs_row_pack_decode_block(
     let (data_off, sec_len) = bounds;
     unsafe {
         if cols_bytes.is_null() || ncols <= 0 {
-            return Err(SiftError::corrupt_data(
-                "sift: a row pack block does not match its entry",
-            ));
+            return Err(SiftError::corrupt_data("sift: a row pack block does not match its entry"));
         }
         let e2 = *entry;
         let e = e2.base;
@@ -112,15 +98,11 @@ pub unsafe fn sift_rs_row_pack_decode_block(
             || codec > SIFT_RPACK_CODEC_LZ4
             || (codec == SIFT_RPACK_CODEC_RAW && e.comp_len != e.raw_len)
         {
-            return Err(SiftError::corrupt_data(
-                "sift: a row pack block does not match its entry",
-            ));
+            return Err(SiftError::corrupt_data("sift: a row pack block does not match its entry"));
         }
         let comp = opt_slice(payload, e.comp_len as usize);
         if v2 && block_crc(&e, comp) != e2.crc32c {
-            return Err(SiftError::corrupt_data(
-                "sift: a row pack block checksum does not match",
-            ));
+            return Err(SiftError::corrupt_data("sift: a row pack block checksum does not match"));
         }
         let hdr_sz = core::mem::size_of::<SiftRowPackBlkC>();
         let cols_sz = (ncols as usize) * core::mem::size_of::<SiftRowPackColC>();
@@ -130,12 +112,7 @@ pub unsafe fn sift_rs_row_pack_decode_block(
             return Err(SiftError::oom("out of memory", String::new()));
         }
         let blk_ptr = raw_ptr.cast::<SiftRowPackBlkC>();
-        *blk_ptr = SiftRowPackBlkC {
-            nrows: u32::from(e.nrows),
-            len: e.raw_len,
-            ncols: ncols as u16,
-            pad: 0,
-        };
+        *blk_ptr = SiftRowPackBlkC { nrows: u32::from(e.nrows), len: e.raw_len, ncols: ncols as u16, pad: 0 };
         sift_pg_base::guard::copy_opt(cols_bytes, raw_ptr.add(hdr_sz), cols_sz);
         let dst_bytes = raw_ptr.add(hdr_sz + cols_sz);
         if codec == SIFT_RPACK_CODEC_RAW {
@@ -148,18 +125,8 @@ pub unsafe fn sift_rs_row_pack_decode_block(
                 ));
             }
             let mut de_eb = SiftErrBuf::default();
-            if !sift_host_lz4_decompress(
-                comp.as_ptr(),
-                comp.len(),
-                dst_bytes,
-                e.raw_len as usize,
-                &mut de_eb,
-            )
-            .is_ok()
-            {
-                return Err(SiftError::corrupt_data(
-                    "sift: a row pack block does not decompress",
-                ));
+            if !sift_host_lz4_decompress(comp.as_ptr(), comp.len(), dst_bytes, e.raw_len as usize, &mut de_eb).is_ok() {
+                return Err(SiftError::corrupt_data("sift: a row pack block does not decompress"));
             }
         }
         if cfg!(feature = "testing") {
@@ -172,33 +139,21 @@ fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftError> {
     let base = core::ptr::from_ref(b).cast::<u8>();
     let cols_sz = usize::from(b.ncols) * core::mem::size_of::<SiftRowPackColC>();
     let bytes = unsafe {
-        sift_pg_base::guard::opt_slice(
-            base.add(core::mem::size_of::<SiftRowPackBlkC>() + cols_sz),
-            b.len as usize,
-        )
+        sift_pg_base::guard::opt_slice(base.add(core::mem::size_of::<SiftRowPackBlkC>() + cols_sz), b.len as usize)
     };
     let o0 = (row as usize) * 4;
     let o1 = o0 + 4;
     if o1 + 4 > bytes.len() {
-        return Err(SiftError::corrupt_other_data(
-            "sift: a row of a row pack is damaged",
-        ));
+        return Err(SiftError::corrupt_other_data("sift: a row of a row pack is damaged"));
     }
-    let from =
-        u32::from_le_bytes([bytes[o0], bytes[o0 + 1], bytes[o0 + 2], bytes[o0 + 3]]) as usize;
+    let from = u32::from_le_bytes([bytes[o0], bytes[o0 + 1], bytes[o0 + 2], bytes[o0 + 3]]) as usize;
     let to = u32::from_le_bytes([bytes[o1], bytes[o1 + 1], bytes[o1 + 2], bytes[o1 + 3]]) as usize;
     if from > to || to > bytes.len() || to - from < 8 {
-        return Err(SiftError::corrupt_other_data(
-            "sift: a row of a row pack is damaged",
-        ));
+        return Err(SiftError::corrupt_other_data("sift: a row of a row pack is damaged"));
     }
     Ok(&bytes[from..to])
 }
-pub unsafe fn sift_rs_row_pack_holds(
-    b: *const SiftRowPackBlkC,
-    row: u32,
-    tid: u64,
-) -> Result<bool, SiftError> {
+pub unsafe fn sift_rs_row_pack_holds(b: *const SiftRowPackBlkC, row: u32, tid: u64) -> Result<bool, SiftError> {
     unsafe {
         if b.is_null() || row >= (*b).nrows {
             return Ok(false);
@@ -240,70 +195,36 @@ pub unsafe fn sift_rs_row_pack_row(
         let src_cols = (b.cast::<u8>()).add(core::mem::size_of::<SiftRowPackBlkC>());
         sift_pg_base::guard::copy_opt(src_cols, cols_dst.cast::<u8>(), cols_sz);
         sift_pg_base::guard::write_slice(row_dst, rb.as_ref());
-        *rp = SiftRowPackRowC {
-            ncols: br.ncols,
-            len: rb.len() as u32,
-            cols: cols_dst,
-            row: row_dst,
-            off: off_dst,
-        };
+        *rp = SiftRowPackRowC { ncols: br.ncols, len: rb.len() as u32, cols: cols_dst, row: row_dst, off: off_dst };
         let nbm = null_bytes(ncols);
         if rb.len() < 8 + nbm + 2 {
-            write_err(
-                err,
-                SiftStatus::ErrCorruptOtherData,
-                "sift: a row of a row pack is damaged",
-                "",
-                "",
-            );
+            write_err(err, SiftStatus::ErrCorruptOtherData, "sift: a row of a row pack is damaged", "", "");
             return SiftStatus::ErrCorruptOtherData;
         }
         let fixed_bytes = u16::from_le_bytes([rb[8 + nbm], rb[8 + nbm + 1]]) as usize;
         let mut fixed = 8 + nbm + 2;
         let mut strs = fixed + fixed_bytes;
         let rr = &mut *rp;
-        let (cols_slice, off_slice) = (
-            sift_pg_base::guard::opt_slice(rr.cols, ncols),
-            sift_pg_base::guard::opt_slice_mut(rr.off, ncols),
-        );
+        let (cols_slice, off_slice) =
+            (sift_pg_base::guard::opt_slice(rr.cols, ncols), sift_pg_base::guard::opt_slice_mut(rr.off, ncols));
         for (c, pc) in cols_slice.iter().enumerate() {
             if (rb[8 + c / 8] & (1u8 << (c % 8))) != 0 {
                 off_slice[c] = RPACK_NO_VALUE;
             } else if u32::from(pc.kind) == SIFT_CELL_STR {
                 if strs + 2 > rb.len() {
-                    write_err(
-                        err,
-                        SiftStatus::ErrCorruptOtherData,
-                        "sift: a row of a row pack is damaged",
-                        "",
-                        "",
-                    );
+                    write_err(err, SiftStatus::ErrCorruptOtherData, "sift: a row of a row pack is damaged", "", "");
                     return SiftStatus::ErrCorruptOtherData;
                 }
                 let slen = u16::from_le_bytes([rb[strs], rb[strs + 1]]);
                 off_slice[c] = strs as u32;
-                strs += 2 + if slen == SIFT_ROW_PACK_EXT_SENTINEL {
-                    0
-                } else {
-                    usize::from(slen)
-                };
+                strs += 2 + if slen == SIFT_ROW_PACK_EXT_SENTINEL { 0 } else { usize::from(slen) };
             } else {
                 off_slice[c] = fixed as u32;
-                fixed += if u32::from(pc.kind) == SIFT_CELL_F8 {
-                    8
-                } else {
-                    usize::from(pc.width)
-                };
+                fixed += if u32::from(pc.kind) == SIFT_CELL_F8 { 8 } else { usize::from(pc.width) };
             }
         }
         if fixed > 8 + nbm + 2 + fixed_bytes || strs > rb.len() {
-            write_err(
-                err,
-                SiftStatus::ErrCorruptOtherData,
-                "sift: a row of a row pack is damaged",
-                "",
-                "",
-            );
+            write_err(err, SiftStatus::ErrCorruptOtherData, "sift: a row of a row pack is damaged", "", "");
             return SiftStatus::ErrCorruptOtherData;
         }
         if cfg!(feature = "testing") {
@@ -313,11 +234,7 @@ pub unsafe fn sift_rs_row_pack_row(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_row_pack_cell(
-    r: *const SiftRowPackRowC,
-    col: c_int,
-    cell: *mut SiftF2CellC,
-) -> SiftRowPackCellC {
+pub unsafe fn sift_row_pack_cell(r: *const SiftRowPackRowC, col: c_int, cell: *mut SiftF2CellC) -> SiftRowPackCellC {
     unsafe {
         if r.is_null() || cell.is_null() || col < 0 {
             return crate::row::pack::SiftRowPackCellC::Null;
@@ -354,11 +271,7 @@ pub unsafe fn sift_row_pack_cell(
                     return crate::row::pack::SiftRowPackCellC::External;
                 }
                 let sp = p.add(2).cast::<c_char>();
-                out.s = SiftStrCellC {
-                    p: sp,
-                    len: u32::from(slen),
-                    isnull: false,
-                };
+                out.s = SiftStrCellC { p: sp, len: u32::from(slen), isnull: false };
             }
         }
         crate::row::pack::SiftRowPackCellC::Value

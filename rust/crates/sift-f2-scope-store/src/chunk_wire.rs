@@ -91,13 +91,8 @@ impl ScopeEmSpan {
 
 /// Decodes a delta-varint `ScopeEmSpan` back into `SiftScopeEntityMonthEntry`
 /// records (`sift_scope_em_decode`).
-pub fn decode_em_span(
-    span: &ScopeEmSpan,
-    encoded: &[u8],
-) -> Result<Vec<SiftScopeEntityMonthEntry>, SiftError> {
-    if !(span.raw_len as usize).is_multiple_of(EM_ENTRY_SIZE)
-        || encoded.len() != span.encoded_len as usize
-    {
+pub fn decode_em_span(span: &ScopeEmSpan, encoded: &[u8]) -> Result<Vec<SiftScopeEntityMonthEntry>, SiftError> {
+    if !(span.raw_len as usize).is_multiple_of(EM_ENTRY_SIZE) || encoded.len() != span.encoded_len as usize {
         return Err(corrupt("invalid ScopeEmSpan entry length"));
     }
     let n = (span.raw_len as usize) / EM_ENTRY_SIZE;
@@ -155,20 +150,11 @@ pub enum OptPackStep {
 /// Compute the maximum number of opt sub-blocks that fit in one parallel pack window
 /// bounded by `budget` bytes.
 #[inline]
-pub fn opt_pack_window_slots(
-    count: u32,
-    budget: usize,
-    block_bytes: usize,
-    comp_cap: usize,
-    meta_bytes: usize,
-) -> u32 {
+pub fn opt_pack_window_slots(count: u32, budget: usize, block_bytes: usize, comp_cap: usize, meta_bytes: usize) -> u32 {
     if count == 0 {
         return 0;
     }
-    let slot = block_bytes
-        .saturating_add(comp_cap)
-        .saturating_add(meta_bytes)
-        .max(1);
+    let slot = block_bytes.saturating_add(comp_cap).saturating_add(meta_bytes).max(1);
     (count as usize).min((budget / slot).max(1)) as u32
 }
 

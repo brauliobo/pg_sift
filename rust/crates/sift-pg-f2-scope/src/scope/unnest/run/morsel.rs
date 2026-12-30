@@ -3,8 +3,8 @@ use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
 use crate::f2::scope::unnest::run::{unnest_batch_inner, unnest_open_run_inner};
 use crate::host::sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;
 use crate::host::{
-    sift_f2_pull_stats, sift_f2_staged_index, sift_r3_rs_pull_begin_units, sift_r3_rs_pull_end,
-    sift_r3_rs_pull_next, sift_r3_rs_pull_unit,
+    sift_f2_pull_stats, sift_f2_staged_index, sift_r3_rs_pull_begin_units, sift_r3_rs_pull_end, sift_r3_rs_pull_next,
+    sift_r3_rs_pull_unit,
 };
 use crate::shared::{CSiftAggScanStats, CSiftAggSpec};
 use core::ffi::{c_int, c_void};
@@ -21,18 +21,11 @@ struct UMorselState {
     cx: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 }
-unsafe extern "C" fn um_try_granule(
-    arg: *mut c_void,
-    offer: *const sift_abi::handles::SiftF2GranOffer,
-) -> bool {
+unsafe extern "C" fn um_try_granule(arg: *mut c_void, offer: *const sift_abi::handles::SiftF2GranOffer) -> bool {
     unsafe {
         let p = &mut *arg.cast::<UMorselState>();
         let mut eb = SiftErrBuf::uninit_header();
-        let err = if p.err.is_null() {
-            eb.as_mut_ptr()
-        } else {
-            p.err
-        };
+        let err = if p.err.is_null() { eb.as_mut_ptr() } else { p.err };
         if !p.map_tried {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
             p.map_tried = true;
@@ -66,11 +59,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cx = sift_f2agg_mcxt_create(
-            ptr::null_mut(),
-            c"sift f2 unnest parallel scan".as_ptr(),
-            err,
-        );
+        let cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 unnest parallel scan".as_ptr(), err);
         if cx.is_null() {
             return status_from_err(err);
         }
@@ -138,16 +127,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
             return SiftStatus::Ok;
         }
         sift_pg_base::guard::run_ffi(err, || {
-            u_pg_par_plan_scan(
-                p.heap,
-                p.index,
-                p.u.snap,
-                router.cast(),
-                bytes,
-                emit,
-                arg,
-                out,
-            )
+            u_pg_par_plan_scan(p.heap, p.index, p.u.snap, router.cast(), bytes, emit, arg, out)
         })
     }
 }
@@ -170,9 +150,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         }
         let lk = if is_stream {
             let mut out = ptr::null();
-            let st = sift_pg_base::guard::run_ffi(err, || {
-                u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out)
-            });
+            let st = sift_pg_base::guard::run_ffi(err, || u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out));
             if st != SiftStatus::Ok {
                 return st;
             }

@@ -4,9 +4,7 @@
 //! `ParView`, `OfferView`, and `ScanBatchView` turns downstream pointer
 //! arithmetic and null checks into safe Rust slice/option operations.
 
-use crate::preagg::core::abi::{
-    CSiftAggPreagg, CSiftPartTailView, CSiftPlanSnapshot, CSiftPreaggStored,
-};
+use crate::preagg::core::abi::{CSiftAggPreagg, CSiftPartTailView, CSiftPlanSnapshot, CSiftPreaggStored};
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::live::CLiveGranMap;
 use crate::preagg::time::CSiftPreaggQual;
@@ -66,12 +64,7 @@ impl<'a> F2PlanView<'a> {
                 opt_slice(plan.tails, n),
             )
         };
-        Self {
-            raw: plan,
-            partitions,
-            partlists,
-            tails,
-        }
+        Self { raw: plan, partitions, partlists, tails }
     }
 
     #[inline]
@@ -185,20 +178,10 @@ impl<'a> ParView<'a> {
                 vet,
                 opt_slice(par.agg_leaf.cast_const(), naggs),
                 opt_slice(par.quals.cast_const(), par.nquals.max(0) as usize),
-                opt_slice(
-                    par.stored_quals.cast_const(),
-                    par.stored_nquals.max(0) as usize,
-                ),
+                opt_slice(par.stored_quals.cast_const(), par.stored_nquals.max(0) as usize),
             )
         };
-        Self {
-            raw: par,
-            spec,
-            vet,
-            agg_leaves,
-            quals,
-            stored_quals,
-        }
+        Self { raw: par, spec, vet, agg_leaves, quals, stored_quals }
     }
 
     #[inline]
@@ -242,9 +225,7 @@ impl<'a> ParView<'a> {
 
     #[inline]
     pub fn key_leaves(&self) -> &'a [c_int] {
-        let nkeys = self.spec.map_or(0, |s| {
-            (s.nkeys.max(0) as usize).min(self.raw.key_leaf.len())
-        });
+        let nkeys = self.spec.map_or(0, |s| (s.nkeys.max(0) as usize).min(self.raw.key_leaf.len()));
         &self.raw.key_leaf[..nkeys]
     }
 
@@ -587,16 +568,12 @@ impl<'a> ScanBatchView<'a> {
 
     #[inline]
     pub fn is_live(&self, row: usize) -> bool {
-        self.live
-            .get(row >> 6)
-            .is_some_and(|w| ((*w >> (row & 63)) & 1) != 0)
+        self.live.get(row >> 6).is_some_and(|w| ((*w >> (row & 63)) & 1) != 0)
     }
 
     #[inline]
     pub fn is_maybe(&self, row: usize) -> bool {
-        self.maybe
-            .get(row >> 6)
-            .is_some_and(|w| ((*w >> (row & 63)) & 1) != 0)
+        self.maybe.get(row >> 6).is_some_and(|w| ((*w >> (row & 63)) & 1) != 0)
     }
 
     #[inline]

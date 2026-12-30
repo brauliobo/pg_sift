@@ -25,18 +25,10 @@ pub unsafe fn sift_rs_cddir_apply_tail_anchor(
         return;
     };
     let upd = chain::cddir_apply_tail_anchor(
-        chain::AnchorXidState {
-            flags: a.flags,
-            min_xid: a.min_xid,
-            max_xid: a.max_xid,
-        },
+        chain::AnchorXidState { flags: a.flags, min_xid: a.min_xid, max_xid: a.max_xid },
         dblk,
         ntot,
-        chain::AnchorXidState {
-            flags: rec_flags,
-            min_xid: rec_min_xid,
-            max_xid: rec_max_xid,
-        },
+        chain::AnchorXidState { flags: rec_flags, min_xid: rec_min_xid, max_xid: rec_max_xid },
     );
     a.delta_head_blkno = upd.delta_head_blkno;
     a.npages = upd.npages;
@@ -55,17 +47,11 @@ pub use chain::stage_plan_record_flags as sift_rs_stage_plan_record_flags;
 pub fn sift_rs_mc_gens_new() -> *mut c_void {
     Box::into_raw(Box::new(McGenTracker::<*mut c_void>::new())).cast()
 }
-pub unsafe fn sift_rs_mc_gens_find(
-    ptr: *mut McGenTracker<*mut c_void>,
-    part_gen: u64,
-    granule_id: u32,
-) -> *mut c_void {
+pub unsafe fn sift_rs_mc_gens_find(ptr: *mut McGenTracker<*mut c_void>, part_gen: u64, granule_id: u32) -> *mut c_void {
     let Some(tr) = (unsafe { ptr.as_mut() }) else {
         return core::ptr::null_mut();
     };
-    tr.find_and_bump(part_gen, granule_id)
-        .copied()
-        .unwrap_or(core::ptr::null_mut())
+    tr.find_and_bump(part_gen, granule_id).copied().unwrap_or(core::ptr::null_mut())
 }
 pub unsafe fn sift_rs_mc_gens_insert(
     ptr: *mut McGenTracker<*mut c_void>,
@@ -85,14 +71,9 @@ pub unsafe fn sift_rs_mc_gens_snapshot(
     cap: c_int,
 ) -> c_int {
     let cap_n = cap.max(0) as usize;
-    let (Some(tr), pgs, cols, mgs) = (unsafe {
-        (
-            ptr.cast::<McGenTracker<*mut c_void>>().as_ref(),
-            pg_out,
-            opt_slice_mut(col_out, cap_n),
-            mg_out,
-        )
-    }) else {
+    let (Some(tr), pgs, cols, mgs) =
+        (unsafe { (ptr.cast::<McGenTracker<*mut c_void>>().as_ref(), pg_out, opt_slice_mut(col_out, cap_n), mg_out) })
+    else {
         return 0;
     };
     let items = tr.as_slice();

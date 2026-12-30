@@ -41,9 +41,8 @@ struct VetRow {
     row: u16,
 }
 use crate::leaf::{
-    sift_r3_vet_fetch_blkoff, sift_r3_vet_fetch_ctid, sift_r3_vet_is_mvcc,
-    sift_r3_vet_prefetch_block, sift_r3_vet_prefetch_dist, sift_r3_vet_vm_all_visible,
-    sift_r3_vet_vm_trusted,
+    sift_r3_vet_fetch_blkoff, sift_r3_vet_fetch_ctid, sift_r3_vet_is_mvcc, sift_r3_vet_prefetch_block,
+    sift_r3_vet_prefetch_dist, sift_r3_vet_vm_all_visible, sift_r3_vet_vm_trusted,
 };
 pub unsafe fn sift_agg_vet_fence(
     v: *mut CSiftAggVet,
@@ -94,11 +93,7 @@ unsafe fn collect_dirty(
                     }
                 }
                 if !skip {
-                    dirty[ndirty] = VetRow {
-                        blk: (addr >> 16) as u32,
-                        off: addr as u16,
-                        row: r as u16,
-                    };
+                    dirty[ndirty] = VetRow { blk: (addr >> 16) as u32, off: addr as u16, row: r as u16 };
                     ndirty += 1;
                 }
             }
@@ -143,16 +138,7 @@ pub struct SiftRsAggVetMaskArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_agg_vet_mask(
-    SiftRsAggVetMaskArgs {
-        v,
-        tid,
-        off,
-        why,
-        n,
-        bs,
-        active_out,
-        err,
-    }: SiftRsAggVetMaskArgs,
+    SiftRsAggVetMaskArgs { v, tid, off, why, n, bs, active_out, err }: SiftRsAggVetMaskArgs,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
@@ -160,11 +146,7 @@ pub unsafe fn sift_rs_agg_vet_mask(
                 let (v_ref, bs_ref) = (&mut *v, &mut *bs);
                 let n_usize = n.max(0) as usize;
                 let words = n_usize.div_ceil(64);
-                let mut dirty = [VetRow {
-                    blk: 0,
-                    off: 0,
-                    row: 0,
-                }; VEC_LEN];
+                let mut dirty = [VetRow { blk: 0, off: 0, row: 0 }; VEC_LEN];
                 let mut active = 0u16;
                 for w in 0..words {
                     active += bs_ref.mask[w].count_ones() as u16;
@@ -309,17 +291,7 @@ unsafe fn tid_mask_inner(
     }
 }
 pub unsafe fn sift_rs_agg_tid_mask(
-    SiftRsAggTidMaskArgs {
-        v,
-        lo,
-        hi,
-        tid,
-        off,
-        n,
-        bs,
-        active_out,
-        err,
-    }: SiftRsAggTidMaskArgs,
+    SiftRsAggTidMaskArgs { v, lo, hi, tid, off, n, bs, active_out, err }: SiftRsAggTidMaskArgs,
 ) -> SiftStatus {
     unsafe { crate::common::status(tid_mask_inner(v, lo, hi, tid, off, n, bs, active_out), err) }
 }

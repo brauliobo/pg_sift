@@ -6,15 +6,12 @@ use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::corrupt_index;
-use crate::wbuf::read::{
-    wbuf_decode_row_impl, wbuf_load_heads_impl, wbuf_open_impl, wbuf_read_lane_impl,
-};
+use crate::wbuf::read::{wbuf_decode_row_impl, wbuf_load_heads_impl, wbuf_open_impl, wbuf_read_lane_impl};
 use crate::wbuf::{
-    INVALID_XID, RawRecC, SIFT_COL_FORMAT_KINDS, SIFT_LANES, SiftCWbufReaderC, SiftSegEntryC,
-    WbufLaneC, XST_ABORTED, XST_COMMITTED, XST_OPEN, block_sb, cbatch_add_try, cbatch_create_try,
-    cbatch_reset_try, key_block, key_from_tid, tuplesort_begin_try, tuplesort_end_try,
-    tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try, wbuf_xst_of,
-    xid_follows,
+    INVALID_XID, RawRecC, SIFT_COL_FORMAT_KINDS, SIFT_LANES, SiftCWbufReaderC, SiftSegEntryC, WbufLaneC, XST_ABORTED,
+    XST_COMMITTED, XST_OPEN, block_sb, cbatch_add_try, cbatch_create_try, cbatch_reset_try, key_block, key_from_tid,
+    tuplesort_begin_try, tuplesort_end_try, tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try,
+    tuplesort_sort_try, wbuf_xst_of, xid_follows,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -56,8 +53,7 @@ fn note_inserter(s: &mut SiftCWbufStreamC, xmin: u32, st: u8) {
         return;
     }
     let bad = (st != XST_COMMITTED && st != XST_OPEN)
-        || (st == XST_OPEN
-            && !unsafe { crate::core::xstamp::sift_xwait_note((&raw mut s.xwait), xmin) });
+        || (st == XST_OPEN && !unsafe { crate::core::xstamp::sift_xwait_note((&raw mut s.xwait), xmin) });
     if bad {
         s.xbad = true;
         s.xwait.top = INVALID_XID;
@@ -93,10 +89,7 @@ fn stream_rewind_impl(s: &mut SiftCWbufStreamC) -> Result<(), SiftError> {
         tuplesort_rescan_try(s.ts)
     }
 }
-unsafe fn stream_next_impl(
-    s: &mut SiftCWbufStreamC,
-    b: *mut SiftColBatchC,
-) -> Result<bool, SiftError> {
+unsafe fn stream_next_impl(s: &mut SiftCWbufStreamC, b: *mut SiftColBatchC) -> Result<bool, SiftError> {
     unsafe {
         let mut cur = if !s.ahead.is_null() {
             let p = s.ahead;
@@ -169,8 +162,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
         let cx = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer stream")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut SiftCWbufStreamC, SiftError> {
-            let s_ptr =
-                pg_alloc(cx, size_of::<SiftCWbufStreamC>(), 8, true)? as *mut SiftCWbufStreamC;
+            let s_ptr = pg_alloc(cx, size_of::<SiftCWbufStreamC>(), 8, true)? as *mut SiftCWbufStreamC;
             let s = &mut *s_ptr;
             s.cx = cx;
             let budget = sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 2);
@@ -178,10 +170,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
             let work_kb = (budget / 2048).max(64) as i32;
             s.ts = tuplesort_begin_try(work_kb)?;
             s.xwait.top = INVALID_XID;
-            let mut lanes = [WbufLaneC {
-                blk: INVALID_BLOCK_NUMBER,
-                pos: 0,
-            }; SIFT_LANES];
+            let mut lanes = [WbufLaneC { blk: INVALID_BLOCK_NUMBER, pos: 0 }; SIFT_LANES];
             crate::core::misc_state::wbuf_xst_forget();
             wbuf_load_heads_impl(&mut *s.r)?;
             let mut rec_buf = Vec::<u8>::with_capacity(256);
@@ -202,10 +191,8 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                     let seq = s.seq;
                     s.seq = s.seq.wrapping_add(1);
                     rec_buf.extend_from_slice(&seq.to_be_bytes());
-                    let tid_bytes = crate::guard::opt_slice(
-                        (&raw const rec.tid).cast::<u8>(),
-                        size_of::<CItemPointerData>(),
-                    );
+                    let tid_bytes =
+                        crate::guard::opt_slice((&raw const rec.tid).cast::<u8>(), size_of::<CItemPointerData>());
                     rec_buf.extend_from_slice(tid_bytes);
                     rec_buf.extend_from_slice(&rec.xmin.to_ne_bytes());
                     if rec.len > 0 {
@@ -250,8 +237,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
 ) -> Result<(), SiftError> {
     unsafe {
         let nb = sref.nbatches.max(0) as usize;
-        let arr = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
-            as *mut *mut SiftColBatchC;
+        let arr = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
         for i in 0..nb {
             let b = cbatch_create_try(mcxt, (*sref.r).schema)?;
             *arr.add(i) = b;

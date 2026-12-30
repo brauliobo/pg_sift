@@ -3,8 +3,7 @@ use crate::consts::SIFT_GPU_ON;
 use crate::gpu::vk::abi::{SiftVk, SiftVkSeat};
 use crate::gpu::vk::cache::sift_vk_release;
 use crate::gpu::vk::mem::{
-    sift_vk_caps, sift_vk_seat_close, sift_vk_seat_follow, sift_vk_set_account,
-    sift_vk_set_host_budget,
+    sift_vk_caps, sift_vk_seat_close, sift_vk_seat_follow, sift_vk_set_account, sift_vk_set_host_budget,
 };
 use crate::host::{sift_cache_register, sift_cache_tick, sift_xact_callback};
 use crate::pg::externs::work_mem;
@@ -15,8 +14,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicI64, AtomicU8, Ordering};
 use sift_gpu::worker_proto::local_host_budget;
 use sift_pg_base::abi::consts::{
-    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT,
-    XACT_EVENT_PREPARE,
+    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PREPARE,
 };
 use sift_pg_base::pg::externs::on_proc_exit;
 struct LocalDevice {
@@ -96,11 +94,7 @@ unsafe extern "C" fn local_oldest(_ctx: *mut c_void) -> u64 {
             return u64::MAX;
         }
         let caps = sift_vk_caps(dev.seat.vk);
-        if !caps.is_null() && (*caps).cache_bytes > 0 {
-            dev.tick
-        } else {
-            u64::MAX
-        }
+        if !caps.is_null() && (*caps).cache_bytes > 0 { dev.tick } else { u64::MAX }
     })
 }
 unsafe extern "C" fn local_evict_one(_ctx: *mut c_void) -> bool {
@@ -118,8 +112,7 @@ fn copy_err_to_static(err: &[c_char; 200]) -> *const c_char {
 }
 pub unsafe fn sift_gpu_local_open(why: &mut *const c_char) -> *mut SiftVk {
     unsafe {
-        let (wm, mode, dev_name, cache_mb) =
-            (work_mem, sift_gpu_mode, sift_gpu_device, sift_gpu_cache_mb);
+        let (wm, mode, dev_name, cache_mb) = (work_mem, sift_gpu_mode, sift_gpu_device, sift_gpu_cache_mb);
         let host_budget = local_host_budget(wm);
         let cache_bytes = (cache_mb.max(0) as u64) << 20;
         LOCAL.with(|cell| {

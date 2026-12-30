@@ -127,9 +127,7 @@ pub fn check_live_cube_supported(
         || has_cond_stream
         || (cd_nsketches != 0 && reads_sketches)
         || (elem_pf != 0
-            && (cd_ndistinct > 0
-                || (cd_flags & SIFT_PCUBE_ELEMENTS) == 0
-                || (cd_flags & SIFT_PCUBE_PER_FACT) == 0))
+            && (cd_ndistinct > 0 || (cd_flags & SIFT_PCUBE_ELEMENTS) == 0 || (cd_flags & SIFT_PCUBE_PER_FACT) == 0))
     {
         return Some(1);
     }
@@ -158,15 +156,9 @@ pub fn compute_live_overlay_reserve(
 ) -> (usize, usize) {
     let total_cells = (gran_ncells as usize).saturating_add(usize::from(add));
     let bytes = total_cells.saturating_mul(cell_size);
-    let cells_reserve = if work_cap_sufficient {
-        0
-    } else {
-        bytes.saturating_mul(2)
-    };
+    let cells_reserve = if work_cap_sufficient { 0 } else { bytes.saturating_mul(2) };
     let idx_reserve = (gran_ncells as usize).saturating_mul(16 + cell_ndist.saturating_mul(8));
-    let row_reserve = usize::from(n_rows)
-        .saturating_mul(ndims + nmeasures + ndistinct)
-        .saturating_mul(9);
+    let row_reserve = usize::from(n_rows).saturating_mul(ndims + nmeasures + ndistinct).saturating_mul(9);
     let reserve = masks_bytes
         .saturating_add(gcx_alloc)
         .saturating_add(gd_data_len)

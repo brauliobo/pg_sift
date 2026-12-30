@@ -1,7 +1,5 @@
 pub(crate) use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
-use crate::f2::scope::common::{
-    Datum, Oid, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, read_spec_info,
-};
+use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, read_spec_info};
 use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -107,11 +105,7 @@ pub(crate) fn table_tuple_hash(
         } else {
             unsafe { pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j]) }?
         };
-        hash = mix_hash_component(
-            hash,
-            h,
-            ((j + 1) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
-        );
+        hash = mix_hash_component(hash, h, ((j + 1) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     }
     Ok(hash)
 }
@@ -128,9 +122,7 @@ pub(crate) fn table_tuple_eq(
             if tbl.ikeys[base + j] != ik[j] {
                 return Ok(false);
             }
-        } else if !unsafe {
-            pg_lookup_text_eq(pg_ctx.cast(), tbl.key_coll[j], tbl.tkeys[base + j], tk[j])
-        }? {
+        } else if !unsafe { pg_lookup_text_eq(pg_ctx.cast(), tbl.key_coll[j], tbl.tkeys[base + j], tk[j]) }? {
             return Ok(false);
         }
     }
@@ -165,12 +157,7 @@ fn table_insert(
             if tbl.used[i] == 0 {
                 continue;
             }
-            let h0 = table_tuple_hash(
-                pg_ctx,
-                tbl,
-                &tbl.ikeys[i * nk..(i + 1) * nk],
-                &tbl.tkeys[i * nk..(i + 1) * nk],
-            )?;
+            let h0 = table_tuple_hash(pg_ctx, tbl, &tbl.ikeys[i * nk..(i + 1) * nk], &tbl.tkeys[i * nk..(i + 1) * nk])?;
             let mut h = (h0 as usize) & nmask;
             while nused[h] != 0 {
                 h = (h + 1) & nmask;
@@ -244,14 +231,11 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;
         let nmap = info.nmap_active.max(0) as usize;
-        let mut used_bytes =
-            size_of::<LookupState>() + nlookups * size_of::<LookupTable>() + nlg * 32;
+        let mut used_bytes = size_of::<LookupState>() + nlookups * size_of::<LookupTable>() + nlg * 32;
         let mut map_key_datums = vec![0usize; if info.map_each { nmap } else { 0 }];
         if info.map_each && nmap > 0 {
             used_bytes += nmap * size_of::<Datum>();
-            if let Err(e) =
-                pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr())
-            {
+            if let Err(e) = pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr()) {
                 pg_lookup_ctx_free(pg_ctx.cast());
                 return Err(e);
             }
@@ -260,9 +244,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         let mut tables = Vec::with_capacity(nlookups);
         let mut failed = false;
         for k in 0..nlookups {
-            let spec = spec_v
-                .and_then(|v| v.lookup_join_spec(k))
-                .unwrap_or_default();
+            let spec = spec_v.and_then(|v| v.lookup_join_spec(k)).unwrap_or_default();
             let nk = spec.nkeys.max(0) as usize;
             let no = spec.nout.max(0) as usize;
             let cap = 16usize;
@@ -301,11 +283,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             let mut tk = [0usize; SCOPE_LOOKUP_MAX_KEYS];
             let mut ov = vec![0usize; no];
             let mut on = vec![false; no];
-            let mk_ptr = if map_key_datums.is_empty() {
-                ptr::null()
-            } else {
-                map_key_datums.as_ptr()
-            };
+            let mk_ptr = if map_key_datums.is_empty() { ptr::null() } else { map_key_datums.as_ptr() };
             loop {
                 if let Err(e) = crate::f2::scope::common::check_interrupts_rs() {
                     pg_lookup_ctx_free(pg_ctx.cast());
@@ -338,17 +316,8 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                             failed = true;
                             break;
                         }
-                        match table_insert(
-                            pg_ctx,
-                            &mut tbl,
-                            &mut used_bytes,
-                            budget,
-                            &ik,
-                            &tk,
-                            &ov,
-                            &on,
-                        )
-                        .map_err(|e| Err(e))
+                        match table_insert(pg_ctx, &mut tbl, &mut used_bytes, budget, &ik, &tk, &ov, &on)
+                            .map_err(|e| Err(e))
                         {
                             Ok(true) => {}
                             Ok(false) => {
@@ -378,11 +347,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         }
         let mut group_specs = Vec::with_capacity(nlg);
         for s in 0..nlg {
-            group_specs.push(
-                spec_v
-                    .and_then(|v| v.lookup_group_spec(s))
-                    .unwrap_or_default(),
-            );
+            group_specs.push(spec_v.and_then(|v| v.lookup_group_spec(s)).unwrap_or_default());
         }
         let mut group_null_val = vec![0usize; nlg];
         let mut group_null_isnull = vec![false; nlg];

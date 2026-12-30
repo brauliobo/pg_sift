@@ -20,16 +20,10 @@ pub type Phase1Fn = unsafe extern "C" fn(
     *mut u32,
     *mut sift_pg_core::sys::runtime::shm_par::CShmErr,
 ) -> bool;
-pub type PrepareFn = unsafe extern "C" fn(
-    *mut c_void,
-    c_int,
-    *mut sift_pg_core::sys::runtime::shm_par::CShmErr,
-) -> bool;
-pub type SealFn = unsafe extern "C" fn(
-    *mut c_void,
-    *mut u32,
-    *mut sift_pg_core::sys::runtime::shm_par::CShmErr,
-) -> bool;
+pub type PrepareFn =
+    unsafe extern "C" fn(*mut c_void, c_int, *mut sift_pg_core::sys::runtime::shm_par::CShmErr) -> bool;
+pub type SealFn =
+    unsafe extern "C" fn(*mut c_void, *mut u32, *mut sift_pg_core::sys::runtime::shm_par::CShmErr) -> bool;
 pub type Phase2Fn = unsafe extern "C" fn(
     *mut c_void,
     c_int,

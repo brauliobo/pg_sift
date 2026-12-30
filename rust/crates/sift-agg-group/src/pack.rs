@@ -34,11 +34,7 @@ pub fn inline_pack_key(widths: &[u8], shifts: &[u8], vals: &[i64], nulls: u64) -
     for i in 0..vals.len() {
         if ((nulls >> i) & 1) == 0 {
             let w = widths[i];
-            let m = if w == 8 {
-                u64::MAX
-            } else {
-                (1u64 << (u32::from(w) * 8)) - 1
-            };
+            let m = if w == 8 { u64::MAX } else { (1u64 << (u32::from(w) * 8)) - 1 };
             v |= u128::from((vals[i] as u64) & m) << u32::from(shifts[i]);
         }
     }
@@ -50,13 +46,7 @@ pub fn inline_pack_key(widths: &[u8], shifts: &[u8], vals: &[i64], nulls: u64) -
 /// Extracts key `idx` from a packed 16-byte inline key; returns `None` if NULL.
 #[inline]
 #[must_use]
-pub const fn inline_pack_get(
-    width: u8,
-    shift: u8,
-    signed: bool,
-    u64s: [u64; 2],
-    idx: usize,
-) -> Option<i64> {
+pub const fn inline_pack_get(width: u8, shift: u8, signed: bool, u64s: [u64; 2], idx: usize) -> Option<i64> {
     if ((u64s[1] >> (32 + idx)) & 1) != 0 {
         return None;
     }

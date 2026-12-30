@@ -6,8 +6,8 @@ use crate::f2::preagg::derived::demand::{
 };
 use crate::f2::preagg::derived_maint_api::maint_step::sift_derived_needs_refresh;
 use crate::preagg::pdl::derived_am::{
-    call_ops_base_error, call_ops_covers, derived_base_name_ptr, derived_ops_rs,
-    derived_refresh_mode_rs, derived_request_rs,
+    call_ops_base_error, call_ops_covers, derived_base_name_ptr, derived_ops_rs, derived_refresh_mode_rs,
+    derived_request_rs,
 };
 use crate::preagg::pdl::lookup_ddl::list_lookup_option_ptr;
 use crate::preagg::pdl::preagg::preagg_index_granularity_rs;
@@ -90,9 +90,7 @@ pub(super) fn required_columns(
             out.push_str(", ");
         }
         if att > 0 {
-            let attname = sift_pdl_attname(heap.cast(), (att - 1) as usize)
-                .cast_mut()
-                .cast::<u8>();
+            let attname = sift_pdl_attname(heap.cast(), (att - 1) as usize).cast_mut().cast::<u8>();
             let qa_a = sift_pdl_pg_quote_identifier(attname.cast())?;
             out.push_str(unsafe { cstr_to_str(qa_a) });
         } else {
@@ -128,69 +126,44 @@ pub(super) fn covering(
         }
         let mut peek = CPdlMetaPeek::default();
         sift_pdl_pg_meta_peek_format(base.rel.cast(), (&raw mut peek).cast())?;
-        let out_check = sift_pdl_pg_col_rel(
-            base.rel.cast(),
-            u64::from(peek.flags),
-            0,
-            0,
-            u64::from(base.rel != heap),
-        )?;
+        let out_check = sift_pdl_pg_col_rel(base.rel.cast(), u64::from(peek.flags), 0, 0, u64::from(base.rel != heap))?;
         if (peek.flags & PDL_META_QUARANTINED) != 0 || (base.rel != heap && out_check.2 != 0) {
             if let Some(r) = reject.as_deref_mut() {
                 let reason = if base.rel != heap {
                     let ra = sift_pdl_pg_col_rel(base.rel.cast(), 0, 0, 1, 0)?;
-                    if ra.0.is_null() {
-                        None
-                    } else {
-                        Some(format!("Quarantine reason: {}", cstr_to_str(ra.0.cast())))
-                    }
+                    if ra.0.is_null() { None } else { Some(format!("Quarantine reason: {}", cstr_to_str(ra.0.cast()))) }
                 } else {
                     None
                 };
                 r.code = PDL_ERR_OBJ_NOT_IN_STATE;
                 r.msg = Some(format!("base index \"{bname}\" is quarantined"));
                 r.detail = reason;
-                r.hint = Some(format!(
-                    "REINDEX INDEX {} puts it back in service.",
-                    index_ident_str(base.rel)?
-                ));
+                r.hint = Some(format!("REINDEX INDEX {} puts it back in service.", index_ident_str(base.rel)?));
             }
             return Ok(false);
         }
-        let set_rej = |r: &mut Option<&mut BaseReject>,
-                       code: u64,
-                       msg: String,
-                       detail: Option<String>,
-                       hint: Option<String>| {
-            if let Some(rej) = r.as_deref_mut() {
-                rej.code = code;
-                rej.msg = Some(msg);
-                rej.detail = detail;
-                rej.hint = hint;
-            }
-        };
+        let set_rej =
+            |r: &mut Option<&mut BaseReject>, code: u64, msg: String, detail: Option<String>, hint: Option<String>| {
+                if let Some(rej) = r.as_deref_mut() {
+                    rej.code = code;
+                    rej.msg = Some(msg);
+                    rej.detail = detail;
+                    rej.hint = hint;
+                }
+            };
         if peek.status == PDL_FMT_KNOWN && peek.major != PDL_FMT2_MAJOR {
-            let hint = format!(
-                "REINDEX INDEX CONCURRENTLY {} upgrades it to Format 2.",
-                index_ident_str(base.rel)?
-            );
+            let hint = format!("REINDEX INDEX CONCURRENTLY {} upgrades it to Format 2.", index_ident_str(base.rel)?);
             set_rej(
                 &mut reject,
                 PDL_ERR_OBJ_NOT_IN_STATE,
-                format!(
-                    "base index \"{bname}\" is Format {}.{}, not Format 2",
-                    peek.major, peek.minor
-                ),
+                format!("base index \"{bname}\" is Format {}.{}, not Format 2", peek.major, peek.minor),
                 None,
                 Some(hint),
             );
             return Ok(false);
         }
         if peek.status != PDL_FMT_KNOWN {
-            let hint = format!(
-                "REINDEX INDEX {} rebuilds it in Format 2.",
-                index_ident_str(base.rel)?
-            );
+            let hint = format!("REINDEX INDEX {} rebuilds it in Format 2.", index_ident_str(base.rel)?);
             set_rej(
                 &mut reject,
                 PDL_ERR_OBJ_NOT_IN_STATE,
@@ -220,13 +193,11 @@ pub(super) fn covering(
                 if imp == 0 {
                     if let Some(r) = reject.as_deref_mut() {
                         r.code = PDL_ERR_INVALID_OBJ_DEF;
-                        r.msg = Some(format!(
-                            "base index \"{bname}\" does not cover the derived index predicate"
-                        ));
+                        r.msg = Some(format!("base index \"{bname}\" does not cover the derived index predicate"));
                         r.detail = Some(
-                        "The base index predicate must imply every row that satisfies the derived index predicate."
-                            .to_owned(),
-                    );
+                            "The base index predicate must imply every row that satisfies the derived index predicate."
+                                .to_owned(),
+                        );
                     }
                     return Ok(false);
                 }
@@ -251,10 +222,8 @@ pub(super) fn covering(
         if !((*ops).covers).is_null() && !call_ops_covers(ops, index, base)? {
             if let Some(r) = reject.as_deref_mut() {
                 r.code = PDL_ERR_INVALID_OBJ_DEF;
-                r.msg = Some(format!(
-                    "base index \"{bname}\" does not cover derived index \"{}\"",
-                    rel_name(index.cast())
-                ));
+                r.msg =
+                    Some(format!("base index \"{bname}\" does not cover derived index \"{}\"", rel_name(index.cast())));
                 r.detail = Some(format!(
                     "The base must store {} and cover every row that satisfies the derived index predicate.",
                     required_columns(heap.cast(), base.required.cast(), ptr::null())?
@@ -276,19 +245,14 @@ pub(super) fn order_prefix(index: *const sift_abi::HostRel, base: &CDerivedBase)
     let kcols = sift_pdl_store_keys(store);
     unsafe { sift_derived_order_prefix(n, indkey, indopt, sflags, kcols, base.leaf) }
 }
-pub(crate) fn derived_base_oid_rs(
-    heap: *mut sift_abi::HostRel,
-    indexoid: u32,
-) -> Result<u32, SiftError> {
+pub(crate) fn derived_base_oid_rs(heap: *mut sift_abi::HostRel, indexoid: u32) -> Result<u32, SiftError> {
     if rel_am(heap.cast()) == sift_pdl_tbl_am() {
         return Ok(rel_oid(heap.cast()));
     }
     let a = sift_pdl_pg_find_base(heap.cast(), u64::from(indexoid))?;
     Ok(a as u32)
 }
-pub(super) fn required_attrs(
-    index: *mut sift_abi::HostRel,
-) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
+pub(super) fn required_attrs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
     let attrs = sift_pdl_pg_pull_varattnos(pr.cast(), ptr::null_mut())?;
     let ex = sift_pdl_pg_relation_get_index_expressions(index.cast())?;
@@ -324,12 +288,7 @@ pub(crate) fn derived_bound_rs(
     index: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
 ) -> Result<CDerivedBase, SiftError> {
-    let mut base = CDerivedBase {
-        rel,
-        store: ptr::null_mut(),
-        leaf: ptr::null_mut(),
-        required: ptr::null_mut(),
-    };
+    let mut base = CDerivedBase { rel, store: ptr::null_mut(), leaf: ptr::null_mut(), required: ptr::null_mut() };
     if !rel.is_null() {
         let natts = rel_natts(heap.cast());
         base.required = required_attrs(index)?.cast();
@@ -359,22 +318,14 @@ pub(crate) fn derived_bind_rs(
     }
     Ok(base)
 }
-pub(crate) fn derived_depend_rs(
-    index: *mut sift_abi::HostRel,
-    old: u32,
-    base: *mut u8,
-) -> Result<(), SiftError> {
+pub(crate) fn derived_depend_rs(index: *mut sift_abi::HostRel, old: u32, base: *mut u8) -> Result<(), SiftError> {
     let target = rel_oid(base.cast());
     let kind = rel_kind(base.cast());
     if old == target || (kind != PDL_RELKIND_INDEX && kind != PDL_RELKIND_PART_INDEX) {
         return Ok(());
     }
     sift_pdl_pg_lock_relation(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
-    sift_pdl_pg_base_dependencies(
-        u64::from(rel_oid(index.cast())),
-        u64::from(old),
-        u64::from(target),
-    )
+    sift_pdl_pg_base_dependencies(u64::from(rel_oid(index.cast())), u64::from(old), u64::from(target))
 }
 pub(crate) fn derived_base_names_rs(name: *const c_char) -> Result<*mut c_void, SiftError> {
     if name.is_null() {
@@ -385,19 +336,14 @@ pub(crate) fn derived_base_names_rs(name: *const c_char) -> Result<*mut c_void, 
     if a.1 == 0 || names.is_null() || list_len(names.cast()) > 2 {
         ereport_err(
             PDL_ERR_INVALID_PARAM,
-            &format!("invalid base index name: \"{}\"", unsafe {
-                cstr_to_str(name)
-            }),
+            &format!("invalid base index name: \"{}\"", unsafe { cstr_to_str(name) }),
             None,
             None,
         )?;
     }
     Ok(names.cast())
 }
-pub(crate) fn derived_named_base_rs(
-    heap: *mut sift_abi::HostRel,
-    name: *const c_char,
-) -> Result<u32, SiftError> {
+pub(crate) fn derived_named_base_rs(heap: *mut sift_abi::HostRel, name: *const c_char) -> Result<u32, SiftError> {
     let names = derived_base_names_rs(name)?;
     let nlen = list_len(names.cast());
     let schema = if nlen == 2 {
@@ -440,10 +386,7 @@ pub(crate) fn derived_named_base_rs(
     list_free_pg(heaps.cast())?;
     Ok(base)
 }
-pub(crate) fn derived_partition_base_rs(
-    base: u32,
-    heap: *mut sift_abi::HostRel,
-) -> Result<u32, SiftError> {
+pub(crate) fn derived_partition_base_rs(base: u32, heap: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     if base == 0 {
         return Ok(0);
     }
@@ -474,10 +417,7 @@ pub(crate) fn derived_partition_base_rs(
     list_free_pg(indexes.cast())?;
     Ok(result)
 }
-pub(crate) fn derived_base_close_rs(
-    base: &mut CDerivedBase,
-    heap: *mut sift_abi::HostRel,
-) -> Result<(), SiftError> {
+pub(crate) fn derived_base_close_rs(base: &mut CDerivedBase, heap: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     if !base.rel.is_null() && base.rel != heap {
         sift_pdl_pg_relation_close(base.rel.cast(), PDL_ACCESS_SHARE_LOCK)?;
     }
@@ -485,18 +425,17 @@ pub(crate) fn derived_base_close_rs(
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_preagg_pdl_pg_derived_bind: sift_pg_base::FnTable<12> =
-    sift_pg_base::FnTable([
-        sync::sift_derived_base_close as *const (),
-        sync::sift_derived_identity as *const (),
-        sync::sift_derived_localize_base as *const (),
-        sync::sift_derived_set_options as *const (),
-        sync::sift_derived_sync_index_partitions as *const (),
-        sync::sift_derived_sync_parent_depend as *const (),
-        choose::sift_am_oid_is_derived as *const (),
-        choose::sift_derived_base_of as *const (),
-        choose::sift_derived_base_oid as *const (),
-        choose::sift_derived_bind as *const (),
-        choose::sift_derived_bound as *const (),
-        choose::sift_derived_plan_base_oid as *const (),
-    ]);
+pub static sift_vtbl_f2_scope_preagg_pdl_pg_derived_bind: sift_pg_base::FnTable<12> = sift_pg_base::FnTable([
+    sync::sift_derived_base_close as *const (),
+    sync::sift_derived_identity as *const (),
+    sync::sift_derived_localize_base as *const (),
+    sync::sift_derived_set_options as *const (),
+    sync::sift_derived_sync_index_partitions as *const (),
+    sync::sift_derived_sync_parent_depend as *const (),
+    choose::sift_am_oid_is_derived as *const (),
+    choose::sift_derived_base_of as *const (),
+    choose::sift_derived_base_oid as *const (),
+    choose::sift_derived_bind as *const (),
+    choose::sift_derived_bound as *const (),
+    choose::sift_derived_plan_base_oid as *const (),
+]);

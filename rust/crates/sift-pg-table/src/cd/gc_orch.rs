@@ -1,6 +1,5 @@
 use crate::cd::api::{
-    sift_col_delta_compact_carry, sift_col_delta_compact_stream, sift_col_delta_freeze_plan,
-    sift_col_delta_sorted_gens,
+    sift_col_delta_compact_carry, sift_col_delta_compact_stream, sift_col_delta_freeze_plan, sift_col_delta_sorted_gens,
 };
 use crate::cd::api_io::sift_tbl_cd_fresh_entry_into;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
@@ -11,25 +10,21 @@ use crate::cd::compact::{
 use crate::cd::delta_events::sift_col_delta_fold_idx_reset;
 use crate::cd::dir_cov_pg::{CSiftExtent, sift_cddir_page_span};
 use crate::cd::fold::{CFoldDensity, CSiftColDeltaGc};
-use crate::cd::fold_engine::{
-    CGcOpArg, CPartDensityIn, sift_rs_cdfo_fold_gens_collect, sift_rs_cdfo_gc_run,
-};
+use crate::cd::fold_engine::{CGcOpArg, CPartDensityIn, sift_rs_cdfo_fold_gens_collect, sift_rs_cdfo_gc_run};
 use crate::cd::fold_orch::{
     FoldState, Trail, dummy_hz, fo_carry_plan, sift_pg_cd_corrupt_why, sift_pg_cd_entry_part_id,
-    sift_pg_cd_fill_density_in, sift_pg_cd_fo_commit_edit, sift_pg_cd_fo_hz_reinit,
-    sift_pg_cd_fo_prepare_check, sift_pg_cd_fold_due, sift_pg_cd_gc_commit_empty,
-    sift_pg_cd_gc_replace_segment, sift_pg_cd_hc_new_on_stack, sift_pg_cd_holdoff,
-    sift_pg_cd_manifest_read_cd, sift_pg_cd_manifest_read_parts, sift_pg_cd_part_lock,
-    sift_pg_cd_part_unlock, sift_pg_cd_read_next_fxid, sift_pg_cd_rel_is_index,
-    sift_pg_cd_xlog_pages_written, sift_tbl_cd_fo_finish, trail_free, trail_open,
-    trail_open_anchor, trail_page_cb, trail_read_blk_cb,
+    sift_pg_cd_fill_density_in, sift_pg_cd_fo_commit_edit, sift_pg_cd_fo_hz_reinit, sift_pg_cd_fo_prepare_check,
+    sift_pg_cd_fold_due, sift_pg_cd_gc_commit_empty, sift_pg_cd_gc_replace_segment, sift_pg_cd_hc_new_on_stack,
+    sift_pg_cd_holdoff, sift_pg_cd_manifest_read_cd, sift_pg_cd_manifest_read_parts, sift_pg_cd_part_lock,
+    sift_pg_cd_part_unlock, sift_pg_cd_read_next_fxid, sift_pg_cd_rel_is_index, sift_pg_cd_xlog_pages_written,
+    sift_tbl_cd_fo_finish, trail_free, trail_open, trail_open_anchor, trail_page_cb, trail_read_blk_cb,
 };
 #[cfg(feature = "testing")]
 use crate::cd::fold_orch::{sift_pg_cd_test_classify_bytes, trail_page_at_cb};
 use crate::cd::orch::{sift_col_delta_chain_out_begin, sift_col_delta_chain_out_seal};
 use crate::cd::trail::{
-    sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents,
-    sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_set_from,
+    sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents, sift_rs_trail_info,
+    sift_rs_trail_page_meta, sift_rs_trail_set_from,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use core::ffi::{c_char, c_int, c_void};
@@ -61,12 +56,7 @@ unsafe extern "C" fn count_page_cb(ctx: *mut c_void, page: *mut CSiftColDeltaBat
         crate::host::sift_col_delta_batch_free(page);
     }
 }
-unsafe fn gc_op_cb(
-    ctx: *mut c_void,
-    op: c_int,
-    a: *mut CGcOpArg,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn gc_op_cb(ctx: *mut c_void, op: c_int, a: *mut CGcOpArg, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if op == 12 {
             (*a).u64_a = sift_pg_cd_xlog_pages_written();
@@ -84,12 +74,7 @@ unsafe fn gc_op_cb(
                     sift_pg_cd_part_unlock(g.rel, g.pid, 0, true);
                     sift_pg_cd_part_unlock(g.rel, g.pid, 1, true);
                 } else if op == 4 {
-                    sift_tbl_cd_fresh_entry_into(
-                        g.rel.cast(),
-                        g.pid,
-                        g.klo,
-                        g.e.as_mut_ptr().cast(),
-                    );
+                    sift_tbl_cd_fresh_entry_into(g.rel.cast(), g.pid, g.klo, g.e.as_mut_ptr().cast());
                     arg.flag = trail_open(&mut g.t, g.rel, g.e.as_ptr().cast(), None);
                 } else if op == 5 {
                     trail_free(&mut g.t);
@@ -137,52 +122,27 @@ unsafe fn gc_op_cb(
                     sift_pg_base::guard::free_opt(db);
                     sift_pg_base::guard::free_opt(rl);
                 } else if op == 9 {
-                    let none = CSiftColDeltaAnchor {
-                        delta_head_blkno: u32::MAX,
-                        ..Default::default()
-                    };
-                    sift_pg_cd_gc_replace_segment(
-                        g.rel,
-                        g.e.as_ptr().cast(),
-                        g.t.rs,
-                        &g.src,
-                        &g.plan,
-                        &none,
-                    );
+                    let none = CSiftColDeltaAnchor { delta_head_blkno: u32::MAX, ..Default::default() };
+                    sift_pg_cd_gc_replace_segment(g.rel, g.e.as_ptr().cast(), g.t.rs, &g.src, &g.plan, &none);
                 } else if op == 10 {
                     let mut pages = 0;
-                    g.shrink_prefix = CSiftColDeltaAnchor {
-                        delta_head_blkno: u32::MAX,
-                        ..Default::default()
-                    };
+                    g.shrink_prefix = CSiftColDeltaAnchor { delta_head_blkno: u32::MAX, ..Default::default() };
                     let ndir = sift_rs_trail_info(g.t.rs.cast()).ndir;
                     if ndir > 1 {
                         let mut lo = 0;
                         let mut hi = 0;
                         let mut dir_pg: [c_char; 8192] = [0; 8192];
                         let blk0 = sift_rs_trail_dir_blk_at(g.t.rs.cast(), 0);
-                        let mut why =
-                            (g.t.reader.read_dir)(g.t.reader.ctx, blk0, dir_pg.as_mut_ptr());
+                        let mut why = (g.t.reader.read_dir)(g.t.reader.ctx, blk0, dir_pg.as_mut_ptr());
                         if why.is_null() {
-                            why = sift_cddir_page_span(
-                                dir_pg.as_ptr(),
-                                g.t.npages,
-                                true,
-                                &mut lo,
-                                &mut hi,
-                            );
+                            why = sift_cddir_page_span(dir_pg.as_ptr(), g.t.npages, true, &mut lo, &mut hi);
                         }
                         if !why.is_null() {
                             sift_pg_cd_corrupt_why(g.rel, why, g.pid);
                         }
                         sift_rs_trail_set_from(g.t.rs.cast(), lo);
-                        sift_pg_cd_manifest_read_cd(
-                            g.rel,
-                            g.e.as_ptr().cast(),
-                            &mut g.shrink_prefix,
-                        );
-                        g.shrink_prefix.delta_head_blkno =
-                            sift_rs_trail_dir_blk_at(g.t.rs.cast(), 1);
+                        sift_pg_cd_manifest_read_cd(g.rel, g.e.as_ptr().cast(), &mut g.shrink_prefix);
+                        g.shrink_prefix.delta_head_blkno = sift_rs_trail_dir_blk_at(g.t.rs.cast(), 1);
                         g.shrink_prefix.npages = lo as u16;
                         g.src.npages = hi - lo;
                         sift_col_delta_compact_plan_free(&mut g.plan);
@@ -241,29 +201,16 @@ pub unsafe fn cdfo_gc_run_rs(
             klo,
             e: [0; 256],
             t: crate::cd::fold_orch::Trail::default(),
-            src: CSiftColDeltaPageSource {
-                ctx: ptr::null_mut(),
-                npages: 0,
-                page: trail_page_cb,
-                skip: 0,
-            },
+            src: CSiftColDeltaPageSource { ctx: ptr::null_mut(), npages: 0, page: trail_page_cb, skip: 0 },
             plan: <CSiftColDeltaCompactPlan as sift_pg_base::zero::FromZeros>::new_zeroed(),
             parts: ptr::null_mut(),
             live: ptr::null_mut(),
             np: 0,
             hc: ptr::null_mut(),
-            hz: CSiftColDeltaHorizon {
-                ctx: ptr::null_mut(),
-                status: dummy_hz,
-            },
+            hz: CSiftColDeltaHorizon { ctx: ptr::null_mut(), status: dummy_hz },
             shrink_prefix: crate::cd::xlog::CSiftColDeltaAnchor::default(),
         };
-        sift_rs_cdfo_gc_run(
-            (&raw mut g).cast(),
-            gc_op_cb,
-            &mut (*out).gone,
-            &mut (*out).bytes_written,
-        )
+        sift_rs_cdfo_gc_run((&raw mut g).cast(), gc_op_cb, &mut (*out).gone, &mut (*out).bytes_written)
     }
 }
 pub unsafe fn cdfo_min_xid_rs(
@@ -295,23 +242,11 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
         sift_pg_cd_manifest_read_cd(rel, entry, &mut a);
         let mut t = crate::cd::fold_orch::Trail::default();
         let pid = sift_pg_cd_entry_part_id(entry.cast());
-        if (fs || sift_pg_cd_fold_due(rel, &a, entry.cast()))
-            && trail_open_anchor(&mut t, rel, pid, a, None)
-        {
-            let mut pin = vec![
-                CPartDensityIn {
-                    part_gen: 0,
-                    nbytes: 0,
-                    is_remote: false,
-                };
-                np.max(1) as usize
-            ];
+        if (fs || sift_pg_cd_fold_due(rel, &a, entry.cast())) && trail_open_anchor(&mut t, rel, pid, a, None) {
+            let mut pin = vec![CPartDensityIn { part_gen: 0, nbytes: 0, is_remote: false }; np.max(1) as usize];
             sift_pg_cd_fill_density_in(parts.cast(), np, pin.as_mut_ptr());
             let mut hc = ptr::null_mut();
-            let mut hz = CSiftColDeltaHorizon {
-                ctx: ptr::null_mut(),
-                status: dummy_hz,
-            };
+            let mut hz = CSiftColDeltaHorizon { ctx: ptr::null_mut(), status: dummy_hz };
             sift_pg_cd_hc_new_on_stack(hz_u64, &mut hc, &mut hz);
             let (rank_eng, nrank, why) = sift_rs_cdfo_fold_gens_collect(
                 t.rs,
@@ -330,11 +265,7 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
     Ok((ptr::null_mut(), 0))
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_tbl_cd_test_classify_entry(
-    rel: *mut HostRel,
-    e: *const c_void,
-    hz: CFullTransactionId,
-) -> i64 {
+pub unsafe fn sift_tbl_cd_test_classify_entry(rel: *mut HostRel, e: *const c_void, hz: CFullTransactionId) -> i64 {
     unsafe {
         let mut t = crate::cd::fold_orch::Trail::default();
         if !trail_open(&mut t, rel, e, None) {
@@ -436,12 +367,8 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
         }
         sift_pg_cd_fo_hz_reinit(f.hc.cast());
-        let mut src = CSiftColDeltaPageSource {
-            ctx: (&raw mut t).cast(),
-            npages: t.npages,
-            page: trail_page_cb,
-            skip: 0,
-        };
+        let mut src =
+            CSiftColDeltaPageSource { ctx: (&raw mut t).cast(), npages: t.npages, page: trail_page_cb, skip: 0 };
         let mut fl = f.nrecords;
         if !f.out.is_null() {
             let t_from = f.pre.npages - 1;
@@ -475,15 +402,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
                 f.out = sift_col_delta_chain_out_begin(f.rel.cast(), e, &mut f.new_anchor);
             }
             f.stripped = f.stripped.max(plan.stripped);
-            pl = fo_carry_plan(
-                f,
-                sift_pg_cd_entry_part_id(e.cast()),
-                out,
-                nout,
-                &plan,
-                &src,
-                next,
-            );
+            pl = fo_carry_plan(f, sift_pg_cd_entry_part_id(e.cast()), out, nout, &plan, &src, next);
             sift_rs_trail_set_from(t.rs.cast(), 0);
             sift_col_delta_compact_plan_free(&mut plan);
         }

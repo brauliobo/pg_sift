@@ -16,15 +16,14 @@ use sift_pg_f2_agg::preagg::dist::{
     sift_agg_preagg_find_dim_kind,
 };
 use sift_pg_f2_agg::preagg::elem::{
-    sift_agg_preagg_find_dim, sift_agg_preagg_find_dist, sift_agg_preagg_find_meas,
-    sift_agg_preagg_fn_map, sift_agg_preagg_fn_ok,
+    sift_agg_preagg_find_dim, sift_agg_preagg_find_dist, sift_agg_preagg_find_meas, sift_agg_preagg_fn_map,
+    sift_agg_preagg_fn_ok,
 };
 use sift_pg_f2_agg::preagg::elem_month::{
-    CSiftPreaggCubeDesc, CSiftPreaggMonthDaySplit, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
-    SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
-    sift_agg_preagg_cube_has_month_dim, sift_agg_preagg_cube_is_day_for_leaf,
-    sift_agg_preagg_cube_is_month_for_leaf, sift_agg_preagg_date_bounds_month_viable,
-    sift_agg_preagg_find_date_span,
+    CSiftPreaggCubeDesc, CSiftPreaggMonthDaySplit, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
+    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, sift_agg_preagg_cube_has_month_dim,
+    sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
+    sift_agg_preagg_date_bounds_month_viable, sift_agg_preagg_find_date_span,
 };
 use sift_pg_f2_agg::scan::chunk_filter::{
     SiftF2CfiltApplyResArgs, sift_f2_cfilt_apply_res, sift_f2_colview_decoded_bytes,
@@ -32,12 +31,9 @@ use sift_pg_f2_agg::scan::chunk_filter::{
 use sift_pg_f2_agg::scan::verdict::{sift_f2_scan_few_rows, sift_f2_scan_rows_to};
 use sift_pg_f2_agg::source::pred::sift_f2_str_cmp;
 use sift_pg_f2_agg::source::pred_ext::{SIFT_LIKE_NO, SIFT_LIKE_YES};
-use sift_pg_f2_agg::source::store_prune::{
-    CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold,
-};
+use sift_pg_f2_agg::source::store_prune::{CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
-    sift_f2_zone_verdict,
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
 };
 
 #[unsafe(no_mangle)]
@@ -51,13 +47,7 @@ pub extern "C" fn sift_host_alloc(
 ) -> *mut c_void {
     let layout = Layout::from_size_align(bytes.max(1), align.max(8)).unwrap();
     // SAFETY: valid non-zero layout.
-    let p = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let p = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     p.cast::<c_void>()
 }
 
@@ -84,11 +74,7 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
 
 #[test]
 fn store_prune_and_pred_ext_basics() {
-    let w = CSiftStoreTimeWindow {
-        r#use: true,
-        lo: 100,
-        hi: 200,
-    };
+    let w = CSiftStoreTimeWindow { r#use: true, lo: 100, hi: 200 };
     // SAFETY: `w` is a valid stack struct.
     unsafe {
         assert!(sift_store_time_may_hold(&w, true, 150, 250, false));
@@ -112,14 +98,8 @@ fn store_prune_and_pred_ext_basics() {
 fn str_cmp_and_bitmap_helpers() {
     // SAFETY: valid byte slices.
     unsafe {
-        assert_eq!(
-            sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abd".as_ptr().cast(), 3),
-            -1
-        );
-        assert_eq!(
-            sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abc".as_ptr().cast(), 3),
-            0
-        );
+        assert_eq!(sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abd".as_ptr().cast(), 3), -1);
+        assert_eq!(sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abc".as_ptr().cast(), 3), 0);
     }
 
     let bits = [0b1010_0001u64, 0u64];
@@ -202,14 +182,8 @@ fn preagg_cube_calendar_and_zone_bounds() {
     // SAFETY: `cd` is valid.
     unsafe {
         assert_eq!(sift_agg_preagg_find_dim(&cd, 5), 1);
-        assert_eq!(
-            sift_agg_preagg_find_dim_kind(&cd, 5, u32::from(SIFT_PDIM_DICT32)),
-            1
-        );
-        assert_eq!(
-            sift_agg_preagg_find_dim_kind(&cd, 5, u32::from(SIFT_PDIM_INT64)),
-            -1
-        );
+        assert_eq!(sift_agg_preagg_find_dim_kind(&cd, 5, u32::from(SIFT_PDIM_DICT32)), 1);
+        assert_eq!(sift_agg_preagg_find_dim_kind(&cd, 5, u32::from(SIFT_PDIM_INT64)), -1);
         assert_eq!(sift_agg_preagg_find_meas(&cd, 7), 0);
         assert_eq!(sift_agg_preagg_find_dist(&cd, 9), 0);
         assert!(sift_agg_preagg_cube_has_month_dim(&cd));
@@ -217,12 +191,7 @@ fn preagg_cube_calendar_and_zone_bounds() {
         assert!(!sift_agg_preagg_cube_is_day_for_leaf(&cd, 3));
     }
 
-    let modes = [
-        DIST_SRC_NONE,
-        DIST_SRC_DIM,
-        DIST_SRC_LIST,
-        DIST_SRC_ZONE_CONST,
-    ];
+    let modes = [DIST_SRC_NONE, DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_ZONE_CONST];
     // SAFETY: `modes` has 4 entries.
     let score = unsafe { sift_agg_preagg_dist_score(opt_slice(modes.as_ptr(), 4), 4) };
     assert_eq!(score, 30);
@@ -244,56 +213,31 @@ fn preagg_cube_calendar_and_zone_bounds() {
         xplen: 0,
         tag: 0,
     });
-    let preds =
-        [(SIFT_COL_CMP_GE, &vals[0]), (SIFT_COL_CMP_LE, &vals[1])].map(|(op, vals)| SiftColPred {
-            col: 0,
-            op,
-            nvals: 1,
-            vals,
-            collid: 0,
-            exc_pass: false,
-        });
+    let preds = [(SIFT_COL_CMP_GE, &vals[0]), (SIFT_COL_CMP_LE, &vals[1])].map(|(op, vals)| SiftColPred {
+        col: 0,
+        op,
+        nvals: 1,
+        vals,
+        collid: 0,
+        exc_pass: false,
+    });
     let mut split = CSiftPreaggMonthDaySplit::default();
     let (mut lo, mut hi, mut leaf) = (-1, -1, -1);
     let mut decided = false;
     // SAFETY: both predicates refer to the date column and live scalar values.
     unsafe {
-        assert!(sift_agg_preagg_find_date_span(
-            preds.as_ptr(),
-            2,
-            &schema,
-            &mut lo,
-            &mut hi,
-            &mut leaf,
-            &mut split
-        ));
+        assert!(sift_agg_preagg_find_date_span(preds.as_ptr(), 2, &schema, &mut lo, &mut hi, &mut leaf, &mut split));
         assert_eq!((lo, hi, leaf), (0, 1, 0));
         assert!(split.has_interior);
         assert_eq!(split.nboundary, 2);
         assert_eq!(split.interior_hi - split.interior_lo + 1, 60);
         assert!(sift_agg_map_month_day_split_ok(&split));
-        assert!(sift_agg_preagg_date_bounds_month_viable(
-            ptr::null(),
-            -1,
-            preds.as_ptr(),
-            2,
-            leaf,
-            true,
-            &mut decided
-        ));
+        assert!(sift_agg_preagg_date_bounds_month_viable(ptr::null(), -1, preds.as_ptr(), 2, leaf, true, &mut decided));
         assert!(decided);
     }
-    let zone = SiftZone {
-        min_bits: split.interior_lo as u64,
-        max_bits: split.interior_hi as u64,
-        nnull: 0,
-        flags: 0,
-    };
+    let zone = SiftZone { min_bits: split.interior_lo as u64, max_bits: split.interior_hi as u64, nnull: 0, flags: 0 };
     for pred in &preds {
         // SAFETY: the zone and predicate use the same integer date encoding.
-        assert_eq!(
-            unsafe { sift_f2_zone_verdict(&col, pred, &zone, 100, false, ptr::null_mut()) },
-            ZoneVerdict::ZAll
-        );
+        assert_eq!(unsafe { sift_f2_zone_verdict(&col, pred, &zone, 100, false, ptr::null_mut()) }, ZoneVerdict::ZAll);
     }
 }

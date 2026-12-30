@@ -12,11 +12,7 @@ pub fn utf8_char_len(bytes: &[u8]) -> usize {
             cont += (w & !(w << 1) & 0x8080_8080_8080_8080).count_ones() as usize;
         }
     }
-    cont += chunks
-        .remainder()
-        .iter()
-        .filter(|&&b| (b & 0xC0) == 0x80)
-        .count();
+    cont += chunks.remainder().iter().filter(|&&b| (b & 0xC0) == 0x80).count();
     bytes.len() - cont
 }
 
@@ -39,9 +35,5 @@ pub fn url_host(bytes: &[u8]) -> (&[u8], bool) {
     if slash == 0 {
         return (bytes, false);
     }
-    if slash > 4 && rest.starts_with(b"www.") {
-        (&rest[4..slash], true)
-    } else {
-        (&rest[..slash], true)
-    }
+    if slash > 4 && rest.starts_with(b"www.") { (&rest[4..slash], true) } else { (&rest[..slash], true) }
 }

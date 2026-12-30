@@ -1,11 +1,13 @@
 use crate::c::sift_host_free;
+pub use crate::f2::storage::abi::SiftPartBuf;
+pub use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
 use crate::f2::storage::common::host_alloc_raw;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+pub use sift_f2_l0::l0_vers_codec_wire_types::{
+    SIFT_VERS_V2_MAGIC, SIFT_VERS_V2_PALETTE_MAX, SIFT_VERS_V2_VERSION, SiftRowVer, SiftVersV2Hdr,
+};
 use std::collections::HashMap;
-pub use sift_f2_l0::l0_vers_codec_wire_types::{SIFT_VERS_V2_MAGIC, SIFT_VERS_V2_PALETTE_MAX, SIFT_VERS_V2_VERSION, SiftRowVer, SiftVersV2Hdr};
-pub use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
-pub use crate::f2::storage::abi::SiftPartBuf;
 #[inline]
 const fn vers_key(rv: SiftRowVer) -> u64 {
     ((rv.xmin as u64) << 32) | (rv.cmin as u64)
@@ -28,16 +30,11 @@ const fn vers_bit_width(palette_n: u32) -> u8 {
 }
 #[inline]
 const fn vers_v2_idx_bytes(nrows: u64, bit_width: u8) -> u64 {
-    if bit_width == 0 {
-        0
-    } else {
-        (nrows * (bit_width as u64)).div_ceil(8)
-    }
+    if bit_width == 0 { 0 } else { (nrows * (bit_width as u64)).div_ceil(8) }
 }
 #[inline]
 const fn vers_v2_indices_off(palette_n: u32) -> u64 {
-    (core::mem::size_of::<SiftVersV2Hdr>() as u64)
-        + (palette_n as u64) * (core::mem::size_of::<SiftRowVer>() as u64)
+    (core::mem::size_of::<SiftVersV2Hdr>() as u64) + (palette_n as u64) * (core::mem::size_of::<SiftRowVer>() as u64)
 }
 pub unsafe extern "C" fn sift_vers_v2_encode(
     rows: *const SiftRowVer,
@@ -48,12 +45,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
     unsafe {
         sift_pg_base::guard::write_opt(out_buf, ptr::null_mut());
         sift_pg_base::guard::write_opt(out_len, 0);
-        if rows.is_null()
-            || nrows == 0
-            || nrows > u64::from(u32::MAX)
-            || out_buf.is_null()
-            || out_len.is_null()
-        {
+        if rows.is_null() || nrows == 0 || nrows > u64::from(u32::MAX) || out_buf.is_null() || out_len.is_null() {
             return false;
         }
         let raw_len = nrows * (core::mem::size_of::<SiftRowVer>() as u64);
@@ -157,19 +149,14 @@ pub unsafe extern "C" fn sift_vers_v2_validate_hdr(
     if u64::from(h.total_rows) != expect_rows {
         return c"the compact row versions row count does not match the granule directory".as_ptr();
     }
-    let expect_len =
-        vers_v2_indices_off(h.palette_n) + vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width);
+    let expect_len = vers_v2_indices_off(h.palette_n) + vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width);
     if sec_len != expect_len {
         return c"the compact row versions section length does not match its header".as_ptr();
     }
     unsafe { sift_pg_base::guard::write_opt(out_hdr, h) };
     ptr::null()
 }
-pub unsafe extern "C" fn sift_vers_v2_validate(
-    sec: *const c_void,
-    len: u64,
-    expect_rows: u64,
-) -> *const c_char {
+pub unsafe extern "C" fn sift_vers_v2_validate(sec: *const c_void, len: u64, expect_rows: u64) -> *const c_char {
     let mut h = SiftVersV2Hdr::default();
     let err = unsafe { sift_vers_v2_validate_hdr(sec, len, expect_rows, &mut h) };
     if !err.is_null() {
@@ -241,8 +228,7 @@ pub unsafe extern "C" fn sift_vers_v2_decode_slice(
         if packed_bytes.is_null() {
             return false;
         }
-        let total_bytes =
-            (u64::from(bit_off) + u64::from(nrows) * u64::from(bit_width)).div_ceil(8) as usize;
+        let total_bytes = (u64::from(bit_off) + u64::from(nrows) * u64::from(bit_width)).div_ceil(8) as usize;
         let packed = sift_pg_base::guard::opt_slice(packed_bytes, total_bytes);
         match bit_width {
             1 | 2 | 4 => {
@@ -297,12 +283,7 @@ pub unsafe extern "C" fn sift_vers_v2_maybe_compact(
         }
         let mut enc = ptr::null_mut();
         let mut enc_len = 0u64;
-        if !sift_vers_v2_encode(
-            vb.data.cast::<SiftRowVer>(),
-            vb.len / rv_sz,
-            &mut enc,
-            &mut enc_len,
-        ) {
+        if !sift_vers_v2_encode(vb.data.cast::<SiftRowVer>(), vb.len / rv_sz, &mut enc, &mut enc_len) {
             return false;
         }
         sift_host_free(vb.data);

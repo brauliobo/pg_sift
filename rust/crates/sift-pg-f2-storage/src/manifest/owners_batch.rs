@@ -2,8 +2,7 @@ use super::{req_mut, req_ref};
 use crate::c::CAbiHost;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::manifest::mf::io::{
-    SIFT_PARTLIST_MAGIC, SIFT_PT_PARTLIST, read_image_inner, sift_mf_pg_phase_visit,
-    sift_owner_stats,
+    SIFT_PARTLIST_MAGIC, SIFT_PT_PARTLIST, read_image_inner, sift_mf_pg_phase_visit, sift_owner_stats,
 };
 use sift_f2_manifest::batch::{SIFT_SOURCE_PAGE_PARTS, SourceCursorState, split_empty_entries};
 use sift_f2_manifest::bounds::BoundBytes;
@@ -50,10 +49,8 @@ pub unsafe fn sift_rs_mf_source_next(
             req_mut(out_n, "sift_rs_mf_source_next")?,
             req_mut(out_more, "sift_rs_mf_source_next")?,
         );
-        let (img_slice, parts_dst) = (
-            opt_slice_mut(image_buf, BLCKSZ),
-            opt_slice_mut(out_parts, SIFT_SOURCE_PAGE_PARTS),
-        );
+        let (img_slice, parts_dst) =
+            (opt_slice_mut(image_buf, BLCKSZ), opt_slice_mut(out_parts, SIFT_SOURCE_PAGE_PARTS));
         if img_slice.len() != BLCKSZ || parts_dst.len() != SIFT_SOURCE_PAGE_PARTS {
             return Err(SiftError::invalid("sift_rs_mf_source_next: null buffer"));
         }
@@ -91,10 +88,7 @@ pub unsafe fn sift_rs_mf_source_next(
                     ent.part_id as u32,
                     &mut pg,
                 )?;
-                let nparts = u16::from_ne_bytes([
-                    pg[SIFT_PAGE_DATA_OFFSET + 4],
-                    pg[SIFT_PAGE_DATA_OFFSET + 5],
-                ]);
+                let nparts = u16::from_ne_bytes([pg[SIFT_PAGE_DATA_OFFSET + 4], pg[SIFT_PAGE_DATA_OFFSET + 5]]);
                 sift_owner_stats.list_pages += 1;
                 sift_owner_stats.descriptors += u64::from(nparts);
                 Ok(pg)
@@ -152,9 +146,7 @@ pub unsafe fn sift_rs_mf_split_empty(
     first_id: u64,
 ) -> Result<(), sift_host::SiftError> {
     if nents_before != 1 || n < 0 {
-        return Err(SiftError::invariant(
-            "sift: expected a newly initialized manifest",
-        ));
+        return Err(SiftError::invariant("sift: expected a newly initialized manifest"));
     }
     let nu = n as usize;
     let (out_slice, key_slice) = unsafe { (opt_slice_mut(ents, 1 + nu), opt_slice(keys, nu)) };

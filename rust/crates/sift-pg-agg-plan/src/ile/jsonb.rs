@@ -2,15 +2,14 @@ use super::native;
 use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::abi::consts::{
-    RTE_RELATION, SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT,
-    SIFT_AGG_JPRES_VATT,
+    RTE_RELATION, SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JPRES_VATT,
 };
 use crate::guard::cstr_or_empty;
 use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append,
-    list_append_int, list_len, list_nth, node_tag, nodes_equal, tree_mutate, u64_ptr,
+    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append, list_append_int, list_len,
+    list_nth, node_tag, nodes_equal, tree_mutate, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast::PgAstBridge;
@@ -22,8 +21,8 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_agg_vexpr::jsonb_check::{
-    StripCheckedCtx, expr_typeof_checked, is_numeric_cast_type, query_has_jsonb_srf,
-    rte_numeric_path_checked, strip_checked_srfs_query,
+    StripCheckedCtx, expr_typeof_checked, is_numeric_cast_type, query_has_jsonb_srf, rte_numeric_path_checked,
+    strip_checked_srfs_query,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -42,21 +41,20 @@ pub struct CExactQueryCx {
     pub allow_float_arith: bool,
     pub bad: bool,
 }
-use sift_plan_ir::ile_jsonb_records::{JPI_AND, JPI_ANY, JPI_ANY_ARRAY, JPI_ANY_KEY, JPI_BOOL, JPI_CURRENT, JPI_EQUAL, JPI_EXISTS, JPI_FILTER, JPI_GE, JPI_GREATER, JPI_IS_UNKNOWN, JPI_KEY, JPI_LE, JPI_LESS, JPI_NOT, JPI_NOT_EQUAL, JPI_NULL, JPI_NUMERIC, JPI_OR, JPI_ROOT, JPI_STARTS_WITH, JPI_STRING, JPI_TYPE, JSONPATH_OID};
+use sift_plan_ir::ile_jsonb_records::{
+    JPI_AND, JPI_ANY, JPI_ANY_ARRAY, JPI_ANY_KEY, JPI_BOOL, JPI_CURRENT, JPI_EQUAL, JPI_EXISTS, JPI_FILTER, JPI_GE,
+    JPI_GREATER, JPI_IS_UNKNOWN, JPI_KEY, JPI_LE, JPI_LESS, JPI_NOT, JPI_NOT_EQUAL, JPI_NULL, JPI_NUMERIC, JPI_OR,
+    JPI_ROOT, JPI_STARTS_WITH, JPI_STRING, JPI_TYPE, JSONPATH_OID,
+};
 fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
     let mut a = [0u64; 8];
     let mut b = [0u64; 8];
     let ty = native::jsonpath_raw(4, v.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0];
     match ty {
-        JPI_ROOT | JPI_CURRENT | JPI_KEY | JPI_ANY_ARRAY | JPI_ANY_KEY | JPI_ANY | JPI_NULL
-        | JPI_STRING | JPI_NUMERIC | JPI_BOOL => {}
-        JPI_AND | JPI_OR | JPI_EQUAL | JPI_NOT_EQUAL | JPI_LESS | JPI_GREATER | JPI_LE | JPI_GE
-        | JPI_STARTS_WITH => {
-            leaf::json_args(
-                v.as_ptr().cast(),
-                a.as_mut_ptr().cast(),
-                b.as_mut_ptr().cast(),
-            )?;
+        JPI_ROOT | JPI_CURRENT | JPI_KEY | JPI_ANY_ARRAY | JPI_ANY_KEY | JPI_ANY | JPI_NULL | JPI_STRING
+        | JPI_NUMERIC | JPI_BOOL => {}
+        JPI_AND | JPI_OR | JPI_EQUAL | JPI_NOT_EQUAL | JPI_LESS | JPI_GREATER | JPI_LE | JPI_GE | JPI_STARTS_WITH => {
+            leaf::json_args(v.as_ptr().cast(), a.as_mut_ptr().cast(), b.as_mut_ptr().cast())?;
             if jpi_raises(&mut a)? || jpi_raises(&mut b)? {
                 return Ok(true);
             }
@@ -69,19 +67,11 @@ fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
         }
         _ => return Ok(true),
     }
-    Ok(
-        native::jsonpath_bool(1, v.as_ptr().cast(), a.as_mut_ptr().cast(), ptr::null_mut())?
-            && jpi_raises(&mut a)?,
-    )
+    Ok(native::jsonpath_bool(1, v.as_ptr().cast(), a.as_mut_ptr().cast(), ptr::null_mut())? && jpi_raises(&mut a)?)
 }
 pub fn jsp_raises_const(path_const: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut v = [0u64; 8];
-    if !native::jsonpath_bool(
-        0,
-        path_const.cast_mut(),
-        v.as_mut_ptr().cast(),
-        ptr::null_mut(),
-    )? {
+    if !native::jsonpath_bool(0, path_const.cast_mut(), v.as_mut_ptr().cast(), ptr::null_mut())? {
         return Ok(true);
     }
     jpi_raises(&mut v)
@@ -101,12 +91,7 @@ fn jpi_is_current_type(v: &[u64; 8]) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mut nxt = [0u64; 8];
-    if !native::jsonpath_bool(
-        1,
-        v.as_ptr().cast(),
-        nxt.as_mut_ptr().cast(),
-        ptr::null_mut(),
-    )? {
+    if !native::jsonpath_bool(1, v.as_ptr().cast(), nxt.as_mut_ptr().cast(), ptr::null_mut())? {
         return Ok(false);
     }
     let nw = native::jsonpath_raw(4, nxt.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
@@ -118,11 +103,7 @@ fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError>
     }
     let mut l = [0u64; 8];
     let mut r = [0u64; 8];
-    leaf::json_args(
-        cmp.as_ptr().cast(),
-        l.as_mut_ptr().cast(),
-        r.as_mut_ptr().cast(),
-    )?;
+    leaf::json_args(cmp.as_ptr().cast(), l.as_mut_ptr().cast(), r.as_mut_ptr().cast())?;
     let lw = native::jsonpath_raw(4, l.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     let rw = native::jsonpath_raw(4, r.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     if jpi_is_current_type(&l)? && rw[0] == JPI_STRING && rw[1] == 0 {
@@ -133,10 +114,7 @@ fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError>
         Ok(false)
     }
 }
-pub fn jp_const_numeric_impl(
-    n: *const sift_abi::PgNode,
-    path: *const PgList,
-) -> Result<bool, SiftError> {
+pub fn jp_const_numeric_impl(n: *const sift_abi::PgNode, path: *const PgList) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n) != crate::ile::pg::TAG_CONST {
         return Ok(false);
     }
@@ -152,12 +130,7 @@ pub fn jp_const_numeric_impl(
     let mut matched = 0i32;
     let mut next = [0u64; 8];
     let mut more = false;
-    while native::jsonpath_bool(
-        1,
-        v.as_ptr().cast(),
-        next.as_mut_ptr().cast(),
-        ptr::null_mut(),
-    )? {
+    while native::jsonpath_bool(1, v.as_ptr().cast(), next.as_mut_ptr().cast(), ptr::null_mut())? {
         more = true;
         let nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
         if nw[0] != JPI_KEY || matched >= plen {
@@ -180,12 +153,7 @@ pub fn jp_const_numeric_impl(
     let mut nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     if nw[0] == JPI_ANY_KEY && (matched + 1 == plen || plen == 0) {
         let cur = next;
-        if !native::jsonpath_bool(
-            1,
-            cur.as_ptr().cast(),
-            next.as_mut_ptr().cast(),
-            ptr::null_mut(),
-        )? {
+        if !native::jsonpath_bool(1, cur.as_ptr().cast(), next.as_mut_ptr().cast(), ptr::null_mut())? {
             return Ok(false);
         }
         nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
@@ -203,9 +171,7 @@ pub fn jp_const_numeric_impl(
     } else if fty == JPI_NOT {
         let mut or_nd = [0u64; 8];
         leaf::json_arg(flt.as_ptr().cast(), or_nd.as_mut_ptr().cast())?;
-        if native::jsonpath_raw(4, or_nd.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0]
-            != JPI_OR
-        {
+        if native::jsonpath_raw(4, or_nd.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0] != JPI_OR {
             return Ok(false);
         }
         (JPI_EQUAL, or_nd)
@@ -214,15 +180,9 @@ pub fn jp_const_numeric_impl(
     };
     let mut a = [0u64; 8];
     let mut b = [0u64; 8];
-    leaf::json_args(
-        node.as_ptr().cast(),
-        a.as_mut_ptr().cast(),
-        b.as_mut_ptr().cast(),
-    )?;
-    Ok(
-        (jpi_type_cmp(&a, op, b"number")? && jpi_type_cmp(&b, op, b"null")?)
-            || (jpi_type_cmp(&a, op, b"null")? && jpi_type_cmp(&b, op, b"number")?),
-    )
+    leaf::json_args(node.as_ptr().cast(), a.as_mut_ptr().cast(), b.as_mut_ptr().cast())?;
+    Ok((jpi_type_cmp(&a, op, b"number")? && jpi_type_cmp(&b, op, b"null")?)
+        || (jpi_type_cmp(&a, op, b"null")? && jpi_type_cmp(&b, op, b"number")?))
 }
 fn numeric_cast_path(
     p: *mut sift_abi::PgNode,
@@ -257,9 +217,7 @@ fn walk_fact_numeric_paths(
     }
     Ok(())
 }
-pub unsafe fn sift_agg_fact_numeric_paths(
-    p: *mut c_void,
-) -> Result<*mut c_void, sift_host::SiftError> {
+pub unsafe fn sift_agg_fact_numeric_paths(p: *mut c_void) -> Result<*mut c_void, sift_host::SiftError> {
     let pw = native::json_raw(0, p, 0, 0, 0, 0, 0)?;
     let p1 = native::json_raw(1, p, 0, 0, 0, 0, 0)?;
     if pw[2] == 0 || p1[1] == 0 || (pw[6] & 2) == 0 {
@@ -297,23 +255,15 @@ pub unsafe fn sift_agg_fact_numeric_paths(
                 bms_free(leaves_bms.cast())?;
                 return Ok(ptr::null_mut());
             }
-            for elem in unsafe {
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indpred).cast())
-            } {
+            for elem in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indpred).cast()) } {
                 let pred = copy_object(elem)?;
                 leaf::change_vars(pred, 1, rw[0])?;
                 let mut matched = false;
-                for item in
-                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) }
-                {
+                for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
                     let riw = native::restriction_raw(item)?;
                     if (riw[6] & 1) != 0
                         || native_ast::volatile((riw[0]) as *const _)? != 0
-                        || planned_expr_may_raise_after_impl(
-                            root.cast(),
-                            u64_ptr(riw[0]),
-                            ptr::null_mut(),
-                        )?
+                        || planned_expr_may_raise_after_impl(root.cast(), u64_ptr(riw[0]), ptr::null_mut())?
                         || !nodes_equal(u64_ptr(riw[0]), pred)?
                     {
                         continue;
@@ -348,16 +298,9 @@ fn guarded_numeric_path(spec: &CSiftAggSpec, c: &CSiftAggCol) -> Result<bool, Si
     if !is_numeric_cast_type(c.typid) || c.jleaf <= 0 || c.jtype {
         return Ok(false);
     }
-    native::expression_bool(
-        spec.exact_numeric_paths.cast(),
-        9,
-        i64::from(c.jleaf - 1) as u64,
-    )
+    native::expression_bool(spec.exact_numeric_paths.cast(), 9, i64::from(c.jleaf - 1) as u64)
 }
-pub fn json_check_safe_impl(
-    p: *const sift_abi::PgNode,
-    c: *const CSiftAggCol,
-) -> Result<bool, SiftError> {
+pub fn json_check_safe_impl(p: *const sift_abi::PgNode, c: *const CSiftAggCol) -> Result<bool, SiftError> {
     unsafe {
         if p.is_null() || c.is_null() {
             return Ok(false);
@@ -442,11 +385,7 @@ fn json_check_vatt_safe_impl(p: *const sift_abi::PgNode, attno: i32) -> Result<b
     let mut c = CSiftAggCol::default();
     let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
     if attno >= SIFT_AGG_JMEMBER_VATT {
-        leaf::member_column(
-            crate::pg::node_ptr(p1[0]),
-            i64::from(attno) as u64,
-            (&raw mut c).cast(),
-        )?;
+        leaf::member_column(crate::pg::node_ptr(p1[0]), i64::from(attno) as u64, (&raw mut c).cast())?;
     } else if (SIFT_AGG_JF8_VATT..SIFT_AGG_JB_VATT).contains(&attno) {
         let leaf = (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
         let schema = crate::pg::node_ptr(native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?[7]);
@@ -457,13 +396,7 @@ fn json_check_vatt_safe_impl(p: *const sift_abi::PgNode, attno: i32) -> Result<b
         if leaf >= dw[0] as i32 {
             return Ok(false);
         }
-        leaf::virtual_column(
-            i64::from(attno) as u64,
-            dw[1],
-            FLOAT8OID,
-            0,
-            (&raw mut c).cast(),
-        )?;
+        leaf::virtual_column(i64::from(attno) as u64, dw[1], FLOAT8OID, 0, (&raw mut c).cast())?;
     } else {
         return Ok(false);
     }
@@ -490,10 +423,7 @@ const fn vatt_raises(attno: i32) -> bool {
     (attno >= SIFT_AGG_JF8_VATT && attno < SIFT_AGG_JPRES_VATT) || attno >= SIFT_AGG_JINT_VATT
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
-    p: *mut c_void,
-    node: *mut c_void,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(p: *mut c_void, node: *mut c_void) -> *mut c_void {
     unsafe {
         ile_pg_entry!(node, {
             if p.is_null() || node.is_null() {
@@ -503,8 +433,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
             (tree_mutate(node.cast(), false, 0, |n| {
                 match node_tag(n) {
                     TAG_VAR => {
-                        let vatt =
-                            i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
+                        let vatt = i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
                         if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
                             && json_check_vatt_safe_impl(p.cast_const().cast(), vatt)?
                         {
@@ -522,8 +451,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                         }
                         let jv = native::json_ptr(7, p, n, 0, 0, 0, 0)?;
                         if node_tag(jv) == TAG_VAR {
-                            let vatt =
-                                i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
+                            let vatt = i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
                             if json_check_vatt_safe_impl(p.cast_const().cast(), vatt)? {
                                 return Ok(MutAction::Replace(quiet_param_impl(n)?));
                             }
@@ -550,14 +478,9 @@ pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
         }
         let fact_relid = native::rel_info_raw(fact as *mut _)?[0] as u32;
         let mut h = PgAstBridge;
-        expr_typeof_checked(
-            &mut h,
-            u64_p(root),
-            fact_relid,
-            fact_varno,
-            u64_p(expr),
-            unsafe { cstr_or_empty(want_type) },
-        )
+        expr_typeof_checked(&mut h, u64_p(root), fact_relid, fact_varno, u64_p(expr), unsafe {
+            cstr_or_empty(want_type)
+        })
     })
 }
 pub unsafe fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
@@ -573,10 +496,6 @@ pub(crate) fn strip_srfs(
     body: *mut sift_abi::PgNode,
     cte_name: *mut sift_abi::PgNode,
 ) -> Result<(), sift_host::SiftError> {
-    let cx = StripCheckedCtx {
-        owner: u64_p(owner),
-        body: u64_p(body),
-        cte_name: u64_p(cte_name),
-    };
+    let cx = StripCheckedCtx { owner: u64_p(owner), body: u64_p(body), cte_name: u64_p(cte_name) };
     strip_checked_srfs_query(&mut PgAstBridge, u64_p(q), u64_p(stack), &cx)
 }

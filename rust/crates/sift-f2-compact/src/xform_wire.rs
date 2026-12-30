@@ -4,9 +4,8 @@
 
 use sift_f2_wire::page::crc32c;
 use sift_f2_wire::transform_log::{
-    SIFT_TRANSFORM_CORR_MAGIC, SIFT_TRANSFORM_EVENT_MAGIC, SIFT_TRANSFORM_ROOT_MAGIC,
-    SIFT_TRANSFORM_VERSION, SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_F_COL_LINEAGE,
-    SIFT_XFORM_STATE_COL_LINEAGE, SIFT_XFORM_STATE_GRAN_FOLD,
+    SIFT_TRANSFORM_CORR_MAGIC, SIFT_TRANSFORM_EVENT_MAGIC, SIFT_TRANSFORM_ROOT_MAGIC, SIFT_TRANSFORM_VERSION,
+    SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_STATE_COL_LINEAGE, SIFT_XFORM_STATE_GRAN_FOLD,
 };
 
 const XFORM_EVENT_HDR_BYTES: usize = 80;
@@ -107,13 +106,8 @@ pub fn parse_event_bytes_layout(raw: &[u8]) -> Result<ParsedEventLayout, EventPa
         .saturating_add(sz3)
         .saturating_add(sz4)
         .saturating_add(sz5);
-    let col_off_u64 = if ncol_digests > 0 {
-        (base_need + 7) & !7
-    } else {
-        base_need
-    };
-    let need =
-        col_off_u64.saturating_add(u64::from(ncol_digests) * (XFORM_COL_DIGEST_BYTES as u64));
+    let col_off_u64 = if ncol_digests > 0 { (base_need + 7) & !7 } else { base_need };
+    let need = col_off_u64.saturating_add(u64::from(ncol_digests) * (XFORM_COL_DIGEST_BYTES as u64));
     if need != raw.len() as u64 {
         return Err(EventParseErr::PayloadSizeMismatch);
     }
@@ -188,10 +182,7 @@ pub struct ParsedCorrLayout {
 }
 
 /// Validates a raw `SEC_TRANSFORM_CORRECTIONS` section (`parse_corr_bytes`).
-pub fn parse_corr_bytes_layout(
-    raw: &[u8],
-    expect_ncorrections: u32,
-) -> Result<ParsedCorrLayout, CorrParseErr> {
+pub fn parse_corr_bytes_layout(raw: &[u8], expect_ncorrections: u32) -> Result<ParsedCorrLayout, CorrParseErr> {
     if raw.len() < XFORM_CORR_HDR_BYTES {
         return Err(CorrParseErr::Truncated);
     }
@@ -203,9 +194,7 @@ pub fn parse_corr_bytes_layout(
         return Err(CorrParseErr::InvalidHeader);
     }
     let corrs_sz = u64::from(ncorrections) * (XFORM_CORR_BYTES as u64);
-    let need = (XFORM_CORR_HDR_BYTES as u64)
-        .saturating_add(corrs_sz)
-        .saturating_add(u64::from(payload_bytes));
+    let need = (XFORM_CORR_HDR_BYTES as u64).saturating_add(corrs_sz).saturating_add(u64::from(payload_bytes));
     if need != raw.len() as u64 || ncorrections != expect_ncorrections {
         return Err(CorrParseErr::InvalidLength);
     }
@@ -219,12 +208,7 @@ pub fn parse_corr_bytes_layout(
             return Err(CorrParseErr::PayloadOutOfRange);
         }
     }
-    Ok(ParsedCorrLayout {
-        ncorrections,
-        corrs_off,
-        payload_off,
-        payload_bytes,
-    })
+    Ok(ParsedCorrLayout { ncorrections, corrs_off, payload_off, payload_bytes })
 }
 
 /// Error codes for `SiftTransformRoot` wire parsing (`sift_transform_parse_root_bytes`).
@@ -265,20 +249,13 @@ pub fn parse_root_bytes_layout(raw: &[u8]) -> Result<ParsedRootLayout, RootParse
     let nout_idx = u32_le(raw, XFORM_ROOT_BYTES + 4);
     let dir_sz = u64::from(ndir) * (XFORM_DIR_ENTRY_BYTES as u64);
     let out_sz = u64::from(nout_idx) * (XFORM_OUT_ENTRY_BYTES as u64);
-    let need = (XFORM_ROOT_BYTES as u64 + XFORM_DIR_HDR_BYTES as u64)
-        .saturating_add(dir_sz)
-        .saturating_add(out_sz);
+    let need = (XFORM_ROOT_BYTES as u64 + XFORM_DIR_HDR_BYTES as u64).saturating_add(dir_sz).saturating_add(out_sz);
     if need != raw.len() as u64 {
         return Err(RootParseErr::InvalidLength);
     }
     let dir_off = XFORM_ROOT_BYTES + XFORM_DIR_HDR_BYTES;
     let out_idx_off = dir_off + dir_sz as usize;
-    Ok(ParsedRootLayout {
-        ndir,
-        nout_idx,
-        dir_off,
-        out_idx_off,
-    })
+    Ok(ParsedRootLayout { ndir, nout_idx, dir_off, out_idx_off })
 }
 
 /// Encodes a `SEC_TRANSFORM_EVENT` v1/v2 section from raw payload slices and appends its CRC32C.
@@ -300,11 +277,7 @@ pub fn encode_event_wire_bytes(
     col_digests: &[u8],
 ) -> Vec<u8> {
     let use_v2 = (flags & SIFT_XFORM_F_COL_LINEAGE) != 0 || ncol_digests > 0;
-    let version = if use_v2 {
-        SIFT_TRANSFORM_VERSION_V2
-    } else {
-        SIFT_TRANSFORM_VERSION
-    };
+    let version = if use_v2 { SIFT_TRANSFORM_VERSION_V2 } else { SIFT_TRANSFORM_VERSION };
     let eff_ncol = if use_v2 { ncol_digests } else { 0 };
     let body_len: usize = chunks.iter().map(|c| c.len()).sum();
     let mut buf = Vec::with_capacity(XFORM_EVENT_HDR_BYTES + body_len + col_digests.len() + 8);
@@ -356,10 +329,7 @@ pub struct OutIdxEntry {
 /// Binary-searches sorted `out_idx` for `out_gen`, returning `(dir_idx, dst_idx)`.
 pub fn find_output_entry(out_idx: &[OutIdxEntry], out_gen: u64) -> Option<(u32, u32)> {
     let pos = out_idx.partition_point(|e| e.out_gen < out_gen);
-    out_idx
-        .get(pos)
-        .filter(|e| e.out_gen == out_gen)
-        .map(|e| (e.dir_idx, e.dst_idx))
+    out_idx.get(pos).filter(|e| e.out_gen == out_gen).map(|e| (e.dir_idx, e.dst_idx))
 }
 
 /// Merges two sorted [`OutIdxEntry`] slices in O(N + M) (`merge_out_idx`).
@@ -371,8 +341,7 @@ pub fn merge_out_idx_entries(prev: &[OutIdxEntry], new: &[OutIdxEntry]) -> Vec<O
         return prev.to_vec();
     }
     let mut out = Vec::with_capacity(prev.len() + new.len());
-    let cmp =
-        |a: &OutIdxEntry, b: &OutIdxEntry| (a.out_gen, a.dir_idx).cmp(&(b.out_gen, b.dir_idx));
+    let cmp = |a: &OutIdxEntry, b: &OutIdxEntry| (a.out_gen, a.dir_idx).cmp(&(b.out_gen, b.dir_idx));
     if cmp(&prev[prev.len() - 1], &new[0]).is_le() {
         out.extend_from_slice(prev);
         out.extend_from_slice(new);
@@ -418,19 +387,10 @@ pub fn build_root_part_wire(
     } else {
         0
     };
-    let last_seq = if nnew_dir > 0
-        && new_dir_bytes.len() >= (nnew_dir as usize) * XFORM_DIR_ENTRY_BYTES
-    {
-        u64_le(
-            new_dir_bytes,
-            ((nnew_dir - 1) as usize) * XFORM_DIR_ENTRY_BYTES,
-        )
-    } else if prev_ndir > 0 && prev_dir_bytes.len() >= (prev_ndir as usize) * XFORM_DIR_ENTRY_BYTES
-    {
-        u64_le(
-            prev_dir_bytes,
-            ((prev_ndir - 1) as usize) * XFORM_DIR_ENTRY_BYTES,
-        )
+    let last_seq = if nnew_dir > 0 && new_dir_bytes.len() >= (nnew_dir as usize) * XFORM_DIR_ENTRY_BYTES {
+        u64_le(new_dir_bytes, ((nnew_dir - 1) as usize) * XFORM_DIR_ENTRY_BYTES)
+    } else if prev_ndir > 0 && prev_dir_bytes.len() >= (prev_ndir as usize) * XFORM_DIR_ENTRY_BYTES {
+        u64_le(prev_dir_bytes, ((prev_ndir - 1) as usize) * XFORM_DIR_ENTRY_BYTES)
     } else {
         0
     };
@@ -476,19 +436,11 @@ pub struct XformEvCache {
 
 impl XformEvCache {
     pub const fn new() -> Self {
-        Self {
-            locator: [0; 3],
-            gen_val: 0,
-            header_blk: 0,
-            data: Vec::new(),
-        }
+        Self { locator: [0; 3], gen_val: 0, header_blk: 0, data: Vec::new() }
     }
 
     pub fn get(&self, locator: [u32; 3], gen_val: u64, header_blk: u32) -> Option<&[u8]> {
-        if !self.data.is_empty()
-            && self.locator == locator
-            && self.gen_val == gen_val
-            && self.header_blk == header_blk
+        if !self.data.is_empty() && self.locator == locator && self.gen_val == gen_val && self.header_blk == header_blk
         {
             Some(&self.data)
         } else {
@@ -541,8 +493,7 @@ pub fn compact_slice_rows(
         let cap = need.max(budget.saturating_sub(used) / 2);
         let live = rows_in.saturating_sub(dropped);
         if dropped > 0 && rows_in > 0 {
-            need = if live == 0 || (need as f64) * (rows_in as f64) >= (cap as f64) * (live as f64)
-            {
+            need = if live == 0 || (need as f64) * (rows_in as f64) >= (cap as f64) * (live as f64) {
                 cap
             } else {
                 cap.min((((need as f64) * (rows_in as f64) / (live as f64)) as usize) + rb)
@@ -567,12 +518,7 @@ pub struct ParShareSlice {
 }
 
 /// Partitions `granule_counts[0..nin)` into the slices belonging to share `s` of `nshares`.
-pub fn compact_par_share_slices(
-    granule_counts: &[u32],
-    total: u64,
-    s: u32,
-    nshares: u32,
-) -> Vec<ParShareSlice> {
+pub fn compact_par_share_slices(granule_counts: &[u32], total: u64, s: u32, nshares: u32) -> Vec<ParShareSlice> {
     if nshares == 0 {
         return Vec::new();
     }

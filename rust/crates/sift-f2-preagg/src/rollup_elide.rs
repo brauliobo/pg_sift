@@ -34,13 +34,7 @@ pub fn children_by_group(cells: &[u8], n: usize, csize: usize, ndims: usize) -> 
         let xb = &cells[b * csize..(b + 1) * csize];
         let (am, ak) = read_cell_hdr(xa);
         let (bm, bk) = read_cell_hdr(xb);
-        key_cmp(
-            projected_mask(am, ndims),
-            &ak,
-            projected_mask(bm, ndims),
-            &bk,
-            ndims,
-        )
+        key_cmp(projected_mask(am, ndims), &ak, projected_mask(bm, ndims), &bk, ndims)
     });
     idx
 }
@@ -89,9 +83,7 @@ pub fn same_refs(a: &[u8], b: &[u8], nrefs: usize, dist: &[u8]) -> bool {
             }
         } else {
             let (xl, xo, yo) = (usize::from(x_len), x_off as usize, y_off as usize);
-            if xo.checked_add(xl).is_none_or(|e| e > dist.len())
-                || yo.checked_add(xl).is_none_or(|e| e > dist.len())
-            {
+            if xo.checked_add(xl).is_none_or(|e| e > dist.len()) || yo.checked_add(xl).is_none_or(|e| e > dist.len()) {
                 return false;
             }
             if dist[xo..xo + xl] != dist[yo..yo + xl] {
@@ -103,15 +95,8 @@ pub fn same_refs(a: &[u8], b: &[u8], nrefs: usize, dist: &[u8]) -> bool {
 }
 
 #[inline]
-pub fn same_cell_raw(
-    refs_off: usize,
-    nrefs: usize,
-    projected: &[u8],
-    cell: &[u8],
-    dist: &[u8],
-) -> bool {
-    projected[..refs_off] == cell[..refs_off]
-        && same_refs(&projected[refs_off..], &cell[refs_off..], nrefs, dist)
+pub fn same_cell_raw(refs_off: usize, nrefs: usize, projected: &[u8], cell: &[u8], dist: &[u8]) -> bool {
+    projected[..refs_off] == cell[..refs_off] && same_refs(&projected[refs_off..], &cell[refs_off..], nrefs, dist)
 }
 
 #[allow(clippy::too_many_arguments)]

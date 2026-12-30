@@ -7,8 +7,7 @@ pub(crate) use crate::consts::CASHOID;
 pub use crate::consts::SIFT_F1_MAX_ELEM_COLS;
 pub use crate::consts::{SCL_SCALAR, SCV_F64};
 pub use crate::consts::{
-    SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO, SIFT_COLSRC_MAX_LEAVES, SIFT_PAGG_CAL, SIFT_SRC_CAL,
-    SIFT_SRCZONE_MAX,
+    SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO, SIFT_COLSRC_MAX_LEAVES, SIFT_PAGG_CAL, SIFT_SRC_CAL, SIFT_SRCZONE_MAX,
 };
 pub use crate::consts::{SIFT_COL_IDXPAD, SIFT_SRC_PAD};
 pub use crate::consts::{SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64};
@@ -28,19 +27,17 @@ pub use crate::table::common::SK_SEARCHARRAY;
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_abi::agg::JSON_EXTRACT_RAISES;
 pub use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SVEC_BOOL,
-    SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SVEC_BOOL, SVEC_DATUM, SVEC_F64,
+    SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
 pub use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
-    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
-    SIFT_COL_CMP_SHAPE,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_SHAPE,
 };
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub use sift_f1_store::ws_abi_consts::*;
 pub use sift_f1_store::ws_abi_types::{
-    SiftAggGranCountsC, SiftF1TypeTestC, SiftSrcRollupNeedMeasC, SiftStarRangeC, SiftStoreAttC,
-    SiftStoreStatsC,
+    SiftAggGranCountsC, SiftF1TypeTestC, SiftSrcRollupNeedMeasC, SiftStarRangeC, SiftStoreAttC, SiftStoreStatsC,
 };
 pub use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 pub use sift_pg_core::sys::root::col::abi::SIFT_COLW_NONE;
@@ -52,11 +49,7 @@ pub const fn col_nwords(n: usize) -> usize {
 }
 #[inline]
 pub const fn col_ovf_bit(i: c_int) -> u32 {
-    if i >= 31 {
-        1u32 << 31
-    } else {
-        1u32 << (i as u32)
-    }
+    if i >= 31 { 1u32 << 31 } else { 1u32 << (i as u32) }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -126,14 +119,8 @@ pub struct SiftSrcDictC {
     pub bytes: *const c_char,
     pub order: Option<unsafe extern "C" fn(octx: *const c_void, rows: u64) -> *const u32>,
     pub octx: *const c_void,
-    pub get: Option<
-        unsafe extern "C" fn(
-            gctx: *const c_void,
-            code: u32,
-            len: *mut u32,
-            buf: *mut c_char,
-        ) -> *const c_char,
-    >,
+    pub get:
+        Option<unsafe extern "C" fn(gctx: *const c_void, code: u32, len: *mut u32, buf: *mut c_char) -> *const c_char>,
     pub full: Option<unsafe extern "C" fn(gctx: *const c_void, self_ptr: *mut SiftSrcDictC)>,
     pub gctx: *const c_void,
 }
@@ -211,13 +198,7 @@ pub struct SiftSrcPresenceC {
 }
 impl Default for SiftSrcPresenceC {
     fn default() -> Self {
-        Self {
-            wbase: 0,
-            nwords: 0,
-            words: core::ptr::null(),
-            nkeys: 0,
-            keys: core::ptr::null(),
-        }
+        Self { wbase: 0, nwords: 0, words: core::ptr::null(), nkeys: 0, keys: core::ptr::null() }
     }
 }
 #[repr(C)]
@@ -475,11 +456,7 @@ pub use plan_hooks::*;
 impl SiftStrViewC {
     #[inline]
     pub unsafe fn make(ptr: *const u8, len: u32) -> Self {
-        let mut sv = Self {
-            len,
-            prefix: [0; 4],
-            u: [0; 8],
-        };
+        let mut sv = Self { len, prefix: [0; 4], u: [0; 8] };
         if len == 0 || ptr.is_null() {
             return sv;
         }

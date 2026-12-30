@@ -2,9 +2,7 @@ use crate::c::sift_host_limit_get;
 use crate::hooks::pg_fields;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
-use crate::plan::node::{
-    pg_gucs, pg_lappend, pg_lappend_int, pg_list_len, pg_list_nth, pg_list_nth_int, rs_void,
-};
+use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_len, pg_list_nth, pg_list_nth_int, rs_void};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;
@@ -21,12 +19,7 @@ pub(crate) struct DistinctOn {
 impl DistinctOn {
     pub fn keys(&self) -> (i32, *const i16, *const u32, *const u32) {
         match &self.unique {
-            Some(u) => (
-                u.count,
-                u.columns.cast(),
-                u.operators.cast(),
-                u.collations.cast(),
-            ),
+            Some(u) => (u.count, u.columns.cast(), u.operators.cast(), u.collations.cast()),
             None => (
                 self.first.nkey,
                 self.first.key_att.as_ptr(),
@@ -53,11 +46,7 @@ use std::collections::HashMap;
 sift_pg_base::pg_backend_local! {
     pub static FIRST_STATES: RefCell<HashMap<usize, Box<FirstExecState>>> = RefCell::new(HashMap::new());
 }
-fn target_att(
-    pathtarget: *mut sift_abi::PgNode,
-    exprs: *mut PgList,
-    sref: u32,
-) -> Result<i16, SiftError> {
+fn target_att(pathtarget: *mut sift_abi::PgNode, exprs: *mut PgList, sref: u32) -> Result<i16, SiftError> {
     let n = pg_list_len(exprs)?;
     for i in 0..n {
         if ca::sortref(i as i32, pathtarget, ptr::null_mut(), ptr::null_mut())?.oid1 == sref {
@@ -241,18 +230,9 @@ fn worker_bound(
     if !is_select || sort.is_null() || has_srfs || has_rowmarks || has_setops || is_with_ties {
         return Ok(0);
     }
-    let a = ca::PathTarget {
-        arg3: lim_cnt,
-        arg4: lim_off,
-        ..Default::default()
-    }
-    .run()?;
+    let a = ca::PathTarget { arg3: lim_cnt, arg4: lim_off, ..Default::default() }.run()?;
     let bound = a.number0;
-    if bound > 0 && bound <= i64::from(i32::MAX / 2) {
-        Ok(bound as i32)
-    } else {
-        Ok(0)
-    }
+    if bound > 0 && bound <= i64::from(i32::MAX / 2) { Ok(bound as i32) } else { Ok(0) }
 }
 fn make_first_path(
     root: *mut sift_abi::HostPlannerInfo,
@@ -263,11 +243,7 @@ fn make_first_path(
     partial: bool,
     add: bool,
 ) -> Result<Option<(*mut sift_abi::PgNode, f64, i32)>, SiftError> {
-    let ca = ca::PathTarget {
-        arg0: child,
-        ..Default::default()
-    }
-    .run()?;
+    let ca = ca::PathTarget { arg0: child, ..Default::default() }.run()?;
     if !ca.flag0 {
         return Ok(None);
     }
@@ -277,39 +253,22 @@ fn make_first_path(
     };
     let mut key_exprs = ptr::null_mut();
     for i in 0..(keys.nkey as usize) {
-        key_exprs = pg_lappend(
-            key_exprs,
-            pg_list_nth(exprs.cast(), (keys.key_att[i] - 1) as usize)?,
-        )?
-        .cast();
+        key_exprs = pg_lappend(key_exprs, pg_list_nth(exprs.cast(), (keys.key_att[i] - 1) as usize)?)?.cast();
     }
     let gucs = pg_gucs()?;
     let (hash_budget, work_budget) = (gucs.value0 / 2, gucs.value1 / 2);
     let blcksz = gucs.index1 as f64;
     let [cpu_op, cpu_tup, seq_pg, rand_pg] = [gucs.cost0, gucs.cost1, gucs.cost2, gucs.cost3];
-    let ndv = crate::plan::node::direct::estimate_groups(root.cast(), key_exprs.cast(), ca.cost0)?
-        .max(1.0);
+    let ndv = crate::plan::node::direct::estimate_groups(root.cast(), key_exprs.cast(), ca.cost0)?.max(1.0);
     let width = f64::from(ca.index0) + FIRST_ENTRY_OVERHEAD;
     let limit = hash_budget as f64;
-    let outside = if ndv * width > limit {
-        1.0 - limit / (ndv * width)
-    } else {
-        0.0
-    };
+    let outside = if ndv * width > limit { 1.0 - limit / (ndv * width) } else { 0.0 };
     let groups = ndv.min(ca.cost0.max(1.0));
     let sbytes = groups.max(1.0) * width;
     let spages = (sbytes / blcksz).ceil();
-    let log_arg = if bound > 0 {
-        groups.min(2.0 * f64::from(bound)).max(2.0)
-    } else {
-        groups.max(2.0)
-    };
+    let log_arg = if bound > 0 { groups.min(2.0 * f64::from(bound)).max(2.0) } else { groups.max(2.0) };
     let mut scost = 2.0 * cpu_op * groups.max(1.0) * log_arg.log2();
-    let eff_bytes = if bound == 0 {
-        sbytes
-    } else {
-        sbytes.min(2.0 * f64::from(bound) * width)
-    };
+    let eff_bytes = if bound == 0 { sbytes } else { sbytes.min(2.0 * f64::from(bound) * width) };
     if eff_bytes > (work_budget as f64) {
         scost += 2.0 * spages * (0.75 * seq_pg + 0.25 * rand_pg);
     }
@@ -318,23 +277,9 @@ fn make_first_path(
         + groups * cpu_tup
         + scost
         + outside * (2.0 * seq_pg * (ca.cost0 * width / blcksz).ceil() + 2.0 * cpu_tup * ca.cost0);
-    let rows = if bound > 0 {
-        groups.min(f64::from(bound))
-    } else {
-        groups
-    };
+    let rows = if bound > 0 { groups.min(f64::from(bound)) } else { groups };
     let packed = keys_pack(&keys)?;
-    let ma = ca::first_path(
-        partial,
-        add,
-        total,
-        rows,
-        root.cast(),
-        rel,
-        child,
-        packed,
-        bound,
-    )?;
+    let ma = ca::first_path(partial, add, total, rows, root.cast(), rel, child, packed, bound)?;
     Ok(Some((ma, rows, ca.index1)))
 }
 pub unsafe extern "C" fn sift_agg_first_upper_paths(
@@ -352,12 +297,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         if !gucs.flag0 {
             return Ok(());
         }
-        let a = ca::Paths {
-            arg0: root.cast(),
-            arg4: input_rel.cast(),
-            ..Default::default()
-        }
-        .run()?;
+        let a = ca::Paths { arg0: root.cast(), arg4: input_rel.cast(), ..Default::default() }.run()?;
         let q = a.arg1;
         let fl = native_ast::query_flags(q as *const _);
         if ((fl >> 6) & 1) == 0 || !reads_owned_table(root, a.index0)? {
@@ -369,11 +309,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         }
         if !a.arg3.is_null() {
             let partial = a.arg3;
-            let pa = ca::PathTarget {
-                arg0: partial,
-                ..Default::default()
-            }
-            .run()?;
+            let pa = ca::PathTarget { arg0: partial, ..Default::default() }.run()?;
             if pa.flag0 {
                 if bound > 0 {
                     if let Some((local, lrows, pworkers)) =
@@ -381,8 +317,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
                     {
                         let rows = lrows * f64::from(pworkers + i32::from(gucs.flag2));
                         let ga = ca::gather(true, rows, root.cast(), input_rel.cast(), local)?;
-                        let _ =
-                            make_first_path(root, output_rel.cast(), q, ga, bound, false, true)?;
+                        let _ = make_first_path(root, output_rel.cast(), q, ga, bound, false, true)?;
                     }
                 }
                 let ga = ca::gather(false, 0.0, root.cast(), input_rel.cast(), partial)?;

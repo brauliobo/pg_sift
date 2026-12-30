@@ -20,11 +20,7 @@ impl Drop for UnwindGuard {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_roundtrip(
-    x: u64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_selftest_roundtrip(x: u64, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let f = || {
             let slot = require_mut(out, "out")?;
@@ -66,9 +62,7 @@ pub unsafe extern "C" fn sift_rs_selftest_panic(kind: i32, err: *mut SiftErrBuf)
                 }
             };
             if UNWIND_DROPS.load(Ordering::Relaxed) != drops + 1 {
-                return Err(sift_host::SiftError::invariant(
-                    "the panic did not drop its values",
-                ));
+                return Err(sift_host::SiftError::invariant("the panic did not drop its values"));
             }
             result
         })
@@ -90,28 +84,18 @@ pub unsafe extern "C" fn sift_rs_selftest_host_err(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_selftest_handle_new(
-    tag: u64,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+pub unsafe extern "C" fn sift_rs_selftest_handle_new(tag: u64, err: *mut SiftErrBuf) -> *mut c_void {
     let mut ptr: *mut c_void = core::ptr::null_mut();
     let st = unsafe {
         run_ffi(err, || {
             let payload = vec![(tag & 0xFF) as u8; 4096];
-            let boxed = Box::new(SelftestHandle {
-                _tag: tag,
-                _payload: payload,
-            });
+            let boxed = Box::new(SelftestHandle { _tag: tag, _payload: payload });
             HANDLE_LIVE.fetch_add(1, Ordering::Relaxed);
             ptr = Box::into_raw(boxed).cast();
             Ok(())
         })
     };
-    if st.is_ok() {
-        ptr
-    } else {
-        core::ptr::null_mut()
-    }
+    if st.is_ok() { ptr } else { core::ptr::null_mut() }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_selftest_handle_drop(ptr: *mut c_void) {

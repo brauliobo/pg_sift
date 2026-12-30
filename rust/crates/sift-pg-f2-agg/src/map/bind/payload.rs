@@ -2,27 +2,22 @@ use super::{bind_aggs_rs, bind_bins_rs, bind_dims_rs};
 use crate::common::{err_failed, host_alloc_in};
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cube_skipped_grans, sift_pg_map_derived_list_bind_part, sift_pg_map_granule_rows,
-    sift_pg_map_injective, sift_pg_map_part_cube_stats, sift_pg_map_record_open,
-    sift_pg_map_vqual_bind,
+    sift_pg_map_injective, sift_pg_map_part_cube_stats, sift_pg_map_record_open, sift_pg_map_vqual_bind,
 };
 use crate::map::abi::{
-    CMapBind, CMapDerivedListPart, CMapElemBind, CMapPreagg, CMapPreaggCubeStats, CMapPreaggPart,
-    CMapPreaggStored,
+    CMapBind, CMapDerivedListPart, CMapElemBind, CMapPreagg, CMapPreaggCubeStats, CMapPreaggPart, CMapPreaggStored,
 };
 use crate::map::bound::map_cd_filter_rs;
 use crate::map::contract::{map_fallback_work, map_physical_cost};
 use crate::map::dim::{sift_agg_map_bind_notnull, sift_agg_map_dim_part_init};
 use crate::map::emit::part::{
-    map_part_cache_at_rs, part_cache_drop_derived_rs, sift_pg_map_derived_list_release,
-    sift_pg_map_mcxt_reset, sift_pg_map_part_open_desc, sift_pg_map_record_covers_offer,
-    sift_pg_map_stored_implied_preds,
+    map_part_cache_at_rs, part_cache_drop_derived_rs, sift_pg_map_derived_list_release, sift_pg_map_mcxt_reset,
+    sift_pg_map_part_open_desc, sift_pg_map_record_covers_offer, sift_pg_map_stored_implied_preds,
 };
 use crate::map_helpers::{map_bind_same_layout, map_bind_save_layout, map_ensure_part_exc};
 use crate::preagg::dist::bind::sift_agg_preagg_elem_bind_cube;
 use crate::preagg::dist::sift_agg_preagg_dist_score;
-use crate::preagg::dist::verify::{
-    sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_pred_bind_alloc,
-};
+use crate::preagg::dist::verify::{sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_pred_bind_alloc};
 use crate::preagg::elem::dicts::{sift_agg_preagg_dim_dicts, sift_agg_preagg_rebind_list_dicts};
 use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -39,10 +34,7 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 #[inline]
-unsafe fn sift_preagg_stored_residual(
-    stored: *const c_void,
-    spec: *const CSiftAggSpec,
-) -> *const CSiftAggSpec {
+unsafe fn sift_preagg_stored_residual(stored: *const c_void, spec: *const CSiftAggSpec) -> *const CSiftAggSpec {
     unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_residual(stored.cast(), spec) }
 }
 #[inline]
@@ -51,9 +43,7 @@ unsafe fn sift_preagg_record_section(
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
 ) -> u16 {
-    unsafe {
-        crate::preagg::core::source_live::sift_preagg_record_section(stored.cast(), record, o)
-    }
+    unsafe { crate::preagg::core::source_live::sift_preagg_record_section(stored.cast(), record, o) }
 }
 unsafe fn bind_cubes_rs(
     m: *mut CMapPreagg,
@@ -75,26 +65,12 @@ unsafe fn bind_cubes_rs(
         let or = &*o;
         let cr = &*cubes;
         let mr_spec = &*mr.spec;
-        let spec = if !stored.is_null() {
-            sift_preagg_stored_residual(stored, mr.spec)
-        } else {
-            mr.spec
-        };
-        let rdim = if mr.range_dim >= 0 {
-            (*u.pipe).dim[mr.range_dim as usize]
-        } else {
-            ptr::null()
-        };
+        let spec = if !stored.is_null() { sift_preagg_stored_residual(stored, mr.spec) } else { mr.spec };
+        let rdim = if mr.range_dim >= 0 { (*u.pipe).dim[mr.range_dim as usize] } else { ptr::null() };
         let implied = if !stored.is_null() {
             let imp = crate::common::or_err(
                 err,
-                sift_pg_map_stored_implied_preds(
-                    stored,
-                    or.rel,
-                    or.schema.cast(),
-                    u.ps.pred.cast(),
-                    u.ps.npred,
-                ),
+                sift_pg_map_stored_implied_preds(stored, or.rel, or.schema.cast(), u.ps.pred.cast(), u.ps.npred),
                 ptr::null_mut(),
             );
             return_on_error!(err, false);
@@ -105,16 +81,7 @@ unsafe fn bind_cubes_rs(
         let mut eb = CMapElemBind::default();
         if !crate::common::or_err(
             err,
-            sift_pg_map_vqual_bind(
-                &mut eb,
-                spec,
-                o,
-                rdim,
-                mr.range_leaf,
-                u.ps.npred,
-                u.vqual_exact,
-                bind_cx.cast(),
-            ),
+            sift_pg_map_vqual_bind(&mut eb, spec, o, rdim, mr.range_leaf, u.ps.npred, u.vqual_exact, bind_cx.cast()),
             false,
         ) || err_failed(err)
         {
@@ -160,34 +127,17 @@ unsafe fn bind_cubes_rs(
             try_pb.dist = crate::common::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
             try_pb.dist_str = crate::common::host_alloc_typed::<bool>(cur_cx, naggs, 1, false);
             try_pb.dist_nn_meas = crate::common::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
-            sift_agg_preagg_pred_bind_alloc(
-                ptr::addr_of_mut!(try_pb.pbind).cast(),
-                u.ps.npred,
-                false,
-            );
+            sift_agg_preagg_pred_bind_alloc(ptr::addr_of_mut!(try_pb.pbind).cast(), u.ps.npred, false);
             try_pb.eb.pred_dim =
-                host_alloc_in(ptr::null_mut::<HostMemCtx>(), npred_alloc * 4, 4, false)
-                    .cast::<c_int>();
+                host_alloc_in(ptr::null_mut::<HostMemCtx>(), npred_alloc * 4, 4, false).cast::<c_int>();
             let (mut nf_covered, mut fb) = (0, 0);
-            if !bind_dims_rs(m, o, cd, &mut try_pb, &mut nf_covered, &mut fb, err)
-                || err_failed(err)
-            {
+            if !bind_dims_rs(m, o, cd, &mut try_pb, &mut nf_covered, &mut fb, err) || err_failed(err) {
                 return_on_error!(err, false);
                 continue;
             }
             if !mr_spec.scope_weights.is_null() {
-                let raw = if u.scope_col >= 0 {
-                    (*u.cols.add(u.scope_col as usize)).leaf
-                } else {
-                    -1
-                };
-                if !sift_agg_preagg_scope_bind(
-                    mr_spec.scope_weights,
-                    o,
-                    cd,
-                    raw,
-                    ptr::addr_of_mut!(try_pb.scope),
-                ) {
+                let raw = if u.scope_col >= 0 { (*u.cols.add(u.scope_col as usize)).leaf } else { -1 };
+                if !sift_agg_preagg_scope_bind(mr_spec.scope_weights, o, cd, raw, ptr::addr_of_mut!(try_pb.scope)) {
                     continue;
                 }
             }
@@ -219,11 +169,7 @@ unsafe fn bind_cubes_rs(
             let uncov = if !stored.is_null() {
                 0.0
             } else {
-                let sk = crate::common::or_err(
-                    err,
-                    sift_pg_map_cube_skipped_grans(or.rel, cubes.cast(), k as i32),
-                    0,
-                );
+                let sk = crate::common::or_err(err, sift_pg_map_cube_skipped_grans(or.rel, cubes.cast(), k as i32), 0);
                 return_on_error!(err, false);
                 f64::from(sk) * gran_rows
             };
@@ -242,8 +188,7 @@ unsafe fn bind_cubes_rs(
             {
                 return_on_error!(err, false);
                 schema_ok = true;
-                let dicts_ok =
-                    sift_agg_preagg_dim_dicts(dict, cd, try_pb.dict.as_mut_ptr(), derived.cast());
+                let dicts_ok = sift_agg_preagg_dim_dicts(dict, cd, try_pb.dict.as_mut_ptr(), derived.cast());
                 let inj_ok = if !dicts_ok {
                     false
                 } else if !mr.has_count_rows || mr.dim_ctx.kdim >= 0 {
@@ -266,10 +211,8 @@ unsafe fn bind_cubes_rs(
                     ok
                 };
                 if inj_ok {
-                    let df = sift_agg_preagg_dist_score(
-                        opt_slice(try_pb.dist_mode, mr_spec.naggs as usize),
-                        mr_spec.naggs,
-                    );
+                    let df =
+                        sift_agg_preagg_dist_score(opt_slice(try_pb.dist_mode, mr_spec.naggs as usize), mr_spec.naggs);
                     let cost = base_cost + map_fallback_work(0, false, df, part_rows);
                     if cand_miss > best_miss || (cand_miss == best_miss && cost >= best) {
                         continue;
@@ -299,11 +242,7 @@ pub(crate) unsafe fn map_key_eq_dict_bound_for_dim(
             let offs = opt_slice(dict.off, nd + 1);
             let blen = offs.get(nd).copied().unwrap_or(0) as usize;
             let bytes = opt_slice(dict.bytes.cast::<u8>(), blen);
-            if offs.len() == nd + 1 && bytes.len() == blen {
-                (offs, bytes, true)
-            } else {
-                (&[][..], &[][..], false)
-            }
+            if offs.len() == nd + 1 && bytes.len() == blen { (offs, bytes, true) } else { (&[][..], &[][..], false) }
         } else {
             (&[][..], &[][..], dict.part)
         };
@@ -335,8 +274,7 @@ unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg, pp: *const CMapPreaggPart, err:
         if err_failed(err) || !has_eq {
             return;
         }
-        if let Some((lo, hi)) = map_key_eq_dict_bound_for_dim(mr, &cd.dim_kind, kd, sp_bytes, slen)
-        {
+        if let Some((lo, hi)) = map_key_eq_dict_bound_for_dim(mr, &cd.dim_kind, kd, sp_bytes, slen) {
             if lo == hi {
                 if let Ok(code) = i32::try_from(lo) {
                     mr.pb.key_eq_exact = true;
@@ -363,20 +301,10 @@ pub(crate) unsafe fn map_bind_payload_rs(
         let or = &*o;
         let rec_in = record_in.as_ref();
         let dgen = rec_in.map_or(0, |r| r.link.derived_gen);
-        let dict_gen = rec_in.map_or(0, |r| {
-            if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 {
-                dgen
-            } else {
-                0
-            }
-        });
+        let dict_gen = rec_in.map_or(0, |r| if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 { dgen } else { 0 });
         let want_tag = sift_preagg_record_section(stored, record_in, o);
         let mut dict = *or;
-        let rel = if !stored.is_null() {
-            (*stored.cast::<CMapPreaggStored>()).index
-        } else {
-            or.rel
-        };
+        let rel = if !stored.is_null() { (*stored.cast::<CMapPreaggStored>()).index } else { or.rel };
         let ce = if !stored.is_null() && rec_in.is_some() && dgen != 0 {
             let c = map_part_cache_at_rs(m, stored, stored_idx, err);
             return_on_error!(err, false);
@@ -384,21 +312,13 @@ pub(crate) unsafe fn map_bind_payload_rs(
         } else {
             ptr::null_mut()
         };
-        let (pay_cx, bind_cx) = if let Some(cer) = ce.as_ref() {
-            (cer.cx, cer.cx)
-        } else {
-            (mr.payload_cx.cast(), mr.bcx.cast())
-        };
+        let (pay_cx, bind_cx) =
+            if let Some(cer) = ce.as_ref() { (cer.cx, cer.cx) } else { (mr.payload_cx.cast(), mr.bcx.cast()) };
         sift_pg_base::guard::write_opt(schema_incompat, false);
         if let Some(cer) = ce.as_ref()
             && cer.derived_gen == dgen
             && (!mr.list_ext.is_null()
-                || cer
-                    .pb
-                    .pp
-                    .cast::<CMapPreaggPart>()
-                    .as_ref()
-                    .is_some_and(|p| p.sec_tag == want_tag))
+                || cer.pb.pp.cast::<CMapPreaggPart>().as_ref().is_some_and(|p| p.sec_tag == want_tag))
         {
             mr.pb = cer.pb;
             mr.bound_record = cer.rec;
@@ -413,12 +333,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             && prev_gen == dgen
             && mr.pb.stored == stored
             && (!mr.list_ext.is_null()
-                || mr
-                    .pb
-                    .pp
-                    .cast::<CMapPreaggPart>()
-                    .as_ref()
-                    .is_some_and(|p| p.sec_tag == want_tag))
+                || mr.pb.pp.cast::<CMapPreaggPart>().as_ref().is_some_and(|p| p.sec_tag == want_tag))
         {
             mr.cur_cache = ptr::null_mut();
             return mr.pb.usable;
@@ -491,11 +406,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 pp = dr.preagg;
             }
         } else if record.is_null() || sift_pg_map_record_covers_offer(stored, record, o) {
-            pp = crate::common::or_err(
-                err,
-                sift_pg_map_record_open(stored, rel, part.cast(), record, o),
-                ptr::null(),
-            );
+            pp = crate::common::or_err(err, sift_pg_map_record_open(stored, rel, part.cast(), record, o), ptr::null());
             if err_failed(err) {
                 return false;
             }
@@ -511,9 +422,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             || mr.pb.stored != stored
             || mr.dict_gen != dict_gen
             || mr.layout_mapped != !derived.is_null()
-            || derived
-                .as_ref()
-                .is_some_and(|dr| mr.layout_outputs != dr.out_attnum)
+            || derived.as_ref().is_some_and(|dr| mr.layout_outputs != dr.out_attnum)
             || !map_bind_same_layout(&mr.layout, pp);
         if need_rebind {
             if ce.is_null() {
@@ -530,10 +439,9 @@ pub(crate) unsafe fn map_bind_payload_rs(
             mr.pb.key_dim = -1;
             mr.pb.pbind = mr.part_preds;
             let naggs = (*mr.spec).naggs.max(1) as usize;
-            mr.pb.dist_zones = host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs * 8, 8, true)
-                .cast::<*const SiftZone>();
-            mr.pb.dist_zones_done =
-                host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs, 1, true).cast::<bool>();
+            mr.pb.dist_zones =
+                host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs * 8, 8, true).cast::<*const SiftZone>();
+            mr.pb.dist_zones_done = host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs, 1, true).cast::<bool>();
             let u = &*mr.u;
             let npred = u.ps.npred;
             sift_agg_preagg_pred_bind_alloc(ptr::addr_of_mut!(mr.pb.pbind).cast(), npred, true);
@@ -542,17 +450,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 .iter()
                 .filter(|p| p.op == SIFT_COL_CMP_ISNULL || p.op == SIFT_COL_CMP_NOTNULL)
                 .count() as i32;
-            let schema_ok = bind_cubes_rs(
-                m,
-                o,
-                pp,
-                derived,
-                stored,
-                &dict,
-                n_nf_preds,
-                bind_cx.cast(),
-                err,
-            );
+            let schema_ok = bind_cubes_rs(m, o, pp, derived, stored, &dict, n_nf_preds, bind_cx.cast(), err);
             if err_failed(err) {
                 drop(_bind_old_mcxt.take());
                 return false;

@@ -1,13 +1,12 @@
 use super::{CLockRelId, INVALID_OID, copy_cstr, sift_r3_host_check_interrupts};
 pub(crate) use crate::crt::host::memory_transactions::{
     sift_r3_host_catalog_prime, sift_r3_host_check_dispatch_rel, sift_r3_host_check_is_problem,
-    sift_r3_host_check_put_problem_and_free, sift_r3_host_check_rethrow_edata,
-    sift_r3_host_check_run_direct, sift_r3_host_check_run_subxact, sift_r3_host_dir_test_unlocked,
-    sift_r3_host_errctx_can_lookup, sift_r3_host_errctx_lookup_name, sift_r3_host_errctx_report,
-    sift_r3_host_errctx_stack_get, sift_r3_host_errctx_stack_set, sift_r3_host_ext_held,
-    sift_r3_host_extend_by_batch, sift_r3_host_extend_zeroed_to_bas, sift_r3_host_lock_rel_ext,
-    sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur, sift_r3_host_test_disk_full,
-    sift_r3_host_unlock_rel_ext,
+    sift_r3_host_check_put_problem_and_free, sift_r3_host_check_rethrow_edata, sift_r3_host_check_run_direct,
+    sift_r3_host_check_run_subxact, sift_r3_host_dir_test_unlocked, sift_r3_host_errctx_can_lookup,
+    sift_r3_host_errctx_lookup_name, sift_r3_host_errctx_report, sift_r3_host_errctx_stack_get,
+    sift_r3_host_errctx_stack_set, sift_r3_host_ext_held, sift_r3_host_extend_by_batch,
+    sift_r3_host_extend_zeroed_to_bas, sift_r3_host_lock_rel_ext, sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur,
+    sift_r3_host_test_disk_full, sift_r3_host_unlock_rel_ext,
 };
 pub(crate) use crate::crt::host::runtime::sift_r3_host_rel_lock_id;
 use core::cell::Cell;
@@ -64,10 +63,7 @@ fn is_our_cb(cb: &CErrorContextCallback) -> (bool, bool) {
         return (false, false);
     };
     let normal = core::ptr::fn_addr_eq(func, errctx_callback as unsafe extern "C" fn(*mut c_void));
-    let diag = core::ptr::fn_addr_eq(
-        func,
-        errctx_diagnostic_callback as unsafe extern "C" fn(*mut c_void),
-    );
+    let diag = core::ptr::fn_addr_eq(func, errctx_diagnostic_callback as unsafe extern "C" fn(*mut c_void));
     (normal || diag, diag)
 }
 pub(crate) unsafe fn sift_rs_r3_errctx_name(relid: u32) -> Result<*mut c_char, SiftError> {
@@ -88,11 +84,7 @@ pub unsafe extern "C" fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32) {
     unsafe {
         let prev = sift_r3_host_errctx_stack_get();
         let c = &mut *ctx;
-        c.cb = CErrorContextCallback {
-            previous: prev,
-            callback: Some(errctx_callback),
-            arg: ctx.cast(),
-        };
+        c.cb = CErrorContextCallback { previous: prev, callback: Some(errctx_callback), arg: ctx.cast() };
         c.relid = relid;
         c.segmented = false;
         c.owner = core::ptr::null();
@@ -246,10 +238,7 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
         res
     }
 }
-pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to(
-    rel: *mut HostRel,
-    nblocks: u32,
-) -> Result<i32, SiftError> {
+pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) -> Result<i32, SiftError> {
     unsafe {
         let bas = sift_r3_host_maint_ring();
         sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas)

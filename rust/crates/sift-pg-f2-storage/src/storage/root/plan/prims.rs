@@ -1,8 +1,6 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
 use crate::f2::storage::abi::granule::CGranuleView;
-use crate::f2::storage::abi::structs::{
-    CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::root::cache::CPlanPartStats;
 use crate::f2::storage::root::leaf;
@@ -22,13 +20,10 @@ pub(super) unsafe fn choices_rel_info(
         let mut refs = core::ptr::null_mut();
         let mut nt: c_int = 0;
         crate::f2::manifest::aux::sift_rs_tierdir_read(rel, &m, &mut refs, &mut nt)?;
-        let only = sift_pg_base::guard::opt_slice(refs, nt.max(0) as usize)
-            .iter()
-            .filter(|r| (r.flags & 1) != 0)
-            .count() as c_int;
-        let c = host_out(leaf::RootIndexSize::default(), |output, eb| {
-            leaf::f2r_index_size(rel, is_index, output, eb)
-        })?;
+        let only =
+            sift_pg_base::guard::opt_slice(refs, nt.max(0) as usize).iter().filter(|r| (r.flags & 1) != 0).count()
+                as c_int;
+        let c = host_out(leaf::RootIndexSize::default(), |output, eb| leaf::f2r_index_size(rel, is_index, output, eb))?;
         Ok((c.ncols, c.blocks, m.state_flags, nt, only))
     }
 }
@@ -49,16 +44,7 @@ pub(super) unsafe fn choices_read_gran(
     gd: &mut CGranuleDesc,
     v: &mut CGranuleView,
 ) -> Result<(), SiftError> {
-    unsafe {
-        crate::f2::storage::root::check::prims::read_open_granule_inner(
-            rel,
-            part,
-            g,
-            core::ptr::null(),
-            gd,
-            v,
-        )
-    }
+    unsafe { crate::f2::storage::root::check::prims::read_open_granule_inner(rel, part, g, core::ptr::null(), gd, v) }
 }
 pub(super) use leaf::f2r_column_name as sift_f2s3_choices_col_label_try;
 pub(super) use leaf::f2r_emit_choice as sift_f2s3_choices_put_row_try;
@@ -68,22 +54,10 @@ pub(super) unsafe fn cluster_collect(
     arg: *mut c_void,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let c = host_out(leaf::RootIndexSize::default(), |output, eb| {
-            leaf::f2r_index_size(index, true, output, eb)
+        let c = host_out(leaf::RootIndexSize::default(), |output, eb| leaf::f2r_index_size(index, true, output, eb))?;
+        let _ = crate::f2::manifest::rt::inspect::inspect_partitions_with(index, true, |e, _tail, parts| {
+            Ok(cb(index, e.part_id, parts.as_ptr().cast(), parts.len() as c_int, arg))
         })?;
-        let _ = crate::f2::manifest::rt::inspect::inspect_partitions_with(
-            index,
-            true,
-            |e, _tail, parts| {
-                Ok(cb(
-                    index,
-                    e.part_id,
-                    parts.as_ptr().cast(),
-                    parts.len() as c_int,
-                    arg,
-                ))
-            },
-        )?;
         Ok(c.ncols)
     }
 }
@@ -93,29 +67,13 @@ pub(super) unsafe fn cluster_pin_zones(
     desc: &CSiftPartDesc,
     part_id: u32,
     col: c_int,
-) -> Result<
-    (
-        *mut CSiftF2PartPin,
-        *const CSiftZone,
-        *const CVariantExcSummary,
-        c_int,
-        *const CGranuleDesc,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut CSiftF2PartPin, *const CSiftZone, *const CVariantExcSummary, c_int, *const CGranuleDesc), SiftError> {
     unsafe {
-        let pin = host_out(core::ptr::null_mut(), |output, eb| {
-            leaf::f2r_pin_part(index, desc, part_id, output, eb)
-        })?;
+        let pin = host_out(core::ptr::null_mut(), |output, eb| leaf::f2r_pin_part(index, desc, part_id, output, eb))?;
         let zptr = crate::f2::storage::part::pin_scan::pin_zones(index, pin.cast(), col)?;
         let mut exc = core::ptr::null();
         let mut nexc: c_int = 0;
-        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
-            index,
-            pin.cast(),
-            &mut nexc,
-            &mut exc,
-        )?;
+        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(index, pin.cast(), &mut nexc, &mut exc)?;
         Ok((pin, zptr.cast(), exc, nexc, (*pin).gdir))
     }
 }
@@ -132,15 +90,7 @@ pub(super) unsafe fn connect_each_parent(
         let mut idxs = [0u32; 32];
         let mut atts = [0i16; 32];
         let lc = host_out(0, |output, eb| {
-            leaf::f2r_parents(
-                heap,
-                index.cast(),
-                tbls.as_mut_ptr(),
-                idxs.as_mut_ptr(),
-                atts.as_mut_ptr(),
-                output,
-                eb,
-            )
+            leaf::f2r_parents(heap, index.cast(), tbls.as_mut_ptr(), idxs.as_mut_ptr(), atts.as_mut_ptr(), output, eb)
         })?;
         let n = lc.max(0) as usize;
         for i in 0..n {
@@ -151,11 +101,7 @@ pub(super) unsafe fn connect_each_parent(
             let wanted_res = if pass_kind == 2 {
                 Ok(!track_on)
             } else {
-                crate::f2::storage::root::journal::ops::journal_ready_inner(
-                    parent.cast(),
-                    pindex.cast(),
-                )
-                .map(|r| !r)
+                crate::f2::storage::root::journal::ops::journal_ready_inner(parent.cast(), pindex.cast()).map(|r| !r)
             };
             let wanted = match wanted_res {
                 Ok(w) => w,
@@ -165,8 +111,7 @@ pub(super) unsafe fn connect_each_parent(
                 }
             };
             if pass_kind == 1 && wanted {
-                let pname =
-                    crate::f2::storage::root::journal::prims::rel_or_att_name(pindex.cast(), 0)?;
+                let pname = crate::f2::storage::root::journal::prims::rel_or_att_name(pindex.cast(), 0)?;
                 leaf::f2r_close_parent(parent.cast(), pindex.cast(), true);
                 return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"55000",
@@ -177,41 +122,24 @@ pub(super) unsafe fn connect_each_parent(
             leaf::f2r_close_parent(core::ptr::null_mut(), pindex.cast(), true);
             let step_res: Result<(), SiftError> = (|| {
                 if wanted && (pass_kind == 0 || pass_kind == 3) {
-                    let lk = host_out(false, |output, eb| {
-                        leaf::f2r_lock_parent(parent.cast(), pass_kind == 3, output, eb)
-                    })?;
+                    let lk =
+                        host_out(false, |output, eb| leaf::f2r_lock_parent(parent.cast(), pass_kind == 3, output, eb))?;
                     if !lk {
-                        let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
-                            parent.cast(),
-                            0,
-                        )?;
+                        let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(parent.cast(), 0)?;
                         return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                             *b"55P03",
-                            format!(
-                                "could not lock table \"{tname}\" to make the key journal of its index"
-                            ),
+                            format!("could not lock table \"{tname}\" to make the key journal of its index"),
                             "Run the statement again.",
                         ));
                     }
                 }
                 if wanted && (pass_kind == 2 || pass_kind == 3) {
                     let pi = host_out(core::ptr::null_mut(), |output, eb| {
-                        leaf::f2r_parent_index(
-                            parent.cast(),
-                            idxs[i],
-                            atts[i],
-                            pass_kind == 2,
-                            output,
-                            eb,
-                        )
+                        leaf::f2r_parent_index(parent.cast(), idxs[i], atts[i], pass_kind == 2, output, eb)
                     })?;
                     if pass_kind == 3 {
                         let r = (|| {
-                            crate::f2::storage::root::dml::track_prims::trk_install(
-                                parent.cast(),
-                                pi.cast(),
-                                false,
-                            )?;
+                            crate::f2::storage::root::dml::track_prims::trk_install(parent.cast(), pi.cast(), false)?;
                             crate::f2::storage::root::journal::ops::journal_enable_inner(
                                 parent.cast(),
                                 pi.cast(),
@@ -230,18 +158,10 @@ pub(super) unsafe fn connect_each_parent(
         Ok(())
     }
 }
-pub(super) unsafe fn connect_resolve_prelude(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<bool, SiftError> {
-    host_out(false, |out, err| unsafe {
-        leaf::f2r_route_parents(heap, index.cast(), out, err)
-    })
+pub(super) unsafe fn connect_resolve_prelude(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
+    host_out(false, |out, err| unsafe { leaf::f2r_route_parents(heap, index.cast(), out, err) })
 }
-pub(super) unsafe fn connect_build_journal(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn connect_build_journal(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
     unsafe {
         let c = host_out(leaf::RootJournalInfo::default(), |output, eb| {
             leaf::f2r_journal_info(heap, index.cast(), output, eb)
@@ -250,9 +170,7 @@ pub(super) unsafe fn connect_build_journal(
         let mut wanted = false;
         for pass in 0..2 {
             if pass == 1 {
-                origin = host_out(0, |output, eb| {
-                    leaf::f2r_swap_origin(heap, index.cast(), output, eb)
-                })?;
+                origin = host_out(0, |output, eb| leaf::f2r_swap_origin(heap, index.cast(), output, eb))?;
                 if origin == 0 {
                     break;
                 }
@@ -265,9 +183,8 @@ pub(super) unsafe fn connect_build_journal(
         if wanted && c.tracking {
             let mut bound: i16 = 0;
             if origin != c.index_oid {
-                let oc = host_out(core::ptr::null_mut(), |output, eb| {
-                    leaf::f2r_try_index_open(origin, true, output, eb)
-                })?;
+                let oc =
+                    host_out(core::ptr::null_mut(), |output, eb| leaf::f2r_try_index_open(origin, true, output, eb))?;
                 if !oc.is_null() {
                     let r = crate::f2::storage::root::journal::identity::peek_bound_att(oc.cast());
                     leaf::f2r_index_close(oc.cast(), true);
@@ -275,13 +192,9 @@ pub(super) unsafe fn connect_build_journal(
                 }
             }
             if bound == 0 {
-                crate::f2::storage::root::journal::host::sift_f2s3_jrnl_consumer_key_try(
-                    origin, heap, &mut bound,
-                )?;
+                crate::f2::storage::root::journal::host::sift_f2s3_jrnl_consumer_key_try(origin, heap, &mut bound)?;
             }
-            let _ = crate::f2::storage::root::journal::ops::make_journal_impl(
-                heap, index, false, bound,
-            )?;
+            let _ = crate::f2::storage::root::journal::ops::make_journal_impl(heap, index, false, bound)?;
         }
         Ok(c.has_origin)
     }
@@ -298,17 +211,13 @@ pub(super) unsafe fn cost_count_parts(
 ) -> Result<(*mut CSiftPartitionEntry, c_int), SiftError> {
     use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
     use crate::f2::manifest::mf::io::free_opt;
-    use crate::f2::manifest::mf::rt_read::{
-        StructReadGuard, open_walk_from_read, walk_entries_inner,
-    };
+    use crate::f2::manifest::mf::rt_read::{StructReadGuard, open_walk_from_read, walk_entries_inner};
     const SIFT_PARTENTRY_L1_SUMMARY: u32 = 1 << 9;
     const SIFT_PARTENTRY_L1_HIGH_MASK: u32 = 0xffff_0000;
     unsafe {
         let mut ents = core::ptr::null_mut();
         let mut nents: c_int = 0;
-        let _ = crate::f2::storage::root::rel::meta_ops::read_meta_inline_inner(
-            rel, &mut ents, &mut nents,
-        )?;
+        let _ = crate::f2::storage::root::rel::meta_ops::read_meta_inline_inner(rel, &mut ents, &mut nents)?;
         if nents <= 0 || ents.is_null() {
             let guard = StructReadGuard::begin(rel)?;
             let walk = open_walk_from_read(rel, guard.as_ref())?;
@@ -352,9 +261,7 @@ pub(super) unsafe fn cost_native_order_cols(
     index: *mut HostRel,
     cols_out: *mut NativeOrderCol,
 ) -> Result<leaf::RootNativeOrder, SiftError> {
-    host_out(leaf::RootNativeOrder::default(), |out, err| unsafe {
-        leaf::f2r_native_order(index, cols_out, out, err)
-    })
+    host_out(leaf::RootNativeOrder::default(), |out, err| unsafe { leaf::f2r_native_order(index, cols_out, out, err) })
 }
 pub(super) unsafe fn cost_def_fields(d: *const c_void) -> leaf::RootDefFields {
     let mut c = leaf::RootDefFields::default();
@@ -376,26 +283,11 @@ pub(super) unsafe fn order_visit_range(
     arg: *mut c_void,
 ) -> Result<c_int, SiftError> {
     host_out(0, |out, err| unsafe {
-        leaf::f2r_scan_range(
-            heap,
-            snap,
-            slot.cast(),
-            start,
-            len,
-            range_idx,
-            limit,
-            seen,
-            visit,
-            arg,
-            out,
-            err,
-        )
+        leaf::f2r_scan_range(heap, snap, slot.cast(), start, len, range_idx, limit, seen, visit, arg, out, err)
     })
 }
 pub(super) unsafe fn order_scan_open(heap: *mut HostRel) -> Result<leaf::RootScanOpen, SiftError> {
-    host_out(leaf::RootScanOpen::default(), |out, err| unsafe {
-        leaf::f2r_scan_open(heap, out, err)
-    })
+    host_out(leaf::RootScanOpen::default(), |out, err| unsafe { leaf::f2r_scan_open(heap, out, err) })
 }
 pub(super) unsafe fn order_scan_close(scan: leaf::RootScanOpen) {
     unsafe { leaf::f2r_scan_close(scan.snap, scan.slot) };
@@ -416,8 +308,6 @@ pub(super) unsafe fn order_cands(
     out: *mut CAutoCandInfo,
     max_out: c_int,
 ) -> Result<c_int, SiftError> {
-    host_out(0, |n, err| unsafe {
-        leaf::f2r_candidates(heap, index.cast(), out.cast(), max_out, n, err)
-    })
+    host_out(0, |n, err| unsafe { leaf::f2r_candidates(heap, index.cast(), out.cast(), max_out, n, err) })
 }
 pub(super) use leaf::f2r_sample_values as sift_f2s3_order_sample_vals_try;

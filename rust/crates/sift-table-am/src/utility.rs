@@ -35,11 +35,7 @@ where
     }
     let candidate = HostRelId(oid);
     let (src_ns, is_sift_table) = lookup_source(candidate)?;
-    if src_ns == temp_namespace && is_sift_table {
-        Some(candidate)
-    } else {
-        None
-    }
+    if src_ns == temp_namespace && is_sift_table { Some(candidate) } else { None }
 }
 
 // ---------------------------------------------------------------------------

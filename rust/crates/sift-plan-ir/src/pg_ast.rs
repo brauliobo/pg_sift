@@ -201,23 +201,17 @@ pub trait PgAstRead {
 
     #[inline]
     fn list_items(&self, list: PgPtr) -> sift_host::StackVec<PgPtr, 16> {
-        (0..self.list_len(list))
-            .map(|i| self.list_nth(list, i))
-            .collect()
+        (0..self.list_len(list)).map(|i| self.list_nth(list, i)).collect()
     }
 
     #[inline]
     fn list_ints(&self, list: PgPtr) -> sift_host::StackVec<i32, 16> {
-        (0..self.list_len(list))
-            .map(|i| self.list_nth_int(list, i))
-            .collect()
+        (0..self.list_len(list)).map(|i| self.list_nth_int(list, i)).collect()
     }
 
     #[inline]
     fn list_oids(&self, list: PgPtr) -> sift_host::StackVec<u32, 16> {
-        (0..self.list_len(list))
-            .map(|i| self.list_nth_oid(list, i))
-            .collect()
+        (0..self.list_len(list)).map(|i| self.list_nth_oid(list, i)).collect()
     }
 
     #[inline]
@@ -278,11 +272,7 @@ pub(crate) fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, rti: u32) -> Option
 }
 
 /// Finds a named `CommonTableExpr` in `owner->cteList`.
-pub(crate) fn find_cte_by_name<H: PgAstRead + ?Sized>(
-    h: &H,
-    owner: PgPtr,
-    name: &str,
-) -> Option<(PgPtr, PgCteInfo)> {
+pub(crate) fn find_cte_by_name<H: PgAstRead + ?Sized>(h: &H, owner: PgPtr, name: &str) -> Option<(PgPtr, PgCteInfo)> {
     for cte in h.list_items(h.query_info(owner).ctes) {
         let info = h.cte_info(cte);
         if info.name == name {

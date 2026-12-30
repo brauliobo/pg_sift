@@ -5,8 +5,8 @@ use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use sift_abi::HostMemCtx;
 use sift_col_am::zoneoff::{
-    SECS_PER_DAY, UNIX_TO_PG_SECS, USECS_PER_DAY, USECS_PER_SEC, cover_window, floor_secs,
-    zone_local_offset_in, zone_piece,
+    SECS_PER_DAY, UNIX_TO_PG_SECS, USECS_PER_DAY, USECS_PER_SEC, cover_window, floor_secs, zone_local_offset_in,
+    zone_piece,
 };
 pub use sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff;
 fn zone_push(z: &mut ZoneOff, from: i64, off: i64) {
@@ -45,8 +45,7 @@ unsafe fn changes_after(tz: *const c_void, unix_secs: i64) -> bool {
 }
 pub unsafe extern "C" fn zone_open(cxt: *mut HostMemCtx, tz: *const c_void) -> *mut ZoneOff {
     unsafe {
-        let z_ptr = (host_alloc_in(cxt, size_of::<ZoneOff>(), align_of::<ZoneOff>(), true))
-            .cast::<ZoneOff>();
+        let z_ptr = (host_alloc_in(cxt, size_of::<ZoneOff>(), align_of::<ZoneOff>(), true)).cast::<ZoneOff>();
         if let Some(z) = z_ptr.as_mut() {
             z.tz = tz;
             z.cxt = cxt;

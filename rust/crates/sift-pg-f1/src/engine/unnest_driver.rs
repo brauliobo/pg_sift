@@ -3,8 +3,8 @@ use crate::abi::ws::SiftSrcUnitC;
 use crate::common::host_out;
 use crate::engine::cube_abi::{
     SiftF1UnitSinkC, copy_slice, register_box, sift_cpg_f1_agg_takes_cells, sift_cpg_f1_stats_add,
-    sift_cpg_f1rd_unit_agg, sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_rollup,
-    sift_cpg_f1rd_unit_rows, zero_rollup, zero_unit_agg, zero_vec,
+    sift_cpg_f1rd_unit_agg, sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_rollup, sift_cpg_f1rd_unit_rows, zero_rollup,
+    zero_unit_agg, zero_vec,
 };
 use crate::engine::cube_sinks::{
     GroupRef, SegCountState, sift_rs_f1_zone_tests_keep_except, sift_rs_f1_zone_tests_net,
@@ -39,8 +39,7 @@ pub struct UnCubeBindInC {
     pub agg_is_f64: *const bool,
     pub row_preds: *const SiftF1PredC,
     pub nrow_preds: c_int,
-    pub offer_tramp:
-        unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
+    pub offer_tramp: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -48,12 +47,9 @@ pub struct UnCountBindInC {
     pub pipe: *const CSiftAggPipe,
     pub stats: *mut c_void,
     pub pred_ptr: *const c_void,
-    pub offer_tramp:
-        unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
+    pub offer_tramp: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
-use crate::engine::pg::unnest::{
-    sift_cpg_f1rd_seg_elem_count, sift_cpg_un_cube_emit, sift_cpg_un_cube_has_rollup,
-};
+use crate::engine::pg::unnest::{sift_cpg_f1rd_seg_elem_count, sift_cpg_un_cube_emit, sift_cpg_un_cube_has_rollup};
 #[repr(C)]
 #[allow(missing_debug_implementations)]
 pub struct UnCubeState {
@@ -92,12 +88,7 @@ unsafe fn un_cube_strview_cb(cp: *mut c_void, e: c_int, row: u32, dict: *const c
     let c = unsafe { &mut *ctx.c };
     let sv = &mut c.ev_data[e as usize][row as usize] as *mut SiftStrViewC;
     if let Err(err) = unsafe {
-        crate::store_run::elem::f1_strview_impl(
-            c.cx,
-            &mut *sv,
-            &*dict.cast::<crate::abi::ws::SiftSrcDictC>(),
-            code,
-        )
+        crate::store_run::elem::f1_strview_impl(c.cx, &mut *sv, &*dict.cast::<crate::abi::ws::SiftSrcDictC>(), code)
     } {
         ctx.err = Some(err);
     }
@@ -109,25 +100,13 @@ unsafe extern "C" fn un_cube_emit_cb(cp: *mut c_void, n: u32) {
     }
     let c = unsafe { &mut *ctx.c };
     if let Err(err) = unsafe {
-        sift_cpg_un_cube_emit(
-            c.u.cast(),
-            c.ev.as_mut_ptr(),
-            c.nel as c_int,
-            c.keep.as_mut_ptr(),
-            c.acc.as_ptr(),
-            n,
-        )
+        sift_cpg_un_cube_emit(c.u.cast(), c.ev.as_mut_ptr(), c.nel as c_int, c.keep.as_mut_ptr(), c.acc.as_ptr(), n)
     } {
         ctx.err = Some(err);
     }
 }
 impl UnCubeState {
-    fn offer(
-        &mut self,
-        rd: *const c_void,
-        src: *mut u8,
-        unit: &SiftSrcUnitC,
-    ) -> Result<bool, SiftError> {
+    fn offer(&mut self, rd: *const c_void, src: *mut u8, unit: &SiftSrcUnitC) -> Result<bool, SiftError> {
         unsafe {
             let mut except: c_int = -1;
             let mut cols_ok = true;
@@ -163,14 +142,7 @@ impl UnCubeState {
             }
             if done {
                 let mut r = zero_rollup();
-                let rok = sift_cpg_f1rd_unit_rollup(
-                    rd,
-                    src.cast(),
-                    unit,
-                    self.list,
-                    ptr::null(),
-                    &mut r,
-                )?;
+                let rok = sift_cpg_f1rd_unit_rollup(rd, src.cast(), unit, self.list, ptr::null(), &mut r)?;
                 let bound = rok
                     && sift_rs_eng_un_cube_bind(
                         &r,
@@ -190,20 +162,15 @@ impl UnCubeState {
                     done = false;
                 } else {
                     host_mcxt_reset(self.cx)?;
-                    let mut ev_data: [*mut c_void; SIFT_AGG_XELEM_COLS] =
-                        [ptr::null_mut(); SIFT_AGG_XELEM_COLS];
-                    let mut ev_valid: [*mut u64; SIFT_AGG_XELEM_COLS] =
-                        [ptr::null_mut(); SIFT_AGG_XELEM_COLS];
+                    let mut ev_data: [*mut c_void; SIFT_AGG_XELEM_COLS] = [ptr::null_mut(); SIFT_AGG_XELEM_COLS];
+                    let mut ev_valid: [*mut u64; SIFT_AGG_XELEM_COLS] = [ptr::null_mut(); SIFT_AGG_XELEM_COLS];
                     for e in 0..self.nel {
                         ev_data[e] = self.ev_data[e].as_mut_ptr().cast();
                         ev_valid[e] = self.ev_valid[e].as_mut_ptr();
                         self.ev[e].data = ev_data[e].cast();
                         self.ev[e].valid = ev_valid[e];
                     }
-                    let mut rctx = UnCubeRunCtx {
-                        c: self as *mut UnCubeState,
-                        err: None,
-                    };
+                    let mut rctx = UnCubeRunCtx { c: self as *mut UnCubeState, err: None };
                     sift_rs_eng_un_cube_run_tuples(
                         &r,
                         self.nel as c_int,
@@ -239,25 +206,14 @@ impl UnCubeState {
             let mut ke = false;
             if !done && !self.row_preds.is_empty() {
                 sift_rs_f1_zone_tests_keep_except(
-                    opt_slice(
-                        self.row_preds.as_ptr(),
-                        (self.row_preds.len() as c_int).max(0) as usize,
-                    ),
+                    opt_slice(self.row_preds.as_ptr(), (self.row_preds.len() as c_int).max(0) as usize),
                     rd,
                     src.cast(),
                     unit,
                     &mut ke,
                 )?;
             }
-            sift_cpg_f1_stats_add(
-                self.stats.cast(),
-                0,
-                u64::from(done),
-                0,
-                0,
-                0,
-                u64::from(ke),
-            );
+            sift_cpg_f1_stats_add(self.stats.cast(), 0, u64::from(done), 0, 0, 0, u64::from(ke));
             Ok(done)
         }
     }
@@ -269,10 +225,7 @@ pub struct UnCountState {
     seg: SegCountState,
     pred_ptr: *const c_void,
 }
-pub(crate) fn un_cube_create_impl(
-    parent_cx: *mut HostMemCtx,
-    b: &UnCubeBindInC,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn un_cube_create_impl(parent_cx: *mut HostMemCtx, b: &UnCubeBindInC) -> Result<*mut c_void, SiftError> {
     unsafe {
         let nel = b.nel.max(0) as usize;
         let naggs = b.naggs.max(0) as usize;
@@ -288,10 +241,7 @@ pub(crate) fn un_cube_create_impl(
             ev[e].r#type = b.etype[e];
         }
         let state = UnCubeState {
-            sink: SiftF1UnitSinkC {
-                offer: Some(b.offer_tramp),
-                arg: ptr::null_mut(),
-            },
+            sink: SiftF1UnitSinkC { offer: Some(b.offer_tramp), arg: ptr::null_mut() },
             u: b.u,
             pipe: b.pipe,
             stats: b.stats,
@@ -337,10 +287,7 @@ pub(crate) fn un_cnt_create_impl(
     b: &UnCountBindInC,
 ) -> Result<*mut c_void, SiftError> {
     let state = UnCountState {
-        sink: SiftF1UnitSinkC {
-            offer: Some(b.offer_tramp),
-            arg: ptr::null_mut(),
-        },
+        sink: SiftF1UnitSinkC { offer: Some(b.offer_tramp), arg: ptr::null_mut() },
         seg: SegCountState::new(next, GroupRef::Pipe(b.pipe), b.stats),
         pred_ptr: b.pred_ptr,
     };

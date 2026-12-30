@@ -6,13 +6,10 @@
 pub use crate::approx::{OID_DATE, OID_INT2, OID_INT4, OID_INT8};
 pub(crate) use crate::approx::{OID_TIMESTAMP, OID_TIMESTAMPTZ};
 pub use crate::ast::OID_NUMERIC;
-pub use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
-};
+pub use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT};
 
 pub use sift_abi::agg::{
-    SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32,
-    SVEC_I64, SVEC_STRVIEW,
+    SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
 
 /// `sift_agg_type_native`: native vector class and not `NUMERICOID`.
@@ -92,10 +89,7 @@ pub fn bound_interval_for_cmp(cmp: i32, swapped: bool, v: i64) -> Option<(bool, 
 /// Returns whether `typid` is an integer/date/timestamp type eligible for granule bounds (`bound_type`).
 #[inline]
 pub fn is_bound_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        OID_INT2 | OID_INT4 | OID_INT8 | OID_DATE | OID_TIMESTAMP | OID_TIMESTAMPTZ
-    )
+    matches!(typid, OID_INT2 | OID_INT4 | OID_INT8 | OID_DATE | OID_TIMESTAMP | OID_TIMESTAMPTZ)
 }
 
 /// Returns whether constant type `const_typid` can bound column `var_typid` (`bound_operand`).
@@ -107,6 +101,5 @@ pub fn bound_types_compatible(var_typid: u32, const_typid: u32) -> bool {
     if var_typid == const_typid {
         return true;
     }
-    matches!(var_typid, OID_INT2 | OID_INT4 | OID_INT8)
-        && matches!(const_typid, OID_INT2 | OID_INT4 | OID_INT8)
+    matches!(var_typid, OID_INT2 | OID_INT4 | OID_INT8) && matches!(const_typid, OID_INT2 | OID_INT4 | OID_INT8)
 }

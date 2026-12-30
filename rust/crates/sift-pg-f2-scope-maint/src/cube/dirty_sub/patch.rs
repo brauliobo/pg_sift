@@ -37,11 +37,7 @@ fn merge_day_time(dst: &mut SiftScopeCubeAccC, de: &crate::f2::cube::abi::SiftSc
         u64::from(de.time_max_cnt),
     );
 }
-fn recompute_time_bounds(
-    ar: &mut SiftScopeCubeAccC,
-    dr: &SiftScopeDayTableC,
-    mr: &SiftScopeMonthTableC,
-) {
+fn recompute_time_bounds(ar: &mut SiftScopeCubeAccC, dr: &SiftScopeDayTableC, mr: &SiftScopeMonthTableC) {
     ar.has_time = false;
     ar.time_min = 0;
     ar.time_max = 0;
@@ -215,11 +211,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         if (ndr.flags & SIFT_L1_FULL_SHAPE) != 0 {
             return Ok(());
         }
-        let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
-            0
-        } else {
-            ndr.ref_off
-        };
+        let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
         let blen = (block_end(ndr) - u64::from(old_base)) as u32;
         let (owned, blk) = crate::f2::cube::dirty::view_l1_node_span(old, nd, 0, blen)?;
         let mut g = PatchNodeGuard {
@@ -270,16 +262,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         if !adds.is_null() {
             add_leaves(
                 &mut g.nd_all,
-                if has_time {
-                    &mut g.nd_mo
-                } else {
-                    ptr::null_mut()
-                },
-                if has_time {
-                    &mut g.nd_day
-                } else {
-                    ptr::null_mut()
-                },
+                if has_time { &mut g.nd_mo } else { ptr::null_mut() },
+                if has_time { &mut g.nd_day } else { ptr::null_mut() },
                 l1_sh,
                 adds,
                 ngrans,
@@ -292,29 +276,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         let mut loss_ex_mo = SiftScopeSubLossC::default();
         let mut loss_ex_day = SiftScopeSubLossC::default();
         let mut day_widened = false;
-        let sub_pair = |dst: (
-            &mut SiftScopeCubeAccC,
-            &mut SiftScopeMonthTableC,
-            &mut SiftScopeDayTableC,
-        ),
-                        src: (
-            &SiftScopeCubeAccC,
-            &SiftScopeMonthTableC,
-            &SiftScopeDayTableC,
-        ),
-                        loss: (
-            &mut SiftScopeSubLossC,
-            &mut SiftScopeSubLossC,
-            &mut SiftScopeSubLossC,
-        ),
+        let sub_pair = |dst: (&mut SiftScopeCubeAccC, &mut SiftScopeMonthTableC, &mut SiftScopeDayTableC),
+                        src: (&SiftScopeCubeAccC, &SiftScopeMonthTableC, &SiftScopeDayTableC),
+                        loss: (&mut SiftScopeSubLossC, &mut SiftScopeSubLossC, &mut SiftScopeSubLossC),
                         widened: &mut bool|
          -> Result<bool, SiftError> {
             if dst.0.row_count < src.0.row_count {
                 return Ok(false);
             }
             sub_cube_proj(dst.0, src.0, loss.0, true)?;
-            Ok(!has_time
-                || sub_time_tables((dst.1, src.1, loss.1), (dst.2, src.2, loss.2), widened)?)
+            Ok(!has_time || sub_time_tables((dst.1, src.1, loss.1), (dst.2, src.2, loss.2), widened)?)
         };
         for gg in opt_slice(grans, ngrans as usize) {
             let live_ok = sub_pair(
@@ -349,23 +320,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             }
         }
         if nclean > 0 && has_time && !sub_loss_any_leaf(&loss_day) {
-            repair_node_from_days(
-                &mut g.nd_all,
-                &mut g.nd_mo,
-                &g.nd_day,
-                &mut loss_all,
-                &mut loss_mo,
-            )?;
+            repair_node_from_days(&mut g.nd_all, &mut g.nd_mo, &g.nd_day, &mut loss_all, &mut loss_mo)?;
         }
         if nclean > 0 && has_time && !g.nd_ex.excl.is_null() && !sub_loss_any_leaf(&loss_ex_day) {
             let nex = &mut *g.nd_ex.excl;
-            repair_node_from_days(
-                &mut nex.all,
-                &mut nex.months,
-                &nex.days,
-                &mut loss_ex,
-                &mut loss_ex_mo,
-            )?;
+            repair_node_from_days(&mut nex.all, &mut nex.months, &nex.days, &mut loss_ex, &mut loss_ex_mo)?;
         }
         if nclean == 0
             || sub_loss_any_leaf(&loss_all)
@@ -399,11 +358,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             }
         }
         let mut d = SiftScopeL1NodeC {
-            flags: if all_pure {
-                SIFT_L1_ALL_PURE
-            } else {
-                SIFT_L1_HAS_IMPURE
-            },
+            flags: if all_pure { SIFT_L1_ALL_PURE } else { SIFT_L1_HAS_IMPURE },
             member_lo: ndr.member_lo,
             member_hi: ndr.member_hi,
             ..Default::default()
@@ -412,11 +367,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         let (ex_all, ex_mo, ex_day) = if !g.nd_ex.excl.is_null() {
             let nex = &*g.nd_ex.excl;
             (
-                if nex.all.row_count > 0 {
-                    ptr::from_ref(&nex.all)
-                } else {
-                    ptr::null()
-                },
+                if nex.all.row_count > 0 { ptr::from_ref(&nex.all) } else { ptr::null() },
                 ptr::from_ref(&nex.months),
                 ptr::from_ref(&nex.days),
             )

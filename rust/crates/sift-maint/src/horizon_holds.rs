@@ -42,18 +42,12 @@ impl HorizonHoldTable {
     pub const fn new() -> Self {
         Self {
             holds: [VacuumReadHold {
-                lock_rel: VacuumHoldKey {
-                    rel_id: 0,
-                    db_id: 0,
-                },
+                lock_rel: VacuumHoldKey { rel_id: 0, db_id: 0 },
                 depth: 0,
                 pin_depth: 0,
                 fence: 0,
                 nframes: 0,
-                frames: [VacuumHoldFrame {
-                    subxid: 0,
-                    is_pin: false,
-                }; MAX_VACUUM_HOLD_FRAMES],
+                frames: [VacuumHoldFrame { subxid: 0, is_pin: false }; MAX_VACUUM_HOLD_FRAMES],
             }; MAX_VACUUM_READ_HOLDS],
             callbacks_registered: false,
         }
@@ -73,10 +67,7 @@ impl HorizonHoldTable {
             return None;
         }
         let idx = free_slot?;
-        self.holds[idx] = VacuumReadHold {
-            lock_rel: lr,
-            ..Default::default()
-        };
+        self.holds[idx] = VacuumReadHold { lock_rel: lr, ..Default::default() };
         Some(idx)
     }
 

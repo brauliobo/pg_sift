@@ -187,29 +187,17 @@ unsafe fn gdirect_tok(src: *const crate::abi::src::SiftColSourceC) -> u64 {
     unsafe {
         let nwtok: c_int = (*src).nwtok;
         let wtok: *const SiftCWbufTokenC = (*src).wtok;
-        sift_host_hash_bytes_ext(
-            wtok as *const u8,
-            (nwtok as usize) * size_of::<SiftCWbufTokenC>(),
-            nwtok as u64,
-        )
+        sift_host_hash_bytes_ext(wtok as *const u8, (nwtok as usize) * size_of::<SiftCWbufTokenC>(), nwtok as u64)
     }
 }
-unsafe fn gdirect_same(
-    src: *const crate::abi::src::SiftColSourceC,
-    leaf: c_int,
-    gleaf: c_int,
-) -> bool {
+unsafe fn gdirect_same(src: *const crate::abi::src::SiftColSourceC, leaf: c_int, gleaf: c_int) -> bool {
     let mut loc = CRelFileLocator::default();
     let tok = unsafe {
         rel_locator_from_src(src, &mut loc);
         gdirect_tok(src)
     };
     let gd = GDIRECT.with(Cell::get);
-    gd.db == loc.db_oid
-        && gd.rel == loc.rel_number
-        && gd.leaf == leaf
-        && gd.gleaf == gleaf
-        && gd.tok == tok
+    gd.db == loc.db_oid && gd.rel == loc.rel_number && gd.leaf == leaf && gd.gleaf == gleaf && gd.tok == tok
 }
 unsafe fn gdirect_count(src: *const crate::abi::src::SiftColSourceC, leaf: c_int, gleaf: c_int) {
     unsafe {
@@ -220,14 +208,7 @@ unsafe fn gdirect_count(src: *const crate::abi::src::SiftColSourceC, leaf: c_int
                 gdirect_tok(src)
             };
             GDIRECT.with(|g| {
-                g.set(GDirect {
-                    db: loc.db_oid,
-                    rel: loc.rel_number,
-                    leaf,
-                    gleaf,
-                    tok,
-                    n: 0,
-                });
+                g.set(GDirect { db: loc.db_oid, rel: loc.rel_number, leaf, gleaf, tok, n: 0 });
             });
         }
         GDIRECT.with(|g| {
@@ -240,8 +221,7 @@ unsafe fn gdirect_count(src: *const crate::abi::src::SiftColSourceC, leaf: c_int
 #[inline]
 unsafe fn gpart_slot(p: *const GOrdPart, val: i64) -> usize {
     unsafe {
-        let mut i = (((val as u64).wrapping_mul(11_400_714_819_323_198_485u64) >> 32) as u32
-            & (*p).mask) as usize;
+        let mut i = (((val as u64).wrapping_mul(11_400_714_819_323_198_485u64) >> 32) as u32 & (*p).mask) as usize;
         while *(*p).gid.add(i) != 0 && *(*p).gval.add(i) != val {
             i = (i + 1) & (*p).mask as usize;
         }
@@ -297,10 +277,7 @@ unsafe fn gpart_build(
                         at += 1;
                         continue;
                     }
-                    if bit_test(v.ovf, r)
-                        || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF
-                        || bit_test(gv.ovf, r)
-                    {
+                    if bit_test(v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF || bit_test(gv.ovf, r) {
                         return Ok(ptr::null_mut());
                     }
                     if gpart_isnull(gv, r) {
@@ -358,10 +335,7 @@ unsafe fn gpart_build(
                     } else {
                         let dst = *cv.add(gid as usize) as usize;
                         *cv.add(gid as usize) += 1;
-                        *(*p).pv.add(dst) = GOrdPairC {
-                            key: *v.key.add(r_idx),
-                            tid: kr,
-                        };
+                        *(*p).pv.add(dst) = GOrdPairC { key: *v.key.add(r_idx), tid: kr };
                     }
                 }
             }
@@ -410,13 +384,8 @@ unsafe fn gpart_get(
             && (*p).leaf == leaf
             && (*p).gleaf == gleaf
             && (*p).ntok == nwtok
-            && crate::guard::opt_slice(
-                (*p).tok as *const u8,
-                nwtok.max(0) as usize * size_of::<SiftCWbufTokenC>(),
-            ) == crate::guard::opt_slice(
-                wtok as *const u8,
-                nwtok.max(0) as usize * size_of::<SiftCWbufTokenC>(),
-            )
+            && crate::guard::opt_slice((*p).tok as *const u8, nwtok.max(0) as usize * size_of::<SiftCWbufTokenC>())
+                == crate::guard::opt_slice(wtok as *const u8, nwtok.max(0) as usize * size_of::<SiftCWbufTokenC>())
         {
             (*p).used = crate::host::sift_cache_tick();
             return Ok(p);

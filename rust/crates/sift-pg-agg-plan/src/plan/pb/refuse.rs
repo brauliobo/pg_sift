@@ -152,16 +152,7 @@ pub fn find_or_add_arm(st: &mut RefuseState, name: &str, candidate_oid: u32) -> 
 pub fn flush_trial_refusals() -> Result<(), SiftError> {
     let pending = REFUSE.with(|r| r.borrow_mut().tracker.drain_trial_refusals());
     for tr in pending {
-        report_arm(
-            &tr.arm,
-            tr.why,
-            tr.detail.as_deref(),
-            false,
-            tr.scan,
-            tr.normal,
-            None,
-            None,
-        )?;
+        report_arm(&tr.arm, tr.why, tr.detail.as_deref(), false, tr.scan, tr.normal, None, None)?;
     }
     Ok(())
 }
@@ -180,13 +171,7 @@ fn read_cand(cand_ptr: *const sift_abi::PgNode) -> (u32, u32, i32, f64, f64) {
         return (0, 0, -1, -1.0, -1.0);
     }
     let a = query::node_fields::refuse_cand_info(cand_ptr.cast_mut());
-    (
-        a.index_oid as u32,
-        a.am_oid as u32,
-        a.ordinal as i32,
-        a.coverage,
-        a.linked_ratio,
-    )
+    (a.index_oid as u32, a.am_oid as u32, a.ordinal as i32, a.coverage, a.linked_ratio)
 }
 
 pub fn arm_refused_cstr_rs(arm: &str, why: u32, detail: *const c_char, of_shape: bool) {
@@ -194,22 +179,12 @@ pub fn arm_refused_cstr_rs(arm: &str, why: u32, detail: *const c_char, of_shape:
     let _ = arm_refused_rs(arm, why, det, of_shape, 0.0);
 }
 
-pub fn arm_refused_rs(
-    arm: &str,
-    why: u32,
-    detail: Option<&str>,
-    of_shape: bool,
-    rows: f64,
-) -> Result<(), SiftError> {
+pub fn arm_refused_rs(arm: &str, why: u32, detail: Option<&str>, of_shape: bool, rows: f64) -> Result<(), SiftError> {
     if !arms_noted() {
         return Ok(());
     }
     backend::run::path_properties::touch_transaction()?;
-    REFUSE.with(|r| {
-        r.borrow_mut()
-            .tracker
-            .record_refused(arm, why, detail, of_shape, rows)
-    });
+    REFUSE.with(|r| r.borrow_mut().tracker.record_refused(arm, why, detail, of_shape, rows));
     Ok(())
 }
 
@@ -274,29 +249,16 @@ pub fn arms_restore_rs(
     }
     backend::run::path_properties::touch_transaction()?;
     REFUSE.with(|r| {
-        r.borrow_mut().tracker.restore_snapshot(
-            saved as usize,
-            cost_arm,
-            propagate_mask,
-            scan_cost,
-            normal_cost,
-        )
+        r.borrow_mut().tracker.restore_snapshot(saved as usize, cost_arm, propagate_mask, scan_cost, normal_cost)
     });
     Ok(())
 }
 
-pub fn agg_refuse_rs(
-    arm: &str,
-    why: u32,
-    detail: Option<&str>,
-    scan: f64,
-    normal: f64,
-) -> Result<(), SiftError> {
+pub fn agg_refuse_rs(arm: &str, why: u32, detail: Option<&str>, scan: f64, normal: f64) -> Result<(), SiftError> {
     let defer = REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         if st.tracker.trial_depth > 0 && is_noting_arms(&st) && !st.arms_cx.is_null() {
-            st.tracker
-                .push_trial_refusal(arm, why, detail, scan, normal);
+            st.tracker.push_trial_refusal(arm, why, detail, scan, normal);
             true
         } else {
             false
@@ -322,11 +284,7 @@ pub(super) fn arm_priced_spill(
     backend::run::path_properties::touch_transaction()?;
     let arm = unsafe { cstr_opt(name.cast()) }.unwrap_or("");
     let detail = unsafe { cstr_opt(detail.cast()) };
-    REFUSE.with(|r| {
-        r.borrow_mut()
-            .tracker
-            .record_priced_spill(arm, rows, scan, normal, spill, detail)
-    });
+    REFUSE.with(|r| r.borrow_mut().tracker.record_priced_spill(arm, rows, scan, normal, spill, detail));
     Ok(())
 }
 
@@ -388,11 +346,7 @@ pub(super) fn export_arm_cand_priced(
     }
     let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
     let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
-    REFUSE.with(|r| {
-        r.borrow_mut()
-            .tracker
-            .record_cand_priced(arm, oid, amoid, cube_ord, cov, lr, sc, nm)
-    });
+    REFUSE.with(|r| r.borrow_mut().tracker.record_cand_priced(arm, oid, amoid, cube_ord, cov, lr, sc, nm));
     Ok(())
 }
 
@@ -463,11 +417,7 @@ pub(super) fn export_arm_refused_cat(
         }
         let arm = cstr_opt(ar.cast()).unwrap_or("");
         let detail = cstr_opt(dt.cast());
-        REFUSE.with(|r| {
-            r.borrow_mut()
-                .tracker
-                .record_refused_cat(arm, w, detail, ct)
-        });
+        REFUSE.with(|r| r.borrow_mut().tracker.record_refused_cat(arm, w, detail, ct));
         Ok(())
     }
 }

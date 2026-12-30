@@ -1,40 +1,32 @@
 pub(crate) use crate::f2::scope::leaf::unnest_expr::{
-    u_pg_doc_payload, u_pg_estate_open, u_pg_free_exec, u_pg_json_arr_len, u_pg_json_exc,
-    u_pg_kexpr_open, u_pg_kexpr_var, u_pg_member_meta, u_pg_pgexpr_derive, u_pg_prep_in_estate,
-    u_pg_row_tests_eval, u_pg_row_tests_open, u_pg_scope_row_wanted,
+    u_pg_doc_payload, u_pg_estate_open, u_pg_free_exec, u_pg_json_arr_len, u_pg_json_exc, u_pg_kexpr_open,
+    u_pg_kexpr_var, u_pg_member_meta, u_pg_pgexpr_derive, u_pg_prep_in_estate, u_pg_row_tests_eval,
+    u_pg_row_tests_open, u_pg_scope_row_wanted,
 };
 pub(crate) use crate::f2::scope::leaf::unnest_pairs::t_pg_node_pred;
 pub(crate) use crate::f2::scope::leaf::unnest_plan::{
-    u_pg_bq_filter, u_pg_bq_open, u_pg_clause_bind, u_pg_const_extract, u_pg_datum_copy,
-    u_pg_elem_col_vec, u_pg_elem_eval, u_pg_elem_eval_open, u_pg_float_overflow, u_pg_globals,
-    u_pg_heap_attno, u_pg_host_leaves, u_pg_map_begin, u_pg_map_end, u_pg_mcxt_ctx,
-    u_pg_node_unpack, u_pg_pair_buf_op, u_pg_pdel_lookup, u_pg_phase_visit, u_pg_pipe_sink,
-    u_pg_spec_vatt_col, u_pg_star_attach, u_pg_star_scan_keys, u_pg_type_meta, u_pg_un_emit_op,
-    u_pg_un_month_col, u_pg_un_pairs_new, u_pg_un_setup, u_pg_vet_begin, u_pg_zone_tests,
+    u_pg_bq_filter, u_pg_bq_open, u_pg_clause_bind, u_pg_const_extract, u_pg_datum_copy, u_pg_elem_col_vec,
+    u_pg_elem_eval, u_pg_elem_eval_open, u_pg_float_overflow, u_pg_globals, u_pg_heap_attno, u_pg_host_leaves,
+    u_pg_map_begin, u_pg_map_end, u_pg_mcxt_ctx, u_pg_node_unpack, u_pg_pair_buf_op, u_pg_pdel_lookup,
+    u_pg_phase_visit, u_pg_pipe_sink, u_pg_spec_vatt_col, u_pg_star_attach, u_pg_star_scan_keys, u_pg_type_meta,
+    u_pg_un_emit_op, u_pg_un_month_col, u_pg_un_pairs_new, u_pg_un_setup, u_pg_vet_begin, u_pg_zone_tests,
 };
 pub(crate) use crate::f2::scope::leaf::unnest_scan::{
-    sift_f2agg_unnest_qual, u_pg_array_len, u_pg_array_values, u_pg_att_map, u_pg_commutator,
-    u_pg_elem_leaf_pred, u_pg_elem_pushes, u_pg_emit_late, u_pg_err_rethrow, u_pg_eval_rhs,
-    u_pg_get_opcode, u_pg_gsink_finish, u_pg_heap_late_keep, u_pg_heap_next, u_pg_heap_open,
-    u_pg_heap_val, u_pg_key_value_text, u_pg_make_array, u_pg_op_strategy, u_pg_par_plan_scan,
-    u_pg_par_setup, u_pg_pipe_gated, u_pg_recfn_values, u_pg_rel_desc, u_pg_rel_meta,
-    u_pg_row_test_one, u_pg_text_strategy, u_pg_try_col_read, u_pg_where_estate,
+    sift_f2agg_unnest_qual, u_pg_array_len, u_pg_array_values, u_pg_att_map, u_pg_commutator, u_pg_elem_leaf_pred,
+    u_pg_elem_pushes, u_pg_emit_late, u_pg_err_rethrow, u_pg_eval_rhs, u_pg_get_opcode, u_pg_gsink_finish,
+    u_pg_heap_late_keep, u_pg_heap_next, u_pg_heap_open, u_pg_heap_val, u_pg_key_value_text, u_pg_make_array,
+    u_pg_op_strategy, u_pg_par_plan_scan, u_pg_par_setup, u_pg_pipe_gated, u_pg_recfn_values, u_pg_rel_desc,
+    u_pg_rel_meta, u_pg_row_test_one, u_pg_text_strategy, u_pg_try_col_read, u_pg_where_estate,
 };
 use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggDerive};
 pub(crate) use crate::host::sift_agg_pgexpr_item;
 pub use crate::host::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
-use crate::shared::{
-    CSiftAggAccIn, CSiftAggGroup, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggStrIn,
-};
+use crate::shared::{CSiftAggAccIn, CSiftAggGroup, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggStrIn};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 unsafe extern "C" {
     #[link_name = "sift_f2agg_mcxt_create"]
-    fn raw_f2agg_mcxt_create(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> *mut HostMemCtx;
+    fn raw_f2agg_mcxt_create(parent: *mut HostMemCtx, name: *const c_char, err: *mut SiftErrBuf) -> *mut HostMemCtx;
     #[link_name = "sift_agg_group_fold_rec"]
     fn raw_agg_group_fold_rec(
         g: *mut CSiftAggGroup,
@@ -58,19 +50,14 @@ pub unsafe fn sift_agg_star_joins_none(star: *const sift_abi::handles::SiftAggSt
     unsafe { crate::host::sift_agg_star_joins_none(star.cast()) }
 }
 #[inline]
-pub unsafe fn sift_agg_star_scan_end(
-    star: *mut sift_abi::handles::SiftAggStarRun,
-    pipe: *mut CSiftAggPipe,
-) {
+pub unsafe fn sift_agg_star_scan_end(star: *mut sift_abi::handles::SiftAggStarRun, pipe: *mut CSiftAggPipe) {
     unsafe { crate::host::sift_agg_star_scan_end(star.cast(), pipe.cast()) }
 }
 #[inline]
 pub unsafe fn sift_agg_star_add_key_filters(star: *mut c_void, n: u32) {
     unsafe { crate::host::sift_agg_star_add_key_filters(star.cast(), n) }
 }
-pub use crate::host::{
-    sift_agg_elem_eval_cols, sift_agg_elem_eval_pg, sift_f2_agg_dict_resolve_cached,
-};
+pub use crate::host::{sift_agg_elem_eval_cols, sift_agg_elem_eval_pg, sift_f2_agg_dict_resolve_cached};
 #[inline]
 pub unsafe fn sift_agg_vec_of_gen(spec: *const CSiftAggSpec, v: c_int) -> bool {
     unsafe { crate::host::sift_agg_vec_of_gen(spec.cast(), v) }
@@ -85,17 +72,11 @@ pub unsafe fn sift_agg_scope_router(spec: *const CSiftAggSpec) -> *const c_void 
 }
 pub use crate::host::sift_agg_unnest_path_bounds;
 #[inline]
-pub unsafe fn sift_f2_def_top_key(
-    d: *const crate::shared::CColDef,
-    key: *mut *const c_char,
-    len: *mut c_int,
-) -> bool {
+pub unsafe fn sift_f2_def_top_key(d: *const crate::shared::CColDef, key: *mut *const c_char, len: *mut c_int) -> bool {
     unsafe { crate::host::sift_f2_def_top_key(d.cast(), key, len) }
 }
 pub use crate::host::sift_text_bytes_equal;
-pub use crate::host::{
-    sift_agg_elem_null_cast_raises, sift_agg_key_generic, sift_agg_key_takes_nan,
-};
+pub use crate::host::{sift_agg_elem_null_cast_raises, sift_agg_key_generic, sift_agg_key_takes_nan};
 #[inline]
 pub unsafe fn sift_agg_genkeys_bytes(gk: *const c_void) -> u64 {
     unsafe { crate::host::sift_agg_genkeys_bytes(gk.cast()) }
@@ -112,9 +93,7 @@ pub unsafe fn sift_par_unnest_batch(
     err: *mut sift_abi::handles::SiftErr,
     out: *mut sift_abi::handles::SiftParGroupBatch,
 ) -> bool {
-    unsafe {
-        crate::host::sift_par_unnest_batch(un.cast(), worker, sl.cast(), err.cast(), out.cast())
-    }
+    unsafe { crate::host::sift_par_unnest_batch(un.cast(), worker, sl.cast(), err.cast(), out.cast()) }
 }
 #[inline]
 pub unsafe fn sift_agg_pin_fold_words(
@@ -134,9 +113,7 @@ pub unsafe fn sift_un_late_row_gate(
     gon: *mut bool,
     lje: *mut bool,
 ) -> CSiftAggPipeGate {
-    unsafe {
-        crate::host::sift_un_late_row_gate(pipe.cast_const(), di, read.cast(), lazy, gon, lje)
-    }
+    unsafe { crate::host::sift_un_late_row_gate(pipe.cast_const(), di, read.cast(), lazy, gon, lje) }
 }
 #[inline]
 pub unsafe fn sift_f2agg_mcxt_create(
@@ -196,11 +173,6 @@ pub unsafe fn sift_agg_member_col(spec: *const CSiftAggSpec, attno: c_int) -> CS
     unsafe { u_pg_spec_vatt_col(spec, attno, 0, 0) }
 }
 #[inline]
-pub unsafe fn sift_agg_spec_vatt_col(
-    spec: *const CSiftAggSpec,
-    attno: c_int,
-    typid: u32,
-    scale: c_int,
-) -> CSiftAggCol {
+pub unsafe fn sift_agg_spec_vatt_col(spec: *const CSiftAggSpec, attno: c_int, typid: u32, scale: c_int) -> CSiftAggCol {
     unsafe { u_pg_spec_vatt_col(spec, attno, typid, scale) }
 }

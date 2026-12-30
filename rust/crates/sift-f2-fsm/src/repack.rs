@@ -6,16 +6,14 @@ use sift_host::{BlockNo, SiftError};
 
 use crate::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use crate::quarantine::{QueueForest, quarantine_note, xid_follows, xid_is_valid, xid_matured};
-use crate::slab::{
-    SlabDirectory, next_slab_blocks, root_may_recycle, slab_ending_at, slab_init, slab_table_insert,
-};
+use crate::slab::{SlabDirectory, next_slab_blocks, root_may_recycle, slab_ending_at, slab_init, slab_table_insert};
 use crate::slab_reclaim::{
     plan_tail_slab_move, slabs_drop_in_table, slabs_idle_from_table, spills_into_empty_tail_slab,
 };
 use crate::wire::{
-    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES,
-    SIFT_FSM_PAGE_CAP, SIFT_FSM_PAGE_DEFERRED, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_QUEUE_CAP,
-    SiftFsmExtent, SiftFsmRootV2, SiftFsmSlab, class_blocks, class_floor,
+    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP,
+    SIFT_FSM_PAGE_DEFERRED, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_QUEUE_CAP, SiftFsmExtent, SiftFsmRootV2, SiftFsmSlab,
+    class_blocks, class_floor,
 };
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
@@ -113,12 +111,7 @@ pub struct ClassSplit {
     pub matched: usize,
 }
 
-fn finish_run(
-    merged: &mut MergedRuns,
-    run: (u32, u32),
-    record_runs: bool,
-    on_finish: &mut impl FnMut(),
-) {
+fn finish_run(merged: &mut MergedRuns, run: (u32, u32), record_runs: bool, on_finish: &mut impl FnMut()) {
     on_finish();
     let cap = run.1.min(SIFT_FSM_META_SLAB);
     while merged.largest < cap {
@@ -165,10 +158,7 @@ pub fn merge_runs_and_coalesce(
         };
         let end = u64::from(run.0) + u64::from(run.1);
         if u64::from(next.0) < end {
-            return Err(SiftError::corrupt_index(format!(
-                "Free extents overlap at block {}.",
-                next.0
-            )));
+            return Err(SiftError::corrupt_index(format!("Free extents overlap at block {}.", next.0)));
         }
         if u64::from(next.0) == end {
             run.1 = run.1.saturating_add(next.1);
@@ -189,11 +179,7 @@ pub fn merge_runs_and_coalesce(
 /// slab prefix carved from that run (`tail_start` in `merge.h`).
 #[inline]
 pub fn tail_start(merged: &MergedRuns, end: u32, home: Option<(u32, u32)>) -> u32 {
-    let run = if merged.last.0 < end {
-        merged.last
-    } else {
-        merged.before
-    };
+    let run = if merged.last.0 < end { merged.last } else { merged.before };
     if u64::from(run.0) + u64::from(run.1) != u64::from(end) {
         return end;
     }
@@ -227,14 +213,8 @@ pub fn split_runs(
         while nblocks > 0 {
             let k = class_floor(u64::from(nblocks));
             let n = class_blocks(k);
-            old_idx += listed_sorted[old_idx..]
-                .iter()
-                .take_while(|e| e.0 < start)
-                .count();
-            if old_idx < listed_sorted.len()
-                && listed_sorted[old_idx].0 == start
-                && listed_sorted[old_idx].1 == n
-            {
+            old_idx += listed_sorted[old_idx..].iter().take_while(|e| e.0 < start).count();
+            if old_idx < listed_sorted.len() && listed_sorted[old_idx].0 == start && listed_sorted[old_idx].1 == n {
                 out[k].matched += 1;
             }
             out[k].starts.push(start);
@@ -247,20 +227,13 @@ pub fn split_runs(
 
 #[inline]
 fn blocks_below(start: u32, nblocks: u32, end: u32) -> u32 {
-    if start >= end {
-        0
-    } else {
-        nblocks.min(end - start)
-    }
+    if start >= end { 0 } else { nblocks.min(end - start) }
 }
 
 #[inline]
 fn pages_within(slab: &SiftFsmSlab, pages: &[u32]) -> u32 {
     let end = slab.start.saturating_add(slab.nblocks);
-    pages
-        .iter()
-        .filter(|&&b| b >= slab.start && b < end)
-        .count() as u32
+    pages.iter().filter(|&&b| b >= slab.start && b < end).count() as u32
 }
 
 #[inline]
@@ -283,10 +256,8 @@ fn load_slab_dir_via<H: RepackHost>(
     let mut cur = root.chain;
     while cur != 0 {
         if page_blks.len() > max_pages {
-            return Err(
-                SiftError::corrupt_index("The chain of metadata slabs loops.")
-                    .with_detail(format!("visited > {max_pages} chain pages")),
-            );
+            return Err(SiftError::corrupt_index("The chain of metadata slabs loops.")
+                .with_detail(format!("visited > {max_pages} chain pages")));
         }
         let blk = BlockNo::new(cur);
         let buf = host.read_chain_page(cur)?;
@@ -296,12 +267,7 @@ fn load_slab_dir_via<H: RepackHost>(
         chain_pages.push(cp);
     }
     let chain_dirty = vec![false; chain_pages.len()];
-    let mut dir = SlabDirectory {
-        page_blks,
-        chain_pages,
-        index: Vec::new(),
-        chain_dirty,
-    };
+    let mut dir = SlabDirectory { page_blks, chain_pages, index: Vec::new(), chain_dirty };
     dir.reindex(root);
     Ok(dir)
 }
@@ -320,10 +286,8 @@ fn walk_list_via<H: RepackHost>(
     while blk != INVALID_BLK {
         host.check_interrupts()?;
         if steps >= max_steps {
-            return Err(
-                SiftError::corrupt_index(format!("The chain of {what} loops."))
-                    .with_detail(format!("exceeded {max_steps} pages")),
-            );
+            return Err(SiftError::corrupt_index(format!("The chain of {what} loops."))
+                .with_detail(format!("exceeded {max_steps} pages")));
         }
         steps += 1;
         let buf = host.read_list_page(blk, cls)?;
@@ -393,22 +357,10 @@ fn build_repack_pages(
         if !is_queue && (meta_only || keep[k]) {
             continue;
         }
-        let total = if is_queue {
-            pending.len()
-        } else {
-            byclass[k].starts.len()
-        };
-        let npages = if is_queue {
-            queue_pages_for(total)
-        } else {
-            pages_for(total)
-        };
+        let total = if is_queue { pending.len() } else { byclass[k].starts.len() };
+        let npages = if is_queue { queue_pages_for(total) } else { pages_for(total) };
         if !is_queue {
-            heads[k] = if npages > 0 {
-                taken[ntaken + npages - 1]
-            } else {
-                INVALID_BLK
-            };
+            heads[k] = if npages > 0 { taken[ntaken + npages - 1] } else { INVALID_BLK };
         } else if npages > 0 {
             qhead = taken[ntaken];
             qtail = taken[ntaken + npages - 1];
@@ -418,11 +370,7 @@ fn build_repack_pages(
         let mut read_off = 0usize;
         let mut remaining = total;
         for p in (0..npages).rev() {
-            let cap = if is_queue {
-                SIFT_FSM_QUEUE_CAP
-            } else {
-                SIFT_FSM_PAGE_CAP
-            };
+            let cap = if is_queue { SIFT_FSM_QUEUE_CAP } else { SIFT_FSM_PAGE_CAP };
             let cnt = remaining.min(cap);
             let slot = ntaken + p;
             let blk = taken[slot];
@@ -433,14 +381,9 @@ fn build_repack_pages(
             } else {
                 INVALID_BLK
             };
-            let mut page = FsmListPage::new(
-                k as u16,
-                if is_queue { SIFT_FSM_PAGE_DEFERRED } else { 0 },
-                next,
-            );
+            let mut page = FsmListPage::new(k as u16, if is_queue { SIFT_FSM_PAGE_DEFERRED } else { 0 }, next);
             if is_queue {
-                page.entries
-                    .extend_from_slice(&pending[read_off..read_off + cnt]);
+                page.entries.extend_from_slice(&pending[read_off..read_off + cnt]);
                 forest.push(BlockNo::new(blk), &mut page)?;
                 on_queue_summarize();
             } else {
@@ -464,13 +407,7 @@ fn build_repack_pages(
         ntaken += npages;
     }
 
-    Ok(BuiltRepackPages {
-        heads,
-        qhead,
-        qtail,
-        new_blks,
-        new_imgs,
-    })
+    Ok(BuiltRepackPages { heads, qhead, qtail, new_blks, new_imgs })
 }
 
 /// Full safe-Rust FSM repack state machine (`repack_lists` in `src/core/f2/fsm/reclaim.c`).
@@ -544,14 +481,7 @@ pub fn repack_lists<H: RepackHost>(
             let slab = dir.find(&root, BlockNo::new(q.start));
             let is_meta = slab.is_some();
             let is_matured = env.replayed
-                && xid_matured(
-                    env.exclusive,
-                    env.standby_horizon,
-                    env.horizon,
-                    lag,
-                    env.vacuum_reading,
-                    q.fence,
-                )
+                && xid_matured(env.exclusive, env.standby_horizon, env.horizon, lag, env.vacuum_reading, q.fence)
                 && (!xid_is_valid(q.fence) || !host.bridge_fenced(q.start, q.nblocks, q.fence)?);
             if !is_matured || (meta_only && !is_meta) {
                 if !preview {
@@ -582,11 +512,7 @@ pub fn repack_lists<H: RepackHost>(
 
         if !want_hw
             && mode != RepackMode::Relist
-            && if meta_only {
-                metafree == 0
-            } else {
-                root.meta.quarantine_extents as usize == pending.len()
-            }
+            && if meta_only { metafree == 0 } else { root.meta.quarantine_extents as usize == pending.len() }
         {
             return Ok((freed_before, 0));
         }
@@ -595,13 +521,8 @@ pub fn repack_lists<H: RepackHost>(
         let mut listed: Vec<(u32, u32)> = Vec::new();
         if !meta_only {
             for (k, lp) in listed_pages.iter_mut().enumerate() {
-                let (cls_pages, cls_entries) = walk_list_via(
-                    host,
-                    root.meta.class_head[k],
-                    k as u16,
-                    max_pages,
-                    "an allocator class",
-                )?;
+                let (cls_pages, cls_entries) =
+                    walk_list_via(host, root.meta.class_head[k], k as u16, max_pages, "an allocator class")?;
                 *lp = cls_pages;
                 listed.extend(cls_entries.into_iter().map(|e| (e.start, e.nblocks)));
             }
@@ -703,13 +624,7 @@ pub fn repack_lists<H: RepackHost>(
                 && !meta_only
                 && metafree > 0
                 && home.is_none()
-                && spills_into_empty_tail_slab(
-                    &root.slabs,
-                    BlockNo::new(hw),
-                    meta_free,
-                    &idle,
-                    newpages as i32,
-                ))
+                && spills_into_empty_tail_slab(&root.slabs, BlockNo::new(hw), meta_free, &idle, newpages as i32))
         {
             if !meta_only && metafree > 0 {
                 meta_only = true;
@@ -732,11 +647,7 @@ pub fn repack_lists<H: RepackHost>(
         }
         let mut new_root = root.clone();
         let mut new_dir = dir.clone();
-        slabs_drop_in_table(
-            &mut new_root.slabs,
-            &mut new_root.meta.meta_free_count,
-            &idle,
-        );
+        slabs_drop_in_table(&mut new_root.slabs, &mut new_root.meta.meta_free_count, &idle);
         if let Some((hs, hn)) = home {
             slab_table_insert(&mut new_root.slabs, slab_init(BlockNo::new(hs), hn)?);
             new_root.meta.meta_free_count = new_root.meta.meta_free_count.saturating_add(hn);
@@ -747,9 +658,7 @@ pub fn repack_lists<H: RepackHost>(
         let mut take_chain = Vec::new();
         for _ in 0..newpages {
             let Some((blk, owner)) = new_dir.take(&mut new_root, env.meta_move_active)? else {
-                return Err(SiftError::corrupt_index(
-                    "The allocator ran out of metadata pages during repack.",
-                ));
+                return Err(SiftError::corrupt_index("The allocator ran out of metadata pages during repack."));
             };
             taken.push(blk.as_u32());
             if owner.as_u32() != SIFT_FSM_BLKNO {
@@ -781,15 +690,10 @@ pub fn repack_lists<H: RepackHost>(
             }
         }
 
-        let BuiltRepackPages {
-            heads,
-            qhead,
-            qtail,
-            new_blks,
-            new_imgs,
-        } = build_repack_pages(&taken, &byclass, &keep, meta_only, &pending, &mut || {
-            host.phase_visit(RepackVisit::QueueSummarize)
-        })?;
+        let BuiltRepackPages { heads, qhead, qtail, new_blks, new_imgs } =
+            build_repack_pages(&taken, &byclass, &keep, meta_only, &pending, &mut || {
+                host.phase_visit(RepackVisit::QueueSummarize)
+            })?;
 
         if !meta_only {
             for k in 0..SIFT_FSM_NCLASSES {
@@ -816,11 +720,7 @@ pub fn repack_lists<H: RepackHost>(
             new_blks,
             new_imgs,
             new_root: new_root_buf,
-            new_hw: if want_hw && cut != INVALID_BLK {
-                Some(cut)
-            } else {
-                None
-            },
+            new_hw: if want_hw && cut != INVALID_BLK { Some(cut) } else { None },
             put_chain,
         })?;
 
@@ -876,12 +776,7 @@ pub fn coalesce_lists_should_repack(
     vacuum_reading: bool,
 ) -> Result<bool, SiftError> {
     let root = FsmRootPage::decode(root_page)?;
-    let list_extents: u64 = root
-        .meta
-        .class_free_extents
-        .iter()
-        .map(|&n| u64::from(n))
-        .sum();
+    let list_extents: u64 = root.meta.class_free_extents.iter().map(|&n| u64::from(n)).sum();
     Ok(list_extents <= SIFT_FSM_PAGE_CAP as u64
         && (root.meta.quarantine_head == INVALID_BLK
             || xid_matured(
@@ -909,14 +804,8 @@ pub fn eval_quarantine_head_eligible(
     let mut eligible = Vec::with_capacity(lp.entries.len());
     let mut conflict = INVALID_FULL_XID;
     for e in &lp.entries {
-        let ok = xid_matured(
-            exclusive,
-            standby_horizon,
-            horizon,
-            lag,
-            vacuum_reading,
-            e.fence,
-        ) && (!xid_is_valid(e.fence) || !bridge_fenced(e.start, e.nblocks, e.fence)?);
+        let ok = xid_matured(exclusive, standby_horizon, horizon, lag, vacuum_reading, e.fence)
+            && (!xid_is_valid(e.fence) || !bridge_fenced(e.start, e.nblocks, e.fence)?);
         if ok && xid_follows(e.fence, conflict) {
             conflict = e.fence;
         }

@@ -10,8 +10,8 @@ use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::arena::{ArenaC, sift_rs_wbuf_arena_put};
 use crate::wbuf::core_wbuf::{sift_rs_cwbuf_invalidate_plans, sift_rs_wbuf_encode_row};
 use crate::wbuf::{
-    ARENA_GONE, RefRowC, SIFT_COL_FORMAT_REFBUF, SIFT_COLR_CONT, SiftCWbufHintC, SiftCWbufReaderC,
-    WbufKeyC, wbuf_hs, wbuf_room,
+    ARENA_GONE, RefRowC, SIFT_COL_FORMAT_REFBUF, SIFT_COLR_CONT, SiftCWbufHintC, SiftCWbufReaderC, WbufKeyC, wbuf_hs,
+    wbuf_room,
 };
 pub(crate) use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
 use core::ffi::{c_int, c_void};
@@ -123,11 +123,7 @@ pub(crate) unsafe fn rel_schema_and_hint(
     index: *mut HostRel,
     hint_out: *mut SiftCWbufHintC,
 ) -> Result<*const SiftColSchema, SiftError> {
-    Ok(
-        pg::run(|err| unsafe { pg::raw::buffer_relation(index.cast(), hint_out.cast(), err) })?
-            .1
-            .cast(),
-    )
+    Ok(pg::run(|err| unsafe { pg::raw::buffer_relation(index.cast(), hint_out.cast(), err) })?.1.cast())
 }
 #[inline]
 pub(crate) unsafe fn rel_set_hint(index: *mut sift_abi::HostRel, hint: *const SiftCWbufHintC) {
@@ -147,25 +143,15 @@ pub(crate) unsafe fn flag_overflow_try(
     ovf_known: &mut u32,
     jnull_known: &mut u32,
 ) -> Result<(), SiftError> {
-    let CpgDirRead {
-        snap, segs, nsegs, ..
-    } = unsafe { dir_read_res(index)? };
+    let CpgDirRead { snap, segs, nsegs, .. } = unsafe { dir_read_res(index)? };
     let res = (|| -> Result<(), SiftError> {
         for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.seg_gen == seg_gen {
                 if (mask & !e.reserved) != 0 || (jmask & !(e.sum_dl as u32)) != 0 {
-                    let mut arg = OvfArgC {
-                        seg_gen,
-                        mask,
-                        jmask,
-                    };
-                    pg::run(|err| unsafe {
-                        pg::raw::lane_update(index.cast(), (&raw mut arg).cast(), err)
-                    })?;
+                    let mut arg = OvfArgC { seg_gen, mask, jmask };
+                    pg::run(|err| unsafe { pg::raw::lane_update(index.cast(), (&raw mut arg).cast(), err) })?;
                     let heapoid = unsafe { sift_cpg_rel_indrelid(index) };
-                    crate::common::host_out((), |_, err| unsafe {
-                        sift_rs_cwbuf_invalidate_plans(heapoid, err)
-                    })?;
+                    crate::common::host_out((), |_, err| unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, err) })?;
                     #[cfg(feature = "testing")]
                     {
                         let _ = pg::run(|err| unsafe { pg::raw::test_inval(index.cast(), err) });
@@ -181,16 +167,12 @@ pub(crate) unsafe fn flag_overflow_try(
     res
 }
 pub(crate) unsafe fn flag_ref_try(index: *mut HostRel, seg_gen: u64) -> Result<(), SiftError> {
-    let CpgDirRead {
-        snap, segs, nsegs, ..
-    } = unsafe { dir_read_res(index)? };
+    let CpgDirRead { snap, segs, nsegs, .. } = unsafe { dir_read_res(index)? };
     let mut g = seg_gen;
     let res = (|| -> Result<(), SiftError> {
         for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.seg_gen == seg_gen && u16::from(e.format) < SIFT_COL_FORMAT_REFBUF {
-                pg::run(|err| unsafe {
-                    pg::raw::lane_publish(index.cast(), (&raw mut g).cast(), err)
-                })?;
+                pg::run(|err| unsafe { pg::raw::lane_publish(index.cast(), (&raw mut g).cast(), err) })?;
             }
         }
         Ok(())
@@ -214,11 +196,7 @@ pub(crate) unsafe fn lane_refresh_try(
             c"column definitions".as_ptr(),
             hs,
             format,
-            if crate::leaf::scan_visibility::test_no_roots() {
-                0
-            } else {
-                WBUF_SEG_ROOTS_NOW
-            },
+            if crate::leaf::scan_visibility::test_no_roots() { 0 } else { WBUF_SEG_ROOTS_NOW },
             (sift_col_maint_make_room as *const u8).cast(),
             &mut hr.seg_gen,
             &mut hr.hdr,
@@ -261,11 +239,7 @@ pub(crate) unsafe fn write_row_try(
             let rem = len - done;
             let room = pend_page_room(cur_buf);
             let avail = room & !3;
-            let n = if avail > SIFT_COL_REC_HEAD_BYTES {
-                rem.min(avail - SIFT_COL_REC_HEAD_BYTES)
-            } else {
-                0
-            };
+            let n = if avail > SIFT_COL_REC_HEAD_BYTES { rem.min(avail - SIFT_COL_REC_HEAD_BYTES) } else { 0 };
             if n == rem {
                 let mut pa = PieceArgC {
                     tid,

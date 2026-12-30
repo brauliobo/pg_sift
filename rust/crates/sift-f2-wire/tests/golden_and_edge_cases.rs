@@ -19,10 +19,7 @@ fn retired_enums_and_page_slice_bounds_rejected() {
     assert_eq!(SiftPageType::from_u16(51), Some(SiftPageType::PackOwners));
 
     // PageReader::open_slice rejects non-8192 buffers
-    assert_eq!(
-        PageReader::open_slice(&[0u8; 4096]).unwrap_err().status(),
-        SiftStatus::ErrCorruptIndex
-    );
+    assert_eq!(PageReader::open_slice(&[0u8; 4096]).unwrap_err().status(), SiftStatus::ErrCorruptIndex);
 
     // Payload paging math matches `SIFT_PAYLOAD_*`
     assert_eq!(payload_pages(0), 0);
@@ -60,10 +57,7 @@ fn daymask_corrupt_sparse_and_bitset_variants_rejected() {
     let days: Vec<Option<i64>> = (0..40).map(|i| Some(i * 3)).collect();
     bb.add_granule(&days);
     let bblob = bb.finish().unwrap();
-    assert_eq!(
-        Daymask::verify(&bblob, 1).unwrap().granule(0).unwrap().mode,
-        SiftDaymaskMode::Bitset as u8
-    );
+    assert_eq!(Daymask::verify(&bblob, 1).unwrap().granule(0).unwrap().mode, SiftDaymaskMode::Bitset as u8);
     let mut bad_words = bblob;
     bad_words[SiftDaymaskHdr::WIRE_SIZE + 7] = 1; // count != need (2)
     assert!(Daymask::verify(&bad_words, 1).is_err());

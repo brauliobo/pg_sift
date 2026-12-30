@@ -7,11 +7,10 @@ use sift_host::SiftError;
 use crate::doc_sort::accum_doc_field_dl;
 use crate::inv_buf::{
     INV_BLCKSZ, INV_BLOB_POSTING_BYTES, INV_CHUNK, INV_DICT_ENTRY_BYTES, INV_ERR_INVARIANT_ORDER,
-    INV_ERR_INVARIANT_POS, INV_ERR_POOL_EXHAUSTED, INV_ERR_TERM_ADDR_OVERFLOW, INV_POOL_BLOCK,
-    InvAdmitParams, InvExecState, InvPlanState, InvTerm, InvTermCursor, InvTermInput, SimTerm,
-    SortTerm, add_doc_exec, admit_doc, doc_bytes, encode_spill_docs_chunk, encode_spill_term_chunk,
-    encode_spill_term_header, is_full, maxdf_full, plan_add_doc, read_term_chunk, rehash_slots,
-    resolve_terms, sort_terms, spill_space, write_fits,
+    INV_ERR_INVARIANT_POS, INV_ERR_POOL_EXHAUSTED, INV_ERR_TERM_ADDR_OVERFLOW, INV_POOL_BLOCK, InvAdmitParams,
+    InvExecState, InvPlanState, InvTerm, InvTermCursor, InvTermInput, SimTerm, SortTerm, add_doc_exec, admit_doc,
+    doc_bytes, encode_spill_docs_chunk, encode_spill_term_chunk, encode_spill_term_header, is_full, maxdf_full,
+    plan_add_doc, read_term_chunk, rehash_slots, resolve_terms, sort_terms, spill_space, write_fits,
 };
 use crate::{SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TF};
 
@@ -31,12 +30,7 @@ const fn doc_dl(d: u64) -> u16 {
 
 /// Host callbacks for `InvDriver` (`src/bm25/bridge/inv.c`).
 pub trait InvHost {
-    fn check_reserve(
-        &mut self,
-        build_limit: usize,
-        extra_bytes: usize,
-        rs_live: usize,
-    ) -> Result<(), SiftError>;
+    fn check_reserve(&mut self, build_limit: usize, extra_bytes: usize, rs_live: usize) -> Result<(), SiftError>;
     fn check_interrupts(&mut self) -> Result<(), SiftError>;
     fn segw_add_docs(
         &mut self,
@@ -110,13 +104,7 @@ pub struct InvDriver {
 }
 
 impl InvDriver {
-    pub fn new(
-        budget: usize,
-        positions: bool,
-        seg_postings: u64,
-        blob_max: u64,
-        pool_max: u32,
-    ) -> Self {
+    pub fn new(budget: usize, positions: bool, seg_postings: u64, blob_max: u64, pool_max: u32) -> Self {
         let clamped = budget.min(INV_MAX_BUDGET);
         let pool_room = (pool_max / 32).max(3);
         let small_doc = ((pool_room - 2) as usize) * INV_POOL_BLOCK / SMALL_DOC_BYTES;
@@ -206,22 +194,10 @@ impl InvDriver {
         self.parked = false;
         self.maxdocs = if self.build_limit != 0 { 256 } else { 1024 };
         self.docs = vec![0u64; self.maxdocs as usize];
-        self.fdl = if self.nf > 0 {
-            vec![0u16; (self.maxdocs as usize) * (self.nf as usize)]
-        } else {
-            Vec::new()
-        };
+        self.fdl = if self.nf > 0 { vec![0u16; (self.maxdocs as usize) * (self.nf as usize)] } else { Vec::new() };
         let na = self.nattrs();
-        self.attrs = if na > 0 {
-            vec![0i64; (self.maxdocs as usize) * na]
-        } else {
-            Vec::new()
-        };
-        self.nulls = if na > 0 {
-            vec![0u8; self.maxdocs as usize]
-        } else {
-            Vec::new()
-        };
+        self.attrs = if na > 0 { vec![0i64; (self.maxdocs as usize) * na] } else { Vec::new() };
+        self.nulls = if na > 0 { vec![0u8; self.maxdocs as usize] } else { Vec::new() };
         self.ndocs = 0;
         self.sum_dl = 0;
         self.pos_bytes = 0;
@@ -230,11 +206,7 @@ impl InvDriver {
         self.nterms = 0;
         self.mask = 2 * self.maxterms - 1;
         self.slots = vec![0u64; (self.mask as usize) + 1];
-        self.tcap = if self.build_limit != 0 {
-            INV_BLCKSZ
-        } else {
-            2 * INV_BLCKSZ
-        };
+        self.tcap = if self.build_limit != 0 { INV_BLCKSZ } else { 2 * INV_BLCKSZ };
         self.tbytes = vec![0u8; self.tcap];
         self.tlen = 0;
         self.blocks.clear();
@@ -251,9 +223,7 @@ impl InvDriver {
 
     pub fn set_fields(&mut self, nfields: i32) -> Result<(), SiftError> {
         if self.ndocs != 0 || !(0..=SIFT_MAX_FIELDS as i32).contains(&nfields) {
-            return Err(SiftError::invariant(
-                "sift: field lengths of an inverted buffer set after its first doc",
-            ));
+            return Err(SiftError::invariant("sift: field lengths of an inverted buffer set after its first doc"));
         }
         self.nf = nfields;
         self.reset();
@@ -262,9 +232,7 @@ impl InvDriver {
 
     pub fn set_attrs(&mut self, layout: u16) -> Result<(), SiftError> {
         if self.ndocs != 0 {
-            return Err(SiftError::invariant(
-                "sift: attributes set after the first doc",
-            ));
+            return Err(SiftError::invariant("sift: attributes set after the first doc"));
         }
         if layout != 0 {
             self.attr_layout = layout;
@@ -318,14 +286,7 @@ impl InvDriver {
     }
 
     pub fn write_fits(&self, available: usize) -> bool {
-        write_fits(
-            self.pos_bytes,
-            self.ndocs,
-            self.dbytes(),
-            self.nterms,
-            self.tlen,
-            available,
-        )
+        write_fits(self.pos_bytes, self.ndocs, self.dbytes(), self.nterms, self.tlen, available)
     }
 
     pub fn admit(
@@ -397,22 +358,12 @@ impl InvDriver {
         dict_max: u64,
     ) -> Result<bool, SiftError> {
         let ord = self.ndocs as usize;
-        let last_dk = if ord > 0 {
-            doc_key(self.docs[ord - 1])
-        } else {
-            0
-        };
+        let last_dk = if ord > 0 { doc_key(self.docs[ord - 1]) } else { 0 };
         let ps = self.plan_state(key, last_dk, dl, pool_max);
-        let plan = plan_add_doc(
-            &ps,
-            &self.terms[..self.nterms as usize],
-            incoming,
-            &mut self.plan_scratch,
-        );
+        let plan = plan_add_doc(&ps, &self.terms[..self.nterms as usize], incoming, &mut self.plan_scratch);
         if plan.status == INV_ERR_INVARIANT_ORDER {
             return Err(SiftError::invariant(
-                "sift: inverted buffer docs must have ascending keys and dl > 0 iff terms"
-                    .to_owned(),
+                "sift: inverted buffer docs must have ascending keys and dl > 0 iff terms".to_owned(),
             ));
         }
         if plan.status == INV_ERR_TERM_ADDR_OVERFLOW {
@@ -425,20 +376,14 @@ impl InvDriver {
             return Err(SiftError::invariant("sift: inverted buffer pool exhausted"));
         }
         if plan.status == INV_ERR_INVARIANT_POS {
-            return Err(SiftError::invariant(
-                "sift: the postings of a term must all have positions or none",
-            ));
+            return Err(SiftError::invariant("sift: the postings of a term must all have positions or none"));
         }
 
         let mut rehashed = false;
         let na = self.nattrs();
         if plan.need_maxdocs > self.maxdocs {
             let cap = plan.need_maxdocs as usize;
-            host.check_reserve(
-                self.build_limit,
-                cap * self.dbytes(),
-                self.allocated_bytes(),
-            )?;
+            host.check_reserve(self.build_limit, cap * self.dbytes(), self.allocated_bytes())?;
             self.docs.resize(cap, 0);
             if self.nf > 0 {
                 self.fdl.resize(cap * (self.nf as usize), 0);
@@ -460,11 +405,7 @@ impl InvDriver {
         }
         if plan.need_maxterms > self.maxterms {
             let cap = plan.need_maxterms as usize;
-            host.check_reserve(
-                self.build_limit,
-                cap * core::mem::size_of::<InvTerm>(),
-                self.allocated_bytes(),
-            )?;
+            host.check_reserve(self.build_limit, cap * core::mem::size_of::<InvTerm>(), self.allocated_bytes())?;
             self.terms.resize(cap, InvTerm::default());
             self.maxterms = plan.need_maxterms;
         }
@@ -487,14 +428,7 @@ impl InvDriver {
             let row = &mut self.fdl[ord * nfu..(ord + 1) * nfu];
             row.fill(0);
             for t in incoming.iter() {
-                accum_doc_field_dl(
-                    t.term,
-                    u32::from(t.tf),
-                    nfu,
-                    u32::from(SIFT_MAX_TF),
-                    u32::from(SIFT_MAX_DL),
-                    row,
-                );
+                accum_doc_field_dl(t.term, u32::from(t.tf), nfu, u32::from(SIFT_MAX_TF), u32::from(SIFT_MAX_DL), row);
             }
         }
 
@@ -520,20 +454,14 @@ impl InvDriver {
             add_doc_exec(&mut exec_st, key, dl, rehashed, incoming)
         };
         if rc != 0 {
-            return Err(SiftError::invariant(
-                "sift: the postings of a term must all have positions or none",
-            ));
+            return Err(SiftError::invariant("sift: the postings of a term must all have positions or none"));
         }
         Ok(self.is_full(pool_max, run_docs_limit, dict_max))
     }
 
     pub fn write_segment<H: InvHost>(&mut self, host: &mut H) -> Result<(), SiftError> {
         let mut order = vec![SortTerm::default(); self.nterms as usize];
-        sort_terms(
-            &self.terms[..self.nterms as usize],
-            &self.tbytes[..self.tlen],
-            &mut order,
-        );
+        sort_terms(&self.terms[..self.nterms as usize], &self.tbytes[..self.tlen], &mut order);
         let ndocs = self.ndocs as usize;
         let nf = self.nf as usize;
         let na = self.nattrs();
@@ -545,27 +473,12 @@ impl InvDriver {
                 dkeys[j] = doc_key(self.docs[i + j]);
                 ddl[j] = doc_dl(self.docs[i + j]);
             }
-            let fdl_opt = if nf > 0 {
-                Some(&self.fdl[i * nf..(i + k) * nf])
-            } else {
-                None
-            };
-            let attr_opt = if na > 0 {
-                Some(&self.attrs[i * na..(i + k) * na])
-            } else {
-                None
-            };
-            let null_opt = if na > 0 {
-                Some(&self.nulls[i..i + k])
-            } else {
-                None
-            };
+            let fdl_opt = if nf > 0 { Some(&self.fdl[i * nf..(i + k) * nf]) } else { None };
+            let attr_opt = if na > 0 { Some(&self.attrs[i * na..(i + k) * na]) } else { None };
+            let null_opt = if na > 0 { Some(&self.nulls[i..i + k]) } else { None };
             host.segw_add_docs(&dkeys[..k], &ddl[..k], fdl_opt, attr_opt, null_opt)?;
         }
-        let blk_refs: Vec<&[u8]> = self.blocks[..self.used_blocks as usize]
-            .iter()
-            .map(Vec::as_slice)
-            .collect();
+        let blk_refs: Vec<&[u8]> = self.blocks[..self.used_blocks as usize].iter().map(Vec::as_slice).collect();
         let mut keys = [0u64; INV_CHUNK];
         let mut tf = [0u8; INV_CHUNK];
         let mut dl = [0u16; INV_CHUNK];
@@ -591,14 +504,7 @@ impl InvDriver {
                     &mut pbuf,
                     &mut plen,
                 );
-                host.segw_put_postings(
-                    &keys[..n],
-                    &tf[..n],
-                    &dl[..n],
-                    &pbuf,
-                    &plen[..n],
-                    t.haspos,
-                )?;
+                host.segw_put_postings(&keys[..n], &tf[..n], &dl[..n], &pbuf, &plen[..n], t.haspos)?;
             }
             host.segw_end_term()?;
             if ti.is_multiple_of(1024) {
@@ -611,11 +517,7 @@ impl InvDriver {
 
     pub fn spill_run<H: InvHost>(&mut self, host: &mut H) -> Result<SpillRunMeta, SiftError> {
         let mut order = vec![SortTerm::default(); self.nterms as usize];
-        sort_terms(
-            &self.terms[..self.nterms as usize],
-            &self.tbytes[..self.tlen],
-            &mut order,
-        );
+        sort_terms(&self.terms[..self.nterms as usize], &self.tbytes[..self.tlen], &mut order);
         let ndocs = self.ndocs as usize;
         let nf = self.nf as usize;
         let mut meta = SpillRunMeta {
@@ -648,10 +550,7 @@ impl InvDriver {
                 break;
             }
         }
-        let blk_refs: Vec<&[u8]> = self.blocks[..self.used_blocks as usize]
-            .iter()
-            .map(Vec::as_slice)
-            .collect();
+        let blk_refs: Vec<&[u8]> = self.blocks[..self.used_blocks as usize].iter().map(Vec::as_slice).collect();
         let mut hdr = Vec::with_capacity(300);
         for (ti, st) in order.iter().enumerate() {
             let t = &self.terms[st.idx as usize];
@@ -679,9 +578,7 @@ impl InvDriver {
                 posbytes += pb;
             }
             meta.maxdf = meta.maxdf.max(u64::from(t.df));
-            meta.maxblob = meta
-                .maxblob
-                .max(u64::from(t.df) * INV_BLOB_POSTING_BYTES + posbytes);
+            meta.maxblob = meta.maxblob.max(u64::from(t.df) * INV_BLOB_POSTING_BYTES + posbytes);
             if ti.is_multiple_of(1024) {
                 host.check_interrupts()?;
             }

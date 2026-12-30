@@ -1,6 +1,11 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
-pub use sift_scope_plan::abi_scope_abi_types::{CScopeDimFilter, CScopeKeyGroup, CScopeListCubeFilter, CSiftScopeLayoutDim, CSiftScopeLayoutListCube, CSiftScopeLayoutRollup, SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL, SCOPE_LAYOUT_FLAGS, SCOPE_LAYOUT_FLAG_LEN, SCOPE_LAYOUT_LC_STR, SCOPE_LAYOUT_LC_VAL, SCOPE_LAYOUT_LIST_CUBES, SCOPE_LAYOUT_MEAS, SCOPE_LOOKUP_MAX_KEYS_C, SCOPE_MAX_BIN_BANDS_C, SCOPE_MAX_LC_COLS_C, SCOPE_MAX_LC_FILTERS_C};
+pub use sift_scope_plan::abi_scope_abi_types::{
+    CScopeDimFilter, CScopeKeyGroup, CScopeListCubeFilter, CSiftScopeLayoutDim, CSiftScopeLayoutListCube,
+    CSiftScopeLayoutRollup, SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL, SCOPE_LAYOUT_FLAG_LEN, SCOPE_LAYOUT_FLAGS,
+    SCOPE_LAYOUT_LC_STR, SCOPE_LAYOUT_LC_VAL, SCOPE_LAYOUT_LIST_CUBES, SCOPE_LAYOUT_MEAS, SCOPE_LOOKUP_MAX_KEYS_C,
+    SCOPE_MAX_BIN_BANDS_C, SCOPE_MAX_LC_COLS_C, SCOPE_MAX_LC_FILTERS_C,
+};
 pub const SCOPE_LAYOUT_DIMS: usize = 8;
 pub const SCOPE_LAYOUT_ROLLUPS: usize = 4;
 pub use sift_f2_wire::meas_mask::SiftMeasMask as CSiftMeasMask;
@@ -364,8 +369,7 @@ pub struct CSiftScopeOpsPrefix {
     pub derived_readiness: *const c_void,
     pub nscopes: *const c_void,
     pub layout: Option<unsafe extern "C" fn(*mut c_void, c_int, *mut CSiftScopeLayout) -> bool>,
-    pub derived_layout:
-        Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut CSiftScopeLayout) -> bool>,
+    pub derived_layout: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut CSiftScopeLayout) -> bool>,
     pub excl_ok: Option<unsafe extern "C" fn(*mut c_void, c_int, c_int) -> bool>,
     pub ring_col: *const c_void,
     pub key_codes: Option<unsafe extern "C" fn(u32, u32) -> bool>,
@@ -387,12 +391,7 @@ pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, 
                     eb.as_mut_ptr(),
                 )
             } else {
-                sift_pg_base::c::sift_host_realloc(
-                    (*ptr).cast(),
-                    core::ptr::null_mut(),
-                    bytes.max(1),
-                    eb.as_mut_ptr(),
-                )
+                sift_pg_base::c::sift_host_realloc((*ptr).cast(), core::ptr::null_mut(), bytes.max(1), eb.as_mut_ptr())
             }
         };
         *ptr = raw.cast();

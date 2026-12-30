@@ -1,11 +1,8 @@
 use crate::abi::consts::SEEK_SET;
-use crate::col::compress::{
-    sift_colz_available, sift_colz_bound, sift_colz_compress, sift_colz_decompress,
-};
+use crate::col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress, sift_colz_decompress};
 use crate::col::pg_prim::{
-    sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
-    sift_cpg_buffile_read_maybe_eof, sift_cpg_buffile_seek, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_disarm_drop, sift_host_buffile_write,
+    sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact, sift_cpg_buffile_read_maybe_eof,
+    sift_cpg_buffile_seek, sift_cpg_mcxt_current, sift_cpg_mcxt_disarm_drop, sift_host_buffile_write,
 };
 use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -35,12 +32,7 @@ struct ContextBuf {
 }
 impl ContextBuf {
     const fn new(cx: *mut HostMemCtx) -> Self {
-        Self {
-            cx,
-            ptr: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        }
+        Self { cx, ptr: ptr::null_mut(), len: 0, cap: 0 }
     }
 }
 impl RowBuf for ContextBuf {
@@ -102,57 +94,28 @@ impl RowFileHost for PgRowFileHost {
         let cap = sift_colz_bound(alg, src.len());
         dst.resize(cap)?;
         Ok(unsafe {
-            sift_colz_compress(
-                alg,
-                0,
-                src.as_ptr().cast(),
-                src.len(),
-                dst.as_mut_slice().as_mut_ptr().cast(),
-                cap,
-            )
+            sift_colz_compress(alg, 0, src.as_ptr().cast(), src.len(), dst.as_mut_slice().as_mut_ptr().cast(), cap)
         })
     }
     fn decompress(&mut self, alg: i32, src: &[u8], dst: &mut [u8]) -> Result<bool, SiftError> {
-        Ok(unsafe {
-            sift_colz_decompress(
-                alg,
-                src.as_ptr().cast(),
-                src.len(),
-                dst.as_mut_ptr().cast(),
-                dst.len(),
-            )
-        })
+        Ok(unsafe { sift_colz_decompress(alg, src.as_ptr().cast(), src.len(), dst.as_mut_ptr().cast(), dst.len()) })
     }
     fn file_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         unsafe {
-            sift_pg_base::host_result!(sift_host_buffile_write(
-                self.file.cast(),
-                data.as_ptr().cast(),
-                data.len()
-            ))
+            sift_pg_base::host_result!(sift_host_buffile_write(self.file.cast(), data.as_ptr().cast(), data.len()))
         }
     }
     fn file_rewind(&mut self) -> Result<(), SiftError> {
-        let rc = host_out(0, |output, err| unsafe {
-            sift_cpg_buffile_seek(self.file.cast(), 0, 0, SEEK_SET, output, err)
-        })?;
+        let rc =
+            host_out(0, |output, err| unsafe { sift_cpg_buffile_seek(self.file.cast(), 0, 0, SEEK_SET, output, err) })?;
         if rc != 0 {
-            return Err(SiftError::invariant(
-                "sift_col build: cannot rewind the file of a key range",
-            ));
+            return Err(SiftError::invariant("sift_col build: cannot rewind the file of a key range"));
         }
         Ok(())
     }
     fn file_read_hdr(&mut self, hdr: &mut [u8; 8]) -> Result<bool, SiftError> {
         let got = host_out(0usize, |output, err| unsafe {
-            sift_cpg_buffile_read_maybe_eof(
-                self.file.cast(),
-                hdr.as_mut_ptr().cast(),
-                8,
-                true,
-                output,
-                err,
-            )
+            sift_cpg_buffile_read_maybe_eof(self.file.cast(), hdr.as_mut_ptr().cast(), 8, true, output, err)
         })?;
         Ok(got != 0)
     }
@@ -188,22 +151,11 @@ pub(crate) unsafe fn sift_rs_rowfile_create(
         if sink == SIFT_ROWS_FILE {
             sift_pg_base::host_result!(sift_cpg_buffile_create(false, &mut file))?;
         }
-        let driver = RowFileDriver::new(
-            block,
-            sink == SIFT_ROWS_MEMORY,
-            !file.is_null(),
-            versions,
-            ContextBuf::new(cx),
-        );
+        let driver =
+            RowFileDriver::new(block, sink == SIFT_ROWS_MEMORY, !file.is_null(), versions, ContextBuf::new(cx));
         let (raw, slot) = crate::pg::mcxt::pg_own_box(
             cx,
-            SiftRowFileRs {
-                sc,
-                file: file.cast(),
-                scratch,
-                drop_slot: ptr::null_mut(),
-                driver,
-            },
+            SiftRowFileRs { sc, file: file.cast(), scratch, drop_slot: ptr::null_mut(), driver },
         )?;
         (*raw).drop_slot = slot.cast();
         *out = raw.cast();
@@ -290,25 +242,18 @@ pub(crate) unsafe fn order_rowfile_create(
 ) -> SiftStatus {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let st = crate::guard::run_ffi(err, || {
-            sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_FILE, block, true, out)
-        });
+        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_FILE, block, true, out));
         drop(_old_mcxt);
         st
     }
 }
-pub(crate) unsafe fn order_rowfile_seal(
-    rf: *mut c_void,
-    rows: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn order_rowfile_seal(rf: *mut c_void, rows: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || sift_rs_rowfile_seal(rf.cast()));
         if st == SiftStatus::Ok {
             #[cfg(feature = "testing")]
             {
-                gucs::SIFT_TEST_COL_SPILL_BYTES
-                    .fetch_add(sift_rs_rowfile_bytes(rf) as i32, Ordering::Relaxed);
+                gucs::SIFT_TEST_COL_SPILL_BYTES.fetch_add(sift_rs_rowfile_bytes(rf) as i32, Ordering::Relaxed);
                 gucs::SIFT_TEST_COL_SPILL_ROWS.fetch_add(rows as i32, Ordering::Relaxed);
             }
             #[cfg(not(feature = "testing"))]
@@ -328,9 +273,7 @@ pub(crate) unsafe fn order_rowfile_get(
 ) -> SiftStatus {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
-        let st = crate::guard::run_ffi(err, || {
-            sift_rs_rowfile_get(rf.cast(), row, xmin, cmin, got_out)
-        });
+        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_get(rf.cast(), row, xmin, cmin, got_out));
         drop(_old_mcxt);
         st
     }

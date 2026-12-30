@@ -126,9 +126,7 @@ pub fn path_matches_unnest_group(path: Option<&[u8]>, key: Option<&[u8]>) -> boo
     match key {
         None => dot.is_none(),
         Some(k) => match dot {
-            Some(rest) => {
-                rest.len() == k.len() + 2 && &rest[..k.len()] == k && &rest[k.len()..] == b"[]"
-            }
+            Some(rest) => rest.len() == k.len() + 2 && &rest[..k.len()] == k && &rest[k.len()..] == b"[]",
             None => false,
         },
     }
@@ -232,13 +230,7 @@ pub fn unnest_input_of_joins(dim_modes: &[u32]) -> bool {
 
 /// Encodes `SiftWinFrame` flags into the `fbits` integer stored in `PRIV_INTS[7]` (`window.c`).
 #[inline]
-pub const fn win_encode_frame_bits(
-    has_frame: bool,
-    mode: u32,
-    start_kind: u32,
-    end_kind: u32,
-    exclude: u32,
-) -> i32 {
+pub const fn win_encode_frame_bits(has_frame: bool, mode: u32, start_kind: u32, end_kind: u32, exclude: u32) -> i32 {
     (if has_frame { 1 } else { 0 })
         | ((mode as i32) << 1)
         | ((start_kind as i32) << 3)
@@ -272,9 +264,8 @@ pub fn win_finish_total_cost(
     cpu_tuple_cost: f64,
     cpu_operator_cost: f64,
 ) -> f64 {
-    let mut total = base_total
-        + cpu_tuple_cost * out_rows
-        + cpu_operator_cost * rel_rows * ((n_funcs + n_quals) as f64);
+    let mut total =
+        base_total + cpu_tuple_cost * out_rows + cpu_operator_cost * rel_rows * ((n_funcs + n_quals) as f64);
     if part_mode != 0 {
         total += cpu_operator_cost * rel_rows * 2.0 * ((1 + n_ord) as f64);
     }

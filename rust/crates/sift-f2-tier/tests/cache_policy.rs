@@ -1,14 +1,14 @@
 use sift_f2_tier::cache_engine::{
-    CHUNK_TRAILER_LEN, FoundChunk, StagedChunks, TierCacheEngine, copy_slice_into,
-    prime_target_chunk, try_append_batch_get, validate_cache_open_args,
+    CHUNK_TRAILER_LEN, FoundChunk, StagedChunks, TierCacheEngine, copy_slice_into, prime_target_chunk,
+    try_append_batch_get, validate_cache_open_args,
 };
 use sift_f2_tier::curl_state::{
     CurlMultiState, EASY_POOL_CAP, PolicySignature, SC_COULDNT_CONNECT, SC_OK, TierPolicySession,
     curl_is_transient_error,
 };
 use sift_f2_tier::fc_shm::{
-    CurlHeaderAction, SecRangeSpec, build_object_ranges,
-    curl_backoff_ms, curl_parse_header_line, curl_timeout_secs, estimate_tier_backlog, strip_object_image_extents,
+    CurlHeaderAction, SecRangeSpec, build_object_ranges, curl_backoff_ms, curl_parse_header_line, curl_timeout_secs,
+    estimate_tier_backlog, strip_object_image_extents,
 };
 
 #[test]
@@ -42,27 +42,9 @@ fn cache_engine_lru_fds_staging_batch_and_prime() {
     assert_eq!(eng.slot_gen(1, 2, 8192, 0, 8192), 0);
 
     let mut found = vec![
-        FoundChunk {
-            hi: 9,
-            lo: 9,
-            idx: 2,
-            bytes: 100,
-            mtime_ns: 300,
-        },
-        FoundChunk {
-            hi: 9,
-            lo: 9,
-            idx: 0,
-            bytes: 100,
-            mtime_ns: 100,
-        },
-        FoundChunk {
-            hi: 9,
-            lo: 9,
-            idx: 1,
-            bytes: 100,
-            mtime_ns: 200,
-        },
+        FoundChunk { hi: 9, lo: 9, idx: 2, bytes: 100, mtime_ns: 300 },
+        FoundChunk { hi: 9, lo: 9, idx: 0, bytes: 100, mtime_ns: 100 },
+        FoundChunk { hi: 9, lo: 9, idx: 1, bytes: 100, mtime_ns: 200 },
     ];
     eng.adopt_found_chunks(&mut found);
     // Oldest mtime (idx 0) must sit at the LRU tail.
@@ -83,10 +65,7 @@ fn cache_engine_lru_fds_staging_batch_and_prime() {
 
     assert_eq!(prime_target_chunk(4096, false, 0, 0, 1000), Some((0, 1000)));
     assert_eq!(prime_target_chunk(4096, true, 4000, 200, 8192), None);
-    assert_eq!(
-        prime_target_chunk(4096, true, 4096, 200, 8192),
-        Some((1, 4096))
-    );
+    assert_eq!(prime_target_chunk(4096, true, 4096, 200, 8192), Some((1, 4096)));
 
     let mut st = StagedChunks::default();
     st.push(3, b"abc");
@@ -103,24 +82,14 @@ fn curl_state_headers_policy_session_and_maint_helpers() {
     );
     assert_eq!(
         curl_parse_header_line("Content-Range: bytes 0-99/1000\r\n", false, 64),
-        CurlHeaderAction::ContentRangeOk {
-            start: 0,
-            end: 99,
-            total: 1000
-        }
+        CurlHeaderAction::ContentRangeOk { start: 0, end: 99, total: 1000 }
     );
     assert_eq!(
         curl_parse_header_line("Content-Range: bytes 0-99/1000\r\n", true, 64),
         CurlHeaderAction::ContentRangeBad
     );
-    assert_eq!(
-        curl_parse_header_line("ETag: \"abc123\"\r\n", false, 64),
-        CurlHeaderAction::Etag("abc123".to_string())
-    );
-    assert_eq!(
-        curl_parse_header_line("Retry-After: 99\r\n", false, 64),
-        CurlHeaderAction::RetryAfterSecs(5)
-    );
+    assert_eq!(curl_parse_header_line("ETag: \"abc123\"\r\n", false, 64), CurlHeaderAction::Etag("abc123".to_string()));
+    assert_eq!(curl_parse_header_line("Retry-After: 99\r\n", false, 64), CurlHeaderAction::RetryAfterSecs(5));
     assert_eq!(curl_timeout_secs(true, 10 << 20), 10);
     assert!(curl_timeout_secs(false, 10 << 20) > 60);
     assert_eq!(curl_backoff_ms(1, 0), 100);
@@ -163,34 +132,16 @@ fn curl_state_headers_policy_session_and_maint_helpers() {
     assert_eq!(retired, vec![0x1000]);
 
     let ranges = build_object_ranges(&[
-        SecRangeSpec {
-            tag: 2,
-            flags: 0,
-            off: 200_000,
-            len: 70_000,
-        },
-        SecRangeSpec {
-            tag: 1,
-            flags: 2,
-            off: 0,
-            len: 100,
-        },
-        SecRangeSpec {
-            tag: 3,
-            flags: 0,
-            off: 1000,
-            len: 10_000,
-        },
+        SecRangeSpec { tag: 2, flags: 0, off: 200_000, len: 70_000 },
+        SecRangeSpec { tag: 1, flags: 2, off: 0, len: 100 },
+        SecRangeSpec { tag: 3, flags: 0, off: 1000, len: 10_000 },
     ]);
     assert_eq!(ranges.len(), 3);
     assert_eq!(ranges[0].col, 3);
     assert_eq!(ranges[1].col, 2);
     assert_eq!(ranges[2].granule, 1);
 
-    assert_eq!(
-        estimate_tier_backlog(&[(false, true, 50, 10, 2), (true, true, 10, 5, 0)], 100, 3),
-        5
-    );
+    assert_eq!(estimate_tier_backlog(&[(false, true, 50, 10, 2), (true, true, 10, 5, 0)], 100, 3), 5);
     let mut img = vec![0xAAu8; 64];
     strip_object_image_extents(&mut img, 16, 2, 8);
     assert!(img[16..32].iter().all(|&b| b == 0));

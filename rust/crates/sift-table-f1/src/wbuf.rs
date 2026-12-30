@@ -23,11 +23,7 @@ pub fn write_buffer_capacity(limit_kb: i32, vblocks_sb: u32) -> u32 {
 
 pub fn path_zones_key(segs: &[sift_f1_store::dml_promote_gscan_wire_types::CF1DirSegMeta]) -> u64 {
     segs.iter().fold(segs.len() as u64, |key, seg| {
-        let generation = if seg.kind == sift_abi::format::SIFT_SEG_IMMUTABLE {
-            seg.gen_id
-        } else {
-            0
-        };
+        let generation = if seg.kind == sift_abi::format::SIFT_SEG_IMMUTABLE { seg.gen_id } else { 0 };
         key.wrapping_mul(1_000_003).wrapping_add(generation)
     })
 }

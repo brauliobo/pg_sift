@@ -3,8 +3,8 @@
 use core::ffi::c_int;
 use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT8OID};
 use sift_host::pg_consts_shared::{
-    SIFT_AGG_JB_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT,
-    SIFT_AGG_JPRES_VATT, SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
+    SIFT_AGG_JB_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JPRES_VATT,
+    SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
 };
 
 pub const SF1V_NONE: c_int = 0;
@@ -71,40 +71,24 @@ pub fn sift_rs_eng_int_bound_narrow(
     has_hi: &mut bool,
     hi: &mut i64,
 ) {
-    let apply_end = |is_hi: bool,
-                     strict: bool,
-                     h_dst: &mut bool,
-                     r_dst: &mut i64,
-                     h_opp: &mut bool,
-                     r_opp: &mut i64| {
-        let e = if strict {
-            let shifted = if is_hi {
-                v.checked_sub(1)
-            } else {
-                v.checked_add(1)
-            };
-            match shifted {
-                Some(x) => x,
-                None => {
-                    *h_opp = true;
-                    *r_opp = if is_hi { 1 } else { 0 };
-                    if is_hi { 0 } else { 1 }
+    let apply_end =
+        |is_hi: bool, strict: bool, h_dst: &mut bool, r_dst: &mut i64, h_opp: &mut bool, r_opp: &mut i64| {
+            let e = if strict {
+                let shifted = if is_hi { v.checked_sub(1) } else { v.checked_add(1) };
+                match shifted {
+                    Some(x) => x,
+                    None => {
+                        *h_opp = true;
+                        *r_opp = if is_hi { 1 } else { 0 };
+                        if is_hi { 0 } else { 1 }
+                    }
                 }
-            }
-        } else {
-            v
-        };
-        *r_dst = if *h_dst {
-            if is_hi {
-                (*r_dst).min(e)
             } else {
-                (*r_dst).max(e)
-            }
-        } else {
-            e
+                v
+            };
+            *r_dst = if *h_dst { if is_hi { (*r_dst).min(e) } else { (*r_dst).max(e) } } else { e };
+            *h_dst = true;
         };
-        *h_dst = true;
-    };
     if strat == BT_LESS || strat == BT_LESS_EQUAL || strat == BT_EQUAL {
         apply_end(true, strat == BT_LESS, has_hi, hi, has_lo, lo);
     }
@@ -151,9 +135,7 @@ pub fn sift_rs_eng_walk_budget_calc(
     out_budget: &mut u64,
 ) -> bool {
     let denom = 1.0 - corr * corr * (1.0 - GORD_NEXT_FETCH);
-    let fetches = (rows / GORD_UNIT_FETCH
-        + GORD_VET_PAGE * (1.0 - vis) * rows.min(relpages.max(1.0)))
-        / denom;
+    let fetches = (rows / GORD_UNIT_FETCH + GORD_VET_PAGE * (1.0 - vis) * rows.min(relpages.max(1.0))) / denom;
     let skipped = if uquals { skip_rows.min(cur_rows) } else { 0 };
     let winners = rows.min((cur_rows - skipped) as f64);
     if fetches < winners {
@@ -174,17 +156,9 @@ pub fn sift_rs_eng_walk_rows_est(
     if !pinned && gord_cover < GORD_PLAN_COVER {
         return -1.0;
     }
-    let rest = if pinned && ndistinct > 0.0 {
-        (sel * ndistinct).min(1.0)
-    } else {
-        sel
-    };
+    let rest = if pinned && ndistinct > 0.0 { (sel * ndistinct).min(1.0) } else { sel };
     let walked = (rows as f64) / rest.max(1e-9);
-    if walked <= (budget as f64) {
-        walked
-    } else {
-        -1.0
-    }
+    if walked <= (budget as f64) { walked } else { -1.0 }
 }
 
 #[inline]
@@ -230,11 +204,7 @@ pub const fn sift_agg_member_vatt(jmember: c_int, jsonb_cast: bool) -> c_int {
 #[inline]
 pub const fn sift_agg_jvatt_base(jtype: bool, jint: bool, typid: u32) -> c_int {
     if jtype {
-        if typid == BOOLOID {
-            SIFT_AGG_JPRES_VATT
-        } else {
-            F1_AGG_JTYPE_VATT
-        }
+        if typid == BOOLOID { SIFT_AGG_JPRES_VATT } else { F1_AGG_JTYPE_VATT }
     } else if jint {
         SIFT_AGG_JINT_VATT
     } else if typid == FLOAT8OID || typid == FLOAT4OID {

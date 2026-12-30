@@ -4,11 +4,10 @@
 //! 100% `#![forbid(unsafe_code)]`.
 
 use crate::ast::{
-    EK_BOOL_NOT, EK_BOOL_OR, EK_FUNC, EK_NULLTEST, EK_OP, EK_VAR, F_JSONB_ARRAY_ELEMENTS,
-    F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT, F_JSONB_OBJECT_KEYS,
-    F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, F_JSONB_PATH_EXISTS_TZ, F_JSONB_TYPEOF, F_TEXTEQ,
-    OID_FLOAT4, OID_FLOAT8, OID_JSONB, OID_NUMERIC, PgAstHost, PgPtr, RTEK_CTE, RTEK_FUNCTION,
-    RTEK_RELATION, RTEK_SUBQUERY,
+    EK_BOOL_NOT, EK_BOOL_OR, EK_FUNC, EK_NULLTEST, EK_OP, EK_VAR, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT,
+    F_JSONB_EACH, F_JSONB_EACH_TEXT, F_JSONB_OBJECT_KEYS, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR,
+    F_JSONB_PATH_EXISTS_TZ, F_JSONB_TYPEOF, F_TEXTEQ, OID_FLOAT4, OID_FLOAT8, OID_JSONB, OID_NUMERIC, PgAstHost, PgPtr,
+    RTEK_CTE, RTEK_FUNCTION, RTEK_RELATION, RTEK_SUBQUERY,
 };
 
 /// Returns `"array"`, `"object"`, or `None` for a JSONB element SRF OID (`sift_agg_jsonb_srf_want_type`).
@@ -30,11 +29,7 @@ pub fn is_numeric_cast_type(typid: u32) -> bool {
 pub trait JsonbCheckHost: PgAstHost {
     /// Checks whether a `jsonpath` constant on `conjunct` matches lax path `path`
     /// with filter rejecting non-numeric/non-null types (`path_check_matches` jsonpath walk).
-    fn jsonpath_const_matches_numeric(
-        &mut self,
-        jp_const: PgPtr,
-        path: PgPtr,
-    ) -> Result<bool, Self::Err>;
+    fn jsonpath_const_matches_numeric(&mut self, jp_const: PgPtr, path: PgPtr) -> Result<bool, Self::Err>;
 
     /// Opens `rte`'s table (if valid relation + all children checked), extracts all
     /// validated/enforced/inheritable CHECK conjuncts into a PG `List*`, and closes table.
@@ -50,11 +45,7 @@ pub trait JsonbCheckHost: PgAstHost {
 
 /// Resolves `v` to its `RangeTblEntry` against `stack` (top-first list of `Query*`),
 /// updating `stack` to the Var's level (`sift_agg_var_level_rte`).
-pub fn resolve_var_level_rte<H: PgAstHost>(
-    h: &mut H,
-    v: PgPtr,
-    stack: &mut PgPtr,
-) -> Result<PgPtr, H::Err> {
+pub fn resolve_var_level_rte<H: PgAstHost>(h: &mut H, v: PgPtr, stack: &mut PgPtr) -> Result<PgPtr, H::Err> {
     let vi = h.var_info(v)?;
     let slen = h.list_len(*stack)?;
     let up = vi.varlevelsup as usize;
@@ -172,19 +163,11 @@ pub(crate) fn is_typeof_match<H: PgAstHost>(
         return Ok(false);
     }
     let vi = h.var_info(v)?;
-    Ok(vi.varno == 1
-        && vi.varlevelsup == 0
-        && vi.varattno == attno
-        && h.equal_nodes(cpath, path)?)
+    Ok(vi.varno == 1 && vi.varlevelsup == 0 && vi.varattno == attno && h.equal_nodes(cpath, path)?)
 }
 
 /// Checks `doc [-> prefix] IS NULL` (`is_null_prefix`).
-pub(crate) fn is_null_prefix<H: PgAstHost>(
-    h: &mut H,
-    n: PgPtr,
-    attno: i16,
-    path: PgPtr,
-) -> Result<bool, H::Err> {
+pub(crate) fn is_null_prefix<H: PgAstHost>(h: &mut H, n: PgPtr, attno: i16, path: PgPtr) -> Result<bool, H::Err> {
     let s = h.strip_relabel(n)?;
     if s == 0 || h.expr_kind(s)? != EK_NULLTEST {
         return Ok(false);
@@ -230,10 +213,8 @@ pub(crate) fn typeof_expr_conj_matches<H: PgAstHost>(
     if s != 0 && h.expr_kind(s)? == EK_BOOL_OR {
         let args = h.bool_args(s)?;
         if let Some((a0, a1)) = h.list_pair(args)? {
-            if (is_null_prefix(h, a0, attno, path)?
-                && is_typeof_match(h, a1, attno, path, want_type)?)
-                || (is_null_prefix(h, a1, attno, path)?
-                    && is_typeof_match(h, a0, attno, path, want_type)?)
+            if (is_null_prefix(h, a0, attno, path)? && is_typeof_match(h, a1, attno, path, want_type)?)
+                || (is_null_prefix(h, a1, attno, path)? && is_typeof_match(h, a0, attno, path, want_type)?)
             {
                 return Ok(true);
             }
@@ -332,12 +313,7 @@ fn cte_body_for<H: PgAstHost>(
         return Ok(0);
     }
     let qowner = h.list_nth(stk, ctelevelsup as usize)?;
-    if cx.body != 0
-        && cx.owner != 0
-        && cx.cte_name != 0
-        && qowner == cx.owner
-        && h.cstr_eq(rte_ctename, cx.cte_name)?
-    {
+    if cx.body != 0 && cx.owner != 0 && cx.cte_name != 0 && qowner == cx.owner && h.cstr_eq(rte_ctename, cx.cte_name)? {
         return Ok(cx.body);
     }
     crate::ast::find_nonrec_cte_query(h, qowner, rte_ctename)
@@ -361,21 +337,13 @@ fn srf_arg_checked_for<H: JsonbCheckHost>(
             break;
         };
         if rinfo.kind == RTEK_RELATION {
-            checked =
-                vi.varattno > 0 && rte_typeof_path_checked(h, rte, vi.varattno, path, want_type)?;
+            checked = vi.varattno > 0 && rte_typeof_path_checked(h, rte, vi.varattno, path, want_type)?;
             break;
         }
         let sub = if rinfo.kind == RTEK_SUBQUERY {
             rinfo.subquery
         } else if rinfo.kind == RTEK_CTE {
-            cte_body_for(
-                h,
-                rinfo.self_reference,
-                rinfo.ctelevelsup,
-                rinfo.ctename,
-                stk,
-                cx,
-            )?
+            cte_body_for(h, rinfo.self_reference, rinfo.ctelevelsup, rinfo.ctename, stk, cx)?
         } else {
             0
         };
@@ -409,10 +377,7 @@ pub fn query_has_jsonb_srf<H: JsonbCheckHost>(h: &mut H, q: PgPtr) -> Result<boo
     let rt = h.query_rtable(q)?;
     for rte in h.list_items(rt)? {
         let info = h.rte_info(0, rte)?;
-        if info.kind == RTEK_SUBQUERY
-            && info.subquery != 0
-            && query_has_jsonb_srf(h, info.subquery)?
-        {
+        if info.kind == RTEK_SUBQUERY && info.subquery != 0 && query_has_jsonb_srf(h, info.subquery)? {
             return Ok(true);
         }
         if info.kind == RTEK_FUNCTION {

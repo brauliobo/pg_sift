@@ -51,8 +51,8 @@ fn literals_classes_and_escapes() {
         ("日.語", "日本語", true),
     ];
     for (pat, word, want) in cases {
-        let mut rx = compile_sift(pat, REG_ADVANCED | REG_NOSUB)
-            .unwrap_or_else(|e| panic!("failed to compile {pat:?}: {e:?}"));
+        let mut rx =
+            compile_sift(pat, REG_ADVANCED | REG_NOSUB).unwrap_or_else(|e| panic!("failed to compile {pat:?}: {e:?}"));
         let got = rx.is_match_str(word).expect("exec should succeed");
         assert_eq!(got, want, "pat={pat:?} word={word:?}");
     }
@@ -77,8 +77,8 @@ fn anchors_boundaries_lookarounds_and_backrefs() {
         ("(?n)^b$", "b", true),
     ];
     for (pat, word, want) in cases {
-        let mut rx = compile_sift(pat, REG_ADVANCED | REG_NOSUB)
-            .unwrap_or_else(|e| panic!("failed to compile {pat:?}: {e:?}"));
+        let mut rx =
+            compile_sift(pat, REG_ADVANCED | REG_NOSUB).unwrap_or_else(|e| panic!("failed to compile {pat:?}: {e:?}"));
         let got = rx.is_match_str(word).expect("exec should succeed");
         assert_eq!(got, want, "pat={pat:?} word={word:?}");
     }
@@ -114,16 +114,7 @@ fn prefix_and_exact_extraction() {
     let rx_alt = compile_sift("foobar|foobaz", REG_ADVANCED | REG_NOSUB).expect("compile");
     let p = rx_alt.prefix().expect("prefix");
     assert!(!p.exact);
-    assert_eq!(
-        p.chars,
-        &[
-            b'f' as u32,
-            b'o' as u32,
-            b'o' as u32,
-            b'b' as u32,
-            b'a' as u32
-        ]
-    );
+    assert_eq!(p.chars, &[b'f' as u32, b'o' as u32, b'o' as u32, b'b' as u32, b'a' as u32]);
 
     let rx_icase = compile_sift("(?i)abc", REG_ADVANCED | REG_NOSUB).expect("compile");
     assert!(rx_icase.prefix().is_none());
@@ -136,58 +127,19 @@ fn prefix_and_exact_extraction() {
 
 #[test]
 fn compile_errors_and_messages() {
-    assert_eq!(
-        Regex::compile_str("abc", 0).unwrap_err(),
-        RegexError::InvArg
-    );
-    assert_eq!(
-        Regex::compile_str("[a", REG_ADVANCED).unwrap_err(),
-        RegexError::EBrack
-    );
-    assert_eq!(
-        Regex::compile_str("(a", REG_ADVANCED).unwrap_err(),
-        RegexError::EParen
-    );
-    assert_eq!(
-        Regex::compile_str("a)", REG_ADVANCED).unwrap_err(),
-        RegexError::EParen
-    );
-    assert_eq!(
-        Regex::compile_str("a{2,1}", REG_ADVANCED).unwrap_err(),
-        RegexError::BadBr
-    );
-    assert_eq!(
-        Regex::compile_str("a{256}", REG_ADVANCED).unwrap_err(),
-        RegexError::BadBr
-    );
-    assert_eq!(
-        Regex::compile_str("[z-a]", REG_ADVANCED).unwrap_err(),
-        RegexError::ERange
-    );
-    assert_eq!(
-        Regex::compile_str("[[:foo:]]", REG_ADVANCED).unwrap_err(),
-        RegexError::ECType
-    );
-    assert_eq!(
-        Regex::compile_str("[[.ab.]]", REG_ADVANCED).unwrap_err(),
-        RegexError::ECollate
-    );
-    assert_eq!(
-        Regex::compile_str("(?x)a b", REG_ADVANCED).unwrap_err(),
-        RegexError::BadOpt
-    );
-    assert_eq!(
-        Regex::compile_str(r"\1", REG_ADVANCED).unwrap_err(),
-        RegexError::ESubReg
-    );
-    assert_eq!(
-        Regex::compile_str("*a", REG_ADVANCED).unwrap_err(),
-        RegexError::BadRpt
-    );
-    assert_eq!(
-        Regex::compile_str("a**", REG_ADVANCED).unwrap_err(),
-        RegexError::BadRpt
-    );
+    assert_eq!(Regex::compile_str("abc", 0).unwrap_err(), RegexError::InvArg);
+    assert_eq!(Regex::compile_str("[a", REG_ADVANCED).unwrap_err(), RegexError::EBrack);
+    assert_eq!(Regex::compile_str("(a", REG_ADVANCED).unwrap_err(), RegexError::EParen);
+    assert_eq!(Regex::compile_str("a)", REG_ADVANCED).unwrap_err(), RegexError::EParen);
+    assert_eq!(Regex::compile_str("a{2,1}", REG_ADVANCED).unwrap_err(), RegexError::BadBr);
+    assert_eq!(Regex::compile_str("a{256}", REG_ADVANCED).unwrap_err(), RegexError::BadBr);
+    assert_eq!(Regex::compile_str("[z-a]", REG_ADVANCED).unwrap_err(), RegexError::ERange);
+    assert_eq!(Regex::compile_str("[[:foo:]]", REG_ADVANCED).unwrap_err(), RegexError::ECType);
+    assert_eq!(Regex::compile_str("[[.ab.]]", REG_ADVANCED).unwrap_err(), RegexError::ECollate);
+    assert_eq!(Regex::compile_str("(?x)a b", REG_ADVANCED).unwrap_err(), RegexError::BadOpt);
+    assert_eq!(Regex::compile_str(r"\1", REG_ADVANCED).unwrap_err(), RegexError::ESubReg);
+    assert_eq!(Regex::compile_str("*a", REG_ADVANCED).unwrap_err(), RegexError::BadRpt);
+    assert_eq!(Regex::compile_str("a**", REG_ADVANCED).unwrap_err(), RegexError::BadRpt);
     assert_eq!(error_message(0), "no errors detected");
     assert_eq!(error_message(19), "regular expression is too complex");
     assert_eq!(error_message(999), "unknown error");

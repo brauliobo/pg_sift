@@ -1,9 +1,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::SiftPageEdit;
 use sift_abi::{
-    HostCallInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSlot, HostSnap,
-    PgBitmapset, PgDsaArea, PgExecutorState, PgExplainState, PgExprContext, PgList, PgNode,
-    PgTupleDesc, SiftErrBuf, SiftStatus,
+    HostCallInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSlot, HostSnap, PgBitmapset, PgDsaArea,
+    PgExecutorState, PgExplainState, PgExprContext, PgList, PgNode, PgTupleDesc, SiftErrBuf, SiftStatus,
 };
 unsafe extern "C" {
     pub fn ActiveSnapshotSet() -> bool;
@@ -16,12 +15,7 @@ unsafe extern "C" {
     ) -> *mut HostMemCtx;
     pub fn BufFileCreateTemp(inter_xact: bool) -> *mut sift_abi::HostBufFile;
     pub fn BufFileReadExact(bf: *mut sift_abi::HostBufFile, ptr: *mut u8, sz: usize);
-    pub fn BufFileSeek(
-        bf: *mut sift_abi::HostBufFile,
-        fileno: c_int,
-        off: i64,
-        whence: c_int,
-    ) -> c_int;
+    pub fn BufFileSeek(bf: *mut sift_abi::HostBufFile, fileno: c_int, off: i64, whence: c_int) -> c_int;
     pub fn BufFileWrite(bf: *mut sift_abi::HostBufFile, ptr: *const u8, sz: usize);
     pub fn BuildIndexInfo(index: *mut HostRel) -> *mut c_void;
     pub fn ChangeVarNodes(node: *mut PgNode, rt_index: c_int, new_index: c_int, sub: c_int);
@@ -38,18 +32,8 @@ unsafe extern "C" {
         ndigits: c_int,
         es: *mut PgExplainState,
     );
-    pub fn ExplainPropertyInteger(
-        label: *const c_char,
-        unit: *const c_char,
-        val: i64,
-        es: *mut PgExplainState,
-    );
-    pub fn ExplainPropertyUInteger(
-        label: *const c_char,
-        unit: *const c_char,
-        val: u64,
-        es: *mut PgExplainState,
-    );
+    pub fn ExplainPropertyInteger(label: *const c_char, unit: *const c_char, val: i64, es: *mut PgExplainState);
+    pub fn ExplainPropertyUInteger(label: *const c_char, unit: *const c_char, val: u64, es: *mut PgExplainState);
     pub fn ExplainPropertyList(label: *const c_char, data: *mut PgList, es: *mut PgExplainState);
     pub fn ExplainPropertyText(label: *const c_char, val: *const c_char, es: *mut PgExplainState);
     pub fn FileSetDeleteAll(fs: *mut sift_abi::handles::FileSet);
@@ -64,12 +48,7 @@ unsafe extern "C" {
         ops: *const sift_abi::handles::TupleTableSlotOps,
     ) -> *mut HostSlot;
     pub fn MemoryContextAlloc(cx: *mut HostMemCtx, sz: usize) -> *mut u8;
-    pub fn MemoryContextAllocAligned(
-        cx: *mut HostMemCtx,
-        sz: usize,
-        al: usize,
-        flags: c_int,
-    ) -> *mut u8;
+    pub fn MemoryContextAllocAligned(cx: *mut HostMemCtx, sz: usize, al: usize, flags: c_int) -> *mut u8;
     pub fn MemoryContextAllocZero(cx: *mut HostMemCtx, sz: usize) -> *mut u8;
     pub fn PredicateLockRelation(rel: *mut HostRel, snap: *mut HostSnap);
     pub fn RelationGetNumberOfBlocksInFork(rel: *mut HostRel, fork: c_int) -> u32;
@@ -84,10 +63,7 @@ unsafe extern "C" {
     pub fn WaitForParallelWorkersToAttach(pcxt: *mut sift_abi::handles::ParallelContext);
     pub fn aclcheck_error(aclerr: c_int, objtype: c_int, objectname: *const c_char);
     pub fn add_column_to_pathtarget(target: *mut c_void, expr: *mut PgNode, sortgroupref: u32);
-    pub fn add_path(
-        parent_rel: *mut sift_abi::HostRelOptInfo,
-        new_path: *mut sift_abi::handles::Path,
-    );
+    pub fn add_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_abi::handles::Path);
     pub fn bms_add_member(a: *mut PgBitmapset, x: c_int) -> *mut PgBitmapset;
     pub fn check_enable_rls(relid: u32, check_as_user: u32, no_error: bool) -> c_int;
     pub fn clauselist_selectivity(
@@ -107,10 +83,7 @@ unsafe extern "C" {
     pub fn contain_volatile_functions(clause: *mut PgNode) -> bool;
     pub fn copyObjectImpl(from: *const PgNode) -> *mut PgNode;
     pub fn create_empty_pathtarget() -> *mut c_void;
-    pub fn cstring_to_text_with_len(
-        s: *const c_char,
-        len: c_int,
-    ) -> *mut sift_abi::handles::Varlena;
+    pub fn cstring_to_text_with_len(s: *const c_char, len: c_int) -> *mut sift_abi::handles::Varlena;
     pub fn dsa_free(area: *mut PgDsaArea, dp: u64);
     pub fn dsa_get_address(area: *mut PgDsaArea, dp: u64) -> *mut c_void;
     pub fn equal(a: *const PgNode, b: *const PgNode) -> bool;
@@ -125,21 +98,12 @@ unsafe extern "C" {
     pub fn exprType(expr: *const PgNode) -> u32;
     pub fn fmgr_info(fnoid: u32, finfo: *mut sift_abi::handles::FmgrInfo);
     pub fn fmgr_info_cxt(function_id: u32, finfo: *mut c_void, mcxt: *mut HostMemCtx);
-    pub fn get_atttypetypmodcoll(
-        relid: u32,
-        attnum: i16,
-        typid: *mut u32,
-        typmod: *mut i32,
-        collid: *mut u32,
-    );
+    pub fn get_atttypetypmodcoll(relid: u32, attnum: i16, typid: *mut u32, typmod: *mut i32, collid: *mut u32);
     pub fn get_commutator(opno: u32) -> u32;
     pub fn get_func_namespace(fnoid: u32) -> u32;
     pub fn get_opfamily_proc(opfamily: u32, lefttype: u32, righttype: u32, procnum: i16) -> u32;
     pub fn get_rel_relam(relid: u32) -> u32;
-    pub fn get_sortgroupclause_expr(
-        sgc: *mut sift_abi::handles::SortGroupClause,
-        tlist: *mut PgList,
-    ) -> *mut PgNode;
+    pub fn get_sortgroupclause_expr(sgc: *mut sift_abi::handles::SortGroupClause, tlist: *mut PgList) -> *mut PgNode;
     pub fn get_typlenbyval(typid: u32, len: *mut i16, byval: *mut bool);
     pub fn index_open(relid: u32, lock: c_int) -> *mut HostRel;
     pub fn lappend(list: *mut PgList, datum: *mut c_void) -> *mut PgList;
@@ -167,12 +131,7 @@ unsafe extern "C" {
         inputcollid: u32,
         fformat: u32,
     ) -> *mut sift_abi::handles::FuncExpr;
-    pub fn makeTargetEntry(
-        expr: *mut PgNode,
-        resno: i16,
-        resname: *mut c_char,
-        resjunk: bool,
-    ) -> *mut PgNode;
+    pub fn makeTargetEntry(expr: *mut PgNode, resno: i16, resname: *mut c_char, resjunk: bool) -> *mut PgNode;
     pub fn pg_detoast_datum_packed(datum: *mut c_void) -> *mut c_void;
     pub fn pg_verifymbstr(mbstr: *const c_char, len: c_int, noError: bool) -> bool;
     pub fn pull_var_clause(node: *mut PgNode, flags: c_int) -> *mut PgList;
@@ -197,14 +156,8 @@ unsafe extern "C" {
         nowait: bool,
         force_flush: bool,
     ) -> u32;
-    pub fn shm_mq_set_receiver(
-        mq: *mut sift_abi::handles::ShmMq,
-        proc: *mut sift_abi::handles::PgProc,
-    );
-    pub fn shm_mq_set_sender(
-        mq: *mut sift_abi::handles::ShmMq,
-        proc: *mut sift_abi::handles::PgProc,
-    );
+    pub fn shm_mq_set_receiver(mq: *mut sift_abi::handles::ShmMq, proc: *mut sift_abi::handles::PgProc);
+    pub fn shm_mq_set_sender(mq: *mut sift_abi::handles::ShmMq, proc: *mut sift_abi::handles::PgProc);
     pub fn sift_host_mcxt_register_cb(
         cx: *mut HostMemCtx,
         func: crate::callback::HostCallback,
@@ -214,11 +167,7 @@ unsafe extern "C" {
     pub fn sift_page_edit_end(index: *mut HostRel, e: *mut SiftPageEdit, n: c_int);
     pub fn sift_r3_mcxt_delete(cx: *mut HostMemCtx);
     pub fn sift_r3_mcxt_reset(cx: *mut HostMemCtx);
-    pub fn sift_rs_own(
-        cx: *mut HostMemCtx,
-        p: *mut c_void,
-        drop_fn: crate::callback::HostCallback,
-    ) -> *mut c_void;
+    pub fn sift_rs_own(cx: *mut HostMemCtx, p: *mut c_void, drop_fn: crate::callback::HostCallback) -> *mut c_void;
     pub fn sift_vis_nblocks(heap: *mut HostRel) -> u32;
     pub fn table_open(relid: u32, lock: c_int) -> *mut HostRel;
     pub fn table_slot_create(rel: *mut HostRel, reg: *mut *mut PgList) -> *mut HostSlot;
@@ -243,20 +192,14 @@ unsafe extern "C" {
         abbrev: *mut usize,
     ) -> bool;
     pub fn tuplesort_performsort(state: *mut sift_abi::handles::Tuplesortstate);
-    pub fn tuplesort_puttupleslot(
-        state: *mut sift_abi::handles::Tuplesortstate,
-        slot: *mut HostSlot,
-    );
+    pub fn tuplesort_puttupleslot(state: *mut sift_abi::handles::Tuplesortstate, slot: *mut HostSlot);
     pub fn tuplestore_begin_heap(
         random_access: bool,
         inter_xact: bool,
         max_kbytes: c_int,
     ) -> *mut sift_abi::handles::Tuplestorestate;
     pub fn tuplestore_end(state: *mut sift_abi::handles::Tuplestorestate);
-    pub fn tuplestore_puttupleslot(
-        state: *mut sift_abi::handles::Tuplestorestate,
-        slot: *mut HostSlot,
-    );
+    pub fn tuplestore_puttupleslot(state: *mut sift_abi::handles::Tuplestorestate, slot: *mut HostSlot);
     pub fn tuplestore_putvalues(
         state: *mut sift_abi::handles::Tuplestorestate,
         tdesc: *mut PgTupleDesc,

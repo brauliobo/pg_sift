@@ -18,9 +18,8 @@ use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_f1::dml::store_ks::{CSiftChainRef, CSiftDirPart, sift_rs_f1_dirchain_parts};
 use sift_pg_f1::dml::table::{CSiftTblVerPage, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver};
 use sift_pg_f1::dml::tomb_dv::{
-    CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode,
-    sift_dv_encode, sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows,
-    sift_dv_slots_of,
+    CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode, sift_dv_encode,
+    sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
 };
 use sift_pg_table::{col_delta_fold_group::sift_col_delta_fold_apply_group, types::CSiftRowBuf};
 use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
@@ -43,13 +42,7 @@ pub unsafe extern "C" fn sift_host_alloc(
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
     // SAFETY: `total >= a >= 16`.
-    let raw = unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    };
+    let raw = unsafe { if zero { alloc_zeroed(layout) } else { alloc(layout) } };
     if raw.is_null() {
         return ptr::null_mut();
     }
@@ -118,14 +111,8 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
     // SAFETY: rekey to generation 99, part 11.
     unsafe { sift_dv_rekey_slots(out, nout, 99, 11) };
 
-    let mut rec = CSiftDvRec {
-        generation: 0,
-        xid: 0,
-        cid: 0,
-        desc: CSiftDvDesc::default(),
-        bitmap: false,
-        data: [0u8; _],
-    };
+    let mut rec =
+        CSiftDvRec { generation: 0, xid: 0, cid: 0, desc: CSiftDvDesc::default(), bitmap: false, data: [0u8; _] };
     // SAFETY: `out` has `nout` valid slots and `rec` is writable.
     unsafe { sift_dv_decode(out, nout, &mut rec) };
     assert_eq!(rec.generation, 99);
@@ -160,22 +147,8 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
 #[test]
 fn f1_store_dirchain_parts() {
     let leaves = [
-        CSiftChainRef {
-            blk: 10,
-            n: 4,
-            at: 0,
-            generation: 1,
-            lineage: 0,
-            lo: [0u8; 40],
-        },
-        CSiftChainRef {
-            blk: 11,
-            n: 3,
-            at: 0,
-            generation: 2,
-            lineage: 77,
-            lo: [5u8; 40],
-        },
+        CSiftChainRef { blk: 10, n: 4, at: 0, generation: 1, lineage: 0, lo: [0u8; 40] },
+        CSiftChainRef { blk: 11, n: 3, at: 0, generation: 2, lineage: 77, lo: [5u8; 40] },
     ];
     let mut parts_ptr: *mut CSiftDirPart = ptr::null_mut();
     // SAFETY: `leaves` has 2 entries and `parts_ptr` is writable.
@@ -359,13 +332,7 @@ fn f1_table_page_rec_and_vers_rowver() {
     let cmins = [1u32, 2, 3];
     let mut offmask = [0u64; 8];
     offmask[0] = (1u64 << 0) | (1u64 << 4) | (1u64 << 10); // offsets 1, 5, 11
-    let vp = CSiftTblVerPage {
-        xmin: xmins.as_ptr(),
-        cmin: cmins.as_ptr(),
-        first: 0,
-        _pad: 0,
-        offmask,
-    };
+    let vp = CSiftTblVerPage { xmin: xmins.as_ptr(), cmin: cmins.as_ptr(), first: 0, _pad: 0, offmask };
     let mut xm = 0u32;
     let mut cm = 0u32;
     // SAFETY: `vp` points to valid `xmins`/`cmins`.

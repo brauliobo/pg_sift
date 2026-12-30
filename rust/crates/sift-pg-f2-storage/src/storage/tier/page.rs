@@ -17,11 +17,7 @@ pub struct CTierPartRef {
     pub expires_at: i64,
     pub tail: [u8; 24],
 }
-pub unsafe fn sift_tier_refs_find(
-    refs: *const CTierPartRef,
-    n: c_int,
-    part_gen: u64,
-) -> *const CTierPartRef {
+pub unsafe fn sift_tier_refs_find(refs: *const CTierPartRef, n: c_int, part_gen: u64) -> *const CTierPartRef {
     unsafe {
         if n <= 0 || refs.is_null() {
             return ptr::null();

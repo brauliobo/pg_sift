@@ -4,8 +4,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_bm25::dict::block::DecodedTermMeta;
 use sift_bm25::dict::driver::{
-    DictEntryOut, DictIterState, DictReadHost, DictReaderState, DictWriteHost, DictWriterState,
-    TermMatcherState,
+    DictEntryOut, DictIterState, DictReadHost, DictReaderState, DictWriteHost, DictWriterState, TermMatcherState,
 };
 use sift_host::SiftError;
 
@@ -63,9 +62,7 @@ fn entry_to_c(entry: &DictEntryOut, buf: &[u8]) -> SiftTermInfo {
 /* ---- Writer exports ---- */
 
 pub fn sift_rs_dw_new(packed: bool, pos2: bool, fmt64: bool, post_end: u64) -> *mut RsDictWriter {
-    Box::into_raw(Box::new(RsDictWriter(DictWriterState::new(
-        packed, pos2, fmt64, post_end,
-    ))))
+    Box::into_raw(Box::new(RsDictWriter(DictWriterState::new(packed, pos2, fmt64, post_end))))
 }
 
 pub unsafe fn sift_rs_dw_drop(w: *mut RsDictWriter) {
@@ -86,11 +83,7 @@ pub unsafe fn sift_rs_dw_add(
     // SAFETY: caller provides valid `info`, `term[..len]`, and `info.inline_pos[..info.pos_len]`.
     let (inf, tbytes, inline_pos) = unsafe {
         let inf = &*info;
-        (
-            inf,
-            opt_slice(term.cast::<u8>(), len.max(0) as usize),
-            opt_slice(inf.inline_pos, inf.pos_len as usize),
-        )
+        (inf, opt_slice(term.cast::<u8>(), len.max(0) as usize), opt_slice(inf.inline_pos, inf.pos_len as usize))
     };
     let meta = c_info_to_meta(inf);
     w.0.add(host, tbytes, &meta, inline_pos, dict_max, max_block_bytes)
@@ -138,9 +131,8 @@ pub fn sift_rs_dr_open(
     fmt64: bool,
     stream_end: u64,
 ) -> Result<*mut RsDictReader, SiftError> {
-    let dr = DictReaderState::open(
-        host, dict_off, dict_len, idx_off, idx_len, root_off, nroot, nterms, fmt64, stream_end,
-    )?;
+    let dr =
+        DictReaderState::open(host, dict_off, dict_len, idx_off, idx_len, root_off, nroot, nterms, fmt64, stream_end)?;
     Ok(Box::into_raw(Box::new(RsDictReader(dr))))
 }
 
@@ -164,11 +156,7 @@ pub unsafe fn sift_rs_dr_fst_meta(
     nblocks_out: *mut u64,
 ) {
     let dr = &d.0;
-    for (slot, val) in [
-        (fst_off_out, dr.fst_off),
-        (fst_len_out, dr.fst_len),
-        (nblocks_out, dr.nblocks),
-    ] {
+    for (slot, val) in [(fst_off_out, dr.fst_off), (fst_len_out, dr.fst_len), (nblocks_out, dr.nblocks)] {
         // SAFETY: `write_opt` checks for null before writing.
         unsafe { sift_pg_base::guard::write_opt(slot, val) };
     }
@@ -204,9 +192,7 @@ pub fn sift_rs_dr_samples(
     max_samples: c_int,
     mut on_sample: impl FnMut(&[u8], u64, u64) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    d.0.samples(host, max_samples.max(1) as usize, |t, post, cnt| {
-        on_sample(t, post, cnt)
-    })
+    d.0.samples(host, max_samples.max(1) as usize, |t, post, cnt| on_sample(t, post, cnt))
 }
 
 pub fn sift_rs_dr_visit_block(

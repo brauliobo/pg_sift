@@ -1,52 +1,32 @@
 use sift_f2_derived::lookup::{
-    MergeSlotAction, SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP, SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX,
-    decide_merge_slot_rdep, lookup_route_rdep_budget, lookup_route_record_cap,
+    MergeSlotAction, SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP, SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX, decide_merge_slot_rdep,
+    lookup_route_rdep_budget, lookup_route_record_cap,
 };
 use std::time::Instant;
 
 #[test]
 fn route_cap_policy_retains_16k_and_50k_segments() {
     let seg_counts = [16_782u64, 50_000u64, 65_536u64];
-    let budgets = [
-        256 * 1024u64,
-        2 * 1024 * 1024u64,
-        4 * 1024 * 1024u64,
-        64 * 1024 * 1024u64,
-        512 * 1024 * 1024u64,
-    ];
+    let budgets = [256 * 1024u64, 2 * 1024 * 1024u64, 4 * 1024 * 1024u64, 64 * 1024 * 1024u64, 512 * 1024 * 1024u64];
 
     // Record baseline (old policy) vs optimized policy for N = 16_782 and N = 50_000.
     let old_cap_2mb = (2 * 1024 * 1024u64 / 128).max(4096);
     let old_cap_4mb = (4 * 1024 * 1024u64 / 128).max(4096);
-    let old_rdep_64mb = ((64 * 1024 * 1024u64) / 2)
-        .max(256 * 1024)
-        .min(16 * 1024 * 1024);
-    assert!(
-        16_782 > old_cap_2mb,
-        "baseline 2MiB cap dropped 16_782 segs"
-    );
-    assert!(
-        50_000 > old_cap_4mb,
-        "baseline 4MiB cap dropped 50_000 segs"
-    );
+    let old_rdep_64mb = ((64 * 1024 * 1024u64) / 2).max(256 * 1024).min(16 * 1024 * 1024);
+    assert!(16_782 > old_cap_2mb, "baseline 2MiB cap dropped 16_782 segs");
+    assert!(50_000 > old_cap_4mb, "baseline 4MiB cap dropped 50_000 segs");
     assert_eq!(old_rdep_64mb, 16 * 1024 * 1024);
 
     for &budget in &budgets {
         let cap = lookup_route_record_cap(budget);
         assert!(cap >= SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP);
         for &n in &seg_counts {
-            assert!(
-                n <= cap,
-                "route record cap {cap} for budget {budget} must retain {n} segments"
-            );
+            assert!(n <= cap, "route record cap {cap} for budget {budget} must retain {n} segments");
         }
     }
 
     // Large budget scales proportionally (budget / 64).
-    assert_eq!(
-        lookup_route_record_cap(64 * 1024 * 1024),
-        64 * 1024 * 1024 / 64
-    );
+    assert_eq!(lookup_route_record_cap(64 * 1024 * 1024), 64 * 1024 * 1024 / 64);
 
     // RDEP budget scaling: 16k-50k payloads with ~16-32 keys/payload @ 32 B/posting
     // must not overflow under default 64 MiB maintenance_work_mem, while staying <= 64 MiB.
@@ -73,39 +53,21 @@ fn route_cap_policy_retains_16k_and_50k_segments() {
 #[test]
 fn merge_slot_rdep_decision_edge_cases_and_benchmark() {
     // Edge case 1: bypass-only payload is clean without exact-match increment.
-    assert_eq!(
-        decide_merge_slot_rdep(true, false, 0, &[], 7),
-        MergeSlotAction::Clean { exact_match: false }
-    );
+    assert_eq!(decide_merge_slot_rdep(true, false, 0, &[], 7), MergeSlotAction::Clean { exact_match: false });
 
     // Edge case 2: rdep unavailable/incomplete must fall back to refs_match probe.
-    assert_eq!(
-        decide_merge_slot_rdep(false, false, 0, &[], 3),
-        MergeSlotAction::ProbeRefs
-    );
+    assert_eq!(decide_merge_slot_rdep(false, false, 0, &[], 3), MergeSlotAction::ProbeRefs);
 
     // Edge case 3: rdep_ok with nchanged == 0 marks all granules clean in O(1).
-    assert_eq!(
-        decide_merge_slot_rdep(false, true, 0, &[], 42),
-        MergeSlotAction::Clean { exact_match: true }
-    );
+    assert_eq!(decide_merge_slot_rdep(false, true, 0, &[], 42), MergeSlotAction::Clean { exact_match: true });
 
     // Edge case 4: rdep_ok with specific dirty bits only probes flagged granules.
     let mut bm = [0u8; 8];
     bm[1] |= 1u8 << 3; // granule 11 dirty
-    assert_eq!(
-        decide_merge_slot_rdep(false, true, 1, &bm, 10),
-        MergeSlotAction::Clean { exact_match: true }
-    );
-    assert_eq!(
-        decide_merge_slot_rdep(false, true, 1, &bm, 11),
-        MergeSlotAction::ProbeRefs
-    );
+    assert_eq!(decide_merge_slot_rdep(false, true, 1, &bm, 10), MergeSlotAction::Clean { exact_match: true });
+    assert_eq!(decide_merge_slot_rdep(false, true, 1, &bm, 11), MergeSlotAction::ProbeRefs);
     // Out-of-bounds slot safely falls back to ProbeRefs.
-    assert_eq!(
-        decide_merge_slot_rdep(false, true, 1, &bm, 128),
-        MergeSlotAction::ProbeRefs
-    );
+    assert_eq!(decide_merge_slot_rdep(false, true, 1, &bm, 128), MergeSlotAction::ProbeRefs);
 
     // Synthetic benchmark: 500 payloads x 64 granules = 32,000 slots.
     // 90% payloads are route-clean or stamps-current; 10% have !stamps_current with

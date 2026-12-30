@@ -18,27 +18,13 @@ pub(super) unsafe fn read_rows(
 ) -> bool {
     unsafe {
         let (cdr, rr) = (&*cd, &*reads);
-        let ctx = PointReadCtx {
-            v,
-            reads,
-            rows,
-            nrows,
-            erows,
-            nerows,
-        };
+        let ctx = PointReadCtx { v, reads, rows, nrows, erows, nerows };
         for d in 0..(cdr.ndims as usize) {
             let n = if edim[d] { nerows } else { u32::from(nrows) };
             let cap = n.max(1) as usize;
             let leaf = c_int::from(cdr.dim_leaf[d]);
             if cdr.dim_kind[d] != SIFT_PDIM_DICT32 {
-                if !read_int_points(
-                    &ctx,
-                    leaf,
-                    edim[d],
-                    cap,
-                    &raw mut (*rv).dim[d],
-                    &raw mut (*rv).dnull[d],
-                ) {
+                if !read_int_points(&ctx, leaf, edim[d], cap, &raw mut (*rv).dim[d], &raw mut (*rv).dnull[d]) {
                     return false;
                 }
                 let mut ok = false;
@@ -55,12 +41,11 @@ pub(super) unsafe fn read_rows(
                     return false;
                 }
             } else {
-                let dptr: *const u8 =
-                    if !rr.cell_dict.is_null() && !(*rr.cell_dict.add(d)).is_null() {
-                        (*rr.cell_dict.add(d)).cast()
-                    } else {
-                        sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast()
-                    };
+                let dptr: *const u8 = if !rr.cell_dict.is_null() && !(*rr.cell_dict.add(d)).is_null() {
+                    (*rr.cell_dict.add(d)).cast()
+                } else {
+                    sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast()
+                };
                 (*rv).dict[d] = dptr.cast();
                 if dptr.is_null() {
                     return false;
@@ -128,21 +113,11 @@ pub(super) unsafe fn read_rows(
                 return false;
             }
             let cap = (if edist[d] { nerows } else { u32::from(nrows) }).max(1) as usize;
-            if !read_int_points(
-                &ctx,
-                leaf,
-                edist[d],
-                cap,
-                &raw mut (*rv).dist[d],
-                &raw mut (*rv).distnull[d],
-            ) {
+            if !read_int_points(&ctx, leaf, edist[d], cap, &raw mut (*rv).dist[d], &raw mut (*rv).distnull[d]) {
                 return false;
             }
         }
-        if (cdr.flags & SIFT_PCUBE_ELEM_ENUM) != 0
-            && (cdr.flags & SIFT_PCUBE_PER_FACT) != 0
-            && rr.per_fact
-        {
+        if (cdr.flags & SIFT_PCUBE_ELEM_ENUM) != 0 && (cdr.flags & SIFT_PCUBE_PER_FACT) != 0 && rr.per_fact {
             let cap = (if eenum { nerows } else { u32::from(nrows) }).max(1) as usize;
             let enum_buf = host_alloc_array::<SiftStrCellC>(cap, false);
             (*rv).enum_str = enum_buf;
@@ -192,30 +167,17 @@ unsafe fn load_patch_input(
 ) -> Option<SiftContribPatchInputC> {
     unsafe {
         let mut len = 0u64;
-        let sec = sift_part_read_section(
-            index,
-            part,
-            sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
-            &mut len,
-        );
+        let sec = sift_part_read_section(index, part, sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16, &mut len);
         if sec.is_null() || len == 0 {
             return None;
         }
-        let dicts = if ncols > 0 {
-            host_alloc_array::<*const SiftPartDictC>(ncols as usize, true)
-        } else {
-            ptr::null_mut()
-        };
+        let dicts =
+            if ncols > 0 { host_alloc_array::<*const SiftPartDictC>(ncols as usize, true) } else { ptr::null_mut() };
         let dicts_s = sift_pg_base::guard::opt_slice_mut(dicts, (ncols) as usize);
         for c in 0..ncols {
             dicts_s[c as usize] = sift_part_dict_load(index, part, c, SIFT_DICT_KIND_STR as i32);
         }
-        Some(SiftContribPatchInputC {
-            sec_data: sec.cast(),
-            sec_len: len,
-            dicts,
-            ndicts: ncols,
-        })
+        Some(SiftContribPatchInputC { sec_data: sec.cast(), sec_len: len, dicts, ndicts: ncols })
     }
 }
 pub(crate) unsafe fn sift_preagg_contrib_patch_parts(

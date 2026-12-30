@@ -1,34 +1,36 @@
 use super::bsort_merge::{
-    bsort_heap_free_runs, bsort_merge_runs, bsort_spill_current_run, bsort_tape_close,
-    bsort_try_prune_bound,
+    bsort_heap_free_runs, bsort_merge_runs, bsort_spill_current_run, bsort_tape_close, bsort_try_prune_bound,
 };
 use super::bsort_sort::bsort_sort_in_memory;
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
 use crate::c::sift_host_buffile_close;
+pub use crate::plan::order::host::{
+    sift_apc_bsort_alloc, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell, sift_apc_bsort_clear_slot,
+    sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_mem, sift_apc_bsort_ctx_new, sift_apc_bsort_par_run,
+    sift_apc_bsort_pfree, sift_apc_bsort_phase_visit, sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot,
+    sift_apc_bsort_tuple_free, sift_bsort_tuple_init,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::write_error;
-use sift_pg_base::host_result;
-use sift_pg_core::st_try;
-use sift_planner::sort_layout::{
-    BSORT_EXACT_BLOCK, BSORT_INIT_ARENA, BSORT_INIT_ENTRIES, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK,
-    BSORT_TAPE_BYTES, bsort_bytes_cmp_slices, bsort_bytes_prefix_k0, bsort_clamp_budget, maxalign,
-};
-pub use sift_plan_ir::order_bsort_wire_types::{BSORT_PHASE_FINISH_RUN, BSORT_PHASE_GROW_RUN_BUFFER, BSORT_PHASE_HEAP_INIT_RUNS, BSORT_PHASE_MATERIALIZE_RANDOM, BSORT_PHASE_MERGE_GROUP, BSORT_PHASE_MERGE_RUNS, BSORT_PHASE_READ_RANDOM_ROW, BSORT_PHASE_ROW_BUFFER, BSORT_PHASE_RUN_ROOM, BSORT_PHASE_SPILL_CURRENT_RUN, BSORT_PHASE_WRITE_RUN_RECORD, BsRandHdr};
+pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBlockSort;
 pub use sift_pg_agg_exec::shared::plan::order_bsort::{
     BsEntry, BsMergeRun, BsRandPos, BsRun, BsTape, CSiftBsStats, SiftBsRawCmp,
 };
-pub use crate::plan::order::host::{
-    sift_apc_bsort_alloc, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell,
-    sift_apc_bsort_clear_slot, sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_mem,
-    sift_apc_bsort_ctx_new, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
-    sift_apc_bsort_phase_visit, sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot,
-    sift_apc_bsort_tuple_free, sift_bsort_tuple_init,
+use sift_pg_base::guard::write_error;
+use sift_pg_base::host_result;
+use sift_pg_core::st_try;
+pub use sift_plan_ir::order_bsort_wire_types::{
+    BSORT_PHASE_FINISH_RUN, BSORT_PHASE_GROW_RUN_BUFFER, BSORT_PHASE_HEAP_INIT_RUNS, BSORT_PHASE_MATERIALIZE_RANDOM,
+    BSORT_PHASE_MERGE_GROUP, BSORT_PHASE_MERGE_RUNS, BSORT_PHASE_READ_RANDOM_ROW, BSORT_PHASE_ROW_BUFFER,
+    BSORT_PHASE_RUN_ROOM, BSORT_PHASE_SPILL_CURRENT_RUN, BSORT_PHASE_WRITE_RUN_RECORD, BsRandHdr,
 };
-pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBlockSort;
+use sift_planner::sort_layout::{
+    BSORT_EXACT_BLOCK, BSORT_INIT_ARENA, BSORT_INIT_ENTRIES, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK, BSORT_TAPE_BYTES,
+    bsort_bytes_cmp_slices, bsort_bytes_prefix_k0, bsort_clamp_budget, maxalign,
+};
 #[inline]
 pub unsafe fn bsort_memory(s: &mut CSiftBlockSort) -> u64 {
     let used = unsafe { sift_apc_bsort_ctx_mem(s.cx) };
@@ -39,23 +41,12 @@ pub unsafe fn bsort_memory(s: &mut CSiftBlockSort) -> u64 {
 }
 #[inline]
 pub unsafe fn bsort_fits(s: &mut CSiftBlockSort, extra: u64) -> bool {
-    let tape = if s.tape.data.is_null() {
-        BSORT_TAPE_BYTES
-    } else {
-        0
-    };
+    let tape = if s.tape.data.is_null() { BSORT_TAPE_BYTES } else { 0 };
     let used = unsafe { bsort_memory(s) };
-    used.saturating_add(extra)
-        .saturating_add(tape)
-        .saturating_add(BSORT_EXACT_BLOCK)
-        <= s.budget
+    used.saturating_add(extra).saturating_add(tape).saturating_add(BSORT_EXACT_BLOCK) <= s.budget
 }
 #[inline]
-pub unsafe fn bsort_alloc_in_cx(
-    s: &mut CSiftBlockSort,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut u8, SiftError> {
+pub unsafe fn bsort_alloc_in_cx(s: &mut CSiftBlockSort, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     unsafe {
         let mut out = ptr::null_mut();
         host_result!(sift_apc_bsort_alloc(s.cx, bytes, zero, &mut out))?;
@@ -110,15 +101,7 @@ pub unsafe fn bsort_compare_rows(
         let Some(cmp) = s.raw_cmp else {
             return Ok(0);
         };
-        let c = cmp(
-            a,
-            alen_flags & BSORT_LEN_MASK,
-            ak0,
-            b,
-            blen_flags & BSORT_LEN_MASK,
-            bk0,
-            s.raw_arg,
-        );
+        let c = cmp(a, alen_flags & BSORT_LEN_MASK, ak0, b, blen_flags & BSORT_LEN_MASK, bk0, s.raw_arg);
         Ok(c)
     }
 }
@@ -149,19 +132,11 @@ unsafe fn run_room(s: &mut CSiftBlockSort, aligned: u64) -> Result<(), SiftError
         let (entries, arena) = loop {
             let (mut extra, mut entries, mut arena) = (0u64, s.entries_cap, s.arena_cap);
             if s.nrows == entries {
-                entries = if entries != 0 {
-                    entries.saturating_mul(2)
-                } else {
-                    BSORT_INIT_ENTRIES
-                };
+                entries = if entries != 0 { entries.saturating_mul(2) } else { BSORT_INIT_ENTRIES };
                 extra = extra.saturating_add(entries.saturating_mul(size_of::<BsEntry>() as u64));
             }
             if s.arena_used.saturating_add(aligned) > arena {
-                let grown = if s.nrows != 0 {
-                    arena.saturating_mul(2)
-                } else {
-                    BSORT_INIT_ARENA
-                };
+                let grown = if s.nrows != 0 { arena.saturating_mul(2) } else { BSORT_INIT_ARENA };
                 arena = s.arena_used.saturating_add(aligned).max(grown);
                 extra = extra.saturating_add(arena);
             }
@@ -213,12 +188,7 @@ pub unsafe fn bsort_append_row(
             sift_pg_base::guard::copy_opt(data, s.arena.add(s.arena_used as usize), len as usize);
         }
         let slots = crate::plan::bridge::support::output_slots(s.entries, s.entries_cap as usize);
-        slots[s.nrows as usize].write(BsEntry {
-            k0,
-            off: s.arena_used,
-            len_flags,
-            pad: 0,
-        });
+        slots[s.nrows as usize].write(BsEntry { k0, off: s.arena_used, len_flags, pad: 0 });
         s.nrows += 1;
         s.arena_used += aligned;
         if aligned as u32 > s.row_bytes {
@@ -238,18 +208,9 @@ unsafe fn bsort_alloc_common(
     unsafe {
         let mut cx = ptr::null_mut();
         let mut run_rows: u32 = u32::MAX;
-        host_result!(sift_apc_bsort_ctx_new(
-            parent.cast(),
-            &mut cx,
-            &mut run_rows
-        ))?;
+        host_result!(sift_apc_bsort_ctx_new(parent.cast(), &mut cx, &mut run_rows))?;
         let mut raw = ptr::null_mut();
-        if let Err(e) = host_result!(sift_apc_bsort_alloc(
-            cx,
-            size_of::<CSiftBlockSort>(),
-            true,
-            &mut raw
-        )) {
+        if let Err(e) = host_result!(sift_apc_bsort_alloc(cx, size_of::<CSiftBlockSort>(), true, &mut raw)) {
             sift_apc_bsort_ctx_delete(cx);
             return Err(e);
         }
@@ -273,12 +234,7 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
     bk0: u64,
     _arg: *mut c_void,
 ) -> c_int {
-    let (sa, sb) = unsafe {
-        (
-            crate::guard::opt_slice(a, alen as usize),
-            crate::guard::opt_slice(b, blen as usize),
-        )
-    };
+    let (sa, sb) = unsafe { (crate::guard::opt_slice(a, alen as usize), crate::guard::opt_slice(b, blen as usize)) };
     bsort_bytes_cmp_slices(sa, ak0, sb, bk0)
 }
 #[derive(Debug)]

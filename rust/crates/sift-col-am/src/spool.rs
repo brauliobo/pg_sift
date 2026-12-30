@@ -46,9 +46,7 @@ pub const fn spool_arena_size(data_off: usize, budget: usize) -> usize {
 
 #[inline]
 pub const fn spool_arena_free(nblocks: usize, used: usize) -> usize {
-    nblocks
-        .saturating_mul(SPOOL_BLOCK_BYTES)
-        .saturating_sub(used)
+    nblocks.saturating_mul(SPOOL_BLOCK_BYTES).saturating_sub(used)
 }
 
 #[inline]
@@ -66,13 +64,7 @@ pub const fn spool_limit_resident_blocks(bytes: usize) -> usize {
 }
 
 #[inline]
-pub(crate) const fn spool_limit(
-    max: usize,
-    cap: usize,
-    has_pool: bool,
-    pool_budget: usize,
-    pool_used: usize,
-) -> usize {
+pub(crate) const fn spool_limit(max: usize, cap: usize, has_pool: bool, pool_budget: usize, pool_used: usize) -> usize {
     if !has_pool {
         return max;
     }
@@ -93,11 +85,7 @@ pub fn plan_local_write(
 ) -> LocalWritePlan {
     let limit = spool_limit(max, cap, has_pool, pool_budget, pool_used);
     let mem_sz = mem as usize;
-    let n = if limit > mem_sz {
-        len.min(limit - mem_sz)
-    } else {
-        0
-    };
+    let n = if limit > mem_sz { len.min(limit - mem_sz) } else { 0 };
     if n == 0 {
         return LocalWritePlan::default();
     }
@@ -105,93 +93,40 @@ pub fn plan_local_write(
     let mut grow_cap = 0usize;
     let mut pool_delta = 0usize;
     if need > cap {
-        let base = cap.max(if has_pool {
-            SPOOL_POOL_FIRST_BYTES
-        } else {
-            SPOOL_FIRST_BYTES
-        });
-        let c = if base >= need {
-            base
-        } else {
-            base.saturating_mul(need.div_ceil(base).next_power_of_two())
-        }
-        .min(limit);
+        let base = cap.max(if has_pool { SPOOL_POOL_FIRST_BYTES } else { SPOOL_FIRST_BYTES });
+        let c =
+            if base >= need { base } else { base.saturating_mul(need.div_ceil(base).next_power_of_two()) }.min(limit);
         grow_cap = c;
         if has_pool {
             pool_delta = c.saturating_sub(cap);
         }
     }
-    LocalWritePlan {
-        to_mem: n,
-        grow_cap,
-        pool_delta,
-        dst_off: mem_sz,
-    }
+    LocalWritePlan { to_mem: n, grow_cap, pool_delta, dst_off: mem_sz }
 }
 
 /// Computes one chunk step of `shared_write`.
-pub const fn plan_shared_write_step(
-    mem: u64,
-    resident_blocks: usize,
-    remaining: usize,
-) -> SharedWriteStep {
+pub const fn plan_shared_write_step(mem: u64, resident_blocks: usize, remaining: usize) -> SharedWriteStep {
     if remaining == 0 {
-        return SharedWriteStep {
-            need_alloc: false,
-            block_off: 0,
-            chunk_len: 0,
-            stop: true,
-        };
+        return SharedWriteStep { need_alloc: false, block_off: 0, chunk_len: 0, stop: true };
     }
     let db = SPOOL_DATA_BYTES;
     let off = (mem as usize) % db;
-    let n = if remaining < db - off {
-        remaining
-    } else {
-        db - off
-    };
+    let n = if remaining < db - off { remaining } else { db - off };
     if off == 0 {
         if ((mem as usize) / db) >= resident_blocks {
-            return SharedWriteStep {
-                need_alloc: false,
-                block_off: 0,
-                chunk_len: 0,
-                stop: true,
-            };
+            return SharedWriteStep { need_alloc: false, block_off: 0, chunk_len: 0, stop: true };
         }
-        return SharedWriteStep {
-            need_alloc: true,
-            block_off: 0,
-            chunk_len: n,
-            stop: false,
-        };
+        return SharedWriteStep { need_alloc: true, block_off: 0, chunk_len: n, stop: false };
     }
-    SharedWriteStep {
-        need_alloc: false,
-        block_off: off,
-        chunk_len: n,
-        stop: false,
-    }
+    SharedWriteStep { need_alloc: false, block_off: off, chunk_len: n, stop: false }
 }
 
 /// Validates and splits a spool read/skip of `len` bytes starting at `pos`.
-pub const fn plan_spool_read(
-    pos: u64,
-    len: usize,
-    ref_len: u64,
-    ref_mem: u64,
-    has_buf: bool,
-) -> ReadPlan {
+pub const fn plan_spool_read(pos: u64, len: usize, ref_len: u64, ref_mem: u64, has_buf: bool) -> ReadPlan {
     let end = match pos.checked_add(len as u64) {
         Some(v) if v <= ref_len => v,
         _ => {
-            return ReadPlan {
-                ok: false,
-                buf_off: 0,
-                buf_len: 0,
-                arena_len: 0,
-                file_len: 0,
-            };
+            return ReadPlan { ok: false, buf_off: 0, buf_len: 0, arena_len: 0, file_len: 0 };
         }
     };
     let _ = end;
@@ -214,24 +149,12 @@ pub const fn plan_spool_read(
         arena_len = take;
         left -= take;
     }
-    ReadPlan {
-        ok: true,
-        buf_off,
-        buf_len,
-        arena_len,
-        file_len: left,
-    }
+    ReadPlan { ok: true, buf_off, buf_len, arena_len, file_len: left }
 }
 
 /// Validates and plans a spool seek to `pos`.
 #[inline]
-pub const fn plan_spool_seek(
-    pos: u64,
-    cur_pos: u64,
-    ref_len: u64,
-    ref_mem: u64,
-    has_file: bool,
-) -> SeekAction {
+pub const fn plan_spool_seek(pos: u64, cur_pos: u64, ref_len: u64, ref_mem: u64, has_file: bool) -> SeekAction {
     if pos > ref_len {
         return SeekAction::OutOfBounds;
     }
@@ -250,19 +173,10 @@ pub const fn plan_spool_seek(
 /// Computes stream alignment zero-pad bytes for one iteration of `sift_sw_align`.
 /// Returns `(pad_bytes, fits_in_page)`.
 #[inline]
-pub const fn stream_align_step(
-    used: usize,
-    align: usize,
-    page_payload: usize,
-    data_offset: usize,
-) -> (usize, bool) {
+pub const fn stream_align_step(used: usize, align: usize, page_payload: usize, data_offset: usize) -> (usize, bool) {
     let room = page_payload.saturating_sub(used);
     let pad = (data_offset.wrapping_add(used)).wrapping_neg() & (align - 1);
-    if pad < room {
-        (pad, true)
-    } else {
-        (room, false)
-    }
+    if pad < room { (pad, true) } else { (room, false) }
 }
 
 /// Narrows `u64` entries to `u32` for `sift_sw_write_spool32`.

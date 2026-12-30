@@ -29,10 +29,7 @@ pub mod sip_plan;
 pub mod unique_key;
 pub mod util;
 
-pub(crate) fn pg_entry<T: Copy>(
-    default: T,
-    call: impl FnOnce() -> Result<T, sift_host::SiftError>,
-) -> T {
+pub(crate) fn pg_entry<T: Copy>(default: T, call: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
     unsafe {
         pg_global::result_out(default, |out| {
             *out = call()?;

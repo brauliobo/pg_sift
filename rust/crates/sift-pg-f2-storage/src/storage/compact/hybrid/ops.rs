@@ -1,8 +1,6 @@
 /// C-ABI mirror of `SiftChunkRef` (16 bytes).
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
-use crate::f2::storage::abi::base::{
-    CColIn, CDictEnc, CGranuleDesc, CRowVer, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc,
-};
+use crate::f2::storage::abi::base::{CColIn, CDictEnc, CGranuleDesc, CRowVer, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc};
 use crate::f2::storage::abi::structs::{CSiftHybClassItem, CSiftHybridOutGran, CSiftPartDesc};
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
@@ -10,14 +8,13 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 pub use sift_abi::ffi::CSiftTimeStride;
+pub use sift_f2_compact::compact_hybrid_ops_wire_types::{CHybFillStep, CHybXidOut};
 use sift_f2_compact::hybrid_ops::{
-    EmitGranSummary, HybLineageItem, SIFT_KEY_BYTES_MAX, choose_subrange_splits,
-    classify_granule_xids, compute_emit_dir_layout, compute_time_strides, compute_zone_f8,
-    compute_zone_int, hybrid_parts_disjoint, match_interleave_rew_lineage, pack_str_dict_flat,
-    plan_hyb_fill_chunks,
+    EmitGranSummary, HybLineageItem, SIFT_KEY_BYTES_MAX, choose_subrange_splits, classify_granule_xids,
+    compute_emit_dir_layout, compute_time_strides, compute_zone_f8, compute_zone_int, hybrid_parts_disjoint,
+    match_interleave_rew_lineage, pack_str_dict_flat, plan_hyb_fill_chunks,
 };
 pub use sift_pg_table::types::CSiftZone;
-pub use sift_f2_compact::compact_hybrid_ops_wire_types::{CHybFillStep, CHybXidOut};
 const _: () = assert!(core::mem::size_of::<CSiftTimeStride>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
 pub(crate) unsafe fn sift_rs_hyb_choose_splits(
@@ -35,15 +32,7 @@ pub(crate) unsafe fn sift_rs_hyb_choose_splits(
         let lens: Vec<u32> = gs.iter().map(|g| g.gd.data_len).collect();
         let los: Vec<[u8; SIFT_KEY_BYTES_MAX]> = gs.iter().map(|g| g.key_lo).collect();
         let his: Vec<[u8; SIFT_KEY_BYTES_MAX]> = gs.iter().map(|g| g.key_hi).collect();
-        let cuts = choose_subrange_splits(
-            nkey_cols,
-            lead_kind,
-            key_bytes,
-            &lens,
-            &los,
-            &his,
-            max_cuts.max(0) as usize,
-        );
+        let cuts = choose_subrange_splits(nkey_cols, lead_kind, key_bytes, &lens, &los, &his, max_cuts.max(0) as usize);
         let dst = opt_slice_mut(cuts_out, max_cuts.max(0) as usize);
         let n = cuts.len().min(dst.len());
         dst[..n].copy_from_slice(&cuts[..n]);
@@ -51,10 +40,7 @@ pub(crate) unsafe fn sift_rs_hyb_choose_splits(
         Ok(())
     }
 }
-pub unsafe fn sift_compact_hybrid_parts_disjoint(
-    at: *const *const CSiftPartDesc,
-    ngens: c_int,
-) -> bool {
+pub unsafe fn sift_compact_hybrid_parts_disjoint(at: *const *const CSiftPartDesc, ngens: c_int) -> bool {
     unsafe {
         let n = ngens.max(0) as usize;
         if n <= 1 || at.is_null() {
@@ -141,15 +127,8 @@ pub(crate) fn sift_rs_hyb_match_rew_lineage(
     }
     let is_pass: Vec<bool> = outs.iter().map(|o| o.is_pass).collect();
     let nrows: Vec<u32> = outs.iter().map(|o| u32::from(o.gd.nrows)).collect();
-    let matched = match_interleave_rew_lineage(
-        &li,
-        epoch_id,
-        key_bytes,
-        &is_pass,
-        &nrows,
-        aborted_dropped,
-        cross_granule,
-    );
+    let matched =
+        match_interleave_rew_lineage(&li, epoch_id, key_bytes, &is_pass, &nrows, aborted_dropped, cross_granule);
     for (gi, src_part, src_g) in matched {
         let og = &mut outs[gi as usize];
         og.has_lineage_src = true;
@@ -182,12 +161,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
         };
         if !vers_out.is_null() {
             if !s.all_frozen && !s.single_xact && n > 0 {
-                let vers: Vec<CRowVer> = (0..n)
-                    .map(|r| CRowVer {
-                        xmin: xs[r],
-                        cmin: cs[r],
-                    })
-                    .collect();
+                let vers: Vec<CRowVer> = (0..n).map(|r| CRowVer { xmin: xs[r], cmin: cs[r] }).collect();
                 *vers_out = pg_dup_slice(&vers)?;
             } else {
                 *vers_out = ptr::null_mut();
@@ -227,40 +201,22 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
             } else {
                 nrows
             };
-            let null_mask = if col.isnull.is_null() {
-                None
-            } else {
-                Some(opt_slice(col.isnull.cast::<u8>(), nv))
-            };
+            let null_mask = if col.isnull.is_null() { None } else { Some(opt_slice(col.isnull.cast::<u8>(), nv)) };
             if col.kind == (SIFT_CELL_INT as i32) {
                 let vals = opt_slice(col.i, nv);
                 let z = compute_zone_int(vals, null_mask, encs[c]);
-                zones[c] = CSiftZone {
-                    lo_bits: z.min as u64,
-                    hi_bits: z.max as u64,
-                    nnull: z.nnull,
-                    flags: z.flags,
-                };
+                zones[c] = CSiftZone { lo_bits: z.min as u64, hi_bits: z.max as u64, nnull: z.nnull, flags: z.flags };
             } else if col.kind == (SIFT_CELL_F8 as i32) {
                 let vals = opt_slice(col.f, nv);
                 let z = compute_zone_f8(vals, null_mask, encs[c]);
-                zones[c] = CSiftZone {
-                    lo_bits: z.fmin.to_bits(),
-                    hi_bits: z.fmax.to_bits(),
-                    nnull: z.nnull,
-                    flags: z.flags,
-                };
+                zones[c] =
+                    CSiftZone { lo_bits: z.fmin.to_bits(), hi_bits: z.fmax.to_bits(), nnull: z.nnull, flags: z.flags };
             } else {
                 let mut z = compute_zone_int(&[], None, encs[c]);
                 if let Some(m) = null_mask {
                     z.nnull = m.iter().filter(|&&b| b != 0).count() as u32;
                 }
-                zones[c] = CSiftZone {
-                    lo_bits: 0,
-                    hi_bits: 0,
-                    nnull: z.nnull,
-                    flags: z.flags,
-                };
+                zones[c] = CSiftZone { lo_bits: 0, hi_bits: 0, nnull: z.nnull, flags: z.flags };
             }
         }
         let nsk = nsort_km.max(0) as usize;
@@ -280,11 +236,7 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
             }
             if col.kind == (SIFT_CELL_F8 as i32) && !col.f.is_null() {
                 let fs = opt_slice(col.f, nrows);
-                let ns = if col.isnull.is_null() {
-                    None
-                } else {
-                    Some(opt_slice(col.isnull.cast::<u8>(), nrows))
-                };
+                let ns = if col.isnull.is_null() { None } else { Some(opt_slice(col.isnull.cast::<u8>(), nrows)) };
                 if (0..nrows).any(|r| ns.is_none_or(|m| m[r] == 0) && fs[r].is_nan()) {
                     broken = true;
                     break;
@@ -296,11 +248,7 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
         if time_col > 0 && !tstrides_out.is_null() && !ntstrides_out.is_null() {
             let tc = &cols[(time_col - 1) as usize];
             let vals = opt_slice(tc.i, nrows);
-            let ns = if tc.isnull.is_null() {
-                None
-            } else {
-                Some(opt_slice(tc.isnull.cast::<u8>(), nrows))
-            };
+            let ns = if tc.isnull.is_null() { None } else { Some(opt_slice(tc.isnull.cast::<u8>(), nrows)) };
             let ts: Vec<CSiftTimeStride> = compute_time_strides(vals, ns)
                 .into_iter()
                 .map(|(time_min, time_max)| CSiftTimeStride { time_min, time_max })
@@ -363,10 +311,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_dir_layout(
         unsafe {
             crate::guard::run_ffi(err, || {
                 let n = ng as usize;
-                let (gs, ing) = (
-                    opt_slice(grans, n),
-                    opt_slice(in_ngranules, ngens.max(0) as usize),
-                );
+                let (gs, ing) = (opt_slice(grans, n), opt_slice(in_ngranules, ngens.max(0) as usize));
                 let summaries: Vec<EmitGranSummary> = gs
                     .iter()
                     .map(|g| EmitGranSummary {
@@ -381,11 +326,8 @@ pub(crate) unsafe fn sift_rs_hyb_emit_dir_layout(
                     })
                     .collect();
                 let lay = compute_emit_dir_layout(&summaries, ing);
-                let (d_dst, t_dst, e_dst) = (
-                    opt_slice_mut(dir_out, n),
-                    opt_slice_mut(tix_out, n),
-                    opt_slice_mut(tid_end_out, n),
-                );
+                let (d_dst, t_dst, e_dst) =
+                    (opt_slice_mut(dir_out, n), opt_slice_mut(tix_out, n), opt_slice_mut(tid_end_out, n));
                 for i in 0..n {
                     let mut gd = gs[i].gd;
                     gd.data_off = lay.data_offs[i];

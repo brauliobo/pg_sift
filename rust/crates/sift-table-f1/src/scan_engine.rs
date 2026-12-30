@@ -228,11 +228,7 @@ pub trait F1ScanHost {
     fn analyze_start(&mut self) -> Result<(u64, u64, u64, u32), Self::Err>;
     fn analyze_group_block(&mut self, c: u64) -> Result<(u64, u64, f64), Self::Err>;
     fn analyze_load_vblock(&mut self, cur: u64) -> Result<Vec<F1AnalyzeRow>, Self::Err>;
-    fn page_rec_analyze_tuple(
-        &mut self,
-        curv: u32,
-        off: u16,
-    ) -> Result<Option<Option<usize>>, Self::Err>;
+    fn page_rec_analyze_tuple(&mut self, curv: u32, off: u16) -> Result<Option<Option<usize>>, Self::Err>;
     fn analyze_row_visible(&mut self, row: &F1AnalyzeRow) -> Result<bool, Self::Err>;
 }
 
@@ -246,14 +242,7 @@ fn offsets_to_mask(offsets: Option<&[u16]>) -> Option<[u64; SIFT_OFFMASK_WORDS]>
 }
 
 impl F1ScanEngine {
-    pub fn open_state(
-        &mut self,
-        nseg: usize,
-        ndpages: u32,
-        is_parallel: bool,
-        par_nunits: u64,
-        par_nwbuf: u64,
-    ) {
+    pub fn open_state(&mut self, nseg: usize, ndpages: u32, is_parallel: bool, par_nunits: u64, par_nwbuf: u64) {
         self.nseg = nseg;
         self.ndpages = ndpages;
         self.is_parallel = is_parallel;
@@ -300,12 +289,7 @@ impl F1ScanEngine {
         !self.has_range || (key >= self.min_key && key <= self.max_key)
     }
 
-    fn scan_groups<H: F1ScanHost>(
-        &mut self,
-        host: &mut H,
-        mut lo: u32,
-        mut hi: u32,
-    ) -> Result<bool, H::Err> {
+    fn scan_groups<H: F1ScanHost>(&mut self, host: &mut H, mut lo: u32, mut hi: u32) -> Result<bool, H::Err> {
         if self.has_range {
             let min_sb = (self.min_key >> 16) as u32 / SIFT_SB_PAGES;
             let max_sb = ((self.max_key >> 16) as u32 / SIFT_SB_PAGES).saturating_add(1);
@@ -345,11 +329,7 @@ impl F1ScanEngine {
                         return Ok(ScanUnit::None);
                     }
                     self.groups_done = true;
-                    return Ok(if self.scan_groups(host, 0, u32::MAX)? {
-                        ScanUnit::Groups
-                    } else {
-                        ScanUnit::None
-                    });
+                    return Ok(if self.scan_groups(host, 0, u32::MAX)? { ScanUnit::Groups } else { ScanUnit::None });
                 }
                 let o = self.dpos;
                 self.dpos += 1;
@@ -379,11 +359,7 @@ impl F1ScanEngine {
         Ok(ScanUnit::None)
     }
 
-    fn groups_step<H: F1ScanHost>(
-        &self,
-        host: &mut H,
-        forward: bool,
-    ) -> Result<Option<F1RowVerMeta>, H::Err> {
+    fn groups_step<H: F1ScanHost>(&self, host: &mut H, forward: bool) -> Result<Option<F1RowVerMeta>, H::Err> {
         while let Some(rv) = host.gscan_step(forward)? {
             if self.key_in_range(rv.key) {
                 return Ok(Some(rv));
@@ -392,10 +368,7 @@ impl F1ScanEngine {
         Ok(None)
     }
 
-    pub fn next_version<H: F1ScanHost>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<Option<F1RowVerMeta>, H::Err> {
+    pub fn next_version<H: F1ScanHost>(&mut self, host: &mut H) -> Result<Option<F1RowVerMeta>, H::Err> {
         loop {
             if self.in_groups {
                 if let Some(rv) = self.groups_step(host, true)? {
@@ -416,10 +389,7 @@ impl F1ScanEngine {
         }
     }
 
-    fn prev_version<H: F1ScanHost>(
-        &mut self,
-        host: &mut H,
-    ) -> Result<Option<F1RowVerMeta>, H::Err> {
+    fn prev_version<H: F1ScanHost>(&mut self, host: &mut H) -> Result<Option<F1RowVerMeta>, H::Err> {
         loop {
             if self.in_groups {
                 if let Some(rv) = self.groups_step(host, false)? {
@@ -464,11 +434,7 @@ impl F1ScanEngine {
         }
         self.fresh = false;
         loop {
-            let rv_opt = if fwd {
-                self.next_version(host)?
-            } else {
-                self.prev_version(host)?
-            };
+            let rv_opt = if fwd { self.next_version(host)? } else { self.prev_version(host)? };
             let Some(rv) = rv_opt else {
                 host.clear_slot()?;
                 self.rewind();
@@ -490,11 +456,7 @@ impl F1ScanEngine {
         offsets: Option<&[u16]>,
         emitted: &[u64; SIFT_OFFMASK_WORDS],
     ) -> Result<(), H::Err> {
-        let roots = if offsets.is_none() {
-            host.hot_offsets(vblock)?
-        } else {
-            [0u64; SIFT_OFFMASK_WORDS]
-        };
+        let roots = if offsets.is_none() { host.hot_offsets(vblock)? } else { [0u64; SIFT_OFFMASK_WORDS] };
         let cnt = offsets.map_or(usize::from(SIFT_TBL_MAX_OFF), <[u16]>::len);
         for i in 0..cnt {
             let off = offsets.map_or((i + 1) as u16, |o| o[i]);
@@ -508,10 +470,7 @@ impl F1ScanEngine {
             while let Some(succ) = host.hot_next(key)? {
                 key = host.chain_skip(succ)?;
                 if let Some(tup) = host.fetch_row_visible(key)? {
-                    self.brows.push(F1BitmapRow {
-                        off: (key & 0xFFFF) as u16,
-                        tup_ptr: tup,
-                    });
+                    self.brows.push(F1BitmapRow { off: (key & 0xFFFF) as u16, tup_ptr: tup });
                     break;
                 }
             }
@@ -545,15 +504,8 @@ impl F1ScanEngine {
         let mut emitted = [0u64; SIFT_OFFMASK_WORDS];
         let rows = host.gscan_block_lazy(vblock, mask.as_ref())?;
         for r in rows {
-            let rv = F1RowVerMeta {
-                key: r.key,
-                wbuf: false,
-                xmin: r.xmin,
-                cmin: r.cmin,
-                flags: 0,
-                token: 0,
-                tup_ptr: 0,
-            };
+            let rv =
+                F1RowVerMeta { key: r.key, wbuf: false, xmin: r.xmin, cmin: r.cmin, flags: 0, token: 0, tup_ptr: 0 };
             if !host.is_hot_member(rv.key)? && (no_visible || host.row_visible(&rv)?) {
                 let off = (r.key & 0xFFFF) as u16;
                 self.lrows.push(r);
@@ -603,10 +555,7 @@ impl F1ScanEngine {
         let rows = host.gscan_block_eager(vblock, mask.as_ref())?;
         for (rv, tup) in rows {
             if host.row_visible(&rv)? {
-                self.brows.push(F1BitmapRow {
-                    off: (rv.key & 0xFFFF) as u16,
-                    tup_ptr: tup,
-                });
+                self.brows.push(F1BitmapRow { off: (rv.key & 0xFFFF) as u16, tup_ptr: tup });
             } else {
                 host.free_tuple(tup);
             }
@@ -614,11 +563,7 @@ impl F1ScanEngine {
         Ok(())
     }
 
-    pub fn bitmap_emit<H: F1ScanHost>(
-        &mut self,
-        host: &mut H,
-        no_visible: bool,
-    ) -> Result<bool, H::Err> {
+    pub fn bitmap_emit<H: F1ScanHost>(&mut self, host: &mut H, no_visible: bool) -> Result<bool, H::Err> {
         if self.bri < self.brows.len() {
             let tup = self.brows[self.bri].tup_ptr;
             self.bri += 1;
@@ -781,10 +726,7 @@ pub fn run_index_delete_tuples<E>(
 }
 
 /// Pure `sift_tbl_tuple_get_latest_tid` loop in safe Rust.
-pub fn run_get_latest_tid<E>(
-    mut key: u64,
-    mut step: impl FnMut(u64) -> Result<Option<u64>, E>,
-) -> Result<u64, E> {
+pub fn run_get_latest_tid<E>(mut key: u64, mut step: impl FnMut(u64) -> Result<Option<u64>, E>) -> Result<u64, E> {
     while let Some(succ) = step(key)? {
         if succ == 0 {
             break;
@@ -846,15 +788,5 @@ pub fn run_build_chain<E>(
             None => break,
         }
     }
-    Ok((
-        if found {
-            BUILD_CHAIN_ENTRY
-        } else {
-            BUILD_CHAIN_SKIP
-        },
-        root,
-        last,
-        verdict,
-        broken_hot,
-    ))
+    Ok((if found { BUILD_CHAIN_ENTRY } else { BUILD_CHAIN_SKIP }, root, last, verdict, broken_hot))
 }

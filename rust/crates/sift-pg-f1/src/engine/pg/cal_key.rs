@@ -4,8 +4,8 @@ use crate::abi::ws::SIFT_AGG_MAX_COLS;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::engine::preagg_orch::{PredHostCbs, SiftF1PredC, SiftSrcHistC};
 use crate::engine::{
-    SAGG_SRC_ATTR, SCL_SCALAR, SCV_I32, SCV_I64, SF1V_ALL, SF1V_NONE, SF1V_SOME, SVD_PG_EXPR,
-    SVEC_I64, sift_agg_key_bin_ptr, sift_rs_eng_grain_in,
+    SAGG_SRC_ATTR, SCL_SCALAR, SCV_I32, SCV_I64, SF1V_ALL, SF1V_NONE, SF1V_SOME, SVD_PG_EXPR, SVEC_I64,
+    sift_agg_key_bin_ptr, sift_rs_eng_grain_in,
 };
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
@@ -17,9 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::pg::{
-    BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY,
-};
+use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
@@ -36,9 +34,7 @@ pub struct SiftSrcFoldArgsC {
     pub star: *mut c_void,
     pub rows: *mut c_void,
     pub gate: *const c_void,
-    pub emit: Option<
-        unsafe extern "C" fn(*mut c_void, *const c_void, *const *mut c_void, *const *mut c_void),
-    >,
+    pub emit: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *const *mut c_void, *const *mut c_void)>,
     pub emit_arg: *mut c_void,
     pub host: *mut sift_abi::HostRel,
     pub is_table: bool,
@@ -87,12 +83,7 @@ pub(crate) fn leaf_plain(l: *const SiftSrcLeafC) -> bool {
         return false;
     }
     let lr = unsafe { &*l };
-    lr.kind == SCL_SCALAR
-        && lr.parent < 0
-        && lr.path.is_null()
-        && !lr.wide
-        && !lr.lossy
-        && !lr.scope
+    lr.kind == SCL_SCALAR && lr.parent < 0 && lr.path.is_null() && !lr.wide && !lr.lossy && !lr.scope
 }
 #[inline]
 pub(crate) fn leaf_int(l: *const SiftSrcLeafC) -> bool {
@@ -101,19 +92,12 @@ pub(crate) fn leaf_int(l: *const SiftSrcLeafC) -> bool {
     }
     let lr = unsafe { &*l };
     (lr.vtype == SCV_I32 || lr.vtype == SCV_I64)
-        && matches!(
-            lr.typid,
-            BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-        )
+        && matches!(lr.typid, BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 #[inline]
 fn cal_group_value(typid: u32, h: &SiftSrcHistC, r: u32) -> i64 {
     let k = unsafe { opt_slice(h.key, h.ngroups as usize)[r as usize] };
-    if h.grain == 0 || typid == DATEOID {
-        k
-    } else {
-        k.wrapping_mul(USECS_PER_DAY)
-    }
+    if h.grain == 0 || typid == DATEOID { k } else { k.wrapping_mul(USECS_PER_DAY) }
 }
 #[inline]
 fn cal_null_group(h: &SiftSrcHistC, r: u32) -> bool {
@@ -130,11 +114,7 @@ unsafe fn cal_key_open_impl(
         let key = &*spec.key;
         let bin = sift_agg_key_bin_ptr(spec, 0);
         let d_idx = key.derive;
-        let d = if d_idx > 0 {
-            ptr::from_ref(&spec.derive[(d_idx - 1) as usize])
-        } else {
-            ptr::null()
-        };
+        let d = if d_idx > 0 { ptr::from_ref(&spec.derive[(d_idx - 1) as usize]) } else { ptr::null() };
         if key.src != SAGG_SRC_ATTR || key.jleaf > 0 {
             return Ok(ptr::null_mut());
         }
@@ -142,16 +122,8 @@ unsafe fn cal_key_open_impl(
         let mut x: *mut c_void = ptr::null_mut();
         let l: *const SiftSrcLeafC = if !bin.is_null() {
             let br = &*bin;
-            cells = sift_f1_col::engine_logic::cal_bin_cells(
-                br.status as c_int,
-                br.stride_us,
-                br.origin,
-            );
-            if d.is_null() {
-                sift_f1_att_leaf(lay, key.attno)
-            } else {
-                ptr::null()
-            }
+            cells = sift_f1_col::engine_logic::cal_bin_cells(br.status as c_int, br.stride_us, br.origin);
+            if d.is_null() { sift_f1_att_leaf(lay, key.attno) } else { ptr::null() }
         } else {
             if d.as_ref().is_none_or(|dr| dr.kind != SVD_PG_EXPR) {
                 return Ok(ptr::null_mut());
@@ -168,8 +140,7 @@ unsafe fn cal_key_open_impl(
             if lp.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let mut rg =
-                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: it.expr.cast_mut());
+            let mut rg = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: it.expr.cast_mut());
             rg.try_call()?;
             cells = rg.i32s_3;
             if cells == 0 {
@@ -198,7 +169,9 @@ unsafe fn cal_key_open_impl(
                 kr.typid = lr.typid;
                 kr.cells = cells;
                 kr.in_buf = in_buf;
-                let _rvo = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::addr_of_mut!(kr.out), p1: cx).try_run()?;
+                let _rvo =
+                    pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::addr_of_mut!(kr.out), p1: cx)
+                        .try_run()?;
                 *leaf_out = lr.id;
             }
             Ok(k)
@@ -226,12 +199,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_fits(ck: *const SiftF1CalKeyC, hr: &Sif
     let k = unsafe { &*ck };
     hr.grain == 0 || sift_rs_eng_grain_in(k.cells, hr.grain)
 }
-pub(crate) unsafe fn sift_cpg_f1_cal_key_put(
-    ck: *mut SiftF1CalKeyC,
-    h: *const SiftSrcHistC,
-    r: u32,
-    row: c_int,
-) {
+pub(crate) unsafe fn sift_cpg_f1_cal_key_put(ck: *mut SiftF1CalKeyC, h: *const SiftSrcHistC, r: u32, row: c_int) {
     let (k, hr) = unsafe { (&mut *ck, &*h) };
     if cal_null_group(hr, r) {
         return;
@@ -312,11 +280,7 @@ unsafe fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> boo
                 ));
             }
             let isnull = cal_null_group(hr, r);
-            let v = if isnull {
-                0
-            } else {
-                opt_slice(hr.key, hr.ngroups as usize)[r as usize]
-            };
+            let v = if isnull { 0 } else { opt_slice(hr.key, hr.ngroups as usize)[r as usize] };
             out = cal_test_at(&*cal.cast::<SiftF1CalTestC>(), v, isnull)?;
             Ok(())
         });

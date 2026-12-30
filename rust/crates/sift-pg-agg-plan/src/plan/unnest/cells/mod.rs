@@ -9,29 +9,23 @@ pub mod two_map;
 #[cfg(feature = "host-pg")]
 pub mod vqual;
 use crate::hooks::{
-    agg_class_of_oid, sift_rs_un_filter_dims_f2, sift_rs_un_filter_dist_only_notnull,
-    sift_rs_un_raw_elem_cols,
+    agg_class_of_oid, sift_rs_un_filter_dims_f2, sift_rs_un_filter_dist_only_notnull, sift_rs_un_raw_elem_cols,
 };
 use crate::plan::abi::unnest::{
-    PARAM_EXEC, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY, SPO_NOT_NULL,
-    SVD_PG_EXPR,
+    PARAM_EXEC, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY, SPO_NOT_NULL, SVD_PG_EXPR,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 pub use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_inner};
 use crate::plan::unnest::host::{TAG_ALTSUBPLAN, requests};
 use crate::plan::unnest::host::{
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
-    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
 };
 use crate::plan::unnest::host::{
-    agg_type_native, cb_finish, contain_volatile, get_base_type, list_concat_copy, list_free,
-    list_member_int, list_nth, make_bool_const, mcxt_current, mutator_recurse, node_children,
-    node_inspect, pull_var_clause,
+    agg_type_native, cb_finish, contain_volatile, get_base_type, list_concat_copy, list_free, list_member_int,
+    list_nth, make_bool_const, mcxt_current, mutator_recurse, node_children, node_inspect, pull_var_clause,
 };
-use crate::plan::unnest::host_plan::{
-    agg_node_may_raise, clause_bind, load_derive_pgexpr, pgexpr_item, pgexpr_vars,
-};
+use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, load_derive_pgexpr, pgexpr_item, pgexpr_vars};
 use crate::plan::unnest::month_shift::month_invariant_derive_inner;
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
 use core::ffi::{c_int, c_void};
@@ -41,24 +35,15 @@ use sift_agg_exec::agg_tail::two_key_input_dim_ok;
 use sift_agg_exec::unnest::plan::cells_attr_col_ok;
 use sift_agg_exec::unnest::plan_exec::cells_f2_input_ok;
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::{
-    CSiftAggExt, CSiftAggSpec, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
-};
+use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-pub unsafe fn sift_agg_raw_elem_cols(
-    spec: *const CSiftAggSpec,
-    eev: *const sift_abi::handles::SiftAggElemEval,
-) -> u64 {
+pub unsafe fn sift_agg_raw_elem_cols(spec: *const CSiftAggSpec, eev: *const sift_abi::handles::SiftAggElemEval) -> u64 {
     pg_call_ret(0, || unsafe {
         let init = elem_eval_cols_inner(eev.cast())?;
         Ok(sift_rs_un_raw_elem_cols(spec, init))
     })
 }
-pub unsafe fn col_dims(
-    spec: &CSiftAggSpec,
-    c: &CSiftAggCol,
-    dims: &mut u64,
-) -> Result<bool, SiftError> {
+pub unsafe fn col_dims(spec: &CSiftAggSpec, c: &CSiftAggCol, dims: &mut u64) -> Result<bool, SiftError> {
     if c.derive > 0 {
         return unsafe { derive_dims(spec, (c.derive - 1) as usize, dims) };
     }
@@ -68,11 +53,7 @@ pub unsafe fn col_dims(
     *dims |= 1u64 << (c.slot as u32);
     Ok(true)
 }
-pub unsafe fn derive_dims(
-    spec: &CSiftAggSpec,
-    k: usize,
-    dims: &mut u64,
-) -> Result<bool, SiftError> {
+pub unsafe fn derive_dims(spec: &CSiftAggSpec, k: usize, dims: &mut u64) -> Result<bool, SiftError> {
     unsafe {
         let d = &spec.derive[k];
         if d.kind != SVD_PG_EXPR {
@@ -92,10 +73,7 @@ pub unsafe fn derive_dims(
         Ok(true)
     }
 }
-pub unsafe fn dist_notnull_elem_inner(
-    spec_ptr: *const CSiftAggSpec,
-    fclause: c_int,
-) -> Result<c_int, SiftError> {
+pub unsafe fn dist_notnull_elem_inner(spec_ptr: *const CSiftAggSpec, fclause: c_int) -> Result<c_int, SiftError> {
     unsafe {
         let spec = &*spec_ptr;
         if fclause <= 0 || fclause > spec.nfilters {
@@ -103,38 +81,25 @@ pub unsafe fn dist_notnull_elem_inner(
         }
 
         let cx = mcxt_current()?;
-        let Some(cl) = clause_bind(
-            cx,
-            list_nth(spec.filter.cast(), fclause - 1)?.cast(),
-            spec_ptr,
-        )?
-        else {
+        let Some(cl) = clause_bind(cx, list_nth(spec.filter.cast(), fclause - 1)?.cast(), spec_ptr)? else {
             return Ok(-1);
         };
         if cl.npred != 1 || cl.pred[0].op != SPO_NOT_NULL {
             return Ok(-1);
         }
         let col = &spec.fcol[cl.pred[0].vec as usize];
-        if col.src != SAGG_SRC_ELEM
-            || col.derive > 0
-            || col.slot < 0
-            || col.slot >= SIFT_AGG_XELEM_COLS as c_int
-        {
+        if col.src != SAGG_SRC_ELEM || col.derive > 0 || col.slot < 0 || col.slot >= SIFT_AGG_XELEM_COLS as c_int {
             return Ok(-1);
         }
         Ok(col.slot)
     }
 }
-pub unsafe fn filter_cols(
-    spec_ptr: *const CSiftAggSpec,
-    skip_dist_nn: bool,
-) -> Result<u64, SiftError> {
+pub unsafe fn filter_cols(spec_ptr: *const CSiftAggSpec, skip_dist_nn: bool) -> Result<u64, SiftError> {
     unsafe {
         let (spec, mut cols) = (&*spec_ptr, 0u64);
         let cx = mcxt_current()?;
-        for (f, filt) in crate::plan::unnest::host::list_ptrs(spec.filter.cast())
-            .take(spec.nfilters.max(0) as usize)
-            .enumerate()
+        for (f, filt) in
+            crate::plan::unnest::host::list_ptrs(spec.filter.cast()).take(spec.nfilters.max(0) as usize).enumerate()
         {
             let bound = clause_bind(cx, filt.cast(), spec_ptr)?;
             if skip_dist_nn && filter_dist_only_notnull(spec_ptr, f as c_int)? {
@@ -168,13 +133,7 @@ pub unsafe fn filter_dims_f2(
                 kb[d * SIFT_STAR_MAX_KEYS + k] = get_base_type(x.dim[d].ktype[k])?;
             }
         }
-        Ok(sift_rs_un_filter_dims_f2(
-            x_ptr,
-            fb.as_ptr(),
-            kb.as_ptr(),
-            ldim_out,
-            kdim_out,
-        ))
+        Ok(sift_rs_un_filter_dims_f2(x_ptr, fb.as_ptr(), kb.as_ptr(), ldim_out, kdim_out))
     }
 }
 fn safe_subplan_walk(
@@ -232,11 +191,7 @@ fn strip_subplans_node(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode
     if node_inspect(n.cast())?.tag == TAG_SUBPLAN {
         return make_bool_const(true, false);
     }
-    mutator_recurse(
-        n.cast(),
-        (strip_subplans_cb as *mut u8).cast(),
-        ptr::null_mut(),
-    )
+    mutator_recurse(n.cast(), (strip_subplans_cb as *mut u8).cast(), ptr::null_mut())
 }
 unsafe extern "C" fn strip_subplans_cb(
     n: *mut sift_abi::PgNode,
@@ -286,11 +241,7 @@ pub unsafe fn cells_jexpr_inputs_ok_inner(
         let mut ok = true;
         for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
             let vn = node_inspect(item)?;
-            if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
-                || vn.i32s[2] != 0
-                || vn.i32s[1] < 1
-                || vn.i32s[1] > (*x).nrcol
-            {
+            if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID || vn.i32s[2] != 0 || vn.i32s[1] < 1 || vn.i32s[1] > (*x).nrcol {
                 ok = false;
                 break;
             }
@@ -313,10 +264,7 @@ unsafe fn derive_pgexpr_inputs_ok(
         let Some(it) = load_derive_pgexpr(spec_ptr, k, false)? else {
             return Ok(false);
         };
-        if it.nin == 0
-            || (!month_invariant_derive_inner(spec_ptr, k)?
-                && !cells_pgexpr_ok_inner(it.expr.cast())?)
-        {
+        if it.nin == 0 || (!month_invariant_derive_inner(spec_ptr, k)? && !cells_pgexpr_ok_inner(it.expr.cast())?) {
             return Ok(false);
         }
         for c in 0..it.nin as usize {
@@ -366,10 +314,7 @@ pub unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_i
     pg_call_ret(-1, || unsafe { dist_notnull_elem_inner(spec, fclause) })
 }
 unsafe fn filter_dist_only_notnull(spec: *const CSiftAggSpec, f: c_int) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0
-            && sift_rs_un_filter_dist_only_notnull(spec, f + 1))
-    }
+    unsafe { Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0 && sift_rs_un_filter_dist_only_notnull(spec, f + 1)) }
 }
 fn attr_col_ok(c: &CSiftAggCol, allow_bool: bool) -> Result<bool, SiftError> {
     Ok(cells_attr_col_ok(
@@ -391,19 +336,8 @@ fn attr_col_ok(c: &CSiftAggCol, allow_bool: bool) -> Result<bool, SiftError> {
 pub unsafe fn sift_agg_cells_attr_input_ok(k: *const CSiftAggCol) -> bool {
     pg_call_ret(false, || attr_col_ok(unsafe { &*k }, true))
 }
-fn two_key_input(
-    col: &CSiftAggCol,
-    lookup_dims: u32,
-    key_lookup_dims: &mut u32,
-) -> Result<bool, SiftError> {
-    if two_key_input_dim_ok(
-        col.derive,
-        col.src,
-        col.dim,
-        lookup_dims,
-        col.slot,
-        SIFT_STAR_MAX_PAY as i32,
-    ) {
+fn two_key_input(col: &CSiftAggCol, lookup_dims: u32, key_lookup_dims: &mut u32) -> Result<bool, SiftError> {
+    if two_key_input_dim_ok(col.derive, col.src, col.dim, lookup_dims, col.slot, SIFT_STAR_MAX_PAY as i32) {
         *key_lookup_dims |= 1u32 << col.dim;
         return Ok(true);
     }
@@ -415,18 +349,9 @@ pub unsafe fn cells_derive_inputs_ok_inner(
     lookup_dims: u32,
     key_lookup_dims: &mut u32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        derive_pgexpr_inputs_ok(spec_ptr, k, |col| {
-            two_key_input(col, lookup_dims, key_lookup_dims)
-        })
-    }
+    unsafe { derive_pgexpr_inputs_ok(spec_ptr, k, |col| two_key_input(col, lookup_dims, key_lookup_dims)) }
 }
-fn f2_input_ok(
-    col: &CSiftAggCol,
-    ldim: c_int,
-    kdim: c_int,
-    dims: &mut u64,
-) -> Result<bool, SiftError> {
+fn f2_input_ok(col: &CSiftAggCol, ldim: c_int, kdim: c_int, dims: &mut u64) -> Result<bool, SiftError> {
     Ok(cells_f2_input_ok(
         col.src,
         col.derive,

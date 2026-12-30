@@ -6,17 +6,15 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_preagg::cd_stamp::{
-    CdDigest, CdFoldedGranMatchesArgs, CdFoldedHeaderCheckArgs, SIFT_GRANULE_STATE_MAGIC,
-    SIFT_GRANULE_STATE_VERSION, SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DELTA,
-    SIFT_GSTATE_HDR_APPLIED, SIFT_GSTATE_NO_DV_SLICE, build_cd_state_entries,
-    cd_folded_gran_matches, cd_folded_header_check, decode_legacy_cd_sec, dicts_bytes_equal,
+    CdDigest, CdFoldedGranMatchesArgs, CdFoldedHeaderCheckArgs, SIFT_GRANULE_STATE_MAGIC, SIFT_GRANULE_STATE_VERSION,
+    SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HDR_APPLIED, SIFT_GSTATE_NO_DV_SLICE,
+    build_cd_state_entries, cd_folded_gran_matches, cd_folded_header_check, decode_legacy_cd_sec, dicts_bytes_equal,
     sorted_u16_subset,
 };
 use sift_f2_preagg::contrib_tree::{
-    ContribChild, ContribKeyBound, ContribNodeStrategy, SIFT_CONTRIB_FANOUT,
-    SerializeContribSecArgs, contrib_children_hash, contrib_node_within_budget,
-    decode_contrib_children, plan_contrib_level_buckets, plan_contrib_node_diff,
-    prev_node_matches_bucket, record_mergeable, serialize_contrib_sec,
+    ContribChild, ContribKeyBound, ContribNodeStrategy, SIFT_CONTRIB_FANOUT, SerializeContribSecArgs,
+    contrib_children_hash, contrib_node_within_budget, decode_contrib_children, plan_contrib_level_buckets,
+    plan_contrib_node_diff, prev_node_matches_bucket, record_mergeable, serialize_contrib_sec,
 };
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS};
 /// C-ABI mirror of `SiftPreaggKeyBound` in `src/col/f2/journal.h` (136 bytes).
@@ -43,7 +41,9 @@ pub struct SiftPreaggContribChildC {
 }
 sift_pg_base::from_zeros!(SiftPreaggContribChildC);
 const _: () = assert!(size_of::<SiftPreaggContribChildC>() == 312);
-pub use sift_f2_preagg::contrib_cd_abi_types::{SiftContribBucketC, SiftGranuleStateC, SiftGranuleStateHeaderC, SiftPreaggCdDigestC};
+pub use sift_f2_preagg::contrib_cd_abi_types::{
+    SiftContribBucketC, SiftGranuleStateC, SiftGranuleStateHeaderC, SiftPreaggCdDigestC,
+};
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub struct SiftContribDiffPlanC {
@@ -55,19 +55,11 @@ pub struct SiftContribDiffPlanC {
 }
 #[inline]
 fn kb_to_rust(k: &SiftPreaggKeyBoundC) -> ContribKeyBound {
-    ContribKeyBound {
-        dim_null_mask: k.dim_null_mask,
-        ndims: k.ndims,
-        keys: k.keys,
-    }
+    ContribKeyBound { dim_null_mask: k.dim_null_mask, ndims: k.ndims, keys: k.keys }
 }
 #[inline]
 fn kb_to_c(k: &ContribKeyBound) -> SiftPreaggKeyBoundC {
-    SiftPreaggKeyBoundC {
-        dim_null_mask: k.dim_null_mask,
-        ndims: k.ndims,
-        keys: k.keys,
-    }
+    SiftPreaggKeyBoundC { dim_null_mask: k.dim_null_mask, ndims: k.ndims, keys: k.keys }
 }
 pub fn sift_rs_preagg_contrib_children_hash(
     src_gens: &[u64],
@@ -155,11 +147,7 @@ pub unsafe fn sift_rs_preagg_contrib_decode_children(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let slice = if raw.is_null() || raw_len == 0 {
-            &[][..]
-        } else {
-            opt_slice(raw, raw_len as usize)
-        };
+        let slice = if raw.is_null() || raw_len == 0 { &[][..] } else { opt_slice(raw, raw_len as usize) };
         let decoded = decode_contrib_children(slice);
 
         if let Some(chs) = decoded {
@@ -199,16 +187,8 @@ pub fn sift_rs_preagg_contrib_diff_children(
     let _np = nprior.max(0) as usize;
     let _nc = ncur.max(0) as usize;
     let (prior, cur) = {
-        let p: Vec<(u64, u64)> = prior_ids
-            .iter()
-            .copied()
-            .zip(prior_gens.iter().copied())
-            .collect();
-        let c: Vec<(u64, u64)> = cur_ids
-            .iter()
-            .copied()
-            .zip(cur_gens.iter().copied())
-            .collect();
+        let p: Vec<(u64, u64)> = prior_ids.iter().copied().zip(prior_gens.iter().copied()).collect();
+        let c: Vec<(u64, u64)> = cur_ids.iter().copied().zip(cur_gens.iter().copied()).collect();
         (p, c)
     };
     let mut plan = SiftContribDiffPlanC::default();
@@ -221,10 +201,7 @@ pub fn sift_rs_preagg_contrib_diff_children(
                 plan.added[i] = idx as i32;
             }
         }
-        ContribNodeStrategy::RetractPatch {
-            retired_prior_indices,
-            added_indices,
-        } => {
+        ContribNodeStrategy::RetractPatch { retired_prior_indices, added_indices } => {
             plan.mode = 2;
             plan.nretired = retired_prior_indices.len() as i32;
             plan.nadded = added_indices.len() as i32;
@@ -254,8 +231,7 @@ pub unsafe fn sift_rs_preagg_contrib_plan_buckets(
         let _nc = ncur.max(0) as usize;
         let _np = nprev.max(0) as usize;
         let buckets = {
-            let bounds: Vec<(u64, u64)> =
-                cur_lo.iter().copied().zip(cur_hi.iter().copied()).collect();
+            let bounds: Vec<(u64, u64)> = cur_lo.iter().copied().zip(cur_hi.iter().copied()).collect();
             let ph = prev_hi;
             plan_contrib_level_buckets(&bounds, ph, has_prev_root_at_lvl)
         };
@@ -263,11 +239,7 @@ pub unsafe fn sift_rs_preagg_contrib_plan_buckets(
 
         let dst = opt_slice_mut(out_buckets, n);
         for (d, b) in dst.iter_mut().zip(buckets.iter().take(n)) {
-            *d = SiftContribBucketC {
-                start: b.start as i32,
-                len: b.len as i32,
-                prev_idx: b.prev_idx,
-            };
+            *d = SiftContribBucketC { start: b.start as i32, len: b.len as i32, prev_idx: b.prev_idx };
         }
         *out_nbuckets = n as i32;
 
@@ -287,20 +259,8 @@ pub fn sift_rs_preagg_contrib_prev_matches(
     out_match: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let _nu = n.max(0) as usize;
-    let pairs: Vec<(u64, u64)> = src_gens
-        .iter()
-        .copied()
-        .zip(derived_gens.iter().copied())
-        .collect();
-    *out_match = prev_node_matches_bucket(
-        prev_nchildren,
-        prev_lo,
-        prev_hi,
-        prev_chash,
-        &pairs,
-        cur_lo,
-        cur_hi,
-    );
+    let pairs: Vec<(u64, u64)> = src_gens.iter().copied().zip(derived_gens.iter().copied()).collect();
+    *out_match = prev_node_matches_bucket(prev_nchildren, prev_lo, prev_hi, prev_chash, &pairs, cur_lo, cur_hi);
     Ok(())
 }
 pub fn sift_rs_preagg_contrib_budget_ok(
@@ -333,11 +293,7 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let slice = if raw.is_null() || raw_len == 0 {
-            &[][..]
-        } else {
-            opt_slice(raw, raw_len as usize)
-        };
+        let slice = if raw.is_null() || raw_len == 0 { &[][..] } else { opt_slice(raw, raw_len as usize) };
         let decoded = decode_legacy_cd_sec(slice);
 
         let Some(entries) = decoded else {
@@ -355,11 +311,7 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
             count: n as u32,
             col_count: 0,
         };
-        sift_pg_base::guard::copy_opt(
-            ptr::from_ref(&hdr).cast::<u8>(),
-            buf,
-            size_of::<SiftGranuleStateHeaderC>(),
-        );
+        sift_pg_base::guard::copy_opt(ptr::from_ref(&hdr).cast::<u8>(), buf, size_of::<SiftGranuleStateHeaderC>());
         let dst = {
             let ptr: *mut SiftGranuleStateC = buf.add(size_of::<SiftGranuleStateHeaderC>()).cast();
             opt_slice_mut(ptr, n)
@@ -400,18 +352,13 @@ pub unsafe fn sift_rs_preagg_cd_build_entries(
             let d = (!digests.is_null()).then(|| {
                 opt_slice(digests, ngu)
                     .iter()
-                    .map(|x| CdDigest {
-                        delta_cut: x.delta_cut,
-                        h0: x.h0,
-                        h1: x.h1,
-                    })
+                    .map(|x| CdDigest { delta_cut: x.delta_cut, h0: x.h0, h1: x.h1 })
                     .collect()
             });
             let v = (!dv_ndead.is_null()).then(|| opt_slice(dv_ndead, ngu));
             (d, v)
         };
-        let (planned, has_delta) =
-            build_cd_state_entries(dig_opt.as_deref(), dv_opt, dv_gen, dv_settled, ngu);
+        let (planned, has_delta) = build_cd_state_entries(dig_opt.as_deref(), dv_opt, dv_gen, dv_settled, ngu);
 
         let dst = opt_slice_mut(out_entries, planned.len());
         for (d, p) in dst.iter_mut().zip(planned.iter()) {
@@ -518,11 +465,7 @@ pub unsafe fn sift_rs_preagg_same_dictionary(
             let n = s.n as usize;
             let s_off = opt_slice(s.off.cast_const(), n + 1);
             let s_total = s_off[n] as usize;
-            let s_bytes = if s_total == 0 {
-                &[][..]
-            } else {
-                opt_slice(s.bytes.cast::<u8>().cast_const(), s_total)
-            };
+            let s_bytes = if s_total == 0 { &[][..] } else { opt_slice(s.bytes.cast::<u8>().cast_const(), s_total) };
             let b_p = opt_slice(b.p.cast_const(), n);
             let b_len = opt_slice(b.len.cast_const(), n);
             let mut sv = Vec::with_capacity(n);
@@ -530,11 +473,7 @@ pub unsafe fn sift_rs_preagg_same_dictionary(
             for i in 0..n {
                 sv.push(&s_bytes[s_off[i] as usize..s_off[i + 1] as usize]);
                 let bl = b_len[i] as usize;
-                bv.push(if bl == 0 || b_p[i].is_null() {
-                    &[][..]
-                } else {
-                    opt_slice(b_p[i].cast::<u8>(), bl)
-                });
+                bv.push(if bl == 0 || b_p[i].is_null() { &[][..] } else { opt_slice(b_p[i].cast::<u8>(), bl) });
             }
             dicts_bytes_equal(&sv, &bv)
         }

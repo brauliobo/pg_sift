@@ -2,9 +2,9 @@ use crate::common::pg_hash_combine;
 use crate::common::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
 pub use crate::host::{sift_cache_limit_bytes, sift_xact_touch};
 pub use crate::host::{
-    sift_esc_coarse_enter, sift_esc_coarse_leave, sift_esc_dir_cap, sift_esc_dir_drop,
-    sift_esc_dir_reap, sift_esc_entries, sift_esc_in_the_way, sift_fast_intent_conflict,
-    sift_fast_intent_release_all, sift_fast_intent_restore, sift_fast_intent_set,
+    sift_esc_coarse_enter, sift_esc_coarse_leave, sift_esc_dir_cap, sift_esc_dir_drop, sift_esc_dir_reap,
+    sift_esc_entries, sift_esc_in_the_way, sift_fast_intent_conflict, sift_fast_intent_release_all,
+    sift_fast_intent_restore, sift_fast_intent_set,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -15,19 +15,13 @@ pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
 pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
 use sift_pg_base::c::sift_host_hash_bytes;
-pub use sift_pg_base::pg::externs::{
-    GetCurrentSubTransactionId, GetCurrentTransactionId, GetTopTransactionIdIfAny,
-};
+pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, GetCurrentTransactionId, GetTopTransactionIdIfAny};
 use sift_shm::RelFileLocator;
-pub use sift_table_f2::lock::esc::{
-    SIFT_ESC_FLAG_ACTIVE, SIFT_ESC_FLAG_PREPARED, SIFT_F2_ROW_2PC_LOCK_BLKNO,
-};
+pub use sift_table_f2::lock::esc::{SIFT_ESC_FLAG_ACTIVE, SIFT_ESC_FLAG_PREPARED, SIFT_F2_ROW_2PC_LOCK_BLKNO};
 pub use sift_table_f2::lock::esc_state::{
-    DirArg, DirOp, EscSubRecord, LocalLock,
-    SIFT_ROWLOCK_PART_TO_REL_AT_U32 as SIFT_ROWLOCK_PART_TO_REL_AT,
-    SIFT_ROWLOCK_REL_ROW_CAP_U32 as SIFT_ROWLOCK_REL_ROW_CAP,
-    SIFT_ROWLOCK_RETRY_ROWS_U32 as SIFT_ROWLOCK_RETRY_ROWS, SIFT_TOUCHED_CHUNK_ROWS,
-    SIFT_TOUCHED_ROW_BYTES, esc_block_of as block_of, esc_key_block_of as key_block_of,
+    DirArg, DirOp, EscSubRecord, LocalLock, SIFT_ROWLOCK_PART_TO_REL_AT_U32 as SIFT_ROWLOCK_PART_TO_REL_AT,
+    SIFT_ROWLOCK_REL_ROW_CAP_U32 as SIFT_ROWLOCK_REL_ROW_CAP, SIFT_ROWLOCK_RETRY_ROWS_U32 as SIFT_ROWLOCK_RETRY_ROWS,
+    SIFT_TOUCHED_CHUNK_ROWS, SIFT_TOUCHED_ROW_BYTES, esc_block_of as block_of, esc_key_block_of as key_block_of,
 };
 use std::collections::HashMap;
 pub const ROW_SHARE_LOCK: c_int = 2;
@@ -46,13 +40,7 @@ pub struct EscState {
 }
 impl Default for EscState {
     fn default() -> Self {
-        Self {
-            shm: ptr::null_mut(),
-            pglm: false,
-            locks: Vec::new(),
-            lock_idx: HashMap::new(),
-            sublog: Vec::new(),
-        }
+        Self { shm: ptr::null_mut(), pglm: false, locks: Vec::new(), lock_idx: HashMap::new(), sublog: Vec::new() }
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -62,15 +50,13 @@ pub use crate::leaf::lock::{
     esc_attach_shm as sift_r3_esc_attach_shm, esc_backend_cache_kb as sift_r3_esc_backend_cache_kb,
     esc_dir_lock as sift_r3_esc_dir_lock, esc_dir_n_ptr as sift_r3_esc_dir_n_ptr,
     esc_dir_overflow_inc_and_log as sift_r3_esc_dir_overflow_inc_and_log,
-    esc_max_locks_per_xact as sift_r3_esc_max_locks_per_xact,
-    esc_max_prepared as sift_r3_esc_max_prepared, esc_page_lock_try as sift_r3_esc_page_lock_try,
-    esc_page_unlock as sift_r3_esc_page_unlock,
+    esc_max_locks_per_xact as sift_r3_esc_max_locks_per_xact, esc_max_prepared as sift_r3_esc_max_prepared,
+    esc_page_lock_try as sift_r3_esc_page_lock_try, esc_page_unlock as sift_r3_esc_page_unlock,
     esc_prepared_epoch_inc as sift_r3_esc_prepared_epoch_inc,
     esc_prepared_epoch_read as sift_r3_esc_prepared_epoch_read, esc_rel_ids as sift_r3_esc_rel_ids,
     esc_release_cb_try as sift_r3_esc_release_cb_try, esc_reset_txn_cx as sift_r3_esc_reset_txn_cx,
-    esc_temp_file_limit as sift_r3_esc_temp_file_limit,
-    esc_tmfd_set_xmax as sift_r3_esc_tmfd_set_xmax, esc_xact_wait_try as sift_r3_esc_xact_wait_try,
-    lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
+    esc_temp_file_limit as sift_r3_esc_temp_file_limit, esc_tmfd_set_xmax as sift_r3_esc_tmfd_set_xmax,
+    esc_xact_wait_try as sift_r3_esc_xact_wait_try, lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
 };
 unsafe extern "C" {
     pub fn GetCurrentTransactionNestLevel() -> c_int;
@@ -78,43 +64,19 @@ unsafe extern "C" {
 #[inline]
 pub const fn intent_modes(mode: c_int) -> CSiftEscModes {
     match mode {
-        0 => CSiftEscModes {
-            row: ACCESS_SHARE_LOCK,
-            key: NO_LOCK,
-        },
-        1 => CSiftEscModes {
-            row: ROW_SHARE_LOCK,
-            key: NO_LOCK,
-        },
-        2 => CSiftEscModes {
-            row: ROW_EXCLUSIVE_LOCK,
-            key: NO_LOCK,
-        },
-        _ => CSiftEscModes {
-            row: ROW_EXCLUSIVE_LOCK,
-            key: ROW_EXCLUSIVE_LOCK,
-        },
+        0 => CSiftEscModes { row: ACCESS_SHARE_LOCK, key: NO_LOCK },
+        1 => CSiftEscModes { row: ROW_SHARE_LOCK, key: NO_LOCK },
+        2 => CSiftEscModes { row: ROW_EXCLUSIVE_LOCK, key: NO_LOCK },
+        _ => CSiftEscModes { row: ROW_EXCLUSIVE_LOCK, key: ROW_EXCLUSIVE_LOCK },
     }
 }
 #[inline]
 pub const fn coarse_modes(mode: c_int) -> CSiftEscModes {
     match mode {
-        0 => CSiftEscModes {
-            row: ACCESS_SHARE_LOCK,
-            key: SHARE_LOCK,
-        },
-        1 => CSiftEscModes {
-            row: SHARE_LOCK,
-            key: NO_LOCK,
-        },
-        2 => CSiftEscModes {
-            row: EXCLUSIVE_LOCK,
-            key: NO_LOCK,
-        },
-        _ => CSiftEscModes {
-            row: ACCESS_EXCLUSIVE_LOCK,
-            key: NO_LOCK,
-        },
+        0 => CSiftEscModes { row: ACCESS_SHARE_LOCK, key: SHARE_LOCK },
+        1 => CSiftEscModes { row: SHARE_LOCK, key: NO_LOCK },
+        2 => CSiftEscModes { row: EXCLUSIVE_LOCK, key: NO_LOCK },
+        _ => CSiftEscModes { row: ACCESS_EXCLUSIVE_LOCK, key: NO_LOCK },
     }
 }
 pub fn attach_shm_impl(create: bool) -> *mut crate::leaf::lock::CSiftRowLockShmLayout {
@@ -248,13 +210,7 @@ pub fn sift_esc_drop_db(db: u32) {
     let shm = ESC.with(|c| c.borrow().shm);
     unsafe { sift_esc_dir_drop(shm, ptr::null(), db) };
 }
-pub fn ensure_lock(
-    st: &mut EscState,
-    loc: RelFileLocator,
-    dbid: u32,
-    relid: u32,
-    part_id: u64,
-) -> usize {
+pub fn ensure_lock(st: &mut EscState, loc: RelFileLocator, dbid: u32, relid: u32, part_id: u64) -> usize {
     if let Some(&idx) = st.lock_idx.get(&(loc, part_id)) {
         return idx;
     }
@@ -267,8 +223,7 @@ pub fn ensure_lock(
         }
     }
     let idx = st.locks.len();
-    st.locks
-        .push(LocalLock::new_empty(loc, dbid, relid, part_id));
+    st.locks.push(LocalLock::new_empty(loc, dbid, relid, part_id));
     st.lock_idx.insert((loc, part_id), idx);
     idx
 }
@@ -279,13 +234,7 @@ pub fn note_transition(st: &mut EscState, idx: usize) {
         }
         let sub = GetCurrentSubTransactionId();
         let l = st.locks[idx];
-        if st
-            .sublog
-            .iter()
-            .rev()
-            .take_while(|r| r.subxid == sub)
-            .any(|r| r.loc == l.loc && r.part_id == l.part_id)
-        {
+        if st.sublog.iter().rev().take_while(|r| r.subxid == sub).any(|r| r.loc == l.loc && r.part_id == l.part_id) {
             return;
         }
         st.sublog.push(EscSubRecord {
@@ -367,18 +316,12 @@ pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> b
         let (mut dbid, mut relid) = (0u32, 0u32);
         sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
         let shm = attach_shm_impl(true);
-        let cur_epoch = if !shm.is_null() {
-            sift_r3_esc_prepared_epoch_read(shm)
-        } else {
-            0
-        };
+        let cur_epoch = if !shm.is_null() { sift_r3_esc_prepared_epoch_read(shm) } else { 0 };
         ESC.with(|cell| {
             let mut st = cell.borrow_mut();
             let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
             let need_probe = st.locks[ri].prepared_probe == 0
-                || (st.locks[ri].prepared_probe == 1
-                    && !shm.is_null()
-                    && cur_epoch != st.locks[ri].probe_epoch);
+                || (st.locks[ri].prepared_probe == 1 && !shm.is_null() && cur_epoch != st.locks[ri].probe_epoch);
             if need_probe {
                 st.locks[ri].probe_epoch = cur_epoch;
                 let present = sift_lock_2pc_present(dbid, relid);
@@ -388,12 +331,7 @@ pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> b
         })
     }
 }
-pub fn sift_esc_prepared_ids(
-    loc: &RelFileLocator,
-    dbid: &mut u32,
-    relid: &mut u32,
-    first: &mut bool,
-) -> bool {
+pub fn sift_esc_prepared_ids(loc: &RelFileLocator, dbid: &mut u32, relid: &mut u32, first: &mut bool) -> bool {
     let locator = *loc;
     ESC.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -447,17 +385,11 @@ pub fn sift_esc_subxact_event(event: c_int, mysubid: u32, parentsubid: u32) {
                             coarse_leaves.push((st.locks[li].loc, st.locks[li].part_id));
                             st.locks[li].coarse_counted = false;
                         }
-                    } else if r.prev_esc >= 0
-                        && st.locks[li].esc_mode != r.prev_esc
-                        && st.locks[li].published
-                    {
+                    } else if r.prev_esc >= 0 && st.locks[li].esc_mode != r.prev_esc && st.locks[li].published {
                         dir_ops.push((DirOp::Mode, a));
                     }
                     if st.locks[li].fast_mode != r.prev_fast {
-                        fast_restores.push((
-                            c_int::from(st.locks[li].fast_slot),
-                            c_int::from(r.prev_fast),
-                        ));
+                        fast_restores.push((c_int::from(st.locks[li].fast_slot), c_int::from(r.prev_fast)));
                         st.locks[li].fast_mode = r.prev_fast;
                         if r.prev_fast < 0 {
                             st.locks[li].fast_slot = -1;

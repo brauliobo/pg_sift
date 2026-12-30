@@ -1,12 +1,11 @@
 use crate::c::{sift_host_buffile_create_temp, sift_host_buffile_seek};
 use crate::f2::consts::{EM_CHECK_STRIDE, EM_PART_MEM};
 use crate::f2::cube::abi::{
-    EmFrameInC, EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP,
-    SIFT_SCOPE_MEAS_CAP, SiftEntityMonthAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeRowsFullC,
-    StringInfoDataC, sift_f2a_buffile_close_slot, sift_f2a_em_add_row_map, sift_f2a_em_drop,
-    sift_f2a_em_flush_frame, sift_f2a_em_get, sift_f2a_em_merge_slot, sift_f2a_em_rehash,
-    sift_f2a_em_slot_add_row, sift_f2a_em_spill, sift_f2a_em_test_note_slot_cache_hit,
-    sift_f2a_gran_source_caps, sift_f2a_gran_source_rows_direct,
+    EmFrameInC, EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP,
+    SiftEntityMonthAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeRowsFullC, StringInfoDataC,
+    sift_f2a_buffile_close_slot, sift_f2a_em_add_row_map, sift_f2a_em_drop, sift_f2a_em_flush_frame, sift_f2a_em_get,
+    sift_f2a_em_merge_slot, sift_f2a_em_rehash, sift_f2a_em_slot_add_row, sift_f2a_em_spill,
+    sift_f2a_em_test_note_slot_cache_hit, sift_f2a_gran_source_caps, sift_f2a_gran_source_rows_direct,
 };
 use crate::f2::cube::common::{EM_HLL_M, em_min_rows};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
@@ -24,9 +23,7 @@ use sift_abi::SiftStatus;
 use sift_abi::pg::BLCKSZ;
 #[inline]
 pub(crate) const fn em_hash64(k: &EmKeyC) -> u64 {
-    fmix64(k.entity_id as u64)
-        ^ fmix64((((k.month_id as u32) as u64) << 1) | (k.is_excl as u64))
-        ^ fmix64(k.part_id)
+    fmix64(k.entity_id as u64) ^ fmix64((((k.month_id as u32) as u64) << 1) | (k.is_excl as u64)) ^ fmix64(k.part_id)
 }
 #[inline]
 pub(crate) fn em_key_cmp(x: &EmKeyC, y: &EmKeyC) -> Ordering {
@@ -97,9 +94,7 @@ pub unsafe fn sift_rs_f2a_em_aborted(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_part_open(
-    a: *mut SiftEntityMonthAccC,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_part_open(a: *mut SiftEntityMonthAccC) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         if ar.parted {
@@ -109,8 +104,7 @@ pub unsafe fn sift_rs_f2a_em_part_open(
             return Ok(false);
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
-        ar.parts
-            .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
+        ar.parts.fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
         ar.parted = true;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for p in 0..(ar.nparts as usize) {
@@ -124,12 +118,7 @@ pub unsafe fn sift_rs_f2a_em_part_open(
             ar.parts[p] = EmPartFileC {
                 f,
                 n: 0,
-                frame: StringInfoDataC {
-                    data,
-                    len: 0,
-                    maxlen: 1024,
-                    cursor: 0,
-                },
+                frame: StringInfoDataC { data, len: 0, maxlen: 1024, cursor: 0 },
                 used: ar.part_used + ar.part_bits,
                 pad: 0,
             };
@@ -163,9 +152,7 @@ unsafe fn em_part_row(
             n += 1;
         }
         let has_t = !r.time.is_null()
-            && (r.time_null.is_null() || {
-                sift_pg_base::guard::opt_slice(r.time_null, r.n as usize)[ri] == 0
-            });
+            && (r.time_null.is_null() || { sift_pg_base::guard::opt_slice(r.time_null, r.n as usize)[ri] == 0 });
         if has_t {
             flags |= 2;
             ts = sift_pg_base::guard::opt_slice(r.time, r.n as usize)[ri];
@@ -290,15 +277,9 @@ pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
         }
     }
     let est = alpha * m * m / inv;
-    if est <= 2.5 * m && zeros > 0 {
-        m * (m / f64::from(zeros)).ln()
-    } else {
-        est
-    }
+    if est <= 2.5 * m && zeros > 0 { m * (m / f64::from(zeros)).ln() } else { est }
 }
-pub unsafe fn sift_rs_f2a_em_collapse_parts(
-    a: *mut SiftEntityMonthAccC,
-) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_collapse_parts(a: *mut SiftEntityMonthAccC) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ar = { &mut *a };
         if ar.drop_part_id || ar.nparts_seen < 2 || ar.max_entries == u32::MAX {
@@ -316,9 +297,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
             let n = ar.n as usize;
             let ssz = ar.slot_size;
             for i in 0..n {
-                (&mut *em_slot_at(ar, i as u32).cast::<EmSlotHdrC>())
-                    .k
-                    .part_id = 0;
+                (&mut *em_slot_at(ar, i as u32).cast::<EmSlotHdrC>()).k.part_id = 0;
             }
             crate::f2::cube::ent_month::spill::sort_slots_by_key(ar);
             let mut out = 0usize;
@@ -334,11 +313,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                     sift_f2a_em_merge_slot(ar, prev, cur)?;
                 } else {
                     if out != i {
-                        sift_pg_base::guard::copy_opt(
-                            cur.cast::<u8>(),
-                            ar.slots.add(out * ssz).cast::<u8>(),
-                            ssz,
-                        );
+                        sift_pg_base::guard::copy_opt(cur.cast::<u8>(), ar.slots.add(out * ssz).cast::<u8>(), ssz);
                     }
                     out += 1;
                 }
@@ -378,11 +353,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                         owner[src] = (k + 1) as u32;
                     } else {
                         for d in 0..ndim {
-                            core::ptr::copy(
-                                ar.slot_dims.add(src * ndim + d),
-                                ar.slot_dims.add(j * ndim + d),
-                                1,
-                            );
+                            core::ptr::copy(ar.slot_dims.add(src * ndim + d), ar.slot_dims.add(j * ndim + d), 1);
                             ar.slot_dims.add(src * ndim + d).write(zero_dim);
                         }
                         owner[src] = 0;
@@ -397,25 +368,15 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
         Ok(true)
     }
 }
-unsafe fn em_replay_row(
-    a: *mut SiftEntityMonthAccC,
-    in_f: &mut EmFrameInC,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn em_replay_row(a: *mut SiftEntityMonthAccC, in_f: &mut EmFrameInC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &*a;
-        let mut c = WireCurC::from_raw(
-            in_f.buf.wrapping_add(in_f.pos as usize),
-            (in_f.len - in_f.pos) as usize,
-        );
+        let mut c = WireCurC::from_raw(in_f.buf.wrapping_add(in_f.pos as usize), (in_f.len - in_f.pos) as usize);
         let flags = c.get_u8();
         let entity_id = wire_unzig(c.get_var());
         let month_id = wire_unzig(c.get_var()) as i32;
         let valid = c.get_mm(u32::from(ar.shape.nmeas));
-        let skip = if (flags & 8) != 0 {
-            c.get_mm(u32::from(ar.shape.nmeas))
-        } else {
-            mm_zero()
-        };
+        let skip = if (flags & 8) != 0 { c.get_mm(u32::from(ar.shape.nmeas)) } else { mm_zero() };
         let dims = if (flags & 16) != 0 { c.get_u8() } else { 0 };
         let mut ts = 0i64;
         if (flags & 2) != 0 {
@@ -424,25 +385,18 @@ unsafe fn em_replay_row(
             ts = i64::from_ne_bytes(tbuf);
         }
         if c.bad {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "entity_month: truncated partition header",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: truncated partition header"));
         }
         let nvals = (if (flags & 4) != 0 { 1usize } else { 0usize })
             + (mm_popcount(valid) as usize)
             + (dims.count_ones() as usize);
         let mut values = [0i64; (SIFT_SCOPE_MEAS_CAP as usize) + SIFT_SCOPE_DIMS_CAP + 1];
         if nvals > 0 {
-            let dst =
-                sift_pg_base::guard::opt_slice_mut(values.as_mut_ptr().cast::<u8>(), nvals * 8);
+            let dst = sift_pg_base::guard::opt_slice_mut(values.as_mut_ptr().cast::<u8>(), nvals * 8);
             c.get_bytes(dst);
         }
         if c.bad {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "entity_month: truncated partition row",
-            ));
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: truncated partition row"));
         }
         in_f.pos = ((c.p as usize) - (in_f.buf as usize)) as u32;
         let mut n = 0usize;
@@ -453,13 +407,7 @@ unsafe fn em_replay_row(
         } else {
             0
         };
-        let k = EmKeyC {
-            entity_id,
-            part_id,
-            month_id,
-            is_excl: flags & 1,
-            pad: [0; 3],
-        };
+        let k = EmKeyC { entity_id, part_id, month_id, is_excl: flags & 1, pad: [0; 3] };
         let zero = 0i64;
         let is_null = 1u8;
         let mut rows = SiftScopeRowsFullC::default();
@@ -488,28 +436,17 @@ unsafe fn em_replay_row(
         sift_rs_f2a_em_add_row_key(a, &k, rb, 0, ptr::null())
     }
 }
-pub unsafe fn sift_rs_f2a_em_drain_parts(
-    a: *mut SiftEntityMonthAccC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_drain_parts(a: *mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
-        let mut in_f = EmFrameInC {
-            buf: ptr::null_mut(),
-            pos: 0,
-            len: 0,
-            cap: 0,
-        };
+        let mut in_f = EmFrameInC { buf: ptr::null_mut(), pos: 0, len: 0, cap: 0 };
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         while !ar.sparse {
             if ar.parted {
                 if ar.npend + ar.nparts > ar.pend_cap {
                     let cap = (ar.pend_cap * 2).max(ar.npend + ar.nparts);
-                    ar.pend = regrow_in(
-                        ar.mcxt,
-                        ar.pend.cast(),
-                        (cap as usize) * size_of::<EmPartFileC>(),
-                    )
-                    .cast::<EmPartFileC>();
+                    ar.pend = regrow_in(ar.mcxt, ar.pend.cast(), (cap as usize) * size_of::<EmPartFileC>())
+                        .cast::<EmPartFileC>();
                     ar.pend_cap = cap;
                 }
                 for p in 0..(ar.nparts as usize) {
@@ -535,8 +472,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                 break;
             }
             let (pf_f, pf_n, pf_used) = {
-                let pf = &sift_pg_base::guard::opt_slice(ar.pend, (ar.npend) as usize)
-                    [(ar.npend - 1) as usize];
+                let pf = &sift_pg_base::guard::opt_slice(ar.pend, (ar.npend) as usize)[(ar.npend - 1) as usize];
                 (pf.f, pf.n, pf.used)
             };
             if pf_n > u64::from(ar.cap - ar.n) {
@@ -551,10 +487,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
             ar.part_used = pf_used;
             status = crate::call_host_ptr(|err| sift_host_buffile_seek(pf_f, 0, 0, 0, err));
             if !status.is_ok() {
-                status = Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "entity_month: rewind failed",
-                ));
+                status = Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: rewind failed"));
                 break;
             }
             for i in 0..pf_n {
@@ -569,10 +502,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                     }
                 }
                 if in_f.pos >= in_f.len {
-                    status = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_frame_next(
-                        pf_f.cast(),
-                        &mut in_f,
-                    );
+                    status = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_frame_next(pf_f.cast(), &mut in_f);
                     if !status.is_ok() {
                         break;
                     }
@@ -641,9 +571,8 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
                 break;
             }
             let ri = r as usize;
-            let excl = !rb.excluded.is_null() && {
-                sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0
-            };
+            let excl =
+                !rb.excluded.is_null() && { sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0 };
             if !rb.member_null.is_null() {
                 if sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0 {
                     continue;

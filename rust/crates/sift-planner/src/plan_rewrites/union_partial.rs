@@ -2,17 +2,15 @@
 //! rewrites an aggregate (or `SELECT DISTINCT`) over a `UNION ALL` subquery or
 //! single-ref CTE into partial aggregates pushed into each arm and combined above.
 
-use sift_abi::pg::{
-    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID,
-};
+use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID};
 use std::collections::{BTreeSet, HashSet};
 
 use super::{
-    BR_CATALOG, BR_MAKE_EXPR, BR_NODE_META, BR_READ_NODE, BR_WALK_COLLECT, DATEOID, FN_NUMERIC_DIV,
-    NT_CONST, NT_REF, NT_VAR, PlanHost, PlanHostOps, QF_HAS_AGGS, QF_HAS_CTES, QF_HAS_DISTINCT,
-    QF_HAS_GROUP, QF_HAS_GSETS, QF_HAS_HAVING, QF_HAS_LIMIT, QF_HAS_OFFSET, QF_HAS_ROWMARKS,
-    QF_HAS_SETOPS, QF_HAS_SORT, QF_HAS_SRFS, QF_HAS_SUBLINKS, QF_HAS_WINDOW, QF_ONE_FROM_REF,
-    QF_SELECT, RTE_F_LATERAL, RTE_F_SEC_BARRIER, RTE_F_SELF_REF, RTE_K_CTE, RTE_K_SUBQUERY,
+    BR_CATALOG, BR_MAKE_EXPR, BR_NODE_META, BR_READ_NODE, BR_WALK_COLLECT, DATEOID, FN_NUMERIC_DIV, NT_CONST, NT_REF,
+    NT_VAR, PlanHost, PlanHostOps, QF_HAS_AGGS, QF_HAS_CTES, QF_HAS_DISTINCT, QF_HAS_GROUP, QF_HAS_GSETS,
+    QF_HAS_HAVING, QF_HAS_LIMIT, QF_HAS_OFFSET, QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SORT, QF_HAS_SRFS,
+    QF_HAS_SUBLINKS, QF_HAS_WINDOW, QF_ONE_FROM_REF, QF_SELECT, RTE_F_LATERAL, RTE_F_SEC_BARRIER, RTE_F_SELF_REF,
+    RTE_K_CTE, RTE_K_SUBQUERY,
 };
 
 /// Module-local extension opcodes handled by `src/agg/plan/union_partial.c`.
@@ -93,10 +91,7 @@ pub fn classify_partial_agg(disjoint: bool, has_gsets: bool, a: AggMeta<'_>) -> 
     }
     if is_count
         || is_exact_sum
-        || (disjoint
-            && a.name == "sum"
-            && a.n_arg_types == 1
-            && matches!(a.arg_type, FLOAT4OID | FLOAT8OID))
+        || (disjoint && a.name == "sum" && a.n_arg_types == 1 && matches!(a.arg_type, FLOAT4OID | FLOAT8OID))
     {
         return PartialKind::Sum;
     }
@@ -114,11 +109,7 @@ pub fn is_const_key_scalar(typid: u32) -> bool {
     matches!(typid, INT2OID | INT4OID | INT8OID | BOOLOID | DATEOID)
 }
 
-fn arm_output_exprs<H: PlanHost>(
-    host: &H,
-    setop_rtable: u64,
-    arm_ref: u64,
-) -> Result<Vec<u64>, H::Error> {
+fn arm_output_exprs<H: PlanHost>(host: &H, setop_rtable: u64, arm_ref: u64) -> Result<Vec<u64>, H::Error> {
     let rti = host.ref_rtindex(arm_ref)?;
     let Some((_, rte)) = host.fetch_rte(setop_rtable, rti)? else {
         return Ok(Vec::new());
@@ -200,12 +191,7 @@ fn discriminates<H: PlanHost>(
     Ok(true)
 }
 
-fn collect_reads<H: PlanHost>(
-    host: &H,
-    node: u64,
-    rti: u32,
-    read: &mut BTreeSet<i16>,
-) -> Result<bool, H::Error> {
+fn collect_reads<H: PlanHost>(host: &H, node: u64, rti: u32, read: &mut BTreeSet<i16>) -> Result<bool, H::Error> {
     if node == 0 {
         return Ok(true);
     }
@@ -251,11 +237,7 @@ fn read_agg_kind<H: PlanHost>(
         normal_catalog_ok: ok,
         has_filter: (flags & 64) != 0,
     };
-    let arg0 = if meta.n_args > 0 {
-        host.tle_head(host.nth_ptr(r[3], 0)?)?.expr
-    } else {
-        0
-    };
+    let arg0 = if meta.n_args > 0 { host.tle_head(host.nth_ptr(r[3], 0)?)?.expr } else { 0 };
     Ok((classify_partial_agg(disjoint, has_gsets, meta), arg0))
 }
 
@@ -273,10 +255,7 @@ fn set_grouped_columns<H: PlanHost>(host: &H, node: u64, cols_list: u64) -> Resu
 fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     let qh = host.query_head(q)?;
     let bad_flags = QF_HAS_SUBLINKS | QF_HAS_SRFS | QF_HAS_ROWMARKS | QF_HAS_WINDOW | QF_HAS_SETOPS;
-    if (qh.flags & QF_SELECT) == 0
-        || (qh.flags & bad_flags) != 0
-        || (qh.flags & QF_ONE_FROM_REF) == 0
-    {
+    if (qh.flags & QF_SELECT) == 0 || (qh.flags & bad_flags) != 0 || (qh.flags & QF_ONE_FROM_REF) == 0 {
         return Ok(false);
     }
     let qcl = host.ext0(UP_Q_CLAUSES, q, 0, 0)?;
@@ -289,11 +268,8 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     let has_aggs = (qh.flags & QF_HAS_AGGS) != 0;
     let has_gsets = (qh.flags & QF_HAS_GSETS) != 0;
     let has_having = (qh.flags & QF_HAS_HAVING) != 0;
-    let distinct = (qh.flags & QF_HAS_DISTINCT) != 0
-        && !has_aggs
-        && (qh.flags & QF_HAS_GROUP) == 0
-        && !has_gsets
-        && !has_having;
+    let distinct =
+        (qh.flags & QF_HAS_DISTINCT) != 0 && !has_aggs && (qh.flags & QF_HAS_GROUP) == 0 && !has_gsets && !has_having;
     if !distinct && ((!has_aggs && group_clause == 0) || distinct_clause != 0) {
         return Ok(false);
     }
@@ -345,15 +321,9 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     }
     let mut arms_list = ar[1];
     let n_arms = host.len_of(arms_list)?;
-    let arms: Vec<_> = (0..n_arms)
-        .map(|i| Ok(host.nth_ptr(arms_list, i)?))
-        .collect::<Result<_, _>>()?;
+    let arms: Vec<_> = (0..n_arms).map(|i| Ok(host.nth_ptr(arms_list, i)?)).collect::<Result<_, _>>()?;
 
-    let clauses = if distinct {
-        distinct_clause
-    } else {
-        group_clause
-    };
+    let clauses = if distinct { distinct_clause } else { group_clause };
     let n_clauses = host.len_of(clauses)?;
     let mut keys = Vec::with_capacity(n_clauses);
     let mut key_refs = Vec::with_capacity(n_clauses);
@@ -433,14 +403,10 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
             return Ok(false);
         }
     }
-    if dist_expr != 0
-        && (!collect_reads(host, dist_expr, rti, &mut read)? || host.is_volatile(dist_expr)?)
-    {
+    if dist_expr != 0 && (!collect_reads(host, dist_expr, rti, &mut read)? || host.is_volatile(dist_expr)?) {
         return Ok(false);
     }
-    if where_qual != 0
-        && (!collect_reads(host, where_qual, rti, &mut read)? || host.is_volatile(where_qual)?)
-    {
+    if where_qual != 0 && (!collect_reads(host, where_qual, rti, &mut read)? || host.is_volatile(where_qual)?) {
         return Ok(false);
     }
 
@@ -492,11 +458,7 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     let mut comb_list = 0u64;
     for (idx, (&a, &kind)) in aggs.iter().zip(agg_kinds.iter()).enumerate() {
         let at = part_at[idx];
-        let attno = if at >= 0 {
-            (nkeycols + at as usize + 1) as i32
-        } else {
-            0
-        };
+        let attno = if at >= 0 { (nkeycols + at as usize + 1) as i32 } else { 0 };
         let comb = match kind {
             PartialKind::Distinct => {
                 let dm = host.br0(BR_NODE_META, dist_expr, 0, 0)?;
@@ -513,23 +475,13 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
             }
             PartialKind::Avg => {
                 let s0 = host.ext0(UP_BUILD_COMBINED, parts[at as usize], u64::from(rti), attno)?;
-                let s1 = host.ext0(
-                    UP_BUILD_COMBINED,
-                    parts[at as usize + 1],
-                    u64::from(rti),
-                    attno + 1,
-                )?;
+                let s1 = host.ext0(UP_BUILD_COMBINED, parts[at as usize + 1], u64::from(rti), attno + 1)?;
                 host.br(
                     BR_MAKE_EXPR,
                     0,
                     4,
                     0,
-                    &[
-                        u64::from(FN_NUMERIC_DIV),
-                        u64::from(NUMERICOID),
-                        s0[0],
-                        s1[0],
-                    ],
+                    &[u64::from(FN_NUMERIC_DIV), u64::from(NUMERICOID), s0[0], s1[0]],
                     &[],
                     &mut [],
                 )?[0]
@@ -552,15 +504,7 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
         comb_list = host.push_ptr(comb_list, comb)?;
     }
 
-    let app = host.ext(
-        UP_APPLY_COMBINED,
-        q,
-        u64::from(rti),
-        0,
-        &[keys_list, aggs_list, comb_list],
-        &[],
-        &mut [],
-    )?;
+    let app = host.ext(UP_APPLY_COMBINED, q, u64::from(rti), 0, &[keys_list, aggs_list, comb_list], &[], &mut [])?;
     if app[0] == 0 {
         return Ok(false);
     }
@@ -589,26 +533,9 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     let setop_stmt = host.query_tail(setop)?.setops;
     set_grouped_columns(host, setop_stmt, cols_list)?;
 
-    let fin = [
-        u64::from(rti),
-        arms_list,
-        keys_list,
-        dist_expr,
-        parts_list,
-        cols_list,
-        new_tlist,
-        new_having,
-        new_grouped,
-    ];
-    let _ = host.ext(
-        UP_FINISH_REWRITE,
-        q,
-        setop,
-        i32::from(distinct),
-        &fin,
-        &[],
-        &mut [],
-    )?;
+    let fin =
+        [u64::from(rti), arms_list, keys_list, dist_expr, parts_list, cols_list, new_tlist, new_having, new_grouped];
+    let _ = host.ext(UP_FINISH_REWRITE, q, setop, i32::from(distinct), &fin, &[], &mut [])?;
     Ok(true)
 }
 

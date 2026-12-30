@@ -110,15 +110,9 @@ pub const fn is_period_day_int_op(op_fn: u32) -> bool {
 /// with `outer_cast_fn` (`0` for no outer cast).
 pub const fn classify_period_interval_op(outer_cast_fn: u32, op_fn: u32) -> Option<(bool, bool)> {
     let (arg_is_second, neg) = match op_fn {
-        FN_DATE_PL_INTERVAL | FN_TIMESTAMP_PL_INTERVAL | FN_TIMESTAMPTZ_PL_INTERVAL => {
-            (false, false)
-        }
-        FN_DATE_MI_INTERVAL | FN_TIMESTAMP_MI_INTERVAL | FN_TIMESTAMPTZ_MI_INTERVAL => {
-            (false, true)
-        }
-        FN_INTERVAL_PL_DATE | FN_INTERVAL_PL_TIMESTAMP | FN_INTERVAL_PL_TIMESTAMPTZ => {
-            (true, false)
-        }
+        FN_DATE_PL_INTERVAL | FN_TIMESTAMP_PL_INTERVAL | FN_TIMESTAMPTZ_PL_INTERVAL => (false, false),
+        FN_DATE_MI_INTERVAL | FN_TIMESTAMP_MI_INTERVAL | FN_TIMESTAMPTZ_MI_INTERVAL => (false, true),
+        FN_INTERVAL_PL_DATE | FN_INTERVAL_PL_TIMESTAMP | FN_INTERVAL_PL_TIMESTAMPTZ => (true, false),
         FN_DATE_PLI if outer_cast_fn == 0 => (false, false),
         FN_DATE_MII if outer_cast_fn == 0 => (false, true),
         FN_INTEGER_PL_DATE if outer_cast_fn == 0 => (true, false),
@@ -136,12 +130,7 @@ pub const fn classify_period_interval_op(outer_cast_fn: u32, op_fn: u32) -> Opti
                     | FN_INTERVAL_PL_TIMESTAMP
             )
         } else if outer_cast_fn == FN_DATE_TIMESTAMPTZ {
-            matches!(
-                op_fn,
-                FN_TIMESTAMPTZ_PL_INTERVAL
-                    | FN_TIMESTAMPTZ_MI_INTERVAL
-                    | FN_INTERVAL_PL_TIMESTAMPTZ
-            )
+            matches!(op_fn, FN_TIMESTAMPTZ_PL_INTERVAL | FN_TIMESTAMPTZ_MI_INTERVAL | FN_INTERVAL_PL_TIMESTAMPTZ)
         } else {
             false
         };
@@ -165,11 +154,7 @@ pub const fn date_plus_one(d: i32) -> Option<i32> {
         return None;
     }
     let next = d + 1;
-    if is_valid_pg_date(next) {
-        Some(next)
-    } else {
-        None
-    }
+    if is_valid_pg_date(next) { Some(next) } else { None }
 }
 
 /// Converts PG days since 2000-01-01 to proleptic Gregorian `(year, month 1..=12, day 1..=31)`.
@@ -398,17 +383,9 @@ pub const fn unwrap_date_cast_bound(
         if !rhs_is_const {
             return DATE_CAST_FAIL;
         }
-        let new_strat = if strat == BT_LESS_EQUAL {
-            BT_LESS
-        } else {
-            BT_GREATER_EQUAL
-        };
+        let new_strat = if strat == BT_LESS_EQUAL { BT_LESS } else { BT_GREATER_EQUAL };
         if rhs_is_null {
-            return DateCastUnwrap {
-                ok: true,
-                new_strat,
-                ..DATE_CAST_FAIL
-            };
+            return DateCastUnwrap { ok: true, new_strat, ..DATE_CAST_FAIL };
         }
         let Some(next) = date_plus_one(rhs_date) else {
             return DATE_CAST_FAIL;
@@ -421,11 +398,7 @@ pub const fn unwrap_date_cast_bound(
             ..DATE_CAST_FAIL
         };
     }
-    DateCastUnwrap {
-        ok: true,
-        new_strat: strat,
-        ..DATE_CAST_FAIL
-    }
+    DateCastUnwrap { ok: true, new_strat: strat, ..DATE_CAST_FAIL }
 }
 
 /// Result of unwrapping `date_trunc(grain, col[, 'UTC']) OP ts_const`.
@@ -449,14 +422,7 @@ pub const fn unwrap_date_trunc_bound(
     strat: i32,
     zone_is_utc: bool,
 ) -> DateTruncUnwrap {
-    let fail = DateTruncUnwrap {
-        ok: false,
-        lo_val: 0,
-        lo_strat: 0,
-        has_hi: false,
-        hi_val: 0,
-        hi_strat: 0,
-    };
+    let fail = DateTruncUnwrap { ok: false, lo_val: 0, lo_strat: 0, has_hi: false, hi_val: 0, hi_strat: 0 };
     if rc_type != OID_TIMESTAMP && rc_type != OID_TIMESTAMPTZ {
         return fail;
     }
@@ -480,11 +446,7 @@ pub const fn unwrap_date_trunc_bound(
         return fail;
     };
     if strat == BT_EQUAL {
-        let (lo_ts, hi_ts) = if rc_val == t_floor {
-            (t_floor, t_next)
-        } else {
-            (t_next, t_floor)
-        };
+        let (lo_ts, hi_ts) = if rc_val == t_floor { (t_floor, t_next) } else { (t_next, t_floor) };
         return DateTruncUnwrap {
             ok: true,
             lo_val: lo_ts,
@@ -495,10 +457,7 @@ pub const fn unwrap_date_trunc_bound(
         };
     }
     let (bound, out_strat) = if strat == BT_GREATER_EQUAL {
-        (
-            if rc_val == t_floor { t_floor } else { t_next },
-            BT_GREATER_EQUAL,
-        )
+        (if rc_val == t_floor { t_floor } else { t_next }, BT_GREATER_EQUAL)
     } else if strat == BT_GREATER {
         (t_next, BT_GREATER_EQUAL)
     } else if strat == BT_LESS {
@@ -506,14 +465,7 @@ pub const fn unwrap_date_trunc_bound(
     } else {
         (t_next, BT_LESS)
     };
-    DateTruncUnwrap {
-        ok: true,
-        lo_val: bound,
-        lo_strat: out_strat | tz_flag,
-        has_hi: false,
-        hi_val: 0,
-        hi_strat: 0,
-    }
+    DateTruncUnwrap { ok: true, lo_val: bound, lo_strat: out_strat | tz_flag, has_hi: false, hi_val: 0, hi_strat: 0 }
 }
 
 /// Converts one PG `RangeBound` into half-open `[lo, hi)` endpoint (`window.c::half_open_bound`).
@@ -526,11 +478,7 @@ pub(crate) const fn half_open_bound(
 ) -> Option<i64> {
     if infinite {
         let v = if is_date {
-            if lower {
-                PG_DATEVAL_NOBEGIN as i64
-            } else {
-                PG_DATEVAL_NOEND as i64
-            }
+            if lower { PG_DATEVAL_NOBEGIN as i64 } else { PG_DATEVAL_NOEND as i64 }
         } else if lower {
             PG_DT_NOBEGIN
         } else {
@@ -596,34 +544,13 @@ pub const fn eval_range_bounds(
         };
     }
     let Some(lo) = half_open_bound(is_date, true, lo_inf, lo_inc, lo_val) else {
-        return RangeBoundsEval {
-            ok: false,
-            is_empty: false,
-            lo: 0,
-            lo_strat: 0,
-            hi: 0,
-            hi_strat: 0,
-        };
+        return RangeBoundsEval { ok: false, is_empty: false, lo: 0, lo_strat: 0, hi: 0, hi_strat: 0 };
     };
     let Some(hi) = half_open_bound(is_date, false, hi_inf, hi_inc, hi_val) else {
-        return RangeBoundsEval {
-            ok: false,
-            is_empty: false,
-            lo: 0,
-            lo_strat: 0,
-            hi: 0,
-            hi_strat: 0,
-        };
+        return RangeBoundsEval { ok: false, is_empty: false, lo: 0, lo_strat: 0, hi: 0, hi_strat: 0 };
     };
     let hi_strat = if hi_inf { BT_LESS_EQUAL } else { BT_LESS };
-    RangeBoundsEval {
-        ok: true,
-        is_empty: false,
-        lo,
-        lo_strat: BT_GREATER_EQUAL,
-        hi,
-        hi_strat,
-    }
+    RangeBoundsEval { ok: true, is_empty: false, lo, lo_strat: BT_GREATER_EQUAL, hi, hi_strat }
 }
 
 /// Extracted bound constant for `windows_whole_units`.
@@ -645,25 +572,10 @@ struct BoundTs {
 }
 
 impl BoundTs {
-    const UNKNOWN: Self = Self {
-        val: 0,
-        hi_max: false,
-        empty: false,
-        known: false,
-    };
-    const EMPTY: Self = Self {
-        val: 0,
-        hi_max: false,
-        empty: true,
-        known: false,
-    };
+    const UNKNOWN: Self = Self { val: 0, hi_max: false, empty: false, known: false };
+    const EMPTY: Self = Self { val: 0, hi_max: false, empty: true, known: false };
     const fn known(val: i64, hi_max: bool) -> Self {
-        Self {
-            val,
-            hi_max,
-            empty: false,
-            known: true,
-        }
+        Self { val, hi_max, empty: false, known: true }
     }
 }
 
@@ -675,30 +587,15 @@ const fn const_bound_to_ts(coltype: u32, b: &WindowBoundItem, upper: bool) -> Bo
     if b.is_null {
         return BoundTs::EMPTY;
     }
-    let is_nobegin = if b.btype == OID_DATE {
-        (b.val as i32) == PG_DATEVAL_NOBEGIN
-    } else {
-        b.val == PG_DT_NOBEGIN
-    };
+    let is_nobegin = if b.btype == OID_DATE { (b.val as i32) == PG_DATEVAL_NOBEGIN } else { b.val == PG_DT_NOBEGIN };
     if is_nobegin {
         return if base == BT_LESS {
             BoundTs::EMPTY
         } else {
-            BoundTs::known(
-                if base == BT_GREATER_EQUAL {
-                    i64::MIN
-                } else {
-                    i64::MIN + 1
-                },
-                false,
-            )
+            BoundTs::known(if base == BT_GREATER_EQUAL { i64::MIN } else { i64::MIN + 1 }, false)
         };
     }
-    let is_noend = if b.btype == OID_DATE {
-        (b.val as i32) == PG_DATEVAL_NOEND
-    } else {
-        b.val == PG_DT_NOEND
-    };
+    let is_noend = if b.btype == OID_DATE { (b.val as i32) == PG_DATEVAL_NOEND } else { b.val == PG_DT_NOEND };
     if is_noend {
         if base == BT_GREATER {
             return BoundTs::EMPTY;
@@ -710,19 +607,11 @@ const fn const_bound_to_ts(coltype: u32, b: &WindowBoundItem, upper: bool) -> Bo
     }
     if coltype == OID_DATE {
         let day_bound = if b.btype == OID_DATE {
-            let plus = if base == BT_GREATER || base == BT_LESS_EQUAL {
-                1
-            } else {
-                0
-            };
+            let plus = if base == BT_GREATER || base == BT_LESS_EQUAL { 1 } else { 0 };
             (b.val as i32 as i64) + plus
         } else if b.btype == OID_TIMESTAMP {
             let fd = b.val.div_euclid(USECS_PER_DAY);
-            if base == BT_GREATER || base == BT_LESS_EQUAL || b.val != fd * USECS_PER_DAY {
-                fd + 1
-            } else {
-                fd
-            }
+            if base == BT_GREATER || base == BT_LESS_EQUAL || b.val != fd * USECS_PER_DAY { fd + 1 } else { fd }
         } else {
             return BoundTs::UNKNOWN;
         };
@@ -809,9 +698,7 @@ pub fn windows_partial_month_count(
         if empty || (lo_known && hi_known && !hi_max && lo >= hi) {
             continue;
         }
-        if (lo_known && has_lo && !ts_is_month_start(lo))
-            || (hi_known && !hi_max && !ts_is_month_start(hi))
-        {
+        if (lo_known && has_lo && !ts_is_month_start(lo)) || (hi_known && !hi_max && !ts_is_month_start(hi)) {
             partial += 1;
         }
     }
@@ -856,16 +743,12 @@ pub const fn classify_month_group(
     {
         return None;
     }
-    if has_iv_var
-        && (!has_period_rel
-            || (grain != GRAIN_MONTH && grain != GRAIN_QUARTER && grain != GRAIN_YEAR))
-    {
+    if has_iv_var && (!has_period_rel || (grain != GRAIN_MONTH && grain != GRAIN_QUARTER && grain != GRAIN_YEAR)) {
         return None;
     }
     let month_utc = nargs == 3 && !outer_is_date && !shifted;
     let month_zoned = if var_type == OID_DATE {
-        (nargs == 3 && outer_is_date)
-            || (shifted && !outer_is_date && func_res_type == OID_TIMESTAMPTZ)
+        (nargs == 3 && outer_is_date) || (shifted && !outer_is_date && func_res_type == OID_TIMESTAMPTZ)
     } else {
         func_res_type == OID_TIMESTAMPTZ || cast_tz
     };

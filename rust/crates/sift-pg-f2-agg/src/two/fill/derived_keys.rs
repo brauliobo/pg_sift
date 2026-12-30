@@ -1,12 +1,11 @@
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::two::core::abi::{
-    CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS,
-    dlh_fk_leaf, dlh_raw_key_leaf, offer_leaf,
+    CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS, dlh_fk_leaf,
+    dlh_raw_key_leaf, offer_leaf,
 };
 use crate::two::core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
 use sift_f2_agg::two_preagg::derived_keys::{
-    ConstEqPred, DerivedKeySlotInput, const_entity_pred_matches, match_derived_key_slots,
-    plan_entity_key_match,
+    ConstEqPred, DerivedKeySlotInput, const_entity_pred_matches, match_derived_key_slots, plan_entity_key_match,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
@@ -71,8 +70,7 @@ unsafe fn base_pair_matches(
             2 => base_pair_matches(step.child.cast(), step.next_k, step.next_p, h),
             3 => {
                 for i in 0..(step.nparams.clamp(0, 16) as usize) {
-                    if entity_scan_pk_eq(step.child.cast(), step.next_p, h, step.paramnos[i], None)?
-                    {
+                    if entity_scan_pk_eq(step.child.cast(), step.next_p, h, step.paramnos[i], None)? {
                         return Ok(true);
                     }
                 }
@@ -91,11 +89,7 @@ unsafe fn entity_key_matches(
     key: &CSiftAggCol,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let dim = if key.src == TWO_SAGG_SRC_DIM {
-            Some(&(*u.x).dim[key.dim as usize])
-        } else {
-            None
-        };
+        let dim = if key.src == TWO_SAGG_SRC_DIM { Some(&(*u.x).dim[key.dim as usize]) } else { None };
         let fk_leaf = match dim {
             Some(d) if d.nkeys > 0 => {
                 let fslot = (*u.pipe).fslot[key.dim as usize][0];
@@ -103,11 +97,7 @@ unsafe fn entity_key_matches(
             }
             _ => -1,
         };
-        let fk_phys = if fk_leaf >= 0 {
-            offer_leaf(o, fk_leaf)
-        } else {
-            -1
-        };
+        let fk_phys = if fk_leaf >= 0 { offer_leaf(o, fk_leaf) } else { -1 };
         let plan = plan_entity_key_match(
             ext.mapping_entity_dim,
             ext.lookup_dims,
@@ -129,14 +119,7 @@ unsafe fn entity_key_matches(
         let ps = sift_f2pg_two_list_nth_ptr(ext.dead_lookup.dim_states.cast(), key.dim);
         if plan == 1 {
             let mut pk_val = 0i64;
-            if !entity_scan_pk_eq(
-                ps.cast(),
-                dr.pcol[key.slot as usize],
-                h,
-                -1,
-                Some(&mut pk_val),
-            )? || u.ps.npred <= 0
-            {
+            if !entity_scan_pk_eq(ps.cast(), dr.pcol[key.slot as usize], h, -1, Some(&mut pk_val))? || u.ps.npred <= 0 {
                 return Ok(false);
             }
             let np = u.ps.npred as usize;
@@ -160,9 +143,7 @@ unsafe fn entity_key_matches(
             return Ok(const_entity_pred_matches(&preds, dlh_fk_leaf(h), pk_val));
         }
         for k in 0..(dr.nkeys.max(0) as usize) {
-            if dr.kres[k] == 0
-                && base_pair_matches(ps.cast(), dr.kcol[k], dr.pcol[key.slot as usize], h)?
-            {
+            if dr.kres[k] == 0 && base_pair_matches(ps.cast(), dr.kcol[k], dr.pcol[key.slot as usize], h)? {
                 return Ok(true);
             }
         }
@@ -180,19 +161,10 @@ pub(crate) unsafe fn two_preagg_derived_keys_match(
         let e = &(*u.x).elem;
         let dim = &(*u.x).dim[ext.dead_left_dim as usize];
         let nk = dim.nkeys.clamp(0, TWO_STAR_MAX_KEYS as i32) as usize;
-        let mut slots = [DerivedKeySlotInput {
-            att: 0,
-            src: 0,
-            typid: 0,
-            phys_leaf: -1,
-        }; TWO_STAR_MAX_KEYS];
+        let mut slots = [DerivedKeySlotInput { att: 0, src: 0, typid: 0, phys_leaf: -1 }; TWO_STAR_MAX_KEYS];
         for k in 0..nk {
             let key = &dl.key[k];
-            let raw = if key.src == TWO_SAGG_SRC_ELEM {
-                e.col_leaf[key.slot as usize]
-            } else {
-                -1
-            };
+            let raw = if key.src == TWO_SAGG_SRC_ELEM { e.col_leaf[key.slot as usize] } else { -1 };
             slots[k] = DerivedKeySlotInput {
                 att: dl.plan.key_attnum[k],
                 src: key.src as u8,

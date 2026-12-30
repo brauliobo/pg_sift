@@ -6,8 +6,7 @@ use crate::maint::fold::{sift_rs_col_dv_fold, sift_rs_col_fold_due};
 use crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx;
 use crate::maint::merge::exec::{MergeSliceC, sift_rs_maint_merge_segments};
 use crate::maint::ops::{
-    sift_rs_col_f1_track_step, sift_rs_col_maint_sql, sift_rs_col_maint_worker,
-    sift_rs_scope_stamp_concurrent,
+    sift_rs_col_f1_track_step, sift_rs_col_maint_sql, sift_rs_col_maint_worker, sift_rs_scope_stamp_concurrent,
 };
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
@@ -23,21 +22,15 @@ use sift_pg_core::sys::root::range::SiftBound;
 pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut HostRel {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out =
-                pg::run(|eb| pg::raw::mops_open(u64::from(indexoid), i64::from(lock), eb))?.cast();
+            *out = pg::run(|eb| pg::raw::mops_open(u64::from(indexoid), i64::from(lock), eb))?.cast();
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_open_inspect(
-    relid: u32,
-    bm25_use: *const c_char,
-) -> *mut sift_abi::HostRel {
+pub unsafe extern "C" fn sift_col_open_inspect(relid: u32, bm25_use: *const c_char) -> *mut sift_abi::HostRel {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            let c = pg::run(|eb| {
-                pg::raw::inspect_expect(u64::from(relid), bm25_use.cast(), eb)
-            })?;
+            let c = pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), bm25_use.cast(), eb))?;
             *out = core::ptr::with_exposed_provenance_mut(c as usize);
             Ok(())
         })
@@ -93,9 +86,7 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
         pg_global::result_out(ptr::null_mut(), |out| {
             let index = *info.cast::<*mut c_void>();
             if sift_pg_base::sys::pg_ivinfo_report_progress(info.cast()) {
-                let rc = pg::run(|eb| {
-                    pg::raw::private_relation(index, false, core::ptr::null_mut(), eb)
-                })?;
+                let rc = pg::run(|eb| pg::raw::private_relation(index, false, core::ptr::null_mut(), eb))?;
                 if rc.8 > 0 {
                     pg::run(|eb| pg::raw::scope_journals_validate(eb))?;
                     sift_pg_base::host_result!(sift_rs_scope_stamp_concurrent(index.cast()))?;
@@ -129,11 +120,7 @@ pub unsafe extern "C" fn sift_col_read_promote_worker_main(arg: usize) {
 pub unsafe extern "C" fn sift_col_track_worker_main(arg: usize) {
     unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 2)) };
 }
-pub unsafe extern "C" fn sift_col_dv_fold(
-    index: *mut HostRel,
-    log: *mut sift_abi::HostF1Log,
-    hz: u32,
-) -> u64 {
+pub unsafe extern "C" fn sift_col_dv_fold(index: *mut HostRel, log: *mut sift_abi::HostF1Log, hz: u32) -> u64 {
     unsafe { pg_global::result_out(0u64, |o| sift_rs_col_dv_fold(index, log, hz, o)) }
 }
 unsafe fn maint_sql_call(w: c_int, fcinfo: *mut HostCallInfo) -> usize {
@@ -178,18 +165,11 @@ pub unsafe extern "C" fn sift_col_f1_leaves(fcinfo: *mut HostCallInfo) -> usize 
 pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut SiftIndexStats) {
     unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(index, st.cast())) };
 }
-pub unsafe extern "C" fn sift_col_scan_note(
-    index: *mut HostRel,
-    src: *const crate::abi::src::SiftColSourceC,
-) {
+pub unsafe extern "C" fn sift_col_scan_note(index: *mut HostRel, src: *const crate::abi::src::SiftColSourceC) {
     unsafe { sift_pg_base::pg::frame::global::result(|| col_scan_note_try(index, src.cast_mut())) };
 }
 pub unsafe extern "C" fn sift_col_reads_flush(index: *mut HostRel) {
-    unsafe {
-        pg_result(index, || {
-            pg::run(|eb| pg::raw::reads_flush(index.cast(), eb))
-        })
-    };
+    unsafe { pg_result(index, || pg::run(|eb| pg::raw::reads_flush(index.cast(), eb))) };
 }
 pub unsafe extern "C" fn sift_col_promote_tick(index: *mut HostRel) -> bool {
     unsafe { col_maint_tick_kind(index, 3, sift_rs_maint_wbuf_read_due_idx) }
@@ -257,12 +237,7 @@ pub unsafe extern "C" fn sift_col_merge_slice(
     };
     unsafe { merge_segments_slice(idx, in_segs, n, &sl) };
 }
-unsafe fn merge_segments_slice(
-    idx: *mut HostRel,
-    in_segs: *const SiftSegEntry,
-    n: c_int,
-    sl: &MergeSliceC,
-) {
+unsafe fn merge_segments_slice(idx: *mut HostRel, in_segs: *const SiftSegEntry, n: c_int, sl: &MergeSliceC) {
     unsafe {
         pg_rs_call(idx, |eb| {
             sift_rs_maint_merge_segments(
@@ -324,9 +299,7 @@ pub unsafe extern "C" fn sift_col_merge_switch(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
-            crate::maint::merge::driver::merge_switch_impl(
-                index, in_segs, n, out, nout, start, pf, pn, lo0, known,
-            )
+            crate::maint::merge::driver::merge_switch_impl(index, in_segs, n, out, nout, start, pf, pn, lo0, known)
         });
     }
 }

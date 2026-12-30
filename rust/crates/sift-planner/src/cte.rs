@@ -8,8 +8,7 @@
 
 use sift_cost::{CTE_COST_FUZZ, PlanCostSummary, plan_no_costlier, plan_no_costlier_plain};
 use sift_plan_ir::{
-    CteMaterialize, PathCost, QueryFlags, QueryIr, QueryRewriteDirective, RewriteVariantKind,
-    StoreCatalogSnapshot,
+    CteMaterialize, PathCost, QueryFlags, QueryIr, QueryRewriteDirective, RewriteVariantKind, StoreCatalogSnapshot,
 };
 
 use crate::PlannerConfig;
@@ -58,10 +57,7 @@ impl CteRewriteOp {
             inline_ctes: self.inline_ctes,
             keep_ctes: self.keep_ctes,
             adaptive_threshold: None,
-            collapse_union_arms: matches!(
-                self.variant,
-                CteVariantId::DimInlined | CteVariantId::KeptDimensions
-            ),
+            collapse_union_arms: matches!(self.variant, CteVariantId::DimInlined | CteVariantId::KeptDimensions),
             drop_redundant_quals: Vec::new(),
         }
     }
@@ -120,14 +116,10 @@ pub(crate) struct CteEligibility {
 
 /// Inspects `ir` to classify CTEs into dimension, scope, inlinable, raising,
 /// lateral-share, and union-bucket candidates.
-pub(crate) fn analyze_cte_eligibility(
-    ir: &QueryIr,
-    _catalog: &StoreCatalogSnapshot,
-) -> CteEligibility {
+pub(crate) fn analyze_cte_eligibility(ir: &QueryIr, _catalog: &StoreCatalogSnapshot) -> CteEligibility {
     let mut el = CteEligibility {
         has_cte: !ir.ctes.is_empty(),
-        scannable: ir.rels.iter().any(|r| r.sift_source.is_some())
-            || ir.ctes.iter().any(|c| c.has_sift_scan),
+        scannable: ir.rels.iter().any(|r| r.sift_source.is_some()) || ir.ctes.iter().any(|c| c.has_sift_scan),
         ..CteEligibility::default()
     };
 
@@ -156,10 +148,7 @@ pub(crate) fn analyze_cte_eligibility(
     el.pin_join_origins = el.has_cte && !el.inline_ctes.is_empty();
     el.union_buckets_eligible = ir.set_op.as_deref().is_some_and(|so| {
         so.arms.len() >= 2
-            && so
-                .arms
-                .iter()
-                .all(|a| a.flags.contains(QueryFlags::HAS_AGGS) || !a.group_clause.is_empty())
+            && so.arms.iter().all(|a| a.flags.contains(QueryFlags::HAS_AGGS) || !a.group_clause.is_empty())
     });
     el
 }
@@ -255,8 +244,7 @@ impl CteTrialDriver {
                 keep_ctes: Vec::new(),
                 pin_join_origins: self.eligibility.pin_join_origins,
                 drop_redundant_lineage_quals: true,
-                scope_only_inline: !self.eligibility.scope_ctes.is_empty()
-                    && self.eligibility.dim_ctes.is_empty(),
+                scope_only_inline: !self.eligibility.scope_ctes.is_empty() && self.eligibility.dim_ctes.is_empty(),
                 lateral_share: false,
                 union_buckets: false,
             });
@@ -301,10 +289,7 @@ impl CteTrialDriver {
             && !self.tried_lateral
             && self.eligibility.lateral_share_eligible
             && !self.force_agg
-            && self
-                .best
-                .as_ref()
-                .is_some_and(|(_, s)| s.repeated_lateral_work)
+            && self.best.as_ref().is_some_and(|(_, s)| s.repeated_lateral_work)
         {
             self.tried_lateral = true;
             self.queue.push(CteRewriteOp {
@@ -342,10 +327,8 @@ impl CteTrialDriver {
 
         // Compare against plain baseline using `plan_no_costlier_plain` (`CTE_COST_FUZZ = 1.01`).
         if let Some(plain) = &self.plain {
-            let plain_summary = PlanCostSummary {
-                cost: plain.cost,
-                equiv_total: cand.equiv_plain_cost.or(plain.equiv_plain_cost),
-            };
+            let plain_summary =
+                PlanCostSummary { cost: plain.cost, equiv_total: cand.equiv_plain_cost.or(plain.equiv_plain_cost) };
             let (beats_plain, _) = plan_no_costlier_plain(cand.cost, plain_summary, CTE_COST_FUZZ);
             if !beats_plain {
                 return false;
@@ -379,10 +362,7 @@ impl CteTrialDriver {
 
     fn finish(&mut self) -> DriverStep {
         self.phase = DriverPhase::Finished;
-        let (variant, summary) = self
-            .best
-            .clone()
-            .unwrap_or((CteVariantId::Original, PlannedStmtSummary::default()));
+        let (variant, summary) = self.best.clone().unwrap_or((CteVariantId::Original, PlannedStmtSummary::default()));
         DriverStep::Done(CteWinner {
             variant,
             cost: summary.cost,

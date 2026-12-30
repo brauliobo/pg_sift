@@ -3,8 +3,7 @@ use crate::hooks::{sift_agg_first_free, sift_agg_first_stats};
 use crate::plan::host::client::slot_has_row;
 use crate::plan::node::ca;
 use crate::plan::node::{
-    exec_slot_meta, pg_gucs, pg_lappend, pg_list_nth, pg_mcxt_create, pg_mcxt_register, rs_out,
-    rs_void,
+    exec_slot_meta, pg_gucs, pg_lappend, pg_list_nth, pg_mcxt_create, pg_mcxt_register, rs_out, rs_void,
 };
 use crate::plan::order::bsort::sift_bsort_end;
 use core::ffi::{CStr, c_int, c_void};
@@ -41,22 +40,9 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         let priv_list = p1.secondary;
         let cplans = p1.chain_or_operators;
         let keys = keys_unpack(pg_list_nth(priv_list.cast(), 0)?)?;
-        let bound = ca::sortref(
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            pg_list_nth(priv_list.cast(), 1)?,
-        )?
-        .index1;
+        let bound = ca::sortref(0, ptr::null_mut(), ptr::null_mut(), pg_list_nth(priv_list.cast(), 1)?)?.index1;
         let child = ca::init_child(false, estate.cast(), pg_list_nth(cplans.cast(), 0)?, eflags)?;
-        ca::custom_op(
-            false,
-            false,
-            false,
-            true,
-            node.cast(),
-            pg_lappend(ptr::null_mut(), child)?,
-        )?;
+        ca::custom_op(false, false, false, true, node.cast(), pg_lappend(ptr::null_mut(), child)?)?;
         let (qcx, _, _) = exec_slot_meta(node.cast(), estate, n0.slot.cast(), n0.context)?;
         let st = Box::new(FirstExecState {
             child,
@@ -134,11 +120,7 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
         let sres: Result<(), SiftError> = (|| {
             let group = ca::scan_slot(false, desc, 0)?;
             st.sorted = ca::rescan_op(
-                if st.bound > 0 {
-                    i64::from(st.bound)
-                } else {
-                    -1
-                },
+                if st.bound > 0 { i64::from(st.bound) } else { -1 },
                 st.cx.cast(),
                 desc,
                 (&raw const st.keys) as *mut sift_abi::PgNode,
@@ -199,9 +181,7 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ca_first_exec(
-    node: *mut sift_abi::PgCustomScanState,
-) -> *mut sift_abi::HostSlot {
+pub unsafe extern "C" fn sift_ca_first_exec(node: *mut sift_abi::PgCustomScanState) -> *mut sift_abi::HostSlot {
     rs_out(|| ca::scan_slot(true, node.cast(), 1)).cast()
 }
 pub unsafe extern "C" fn sift_ca_first_end(node: *mut sift_abi::PgCustomScanState) {
@@ -234,11 +214,7 @@ pub unsafe extern "C" fn sift_ca_first_explain(
     rs_void(|| {
         let snap = FIRST_STATES.with(|m| {
             m.borrow().get(&(node as usize)).map(|st| {
-                let s = if !st.first.is_null() {
-                    unsafe { *sift_agg_first_stats(st.first) }
-                } else {
-                    st.done
-                };
+                let s = if !st.first.is_null() { unsafe { *sift_agg_first_stats(st.first) } } else { st.done };
                 (st.keys.nkey, st.keys.nord, st.bound, s)
             })
         });

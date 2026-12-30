@@ -1,17 +1,16 @@
 use crate::abi::F1SchemaView;
 use crate::core::f1_limit;
 use crate::pagg::types::{
-    SIFT_PAGG_DEF_GROUPS, SIFT_PAGG_DEF_MEAS, SIFT_PAGG_DEF_PERMILLE, SIFT_PAGG_MAX_DIMS,
-    SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS, SiftCPaggDimC,
-    SiftCPaggRollupC, SiftCPaggSpecC, cal_type_inner,
+    SIFT_PAGG_DEF_GROUPS, SIFT_PAGG_DEF_MEAS, SIFT_PAGG_DEF_PERMILLE, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_MEAS,
+    SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS, SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC, cal_type_inner,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
 use crate::table::col::runs::resolve_leaf_list_c;
 use crate::table::host_helpers::cstr_bytes;
 use core::ffi::{c_char, c_int};
 use sift_abi::col::{
-    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
+    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INT2,
+    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
 };
 pub(crate) fn depth1(s: F1SchemaView<'_>, d: &SiftColDef) -> bool {
     if d.kind != SIFT_COLK_SCALAR {
@@ -27,10 +26,7 @@ fn is_present_def(d: &SiftColDef) -> bool {
     path.len() > 8 && &path[path.len() - 8..] == b"#present"
 }
 pub(crate) fn dim_ok_inner(s: F1SchemaView<'_>, d: &SiftColDef) -> bool {
-    depth1(s, d)
-        && !def_needs_wide(d)
-        && !is_present_def(d)
-        && (d.store == SIFT_COLS_INT || d.store == SIFT_COLS_STR)
+    depth1(s, d) && !def_needs_wide(d) && !is_present_def(d) && (d.store == SIFT_COLS_INT || d.store == SIFT_COLS_STR)
 }
 pub(crate) fn meas_in_inner(s: F1SchemaView<'_>, m: &SiftColDef, parent: i16) -> bool {
     if m.parent != parent || !depth1(s, m) || def_needs_wide(m) {
@@ -40,10 +36,7 @@ pub(crate) fn meas_in_inner(s: F1SchemaView<'_>, m: &SiftColDef, parent: i16) ->
         return true;
     }
     m.store == SIFT_COLS_INT
-        && matches!(
-            m.col_type,
-            SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_NUMERIC
-        )
+        && matches!(m.col_type, SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_NUMERIC)
 }
 pub(crate) fn rows_meas_ok(s: F1SchemaView<'_>, m: &SiftColDef) -> bool {
     meas_in_inner(s, m, -1) && m.store == SIFT_COLS_INT
@@ -102,11 +95,7 @@ pub unsafe extern "C" fn sift_cpagg_leaf_list(
         )
     }
 }
-pub unsafe fn sift_cpagg_meas_ok(
-    s: *const SiftColSchema,
-    m: *const SiftColDef,
-    dim: *const SiftColDef,
-) -> bool {
+pub unsafe fn sift_cpagg_meas_ok(s: *const SiftColSchema, m: *const SiftColDef, dim: *const SiftColDef) -> bool {
     unsafe {
         let Some(sv) = F1SchemaView::from_ptr(s) else {
             return false;
@@ -126,9 +115,7 @@ fn default_meas(s: F1SchemaView<'_>, dim: usize, meas: &mut [i16; SIFT_PAGG_MAX_
             if nm >= SIFT_PAGG_DEF_MEAS {
                 break;
             }
-            let first = d.col_type == SIFT_COLT_NUMERIC
-                || d.store == SIFT_COLS_F4
-                || d.store == SIFT_COLS_F8;
+            let first = d.col_type == SIFT_COLT_NUMERIC || d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8;
             if c != dim && meas_in_inner(s, d, parent) && first == (pass == 0) {
                 meas[nm] = c as i16;
                 nm += 1;
@@ -138,17 +125,14 @@ fn default_meas(s: F1SchemaView<'_>, dim: usize, meas: &mut [i16; SIFT_PAGG_MAX_
     nm as u8
 }
 pub(crate) fn rollup_measures(s: F1SchemaView<'_>, list: i16, ru: &mut SiftCPaggRollupC) {
-    let max_meas = f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64)
-        .clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize;
+    let max_meas = f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64).clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize;
     let cols = s.cols();
     for pass in 0..2 {
         for (c, d) in cols.iter().enumerate() {
             if (ru.nmeas as usize) >= max_meas {
                 break;
             }
-            let first = d.col_type == SIFT_COLT_NUMERIC
-                || d.store == SIFT_COLS_F4
-                || d.store == SIFT_COLS_F8;
+            let first = d.col_type == SIFT_COLT_NUMERIC || d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8;
             if meas_in_inner(s, d, list) && first == (pass == 0) {
                 ru.meas[ru.nmeas as usize] = c as i16;
                 ru.nmeas += 1;
@@ -160,27 +144,20 @@ pub(crate) fn add_dim(s: F1SchemaView<'_>, spec: &mut SiftCPaggSpecC, c: usize, 
     let idx = spec.ndims as usize;
     spec.ndims += 1;
     let sd = &mut spec.dim[idx];
-    *sd = SiftCPaggDimC {
-        leaf: c as i16,
-        cal,
-        ..SiftCPaggDimC::default()
-    };
+    *sd = SiftCPaggDimC { leaf: c as i16, cal, ..SiftCPaggDimC::default() };
     sd.nmeas = default_meas(s, c, &mut sd.meas);
 }
 pub(crate) fn max_dims_limit() -> usize {
     f1_limit(c"cube_dims", SIFT_PAGG_MAX_DIMS as i64).clamp(0, SIFT_PAGG_MAX_DIMS as i64) as usize
 }
 pub(crate) fn max_rollups_limit() -> usize {
-    f1_limit(c"rollups", SIFT_PAGG_MAX_ROLLUPS as i64).clamp(0, SIFT_PAGG_MAX_ROLLUPS as i64)
-        as usize
+    f1_limit(c"rollups", SIFT_PAGG_MAX_ROLLUPS as i64).clamp(0, SIFT_PAGG_MAX_ROLLUPS as i64) as usize
 }
 pub(crate) fn max_rdims_limit() -> usize {
-    f1_limit(c"rollup_dims", SIFT_PAGG_MAX_RDIMS as i64).clamp(0, SIFT_PAGG_MAX_RDIMS as i64)
-        as usize
+    f1_limit(c"rollup_dims", SIFT_PAGG_MAX_RDIMS as i64).clamp(0, SIFT_PAGG_MAX_RDIMS as i64) as usize
 }
 pub(crate) fn max_meas_limit() -> usize {
-    f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64).clamp(0, SIFT_PAGG_MAX_MEAS as i64)
-        as usize
+    f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64).clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize
 }
 pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
     unsafe {
@@ -207,10 +184,7 @@ pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCP
                 break;
             }
             if d.kind == SIFT_COLK_GROUP && d.parent < 0 {
-                let mut ru = SiftCPaggRollupC {
-                    list: c as i16,
-                    ..SiftCPaggRollupC::default()
-                };
+                let mut ru = SiftCPaggRollupC { list: c as i16, ..SiftCPaggRollupC::default() };
                 for (k, cd) in cols.iter().enumerate() {
                     if i32::from(cd.parent) == (c as i32)
                         && dim_ok_inner(sr, cd)
@@ -275,11 +249,7 @@ pub unsafe fn sift_cpagg_spec_calendar(s: *const SiftColSchema, spec: *mut SiftC
         make_room(sr, sp, cnt);
         let max_dims = max_dims_limit();
         for (c, d) in sr.cols().iter().enumerate() {
-            if cal_type_inner(sr, c)
-                && depth1(sr, d)
-                && !def_needs_wide(d)
-                && (sp.ndims as usize) < max_dims
-            {
+            if cal_type_inner(sr, c) && depth1(sr, d) && !def_needs_wide(d) && (sp.ndims as usize) < max_dims {
                 add_dim(sr, sp, c, true);
             }
         }
@@ -304,9 +274,7 @@ pub unsafe fn sift_cpagg_cal_missing(
             if !cal_type_inner(sr, c) || !depth1(sr, d) || def_needs_wide(d) {
                 continue;
             }
-            let have = sp.dim[..sp.ndims as usize]
-                .iter()
-                .any(|dm| i32::from(dm.leaf) == (c as i32) && dm.cal);
+            let have = sp.dim[..sp.ndims as usize].iter().any(|dm| i32::from(dm.leaf) == (c as i32) && dm.cal);
             if !have {
                 if n < max && !out.is_null() {
                     *out.add(n as usize) = c as i32;

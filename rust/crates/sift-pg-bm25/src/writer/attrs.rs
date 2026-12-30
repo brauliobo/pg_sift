@@ -1,14 +1,11 @@
 use super::{CSiftAttrInput, CSiftSegmentWriter};
-use crate::host::{
-    pg_spool_close, spool_pool, spool_read, spool_rewind, spool_shared, spool_write,
-};
+use crate::host::{pg_spool_close, spool_pool, spool_read, spool_rewind, spool_shared, spool_write};
 use crate::seg_abi::{
-    CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftFieldDlRef, CSiftLive2RegionData,
-    CSiftLive2RegionRef, SIFT_ATTR_MAXCOLS, SIFT_ATTR_MAXWIDTH, SIFT_ATTR_NOROWS, SIFT_ATTR_NOUNK,
-    SIFT_ATTR_RAW, SIFT_AV_NULL, SIFT_AV_UNKNOWN, SIFT_AV_VALUE, SIFT_MAX_OFFSET, SIFT_SB_PAGES,
-    SIFT_SB_SHIFT, SIFT_SEGFMT_FMT11, SIFT_SEGFMT_PACKED, SIFT_WRITE_SEGFMT, attr_row_bytes,
-    dl_row_bytes, seg_call_attr_fetch, seg_call_progress, seg_sw_tell, seg_sw_write,
-    seg_test_segfmt,
+    CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftFieldDlRef, CSiftLive2RegionData, CSiftLive2RegionRef,
+    SIFT_ATTR_MAXCOLS, SIFT_ATTR_MAXWIDTH, SIFT_ATTR_NOROWS, SIFT_ATTR_NOUNK, SIFT_ATTR_RAW, SIFT_AV_NULL,
+    SIFT_AV_UNKNOWN, SIFT_AV_VALUE, SIFT_MAX_OFFSET, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEGFMT_FMT11,
+    SIFT_SEGFMT_PACKED, SIFT_WRITE_SEGFMT, attr_row_bytes, dl_row_bytes, seg_call_attr_fetch, seg_call_progress,
+    seg_sw_tell, seg_sw_write, seg_test_segfmt,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -22,17 +19,9 @@ pub(super) fn slot_bytes(w: &CSiftSegmentWriter, cap: u32) -> usize {
 }
 #[inline]
 pub(super) fn write_segfmt(f21: bool) -> u8 {
-    let base = if f21 {
-        SIFT_SEGFMT_FMT11
-    } else {
-        SIFT_WRITE_SEGFMT
-    };
+    let base = if f21 { SIFT_SEGFMT_FMT11 } else { SIFT_WRITE_SEGFMT };
     let knob = seg_test_segfmt();
-    if knob > 0 {
-        (knob as u8).min(base)
-    } else {
-        base
-    }
+    if knob > 0 { (knob as u8).min(base) } else { base }
 }
 pub(super) unsafe fn report_write(w: &CSiftSegmentWriter) -> Result<(), SiftError> {
     if let Some(cb) = w.progress {
@@ -40,9 +29,7 @@ pub(super) unsafe fn report_write(w: &CSiftSegmentWriter) -> Result<(), SiftErro
     }
     Ok(())
 }
-pub(super) unsafe fn sw_pad4(
-    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn sw_pad4(sw: *mut sift_pg_base::abi::engine::CStreamWriter) -> Result<(), SiftError> {
     unsafe {
         let pos = seg_sw_tell(sw);
         let pad = (align4(pos) - pos) as usize;
@@ -77,44 +64,21 @@ pub(super) unsafe fn dl_row_bytes_pack(
     sift_bm25::segment::encode_dl_row(values, &mut buf[..len], code);
     (buf.as_ptr(), len)
 }
-pub(super) unsafe fn write_region(
-    w: &mut CSiftSegmentWriter,
-    om: *const u64,
-    np: usize,
-) -> Result<(), SiftError> {
-    let mut r = CSiftLive2RegionData {
-        w: 0,
-        np: np as u32,
-        pages: w.pagemask,
-    };
+pub(super) unsafe fn write_region(w: &mut CSiftSegmentWriter, om: *const u64, np: usize) -> Result<(), SiftError> {
+    let mut r = CSiftLive2RegionData { w: 0, np: np as u32, pages: w.pagemask };
     let (idx, mut nw) = (w.sb - w.hdr.sb_lo, 1usize);
     for p in 0..SIFT_SB_PAGES {
         nw = nw.max((w.maxoff[p] as usize).div_ceil(64));
     }
     r.w = (nw * size_of::<u64>()) as u32;
     unsafe {
-        spool_write(
-            w.liverows,
-            (&raw const r).cast(),
-            size_of::<CSiftLive2RegionData>(),
-        )?;
+        spool_write(w.liverows, (&raw const r).cast(), size_of::<CSiftLive2RegionData>())?;
         for k in 0..np {
-            spool_write(
-                w.liverows,
-                om.add(SIFT_OFFMASK_WORDS * k).cast(),
-                r.w as usize,
-            )?;
+            spool_write(w.liverows, om.add(SIFT_OFFMASK_WORDS * k).cast(), r.w as usize)?;
         }
         let end = sift_pg_core::sys::runtime::spool::sift_spool_len(w.liverows.cast());
-        let rref = CSiftLive2RegionRef {
-            after: idx + 1,
-            end,
-        };
-        spool_write(
-            w.reg,
-            (&raw const rref).cast(),
-            size_of::<CSiftLive2RegionRef>(),
-        )?;
+        let rref = CSiftLive2RegionRef { after: idx + 1, end };
+        spool_write(w.reg, (&raw const rref).cast(), size_of::<CSiftLive2RegionRef>())?;
     }
     Ok(())
 }
@@ -122,12 +86,7 @@ pub(super) unsafe fn flush_fields(w: &mut CSiftSegmentWriter) -> Result<(), Sift
     let cap = w.slotcap as usize;
     unsafe {
         for f in 0..(w.nf as usize) {
-            let mut fref = CSiftFieldDlRef {
-                off: w.frec_len,
-                len: 0,
-                dlcode: 0,
-                pad: [0; 3],
-            };
+            let mut fref = CSiftFieldDlRef { off: w.frec_len, len: 0, dlcode: 0, pad: [0; 3] };
             let mut maxdl = 0u16;
             for p in 0..SIFT_SB_PAGES {
                 if ((w.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
@@ -148,41 +107,21 @@ pub(super) unsafe fn flush_fields(w: &mut CSiftSegmentWriter) -> Result<(), Sift
                 if maxdl > 0 {
                     let row = w.fdl.add(f * cap + (w.rowstart[p] as usize));
                     let mut buf = [0u8; SIFT_MAX_OFFSET];
-                    let (bytes, len) = dl_row_bytes_pack(
-                        row,
-                        w.maxoff[p] as usize,
-                        c_int::from(fref.dlcode),
-                        &mut buf,
-                    );
+                    let (bytes, len) = dl_row_bytes_pack(row, w.maxoff[p] as usize, c_int::from(fref.dlcode), &mut buf);
                     spool_write(w.frecs, bytes.cast(), len)?;
                     fref.len += len as u32;
                 }
             }
             w.frec_len += u64::from(fref.len);
-            spool_write(
-                w.fdir,
-                (&raw const fref).cast(),
-                size_of::<CSiftFieldDlRef>(),
-            )?;
+            spool_write(w.fdir, (&raw const fref).cast(), size_of::<CSiftFieldDlRef>())?;
         }
     }
     Ok(())
 }
 pub(super) unsafe fn attr_spool(w: &mut CSiftSegmentWriter) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        if !w.arena.is_null() {
-            spool_shared(w.arena)
-        } else {
-            spool_pool(&raw mut w.pool)
-        }
-    }
+    unsafe { if !w.arena.is_null() { spool_shared(w.arena) } else { spool_pool(&raw mut w.pool) } }
 }
-pub(super) unsafe fn take_attr(
-    w: &mut CSiftSegmentWriter,
-    col: usize,
-    value: i64,
-    state: u8,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn take_attr(w: &mut CSiftSegmentWriter, col: usize, value: i64, state: u8) -> Result<(), SiftError> {
     unsafe {
         if w.ain[col].rows.is_null() {
             let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
@@ -265,11 +204,7 @@ fn attr_header(inp: &CSiftAttrInput) -> CSiftAttrColHdr {
         hdr.unk = inp.hi as u64;
     } else {
         hdr.unk = if any { span + 2 } else { 1 };
-        hdr.width = if hdr.unk == 0 {
-            1
-        } else {
-            (64 - hdr.unk.leading_zeros()) as u8
-        };
+        hdr.width = if hdr.unk == 0 { 1 } else { (64 - hdr.unk.leading_zeros()) as u8 };
     }
     hdr
 }
@@ -330,10 +265,7 @@ pub(super) unsafe fn flush_attr(w: &mut CSiftSegmentWriter) -> Result<(), SiftEr
             let hdr = if w.attr.intlike[c] {
                 attr_header(&w.ain[c])
             } else {
-                CSiftAttrColHdr {
-                    flags: SIFT_ATTR_NOROWS,
-                    ..CSiftAttrColHdr::default()
-                }
+                CSiftAttrColHdr { flags: SIFT_ATTR_NOROWS, ..CSiftAttrColHdr::default() }
             };
             let start = sift_pg_core::sys::runtime::spool::sift_spool_len(out.cast());
             spool_write(out, (&raw const hdr).cast(), size_of::<CSiftAttrColHdr>())?;
@@ -342,32 +274,16 @@ pub(super) unsafe fn flush_attr(w: &mut CSiftSegmentWriter) -> Result<(), SiftEr
                 spool_rewind(rows)?;
                 for p in 0..SIFT_SB_PAGES {
                     if w.maxoff[p] != 0 {
-                        write_attr_page(
-                            out,
-                            rows,
-                            &hdr,
-                            w.offmask.add(p * SIFT_OFFMASK_WORDS),
-                            w.maxoff[p] as usize,
-                        )?;
+                        write_attr_page(out, rows, &hdr, w.offmask.add(p * SIFT_OFFMASK_WORDS), w.maxoff[p] as usize)?;
                     }
                 }
                 pg_spool_close(rows);
                 w.ain[c].rows = ptr::null_mut();
             }
             let total = sift_pg_core::sys::runtime::spool::sift_spool_len(out.cast()) - start;
-            let entry = CSiftAttrDirEntry {
-                rf: CSiftAttrRef {
-                    off: start,
-                    len: total as u32,
-                    reserved: 0,
-                },
-                zone: hdr,
-            };
-            spool_write(
-                w.adir,
-                (&raw const entry).cast(),
-                size_of::<CSiftAttrDirEntry>(),
-            )?;
+            let entry =
+                CSiftAttrDirEntry { rf: CSiftAttrRef { off: start, len: total as u32, reserved: 0 }, zone: hdr };
+            spool_write(w.adir, (&raw const entry).cast(), size_of::<CSiftAttrDirEntry>())?;
             let pad = (align4(total) - total) as usize;
             if pad > 0 {
                 let zeros = [0u8; 4];

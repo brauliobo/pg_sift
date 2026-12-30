@@ -73,10 +73,7 @@ pub fn fill_addr_idx_first(keys: &[u64], blk0: u32, first: &mut [u32]) {
     let mut i = 0usize;
     for (b, slot) in first[..span].iter_mut().enumerate() {
         *slot = i as u32;
-        i += keys[i..]
-            .iter()
-            .take_while(|&&k| u64::from((k >> 16) as u32) - u64::from(blk0) == b as u64)
-            .count();
+        i += keys[i..].iter().take_while(|&&k| u64::from((k >> 16) as u32) - u64::from(blk0) == b as u64).count();
     }
     first[span] = keys.len() as u32;
 }

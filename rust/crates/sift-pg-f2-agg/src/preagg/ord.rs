@@ -1,13 +1,11 @@
 use crate::common::pfree;
 use crate::leaf::pg::{CF2Batch, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
-    cbs_main, expr, f2_cur_mcxt, f2_palloc_in, scan, sift_f2as_bare_datum, sift_f2as_invariant,
-    sift_f2as_jsonb_datum, sift_f2as_key_numeric, sift_f2as_numeric_exception,
-    sift_f2as_values_datum,
+    cbs_main, expr, f2_cur_mcxt, f2_palloc_in, scan, sift_f2as_bare_datum, sift_f2as_invariant, sift_f2as_jsonb_datum,
+    sift_f2as_key_numeric, sift_f2as_numeric_exception, sift_f2as_values_datum,
 };
 use crate::leaf::trampolines::{
-    sift_f2_scan_sink_maybe, sift_f2_scan_survey, sift_f2_store_bind_quals,
-    sift_f2_store_compile_quals,
+    sift_f2_scan_sink_maybe, sift_f2_scan_survey, sift_f2_store_bind_quals, sift_f2_store_compile_quals,
 };
 use crate::proj::host_store::CSiftStoreQuals;
 pub use crate::proj::ord::*;
@@ -23,9 +21,7 @@ use sift_pg_core::sys::root::col::abi::SiftColValue;
 
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_abi::col::{
-    SIFT_COLT_NUMERIC, SIFT_COLT_VARLENA, SIFT_COLTAG_JNULL, SIFT_COLTAG_WIDE_BLOB,
-};
+use sift_abi::col::{SIFT_COLT_NUMERIC, SIFT_COLT_VARLENA, SIFT_COLTAG_JNULL, SIFT_COLTAG_WIDE_BLOB};
 use sift_abi::pg::FLOAT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::abi::base::CColDef;
@@ -35,11 +31,7 @@ use sift_pg_table::types::CSiftF2Store;
 fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
     let arrlen_head = d.r#type == SIFT_COLT_VARLENA && d.lanes == 2 && (d.flags & 0x0004) == 0;
     let has_shape = d.lane == 0 && d.r#type == SIFT_COLT_VARLENA && (d.flags & 0x0004) != 0;
-    if arrlen_head || has_shape || d.lanes < 2 {
-        1
-    } else {
-        usize::from(d.lanes)
-    }
+    if arrlen_head || has_shape || d.lanes < 2 { 1 } else { usize::from(d.lanes) }
 }
 #[inline]
 unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> SiftColValue {
@@ -79,17 +71,11 @@ unsafe fn f2_num_exc_datum_err(
     unsafe {
         let (dr, hr) = (&*def, &*cv);
         let ru = r as usize;
-        if dr.r#type != SIFT_COLT_NUMERIC
-            || opt_slice(hr.tag, ru + 1).get(ru).copied().unwrap_or(0) == 0
-        {
+        if dr.r#type != SIFT_COLT_NUMERIC || opt_slice(hr.tag, ru + 1).get(ru).copied().unwrap_or(0) == 0 {
             return false;
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let mut req = expr::F2AsNumericException {
-            row: r,
-            view: crate::common::host_arg(cv),
-            ..Default::default()
-        };
+        let mut req = expr::F2AsNumericException { row: r, view: crate::common::host_arg(cv), ..Default::default() };
         let st = sift_f2as_numeric_exception(&mut req, err);
         drop(_old_mcxt);
         if st != SiftStatus::Ok {
@@ -115,10 +101,7 @@ unsafe fn f2_index_datum_err(
     unsafe {
         let mut vals = [SiftColValue::zero(); 8];
         let lanes = sift_col_def_value_lanes_rs(&*def).min(vals.len());
-        for (out, col) in vals
-            .iter_mut()
-            .zip(sift_pg_base::guard::opt_slice(head, lanes))
-        {
+        for (out, col) in vals.iter_mut().zip(sift_pg_base::guard::opt_slice(head, lanes)) {
             *out = f2as_leaf_val_rs(col, r as usize);
         }
         if vals[0].isnull {
@@ -162,11 +145,7 @@ unsafe fn f2_table_datum_err(
             let iv = opt_slice(c.i, ru + 1)[ru];
             if dr.r#type == SIFT_COLT_NUMERIC {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-                let mut req = expr::F2AsKeyNumeric {
-                    scale: i32::from(dr.scale),
-                    key: iv,
-                    ..Default::default()
-                };
+                let mut req = expr::F2AsKeyNumeric { scale: i32::from(dr.scale), key: iv, ..Default::default() };
                 let st = sift_f2as_key_numeric(&mut req, err);
                 drop(_old_mcxt);
                 if st != SiftStatus::Ok {
@@ -185,14 +164,8 @@ unsafe fn f2_table_datum_err(
         } else if c.kind == SIFT_CELL_F8 {
             let fv = opt_slice(c.f, ru + 1)[ru];
 
-            *d = if typid == FLOAT4OID {
-                f4_to_datum(fv)
-            } else {
-                fv.to_bits() as usize
-            };
-        } else if bare
-            && opt_slice(c.tag, ru + 1).get(ru).copied().unwrap_or(0) != SIFT_COLTAG_WIDE_BLOB
-        {
+            *d = if typid == FLOAT4OID { f4_to_datum(fv) } else { fv.to_bits() as usize };
+        } else if bare && opt_slice(c.tag, ru + 1).get(ru).copied().unwrap_or(0) != SIFT_COLTAG_WIDE_BLOB {
             let mut req = expr::F2AsBareDatum {
                 type_id: typid,
                 view: crate::common::host_arg(opt_slice(c.s, ru + 1)[ru]),
@@ -278,10 +251,7 @@ pub unsafe fn sift_f2as_pg_datum_one(
         }
         let c = &*cv;
         let ru = r as usize;
-        let xp = opt_slice(c.xpay, ru + 1)
-            .get(ru)
-            .copied()
-            .unwrap_or(ptr::null());
+        let xp = opt_slice(c.xpay, ru + 1).get(ru).copied().unwrap_or(ptr::null());
         if !opt_slice(c.isnull, ru + 1)[ru] {
             let mut req = expr::F2AsJsonbDatum {
                 is_string: true,
@@ -305,10 +275,7 @@ pub unsafe fn sift_f2as_pg_datum_one(
             *d = dst as usize;
             true
         } else if opt_slice(c.tag, ru + 1).get(ru).copied() == Some(SIFT_COLTAG_JNULL) {
-            let mut req = expr::F2AsJsonbDatum {
-                is_string: false,
-                ..Default::default()
-            };
+            let mut req = expr::F2AsJsonbDatum { is_string: false, ..Default::default() };
             if sift_f2as_jsonb_datum(&mut req, err) != SiftStatus::Ok {
                 return false;
             }
@@ -393,21 +360,14 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 parts_skipped,
                 heap_decide,
             } = *s;
-            let mut a = F2AsHybridArg {
-                sink,
-                arg,
-                table: index.is_null(),
-                vis: [0; 19],
-            };
+            let mut a = F2AsHybridArg { sink, arg, table: index.is_null(), vis: [0; 19] };
             let cbs = cbs_main();
             let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
             if a.table {
                 let q = &*q.cast::<CSiftStoreQuals>();
                 let mut store = ptr::null_mut();
 
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    scan::sift_pg_f2scan_f2_store_open(heap, &mut store, eb)
-                });
+                pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_f2_store_open(heap, &mut store, eb));
                 let store = store.cast::<CSiftF2Store>();
                 let store_ref = &*store;
                 let ncols = store_ref.ncols;
@@ -423,12 +383,8 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 }
 
                 if q.recheck {
-                    let mut er = expr::F2AsInvariant {
-                        ..Default::default()
-                    };
-                    er.message = c"sift: hybrid scan of table with undecidable qual"
-                        .as_ptr()
-                        .cast_mut();
+                    let mut er = expr::F2AsInvariant { ..Default::default() };
+                    er.message = c"sift: hybrid scan of table with undecidable qual".as_ptr().cast_mut();
                     pg_rs_call(ptr::null_mut(), |eb| sift_f2as_invariant(&mut er, eb));
                     return;
                 }
@@ -463,19 +419,9 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt());
                 let mut mr_value0: u64 = Default::default();
                 pg_rs_call(ptr::null_mut(), |eb| {
-                    scan::sift_pg_f2scan_f2_manifest_meta(
-                        index.cast(),
-                        false,
-                        &raw mut mr_value0,
-                        eb,
-                    )
+                    scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
                 });
-                crate::stats::colstat::sift_agg_vis_fence(
-                    a.vis.as_mut_ptr().cast(),
-                    index,
-                    snap,
-                    mr_value0,
-                );
+                crate::stats::colstat::sift_agg_vis_fence(a.vis.as_mut_ptr().cast(), index, snap, mr_value0);
                 let scan = begin_index_scan(heap, index, snap, keys, nkeys);
                 if n_ext_preds > 0 || !bridge.is_null() {
                     sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, parts_skipped);
@@ -486,16 +432,8 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                         sift_f2_scan_set_heap_decide(scan);
                     }
                 }
-                sift_f2_scan_sink_maybe(
-                    scan.cast(),
-                    hybrid_cb,
-                    (&raw mut a).cast(),
-                    leaves,
-                    nleaves,
-                );
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    scan::sift_pg_f2scan_index_endscan(scan.cast(), eb)
-                });
+                sift_f2_scan_sink_maybe(scan.cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
+                pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.cast(), eb));
                 crate::stats::colstat::sift_agg_vis_free(a.vis.as_mut_ptr().cast());
             }
         }
@@ -503,25 +441,14 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
 }
 pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybridScan) -> u64 {
     unsafe {
-        let CSiftHybridScan {
-            heap,
-            index,
-            snap,
-            keys,
-            nkeys,
-            ext_preds,
-            n_ext_preds,
-            ..
-        } = *s;
+        let CSiftHybridScan { heap, index, snap, keys, nkeys, ext_preds, n_ext_preds, .. } = *s;
         {
             let scan = begin_index_scan(heap, index, snap, keys, nkeys);
             if n_ext_preds > 0 {
                 sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, ptr::null_mut());
             }
             let n = sift_f2_scan_survey(scan.cast());
-            pg_rs_call(ptr::null_mut(), |eb| {
-                scan::sift_pg_f2scan_index_endscan(scan.cast(), eb)
-            });
+            pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.cast(), eb));
             n
         }
     }
@@ -542,14 +469,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_compile_quals_tramp(
         pg_rs_call(ptr::null_mut(), |eb| {
             scan::sift_pg_f2scan_f2_store_open(heap.cast(), (&raw mut sr_ptr1).cast(), eb)
         });
-        sift_f2_store_compile_quals(
-            heap.cast(),
-            sr_ptr1.cast(),
-            indexqual.cast(),
-            jsonqual.cast(),
-            cx,
-            q.cast(),
-        );
+        sift_f2_store_compile_quals(heap.cast(), sr_ptr1.cast(), indexqual.cast(), jsonqual.cast(), cx, q.cast());
     }
     q
 }
@@ -576,18 +496,9 @@ unsafe fn begin_index_scan(
     let mut scan = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            scan::sift_pg_f2scan_index_beginscan(
-                heap.cast(),
-                index.cast(),
-                snap.cast(),
-                &mut scan,
-                nkeys,
-                eb,
-            )
+            scan::sift_pg_f2scan_index_beginscan(heap.cast(), index.cast(), snap.cast(), &mut scan, nkeys, eb)
         });
-        pg_rs_call(ptr::null_mut(), |eb| {
-            scan::sift_pg_f2scan_index_rescan(scan, keys, nkeys, eb)
-        });
+        pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_rescan(scan, keys, nkeys, eb));
     }
     scan
 }

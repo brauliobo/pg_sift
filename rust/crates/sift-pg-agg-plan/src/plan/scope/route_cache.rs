@@ -63,16 +63,7 @@ pub fn scope_route_cache_put(
     SHARED_ROUTES.with(|routes| {
         let mut routes = routes.borrow_mut();
         let had_cx = routes.iter().any(|e| e.cx == cx);
-        routes.push(SharedRouteEntry {
-            cx,
-            index,
-            summary_oid,
-            ord,
-            by_member,
-            snap,
-            keys: keys.to_vec(),
-            router,
-        });
+        routes.push(SharedRouteEntry { cx, index, summary_oid, ord, by_member, snap, keys: keys.to_vec(), router });
         !had_cx
     })
 }
@@ -105,19 +96,13 @@ pub fn scope_route_placed_msg(is_array_sublink: bool) -> *const c_char {
         c"a sub-select over the scope relation is a plan of its own (NOT IN, OR, a scalar sub-select, a MATERIALIZED CTE, the select list): only a join, IN or EXISTS that PostgreSQL pulls up into the join is read from the units".as_ptr()
     }
 }
-pub fn scope_route_unread_msg(
-    agg_scope: bool,
-    enable_agg: bool,
-    has_scan: bool,
-    has_rls: bool,
-) -> *const c_char {
+pub fn scope_route_unread_msg(agg_scope: bool, enable_agg: bool, has_scan: bool, has_rls: bool) -> *const c_char {
     if !agg_scope {
         c"sift.agg_scope is off".as_ptr()
     } else if !enable_agg {
         c"sift.enable_agg is off".as_ptr()
     } else if !has_scan && has_rls {
-        c"no SiftAgg scan is planned: row-level security is enabled on a relation of the statement"
-            .as_ptr()
+        c"no SiftAgg scan is planned: row-level security is enabled on a relation of the statement".as_ptr()
     } else {
         ptr::null()
     }

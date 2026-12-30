@@ -1,7 +1,4 @@
-use super::{
-    INVALID_BLOCK_NUMBER, page_init_part, page_layout_ok, page_opaque_type, page_seal,
-    page_set_used,
-};
+use super::{INVALID_BLOCK_NUMBER, page_init_part, page_layout_ok, page_opaque_type, page_seal, page_set_used};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -24,11 +21,7 @@ const fn anchor_sane(a: &SiftColDeltaAnchor) -> bool {
         && a.version == SIFT_COL_DELTA_ANCHOR_VER
         && a.pad == 0
         && (a.flags & !SIFT_CDLA_KNOWN) == 0
-        && if a.delta_head_blkno != INVALID_BLOCK_NUMBER {
-            a.npages >= 1
-        } else {
-            a.npages == 0
-        }
+        && if a.delta_head_blkno != INVALID_BLOCK_NUMBER { a.npages >= 1 } else { a.npages == 0 }
 }
 pub unsafe fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet) {
     unsafe {
@@ -37,11 +30,8 @@ pub unsafe fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet
         let pt_ptr: *mut CSiftPartTailPageData = buf.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast();
         if r.is_new != 0 {
             page_init_part(buf, SiftPageType::PartTail as u16, r.pgen, r.part_id);
-            sift_pg_base::guard::opt_slice_mut(
-                pt_ptr.cast::<u8>(),
-                core::mem::size_of::<CSiftPartTailPageData>(),
-            )
-            .fill(0);
+            sift_pg_base::guard::opt_slice_mut(pt_ptr.cast::<u8>(), core::mem::size_of::<CSiftPartTailPageData>())
+                .fill(0);
             (*pt_ptr).magic = SIFT_PART_TAIL_MAGIC;
             (*pt_ptr).version = SIFT_PART_TAIL_VER;
         }
@@ -69,9 +59,7 @@ pub(crate) unsafe fn sift_rs_part_tail_parse(
     len: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        if data.is_null()
-            || (len != size_of::<CSiftXlPartTailSet>() && len != SIFT_XL_PART_TAIL_LEGACY_SIZE)
-        {
+        if data.is_null() || (len != size_of::<CSiftXlPartTailSet>() && len != SIFT_XL_PART_TAIL_LEGACY_SIZE) {
             return Err(SiftError::corrupt_other_data(format!(
                 "sift part tail record of {len} bytes (expected {} or {SIFT_XL_PART_TAIL_LEGACY_SIZE})",
                 size_of::<CSiftXlPartTailSet>()
@@ -93,17 +81,11 @@ pub(crate) unsafe fn sift_rs_part_tail_parse(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_part_tail_check_redo_page(
-    page: *const u8,
-    part_id: u32,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_part_tail_check_redo_page(page: *const u8, part_id: u32) -> Result<(), SiftError> {
     unsafe {
         let buf = &*page.cast::<[u8; BLCKSZ]>();
         let op_pid = u32::from_ne_bytes([buf[8180], buf[8181], buf[8182], buf[8183]]);
-        let pt = &*buf
-            .as_ptr()
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<CSiftPartTailPageData>();
+        let pt = &*buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftPartTailPageData>();
         if !page_layout_ok(buf)
             || page_opaque_type(buf) != SiftPageType::PartTail as u16
             || op_pid != part_id
@@ -117,12 +99,7 @@ pub(crate) unsafe fn sift_rs_part_tail_check_redo_page(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_part_tail_desc(
-    data: *const u8,
-    len: usize,
-    dst: *mut c_char,
-    cap: usize,
-) -> c_int {
+pub(crate) unsafe fn sift_rs_part_tail_desc(data: *const u8, len: usize, dst: *mut c_char, cap: usize) -> c_int {
     unsafe {
         let text = if data.is_null() || len == 0 {
             "full page image".to_owned()
@@ -131,13 +108,8 @@ pub(crate) unsafe fn sift_rs_part_tail_desc(
         } else {
             let mut rec_bytes = [0u8; size_of::<CSiftXlPartTailSet>()];
             sift_pg_base::guard::copy_opt(data, rec_bytes.as_mut_ptr(), len);
-            let rec: CSiftXlPartTailSet =
-                ptr::read_unaligned(rec_bytes.as_ptr().cast::<CSiftXlPartTailSet>());
-            let l0b_flags = if len >= size_of::<CSiftXlPartTailSet>() {
-                rec.l0_bounds.flags
-            } else {
-                0
-            };
+            let rec: CSiftXlPartTailSet = ptr::read_unaligned(rec_bytes.as_ptr().cast::<CSiftXlPartTailSet>());
+            let l0b_flags = if len >= size_of::<CSiftXlPartTailSet>() { rec.l0_bounds.flags } else { 0 };
             format!(
                 "part {} new {} seq {} l0 {} ({}/{}) pd {} ({}/{}) cd {} ({}) l0b 0x{:x}",
                 rec.part_id,

@@ -1,6 +1,6 @@
 use crate::abi::{
-    SIFT_META_QUARANTINED, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
-    XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
+    SIFT_META_QUARANTINED, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_PRE_COMMIT,
+    XACT_EVENT_PRE_PREPARE,
 };
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out, unsupported_err};
@@ -22,9 +22,8 @@ sift_pg_base::pg_backend_local! {
     static PENDING_HASHES: RefCell<Vec<PendingHash>> = const { RefCell::new(Vec::new()) };
 }
 use crate::storage::root::rel::prims::{
-    relops_cur_ids, relops_hook, relops_rekey_hash, relops_stored_meta, relops_take_leaves,
-    relops_write_hash, sift_f2s3_relops_alter_check_try, sift_f2s3_relops_init_rel_try,
-    sift_f2s3_relops_inval_try,
+    relops_cur_ids, relops_hook, relops_rekey_hash, relops_stored_meta, relops_take_leaves, relops_write_hash,
+    sift_f2s3_relops_alter_check_try, sift_f2s3_relops_init_rel_try, sift_f2s3_relops_inval_try,
 };
 pub extern "C" fn sift_f2_max_leaves() -> c_int {
     unsafe { leaf::f2r_max_leaves() }
@@ -35,11 +34,7 @@ pub unsafe extern "C" fn sift_f2_init_rel(
     _defs: *const c_void,
     names: *mut *mut c_char,
 ) {
-    unsafe {
-        pg_rs_call(index, |eb| {
-            sift_f2s3_relops_init_rel_try(index, r, names, eb)
-        })
-    };
+    unsafe { pg_rs_call(index, |eb| sift_f2s3_relops_init_rel_try(index, r, names, eb)) };
 }
 pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
     unsafe {
@@ -85,11 +80,7 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
         }
     }
 }
-pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(
-    event: c_int,
-    my_subid: u32,
-    parent_subid: u32,
-) {
+pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(event: c_int, my_subid: u32, parent_subid: u32) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
     }
@@ -97,11 +88,7 @@ pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(
         let mut v = c.borrow_mut();
         v.retain_mut(|p| {
             if p.superseded_by == my_subid {
-                p.superseded_by = if event == SUBXACT_EVENT_ABORT_SUB {
-                    0
-                } else {
-                    parent_subid
-                };
+                p.superseded_by = if event == SUBXACT_EVENT_ABORT_SUB { 0 } else { parent_subid };
             }
             if p.subid != my_subid {
                 return true;
@@ -127,20 +114,11 @@ pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
 unsafe fn defer_schema_hash(index: *mut HostRel, hash: u32) -> Result<(), SiftError> {
     let h = unsafe { relops_hook(index) }?;
     PENDING_HASHES.with(|c| {
-        c.borrow_mut().push(PendingHash {
-            index: h.relid,
-            hash,
-            subid: h.subid,
-            superseded_by: 0,
-        });
+        c.borrow_mut().push(PendingHash { index: h.relid, hash, subid: h.subid, superseded_by: 0 });
     });
     Ok(())
 }
-pub unsafe extern "C" fn sift_f2_stored_layout(
-    index: *mut HostRel,
-    hash: *mut u32,
-    flags: *mut u32,
-) -> bool {
+pub unsafe extern "C" fn sift_f2_stored_layout(index: *mut HostRel, hash: *mut u32, flags: *mut u32) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
@@ -149,18 +127,10 @@ pub unsafe extern "C" fn sift_f2_stored_layout(
                     return Ok(());
                 };
                 let pending = PENDING_HASHES.with(|c| {
-                    c.borrow()
-                        .iter()
-                        .rev()
-                        .find(|p| p.index == relid && p.superseded_by == 0)
-                        .map(|p| p.hash)
+                    c.borrow().iter().rev().find(|p| p.index == relid && p.superseded_by == 0).map(|p| p.hash)
                 });
                 *hash = pending.unwrap_or(meta_hash);
-                *flags = if (state_flags & SIFT_META_FLAG_QUARANTINED) != 0 {
-                    SIFT_META_QUARANTINED
-                } else {
-                    0
-                };
+                *flags = if (state_flags & SIFT_META_FLAG_QUARANTINED) != 0 { SIFT_META_QUARANTINED } else { 0 };
                 *out = true;
                 Ok(())
             })
@@ -208,9 +178,5 @@ pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut HostRel) -> bool {
     }
 }
 pub unsafe extern "C" fn sift_f2_alter_check(index: *mut HostRel, before: usize) {
-    unsafe {
-        pg_rs_call(index, |eb| {
-            sift_f2s3_relops_alter_check_try(index, before, eb)
-        })
-    };
+    unsafe { pg_rs_call(index, |eb| sift_f2s3_relops_alter_check_try(index, before, eb)) };
 }

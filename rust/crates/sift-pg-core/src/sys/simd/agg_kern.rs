@@ -1,13 +1,11 @@
 use super::agg_kern_scalar::{
-    ak_cmp_f64_sc, ak_cmp_i32_sc, ak_cmp_i64_sc, ak_cmp_i128_sc, ak_cmp_strview_eq_sc,
-    ak_cmp2_f64_sc, ak_cmp2_i32_sc, ak_cmp2_i64_sc, ak_count_gid_sc, ak_dict_pair_gid_sc,
-    ak_hash_i32_sc, ak_hash_i64_sc, ak_hash_i128_sc, ak_hash_strview_sc, ak_in_set_i64_sc,
-    ak_key_present_apply_sc, ak_lin_i64_sc, ak_lut_u32_sc, ak_mask_and_sc, ak_mask_andn_del_sc,
-    ak_mask_to_sel16_sc, ak_minmax_f64_sc, ak_minmax_gid_f64_sc, ak_minmax_gid_i64_sc,
-    ak_minmax_i32_sc, ak_minmax_i64_sc, ak_minmax_i128_sc, ak_mulw_i64_sc, ak_stream_run_ne_i64_sc,
-    ak_sum_f64_fast_sc, ak_sum_gid_f64_fast_sc, ak_sum_gid_i32_sc, ak_sum_gid_i64_sc,
-    ak_sum_gid_i64_to_i128_sc, ak_sum_gid_i128_sc, ak_sum_i32_sc, ak_sum_i64_checked_sc,
-    ak_sum_i64_to_i128_sc, ak_sum_i128_sc,
+    ak_cmp_f64_sc, ak_cmp_i32_sc, ak_cmp_i64_sc, ak_cmp_i128_sc, ak_cmp_strview_eq_sc, ak_cmp2_f64_sc, ak_cmp2_i32_sc,
+    ak_cmp2_i64_sc, ak_count_gid_sc, ak_dict_pair_gid_sc, ak_hash_i32_sc, ak_hash_i64_sc, ak_hash_i128_sc,
+    ak_hash_strview_sc, ak_in_set_i64_sc, ak_key_present_apply_sc, ak_lin_i64_sc, ak_lut_u32_sc, ak_mask_and_sc,
+    ak_mask_andn_del_sc, ak_mask_to_sel16_sc, ak_minmax_f64_sc, ak_minmax_gid_f64_sc, ak_minmax_gid_i64_sc,
+    ak_minmax_i32_sc, ak_minmax_i64_sc, ak_minmax_i128_sc, ak_mulw_i64_sc, ak_stream_run_ne_i64_sc, ak_sum_f64_fast_sc,
+    ak_sum_gid_f64_fast_sc, ak_sum_gid_i32_sc, ak_sum_gid_i64_sc, ak_sum_gid_i64_to_i128_sc, ak_sum_gid_i128_sc,
+    ak_sum_i32_sc, ak_sum_i64_checked_sc, ak_sum_i64_to_i128_sc, ak_sum_i128_sc,
 };
 use crate::sketches::sift_sbbf_ops_for;
 use core::ffi::c_void;
@@ -38,83 +36,31 @@ pub struct SiftAggKernels {
     pub mask_andn_del: unsafe extern "C" fn(dst: *mut u64, del: *const u64, n: u16) -> u16,
     pub mask_and: unsafe extern "C" fn(dst: *mut u64, a: *const u64, b: *const u64, n: u16) -> u16,
     pub mask_to_sel16: unsafe extern "C" fn(sel: *mut u16, mask: *const u64, n: u16) -> u16,
-    pub key_present_apply: unsafe extern "C" fn(
-        dst: *mut u64,
-        kp: *const u64,
-        doc_valid: *const u64,
-        n: u16,
-        negate: bool,
-    ) -> u16,
+    pub key_present_apply:
+        unsafe extern "C" fn(dst: *mut u64, kp: *const u64, doc_valid: *const u64, n: u16, negate: bool) -> u16,
     pub cmp_i32: unsafe extern "C" fn(out: *mut u64, v: *const i32, n: u16, op: u32, c: i32),
     pub cmp_i64: unsafe extern "C" fn(out: *mut u64, v: *const i64, n: u16, op: u32, c: i64),
     pub cmp_f64: unsafe extern "C" fn(out: *mut u64, v: *const f64, n: u16, op: u32, c: f64),
-    pub cmp_i128:
-        unsafe extern "C" fn(out: *mut u64, v: *const SiftI128, n: u16, op: u32, c: SiftI128),
-    pub cmp2_i32:
-        unsafe extern "C" fn(out: *mut u64, a: *const i32, b: *const i32, n: u16, op: u32),
-    pub cmp2_i64:
-        unsafe extern "C" fn(out: *mut u64, a: *const i64, b: *const i64, n: u16, op: u32),
-    pub cmp2_f64:
-        unsafe extern "C" fn(out: *mut u64, a: *const f64, b: *const f64, n: u16, op: u32),
-    pub lut_u32: unsafe extern "C" fn(
-        out: *mut u64,
-        v: *const u32,
-        n: u16,
-        base: u32,
-        nlut: u32,
-        lut: *const u8,
-    ),
-    pub in_set_i64:
-        unsafe extern "C" fn(out: *mut u64, v: *const i64, n: u16, set: *const i64, nset: u8),
-    pub cmp_strview_eq: unsafe extern "C" fn(
-        out: *mut u64,
-        v: *const SiftStrView,
-        valid: *const u64,
-        n: u16,
-        target: SiftStrView,
-    ),
-    pub stream_run_ne_i64:
-        unsafe extern "C" fn(out: *mut u64, v: *const i64, valid: *const u64, n: u16),
-    pub hash_i32:
-        unsafe extern "C" fn(h: *mut u64, v: *const i32, sel: *const u16, n: u16, mix: bool),
-    pub hash_i64:
-        unsafe extern "C" fn(h: *mut u64, v: *const i64, sel: *const u16, n: u16, mix: bool),
-    pub hash_i128:
-        unsafe extern "C" fn(h: *mut u64, v: *const SiftI128, sel: *const u16, n: u16, mix: bool),
-    pub hash_strview: unsafe extern "C" fn(
-        h: *mut u64,
-        v: *const SiftStrView,
-        sel: *const u16,
-        n: u16,
-        mix: bool,
-    ),
+    pub cmp_i128: unsafe extern "C" fn(out: *mut u64, v: *const SiftI128, n: u16, op: u32, c: SiftI128),
+    pub cmp2_i32: unsafe extern "C" fn(out: *mut u64, a: *const i32, b: *const i32, n: u16, op: u32),
+    pub cmp2_i64: unsafe extern "C" fn(out: *mut u64, a: *const i64, b: *const i64, n: u16, op: u32),
+    pub cmp2_f64: unsafe extern "C" fn(out: *mut u64, a: *const f64, b: *const f64, n: u16, op: u32),
+    pub lut_u32: unsafe extern "C" fn(out: *mut u64, v: *const u32, n: u16, base: u32, nlut: u32, lut: *const u8),
+    pub in_set_i64: unsafe extern "C" fn(out: *mut u64, v: *const i64, n: u16, set: *const i64, nset: u8),
+    pub cmp_strview_eq:
+        unsafe extern "C" fn(out: *mut u64, v: *const SiftStrView, valid: *const u64, n: u16, target: SiftStrView),
+    pub stream_run_ne_i64: unsafe extern "C" fn(out: *mut u64, v: *const i64, valid: *const u64, n: u16),
+    pub hash_i32: unsafe extern "C" fn(h: *mut u64, v: *const i32, sel: *const u16, n: u16, mix: bool),
+    pub hash_i64: unsafe extern "C" fn(h: *mut u64, v: *const i64, sel: *const u16, n: u16, mix: bool),
+    pub hash_i128: unsafe extern "C" fn(h: *mut u64, v: *const SiftI128, sel: *const u16, n: u16, mix: bool),
+    pub hash_strview: unsafe extern "C" fn(h: *mut u64, v: *const SiftStrView, sel: *const u16, n: u16, mix: bool),
     pub sum_i32: unsafe extern "C" fn(v: *const i32, mask: *const u64, n: u16) -> i64,
-    pub sum_i64_checked:
-        unsafe extern "C" fn(v: *const i64, mask: *const u64, n: u16, out: *mut i64) -> bool,
-    pub sum_i64_to_i128:
-        unsafe extern "C" fn(v: *const i64, mask: *const u64, n: u16, init: SiftI128) -> SiftI128,
-    pub sum_i128: unsafe extern "C" fn(
-        v: *const SiftI128,
-        mask: *const u64,
-        n: u16,
-        init: SiftI128,
-    ) -> SiftI128,
-    pub sum_f64_fast:
-        unsafe extern "C" fn(v: *const f64, mask: *const u64, n: u16, init: f64) -> f64,
-    pub minmax_i32: unsafe extern "C" fn(
-        mn: *mut i32,
-        mx: *mut i32,
-        v: *const i32,
-        mask: *const u64,
-        n: u16,
-    ) -> bool,
-    pub minmax_i64: unsafe extern "C" fn(
-        mn: *mut i64,
-        mx: *mut i64,
-        v: *const i64,
-        mask: *const u64,
-        n: u16,
-    ) -> bool,
+    pub sum_i64_checked: unsafe extern "C" fn(v: *const i64, mask: *const u64, n: u16, out: *mut i64) -> bool,
+    pub sum_i64_to_i128: unsafe extern "C" fn(v: *const i64, mask: *const u64, n: u16, init: SiftI128) -> SiftI128,
+    pub sum_i128: unsafe extern "C" fn(v: *const SiftI128, mask: *const u64, n: u16, init: SiftI128) -> SiftI128,
+    pub sum_f64_fast: unsafe extern "C" fn(v: *const f64, mask: *const u64, n: u16, init: f64) -> f64,
+    pub minmax_i32: unsafe extern "C" fn(mn: *mut i32, mx: *mut i32, v: *const i32, mask: *const u64, n: u16) -> bool,
+    pub minmax_i64: unsafe extern "C" fn(mn: *mut i64, mx: *mut i64, v: *const i64, mask: *const u64, n: u16) -> bool,
     pub minmax_i128: unsafe extern "C" fn(
         mn: *mut SiftI128,
         mx: *mut SiftI128,
@@ -122,70 +68,22 @@ pub struct SiftAggKernels {
         mask: *const u64,
         n: u16,
     ) -> bool,
-    pub minmax_f64: unsafe extern "C" fn(
-        mn: *mut f64,
-        mx: *mut f64,
-        v: *const f64,
-        mask: *const u64,
-        n: u16,
-    ) -> bool,
+    pub minmax_f64: unsafe extern "C" fn(mn: *mut f64, mx: *mut f64, v: *const f64, mask: *const u64, n: u16) -> bool,
     pub count_gid: unsafe extern "C" fn(cnt: *mut i64, gid: *const u32, sel: *const u16, n: u16),
-    pub sum_gid_i32: unsafe extern "C" fn(
-        acc: *mut i64,
-        gid: *const u32,
-        v: *const i32,
-        sel: *const u16,
-        n: u16,
-    ),
-    pub sum_gid_i64: unsafe extern "C" fn(
-        acc: *mut i64,
-        gid: *const u32,
-        v: *const i64,
-        sel: *const u16,
-        n: u16,
-    ),
-    pub sum_gid_i64_to_i128: unsafe extern "C" fn(
-        acc: *mut SiftI128,
-        gid: *const u32,
-        v: *const i64,
-        sel: *const u16,
-        n: u16,
-    ),
-    pub sum_gid_i128: unsafe extern "C" fn(
-        acc: *mut SiftI128,
-        gid: *const u32,
-        v: *const SiftI128,
-        sel: *const u16,
-        n: u16,
-    ),
-    pub sum_gid_f64_fast: unsafe extern "C" fn(
-        acc: *mut f64,
-        gid: *const u32,
-        v: *const f64,
-        sel: *const u16,
-        n: u16,
-    ),
-    pub minmax_gid_i64: unsafe extern "C" fn(
-        mn: *mut i64,
-        mx: *mut i64,
-        gid: *const u32,
-        v: *const i64,
-        sel: *const u16,
-        n: u16,
-    ),
-    pub minmax_gid_f64: unsafe extern "C" fn(
-        mn: *mut f64,
-        mx: *mut f64,
-        gid: *const u32,
-        v: *const f64,
-        sel: *const u16,
-        n: u16,
-    ),
-    pub lin_i64:
-        unsafe extern "C" fn(dst: *mut i64, a: *const i64, ka: i32, b: *const i64, kb: i32, n: u16),
+    pub sum_gid_i32: unsafe extern "C" fn(acc: *mut i64, gid: *const u32, v: *const i32, sel: *const u16, n: u16),
+    pub sum_gid_i64: unsafe extern "C" fn(acc: *mut i64, gid: *const u32, v: *const i64, sel: *const u16, n: u16),
+    pub sum_gid_i64_to_i128:
+        unsafe extern "C" fn(acc: *mut SiftI128, gid: *const u32, v: *const i64, sel: *const u16, n: u16),
+    pub sum_gid_i128:
+        unsafe extern "C" fn(acc: *mut SiftI128, gid: *const u32, v: *const SiftI128, sel: *const u16, n: u16),
+    pub sum_gid_f64_fast: unsafe extern "C" fn(acc: *mut f64, gid: *const u32, v: *const f64, sel: *const u16, n: u16),
+    pub minmax_gid_i64:
+        unsafe extern "C" fn(mn: *mut i64, mx: *mut i64, gid: *const u32, v: *const i64, sel: *const u16, n: u16),
+    pub minmax_gid_f64:
+        unsafe extern "C" fn(mn: *mut f64, mx: *mut f64, gid: *const u32, v: *const f64, sel: *const u16, n: u16),
+    pub lin_i64: unsafe extern "C" fn(dst: *mut i64, a: *const i64, ka: i32, b: *const i64, kb: i32, n: u16),
     pub mulw_i64: unsafe extern "C" fn(dst: *mut i64, a: *const i64, b: *const i64, n: u16),
-    pub mask_and_gran:
-        unsafe extern "C" fn(dst: *mut u64, a: *const u64, b: *const u64, n: u16) -> u16,
+    pub mask_and_gran: unsafe extern "C" fn(dst: *mut u64, a: *const u64, b: *const u64, n: u16) -> u16,
     pub dict_pair_gid: unsafe extern "C" fn(
         gid: *mut u32,
         c0: *const u32,
@@ -198,25 +96,12 @@ pub struct SiftAggKernels {
         sel: *const u16,
         n: u16,
     ),
-    pub sbbf_probe_any: unsafe extern "C" fn(
-        blocks: *const c_void,
-        nblocks: u32,
-        hashes: *const u64,
-        nhashes: u32,
-    ) -> bool,
-    pub sbbf_probe_all: unsafe extern "C" fn(
-        blocks: *const c_void,
-        nblocks: u32,
-        hashes: *const u64,
-        nhashes: u32,
-    ) -> bool,
-    pub sbbf_probe_vec_hash: unsafe extern "C" fn(
-        blocks: *const c_void,
-        nblocks: u32,
-        hashes: *const u64,
-        io_mask: *mut u64,
-        n: u16,
-    ) -> u16,
+    pub sbbf_probe_any:
+        unsafe extern "C" fn(blocks: *const c_void, nblocks: u32, hashes: *const u64, nhashes: u32) -> bool,
+    pub sbbf_probe_all:
+        unsafe extern "C" fn(blocks: *const c_void, nblocks: u32, hashes: *const u64, nhashes: u32) -> bool,
+    pub sbbf_probe_vec_hash:
+        unsafe extern "C" fn(blocks: *const c_void, nblocks: u32, hashes: *const u64, io_mask: *mut u64, n: u16) -> u16,
     pub sbbf_probe_vec_i64: unsafe extern "C" fn(
         blocks: *const c_void,
         nblocks: u32,
@@ -234,11 +119,7 @@ pub(crate) const fn ak_nw(n: u16) -> usize {
 #[inline(always)]
 pub(crate) const fn ak_tail(n: u16) -> u64 {
     let rem = n & 63;
-    if rem != 0 {
-        (1u64 << rem) - 1
-    } else {
-        u64::MAX
-    }
+    if rem != 0 { (1u64 << rem) - 1 } else { u64::MAX }
 }
 #[inline(always)]
 pub const fn cmp_op_of(op: u32) -> CmpOp {
@@ -268,10 +149,7 @@ pub(crate) const fn i128_of(x: SiftI128) -> i128 {
 }
 #[inline(always)]
 pub(crate) const fn sift_i128_of(x: i128) -> SiftI128 {
-    SiftI128 {
-        lo: x as u64,
-        hi: (x >> 64) as i64,
-    }
+    SiftI128 { lo: x as u64, hi: (x >> 64) as i64 }
 }
 #[inline(always)]
 pub(crate) const fn hash_step(h: u64, x: u64, mix: bool) -> u64 {
@@ -342,9 +220,7 @@ pub fn agg_hash_core(w0: u64, mut r: &[u8], total: u32) -> u64 {
         c0 = crc32c_update(c0, &word_at(&r[16..]).to_le_bytes());
     }
     hash1(
-        ((u64::from(c1) << 32) | u64::from(c0))
-            ^ u64::from(c2).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ u64::from(total),
+        ((u64::from(c1) << 32) | u64::from(c0)) ^ u64::from(c2).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(total),
     )
 }
 #[inline(always)]
@@ -366,11 +242,7 @@ pub(crate) unsafe fn mask_row_bit(mask: *const u64, i: usize) -> bool {
 #[inline(always)]
 pub(crate) fn add_f64_canon(a: f64, b: f64) -> f64 {
     let s = a + b;
-    if s.is_nan() {
-        f64::from_bits(0x7FF8_0000_0000_0000)
-    } else {
-        s
-    }
+    if s.is_nan() { f64::from_bits(0x7FF8_0000_0000_0000) } else { s }
 }
 #[inline(always)]
 pub(crate) unsafe fn upd_minmax_f64(mn: *mut f64, mx: *mut f64, g: usize, v: f64) {
@@ -411,11 +283,7 @@ pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
         while w + STEP <= full {
             let va = load(a.add(w));
             let vb = load(b.add(w));
-            let mut x = if andn {
-                v_andnot(vb, va)
-            } else {
-                v_and(va, vb)
-            };
+            let mut x = if andn { v_andnot(vb, va) } else { v_and(va, vb) };
             if !c.is_null() {
                 x = v_and(x, load(c.add(w)));
             }
@@ -473,16 +341,9 @@ pub(crate) unsafe fn call_in_set(
         if n == 0 {
             return;
         }
-        let set_s = if nset == 0 || set.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(set, usize::from(nset))
-        };
-        f(
-            sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)),
-            sift_pg_base::guard::opt_slice(v, n as usize),
-            set_s,
-        );
+        let set_s =
+            if nset == 0 || set.is_null() { &[] } else { sift_pg_base::guard::opt_slice(set, usize::from(nset)) };
+        f(sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)), sift_pg_base::guard::opt_slice(v, n as usize), set_s);
     }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -530,11 +391,7 @@ pub(crate) unsafe fn call_sum_i64(
         if n == 0 {
             return init;
         }
-        let ms = if mask.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n)))
-        };
+        let ms = if mask.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n))) };
         let s = f(sift_pg_base::guard::opt_slice(v, n as usize), ms);
         sift_i128_of(i128_of(init).wrapping_add(s))
     }
@@ -548,16 +405,8 @@ pub(crate) unsafe fn call_sum_f64(
     f: impl FnOnce(&[f64], Option<&[u64]>, f64) -> f64,
 ) -> f64 {
     unsafe {
-        let ms = if mask.is_null() || n == 0 {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n)))
-        };
-        let vs = if n == 0 {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(v, n as usize)
-        };
+        let ms = if mask.is_null() || n == 0 { None } else { Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n))) };
+        let vs = if n == 0 { &[] } else { sift_pg_base::guard::opt_slice(v, n as usize) };
         f(vs, ms, init)
     }
 }
@@ -574,11 +423,7 @@ pub(crate) unsafe fn call_minmax<T: Copy>(
         if n == 0 {
             return false;
         }
-        let ms = if mask.is_null() {
-            None
-        } else {
-            Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n)))
-        };
+        let ms = if mask.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n))) };
         if let Some((lo, hi)) = f(sift_pg_base::guard::opt_slice(v, n as usize), ms) {
             *mn = lo;
             *mx = hi;
@@ -642,17 +487,11 @@ macro_rules! def_sbbf_slots {
     ($mod_name:ident, $level:expr, $mask_and:path, $cmp_i64:path, $hash_i64:path) => {
         pub mod $mod_name {
             use crate::sketches::{
-                sift_sbbf_ops_for, sift_sbbf_probe_all_at, sift_sbbf_probe_any_at,
-                sift_sbbf_probe_batch_at,
+                sift_sbbf_ops_for, sift_sbbf_probe_all_at, sift_sbbf_probe_any_at, sift_sbbf_probe_batch_at,
             };
             use crate::sys::simd::agg_kern::{mask_and_gran_with, sbbf_probe_vec_i64_with};
             use core::ffi::c_void;
-            pub(crate) unsafe extern "C" fn mask_and_gran(
-                dst: *mut u64,
-                a: *const u64,
-                b: *const u64,
-                n: u16,
-            ) -> u16 {
+            pub(crate) unsafe extern "C" fn mask_and_gran(dst: *mut u64, a: *const u64, b: *const u64, n: u16) -> u16 {
                 unsafe { mask_and_gran_with($mask_and, dst, a, b, n) }
             }
             pub(crate) unsafe extern "C" fn sbbf_probe_any(
@@ -661,15 +500,7 @@ macro_rules! def_sbbf_slots {
                 hashes: *const u64,
                 nhashes: u32,
             ) -> bool {
-                unsafe {
-                    sift_sbbf_probe_any_at(
-                        sift_sbbf_ops_for($level),
-                        blocks,
-                        nblocks,
-                        hashes,
-                        nhashes,
-                    )
-                }
+                unsafe { sift_sbbf_probe_any_at(sift_sbbf_ops_for($level), blocks, nblocks, hashes, nhashes) }
             }
             pub(crate) unsafe extern "C" fn sbbf_probe_all(
                 blocks: *const c_void,
@@ -677,15 +508,7 @@ macro_rules! def_sbbf_slots {
                 hashes: *const u64,
                 nhashes: u32,
             ) -> bool {
-                unsafe {
-                    sift_sbbf_probe_all_at(
-                        sift_sbbf_ops_for($level),
-                        blocks,
-                        nblocks,
-                        hashes,
-                        nhashes,
-                    )
-                }
+                unsafe { sift_sbbf_probe_all_at(sift_sbbf_ops_for($level), blocks, nblocks, hashes, nhashes) }
             }
             pub(crate) unsafe extern "C" fn sbbf_probe_vec_hash(
                 blocks: *const c_void,
@@ -694,16 +517,7 @@ macro_rules! def_sbbf_slots {
                 io_mask: *mut u64,
                 n: u16,
             ) -> u16 {
-                unsafe {
-                    sift_sbbf_probe_batch_at(
-                        sift_sbbf_ops_for($level),
-                        blocks,
-                        nblocks,
-                        hashes,
-                        io_mask,
-                        n,
-                    )
-                }
+                unsafe { sift_sbbf_probe_batch_at(sift_sbbf_ops_for($level), blocks, nblocks, hashes, io_mask, n) }
             }
             pub(crate) unsafe extern "C" fn sbbf_probe_vec_i64(
                 blocks: *const c_void,
@@ -716,8 +530,7 @@ macro_rules! def_sbbf_slots {
             ) -> u16 {
                 unsafe {
                     sbbf_probe_vec_i64_with(
-                        $level, $cmp_i64, $hash_i64, blocks, nblocks, min_key, max_key, keys,
-                        io_mask, n,
+                        $level, $cmp_i64, $hash_i64, blocks, nblocks, min_key, max_key, keys, io_mask, n,
                     )
                 }
             }
@@ -787,8 +600,7 @@ pub static sift_aggkern_avx2: SiftAggKernels = super::agg_kern_avx2::AGG_TABLE_A
 pub static sift_aggkern_avx512: SiftAggKernels = super::agg_kern_avx512::AGG_TABLE_AVX512;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
-pub static sift_aggkern_avx512_conflict: SiftAggKernels =
-    super::agg_kern_avx512::AGG_TABLE_AVX512_CONFLICT;
+pub static sift_aggkern_avx512_conflict: SiftAggKernels = super::agg_kern_avx512::AGG_TABLE_AVX512_CONFLICT;
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 #[unsafe(no_mangle)]
 pub static sift_aggkern_avx2: SiftAggKernels = AGG_SCALAR_TABLE;

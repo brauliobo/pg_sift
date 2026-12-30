@@ -36,11 +36,7 @@ pub fn fsum_split_cols(x: f64, top: i32) -> [i64; 3] {
     let d0 = (t >> (2 * FSUM_BITS as u32)) as i64;
     let d1 = ((t >> (FSUM_BITS as u32)) & FSUM_MASK) as i64;
     let d2 = (t & FSUM_MASK) as i64;
-    if (u >> 63) != 0 {
-        [-d0, -d1, -d2]
-    } else {
-        [d0, d1, d2]
-    }
+    if (u >> 63) != 0 { [-d0, -d1, -d2] } else { [d0, d1, d2] }
 }
 
 /// Floating-point summation strategy for `AggAcc::SumF64` / `AvgAcc::F64`.

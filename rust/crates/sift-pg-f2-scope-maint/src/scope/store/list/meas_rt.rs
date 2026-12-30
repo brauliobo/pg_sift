@@ -1,27 +1,22 @@
 use crate::f2::consts::SIFT_PAG_ENUM_SLOTS;
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::host::sift_dset_filter_pick;
-use crate::scope::store::cfg::maps::{
-    sift_f2s_kept, sift_f2s_measure_cuts, sift_f2s_measure_option,
-};
+use crate::scope::store::cfg::maps::{sift_f2s_kept, sift_f2s_measure_cuts, sift_f2s_measure_option};
 use crate::scope::store::cfg::structs::{
-    CBuildSharedCodecs, CF2Store, CScopeCfgFull, sift_pg_def_map_key, sift_pg_part_dict_load,
-    sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
+    CBuildSharedCodecs, CF2Store, CScopeCfgFull, sift_pg_def_map_key, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
+    sift_pg_slot_phys_direct,
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::meas_exec::{
-    CSiftScopeListMeasures, ListColMetaFfi, ListP1ColFfi, sift_rs_f2b_list_entry_mask,
-    sift_rs_f2b_list_reads, sift_rs_f2b_list_value_leaf, sift_rs_f2b_lists_buckets_match,
-    sift_rs_f2b_lists_from_p1, sift_rs_f2b_lists_infer, sift_rs_f2b_lists_possible,
-    sift_rs_f2b_lists_validate_bind,
+    CSiftScopeListMeasures, ListColMetaFfi, ListP1ColFfi, sift_rs_f2b_list_entry_mask, sift_rs_f2b_list_reads,
+    sift_rs_f2b_list_value_leaf, sift_rs_f2b_lists_buckets_match, sift_rs_f2b_lists_from_p1, sift_rs_f2b_lists_infer,
+    sift_rs_f2b_lists_possible, sift_rs_f2b_lists_validate_bind,
 };
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::sift_pg_w4_cursor_part;
 use crate::scope::store::pg::sift_pg_w4_granule_elems;
-pub(crate) use crate::scope::store::pg::{
-    sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc,
-};
+pub(crate) use crate::scope::store::pg::{sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc};
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::SiftMeasMaskC;
 use core::ffi::{c_char, c_void};
@@ -74,11 +69,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: *const CScopeCfgFull) -> Vec<Li
         for i in 0..ncols {
             let d_ptr = schema_cols.add(i);
             let d = &*d_ptr;
-            let cut = if !cfg.is_null() {
-                sift_f2s_measure_cuts(cfg.cast(), i as i32)
-            } else {
-                ptr::null()
-            };
+            let cut = if !cfg.is_null() { sift_f2s_measure_cuts(cfg.cast(), i as i32) } else { ptr::null() };
             let mut m = ListColMetaFfi {
                 parent: i32::from(d.parent),
                 flags: u32::from(d.flags),
@@ -87,11 +78,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: *const CScopeCfgFull) -> Vec<Li
                 col_type: d.r#type,
                 is_map_key: sift_pg_def_map_key(d_ptr),
                 kept: if !cfg.is_null() {
-                    sift_f2s_kept(
-                        core::ptr::from_ref(store).cast(),
-                        (*cfg).spec.cast(),
-                        i as i32,
-                    )
+                    sift_f2s_kept(core::ptr::from_ref(store).cast(), (*cfg).spec.cast(), i as i32)
                 } else {
                     true
                 },
@@ -127,16 +114,12 @@ unsafe fn bind_lists(cfg: &mut CScopeCfgFull, lists_ptr: *const CSiftScopeListMe
             let m = &lists.entry[i];
             let (avg, cnt) = (usize::from(m.avg_slot), usize::from(m.cnt_slot));
             cfg.meas_leaf[avg] = i32::from(m.val_leaf);
-            let mut fm = CSiftMeasMask {
-                w: cfg.shape.float_meas.w,
-            };
+            let mut fm = CSiftMeasMask { w: cfg.shape.float_meas.w };
             fm.set(u32::from(m.avg_slot));
             cfg.shape.float_meas.w = fm.w;
             cfg.list_slot_mask.set(u32::from(m.avg_slot));
             if m.has_bins != 0 {
-                let mut bm = CSiftMeasMask {
-                    w: cfg.shape.bin_meas.w,
-                };
+                let mut bm = CSiftMeasMask { w: cfg.shape.bin_meas.w };
                 bm.set(u32::from(m.avg_slot));
                 cfg.shape.bin_meas.w = bm.w;
                 cfg.bin_cut[avg] = m.bin_cut;
@@ -161,31 +144,17 @@ pub unsafe extern "C" fn sift_f2s_list_value_leaf(store_ptr: *const CF2Store, le
     unsafe {
         let store = &*store_ptr;
         let cols = build_col_metas(store, ptr::null());
-        sift_rs_f2b_list_value_leaf(
-            opt_slice(cols.as_ptr(), (store.ncols as u32) as usize),
-            leaf,
-        )
+        sift_rs_f2b_list_value_leaf(opt_slice(cols.as_ptr(), (store.ncols as u32) as usize), leaf)
     }
 }
-pub unsafe extern "C" fn sift_f2s_lists_possible(
-    store_ptr: *const CF2Store,
-    cfg_ptr: *const CScopeCfgFull,
-) -> bool {
+pub unsafe extern "C" fn sift_f2s_lists_possible(store_ptr: *const CF2Store, cfg_ptr: *const CScopeCfgFull) -> bool {
     unsafe {
         let (store, cfg) = (&*store_ptr, &*cfg_ptr);
         let cols = build_col_metas(store, cfg_ptr);
-        sift_rs_f2b_lists_possible(
-            !store.spec.parent.is_null(),
-            cfg.shape.nmeas,
-            &cols[..store.ncols as usize],
-        )
+        sift_rs_f2b_lists_possible(!store.spec.parent.is_null(), cfg.shape.nmeas, &cols[..store.ncols as usize])
     }
 }
-pub(crate) unsafe fn sift_f2s_list_reads(
-    store_ptr: *const CF2Store,
-    cfg_ptr: *const CScopeCfgFull,
-    leaf: i32,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_list_reads(store_ptr: *const CF2Store, cfg_ptr: *const CScopeCfgFull, leaf: i32) -> bool {
     unsafe {
         let store = &*store_ptr;
         let cols = build_col_metas(store, cfg_ptr);
@@ -207,12 +176,7 @@ pub(crate) unsafe fn sift_f2s_bind_lists(
         }
         let (store, cfg) = (&*store_ptr, &mut *cfg_ptr);
         let cols = build_col_metas(store, cfg_ptr);
-        if !(sift_rs_f2b_lists_validate_bind(
-            cols.as_ptr(),
-            store.ncols as u32,
-            cfg.shape.nmeas,
-            lists,
-        )) {
+        if !(sift_rs_f2b_lists_validate_bind(cols.as_ptr(), store.ncols as u32, cfg.shape.nmeas, lists)) {
             return false;
         }
         bind_lists(cfg, lists);
@@ -226,10 +190,8 @@ pub(crate) unsafe fn sift_f2s_lists_buckets_match(
 ) -> bool {
     let (store, base, meta) = unsafe { (store_ptr, &*base_ptr, meta_ptr) };
     let cols = unsafe { build_col_metas(store, base_ptr) };
-    let map_n = unsafe {
-        (*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>())
-            .n
-    };
+    let map_n =
+        unsafe { (*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>()).n };
     unsafe {
         sift_rs_f2b_lists_buckets_match(
             !store.spec.parent.is_null(),
@@ -371,10 +333,7 @@ unsafe extern "C" fn list_scan_part_cb(
                     let mut want = vec![false; part_ncols.max(1)];
                     want[pphys as usize] = true;
                     want[ephys as usize] = true;
-                    let cx = crate::f2::scope::store::common::mcxt_create_child(
-                        c"sift list enum scan",
-                        false,
-                    )?;
+                    let cx = crate::f2::scope::store::common::mcxt_create_child(c"sift list enum scan", false)?;
                     let s = &*s;
                     let (ng, pf) = (s.ng, s.phys_first);
                     for off in 0..ng {
@@ -441,9 +400,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
 pub(crate) unsafe fn for_each_matching_list(
     p_ptr: *mut CScopeParts,
     list_mask: CSiftMeasMask,
-    mut f: impl FnMut(
-        &crate::scope::store::state::CSiftScopeListMeasure,
-    ) -> Result<(), sift_host::SiftError>,
+    mut f: impl FnMut(&crate::scope::store::state::CSiftScopeListMeasure) -> Result<(), sift_host::SiftError>,
 ) {
     let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
     if sc.list_meas.is_null() {
@@ -454,10 +411,7 @@ pub(crate) unsafe fn for_each_matching_list(
         crate::pg_result((*p_ptr).rel, || {
             for i in 0..usize::from(lists.n).min(lists.entry.len()) {
                 let m = &lists.entry[i];
-                if !list_mask
-                    .and(mm_from_c(sift_rs_f2b_list_entry_mask(&*m)))
-                    .any()
-                {
+                if !list_mask.and(mm_from_c(sift_rs_f2b_list_entry_mask(&*m))).any() {
                     continue;
                 }
                 f(m)?;

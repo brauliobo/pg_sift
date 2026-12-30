@@ -77,8 +77,7 @@ pub fn eval_arith_pairs(
                 sp -= 1;
                 let a = st[sp];
                 let res = match tok {
-                    ARITH_ADD => f8_add(NanOp::Pl8, NanFoldTable::default(), a, b)
-                        .map_err(|_| ArithErr::Overflow)?,
+                    ARITH_ADD => f8_add(NanOp::Pl8, NanFoldTable::default(), a, b).map_err(|_| ArithErr::Overflow)?,
                     ARITH_SUB => {
                         let v = a - b;
                         if v.is_infinite() && !a.is_infinite() && !b.is_infinite() {
@@ -121,9 +120,7 @@ pub fn unnest_slot_raising(
 ) -> i32 {
     let k = slot - (ncols as i32) - (nel as i32);
     let el = slot - (ncols as i32);
-    let is_elem = el >= 0
-        && (el as usize) < nel
-        && (!has_late_elem || ((late_elem_mask >> (el as u32)) & 1) != 0);
+    let is_elem = el >= 0 && (el as usize) < nel && (!has_late_elem || ((late_elem_mask >> (el as u32)) & 1) != 0);
     let mut col = if slot >= 0 && (slot as usize) < ncols && read_has_err[slot as usize] {
         slot
     } else if is_elem && read_has_err.get(ncols).copied().unwrap_or(false) {
@@ -133,15 +130,7 @@ pub fn unnest_slot_raising(
     };
     if col < 0 && k >= 0 && (k as usize) < derive_ins.len() {
         for &inp in derive_ins[k as usize] {
-            col = unnest_slot_raising(
-                ncols,
-                nel,
-                late_elem_mask,
-                has_late_elem,
-                derive_ins,
-                read_has_err,
-                inp,
-            );
+            col = unnest_slot_raising(ncols, nel, late_elem_mask, has_late_elem, derive_ins, read_has_err, inp);
             if col >= 0 {
                 break;
             }
@@ -153,14 +142,7 @@ pub fn unnest_slot_raising(
 /// Returns whether `slot` holds a non-late value below derive index `below` (`slot_holds`).
 #[inline]
 #[must_use]
-pub fn unnest_slot_holds(
-    ncols: usize,
-    nel: usize,
-    late_elem_mask: u64,
-    on: &[bool],
-    slot: i32,
-    below: i32,
-) -> bool {
+pub fn unnest_slot_holds(ncols: usize, nel: usize, late_elem_mask: u64, on: &[bool], slot: i32, below: i32) -> bool {
     let el = slot - (ncols as i32);
     let j = el - (nel as i32);
     let is_late_el = el >= 0 && (el as usize) < nel && ((late_elem_mask >> (el as u32)) & 1) != 0;
@@ -180,28 +162,14 @@ pub fn unnest_derive_clear(
 ) {
     for (k, flag) in on.iter_mut().enumerate().take(derive_ins.len()) {
         let slot = (ncols + nel + k) as i32;
-        if unnest_slot_raising(
-            ncols,
-            nel,
-            late_elem_mask,
-            has_late_elem,
-            derive_ins,
-            read_has_err,
-            slot,
-        ) >= 0
-        {
+        if unnest_slot_raising(ncols, nel, late_elem_mask, has_late_elem, derive_ins, read_has_err, slot) >= 0 {
             *flag = false;
         }
     }
 }
 
 /// Propagates `on[k]` backwards through derive dependencies (`sift_un_late_row_gate`).
-pub fn unnest_propagate_derive_on(
-    ncols: usize,
-    nel: usize,
-    derive_ins: &[&[i32]],
-    on: &mut [bool],
-) {
+pub fn unnest_propagate_derive_on(ncols: usize, nel: usize, derive_ins: &[&[i32]], on: &mut [bool]) {
     let base = (ncols + nel) as i32;
     let nd = derive_ins.len();
     for k in (0..nd).rev() {
@@ -324,13 +292,7 @@ pub struct UnnestPairBuf {
 
 impl UnnestPairBuf {
     /// Allocates columnar storage for `types.len()` element columns.
-    pub fn new(
-        types: &[u32],
-        widths: &[usize],
-        typids: &[u32],
-        typlen: &[i16],
-        typbyval: &[bool],
-    ) -> Self {
+    pub fn new(types: &[u32], widths: &[usize], typids: &[u32], typlen: &[i16], typbyval: &[bool]) -> Self {
         let nel = types.len();
         let mut data = Vec::with_capacity(nel);
         let mut str_offs = Vec::with_capacity(nel);
@@ -382,13 +344,7 @@ impl UnnestPairBuf {
     }
 
     /// Appends one element pair (`row`, valid mask per col, raw cells / string bytes).
-    pub fn push_row(
-        &mut self,
-        row: u32,
-        col_valid: &[bool],
-        raw_cells: &[&[u8]],
-        str_slices: &[&[u8]],
-    ) {
+    pub fn push_row(&mut self, row: u32, col_valid: &[bool], raw_cells: &[&[u8]], str_slices: &[&[u8]]) {
         let dst = self.n;
         self.n += 1;
         self.pidx[dst] = row;

@@ -39,13 +39,7 @@ pub unsafe fn sift_rs_gsink_parse_next(
             return false;
         }
         let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
-        let step = pgk_parse(
-            gs,
-            true,
-            b.add(cur as usize),
-            row_out.cast(),
-            h32.as_mut_ptr(),
-        );
+        let step = pgk_parse(gs, true, b.add(cur as usize), row_out.cast(), h32.as_mut_ptr());
         *off = cur + step;
         true
     }

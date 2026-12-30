@@ -8,17 +8,15 @@ use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_registe
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::read::{
-    wbuf_decode_row_impl, wbuf_keys_plan_impl, wbuf_load_heads_impl, wbuf_open_impl,
-    wbuf_open_lazy_impl, wbuf_page_dead_list_impl, wbuf_read_lane_impl, wbuf_reader_keys,
+    wbuf_decode_row_impl, wbuf_keys_plan_impl, wbuf_load_heads_impl, wbuf_open_impl, wbuf_open_lazy_impl,
+    wbuf_page_dead_list_impl, wbuf_read_lane_impl, wbuf_reader_keys,
 };
 use crate::wbuf::{
-    INVALID_XID, RawRecC, SIFT_COL_FORMAT_WBUFKEY, SIFT_LANES, SiftCWbufKeysC, SiftCWbufReaderC,
-    SiftCWbufTokenC, SiftSegEntryC, SiftWbufSetStatsC, WbufLaneC, XST_ABORTED, XST_COMMITTED,
-    XST_NONE, XST_OPEN, allocset_cache_try, block_sb, cache_commit_try, cache_create_context_try,
-    cache_register_sets, cbatch_add_try, cbatch_create_try, cbatch_mark_dead_try, cbatch_reset_try,
-    gen_context_create_try, key_block, key_from_tid, mcxt_mem_allocated, page_lsn,
-    read_wbuf_page_try, rel_locator, rel_needs_wal, wbuf_xst_of, xid_advance, xid_follows,
-    xid_follows_or_eq,
+    INVALID_XID, RawRecC, SIFT_COL_FORMAT_WBUFKEY, SIFT_LANES, SiftCWbufKeysC, SiftCWbufReaderC, SiftCWbufTokenC,
+    SiftSegEntryC, SiftWbufSetStatsC, WbufLaneC, XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN, allocset_cache_try,
+    block_sb, cache_commit_try, cache_create_context_try, cache_register_sets, cbatch_add_try, cbatch_create_try,
+    cbatch_mark_dead_try, cbatch_reset_try, gen_context_create_try, key_block, key_from_tid, mcxt_mem_allocated,
+    page_lsn, read_wbuf_page_try, rel_locator, rel_needs_wal, wbuf_xst_of, xid_advance, xid_follows, xid_follows_or_eq,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -161,11 +159,7 @@ pub(crate) unsafe fn wbuf_note_written_impl(index: *mut HostRel, seg_gen: u64) {
     unsafe {
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
-        let w = WrittenEntry {
-            db: loc.db_oid,
-            rel: loc.rel_number,
-            seg_gen,
-        };
+        let w = WrittenEntry { db: loc.db_oid, rel: loc.rel_number, seg_gen };
         BCACHE.with(|cell| {
             let mut c = cell.borrow_mut();
             if c.written.contains(&w) {
@@ -183,26 +177,12 @@ pub(crate) unsafe fn wbuf_note_written_impl(index: *mut HostRel, seg_gen: u64) {
         });
     }
 }
-unsafe fn stamp_same(
-    index: *mut HostRel,
-    hs: usize,
-    page: *mut u8,
-    st: &PageStampC,
-) -> Result<bool, SiftError> {
+unsafe fn stamp_same(index: *mut HostRel, hs: usize, page: *mut u8, st: &PageStampC) -> Result<bool, SiftError> {
     unsafe {
         if page_lsn(page) == st.lsn && rel_needs_wal(index.cast()) {
             return Ok(true);
         }
-        let dead = wbuf_page_dead_list_impl(
-            index,
-            hs,
-            page,
-            0,
-            st.used,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-        )?;
+        let dead = wbuf_page_dead_list_impl(index, hs, page, 0, st.used, ptr::null_mut(), ptr::null_mut(), 0)?;
         Ok(dead == st.dead)
     }
 }
@@ -214,16 +194,7 @@ unsafe fn stamp_dead(
     upto: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = wbuf_page_dead_list_impl(
-            sl.index,
-            sl.hs,
-            page,
-            from,
-            upto,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-        )?;
+        let n = wbuf_page_dead_list_impl(sl.index, sl.hs, page, from, upto, ptr::null_mut(), ptr::null_mut(), 0)?;
         if n == 0 {
             return Ok(());
         }
@@ -268,11 +239,7 @@ unsafe extern "C" fn stamp_page_cb(arg: *mut c_void, blk: u32, page: *mut u8, us
         if sl.n == sl.cap {
             let new_cap = if sl.cap > 0 { 2 * sl.cap } else { 16 };
             let bytes = (new_cap as usize) * size_of::<PageStampC>();
-            let grown = if sl.p.is_null() {
-                pg_alloc(sl.cx, bytes, 8, true)
-            } else {
-                pg_realloc(sl.p.cast(), bytes)
-            };
+            let grown = if sl.p.is_null() { pg_alloc(sl.cx, bytes, 8, true) } else { pg_realloc(sl.p.cast(), bytes) };
             let Ok(ptr_new) = grown else {
                 sl.stale = true;
                 return;
@@ -281,13 +248,7 @@ unsafe extern "C" fn stamp_page_cb(arg: *mut c_void, blk: u32, page: *mut u8, us
             sl.cap = new_cap;
         }
         let slot = &mut *sl.p.add(sl.n as usize);
-        *slot = PageStampC {
-            blk,
-            lsn,
-            used,
-            dead: 0,
-            dpos: ptr::null_mut(),
-        };
+        *slot = PageStampC { blk, lsn, used, dead: 0, dpos: ptr::null_mut() };
         sl.n += 1;
         if stamp_dead(sl, slot, page, 0, used).is_err() {
             sl.stale = true;
@@ -302,11 +263,7 @@ fn fresh_read(
     unsafe {
         crate::core::misc_state::wbuf_xst_forget();
         let arena = gen_context_create_try(c"sift col write buffer records".as_ptr())?;
-        let mut f = Fresh {
-            arena,
-            bytes: 0,
-            held: Vec::with_capacity(256),
-        };
+        let mut f = Fresh { arena, bytes: 0, held: Vec::with_capacity(256) };
         let located = lane.iter().all(|l| l.blk != INVALID_BLOCK_NUMBER);
         if !located {
             wbuf_load_heads_impl(r)?;
@@ -356,9 +313,7 @@ fn fresh_read(
         }
         r.pagefn = None;
         r.pagearg = ptr::null_mut();
-        sift_host::sort::sort_by(&mut f.held[..], &mut |a, b| {
-            a.key.cmp(&b.key).then_with(|| a.seq.cmp(&b.seq))
-        });
+        sift_host::sort::sort_by(&mut f.held[..], &mut |a, b| a.key.cmp(&b.key).then_with(|| a.seq.cmp(&b.seq)));
         Ok(f)
     }
 }
@@ -490,13 +445,7 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
             };
             batch_drop_image(&mut *b);
             set_note(s, h);
-            let rec = RawRecC {
-                tid: h.tid,
-                deleted: false,
-                xmin: h.xmin,
-                payload: h.payload,
-                len: h.len as usize,
-            };
+            let rec = RawRecC { tid: h.tid, deleted: false, xmin: h.xmin, payload: h.payload, len: h.len as usize };
             wbuf_decode_row_impl(r, &rec, &mut row)?;
             cbatch_add_try(b, &row)?;
         }
@@ -509,8 +458,7 @@ fn fresh_stamp(f: &Fresh, w: &mut SiftXWaitC) {
         w.top = INVALID_XID;
         for h in &f.held {
             let bad = (h.xst != XST_COMMITTED && h.xst != XST_OPEN)
-                || (h.xst == XST_OPEN
-                    && !(crate::core::xstamp::sift_xwait_note(w as *mut SiftXWaitC, h.xmin)));
+                || (h.xst == XST_OPEN && !(crate::core::xstamp::sift_xwait_note(w as *mut SiftXWaitC, h.xmin)));
             if bad {
                 w.top = INVALID_XID;
                 return;
@@ -529,15 +477,11 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
     out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let tmp =
-            crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer inserters")?;
+        let tmp = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer inserters")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<u64, SiftError> {
             let r = wbuf_open_impl(index, &*entry, schema, tmp)?;
-            let mut lane = [WbufLaneC {
-                blk: INVALID_BLOCK_NUMBER,
-                pos: 0,
-            }; SIFT_LANES];
+            let mut lane = [WbufLaneC { blk: INVALID_BLOCK_NUMBER, pos: 0 }; SIFT_LANES];
             let f = fresh_read(&mut *r, &mut lane, None)?;
             let mut since = 0u64;
             for h in &f.held {
@@ -567,8 +511,7 @@ unsafe fn batches_read(
     kr: &mut KeyRead,
 ) -> Result<*mut *mut SiftColBatchC, SiftError> {
     unsafe {
-        let tmp =
-            crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
+        let tmp = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<(*mut *mut SiftColBatchC, c_int), SiftError> {
             let r = wbuf_open_impl(index, entry, schema, tmp)?;
@@ -578,10 +521,7 @@ unsafe fn batches_read(
             let mut s: BatchSetC = FromZeros::new_zeroed();
             s.cx = mcxt;
             s.schema = schema;
-            let mut lane = [WbufLaneC {
-                blk: INVALID_BLOCK_NUMBER,
-                pos: 0,
-            }; SIFT_LANES];
+            let mut lane = [WbufLaneC { blk: INVALID_BLOCK_NUMBER, pos: 0 }; SIFT_LANES];
             let f = fresh_read(&mut *r, &mut lane, None)?;
             if !set_fill(&mut s, &mut *r, &f)? {
                 return Err(corrupt_index(format!(
@@ -595,11 +535,7 @@ unsafe fn batches_read(
             if !scan_stamp.is_null() {
                 *scan_stamp = set_stamp(&mut s);
             }
-            *kr = KeyRead {
-                page_recs: (*r).page_recs,
-                read_recs: (*r).read_recs,
-                decoded: f.held.len() as u64,
-            };
+            *kr = KeyRead { page_recs: (*r).page_recs, read_recs: (*r).read_recs, decoded: f.held.len() as u64 };
             Ok((s.b, s.n))
         })();
         drop(_old_mcxt);

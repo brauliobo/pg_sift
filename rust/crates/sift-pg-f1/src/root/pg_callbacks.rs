@@ -1,8 +1,6 @@
 pub(crate) use crate::abi::consts::ROW_EXCLUSIVE_LOCK;
 pub use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-pub use crate::abi::pg_req::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, ERRCODE_WRONG_OBJECT_TYPE,
-};
+pub use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, ERRCODE_WRONG_OBJECT_TYPE};
 pub(crate) use crate::abi::pg_req::{ERRCODE_OBJ_NOT_IN_PREREQ, ERRCODE_UNDEFINED_COLUMN};
 use crate::abi::pg_req::{RootCommand, RootFormat, RootLimit, RootOptions, RootPage, RootRelation};
 use crate::bm25::SiftSegEntry;
@@ -28,19 +26,10 @@ fn pg_emit_msg(
     let mut r = pg_leaf!(RootLimit; i32s_0: 2, i32s_2: code as i32, p0: cm.as_ptr().cast_mut(), p1: cd .as_ref() .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut()), p2: ch .as_ref() .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut()), b0: is_error);
     unsafe { r.try_call() }
 }
-pub(crate) fn pg_notice(
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> Result<(), SiftError> {
+pub(crate) fn pg_notice(msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     pg_emit_msg(false, 0, msg, detail, hint)
 }
-pub fn pg_error(
-    code: u32,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> Result<(), SiftError> {
+pub fn pg_error(code: u32, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     pg_emit_msg(true, code, msg, detail, hint)
 }
 pub(crate) unsafe fn pg_corrupt(index: *mut HostRel, msg: &str) -> Result<(), SiftError> {
@@ -119,20 +108,7 @@ pub(crate) unsafe fn dir_read_snap(
     kind: i32,
     scope: bool,
     plain_segs: bool,
-) -> Result<
-    (
-        *mut c_void,
-        *const SiftSegEntry,
-        c_int,
-        u32,
-        u32,
-        u64,
-        c_int,
-        u32,
-        *const c_void,
-    ),
-    SiftError,
-> {
+) -> Result<(*mut c_void, *const SiftSegEntry, c_int, u32, u32, u64, c_int, u32, *const c_void), SiftError> {
     let snap = unsafe {
         sift_pg_base::pg::pg_try_call(|| match kind {
             0 => crate::store::abi::sift_dir_read(rel),
@@ -151,11 +127,7 @@ pub(crate) unsafe fn dir_read_snap(
         return Ok((ptr::null_mut(), ptr::null(), 0, 0, 0, 0, 0, 0, ptr::null()));
     }
     let s = unsafe { &*snap };
-    let chain0 = if s.nchain > 0 {
-        unsafe { *s.chain }
-    } else {
-        sift_abi::pg::INVALID_BLOCK_NUMBER
-    };
+    let chain0 = if s.nchain > 0 { unsafe { *s.chain } } else { sift_abi::pg::INVALID_BLOCK_NUMBER };
     Ok((
         snap.cast(),
         unsafe { s.segs_ptr().cast() },
@@ -181,17 +153,8 @@ pub(crate) unsafe fn f1_limit_get(name: *const c_char, def: i64) -> i64 {
     };
     r.i64s_1
 }
-pub(crate) unsafe fn f1_log_string_overflow_rs(
-    id: c_int,
-    attno: c_int,
-    path: *const c_char,
-    budget: i64,
-) {
-    let p_str = if path.is_null() {
-        ""
-    } else {
-        unsafe { CStr::from_ptr(path) }.to_str().unwrap_or("")
-    };
+pub(crate) unsafe fn f1_log_string_overflow_rs(id: c_int, attno: c_int, path: *const c_char, budget: i64) {
+    let p_str = if path.is_null() { "" } else { unsafe { CStr::from_ptr(path) }.to_str().unwrap_or("") };
     let sep = if p_str.is_empty() { "" } else { " path " };
     let msg = format!(
         "sift_col: leaf {id} (attribute {attno}{sep}{p_str}) holds strings over {budget} bytes; the rest stay in the heap"
@@ -209,16 +172,8 @@ pub(crate) unsafe fn mcxt_create(
 ) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         crate::pg::pg_try_call(|| {
-            let p = if parent.is_null() {
-                crate::pg::mcxt_current()
-            } else {
-                parent
-            };
-            let (init, max) = if small {
-                (1024, 8192)
-            } else {
-                (8192, 8 * 1024 * 1024)
-            };
+            let p = if parent.is_null() { crate::pg::mcxt_current() } else { parent };
+            let (init, max) = if small { (1024, 8192) } else { (8192, 8 * 1024 * 1024) };
             crate::pg::server::AllocSetContextCreateInternal(p, name.as_ptr(), 0, init, max)
         })
     }
@@ -227,27 +182,18 @@ pub(crate) unsafe fn mcxt_create_mem(
     parent: *mut HostMemCtx,
     name: &'static CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe {
-        crate::pg::pg_try_call(|| {
-            crate::bm25::bm25::sift_mem_allocset_create(parent, name.as_ptr())
-        })
-    }
+    unsafe { crate::pg::pg_try_call(|| crate::bm25::bm25::sift_mem_allocset_create(parent, name.as_ptr())) }
 }
 pub(crate) unsafe fn mcxt_create_cache(name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         crate::pg::pg_try_call(|| {
-            crate::bm25::bm25::sift_cache_create_context_in(
-                crate::pg::mcxt_current(),
-                name.as_ptr(),
-            )
+            crate::bm25::bm25::sift_cache_create_context_in(crate::pg::mcxt_current(), name.as_ptr())
         })
     }
 }
 pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
     if !cx.is_null() {
-        let _ = unsafe {
-            crate::pg::pg_try_call(|| sift_pg_base::abi::externs::MemoryContextDelete(cx))
-        };
+        let _ = unsafe { crate::pg::pg_try_call(|| sift_pg_base::abi::externs::MemoryContextDelete(cx)) };
     }
 }
 pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
@@ -280,14 +226,9 @@ pub(crate) unsafe fn list_at(lst: *const PgList, idx: i32) -> *mut sift_abi::PgN
     unsafe { sift_pg_base::pg::ast::list_nth(lst.cast(), idx as usize) }.unwrap_or(ptr::null_mut())
 }
 #[inline]
-pub(crate) unsafe fn list_pair(
-    lst: *const PgList,
-) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode) {
+pub(crate) unsafe fn list_pair(lst: *const PgList) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode) {
     let mut it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(lst.cast()) };
-    (
-        it.next().unwrap_or(ptr::null_mut()),
-        it.next().unwrap_or(ptr::null_mut()),
-    )
+    (it.next().unwrap_or(ptr::null_mut()), it.next().unwrap_or(ptr::null_mut()))
 }
 pub(crate) unsafe fn list_member_oid(lst: *mut PgList, oid: u32) -> bool {
     unsafe { crate::pg::externs::list_member_oid(lst.cast(), oid) }
@@ -322,15 +263,9 @@ pub unsafe fn index_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError>
 pub unsafe fn relation_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
     unsafe { crate::pg::pg_try_call(|| crate::pg::externs::relation_close(rel, lock)) }
 }
-pub(crate) unsafe fn relation_open(
-    oid: u32,
-    lock: i32,
-    must_exist: bool,
-) -> Result<*mut HostRel, SiftError> {
+pub(crate) unsafe fn relation_open(oid: u32, lock: i32, must_exist: bool) -> Result<*mut HostRel, SiftError> {
     let oid = if must_exist {
-        crate::common::host_out(0u32, |o, eb| unsafe {
-            sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, o, eb)
-        })?
+        crate::common::host_out(0u32, |o, eb| unsafe { sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, o, eb) })?
     } else {
         oid
     };
@@ -340,18 +275,12 @@ pub(crate) unsafe fn try_relation_open(oid: u32, lock: i32) -> Result<*mut HostR
     unsafe { crate::pg::pg_try_call(|| crate::pg::externs::try_relation_open(oid, lock)) }
 }
 pub(crate) unsafe fn col_open_inspect(oid: u32) -> Result<*mut HostRel, SiftError> {
-    unsafe {
-        crate::pg::pg_try_call(|| {
-            crate::maint::maintenance_exports::sift_col_open_inspect(oid, ptr::null_mut())
-        })
-    }
+    unsafe { crate::pg::pg_try_call(|| crate::maint::maintenance_exports::sift_col_open_inspect(oid, ptr::null_mut())) }
 }
 pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
-    let p = unsafe {
-        crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 0, zero, &mut eb)
-    };
+    let p = unsafe { crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 0, zero, &mut eb) };
     if p.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
@@ -359,9 +288,7 @@ pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError>
 }
 pub(crate) unsafe fn repalloc(p: *mut c_void, bytes: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
-    let out = unsafe {
-        sift_pg_base::c::sift_host_realloc(p.cast(), ptr::null_mut(), bytes.max(1), &mut eb)
-    };
+    let out = unsafe { sift_pg_base::c::sift_host_realloc(p.cast(), ptr::null_mut(), bytes.max(1), &mut eb) };
     if out.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
@@ -374,9 +301,7 @@ pub unsafe fn pfree<T>(p: *mut T) {
 }
 pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
     unsafe {
-        crate::pg::pg_try_call(|| {
-            crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s)
-        })
+        crate::pg::pg_try_call(|| crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s))
     }
 }
 pub unsafe extern "C" fn sift_rs_f1a3_cb(
@@ -402,11 +327,7 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
             12 => super::tomblog::tl_unpin_impl(u as u32),
             13 => super::rowkey::dead_share_reset_impl(),
             15 => {
-                return u64::from(super::tombstone_vacuum::drop_keep_cb_rs(
-                    a.cast(),
-                    b,
-                    u != 0,
-                ));
+                return u64::from(super::tombstone_vacuum::drop_keep_cb_rs(a.cast(), b, u != 0));
             }
             17 => return u64::from(super::rowkey::dead_share_push_impl(u)),
             _ => (),
@@ -439,11 +360,7 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
                     super::tombstone_vacuum::dead_keys_write_rs(a.cast())?;
                     0
                 }
-                16 => u64::from(super::tombstone_vacuum::drop_dv_cb_rs(
-                    a.cast(),
-                    b,
-                    u as u32,
-                )?),
+                16 => u64::from(super::tombstone_vacuum::drop_dv_cb_rs(a.cast(), b, u as u32)?),
                 20 => {
                     super::pg_verify::vfy_step_store(a)?;
                     0
@@ -494,7 +411,6 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
     }
 }
 pub(crate) fn attribute_name(oid: u32, att: i16) -> Result<*mut c_void, SiftError> {
-    let req =
-        unsafe { pg_leaf!(RootFormat; i32s_0: 1, u32s_0: oid, i32s_2: i32::from(att)).try_run()? };
+    let req = unsafe { pg_leaf!(RootFormat; i32s_0: 1, u32s_0: oid, i32s_2: i32::from(att)).try_run()? };
     Ok(req.p1)
 }

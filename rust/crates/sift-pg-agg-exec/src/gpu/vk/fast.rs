@@ -1,6 +1,6 @@
 use crate::gpu::vk::abi::{
-    FAST_CACHE, FAST_NSC, FastShape, SIFT_VK_ACT_WORDS, SIFT_VK_CF_ALL_VALID, SiftVk, SiftVkJob,
-    VK_NULL, VK_SUCCESS, VkHandle, VkSpecializationInfo, VkSpecializationMapEntry,
+    FAST_CACHE, FAST_NSC, FastShape, SIFT_VK_ACT_WORDS, SIFT_VK_CF_ALL_VALID, SiftVk, SiftVkJob, VK_NULL, VK_SUCCESS,
+    VkHandle, VkSpecializationInfo, VkSpecializationMapEntry,
 };
 use crate::gpu::vk::mem::fail;
 use core::ptr;
@@ -50,11 +50,7 @@ pub unsafe extern "C" fn sift_vk_job_is_fast(job: *const SiftVkJob, shared_bytes
 fn make_fast_pipeline(vk: &mut SiftVk, pl: usize, sc: &[u32; FAST_NSC]) -> VkHandle {
     let mut map = [VkSpecializationMapEntry::default(); FAST_NSC];
     for (i, m) in map.iter_mut().enumerate() {
-        *m = VkSpecializationMapEntry {
-            constant_id: i as u32,
-            offset: (i * 4) as u32,
-            size: 4,
-        };
+        *m = VkSpecializationMapEntry { constant_id: i as u32, offset: (i * 4) as u32, size: 4 };
     }
     let si = VkSpecializationInfo {
         map_entry_count: FAST_NSC as u32,
@@ -86,8 +82,7 @@ pub fn fast_pipeline(vk: &mut SiftVk, pl: usize, fs: &FastShape) -> VkHandle {
         let take = match victim_idx {
             None => true,
             Some(vi) => {
-                vk.fast[i].pipe.is_null()
-                    || (!vk.fast[vi].pipe.is_null() && vk.fast[i].used < vk.fast[vi].used)
+                vk.fast[i].pipe.is_null() || (!vk.fast[vi].pipe.is_null() && vk.fast[i].used < vk.fast[vi].used)
             }
         };
         if take {

@@ -1,8 +1,7 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    ExprState, IndexFetchTableData, PathKey, PathTarget, PlanState, ScanKeyData, ScopeSpec,
-    SiftKeyMap, SiftScopeExecStats, SiftScopeInputLayout, SiftScopeShape, Tuplesortstate,
-    Tuplestorestate,
+    ExprState, IndexFetchTableData, PathKey, PathTarget, PlanState, ScanKeyData, ScopeSpec, SiftKeyMap,
+    SiftScopeExecStats, SiftScopeInputLayout, SiftScopeShape, Tuplesortstate, Tuplestorestate,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {

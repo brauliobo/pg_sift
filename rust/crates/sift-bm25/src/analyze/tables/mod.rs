@@ -17,21 +17,13 @@ pub(crate) use cp_stage1::SIFT_CP_STAGE1;
 #[inline]
 pub(crate) fn fold_rec(idx: usize) -> u16 {
     const HALF: usize = 8883;
-    if idx < HALF {
-        fold_recs_lo::SIFT_FOLD_RECS_LO[idx]
-    } else {
-        fold_recs_hi::SIFT_FOLD_RECS_HI[idx - HALF]
-    }
+    if idx < HALF { fold_recs_lo::SIFT_FOLD_RECS_LO[idx] } else { fold_recs_hi::SIFT_FOLD_RECS_HI[idx - HALF] }
 }
 
 #[inline]
 pub(crate) fn cp_stage2(idx: usize) -> u16 {
     const HALF: usize = 16640;
-    if idx < HALF {
-        cp_stage2_lo::SIFT_CP_STAGE2_LO[idx]
-    } else {
-        cp_stage2_hi::SIFT_CP_STAGE2_HI[idx - HALF]
-    }
+    if idx < HALF { cp_stage2_lo::SIFT_CP_STAGE2_LO[idx] } else { cp_stage2_hi::SIFT_CP_STAGE2_HI[idx - HALF] }
 }
 
 #[inline]

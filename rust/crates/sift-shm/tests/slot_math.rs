@@ -2,9 +2,9 @@
 
 use sift_shm::RelFileLocator;
 use sift_shm::slot_math::{
-    DHASH_INIT_BUCKETS, DHASH_MAX_BUCKETS, DHashLayout, LeasePoolWord, RETIRED_SLOTS,
-    dhash_bucket_idx, dhash_next_nbuckets, dhash_shard_idx, fast_intent_lock_key,
-    lease_claim_shard, lease_probe_slot, retired_hash64, retired_shard_of, retired_slot_index,
+    DHASH_INIT_BUCKETS, DHASH_MAX_BUCKETS, DHashLayout, LeasePoolWord, RETIRED_SLOTS, dhash_bucket_idx,
+    dhash_next_nbuckets, dhash_shard_idx, fast_intent_lock_key, lease_claim_shard, lease_probe_slot, retired_hash64,
+    retired_shard_of, retired_slot_index,
 };
 
 #[test]

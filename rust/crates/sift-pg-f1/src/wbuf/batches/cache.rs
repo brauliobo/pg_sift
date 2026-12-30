@@ -10,19 +10,8 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
     out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
     let mut kr = KeyRead::default();
-    let b = unsafe {
-        batches_read(
-            index,
-            &*entry,
-            schema,
-            ptr::null(),
-            mcxt,
-            &mut *n,
-            stamp,
-            ptr::null_mut(),
-            &mut kr,
-        )?
-    };
+    let b =
+        unsafe { batches_read(index, &*entry, schema, ptr::null(), mcxt, &mut *n, stamp, ptr::null_mut(), &mut kr)? };
     *out = b;
     Ok(())
 }
@@ -69,11 +58,7 @@ fn set_victim() -> *mut BatchSetC {
 #[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_oldest")]
 pub extern "C" fn sets_cache_oldest(_ctx: *mut c_void) -> u64 {
     let s = set_victim();
-    if s.is_null() {
-        u64::MAX
-    } else {
-        unsafe { (*s).used }
-    }
+    if s.is_null() { u64::MAX } else { unsafe { (*s).used } }
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_evict")]
 pub extern "C" fn sets_cache_evict(_ctx: *mut c_void) -> bool {
@@ -101,14 +86,10 @@ unsafe fn set_new(
     unsafe {
         let need_init = BCACHE.with(|c| c.borrow().sets_cxt.is_null());
         if need_init {
-            let cxt =
-                ensure_wbuf_cache_cxt(c"sift cache write buffer batches", cache_register_sets)?;
+            let cxt = ensure_wbuf_cache_cxt(c"sift cache write buffer batches", cache_register_sets)?;
             BCACHE.with(|c| c.borrow_mut().sets_cxt = cxt);
         }
-        let cx = allocset_cache_try(
-            ptr::null_mut(),
-            c"sift cache write buffer batch set".as_ptr(),
-        )?;
+        let cx = allocset_cache_try(ptr::null_mut(), c"sift cache write buffer batch set".as_ptr())?;
         let s = pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? as *mut BatchSetC;
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
@@ -127,10 +108,7 @@ unsafe fn set_new(
         sr.serial = serial;
         sr.dirver = dirver;
         for l in 0..SIFT_LANES {
-            sr.lane[l] = WbufLaneC {
-                blk: INVALID_BLOCK_NUMBER,
-                pos: 0,
-            };
+            sr.lane[l] = WbufLaneC { blk: INVALID_BLOCK_NUMBER, pos: 0 };
             sr.stamp[l].cx = cx;
         }
         Ok(s)
@@ -144,31 +122,13 @@ unsafe fn stamp_new_dead(
     dk: &mut Vec<u64>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let n = wbuf_page_dead_list_impl(
-            index,
-            sl.hs,
-            page,
-            0,
-            st.used,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-        )?;
+        let n = wbuf_page_dead_list_impl(index, sl.hs, page, 0, st.used, ptr::null_mut(), ptr::null_mut(), 0)?;
         if n < st.dead {
             return Ok(false);
         }
         let mut pos = vec![0u32; (n as usize).max(1)];
         let mut key = vec![0u64; (n as usize).max(1)];
-        let _ = wbuf_page_dead_list_impl(
-            index,
-            sl.hs,
-            page,
-            0,
-            st.used,
-            pos.as_mut_ptr(),
-            key.as_mut_ptr(),
-            n,
-        )?;
+        let _ = wbuf_page_dead_list_impl(index, sl.hs, page, 0, st.used, pos.as_mut_ptr(), key.as_mut_ptr(), n)?;
         let mut old = 0u32;
         for i in 0..(n as usize) {
             if old < st.dead {
@@ -202,15 +162,8 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut sift_abi::HostRel) -> Result
         for l in 0..SIFT_LANES {
             let sl = &mut s.stamp[l];
             let hs = sl.hs;
-            let sl_ro = StampListC {
-                index: sl.index,
-                hs: sl.hs,
-                cx: sl.cx,
-                p: sl.p,
-                n: sl.n,
-                cap: sl.cap,
-                stale: sl.stale,
-            };
+            let sl_ro =
+                StampListC { index: sl.index, hs: sl.hs, cx: sl.cx, p: sl.p, n: sl.n, cap: sl.cap, stale: sl.stale };
             for i in 0..(sl.n as usize) {
                 let st = &mut *sl.p.add(i);
                 let lsn = read_wbuf_page_try(index, st.blk, s.seg_gen, page.as_mut_ptr())?;
@@ -345,15 +298,13 @@ unsafe fn cwbuf_batches_shared_impl(
 ) -> Result<*mut *mut SiftColBatchC, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let tmp =
-            crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
+        let tmp = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<*mut BatchSetC, SiftError> {
             let r = wbuf_open_lazy_impl(index, entry, schema, tmp)?;
             let mut s = set_kept_for(index, entry);
             if !s.is_null() {
-                let mismatch =
-                    (*s).schema_hash != (*schema).hash || ((*s).refs > 0 && (*s).schema != schema);
+                let mismatch = (*s).schema_hash != (*schema).hash || ((*s).refs > 0 && (*s).schema != schema);
                 if mismatch {
                     set_drop(s);
                     s = ptr::null_mut();
@@ -455,14 +406,10 @@ unsafe fn cwbuf_batches_shared_impl(
         }
         *n_out = sr.n;
         if !tok.is_null() {
-            *tok = SiftCWbufTokenC {
-                serial: sr.serial,
-                fills: sr.fills,
-            };
+            *tok = SiftCWbufTokenC { serial: sr.serial, fills: sr.fills };
         }
         let nb = sr.n.max(0) as usize;
-        let out = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
-            as *mut *mut SiftColBatchC;
+        let out = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
         if nb > 0 {
             sift_pg_base::guard::copy_opt(sr.b, out, nb);
         }
@@ -512,25 +459,20 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
             || !set_kept_for(index, eref).is_null()
             || BCACHE.with(|cell| {
                 let c = cell.borrow();
-                c.written.iter().any(|w| {
-                    w.seg_gen == eref.r#gen && w.rel == loc.rel_number && w.db == loc.db_oid
-                })
+                c.written.iter().any(|w| w.seg_gen == eref.r#gen && w.rel == loc.rel_number && w.db == loc.db_oid)
             });
         if !read_whole {
             let found_kr = BCACHE.with(|cell| {
                 let c = cell.borrow();
                 c.key_reads
                     .iter()
-                    .find(|k| {
-                        k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid
-                    })
+                    .find(|k| k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid)
                     .copied()
             });
             if let Some(k) = found_kr {
                 read_whole = k.spent + k.last >= k.recs;
             } else {
-                let tmp =
-                    crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer plan")?;
+                let tmp = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer plan")?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
                 let plan_res = (|| -> Result<bool, SiftError> {
                     let r = wbuf_open_impl(index, eref, schema, tmp)?;
@@ -544,33 +486,20 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
             }
         }
         if read_whole {
-            let b =
-                cwbuf_batches_shared_impl(index, eref, schema, dirver, mcxt, &mut *n, tok, stamp)?;
+            let b = cwbuf_batches_shared_impl(index, eref, schema, dirver, mcxt, &mut *n, tok, stamp)?;
             *out = b;
             return Ok(());
         }
         *partial = true;
         let mut kr = KeyRead::default();
-        let b = batches_read(
-            index,
-            eref,
-            schema,
-            keys,
-            mcxt,
-            &mut *n,
-            ptr::null_mut(),
-            stamp,
-            &mut kr,
-        )?;
+        let b = batches_read(index, eref, schema, keys, mcxt, &mut *n, ptr::null_mut(), stamp, &mut kr)?;
         crate::host::sift_cwbuf_decoded_note(index, eref.r#gen, kr.decoded);
         BCACHE.with(|cell| {
             let mut c = cell.borrow_mut();
             let idx = c
                 .key_reads
                 .iter()
-                .position(|k| {
-                    k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid
-                })
+                .position(|k| k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid)
                 .unwrap_or_else(|| {
                     let mut best = 0usize;
                     for i in 1..KEY_READS {

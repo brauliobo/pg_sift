@@ -23,11 +23,7 @@ pub unsafe fn sift_rs_f1_inspect_dir_summary(
 ) {
     unsafe {
         let mut sum = CF1DirSummary {
-            maint_failures: if is_table {
-                0
-            } else {
-                meta_flags & SIFT_META_FAILURES_MASK
-            },
+            maint_failures: if is_table { 0 } else { meta_flags & SIFT_META_FAILURES_MASK },
             ..CF1DirSummary::default()
         };
         if nsegs > 0 && !segs.is_null() {
@@ -53,11 +49,7 @@ pub fn sift_rs_f1_inspect_progress_total(segs: &[CSiftSegEntry], nsegs: i32, pro
     if nsegs <= 0 || segs.is_empty() {
         return 0;
     }
-    let want = if promote {
-        SiftSegKind::WbufSealed as u8
-    } else {
-        SiftSegKind::Immutable as u8
-    };
+    let want = if promote { SiftSegKind::WbufSealed as u8 } else { SiftSegKind::Immutable as u8 };
     let slice = segs;
     slice.iter().filter(|e| e.kind == want).count() as i64
 }

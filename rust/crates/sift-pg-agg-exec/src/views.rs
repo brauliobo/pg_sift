@@ -3,9 +3,7 @@
 //! Constructing a view from a raw C-ABI struct is the `unsafe` trust boundary;
 //! all slice accessors and element queries on the resulting view are safe Rust.
 
-use crate::abi::vec::{
-    CSiftBatchSel, CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DICT32, SVEC_I32,
-};
+use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DICT32, SVEC_I32};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
 pub use sift_vec::sel_iter::SelActiveIter;
@@ -88,10 +86,7 @@ impl<'a> VecView<'a> {
     /// valid for `raw.len` elements of `raw.r#type`.
     #[inline]
     pub unsafe fn new(raw: &'a CSiftVec) -> Self {
-        Self {
-            raw,
-            len: usize::from(raw.len),
-        }
+        Self { raw, len: usize::from(raw.len) }
     }
 
     /// Creates a view with an explicit logical length `len`.
@@ -174,8 +169,7 @@ impl<'a> VecView<'a> {
 
     #[inline]
     pub fn is_nan(&self, r: usize) -> bool {
-        self.nan()
-            .is_some_and(|words| ((words[r >> 6] >> (r & 63)) & 1) != 0)
+        self.nan().is_some_and(|words| ((words[r >> 6] >> (r & 63)) & 1) != 0)
     }
 
     #[inline]
@@ -329,10 +323,7 @@ impl<'a> VecViewMut<'a> {
 
     #[inline]
     pub fn as_view(&self) -> VecView<'_> {
-        VecView {
-            raw: self.raw,
-            len: self.len,
-        }
+        VecView { raw: self.raw, len: self.len }
     }
 
     #[inline]
@@ -536,29 +527,17 @@ impl<'a> PipeView<'a> {
 
     #[inline]
     pub const fn nslots(&self) -> usize {
-        if self.raw.nslots > 0 {
-            self.raw.nslots as usize
-        } else {
-            0
-        }
+        if self.raw.nslots > 0 { self.raw.nslots as usize } else { 0 }
     }
 
     #[inline]
     pub const fn nfact(&self) -> usize {
-        if self.raw.nfact > 0 {
-            self.raw.nfact as usize
-        } else {
-            0
-        }
+        if self.raw.nfact > 0 { self.raw.nfact as usize } else { 0 }
     }
 
     #[inline]
     pub const fn ndims(&self) -> usize {
-        if self.raw.ndims > 0 {
-            self.raw.ndims as usize
-        } else {
-            0
-        }
+        if self.raw.ndims > 0 { self.raw.ndims as usize } else { 0 }
     }
 
     #[inline]

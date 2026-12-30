@@ -148,9 +148,7 @@ pub struct GCacheCore<Gb, Pin, Entry, Off, Bytes, F8, Blk> {
     b_lru: VecDeque<BlockCacheKey>,
 }
 
-impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> Default
-    for GCacheCore<Gb, Pin, Entry, Off, Bytes, F8, Blk>
-{
+impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> Default for GCacheCore<Gb, Pin, Entry, Off, Bytes, F8, Blk> {
     fn default() -> Self {
         Self::new()
     }
@@ -216,11 +214,7 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
         &mut self,
         pred: impl Fn(&GranuleCacheKey, &GranuleSlot<Gb, Pin, Entry>) -> bool,
     ) -> Vec<GranuleSlot<Gb, Pin, Entry>> {
-        let keys: Vec<GranuleCacheKey> = self
-            .g_map
-            .iter()
-            .filter_map(|(k, v)| pred(k, v).then_some(*k))
-            .collect();
+        let keys: Vec<GranuleCacheKey> = self.g_map.iter().filter_map(|(k, v)| pred(k, v).then_some(*k)).collect();
         keys.into_iter().filter_map(|k| self.g_remove(&k)).collect()
     }
 
@@ -228,17 +222,10 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
 
     #[must_use]
     pub fn f_oldest_tick(&self) -> u64 {
-        self.f_lru
-            .front()
-            .and_then(|k| self.f_map.get(k))
-            .map_or(u64::MAX, |s| s.tick)
+        self.f_lru.front().and_then(|k| self.f_map.get(k)).map_or(u64::MAX, |s| s.tick)
     }
 
-    pub fn f_touch_get(
-        &mut self,
-        key: &FrameCacheKey,
-        tick: u64,
-    ) -> Option<FrameSlot<Off, Bytes, F8>>
+    pub fn f_touch_get(&mut self, key: &FrameCacheKey, tick: u64) -> Option<FrameSlot<Off, Bytes, F8>>
     where
         Off: Copy,
         Bytes: Copy,
@@ -276,10 +263,7 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
         evicted
     }
 
-    pub fn f_insert(
-        &mut self,
-        slot: FrameSlot<Off, Bytes, F8>,
-    ) -> Option<FrameSlot<Off, Bytes, F8>> {
+    pub fn f_insert(&mut self, slot: FrameSlot<Off, Bytes, F8>) -> Option<FrameSlot<Off, Bytes, F8>> {
         let key = slot.key;
         let prev = self.f_remove(&key);
         self.f_cached_bytes += slot.bytes;
@@ -301,11 +285,7 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
         &mut self,
         pred: impl Fn(&FrameCacheKey, &FrameSlot<Off, Bytes, F8>) -> bool,
     ) -> Vec<FrameSlot<Off, Bytes, F8>> {
-        let keys: Vec<FrameCacheKey> = self
-            .f_map
-            .iter()
-            .filter_map(|(k, v)| pred(k, v).then_some(*k))
-            .collect();
+        let keys: Vec<FrameCacheKey> = self.f_map.iter().filter_map(|(k, v)| pred(k, v).then_some(*k)).collect();
         keys.into_iter().filter_map(|k| self.f_remove(&k)).collect()
     }
 
@@ -313,10 +293,7 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
 
     #[must_use]
     pub fn b_oldest_tick(&self) -> u64 {
-        self.b_lru
-            .front()
-            .and_then(|k| self.b_map.get(k))
-            .map_or(u64::MAX, |s| s.tick)
+        self.b_lru.front().and_then(|k| self.b_map.get(k)).map_or(u64::MAX, |s| s.tick)
     }
 
     pub fn b_touch_get(&mut self, key: &BlockCacheKey, tick: u64) -> Option<Blk>
@@ -358,15 +335,8 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
         out
     }
 
-    pub fn b_drain_matching(
-        &mut self,
-        pred: impl Fn(&BlockCacheKey, &BlockSlot<Blk>) -> bool,
-    ) -> Vec<BlockSlot<Blk>> {
-        let keys: Vec<BlockCacheKey> = self
-            .b_map
-            .iter()
-            .filter_map(|(k, v)| pred(k, v).then_some(*k))
-            .collect();
+    pub fn b_drain_matching(&mut self, pred: impl Fn(&BlockCacheKey, &BlockSlot<Blk>) -> bool) -> Vec<BlockSlot<Blk>> {
+        let keys: Vec<BlockCacheKey> = self.b_map.iter().filter_map(|(k, v)| pred(k, v).then_some(*k)).collect();
         keys.into_iter().filter_map(|k| self.b_remove(&k)).collect()
     }
 }
@@ -388,11 +358,7 @@ impl<H> Default for PagePdelLru<H> {
 impl<H> PagePdelLru<H> {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-            lru: VecDeque::new(),
-            bytes: 0,
-        }
+        Self { entries: HashMap::new(), lru: VecDeque::new(), bytes: 0 }
     }
 
     #[must_use]
@@ -416,13 +382,7 @@ impl<H> PagePdelLru<H> {
 
     /// Inserts `(key, handle, entry_bytes)`, then evicts oldest entries while
     /// `self.bytes > limit && self.lru.len() > 1`. Returns evicted handles.
-    pub fn insert_within_budget(
-        &mut self,
-        key: (u64, u32),
-        handle: H,
-        entry_bytes: usize,
-        limit: usize,
-    ) -> Vec<H> {
+    pub fn insert_within_budget(&mut self, key: (u64, u32), handle: H, entry_bytes: usize, limit: usize) -> Vec<H> {
         let mut evicted = Vec::new();
         if let Some((old_h, old_b)) = self.entries.remove(&key) {
             self.bytes = self.bytes.saturating_sub(old_b);

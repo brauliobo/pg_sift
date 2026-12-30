@@ -16,9 +16,8 @@ use crate::common::{CSiftProjVisIn, TransactionIdDidCommit, pfree};
 use crate::consts::{SIFT_PART_ID_ANY, SIFT_VIS_PART_SETTLED_DV};
 use crate::leaf::pg::CF2Batch;
 use crate::leaf::pg_req::{
-    cbs_ext, expr, f2_cur_mcxt, f2_palloc_in, scan, sift_f2as_interrupts, sift_f2as_invariant,
-    sift_f2as_key_set, sift_f2as_row, sift_f2as_select_entry, sift_f2as_snapshot,
-    sift_f2as_time_window,
+    cbs_ext, expr, f2_cur_mcxt, f2_palloc_in, scan, sift_f2as_interrupts, sift_f2as_invariant, sift_f2as_key_set,
+    sift_f2as_row, sift_f2as_select_entry, sift_f2as_snapshot, sift_f2as_time_window,
 };
 use crate::preagg::core::abi::CSiftAggProjHost;
 pub use crate::proj::ctx::*;
@@ -43,9 +42,7 @@ use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_vis_class;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_ndead;
-use sift_pg_f2_storage::storage::part::vis::{
-    sift_vis_part_class, sift_vis_part_inserts_settled, sift_vis_snap_xmin,
-};
+use sift_pg_f2_storage::storage::part::vis::{sift_vis_part_class, sift_vis_part_inserts_settled, sift_vis_snap_xmin};
 unsafe fn f2as_excl_part_vis(
     h: &CSiftAggProjHost,
     d: &CSiftPartDesc,
@@ -106,11 +103,7 @@ unsafe fn f2as_excl_part_vis(
         }
         if vin.inserts_settled && vin.heap_host && !sort_kind && !heard && vin.has_envelope {
             let (st, vr_out) = crate::leaf::pg_req::try_pg_err(err, || {
-                crate::stats::colstat::sift_agg_vis_part_all_visible(
-                    vis.cast(),
-                    h.heap,
-                    (&raw const *d).cast(),
-                )
+                crate::stats::colstat::sift_agg_vis_part_all_visible(vis.cast(), h.heap, (&raw const *d).cast())
             });
             if let (SiftStatus::Ok, Some(vr)) = (st, vr_out) {
                 vin.dirty_vm = !vr;
@@ -160,25 +153,16 @@ pub unsafe fn sift_r3_pg_host_base_build(
             ptr::null_mut()
         };
         let mut str_r_ptr1: *mut u8 = core::ptr::null_mut();
-        if scan::sift_pg_f2scan_f2_staged_index(
-            staged.cast(),
-            (&raw mut str_r_ptr1).cast(),
-            nstaged,
-            err,
-        ) != SiftStatus::Ok
+        if scan::sift_pg_f2scan_f2_staged_index(staged.cast(), (&raw mut str_r_ptr1).cast(), nstaged, err)
+            != SiftStatus::Ok
         {
             return;
         }
         let staged_px = str_r_ptr1;
         let heard = if !h.heap.is_null() && !sort_kind {
             let mut hr_flag0: bool = Default::default();
-            if scan::sift_pg_f2scan_f2_deletes_heard(
-                h.rel.cast(),
-                h.heap.cast(),
-                h.snap.cast(),
-                &raw mut hr_flag0,
-                err,
-            ) != SiftStatus::Ok
+            if scan::sift_pg_f2scan_f2_deletes_heard(h.rel.cast(), h.heap.cast(), h.snap.cast(), &raw mut hr_flag0, err)
+                != SiftStatus::Ok
             {
                 return;
             }
@@ -189,9 +173,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
         let mut ok = true;
         if !h.filter.is_null() {
             let mut f_buf = [0u8; 312];
-            if scan::sift_pg_f2scan_f2_store_rel(h.store.cast(), f_buf.as_mut_ptr().cast(), err)
-                != SiftStatus::Ok
-            {
+            if scan::sift_pg_f2scan_f2_store_rel(h.store.cast(), f_buf.as_mut_ptr().cast(), err) != SiftStatus::Ok {
                 return;
             }
             let filter = &*h.filter.cast::<ProjectionFilter>();
@@ -219,12 +201,8 @@ pub unsafe fn sift_r3_pg_host_base_build(
         }
         if ok {
             let cur_cx = f2_cur_mcxt();
-            if scan::sift_pg_f2scan_plan_ensure_hydrated(
-                h.rel.cast(),
-                plan_p.cast(),
-                cur_cx.cast(),
-                err,
-            ) != SiftStatus::Ok
+            if scan::sift_pg_f2scan_plan_ensure_hydrated(h.rel.cast(), plan_p.cast(), cur_cx.cast(), err)
+                != SiftStatus::Ok
             {
                 return;
             }
@@ -233,31 +211,19 @@ pub unsafe fn sift_r3_pg_host_base_build(
             };
             let nseg: c_int = plan_view.npartitions() as c_int;
             let mver: u64 = plan_view.manifest_version();
-            let total: usize = plan_view
-                .partlists()
-                .iter()
-                .map(|pl| pl.nparts.max(0) as usize)
-                .sum();
+            let total: usize = plan_view.partlists().iter().map(|pl| pl.nparts.max(0) as usize).sum();
             let cap = total.max(1);
             let nseg_u = plan_view.npartitions();
             {
                 let b_ref = &mut *bp;
                 b_ref.nseg = nseg;
-                b_ref.part = f2_palloc_in(
-                    ptr::null_mut(),
-                    cap * size_of::<CSiftPartDesc>(),
-                    false,
-                    err,
-                )
-                .cast();
+                b_ref.part = f2_palloc_in(ptr::null_mut(), cap * size_of::<CSiftPartDesc>(), false, err).cast();
                 b_ref.part_id = f2_palloc_in(ptr::null_mut(), cap * 4, false, err).cast();
                 b_ref.part_seg = f2_palloc_in(ptr::null_mut(), cap * 4, false, err).cast();
                 b_ref.vis = f2_palloc_in(ptr::null_mut(), cap * 4, false, err).cast();
                 b_ref.cd_bloom = f2_palloc_in(ptr::null_mut(), cap * 8, true, err).cast();
-                b_ref.seg_start =
-                    f2_palloc_in(ptr::null_mut(), (nseg_u + 1) * 4, false, err).cast();
-                b_ref.seg_pdel =
-                    f2_palloc_in(ptr::null_mut(), nseg_u.max(1) * 8, false, err).cast();
+                b_ref.seg_start = f2_palloc_in(ptr::null_mut(), (nseg_u + 1) * 4, false, err).cast();
+                b_ref.seg_pdel = f2_palloc_in(ptr::null_mut(), nseg_u.max(1) * 8, false, err).cast();
             }
             if crate::common::err_failed(err) {
                 return;
@@ -265,24 +231,15 @@ pub unsafe fn sift_r3_pg_host_base_build(
 
             sift_agg_vis_init(vm.as_mut_ptr().cast(), f2_cur_mcxt());
             if !h.live {
-                if scan::sift_pg_f2scan_tbl_f2_vis_begin(
-                    (vis.as_mut_ptr()).cast(),
-                    h.rel.cast(),
-                    h.snap.cast(),
-                    err,
-                ) != SiftStatus::Ok
+                if scan::sift_pg_f2scan_tbl_f2_vis_begin((vis.as_mut_ptr()).cast(), h.rel.cast(), h.snap.cast(), err)
+                    != SiftStatus::Ok
                 {
                     return;
                 }
             }
             if !h.heap.is_null() {
                 if crate::leaf::pg_req::try_pg_err(err, || {
-                    crate::stats::colstat::sift_agg_vis_fence(
-                        vm.as_mut_ptr().cast(),
-                        h.rel,
-                        h.snap,
-                        mver,
-                    );
+                    crate::stats::colstat::sift_agg_vis_fence(vm.as_mut_ptr().cast(), h.rel, h.snap, mver);
                 })
                 .0 != SiftStatus::Ok
                 {
@@ -291,8 +248,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
             }
             let b_ref = &mut *bp;
             for i in 0..nseg_u {
-                let (Some(e_ref), Some(tv_ref)) = (plan_view.partition(i), plan_view.tail(i))
-                else {
+                let (Some(e_ref), Some(tv_ref)) = (plan_view.partition(i), plan_view.tail(i)) else {
                     continue;
                 };
                 let (e, tv) = (ptr::from_ref(e_ref), ptr::from_ref(tv_ref));
@@ -357,30 +313,17 @@ pub unsafe fn sift_r3_pg_host_base_build(
                     let dst = b_ref.part.add(bn);
 
                     *dst = *lp_ref;
-                    if scan::sift_pg_f2scan_dv_refresh_desc(h.rel.cast(), dst.cast(), err)
-                        != SiftStatus::Ok
-                    {
+                    if scan::sift_pg_f2scan_dv_refresh_desc(h.rel.cast(), dst.cast(), err) != SiftStatus::Ok {
                         return;
                     }
-                    let pv = f2as_excl_part_vis(
-                        h,
-                        &*dst,
-                        sort_kind,
-                        heard,
-                        xmin,
-                        vm.as_mut_ptr().cast(),
-                        err,
-                    );
+                    let pv = f2as_excl_part_vis(h, &*dst, sort_kind, heard, xmin, vm.as_mut_ptr().cast(), err);
                     if crate::common::err_failed(err) {
                         return;
                     }
                     *b_ref.part_id.add(bn) = e_ref.part_id as u32;
                     *b_ref.part_seg.add(bn) = i as c_int;
                     *b_ref.vis.add(bn) = pv;
-                    if !h.live
-                        && tv_ref.has_col_delta
-                        && (lp_ref.ext_flags & SIFT_PART_EXT_SLAB) == 0
-                    {
+                    if !h.live && tv_ref.has_col_delta && (lp_ref.ext_flags & SIFT_PART_EXT_SLAB) == 0 {
                         let mut br_value1: u64 = h.preagg_inputs;
                         if scan::sift_pg_f2scan_col_delta_part_att_bloom(
                             h.rel.cast(),
@@ -398,11 +341,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
                         }
                         let bl = br_value1;
                         *b_ref.cd_bloom.add(bn) =
-                            if !h.heap.is_null() && h.preagg_inputs == 0 && bl != 0 {
-                                u64::MAX
-                            } else {
-                                bl
-                            };
+                            if !h.heap.is_null() && h.preagg_inputs == 0 && bl != 0 { u64::MAX } else { bl };
                     }
                     b_ref.n += 1;
                 }
@@ -413,11 +352,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
             }
         }
 
-        sift_pg_base::guard::copy_opt(
-            bp.cast::<u8>(),
-            out.cast::<u8>(),
-            size_of::<CSiftAggBaseParts>(),
-        );
+        sift_pg_base::guard::copy_opt(bp.cast::<u8>(), out.cast::<u8>(), size_of::<CSiftAggBaseParts>());
     }
 }
 pub unsafe fn sift_r3_pg_host_dv_dead(
@@ -430,11 +365,7 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         let (h, b) = (&*h_p, &*b_p);
         let (d, pid) = (b.part.add(i as usize), *b.part_id.add(i as usize));
         let rel = if !h.heap.is_null() { h.heap } else { h.rel };
-        let mut snr = expr::F2AsSnapshot {
-            snapshot: h.snap.cast(),
-            relation: rel.cast(),
-            ..Default::default()
-        };
+        let mut snr = expr::F2AsSnapshot { snapshot: h.snap.cast(), relation: rel.cast(), ..Default::default() };
         if sift_f2as_snapshot(&mut snr, err) != SiftStatus::Ok {
             return ptr::null_mut();
         }
@@ -454,19 +385,14 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         }
         let part = &*por_ptr3.cast::<CSiftPart>();
         let mut gdr_ptr2: *mut u8 = core::ptr::null_mut();
-        if scan::sift_pg_f2scan_part_granule_dir(
-            h.rel.cast(),
-            por_ptr3.cast(),
-            (&raw mut gdr_ptr2).cast(),
-            err,
-        ) != SiftStatus::Ok
+        if scan::sift_pg_f2scan_part_granule_dir(h.rel.cast(), por_ptr3.cast(), (&raw mut gdr_ptr2).cast(), err)
+            != SiftStatus::Ok
         {
             return ptr::null_mut();
         }
         let dir = gdr_ptr2.cast::<CGranuleDesc>();
         let ngran = part.hdr.ngranules;
-        let grows =
-            f2_palloc_in(ptr::null_mut(), ngran.max(1) as usize * 2, false, err).cast::<u16>();
+        let grows = f2_palloc_in(ptr::null_mut(), ngran.max(1) as usize * 2, false, err).cast::<u16>();
         if crate::common::err_failed(err) {
             return ptr::null_mut();
         }
@@ -474,14 +400,8 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
             *grows.add(g) = (*dir.add(g)).nrows;
         }
         let mut dvr_ptr3: *mut u8 = core::ptr::null_mut();
-        if scan::sift_pg_f2scan_dv_read(
-            h.rel.cast(),
-            d.cast(),
-            grows.cast(),
-            (&raw mut dvr_ptr3).cast(),
-            pid,
-            err,
-        ) != SiftStatus::Ok
+        if scan::sift_pg_f2scan_dv_read(h.rel.cast(), d.cast(), grows.cast(), (&raw mut dvr_ptr3).cast(), pid, err)
+            != SiftStatus::Ok
         {
             pfree(grows.cast());
             return ptr::null_mut();
@@ -500,9 +420,7 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
             let dg = dv_ref.gran.add(k);
             let dg_ref = &*dg;
             if !ssi.is_null() {
-                if scan::sift_pg_f2scan_dv_conflict_out(dg.cast(), ssi.cast(), h.snap.cast(), err)
-                    != SiftStatus::Ok
-                {
+                if scan::sift_pg_f2scan_dv_conflict_out(dg.cast(), ssi.cast(), h.snap.cast(), err) != SiftStatus::Ok {
                     pfree(grows.cast());
                     return ptr::null_mut();
                 }
@@ -561,12 +479,8 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
             return ptr::null_mut();
         }
         let mut pbr_ptr1: *mut u8 = core::ptr::null_mut();
-        if scan::sift_pg_f2scan_pdel_idx_build(
-            dead.cast(),
-            (&raw mut pbr_ptr1).cast(),
-            n as c_int,
-            err,
-        ) != SiftStatus::Ok
+        if scan::sift_pg_f2scan_pdel_idx_build(dead.cast(), (&raw mut pbr_ptr1).cast(), n as c_int, err)
+            != SiftStatus::Ok
         {
             return ptr::null_mut();
         }
@@ -636,20 +550,11 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF
         }
     }
 }
-pub unsafe fn sift_r3_pg_host_assert_plan_hydrated(
-    plan: *const sift_abi::handles::Plan,
-    err: *mut SiftErrBuf,
-) {
+pub unsafe fn sift_r3_pg_host_assert_plan_hydrated(plan: *const sift_abi::handles::Plan, err: *mut SiftErrBuf) {
     unsafe {
-        if plan.is_null()
-            || (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>())
-                .tails
-                .is_null()
-        {
+        if plan.is_null() || (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).tails.is_null() {
             let mut er = expr::F2AsInvariant {
-                message: c"projection remainder scan requires a hydrated manifest snapshot"
-                    .as_ptr()
-                    .cast_mut(),
+                message: c"projection remainder scan requires a hydrated manifest snapshot".as_ptr().cast_mut(),
                 ..Default::default()
             };
             let _ = sift_f2as_invariant(&mut er, err);
@@ -671,13 +576,8 @@ unsafe fn f2as_excl_scan_rest(
     unsafe {
         let h = &*h_p.cast::<CSiftAggProjHost>();
         let ncols: c_int = (*h.store).ncols;
-        let row = (f2_palloc_in(
-            ptr::null_mut(),
-            ncols.max(1) as usize * size_of::<CSiftCell>(),
-            true,
-            err,
-        ))
-        .cast::<CSiftCell>();
+        let row = (f2_palloc_in(ptr::null_mut(), ncols.max(1) as usize * size_of::<CSiftCell>(), true, err))
+            .cast::<CSiftCell>();
         if crate::common::err_failed(err) {
             return false;
         }
@@ -723,8 +623,7 @@ unsafe fn f2as_excl_scan_rest(
                 pfree(row.cast());
                 return false;
             }
-            let mver: u64 =
-                (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).manifest_version;
+            let mver: u64 = (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).manifest_version;
             sift_vis_f2_begin((&raw mut s.guard), h.rel, mver);
             let mut bsr_ptr3: *mut u8 = core::ptr::null_mut();
             if scan::sift_pg_f2scan_index_beginscan(
@@ -740,9 +639,7 @@ unsafe fn f2as_excl_scan_rest(
                 return false;
             }
             let scan = bsr_ptr3;
-            if scan::sift_pg_f2scan_index_rescan(scan.cast(), h.keys.cast(), h.nkeys, err)
-                != SiftStatus::Ok
-            {
+            if scan::sift_pg_f2scan_index_rescan(scan.cast(), h.keys.cast(), h.nkeys, err) != SiftStatus::Ok {
                 pfree(row.cast());
                 return false;
             }
@@ -762,26 +659,16 @@ unsafe fn f2as_excl_scan_rest(
             let _ = scan::sift_pg_f2scan_index_endscan(scan.cast(), err);
             let _ = scan::sift_pg_f2scan_agg_vet_end((s.vet.as_mut_ptr()).cast(), err);
         } else {
-            let mut q: crate::proj::host_store::CSiftStoreQuals =
-                sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut q: crate::proj::host_store::CSiftStoreQuals = sift_pg_base::zero::FromZeros::new_zeroed();
             let cur_cx = f2_cur_mcxt();
-            sift_r3_pg_store_key_preds(
-                h.rel,
-                h.store,
-                h.keys.cast(),
-                h.nkeys,
-                cur_cx,
-                &raw mut q,
-                err,
-            );
+            sift_r3_pg_store_key_preds(h.rel, h.store, h.keys.cast(), h.nkeys, cur_cx, &raw mut q, err);
             if crate::common::err_failed(err) {
                 pfree(row.cast());
                 return false;
             }
             let possible: bool = q.possible;
             if possible {
-                let mut o: sift_pg_table::types::CSiftStoreScanOpts =
-                    sift_pg_base::zero::FromZeros::new_zeroed();
+                let mut o: sift_pg_table::types::CSiftStoreScanOpts = sift_pg_base::zero::FromZeros::new_zeroed();
                 o.rel = h.rel;
                 o.store = h.store;
                 o.snap = h.snap;
@@ -817,20 +704,7 @@ pub unsafe fn sift_r3_pg_host_scan_rest_col(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe {
-        f2as_excl_scan_rest(
-            h.cast(),
-            plan,
-            skip,
-            nskip,
-            leaves,
-            nleaves,
-            fn_cb,
-            arg,
-            true,
-            err,
-        )
-    }
+    unsafe { f2as_excl_scan_rest(h.cast(), plan, skip, nskip, leaves, nleaves, fn_cb, arg, true, err) }
 }
 pub unsafe fn sift_r3_pg_host_scan_rest_table(
     h: *const c_void,
@@ -843,20 +717,7 @@ pub unsafe fn sift_r3_pg_host_scan_rest_table(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe {
-        f2as_excl_scan_rest(
-            h.cast(),
-            plan,
-            skip,
-            nskip,
-            leaves,
-            nleaves,
-            fn_cb,
-            arg,
-            false,
-            err,
-        )
-    }
+    unsafe { f2as_excl_scan_rest(h.cast(), plan, skip, nskip, leaves, nleaves, fn_cb, arg, false, err) }
 }
 fn check_filter_pair(pass: bool, err: *mut SiftErrBuf) -> Result<bool, ()> {
     if !pass && crate::common::err_failed(err) {

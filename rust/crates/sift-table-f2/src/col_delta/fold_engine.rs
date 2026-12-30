@@ -100,13 +100,7 @@ impl FoldSession {
         }
     }
 
-    pub fn finalize_open(
-        &mut self,
-        npages: usize,
-        total_records: u32,
-        head_gen: u64,
-        last_page_nrec: u32,
-    ) {
+    pub fn finalize_open(&mut self, npages: usize, total_records: u32, head_gen: u64, last_page_nrec: u32) {
         self.nrecords = total_records;
         if self.delta_cut == 0 && npages > 0 {
             self.delta_cut = (head_gen << 16) | u64::from(last_page_nrec as u16);
@@ -196,8 +190,5 @@ pub fn run_gc_pass<H: GcPassHost>(host: &mut H) -> Result<(bool, u64), SiftError
     host.unlock_both();
     res?;
     let written_pages = host.xlog_pages_written().saturating_sub(bef);
-    Ok((
-        gone,
-        written_pages.saturating_mul(sift_abi::SIFT_RS_BLCKSZ as u64),
-    ))
+    Ok((gone, written_pages.saturating_mul(sift_abi::SIFT_RS_BLCKSZ as u64)))
 }

@@ -31,9 +31,7 @@ pub unsafe fn isolation_uses_xact_snapshot() -> bool {
 pub unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8 {
     unsafe {
         let natts = rd_at::<c_int>(d, 0).max(0) as usize;
-        d.cast::<u8>()
-            .add(pg_off(9) + natts * pg_off(10) + idx * pg_off(11))
-            .cast_mut()
+        d.cast::<u8>().add(pg_off(9) + natts * pg_off(10) + idx * pg_off(11)).cast_mut()
     }
 }
 #[inline]
@@ -50,10 +48,7 @@ pub unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
     unsafe { *tid = CItemPointerData::new((key >> 16) as u32, key as u16) };
 }
 #[inline]
-pub(crate) fn mcxt_create_small(
-    parent: *mut HostMemCtx,
-    name: &core::ffi::CStr,
-) -> Result<*mut HostMemCtx, SiftError> {
+pub(crate) fn mcxt_create_small(parent: *mut HostMemCtx, name: &core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     let out: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_host_pg_mcxt_create_small(parent, name.as_ptr(), output, err)
     })?;
@@ -84,27 +79,13 @@ pub(crate) fn box_in_mcxt<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, Sift
     unsafe { crate::pg::mcxt::pg_own_box(cx, val).map(|(p, _)| p) }
 }
 #[inline]
-pub fn emit_pg_msg(
-    elevel: i64,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> Result<(), SiftError> {
+pub fn emit_pg_msg(elevel: i64, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     let m = std::ffi::CString::new(msg).unwrap_or_default();
     let d = detail.and_then(|s| std::ffi::CString::new(s).ok());
     let h = hint.and_then(|s| std::ffi::CString::new(s).ok());
-    let dp = d
-        .as_ref()
-        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
-    let hp = h
-        .as_ref()
-        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
-    let _ = crate::table::f2::pg::report_message(
-        m.as_ptr().cast_mut(),
-        dp.cast(),
-        hp.cast(),
-        elevel as i32,
-    )?;
+    let dp = d.as_ref().map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
+    let hp = h.as_ref().map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
+    let _ = crate::table::f2::pg::report_message(m.as_ptr().cast_mut(), dp.cast(), hp.cast(), elevel as i32)?;
     Ok(())
 }
 /* ---- Verified raw offset accessors for C-ABI F1 structs ---- */
@@ -327,14 +308,7 @@ pub(crate) struct CSiftColUnitRaw {
 }
 impl Default for CSiftColUnitRaw {
     fn default() -> Self {
-        Self {
-            _head: [0; 8],
-            sb: 0,
-            nrows: 0,
-            _pad: 0,
-            nsu: 0,
-            _tail: [0; 16],
-        }
+        Self { _head: [0; 8], sb: 0, nrows: 0, _pad: 0, nsu: 0, _tail: [0; 16] }
     }
 }
 #[repr(C)]
@@ -346,11 +320,7 @@ pub(crate) struct CSiftColVecRaw {
 }
 impl Default for CSiftColVecRaw {
     fn default() -> Self {
-        Self {
-            _pad0: 0,
-            n: u32::MAX,
-            _rest: [0; 80],
-        }
+        Self { _pad0: 0, n: u32::MAX, _rest: [0; 80] }
     }
 }
 #[repr(C)]

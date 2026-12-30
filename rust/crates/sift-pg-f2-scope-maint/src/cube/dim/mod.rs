@@ -1,14 +1,13 @@
 use crate::f2::cube::abi::{
-    PG_MAX_ALLOC_SIZE, SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_RDIMS_CAP,
-    SIFT_SCOPE_ROLLUP_TUPLES, SiftGroupFnC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDictMapC,
-    SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC,
-    SiftScopeRowsC, SiftScopeShapeC,
+    PG_MAX_ALLOC_SIZE, SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUP_TUPLES,
+    SiftGroupFnC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeGroupBinsC,
+    SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeShapeC,
 };
 use crate::f2::cube::cube::{scube_group_merge_inner, scube_group_sub_inner};
 use crate::f2::cube::extrema::{
-    bin_idx, dim_key_checked, dim_rec, ext_add_one2, i128_from_a8, i128_to_a8, leaf_flags, mm_and,
-    mm_andnot, mm_any, mm_low_bits, mm_or, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut,
-    rec_key, rec_m_mut, rec_size, shape_bin_ord, shape_nbins,
+    bin_idx, dim_key_checked, dim_rec, ext_add_one2, i128_from_a8, i128_to_a8, leaf_flags, mm_and, mm_andnot, mm_any,
+    mm_low_bits, mm_or, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord,
+    shape_nbins,
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use core::cmp::Ordering;
@@ -21,11 +20,7 @@ const SDIM_SORTED_MAX: u32 = 32;
 const SDIM_HT_MIN: u32 = 128;
 #[inline]
 pub(crate) fn dim_limit_of(d: &SiftScopeDimC) -> u32 {
-    if d.nk == 1 {
-        SIFT_SCOPE_DIM_GROUPS
-    } else {
-        SIFT_SCOPE_ROLLUP_TUPLES
-    }
+    if d.nk == 1 { SIFT_SCOPE_DIM_GROUPS } else { SIFT_SCOPE_ROLLUP_TUPLES }
 }
 #[inline]
 unsafe fn record_key<'a>(rec: *const c_char, nk: u32) -> &'a [i64] {
@@ -41,11 +36,7 @@ fn key_hash(key: &[i64]) -> u32 {
     }
     (h ^ (h >> 32)) as u32
 }
-pub(crate) fn sift_sdim_search(
-    sr: &SiftScopeShapeC,
-    dr: &SiftScopeDimC,
-    key: &[i64],
-) -> Result<u32, u32> {
+pub(crate) fn sift_sdim_search(sr: &SiftScopeShapeC, dr: &SiftScopeDimC, key: &[i64]) -> Result<u32, u32> {
     unsafe {
         let nk = u32::from(dr.nk);
         let gs = rec_size(sr, nk);
@@ -160,11 +151,7 @@ pub unsafe fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
         (&mut *d).overflow = true;
     }
 }
-pub unsafe fn sift_sdim_group_for(
-    s: &SiftScopeShapeC,
-    d: *mut SiftScopeDimC,
-    key: *const i64,
-) -> *mut c_char {
+pub unsafe fn sift_sdim_group_for(s: &SiftScopeShapeC, d: *mut SiftScopeDimC, key: *const i64) -> *mut c_char {
     unsafe {
         let (sr, dr) = (s, &mut *d);
         let nk = u32::from(dr.nk);
@@ -194,11 +181,7 @@ pub unsafe fn sift_sdim_group_for(
         if !dr.unsorted && at < dr.ngroups {
             if dr.ngroups < SDIM_SORTED_MAX {
                 let tail = (dr.ngroups - at) as usize;
-                ptr::copy(
-                    dr.groups.add((at as usize) * gs),
-                    dr.groups.add((at as usize + 1) * gs),
-                    tail * gs,
-                );
+                ptr::copy(dr.groups.add((at as usize) * gs), dr.groups.add((at as usize + 1) * gs), tail * gs);
             } else {
                 dr.unsorted = true;
                 ht_build(sr, dr, dr.ngroups + 1);
@@ -307,16 +290,8 @@ pub unsafe fn sift_sdim_merge(
             if i >= ddr.ngroups && j >= sdr.ngroups {
                 break;
             }
-            let x = if i < ddr.ngroups {
-                dim_rec(s, ddr, i)
-            } else {
-                ptr::null_mut()
-            };
-            let y = if j < sdr.ngroups {
-                dim_rec(s, sdr, j)
-            } else {
-                ptr::null_mut()
-            };
+            let x = if i < ddr.ngroups { dim_rec(s, ddr, i) } else { ptr::null_mut() };
+            let y = if j < sdr.ngroups { dim_rec(s, sdr, j) } else { ptr::null_mut() };
             let c = if x.is_null() {
                 Ordering::Greater
             } else if y.is_null() {
@@ -370,11 +345,7 @@ unsafe fn sdim_sub_with(
                 }
             }
             if w != r {
-                ptr::copy(
-                    drec.cast::<u8>(),
-                    ddr.groups.add((w as usize) * gs).cast::<u8>(),
-                    gs,
-                );
+                ptr::copy(drec.cast::<u8>(), ddr.groups.add((w as usize) * gs).cast::<u8>(), gs);
             }
             w += 1;
         }
@@ -396,9 +367,7 @@ pub(crate) unsafe fn sdim_sub_checked(
     flt_loss: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sdim_sub_with(&a.shape, dd, sd, |drec, srec, nk| {
-            scube_group_sub_inner(a, drec, srec, nk, ext_loss, flt_loss)
-        })
+        sdim_sub_with(&a.shape, dd, sd, |drec, srec, nk| scube_group_sub_inner(a, drec, srec, nk, ext_loss, flt_loss))
     }
 }
 pub(crate) mod idix_widen;

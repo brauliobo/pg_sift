@@ -8,25 +8,23 @@ use crate::{
     gran::tramps::{gran_call, gran_result, gran_result_out, gran_ret},
 };
 use crate::{
-    host::f2_part::sift_r3_array_layout_from_lengths,
-    host::f2_part::sift_r3_vec_cursor_key_present,
+    host::f2_part::sift_r3_array_layout_from_lengths, host::f2_part::sift_r3_vec_cursor_key_present,
     host::f2_part::sift_r3_vec_cursor_open_key_present,
 };
 use crate::{
-    host::f2_part::sift_r3_cc_blob_ints, host::f2_part::sift_r3_chunk_open,
-    host::f2_part::sift_r3_chunk_strs_own, host::f2_part::sift_r3_chunk_validity_len,
-    host::f2_part::sift_r3_granule_nonnull_rows,
+    host::f2_part::sift_r3_cc_blob_ints, host::f2_part::sift_r3_chunk_open, host::f2_part::sift_r3_chunk_strs_own,
+    host::f2_part::sift_r3_chunk_validity_len, host::f2_part::sift_r3_granule_nonnull_rows,
 };
 use crate::{
     host::f2_part::sift_r3_part_add_tstride_section, host::f2_part::sift_r3_part_write_rows,
     host::f2_part::sift_r3_rows_granule_len,
 };
 use crate::{
-    host::f2_part::sift_r3_part_codec_dicts, host::f2_part::sift_r3_part_dict_load,
-    host::f2_part::sift_r3_part_dicts, host::f2_part::sift_r3_part_dicts_verify,
-    host::f2_part::sift_r3_part_granule_dir, host::f2_part::sift_r3_part_read_granule_cols,
-    host::f2_part::sift_r3_part_read_granule_into, host::f2_part::sift_r3_part_read_nonnull_rows,
-    host::f2_part::sift_r3_part_read_tstride, host::f2_part::sift_r3_part_read_vers,
+    host::f2_part::sift_r3_part_codec_dicts, host::f2_part::sift_r3_part_dict_load, host::f2_part::sift_r3_part_dicts,
+    host::f2_part::sift_r3_part_dicts_verify, host::f2_part::sift_r3_part_granule_dir,
+    host::f2_part::sift_r3_part_read_granule_cols, host::f2_part::sift_r3_part_read_granule_into,
+    host::f2_part::sift_r3_part_read_nonnull_rows, host::f2_part::sift_r3_part_read_tstride,
+    host::f2_part::sift_r3_part_read_vers,
 };
 use crate::{
     host::f2_part::sift_rs_granule_chunk_len, host::f2_part::sift_rs_granule_exc_payload_in,
@@ -41,16 +39,16 @@ use crate::{
     host::f2_part::sift_rs_range_zone_read,
 };
 use crate::{
-    host::f2_part::sift_rs_granule_f8, host::f2_part::sift_rs_granule_ints,
-    host::f2_part::sift_rs_granule_open, host::f2_part::sift_rs_granule_open_part,
-    host::f2_part::sift_rs_granule_point_f8, host::f2_part::sift_rs_granule_point_ints,
+    host::f2_part::sift_rs_granule_f8, host::f2_part::sift_rs_granule_ints, host::f2_part::sift_rs_granule_open,
+    host::f2_part::sift_rs_granule_open_part, host::f2_part::sift_rs_granule_point_f8,
+    host::f2_part::sift_rs_granule_point_ints,
 };
 use crate::{host::types::CGranuleDesc, host::types::CPartDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{
-    SiftChunk, SiftGranVecCursor, SiftGranuleIn, SiftGranuleView, SiftPart, SiftPartBuf,
-    SiftPartDict, SiftRangeZone, SiftRows, SiftStrMemo,
+    SiftChunk, SiftGranVecCursor, SiftGranuleIn, SiftGranuleView, SiftPart, SiftPartBuf, SiftPartDict, SiftRangeZone,
+    SiftRows, SiftStrMemo,
 };
 pub unsafe extern "C" fn sift_granule_array_layout(
     v: *const SiftGranuleView,
@@ -68,15 +66,10 @@ pub unsafe extern "C" fn sift_granule_str_codes(
 ) -> bool {
     unsafe { sift_granule_str_codes_cap(v, c, co, 0, nl, d.cast()) }
 }
-pub unsafe extern "C" fn sift_granule_encode_buf(
-    o: *mut SiftPartBuf,
-    inp: *const SiftGranuleIn,
-) -> CGranuleDesc {
+pub unsafe extern "C" fn sift_granule_encode_buf(o: *mut SiftPartBuf, inp: *const SiftGranuleIn) -> CGranuleDesc {
     unsafe {
         let init = CGranuleDesc::default();
-        gran_ret(ptr::null_mut(), init, |go, eb| {
-            sift_rs_granule_encode_buf(o.cast(), inp.cast(), go, eb)
-        })
+        gran_ret(ptr::null_mut(), init, |go, eb| sift_rs_granule_encode_buf(o.cast(), inp.cast(), go, eb))
     }
 }
 pub unsafe extern "C" fn sift_granule_open(
@@ -99,17 +92,10 @@ pub unsafe extern "C" fn sift_granule_open_part(
 ) -> CGranuleView {
     unsafe {
         let init = <CGranuleView as sift_pg_base::zero::FromZeros>::new_zeroed();
-        gran_result_out(rel, init, |go| {
-            sift_rs_granule_open_part(rel, p.cast(), rec, l, d.cast(), go)
-        })
+        gran_result_out(rel, init, |go| sift_rs_granule_open_part(rel, p.cast(), rec, l, d.cast(), go))
     }
 }
-pub unsafe extern "C" fn sift_promo_literal(
-    zf: u32,
-    s: *const c_char,
-    l: u32,
-    v: *mut i64,
-) -> bool {
+pub unsafe extern "C" fn sift_promo_literal(zf: u32, s: *const c_char, l: u32, v: *mut i64) -> bool {
     unsafe { sift_rs_promo_literal(zf, s, l, v) }
 }
 pub unsafe fn sift_part_dicts(r: *mut sift_abi::HostRel, p: *const c_void) -> *const c_void {
@@ -215,18 +201,11 @@ pub unsafe extern "C" fn sift_part_read_tids(
     g: u32,
 ) -> *mut u64 {
     unsafe {
-        pg_rs_call_out(r.cast(), ptr::null_mut(), |o, eb| {
-            sift_r3_part_read_tids(r, p.cast(), d.cast(), g, o, eb)
-        })
+        pg_rs_call_out(r.cast(), ptr::null_mut(), |o, eb| sift_r3_part_read_tids(r, p.cast(), d.cast(), g, o, eb))
     }
 }
-pub unsafe fn sift_part_dicts_verify(
-    r: *mut sift_abi::HostRel,
-    p: *const crate::host::types::CSiftPart,
-) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(r.cast(), || sift_r3_part_dicts_verify(r.cast(), p))
-    }
+pub unsafe fn sift_part_dicts_verify(r: *mut sift_abi::HostRel, p: *const crate::host::types::CSiftPart) {
+    unsafe { sift_pg_base::pg::frame::pg_result(r.cast(), || sift_r3_part_dicts_verify(r.cast(), p)) }
 }
 pub unsafe extern "C" fn sift_part_read_nonnull_rows(
     r: *mut sift_abi::HostRel,
@@ -243,9 +222,7 @@ pub unsafe extern "C" fn sift_part_read_nonnull_rows(
     }
 }
 pub unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int {
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(0, |o| sift_r3_rows_granule_len(rows, from, o))
-    }
+    unsafe { sift_pg_base::pg::frame::global::result_out(0, |o| sift_r3_rows_granule_len(rows, from, o)) }
 }
 pub unsafe fn sift_part_add_tstride_section(
     secs: *mut c_void,
@@ -271,16 +248,7 @@ pub unsafe extern "C" fn sift_part_write_rows(
     unsafe {
         let init = <CPartDesc as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_pg_base::pg::frame::pg_result_out(rel, init, |o| {
-            sift_r3_part_write_rows(
-                rel,
-                part_id,
-                part_gen,
-                level,
-                tier,
-                rows.cast(),
-                ptr::null_mut(),
-                o,
-            )
+            sift_r3_part_write_rows(rel, part_id, part_gen, level, tier, rows.cast(), ptr::null_mut(), o)
         })
     }
 }

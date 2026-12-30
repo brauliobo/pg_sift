@@ -1,9 +1,8 @@
 use super::gorder_point::*;
 use crate::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
 use crate::keycols::{
-    append_name, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, list_has_str,
-    point_key_impl, set_opt, sift_col_format_minor, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
-    sift_r3_kc_leaf_name,
+    append_name, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, list_has_str, point_key_impl, set_opt,
+    sift_col_format_minor, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows, sift_r3_kc_leaf_name,
 };
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_char;
@@ -11,18 +10,12 @@ use sift_abi::HostRel;
 use sift_host::SiftError;
 pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-            < i32::from(SIFT_COL_FORMAT_PRESENCE)
-        {
+        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
             return Ok(());
         }
         let rel = crate::leaf::pg::keycols_info(index)?;
-        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
-            index,
-        ))
-        .unwrap_or_default();
-        let ordopt =
-            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
+        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index)).unwrap_or_default();
+        let ordopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
         let ordauto = ordopt.as_deref().is_some_and(|s| auto_list_body(s).1) && rel.key_cut;
         let (_, autolist) = auto_list_body(&opt);
         if !opt.is_empty() && !autolist {
@@ -45,8 +38,7 @@ pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result
                 let ordered = corr >= 0.9;
                 let inord = !ordered && !ordauto && in_ord_list;
                 let s_val = if ordered {
-                    (POINT_AUTO_FIXED + POINT_AUTO_ORDER_ROW * rows.min(POINT_AUTO_UNIT_ROWS))
-                        / POINT_AUTO_LOOKUP
+                    (POINT_AUTO_FIXED + POINT_AUTO_ORDER_ROW * rows.min(POINT_AUTO_UNIT_ROWS)) / POINT_AUTO_LOOKUP
                 } else if inord {
                     POINT_AUTO_ORDER_SPEEDUP
                 } else {
@@ -64,11 +56,7 @@ pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result
                     g_val
                 };
                 let c_val = gc / 3.0 + POINT_AUTO_BUILD_PCT / 5.0;
-                let min_saved = if ordered {
-                    POINT_AUTO_MIN_SAVED_ORDERED
-                } else {
-                    POINT_AUTO_MIN_SAVED
-                };
+                let min_saved = if ordered { POINT_AUTO_MIN_SAVED_ORDERED } else { POINT_AUTO_MIN_SAVED };
                 if s_val < 1.05 || (s_val - 1.0) * POINT_AUTO_LOOKUP < min_saved || b_val < c_val {
                     continue;
                 }
@@ -78,8 +66,7 @@ pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result
         }
         let rk_on = super::kc_opt_flags(index).rk_on;
         if rk_on {
-            let rk = get_opt_string(crate::col::am::tramps::sift_col_options_row_key(index))
-                .unwrap_or_default();
+            let rk = get_opt_string(crate::col::am::tramps::sift_col_options_row_key(index)).unwrap_or_default();
             if !list_has_str(&list, &rk) {
                 append_name(&mut list, &rk);
             }
@@ -128,19 +115,11 @@ pub unsafe fn sift_rs_col_group_reason(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_auto_gorder(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    layout: bool,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_auto_gorder(heap: *mut HostRel, index: *mut HostRel, layout: bool) -> Result<(), SiftError> {
     unsafe { auto_gorder_impl(heap, index, layout) }
 }
 pub use self::auto_point_impl as sift_rs_col_auto_point;
-pub unsafe fn sift_rs_col_build_gap(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    out: &mut u32,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_build_gap(heap: *mut HostRel, index: *mut HostRel, out: &mut u32) -> Result<(), SiftError> {
     unsafe {
         let rel = crate::leaf::pg::keycols_info(index)?;
         if !rel.key_cut {
@@ -153,13 +132,10 @@ pub unsafe fn sift_rs_col_build_gap(
             return Ok(());
         }
         let mut row = sift_r3_kc_point_base_bytes(heap, index)?;
-        let pt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
-            index,
-        ));
-        let ord =
-            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
-        row += point_dir_bytes(tuples, -1.0) * (list_len(pt.as_deref()) as f64)
-            + 5.0 * (list_len(ord.as_deref()) as f64);
+        let pt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index));
+        let ord = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
+        row +=
+            point_dir_bytes(tuples, -1.0) * (list_len(pt.as_deref()) as f64) + 5.0 * (list_len(ord.as_deref()) as f64);
         let max_blk = f64::from(u32::MAX - 1) / 2.0;
         *out = (tuples * row * 1.1 / (BLCKSZ as f64)).min(max_blk) as u32;
         Ok(())

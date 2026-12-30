@@ -1,6 +1,4 @@
-use sift_f2_cube::extrema_sub::{
-    dset_normalize_slice, dset_slice_contains_all, ext_sub2_raw, time_add_one, time_sub,
-};
+use sift_f2_cube::extrema_sub::{dset_normalize_slice, dset_slice_contains_all, ext_sub2_raw, time_add_one, time_sub};
 use sift_f2_cube::router::{
     SiftScopeRoutePart, intersect_pass, router_filter_spans, router_part_granules, router_sparse,
 };
@@ -8,20 +6,8 @@ use sift_f2_cube::shape::ext_pack_make;
 
 #[test]
 fn router_filter_and_intersect() {
-    let pa = [SiftScopeRoutePart {
-        part_gen: 10,
-        base: 0,
-        phys_first: 0,
-        ngranules: 16,
-        wanted: true,
-    }];
-    let pb = [SiftScopeRoutePart {
-        part_gen: 10,
-        base: 0,
-        phys_first: 0,
-        ngranules: 16,
-        wanted: true,
-    }];
+    let pa = [SiftScopeRoutePart { part_gen: 10, base: 0, phys_first: 0, ngranules: 16, wanted: true }];
+    let pb = [SiftScopeRoutePart { part_gen: 10, base: 0, phys_first: 0, ngranules: 16, wanted: true }];
     let wa = [0b1010_0101u64];
     let wb = [0b1100_0101u64];
     let (nruns, ngrans) = intersect_pass((16, &wa), &pa, (16, &wb), &pb, None);
@@ -29,13 +15,7 @@ fn router_filter_and_intersect() {
     let mut dst_w = [0u64; 1];
     let mut dst_p = [SiftScopeRoutePart::default(); 1];
     let mut kept = 0u64;
-    let _ = intersect_pass(
-        (16, &wa),
-        &pa,
-        (16, &wb),
-        &pb,
-        Some((&mut dst_w, &mut dst_p, &mut kept)),
-    );
+    let _ = intersect_pass((16, &wa), &pa, (16, &wb), &pb, Some((&mut dst_w, &mut dst_p, &mut kept)));
     assert_eq!(kept, 3);
     assert_eq!(dst_w[0], 0b1000_0101u64);
     assert!(router_sparse(&dst_w, &dst_p, 10, 16));
@@ -77,15 +57,9 @@ fn extrema_sub_runner_up_and_dset_normalize() {
     assert_eq!(dmax_c, 2);
 
     let (mut has_t, mut tmin, mut tmax, mut tnn, mut tc1, mut tc2) = (false, 0, 0, 0, 0, 0);
-    time_add_one(
-        &mut has_t, &mut tmin, &mut tmax, &mut tnn, &mut tc1, &mut tc2, 100,
-    );
-    time_add_one(
-        &mut has_t, &mut tmin, &mut tmax, &mut tnn, &mut tc1, &mut tc2, 200,
-    );
-    let tlost = time_sub(
-        &mut has_t, &mut tmin, &mut tmax, &mut tnn, &mut tc1, &mut tc2, true, 100, 100, 1, 1, 1, 1,
-    );
+    time_add_one(&mut has_t, &mut tmin, &mut tmax, &mut tnn, &mut tc1, &mut tc2, 100);
+    time_add_one(&mut has_t, &mut tmin, &mut tmax, &mut tnn, &mut tc1, &mut tc2, 200);
+    let tlost = time_sub(&mut has_t, &mut tmin, &mut tmax, &mut tnn, &mut tc1, &mut tc2, true, 100, 100, 1, 1, 1, 1);
     assert!(tlost);
 
     let mut ids = [1, 5, 9, 5, 2, 9, 3];

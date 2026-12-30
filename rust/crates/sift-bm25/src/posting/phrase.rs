@@ -47,14 +47,7 @@ pub fn pos_next_record(data: &[u8]) -> Option<(usize, u32, u32)> {
 
 /// Validates and computes a position block's `(off, len, count)` (`pos.c:pos_block`).
 #[must_use]
-pub fn pos_block_span(
-    ckpt0: u64,
-    ckpt1: u64,
-    has_next: bool,
-    recs: u64,
-    df: u32,
-    blk: u32,
-) -> Option<(u64, u32, u32)> {
+pub fn pos_block_span(ckpt0: u64, ckpt1: u64, has_next: bool, recs: u64, df: u32, blk: u32) -> Option<(u64, u32, u32)> {
     let off = ckpt0;
     let end = if has_next { ckpt1 } else { recs };
     if end <= off || end > recs || end - off > u64::from(u32::MAX / 2) {
@@ -99,12 +92,7 @@ pub fn pos_decode_into(data: &[u8], out: &mut [u32]) {
 
 /// Encodes ascending `keys` as delta varints into `out`, updating `last` and `maxoff`.
 /// Returns number of bytes written to `out`.
-pub fn keyspool_encode_into(
-    keys: &[u64],
-    last: &mut u64,
-    maxoff: &mut u32,
-    out: &mut [u8],
-) -> usize {
+pub fn keyspool_encode_into(keys: &[u64], last: &mut u64, maxoff: &mut u32, out: &mut [u8]) -> usize {
     let mut tmp = Vec::with_capacity(keys.len().saturating_mul(2));
     for &k in keys {
         put_varint(&mut tmp, k - *last);

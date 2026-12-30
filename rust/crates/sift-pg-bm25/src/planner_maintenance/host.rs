@@ -1,8 +1,7 @@
 use core::ffi::{c_int, c_void};
 use sift_abi::{
-    HostCallInfo, HostIndexOptInfo, HostMemCtx, HostMemTracker, HostPlannerInfo, HostRel,
-    HostRelOptInfo, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData, PgList, PgNode,
-    SiftErrBuf, SiftStatus,
+    HostCallInfo, HostIndexOptInfo, HostMemCtx, HostMemTracker, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
+    HostWriteTarget, PgBitmapset, PgErrorData, PgList, PgNode, SiftErrBuf, SiftStatus,
 };
 use sift_host::SiftError;
 use sift_pg_base::{pg, sys};
@@ -66,12 +65,7 @@ record!(ReadHeader, data: *mut c_void, buffer: i64, page_type: u64, pages: u64, 
 guarded!(read_header(index: *mut HostRel, block: u64, generation: u64) -> ReadHeader);
 guarded!(write_summary(index: *mut HostRel, summary: *mut c_void, buffer: i64, extend: bool));
 guarded!(
-    lane_iter(
-        context: *mut HostMemCtx,
-        index: *mut HostRel,
-        entry: *mut c_void,
-        reader: *mut c_void,
-    ) -> *mut c_void
+    lane_iter(context: *mut HostMemCtx, index: *mut HostRel, entry: *mut c_void, reader: *mut c_void) -> *mut c_void
 );
 record!(LaneNext, data: *mut c_void, used: u64, valid: bool, skipped: bool, more: bool);
 guarded!(lane_next(iter: *mut c_void, page: *mut c_void, size: u64) -> LaneNext);
@@ -97,8 +91,7 @@ pub(crate) fn filter_page(
     // SAFETY: Caller passes a valid `SiftWbufPageFilter` function pointer and page buffer.
     unsafe {
         pg::pg_try_call(|| {
-            let f: unsafe extern "C" fn(*mut u8, *mut u8, c_int) -> bool =
-                *(&raw const filter).cast();
+            let f: unsafe extern "C" fn(*mut u8, *mut u8, c_int) -> bool = *(&raw const filter).cast();
             f(arg.cast(), data.cast(), count as c_int)
         })
     }
@@ -110,9 +103,7 @@ leaf!(wbuf_limit(index: *mut HostRel) -> WbufLimit);
 pub(crate) fn wbuf_cache(index: *mut HostRel, size: u64) -> Result<*mut c_void, SiftError> {
     // SAFETY: `index` is a live `Relation`; `rd_amcache` and `rd_indexcxt` offsets come from `pg_layout`.
     unsafe {
-        let slot = index
-            .byte_add(sys::pg_layout().relation_cache)
-            .cast::<*mut u8>();
+        let slot = index.byte_add(sys::pg_layout().relation_cache).cast::<*mut u8>();
         let cur = slot.read();
         if !cur.is_null() {
             return Ok(cur.cast());
@@ -135,11 +126,7 @@ pub(crate) fn buffer_page(buffer: i64) -> BufferPage {
     unsafe {
         sift_peek_pg_page(&raw mut page, buffer);
         let pv = page_view(page.cast());
-        BufferPage {
-            page: page.cast(),
-            data: pv.data,
-            used: pv.used,
-        }
+        BufferPage { page: page.cast(), data: pv.data, used: pv.used }
     }
 }
 pub(crate) fn set_used(page: *mut c_void, used: u64) {
@@ -159,10 +146,7 @@ pub(crate) fn page_view(page: *mut c_void) -> PageView {
     unsafe {
         let off = sift_pg_base::abi::consts::SIFT_PAGE_DATA_OFFSET;
         let lower = u64::from(sys::pg_page_hdr_lower(page.cast()));
-        PageView {
-            data: page.byte_add(off),
-            used: lower.wrapping_sub(off as u64),
-        }
+        PageView { data: page.byte_add(off), used: lower.wrapping_sub(off as u64) }
     }
 }
 record!(InsertInfo, cache: *mut c_void, context: *mut HostMemCtx, amcache: *mut HostMemCtx, index_context: *mut HostMemCtx, relid: u64, unique: bool, positions: bool, narrow: bool, speculating: bool);
@@ -171,22 +155,13 @@ leaf!(set_insert_cache(info: *mut c_void, cache: *mut c_void) -> ());
 pub(crate) fn set_index_cache(index: *mut HostRel, cache: *mut c_void) {
     // SAFETY: `index` is a live `Relation` and `relation_cache` is the offset of `rd_amcache`.
     unsafe {
-        index
-            .byte_add(sys::pg_layout().relation_cache)
-            .cast::<*mut u8>()
-            .write(cache.cast());
+        index.byte_add(sys::pg_layout().relation_cache).cast::<*mut u8>().write(cache.cast());
     }
 }
 checked!(heap_committed(relation: *mut HostRel, tid: *mut c_void) -> bool);
 checked!(alloc_doc_keys(context: *mut HostMemCtx) -> *mut c_void);
 leaf!(insert_cache(info: *mut c_void) -> *mut c_void);
-leaf!(
-    decoded(
-        index: *mut HostRel,
-        snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
-        generation: u64,
-    ) -> u64
-);
+leaf!(decoded(index: *mut HostRel, snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot, generation: u64) -> u64);
 record!(NoteDecoded, now: i64, naptime: i64, oid: u64, enabled: bool);
 guarded!(note_decoded(index: *mut HostRel, generation: u64, docs: u64) -> NoteDecoded);
 record!(WorkerConnect, start: i64, relid: u64, stay: bool);
@@ -207,14 +182,7 @@ pub(crate) fn warn_index(index: *mut HostRel, error: *mut PgErrorData) -> Result
     // SAFETY: `index` is a live `Relation` and `error` is a live `ErrorData`.
     unsafe {
         let name = pg::externs::sift_r3_host_rel_name(index);
-        host_status!(
-            bm25_pg_warn_failure,
-            c"sift".as_ptr().cast(),
-            name.cast(),
-            index,
-            error,
-            false
-        )
+        host_status!(bm25_pg_warn_failure, c"sift".as_ptr().cast(), name.cast(), index, error, false)
     }
 }
 pub(crate) fn warn_failure(
@@ -226,9 +194,7 @@ pub(crate) fn warn_failure(
 ) {
     // SAFETY: Caller supplies valid C strings and live PG handles.
     unsafe {
-        crate::query_api::checked_call(|eb| {
-            bm25_pg_warn_failure(kind.cast(), name.cast(), index, error, damaged, eb)
-        });
+        crate::query_api::checked_call(|eb| bm25_pg_warn_failure(kind.cast(), name.cast(), index, error, damaged, eb));
     }
 }
 checked!(
@@ -301,27 +267,16 @@ pub(crate) fn merge_limits(index: *mut HostRel) -> Result<MergeLimits, SiftError
     #[cfg(feature = "testing")]
     let max_bytes = {
         let kb = unsafe { sift_test_merge_max_kb };
-        if kb > 0 {
-            (kb as u64) * 1024
-        } else {
-            super::step::MERGE_MAX_BYTES
-        }
+        if kb > 0 { (kb as u64) * 1024 } else { super::step::MERGE_MAX_BYTES }
     };
     #[cfg(not(feature = "testing"))]
     let max_bytes = super::step::MERGE_MAX_BYTES;
     unsafe {
         let temp_limit = i64::from(pg::externs::temp_file_limit);
         let wide = pg::pg_try_call(|| {
-            crate::bm25::sift_store_meta_has_flag(
-                index,
-                sift_pg_base::abi::consts::SIFT_META_BM25_64BIT,
-            )
+            crate::bm25::sift_store_meta_has_flag(index, sift_pg_base::abi::consts::SIFT_META_BM25_64BIT)
         })?;
-        Ok(MergeLimits {
-            temp_limit,
-            max_bytes,
-            wide,
-        })
+        Ok(MergeLimits { temp_limit, max_bytes, wide })
     }
 }
 record!(MergeOptions, fanin: i64, rewrite_pct: i64, vacuum_segments: i64, input_limit: i64, buffer_limit: u64, budget: u64);
@@ -353,30 +308,21 @@ pub(crate) fn list_ptr_at(list: *mut PgList, pos: usize) -> *mut PgNode {
 }
 pub(crate) fn list_pair(list: *mut PgList) -> (*mut PgNode, *mut PgNode) {
     let mut it = list_iter(list);
-    (
-        it.next().unwrap_or(core::ptr::null_mut()),
-        it.next().unwrap_or(core::ptr::null_mut()),
-    )
+    (it.next().unwrap_or(core::ptr::null_mut()), it.next().unwrap_or(core::ptr::null_mut()))
 }
 pub(crate) fn list_int_at(list: *mut c_void, pos: usize) -> i32 {
     // SAFETY: `list` is NIL or a live `T_IntList`.
-    unsafe { pg::ast::list_iter_int(list.cast()) }
-        .nth(pos)
-        .unwrap_or(0)
+    unsafe { pg::ast::list_iter_int(list.cast()) }.nth(pos).unwrap_or(0)
 }
 pub(crate) fn list_oid_first(list: *mut PgList) -> u32 {
     // SAFETY: `list` is NIL or a live `T_OidList`.
-    unsafe { pg::ast::list_iter_oid(list.cast()) }
-        .next()
-        .unwrap_or(0)
+    unsafe { pg::ast::list_iter_oid(list.cast()) }.next().unwrap_or(0)
 }
 pub(crate) fn list_set_nth(list: *mut PgList, pos: usize, value: *mut PgNode) {
     // SAFETY: `list` is a live writable pointer `List`.
     unsafe {
         if let Some(cell) = sift_pg_base::sys::pg_list_nth_cell(list.cast(), pos) {
-            cell.byte_add(sift_pg_base::sys::pg_layout().cell_ptr)
-                .cast::<*mut PgNode>()
-                .write(value);
+            cell.byte_add(sift_pg_base::sys::pg_layout().cell_ptr).cast::<*mut PgNode>().write(value);
         }
     }
 }
@@ -384,42 +330,24 @@ pub(crate) fn list_set_nth_int(list: *mut c_void, pos: usize, value: i32) {
     // SAFETY: `list` is a live writable `T_IntList`.
     unsafe {
         if let Some(cell) = sift_pg_base::sys::pg_list_nth_cell(list.cast(), pos) {
-            cell.byte_add(sift_pg_base::sys::pg_layout().cell_int)
-                .cast::<i32>()
-                .write(value);
+            cell.byte_add(sift_pg_base::sys::pg_layout().cell_int).cast::<i32>().write(value);
         }
     }
 }
 pub(crate) fn make_set(data: *mut c_void, count: i64) -> Result<*mut PgNode, SiftError> {
     unsafe extern "C" {
-        fn bm25_make_bytea_try(
-            p: *const u8,
-            n: usize,
-            out: *mut u64,
-            err: *mut SiftErrBuf,
-        ) -> SiftStatus;
+        fn bm25_make_bytea_try(p: *const u8, n: usize, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     }
     let datum = if count != 0 {
         let len = (count as usize) * core::mem::size_of::<i64>();
-        sift_pg_base::guard::host_out(0u64, |out, err| unsafe {
-            bm25_make_bytea_try(data.cast(), len, out, err)
-        })?
+        sift_pg_base::guard::host_out(0u64, |out, err| unsafe { bm25_make_bytea_try(data.cast(), len, out, err) })?
     } else {
         0
     };
     // SAFETY: `datum` is a valid bytea datum when `count != 0`; `makeConst` runs inside `pg_try_call`.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::makeConst(
-                sift_abi::pg::BYTEAOID,
-                -1,
-                0,
-                -1,
-                datum,
-                count == 0,
-                false,
-            )
-            .cast()
+            sift_pg_base::pg::server::makeConst(sift_abi::pg::BYTEAOID, -1, 0, -1, datum, count == 0, false).cast()
         })
     }
 }
@@ -444,8 +372,7 @@ pub(crate) fn settings() -> Settings {
         Settings {
             filter_pushdown: sift_filter_pushdown,
             work_mem: sift_pg_base::pg::externs::work_mem,
-            max_parallel_workers_per_gather:
-                sift_pg_base::pg::externs::max_parallel_workers_per_gather,
+            max_parallel_workers_per_gather: sift_pg_base::pg::externs::max_parallel_workers_per_gather,
             cpu_operator_cost,
             cpu_tuple_cost,
             random_page_cost,
@@ -476,8 +403,7 @@ pub(crate) fn semi_bad(node: *mut PgNode) -> Result<bool, SiftError> {
     // SAFETY: `node` is a live PostgreSQL `Node`; PG walker calls run inside `pg_try_call`.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::contain_volatile_functions(node)
-                || walker(node.cast(), core::ptr::null_mut())
+            sift_pg_base::pg::server::contain_volatile_functions(node) || walker(node.cast(), core::ptr::null_mut())
         })
     }
 }
@@ -518,25 +444,13 @@ leaf!(member_info(member: *mut PgNode) -> MemberInfo);
 record!(IndexClauseInfo, quals: *mut PgList, column: i64);
 leaf!(index_clause_info(clause: *mut PgNode) -> IndexClauseInfo);
 record!(IndexKey, key: i64, relid: u64, oid: u64, family: u64);
-leaf!(
-    index_key(
-        root: *mut HostPlannerInfo,
-        rel: *mut HostRelOptInfo,
-        index: *mut HostIndexOptInfo,
-    ) -> IndexKey
-);
+leaf!(index_key(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, index: *mut HostIndexOptInfo) -> IndexKey);
 record!(QualInfo, array: *mut c_void, operator: u64, family: u64, collation: u64, datatype: u64, value: u64, valid: bool, scalar_array: bool);
 checked!(qual_info(index: *mut HostIndexOptInfo, qual: *mut PgNode) -> QualInfo);
 checked!(compare_values(func: *mut c_void, collation: u64, lhs: u64, rhs: u64) -> i64);
 record!(Correlation, cache: i64, value: f64);
 checked!(correlation(tuple: *mut c_void) -> Correlation);
-guarded!(
-    index_paths(
-        root: *mut HostPlannerInfo,
-        relation: *mut HostRelOptInfo,
-        indexes: *mut PgList,
-    ) -> *mut PgList
-);
+guarded!(index_paths(root: *mut HostPlannerInfo, relation: *mut HostRelOptInfo, indexes: *mut PgList) -> *mut PgList);
 record!(IndexCost, total: f64, pages: f64);
 guarded!(index_cost(root: *mut HostPlannerInfo, path: *mut PgNode) -> IndexCost);
 guarded!(depend_on(root: *mut HostPlannerInfo, oid: u64));
@@ -552,22 +466,9 @@ guarded!(add_param(stmt: *mut c_void, datatype: u64) -> i64);
 leaf!(limit_hint() -> i64);
 guarded!(array_expr(elements: *mut PgList, collation: u64) -> *mut PgNode);
 record!(ClauseCost, per_tuple: f64, tuples: f64, rows: f64, selectivity: f64);
-guarded!(
-    clause_cost(
-        root: *mut HostPlannerInfo,
-        relation: *mut c_void,
-        clauses: *mut PgList,
-    ) -> ClauseCost
-);
+guarded!(clause_cost(root: *mut HostPlannerInfo, relation: *mut c_void, clauses: *mut PgList) -> ClauseCost);
 leaf!(any_rows() -> i64);
-guarded!(
-    custom_path(
-        rel: *mut HostRelOptInfo,
-        private_data: *mut PgList,
-        flags: u64,
-        count: bool,
-    ) -> *mut PgNode
-);
+guarded!(custom_path(rel: *mut HostRelOptInfo, private_data: *mut PgList, flags: u64, count: bool) -> *mut PgNode);
 leaf!(
     set_path_cost(
         path: *mut PgNode,
@@ -607,13 +508,7 @@ guarded!(
 record!(GenericCost, startup: f64, total: f64, selectivity: f64, pages: f64);
 checked!(generic_cost(root: *mut HostPlannerInfo, path: *mut PgNode, loops: f64) -> GenericCost);
 record!(TableStats, pages: u64, oid: u64, tablespace: u64, index_pages: u64, rows: f64, tuples: f64, total_pages: f64);
-leaf!(
-    table_stats(
-        root: *mut HostPlannerInfo,
-        rel: *mut HostRelOptInfo,
-        index: *mut HostIndexOptInfo,
-    ) -> TableStats
-);
+leaf!(table_stats(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, index: *mut HostIndexOptInfo) -> TableStats);
 checked!(
     add_agg(
         root: *mut HostPlannerInfo,
@@ -639,14 +534,7 @@ guarded!(
 );
 record!(RelTarget, exprs: *mut PgList, relid: u64);
 leaf!(rel_target(rel: *mut HostRelOptInfo) -> RelTarget);
-guarded!(
-    replace_paths(
-        relation: *mut HostRelOptInfo,
-        best: *mut PgNode,
-        keyed: *mut PgNode,
-        partial: *mut PgNode,
-    )
-);
+guarded!(replace_paths(relation: *mut HostRelOptInfo, best: *mut PgNode, keyed: *mut PgNode, partial: *mut PgNode));
 leaf!(set_paths(rel: *mut HostRelOptInfo, paths: *mut PgList) -> ());
 guarded!(move_bitmap_qual(scan: *mut PgNode, qual: *mut PgNode));
 leaf!(modify_targets(plan: *mut PgNode) -> *mut PgList);
@@ -657,21 +545,9 @@ guarded!(statement(stmt: *mut c_void) -> Statement);
 record!(Children, left: *mut PgNode, right: *mut PgNode);
 leaf!(children(plan: *mut PgNode) -> Children);
 record!(JoinPaths, relids: *mut PgBitmapset, outer_lateral: *mut c_void, inner_lateral: *mut c_void, outer_path: *mut c_void, inner_path: *mut c_void, kind: i64);
-leaf!(
-    join_paths(
-        join: *mut c_void,
-        outer: *mut HostRelOptInfo,
-        inner: *mut HostRelOptInfo,
-    ) -> JoinPaths
-);
+leaf!(join_paths(join: *mut c_void, outer: *mut HostRelOptInfo, inner: *mut HostRelOptInfo) -> JoinPaths);
 record!(RelQuery, returning: *mut PgNode, relids: *mut PgBitmapset, rtekind: i64, relkind: i64, kind: i64, command: i64, sample: u64, oid: u64, lateral: u64, inherit: bool, dummy: bool, has_returning: bool, rowmarks: bool);
-leaf!(
-    rel_query(
-        root: *mut HostPlannerInfo,
-        relation: *mut HostRelOptInfo,
-        entry: *mut PgNode,
-    ) -> RelQuery
-);
+leaf!(rel_query(root: *mut HostPlannerInfo, relation: *mut HostRelOptInfo, entry: *mut PgNode) -> RelQuery);
 record!(RootRels, context: *mut HostMemCtx, baserels: *mut c_void, size: i64);
 leaf!(root_rels(root: *mut HostPlannerInfo) -> RootRels);
 record!(SimpleRel, rel: *mut HostRelOptInfo, paths: *mut PgList, cheapest: *mut c_void, kind: i64);
@@ -720,16 +596,9 @@ checked!(
         context: *mut HostMemCtx,
     )
 );
-checked!(
-    check_options(index: *mut HostRel, snapshot: *mut HostSnap, config: *mut c_void, layout: u64)
-);
+checked!(check_options(index: *mut HostRel, snapshot: *mut HostSnap, config: *mut c_void, layout: u64));
 record!(WorkerHistory, code: i64, timestamp: i64, retry: i64, failures: u64, message: *mut c_void);
-leaf!(
-    worker_history(
-        snapshot: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
-        success: bool,
-    ) -> WorkerHistory
-);
+leaf!(worker_history(snapshot: *mut sift_pg_base::abi::engine::CSiftDirSnapshot, success: bool) -> WorkerHistory);
 #[cfg(feature = "testing")]
 guarded!(test_index(call_info: *mut HostCallInfo, exclusive: bool) -> *mut HostRel);
 #[cfg(feature = "testing")]

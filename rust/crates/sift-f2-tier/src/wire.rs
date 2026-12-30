@@ -15,8 +15,7 @@ use crate::{TierError, TierResult, le};
 // ---------------------------------------------------------------------------
 
 pub(crate) const SIFT_TIERDIR_HDR_SIZE: usize = 32;
-pub(crate) const SIFT_TIERDIR_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - SIFT_TIERDIR_HDR_SIZE) / TierPartRef::WIRE_SIZE;
+pub(crate) const SIFT_TIERDIR_CAP: usize = (SIFT_PAGE_PAYLOAD - SIFT_TIERDIR_HDR_SIZE) / TierPartRef::WIRE_SIZE;
 
 const _: () = assert!(SIFT_TIERDIR_CAP == 84);
 
@@ -330,8 +329,7 @@ sift_f2_wire::impl_seq_wire_codec!(tier RemoteTrailerV2, 32, {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn path_alphabet_ok(s: &str) -> bool {
-    s.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+    s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
 }
 
 pub(crate) fn path_ok(s: &str) -> bool {
@@ -382,10 +380,5 @@ pub fn parse_object_key(scope_id: u64, key: &str) -> Option<ParsedObjectKey> {
     if object_key(scope_id, rel_number, part_id, part_gen, is_v2) != key {
         return None;
     }
-    Some(ParsedObjectKey {
-        rel_number,
-        part_id,
-        part_gen,
-        is_v2,
-    })
+    Some(ParsedObjectKey { rel_number, part_id, part_gen, is_v2 })
 }

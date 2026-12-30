@@ -2,9 +2,7 @@ use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::cd_stamp::sift_part_open_desc;
 use crate::f2::preagg::common::sift_part_write;
 use crate::f2::preagg::pdl::derived_run::run_with_try_with;
-use crate::f2::preagg::pdl::preagg::{
-    sift_host_preagg_check_interrupts, sift_host_preagg_repalloc,
-};
+use crate::f2::preagg::pdl::preagg::{sift_host_preagg_check_interrupts, sift_host_preagg_repalloc};
 use crate::host::sift_part_read_section;
 use sift_abi::handles::SiftUncommittedGuard;
 use sift_pg_base::guard::opt_slice;
@@ -18,29 +16,24 @@ use crate::f2::preagg::api::build_idx::sift_dicts_section;
 mod build;
 use super::super::contrib_cd::{
     SiftContribBucketC, SiftContribDiffPlanC, SiftPreaggContribChildC, SiftPreaggKeyBoundC,
-    sift_rs_preagg_contrib_budget_ok, sift_rs_preagg_contrib_children_hash,
-    sift_rs_preagg_contrib_decode_children, sift_rs_preagg_contrib_diff_children,
-    sift_rs_preagg_contrib_plan_buckets, sift_rs_preagg_contrib_prev_matches,
+    sift_rs_preagg_contrib_budget_ok, sift_rs_preagg_contrib_children_hash, sift_rs_preagg_contrib_decode_children,
+    sift_rs_preagg_contrib_diff_children, sift_rs_preagg_contrib_plan_buckets, sift_rs_preagg_contrib_prev_matches,
     sift_rs_preagg_contrib_serialize, sift_rs_preagg_record_mergeable,
 };
 use super::super::derived_ledger_api::{
-    CDerivedOutput, sift_derived_append, sift_derived_append_carried, sift_derived_get,
-    sift_derived_lower, sift_derived_record,
+    CDerivedOutput, sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
+    sift_derived_record,
 };
 use super::super::distinct::SiftDictEnc;
 use super::super::merge::SiftPreaggMergeDictsC;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
-use super::delta_merge::{
-    sift_preagg_contrib_patch_parts, sift_preagg_merge_parts, sift_preagg_union_part_dicts,
-};
+use super::delta_merge::{sift_preagg_contrib_patch_parts, sift_preagg_merge_parts, sift_preagg_union_part_dicts};
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CContribTreeOut, CPreaggMergePart, try_append_copied_sec};
 use crate::c::sift_host_free;
 use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
-use crate::host::{
-    host_alloc_bytes, sift_part_section, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
-};
+use crate::host::{host_alloc_bytes, sift_part_section, sift_uncommitted_guard_finish, sift_uncommitted_guard_init};
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use crate::shared::{CPartIn, CPreaggGran, CPreaggPart, CSecInput};
 pub(crate) use build::*;
@@ -48,15 +41,11 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
-use sift_f2_derived::record::{
-    SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_GEN, is_synthetic_gen,
-};
+use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_GEN, is_synthetic_gen};
 const SIFT_CONTRIB_FANOUT: usize = 16;
 const CONTRIB_TREE_LEVELS: usize = 5;
 use crate::f2::consts::{SIFT_DERIVED_CONTRIB_NODE, SIFT_PSTREAM_ADDITIVE};
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_PREAGG_PART,
-};
+use crate::f2::preagg::common::{SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_PREAGG_PART};
 const SIFT_STAT_GLOBAL_ROLLUP_INPUTS: c_int = 32;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -111,9 +100,7 @@ pub unsafe fn sift_uncommitted_guard_track_part(
 }
 use crate::f2::preagg::common::bms_is_member;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-use sift_pg_core::sys::runtime::spool::{
-    sift_spool_budget, sift_spool_close, sift_spool_rewind, sift_spool_write,
-};
+use sift_pg_core::sys::runtime::spool::{sift_spool_budget, sift_spool_close, sift_spool_rewind, sift_spool_write};
 #[inline]
 fn contrib_node_gen(level: u32, ordinal: u32) -> u64 {
     SIFT_DERIVED_CONTRIB_GEN_BASE | (u64::from(level) << 32) | u64::from(ordinal)
@@ -134,11 +121,7 @@ unsafe extern "C" fn contrib_remap_code(arg: *const c_void, leaf: u16, code: u32
     unsafe {
         let inp = &*arg.cast::<ContribDictInput>();
         let cp = *inp.codes.add(usize::from(leaf));
-        if !cp.is_null() {
-            *cp.add(code as usize)
-        } else {
-            code
-        }
+        if !cp.is_null() { *cp.add(code as usize) } else { code }
     }
 }
 unsafe fn extract_part_key_bounds(
@@ -162,10 +145,8 @@ unsafe fn extract_part_key_bounds(
         let cd = &(*pa).cube[0];
         let csz = cd.cell_size();
         let first = &*gran.cells.cast::<crate::shared::SiftPreaggGroupHdr>();
-        let last = &*gran
-            .cells
-            .byte_add(((gran.ncells - 1) as usize) * csz)
-            .cast::<crate::shared::SiftPreaggGroupHdr>();
+        let last =
+            &*gran.cells.byte_add(((gran.ncells - 1) as usize) * csz).cast::<crate::shared::SiftPreaggGroupHdr>();
         let lo = &mut *lo;
         lo.dim_null_mask = u32::from(first.dim_null_mask);
         lo.ndims = u32::from(cd.ndims);
@@ -191,11 +172,8 @@ unsafe fn merge_contrib_parts(
         let ncols = si.ncols;
         let mut inputs = <[ContribDictInput; SIFT_CONTRIB_FANOUT + 1] as FromZeros>::new_zeroed();
         let mut parts = <[CPreaggMergePart; SIFT_CONTRIB_FANOUT + 1] as FromZeros>::new_zeroed();
-        let dicts = host_alloc_bytes(
-            (ncols.max(1) as usize) * size_of::<*mut SiftDictEnc>(),
-            true,
-        )
-        .cast::<*mut SiftDictEnc>();
+        let dicts =
+            host_alloc_bytes((ncols.max(1) as usize) * size_of::<*mut SiftDictEnc>(), true).cast::<*mut SiftDictEnc>();
         let nmu = nm as usize;
         for (i, &sp) in opt_slice(src_parts, nmu).iter().enumerate() {
             let pp = sift_preagg_part_open(index, sp);
@@ -204,8 +182,7 @@ unsafe fn merge_contrib_parts(
             }
             inputs[i] = ContribDictInput {
                 part: sp,
-                codes: host_alloc_bytes((ncols.max(1) as usize) * size_of::<*const u32>(), true)
-                    .cast::<*const u32>(),
+                codes: host_alloc_bytes((ncols.max(1) as usize) * size_of::<*const u32>(), true).cast::<*const u32>(),
             };
             parts[i] = CPreaggMergePart {
                 rel: index,
@@ -240,20 +217,10 @@ unsafe fn merge_contrib_parts(
                 *inputs[p].codes.add(leaf as usize) = codes[p];
             }
         }
-        let merge_dicts = SiftPreaggMergeDictsC {
-            base: dicts.cast(),
-            derived: ptr::null(),
-            ncols,
-            nderived: 0,
-        };
-        sec_ref.data = sift_preagg_merge_parts(
-            parts.as_ptr(),
-            nm,
-            SIFT_PREAGG_PART as i32,
-            &merge_dicts,
-            &raw mut sec_ref.len,
-        )
-        .cast();
+        let merge_dicts = SiftPreaggMergeDictsC { base: dicts.cast(), derived: ptr::null(), ncols, nderived: 0 };
+        sec_ref.data =
+            sift_preagg_merge_parts(parts.as_ptr(), nm, SIFT_PREAGG_PART as i32, &merge_dicts, &raw mut sec_ref.len)
+                .cast();
         if sec_ref.data.is_null() {
             return false;
         }
@@ -297,16 +264,8 @@ unsafe fn build_contrib_node(
             return false;
         }
         let ncols = si.ncols;
-        let logical_id = if is_root {
-            SIFT_DERIVED_GLOBAL_GEN
-        } else {
-            contrib_node_gen(level, ordinal)
-        };
-        let cube_mask = if si.ncubes >= 32 {
-            u32::MAX
-        } else {
-            (1u32 << (si.ncubes as u32)) - 1
-        };
+        let logical_id = if is_root { SIFT_DERIVED_GLOBAL_GEN } else { contrib_node_gen(level, ordinal) };
+        let cube_mask = if si.ncubes >= 32 { u32::MAX } else { (1u32 << (si.ncubes as u32)) - 1 };
         let stream_caps = si.summary_flags | SIFT_PSTREAM_ADDITIVE;
         let mut cur_ids = [0u64; SIFT_CONTRIB_FANOUT];
         let mut cur_gens = [0u64; SIFT_CONTRIB_FANOUT];
@@ -337,11 +296,8 @@ unsafe fn build_contrib_node(
         if !prev_match.is_null() && !previous.is_null() {
             let prior_part = sift_part_open_desc(index, &(*prev_match).part, SIFT_DERIVED_PART_ID);
             let mut raw_len = 0u64;
-            let raw = if !sift_part_section(
-                prior_part,
-                sift_f2_wire::tags::SiftSectionTag::SecPreaggContrib as u16,
-            )
-            .is_null()
+            let raw = if !sift_part_section(prior_part, sift_f2_wire::tags::SiftSectionTag::SecPreaggContrib as u16)
+                .is_null()
             {
                 sift_part_read_section(
                     index,
@@ -352,8 +308,7 @@ unsafe fn build_contrib_node(
             } else {
                 ptr::null_mut()
             };
-            let mut pchildren: [SiftPreaggContribChildC; SIFT_CONTRIB_FANOUT] =
-                FromZeros::new_zeroed();
+            let mut pchildren: [SiftPreaggContribChildC; SIFT_CONTRIB_FANOUT] = FromZeros::new_zeroed();
             let mut pn: c_int = 0;
             let mut dec_ok = false;
             if !raw.is_null() {
@@ -417,9 +372,7 @@ unsafe fn build_contrib_node(
                             all_found = false;
                             break;
                         }
-                        retired[i] =
-                            sift_part_open_desc(index, &(*old_rec).part, SIFT_DERIVED_PART_ID)
-                                .cast();
+                        retired[i] = sift_part_open_desc(index, &(*old_rec).part, SIFT_DERIVED_PART_ID).cast();
                     }
                     if all_found {
                         for i in 0..(dp.nadded as usize) {
@@ -442,20 +395,13 @@ unsafe fn build_contrib_node(
                         .cast();
                         if !sec[0].data.is_null() {
                             patched = true;
-                            sift_stat_add(
-                                SIFT_STAT_GLOBAL_ROLLUP_INPUTS,
-                                i64::from(dp.nretired + dp.nadded),
-                            );
+                            sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, i64::from(dp.nretired + dp.nadded));
                             #[cfg(feature = "testing")]
                             {
-                                sift_preagg_refresh_stats.contrib_children_merged +=
-                                    i64::from(dp.nretired + dp.nadded);
+                                sift_preagg_refresh_stats.contrib_children_merged += i64::from(dp.nretired + dp.nadded);
                             }
-                            if !sift_part_section(
-                                prior_part,
-                                sift_f2_wire::tags::SiftSectionTag::SecDicts as u16,
-                            )
-                            .is_null()
+                            if !sift_part_section(prior_part, sift_f2_wire::tags::SiftSectionTag::SecDicts as u16)
+                                .is_null()
                             {
                                 try_append_copied_sec(
                                     index,
@@ -501,9 +447,7 @@ unsafe fn build_contrib_node(
                 }
                 let children_s = sift_pg_base::guard::opt_slice(children, nch);
                 for i in 0..nch {
-                    src_parts[i] =
-                        sift_part_open_desc(index, &children_s[i].rec.part, SIFT_DERIVED_PART_ID)
-                            .cast();
+                    src_parts[i] = sift_part_open_desc(index, &children_s[i].rec.part, SIFT_DERIVED_PART_ID).cast();
                 }
                 if !merge_contrib_parts(
                     index,

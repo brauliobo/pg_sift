@@ -36,11 +36,7 @@ pub fn qsb_lower_bound(qsb: &[FacetQSb], lo: usize, target: u32) -> usize {
 
 /// Tests whether document `key` is set in group `(pages, off_rows)` (`grp_has` in `facet.c`).
 #[must_use]
-pub fn grp_has_key(
-    pages: &[u64; SIFT_PAGEMASK_WORDS],
-    off_rows: &[[u64; SIFT_OFFMASK_WORDS]],
-    key: u64,
-) -> bool {
+pub fn grp_has_key(pages: &[u64; SIFT_PAGEMASK_WORDS], off_rows: &[[u64; SIFT_OFFMASK_WORDS]], key: u64) -> bool {
     let page = ((key >> 16) as usize) & (SIFT_SB_PAGES - 1);
     let off = ((key & 0xffff) as usize).saturating_sub(1);
     let pw = page / 64;
@@ -76,25 +72,16 @@ pub fn add_page_plan(
     row_sizeof: usize,
 ) -> (bool, bool, i64, i64) {
     let new_sb = nqsb == 0 || last_sb != sb;
-    let next_qsbcap = if new_sb && nqsb == qsbcap {
-        (2 * qsbcap).max(64)
-    } else {
-        qsbcap
-    };
+    let next_qsbcap = if new_sb && nqsb == qsbcap { (2 * qsbcap).max(64) } else { qsbcap };
     let next_nqsb = if new_sb { nqsb + 1 } else { nqsb };
-    let next_rowcap = if nrows == rowcap {
-        (2 * rowcap).max(256)
-    } else {
-        rowcap
-    };
+    let next_rowcap = if nrows == rowcap { (2 * rowcap).max(256) } else { rowcap };
     let next_bytes = (next_qsbcap as usize)
         .saturating_mul(qsb_sizeof)
         .saturating_add((next_nqsb as usize).saturating_mul(grp_sizeof))
         .saturating_add((next_rowcap as usize).saturating_mul(row_sizeof))
         .saturating_add(viewbytes);
     let fits = next_bytes / 1024 <= work_mem_kb;
-    let cut =
-        (new_sb && nqsb == i64::from(chunk_sbs)) || (!fits && (nqsb > 1 || (nqsb == 1 && new_sb)));
+    let cut = (new_sb && nqsb == i64::from(chunk_sbs)) || (!fits && (nqsb > 1 || (nqsb == 1 && new_sb)));
     (!cut, new_sb, next_qsbcap, next_rowcap)
 }
 
@@ -117,19 +104,14 @@ pub fn prepare_trim_keep(
         return 0;
     }
     let ptr_per_qsb = n_dirty.saturating_mul(ptr_size + 1);
-    let fixed = (qsbcap as usize)
-        .saturating_mul(qsb_sizeof)
-        .saturating_add((rowcap as usize).saturating_mul(row_sizeof));
+    let fixed =
+        (qsbcap as usize).saturating_mul(qsb_sizeof).saturating_add((rowcap as usize).saturating_mul(row_sizeof));
     let total = fixed.saturating_add((nqsb as usize).saturating_mul(grp_sizeof + ptr_per_qsb));
     if total / 1024 <= work_mem_kb {
         return 0;
     }
     let budget = work_mem_kb.saturating_mul(1024);
-    let keep = if budget > fixed {
-        ((budget - fixed) / (grp_sizeof + ptr_per_qsb)) as i64
-    } else {
-        0
-    };
+    let keep = if budget > fixed { ((budget - fixed) / (grp_sizeof + ptr_per_qsb)) as i64 } else { 0 };
     if keep >= 1 && keep < nqsb { keep } else { 0 }
 }
 
@@ -144,29 +126,11 @@ pub fn forward_dict_threshold(
     heap_blocks: u64,
     total_matches: i64,
 ) -> u64 {
-    let span = if chunk_cut && nqsb > 0 && cutoff_sb > first_qsb_sb {
-        u64::from(cutoff_sb - first_qsb_sb)
-    } else {
-        1
-    };
-    let first_sb = if nqsb > 0 {
-        u64::from(first_qsb_sb)
-    } else {
-        u64::from(lo_sb)
-    };
-    let heap_sbs = if chunk_cut {
-        heap_blocks
-            .div_ceil(SIFT_SB_PAGES as u64)
-            .max(u64::from(cutoff_sb))
-    } else {
-        0
-    };
+    let span = if chunk_cut && nqsb > 0 && cutoff_sb > first_qsb_sb { u64::from(cutoff_sb - first_qsb_sb) } else { 1 };
+    let first_sb = if nqsb > 0 { u64::from(first_qsb_sb) } else { u64::from(lo_sb) };
+    let heap_sbs = if chunk_cut { heap_blocks.div_ceil(SIFT_SB_PAGES as u64).max(u64::from(cutoff_sb)) } else { 0 };
     let est_chunks = if chunk_cut || lo_sb > 0 {
-        let diff = if heap_sbs > first_sb {
-            heap_sbs - first_sb
-        } else {
-            1
-        };
+        let diff = if heap_sbs > first_sb { heap_sbs - first_sb } else { 1 };
         (diff / span).clamp(1, 256)
     } else {
         1

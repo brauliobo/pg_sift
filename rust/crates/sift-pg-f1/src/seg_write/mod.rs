@@ -7,14 +7,12 @@ pub mod points;
 pub mod summary;
 pub mod types;
 use crate::abi::bm::{
-    SIFT_BLOB_MIN, SIFT_COL_DICT_MAX_BYTES, SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_CONN,
-    SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_KINDS,
-    SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_ROWS, SIFT_COL_FORMAT_RUNS,
-    SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SETS, SIFT_COL_FORMAT_SUPER,
-    SIFT_COL_FORMAT_TAGS, SIFT_COL_FORMAT_WIDE, SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR,
-    SIFT_ESET_ROWS, SIFT_PAGG_SCOPE_DIM_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColFillC,
-    SiftColSBRefC, VersUnitC, sift_r3_first_unit_cb, sift_r3_si_init, sift_r3_sw_write,
-    sift_sw_tell,
+    SIFT_BLOB_MIN, SIFT_COL_DICT_MAX_BYTES, SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_CONN, SIFT_COL_FORMAT_CONTAIN,
+    SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_KINDS, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_PRESENCE,
+    SIFT_COL_FORMAT_ROWS, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SETS,
+    SIFT_COL_FORMAT_SUPER, SIFT_COL_FORMAT_TAGS, SIFT_COL_FORMAT_WIDE, SIFT_COLD_SCOPE, SIFT_COLK_GROUP,
+    SIFT_COLK_SCALAR, SIFT_ESET_ROWS, SIFT_PAGG_SCOPE_DIM_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColFillC,
+    SiftColSBRefC, VersUnitC, sift_r3_first_unit_cb, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::common::{align8_u64, corrupt_err, err_from_buf, status_from_u32};
 use crate::core::batch_copy::sift_cbatch_kinds_exact;
@@ -28,9 +26,7 @@ use crate::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
 pub(crate) use crate::seg::prune::PAGG_ECUBE_MINOR;
 use crate::seg_write::add::{segw_add_preagg, segw_add_vers};
 pub(crate) use crate::seg_write::finish::{segw_mirror, segw_write_mirrored};
-use crate::table::col::api::{
-    SIFT_COLS_STR, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SiftColSchema,
-};
+use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SiftColSchema};
 use crate::table::col::dict::sift_rs_cdict_intern;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_text};
@@ -49,11 +45,9 @@ pub(crate) const CDICT_LOOKUP_MIN: i64 = 1024;
 pub(crate) use crate::keycols::gorder_point::CDICT_CODES_PCT;
 pub(crate) const LST_MIN_UNITS: i64 = 64;
 #[unsafe(no_mangle)]
-pub static sift_col_table_lookup: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(true);
+pub static sift_col_table_lookup: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
 #[unsafe(no_mangle)]
-pub static sift_col_table_key_table: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(true);
+pub static sift_col_table_key_table: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
 #[inline]
 pub(crate) const fn tid_code(key: u64) -> u64 {
     ((key >> 16) << 9) | (key & 0xFFFF)
@@ -92,11 +86,7 @@ pub(crate) fn segw_blob_mem(w: &ColSegWriter) -> usize {
 pub(crate) fn col_write_minor(s: &SiftColSchema, setting: u8, kinds_exact: bool) -> u8 {
     let mut minor = setting;
     if minor >= SIFT_COL_FORMAT_KINDS as u8 {
-        minor = if s.kinds && kinds_exact {
-            SIFT_COL_FORMAT_KINDS as u8
-        } else {
-            SIFT_COL_FORMAT_TAGS as u8
-        };
+        minor = if s.kinds && kinds_exact { SIFT_COL_FORMAT_KINDS as u8 } else { SIFT_COL_FORMAT_TAGS as u8 };
     }
     if s.wide {
         minor = minor.max(SIFT_COL_FORMAT_WIDE);
@@ -151,9 +141,7 @@ pub(crate) fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
     }
 }
 pub(crate) fn segw_gorder_plain(w: &ColSegWriter, c: usize) -> bool {
-    w.pagg.gorder_group == 0
-        || w.pagg.gorder_group_auto
-        || unsafe { sift_cgord_leaf_text((*w.schema).cols.add(c)) }
+    w.pagg.gorder_group == 0 || w.pagg.gorder_group_auto || unsafe { sift_cgord_leaf_text((*w.schema).cols.add(c)) }
 }
 fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
     unsafe {
@@ -164,23 +152,11 @@ fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
                 continue;
             }
             if acc.is_null() {
-                acc = host_alloc(
-                    w.mcxt,
-                    ncols * size_of::<SetAcc>(),
-                    align_of::<SetAcc>(),
-                    true,
-                )
-                .cast();
+                acc = host_alloc(w.mcxt, ncols * size_of::<SetAcc>(), align_of::<SetAcc>(), true).cast();
             }
             let slot = &mut opt_slice_mut(acc, ncols)[c];
             sift_r3_si_init(w.mcxt, &mut slot.blobs)?;
-            slot.off = host_alloc(
-                w.mcxt,
-                ((w.capsb as usize) + 1) * size_of::<u64>(),
-                size_of::<u64>(),
-                true,
-            )
-            .cast();
+            slot.off = host_alloc(w.mcxt, ((w.capsb as usize) + 1) * size_of::<u64>(), size_of::<u64>(), true).cast();
         }
         Ok(acc)
     }
@@ -268,8 +244,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         let s = &*w.schema;
         let ncols = s.ncols as usize;
         if !sift_cbatch_kinds_exact(b) {
-            if (w.format >= SIFT_COL_FORMAT_MINMAX
-                && !(w.format == SIFT_COL_FORMAT_CALENDAR && !s.kinds))
+            if (w.format >= SIFT_COL_FORMAT_MINMAX && !(w.format == SIFT_COL_FORMAT_CALENDAR && !s.kinds))
                 || !w.set.is_null()
                 || !w.run.is_null()
                 || !w.hll.is_null()
@@ -296,10 +271,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         if w.nsb > 0 {
             let prev_id = opt_slice(w.sbdir, w.nsb as usize)[(w.nsb - 1) as usize].id;
             if b.sb <= prev_id {
-                return Err(corrupt_err(format!(
-                    "sift_col: superblock {} added after {}",
-                    b.sb, prev_id
-                )));
+                return Err(corrupt_err(format!("sift_col: superblock {} added after {}", b.sb, prev_id)));
             }
         }
         if w.nsb == w.capsb {
@@ -315,8 +287,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
             grow_blob_off_arrays(w.set, ncols, cap);
             grow_blob_off_arrays(w.run, ncols, cap);
             grow_blob_off_arrays(w.hll, ncols, cap);
-            w.pmask =
-                host_realloc(w.pmask.cast(), cap * SIFT_PAGEMASK_WORDS * size_of::<u64>()).cast();
+            w.pmask = host_realloc(w.pmask.cast(), cap * SIFT_PAGEMASK_WORDS * size_of::<u64>()).cast();
             w.sbdir = host_realloc(w.sbdir.cast(), cap * size_of::<SiftColSBRefC>()).cast();
             w.vunit = host_realloc(w.vunit.cast(), cap * size_of::<VersUnitC>()).cast();
             sift_pg_base::zero::zero_slice(w.vunit.add(old_cap), cap - old_cap);
@@ -352,24 +323,14 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
             sift_pg_base::zero::zero_slice(pm_dst, SIFT_PAGEMASK_WORDS);
             sift_pg_base::guard::copy_opt(head_src, pm_dst.cast::<u8>(), 2 * size_of::<u32>());
         } else {
-            sift_pg_base::guard::copy_opt(
-                head_src,
-                pm_dst.cast::<u8>(),
-                SIFT_PAGEMASK_WORDS * size_of::<u64>(),
-            );
+            sift_pg_base::guard::copy_opt(head_src, pm_dst.cast::<u8>(), SIFT_PAGEMASK_WORDS * size_of::<u64>());
         }
         segw_add_vers(w, b);
         segw_sw_pad8(w.sw)?;
         let off = sift_sw_tell(w.sw.cast());
         sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len)?;
-        opt_slice_mut(w.sbdir, w.capsb as usize)[w.nsb as usize] = SiftColSBRefC {
-            id: b.sb,
-            nrows: b.nrows,
-            off,
-            rank_base: w.rows,
-            len: unit_len as u32,
-            pad: 0,
-        };
+        opt_slice_mut(w.sbdir, w.capsb as usize)[w.nsb as usize] =
+            SiftColSBRefC { id: b.sb, nrows: b.nrows, off, rank_base: w.rows, len: unit_len as u32, pad: 0 };
         if w.nsb == 0 {
             w.sb_lo = b.sb;
         }
@@ -379,10 +340,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         Ok(())
     }
 }
-pub unsafe fn sift_rs_colw_set_preagg(
-    w: *mut ColSegWriter,
-    spec: *const SiftCPaggSpecC,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_colw_set_preagg(w: *mut ColSegWriter, spec: *const SiftCPaggSpecC) -> Result<(), SiftError> {
     unsafe {
         let (w, spec) = (&mut *w, &*spec);
         let s = &*w.schema;
@@ -428,9 +386,7 @@ pub unsafe fn sift_rs_colw_set_preagg(
             w.set = acc_new(w, &want)?;
         }
         let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u16;
-        w.pagg.super_fan = if u32::from(spec.super_fan) >= SIFT_SUPER_MIN_FAN
-            && w.setting >= SIFT_COL_FORMAT_SUPER
-        {
+        w.pagg.super_fan = if u32::from(spec.super_fan) >= SIFT_SUPER_MIN_FAN && w.setting >= SIFT_COL_FORMAT_SUPER {
             spec.super_fan.min(fan_max)
         } else {
             0
@@ -451,13 +407,7 @@ pub unsafe fn sift_rs_colw_set_preagg(
             for c in 0..ncols {
                 if spec.count[c] {
                     if w.cnt.is_null() {
-                        w.cnt = host_alloc(
-                            w.mcxt,
-                            ncols * size_of::<CountAcc>(),
-                            align_of::<CountAcc>(),
-                            true,
-                        )
-                        .cast();
+                        w.cnt = host_alloc(w.mcxt, ncols * size_of::<CountAcc>(), align_of::<CountAcc>(), true).cast();
                     }
                     break;
                 }
@@ -469,21 +419,12 @@ pub unsafe fn sift_rs_colw_set_preagg(
                 let ord = spec.gorder[c] && !spec.unordered;
                 if want || ord {
                     if w.pt.is_null() {
-                        w.pt = host_alloc(
-                            w.mcxt,
-                            ncols * size_of::<PointAcc>(),
-                            align_of::<PointAcc>(),
-                            true,
-                        )
-                        .cast();
+                        w.pt = host_alloc(w.mcxt, ncols * size_of::<PointAcc>(), align_of::<PointAcc>(), true).cast();
                     }
                     let pa = &mut *w.pt.add(c);
                     pa.want = want;
                     pa.ord = ord && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
-                    pa.tids = want
-                        && spec.point_tid[c]
-                        && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
-                        && !w.keyed;
+                    pa.tids = want && spec.point_tid[c] && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !w.keyed;
                 }
             }
         }
@@ -499,9 +440,7 @@ pub unsafe fn sift_rs_colw_set_keyed(
     unsafe {
         let w = &mut *w;
         if w.nsb != 0 {
-            return Err(corrupt_err(
-                "sift_col: a segment is keyed before its first unit",
-            ));
+            return Err(corrupt_err("sift_col: a segment is keyed before its first unit"));
         }
         let ncut_u = ncut.max(0) as usize;
         let cut_sl = opt_slice(cut, ncut_u);
@@ -528,33 +467,23 @@ pub unsafe fn sift_rs_colw_set_keyed(
 pub unsafe fn sift_rs_colw_set_arrival(w: *mut ColSegWriter) -> Result<(), SiftError> {
     let w = unsafe { &mut *w };
     if !w.keyed || w.nsb != 0 {
-        return Err(corrupt_err(
-            "sift_col: the order of the units is set after the cut and before the first unit",
-        ));
+        return Err(corrupt_err("sift_col: the order of the units is set after the cut and before the first unit"));
     }
     w.arrival = true;
     Ok(())
 }
-pub unsafe fn sift_rs_colw_set_fill(
-    w: *mut ColSegWriter,
-    fill: *mut SiftColFillC,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_colw_set_fill(w: *mut ColSegWriter, fill: *mut SiftColFillC) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         let scoped = (*w.schema).scoped;
         if !fill.is_null() && w.found.is_null() && !scoped {
-            return Err(corrupt_err(
-                "sift_col: a fill for a segment without connection flags or scopes",
-            ));
+            return Err(corrupt_err("sift_col: a fill for a segment without connection flags or scopes"));
         }
         w.fill = fill;
         Ok(())
     }
 }
-pub unsafe fn sift_rs_colw_add(
-    w: *mut ColSegWriter,
-    b: *const SiftColBatchC,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_colw_add(w: *mut ColSegWriter, b: *const SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.mcxt);

@@ -41,11 +41,7 @@ pub fn fn_rel_path(
     }
     let r0 = scope_pg::relation_base(rel.cast_mut())?;
     let r3 = scope_pg::relation_shape(rel.cast_mut())?;
-    if (r3.0 & 1) == 0
-        || (!allow_join && (r3.2 != 0 || r0.3 != 0))
-        || bms_is_empty(r0.2)?
-        || bms_count(r0.2)? != 1
-    {
+    if (r3.0 & 1) == 0 || (!allow_join && (r3.2 != 0 || r0.3 != 0)) || bms_is_empty(r0.2)? || bms_count(r0.2)? != 1 {
         return Ok(false);
     }
     let Some((rtf, ri)) = single_func_rte(root.cast(), r0.0 as u32)? else {
@@ -63,23 +59,13 @@ pub fn fn_rel_path(
         return Ok(false);
     }
     let fid = fe.1 as u32;
-    let fn_ok = if want_recordset {
-        fid == F_JSONB_TO_RECORDSET
-    } else {
-        fid == F_JSONB_EACH || fid == F_JSONB_EACH_TEXT
-    };
+    let fn_ok =
+        if want_recordset { fid == F_JSONB_TO_RECORDSET } else { fid == F_JSONB_EACH || fid == F_JSONB_EACH_TEXT };
     if !fn_ok {
         return Ok(false);
     }
     let mut path = 0u64;
-    let var = map_arg_chain(
-        list_first(fe.0)?,
-        if path_out.is_some() {
-            Some(&mut path)
-        } else {
-            None
-        },
-    )?;
+    let var = map_arg_chain(list_first(fe.0)?, if path_out.is_some() { Some(&mut path) } else { None })?;
     if var == 0 || !bms_is_member(scope_pg::variable(var, 0)?[0] as i32, r0.2)? {
         return Ok(false);
     }
@@ -128,9 +114,7 @@ pub fn fn_rel_isolated(
     let mid = scope_pg::relation_base(map_rel.cast_mut())?.0 as u32;
     let r1 = scope_pg::planner_join_info(root.cast())?;
     let (pool, sjs) = pack_special_joins(r1.1)?;
-    if nodes::rel_has_placeholder(root.cast(), u64::from(mid))? != 0
-        || !rel_sjs_isolated(&pool, mid, &sjs)
-    {
+    if nodes::rel_has_placeholder(root.cast(), u64::from(mid))? != 0 || !rel_sjs_isolated(&pool, mid, &sjs) {
         return Ok(false);
     }
     for item in crate::plan::scope::pg_leaf::list_ptrs(r1.0) {
@@ -142,10 +126,7 @@ pub fn fn_rel_isolated(
     for r in crate::plan::scope::pg_leaf::bms_members(all_rels) {
         let other = rel_at(root.cast(), r)?;
         if !other.is_null() && other != map_rel.cast_mut() {
-            for br in [
-                scope_pg::relation_base(other)?.1,
-                scope_pg::relation_shape(other)?.2,
-            ] {
+            for br in [scope_pg::relation_base(other)?.1, scope_pg::relation_shape(other)?.2] {
                 for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
                     if mentions_rel(nodes::restrict_info_fields(item)?.0, mid)? {
                         return Ok(false);
@@ -172,14 +153,7 @@ pub fn map_each_setup(
             (ptr::null_mut(), ptr::null_mut());
         for r in crate::plan::scope::pg_leaf::bms_members(rels) {
             let rel = rel_at(root.cast(), r)?;
-            if sift_agg_scope_map_rel_fn(
-                root,
-                rel,
-                ptr::null(),
-                false,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            ) {
+            if sift_agg_scope_map_rel_fn(root, rel, ptr::null(), false, ptr::null_mut(), ptr::null_mut()) {
                 if !map_rel.is_null() {
                     return Ok(false);
                 }
@@ -201,10 +175,7 @@ pub fn map_each_setup(
         }
         let nm = bms_count(no_mp)?;
         let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
-        if nm < 2
-            || (!period_rel.is_null() && outer_join(root)?)
-            || jlen >= nm + i32::from(folded != 0)
-        {
+        if nm < 2 || (!period_rel.is_null() && outer_join(root)?) || jlen >= nm + i32::from(folded != 0) {
             return Ok(false);
         }
         *rtis_out = collect_rtis(no_mp)?;
@@ -232,26 +203,14 @@ pub fn map_fact_ji_check(
             pool.push(r as u32);
         }
         bms_free(req)?;
-        jis.push(RtiSpan {
-            off,
-            len: pool.len() as u32 - off,
-        });
+        jis.push(RtiSpan { off, len: pool.len() as u32 - off });
     }
     let f_id = scope_pg::relation_base(fact.cast_mut())?.0 as u32;
     let p_id = scope_pg::relation_base(pairs.cast_mut())?.0 as u32;
-    let pr_id = if period_rel.is_null() {
-        0
-    } else {
-        scope_pg::relation_base(period_rel.cast_mut())?.0 as u32
-    };
+    let pr_id = if period_rel.is_null() { 0 } else { scope_pg::relation_base(period_rel.cast_mut())?.0 as u32 };
     Ok(map_each_fact_joininfo_ok(&pool, f_id, p_id, pr_id, &jis))
 }
-pub fn map_key_walk(
-    n: u64,
-    map_relid: u32,
-    case_depth: &mut i32,
-    saw_var: &mut bool,
-) -> Result<bool, SiftError> {
+pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut bool) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
@@ -355,11 +314,7 @@ pub fn map_key_walk(
     }
     Ok(false)
 }
-pub fn map_key_safe(
-    p: *const CScopePlan,
-    n: *mut sift_abi::PgNode,
-    require_var: bool,
-) -> Result<bool, SiftError> {
+pub fn map_key_safe(p: *const CScopePlan, n: *mut sift_abi::PgNode, require_var: bool) -> Result<bool, SiftError> {
     let nd = n;
     let t = tag((nd) as usize as u64)?;
     let pl = unsafe { &*p };
@@ -377,11 +332,7 @@ pub fn map_key_safe(
     let bad = map_key_walk((nd) as usize as u64, m_id, &mut depth, &mut saw_var)?;
     Ok(!bad && (!require_var || saw_var))
 }
-pub fn eval_map_key_expr(
-    map_relid: u32,
-    key_ptr: *const c_char,
-    expr: u64,
-) -> Result<u64, SiftError> {
+pub fn eval_map_key_expr(map_relid: u32, key_ptr: *const c_char, expr: u64) -> Result<u64, SiftError> {
     let kc = make_text_const_cstr(key_ptr, DEFAULT_COLLATION_OID)?;
     let sub = cat::cat_ap_var_mut_cb(
         copy_obj(expr)?,
@@ -397,12 +348,7 @@ pub fn eval_map_key_expr(
     .0;
     eval_const_node(sub, expr)
 }
-pub fn expected_path(
-    p: *const CScopePlan,
-    att: i32,
-    path: u64,
-    suffix: &str,
-) -> Result<Option<String>, SiftError> {
+pub fn expected_path(p: *const CScopePlan, att: i32, path: u64, suffix: &str) -> Result<Option<String>, SiftError> {
     unsafe {
         let ncols = cat::tail::schema_col(p.cast(), 0, 0)?[0] as i32;
         if ncols <= 0 {
@@ -517,9 +463,7 @@ pub fn map_eval_slot_row(p: &CScopePlan, slot_m: i32) -> Result<*mut sift_abi::P
     let m_id = scope_pg::relation_base(p.map_rel.cast())?.0 as u32;
     let key_ptr = p.layout.meas_key[slot_m as usize].as_ptr();
     let mut row = 0u64;
-    for e in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(p.map_out_exprs.cast()) }
-    {
+    for e in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(p.map_out_exprs.cast()) } {
         let c = eval_map_key_expr(m_id, key_ptr, e as usize as u64)?;
         row = lappend(row, c)?;
     }
@@ -573,12 +517,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
             let rty = fe.2 as u32;
             if matches!(
                 fid,
-                F_FLOAT8_JSONB
-                    | F_NUMERIC_JSONB
-                    | F_FLOAT4_JSONB
-                    | F_INT8_JSONB
-                    | F_INT4_JSONB
-                    | F_INT2_JSONB
+                F_FLOAT8_JSONB | F_NUMERIC_JSONB | F_FLOAT4_JSONB | F_INT8_JSONB | F_INT4_JSONB | F_INT2_JSONB
             ) && !null_cast_raises
                 && is_map_var(p, list_first(fe.0)?, 2)?
                 && map_leaf_cast_ok_pg(p, rty)?
@@ -598,11 +537,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
         return Ok(None);
     }
     if p.map_is_text {
-        return Ok(if is_map_var(p, inner, 2)? {
-            Some(typid)
-        } else {
-            None
-        });
+        return Ok(if is_map_var(p, inner, 2)? { Some(typid) } else { None });
     }
     if it == 3 || it == 4 {
         let (fn_id, args) = if it == 3 {
@@ -612,9 +547,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
             let fe = nodes::func_expr_fields(inner)?;
             (fe.1 as u32, fe.0)
         };
-        let fname = unsafe {
-            guard::cstr_or_empty(cat::tail::function_name(u64::from(fn_id))?.cast::<c_char>())
-        };
+        let fname = unsafe { guard::cstr_or_empty(cat::tail::function_name(u64::from(fn_id))?.cast::<c_char>()) };
         if fname == "jsonb_extract_path_text"
             && list_len(args)? == 2
             && is_map_var(p, list_first(args)?, 2)?
@@ -677,15 +610,11 @@ pub fn map_inspect_bin_node(
             if *swapped_out {
                 mem::swap(&mut l, &mut r);
             }
-            if tag(r)? != 2
-                || !const_double(u2p(r), val_out)?
-                || match_map_val_extract(pl, l)?.is_none()
-            {
+            if tag(r)? != 2 || !const_double(u2p(r), val_out)? || match_map_val_extract(pl, l)?.is_none() {
                 return Ok(false);
             }
             *kind_out = 2;
-            *strat_out =
-                nodes::default_operator_strategy(op.1, u64::from(expr_type_mod_coll(l)?.0))? as i32;
+            *strat_out = nodes::default_operator_strategy(op.1, u64::from(expr_type_mod_coll(l)?.0))? as i32;
             return Ok(true);
         }
     }
@@ -742,14 +671,10 @@ pub fn map_agg_inspect(
     }
     Ok(())
 }
-pub fn const_lists_equal(
-    a: *const sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn const_lists_equal(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     for (ca_p, cb_p) in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(a.cast()).zip(
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(b.cast()),
-        )
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(a.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(b.cast()))
     } {
         let (ca_n, cb_n) = (ca_p as usize as u64, cb_p as usize as u64);
         let ca = scope_pg::constant(ca_n, 0)?;
@@ -760,17 +685,9 @@ pub fn const_lists_equal(
         if ca[0] == 0 {
             let tc = cat::tail::type_operators(ca[1], 0x20)?;
             let coll = scope_pg::constant(ca_n, 1)?[0];
-            let eff_coll = if coll != 0 {
-                coll
-            } else {
-                DEFAULT_COLLATION_OID
-            };
+            let eff_coll = if coll != 0 { coll } else { DEFAULT_COLLATION_OID };
             let eq_finfo = tc.2;
-            let fn_oid = if eq_finfo != 0 {
-                unsafe { *u2p::<u32>(eq_finfo) }
-            } else {
-                0
-            };
+            let fn_oid = if eq_finfo != 0 { unsafe { *u2p::<u32>(eq_finfo) } } else { 0 };
             if fn_oid != 0 {
                 let r = cat::tail::compare_values(eq_finfo, eff_coll, ca[2], cb[2])?;
                 if (r & 0xFF) == 0 {
@@ -787,9 +704,6 @@ pub fn const_lists_equal(
     }
     Ok(true)
 }
-pub unsafe extern "C" fn sift_agg_scope_const_lists_equal(
-    a: *const c_void,
-    b: *const c_void,
-) -> bool {
+pub unsafe extern "C" fn sift_agg_scope_const_lists_equal(a: *const c_void, b: *const c_void) -> bool {
     unsafe { scope_pg_call(false, || const_lists_equal(a.cast(), b.cast())) }
 }

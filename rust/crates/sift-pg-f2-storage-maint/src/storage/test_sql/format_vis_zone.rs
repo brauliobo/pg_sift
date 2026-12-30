@@ -1,23 +1,18 @@
 use crate::f2::manifest::core_ext_vis::{sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_part};
 use crate::f2::storage::abi::base::{
-    CColDef, CPartDesc, CVariantExcSummary, SEC_TID_INDEX, SEC_VARIANT_EXC, SIFT_GDESC_SINGLE_XACT,
-    pg_free,
+    CColDef, CPartDesc, CVariantExcSummary, SEC_TID_INDEX, SEC_VARIANT_EXC, SIFT_GDESC_SINGLE_XACT, pg_free,
 };
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::l0::delvec::dv_exports::{
-    sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream,
-};
+use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_commit_update_try;
 use crate::f2::storage::test_sql::common::{
-    col_meta_read, dir_rows_vec, find_gen_rs, find_parts_rs, for_each_part_rs,
-    open_idx_share_nolock, part_granule_dir_rs, part_open_desc_rs, part_open_rs, part_read_sec_rs,
-    part_read_tids_rs, part_section_rs,
+    col_meta_read, dir_rows_vec, find_gen_rs, find_parts_rs, for_each_part_rs, open_idx_share_nolock,
+    part_granule_dir_rs, part_open_desc_rs, part_open_rs, part_read_sec_rs, part_read_tids_rs, part_section_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_TABLE,
-    REL_OPEN_PG_TABLE, RelGuard, SqlRet, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, arg_bool, arg_i32,
-    arg_i64, arg_oid, d_bool, d_i32, d_i64, datum_record, err_msg, err_param, pg_xact_ctx,
-    srf_begin, srf_put,
+    BUF_LOCK_EXCL, BufPin, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_TABLE, REL_OPEN_PG_TABLE, RelGuard,
+    SqlRet, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, arg_oid, d_bool, d_i32, d_i64, datum_record,
+    err_msg, err_param, pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
 use crate::host::{sift_meta_memo_inval, sift_rs_vis_begin, sift_vis_end};
@@ -72,19 +67,11 @@ struct CF2tMetaCommonHead {
 /* ---- format ---- */
 pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let sr = requests::BeginRead {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    }
-    .run()?;
+    let sr = requests::BeginRead { relation: (rel.raw()).cast(), ..Default::default() }.run()?;
     let sr_ptr = sr.reader;
     let res = (|| -> Result<(i32, i32, i32), SiftError> {
         let (entry, expected) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-        let sc = requests::OpenSource {
-            entry: ((&raw const entry).cast_mut()).cast(),
-            ..Default::default()
-        }
-        .run()?;
+        let sc = requests::OpenSource { entry: ((&raw const entry).cast_mut()).cast(), ..Default::default() }.run()?;
         let cur = sc.cursor;
         let mut count = 0usize;
         let mut pages = 0i32;
@@ -104,11 +91,7 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 break;
             }
             let pn = page.n as usize;
-            if page.first as usize != count
-                || pn == 0
-                || pn > F2T_SOURCE_PAGE_PARTS
-                || count + pn > expected.len()
-            {
+            if page.first as usize != count || pn == 0 || pn > F2T_SOURCE_PAGE_PARTS || count + pn > expected.len() {
                 return Err(err_msg("match the captured part list"));
             }
             let eq = unsafe {
@@ -116,10 +99,8 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     expected[count..].as_ptr().cast::<u8>(),
                     pn * size_of::<CSiftPartDesc>(),
                 );
-                let b = sift_pg_base::guard::opt_slice(
-                    page.parts.as_ptr().cast::<u8>(),
-                    pn * size_of::<CSiftPartDesc>(),
-                );
+                let b =
+                    sift_pg_base::guard::opt_slice(page.parts.as_ptr().cast::<u8>(), pn * size_of::<CSiftPartDesc>());
                 a == b
             };
             if !eq {
@@ -133,9 +114,7 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         }
         Ok((count as i32, pages, depth))
     })();
-    let mut end_c = requests::EndRead {
-        reader: (sr_ptr).cast(),
-    };
+    let mut end_c = requests::EndRead { reader: (sr_ptr).cast() };
     let _ = end_c.call();
     let (count, pages, depth) = res?;
     let v = [d_i32(count), d_i32(pages), d_i32(depth)];
@@ -143,29 +122,15 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &n)?))
 }
 pub fn sql_upgrade_format(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(
-        fcinfo,
-        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
-        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
-    )?;
+    let rel = RelGuard::open_index(fcinfo, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK)?;
     let target_minor = arg_i32(fcinfo, 1)?;
     let add_flags = arg_i64(fcinfo, 2)? as u64;
     if !(0..=i32::from(u16::MAX)).contains(&target_minor) {
-        return Err(err_param(format!(
-            "sift: invalid target_minor {target_minor}"
-        )));
+        return Err(err_param(format!("sift: invalid target_minor {target_minor}")));
     }
-    requests::UpgradeMeta {
-        relation: (rel.raw()).cast(),
-        minor: i64::from(target_minor),
-        flags: add_flags,
-    }
-    .run()?;
+    requests::UpgradeMeta { relation: (rel.raw()).cast(), minor: i64::from(target_minor), flags: add_flags }.run()?;
     let m = col_meta_read(rel.raw())?;
-    SqlRet::text(&format!(
-        "{}.{}",
-        m.common.format_major, m.common.format_minor
-    ))
+    SqlRet::text(&format!("{}.{}", m.common.format_major, m.common.format_minor))
 }
 pub fn sql_meta_caps(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
@@ -180,9 +145,7 @@ pub fn sql_meta_caps(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let n = [false; 4];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &n)?))
 }
-pub fn sql_unallocated_compat_bit(
-    _fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<SqlRet, SiftError> {
+pub fn sql_unallocated_compat_bit(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let free_bits = !SIFT_KNOWN_COMPAT_MASK;
     Ok(SqlRet::i64((free_bits & free_bits.wrapping_neg()) as i64))
 }
@@ -257,12 +220,7 @@ fn meta_flags_edit(
     ro_clear: u64,
 ) -> Result<(), SiftError> {
     let pin = BufPin::read(rel, 2, 0, BUF_LOCK_EXCL)?;
-    let mut xc = requests::PageUpdate {
-        relation: (rel).cast(),
-        mode: 0,
-        buffer: pin.into_buf(),
-        ..Default::default()
-    };
+    let mut xc = requests::PageUpdate { relation: (rel).cast(), mode: 0, buffer: pin.into_buf(), ..Default::default() };
     xc.call()?;
     let struct_size = unsafe {
         let hdr = &mut *xc.data.cast::<CF2tMetaCommonHead>();
@@ -278,58 +236,27 @@ fn meta_flags_edit(
     Ok(())
 }
 pub fn sql_set_meta_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(
-        fcinfo,
-        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
-        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
-    )?;
-    meta_flags_edit(
-        rel.raw(),
-        arg_i64(fcinfo, 1)? as u64,
-        0,
-        arg_i64(fcinfo, 2)? as u64,
-        0,
-    )?;
+    let rel = RelGuard::open_index(fcinfo, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK)?;
+    meta_flags_edit(rel.raw(), arg_i64(fcinfo, 1)? as u64, 0, arg_i64(fcinfo, 2)? as u64, 0)?;
     Ok(SqlRet::Void)
 }
 pub fn sql_clear_meta_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(
-        fcinfo,
-        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
-        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
-    )?;
-    meta_flags_edit(
-        rel.raw(),
-        0,
-        arg_i64(fcinfo, 1)? as u64,
-        0,
-        arg_i64(fcinfo, 2)? as u64,
-    )?;
+    let rel = RelGuard::open_index(fcinfo, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK)?;
+    meta_flags_edit(rel.raw(), 0, arg_i64(fcinfo, 1)? as u64, 0, arg_i64(fcinfo, 2)? as u64)?;
     Ok(SqlRet::Void)
 }
 pub fn sql_corrupt_cost_synopsis(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(
-        fcinfo,
-        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
-        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
-    )?;
+    let rel = RelGuard::open_index(fcinfo, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK)?;
     let off = arg_i32(fcinfo, 1)?;
     let pin = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
-    let mut xc = requests::PageUpdate {
-        relation: (rel.raw()).cast(),
-        mode: 0,
-        buffer: pin.into_buf(),
-        ..Default::default()
-    };
+    let mut xc =
+        requests::PageUpdate { relation: (rel.raw()).cast(), mode: 0, buffer: pin.into_buf(), ..Default::default() };
     xc.call()?;
     let base_end = xc.size as usize;
     let (done, seal_sz) = unsafe {
         let hdr = &*xc.data.cast::<CF2tMetaCommonHead>();
         let ss = hdr.struct_size as usize;
-        if (hdr.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0
-            && off >= 0
-            && base_end + (off as usize) < ss
-        {
+        if (hdr.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0 && off >= 0 && base_end + (off as usize) < ss {
             let b = xc.data.cast::<u8>().add(base_end + off as usize);
             *b ^= 0xFF;
             (true, Some(ss as u64))
@@ -349,10 +276,7 @@ pub fn sql_f2_seal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let mut d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-    let mut sc = requests::TrySeal {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    };
+    let mut sc = requests::TrySeal { relation: (rel.raw()).cast(), ..Default::default() };
     sc.flags = entry.part_id;
     sc.part = (&raw mut d).cast();
     sc.call()?;
@@ -399,35 +323,18 @@ pub fn sql_f2_vers(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 }
             }
         }
-        let v = [
-            d_i32(ng as i32),
-            d_i32(single),
-            d_i64(vs.map_or(0, |s| s.len as i64)),
-        ];
+        let v = [d_i32(ng as i32), d_i32(single), d_i64(vs.map_or(0, |s| s.len as i64))];
         Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
     }
 }
 pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let heap = RelGuard::open(
-        arg_oid(fcinfo, 1)?,
-        LOCK_ACCESS_SHARE,
-        REL_OPEN_PG_TABLE,
-        REL_CLOSE_TABLE,
-        LOCK_NO,
-    )?;
+    let heap = RelGuard::open(arg_oid(fcinfo, 1)?, LOCK_ACCESS_SHARE, REL_OPEN_PG_TABLE, REL_CLOSE_TABLE, LOCK_NO)?;
     let stale = arg_bool(fcinfo, 2)?;
     let snap = pg_xact_ctx(8)?.snap;
     let (mr_ver, entries) = crate::f2::storage::test_sql::common::read_all_partitions(rel.raw())?;
-    let mut vc = requests::Visibility {
-        relation: (rel.raw()).cast(),
-        ..Default::default()
-    };
-    vc.generation = if stale {
-        mr_ver.wrapping_sub(1)
-    } else {
-        mr_ver
-    };
+    let mut vc = requests::Visibility { relation: (rel.raw()).cast(), ..Default::default() };
+    vc.generation = if stale { mr_ver.wrapping_sub(1) } else { mr_ver };
     vc.call()?;
     let guard_ptr = vc.guard;
     let vis_ptr = vc.visibility;
@@ -464,20 +371,12 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     if stale && d.dv_blk != INVALID_BLOCK_NUMBER {
                         seen.dv_gen = d.dv_gen.wrapping_sub(1);
                     }
-                    sift_rs_vis_f2_part(
-                        guard_ptr.cast(),
-                        (&raw const *e).cast(),
-                        (&raw const seen).cast(),
-                    )?;
+                    sift_rs_vis_f2_part(guard_ptr.cast(), (&raw const *e).cast(), (&raw const seen).cast())?;
                     let ng = (*part).hdr.ngranules;
                     for g in 0..ng {
                         let tids = part_read_tids_rs(rel.raw(), part, dir, g)?;
                         let nrows = (*dir.add(g as usize)).nrows;
-                        let dg = if !dv.is_null() && !stale {
-                            sift_dv_granule(dv, g)
-                        } else {
-                            ptr::null()
-                        };
+                        let dg = if !dv.is_null() && !stale { sift_dv_granule(dv, g) } else { ptr::null() };
                         let mut sel = [0u64; F2T_DV_MASK_WORDS];
                         for r in 0..nrows as usize {
                             sel[r >> 6] |= 1u64 << (r & 63);
@@ -485,9 +384,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         if !dg.is_null() {
                             let mut dead = [0u64; F2T_DV_MASK_WORDS];
                             let mut nd = 0u16;
-                            crate::guard::call_host(|eb| {
-                                sift_r3_dv_mask64(dg, snap, dead.as_mut_ptr(), &mut nd, eb)
-                            })?;
+                            crate::guard::call_host(|eb| sift_r3_dv_mask64(dg, snap, dead.as_mut_ptr(), &mut nd, eb))?;
                             if nd > 0 {
                                 for w in 0..F2T_DV_MASK_WORDS {
                                     sel[w] &= !dead[w];
@@ -516,12 +413,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             Ok(visible)
         }
     })();
-    let heap_pages = unsafe {
-        vis_ptr
-            .byte_add(heap_pages_off)
-            .cast::<u64>()
-            .read_unaligned()
-    };
+    let heap_pages = unsafe { vis_ptr.byte_add(heap_pages_off).cast::<u64>().read_unaligned() };
     unsafe { sift_vis_end(vis_ptr.cast()) };
     let visible = res?;
     let v = [d_i64(visible as i64), d_i64(heap_pages as i64)];

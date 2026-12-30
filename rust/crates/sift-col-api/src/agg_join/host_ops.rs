@@ -43,12 +43,7 @@ pub fn found_collect_probes(keys: &[i64], kept: &[bool], probe_dst: &mut [i64]) 
 }
 
 /// Builds the list of present keys from `changed` keys (`kept[i]` or `probed_ok[j]`).
-pub fn found_filter_present(
-    keys: &[i64],
-    kept: &[bool],
-    probed_ok: &[bool],
-    present_dst: &mut [i64],
-) -> u32 {
+pub fn found_filter_present(keys: &[i64], kept: &[bool], probed_ok: &[bool], present_dst: &mut [i64]) -> u32 {
     let n = keys.len().min(kept.len());
     let mut j = 0usize;
     let mut out_n = 0usize;
@@ -105,20 +100,10 @@ pub fn accum_lookup_reads(
 
 /// Computes the active-row bitmask word `w` for a `SiftPipeBatch` of `nrows` rows.
 #[inline]
-pub const fn batch_active_word(
-    all_active: bool,
-    mask_word: u64,
-    w: u32,
-    nwords: u32,
-    nrows: u16,
-) -> u64 {
+pub const fn batch_active_word(all_active: bool, mask_word: u64, w: u32, nwords: u32, nrows: u16) -> u64 {
     if !all_active {
         return mask_word;
     }
     let rem = (nrows & 63) as u32;
-    if w + 1 < nwords || rem == 0 {
-        !0u64
-    } else {
-        (1u64 << rem) - 1
-    }
+    if w + 1 < nwords || rem == 0 { !0u64 } else { (1u64 << rem) - 1 }
 }

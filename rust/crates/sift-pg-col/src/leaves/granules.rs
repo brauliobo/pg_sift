@@ -2,8 +2,7 @@ use super::{ErrorBuf, Handle, Status};
 use crate::fold_driver::SiftSrcOpen;
 use crate::host::types::agg::{CSiftBatchSel, CSiftVec};
 use sift_abi::handles::{
-    SiftAggFuseCohort, SiftAggScanArm, SiftAggSource, SiftSrcFold, SiftSrcFoldArgs,
-    SiftSrcFoldState, SiftSrcOpenArg,
+    SiftAggFuseCohort, SiftAggScanArm, SiftAggSource, SiftSrcFold, SiftSrcFoldArgs, SiftSrcFoldState, SiftSrcOpenArg,
 };
 unsafe extern "C" {
     #[cfg(feature = "testing")]

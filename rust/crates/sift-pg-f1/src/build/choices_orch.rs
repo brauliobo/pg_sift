@@ -40,11 +40,7 @@ pub struct SiftCcScanTermsC {
     pub cost: f64,
 }
 fn cstr(p: *const c_char) -> &'static str {
-    if p.is_null() {
-        ""
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("")
-    }
+    if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
 }
 fn alloc_cstr(mcxt: *mut HostMemCtx, s: &str) -> *mut c_char {
     unsafe {
@@ -86,11 +82,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
     gl_raw: *const c_char,
     leaf_name_cb: unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
     chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
-    group_reason_cb: unsafe fn(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        col: *const c_char,
-    ) -> *const c_char,
+    group_reason_cb: unsafe fn(heap: *mut HostRel, index: *mut HostRel, col: *const c_char) -> *const c_char,
     out_val: &mut *mut c_char,
     out_cost: &mut *mut c_char,
     out_minor: &mut c_int,
@@ -133,8 +125,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
         if n + ne == 0 {
             return false;
         }
-        let minor =
-            sift_f1_col::choices_logic::select_order_minor(has_seek, has_perm, has_compact, ne > 0);
+        let minor = sift_f1_col::choices_logic::select_order_minor(has_seek, has_perm, has_compact, ne > 0);
         let gl = cstr(gl_raw).trim_start_matches(' ');
         if ga && !gl.is_empty() {
             let tok = gl.split([',', ';']).next().unwrap_or("");
@@ -149,11 +140,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
             let _ = write!(nm, " (second order by {tok}: {reason})");
         }
         let cost_p = if n > 0 {
-            let cs = format!(
-                "{:.1} bytes a row, {:.1} MB together",
-                bytes / rows,
-                bytes / (1024.0 * 1024.0)
-            );
+            let cs = format!("{:.1} bytes a row, {:.1} MB together", bytes / rows, bytes / (1024.0 * 1024.0));
             alloc_cstr(mcxt, &cs)
         } else {
             ptr::null_mut()
@@ -196,11 +183,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
             if s.gord_compact_blocks > 0.0 {
                 any = true;
                 let cc = chunks_cb(index, c as i32, SIFT_CGORD_COMPACT, true) as f64;
-                let _ = write!(
-                    out,
-                    "{nm} compact in {:.0}% of chunks",
-                    100.0 * cc / s.gord_chunks
-                );
+                let _ = write!(out, "{nm} compact in {:.0}% of chunks", 100.0 * cc / s.gord_chunks);
             } else {
                 let _ = write!(out, "{nm} exact");
             }
@@ -211,11 +194,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
         }
         *out_val = alloc_cstr(mcxt, &out);
         *out_cost = alloc_cstr(mcxt, &cost);
-        *out_minor = if any {
-            SIFT_COL_FORMAT_ORDLAYOUT as i32
-        } else {
-            0
-        };
+        *out_minor = if any { SIFT_COL_FORMAT_ORDLAYOUT as i32 } else { 0 };
         true
     }
 }
@@ -267,11 +246,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
         action: *mut *const c_char,
         limit: *mut bool,
     ) -> bool,
-    put_row_cb: unsafe fn(
-        rsi: *mut sift_abi::handles::ReturnSetInfo,
-        cells: *const *const c_char,
-        n: c_int,
-    ),
+    put_row_cb: unsafe fn(rsi: *mut sift_abi::handles::ReturnSetInfo, cells: *const *const c_char, n: c_int),
 ) -> Result<(), SiftError> {
     unsafe {
         let want = cstr(slug);
@@ -288,15 +263,8 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
                 tmp.push('\0');
                 tmp
             };
-            let off_ptr = if off_replaced.is_empty() {
-                c"".as_ptr()
-            } else {
-                off_replaced.as_ptr().cast::<c_char>()
-            };
-            let cells = [
-                r.id, r.kind, r.level, r.message, r.detail, r.hint, r.decision, r.why, off_ptr,
-                r.doc,
-            ];
+            let off_ptr = if off_replaced.is_empty() { c"".as_ptr() } else { off_replaced.as_ptr().cast::<c_char>() };
+            let cells = [r.id, r.kind, r.level, r.message, r.detail, r.hint, r.decision, r.why, off_ptr, r.doc];
             found = true;
             put_row_cb(rsi, cells.as_ptr(), cells.len() as i32);
         }
@@ -396,21 +364,13 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
                 dict |= kind == 0 && lz4.n > 0;
                 any = true;
                 let name = cstr(leaf_name_cb(ctx, leaf as i32));
-                let kname = if kind == 0 {
-                    "dictionary"
-                } else {
-                    "long strings"
-                };
+                let kname = if kind == 0 { "dictionary" } else { "long strings" };
                 let status = if lz4.n == 0 {
                     "zstd kept".to_string()
                 } else if kept.n == 0 {
                     "lz4".to_string()
                 } else {
-                    format!(
-                        "lz4 in {} of {} parts, zstd in the rest",
-                        lz4.n,
-                        lz4.n + kept.n
-                    )
+                    format!("lz4 in {} of {} parts, zstd in the rest", lz4.n, lz4.n + kept.n)
                 };
                 if !detail.is_empty() {
                     detail.push('\n');
@@ -433,8 +393,8 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
         }
         if dict {
             detail.push_str(
-            "\nLZ4 blocks of dictionaries need column format minor 29, which releases before 3.6 refuse.",
-        );
+                "\nLZ4 blocks of dictionaries need column format minor 29, which releases before 3.6 refuse.",
+            );
         }
         *nlz4_out = nlz4;
         *nkept_out = nkept;

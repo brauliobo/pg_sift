@@ -25,9 +25,7 @@ pub struct SampleSpanCollector {
 impl SampleSpanCollector {
     #[must_use]
     pub fn with_capacity(cap: usize) -> Self {
-        Self {
-            items: Vec::with_capacity(cap),
-        }
+        Self { items: Vec::with_capacity(cap) }
     }
 
     pub fn push(&mut self, lo: u32, hi: u32) {
@@ -71,22 +69,14 @@ impl SampleSpanCollector {
             sp.prefix = acc;
             acc += u64::from(sp.hi) - u64::from(sp.lo) + 1;
         }
-        SampleSpanMap {
-            nblocks: acc.min(u64::from(SAMPLE_MAX_BLOCK)) as u32,
-            spans: merged,
-        }
+        SampleSpanMap { nblocks: acc.min(u64::from(SAMPLE_MAX_BLOCK)) as u32, spans: merged }
     }
 }
 
 /// Checks whether a part with `[lo, hi]` vblocks and `nrows` rows is sparse
 /// enough to warrant per-granule span refinement.
 #[must_use]
-pub const fn part_needs_sparse_refine(
-    lo: u64,
-    hi: u64,
-    nrows: u64,
-    collected_spans: usize,
-) -> bool {
+pub const fn part_needs_sparse_refine(lo: u64, hi: u64, nrows: u64, collected_spans: usize) -> bool {
     hi >= lo
         && (hi - lo + 1) > max_u64(nrows.saturating_mul(4), SAMPLE_SPARSE_MIN_BLOCKS)
         && collected_spans < SAMPLE_SPANS_MAX
@@ -109,10 +99,7 @@ impl SampleSpanMap {
     /// Maps a sample ordinal `pos < self.nblocks` to its virtual block number.
     #[must_use]
     pub fn vblock_at(&self, pos: u32) -> u32 {
-        let lo = self
-            .spans
-            .partition_point(|s| s.prefix <= u64::from(pos))
-            .saturating_sub(1);
+        let lo = self.spans.partition_point(|s| s.prefix <= u64::from(pos)).saturating_sub(1);
         self.spans[lo].lo + (u64::from(pos) - self.spans[lo].prefix) as u32
     }
 }
@@ -133,10 +120,7 @@ impl<R> Default for PageRowBuffer<R> {
 impl<R> PageRowBuffer<R> {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            rows: Vec::new(),
-            pos: 0,
-        }
+        Self { rows: Vec::new(), pos: 0 }
     }
 
     pub fn push(&mut self, row: R) {

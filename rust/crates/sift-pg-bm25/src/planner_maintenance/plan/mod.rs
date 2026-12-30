@@ -11,31 +11,25 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::sys::pg_layout;
 
-use sift_bm25::planner_rules::{
-    planner_late_quals_k, planner_match_groups, post_returning_score_idx,
-};
+use sift_bm25::planner_rules::{planner_late_quals_k, planner_match_groups, post_returning_score_idx};
 use sift_host::SiftError;
 
 use super::plan_match::{
-    cuts_from_above, is_partition, is_score_expr, joined_limit, keyed_order, param_limits,
-    query_limit, reads_score_of, rel_secured, scan_limit, scan_match_clause, score_exprs,
-    score_walker_collect, sorted_by_score, tie_node,
+    cuts_from_above, is_partition, is_score_expr, joined_limit, keyed_order, param_limits, query_limit, reads_score_of,
+    rel_secured, scan_limit, scan_match_clause, score_exprs, score_walker_collect, sorted_by_score, tie_node,
 };
 use crate::planner_maintenance::plan::ast::{
-    NT_AGGREF, NT_APPEND, NT_APPENDPATH, NT_BITMAPAND, NT_BITMAPHEAPSCAN, NT_BITMAPINDEXSCAN,
-    NT_CONST, NT_CUSTOMPATH, NT_CUSTOMSCAN, NT_FUNCEXPR, NT_GATHERPATH, NT_MERGEAPPEND,
-    NT_MERGEAPPENDPATH, NT_MODIFYTABLE, NT_OPEXPR, NT_PROJECTIONPATH, NT_SORTPATH, NT_SUBQUERYSCAN,
-    NT_TARGETENTRY, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED, SIFT_PRIV_MODE, SIFT_PUSHDOWN_FORCE,
-    bms_is_member, bms_is_singleton, bms_is_subset, catalog_oids, list_append, list_concat_unique,
-    list_delete_ptr, list_iter, list_len, list_pair, list_ptr_at, node_equal, node_inspect,
+    NT_AGGREF, NT_APPEND, NT_APPENDPATH, NT_BITMAPAND, NT_BITMAPHEAPSCAN, NT_BITMAPINDEXSCAN, NT_CONST, NT_CUSTOMPATH,
+    NT_CUSTOMSCAN, NT_FUNCEXPR, NT_GATHERPATH, NT_MERGEAPPEND, NT_MERGEAPPENDPATH, NT_MODIFYTABLE, NT_OPEXPR,
+    NT_PROJECTIONPATH, NT_SORTPATH, NT_SUBQUERYSCAN, NT_TARGETENTRY, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED,
+    SIFT_PRIV_MODE, SIFT_PUSHDOWN_FORCE, bms_is_member, bms_is_singleton, bms_is_subset, catalog_oids, list_append,
+    list_concat_unique, list_delete_ptr, list_iter, list_len, list_pair, list_ptr_at, node_equal, node_inspect,
     planner_globals, root_info, strip_relabel,
 };
-use crate::planner_maintenance::plan::attr::{
-    filter_bitmap_path, scan_attr_tests, scan_include_col, scan_semi_tests,
-};
+use crate::planner_maintenance::plan::attr::{filter_bitmap_path, scan_attr_tests, scan_include_col, scan_semi_tests};
 use crate::planner_maintenance::plan::path::{
-    ScanCand, add_parallel_count, add_scan_paths, any_list_too_long, cheaper, count_path,
-    keyed_path, late_quals, scan_est, unknown_query_path,
+    ScanCand, add_parallel_count, add_scan_paths, any_list_too_long, cheaper, count_path, keyed_path, late_quals,
+    scan_est, unknown_query_path,
 };
 
 use sift_pg_base::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION};
@@ -52,10 +46,7 @@ fn split_quals(
     if idx.am as u32 != cat.am || idx.hypothetical || (!idx.predicate.is_null() && !idx.pred_ok) {
         return Ok(None);
     }
-    let mut cand = ScanCand {
-        index: ii,
-        ..ScanCand::default()
-    };
+    let mut cand = ScanCand { index: ii, ..ScanCand::default() };
     for rinfo in list_iter(host::rel_info(rel).restricts) {
         if let Some(q) = scan_match_clause(root, rinfo, ii, ranked)? {
             cand.queries = list_append(cand.queries, q)?;
@@ -134,10 +125,7 @@ fn is_append(path: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(t == NT_APPENDPATH || t == NT_MERGEAPPENDPATH)
 }
 
-fn carry_scores(
-    path: *mut sift_abi::PgNode,
-    scores: *mut sift_abi::PgList,
-) -> Result<(), SiftError> {
+fn carry_scores(path: *mut sift_abi::PgNode, scores: *mut sift_abi::PgList) -> Result<(), SiftError> {
     for s in list_iter(scores) {
         hook_dispatch::add_target(path, s)?;
     }
@@ -203,11 +191,7 @@ pub(crate) fn set_join_pathlist(
 ) -> Result<(), SiftError> {
     let js = hook_dispatch::join_sources(root)?;
     let scored = js.scored;
-    let no_scores = if scored.is_null() {
-        true
-    } else {
-        join_scores(root, joinrel, scored)?.is_null()
-    };
+    let no_scores = if scored.is_null() { true } else { join_scores(root, joinrel, scored)?.is_null() };
     planner_costs::join_agg_paths(
         root,
         joinrel.cast(),
@@ -235,8 +219,7 @@ pub(crate) fn set_rel_pathlist(
 ) -> Result<(), SiftError> {
     let pre = planner_costs::rel_agg_paths(root, rel.cast(), rte, u64::from(rti))?;
     let (rtekind, relkind, reloptkind, cmd) = (pre.rtekind, pre.relkind, pre.kind, pre.command);
-    let (inh, dummy, has_ret, has_rowmarks) =
-        (pre.inherit, pre.dummy, pre.has_returning, pre.rowmarks);
+    let (inh, dummy, has_ret, has_rowmarks) = (pre.inherit, pre.dummy, pre.has_returning, pre.rowmarks);
     let cat = catalog_oids()?;
     if rtekind != i64::from(pg_layout().rte_relation)
         || pre.sample != 0
@@ -302,11 +285,7 @@ pub(crate) fn set_rel_pathlist(
     let mut best_keyed = ptr::null_mut();
     let all_baserels = crate::planner_maintenance::plan::ast::root_info(root).baserels;
     let single_rel = bms_is_singleton(all_baserels)?;
-    let mode = if only_best {
-        SIFT_MODE_RANKED
-    } else {
-        SIFT_MODE_UNORDERED
-    };
+    let mode = if only_best { SIFT_MODE_RANKED } else { SIFT_MODE_UNORDERED };
     let pathkeys = match pk {
         Some(p) => list_append(ptr::null_mut(), p)?,
         None => ptr::null_mut(),
@@ -316,11 +295,7 @@ pub(crate) fn set_rel_pathlist(
             let Some(mut cand) = split_quals(root, rel, ii.cast(), only_best)? else {
                 continue;
             };
-            let k0 = if cuts_from_above(cuts, rti)? {
-                0
-            } else {
-                scan_limit(root, ranked)?
-            };
+            let k0 = if cuts_from_above(cuts, rti)? { 0 } else { scan_limit(root, ranked)? };
             let mut k = k0;
             let parallel = (mode == SIFT_MODE_UNORDERED || (ranked && k > 0 && single_rel))
                 && cmd == i64::from(pg_layout().cmd_select)
@@ -351,21 +326,8 @@ pub(crate) fn set_rel_pathlist(
                     best_keyed = cp;
                 }
             }
-            let paths = path::ScanPaths {
-                root,
-                rel,
-                cand: &cand,
-                mode,
-                k,
-                pathkeys,
-                filter,
-                parallel,
-                only_best,
-            };
-            if mode == SIFT_MODE_RANKED
-                && !est.sc.idx.known
-                && g.filter_pushdown != SIFT_PUSHDOWN_FORCE
-            {
+            let paths = path::ScanPaths { root, rel, cand: &cand, mode, k, pathkeys, filter, parallel, only_best };
+            if mode == SIFT_MODE_RANKED && !est.sc.idx.known && g.filter_pushdown != SIFT_PUSHDOWN_FORCE {
                 unknown_query_path(&paths, &est, &mut best, &mut best_partial)?;
                 continue;
             }
@@ -428,11 +390,7 @@ fn count_match_groups(
         let (col, ty) = scan_include_col(ii, ge)?;
         gcols.push(col);
         gtype.push(ty);
-        let att = if col >= 0 {
-            node_inspect(strip_relabel(ge)?).number as i16
-        } else {
-            0
-        };
+        let att = if col >= 0 { node_inspect(strip_relabel(ge)?).number as i16 } else { 0 };
         gatt.push(att);
     }
     let mut tcols = Vec::with_capacity(nt_all);
@@ -555,10 +513,7 @@ pub(crate) fn upper_paths_post(
 
 /* ---- Post-planning plan walk (`bm25_plan_post.c`) ---- */
 
-fn bitmap_serves(
-    plan: *mut sift_abi::PgNode,
-    match_expr: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+fn bitmap_serves(plan: *mut sift_abi::PgNode, match_expr: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let cat = catalog_oids()?;
     let pi = node_inspect(plan);
     if pi.tag == NT_BITMAPAND {
@@ -657,10 +612,7 @@ fn finish_walk(
     Ok(())
 }
 
-pub(crate) fn finish_plan(
-    stmt: *mut sift_abi::handles::PlannedStmt,
-    scans: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn finish_plan(stmt: *mut sift_abi::handles::PlannedStmt, scans: bool) -> Result<(), SiftError> {
     let r = host::statement(stmt.cast())?;
     if !r.installed {
         return Ok(());

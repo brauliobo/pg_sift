@@ -1,10 +1,9 @@
 use crate::abi::ws::{
-    SIFT_CAGG_LOOSE, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW,
-    SIFT_CRUN_HEAD_MAX, SIFT_PAGG_CAL, SIFT_SRC_MAX_RDIMS, SiftCHeadEntC, SiftCRunC, SiftColUnitC,
-    SiftSrcDictC, SiftSrcHistC, SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC,
-    SiftSrcUnitAggC, col_unit_src_presence, crun_head_info, cseg_run_heads_try, cseg_run_try,
-    sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_rollup,
-    sift_rs_col_unit_seg_ktab, unit_net_rows_try,
+    SIFT_CAGG_LOOSE, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW, SIFT_CRUN_HEAD_MAX,
+    SIFT_PAGG_CAL, SIFT_SRC_MAX_RDIMS, SiftCHeadEntC, SiftCRunC, SiftColUnitC, SiftSrcDictC, SiftSrcHistC,
+    SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, col_unit_src_presence, crun_head_info,
+    cseg_run_heads_try, cseg_run_try, sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist,
+    sift_rs_col_unit_rollup, sift_rs_col_unit_seg_ktab, unit_net_rows_try,
 };
 use crate::common::host_out;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
@@ -35,30 +34,17 @@ fn src_dict_plain(d: &SiftColDictC, out: &mut SiftSrcDictC) {
         gctx: ptr::null(),
     };
 }
-unsafe fn cube_need(
-    need: &SiftSrcRollupNeedC,
-    col_of_leaf: *const c_int,
-    with_dims: bool,
-    cn: &mut SiftCRollupNeedC,
-) {
+unsafe fn cube_need(need: &SiftSrcRollupNeedC, col_of_leaf: *const c_int, with_dims: bool, cn: &mut SiftCRollupNeedC) {
     unsafe {
         cn.ndims = if with_dims { need.ndims } else { 0 };
         for j in 0..(cn.ndims as usize) {
             let leaf = need.dim[j];
-            cn.dim[j] = if col_of_leaf.is_null() {
-                leaf as i16
-            } else {
-                *col_of_leaf.add(leaf as usize) as i16
-            };
+            cn.dim[j] = if col_of_leaf.is_null() { leaf as i16 } else { *col_of_leaf.add(leaf as usize) as i16 };
         }
         cn.nmeas = need.nmeas;
         for m in 0..(need.nmeas as usize) {
             let leaf = need.meas[m].leaf;
-            cn.meas[m].leaf = if col_of_leaf.is_null() {
-                leaf as i16
-            } else {
-                *col_of_leaf.add(leaf as usize) as i16
-            };
+            cn.meas[m].leaf = if col_of_leaf.is_null() { leaf as i16 } else { *col_of_leaf.add(leaf as usize) as i16 };
             cn.meas[m].sums = need.meas[m].sums;
             cn.meas[m].minmax = need.meas[m].minmax;
         }
@@ -75,11 +61,7 @@ unsafe fn hist_of(d: &SiftCHistDimC, leaf_of_col: *const c_int, h: &mut SiftSrcH
         h.grain = d.leaf / SIFT_PAGG_CAL;
         for m in 0..(d.nmeas as usize) {
             let mc = c_int::from(d.meas[m]);
-            let leaf = if leaf_of_col.is_null() {
-                mc
-            } else {
-                *leaf_of_col.add(mc as usize)
-            };
+            let leaf = if leaf_of_col.is_null() { mc } else { *leaf_of_col.add(mc as usize) };
             h.meas[m] = leaf;
             if leaf < 0 {
                 return false;
@@ -94,9 +76,7 @@ unsafe fn hist_of(d: &SiftCHistDimC, leaf_of_col: *const c_int, h: &mut SiftSrcH
     }
 }
 unsafe fn unit_exact(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
-    host_out(false, |output, err| unsafe {
-        crate::scan::unit::sift_rs_col_unit_allvisible(unit, output, err)
-    })
+    host_out(false, |output, err| unsafe { crate::scan::unit::sift_rs_col_unit_allvisible(unit, output, err) })
 }
 pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int, SiftError> {
     unsafe {
@@ -114,10 +94,7 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
         Ok(unit_net_rows_try(unit)?)
     }
 }
-pub unsafe fn sift_rs_f1_unit_rows(
-    unit: *mut SiftColUnitC,
-    out: &mut c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f1_unit_rows(unit: *mut SiftColUnitC, out: &mut c_int) -> Result<(), SiftError> {
     unsafe {
         let r = f1_unit_rows_impl(unit)?;
         *out = r;
@@ -153,11 +130,7 @@ pub(crate) unsafe fn f1_unit_head_impl(
         }
         let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
         cseg_run_heads_try(seg, at, &r, e.as_mut_ptr())?;
-        let src = if desc {
-            e.as_ptr().add(nlo as usize)
-        } else {
-            e.as_ptr()
-        };
+        let src = if desc { e.as_ptr().add(nlo as usize) } else { e.as_ptr() };
         sift_pg_base::guard::copy_opt(src, out, want as usize);
         Ok(true)
     }
@@ -195,9 +168,8 @@ pub(crate) unsafe fn f1_unit_agg_impl(
         agg.overflow = (a.zflags & u32::from(SIFT_COLZ_OVERFLOW)) != 0;
         agg.is_const = (a.zflags & u32::from(SIFT_COLZ_CONST)) != 0;
         agg.loose = (a.flags & SIFT_CAGG_LOOSE) != 0;
-        agg.has_minmax = a.nnull < a.nvals
-            && def.store != SIFT_COLS_STR
-            && (a.zflags & u32::from(SIFT_COLZ_INLINE)) == 0;
+        agg.has_minmax =
+            a.nnull < a.nvals && def.store != SIFT_COLS_STR && (a.zflags & u32::from(SIFT_COLZ_INLINE)) == 0;
         if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
             agg.min_f = col_f8_from_key(a.min);
             agg.max_f = col_f8_from_key(a.max);
@@ -257,17 +229,7 @@ pub(crate) unsafe fn sift_rs_f1_unit_hist(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let r = f1_unit_hist_impl(
-            unit,
-            col,
-            &*def,
-            mcxt,
-            col_of_leaf,
-            leaf_of_col,
-            &*need,
-            &mut *hdict,
-            &mut *h,
-        )?;
+        let r = f1_unit_hist_impl(unit, col, &*def, mcxt, col_of_leaf, leaf_of_col, &*need, &mut *hdict, &mut *h)?;
         *out = r;
         Ok(())
     }
@@ -304,11 +266,7 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
         r.count = c.count;
         r.nmeas = c.nmeas;
         let map_leaf = |col: c_int| -> Option<c_int> {
-            let leaf = if leaf_of_col.is_null() {
-                col
-            } else {
-                *leaf_of_col.add(col as usize)
-            };
+            let leaf = if leaf_of_col.is_null() { col } else { *leaf_of_col.add(col as usize) };
             (leaf >= 0).then_some(leaf)
         };
         for (j, dj) in dict.iter().enumerate().take(c.ndims as usize) {
@@ -349,16 +307,7 @@ pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ok = f1_unit_rollup_impl(
-            unit,
-            list,
-            mcxt,
-            col_of_leaf,
-            leaf_of_col,
-            need,
-            rdict,
-            &mut *r,
-        )?;
+        let ok = f1_unit_rollup_impl(unit, list, mcxt, col_of_leaf, leaf_of_col, need, rdict, &mut *r)?;
         *out = ok;
         Ok(())
     }
@@ -380,9 +329,8 @@ pub(crate) unsafe fn f1_seg_hist_impl(
     h: &mut SiftSrcHistC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let d: *const SiftCHistDimC = host_out(ptr::null(), |output, err| {
-            sift_rs_col_unit_seg_ktab(unit, col, output, err)
-        })?;
+        let d: *const SiftCHistDimC =
+            host_out(ptr::null(), |output, err| sift_rs_col_unit_seg_ktab(unit, col, output, err))?;
         if d.is_null() {
             return Ok(false);
         }

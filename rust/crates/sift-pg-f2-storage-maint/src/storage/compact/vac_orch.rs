@@ -1,9 +1,7 @@
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use sift_f2_compact::vac::orch::{VacMaintCursor, VacPartInfo};
 
-pub use crate::storage::compact::runner::vac::maint_api::{
-    CSiftMaintCursor, sift_rs_vac_policy_and_job,
-};
+pub use crate::storage::compact::runner::vac::maint_api::{CSiftMaintCursor, sift_rs_vac_policy_and_job};
 
 const _: () = assert!(core::mem::size_of::<CSiftMaintCursor>() == 56);
 

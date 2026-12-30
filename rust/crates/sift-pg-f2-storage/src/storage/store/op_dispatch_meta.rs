@@ -62,12 +62,7 @@ pub(super) fn derived_share(
 ) -> Result<f64, SiftError> {
     unsafe { pg_try(move || crate::host::sift_agg_derived_preagg_share(heap, index, base)) }
 }
-pub(super) fn leaf_holds(
-    relid: u64,
-    is_table: bool,
-    att: c_int,
-    kind: c_int,
-) -> Result<bool, SiftError> {
+pub(super) fn leaf_holds(relid: u64, is_table: bool, att: c_int, kind: c_int) -> Result<bool, SiftError> {
     unsafe { pg_try(move || sift_f2_ops_leaf_holds(relid as u32, is_table, att, kind)) }
 }
 pub(super) fn key_leaf(
@@ -102,8 +97,7 @@ pub(super) fn scope_layout(
     unsafe {
         pg_try(move || {
             let oid = crate::f2::storage::compact::runner::f2cv_op::sift_f2v_rel_id(rel);
-            let mut ctx: sift_pg_base::abi::engine::CErrCtx =
-                sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut ctx: sift_pg_base::abi::engine::CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::host::sift_errctx_push(&mut ctx, oid);
             let storage = crate::host::CSiftScopeStorage::new(rel.cast(), summary.cast());
             let valid: bool = crate::host::sift_f2_scope_layout_storage(&storage, ord, out.cast());
@@ -118,14 +112,7 @@ pub(super) fn scope_codes(
     ordinal: c_int,
     count: c_int,
     key_type: u64,
-) -> Result<
-    (
-        u64,
-        *mut sift_pg_base::abi::engine::CSiftKeyMap,
-        *mut c_void,
-    ),
-    SiftError,
-> {
+) -> Result<(u64, *mut sift_pg_base::abi::engine::CSiftKeyMap, *mut c_void), SiftError> {
     let n = count.max(0) as usize;
     let codes = super::types::pg_alloc(ptr::null_mut(), n.max(1) * size_of::<i64>())?.cast::<i64>();
     let rel = base;
@@ -238,21 +225,13 @@ pub(super) fn open_scope(
         pg_try(move || {
             super::op_dispatch::sift_horizon_vacuum_read_begin(owner);
             let storage = crate::host::CSiftScopeStorage::new(base, owner);
-            let opened: bool = crate::host::sift_scope_storage_open(
-                &storage,
-                ord,
-                meta.cast(),
-                SIFT_SMETA_OPEN_LAZY_TOPK,
-            );
+            let opened: bool =
+                crate::host::sift_scope_storage_open(&storage, ord, meta.cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
             opened
         })
     }
 }
-pub(super) fn close_scope(
-    owner: *mut HostRel,
-    meta: *mut SiftScopeMetaC,
-    opened: bool,
-) -> Result<(), SiftError> {
+pub(super) fn close_scope(owner: *mut HostRel, meta: *mut SiftScopeMetaC, opened: bool) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             if opened {
@@ -271,9 +250,7 @@ pub(super) fn pairs_unchanged(
     snap: *mut sift_abi::HostSnap,
     ord: c_int,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        pg_try(move || crate::host::sift_f2s_pairs_unchanged(owner, ord, meta, snap))
-    }
+    unsafe { pg_try(move || crate::host::sift_f2s_pairs_unchanged(owner, ord, meta, snap)) }
 }
 pub(super) fn stamps_unchanged(
     summary: *mut sift_abi::HostRel,
@@ -303,33 +280,21 @@ pub(super) fn find_l2(
     let scratch = ptr::from_mut(scratch);
     unsafe { pg_try(move || crate::host::sift_scope_l2_find(meta, key, scratch)) }
 }
-pub(super) fn read_synopsis(
-    summary: *mut sift_abi::HostRel,
-    synopsis: *mut c_void,
-) -> Result<bool, SiftError> {
+pub(super) fn read_synopsis(summary: *mut sift_abi::HostRel, synopsis: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
             let mut has = false;
-            let _ =
-                crate::host::sift_scope_plan_synopsis_read_meta(summary, synopsis.cast(), &mut has);
+            let _ = crate::host::sift_scope_plan_synopsis_read_meta(summary, synopsis.cast(), &mut has);
             let present: bool = has;
             present
         })
     }
 }
 pub(super) fn find_key(synopsis: *mut c_void, key: i64) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        pg_try(move || {
-            crate::host::sift_scope_plan_synopsis_find_key(synopsis.cast(), key)
-                .cast_mut()
-                .cast()
-        })
-    }
+    unsafe { pg_try(move || crate::host::sift_scope_plan_synopsis_find_key(synopsis.cast(), key).cast_mut().cast()) }
 }
 pub(super) fn may_have_key(synopsis: *mut c_void, key: i64) -> Result<bool, SiftError> {
-    unsafe {
-        pg_try(move || crate::host::sift_scope_plan_synopsis_may_have_key(synopsis.cast(), key))
-    }
+    unsafe { pg_try(move || crate::host::sift_scope_plan_synopsis_may_have_key(synopsis.cast(), key)) }
 }
 pub(super) fn plan_memo() -> Result<(*mut c_void, u64), SiftError> {
     unsafe {
@@ -347,11 +312,7 @@ pub(super) fn topk_reachable(
     hi: i64,
     want: c_int,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        pg_try(move || {
-            crate::host::sift_f2_scope_meta_topk_in_reach(meta, keys, count, hi, want)
-        })
-    }
+    unsafe { pg_try(move || crate::host::sift_f2_scope_meta_topk_in_reach(meta, keys, count, hi, want)) }
 }
 pub(super) fn pair_edits(
     owner: *mut HostRel,
@@ -409,10 +370,7 @@ pub(super) fn build_storage_router(
                     context,
                 )
             } else {
-                let span = super::types::CSiftScopeSpan {
-                    all: true,
-                    ..Default::default()
-                };
+                let span = super::types::CSiftScopeSpan { all: true, ..Default::default() };
                 crate::host::sift_f2_scope_build_router_storage(
                     &storage,
                     ord,
@@ -458,9 +416,7 @@ pub(super) fn probe_members(
         })
     }
 }
-fn with_scope_ops<T: Copy>(
-    f: impl Copy + FnOnce(*const sift_abi::handles::SiftScopeOps) -> T,
-) -> Result<T, SiftError> {
+fn with_scope_ops<T: Copy>(f: impl Copy + FnOnce(*const sift_abi::handles::SiftScopeOps) -> T) -> Result<T, SiftError> {
     unsafe { pg_try(move || f((&raw const super::op_dispatch::sift_f2_scope_ops).cast())) }
 }
 pub(super) fn upper_paths(
@@ -471,13 +427,7 @@ pub(super) fn upper_paths(
 ) -> Result<(), SiftError> {
     unsafe {
         with_scope_ops(move |scope_ops| {
-            crate::host::sift_agg_scope_upper_paths(
-                scope_ops,
-                root,
-                input.cast(),
-                output.cast(),
-                extra,
-            );
+            crate::host::sift_agg_scope_upper_paths(scope_ops, root, input.cast(), output.cast(), extra);
         })
     }
 }
@@ -545,16 +495,11 @@ pub(super) fn route_member(
         })
     }
 }
-pub(super) fn quals(
-    list: *mut sift_abi::PgList,
-    dst: *mut u8,
-    cap: c_int,
-) -> Result<(bool, c_int), SiftError> {
+pub(super) fn quals(list: *mut sift_abi::PgList, dst: *mut u8, cap: c_int) -> Result<(bool, c_int), SiftError> {
     unsafe {
         pg_try(move || {
             let mut count: c_int = 0;
-            let valid: bool =
-                super::types::sift_store_quals(list.cast(), dst.cast(), cap, &mut count);
+            let valid: bool = super::types::sift_store_quals(list.cast(), dst.cast(), cap, &mut count);
             (valid, count)
         })
     }
@@ -597,22 +542,13 @@ pub(super) fn windows(
         })
     }
 }
-pub(super) fn join_stats(
-    owner: *mut HostRel,
-    ord: c_int,
-) -> Result<(bool, f64, f64, i64), SiftError> {
+pub(super) fn join_stats(owner: *mut HostRel, ord: c_int) -> Result<(bool, f64, f64, i64), SiftError> {
     unsafe {
         pg_try(move || {
             let mut via: i64 = 0;
             let mut rows: f64 = 0.0;
             let mut pages: f64 = 0.0;
-            let joined: bool = super::types::sift_store_join_stats(
-                owner,
-                ord,
-                &mut pages,
-                &mut rows,
-                &mut via,
-            );
+            let joined: bool = super::types::sift_store_join_stats(owner, ord, &mut pages, &mut rows, &mut via);
             (joined, pages, rows, via)
         })
     }

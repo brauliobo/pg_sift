@@ -4,9 +4,9 @@ use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::c_int;
 use core::ptr;
+use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_vec::VEC_WORDS;
-use sift_host::SiftError;
 const ELEM_WHERE_INLINE_CODES: usize = 256;
 const ELEM_WHERE_MAX_CODES: usize = 4096;
 
@@ -21,20 +21,11 @@ impl ElemWhereCache {
     pub(crate) unsafe fn new(cdim: *const c_int, eev_cols: u64) -> Self {
         let single_dim = if !cdim.is_null() && eev_cols.count_ones() == 1 {
             let c = eev_cols.trailing_zeros() as usize;
-            if c < SIFT_AGG_XELEM_COLS {
-                unsafe { *cdim.add(c) }
-            } else {
-                -1
-            }
+            if c < SIFT_AGG_XELEM_COLS { unsafe { *cdim.add(c) } } else { -1 }
         } else {
             -1
         };
-        Self {
-            single_dim,
-            null_state: 0,
-            inline: [0; ELEM_WHERE_INLINE_CODES],
-            overflow: Vec::new(),
-        }
+        Self { single_dim, null_state: 0, inline: [0; ELEM_WHERE_INLINE_CODES], overflow: Vec::new() }
     }
 
     pub(crate) unsafe fn passes(
@@ -106,15 +97,8 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
             return Ok(false);
         }
         let gr = &*grp;
-        let mut ev1 = [crate::common::make_sift_vec(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            false,
-            false,
-            0,
-            ptr::null(),
-        ); SIFT_AGG_XELEM_COLS];
+        let mut ev1 = [crate::common::make_sift_vec(ptr::null_mut(), ptr::null_mut(), 0, false, false, 0, ptr::null());
+            SIFT_AGG_XELEM_COLS];
         let mut buf1 = [CSiftStrView::empty(); SIFT_AGG_XELEM_COLS];
         let mut valid1 = [0u64; SIFT_AGG_XELEM_COLS];
         let mut keep = [0u64; VEC_WORDS];

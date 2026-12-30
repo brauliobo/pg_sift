@@ -1,6 +1,5 @@
 use crate::codec::{
-    SiftFsst, sift_fsst_decode, sift_fsst_decode_strs, sift_fsst_encode, sift_fsst_read_table,
-    sift_fsst_train,
+    SiftFsst, sift_fsst_decode, sift_fsst_decode_strs, sift_fsst_encode, sift_fsst_read_table, sift_fsst_train,
 };
 use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_INT, SIFT_CHINT_AUTO, pg_free};
 use crate::f2::storage::abi::consts::{F2T_CC_ALG_LZ4, F2T_CC_ALG_ZSTD, F2T_TIER_WARM_L1};
@@ -14,12 +13,11 @@ use crate::f2::storage::granule::dec::exports::{
 };
 use crate::f2::storage::granule::vec::layout::sift_r3_granule_decode_key_present;
 use crate::f2::storage::test_sql::common::{
-    CPlanSnap, enc_label, granule_chunk_refs, open_part_granule_rs, part_dicts_rs, part_open_rs,
-    plan_cache_get_rs,
+    CPlanSnap, enc_label, granule_chunk_refs, open_part_granule_rs, part_dicts_rs, part_open_rs, plan_cache_get_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_i32, arg_opt_bool, arg_string, d_i32, d_i64,
-    datum_text, err_param, srf_begin, srf_put,
+    LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_i32, arg_opt_bool, arg_string, d_i32, d_i64, datum_text,
+    err_param, srf_begin, srf_put,
 };
 use crate::host::{sift_colz_available, sift_colz_bound, sift_colz_compress};
 use core::ffi::{c_char, c_int};
@@ -67,9 +65,7 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         let n = arg_i32(fcinfo, 0)?;
         let nvalid = arg_i32(fcinfo, 1)?;
         if n < 1 || n as usize > SIFT_GRANULE_ROWS || nvalid < 0 || nvalid > n {
-            return Err(err_param(format!(
-                "rows must be 1 to {SIFT_GRANULE_ROWS} and values at most the rows"
-            )));
+            return Err(err_param(format!("rows must be 1 to {SIFT_GRANULE_ROWS} and values at most the rows")));
         }
         let (nu, nv) = (n as usize, nvalid as usize);
         let order = shuffled_rows(nu, 99);
@@ -121,8 +117,7 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
             let _ = decode_vec_slice(&v, from, c, &mut dst)?;
             for r in 0..c {
                 let valid = dst.all_valid || ((vbuf[r >> 6] >> (r & 63)) & 1) != 0;
-                vec_ok &=
-                    valid == !isnull[from + r] && (isnull[from + r] || dbuf[r] == vals[from + r]);
+                vec_ok &= valid == !isnull[from + r] && (isnull[from + r] || dbuf[r] == vals[from + r]);
             }
         }
         let mut vlen = 0u32;
@@ -211,17 +206,9 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         col.kind = SIFT_CELL_INT as i32;
         col.i = vals.as_ptr();
         col.isnull = isnull.as_ptr();
-        col.tag = if presence_only {
-            ptr::null()
-        } else {
-            tag.as_ptr()
-        };
+        col.tag = if presence_only { ptr::null() } else { tag.as_ptr() };
         col._pad1 = 1; // `key_leaf = true` at byte offset 65 of `SiftColIn`.
-        col.hint = if presence_only {
-            F2T_CHINT_KEY_PRESENT
-        } else {
-            SIFT_CHINT_AUTO
-        };
+        col.hint = if presence_only { F2T_CHINT_KEY_PRESENT } else { SIFT_CHINT_AUTO };
         let (_raw, _desc, v) = encode_and_open_one(&col, nu, -1, F2T_TIER_WARM_L1)?;
         let mut ck: CChunk = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_r3_chunk_open(&v, 1, &mut ck)?;
@@ -235,14 +222,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
             let cnt = 2000usize.min(nu - from);
             let mut mask = [0u64; F2T_VEC_WORDS];
             let mut st_out: c_int = 0;
-            sift_r3_granule_decode_key_present(
-                &v,
-                0,
-                from as u16,
-                cnt as u16,
-                mask.as_mut_ptr(),
-                &mut st_out,
-            )?;
+            sift_r3_granule_decode_key_present(&v, 0, from as u16, cnt as u16, mask.as_mut_ptr(), &mut st_out)?;
             let exp = present[from..from + cnt].iter().filter(|&&b| b).count();
             states[st_out as usize] += 1;
             decode_ok &= (st_out == 0) == (exp == 0) && (st_out == 1) == (exp == cnt);
@@ -259,11 +239,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
             sift_rs_granule_tags(&v, 0, out_tags.as_mut_ptr(), &mut ntags)?;
             tags_ok = (0..nu).all(|r| out_tags[r] == tag[r]);
         }
-        let key_bytes = if keyp.is_null() {
-            0u32
-        } else {
-            (ck.body as usize).saturating_sub(keyp as usize) as u32
-        };
+        let key_bytes = if keyp.is_null() { 0u32 } else { (ck.body as usize).saturating_sub(keyp as usize) as u32 };
         SqlRet::text(&format!(
             "key={label} enc={} chunk_bytes={} key_bytes={key_bytes} present={npresent} decode={} tags={} slices(zero,one,bits)={},{},{}",
             enc_label(cref.enc),
@@ -299,24 +275,13 @@ pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let mut t: Box<SiftFsst> = Box::new(SiftFsst::default());
         let mut t2: Box<SiftFsst> = Box::new(SiftFsst::default());
         let mut permille = 0u32;
-        sift_fsst_train(
-            &mut *t,
-            ptrs.as_ptr(),
-            lens.as_ptr(),
-            nu as u32,
-            &mut permille,
-        );
+        sift_fsst_train(&mut *t, ptrs.as_ptr(), lens.as_ptr(), nu as u32, &mut permille);
         let mut enc = vec![0u8; (2 * raw as usize) + 2];
         let mut one = vec![0u8; 8 * 2 * 8192 + SIFT_FSST_SLACK as usize];
         let mut off = vec![0u32; nu + 1];
         let (mut coded, mut alone) = (0u32, true);
         for r in 0..nu {
-            let l = sift_fsst_encode(
-                &*t,
-                strs[r].as_ptr().cast(),
-                lens[r],
-                enc.as_mut_ptr().add(off[r] as usize),
-            );
+            let l = sift_fsst_encode(&*t, strs[r].as_ptr().cast(), lens[r], enc.as_mut_ptr().add(off[r] as usize));
             off[r + 1] = off[r] + l;
             coded += l;
             let dec = sift_fsst_decode(&*t, enc.as_ptr().add(off[r] as usize), l, one.as_mut_ptr());
@@ -358,8 +323,7 @@ pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         if stored {
             for r in 0..nu {
                 let mut again = vec![0u8; 2 * lens[r] as usize + 1];
-                let l =
-                    sift_fsst_encode(&*t2, strs[r].as_ptr().cast(), lens[r], again.as_mut_ptr());
+                let l = sift_fsst_encode(&*t2, strs[r].as_ptr().cast(), lens[r], again.as_mut_ptr());
                 let o0 = off[r] as usize;
                 let o1 = off[r + 1] as usize;
                 stored &= l as usize == o1 - o0 && &again[..l as usize] == &enc[o0..o1];
@@ -371,23 +335,13 @@ pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 if sift_colz_available(a) {
                     let cap = sift_colz_bound(a, raw as usize);
                     let mut z = vec![0u8; cap];
-                    zbytes[a as usize] = sift_colz_compress(
-                        a,
-                        0,
-                        cat.as_ptr().cast(),
-                        raw as usize,
-                        z.as_mut_ptr().cast(),
-                        cap,
-                    );
+                    zbytes[a as usize] =
+                        sift_colz_compress(a, 0, cat.as_ptr().cast(), raw as usize, z.as_mut_ptr().cast(), cap);
                 }
             }
         }
         let vs_lz4 = if zbytes[F2T_CC_ALG_LZ4 as usize] > 0 {
-            if (coded as usize) < zbytes[F2T_CC_ALG_LZ4 as usize] {
-                "fsst"
-            } else {
-                "lz4"
-            }
+            if (coded as usize) < zbytes[F2T_CC_ALG_LZ4 as usize] { "fsst" } else { "lz4" }
         } else {
             "n/a"
         };
@@ -395,15 +349,8 @@ pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let cutoff = [0u32, 1u32];
         let mut o2 = [0u32; 2];
         let mut o = [0u8; 32];
-        stored &= !sift_fsst_decode_strs(
-            &*t,
-            cut.as_ptr(),
-            cutoff.as_ptr(),
-            1,
-            o.as_mut_ptr(),
-            32,
-            o2.as_mut_ptr(),
-        ) && sift_fsst_decode(&*t, cut.as_ptr(), 1, o.as_mut_ptr()) == u32::MAX;
+        stored &= !sift_fsst_decode_strs(&*t, cut.as_ptr(), cutoff.as_ptr(), 1, o.as_mut_ptr(), 32, o2.as_mut_ptr())
+            && sift_fsst_decode(&*t, cut.as_ptr(), 1, o.as_mut_ptr()) == u32::MAX;
         let extra = if detail {
             format!(
                 " raw={raw} coded={coded} lz4={} zstd={} sample_permille={permille}",

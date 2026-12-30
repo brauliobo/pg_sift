@@ -1,9 +1,9 @@
 use crate::f2::gcache::{
-    CStrCell, GC, HostBSlot, HostFSlot, SIFT_CELL_F8, SIFT_CELL_STR, SiftF2FrameRs, drop_b_slot,
-    drop_f_slot, drop_g_slot, sift_cache_commit, sift_r3_gc_b_init, sift_r3_gc_b_key,
-    sift_r3_gc_b_read_cached_try, sift_r3_gc_b_read_unkept_try, sift_r3_gc_f_copy_keep_try,
-    sift_r3_gc_f_inflate_try, sift_r3_gc_f_init, sift_r3_gc_f_install_unkept_try, sift_r3_gc_f_key,
-    sift_r3_gc_g_refcnt, sift_r3_gc_locate_checked_try, to_bkey, to_fkey, to_loc,
+    CStrCell, GC, HostBSlot, HostFSlot, SIFT_CELL_F8, SIFT_CELL_STR, SiftF2FrameRs, drop_b_slot, drop_f_slot,
+    drop_g_slot, sift_cache_commit, sift_r3_gc_b_init, sift_r3_gc_b_key, sift_r3_gc_b_read_cached_try,
+    sift_r3_gc_b_read_unkept_try, sift_r3_gc_f_copy_keep_try, sift_r3_gc_f_inflate_try, sift_r3_gc_f_init,
+    sift_r3_gc_f_install_unkept_try, sift_r3_gc_f_key, sift_r3_gc_g_refcnt, sift_r3_gc_locate_checked_try, to_bkey,
+    to_fkey, to_loc,
 };
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
 use core::ffi::{c_char, c_int, c_void};
@@ -73,19 +73,9 @@ fn frame_get_rs(
             return Ok(s);
         }
         let inf = sift_r3_gc_f_inflate_try(gb.cast(), kind, key.col, key.frame)?;
-        let (off, bytes_buf, nstr, f8, entry_bytes) =
-            (inf.off, inf.bytes, inf.nstr, inf.f8, inf.entry_bytes);
+        let (off, bytes_buf, nstr, f8, entry_bytes) = (inf.off, inf.bytes, inf.nstr, inf.f8, inf.entry_bytes);
         let (limit, now_tick) = (sift_cache_limit_bytes() / 2, sift_cache_tick());
-        let slot = HostFSlot {
-            key,
-            relhash,
-            tick: now_tick,
-            bytes: entry_bytes,
-            off,
-            bytes_buf,
-            nstr,
-            f8,
-        };
+        let slot = HostFSlot { key, relhash, tick: now_tick, bytes: entry_bytes, off, bytes_buf, nstr, f8 };
         let (evicted, displaced) = GC.with(|c| {
             let mut st = c.borrow_mut();
             let ev = st.f_evict_to(limit, entry_bytes);
@@ -97,26 +87,12 @@ fn frame_get_rs(
         }
         drop_f_slot(displaced);
         if !sift_cache_commit() {
-            let (mut u_off, mut u_bytes, mut u_f8) =
-                (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            let res = sift_r3_gc_f_install_unkept_try(
-                off,
-                bytes_buf,
-                nstr,
-                f8,
-                &mut u_off,
-                &mut u_bytes,
-                &mut u_f8,
-            );
+            let (mut u_off, mut u_bytes, mut u_f8) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            let res = sift_r3_gc_f_install_unkept_try(off, bytes_buf, nstr, f8, &mut u_off, &mut u_bytes, &mut u_f8);
             let removed = GC.with(|c| c.borrow_mut().f_remove(&key));
             drop_f_slot(removed);
             res?;
-            let unkept = HostFSlot {
-                off: u_off,
-                bytes_buf: u_bytes,
-                f8: u_f8,
-                ..slot
-            };
+            let unkept = HostFSlot { off: u_off, bytes_buf: u_bytes, f8: u_f8, ..slot };
             GC.with(|c| c.borrow_mut().f_unkept = Some(unkept));
             return Ok(unkept);
         }
@@ -135,15 +111,7 @@ fn frame_of_rs(
         let mut raw_key = crate::f2::gcache::FKey::default();
         let mut within = 0u16;
         let mut relhash = 0u32;
-        if !sift_r3_gc_f_key(
-            rel,
-            gb.cast(),
-            phys,
-            row,
-            &mut raw_key,
-            &mut within,
-            &mut relhash,
-        ) {
+        if !sift_r3_gc_f_key(rel, gb.cast(), phys, row, &mut raw_key, &mut within, &mut relhash) {
             return Ok(None);
         }
         let key = to_fkey(raw_key);
@@ -184,16 +152,10 @@ pub unsafe fn sift_rs_f2_gcache_cell_str(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if let Some((within, off, bytes, _f8)) =
-            frame_of_rs(rel, gb, phys, SIFT_CELL_STR as i32, row, keep.cast())?
-        {
+        if let Some((within, off, bytes, _f8)) = frame_of_rs(rel, gb, phys, SIFT_CELL_STR as i32, row, keep.cast())? {
             let start = *off.add(usize::from(within));
             let end = *off.add(usize::from(within) + 1);
-            *cell_out = CStrCell {
-                p: bytes.add(start as usize),
-                len: end - start,
-                isnull: false,
-            };
+            *cell_out = CStrCell { p: bytes.add(start as usize), len: end - start, isnull: false };
             *ok_out = true;
         } else {
             *ok_out = false;
@@ -211,9 +173,7 @@ pub unsafe fn sift_rs_f2_gcache_cell_f8(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if let Some((within, _off, _bytes, f8)) =
-            frame_of_rs(rel, gb, phys, SIFT_CELL_F8 as i32, row, keep.cast())?
-        {
+        if let Some((within, _off, _bytes, f8)) = frame_of_rs(rel, gb, phys, SIFT_CELL_F8 as i32, row, keep.cast())? {
             *val_out = *f8.add(usize::from(within));
             *ok_out = true;
         } else {
@@ -233,14 +193,7 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
         let mut relhash = 0u32;
         let mut raw_key = crate::f2::gcache::BKey::default();
         let limit = {
-            sift_r3_gc_b_key(
-                rel,
-                pin.cast(),
-                blk,
-                &mut uncached,
-                &mut relhash,
-                &mut raw_key,
-            );
+            sift_r3_gc_b_key(rel, pin.cast(), blk, &mut uncached, &mut relhash, &mut raw_key);
             sift_cache_limit_bytes()
         };
         if limit == 0 || uncached {
@@ -262,16 +215,8 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
         let mut block = ptr::null_mut();
         sift_r3_gc_b_read_cached_try(rel, pin.cast(), blk, &mut block)?;
         let now_tick = sift_cache_tick();
-        let displaced = GC.with(|c| {
-            c.borrow_mut().b_insert(
-                key,
-                HostBSlot {
-                    relhash,
-                    tick: now_tick,
-                    block: block.cast(),
-                },
-            )
-        });
+        let displaced =
+            GC.with(|c| c.borrow_mut().b_insert(key, HostBSlot { relhash, tick: now_tick, block: block.cast() }));
         drop_b_slot(displaced);
         if !sift_cache_commit() {
             let removed = GC.with(|c| c.borrow_mut().b_remove(&key));

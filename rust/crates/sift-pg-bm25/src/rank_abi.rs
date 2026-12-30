@@ -1,10 +1,6 @@
-use super::eval_abi::{
-    CSegCurs, CSiftFilter, CSiftFilterSB, CSiftPlan, CSiftTidBridge, CSiftTidBridgeSB,
-};
+use super::eval_abi::{CSegCurs, CSiftFilter, CSiftFilterSB, CSiftPlan, CSiftTidBridge, CSiftTidBridgeSB};
 use super::kernels::{SiftHit, SiftTopK};
-use super::seg_abi::{
-    CSiftAttrTest, CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, SIFT_MAX_FIELDS,
-};
+use super::seg_abi::{CSiftAttrTest, CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, SIFT_MAX_FIELDS};
 pub(crate) use crate::bm25_kern::SIFT_KERN_SLOTS;
 pub(crate) use crate::posting::SIFT_POST_WINDOW;
 use core::ffi::{c_int, c_void};
@@ -12,8 +8,10 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_pg_core::bm25::simd::SiftGrp;
 use std::collections::HashMap;
 pub(crate) const BLK_SLOTS: usize = SIFT_BLK_PAGES * SIFT_KERN_SLOTS;
-pub use sift_bm25::rank_records::{CSiftParHit};
-pub(crate) use sift_bm25::rank_records::{LeafBoundCur, RANK_SEED, SIFT_ATTR_TABLE, SIFT_RM_BATCH_BMW, SIFT_RM_CONJUNCTIVE, SIFT_RM_MAXSCORE_SB};
+pub use sift_bm25::rank_records::CSiftParHit;
+pub(crate) use sift_bm25::rank_records::{
+    LeafBoundCur, RANK_SEED, SIFT_ATTR_TABLE, SIFT_RM_BATCH_BMW, SIFT_RM_CONJUNCTIVE, SIFT_RM_MAXSCORE_SB,
+};
 pub(crate) type BlockMask = [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
 /// C-ABI mirror of `SiftGroupBounds` in `src/bm25/posting/posting.h`.
 #[repr(C)]
@@ -288,32 +286,19 @@ pub struct Ranker {
 #[inline]
 pub(crate) fn sum_margin(nleaves: c_int, x: f32) -> f32 {
     let diff = super::eval_abi::sum_ub_slack(nleaves) - 1.0;
-    let factor = if diff > (1.0 / 65536.0) {
-        diff
-    } else {
-        1.0 / 65536.0
-    };
+    let factor = if diff > (1.0 / 65536.0) { diff } else { 1.0 / 65536.0 };
     x.abs() * (factor as f32)
 }
 #[inline]
-pub(crate) fn unit_block_mask(
-    u: &CUnit,
-    theta: f32,
-    fs: *const CSiftFilterSB,
-    bsb: *const CSiftTidBridgeSB,
-) -> u32 {
+pub(crate) fn unit_block_mask(u: &CUnit, theta: f32, fs: *const CSiftFilterSB, bsb: *const CSiftTidBridgeSB) -> u32 {
     unsafe {
         let mut mask = 0u32;
         for b in 0..SIFT_BLKS_PER_SB {
             if u.ub[b] <= theta {
                 continue;
             }
-            let fs_ok = fs.is_null() || {
-                (((*fs).pages[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xffff) != 0
-            };
-            let bsb_ok = bsb.is_null() || {
-                (((*bsb).page_mask[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xffff) != 0
-            };
+            let fs_ok = fs.is_null() || { (((*fs).pages[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xffff) != 0 };
+            let bsb_ok = bsb.is_null() || { (((*bsb).page_mask[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xffff) != 0 };
             if fs_ok && bsb_ok {
                 mask |= 1u32 << b;
             }
@@ -322,13 +307,7 @@ pub(crate) fn unit_block_mask(
     }
 }
 #[inline]
-pub(crate) fn unit_mask_pages(
-    p: &mut CSiftPlan,
-    u: &CUnit,
-    blk_mask: u32,
-    theta: f32,
-    pages: &mut [u64; 4],
-) -> bool {
+pub(crate) fn unit_mask_pages(p: &mut CSiftPlan, u: &CUnit, blk_mask: u32, theta: f32, pages: &mut [u64; 4]) -> bool {
     for b in 0..SIFT_BLKS_PER_SB {
         if ((blk_mask >> b) & 1) == 0 {
             let shift = (b % 4) * 16;
@@ -342,10 +321,9 @@ pub(crate) fn unit_mask_pages(
 }
 pub(crate) use crate::dispatch::eval::rank_bridge_intersect_pages;
 pub(crate) use crate::dispatch::eval::{
-    rank_budget_check, rank_cur_reset_ops, rank_cur_rewind_list, rank_hitspill_begin,
-    rank_hitspill_end, rank_hitspill_finish, rank_hitspill_next_pair, rank_hitspill_put,
-    rank_limit_batch_leaves, rank_limit_batch_units, rank_test_mode, rank_visit_phase,
-    rank_work_mem_kb,
+    rank_budget_check, rank_cur_reset_ops, rank_cur_rewind_list, rank_hitspill_begin, rank_hitspill_end,
+    rank_hitspill_finish, rank_hitspill_next_pair, rank_hitspill_put, rank_limit_batch_leaves, rank_limit_batch_units,
+    rank_test_mode, rank_visit_phase, rank_work_mem_kb,
 };
 pub(crate) use crate::dispatch::stats::rank_note_stream;
 pub(crate) use crate::dispatch::stats::rank_stat_inc;

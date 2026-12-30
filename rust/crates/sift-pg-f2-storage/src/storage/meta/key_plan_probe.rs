@@ -1,15 +1,12 @@
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
 use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
 use crate::f2::storage::meta::key_plan::{
-    Bound, SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KEY_PLAN_RANGES, SIFT_KEY_PRED_GE,
-    SIFT_KEY_PRED_LE, SIFT_KEY_PRED_LT, SiftKeyPlanC, SiftMarkRangeC, bound_enc, bound_image,
-    bound_succ, plan_range, plan_ranges_mut,
+    Bound, SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KEY_PLAN_RANGES, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_LE,
+    SIFT_KEY_PRED_LT, SiftKeyPlanC, SiftMarkRangeC, bound_enc, bound_image, bound_succ, plan_range, plan_ranges_mut,
 };
 use core::cmp::Ordering;
 use core::ptr;
-use sift_f2_wire::key_marks::enc::{
-    SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec,
-};
+use sift_f2_wire::key_marks::enc::{SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec};
 unsafe fn km_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = usize::from(km.key_bytes);
     let stride = kb * if km.has_hi { 2 } else { 1 };
@@ -51,20 +48,12 @@ fn above_range(km: &SiftKeyMarksC, g: u32, r: &SiftMarkRangeC) -> bool {
     }
 }
 fn first_not_below(km: &SiftKeyMarksC, r: &SiftMarkRangeC) -> u32 {
-    sift_host::sort::partition_point_usize(0, km.ngranules as usize, |mid| {
-        below_range(km, mid as u32, r)
-    }) as u32
+    sift_host::sort::partition_point_usize(0, km.ngranules as usize, |mid| below_range(km, mid as u32, r)) as u32
 }
 fn first_above(km: &SiftKeyMarksC, r: &SiftMarkRangeC) -> u32 {
-    sift_host::sort::partition_point_usize(0, km.ngranules as usize, |mid| {
-        !above_range(km, mid as u32, r)
-    }) as u32
+    sift_host::sort::partition_point_usize(0, km.ngranules as usize, |mid| !above_range(km, mid as u32, r)) as u32
 }
-pub unsafe fn sift_key_marks_spans(
-    km: *const SiftKeyMarksC,
-    plan: *const SiftKeyPlanC,
-    spans: *mut [u32; 2],
-) -> i32 {
+pub unsafe fn sift_key_marks_spans(km: *const SiftKeyMarksC, plan: *const SiftKeyPlanC, spans: *mut [u32; 2]) -> i32 {
     unsafe {
         if km.is_null() || plan.is_null() || spans.is_null() {
             return 0;
@@ -101,30 +90,11 @@ fn lead_range(plan: &SiftKeyPlanC, at: u64, key_bytes: u8) -> SiftMarkRangeC {
         let (lead, n_u64) = (&*plan.lead, plan.n as u64);
         let tail = plan_range(plan, (at % n_u64) as usize);
         let val = *lead.vals.add((at / n_u64) as usize);
-        let v = SiftKeyValC {
-            isnull: false,
-            i: val,
-            f: 0.0,
-            p: ptr::null(),
-            len: 0,
-        };
+        let v = SiftKeyValC { isnull: false, i: val, f: 0.0, p: ptr::null(), len: 0 };
         let mut p = Bound::default();
-        let mut r = SiftMarkRangeC {
-            has_lo: true,
-            ..SiftMarkRangeC::default()
-        };
-        let spec = SiftKeySpec {
-            ncols: 1,
-            key_bytes,
-            cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX],
-        };
-        p.len = sift_key_enc_val(
-            &lead.col,
-            &v,
-            p.b.as_mut_ptr(),
-            u32::from(key_bytes),
-            &mut p.trunc,
-        );
+        let mut r = SiftMarkRangeC { has_lo: true, ..SiftMarkRangeC::default() };
+        let spec = SiftKeySpec { ncols: 1, key_bytes, cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX] };
+        p.len = sift_key_enc_val(&lead.col, &v, p.b.as_mut_ptr(), u32::from(key_bytes), &mut p.trunc);
         let (plen, kb) = (p.len as usize, usize::from(key_bytes));
         r.lo[..plen].copy_from_slice(&p.b[..plen]);
         r.lo[plen..kb].copy_from_slice(&tail.lo[..kb - plen]);
@@ -189,11 +159,7 @@ pub(crate) unsafe fn sift_key_span_capacity(plan: *const SiftKeyPlanC, ngranules
         return cap;
     }
     let pl = unsafe { &*plan };
-    if !pl.lead.is_null() {
-        cap
-    } else {
-        cap.min(pl.n.max(1) as u32)
-    }
+    if !pl.lead.is_null() { cap } else { cap.min(pl.n.max(1) as u32) }
 }
 fn range_ends_before(r: &SiftMarkRangeC, lo: &[u8]) -> bool {
     if !r.has_hi {
@@ -205,12 +171,7 @@ fn range_ends_before(r: &SiftMarkRangeC, lo: &[u8]) -> bool {
         Ordering::Greater => false,
     }
 }
-pub unsafe fn sift_key_plan_overlaps(
-    plan: *const SiftKeyPlanC,
-    lo: *const u8,
-    hi: *const u8,
-    key_bytes: u8,
-) -> bool {
+pub unsafe fn sift_key_plan_overlaps(plan: *const SiftKeyPlanC, lo: *const u8, hi: *const u8, key_bytes: u8) -> bool {
     unsafe {
         if plan.is_null() {
             return true;
@@ -220,15 +181,8 @@ pub unsafe fn sift_key_plan_overlaps(
             return pl.state == SIFT_KEY_PLAN_FULL;
         }
         let kb = usize::from(key_bytes);
-        let (lo_s, hi_s) = (
-            sift_pg_base::guard::opt_slice(lo, kb),
-            sift_pg_base::guard::opt_slice(hi, kb),
-        );
-        let count = if !pl.lead.is_null() {
-            u64::from((*pl.lead).nvals) * (pl.n as u64)
-        } else {
-            pl.n.max(0) as u64
-        };
+        let (lo_s, hi_s) = (sift_pg_base::guard::opt_slice(lo, kb), sift_pg_base::guard::opt_slice(hi, kb));
+        let count = if !pl.lead.is_null() { u64::from((*pl.lead).nvals) * (pl.n as u64) } else { pl.n.max(0) as u64 };
         let (mut a, mut b) = (0u64, count);
         if !pl.lead.is_null() {
             while a != b {
@@ -300,12 +254,8 @@ pub unsafe extern "C" fn sift_key_plan_row_bound(
         }
         let desc = (sp.cols[0].flags & SIFT_KEYCOL_DESC) != 0;
         let incl = op == i32::from(SIFT_KEY_PRED_LE) || op == i32::from(SIFT_KEY_PRED_GE);
-        let upper =
-            (op == i32::from(SIFT_KEY_PRED_LT) || op == i32::from(SIFT_KEY_PRED_LE)) != desc;
-        for (k, v) in sift_pg_base::guard::opt_slice(vals, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        let upper = (op == i32::from(SIFT_KEY_PRED_LT) || op == i32::from(SIFT_KEY_PRED_LE)) != desc;
+        for (k, v) in sift_pg_base::guard::opt_slice(vals, n.max(0) as usize).iter().enumerate() {
             if v.isnull || ((sp.cols[k].flags & SIFT_KEYCOL_DESC) != 0) != desc {
                 return;
             }
@@ -320,11 +270,7 @@ pub unsafe extern "C" fn sift_key_plan_row_bound(
             }
             return;
         }
-        let (lo_opt, hi_opt) = if upper {
-            (None, Some(&p))
-        } else {
-            (Some(&p), None)
-        };
+        let (lo_opt, hi_opt) = if upper { (None, Some(&p)) } else { (Some(&p), None) };
         if !pl.lead.is_null() {
             let r = &mut (*pl.lead).row;
             range_tighten(sp, r, lo_opt, hi_opt);
@@ -350,10 +296,6 @@ pub unsafe extern "C" fn sift_key_plan_row_bound(
             }
         }
         pl.n = kept as i32;
-        pl.state = if kept == 0 {
-            SIFT_KEY_PLAN_EMPTY
-        } else {
-            SIFT_KEY_PLAN_RANGES
-        };
+        pl.state = if kept == 0 { SIFT_KEY_PLAN_EMPTY } else { SIFT_KEY_PLAN_RANGES };
     }
 }

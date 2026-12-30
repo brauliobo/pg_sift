@@ -200,18 +200,8 @@ pub unsafe fn f2s_pg_tz_op(
                 1 => sift_pg_f2agg_date_to_ts(&mut value, &mut result, err),
                 2 => sift_pg_f2agg_ts_to_tz(&mut value, &mut result, err),
                 3 => sift_pg_f2agg_datum_get_date_adt(&mut value, &mut result, err),
-                5 => {
-                    sift_pg_f2agg_zone_open(&mut value, &mut offset, &mut shifted, &mut result, err)
-                }
-                _ => sift_pg_f2agg_agg_shift_ts_safe(
-                    &mut value,
-                    offset,
-                    &mut shifted,
-                    &mut result,
-                    b_in,
-                    c_in,
-                    err,
-                ),
+                5 => sift_pg_f2agg_zone_open(&mut value, &mut offset, &mut shifted, &mut result, err),
+                _ => sift_pg_f2agg_agg_shift_ts_safe(&mut value, offset, &mut shifted, &mut result, b_in, c_in, err),
             }
         };
         if st == SiftStatus::Ok {

@@ -1,7 +1,7 @@
 use sift_bm25::dispatch_stats::Bm25StatsStore;
 use sift_bm25::wbuf_open_table::{
-    WBUF_OPEN_SLOTS, WbufOpenSlot, decode_wbuf_summary, init_open_slots, wbuf_open_add_with,
-    wbuf_open_clear_with, wbuf_open_tag, wbuf_open_totals_with,
+    WBUF_OPEN_SLOTS, WbufOpenSlot, decode_wbuf_summary, init_open_slots, wbuf_open_add_with, wbuf_open_clear_with,
+    wbuf_open_tag, wbuf_open_totals_with,
 };
 
 #[test]
@@ -21,23 +21,15 @@ fn dispatch_stats_push_pop_and_reset() {
 
 #[test]
 fn wbuf_open_table_lifecycle() {
-    let slots: Vec<WbufOpenSlot> = (0..WBUF_OPEN_SLOTS)
-        .map(|_| WbufOpenSlot::default())
-        .collect();
+    let slots: Vec<WbufOpenSlot> = (0..WBUF_OPEN_SLOTS).map(|_| WbufOpenSlot::default()).collect();
     init_open_slots(|i| &slots[i]);
     let tag = wbuf_open_tag(1, 2, 3, 42);
     assert_eq!(tag & 1, 0);
     wbuf_open_add_with(tag, 5, 100, |i| &slots[i & (WBUF_OPEN_SLOTS - 1)]);
     wbuf_open_add_with(tag, 3, 60, |i| &slots[i & (WBUF_OPEN_SLOTS - 1)]);
-    assert_eq!(
-        wbuf_open_totals_with(tag, |i| &slots[i & (WBUF_OPEN_SLOTS - 1)]),
-        Some((8, 160))
-    );
+    assert_eq!(wbuf_open_totals_with(tag, |i| &slots[i & (WBUF_OPEN_SLOTS - 1)]), Some((8, 160)));
     wbuf_open_clear_with(tag, |i| &slots[i & (WBUF_OPEN_SLOTS - 1)]);
-    assert_eq!(
-        wbuf_open_totals_with(tag, |i| &slots[i & (WBUF_OPEN_SLOTS - 1)]),
-        None
-    );
+    assert_eq!(wbuf_open_totals_with(tag, |i| &slots[i & (WBUF_OPEN_SLOTS - 1)]), None);
 
     let mut page = vec![0u8; 160];
     page[104..108].copy_from_slice(&0x5742_534Du32.to_le_bytes());

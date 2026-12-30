@@ -3,9 +3,7 @@ use core::ops::{Deref, DerefMut};
 use core::ptr;
 use sift_abi::HostBufFile;
 use sift_host::SiftError;
-use sift_pg_base::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write,
-};
+use sift_pg_base::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
 use sift_planner::tourn_sched::{SiftTopNSchedTok, SiftTopNWinRow, SiftTournSpec, TournamentCore};
 #[derive(Debug)]
 pub struct SiftRsTournament {
@@ -48,11 +46,9 @@ impl SiftRsTournament {
         if self.core.sched_add(tok) {
             Ok(())
         } else {
-            Err(sift_host::SiftError::new(
-                sift_host::SiftErrorKind::Invariant {
-                    msg: "Top-N frontier exceeded its token limit".to_owned(),
-                },
-            ))
+            Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant {
+                msg: "Top-N frontier exceeded its token limit".to_owned(),
+            }))
         }
     }
     pub fn spill_tie_row(&mut self, row: SiftTopNWinRow) -> Result<(), SiftError> {
@@ -63,12 +59,7 @@ impl SiftRsTournament {
                 self.tie_spill = f;
             }
             crate::guard::call_host(|err| {
-                sift_host_buffile_write(
-                    self.tie_spill,
-                    (&raw const row).cast(),
-                    size_of::<SiftTopNWinRow>(),
-                    err,
-                )
+                sift_host_buffile_write(self.tie_spill, (&raw const row).cast(), size_of::<SiftTopNWinRow>(), err)
             })?;
             self.tie_spilled += 1;
             Ok(())

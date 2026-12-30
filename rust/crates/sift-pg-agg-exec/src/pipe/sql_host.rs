@@ -1,13 +1,9 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
-use crate::abi::pg_leaves::{
-    fast_scan, fast_tag, list_iter_ptr, list_nth_ptr, node_fields, opaque, u64_p,
-};
+use crate::abi::pg_leaves::{fast_scan, fast_tag, list_iter_ptr, list_nth_ptr, node_fields, opaque, u64_p};
 use crate::abi::pg_sys::FunctionCall2Coll;
 use crate::host::{sift_datebin_raise, sift_mem_allocset_create};
-pub use crate::scan::direct::{
-    next_column_batch as stream_next_batch, open_scan_close as stream_close_source,
-};
+pub use crate::scan::direct::{next_column_batch as stream_next_batch, open_scan_close as stream_close_source};
 use crate::shared::externs::InitMaterializedSRF;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -26,21 +22,9 @@ unsafe extern "C" {
         refused: *mut i64,
         limits: *mut u64,
     );
-    fn sift_sql_pg_stat(
-        t: *mut c_void,
-        index: i64,
-        local: bool,
-        name: *mut *mut c_void,
-        value: *mut i64,
-    );
+    fn sift_sql_pg_stat(t: *mut c_void, index: i64, local: bool, name: *mut *mut c_void, value: *mut i64);
     fn sift_sql_pg_refused(t: *mut c_void, index: i64, value: *mut i64);
-    fn sift_sql_pg_limit(
-        t: *mut c_void,
-        index: i64,
-        local: bool,
-        name: *mut *mut c_void,
-        value: *mut i64,
-    );
+    fn sift_sql_pg_limit(t: *mut c_void, index: i64, local: bool, name: *mut *mut c_void, value: *mut i64);
     fn sift_sql_pg_row(fcinfo: *mut sift_abi::HostCallInfo, name: *mut c_void, count: i64);
     fn sift_sql_pg_suggest(
         fcinfo: *mut sift_abi::HostCallInfo,
@@ -59,11 +43,7 @@ unsafe extern "C" {
         exact: bool,
         bytes: i64,
     );
-    fn sift_sql_pg_context(
-        fcinfo: *mut sift_abi::HostCallInfo,
-        ctx: *mut *mut c_void,
-        aggregate: *mut bool,
-    );
+    fn sift_sql_pg_context(fcinfo: *mut sift_abi::HostCallInfo, ctx: *mut *mut c_void, aggregate: *mut bool);
     fn sift_sql_pg_hash_init(
         fcinfo: *mut sift_abi::HostCallInfo,
         kind: i64,
@@ -89,11 +69,7 @@ unsafe extern "C" {
         value: *mut u64,
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
-    fn sift_sql_pg_decode(
-        fcinfo: *mut sift_abi::HostCallInfo,
-        bytes: *mut *mut c_void,
-        size: *mut u64,
-    );
+    fn sift_sql_pg_decode(fcinfo: *mut sift_abi::HostCallInfo, bytes: *mut *mut c_void, size: *mut u64);
     fn sift_sql_pg_reference(
         refs: *mut c_void,
         index: i64,
@@ -102,12 +78,7 @@ unsafe extern "C" {
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
     fn sift_sql_pg_vector(agg: *mut c_void, count: *mut i64, typid: *mut u64, flags: *mut u64);
-    fn sift_sql_pg_argument(
-        fcinfo: *mut sift_abi::HostCallInfo,
-        index: i64,
-        isnull: *mut bool,
-        value: *mut u64,
-    );
+    fn sift_sql_pg_argument(fcinfo: *mut sift_abi::HostCallInfo, index: i64, isnull: *mut bool, value: *mut u64);
     fn sift_sql_pg_owned(rel: *mut c_void, owned: *mut bool);
     fn sift_sql_pg_groups(root: *mut c_void, groups: *mut *mut c_void, enabled: *mut bool);
     fn sift_sql_pg_bin(
@@ -199,12 +170,7 @@ unsafe extern "C" {
     );
     fn sift_sql_pg_get(cs: *mut c_void, fifo: *mut c_void, slot: *mut *mut c_void);
     fn sift_sql_pg_rescan(cs: *mut c_void, fifo: *mut c_void);
-    fn sift_sql_pg_explain(
-        list: *mut c_void,
-        es: *mut sift_abi::PgExplainState,
-        analyze: bool,
-        groups: u64,
-    );
+    fn sift_sql_pg_explain(list: *mut c_void, es: *mut sift_abi::PgExplainState, analyze: bool, groups: u64);
     fn sift_sql_pg_put(
         cs: *mut c_void,
         ctx: *mut c_void,
@@ -232,31 +198,12 @@ pub fn approx_context(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 }
 pub fn approx_transition_info(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
-        c_try(|| {
-            sift_sql_pg_hash_info(
-                a.p0.cast(),
-                &mut a.p1,
-                &mut a.i0,
-                &mut a.u0,
-                &mut a.u1,
-                &mut a.b0,
-                &mut a.b1,
-            )
-        })
+        c_try(|| sift_sql_pg_hash_info(a.p0.cast(), &mut a.p1, &mut a.i0, &mut a.u0, &mut a.u1, &mut a.b0, &mut a.b1))
     }
 }
 pub fn approx_transition_init(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     crate::guard::call_host(|err| unsafe {
-        sift_sql_pg_hash_init(
-            a.p0.cast(),
-            a.i0,
-            a.u0,
-            a.u1,
-            &mut a.p1,
-            &mut a.p2,
-            &mut a.b0,
-            err,
-        )
+        sift_sql_pg_hash_init(a.p0.cast(), a.i0, a.u0, a.u1, &mut a.p1, &mut a.p2, &mut a.b0, err)
     })
 }
 pub fn approx_hash_extended(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
@@ -292,9 +239,7 @@ pub fn stats_refusal(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_refusal(a.i0, a.i1)) }
 }
 pub fn sketch_reference(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    crate::guard::call_host(|err| unsafe {
-        sift_sql_pg_reference(a.p0, a.i0, &mut a.i0, &mut a.u0, err)
-    })
+    crate::guard::call_host(|err| unsafe { sift_sql_pg_reference(a.p0, a.i0, &mut a.i0, &mut a.u0, err) })
 }
 pub fn approx_vector_info(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_vector(a.p0, &mut a.i0, &mut a.u0, &mut a.u1)) }
@@ -314,16 +259,7 @@ pub fn stats_reset() -> Result<(), SiftError> {
 pub fn stats_prepare(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         c_try(|| {
-            sift_sql_pg_prepare(
-                a.p0.cast(),
-                a.b0,
-                &mut a.b0,
-                &mut a.p0,
-                &mut a.p1,
-                &mut a.i0,
-                &mut a.i1,
-                &mut a.u0,
-            )
+            sift_sql_pg_prepare(a.p0.cast(), a.b0, &mut a.b0, &mut a.p0, &mut a.p1, &mut a.i0, &mut a.i1, &mut a.u0)
         })
     }
 }
@@ -362,24 +298,16 @@ pub fn stream_paths_stageable(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         {
             {
-                use crate::host::{
-                    sift_agg_group_methods, sift_agg_spec_unpack, sift_agg_stage_target,
-                };
+                use crate::host::{sift_agg_group_methods, sift_agg_spec_unpack, sift_agg_stage_target};
                 let pl = u64_p::<c_void>(node_fields(18, a.p1.cast_const().cast())?[2]);
                 let mut ok = true;
                 for path in list_iter_ptr::<u8>(pl.cast()) {
                     if fast_tag(opaque(path)) == 15 {
                         let pf = node_fields(16, path)?;
-                        if u64_p::<c_void>(pf[3]).cast_const() == sift_agg_group_methods()
-                            && pf[5] != 0
-                        {
+                        if u64_p::<c_void>(pf[3]).cast_const() == sift_agg_group_methods() && pf[5] != 0 {
                             let cpriv = u64_p::<c_void>(pf[5]);
-                            let sp = c_try(|| {
-                                sift_agg_spec_unpack(
-                                    list_nth_ptr(cpriv.cast(), 0).cast(),
-                                    ptr::null_mut(),
-                                )
-                            })?;
+                            let sp =
+                                c_try(|| sift_agg_spec_unpack(list_nth_ptr(cpriv.cast(), 0).cast(), ptr::null_mut()))?;
                             ok &= (*sp).derived_preagg == 0;
                             c_try(|| {
                                 if !(*sp).ext.is_null() {
@@ -407,10 +335,7 @@ pub fn stream_relation_sources(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         {
             {
                 let mut ns: c_int = 0;
-                a.p0 = c_try(|| {
-                    crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1.cast(), &raw mut ns)
-                })?
-                .cast();
+                a.p0 = c_try(|| crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1.cast(), &raw mut ns))?.cast();
                 a.i0 = i64::from(ns);
             }
             Ok(())
@@ -424,8 +349,7 @@ pub fn stream_bin_fields(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         c_try(|| {
             sift_sql_pg_bin(
-                a.p0, a.p1, &mut a.i0, &mut a.i1, &mut a.u0, &mut a.u1, &mut a.u2, &mut a.b0,
-                &mut a.b1, &mut a.p2,
+                a.p0, a.p1, &mut a.i0, &mut a.i1, &mut a.u0, &mut a.u1, &mut a.u2, &mut a.b0, &mut a.b1, &mut a.p2,
             )
         })
     }
@@ -435,9 +359,7 @@ pub fn stream_variable(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         let is_var = fast_tag(opaque(a.p1)) == 1;
         a.b0 = is_var;
         a.i0 = if is_var {
-            i64::from(c_try(|| {
-                crate::host::sift_agg_input_add_var(a.p0.cast(), a.p1.cast())
-            })?)
+            i64::from(c_try(|| crate::host::sift_agg_input_add_var(a.p0.cast(), a.p1.cast()))?)
         } else {
             -1
         };
@@ -448,8 +370,7 @@ pub fn stream_aggregate_fields(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         c_try(|| {
             sift_sql_pg_aggregate(
-                a.p0, a.p1, &mut a.p0, &mut a.p1, &mut a.b0, &mut a.b1, &mut a.u0, &mut a.i0,
-                &mut a.i1,
+                a.p0, a.p1, &mut a.p0, &mut a.p1, &mut a.b0, &mut a.b1, &mut a.u0, &mut a.i0, &mut a.i1,
             )
         })
     }
@@ -457,18 +378,7 @@ pub fn stream_aggregate_fields(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 pub fn stream_source_targets(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         c_try(|| {
-            sift_sql_pg_targets(
-                a.p0,
-                a.p1,
-                a.p2,
-                a.p3.cast(),
-                a.u0,
-                a.b0,
-                &mut a.b0,
-                &mut a.p0,
-                &mut a.p1,
-                &mut a.p2,
-            )
+            sift_sql_pg_targets(a.p0, a.p1, a.p2, a.p3.cast(), a.u0, a.b0, &mut a.b0, &mut a.p0, &mut a.p1, &mut a.p2)
         })
     }
 }
@@ -495,19 +405,7 @@ pub fn stream_source_cost(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     }
 }
 pub fn stream_add_path(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            sift_sql_pg_path(
-                a.p0.cast(),
-                a.p1,
-                a.p2,
-                a.d0,
-                a.d1,
-                f64::from_bits(a.u0),
-                a.b1,
-            )
-        })
-    }
+    unsafe { c_try(|| sift_sql_pg_path(a.p0.cast(), a.p1, a.p2, a.d0, a.d1, f64::from_bits(a.u0), a.b1)) }
 }
 pub fn stream_plan_path(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_plan(a.p0.cast(), a.p1, a.p2, &mut a.p0)) }
@@ -550,44 +448,21 @@ pub fn stream_open_context(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 pub fn stream_open_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         c_try(|| {
-            sift_sql_pg_open(
-                a.p0,
-                a.p1.cast(),
-                a.p2,
-                a.p3,
-                a.p4.cast(),
-                (a.u1 as *mut u8).cast(),
-                &mut a.p0,
-                &mut a.p1,
-            )
+            sift_sql_pg_open(a.p0, a.p1.cast(), a.p2, a.p3, a.p4.cast(), (a.u1 as *mut u8).cast(), &mut a.p0, &mut a.p1)
         })
     }
 }
 pub fn stream_target_entry(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         let expr = sift_pg_base::sys::pg_tle_expr(a.p0.cast());
-        a.b0 = !expr.is_null()
-            && sift_pg_base::sys::pg_node_tag(expr.cast())
-                == sift_pg_base::sys::pg_layout().t_aggref;
+        a.b0 =
+            !expr.is_null() && sift_pg_base::sys::pg_node_tag(expr.cast()) == sift_pg_base::sys::pg_layout().t_aggref;
         a.p0 = expr.cast();
         Ok(())
     }
 }
 pub fn stream_begin_run(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            sift_sql_pg_init(
-                a.p0,
-                a.p1,
-                a.p2,
-                a.p3,
-                a.p4,
-                a.i0,
-                a.i1,
-                (a.u1 as *mut u8).cast(),
-            )
-        })
-    }
+    unsafe { c_try(|| sift_sql_pg_init(a.p0, a.p1, a.p2, a.p3, a.p4, a.i0, a.i1, (a.u1 as *mut u8).cast())) }
 }
 pub fn stats_read_refused(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
@@ -621,8 +496,7 @@ pub fn stream_filter_batch(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         c_try(|| {
             crate::host::sift_agg_vexpr_filter(
                 a.p0.cast(),
-                a.p1.cast::<crate::abi::agg::CSiftAggVexpr>()
-                    .add(a.i0 as usize),
+                a.p1.cast::<crate::abi::agg::CSiftAggVexpr>().add(a.i0 as usize),
                 a.p2.cast(),
                 a.p3.cast(),
             );
@@ -653,10 +527,7 @@ pub fn stream_average_datum(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 pub fn stream_scaled_sum_datum(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         {
-            let v = sift_abi::ffi::CSiftI128 {
-                lo: a.i0 as u64,
-                hi: if a.i0 < 0 { -1 } else { 0 },
-            };
+            let v = sift_abi::ffi::CSiftI128 { lo: a.i0 as u64, hi: if a.i0 < 0 { -1 } else { 0 } };
             let sc = a.i1 as i32;
             a.u0 = c_try(|| crate::host::sift_agg_numeric_from_i128(v, sc))? as u64;
             Ok(())

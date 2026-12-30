@@ -21,9 +21,7 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_l0_slab_is_dir: crate::f2::storage::l0::ops::l0_api::sift_l0_slab_is_dir,
     sift_l0_slab_rows: crate::f2::storage::l0::ops::slab::sift_l0_slab_rows,
     sift_part_spec_stamp: crate::f2::storage::l0::ops::stage::stage_exports::sift_part_spec_stamp,
-    sift_pdel_idx_free: |px| unsafe {
-        crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free(px.cast())
-    },
+    sift_pdel_idx_free: |px| unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free(px.cast()) },
     sift_pend_del_stamp: crate::f2::storage::l0::del::sift_pend_del_stamp,
     sift_r3_del_manifest_find_entry_try: |rel, part_id, key_lo, out, found_out, err| unsafe {
         crate::f2::storage::l0::del::pg_hooks::sift_r3_del_manifest_find_entry_try(
@@ -35,37 +33,23 @@ pub(super) static TABLE: L0Host = L0Host {
             err,
         )
     },
-    sift_r3_dv_refresh_desc:
-        crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc,
+    sift_r3_dv_refresh_desc: crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc,
     sift_r3_gbuf_cell: |rel, gb_p, phys, kind, row, cell, out_decoded, err| unsafe {
-        crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_cell(
-            crate::f2::storage::l0::gbuf::gbuf::SiftR3GbufCellArgs {
-                rel,
-                gb_p,
-                phys,
-                kind,
-                row,
-                cell: cell.cast(),
-                out_decoded,
-                err,
-            },
-        )
+        crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_cell(crate::f2::storage::l0::gbuf::gbuf::SiftR3GbufCellArgs {
+            rel,
+            gb_p,
+            phys,
+            kind,
+            row,
+            cell: cell.cast(),
+            out_decoded,
+            err,
+        })
     },
     sift_r3_gbuf_decode: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_decode,
     sift_r3_gbuf_tids: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_tids,
     sift_r3_l0_pace_pay_try: crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_pace_pay_try,
-    sift_r3_l0_slab_read_full: |rel,
-                                part_id,
-                                head,
-                                rb,
-                                spec,
-                                snap,
-                                tid,
-                                want_cols,
-                                pages,
-                                npages,
-                                out,
-                                err| unsafe {
+    sift_r3_l0_slab_read_full: |rel, part_id, head, rb, spec, snap, tid, want_cols, pages, npages, out, err| unsafe {
         crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(
             rel,
             part_id,
@@ -126,22 +110,10 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_rb_ctx_delete: crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete,
     sift_r3_rb_ctx_reset: crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset,
     sift_r3_row_key: |spec, cells, tid, has_tid, key, err| unsafe {
-        crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_row_key(
-            spec.cast(),
-            cells.cast(),
-            tid,
-            has_tid,
-            key,
-            err,
-        )
+        crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_row_key(spec.cast(), cells.cast(), tid, has_tid, key, err)
     },
     sift_r3_rowbuf_new_named: |spec, name, out, err| unsafe {
-        crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(
-            spec.cast(),
-            name,
-            out,
-            err,
-        )
+        crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(spec.cast(), name, out, err)
     },
     sift_r3_stage_add: |rel, st, key, tid, by, cells, elem, err| unsafe {
         crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
@@ -172,41 +144,31 @@ pub(super) static TABLE: L0Host = L0Host {
             },
         )
     },
-    sift_r3_stage_cancel_tid:
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_cancel_tid,
-    sift_r3_stage_delete:
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_delete,
+    sift_r3_stage_cancel_tid: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_cancel_tid,
+    sift_r3_stage_delete: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_delete,
     sift_r3_stage_delete_spec_abort:
         crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_delete_spec_abort,
-    sift_r3_stage_delete_update:
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_delete_update,
+    sift_r3_stage_delete_update: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_delete_update,
     sift_r3_stage_discard: crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_discard,
-    sift_r3_stage_find_insert:
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_find_insert,
-    sift_r3_stage_flush:
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_flush,
+    sift_r3_stage_find_insert: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_find_insert,
+    sift_r3_stage_flush: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_flush,
     sift_r3_stage_flush_host_pending:
         crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_flush_host_pending,
     sift_r3_stage_flush_with_deletes:
         crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_flush_with_deletes,
     sift_r3_stage_get: crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get,
-    sift_r3_stage_holds_in:
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_holds_in,
+    sift_r3_stage_holds_in: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_holds_in,
     sift_r3_stage_note_uncommitted_layout:
         crate::f2::storage::l0::ops::stage::flush::sift_r3_stage_note_uncommitted_layout,
-    sift_r3_stage_rows_among:
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_rows_among,
+    sift_r3_stage_rows_among: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_rows_among,
     sift_rowbuf_free: crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free,
     sift_rowbuf_set_tid: crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_set_tid,
-    sift_stage_bulk_budget:
-        crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_bulk_budget,
+    sift_stage_bulk_budget: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_bulk_budget,
     sift_stage_conflict_in: crate::f2::storage::l0::ops::stage::api::sift_stage_conflict_in,
     sift_stage_delete_sub: crate::f2::storage::l0::ops::stage::del::sift_stage_delete_sub,
     sift_stage_find_delete: crate::f2::storage::l0::ops::stage::del::sift_stage_find_delete,
-    sift_stage_has_pending:
-        crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_has_pending,
-    sift_stage_host_dropped:
-        crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_host_dropped,
+    sift_stage_has_pending: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_has_pending,
+    sift_stage_host_dropped: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_host_dropped,
     sift_stage_host_staged: crate::f2::storage::l0::ops::stage::api::sift_stage_host_staged,
     sift_stage_peek: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_peek,
     sift_stage_rows: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_rows,

@@ -15,24 +15,21 @@ use crate::f2::storage::l0::ops::hot::{sift_l0_hot_active, sift_r3_l0_lock_range
 use crate::f2::storage::l0::ops::href::{sift_r3_l0_href_append, sift_r3_l0_href_append_deleting};
 use crate::f2::storage::l0::ops::slab::{sift_r3_l0_slab_append, sift_r3_l0_slab_append_deleting};
 use crate::f2::storage::l0::ops::stage::del::sift_r3_stage_del_index_reset;
-use crate::f2::storage::l0::ops::stage::flush::{
-    disarm_wide, sift_r3_sf_del_flush_aux, sift_r3_sf_layout_uncommitted,
-};
+use crate::f2::storage::l0::ops::stage::flush::{disarm_wide, sift_r3_sf_del_flush_aux, sift_r3_sf_layout_uncommitted};
 use crate::f2::storage::l0::ops::stage::part::{
-    sift_r3_stage_cancel_staged, sift_r3_stage_forget_prefix, sift_r3_stage_part_get,
-    sift_r3_stage_renew_part,
+    sift_r3_stage_cancel_staged, sift_r3_stage_forget_prefix, sift_r3_stage_part_get, sift_r3_stage_renew_part,
 };
 use crate::f2::storage::l0::ops::stage::{sift_r3_stg_bulk_budget, st_bulk_rows_mut};
 use crate::f2::storage::l0::ops::stage_exports::{sift_r3_stage_row_added, sift_stage_reset_parts};
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, CStageDel, CStagePart, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM,
-    SIFT_STAGE_HEAP_REFS, SIFT_STAGE_VALUES, rb_n, sift_r3_l0_mem_release_os,
-    sift_r3_l0_part_lock_release, sift_r3_l0_rowbuf_free, spec_ncols, st_cap_parts_mut, st_dels,
-    st_dels_disordered_mut, st_ndels_mut, st_nparts_mut, st_parts_slot, st_row_source, st_spec,
+    CL0Bounds, CStageDel, CStagePart, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS,
+    SIFT_STAGE_VALUES, rb_n, sift_r3_l0_mem_release_os, sift_r3_l0_part_lock_release, sift_r3_l0_rowbuf_free,
+    spec_ncols, st_cap_parts_mut, st_dels, st_dels_disordered_mut, st_ndels_mut, st_nparts_mut, st_parts_slot,
+    st_row_source, st_spec,
 };
 use crate::f2::storage::l0::rowbuf::{
-    sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete, sift_r3_rowbuf_cluster_ex,
-    sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_rows,
+    sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete, sift_r3_rowbuf_cluster_ex, sift_r3_rowbuf_copy_row,
+    sift_r3_rowbuf_new_named, sift_rowbuf_rows,
 };
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef, sift_r3_uniq_rel_locator};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
@@ -63,8 +60,8 @@ struct FlushedPart {
 }
 use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_sf_maint_here_available, sift_r3_sf_manifest_commit_add_try, sift_r3_sf_note_direct_l1,
-    sift_r3_sf_note_flushes_try, sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try,
-    sift_r3_sf_spill_wide_try, sift_r3_sf_split_lock_try, sift_r3_sf_test_route_moved,
+    sift_r3_sf_note_flushes_try, sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try, sift_r3_sf_spill_wide_try,
+    sift_r3_sf_split_lock_try, sift_r3_sf_test_route_moved,
 };
 pub use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_sf_note_stage_flush, sift_r3_sf_on_stage_written_try, sift_r3_sf_release_rb_wide,
@@ -83,10 +80,7 @@ impl ScratchTopCx {
         unsafe {
             let sc = sift_r3_rb_ctx_create(parent, name)?;
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(sc);
-            Ok(Self {
-                _guard: Some(_guard),
-                sc,
-            })
+            Ok(Self { _guard: Some(_guard), sc })
         }
     }
 }
@@ -124,19 +118,11 @@ fn build_run_recs(dels: *const CStageDel, run: &DelRun, top_xid: u32) -> Vec<CPe
     for d in &ds[run.from..run.to] {
         out.push(CPendDelRec {
             tid: d.tid | if d.is_update { SIFT_PD_TID_UPDATED } else { 0 },
-            xmax: if xid_is_normal(d.xmax) {
-                top_xid
-            } else {
-                d.xmax
-            },
+            xmax: if xid_is_normal(d.xmax) { top_xid } else { d.xmax },
             cmax: d.cmax,
         });
         if d.is_update {
-            out.push(CPendDelRec {
-                tid: d.succ_tid | SIFT_PD_TID_SUCC,
-                xmax: 0,
-                cmax: 0,
-            });
+            out.push(CPendDelRec { tid: d.succ_tid | SIFT_PD_TID_SUCC, xmax: 0, cmax: 0 });
         }
     }
     out
@@ -158,12 +144,7 @@ unsafe fn find_del_run(dels: *const CStageDel, n: c_int, p: &CStagePart) -> DelR
             &mut nupd,
         )
     };
-    DelRun {
-        from: from as usize,
-        to: to as usize,
-        nupdates: nupd as usize,
-        done: false,
-    }
+    DelRun { from: from as usize, to: to as usize, nupdates: nupd as usize, done: false }
 }
 unsafe fn drop_done_dels(st: *mut sift_abi::HostTransactionStage) {
     unsafe {
@@ -249,11 +230,7 @@ unsafe fn write_part_rust(
     unsafe {
         let n = rb_n(p.rb);
         let level: u16 = if n >= SIFT_L0_TO_L1_DIRECT_ROWS { 1 } else { 0 };
-        let tier = if level > 0 {
-            SIFT_TIER_WARM_L1
-        } else {
-            SIFT_TIER_HOT_L0
-        };
+        let tier = if level > 0 { SIFT_TIER_WARM_L1 } else { SIFT_TIER_HOT_L0 };
         let spec = st_spec(st);
         let ncols = spec_ncols(&*spec).max(1) as usize;
         let mut cols: Vec<CColIn> = vec![FromZeros::new_zeroed(); ncols];
@@ -304,17 +281,14 @@ unsafe fn write_part_rust(
             return Err(e);
         }
         if !locked {
-            if let Err(e) =
-                sift_f2d_compact_release_outputs_try(rel, p.part_id, (&raw mut d).cast(), 1)
-            {
+            if let Err(e) = sift_f2d_compact_release_outputs_try(rel, p.part_id, (&raw mut d).cast(), 1) {
                 sift_f2d_compact_release_outputs_quiet(rel, p.part_id, (&raw mut d).cast(), 1);
                 return Err(e);
             }
             return Ok((SIFT_L0_MOVED, level > 0));
         }
         let key_sig = sift_f2_spec_key_sig(spec);
-        let commit_res =
-            sift_r3_sf_manifest_commit_add_try(rel, p.part_id, p.key_lo.as_ptr(), &d, key_sig);
+        let commit_res = sift_r3_sf_manifest_commit_add_try(rel, p.part_id, p.key_lo.as_ptr(), &d, key_sig);
         sift_r3_l0_part_lock_release(rel, p.part_id, 0);
         let (committed, is_table) = match commit_res {
             Ok(v) => v,
@@ -346,10 +320,7 @@ unsafe fn flush_values_rust(
             } else {
                 let bulk_rows = *st_bulk_rows_mut(st);
                 let n = rb_n(p.rb);
-                if bulk_rows == 0
-                    && n < SIFT_L0_MICRO_MIN as i32
-                    && !sift_r3_sf_layout_uncommitted(rel)
-                {
+                if bulk_rows == 0 && n < SIFT_L0_MICRO_MIN as i32 && !sift_r3_sf_layout_uncommitted(rel) {
                     let b: CL0Bounds = p.l0_bounds;
                     let spec = st_spec(st);
                     crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(p.rb, spec.cast());
@@ -427,18 +398,11 @@ pub(crate) unsafe fn flush_part_rust(
         if row_source != SIFT_STAGE_VALUES && n <= SIFT_L0_HEAPREF_BATCH_MAX {
             let rb = &*pr.rb.cast::<CSiftRowBuf>();
             let mut refs: Vec<CL0HeapRef> = Vec::with_capacity(n as usize);
-            for (r, &tid) in sift_pg_base::guard::opt_slice(rb.tid, n.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (r, &tid) in sift_pg_base::guard::opt_slice(rb.tid, n.max(0) as usize).iter().enumerate() {
                 let blk = (tid >> 16) as u32;
                 let off = (tid & 0xFFFF) as u16;
                 refs.push(CL0HeapRef {
-                    ctid: CItemPointerData {
-                        bi_hi: (blk >> 16) as u16,
-                        bi_lo: blk as u16,
-                        ip_posid: off,
-                    },
+                    ctid: CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16, ip_posid: off },
                     xmin: *rb.xmin.add(r),
                     flags: 0,
                 });
@@ -495,11 +459,7 @@ pub(crate) unsafe fn flush_part_rust(
                             )
                         })?;
                         let d2 = if rb_n(chunk.rb) > 0 {
-                            let pass_run = if first == 0 && next == n {
-                                run.as_deref_mut()
-                            } else {
-                                None
-                            };
+                            let pass_run = if first == 0 && next == n { run.as_deref_mut() } else { None };
                             flush_values_rust(rel, st, &chunk, pass_run, &mut comp)?
                         } else {
                             SIFT_L0_APPENDED
@@ -526,13 +486,7 @@ pub(crate) unsafe fn flush_part_rust(
             let runs = stage_subxid_runs(sub_slice);
             let subs: Vec<u32> = runs.iter().map(|&(s, _)| s).collect();
             let cnts: Vec<c_int> = runs.iter().map(|&(_, c)| c as i32).collect();
-            sift_r3_sf_post_part_flushed_try(
-                rel,
-                comp,
-                subs.as_ptr(),
-                cnts.as_ptr(),
-                runs.len() as i32,
-            )?;
+            sift_r3_sf_post_part_flushed_try(rel, comp, subs.as_ptr(), cnts.as_ptr(), runs.len() as i32)?;
         }
         Ok(done)
     }
@@ -559,16 +513,7 @@ unsafe fn flush_parts_rust(
             } else {
                 DelRun::default()
             };
-            let done = flush_part_rust(
-                rel,
-                st,
-                p,
-                if run.from < run.to {
-                    Some(&mut run)
-                } else {
-                    None
-                },
-            )?;
+            let done = flush_part_rust(rel, st, p, if run.from < run.to { Some(&mut run) } else { None })?;
             if done == SIFT_L0_MOVED {
                 return Ok(false);
             }
@@ -580,20 +525,14 @@ unsafe fn flush_parts_rust(
                 sift_r3_sf_del_flush_aux(3, st, (run.to - run.from) as u64, ptr::null_mut())?;
             }
             if maint {
-                fl.push(FlushedPart {
-                    part_id: (*p).part_id,
-                    key_lo: (*p).key_lo,
-                });
+                fl.push(FlushedPart { part_id: (*p).part_id, key_lo: (*p).key_lo });
             }
             sift_r3_stage_renew_part(st, p)?;
         }
         Ok(true)
     }
 }
-unsafe fn reroute_stage_parts(
-    rel: *mut HostRel,
-    st: *mut sift_abi::HostTransactionStage,
-) -> Result<(), SiftError> {
+unsafe fn reroute_stage_parts(rel: *mut HostRel, st: *mut sift_abi::HostTransactionStage) -> Result<(), SiftError> {
     unsafe {
         let (old, nold) = (*st_parts_slot(st), *st_nparts_mut(st));
         sift_r3_sf_phase_visit(4);
@@ -707,12 +646,7 @@ pub(crate) unsafe fn write_stage_rust(
             let mut entries: Vec<CSiftPartitionEntry> = Vec::with_capacity(fl.len());
             for f in &fl {
                 let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
-                let found = del_manifest_find_entry(
-                    rel,
-                    f.part_id,
-                    f.key_lo.as_ptr(),
-                    (&raw mut e).cast(),
-                )?;
+                let found = del_manifest_find_entry(rel, f.part_id, f.key_lo.as_ptr(), (&raw mut e).cast())?;
                 if found {
                     entries.push(e);
                 }

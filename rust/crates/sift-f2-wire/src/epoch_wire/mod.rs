@@ -70,8 +70,7 @@ pub const V4_BRANCH_ENTRY_V2_BYTES: usize = DerivedBranchEntryV2::WIRE_SIZE;
 pub const V4_BRANCH_CAP_V2: usize =
     (SIFT_PAGE_PAYLOAD - DIR_HEADER - DerivedRootV4::WIRE_SIZE) / V4_BRANCH_ENTRY_V2_BYTES;
 
-pub const EPOCH_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - EpochPageHdr::WIRE_SIZE) / SiftDerivedEpoch::WIRE_SIZE;
+pub const EPOCH_CAP: usize = (SIFT_PAGE_PAYLOAD - EpochPageHdr::WIRE_SIZE) / SiftDerivedEpoch::WIRE_SIZE;
 pub const EPOCH_TREE_HDR: usize = EpochTreePageHdr::WIRE_SIZE;
 pub const EPOCH_TREE_PAYLOAD: usize = SIFT_PAGE_PAYLOAD - EPOCH_TREE_HDR;
 pub const EPOCH_TREE_LEAF_CAP: usize = EPOCH_TREE_PAYLOAD / SiftDerivedEpoch::WIRE_SIZE;
@@ -139,17 +138,10 @@ impl SiftDerivedResumeCursor {
     #[inline]
     pub const fn with_target(src_gen: u64, granule: u32, target_gen: u64) -> Self {
         let mut flags = 0u32;
-        if src_gen != 0
-            && target_gen >= src_gen
-            && target_gen - src_gen <= SIFT_DERIVED_RESUME_TARGET_MASK as u64
-        {
+        if src_gen != 0 && target_gen >= src_gen && target_gen - src_gen <= SIFT_DERIVED_RESUME_TARGET_MASK as u64 {
             flags = SIFT_DERIVED_RESUME_HAS_TARGET | ((target_gen - src_gen) as u32);
         }
-        Self {
-            src_gen,
-            granule,
-            flags,
-        }
+        Self { src_gen, granule, flags }
     }
 }
 
@@ -197,10 +189,7 @@ crate::impl_wire_codec!(
 impl SiftDerivedEpoch {
     #[inline]
     pub const fn key(&self) -> EpochKey {
-        EpochKey {
-            part_id: self.part_id,
-            src_gen: self.src_gen,
-        }
+        EpochKey { part_id: self.part_id, src_gen: self.src_gen }
     }
 }
 

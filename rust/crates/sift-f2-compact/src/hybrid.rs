@@ -62,10 +62,7 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
     let mut comp = vec![usize::MAX; n];
     let mut order: Vec<usize> = (0..n).filter(|&i| items[i].epoch_ok).collect();
     sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
-        items[a]
-            .epoch_id
-            .cmp(&items[b].epoch_id)
-            .then_with(|| items[a].lo[..kb].cmp(&items[b].lo[..kb]))
+        items[a].epoch_id.cmp(&items[b].epoch_id).then_with(|| items[a].lo[..kb].cmp(&items[b].lo[..kb]))
     });
 
     let mut start = Vec::new();
@@ -89,10 +86,7 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
 
     let mut by_gran: Vec<usize> = (0..n).collect();
     sift_host::sort::sort_by(&mut by_gran[..], &mut |&a, &b| {
-        items[a]
-            .part_idx
-            .cmp(&items[b].part_idx)
-            .then_with(|| items[a].granule.cmp(&items[b].granule))
+        items[a].part_idx.cmp(&items[b].part_idx).then_with(|| items[a].granule.cmp(&items[b].granule))
     });
     let mut place = vec![0usize; n];
     for (k, &idx) in by_gran.iter().enumerate() {
@@ -145,9 +139,7 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
 
     // Mark known-epoch components overlapping any unknown-epoch granule.
     let mut unk: Vec<usize> = (0..n).filter(|&i| !items[i].epoch_ok).collect();
-    sift_host::sort::sort_by(&mut unk[..], &mut |&a, &b| {
-        items[a].lo[..kb].cmp(&items[b].lo[..kb])
-    });
+    sift_host::sort::sort_by(&mut unk[..], &mut |&a, &b| items[a].lo[..kb].cmp(&items[b].lo[..kb]));
     let mut segs: Vec<(&[u8], &[u8])> = Vec::new();
     for &idx in &unk {
         let lo = &items[idx].lo[..kb];
@@ -203,26 +195,8 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
 
     for i in 0..n {
         if !items[i].epoch_ok {
-            fill_nb(
-                i,
-                -1,
-                items,
-                &by_gran,
-                &place,
-                &comp,
-                &mut queued,
-                &mut queue,
-            );
-            fill_nb(
-                i,
-                1,
-                items,
-                &by_gran,
-                &place,
-                &comp,
-                &mut queued,
-                &mut queue,
-            );
+            fill_nb(i, -1, items, &by_gran, &place, &comp, &mut queued, &mut queue);
+            fill_nb(i, 1, items, &by_gran, &place, &comp, &mut queued, &mut queue);
         }
     }
 
@@ -231,26 +205,8 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
         q += 1;
         for &idx in &order[start[c]..start[c + 1]] {
             items[idx].rewrite = true;
-            fill_nb(
-                idx,
-                -1,
-                items,
-                &by_gran,
-                &place,
-                &comp,
-                &mut queued,
-                &mut queue,
-            );
-            fill_nb(
-                idx,
-                1,
-                items,
-                &by_gran,
-                &place,
-                &comp,
-                &mut queued,
-                &mut queue,
-            );
+            fill_nb(idx, -1, items, &by_gran, &place, &comp, &mut queued, &mut queue);
+            fill_nb(idx, 1, items, &by_gran, &place, &comp, &mut queued, &mut queue);
         }
     }
 }

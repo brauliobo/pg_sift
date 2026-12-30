@@ -1,9 +1,9 @@
 pub(crate) use crate::f2::scope::common::STREAM_INIT_CELLS;
 use crate::f2::scope::common::{Datum, STREAM_HASH_MIN};
 use crate::f2::scope::unnest::two::outer::{
-    CStreamParContResult, CStreamParValue, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
-    sift_rs_two_stream_outer_emit, sift_two_stream_outer_add_words, sift_two_stream_outer_can_fit,
-    sift_two_stream_outer_full, sift_two_stream_outer_reset,
+    CStreamParContResult, CStreamParValue, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, sift_rs_two_stream_outer_emit,
+    sift_two_stream_outer_add_words, sift_two_stream_outer_can_fit, sift_two_stream_outer_full,
+    sift_two_stream_outer_reset,
 };
 use crate::f2::scope::unnest::two::par_fold::CStreamParPlanInfo;
 use crate::shared::CSiftVec;
@@ -27,12 +27,7 @@ pub(crate) struct StreamArmCells {
 }
 impl StreamArmCells {
     pub(crate) fn new() -> Self {
-        Self {
-            cells: Vec::with_capacity(STREAM_INIT_CELLS),
-            cap: STREAM_INIT_CELLS,
-            ht: Vec::new(),
-            ht_dirty: false,
-        }
+        Self { cells: Vec::with_capacity(STREAM_INIT_CELLS), cap: STREAM_INIT_CELLS, ht: Vec::new(), ht_dirty: false }
     }
     fn reset(&mut self) {
         self.cells.clear();
@@ -49,8 +44,7 @@ pub(crate) struct StreamFoldState {
     pub(crate) outer_plan: Option<crate::f2::scope::unnest::two_plan::StreamOuterPlan>,
     pub(crate) outer: *mut c_void,
     pub(crate) outer_fact: u16,
-    pub(crate) outer_scratch:
-        Option<Box<crate::scope::unnest::two_plan::helpers::OuterKvecScratch>>,
+    pub(crate) outer_scratch: Option<Box<crate::scope::unnest::two_plan::helpers::OuterKvecScratch>>,
     pub(crate) fold: *mut c_void,
     pub(crate) inputs: *const c_void,
     pub(crate) spine: *mut c_void,
@@ -72,8 +66,8 @@ pub(crate) struct StreamFoldState {
     pub(crate) cb_err: Option<sift_host::SiftError>,
 }
 pub(crate) use crate::f2::scope::unnest::two_plan::driver::{
-    ts_can_add_inner, ts_cov_inner, ts_emit_par_row, ts_finalize_cell, ts_first_row_id,
-    ts_fold_output, ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
+    ts_can_add_inner, ts_cov_inner, ts_emit_par_row, ts_finalize_cell, ts_first_row_id, ts_fold_output,
+    ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
 };
 pub(crate) use crate::f2::scope::unnest::two_plan::t_pg_explain;
 #[inline]
@@ -82,20 +76,13 @@ fn hash_cell_key(key: &[Datum; SIFT_AGG_MAX_KEYS], valid: u32, compare: u32) -> 
     let mut m = compare;
     while m != 0 {
         let k = m.trailing_zeros() as usize;
-        h ^= two_stream_mix64(
-            (key[k] as u64).wrapping_add((k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)),
-        );
+        h ^= two_stream_mix64((key[k] as u64).wrapping_add((k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)));
         m &= m - 1;
     }
     h
 }
 #[inline]
-fn cell_keys_match(
-    c: &StreamCell,
-    key: &[Datum; SIFT_AGG_MAX_KEYS],
-    valid: u32,
-    compare: u32,
-) -> bool {
+fn cell_keys_match(c: &StreamCell, key: &[Datum; SIFT_AGG_MAX_KEYS], valid: u32, compare: u32) -> bool {
     if c.valid != valid {
         return false;
     }
@@ -132,12 +119,7 @@ impl StreamFoldState {
         self.cell_bytes = self.cell_bytes - old_bytes + new_bytes;
         true
     }
-    pub(crate) fn find_cell(
-        &mut self,
-        arm: usize,
-        key: &[Datum; SIFT_AGG_MAX_KEYS],
-        valid: u32,
-    ) -> Option<usize> {
+    pub(crate) fn find_cell(&mut self, arm: usize, key: &[Datum; SIFT_AGG_MAX_KEYS], valid: u32) -> Option<usize> {
         let id_mask = !(1u32 << (self.info.base_id as u32));
         let compare = valid & id_mask;
         let mut slot = 0usize;
@@ -190,8 +172,7 @@ impl StreamFoldState {
             self.arms[arm].cells.reserve(add);
             self.cell_bytes = self.cell_bytes - old_bytes + new_bytes;
         }
-        if self.arms[arm].ht_dirty && (self.arms[arm].cells.len() + 1) * 2 > self.arms[arm].ht.len()
-        {
+        if self.arms[arm].ht_dirty && (self.arms[arm].cells.len() + 1) * 2 > self.arms[arm].ht.len() {
             let ncap = self.arms[arm].ht.len() * 2;
             if !self.arm_rehash(arm, ncap) {
                 return None;
@@ -202,11 +183,7 @@ impl StreamFoldState {
                 slot = (slot + 1) & mask;
             }
         }
-        let mut cell = StreamCell {
-            key: [0; SIFT_AGG_MAX_KEYS],
-            valid,
-            acc: [CAggAcc::default(); STREAM_MAX_AGGS],
-        };
+        let mut cell = StreamCell { key: [0; SIFT_AGG_MAX_KEYS], valid, acc: [CAggAcc::default(); STREAM_MAX_AGGS] };
         let mut m = valid;
         while m != 0 {
             let k = m.trailing_zeros() as usize;
@@ -237,9 +214,7 @@ impl StreamFoldState {
                         continue;
                     }
                     let key = src.key;
-                    let Some(dst_idx) =
-                        self.find_cell(a, &key, src.valid & self.info.arm_key_mask[a])
-                    else {
+                    let Some(dst_idx) = self.find_cell(a, &key, src.valid & self.info.arm_key_mask[a]) else {
                         self.rejected = true;
                         return;
                     };
@@ -269,8 +244,8 @@ impl StreamFoldState {
                     }
                 }
                 if total_cells > 0 {
-                    let fits = self.outer_fact != u16::MAX
-                        && sift_two_stream_outer_can_fit(self.outer.cast(), total_cells);
+                    let fits =
+                        self.outer_fact != u16::MAX && sift_two_stream_outer_can_fit(self.outer.cast(), total_cells);
                     if !fits {
                         let mut ok = false;
                         if let Err(e) = sift_rs_two_stream_outer_emit(
@@ -360,13 +335,9 @@ impl StreamFoldState {
                             self.cb_err = Some(e);
                             return;
                         }
-                        if let Err(e) = self.fold_output(
-                            a as i32,
-                            key_d.as_ptr(),
-                            cell.valid,
-                            agg_d.as_ptr(),
-                            agg_valid,
-                        ) {
+                        if let Err(e) =
+                            self.fold_output(a as i32, key_d.as_ptr(), cell.valid, agg_d.as_ptr(), agg_valid)
+                        {
                             self.cb_err = Some(e);
                             return;
                         }
@@ -419,16 +390,7 @@ impl StreamFoldState {
         }
         let mut key_d = [0usize; SIFT_AGG_MAX_KEYS];
         unsafe {
-            ts_emit_par_row(
-                self.plan.cast(),
-                self.codes,
-                self.coded,
-                row,
-                keys_vecs,
-                words,
-                valid,
-                key_d.as_mut_ptr(),
-            );
+            ts_emit_par_row(self.plan.cast(), self.codes, self.coded, row, keys_vecs, words, valid, key_d.as_mut_ptr());
         }
         if let Err(e) = self.fold_output(a, key_d.as_ptr(), valid, agg, agg_valid) {
             self.cb_err = Some(e);

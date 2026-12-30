@@ -22,11 +22,8 @@ fn try_morton_cluster(
         return Ok(-1);
     }
     let mut scols = [0usize; SIFT_CLUSTER_MAX_COLS];
-    let ndv_cap = if spec.nsort > 0 {
-        (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as i32
-    } else {
-        SIFT_CLUSTER_MAX_NDV
-    };
+    let ndv_cap =
+        if spec.nsort > 0 { (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as i32 } else { SIFT_CLUSTER_MAX_NDV };
     let sncols = low_cardinality_cols(rb, spec, ndv_cap, &mut scols);
     let mut eval_cols = Vec::with_capacity(mncols + sncols);
     for &c in &mcols[..mncols] {
@@ -37,23 +34,11 @@ fn try_morton_cluster(
             eval_cols.push(c);
         }
     }
-    let max_rank = if mncols == 3 {
-        SIFT_CLUSTER_MORTON3_MAX
-    } else {
-        u32::MAX
-    };
+    let max_rank = if mncols == 3 { SIFT_CLUSTER_MORTON3_MAX } else { u32::MAX };
     let (morton, ranks) = morton_positions(rb, &mcols[..mncols], max_rank);
     let n = rb.n as usize;
     for k in 0..mncols {
-        if measure_pruning(
-            rb,
-            &mcols[k..k + 1],
-            &ranks[k * n..(k + 1) * n],
-            max_rank,
-            None,
-            g0,
-        ) <= 0.15
-        {
+        if measure_pruning(rb, &mcols[k..k + 1], &ranks[k * n..(k + 1) * n], max_rank, None, g0) <= 0.15 {
             return Ok(0);
         }
     }
@@ -155,8 +140,7 @@ fn cluster_internal(
         let (groups, max_run, best_lo, best_hi) = group_stats(rb, spec);
         let e_avg = (rb.n as f64) / (groups as f64);
         if allow_morton && gate.is_null() && (rb.n as usize) > g0 && max_run > g0 {
-            let mr =
-                try_morton_cluster(rb, spec, orig_kinds, g0, e_avg, best_lo, best_hi, cross_out)?;
+            let mr = try_morton_cluster(rb, spec, orig_kinds, g0, e_avg, best_lo, best_hi, cross_out)?;
             if mr >= 0 {
                 return Ok(mr > 0);
             }
@@ -165,11 +149,8 @@ fn cluster_internal(
             return Ok(gate_note(gate, trial, false));
         }
         let mut cols = [0usize; SIFT_CLUSTER_MAX_COLS];
-        let ndv_cap = if spec.nsort > 0 {
-            (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as i32
-        } else {
-            SIFT_CLUSTER_MAX_NDV
-        };
+        let ndv_cap =
+            if spec.nsort > 0 { (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as i32 } else { SIFT_CLUSTER_MAX_NDV };
         let mut ncols = low_cardinality_cols(rb, spec, ndv_cap, &mut cols);
         let mut kind = ClusterKind::Snake;
         let mut hilbert = Vec::new();
@@ -185,16 +166,7 @@ fn cluster_internal(
         let mut moved = true;
         if trial {
             {
-                let p = ClusterPlan {
-                    rb,
-                    spec,
-                    kind,
-                    ncols,
-                    g0: 0,
-                    cols,
-                    hilbert: &hilbert,
-                    morton: &[],
-                };
+                let p = ClusterPlan { rb, spec, kind, ncols, g0: 0, cols, hilbert: &hilbert, morton: &[] };
                 order_rows(&p, &mut perm, g0);
             }
             let b0 = measure_cols(rb, spec, &cols[..ncols], None, 0, g0)?;
@@ -205,16 +177,7 @@ fn cluster_internal(
             for (r, slot) in perm.iter_mut().enumerate() {
                 *slot = r as i32;
             }
-            let p = ClusterPlan {
-                rb,
-                spec,
-                kind,
-                ncols,
-                g0: 0,
-                cols,
-                hilbert: &hilbert,
-                morton: &[],
-            };
+            let p = ClusterPlan { rb, spec, kind, ncols, g0: 0, cols, hilbert: &hilbert, morton: &[] };
             order_rows(&p, &mut perm, rb.n as usize);
         }
         if moved {
@@ -223,11 +186,7 @@ fn cluster_internal(
         Ok(gate_note(gate, trial, moved))
     }
 }
-fn granule_key_range_impl(
-    spec: &CPartSpec,
-    v: &CGranuleView,
-    out: &mut CGranuleKeyRange,
-) -> Result<(), SiftError> {
+fn granule_key_range_impl(spec: &CPartSpec, v: &CGranuleView, out: &mut CGranuleKeyRange) -> Result<(), SiftError> {
     unsafe {
         let nint = spec_int_keys(spec) as usize;
         let n = (*v.hdr).nrows as usize;
@@ -243,9 +202,7 @@ fn granule_key_range_impl(
             let mut iv = vec![0i64; n.max(1)];
             let mut nv = vec![false; n.max(1)];
             let col = i32::from(*spec.sort_cols.add(k));
-            (|| {
-                sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr())
-            })()?;
+            (|| sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr()))()?;
             ints[k] = iv;
             nulls[k] = nv;
         }
@@ -255,11 +212,7 @@ fn granule_key_range_impl(
         for r in 0..n {
             for k in 0..nint {
                 let col = (*spec.sort_cols.add(k)) as usize;
-                cells[col] = CCell {
-                    isnull: nulls[k][r],
-                    i: ints[k][r],
-                    ..CCell::default()
-                };
+                cells[col] = CCell { isnull: nulls[k][r], i: ints[k][r], ..CCell::default() };
             }
             pack_row_key(spec, cells.as_ptr(), Some(tids[r]), key.as_mut_ptr())?;
             pack_row_key(spec, cells.as_ptr(), None, prefix.as_mut_ptr())?;
@@ -291,15 +244,7 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
     moved_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let moved = cluster_internal(
-            &mut *rb,
-            &*spec,
-            tier,
-            gate,
-            orig_kinds,
-            allow_morton,
-            cross_out,
-        )?;
+        let moved = cluster_internal(&mut *rb, &*spec, tier, gate, orig_kinds, allow_morton, cross_out)?;
         *moved_out = moved;
         Ok(())
     }

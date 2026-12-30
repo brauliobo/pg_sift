@@ -1,7 +1,7 @@
 use crate::shred::pg::{
-    CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING,
-    sift_r3_check_stack_depth, sift_r3_jb_container_is_array, sift_r3_jb_iter_free,
-    sift_r3_jb_iter_init, sift_r3_jb_iter_next, sift_r3_jb_root_info, sift_r3_numeric_out,
+    CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING, sift_r3_check_stack_depth,
+    sift_r3_jb_container_is_array, sift_r3_jb_iter_free, sift_r3_jb_iter_init, sift_r3_jb_iter_next,
+    sift_r3_jb_root_info, sift_r3_numeric_out,
 };
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -29,12 +29,7 @@ fn walk_container(
         sift_pg_base::pg::check_interrupts()?;
         let mut it = sift_r3_jb_iter_init(cont)?;
         let mut jbv = [0u64; 8];
-        let mut val = CR3JsonbVal {
-            ty: 0,
-            boolean: false,
-            ptr: ptr::null(),
-            len: 0,
-        };
+        let mut val = CR3JsonbVal { ty: 0, boolean: false, ptr: ptr::null(), len: 0 };
         let res = (|| -> Result<(), SiftError> {
             loop {
                 let tok = sift_r3_jb_iter_next(&mut it, jbv.as_mut_ptr().cast(), &mut val)?;
@@ -45,19 +40,10 @@ fn walk_container(
                         let kbytes = if val.ptr.is_null() || val.len <= 0 {
                             &[]
                         } else {
-                            sift_pg_base::guard::opt_slice(
-                                val.ptr.cast::<u8>(),
-                                val.len.max(0) as usize,
-                            )
+                            sift_pg_base::guard::opt_slice(val.ptr.cast::<u8>(), val.len.max(0) as usize)
                         };
-                        let mut vval = CR3JsonbVal {
-                            ty: 0,
-                            boolean: false,
-                            ptr: ptr::null(),
-                            len: 0,
-                        };
-                        let vtok =
-                            sift_r3_jb_iter_next(&mut it, jbv.as_mut_ptr().cast(), &mut vval)?;
+                        let mut vval = CR3JsonbVal { ty: 0, boolean: false, ptr: ptr::null(), len: 0 };
+                        let vtok = sift_r3_jb_iter_next(&mut it, jbv.as_mut_ptr().cast(), &mut vval)?;
                         if kbytes.is_empty() {
                             continue;
                         }

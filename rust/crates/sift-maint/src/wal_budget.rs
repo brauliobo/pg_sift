@@ -27,30 +27,18 @@ pub fn pace_units(acc: &mut u64, npages: u64) -> u32 {
 #[inline]
 pub const fn pace_deadline_us(now_us: u64, wal_due_us: u64, units: u32, delay_ms: i32) -> u64 {
     let page_due = if delay_ms > 0 {
-        now_us.saturating_add(
-            (units as u64)
-                .saturating_mul(delay_ms as u64)
-                .saturating_mul(1_000),
-        )
+        now_us.saturating_add((units as u64).saturating_mul(delay_ms as u64).saturating_mul(1_000))
     } else {
         now_us
     };
-    let a = if now_us > wal_due_us {
-        now_us
-    } else {
-        wal_due_us
-    };
+    let a = if now_us > wal_due_us { now_us } else { wal_due_us };
     if a > page_due { a } else { page_due }
 }
 
 /// Format-2 maintenance step write budget (`sift_f2_step_budget`).
 #[inline]
 pub const fn f2_step_budget(sync_standby_active: bool) -> u64 {
-    if sync_standby_active {
-        STEP_BUDGET_SYNC_STANDBY_BYTES
-    } else {
-        STEP_BUDGET_DEFAULT_BYTES
-    }
+    if sync_standby_active { STEP_BUDGET_SYNC_STANDBY_BYTES } else { STEP_BUDGET_DEFAULT_BYTES }
 }
 
 /// Lock-free atomic token-bucket WAL rate pacer (`wal_reserve` in `src/core/maint/pace.c`).
@@ -61,9 +49,7 @@ pub struct WalRateBucket {
 
 impl WalRateBucket {
     pub const fn new() -> Self {
-        Self {
-            next_us: AtomicU64::new(0),
-        }
+        Self { next_us: AtomicU64::new(0) }
     }
 
     /// Reserve `bytes` at rate `kbps` KiB/s starting from `now_us`, carrying at most
@@ -80,14 +66,8 @@ impl WalRateBucket {
             return now_us;
         }
         let rate = (kbps as u64).saturating_mul(1024);
-        let burst = PACE_UNIT_PAGES
-            .saturating_mul(SIFT_RS_BLCKSZ as u64)
-            .saturating_mul(USECS_PER_SEC as u64)
-            / rate;
-        let cost = bytes
-            .saturating_mul(USECS_PER_SEC as u64)
-            .saturating_add(rate - 1)
-            / rate;
+        let burst = PACE_UNIT_PAGES.saturating_mul(SIFT_RS_BLCKSZ as u64).saturating_mul(USECS_PER_SEC as u64) / rate;
+        let cost = bytes.saturating_mul(USECS_PER_SEC as u64).saturating_add(rate - 1) / rate;
 
         let mut next = atom.load(Ordering::Acquire);
         loop {

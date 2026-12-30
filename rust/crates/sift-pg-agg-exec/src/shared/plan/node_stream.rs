@@ -12,24 +12,12 @@ pub struct CStreamValSpec {
 }
 impl From<&StreamValSpec> for CStreamValSpec {
     fn from(v: &StreamValSpec) -> Self {
-        Self {
-            slot: v.slot,
-            filter: v.filter,
-            typid: v.typid,
-            scale: v.scale,
-            is_f64: v.is_f64,
-        }
+        Self { slot: v.slot, filter: v.filter, typid: v.typid, scale: v.scale, is_f64: v.is_f64 }
     }
 }
 impl From<&CStreamValSpec> for StreamValSpec {
     fn from(v: &CStreamValSpec) -> Self {
-        Self {
-            slot: v.slot,
-            filter: v.filter,
-            typid: v.typid,
-            scale: v.scale,
-            is_f64: v.is_f64,
-        }
+        Self { slot: v.slot, filter: v.filter, typid: v.typid, scale: v.scale, is_f64: v.is_f64 }
     }
 }
 /// C-ABI transfer struct for `SiftAggStreamAgg` (`src/agg/ffi.h`).
@@ -42,20 +30,12 @@ pub struct CStreamAggSpec {
 }
 impl From<&StreamAggSpec> for CStreamAggSpec {
     fn from(g: &StreamAggSpec) -> Self {
-        Self {
-            kind: g.kind,
-            restype: g.restype,
-            val: g.val,
-        }
+        Self { kind: g.kind, restype: g.restype, val: g.val }
     }
 }
 impl From<&CStreamAggSpec> for StreamAggSpec {
     fn from(a: &CStreamAggSpec) -> Self {
-        Self {
-            kind: a.kind,
-            restype: a.restype,
-            val: a.val,
-        }
+        Self { kind: a.kind, restype: a.restype, val: a.val }
     }
 }
 /// C-ABI transfer struct for `SiftAggStreamBin` (`src/agg/ffi.h`).
@@ -68,11 +48,7 @@ pub struct CStreamBinSpec {
 }
 impl From<&sift_agg_vexpr::stream::StreamBinSpec> for CStreamBinSpec {
     fn from(b: &sift_agg_vexpr::stream::StreamBinSpec) -> Self {
-        Self {
-            key: b.key,
-            stride_us: b.stride_us,
-            origin: b.origin,
-        }
+        Self { key: b.key, stride_us: b.stride_us, origin: b.origin }
     }
 }
 #[repr(C)]

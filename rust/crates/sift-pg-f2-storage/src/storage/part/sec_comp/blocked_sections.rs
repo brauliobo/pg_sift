@@ -7,16 +7,9 @@ unsafe fn read_sec_hdr<T: Default>(
     kind_name: &str,
 ) -> Result<T, sift_host::SiftError> {
     let sz = core::mem::size_of::<T>();
-    let too_short = if require_payload {
-        (sr.len as usize) <= sz
-    } else {
-        (sr.len as usize) < sz
-    };
+    let too_short = if require_payload { (sr.len as usize) <= sz } else { (sr.len as usize) < sz };
     if too_short {
-        return Err(corrupt_err(format!(
-            "Section 0x{:04x} has a truncated {kind_name} header.",
-            sr.tag
-        )));
+        return Err(corrupt_err(format!("Section 0x{:04x} has a truncated {kind_name} header.", sr.tag)));
     }
     let mut hdr = T::default();
     unsafe { read_sec_raw(rel, part, sr, 0, sz as u64, (&raw mut hdr).cast::<u8>())? };
@@ -55,33 +48,16 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
         directory.hdr = hdr;
         directory.descs = descs;
         directory.cached_blk = [u32::MAX; SIFT_SEC_BLK_CACHE_SLOTS];
-        read_sec_raw(
-            rel,
-            part,
-            sr,
-            hdr_sz as u64,
-            descs_bytes as u64,
-            descs.cast::<u8>(),
-        )?;
+        read_sec_raw(rel, part, sr, hdr_sz as u64, descs_bytes as u64, descs.cast::<u8>())?;
         let mut hdr_check = hdr;
         hdr_check.dir_crc32c = 0;
         let mut hdr_bytes = [0u8; 32];
-        sift_pg_base::guard::copy_opt(
-            (&raw const hdr_check).cast::<u8>(),
-            hdr_bytes.as_mut_ptr(),
-            32,
-        );
+        sift_pg_base::guard::copy_opt((&raw const hdr_check).cast::<u8>(), hdr_bytes.as_mut_ptr(), 32);
         let mut h = Crc32cHasher::new();
         h.update(&hdr_bytes);
-        h.update(sift_pg_base::guard::opt_slice(
-            descs.cast::<u8>(),
-            descs_bytes,
-        ));
+        h.update(sift_pg_base::guard::opt_slice(descs.cast::<u8>(), descs_bytes));
         if h.finalize() != hdr.dir_crc32c {
-            return Err(corrupt_err(format!(
-                "Section 0x{:04x} blocked directory checksum mismatch.",
-                sr.tag
-            )));
+            return Err(corrupt_err(format!("Section 0x{:04x} blocked directory checksum mismatch.", sr.tag)));
         }
         let dslice = sift_pg_base::guard::opt_slice(descs, hdr.nblocks as usize);
         for (b, bd) in dslice.iter().enumerate() {
@@ -91,15 +67,9 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
             } else {
                 (hdr.raw_len - u64::from(bu) * u64::from(hdr.block_size)) as u32
             };
-            let alg_ok = matches!(
-                bd.alg as u8,
-                SIFT_CC_ALG_NONE | SIFT_CC_ALG_LZ4 | SIFT_CC_ALG_ZSTD
-            );
-            let len_ok = if bd.alg == u16::from(SIFT_CC_ALG_NONE) {
-                bd.comp_len == bd.raw_len
-            } else {
-                bd.comp_len != 0
-            };
+            let alg_ok = matches!(bd.alg as u8, SIFT_CC_ALG_NONE | SIFT_CC_ALG_LZ4 | SIFT_CC_ALG_ZSTD);
+            let len_ok =
+                if bd.alg == u16::from(SIFT_CC_ALG_NONE) { bd.comp_len == bd.raw_len } else { bd.comp_len != 0 };
             if bd.flags != 0
                 || bd.raw_len != expect_raw
                 || !alg_ok
@@ -107,10 +77,7 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
                 || bd.off < dir_bytes
                 || !range_within(bd.off, u64::from(bd.comp_len), sr.len)
             {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} block {bu} descriptor is invalid.",
-                    sr.tag
-                )));
+                return Err(corrupt_err(format!("Section 0x{:04x} block {bu} descriptor is invalid.", sr.tag)));
             }
         }
         STAT_DIR_OPENS.fetch_add(1, Ordering::Relaxed);
@@ -136,11 +103,8 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
             )));
         }
         let budget = blk_cache::current_budget();
-        let mut cache_key = if budget >= dr.hdr.block_size as usize {
-            blk_cache::key_prefix(rel, part, sr)
-        } else {
-            None
-        };
+        let mut cache_key =
+            if budget >= dr.hdr.block_size as usize { blk_cache::key_prefix(rel, part, sr) } else { None };
         let blk_sz = u64::from(dr.hdr.block_size);
         let mut out = dst.cast::<u8>();
         while len > 0 {
@@ -181,9 +145,7 @@ fn check_sec_bounds(tag: u16, off: u64, len: u64, limit: u64) -> Result<(), sift
     if range_within(off, len, limit) {
         Ok(())
     } else {
-        Err(corrupt_err(format!(
-            "A read of {len} bytes at {off} is past the {limit} bytes of section 0x{tag:04x}."
-        )))
+        Err(corrupt_err(format!("A read of {len} bytes at {off} is past the {limit} bytes of section 0x{tag:04x}.")))
     }
 }
 
@@ -217,10 +179,7 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
             let entry = &*decoded.add(idx);
             if !entry.data.is_null() {
                 check_sec_bounds(sr.tag, off, len, entry.len)?;
-                let raw = sift_pg_base::guard::opt_slice(
-                    entry.data.add(off as usize).cast::<u8>(),
-                    len as usize,
-                );
+                let raw = sift_pg_base::guard::opt_slice(entry.data.add(off as usize).cast::<u8>(), len as usize);
                 return Ok(Some(f(raw)?));
             }
             if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 && !entry.blk_dir.is_null() {
@@ -238,8 +197,7 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
                     dr.cache_tick = dr.cache_tick.wrapping_add(1);
                     dr.cached_age[slot] = dr.cache_tick;
                     STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                    let raw =
-                        sift_pg_base::guard::opt_slice(dr.cached_data[slot].add(in_blk), len_u);
+                    let raw = sift_pg_base::guard::opt_slice(dr.cached_data[slot].add(in_blk), len_u);
                     return Ok(Some(f(raw)?));
                 }
                 let budget = blk_cache::current_budget();
@@ -292,9 +250,7 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
         {
             check_sec_bounds(sr.tag, off, len, sr.len)?;
             let raw = sift_pg_base::guard::opt_slice(
-                part_inline_payload(part)
-                    .add((sr.off + off) as usize)
-                    .cast::<u8>(),
+                part_inline_payload(part).add((sr.off + off) as usize).cast::<u8>(),
                 len as usize,
             );
             return Ok(Some(f(raw)?));
@@ -319,11 +275,8 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
             return Err(oom_err());
         }
         let budget = blk_cache::current_budget();
-        let mut cache_key = if budget >= dr.hdr.block_size as usize {
-            blk_cache::key_prefix(rel, part, sr)
-        } else {
-            None
-        };
+        let mut cache_key =
+            if budget >= dr.hdr.block_size as usize { blk_cache::key_prefix(rel, part, sr) } else { None };
         for b in 0..dr.hdr.nblocks {
             check_interrupts()?;
             let at = data.add((u64::from(b) * blk_sz) as usize);
@@ -365,10 +318,7 @@ pub unsafe fn sift_rs_part_check_blocked_section(
                 h.update(&buf[..n as usize]);
             }
             if h.finalize() != sr.crc32c {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} of the part does not match its checksum.",
-                    sr.tag
-                )));
+                return Err(corrupt_err(format!("Section 0x{:04x} of the part does not match its checksum.", sr.tag)));
             }
         }
         let mut dir = ptr::null_mut();
@@ -430,10 +380,7 @@ pub unsafe fn sift_rs_part_decompress_section(
             data,
             hdr.raw_len as usize,
         ) {
-            return Err(corrupt_err(format!(
-                "Section 0x{:04x} could not be decompressed.",
-                sr.tag
-            )));
+            return Err(corrupt_err(format!("Section 0x{:04x} could not be decompressed.", sr.tag)));
         }
         *len_out = hdr.raw_len;
         *out_ptr = data.cast::<c_char>();
@@ -460,10 +407,7 @@ pub unsafe fn sift_rs_part_decompress_prefix(
                 len as usize,
             )
         {
-            return Err(corrupt_err(format!(
-                "Section 0x{:04x} could not be decompressed.",
-                sr.tag
-            )));
+            return Err(corrupt_err(format!("Section 0x{:04x} could not be decompressed.", sr.tag)));
         }
         Ok(())
     }
@@ -486,25 +430,16 @@ pub fn sift_rs_part_prepare_sections(
     let mut req_compat = 0u64;
     for i in 0..s.len() {
         if i > 0 && s[i].tag == s[i - 1].tag {
-            return Err(invalid_err(format!(
-                "sift: section 0x{:04x} given twice",
-                s[i].tag
-            )));
+            return Err(invalid_err(format!("sift: section 0x{:04x} given twice", s[i].tag)));
         }
         #[cfg(not(feature = "testing"))]
         if !section_known(s[i].tag) {
-            return Err(invalid_err(format!(
-                "sift: unknown section tag 0x{:04x}",
-                s[i].tag
-            )));
+            return Err(invalid_err(format!("sift: unknown section tag 0x{:04x}", s[i].tag)));
         }
         #[cfg(feature = "testing")]
         let _ = section_known(s[i].tag);
         if !section_flags_allowed(s[i].tag, s[i].flags) {
-            return Err(invalid_err(format!(
-                "sift: section 0x{:04x} has invalid flags 0x{:x}",
-                s[i].tag, s[i].flags
-            )));
+            return Err(invalid_err(format!("sift: section 0x{:04x} has invalid flags 0x{:x}", s[i].tag, s[i].flags)));
         }
         match s[i].tag {
             SEC_GRANULE_SOURCE_GENS => req_compat |= SIFT_F21_GRANULE_SOURCES,
@@ -519,8 +454,8 @@ pub fn sift_rs_part_prepare_sections(
     let mut compressed: *mut HostMemCtx = ptr::null_mut();
     if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 {
         let allow_blocked = hdr_ver >= SIFT_PARTHDR_VERSION_2_3;
-        let allow_f24 = hdr_ver >= SIFT_PARTHDR_VERSION_2_4
-            && sift_f2d_format_version() >= c_int::from(SIFT_F2_FMT_2_4);
+        let allow_f24 =
+            hdr_ver >= SIFT_PARTHDR_VERSION_2_4 && sift_f2d_format_version() >= c_int::from(SIFT_F2_FMT_2_4);
         compressed = compress_sections_impl(s, allow_blocked, allow_f24)?;
         for sec in s.iter() {
             if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
@@ -567,29 +502,21 @@ pub unsafe fn sift_rs_part_publish_caps(
         let Some((fmt_minor, compat_flags, f25_allowed)) = sift_f2d_meta_read_f2(rel)? else {
             return Ok(());
         };
-        let target_minor = if (req_compat & SIFT_F25_PAG2_SEEK) != 0
-            && f25_allowed
-            && fmt_minor >= SIFT_F2_FMT_2_4
-        {
+        let target_minor = if (req_compat & SIFT_F25_PAG2_SEEK) != 0 && f25_allowed && fmt_minor >= SIFT_F2_FMT_2_4 {
             SIFT_F2_FMT_2_5
         } else if (fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0
-            || (req_compat
-                & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS | SIFT_F25_PAG2_SEEK))
-                != 0
+            || (req_compat & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS | SIFT_F25_PAG2_SEEK)) != 0
         {
             SIFT_F2_FMT_2_4
         } else if (fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0 {
             SIFT_F2_FMT_2_3
-        } else if hdr_ver >= SIFT_PARTHDR_VERSION_2_1
-            && (add_bits & !(SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2)) != 0
+        } else if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 && (add_bits & !(SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2)) != 0
         {
             SIFT_F2_FMT_2_1
         } else {
             SIFT_F2_FMT_2_0
         };
-        if (compat_flags & add_bits) != add_bits
-            || (target_minor >= SIFT_F2_FMT_2_5 && fmt_minor < target_minor)
-        {
+        if (compat_flags & add_bits) != add_bits || (target_minor >= SIFT_F2_FMT_2_5 && fmt_minor < target_minor) {
             sift_f2d_meta_upgrade_minor_try(rel, target_minor, add_bits)?;
         }
         Ok(())

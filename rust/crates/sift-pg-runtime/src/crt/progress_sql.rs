@@ -10,8 +10,7 @@ pub(crate) use crate::crt::host::cache_prog::{
 use crate::crt::worker::sift_job_name;
 use core::ffi::c_char;
 use sift_maint::progress_fmt::{
-    ProgressNoticeView, format_progress_notice, format_reason_mask,
-    merge_counter as pure_merge_counter, pages_to_bytes,
+    ProgressNoticeView, format_progress_notice, format_reason_mask, merge_counter as pure_merge_counter, pages_to_bytes,
 };
 #[inline]
 fn merge_counter(loss: &mut i32, v: &mut u64, add: u64) {
@@ -56,31 +55,18 @@ pub(crate) fn sift_rs_r3_prog_operation(row: &CProgressRow) -> *const c_char {
         sift_r3_host_prog_am_op(row.am)
     }
 }
-pub(crate) unsafe fn sift_progress_notice(
-    r: &CProgressRow,
-    name: *const c_char,
-    since: i64,
-    next: *const c_char,
-) {
+pub(crate) unsafe fn sift_progress_notice(r: &CProgressRow, name: *const c_char, since: i64, next: *const c_char) {
     unsafe {
         if !sift_r3_host_prog_notices_enabled() {
             return;
         }
         let name_str = cstr_or_empty(name);
         let next_opt = (!next.is_null()).then(|| cstr_or_empty(next));
-        let job_str = if r.job == SIFT_JOB_NONE {
-            "build"
-        } else {
-            cstr_or_empty(sift_job_name(r.job))
-        };
+        let job_str = if r.job == SIFT_JOB_NONE { "build" } else { cstr_or_empty(sift_job_name(r.job)) };
         let (now, sum, label) = if r.phase_seq == 0 {
             (0i64, CProgressSample::default(), "")
         } else {
-            (
-                sift_r3_host_now_us(),
-                sift_progress_sum(r),
-                cstr_or_empty(r.label.as_ptr()),
-            )
+            (sift_r3_host_now_us(), sift_progress_sum(r), cstr_or_empty(r.label.as_ptr()))
         };
         let msg = format_progress_notice(&ProgressNoticeView {
             name: name_str,

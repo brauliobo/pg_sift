@@ -15,9 +15,7 @@ pub struct CRefreshPolicy {
 }
 impl Default for CMaintPartKey8 {
     fn default() -> Self {
-        Self {
-            raw: [0; SIFT_BOUND_BYTES],
-        }
+        Self { raw: [0; SIFT_BOUND_BYTES] }
     }
 }
 impl CMaintPartKey8 {
@@ -49,11 +47,7 @@ impl Default for CMaintCursor {
 #[cfg(feature = "host-pg")]
 impl Default for CPdlLookupKey {
     fn default() -> Self {
-        Self {
-            p: [ptr::null(); 3],
-            len: [0; 3],
-            _pad: 0,
-        }
+        Self { p: [ptr::null(); 3], len: [0; 3], _pad: 0 }
     }
 }
 #[cfg(feature = "host-pg")]
@@ -74,10 +68,7 @@ impl Default for CPdlLookupEntry {
 #[cfg(feature = "host-pg")]
 impl core::fmt::Debug for SiftScopeMetaC {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftScopeMetaC")
-            .field("hdr", &self.hdr)
-            .field("len", &self.len)
-            .finish_non_exhaustive()
+        f.debug_struct("SiftScopeMetaC").field("hdr", &self.hdr).field("len", &self.len).finish_non_exhaustive()
     }
 }
 #[cfg(feature = "host-pg")]
@@ -106,11 +97,7 @@ impl CSiftF2GranOffer {
     #[inline]
     pub unsafe fn nrows(&self) -> u64 {
         // SAFETY: caller contract.
-        unsafe {
-            self.gd
-                .as_ref()
-                .map_or_else(|| (*self.desc).nrows, |gd| u64::from(gd.nrows))
-        }
+        unsafe { self.gd.as_ref().map_or_else(|| (*self.desc).nrows, |gd| u64::from(gd.nrows)) }
     }
 
     /// Maps logical leaf id to physical leaf id in the offered part.

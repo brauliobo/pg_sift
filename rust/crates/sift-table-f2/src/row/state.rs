@@ -67,11 +67,7 @@ pub fn sift_rs_row_state_judge(
         return PG_TM_DELETED;
     }
     if xid_is_normal(s.xmin) {
-        let invisible = if xmin_is_cur {
-            s.cmin >= cid
-        } else {
-            xmin_in_prog || !xmin_committed
-        };
+        let invisible = if xmin_is_cur { s.cmin >= cid } else { xmin_in_prog || !xmin_committed };
         if invisible {
             return PG_TM_INVISIBLE;
         }
@@ -82,11 +78,7 @@ pub fn sift_rs_row_state_judge(
     *out_xmax = s.xmax;
     *out_cmax = s.cmax;
     if xmax_is_cur {
-        return if s.cmax >= cid {
-            PG_TM_SELF_MODIFIED
-        } else {
-            PG_TM_INVISIBLE
-        };
+        return if s.cmax >= cid { PG_TM_SELF_MODIFIED } else { PG_TM_INVISIBLE };
     }
     if xmax_in_prog {
         return PG_TM_BEING_MODIFIED;
@@ -138,12 +130,7 @@ pub fn sift_rs_row_sysattr_finalize(
     }
 }
 
-pub fn sift_rs_row_version_apply(
-    s: &mut SiftRowStateC,
-    seen_found: bool,
-    seen_xid: u32,
-    seen_cid: u32,
-) {
+pub fn sift_rs_row_version_apply(s: &mut SiftRowStateC, seen_found: bool, seen_xid: u32, seen_cid: u32) {
     if !seen_found {
         return;
     }

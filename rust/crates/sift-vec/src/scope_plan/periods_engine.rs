@@ -16,15 +16,13 @@ use crate::scope_plan::periods_case_engine::refine_one_label;
 pub use crate::scope_plan::periods_case_engine::run_period_case_label;
 pub use crate::scope_plan::periods_case_engine::run_period_same_labels;
 use crate::scope_plan::periods_math::{
-    PG_DATE_NOBEGIN, PG_DATE_NOEND, PG_TS_NOBEGIN, PG_TS_NOEND, SpanNorm, TimeSpan,
-    negate_interval_checked, norm_span, period_label_type_ok, span_contains,
-    spans_pairwise_disjoint, tighten_hi, tighten_lo,
+    PG_DATE_NOBEGIN, PG_DATE_NOEND, PG_TS_NOBEGIN, PG_TS_NOEND, SpanNorm, TimeSpan, negate_interval_checked, norm_span,
+    period_label_type_ok, span_contains, spans_pairwise_disjoint, tighten_hi, tighten_lo,
 };
 use crate::scope_plan::scope_col_slot;
 use crate::scope_plan::{
-    BOUND_FLAG_UTC_ONLY, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, COL_KIND_PERIOD,
-    OID_DATE, OID_INTERVAL, OID_TEXT, OID_VARCHAR, SE_COLL_IS_DET, SE_CONTAIN_VOLATILE,
-    SE_DEF_BTREE_OPF, SE_IS_AND, SE_IS_OR, SE_OPF_BTORDER,
+    BOUND_FLAG_UTC_ONLY, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, COL_KIND_PERIOD, OID_DATE, OID_INTERVAL,
+    OID_TEXT, OID_VARCHAR, SE_COLL_IS_DET, SE_CONTAIN_VOLATILE, SE_DEF_BTREE_OPF, SE_IS_AND, SE_IS_OR, SE_OPF_BTORDER,
 };
 use crate::scope_plan::{ST_CONST, ST_OPEXPR, ST_RTREF, ST_VAR, ScopeHostExt};
 
@@ -58,11 +56,7 @@ pub(crate) const PE_TRY_PERIOD_PAIR: u32 = 118;
 pub(crate) const PE_CONST_TEXT_BYTES: u32 = 119;
 pub(crate) const PE_SET_TIME_TYPE: u32 = 120;
 
-pub(crate) fn check_label_type_ok<H: ScopeHost>(
-    h: &H,
-    typid: u32,
-    coll: u32,
-) -> Result<bool, H::Error> {
+pub(crate) fn check_label_type_ok<H: ScopeHost>(h: &H, typid: u32, coll: u32) -> Result<bool, H::Error> {
     if typid == OID_TEXT || typid == OID_VARCHAR {
         let det = coll == 0 || h.sexpr_bool(SE_COLL_IS_DET, u64::from(coll), 0)?;
         return Ok(period_label_type_ok(typid, det));
@@ -71,12 +65,7 @@ pub(crate) fn check_label_type_ok<H: ScopeHost>(
 }
 
 /// Matches `sift_agg_scope_period_values_label`.
-pub fn is_period_values_label<H: ScopeHost>(
-    h: &H,
-    p: u64,
-    period_relid: u32,
-    n: u64,
-) -> Result<bool, H::Error> {
+pub fn is_period_values_label<H: ScopeHost>(h: &H, p: u64, period_relid: u32, n: u64) -> Result<bool, H::Error> {
     let _ = p;
     if period_relid == 0 || h.stag(n)? != ST_VAR {
         return Ok(false);
@@ -104,8 +93,7 @@ pub fn run_period_col<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<i32, H::Err
     if nperiods > 0 {
         return Ok(0);
     }
-    let ok = (period_relid != 0 && is_period_values_label(h, p, period_relid, n)?)
-        || run_period_case_label(h, p, n)?;
+    let ok = (period_relid != 0 && is_period_values_label(h, p, period_relid, n)?) || run_period_case_label(h, p, n)?;
     if !ok {
         return Ok(0);
     }
@@ -270,11 +258,7 @@ fn tighten_bound_list<H: ScopeHost>(
     Ok(true)
 }
 
-fn arm_span_from_plan<H: ScopeHost>(
-    h: &H,
-    p: u64,
-    time_type: u32,
-) -> Result<(bool, TimeSpan), H::Error> {
+fn arm_span_from_plan<H: ScopeHost>(h: &H, p: u64, time_type: u32) -> Result<(bool, TimeSpan), H::Error> {
     let lists = h.ext0(PE_PLAN_LISTS, p, 0, 0)?;
     let mut s = TimeSpan::default();
     let ok = tighten_bound_list(h, lists[0], lists[2], true, time_type, &mut s)?
@@ -283,16 +267,10 @@ fn arm_span_from_plan<H: ScopeHost>(
 }
 
 fn strats_plain<H: ScopeHost>(h: &H, strats: u64) -> Result<bool, H::Error> {
-    Ok(h.slist_ints(strats)?
-        .into_iter()
-        .all(|st| (st & BOUND_FLAG_UTC_ONLY) == 0))
+    Ok(h.slist_ints(strats)?.into_iter().all(|st| (st & BOUND_FLAG_UTC_ONLY) == 0))
 }
 
-fn make_span_bounds<H: ScopeHost>(
-    h: &H,
-    time_type: u32,
-    s: TimeSpan,
-) -> Result<(u64, u64), H::Error> {
+fn make_span_bounds<H: ScopeHost>(h: &H, time_type: u32, s: TimeSpan) -> Result<(u64, u64), H::Error> {
     if s.empty {
         let n1 = h.ext1(PE_MAKE_NULL_CONST, u64::from(time_type))?;
         let n2 = h.ext1(PE_MAKE_NULL_CONST, u64::from(time_type))?;
@@ -300,29 +278,13 @@ fn make_span_bounds<H: ScopeHost>(
     }
     let (lo_v, hi_v) = if time_type == OID_DATE {
         (
-            if s.lo.has {
-                s.lo.val as i32 as i64
-            } else {
-                i64::from(PG_DATE_NOBEGIN)
-            },
-            if s.hi.has {
-                s.hi.val as i32 as i64
-            } else {
-                i64::from(PG_DATE_NOEND)
-            },
+            if s.lo.has { s.lo.val as i32 as i64 } else { i64::from(PG_DATE_NOBEGIN) },
+            if s.hi.has { s.hi.val as i32 as i64 } else { i64::from(PG_DATE_NOEND) },
         )
     } else {
-        (
-            if s.lo.has { s.lo.val } else { PG_TS_NOBEGIN },
-            if s.hi.has { s.hi.val } else { PG_TS_NOEND },
-        )
+        (if s.lo.has { s.lo.val } else { PG_TS_NOBEGIN }, if s.hi.has { s.hi.val } else { PG_TS_NOEND })
     };
-    let r = h.ext0(
-        PE_MAKE_SPAN_CONST,
-        lo_v as u64,
-        hi_v as u64,
-        time_type as i32,
-    )?;
+    let r = h.ext0(PE_MAKE_SPAN_CONST, lo_v as u64, hi_v as u64, time_type as i32)?;
     Ok((r[0], r[1]))
 }
 
@@ -353,12 +315,7 @@ fn values_row_labels<H: ScopeHost>(h: &H, pexprs: u64, vrow: u64) -> Result<u64,
     Ok(lbls)
 }
 
-fn assign_period_shifts<H: ScopeHost>(
-    h: &H,
-    p: u64,
-    period_rows: &[u64],
-    nperiods: i32,
-) -> Result<bool, H::Error> {
+fn assign_period_shifts<H: ScopeHost>(h: &H, p: u64, period_rows: &[u64], nperiods: i32) -> Result<bool, H::Error> {
     let sh = h.ext0(PE_PLAN_INFO, p, 0, 2)?;
     let shift_att = sh[0] as i32;
     let shift_neg = sh[1] != 0;
@@ -406,15 +363,7 @@ fn assign_period_shifts<H: ScopeHost>(
         months.push(d);
         times.push(t as u64);
     }
-    let _ = h.ext(
-        PE_SET_PERIOD_SHIFT,
-        p,
-        0,
-        nperiods,
-        &times,
-        &months,
-        &mut [],
-    )?;
+    let _ = h.ext(PE_SET_PERIOD_SHIFT, p, 0, nperiods, &times, &months, &mut [])?;
     Ok(true)
 }
 
@@ -530,13 +479,9 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
                 first_lo = cur_lists[2];
                 first_hi = cur_lists[3];
                 let opf = h.sexpr_u64(SE_DEF_BTREE_OPF, u64::from(time_type), 0)? as u32;
-                cmp_proc_ok =
-                    h.sexpr_u64(SE_OPF_BTORDER, u64::from(opf), u64::from(time_type))? != 0;
+                cmp_proc_ok = h.sexpr_u64(SE_OPF_BTORDER, u64::from(opf), u64::from(time_type))? != 0;
             }
-            if !h.sexpr_eq(cur_lists[2], first_lo)?
-                || !h.sexpr_eq(cur_lists[3], first_hi)?
-                || !cmp_proc_ok
-            {
+            if !h.sexpr_eq(cur_lists[2], first_lo)? || !h.sexpr_eq(cur_lists[3], first_hi)? || !cmp_proc_ok {
                 return Ok(false);
             }
             plain_strats &= strats_plain(h, cur_lists[2])? && strats_plain(h, cur_lists[3])?;
@@ -630,8 +575,7 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
                 if period_rel != 0 && is_period_values_label(h, p, period_relid, e)? {
                     let att = h.svar(e)?[1] as i32;
                     let c = h.slist_nth(vrow, att - 1)?;
-                    if c == 0 || h.stag(c)? != ST_CONST || h.sexpr_type(c)?.0 != h.sexpr_type(e)?.0
-                    {
+                    if c == 0 || h.stag(c)? != ST_CONST || h.sexpr_type(c)?.0 != h.sexpr_type(e)?.0 {
                         return Ok(false);
                     }
                     for (_, lbls) in &mut cur {
@@ -658,10 +602,8 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
         labels_list = 0;
         for (rsp, rlbls) in out_spans.iter().zip(out_labels.iter()) {
             let (rlo, rhi) = make_span_bounds(h, time_type, *rsp)?;
-            lo_acc =
-                h.slist_concat(lo_acc, h.slist_concat_copy(shared_lo, h.slist_make1(rlo)?)?)?;
-            hi_acc =
-                h.slist_concat(hi_acc, h.slist_concat_copy(shared_hi, h.slist_make1(rhi)?)?)?;
+            lo_acc = h.slist_concat(lo_acc, h.slist_concat_copy(shared_lo, h.slist_make1(rlo)?)?)?;
+            hi_acc = h.slist_concat(hi_acc, h.slist_concat_copy(shared_hi, h.slist_make1(rhi)?)?)?;
             let mut ll = 0u64;
             for &c in rlbls {
                 ll = h.slist_append(ll, c)?;
@@ -684,34 +626,13 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
     }
     let final_lo_s = h.slist_concat_copy(shared_lo_s, first_lo)?;
     let final_hi_s = h.slist_concat_copy(shared_hi_s, first_hi)?;
-    let _ = h.ext(
-        PE_PLAN_SET_LISTS,
-        p,
-        0,
-        0,
-        &[lo_acc, hi_acc, final_lo_s, final_hi_s],
-        &[],
-        &mut [],
-    )?;
-    let _ = h.ext(
-        PE_PLAN_SET_META,
-        p,
-        labels_list,
-        nperiods,
-        &[],
-        &[npexprs],
-        &mut [],
-    )?;
+    let _ = h.ext(PE_PLAN_SET_LISTS, p, 0, 0, &[lo_acc, hi_acc, final_lo_s, final_hi_s], &[], &mut [])?;
+    let _ = h.ext(PE_PLAN_SET_META, p, labels_list, nperiods, &[], &[npexprs], &mut [])?;
     assign_period_shifts(h, p, &period_rows, nperiods)
 }
 
 /// Matches `sift_agg_scope_try_periods`.
-pub fn run_try_periods<H: ScopeHost>(
-    h: &H,
-    root: u64,
-    rels: u64,
-    folded: u32,
-) -> Result<bool, H::Error> {
+pub fn run_try_periods<H: ScopeHost>(h: &H, root: u64, rels: u64, folded: u32) -> Result<bool, H::Error> {
     let jlen = h.srel(root, 2)?[0] as i32;
     let is_outer = h.srel(root, 2)?[1] != 0;
     if jlen > 1 + i32::from(folded != 0) || is_outer || h.sbms_count(rels)? != 3 {
@@ -728,11 +649,7 @@ pub fn run_try_periods<H: ScopeHost>(
         }
         let rel = h.srel(root, 100 + r)?;
         let rel_ptr = rel[0];
-        let rrows = if rel_ptr != 0 {
-            run_period_rel_rows(h, root, rel_ptr)?
-        } else {
-            0
-        };
+        let rrows = if rel_ptr != 0 { run_period_rel_rows(h, root, rel_ptr)? } else { 0 };
         if rrows != 0 && values == 0 {
             values = rel_ptr;
         } else if n < 2 {
@@ -751,17 +668,7 @@ pub fn run_try_periods<H: ScopeHost>(
     for swap in 0..2 {
         let f_rti = rti[swap];
         let p_rti = rti[1 - swap];
-        if h.ext(
-            PE_TRY_PERIOD_PAIR,
-            values,
-            0,
-            0,
-            &[],
-            &[f_rti, p_rti],
-            &mut [],
-        )?[0]
-            != 0
-        {
+        if h.ext(PE_TRY_PERIOD_PAIR, values, 0, 0, &[], &[f_rti, p_rti], &mut [])?[0] != 0 {
             return Ok(true);
         }
     }

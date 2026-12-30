@@ -5,12 +5,11 @@
 use sift_host::SiftError;
 
 use crate::lateral_plan::{
-    LAT_PICK_PROBED, LAT_PICK_REJECT, LAT_Q_GATE, LAT_Q_REJECT, LAT_Q_REST, LAT_Q_TIE_0,
-    LAT_Q_TIE_1, LAT_ROLE_FACT, LAT_STRAT_DISTINCT_IDX, LAT_STRAT_RANKED, LAT_STRAT_REJECT,
-    LAT_STRAT_UNIQUE, LatChooseDimArgs, LatNativeOrderArgs, LatQualIr, LatShapeIn,
-    LatUnreadLeftArgs, lat_check_shape, lat_choose_dim, lat_classify_qual, lat_dim_load,
-    lat_dim_strategy, lat_keyed_path_cost, lat_native_order, lat_pick_gate_key, lat_skip_keyed,
-    lat_ties_finalize, lat_unread_left, lat_validate_dim_keys,
+    LAT_PICK_PROBED, LAT_PICK_REJECT, LAT_Q_GATE, LAT_Q_REJECT, LAT_Q_REST, LAT_Q_TIE_0, LAT_Q_TIE_1, LAT_ROLE_FACT,
+    LAT_STRAT_DISTINCT_IDX, LAT_STRAT_RANKED, LAT_STRAT_REJECT, LAT_STRAT_UNIQUE, LatChooseDimArgs, LatNativeOrderArgs,
+    LatQualIr, LatShapeIn, LatUnreadLeftArgs, lat_check_shape, lat_choose_dim, lat_classify_qual, lat_dim_load,
+    lat_dim_strategy, lat_keyed_path_cost, lat_native_order, lat_pick_gate_key, lat_skip_keyed, lat_ties_finalize,
+    lat_unread_left, lat_validate_dim_keys,
 };
 
 /// Opaque PG pointer handle (`0` = null).
@@ -94,38 +93,22 @@ pub trait LatPlanHost {
     ) -> Result<(), SiftError>;
     fn unread_meta(&mut self) -> Result<LatUnreadMeta, SiftError>;
     fn dim_probe_meta(&mut self) -> Result<LatDimProbeMeta, SiftError>;
-    fn build_unkeyed_dim(
-        &mut self,
-        strat: u8,
-        unread: bool,
-        from: i64,
-        to: i64,
-        ix: LatPtr,
-    ) -> Result<bool, SiftError>;
+    fn build_unkeyed_dim(&mut self, strat: u8, unread: bool, from: i64, to: i64, ix: LatPtr)
+    -> Result<bool, SiftError>;
     fn dim_rel_ok(&mut self, keyed: bool) -> Result<bool, SiftError>;
     fn dim_load_inputs(&mut self, keyed: bool) -> Result<LatLoadInputs, SiftError>;
-    fn build_keyed_dim(
-        &mut self,
-        is_ranked: bool,
-    ) -> Result<Option<(f64, f64, f64, f64, f64)>, SiftError>;
+    fn build_keyed_dim(&mut self, is_ranked: bool) -> Result<Option<(f64, f64, f64, f64, f64)>, SiftError>;
     fn finish_keyed_cost(&mut self, rows: f64, total_cost: f64) -> Result<(), SiftError>;
     fn keyed_raises(&mut self) -> Result<bool, SiftError>;
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError>;
     fn gate_roles(&mut self, probed: bool) -> Result<(bool, bool, Vec<bool>, Vec<i32>), SiftError>;
     fn apply_gate(&mut self, probed: bool, gk: i32) -> Result<(), SiftError>;
-    fn dim_key_checks(
-        &mut self,
-        probed: bool,
-    ) -> Result<(Vec<i32>, Vec<bool>, Vec<bool>), SiftError>;
+    fn dim_key_checks(&mut self, probed: bool) -> Result<(Vec<i32>, Vec<bool>, Vec<bool>), SiftError>;
     fn attach_dim_keys(&mut self, probed: bool) -> Result<bool, SiftError>;
 }
 
 /// Full safe Rust driver for `lateral_join_dim` (`src/agg/lateral_plan.c`).
-pub fn lat_run_join_dim<H: LatPlanHost>(
-    h: &mut H,
-    at: i32,
-    check_raise: bool,
-) -> Result<bool, SiftError> {
+pub fn lat_run_join_dim<H: LatPlanHost>(h: &mut H, at: i32, check_raise: bool) -> Result<bool, SiftError> {
     let Some(shape_in) = h.precheck_and_shape()? else {
         return Ok(false);
     };
@@ -165,17 +148,7 @@ pub fn lat_run_join_dim<H: LatPlanHost>(
     if !ties_ok {
         return Ok(false);
     }
-    h.commit_ties(
-        &keys,
-        &probes,
-        &colls,
-        &ops,
-        &null_safe,
-        &rest,
-        &gates,
-        &gate_quals,
-        need_gate_key,
-    )?;
+    h.commit_ties(&keys, &probes, &colls, &ops, &null_safe, &rest, &gates, &gate_quals, need_gate_key)?;
     let um = h.unread_meta()?;
     let unread = lat_unread_left(LatUnreadLeftArgs {
         mode: um.mode,
@@ -215,24 +188,13 @@ pub fn lat_run_join_dim<H: LatPlanHost>(
     if strat == LAT_STRAT_REJECT {
         return Ok(false);
     }
-    let ix = if strat == LAT_STRAT_DISTINCT_IDX {
-        dm.cand_ix
-    } else {
-        LatPtr(0)
-    };
+    let ix = if strat == LAT_STRAT_DISTINCT_IDX { dm.cand_ix } else { LatPtr(0) };
     if !h.build_unkeyed_dim(strat, unread, sh_out.from, sh_out.to, ix)? {
         return Ok(false);
     }
     let ld_ok = h.dim_rel_ok(false)?;
     let li = h.dim_load_inputs(false)?;
-    let ld_load = lat_dim_load(
-        li.total_cost,
-        li.read_cost,
-        li.sub_total_cost,
-        li.rows,
-        li.cpu_op_cost,
-        false,
-    );
+    let ld_load = lat_dim_load(li.total_cost, li.read_cost, li.sub_total_cost, li.rows, li.cpu_op_cost, false);
     let skip_k = lat_skip_keyed(check_raise, ld_ok, ld_load);
     let mut has_keyed = false;
     if !unread
@@ -245,33 +207,14 @@ pub fn lat_run_join_dim<H: LatPlanHost>(
     }
     let kld_load = if has_keyed {
         let ki = h.dim_load_inputs(true)?;
-        lat_dim_load(
-            ki.total_cost,
-            ki.read_cost,
-            ki.sub_total_cost,
-            ki.rows,
-            ki.cpu_op_cost,
-            true,
-        )
+        lat_dim_load(ki.total_cost, ki.read_cost, ki.sub_total_cost, ki.rows, ki.cpu_op_cost, true)
     } else {
         0.0
     };
     let want_k = has_keyed && (kld_load < ld_load || !ld_ok);
-    let k_ok = if want_k && check_raise {
-        h.dim_rel_ok(true)?
-    } else {
-        true
-    };
-    let k_raises = if want_k && check_raise && k_ok {
-        h.keyed_raises()?
-    } else {
-        false
-    };
-    let u_raises = if want_k && check_raise && (!k_ok || k_raises) && ld_ok {
-        h.unkeyed_raises()?
-    } else {
-        false
-    };
+    let k_ok = if want_k && check_raise { h.dim_rel_ok(true)? } else { true };
+    let k_raises = if want_k && check_raise && k_ok { h.keyed_raises()? } else { false };
+    let u_raises = if want_k && check_raise && (!k_ok || k_raises) && ld_ok { h.unkeyed_raises()? } else { false };
     let pick = lat_choose_dim(LatChooseDimArgs {
         has_keyed,
         keyed_load: kld_load,
@@ -298,11 +241,6 @@ pub fn lat_run_join_dim<H: LatPlanHost>(
     if !lat_validate_dim_keys(at, &roles, &is_var, &pg_ok) {
         return Ok(false);
     }
-    let _ = (
-        LAT_Q_REJECT,
-        LAT_STRAT_RANKED,
-        LAT_STRAT_UNIQUE,
-        LAT_ROLE_FACT,
-    );
+    let _ = (LAT_Q_REJECT, LAT_STRAT_RANKED, LAT_STRAT_UNIQUE, LAT_ROLE_FACT);
     h.attach_dim_keys(probed)
 }

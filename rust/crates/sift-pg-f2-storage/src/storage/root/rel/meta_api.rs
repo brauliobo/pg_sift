@@ -16,16 +16,15 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::{
     SIFT_COL_MAINT_ERR_LEN, SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SIFT_META_INLINE_MAGIC,
-    SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_PARTDIR, SIFT_META_INLINE_VERSION,
-    SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SiftColMetaPageData, SiftMetaInlineHeader, SiftOwnerRoot,
+    SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_PARTDIR, SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT,
+    SIFT_OWNER_LAYOUT, SiftColMetaPageData, SiftMetaInlineHeader, SiftOwnerRoot,
 };
 use sift_f2_wire::caps::{
-    SIFT_COMPAT_FSM_STRUCT_Q, SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PART_L1_COUNT,
-    SIFT_COMPAT_PART_TAIL, SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS, SIFT_F2_FMT_2_1,
-    SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F23_PTAL_V2, SIFT_F23_SCOPE_NATIVE,
-    SIFT_F24_LOGICAL_LINEAGE, SIFT_F25_COL_SYNOPSIS, SIFT_FORMAT2_MAJOR,
-    SIFT_META_TAIL_SYNOPSIS_MASK, SIFT_ROCOMPAT_FSM_ROOT_V2, SIFT_ROCOMPAT_META_INLINE,
-    SIFT_ROCOMPAT_PREAGG_EXTREMA, SiftMetaCommon,
+    SIFT_COMPAT_FSM_STRUCT_Q, SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PART_L1_COUNT, SIFT_COMPAT_PART_TAIL,
+    SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4,
+    SIFT_F23_PTAL_V2, SIFT_F23_SCOPE_NATIVE, SIFT_F24_LOGICAL_LINEAGE, SIFT_F25_COL_SYNOPSIS, SIFT_FORMAT2_MAJOR,
+    SIFT_META_TAIL_SYNOPSIS_MASK, SIFT_ROCOMPAT_FSM_ROOT_V2, SIFT_ROCOMPAT_META_INLINE, SIFT_ROCOMPAT_PREAGG_EXTREMA,
+    SiftMetaCommon,
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
 use sift_host::SiftError;
@@ -39,11 +38,7 @@ use crate::f2::storage::root::api::check_pg_st as check_pg;
 #[inline]
 const fn col_meta_size(m: &SiftColMetaPageData) -> usize {
     size_of::<SiftColMetaPageData>()
-        + if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
-            size_of::<SiftOwnerRoot>()
-        } else {
-            0
-        }
+        + if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 { size_of::<SiftOwnerRoot>() } else { 0 }
 }
 #[inline]
 const fn col_meta_base_size(m: &SiftColMetaPageData) -> usize {
@@ -51,11 +46,7 @@ const fn col_meta_base_size(m: &SiftColMetaPageData) -> usize {
 }
 #[inline]
 unsafe fn page_meta<'a>(page: *mut u8) -> &'a mut SiftColMetaPageData {
-    unsafe {
-        &mut *page
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftColMetaPageData>()
-    }
+    unsafe { &mut *page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>() }
 }
 #[inline]
 unsafe fn inline_hdr(page: *const u8) -> *const SiftMetaInlineHeader {
@@ -65,10 +56,7 @@ unsafe fn inline_hdr(page: *const u8) -> *const SiftMetaInlineHeader {
         data.add(m.inline_off as usize).cast()
     }
 }
-pub unsafe extern "C" fn sift_col_meta_shm(
-    rel: *mut HostRel,
-    m: *const SiftColMetaPageData,
-) -> CShmIndexMeta {
+pub unsafe extern "C" fn sift_col_meta_shm(rel: *mut HostRel, m: *const SiftColMetaPageData) -> CShmIndexMeta {
     unsafe {
         let mut c = leaf::RootRelLocator::default();
         leaf::f2r_rel_locator(rel, &mut c);
@@ -81,16 +69,8 @@ pub unsafe extern "C" fn sift_col_meta_shm(
             0
         };
         CShmIndexMeta {
-            locator: CRelFileLocator {
-                spc_oid: c.spc_oid,
-                db_oid: c.db_oid,
-                rel_number: c.rel_number,
-            },
-            state_flags: if c.temporary {
-                SIFT_SHM_SLOT_PRIVATE
-            } else {
-                0
-            },
+            locator: CRelFileLocator { spc_oid: c.spc_oid, db_oid: c.db_oid, rel_number: c.rel_number },
+            state_flags: if c.temporary { SIFT_SHM_SLOT_PRIVATE } else { 0 },
             manifest_version: mr.manifest_version,
             scope_dir_gen: mr.scope_dir_gen,
             partdir_root_blk: mr.partdir_root_blk,
@@ -120,27 +100,15 @@ pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostR
     c
 }
 pub unsafe extern "C" fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
-    crate::f2::manifest::pg_io::pg_call_res(rel, || unsafe {
-        meta_edit_inner(rel, MetaEdit::Probed { witness, xid })
-    });
+    crate::f2::manifest::pg_io::pg_call_res(rel, || unsafe { meta_edit_inner(rel, MetaEdit::Probed { witness, xid }) });
 }
-pub unsafe extern "C" fn sift_col_meta_note_failure(
-    rel: *mut HostRel,
-    err: *const sift_abi::PgErrorData,
-) {
+pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const sift_abi::PgErrorData) {
     let mut msg = [0u8; SIFT_COL_MAINT_ERR_LEN];
     let mut c = leaf::RootErrorNote::default();
     unsafe {
         leaf::f2r_error_note(err.cast(), msg.as_mut_ptr(), msg.len(), &mut c);
         crate::f2::manifest::pg_io::pg_call_res(rel, || {
-            meta_edit_inner(
-                rel,
-                MetaEdit::Failure {
-                    errcode: c.sqlstate,
-                    now_ts: c.ts,
-                    msg: &msg,
-                },
-            )
+            meta_edit_inner(rel, MetaEdit::Failure { errcode: c.sqlstate, now_ts: c.ts, msg: &msg })
         });
     }
 }
@@ -158,9 +126,7 @@ pub(crate) unsafe fn copy_inline_inner(
     unsafe {
         *inline_entries = ptr::null_mut();
         *n = 0;
-        let m = &*page
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftColMetaPageData>();
+        let m = &*page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
         if m.inline_len != 0 {
             let cnt = c_int::from((*inline_hdr(page)).n_inline_parts);
             *n = cnt;
@@ -177,17 +143,13 @@ pub unsafe extern "C" fn sift_col_meta_copy_inline(
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) {
-    crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || unsafe {
-        copy_inline_inner(page, inline_entries, n)
-    });
+    crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || unsafe { copy_inline_inner(page, inline_entries, n) });
 }
 pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionEntry, n: c_int) {
     unsafe {
         let m = page_meta(p0);
         let msz = col_meta_size(m);
-        let h = p0
-            .add(SIFT_PAGE_DATA_OFFSET + msz)
-            .cast::<SiftMetaInlineHeader>();
+        let h = p0.add(SIFT_PAGE_DATA_OFFSET + msz).cast::<SiftMetaInlineHeader>();
         let mut saved_tail = [0u8; SIFT_PAGE_PAYLOAD];
         let mut saved_len = 0usize;
         let old_base_end = col_meta_base_size(m);
@@ -208,8 +170,7 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
             m.inline_len = 0;
             sift_pg_base::guard::opt_slice_mut(
                 h.cast::<u8>(),
-                size_of::<SiftMetaInlineHeader>()
-                    + SIFT_META_INLINE_MAX_PARTS * size_of::<CSiftPartitionEntry>(),
+                size_of::<SiftMetaInlineHeader>() + SIFT_META_INLINE_MAX_PARTS * size_of::<CSiftPartitionEntry>(),
             )
             .fill(0);
             msz
@@ -230,11 +191,7 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
             };
             let dst_ents = h.cast::<u8>().add(size_of::<SiftMetaInlineHeader>());
             if nu > 0 {
-                sift_pg_base::guard::copy_opt(
-                    ents.cast::<u8>(),
-                    dst_ents,
-                    nu * size_of::<CSiftPartitionEntry>(),
-                );
+                sift_pg_base::guard::copy_opt(ents.cast::<u8>(), dst_ents, nu * size_of::<CSiftPartitionEntry>());
             }
             if nu < SIFT_META_INLINE_MAX_PARTS {
                 sift_pg_base::guard::opt_slice_mut(
@@ -244,17 +201,12 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
                 .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
             m.inline_off = msz as u16;
-            m.inline_len =
-                (size_of::<SiftMetaInlineHeader>() + nu * size_of::<CSiftPartitionEntry>()) as u16;
+            m.inline_len = (size_of::<SiftMetaInlineHeader>() + nu * size_of::<CSiftPartitionEntry>()) as u16;
             m.common.ro_compat_flags |= SIFT_ROCOMPAT_META_INLINE;
             (m.inline_off as usize) + (m.inline_len as usize)
         };
         if keep_col_syn && new_base_end + saved_len <= SIFT_PAGE_PAYLOAD {
-            sift_pg_base::guard::copy_opt(
-                saved_tail.as_ptr(),
-                p0.add(SIFT_PAGE_DATA_OFFSET + new_base_end),
-                saved_len,
-            );
+            sift_pg_base::guard::copy_opt(saved_tail.as_ptr(), p0.add(SIFT_PAGE_DATA_OFFSET + new_base_end), saved_len);
             m.common.compat_flags |= SIFT_F25_COL_SYNOPSIS;
             sift_rs_f2_meta_seal(p0, new_base_end + saved_len);
         } else {
@@ -309,9 +261,7 @@ unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: 
         };
         if a.am == SIFT_AM_COL || a.am == SIFT_AM_TABLE {
             m.common.compat_flags |= SIFT_COMPAT_PACK_OWNERS;
-            let oroot = p0
-                .add(SIFT_PAGE_DATA_OFFSET + size_of::<SiftColMetaPageData>())
-                .cast::<SiftOwnerRoot>();
+            let oroot = p0.add(SIFT_PAGE_DATA_OFFSET + size_of::<SiftColMetaPageData>()).cast::<SiftOwnerRoot>();
             *oroot = SiftOwnerRoot {
                 blk: INVALID_BLOCK_NUMBER,
                 layout: SIFT_OWNER_LAYOUT,
@@ -335,18 +285,11 @@ unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: 
         m.derived_link_blk = INVALID_BLOCK_NUMBER;
         m.tier_dir_blk = INVALID_BLOCK_NUMBER;
         m.jrnl_blk = INVALID_BLOCK_NUMBER;
-        let p1_ent = p1
-            .add(SIFT_PAGE_DATA_OFFSET + 24)
-            .cast::<CSiftPartitionEntry>();
+        let p1_ent = p1.add(SIFT_PAGE_DATA_OFFSET + 24).cast::<CSiftPartitionEntry>();
         sift_col_meta_set_inline(p0, p1_ent, 1);
     }
 }
-fn prepare_build_arg(
-    am: i32,
-    compat_flags: u64,
-    schema_hash: u32,
-    state_flags: u32,
-) -> BuildPagesArg {
+fn prepare_build_arg(am: i32, compat_flags: u64, schema_hash: u32, state_flags: u32) -> BuildPagesArg {
     let mut c = leaf::RootNewFormat::default();
     let mut eb = SiftErrBuf::default();
     let st = unsafe { leaf::f2r_new_format(am, &mut c, &mut eb) };
@@ -362,14 +305,7 @@ fn prepare_build_arg(
             }))
         });
     }
-    BuildPagesArg {
-        am,
-        compat_flags,
-        schema_hash,
-        state_flags,
-        minor: c.minor,
-        tail_backed: c.modern,
-    }
+    BuildPagesArg { am, compat_flags, schema_hash, state_flags, minor: c.minor, tail_backed: c.modern }
 }
 pub unsafe extern "C" fn sift_col_meta_init(
     rel: *mut HostRel,
@@ -380,11 +316,7 @@ pub unsafe extern "C" fn sift_col_meta_init(
 ) {
     let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
     crate::f2::manifest::pg_io::pg_call_res(rel, || {
-        crate::f2::storage::root::rel::meta_ops::meta_init_inner(
-            rel,
-            build_pages_cb,
-            (&raw const a).cast(),
-        )
+        crate::f2::storage::root::rel::meta_ops::meta_init_inner(rel, build_pages_cb, (&raw const a).cast())
     });
 }
 pub unsafe extern "C" fn sift_col_meta_init_fork(
@@ -397,15 +329,7 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        leaf::f2r_write_pages(
-            rel,
-            core::ptr::null_mut(),
-            0,
-            true,
-            build_pages_cb,
-            (&raw const a).cast(),
-            &mut eb,
-        )
+        leaf::f2r_write_pages(rel, core::ptr::null_mut(), 0, true, build_pages_cb, (&raw const a).cast(), &mut eb)
     };
     check_pg(st, &eb);
 }

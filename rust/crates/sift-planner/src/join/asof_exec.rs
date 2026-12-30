@@ -40,10 +40,7 @@ pub const ASOF_ACT_CLOSE_DONE: i32 = 10;
 /// Returns true iff `typid` is a supported 64-bit-ordered ASOF key/timestamp type.
 #[inline]
 pub const fn asof_type_ok(typid: u32) -> bool {
-    matches!(
-        typid,
-        OID_INT4 | OID_INT8 | OID_DATE | OID_TIMESTAMP | TIMESTAMPTZOID
-    )
+    matches!(typid, OID_INT4 | OID_INT8 | OID_DATE | OID_TIMESTAMP | TIMESTAMPTZOID)
 }
 
 /// Classifies B-tree operator strategies into `(ASOF_QUAL_*, SAC_*)`.
@@ -98,11 +95,7 @@ pub(crate) fn asof_dedup_fetch(
     fetch_dst: &mut [i16],
     fetch_at_dst: &mut [i32],
 ) -> i32 {
-    let nout = is_dim
-        .len()
-        .min(col_attno.len())
-        .min(fetch_dst.len())
-        .min(fetch_at_dst.len());
+    let nout = is_dim.len().min(col_attno.len()).min(fetch_dst.len()).min(fetch_at_dst.len());
     let mut nfetch = 0usize;
     for i in 0..nout {
         fetch_at_dst[i] = -1;
@@ -222,31 +215,18 @@ pub fn asof_scatter_row(
     dst_vals: &mut [u64],
     dst_nulls: &mut [bool],
 ) {
-    let n = is_dim
-        .len()
-        .min(col.len())
-        .min(fetch_at.len())
-        .min(dst_vals.len())
-        .min(dst_nulls.len());
+    let n = is_dim.len().min(col.len()).min(fetch_at.len()).min(dst_vals.len()).min(dst_nulls.len());
     for i in 0..n {
         if is_dim[i] {
             let fi = fetch_at[i] as usize;
             let is_null = !hit_found || dim_nulls.get(fi).copied().unwrap_or(true);
             dst_nulls[i] = is_null;
-            dst_vals[i] = if is_null {
-                0
-            } else {
-                dim_vals.get(fi).copied().unwrap_or(0)
-            };
+            dst_vals[i] = if is_null { 0 } else { dim_vals.get(fi).copied().unwrap_or(0) };
         } else {
             let ci = (col[i] - 1) as usize;
             let is_null = fact_nulls.get(ci).copied().unwrap_or(true);
             dst_nulls[i] = is_null;
-            dst_vals[i] = if is_null {
-                0
-            } else {
-                fact_vals.get(ci).copied().unwrap_or(0)
-            };
+            dst_vals[i] = if is_null { 0 } else { fact_vals.get(ci).copied().unwrap_or(0) };
         }
     }
 }
@@ -264,27 +244,15 @@ pub fn fact_cmp(
     bts_null: bool,
 ) -> Ordering {
     if ak_null != bk_null {
-        return if ak_null {
-            Ordering::Greater
-        } else {
-            Ordering::Less
-        };
+        return if ak_null { Ordering::Greater } else { Ordering::Less };
     }
     if !ak_null && ak != bk {
         return ak.cmp(&bk);
     }
     if ats_null != bts_null {
-        return if ats_null {
-            Ordering::Greater
-        } else {
-            Ordering::Less
-        };
+        return if ats_null { Ordering::Greater } else { Ordering::Less };
     }
-    if ats_null || ats == bts {
-        Ordering::Equal
-    } else {
-        ats.cmp(&bts)
-    }
+    if ats_null || ats == bts { Ordering::Equal } else { ats.cmp(&bts) }
 }
 
 #[repr(u8)]
@@ -338,12 +306,7 @@ impl AsofExecDriver {
             fact_eof: false,
             has_rest: false,
             need_probe_first: false,
-            stats: CSiftAsofStats {
-                fact_rows: 0,
-                dim_rows: 0,
-                dim_null_rows: 0,
-                matched: 0,
-            },
+            stats: CSiftAsofStats { fact_rows: 0, dim_rows: 0, dim_null_rows: 0, matched: 0 },
         }
     }
 
@@ -354,16 +317,8 @@ impl AsofExecDriver {
 
     fn record_in_order(&mut self, k: i64, knull: bool, ts: i64, tsnull: bool) -> bool {
         if self.have_prev
-            && fact_cmp(
-                self.prev_k,
-                self.prev_knull,
-                self.prev_ts,
-                self.prev_tsnull,
-                k,
-                knull,
-                ts,
-                tsnull,
-            ) == Ordering::Greater
+            && fact_cmp(self.prev_k, self.prev_knull, self.prev_ts, self.prev_tsnull, k, knull, ts, tsnull)
+                == Ordering::Greater
         {
             return false;
         }
@@ -395,11 +350,7 @@ impl AsofExecDriver {
 
     #[inline]
     pub const fn dir_label(dir: u32) -> &'static str {
-        if dir == SIFT_ASOF_BACKWARD {
-            "Backward"
-        } else {
-            "Forward"
-        }
+        if dir == SIFT_ASOF_BACKWARD { "Backward" } else { "Forward" }
     }
 
     fn finish_in_order(&mut self) -> i32 {
@@ -413,15 +364,7 @@ impl AsofExecDriver {
     }
 
     /// Unified event callback: `ev = 0 (first), 1 (pending), 2 (fact), 3 (sorted)`.
-    pub fn on_event(
-        &mut self,
-        ev: i32,
-        eof: bool,
-        k: i64,
-        knull: bool,
-        ts: i64,
-        tsnull: bool,
-    ) -> i32 {
+    pub fn on_event(&mut self, ev: i32, eof: bool, k: i64, knull: bool, ts: i64, tsnull: bool) -> i32 {
         match ev {
             0 => {
                 if eof {
@@ -498,14 +441,7 @@ impl AsofExecDriver {
                 }
                 if self.has_pending {
                     self.has_pending = false;
-                    return self.on_event(
-                        2,
-                        false,
-                        self.pend_k,
-                        self.pend_knull,
-                        self.pend_ts,
-                        self.pend_tsnull,
-                    );
+                    return self.on_event(2, false, self.pend_k, self.pend_knull, self.pend_ts, self.pend_tsnull);
                 }
                 if self.fact_eof {
                     return self.finish_in_order();

@@ -1,25 +1,25 @@
+pub use crate::abi::consts::{F_INT2EQ, F_INT4EQ, F_INT8EQ};
 use crate::guard::call_host;
 use crate::hooks::sift_distinct_f64_bits;
-use crate::plan::abi::star::{
-    CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR, star_period,
-};
+use crate::plan::abi::star::{CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR, star_period};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftGraceJoin;
 use crate::plan::bridge::support::{
-    err_sqlstate, in_parallel_worker, join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes,
-    join_dsm_claim_build, join_dsm_fields, join_dsm_has_error, join_dsm_init, join_dsm_is_shared,
-    join_dsm_publish, join_dsm_read_stats, join_dsm_set_error, sift_f2_tid, sift_f4_datum_wide,
-    sift_hash_budget, sift_stat_add,
+    err_sqlstate, in_parallel_worker, join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build,
+    join_dsm_fields, join_dsm_has_error, join_dsm_init, join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats,
+    join_dsm_set_error, sift_f2_tid, sift_f4_datum_wide, sift_hash_budget, sift_stat_add,
+};
+pub use crate::plan::consts::F_TEXTEQ;
+pub use crate::plan::consts::{
+    ACCESS_SHARE_LOCK_LONG as ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK_LONG as ROW_EXCLUSIVE_LOCK, UUID_LEN_ID as UUID_LEN,
 };
 use crate::plan::join::grace::{CSiftGraceStats, sift_rs_gjoin_build};
 use crate::plan::join::par::{
-    SiftRsJparBufAppendArgs, SiftRsJparNextRecArgs, sift_rs_jpar_atomic_max_u32,
-    sift_rs_jpar_atomic_max_u64, sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap,
-    sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
+    SiftRsJparBufAppendArgs, SiftRsJparNextRecArgs, sift_rs_jpar_atomic_max_u32, sift_rs_jpar_atomic_max_u64,
+    sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
 };
 use crate::plan::star::row::{
-    SiftRsStarNormPeriodArgs, sift_rs_star_cls_from_flags, sift_rs_star_norm_period,
-    sift_rs_star_shape_build,
+    SiftRsStarNormPeriodArgs, sift_rs_star_cls_from_flags, sift_rs_star_norm_period, sift_rs_star_shape_build,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -29,12 +29,9 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_base::pg::frame::global as pg_global;
-pub use sift_scope_plan::scope_scan_shell_wire_types::{CStarCell, F_DATE_EQ, F_TIMESTAMPTZ_EQ, F_TIMESTAMP_EQ, F_UUID_EQ, SIFT_STAT_WORKERS, SJPAR_ABORTED, SJPAR_LOCAL_FALLBACK, SJPAR_SHARED_READY};
-pub use crate::abi::consts::{F_INT2EQ, F_INT4EQ, F_INT8EQ};
-pub use crate::plan::consts::F_TEXTEQ;
-pub use crate::plan::consts::{
-    ACCESS_SHARE_LOCK_LONG as ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK_LONG as ROW_EXCLUSIVE_LOCK,
-    UUID_LEN_ID as UUID_LEN,
+pub use sift_scope_plan::scope_scan_shell_wire_types::{
+    CStarCell, F_DATE_EQ, F_TIMESTAMP_EQ, F_TIMESTAMPTZ_EQ, F_UUID_EQ, SIFT_STAT_WORKERS, SJPAR_ABORTED,
+    SJPAR_LOCAL_FALLBACK, SJPAR_SHARED_READY,
 };
 /* ---- 1. Parallel Hash Join DSM IPC ---- */
 #[derive(Copy, Clone, Debug)]
@@ -99,11 +96,7 @@ pub unsafe fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> u
     let budget = unsafe { sift_hash_budget() };
     hdr + sift_rs_jpar_buf_cap(est_build_bytes, budget, npart) as usize
 }
-pub unsafe fn sift_jpar_dsm_init(
-    coordinate: *mut sift_abi::PgNode,
-    est_build_bytes: u64,
-    nworkers: c_int,
-) {
+pub unsafe fn sift_jpar_dsm_init(coordinate: *mut sift_abi::PgNode, est_build_bytes: u64, nworkers: c_int) {
     let npart = (nworkers + 1).max(1) as u32;
     let cap = sift_rs_jpar_buf_cap(est_build_bytes, unsafe { sift_hash_budget() }, npart);
     let args = [cap, u64::from(npart)];
@@ -143,17 +136,11 @@ pub unsafe fn sift_jpar_detach(dsm: *mut sift_abi::PgNode, attached: *mut bool) 
     unsafe { *attached = false };
     crate::plan::bridge::support::pg_call(|| planner::barrier_detach(dsm));
 }
-pub unsafe fn sift_jpar_guard_push(
-    dsm: *mut sift_abi::PgNode,
-    attached: *mut bool,
-    is_builder: bool,
-) {
+pub unsafe fn sift_jpar_guard_push(dsm: *mut sift_abi::PgNode, attached: *mut bool, is_builder: bool) {
     let need_hook = JPAR_GUARDS.with(|g| !g.borrow().hooked);
     if need_hook {
         unsafe {
-            pg_global::result(|| {
-                planner::call_host(|e| planner::sift_pg_plan_shm_register_before_exit(e))
-            });
+            pg_global::result(|| planner::call_host(|e| planner::sift_pg_plan_shm_register_before_exit(e)));
         }
         JPAR_GUARDS.with(|g| g.borrow_mut().hooked = true);
     }
@@ -161,11 +148,7 @@ pub unsafe fn sift_jpar_guard_push(
         let mut g = g.borrow_mut();
         if g.depth < g.stack.len() {
             let idx = g.depth;
-            g.stack[idx] = JparGuard {
-                dsm,
-                attached,
-                is_builder,
-            };
+            g.stack[idx] = JparGuard { dsm, attached, is_builder };
             g.depth += 1;
         }
     });
@@ -212,11 +195,7 @@ pub unsafe fn sift_jpar_buf_append(
 }
 pub fn sift_jpar_publish(dsm: *mut sift_abi::PgNode, shared_ok: bool) {
     if !dsm.is_null() {
-        let flag = if shared_ok {
-            1usize as *const sift_abi::PgNode
-        } else {
-            ptr::null()
-        };
+        let flag = if shared_ok { 1usize as *const sift_abi::PgNode } else { ptr::null() };
         let _ = join_dsm_publish(dsm, flag);
     }
 }
@@ -231,8 +210,7 @@ pub unsafe fn sift_jpar_run_build(
     unsafe {
         let mut attached = false;
         let phase = sift_jpar_attach(dsm, &mut attached);
-        let claimed =
-            phase == 0 && !sift_jpar_has_error(dsm.cast_const()) && sift_jpar_try_claim_build(dsm);
+        let claimed = phase == 0 && !sift_jpar_has_error(dsm.cast_const()) && sift_jpar_try_claim_build(dsm);
         sift_jpar_guard_push(dsm, &mut attached, claimed);
         let body = (|| -> Result<u32, SiftError> {
             if claimed {
@@ -247,19 +225,13 @@ pub unsafe fn sift_jpar_run_build(
             }
             if phase == 0 {
                 let ev = jpar_barrier_event()?;
-                call_host(|e| {
-                    planner::sift_pg_plan_barrier_arrive_and_wait(dsm, u64::from(ev), e)
-                })?;
+                call_host(|e| planner::sift_pg_plan_barrier_arrive_and_wait(dsm, u64::from(ev), e))?;
             }
             let ready = join_dsm_is_shared(dsm.cast_const()) != 0;
             if join_dsm_has_error(dsm.cast_const()) != 0 {
                 return Ok(SJPAR_ABORTED);
             }
-            Ok(if ready {
-                SJPAR_SHARED_READY
-            } else {
-                SJPAR_LOCAL_FALLBACK
-            })
+            Ok(if ready { SJPAR_SHARED_READY } else { SJPAR_LOCAL_FALLBACK })
         })();
         match body {
             Err(e) => {
@@ -300,10 +272,7 @@ pub unsafe fn sift_jpar_run_build(
         Ok(())
     }
 }
-pub fn replay_into_impl(
-    dsm: *const sift_abi::PgNode,
-    gj: *mut CSiftGraceJoin,
-) -> Result<(), SiftError> {
+pub fn replay_into_impl(dsm: *const sift_abi::PgNode, gj: *mut CSiftGraceJoin) -> Result<(), SiftError> {
     unsafe {
         let mut info = [0u64; 10];
         let _ = join_dsm_fields(dsm, info.as_mut_ptr().cast());
@@ -336,11 +305,7 @@ pub fn replay_into_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_jpar_record_stats(
-    dsm: *mut sift_abi::PgNode,
-    st: *const CSiftGraceStats,
-    is_builder: bool,
-) {
+pub unsafe fn sift_jpar_record_stats(dsm: *mut sift_abi::PgNode, st: *const CSiftGraceStats, is_builder: bool) {
     if dsm.is_null() {
         return;
     }
@@ -389,14 +354,7 @@ pub struct CStarRead {
 pub fn star_type_info(typid: u32) -> Result<(bool, bool, u32, i16), SiftError> {
     let (mut n1, mut v1, mut v2, mut v3) = (0i64, 0u64, 0u64, 0u64);
     call_host(|e| unsafe {
-        planner::sift_pg_plan_agg_type_native(
-            &raw mut n1,
-            u64::from(typid),
-            &raw mut v1,
-            &raw mut v2,
-            &raw mut v3,
-            e,
-        )
+        planner::sift_pg_plan_agg_type_native(&raw mut n1, u64::from(typid), &raw mut v1, &raw mut v2, &raw mut v3, e)
     })?;
     Ok((v1 != 0, v2 != 0, v3 as u32, n1 as i16))
 }
@@ -427,17 +385,13 @@ pub fn put_cell_impl(
         }
         if is_key && c.typid == NUMERICOID {
             let (mut p1, mut len) = (ptr::null_mut(), 0u64);
-            call_host(|e| {
-                planner::sift_pg_plan_distinct_numeric_wire(&raw mut p1, v as u64, &raw mut len, e)
-            })?;
+            call_host(|e| planner::sift_pg_plan_distinct_numeric_wire(&raw mut p1, v as u64, &raw mut len, e))?;
             *p_out = p1.cast();
             *len_out = len as u32;
         } else if c.cls == SSC_STR && !c.native {
             if c.typlen == -1 {
                 let (mut p1, mut len) = (ptr::null_mut(), 0u64);
-                call_host(|e| {
-                    planner::sift_pg_plan_pg_detoast_datum(&raw mut p1, v as u64, &raw mut len, e)
-                })?;
+                call_host(|e| planner::sift_pg_plan_pg_detoast_datum(&raw mut p1, v as u64, &raw mut len, e))?;
                 *p_out = p1.cast();
                 *len_out = len as u32;
             } else {
@@ -449,16 +403,8 @@ pub fn put_cell_impl(
             *p_out = p1.cast();
             *len_out = len;
         } else if c.cls == SSC_F64 {
-            let f = if c.typid == FLOAT4OID {
-                sift_f4_datum_wide(v)
-            } else {
-                f64::from_bits(v as u64)
-            };
-            let bits = if is_key {
-                sift_distinct_f64_bits(f)
-            } else {
-                f.to_bits()
-            };
+            let f = if c.typid == FLOAT4OID { sift_f4_datum_wide(v) } else { f64::from_bits(v as u64) };
+            let bits = if is_key { sift_distinct_f64_bits(f) } else { f.to_bits() };
             *i_out = bits as i64;
         } else if is_key && date_to_ts {
             *i_out = crate::plan::abi::star::star_date_to_ts_key(v as i32);
@@ -481,17 +427,10 @@ pub unsafe extern "C" fn sift_star_put_cell(
 ) {
     crate::plan::bridge::support::pg_call(|| {
         let cell = unsafe { &*c };
-        put_cell_impl(
-            cell, v, isnull, is_key, date_to_ts, i_out, p_out, len_out, null_out,
-        )
+        put_cell_impl(cell, v, isnull, is_key, date_to_ts, i_out, p_out, len_out, null_out)
     });
 }
-pub fn shape_of_impl(
-    x: &CSiftAggExt,
-    d: usize,
-    budget: u64,
-    sh: *mut CSiftStarShape,
-) -> Result<(), SiftError> {
+pub fn shape_of_impl(x: &CSiftAggExt, d: usize, budget: u64, sh: *mut CSiftStarShape) -> Result<(), SiftError> {
     let xd = &x.dim[d];
     let mut kcls = [0u32; SIFT_STAR_MAX_KEYS];
     let mut pcls = [0u32; SIFT_STAR_MAX_PAY];
@@ -524,43 +463,21 @@ pub fn shape_of_impl(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_star_shape_of(
-    x: *const CSiftAggExt,
-    d: c_int,
-    budget: u64,
-    sh: *mut CSiftStarShape,
-) {
+pub unsafe extern "C" fn sift_star_shape_of(x: *const CSiftAggExt, d: c_int, budget: u64, sh: *mut CSiftStarShape) {
     crate::plan::bridge::support::pg_call(|| shape_of_impl(unsafe { &*x }, d as usize, budget, sh));
 }
-pub unsafe extern "C" fn sift_star_read_of(
-    x: *const CSiftAggExt,
-    d: c_int,
-    budget: u64,
-    rd: *mut CStarRead,
-) {
+pub unsafe extern "C" fn sift_star_read_of(x: *const CSiftAggExt, d: c_int, budget: u64, rd: *mut CStarRead) {
     crate::plan::bridge::support::pg_call(|| {
         let (ext, r) = unsafe { (&*x, &mut *rd) };
         let xd = &ext.dim[d as usize];
         shape_of_impl(ext, d as usize, budget, &mut r.shape)?;
         for k in 0..(xd.nkeys as usize) {
             let (nat, _, _, tl) = star_type_info(xd.ktype[k])?;
-            r.key[k] = CStarCell {
-                cls: r.shape.kcls[k],
-                typid: xd.ktype[k],
-                native: nat,
-                _pad0: 0,
-                typlen: tl,
-            };
+            r.key[k] = CStarCell { cls: r.shape.kcls[k], typid: xd.ktype[k], native: nat, _pad0: 0, typlen: tl };
         }
         for c in 0..(xd.npay as usize) {
             let (nat, _, _, tl) = star_type_info(xd.ptype[c])?;
-            r.pay[c] = CStarCell {
-                cls: r.shape.pcls[c],
-                typid: xd.ptype[c],
-                native: nat,
-                _pad0: 0,
-                typlen: tl,
-            };
+            r.pay[c] = CStarCell { cls: r.shape.pcls[c], typid: xd.ptype[c], native: nat, _pad0: 0, typlen: tl };
         }
         if star_period(xd.mode) {
             r.range_tc = planner::pg_try(|| unsafe {
@@ -590,10 +507,7 @@ pub unsafe extern "C" fn sift_star_take_row(
             let (xd, r, rw) = (&(*x).dim[d as usize], &*rd, &mut *row);
             let is_per = star_period(xd.mode);
             for k in 0..(xd.nkeys as usize) {
-                let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(
-                    slot.cast(),
-                    i64::from(xd.kcol[k]),
-                )?;
+                let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(slot.cast(), i64::from(xd.kcol[k]))?;
                 let (v, isnull) = (v_raw as usize, nl != 0);
                 if is_per {
                     let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
@@ -657,18 +571,11 @@ pub unsafe extern "C" fn sift_star_take_row(
                 return Ok(());
             }
             for c in 0..(xd.npay as usize) {
-                let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(
-                    slot.cast(),
-                    i64::from(xd.pcol[c]),
-                )?;
+                let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(slot.cast(), i64::from(xd.pcol[c]))?;
                 let (v, isnull) = (v_raw as usize, nl != 0);
                 if (xd.prow_ref & (1u32 << c)) != 0 {
                     rw.pay_null[c] = isnull;
-                    rw.pay_i[c] = if isnull {
-                        0
-                    } else {
-                        (sift_f2_tid(v as *const sift_abi::PgNode)) as i64
-                    };
+                    rw.pay_i[c] = if isnull { 0 } else { (sift_f2_tid(v as *const sift_abi::PgNode)) as i64 };
                     continue;
                 }
                 put_cell_impl(

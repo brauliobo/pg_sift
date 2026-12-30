@@ -1,14 +1,12 @@
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
 use crate::leaf::{
-    sift_r3_th_call_emit, sift_r3_th_restore_spilled_row, sift_r3_th_spill_drop,
-    sift_r3_th_spill_get, sift_r3_th_spill_level_part, sift_r3_th_spill_put_raw,
-    sift_r3_th_spill_rewind, sift_r3_th_store_min_tup,
+    sift_r3_th_call_emit, sift_r3_th_restore_spilled_row, sift_r3_th_spill_drop, sift_r3_th_spill_get,
+    sift_r3_th_spill_level_part, sift_r3_th_spill_put_raw, sift_r3_th_spill_rewind, sift_r3_th_store_min_tup,
 };
 use crate::two::hash::{
-    CTwoHash, HashRow, TWO_HASH_MAX_LEVEL, build_buckets, sift_r3_mcxt_reset,
-    sift_r3_th_spill_create, sift_r3_th_store_slot, sift_spill_free, sift_spill_nparts_of,
-    sift_spill_part_bytes, sift_spill_part_records, two_hash_next, two_hash_probe,
-    two_spill_nparts,
+    CTwoHash, HashRow, TWO_HASH_MAX_LEVEL, build_buckets, sift_r3_mcxt_reset, sift_r3_th_spill_create,
+    sift_r3_th_store_slot, sift_spill_free, sift_spill_nparts_of, sift_spill_part_bytes, sift_spill_part_records,
+    two_hash_next, two_hash_probe, two_spill_nparts,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -46,11 +44,7 @@ unsafe fn load_spilled_chunk(
                 + (len as usize)
                 + (h.nkeys as usize) * (size_of::<u64>() + size_of::<bool>())
                 + 4 * size_of::<i64>();
-            let grow = if h.nrows == cap {
-                (cap as usize) * size_of::<HashRow>()
-            } else {
-                0
-            };
+            let grow = if h.nrows == cap { (cap as usize) * size_of::<HashRow>() } else { 0 };
             if h.nrows > 0 && (h.bytes + bytes + grow) as u64 > h.budget {
                 *pending = true;
                 *pending_hash = hash;
@@ -59,8 +53,7 @@ unsafe fn load_spilled_chunk(
             }
             if h.nrows == cap {
                 cap *= 2;
-                h.row =
-                    pg_realloc_bytes(h.row.cast(), (cap as usize) * size_of::<HashRow>())?.cast();
+                h.row = pg_realloc_bytes(h.row.cast(), (cap as usize) * size_of::<HashRow>())?.cast();
             }
             let dst = h.row.add(h.nrows as usize);
             sift_r3_th_restore_spilled_row(h, hash, dst)?;
@@ -209,16 +202,7 @@ unsafe fn repartition_spilled_part(
             }
         };
         let res = (|| -> Result<(), SiftError> {
-            repartition_stream(
-                sp.cast(),
-                sp_sub.cast(),
-                p,
-                level,
-                nsub,
-                &mut h.buf,
-                &mut h.buf_cap,
-                ptr::null(),
-            )?;
+            repartition_stream(sp.cast(), sp_sub.cast(), p, level, nsub, &mut h.buf, &mut h.buf_cap, ptr::null())?;
             let (mut nonempty, mut only_q) = (0u32, 0u32);
             for q in 0..nsub {
                 if sift_spill_part_records(sp_sub.cast(), q) > 0 {
@@ -255,16 +239,7 @@ unsafe fn repartition_spilled_part(
                     }
                 }
             } else {
-                join_spilled_set(
-                    h,
-                    sp_sub.cast(),
-                    cell_sub.cast(),
-                    level + 1,
-                    cell_slot,
-                    none_slot,
-                    emit,
-                    arg,
-                )?;
+                join_spilled_set(h, sp_sub.cast(), cell_sub.cast(), level + 1, cell_slot, none_slot, emit, arg)?;
             }
             Ok(())
         })();
@@ -289,11 +264,7 @@ unsafe fn join_spilled_set(
         for p in 0..nparts {
             check_interrupts()?;
             let nsp = sift_spill_part_records(sp, p);
-            let ncell = if !cell_sp.is_null() {
-                sift_spill_part_records(cell_sp.cast(), p)
-            } else {
-                0
-            };
+            let ncell = if !cell_sp.is_null() { sift_spill_part_records(cell_sp.cast(), p) } else { 0 };
             if nsp == 0 {
                 sift_r3_th_spill_drop(sp, p);
                 if !cell_sp.is_null() {
@@ -312,9 +283,7 @@ unsafe fn join_spilled_set(
             if level < TWO_HASH_MAX_LEVEL && nsp > 1 {
                 let est = part_est_bytes(h, sp, p);
                 if est > h.budget {
-                    repartition_spilled_part(
-                        h, sp, cell_sp, p, level, est, cell_slot, none_slot, emit, arg,
-                    )?;
+                    repartition_spilled_part(h, sp, cell_sp, p, level, est, cell_slot, none_slot, emit, arg)?;
                     continue;
                 }
             }
@@ -336,16 +305,7 @@ pub unsafe extern "C" fn sift_rs_two_hash_join_spilled(
         let h = &mut *h_ptr;
         let (sp, csp) = (h.spill, h.cell_spill);
         crate::common::status(
-            join_spilled_set(
-                h,
-                sp.cast(),
-                csp.cast(),
-                0,
-                cell_slot.cast(),
-                none_slot.cast(),
-                emit,
-                arg,
-            ),
+            join_spilled_set(h, sp.cast(), csp.cast(), 0, cell_slot.cast(), none_slot.cast(), emit, arg),
             &mut *err,
         )
     }

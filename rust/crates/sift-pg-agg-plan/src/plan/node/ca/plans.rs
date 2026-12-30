@@ -213,14 +213,7 @@ request!(
     )
 );
 request!(
-    Ordering {
-        ordering: bool,
-        plan: Ptr,
-        columns: Ptr,
-        operators: Ptr,
-        collations: Ptr,
-        count: i32
-    } | a,
+    Ordering { ordering: bool, plan: Ptr, columns: Ptr, operators: Ptr, collations: Ptr, count: i32 } | a,
     _err | sift_ca_ordering(
         (&raw mut a.plan).cast(),
         &raw mut a.columns,
@@ -233,13 +226,7 @@ request!(
 pub fn target_info(mut op: u32, child: Ptr, att: i32) -> Result<(bool, u32), SiftError> {
     let (mut ok, mut typ) = (false, 0u32);
     unsafe {
-        sift_pg_base::host_result!(sift_ca_target(
-            &raw mut ok,
-            child.cast(),
-            att,
-            &raw mut op,
-            &raw mut typ
-        ))?;
+        sift_pg_base::host_result!(sift_ca_target(&raw mut ok, child.cast(), att, &raw mut op, &raw mut typ))?;
     }
     Ok((ok, typ))
 }
@@ -385,12 +372,7 @@ pub fn window_info(expr: Ptr) -> Result<(Ptr, u32, u32, u32, u32, i32, bool), Si
     })?;
     Ok((flt, o1, o2, o3, o4, loc, star))
 }
-pub fn quals(
-    flag0: bool,
-    mut a0: Ptr,
-    mut a1: Ptr,
-    mut a2: Ptr,
-) -> Result<(Ptr, Ptr, Ptr, Ptr), SiftError> {
+pub fn quals(flag0: bool, mut a0: Ptr, mut a1: Ptr, mut a2: Ptr) -> Result<(Ptr, Ptr, Ptr, Ptr), SiftError> {
     let (mut a3, mut a4, mut a5, mut a6) = (NULL, NULL, NULL, NULL);
     unsafe {
         sift_pg_base::host_result!(sift_ca_quals(
@@ -409,24 +391,11 @@ pub fn quals(
 pub fn expression(spec: Ptr, cx: Ptr, ps: Ptr, idx: i32) -> Result<Ptr, SiftError> {
     let mut out = NULL;
     unsafe {
-        sift_pg_base::host_result!(sift_ca_expression(
-            spec.cast(),
-            cx.cast(),
-            ps.cast(),
-            (&raw mut out).cast(),
-            idx
-        ))?;
+        sift_pg_base::host_result!(sift_ca_expression(spec.cast(), cx.cast(), ps.cast(), (&raw mut out).cast(), idx))?;
     }
     Ok(out)
 }
-pub fn eval(
-    mut flag0: bool,
-    a0: Ptr,
-    a1: Ptr,
-    a2: Ptr,
-    a3: Ptr,
-    idx: i32,
-) -> Result<(bool, Ptr), SiftError> {
+pub fn eval(mut flag0: bool, a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr, idx: i32) -> Result<(bool, Ptr), SiftError> {
     let mut out = NULL;
     unsafe {
         sift_pg_base::host_result!(sift_ca_eval(
@@ -441,23 +410,8 @@ pub fn eval(
     }
     Ok((flag0, out))
 }
-pub fn gen_info(
-    flag1: bool,
-    index0: i32,
-    arg0: Ptr,
-    arg1: Ptr,
-    oid5: u32,
-) -> Result<GenInfo, SiftError> {
-    GenInfo {
-        oid0: 8,
-        flag1,
-        index0,
-        arg0,
-        arg1,
-        oid5,
-        ..Default::default()
-    }
-    .run()
+pub fn gen_info(flag1: bool, index0: i32, arg0: Ptr, arg1: Ptr, oid5: u32) -> Result<GenInfo, SiftError> {
+    GenInfo { oid0: 8, flag1, index0, arg0, arg1, oid5, ..Default::default() }.run()
 }
 request!(
     GenInfo {

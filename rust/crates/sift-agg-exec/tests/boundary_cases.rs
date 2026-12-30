@@ -13,17 +13,8 @@ fn distinct_keys_roundtrip_across_bitmap_and_raw_boundaries() {
 
 #[test]
 fn spill_fanout_stays_bounded_for_maximum_budget() {
-    for (cap, expected) in [
-        (0, 0),
-        (1, 1),
-        (2, 2),
-        (3, 2),
-        (4, 4),
-        (7, 4),
-        (64, 64),
-        (1024, 1024),
-        (u32::MAX, 1 << 31),
-    ] {
+    for (cap, expected) in [(0, 0), (1, 1), (2, 2), (3, 2), (4, 4), (7, 4), (64, 64), (1024, 1024), (u32::MAX, 1 << 31)]
+    {
         assert_eq!(plan_distinct_nparts(u64::MAX, cap), expected);
     }
 }

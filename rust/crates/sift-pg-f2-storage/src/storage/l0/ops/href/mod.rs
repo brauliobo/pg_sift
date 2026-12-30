@@ -1,29 +1,22 @@
 use sift_abi::handles::SiftHrefIo;
 mod dir;
-use crate::c::{
-    sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get,
-};
+use crate::c::{sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get};
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
-use crate::f2::storage::l0::ops::hot::{
-    lock_range_impl, sift_r3_l0_hot_refs, sift_r3_l0_lock_busy, sift_r3_l0_settle,
-};
+use crate::f2::storage::l0::ops::hot::{lock_range_impl, sift_r3_l0_hot_refs, sift_r3_l0_lock_busy, sift_r3_l0_settle};
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
-use crate::f2::storage::l0::ops::shard_dir::{
-    CL0PageIO, CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir,
-};
+use crate::f2::storage::l0::ops::shard_dir::{CL0PageIO, CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_NOT_HOT,
-    SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC,
-    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR, SIFT_PT_L0_SLAB,
-    SIZEOF_L0_SLAB_HDR, sift_r3_l0_hot_is_dir_try, sift_r3_l0_part_lock_release,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_NOT_HOT, SIFT_L0_REFUSED,
+    SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED,
+    SIFT_L0_SLAB_SHARD_DIR, SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR, sift_r3_l0_hot_is_dir_try,
+    sift_r3_l0_part_lock_release,
 };
 use crate::f2::storage::l0::uniq::{CL0HeapRef, CRelFileLocator, SIFT_L0_HEAPREF_CAP};
 use crate::f2::storage::part::base::format_abi::{
-    sift_r3_pf_page_data, sift_r3_pf_page_expect_try, sift_r3_pf_page_get_used,
-    sift_r3_pf_page_layout_ok, sift_r3_pf_page_opaque_type, sift_r3_pf_page_seal,
-    sift_r3_pf_page_set_used, sift_r3_pf_page_sum_ok,
+    sift_r3_pf_page_data, sift_r3_pf_page_expect_try, sift_r3_pf_page_get_used, sift_r3_pf_page_layout_ok,
+    sift_r3_pf_page_opaque_type, sift_r3_pf_page_seal, sift_r3_pf_page_set_used, sift_r3_pf_page_sum_ok,
 };
 pub(crate) use crate::storage::l0::ops::href::dir::href_chain_read_impl;
 pub use crate::storage::l0::ops::href::dir::{
@@ -52,16 +45,12 @@ pub const SIFT_L0_NO_ROOM: c_int = 1;
 pub const SIFT_L0_MOVED: c_int = 2;
 pub use crate::f2::storage::l0::ops::pg::slab::{
     sift_r3_l0h_append_chain_try, sift_r3_l0h_append_deleting_try, sift_r3_l0h_gc_submit_href_try,
-    sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try, sift_r3_l0h_io_rdunlock,
-    sift_r3_l0h_io_rec_begin_try, sift_r3_l0h_io_rec_done_try, sift_r3_l0h_io_rec_page_try,
-    sift_r3_l0h_next_fxid, sift_r3_l0h_note_cold_href_flush, sift_r3_l0h_request_flush_try,
-    sift_r3_l0h_seal_if_full_try, sift_r3_l0h_spare_abort, sift_r3_l0h_spare_fill_try,
+    sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try, sift_r3_l0h_io_rdunlock, sift_r3_l0h_io_rec_begin_try,
+    sift_r3_l0h_io_rec_done_try, sift_r3_l0h_io_rec_page_try, sift_r3_l0h_next_fxid, sift_r3_l0h_note_cold_href_flush,
+    sift_r3_l0h_request_flush_try, sift_r3_l0h_seal_if_full_try, sift_r3_l0h_spare_abort, sift_r3_l0h_spare_fill_try,
     sift_r3_l0h_spare_release_try, sift_r3_l0h_xid_fxid_at,
 };
-pub(crate) unsafe fn sift_r3_l0h_slab_is_href_try(
-    rel: *mut HostRel,
-    blk: u32,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_l0h_slab_is_href_try(rel: *mut HostRel, blk: u32) -> Result<bool, sift_host::SiftError> {
     let mut buf = HostBuf::INVALID;
     unsafe {
         sift_pg_base::host_result!(sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, &mut buf))?;
@@ -84,14 +73,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_takes_try(
             sift_host_buf_release(&mut buf);
             return Ok(false);
         }
-        let exp = sift_r3_pf_page_expect_try(
-            rel,
-            buf.page.cast(),
-            tail,
-            SIFT_PT_L0_SLAB,
-            0,
-            part_id as u32,
-        );
+        let exp = sift_r3_pf_page_expect_try(rel, buf.page.cast(), tail, SIFT_PT_L0_SLAB, 0, part_id as u32);
         if let Err(e) = exp {
             sift_host_buf_release(&mut buf);
             return Err(e);
@@ -151,9 +133,7 @@ pub fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr> {
         }
         let rptr = sl.add(1).cast::<CL0HeapRef>();
         for r in sift_pg_base::guard::opt_slice(rptr, prows as usize) {
-            if r.ctid.ip_posid == 0
-                || (r.flags & !(SIFT_L0_HREF_MIDTXN | SIFT_L0_HREF_UPDATE_NEW)) != 0
-            {
+            if r.ctid.ip_posid == 0 || (r.flags & !(SIFT_L0_HREF_MIDTXN | SIFT_L0_HREF_UPDATE_NEW)) != 0 {
                 return Some(c"a reference has no address or a reserved flag");
             }
         }
@@ -258,8 +238,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
             let nfresh = if n <= room {
                 0usize
             } else {
-                ((n - room).div_ceil(SIFT_L0_HEAPREF_CAP as u32) as usize)
-                    .min(SIFT_L0_REC_PAGES - 1)
+                ((n - room).div_ceil(SIFT_L0_HEAPREF_CAP as u32) as usize).min(SIFT_L0_REC_PAGES - 1)
             };
             let mut fresh = [INVALID_BLOCK_NUMBER; SIFT_L0_REC_PAGES];
             for slot in &mut fresh[..nfresh] {

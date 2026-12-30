@@ -2,8 +2,8 @@
 //! element-key demotion, and shape eligibility predicates (`src/agg/join/shape.c`).
 
 use crate::join::shape_plan::{
-    SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_RANGE_ANTI, SAGG_J_RANGE_SEMI,
-    SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI,
+    SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_RANGE_ANTI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL,
+    SAGG_J_SEMI_EQUI,
 };
 
 /// Compact per-dimension key descriptor for hop-chasing `fact_probe_att`.
@@ -21,24 +21,14 @@ pub(crate) struct ProbeAttDim {
 }
 
 /// Resolves fact-table attribute numbers probed by each dimension (`guessed_keys` / `skew_keys`).
-pub(crate) fn resolve_fact_probe_atts(
-    fact_relid: u32,
-    dims: &[ProbeAttDim],
-    allow_range: bool,
-    atts_dst: &mut [i16],
-) {
+pub(crate) fn resolve_fact_probe_atts(fact_relid: u32, dims: &[ProbeAttDim], allow_range: bool, atts_dst: &mut [i16]) {
     let nd = dims.len().min(atts_dst.len());
     for (d, slot) in atts_dst.iter_mut().enumerate().take(nd) {
         let jd = &dims[d];
         let mode_ok = jd.mode == SAGG_J_INNER_EQUI
             || jd.mode == SAGG_J_SEMI_EQUI
             || (allow_range && (jd.mode == SAGG_J_RANGE_SMALL || jd.mode == SAGG_J_RANGE_SEMI));
-        if !mode_ok
-            || (allow_range && !jd.has_rel)
-            || jd.nkeys != 1
-            || jd.has_kexpr0
-            || jd.probe0_varno == 0
-        {
+        if !mode_ok || (allow_range && !jd.has_rel) || jd.nkeys != 1 || jd.has_kexpr0 || jd.probe0_varno == 0 {
             *slot = 0;
             continue;
         }
@@ -129,11 +119,7 @@ pub fn dim_load_cost(
     cpu_operator_cost: f64,
 ) -> f64 {
     let exist = is_existence_dim(mode, nkeys, has_on);
-    let cross = if nkeys == 0 && !exist {
-        fact_rows * path_rows * cpu_operator_cost * 2.0
-    } else {
-        0.0
-    };
+    let cross = if nkeys == 0 && !exist { fact_rows * path_rows * cpu_operator_cost * 2.0 } else { 0.0 };
     let load_rows = if exist { path_rows.min(1.0) } else { path_rows };
     read_cost + load_rows * cpu_operator_cost * 2.0 + cross
 }
@@ -159,11 +145,7 @@ pub fn dim_lookup_cost(
     cpu_tuple_cost: f64,
     cpu_operator_cost: f64,
 ) -> f64 {
-    let kept = if has_elem && !semi {
-        input_rows / elem_tuples.max(1.0)
-    } else {
-        input_rows
-    };
+    let kept = if has_elem && !semi { input_rows / elem_tuples.max(1.0) } else { input_rows };
     let exist = is_existence_dim(mode, nkeys, has_on);
     let probes = if only_marks { fact_rows } else { kept };
     let pairs = if nkeys == 0 {
@@ -172,19 +154,8 @@ pub fn dim_lookup_cost(
         let denom = cond_selectivity.max(probes / most_pairs);
         (probes / denom).max(probes)
     };
-    let mut total = dim_load_cost(
-        mode,
-        nkeys,
-        has_on,
-        fact_rows,
-        path_rows,
-        dim_read_cost,
-        cpu_operator_cost,
-    ) + if exist {
-        0.0
-    } else {
-        probes * cpu_operator_cost
-    };
+    let mut total = dim_load_cost(mode, nkeys, has_on, fact_rows, path_rows, dim_read_cost, cpu_operator_cost)
+        + if exist { 0.0 } else { probes * cpu_operator_cost };
     if has_on || has_resid_or_splits {
         total += pairs * (cpu_tuple_cost + on_per_tuple + resid_per_tuple);
     }
@@ -310,17 +281,9 @@ pub fn elem_keys_late_demote_mask(
     if mode != SAGG_J_INNER_EQUI || lateral || !elem_raises || !has_non_elem_qual || nkeys <= 0 {
         return 0;
     }
-    let all_mask = if nkeys >= 32 {
-        u32::MAX
-    } else {
-        (1u32 << (nkeys as u32)) - 1
-    };
+    let all_mask = if nkeys >= 32 { u32::MAX } else { (1u32 << (nkeys as u32)) - 1 };
     let masked = elem_key_mask & all_mask;
-    if masked == 0 || masked == all_mask {
-        0
-    } else {
-        masked
-    }
+    if masked == 0 || masked == all_mask { 0 } else { masked }
 }
 
 /// Checks `rows_dim_ok` / `sift_agg_join_rows_shape_ok` across all dimensions.
@@ -334,17 +297,10 @@ pub fn rows_shape_ok(
     if has_resid {
         return false;
     }
-    let n = modes
-        .len()
-        .min(has_key_relid.len())
-        .min(has_on.len())
-        .min(unique_on_keys.len());
+    let n = modes.len().min(has_key_relid.len()).min(has_on.len()).min(unique_on_keys.len());
     for i in 0..n {
         let mode = modes[i];
-        let filters = matches!(
-            mode,
-            SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI
-        );
+        let filters = matches!(mode, SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI);
         let ok = filters
             || ((mode == SAGG_J_INNER_EQUI || mode == SAGG_J_LEFT_EQUI)
                 && has_key_relid[i]

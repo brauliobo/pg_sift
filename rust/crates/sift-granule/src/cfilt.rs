@@ -64,47 +64,19 @@ pub struct CfTest<'a> {
 
 impl<'a> CfTest<'a> {
     pub const fn none() -> Self {
-        Self {
-            kind: CfKind::None,
-            lo: 0,
-            hi: -1,
-            set: &[],
-            member: &[],
-            nmember: 0,
-        }
+        Self { kind: CfKind::None, lo: 0, hi: -1, set: &[], member: &[], nmember: 0 }
     }
 
     pub const fn all() -> Self {
-        Self {
-            kind: CfKind::All,
-            lo: i64::MIN,
-            hi: i64::MAX,
-            set: &[],
-            member: &[],
-            nmember: 0,
-        }
+        Self { kind: CfKind::All, lo: i64::MIN, hi: i64::MAX, set: &[], member: &[], nmember: 0 }
     }
 
     pub const fn range(lo: i64, hi: i64) -> Self {
-        Self {
-            kind: CfKind::Range,
-            lo,
-            hi,
-            set: &[],
-            member: &[],
-            nmember: 0,
-        }
+        Self { kind: CfKind::Range, lo, hi, set: &[], member: &[], nmember: 0 }
     }
 
     pub const fn member(bits: &'a [u64], nmember: u32) -> Self {
-        Self {
-            kind: CfKind::Member,
-            lo: 0,
-            hi: 0,
-            set: &[],
-            member: bits,
-            nmember,
-        }
+        Self { kind: CfKind::Member, lo: 0, hi: 0, set: &[], member: bits, nmember }
     }
 
     /// Evaluates the predicate on one scalar key (`sift_cf_test_value`).
@@ -164,11 +136,7 @@ pub fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: usize) -> CfResult 
     let mut lcnt = 0usize;
     for (w, slot) in out.iter_mut().take(nw).enumerate() {
         if let Some(l) = live {
-            let lw = if w + 1 == nw && (n & 63) != 0 {
-                l[w] & ((1u64 << (n & 63)) - 1)
-            } else {
-                l[w]
-            };
+            let lw = if w + 1 == nw && (n & 63) != 0 { l[w] & ((1u64 << (n & 63)) - 1) } else { l[w] };
             *slot &= lw;
             lcnt += lw.count_ones() as usize;
         }
@@ -426,11 +394,7 @@ pub fn filter_cc_live(
     if n == 0 {
         return Ok(CfResult::False);
     }
-    let bnd = CfBounds {
-        known: true,
-        vmin: cc.min(),
-        vmax: cc.max(),
-    };
+    let bnd = CfBounds { known: true, vmin: cc.min(), vmax: cc.max() };
     let bv = bounds_verdict(t, bnd);
     if bv != CfResult::Bits {
         return Ok(bv);
@@ -464,11 +428,7 @@ pub fn filter_cc_live(
             let hi = t.set.partition_point(|&v| v <= cc.max());
             let pruned = &t.set[lo..hi];
             if pruned.is_empty() {
-                return Ok(if t.kind == CfKind::Set {
-                    CfResult::False
-                } else {
-                    CfResult::True
-                });
+                return Ok(if t.kind == CfKind::Set { CfResult::False } else { CfResult::True });
             }
             if pruned.len() == 1 {
                 if let Some(st) = stats {

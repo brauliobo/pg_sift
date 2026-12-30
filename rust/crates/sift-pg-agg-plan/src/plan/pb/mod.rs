@@ -71,11 +71,7 @@ pub fn pg_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
 }
 #[inline]
 pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if zero {
-        pg::alloc_zero(sz as u64)
-    } else {
-        pg::alloc(sz as u64)
-    }
+    if zero { pg::alloc_zero(sz as u64) } else { pg::alloc(sz as u64) }
 }
 #[inline]
 pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
@@ -104,9 +100,7 @@ fn walk_query_tree(
         let tag = node_tag(node.cast_const());
         match visit(node, tag)? {
             WalkCtrl::Recurse if tag == PB_TAG_QUERY => {
-                let hit = walk_query(node, flags as u64, false, &mut |child| {
-                    step(child, flags, visit)
-                })?;
+                let hit = walk_query(node, flags as u64, false, &mut |child| step(child, flags, visit))?;
                 Ok(if hit { WalkCtrl::Stop } else { WalkCtrl::Skip })
             }
             ctrl => Ok(ctrl),
@@ -122,11 +116,7 @@ pub fn pg_expr_walk(
         return Ok(hit);
     }
     let mut ctx = PlannerWalkContext { f };
-    Ok(pg::walk_expr(
-        node,
-        run::ap_pb_walk_tramp as *mut sift_abi::PgNode,
-        (&raw mut ctx).cast(),
-    )? != 0)
+    Ok(pg::walk_expr(node, run::ap_pb_walk_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast())? != 0)
 }
 pub fn pg_query_walk(
     q: *mut sift_abi::PgNode,
@@ -134,23 +124,14 @@ pub fn pg_query_walk(
     f: &mut dyn FnMut(*mut sift_abi::PgNode) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let mut ctx = PlannerWalkContext { f };
-    Ok(pg::walk_query(
-        q,
-        run::ap_pb_walk_tramp as *mut sift_abi::PgNode,
-        (&raw mut ctx).cast(),
-        flags,
-    )? != 0)
+    Ok(pg::walk_query(q, run::ap_pb_walk_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast(), flags)? != 0)
 }
 pub fn pg_expr_mut(
     node: *mut sift_abi::PgNode,
     f: &mut dyn FnMut(*mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError>,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ctx = MutCtx { f };
-    pg::mutate_expr(
-        node,
-        run::ap_pb_mut_tramp as *mut sift_abi::PgNode,
-        (&raw mut ctx).cast(),
-    )
+    pg::mutate_expr(node, run::ap_pb_mut_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast())
 }
 pub unsafe fn sift_rs_pb_walk_step(
     ctx: *mut sift_abi::PgNode,

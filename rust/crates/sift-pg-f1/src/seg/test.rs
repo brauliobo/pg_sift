@@ -1,14 +1,10 @@
 use crate::abi::bm::{
-    SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SIFT_CPOINT_RECLEN,
-    SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
-    sift_r3_mcxt_current, sift_r3_mcxt_delete,
+    SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SIFT_CPOINT_RECLEN, SIFT_SEC_DICT,
+    SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
 };
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::core::seg_read_impl;
-use crate::seg::{
-    SIFT_CRUN_HDR, SIFT_CSET_HDR, SiftColSegmentC, seg_corrupt, seg_sec_ref,
-    sift_r3_seg_points_read,
-};
+use crate::seg::{SIFT_CRUN_HDR, SIFT_CSET_HDR, SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_points_read};
 use crate::table::col::ktab::sift_ktab_decode;
 use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
@@ -53,15 +49,12 @@ unsafe fn test_sets_like_span(
             TestSpanKind::Runs => (SIFT_COL_FORMAT_RUNS, 5, 6),
             TestSpanKind::Sets => (SIFT_COL_FORMAT_SETS, 3, 2),
         };
-        let Some((base_off, sec_len, ncols)) =
-            crate::seg::sets::pagg_sub_span(seg, min_fmt, min_ver, slot_off)?
-        else {
+        let Some((base_off, sec_len, ncols)) = crate::seg::sets::pagg_sub_span(seg, min_fmt, min_ver, slot_off)? else {
             *out = false;
             return Ok(());
         };
         let s = &*seg;
-        let rel_off =
-            base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64));
+        let rel_off = base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64));
         let sh: SetsHeaderC = crate::seg::sets::seg_read_struct(seg, base_off)?;
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, true).cast();
         let hdr_len = size_of::<SetsHeaderC>() + (sh.nleaves as usize) * size_of::<SetsLeafC>();
@@ -82,14 +75,7 @@ unsafe fn test_sets_like_span(
             for u in 0..s.nsb {
                 match kind {
                     TestSpanKind::Runs => {
-                        let mut r = SiftCRunC {
-                            kind: 0,
-                            width: 0,
-                            n: 0,
-                            nvals: 0,
-                            nnull: 0,
-                            heads: 0,
-                        };
+                        let mut r = SiftCRunC { kind: 0, width: 0, n: 0, nvals: 0, nnull: 0, heads: 0 };
                         let mut at = 0u64;
                         if crate::seg::sets::cseg_run_impl(seg, ci, u, &mut r, &mut at)? {
                             sift_pg_base::zero::fill_bytes(
@@ -103,15 +89,9 @@ unsafe fn test_sets_like_span(
                         let mut blen = 0u32;
                         let blob = crate::seg::sets::cseg_set_impl(seg, ci, u, &mut blen)?;
                         if !blob.is_null() {
-                            let o: u64 = crate::seg::sets::seg_read_struct(
-                                seg,
-                                base_off + (dir as u64) + u64::from(u) * 8,
-                            )?;
-                            sift_pg_base::zero::fill_bytes(
-                                map.add(dir + dir_bytes + (o as usize)),
-                                2,
-                                SIFT_CSET_HDR,
-                            );
+                            let o: u64 =
+                                crate::seg::sets::seg_read_struct(seg, base_off + (dir as u64) + u64::from(u) * 8)?;
+                            sift_pg_base::zero::fill_bytes(map.add(dir + dir_bytes + (o as usize)), 2, SIFT_CSET_HDR);
                         }
                     }
                 }
@@ -179,9 +159,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
                     &mut d as *mut SiftCHistDimC,
                 );
                 if n == 0 {
-                    return Err(seg_corrupt(format!(
-                        "The key table at {at} of the section is malformed."
-                    )));
+                    return Err(seg_corrupt(format!("The key table at {at} of the section is malformed.")));
                 }
                 sift_pg_base::zero::fill_bytes(map.add(at), 2, 16);
                 at += n as usize;
@@ -216,34 +194,19 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         let sec = seg_sec_ref(s, SIFT_SEC_DICT);
         let dict_end = (*s.priv_ptr).dict_end;
         let (base_off, sec_len) = (sec.off + dict_end, sec.len - dict_end);
-        let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT {
-            sec_len - 2 * 16
-        } else {
-            0
-        };
+        let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT { sec_len - 2 * 16 } else { 0 };
         let mut hdr = [0u32; 4];
         seg_read_impl(seg, base_off + hat, 16, hdr.as_mut_ptr().cast())?;
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, true).cast();
-        let rec_off = if hat > 0 {
-            hat - u64::from(hdr[2] + hdr[3]) * SIFT_CPOINT_RECLEN
-        } else {
-            16
-        };
+        let rec_off = if hat > 0 { hat - u64::from(hdr[2] + hdr[3]) * SIFT_CPOINT_RECLEN } else { 16 };
         sift_pg_base::zero::fill_bytes(map.add(hat as usize), 2, 16);
-        sift_pg_base::zero::fill_bytes(
-            map.add(rec_off as usize),
-            2,
-            (hdr[2] as usize) * (SIFT_CPOINT_RECLEN as usize),
-        );
+        sift_pg_base::zero::fill_bytes(map.add(rec_off as usize), 2, (hdr[2] as usize) * (SIFT_CPOINT_RECLEN as usize));
         sift_pg_base::zero::fill_bytes(map.add((sec_len as usize) - 16), 2, 16);
         let ncols = (*s.schema).ncols as usize;
         for p in sift_pg_base::guard::opt_slice(pl, ncols) {
             if p.nslots > 0 {
-                let bytes = if p.packed {
-                    (p.words as usize) * 4
-                } else {
-                    (p.nslots as usize) * 8 + (p.words as usize) * 4
-                };
+                let bytes =
+                    if p.packed { (p.words as usize) * 4 } else { (p.nslots as usize) * 8 + (p.words as usize) * 4 };
                 sift_pg_base::zero::fill_bytes(map.add((p.at - base_off) as usize), 1, bytes);
             }
         }

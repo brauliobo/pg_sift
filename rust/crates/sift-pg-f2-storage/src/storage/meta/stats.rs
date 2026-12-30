@@ -1,18 +1,19 @@
 use crate::f2::storage::common::{host_palloc, host_pfree};
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::meta::mstats::{
-    SiftMStatsC, SiftMStatsNdv, sift_mstats_col_ndv, sift_mstats_ndv_estimate,
-    sift_mstats_ndv_merge, sift_mstats_open,
+    SiftMStatsC, SiftMStatsNdv, sift_mstats_col_ndv, sift_mstats_ndv_estimate, sift_mstats_ndv_merge, sift_mstats_open,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
-    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
-    SIFT_COL_CMP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN,
+    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
-pub use sift_f2_part::meta_stats_abi_types::{PredicateShape, SIFT_COLSTATS_HAS_NULLS, SIFT_COLSTAT_ALL_NULL, SIFT_COLSTAT_NDV_EXACT, SIFT_COL_STATS_MAGIC, SIFT_COL_STATS_VERSION, SIFT_NDV_REGISTERS, SiftColStatsHdr, SiftNdvSketch, SiftPartColStat};
+pub use sift_f2_part::meta_stats_abi_types::{
+    PredicateShape, SIFT_COL_STATS_MAGIC, SIFT_COL_STATS_VERSION, SIFT_COLSTAT_ALL_NULL, SIFT_COLSTAT_NDV_EXACT,
+    SIFT_COLSTATS_HAS_NULLS, SIFT_NDV_REGISTERS, SiftColStatsHdr, SiftNdvSketch, SiftPartColStat,
+};
 const ENC_TRACK: usize = 16;
 /// C-ABI mirror of `SiftColStats` in `src/col/f2/portable.h`.
 #[repr(C)]
@@ -98,8 +99,7 @@ pub unsafe extern "C" fn sift_col_stats_open(
             return c"the column statistics have flags this build does not know".as_ptr();
         }
         if hdr.ncols != ncols || hdr.ngranules != ngranules {
-            return c"the column statistics are of another schema or part than the one read"
-                .as_ptr();
+            return c"the column statistics are of another schema or part than the one read".as_ptr();
         }
         let has_nulls = (hdr.flags & SIFT_COLSTATS_HAS_NULLS) != 0;
         if len != sift_col_stats_size(hdr.ncols, has_nulls) {
@@ -114,14 +114,7 @@ pub unsafe extern "C" fn sift_col_stats_open(
                 } else {
                     ptr::null()
                 };
-                ptr::write(
-                    cs,
-                    SiftColStatsC {
-                        hdr: blob.cast::<SiftColStatsHdr>(),
-                        recs,
-                        nulls,
-                    },
-                );
+                ptr::write(cs, SiftColStatsC { hdr: blob.cast::<SiftColStatsHdr>(), recs, nulls });
             }
         }
         ptr::null()
@@ -132,9 +125,7 @@ pub unsafe fn sift_col_stats_get(cs: &SiftColStatsC, c: i32) -> SiftPartColStat 
         return SiftPartColStat::default();
     }
     unsafe {
-        let p = (*cs)
-            .recs
-            .add((c as usize) * core::mem::size_of::<SiftPartColStat>());
+        let p = (*cs).recs.add((c as usize) * core::mem::size_of::<SiftPartColStat>());
         ptr::read_unaligned(p.cast::<SiftPartColStat>())
     }
 }
@@ -144,11 +135,7 @@ pub unsafe fn sift_col_stats_nulls(cs: &SiftColStatsC, c: i32) -> u64 {
     }
     unsafe {
         let nulls = cs.nulls;
-        if nulls.is_null() {
-            0
-        } else {
-            ptr::read_unaligned(nulls.add((c as usize) * 8).cast::<u64>())
-        }
+        if nulls.is_null() { 0 } else { ptr::read_unaligned(nulls.add((c as usize) * 8).cast::<u64>()) }
     }
 }
 pub unsafe fn sift_ndv_add_i64(s: *mut SiftNdvSketch, v: i64) {
@@ -163,11 +150,7 @@ pub(crate) unsafe fn sift_ndv_add_bytes(s: *mut SiftNdvSketch, p: *const u8, len
         if s.is_null() || (len > 0 && p.is_null()) {
             return;
         }
-        let bytes = if len == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(p, len as usize)
-        };
+        let bytes = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(p, len as usize) };
         let mut h = 0xCBF2_9CE4_8422_2325u64;
         for &b in bytes {
             h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
@@ -178,8 +161,7 @@ pub(crate) unsafe fn sift_ndv_add_bytes(s: *mut SiftNdvSketch, p: *const u8, len
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBuilder {
     unsafe {
-        let b = host_palloc(core::mem::size_of::<SiftColStatsBuilder>(), true)
-            .cast::<SiftColStatsBuilder>();
+        let b = host_palloc(core::mem::size_of::<SiftColStatsBuilder>(), true).cast::<SiftColStatsBuilder>();
         if b.is_null() {
             return ptr::null_mut();
         }
@@ -223,16 +205,10 @@ fn enc_add(a: &mut ColAcc, enc: u16, bytes: u32) {
         }
     }
     if n < ENC_TRACK {
-        a.enc[n] = EncBytes {
-            enc,
-            bytes: u64::from(bytes),
-        };
+        a.enc[n] = EncBytes { enc, bytes: u64::from(bytes) };
         a.nenc += 1;
     } else {
-        a.enc[light] = EncBytes {
-            enc,
-            bytes: a.enc[light].bytes + u64::from(bytes),
-        };
+        a.enc[light] = EncBytes { enc, bytes: a.enc[light].bytes + u64::from(bytes) };
     }
 }
 pub unsafe fn sift_col_stats_granule(
@@ -256,33 +232,21 @@ pub unsafe fn sift_col_stats_granule(
     }
     enc_add(a, enc, chunk_bytes);
 }
-pub unsafe fn sift_col_stats_finish(
-    b: *mut SiftColStatsBuilder,
-    ngranules: u32,
-    len: *mut u64,
-) -> *mut c_void {
+pub unsafe fn sift_col_stats_finish(b: *mut SiftColStatsBuilder, ngranules: u32, len: *mut u64) -> *mut c_void {
     unsafe {
         if b.is_null() {
             sift_pg_base::guard::write_opt(len, 0);
             return ptr::null_mut();
         }
         let ncols = (*b).ncols;
-        let cols = if ncols == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice((*b).col, usize::from(ncols))
-        };
+        let cols = if ncols == 0 { &[][..] } else { sift_pg_base::guard::opt_slice((*b).col, usize::from(ncols)) };
         let has_nulls = cols.iter().any(|a| a.nulls > 0);
         let hdr = SiftColStatsHdr {
             magic: SIFT_COL_STATS_MAGIC,
             version: SIFT_COL_STATS_VERSION,
             ncols,
             ngranules,
-            flags: if has_nulls {
-                SIFT_COLSTATS_HAS_NULLS
-            } else {
-                0
-            },
+            flags: if has_nulls { SIFT_COLSTATS_HAS_NULLS } else { 0 },
         };
         let size = sift_col_stats_size(ncols, has_nulls);
         let out = host_palloc(size as usize, true);
@@ -292,11 +256,7 @@ pub unsafe fn sift_col_stats_finish(
             let nulls = recs.add(usize::from(ncols) * core::mem::size_of::<SiftPartColStat>());
             for (c, a) in cols.iter().enumerate() {
                 let nonnull = a.rows - a.nulls;
-                let ndv = if a.exact {
-                    u64::from(a.exact_ndv)
-                } else {
-                    ndv_estimate(&a.ndv)
-                };
+                let ndv = if a.exact { u64::from(a.exact_ndv) } else { ndv_estimate(&a.ndv) };
                 let mut best = 0usize;
                 for i in 1..(a.nenc as usize) {
                     if a.enc[i].bytes > a.enc[best].bytes {
@@ -304,25 +264,13 @@ pub unsafe fn sift_col_stats_finish(
                     }
                 }
                 let dominant_enc = if a.nenc > 0 { a.enc[best].enc } else { 0 };
-                let est_ndv = ndv
-                    .max(if nonnull > 0 { 1 } else { 0 })
-                    .min(nonnull.min(u64::from(u32::MAX))) as u32;
-                let flags = (if a.rows > 0 && a.nulls == a.rows {
-                    SIFT_COLSTAT_ALL_NULL
-                } else {
-                    0
-                }) | if a.exact { SIFT_COLSTAT_NDV_EXACT } else { 0 };
-                let st = SiftPartColStat {
-                    total_bytes: a.bytes,
-                    est_ndv,
-                    dominant_enc,
-                    flags,
-                    chunks: a.chunks,
-                    pad: 0,
-                };
+                let est_ndv = ndv.max(if nonnull > 0 { 1 } else { 0 }).min(nonnull.min(u64::from(u32::MAX))) as u32;
+                let flags = (if a.rows > 0 && a.nulls == a.rows { SIFT_COLSTAT_ALL_NULL } else { 0 })
+                    | if a.exact { SIFT_COLSTAT_NDV_EXACT } else { 0 };
+                let st =
+                    SiftPartColStat { total_bytes: a.bytes, est_ndv, dominant_enc, flags, chunks: a.chunks, pad: 0 };
                 ptr::write_unaligned(
-                    recs.add(c * core::mem::size_of::<SiftPartColStat>())
-                        .cast::<SiftPartColStat>(),
+                    recs.add(c * core::mem::size_of::<SiftPartColStat>()).cast::<SiftPartColStat>(),
                     st,
                 );
                 if has_nulls {
@@ -425,9 +373,7 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
                 }
                 let est = sift_mstats_ndv_estimate(&mndv[c]);
                 if est > 0 {
-                    acc_recs[c].est_ndv = est
-                        .max(u64::from(acc_recs[c].est_ndv))
-                        .min(u64::from(u32::MAX)) as u32;
+                    acc_recs[c].est_ndv = est.max(u64::from(acc_recs[c].est_ndv)).min(u64::from(u32::MAX)) as u32;
                 }
             }
         }
@@ -448,8 +394,7 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
         let nulls = recs.add(nc * core::mem::size_of::<SiftPartColStat>());
         for c in 0..nc {
             ptr::write_unaligned(
-                recs.add(c * core::mem::size_of::<SiftPartColStat>())
-                    .cast::<SiftPartColStat>(),
+                recs.add(c * core::mem::size_of::<SiftPartColStat>()).cast::<SiftPartColStat>(),
                 acc_recs[c],
             );
             ptr::write_unaligned(nulls.add(c * 8).cast::<u64>(), acc_nulls[c]);
@@ -483,18 +428,10 @@ pub fn sift_col_stats_pass_prior(
     shape: PredicateShape,
     nvals: i32,
 ) -> f64 {
-    let null_frac = if nrows > 0 {
-        (nnull as f64) / (nrows as f64)
-    } else {
-        0.0
-    };
+    let null_frac = if nrows > 0 { (nnull as f64) / (nrows as f64) } else { 0.0 };
     let ndv = f64::from(s.est_ndv).max(1.0);
     if (s.flags & SIFT_COLSTAT_ALL_NULL) != 0 {
-        return if shape == PredicateShape::IsNull {
-            0.99
-        } else {
-            0.001
-        };
+        return if shape == PredicateShape::IsNull { 0.99 } else { 0.001 };
     }
     match shape {
         PredicateShape::Equality => clamp_pass(f64::from(nvals.max(1)) / ndv * (1.0 - null_frac)),

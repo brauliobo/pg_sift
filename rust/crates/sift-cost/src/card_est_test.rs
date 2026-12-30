@@ -6,10 +6,9 @@
 
 use crate::card_est::card_estimate;
 use crate::card_stats::{
-    CARD_HIST_BUCKETS, CARD_MAX_PREDS, CARD_MCV_MAX, CSTAT_HAS_HIST, CSTAT_HAS_KEY_PRESENT,
-    CSTAT_HAS_MCV, CSTAT_HAS_NDV, CSTAT_HAS_RANGE, CSTAT_HIST_REST, CZONE_KEY_ALL, CZONE_KEY_NONE,
-    CardEst, CardMcv, CardPartition, CardPred, CardPredKind, CardQuery, CardScopeRoot,
-    CardStatsView, CardZone, ColCardStats, SampleGranule, card_ndv,
+    CARD_HIST_BUCKETS, CARD_MAX_PREDS, CARD_MCV_MAX, CSTAT_HAS_HIST, CSTAT_HAS_KEY_PRESENT, CSTAT_HAS_MCV,
+    CSTAT_HAS_NDV, CSTAT_HAS_RANGE, CSTAT_HIST_REST, CZONE_KEY_ALL, CZONE_KEY_NONE, CardEst, CardMcv, CardPartition,
+    CardPred, CardPredKind, CardQuery, CardScopeRoot, CardStatsView, CardZone, ColCardStats, SampleGranule, card_ndv,
 };
 
 const TEST_NCOLS: usize = 4;
@@ -64,22 +63,14 @@ fn fold_col(vals: &[i64], nulls: &[bool], col: u16) -> (ColCardStats, f64) {
     cs.min_i64 = non_null[0];
     cs.max_i64 = non_null[non_null.len() - 1];
     cs.ndv_est = nd as f64;
-    sift_host::sort::sort_unstable_by(&mut counts[..], &mut |a, b| {
-        b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
-    });
+    sift_host::sort::sort_unstable_by(&mut counts[..], &mut |a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let n_mcv = nd.min(CARD_MCV_MAX);
     cs.mcvs.reserve(n_mcv);
     for &(v, cnt) in counts.iter().take(n_mcv) {
-        cs.mcvs.push(CardMcv {
-            val_or_hash: v as u64,
-            freq: ((cnt as f64) / (n as f64)) as f32,
-            flags: 0,
-        });
+        cs.mcvs.push(CardMcv { val_or_hash: v as u64, freq: ((cnt as f64) / (n as f64)) as f32, flags: 0 });
     }
-    let rest: Vec<i64> = non_null
-        .into_iter()
-        .filter(|&v| !cs.mcvs.iter().any(|m| (m.val_or_hash as i64) == v))
-        .collect();
+    let rest: Vec<i64> =
+        non_null.into_iter().filter(|&v| !cs.mcvs.iter().any(|m| (m.val_or_hash as i64) == v)).collect();
     let nr = rest.len();
     if nr >= CARD_HIST_BUCKETS {
         cs.flags |= CSTAT_HAS_HIST | CSTAT_HIST_REST;
@@ -113,21 +104,10 @@ fn fold_zone(
                 none &= !present[i];
             }
         }
-        let flags = (if none { CZONE_KEY_NONE } else { 0 })
-            | (if all && nnull == 0 { CZONE_KEY_ALL } else { 0 });
-        return CardZone {
-            min: 0,
-            max: 0,
-            nnull,
-            flags,
-        };
+        let flags = (if none { CZONE_KEY_NONE } else { 0 }) | (if all && nnull == 0 { CZONE_KEY_ALL } else { 0 });
+        return CardZone { min: 0, max: 0, nnull, flags };
     }
-    let mut z = CardZone {
-        min: i64::MAX,
-        max: i64::MIN,
-        nnull: 0,
-        flags: 0,
-    };
+    let mut z = CardZone { min: i64::MAX, max: i64::MIN, nnull: 0, flags: 0 };
     for i in from..to {
         if nulls[c][i] {
             z.nnull += 1;
@@ -143,10 +123,7 @@ fn parse_i64_prefix(s: &str) -> i64 {
     let trimmed = s.trim_start();
     let bytes = trimmed.as_bytes();
     let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
-    let digits = bytes[sign..]
-        .iter()
-        .take_while(|b| b.is_ascii_digit())
-        .count();
+    let digits = bytes[sign..].iter().take_while(|b| b.is_ascii_digit()).count();
     trimmed[..sign + digits].parse::<i64>().unwrap_or(0)
 }
 
@@ -161,11 +138,7 @@ fn parse_list(s: &str) -> Vec<u64> {
     out
 }
 
-fn parse_pred(
-    text: &str,
-    q: &mut CardQuery,
-    cs: &mut [ColCardStats],
-) -> Result<Option<CardPred>, String> {
+fn parse_pred(text: &str, q: &mut CardQuery, cs: &mut [ColCardStats]) -> Result<Option<CardPred>, String> {
     let toks: Vec<&str> = text.split_ascii_whitespace().collect();
     if toks.is_empty() {
         return Err(format!("unknown predicate \"{text}\""));
@@ -173,12 +146,7 @@ fn parse_pred(
     let col = toks[0];
     let op = toks.get(1).copied().unwrap_or("");
     if col == "stats" && toks.len() >= 5 {
-        let idx = op
-            .as_bytes()
-            .get(1)
-            .copied()
-            .unwrap_or(b'0')
-            .wrapping_sub(b'0') as usize;
+        let idx = op.as_bytes().get(1).copied().unwrap_or(b'0').wrapping_sub(b'0') as usize;
         if let Some(st) = cs.get_mut(idx) {
             st.ndv_est = toks[2].parse::<f64>().unwrap_or(0.0);
             st.min_i64 = parse_i64_prefix(toks[3]);
@@ -192,19 +160,9 @@ fn parse_pred(
         q.win_hi = parse_i64_prefix(toks[2]);
         return Ok(None);
     }
-    let col_idx = if col == "doc" {
-        3u16
-    } else {
-        col.as_bytes()
-            .get(1)
-            .copied()
-            .unwrap_or(b'0')
-            .wrapping_sub(b'0') as u16
-    };
-    let mut p = CardPred {
-        col: col_idx,
-        ..CardPred::default()
-    };
+    let col_idx =
+        if col == "doc" { 3u16 } else { col.as_bytes().get(1).copied().unwrap_or(b'0').wrapping_sub(b'0') as u16 };
+    let mut p = CardPred { col: col_idx, ..CardPred::default() };
     match op {
         "isnull" => p.kind = CardPredKind::IsNull,
         "notnull" => p.kind = CardPredKind::IsNotNull,
@@ -260,12 +218,8 @@ pub fn eval_card_est_test(
         cs.push(st);
         distinct[c] = nd;
     }
-    let mut doc_cs = ColCardStats {
-        col: 3,
-        total_rows: n as u64,
-        flags: CSTAT_HAS_KEY_PRESENT,
-        ..ColCardStats::default()
-    };
+    let mut doc_cs =
+        ColCardStats { col: 3, total_rows: n as u64, flags: CSTAT_HAS_KEY_PRESENT, ..ColCardStats::default() };
     for i in 0..n {
         if doc_null[i] {
             doc_cs.null_rows += 1;
@@ -278,11 +232,7 @@ pub fn eval_card_est_test(
     let gr = granule_rows.max(1) as usize;
     let gpp = granules_per_part.max(1) as usize;
     let g_total = (n + gr - 1) / gr;
-    let nparts = if g_total == 0 {
-        0
-    } else {
-        (g_total + gpp - 1) / gpp
-    };
+    let nparts = if g_total == 0 { 0 } else { (g_total + gpp - 1) / gpp };
     let mut parts = Vec::with_capacity(nparts);
     for p in 0..nparts {
         let from = p * gpp * gr;
@@ -295,18 +245,10 @@ pub fn eval_card_est_test(
                 hi = hi.max(cols[0][i]);
             }
         }
-        parts.push(CardPartition {
-            rows: (to - from) as u64,
-            lo,
-            hi,
-        });
+        parts.push(CardPartition { rows: (to - from) as u64, lo, hi });
     }
 
-    let ns = if sample_want <= 0 {
-        0
-    } else {
-        g_total.min((sample_want as usize).min(TEST_SAMPLE_MAX))
-    };
+    let ns = if sample_want <= 0 { 0 } else { g_total.min((sample_want as usize).min(TEST_SAMPLE_MAX)) };
     let mut sample = Vec::with_capacity(ns);
     let mut sample_zones = vec![CardZone::default(); TEST_NCOLS * ns];
     let mut sum_rows: i64 = 0;
@@ -333,10 +275,7 @@ pub fn eval_card_est_test(
         }
     }
 
-    let mut keys: Vec<i64> = (0..n)
-        .filter(|&i| !nulls[0][i])
-        .map(|i| cols[0][i])
-        .collect();
+    let mut keys: Vec<i64> = (0..n).filter(|&i| !nulls[0][i]).map(|i| cols[0][i]).collect();
     keys.sort_unstable();
     let mut scope: Vec<CardScopeRoot> = Vec::new();
     for k in keys {
@@ -352,10 +291,7 @@ pub fn eval_card_est_test(
         }
     }
 
-    let mut q = CardQuery {
-        lead_col: Some(0),
-        ..CardQuery::default()
-    };
+    let mut q = CardQuery { lead_col: Some(0), ..CardQuery::default() };
     for tok in pred_text.split(';') {
         if tok.is_empty() {
             continue;

@@ -85,9 +85,7 @@ fn collect_union_arms<H: PlanTailHost>(
     refs: &mut Vec<u32>,
 ) -> Result<bool, H::Error> {
     let mut pairs = Vec::new();
-    let ok = collect_union_all_arms(h, setop_rtable, n, 0, false, &mut pairs, &mut |sub| {
-        plain_arm(h, sub)
-    })?;
+    let ok = collect_union_all_arms(h, setop_rtable, n, 0, false, &mut pairs, &mut |sub| plain_arm(h, sub))?;
     if ok {
         refs.extend(pairs.into_iter().map(|(rti, _)| rti));
     }
@@ -106,10 +104,7 @@ pub fn flatten_join_vars<H: PlanTailHost>(h: &H, n: u64, rtable: u64) -> Result<
             let rte = h.rt_fetch(v.varno, rtable)?;
             if h.rte_info(rte)?.kind() == PT_RK_JOIN {
                 let rp2 = h.read_rte_join(rte)?;
-                if rp2[3] == PT_JOIN_INNER
-                    && v.varattno >= 1
-                    && (v.varattno as usize) <= h.list_len(rp2[0])?
-                {
+                if rp2[3] == PT_JOIN_INNER && v.varattno >= 1 && (v.varattno as usize) <= h.list_len(rp2[0])? {
                     let alias = h.copy_obj(h.list_nth(rp2[0], (v.varattno - 1) as usize)?)?;
                     return flatten_join_vars(h, alias, rtable);
                 }
@@ -118,10 +113,7 @@ pub fn flatten_join_vars<H: PlanTailHost>(h: &H, n: u64, rtable: u64) -> Result<
         return Ok(n);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let out: Vec<_> = (kids)
-        .into_iter()
-        .map(|k| Ok(flatten_join_vars(h, k, rtable)?))
-        .collect::<Result<_, _>>()?;
+    let out: Vec<_> = (kids).into_iter().map(|k| Ok(flatten_join_vars(h, k, rtable)?)).collect::<Result<_, _>>()?;
     h.mutate_children(n, &out)
 }
 
@@ -165,11 +157,7 @@ fn extract_equijoin_key<H: PlanTailHost>(
     if h.tag(a0)? != PT_TAG_VAR || h.tag(a1)? != PT_TAG_VAR {
         return Ok(None);
     }
-    let fnoid = if op.opfuncid != PT_OID_INVALID {
-        op.opfuncid
-    } else {
-        h.expr_op_meta(op.opno)?[2]
-    };
+    let fnoid = if op.opfuncid != PT_OID_INVALID { op.opfuncid } else { h.expr_op_meta(op.opno)?[2] };
     if h.expr_op_props(0, 0, fnoid)?[3] == 0 {
         return Ok(None);
     }
@@ -214,8 +202,7 @@ fn detach_fact_from_jointree<H: PlanTailHost>(
                 let mut other = 0u64;
                 if h.tag(larg)? == PT_TAG_RTREF && h.read_rtref(larg)?[0] as u32 == fact_rti {
                     other = rarg;
-                } else if h.tag(rarg)? == PT_TAG_RTREF && h.read_rtref(rarg)?[0] as u32 == fact_rti
-                {
+                } else if h.tag(rarg)? == PT_TAG_RTREF && h.read_rtref(rarg)?[0] as u32 == fact_rti {
                     other = larg;
                 }
                 if other != 0 && !node_refs_rti(h, other, fact_rti)? {
@@ -233,9 +220,7 @@ fn detach_fact_from_jointree<H: PlanTailHost>(
                 && !node_refs_rti(h, rarg, fact_rti)?
                 && !node_refs_rti(h, quals, fact_rti)?
             {
-                let Some(sub) = detach_fact_from_jointree(
-                    h, larg, fact_rti, key_attno, dim_key, eqop, detached,
-                )?
+                let Some(sub) = detach_fact_from_jointree(h, larg, fact_rti, key_attno, dim_key, eqop, detached)?
                 else {
                     return Ok(None);
                 };
@@ -290,8 +275,7 @@ fn trace_unique_for_key<H: PlanTailHost>(
         for rti in refs {
             let arte = h.rt_fetch(rti, qi.rtable)?;
             let sub = h.read_rte_source(arte)?[0];
-            let Some(r) = trace_unique_for_key(h, &next_p, sub, dist_att, key_att, depth + 1)?
-            else {
+            let Some(r) = trace_unique_for_key(h, &next_p, sub, dist_att, key_att, depth + 1)? else {
                 return Ok(None);
             };
             if common == PT_OID_INVALID {
@@ -315,25 +299,14 @@ fn trace_unique_for_key<H: PlanTailHost>(
     let vd = h.var_info(ed)?;
     let vk = h.var_info(ek)?;
     let rlen = h.list_len(qi.rtable)? as u32;
-    if vd.varlevelsup != 0
-        || vk.varlevelsup != 0
-        || vd.varno != vk.varno
-        || vd.varno < 1
-        || vd.varno > rlen
-    {
+    if vd.varlevelsup != 0 || vk.varlevelsup != 0 || vd.varno != vk.varno || vd.varno < 1 || vd.varno > rlen {
         return Ok(None);
     }
     let rte = h.rt_fetch(vd.varno, qi.rtable)?;
     let ri = h.rte_info(rte)?;
     match ri.kind() {
         PT_RK_RELATION => {
-            if h.ext2(
-                SR_EXT_REL_ATT_UNIQUE_NN,
-                ri.relid,
-                vd.varattno as i64 as u64,
-                0,
-            )? != 0
-            {
+            if h.ext2(SR_EXT_REL_ATT_UNIQUE_NN, ri.relid, vd.varattno as i64 as u64, 0)? != 0 {
                 Ok(Some(ri.relid))
             } else {
                 Ok(None)
@@ -348,18 +321,11 @@ fn trace_unique_for_key<H: PlanTailHost>(
         PT_RK_CTE if !ri.flag(PT_RF_SELF_REF) => {
             let level = parents.len() as i32 - ri.ctelevelsup as i32;
             if level >= 0 && (level as usize) <= parents.len() {
-                let owner = if level as usize == parents.len() {
-                    cur
-                } else {
-                    parents[level as usize]
-                };
+                let owner = if level as usize == parents.len() { cur } else { parents[level as usize] };
                 let cname = h.read_rte_source(rte)?[1];
                 for cte in h.list_collect(h.read_dependencies(owner)?[0])? {
                     let ci = h.read_cte(cte)?;
-                    if h.expr_str_eq(ci[0], cname)? != 0
-                        && (ci[2] >> 8) == 0
-                        && h.tag(ci[1])? == PT_TAG_QUERY
-                    {
+                    if h.expr_str_eq(ci[0], cname)? != 0 && (ci[2] >> 8) == 0 && h.tag(ci[1])? == PT_TAG_QUERY {
                         return trace_unique_for_key(
                             h,
                             &parents[..level as usize],
@@ -445,11 +411,7 @@ fn classify_agg<H: PlanTailHost>(
         }
         return Ok((SharedAggKind::None, 0));
     }
-    let argtype = if h.list_len(a2[0])? == 1 {
-        h.list_nth_oid(a2[0], 0)?
-    } else {
-        PT_OID_INVALID
-    };
+    let argtype = if h.list_len(a2[0])? == 1 { h.list_nth_oid(a2[0], 0)? } else { PT_OID_INVALID };
     let kind = match fnk[0] {
         PT_FN_COUNT => SharedAggKind::Count,
         PT_FN_MIN | PT_FN_MAX => SharedAggKind::MinMax,
@@ -489,13 +451,7 @@ fn collect_aggs<H: PlanTailHost>(
             *ok = false;
             return Ok(());
         }
-        sr.aggs.push(SharedAggItem {
-            orig: n,
-            kind,
-            state_col: 0,
-            state_col2: 0,
-            _dist_fact_att: datt,
-        });
+        sr.aggs.push(SharedAggItem { orig: n, kind, state_col: 0, state_col2: 0, _dist_fact_att: datt });
         return Ok(());
     }
     for k in h.walk_children(n, 0, 0)? {
@@ -507,10 +463,7 @@ fn collect_aggs<H: PlanTailHost>(
     Ok(())
 }
 
-fn analyze_shared_reduce<H: PlanTailHost>(
-    h: &H,
-    q: u64,
-) -> Result<Option<SharedReducePlan>, H::Error> {
+fn analyze_shared_reduce<H: PlanTailHost>(h: &H, q: u64) -> Result<Option<SharedReducePlan>, H::Error> {
     let qi = h.query_info(q)?;
     let need = PT_QF_SELECT | PT_QF_HAS_AGGS | PT_QF_HAS_GROUP;
     let forbid = PT_QF_HAS_GSETS
@@ -541,8 +494,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     }
     let setop_q = h.read_rte_source(srte)?[0];
     let sqi = h.query_info(setop_q)?;
-    let sq_forbid =
-        PT_QF_HAS_CTES | PT_QF_HAS_SORT | PT_QF_HAS_LIMIT | PT_QF_HAS_OFFSET | PT_QF_HAS_ROWMARKS;
+    let sq_forbid = PT_QF_HAS_CTES | PT_QF_HAS_SORT | PT_QF_HAS_LIMIT | PT_QF_HAS_OFFSET | PT_QF_HAS_ROWMARKS;
     if (sqi.flags & PT_QF_HAS_SETOP) == 0 || (sqi.flags & sq_forbid) != 0 {
         return Ok(None);
     }
@@ -640,15 +592,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
             let mut dk = 0u64;
             let mut eq = 0u64;
             let mut detached = false;
-            let Some(df) = detach_fact_from_jointree(
-                h,
-                from,
-                sa.fact_rti,
-                &mut katt,
-                &mut dk,
-                &mut eq,
-                &mut detached,
-            )?
+            let Some(df) = detach_fact_from_jointree(h, from, sa.fact_rti, &mut katt, &mut dk, &mut eq, &mut detached)?
             else {
                 return Ok(None);
             };
@@ -669,8 +613,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
         for te in h.list_collect(aqi.target_list)? {
             let ti = h.tle_info(te)?;
             if !ti.resjunk {
-                sa.cols
-                    .push(flatten_join_vars(h, h.copy_obj(ti.expr)?, aqi.rtable)?);
+                sa.cols.push(flatten_join_vars(h, h.copy_obj(ti.expr)?, aqi.rtable)?);
             }
         }
         if sa.cols.len() != ncols {
@@ -721,11 +664,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
             return Ok(None);
         }
         let v = h.var_info(ge)?;
-        if v.varlevelsup != 0
-            || v.varno != setop_rti
-            || v.varattno < 1
-            || (v.varattno as usize) > ncols
-        {
+        if v.varlevelsup != 0 || v.varno != setop_rti || v.varattno < 1 || (v.varattno as usize) > ncols {
             return Ok(None);
         }
         if is_fact_col[(v.varattno - 1) as usize] {

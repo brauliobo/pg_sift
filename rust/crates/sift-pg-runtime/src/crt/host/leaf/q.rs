@@ -5,10 +5,9 @@ use crate::crt::host::cache_prog;
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    BufFileClose, GetSessionUserId, GetUserId, MyDatabaseId, MyProcPid, ResourceOwnerDelete,
-    ResourceOwnerRelease, TopMemoryContext, read_stream_end, sift_catalog,
-    sift_directory_inspect_ops, sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops,
-    sift_f2_pace_pages, work_mem,
+    BufFileClose, GetSessionUserId, GetUserId, MyDatabaseId, MyProcPid, ResourceOwnerDelete, ResourceOwnerRelease,
+    TopMemoryContext, read_stream_end, sift_catalog, sift_directory_inspect_ops, sift_dsm_try,
+    sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages, work_mem,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::progress;
@@ -111,17 +110,8 @@ fn record_phase_visit(which: usize) {
         }
     }
 }
-pub(crate) unsafe fn mcxt_parent(
-    p0: *const sift_abi::HostMemCtx,
-    i0: i64,
-) -> *mut sift_abi::HostMemCtx {
-    unsafe {
-        if i0 != 0 {
-            TopMemoryContext
-        } else {
-            pg::sift_crt_pg_parent(p0)
-        }
-    }
+pub(crate) unsafe fn mcxt_parent(p0: *const sift_abi::HostMemCtx, i0: i64) -> *mut sift_abi::HostMemCtx {
+    unsafe { if i0 != 0 { TopMemoryContext } else { pg::sift_crt_pg_parent(p0) } }
 }
 pub(crate) fn cache_stress() -> u64 {
     #[cfg(feature = "testing")]
@@ -148,11 +138,7 @@ pub(crate) fn prog_phase_op(i0: i64) -> *mut u8 {
         let phases = pg::sift_crt_pg_phases().cast::<cache_prog::CSiftPhase>();
         let n = pg::sift_crt_pg_phase_count() as i64;
         if i0 >= 0 && i0 < n && !phases.is_null() {
-            ((*phases.add(i0 as usize))
-                .operation
-                .cast_mut()
-                .cast::<c_void>())
-            .cast()
+            ((*phases.add(i0 as usize)).operation.cast_mut().cast::<c_void>()).cast()
         } else {
             core::ptr::null_mut::<c_void>().cast()
         }
@@ -186,14 +172,7 @@ pub(crate) fn prog_res_phase(i0: i64) -> u64 {
     }
 }
 pub(crate) fn prog_table_try() -> *mut u8 {
-    unsafe {
-        sift_dsm_try(
-            c"sift_progress_3".as_ptr(),
-            PROGRESS_TOTAL,
-            progress_dsm_init,
-        )
-        .cast()
-    }
+    unsafe { sift_dsm_try(c"sift_progress_3".as_ptr(), PROGRESS_TOTAL, progress_dsm_init).cast() }
 }
 pub(crate) unsafe fn prog_table_find(p0: *mut u8) -> *mut u8 {
     unsafe { sift_dsm_find(c"sift_progress_3".as_ptr(), p0.cast()).cast() }
@@ -224,11 +203,7 @@ pub(crate) unsafe fn prog_rel_start(p0: *const u8, p1: *mut u8) -> u64 {
         out.proc_num = crate::crt::host::pg_syms::MyProcNumber;
         out.leader_start = crate::crt::host::pg_syms::MyStartTimestamp;
         out.am = raw[3];
-        sift_pg_base::guard::copy_opt(
-            raw.as_ptr().cast::<u8>().add(16).cast(),
-            out.name.as_mut_ptr(),
-            64,
-        );
+        sift_pg_base::guard::copy_opt(raw.as_ptr().cast::<u8>().add(16).cast(), out.name.as_mut_ptr(), 64);
         0
     }
 }
@@ -260,12 +235,7 @@ pub(crate) fn prog_test_gate() -> u64 {
     }
 }
 pub(crate) fn may_read_stats() -> u64 {
-    unsafe {
-        u64::from(crate::crt::host::pg_syms::has_privs_of_role(
-            GetUserId(),
-            ROLE_PG_READ_ALL_STATS,
-        ))
-    }
+    unsafe { u64::from(crate::crt::host::pg_syms::has_privs_of_role(GetUserId(), ROLE_PG_READ_ALL_STATS)) }
 }
 pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {
@@ -328,11 +298,7 @@ pub(crate) unsafe fn meta_rel_info(p0: *const u8, p1: *mut u8) -> u64 {
         pg::sift_crt_pg_locator(p0.cast(), o.as_mut_ptr().cast());
         let out = &mut *p1.cast::<CMetaRelInfoOut>();
         out.oid = o[0];
-        out.loc = CRelFileLocator {
-            spc_oid: o[1],
-            db_oid: o[2],
-            rel_number: o[3],
-        };
+        out.loc = CRelFileLocator { spc_oid: o[1], db_oid: o[2], rel_number: o[3] };
         out.rk = (o[4] & 0xFF) as u8 as c_char;
         out.pers = ((o[4] >> 8) & 0xFF) as u8 as c_char;
         out.has_storage = ((o[4] >> 16) & 1) != 0;
@@ -361,11 +327,7 @@ pub(crate) unsafe fn wt_expect(p0: *const u8) -> u64 {
     unsafe { (*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).expect }
 }
 pub(crate) unsafe fn wt_index(p0: *const sift_abi::HostWriteTarget) -> *mut u8 {
-    unsafe {
-        ((*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).index)
-            .cast::<c_void>()
-            .cast()
-    }
+    unsafe { ((*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).index).cast::<c_void>().cast() }
 }
 pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {
@@ -386,9 +348,7 @@ pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
 }
 pub(crate) unsafe fn wt_set_bulk_pages(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
     unsafe {
-        let wt = &mut *p0
-            .cast_mut()
-            .cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
+        let wt = &mut *p0.cast_mut().cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
         let bytes = i0 as usize;
         let pages = (bytes / 8192).clamp(1, 64) as u16;
         wt.bulk_pages = pages;
@@ -397,18 +357,14 @@ pub(crate) unsafe fn wt_set_bulk_pages(p0: *const sift_abi::HostWriteTarget, i0:
 }
 pub(crate) unsafe fn wt_set_expect(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
     unsafe {
-        let wt = &mut *p0
-            .cast_mut()
-            .cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
+        let wt = &mut *p0.cast_mut().cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
         wt.expect = i0 as u64 / sift_abi::pg::BLCKSZ as u64;
         0
     }
 }
 pub(crate) unsafe fn wt_pace_worker(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
     unsafe {
-        let wt = &mut *p0
-            .cast_mut()
-            .cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
+        let wt = &mut *p0.cast_mut().cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
         wt.paced = i0 != 0;
         0
     }
@@ -427,11 +383,7 @@ pub(crate) fn test_max_extents() -> u64 {
     #[cfg(feature = "testing")]
     {
         let v = upd::sift_test_max_extents.load(atomic::Ordering::Relaxed);
-        if v > 0 {
-            v as u64
-        } else {
-            SIFT_MAX_EXTENTS_WORD
-        }
+        if v > 0 { v as u64 } else { SIFT_MAX_EXTENTS_WORD }
     }
     #[cfg(not(feature = "testing"))]
     {
@@ -456,9 +408,7 @@ pub(crate) fn sr_prefetch_lim() -> u64 {
 }
 pub(crate) unsafe fn sr_stream_end(p0: *const u8) -> u64 {
     unsafe {
-        let sr = &mut *p0
-            .cast_mut()
-            .cast::<crate::crt::host::pg_syms::CSiftStreamReader>();
+        let sr = &mut *p0.cast_mut().cast::<crate::crt::host::pg_syms::CSiftStreamReader>();
         if !sr.stream.is_null() {
             read_stream_end(sr.stream.cast());
             sr.stream = ptr::null_mut();

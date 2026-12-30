@@ -11,11 +11,11 @@ use crate::soa::pack::soa_gran_pack;
 use crate::soa::pack::soa_should_use;
 use crate::soa::prune::parse_block_dir;
 use crate::wire::{
-    PreaggCell, PreaggCubeDesc, PreaggGranNulls, PreaggSecHdr, PreaggSketchSpec,
-    SIFT_PAG_HAS_DIM_NULLS, SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PAG_HAS_DIM_NULLS_ZERO,
-    SIFT_PAG_HAS_PACKED_DIST, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES,
-    SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION,
-    SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, Span, WireLayout, corrupt, maxalign_u64, pad8,
+    PreaggCell, PreaggCubeDesc, PreaggGranNulls, PreaggSecHdr, PreaggSketchSpec, SIFT_PAG_HAS_DIM_NULLS,
+    SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PAG_HAS_DIM_NULLS_ZERO, SIFT_PAG_HAS_PACKED_DIST, SIFT_PCUBE_ROLLUP_ELIDED,
+    SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION,
+    SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, Span, WireLayout, corrupt, maxalign_u64,
+    pad8,
 };
 
 pub fn gran_cell_count(
@@ -70,8 +70,7 @@ pub fn gran_cell_count(
             prunable_dim_mask: 0,
         });
     }
-    let (nblocks, total_cells, dir_len) =
-        crate::soa::prune::parse_soa_block_hdr(slice_kind, &mut sp, "soa")?;
+    let (nblocks, total_cells, dir_len) = crate::soa::prune::parse_soa_block_hdr(slice_kind, &mut sp, "soa")?;
     if (dir_len as usize) > sp.remaining() {
         return Err(corrupt("invalid soa block header"));
     }
@@ -82,9 +81,7 @@ pub fn gran_cell_count(
             prunable_dim_mask: 0,
         });
     }
-    let dir_buf = sp
-        .take(dir_len as usize)
-        .ok_or_else(|| corrupt("soa dir"))?;
+    let dir_buf = sp.take(dir_len as usize).ok_or_else(|| corrupt("soa dir"))?;
     let payload_len = sp.remaining() as u32;
     let metas = parse_block_dir(cd, dir_buf, slice_kind, nblocks, payload_len)?;
     let mut min_cells = u32::MAX;
@@ -154,15 +151,13 @@ pub fn assemble_section(
 
         let sk0 = sketches.first().map(Vec::as_slice).unwrap_or(&[]);
         let skk = sketches.get(k).map(Vec::as_slice).unwrap_or(&[]);
-        let elided_grans = if opts.allow_rollup_elide
-            && k > 0
-            && rollup_elidable(&cubes[0], &cd)
-            && (cd.nsketches == 0 || sk0 == skk)
-        {
-            rollup_elide(&granules[0], &cd, &granules[k], dist)
-        } else {
-            None
-        };
+        let elided_grans =
+            if opts.allow_rollup_elide && k > 0 && rollup_elidable(&cubes[0], &cd) && (cd.nsketches == 0 || sk0 == skk)
+            {
+                rollup_elide(&granules[0], &cd, &granules[k], dist)
+            } else {
+                None
+            };
         if elided_grans.is_some() {
             cd.flags |= SIFT_PCUBE_ROLLUP_ELIDED;
         } else {
@@ -185,8 +180,7 @@ pub fn assemble_section(
                     pack_granule(&cd, g_cells, &mut pbuf);
                 }
             }
-            let off = u32::try_from(pbuf.len())
-                .map_err(|_| corrupt("packed cube exceeds 32-bit offset"))?;
+            let off = u32::try_from(pbuf.len()).map_err(|_| corrupt("packed cube exceeds 32-bit offset"))?;
             wdir.push(off);
         }
         cd_out.push(cd);
@@ -196,12 +190,9 @@ pub fn assemble_section(
 
     let mut version = SIFT_PREAGG_VERSION;
     let mut at = (PreaggSecHdr::WIRE_SIZE as u64)
-        + (ncubes as u64)
-            * ((PreaggCubeDesc::WIRE_SIZE as u64)
-                + (ng as u64) * (PreaggGranNulls::WIRE_SIZE as u64));
+        + (ncubes as u64) * ((PreaggCubeDesc::WIRE_SIZE as u64) + (ng as u64) * (PreaggGranNulls::WIRE_SIZE as u64));
     for k in 0..ncubes {
-        cd_out[k].gran_dir_off =
-            u32::try_from(at).map_err(|_| corrupt("gran_dir_off exceeds 32 bits"))?;
+        cd_out[k].gran_dir_off = u32::try_from(at).map_err(|_| corrupt("gran_dir_off exceeds 32 bits"))?;
         at += maxalign_u64((ng as u64 + 1) * 4);
         if cd_out[k].nsketches != 0 {
             version = SIFT_PREAGG_SKETCH_VERSION;
@@ -214,11 +205,7 @@ pub fn assemble_section(
         version = SIFT_PREAGG_PACKED_VERSION;
     }
     if use_soa {
-        version = if has_seek {
-            SIFT_PREAGG_SEEK_VERSION
-        } else {
-            SIFT_PREAGG_SOA_VERSION
-        };
+        version = if has_seek { SIFT_PREAGG_SEEK_VERSION } else { SIFT_PREAGG_SOA_VERSION };
     }
 
     let hdr = PreaggSecHdr {
@@ -226,10 +213,7 @@ pub fn assemble_section(
         version,
         ncubes: ncubes as u16,
         ngranules: ng as u32,
-        flags: flags
-            | SIFT_PAG_HAS_DIM_NULLS
-            | SIFT_PAG_HAS_DIM_NULLS_ZERO
-            | SIFT_PAG_HAS_DIM_NULLS_ANY,
+        flags: flags | SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO | SIFT_PAG_HAS_DIM_NULLS_ANY,
         cubes_off: PreaggSecHdr::WIRE_SIZE as u64,
         dist_off: if dist.is_empty() { 0 } else { at },
     };

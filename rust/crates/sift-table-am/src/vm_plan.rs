@@ -69,9 +69,7 @@ pub fn coalesce_u64_ranges(ranges: &mut [(u64, u64)]) -> usize {
     if ranges.len() < 2 {
         return ranges.len();
     }
-    sift_host::sort::sort_unstable_by(&mut ranges[..], &mut |a, b| {
-        a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
-    });
+    sift_host::sort::sort_unstable_by(&mut ranges[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let mut k = 0usize;
     for i in 1..ranges.len() {
         if ranges[k].1 == u64::MAX || ranges[i].0 <= ranges[k].1.saturating_add(1) {
@@ -127,11 +125,7 @@ pub fn vm_next_sweep_base(
             break;
         }
     }
-    if next >= limit {
-        limit
-    } else {
-        (next / SIFT_VM_BLOCKS_PER_PAGE) * SIFT_VM_BLOCKS_PER_PAGE
-    }
+    if next >= limit { limit } else { (next / SIFT_VM_BLOCKS_PER_PAGE) * SIFT_VM_BLOCKS_PER_PAGE }
 }
 
 /// Determines whether the entire relation below the cursor was swept without
@@ -144,11 +138,7 @@ pub const fn vm_all_swept(
     lease_cursor: u64,
     meta_next_vblock: u64,
 ) -> bool {
-    let target = if lease_cursor != u64::MAX {
-        lease_cursor
-    } else {
-        meta_next_vblock
-    };
+    let target = if lease_cursor != u64::MAX { lease_cursor } else { meta_next_vblock };
     !incomplete && unfit_count == 0 && floor >= target
 }
 
@@ -169,9 +159,7 @@ pub fn vm_words_mark(words: &mut [u64], base: u64, lo: u64, hi: u64) {
             m &= !0u64 << ((lo_rel % SIFT_VM_BLOCKS_PER_WORD) * SIFT_VM_BITS_PER_BLOCK);
         }
         if w == w_end {
-            m &= !0u64
-                >> ((SIFT_VM_BLOCKS_PER_WORD - 1 - (hi_rel % SIFT_VM_BLOCKS_PER_WORD))
-                    * SIFT_VM_BITS_PER_BLOCK);
+            m &= !0u64 >> ((SIFT_VM_BLOCKS_PER_WORD - 1 - (hi_rel % SIFT_VM_BLOCKS_PER_WORD)) * SIFT_VM_BITS_PER_BLOCK);
         }
         *slot |= m;
     }
@@ -180,11 +168,7 @@ pub fn vm_words_mark(words: &mut [u64], base: u64, lo: u64, hi: u64) {
 /// Computes uncovered virtual block gaps in `[0, limit)` given sorted `clean`
 /// and `unfit` inclusive `(lo, hi)` span lists (`sift_vm_orphan_gaps`).
 #[must_use]
-pub fn vm_compute_orphan_gaps(
-    clean: &[(u64, u64)],
-    unfit: &[(u64, u64)],
-    limit: u64,
-) -> Vec<VmGapRange> {
+pub fn vm_compute_orphan_gaps(clean: &[(u64, u64)], unfit: &[(u64, u64)], limit: u64) -> Vec<VmGapRange> {
     let mut gaps = Vec::new();
     let mut next = 0u64;
     let mut c = 0usize;
@@ -208,11 +192,7 @@ pub fn vm_compute_orphan_gaps(
         if next < lo {
             gaps.push(VmGapRange::new(next as u32, (lo - 1) as u32));
         }
-        next = if hi >= limit {
-            limit
-        } else {
-            next.max(hi.saturating_add(1))
-        };
+        next = if hi >= limit { limit } else { next.max(hi.saturating_add(1)) };
     }
     if next < limit {
         gaps.push(VmGapRange::new(next as u32, (limit - 1) as u32));
@@ -280,11 +260,7 @@ pub const fn xid_newest(a: u32, b: u32) -> u32 {
 #[must_use]
 pub const fn vm_horizon_xid(fx: u64, next: u64) -> u32 {
     let age = next.saturating_sub(fx);
-    if fx != 0 && age < XID_SPAN {
-        fx as u32
-    } else {
-        0
-    }
+    if fx != 0 && age < XID_SPAN { fx as u32 } else { 0 }
 }
 
 /// VM lock stripe index for a virtual block (`sift_vm_stripe`).

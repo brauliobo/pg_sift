@@ -3,9 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::types::{
-    BoolOpKind, CmpOp, CoercionKind, ExprId, ParamKind, PgNodeId, RelIdSet, SubLinkType,
-};
+use crate::types::{BoolOpKind, CmpOp, CoercionKind, ExprId, ParamKind, PgNodeId, RelIdSet, SubLinkType};
 
 /// Pre-computed expression properties extracted once from PostgreSQL.
 #[derive(Copy, Clone, Default, Eq, PartialEq, Hash)]
@@ -155,10 +153,7 @@ impl KnownAggKind {
     }
 
     pub const fn is_cube_summable(self) -> bool {
-        matches!(
-            self,
-            Self::CountStar | Self::CountCol | Self::Sum | Self::Avg | Self::Min | Self::Max
-        )
+        matches!(self, Self::CountStar | Self::CountCol | Self::Sum | Self::Avg | Self::Min | Self::Max)
     }
 }
 
@@ -347,13 +342,8 @@ fn walk_exprs(exprs: &[ExprIr], root: ExprId, mut visit: impl FnMut(&ExprIr) -> 
             return;
         }
         match &e.kind {
-            ExprKind::Var { .. }
-            | ExprKind::Const(_)
-            | ExprKind::Param { .. }
-            | ExprKind::Opaque { .. } => {}
-            ExprKind::Relabel { arg }
-            | ExprKind::NullTest { arg, .. }
-            | ExprKind::Cast { arg, .. } => stack.push(*arg),
+            ExprKind::Var { .. } | ExprKind::Const(_) | ExprKind::Param { .. } | ExprKind::Opaque { .. } => {}
+            ExprKind::Relabel { arg } | ExprKind::NullTest { arg, .. } | ExprKind::Cast { arg, .. } => stack.push(*arg),
             ExprKind::PlaceHolderVar { inner, .. } => stack.push(*inner),
             ExprKind::Op { args, .. }
             | ExprKind::Func { args, .. }
@@ -370,11 +360,7 @@ fn walk_exprs(exprs: &[ExprIr], root: ExprId, mut visit: impl FnMut(&ExprIr) -> 
                     stack.push(*f);
                 }
             }
-            ExprKind::Case {
-                arg,
-                whens,
-                default,
-            } => {
+            ExprKind::Case { arg, whens, default } => {
                 if let Some(a) = arg {
                     stack.push(*a);
                 }
@@ -403,12 +389,7 @@ fn walk_exprs(exprs: &[ExprIr], root: ExprId, mut visit: impl FnMut(&ExprIr) -> 
 pub fn collect_var_refs(exprs: &[ExprIr], root: ExprId, out: &mut Vec<(u32, i16)>) {
     walk_exprs(exprs, root, |e| {
         match &e.kind {
-            ExprKind::Var {
-                rti,
-                attno,
-                levelsup,
-                ..
-            } => {
+            ExprKind::Var { rti, attno, levelsup, .. } => {
                 if *levelsup == 0 && !out.contains(&(*rti, *attno)) {
                     out.push((*rti, *attno));
                 }

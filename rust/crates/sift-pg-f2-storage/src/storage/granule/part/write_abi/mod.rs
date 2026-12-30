@@ -1,42 +1,36 @@
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::col::{
-    SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
-    SIFT_COLTAG_WIDE_BLOB,
+    SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB,
 };
 pub use sift_abi::format::{
     SIFT_BOUND_BYTES, SIFT_F2_FMT_2_4, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX, SIFT_PAGE_PAYLOAD,
     SIFT_PART_EXT_COL_STATS, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_EXT_PREAGG, SIFT_PART_EXT_ROW_PACK,
-    SIFT_PART_EXT_TID_HASH, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT,
-    SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_L0_MICRO,
-    SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN,
-    SIFT_PART_FLAG_UNKEYED, SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN,
+    SIFT_PART_EXT_TID_HASH, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_HAS_TIME0,
+    SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_L0_MICRO, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT,
+    SIFT_PART_FLAG_UNFROZEN, SIFT_PART_FLAG_UNKEYED, SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN,
     SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE,
 };
 pub use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
 pub mod externs;
 pub use self::externs::{
-    dict_enc_n, dict_enc_row_codes_slot, part_granule_rows, part_max_xid, part_min_xid,
-    pdesc_ext_flags_mut, pdesc_flags, pdesc_key_hi_mut, pdesc_key_hi_ptr, pdesc_key_lo_mut,
-    pdesc_key_lo_ptr, pdesc_part_gen, pdesc_time_max, pdesc_time_max_mut, pdesc_time_min,
-    pdesc_time_min_mut, sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
-    sift_cc_policy_tier, sift_colin_slice, sift_key_marks_aux_bytes, sift_maint_stage,
-    sift_preagg_decl_dim, sift_preagg_decl_distinct, sift_r3_gpw_agg_totals_add_try,
-    sift_r3_gpw_agg_totals_begin_try, sift_r3_gpw_agg_totals_finish_try,
-    sift_r3_gpw_allow_compact_vers_try, sift_r3_gpw_aux_kll_explicit_k, sift_r3_gpw_buf_append_try,
-    sift_r3_gpw_buf_pad8_try, sift_r3_gpw_buf_reserve_try, sift_r3_gpw_buf_reset,
-    sift_r3_gpw_buf_zero_try, sift_r3_gpw_col_stats_begin_try, sift_r3_gpw_col_stats_finish_try,
-    sift_r3_gpw_col_stats_granule_try, sift_r3_gpw_daymask_add_sec_try,
-    sift_r3_gpw_daymask_add_try, sift_r3_gpw_daymask_begin_try, sift_r3_gpw_derived_add_try,
-    sift_r3_gpw_derived_begin_try, sift_r3_gpw_derived_finish_try,
-    sift_r3_gpw_encode_schema_init_try, sift_r3_gpw_f2_granule_rows, sift_r3_gpw_fsst_nsym,
-    sift_r3_gpw_granule_tid_end, sift_r3_gpw_indexed_table, sift_r3_gpw_join_fill_fn,
-    sift_r3_gpw_key_marks_add_try, sift_r3_gpw_key_marks_begin_try,
-    sift_r3_gpw_key_marks_finish_try, sift_r3_gpw_kll_build_sec_try, sift_r3_gpw_meta_minor_try,
-    sift_r3_gpw_mstats_begin_try, sift_r3_gpw_mstats_finish_try, sift_r3_gpw_mstats_granule_try,
-    sift_r3_gpw_part_zones_time_bounds, sift_r3_gpw_phase_visit, sift_r3_gpw_point_dir_build_try,
-    sift_r3_gpw_preagg_add_try, sift_r3_gpw_preagg_begin_for_rows_try,
-    sift_r3_gpw_preagg_finish_try, sift_r3_gpw_promo_infer_try, sift_r3_gpw_promo_zone_try,
-    sift_r3_gpw_put_str_dict_chunk_try, sift_r3_gpw_range_zone_types_try,
+    dict_enc_n, dict_enc_row_codes_slot, part_granule_rows, part_max_xid, part_min_xid, pdesc_ext_flags_mut,
+    pdesc_flags, pdesc_key_hi_mut, pdesc_key_hi_ptr, pdesc_key_lo_mut, pdesc_key_lo_ptr, pdesc_part_gen,
+    pdesc_time_max, pdesc_time_max_mut, pdesc_time_min, pdesc_time_min_mut, sift_aux_begin, sift_aux_charge,
+    sift_aux_col_stats, sift_aux_marks, sift_cc_policy_tier, sift_colin_slice, sift_key_marks_aux_bytes,
+    sift_maint_stage, sift_preagg_decl_dim, sift_preagg_decl_distinct, sift_r3_gpw_agg_totals_add_try,
+    sift_r3_gpw_agg_totals_begin_try, sift_r3_gpw_agg_totals_finish_try, sift_r3_gpw_allow_compact_vers_try,
+    sift_r3_gpw_aux_kll_explicit_k, sift_r3_gpw_buf_append_try, sift_r3_gpw_buf_pad8_try, sift_r3_gpw_buf_reserve_try,
+    sift_r3_gpw_buf_reset, sift_r3_gpw_buf_zero_try, sift_r3_gpw_col_stats_begin_try, sift_r3_gpw_col_stats_finish_try,
+    sift_r3_gpw_col_stats_granule_try, sift_r3_gpw_daymask_add_sec_try, sift_r3_gpw_daymask_add_try,
+    sift_r3_gpw_daymask_begin_try, sift_r3_gpw_derived_add_try, sift_r3_gpw_derived_begin_try,
+    sift_r3_gpw_derived_finish_try, sift_r3_gpw_encode_schema_init_try, sift_r3_gpw_f2_granule_rows,
+    sift_r3_gpw_fsst_nsym, sift_r3_gpw_granule_tid_end, sift_r3_gpw_indexed_table, sift_r3_gpw_join_fill_fn,
+    sift_r3_gpw_key_marks_add_try, sift_r3_gpw_key_marks_begin_try, sift_r3_gpw_key_marks_finish_try,
+    sift_r3_gpw_kll_build_sec_try, sift_r3_gpw_meta_minor_try, sift_r3_gpw_mstats_begin_try,
+    sift_r3_gpw_mstats_finish_try, sift_r3_gpw_mstats_granule_try, sift_r3_gpw_part_zones_time_bounds,
+    sift_r3_gpw_phase_visit, sift_r3_gpw_point_dir_build_try, sift_r3_gpw_preagg_add_try,
+    sift_r3_gpw_preagg_begin_for_rows_try, sift_r3_gpw_preagg_finish_try, sift_r3_gpw_promo_infer_try,
+    sift_r3_gpw_promo_zone_try, sift_r3_gpw_put_str_dict_chunk_try, sift_r3_gpw_range_zone_types_try,
     sift_r3_gpw_row_pack_build_try, sift_r3_gpw_skip_join_try, sift_r3_gpw_tid_hash_add_try,
     sift_r3_gpw_tid_hash_begin_try, sift_r3_gpw_tid_hash_build_try, sift_r3_gpw_tid_hash_end_try,
     sift_r3_gpw_tstride_check, sift_r3_gpw_uniq_filter_sec_try, sift_r3_gpw_vers_maybe_compact_try,
@@ -47,32 +41,27 @@ use crate::f2::storage::abi::base::{CColIn, CPartDesc};
 pub use crate::f2::storage::abi::consts::{
     GRANULE_FRAME_ROWS, SIFT_CHINT_UUID, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_TSTRIDE_ROWS,
 };
-pub use crate::f2::storage::abi::consts::{
-    SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_VALID, SIFT_EXC_CLS_WIDE_BLOB,
-};
+pub use crate::f2::storage::abi::consts::{SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_VALID, SIFT_EXC_CLS_WIDE_BLOB};
 use core::ffi::{c_int, c_void};
 pub const MAX_INDEX_TERM_BYTES: u32 = 255;
 pub use crate::abi::consts::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_PROMO};
 pub use crate::f2::storage::abi::consts::{
-    SIFT_CENC_STR_PROMO, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY,
-    SIFT_ENC_MASK,
+    SIFT_CENC_STR_PROMO, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY, SIFT_ENC_MASK,
 };
 pub use crate::f2::storage::abi::consts::{
     SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_GDESC_SINGLE_XACT,
 };
 pub use crate::f2::storage::abi::consts::{SIFT_PROMO_NONE, SIFT_PROMO_PREFIX_INT};
 pub const SIFT_SCHEMA_EXT_DEFAULTS: u16 = 0x800;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_PAG_DIST_BM_BITS, SIFT_PARTHDR_VERSION_2_3, SIFT_TIER_WARM_L1,
-};
+pub use crate::f2::storage::abi::consts::{SIFT_PAG_DIST_BM_BITS, SIFT_PARTHDR_VERSION_2_3, SIFT_TIER_WARM_L1};
 pub const SIFT_PHASE_LOOKUP: c_int = 6;
 pub use crate::abi::consts::SEC_ROW_PACK;
 pub use crate::f2::consts::SEC_ZONES;
 pub use crate::f2::consts::{SIFT_PHASE_PREAGG, SIFT_TID_HASH_MIN_ROWS};
 pub use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
 pub use crate::f2::storage::abi::consts::{
-    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_PREAGG, SEC_SCHEMA,
-    SEC_TID_HASH, SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
+    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_PREAGG, SEC_SCHEMA, SEC_TID_HASH, SEC_TID_INDEX,
+    SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
 };
 pub use crate::f2::storage::abi::consts::{SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED};
 pub const SEC_PREAGG_SUPER: u16 = 0x0202;
@@ -84,9 +73,7 @@ pub const SEC_KTAB: u16 = 0x0207;
 pub const SEC_RUNS: u16 = 0x0208;
 pub use crate::f2::consts::SEC_COMPACT_SOURCE_GENS;
 pub use crate::f2::consts::{SEC_COMPACT_LINEAGE, SEC_GRANULE_SOURCE_GENS};
-pub use crate::f2::consts::{
-    SEC_JOIN_SOURCE_GENS, SEC_KEY_MARKS, SEC_KLL, SEC_POINT, SEC_RANGE_ZONES, SEC_SKIP_INDEX,
-};
+pub use crate::f2::consts::{SEC_JOIN_SOURCE_GENS, SEC_KEY_MARKS, SEC_KLL, SEC_POINT, SEC_RANGE_ZONES, SEC_SKIP_INDEX};
 pub use crate::f2::storage::abi::consts::SEC_AGG_TOTALS;
 pub use crate::f2::storage::abi::consts::{SEC_COL_STATS, SEC_DERIVED_LIST};
 pub const SEC_UNIQUE_FILTER: u16 = 0x0217;
@@ -123,8 +110,7 @@ pub use crate::f2::storage::abi::base::CVariantExcSummary;
 pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 pub use sift_pg_col::host::types::part::CZone;
 pub use sift_pg_col::host::types::{
-    CAuxBudget, CCcPolicy, CGranuleSummaryState, CPartAdmission, CPartColIdentity, CSecInput,
-    CTidHashBuild,
+    CAuxBudget, CCcPolicy, CGranuleSummaryState, CPartAdmission, CPartColIdentity, CSecInput, CTidHashBuild,
 };
 /// C-ABI mirror of `SiftPartIn` (112 bytes).
 #[repr(C)]

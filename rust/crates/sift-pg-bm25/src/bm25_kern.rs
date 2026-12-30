@@ -67,10 +67,8 @@ pub struct SiftBm25Kernels {
         knorm: *const f32,
         w: f32,
     ) -> c_int,
-    pub prune_gt:
-        unsafe extern "C" fn(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int,
-    pub max_merge:
-        unsafe extern "C" fn(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int),
+    pub prune_gt: unsafe extern "C" fn(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int,
+    pub max_merge: unsafe extern "C" fn(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int),
     pub ub_accum: unsafe extern "C" fn(ub: *mut f32, bounds: *const u8, w: f32, n: c_int),
     pub select_gt: unsafe extern "C" fn(
         slot: *mut u16,
@@ -81,18 +79,10 @@ pub struct SiftBm25Kernels {
         theta: f32,
     ) -> c_int,
     pub vm_allvisible: unsafe extern "C" fn(pagemask: *mut u64, vmbytes: *const u8),
-    pub attr_mask: unsafe extern "C" fn(
-        mask: *mut u64,
-        row: *const u8,
-        width: c_int,
-        nslots: c_int,
-        c: *const SiftAttrCodes,
-    ),
+    pub attr_mask:
+        unsafe extern "C" fn(mask: *mut u64, row: *const u8, width: c_int, nslots: c_int, c: *const SiftAttrCodes),
 }
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 macro_rules! const_for {
     ($i:ident in 0..$n:expr => $body:block) => {
         let mut $i = 0usize;
@@ -105,10 +95,7 @@ macro_rules! const_for {
         }
     };
 }
-#[cfg(all(
-    not(feature = "simd-none"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(crate) const LUT_EXPAND: [[u8; 8]; 256] = {
     let mut table = [[0x80u8; 8]; 256];
     const_for!(m in 0..256 => {
@@ -418,12 +405,7 @@ pub(crate) unsafe extern "C" fn max_merge_scalar_rs(
         }
     }
 }
-pub(crate) unsafe extern "C" fn ub_accum_scalar_rs(
-    ub: *mut f32,
-    bounds: *const u8,
-    w: f32,
-    n: c_int,
-) {
+pub(crate) unsafe extern "C" fn ub_accum_scalar_rs(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
     let n = n.max(0) as usize;
     unsafe {
         for i in 0..n {
@@ -521,8 +503,7 @@ const BM25_TABLE_SCALAR: SiftBm25Kernels = SiftBm25Kernels {
 pub static sift_kernels_avx2: SiftBm25Kernels = super::bm25_kern_avx2::BM25_TABLE_AVX2;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
-pub static sift_kernels_avx2_nopdep: SiftBm25Kernels =
-    super::bm25_kern_avx2::BM25_TABLE_AVX2_NOPDEP;
+pub static sift_kernels_avx2_nopdep: SiftBm25Kernels = super::bm25_kern_avx2::BM25_TABLE_AVX2_NOPDEP;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
 pub static sift_kernels_avx512: SiftBm25Kernels = super::bm25_kern_avx512::BM25_TABLE_AVX512;

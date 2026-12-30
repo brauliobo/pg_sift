@@ -1,10 +1,6 @@
 use super::*;
 use sift_abi::handles::SiftMetaPageData;
-pub unsafe fn sift_rs_col_check_access(
-    heap: *mut sift_abi::HostRel,
-    flags: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_check_access(heap: *mut sift_abi::HostRel, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { check_access_try(heap, flags, err) }
 }
 #[allow(clippy::too_many_arguments)]
@@ -34,36 +30,11 @@ pub struct SiftRsColOpenArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_col_open(
-    SiftRsColOpenArgs {
-        heap,
-        index,
-        snapshot,
-        mcxt,
-        flags,
-        view,
-        keys,
-        out,
-        err,
-    }: SiftRsColOpenArgs,
+    SiftRsColOpenArgs { heap, index, snapshot, mcxt, flags, view, keys, out, err }: SiftRsColOpenArgs,
 ) -> SiftStatus {
-    unsafe {
-        open_pg_try(
-            heap,
-            index,
-            snapshot,
-            mcxt,
-            flags,
-            view,
-            keys,
-            out.cast(),
-            &mut *err,
-        )
-    }
+    unsafe { open_pg_try(heap, index, snapshot, mcxt, flags, view, keys, out.cast(), &mut *err) }
 }
-pub unsafe extern "C" fn sift_rs_col_close(
-    src: *mut sift_abi::HostColSource,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_col_close(src: *mut sift_abi::HostColSource, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { close_pg_try(src.cast(), &mut *err) }
 }
 pub unsafe fn sift_col_unit_bytes(src: *const crate::abi::src::SiftColSourceC) -> usize {
@@ -77,10 +48,7 @@ pub unsafe fn sift_col_unit_bytes(src: *const crate::abi::src::SiftColSourceC) -
         bytes
     }
 }
-pub unsafe fn sift_col_covers(
-    src: *const crate::abi::src::SiftColSourceC,
-    keys: *const SiftKeyRangeC,
-) -> bool {
+pub unsafe fn sift_col_covers(src: *const crate::abi::src::SiftColSourceC, keys: *const SiftKeyRangeC) -> bool {
     unsafe {
         let dir = (*src).dir.cast::<u8>();
         let partial = ptr::read(dir.add(DIR_OFF_PARTIAL) as *const bool);
@@ -88,10 +56,7 @@ pub unsafe fn sift_col_covers(
             return true;
         }
         !keys.is_null()
-            && sift_pg_core::sys::root::range::sift_key_range_equal(
-                (&raw const (*src).keys).cast(),
-                keys.cast(),
-            )
+            && sift_pg_core::sys::root::range::sift_key_range_equal((&raw const (*src).keys).cast(), keys.cast())
     }
 }
 pub unsafe fn sift_rs_col_current(
@@ -115,10 +80,7 @@ pub unsafe fn sift_rs_col_rescan(
     unsafe {
         status_out(
             (|| -> Result<bool, SiftError> {
-                if (*src).begun
-                    || (*src).super_flag
-                    || ((*src).flags & COLO_TABLE) != 0
-                    || !segments_current_impl(src)?
+                if (*src).begun || (*src).super_flag || ((*src).flags & COLO_TABLE) != 0 || !segments_current_impl(src)?
                 {
                     return Ok(false);
                 }
@@ -148,22 +110,13 @@ pub unsafe fn sift_rs_col_rescan(
 pub unsafe fn sift_col_ncols(src: *const sift_abi::HostColSource) -> c_int {
     unsafe { (*(*src.cast::<crate::abi::src::SiftColSourceC>()).schema).ncols }
 }
-pub unsafe extern "C" fn sift_col_def(
-    src: *const sift_abi::HostColSource,
-    col: c_int,
-) -> *const SiftColDef {
-    unsafe {
-        (*(*src.cast::<crate::abi::src::SiftColSourceC>()).schema)
-            .cols
-            .add(col as usize)
-    }
+pub unsafe extern "C" fn sift_col_def(src: *const sift_abi::HostColSource, col: c_int) -> *const SiftColDef {
+    unsafe { (*(*src.cast::<crate::abi::src::SiftColSourceC>()).schema).cols.add(col as usize) }
 }
 pub unsafe fn sift_col_heap_sbs(src: *const crate::abi::src::SiftColSourceC) -> u32 {
     unsafe { (*src).heap_sbs }
 }
-pub unsafe extern "C" fn sift_col_source_meta(
-    src: *const crate::abi::src::SiftColSourceC,
-) -> *const SiftMetaPageData {
+pub unsafe extern "C" fn sift_col_source_meta(src: *const crate::abi::src::SiftColSourceC) -> *const SiftMetaPageData {
     unsafe {
         let dir = (*src).dir.cast::<u8>();
         dir.add(DIR_OFF_META) as *const _
@@ -176,18 +129,12 @@ pub unsafe fn sift_col_counters(src: *const sift_abi::HostColSource) -> *const S
         cnt
     }
 }
-pub unsafe fn sift_col_drop_batches(
-    src: *mut crate::abi::src::SiftColSourceC,
-    sb_lo: u32,
-    sb_hi: u32,
-) {
+pub unsafe fn sift_col_drop_batches(src: *mut crate::abi::src::SiftColSourceC, sb_lo: u32, sb_hi: u32) {
     unsafe {
         let nmem: c_int = (*src).nmem;
         let mem: *mut ColMemC = (*src).mem;
         let members = sift_pg_base::guard::opt_slice_mut(mem, nmem.max(0) as usize);
-        (*src).nmem =
-            sift_pg_base::guard::retain_prefix(members, |m| (sb_lo..sb_hi).contains(&(*m.b).sb))
-                as i32;
+        (*src).nmem = sift_pg_base::guard::retain_prefix(members, |m| (sb_lo..sb_hi).contains(&(*m.b).sb)) as i32;
     }
 }
 pub unsafe fn sift_rs_col_add_batches(
@@ -211,11 +158,7 @@ pub unsafe fn sift_rs_col_add_batches(
         )
     }
 }
-pub unsafe fn sift_col_set_bound(
-    src: *mut crate::abi::src::SiftColSourceC,
-    col: c_int,
-    bound: *const SiftF2BoundC,
-) {
+pub unsafe fn sift_col_set_bound(src: *mut crate::abi::src::SiftColSourceC, col: c_int, bound: *const SiftF2BoundC) {
     unsafe {
         (*src).bound = bound.cast();
         (*src).bound_col = col;
@@ -233,16 +176,7 @@ pub struct SiftRsColBeginZonesArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_col_begin_zones(
-    SiftRsColBeginZonesArgs {
-        src,
-        preds,
-        npreds,
-        zones,
-        nzones,
-        sb_lo,
-        sb_hi,
-        err,
-    }: SiftRsColBeginZonesArgs,
+    SiftRsColBeginZonesArgs { src, preds, npreds, zones, nzones, sb_lo, sb_hi, err }: SiftRsColBeginZonesArgs,
 ) -> SiftStatus {
     unsafe {
         let src = src.cast::<crate::abi::src::SiftColSourceC>();
@@ -274,9 +208,7 @@ pub unsafe fn sift_rs_col_begin_zones(
             let ahead_kept: *mut u64 = (*src).ahead_kept;
             for i in 0..nseg as usize {
                 let c = segs.add(i);
-                sift_rs_scan_prune_segment(
-                    src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
-                )?;
+                sift_rs_scan_prune_segment(src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached)?;
                 (*c).src = src;
                 if !ahead_kept.is_null() {
                     sr_ahead_attach((*c).seg, c);
@@ -299,10 +231,7 @@ pub unsafe fn sift_rs_col_begin_zones(
                 }
             }
             sift_host::sort::sort_by(crate::guard::opt_slice_mut(order, norder), &mut |&x, &y| {
-                (*(*x).b)
-                    .sb
-                    .cmp(&(*(*y).b).sb)
-                    .then_with(|| (*x).id.cmp(&(*y).id))
+                (*(*x).b).sb.cmp(&(*(*y).b).sb).then_with(|| (*x).id.cmp(&(*y).id))
             });
             (*src).order = order;
             (*src).norder = norder as i32;
@@ -341,11 +270,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
             let order: *const *mut ColMemC = (*src).order;
             let back: bool = (*src).back;
             if ocur < norder {
-                let mn = *order.add(if back {
-                    (norder - 1 - ocur) as usize
-                } else {
-                    ocur as usize
-                });
+                let mn = *order.add(if back { (norder - 1 - ocur) as usize } else { ocur as usize });
                 let msb = (*(*mn).b).sb;
                 let mr = walk_rank(src, msb);
                 if mr < brank {
@@ -360,11 +285,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
             sift_pg_base::zero::zero_slice(cu, 1);
             (*cu).src = src;
             if mem {
-                let mn = *order.add(if back {
-                    (norder - 1 - ocur) as usize
-                } else {
-                    ocur as usize
-                });
+                let mn = *order.add(if back { (norder - 1 - ocur) as usize } else { ocur as usize });
                 host_result!(load_memory_pg_try(cu, mn))?;
                 (*src).ocur = ocur + 1;
                 (*src).cnt.wbuf_rows += (*cu).v.nrows as u64;
@@ -387,11 +308,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                     let r = &*(*(*best).seg).sbdir.add(u as usize);
                     let prow = crate::guard::opt_slice((*best).prow, (*best).nprow as usize);
                     let lo = prow.partition_point(|&v| (v as u64) < r.rank_base);
-                    let hi = lo
-                        + prow[lo..]
-                            .iter()
-                            .take_while(|&&v| (v as u64) < r.rank_base + r.nrows as u64)
-                            .count();
+                    let hi = lo + prow[lo..].iter().take_while(|&&v| (v as u64) < r.rank_base + r.nrows as u64).count();
                     (*cu).prow = (*best).prow.add(lo);
                     (*cu).nprow = (hi - lo) as u32;
                     (*cu).ppred = (*best).ppred;
@@ -399,11 +316,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                     let usb = cseg_unit_sb((*best).seg, u);
                     let ptidv = crate::guard::opt_slice((*best).ptidv, (*best).nptidv as usize);
                     let lo = ptidv.partition_point(|&k| ((k >> 16) as u32) / sb_pages() < usb);
-                    let hi = lo
-                        + ptidv[lo..]
-                            .iter()
-                            .take_while(|&&k| ((k >> 16) as u32) / sb_pages() == usb)
-                            .count();
+                    let hi = lo + ptidv[lo..].iter().take_while(|&&k| ((k >> 16) as u32) / sb_pages() == usb).count();
                     (*cu).ptid = (*best).ptidv.add(lo);
                     (*cu).nptid = (hi - lo) as u32;
                 }
@@ -441,10 +354,7 @@ pub unsafe fn sift_col_super(src: *mut crate::abi::src::SiftColSourceC, on: bool
         (*src).super_flag = on && ((*src).flags & COLO_TABLE) == 0;
     }
 }
-pub unsafe extern "C" fn sift_col_unit_split(
-    src: *mut crate::abi::src::SiftColSourceC,
-    unit: *const SiftColUnitC,
-) {
+pub unsafe extern "C" fn sift_col_unit_split(src: *mut crate::abi::src::SiftColSourceC, unit: *const SiftColUnitC) {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let nseg: c_int = (*src).nseg;

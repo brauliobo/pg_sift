@@ -1,7 +1,7 @@
 use sift_f2_wire::page::{BLCKSZ, SiftPageType};
 use sift_f2_wire::page_ops::{
-    page_get_used, page_init_part, page_layout_ok, page_opaque_gen, page_opaque_type, page_seal,
-    page_set_used, page_sum_ok, sift_fmix64, sift_tid_block_bit,
+    page_get_used, page_init_part, page_layout_ok, page_opaque_gen, page_opaque_type, page_seal, page_set_used,
+    page_sum_ok, sift_fmix64, sift_tid_block_bit,
 };
 
 #[test]

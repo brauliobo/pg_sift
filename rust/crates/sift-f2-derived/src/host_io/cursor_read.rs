@@ -5,8 +5,8 @@
 
 use sift_f2_wire::caps::SiftDerivedLinkMode;
 use sift_f2_wire::epoch_wire::{
-    DIR_HEADER, DerivedBranchEntry, GRANULE_DIR_LEVELS, LEAF_CAP, V4_BRANCH_CAP_V2,
-    V4_BRANCH_ENTRY_V2_BYTES, V4_LEAF_LZ4_CAP,
+    DIR_HEADER, DerivedBranchEntry, GRANULE_DIR_LEVELS, LEAF_CAP, V4_BRANCH_CAP_V2, V4_BRANCH_ENTRY_V2_BYTES,
+    V4_LEAF_LZ4_CAP,
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
@@ -19,8 +19,7 @@ use crate::v4::V4LeafReadMode;
 use crate::v4::decode_v4_leaf;
 
 use super::dir_read::{
-    DecodedDirRoot, check_non_root_magic, decode_branch_entries_stride, decode_root_header,
-    parse_dir_page_prefix,
+    DecodedDirRoot, check_non_root_magic, decode_branch_entries_stride, decode_root_header, parse_dir_page_prefix,
 };
 use super::epochs::{read_epoch_chain_io, read_epoch_tree_io};
 use super::{DerivedPageHost, corrupt_blk};
@@ -66,36 +65,34 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
     let mut raw = [0u8; BLCKSZ];
     host.read_page(blk, &mut raw)?;
     let is_root = level_opt.is_none();
-    let (payload, magic, pg_level, n, ordinal) =
-        parse_dir_page_prefix(&raw, blk, if is_root { root_gen } else { 0 })?;
+    let (payload, magic, pg_level, n, ordinal) = parse_dir_page_prefix(&raw, blk, if is_root { root_gen } else { 0 })?;
 
-    let (root_out, level, extra, eff_keyed, eff_v3, eff_v4, eff_levels, eff_fan, eff_count, eff_lm) =
-        if is_root {
-            let (dr, ex) = decode_root_header(blk, payload, nrecords, shape_v3, shape_v4)?;
-            let top = dr.levels - 1;
-            let k = dr.keyed;
-            let v3 = dr.v3;
-            let v4 = dr.v4;
-            let lv = dr.levels;
-            let fan = dr.fan;
-            let cnt = dr.count;
-            let lm = dr.link_mode;
-            (Some(dr), top, ex, k, v3, v4, lv, fan, cnt, lm)
-        } else {
-            check_non_root_magic(blk, magic, shape_v4, shape_v3, shape_keyed)?;
-            (
-                None,
-                level_opt.unwrap_or(0),
-                0usize,
-                shape_keyed,
-                shape_v3,
-                shape_v4,
-                shape_levels,
-                shape_fan,
-                *shape_count,
-                link_mode,
-            )
-        };
+    let (root_out, level, extra, eff_keyed, eff_v3, eff_v4, eff_levels, eff_fan, eff_count, eff_lm) = if is_root {
+        let (dr, ex) = decode_root_header(blk, payload, nrecords, shape_v3, shape_v4)?;
+        let top = dr.levels - 1;
+        let k = dr.keyed;
+        let v3 = dr.v3;
+        let v4 = dr.v4;
+        let lv = dr.levels;
+        let fan = dr.fan;
+        let cnt = dr.count;
+        let lm = dr.link_mode;
+        (Some(dr), top, ex, k, v3, v4, lv, fan, cnt, lm)
+    } else {
+        check_non_root_magic(blk, magic, shape_v4, shape_v3, shape_keyed)?;
+        (
+            None,
+            level_opt.unwrap_or(0),
+            0usize,
+            shape_keyed,
+            shape_v3,
+            shape_v4,
+            shape_levels,
+            shape_fan,
+            *shape_count,
+            link_mode,
+        )
+    };
 
     let stamps = if let Some(ref dr) = root_out
         && extra > 0
@@ -104,11 +101,8 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
     } else {
         0
     };
-    let v4_leaf_hash = eff_v4
-        && (root_out
-            .as_ref()
-            .is_some_and(DecodedDirRoot::v4_has_leaf_hash)
-            || eff_fan == V4_BRANCH_CAP_V2);
+    let v4_leaf_hash =
+        eff_v4 && (root_out.as_ref().is_some_and(DecodedDirRoot::v4_has_leaf_hash) || eff_fan == V4_BRANCH_CAP_V2);
     let leaf_cap = if eff_v4 { V4_LEAF_LZ4_CAP } else { LEAF_CAP };
     let mut v4_recs: Vec<DerivedRecord> = Vec::new();
     let bytes = if eff_v4 && level == 0 {
@@ -116,13 +110,7 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
             return Err(corrupt_blk(blk, "Format 2.5 derived directory page"));
         }
         let leaf_avail = &payload[DIR_HEADER + extra..payload.len() - stamps];
-        let res = decode_v4_leaf(
-            lz4,
-            blk,
-            leaf_avail,
-            n,
-            V4LeafReadMode::DecodeAll(&mut v4_recs),
-        )?;
+        let res = decode_v4_leaf(lz4, blk, leaf_avail, n, V4LeafReadMode::DecodeAll(&mut v4_recs))?;
         res.used_bytes
     } else {
         let esz = if level == 0 {
@@ -165,15 +153,7 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
         && dr.fields.validated.head != INVALID_BLOCK_NUMBER
     {
         if eff_v4 {
-            let er = read_epoch_tree_io(
-                host,
-                lz4,
-                &dr.fields.validated,
-                dr.epoch_levels,
-                dr.epoch_pages,
-                None,
-                false,
-            )?;
+            let er = read_epoch_tree_io(host, lz4, &dr.fields.validated, dr.epoch_levels, dr.epoch_pages, None, false)?;
             epoch_pages_read = er.pages_read;
         } else {
             let er = read_epoch_chain_io(host, &dr.fields.validated, None, false)?;
@@ -191,9 +171,7 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
         } else {
             let mut b2 = Vec::with_capacity(n);
             for i in 0..n {
-                b2.push(u32::from_le_bytes(
-                    entries[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4]),
-                ));
+                b2.push(u32::from_le_bytes(entries[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4])));
             }
             (Vec::new(), b2)
         };
@@ -235,9 +213,7 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
     for (i, rec) in parsed.iter().enumerate() {
         let prev = if i > 0 { Some(&parsed[i - 1]) } else { None };
         if !check_dir_record(eff_lm, rec, prev, packed, slices, i == 0 && at > 0) {
-            return Err(SiftError::corrupt_index(
-                "An invalid record is in the derived directory.",
-            ));
+            return Err(SiftError::corrupt_index("An invalid record is in the derived directory."));
         }
     }
     let (f_first_gen, f_first_gran, f_last_gen, f_last_end, store_leaf) = if n > 0 {
@@ -258,13 +234,7 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
                 wanted_gen,
                 wanted_granule,
             ) == 0;
-        (
-            first.link.src_gen,
-            first.granule,
-            last.link.src_gen,
-            last_end,
-            keep,
-        )
+        (first.link.src_gen, first.granule, last.link.src_gen, last_end, keep)
     } else {
         (0, 0, 0, 0, false)
     };

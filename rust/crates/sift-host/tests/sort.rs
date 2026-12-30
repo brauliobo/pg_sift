@@ -23,8 +23,7 @@ fn edge_cases_empty_single_and_two() {
 #[test]
 fn stability_stack_and_heap_paths() {
     for n in [0usize, 1, 7, 32, 33, 250] {
-        let mut items: Vec<(u32, usize)> =
-            (0..n).map(|i| (((i * 37 + 13) % 7) as u32, i)).collect();
+        let mut items: Vec<(u32, usize)> = (0..n).map(|i| (((i * 37 + 13) % 7) as u32, i)).collect();
         let mut expected = items.clone();
         expected.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -36,9 +35,7 @@ fn stability_stack_and_heap_paths() {
 #[test]
 fn unstable_sort_stack_and_heap_paths() {
     for n in [0usize, 1, 15, 32, 33, 400] {
-        let mut items: Vec<i64> = (0..n)
-            .map(|i| ((i as i64).wrapping_mul(1_103_515_245) + 12_345) % 97)
-            .collect();
+        let mut items: Vec<i64> = (0..n).map(|i| ((i as i64).wrapping_mul(1_103_515_245) + 12_345) % 97).collect();
         let mut expected = items.clone();
         expected.sort_unstable_by(|a, b| b.cmp(a));
 
@@ -49,10 +46,8 @@ fn unstable_sort_stack_and_heap_paths() {
 
 #[test]
 fn non_copy_and_zst_elements() {
-    let mut strings: Vec<String> = ["delta", "alpha", "charlie", "bravo", "alpha"]
-        .into_iter()
-        .map(String::from)
-        .collect();
+    let mut strings: Vec<String> =
+        ["delta", "alpha", "charlie", "bravo", "alpha"].into_iter().map(String::from).collect();
     sort_by(&mut strings, &mut |a, b| a.cmp(b));
     assert_eq!(strings, ["alpha", "alpha", "bravo", "charlie", "delta"]);
 

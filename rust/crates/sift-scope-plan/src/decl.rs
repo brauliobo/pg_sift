@@ -21,11 +21,7 @@ pub struct ParseError {
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} (at byte {}..{})",
-            self.message, self.span.start, self.span.end
-        )
+        write!(f, "{} (at byte {}..{})", self.message, self.span.start, self.span.end)
     }
 }
 
@@ -83,9 +79,7 @@ impl<'a> Cursor<'a> {
     }
 
     fn skip_ws(&mut self) {
-        let trimmed = self
-            .rest()
-            .trim_start_matches(|c: char| c.is_ascii_whitespace());
+        let trimmed = self.rest().trim_start_matches(|c: char| c.is_ascii_whitespace());
         self.pos = self.src.len() - trimmed.len();
     }
 
@@ -94,13 +88,7 @@ impl<'a> Cursor<'a> {
     }
 
     fn err(&self, start: usize, message: impl Into<String>) -> ParseError {
-        ParseError {
-            message: message.into(),
-            span: Span {
-                start,
-                end: self.pos.max(start),
-            },
-        }
+        ParseError { message: message.into(), span: Span { start, end: self.pos.max(start) } }
     }
 
     fn starts_with_keyword(&self, kw: &str) -> bool {
@@ -108,9 +96,7 @@ impl<'a> Cursor<'a> {
         if !r.starts_with(kw) {
             return false;
         }
-        r.as_bytes()
-            .get(kw.len())
-            .is_some_and(|b| b.is_ascii_whitespace())
+        r.as_bytes().get(kw.len()).is_some_and(|b| b.is_ascii_whitespace())
     }
 
     fn starts_with_fn_kw(&self, kw: &str) -> bool {
@@ -118,9 +104,7 @@ impl<'a> Cursor<'a> {
         if !r.starts_with(kw) {
             return false;
         }
-        r[kw.len()..]
-            .trim_start_matches(|c: char| c.is_ascii_whitespace())
-            .starts_with('(')
+        r[kw.len()..].trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('(')
     }
 
     fn read_ident(&mut self) -> Result<String, ParseError> {
@@ -192,11 +176,7 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    fn expect_byte(
-        &mut self,
-        expected: u8,
-        msg: impl FnOnce() -> String,
-    ) -> Result<(), ParseError> {
+    fn expect_byte(&mut self, expected: u8, msg: impl FnOnce() -> String) -> Result<(), ParseError> {
         self.skip_ws();
         if self.peek() != Some(expected) {
             return Err(self.err(self.pos, msg()));
@@ -209,19 +189,13 @@ impl<'a> Cursor<'a> {
         self.skip_ws();
         let (schema, name) = self.read_qualified()?;
         self.expect_byte(b'(', || {
-            format!(
-                "expected '(' and the {role_a} and {role_b} columns of the relation after its name"
-            )
+            format!("expected '(' and the {role_a} and {role_b} columns of the relation after its name")
         })?;
         let col_a = self.read_ident()?;
-        self.expect_byte(b',', || {
-            format!("expected ',' and the {role_b} column after the {role_a} column")
-        })?;
+        self.expect_byte(b',', || format!("expected ',' and the {role_b} column after the {role_a} column"))?;
         let col_b = self.read_ident()?;
         self.expect_byte(b')', || {
-            format!(
-                "expected ')' after the {role_b} column: a scope is a member column and a scope key column"
-            )
+            format!("expected ')' after the {role_b} column: a scope is a member column and a scope key column")
         })?;
         self.skip_ws();
         let index_name = if self.starts_with_keyword("using") {
@@ -232,13 +206,7 @@ impl<'a> Cursor<'a> {
         } else {
             None
         };
-        Ok(ScopeRelDecl {
-            schema,
-            name,
-            col_a,
-            col_b,
-            index_name,
-        })
+        Ok(ScopeRelDecl { schema, name, col_a, col_b, index_name })
     }
 
     fn parse_cols(&mut self) -> Result<Vec<String>, ParseError> {
@@ -276,10 +244,7 @@ impl<'a> Cursor<'a> {
         self.skip_ws();
         let start = self.pos;
         let bytes = self.src.as_bytes();
-        while self.pos < bytes.len()
-            && !bytes[self.pos].is_ascii_whitespace()
-            && bytes[self.pos] != b')'
-        {
+        while self.pos < bytes.len() && !bytes[self.pos].is_ascii_whitespace() && bytes[self.pos] != b')' {
             self.pos += 1;
         }
         let num_str = &self.src[start..self.pos];
@@ -297,10 +262,7 @@ impl<'a> Cursor<'a> {
         }
         self.skip_ws();
         if self.peek() != Some(b')') {
-            return Err(self.err(
-                self.pos,
-                "expected ')' after the number in max_multiplicity(..)",
-            ));
+            return Err(self.err(self.pos, "expected ')' after the number in max_multiplicity(..)"));
         }
         self.pos += 1;
         self.skip_ws();
@@ -319,10 +281,7 @@ impl<'a> Cursor<'a> {
         let fk = self.read_ident()?;
         self.skip_ws();
         if !self.rest().starts_with("->") {
-            return Err(self.err(
-                self.pos,
-                "expected '->' after the column of this index that holds the member key",
-            ));
+            return Err(self.err(self.pos, "expected '->' after the column of this index that holds the member key"));
         }
         self.pos += 2;
         let rel = self.parse_rel("member", "scope key")?;
@@ -356,16 +315,7 @@ impl<'a> Cursor<'a> {
         }
 
         let raw_text = self.src[start..self.pos].trim().to_owned();
-        Ok(ScopeDecl {
-            key_name,
-            fk,
-            rel,
-            joined,
-            via,
-            cols,
-            max_multiplicity,
-            raw_text,
-        })
+        Ok(ScopeDecl { key_name, fk, rel, joined, via, cols, max_multiplicity, raw_text })
     }
 }
 
@@ -376,19 +326,13 @@ pub fn parse_scope_option_strict(text: &str) -> Result<Vec<ScopeDecl>, ParseErro
     let mut out = Vec::new();
     loop {
         if out.len() >= SCOPE_MAX_PER_INDEX {
-            return Err(cur.err(
-                cur.pos,
-                format!("too many scopes ({SCOPE_MAX_PER_INDEX} at most in an index)"),
-            ));
+            return Err(cur.err(cur.pos, format!("too many scopes ({SCOPE_MAX_PER_INDEX} at most in an index)")));
         }
         let decl = cur.parse_one()?;
         if out.iter().any(|s: &ScopeDecl| s.key_name == decl.key_name) {
             return Err(cur.err(
                 cur.pos,
-                format!(
-                    "the derived key \"{}\" is declared twice: each scope has a name of its own",
-                    decl.key_name
-                ),
+                format!("the derived key \"{}\" is declared twice: each scope has a name of its own", decl.key_name),
             ));
         }
         out.push(decl);

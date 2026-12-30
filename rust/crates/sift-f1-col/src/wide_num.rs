@@ -6,9 +6,7 @@
 use sift_abi::hash::{SIFT_FIB64, SIFT_FOLD64, SIFT_XXP64_2, SIFT_XXP64_3};
 
 const POW10_PAD: [u32; 4] = [1, 10, 100, 1000];
-use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-};
+use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT};
 use sift_abi::pg::VARHDRSZ;
 const VARHDR_BYTES: usize = VARHDRSZ as usize;
 
@@ -28,9 +26,7 @@ pub(crate) fn write_pg_varsize_4b(out: &mut [u8], len: u32) {
 /// 3-word wide-value dictionary key hash matching `src/col/f1/src_wide.c:key_hash`.
 #[inline]
 pub const fn wide_key_hash(k: [u64; 3]) -> u32 {
-    let h = k[0].wrapping_mul(SIFT_FIB64)
-        ^ k[1].wrapping_mul(SIFT_XXP64_2)
-        ^ k[2].wrapping_mul(SIFT_XXP64_3);
+    let h = k[0].wrapping_mul(SIFT_FIB64) ^ k[1].wrapping_mul(SIFT_XXP64_2) ^ k[2].wrapping_mul(SIFT_XXP64_3);
     let folded = (h ^ (h >> 31)).wrapping_mul(SIFT_FOLD64);
     (folded >> 32) as u32
 }
@@ -100,11 +96,7 @@ pub fn encode_w128_numeric(v: i128, scale: i32, out: &mut [u8]) -> u32 {
         top -= 1;
     }
     let lo = dig[..top].iter().take_while(|&&d| d == 0).count();
-    let weight = if top == lo {
-        0i32
-    } else {
-        (top as i32) - 1 - frac
-    };
+    let weight = if top == lo { 0i32 } else { (top as i32) - 1 - frac };
     if !(-64..=63).contains(&weight) {
         return 0;
     }
@@ -127,14 +119,7 @@ pub fn encode_w128_numeric(v: i128, scale: i32, out: &mut [u8]) -> u32 {
 
 /// Encodes parsed numeric-image decimal digits into PostgreSQL's short numeric format.
 /// Returns 0 when the long format fallback is required.
-pub fn encode_image_numeric_digits(
-    kind: i32,
-    neg: bool,
-    exp10: i32,
-    dig: &[u8],
-    dscale: i32,
-    out: &mut [u8],
-) -> u32 {
+pub fn encode_image_numeric_digits(kind: i32, neg: bool, exp10: i32, dig: &[u8], dscale: i32, out: &mut [u8]) -> u32 {
     if kind == 0 || !(0..=63).contains(&dscale) {
         return 0;
     }
@@ -186,13 +171,7 @@ pub struct WideZone {
 }
 
 /// Wide-integer zone pruning check matching `src/col/f1/widescan.c:zone_keeps`.
-pub const fn wide_zone_keeps(
-    z0: WideZone,
-    z1: WideZone,
-    op: i32,
-    val_hi: i64,
-    val_lo: i64,
-) -> bool {
+pub const fn wide_zone_keeps(z0: WideZone, z1: WideZone, op: i32, val_hi: i64, val_lo: i64) -> bool {
     const SIFT_COLZ_OVERFLOW: u32 = 8;
 
     if ((z0.flags | z1.flags) & SIFT_COLZ_OVERFLOW) != 0 {
@@ -209,12 +188,7 @@ pub const fn wide_zone_keeps(
         SIFT_COL_CMP_LE => lo_cmp <= 0,
         SIFT_COL_CMP_LT => lo_cmp < 0,
         SIFT_COL_CMP_EQ => {
-            hi_cmp >= 0
-                && lo_cmp <= 0
-                && z0.min <= val_hi
-                && val_hi <= z0.max
-                && z1.min <= val_lo
-                && val_lo <= z1.max
+            hi_cmp >= 0 && lo_cmp <= 0 && z0.min <= val_hi && val_hi <= z0.max && z1.min <= val_lo && val_lo <= z1.max
         }
         _ => true,
     }

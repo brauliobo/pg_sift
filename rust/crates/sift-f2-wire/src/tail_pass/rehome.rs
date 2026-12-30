@@ -189,21 +189,11 @@ pub struct Space {
 
 /// `sift_f2_reclaimable_blocks`: the free and pending blocks, and the slack of
 /// the slabs from `top` when the slabs below can take their pages.
-pub fn reclaimable<H: Host>(
-    host: &mut H,
-    space: &Space,
-    high_water: u32,
-    top: u32,
-) -> Result<u64, H::Error> {
+pub fn reclaimable<H: Host>(host: &mut H, space: &Space, high_water: u32, top: u32) -> Result<u64, H::Error> {
     let hw = high_water.min(space.nblocks);
-    let mut total = space.reusable
-        + space.quarantine
-        + space.struct_pending
-        + u64::from(space.nblocks.saturating_sub(high_water));
-    if top != INVALID_BLOCK_NUMBER
-        && hw > top
-        && space.reusable >= u64::from(host.meta_short_below(top)?)
-    {
+    let mut total =
+        space.reusable + space.quarantine + space.struct_pending + u64::from(space.nblocks.saturating_sub(high_water));
+    if top != INVALID_BLOCK_NUMBER && hw > top && space.reusable >= u64::from(host.meta_short_below(top)?) {
         let used = host.meta_used_from(top)?;
         if hw - top > used {
             total += u64::from(hw - top - used).min(space.meta_free);
@@ -216,9 +206,7 @@ pub fn reclaimable<H: Host>(
 pub fn significant<H: Host>(host: &mut H, high_water: u32, top: u32) -> Result<bool, H::Error> {
     let space = host.space()?;
     let free = reclaimable(host, &space, high_water, top)?;
-    Ok(free > 0
-        && high_water > 0
-        && (free >= RELOC_MIN_BLOCKS || free * 100 >= u64::from(high_water) * RELOC_MIN_PCT))
+    Ok(free > 0 && high_water > 0 && (free >= RELOC_MIN_BLOCKS || free * 100 >= u64::from(high_water) * RELOC_MIN_PCT))
 }
 
 /// A completed rehome left nothing more worth moving (`sift_f2_tail_rehome_settled`).
@@ -325,9 +313,7 @@ impl<H: Host> Run<'_, H> {
     }
 
     fn owners(&mut self) -> Result<(), H::Error> {
-        let (done, moved) = self
-            .host
-            .rehome_owners(self.state.cut, &mut self.state.owner_cursor)?;
+        let (done, moved) = self.host.rehome_owners(self.state.cut, &mut self.state.owner_cursor)?;
         self.state.finish = done;
         self.stats.moved += u64::from(moved.unsigned_abs());
         if moved != 0 {
@@ -400,18 +386,11 @@ impl<H: Host> Run<'_, H> {
     fn note_window(&mut self, was: &Counters, bytes: u64) -> Result<(), H::Error> {
         let now = self.host.counters()?;
         let pages = now.list_pages - was.list_pages;
-        let owners = if now.owner_writes != was.owner_writes {
-            now.owner_peak
-        } else {
-            0
-        };
+        let owners = if now.owner_writes != was.owner_writes { now.owner_peak } else { 0 };
         self.stats.pages += pages;
         self.stats.peak_pages = self.stats.peak_pages.max(pages);
         self.stats.peak_bytes = self.stats.peak_bytes.max(bytes + owners);
-        self.stats.peak_writes = self
-            .stats
-            .peak_writes
-            .max(now.page_writes - was.page_writes);
+        self.stats.peak_writes = self.stats.peak_writes.max(now.page_writes - was.page_writes);
         Ok(())
     }
 
@@ -463,10 +442,7 @@ impl<H: Host> Run<'_, H> {
     }
 
     fn eligible(&mut self) -> Result<Option<bool>, H::Error> {
-        if self.host.standby_blocks_tail()?
-            || self.host.scanned_here()?
-            || self.host.vacuum_reading()?
-        {
+        if self.host.standby_blocks_tail()? || self.host.scanned_here()? || self.host.vacuum_reading()? {
             self.reason(READER);
             return Ok(Some(true));
         }
@@ -487,16 +463,8 @@ impl<H: Host> Run<'_, H> {
 }
 
 /// `sift_f2_tail_rehome_run`: false when the rest is left to a later pass.
-pub fn run<H: Host>(
-    host: &mut H,
-    stats: &mut Stats,
-    lock_skipped: &mut bool,
-) -> Result<bool, H::Error> {
-    let mut run = Run {
-        host,
-        stats,
-        state: Rehome::default(),
-    };
+pub fn run<H: Host>(host: &mut H, stats: &mut Stats, lock_skipped: &mut bool) -> Result<bool, H::Error> {
+    let mut run = Run { host, stats, state: Rehome::default() };
     if let Some(done) = run.eligible()? {
         return Ok(done);
     }

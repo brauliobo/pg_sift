@@ -59,27 +59,19 @@ pub struct ColMapEntry {
 
 /// Matches stored part column identities against current table columns (`sift_r3_ddl_build_col_map_try`).
 #[must_use]
-pub fn build_col_map_plan(
-    ids: &[PartColId],
-    cur: &[CurColSpec],
-) -> (Vec<ColMapEntry>, Vec<i16>, bool) {
+pub fn build_col_map_plan(ids: &[PartColId], cur: &[CurColSpec]) -> (Vec<ColMapEntry>, Vec<i16>, bool) {
     let mut lookup: HashMap<(i16, u16), Vec<usize>> = HashMap::with_capacity(ids.len());
     for (p, id) in ids.iter().enumerate() {
-        lookup
-            .entry((id.attnum, id.path_hash16))
-            .or_default()
-            .push(p);
+        lookup.entry((id.attnum, id.path_hash16)).or_default().push(p);
     }
     let mut leaf_of_phys = vec![-1i16; ids.len()];
     let mut entries = Vec::with_capacity(cur.len());
     let mut has_missing = false;
     for (c, col) in cur.iter().enumerate() {
         let hs = if col.is_path { col.path_hash16 } else { 0 };
-        let matched = lookup.get(&(col.attnum, hs)).and_then(|idxs| {
-            idxs.iter()
-                .copied()
-                .find(|&p| !col.is_path || ids[p].flags == col.path_flags)
-        });
+        let matched = lookup
+            .get(&(col.attnum, hs))
+            .and_then(|idxs| idxs.iter().copied().find(|&p| !col.is_path || ids[p].flags == col.path_flags));
         match matched {
             None => {
                 has_missing = true;
@@ -215,28 +207,17 @@ pub fn plan_compact_chunks(
     mem_budget: u64,
 ) -> Vec<VacCompactGroupPlan> {
     let want: HashSet<u64> = wanted_gens.iter().copied().collect();
-    let mut ch: Vec<VacPartInput> = parts
-        .iter()
-        .copied()
-        .filter(|p| want.contains(&p.part_gen))
-        .collect();
+    let mut ch: Vec<VacPartInput> = parts.iter().copied().filter(|p| want.contains(&p.part_gen)).collect();
     if ch.is_empty() {
         return Vec::new();
     }
     sift_host::sort::sort_unstable_by(&mut ch[..], &mut |a, b| {
-        a.min_xid
-            .cmp(&b.min_xid)
-            .then_with(|| a.part_gen.cmp(&b.part_gen))
+        a.min_xid.cmp(&b.min_xid).then_with(|| a.part_gen.cmp(&b.part_gen))
     });
     let metas: Vec<VacPartMeta> = ch
         .iter()
         .enumerate()
-        .map(|(age, p)| VacPartMeta {
-            age,
-            nbytes: p.nbytes,
-            key_lo: p.key_lo,
-            key_hi: p.key_hi,
-        })
+        .map(|(age, p)| VacPartMeta { age, nbytes: p.nbytes, key_lo: p.key_lo, key_hi: p.key_hi })
         .collect();
     let ord = order_vac_chunks(&metas);
     let ordered: Vec<VacPartInput> = ord.order.iter().map(|&idx| ch[idx]).collect();
@@ -252,8 +233,7 @@ pub fn plan_compact_chunks(
         for (idx, item) in ordered.iter().enumerate().skip(i) {
             if !gens.is_empty()
                 && !ord.attached[idx]
-                && (out.saturating_add(item.nbytes) > out_budget
-                    || mem.saturating_add(item.part_mem) > mem_budget)
+                && (out.saturating_add(item.nbytes) > out_budget || mem.saturating_add(item.part_mem) > mem_budget)
             {
                 break;
             }
@@ -262,10 +242,7 @@ pub fn plan_compact_chunks(
             out = out.saturating_add(item.nbytes);
             i = idx + 1;
         }
-        groups.push(VacCompactGroupPlan {
-            gens,
-            out_bytes: out,
-        });
+        groups.push(VacCompactGroupPlan { gens, out_bytes: out });
     }
     groups
 }
@@ -292,12 +269,7 @@ pub struct F2SnapKey {
 
 /// Checks whether a new snapshot matches `prev` (for `ft_snap` reuse).
 #[must_use]
-pub fn snap_key_matches(
-    prev: Option<&F2SnapKey>,
-    cur: &F2SnapKey,
-    snap_any: i32,
-    snap_mvcc: i32,
-) -> bool {
+pub fn snap_key_matches(prev: Option<&F2SnapKey>, cur: &F2SnapKey, snap_any: i32, snap_mvcc: i32) -> bool {
     let Some(k) = prev else {
         return false;
     };
@@ -317,12 +289,7 @@ pub fn snap_key_matches(
 /// Scans `sel` bitmask forward (`step > 0`) or backward (`step < 0`) for the
 /// next set bit in `[0, nrows)` (`sc_next_sel` in `scan_pg_ext.c`).
 #[must_use]
-pub fn scan_next_selected(
-    sel: &[u64; SIFT_DV_MASK_WORDS],
-    nrows: i32,
-    cur_r: i32,
-    step: i32,
-) -> i32 {
+pub fn scan_next_selected(sel: &[u64; SIFT_DV_MASK_WORDS], nrows: i32, cur_r: i32, step: i32) -> i32 {
     if nrows <= 0 {
         return -1;
     }
@@ -348,11 +315,7 @@ pub fn scan_next_selected(
             return -1;
         }
         let bit = p % 64;
-        let mask = if bit == 63 {
-            !0u64
-        } else {
-            (1u64 << (bit + 1)) - 1
-        };
+        let mask = if bit == 63 { !0u64 } else { (1u64 << (bit + 1)) - 1 };
         let w = sel[w_idx] & mask;
         if w != 0 {
             return (p / 64) * 64 + (63 - w.leading_zeros() as i32);
@@ -399,8 +362,7 @@ pub fn filter_vblock_granule_rows(
     for (r, &tid) in tids.iter().enumerate().skip(start) {
         let tvb = (tid >> 16) as u32;
         let off = (tid & 0xFFFF) as u16;
-        if tvb != vb || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK || (!all && !want[off as usize])
-        {
+        if tvb != vb || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK || (!all && !want[off as usize]) {
             if tids_sorted && tvb > vb {
                 break;
             }
@@ -413,12 +375,7 @@ pub fn filter_vblock_granule_rows(
 
 /// Slices a stream of allocated extents `(start, nblocks)` to cover `need_pages`
 /// (`sift_r3_blob_spill_rows_try` in `aux_pg_ext.c`).
-pub fn slice_blob_extents(
-    ext: &[(u32, u32)],
-    ei: &mut usize,
-    off: &mut u32,
-    mut need: u64,
-) -> Vec<(u32, u32)> {
+pub fn slice_blob_extents(ext: &[(u32, u32)], ei: &mut usize, off: &mut u32, mut need: u64) -> Vec<(u32, u32)> {
     let mut cut = Vec::new();
     while need > 0 && *ei < ext.len() {
         let (start, nblocks) = ext[*ei];
@@ -439,19 +396,13 @@ pub fn slice_blob_extents(
 /// (`sift_r3_dml_multi_insert_try` in `dml_pg_ext.c`).
 #[must_use]
 pub fn coalesce_tid_block_runs(tids: &[u64]) -> Vec<(u64, u64)> {
-    tids.chunk_by(|a, b| (a >> 16) == (b >> 16))
-        .map(|grp| (grp[0], grp[grp.len() - 1]))
-        .collect()
+    tids.chunk_by(|a, b| (a >> 16) == (b >> 16)).map(|grp| (grp[0], grp[grp.len() - 1])).collect()
 }
 
 /// Computes `SiftTblF2Prune` granule span / sparse sample density check (`aux_pg_ext.c`).
 #[must_use]
 pub const fn sample_granule_is_dense(glo: u64, ghi: u64, nrows: u32) -> bool {
     let span = ghi.saturating_sub(glo).saturating_add(1);
-    let thresh = if (nrows as u64).saturating_mul(4) > 1024 {
-        (nrows as u64).saturating_mul(4)
-    } else {
-        1024
-    };
+    let thresh = if (nrows as u64).saturating_mul(4) > 1024 { (nrows as u64).saturating_mul(4) } else { 1024 };
     span <= thresh
 }

@@ -1,6 +1,4 @@
-use crate::f2::storage::l0::ops::hot::{
-    sift_r3_l0_dir_pages, sift_r3_l0_lock_range, sift_r3_l0_slab_is_dir,
-};
+use crate::f2::storage::l0::ops::hot::{sift_r3_l0_dir_pages, sift_r3_l0_lock_range, sift_r3_l0_slab_is_dir};
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_href_rows;
 use crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_scan;
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
@@ -15,10 +13,7 @@ use sift_pg_base::pg::frame::pg_result;
 pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut XLogReaderState) {
     unsafe { pg_global::result(|| sift_r3_l0_xlog_redo(r.cast())) };
 }
-pub unsafe extern "C" fn sift_l0_xlog_desc(
-    buf: *mut sift_abi::ffi::CStringInfoData,
-    r: *mut XLogReaderState,
-) {
+pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut sift_abi::ffi::CStringInfoData, r: *mut XLogReaderState) {
     unsafe { pg_global::result(|| sift_r3_l0_xlog_desc(buf.cast(), r.cast())) };
 }
 pub unsafe fn sift_l0_slab_flush_at(
@@ -43,11 +38,7 @@ pub unsafe extern "C" fn sift_l0_slab_flush(
     unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
 }
 pub unsafe fn sift_l0_slab_is_dir(rel: *mut sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| {
-            sift_r3_l0_slab_is_dir(rel, part_id, blk, ok)
-        })
-    }
+    unsafe { sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| sift_r3_l0_slab_is_dir(rel, part_id, blk, ok)) }
 }
 pub unsafe extern "C" fn sift_l0_dir_pages(
     rel: *mut sift_abi::HostRel,
@@ -57,9 +48,7 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
     ctx: *mut c_void,
 ) {
     unsafe {
-        pg_result(rel, || {
-            sift_r3_l0_dir_pages(rel, part_id, anchor, visit, ctx)
-        });
+        pg_result(rel, || sift_r3_l0_dir_pages(rel, part_id, anchor, visit, ctx));
     }
 }
 pub unsafe fn sift_l0_lock_range(
@@ -85,9 +74,7 @@ pub unsafe fn sift_href_rows(
     want_cols: *const bool,
 ) {
     unsafe {
-        pg_result(index, || {
-            sift_r3_href_rows(index, snap, px, refs, n, rb, want_cols)
-        });
+        pg_result(index, || sift_r3_href_rows(index, snap, px, refs, n, rb, want_cols));
     }
 }
 pub unsafe extern "C" fn sift_l0_scan(

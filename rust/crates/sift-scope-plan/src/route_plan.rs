@@ -55,14 +55,9 @@ pub fn card_route_share(
         0.0
     };
     let rows_per_granule = (total_live_rows as f64).max(1.0) / granules;
-    let est =
-        (1.0 - spread) * row_share - spread * (rows_per_granule * (-row_share).ln_1p()).exp_m1();
+    let est = (1.0 - spread) * row_share - spread * (rows_per_granule * (-row_share).ln_1p()).exp_m1();
     let est = (est + 1.0 / granules).min(1.0);
-    if est > ROUTE_SHARE_MAX {
-        (1.0, RouteWhyCode::EstShareGtMax)
-    } else {
-        (est, RouteWhyCode::None)
-    }
+    if est > ROUTE_SHARE_MAX { (1.0, RouteWhyCode::EstShareGtMax) } else { (est, RouteWhyCode::None) }
 }
 
 /// Key for per-plan-epoch route share and exact-share memoization tables.
@@ -100,10 +95,7 @@ struct EpochMap<V> {
 
 impl<V> Default for EpochMap<V> {
     fn default() -> Self {
-        Self {
-            epoch: 0,
-            map: HashMap::new(),
-        }
+        Self { epoch: 0, map: HashMap::new() }
     }
 }
 
@@ -160,13 +152,7 @@ impl RouteMemoCaches {
         }
     }
 
-    pub fn put_share(
-        &mut self,
-        cache_epoch: u64,
-        max_entries: usize,
-        key: RouteMemoKey,
-        entry: RouteShareMemoEntry,
-    ) {
+    pub fn put_share(&mut self, cache_epoch: u64, max_entries: usize, key: RouteMemoKey, entry: RouteShareMemoEntry) {
         self.share.insert(cache_epoch, max_entries, key, entry);
     }
 
@@ -179,11 +165,7 @@ impl RouteMemoCaches {
         key: &RouteMemoKey,
     ) -> Option<f64> {
         let e = self.exact.get(cache_epoch, max_entries, key)?;
-        if e.inval == inval && e.cid == cid {
-            Some(e.exact)
-        } else {
-            None
-        }
+        if e.inval == inval && e.cid == cid { Some(e.exact) } else { None }
     }
 
     pub fn put_exact(
@@ -195,12 +177,7 @@ impl RouteMemoCaches {
         cid: u32,
         exact: f64,
     ) {
-        self.exact.insert(
-            cache_epoch,
-            max_entries,
-            key,
-            RouteExactMemoEntry { inval, cid, exact },
-        );
+        self.exact.insert(cache_epoch, max_entries, key, RouteExactMemoEntry { inval, cid, exact });
     }
 }
 
@@ -218,11 +195,7 @@ pub fn rank_and_combine_routes(
     needs_join_share: &[bool],
     order_dst: &mut [i32],
 ) -> (f64, bool) {
-    let n = shares
-        .len()
-        .min(onces.len())
-        .min(needs_join_share.len())
-        .min(order_dst.len());
+    let n = shares.len().min(onces.len()).min(needs_join_share.len()).min(order_dst.len());
     for (i, slot) in order_dst.iter_mut().enumerate().take(n) {
         *slot = i as i32;
     }

@@ -1,11 +1,11 @@
 use crate::plan::abi::star::{
-    CSiftStarCursor, CSiftStarProbe, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_STR,
-    star_date_to_ts_key, star_hash_bytes64, star_is_left, star_mix64, star_period,
+    CSiftStarCursor, CSiftStarProbe, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_STR, star_date_to_ts_key,
+    star_hash_bytes64, star_is_left, star_mix64, star_period,
 };
 use crate::plan::bridge::support::{bit_at, host_alloc_in, host_free_ptr};
 use crate::plan::star::probe::{
-    DICT_CACHE_MAX, ProbeCell, dict_cache_valid, dict_hash_in_cache, free_cells, hash_first,
-    key_slot, probe_cell, sift_star_probe_i64, slot_first, with_star_cache,
+    DICT_CACHE_MAX, ProbeCell, dict_cache_valid, dict_hash_in_cache, free_cells, hash_first, key_slot, probe_cell,
+    sift_star_probe_i64, slot_first, with_star_cache,
 };
 use crate::plan::views::StarDimView;
 use core::{ptr, slice};
@@ -24,16 +24,7 @@ const fn lo_holds(d: &CSiftStarDim, lo: i64, x: i64) -> bool {
 const fn hi_holds(d: &CSiftStarDim, hi: i64, x: i64) -> bool {
     x < hi || (d.shape.hi_inc && x == hi)
 }
-fn stab(
-    view: StarDimView<'_>,
-    node: u32,
-    nl: u32,
-    nr: u32,
-    p: u32,
-    x: i64,
-    out: &mut [u32],
-    mut n: u32,
-) -> u32 {
+fn stab(view: StarDimView<'_>, node: u32, nl: u32, nr: u32, p: u32, x: i64, out: &mut [u32], mut n: u32) -> u32 {
     let d = view.as_raw();
     let node_max = view.rng_max()[node as usize];
     if (out.len() == 1 && n > 0) || nl > p || !hi_holds(d, node_max, x) {
@@ -74,11 +65,7 @@ fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStar
         probe_cell(p.key[0], r, false, &mut c);
         cur.hit_at = 0;
         let out = crate::guard::opt_slice_mut(cur.hit, cur.hit_cap as usize);
-        cur.nhit = if c.isnull {
-            0
-        } else {
-            range_hits(StarDimView::new(d), c.i, out)
-        };
+        cur.nhit = if c.isnull { 0 } else { range_hits(StarDimView::new(d), c.i, out) };
         if cur.nhit > 0 { out[0] + 1 } else { 0 }
     }
 }
@@ -94,11 +81,7 @@ unsafe fn first_match(
         if !bit_at(gate, r) {
             return 0;
         }
-        if star_period(d.shape.mode) {
-            range_first(d, p, r, cur)
-        } else {
-            hash_first(d, p, r)
-        }
+        if star_period(d.shape.mode) { range_first(d, p, r, cur) } else { hash_first(d, p, r) }
     }
 }
 #[inline(always)]
@@ -108,16 +91,9 @@ fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
         let hits = unsafe { crate::guard::opt_slice(cur.hit, cur.nhit as usize) };
         return hits.get(cur.hit_at as usize).map_or(0, |&h| h + 1);
     }
-    if d.dense || d.unique_keys {
-        0
-    } else {
-        StarDimView::new(d).next()[(chain - 1) as usize]
-    }
+    if d.dense || d.unique_keys { 0 } else { StarDimView::new(d).next()[(chain - 1) as usize] }
 }
-pub unsafe extern "C" fn sift_star_cursor_init(
-    d_ptr: *const CSiftStarDim,
-    cur_ptr: *mut CSiftStarCursor,
-) {
+pub unsafe extern "C" fn sift_star_cursor_init(d_ptr: *const CSiftStarDim, cur_ptr: *mut CSiftStarCursor) {
     unsafe {
         let d = &*d_ptr;
         *cur_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -135,11 +111,7 @@ pub unsafe extern "C" fn sift_star_cursor_free(cur_ptr: *mut CSiftStarCursor) {
         cur.hit = ptr::null_mut();
     }
 }
-unsafe fn probe_hashed<const N: usize>(
-    d: &CSiftStarDim,
-    p: &CSiftStarProbe,
-    match_out: *mut u32,
-) -> u32 {
+unsafe fn probe_hashed<const N: usize>(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
     unsafe {
         let mut k = [[ProbeCell::default(); N]; PROBE_AHEAD];
         let mut slot = [0u32; PROBE_AHEAD];
@@ -207,12 +179,7 @@ fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
     let mut codes = 0usize;
     for k in 0..(d.shape.nkeys as usize) {
         let v = unsafe { &*p.key[k] };
-        if !v.nan.is_null()
-            || !matches!(
-                v.r#type,
-                SVEC_DICT32 | SVEC_STRVIEW | SVEC_I32 | SVEC_I64 | SVEC_BOOL
-            )
-        {
+        if !v.nan.is_null() || !matches!(v.r#type, SVEC_DICT32 | SVEC_STRVIEW | SVEC_I32 | SVEC_I64 | SVEC_BOOL) {
             return false;
         }
         if v.r#type == SVEC_DICT32 {
@@ -284,31 +251,19 @@ unsafe fn memo_key_to_slot<const N: usize, const W: usize>(
                         cell.p = bytes.as_ptr().cast();
                         cell.len = sv.len;
                         if c.is_str {
-                            if bytes.is_empty() {
-                                star_hash_bytes64(&[])
-                            } else {
-                                star_hash_bytes64(bytes)
-                            }
+                            if bytes.is_empty() { star_hash_bytes64(&[]) } else { star_hash_bytes64(bytes) }
                         } else {
                             star_mix64(cell.i as u64)
                         }
                     }
                     SVEC_I32 => {
                         let iv = kw[0] as u32 as i32;
-                        cell.i = if c.d2ts {
-                            star_date_to_ts_key(iv)
-                        } else {
-                            i64::from(iv)
-                        };
+                        cell.i = if c.d2ts { star_date_to_ts_key(iv) } else { i64::from(iv) };
                         star_mix64(cell.i as u64)
                     }
                     SVEC_I64 => {
                         let iv = kw[0] as i64;
-                        cell.i = if c.d2ts {
-                            star_date_to_ts_key(iv as i32)
-                        } else {
-                            iv
-                        };
+                        cell.i = if c.d2ts { star_date_to_ts_key(iv as i32) } else { iv };
                         star_mix64(cell.i as u64)
                     }
                     _ => {
@@ -385,24 +340,14 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
         let null_safe = d.shape.null_safe;
         let ht_mask = d.ht_cap - 1;
         let mut used = [0u64; PROBE_MEMO_WORDS];
-        let mut memo = [ProbeMemoEntry {
-            word: [[0; W]; N],
-            nulls: 0,
-            row: 0,
-        }; PROBE_MEMO_SLOTS];
+        let mut memo = [ProbeMemoEntry { word: [[0; W]; N], nulls: 0, row: 0 }; PROBE_MEMO_SLOTS];
         let mut miss_r = [0u32; PROBE_AHEAD];
         let mut miss_memo_slot = [0u8; PROBE_AHEAD];
         let mut miss_ht_slot = [0u32; PROBE_AHEAD];
-        let mut miss_keys = [ProbeMemoKey {
-            word: [[0; W]; N],
-            nulls: 0,
-        }; PROBE_AHEAD];
+        let mut miss_keys = [ProbeMemoKey { word: [[0; W]; N], nulls: 0 }; PROBE_AHEAD];
         let mut miss_cells = [[ProbeCell::default(); N]; PROBE_AHEAD];
         let mut hits = 0u32;
-        let mut key = ProbeMemoKey {
-            word: [[0; W]; N],
-            nulls: 0,
-        };
+        let mut key = ProbeMemoKey { word: [[0; W]; N], nulls: 0 };
         let count = count.min(N);
         let n = u32::from(p.n);
         with_star_cache(|cache| {
@@ -412,9 +357,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                 for i in 0..m {
                     let r = r0 + i as u32;
                     if !bit_at(p.active, r)
-                        || !probe_memo_key_fast::<N, W, ALL_VALID>(
-                            cols, null_safe, count, r as usize, &mut key,
-                        )
+                        || !probe_memo_key_fast::<N, W, ALL_VALID>(cols, null_safe, count, r as usize, &mut key)
                     {
                         *match_out.add(r as usize) = 0;
                         continue;
@@ -426,8 +369,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                             hash = hash.rotate_left(7) ^ word[1];
                         }
                     }
-                    let slot = ((hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56) as usize)
-                        & (PROBE_MEMO_SLOTS - 1);
+                    let slot = ((hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56) as usize) & (PROBE_MEMO_SLOTS - 1);
                     let w = slot >> 6;
                     let bit = 1u64 << (slot & 63);
                     if (used[w] & bit) != 0 {
@@ -440,14 +382,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                         }
                     }
                     miss_keys[nmiss] = key;
-                    let sl = memo_key_to_slot(
-                        cols,
-                        count,
-                        ht_mask,
-                        &miss_keys[nmiss],
-                        &mut miss_cells[nmiss],
-                        cache,
-                    );
+                    let sl = memo_key_to_slot(cols, count, ht_mask, &miss_keys[nmiss], &mut miss_cells[nmiss], cache);
                     #[cfg(target_arch = "x86_64")]
                     {
                         use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
@@ -468,11 +403,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                     let row = slot_first(d, miss_ht_slot[j], &miss_cells[j]);
                     let slot = usize::from(miss_memo_slot[j]);
                     let mk = &miss_keys[j];
-                    memo[slot] = ProbeMemoEntry {
-                        word: mk.word,
-                        nulls: mk.nulls,
-                        row,
-                    };
+                    memo[slot] = ProbeMemoEntry { word: mk.word, nulls: mk.nulls, row };
                     used[slot >> 6] |= 1u64 << (slot & 63);
                     *match_out.add(miss_r[j] as usize) = row;
                     hits += u32::from(row != 0);
@@ -482,17 +413,9 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
         })
     }
 }
-unsafe fn probe_memo<const N: usize, const W: usize>(
-    d: &CSiftStarDim,
-    p: &CSiftStarProbe,
-    match_out: *mut u32,
-) -> u32 {
+unsafe fn probe_memo<const N: usize, const W: usize>(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
     unsafe {
-        let count = if N == SIFT_STAR_MAX_KEYS {
-            d.shape.nkeys as usize
-        } else {
-            N
-        };
+        let count = if N == SIFT_STAR_MAX_KEYS { d.shape.nkeys as usize } else { N };
         let mut cols = [MemoColMeta {
             data: ptr::null(),
             valid: ptr::null(),
@@ -564,10 +487,7 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
                 let row = if !v.valid_at(r as usize) {
                     if null_safe {
                         if cache.row_slot.null_row == u32::MAX {
-                            let c = ProbeCell {
-                                isnull: true,
-                                ..ProbeCell::default()
-                            };
+                            let c = ProbeCell { isnull: true, ..ProbeCell::default() };
                             let sl = (star_mix64(SIFT_STAR_NULL_KEY_HASH) as u32) & mask;
                             cache.row_slot.null_row = slot_first(d, sl, slice::from_ref(&c));
                         }
@@ -580,11 +500,7 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
                     if cache.row_slot.row_ids[code] == u32::MAX {
                         let off = (*gd.off.add(code)) as usize;
                         let len = ((*gd.off.add(code + 1)) as usize) - off;
-                        let c = ProbeCell {
-                            p: gd.bytes.add(off),
-                            len: len as u32,
-                            ..ProbeCell::default()
-                        };
+                        let c = ProbeCell { p: gd.bytes.add(off), len: len as u32, ..ProbeCell::default() };
                         let h = dict_hash_in_cache(cache, gd, code as u32, off, len);
                         let sl = (star_mix64(h) as u32) & mask;
                         cache.row_slot.row_ids[code] = slot_first(d, sl, slice::from_ref(&c));
@@ -637,10 +553,7 @@ pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out
     unsafe {
         if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
             let v = &*p.key[0];
-            if v.nan.is_null()
-                && matches!(v.r#type, SVEC_I32 | SVEC_I64)
-                && d.shape.kcls[0] != SSC_STR
-            {
+            if v.nan.is_null() && matches!(v.r#type, SVEC_I32 | SVEC_I64) && d.shape.kcls[0] != SSC_STR {
                 return if v.r#type == SVEC_I32 {
                     probe_single_int::<i32>(d, p, match_out, i64::from)
                 } else {

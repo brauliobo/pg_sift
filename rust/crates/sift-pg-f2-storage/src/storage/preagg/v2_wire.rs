@@ -17,15 +17,14 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 pub use sift_f2_preagg::v2_wire_rules::{
-    CCubeDescV2, OFF_PART_HDR_NCOLS, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_INVALID,
-    SIFT_PAG_WIRE_LEGACY_RC8, SIFT_PAG_WIRE_LEGACY_V2, SIFT_PREAGG_V2_MAX_DIMS,
-    SIFT_PREAGG_V2_MAX_MEAS, SIFT_PREAGG_V2_MAX_SKETCHES, is_byte_dir, sec_within,
-    version_has_sketches, version_is_legacy, version_is_soa, version_ok, wire_layout_from_fields,
+    CCubeDescV2, OFF_PART_HDR_NCOLS, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_INVALID, SIFT_PAG_WIRE_LEGACY_RC8,
+    SIFT_PAG_WIRE_LEGACY_V2, SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_MEAS, SIFT_PREAGG_V2_MAX_SKETCHES,
+    is_byte_dir, sec_within, version_has_sketches, version_is_legacy, version_is_soa, version_ok,
+    wire_layout_from_fields,
 };
 use sift_f2_preagg::wire::{
-    SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
-    SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
-    SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES,
+    SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAGIC,
+    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES,
 };
 use sift_host::SiftError;
 /// C-ABI mirror of `SiftPreaggSpan` header (24 bytes, followed by flexible `data[]`).
@@ -107,9 +106,7 @@ pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
 }
 #[inline]
 pub(crate) fn corrupt(what: &str) -> SiftError {
-    SiftError::corrupt_index(format!(
-        "The pre-aggregate section of a part is damaged: {what}."
-    ))
+    SiftError::corrupt_index(format!("The pre-aggregate section of a part is damaged: {what}."))
 }
 pub use crate::f2::storage::abi::granule::maxalign64 as align8;
 pub use crate::f2::storage::l0::rdep_read::range_within;
@@ -123,11 +120,7 @@ pub(crate) const fn layout_cube_desc_size(layout: u32) -> u64 {
 }
 #[inline]
 pub(crate) fn layout_wire_cell_size(cd: &SiftPreaggCubeDesc, layout: u32) -> u32 {
-    let hdr = if layout == SIFT_PAG_WIRE_LEGACY_V2 {
-        48u32
-    } else {
-        144u32
-    };
+    let hdr = if layout == SIFT_PAG_WIRE_LEGACY_V2 { 48u32 } else { 144u32 };
     hdr + (cd.cell_size() as u32 - 144)
 }
 pub(crate) fn preagg_read_raw(
@@ -139,9 +132,7 @@ pub(crate) fn preagg_read_raw(
     len: u64,
     out: *mut u8,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_part_read_sec_bytes_try(rel, part, sec_tag, sec_base + off, len, out.cast())
-    }?;
+    unsafe { sift_r3_part_read_sec_bytes_try(rel, part, sec_tag, sec_base + off, len, out.cast()) }?;
     Ok(())
 }
 pub(crate) fn preagg_read_bytes(
@@ -164,10 +155,7 @@ pub(crate) fn v5_layout_from_span(cd: &SiftPreaggCubeDesc, last_dir: u32, span: 
     if align8(u64::from(last_dir)) == span {
         return SIFT_PAG_WIRE_COMPACT;
     }
-    if wsize > 0
-        && u64::from(last_dir) <= span / wsize
-        && align8(u64::from(last_dir) * wsize) == span
-    {
+    if wsize > 0 && u64::from(last_dir) <= span / wsize && align8(u64::from(last_dir) * wsize) == span {
         return SIFT_PAG_WIRE_LEGACY_RC8;
     }
     SIFT_PAG_WIRE_COMPACT
@@ -199,19 +187,13 @@ pub fn wire_layout_buf(sec: &[u8]) -> u32 {
                         break;
                     }
                     let ld_off = (gdo + u64::from(hdr.ngranules) * 4) as usize;
-                    let last_dir = u32::from_le_bytes([
-                        sec[ld_off],
-                        sec[ld_off + 1],
-                        sec[ld_off + 2],
-                        sec[ld_off + 3],
-                    ]);
+                    let last_dir = u32::from_le_bytes([sec[ld_off], sec[ld_off + 1], sec[ld_off + 2], sec[ld_off + 3]]);
                     if last_dir == 0 {
                         continue;
                     }
                     let next_off = if k + 1 < usize::from(hdr.ncubes) {
                         let noff = (hdr.cubes_off as usize) + (k + 1) * 152;
-                        let ncd: SiftPreaggCubeDesc =
-                            ptr::read_unaligned(sec.as_ptr().add(noff).cast());
+                        let ncd: SiftPreaggCubeDesc = ptr::read_unaligned(sec.as_ptr().add(noff).cast());
                         u64::from(ncd.gran_dir_off)
                     } else if hdr.dist_off != 0 {
                         hdr.dist_off
@@ -230,8 +212,7 @@ pub fn wire_layout_buf(sec: &[u8]) -> u32 {
             return SIFT_PAG_WIRE_INVALID;
         }
         let foff = (hdr.cubes_off + 4) as usize;
-        let first_gdir =
-            u32::from_le_bytes([sec[foff], sec[foff + 1], sec[foff + 2], sec[foff + 3]]);
+        let first_gdir = u32::from_le_bytes([sec[foff], sec[foff + 1], sec[foff + 2], sec[foff + 3]]);
         wire_layout_from_hdr(&hdr, first_gdir)
     }
 }
@@ -267,28 +248,16 @@ pub(crate) fn unpack_cube_desc(layout: u32, raw: &[u8]) -> SiftPreaggCubeDesc {
         out
     }
 }
-pub(crate) fn gran_wire_range(
-    cd: &SiftPreaggCubeDesc,
-    layout: u32,
-    pf: *const u32,
-    g: u32,
-) -> (u64, u64) {
+pub(crate) fn gran_wire_range(cd: &SiftPreaggCubeDesc, layout: u32, pf: *const u32, g: u32) -> (u64, u64) {
     let (a, b) = unsafe { (*pf.add(g as usize), *pf.add((g + 1) as usize)) };
     if !is_byte_dir(layout) {
         let wsize = u64::from(layout_wire_cell_size(cd, layout));
-        (
-            cd.cells_off + u64::from(a) * wsize,
-            cd.cells_off + u64::from(b) * wsize,
-        )
+        (cd.cells_off + u64::from(a) * wsize, cd.cells_off + u64::from(b) * wsize)
     } else {
         (cd.cells_off + u64::from(a), cd.cells_off + u64::from(b))
     }
 }
-pub(crate) fn check_places_impl(
-    hdr: &SiftPreaggSecHdr,
-    layout: u32,
-    len: u64,
-) -> Result<(), SiftError> {
+pub(crate) fn check_places_impl(hdr: &SiftPreaggSecHdr, layout: u32, len: u64) -> Result<(), SiftError> {
     if hdr.magic != SIFT_PREAGG_MAGIC || layout == SIFT_PAG_WIRE_INVALID {
         return Err(corrupt("its header"));
     }
@@ -316,26 +285,10 @@ pub(crate) fn check_cubes_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let narrow = layout == SIFT_PAG_WIRE_LEGACY_V2;
-        let max_dims = if narrow {
-            SIFT_PREAGG_V2_MAX_DIMS
-        } else {
-            SIFT_PREAGG_MAX_DIMS as u8
-        };
-        let max_meas = if narrow {
-            SIFT_PREAGG_V2_MAX_MEAS
-        } else {
-            SIFT_PREAGG_MAX_MEAS as u8
-        };
-        let max_dist = if narrow {
-            SIFT_PREAGG_V2_MAX_DIST as u8
-        } else {
-            SIFT_PREAGG_MAX_DIST as u8
-        };
-        let max_sketches = if narrow {
-            SIFT_PREAGG_V2_MAX_SKETCHES
-        } else {
-            SIFT_PREAGG_MAX_SKETCHES as u8
-        };
+        let max_dims = if narrow { SIFT_PREAGG_V2_MAX_DIMS } else { SIFT_PREAGG_MAX_DIMS as u8 };
+        let max_meas = if narrow { SIFT_PREAGG_V2_MAX_MEAS } else { SIFT_PREAGG_MAX_MEAS as u8 };
+        let max_dist = if narrow { SIFT_PREAGG_V2_MAX_DIST as u8 } else { SIFT_PREAGG_MAX_DIST as u8 };
+        let max_sketches = if narrow { SIFT_PREAGG_V2_MAX_SKETCHES } else { SIFT_PREAGG_MAX_SKETCHES as u8 };
         let (part_ncols, part_ng) = {
             let p = part.cast::<u8>();
             (
@@ -343,8 +296,7 @@ pub(crate) fn check_cubes_impl(
                 p.add(OFF_PART_HDR_NGRANULES).cast::<u32>().read_unaligned(),
             )
         };
-        let has_rollup =
-            tag == SEC_PREAGG && !sift_f2d_part_section(part, SEC_PREAGG_ROLLUP).is_null();
+        let has_rollup = tag == SEC_PREAGG && !sift_f2d_part_section(part, SEC_PREAGG_ROLLUP).is_null();
         let ng_ok = if tag == SEC_PREAGG_ROLLUP {
             hdr.ngranules >= 1 && (part_ng <= 1 || hdr.ngranules == part_ng)
         } else if has_rollup {
@@ -369,12 +321,9 @@ pub(crate) fn check_cubes_impl(
                 || cd.bin_meas > cd.nmeasures
                 || cd.nsketches > max_sketches
                 || (cd.nsketches != 0
-                    && (!version_has_sketches(hdr.version)
-                        || cd.cells_off != sk_off + u64::from(cd.nsketches) * 8))
+                    && (!version_has_sketches(hdr.version) || cd.cells_off != sk_off + u64::from(cd.nsketches) * 8))
                 || (cd.bin_meas != 0
-                    && (!cd.bin_cut[0].is_finite()
-                        || !cd.bin_cut[1].is_finite()
-                        || cd.bin_cut[0] >= cd.bin_cut[1]))
+                    && (!cd.bin_cut[0].is_finite() || !cd.bin_cut[1].is_finite() || cd.bin_cut[0] >= cd.bin_cut[1]))
                 || !cd.gran_dir_off.is_multiple_of(4)
                 || u64::from(cd.gran_dir_off) + (u64::from(hdr.ngranules) + 1) * 4 > len
                 || cd.cells_off > len
@@ -402,8 +351,7 @@ pub(crate) fn check_cubes_impl(
                     return Err(corrupt("a distinct column of a cube"));
                 }
             }
-            if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
-                && ((cd.flags & SIFT_PCUBE_ELEM_ENUM) == 0 || cd.bin_meas == 0)
+            if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 && ((cd.flags & SIFT_PCUBE_ELEM_ENUM) == 0 || cd.bin_meas == 0)
             {
                 return Err(corrupt("non-null enum counts without a bucketed enum cube"));
             }
@@ -418,29 +366,17 @@ pub(crate) fn check_cubes_impl(
 }
 #[inline]
 fn sketch_spec_ok(spec: SiftPreaggSketchSpec, ncols: u16) -> bool {
-    if spec.leaf >= ncols
-        || spec.pad != 0
-        || spec.kind < SIFT_PSK_HLL32
-        || spec.kind > SIFT_PSK_KLL_TIMESTAMP
-    {
+    if spec.leaf >= ncols || spec.pad != 0 || spec.kind < SIFT_PSK_HLL32 || spec.kind > SIFT_PSK_KLL_TIMESTAMP {
         return false;
     }
-    if spec.kind < SIFT_PSK_KLL {
-        spec.k == 0
-    } else {
-        spec.k >= SIFT_KLL_K_MIN && spec.k <= SIFT_KLL_K_MAX
-    }
+    if spec.kind < SIFT_PSK_KLL { spec.k == 0 } else { spec.k >= SIFT_KLL_K_MIN && spec.k <= SIFT_KLL_K_MAX }
 }
 pub(crate) fn check_sketches_impl(
     part: *const sift_pg_col::host::types::CSiftPart,
     cd: &SiftPreaggCubeDesc,
     sketches: &[SiftPreaggSketchSpec],
 ) -> Result<(), SiftError> {
-    let part_ncols = unsafe {
-        part.byte_add(OFF_PART_HDR_NCOLS)
-            .cast::<u16>()
-            .read_unaligned()
-    };
+    let part_ncols = unsafe { part.byte_add(OFF_PART_HDR_NCOLS).cast::<u16>().read_unaligned() };
     for &s in sketches.iter().take(usize::from(cd.nsketches)) {
         if !sketch_spec_ok(s, part_ncols) {
             return Err(corrupt("a sketch column of a cube"));
@@ -496,15 +432,7 @@ pub unsafe fn sift_rs_preagg_part_open_embedded(
         if len < size_of::<SiftPreaggSecHdr>() as u64 || !range_within(off, len, sec_total) {
             return Err(corrupt("its size"));
         }
-        preagg_read_raw(
-            rel,
-            part,
-            tag,
-            off,
-            0,
-            size_of::<SiftPreaggSecHdr>() as u64,
-            (&raw mut pp.hdr).cast::<u8>(),
-        )?;
+        preagg_read_raw(rel, part, tag, off, 0, size_of::<SiftPreaggSecHdr>() as u64, (&raw mut pp.hdr).cast::<u8>())?;
         if pp.hdr.magic != SIFT_PREAGG_MAGIC
             || !version_ok(pp.hdr.version)
             || pp.hdr.ncubes < 1
@@ -519,36 +447,16 @@ pub unsafe fn sift_rs_preagg_part_open_embedded(
                 return Err(corrupt("its cubes"));
             }
             let mut fg = [0u8; 4];
-            preagg_read_raw(
-                rel,
-                part,
-                tag,
-                off,
-                pp.hdr.cubes_off + 4,
-                4,
-                fg.as_mut_ptr(),
-            )?;
+            preagg_read_raw(rel, part, tag, off, pp.hdr.cubes_off + 4, 4, fg.as_mut_ptr())?;
             pp.wire_layout = wire_layout_from_hdr(&pp.hdr, u32::from_le_bytes(fg));
         } else {
-            pp.wire_layout = if version_is_soa(pp.hdr.version) {
-                SIFT_PAG_WIRE_SOA
-            } else {
-                SIFT_PAG_WIRE_COMPACT
-            };
+            pp.wire_layout = if version_is_soa(pp.hdr.version) { SIFT_PAG_WIRE_SOA } else { SIFT_PAG_WIRE_COMPACT };
         }
         check_places_impl(&pp.hdr, pp.wire_layout, len)?;
         let nc = usize::from(pp.hdr.ncubes);
         if pp.wire_layout == SIFT_PAG_WIRE_LEGACY_V2 {
             let mut raw = vec![0u8; nc * size_of::<CCubeDescV2>()];
-            preagg_read_raw(
-                rel,
-                part,
-                tag,
-                off,
-                pp.hdr.cubes_off,
-                raw.len() as u64,
-                raw.as_mut_ptr(),
-            )?;
+            preagg_read_raw(rel, part, tag, off, pp.hdr.cubes_off, raw.len() as u64, raw.as_mut_ptr())?;
             for k in 0..nc {
                 pp.cube[k] = unpack_cube_desc(SIFT_PAG_WIRE_LEGACY_V2, &raw[k * 88..(k + 1) * 88]);
             }
@@ -565,11 +473,7 @@ pub unsafe fn sift_rs_preagg_part_open_embedded(
             if pp.wire_layout == SIFT_PAG_WIRE_COMPACT {
                 for k in 0..nc {
                     let cd = &pp.cube[k];
-                    if !range_within(
-                        u64::from(cd.gran_dir_off),
-                        (u64::from(pp.hdr.ngranules) + 1) * 4,
-                        len,
-                    ) {
+                    if !range_within(u64::from(cd.gran_dir_off), (u64::from(pp.hdr.ngranules) + 1) * 4, len) {
                         break;
                     }
                     let mut ld = [0u8; 4];
@@ -600,15 +504,7 @@ pub unsafe fn sift_rs_preagg_part_open_embedded(
                 }
             }
         }
-        check_cubes_impl(
-            part,
-            tag,
-            &pp.hdr,
-            pp.wire_layout,
-            &pp.cube[..nc],
-            len,
-            nvirtual,
-        )?;
+        check_cubes_impl(part, tag, &pp.hdr, pp.wire_layout, &pp.cube[..nc], len, nvirtual)?;
         if (pp.hdr.flags & SIFT_PAG_HAS_DIM_NULLS) != 0
             && (pp.wire_layout == SIFT_PAG_WIRE_LEGACY_V2
                 || !range_within(

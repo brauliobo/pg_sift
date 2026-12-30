@@ -1,16 +1,14 @@
 use crate::common::{
-    PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, host_realloc_ptr, slice_from_raw_mut_opt,
-    slice_from_raw_opt,
+    PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, host_realloc_ptr, slice_from_raw_mut_opt, slice_from_raw_opt,
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_agg::pred_ext::{
-    SIFT_ARR_TEXT, SIFT_ARRQ_LINEAR, arr_int_hash, arr_match_mark_seen, arr_match_next_gen,
-    arr_query_grow_plan, arr_query_insert, arr_query_probe, fnv1a_64, has_ascii_upper,
-    iin_dict_eval, iin_fold_match_slice, iin_hash_insert, iin_hash_probe, iin_len_ok,
-    iin_table_nslots, iprefix_test,
+    SIFT_ARR_TEXT, SIFT_ARRQ_LINEAR, arr_int_hash, arr_match_mark_seen, arr_match_next_gen, arr_query_grow_plan,
+    arr_query_insert, arr_query_probe, fnv1a_64, has_ascii_upper, iin_dict_eval, iin_fold_match_slice, iin_hash_insert,
+    iin_hash_probe, iin_len_ok, iin_table_nslots, iprefix_test,
 };
 pub use sift_f2_agg::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES};
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -65,12 +63,8 @@ pub(crate) unsafe fn sift_f2_iprefix_test(
     exact_eq: bool,
     has_ik: bool,
 ) -> u32 {
-    let (s_slice, pat_slice) = unsafe {
-        (
-            slice_from_raw_opt(s.cast::<u8>(), len as usize),
-            slice_from_raw_opt(pat, plen as usize),
-        )
-    };
+    let (s_slice, pat_slice) =
+        unsafe { (slice_from_raw_opt(s.cast::<u8>(), len as usize), slice_from_raw_opt(pat, plen as usize)) };
     iprefix_test(s_slice, pat_slice, exact_eq, has_ik)
 }
 fn iin_set_has(set: &SiftIinSet, needle: &[u8]) -> bool {
@@ -89,11 +83,7 @@ fn iin_set_has(set: &SiftIinSet, needle: &[u8]) -> bool {
             let ep = slice_from_raw_opt(ptrs[idx], elen);
             ep == needle
         };
-        if slots.is_empty() {
-            (0..n).any(eq_at)
-        } else {
-            iin_hash_probe(slots, needle, eq_at)
-        }
+        if slots.is_empty() { (0..n).any(eq_at) } else { iin_hash_probe(slots, needle, eq_at) }
     }
 }
 unsafe fn iin_set_add(set: &mut SiftIinSet, ptr_bytes: *const u8, len: u32) {
@@ -153,8 +143,7 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
         let nslots = iin_table_nslots(pred.nvals);
         if nslots != 0 {
             set.nslots = nslots;
-            set.slots =
-                host_alloc_in(cx, (nslots as usize) * size_of::<u32>(), 4, true).cast::<u32>();
+            set.slots = host_alloc_in(cx, (nslots as usize) * size_of::<u32>(), 4, true).cast::<u32>();
             if set.slots.is_null() {
                 set.nslots = 0;
             }
@@ -187,11 +176,7 @@ pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
         host_free_ptr(set);
     }
 }
-pub unsafe extern "C" fn sift_f2_iin_test(
-    set: *const SiftIinSet,
-    s: *const c_char,
-    len: u32,
-) -> u32 {
+pub unsafe extern "C" fn sift_f2_iin_test(set: *const SiftIinSet, s: *const c_char, len: u32) -> u32 {
     unsafe {
         if set.is_null() {
             return SIFT_LIKE_NO;
@@ -218,10 +203,7 @@ pub unsafe extern "C" fn sift_f2_iin_dict(
 ) -> u32 {
     unsafe {
         let nw = n.div_ceil(64) as usize;
-        let (yes_sl, maybe_sl) = (
-            slice_from_raw_mut_opt(yes, nw),
-            slice_from_raw_mut_opt(maybe, nw),
-        );
+        let (yes_sl, maybe_sl) = (slice_from_raw_mut_opt(yes, nw), slice_from_raw_mut_opt(maybe, nw));
         yes_sl.fill(0);
         maybe_sl.fill(0);
         let set_ptr = sift_f2_iin_set_new(p);
@@ -230,11 +212,7 @@ pub unsafe extern "C" fn sift_f2_iin_dict(
         }
         let found = {
             let set = &*set_ptr;
-            let offs = if n == 0 {
-                &[]
-            } else {
-                slice_from_raw_opt(off, (n as usize) + 1)
-            };
+            let offs = if n == 0 { &[] } else { slice_from_raw_opt(off, (n as usize) + 1) };
             let total = offs.get(n as usize).copied().unwrap_or(0) as usize;
             let dict_bytes = slice_from_raw_opt(bytes, total);
             iin_dict_eval(
@@ -277,11 +255,7 @@ unsafe fn query_find(q: &CSiftArrQuery, p: *const u8, len: u32, v: i64) -> i32 {
         if slots.is_empty() {
             return (0..n).position(eq_at).map_or(-1, |i| i as i32);
         }
-        let h = if q.kind == SIFT_ARR_TEXT {
-            fnv1a_64(needle)
-        } else {
-            arr_int_hash(v)
-        };
+        let h = if q.kind == SIFT_ARR_TEXT { fnv1a_64(needle) } else { arr_int_hash(v) };
         arr_query_probe(slots, h, eq_at)
     }
 }
@@ -300,18 +274,13 @@ fn query_insert(q: &mut CSiftArrQuery, i: usize) {
 }
 unsafe fn alloc_or_realloc(old: *mut u8, bytes: usize, align: usize) -> *mut u8 {
     unsafe {
-        if old.is_null() {
-            host_alloc_in(ptr::null_mut(), bytes, align, false)
-        } else {
-            host_realloc_ptr(old, bytes)
-        }
+        if old.is_null() { host_alloc_in(ptr::null_mut(), bytes, align, false) } else { host_realloc_ptr(old, bytes) }
     }
 }
 fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
     unsafe {
         arr_phase_visit(21);
-        let Some(plan) = arr_query_grow_plan(q.kind, q.n, q.nslots, *remaining, PG_MAX_ALLOC_SIZE)
-        else {
+        let Some(plan) = arr_query_grow_plan(q.kind, q.n, q.nslots, *remaining, PG_MAX_ALLOC_SIZE) else {
             return false;
         };
         *remaining = plan.new_remaining;
@@ -334,13 +303,7 @@ fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
             q.ival = new_ival;
         }
         if plan.slots != 0 {
-            let table = host_alloc_in(
-                ptr::null_mut(),
-                (plan.slots as usize) * size_of::<i32>(),
-                4,
-                true,
-            )
-            .cast::<i32>();
+            let table = host_alloc_in(ptr::null_mut(), (plan.slots as usize) * size_of::<i32>(), 4, true).cast::<i32>();
             if table.is_null() {
                 return false;
             }
@@ -354,13 +317,7 @@ fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
         true
     }
 }
-pub unsafe fn sift_arr_query_add(
-    q: *mut CSiftArrQuery,
-    p: *const u8,
-    len: u32,
-    v: i64,
-    remaining: *mut usize,
-) -> bool {
+pub unsafe fn sift_arr_query_add(q: *mut CSiftArrQuery, p: *const u8, len: u32, v: i64, remaining: *mut usize) -> bool {
     unsafe {
         if q.is_null() || remaining.is_null() {
             return false;
@@ -388,29 +345,14 @@ pub unsafe fn sift_arr_query_add(
         true
     }
 }
-pub unsafe fn sift_f2_arr_match(
-    q: *mut CSiftArrQuery,
-    img: *const u8,
-    img_len: u32,
-    contains: bool,
-) -> u32 {
+pub unsafe fn sift_f2_arr_match(q: *mut CSiftArrQuery, img: *const u8, img_len: u32, contains: bool) -> u32 {
     unsafe {
         if q.is_null() {
             return SIFT_LIKE_MAYBE;
         }
         let qr = &mut *q;
-        let mut a = CSiftArrImg {
-            p: ptr::null(),
-            len: 0,
-            pos: 0,
-            idx: 0,
-            nitems: 0,
-            nullmap: ptr::null(),
-            kind: 0,
-        };
-        if !sift_arr_img_open(ptr::from_mut(&mut a).cast(), qr.kind, img, img_len)
-            || (contains && qr.has_null)
-        {
+        let mut a = CSiftArrImg { p: ptr::null(), len: 0, pos: 0, idx: 0, nitems: 0, nullmap: ptr::null(), kind: 0 };
+        if !sift_arr_img_open(ptr::from_mut(&mut a).cast(), qr.kind, img, img_len) || (contains && qr.has_null) {
             return SIFT_LIKE_MAYBE;
         }
         if contains && qr.n == 0 {
@@ -423,16 +365,11 @@ pub unsafe fn sift_f2_arr_match(
         let gen_id = arr_match_next_gen(&mut qr.gen_id, seen);
         let (mut hits, mut elen, mut ep, mut ev) = (0u32, 0u32, ptr::null(), 0i64);
         let step = loop {
-            let st =
-                sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut ev) as i32;
+            let st = sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut ev) as i32;
             if st <= ARRAY_END {
                 break st;
             }
-            let hit = if st == SIFT_ARR_VALUE {
-                query_find(qr, ep, elen, ev)
-            } else {
-                -1
-            };
+            let hit = if st == SIFT_ARR_VALUE { query_find(qr, ep, elen, ev) } else { -1 };
             if hit < 0 {
                 continue;
             }
@@ -440,10 +377,6 @@ pub unsafe fn sift_f2_arr_match(
                 return SIFT_LIKE_YES;
             }
         };
-        if step == SIFT_ARR_BAD {
-            SIFT_LIKE_MAYBE
-        } else {
-            SIFT_LIKE_NO
-        }
+        if step == SIFT_ARR_BAD { SIFT_LIKE_MAYBE } else { SIFT_LIKE_NO }
     }
 }

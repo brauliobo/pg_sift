@@ -8,15 +8,12 @@ mod int;
 mod op_safe;
 
 use crate::pg::{
-    BT_EQ, BT_GE, BT_GT, BT_LE, BT_LT, DATEOID, END_TIMESTAMP, F_DATE_TIMESTAMP,
-    F_DATE_TIMESTAMPTZ, F_INT4_INT2, FIRST_NORMAL_OID, INT2OID, INT4OID, INT8OID, INTERVALOID,
-    MIN_TIMESTAMP, OR_EXPR, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR,
-    TAG_SAOP, TAG_VAR, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
+    BT_EQ, BT_GE, BT_GT, BT_LE, BT_LT, DATEOID, END_TIMESTAMP, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_INT4_INT2,
+    FIRST_NORMAL_OID, INT2OID, INT4OID, INT8OID, INTERVALOID, MIN_TIMESTAMP, OR_EXPR, TAG_BOOLEXPR, TAG_CASEEXPR,
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SAOP, TAG_VAR, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 pub(crate) use date::run_date_arg_bounds;
-pub use date::{
-    date_in_range_depth, run_interval_day_bounds, run_iso_date_cast_bounds, run_time_in_range,
-};
+pub use date::{date_in_range_depth, run_interval_day_bounds, run_iso_date_cast_bounds, run_time_in_range};
 pub(crate) use int::run_int_expr_in;
 pub use int::{run_extract_date_range, run_int_const_in, run_int_op_overflows};
 pub use op_safe::{run_date_op_safe, ts_safe_depth};
@@ -113,17 +110,8 @@ pub trait BoundsHost {
     fn current_date_if_svf(&self, n: u64) -> Result<Option<i32>, SiftError>;
     fn same_date_var(&self, a: u64, v: u64) -> Result<bool, SiftError>;
     fn cmp_bound_other(&self, c: u64, v: u64, typid: u32) -> Result<Option<(i32, u64)>, SiftError>;
-    fn date_operand_bounds(
-        &self,
-        other: u64,
-        rtable: u64,
-    ) -> Result<Option<(i32, i32, bool, bool)>, SiftError>;
-    fn cte_values_rows(
-        &self,
-        v: u64,
-        rtable: u64,
-        queries: u64,
-    ) -> Result<Option<(u64, i32)>, SiftError>; // (values_lists, att)
+    fn date_operand_bounds(&self, other: u64, rtable: u64) -> Result<Option<(i32, i32, bool, bool)>, SiftError>;
+    fn cte_values_rows(&self, v: u64, rtable: u64, queries: u64) -> Result<Option<(u64, i32)>, SiftError>; // (values_lists, att)
     fn range_date_bounds(&self, e: u64) -> Result<Option<(i32, i32, bool)>, SiftError>;
     fn range_expr_safe(&self, e: u64, et: u32, check_hi: bool) -> Result<bool, SiftError>;
 }
@@ -152,12 +140,7 @@ fn or_arms_all(
 }
 
 /// Cell `att` (1-based) of `VALUES` row `i`, `None` when the row is too short.
-fn values_cell(
-    host: &impl BoundsHost,
-    vlists: u64,
-    i: usize,
-    att: i32,
-) -> Result<Option<u64>, SiftError> {
+fn values_cell(host: &impl BoundsHost, vlists: u64, i: usize, att: i32) -> Result<Option<u64>, SiftError> {
     let row = host.list_nth(vlists, i)?;
     if (att as usize) > host.list_len(row)? {
         return Ok(None);

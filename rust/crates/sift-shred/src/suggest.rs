@@ -39,10 +39,7 @@ struct SNode {
 
 impl core::fmt::Debug for SNode {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SNode")
-            .field("name", &self.name)
-            .field("seen", &self.seen)
-            .finish()
+        f.debug_struct("SNode").field("name", &self.name).field("seen", &self.seen).finish()
     }
 }
 
@@ -60,14 +57,7 @@ pub struct SuggestTree {
 impl SuggestTree {
     pub fn new(ncols: i32, ngroups: i32) -> Self {
         let nodes = vec![SNode::default(), SNode::default()];
-        Self {
-            nodes,
-            root: 0,
-            sink: 1,
-            ncols,
-            ngroups,
-            docs: 0,
-        }
+        Self { nodes, root: 0, sink: 1, ncols, ngroups, docs: 0 }
     }
 
     #[inline]
@@ -109,10 +99,7 @@ impl SuggestTree {
 
     fn alloc_node(&mut self, name: String) -> usize {
         let id = self.nodes.len();
-        self.nodes.push(SNode {
-            name,
-            ..SNode::default()
-        });
+        self.nodes.push(SNode { name, ..SNode::default() });
         id
     }
 
@@ -122,10 +109,7 @@ impl SuggestTree {
         }
         let lo = match self.nodes[parent].kids.binary_search_by(|&kid_id| {
             let kname = &self.nodes[kid_id].name;
-            kname
-                .len()
-                .cmp(&key.len())
-                .then_with(|| kname.as_bytes().cmp(key.as_bytes()))
+            kname.len().cmp(&key.len()).then_with(|| kname.as_bytes().cmp(key.as_bytes()))
         }) {
             Ok(idx) => return self.nodes[parent].kids[idx],
             Err(ins) => ins,
@@ -219,18 +203,10 @@ impl SuggestTree {
     fn scalar_type(&self, id: usize) -> &'static str {
         let n = &self.nodes[id];
         if n.ntext > 0 {
-            return if n.nbool + n.nint + n.nfloat > 0 {
-                "astext"
-            } else {
-                "text"
-            };
+            return if n.nbool + n.nint + n.nfloat > 0 { "astext" } else { "text" };
         }
         if n.nbool > 0 {
-            return if n.nint + n.nfloat > 0 {
-                "astext"
-            } else {
-                "bool"
-            };
+            return if n.nint + n.nfloat > 0 { "astext" } else { "bool" };
         }
         if n.nfloat > 0 {
             return "float8";
@@ -238,14 +214,7 @@ impl SuggestTree {
         if n.big { "int8" } else { "int4" }
     }
 
-    fn emit_array(
-        &mut self,
-        id: usize,
-        path: &str,
-        steps: i32,
-        max_bytes: usize,
-        out: &mut String,
-    ) {
+    fn emit_array(&mut self, id: usize, path: &str, steps: i32, max_bytes: usize, out: &mut String) {
         let Some(elem_id) = self.nodes[id].elem else {
             return;
         };
@@ -258,10 +227,7 @@ impl SuggestTree {
             if add_item(out, &item, max_bytes) {
                 self.ncols += 1;
             }
-        } else if es == Shape::Object
-            && self.ngroups < MAX_GROUPS
-            && steps + 2 <= SIFT_SHRED_MAX_STEPS
-        {
+        } else if es == Shape::Object && self.ngroups < MAX_GROUPS && steps + 2 <= SIFT_SHRED_MAX_STEPS {
             let cols = self.ncols;
             let overhead = (if out.is_empty() { 0 } else { 2 }) + path.len() + 4;
             if max_bytes <= out.len() + overhead {
@@ -279,15 +245,7 @@ impl SuggestTree {
         }
     }
 
-    fn emit(
-        &mut self,
-        id: usize,
-        prefix: &str,
-        group: bool,
-        steps: i32,
-        max_bytes: usize,
-        out: &mut String,
-    ) {
+    fn emit(&mut self, id: usize, prefix: &str, group: bool, steps: i32, max_bytes: usize, out: &mut String) {
         if steps >= SIFT_SHRED_MAX_STEPS {
             return;
         }
@@ -296,11 +254,7 @@ impl SuggestTree {
         let mut wtype: Option<&'static str> = None;
         if wild {
             for &kid in &kids {
-                let t = if self.shape_of(kid) == Shape::Scalar {
-                    Some(self.scalar_type(kid))
-                } else {
-                    None
-                };
+                let t = if self.shape_of(kid) == Shape::Scalar { Some(self.scalar_type(kid)) } else { None };
                 match (t, wtype) {
                     (None, _) => {
                         wild = false;
@@ -323,10 +277,7 @@ impl SuggestTree {
         }
         let mut sorted_kids = kids;
         sift_host::sort::sort_by(&mut sorted_kids[..], &mut |&a, &b| {
-            self.nodes[b]
-                .seen
-                .cmp(&self.nodes[a].seen)
-                .then_with(|| self.nodes[a].name.cmp(&self.nodes[b].name))
+            self.nodes[b].seen.cmp(&self.nodes[a].seen).then_with(|| self.nodes[a].name.cmp(&self.nodes[b].name))
         });
         let parent_seen = self.nodes[id].seen as u64;
         for kid in sorted_kids {

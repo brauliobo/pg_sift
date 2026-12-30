@@ -7,12 +7,10 @@ use crate::cd::dir_cov_pg::{
 };
 use crate::cd::foreign::{CForeignHostOps, sift_rs_foreign_set_host_ops};
 use crate::cd::xlog::{CSiftColDeltaAnchor, CSiftXlCddirAppend, CSiftXlCddirNewHdr};
-use crate::common::{
-    SIFT_PAGE_HDR_SIZE, SIFT_XL_CDDIR_NEW_PAGE, SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV,
-};
+use crate::common::{SIFT_PAGE_HDR_SIZE, SIFT_XL_CDDIR_NEW_PAGE, SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV};
 use crate::host::{
-    pg_mcxt_reset, sift_cache_resync_context, sift_col_delta_page_append, sift_f2_pred_sets_new,
-    sift_mem_release_os, sift_part_tail_apply, sift_r3_mcxt_current,
+    pg_mcxt_reset, sift_cache_resync_context, sift_col_delta_page_append, sift_f2_pred_sets_new, sift_mem_release_os,
+    sift_part_tail_apply, sift_r3_mcxt_current,
 };
 use crate::host::{sift_cache_create_context, sift_cache_room};
 use crate::host::{sift_f2_key_plan, sift_f2_store_rel};
@@ -21,9 +19,7 @@ use crate::leaf::cd_disk::cd_anchor_sane;
 use crate::leaf::cd_fold::cd_invariant_fail;
 use crate::leaf::lock::sift_rowlock_txn_cx;
 use crate::leaf::scan_prune::sift_rs_f2_prune_new;
-use crate::lock::touched::{
-    CTouchedHostOps, sift_rs_touched_cx_gone, sift_rs_touched_set_host_ops,
-};
+use crate::lock::touched::{CTouchedHostOps, sift_rs_touched_cx_gone, sift_rs_touched_set_host_ops};
 use crate::types::sift_host_mcxt_register_cb;
 use crate::types::{CF2KeySet, CF2TimeWin};
 use crate::types::{CSiftF2Store, CSiftKeyPlan};
@@ -57,9 +53,7 @@ unsafe fn touched_host_txn_cx() -> *mut HostMemCtx {
 unsafe extern "C" fn foreign_host_shared_cx() -> *mut HostMemCtx {
     let mut cx = FOREIGN_CX.get();
     if cx.is_null() {
-        cx = unsafe {
-            sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr()).cast()
-        };
+        cx = unsafe { sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr()).cast() };
         FOREIGN_CX.set(cx);
     }
     cx.cast()
@@ -83,11 +77,8 @@ unsafe extern "C" fn foreign_host_reset_cx() {
         }
     }
 }
-static TOUCHED_HOST_OPS: CTouchedHostOps = CTouchedHostOps {
-    txn_cx: touched_host_txn_cx,
-    cache_room: sift_cache_room,
-    release_os: sift_mem_release_os,
-};
+static TOUCHED_HOST_OPS: CTouchedHostOps =
+    CTouchedHostOps { txn_cx: touched_host_txn_cx, cache_room: sift_cache_room, release_os: sift_mem_release_os };
 static FOREIGN_HOST_OPS: CForeignHostOps = CForeignHostOps {
     shared_cx: foreign_host_shared_cx,
     resync_cx: foreign_host_resync_cx,
@@ -101,11 +92,7 @@ pub extern "C" fn sift_rs_cd_touched_foreign_install() {
     }
 }
 /* ---- Col-Delta WAL / Redo page appliers ---- */
-pub unsafe extern "C" fn sift_rs_cdxl_apply(
-    page: *mut u8,
-    dpage: *mut u8,
-    b: *const CSiftColDeltaBatch,
-) {
+pub unsafe extern "C" fn sift_rs_cdxl_apply(page: *mut u8, dpage: *mut u8, b: *const CSiftColDeltaBatch) {
     unsafe {
         if !sift_col_delta_page_append(page, b) {
             cd_invariant_fail(c"a column delta batch that fit the page did not".as_ptr());
@@ -123,23 +110,12 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
 ) {
     unsafe {
         let rec = &*rec_p;
-        let pt = &*tpage
-            .add(SIFT_PAGE_HDR_SIZE)
-            .cast::<CSiftPartTailPageData>();
+        let pt = &*tpage.add(SIFT_PAGE_HDR_SIZE).cast::<CSiftPartTailPageData>();
         let mut a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&pt.col_delta).cast());
         if !cd_anchor_sane(&a) {
-            cd_invariant_fail(
-                c"PartTail column delta anchor is invalid during CDDIR append".as_ptr(),
-            );
+            cd_invariant_fail(c"PartTail column delta anchor is invalid during CDDIR append".as_ptr());
         }
-        sift_rs_cddir_apply_tail_anchor(
-            ptr::from_mut(&mut a),
-            dblk,
-            ntot,
-            rec.flags,
-            rec.min_xid,
-            rec.max_xid,
-        );
+        sift_rs_cddir_apply_tail_anchor(ptr::from_mut(&mut a), dblk, ntot, rec.flags, rec.min_xid, rec.max_xid);
         let opq = crate::leaf::cd_page_opaque_lsn(tpage.cast());
         let mut tset: CSiftXlPartTailSet = FromZeros::new_zeroed();
         tset.pgen = opq.part_gen;
@@ -196,10 +172,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
             let nh = &*nh_p;
             let fp = dpage.add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
             fp.write_unaligned(fp.read_unaligned() | 1);
-            dpage
-                .add(SIFT_PAGE_HDR_SIZE + 28)
-                .cast::<u32>()
-                .write_unaligned(nh.prefix as u32);
+            dpage.add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>().write_unaligned(nh.prefix as u32);
         }
         if v2 {
             sift_cddir_cov_page_append(
@@ -207,10 +180,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
                 sift_pg_base::guard::opt_slice(ents, usize::from(rec.nentries)),
                 sift_pg_base::guard::opt_slice(cov, ncov as usize),
                 rec.prev_total_delta_pages,
-                (
-                    CFullTransactionId { value: rec.min_xid },
-                    CFullTransactionId { value: rec.max_xid },
-                ),
+                (CFullTransactionId { value: rec.min_xid }, CFullTransactionId { value: rec.max_xid }),
             );
         } else {
             sift_cddir_page_append_batch(
@@ -223,12 +193,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
             );
         }
         if !tpage.is_null() {
-            sift_rs_cddir_apply_tail(
-                tpage,
-                dblk,
-                rec.prev_total_delta_pages + u32::from(rec.nentries),
-                rec_p,
-            );
+            sift_rs_cddir_apply_tail(tpage, dblk, rec.prev_total_delta_pages + u32::from(rec.nentries), rec_p);
         }
     }
 }
@@ -248,13 +213,7 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
         let mut keys: CF2KeySet = FromZeros::new_zeroed();
         let mut tw: CF2TimeWin = FromZeros::new_zeroed();
         let mut plan: CSiftKeyPlan = FromZeros::new_zeroed();
-        if sift_f2_key_set(
-            rel,
-            ptr::from_ref(&f).cast(),
-            preds.cast(),
-            npreds,
-            &mut keys,
-        ) {
+        if sift_f2_key_set(rel, ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut keys) {
             sift_f2_key_plan(
                 ptr::from_ref(&f).cast(),
                 (*st.schema).cols.cast(),

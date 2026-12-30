@@ -1,15 +1,8 @@
 use core::ffi::c_char;
 pub use sift_host::adaptive_pipeline::{CAdaptOp, CAdaptivePipeline, SIFT_APIPE_MAX_OPS};
 
-const SHRINK_BLOCK_NAMES: [&[u8]; 7] = [
-    b"none\0",
-    b"standby\0",
-    b"lock\0",
-    b"snapshot\0",
-    b"tail_pinned\0",
-    b"meta_slab_pinned\0",
-    b"below_threshold\0",
-];
+const SHRINK_BLOCK_NAMES: [&[u8]; 7] =
+    [b"none\0", b"standby\0", b"lock\0", b"snapshot\0", b"tail_pinned\0", b"meta_slab_pinned\0", b"below_threshold\0"];
 
 pub extern "C" fn sift_shrink_block_name(why: u32) -> *const c_char {
     let idx = (why as usize).min(SHRINK_BLOCK_NAMES.len() - 1);

@@ -17,23 +17,11 @@ pub(crate) struct CpgDirRead {
 #[inline]
 pub(crate) unsafe fn cpg_dir_read(index: *mut HostRel) -> Result<CpgDirRead, SiftError> {
     host_out(CpgDirRead::default(), |out, err| unsafe {
-        sift_cpg_dir_read(
-            index,
-            &mut out.snap,
-            &mut out.segs,
-            &mut out.nsegs,
-            &mut out.ver,
-            &mut out.meta,
-            err,
-        )
+        sift_cpg_dir_read(index, &mut out.snap, &mut out.segs, &mut out.nsegs, &mut out.ver, &mut out.meta, err)
     })
 }
 #[inline]
-pub(crate) unsafe fn cpg_out<T, U>(
-    (st, c): (SiftStatus, U),
-    out: *mut T,
-    read: impl FnOnce(U) -> T,
-) -> SiftStatus {
+pub(crate) unsafe fn cpg_out<T, U>((st, c): (SiftStatus, U), out: *mut T, read: impl FnOnce(U) -> T) -> SiftStatus {
     if st == SiftStatus::Ok {
         unsafe { *out = read(c) };
     }
@@ -49,27 +37,14 @@ pub(crate) unsafe fn b1_open_rel(relid: u32) -> Result<*mut c_void, SiftError> {
     Ok(c.cast())
 }
 #[inline]
-pub(crate) unsafe fn cpg_palloc_typed<T>(
-    cx: *mut HostMemCtx,
-    count: usize,
-    zero: bool,
-) -> Result<*mut T, SiftError> {
+pub(crate) unsafe fn cpg_palloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
     host_out(ptr::null_mut(), |raw, err| unsafe {
-        crate::col::pg_prim::sift_cpg_palloc(
-            cx,
-            count.max(1) * core::mem::size_of::<T>(),
-            zero,
-            raw,
-            err,
-        )
+        crate::col::pg_prim::sift_cpg_palloc(cx, count.max(1) * core::mem::size_of::<T>(), zero, raw, err)
     })
     .map(|raw| raw.cast())
 }
 #[inline]
-pub(crate) unsafe fn cpg_grow_huge(
-    cur: *mut c_void,
-    bytes: usize,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn cpg_grow_huge(cur: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
     unsafe {
         if cur.is_null() {
             host_out(ptr::null_mut(), |raw, err| {
@@ -86,10 +61,7 @@ pub(crate) fn b2_start_xact_open_index(oid: u64, lockmode: i64) -> Result<*mut c
     let oc = pg::run(|err| unsafe { pg::raw::try_open_index(oid, lockmode, err) })?;
     Ok(oc.cast())
 }
-pub(crate) unsafe fn index_attribute(
-    index: *mut HostRel,
-    position: i64,
-) -> (u32, pg::AttributeInfo) {
+pub(crate) unsafe fn index_attribute(index: *mut HostRel, position: i64) -> (u32, pg::AttributeInfo) {
     let (typid, call) = {
         let value = unsafe { pg::index_attribute(index.cast(), position) };
         (value.0, value)

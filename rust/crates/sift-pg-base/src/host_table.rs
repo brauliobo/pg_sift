@@ -6,10 +6,7 @@
 #[inline(never)]
 pub fn host_unregistered(name: &'static str) -> ! {
     use std::io::Write;
-    let _ = writeln!(
-        std::io::stderr(),
-        "sift fatal: {name} host table is not registered (sift_rs_init has not run)"
-    );
+    let _ = writeln!(std::io::stderr(), "sift fatal: {name} host table is not registered (sift_rs_init has not run)");
     std::process::abort()
 }
 

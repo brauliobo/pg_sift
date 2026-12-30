@@ -2,9 +2,7 @@ use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::delta::range::range_cube_impl;
 use crate::scope::store::host_pfree;
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
-use crate::scope::store::over::core::{
-    CSiftMeasMask, CSiftScopeNewest, CSiftScopeShape, sift_f2b_hook_scube_free,
-};
+use crate::scope::store::over::core::{CSiftMeasMask, CSiftScopeNewest, CSiftScopeShape, sift_f2b_hook_scube_free};
 use crate::scope::store::over::dv::sift_f2b_hook_scube_row_count;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::c_void;
@@ -12,8 +10,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::HostScope;
 use sift_f2_cube::shape::{
-    scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first,
-    scope_month_of,
+    scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first, scope_month_of,
 };
 const SIFT_SERVE_CLEAN_CUBE: i32 = 0;
 pub(crate) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
@@ -55,9 +52,8 @@ impl CubeBuf {
 }
 const _: () = assert!(size_of::<CSiftScopeQueryNeeds>() == 72);
 use crate::scope::store::delta::rt::{
-    sift_f2b_hook_delta_key_ctx, sift_f2b_hook_delta_key_cube_changed,
-    sift_f2b_hook_delta_key_cube_unchanged, sift_f2b_hook_delta_months_live,
-    sift_f2b_hook_delta_slice_cube,
+    sift_f2b_hook_delta_key_ctx, sift_f2b_hook_delta_key_cube_changed, sift_f2b_hook_delta_key_cube_unchanged,
+    sift_f2b_hook_delta_months_live, sift_f2b_hook_delta_slice_cube,
 };
 pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_delta_added_cube_span;
 use crate::scope::store::query_rt::{
@@ -101,27 +97,14 @@ fn rest_subtracts(sc: *const HostScope, q: &CSiftScopeQueryNeeds) -> bool {
         let mut shape: CSiftScopeShape = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_f2b_hook_delta_shape(sc.cast(), &raw mut shape);
         let meas = if q.has_need {
-            CSiftMeasMask {
-                w: q.need.meas_mask,
-            }
-            .or(CSiftMeasMask { w: q.need.map_mask })
+            CSiftMeasMask { w: q.need.meas_mask }.or(CSiftMeasMask { w: q.need.map_mask })
         } else {
             CSiftMeasMask::ALL
         };
-        !q.minmax
-            && !q.distinct
-            && !CSiftMeasMask {
-                w: shape.float_meas.w,
-            }
-            .and(meas)
-            .any()
+        !q.minmax && !q.distinct && !CSiftMeasMask { w: shape.float_meas.w }.and(meas).any()
     }
 }
-pub(crate) fn fold_into(
-    dst: *mut u8,
-    have: &mut bool,
-    src: &mut CubeBuf,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn fold_into(dst: *mut u8, have: &mut bool, src: &mut CubeBuf) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2b_hook_scube_flatten_leaves(src.as_mut_ptr());
         if !*have {
@@ -205,8 +188,7 @@ pub(crate) fn slice_cube_impl(
     {
         let mut __ho_val = false;
         let output = &mut __ho_val;
-        (unsafe { sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), output) })
-            .map(|()| __ho_val)
+        (unsafe { sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), output) }).map(|()| __ho_val)
     }
 }
 fn month_less_rest(
@@ -280,12 +262,7 @@ pub(crate) fn range_bounds(
             let has_all = key_cube_impl(sc, key, &aq, all.as_mut_ptr(), &mut exact)?;
             let (mut has_time, mut time_min, mut time_max) = (false, 0i64, 0i64);
             if has_all {
-                sift_f2b_hook_scube_time_info(
-                    (all.as_ptr()).cast(),
-                    &mut has_time,
-                    &mut time_min,
-                    &mut time_max,
-                );
+                sift_f2b_hook_scube_time_info((all.as_ptr()).cast(), &mut has_time, &mut time_min, &mut time_max);
             }
             if !has_all || !has_time {
                 if has_all {
@@ -338,17 +315,14 @@ pub(crate) fn range_cube_dims(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mut c_lo, mut c_hi) = (lo, hi);
-        if !range_bounds(
-            sc, key, qq, has_lo, hi_max, true, &mut c_lo, &mut c_hi, served,
-        )? {
+        if !range_bounds(sc, key, qq, has_lo, hi_max, true, &mut c_lo, &mut c_hi, served)? {
             return Ok(false);
         }
         let (m_lo, m_hi) = (scope_month_of(c_lo), scope_month_of(c_hi - 1));
         let (nchanged, mut nm, months) = {
             let mut __ho_val = (0u32, 0u32, ptr::null_mut());
             let (nchanged, nm, months) = &mut __ho_val;
-            (sift_f2b_hook_delta_months_live(sc.cast(), key, nchanged, months, nm))
-                .map(|()| __ho_val)
+            (sift_f2b_hook_delta_months_live(sc.cast(), key, nchanged, months, nm)).map(|()| __ho_val)
         }?;
         if nchanged != 0 {
             if i64::from(m_hi) - i64::from(m_lo) >= 600 {
@@ -359,11 +333,7 @@ pub(crate) fn range_cube_dims(
         }
         let mut have = false;
         for i in 0..nm {
-            let mo = if !months.is_null() {
-                *months.add(i as usize)
-            } else {
-                m_lo + i as i32
-            };
+            let mo = if !months.is_null() { *months.add(i as usize) } else { m_lo + i as i32 };
             if mo < m_lo || mo > m_hi {
                 continue;
             }
@@ -451,11 +421,7 @@ fn window_cube_impl(
         if flat_need(q) {
             has = range_cube_impl(sc, key, q, true, true, false, lo, hi, out, &mut served)?;
         }
-        if !served
-            && end < i64::MAX
-            && rest.saturating_mul(SIFT_SCOPE_REST_RATIO) <= hi - lo
-            && rest_subtracts(sc, q)
-        {
+        if !served && end < i64::MAX && rest.saturating_mul(SIFT_SCOPE_REST_RATIO) <= hi - lo && rest_subtracts(sc, q) {
             has = month_less_rest(sc, key, *q, lo, hi, out, &mut served)?;
         }
         if !served {
@@ -480,11 +446,7 @@ fn window_cube_impl(
     }
 }
 pub unsafe fn sift_f2_scope_mode(sc: *const HostScope) -> i32 {
-    if unsafe { sift_f2b_hook_delta_mode_dirty(sc.cast()) } {
-        SIFT_SERVE_DELTA_CUBE
-    } else {
-        SIFT_SERVE_CLEAN_CUBE
-    }
+    if unsafe { sift_f2b_hook_delta_mode_dirty(sc.cast()) } { SIFT_SERVE_DELTA_CUBE } else { SIFT_SERVE_CLEAN_CUBE }
 }
 pub fn sift_rs_f2b_scope_key_cube(
     sc: *mut HostScope,
@@ -530,40 +492,22 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             return Ok(());
         }
         let mut cube = CubeBuf::default();
-        let all_span = CSiftScopeSpan {
-            lo: 0,
-            hi: 0,
-            all: true,
-            hi_open: false,
-            pad: [0; 6],
-        };
+        let all_span = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
         let has_cube = {
             let mut __ho_val = false;
             let has_cube = &mut __ho_val;
-            (sift_f2b_hook_delta_added_cube_span(
-                sc as *mut _,
-                key,
-                all_span,
-                cube.as_mut_ptr(),
-                has_cube,
-            ))
-            .map(|()| __ho_val)
+            (sift_f2b_hook_delta_added_cube_span(sc as *mut _, key, all_span, cube.as_mut_ptr(), has_cube))
+                .map(|()| __ho_val)
         }?;
         if !has_cube {
             *rank_out = false;
             return Ok(());
         }
         let (mut has_time, mut time_min, mut time_max) = (false, 0i64, 0i64);
-        sift_f2b_hook_scube_time_info(
-            (cube.as_ptr()).cast(),
-            &mut has_time,
-            &mut time_min,
-            &mut time_max,
-        );
+        sift_f2b_hook_scube_time_info((cube.as_ptr()).cast(), &mut has_time, &mut time_min, &mut time_max);
         sift_f2b_hook_scube_free(cube.as_mut_ptr());
         let last_time = if last.is_null() { 0 } else { (*last).time };
-        let rank =
-            ring != 0 || missing > 0 || last.is_null() || (has_time && time_max >= last_time);
+        let rank = ring != 0 || missing > 0 || last.is_null() || (has_time && time_max >= last_time);
         *rank_out = rank;
         Ok(())
     }

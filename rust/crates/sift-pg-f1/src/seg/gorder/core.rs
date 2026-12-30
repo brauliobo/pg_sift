@@ -4,13 +4,12 @@ use crate::seg::gorder::exports::{sift_rs_seg_gord_pos_head, sift_rs_seg_gord_se
 use crate::seg::gorder::sub::{seg_gord_dirent_impl, seg_gord_gat_impl, seg_gord_leaf_impl};
 use crate::seg::probe::{probe_close_impl, probe_key_impl, probe_ok_impl, probe_open_impl};
 use crate::seg::{
-    GOrdLeafC, SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_COL_PAD, SiftCGOrdBufC,
-    SiftColSegmentC, cgord_anchor_bytes, cgord_anchors, cgord_chunk_rows, seg_corrupt,
+    GOrdLeafC, SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_COL_PAD, SiftCGOrdBufC, SiftColSegmentC,
+    cgord_anchor_bytes, cgord_anchors, cgord_chunk_rows, seg_corrupt,
 };
 use crate::table::col::gorder::dec::{
     SiftCgordDecodeAddrsArgs, SiftCgordDecodeArgs, SiftCgordDecodeCompactArgs, sift_cgord_decode,
-    sift_cgord_decode_addrs, sift_cgord_decode_compact, sift_cgord_decode_keys,
-    sift_cgord_group_bounds,
+    sift_cgord_decode_addrs, sift_cgord_decode_compact, sift_cgord_decode_keys, sift_cgord_group_bounds,
 };
 use crate::table::col::gorder::read::{sift_cgord_grp_span, sift_cgord_grp_unpack};
 use crate::table::col::gorder::seek::{SiftCGOrdDirC, SiftCGOrdGrpC};
@@ -23,10 +22,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 #[inline]
-pub(crate) unsafe fn gord_leaf(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-) -> Result<*mut GOrdLeafC, SiftError> {
+pub(crate) unsafe fn gord_leaf(seg: *mut SiftColSegmentC, col: c_int) -> Result<*mut GOrdLeafC, SiftError> {
     Ok(unsafe { seg_gord_leaf_impl(seg, col)? }.unwrap_or(ptr::null_mut()))
 }
 pub(crate) use crate::table::col::gorder::read::SIFT_CGORD_GRPENT;
@@ -69,17 +65,11 @@ pub(crate) unsafe fn cseg_gorder_slot_impl(
         if grouped {
             let g = gord_leaf(seg, ncols + col)?;
             if !g.is_null() {
-                return Ok(if seg_gord_probe_ok_impl(seg, g, ncols + col)? {
-                    ncols + col
-                } else {
-                    -1
-                });
+                return Ok(if seg_gord_probe_ok_impl(seg, g, ncols + col)? { ncols + col } else { -1 });
             }
         }
         let g = gord_leaf(seg, col)?;
-        if g.as_ref().is_some_and(|gr| (gr.hdr.gcol >= 0) == grouped)
-            && seg_gord_probe_ok_impl(seg, g, col)?
-        {
+        if g.as_ref().is_some_and(|gr| (gr.hdr.gcol >= 0) == grouped) && seg_gord_probe_ok_impl(seg, g, col)? {
             Ok(col)
         } else {
             Ok(-1)
@@ -88,11 +78,7 @@ pub(crate) unsafe fn cseg_gorder_slot_impl(
 }
 pub(crate) struct GOrdProbeGuard(*mut c_void);
 impl GOrdProbeGuard {
-    pub(crate) unsafe fn open(
-        seg: *mut SiftColSegmentC,
-        g: *mut GOrdLeafC,
-        col: c_int,
-    ) -> Result<Self, SiftError> {
+    pub(crate) unsafe fn open(seg: *mut SiftColSegmentC, g: *mut GOrdLeafC, col: c_int) -> Result<Self, SiftError> {
         unsafe {
             let h = if (&*g).hdr.quant != 0 && seg_gord_probe_ok_impl(seg, g, col)? {
                 probe_open_impl(seg, g, col)?
@@ -145,11 +131,7 @@ pub(crate) fn compact_probe(
     *key = lo.max(hi.min(k));
     Ok(true)
 }
-pub(crate) fn compact_key(
-    pr: &GOrdProbeGuard,
-    buf: &mut SiftCGOrdBufC,
-    i: u32,
-) -> Result<i64, SiftError> {
+pub(crate) fn compact_key(pr: &GOrdProbeGuard, buf: &mut SiftCGOrdBufC, i: u32) -> Result<i64, SiftError> {
     let idx = i as usize;
     if ((buf.exact[idx / 64] >> (idx % 64)) & 1) == 0 {
         let mut k = 0i64;
@@ -193,11 +175,7 @@ pub(crate) unsafe fn compact_load(
             m,
             first: d.first,
             w: m,
-            kmin: if keys {
-                buf.kmin.as_mut_ptr()
-            } else {
-                ptr::null_mut()
-            },
+            kmin: if keys { buf.kmin.as_mut_ptr() } else { ptr::null_mut() },
             sh: &mut buf.sh,
             addr: buf.addr.as_mut_ptr(),
         });
@@ -214,9 +192,7 @@ pub(crate) unsafe fn compact_load(
                 nan,
             );
         if !ok || !bounds_ok {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has a malformed chunk {c}."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
         }
         buf.at = c * g.hdr.crows;
         buf.rows = m;
@@ -280,9 +256,7 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
     unsafe {
         let g = gord_leaf(seg, col)?;
         if g.as_ref().is_none_or(|gr| c >= gr.hdr.chunks) {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has no chunk {c}."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has no chunk {c}.")));
         }
         let d = seg_gord_dirent_impl(seg, g, col, c)?;
         let m = cgord_chunk_rows(&(&*g).hdr, c);
@@ -302,12 +276,7 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
         let klen8 = align8(d.klen as usize);
         let alen8 = align8(d.alen as usize);
         let mut buf = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
-        seg_read_impl(
-            seg,
-            (&*g).at + u64::from(d.off),
-            klen8 + alen8,
-            buf.as_mut_ptr(),
-        )?;
+        seg_read_impl(seg, (&*g).at + u64::from(d.off), klen8 + alen8, buf.as_mut_ptr())?;
         let ok = sift_cgord_decode(SiftCgordDecodeArgs {
             mcxt: (&*seg).mcxt,
             kb: buf.as_ptr(),
@@ -322,9 +291,7 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
             addr,
         });
         if !ok {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has a malformed chunk {c}."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
         }
         let take = w.min(m);
         gord_decoded(take);
@@ -353,22 +320,10 @@ pub(crate) unsafe fn gord_window(
         let klen8 = align8(d.klen as usize);
         let alen8 = align8(d.alen as usize);
         let mut raw = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
-        seg_read_impl(
-            seg,
-            g.at + u64::from(d.off),
-            klen8 + alen8,
-            raw.as_mut_ptr(),
-        )?;
+        seg_read_impl(seg, g.at + u64::from(d.off), klen8 + alen8, raw.as_mut_ptr())?;
         let mcxt = (&*seg).mcxt;
         if !same || buf.cm < e {
-            sift_cgord_decode_keys(
-                mcxt,
-                raw.as_ptr(),
-                d.klen,
-                m,
-                e,
-                buf.key.as_mut_ptr(),
-            );
+            sift_cgord_decode_keys(mcxt, raw.as_ptr(), d.klen, m, e, buf.key.as_mut_ptr());
             gord_decoded(e);
             buf.cm = e;
         }
@@ -384,9 +339,7 @@ pub(crate) unsafe fn gord_window(
             addr: buf.addr.as_mut_ptr(),
         });
         if !ok {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has a malformed chunk {c}."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
         }
         buf.at = at;
         buf.rows = m;
@@ -409,9 +362,7 @@ pub(crate) unsafe fn gord_fill_impl(
     unsafe {
         let g = gord_leaf(seg, col)?;
         if g.is_null() {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} is not there."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
         }
         let crows = (&*g).hdr.crows;
         let c = p / crows;
@@ -431,14 +382,7 @@ pub(crate) unsafe fn gord_fill_impl(
         if w == u32::MAX {
             buf.at = c * crows;
             buf.rows = cgord_chunk_rows(&(&*g).hdr, c);
-            buf.cm = cseg_gorder_head_impl(
-                seg,
-                col,
-                c,
-                u32::MAX,
-                buf.key.as_mut_ptr(),
-                buf.addr.as_mut_ptr(),
-            )?;
+            buf.cm = cseg_gorder_head_impl(seg, col, c, u32::MAX, buf.key.as_mut_ptr(), buf.addr.as_mut_ptr())?;
             buf.afrom = 0;
             buf.an = buf.cm;
             buf.compact = false;
@@ -480,10 +424,7 @@ pub(crate) unsafe fn seg_gord_grp_read_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn gord_group_table(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn gord_group_table(seg: *mut SiftColSegmentC, col: c_int) -> Result<(), SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
         if g.is_null() {
@@ -512,9 +453,7 @@ pub(crate) unsafe fn cseg_gorder_range_impl(
     unsafe {
         let g = gord_leaf(seg, col)?;
         if g.is_null() {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} is not there."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
         }
         let gr = &mut *g;
         if gr.hdr.gcol < 0 {
@@ -527,9 +466,7 @@ pub(crate) unsafe fn cseg_gorder_range_impl(
         let (mut lo, mut hi) = (0u32, gr.hdr.ngroups);
         if gr.grps.is_null() {
             gr.gprobes += 1;
-            if gr.gprobes > 1
-                && u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER
-            {
+            if gr.gprobes > 1 && u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
                 gord_group_table(seg, col)?;
             }
         }
@@ -568,9 +505,7 @@ pub(crate) unsafe fn cseg_gorder_range_impl(
                     || e.nstart < gr.hdr.values
                     || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(gr.hdr.entries)
                 {
-                    return Err(seg_corrupt(format!(
-                        "The global order of leaf {col} has a malformed group."
-                    )));
+                    return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed group.")));
                 }
                 gr.ghint = lo;
                 *vs = e.vstart;
@@ -600,12 +535,8 @@ pub(crate) unsafe fn cseg_gorder_group_at_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        if g.as_ref()
-            .is_none_or(|gr| gr.hdr.gcol < 0 || gi >= gr.hdr.ngroups)
-        {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has no group {gi}."
-            )));
+        if g.as_ref().is_none_or(|gr| gr.hdr.gcol < 0 || gi >= gr.hdr.ngroups) {
+            return Err(seg_corrupt(format!("The global order of leaf {col} has no group {gi}.")));
         }
         let gr = &mut *g;
         if u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
@@ -622,9 +553,7 @@ pub(crate) unsafe fn cseg_gorder_group_at_impl(
             || e.nstart < gr.hdr.values
             || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(gr.hdr.entries)
         {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has a malformed group."
-            )));
+            return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed group.")));
         }
         *group = e.group;
         *vs = e.vstart;

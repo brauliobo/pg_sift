@@ -1,32 +1,28 @@
 use crate::hooks::{sift_agg_leaf_holds, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::unnest::{
-    F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT,
-    F_JSONB_OBJECT_KEYS, F_JSONB_TO_RECORDSET, PARAM_EXEC, RELOPT_BASEREL, RTE_FUNCTION,
-    SAGG_E_PATH, SAGG_E_RECORDSET,
+    F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT, F_JSONB_OBJECT_KEYS,
+    F_JSONB_TO_RECORDSET, PARAM_EXEC, RELOPT_BASEREL, RTE_FUNCTION, SAGG_E_PATH, SAGG_E_RECORDSET,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{
-    F_JSONB_OBJECT_FIELD, F_UNNEST_ANYARRAY, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS,
-    SAGG_E_UNNEST,
+    F_JSONB_OBJECT_FIELD, F_UNNEST_ANYARRAY, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS, SAGG_E_UNNEST,
 };
 use crate::plan::unnest::elements::members_rte_inner;
 use crate::plan::unnest::host::{TAG_SUBSCRIPTING, requests};
 use crate::plan::unnest::host::{
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
-    UNNEST_TAG_VAR as TAG_VAR,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host::{
-    bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts, expr_type,
-    get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_first, list_len,
-    list_nth, make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal, pull_varnos,
-    text_datum_to_cstr,
+    bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts, expr_type, get_element_type,
+    get_opcode, lappend, lappend_int, lappend_oid, list_first, list_len, list_nth, make_string_cstr, mutator_recurse,
+    node_inspect, pg_copy, pg_equal, pull_varnos, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, rte_fetch};
 pub use crate::plan::unnest::jsonb_seed::{
-    each_kind_slot_inner, each_value_inner, unnest_column_inner, unnest_doc_leaf_inner,
-    unnest_elem_seed_inner, unnest_member_type_inner, unnest_seed_inner,
+    each_kind_slot_inner, each_value_inner, unnest_column_inner, unnest_doc_leaf_inner, unnest_elem_seed_inner,
+    unnest_member_type_inner, unnest_seed_inner,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -48,9 +44,7 @@ pub fn unnest_rte_inner(
     }
     unnest_rte_joined_inner(root, fact, rel, out)
 }
-fn unwrap_unnulled_phv(
-    mut e: *const sift_abi::PgNode,
-) -> Result<*const sift_abi::handles::Expr, SiftError> {
+fn unwrap_unnulled_phv(mut e: *const sift_abi::PgNode) -> Result<*const sift_abi::handles::Expr, SiftError> {
     loop {
         if e.is_null() {
             return Ok(e.cast());
@@ -83,10 +77,7 @@ fn field_key(
         *doc = out.arg0;
         return Ok(out.arg1.cast());
     }
-    if ni.tag != TAG_OPEXPR
-        || get_opcode(ni.u32s[0])? != F_JSONB_OBJECT_FIELD
-        || list_len(ni.ptrs[0].cast())? != 2
-    {
+    if ni.tag != TAG_OPEXPR || get_opcode(ni.u32s[0])? != F_JSONB_OBJECT_FIELD || list_len(ni.ptrs[0].cast())? != 2 {
         return Ok(ptr::null());
     }
     let kn = node_inspect(list_nth(ni.ptrs[0].cast(), 1)?)?;
@@ -107,10 +98,7 @@ pub fn unnest_rte_col_inner(
         let names = crate::plan::unnest::host::list_ptrs(rte.names.cast());
         let n = names.len() as c_int;
         let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
-        for (at, (nm, typ)) in names
-            .zip(crate::plan::unnest::host::list_oids(rte.types.cast()))
-            .enumerate()
-        {
+        for (at, (nm, typ)) in names.zip(crate::plan::unnest::host::list_oids(rte.types.cast())).enumerate() {
             let ns = node_inspect(nm)?.cstr;
             let cur = sift_pg_base::cstr::cstr_bytes(ns);
             let k = kinds.next().is_some_and(|v| v != 0);
@@ -127,10 +115,7 @@ pub fn unnest_rte_col_inner(
         Ok(n)
     }
 }
-pub fn unnest_array_rte_inner(
-    array_in: *const sift_abi::PgNode,
-    out: &mut CSiftAggElemRte,
-) -> Result<(), SiftError> {
+pub fn unnest_array_rte_inner(array_in: *const sift_abi::PgNode, out: &mut CSiftAggElemRte) -> Result<(), SiftError> {
     let array = unwrap_unnulled_phv(array_in.cast())?;
     *out = CSiftAggElemRte::default();
     out.r#fn = SAGG_E_PATH;
@@ -185,11 +170,7 @@ pub fn unnest_rte_function_inner(
         return members_rte_inner(rtf, v.cast(), out);
     }
     if fe.u32s[0] == F_JSONB_EACH || fe.u32s[0] == F_JSONB_EACH_TEXT {
-        out.r#fn = if fe.u32s[0] == F_JSONB_EACH {
-            SAGG_E_EACH
-        } else {
-            SAGG_E_EACH_TEXT
-        };
+        out.r#fn = if fe.u32s[0] == F_JSONB_EACH { SAGG_E_EACH } else { SAGG_E_EACH_TEXT };
         return Ok(vartype == JSONBOID && rt.i32s[0] == 2);
     }
     if fe.u32s[0] != F_JSONB_TO_RECORDSET
@@ -222,10 +203,7 @@ pub fn unnest_array_ok_inner(
     if en.tag == TAG_VAR {
         return Ok(en.i32s[0] == fact_id && en.i32s[2] == 0);
     }
-    bms_equal(
-        pull_varnos(root, e.cast())?.cast(),
-        bms_make_singleton(fact_id)?.cast(),
-    )
+    bms_equal(pull_varnos(root, e.cast())?.cast(), bms_make_singleton(fact_id)?.cast())
 }
 pub unsafe extern "C" fn sift_agg_unnest_array_ok(
     root: *mut sift_abi::HostPlannerInfo,
@@ -257,9 +235,7 @@ pub fn unnest_rte_joined_inner(
         return Ok(false);
     }
     let arg = list_first(fe.ptrs[0].cast())?;
-    if !unnest_array_ok_inner(root, fact.cast(), arg.cast())?
-        || !unnest_rte_function_inner(rtf_ptr.cast(), arg, out)?
-    {
+    if !unnest_array_ok_inner(root, fact.cast(), arg.cast())? || !unnest_rte_function_inner(rtf_ptr.cast(), arg, out)? {
         return Ok(false);
     }
     if rte.i32s[2] != 0 && out.r#fn == SAGG_E_UNNEST {
@@ -274,9 +250,7 @@ pub unsafe extern "C" fn sift_agg_unnest_rte_joined(
     rel: *mut sift_abi::HostRel,
     out: *mut CSiftAggElemRte,
 ) -> bool {
-    pg_call_ret(false, || unsafe {
-        unnest_rte_joined_inner(root, fact, rel, &mut *out)
-    })
+    pg_call_ret(false, || unsafe { unnest_rte_joined_inner(root, fact, rel, &mut *out) })
 }
 #[repr(C)]
 struct OuterTermsCtx {
@@ -284,10 +258,7 @@ struct OuterTermsCtx {
     args: *mut c_void,
     ok: bool,
 }
-fn outer_terms_node(
-    n: *mut sift_abi::PgNode,
-    ctx: *mut OuterTermsCtx,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+fn outer_terms_node(n: *mut sift_abi::PgNode, ctx: *mut OuterTermsCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         if n.is_null() {
             return Ok(ptr::null_mut());
@@ -337,11 +308,7 @@ pub fn unnest_exists_rte_inner(
         return Ok(false);
     }
     let sp = node_inspect(sp_ptr.cast())?;
-    let mut ctx = OuterTermsCtx {
-        par_param: sp.ptrs[1],
-        args: sp.ptrs[2],
-        ok: true,
-    };
+    let mut ctx = OuterTermsCtx { par_param: sp.ptrs[1], args: sp.ptrs[2], ok: true };
     let array = outer_terms_node(list_first(fe.ptrs[0].cast())?, &mut ctx)?;
     Ok(ctx.ok && unnest_rte_function_inner(rtf_ptr.cast(), array.cast_const().cast(), out)?)
 }
@@ -350,9 +317,7 @@ pub unsafe extern "C" fn sift_agg_unnest_exists_rte(
     sp: *const SubPlan,
     out: *mut CSiftAggElemRte,
 ) -> bool {
-    pg_call_ret(false, || unsafe {
-        unnest_exists_rte_inner(rte.cast(), sp.cast(), &mut *out)
-    })
+    pg_call_ret(false, || unsafe { unnest_exists_rte_inner(rte.cast(), sp.cast(), &mut *out) })
 }
 pub unsafe fn seed_recordset(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
@@ -378,13 +343,8 @@ pub unsafe fn seed_recordset(
         let schema = &*r.schema;
         let cols = schema.cols;
         for d in crate::guard::opt_slice(cols.add(first as usize), nleaves as usize) {
-            if i32::from(d.attno) == att && i32::from(d.parent) == e.group_leaf && !d.path.is_null()
-            {
-                if CStr::from_ptr(d.path)
-                    .to_bytes()
-                    .windows(4)
-                    .any(|w| w == b"#key")
-                {
+            if i32::from(d.attno) == att && i32::from(d.parent) == e.group_leaf && !d.path.is_null() {
+                if CStr::from_ptr(d.path).to_bytes().windows(4).any(|w| w == b"#key") {
                     return Ok(false);
                 }
             }
@@ -392,10 +352,7 @@ pub unsafe fn seed_recordset(
         let names_iter = crate::plan::unnest::host::list_ptrs(rte.names.cast());
         let n = names_iter.len() as c_int;
         let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
-        for (c, (nm, t)) in names_iter
-            .zip(crate::plan::unnest::host::list_oids(rte.types.cast()))
-            .enumerate()
-        {
+        for (c, (nm, t)) in names_iter.zip(crate::plan::unnest::host::list_oids(rte.types.cast())).enumerate() {
             let s = node_inspect(nm)?.cstr;
             let leaf = sift_agg_unnest_member_leaf(pv.leaves, att, e.group_leaf, s);
             let kind = kinds.next().is_some_and(|v| v != 0);
@@ -448,11 +405,7 @@ pub unsafe fn rte_column(
     let pv = agg_plan_view(p);
     unsafe {
         let exprs = pv.has_jsonb();
-        let mut i = if !rte.key.is_null() {
-            array_column((*pv.index).cast(), rte.base.cast(), exprs)?
-        } else {
-            -1
-        };
+        let mut i = if !rte.key.is_null() { array_column((*pv.index).cast(), rte.base.cast(), exprs)? } else { -1 };
         *key_out = rte.key;
         if i < 0 {
             i = array_column((*pv.index).cast(), rte.array.cast(), exprs)?;
@@ -470,9 +423,5 @@ pub unsafe fn table_column(
     let vn = node_inspect(rte.base.cast())?;
     *key_out = rte.key;
     let natts = unsafe { *pv.sch_natts };
-    if vn.tag == TAG_VAR && vn.i32s[1] > 0 && vn.i32s[1] <= natts {
-        Ok(vn.i32s[1])
-    } else {
-        Ok(0)
-    }
+    if vn.tag == TAG_VAR && vn.i32s[1] > 0 && vn.i32s[1] <= natts { Ok(vn.i32s[1]) } else { Ok(0) }
 }

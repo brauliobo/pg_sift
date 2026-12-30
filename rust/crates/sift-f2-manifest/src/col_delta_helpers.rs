@@ -2,8 +2,8 @@
 
 use crate::col_delta::{SIFT_CDPG_DIRTY_SCOPE, SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1};
 use crate::wire::{
-    SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CDLA_KNOWN,
-    SIFT_COL_DELTA_ANCHOR_MAGIC, SIFT_COL_DELTA_ANCHOR_VER, SiftColDeltaAnchor,
+    SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CDLA_KNOWN, SIFT_COL_DELTA_ANCHOR_MAGIC,
+    SIFT_COL_DELTA_ANCHOR_VER, SiftColDeltaAnchor,
 };
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID, INVALID_BLOCK_NUMBER};
@@ -34,28 +34,14 @@ pub const fn anchor_sane(a: &SiftColDeltaAnchor) -> bool {
         && a.version == SIFT_COL_DELTA_ANCHOR_VER
         && a.pad == 0
         && (a.flags & !SIFT_CDLA_KNOWN) == 0
-        && if anchor_has_chain(a) {
-            a.npages >= 1
-        } else {
-            a.npages == 0
-        }
+        && if anchor_has_chain(a) { a.npages >= 1 } else { a.npages == 0 }
 }
 
 #[inline]
 pub const fn anchor_flags_of(page_flags: u16) -> u16 {
-    (if (page_flags & SIFT_CDPG_DIRTY_TIME0) != 0 {
-        SIFT_CDLA_DIRTY_TIME0
-    } else {
-        0
-    }) | (if (page_flags & SIFT_CDPG_DIRTY_TIME1) != 0 {
-        SIFT_CDLA_DIRTY_TIME1
-    } else {
-        0
-    }) | (if (page_flags & SIFT_CDPG_DIRTY_SCOPE) != 0 {
-        SIFT_CDLA_DIRTY_SCOPE
-    } else {
-        0
-    })
+    (if (page_flags & SIFT_CDPG_DIRTY_TIME0) != 0 { SIFT_CDLA_DIRTY_TIME0 } else { 0 })
+        | (if (page_flags & SIFT_CDPG_DIRTY_TIME1) != 0 { SIFT_CDLA_DIRTY_TIME1 } else { 0 })
+        | (if (page_flags & SIFT_CDPG_DIRTY_SCOPE) != 0 { SIFT_CDLA_DIRTY_SCOPE } else { 0 })
 }
 
 #[inline]

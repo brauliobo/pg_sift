@@ -7,16 +7,14 @@ use crate::col::dict::SiftCDictC;
 use crate::col::dict_order::sift_cdict_str;
 use crate::col::dict_ser::{pack_u32_bits, perm_bits};
 use crate::col::gorder::chunks::{
-    OrdEnt, SIFT_CGORD_POS_MAX_GAP, compact_smaller, cpoint_tid_code, encode_plain_chunk, pad8,
-    pos_smaller, seek_upgrade,
+    OrdEnt, SIFT_CGORD_POS_MAX_GAP, compact_smaller, cpoint_tid_code, encode_plain_chunk, pad8, pos_smaller,
+    seek_upgrade,
 };
-use crate::col::gorder::meta::{
-    SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, sift_cgord_ends, sift_cgord_rows,
-};
+use crate::col::gorder::meta::{SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, sift_cgord_ends, sift_cgord_rows};
 use crate::col::gorder::read::{
-    SIFT_CGORD_DIRENT, SIFT_CGORD_HDR, SIFT_CGORD_MAGIC, SIFT_CGORD_ROWS_FINE, SIFT_CGORD_STR_BLK,
-    SIFT_CGORD_VERSION, SIFT_CGORD_VERSION_COMPACT, SIFT_CGORD_VERSION_GROUP,
-    SIFT_CGORD_VERSION_GROUPQ, SIFT_CGORD_VERSION_TEXT, SIFT_CGORD_VERSION_TEXTPERM,
+    SIFT_CGORD_DIRENT, SIFT_CGORD_HDR, SIFT_CGORD_MAGIC, SIFT_CGORD_ROWS_FINE, SIFT_CGORD_STR_BLK, SIFT_CGORD_VERSION,
+    SIFT_CGORD_VERSION_COMPACT, SIFT_CGORD_VERSION_GROUP, SIFT_CGORD_VERSION_GROUPQ, SIFT_CGORD_VERSION_TEXT,
+    SIFT_CGORD_VERSION_TEXTPERM,
 };
 use crate::col::gorder::seek::{SiftCGOrdGrpC, encode_grp_pack_vec};
 use crate::host_helpers::{host_limit, si_append};
@@ -63,10 +61,7 @@ fn group_runs(ent: &[OrdEnt], from: usize, n: usize, nulls: bool) -> Vec<SiftCGO
     let mut out = Vec::new();
     let mut off = from;
     for run in ent[from..from + n].chunk_by(|a, b| a.group == b.group) {
-        let mut g = SiftCGOrdGrpC {
-            group: run[0].group,
-            ..crate::col::gorder::seek::SiftCGOrdGrpC::default()
-        };
+        let mut g = SiftCGOrdGrpC { group: run[0].group, ..crate::col::gorder::seek::SiftCGOrdGrpC::default() };
         if nulls {
             g.nstart = off as u32;
             g.ncount = run.len() as u32;
@@ -83,22 +78,11 @@ fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
     unsafe {
         let (nvals, nnull) = (plain.nvals as usize, plain.nnull as usize);
         let mut pe = Vec::with_capacity(nvals + nnull);
-        for (&key, &tid) in opt_slice(plain.key, nvals)
-            .iter()
-            .zip(opt_slice(plain.tid, nvals))
-        {
-            pe.push(OrdEnt {
-                group: 0,
-                key,
-                code: cpoint_tid_code(tid),
-            });
+        for (&key, &tid) in opt_slice(plain.key, nvals).iter().zip(opt_slice(plain.tid, nvals)) {
+            pe.push(OrdEnt { group: 0, key, code: cpoint_tid_code(tid) });
         }
         for &tid in opt_slice(plain.ntid, nnull) {
-            pe.push(OrdEnt {
-                group: 0,
-                key: 0,
-                code: cpoint_tid_code(tid),
-            });
+            pe.push(OrdEnt { group: 0, key: 0, code: cpoint_tid_code(tid) });
         }
         sift_host::sort::sort_unstable(&mut pe[..nvals]);
         sift_host::sort::sort_unstable(&mut pe[nvals..]);
@@ -136,30 +120,9 @@ struct BlockBuildMeta<'a> {
     layout: c_int,
     plain: *const SiftCGOrdPlainC,
 }
-unsafe fn build_block(
-    source: BlockBuildSource,
-    meta: BlockBuildMeta<'_>,
-    mut blob: ptr::NonNull<SiftBlobC>,
-) {
-    let BlockBuildSource {
-        mut ent,
-        src,
-        read_fn,
-        nvals,
-        nnull,
-        gcol,
-        grouped,
-        dense,
-    } = source;
-    let BlockBuildMeta {
-        collid,
-        strs,
-        strver,
-        head,
-        vtotal,
-        layout,
-        plain,
-    } = meta;
+unsafe fn build_block(source: BlockBuildSource, meta: BlockBuildMeta<'_>, mut blob: ptr::NonNull<SiftBlobC>) {
+    let BlockBuildSource { mut ent, src, read_fn, nvals, nnull, gcol, grouped, dense } = source;
+    let BlockBuildMeta { collid, strs, strver, head, vtotal, layout, plain } = meta;
     unsafe {
         let compact = !grouped && layout != SIFT_CGORD_L_WHOLE;
         let gcompact = grouped && layout != SIFT_CGORD_L_WHOLE;
@@ -169,11 +132,7 @@ unsafe fn build_block(
         let nchunks = n.div_ceil(u64::from(crows)) as u32;
         let mut hdr: [u32; 8] = [
             SIFT_CGORD_MAGIC,
-            if strs.is_some() {
-                strver
-            } else {
-                SIFT_CGORD_VERSION
-            },
+            if strs.is_some() { strver } else { SIFT_CGORD_VERSION },
             n as u32,
             nvals,
             nchunks,
@@ -300,14 +259,7 @@ unsafe fn build_block(
                     pol,
                 );
             } else {
-                encode_plain_chunk(
-                    &mut cb,
-                    &mut dir[c as usize],
-                    &kv[..m],
-                    &av[..m],
-                    dense,
-                    pol,
-                );
+                encode_plain_chunk(&mut cb, &mut dir[c as usize], &kv[..m], &av[..m], dense, pol);
                 seek_upgrade(&mut cb, &mut dir[c as usize], &kv[..m], &av[..m], dense);
             }
             if let (Some(pvs), Some(ev)) = (&pv, &ent)
@@ -330,12 +282,7 @@ unsafe fn build_block(
                 }
                 if !sink_file.is_null() {
                     let mut eb = SiftErrBuf::default();
-                    let _ = sift_host_buffile_write(
-                        sink_file,
-                        sink_mem.as_ptr(),
-                        sink_mem.len(),
-                        &mut eb,
-                    );
+                    let _ = sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb);
                     sink_mem.clear();
                 }
             }
@@ -348,8 +295,7 @@ unsafe fn build_block(
             hdr[6] = head;
             hdr[7] = vtotal;
         }
-        let mut head_bytes =
-            Vec::with_capacity((SIFT_CGORD_HDR + u64::from(nchunks) * SIFT_CGORD_DIRENT) as usize);
+        let mut head_bytes = Vec::with_capacity((SIFT_CGORD_HDR + u64::from(nchunks) * SIFT_CGORD_DIRENT) as usize);
         for &w in &hdr {
             head_bytes.extend_from_slice(&w.to_le_bytes());
         }
@@ -368,8 +314,7 @@ unsafe fn build_block(
         let last_si = if !sink_file.is_null() {
             if !sink_mem.is_empty() {
                 let mut eb = SiftErrBuf::default();
-                let _ =
-                    sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb);
+                let _ = sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb);
             }
             let output = blob.as_mut();
             output.file = sink_file;
@@ -437,34 +382,17 @@ unsafe fn ends_collect(
     if nn > 0 {
         let _ = unsafe { read_fn(src.cast(), nulls.as_mut_ptr(), nn as u32) };
     }
-    let h = (0..k)
-        .rev()
-        .find(|&h| first[h].key != first[h + 1].key)
-        .map_or(0, |h| h + 1);
-    let s = (nv - k..nv)
-        .find(|&s| last[s - 1 - l0].key != last[s - l0].key)
-        .unwrap_or(nv);
+    let h = (0..k).rev().find(|&h| first[h].key != first[h + 1].key).map_or(0, |h| h + 1);
+    let s = (nv - k..nv).find(|&s| last[s - 1 - l0].key != last[s - l0].key).unwrap_or(nv);
     let mut ent = Vec::with_capacity(h + (nv - s) + nn);
     for item in &first[..h] {
-        ent.push(OrdEnt {
-            group: 0,
-            key: item.key,
-            code: item.code,
-        });
+        ent.push(OrdEnt { group: 0, key: item.key, code: item.code });
     }
     for i in s..nv {
-        ent.push(OrdEnt {
-            group: 0,
-            key: last[i - l0].key,
-            code: last[i - l0].code,
-        });
+        ent.push(OrdEnt { group: 0, key: last[i - l0].key, code: last[i - l0].code });
     }
     for item in &nulls[..nn] {
-        ent.push(OrdEnt {
-            group: 0,
-            key: 0,
-            code: item.code,
-        });
+        ent.push(OrdEnt { group: 0, key: 0, code: item.code });
     }
     *vtotal = nv as u32;
     *head = h as u32;
@@ -484,16 +412,7 @@ pub struct SiftRsCgordBuildArgs {
     pub out: *mut SiftBlobC,
 }
 pub unsafe fn sift_rs_cgord_build(
-    SiftRsCgordBuildArgs {
-        src,
-        read_fn,
-        mut nvals,
-        mut nnull,
-        dense,
-        ends,
-        layout,
-        out,
-    }: SiftRsCgordBuildArgs,
+    SiftRsCgordBuildArgs { src, read_fn, mut nvals, mut nnull, dense, ends, layout, out }: SiftRsCgordBuildArgs,
 ) {
     let mut head = 0u32;
     let mut vtotal = 0u32;
@@ -502,39 +421,19 @@ pub unsafe fn sift_rs_cgord_build(
     } else {
         None
     };
-    let eff_layout = if dense
-        && vtotal == 0
-        && nvals > 8 * sift_cgord_ends()
-        && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
-    {
-        layout
-    } else {
-        SIFT_CGORD_L_WHOLE
-    };
+    let eff_layout =
+        if dense && vtotal == 0 && nvals > 8 * sift_cgord_ends() && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {
+            layout
+        } else {
+            SIFT_CGORD_L_WHOLE
+        };
     unsafe {
         let Some(blob) = ptr::NonNull::new(out) else {
             return;
         };
         build_block(
-            BlockBuildSource {
-                ent,
-                src,
-                read_fn: Some(read_fn),
-                nvals,
-                nnull,
-                gcol: 0,
-                grouped: false,
-                dense,
-            },
-            BlockBuildMeta {
-                collid: 0,
-                strs: None,
-                strver: 0,
-                head,
-                vtotal,
-                layout: eff_layout,
-                plain: ptr::null(),
-            },
+            BlockBuildSource { ent, src, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
+            BlockBuildMeta { collid: 0, strs: None, strver: 0, head, vtotal, layout: eff_layout, plain: ptr::null() },
             blob,
         );
     }
@@ -582,26 +481,15 @@ pub unsafe fn sift_cgord_build_grouped(
         let mut ent = Vec::with_capacity((nvals + nnull) as usize);
         for (i, &valid) in opt_slice(ok, n as usize).iter().enumerate() {
             if valid != 0 {
-                ent.push(OrdEnt {
-                    group: *group.add(i),
-                    key: *key.add(i),
-                    code: cpoint_tid_code(*tid.add(i)),
-                });
+                ent.push(OrdEnt { group: *group.add(i), key: *key.add(i), code: cpoint_tid_code(*tid.add(i)) });
             }
         }
         for (i, &valid) in opt_slice(nok, nn as usize).iter().enumerate() {
             if valid != 0 {
-                ent.push(OrdEnt {
-                    group: *ngroup.add(i),
-                    key: 0,
-                    code: cpoint_tid_code(*ntid.add(i)),
-                });
+                ent.push(OrdEnt { group: *ngroup.add(i), key: 0, code: cpoint_tid_code(*ntid.add(i)) });
             }
         }
-        let eff_layout = if dense
-            && nvals > 8 * sift_cgord_ends()
-            && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
-        {
+        let eff_layout = if dense && nvals > 8 * sift_cgord_ends() && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {
             layout
         } else {
             SIFT_CGORD_L_WHOLE
@@ -691,10 +579,7 @@ pub unsafe fn sift_rs_cgord_build_text(
                     boff[r / (SIFT_CGORD_STR_BLK as usize)] = body.len() as u32;
                     0usize
                 } else {
-                    cur.iter()
-                        .zip(prev.iter())
-                        .take_while(|(a, b)| a == b)
-                        .count()
+                    cur.iter().zip(prev.iter()).take_while(|(a, b)| a == b).count()
                 };
                 put_varint(&mut body, shared as u64);
                 put_varint(&mut body, (cur.len() - shared) as u64);
@@ -714,24 +599,11 @@ pub unsafe fn sift_rs_cgord_build_text(
         }
         pad8(&mut strs);
         build_block(
-            BlockBuildSource {
-                ent: None,
-                src,
-                read_fn: Some(read_fn),
-                nvals,
-                nnull,
-                gcol: 0,
-                grouped: false,
-                dense,
-            },
+            BlockBuildSource { ent: None, src, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
             BlockBuildMeta {
                 collid,
                 strs: Some(&strs),
-                strver: if perm {
-                    SIFT_CGORD_VERSION_TEXTPERM
-                } else {
-                    SIFT_CGORD_VERSION_TEXT
-                },
+                strver: if perm { SIFT_CGORD_VERSION_TEXTPERM } else { SIFT_CGORD_VERSION_TEXT },
                 head: 0,
                 vtotal: 0,
                 layout: SIFT_CGORD_L_WHOLE,

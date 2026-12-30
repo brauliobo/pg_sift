@@ -8,10 +8,9 @@ use sift_abi::agg::{SVEC_NUM64, SVEC_NUM128};
 use sift_abi::ffi::CSiftI128;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::num_affine::{
-    AFFINE_MAX_FACTORS, AffineCol, AffineIsProperPrefixArgs, DeriveVecBits,
-    affine_is_proper_prefix, combine_derive_validity, decode_i256_mag, eval_affine_64,
-    eval_affine_128, eval_affine_256, i128_to_mag, limbs_to_i128, parse_scaled_numeric,
-    pow10_i64_exact,
+    AFFINE_MAX_FACTORS, AffineCol, AffineIsProperPrefixArgs, DeriveVecBits, affine_is_proper_prefix,
+    combine_derive_validity, decode_i256_mag, eval_affine_64, eval_affine_128, eval_affine_256, i128_to_mag,
+    limbs_to_i128, parse_scaled_numeric, pow10_i64_exact,
 };
 use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
@@ -21,11 +20,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 struct CSiftI256 {
     l: [u64; 4],
 }
-pub unsafe fn sift_rs_vn_parse_scaled(
-    s: *const c_char,
-    v_out: &mut i64,
-    scale_out: &mut c_int,
-) -> bool {
+pub unsafe fn sift_rs_vn_parse_scaled(s: *const c_char, v_out: &mut i64, scale_out: &mut c_int) -> bool {
     if s.is_null() {
         return false;
     }
@@ -47,10 +42,7 @@ pub fn sift_vn_derive_restore(dr: &mut CSiftAggDerive) {
     }
     dr.src = dr.cond[0];
 }
-pub unsafe extern "C" fn sift_vn_prefix_of(
-    a: *const CSiftAggDerive,
-    b: *const CSiftAggDerive,
-) -> bool {
+pub unsafe extern "C" fn sift_vn_prefix_of(a: *const CSiftAggDerive, b: *const CSiftAggDerive) -> bool {
     let (da, db) = unsafe { (&*a, &*b) };
     if da.kind != SVD_NUM_EXPR || db.kind != SVD_NUM_EXPR {
         return false;
@@ -113,10 +105,7 @@ pub unsafe fn sift_rs_vn_derive(
         let nf = (dr.ncond - nprefix).clamp(0, AFFINE_MAX_FACTORS as i32) as usize;
         let cond_ptrs = opt_slice(cond, dr.ncond.max(0) as usize);
         let mut facs = [AffineCol { x: &[], k: 0, m: 0 }; AFFINE_MAX_FACTORS];
-        let mut used = [DeriveVecBits {
-            valid: None,
-            nan: None,
-        }; AFFINE_MAX_FACTORS + 1];
+        let mut used = [DeriveVecBits { valid: None, nan: None }; AFFINE_MAX_FACTORS + 1];
         let mut nused = 0usize;
         for (i, fac) in facs.iter_mut().enumerate().take(nf) {
             let c = nprefix as usize + i;
@@ -126,11 +115,7 @@ pub unsafe fn sift_rs_vn_derive(
                 let ptr: *const i64 = cv.data.cast();
                 opt_slice(ptr, n)
             };
-            *fac = AffineCol {
-                x,
-                k: dr.cval[c],
-                m: if dr.else_bytes[4 * c] != 0 { -m } else { m },
-            };
+            *fac = AffineCol { x, k: dr.cval[c], m: if dr.else_bytes[4 * c] != 0 { -m } else { m } };
             used[nused] = vec_bits(cv, words);
             nused += 1;
         }
@@ -148,11 +133,7 @@ pub unsafe fn sift_rs_vn_derive(
         }
         out.vec = CSiftVec {
             data: out.data,
-            valid: if all_valid {
-                ptr::null_mut()
-            } else {
-                out.valid.as_mut_ptr()
-            },
+            valid: if all_valid { ptr::null_mut() } else { out.valid.as_mut_ptr() },
             sel: ptr::null_mut(),
             len: n as u16,
             all_valid,
@@ -160,21 +141,13 @@ pub unsafe fn sift_rs_vn_derive(
             r#type: SVEC_NUM64,
             scale,
             dict: ptr::null(),
-            nan: if has_nan {
-                out.nan.as_ptr()
-            } else {
-                ptr::null()
-            },
+            nan: if has_nan { out.nan.as_ptr() } else { ptr::null() },
             typid: 0,
             typlen: 0,
             typbyval: false,
         };
         #[inline]
-        unsafe fn pre_slice<'a, T>(
-            pre: Option<&CSiftVec>,
-            n: usize,
-            keep: impl FnOnce(u32) -> bool,
-        ) -> &'a [T] {
+        unsafe fn pre_slice<'a, T>(pre: Option<&CSiftVec>, n: usize, keep: impl FnOnce(u32) -> bool) -> &'a [T] {
             pre.filter(|p| keep(p.r#type)).map_or(&[], |p| {
                 let ptr: *const T = p.data.cast();
                 unsafe { opt_slice(ptr, n) }
@@ -204,11 +177,7 @@ pub unsafe fn sift_rs_vn_derive(
                 &facs[..nf],
                 pre_ref.is_some(),
                 |r| {
-                    if !pre128.is_empty() {
-                        limbs_to_i128(pre128[r].lo, pre128[r].hi)
-                    } else {
-                        i128::from(pre64[r])
-                    }
+                    if !pre128.is_empty() { limbs_to_i128(pre128[r].lo, pre128[r].hi) } else { i128::from(pre64[r]) }
                 },
                 n,
                 &todo,

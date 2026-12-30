@@ -5,14 +5,13 @@ use crate::gpu::dict::CSiftVkTopk;
 use crate::gpu::query_compile::GpuQueryBox;
 use crate::gpu::scan::sift_rs_gpu_explain;
 use crate::gpu::scan_api::{
-    CSiftAggGpu, CSiftAggTopNDevice, CSiftGpuQueryFull, CSiftScanRowMask, SIFT_GPU_OFF,
-    gpu_agg_run, gpu_topn_run, pg_alloc_cx,
+    CSiftAggGpu, CSiftAggTopNDevice, CSiftGpuQueryFull, CSiftScanRowMask, SIFT_GPU_OFF, gpu_agg_run, gpu_topn_run,
+    pg_alloc_cx,
 };
 use crate::host::{
-    explain_int, explain_text, sift_rs_gpu_bin_base, sift_rs_gpu_build_cpu_rows,
-    sift_rs_gpu_cpu_rows_cb, sift_rs_gpu_dedup_gens, sift_rs_gpu_device_shape,
-    sift_rs_gpu_device_topk, sift_rs_gpu_drop_cpu_rows, sift_rs_gpu_topn_forced,
-    sift_rs_gpu_topn_shape, sift_rs_gpu_vec_type,
+    explain_int, explain_text, sift_rs_gpu_bin_base, sift_rs_gpu_build_cpu_rows, sift_rs_gpu_cpu_rows_cb,
+    sift_rs_gpu_dedup_gens, sift_rs_gpu_device_shape, sift_rs_gpu_device_topk, sift_rs_gpu_drop_cpu_rows,
+    sift_rs_gpu_topn_forced, sift_rs_gpu_topn_shape, sift_rs_gpu_vec_type,
 };
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
 use crate::shared::externs::vector;
@@ -44,14 +43,7 @@ unsafe fn gpu_format(q: &mut CSiftGpuQueryFull, is_table: bool) -> Result<bool, 
 unsafe fn granule_location(plan: *const CSiftGpuPlan, index: u32) -> Result<(u64, u32), SiftError> {
     let (mut pid, mut generation, mut group) = (0, 0, 0);
     crate::guard::call_host(|eb| unsafe {
-        crate::shared::externs::sift_gpu_pg_locate(
-            plan.cast(),
-            index.into(),
-            &mut pid,
-            &mut generation,
-            &mut group,
-            eb,
-        )
+        crate::shared::externs::sift_gpu_pg_locate(plan.cast(), index.into(), &mut pid, &mut generation, &mut group, eb)
     })?;
     Ok((generation, group as u32))
 }
@@ -62,8 +54,7 @@ unsafe fn covered_gens(
 ) -> Result<*mut u64, SiftError> {
     unsafe {
         let ngran = (*plan).ngran;
-        let gens =
-            pg_alloc_cx(cx, (ngran.max(1) as usize) * size_of::<u64>(), false)?.cast::<u64>();
+        let gens = pg_alloc_cx(cx, (ngran.max(1) as usize) * size_of::<u64>(), false)?.cast::<u64>();
         for i in 0..ngran {
             *gens.add(i as usize) = granule_location(plan, i)?.0;
         }
@@ -82,31 +73,18 @@ unsafe fn covered_rows(gpu: &mut CSiftAggGpu, cx: *mut HostMemCtx) -> Result<(),
         let mut raw = Vec::with_capacity(ngran as usize);
         for i in 0..ngran {
             let (gen_id, granule) = granule_location(p, i)?;
-            raw.push(CGpuRawGranule {
-                gen_id,
-                granule,
-                mask: *retry.add(i as usize),
-            });
+            raw.push(CGpuRawGranule { gen_id, granule, mask: *retry.add(i as usize) });
         }
-        let filter =
-            pg_alloc_cx(cx, size_of::<CSiftScanRowMask>(), false)?.cast::<CSiftScanRowMask>();
+        let filter = pg_alloc_cx(cx, size_of::<CSiftScanRowMask>(), false)?.cast::<CSiftScanRowMask>();
         let handle = sift_rs_gpu_build_cpu_rows(raw.as_ptr(), ngran, gpu.skip, &mut gpu.nskip);
         if let Err(e) = crate::guard::call_host(|eb| {
-            crate::shared::externs::sift_gpu_pg_own(
-                cx.cast(),
-                handle.cast(),
-                sift_rs_gpu_drop_cpu_rows as *mut u8,
-                eb,
-            )
+            crate::shared::externs::sift_gpu_pg_own(cx.cast(), handle.cast(), sift_rs_gpu_drop_cpu_rows as *mut u8, eb)
         }) {
             sift_rs_gpu_drop_cpu_rows(handle);
             return Err(e);
         }
         {
-            *filter = CSiftScanRowMask {
-                rows: sift_rs_gpu_cpu_rows_cb,
-                arg: handle.cast_const(),
-            };
+            *filter = CSiftScanRowMask { rows: sift_rs_gpu_cpu_rows_cb, arg: handle.cast_const() };
         }
         gpu.cpu_rows = filter.cast();
         Ok(())
@@ -155,11 +133,7 @@ unsafe fn agg_gpu_agg_inner(
         g.index = index;
         g.q.r#in = g.in_arr.as_ptr();
         g.q.rel = if !index.is_null() { index } else { heap };
-        g.q.heap = if !index.is_null() {
-            heap
-        } else {
-            ptr::null_mut()
-        };
+        g.q.heap = if !index.is_null() { heap } else { ptr::null_mut() };
         g.q.snap = snap;
         g.q.spec = spec;
         g.q.est_groups = if sp.nkeys == 0 {
@@ -185,9 +159,7 @@ unsafe fn agg_gpu_agg_inner(
                 continue;
             }
             let mut qual = ptr::null_mut();
-            crate::guard::call_host(|_| {
-                vector::sift_vx_nth(sp.filter.cast(), i64::from(fc - 1), &mut qual)
-            })?;
+            crate::guard::call_host(|_| vector::sift_vx_nth(sp.filter.cast(), i64::from(fc - 1), &mut qual))?;
             let f_ptr = &raw mut g.filter[j];
             if !{ g.compile_conj(qual.cast(), f_ptr, false, &mut has) }? {
                 return Ok(ptr::null_mut());
@@ -254,15 +226,10 @@ unsafe fn agg_gpu_agg_inner(
             })?;
             let key_is_text = agg < 0
                 && it.pos >= 0
-                && sift_agg_vexpr::vexpr_plan::agg_class_of((*sp.key.add(it.pos as usize)).typid)
-                    == SAGG_C_TEXT;
+                && sift_agg_vexpr::vexpr_plan::agg_class_of((*sp.key.add(it.pos as usize)).typid) == SAGG_C_TEXT;
             *item = CGpuTopkItem {
                 pos: it.pos,
-                agg_kind: if agg >= 0 && agg < sp.naggs {
-                    (*sp.agg.add(agg as usize)).kind
-                } else {
-                    0
-                },
+                agg_kind: if agg >= 0 && agg < sp.naggs { (*sp.agg.add(agg as usize)).kind } else { 0 },
                 key_is_text,
                 collid_valid_c,
                 ordering_ok,
@@ -272,26 +239,12 @@ unsafe fn agg_gpu_agg_inner(
         }
         let mut tk = CGpuVkTopk::default();
 
-        sift_rs_gpu_device_topk(
-            having,
-            sp.topk,
-            sp.ntopk,
-            sp.nkeys,
-            sp.naggs,
-            items.as_ptr(),
-            ntk as c_int,
-            &mut tk,
-        );
+        sift_rs_gpu_device_topk(having, sp.topk, sp.ntopk, sp.nkeys, sp.naggs, items.as_ptr(), ntk as c_int, &mut tk);
 
         let mut comp_bytes = [0u8; 8];
         comp_bytes[..4].copy_from_slice(&tk.comp[0].to_ne_bytes());
         comp_bytes[4..8].copy_from_slice(&tk.comp[1].to_ne_bytes());
-        g.q.topk = CSiftVkTopk {
-            k: tk.k,
-            ncomp: tk.ncomp,
-            comp: comp_bytes,
-            cover: u32::from(tk.cover),
-        };
+        g.q.topk = CSiftVkTopk { k: tk.k, ncomp: tk.ncomp, comp: comp_bytes, cover: u32::from(tk.cover) };
         g.q.dict = if g.dict.n > 0 { &g.dict } else { ptr::null() };
         let groups = gpu_agg_run(&g.q, gcx, desc, &mut gr.run)?;
         if !groups.is_null() {
@@ -344,12 +297,7 @@ unsafe fn top_order(spec: *const sift_abi::handles::SiftAggSpec) -> TopOrder {
 pub unsafe fn sift_agg_gpu_topn_forced(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
     unsafe {
         let order = top_order(spec);
-        sift_rs_gpu_topn_forced(
-            sift_gpu_mode,
-            order.keys as c_int,
-            order.ties,
-            order.typid as u32,
-        )
+        sift_rs_gpu_topn_forced(sift_gpu_mode, order.keys as c_int, order.ties, order.typid as u32)
     }
 }
 unsafe fn agg_gpu_topn_inner(
@@ -391,10 +339,7 @@ unsafe fn agg_gpu_topn_inner(
         g.q.snap = snap;
         let mut has = false;
         let w_ptr = &raw mut g.r#where;
-        if !{ gpu_format(&mut g.q, false) }?
-            || !{ g.compile_conj(quals, w_ptr, true, &mut has) }?
-            || g.dict.n > 0
-        {
+        if !{ gpu_format(&mut g.q, false) }? || !{ g.compile_conj(quals, w_ptr, true, &mut has) }? || g.dict.n > 0 {
             return Ok(false);
         }
         if has {
@@ -414,30 +359,13 @@ unsafe fn agg_gpu_topn_inner(
         }
         let mut cand = ptr::null_mut();
         let mut ncand: u32 = 0;
-        if !{
-            gpu_topn_run(
-                &g.q,
-                rows,
-                ord_desc,
-                ord_nf,
-                prunable,
-                cx,
-                &mut gr.run,
-                &mut cand,
-                &mut ncand,
-            )
-        }? {
+        if !{ gpu_topn_run(&g.q, rows, ord_desc, ord_nf, prunable, cx, &mut gr.run, &mut cand, &mut ncand) }? {
             return Ok(false);
         }
         let plan = (*gr.run).plan.cast::<CSiftGpuPlan>();
         gr.skip = covered_gens(plan, cx, &mut gr.nskip)?;
 
-        *dev = CSiftAggTopNDevice {
-            cand: cand.cast_const(),
-            ncand,
-            skip: gr.skip.cast_const(),
-            nskip: gr.nskip,
-        };
+        *dev = CSiftAggTopNDevice { cand: cand.cast_const(), ncand, skip: gr.skip.cast_const(), nskip: gr.nskip };
 
         Ok(true)
     }
@@ -465,10 +393,7 @@ unsafe fn gpu_explain_emit_cb(
 ) -> Result<(), SiftError> {
     crate::guard::call_host(|err| unsafe { explain_text(a, label, val, err) })
 }
-pub unsafe extern "C" fn sift_agg_gpu_explain(
-    gpu: *const CSiftAggGpu,
-    es: *mut sift_abi::PgExplainState,
-) {
+pub unsafe extern "C" fn sift_agg_gpu_explain(gpu: *const CSiftAggGpu, es: *mut sift_abi::PgExplainState) {
     unsafe {
         if gpu.is_null() {
             return;
@@ -483,19 +408,11 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
         }
         crate::common::pg_run_void(|| {
             let mut analyze = false;
-            crate::guard::call_host(|_| {
-                vector::sift_vx_explain(es, &mut analyze, &mut false, &mut false)
-            })?;
+            crate::guard::call_host(|_| vector::sift_vx_explain(es, &mut analyze, &mut false, &mut false))?;
             sift_rs_gpu_explain(run, analyze, es, gpu_explain_emit_cb)?;
             if analyze && run.used && run.partial_jobs != 0 {
                 crate::guard::call_host(|eb| {
-                    explain_int(
-                        es,
-                        c"GPU Partial Hash Jobs".as_ptr(),
-                        ptr::null(),
-                        i64::from(run.partial_jobs),
-                        eb,
-                    )
+                    explain_int(es, c"GPU Partial Hash Jobs".as_ptr(), ptr::null(), i64::from(run.partial_jobs), eb)
                 })?;
             }
             Ok(())

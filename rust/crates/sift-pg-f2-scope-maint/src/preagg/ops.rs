@@ -43,14 +43,7 @@ pub(crate) fn sift_rs_preagg_validate_col_lineage_grans(
     let src_idxs: Vec<u32> = g_sl.iter().map(|g| g.src_idx).collect();
     let src_grans: Vec<u32> = g_sl.iter().map(|g| g.src_granule).collect();
     let flags: Vec<u32> = g_sl.iter().map(|g| g.flags).collect();
-    match validate_col_lineage_granules(
-        &src_idxs,
-        &src_grans,
-        &flags,
-        b_sl,
-        nsources,
-        spec_att_bloom,
-    ) {
+    match validate_col_lineage_granules(&src_idxs, &src_grans, &flags, b_sl, nsources, spec_att_bloom) {
         Some(si) => {
             *ok_p = true;
             *si_p = si;
@@ -91,13 +84,7 @@ pub(crate) fn sift_rs_preagg_plan_write_ranges(
     out_plan: &mut SiftWriteRangesPlanC,
 ) -> Result<(), sift_host::SiftError> {
     let (r_sl, op) = (ranges, &mut *out_plan);
-    let metas: Vec<RangeMeta> = r_sl
-        .iter()
-        .map(|r| RangeMeta {
-            flags: r.flags,
-            len: r.len,
-        })
-        .collect();
+    let metas: Vec<RangeMeta> = r_sl.iter().map(|r| RangeMeta { flags: r.flags, len: r.len }).collect();
     let p = plan_write_ranges(granularity, link_mode, part_ngranules, &metas);
     *op = SiftWriteRangesPlanC {
         whole_ngranules: p.whole_ngranules,
@@ -119,12 +106,7 @@ pub(crate) unsafe fn sift_rs_preagg_filter_selected_rows(
     let nd = usize::from(ndiff);
     let (sel, diff, dst, on) = unsafe {
         let s = (!selected.is_null()).then(|| opt_slice(selected, sel_len as usize));
-        (
-            s,
-            opt_slice(diff_buf, nd),
-            opt_slice_mut(out_rows, nd),
-            &mut *out_n,
-        )
+        (s, opt_slice(diff_buf, nd), opt_slice_mut(out_rows, nd), &mut *out_n)
     };
     let kept = filter_selected_rows(sel, diff);
     let n = kept.len().min(dst.len());
@@ -147,13 +129,7 @@ fn alloc_dict_enc(unique: &[&[u8]], remap: &[u32]) -> *mut SiftDictEnc {
             l_sl[i] = s.len() as u32;
         }
         rc_sl.copy_from_slice(remap);
-        *enc = SiftDictEnc {
-            n: n_uniq as u32,
-            p: p_arr,
-            len: len_arr,
-            row_codes: rc_arr,
-            nrows: n_tot as i32,
-        };
+        *enc = SiftDictEnc { n: n_uniq as u32, p: p_arr, len: len_arr, row_codes: rc_arr, nrows: n_tot as i32 };
         enc
     }
 }
@@ -175,8 +151,7 @@ pub(crate) unsafe fn sift_rs_preagg_merge_dictionary(
                 all_entries.push(Vec::new());
             }
         }
-        let Some((unique_idx, remap)) = kway_merge_dict_order(&all_entries, max_dict as usize)
-        else {
+        let Some((unique_idx, remap)) = kway_merge_dict_order(&all_entries, max_dict as usize) else {
             *ok_p = false;
             return Ok(());
         };
@@ -184,10 +159,7 @@ pub(crate) unsafe fn sift_rs_preagg_merge_dictionary(
             *ok_p = true;
             return Ok(());
         }
-        let unique: Vec<&[u8]> = unique_idx
-            .iter()
-            .map(|&(p_idx, code)| all_entries[p_idx][code])
-            .collect();
+        let unique: Vec<&[u8]> = unique_idx.iter().map(|&(p_idx, code)| all_entries[p_idx][code]).collect();
         *out_slot = alloc_dict_enc(&unique, &remap);
         *ok_p = true;
         Ok(())

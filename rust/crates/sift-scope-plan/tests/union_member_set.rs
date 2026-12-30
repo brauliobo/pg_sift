@@ -32,9 +32,6 @@ fn probes_before_load_weighs_probes_against_the_read() {
         (12, 200.0, 1.0, 0, u64::MAX),
     ] {
         let got = probes_before_load(load_blocks, outer_rows, member_rows, budget);
-        assert_eq!(
-            got, want,
-            "{load_blocks} {outer_rows} {member_rows} {budget}"
-        );
+        assert_eq!(got, want, "{load_blocks} {outer_rows} {member_rows} {budget}");
     }
 }

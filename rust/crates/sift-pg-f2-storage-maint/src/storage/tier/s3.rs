@@ -1,9 +1,7 @@
-use crate::f2::storage::abi::{
-    SIFT_TIER_ETAG_LEN, SIFT_TIER_FETCH_BATCH, sift_r3_tier_single_put_max,
-};
+use crate::f2::storage::abi::{SIFT_TIER_ETAG_LEN, SIFT_TIER_FETCH_BATCH, sift_r3_tier_single_put_max};
 use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND,
-    SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
+    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK,
+    SiftTierErrC, map_tier_status, write_tier_err,
 };
 use crate::f2::storage::tier::curl_policy::CSiftCurl;
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, CTierRangeGet};
@@ -130,11 +128,8 @@ fn load_credential(
         if let Some(v) = env_value(getenv_fn, name) {
             if v.len() >= cap {
                 {
-                    let _ = write_tier_err(
-                        err,
-                        SIFT_TIER_E_NO_CRED,
-                        &format!("{name} is longer than {} bytes", cap - 1),
-                    );
+                    let _ =
+                        write_tier_err(err, SIFT_TIER_E_NO_CRED, &format!("{name} is longer than {} bytes", cap - 1));
                 }
                 return Err(());
             }
@@ -146,11 +141,7 @@ fn load_credential(
         };
         let Ok(f) = File::open(&path) else {
             {
-                let _ = write_tier_err(
-                    err,
-                    SIFT_TIER_E_NO_CRED,
-                    &format!("the file named by {fname} cannot be read"),
-                );
+                let _ = write_tier_err(err, SIFT_TIER_E_NO_CRED, &format!("the file named by {fname} cannot be read"));
             }
             return Err(());
         };
@@ -159,11 +150,8 @@ fn load_credential(
         match reader.read_line(&mut line) {
             Ok(0) | Err(_) => {
                 {
-                    let _ = write_tier_err(
-                        err,
-                        SIFT_TIER_E_NO_CRED,
-                        &format!("the file named by {fname} cannot be read"),
-                    );
+                    let _ =
+                        write_tier_err(err, SIFT_TIER_E_NO_CRED, &format!("the file named by {fname} cannot be read"));
                 }
                 return Err(());
             }
@@ -175,10 +163,7 @@ fn load_credential(
                 let _ = write_tier_err(
                     err,
                     SIFT_TIER_E_NO_CRED,
-                    &format!(
-                        "the first line of the file named by {fname} is longer than {} bytes",
-                        cap - 1
-                    ),
+                    &format!("the first line of the file named by {fname} is longer than {} bytes", cap - 1),
                 );
             }
             return Err(());
@@ -255,36 +240,18 @@ pub(crate) fn s3_prepare(
         return Err(unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "the object name is too long") });
     }
     let date = amz_now();
-    let range_s = if range_len > 0 {
-        format!("bytes={range_off}-{}", range_off + range_len - 1)
-    } else {
-        String::new()
-    };
+    let range_s =
+        if range_len > 0 { format!("bytes={range_off}-{}", range_off + range_len - 1) } else { String::new() };
     let mut hdrs: Vec<SigHeader<'_>> = vec![
-        SigHeader {
-            name: "host",
-            value: &b.host,
-        },
-        SigHeader {
-            name: "x-amz-content-sha256",
-            value: payload_hash,
-        },
-        SigHeader {
-            name: "x-amz-date",
-            value: &date,
-        },
+        SigHeader { name: "host", value: &b.host },
+        SigHeader { name: "x-amz-content-sha256", value: payload_hash },
+        SigHeader { name: "x-amz-date", value: &date },
     ];
     if !b.token.is_empty() {
-        hdrs.push(SigHeader {
-            name: "x-amz-security-token",
-            value: &b.token,
-        });
+        hdrs.push(SigHeader { name: "x-amz-security-token", value: &b.token });
     }
     if range_len > 0 {
-        hdrs.push(SigHeader {
-            name: "range",
-            value: &range_s,
-        });
+        hdrs.push(SigHeader { name: "range", value: &range_s });
     }
     let sig_in = SigV4Input {
         method,
@@ -305,14 +272,10 @@ pub(crate) fn s3_prepare(
         }
     };
     let mut hdr_cstrs = Vec::with_capacity(hdrs.len());
-    hdr_cstrs.push(
-        CString::new(format!("Authorization: {}", sig.authorization))
-            .unwrap_or_else(|_| CString::default()),
-    );
+    hdr_cstrs
+        .push(CString::new(format!("Authorization: {}", sig.authorization)).unwrap_or_else(|_| CString::default()));
     for h in &hdrs[1..] {
-        hdr_cstrs.push(
-            CString::new(format!("{}: {}", h.name, h.value)).unwrap_or_else(|_| CString::default()),
-        );
+        hdr_cstrs.push(CString::new(format!("{}: {}", h.name, h.value)).unwrap_or_else(|_| CString::default()));
     }
     let hdr_ptrs: Vec<*const c_char> = hdr_cstrs.iter().map(|s| s.as_ptr()).collect();
     let url_s = if query.is_empty() {
@@ -383,29 +346,10 @@ pub(crate) fn s3_request(
     Ok(rc)
 }
 pub(crate) fn http_fail(r: &CCurlReq, err: *mut SiftTierErrC, what: &str, key: &str) -> c_int {
-    let code = if r.status == 404 {
-        SIFT_TIER_E_NOT_FOUND
-    } else {
-        SIFT_TIER_E_IO
-    };
-    unsafe {
-        write_tier_err(
-            err,
-            code,
-            &format!(
-                "{what} of object {key}: the store answered HTTP {}",
-                r.status
-            ),
-        )
-    }
+    let code = if r.status == 404 { SIFT_TIER_E_NOT_FOUND } else { SIFT_TIER_E_IO };
+    unsafe { write_tier_err(err, code, &format!("{what} of object {key}: the store answered HTTP {}", r.status)) }
 }
-pub(crate) fn validate_range_response(
-    r: &CCurlReq,
-    key: &str,
-    off: u64,
-    len: u64,
-    err: *mut SiftTierErrC,
-) -> c_int {
+pub(crate) fn validate_range_response(r: &CCurlReq, key: &str, off: u64, len: u64, err: *mut SiftTierErrC) -> c_int {
     match (S3RangeResponse {
         status: r.status,
         has_content_range: r.has_content_range,
@@ -436,30 +380,10 @@ pub(crate) fn s3_get_impl(
         return Ok(SIFT_TIER_OK);
     }
     if !key_ok(key) {
-        return Ok(unsafe {
-            write_tier_err(
-                tier_err,
-                SIFT_TIER_E_ARG,
-                &format!("{key} is not an object name"),
-            )
-        });
+        return Ok(unsafe { write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("{key} is not an object name")) });
     }
-    let mut r = CCurlReq {
-        dst: dst.cast::<c_char>(),
-        dst_cap: len,
-        ..CCurlReq::default()
-    };
-    let rc = s3_request(
-        b,
-        "GET",
-        Some(key),
-        "",
-        off,
-        len,
-        EMPTY_SHA256_HEX,
-        &mut r,
-        tier_err,
-    )?;
+    let mut r = CCurlReq { dst: dst.cast::<c_char>(), dst_cap: len, ..CCurlReq::default() };
+    let rc = s3_request(b, "GET", Some(key), "", off, len, EMPTY_SHA256_HEX, &mut r, tier_err)?;
     if rc != SIFT_TIER_OK {
         return Ok(rc);
     }
@@ -487,22 +411,12 @@ pub(crate) unsafe fn sift_rs_s3_put(
             ));
             return Ok(());
         }
-        let (slen, max_put) = (
-            sift_r3_tier_src_len(src.cast()),
-            sift_r3_tier_single_put_max(),
-        );
+        let (slen, max_put) = (sift_r3_tier_src_len(src.cast()), sift_r3_tier_single_put_max());
         if slen > max_put {
-            rc_out.write(write_tier_err(
-                tier_err,
-                SIFT_TIER_E_TOO_LARGE,
-                "the object is larger than one PUT",
-            ));
+            rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_TOO_LARGE, "the object is larger than one PUT"));
             return Ok(());
         }
-        let mut r = CCurlReq {
-            upload: src.cast(),
-            ..CCurlReq::default()
-        };
+        let mut r = CCurlReq { upload: src.cast(), ..CCurlReq::default() };
         let mut rc = s3_request(b, "PUT", Some(ks), "", 0, 0, hs, &mut r, tier_err)?;
         if rc == SIFT_TIER_OK && r.status / 100 != 2 {
             rc = http_fail(&r, tier_err, "the PUT", ks);
@@ -527,25 +441,11 @@ fn s3_simple_key_op<'a>(
         let b = &mut *be.cast::<CS3Be>();
         let ks = cstr_str(key);
         if !key_ok(ks) {
-            rc_out.write(write_tier_err(
-                tier_err,
-                SIFT_TIER_E_ARG,
-                &format!("{ks} is not an object name"),
-            ));
+            rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name")));
             return Ok(None);
         }
         let mut r = CCurlReq::default();
-        let rc = s3_request(
-            b,
-            method,
-            Some(ks),
-            "",
-            0,
-            0,
-            EMPTY_SHA256_HEX,
-            &mut r,
-            tier_err,
-        )?;
+        let rc = s3_request(b, method, Some(ks), "", 0, 0, EMPTY_SHA256_HEX, &mut r, tier_err)?;
         Ok(Some((rc, r, ks)))
     }
 }
@@ -616,33 +516,16 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
         for (i, g) in items.iter().enumerate() {
             let ks = cstr_str(g.key);
             if !key_ok(ks) {
-                rc_out.write(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_ARG,
-                    &format!("{ks} is not an object name"),
-                ));
+                rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name")));
                 return Ok(());
             }
             if g.len == 0 {
-                rc_out.write(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_ARG,
-                    &format!("an empty range of {ks}"),
-                ));
+                rc_out.write(write_tier_err(tier_err, SIFT_TIER_E_ARG, &format!("an empty range of {ks}")));
                 return Ok(());
             }
             reqs[i].dst = g.dst.cast::<c_char>();
             reqs[i].dst_cap = g.len;
-            match s3_prepare(
-                b,
-                "GET",
-                Some(ks),
-                "",
-                g.off,
-                g.len,
-                EMPTY_SHA256_HEX,
-                tier_err,
-            ) {
+            match s3_prepare(b, "GET", Some(ks), "", g.off, g.len, EMPTY_SHA256_HEX, tier_err) {
                 Ok(p) => preps.push(p),
                 Err(rc) => {
                     rc_out.write(rc);
